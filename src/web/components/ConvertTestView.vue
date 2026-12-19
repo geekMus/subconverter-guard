@@ -3,6 +3,7 @@ import type { BackendListResponse, ConvertTestResponse } from "@shared/types";
 import { FlaskConical, Play } from "lucide-vue-next";
 import { computed, reactive, ref } from "vue";
 import { api } from "../api";
+import { formatBytes } from "../format";
 import UiButton from "./ui/UiButton.vue";
 import UiSelect from "./ui/UiSelect.vue";
 
@@ -150,7 +151,7 @@ async function runConvertTest() {
           <span v-if="testResult.backendName" class="st-pill">
             节点 <span class="text-ink">{{ testResult.backendName }}</span>
           </span>
-          <span class="st-pill">返回大小 <span class="mono text-ink">{{ testResult.bodyBytes }} B</span></span>
+          <span class="st-pill">返回大小 <span class="mono text-ink">{{ formatBytes(testResult.bodyBytes) }}</span></span>
         </div>
 
         <div v-if="testResult.attempts.length > 0" class="space-y-1.5">

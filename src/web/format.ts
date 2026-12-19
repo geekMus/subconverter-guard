@@ -85,11 +85,24 @@ export function formatExpiry(expiresAt: number | null): string {
   const diff = expiresAt - Date.now();
   if (diff <= 0) return "已过期";
   const mins = Math.floor(diff / 60000);
+  if (mins < 1) return "不足 1 分钟";
   if (mins < 60) return `${mins} 分钟后`;
   const hours = Math.floor(mins / 60);
   if (hours < 48) return `${hours} 小时后`;
   const days = Math.floor(hours / 24);
   return `${days} 天后`;
+}
+
+export function formatInterval(sec: number): string {
+  if (sec >= 3600 && sec % 3600 === 0) return `${sec / 3600} 小时`;
+  if (sec >= 60 && sec % 60 === 0) return `${sec / 60} 分钟`;
+  if (sec >= 60) return `${Math.floor(sec / 60)} 分 ${sec % 60} 秒`;
+  return `${sec} 秒`;
+}
+
+export function formatLatencyMs(value: number | null | undefined): string {
+  if (value == null) return "—";
+  return value === 0 ? "<1 ms" : `${value} ms`;
 }
 
 export function formatExpireUnix(expireSec?: number): string {

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { BlacklistInput, BlacklistType } from "@shared/types";
+import { ShieldBan } from "lucide-vue-next";
 import { computed, ref, watch } from "vue";
 import { BLACKLIST_TYPE_META } from "../format";
 import UiButton from "./ui/UiButton.vue";

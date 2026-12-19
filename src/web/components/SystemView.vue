@@ -29,13 +29,38 @@ const pendingImportName = ref("");
 
 const auditItems = ref<AuditLogRecord[]>([]);
 const auditLoading = ref(false);
+const auditError = ref("");
+
+function hasImportableConfig(data: Record<string, unknown>): boolean {
+  return (
+    Array.isArray(data.backends) ||
+    Array.isArray(data.blacklist) ||
+    (data.routing !== undefined && data.routing !== null) ||
+    (data.settings !== undefined && data.settings !== null)
+  );
+}
 
 const importMessage = computed(() => {
   const data = pendingImport.value;
   if (!data) return "";
-  const backendCount = Array.isArray(data.backends) ? data.backends.length : 0;
-  const blacklistCount = Array.isArray(data.blacklist) ? data.blacklist.length : 0;
-  return `文件「${pendingImportName.value}」包含 ${backendCount} 个后端节点${blacklistCount > 0 ? `、${blacklistCount} 条黑名单规则` : ""}。导入会覆盖当前设置与黑名单，后端节点按地址合并，是否继续？`;
+  const parts: string[] = [];
+  const effects: string[] = [];
+  if (Array.isArray(data.backends)) {
+    parts.push(`${data.backends.length} 个后端节点`);
+    effects.push("后端节点按地址合并（文件未包含的现有节点会删除，缺失 Token 保留）");
+  }
+  if (Array.isArray(data.blacklist)) {
+    parts.push(`${data.blacklist.length} 条黑名单规则`);
+    effects.push("黑名单按类型和内容合并（不会删除未列出的规则）");
+  }
+  const hasRouting = data.routing !== undefined && data.routing !== null;
+  const hasSettings = data.settings !== undefined && data.settings !== null;
+  if (hasRouting) parts.push("分配与缓存设置");
+  if (hasSettings) parts.push("防护设置");
+  if (hasRouting && hasSettings) effects.push("分配与缓存设置、防护设置会覆盖当前值");
+  else if (hasRouting) effects.push("分配与缓存设置会覆盖当前值");
+  else if (hasSettings) effects.push("防护设置会覆盖当前值");
+  return `文件「${pendingImportName.value}」包含 ${parts.join("、")}。导入后${effects.join("；")}。是否继续？`;
 });
 
 function validatePasswordChange(): string | null {
@@ -97,7 +122,7 @@ async function exportConfig() {
     link.href = url;
     link.download = "subgate-config.json";
     link.click();
-    URL.revokeObjectURL(url);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
     emit("notify", "配置已导出到文件", "ok");
   } catch (err) {
     emit("notify", `导出失败：${err instanceof Error ? err.message : "未知错误"}`, "err");
@@ -120,7 +145,11 @@ async function importFile(event: Event) {
     if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
       throw new Error("配置文件必须是 JSON 对象");
     }
-    pendingImport.value = parsed as Record<string, unknown>;
+    const record = parsed as Record<string, unknown>;
+    if (!hasImportableConfig(record)) {
+      throw new Error("配置文件中没有可导入的配置项");
+    }
+    pendingImport.value = record;
     pendingImportName.value = file.name;
   } catch (err) {
     emit("notify", `读取配置文件失败：${err instanceof Error ? err.message : "文件格式无效"}`, "err");
@@ -146,11 +175,13 @@ async function confirmImport() {
 
 async function loadAudit() {
   auditLoading.value = true;
+  auditError.value = "";
   try {
     const res = await api.audit(1, 20);
     auditItems.value = res.items;
-  } catch {
+  } catch (err) {
     auditItems.value = [];
+    auditError.value = err instanceof Error ? err.message : "未知错误";
   } finally {
     auditLoading.value = false;
   }
@@ -301,7 +332,6 @@ onMounted(() => {
           </div>
         </form>
       </section>
-    </div>
 
       <section class="st-card st-settings-section overflow-hidden lg:col-span-2">
         <header class="st-settings-section-head">
@@ -325,8 +355,8 @@ onMounted(() => {
                 <th>时间</th>
                 <th>操作</th>
                 <th class="hidden md:table-cell">操作对象</th>
-                <th>详情</th>
-                <th class="hidden lg:table-cell">来源 IP</th>
+                <th class="hidden sm:table-cell">详情</th>
+                <th class="hidden xl:table-cell">来源 IP</th>
               </tr>
             </thead>
             <tbody>
@@ -338,26 +368,33 @@ onMounted(() => {
                   <span class="st-pill" :class="auditTone(item.action)">
                     {{ auditLabel(item.action) }}
                   </span>
+                  <p class="mt-1 max-w-[120px] truncate text-[11px] text-ink-2 sm:hidden" :title="item.detail || item.target">
+                    {{ item.detail || item.target || "—" }}
+                  </p>
                 </td>
                 <td class="mono hidden max-w-[180px] truncate text-[11px] text-ink-2 md:table-cell" :title="item.target">
                   {{ item.target || "—" }}
                 </td>
-                <td class="max-w-[260px] truncate text-ink-2" :title="item.detail">
+                <td class="hidden max-w-[260px] truncate text-ink-2 sm:table-cell" :title="item.detail">
                   {{ item.detail || "—" }}
                 </td>
-                <td class="mono hidden text-[11px] whitespace-nowrap text-ink-3 lg:table-cell">
+                <td class="mono hidden text-[11px] whitespace-nowrap text-ink-3 xl:table-cell">
                   {{ item.ip }}
                 </td>
               </tr>
               <tr v-if="!auditLoading && auditItems.length === 0">
                 <td colspan="5" class="!p-0">
-                  <EmptyState title="暂无操作记录" />
+                  <EmptyState
+                    :title="auditError ? '加载操作记录失败' : '暂无操作记录'"
+                    :description="auditError || undefined"
+                  />
                 </td>
               </tr>
             </tbody>
           </table>
         </div>
-    </section>
+      </section>
+    </div>
 
     <ConfirmDialog
       :open="pendingImport !== null"

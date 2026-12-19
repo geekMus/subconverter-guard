@@ -172,8 +172,7 @@ impl GuardEngine {
             let strikes = map.entry(norm_ip.to_string()).or_default();
             strikes.retain(|&t| t > cutoff);
             strikes.push(now);
-            let triggered = (strikes.len() as u32) + settings.rate_limit_max
-                >= settings.auto_ban_threshold;
+            let triggered = strikes.len() as u32 >= settings.auto_ban_threshold;
             if triggered {
                 map.remove(norm_ip);
             }
@@ -185,7 +184,10 @@ impl GuardEngine {
                 &BlacklistInput {
                     rule_type: BlacklistType::Ip,
                     pattern: norm_ip.to_string(),
-                    reason: Some(format!("触发自动封禁（超过阈值 {} 次）", settings.auto_ban_threshold)),
+                    reason: Some(format!(
+                        "触发自动封禁（连续 {} 次触发频率限制）",
+                        settings.auto_ban_threshold
+                    )),
                     enabled: Some(true),
                     expires_in_minutes: Some(settings.auto_ban_duration_min),
                     expires_at: None,
@@ -347,8 +349,13 @@ mod tests {
 
         assert!(guard.evaluate("203.0.113.5", "clash", &parsed, &s).allowed);
         assert!(guard.evaluate("203.0.113.5", "clash", &parsed, &s).allowed);
-        assert_eq!(guard.evaluate("203.0.113.5", "clash", &parsed, &s).action, RequestAction::Ratelimit);
-        assert_eq!(guard.evaluate("203.0.113.5", "clash", &parsed, &s).action, RequestAction::Ratelimit);
+        // 自动封禁按“触发频率限制的次数”计数，默认阈值 4 需要连续 4 次 429 后才封禁。
+        for _ in 0..4 {
+            assert_eq!(
+                guard.evaluate("203.0.113.5", "clash", &parsed, &s).action,
+                RequestAction::Ratelimit
+            );
+        }
         assert_eq!(guard.evaluate("203.0.113.5", "clash", &parsed, &s).action, RequestAction::Block);
 
         let rules = db.list_blacklist(Some("ip"), true).unwrap();

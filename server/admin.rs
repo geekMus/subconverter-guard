@@ -1078,6 +1078,11 @@ pub async fn delete_backend_handler(
     if let Some(r) = require_auth(&headers, &state) {
         return r;
     }
+    match state.db.get_backend(id) {
+        Ok(Some(_)) => {}
+        Ok(None) => return err_response(StatusCode::NOT_FOUND, "后端节点不存在"),
+        Err(e) => return err_response(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
+    }
     if state.db.backend_count().unwrap_or(0) <= 1 {
         return err_response(StatusCode::BAD_REQUEST, "至少需要保留一个后端节点");
     }
@@ -1085,6 +1090,15 @@ pub async fn delete_backend_handler(
         Ok(true) => {
             if let Err(e) = reload_pool_from_db(&state) {
                 return err_response(StatusCode::INTERNAL_SERVER_ERROR, &e);
+            }
+            let routing = state.pool.routing();
+            if routing.canary_backend_id == Some(id) {
+                let mut next = routing;
+                next.canary_backend_id = None;
+                if let Err(e) = state.db.save_routing(&next) {
+                    return err_response(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string());
+                }
+                state.pool.set_routing(next);
             }
             audit(
                 &state,
@@ -1228,12 +1242,17 @@ pub async fn save_routing_handler(
     if let Some(r) = require_auth(&headers, &state) {
         return r;
     }
-    let routing = body.normalized();
-    if routing.canary_percent > 0
-        && let Some(cid) = routing.canary_backend_id
+    let mut routing = body.normalized();
+    if let Some(cid) = routing.canary_backend_id
         && state.pool.backend_by_id(cid).is_none()
     {
-        return err_response(StatusCode::BAD_REQUEST, "试用节点不存在");
+        if routing.canary_percent > 0 {
+            return err_response(StatusCode::BAD_REQUEST, "试用节点不存在");
+        }
+        routing.canary_backend_id = None;
+    }
+    if routing.canary_percent > 0 && routing.canary_backend_id.is_none() {
+        return err_response(StatusCode::BAD_REQUEST, "试用比例大于 0 时请选择试用节点");
     }
     if let Err(e) = state.db.save_routing(&routing) {
         return err_response(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string());
@@ -1391,6 +1410,16 @@ pub async fn import_config_handler(
     let Some(obj) = body.as_object() else {
         return err_response(StatusCode::BAD_REQUEST, "配置格式无效");
     };
+    let has_backends = obj.contains_key("backends");
+    let has_routing = obj.get("routing").is_some_and(|v| !v.is_null());
+    let has_settings = obj.get("settings").is_some_and(|v| !v.is_null());
+    let has_blacklist = obj.get("blacklist").is_some_and(|v| !v.is_null());
+    if obj.get("blacklist").is_some_and(|v| !v.is_array()) {
+        return err_response(StatusCode::BAD_REQUEST, "blacklist 必须是数组");
+    }
+    if !has_backends && !has_routing && !has_settings && !has_blacklist {
+        return err_response(StatusCode::BAD_REQUEST, "配置文件中没有可导入的配置项");
+    }
     let secret = state.config.secret_key.as_deref();
     let mut imported_backends = 0usize;
 

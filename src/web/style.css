@@ -1590,7 +1590,7 @@
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 10px;
-    align-items: start;
+    align-items: stretch;
   }
   .st-settings-section {
     min-width: 0;
@@ -1698,8 +1698,8 @@
   /* ---------------- Toast ---------------- */
   .st-toasts {
     position: fixed;
-    top: 56px;
     right: 16px;
+    bottom: 16px;
     z-index: 100;
     display: flex;
     flex-direction: column;
@@ -1761,7 +1761,7 @@
   .st-toast-enter-from,
   .st-toast-leave-to {
     opacity: 0;
-    transform: translateY(-6px);
+    transform: translateY(6px);
   }
   .st-toast-move {
     transition: transform var(--st-t) var(--st-ease);
@@ -1825,8 +1825,8 @@
       padding: 0 7px;
     }
     .st-toasts {
-      top: 54px;
       right: 12px;
+      bottom: 12px;
       width: calc(100vw - 24px);
     }
     .st-save-bar {
@@ -2108,6 +2108,7 @@
     display: inline-block;
     max-width: 140px;
     overflow: hidden;
+    white-space: nowrap;
     padding: 1px 6px;
     border: 1px solid var(--st-brand-line);
     border-radius: 5px;
@@ -2293,6 +2294,36 @@
   }
   .st-seg-scroll::-webkit-scrollbar {
     display: none;
+  }
+
+  /* 列表页占满顶栏下方的可视高度：数据较多时在表格卡片内滚动，避免整页被撑长 */
+  .st-page--fill:not(.st-overview) {
+    max-height: calc(100dvh - 52px - 36px);
+  }
+  @media (max-width: 1023px) {
+    .st-page--fill:not(.st-overview) {
+      max-height: calc(100dvh - 52px - 24px);
+    }
+  }
+  @media (max-height: 560px) {
+    .st-page--fill:not(.st-overview) {
+      max-height: none;
+    }
+  }
+  @media (max-width: 350px) {
+    .st-table thead th,
+    .st-table tbody td {
+      padding-right: 4px;
+      padding-left: 4px;
+    }
+    .st-sub-id-row {
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 4px;
+    }
+    .st-sub-traffic {
+      min-width: 88px !important;
+    }
   }
 
   /* 暗色：中性底优先，彩色只保留在小面积图标与状态线 */

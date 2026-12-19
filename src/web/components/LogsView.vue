@@ -16,10 +16,12 @@ import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue"
 import { api } from "../api";
 import {
   ACTION_META,
+  BLACKLIST_TYPE_META,
   formatBytes,
   formatClock,
   formatExpireUnix,
   formatFullTime,
+  formatInterval,
   formatTime,
 } from "../format";
 import ConfirmDialog from "./ui/ConfirmDialog.vue";
@@ -136,12 +138,6 @@ const liveLabel = computed(() => {
   return sseConnected.value ? "实时更新中" : "连接中...";
 });
 
-function formatInterval(sec: number): string {
-  if (sec >= 3600 && sec % 3600 === 0) return `${sec / 3600} 小时`;
-  if (sec >= 60) return `${Math.round(sec / 60)} 分钟`;
-  return `${sec} 秒`;
-}
-
 async function loadStorage() {
   try {
     storage.value = await api.logStorage();
@@ -201,6 +197,7 @@ function matchesAppliedFilter(log: RequestLogRecord): boolean {
       log.clientIp,
       log.userAgent,
       log.configUrl,
+      log.queryRaw,
       ...log.subIds,
       ...log.subUrls,
       ...log.subDomains,
@@ -227,15 +224,17 @@ function connectSse() {
       const log = JSON.parse((ev as MessageEvent<string>).data) as RequestLogRecord;
       if (storage.value) {
         storage.value.totalLogs += 1;
-        storage.value.newestTs = log.ts;
-        if (storage.value.oldestTs === null) storage.value.oldestTs = log.ts;
+        storage.value.newestTs = Math.max(storage.value.newestTs ?? log.ts, log.ts);
+        storage.value.oldestTs = Math.min(storage.value.oldestTs ?? log.ts, log.ts);
         if (storage.value.maxRows > 0) {
           storage.value.overLimitLogs = Math.max(0, storage.value.totalLogs - storage.value.maxRows);
         }
       }
-      if (page.value === 1 && matchesAppliedFilter(log)) {
-        items.value = [log, ...items.value].slice(0, pageSize);
+      if (matchesAppliedFilter(log)) {
         total.value += 1;
+        if (page.value === 1) {
+          items.value = [log, ...items.value].slice(0, pageSize);
+        }
       }
     } catch {
       // ignore malformed SSE payload
@@ -403,11 +402,23 @@ onBeforeUnmount(() => {
             <span class="st-dot" :class="liveDotClass" />
             {{ liveLabel }}
           </UiButton>
-          <UiButton @click="downloadExport('csv')" variant="quiet" size="sm" class="px-2.5 sm:px-3">
+          <UiButton
+            title="按当前筛选条件导出，最多包含最近 5000 条匹配日志"
+            @click="downloadExport('csv')"
+            variant="quiet"
+            size="sm"
+            class="px-2.5 sm:px-3"
+          >
             <Download class="h-3.5 w-3.5" />
             导出 CSV
           </UiButton>
-          <UiButton @click="downloadExport('json')" variant="quiet" size="sm" class="px-2.5 sm:px-3">
+          <UiButton
+            title="按当前筛选条件导出，最多包含最近 5000 条匹配日志"
+            @click="downloadExport('json')"
+            variant="quiet"
+            size="sm"
+            class="px-2.5 sm:px-3"
+          >
             <Download class="h-3.5 w-3.5" />
             导出 JSON
           </UiButton>
@@ -698,7 +709,8 @@ onBeforeUnmount(() => {
           >
             <div class="font-medium text-danger">被黑名单规则 #{{ selected.matchedRuleId }} 拦截</div>
             <div class="st-code-block mt-2 !border-transparent !bg-transparent !px-0 !py-0 text-ink">
-              [{{ selected.matchedRuleType }}] {{ selected.matchedRuleValue }}
+              [{{ selected.matchedRuleType ? (BLACKLIST_TYPE_META[selected.matchedRuleType]?.label ?? selected.matchedRuleType) : "规则" }}]
+              {{ selected.matchedRuleValue }}
             </div>
           </div>
 
@@ -798,6 +810,9 @@ onBeforeUnmount(() => {
                 </div>
               </div>
             </div>
+            <p v-else-if="selected.responseKind === 'other'" class="text-ink-3">
+              未记录订阅地址（后端返回未识别为订阅配置）
+            </p>
             <p v-else class="text-ink-3">没有订阅地址参数</p>
           </section>
 

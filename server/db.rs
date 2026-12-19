@@ -1320,7 +1320,7 @@ impl GuardDatabase {
             "SELECT ts, sub_ids_json, sub_domains_json, userinfo_json FROM request_logs
              WHERE ts >= ?1 AND sub_ids_json != '[]'
                AND response_kind = 'subscription'
-             ORDER BY ts DESC LIMIT 8000",
+             ORDER BY ts DESC",
         )?;
         let rows = stmt.query_map([cutoff], |r| {
             Ok((
@@ -1509,6 +1509,23 @@ mod tests {
         assert_eq!(insights[0].sub_id, "sub-a");
         // 只有后端确认的订阅响应计入；无响应类型与明确非订阅响应均不计入
         assert_eq!(insights[0].requests, 1);
+    }
+
+    #[test]
+    fn subscription_insights_aggregate_all_logs_in_window() {
+        let db = GuardDatabase::open(":memory:").unwrap();
+        let now = now_ms();
+        let total = 8_005;
+        for i in 0..total {
+            let mut entry = sample_log(now - (total - i) * 100);
+            entry.sub_ids = vec!["sub-heavy".into()];
+            entry.response_kind = Some("subscription".into());
+            db.insert_log(entry).unwrap();
+        }
+        let insights = db.list_subscriptions(24, 10).unwrap();
+        assert_eq!(insights.len(), 1);
+        assert_eq!(insights[0].sub_id, "sub-heavy");
+        assert_eq!(insights[0].requests, total);
     }
 
     #[test]
