@@ -199,7 +199,8 @@ onMounted(() => {
     <div class="st-settings-grid">
       <section class="st-card st-settings-section">
         <header class="st-settings-section-head">
-          <div>
+          <div class="st-settings-head-main">
+            <span class="st-head-icon st-head-icon--amber"><Bell class="h-3.5 w-3.5" /></span>
             <h3>告警通知</h3>
           </div>
         </header>
@@ -216,7 +217,8 @@ onMounted(() => {
 
       <section class="st-card st-settings-section">
         <header class="st-settings-section-head">
-          <div>
+          <div class="st-settings-head-main">
+            <span class="st-head-icon st-head-icon--green"><FileJson class="h-3.5 w-3.5" /></span>
             <h3>配置导入导出</h3>
           </div>
         </header>
@@ -252,7 +254,8 @@ onMounted(() => {
 
       <section class="st-card st-settings-section lg:col-span-2">
         <header class="st-settings-section-head">
-          <div>
+          <div class="st-settings-head-main">
+            <span class="st-head-icon st-head-icon--rose"><ShieldCheck class="h-3.5 w-3.5" /></span>
             <h3>管理密码</h3>
           </div>
         </header>
@@ -305,7 +308,8 @@ onMounted(() => {
         <header class="st-settings-section-head">
           <div class="min-w-0 flex-1">
             <div class="flex items-center justify-between gap-3">
-              <div>
+              <div class="st-settings-head-main">
+                <span class="st-head-icon st-head-icon--violet"><ShieldAlert class="h-3.5 w-3.5" /></span>
                 <h3>操作记录</h3>
               </div>
               <UiButton :disabled="auditLoading" @click="loadAudit" variant="quiet" size="sm" class="shrink-0">

@@ -469,7 +469,8 @@ onMounted(() => {
     <!-- Routing & cache -->
     <section class="st-card p-4">
       <div class="flex flex-wrap items-center justify-between gap-3">
-        <div class="flex flex-wrap items-center gap-2">
+        <div class="st-card-head-main">
+          <span class="st-head-icon st-head-icon--blue"><SlidersHorizontal class="h-3.5 w-3.5" /></span>
           <h3 class="st-section-title">分配与缓存设置</h3>
           <span v-if="routingDirty" class="st-pill st-pill--warn">未保存</span>
         </div>
@@ -654,7 +655,8 @@ onMounted(() => {
     <div v-if="backends.length > 0" class="st-auto-grid">
       <div v-for="b in backends" :key="b.id" class="st-card st-backend-card flex flex-col p-4">
         <div class="flex items-start justify-between gap-3">
-          <div class="flex min-w-0 items-center gap-2">
+          <div class="flex min-w-0 items-center gap-2.5">
+            <span class="st-head-icon st-head-icon--teal"><Server class="h-3.5 w-3.5" /></span>
             <div class="min-w-0">
               <div class="flex flex-wrap items-center gap-2">
                 <h3 class="truncate font-display text-[0.98rem] font-semibold text-ink">
@@ -670,7 +672,7 @@ onMounted(() => {
           </span>
         </div>
 
-        <div class="mt-4 grid grid-cols-4 gap-2 rounded-field border border-line bg-soft p-3 text-center">
+        <div class="st-backend-stats mt-3 grid grid-cols-4 gap-2 p-2.5 text-center">
           <div>
             <div class="text-[10px] text-ink-3">请求</div>
             <div class="mono mt-0.5 text-sm font-medium text-ink">{{ b.requests }}</div>

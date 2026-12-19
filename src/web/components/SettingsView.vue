@@ -215,7 +215,8 @@ onMounted(() => {
       <form id="settings-form" class="st-settings-grid" @submit.prevent="save">
         <section id="settings-security" class="st-card st-settings-section lg:col-span-2">
           <header class="st-settings-section-head">
-            <div>
+            <div class="st-settings-head-main">
+              <span class="st-head-icon st-head-icon--blue"><Zap class="h-3.5 w-3.5" /></span>
               <h3>访问防护</h3>
             </div>
           </header>
@@ -344,7 +345,8 @@ onMounted(() => {
 
         <section id="settings-subscription" class="st-card st-settings-section">
           <header class="st-settings-section-head">
-            <div>
+            <div class="st-settings-head-main">
+              <span class="st-head-icon st-head-icon--violet"><Braces class="h-3.5 w-3.5" /></span>
               <h3>订阅 ID 识别规则</h3>
             </div>
           </header>
@@ -375,7 +377,8 @@ onMounted(() => {
 
         <section id="settings-version" class="st-card st-settings-section">
           <header class="st-settings-section-head">
-            <div>
+            <div class="st-settings-head-main">
+              <span class="st-head-icon st-head-icon--cyan"><Tag class="h-3.5 w-3.5" /></span>
               <h3>公开 /version 标识</h3>
             </div>
           </header>
@@ -424,7 +427,8 @@ onMounted(() => {
 
         <section id="settings-data" class="st-card st-settings-section lg:col-span-2">
           <header class="st-settings-section-head">
-            <div>
+            <div class="st-settings-head-main">
+              <span class="st-head-icon st-head-icon--amber"><Database class="h-3.5 w-3.5" /></span>
               <h3>日志保留与数据备份</h3>
             </div>
           </header>

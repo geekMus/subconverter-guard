@@ -399,7 +399,7 @@ onBeforeUnmount(() => {
           </div>
         </div>
         <div class="flex w-full flex-wrap items-center gap-2 sm:ml-auto sm:w-auto">
-          <UiButton :title="liveEnabled ? '点击暂停实时更新' : '点击恢复实时更新'" @click="liveEnabled = !liveEnabled" variant="quiet" size="sm" class="gap-1.5 px-2.5 sm:gap-2 sm:px-3">
+          <UiButton :title="liveEnabled ? '点击暂停实时更新' : '点击恢复实时更新'" :class="{ 'st-live-btn--on': liveEnabled }" @click="liveEnabled = !liveEnabled" variant="quiet" size="sm" class="gap-1.5 px-2.5 sm:gap-2 sm:px-3">
             <span class="st-dot" :class="liveDotClass" />
             {{ liveLabel }}
           </UiButton>
@@ -532,7 +532,7 @@ onBeforeUnmount(() => {
                   <span
                     v-for="id in row.subIds.slice(0, 2)"
                     :key="id"
-                    class="mono inline-block max-w-[140px] truncate rounded-md border border-line bg-sink px-1.5 py-0.5 text-[10.5px] align-middle text-ink"
+                    class="st-id-chip mono"
                   >
                     {{ id }}
                   </span>
