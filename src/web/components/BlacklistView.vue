@@ -119,7 +119,7 @@ onMounted(() => {
 </script>
 
 <template>
-  <div class="st-page">
+  <div class="st-page st-page--fill">
     <!-- Toolbar: type filter + actions -->
     <div class="st-card st-toolbar-card">
       <div class="flex flex-wrap items-center justify-between gap-2">
@@ -140,9 +140,9 @@ onMounted(() => {
     </div>
 
     <!-- Rules table -->
-    <div class="st-card overflow-hidden">
-      <div class="overflow-x-auto">
-        <table class="st-table w-full">
+    <div class="st-card st-table-card overflow-hidden">
+      <div class="st-table-scroll overflow-x-auto">
+        <table class="st-table w-full" :class="{ 'st-table--fill': !loading && filteredRules.length === 0 }">
           <thead>
             <tr>
               <th>规则</th>

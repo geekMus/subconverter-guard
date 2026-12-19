@@ -321,7 +321,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="st-page">
+  <div class="st-page st-page--fill">
     <!-- Toolbar: filters + log actions -->
     <form class="st-card st-toolbar-card" @submit.prevent="applyFilters">
       <div class="flex flex-wrap items-center gap-2">
@@ -458,9 +458,9 @@ onBeforeUnmount(() => {
     </div>
 
     <!-- Table -->
-    <div class="st-card overflow-hidden">
-      <div class="overflow-x-auto">
-        <table class="st-table w-full">
+    <div class="st-card st-table-card overflow-hidden">
+      <div class="st-table-scroll overflow-x-auto">
+        <table class="st-table w-full" :class="{ 'st-table--fill': !loading && items.length === 0 }">
           <thead>
             <tr>
               <th>时间</th>

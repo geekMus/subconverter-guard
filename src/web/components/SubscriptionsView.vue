@@ -108,7 +108,7 @@ onMounted(() => {
 </script>
 
 <template>
-  <div class="st-page">
+  <div class="st-page st-page--fill">
     <section class="st-card st-stats-card" aria-label="订阅概览指标">
       <div class="st-stats-grid">
         <div class="st-stat-cell">
@@ -160,9 +160,9 @@ onMounted(() => {
       </div>
     </div>
 
-    <div class="st-card overflow-hidden">
-      <div class="overflow-x-auto">
-        <table class="st-table w-full">
+    <div class="st-card st-table-card overflow-hidden">
+      <div class="st-table-scroll overflow-x-auto">
+        <table class="st-table w-full" :class="{ 'st-table--fill': !loading && filtered.length === 0 }">
           <thead>
             <tr>
               <th>订阅 ID / 域名</th>
@@ -188,7 +188,7 @@ onMounted(() => {
             <tr v-for="item in filtered" v-else :key="item.subId" class="st-table__row">
               <td class="min-w-0">
                 <div class="flex items-center justify-between gap-2">
-                  <div class="mono max-w-[130px] truncate font-medium text-ink sm:max-w-[260px]" :title="item.subId">
+                  <div class="mono min-w-0 max-w-[96px] truncate font-medium text-ink sm:max-w-[260px]" :title="item.subId">
                     {{ item.subId }}
                   </div>
                   <button
@@ -214,7 +214,7 @@ onMounted(() => {
               <td class="mono hidden whitespace-nowrap text-ink md:table-cell">
                 {{ item.requests }}
               </td>
-              <td class="min-w-[112px] sm:min-w-[150px]">
+              <td class="min-w-[100px] sm:min-w-[150px]">
                 <template v-if="trafficInfo(item)">
                   <div class="mono text-[10px] whitespace-nowrap text-ink-3">
                     {{ formatBytes(trafficInfo(item)!.used) }} / {{ formatBytes(trafficInfo(item)!.total) }}

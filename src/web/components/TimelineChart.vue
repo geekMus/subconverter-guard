@@ -11,14 +11,14 @@ const wrapRef = ref<HTMLElement | null>(null);
 const width = ref(760);
 let resizeObserver: ResizeObserver | null = null;
 
-const height = 220;
+const height = ref(220);
 const padLeft = 36;
 const padRight = 8;
 const padTop = 14;
 const padBottom = 26;
 
 const innerW = computed(() => width.value - padLeft - padRight);
-const innerH = height - padTop - padBottom;
+const innerH = computed(() => height.value - padTop - padBottom);
 
 const scaleInfo = computed(() => {
   const rawMax = Math.max(1, ...props.data.map((b) => b.total));
@@ -36,8 +36,11 @@ const labelStep = computed(() =>
 );
 
 function measure() {
-  const next = wrapRef.value?.clientWidth ?? 760;
-  width.value = Math.max(280, Math.round(next));
+  const el = wrapRef.value;
+  const nextW = el?.clientWidth ?? 760;
+  const nextH = el?.clientHeight ?? 0;
+  width.value = Math.max(280, Math.round(nextW));
+  if (nextH >= 160) height.value = Math.round(nextH);
 }
 
 onMounted(() => {
@@ -53,11 +56,11 @@ onBeforeUnmount(() => {
 });
 
 function yPos(val: number): number {
-  return padTop + innerH - (val / scaleInfo.value.max) * innerH;
+  return padTop + innerH.value - (val / scaleInfo.value.max) * innerH.value;
 }
 
 function segHeight(val: number): number {
-  return (Math.max(0, val) / scaleInfo.value.max) * innerH;
+  return (Math.max(0, val) / scaleInfo.value.max) * innerH.value;
 }
 
 function segments(bucket: TimeBucket) {
@@ -72,7 +75,7 @@ function barX(idx: number): number {
 }
 
 function allowedY(bucket: TimeBucket): number {
-  return padTop + innerH - segHeight(segments(bucket).allowed);
+  return padTop + innerH.value - segHeight(segments(bucket).allowed);
 }
 
 function blockedY(bucket: TimeBucket): number {
@@ -114,7 +117,7 @@ const tooltipStyle = computed(() => {
   const gap = 14;
   const edge = 4;
   const maxW = Math.max(0, width.value);
-  const maxH = height;
+  const maxH = height.value;
   let left = pointer.x + gap;
   if (left + tooltipSize.w > maxW - edge) {
     left = pointer.x - tooltipSize.w - gap;
@@ -132,7 +135,7 @@ const tooltipStyle = computed(() => {
 <template>
   <div
     ref="wrapRef"
-    class="relative w-full"
+    class="st-timeline relative w-full"
     @mousemove="trackPointer"
     @mouseleave="hovered = null"
   >
@@ -279,6 +282,10 @@ const tooltipStyle = computed(() => {
 </template>
 
 <style scoped>
+.st-timeline {
+  flex: 1 1 auto;
+  min-height: 200px;
+}
 .chart-grid {
   stroke: var(--st-line);
   stroke-dasharray: 3 4;
