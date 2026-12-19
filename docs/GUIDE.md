@@ -1,0 +1,387 @@
+# subconverter-guard 使用与配置指南
+
+本文档描述项目的功能、配置项、后台页面、管理 API 与行为语义。不包含开发/验收过程记录。
+
+## 1. 项目定位
+
+subconverter-guard 是 [tindy2013/subconverter](https://github.com/tindy2013/subconverter) 的前置网关，在同一进程内提供两个相互独立的监听面：
+
+- **公网转换入口（`HOST:PORT`，默认 `0.0.0.0:27100`）**：提供原版 subconverter 的公开接口（`/sub`、`/convert` 等）与 `/healthz`，响应带 `Access-Control-Allow-Origin: *` 并支持 `OPTIONS` 预检；`/version` 由本服务直接生成（不访问上游）并支持提供者前后缀配置；负责识别真实客户端 IP、订阅信息、黑名单、请求频率限制和请求日志。管理页面、管理 API、指标、根路径以及原版非 API 模式的 `/get`、`/getlocal` 在此端口一律不提供。
+- **内部管理后台（`ADMIN_HOST:ADMIN_PORT`，默认 `127.0.0.1:27101`）**：提供内嵌 Vue 3 管理后台（`/admin/`）、全部 `/api/admin/*`、Prometheus `/metrics` 与 `/healthz`。管理面通过 `ADMIN_PASSWORD` 密码登录保护（登录页只需输入密码，管理员账号固定；未配置密码时禁止登录），默认仅监听本机回环。
+- 两个监听共享同一进程、SQLite 数据库、后端池、缓存、限流状态与告警配置；可管理多个 subconverter 后端节点，按设置分配请求、出错自动切换、恢复后自动重新启用，并提供告警通知、操作记录和备份。
+
+```text
+公网客户端 → subconverter-guard public :27100（HOST:PORT）
+               ├─ 原版公开接口（/sub、/convert 等，含 CORS 预检）+ 本地生成的 /version + /healthz
+               ├─ 防护：黑名单 / IP 频率限制 / 订阅 ID 频率限制 / 请求日志
+               ├─ 分配：结果缓存 / 选择后端节点 / 自动切换 / 总等待上限
+               ├─ 后端节点：subconverter A、B、C …（按权重轮流、优先最快或固定节点）
+               └─ /admin、/api/admin/*、/metrics、/ 均不可见
+
+内网管理员 → subconverter-guard admin :27101（ADMIN_HOST:ADMIN_PORT，默认 127.0.0.1）
+               ├─ /admin/ 内嵌控制台（密码登录，仅输入 ADMIN_PASSWORD）
+               ├─ /api/admin/*、/metrics、/healthz（API 与指标需登录）
+               └─ / 与 /admin 重定向到 /admin/（REDIRECT_ROOT_TO_ADMIN）
+```
+
+一次请求只会交给一个健康后端完成，不会合并多个后端的转换结果；同一后端池中的 subconverter 应保持相同配置与规则集。
+
+## 2. 核心功能
+
+- **请求日志**：记录 IP、客户端标识、转换格式、远程配置、订阅地址/域名/订阅 ID、状态码、耗时、大小、实际使用的后端、每次尝试、自动切换与缓存使用情况，并实时更新。
+- **黑名单**：IP、IP 网段（CIDR）、域名（含子域）、订阅地址、订阅 ID、客户端标识（UA）六类规则；支持永久/临时拉黑与自动封禁。
+- **频率限制**：按客户端 IP 统计一段时间内的请求次数；也可按订阅 ID 单独限制。
+- **多后端节点**：后台增删改节点、权重、启用/停用、暂停接新请求、单独超时；旧环境变量自动迁移为默认节点。
+- **分配方式**：按权重轮流分配、优先最快的节点、固定使用同一节点；支持按订阅 ID 让一定比例的请求优先试用指定节点。
+- **自动切换与暂停**：按错误类型决定是否重试，受总等待上限约束；连续失败达到次数后自动暂停，等待结束后放行一次试探请求，成功即恢复；全部节点暂停时仍允许一次试探。
+- **结果缓存**：只在内存中缓存成功结果；相同请求同时到达时只发一次后端请求；全部后端出错时可返回旧缓存。
+- **运维功能**：逐节点或全部重新加载配置、刷新规则、清除缓存；转换测试；配置导入导出；自动备份数据库；操作记录；Token 加密保存。
+- **监控与告警**：Prometheus `/metrics`（仅管理端口）、Webhook 告警（generic / feishu / wecom / telegram）、订阅统计。
+- **双端口隔离与安全边界**：公网端口仅原版 subconverter 公开接口可达（含 `/convert` 与 CORS 预检；`/version` 由本服务本地生成），`/admin`、`/api/admin/*`、`/metrics`、`/`、`/get`、`/getlocal` 等返回 404；`/readconf`、`/updateconf`、`/refreshrules`、`/flushcache` 在公网端口返回 403，仅管理员通过后台逐节点触发。管理端口使用 `ADMIN_PASSWORD` 登录保护（HttpOnly Cookie 会话、登录失败限速；未配置时禁止登录），默认只监听 `127.0.0.1`。
+
+### 会被转发的路径
+
+对外按原版 subconverter 的行为转发以下公开接口：
+
+`/sub`、`/sub2clashr`、`/surge2clash`、`/getprofile`、`/getruleset`、`/render`、`/convert`、`/qx-rewrite`、`/qx-script`。
+
+- `/version` 不转发上游，由本服务直接生成并返回 `text/plain`（支持 `GET`/`HEAD`，`Cache-Control: no-store`）：
+  - 版本号采用纯日期格式：发布为 `YYYY.MM.DD`（同一天再次发布加 `.1`、`.2`…），开发构建为 `YYYY.MM.DD+dev`。解析优先级：`APP_VERSION` 环境变量 → 仓库根目录 `VERSION` 文件 → 与当前提交精确匹配的日期 git tag（如 `v2026.12.19`）→ 当前日期 `+dev`。
+  - 默认：`subconverter <版本号> backend`；
+  - 在后台「设置 → 公开 /version 标识」填写提供者名称（如 `mus`）后返回 `subconverter <版本号> backend provided by mus`，保存后立即生效；也可填写自定义前缀/后缀模板（支持 `{version}`、`{provider}` 占位符，填写后覆盖默认的 `provided by` 追加）。
+  - 环境变量 `VERSION_PROVIDER` / `VERSION_PREFIX` / `VERSION_SUFFIX` 仅作为尚未保存后台设置时的初始默认值，数据库中的设置优先。
+- 所有公网响应带 `Access-Control-Allow-Origin: *`；`OPTIONS` 预检返回相应允许方法（`/sub` 为 `GET,HEAD`，其余为 `GET`）/允许请求头；未知路径的预检返回 404。
+- `/get`、`/getlocal`（原版非 API 模式接口）不对外暴露；`/readconf`、`/updateconf`、`/refreshrules`、`/flushcache` 仍返回 403。
+
+### 两个端口的行为
+
+| 请求路径 | 公网端口（`HOST:PORT`） | 管理端口（`ADMIN_HOST:ADMIN_PORT`） |
+|---|---|---|
+| 原版公开接口（`/sub`、`/convert` 等与预检） | 正常守卫并转发；`OPTIONS` 返回 CORS 预检 | 404 |
+| `/version` | 200，本服务本地生成（不访问上游） | 404 |
+| `/healthz` | 200 | 200 |
+| `/admin`、`/admin/*` | 404 | 内嵌控制台静态资源；开发模式重定向到 Vite |
+| `/api/admin/*` | 404 | 登录后管理 API（`/api/admin/login`、`/api/admin/me`、`/api/admin/logout` 公开） |
+| `/metrics` | 404 | 登录后 Prometheus 指标 |
+| `/` | 404 | 默认 307 重定向到 `/admin/`；关闭 `REDIRECT_ROOT_TO_ADMIN` 时返回纯文本提示 |
+| `/readconf`、`/updateconf`、`/refreshrules`、`/flushcache` | 403 `Forbidden` | 404 |
+| 其他未知路径 | 404 | 404 |
+
+## 3. 快速开始
+
+### Docker 镜像（推荐）
+
+项目通过 GitHub Actions 将多架构镜像（`linux/amd64`、`linux/arm64`）发布到 GitHub Container Registry：
+
+```bash
+docker pull ghcr.io/geekmus/subconverter-guard:latest
+```
+
+使用仓库中的 `docker-compose.yml`（默认直接拉取该镜像，同时启动一个仅内网可达的 subconverter 上游）：
+
+```bash
+cp .env.example .env
+# 必须设置 ADMIN_PASSWORD（管理后台登录密码）；按需设置 UPSTREAM_TOKEN、TRUST_PROXY 等
+docker compose pull
+docker compose up -d
+```
+
+- 订阅转换入口（公网）：`http://<host>:27100/sub?target=clash&url=...`
+- 管理后台（内部）：`http://127.0.0.1:27101/admin/`（默认仅本机可访问，首次打开输入 `ADMIN_PASSWORD` 登录）
+
+Compose 默认映射公网 `27100:27100` 与管理回环 `127.0.0.1:27101:27101`；远程管理请使用 SSH 端口转发。镜像标签规则：推送到 `main` 发布 `main` / `latest`；推送 `vX.Y.Z` 标签发布 `X.Y.Z`、`X.Y`、`X`、`latest`。首次发布后请确认 GHCR 包可见性为 Public（私有镜像需先 `docker login ghcr.io`）。
+
+不使用 Compose 时可直接运行：
+
+```bash
+docker run -d --name subconverter-guard --restart unless-stopped \
+  -p 27100:27100 -p 127.0.0.1:27101:27101 \
+  -e ADMIN_HOST=0.0.0.0 -e ADMIN_PORT=27101 \
+  -e ADMIN_PASSWORD='<设置一个强密码>' \
+  -e UPSTREAM_URL=http://<subconverter-host>:25500 \
+  -v "$PWD/data:/data" \
+  ghcr.io/geekmus/subconverter-guard:latest
+```
+
+### 从源码构建（开发）
+
+普通使用无需本地构建：
+
+```bash
+bun install
+bun run build:web
+cargo build --release
+cp .env.example .env
+# 至少设置 UPSTREAM_URL；管理端默认 127.0.0.1:27101
+./target/release/subconverter-guard
+```
+
+开发模式（热更新）：
+
+```bash
+bun run dev         # 同时启动 Vite 与 Rust 后端，自动设置 DEV_FRONTEND_URL=http://127.0.0.1:27102
+```
+
+也可以分两个终端启动：
+
+```bash
+bun run dev:web     # Vite 热更新：http://127.0.0.1:27102/admin/
+bun run dev:server  # 未设置 DEV_FRONTEND_URL 时默认跳转到上面的 Vite 地址
+```
+
+访问 `http://127.0.0.1:27101/admin/` 会被 302 跳转到 Vite；修改 `src/web` 下文件即时热更新。注意：直接运行 release 二进制且未设置 `DEV_FRONTEND_URL` 时会使用内嵌的 `dist/web`，前端改动必须重新 `bun run build:web` 并重新构建二进制才会出现。
+
+Vite 开发代理约定：`/api` 与 `/metrics` 代理到管理端口 `127.0.0.1:27101`；`/sub`、`/version`、`/convert`、`/getprofile` 等原版公开路径代理到公网端口 `127.0.0.1:27100`。
+
+## 4. 环境变量
+
+### 基础与后端地址
+
+| 变量 | 默认值 | 说明 |
+|---|---|---|
+| `HOST` / `PORT` | `0.0.0.0` / `27100` | 对外转换入口监听地址与端口 |
+| `ADMIN_HOST` / `ADMIN_PORT` | `127.0.0.1` / `27101` | 内部管理监听地址与端口；管理端需 `ADMIN_PASSWORD` 登录，建议仅限可信网络可达 |
+| `ADMIN_PASSWORD` | 空（debug 开发构建默认 `pw`） | 管理后台登录密码；release/Docker 必填，未设置时管理登录被锁定；debug 构建（如 `cargo run`）未设置时默认使用 `pw` |
+| `SESSION_TTL_HOURS` | `168` | 管理登录会话有效期（1–2160 小时） |
+| `VERSION_PROVIDER` | 空 | `/version` 提供者名称的初始默认值；后台「设置 → 公开 /version 标识」保存后以数据库为准 |
+| `VERSION_PREFIX` | 空 | `/version` 自定义前缀模板的初始默认值（支持 `{version}`、`{provider}`）；设置后覆盖默认 provider 追加 |
+| `VERSION_SUFFIX` | 空 | `/version` 自定义后缀模板的初始默认值（支持 `{version}`、`{provider}`） |
+| `UPSTREAM_URL` | `http://127.0.0.1:25500` | 旧版单个后端地址；仅在首次启动且数据库无后端节点时生成「默认后端」 |
+| `UPSTREAM_TOKEN` | 空 | 默认后端的管理 Token |
+| `UPSTREAM_TIMEOUT_MS` | `25000` | 默认总等待上限（范围 1000–300000，最终以首次初始化时的默认值为准） |
+| `DATA_DIR` | `data` | 数据目录，默认数据库位于 `data/guard.db` |
+| `DB_PATH` | 自动 | 可显式指定 SQLite 路径，`:memory:` 用于临时内存库 |
+| `TRUST_PROXY` | `false` | 是否信任 `X-Forwarded-For`（需同时配置可信代理） |
+| `TRUSTED_PROXIES` | 本机与私有网段 | 可信代理 IP/CIDR，逗号分隔 |
+| `CLEANUP_INTERVAL_SEC` | `3600` | 后台清理任务间隔（过期日志、黑名单、操作记录、备份检查） |
+| `REDIRECT_ROOT_TO_ADMIN` | `true` | 管理端口访问 `/` 是否重定向到 `/admin/`（公网端口始终 404） |
+| `DEV_FRONTEND_URL` | 空 | 开发模式：设置后管理端口的 `/admin` 返回 302 到 Vite 地址（如 `http://127.0.0.1:27102`），生产留空 |
+| `GUARD_SECRET_KEY` | 空 | 设置后，新保存的后端 Token 会加密存入数据库；丢失该密钥将无法解密旧 Token |
+
+### 防护与频率限制
+
+| 变量 | 默认值 | 说明 |
+|---|---|---|
+| `RATE_LIMIT_ENABLED` | `true` | 是否启用按 IP 的请求频率限制 |
+| `RATE_LIMIT_MAX` | `60` | 单个 IP 在一段时间内最多允许的请求数 |
+| `RATE_LIMIT_WINDOW_SEC` | `60` | IP 频率限制的统计时间段（秒） |
+| `AUTO_BAN_ENABLED` | `false` | 连续触发次数达到设定值后是否自动临时封禁 IP |
+| `AUTO_BAN_THRESHOLD` | `120` | 连续触发多少次后自动封禁 |
+| `AUTO_BAN_DURATION_MIN` | `60` | 自动封禁时长（分钟） |
+| `LOG_RETENTION_DAYS` | `30` | 日志最长保留天数（1–3650 天）；超过天数的日志会自动删除 |
+| `LOG_MAX_ROWS` | `200000` | 日志最大保留条数（1000–10000000 条）；超过后优先清理最旧日志 |
+| `SUB_ID_PARAMS` | `id,sub_id,subid,token,sub,key,subscribe` | 用于识别订阅 ID 的参数名 |
+| `SUB_ID_REGEX` | 空 | 自定义订阅 ID 匹配规则（正则表达式，取第一个括号内的内容） |
+| `SUB_ID_RATE_LIMIT_ENABLED` | `false` | 是否按订阅 ID 单独限制请求频率 |
+| `SUB_ID_RATE_LIMIT_MAX` | `120` | 单个订阅 ID 在一段时间内最多允许的请求数 |
+| `SUB_ID_RATE_LIMIT_WINDOW_SEC` | `60` | 订阅 ID 频率限制的统计时间段（秒） |
+
+以上防护项均可在后台「设置」页动态修改并立即生效（数据库值优先于环境变量）。
+
+### 告警
+
+| 变量 | 默认值 | 说明 |
+|---|---|---|
+| `ALERT_WEBHOOK_URL` | 空 | 告警接收地址；为空则不发送告警 |
+| `ALERT_WEBHOOK_TYPE` | `generic` | `generic` / `feishu` / `wecom` / `telegram` |
+| `ALERT_TELEGRAM_CHAT_ID` | 空 | Telegram 的 chat id（URL 形如 `https://api.telegram.org/bot<token>/sendMessage`） |
+| `ALERT_COOLDOWN_SEC` | `300` | 同一事件多少秒内不重复通知 |
+
+触发事件：节点被自动暂停、连接检测失败、连接检测恢复、节点恢复、全部后端不可用。后台「设置」页可发送测试告警。
+
+### 备份
+
+| 变量 | 默认值 | 说明 |
+|---|---|---|
+| `BACKUP_ENABLED` | `false` | 是否启用定时备份 |
+| `BACKUP_INTERVAL_HOURS` | `24` | 备份间隔（1–720 小时） |
+| `BACKUP_KEEP` | `7` | 保留最近备份份数（1–100） |
+| `BACKUP_DIR` | `<DATA_DIR>/backups` | 备份文件目录 |
+
+## 5. 分配与缓存设置
+
+可在后台「后端 → 分配与缓存设置」修改，保存在 SQLite 数据库的 `routing` 配置中。
+
+| 字段 | 默认值 | 范围 / 说明 |
+|---|---|---|
+| `strategy` | `weighted_rr` | `weighted_rr` 按权重轮流；`least_latency` 优先最快的节点；`sticky` 固定使用同一节点 |
+| `maxAttempts` | `2` | 1–5，包含第一次请求；POST 等非 GET/HEAD 请求始终只尝试一次 |
+| `attemptTimeoutMs` | `10000` | 500–120000；单次请求超时（可被节点的单独超时覆盖） |
+| `totalTimeoutMs` | `25000` | 所有尝试共用的总等待上限，不会叠加 |
+| `probeIntervalSec` | `15` | 5–3600；自动检测节点是否可用的间隔 |
+| `failureThreshold` | `3` | 1–100；连续失败多少次后自动暂停 |
+| `cooldownSec` | `30` | 1–3600；自动暂停后等待恢复的时间，结束后放行一次试探请求 |
+| `stickyKey` | `sub_id` | `sub_id` / `url` / `ip`（固定依据），仅在“固定使用同一节点”时使用 |
+| `canaryBackendId` / `canaryPercent` | 空 / `0` | 试用节点与 0–100 比例，按订阅 ID 分配 |
+| `cacheEnabled` | `false` | 是否缓存转换结果（仅内存） |
+| `cacheTtlSec` | `60` | 1–86400；缓存有效期 |
+| `cacheMaxEntries` | `512` | 1–10000；最多缓存条数（超出后清理最旧条目） |
+| `cacheMaxBodyBytes` | `2097152` | 1024–67108864；返回内容超过该大小时不缓存 |
+| `cacheStaleIfError` | `true` | 后端出错或全部失败时返回过期缓存 |
+
+### 错误分类与自动切换
+
+| 后端返回 | 处理 |
+|---|---|
+| 连接失败 / 超时 / 返回内容读取失败 | 视为失败，切换到下一节点 |
+| `429` / `5xx` | 视为失败并切换节点；全部尝试仍失败时返回最后一个后端响应 |
+| `4xx`（除 429） | 不重试、不计入自动暂停，原样返回 |
+| `2xx` / `3xx` | 成功（3xx 不跟随跳转，直接透传） |
+| 全部节点已暂停 | 允许放行一次试探请求；仍失败返回 502 |
+
+### 缓存行为
+
+- 仅缓存 `GET`、无请求体、后端返回 2xx、大小不超过上限的结果；不缓存 `Set-Cookie`。
+- 缓存键为 `path + "?" + query_raw`（参数顺序不同视为不同键）。
+- 相同请求同时到达时，只由第一个请求访问后端，其余请求等待并复用结果；第一个请求取消时会由等待者接手。
+- 后端出错时返回旧缓存的保留上限为 `max(有效期 × 10, 3600 秒)`。
+- 清空缓存的时机：调用 `flushcache`、新增/编辑/删除后端、修改分配与缓存设置、导入配置、后台“清除缓存”。
+- 响应头 `x-guard-cache` 取值：`hit` / `miss` / `coalesced` / `stale`；`x-guard-attempts` 为实际尝试次数。
+
+## 6. 管理后台
+
+管理后台仅在管理监听端口提供：`http://<admin-host>:<ADMIN_PORT>/admin/`（默认 `http://127.0.0.1:27101/admin/`）。首次打开会显示登录页，只需输入 `ADMIN_PASSWORD`（管理员账号固定，无需用户名）；登录成功后通过 HttpOnly Cookie（`sg_session`，`SameSite=Strict`）保持会话，顶栏可退出登录。登录会话保存在进程内存中，服务重启后需要重新登录。
+
+- **概览**：关键指标（今日请求、已拦截、活跃 IP、平均耗时、使用缓存、自动切换）、每小时趋势图、后端节点状态列表、高频客户端 IP / 订阅 ID / 订阅域名排行（可直接查看日志或拉黑）。
+- **请求日志**：按 IP、订阅 ID、域名、转换格式和结果筛选；实时更新、CSV 导出、清空日志；表格标记“切换×N”与缓存状态；详情抽屉展示基本信息、匹配到的黑名单规则、每次尝试过程、订阅 ID/地址/域名、远程配置、订阅流量信息与错误摘要。
+- **黑名单**：按类型筛选并显示数量、启用/停用开关、删除确认；支持临时有效期。
+- **订阅**：按订阅 ID 汇总请求次数、流量使用进度、到期时间（7 天内到期/已过期提醒）、关联域名；支持搜索与拉黑。
+- **后端**：节点汇总、分配与缓存设置、节点卡片（状态、请求/失败/接手/延迟、12 小时迷你柱状图、权重、超时、版本、最近检测时间、错误信息、启用与“暂停接新请求”开关、测试连接/重新加载配置/刷新规则/清除缓存/编辑/删除）、添加/编辑节点弹窗、转换测试台。
+- **设置**：频率限制、频繁触发后自动封禁、按订阅 ID 限制频率、订阅 ID 识别规则、公开 `/version` 标识（提供者名称与可选前后缀，带实时预览）、日志保留与自动/立即备份、告警测试、配置导入导出、后端节点信息、操作记录。
+- **版本与项目信息**：侧栏版本胶囊、登录页和 `/api/admin/me` 使用构建时注入的日期版本；登录页底部提供 GitHub 仓库、使用文档、更新记录和问题反馈入口。后台控制台不显示项目链接块，改为在 DOM 与浏览器控制台透出归属信息：`index.html` 的 meta / JSON-LD / body data 属性、`#app-version-info`、`window.__SUBCONVERTER_GUARD_ATTRIBUTION__` 与启动控制台说明，并提供 `/admin/humans.txt`。
+
+后台所有页面采用同一套响应式布局：桌面显示左侧边栏；宽度小于 `<1024px` 时侧栏隐藏，改为顶栏汉堡菜单展开下拉导航，顶栏滚动时显示半透明毛玻璃底板。
+
+### 节点 Token 规则
+
+- 新增节点时 Token 可留空；编辑时留空表示保持现有 Token，也可点击“清除已保存 Token”。
+- 接口不返回 Token 明文，只返回 `hasToken`。
+- 配置 `GUARD_SECRET_KEY` 后使用 AES-256-GCM 加密存储；未配置时按明文存入 SQLite（沿用本地信任边界）。
+
+## 7. 管理 API
+
+管理 API 仅在管理监听端口（默认 `127.0.0.1:27101`）提供，需要登录鉴权：
+
+- 浏览器登录后自动携带 HttpOnly `sg_session` Cookie；
+- 脚本/监控也可使用 `Authorization: Bearer <ADMIN_PASSWORD>` 请求头；
+- 未登录访问受保护接口返回 `401 Unauthorized`；登录失败 5 次/5 分钟触发 IP 限流（`429` + `Retry-After`）；未配置 `ADMIN_PASSWORD` 时登录接口返回 `503` 且管理页面无法进入；
+- 公网端口对所有 `/api/admin/*` 请求返回 404。管理端口仍建议只从受信网络访问。
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| `GET` | `/api/admin/me` | 当前登录状态与构建版本号（`authenticated`、`authRequired`、`expiresAt`、`version`） |
+| `POST` | `/api/admin/login` | 密码登录（body `{"password":"..."}`），成功后写入 HttpOnly 会话 Cookie |
+| `POST` | `/api/admin/logout` | 退出登录并清除服务端会话与 Cookie |
+| `GET` | `/api/admin/stats?hours=24` | 概览统计（1–168 小时） |
+| `GET` | `/api/admin/events` | SSE 实时日志事件 |
+| `GET/DELETE` | `/api/admin/logs` | 日志分页查询 / 按 `olderThanDays` 清理或清空全部 |
+| `GET` | `/api/admin/logs/export?format=csv|json` | 导出日志（最多 5000 条） |
+| `GET` | `/api/admin/logs/storage` | 日志存储统计（总数、最早/最新时间、保留天数、最大条数、清理间隔、待清理数、数据库大小） |
+| `GET` | `/api/admin/logs/{id}` | 日志详情 |
+| `GET/POST` | `/api/admin/blacklist` | 列表 / 新增规则 |
+| `PATCH/DELETE` | `/api/admin/blacklist/{id}` | 修改 / 删除规则 |
+| `GET/PUT` | `/api/admin/settings` | 读取 / 保存防护设置 |
+| `GET` | `/api/admin/backends` | 后端列表、运行状态、池摘要与路由策略 |
+| `POST` | `/api/admin/backends` | 新增后端 |
+| `PATCH/DELETE` | `/api/admin/backends/{id}` | 编辑 / 删除后端（至少保留 1 个） |
+| `POST` | `/api/admin/backends/{id}/probe` | 立即检测节点连接 |
+| `POST` | `/api/admin/backends/{id}/action` | 单节点执行 `readconf` / `refreshrules` / `flushcache` |
+| `POST` | `/api/admin/backends/action` | 全部启用节点执行运维动作 |
+| `GET/PUT` | `/api/admin/routing` | 读取 / 保存分配与缓存设置 |
+| `GET/DELETE` | `/api/admin/cache` | 缓存统计 / 清空缓存 |
+| `GET` | `/api/admin/audit?page=1&pageSize=20` | 操作记录分页 |
+| `GET` | `/api/admin/subscriptions?hours=720&limit=100` | 订阅统计汇总 |
+| `POST` | `/api/admin/convert-test` | 转换测试（`url`、`target`、`config`、`backendId`） |
+| `GET` | `/api/admin/config/export?includeSecrets=false` | 导出配置 JSON（默认不含 Token） |
+| `POST` | `/api/admin/config/import` | 导入配置 JSON（按后端 URL 合并） |
+| `GET/POST` | `/api/admin/backups` | 备份列表 / 立即备份 |
+| `POST` | `/api/admin/alerts/test` | 发送测试告警 |
+| `GET` | `/healthz` | 存活检查（公网端口与管理端口均提供） |
+| `GET` | `/metrics` | Prometheus 指标（仅管理端口） |
+| 兼容保留 | `/api/admin/backend/status`、`/api/admin/backend/action` | 旧版单后端接口，返回池聚合结果 |
+
+### 请求示例
+
+```bash
+# 登录换取 HttpOnly Cookie（脚本也可直接使用 Authorization: Bearer 头）
+curl -X POST http://127.0.0.1:27101/api/admin/login \
+  -H "Content-Type: application/json" \
+  -c cookies.txt \
+  -d '{"password":"你的管理密码"}'
+
+# 新增后端节点
+curl -X POST http://127.0.0.1:27101/api/admin/backends \
+  -H "Authorization: Bearer $ADMIN_PASSWORD" \
+  -H "Content-Type: application/json" \
+  -d '{"name":"备用-新加坡","url":"http://10.0.0.12:25500","token":"upstream-token","weight":2,"enabled":true}'
+
+# 开启缓存并调整策略（未提供字段使用默认值）
+curl -X PUT http://127.0.0.1:27101/api/admin/routing \
+  -H "Authorization: Bearer $ADMIN_PASSWORD" \
+  -H "Content-Type: application/json" \
+  -d '{"strategy":"weighted_rr","maxAttempts":2,"cacheEnabled":true,"cacheTtlSec":60}'
+
+# 单节点重新加载配置
+curl -X POST http://127.0.0.1:27101/api/admin/backends/2/action \
+  -H "Authorization: Bearer $ADMIN_PASSWORD" \
+  -H "Content-Type: application/json" \
+  -d '{"action":"readconf"}'
+
+# 公网转换入口示例
+curl "http://127.0.0.1:27100/sub?target=clash&url=https%3A%2F%2Fexample.com%2Fsub%3Ftoken%3Dabc"
+```
+
+## 8. 指标与告警负载
+
+### Prometheus 指标（管理端口 `/metrics`）
+
+公网端口不提供 `/metrics`；管理端口需要登录鉴权，请使用浏览器会话 Cookie 或 `Authorization: Bearer <ADMIN_PASSWORD>` 抓取，例如：
+
+```bash
+curl -H "Authorization: Bearer $ADMIN_PASSWORD" http://127.0.0.1:27101/metrics
+```
+
+- `guard_requests_total`、`guard_requests_allowed_total`、`guard_requests_blocked_total`、`guard_requests_ratelimited_total`、`guard_requests_errors_total`
+- `guard_failover_requests_total`、`guard_cache_hits_total`、`guard_cache_misses_total`、`guard_cache_coalesced_total`、`guard_cache_stale_total`
+- `guard_cache_enabled`、`guard_cache_entries`
+- `guard_logs_total`、`guard_logs_expired_pending`、`guard_logs_over_limit_pending`、`guard_logs_retention_days`、`guard_logs_max_rows`、`guard_logs_oldest_timestamp_seconds`、`guard_logs_database_bytes`
+- `guard_backends_total`、`guard_backends_enabled`、`guard_backends_healthy`、`guard_backends_open_circuit`
+- 按后端标签 `backend="<名称>",id="<id>"`：`guard_backend_up`、`guard_backend_circuit_open`、`guard_backend_requests_total`、`guard_backend_success_total`、`guard_backend_failures_total`、`guard_backend_failovers_in_total`、`guard_backend_latency_ms`
+
+### Webhook 负载
+
+- `generic`：`{"event","level","title","message","timestamp","service":"subconverter-guard"}`
+- `feishu`：`{"msg_type":"text","content":{"text":"[LEVEL] title\nmessage"}}`
+- `wecom`：`{"msgtype":"markdown","markdown":{"content":"**title**\n> message"}}`
+- `telegram`：`{"chat_id": "...","text":"[LEVEL] title\nmessage"}`
+
+## 9. 数据存储与兼容迁移
+
+日志保存策略：`request_logs` 同时受「最长保留天数」（`LOG_RETENTION_DAYS`，默认 30 天）与「最大保留条数」（`LOG_MAX_ROWS`，默认 200,000 条）约束；后台清理任务启动时立即执行一次，之后按 `CLEANUP_INTERVAL_SEC`（默认 3600 秒）运行，先删除超过保留天数的日志，再删除超出条数上限的最旧日志。当前日志总数、最早/最新时间、待清理数量、数据库占用可通过日志页 / 设置页、`GET /api/admin/logs/storage` 以及 Prometheus `guard_logs_*` 指标查看。
+
+SQLite 表：
+
+- `request_logs`：请求日志；自动迁移新增 `backend_id`、`backend_name`、`attempt_count`、`failover`、`attempts_json`、`cache_status` 列及后端索引。
+- `backends`：后端节点配置（`url` 唯一）。
+- `blacklist`：黑名单规则。
+- `settings`：防护设置 key-value 与 `routing` 路由策略 JSON。
+- `admin_audit`：管理员操作记录。
+
+兼容性：
+
+- 首次启动（`backends` 为空）使用 `UPSTREAM_URL` / `UPSTREAM_TOKEN` 创建“默认后端”，之后以数据库为准；删除节点时至少保留 1 个。
+- 旧日志字段缺失时默认 `attempt_count=1`、`failover=false`、`attempts=[]`。
+- 旧版 `/api/admin/backend/status` 与 `/api/admin/backend/action` 仍返回兼容结构。
+- 旧版本数据库中的 `admin_sessions` 表已不再使用，可忽略或手动删除。
+- 配置导入时：后端按 URL 合并（未提供 Token 时保留原有 Token，未出现在导入中的后端会被删除）；策略与防护设置覆盖为导入值；黑名单按 `(type, pattern)` 合并。
+
+## 10. 注意事项与已知限制
+
+1. **管理端口隔离与登录**：管理后台、管理 API 与 `/metrics` 需要 `ADMIN_PASSWORD` 登录（HttpOnly 会话 Cookie；脚本可用 Bearer 头），未配置密码时登录被锁定。管理端口默认只监听 `127.0.0.1:27101`；修改 `ADMIN_HOST`、做端口映射或反向代理时，仍应确保只有受信网络可达管理端口，切勿通过公网反向代理暴露 27101；公网只需发布 `PORT`。Docker Compose 默认只把管理端口映射到宿主机回环 `127.0.0.1:27101:27101`，远程管理推荐 `ssh -L 27101:127.0.0.1:27101 user@server` 后访问 `http://127.0.0.1:27101/admin/`。
+2. **后端同构**：同一后端池内的 subconverter 应使用一致的配置、规则集与外部网络可达性；不同配置的节点建议使用“固定使用同一节点”方式或独立实例。
+3. **缓存仅内存**：进程重启即清空；订阅结果可能包含节点凭据，因此默认不落盘、默认关闭。
+4. **Token 主密钥**：设置 `GUARD_SECRET_KEY` 后请妥善保存；更换或丢失密钥会导致已加密 Token 无法解密，需要重新填写。
+5. **非幂等请求**：POST 等非 GET/HEAD 请求不会进行失败切换重试。
+6. **整包缓冲**：为支持自动切换，网关会先完整接收后端返回内容再发回；如遇超大响应，可在后端与网络层限制，缓存侧可设置 `cacheMaxBodyBytes`。
+7. **告警外部送达**：Webhook 需要目标平台可达且凭据正确；可在后台通过“发送测试告警”验证连通性。
+8. **多实例部署**：当前运行状态（频率限制计数、自动暂停、缓存、节点分配状态）保存在单进程内存，数据库为单机文件；如需多实例部署，需要额外的共享状态和固定入口设计。

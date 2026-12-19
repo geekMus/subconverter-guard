@@ -1,46 +1,136 @@
 # subconverter-guard
 
-为 [tindy2013/subconverter](https://github.com/tindy2013/subconverter) 设计的高性能、极低内存占用的前置监控网关、请求审计与黑名单管理后台。
+部署在 [tindy2013/subconverter](https://github.com/tindy2013/subconverter) 前面的监控网关，提供请求日志、黑名单和多个后端节点管理。
 
 - **后端**：**Rust**（`axum` + `tokio` + `reqwest` + `rusqlite bundled` + `rust-embed`）
 - **前端**：**Vue 3 + TypeScript + Vite + Tailwind CSS v4**（使用 Bun 安装依赖与构建，**编译期直接嵌入单个 Rust 二进制**）
 - **运行形态**：单个静态二进制文件 + 极小 Alpine Docker 镜像，零 GC 开销，无外部数据库依赖
+- **镜像发布**：GitHub Actions 自动构建并发布多架构（amd64 / arm64）Docker 镜像到 `ghcr.io/geekmus/subconverter-guard`
+- **双端口隔离**：对外转换入口与内部管理后台分别监听不同端口；公网端口不暴露任何管理页面、管理 API 或指标
 
 ```text
-客户端 / 用户
-   │
+公网客户端 / 用户
+   │  原版公开接口（/sub、/version 等）与 /healthz
    ▼
-[ subconverter-guard :8080 ]  (Rust 单二进制，内嵌 Vue 3 管理端)
-   ├─ 真实 IP 解析（支持可信代理与 CIDR）
-   ├─ 订阅地址 / 域名 / 订阅 ID 提取（线性正则，无 ReDoS 风险）
-   ├─ 黑名单拦截 & 滑窗限流（IP / CIDR / 域名 / URL / 订阅 ID / UA）
-   ├─ 审计日志写入 bundled SQLite（WAL 模式）+ SSE 实时推送
-   ├─ 独立鉴权 WebUI（/admin/，由 rust-embed 直接内嵌）
-   └─ 屏蔽公网直连 /readconf /updateconf /refreshrules /flushcache
+[ subconverter-guard public :27100 ]  (HOST:PORT)
+   ├─ 原版 subconverter 公开接口（/sub、/version、/getprofile、/convert 等，含 CORS 预检）
+   ├─ 识别真实客户端 IP（支持可信代理与 IP 网段）
+   ├─ 识别订阅地址、域名和订阅 ID
+   ├─ 黑名单拦截与请求频率限制（IP、IP 网段、域名、订阅地址、订阅 ID、客户端标识）
+   ├─ 请求日志保存到本地 SQLite 数据库，并实时推送到后台
+   ├─ 屏蔽 /readconf /updateconf /refreshrules /flushcache（403）
+   └─ /admin、/api/admin/*、/metrics、/ 等管理路径一律 404
    │
    ▼
 [ tindy2013/subconverter :25500 ]（仅内网可达）
+
+内网运维 / 管理员
+   │  密码登录（ADMIN_PASSWORD），仅限受信网络访问
+   ▼
+[ subconverter-guard admin :27101 ]  (ADMIN_HOST:ADMIN_PORT，默认 127.0.0.1)
+   ├─ 内嵌 Vue 3 管理后台 /admin/（登录页仅输入管理密码）
+   ├─ /api/admin/*、/metrics、/healthz（管理 API 与指标需登录）
+   ├─ /admin 与 / 重定向到 /admin/（可配置）
+   └─ 与公网监听共享同一进程、数据库、后端节点与缓存
 ```
 
 ## 核心功能
 
-- **请求监控与审计**
-  - 记录真实客户端 IP、User-Agent、目标格式（`target`）、远程配置（`config`）、响应状态码、耗时与体积
-  - 自动解码并按 `|` 拆分多条上游订阅地址（`url`），提取订阅域名
-  - 自动提取订阅 ID / Token（支持配置参数名与自定义正则，兼容 `/getprofile?name=`）
-  - 自动解析上游 `Subscription-Userinfo` 响应头（上传/下载/总量/到期时间）
-  - 支持 SSE 实时日志推送、多条件检索、详情抽屉查看及 CSV/JSON 导出
-- **黑名单与风控引擎**
-  - 支持 6 类规则：**IP、CIDR 网段、域名（含子域）、订阅 URL、订阅 ID、User-Agent**
-  - 支持永久或临时封禁（到期自动清理），规则变更即时生效
+- **请求日志**
+  - 记录真实客户端 IP、客户端标识（User-Agent）、转换格式（`target`）、远程配置（`config`）、状态码、耗时与返回大小
+  - 自动解码并按 `|` 拆分多条订阅地址（`url`），识别订阅域名
+  - 自动识别订阅 ID / Token（支持配置参数名与自定义匹配规则，兼容 `/getprofile?name=`）
+  - 自动读取返回头中的流量信息（上传、下载、总量、到期时间）
+  - 支持实时更新、多条件搜索、详情查看以及 CSV/JSON 导出
+  - 日志自动清理：按保留天数（`LOG_RETENTION_DAYS`，默认 30 天）与最大条数（`LOG_MAX_ROWS`，默认 200,000 条）清理，日志页与设置页会显示当前日志总数、最早/最新时间、保留上限和占用空间
+- **黑名单与防护**
+  - 支持 6 类规则：**IP、IP 网段、域名（含子域名）、订阅地址、订阅 ID、客户端标识（User-Agent）**
+  - 支持永久或临时拉黑（到期自动解除），修改后立即生效
   - 日志列表 / 详情 / 概览排行均支持一键拉黑
-  - 内置滑动窗口频率限制（`429`）与可选超限自动封禁
-- **后端运维与安全隔离**
-  - 探活上游 `/version` 版本与延迟
-  - 在后台按钮触发 `readconf` / `refreshrules` / `flushcache`，`UPSTREAM_TOKEN` 仅保留在服务端
-  - 拦截公网直接访问原版管理路由
+  - 内置按时间段的请求频率限制（超出返回 `429`）与可选的自动封禁
+- **双端口隔离与安全边界**
+  - 对外监听提供原版 subconverter 公开接口（`/sub`、`/convert` 等）与 `/version`、`/healthz`，响应带 `Access-Control-Allow-Origin: *` 并支持 `OPTIONS` 预检；其中 `/version` 由网关本地生成，不访问上游，版本号采用日期格式（如 `2026.12.19` / `2026.12.19+dev`），提供者名称与前后缀可在后台「设置 → 公开 /version 标识」中配置；管理页面、`/api/admin/*`、`/metrics`、根路径、`/get`、`/getlocal` 等返回 404
+  - `/readconf`、`/updateconf`、`/refreshrules`、`/flushcache` 在公网端口返回 403，仅管理员通过后台逐节点触发
+  - 管理监听默认绑定 `127.0.0.1:27101`，管理后台、管理 API 与 `/metrics` 需要 `ADMIN_PASSWORD` 登录（HttpOnly 会话 Cookie、登录失败限速；未配置密码时登录锁定）；仍建议仅在内网访问
+- **多 subconverter 后端节点**
+  - 后台「后端」页可添加、编辑或删除多个 subconverter 节点，修改后立即生效，无需重启；旧 `UPSTREAM_URL` / `UPSTREAM_TOKEN` 首次启动自动迁移为默认节点
+  - 每个节点可单独设置 Token（设置 `GUARD_SECRET_KEY` 后会加密保存到数据库，页面不会显示已保存的内容）
+  - 分配方式：按权重轮流分配（默认）、优先选最快的节点、按订阅 ID / 订阅地址 / 客户端 IP 固定使用同一节点；支持让一定比例的订阅优先试用指定节点，以及手动暂停某个节点接新请求
+  - 自动切换：在总等待时间内，根据错误类型自动切换节点（连接错误、超时、5xx、429 会重试，4xx 不重试），最多尝试次数可配置
+  - 健康检测与自动暂停：记录连续失败次数并定时访问 `/version` 检测节点是否可用；连续失败达到设定次数后自动暂停，等待一段时间后放行一次试探请求，成功即恢复；全部节点都暂停时仍允许一次试探
+  - 结果缓存：只在内存中缓存成功的转换结果（有效期、最多条数、单条最大体积可配置）；相同请求同时到达时只请求一次后端；全部后端出错时可返回上次成功的结果
+  - 运行记录：日志记录实际使用的后端、每次尝试过程、自动切换与缓存使用情况；订阅统计汇总请求次数、流量和到期时间
+  - 运维功能：可逐节点或全部重新加载配置、刷新规则、清除缓存；提供 Prometheus `/metrics`（仅管理端口）、操作记录、配置导入导出、自动备份数据库、告警通知（generic/feishu/wecom/telegram）和后台转换测试台
+  - 订阅管理：可按订阅 ID 单独限制请求频率（后台「设置」页）
 
-## 本地构建与运行
+## 文档
+
+- 完整使用与配置指南（环境变量、双端口行为、分配与缓存设置、后台页面、管理 API、指标与告警内容、兼容迁移与注意事项）：[`docs/GUIDE.md`](docs/GUIDE.md)
+
+## Docker 部署（推荐）
+
+普通用户只需要使用 Docker 镜像（支持 `linux/amd64` 与 `linux/arm64`），镜像由 GitHub Actions 自动构建并发布到 GitHub Container Registry：
+
+```bash
+docker pull ghcr.io/geekmus/subconverter-guard:latest
+```
+
+### Docker Compose
+
+仓库内的 `docker-compose.yml` 默认直接拉取该镜像（同时启动一个仅内网可达的 `tindy2013/subconverter` 后端节点）：
+
+```bash
+cp .env.example .env
+# 必须设置 ADMIN_PASSWORD；按需设置 UPSTREAM_TOKEN、TRUST_PROXY 等
+docker compose pull
+docker compose up -d
+```
+
+Compose 默认映射：
+
+- `27100:27100`：对外转换入口，可公开访问
+- `127.0.0.1:27101:27101`：管理后台，仅宿主机本机可访问（需 `ADMIN_PASSWORD` 登录）
+
+启动后：
+
+- 订阅转换入口：`http://<host>:27100/sub?target=clash&url=...`（管理路径在此端口不可达）
+- 管理后台：`http://127.0.0.1:27101/admin/`（默认仅本机可访问，首次进入输入 `ADMIN_PASSWORD` 登录）
+
+远程管理时推荐使用 SSH 端口转发（不要修改为公网映射）：
+
+```bash
+ssh -L 27101:127.0.0.1:27101 user@your-server
+# 然后用本地浏览器打开 http://127.0.0.1:27101/admin/
+```
+
+如管理后台必须由内网其他机器直接访问，请将端口映射限制到具体内网网卡地址（如 `192.168.1.10:27101:27101`）并配置防火墙来源白名单，切勿发布为 `0.0.0.0:27101`。
+
+### 直接使用 docker run
+
+不使用 Compose 时（假设已有可访问的 subconverter 后端服务）：
+
+```bash
+docker run -d --name subconverter-guard --restart unless-stopped \
+  -p 27100:27100 \
+  -p 127.0.0.1:27101:27101 \
+  -e ADMIN_HOST=0.0.0.0 \
+  -e ADMIN_PORT=27101 \
+  -e ADMIN_PASSWORD='<设置一个强密码>' \
+  -e UPSTREAM_URL=http://<subconverter-host>:25500 \
+  -v "$PWD/data:/data" \
+  ghcr.io/geekmus/subconverter-guard:latest
+```
+
+### 镜像标签与可见性
+
+- 推送到 `main`：发布 `main` 与 `latest` 标签。
+- 推送版本标签（如 `v0.2.0`）：发布 `0.2.0`、`0.2`、`0` 与 `latest` 标签。
+- 首次发布后，如 GHCR 包默认是私有的，请在 GitHub 仓库的 Packages 设置中将 `subconverter-guard` 可见性改为 Public；私有镜像需先 `docker login ghcr.io` 再拉取。
+- 发布流水线位于 `.github/workflows/docker-publish.yml`，支持在 Actions 页面手动触发。
+
+## 开发与本地构建
+
+> 仅用于开发与贡献者从源码构建，普通部署请使用上方 Docker 镜像。
 
 确保已安装 **Bun**（构建前端）与 **Rust / Cargo**（构建并内嵌后端）：
 
@@ -54,31 +144,37 @@ cargo build --release
 
 # 3. 启动服务
 cp .env.example .env
-# 编辑环境变量（设置 UPSTREAM_URL / ADMIN_TOKEN）
+# 编辑环境变量（至少设置 UPSTREAM_URL）
 ./target/release/subconverter-guard
 ```
 
-开发调试时（两个终端分别启动前端和后端）：
-- `bun run dev:web` 启动 Vite 前端热更新（`http://localhost:5173/admin/`，自动代理 `/api` 与 `/sub` 到 `127.0.0.1:8080`）
-- `DEV_FRONTEND_URL=http://127.0.0.1:5173 cargo run`（或写入 `.env` 后 `bun run dev:server`）启动 Rust 后端；设置 `DEV_FRONTEND_URL` 后访问 `http://localhost:8080/admin` 会自动 302 到 Vite 开发服务器，留空则继续使用内嵌的 `dist/web`
+开发调试（热更新）：
+- 推荐：`bun run dev` 同时启动 Vite（`http://127.0.0.1:27102/admin/`）和 Rust 后端，并自动设置 `DEV_FRONTEND_URL=http://127.0.0.1:27102`。访问 `http://127.0.0.1:27101/admin/` 会跳转到 Vite，修改 `src/web` 下文件会即时热更新。
+- 或使用两个终端：`bun run dev:web` 启动 Vite（固定监听 `127.0.0.1:27102`，自动代理 `/api` 与 `/metrics` 到管理端口 `127.0.0.1:27101`，`/sub` 等转换路径到公网端口 `127.0.0.1:27100`）；`bun run dev:server` 启动 Rust 后端（未设置 `DEV_FRONTEND_URL` 时默认使用 `http://127.0.0.1:27102`，显式设为空则使用内嵌的 `dist/web`）。
+- 注意：直接运行 release 二进制且未设置 `DEV_FRONTEND_URL` 时，后台页面来自编译时内嵌的 `dist/web`，修改前端后必须重新执行 `bun run build:web` 并重新构建二进制，不会热更新。
 - `bun run typecheck` 检查 Vue 3 TypeScript 类型
 - `cargo test` 运行全部单元测试与集成测试
+- 开发模式（debug 构建，如 `cargo run`）未设置 `ADMIN_PASSWORD` 时，管理后台登录密码默认为 `pw`；release/Docker 仍必须显式设置 `ADMIN_PASSWORD`
 
-## Docker Compose 部署
+## 多后端配置与运维
 
-```bash
-cp .env.example .env
-# 编辑 .env 设置强密码 ADMIN_TOKEN
-docker compose up -d --build
-```
-
-部署后：
-- 订阅转换入口：`http://<your-host>:8080/sub?target=clash&url=...`
-- 监控管理后台：`http://<your-host>:8080/admin/`
+- **后端节点管理**：打开后台「后端」页添加节点（名称、地址、Token、权重、单独超时、标签、启用、暂停接新请求），可对单个节点测试连接、编辑、删除或重新加载配置；顶部可展开分配与缓存设置。
+- **默认设置**：按权重轮流分配；最多尝试 2 次、总等待上限 25 秒（沿用 `UPSTREAM_TIMEOUT_MS`）、每 15 秒自动检测一次、连续失败 3 次后自动暂停 30 秒。
+- **兼容旧配置**：数据库为空时用 `UPSTREAM_URL` / `UPSTREAM_TOKEN` 创建“默认后端”，之后以后台数据库为准。
+- **缓存**：默认关闭，可在「后端 → 分配与缓存设置」中开启（只保存在内存中，可设置有效期、最多条数、单条最大体积以及“全部后端出错时返回旧缓存”）；执行 `flushcache`、修改节点或设置会清空缓存。
+- **告警**：设置 `ALERT_WEBHOOK_URL` 与 `ALERT_WEBHOOK_TYPE`（`generic` / `feishu` / `wecom` / `telegram`），Telegram 另设 `ALERT_TELEGRAM_CHAT_ID`；后台「设置」页可发送测试告警。
+- **监控**：`GET http://127.0.0.1:27101/metrics` 输出 Prometheus 指标（请求数、拦截数、切换次数、缓存复用、各后端的在线 / 自动暂停 / 请求 / 失败 / 延迟状态），仅管理端口提供且需要登录（会话 Cookie 或请求头 `Authorization: Bearer <ADMIN_PASSWORD>`）。
+- **管理 API**：全部 `/api/admin/*` 仅在管理端口提供；除 `/api/admin/me`、`/api/admin/login`、`/api/admin/logout` 外均需登录（会话 Cookie 或 Bearer `ADMIN_PASSWORD`）。
+- **数据安全与备份**：`GUARD_SECRET_KEY` 用于加密后端 Token；后台「设置」页支持立即备份数据库、自动备份间隔与保留份数，以及包含后端节点、分配与缓存设置、防护设置和黑名单规则的配置导入导出。
+- **转换测试**：后台「后端」页底部可输入订阅地址测试转换（自动选择或指定节点），展示耗时、每次尝试过程和返回内容预览，不写入操作记录，也不受黑名单和频率限制影响。
+- **版本号规则**：参考 Simple Theme，仅使用日期版本：发布为 `YYYY.MM.DD`（同一天再次发布加 `.1`、`.2`…），开发构建为 `YYYY.MM.DD+dev`。构建时按 `APP_VERSION` 环境变量 → 仓库根目录 `VERSION` 文件 → 与当前提交精确匹配的日期 git tag（如 `v2026.12.19`）→ 当前日期 `+dev` 解析；界面侧栏、登录页、`/api/admin/me` 与公网 `/version` 使用同一版本号。
+- **对外版本标识**：公网 `/version` 由本服务直接生成，默认返回 `subconverter <版本号> backend`；在后台「设置 → 公开 /version 标识」填写提供者名称（如 `mus`）后返回 `subconverter <版本号> backend provided by mus`，保存后立即生效。也可配置自定义前缀/后缀模板（支持 `{version}`、`{provider}` 占位符，填写后覆盖默认的 `provided by` 追加）。环境变量 `VERSION_PROVIDER` / `VERSION_PREFIX` / `VERSION_SUFFIX` 仅作为初始默认值，后台设置保存后优先使用数据库中的值。
+- **项目信息**：登录页底部提供 GitHub 仓库、使用文档、更新记录与问题反馈入口；后台控制台不展示额外链接块，参考 Simple Theme 在 DOM 与浏览器控制台透出项目信息（meta、JSON-LD、body data 属性、`#app-version-info`、`window.__SUBCONVERTER_GUARD_ATTRIBUTION__` 与控制台说明，以及 `/admin/humans.txt`）。
 
 ## 安全建议
 
-- 务必设置强密码 `ADMIN_TOKEN`，生产环境建议放在 HTTPS 反向代理后面。
+- **管理后台登录与端口隔离**：管理后台、管理 API 与 `/metrics` 需要 `ADMIN_PASSWORD` 登录（登录页仅需密码，账号固定为管理员；会话使用 HttpOnly Cookie，登录失败 5 次/5 分钟限速）。未配置 `ADMIN_PASSWORD` 时管理登录会被锁定。`ADMIN_HOST:ADMIN_PORT` 默认只监听 `127.0.0.1:27101`；不要将管理端口暴露到公网，也不要让公网反向代理转发到 27101。Docker 中容器内需设置 `ADMIN_HOST=0.0.0.0` 才能映射端口，由宿主机映射（默认仅回环）控制暴露范围。
+- **仅暴露转换入口**：公网只需发布 `HOST:PORT`；该端口不提供 `/admin`、`/api/admin/*`、`/metrics`，并对 `/readconf` 等管理路径返回 403。建议在公网入口前再套一层 HTTPS 反向代理。
 - 前面有 Nginx / Cloudflare / Caddy 时，设置 `TRUST_PROXY=true` 并准确配置 `TRUSTED_PROXIES`，避免伪造 `X-Forwarded-For`。
 - 确保 `subconverter` 的 `25500` 端口仅监听内网/本机，防止绕过网关。
 - 日志会记录明文订阅地址，请根据需要合理设置 `LOG_RETENTION_DAYS` 日志保留天数。
