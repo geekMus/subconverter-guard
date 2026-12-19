@@ -1,8 +1,14 @@
+/*!
+ * subconverter-guard · Copyright (c) 2026 geekMus
+ * Source: https://github.com/geekMus/subconverter-guard
+ */
+
 export const PROJECT = {
   name: "subconverter-guard",
   title: "Subconverter Guard",
   description: "部署在 subconverter 前面的监控网关，提供请求日志、黑名单和多个后端节点管理。",
   author: "geekMus",
+  copyright: "Copyright (c) 2026 geekMus",
   repository: "https://github.com/geekMus/subconverter-guard",
   docs: "https://github.com/geekMus/subconverter-guard/blob/main/docs/GUIDE.md",
   releases: "https://github.com/geekMus/subconverter-guard/releases",
@@ -28,6 +34,7 @@ export interface ProjectAttribution {
   title: string;
   description: string;
   author: string;
+  copyright: string;
   version: string;
   repository: string;
   docs: string;
@@ -69,9 +76,11 @@ export function installProjectAttribution(rawVersion: string): void {
     upsertMeta("source", PROJECT.repository);
     upsertMeta("description", PROJECT.description);
     upsertMeta("author", PROJECT.author);
+    upsertMeta("copyright", PROJECT.copyright);
     upsertMeta("generator", "Vite");
     document.body.dataset.app = PROJECT.name;
     document.body.dataset.source = PROJECT.repository;
+    document.body.dataset.copyright = PROJECT.copyright;
     document.body.dataset.description = PROJECT.description;
     document.body.dataset.version = version;
 
@@ -95,6 +104,7 @@ export function installProjectAttribution(rawVersion: string): void {
           applicationCategory: "WebApplication",
           codeRepository: PROJECT.repository,
           softwareVersion: version,
+          copyrightHolder: { "@type": "Person", name: PROJECT.author },
           author: { "@type": "Person", name: PROJECT.author },
           sameAs: [PROJECT.docs, PROJECT.releases, PROJECT.issues],
         },
@@ -123,7 +133,7 @@ export function installProjectAttribution(rawVersion: string): void {
     const label = "color:#9ca3af";
     const value = "color:#0961e8;text-decoration:underline";
     console.log(
-      `%c${PROJECT.title}%c ${formatVersionLabel(version)} · ${PROJECT.description}`,
+      `%c${PROJECT.title}%c ${formatVersionLabel(version)} · ${PROJECT.copyright} · ${PROJECT.description}`,
       badge,
       plain,
     );

@@ -131,7 +131,7 @@ async function submit() {
               </a>
             </template>
           </nav>
-          <p class="font-mono text-[10px] tracking-[0.08em]">{{ versionLabel }}</p>
+          <p class="font-mono text-[10px] tracking-[0.08em]">{{ versionLabel }} · © 2026 geekMus</p>
         </footer>
       </div>
     </main>
