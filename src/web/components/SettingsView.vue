@@ -78,7 +78,7 @@ const auditLoading = ref(false);
 const logStorage = ref<LogStorageStats | null>(null);
 
 const versionPreview = computed(() => {
-  const version = (props.version || "dev").trim();
+  const version = (props.version || "unknown").trim();
   const provider = form.versionProvider.trim();
   const render = (template: string) =>
     template.replaceAll("{version}", version).replaceAll("{provider}", provider);

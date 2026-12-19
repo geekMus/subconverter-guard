@@ -13,7 +13,11 @@ RUN bun run build:web
 # 2) Build Rust single binary with embedded dist/web
 FROM rust:alpine AS rust-builder
 ARG APP_VERSION=""
+ARG APP_COMMIT=""
+ARG APP_BRANCH=""
 ENV APP_VERSION=${APP_VERSION}
+ENV APP_COMMIT=${APP_COMMIT}
+ENV APP_BRANCH=${APP_BRANCH}
 RUN apk add --no-cache musl-dev gcc make pkgconfig
 
 WORKDIR /app

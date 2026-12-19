@@ -60,7 +60,14 @@ fn git_tag_version(root: &Path) -> Option<String> {
     parse_version(text.trim())
 }
 
-fn git_value(root: &Path, args: &[&str]) -> String {
+fn env_value(key: &str) -> Option<String> {
+    env::var(key)
+        .ok()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+}
+
+fn git_value(root: &Path, args: &[&str]) -> Option<String> {
     Command::new("git")
         .args(args)
         .current_dir(root)
@@ -70,13 +77,14 @@ fn git_value(root: &Path, args: &[&str]) -> String {
         .and_then(|o| String::from_utf8(o.stdout).ok())
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| "dev".into())
 }
 
 fn main() {
     let root = env::var("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR not set");
     let root = Path::new(&root);
-    println!("cargo:rerun-if-env-changed=APP_VERSION");
+    for key in ["APP_VERSION", "APP_COMMIT", "APP_BRANCH"] {
+        println!("cargo:rerun-if-env-changed={key}");
+    }
     println!("cargo:rerun-if-changed=VERSION");
     for candidate in [".git/HEAD", ".git/packed-refs", ".git/refs/tags"] {
         if root.join(candidate).exists() {
@@ -99,8 +107,15 @@ fn main() {
         format!("{}+dev", chrono::Local::now().format("%Y.%m.%d"))
     };
 
-    let commit = git_value(root, &["rev-parse", "--short", "HEAD"]);
-    let branch = git_value(root, &["rev-parse", "--abbrev-ref", "HEAD"]);
+    // Docker 构建上下文不含 .git，发布工作流通过 APP_COMMIT / APP_BRANCH 显式注入；
+    // 本地构建才回退到 git，缺失时标记 unknown，避免发布镜像被误判成 dev 构建。
+    let commit = env_value("APP_COMMIT")
+        .or_else(|| git_value(root, &["rev-parse", "--short", "HEAD"]))
+        .map(|value| value.chars().take(7).collect::<String>())
+        .unwrap_or_else(|| "unknown".into());
+    let branch = env_value("APP_BRANCH")
+        .or_else(|| git_value(root, &["rev-parse", "--abbrev-ref", "HEAD"]))
+        .unwrap_or_else(|| "unknown".into());
     let build_time = chrono::Utc::now().format("%Y-%m-%dT%H:%M:%SZ").to_string();
     let release = !version.ends_with("+dev");
 

@@ -3,7 +3,7 @@ import type { AuthState } from "@shared/types";
 import { Eye, EyeOff, Lock, Moon, ShieldCheck, Sun } from "lucide-vue-next";
 import { computed, ref } from "vue";
 import { api, ApiError } from "../api";
-import { formatVersionLabel, PROJECT_LINKS } from "../project";
+import { COPYRIGHT_YEAR, formatVersionLabel, PROJECT_LINKS } from "../project";
 
 const props = defineProps<{
   isDark: boolean;
@@ -132,7 +132,9 @@ async function submit() {
               </a>
             </template>
           </nav>
-          <p class="font-mono text-[10px] tracking-[0.08em]">{{ versionLabel }} · © 2026 geekMus</p>
+          <p class="font-mono text-[10px] tracking-[0.08em]">
+            {{ versionLabel ? `${versionLabel} · ` : "" }}© {{ COPYRIGHT_YEAR }} geekMus
+          </p>
         </footer>
       </div>
     </main>

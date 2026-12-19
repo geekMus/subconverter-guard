@@ -432,7 +432,12 @@ onBeforeUnmount(() => {
             Guard Console
           </div>
         </div>
-        <span class="st-version-pill" :title="`当前版本 ${versionLabel}`">{{ versionLabel }}</span>
+        <span
+          v-if="versionLabel"
+          class="st-version-pill"
+          :title="`当前版本 ${versionLabel}`"
+          >{{ versionLabel }}</span
+        >
       </div>
 
       <nav ref="sidebarNavRef" class="st-sidebar-nav">

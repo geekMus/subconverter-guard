@@ -4,7 +4,7 @@
 
 /* SITE */
   名称: Subconverter Guard
-  版权: Copyright (c) 2026 geekMus
+  版权: Copyright (c) geekMus
   说明: 部署在 subconverter 前面的监控网关，提供请求日志、黑名单和多个后端节点管理。
   文档: https://github.com/geekMus/subconverter-guard/blob/main/docs/GUIDE.md
   更新记录: https://github.com/geekMus/subconverter-guard/releases

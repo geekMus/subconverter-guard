@@ -1,6 +1,5 @@
 {
   "name": "subconverter-guard",
-  "version": "2026.12.19",
   "private": true,
   "type": "module",
   "description": "Ultra-lightweight Rust monitoring gateway with embedded Vue 3 admin WebUI for tindy2013/subconverter.",
