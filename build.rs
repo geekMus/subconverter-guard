@@ -60,6 +60,19 @@ fn git_tag_version(root: &Path) -> Option<String> {
     parse_version(text.trim())
 }
 
+fn git_value(root: &Path, args: &[&str]) -> String {
+    Command::new("git")
+        .args(args)
+        .current_dir(root)
+        .output()
+        .ok()
+        .filter(|o| o.status.success())
+        .and_then(|o| String::from_utf8(o.stdout).ok())
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "dev".into())
+}
+
 fn main() {
     let root = env::var("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR not set");
     let root = Path::new(&root);
@@ -86,5 +99,14 @@ fn main() {
         format!("{}+dev", chrono::Local::now().format("%Y.%m.%d"))
     };
 
+    let commit = git_value(root, &["rev-parse", "--short", "HEAD"]);
+    let branch = git_value(root, &["rev-parse", "--abbrev-ref", "HEAD"]);
+    let build_time = chrono::Utc::now().format("%Y-%m-%dT%H:%M:%SZ").to_string();
+    let release = !version.ends_with("+dev");
+
     println!("cargo:rustc-env=GUARD_VERSION={version}");
+    println!("cargo:rustc-env=GUARD_BUILD_COMMIT={commit}");
+    println!("cargo:rustc-env=GUARD_BUILD_BRANCH={branch}");
+    println!("cargo:rustc-env=GUARD_BUILD_TIME={build_time}");
+    println!("cargo:rustc-env=GUARD_VERSION_RELEASE={}", if release { "true" } else { "false" });
 }

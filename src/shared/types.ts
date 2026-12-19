@@ -162,6 +162,10 @@ export interface AuthState {
   authRequired: boolean;
   expiresAt: number | null;
   version?: string;
+  buildCommit?: string;
+  buildBranch?: string;
+  buildTime?: string;
+  release?: boolean;
 }
 
 export interface BackendUpsert {

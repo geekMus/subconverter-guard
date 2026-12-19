@@ -49,7 +49,7 @@
   - 日志列表 / 详情 / 概览排行均支持一键拉黑
   - 内置按时间段的请求频率限制（超出返回 `429`）与可选的自动封禁
 - **双端口隔离与安全边界**
-  - 对外监听提供原版 subconverter 公开接口（`/sub`、`/convert` 等）与 `/version`、`/healthz`，响应带 `Access-Control-Allow-Origin: *` 并支持 `OPTIONS` 预检；其中 `/version` 由网关本地生成，不访问上游，版本号采用日期格式（如 `2026.12.19` / `2026.12.19+dev`），提供者名称与前后缀可在后台「设置 → 公开 /version 标识」中配置；公网 `/` 仅提供极简项目介绍页（说明、仓库/文档/反馈地址、版本与版权信息，不含管理入口），管理页面、`/api/admin/*`、`/metrics`、`/get`、`/getlocal` 等返回 404
+  - 对外监听提供原版 subconverter 公开接口（`/sub`、`/convert` 等）与 `/version`、`/version.json`、`/healthz`、`/humans.txt`，响应带 `Access-Control-Allow-Origin: *` 并支持 `OPTIONS` 预检；其中 `/version` 由网关本地生成，不访问上游，版本号采用日期格式（如 `2026.12.19` / `2026.12.19+dev`），提供者名称与前后缀可在后台「设置 → 公开 /version 标识」中配置；公网 `/` 仅提供极简项目介绍页（说明、仓库/文档/反馈地址、版本与版权信息，不含管理入口），管理页面、`/api/admin/*`、`/metrics`、`/get`、`/getlocal` 等返回 404
   - `/readconf`、`/updateconf`、`/refreshrules`、`/flushcache` 在公网端口返回 403，仅管理员通过后台逐节点触发
   - 管理监听默认绑定 `127.0.0.1:27101`，管理后台、管理 API 与 `/metrics` 需要 `ADMIN_PASSWORD` 登录（HttpOnly 会话 Cookie、登录失败限速；未配置密码时登录锁定）；仍建议仅在内网访问
 - **多 subconverter 后端节点**
@@ -169,7 +169,7 @@ cp .env.example .env
 - **转换测试**：后台「后端」页底部可输入订阅地址测试转换（自动选择或指定节点），展示耗时、每次尝试过程和返回内容预览，不写入操作记录，也不受黑名单和频率限制影响。
 - **版本号规则**：参考 Simple Theme，仅使用日期版本：发布为 `YYYY.MM.DD`（同一天再次发布加 `.1`、`.2`…），开发构建为 `YYYY.MM.DD+dev`。构建时按 `APP_VERSION` 环境变量 → 仓库根目录 `VERSION` 文件 → 与当前提交精确匹配的日期 git tag（如 `v2026.12.19`）→ 当前日期 `+dev` 解析；界面侧栏、登录页、`/api/admin/me` 与公网 `/version` 使用同一版本号。
 - **对外版本标识**：公网 `/version` 由本服务直接生成，默认返回 `subconverter v<版本号> backend`；在后台「设置 → 公开 /version 标识」填写提供者名称（如 `mus`）后返回 `subconverter v<版本号> backend provided by mus`，保存后立即生效。也可配置自定义前缀/后缀模板（支持 `{version}`、`{provider}` 占位符，填写后覆盖默认的 `provided by` 追加）。环境变量 `VERSION_PROVIDER` / `VERSION_PREFIX` / `VERSION_SUFFIX` 仅作为初始默认值，后台设置保存后优先使用数据库中的值。
-- **项目信息与版权**：登录页底部与公网 `27100` 的 `/` 极简介绍页提供 GitHub 仓库、使用文档、更新记录与问题反馈入口，并展示 `Copyright (c) 2026 geekMus` 版权声明。后台控制台不展示额外链接块，参考 Simple Theme 在 DOM 与浏览器控制台透出项目信息（meta、JSON-LD、body data 属性、`#app-version-info`、`window.__SUBCONVERTER_GUARD_ATTRIBUTION__` 与控制台说明，以及 `/admin/humans.txt`）；公网介绍页同样在 DOM 与控制台透出项目信息与版权声明。
+- **项目信息、版本元数据与版权**：登录页底部与公网 `27100` 的 `/` 极简介绍页提供 GitHub 仓库、使用文档、更新记录与问题反馈入口，并展示 `Copyright (c) 2026 geekMus` 版权声明。参考 Simple Theme，公网介绍页与管理后台都会在 DOM、`#app-version-info` JSON 与控制台输出完整版本信息（版本号、提交号、分支、构建时间、是否发布版、仓库与版权）；公网另提供 `/version.json` 与 `/humans.txt`，后台提供 `/admin/humans.txt` 与 `window.__SUBCONVERTER_GUARD_ATTRIBUTION__`。
 
 ## 安全建议
 

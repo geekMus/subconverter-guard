@@ -246,7 +246,10 @@ const PUBLIC_INFO_HTML: &str = r#"<!doctype html>
   <meta name="copyright" content="Copyright (c) 2026 geekMus" />
   <meta name="source" content="https://github.com/geekMus/subconverter-guard" />
   <meta name="version" content="__VERSION__" />
+  <meta name="build-commit" content="__COMMIT__" />
+  <meta name="build-time" content="__BUILD_TIME__" />
   <meta name="generator" content="subconverter-guard" />
+  <link rel="author" href="/humans.txt" type="text/plain" />
   <title>Subconverter Guard</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%230961e8'/%3E%3Cpath d='M16 6l8 3v6c0 5-3.4 8.6-8 10-4.6-1.4-8-5-8-10V9l8-3z' fill='none' stroke='%23fff' stroke-width='2.2' stroke-linejoin='round'/%3E%3Cpath d='M12.5 15.5l2.5 2.5 4.5-5' fill='none' stroke='%23fff' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E" />
   <script type="application/ld+json">
@@ -262,6 +265,7 @@ const PUBLIC_INFO_HTML: &str = r#"<!doctype html>
       "author": { "@type": "Person", "name": "geekMus" }
     }
   </script>
+  <script type="application/json" id="app-version-info">__VERSION_INFO_JSON__</script>
   <style>
     :root {
       color-scheme: light dark;
@@ -299,7 +303,7 @@ const PUBLIC_INFO_HTML: &str = r#"<!doctype html>
     footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px; margin-top: 16px; padding: 0 4px; color: var(--muted); font-size: 11px; }
   </style>
 </head>
-<body data-app="subconverter-guard" data-source="https://github.com/geekMus/subconverter-guard" data-copyright="Copyright (c) 2026 geekMus" data-version="__VERSION__">
+<body data-app="subconverter-guard" data-source="https://github.com/geekMus/subconverter-guard" data-description="部署在 subconverter 前面的监控网关，提供请求日志、黑名单和多个后端节点管理。" data-copyright="Copyright (c) 2026 geekMus" data-version="__VERSION__" data-commit="__COMMIT__" data-build-time="__BUILD_TIME__" data-release="__RELEASE__">
 <main>
   <section class="card">
     <div class="brand">
@@ -322,18 +326,11 @@ const PUBLIC_INFO_HTML: &str = r#"<!doctype html>
 </main>
 <script>
   (function () {
-    var info = {
-      name: "subconverter-guard",
-      title: "Subconverter Guard",
-      version: "__VERSION__",
-      description: "部署在 subconverter 前面的监控网关，提供请求日志、黑名单和多个后端节点管理。",
-      author: "geekMus",
-      copyright: "Copyright (c) 2026 geekMus",
-      repository: "https://github.com/geekMus/subconverter-guard",
-      docs: "https://github.com/geekMus/subconverter-guard/blob/main/docs/GUIDE.md",
-      releases: "https://github.com/geekMus/subconverter-guard/releases",
-      issues: "https://github.com/geekMus/subconverter-guard/issues"
-    };
+    var info = {};
+    try {
+      var infoNode = document.getElementById("app-version-info");
+      if (infoNode && infoNode.textContent) info = JSON.parse(infoNode.textContent);
+    } catch (e) {}
     Object.defineProperty(window, "__SUBCONVERTER_GUARD_ATTRIBUTION__", {
       value: Object.freeze(info),
       writable: false,
@@ -344,14 +341,56 @@ const PUBLIC_INFO_HTML: &str = r#"<!doctype html>
     var plain = "color:#6b7280";
     var label = "color:#9ca3af";
     var value = "color:#0961e8;text-decoration:underline";
-    console.log("%cSubconverter Guard%c __VERSION_LABEL__ · Copyright (c) 2026 geekMus · 部署在 subconverter 前面的监控网关", badge, plain);
+    var versionLabel = info.version && info.version.charAt(0) === "v" ? info.version : "v" + (info.version || "__VERSION__");
+    var commitSuffix = info.commit && info.commit !== "dev" ? " (" + info.commit + ")" : "";
+    console.log("%cSubconverter Guard%c " + versionLabel + commitSuffix + " · Copyright (c) 2026 geekMus · 部署在 subconverter 前面的监控网关", badge, plain);
     console.log("%c源码仓库%c https://github.com/geekMus/subconverter-guard · 文档 https://github.com/geekMus/subconverter-guard/blob/main/docs/GUIDE.md", label, value);
+    console.log("%c版本信息%c /version.json · meta[name=version|build-commit|build-time] · #app-version-info · humans.txt", label, value);
     console.log("%c控制台输入 __SUBCONVERTER_GUARD_ATTRIBUTION__ 查看结构化项目信息。", label);
   })();
 </script>
 </body>
 </html>
 "#;
+
+fn build_version_info() -> serde_json::Value {
+    let version = env!("GUARD_VERSION");
+    json!({
+        "name": "subconverter-guard",
+        "title": "Subconverter Guard",
+        "versionScheme": "date",
+        "version": version,
+        "frontendVersion": version,
+        "release": env!("GUARD_VERSION_RELEASE") == "true",
+        "commit": env!("GUARD_BUILD_COMMIT"),
+        "branch": env!("GUARD_BUILD_BRANCH"),
+        "buildTime": env!("GUARD_BUILD_TIME"),
+        "description": "部署在 subconverter 前面的监控网关，提供请求日志、黑名单和多个后端节点管理。",
+        "author": "geekMus",
+        "copyright": "Copyright (c) 2026 geekMus",
+        "repository": "https://github.com/geekMus/subconverter-guard",
+        "docs": "https://github.com/geekMus/subconverter-guard/blob/main/docs/GUIDE.md",
+        "releases": "https://github.com/geekMus/subconverter-guard/releases",
+        "issues": "https://github.com/geekMus/subconverter-guard/issues"
+    })
+}
+
+fn render_public_version_json() -> String {
+    format!(
+        "{}\n",
+        serde_json::to_string_pretty(&build_version_info()).unwrap_or_else(|_| "{}".into())
+    )
+}
+
+fn render_public_humans_txt() -> String {
+    format!(
+        "/* TEAM */\n  维护者: geekMus\n  仓库: https://github.com/geekMus/subconverter-guard\n\n/* SITE */\n  名称: Subconverter Guard\n  版本: {}\n  提交: {}\n  分支: {}\n  构建时间: {}\n  版权: Copyright (c) 2026 geekMus\n  说明: 部署在 subconverter 前面的监控网关，提供请求日志、黑名单和多个后端节点管理。\n  文档: https://github.com/geekMus/subconverter-guard/blob/main/docs/GUIDE.md\n  更新记录: https://github.com/geekMus/subconverter-guard/releases\n  问题反馈: https://github.com/geekMus/subconverter-guard/issues\n",
+        env!("GUARD_VERSION"),
+        env!("GUARD_BUILD_COMMIT"),
+        env!("GUARD_BUILD_BRANCH"),
+        env!("GUARD_BUILD_TIME"),
+    )
+}
 
 fn render_public_info_page() -> String {
     let version = env!("GUARD_VERSION");
@@ -360,9 +399,19 @@ fn render_public_info_page() -> String {
     } else {
         format!("v{version}")
     };
+    let info_json = serde_json::to_string(&build_version_info())
+        .unwrap_or_else(|_| "{}".into())
+        .replace("</", "<\\/");
     PUBLIC_INFO_HTML
+        .replace("__VERSION_INFO_JSON__", &info_json)
         .replace("__VERSION_LABEL__", &version_label)
         .replace("__VERSION__", version)
+        .replace("__COMMIT__", env!("GUARD_BUILD_COMMIT"))
+        .replace("__BUILD_TIME__", env!("GUARD_BUILD_TIME"))
+        .replace(
+            "__RELEASE__",
+            if env!("GUARD_VERSION_RELEASE") == "true" { "true" } else { "false" },
+        )
 }
 
 /// Methods exposed on the public listener, mirroring vanilla subconverter routes.
@@ -415,6 +464,48 @@ async fn public_fallback_handler(
         let mut res = Response::builder()
             .status(StatusCode::OK)
             .header(header::CONTENT_TYPE, "text/html; charset=utf-8")
+            .header(header::CONTENT_LENGTH, len)
+            .body(Body::from(body))
+            .unwrap();
+        res.headers_mut()
+            .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-cache"));
+        return res;
+    }
+
+    if path == "/version.json" {
+        if req.method() != Method::GET && req.method() != Method::HEAD {
+            return not_found();
+        }
+        let body = render_public_version_json();
+        let (body, len) = if req.method() == Method::HEAD {
+            (String::new(), body.len())
+        } else {
+            (body.clone(), body.len())
+        };
+        let mut res = Response::builder()
+            .status(StatusCode::OK)
+            .header(header::CONTENT_TYPE, "application/json; charset=utf-8")
+            .header(header::CONTENT_LENGTH, len)
+            .body(Body::from(body))
+            .unwrap();
+        res.headers_mut()
+            .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+        return res;
+    }
+
+    if path == "/humans.txt" {
+        if req.method() != Method::GET && req.method() != Method::HEAD {
+            return not_found();
+        }
+        let body = render_public_humans_txt();
+        let (body, len) = if req.method() == Method::HEAD {
+            (String::new(), body.len())
+        } else {
+            (body.clone(), body.len())
+        };
+        let mut res = Response::builder()
+            .status(StatusCode::OK)
+            .header(header::CONTENT_TYPE, "text/plain; charset=utf-8")
             .header(header::CONTENT_LENGTH, len)
             .body(Body::from(body))
             .unwrap();
@@ -723,8 +814,34 @@ mod tests {
         assert!(info_html.contains("Copyright (c) 2026 geekMus"));
         assert!(info_html.contains("https://github.com/geekMus/subconverter-guard"));
         assert!(info_html.contains(&format!("v{}", env!("GUARD_VERSION"))));
+        assert!(info_html.contains("id=\"app-version-info\""));
+        assert!(info_html.contains("name=\"build-commit\""));
+        assert!(info_html.contains("name=\"build-time\""));
         assert!(!info_html.contains("__VERSION__"));
         assert!(!info_html.contains("/api/admin"));
+        let version_json = client
+            .get(format!("{public_base}/version.json"))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(version_json.status(), 200);
+        assert_eq!(
+            version_json.headers().get(header::CONTENT_TYPE).unwrap(),
+            "application/json; charset=utf-8"
+        );
+        let version_json: serde_json::Value = version_json.json().await.unwrap();
+        assert_eq!(version_json["version"], env!("GUARD_VERSION"));
+        assert_eq!(version_json["commit"], env!("GUARD_BUILD_COMMIT"));
+        assert_eq!(version_json["copyright"], "Copyright (c) 2026 geekMus");
+        let humans = client
+            .get(format!("{public_base}/humans.txt"))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(humans.status(), 200);
+        let humans_text = humans.text().await.unwrap();
+        assert!(humans_text.contains("Copyright (c) 2026 geekMus"));
+        assert!(humans_text.contains("https://github.com/geekMus/subconverter-guard"));
 
         // 2b. Public listener mirrors vanilla subconverter endpoints such as /version and CORS preflight.
         let version = client.get(format!("{public_base}/version")).send().await.unwrap();
@@ -842,6 +959,8 @@ mod tests {
         assert_eq!(me_authed["authRequired"], true);
         assert!(me_authed["expiresAt"].is_i64());
         assert_eq!(me_authed["version"], env!("GUARD_VERSION"));
+        assert_eq!(me_authed["buildCommit"], env!("GUARD_BUILD_COMMIT"));
+        assert!(me_authed["buildTime"].as_str().unwrap().ends_with('Z'));
 
         // Runtime settings can change /version branding without restart.
         let mut settings_json: serde_json::Value = client

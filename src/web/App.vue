@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { BackendListResponse, BlacklistInput, BlacklistType, DashboardStats } from "@shared/types";
+import type { AuthState, BackendListResponse, BlacklistInput, BlacklistType, DashboardStats } from "@shared/types";
 import {
   AlertCircle,
   CheckCircle2,
@@ -85,13 +85,12 @@ const currentNav = computed(
 
 const versionLabel = computed(() => formatVersionLabel(appVersion.value));
 
-let attributionVersion = "";
-function applyVersion(version: string | undefined) {
+type BuildMeta = { commit?: string; branch?: string; buildTime?: string; release?: boolean };
+function applyVersion(version: string | undefined, build?: BuildMeta) {
   const next = (version ?? "").trim();
   if (next) appVersion.value = next;
-  if (appVersion.value && appVersion.value !== attributionVersion) {
-    attributionVersion = appVersion.value;
-    installProjectAttribution(appVersion.value);
+  if (appVersion.value) {
+    installProjectAttribution(appVersion.value, build);
   }
 }
 
@@ -278,7 +277,12 @@ async function checkAuth() {
     const state = await api.me();
     authenticated.value = state.authenticated;
     authRequired.value = state.authRequired;
-    applyVersion(state.version);
+    applyVersion(state.version, {
+      commit: state.buildCommit,
+      branch: state.buildBranch,
+      buildTime: state.buildTime,
+      release: state.release,
+    });
     if (state.authenticated) {
       await refreshOverview();
     }
@@ -289,8 +293,15 @@ async function checkAuth() {
   }
 }
 
-async function handleAuthenticated(version?: string) {
-  applyVersion(version);
+async function handleAuthenticated(state?: AuthState) {
+  if (state) {
+    applyVersion(state.version, {
+      commit: state.buildCommit,
+      branch: state.buildBranch,
+      buildTime: state.buildTime,
+      release: state.release,
+    });
+  }
   authenticated.value = true;
   authRequired.value = true;
   await refreshOverview();

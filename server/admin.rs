@@ -141,6 +141,10 @@ pub async fn me(State(state): State<AppState>, headers: HeaderMap) -> Response {
         auth_required: true,
         expires_at: auth.flatten(),
         version: env!("GUARD_VERSION").to_string(),
+        build_commit: env!("GUARD_BUILD_COMMIT").to_string(),
+        build_branch: env!("GUARD_BUILD_BRANCH").to_string(),
+        build_time: env!("GUARD_BUILD_TIME").to_string(),
+        release: env!("GUARD_VERSION_RELEASE") == "true",
     })
     .into_response();
     res.headers_mut()
@@ -195,6 +199,10 @@ pub async fn login(
         auth_required: true,
         expires_at: Some(expires_at),
         version: env!("GUARD_VERSION").to_string(),
+        build_commit: env!("GUARD_BUILD_COMMIT").to_string(),
+        build_branch: env!("GUARD_BUILD_BRANCH").to_string(),
+        build_time: env!("GUARD_BUILD_TIME").to_string(),
+        release: env!("GUARD_VERSION_RELEASE") == "true",
     })
     .into_response();
     res.headers_mut()

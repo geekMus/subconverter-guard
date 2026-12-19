@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { AuthState } from "@shared/types";
 import { Eye, EyeOff, Lock, Moon, ShieldCheck, Sun } from "lucide-vue-next";
 import { computed, ref } from "vue";
 import { api, ApiError } from "../api";
@@ -10,7 +11,7 @@ const props = defineProps<{
 }>();
 
 const emit = defineEmits<{
-  authenticated: [version: string];
+  authenticated: [state: AuthState];
   toggleTheme: [];
 }>();
 
@@ -30,7 +31,7 @@ async function submit() {
   error.value = "";
   try {
     const state = await api.login(token.value.trim());
-    emit("authenticated", state.version ?? "");
+    emit("authenticated", state);
   } catch (err) {
     error.value = err instanceof ApiError ? err.message : "登录失败，请重试";
   } finally {

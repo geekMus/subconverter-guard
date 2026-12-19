@@ -29,6 +29,13 @@ export function formatVersionLabel(version: string | null | undefined): string {
   return /^\d/.test(value) ? `v${value}` : value;
 }
 
+export interface ProjectBuildInfo {
+  commit?: string;
+  branch?: string;
+  buildTime?: string;
+  release?: boolean;
+}
+
 export interface ProjectAttribution {
   name: string;
   title: string;
@@ -36,6 +43,11 @@ export interface ProjectAttribution {
   author: string;
   copyright: string;
   version: string;
+  versionScheme: string;
+  release: boolean;
+  commit: string;
+  branch: string;
+  buildTime: string;
   repository: string;
   docs: string;
   releases: string;
@@ -49,7 +61,7 @@ declare global {
   }
 }
 
-let lastAttributionVersion = "";
+let lastAttributionKey = "";
 
 function upsertMeta(name: string, content: string): void {
   let el = document.head.querySelector<HTMLMetaElement>(`meta[name="${name}"]`);
@@ -65,11 +77,21 @@ function upsertMeta(name: string, content: string): void {
  * 参考 Simple Theme 的隐形归属信息：不占用界面，只透出到 DOM、window 对象和控制台。
  * 同时更新 meta、JSON-LD、body data-*、#app-version-info 与 window.__SUBCONVERTER_GUARD_ATTRIBUTION__。
  */
-export function installProjectAttribution(rawVersion: string): void {
+export function installProjectAttribution(rawVersion: string, build: ProjectBuildInfo = {}): void {
   const version = (rawVersion || "").trim();
-  if (!version || version === lastAttributionVersion) return;
-  lastAttributionVersion = version;
-  const info: ProjectAttribution = { ...PROJECT, version };
+  if (!version) return;
+  const info: ProjectAttribution = {
+    ...PROJECT,
+    version,
+    versionScheme: "date",
+    release: build.release ?? !version.endsWith("+dev"),
+    commit: (build.commit || "dev").trim() || "dev",
+    branch: (build.branch || "dev").trim() || "dev",
+    buildTime: (build.buildTime || "").trim(),
+  };
+  const attributionKey = `${version}|${info.commit}|${info.buildTime}`;
+  if (attributionKey === lastAttributionKey) return;
+  lastAttributionKey = attributionKey;
 
   if (typeof document !== "undefined") {
     upsertMeta("version", version);
@@ -78,11 +100,16 @@ export function installProjectAttribution(rawVersion: string): void {
     upsertMeta("author", PROJECT.author);
     upsertMeta("copyright", PROJECT.copyright);
     upsertMeta("generator", "Vite");
+    if (info.commit) upsertMeta("build-commit", info.commit);
+    if (info.buildTime) upsertMeta("build-time", info.buildTime);
     document.body.dataset.app = PROJECT.name;
     document.body.dataset.source = PROJECT.repository;
     document.body.dataset.copyright = PROJECT.copyright;
     document.body.dataset.description = PROJECT.description;
     document.body.dataset.version = version;
+    document.body.dataset.commit = info.commit;
+    if (info.buildTime) document.body.dataset.buildTime = info.buildTime;
+    document.body.dataset.release = String(info.release);
 
     let versionNode = document.getElementById("app-version-info");
     if (!versionNode) {
@@ -104,6 +131,7 @@ export function installProjectAttribution(rawVersion: string): void {
           applicationCategory: "WebApplication",
           codeRepository: PROJECT.repository,
           softwareVersion: version,
+          datePublished: info.buildTime || undefined,
           copyrightHolder: { "@type": "Person", name: PROJECT.author },
           author: { "@type": "Person", name: PROJECT.author },
           sameAs: [PROJECT.docs, PROJECT.releases, PROJECT.issues],
@@ -132,12 +160,18 @@ export function installProjectAttribution(rawVersion: string): void {
     const plain = "color:#6b7280";
     const label = "color:#9ca3af";
     const value = "color:#0961e8;text-decoration:underline";
+    const commitSuffix = info.commit !== "dev" ? ` (${info.commit})` : "";
     console.log(
-      `%c${PROJECT.title}%c ${formatVersionLabel(version)} · ${PROJECT.copyright} · ${PROJECT.description}`,
+      `%c${PROJECT.title}%c ${formatVersionLabel(version)}${commitSuffix} · ${PROJECT.copyright} · ${PROJECT.description}`,
       badge,
       plain,
     );
     console.log(`%c源码仓库%c ${PROJECT.repository} · 文档 ${PROJECT.docs}`, label, value);
+    console.log(
+      `%c版本信息%c #app-version-info · meta[name=version|build-commit|build-time] · /api/admin/me`,
+      label,
+      value,
+    );
     console.log(
       `%c问题反馈%c ${PROJECT.issues} · 控制台输入 __SUBCONVERTER_GUARD_ATTRIBUTION__ 查看结构化项目信息。`,
       label,
