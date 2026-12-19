@@ -32,7 +32,10 @@
 cp .env.example .env
 # ADMIN_PASSWORD 可留空；按需修改 UPSTREAM_* 等配置
 docker compose pull
+# 默认不发布宿主机端口：
 docker compose up -d
+# 需要直接映射端口时显式叠加端口层：
+docker compose -f docker-compose.yml -f docker-compose.ports.yml up -d
 docker compose logs subconverter-guard 2>&1 | grep "generated random admin password"
 ```
 

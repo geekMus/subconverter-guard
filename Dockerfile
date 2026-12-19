@@ -45,8 +45,8 @@ ENV DATA_DIR=/data
 # Persist data with an explicit host path bind mount at runtime, e.g.
 #   -v /opt/subconverter-guard/data:/data
 # No VOLUME is declared so Docker never creates an implicit named/anonymous volume.
-# 27100: public conversion entrypoint; 27101: internal admin console (password login required)
-EXPOSE 27100 27101
+# No EXPOSE is declared: ports are never published implicitly (docker run -p / explicit
+# compose overlay required). Public entry defaults to 27100, admin console to 27101.
 
 # Zero-config defaults: no ADMIN_PASSWORD is required; release builds generate a random admin password
 # on startup and print it to container logs (change it later in Settings).

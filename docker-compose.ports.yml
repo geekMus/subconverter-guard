@@ -1,0 +1,10 @@
+# 可选端口映射层：只有在用户显式加载本文件时才发布宿主机端口。
+#   docker compose -f docker-compose.yml -f docker-compose.ports.yml up -d
+# 可通过 .env 的 PORT / ADMIN_PORT 调整宿主机与容器监听端口，PUBLIC_BIND 调整公网绑定地址。
+services:
+  subconverter-guard:
+    ports:
+      # 公网转换入口（默认绑定所有网卡）
+      - "${PUBLIC_BIND:-0.0.0.0}:${PORT:-27100}:${PORT:-27100}"
+      # 管理后台仅绑定宿主机回环地址；远程管理请使用 SSH 端口转发
+      - "127.0.0.1:${ADMIN_PORT:-27101}:${ADMIN_PORT:-27101}"
