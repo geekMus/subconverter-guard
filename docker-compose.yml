@@ -8,21 +8,35 @@ services:
       - "25500"
 
   subconverter-guard:
-    build: .
+    # 默认拉取 GitHub Actions 发布到 GHCR 的镜像；本地源码构建可设置 GUARD_IMAGE=subconverter-guard:local
+    image: ${GUARD_IMAGE:-ghcr.io/geekmus/subconverter-guard:latest}
     container_name: subconverter-guard
     restart: unless-stopped
     depends_on:
       - subconverter
     ports:
-      - "8080:8080"
+      # 对外转换入口
+      - "27100:27100"
+      # 管理后台：仅绑定宿主机回环地址，不暴露到公网；远程管理请用 SSH 端口转发
+      - "127.0.0.1:27101:27101"
     environment:
+      HOST: 0.0.0.0
+      PORT: 27100
+      ADMIN_HOST: 0.0.0.0
+      ADMIN_PORT: 27101
+      # 管理后台登录密码：请在 .env 中设置 ADMIN_PASSWORD
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?Please set ADMIN_PASSWORD in .env}
+      SESSION_TTL_HOURS: ${SESSION_TTL_HOURS:-168}
+      VERSION_PROVIDER: ${VERSION_PROVIDER:-}
+      VERSION_PREFIX: ${VERSION_PREFIX:-}
+      VERSION_SUFFIX: ${VERSION_SUFFIX:-}
       UPSTREAM_URL: http://subconverter:25500
       UPSTREAM_TOKEN: ${UPSTREAM_TOKEN:-}
-      ADMIN_TOKEN: ${ADMIN_TOKEN:?Please set ADMIN_TOKEN in .env}
       TRUST_PROXY: ${TRUST_PROXY:-false}
       RATE_LIMIT_ENABLED: ${RATE_LIMIT_ENABLED:-true}
       RATE_LIMIT_MAX: ${RATE_LIMIT_MAX:-60}
       RATE_LIMIT_WINDOW_SEC: ${RATE_LIMIT_WINDOW_SEC:-60}
       LOG_RETENTION_DAYS: ${LOG_RETENTION_DAYS:-30}
+      LOG_MAX_ROWS: ${LOG_MAX_ROWS:-200000}
     volumes:
       - ./data:/data
