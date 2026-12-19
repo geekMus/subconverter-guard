@@ -15,6 +15,7 @@ const emit = defineEmits<{
 
 const token = ref("");
 const showToken = ref(false);
+const remember = ref(true);
 const loading = ref(false);
 const error = ref("");
 
@@ -26,7 +27,7 @@ async function submit() {
   loading.value = true;
   error.value = "";
   try {
-    const state = await api.login(token.value.trim());
+    const state = await api.login(token.value.trim(), remember.value);
     emit("authenticated", state);
   } catch (err) {
     error.value = err instanceof ApiError ? err.message : "登录失败，请重试";
@@ -95,6 +96,22 @@ async function submit() {
                 </button>
               </div>
             </div>
+
+            <label
+              class="flex cursor-pointer items-start gap-2.5 rounded-field border border-line bg-soft px-3 py-2.5"
+            >
+              <input
+                v-model="remember"
+                type="checkbox"
+                class="mt-0.5 h-4 w-4 shrink-0 accent-[var(--st-brand)]"
+              />
+              <span class="min-w-0">
+                <span class="block text-xs font-medium text-ink">记住密码（30 天免登录）</span>
+                <span class="mt-0.5 block text-[11px] leading-relaxed text-ink-3">
+                  仅保存加密登录凭证，不保存明文密码；30 天内再次访问会自动登录并续期 30 天。
+                </span>
+              </span>
+            </label>
 
             <p
               v-if="error"

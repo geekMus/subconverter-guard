@@ -277,6 +277,15 @@ impl GuardDatabase {
             );
 
             CREATE INDEX IF NOT EXISTS idx_audit_ts ON admin_audit (ts DESC);
+
+            CREATE TABLE IF NOT EXISTS admin_remember_tokens (
+              token_hash TEXT PRIMARY KEY,
+              created_at INTEGER NOT NULL,
+              last_used_at INTEGER NOT NULL,
+              expires_at INTEGER NOT NULL
+            );
+
+            CREATE INDEX IF NOT EXISTS idx_remember_expires ON admin_remember_tokens (expires_at);
             ",
         )?;
 
@@ -930,6 +939,91 @@ impl GuardDatabase {
         Ok(())
     }
 
+    /// Persist a hashed remember-me login token (raw token never stored in SQLite).
+    pub fn save_remember_token(&self, token_hash: &str, expires_at: i64) -> rusqlite::Result<()> {
+        let conn = self.conn.lock().expect("db mutex poisoned");
+        let now = now_ms();
+        conn.execute(
+            "DELETE FROM admin_remember_tokens WHERE expires_at <= ?1",
+            params![now],
+        )?;
+        conn.execute(
+            "INSERT INTO admin_remember_tokens (token_hash, created_at, last_used_at, expires_at)
+             VALUES (?1, ?2, ?2, ?3)
+             ON CONFLICT(token_hash) DO UPDATE SET
+               last_used_at = excluded.last_used_at,
+               expires_at = excluded.expires_at",
+            params![token_hash, now, expires_at],
+        )?;
+        Ok(())
+    }
+
+    pub fn validate_remember_token(&self, token_hash: &str) -> Option<i64> {
+        if token_hash.is_empty() {
+            return None;
+        }
+        let conn = self.conn.lock().expect("db mutex poisoned");
+        let now = now_ms();
+        let expires_at = conn
+            .query_row(
+                "SELECT expires_at FROM admin_remember_tokens WHERE token_hash = ?1",
+                [token_hash],
+                |row| row.get::<_, i64>(0),
+            )
+            .optional()
+            .ok()
+            .flatten()?;
+        if expires_at > now {
+            Some(expires_at)
+        } else {
+            let _ = conn.execute(
+                "DELETE FROM admin_remember_tokens WHERE token_hash = ?1",
+                [token_hash],
+            );
+            None
+        }
+    }
+
+    /// Sliding renewal: extend a still-valid remember token and record last use.
+    pub fn renew_remember_token(
+        &self,
+        token_hash: &str,
+        expires_at: i64,
+    ) -> rusqlite::Result<bool> {
+        let conn = self.conn.lock().expect("db mutex poisoned");
+        let now = now_ms();
+        let affected = conn.execute(
+            "UPDATE admin_remember_tokens
+             SET last_used_at = ?1, expires_at = ?2
+             WHERE token_hash = ?3 AND expires_at > ?1",
+            params![now, expires_at, token_hash],
+        )?;
+        Ok(affected > 0)
+    }
+
+    pub fn delete_remember_token(&self, token_hash: &str) -> rusqlite::Result<()> {
+        let conn = self.conn.lock().expect("db mutex poisoned");
+        conn.execute(
+            "DELETE FROM admin_remember_tokens WHERE token_hash = ?1",
+            [token_hash],
+        )?;
+        Ok(())
+    }
+
+    pub fn delete_all_remember_tokens(&self) -> rusqlite::Result<()> {
+        let conn = self.conn.lock().expect("db mutex poisoned");
+        conn.execute("DELETE FROM admin_remember_tokens", [])?;
+        Ok(())
+    }
+
+    pub fn cleanup_expired_remember_tokens(&self) -> rusqlite::Result<usize> {
+        let conn = self.conn.lock().expect("db mutex poisoned");
+        conn.execute(
+            "DELETE FROM admin_remember_tokens WHERE expires_at <= ?1",
+            params![now_ms()],
+        )
+    }
+
     pub fn load_settings(&self, defaults: &RuntimeSettings) -> RuntimeSettings {
         let conn = self.conn.lock().expect("db mutex poisoned");
         let Ok(mut stmt) = conn.prepare("SELECT key, value FROM settings") else {
@@ -1397,5 +1491,29 @@ mod tests {
         assert_eq!(loaded.version_provider, "my-provider");
         assert_eq!(loaded.version_prefix, "{provider} | ");
         assert_eq!(loaded.version_suffix, " | v{version}");
+    }
+
+    #[test]
+    fn remember_tokens_validate_renew_and_revoke() {
+        let db = GuardDatabase::open(":memory:").unwrap();
+        let future = now_ms() + 86_400_000;
+        db.save_remember_token("hash-a", future).unwrap();
+        assert_eq!(db.validate_remember_token("hash-a"), Some(future));
+        let renewed = future + 86_400_000;
+        assert!(db.renew_remember_token("hash-a", renewed).unwrap());
+        assert_eq!(db.validate_remember_token("hash-a"), Some(renewed));
+        assert!(!db.renew_remember_token("missing", renewed).unwrap());
+
+        db.save_remember_token("hash-b", future).unwrap();
+        db.delete_remember_token("hash-a").unwrap();
+        assert!(db.validate_remember_token("hash-a").is_none());
+        assert_eq!(db.validate_remember_token("hash-b"), Some(future));
+
+        db.save_remember_token("expired", now_ms() - 1).unwrap();
+        assert!(db.validate_remember_token("expired").is_none());
+        db.save_remember_token("hash-c", future).unwrap();
+        db.delete_all_remember_tokens().unwrap();
+        assert!(db.validate_remember_token("hash-b").is_none());
+        assert!(db.validate_remember_token("hash-c").is_none());
     }
 }

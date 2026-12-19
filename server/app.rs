@@ -184,6 +184,7 @@ impl AppState {
                 let _ = state.db.prune_audit(5000);
                 state.guard.prune_memory_buckets();
                 state.sessions.cleanup();
+                let _ = state.db.cleanup_expired_remember_tokens();
                 backup::maybe_run_scheduled_backup(&state);
             }
         })
@@ -2562,6 +2563,223 @@ mod tests {
         assert!(!state2.verify_admin_password("env-password-123"));
         assert!(!state2.verify_admin_password(&generated));
         drop(state2);
+        let _ = std::fs::remove_file(&db_path);
+    }
+
+    #[tokio::test]
+    async fn remember_login_persists_renews_and_revokes() {
+        let db_path = std::env::temp_dir().join(format!("scg-remember-{}.db", crate::db::now_ms()));
+        let db_path_str = db_path.to_string_lossy().to_string();
+        let make_cfg = |path: String| {
+            let mut cfg = ServerConfig::from_env();
+            cfg.host = "127.0.0.1".into();
+            cfg.port = 0;
+            cfg.admin_host = "127.0.0.1".into();
+            cfg.admin_port = 0;
+            cfg.admin_password = Some("remember-secret".into());
+            cfg.session_ttl_hours = 1;
+            cfg.db_path = path;
+            cfg.upstream_url = "http://127.0.0.1:9".into();
+            cfg.upstream_token = String::new();
+            cfg.dev_frontend_url = None;
+            cfg.default_settings = RuntimeSettings {
+                rate_limit_enabled: false,
+                ..RuntimeSettings::default()
+            };
+            cfg
+        };
+
+        let state = AppState::new(make_cfg(db_path_str.clone())).unwrap();
+        let (_public_base, admin_base) = spawn_dual(state).await;
+        let client = Client::new();
+
+        let login = client
+            .post(format!("{admin_base}/api/admin/login"))
+            .json(&json!({ "password": "remember-secret", "remember": true }))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(login.status(), StatusCode::OK);
+        let set_cookie = login
+            .headers()
+            .get(header::SET_COOKIE)
+            .unwrap()
+            .to_str()
+            .unwrap()
+            .to_string();
+        assert!(
+            set_cookie.contains("Max-Age=2592000"),
+            "remember cookie should live 30 days: {set_cookie}"
+        );
+        let cookie_pair = set_cookie.split(';').next().unwrap().to_string();
+        let token = cookie_pair
+            .strip_prefix("sg_session=")
+            .unwrap()
+            .to_string();
+        let first_json: serde_json::Value = login.json().await.unwrap();
+        let first_expires = first_json["expiresAt"].as_i64().unwrap();
+        assert!(first_expires > crate::db::now_ms() + 29 * 86_400_000);
+
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        let me = client
+            .get(format!("{admin_base}/api/admin/me"))
+            .header(header::COOKIE, &cookie_pair)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(me.status(), StatusCode::OK);
+        let renewed_cookie = me
+            .headers()
+            .get(header::SET_COOKIE)
+            .and_then(|value| value.to_str().ok())
+            .unwrap_or("")
+            .to_string();
+        assert!(
+            renewed_cookie.contains("Max-Age=2592000"),
+            "sliding renewal should reissue a 30-day cookie: {renewed_cookie}"
+        );
+        let me_json: serde_json::Value = me.json().await.unwrap();
+        assert_eq!(me_json["authenticated"], true);
+        let renewed_expires = me_json["expiresAt"].as_i64().unwrap();
+        assert!(
+            renewed_expires > first_expires,
+            "visit should extend expiry: {first_expires} -> {renewed_expires}"
+        );
+
+        // Simulate a process restart with the same database: memory sessions are gone,
+        // so authentication must fall back to the persisted remember token.
+        let state2 = AppState::new(make_cfg(db_path_str.clone())).unwrap();
+        let (_public_base2, admin_base2) = spawn_dual(state2).await;
+        let me_after_restart = client
+            .get(format!("{admin_base2}/api/admin/me"))
+            .header(header::COOKIE, &cookie_pair)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(me_after_restart.status(), StatusCode::OK);
+        let restarted_json: serde_json::Value = me_after_restart.json().await.unwrap();
+        assert_eq!(restarted_json["authenticated"], true);
+        let stats = client
+            .get(format!("{admin_base2}/api/admin/stats"))
+            .header(header::COOKIE, &cookie_pair)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(stats.status(), StatusCode::OK);
+
+        // Logout removes the remember token from memory and SQLite.
+        let logout = client
+            .post(format!("{admin_base2}/api/admin/logout"))
+            .header(header::COOKIE, &cookie_pair)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(logout.status(), StatusCode::OK);
+        let db = crate::db::GuardDatabase::open(&db_path_str).unwrap();
+        assert!(
+            db.validate_remember_token(&crate::auth::sha256_hex(&token))
+                .is_none()
+        );
+        let after_logout: serde_json::Value = client
+            .get(format!("{admin_base2}/api/admin/me"))
+            .header(header::COOKIE, &cookie_pair)
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(after_logout["authenticated"], false);
+
+        // Without remember, the cookie keeps the configured short session TTL.
+        let short_login = client
+            .post(format!("{admin_base2}/api/admin/login"))
+            .json(&json!({ "password": "remember-secret" }))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(short_login.status(), StatusCode::OK);
+        let short_cookie = short_login
+            .headers()
+            .get(header::SET_COOKIE)
+            .unwrap()
+            .to_str()
+            .unwrap()
+            .to_string();
+        assert!(short_cookie.contains("Max-Age=3600"), "{short_cookie}");
+
+        // Changing the admin password revokes every persisted remember token,
+        // while a freshly issued cookie keeps the remembered 30-day behavior.
+        let remember_login2 = client
+            .post(format!("{admin_base2}/api/admin/login"))
+            .json(&json!({ "password": "remember-secret", "remember": true }))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(remember_login2.status(), StatusCode::OK);
+        let cookie2 = remember_login2
+            .headers()
+            .get(header::SET_COOKIE)
+            .unwrap()
+            .to_str()
+            .unwrap()
+            .split(';')
+            .next()
+            .unwrap()
+            .to_string();
+        let token2 = cookie2
+            .strip_prefix("sg_session=")
+            .unwrap()
+            .to_string();
+        let changed = client
+            .put(format!("{admin_base2}/api/admin/password"))
+            .header(header::COOKIE, &cookie2)
+            .json(&json!({
+                "currentPassword": "remember-secret",
+                "newPassword": "remember-new-secret-123"
+            }))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(changed.status(), StatusCode::OK);
+        let changed_cookie_header = changed
+            .headers()
+            .get(header::SET_COOKIE)
+            .unwrap()
+            .to_str()
+            .unwrap()
+            .to_string();
+        assert!(
+            changed_cookie_header.contains("Max-Age=2592000"),
+            "password change should preserve remember mode: {changed_cookie_header}"
+        );
+        let rotated_cookie = changed_cookie_header.split(';').next().unwrap().to_string();
+        assert_ne!(cookie2, rotated_cookie);
+        assert!(
+            db.validate_remember_token(&crate::auth::sha256_hex(&token2))
+                .is_none()
+        );
+        assert_eq!(
+            client
+                .get(format!("{admin_base2}/api/admin/stats"))
+                .header(header::COOKIE, &cookie2)
+                .send()
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::UNAUTHORIZED
+        );
+        assert_eq!(
+            client
+                .get(format!("{admin_base2}/api/admin/stats"))
+                .header(header::COOKIE, &rotated_cookie)
+                .send()
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::OK
+        );
+
         let _ = std::fs::remove_file(&db_path);
     }
 }

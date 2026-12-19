@@ -162,7 +162,7 @@ Vite 开发代理约定：`/api` 与 `/metrics` 代理到管理端口 `127.0.0.1
 | `HOST` / `PORT` | `0.0.0.0` / `27100` | 对外转换入口监听地址与端口 |
 | `ADMIN_HOST` / `ADMIN_PORT` | `127.0.0.1` / `27101` | 内部管理监听地址与端口；管理端需管理员密码登录，建议仅限可信网络可达 |
 | `ADMIN_PASSWORD` | 空（debug 开发构建默认 `pw`） | 可选的管理员初始密码；release/Docker 未设置时启动生成随机初始密码并输出到日志，登录后可在后台「设置 → 管理密码」修改；后台修改后的密码以加盐哈希保存在数据库并优先于环境变量；debug 构建未设置时默认使用 `pw` |
-| `SESSION_TTL_HOURS` | `168` | 管理登录会话有效期（1–2160 小时） |
+| `SESSION_TTL_HOURS` | `168` | 管理登录会话有效期（1–2160 小时）；未勾选“记住密码”时生效，勾选“记住密码”固定 30 天并滑动续期 |
 | `VERSION_PROVIDER` | 空 | `/version` 提供者名称的初始默认值；后台「设置 → 公开 /version 标识」保存后以数据库为准 |
 | `VERSION_PREFIX` | 空 | `/version` 自定义前缀模板的初始默认值（支持 `{version}`、`{provider}`）；设置后覆盖默认 provider 追加 |
 | `VERSION_SUFFIX` | 空 | `/version` 自定义后缀模板的初始默认值（支持 `{version}`、`{provider}`） |
@@ -260,7 +260,7 @@ Vite 开发代理约定：`/api` 与 `/metrics` 代理到管理端口 `127.0.0.1
 
 ## 6. 管理后台
 
-管理后台仅在管理监听端口提供：`http://<admin-host>:<ADMIN_PORT>/admin/`（默认 `http://127.0.0.1:27101/admin/`）。首次打开会显示登录页，只需输入管理员密码（管理员账号固定，无需用户名）：未设置 `ADMIN_PASSWORD` 时，首次启动的随机初始密码会输出到服务日志；登录后可在「设置 → 管理密码」修改，修改后的密码以加盐哈希保存在数据库，重启后保持不变。登录成功后通过 HttpOnly Cookie（`sg_session`，`SameSite=Strict`）保持会话，顶栏可退出登录；登录会话保存在进程内存中，服务重启后需要重新登录。
+管理后台仅在管理监听端口提供：`http://<admin-host>:<ADMIN_PORT>/admin/`（默认 `http://127.0.0.1:27101/admin/`）。首次打开会显示登录页，只需输入管理员密码（管理员账号固定，无需用户名）：未设置 `ADMIN_PASSWORD` 时，首次启动的随机初始密码会输出到服务日志；登录后可在「设置 → 管理密码」修改，修改后的密码以加盐哈希保存在数据库，重启后保持不变。登录成功后通过 HttpOnly Cookie（`sg_session`，`SameSite=Strict`）保持会话，顶栏可退出登录。登录页支持“记住密码（30 天免登）”（默认勾选）：勾选后服务端生成随机登录凭证，仅在 SQLite 中保存其 SHA-256 哈希，不保存明文密码；Cookie 有效期 30 天，服务重启后仍可自动登录。每次打开后台校验会话（`GET /api/admin/me`）会把数据库过期时间与 Cookie 同时顺延 30 天，实现滑动续期；未勾选时使用 `SESSION_TTL_HOURS` 会话且仅保存在进程内存，服务重启后需要重新登录。退出登录或修改管理密码会立即撤销相应的记住登录凭证（修改密码会撤销全部会话）。
 
 - **概览**：关键指标（今日请求、已拦截、活跃 IP、平均耗时、使用缓存、自动切换）、每小时趋势图、后端节点状态列表、高频客户端 IP / 订阅 ID / 订阅域名排行（可直接查看日志或拉黑）。
 - **请求日志**：按 IP、订阅 ID、域名、转换格式和结果筛选（修改条件后需点击“筛选”应用，实时更新、CSV/JSON 导出与结果列表统一使用已应用的条件）；实时更新、清空日志；表格标记“切换×N”与缓存状态；详情抽屉展示基本信息、匹配到的黑名单规则、每次尝试过程、订阅 ID/地址/域名、远程配置、订阅流量信息与错误摘要。
@@ -283,7 +283,7 @@ Vite 开发代理约定：`/api` 与 `/metrics` 代理到管理端口 `127.0.0.1
 
 管理 API 仅在管理监听端口（默认 `127.0.0.1:27101`）提供，需要登录鉴权：
 
-- 浏览器登录后自动携带 HttpOnly `sg_session` Cookie；
+- 浏览器登录后自动携带 HttpOnly `sg_session` Cookie（未勾选“记住密码”时为内存会话；勾选后为 30 天滑动续期的持久化登录凭证）；
 - 脚本/监控也可使用 `Authorization: Bearer <当前管理员密码>` 请求头（未设置 `ADMIN_PASSWORD` 时可用日志中的随机初始密码，或在后台修改后的新密码）；
 - 未登录访问受保护接口返回 `401 Unauthorized`；登录失败 5 次/5 分钟触发 IP 限流（`429` + `Retry-After`）；修改密码成功后其他登录会话立即失效；
 - 公网端口对所有 `/api/admin/*` 请求返回 404。管理端口仍建议只从受信网络访问。
@@ -291,7 +291,7 @@ Vite 开发代理约定：`/api` 与 `/metrics` 代理到管理端口 `127.0.0.1
 | 方法 | 路径 | 说明 |
 |---|---|---|
 | `GET` | `/api/admin/me` | 当前登录状态与版本号（`authenticated`、`authRequired`、`expiresAt`、`version`） |
-| `POST` | `/api/admin/login` | 密码登录（body `{"password":"..."}`），成功后写入 HttpOnly 会话 Cookie |
+| `POST` | `/api/admin/login` | 密码登录（body `{"password":"...","remember":true}`，`remember` 可选，默认 `false`；为 `true` 时写入 30 天持久化免登 Cookie） |
 | `POST` | `/api/admin/logout` | 退出登录并清除服务端会话与 Cookie |
 | `PUT` | `/api/admin/password` | 修改管理员密码（需要登录，body `currentPassword` / `newPassword`；成功后其他登录会话失效并刷新当前 Cookie） |
 | `GET` | `/api/admin/stats?hours=24` | 概览统计（1–168 小时） |

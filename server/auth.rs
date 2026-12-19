@@ -8,6 +8,9 @@ use subtle::ConstantTimeEq;
 use crate::db::now_ms;
 
 pub const SESSION_COOKIE: &str = "sg_session";
+pub const REMEMBER_LOGIN_DAYS: i64 = 30;
+pub const REMEMBER_TTL_MS: i64 = REMEMBER_LOGIN_DAYS * 24 * 60 * 60 * 1000;
+pub const REMEMBER_TTL_SECS: u64 = REMEMBER_LOGIN_DAYS as u64 * 24 * 60 * 60;
 
 const MAX_LOGIN_FAILURES: u32 = 5;
 const LOGIN_WINDOW_MS: i64 = 5 * 60 * 1000;
@@ -84,9 +87,15 @@ struct FailureState {
     locked_until: i64,
 }
 
+#[derive(Clone, Copy)]
+struct SessionEntry {
+    expires_at: i64,
+    remember: bool,
+}
+
 #[derive(Default)]
 struct Inner {
-    sessions: HashMap<String, i64>,
+    sessions: HashMap<String, SessionEntry>,
     failures: HashMap<String, FailureState>,
 }
 
@@ -105,16 +114,37 @@ impl SessionStore {
     }
 
     pub fn create_session(&self, ttl_hours: u64) -> (String, i64) {
+        let ttl_ms = (ttl_hours.max(1) as i64).saturating_mul(3600 * 1000);
+        self.create_session_with_ttl(ttl_ms, false)
+    }
+
+    /// Create a persistent login session that survives restarts (backed by SQLite).
+    pub fn create_remember_session(&self) -> (String, i64) {
+        self.create_session_with_ttl(REMEMBER_TTL_MS, true)
+    }
+
+    fn create_session_with_ttl(&self, ttl_ms: i64, remember: bool) -> (String, i64) {
         let token = random_token();
         let now = now_ms();
-        let expires_at = now + (ttl_hours.max(1) as i64) * 3600 * 1000;
+        let expires_at = now + ttl_ms.max(1000);
         let mut inner = self.lock();
-        inner.sessions.retain(|_, exp| *exp > now);
-        inner.sessions.insert(sha256_hex(&token), expires_at);
+        inner.sessions.retain(|_, entry| entry.expires_at > now);
+        inner.sessions.insert(
+            sha256_hex(&token),
+            SessionEntry {
+                expires_at,
+                remember,
+            },
+        );
         (token, expires_at)
     }
 
     pub fn validate_session(&self, token: &str) -> Option<i64> {
+        self.session_info(token).map(|(expires_at, _)| expires_at)
+    }
+
+    /// Returns (expires_at, remember) for a valid in-memory session.
+    pub fn session_info(&self, token: &str) -> Option<(i64, bool)> {
         if token.is_empty() {
             return None;
         }
@@ -122,12 +152,43 @@ impl SessionStore {
         let now = now_ms();
         let mut inner = self.lock();
         match inner.sessions.get(&key).copied() {
-            Some(exp) if exp > now => Some(exp),
+            Some(entry) if entry.expires_at > now => Some((entry.expires_at, entry.remember)),
             Some(_) => {
                 inner.sessions.remove(&key);
                 None
             }
             None => None,
+        }
+    }
+
+    /// Restore a persisted remember session into memory after a restart / DB fallback.
+    pub fn restore_remember_session(&self, token: &str, expires_at: i64) {
+        if token.is_empty() || expires_at <= now_ms() {
+            return;
+        }
+        self.lock().sessions.insert(
+            sha256_hex(token),
+            SessionEntry {
+                expires_at,
+                remember: true,
+            },
+        );
+    }
+
+    /// Slide a valid in-memory session expiry forward (used for remember-me renewal).
+    pub fn renew_session(&self, token: &str, expires_at: i64) -> bool {
+        if token.is_empty() {
+            return false;
+        }
+        let key = sha256_hex(token);
+        let now = now_ms();
+        let mut inner = self.lock();
+        match inner.sessions.get_mut(&key) {
+            Some(entry) if entry.remember && entry.expires_at > now => {
+                entry.expires_at = entry.expires_at.max(expires_at);
+                true
+            }
+            _ => false,
         }
     }
 
@@ -186,7 +247,7 @@ impl SessionStore {
     pub fn cleanup(&self) {
         let now = now_ms();
         let mut inner = self.lock();
-        inner.sessions.retain(|_, exp| *exp > now);
+        inner.sessions.retain(|_, entry| entry.expires_at > now);
         inner
             .failures
             .retain(|_, f| f.locked_until > now || now - f.window_start <= LOGIN_WINDOW_MS);
@@ -218,5 +279,25 @@ mod tests {
         let hashed = AdminCredential::Hashed(hash_secret(&first));
         assert!(hashed.verify(&first));
         assert!(!hashed.verify(&second));
+    }
+
+    #[test]
+    fn remember_session_is_flagged_and_renewable() {
+        let store = SessionStore::new();
+        let (token, expires_at) = store.create_remember_session();
+        let info = store.session_info(&token).expect("remember session should exist");
+        assert!(info.1);
+        assert_eq!(info.0, expires_at);
+        let renewed = expires_at + 60_000;
+        assert!(store.renew_session(&token, renewed));
+        assert_eq!(store.validate_session(&token), Some(renewed));
+        assert!(store.session_info(&token).unwrap().1);
+
+        let (normal, _) = store.create_session(1);
+        assert!(!store.session_info(&normal).unwrap().1);
+        assert!(!store.renew_session(&normal, renewed + 1));
+
+        store.remove_session(&token);
+        assert!(store.session_info(&token).is_none());
     }
 }
