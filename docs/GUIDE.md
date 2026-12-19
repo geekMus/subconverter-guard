@@ -162,8 +162,8 @@ Vite 开发代理约定：`/api` 与 `/metrics` 代理到管理端口 `127.0.0.1
 | `VERSION_PREFIX` | 空 | `/version` 自定义前缀模板的初始默认值（支持 `{version}`、`{provider}`）；设置后覆盖默认 provider 追加 |
 | `VERSION_SUFFIX` | 空 | `/version` 自定义后缀模板的初始默认值（支持 `{version}`、`{provider}`） |
 | `UPSTREAM_URL` | `http://127.0.0.1:25500` | 旧版单个后端地址；仅在首次启动且数据库无后端节点时生成「默认后端」 |
-| `UPSTREAM_TOKEN` | 空 | 默认后端的管理 Token |
-| `UPSTREAM_TIMEOUT_MS` | `25000` | 默认总等待上限（范围 1000–300000，最终以首次初始化时的默认值为准） |
+| `UPSTREAM_TOKEN` | 空 | 上游 subconverter 的 `api_access_token`；作为默认后端 Token，同时用于转发转换请求与管理操作 |
+| `UPSTREAM_TIMEOUT_MS` | `25000` | 单个后端请求的总等待上限（范围 1000–120000，最终以首次初始化时的默认值为准） |
 | `DATA_DIR` | `data` | 数据目录，默认数据库位于 `data/guard.db` |
 | `DB_PATH` | 自动 | 可显式指定 SQLite 路径，`:memory:` 用于临时内存库 |
 | `TRUST_PROXY` | `false` | 是否信任 `X-Forwarded-For`（需同时配置可信代理） |
@@ -271,6 +271,7 @@ Vite 开发代理约定：`/api` 与 `/metrics` 代理到管理端口 `127.0.0.1
 
 - 新增节点时 Token 可留空；编辑时留空表示保持现有 Token，也可点击“清除已保存 Token”。
 - 接口不返回 Token 明文，只返回 `hasToken`。
+- 转发 `/sub` 等转换请求时，服务端会剔除客户端自带的顶层 `token` 参数并附加该节点配置的 Token（`?token=...`），以兼容上游 subconverter 开启 `api_mode` + `api_access_token` 的鉴权；管理操作 `/readconf`、`/refreshrules`、`/flushcache` 同样携带该 Token。
 - 配置 `GUARD_SECRET_KEY` 后使用 AES-256-GCM 加密存储；未配置时按明文存入 SQLite（沿用本地信任边界）。
 
 ## 7. 管理 API

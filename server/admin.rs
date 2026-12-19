@@ -771,6 +771,9 @@ fn validate_backend_url(raw: &str) -> Result<String, String> {
     if !parsed.username().is_empty() || parsed.password().is_some() {
         return Err("后端地址不能包含账号密码".into());
     }
+    if parsed.query().is_some() || parsed.fragment().is_some() {
+        return Err("后端地址不能包含查询参数或片段".into());
+    }
     Ok(trimmed.to_string())
 }
 
@@ -1437,6 +1440,12 @@ pub async fn import_config_handler(
         for item in blacklist_value {
             match serde_json::from_value::<BlacklistInput>(item.clone()) {
                 Ok(input) => {
+                    if let Some(msg) = validate_blacklist_pattern(input.rule_type, &input.pattern) {
+                        return err_response(
+                            StatusCode::BAD_REQUEST,
+                            &format!("blacklist 条目无效：{msg}"),
+                        );
+                    }
                     if let Err(e) = state.db.upsert_blacklist(&input, "import") {
                         return err_response(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string());
                     }

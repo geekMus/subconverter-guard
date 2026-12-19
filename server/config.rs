@@ -25,7 +25,7 @@ pub struct ServerConfig {
     pub cleanup_interval_sec: u64,
     pub redirect_root_to_admin: bool,
     /// Optional Vite dev server origin (e.g. http://127.0.0.1:27102).
-    /// When set, /admin requests on the admin listener are 307-redirected there.
+    /// When set, /admin requests on the admin listener are 302-redirected there.
     pub dev_frontend_url: Option<String>,
     pub secret_key: Option<String>,
     pub alert_webhook_url: Option<String>,

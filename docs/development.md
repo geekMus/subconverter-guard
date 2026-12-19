@@ -88,4 +88,4 @@ cp .env.example .env
 
 - 镜像发布版本由发布工作流按 `Asia/Shanghai` 当天日期自动计算（`YYYY.MM.DD` 或同日修订 `YYYY.MM.DD.N`），并通过 `APP_VERSION`、`APP_COMMIT`、`APP_BRANCH` 传入 Docker 构建；`package.json` 不再声明 `version`，镜像版本完全由工作流自动计算。
 - 本地开发构建不读取 `package.json` 版本，仍按 `build.rs` 的优先级解析；没有发布 tag 或未传 `APP_VERSION` 时显示 `YYYY.MM.DD+dev`（发布镜像必须由工作流传入上述构建参数，避免回退成 `dev`）。
-- 发布校验、GHCR latest 比较与运维步骤见 [docs/operations.md](operations.md)。
+- 发布校验、GHCR 版本标签比较与运维步骤见 [docs/operations.md](operations.md)。

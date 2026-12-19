@@ -1154,7 +1154,7 @@ async fn admin_fallback_handler(State(state): State<AppState>, req: Request<Body
     let path = req.uri().path().to_string();
     let query_raw = req.uri().query().unwrap_or("").to_string();
 
-    if path == "/admin/humans.txt" {
+    if path == "/admin/humans.txt" || path == "/humans.txt" {
         if req.method() != Method::GET && req.method() != Method::HEAD {
             return not_found();
         }
@@ -1318,17 +1318,28 @@ mod tests {
             .route("/version", axum_get(|| async { "subconverter v0.9.0 mock" }))
             .route(
                 "/sub",
-                axum_get(|| async {
-                    Response::builder()
-                        .status(StatusCode::OK)
-                        .header("content-type", "text/plain; charset=utf-8")
-                        .header(
-                            "subscription-userinfo",
-                            "upload=100; download=200; total=10000; expire=1893456000",
-                        )
-                        .body(Body::from("proxies:\n  - name: mock-node\n"))
-                        .unwrap()
-                }),
+                axum_get(
+                    |axum::extract::Query(q): axum::extract::Query<
+                        std::collections::HashMap<String, String>,
+                    >| async move {
+                        if q.get("token").map(String::as_str) != Some("up-secret") {
+                            return Response::builder()
+                                .status(StatusCode::FORBIDDEN)
+                                .header("content-type", "text/plain; charset=utf-8")
+                                .body(Body::from("Unauthorized: missing upstream token"))
+                                .unwrap();
+                        }
+                        Response::builder()
+                            .status(StatusCode::OK)
+                            .header("content-type", "text/plain; charset=utf-8")
+                            .header(
+                                "subscription-userinfo",
+                                "upload=100; download=200; total=10000; expire=1893456000",
+                            )
+                            .body(Body::from("proxies:\n  - name: mock-node\n"))
+                            .unwrap()
+                    },
+                ),
             )
             .route(
                 "/readconf",

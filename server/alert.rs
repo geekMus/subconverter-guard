@@ -94,7 +94,7 @@ impl AlertManager {
             .json(&payload)
             .send()
             .await
-            .map_err(|e| e.to_string())?;
+            .map_err(|e| e.without_url().to_string())?;
         let status = res.status().as_u16();
         let body = res.text().await.unwrap_or_default();
         let snippet: String = body.chars().take(200).collect();

@@ -965,7 +965,7 @@ pub async fn probe_backend(http: &Client, backend: &Backend) -> Result<(String, 
         .timeout(Duration::from_secs(5))
         .send()
         .await
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| e.without_url().to_string())?;
     let status = res.status();
     let text = res.text().await.unwrap_or_default().trim().to_string();
     if !status.is_success() {
@@ -1013,7 +1013,7 @@ pub async fn execute_backend_action_for(
             let body = res.text().await.unwrap_or_default().trim().to_string();
             (ok, status, body)
         }
-        Err(err) => (false, 502, err.to_string()),
+        Err(err) => (false, 502, err.without_url().to_string()),
     }
 }
 
