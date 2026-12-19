@@ -62,7 +62,13 @@ docker run -d \
 
 - 长期保留分支只有 `main` 与 `dev`。所有代码、文档、配置与工作流改动都在 `dev` 进行，`main` 只通过 Pull Request 合入。
 - 合并到 `main` 的 PR 会由 `sync-main-to-dev.yml` 自动把最新 `main` 合并回 `dev`；所有面向 `main` / `dev` 的 PR 都会运行 `main-inclusion.yml`，要求当前分支包含最新 `main`（兼容 Squash Merge）。
-- 建议在 GitHub 仓库的分支保护规则中为 `main` 配置必需检查：`代码质量检查 / 质量检查门槛` 与 `主分支包含性检查`（分支保护属于 GitHub 仓库设置，不由仓库文件自动生效）。
+- 已在 GitHub 仓库设置中启用与 Simple Theme 对齐的 5 条分支 Rulesets（均为 active，属于仓库设置而非仓库文件）：
+  1. **强制PR合入**：仅默认分支 `main`；要求通过 Pull Request 合入，允许 merge / squash / rebase，要求解决所有 review 线程并忽略过期审批；不要求固定审批人数。
+  2. **更新分支启用状态检查**：仅默认分支 `main`；要求必需检查 `主分支包含性检查` 与 `质量检查门槛` 均通过，且分支必须与最新 `main` 同步（strict）。
+  3. **禁止主分支更新**：仅默认分支 `main`；禁止直接更新，维护者 `geekMus` 仅可通过 PR 合入（bypass_mode: pull_request）。
+  4. **禁止删除分支**：覆盖默认分支 `main`、`dev` 与 `releases/**/*`。
+  5. **禁止强制推送**：覆盖全部分支。
+- 规则生效后 `main` 与 `dev` 均为受保护分支；如需查看或调整，请在 GitHub 仓库 Settings → Rules → Rulesets 页面操作。
 
 ### 工作流清单
 
