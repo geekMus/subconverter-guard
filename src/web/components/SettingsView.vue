@@ -24,7 +24,7 @@ import {
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { api } from "../api";
 import { useDraft } from "../composables/useDraft";
-import { formatBytes, formatClock, formatTime } from "../format";
+import { formatBytes, formatTime } from "../format";
 import ConfirmDialog from "./ui/ConfirmDialog.vue";
 import DraftSaveBar from "./ui/DraftSaveBar.vue";
 import EmptyState from "./ui/EmptyState.vue";
@@ -139,7 +139,6 @@ const loadingSettings = ref(true);
 const loaded = ref(false);
 const loadError = ref("");
 const saving = ref(false);
-const savedAt = ref("");
 
 const currentPassword = ref("");
 const newPassword = ref("");
@@ -240,7 +239,6 @@ async function save() {
   try {
     const saved = await api.saveSettings(toPayload(form));
     commitSettings(toFormState(saved));
-    savedAt.value = formatClock(Date.now());
     emit("notify", "设置已保存并立即生效", "ok");
     void loadLogStorage();
     void loadAudit();
@@ -450,12 +448,11 @@ onMounted(() => {
 <template>
   <div class="st-page st-settings-page">
     <DraftSaveBar
+      v-if="settingsDirty"
       :dirty="settingsDirty"
       :dirty-count="dirtyCount"
       :saving="saving"
-      :saved-at="savedAt"
-      clean-text="所有设置已保存"
-      hint="修改设置后，点击右侧「保存设置」或按 Ctrl/⌘ + S 才会生效"
+      hint="保存后立即生效 · 可按 Ctrl/⌘ + S 快速保存"
       save-label="保存设置"
       @save="save"
       @reset="discardChanges"
