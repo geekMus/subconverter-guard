@@ -473,9 +473,9 @@ impl GuardDatabase {
             values.push(Box::new(to));
         }
         if let Some(q) = filter.q.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
-            clauses.push("(client_ip LIKE ? OR sub_ids_json LIKE ? OR sub_urls_json LIKE ? OR sub_domains_json LIKE ? OR user_agent LIKE ? OR config_url LIKE ?)".into());
+            clauses.push("(client_ip LIKE ? OR query_raw LIKE ? OR sub_ids_json LIKE ? OR sub_urls_json LIKE ? OR sub_domains_json LIKE ? OR user_agent LIKE ? OR config_url LIKE ?)".into());
             let pat = format!("%{q}%");
-            for _ in 0..6 {
+            for _ in 0..7 {
                 values.push(Box::new(pat.clone()));
             }
         }

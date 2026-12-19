@@ -1417,7 +1417,7 @@ mod tests {
         assert_eq!(non_sub_res.status(), 200);
         let non_sub_logs_text = client
             .get(format!(
-                "{admin_base}/api/admin/logs?url=not_a_subscription_token"
+                "{admin_base}/api/admin/logs?q=not_a_subscription_token"
             ))
             .header(header::COOKIE, &cookie_pair)
             .send()
@@ -1430,6 +1430,9 @@ mod tests {
             serde_json::from_str(&non_sub_logs_text).unwrap();
         assert_eq!(non_sub_logs.total, 1);
         assert_eq!(non_sub_logs.items[0].response_kind.as_deref(), Some("other"));
+        assert!(non_sub_logs.items[0].query_raw.contains("not_a_subscription_token"));
+        assert!(non_sub_logs.items[0].sub_urls.is_empty());
+        assert!(non_sub_logs.items[0].sub_domains.is_empty());
         assert!(non_sub_logs.items[0].sub_ids.is_empty());
         assert!(non_sub_logs.items[0].userinfo.is_none());
 
