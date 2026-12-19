@@ -182,7 +182,15 @@ struct DispatchResult {
     backend_id: Option<i64>,
     backend_name: Option<String>,
     from_upstream: bool,
+    /// Original upstream status code, if an upstream response was received.
+    upstream_status: Option<u16>,
+    /// Detailed failure reason for admin logs; never sent in the public response body.
+    error_detail: Option<String>,
 }
+
+/// Public response body for failed gateway requests. Internal connection errors,
+/// upstream addresses and error strings stay in admin-only logs.
+const BAD_GATEWAY_BODY: &str = "Bad Gateway";
 
 fn text_response(status: u16, body: String) -> CachedResponse {
     CachedResponse {
@@ -395,6 +403,8 @@ async fn dispatch_upstream(
                             backend_id: Some(backend.id),
                             backend_name: Some(backend.name),
                             from_upstream: true,
+                            upstream_status: Some(status_code),
+                            error_detail: None,
                         };
                     }
                     Err(err) => {
@@ -446,27 +456,40 @@ async fn dispatch_upstream(
         }
     }
 
-    if let Some((response, backend_id, backend_name)) = last_response {
+    if let Some((mut response, backend_id, backend_name)) = last_response {
+        let original_status = response.status;
+        let error_detail = if original_status >= 500 {
+            Some(last_error.unwrap_or_else(|| format!("upstream returned HTTP {original_status}")))
+        } else {
+            None
+        };
+        let (from_upstream, upstream_status) = if original_status >= 500 {
+            response = text_response(502, BAD_GATEWAY_BODY.into());
+            (false, Some(original_status))
+        } else {
+            (true, Some(original_status))
+        };
         return DispatchResult {
             response,
             attempts,
             backend_id,
             backend_name,
-            from_upstream: true,
+            from_upstream,
+            upstream_status,
+            error_detail,
         };
     }
 
-    let message = format!(
-        "Bad Gateway: {}",
-        last_error.unwrap_or_else(|| "upstream request failed".into())
-    );
+    let detail = last_error.unwrap_or_else(|| "upstream request failed".into());
     let last_attempt = attempts.last();
     DispatchResult {
-        response: text_response(502, message),
+        response: text_response(502, BAD_GATEWAY_BODY.into()),
         backend_id: last_attempt.map(|a| a.backend_id),
         backend_name: last_attempt.map(|a| a.backend_name.clone()),
         attempts,
         from_upstream: false,
+        upstream_status: None,
+        error_detail: Some(detail),
     }
 }
 
@@ -488,8 +511,10 @@ fn finish_dispatch_response(
         "subscription-userinfo",
     ));
     let error_message = if status >= 400 {
-        let sample = sample_text(&result.response.body);
-        (!sample.is_empty()).then_some(sample)
+        result.error_detail.clone().or_else(|| {
+            let sample = sample_text(&result.response.body);
+            (!sample.is_empty()).then_some(sample)
+        })
     } else {
         None
     };
@@ -500,7 +525,7 @@ fn finish_dispatch_response(
         meta,
         LogDetails {
             status_code: status,
-            upstream_status: result.from_upstream.then_some(status),
+            upstream_status: result.upstream_status,
             response_bytes: result.response.body.len() as u64,
             action,
             error_message,
@@ -703,6 +728,8 @@ pub async fn handle_guarded_proxy(
                         if let Some(stale) = state.cache.get_stale(&cache_key, max_age_ms) {
                             result.response = stale;
                             result.from_upstream = false;
+                            result.upstream_status = None;
+                            result.error_detail = None;
                             used_stale = true;
                             state.cache.note_stale_hit();
                             state.metrics.cache_stale.fetch_add(1, Ordering::Relaxed);
@@ -714,6 +741,8 @@ pub async fn handle_guarded_proxy(
                         backend_id: result.backend_id,
                         backend_name: result.backend_name.clone(),
                         attempts: result.attempts.clone(),
+                        upstream_status: result.upstream_status,
+                        error_message: result.error_detail.clone(),
                     });
                     if !used_stale
                         && result.from_upstream
@@ -775,8 +804,10 @@ pub async fn handle_guarded_proxy(
                         "subscription-userinfo",
                     ));
                     let error_message = if status >= 400 {
-                        let sample = sample_text(&flight.response.body);
-                        (!sample.is_empty()).then_some(sample)
+                        flight.error_message.clone().or_else(|| {
+                            let sample = sample_text(&flight.response.body);
+                            (!sample.is_empty()).then_some(sample)
+                        })
                     } else {
                         None
                     };
@@ -785,7 +816,7 @@ pub async fn handle_guarded_proxy(
                         &meta,
                         LogDetails {
                             status_code: status,
-                            upstream_status: Some(status),
+                            upstream_status: flight.upstream_status,
                             response_bytes: flight.response.body.len() as u64,
                             action,
                             error_message,
