@@ -48,9 +48,6 @@ services:
       SUB_ID_RATE_LIMIT_ENABLED: ${SUB_ID_RATE_LIMIT_ENABLED:-false}
       SUB_ID_RATE_LIMIT_MAX: ${SUB_ID_RATE_LIMIT_MAX:-120}
       SUB_ID_RATE_LIMIT_WINDOW_SEC: ${SUB_ID_RATE_LIMIT_WINDOW_SEC:-60}
-      BACKUP_ENABLED: ${BACKUP_ENABLED:-false}
-      BACKUP_INTERVAL_HOURS: ${BACKUP_INTERVAL_HOURS:-24}
-      BACKUP_KEEP: ${BACKUP_KEEP:-7}
     volumes:
-      # 使用宿主机路径挂载（bind mount），不要改为命名卷；数据库与备份保存在 ./data 下
+      # 使用宿主机路径挂载（bind mount），不要改为命名卷；数据库保存在 ./data 下
       - ./data:/data

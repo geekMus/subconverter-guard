@@ -274,9 +274,6 @@ pub struct RuntimeSettings {
     pub sub_id_rate_limit_enabled: bool,
     pub sub_id_rate_limit_max: u32,
     pub sub_id_rate_limit_window_sec: u64,
-    pub backup_enabled: bool,
-    pub backup_interval_hours: u64,
-    pub backup_keep: u32,
     pub version_provider: String,
 }
 
@@ -294,9 +291,6 @@ impl Default for RuntimeSettings {
             sub_id_rate_limit_enabled: false,
             sub_id_rate_limit_max: 120,
             sub_id_rate_limit_window_sec: 60,
-            backup_enabled: false,
-            backup_interval_hours: 24,
-            backup_keep: 7,
             version_provider: String::new(),
         }
     }
@@ -556,13 +550,5 @@ pub struct ConvertTestResponse {
     pub content_type: Option<String>,
     pub body_bytes: usize,
     pub preview: String,
-}
-
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct BackupInfo {
-    pub file: String,
-    pub size_bytes: u64,
-    pub created_at: i64,
 }
 

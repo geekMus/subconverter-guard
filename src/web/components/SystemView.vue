@@ -167,7 +167,6 @@ const AUDIT_ACTION_LABELS: Record<string, string> = {
   "password.change.failure": "修改管理密码失败",
   "cache.purge": "清除缓存",
   "config.import": "导入配置",
-  "backup.create": "创建备份",
   "alert.test": "测试告警",
   "login.success": "登录成功",
   "login.failure": "登录失败",

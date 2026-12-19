@@ -32,7 +32,6 @@ pub struct ServerConfig {
     pub alert_webhook_type: String,
     pub alert_telegram_chat_id: Option<String>,
     pub alert_cooldown_sec: u64,
-    pub backup_dir: String,
     pub default_settings: RuntimeSettings,
 }
 
@@ -99,9 +98,6 @@ impl ServerConfig {
         let dev_frontend_url = env_var("DEV_FRONTEND_URL")
             .map(|v| v.trim_end_matches('/').to_string())
             .filter(|v| !v.is_empty());
-        let backup_dir = env_var("BACKUP_DIR")
-            .unwrap_or_else(|| PathBuf::from(&data_dir).join("backups").to_string_lossy().to_string());
-
         Self {
             host: env_var("HOST").unwrap_or_else(|| "0.0.0.0".to_string()),
             port: parse_u64("PORT", 27100, 0, 65535) as u16,
@@ -131,7 +127,6 @@ impl ServerConfig {
                 .to_lowercase(),
             alert_telegram_chat_id: env_var("ALERT_TELEGRAM_CHAT_ID"),
             alert_cooldown_sec: parse_u64("ALERT_COOLDOWN_SEC", 300, 10, 86_400),
-            backup_dir,
             default_settings: RuntimeSettings {
                 rate_limit_enabled: parse_bool("RATE_LIMIT_ENABLED", true),
                 rate_limit_max: parse_u64("RATE_LIMIT_MAX", 60, 1, 100_000) as u32,
@@ -144,9 +139,6 @@ impl ServerConfig {
                 sub_id_rate_limit_enabled: parse_bool("SUB_ID_RATE_LIMIT_ENABLED", false),
                 sub_id_rate_limit_max: parse_u64("SUB_ID_RATE_LIMIT_MAX", 120, 1, 100_000) as u32,
                 sub_id_rate_limit_window_sec: parse_u64("SUB_ID_RATE_LIMIT_WINDOW_SEC", 60, 1, 3600),
-                backup_enabled: parse_bool("BACKUP_ENABLED", false),
-                backup_interval_hours: parse_u64("BACKUP_INTERVAL_HOURS", 24, 1, 24 * 30),
-                backup_keep: parse_u64("BACKUP_KEEP", 7, 1, 100) as u32,
                 version_provider: env_var("VERSION_PROVIDER").unwrap_or_default(),
             },
         }

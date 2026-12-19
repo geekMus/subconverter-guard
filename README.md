@@ -60,7 +60,7 @@
   - 健康检测与自动暂停：记录连续失败次数并定时访问 `/version` 检测节点是否可用；连续失败达到设定次数后自动暂停，等待一段时间后放行一次试探请求，成功即恢复；全部节点都暂停时仍允许一次试探
   - 结果缓存：只在内存中缓存成功的转换结果（有效期、最多条数、单条最大体积可配置）；相同请求同时到达时只请求一次后端；全部后端出错时可返回上次成功的结果
   - 运行记录：日志记录实际使用的后端、每次尝试过程、自动切换与缓存使用情况；订阅统计汇总请求次数、流量和到期时间
-  - 运维功能：可逐节点或全部重新加载配置、刷新规则、清除缓存；提供 Prometheus `/metrics`（仅管理端口）、操作记录、配置导入导出、自动备份数据库、告警通知（generic/feishu/wecom/telegram）和后台转换测试台
+  - 运维功能：可逐节点或全部重新加载配置、刷新规则、清除缓存；提供 Prometheus `/metrics`（仅管理端口）、操作记录、配置导入导出、告警通知（generic/feishu/wecom/telegram）和后台转换测试台
   - 订阅管理：可按订阅 ID 单独限制请求频率（后台「设置」页）
 
 ## 文档
@@ -98,7 +98,7 @@ docker compose logs subgate 2>&1 | grep "generated random admin password"
 
 - `${PUBLIC_BIND:-0.0.0.0}:${PORT:-27100}:${PORT:-27100}`：对外转换入口（默认 27100，可用 `.env` 的 `PORT` / `PUBLIC_BIND` 调整）
 - `127.0.0.1:${ADMIN_PORT:-27101}:${ADMIN_PORT:-27101}`：管理后台，仅宿主机本机可访问（需管理员密码登录）
-- `./data:/data`：推荐的宿主机路径挂载（bind mount，不使用命名卷），数据库与备份保存在 `./data`（基础配置始终包含）
+- `./data:/data`：推荐的宿主机路径挂载（bind mount，不使用命名卷），数据库保存在 `./data`（基础配置始终包含）
 
 启动后（以加载端口映射层为例）：
 
@@ -185,7 +185,7 @@ cp .env.example .env
 - **告警**：设置 `ALERT_WEBHOOK_URL` 与 `ALERT_WEBHOOK_TYPE`（`generic` / `feishu` / `wecom` / `telegram`），Telegram 另设 `ALERT_TELEGRAM_CHAT_ID`；后台「系统」页可发送测试告警。
 - **监控**：`GET http://127.0.0.1:27101/metrics` 输出 Prometheus 指标（请求数、拦截数、切换次数、缓存复用、各后端的在线 / 自动暂停 / 请求 / 失败 / 延迟状态），仅管理端口提供且需要登录（会话 Cookie 或请求头 `Authorization: Bearer <当前管理员密码>`）。
 - **管理 API**：全部 `/api/admin/*` 仅在管理端口提供；除 `/api/admin/me`、`/api/admin/login`、`/api/admin/logout` 外均需登录（会话 Cookie 或 Bearer 当前管理员密码）；「系统」页可修改管理密码并持久化。
-- **数据安全与备份**：`SUBGATE_SECRET_KEY` 用于加密后端 Token；后台「设置」页支持立即备份数据库、自动备份间隔与保留份数；后台「系统」页支持导出或导入包含后端节点、分配与缓存设置、防护设置和黑名单规则的配置。
+- **数据安全与配置迁移**：`SUBGATE_SECRET_KEY` 用于加密后端 Token；后台「系统」页支持导出或导入包含后端节点、分配与缓存设置、防护设置和黑名单规则的配置；数据库文件位于挂载的 `data/` 目录，可直接按需复制备份。
 - **转换测试**：后台「转换测试」页可输入订阅地址测试转换（自动选择或指定节点），展示耗时、每次尝试过程和返回内容预览，不写入操作记录，也不受黑名单和频率限制影响。
 - **版本号规则**：参考 Simple Theme，仅使用日期版本：发布为 `YYYY.MM.DD`（同一天再次发布自动递增 `.1`、`.2`…），开发构建为 `YYYY.MM.DD+dev`。镜像发布工作流按 `Asia/Shanghai` 当天日期自动计算版本，并通过构建参数 `APP_VERSION`、`APP_COMMIT`、`APP_BRANCH` 注入镜像；本地构建按 `APP_VERSION` 环境变量 → 仓库根目录 `VERSION` 文件 → 与当前提交精确匹配的日期 git tag（如 `v2026.12.19`）→ 当前日期 `+dev` 解析，提交号与分支优先取 `APP_COMMIT` / `APP_BRANCH`，其次取 git，缺失时显示 `unknown`。界面侧栏、`/api/admin/me` 与公网 `/version` 使用同一版本号。
 - **对外版本标识**：公网 `/version` 由本服务直接生成，默认返回 `subgate v<版本号> backend`；在后台「设置 → 公开 /version 标识」填写提供者名称（如 `mus`）后返回 `subgate v<版本号> backend provided by mus`，保存后立即生效。环境变量 `VERSION_PROVIDER` 仅作为初始默认值，后台设置保存后优先使用数据库中的值。

@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import type { BackupInfo, LogStorageStats, RuntimeSettings } from "@shared/types";
-import { Archive, Database, RefreshCw, Tag, Zap } from "lucide-vue-next";
+import type { LogStorageStats, RuntimeSettings } from "@shared/types";
+import { Database, RefreshCw, Tag, Zap } from "lucide-vue-next";
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { api } from "../api";
 import { useDraft } from "../composables/useDraft";
@@ -30,9 +30,6 @@ const DEFAULT_SETTINGS: RuntimeSettings = {
   subIdRateLimitEnabled: false,
   subIdRateLimitMax: 120,
   subIdRateLimitWindowSec: 60,
-  backupEnabled: false,
-  backupIntervalHours: 24,
-  backupKeep: 7,
   versionProvider: "",
 };
 
@@ -49,8 +46,6 @@ const loaded = ref(false);
 const loadError = ref("");
 const saving = ref(false);
 
-const creatingBackup = ref(false);
-const backups = ref<BackupInfo[]>([]);
 const logStorage = ref<LogStorageStats | null>(null);
 
 const versionPreview = computed(() => {
@@ -119,32 +114,9 @@ function discardChanges() {
   emit("notify", "已放弃未保存的更改", "ok");
 }
 
-async function loadBackups() {
-  try {
-    backups.value = await api.backups();
-  } catch {
-    backups.value = [];
-  }
-}
-
-async function createBackup() {
-  if (creatingBackup.value) return;
-  creatingBackup.value = true;
-  try {
-    const res = await api.createBackup();
-    emit("notify", `数据库备份完成：${res.backup.file}`, "ok");
-    await loadBackups();
-  } catch (err) {
-    emit("notify", `备份失败：${err instanceof Error ? err.message : "未知错误"}`, "err");
-  } finally {
-    creatingBackup.value = false;
-  }
-}
-
 onMounted(() => {
   void loadSettings();
   void loadLogStorage();
-  void loadBackups();
 });
 </script>
 
@@ -345,102 +317,46 @@ onMounted(() => {
           <header class="st-settings-section-head">
             <div class="st-settings-head-main">
               <span class="st-head-icon st-head-icon--amber"><Database class="h-3.5 w-3.5" /></span>
-              <h3>日志保留与数据备份</h3>
+              <h3>日志保留</h3>
             </div>
           </header>
           <div class="st-settings-section-body">
-            <div class="grid grid-cols-1 gap-5 lg:grid-cols-2">
+            <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div>
-                <h4 class="st-settings-block-title">日志保留</h4>
-                <div class="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
-                  <div>
-                    <label class="st-label">日志最长保留天数</label>
-                    <input
-                      v-model.number="form.logRetentionDays"
-                      type="number"
-                      min="1"
-                      max="3650"
-                      class="field mono"
-                    />
-                    <p class="st-hint">范围 1–3650 天，默认 30 天</p>
-                  </div>
-                  <div>
-                    <label class="st-label">日志最大保留条数</label>
-                    <input
-                      v-model.number="form.logMaxRows"
-                      type="number"
-                      min="1000"
-                      max="10000000"
-                      class="field mono"
-                    />
-                    <p class="st-hint">范围 1,000–10,000,000 条，默认 200,000 条</p>
-                  </div>
-                </div>
-                <div
-                  v-if="logStorage"
-                  class="mt-4 flex flex-wrap items-center gap-x-4 gap-y-1.5 rounded-field border border-line bg-soft px-3 py-2 text-[11px] text-ink-3"
-                >
-                  <span>当前日志 <strong class="mono text-ink">{{ logStorage.totalLogs.toLocaleString() }}</strong> 条</span>
-                  <span>最早 <span class="mono text-ink-2">{{ logStorage.oldestTs ? formatTime(logStorage.oldestTs) : "—" }}</span></span>
-                  <span>最新 <span class="mono text-ink-2">{{ logStorage.newestTs ? formatTime(logStorage.newestTs) : "—" }}</span></span>
-                  <span>占用空间 <span class="mono text-ink-2">{{ formatBytes(logStorage.databaseBytes) }}</span></span>
-                  <span>每 {{ formatInterval(logStorage.cleanupIntervalSec) }} 自动清理</span>
-                  <span v-if="logStorage.expiredLogs + logStorage.overLimitLogs > 0" class="font-medium text-warn">
-                    待清理 {{ (logStorage.expiredLogs + logStorage.overLimitLogs).toLocaleString() }} 条
-                  </span>
-                </div>
+                <label class="st-label">日志最长保留天数</label>
+                <input
+                  v-model.number="form.logRetentionDays"
+                  type="number"
+                  min="1"
+                  max="3650"
+                  class="field mono"
+                />
+                <p class="st-hint">范围 1–3650 天，默认 30 天</p>
               </div>
-
-              <div class="border-t border-line pt-5 lg:border-t-0 lg:border-l lg:pt-0 lg:pl-5">
-                <div class="flex items-start justify-between gap-4">
-                  <div>
-                    <h4 class="st-settings-block-title">自动备份数据库</h4>
-                    <p class="st-settings-block-desc">保存在服务器备份目录</p>
-                  </div>
-                  <UiSwitch v-model="form.backupEnabled" label="启用自动备份" />
-                </div>
-                <div class="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
-                  <div>
-                    <label class="st-label">备份间隔（小时）</label>
-                    <input
-                      v-model.number="form.backupIntervalHours"
-                      type="number"
-                      min="1"
-                      max="720"
-                      :disabled="!form.backupEnabled"
-                      class="field mono"
-                    />
-                  </div>
-                  <div>
-                    <label class="st-label">保留备份份数</label>
-                    <input
-                      v-model.number="form.backupKeep"
-                      type="number"
-                      min="1"
-                      max="100"
-                      :disabled="!form.backupEnabled"
-                      class="field mono"
-                    />
-                  </div>
-                </div>
-                <div class="mt-4 flex flex-wrap items-center justify-between gap-2">
-                  <div class="space-y-1 text-[11px] text-ink-3">
-                    <template v-if="backups.length > 0">
-                      <div v-for="b in backups.slice(0, 3)" :key="b.file" class="flex items-center gap-2">
-                        <Archive class="h-3 w-3 shrink-0" />
-                        <span class="mono text-ink-2">{{ b.file }}</span>
-                        <span class="mono">{{ (b.sizeBytes / 1024).toFixed(1) }} KB</span>
-                        <span class="hidden sm:inline">{{ formatTime(b.createdAt) }}</span>
-                      </div>
-                    </template>
-                    <span v-else>暂无备份文件</span>
-                  </div>
-                  <UiButton :disabled="creatingBackup" @click="createBackup" variant="quiet" size="sm" class="shrink-0">
-                    <Archive class="h-3.5 w-3.5" />
-                    {{ creatingBackup ? "备份中..." : "立即备份" }}
-                  </UiButton>
-                </div>
+              <div>
+                <label class="st-label">日志最大保留条数</label>
+                <input
+                  v-model.number="form.logMaxRows"
+                  type="number"
+                  min="1000"
+                  max="10000000"
+                  class="field mono"
+                />
+                <p class="st-hint">范围 1,000–10,000,000 条，默认 200,000 条</p>
               </div>
+            </div>
+            <div
+              v-if="logStorage"
+              class="mt-4 flex flex-wrap items-center gap-x-4 gap-y-1.5 rounded-field border border-line bg-soft px-3 py-2 text-[11px] text-ink-3"
+            >
+              <span>当前日志 <strong class="mono text-ink">{{ logStorage.totalLogs.toLocaleString() }}</strong> 条</span>
+              <span>最早 <span class="mono text-ink-2">{{ logStorage.oldestTs ? formatTime(logStorage.oldestTs) : "—" }}</span></span>
+              <span>最新 <span class="mono text-ink-2">{{ logStorage.newestTs ? formatTime(logStorage.newestTs) : "—" }}</span></span>
+              <span>占用空间 <span class="mono text-ink-2">{{ formatBytes(logStorage.databaseBytes) }}</span></span>
+              <span>每 {{ formatInterval(logStorage.cleanupIntervalSec) }} 自动清理</span>
+              <span v-if="logStorage.expiredLogs + logStorage.overLimitLogs > 0" class="font-medium text-warn">
+                待清理 {{ (logStorage.expiredLogs + logStorage.overLimitLogs).toLocaleString() }} 条
+              </span>
             </div>
           </div>
         </section>
