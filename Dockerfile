@@ -49,8 +49,10 @@ ENV DATA_DIR=/data
 # Persist data with an explicit host path bind mount at runtime, e.g.
 #   -v /opt/subconverter-guard/data:/data
 # No VOLUME is declared so Docker never creates an implicit named/anonymous volume.
-# No EXPOSE is declared: ports are never published implicitly (docker run -p / explicit
-# compose overlay required). Public entry defaults to 27100, admin console to 27101.
+# Declare container ports for Docker/panel discovery. EXPOSE is metadata only;
+# publishing to the host still requires explicit -p or docker-compose.ports.yml.
+# Public entry defaults to 27100, admin console to 27101.
+EXPOSE 27100 27101
 
 # Zero-config defaults: no ADMIN_PASSWORD is required; release builds generate a random admin password
 # on startup and print it to container logs (change it later in Settings).
