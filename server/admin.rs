@@ -209,13 +209,18 @@ pub async fn events(State(state): State<AppState>, headers: HeaderMap) -> Respon
         return r;
     }
     let rx = state.log_tx.subscribe();
-    let stream = BroadcastStream::new(rx).filter_map(|msg| match msg {
+    // Send an initial comment so proxies (e.g. Vite dev proxy) flush SSE headers
+    // immediately and the browser fires `open` without waiting for the first log.
+    let stream = tokio_stream::once(Ok::<Event, Infallible>(
+        Event::default().comment("connected"),
+    ))
+    .chain(BroadcastStream::new(rx).filter_map(|msg| match msg {
         Ok(log) => {
             let data = serde_json::to_string(&log).ok()?;
             Some(Ok::<Event, Infallible>(Event::default().event("log").data(data)))
         }
         Err(_) => None,
-    });
+    }));
     Sse::new(stream)
         .keep_alive(KeepAlive::new().interval(Duration::from_secs(15)).text("ping"))
         .into_response()

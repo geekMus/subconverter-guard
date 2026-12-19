@@ -1,9 +1,12 @@
 <script setup lang="ts">
 import type { BlacklistEntry, BlacklistType } from "@shared/types";
 import { Plus, RefreshCw, ShieldBan, Trash2 } from "lucide-vue-next";
-import { onMounted, ref } from "vue";
+import { computed, onMounted, ref } from "vue";
 import { api } from "../api";
 import { BLACKLIST_TYPE_META, formatExpiry, formatTime } from "../format";
+import ConfirmDialog from "./ui/ConfirmDialog.vue";
+import EmptyState from "./ui/EmptyState.vue";
+import UiSwitch from "./ui/UiSwitch.vue";
 
 const emit = defineEmits<{
   openAdd: [type?: BlacklistType];
@@ -14,6 +17,8 @@ const emit = defineEmits<{
 const filterType = ref<string>("all");
 const rules = ref<BlacklistEntry[]>([]);
 const loading = ref(false);
+const pendingDelete = ref<BlacklistEntry | null>(null);
+const deleting = ref(false);
 
 const FILTER_TABS: Array<{ key: string; label: string }> = [
   { key: "all", label: "全部" },
@@ -25,10 +30,22 @@ const FILTER_TABS: Array<{ key: string; label: string }> = [
   { key: "ua", label: "User-Agent" },
 ];
 
+const counts = computed<Record<string, number>>(() => {
+  const result: Record<string, number> = { all: rules.value.length };
+  for (const rule of rules.value) {
+    result[rule.type] = (result[rule.type] ?? 0) + 1;
+  }
+  return result;
+});
+
+const filteredRules = computed(() =>
+  filterType.value === "all" ? rules.value : rules.value.filter((r) => r.type === filterType.value),
+);
+
 async function load() {
   loading.value = true;
   try {
-    rules.value = await api.blacklist(filterType.value);
+    rules.value = await api.blacklist();
   } catch (err) {
     emit("notify", `加载黑名单失败：${err instanceof Error ? err.message : "unknown"}`, "err");
   } finally {
@@ -48,21 +65,29 @@ async function toggleRule(rule: BlacklistEntry) {
   }
 }
 
-async function removeRule(rule: BlacklistEntry) {
-  if (!window.confirm(`确认删除规则「${rule.pattern}」吗？`)) return;
+function requestRemove(rule: BlacklistEntry) {
+  pendingDelete.value = rule;
+}
+
+async function confirmRemove() {
+  const target = pendingDelete.value;
+  if (!target) return;
+  deleting.value = true;
   try {
-    await api.deleteBlacklist(rule.id);
-    rules.value = rules.value.filter((r) => r.id !== rule.id);
+    await api.deleteBlacklist(target.id);
+    rules.value = rules.value.filter((r) => r.id !== target.id);
+    pendingDelete.value = null;
     emit("notify", "规则已删除", "ok");
     emit("changed");
   } catch (err) {
     emit("notify", `删除失败：${err instanceof Error ? err.message : "unknown"}`, "err");
+  } finally {
+    deleting.value = false;
   }
 }
 
-function selectTab(key: string) {
-  filterType.value = key;
-  load();
+function addType(): BlacklistType {
+  return filterType.value === "all" ? "ip" : (filterType.value as BlacklistType);
 }
 
 defineExpose({ reload: load });
@@ -74,15 +99,23 @@ onMounted(() => {
 
 <template>
   <div class="space-y-4">
-    <div class="flex flex-wrap items-center justify-between gap-3">
+    <div class="flex flex-wrap items-end justify-between gap-3">
       <div>
-        <h2 class="text-main text-lg font-semibold tracking-tight">黑名单管理</h2>
-        <p class="text-dim text-xs">支持封禁 IP、CIDR 网段、订阅域名、订阅 URL、订阅 ID 及 User-Agent</p>
+        <p class="st-eyebrow">Blacklist</p>
+        <h2
+          class="mt-1.5 font-display text-[1.55rem] leading-tight font-semibold tracking-[-0.03em] text-ink"
+        >
+          黑名单管理
+        </h2>
+        <p class="mt-1 text-[0.82rem] text-ink-3">
+          支持封禁 IP、CIDR 网段、订阅域名、订阅 URL、订阅 ID 及 User-Agent
+        </p>
       </div>
       <div class="flex items-center gap-2">
         <button
           type="button"
-          class="panel text-sub hover:text-main inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition"
+          class="st-btn st-btn--quiet st-btn--sm"
+          :disabled="loading"
           @click="load"
         >
           <RefreshCw class="h-3.5 w-3.5" :class="{ 'animate-spin': loading }" />
@@ -90,8 +123,8 @@ onMounted(() => {
         </button>
         <button
           type="button"
-          class="inline-flex items-center gap-1.5 rounded-lg bg-rose-600 px-3 py-1.5 text-xs font-medium text-white transition hover:bg-rose-500"
-          @click="emit('openAdd', filterType === 'all' ? 'ip' : (filterType as BlacklistType))"
+          class="st-btn st-btn--primary st-btn--sm"
+          @click="emit('openAdd', addType())"
         >
           <Plus class="h-3.5 w-3.5" />
           添加规则
@@ -99,95 +132,118 @@ onMounted(() => {
       </div>
     </div>
 
-    <!-- Type tabs -->
-    <div class="flex flex-wrap gap-1.5">
-      <button
-        v-for="tab in FILTER_TABS"
-        :key="tab.key"
-        type="button"
-        class="rounded-lg border px-3 py-1.5 text-xs font-medium transition"
-        :class="
-          filterType === tab.key
-            ? 'border-sky-500/40 bg-sky-500/12 text-sky-600 dark:text-sky-400'
-            : 'border-line text-sub hover:text-main'
-        "
-        @click="selectTab(tab.key)"
-      >
-        {{ tab.label }}
-      </button>
+    <!-- Type filter -->
+    <div class="overflow-x-auto pb-1">
+      <div class="st-seg w-max">
+        <button
+          v-for="tab in FILTER_TABS"
+          :key="tab.key"
+          type="button"
+          class="st-seg__item"
+          :class="{ 'st-seg__item--active': filterType === tab.key }"
+          @click="filterType = tab.key"
+        >
+          {{ tab.label }}
+          <span class="st-seg__count">{{ counts[tab.key] ?? 0 }}</span>
+        </button>
+      </div>
     </div>
 
-    <!-- Table -->
-    <div class="panel overflow-hidden rounded-xl">
+    <!-- Rules table -->
+    <div class="st-card overflow-hidden">
       <div class="overflow-x-auto">
-        <table class="w-full min-w-[780px] text-left text-xs">
-          <thead class="subtle-bg text-dim border-b border-line">
+        <table class="st-table w-full">
+          <thead>
             <tr>
-              <th class="px-4 py-2.5 font-medium">类型</th>
-              <th class="px-4 py-2.5 font-medium">匹配规则</th>
-              <th class="px-4 py-2.5 font-medium">备注</th>
-              <th class="px-4 py-2.5 font-medium">命中次数</th>
-              <th class="px-4 py-2.5 font-medium">有效期</th>
-              <th class="px-4 py-2.5 font-medium">状态</th>
-              <th class="px-4 py-2.5 text-right font-medium">操作</th>
+              <th>规则</th>
+              <th class="hidden lg:table-cell">备注</th>
+              <th class="hidden md:table-cell">命中</th>
+              <th class="hidden xl:table-cell">有效期</th>
+              <th>状态</th>
+              <th class="text-right">操作</th>
             </tr>
           </thead>
-          <tbody class="divide-y divide-slate-200/70 dark:divide-slate-800/80">
-            <tr v-for="rule in rules" :key="rule.id" class="hover:bg-slate-500/5 transition">
-              <td class="whitespace-nowrap px-4 py-3">
-                <span class="subtle-bg text-sub rounded-md px-2 py-0.5 text-[11px] font-medium">
-                  {{ BLACKLIST_TYPE_META[rule.type].label }}
-                </span>
-                <span
-                  v-if="rule.createdBy === 'auto'"
-                  class="ml-1 rounded bg-amber-500/12 px-1.5 py-0.5 text-[10px] text-amber-600 dark:text-amber-400"
-                >
-                  自动
-                </span>
+          <tbody>
+            <tr v-for="rule in filteredRules" :key="rule.id" class="st-table__row">
+              <td class="min-w-0">
+                <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
+                  <span class="st-pill shrink-0">{{ BLACKLIST_TYPE_META[rule.type].label }}</span>
+                  <span v-if="rule.createdBy === 'auto'" class="st-pill st-pill--warn shrink-0">
+                    自动
+                  </span>
+                  <span class="mono font-medium break-all text-ink">{{ rule.pattern }}</span>
+                </div>
               </td>
-              <td class="mono text-main max-w-[260px] break-all px-4 py-3 font-medium">{{ rule.pattern }}</td>
-              <td class="text-sub max-w-[220px] truncate px-4 py-3">{{ rule.reason || "—" }}</td>
-              <td class="mono text-sub whitespace-nowrap px-4 py-3">
-                <span>{{ rule.hitCount }}</span>
-                <span v-if="rule.lastHitAt" class="text-dim ml-1.5 text-[10px]">
-                  ({{ formatTime(rule.lastHitAt) }})
-                </span>
+              <td class="hidden max-w-[220px] truncate text-ink-2 lg:table-cell" :title="rule.reason">
+                {{ rule.reason || "—" }}
               </td>
-              <td class="text-sub whitespace-nowrap px-4 py-3">{{ formatExpiry(rule.expiresAt) }}</td>
-              <td class="whitespace-nowrap px-4 py-3">
+              <td class="hidden whitespace-nowrap md:table-cell">
+                <div class="mono text-ink">{{ rule.hitCount }}</div>
+                <div v-if="rule.lastHitAt" class="text-[10px] text-ink-3">
+                  {{ formatTime(rule.lastHitAt) }}
+                </div>
+              </td>
+              <td class="hidden whitespace-nowrap text-ink-2 xl:table-cell">
+                {{ formatExpiry(rule.expiresAt) }}
+              </td>
+              <td class="whitespace-nowrap">
+                <div class="flex items-center gap-2">
+                  <UiSwitch
+                    :model-value="rule.enabled"
+                    :label="rule.enabled ? '暂停规则' : '启用规则'"
+                    @update:model-value="toggleRule(rule)"
+                  />
+                  <span class="hidden text-[11px] text-ink-3 sm:inline">
+                    {{ rule.enabled ? "启用" : "停用" }}
+                  </span>
+                </div>
+              </td>
+              <td class="text-right">
                 <button
                   type="button"
-                  class="inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition"
-                  :class="
-                    rule.enabled
-                      ? 'border-emerald-500/25 bg-emerald-500/12 text-emerald-600 dark:text-emerald-400'
-                      : 'border-line text-dim'
-                  "
-                  @click="toggleRule(rule)"
-                >
-                  {{ rule.enabled ? "已启用" : "已停用" }}
-                </button>
-              </td>
-              <td class="whitespace-nowrap px-4 py-3 text-right">
-                <button
-                  type="button"
-                  class="text-dim hover:bg-rose-500/10 hover:text-rose-500 rounded-md p-1.5 transition"
+                  class="st-icon-btn st-icon-btn--danger h-8 w-8"
                   title="删除规则"
-                  @click="removeRule(rule)"
+                  aria-label="删除规则"
+                  @click="requestRemove(rule)"
                 >
                   <Trash2 class="h-3.5 w-3.5" />
                 </button>
               </td>
             </tr>
-            <tr v-if="!loading && rules.length === 0">
-              <td colspan="7" class="text-dim py-12 text-center text-sm">
-                <ShieldBan class="mx-auto mb-2 h-6 w-6 opacity-40" />
-                当前分类暂无黑名单规则
+
+            <tr v-if="!loading && filteredRules.length === 0">
+              <td colspan="6" class="!p-0">
+                <EmptyState
+                  :icon="ShieldBan"
+                  title="当前分类暂无黑名单规则"
+                  description="添加一条拦截规则后，命中请求会立即被网关以 403 拒绝"
+                >
+                  <template #action>
+                    <button
+                      type="button"
+                      class="st-btn st-btn--primary st-btn--sm"
+                      @click="emit('openAdd', addType())"
+                    >
+                      <Plus class="h-3.5 w-3.5" />
+                      添加规则
+                    </button>
+                  </template>
+                </EmptyState>
               </td>
             </tr>
           </tbody>
         </table>
       </div>
     </div>
+
+    <ConfirmDialog
+      :open="pendingDelete !== null"
+      title="删除黑名单规则"
+      :message="pendingDelete ? `确认删除规则「${pendingDelete.pattern}」吗？删除后不再拦截对应请求。` : ''"
+      confirm-label="删除规则"
+      :loading="deleting"
+      @update:open="(value) => !value && (pendingDelete = null)"
+      @confirm="confirmRemove"
+    />
   </div>
 </template>

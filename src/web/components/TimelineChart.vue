@@ -1,142 +1,268 @@
 <script setup lang="ts">
 import type { TimeBucket } from "@shared/types";
-import { computed, ref } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 
 const props = defineProps<{
   data: TimeBucket[];
 }>();
 
 const hovered = ref<number | null>(null);
+const wrapRef = ref<HTMLElement | null>(null);
+const width = ref(760);
+let resizeObserver: ResizeObserver | null = null;
 
-const width = 760;
-const height = 210;
+const height = 220;
 const padLeft = 36;
-const padRight = 12;
-const padTop = 16;
-const padBottom = 28;
+const padRight = 8;
+const padTop = 14;
+const padBottom = 26;
 
-const innerW = width - padLeft - padRight;
+const innerW = computed(() => width.value - padLeft - padRight);
 const innerH = height - padTop - padBottom;
 
-const maxValue = computed(() => {
-  const max = Math.max(1, ...props.data.map((b) => b.total));
-  return Math.ceil(max / 4) * 4;
+const scaleInfo = computed(() => {
+  const rawMax = Math.max(1, ...props.data.map((b) => b.total));
+  const step = Math.max(1, Math.ceil(rawMax / 4));
+  const max = step * 4;
+  return { max, mid: step * 2 };
 });
 
-const yTicks = computed(() => {
-  const m = maxValue.value;
-  return [0, Math.round(m / 2), m];
-});
+const yTicks = computed(() => [0, scaleInfo.value.mid, scaleInfo.value.max]);
 
-const barStep = computed(() => (props.data.length > 0 ? innerW / props.data.length : innerW));
-const barWidth = computed(() => Math.max(4, barStep.value * 0.62));
+const barStep = computed(() => (props.data.length > 0 ? innerW.value / props.data.length : innerW.value));
+const barWidth = computed(() => Math.max(3, Math.min(18, barStep.value * 0.56)));
+const labelStep = computed(() =>
+  Math.max(1, Math.ceil(props.data.length / (width.value < 480 ? 4 : 7))),
+);
 
-const labelStep = computed(() => Math.max(1, Math.ceil(props.data.length / 8)));
-
-function yPos(val: number): number {
-  return padTop + innerH - (val / maxValue.value) * innerH;
+function measure() {
+  const next = wrapRef.value?.clientWidth ?? 760;
+  width.value = Math.max(280, Math.round(next));
 }
 
-const activeBucket = computed(() => (hovered.value !== null ? props.data[hovered.value] ?? null : null));
+onMounted(() => {
+  measure();
+  if (wrapRef.value && typeof ResizeObserver !== "undefined") {
+    resizeObserver = new ResizeObserver(measure);
+    resizeObserver.observe(wrapRef.value);
+  }
+});
+
+onBeforeUnmount(() => {
+  resizeObserver?.disconnect();
+});
+
+function yPos(val: number): number {
+  return padTop + innerH - (val / scaleInfo.value.max) * innerH;
+}
+
+function segHeight(val: number): number {
+  return (Math.max(0, val) / scaleInfo.value.max) * innerH;
+}
+
+function segments(bucket: TimeBucket) {
+  const blocked = Math.max(0, bucket.blocked);
+  const errors = Math.max(0, bucket.errors);
+  const allowed = Math.max(0, bucket.total - blocked - errors);
+  return { allowed, blocked, errors };
+}
+
+function barX(idx: number): number {
+  return padLeft + idx * barStep.value + (barStep.value - barWidth.value) / 2;
+}
+
+function allowedY(bucket: TimeBucket): number {
+  return padTop + innerH - segHeight(segments(bucket).allowed);
+}
+
+function blockedY(bucket: TimeBucket): number {
+  return allowedY(bucket) - segHeight(segments(bucket).blocked);
+}
+
+function errorY(bucket: TimeBucket): number {
+  return blockedY(bucket) - segHeight(segments(bucket).errors);
+}
+
+const activeBucket = computed(() =>
+  hovered.value !== null ? (props.data[hovered.value] ?? null) : null,
+);
 </script>
 
 <template>
-  <div class="relative w-full">
+  <div ref="wrapRef" class="relative w-full">
     <svg
+      v-if="data.length > 0"
       :viewBox="`0 0 ${width} ${height}`"
-      class="h-[210px] w-full overflow-visible select-none"
+      :style="{ height: height + 'px' }"
+      class="w-full select-none overflow-visible"
       role="img"
       aria-label="请求趋势图"
     >
-      <!-- Horizontal grid -->
-      <g v-for="tick in yTicks" :key="tick">
+      <!-- 横向网格与 Y 轴刻度 -->
+      <g v-for="(tick, i) in yTicks" :key="tick + '-' + i">
         <line
           :x1="padLeft"
           :x2="width - padRight"
           :y1="yPos(tick)"
           :y2="yPos(tick)"
-          class="stroke-slate-200 dark:stroke-slate-800"
-          stroke-dasharray="3 3"
+          class="chart-grid"
+          :class="{ 'chart-grid--base': i === 0 }"
           stroke-width="1"
         />
-        <text
-          :x="padLeft - 8"
-          :y="yPos(tick) + 4"
-          text-anchor="end"
-          class="fill-slate-400 text-[10px]"
-        >
+        <text :x="padLeft - 9" :y="yPos(tick) + 3.5" text-anchor="end" class="chart-axis">
           {{ tick }}
         </text>
       </g>
 
-      <!-- Bars -->
+      <!-- 悬浮列高亮 -->
+      <rect
+        v-if="hovered !== null"
+        :x="padLeft + hovered * barStep + 1"
+        :y="padTop - 4"
+        :width="Math.max(6, barStep - 2)"
+        :height="innerH + 8"
+        rx="6"
+        class="chart-hover-col"
+      />
+
       <g v-for="(bucket, idx) in data" :key="bucket.bucketTs">
         <rect
           :x="padLeft + idx * barStep"
-          :y="padTop"
+          :y="padTop - 4"
           :width="barStep"
-          :height="innerH"
+          :height="innerH + padBottom + 2"
           fill="transparent"
           @mouseenter="hovered = idx"
           @mouseleave="hovered = null"
         />
-        <!-- Allowed base -->
+
+        <!-- 放行（主色） -->
         <rect
-          :x="padLeft + idx * barStep + (barStep - barWidth) / 2"
-          :y="yPos(bucket.total)"
+          v-if="segments(bucket).allowed > 0"
+          :x="barX(idx)"
+          :y="allowedY(bucket)"
           :width="barWidth"
-          :height="Math.max(0, innerH - (yPos(bucket.total) - padTop))"
+          :height="Math.max(2, segHeight(segments(bucket).allowed))"
           rx="3"
-          class="transition-opacity"
-          :class="hovered === idx ? 'fill-sky-400' : 'fill-sky-500/80 dark:fill-sky-500/70'"
+          class="chart-bar chart-bar--allow"
+          :class="{ 'chart-bar--active': hovered === idx }"
           @mouseenter="hovered = idx"
           @mouseleave="hovered = null"
         />
-        <!-- Blocked overlay -->
+
+        <!-- 拦截 -->
         <rect
-          v-if="bucket.blocked > 0"
-          :x="padLeft + idx * barStep + (barStep - barWidth) / 2"
-          :y="yPos(bucket.blocked)"
+          v-if="segments(bucket).blocked > 0"
+          :x="barX(idx)"
+          :y="blockedY(bucket)"
           :width="barWidth"
-          :height="Math.max(2, innerH - (yPos(bucket.blocked) - padTop))"
+          :height="Math.max(2, segHeight(segments(bucket).blocked))"
           rx="2"
-          class="fill-rose-500/90"
+          class="chart-bar chart-bar--blocked"
+          :class="{ 'chart-bar--active': hovered === idx }"
           @mouseenter="hovered = idx"
           @mouseleave="hovered = null"
         />
-        <!-- X label -->
+
+        <!-- 上游异常 -->
+        <rect
+          v-if="segments(bucket).errors > 0"
+          :x="barX(idx)"
+          :y="errorY(bucket)"
+          :width="barWidth"
+          :height="Math.max(2, segHeight(segments(bucket).errors))"
+          rx="2"
+          class="chart-bar chart-bar--error"
+          :class="{ 'chart-bar--active': hovered === idx }"
+          @mouseenter="hovered = idx"
+          @mouseleave="hovered = null"
+        />
+
         <text
           v-if="idx % labelStep === 0 || idx === data.length - 1"
           :x="padLeft + idx * barStep + barStep / 2"
-          :y="height - 8"
+          :y="height - 7"
           text-anchor="middle"
-          class="fill-slate-400 text-[10px]"
+          class="chart-axis"
         >
           {{ bucket.label }}
         </text>
       </g>
     </svg>
 
+    <div
+      v-else
+      class="flex h-[220px] items-center justify-center text-xs text-ink-3"
+    >
+      暂无趋势数据
+    </div>
+
     <!-- Tooltip -->
     <div
       v-if="activeBucket"
-      class="panel pointer-events-none absolute top-1 right-2 rounded-lg px-3 py-2 text-xs shadow-lg"
+      class="st-card pointer-events-none absolute top-2 right-2 z-10 min-w-[164px] px-3.5 py-3 text-xs shadow-st-2"
     >
-      <div class="mono text-main font-medium">{{ activeBucket.label }}</div>
-      <div class="mt-1 flex items-center gap-3">
-        <span class="flex items-center gap-1.5 text-sub">
-          <span class="h-2 w-2 rounded-full bg-sky-500" />
-          总计 <strong class="mono text-main">{{ activeBucket.total }}</strong>
-        </span>
-        <span class="flex items-center gap-1.5 text-sub">
-          <span class="h-2 w-2 rounded-full bg-rose-500" />
-          拦截 <strong class="mono text-main">{{ activeBucket.blocked }}</strong>
-        </span>
-        <span v-if="activeBucket.errors > 0" class="flex items-center gap-1.5 text-sub">
-          <span class="h-2 w-2 rounded-full bg-amber-500" />
-          异常 <strong class="mono text-main">{{ activeBucket.errors }}</strong>
-        </span>
+      <div class="font-mono text-[11px] font-medium text-ink">{{ activeBucket.label }}</div>
+      <div class="mt-2 space-y-1.5">
+        <div class="flex items-center justify-between gap-4">
+          <span class="flex items-center gap-1.5 text-ink-3">
+            <span class="h-2 w-2 rounded-full" style="background: var(--st-chart-1)" />
+            总计
+          </span>
+          <strong class="mono text-ink">{{ activeBucket.total }}</strong>
+        </div>
+        <div class="flex items-center justify-between gap-4">
+          <span class="flex items-center gap-1.5 text-ink-3">
+            <span class="h-2 w-2 rounded-full" style="background: var(--st-danger)" />
+            拦截
+          </span>
+          <strong class="mono text-ink">{{ activeBucket.blocked }}</strong>
+        </div>
+        <div v-if="activeBucket.errors > 0" class="flex items-center justify-between gap-4">
+          <span class="flex items-center gap-1.5 text-ink-3">
+            <span class="h-2 w-2 rounded-full" style="background: var(--st-warn)" />
+            异常
+          </span>
+          <strong class="mono text-ink">{{ activeBucket.errors }}</strong>
+        </div>
       </div>
     </div>
   </div>
 </template>
+
+<style scoped>
+.chart-grid {
+  stroke: var(--st-line);
+  stroke-dasharray: 3 4;
+}
+.chart-grid--base {
+  stroke-dasharray: none;
+  stroke: var(--st-line-2);
+}
+.chart-axis {
+  fill: var(--st-ink-3);
+  font-family: var(--st-font-mono);
+  font-size: 10px;
+}
+.chart-hover-col {
+  fill: var(--st-bg-soft);
+}
+.chart-bar {
+  transition: opacity var(--st-t-fast) var(--st-ease);
+}
+.chart-bar--allow {
+  fill: var(--st-chart-1);
+  opacity: 0.86;
+}
+.chart-bar--blocked {
+  fill: var(--st-danger);
+  opacity: 0.9;
+}
+.chart-bar--error {
+  fill: var(--st-warn);
+  opacity: 0.85;
+}
+.chart-bar--active.chart-bar--allow {
+  opacity: 1;
+}
+</style>

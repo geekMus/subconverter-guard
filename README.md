@@ -58,9 +58,9 @@ cp .env.example .env
 ./target/release/subconverter-guard
 ```
 
-开发调试时：
-- `bun run dev:web` 启动 Vite 前端热更新（自动代理 `/api` 与 `/sub` 到 `127.0.0.1:8080`）
-- `cargo run` 启动 Rust 后端
+开发调试时（两个终端分别启动前端和后端）：
+- `bun run dev:web` 启动 Vite 前端热更新（`http://localhost:5173/admin/`，自动代理 `/api` 与 `/sub` 到 `127.0.0.1:8080`）
+- `DEV_FRONTEND_URL=http://127.0.0.1:5173 cargo run`（或写入 `.env` 后 `bun run dev:server`）启动 Rust 后端；设置 `DEV_FRONTEND_URL` 后访问 `http://localhost:8080/admin` 会自动 302 到 Vite 开发服务器，留空则继续使用内嵌的 `dist/web`
 - `bun run typecheck` 检查 Vue 3 TypeScript 类型
 - `cargo test` 运行全部单元测试与集成测试
 

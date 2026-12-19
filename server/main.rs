@@ -22,6 +22,7 @@ async fn main() {
     let bind_addr = format!("{}:{}", config.host, config.port);
     let upstream_url = config.upstream_url.clone();
     let auth_enabled = config.admin_auth_required;
+    let dev_frontend_url = config.dev_frontend_url.clone();
 
     let state = AppState::new(config).expect("failed to initialize database and state");
     let _cleanup_handle = state.spawn_cleanup_task();
@@ -34,7 +35,14 @@ async fn main() {
 
     println!("[subconverter-guard] listening on http://{local_addr}");
     println!("[subconverter-guard] upstream: {upstream_url}");
-    println!("[subconverter-guard] admin UI: http://127.0.0.1:{}/admin/", local_addr.port());
+    if let Some(dev) = &dev_frontend_url {
+        println!(
+            "[subconverter-guard] admin UI (dev): {dev}/admin/ (302 redirect from port {})",
+            local_addr.port()
+        );
+    } else {
+        println!("[subconverter-guard] admin UI: http://127.0.0.1:{}/admin/", local_addr.port());
+    }
     println!(
         "[subconverter-guard] admin auth: {}",
         if auth_enabled {

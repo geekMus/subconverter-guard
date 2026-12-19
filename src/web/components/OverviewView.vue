@@ -35,30 +35,66 @@ const cards = computed(() => {
     {
       label: "今日请求",
       value: s ? s.todayRequests.toLocaleString() : "—",
-      sub: s ? `近 ${s.windowHours}h 共 ${s.totalRequests}` : "",
+      sub: s ? `近 ${s.windowHours}h 共 ${s.totalRequests.toLocaleString()} 次` : "等待数据",
       icon: Activity,
-      tone: "text-sky-500 bg-sky-500/10",
+      tone: "bg-brand-soft text-brand-text",
     },
     {
       label: "已拦截",
       value: s ? (s.blockedRequests + s.ratelimitedRequests).toLocaleString() : "—",
-      sub: s ? `黑名单 ${s.blockedRequests} · 限流 ${s.ratelimitedRequests}` : "",
+      sub: s ? `黑名单 ${s.blockedRequests} · 限流 ${s.ratelimitedRequests}` : "等待数据",
       icon: ShieldAlert,
-      tone: "text-rose-500 bg-rose-500/10",
+      tone: "bg-danger-soft text-danger",
     },
     {
       label: "活跃 IP",
       value: s ? s.uniqueIps.toLocaleString() : "—",
-      sub: s ? `生效规则 ${s.activeBlacklistRules} 条` : "",
+      sub: s ? `生效规则 ${s.activeBlacklistRules} 条` : "等待数据",
       icon: Users,
-      tone: "text-emerald-500 bg-emerald-500/10",
+      tone: "bg-ok-soft text-ok",
     },
     {
       label: "平均耗时",
       value: s ? `${s.avgLatencyMs} ms` : "—",
-      sub: s ? `上游异常 ${s.errorRequests} 次` : "",
+      sub: s ? `上游异常 ${s.errorRequests} 次` : "等待数据",
       icon: Clock,
-      tone: "text-amber-500 bg-amber-500/10",
+      tone: "bg-warn-soft text-warn",
+    },
+  ];
+});
+
+const rankingGroups = computed(() => {
+  const s = props.stats;
+  return [
+    {
+      key: "ips",
+      title: "高频客户端 IP",
+      icon: Users,
+      empty: "暂无客户端访问记录",
+      items: (s?.topIps ?? []).slice(0, 5),
+      banType: "ip" as const,
+      banReason: "概览高频 IP 拉黑",
+      filter: (value: string) => ({ ip: value }),
+    },
+    {
+      key: "subids",
+      title: "高频订阅 ID",
+      icon: Activity,
+      empty: "暂无提取到订阅 ID",
+      items: (s?.topSubIds ?? []).slice(0, 5),
+      banType: "sub_id" as const,
+      banReason: "概览高频订阅 ID 拉黑",
+      filter: (value: string) => ({ subId: value }),
+    },
+    {
+      key: "domains",
+      title: "高频订阅源域名",
+      icon: Globe,
+      empty: "暂无订阅源域名",
+      items: (s?.topDomains ?? []).slice(0, 5),
+      banType: "domain" as const,
+      banReason: "概览高频域名拉黑",
+      filter: (value: string) => ({ domain: value }),
     },
   ];
 });
@@ -82,16 +118,23 @@ async function runBackendAction(action: BackendAction, label: string) {
 </script>
 
 <template>
-  <div class="space-y-5">
-    <!-- Top bar -->
-    <div class="flex flex-wrap items-center justify-between gap-3">
+  <div class="space-y-4">
+    <!-- Page header -->
+    <div class="flex flex-wrap items-end justify-between gap-3">
       <div>
-        <h2 class="text-main text-lg font-semibold tracking-tight">运行概览</h2>
-        <p class="text-dim text-xs">近 24 小时请求监控、拦截统计与高频来源排行</p>
+        <p class="st-eyebrow">Overview</p>
+        <h2
+          class="mt-1.5 font-display text-[1.55rem] leading-tight font-semibold tracking-[-0.03em] text-ink"
+        >
+          运行概览
+        </h2>
+        <p class="mt-1 text-[0.82rem] text-ink-3">
+          近 24 小时请求监控、拦截统计与高频来源排行
+        </p>
       </div>
       <button
         type="button"
-        class="panel text-sub hover:text-main inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition"
+        class="st-btn st-btn--quiet st-btn--sm"
         :disabled="loading"
         @click="emit('refresh')"
       >
@@ -100,89 +143,115 @@ async function runBackendAction(action: BackendAction, label: string) {
       </button>
     </div>
 
-    <!-- KPI Cards -->
-    <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-      <div v-for="card in cards" :key="card.label" class="panel rounded-xl p-4">
-        <div class="flex items-center justify-between">
-          <span class="text-dim text-xs font-medium">{{ card.label }}</span>
-          <div class="flex h-8 w-8 items-center justify-center rounded-lg" :class="card.tone">
+    <!-- KPI cards -->
+    <div class="grid grid-cols-2 gap-3 sm:gap-3.5 xl:grid-cols-4">
+      <div v-for="card in cards" :key="card.label" class="st-card st-card--hover p-4 sm:p-5">
+        <div class="flex items-start justify-between gap-2 sm:gap-3">
+          <div class="min-w-0">
+            <p class="text-[0.74rem] font-medium text-ink-3 sm:text-[0.76rem]">{{ card.label }}</p>
+            <p
+              class="mt-2.5 font-display text-[1.4rem] leading-none font-semibold tracking-[-0.03em] text-ink tabular-nums sm:text-[1.8rem]"
+            >
+              {{ card.value }}
+            </p>
+          </div>
+          <div
+            class="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl sm:h-9 sm:w-9"
+            :class="card.tone"
+          >
             <component :is="card.icon" class="h-4 w-4" />
           </div>
         </div>
-        <div class="mono text-main mt-2 text-2xl font-semibold tracking-tight">{{ card.value }}</div>
-        <div class="text-dim mt-1 text-xs">{{ card.sub }}</div>
+        <p class="mt-3 truncate text-[0.72rem] text-ink-3 sm:mt-3.5 sm:text-[0.74rem]" :title="card.sub">
+          {{ card.sub }}
+        </p>
       </div>
     </div>
 
-    <!-- Chart + Backend status -->
-    <div class="grid grid-cols-1 gap-4 xl:grid-cols-3">
-      <div class="panel rounded-xl p-5 xl:col-span-2">
-        <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
+    <!-- Trend + backend status -->
+    <div class="grid grid-cols-1 gap-3.5 xl:grid-cols-3">
+      <div class="st-card p-5 xl:col-span-2">
+        <div class="mb-4 flex flex-wrap items-start justify-between gap-3">
           <div>
-            <h3 class="text-main text-sm font-semibold">请求与拦截趋势</h3>
-            <p class="text-dim text-xs">按小时聚合（含黑名单拦截与频率限制）</p>
+            <h3 class="font-display text-[0.95rem] font-semibold text-ink">请求与拦截趋势</h3>
+            <p class="mt-0.5 text-xs text-ink-3">按小时聚合，含黑名单拦截、限流与上游异常</p>
           </div>
-          <div class="text-dim flex items-center gap-3 text-xs">
+          <div class="flex items-center gap-3.5 text-[11px] text-ink-3">
             <span class="flex items-center gap-1.5">
-              <span class="h-2.5 w-2.5 rounded-xs bg-sky-500/80" />
-              请求总数
+              <span class="h-2 w-2 rounded-full" style="background: var(--st-chart-1)" />
+              放行
             </span>
             <span class="flex items-center gap-1.5">
-              <span class="h-2.5 w-2.5 rounded-xs bg-rose-500/90" />
-              拦截数
+              <span class="h-2 w-2 rounded-full" style="background: var(--st-danger)" />
+              拦截
+            </span>
+            <span class="flex items-center gap-1.5">
+              <span class="h-2 w-2 rounded-full" style="background: var(--st-warn)" />
+              异常
             </span>
           </div>
         </div>
         <TimelineChart v-if="stats" :data="stats.timeline" />
-        <div v-else class="text-dim flex h-[210px] items-center justify-center text-sm">加载中...</div>
+        <div v-else class="flex h-[220px] items-center justify-center">
+          <span class="st-spinner" />
+        </div>
       </div>
 
-      <div class="panel flex flex-col justify-between rounded-xl p-5">
-        <div>
-          <div class="flex items-center justify-between">
-            <div class="flex items-center gap-2">
-              <Server class="text-dim h-4 w-4" />
-              <h3 class="text-main text-sm font-semibold">Subconverter 后端</h3>
-            </div>
-            <span
-              class="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-medium"
-              :class="
-                backend?.online
-                  ? 'border-emerald-500/25 bg-emerald-500/12 text-emerald-600 dark:text-emerald-400'
-                  : 'border-rose-500/25 bg-rose-500/12 text-rose-600 dark:text-rose-400'
-              "
+      <div class="st-card flex flex-col p-5">
+        <div class="flex items-start justify-between gap-3">
+          <div class="flex items-center gap-2.5">
+            <div
+              class="flex h-9 w-9 items-center justify-center rounded-xl border border-line bg-soft text-ink-2"
             >
-              <span
-                class="h-1.5 w-1.5 rounded-full"
-                :class="backend?.online ? 'bg-emerald-500' : 'bg-rose-500'"
-              />
-              {{ backend?.online ? "在线" : "离线" }}
-            </span>
+              <Server class="h-4 w-4" />
+            </div>
+            <div>
+              <h3 class="font-display text-[0.95rem] font-semibold text-ink">
+                Subconverter 后端
+              </h3>
+              <p class="mt-0.5 text-[11px] text-ink-3">上游服务探活</p>
+            </div>
           </div>
-
-          <dl class="mt-4 space-y-2.5 text-xs">
-            <div class="flex items-center justify-between gap-2">
-              <dt class="text-dim">上游地址</dt>
-              <dd class="mono text-main truncate">{{ backend?.upstreamUrl ?? "—" }}</dd>
-            </div>
-            <div class="flex items-center justify-between gap-2">
-              <dt class="text-dim">后端版本</dt>
-              <dd class="mono text-main truncate">{{ backend?.version ?? "—" }}</dd>
-            </div>
-            <div class="flex items-center justify-between gap-2">
-              <dt class="text-dim">探活延迟</dt>
-              <dd class="mono text-main">{{ backend?.latencyMs != null ? `${backend.latencyMs} ms` : "—" }}</dd>
-            </div>
-            <div v-if="backend?.error" class="rounded-lg bg-rose-500/10 px-2.5 py-1.5 text-rose-500">
-              {{ backend.error }}
-            </div>
-          </dl>
+          <span
+            class="st-pill st-pill--dot"
+            :class="backend?.online ? 'st-pill--ok' : 'st-pill--danger'"
+          >
+            {{ backend?.online ? "在线" : "离线" }}
+          </span>
         </div>
 
-        <div class="mt-5 grid grid-cols-3 gap-2 border-t border-line pt-4">
+        <dl class="mt-5 mb-5 space-y-0 text-xs">
+          <div class="flex items-center justify-between gap-3 border-b border-line py-2.5 last:border-0">
+            <dt class="shrink-0 text-ink-3">上游地址</dt>
+            <dd class="mono min-w-0 truncate text-[0.72rem] text-ink" :title="backend?.upstreamUrl">
+              {{ backend?.upstreamUrl ?? "—" }}
+            </dd>
+          </div>
+          <div class="flex items-center justify-between gap-3 border-b border-line py-2.5 last:border-0">
+            <dt class="shrink-0 text-ink-3">后端版本</dt>
+            <dd class="mono min-w-0 truncate text-[0.72rem] text-ink" :title="backend?.version ?? ''">
+              {{ backend?.version ?? "—" }}
+            </dd>
+          </div>
+          <div class="flex items-center justify-between gap-3 border-b border-line py-2.5 last:border-0">
+            <dt class="shrink-0 text-ink-3">探活延迟</dt>
+            <dd class="mono text-[0.72rem] text-ink">
+              {{ backend?.latencyMs != null ? `${backend.latencyMs} ms` : "—" }}
+            </dd>
+          </div>
+        </dl>
+
+        <p
+          v-if="backend?.error"
+          class="mt-3 rounded-field bg-danger-soft px-3 py-2 text-[0.72rem] leading-relaxed text-danger"
+        >
+          {{ backend.error }}
+        </p>
+
+        <div class="mt-auto grid grid-cols-3 gap-2 border-t border-line pt-4">
           <button
             type="button"
-            class="border-line text-sub hover:text-main hover:border-sky-500/50 rounded-lg border px-2 py-2 text-xs font-medium transition disabled:opacity-50"
+            class="st-btn st-btn--quiet st-btn--sm h-8 px-2 text-[0.74rem]"
             :disabled="runningAction !== null"
             @click="runBackendAction('readconf', '重载配置')"
           >
@@ -190,7 +259,7 @@ async function runBackendAction(action: BackendAction, label: string) {
           </button>
           <button
             type="button"
-            class="border-line text-sub hover:text-main hover:border-sky-500/50 rounded-lg border px-2 py-2 text-xs font-medium transition disabled:opacity-50"
+            class="st-btn st-btn--quiet st-btn--sm h-8 px-2 text-[0.74rem]"
             :disabled="runningAction !== null"
             @click="runBackendAction('refreshrules', '刷新规则')"
           >
@@ -198,7 +267,7 @@ async function runBackendAction(action: BackendAction, label: string) {
           </button>
           <button
             type="button"
-            class="border-line text-sub hover:text-main hover:border-sky-500/50 rounded-lg border px-2 py-2 text-xs font-medium transition disabled:opacity-50"
+            class="st-btn st-btn--quiet st-btn--sm h-8 px-2 text-[0.74rem]"
             :disabled="runningAction !== null"
             @click="runBackendAction('flushcache', '清理缓存')"
           >
@@ -208,111 +277,46 @@ async function runBackendAction(action: BackendAction, label: string) {
       </div>
     </div>
 
-    <!-- Top Rankings -->
-    <div class="grid grid-cols-1 gap-4 lg:grid-cols-3">
-      <!-- Top IPs -->
-      <div class="panel rounded-xl p-5">
-        <div class="mb-3 flex items-center gap-2">
-          <Users class="text-dim h-4 w-4" />
-          <h3 class="text-main text-sm font-semibold">高频客户端 IP</h3>
-        </div>
-        <div v-if="stats && stats.topIps.length > 0" class="space-y-1.5">
-          <div
-            v-for="item in stats.topIps"
-            :key="item.value"
-            class="subtle-bg group flex items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-xs"
-          >
-            <button
-              type="button"
-              class="mono text-main hover:text-sky-500 truncate text-left transition"
-              @click="emit('jumpToLogs', { ip: item.value })"
-            >
-              {{ item.value }}
-            </button>
-            <div class="flex shrink-0 items-center gap-2">
-              <span class="mono text-dim">{{ item.count }}</span>
-              <button
-                type="button"
-                title="拉黑该 IP"
-                class="text-dim opacity-70 hover:text-rose-500 hover:opacity-100 transition"
-                @click="emit('quickBan', { type: 'ip', pattern: item.value, reason: '概览高频 IP 拉黑' })"
-              >
-                <ShieldBan class="h-3.5 w-3.5" />
-              </button>
-            </div>
+    <!-- Rankings -->
+    <div class="grid grid-cols-1 gap-3.5 lg:grid-cols-3">
+      <div v-for="group in rankingGroups" :key="group.key" class="st-card p-5">
+        <div class="flex items-center justify-between gap-2">
+          <div class="flex items-center gap-2">
+            <component :is="group.icon" class="h-4 w-4 text-ink-3" />
+            <h3 class="font-display text-[0.92rem] font-semibold text-ink">{{ group.title }}</h3>
           </div>
+          <span class="st-pill">TOP 5</span>
         </div>
-        <p v-else class="text-dim py-6 text-center text-xs">暂无数据</p>
-      </div>
 
-      <!-- Top Sub IDs -->
-      <div class="panel rounded-xl p-5">
-        <div class="mb-3 flex items-center gap-2">
-          <Activity class="text-dim h-4 w-4" />
-          <h3 class="text-main text-sm font-semibold">高频订阅 ID</h3>
-        </div>
-        <div v-if="stats && stats.topSubIds.length > 0" class="space-y-1.5">
+        <div v-if="group.items.length > 0" class="mt-3.5 space-y-0.5">
           <div
-            v-for="item in stats.topSubIds"
+            v-for="(item, idx) in group.items"
             :key="item.value"
-            class="subtle-bg flex items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-xs"
+            class="group -mx-2 flex items-center gap-2.5 rounded-lg px-2 py-2 transition-colors hover:bg-soft"
           >
+            <span class="mono w-5 shrink-0 text-[10px] text-ink-3">
+              {{ String(idx + 1).padStart(2, "0") }}
+            </span>
             <button
               type="button"
-              class="mono text-main hover:text-sky-500 truncate text-left transition"
-              @click="emit('jumpToLogs', { subId: item.value })"
+              class="mono min-w-0 flex-1 truncate text-left text-xs text-ink transition-colors hover:text-brand-text"
+              :title="item.value"
+              @click="emit('jumpToLogs', group.filter(item.value))"
             >
               {{ item.value }}
             </button>
-            <div class="flex shrink-0 items-center gap-2">
-              <span class="mono text-dim">{{ item.count }}</span>
-              <button
-                type="button"
-                title="拉黑该订阅 ID"
-                class="text-dim opacity-70 hover:text-rose-500 hover:opacity-100 transition"
-                @click="emit('quickBan', { type: 'sub_id', pattern: item.value, reason: '概览高频订阅 ID 拉黑' })"
-              >
-                <ShieldBan class="h-3.5 w-3.5" />
-              </button>
-            </div>
-          </div>
-        </div>
-        <p v-else class="text-dim py-6 text-center text-xs">暂无提取到订阅 ID</p>
-      </div>
-
-      <!-- Top Domains -->
-      <div class="panel rounded-xl p-5">
-        <div class="mb-3 flex items-center gap-2">
-          <Globe class="text-dim h-4 w-4" />
-          <h3 class="text-main text-sm font-semibold">高频订阅源域名</h3>
-        </div>
-        <div v-if="stats && stats.topDomains.length > 0" class="space-y-1.5">
-          <div
-            v-for="item in stats.topDomains"
-            :key="item.value"
-            class="subtle-bg flex items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-xs"
-          >
+            <span class="mono shrink-0 text-[11px] text-ink-3">{{ item.count }}</span>
             <button
               type="button"
-              class="mono text-main hover:text-sky-500 truncate text-left transition"
-              @click="emit('jumpToLogs', { domain: item.value })"
+              class="st-icon-btn st-icon-btn--danger h-7 w-7 opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100 max-lg:opacity-100"
+              :title="`拉黑该${group.title.replace('高频', '').replace('客户端 ', '')}`"
+              @click="emit('quickBan', { type: group.banType, pattern: item.value, reason: group.banReason })"
             >
-              {{ item.value }}
+              <ShieldBan class="h-3.5 w-3.5" />
             </button>
-            <div class="flex shrink-0 items-center gap-2">
-              <span class="mono text-dim">{{ item.count }}</span>
-              <button
-                type="button"
-                title="拉黑该域名"
-                class="text-dim opacity-70 hover:text-rose-500 hover:opacity-100 transition"
-                @click="emit('quickBan', { type: 'domain', pattern: item.value, reason: '概览高频域名拉黑' })"
-              >
-                <ShieldBan class="h-3.5 w-3.5" />
-              </button>
-            </div>
           </div>
         </div>
-        <p v-else class="text-dim py-6 text-center text-xs">暂无订阅源域名</p>
+        <p v-else class="py-9 text-center text-xs text-ink-3">{{ group.empty }}</p>
       </div>
     </div>
   </div>

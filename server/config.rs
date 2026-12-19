@@ -18,6 +18,9 @@ pub struct ServerConfig {
     pub trusted_proxies: Vec<String>,
     pub cleanup_interval_sec: u64,
     pub redirect_root_to_admin: bool,
+    /// Optional Vite dev server origin (e.g. http://127.0.0.1:5173).
+    /// When set, /admin requests are 302-redirected there instead of serving embedded assets.
+    pub dev_frontend_url: Option<String>,
     pub default_settings: RuntimeSettings,
 }
 
@@ -68,6 +71,10 @@ impl ServerConfig {
         };
         let admin_token = env_var("ADMIN_TOKEN").unwrap_or_default();
 
+        let dev_frontend_url = env_var("DEV_FRONTEND_URL")
+            .map(|v| v.trim_end_matches('/').to_string())
+            .filter(|v| !v.is_empty());
+
         Self {
             host: env_var("HOST").unwrap_or_else(|| "0.0.0.0".to_string()),
             port: parse_u64("PORT", 8080, 0, 65535) as u16,
@@ -88,6 +95,7 @@ impl ServerConfig {
             ),
             cleanup_interval_sec: parse_u64("CLEANUP_INTERVAL_SEC", 3600, 10, 86_400),
             redirect_root_to_admin: parse_bool("REDIRECT_ROOT_TO_ADMIN", true),
+            dev_frontend_url,
             default_settings: RuntimeSettings {
                 rate_limit_enabled: parse_bool("RATE_LIMIT_ENABLED", true),
                 rate_limit_max: parse_u64("RATE_LIMIT_MAX", 60, 1, 100_000) as u32,

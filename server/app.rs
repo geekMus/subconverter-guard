@@ -89,6 +89,29 @@ async fn healthz() -> impl IntoResponse {
     Json(json!({ "ok": true }))
 }
 
+/// 302 redirect used in dev when DEV_FRONTEND_URL points at the Vite dev server.
+fn dev_frontend_redirect(dev_origin: &str, path: &str, query_raw: &str) -> Response {
+    let mut location = format!("{dev_origin}{path}");
+    if !query_raw.is_empty() {
+        location.push('?');
+        location.push_str(query_raw);
+    }
+
+    match header::HeaderValue::from_str(&location) {
+        Ok(value) => Response::builder()
+            .status(StatusCode::FOUND)
+            .header(header::LOCATION, value)
+            .header(header::CACHE_CONTROL, "no-store")
+            .body(Body::empty())
+            .unwrap(),
+        Err(_) => Response::builder()
+            .status(StatusCode::INTERNAL_SERVER_ERROR)
+            .header(header::CONTENT_TYPE, "text/plain; charset=utf-8")
+            .body(Body::from("Invalid DEV_FRONTEND_URL"))
+            .unwrap(),
+    }
+}
+
 async fn fallback_handler(
     State(state): State<AppState>,
     ConnectInfo(addr): ConnectInfo<SocketAddr>,
@@ -123,14 +146,23 @@ async fn fallback_handler(
     }
 
     if path == "/admin" {
+        if let Some(dev) = state.config.dev_frontend_url.as_deref() {
+            return dev_frontend_redirect(dev, "/admin/", &query_raw);
+        }
         return Redirect::temporary("/admin/").into_response();
     }
     if path.starts_with("/admin/") {
+        if let Some(dev) = state.config.dev_frontend_url.as_deref() {
+            return dev_frontend_redirect(dev, &path, &query_raw);
+        }
         return serve_admin_asset(&path);
     }
 
     if path == "/" {
         if state.config.redirect_root_to_admin {
+            if let Some(dev) = state.config.dev_frontend_url.as_deref() {
+                return dev_frontend_redirect(dev, "/admin/", "");
+            }
             return Redirect::temporary("/admin/").into_response();
         }
         return Response::builder()
@@ -227,6 +259,7 @@ mod tests {
         cfg.admin_token = "test-admin-secret".into();
         cfg.admin_auth_required = true;
         cfg.db_path = ":memory:".into();
+        cfg.dev_frontend_url = None;
         cfg.default_settings.rate_limit_enabled = false;
 
         let state = AppState::new(cfg).unwrap();
@@ -347,5 +380,62 @@ mod tests {
             serde_json::from_str(&action_res.text().await.unwrap()).unwrap();
         assert_eq!(action_json["ok"], true);
         assert_eq!(action_json["body"], "done");
+    }
+
+    #[tokio::test]
+    async fn dev_frontend_url_redirects_admin_to_vite() {
+        let mut cfg = ServerConfig::from_env();
+        cfg.host = "127.0.0.1".into();
+        cfg.port = 0;
+        cfg.db_path = ":memory:".into();
+        cfg.dev_frontend_url = Some("http://127.0.0.1:5173".into());
+        cfg.default_settings.rate_limit_enabled = false;
+
+        let state = AppState::new(cfg).unwrap();
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            axum::serve(
+                listener,
+                build_router(state).into_make_service_with_connect_info::<SocketAddr>(),
+            )
+            .await
+            .unwrap();
+        });
+
+        let client = Client::builder()
+            .redirect(reqwest::redirect::Policy::none())
+            .build()
+            .unwrap();
+        let base = format!("http://{addr}");
+
+        let res = client.get(format!("{base}/admin")).send().await.unwrap();
+        assert_eq!(res.status(), StatusCode::FOUND);
+        assert_eq!(
+            res.headers().get(header::LOCATION).unwrap().to_str().unwrap(),
+            "http://127.0.0.1:5173/admin/"
+        );
+
+        let res = client
+            .get(format!("{base}/admin/logs?tab=2&q=abc"))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::FOUND);
+        assert_eq!(
+            res.headers().get(header::LOCATION).unwrap().to_str().unwrap(),
+            "http://127.0.0.1:5173/admin/logs?tab=2&q=abc"
+        );
+
+        let res = client.get(format!("{base}/")).send().await.unwrap();
+        assert_eq!(res.status(), StatusCode::FOUND);
+        assert_eq!(
+            res.headers().get(header::LOCATION).unwrap().to_str().unwrap(),
+            "http://127.0.0.1:5173/admin/"
+        );
+
+        // API endpoints are unaffected by the dev redirect.
+        let res = client.get(format!("{base}/healthz")).send().await.unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
     }
 }

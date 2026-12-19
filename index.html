@@ -3,7 +3,33 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="description" content="Subconverter Guard — 订阅转换监控网关与黑名单管理后台" />
+    <meta name="theme-color" content="#101010" />
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%23c9f24a'/%3E%3Cpath d='M16 6l8 3v6c0 5-3.4 8.6-8 10-4.6-1.4-8-5-8-10V9l8-3z' fill='none' stroke='%230a0a0a' stroke-width='2.2' stroke-linejoin='round'/%3E%3Cpath d='M12.5 15.5l2.5 2.5 4.5-5' fill='none' stroke='%230a0a0a' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"
+    />
     <title>Subconverter Guard · 监控后台</title>
+    <style>
+      html,
+      body {
+        background-color: #f4f4f6;
+      }
+      html.dark,
+      html.dark body {
+        background-color: #101010;
+      }
+    </style>
+    <script>
+      try {
+        var stored = localStorage.getItem("sg_theme");
+        var dark = stored ? stored === "dark" : true;
+        document.documentElement.classList.toggle("dark", dark);
+        var accent = localStorage.getItem("sg_accent");
+        document.documentElement.dataset.accent =
+          accent === "blue" || accent === "iris" || accent === "lime" ? accent : "lime";
+      } catch (e) {}
+    </script>
   </head>
   <body>
     <div id="app"></div>

@@ -36,19 +36,19 @@ export const BLACKLIST_TYPE_META: Record<BlacklistType, { label: string; placeho
 export const ACTION_META: Record<RequestAction, { label: string; className: string }> = {
   allow: {
     label: "放行",
-    className: "bg-emerald-500/12 text-emerald-600 dark:text-emerald-400 border-emerald-500/25",
+    className: "st-pill--ok",
   },
   block: {
     label: "黑名单拦截",
-    className: "bg-rose-500/12 text-rose-600 dark:text-rose-400 border-rose-500/25",
+    className: "st-pill--danger",
   },
   ratelimit: {
     label: "频率限制",
-    className: "bg-amber-500/12 text-amber-600 dark:text-amber-400 border-amber-500/25",
+    className: "st-pill--warn",
   },
   error: {
     label: "上游异常",
-    className: "bg-orange-500/12 text-orange-600 dark:text-orange-400 border-orange-500/25",
+    className: "st-pill--error",
   },
 };
 
@@ -56,6 +56,12 @@ export function formatTime(ts: number): string {
   const d = new Date(ts);
   const pad = (n: number) => String(n).padStart(2, "0");
   return `${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+}
+
+export function formatClock(ts: number): string {
+  const d = new Date(ts);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
 }
 
 export function formatFullTime(ts: number): string {
