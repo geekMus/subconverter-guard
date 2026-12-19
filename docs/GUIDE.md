@@ -46,7 +46,7 @@ subconverter-guard 是 [tindy2013/subconverter](https://github.com/tindy2013/sub
 `/sub`、`/sub2clashr`、`/surge2clash`、`/getprofile`、`/getruleset`、`/render`、`/convert`、`/qx-rewrite`、`/qx-script`。
 
 - `/version` 不转发上游，由本服务直接生成并返回 `text/plain`（支持 `GET`/`HEAD`，`Cache-Control: no-store`）：
-  - 版本号采用纯日期格式：发布为 `YYYY.MM.DD`（同一天再次发布加 `.1`、`.2`…），开发构建为 `YYYY.MM.DD+dev`。解析优先级：`APP_VERSION` 环境变量 → 仓库根目录 `VERSION` 文件 → 与当前提交精确匹配的日期 git tag（如 `v2026.12.19`）→ 当前日期 `+dev`。
+  - 版本号采用纯日期格式：发布为 `YYYY.MM.DD`（同一天再次发布加 `.1`、`.2`…），开发构建为 `YYYY.MM.DD+dev`。镜像发布工作流读取 `package.json` 的 `version` 并通过构建参数 `APP_VERSION` 注入镜像；本地构建按 `APP_VERSION` 环境变量 → 仓库根目录 `VERSION` 文件 → 与当前提交精确匹配的日期 git tag（如 `v2026.12.19`）→ 当前日期 `+dev` 解析。
   - 默认：`subconverter v<版本号> backend`；
   - 在后台「设置 → 公开 /version 标识」填写提供者名称（如 `mus`）后返回 `subconverter v<版本号> backend provided by mus`，保存后立即生效；也可填写自定义前缀/后缀模板（支持 `{version}`、`{provider}` 占位符，填写后覆盖默认的 `provided by` 追加）。
   - 环境变量 `VERSION_PROVIDER` / `VERSION_PREFIX` / `VERSION_SUFFIX` 仅作为尚未保存后台设置时的初始默认值，数据库中的设置优先。
@@ -91,7 +91,7 @@ docker compose up -d
 - 订阅转换入口（公网）：`http://<host>:27100/sub?target=clash&url=...`
 - 管理后台（内部）：`http://127.0.0.1:27101/admin/`（默认仅本机可访问，首次打开输入 `ADMIN_PASSWORD` 登录）
 
-Compose 默认映射公网 `27100:27100` 与管理回环 `127.0.0.1:27101:27101`；远程管理请使用 SSH 端口转发。镜像标签规则：推送到 `main` 发布 `latest`；推送 `v*` 标签（如 `v2026.12.19`）发布该标签与 `latest`，并将版本注入镜像内的 `/version`。首次发布后请确认 GHCR 包可见性为 Public（私有镜像需先 `docker login ghcr.io`）。
+Compose 默认映射公网 `27100:27100` 与管理回环 `127.0.0.1:27101:27101`；远程管理请使用 SSH 端口转发。镜像标签规则：仅在 `main` 分支发布；`package.json` 的 `version` 发生变更并合入 `main` 时自动触发，也可在 Actions 页面选择 `main` 手动运行 `publish-image.yml`。`package.json.version` 必须为 `Asia/Shanghai` 当天的日期版本（`YYYY.MM.DD` 或同日修订 `YYYY.MM.DD.N`），经 GHCR `latest` 版本比较和检查/测试通过后发布 `<version>` 与 `latest` 标签，并将版本注入镜像内的 `/version`。首次发布后请确认 GHCR 包可见性为 Public（私有镜像需先 `docker login ghcr.io`）。发布与运维细节见 [operations.md](operations.md)。
 
 不使用 Compose 时可直接运行：
 
@@ -134,6 +134,8 @@ bun run dev:server  # 未设置 DEV_FRONTEND_URL 时默认跳转到上面的 Vit
 访问 `http://127.0.0.1:27101/admin/` 会被 302 跳转到 Vite；修改 `src/web` 下文件即时热更新。注意：直接运行 release 二进制且未设置 `DEV_FRONTEND_URL` 时会使用内嵌的 `dist/web`，前端改动必须重新 `bun run build:web` 并重新构建二进制才会出现。
 
 Vite 开发代理约定：`/api` 与 `/metrics` 代理到管理端口 `127.0.0.1:27101`；`/sub`、`/version`、`/convert`、`/getprofile` 等原版公开路径代理到公网端口 `127.0.0.1:27100`。
+
+本地检查与分支流程：`bun run check`（工作流规则、类型检查、前端构建）与 `bun run test`（Rust 单元测试）；日常改动在 `dev` 分支进行并通过 Pull Request 合入 `main`，详见 [development.md](development.md) 与 [AGENTS.md](../AGENTS.md)。
 
 ## 4. 环境变量
 

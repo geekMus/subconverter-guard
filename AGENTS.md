@@ -1,0 +1,82 @@
+# Agent 工作约定
+
+本文件是本仓库自动化代理必须遵守的项目级指令。开始任何任务前先阅读本文件；修改 GitHub Actions 前还必须检查 [docs/operations.md](docs/operations.md) 和现有工作流；若两者不一致，以本文件的强制规则为准并及时修正文档。
+
+## Git 分支与工作流程
+
+- **长期硬规则：本项目所有代码、文档、配置与工作流的新增和修改，只能直接在 `dev` 分支进行。** 每次任务默认以 `dev` 为唯一工作分支；不得切换到 `main` 或其他分支开展工作，不得向 `main` 直接提交或推送，也不得创建其他长期工作分支。`main` 仅作为受保护的发布分支，通过 GitHub Pull Request 合入；必要时可以只读查看 `main` 以进行比较。
+- 每次开始工作前，先读取或拉取 `dev` 的最新内容，再基于最新版本分析和修改；不要依赖旧对话中的文件内容或 SHA。
+- 当前长期保留的分支只有 `main` 和 `dev`。除非维护者明确要求，不要创建、恢复或建议新增长期分支。
+- 修改前检查现有实现，尽量做最小、完整的变更；完成后检查实际文件内容，并报告提交结果、验证情况和未验证事项。
+
+## 提交规范
+
+- **每次任务完成后必须直接提交，不需要再询问维护者**，除非维护者在当前任务中明确要求暂不提交。
+- 只提交本次任务实际改动的文件，不要顺手提交无关改动、构建产物、`target/`、`dist/`、`node_modules/` 或 `target/bench/` 下的临时文件。
+- 提交信息使用中文描述，并遵循 Conventional Commits 格式：
+
+  ```
+  <type>(<scope>): <中文简要描述>
+
+  <可选正文：说明改动动机、关键取舍或影响范围>
+  ```
+
+- `<type>` 使用常见取值：`feat`、`fix`、`refactor`、`style`、`perf`、`docs`、`test`、`build`、`ci`、`chore`。`<scope>` 可选。
+- 一次提交聚焦一个完整变更；涉及破坏性变更时在正文补充 `BREAKING CHANGE:`。
+- 提交前必须完成本文件要求的验证（`bun run check`、`bun run test`）；因环境限制确实无法运行的项目，必须在回复中如实说明，不能声称已通过。
+
+## 代码结构与验证约定
+
+- Rust 后端位于 `server/`，前端位于 `src/web/`，前后端共享类型位于 `src/shared/`，工具脚本位于 `scripts/`，文档位于 `docs/`。
+- Rust 单元测试当前以内联 `#[cfg(test)]` 模块为主；新增集成测试时放在 `server/tests/`。前端当前未配置独立单元测试框架；如需引入，先与维护者确认并同步更新 `package.json`、文档和 CI。不要为了凑覆盖率阈值删除或跳过已有测试。
+- 前端构建产物 `dist/web` 是编译 Rust 的必需前置：`rust-embed` 会在编译期嵌入该目录。在干净检出中先执行 `bun install --frozen-lockfile && bun run build:web`，再执行 `cargo test` 或 `cargo build --release`。
+- `src/shared/types.ts` 与后端返回模型变更必须前后端同步；版本信息链路（`build.rs` → `server/app.rs` / `server/admin.rs` → `src/web/project.ts` / `App.vue` / `LoginView.vue`）修改时必须保持一致并更新相关测试。
+- 界面修改完成后，除类型检查与构建外，应尽量使用真实浏览器或现有验收脚本验证实际渲染、控制台输出与关键交互；只完成类型检查不等于界面验证通过。
+- 修改环境变量、配置项、API、数据库结构、Docker 部署或 GitHub Actions 时，必须同步更新 README、docs 与 `.env.example` 等相关文档。
+- 不要将密码、Token、Cookie、真实订阅地址、生产数据或个人信息写入代码、测试快照、日志或提交记录。
+
+## GitHub Actions 工作流硬性规则
+
+### 1. 触发分支范围
+
+- 普通工作流的自动触发（`push`、`pull_request`）只允许面向 `main` 和 `dev`；`push` 使用 `branches: [main, dev]` 形式限制，`pull_request` 限制的是目标分支。
+- **全局手动触发规则：** 工作流通常必须配置 `workflow_dispatch`；`quality-checks.yml`、`main-inclusion.yml`、`sync-main-to-dev.yml` 是明确例外，不配置手动触发。
+- **工作流专属触发规则：** `quality-checks.yml` 仅在 `dev` push 以及目标分支为 `main` / `dev` 的 PR 时触发；`main-inclusion.yml` 仅在目标分支为 `main` / `dev` 的 PR 时触发；`sync-main-to-dev.yml` 仅在目标为 `main` 的 PR 合并后自动同步，不配置手动触发。不得使用 `tags` 自动触发发布。
+- `workflow_dispatch` 即使保留为手动入口，也必须通过 job 级 `if` 或等效校验限制实际执行范围。发布工作流的所有 job 都必须显式校验 `github.ref == 'refs/heads/main'`。
+- `.github/workflows/cleanup-obsolete-workflow-runs.yml` 是唯一分支限制例外：只允许 `schedule` 与 `workflow_dispatch`，不对分支设置限制，不增加 `push` / `pull_request`。
+
+### 2. 发布权限
+
+- 所有会发布、推送或覆盖正式发布产物的流程（包括 Docker 镜像发布）只允许在 `main` 上实际执行。
+- 发布工作流的每个 job 都要有明确的 `main` 分支保护条件，不能只依赖触发器限制。
+- 自动发布触发条件必须显式限制在 `main`；手动入口从非 `main` 引用触发时不得执行发布阶段。
+
+### 3. 并发规则
+
+每个工作流都必须在工作流顶层配置以下并发策略，不能简化组名或省略字段：
+
+```yaml
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+```
+
+这保证同一工作流、同一 ref 只保留最新运行；不同工作流或不同 ref 互不取消。
+
+### 4. 修改工作流前后的检查清单
+
+每次新增或修改 `.github/workflows/*.yml` / `*.yaml` 时，必须：
+
+1. 先阅读本文件和 `docs/operations.md`，并读取 `dev` 上最新的相关工作流。
+2. 确认每个工作流都配置 `workflow_dispatch`（上述三个明确例外除外），并核对触发器、目标分支限制、手动触发的 job 级保护以及发布权限符合上述规则。
+3. 确认工作流顶层存在正确的 `concurrency` 配置。
+4. 运行 `bun run check:workflows`（工作流离线校验）并执行 YAML 解析核对；若未实际运行验证，必须明确说明。
+5. 如工作流行为或维护方式变化，同步更新 `docs/operations.md` 及其他相关文档。
+
+## 发布与版本规则
+
+- 镜像为 `ghcr.io/geekmus/subconverter-guard`，只构建 `linux/arm64`；不再接受 `v*` 标签自动发布或从非 `main` 分支发布。
+- 发布版本以根目录 `package.json` 的 `version` 为准，格式为 `YYYY.MM.DD` 或 `YYYY.MM.DD.N`，且日期必须恰好是 `Asia/Shanghai` 当天；同一天再次发布时递增 `N`。
+- 自动发布工作流为 `.github/workflows/publish-image.yml`，只监听 `main` 上 `package.json` 的变更；发布前会比较 GHCR `latest` 的 `org.opencontainers.image.version` 标签，相同版本跳过，禁止发布早于或低于已有版本的镜像。
+- 发布工作流通过 `APP_VERSION` 构建参数注入版本；本地构建时 `build.rs` 按 `APP_VERSION` → 根目录 `VERSION` 文件 → 精确匹配的日期 git tag → 当天 `+dev` 解析版本。
+- 不要绕过发布工作流的日期与 GHCR latest 校验直接手动推送镜像；修改发布相关配置后同步更新 README、docs/GUIDE.md 与 docs/operations.md。

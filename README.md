@@ -66,6 +66,7 @@
 ## 文档
 
 - 完整使用与配置指南（环境变量、双端口行为、分配与缓存设置、后台页面、管理 API、指标与告警内容、兼容迁移与注意事项）：[`docs/GUIDE.md`](docs/GUIDE.md)
+- 开发、运维与仓库工作流：[`docs/development.md`](docs/development.md)、[`docs/operations.md`](docs/operations.md)、[`AGENTS.md`](AGENTS.md)、[`CONTRIBUTING.md`](CONTRIBUTING.md)、[`SECURITY.md`](SECURITY.md)
 
 ## Docker 部署（推荐）
 
@@ -121,12 +122,14 @@ docker run -d --name subconverter-guard --restart unless-stopped \
   ghcr.io/geekmus/subconverter-guard:latest
 ```
 
-### 镜像标签与可见性
+### 镜像标签与版本发布
 
-- 推送到 `main`：发布 `latest` 标签。
-- 推送版本标签（如 `v2026.12.19`）：发布该标签与 `latest`，并把版本注入镜像内的 `/version`。
+- 镜像发布到 `ghcr.io/geekmus/subconverter-guard`，仅构建 `linux/arm64`。
+- 发布版本以 `package.json` 的 `version` 为准（`YYYY.MM.DD` 或同日修订 `YYYY.MM.DD.N`，日期必须为 `Asia/Shanghai` 当天）。
+- 仅在 `main` 分支发布：`package.json` 的 `version` 变更并合并到 `main` 时自动触发，也可在 Actions 页面选择 `main` 手动运行 `.github/workflows/publish-image.yml`。
+- 发布前会比较 GHCR `latest` 的版本标签：相同版本跳过，拒绝回退或同一天修订号不更高的版本；检查与测试全部通过后才发布版本标签与 `latest`，并通过 `APP_VERSION` 注入镜像内的 `/version` 与后台版本信息。
 - 首次发布后，如 GHCR 包默认是私有的，请在 GitHub 仓库的 Packages 设置中将 `subconverter-guard` 可见性改为 Public；私有镜像需先 `docker login ghcr.io` 再拉取。
-- 发布流水线位于 `.github/workflows/docker-publish.yml`，支持在 Actions 页面手动触发。
+- 发布流程与发布前检查详见 [`docs/operations.md`](docs/operations.md)。
 
 ## 开发与本地构建
 
@@ -152,9 +155,10 @@ cp .env.example .env
 - 推荐：`bun run dev` 同时启动 Vite（`http://127.0.0.1:27102/admin/`）和 Rust 后端，并自动设置 `DEV_FRONTEND_URL=http://127.0.0.1:27102`。访问 `http://127.0.0.1:27101/admin/` 会跳转到 Vite，修改 `src/web` 下文件会即时热更新。
 - 或使用两个终端：`bun run dev:web` 启动 Vite（固定监听 `127.0.0.1:27102`，自动代理 `/api` 与 `/metrics` 到管理端口 `127.0.0.1:27101`，`/sub` 等转换路径到公网端口 `127.0.0.1:27100`）；`bun run dev:server` 启动 Rust 后端（未设置 `DEV_FRONTEND_URL` 时默认使用 `http://127.0.0.1:27102`，显式设为空则使用内嵌的 `dist/web`）。
 - 注意：直接运行 release 二进制且未设置 `DEV_FRONTEND_URL` 时，后台页面来自编译时内嵌的 `dist/web`，修改前端后必须重新执行 `bun run build:web` 并重新构建二进制，不会热更新。
-- `bun run typecheck` 检查 Vue 3 TypeScript 类型
-- `cargo test` 运行全部单元测试与集成测试
+- `bun run check` 校验工作流规则、执行 Vue 类型检查并构建前端（需先 `bun install`）
+- `bun run test` 运行 Rust 单元测试（需先 `bun run build:web`，保证 `dist/web` 可供内嵌）
 - 开发模式（debug 构建，如 `cargo run`）未设置 `ADMIN_PASSWORD` 时，管理后台登录密码默认为 `pw`；release/Docker 仍必须显式设置 `ADMIN_PASSWORD`
+- 开发分支与提交流程：日常改动在 `dev` 分支进行，通过 Pull Request 合入 `main`；详见 [`AGENTS.md`](AGENTS.md)、[`CONTRIBUTING.md`](CONTRIBUTING.md) 与 [`docs/development.md`](docs/development.md)
 
 ## 多后端配置与运维
 
@@ -167,7 +171,7 @@ cp .env.example .env
 - **管理 API**：全部 `/api/admin/*` 仅在管理端口提供；除 `/api/admin/me`、`/api/admin/login`、`/api/admin/logout` 外均需登录（会话 Cookie 或 Bearer `ADMIN_PASSWORD`）。
 - **数据安全与备份**：`GUARD_SECRET_KEY` 用于加密后端 Token；后台「设置」页支持立即备份数据库、自动备份间隔与保留份数，以及包含后端节点、分配与缓存设置、防护设置和黑名单规则的配置导入导出。
 - **转换测试**：后台「后端」页底部可输入订阅地址测试转换（自动选择或指定节点），展示耗时、每次尝试过程和返回内容预览，不写入操作记录，也不受黑名单和频率限制影响。
-- **版本号规则**：参考 Simple Theme，仅使用日期版本：发布为 `YYYY.MM.DD`（同一天再次发布加 `.1`、`.2`…），开发构建为 `YYYY.MM.DD+dev`。构建时按 `APP_VERSION` 环境变量 → 仓库根目录 `VERSION` 文件 → 与当前提交精确匹配的日期 git tag（如 `v2026.12.19`）→ 当前日期 `+dev` 解析；界面侧栏、登录页、`/api/admin/me` 与公网 `/version` 使用同一版本号。
+- **版本号规则**：参考 Simple Theme，仅使用日期版本：发布为 `YYYY.MM.DD`（同一天再次发布加 `.1`、`.2`…），开发构建为 `YYYY.MM.DD+dev`。镜像发布工作流读取 `package.json` 的 `version` 并通过构建参数 `APP_VERSION` 注入镜像；本地构建按 `APP_VERSION` 环境变量 → 仓库根目录 `VERSION` 文件 → 与当前提交精确匹配的日期 git tag（如 `v2026.12.19`）→ 当前日期 `+dev` 解析。界面侧栏、登录页、`/api/admin/me` 与公网 `/version` 使用同一版本号。
 - **对外版本标识**：公网 `/version` 由本服务直接生成，默认返回 `subconverter v<版本号> backend`；在后台「设置 → 公开 /version 标识」填写提供者名称（如 `mus`）后返回 `subconverter v<版本号> backend provided by mus`，保存后立即生效。也可配置自定义前缀/后缀模板（支持 `{version}`、`{provider}` 占位符，填写后覆盖默认的 `provided by` 追加）。环境变量 `VERSION_PROVIDER` / `VERSION_PREFIX` / `VERSION_SUFFIX` 仅作为初始默认值，后台设置保存后优先使用数据库中的值。
 - **项目信息、版本元数据与版权**：登录页底部与公网 `27100` 的 `/` 极简介绍页提供 GitHub 仓库、使用文档、更新记录与问题反馈入口，并展示 `Copyright (c) 2026 geekMus` 版权声明。参考 Simple Theme，公网介绍页与管理后台都会在 DOM、`#app-version-info` JSON 与控制台输出完整版本信息（版本号、提交号、分支、构建时间、是否发布版、仓库与版权）；公网另提供 `/version.json` 与 `/humans.txt`，后台提供 `/admin/humans.txt` 与 `window.__SUBCONVERTER_GUARD_ATTRIBUTION__`。
 

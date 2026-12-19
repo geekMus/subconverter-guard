@@ -1,0 +1,98 @@
+# 运维与发布
+
+## Docker 镜像与版本
+
+- 镜像：`ghcr.io/geekmus/subconverter-guard`
+- 默认标签：`latest`
+- 架构：仅 `linux/arm64`
+- 版本来源：根目录 `package.json` 的 `version`，格式 `YYYY.MM.DD` 或同日修订 `YYYY.MM.DD.N`（例如 `2026.12.19`、`2026.12.19.1`）。
+- 自动发布：仅在 `main` 分支上且 `package.json` 发生变更时触发；也可在 GitHub Actions 页面手动运行 `publish-image.yml`（非 `main` 引用不会执行任何 job）。
+- 发布时区：`Asia/Shanghai`。版本日期必须是发布当天的日期；过去或未来日期均不允许发布。
+- 发布前检查：
+  1. 校验 `package.json.version` 格式与当天日期；
+  2. 通过 GHCR 读取 `latest` 的 `org.opencontainers.image.version` 标签，比较版本；
+  3. 相同版本跳过重复发布；早于已有版本或同一天修订号不高于已有版本时拒绝发布，避免回退；已有 `latest` 为旧格式（无版本标签或非日期格式）时允许迁移到当天版本；
+  4. 运行 `bun run check` 与 `bun run test`，全部通过后才构建镜像。
+- 发布结果：推送镜像标签 `ghcr.io/geekmus/subconverter-guard:<version>` 与 `latest`，通过构建参数 `APP_VERSION` 注入镜像内的 `/version`、后台与 `/version.json`，并写入 OCI labels 与 manifest annotations。
+
+### 发布新版本
+
+1. 在 `dev` 分支把 `package.json` 的 `version` 改为发布当天（`Asia/Shanghai`）的日期；同一天第二次发布改为 `YYYY.MM.DD.1`，之后依次递增 `.2`、`.3`…
+2. 通过 Pull Request 将 `dev` 合入 `main`。`package.json` 的变更会触发 `publish-image.yml`；其他代码/文档变更如果不同时修改版本号，不会自动发布镜像。
+3. 如工作流执行失败，修复后可在当天于 Actions 页面选择 `main` 分支手动重新运行；如果已经是另一天，需要先更新 `package.json` 的日期版本再合入。
+4. 发布前请在 `main` 保留必需检查通过的状态；首次发布后如 GHCR 包为私有，请在 Packages 设置中确认可见性。
+
+具体发布工作流见 [.github/workflows/publish-image.yml](../.github/workflows/publish-image.yml)。
+
+## 更新已部署容器
+
+使用仓库的 Compose 配置时：
+
+```bash
+cp .env.example .env
+# 按需修改 ADMIN_PASSWORD、UPSTREAM_* 等配置
+docker compose pull
+docker compose up -d
+```
+
+直接使用 `docker run`（注意保留原有数据目录、端口和额外环境变量）：
+
+```bash
+docker pull ghcr.io/geekmus/subconverter-guard:latest
+docker stop subconverter-guard
+docker rm subconverter-guard
+docker run -d \
+  --name subconverter-guard \
+  --restart unless-stopped \
+  -p 27100:27100 \
+  -p 127.0.0.1:27101:27101 \
+  -e ADMIN_HOST=0.0.0.0 \
+  -e ADMIN_PORT=27101 \
+  -e ADMIN_PASSWORD='<设置一个强密码>' \
+  -e UPSTREAM_URL=http://<subconverter-host>:25500 \
+  -v "$PWD/data:/data" \
+  ghcr.io/geekmus/subconverter-guard:latest
+```
+
+不要为了升级而删除持久化数据；升级前建议先通过后台备份或复制数据目录中的数据库。管理后台默认仅建议监听本机回环 `127.0.0.1:27101`，远程管理优先使用 SSH 端口转发；更完整的环境变量与行为说明见 [GUIDE.md](GUIDE.md)。
+
+## GitHub 仓库维护
+
+### 分支与合并策略
+
+- 长期保留分支只有 `main` 与 `dev`。所有代码、文档、配置与工作流改动都在 `dev` 进行，`main` 只通过 Pull Request 合入。
+- 合并到 `main` 的 PR 会由 `sync-main-to-dev.yml` 自动把最新 `main` 合并回 `dev`；所有面向 `main` / `dev` 的 PR 都会运行 `main-inclusion.yml`，要求当前分支包含最新 `main`（兼容 Squash Merge）。
+- 建议在 GitHub 仓库的分支保护规则中为 `main` 配置必需检查：`代码质量检查 / 质量检查门槛` 与 `主分支包含性检查`（分支保护属于 GitHub 仓库设置，不由仓库文件自动生效）。
+
+### 工作流清单
+
+- [代码质量检查](../.github/workflows/quality-checks.yml)：仅在 `dev` 分支 push，以及目标分支为 `main` / `dev` 的 Pull Request 时启动；不配置手动触发。阶段依次运行 `bun run check`、Rust 单元测试与最终的质量检查门槛。
+- [主分支包含性检查](../.github/workflows/main-inclusion.yml)：仅在目标分支为 `main` / `dev` 的 Pull Request 时启动；不响应 push，也不配置手动触发。兼容 Squash Merge。
+- [合并后同步 main 到 dev](../.github/workflows/sync-main-to-dev.yml)：仅在目标为 `main` 的 PR 确实合并后，自动将最新 `main` 合并到 `dev`；不配置手动触发。若存在冲突会停止并提示人工处理。
+- [构建并发布 Docker 镜像](../.github/workflows/publish-image.yml)：在 `main` 上校验 `package.json.version` 当天日期并与 GHCR `latest` 比较后，运行检查与测试并发布 `linux/arm64` 镜像。
+- [清理废弃工作流记录](../.github/workflows/cleanup-obsolete-workflow-runs.yml)：只允许定时与手动触发，不设置分支限制；清理已从默认分支移除的工作流历史运行记录。
+- [Agent 项目级强制规则](../AGENTS.md)：分支操作、工作流触发限制、发布权限与并发策略，新增或修改工作流前必须阅读。
+- [贡献指南](../CONTRIBUTING.md) 与 [安全政策](../SECURITY.md)：提交规范、验证要求与漏洞报告方式。
+- [Dependabot 配置](../.github/dependabot.yml)：每周检查 Bun、Cargo 与 GitHub Actions 依赖更新，PR 默认目标为 `dev`。
+- [Release 分类配置](../.github/release.yml)：为 GitHub Release 自动生成分类说明。
+
+### 工作流强制规则
+
+新增或修改任何 GitHub Actions 工作流前，必须先阅读仓库根目录的 [AGENTS.md](../AGENTS.md)，并遵守以下不可自行放宽的规则：
+
+1. **手动触发：** 工作流通常必须配置 `workflow_dispatch`；`quality-checks.yml`、`main-inclusion.yml` 与 `sync-main-to-dev.yml` 是明确例外，不配置手动触发。
+2. **分支范围：** `quality-checks.yml` 仅在 `dev` push 以及目标分支为 `main` / `dev` 的 PR 时触发；`main-inclusion.yml` 仅在目标分支为 `main` / `dev` 的 PR 时触发；`sync-main-to-dev.yml` 仅在目标为 `main` 的 PR 已合并时自动同步。不得使用 `tags` 自动触发。
+3. **发布限制：** 所有正式发布动作只允许在 `main` 执行，发布工作流每个 job 都要有明确的 `main` 分支保护条件。
+4. **唯一例外：** 清理废弃工作流记录只允许 `schedule` 和 `workflow_dispatch` 触发，不设置分支限制。
+5. **并发隔离：** 每个工作流必须在工作流顶层使用以下配置，不能改成固定组名或省略任一字段：
+
+   ```yaml
+   concurrency:
+     group: ${{ github.workflow }}-${{ github.ref }}
+     cancel-in-progress: true
+   ```
+
+   这保证同一工作流、同一 ref 只保留最新运行；不同工作流或不同 ref 互不取消。
+6. **验证与同步：** 修改后运行 `bun run check:workflows` 检查工作流规则与 action 版本，核对 `workflow_dispatch`、触发器、Job 条件与并发配置，并同步更新相关文档。未实际运行验证时必须如实说明。
+
+工作流行为以仓库中的 YAML 文件为准；若本页与 [AGENTS.md](../AGENTS.md) 的强制规则有不一致，以 `AGENTS.md` 为准，并应及时修正文档。
