@@ -80,7 +80,7 @@ cp .env.example .env
 - `src/web/`：Vue 3 前端与后台页面；`src/shared/`：前后端共享类型。
 - `scripts/`：开发启动脚本（`dev.ts` / `dev-server.ts`）与工作流校验脚本（`check-workflows.ts`）。
 - `docs/`：`GUIDE.md`（功能、配置、API 与部署）、`development.md`（开发）、`operations.md`（发布、运维与仓库工作流）。
-- `.github/`：GitHub Actions 工作流、Issue/PR 模板、Dependabot 与 Release 分类配置。
+- `.github/`：GitHub Actions 工作流、Issue/PR 模板与 Release 分类配置。
 - `build.rs`：注入版本号、提交号、分支、构建时间与发布标记；版本解析优先级为 `APP_VERSION` → 根目录 `VERSION` 文件 → 与当前提交精确匹配的日期 git tag → 当前日期 `+dev`。
 - `Dockerfile` / `docker-compose.yml`：`linux/arm64` 镜像构建与双端口部署配置。
 

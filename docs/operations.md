@@ -77,7 +77,6 @@ docker run -d \
 - [清理废弃工作流记录](../.github/workflows/cleanup-obsolete-workflow-runs.yml)：只允许定时与手动触发，不设置分支限制；清理已从默认分支移除的工作流历史运行记录。
 - [Agent 项目级强制规则](../AGENTS.md)：分支操作、工作流触发限制、发布权限与并发策略，新增或修改工作流前必须阅读。
 - [贡献指南](../CONTRIBUTING.md) 与 [安全政策](../SECURITY.md)：提交规范、验证要求与漏洞报告方式。
-- [Dependabot 配置](../.github/dependabot.yml)：每周检查 Bun、Cargo 与 GitHub Actions 依赖更新，PR 默认目标为 `dev`。
 - [Release 分类配置](../.github/release.yml)：为 GitHub Release 自动生成分类说明。
 
 ### 工作流强制规则
