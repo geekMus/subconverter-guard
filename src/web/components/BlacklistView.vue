@@ -123,7 +123,7 @@ onMounted(() => {
     <!-- Toolbar: type filter + actions -->
     <div class="st-card st-toolbar-card">
       <div class="flex flex-wrap items-center justify-between gap-2">
-        <div class="min-w-0 overflow-x-auto">
+        <div class="st-seg-scroll min-w-0 overflow-x-auto">
           <UiSegmented v-model="filterType" :options="filterTabOptions" aria-label="黑名单类型筛选" />
         </div>
         <div class="flex shrink-0 items-center gap-2">

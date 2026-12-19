@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { BackendListResponse, BackendView, DashboardStats } from "@shared/types";
-import { RefreshCw, ShieldBan } from "lucide-vue-next";
+import { Activity, Gauge, Globe, RefreshCw, Server, ShieldBan, Users } from "lucide-vue-next";
 import { computed } from "vue";
 import TimelineChart from "./TimelineChart.vue";
 
@@ -42,6 +42,8 @@ const cards = computed(() => {
   return [
     {
       label: "今日请求",
+      icon: Activity,
+      tone: "blue",
       value: s ? s.todayRequests.toLocaleString() : "—",
       sub: s
         ? `近 ${s.windowHours} 小时 ${s.totalRequests.toLocaleString()} 次 · 缓存 ${s.cacheHits} 次`
@@ -49,16 +51,22 @@ const cards = computed(() => {
     },
     {
       label: "已拦截",
+      icon: ShieldBan,
+      tone: "rose",
       value: s ? (s.blockedRequests + s.ratelimitedRequests).toLocaleString() : "—",
       sub: s ? `黑名单 ${s.blockedRequests} · 频率限制 ${s.ratelimitedRequests}` : "等待数据",
     },
     {
       label: "活跃 IP",
+      icon: Users,
+      tone: "cyan",
       value: s ? s.uniqueIps.toLocaleString() : "—",
       sub: s ? `黑名单规则 ${s.activeBlacklistRules} 条生效` : "等待数据",
     },
     {
       label: "平均耗时",
+      icon: Gauge,
+      tone: "amber",
       value: s ? `${s.avgLatencyMs} ms` : "—",
       sub: s ? `后端异常 ${s.errorRequests} · 自动切换 ${s.failoverRequests}` : "等待数据",
     },
@@ -71,6 +79,8 @@ const rankingGroups = computed(() => {
     {
       key: "ips",
       title: "高频客户端 IP",
+      icon: Users,
+      tone: "cyan",
       empty: "暂无客户端访问记录",
       items: (s?.topIps ?? []).slice(0, 5),
       banType: "ip" as const,
@@ -80,6 +90,8 @@ const rankingGroups = computed(() => {
     {
       key: "subids",
       title: "高频订阅 ID",
+      icon: Activity,
+      tone: "violet",
       empty: "暂无识别到的订阅 ID",
       items: (s?.topSubIds ?? []).slice(0, 5),
       banType: "sub_id" as const,
@@ -89,6 +101,8 @@ const rankingGroups = computed(() => {
     {
       key: "domains",
       title: "高频订阅域名",
+      icon: Globe,
+      tone: "amber",
       empty: "暂无订阅域名",
       items: (s?.topDomains ?? []).slice(0, 5),
       banType: "domain" as const,
@@ -103,8 +117,18 @@ const rankingGroups = computed(() => {
 <template>
   <div class="st-page st-overview">
     <section class="st-metric-grid" aria-label="运行概览指标">
-      <article v-for="card in cards" :key="card.label" class="st-card st-metric-card">
-        <span class="st-metric-label">{{ card.label }}</span>
+      <article
+        v-for="card in cards"
+        :key="card.label"
+        class="st-card st-metric-card"
+        :class="`st-metric-card--${card.tone}`"
+      >
+        <div class="st-metric-head">
+          <span class="st-metric-icon">
+            <component :is="card.icon" class="h-4 w-4" />
+          </span>
+          <span class="st-metric-label">{{ card.label }}</span>
+        </div>
         <p class="st-metric-value">{{ card.value }}</p>
         <p class="st-metric-meta" :title="card.sub">{{ card.sub }}</p>
       </article>
@@ -113,7 +137,10 @@ const rankingGroups = computed(() => {
     <div class="st-overview-grid">
       <section class="st-card st-overview-card st-overview-trend">
         <header class="st-card-head">
-          <h2 class="st-card-title">请求与拦截趋势</h2>
+          <div class="st-card-head-main">
+            <span class="st-head-icon st-head-icon--blue"><Activity class="h-3.5 w-3.5" /></span>
+            <h2 class="st-card-title">请求与拦截趋势</h2>
+          </div>
           <div class="st-card-head-actions">
             <div class="st-chart-legend">
               <span><i style="background: var(--st-chart-1)" />放行</span>
@@ -140,9 +167,12 @@ const rankingGroups = computed(() => {
 
       <section class="st-card st-overview-card st-overview-backend">
         <header class="st-card-head">
-          <div class="min-w-0">
-            <h2 class="st-card-title">后端池</h2>
-            <p class="st-card-meta">{{ poolStrategy }} · 最多尝试 {{ pool?.routing.maxAttempts ?? 2 }} 次</p>
+          <div class="st-card-head-main">
+            <span class="st-head-icon st-head-icon--teal"><Server class="h-3.5 w-3.5" /></span>
+            <div class="min-w-0">
+              <h2 class="st-card-title">后端池</h2>
+              <p class="st-card-meta">{{ poolStrategy }} · 最多尝试 {{ pool?.routing.maxAttempts ?? 2 }} 次</p>
+            </div>
           </div>
           <div class="st-card-head-actions">
             <span class="st-pill st-pill--dot" :class="(pool?.summary.healthy ?? 0) > 0 ? 'st-pill--ok' : 'st-pill--danger'">
@@ -154,6 +184,7 @@ const rankingGroups = computed(() => {
 
         <div class="st-backend-list">
           <div v-for="b in poolBackends" :key="b.id" class="st-backend-row">
+            <span class="st-backend-avatar"><Server class="h-3.5 w-3.5" /></span>
             <div class="min-w-0 flex-1">
               <div class="flex flex-wrap items-center gap-1.5">
                 <span class="st-backend-name">{{ b.name }}</span>
@@ -178,7 +209,12 @@ const rankingGroups = computed(() => {
     <section class="st-ranking-grid" aria-label="高频排行">
       <div v-for="group in rankingGroups" :key="group.key" class="st-card st-ranking-card">
         <header class="st-card-head">
-          <h2 class="st-card-title">{{ group.title }}</h2>
+          <div class="st-card-head-main">
+            <span class="st-head-icon" :class="`st-head-icon--${group.tone}`">
+              <component :is="group.icon" class="h-3.5 w-3.5" />
+            </span>
+            <h2 class="st-card-title">{{ group.title }}</h2>
+          </div>
           <span class="st-card-meta">前 5</span>
         </header>
 

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { BackendListResponse, ConvertTestResponse } from "@shared/types";
-import { Play } from "lucide-vue-next";
+import { FlaskConical, Play } from "lucide-vue-next";
 import { computed, reactive, ref } from "vue";
 import { api } from "../api";
 import UiButton from "./ui/UiButton.vue";
@@ -86,9 +86,15 @@ async function runConvertTest() {
 
 <template>
   <div class="st-page">
-    <section class="st-card p-4">
+    <section class="st-card st-convert-card">
+      <header class="st-card-head">
+        <div class="st-card-head-main">
+          <span class="st-head-icon st-head-icon--blue"><FlaskConical class="h-3.5 w-3.5" /></span>
+          <h2 class="st-card-title">转换参数</h2>
+        </div>
+      </header>
       <form
-        class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-12"
+        class="grid grid-cols-1 gap-3 p-4 sm:grid-cols-2 lg:grid-cols-12"
         @submit.prevent="runConvertTest"
       >
         <div class="sm:col-span-2 lg:col-span-5">
@@ -125,11 +131,16 @@ async function runConvertTest() {
         </div>
       </form>
 
-      <p v-if="testError" class="mt-4 rounded-field bg-danger-soft px-3 py-2 text-xs text-danger">
-        {{ testError }}
-      </p>
+      <div v-if="testError || testResult" class="space-y-3 px-4 pb-4">
+        <p v-if="testError" class="rounded-field border border-danger/25 bg-danger-soft px-3 py-2 text-xs text-danger">
+          {{ testError }}
+        </p>
 
-      <div v-if="testResult" class="mt-4 space-y-3 rounded-card border border-line bg-soft p-4 text-xs">
+        <div
+          v-if="testResult"
+          class="st-convert-result space-y-3 rounded-card border border-line p-3 text-xs"
+          :class="{ 'st-convert-result--err': !testResult.ok }"
+        >
         <div class="flex flex-wrap items-center gap-2">
           <span class="st-pill st-pill--dot" :class="testResult.ok ? 'st-pill--ok' : 'st-pill--danger'">
             {{ testResult.ok ? "转换成功" : "转换失败" }}
@@ -167,6 +178,7 @@ async function runConvertTest() {
           <pre
             class="st-code-block max-h-64 overflow-auto !bg-surface text-[11px] leading-relaxed whitespace-pre-wrap"
           >{{ testResult.preview || "(没有返回内容)" }}</pre>
+        </div>
         </div>
       </div>
     </section>
