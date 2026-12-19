@@ -1,7 +1,8 @@
 name: 构建并发布 Docker 镜像
 
 on:
-  # 合入 main 后自动发布：监听会进入镜像的构建输入，无需手动修改版本号。
+  # 合入 main 后自动发布：仅监听真正进入镜像的代码与构建配置；
+  # 文档、规则、Compose 配置和工作流本身变更不会触发镜像构建。
   push:
     branches:
       - main
@@ -11,14 +12,12 @@ on:
       - 'index.html'
       - 'package.json'
       - 'bun.lock'
-      - 'bun.lockb'
       - 'Cargo.toml'
       - 'Cargo.lock'
       - 'build.rs'
       - 'Dockerfile'
       - 'vite.config.ts'
       - 'tsconfig*.json'
-      - '.github/workflows/publish-image.yml'
   # 手动触发只允许在 main 上执行，并使用同样的自动日期版本与 latest 校验。
   workflow_dispatch:
 
