@@ -79,4 +79,5 @@ concurrency:
 - 发布版本由 `.github/workflows/publish-image.yml` 自动计算，格式为 `YYYY.MM.DD` 或 `YYYY.MM.DD.N`：以 `Asia/Shanghai` 当天日期为基础，同一天已有发布时自动递增 `N`；镜像发布版本不再从 `package.json` 读取（`package.json` 不再声明 `version`）。
 - 自动发布工作流监听 `main` 上会进入镜像的构建输入（`server/**`、`src/**`、`Dockerfile`、构建配置等），合并到 `main` 即自动检查、测试并发布；`workflow_dispatch` 仅允许在 `main` 上执行。发布前读取 GHCR 版本标签列表（`tags/list`）并取最新日期版本，拒绝发布早于当前发布日或会回退的版本；仅有旧格式标签（如 `main`、`latest`）时自动迁移为当天日期版本。
 - 发布工作流通过 `APP_VERSION`、`APP_COMMIT`、`APP_BRANCH` 构建参数注入版本号、提交号与分支；本地构建时 `build.rs` 按 `APP_VERSION` → 根目录 `VERSION` 文件 → 精确匹配的日期 git tag → 当天 `+dev` 解析版本，提交号/分支优先取 `APP_COMMIT` / `APP_BRANCH`，其次取 git，缺失时为 `unknown`（发布镜像不得显示 `dev`）。
+- 发布工作流在推送成功后自动清理 GHCR 旧镜像版本，仅保留最新活动版本；清理步骤依赖 `packages: write` 权限，不得移除。
 - 不要绕过发布工作流的日期与 GHCR 版本标签校验直接手动推送镜像；修改发布相关配置后同步更新 README、docs/GUIDE.md 与 docs/operations.md。

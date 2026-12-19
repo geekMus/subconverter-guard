@@ -306,11 +306,85 @@ jobs:
             manifest:org.opencontainers.image.version=${{ needs.prepare.outputs.version }}
             manifest:org.opencontainers.image.revision=${{ github.sha }}
 
+      - name: 清理旧镜像版本
+        id: cleanup
+        if: success()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OWNER: ${{ github.repository_owner }}
+          PACKAGE_NAME: subconverter-guard
+          VERSION: ${{ needs.prepare.outputs.version }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          API="https://api.github.com/users/${OWNER}/packages/container/${PACKAGE_NAME}/versions"
+          : > "$RUNNER_TEMP/package-versions.ndjson"
+          PAGE=1
+          while :; do
+            if ! curl --retry 2 --retry-delay 1 --connect-timeout 10 --max-time 30 -fsSL \
+              -H "Accept: application/vnd.github+json" \
+              -H "Authorization: Bearer $GH_TOKEN" \
+              -H "X-GitHub-Api-Version: 2022-11-28" \
+              "$API?per_page=100&page=$PAGE" > "$RUNNER_TEMP/package-versions-page.json"; then
+              echo "::error::获取 GHCR 包版本列表失败（page=$PAGE）"
+              exit 1
+            fi
+            COUNT="$(jq 'length' "$RUNNER_TEMP/package-versions-page.json")"
+            if [[ "$COUNT" == "0" ]]; then
+              break
+            fi
+            jq -c '.[]' "$RUNNER_TEMP/package-versions-page.json" >> "$RUNNER_TEMP/package-versions.ndjson"
+            if (( COUNT < 100 )); then
+              break
+            fi
+            PAGE=$((PAGE + 1))
+          done
+
+          KEEP_ID="$(jq -r --arg version "$VERSION" 'select((.metadata.container.tags // []) | index($version) != null) | .id' "$RUNNER_TEMP/package-versions.ndjson" | head -n 1)"
+          if [[ -z "$KEEP_ID" ]]; then
+            echo "::error::未在 GHCR 包版本中找到本次发布版本 $VERSION，停止清理以避免误删。"
+            exit 1
+          fi
+          KEPT_TAGS="$(jq -r --argjson id "$KEEP_ID" 'select(.id == $id) | ((.metadata.container.tags // []) | join(", "))' "$RUNNER_TEMP/package-versions.ndjson" | head -n 1)"
+          echo "保留最新版本：id=$KEEP_ID（标签：${KEPT_TAGS:-$VERSION}）"
+
+          DELETED=0
+          FAILED=0
+          while IFS=$'\t' read -r ID TAGS; do
+            [[ -z "$ID" ]] && continue
+            [[ "$ID" == "$KEEP_ID" ]] && continue
+            if curl --retry 2 --retry-delay 1 --connect-timeout 10 --max-time 30 -fsSL \
+              -X DELETE \
+              -H "Accept: application/vnd.github+json" \
+              -H "Authorization: Bearer $GH_TOKEN" \
+              -H "X-GitHub-Api-Version: 2022-11-28" \
+              "$API/$ID" > /dev/null; then
+              DELETED=$((DELETED + 1))
+              echo "已删除旧版本：id=$ID（标签：${TAGS:-无}）"
+            else
+              FAILED=$((FAILED + 1))
+              echo "::warning::删除旧版本失败：id=$ID（标签：${TAGS:-无}）"
+            fi
+          done < <(jq -r --argjson keep "$KEEP_ID" 'select(.id != $keep) | [(.id | tostring), ((.metadata.container.tags // []) | join(","))] | @tsv' "$RUNNER_TEMP/package-versions.ndjson")
+
+          {
+            echo "deleted=$DELETED"
+            echo "failed=$FAILED"
+            echo "kept=$VERSION"
+          } >> "$GITHUB_OUTPUT"
+          if (( FAILED > 0 )); then
+            echo "::error::有 $FAILED 个旧镜像版本删除失败，请检查 packages: write 权限。"
+            exit 1
+          fi
+
       - name: 汇总 ARM64 镜像发布
         if: always()
         env:
           JOB_STATUS: ${{ job.status }}
           BUILD_OUTCOME: ${{ steps.build_image.outcome }}
+          CLEANUP_RESULT: ${{ steps.cleanup.outcome }}
+          CLEANUP_DELETED: ${{ steps.cleanup.outputs.deleted }}
+          CLEANUP_KEPT: ${{ steps.cleanup.outputs.kept }}
           VERSION: ${{ needs.prepare.outputs.version }}
         shell: bash
         run: |
@@ -320,8 +394,14 @@ jobs:
             echo "- **架构：** linux/arm64"
             echo "- **版本标签：** ${IMAGE_NAME}:${VERSION:-未知版本}"
             echo "- **latest 标签：** ${IMAGE_NAME}:latest"
-            if [[ "$JOB_STATUS" == "success" ]]; then
+            if [[ "${BUILD_OUTCOME}" == "success" ]]; then
               echo "- **发布结果：** 镜像已成功推送至 GHCR"
+              echo "- **保留版本：** ${CLEANUP_KEPT:-${VERSION:-未知版本}}"
+              if [[ "${CLEANUP_RESULT}" == "success" ]]; then
+                echo "- **旧版本清理：** 已删除 ${CLEANUP_DELETED:-0} 个旧版本，仅保留最新活动版本"
+              else
+                echo "- **旧版本清理：** 失败（${CLEANUP_RESULT:-未执行}）；请检查清理日志与 packages: write 权限"
+              fi
             else
               echo "- **发布结果：** 未成功发布（工作阶段状态：${JOB_STATUS}）"
               echo "- **构建步骤：** ${BUILD_OUTCOME:-未执行}"

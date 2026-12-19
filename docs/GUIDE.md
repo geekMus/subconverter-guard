@@ -99,7 +99,7 @@ docker compose logs subconverter-guard 2>&1 | grep "generated random admin passw
 - 订阅转换入口（公网，启用映射层时）：`http://<host>:27100/sub?target=clash&url=...`
 - 管理后台（内部，启用映射层时）：`http://127.0.0.1:27101/admin/`（默认仅本机可访问；首次登录使用日志中的随机初始密码，登录后在「设置 → 管理密码」修改）
 
-远程管理请使用 SSH 端口转发。镜像标签规则：仅在 `main` 分支发布；合并到 `main` 且改动涉及会进入镜像的构建输入时自动触发，也可在 Actions 页面选择 `main` 手动运行 `publish-image.yml`。发布工作流按 `Asia/Shanghai` 当天日期自动生成版本（`YYYY.MM.DD` 或同日修订 `YYYY.MM.DD.N`），经 GHCR 版本标签比较和检查/测试通过后发布 `<version>` 与 `latest` 标签，并通过 `APP_VERSION`、`APP_COMMIT`、`APP_BRANCH` 注入镜像内的 `/version` 与构建信息。首次发布后请确认 GHCR 包可见性为 Public（私有镜像需先 `docker login ghcr.io`）。发布与运维细节见 [operations.md](operations.md)。
+远程管理请使用 SSH 端口转发。镜像标签规则：仅在 `main` 分支发布；合并到 `main` 且改动涉及会进入镜像的构建输入时自动触发，也可在 Actions 页面选择 `main` 手动运行 `publish-image.yml`。发布工作流按 `Asia/Shanghai` 当天日期自动生成版本（`YYYY.MM.DD` 或同日修订 `YYYY.MM.DD.N`），经 GHCR 版本标签比较和检查/测试通过后发布 `<version>` 与 `latest` 标签，并通过 `APP_VERSION`、`APP_COMMIT`、`APP_BRANCH` 注入镜像内的 `/version` 与构建信息；发布成功后会自动清理 GHCR 中的旧镜像版本，仅保留最新活动版本。首次发布后请确认 GHCR 包可见性为 Public（私有镜像需先 `docker login ghcr.io`）。发布与运维细节见 [operations.md](operations.md)。
 
 不使用 Compose 时可直接运行。镜像已内置默认监听端口与数据目录；**推荐使用宿主机路径挂载（bind mount）持久化 `/data`，不要使用命名卷（volume）**：
 
