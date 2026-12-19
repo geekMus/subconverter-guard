@@ -1,8 +1,6 @@
 use std::collections::HashSet;
-use std::sync::OnceLock;
 
 use percent_encoding::percent_decode_str;
-use regex::Regex;
 use url::Url;
 
 use crate::models::SubscriptionUserInfo;
@@ -18,12 +16,31 @@ pub struct ParsedSubRequest {
     pub sub_ids: Vec<String>,
 }
 
-fn short_path_regex() -> &'static Regex {
-    static RE: OnceLock<Regex> = OnceLock::new();
-    RE.get_or_init(|| {
-        Regex::new(r"(?i)/(?:s|sub|subscribe|link|profile)/([A-Za-z0-9_-]{4,64})/?$")
-            .expect("valid static regex")
-    })
+const AUTO_ID_QUERY_KEYS: &[&str] = &[
+    "id",
+    "sub_id",
+    "subid",
+    "token",
+    "sub",
+    "key",
+    "subscribe",
+];
+
+fn extract_short_path_token(path: &str) -> Option<&str> {
+    let segments: Vec<&str> = path.split('/').filter(|segment| !segment.is_empty()).collect();
+    if segments.len() < 2 {
+        return None;
+    }
+    let last = *segments.last()?;
+    let parent = segments[segments.len() - 2].to_ascii_lowercase();
+    let valid_len = (4..=64).contains(&last.len());
+    let valid_chars = last
+        .chars()
+        .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-');
+    (matches!(parent.as_str(), "s" | "sub" | "subscribe" | "link" | "profile")
+        && valid_len
+        && valid_chars)
+        .then_some(last)
 }
 
 fn safe_decode(value: &str) -> String {
@@ -35,14 +52,6 @@ fn safe_decode(value: &str) -> String {
         }
     }
     current
-}
-
-pub fn compile_sub_id_regex(pattern: &str) -> Option<Regex> {
-    let trimmed = pattern.trim();
-    if trimmed.is_empty() {
-        return None;
-    }
-    Regex::new(trimmed).ok()
 }
 
 fn extract_hostname(raw_url: &str) -> Option<String> {
@@ -220,11 +229,7 @@ fn extract_auto_query_token(parsed: &Url) -> Option<String> {
     })
 }
 
-fn extract_ids_from_url(
-    raw_url: &str,
-    sub_id_params: &HashSet<String>,
-    custom_regex: Option<&Regex>,
-) -> Vec<String> {
+fn extract_ids_from_url(raw_url: &str) -> Vec<String> {
     let mut ids = Vec::new();
     let trimmed = raw_url.trim();
     if trimmed.is_empty() {
@@ -234,33 +239,21 @@ fn extract_ids_from_url(
     let parsed = Url::parse(trimmed).ok();
     if let Some(parsed) = &parsed {
         for (k, v) in parsed.query_pairs() {
-            if sub_id_params.contains(&k.to_lowercase()) {
+            let key = k.to_ascii_lowercase();
+            if AUTO_ID_QUERY_KEYS.contains(&key.as_str()) {
                 let val = v.trim();
                 if !val.is_empty() {
                     ids.push(val.to_string());
                 }
             }
         }
-        if let Some(cap) = short_path_regex().captures(parsed.path())
-            && let Some(m) = cap.get(1)
-        {
-            ids.push(m.as_str().to_string());
+        if let Some(token) = extract_short_path_token(parsed.path()) {
+            ids.push(token.to_string());
         }
     }
 
-    if let Some(re) = custom_regex
-        && let Some(caps) = re.captures(trimmed)
-        && let Some(m) = caps.get(1).or_else(|| caps.get(0))
-    {
-        let val = m.as_str().trim();
-        if !val.is_empty() {
-            ids.push(val.to_string());
-        }
-    }
-
-    // 配置参数、常见短链路径和自定义正则都没命中时，退回到通用令牌分析：
-    // 例如 https://cdn.heiying.xyz/heiying/<32位令牌>、任意前缀的 UUID/随机串路径，
-    // 或未列入参数名但值本身是长随机串的查询参数。
+    // 常见参数名与短链路径未命中时，自动分析路径或查询参数中的令牌，
+    // 例如 UUID、长十六进制串、长随机混合串，无需任何人工规则。
     if ids.is_empty()
         && let Some(parsed) = &parsed
         && let Some(id) =
@@ -433,19 +426,7 @@ pub fn classify_upstream_response(
     ResponseKind::Other
 }
 
-pub fn parse_subscription_request(
-    path: &str,
-    query_raw: &str,
-    sub_id_params_list: &[String],
-    sub_id_regex_str: &str,
-) -> ParsedSubRequest {
-    let sub_id_params: HashSet<String> = sub_id_params_list
-        .iter()
-        .map(|s| s.trim().to_lowercase())
-        .filter(|s| !s.is_empty())
-        .collect();
-    let custom_regex = compile_sub_id_regex(sub_id_regex_str);
-
+pub fn parse_subscription_request(path: &str, query_raw: &str) -> ParsedSubRequest {
     let mut target = String::new();
     let mut config_url = String::new();
     let mut sub_urls = Vec::new();
@@ -468,7 +449,7 @@ pub fn parse_subscription_request(
                     if let Some(host) = extract_hostname(part) {
                         push_unique(&mut sub_domains, &mut domain_seen, host);
                     }
-                    for id in extract_ids_from_url(part, &sub_id_params, custom_regex.as_ref()) {
+                    for id in extract_ids_from_url(part) {
                         push_unique(&mut sub_ids, &mut id_seen, id);
                     }
                 }
@@ -477,7 +458,7 @@ pub fn parse_subscription_request(
                 if path == "/getprofile" && lower_key == "name" && !val.is_empty() {
                     push_unique(&mut sub_ids, &mut id_seen, val.to_string());
                 }
-                if sub_id_params.contains(&lower_key) && !val.is_empty() {
+                if AUTO_ID_QUERY_KEYS.contains(&lower_key.as_str()) && !val.is_empty() {
                     push_unique(&mut sub_ids, &mut id_seen, val.to_string());
                 }
             }
@@ -561,13 +542,8 @@ mod tests {
 
     #[test]
     fn parses_multi_url_and_ids() {
-        let params = vec![
-            "id".to_string(),
-            "sub_id".to_string(),
-            "token".to_string(),
-        ];
         let query = "target=clash&url=https%3A%2F%2Fsub-a.example.com%2Fapi%2Fv1%2Fclient%2Fsubscribe%3Ftoken%3Dtok_alpha123%7Chttps%3A%2F%2Fsub-b.example.org%2Fs%2FmyShortId9&config=https%3A%2F%2Fcfg.example.net%2Frule.ini";
-        let parsed = parse_subscription_request("/sub", query, &params, "");
+        let parsed = parse_subscription_request("/sub", query);
 
         assert_eq!(parsed.target, "clash");
         assert_eq!(parsed.config_url, "https://cfg.example.net/rule.ini");
@@ -577,19 +553,16 @@ mod tests {
     }
 
     #[test]
-    fn parses_profile_and_custom_regex() {
-        let params = vec!["token".to_string()];
-        let p = parse_subscription_request("/getprofile", "name=vip_01&token=sec99", &params, "");
+    fn parses_profile_and_auto_ids() {
+        let p = parse_subscription_request("/getprofile", "name=vip_01&token=sec99");
         assert!(p.sub_ids.contains(&"vip_01".to_string()));
         assert!(p.sub_ids.contains(&"sec99".to_string()));
 
         let c = parse_subscription_request(
             "/sub",
-            "target=singbox&url=https%3A%2F%2Fnode.test%2Ffeed%2Fcustom-42",
-            &params,
-            r"/feed/([a-z0-9-]+)",
+            "target=singbox&url=https%3A%2F%2Fnode.test%2Ffeed%2FcustomToken42xAb",
         );
-        assert!(c.sub_ids.contains(&"custom-42".to_string()));
+        assert!(c.sub_ids.contains(&"customToken42xAb".to_string()));
     }
 
     #[test]
@@ -607,14 +580,10 @@ mod tests {
 
     #[test]
     fn parses_arbitrary_path_and_query_tokens() {
-        let params = vec!["token".to_string()];
-
         // 非预设前缀的 32 位十六进制路径令牌（例如 https://cdn.heiying.xyz/heiying/<令牌>）
         let p = parse_subscription_request(
             "/sub",
             "target=clash&url=https%3A%2F%2Fcdn.heiying.xyz%2Fheiying%2Ff400c54473c8beec7f01289f70307269",
-            &params,
-            "",
         );
         assert_eq!(p.sub_domains, vec!["cdn.heiying.xyz"]);
         assert_eq!(p.sub_ids, vec!["f400c54473c8beec7f01289f70307269"]);
@@ -623,8 +592,6 @@ mod tests {
         let trailing = parse_subscription_request(
             "/sub",
             "target=clash&url=https%3A%2F%2Fcdn.example.com%2Ftenant%2Ff400c54473c8beec7f01289f70307269%2Fclash",
-            &params,
-            "",
         );
         assert_eq!(trailing.sub_ids, vec!["f400c54473c8beec7f01289f70307269"]);
 
@@ -632,26 +599,20 @@ mod tests {
         let uuid = parse_subscription_request(
             "/sub",
             "target=clash&url=https%3A%2F%2Fsub.example.com%2Fu%2F550e8400-e29b-41d4-a716-446655440000",
-            &params,
-            "",
         );
         assert_eq!(uuid.sub_ids, vec!["550e8400-e29b-41d4-a716-446655440000"]);
 
-        // 未配置的参数名，但值是长随机串
+        // 自动识别的查询参数，值为长随机串
         let query = parse_subscription_request(
             "/sub",
             "target=clash&url=https%3A%2F%2Fapi.example.com%2Ffeed%3Fauth%3D9f86d081884c7d659a2feaa0c55ad015",
-            &params,
-            "",
         );
         assert_eq!(query.sub_ids, vec!["9f86d081884c7d659a2feaa0c55ad015"]);
 
-        // 顶层请求中未配置的参数名，值为长随机串
+        // 顶层请求中的长随机参数值
         let top_level = parse_subscription_request(
             "/sub",
             "target=clash&url=https%3A%2F%2Fapi.example.com%2Fapi%2Fv1%2Fclient%2Fsubscribe&auth=9f86d081884c7d659a2feaa0c55ad015",
-            &params,
-            "",
         );
         assert_eq!(top_level.sub_ids, vec!["9f86d081884c7d659a2feaa0c55ad015"]);
 
@@ -659,8 +620,6 @@ mod tests {
         let route = parse_subscription_request(
             "/sub",
             "target=clash&url=https%3A%2F%2Fapi.example.com%2Fapi%2Fv1%2Fclient%2Fsubscribe%3Fflag%3Dclash",
-            &params,
-            "",
         );
         assert!(route.sub_ids.is_empty(), "unexpected ids: {:?}", route.sub_ids);
     }

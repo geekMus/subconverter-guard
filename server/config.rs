@@ -141,11 +141,6 @@ impl ServerConfig {
                 auto_ban_duration_min: parse_i64("AUTO_BAN_DURATION_MIN", 60, 1, 60 * 24 * 365),
                 log_retention_days: parse_i64("LOG_RETENTION_DAYS", 30, 1, 3650),
                 log_max_rows: parse_i64("LOG_MAX_ROWS", 200_000, 1_000, 10_000_000),
-                sub_id_params: parse_list(
-                    "SUB_ID_PARAMS",
-                    &["id", "sub_id", "subid", "token", "sub", "key", "subscribe"],
-                ),
-                sub_id_regex: env_var("SUB_ID_REGEX").unwrap_or_default(),
                 sub_id_rate_limit_enabled: parse_bool("SUB_ID_RATE_LIMIT_ENABLED", false),
                 sub_id_rate_limit_max: parse_u64("SUB_ID_RATE_LIMIT_MAX", 120, 1, 100_000) as u32,
                 sub_id_rate_limit_window_sec: parse_u64("SUB_ID_RATE_LIMIT_WINDOW_SEC", 60, 1, 3600),
@@ -153,8 +148,6 @@ impl ServerConfig {
                 backup_interval_hours: parse_u64("BACKUP_INTERVAL_HOURS", 24, 1, 24 * 30),
                 backup_keep: parse_u64("BACKUP_KEEP", 7, 1, 100) as u32,
                 version_provider: env_var("VERSION_PROVIDER").unwrap_or_default(),
-                version_prefix: env_var("VERSION_PREFIX").unwrap_or_default(),
-                version_suffix: env_var("VERSION_SUFFIX").unwrap_or_default(),
             },
         }
     }

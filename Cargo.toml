@@ -18,7 +18,6 @@ ipnet = "2"
 mime_guess = "2"
 percent-encoding = "2"
 rand = "0.10"
-regex = "1"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "charset", "http2", "json"] }
 rusqlite = { version = "0.44", features = ["bundled"] }
 rust-embed = { version = "8", features = ["interpolate-folder-path"] }

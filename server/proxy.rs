@@ -136,6 +136,19 @@ struct LogDetails {
     cache_status: Option<String>,
 }
 
+/// 只有后端明确返回可识别的订阅配置时才确认订阅身份；其余响应不记录订阅 ID 与流量信息。
+fn confirmed_subscription_fields(
+    response_kind: Option<&str>,
+    parsed: &ParsedSubRequest,
+    userinfo: Option<SubscriptionUserInfo>,
+) -> (Vec<String>, Option<SubscriptionUserInfo>) {
+    if response_kind == Some("subscription") {
+        (parsed.sub_ids.clone(), userinfo)
+    } else {
+        (Vec::new(), None)
+    }
+}
+
 fn write_log(state: &AppState, meta: &RequestMeta<'_>, details: LogDetails) {
     let latency_ms = meta.start.elapsed().as_millis() as u64;
     let failover = details.attempts.len() > 1;
@@ -144,6 +157,11 @@ fn write_log(state: &AppState, meta: &RequestMeta<'_>, details: LogDetails) {
     } else {
         details.attempts.len() as i64
     };
+    let (sub_ids, userinfo) = confirmed_subscription_fields(
+        details.response_kind.as_deref(),
+        meta.parsed,
+        details.userinfo,
+    );
     if let Ok(log) = state.db.insert_log(NewRequestLog {
         ts: meta.ts,
         client_ip: meta.client_ip.to_string(),
@@ -155,7 +173,7 @@ fn write_log(state: &AppState, meta: &RequestMeta<'_>, details: LogDetails) {
         config_url: meta.parsed.config_url.clone(),
         sub_urls: meta.parsed.sub_urls.clone(),
         sub_domains: meta.parsed.sub_domains.clone(),
-        sub_ids: meta.parsed.sub_ids.clone(),
+        sub_ids,
         status_code: details.status_code,
         upstream_status: details.upstream_status,
         latency_ms,
@@ -165,7 +183,7 @@ fn write_log(state: &AppState, meta: &RequestMeta<'_>, details: LogDetails) {
         matched_rule_type: details.matched_rule_type,
         matched_rule_value: details.matched_rule_value,
         error_message: details.error_message,
-        userinfo: details.userinfo,
+        userinfo,
         response_kind: details.response_kind,
         backend_id: details.backend_id,
         backend_name: details.backend_name,
@@ -630,12 +648,7 @@ pub async fn handle_guarded_proxy(
         .to_string();
 
     let settings = state.get_settings();
-    let parsed = parse_subscription_request(
-        path,
-        query_raw,
-        &settings.sub_id_params,
-        &settings.sub_id_regex,
-    );
+    let parsed = parse_subscription_request(path, query_raw);
 
     let meta = RequestMeta {
         ts,
@@ -908,13 +921,7 @@ pub async fn run_convert_test(state: &AppState, body: ConvertTestBody) -> Conver
         }
         serializer.finish()
     };
-    let settings = state.get_settings();
-    let parsed = parse_subscription_request(
-        "/sub",
-        &query_raw,
-        &settings.sub_id_params,
-        &settings.sub_id_regex,
-    );
+    let parsed = parse_subscription_request("/sub", &query_raw);
     let ctx = SelectionContext {
         client_ip: "127.0.0.1".into(),
         sub_id: parsed.sub_ids.first().cloned(),
@@ -965,7 +972,36 @@ pub async fn execute_backend_action(
 
 #[cfg(test)]
 mod tests {
-    use super::build_upstream_url;
+    use super::{build_upstream_url, confirmed_subscription_fields};
+    use crate::models::SubscriptionUserInfo;
+    use crate::parser::parse_subscription_request;
+
+    #[test]
+    fn subscription_identity_requires_confirmed_subscription_response() {
+        let parsed = parse_subscription_request(
+            "/sub",
+            "target=clash&url=https%3A%2F%2Fairport.example.com%2Fsub%3Ftoken%3Dtok_alpha123",
+        );
+        let info = Some(SubscriptionUserInfo {
+            upload: Some(1),
+            download: Some(2),
+            total: Some(100),
+            expire: Some(1893456000),
+            raw: "upload=1; download=2; total=100; expire=1893456000".into(),
+        });
+
+        let (ids, userinfo) =
+            confirmed_subscription_fields(Some("subscription"), &parsed, info.clone());
+        assert_eq!(ids, vec!["tok_alpha123"]);
+        assert!(userinfo.is_some());
+
+        for response_kind in [Some("other"), None] {
+            let (ids, userinfo) =
+                confirmed_subscription_fields(response_kind, &parsed, info.clone());
+            assert!(ids.is_empty());
+            assert!(userinfo.is_none());
+        }
+    }
 
     #[test]
     fn upstream_url_injects_backend_token_and_replaces_client_token() {

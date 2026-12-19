@@ -104,7 +104,6 @@ export interface DashboardStats {
   topDomains: TopItem[];
   topSubIds: TopItem[];
   topIps: TopItem[];
-  topTargets: TopItem[];
 }
 
 export interface LogStorageStats {
@@ -128,8 +127,6 @@ export interface RuntimeSettings {
   autoBanDurationMin: number;
   logRetentionDays: number;
   logMaxRows: number;
-  subIdParams: string[];
-  subIdRegex: string;
   subIdRateLimitEnabled: boolean;
   subIdRateLimitMax: number;
   subIdRateLimitWindowSec: number;
@@ -137,8 +134,6 @@ export interface RuntimeSettings {
   backupIntervalHours: number;
   backupKeep: number;
   versionProvider: string;
-  versionPrefix: string;
-  versionSuffix: string;
 }
 
 export interface BackendStatus {
