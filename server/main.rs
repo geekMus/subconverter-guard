@@ -41,7 +41,7 @@ async fn main() {
 
     let state = AppState::new(config).expect("failed to initialize database and state");
     let backend_count = state.pool.backends().len();
-    let admin_password_configured = state.config.admin_password.is_some();
+    let generated_admin_password = state.generated_admin_password();
     let admin_is_dev_default = cfg!(debug_assertions)
         && state.config.admin_password.as_deref() == Some("pw")
         && std::env::var("ADMIN_PASSWORD")
@@ -66,23 +66,26 @@ async fn main() {
     } else {
         println!("[subconverter-guard] admin console listening on http://{admin_local}/admin/");
     }
-    if !admin_password_configured {
+    if let Some(generated_password) = &generated_admin_password {
         println!(
-            "[subconverter-guard] WARNING: ADMIN_PASSWORD is not set; admin login is locked until a password is configured"
+            "[subconverter-guard] ADMIN_PASSWORD is not set; generated random admin password: {generated_password}"
+        );
+        println!(
+            "[subconverter-guard] sign in at http://{admin_local}/admin/ and change it in Settings -> Admin password"
+        );
+    }
+    if admin_is_dev_default {
+        println!(
+            "[subconverter-guard] admin password: development default 'pw' (set ADMIN_PASSWORD to override)"
         );
     } else if admin_is_loopback {
         println!(
-            "[subconverter-guard] admin access: password login required (ADMIN_PASSWORD); listening on loopback port {}",
+            "[subconverter-guard] admin access: password login required; listening on loopback port {}",
             admin_local.port()
         );
-        if admin_is_dev_default {
-            println!(
-                "[subconverter-guard] admin password: development default 'pw' (set ADMIN_PASSWORD to override)"
-            );
-        }
     } else {
         println!(
-            "[subconverter-guard] admin access: password login required (ADMIN_PASSWORD); bound to {} — restrict port {} to trusted networks",
+            "[subconverter-guard] admin access: password login required; bound to {} — restrict port {} to trusted networks",
             admin_addr, admin_local.port()
         );
     }

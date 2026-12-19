@@ -16,7 +16,7 @@ use tokio_stream::StreamExt;
 
 use crate::alert::AlertEvent;
 use crate::app::AppState;
-use crate::auth::{SESSION_COOKIE, verify_secret};
+use crate::auth::SESSION_COOKIE;
 use crate::backup;
 use crate::db::{LogQueryFilter, now_ms};
 use crate::guard::validate_blacklist_pattern;
@@ -94,9 +94,8 @@ fn authenticated_expiry(headers: &HeaderMap, state: &AppState) -> Option<Option<
     {
         return Some(Some(expires_at));
     }
-    if let Some(expected) = state.config.admin_password.as_deref()
-        && let Some(token) = bearer_token(headers)
-        && verify_secret(token, expected)
+    if let Some(token) = bearer_token(headers)
+        && state.verify_admin_password(token)
     {
         return Some(None);
     }
@@ -169,12 +168,6 @@ pub async fn login(
         state.config.trust_proxy,
         &state.config.trusted_proxies,
     );
-    let Some(expected) = state.config.admin_password.as_deref() else {
-        return err_response(
-            StatusCode::SERVICE_UNAVAILABLE,
-            "管理后台未配置 ADMIN_PASSWORD，已禁止登录",
-        );
-    };
     if let Some(retry_after) = state.sessions.login_retry_after_secs(&ip) {
         audit(&state, Some(&headers), &ip, "login.blocked", "", "too many failures");
         let mut res = err_response(StatusCode::TOO_MANY_REQUESTS, "登录失败次数过多，请稍后再试");
@@ -183,7 +176,7 @@ pub async fn login(
         }
         return res;
     }
-    if !verify_secret(&body.password, expected) {
+    if !state.verify_admin_password(&body.password) {
         state.sessions.record_login_failure(&ip);
         audit(&state, Some(&headers), &ip, "login.failure", "", "");
         return err_response(StatusCode::UNAUTHORIZED, "密码错误");
@@ -226,6 +219,72 @@ pub async fn logout(State(state): State<AppState>, headers: HeaderMap) -> Respon
     )) {
         res.headers_mut().insert(header::SET_COOKIE, value);
     }
+    res
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChangePasswordBody {
+    current_password: String,
+    new_password: String,
+}
+
+pub async fn change_password(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(body): Json<ChangePasswordBody>,
+) -> Response {
+    if let Some(r) = require_auth(&headers, &state) {
+        return r;
+    }
+    let new_password = body.new_password;
+    let length = new_password.chars().count();
+    if length < 8 {
+        return err_response(StatusCode::BAD_REQUEST, "新密码至少需要 8 个字符");
+    }
+    if length > 128 {
+        return err_response(StatusCode::BAD_REQUEST, "新密码不能超过 128 个字符");
+    }
+    if body.current_password == new_password {
+        return err_response(StatusCode::BAD_REQUEST, "新密码不能与当前密码相同");
+    }
+    if !state.verify_admin_password(&body.current_password) {
+        audit(
+            &state,
+            Some(&headers),
+            "",
+            "password.change.failure",
+            "admin",
+            "current password mismatch",
+        );
+        return err_response(StatusCode::UNAUTHORIZED, "当前密码不正确");
+    }
+    if let Err(error) = state.update_admin_password(&new_password) {
+        return err_response(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            &format!("保存新密码失败：{error}"),
+        );
+    }
+    state.sessions.invalidate_all();
+    let (token, expires_at) = state.sessions.create_session(state.config.session_ttl_hours);
+    let max_age = state.config.session_ttl_hours.saturating_mul(3600);
+    let cookie = format!(
+        "{SESSION_COOKIE}={token}; Path=/; HttpOnly; SameSite=Strict; Max-Age={max_age}"
+    );
+    let mut res = Json(json!({ "ok": true, "expiresAt": expires_at })).into_response();
+    res.headers_mut()
+        .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    if let Ok(value) = HeaderValue::from_str(&cookie) {
+        res.headers_mut().insert(header::SET_COOKIE, value);
+    }
+    audit(
+        &state,
+        Some(&headers),
+        "",
+        "password.change",
+        "admin",
+        "admin password updated",
+    );
     res
 }
 

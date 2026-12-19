@@ -11,7 +11,8 @@ pub struct ServerConfig {
     /// Internal admin listener: serves /admin UI, /api/admin APIs and /metrics.
     pub admin_host: String,
     pub admin_port: u16,
-    /// Admin console password (env: ADMIN_PASSWORD). Login is locked when unset.
+    /// Optional initial admin console password (env: ADMIN_PASSWORD). When unset, AppState
+    /// uses the persisted DB hash, the debug default `pw`, or generates a random password.
     pub admin_password: Option<String>,
     /// Admin session lifetime in hours (env: SESSION_TTL_HOURS).
     pub session_ttl_hours: u64,

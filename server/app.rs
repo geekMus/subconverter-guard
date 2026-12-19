@@ -5,11 +5,11 @@ use std::time::Duration;
 
 use axum::body::{to_bytes, Body};
 use axum::extract::{ConnectInfo, State};
-use axum::http::{header, HeaderValue, Method, Request, StatusCode};
+use axum::http::{header, HeaderName, HeaderValue, Method, Request, StatusCode};
 use axum::middleware::map_response;
 use axum::response::{IntoResponse, Redirect, Response};
-use axum::routing::{get, patch, post};
-use axum::{Json, Router};
+use axum::routing::{get, patch, post, put};
+use axum::Router;
 use reqwest::Client;
 use serde_json::json;
 use tokio::sync::broadcast;
@@ -17,7 +17,7 @@ use tokio::sync::broadcast;
 use crate::admin;
 use crate::alert::AlertManager;
 use crate::assets::serve_admin_asset;
-use crate::auth::SessionStore;
+use crate::auth::{AdminCredential, SessionStore, generate_admin_password, hash_secret};
 use crate::backup;
 use crate::cache::ResponseCache;
 use crate::config::ServerConfig;
@@ -54,12 +54,26 @@ pub struct AppState {
     pub alerts: Option<Arc<AlertManager>>,
     pub metrics: Arc<Metrics>,
     pub sessions: Arc<SessionStore>,
+    admin_auth: Arc<RwLock<AdminCredential>>,
+    generated_admin_password: Option<String>,
     settings: Arc<RwLock<RuntimeSettings>>,
 }
 
 impl AppState {
     pub fn new(config: ServerConfig) -> rusqlite::Result<Self> {
         let db = Arc::new(GuardDatabase::open(&config.db_path)?);
+        let (admin_auth, generated_admin_password) =
+            if let Some(hash) = db.load_admin_password_hash() {
+                (AdminCredential::Hashed(hash), None)
+            } else if let Some(plain) = config.admin_password.clone() {
+                (AdminCredential::Plain(plain), None)
+            } else {
+                let generated = generate_admin_password();
+                (
+                    AdminCredential::Plain(generated.clone()),
+                    Some(generated),
+                )
+            };
         let initial_settings = db.load_settings(&config.default_settings);
         let guard = Arc::new(GuardEngine::new(db.clone()));
         let http = Client::builder()
@@ -111,6 +125,8 @@ impl AppState {
             alerts,
             metrics: Arc::new(Metrics::default()),
             sessions: Arc::new(SessionStore::new()),
+            admin_auth: Arc::new(RwLock::new(admin_auth)),
+            generated_admin_password,
             settings: Arc::new(RwLock::new(initial_settings)),
         })
     }
@@ -123,6 +139,30 @@ impl AppState {
         if let Ok(mut guard) = self.settings.write() {
             *guard = next;
         }
+    }
+
+    pub fn verify_admin_password(&self, candidate: &str) -> bool {
+        self.admin_auth
+            .read()
+            .map(|credential| credential.verify(candidate))
+            .unwrap_or(false)
+    }
+
+    pub fn generated_admin_password(&self) -> Option<String> {
+        self.generated_admin_password.clone()
+    }
+
+    pub fn update_admin_password(&self, new_password: &str) -> Result<(), String> {
+        let hash = hash_secret(new_password);
+        self.db
+            .save_admin_password_hash(&hash)
+            .map_err(|error| error.to_string())?;
+        let mut credential = self
+            .admin_auth
+            .write()
+            .map_err(|_| "admin auth lock poisoned".to_string())?;
+        *credential = AdminCredential::Hashed(hash);
+        Ok(())
     }
 
     pub fn spawn_cleanup_task(&self) -> tokio::task::JoinHandle<()> {
@@ -177,8 +217,16 @@ pub async fn probe_all_backends(state: &AppState) {
     }
 }
 
-async fn healthz() -> impl IntoResponse {
-    Json(json!({ "ok": true }))
+async fn healthz() -> Response {
+    let mut info = build_version_info();
+    if let Some(obj) = info.as_object_mut() {
+        obj.insert("ok".to_string(), json!(true));
+    }
+    let body = format!(
+        "{}\n",
+        serde_json::to_string(&info).unwrap_or_else(|_| "{\"ok\":true}".into())
+    );
+    body_response(StatusCode::OK, "application/json; charset=utf-8", body, false, "no-store")
 }
 
 /// 302 redirect used in dev when DEV_FRONTEND_URL points at the Vite dev server.
@@ -230,9 +278,40 @@ fn render_public_version(provider: &str, prefix: &str, suffix: &str) -> String {
     }
 }
 
-/// Public project info page served on GET / of the public listener (never exposes the admin surface).
-const PUBLIC_INFO_HTML: &str = r#"<!doctype html>
-<html lang="zh-CN">
+/// Shared public project metadata, also exposed by /version.json, /humans.txt and response headers.
+const PUBLIC_DESCRIPTION: &str = "部署在 subconverter 前面的监控网关，提供请求日志、黑名单和多个后端节点管理。";
+const PUBLIC_REPOSITORY: &str = "https://github.com/geekMus/subconverter-guard";
+const PUBLIC_DOCS: &str = "https://github.com/geekMus/subconverter-guard/blob/main/docs/GUIDE.md";
+const PUBLIC_RELEASES: &str = "https://github.com/geekMus/subconverter-guard/releases";
+const PUBLIC_ISSUES: &str = "https://github.com/geekMus/subconverter-guard/issues";
+const PUBLIC_COPYRIGHT: &str = "Copyright (c) 2026 geekMus";
+
+/// Public homepage content: one quiet stage with the public entry and essential endpoints.
+const PUBLIC_HOME_BODY: &str = r##"<main class="stage">
+  <div class="core">
+    <h1 class="anim">一条更稳的订阅转换入口</h1>
+    <p class="lede anim d1"><span class="lede-seg">部署在 subconverter 前面的监控网关，</span><span class="lede-seg">提供请求日志、黑名单和多个后端节点管理。</span></p>
+    <div class="entry anim d2">
+      <div class="entry-head"><span>公开转换入口</span><span class="entry-hint">原版 subconverter 参数直接拼在地址后</span></div>
+      <div class="bar" data-ui>
+        <code id="entry-url" class="entry-url" aria-label="公开转换入口地址">/sub</code>
+        <button id="copy" type="button" aria-live="polite">复制地址</button>
+      </div>
+    </div>
+    <div class="quick anim d3">
+      <span class="lbl">查看</span>
+      <a href="/version" target="_blank" rel="noopener noreferrer">/version</a>
+      <a href="/version.json" target="_blank" rel="noopener noreferrer">/version.json</a>
+      <a href="/healthz" target="_blank" rel="noopener noreferrer">/healthz</a>
+      <a href="/humans.txt" target="_blank" rel="noopener noreferrer">/humans.txt</a>
+    </div>
+  </div>
+</main>"##;
+
+/// Shared shell for every browser-facing public page (home and error pages).
+/// All styling, icons and scripts are inline: zero external assets, zero CDN requests.
+const PUBLIC_PAGE_TEMPLATE: &str = r##"<!doctype html>
+<html lang="zh-CN" data-theme="auto">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -241,23 +320,33 @@ const PUBLIC_INFO_HTML: &str = r#"<!doctype html>
     Copyright (c) 2026 geekMus
     源码仓库: https://github.com/geekMus/subconverter-guard
   -->
-  <meta name="description" content="部署在 subconverter 前面的监控网关，提供请求日志、黑名单和多个后端节点管理。" />
+  <meta name="color-scheme" content="light dark" />
+  <meta name="robots" content="__ROBOTS__" />
+  <meta name="description" content="__DESCRIPTION__" />
   <meta name="author" content="geekMus" />
   <meta name="copyright" content="Copyright (c) 2026 geekMus" />
   <meta name="source" content="https://github.com/geekMus/subconverter-guard" />
-  <meta name="version" content="__VERSION__" />
-  <meta name="build-commit" content="__COMMIT__" />
-  <meta name="build-time" content="__BUILD_TIME__" />
   <meta name="generator" content="subconverter-guard" />
+  <meta name="version" content="__VERSION__" />
+  <meta name="release" content="__RELEASE__" />
+  <meta name="build-commit" content="__COMMIT__" />
+  <meta name="build-branch" content="__BRANCH__" />
+  <meta name="build-time" content="__BUILD_TIME__" />
+  <meta name="page-type" content="__PAGE_TYPE__" />
+  <meta name="http-status" content="__STATUS__" />
+  <meta name="theme-color" media="(prefers-color-scheme: light)" content="#f4f6fa" />
+  <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0b1016" />
   <link rel="author" href="/humans.txt" type="text/plain" />
-  <title>Subconverter Guard</title>
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%230961e8'/%3E%3Cpath d='M16 6l8 3v6c0 5-3.4 8.6-8 10-4.6-1.4-8-5-8-10V9l8-3z' fill='none' stroke='%23fff' stroke-width='2.2' stroke-linejoin='round'/%3E%3Cpath d='M12.5 15.5l2.5 2.5 4.5-5' fill='none' stroke='%23fff' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E" />
+  <link rel="alternate" type="application/json" href="/version.json" title="版本信息 JSON" />
+  <title>__PAGE_TITLE__</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230961e8'/%3E%3Cpath d='M16 5.5 25.5 9v6.5c0 5-3.4 8.8-9.5 10.8-6.1-2-9.5-5.8-9.5-10.8V9L16 5.5z' fill='none' stroke='%23fff' stroke-width='1.8' stroke-linejoin='round'/%3E%3Cpath d='M11.7 16.4h3.2l1.5-3.4 2.4 6.8 1.2-3.4h2.3' fill='none' stroke='%23fff' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E" />
   <script type="application/ld+json">
     {
       "@context": "https://schema.org",
       "@type": "SoftwareApplication",
       "name": "subconverter-guard",
-      "description": "部署在 subconverter 前面的监控网关，提供请求日志、黑名单和多个后端节点管理。",
+      "alternateName": "Subconverter Guard",
+      "description": "__DESCRIPTION__",
       "applicationCategory": "WebApplication",
       "codeRepository": "https://github.com/geekMus/subconverter-guard",
       "softwareVersion": "__VERSION__",
@@ -266,64 +355,342 @@ const PUBLIC_INFO_HTML: &str = r#"<!doctype html>
     }
   </script>
   <script type="application/json" id="app-version-info">__VERSION_INFO_JSON__</script>
+  <script>
+    (function () {
+      var root = document.documentElement;
+      var t = "auto";
+      try { var s = localStorage.getItem("scg.theme"); if (s === "light" || s === "dark") t = s; } catch (e) {}
+      root.setAttribute("data-theme", t);
+    })();
+  </script>
   <style>
+    *, *::before, *::after { box-sizing: border-box; }
     :root {
-      color-scheme: light dark;
-      --bg: #f5f8fc;
-      --card: #ffffff;
-      --ink: #111827;
-      --muted: #6b7280;
-      --line: #e5e7eb;
-      --brand: #0961e8;
+      color-scheme: light;
+      --bg: #f4f6fa;
+      --surface: #edf1f7;
+      --surface-2: #dde4ed;
+      --field: #ffffff;
+      --ink: #0f1722;
+      --muted: #5b6b7e;
+      --accent: #0961e8;
+      --accent-ink: #ffffff;
+      --ok: #15803d;
+      --line: var(--surface-2);
+      --grid-minor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32'%3E%3Cpath d='M32 0H0V32' fill='none' stroke='%230f1722' stroke-opacity='.045' stroke-width='1'/%3E%3C/svg%3E");
+      --grid-major: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='128' height='128'%3E%3Cpath d='M128 0H0V128' fill='none' stroke='%230f1722' stroke-opacity='.065' stroke-width='1'/%3E%3C/svg%3E");
     }
     @media (prefers-color-scheme: dark) {
-      :root { --bg: #0b0c0f; --card: #181818; --ink: #f3f4f6; --muted: #9ca3af; --line: #2a2a2a; --brand: #36b9ff; }
+      :root:not([data-theme="light"]) {
+        color-scheme: dark;
+        --bg: #0b1016;
+        --surface: #121a24;
+        --surface-2: #1e2a38;
+        --field: #0c131c;
+        --ink: #e7eef7;
+        --muted: #93a3b6;
+        --accent: #36b9ff;
+        --accent-ink: #041521;
+        --ok: #55c295;
+        --grid-minor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32'%3E%3Cpath d='M32 0H0V32' fill='none' stroke='%23e7eef7' stroke-opacity='.04' stroke-width='1'/%3E%3C/svg%3E");
+        --grid-major: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='128' height='128'%3E%3Cpath d='M128 0H0V128' fill='none' stroke='%23e7eef7' stroke-opacity='.06' stroke-width='1'/%3E%3C/svg%3E");
+      }
     }
-    * { box-sizing: border-box; }
+    :root[data-theme="dark"] {
+      color-scheme: dark;
+      --bg: #0b1016;
+      --surface: #121a24;
+      --surface-2: #1e2a38;
+      --field: #0c131c;
+      --ink: #e7eef7;
+      --muted: #93a3b6;
+      --accent: #36b9ff;
+      --accent-ink: #041521;
+      --ok: #55c295;
+      --grid-minor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32'%3E%3Cpath d='M32 0H0V32' fill='none' stroke='%23e7eef7' stroke-opacity='.04' stroke-width='1'/%3E%3C/svg%3E");
+      --grid-major: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='128' height='128'%3E%3Cpath d='M128 0H0V128' fill='none' stroke='%23e7eef7' stroke-opacity='.06' stroke-width='1'/%3E%3C/svg%3E");
+    }
+    :root[data-theme="light"] { color-scheme: light; }
+    html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
     body {
       margin: 0;
-      min-height: 100vh;
-      display: grid;
-      place-items: center;
-      padding: 24px 16px;
+      min-height: 100svh;
       background: var(--bg);
       color: var(--ink);
-      font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+      font: 400 16px/1.65 -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+      -webkit-font-smoothing: antialiased;
+      text-rendering: optimizeLegibility;
     }
-    main { width: min(560px, 100%); }
-    .card { padding: 26px; border: 1px solid var(--line); border-radius: 20px; background: var(--card); box-shadow: 0 12px 32px -22px rgba(0, 0, 0, 0.35); }
-    .brand { display: flex; align-items: center; gap: 10px; }
-    .mark { width: 32px; height: 32px; border-radius: 10px; background: var(--brand); color: #fff; display: grid; place-items: center; font-size: 12px; font-weight: 700; }
-    h1 { margin: 0; font-size: 1.1rem; letter-spacing: -0.02em; }
-    .version { margin-left: auto; padding: 2px 8px; border: 1px solid var(--line); border-radius: 8px; color: var(--muted); font: 11px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space: nowrap; }
-    .desc { margin: 18px 0 0; color: var(--muted); font-size: 14px; line-height: 1.7; }
-    .links { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 22px; }
-    .links a { padding: 7px 12px; border: 1px solid var(--line); border-radius: 999px; color: var(--ink); text-decoration: none; font-size: 13px; transition: color 0.18s ease, border-color 0.18s ease; }
-    .links a:hover { border-color: var(--brand); color: var(--brand); }
-    footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px; margin-top: 16px; padding: 0 4px; color: var(--muted); font-size: 11px; }
+    body::before {
+      content: "";
+      position: fixed;
+      inset: 0;
+      z-index: 0;
+      pointer-events: none;
+      background-image: var(--grid-minor), var(--grid-major);
+      background-size: 32px 32px, 128px 128px;
+      background-position: 0 0, 0 0;
+    }
+    .shell {
+      position: relative;
+      z-index: 1;
+      min-height: 100svh;
+      max-width: 1120px;
+      margin: 0 auto;
+      padding: clamp(16px, 3vw, 28px) clamp(18px, 4vw, 44px) clamp(14px, 2.4vw, 22px);
+      display: flex;
+      flex-direction: column;
+    }
+    .top { display: flex; align-items: center; gap: 10px; flex: 0 0 auto; }
+    .home { display: inline-flex; align-items: center; gap: 10px; flex: 0 0 auto; color: inherit; text-decoration: none; padding: 2px 6px; margin: -2px -6px; }
+    .home:hover .brand { color: var(--accent); }
+    .mark { width: 28px; height: 28px; flex: 0 0 auto; color: var(--accent); }
+    .mark svg { width: 100%; height: 100%; display: block; }
+    .brand { font-size: 15px; font-weight: 680; letter-spacing: -.014em; color: var(--ink); transition: color .18s ease; }
+    .top-sp { flex: 1 1 auto; }
+    .gh {
+      flex: 0 0 auto;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 40px;
+      height: 40px;
+      color: var(--muted);
+      text-decoration: none;
+      box-shadow: inset 0 0 0 1px var(--line);
+      transition: color .18s ease, box-shadow .18s ease;
+    }
+    .gh svg { width: 17px; height: 17px; display: block; fill: currentColor; }
+    .gh:hover { color: var(--ink); box-shadow: inset 0 0 0 1px var(--muted); }
+    #theme {
+      flex: 0 0 auto;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      height: 40px;
+      min-width: 40px;
+      padding: 0 10px;
+      color: var(--muted);
+      background: transparent;
+      border: 0;
+      border-radius: 0;
+      cursor: pointer;
+      font: inherit;
+      font-size: 13px;
+      box-shadow: inset 0 0 0 1px var(--line);
+      transition: color .18s ease, box-shadow .18s ease;
+    }
+    #theme:hover { color: var(--ink); box-shadow: inset 0 0 0 1px var(--muted); }
+    .ti { display: none; line-height: 0; }
+    .tl { display: none; }
+    :root[data-theme="auto"] .ti-auto, :root[data-theme="auto"] .tl-auto { display: inline-flex; }
+    :root[data-theme="light"] .ti-light, :root[data-theme="light"] .tl-light { display: inline-flex; }
+    :root[data-theme="dark"] .ti-dark, :root[data-theme="dark"] .tl-dark { display: inline-flex; }
+    .stage {
+      flex: 1 1 auto;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: clamp(26px, 6vh, 64px) 0;
+      text-align: center;
+    }
+    .core { width: 100%; max-width: 720px; }
+    h1 {
+      margin: 0 0 14px;
+      font-size: clamp(27px, 4.2vw, 44px);
+      line-height: 1.16;
+      letter-spacing: -.035em;
+      font-weight: 680;
+      text-wrap: balance;
+    }
+    .lede {
+      margin: 0 auto 28px;
+      max-width: 42em;
+      color: var(--muted);
+      font-size: clamp(15px, 1.5vw, 16.5px);
+      line-height: 1.72;
+    }
+    .lede-seg { display: inline; }
+    .entry { width: 100%; text-align: left; }
+    .entry-head {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 12px;
+      margin: 0 2px 8px;
+      color: var(--muted);
+      font-size: 12.5px;
+    }
+    .entry-hint { text-align: right; }
+    .bar {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      width: 100%;
+      padding: 6px;
+      background: var(--field);
+      box-shadow: inset 0 0 0 1px var(--line);
+      transition: box-shadow .2s ease;
+    }
+    .bar:hover { box-shadow: inset 0 0 0 1px var(--muted); }
+    .bar:focus-within { box-shadow: inset 0 0 0 2px var(--accent); }
+    .entry-url {
+      flex: 1 1 auto;
+      min-width: 0;
+      height: 46px;
+      display: flex;
+      align-items: center;
+      padding: 0 12px;
+      color: var(--ink);
+      font: 500 15px/1 ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      user-select: all;
+      cursor: text;
+    }
+    #copy {
+      flex: 0 0 auto;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      height: 46px;
+      padding: 0 20px;
+      color: var(--accent-ink);
+      background: var(--accent);
+      border: 0;
+      border-radius: 0;
+      cursor: pointer;
+      font: inherit;
+      font-size: 14.5px;
+      font-weight: 620;
+      letter-spacing: .004em;
+      transition: filter .18s ease, transform .18s ease;
+    }
+    #copy:hover { filter: brightness(1.06); }
+    #copy:active { transform: translateY(1px); }
+    #copy.done { filter: saturate(.85); }
+    .quick {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: center;
+      gap: 4px 16px;
+      margin-top: 16px;
+    }
+    .quick .lbl { color: var(--muted); font-size: 13px; }
+    .quick a {
+      display: inline-flex;
+      align-items: center;
+      height: 32px;
+      color: var(--ink);
+      font-size: 13px;
+      text-decoration: underline;
+      text-decoration-color: var(--line);
+      text-underline-offset: 4px;
+      transition: color .18s ease, text-decoration-color .18s ease;
+    }
+    .quick a:hover { color: var(--accent); text-decoration-color: var(--accent); }
+    .err-code {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      margin-bottom: 16px;
+      padding: 5px 10px;
+      color: var(--accent);
+      background: var(--surface);
+      box-shadow: inset 0 0 0 1px var(--line);
+      font: 600 13px/1.2 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      letter-spacing: .12em;
+    }
+    .error-core { max-width: 720px; }
+    .back-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      height: 42px;
+      padding: 0 18px;
+      color: var(--accent-ink);
+      background: var(--accent);
+      font-size: 14px;
+      font-weight: 620;
+      text-decoration: none;
+      transition: filter .18s ease;
+    }
+    .back-btn:hover { filter: brightness(1.06); text-decoration: none; color: var(--accent-ink); }
+    .foot { flex: 0 0 auto; margin-top: auto; color: var(--muted); font-size: 12.5px; }
+    .foot-row { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px 18px; }
+    .foot-links { display: flex; flex-wrap: wrap; gap: 4px 16px; }
+    .foot a { color: var(--muted); text-decoration: underline; text-decoration-color: var(--line); text-underline-offset: 3px; transition: color .18s ease; }
+    .foot a:hover { color: var(--accent); }
+    .ver { font: 500 12px/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; color: var(--muted); white-space: nowrap; }
+    .foot-meta { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); font-size: 12px; line-height: 1.5; }
+    .foot-meta .build { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; overflow-wrap: anywhere; }
+    a:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+    ::selection { background: var(--accent); color: var(--accent-ink); }
+    @media (prefers-reduced-motion: no-preference) {
+      .anim { animation: rise .52s cubic-bezier(.2, .7, .2, 1) both; }
+      .anim.d1 { animation-delay: .05s; }
+      .anim.d2 { animation-delay: .11s; }
+      .anim.d3 { animation-delay: .17s; }
+      @keyframes rise { from { opacity: 0; transform: translateY(9px); } to { opacity: 1; transform: none; } }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      * { animation: none !important; transition: none !important; }
+    }
+    @media (max-width: 640px) {
+      h1 { font-size: clamp(24px, 7vw, 32px); margin-bottom: 12px; }
+      .lede { font-size: 15px; margin-bottom: 22px; }
+      .lede-seg { display: block; }
+      .entry-hint { display: none; }
+      .bar { flex-wrap: wrap; }
+      .entry-url { flex: 1 1 100%; height: 48px; font-size: 14px; }
+      #copy { flex: 1 1 100%; height: 48px; margin-top: 6px; }
+      .quick { gap: 6px 12px; }
+      .foot-row { flex-direction: column; align-items: flex-start; }
+    }
+    @media (max-width: 480px) {
+      .tl { display: none !important; }
+      #theme { padding: 0; width: 40px; }
+    }
   </style>
 </head>
-<body data-app="subconverter-guard" data-source="https://github.com/geekMus/subconverter-guard" data-description="部署在 subconverter 前面的监控网关，提供请求日志、黑名单和多个后端节点管理。" data-copyright="Copyright (c) 2026 geekMus" data-version="__VERSION__" data-commit="__COMMIT__" data-build-time="__BUILD_TIME__" data-release="__RELEASE__">
-<main>
-  <section class="card">
-    <div class="brand">
-      <span class="mark" aria-hidden="true">SG</span>
-      <h1>Subconverter Guard</h1>
-      <span class="version">__VERSION_LABEL__</span>
+<body data-app="subconverter-guard" data-page="__PAGE_TYPE__" data-status="__STATUS__" data-source="https://github.com/geekMus/subconverter-guard" data-description="__DESCRIPTION__" data-copyright="Copyright (c) 2026 geekMus" data-version="__VERSION__" data-commit="__COMMIT__" data-branch="__BRANCH__" data-build-time="__BUILD_TIME__" data-release="__RELEASE__">
+<div class="shell">
+  <header class="top">
+    <a class="home" href="/" title="回到首页" aria-label="Subconverter Guard 首页">
+      <span class="mark" aria-hidden="true"><svg viewBox="0 0 32 32" fill="none"><path d="M16 3.5 27 7.4v8.3c0 6.5-4.4 11.5-11 13.8C9.4 27.2 5 22.2 5 15.7V7.4L16 3.5Z" stroke="currentColor" stroke-width="2.1" stroke-linejoin="round"/><path d="M10.5 16.2h4l1.9-4.3 3 8.6 1.5-4.3h2.6" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+      <span class="brand">Subconverter Guard</span>
+    </a>
+    <span class="top-sp"></span>
+    <a class="gh" href="https://github.com/geekMus/subconverter-guard" target="_blank" rel="noopener noreferrer" aria-label="打开项目仓库" title="项目仓库"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.012 8.012 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg></a>
+    <button id="theme" type="button" aria-label="切换主题（跟随系统 / 亮色 / 暗色）" title="切换主题">
+      <span class="ti ti-auto" aria-hidden="true"><svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="1.5" y="2.5" width="13" height="9" rx="1"/><path d="M5.5 13.5h5M8 11.5v2" stroke-linecap="round"/></svg></span>
+      <span class="ti ti-light" aria-hidden="true"><svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="8" cy="8" r="3"/><path d="M8 1v1.5M8 13.5V15M1 8h1.5M13.5 8H15M2.9 2.9l1.1 1.1M12 12l1.1 1.1M13.1 2.9L12 4M4 12l-1.1 1.1" stroke-linecap="round"/></svg></span>
+      <span class="ti ti-dark" aria-hidden="true"><svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M13 9.8A5.6 5.6 0 0 1 6.2 3a5.6 5.6 0 1 0 6.8 6.8Z" stroke-linejoin="round"/></svg></span>
+      <span class="tl tl-auto">跟随系统</span><span class="tl tl-light">亮色</span><span class="tl tl-dark">暗色</span>
+    </button>
+  </header>
+  __PAGE_BODY__
+  <footer class="foot">
+    <div class="foot-row">
+      <nav class="foot-links" aria-label="项目链接">
+        <a href="https://github.com/geekMus/subconverter-guard" target="_blank" rel="noopener noreferrer">GitHub 仓库</a>
+        <a href="https://github.com/geekMus/subconverter-guard/blob/main/docs/GUIDE.md" target="_blank" rel="noopener noreferrer">使用文档</a>
+        <a href="https://github.com/geekMus/subconverter-guard/releases" target="_blank" rel="noopener noreferrer">更新记录</a>
+        <a href="https://github.com/geekMus/subconverter-guard/issues" target="_blank" rel="noopener noreferrer">问题反馈</a>
+      </nav>
+      <span class="ver" title="当前版本">__VERSION_LABEL__</span>
     </div>
-    <p class="desc">部署在 subconverter 前面的监控网关，提供请求日志、黑名单和多个后端节点管理。</p>
-    <nav class="links" aria-label="项目链接">
-      <a href="https://github.com/geekMus/subconverter-guard" target="_blank" rel="noopener noreferrer">GitHub 仓库</a>
-      <a href="https://github.com/geekMus/subconverter-guard/blob/main/docs/GUIDE.md" target="_blank" rel="noopener noreferrer">使用文档</a>
-      <a href="https://github.com/geekMus/subconverter-guard/releases" target="_blank" rel="noopener noreferrer">更新记录</a>
-      <a href="https://github.com/geekMus/subconverter-guard/issues" target="_blank" rel="noopener noreferrer">问题反馈</a>
-    </nav>
-  </section>
-  <footer>
-    <span>© 2026 geekMus</span>
-    <span>Copyright (c) 2026 geekMus</span>
+    <div class="foot-row foot-meta">
+      <span>Copyright (c) 2026 geekMus</span>
+      <span class="build">commit __COMMIT__ · __BRANCH__ · __BUILD_TIME__</span>
+    </div>
   </footer>
-</main>
+</div>
 <script>
   (function () {
     var info = {};
@@ -337,21 +704,132 @@ const PUBLIC_INFO_HTML: &str = r#"<!doctype html>
       configurable: false,
       enumerable: false
     });
+    var page = {
+      type: document.body.getAttribute("data-page") || "home",
+      status: Number(document.body.getAttribute("data-status") || "0")
+    };
+    Object.defineProperty(window, "__SUBCONVERTER_GUARD_PAGE__", {
+      value: Object.freeze(page),
+      writable: false,
+      configurable: false,
+      enumerable: false
+    });
     var badge = "background:#0961e8;color:#fff;font-weight:600;padding:2px 6px;border-radius:4px";
     var plain = "color:#6b7280";
     var label = "color:#9ca3af";
     var value = "color:#0961e8;text-decoration:underline";
     var versionLabel = info.version && info.version.charAt(0) === "v" ? info.version : "v" + (info.version || "__VERSION__");
-    var commitSuffix = info.commit && info.commit !== "dev" ? " (" + info.commit + ")" : "";
-    console.log("%cSubconverter Guard%c " + versionLabel + commitSuffix + " · Copyright (c) 2026 geekMus · 部署在 subconverter 前面的监控网关", badge, plain);
-    console.log("%c源码仓库%c https://github.com/geekMus/subconverter-guard · 文档 https://github.com/geekMus/subconverter-guard/blob/main/docs/GUIDE.md", label, value);
-    console.log("%c版本信息%c /version.json · meta[name=version|build-commit|build-time] · #app-version-info · humans.txt", label, value);
-    console.log("%c控制台输入 __SUBCONVERTER_GUARD_ATTRIBUTION__ 查看结构化项目信息。", label);
+    var commit = info.commit || "dev";
+    var branch = info.branch || "dev";
+    var release = info.release ? "release" : "development";
+    console.log("%cSubconverter Guard%c " + versionLabel + " (" + commit + ") · " + release + " · " + (info.copyright || "Copyright (c) 2026 geekMus"), badge, plain);
+    console.log("%c说明%c " + (info.description || "") + " · 源码 " + (info.repository || ""), label, value);
+    console.log("%c链接%c 文档 " + (info.docs || "") + " · 更新 " + (info.releases || "") + " · 反馈 " + (info.issues || ""), label, value);
+    console.log("%c构建%c branch " + branch + " · " + (info.buildTime || "unknown") + " · 页面 " + page.type + " · HTTP " + page.status, label, plain);
+    console.log("%c版本接口%c /version · /version.json · /humans.txt · 控制台输入 __SUBCONVERTER_GUARD_ATTRIBUTION__ 查看结构化项目信息。", label, value);
+    var root = document.documentElement;
+    var btn = document.getElementById("theme");
+    if (btn) {
+      var K = "scg.theme";
+      function cur() {
+        var t = root.getAttribute("data-theme");
+        return (t === "light" || t === "dark") ? t : "auto";
+      }
+      btn.addEventListener("click", function () {
+        var next = { auto: "light", light: "dark", dark: "auto" }[cur()];
+        root.setAttribute("data-theme", next);
+        try { localStorage.setItem(K, next); } catch (e) {}
+      });
+    }
+    var entry = document.getElementById("entry-url");
+    var copy = document.getElementById("copy");
+    if (entry) {
+      var base = location.origin + "/sub";
+      entry.textContent = base;
+      if (copy) {
+        var timer = null;
+        function done() {
+          copy.textContent = "已复制";
+          copy.classList.add("done");
+          if (timer) clearTimeout(timer);
+          timer = setTimeout(function () {
+            copy.textContent = "复制地址";
+            copy.classList.remove("done");
+          }, 1600);
+        }
+        copy.addEventListener("click", function () {
+          var text = entry.textContent || base;
+          function fallback() {
+            try {
+              var ta = document.createElement("textarea");
+              ta.value = text;
+              ta.setAttribute("readonly", "");
+              ta.style.position = "fixed";
+              ta.style.top = "-1000px";
+              ta.style.opacity = "0";
+              document.body.appendChild(ta);
+              ta.select();
+              var ok = document.execCommand("copy");
+              document.body.removeChild(ta);
+              if (ok) {
+                done();
+                return;
+              }
+            } catch (e) {}
+            try {
+              var range = document.createRange();
+              range.selectNodeContents(entry);
+              var sel = window.getSelection();
+              sel.removeAllRanges();
+              sel.addRange(range);
+            } catch (e) {}
+            copy.textContent = "请手动复制";
+            copy.classList.add("done");
+            if (timer) clearTimeout(timer);
+            timer = setTimeout(function () {
+              copy.textContent = "复制地址";
+              copy.classList.remove("done");
+            }, 2000);
+          }
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(text).then(done).catch(fallback);
+          } else {
+            fallback();
+          }
+        });
+      }
+    }
   })();
 </script>
 </body>
 </html>
-"#;
+"##;
+
+fn public_version_label(version: &str) -> String {
+    if version.starts_with('v') {
+        version.to_string()
+    } else {
+        format!("v{version}")
+    }
+}
+
+fn body_response(
+    status: StatusCode,
+    content_type: &'static str,
+    body: String,
+    head_only: bool,
+    cache_control: &'static str,
+) -> Response {
+    let len = body.len();
+    let payload = if head_only { String::new() } else { body };
+    Response::builder()
+        .status(status)
+        .header(header::CONTENT_TYPE, content_type)
+        .header(header::CONTENT_LENGTH, len)
+        .header(header::CACHE_CONTROL, cache_control)
+        .body(Body::from(payload))
+        .unwrap()
+}
 
 fn build_version_info() -> serde_json::Value {
     let version = env!("GUARD_VERSION");
@@ -365,13 +843,13 @@ fn build_version_info() -> serde_json::Value {
         "commit": env!("GUARD_BUILD_COMMIT"),
         "branch": env!("GUARD_BUILD_BRANCH"),
         "buildTime": env!("GUARD_BUILD_TIME"),
-        "description": "部署在 subconverter 前面的监控网关，提供请求日志、黑名单和多个后端节点管理。",
+        "description": PUBLIC_DESCRIPTION,
         "author": "geekMus",
-        "copyright": "Copyright (c) 2026 geekMus",
-        "repository": "https://github.com/geekMus/subconverter-guard",
-        "docs": "https://github.com/geekMus/subconverter-guard/blob/main/docs/GUIDE.md",
-        "releases": "https://github.com/geekMus/subconverter-guard/releases",
-        "issues": "https://github.com/geekMus/subconverter-guard/issues"
+        "copyright": PUBLIC_COPYRIGHT,
+        "repository": PUBLIC_REPOSITORY,
+        "docs": PUBLIC_DOCS,
+        "releases": PUBLIC_RELEASES,
+        "issues": PUBLIC_ISSUES
     })
 }
 
@@ -384,34 +862,127 @@ fn render_public_version_json() -> String {
 
 fn render_public_humans_txt() -> String {
     format!(
-        "/* TEAM */\n  维护者: geekMus\n  仓库: https://github.com/geekMus/subconverter-guard\n\n/* SITE */\n  名称: Subconverter Guard\n  版本: {}\n  提交: {}\n  分支: {}\n  构建时间: {}\n  版权: Copyright (c) 2026 geekMus\n  说明: 部署在 subconverter 前面的监控网关，提供请求日志、黑名单和多个后端节点管理。\n  文档: https://github.com/geekMus/subconverter-guard/blob/main/docs/GUIDE.md\n  更新记录: https://github.com/geekMus/subconverter-guard/releases\n  问题反馈: https://github.com/geekMus/subconverter-guard/issues\n",
+        "/* TEAM */\n  维护者: geekMus\n  仓库: {}\n\n/* SITE */\n  名称: Subconverter Guard\n  版本: {}\n  提交: {}\n  分支: {}\n  构建时间: {}\n  版权: {}\n  说明: {}\n  文档: {}\n  更新记录: {}\n  问题反馈: {}\n",
+        PUBLIC_REPOSITORY,
         env!("GUARD_VERSION"),
         env!("GUARD_BUILD_COMMIT"),
         env!("GUARD_BUILD_BRANCH"),
         env!("GUARD_BUILD_TIME"),
+        PUBLIC_COPYRIGHT,
+        PUBLIC_DESCRIPTION,
+        PUBLIC_DOCS,
+        PUBLIC_RELEASES,
+        PUBLIC_ISSUES,
     )
 }
 
-fn render_public_info_page() -> String {
+fn render_public_page(
+    page_type: &str,
+    status: u16,
+    robots: &str,
+    title: &str,
+    body: &str,
+) -> String {
     let version = env!("GUARD_VERSION");
-    let version_label = if version.starts_with('v') {
-        version.to_string()
-    } else {
-        format!("v{version}")
-    };
+    let version_label = public_version_label(version);
     let info_json = serde_json::to_string(&build_version_info())
         .unwrap_or_else(|_| "{}".into())
         .replace("</", "<\\/");
-    PUBLIC_INFO_HTML
+    let release = if env!("GUARD_VERSION_RELEASE") == "true" {
+        "true"
+    } else {
+        "false"
+    };
+    let status_text = status.to_string();
+    PUBLIC_PAGE_TEMPLATE
+        .replace("__ROBOTS__", robots)
+        .replace("__PAGE_TITLE__", title)
+        .replace("__PAGE_TYPE__", page_type)
+        .replace("__STATUS__", &status_text)
+        .replace("__DESCRIPTION__", PUBLIC_DESCRIPTION)
         .replace("__VERSION_INFO_JSON__", &info_json)
         .replace("__VERSION_LABEL__", &version_label)
         .replace("__VERSION__", version)
         .replace("__COMMIT__", env!("GUARD_BUILD_COMMIT"))
+        .replace("__BRANCH__", env!("GUARD_BUILD_BRANCH"))
         .replace("__BUILD_TIME__", env!("GUARD_BUILD_TIME"))
-        .replace(
-            "__RELEASE__",
-            if env!("GUARD_VERSION_RELEASE") == "true" { "true" } else { "false" },
-        )
+        .replace("__RELEASE__", release)
+        .replace("__PAGE_BODY__", body)
+}
+
+fn render_public_info_page() -> String {
+    render_public_page(
+        "home",
+        200,
+        "index,follow",
+        "Subconverter Guard · 订阅转换网关",
+        PUBLIC_HOME_BODY,
+    )
+}
+
+fn render_public_error_page(status: StatusCode) -> String {
+    let (heading, text) = match status {
+        StatusCode::FORBIDDEN => (
+            "该操作不对外开放",
+            "该操作仅在受信的管理环境提供，公网入口不开放。公开转换与版本信息仍可正常使用。",
+        ),
+        StatusCode::NOT_FOUND => (
+            "这里没有页面",
+            "请求的地址不存在，或只在内部管理端口提供。返回首页可查看公开入口与版本信息。",
+        ),
+        _ => (
+            "请求无法完成",
+            "当前请求无法处理，请返回首页重试。",
+        ),
+    };
+    let code = status.as_u16();
+    let body = format!(
+        r##"<main class="stage"><div class="core error-core"><div class="err-code anim">{code}</div><h1 class="anim">{heading}</h1><p class="lede anim d1">{text}</p><nav class="quick anim d2"><a class="back-btn" href="/">返回首页</a><a href="/version" target="_blank" rel="noopener noreferrer">/version</a><a href="/version.json" target="_blank" rel="noopener noreferrer">/version.json</a><a href="/humans.txt" target="_blank" rel="noopener noreferrer">/humans.txt</a></nav></div></main>"##
+    );
+    let page_type = match status {
+        StatusCode::FORBIDDEN => "forbidden",
+        StatusCode::NOT_FOUND => "not-found",
+        _ => "error",
+    };
+    let title = format!("{code} · Subconverter Guard");
+    render_public_page(page_type, code, "noindex,follow", &title, &body)
+}
+
+fn wants_html(req: &Request<Body>) -> bool {
+    if req.method() != Method::GET && req.method() != Method::HEAD {
+        return false;
+    }
+    req.headers()
+        .get(header::ACCEPT)
+        .and_then(|value| value.to_str().ok())
+        .map(|value| value.split(',').any(|part| part.trim().starts_with("text/html")))
+        .unwrap_or(false)
+}
+
+fn public_error_response(req: &Request<Body>, status: StatusCode) -> Response {
+    let head_only = req.method() == Method::HEAD;
+    if wants_html(req) {
+        let body = render_public_error_page(status);
+        return body_response(
+            status,
+            "text/html; charset=utf-8",
+            body,
+            head_only,
+            "no-store",
+        );
+    }
+    let text = match status {
+        StatusCode::FORBIDDEN => "Forbidden",
+        StatusCode::NOT_FOUND => "Not Found",
+        _ => "Request Failed",
+    };
+    body_response(
+        status,
+        "text/plain; charset=utf-8",
+        text.to_string(),
+        head_only,
+        "no-store",
+    )
 }
 
 /// Methods exposed on the public listener, mirroring vanilla subconverter routes.
@@ -425,10 +996,26 @@ fn public_allowed_methods(path: &str) -> Option<&'static str> {
 }
 
 /// Original subconverter sends `Access-Control-Allow-Origin: *` on every response.
+/// Every public response also carries the gateway version, commit and source attribution.
 async fn public_cors_headers(mut res: Response) -> Response {
-    res.headers_mut()
+    let headers = res.headers_mut();
+    headers
         .entry(header::ACCESS_CONTROL_ALLOW_ORIGIN)
         .or_insert(HeaderValue::from_static("*"));
+    headers
+        .entry(HeaderName::from_static("x-subconverter-guard-version"))
+        .or_insert(HeaderValue::from_static(env!("GUARD_VERSION")));
+    headers
+        .entry(HeaderName::from_static("x-subconverter-guard-commit"))
+        .or_insert(HeaderValue::from_static(env!("GUARD_BUILD_COMMIT")));
+    headers
+        .entry(HeaderName::from_static("x-subconverter-guard-source"))
+        .or_insert(HeaderValue::from_static(PUBLIC_REPOSITORY));
+    headers
+        .entry(header::ACCESS_CONTROL_EXPOSE_HEADERS)
+        .or_insert(HeaderValue::from_static(
+            "X-Subconverter-Guard-Version, X-Subconverter-Guard-Commit, X-Subconverter-Guard-Source",
+        ));
     res
 }
 
@@ -440,83 +1027,55 @@ async fn public_fallback_handler(
     ConnectInfo(addr): ConnectInfo<SocketAddr>,
     req: Request<Body>,
 ) -> Response {
-    let path = req.uri().path().to_string();
-    let query_raw = req.uri().query().unwrap_or("").to_string();
+    let path = req.uri().path().trim().to_string();
+    let query_raw = req.uri().query().unwrap_or("").trim().to_string();
 
     if is_blocked_public_admin_path(&path) {
-        return Response::builder()
-            .status(StatusCode::FORBIDDEN)
-            .header(header::CONTENT_TYPE, "text/plain; charset=utf-8")
-            .body(Body::from("Forbidden"))
-            .unwrap();
+        return public_error_response(&req, StatusCode::FORBIDDEN);
     }
 
     if path == "/" {
         if req.method() != Method::GET && req.method() != Method::HEAD {
-            return not_found();
+            return public_error_response(&req, StatusCode::NOT_FOUND);
         }
-        let body = render_public_info_page();
-        let (body, len) = if req.method() == Method::HEAD {
-            (String::new(), body.len())
-        } else {
-            (body.clone(), body.len())
-        };
-        let mut res = Response::builder()
-            .status(StatusCode::OK)
-            .header(header::CONTENT_TYPE, "text/html; charset=utf-8")
-            .header(header::CONTENT_LENGTH, len)
-            .body(Body::from(body))
-            .unwrap();
-        res.headers_mut()
-            .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-cache"));
-        return res;
+        return body_response(
+            StatusCode::OK,
+            "text/html; charset=utf-8",
+            render_public_info_page(),
+            req.method() == Method::HEAD,
+            "no-cache",
+        );
     }
 
     if path == "/version.json" {
         if req.method() != Method::GET && req.method() != Method::HEAD {
-            return not_found();
+            return public_error_response(&req, StatusCode::NOT_FOUND);
         }
-        let body = render_public_version_json();
-        let (body, len) = if req.method() == Method::HEAD {
-            (String::new(), body.len())
-        } else {
-            (body.clone(), body.len())
-        };
-        let mut res = Response::builder()
-            .status(StatusCode::OK)
-            .header(header::CONTENT_TYPE, "application/json; charset=utf-8")
-            .header(header::CONTENT_LENGTH, len)
-            .body(Body::from(body))
-            .unwrap();
-        res.headers_mut()
-            .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
-        return res;
+        return body_response(
+            StatusCode::OK,
+            "application/json; charset=utf-8",
+            render_public_version_json(),
+            req.method() == Method::HEAD,
+            "no-store",
+        );
     }
 
     if path == "/humans.txt" {
         if req.method() != Method::GET && req.method() != Method::HEAD {
-            return not_found();
+            return public_error_response(&req, StatusCode::NOT_FOUND);
         }
-        let body = render_public_humans_txt();
-        let (body, len) = if req.method() == Method::HEAD {
-            (String::new(), body.len())
-        } else {
-            (body.clone(), body.len())
-        };
-        let mut res = Response::builder()
-            .status(StatusCode::OK)
-            .header(header::CONTENT_TYPE, "text/plain; charset=utf-8")
-            .header(header::CONTENT_LENGTH, len)
-            .body(Body::from(body))
-            .unwrap();
-        res.headers_mut()
-            .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-cache"));
-        return res;
+        return body_response(
+            StatusCode::OK,
+            "text/plain; charset=utf-8",
+            render_public_humans_txt(),
+            req.method() == Method::HEAD,
+            "no-cache",
+        );
     }
 
     if path == "/version" {
         if req.method() != Method::GET && req.method() != Method::HEAD {
-            return not_found();
+            return public_error_response(&req, StatusCode::NOT_FOUND);
         }
         let settings = state.get_settings();
         let body = render_public_version(
@@ -524,25 +1083,18 @@ async fn public_fallback_handler(
             &settings.version_prefix,
             &settings.version_suffix,
         );
-        let (body, len) = if req.method() == Method::HEAD {
-            (String::new(), body.len())
-        } else {
-            (body.clone(), body.len())
-        };
-        let mut res = Response::builder()
-            .status(StatusCode::OK)
-            .header(header::CONTENT_TYPE, "text/plain; charset=utf-8")
-            .header(header::CONTENT_LENGTH, len.to_string())
-            .body(Body::from(body))
-            .unwrap();
-        res.headers_mut()
-            .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
-        return res;
+        return body_response(
+            StatusCode::OK,
+            "text/plain; charset=utf-8",
+            body,
+            req.method() == Method::HEAD,
+            "no-store",
+        );
     }
 
     if req.method() == Method::OPTIONS {
         let Some(methods) = public_allowed_methods(&path) else {
-            return not_found();
+            return public_error_response(&req, StatusCode::NOT_FOUND);
         };
         let allow_headers = req
             .headers()
@@ -581,7 +1133,7 @@ async fn public_fallback_handler(
             .await;
     }
 
-    not_found()
+    public_error_response(&req, StatusCode::NOT_FOUND)
 }
 
 /// Admin listener fallback: serves the embedded web console or redirects to the Vite dev server.
@@ -637,6 +1189,7 @@ pub fn build_admin_router(state: AppState) -> Router {
         .route("/api/admin/me", get(admin::me))
         .route("/api/admin/login", post(admin::login))
         .route("/api/admin/logout", post(admin::logout))
+        .route("/api/admin/password", put(admin::change_password))
         .route("/api/admin/stats", get(admin::stats))
         .route("/api/admin/events", get(admin::events))
         .route("/api/admin/logs", get(admin::list_logs).delete(admin::delete_logs))
@@ -809,6 +1362,25 @@ mod tests {
             info_page.headers().get(header::CONTENT_TYPE).unwrap(),
             "text/html; charset=utf-8"
         );
+        assert_eq!(
+            info_page.headers().get("x-subconverter-guard-version").unwrap(),
+            env!("GUARD_VERSION")
+        );
+        assert_eq!(
+            info_page.headers().get("x-subconverter-guard-commit").unwrap(),
+            env!("GUARD_BUILD_COMMIT")
+        );
+        assert_eq!(
+            info_page.headers().get("x-subconverter-guard-source").unwrap(),
+            "https://github.com/geekMus/subconverter-guard"
+        );
+        assert_eq!(
+            info_page
+                .headers()
+                .get(header::ACCESS_CONTROL_EXPOSE_HEADERS)
+                .unwrap(),
+            "X-Subconverter-Guard-Version, X-Subconverter-Guard-Commit, X-Subconverter-Guard-Source"
+        );
         let info_html = info_page.text().await.unwrap();
         assert!(info_html.contains("Subconverter Guard"));
         assert!(info_html.contains("Copyright (c) 2026 geekMus"));
@@ -817,8 +1389,71 @@ mod tests {
         assert!(info_html.contains("id=\"app-version-info\""));
         assert!(info_html.contains("name=\"build-commit\""));
         assert!(info_html.contains("name=\"build-time\""));
+        assert!(info_html.contains("name=\"build-branch\""));
+        assert!(info_html.contains("data-page=\"home\""));
+        assert!(info_html.contains("id=\"entry-url\""));
+        assert!(info_html.contains("__SUBCONVERTER_GUARD_ATTRIBUTION__"));
+        assert!(info_html.contains("__SUBCONVERTER_GUARD_PAGE__"));
         assert!(!info_html.contains("__VERSION__"));
+        assert!(!info_html.contains("__PAGE_BODY__"));
+        assert!(!info_html.contains("__BRANCH__"));
         assert!(!info_html.contains("/api/admin"));
+        let browser_404 = client
+            .get(format!("{public_base}/admin"))
+            .header(header::ACCEPT, "text/html")
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(browser_404.status(), StatusCode::NOT_FOUND);
+        assert_eq!(
+            browser_404.headers().get(header::CONTENT_TYPE).unwrap(),
+            "text/html; charset=utf-8"
+        );
+        let not_found_html = browser_404.text().await.unwrap();
+        assert!(not_found_html.contains("data-page=\"not-found\""));
+        assert!(not_found_html.contains("name=\"http-status\" content=\"404\""));
+        assert!(not_found_html.contains("Copyright (c) 2026 geekMus"));
+        assert!(not_found_html.contains("id=\"app-version-info\""));
+        assert!(not_found_html.contains("__SUBCONVERTER_GUARD_ATTRIBUTION__"));
+        assert!(!not_found_html.contains("/api/admin"));
+        let browser_403 = client
+            .get(format!("{public_base}/readconf"))
+            .header(header::ACCEPT, "text/html")
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(browser_403.status(), StatusCode::FORBIDDEN);
+        assert_eq!(
+            browser_403.headers().get(header::CONTENT_TYPE).unwrap(),
+            "text/html; charset=utf-8"
+        );
+        let forbidden_html = browser_403.text().await.unwrap();
+        assert!(forbidden_html.contains("data-page=\"forbidden\""));
+        assert!(forbidden_html.contains("name=\"http-status\" content=\"403\""));
+        assert!(forbidden_html.contains("Copyright (c) 2026 geekMus"));
+        let plain_404 = client
+            .get(format!("{public_base}/missing-page"))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(plain_404.status(), StatusCode::NOT_FOUND);
+        assert_eq!(
+            plain_404.headers().get(header::CONTENT_TYPE).unwrap(),
+            "text/plain; charset=utf-8"
+        );
+        assert_eq!(plain_404.text().await.unwrap(), "Not Found");
+        let head_page = client
+            .head(format!("{public_base}/"))
+            .header(header::ACCEPT, "text/html")
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(head_page.status(), StatusCode::OK);
+        assert_eq!(
+            head_page.headers().get(header::CONTENT_TYPE).unwrap(),
+            "text/html; charset=utf-8"
+        );
+        assert_eq!(head_page.text().await.unwrap(), "");
         let version_json = client
             .get(format!("{public_base}/version.json"))
             .send()
@@ -1551,15 +2186,23 @@ mod tests {
             .build()
             .unwrap();
 
-        // Public listener: conversion entry points, minimal project info page and /healthz only.
+        // Public listener: conversion entry points, project info page and /healthz only.
+        let health_res = client
+            .get(format!("{public_base}/healthz"))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(health_res.status(), StatusCode::OK);
+        let health_json: serde_json::Value = health_res.json().await.unwrap();
+        assert_eq!(health_json["ok"], true);
+        assert_eq!(health_json["name"], "subconverter-guard");
+        assert_eq!(health_json["version"], env!("GUARD_VERSION"));
+        assert_eq!(health_json["commit"], env!("GUARD_BUILD_COMMIT"));
+        assert_eq!(health_json["branch"], env!("GUARD_BUILD_BRANCH"));
+        assert_eq!(health_json["copyright"], "Copyright (c) 2026 geekMus");
         assert_eq!(
-            client
-                .get(format!("{public_base}/healthz"))
-                .send()
-                .await
-                .unwrap()
-                .status(),
-            StatusCode::OK
+            health_json["repository"],
+            "https://github.com/geekMus/subconverter-guard"
         );
         let public_info = client
             .get(format!("{public_base}/"))
@@ -1812,6 +2455,20 @@ mod tests {
             render_public_version("mus", "mus :: ", " | v{version}"),
             format!("mus :: subconverter v{v} backend | v{v}\n")
         );
+        let home = render_public_info_page();
+        assert!(home.contains("data-page=\"home\""));
+        assert!(home.contains("id=\"entry-url\""));
+        assert!(home.contains("name=\"build-branch\""));
+        assert!(home.contains("__SUBCONVERTER_GUARD_PAGE__"));
+        assert!(home.contains("Copyright (c) 2026 geekMus"));
+        assert!(!home.contains("__PAGE_BODY__"));
+        assert!(!home.contains("__BRANCH__"));
+        let not_found_page = render_public_error_page(StatusCode::NOT_FOUND);
+        assert!(not_found_page.contains("404 · Subconverter Guard"));
+        assert!(not_found_page.contains("data-page=\"not-found\""));
+        assert!(not_found_page.contains("noindex,follow"));
+        let forbidden_page = render_public_error_page(StatusCode::FORBIDDEN);
+        assert!(forbidden_page.contains("data-page=\"forbidden\""));
         // Version follows <YYYY.MM.DD>[.N][+dev].
         assert!(!v.contains('-'), "version must be date-only");
         let date = v.trim_end_matches("+dev");
@@ -1861,7 +2518,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn admin_login_locked_when_password_not_configured() {
+    async fn admin_password_is_generated_when_not_configured_and_can_be_changed() {
         let mut cfg = ServerConfig::from_env();
         cfg.host = "127.0.0.1".into();
         cfg.port = 0;
@@ -1877,33 +2534,158 @@ mod tests {
             ..RuntimeSettings::default()
         };
         let state = AppState::new(cfg).unwrap();
+        let initial_password = state
+            .generated_admin_password()
+            .expect("missing ADMIN_PASSWORD must generate a random admin password");
+        assert_eq!(initial_password.len(), 24);
+        assert!(initial_password.chars().all(|c| c.is_ascii_hexdigit()));
+        assert!(state.verify_admin_password(&initial_password));
+        assert!(!state.verify_admin_password("anything"));
+
         let (_public_base, admin_base) = spawn_dual(state).await;
         let client = Client::new();
-        let login = client
+        let denied = client
             .post(format!("{admin_base}/api/admin/login"))
             .json(&json!({ "password": "anything" }))
             .send()
             .await
             .unwrap();
-        assert_eq!(login.status(), StatusCode::SERVICE_UNAVAILABLE);
-        let me: serde_json::Value = client
-            .get(format!("{admin_base}/api/admin/me"))
+        assert_eq!(denied.status(), StatusCode::UNAUTHORIZED);
+
+        let login = client
+            .post(format!("{admin_base}/api/admin/login"))
+            .json(&json!({ "password": initial_password }))
             .send()
             .await
+            .unwrap();
+        assert_eq!(login.status(), StatusCode::OK);
+        let old_cookie = login
+            .headers()
+            .get(header::SET_COOKIE)
             .unwrap()
-            .json()
+            .to_str()
+            .unwrap()
+            .split(';')
+            .next()
+            .unwrap()
+            .to_string();
+
+        let weak = client
+            .put(format!("{admin_base}/api/admin/password"))
+            .header(header::COOKIE, &old_cookie)
+            .json(&json!({ "currentPassword": initial_password, "newPassword": "short" }))
+            .send()
             .await
             .unwrap();
-        assert_eq!(me["authenticated"], false);
-        assert_eq!(me["authRequired"], true);
+        assert_eq!(weak.status(), StatusCode::BAD_REQUEST);
+
+        let wrong_change = client
+            .put(format!("{admin_base}/api/admin/password"))
+            .header(header::COOKIE, &old_cookie)
+            .json(&json!({ "currentPassword": "wrong", "newPassword": "new-admin-secret-123" }))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(wrong_change.status(), StatusCode::UNAUTHORIZED);
+
+        let changed = client
+            .put(format!("{admin_base}/api/admin/password"))
+            .header(header::COOKIE, &old_cookie)
+            .json(&json!({ "currentPassword": initial_password, "newPassword": "new-admin-secret-123" }))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(changed.status(), StatusCode::OK);
+        let new_cookie = changed
+            .headers()
+            .get(header::SET_COOKIE)
+            .unwrap()
+            .to_str()
+            .unwrap()
+            .split(';')
+            .next()
+            .unwrap()
+            .to_string();
+        assert_ne!(old_cookie, new_cookie);
         assert_eq!(
             client
                 .get(format!("{admin_base}/api/admin/stats"))
+                .header(header::COOKIE, &old_cookie)
                 .send()
                 .await
                 .unwrap()
                 .status(),
             StatusCode::UNAUTHORIZED
         );
+        assert_eq!(
+            client
+                .get(format!("{admin_base}/api/admin/stats"))
+                .header(header::COOKIE, &new_cookie)
+                .send()
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::OK
+        );
+        let old_login = client
+            .post(format!("{admin_base}/api/admin/login"))
+            .json(&json!({ "password": initial_password }))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(old_login.status(), StatusCode::UNAUTHORIZED);
+        let new_login = client
+            .post(format!("{admin_base}/api/admin/login"))
+            .json(&json!({ "password": "new-admin-secret-123" }))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(new_login.status(), StatusCode::OK);
+    }
+
+    #[test]
+    fn persisted_admin_password_hash_overrides_env_after_restart() {
+        let db_path = std::env::temp_dir().join(format!("scg-admin-pw-{}.db", crate::db::now_ms()));
+        let db_path_str = db_path.to_string_lossy().to_string();
+
+        let mut cfg = ServerConfig::from_env();
+        cfg.host = "127.0.0.1".into();
+        cfg.port = 0;
+        cfg.admin_host = "127.0.0.1".into();
+        cfg.admin_port = 0;
+        cfg.db_path = db_path_str.clone();
+        cfg.admin_password = None;
+        cfg.upstream_url = "http://127.0.0.1:9".into();
+        cfg.upstream_token = String::new();
+        cfg.default_settings = RuntimeSettings {
+            rate_limit_enabled: false,
+            ..RuntimeSettings::default()
+        };
+        let state = AppState::new(cfg).unwrap();
+        let generated = state.generated_admin_password().unwrap();
+        assert!(state.verify_admin_password(&generated));
+        state.update_admin_password("persisted-secret-123").unwrap();
+        drop(state);
+
+        let mut cfg2 = ServerConfig::from_env();
+        cfg2.host = "127.0.0.1".into();
+        cfg2.port = 0;
+        cfg2.admin_host = "127.0.0.1".into();
+        cfg2.admin_port = 0;
+        cfg2.db_path = db_path_str;
+        cfg2.admin_password = Some("env-password-123".into());
+        cfg2.upstream_url = "http://127.0.0.1:9".into();
+        cfg2.upstream_token = String::new();
+        cfg2.default_settings = RuntimeSettings {
+            rate_limit_enabled: false,
+            ..RuntimeSettings::default()
+        };
+        let state2 = AppState::new(cfg2).unwrap();
+        assert!(state2.generated_admin_password().is_none());
+        assert!(state2.verify_admin_password("persisted-secret-123"));
+        assert!(!state2.verify_admin_password("env-password-123"));
+        assert!(!state2.verify_admin_password(&generated));
+        drop(state2);
+        let _ = std::fs::remove_file(&db_path);
     }
 }

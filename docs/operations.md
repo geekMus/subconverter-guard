@@ -26,16 +26,17 @@
 
 ## 更新已部署容器
 
-使用仓库的 Compose 配置时：
+使用仓库的 Compose 配置时（`ADMIN_PASSWORD` 可留空；未设置时首次启动会生成随机密码并输出到日志）：
 
 ```bash
 cp .env.example .env
-# 按需修改 ADMIN_PASSWORD、UPSTREAM_* 等配置
+# ADMIN_PASSWORD 可留空；按需修改 UPSTREAM_* 等配置
 docker compose pull
 docker compose up -d
+docker compose logs subconverter-guard 2>&1 | grep "generated random admin password"
 ```
 
-直接使用 `docker run`（注意保留原有数据目录、端口和额外环境变量）：
+直接使用 `docker run`（注意保留原有数据目录、端口和额外环境变量；**必须使用宿主机路径映射到 `/data`，不要使用命名卷**）：
 
 ```bash
 docker pull ghcr.io/geekmus/subconverter-guard:latest
@@ -46,15 +47,12 @@ docker run -d \
   --restart unless-stopped \
   -p 27100:27100 \
   -p 127.0.0.1:27101:27101 \
-  -e ADMIN_HOST=0.0.0.0 \
-  -e ADMIN_PORT=27101 \
-  -e ADMIN_PASSWORD='<设置一个强密码>' \
   -e UPSTREAM_URL=http://<subconverter-host>:25500 \
-  -v "$PWD/data:/data" \
+  -v /opt/subconverter-guard/data:/data \
   ghcr.io/geekmus/subconverter-guard:latest
 ```
 
-不要为了升级而删除持久化数据；升级前建议先通过后台备份或复制数据目录中的数据库。管理后台默认仅建议监听本机回环 `127.0.0.1:27101`，远程管理优先使用 SSH 端口转发；更完整的环境变量与行为说明见 [GUIDE.md](GUIDE.md)。
+不要为了升级而删除持久化数据；升级前建议先通过后台备份或复制路径映射目录中的数据库。未设置 `ADMIN_PASSWORD` 时，首次启动日志会输出 `generated random admin password`；登录后可在「设置 → 管理密码」修改，修改后的密码以加盐哈希保存在数据库。管理后台默认仅建议监听本机回环 `127.0.0.1:27101`，远程管理优先使用 SSH 端口转发；更完整的环境变量与行为说明见 [GUIDE.md](GUIDE.md)。
 
 ## GitHub 仓库维护
 
@@ -62,7 +60,13 @@ docker run -d \
 
 - 长期保留分支只有 `main` 与 `dev`。所有代码、文档、配置与工作流改动都在 `dev` 进行，`main` 只通过 Pull Request 合入。
 - 合并到 `main` 的 PR 会由 `sync-main-to-dev.yml` 自动把最新 `main` 合并回 `dev`；所有面向 `main` / `dev` 的 PR 都会运行 `main-inclusion.yml`，要求当前分支包含最新 `main`（兼容 Squash Merge）。
-- 建议在 GitHub 仓库的分支保护规则中为 `main` 配置必需检查：`代码质量检查 / 质量检查门槛` 与 `主分支包含性检查`（分支保护属于 GitHub 仓库设置，不由仓库文件自动生效）。
+- 已在 GitHub 仓库设置中启用与 Simple Theme 对齐的 5 条分支 Rulesets（均为 active，属于仓库设置而非仓库文件）：
+  1. **强制PR合入**：仅默认分支 `main`；要求通过 Pull Request 合入，允许 merge / squash / rebase，要求解决所有 review 线程并忽略过期审批；不要求固定审批人数。
+  2. **更新分支启用状态检查**：仅默认分支 `main`；要求必需检查 `主分支包含性检查` 与 `质量检查门槛` 均通过，且分支必须与最新 `main` 同步（strict）。
+  3. **禁止主分支更新**：仅默认分支 `main`；禁止直接更新，维护者 `geekMus` 仅可通过 PR 合入（bypass_mode: pull_request）。
+  4. **禁止删除分支**：覆盖默认分支 `main`、`dev` 与 `releases/**/*`。
+  5. **禁止强制推送**：覆盖全部分支。
+- 规则生效后 `main` 与 `dev` 均为受保护分支；如需查看或调整，请在 GitHub 仓库 Settings → Rules → Rulesets 页面操作。
 
 ### 工作流清单
 
@@ -73,7 +77,6 @@ docker run -d \
 - [清理废弃工作流记录](../.github/workflows/cleanup-obsolete-workflow-runs.yml)：只允许定时与手动触发，不设置分支限制；清理已从默认分支移除的工作流历史运行记录。
 - [Agent 项目级强制规则](../AGENTS.md)：分支操作、工作流触发限制、发布权限与并发策略，新增或修改工作流前必须阅读。
 - [贡献指南](../CONTRIBUTING.md) 与 [安全政策](../SECURITY.md)：提交规范、验证要求与漏洞报告方式。
-- [Dependabot 配置](../.github/dependabot.yml)：每周检查 Bun、Cargo 与 GitHub Actions 依赖更新，PR 默认目标为 `dev`。
 - [Release 分类配置](../.github/release.yml)：为 GitHub Release 自动生成分类说明。
 
 ### 工作流强制规则

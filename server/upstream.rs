@@ -4,7 +4,7 @@ use std::time::{Duration, Instant};
 
 use aes_gcm::aead::Aead;
 use aes_gcm::{Aes256Gcm, KeyInit, Nonce};
-use rand::RngCore;
+use rand::Rng;
 use reqwest::Client;
 use sha2::{Digest, Sha256};
 

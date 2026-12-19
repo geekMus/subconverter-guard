@@ -39,8 +39,12 @@ ENV ADMIN_HOST=0.0.0.0
 ENV ADMIN_PORT=27101
 ENV DATA_DIR=/data
 
-VOLUME ["/data"]
+# Persist data with an explicit host path bind mount at runtime, e.g.
+#   -v /opt/subconverter-guard/data:/data
+# No VOLUME is declared so Docker never creates an implicit named/anonymous volume.
 # 27100: public conversion entrypoint; 27101: internal admin console (password login required)
 EXPOSE 27100 27101
 
+# Zero-config defaults: no ADMIN_PASSWORD is required; release builds generate a random admin password
+# on startup and print it to container logs (change it later in Settings).
 ENTRYPOINT ["/usr/local/bin/subconverter-guard"]
