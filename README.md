@@ -187,9 +187,9 @@ cp .env.example .env
 - **管理 API**：全部 `/api/admin/*` 仅在管理端口提供；除 `/api/admin/me`、`/api/admin/login`、`/api/admin/logout` 外均需登录（会话 Cookie 或 Bearer 当前管理员密码）；「设置 → 管理密码」可修改密码并持久化。
 - **数据安全与备份**：`GUARD_SECRET_KEY` 用于加密后端 Token；后台「设置」页支持立即备份数据库、自动备份间隔与保留份数，以及包含后端节点、分配与缓存设置、防护设置和黑名单规则的配置导入导出。
 - **转换测试**：后台「后端」页底部可输入订阅地址测试转换（自动选择或指定节点），展示耗时、每次尝试过程和返回内容预览，不写入操作记录，也不受黑名单和频率限制影响。
-- **版本号规则**：参考 Simple Theme，仅使用日期版本：发布为 `YYYY.MM.DD`（同一天再次发布自动递增 `.1`、`.2`…），开发构建为 `YYYY.MM.DD+dev`。镜像发布工作流按 `Asia/Shanghai` 当天日期自动计算版本，并通过构建参数 `APP_VERSION`、`APP_COMMIT`、`APP_BRANCH` 注入镜像；本地构建按 `APP_VERSION` 环境变量 → 仓库根目录 `VERSION` 文件 → 与当前提交精确匹配的日期 git tag（如 `v2026.12.19`）→ 当前日期 `+dev` 解析，提交号与分支优先取 `APP_COMMIT` / `APP_BRANCH`，其次取 git，缺失时显示 `unknown`。界面侧栏、登录页、`/api/admin/me` 与公网 `/version` 使用同一版本号。
+- **版本号规则**：参考 Simple Theme，仅使用日期版本：发布为 `YYYY.MM.DD`（同一天再次发布自动递增 `.1`、`.2`…），开发构建为 `YYYY.MM.DD+dev`。镜像发布工作流按 `Asia/Shanghai` 当天日期自动计算版本，并通过构建参数 `APP_VERSION`、`APP_COMMIT`、`APP_BRANCH` 注入镜像；本地构建按 `APP_VERSION` 环境变量 → 仓库根目录 `VERSION` 文件 → 与当前提交精确匹配的日期 git tag（如 `v2026.12.19`）→ 当前日期 `+dev` 解析，提交号与分支优先取 `APP_COMMIT` / `APP_BRANCH`，其次取 git，缺失时显示 `unknown`。界面侧栏、`/api/admin/me` 与公网 `/version` 使用同一版本号。
 - **对外版本标识**：公网 `/version` 由本服务直接生成，默认返回 `subconverter v<版本号> backend`；在后台「设置 → 公开 /version 标识」填写提供者名称（如 `mus`）后返回 `subconverter v<版本号> backend provided by mus`，保存后立即生效。也可配置自定义前缀/后缀模板（支持 `{version}`、`{provider}` 占位符，填写后覆盖默认的 `provided by` 追加）。环境变量 `VERSION_PROVIDER` / `VERSION_PREFIX` / `VERSION_SUFFIX` 仅作为初始默认值，后台设置保存后优先使用数据库中的值。
-- **精简展示与信息边界**：登录页底部提供 GitHub 仓库、文档、更新与反馈入口；公网 `27100` 的 `/` 只保留 header 与转换入口，不展示标题、说明、底部链接、构建号或控制台归属信息；公网错误页只显示状态码、简短标题与返回首页按钮；管理后台仅在登录页/侧栏显示版本号，`/api/admin/me` 不返回提交号、分支或构建时间。版权年份按运行时当前年份动态生成，不写死年份。
+- **精简展示与信息边界**：公网 `27100` 的 `/` 只保留 header 与转换入口，不展示标题、说明、底部链接、构建号或控制台归属信息；公网错误页只显示状态码、简短标题与返回首页按钮。管理登录页只保留品牌、主题切换与密码登录表单，不展示底部链接、版本或版权信息；登录后仅在侧栏显示版本号，`/api/admin/me` 不返回提交号、分支或构建时间。
 
 ## 安全建议
 

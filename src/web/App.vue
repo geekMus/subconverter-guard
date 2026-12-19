@@ -394,7 +394,6 @@ onBeforeUnmount(() => {
   <LoginView
     v-else-if="!authenticated"
     :is-dark="isDark"
-    :version="appVersion"
     @toggle-theme="applyTheme(!isDark)"
     @authenticated="handleAuthenticated"
   />

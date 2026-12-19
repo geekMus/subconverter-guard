@@ -346,22 +346,6 @@
     white-space: nowrap;
   }
 
-  .st-login-link {
-    color: var(--st-ink-3);
-    text-decoration: none;
-    transition: color var(--st-t-fast) var(--st-ease);
-  }
-
-  .st-login-link:hover {
-    color: var(--st-ink);
-  }
-
-  .st-login-link:focus-visible {
-    border-radius: 4px;
-    outline: 2px solid var(--st-brand);
-    outline-offset: 2px;
-  }
-
   .st-workspace {
     position: relative;
     z-index: 10;
