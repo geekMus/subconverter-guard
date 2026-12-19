@@ -1,18 +1,18 @@
-# subconverter-guard
+# Subgate
 
-部署在 [tindy2013/subconverter](https://github.com/tindy2013/subconverter) 前面的监控网关，提供请求日志、黑名单和多个后端节点管理。
+**Subgate** 是部署在 [tindy2013/subconverter](https://github.com/tindy2013/subconverter) 前面的订阅转换防护网关，提供请求日志、黑名单和多个后端节点管理。
 
 - **后端**：**Rust**（`axum` + `tokio` + `reqwest` + `rusqlite bundled` + `rust-embed`）
 - **前端**：**Vue 3 + TypeScript + Vite + Tailwind CSS v4**（使用 Bun 安装依赖与构建，**编译期直接嵌入单个 Rust 二进制**）
 - **运行形态**：单个静态二进制文件 + 极小 Alpine Docker 镜像，零 GC 开销，无外部数据库依赖
-- **镜像发布**：GitHub Actions 自动构建并发布 `linux/arm64` Docker 镜像到 `ghcr.io/geekmus/subconverter-guard`
+- **镜像发布**：GitHub Actions 自动构建并发布 `linux/arm64` Docker 镜像到 `ghcr.io/geekmus/subgate`
 - **双端口隔离**：对外转换入口与内部管理后台分别监听不同端口；公网端口不暴露任何管理页面、管理 API 或指标
 
 ```text
 公网客户端 / 用户
    │  原版公开接口（/sub、/version 等）与 /healthz
    ▼
-[ subconverter-guard public :27100 ]  (HOST:PORT)
+[ subgate public :27100 ]  (HOST:PORT)
    ├─ 原版 subconverter 公开接口（/sub、/version、/getprofile、/convert 等，含 CORS 预检）
    ├─ 识别真实客户端 IP（支持可信代理与 IP 网段）
    ├─ 识别订阅地址、域名和订阅 ID
@@ -27,7 +27,7 @@
 内网运维 / 管理员
    │  管理员密码登录（随机初始密码 / 后台可改 / ADMIN_PASSWORD 可选），仅限受信网络访问
    ▼
-[ subconverter-guard admin :27101 ]  (ADMIN_HOST:ADMIN_PORT，默认 127.0.0.1)
+[ subgate admin :27101 ]  (ADMIN_HOST:ADMIN_PORT，默认 127.0.0.1)
    ├─ 内嵌 Vue 3 管理后台 /admin/（登录页仅输入管理密码）
    ├─ /api/admin/*、/metrics、/healthz（管理 API 与指标需登录）
    ├─ /admin 与 / 重定向到 /admin/（可配置）
@@ -55,7 +55,7 @@
   - 管理监听默认绑定 `127.0.0.1:27101`，管理后台、管理 API 与 `/metrics` 需要管理员密码登录（HttpOnly 会话 Cookie、登录失败限速）；登录页支持“记住密码（30 天免登）”，仅持久化随机凭证哈希并支持每次访问自动续期 30 天；未设置 `ADMIN_PASSWORD` 时启动会自动生成随机初始密码并输出到日志，登录后可在后台「系统」页修改管理密码，修改后的密码以加盐哈希保存在数据库并优先于环境变量；仍建议仅在内网访问
 - **多 subconverter 后端节点**
   - 后台「后端」页可添加、编辑或删除多个 subconverter 节点，修改后立即生效，无需重启；旧 `UPSTREAM_URL` / `UPSTREAM_TOKEN` 首次启动自动迁移为默认节点
-  - 每个节点可单独设置 Token（设置 `GUARD_SECRET_KEY` 后会加密保存到数据库，页面不会显示已保存的内容）
+  - 每个节点可单独设置 Token（设置 `SUBGATE_SECRET_KEY` 后会加密保存到数据库，页面不会显示已保存的内容）
   - 分配方式：按权重轮流分配（默认）、优先选最快的节点、按订阅 ID / 订阅地址 / 客户端 IP 固定使用同一节点；支持让一定比例的订阅优先试用指定节点，以及手动暂停某个节点接新请求
   - 自动切换：在总等待时间内，根据错误类型自动切换节点（连接错误、超时、5xx、429 会重试，4xx 不重试），最多尝试次数可配置
   - 健康检测与自动暂停：记录连续失败次数并定时访问 `/version` 检测节点是否可用；连续失败达到设定次数后自动暂停，等待一段时间后放行一次试探请求，成功即恢复；全部节点都暂停时仍允许一次试探
@@ -74,7 +74,7 @@
 普通用户只需要使用 Docker 镜像（**仅构建 `linux/arm64`**，适用于 ARM64 服务器 / ARM NAS / 树莓派等），镜像由 GitHub Actions 自动构建并发布到 GitHub Container Registry：
 
 ```bash
-docker pull ghcr.io/geekmus/subconverter-guard:latest
+docker pull ghcr.io/geekmus/subgate:latest
 ```
 
 ### Docker Compose
@@ -92,7 +92,7 @@ docker compose up -d
 docker compose -f docker-compose.yml -f docker-compose.ports.yml up -d
 
 # 未设置 ADMIN_PASSWORD 时，从容器日志查看随机初始密码
-docker compose logs subconverter-guard 2>&1 | grep "generated random admin password"
+docker compose logs subgate 2>&1 | grep "generated random admin password"
 ```
 
 基础 `docker-compose.yml` **不会发布任何宿主机端口**；只有显式加载 `docker-compose.ports.yml` 才会映射端口：
@@ -122,30 +122,30 @@ ssh -L 27101:127.0.0.1:27101 user@your-server
 
 ```bash
 # 准备宿主机数据目录（使用绝对路径或 $PWD/data 这类明确路径）
-mkdir -p /opt/subconverter-guard/data
+mkdir -p /opt/subgate/data
 
-docker run -d --name subconverter-guard --restart unless-stopped \
+docker run -d --name subgate --restart unless-stopped \
   -p 27100:27100 \
   -p 127.0.0.1:27101:27101 \
   -e UPSTREAM_URL=http://<subconverter-host>:25500 \
-  -v /opt/subconverter-guard/data:/data \
-  ghcr.io/geekmus/subconverter-guard:latest
+  -v /opt/subgate/data:/data \
+  ghcr.io/geekmus/subgate:latest
 
 # 首次启动未设置 ADMIN_PASSWORD 时，从日志查看随机初始密码
-docker logs subconverter-guard 2>&1 | grep "generated random admin password"
+docker logs subgate 2>&1 | grep "generated random admin password"
 ```
 
 - `ADMIN_PASSWORD` 完全可选：不设置时自动生成随机初始密码并打印到容器日志；也可在后台「系统」页修改管理密码，修改后持久化到数据库。
 - 如确实需要固定初始密码，可额外传入 `-e ADMIN_PASSWORD='<强密码>'`；后台修改密码后以数据库中的密码为准。
-- 数据持久化必须映射到 `/data`（例如 `-v /opt/subconverter-guard/data:/data` 或 `-v "$PWD/data:/data"`），不要使用命名卷；删除或更换该目录会丢失数据库、配置和已修改的密码。
+- 数据持久化必须映射到 `/data`（例如 `-v /opt/subgate/data:/data` 或 `-v "$PWD/data:/data"`），不要使用命名卷；删除或更换该目录会丢失数据库、配置和已修改的密码。
 
 ### 镜像标签与版本发布
 
-- 镜像发布到 `ghcr.io/geekmus/subconverter-guard`，仅构建 `linux/arm64`。
+- 镜像发布到 `ghcr.io/geekmus/subgate`，仅构建 `linux/arm64`。
 - 发布版本由发布工作流按 `Asia/Shanghai` 当天日期自动生成（`YYYY.MM.DD`；同一天再次发布自动递增为 `YYYY.MM.DD.1`、`.2`…），无需手动维护版本号（`package.json` 不再声明 `version`）。
 - 仅在 `main` 分支发布：只有改动涉及会进入镜像的代码或构建输入（`server/**`、`src/**`、`Dockerfile`、`package.json`、`Cargo.toml`、`Cargo.lock`、`build.rs` 等）时才会自动触发；文档、规则、Compose 配置与工作流本身变更不会触发镜像构建。也可在 Actions 页面选择 `main` 手动运行 `.github/workflows/publish-image.yml`。
 - 发布前会读取 GHCR 版本标签（`tags/list`）中的最新日期版本：同一天已有发布时自动递增修订号，拒绝回退；仅存在旧格式标签（如 `main`、`latest`）时会自动迁移到当天版本。检查与测试全部通过后才发布版本标签与 `latest`，并通过构建参数 `APP_VERSION`、`APP_COMMIT`、`APP_BRANCH` 注入镜像内的 `/version`、提交号、分支与后台版本信息。
-- 首次发布后，如 GHCR 包默认是私有的，请在 GitHub 仓库的 Packages 设置中将 `subconverter-guard` 可见性改为 Public；私有镜像需先 `docker login ghcr.io` 再拉取。
+- 首次发布后，如 GHCR 包默认是私有的，请在 GitHub 仓库的 Packages 设置中将 `subgate` 可见性改为 Public；私有镜像需先 `docker login ghcr.io` 再拉取。
 - 发布流程与发布前检查详见 [`docs/operations.md`](docs/operations.md)。
 
 ## 开发与本地构建
@@ -165,7 +165,7 @@ cargo build --release
 # 3. 启动服务
 cp .env.example .env
 # 编辑环境变量（至少设置 UPSTREAM_URL）
-./target/release/subconverter-guard
+./target/release/subgate
 ```
 
 开发调试（热更新）：
@@ -186,11 +186,11 @@ cp .env.example .env
 - **告警**：设置 `ALERT_WEBHOOK_URL` 与 `ALERT_WEBHOOK_TYPE`（`generic` / `feishu` / `wecom` / `telegram`），Telegram 另设 `ALERT_TELEGRAM_CHAT_ID`；后台「系统」页可发送测试告警。
 - **监控**：`GET http://127.0.0.1:27101/metrics` 输出 Prometheus 指标（请求数、拦截数、切换次数、缓存复用、各后端的在线 / 自动暂停 / 请求 / 失败 / 延迟状态），仅管理端口提供且需要登录（会话 Cookie 或请求头 `Authorization: Bearer <当前管理员密码>`）。
 - **管理 API**：全部 `/api/admin/*` 仅在管理端口提供；除 `/api/admin/me`、`/api/admin/login`、`/api/admin/logout` 外均需登录（会话 Cookie 或 Bearer 当前管理员密码）；「系统」页可修改管理密码并持久化。
-- **数据安全与备份**：`GUARD_SECRET_KEY` 用于加密后端 Token；后台「设置」页支持立即备份数据库、自动备份间隔与保留份数；后台「系统」页支持导出或导入包含后端节点、分配与缓存设置、防护设置和黑名单规则的配置。
+- **数据安全与备份**：`SUBGATE_SECRET_KEY` 用于加密后端 Token；后台「设置」页支持立即备份数据库、自动备份间隔与保留份数；后台「系统」页支持导出或导入包含后端节点、分配与缓存设置、防护设置和黑名单规则的配置。
 - **转换测试**：后台「转换测试」页可输入订阅地址测试转换（自动选择或指定节点），展示耗时、每次尝试过程和返回内容预览，不写入操作记录，也不受黑名单和频率限制影响。
 - **版本号规则**：参考 Simple Theme，仅使用日期版本：发布为 `YYYY.MM.DD`（同一天再次发布自动递增 `.1`、`.2`…），开发构建为 `YYYY.MM.DD+dev`。镜像发布工作流按 `Asia/Shanghai` 当天日期自动计算版本，并通过构建参数 `APP_VERSION`、`APP_COMMIT`、`APP_BRANCH` 注入镜像；本地构建按 `APP_VERSION` 环境变量 → 仓库根目录 `VERSION` 文件 → 与当前提交精确匹配的日期 git tag（如 `v2026.12.19`）→ 当前日期 `+dev` 解析，提交号与分支优先取 `APP_COMMIT` / `APP_BRANCH`，其次取 git，缺失时显示 `unknown`。界面侧栏、`/api/admin/me` 与公网 `/version` 使用同一版本号。
-- **对外版本标识**：公网 `/version` 由本服务直接生成，默认返回 `subconverter v<版本号> backend`；在后台「设置 → 公开 /version 标识」填写提供者名称（如 `mus`）后返回 `subconverter v<版本号> backend provided by mus`，保存后立即生效。也可配置自定义前缀/后缀模板（支持 `{version}`、`{provider}` 占位符，填写后覆盖默认的 `provided by` 追加）。环境变量 `VERSION_PROVIDER` / `VERSION_PREFIX` / `VERSION_SUFFIX` 仅作为初始默认值，后台设置保存后优先使用数据库中的值。
-- **精简展示与信息边界**：公网 `27100` 的 `/` 只保留 header（图标、项目名、主题切换）与转换入口，不展示仓库地址、标题、说明、底部链接、构建号或控制台归属信息；公网错误页只显示状态码、简短标题与返回首页按钮。管理登录页只保留品牌、主题切换（跟随系统 / 浅色 / 深色循环）与密码登录表单，不展示底部链接、版本或版权信息；登录后侧栏显示版本号、后端状态、三段式主题切换与退出登录入口，内容区顶部只保留页面标题，`/api/admin/me` 不返回提交号、分支或构建时间。
+- **对外版本标识**：公网 `/version` 由本服务直接生成，默认返回 `subgate v<版本号> backend`；在后台「设置 → 公开 /version 标识」填写提供者名称（如 `mus`）后返回 `subgate v<版本号> backend provided by mus`，保存后立即生效。也可配置自定义前缀/后缀模板（支持 `{version}`、`{provider}` 占位符，填写后覆盖默认的 `provided by` 追加）。环境变量 `VERSION_PROVIDER` / `VERSION_PREFIX` / `VERSION_SUFFIX` 仅作为初始默认值，后台设置保存后优先使用数据库中的值。
+- **精简展示与信息边界**：公网 `27100` 的 `/` 只保留 header（图标、项目名、主题切换）与转换入口，不展示仓库地址、标题、说明、底部链接、构建号或控制台归属信息；公网错误页只显示状态码、简短标题与返回首页按钮。管理登录页只保留品牌、主题切换（跟随系统 / 浅色 / 深色循环）与密码登录表单，不展示底部链接、版本或版权信息；登录后侧栏显示版本号、后端状态、三段式主题切换与退出登录入口，内容区顶部展示当前页面的标题与说明，`/api/admin/me` 不返回提交号、分支或构建时间。
 
 ## 安全建议
 

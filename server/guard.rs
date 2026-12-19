@@ -93,7 +93,7 @@ impl GuardEngine {
                 allowed: false,
                 action: RequestAction::Block,
                 status_code: 403,
-                message: "Forbidden by subconverter-guard blacklist",
+                message: "Forbidden by subgate blacklist",
                 matched_rule: Some(rule),
             };
         }

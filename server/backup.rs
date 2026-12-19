@@ -15,7 +15,7 @@ pub fn list_backups(dir: &str) -> Vec<BackupInfo> {
         let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
             continue;
         };
-        if !name.starts_with("guard-") || !name.ends_with(".db") {
+        if !name.starts_with("subgate-") || !name.ends_with(".db") {
             continue;
         }
         let Ok(meta) = entry.metadata() else {
@@ -43,7 +43,7 @@ pub fn list_backups(dir: &str) -> Vec<BackupInfo> {
 pub fn run_backup(db: &GuardDatabase, dir: &str, keep: u32) -> Result<BackupInfo, String> {
     fs::create_dir_all(dir).map_err(|e| format!("create backup dir: {e}"))?;
     let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S").to_string();
-    let file = format!("guard-{stamp}.db");
+    let file = format!("subgate-{stamp}.db");
     let path = Path::new(dir).join(&file);
     db.backup_to(&path.to_string_lossy()).map_err(|e| e.to_string())?;
     let meta = fs::metadata(&path).map_err(|e| e.to_string())?;
@@ -81,6 +81,6 @@ pub fn maybe_run_scheduled_backup(state: &AppState) {
         return;
     }
     if let Err(err) = run_backup(&state.db, &state.config.backup_dir, settings.backup_keep) {
-        eprintln!("[subconverter-guard] scheduled backup failed: {err}");
+        eprintln!("[subgate] scheduled backup failed: {err}");
     }
 }

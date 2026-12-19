@@ -2,7 +2,7 @@
 
 ## Docker 镜像与版本
 
-- 镜像：`ghcr.io/geekmus/subconverter-guard`
+- 镜像：`ghcr.io/geekmus/subgate`
 - 默认标签：`latest`
 - 架构：仅 `linux/arm64`
 - 版本来源：由发布工作流自动计算，格式 `YYYY.MM.DD` 或同日修订 `YYYY.MM.DD.N`（例如 `2026.12.19`、`2026.12.19.1`），无需手动维护版本号（`package.json` 不再声明 `version`）。
@@ -13,7 +13,7 @@
   2. 通过 GHCR 版本标签列表（`tags/list`）读取最新日期版本；
   3. 同一天已有版本时自动递增修订号；拒绝发布早于当前发布日的版本；仅有旧格式标签（如 `main`、`latest`）时自动迁移到当天版本；
   4. 运行 `bun run check` 与 `bun run test`，全部通过后才构建镜像。
-- 发布结果：推送镜像标签 `ghcr.io/geekmus/subconverter-guard:<version>` 与 `latest`，通过构建参数 `APP_VERSION`、`APP_COMMIT`、`APP_BRANCH` 注入镜像内的 `/version` 与后台版本信息，并写入 OCI labels 与 manifest annotations。
+- 发布结果：推送镜像标签 `ghcr.io/geekmus/subgate:<version>` 与 `latest`，通过构建参数 `APP_VERSION`、`APP_COMMIT`、`APP_BRANCH` 注入镜像内的 `/version` 与后台版本信息，并写入 OCI labels 与 manifest annotations。
 
 ### 发布新版本
 
@@ -36,23 +36,23 @@ docker compose pull
 docker compose up -d
 # 需要直接映射端口时显式叠加端口层：
 docker compose -f docker-compose.yml -f docker-compose.ports.yml up -d
-docker compose logs subconverter-guard 2>&1 | grep "generated random admin password"
+docker compose logs subgate 2>&1 | grep "generated random admin password"
 ```
 
 直接使用 `docker run`（注意保留原有数据目录、端口和额外环境变量；**必须使用宿主机路径映射到 `/data`，不要使用命名卷**）：
 
 ```bash
-docker pull ghcr.io/geekmus/subconverter-guard:latest
-docker stop subconverter-guard
-docker rm subconverter-guard
+docker pull ghcr.io/geekmus/subgate:latest
+docker stop subgate
+docker rm subgate
 docker run -d \
-  --name subconverter-guard \
+  --name subgate \
   --restart unless-stopped \
   -p 27100:27100 \
   -p 127.0.0.1:27101:27101 \
   -e UPSTREAM_URL=http://<subconverter-host>:25500 \
-  -v /opt/subconverter-guard/data:/data \
-  ghcr.io/geekmus/subconverter-guard:latest
+  -v /opt/subgate/data:/data \
+  ghcr.io/geekmus/subgate:latest
 ```
 
 不要为了升级而删除持久化数据；升级前建议先通过后台备份或复制路径映射目录中的数据库。未设置 `ADMIN_PASSWORD` 时，首次启动日志会输出 `generated random admin password`；登录后可在「系统」页修改管理密码，修改后的密码以加盐哈希保存在数据库。管理后台默认仅建议监听本机回环 `127.0.0.1:27101`，远程管理优先使用 SSH 端口转发；更完整的环境变量与行为说明见 [GUIDE.md](GUIDE.md)。

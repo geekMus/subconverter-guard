@@ -1,12 +1,12 @@
 [package]
-name = "subconverter-guard"
+name = "subgate"
 version = "0.1.0"
 edition = "2024"
-description = "Ultra-lightweight Rust monitoring gateway, request auditor, blacklist firewall, and embedded Vue 3 admin WebUI for tindy2013/subconverter."
-repository = "https://github.com/geekMus/subconverter-guard"
+description = "Subgate — ultra-lightweight Rust subscription conversion gateway, request auditor, blacklist firewall, and embedded Vue 3 admin WebUI."
+repository = "https://github.com/geekMus/subgate"
 
 [[bin]]
-name = "subconverter-guard"
+name = "subgate"
 path = "server/main.rs"
 
 [dependencies]

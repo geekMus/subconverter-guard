@@ -116,7 +116,7 @@ async function exportConfig() {
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = url;
-    link.download = "subconverter-guard-config.json";
+    link.download = "subgate-config.json";
     link.click();
     URL.revokeObjectURL(url);
     emit("notify", "配置已导出到文件", "ok");
@@ -217,12 +217,6 @@ onMounted(() => {
 
 <template>
   <div class="st-page">
-    <div class="st-card st-toolbar-card">
-      <p class="st-page-note">
-        告警通知、配置导入导出与管理密码修改点击后立即生效；下方展示后端节点信息与最近 20 条管理员操作记录
-      </p>
-    </div>
-
     <div class="st-settings-grid">
       <section class="st-card st-settings-section">
         <header class="st-settings-section-head">
@@ -385,7 +379,7 @@ onMounted(() => {
             </span>
           </div>
           <p class="text-[11px] text-ink-3">
-            Token 仅保存在服务端；设置 <code class="st-code">GUARD_SECRET_KEY</code> 后加密存储
+            Token 仅保存在服务端；设置 <code class="st-code">SUBGATE_SECRET_KEY</code> 后加密存储
           </p>
         </div>
       </section>

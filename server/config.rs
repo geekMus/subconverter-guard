@@ -93,7 +93,7 @@ impl ServerConfig {
         let db_path = match env_var("DB_PATH") {
             Some(raw) if raw == ":memory:" => raw,
             Some(raw) => raw,
-            None => PathBuf::from(&data_dir).join("guard.db").to_string_lossy().to_string(),
+            None => PathBuf::from(&data_dir).join("subgate.db").to_string_lossy().to_string(),
         };
 
         let dev_frontend_url = env_var("DEV_FRONTEND_URL")
@@ -124,7 +124,7 @@ impl ServerConfig {
             cleanup_interval_sec: parse_u64("CLEANUP_INTERVAL_SEC", 3600, 10, 86_400),
             redirect_root_to_admin: parse_bool("REDIRECT_ROOT_TO_ADMIN", true),
             dev_frontend_url,
-            secret_key: env_var("GUARD_SECRET_KEY"),
+            secret_key: env_var("SUBGATE_SECRET_KEY"),
             alert_webhook_url: env_var("ALERT_WEBHOOK_URL"),
             alert_webhook_type: env_var("ALERT_WEBHOOK_TYPE")
                 .unwrap_or_else(|| "generic".to_string())

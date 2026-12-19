@@ -99,12 +99,12 @@ fn response_from_cached(
             builder = builder.header(hn, hv);
         }
     }
-    builder = builder.header("x-guard-action", action);
+    builder = builder.header("x-subgate-action", action);
     if attempts > 0 {
-        builder = builder.header("x-guard-attempts", attempts.to_string());
+        builder = builder.header("x-subgate-attempts", attempts.to_string());
     }
     if let Some(tag) = cache_header {
-        builder = builder.header("x-guard-cache", tag);
+        builder = builder.header("x-subgate-cache", tag);
     }
     builder.body(Body::from(cached.body)).unwrap()
 }
@@ -684,7 +684,7 @@ pub async fn handle_guarded_proxy(
         return Response::builder()
             .status(StatusCode::from_u16(decision.status_code).unwrap_or(StatusCode::FORBIDDEN))
             .header("content-type", "text/plain; charset=utf-8")
-            .header("x-guard-action", decision.action.as_str())
+            .header("x-subgate-action", decision.action.as_str())
             .body(Body::from(decision.message))
             .unwrap();
     }

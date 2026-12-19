@@ -32,13 +32,13 @@ RUN cargo build --release --locked
 
 # 3) Minimal runtime image
 FROM alpine:3.21 AS runner
-LABEL org.opencontainers.image.title="subconverter-guard" \
-      org.opencontainers.image.description="Subconverter monitoring gateway with embedded admin console" \
-      org.opencontainers.image.source="https://github.com/geekMus/subconverter-guard"
+LABEL org.opencontainers.image.title="subgate" \
+      org.opencontainers.image.description="Subgate subscription conversion gateway with embedded admin console" \
+      org.opencontainers.image.source="https://github.com/geekMus/subgate"
 RUN apk add --no-cache ca-certificates tzdata
 
 WORKDIR /app
-COPY --from=rust-builder /app/target/release/subconverter-guard /usr/local/bin/subconverter-guard
+COPY --from=rust-builder /app/target/release/subgate /usr/local/bin/subgate
 
 ENV HOST=0.0.0.0
 ENV PORT=27100
@@ -47,7 +47,7 @@ ENV ADMIN_PORT=27101
 ENV DATA_DIR=/data
 
 # Persist data with an explicit host path bind mount at runtime, e.g.
-#   -v /opt/subconverter-guard/data:/data
+#   -v /opt/subgate/data:/data
 # No VOLUME is declared so Docker never creates an implicit named/anonymous volume.
 # Declare container ports for Docker/panel discovery. EXPOSE is metadata only;
 # publishing to the host still requires explicit -p or docker-compose.ports.yml.
@@ -56,4 +56,4 @@ EXPOSE 27100 27101
 
 # Zero-config defaults: no ADMIN_PASSWORD is required; release builds generate a random admin password
 # on startup and print it to container logs (change it later in Settings).
-ENTRYPOINT ["/usr/local/bin/subconverter-guard"]
+ENTRYPOINT ["/usr/local/bin/subgate"]

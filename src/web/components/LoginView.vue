@@ -4,8 +4,8 @@ import { AlertCircle, Eye, EyeOff, Lock } from "lucide-vue-next";
 import { ref } from "vue";
 import { api, ApiError } from "../api";
 import BrandMark from "./ui/BrandMark.vue";
-import UiButton from "./ui/UiButton.vue";
 import ThemeToggle from "./ui/ThemeToggle.vue";
+import UiButton from "./ui/UiButton.vue";
 import UiCheckbox from "./ui/UiCheckbox.vue";
 
 const emit = defineEmits<{
@@ -38,27 +38,34 @@ async function submit() {
 
 <template>
   <div class="st-root st-login">
-    <header class="st-login-bar">
+    <div class="st-login-backdrop" aria-hidden="true">
+      <span class="st-login-grid"></span>
+      <span class="st-login-glow"></span>
+    </div>
+
+    <header class="st-login-top">
+      <div class="st-login-brand">
+        <BrandMark size="sm" />
+        <div class="st-login-brand-copy">
+          <span class="st-login-brand-name">Subgate</span>
+          <span class="st-login-brand-sub">订阅转换防护后台</span>
+        </div>
+      </div>
       <ThemeToggle variant="icon" class="st-login-theme" />
     </header>
 
     <main class="st-login-main">
-      <div class="st-login-brand">
-        <BrandMark size="xl" />
-        <div class="st-login-brand-copy">
-          <span class="st-login-brand-name">Subconverter</span>
-          <span class="st-login-brand-sub">订阅转换防护后台</span>
-        </div>
-      </div>
-
       <section class="st-login-card" aria-labelledby="login-title">
-        <h1 id="login-title" class="st-login-title">登录</h1>
+        <div class="st-login-head">
+          <span class="st-login-badge" aria-hidden="true"><Lock class="h-4 w-4" /></span>
+          <h1 id="login-title" class="st-login-title">登录管理后台</h1>
+          <p class="st-login-desc">输入管理密码以继续访问控制台</p>
+        </div>
 
         <form class="st-login-form" @submit.prevent="submit">
           <div>
             <label for="admin-token" class="st-label">管理密码</label>
             <div class="st-login-input-wrap">
-              <Lock class="st-login-input-icon" aria-hidden="true" />
               <input
                 id="admin-token"
                 v-model="token"
@@ -99,6 +106,8 @@ async function submit() {
             {{ loading ? "登录中..." : "登录" }}
           </UiButton>
         </form>
+
+        <p class="st-login-foot">仅限授权管理员访问 · 登录会话通过 HttpOnly Cookie 保护</p>
       </section>
     </main>
   </div>
@@ -110,20 +119,87 @@ async function submit() {
   display: flex;
   flex-direction: column;
   min-height: 100svh;
-  padding: 20px clamp(18px, 4vw, 44px) 36px;
+  padding: 0 clamp(16px, 4vw, 40px) 32px;
+  overflow: hidden;
+  background: var(--st-canvas);
 }
 
-.st-login-bar {
+.st-login-backdrop {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.st-login-grid {
+  position: absolute;
+  inset: 0;
+  background-image:
+    linear-gradient(to right, var(--st-line) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--st-line) 1px, transparent 1px);
+  background-size: 64px 64px;
+  opacity: 0.55;
+  mask-image: radial-gradient(ellipse 75% 62% at 50% 36%, #000 18%, transparent 74%);
+  -webkit-mask-image: radial-gradient(ellipse 75% 62% at 50% 36%, #000 18%, transparent 74%);
+}
+
+.st-login-glow {
+  position: absolute;
+  top: -260px;
+  left: 50%;
+  width: 780px;
+  height: 600px;
+  transform: translateX(-50%);
+  background: radial-gradient(closest-side, var(--st-brand-soft), transparent 72%);
+  filter: blur(24px);
+  opacity: 0.95;
+}
+
+.st-login-top {
   position: relative;
   z-index: 2;
   display: flex;
-  justify-content: flex-end;
+  align-items: center;
+  justify-content: space-between;
   width: 100%;
-  max-width: 1060px;
+  max-width: 1160px;
+  height: 72px;
   margin: 0 auto;
 }
 
-.st-login-bar .st-login-theme {
+.st-login-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.st-login-brand-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+  line-height: 1.2;
+}
+
+.st-login-brand-name {
+  color: var(--st-ink);
+  font-family: var(--st-font-display);
+  font-size: 0.92rem;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+  white-space: nowrap;
+}
+
+.st-login-brand-sub {
+  color: var(--st-ink-3);
+  font-size: 0.64rem;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+
+.st-login-top .st-login-theme {
   width: 36px;
   height: 36px;
   border-color: var(--st-line);
@@ -133,68 +209,58 @@ async function submit() {
 .st-login-main {
   position: relative;
   z-index: 2;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 400px;
-  align-items: center;
-  gap: clamp(40px, 6vw, 88px);
+  display: flex;
   flex: 1 1 auto;
-  width: 100%;
-  max-width: 1060px;
-  margin: 0 auto;
-  padding: 20px 0 36px;
-}
-
-.st-login-brand {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 22px;
-  min-width: 0;
-}
-
-.st-login-brand-copy {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  min-width: 0;
-}
-
-.st-login-brand-name {
-  color: var(--st-ink);
-  font-family: var(--st-font-display);
-  font-size: clamp(2.4rem, 4.3vw, 3.5rem);
-  font-weight: 650;
-  letter-spacing: -0.045em;
-  line-height: 0.95;
-  white-space: nowrap;
-}
-
-.st-login-brand-sub {
-  color: var(--st-ink-3);
-  font-size: 0.82rem;
-  font-weight: 500;
-  letter-spacing: 0.16em;
-  line-height: 1.4;
-  white-space: nowrap;
+  align-items: center;
+  justify-content: center;
+  padding: 24px 0 64px;
 }
 
 .st-login-card {
   width: 100%;
-  padding: 32px 30px 28px;
+  max-width: 404px;
+  padding: 32px 30px 26px;
   border: 1px solid var(--st-line);
-  border-radius: 20px;
+  border-radius: 18px;
   background: var(--st-bg);
-  box-shadow: var(--st-shadow-2);
+  box-shadow: var(--st-shadow-3);
+}
+
+.st-login-head {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 24px;
+  text-align: center;
+}
+
+.st-login-badge {
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  margin-bottom: 8px;
+  border: 1px solid var(--st-brand-line);
+  border-radius: 12px;
+  background: var(--st-brand-soft);
+  color: var(--st-brand);
 }
 
 .st-login-title {
-  margin: 0 0 24px;
+  margin: 0;
   color: var(--st-ink);
   font-family: var(--st-font-display);
   font-size: 1.35rem;
   font-weight: 650;
   letter-spacing: -0.03em;
-  line-height: 1.2;
+  line-height: 1.25;
+}
+
+.st-login-desc {
+  margin: 0;
+  color: var(--st-ink-3);
+  font-size: 0.8rem;
 }
 
 .st-login-form {
@@ -205,31 +271,21 @@ async function submit() {
 
 .st-login-input-wrap {
   position: relative;
-}
-
-.st-login-input-icon {
-  position: absolute;
-  top: 50%;
-  left: 14px;
-  z-index: 1;
-  width: 16px;
-  height: 16px;
-  color: var(--st-ink-3);
-  transform: translateY(-50%);
-  pointer-events: none;
+  margin-top: 6px;
 }
 
 .st-login-input {
-  height: 46px;
-  padding: 0 44px 0 40px;
-  border-radius: 12px;
+  width: 100%;
+  height: 44px;
+  padding: 0 42px 0 12px;
+  border-radius: 10px;
   font-size: 0.88rem;
 }
 
 .st-login-eye {
   position: absolute;
   top: 50%;
-  right: 6px;
+  right: 5px;
   width: 34px;
   height: 34px;
   transform: translateY(-50%);
@@ -241,7 +297,8 @@ async function submit() {
   gap: 8px;
   margin: 0;
   padding: 10px 12px;
-  border-radius: var(--st-r-sm);
+  border: 1px solid color-mix(in srgb, var(--st-danger) 25%, transparent);
+  border-radius: 9px;
   background: var(--st-danger-soft);
   color: var(--st-danger);
   font-size: 0.78rem;
@@ -250,55 +307,28 @@ async function submit() {
 
 .st-login-submit {
   width: 100%;
-  height: 46px;
+  height: 44px;
   margin-top: 2px;
-  border-radius: 12px;
-  font-size: 0.9rem;
+  border-radius: 10px;
+  font-size: 0.88rem;
 }
 
-@media (max-width: 860px) {
-  .st-login-main {
-    grid-template-columns: minmax(0, 1fr);
-    align-content: center;
-    gap: 30px;
-    max-width: 400px;
-    padding: 28px 0 24px;
-  }
+.st-login-foot {
+  margin: 18px 0 0;
+  color: var(--st-ink-3);
+  font-size: 0.68rem;
+  line-height: 1.5;
+  text-align: center;
+}
 
-  .st-login-brand {
-    flex-direction: row;
-    align-items: center;
-    gap: 14px;
-  }
-
-  .st-login-brand-copy {
-    gap: 2px;
-  }
-
-  .st-login-brand-name {
-    font-size: 1.35rem;
-    letter-spacing: -0.03em;
-  }
-
-  .st-login-brand-sub {
-    font-size: 0.68rem;
-    letter-spacing: 0.08em;
-  }
-
-  .st-login-brand :deep(.st-brand-mark--xl) {
-    width: 46px;
-    height: 46px;
-    border-radius: 14px;
-  }
-
-  .st-login-brand :deep(.st-brand-mark--xl svg) {
-    width: 27px;
-    height: 27px;
+@media (max-width: 480px) {
+  .st-login-top {
+    height: 60px;
   }
 
   .st-login-card {
     padding: 26px 20px 22px;
-    border-radius: 18px;
+    border-radius: 16px;
   }
 }
 </style>

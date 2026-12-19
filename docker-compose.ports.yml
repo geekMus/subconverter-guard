@@ -2,7 +2,7 @@
 #   docker compose -f docker-compose.yml -f docker-compose.ports.yml up -d
 # 可通过 .env 的 PORT / ADMIN_PORT 调整宿主机与容器监听端口，PUBLIC_BIND 调整公网绑定地址。
 services:
-  subconverter-guard:
+  subgate:
     ports:
       # 公网转换入口（默认绑定所有网卡）
       - "${PUBLIC_BIND:-0.0.0.0}:${PORT:-27100}:${PORT:-27100}"

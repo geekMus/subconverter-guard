@@ -262,13 +262,13 @@ fn not_found() -> Response {
 
 /// Render the gateway's own /version payload (never proxied to an upstream backend).
 fn render_public_version(provider: &str, prefix: &str, suffix: &str) -> String {
-    let version = env!("GUARD_VERSION");
+    let version = env!("SUBGATE_VERSION");
     let render = |template: &str| {
         template
             .replace("{version}", version)
             .replace("{provider}", provider)
     };
-    let core = render("subconverter v{version} backend");
+    let core = render("subgate v{version} backend");
     if !prefix.is_empty() || !suffix.is_empty() {
         format!("{}{}{}\n", render(prefix), core, render(suffix))
     } else if !provider.is_empty() {
@@ -308,7 +308,7 @@ const PUBLIC_PAGE_TEMPLATE: &str = r##"<!doctype html>
     (function () {
       var root = document.documentElement;
       var t = "auto";
-      try { var s = localStorage.getItem("scg.theme"); if (s === "light" || s === "dark") t = s; } catch (e) {}
+      try { var s = localStorage.getItem("sg_theme"); if (s === "light" || s === "dark") t = s; } catch (e) {}
       root.setAttribute("data-theme", t);
     })();
   </script>
@@ -599,9 +599,9 @@ const PUBLIC_PAGE_TEMPLATE: &str = r##"<!doctype html>
 <div class="shell">
   <div class="ambient" aria-hidden="true"><span class="halo halo-a"></span><span class="halo halo-b"></span><span class="ring"></span></div>
   <header class="top">
-    <a class="home" href="/" title="回到首页" aria-label="Subconverter 首页">
+    <a class="home" href="/" title="回到首页" aria-label="Subgate 首页">
       <span class="mark" aria-hidden="true"><img src="data:image/png;base64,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" alt="" width="34" height="34" draggable="false"/></span>
-      <span class="brand">Subconverter</span>
+      <span class="brand">Subgate</span>
       <span class="brand-sub">订阅转换防护</span>
     </a>
     <span class="top-sp"></span>
@@ -619,7 +619,7 @@ const PUBLIC_PAGE_TEMPLATE: &str = r##"<!doctype html>
     var root = document.documentElement;
     var btn = document.getElementById("theme");
     if (btn) {
-      var K = "scg.theme";
+      var K = "sg_theme";
       function cur() {
         var t = root.getAttribute("data-theme");
         return (t === "light" || t === "dark") ? t : "auto";
@@ -724,7 +724,7 @@ fn render_public_page(robots: &str, title: &str, body: &str) -> String {
 }
 
 fn render_public_info_page() -> String {
-    render_public_page("index,follow", "Subconverter · 订阅转换防护", PUBLIC_HOME_BODY)
+    render_public_page("index,follow", "Subgate · 订阅转换防护", PUBLIC_HOME_BODY)
 }
 
 fn render_public_error_page(status: StatusCode) -> String {
@@ -738,7 +738,7 @@ fn render_public_error_page(status: StatusCode) -> String {
     let body = format!(
         r##"<main class="stage"><section class="error-panel anim"><div class="err-code">{code}</div><h1>{heading}</h1><a class="back-btn" href="/">返回首页</a></section></main>"##
     );
-    let title = format!("{code} · Subconverter");
+    let title = format!("{code} · Subgate");
     render_public_page("noindex,nofollow", &title, &body)
 }
 
@@ -979,7 +979,7 @@ async fn admin_fallback_handler(State(state): State<AppState>, req: Request<Body
         return Response::builder()
             .status(StatusCode::OK)
             .header(header::CONTENT_TYPE, "text/plain; charset=utf-8")
-            .body(Body::from("subconverter-guard admin"))
+            .body(Body::from("subgate admin"))
             .unwrap();
     }
 
@@ -1195,7 +1195,7 @@ mod tests {
         // 1. Embedded Vue UI served under /admin/ on the admin listener.
         let ui_res = client.get(format!("{admin_base}/admin/")).send().await.unwrap();
         assert_eq!(ui_res.status(), 200);
-        assert!(ui_res.text().await.unwrap().contains("<title>Subconverter · 订阅转换防护后台</title>"));
+        assert!(ui_res.text().await.unwrap().contains("<title>Subgate · 订阅转换防护后台</title>"));
 
         // 2. The public listener hides the entire admin surface.
         let raw_admin = client.get(format!("{public_base}/readconf")).send().await.unwrap();
@@ -1218,15 +1218,15 @@ mod tests {
             info_page.headers().get(header::ACCESS_CONTROL_ALLOW_ORIGIN).unwrap(),
             "*"
         );
-        assert!(info_page.headers().get("x-subconverter-guard-version").is_none());
-        assert!(info_page.headers().get("x-subconverter-guard-commit").is_none());
-        assert!(info_page.headers().get("x-subconverter-guard-source").is_none());
+        assert!(info_page.headers().get("x-subgate-version").is_none());
+        assert!(info_page.headers().get("x-subgate-commit").is_none());
+        assert!(info_page.headers().get("x-subgate-source").is_none());
         assert!(info_page.headers().get(header::ACCESS_CONTROL_EXPOSE_HEADERS).is_none());
         assert_eq!(info_page.headers().get("x-content-type-options").unwrap(), "nosniff");
         assert_eq!(info_page.headers().get("x-frame-options").unwrap(), "DENY");
         assert!(info_page.headers().get("content-security-policy").is_some());
         let info_html = info_page.text().await.unwrap();
-        assert!(info_html.contains("<title>Subconverter · 订阅转换防护</title>"));
+        assert!(info_html.contains("<title>Subgate · 订阅转换防护</title>"));
         assert!(info_html.contains("订阅转换防护"));
         assert!(!info_html.contains("github.com/geekMus"));
         assert!(!info_html.contains("class=\"repo\""));
@@ -1241,8 +1241,8 @@ mod tests {
         assert!(!info_html.contains("build-branch"));
         assert!(!info_html.contains("data-page="));
         assert!(!info_html.contains("__SUBCONVERTER_GUARD"));
-        assert!(!info_html.contains(env!("GUARD_VERSION")));
-        assert!(!info_html.contains(env!("GUARD_BUILD_COMMIT")));
+        assert!(!info_html.contains(env!("SUBGATE_VERSION")));
+        assert!(!info_html.contains(env!("SUBGATE_BUILD_COMMIT")));
         assert!(!info_html.contains("humans.txt"));
         assert!(!info_html.contains("version.json"));
         assert!(!info_html.contains("console.log"));
@@ -1262,7 +1262,7 @@ mod tests {
             "text/html; charset=utf-8"
         );
         let not_found_html = browser_404.text().await.unwrap();
-        assert!(not_found_html.contains("404 · Subconverter"));
+        assert!(not_found_html.contains("404 · Subgate"));
         assert!(not_found_html.contains("页面不存在"));
         assert!(not_found_html.contains("noindex,nofollow"));
         assert!(!not_found_html.contains("app-version-info"));
@@ -1281,7 +1281,7 @@ mod tests {
             "text/html; charset=utf-8"
         );
         let forbidden_html = browser_403.text().await.unwrap();
-        assert!(forbidden_html.contains("403 · Subconverter"));
+        assert!(forbidden_html.contains("403 · Subgate"));
         assert!(forbidden_html.contains("禁止访问"));
         assert!(!forbidden_html.contains("app-version-info"));
         let plain_404 = client
@@ -1335,8 +1335,8 @@ mod tests {
         assert_eq!(
             version_text,
             format!(
-                "subconverter v{} backend provided by mus\n",
-                env!("GUARD_VERSION")
+                "subgate v{} backend provided by mus\n",
+                env!("SUBGATE_VERSION")
             )
         );
         assert!(!version_text.contains("mock"), "/version must not be proxied upstream");
@@ -1438,7 +1438,7 @@ mod tests {
         assert_eq!(me_authed["authenticated"], true);
         assert_eq!(me_authed["authRequired"], true);
         assert!(me_authed["expiresAt"].is_i64());
-        assert_eq!(me_authed["version"], env!("GUARD_VERSION"));
+        assert_eq!(me_authed["version"], env!("SUBGATE_VERSION"));
         assert!(me_authed.get("buildCommit").is_none());
         assert!(me_authed.get("buildBranch").is_none());
         assert!(me_authed.get("buildTime").is_none());
@@ -1486,8 +1486,8 @@ mod tests {
         assert_eq!(
             branded_version,
             format!(
-                "subconverter v{} backend provided by integration-provider\n",
-                env!("GUARD_VERSION")
+                "subgate v{} backend provided by integration-provider\n",
+                env!("SUBGATE_VERSION")
             )
         );
         settings_json["versionProvider"] = json!("");
@@ -1510,7 +1510,7 @@ mod tests {
             .unwrap();
         assert_eq!(
             custom_version,
-            format!(" | subconverter v{} backend\n", env!("GUARD_VERSION"))
+            format!(" | subgate v{} backend\n", env!("SUBGATE_VERSION"))
         );
 
         let root = no_redirect
@@ -1738,7 +1738,7 @@ mod tests {
             axum::serve(failing_listener, failing_router).await.unwrap();
         });
 
-        let backup_dir = std::env::temp_dir().join(format!("scg-test-backups-{}", crate::db::now_ms()));
+        let backup_dir = std::env::temp_dir().join(format!("subgate-test-backups-{}", crate::db::now_ms()));
         let mut cfg = ServerConfig::from_env();
         cfg.host = "127.0.0.1".into();
         cfg.port = 0;
@@ -1818,8 +1818,8 @@ mod tests {
         );
         let res = client.get(&sub_url).send().await.unwrap();
         assert_eq!(res.status(), StatusCode::OK);
-        assert_eq!(res.headers().get("x-guard-attempts").unwrap(), "2");
-        assert_eq!(res.headers().get("x-guard-action").unwrap(), "allow");
+        assert_eq!(res.headers().get("x-subgate-attempts").unwrap(), "2");
+        assert_eq!(res.headers().get("x-subgate-action").unwrap(), "allow");
         assert!(res.text().await.unwrap().contains("ok"));
 
         let logs: serde_json::Value = auth(client.get(format!("{base}/api/admin/logs?pageSize=5")))
@@ -1894,7 +1894,7 @@ mod tests {
                 let status = r.status().as_u16();
                 let tag = r
                     .headers()
-                    .get("x-guard-cache")
+                    .get("x-subgate-cache")
                     .and_then(|v| v.to_str().ok())
                     .unwrap_or("")
                     .to_string();
@@ -1912,7 +1912,7 @@ mod tests {
         assert!(tags.iter().any(|t| t == "coalesced" || t == "miss"), "tags: {tags:?}");
 
         let cached = client.get(&cache_url).send().await.unwrap();
-        assert_eq!(cached.headers().get("x-guard-cache").unwrap(), "hit");
+        assert_eq!(cached.headers().get("x-subgate-cache").unwrap(), "hit");
         assert_eq!(hits.load(AtomicOrdering::SeqCst), 1);
 
         // 4) Stale-if-error: expire TTL, break all upstreams, still get last good response.
@@ -1920,7 +1920,7 @@ mod tests {
         healthy_ok.store(false, AtomicOrdering::SeqCst);
         let stale = client.get(&cache_url).send().await.unwrap();
         assert_eq!(stale.status(), 200);
-        assert_eq!(stale.headers().get("x-guard-cache").unwrap(), "stale");
+        assert_eq!(stale.headers().get("x-subgate-cache").unwrap(), "stale");
         assert!(stale.text().await.unwrap().contains("proxies"));
         healthy_ok.store(true, AtomicOrdering::SeqCst);
 
@@ -1979,9 +1979,9 @@ mod tests {
             .text()
             .await
             .unwrap();
-        assert!(metrics.contains("guard_backends_total 2"));
-        assert!(metrics.contains("guard_failover_requests_total"));
-        assert!(metrics.contains("guard_cache_entries"));
+        assert!(metrics.contains("subgate_backends_total 2"));
+        assert!(metrics.contains("subgate_failover_requests_total"));
+        assert!(metrics.contains("subgate_cache_entries"));
 
         let exported: serde_json::Value = auth(client.get(format!("{base}/api/admin/config/export")))
             .send()
@@ -2060,8 +2060,8 @@ mod tests {
             .unwrap();
         assert_eq!(public_info.status(), StatusCode::OK);
         let public_html = public_info.text().await.unwrap();
-        assert!(public_html.contains("<title>Subconverter · 订阅转换防护</title>"));
-        assert!(!public_html.contains(env!("GUARD_VERSION")));
+        assert!(public_html.contains("<title>Subgate · 订阅转换防护</title>"));
+        assert!(!public_html.contains(env!("SUBGATE_VERSION")));
         for path in [
             "/admin",
             "/admin/",
@@ -2091,7 +2091,7 @@ mod tests {
         assert_eq!(local_version.status(), StatusCode::OK);
         assert_eq!(
             local_version.text().await.unwrap(),
-            format!("subconverter v{} backend\n", env!("GUARD_VERSION"))
+            format!("subgate v{} backend\n", env!("SUBGATE_VERSION"))
         );
         for path in ["/readconf", "/updateconf", "/refreshrules", "/flushcache"] {
             let res = client
@@ -2146,7 +2146,7 @@ mod tests {
         assert_eq!(admin.headers().get(header::LOCATION).unwrap(), "/admin/");
         let ui = client.get(format!("{admin_base}/admin/")).send().await.unwrap();
         assert_eq!(ui.status(), StatusCode::OK);
-        assert!(ui.text().await.unwrap().contains("<title>Subconverter · 订阅转换防护后台</title>"));
+        assert!(ui.text().await.unwrap().contains("<title>Subgate · 订阅转换防护后台</title>"));
 
         let me: serde_json::Value = client
             .get(format!("{admin_base}/api/admin/me"))
@@ -2254,9 +2254,9 @@ mod tests {
             .unwrap();
         assert_eq!(metrics.status(), StatusCode::OK);
         let metrics_text = metrics.text().await.unwrap();
-        assert!(metrics_text.contains("guard_backends_total"));
-        assert!(metrics_text.contains("guard_logs_total"));
-        assert!(metrics_text.contains("guard_logs_retention_days"));
+        assert!(metrics_text.contains("subgate_backends_total"));
+        assert!(metrics_text.contains("subgate_logs_total"));
+        assert!(metrics_text.contains("subgate_logs_retention_days"));
         let metrics_bearer = client
             .get(format!("{admin_base}/metrics"))
             .bearer_auth("test-admin-secret")
@@ -2321,29 +2321,29 @@ mod tests {
 
     #[test]
     fn version_branding_is_configurable() {
-        let v = env!("GUARD_VERSION");
-        assert_eq!(render_public_version("", "", ""), format!("subconverter v{v} backend\n"));
+        let v = env!("SUBGATE_VERSION");
+        assert_eq!(render_public_version("", "", ""), format!("subgate v{v} backend\n"));
         assert_eq!(
             render_public_version("mus", "", ""),
-            format!("subconverter v{v} backend provided by mus\n")
+            format!("subgate v{v} backend provided by mus\n")
         );
         assert_eq!(
             render_public_version("mus", "mus :: ", " | v{version}"),
-            format!("mus :: subconverter v{v} backend | v{v}\n")
+            format!("mus :: subgate v{v} backend | v{v}\n")
         );
         let home = render_public_info_page();
-        assert!(home.contains("<title>Subconverter · 订阅转换防护</title>"));
+        assert!(home.contains("<title>Subgate · 订阅转换防护</title>"));
         assert!(home.contains("id=\"entry-url\""));
         assert!(!home.contains("class=\"repo\""));
         assert!(!home.contains("github.com/geekMus"));
         assert!(!home.contains("app-version-info"));
         assert!(!home.contains("build-commit"));
-        assert!(!home.contains(env!("GUARD_VERSION")));
+        assert!(!home.contains(env!("SUBGATE_VERSION")));
         assert!(!home.contains("humans.txt"));
         assert!(!home.contains("version.json"));
         assert!(!home.contains("__PAGE_BODY__"));
         let not_found_page = render_public_error_page(StatusCode::NOT_FOUND);
-        assert!(not_found_page.contains("404 · Subconverter"));
+        assert!(not_found_page.contains("404 · Subgate"));
         assert!(not_found_page.contains("页面不存在"));
         assert!(not_found_page.contains("noindex,nofollow"));
         assert!(!not_found_page.contains("内部管理端口"));
@@ -2525,7 +2525,7 @@ mod tests {
 
     #[test]
     fn persisted_admin_password_hash_overrides_env_after_restart() {
-        let db_path = std::env::temp_dir().join(format!("scg-admin-pw-{}.db", crate::db::now_ms()));
+        let db_path = std::env::temp_dir().join(format!("subgate-admin-pw-{}.db", crate::db::now_ms()));
         let db_path_str = db_path.to_string_lossy().to_string();
 
         let mut cfg = ServerConfig::from_env();
@@ -2571,7 +2571,7 @@ mod tests {
 
     #[tokio::test]
     async fn remember_login_persists_renews_and_revokes() {
-        let db_path = std::env::temp_dir().join(format!("scg-remember-{}.db", crate::db::now_ms()));
+        let db_path = std::env::temp_dir().join(format!("subgate-remember-{}.db", crate::db::now_ms()));
         let db_path_str = db_path.to_string_lossy().to_string();
         let make_cfg = |path: String| {
             let mut cfg = ServerConfig::from_env();

@@ -61,7 +61,7 @@ bun run build:server
 
 # 生产模式构建后的手动启动示例
 cp .env.example .env
-./target/release/subconverter-guard
+./target/release/subgate
 ```
 
 由于 `rust-embed` 在编译期嵌入 `dist/web`，干净检出后需要先执行 `bun run build:web`（或 `bun run check`），再执行 `cargo test` / `cargo build --release`。前端修改后必须重新构建前端；置空 `DEV_FRONTEND_URL` 并使用内嵌资源时，还需要重新编译 Rust。

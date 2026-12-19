@@ -86,12 +86,6 @@ async function runConvertTest() {
 
 <template>
   <div class="st-page">
-    <div class="st-card st-toolbar-card">
-      <p class="st-page-note">
-        测试订阅转换结果、耗时和自动切换；不写入日志，不受黑名单和频率限制影响
-      </p>
-    </div>
-
     <section class="st-card p-5 sm:p-6">
       <div class="flex items-start gap-3">
         <div
