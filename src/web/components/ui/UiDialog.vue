@@ -16,24 +16,23 @@ const props = withDefaults(
     open: boolean;
     title: string;
     description?: string;
-    size?: "sm" | "md" | "lg";
-    variant?: "modal" | "drawer";
+    size?: "sm" | "md" | "lg" | "xl";
   }>(),
-  { size: "md", variant: "modal" },
+  { size: "md" },
 );
 
 const emit = defineEmits<{
   (e: "update:open", open: boolean): void;
 }>();
 
-const contentClass = computed(() => {
-  if (props.variant === "drawer") return "st-dialog st-drawer max-w-xl";
+const widthClass = computed(() => {
   const widths = {
-    sm: "max-w-[430px]",
-    md: "max-w-[540px]",
-    lg: "max-w-[680px]",
+    sm: "max-w-[420px]",
+    md: "max-w-[560px]",
+    lg: "max-w-[720px]",
+    xl: "max-w-[860px]",
   };
-  return `st-dialog ${widths[props.size]}`;
+  return widths[props.size];
 });
 </script>
 
@@ -41,31 +40,27 @@ const contentClass = computed(() => {
   <DialogRoot :open="open" @update:open="emit('update:open', $event)">
     <DialogPortal>
       <DialogOverlay class="st-dialog-overlay" />
-      <DialogContent :class="contentClass">
-        <div
-          class="flex shrink-0 items-start justify-between gap-4 border-b border-line px-5 py-4 sm:px-6 sm:py-5"
-        >
-          <div class="flex min-w-0 items-start gap-3">
+      <DialogContent class="st-dialog" :class="widthClass">
+        <header class="st-dialog-head">
+          <div class="st-dialog-heading">
             <slot name="icon" />
-            <div class="min-w-0">
-              <DialogTitle
-                class="font-display text-[1.05rem] font-semibold tracking-[-0.02em] text-ink"
-              >
-                {{ title }}
-              </DialogTitle>
-              <DialogDescription
-                v-if="description"
-                class="mt-1 text-[0.8rem] leading-relaxed text-ink-3"
-              >
+            <div class="st-dialog-heading-copy">
+              <DialogTitle class="st-dialog-title">{{ title }}</DialogTitle>
+              <DialogDescription v-if="description" class="st-dialog-description">
                 {{ description }}
               </DialogDescription>
             </div>
           </div>
-          <DialogClose class="st-icon-btn -mt-1 -mr-1.5" aria-label="关闭">
+          <DialogClose class="st-icon-btn st-dialog-close" aria-label="关闭">
             <X class="h-4 w-4" />
           </DialogClose>
+        </header>
+        <div class="st-dialog-body">
+          <slot />
         </div>
-        <slot />
+        <footer v-if="$slots.footer" class="st-dialog-foot">
+          <slot name="footer" />
+        </footer>
       </DialogContent>
     </DialogPortal>
   </DialogRoot>

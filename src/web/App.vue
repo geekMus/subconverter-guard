@@ -11,7 +11,6 @@ import {
   Server,
   Settings,
   ShieldBan,
-  ShieldCheck,
   Sun,
 } from "lucide-vue-next";
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from "vue";
@@ -25,6 +24,7 @@ import OverviewView from "./components/OverviewView.vue";
 import QuickBanModal from "./components/QuickBanModal.vue";
 import SettingsView from "./components/SettingsView.vue";
 import SubscriptionsView from "./components/SubscriptionsView.vue";
+import BrandMark from "./components/ui/BrandMark.vue";
 import ConfirmDialog from "./components/ui/ConfirmDialog.vue";
 
 type TabKey = "overview" | "logs" | "blacklist" | "subscriptions" | "backends" | "settings";
@@ -433,11 +433,7 @@ onBeforeUnmount(() => {
 <template>
   <div v-if="checkingAuth" class="st-root flex min-h-screen items-center justify-center">
     <div class="relative z-10 flex flex-col items-center gap-3.5">
-      <div
-        class="flex h-12 w-12 items-center justify-center rounded-[16px] bg-brand text-brand-ink shadow-st-2"
-      >
-        <ShieldCheck class="h-6 w-6" />
-      </div>
+      <BrandMark size="lg" />
       <div class="flex items-center gap-2 text-xs text-ink-3">
         <span class="st-spinner" />
         正在加载后台...
@@ -456,11 +452,7 @@ onBeforeUnmount(() => {
     <!-- Desktop rail (floating, aligned with sub2api-web-simple-theme ConsoleShell) -->
     <aside class="st-sidebar">
       <div class="st-sidebar-head">
-        <div
-          class="flex h-7 w-7 shrink-0 items-center justify-center rounded-[10px] bg-brand text-brand-ink shadow-st-1"
-        >
-          <ShieldCheck class="h-4 w-4" />
-        </div>
+        <BrandMark size="sm" />
         <div class="min-w-0 flex-1 leading-tight">
           <div
             class="truncate font-display text-[0.82rem] font-semibold tracking-[-0.02em] text-ink"

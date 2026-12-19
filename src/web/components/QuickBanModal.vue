@@ -3,6 +3,7 @@ import type { BlacklistInput, BlacklistType } from "@shared/types";
 import { ShieldBan } from "lucide-vue-next";
 import { computed, ref, watch } from "vue";
 import { BLACKLIST_TYPE_META } from "../format";
+import UiButton from "./ui/UiButton.vue";
 import UiDialog from "./ui/UiDialog.vue";
 import UiSelect from "./ui/UiSelect.vue";
 
@@ -96,10 +97,10 @@ function handleSubmit() {
       </div>
     </template>
 
-    <form class="space-y-4 overflow-y-auto p-6" @submit.prevent="handleSubmit">
+    <form id="quick-ban-form" class="space-y-4" @submit.prevent="handleSubmit">
       <div>
         <label class="st-label">规则类型</label>
-        <UiSelect v-model="type" :options="typeOptions" />
+        <UiSelect v-model="type" :options="typeOptions" aria-label="规则类型" />
         <p class="st-hint">{{ currentMeta.hint }}</p>
       </div>
 
@@ -117,20 +118,16 @@ function handleSubmit() {
       <div>
         <label class="st-label">拉黑时长</label>
         <div class="grid grid-cols-3 gap-1.5 sm:grid-cols-5">
-          <button
+          <UiButton
             v-for="opt in DURATION_OPTIONS"
             :key="opt.value"
-            type="button"
-            class="flex h-8 items-center justify-center rounded-field border text-[0.76rem] font-medium transition-colors"
-            :class="
-              duration === opt.value
-                ? 'border-brand-line bg-brand-soft text-brand-text'
-                : 'border-line bg-surface text-ink-2 hover:border-line-2 hover:text-ink'
-            "
+            :variant="duration === opt.value ? 'soft' : 'quiet'"
+            size="sm"
+            block
             @click="duration = opt.value"
           >
             {{ opt.label }}
-          </button>
+          </UiButton>
         </div>
       </div>
 
@@ -151,20 +148,21 @@ function handleSubmit() {
         {{ error }}
       </p>
 
-      <div class="flex items-center justify-end gap-2 border-t border-line pt-4">
-        <button
-          type="button"
-          class="st-btn st-btn--quiet st-btn--sm"
-          :disabled="submitting"
-          @click="emit('close')"
-        >
-          取消
-        </button>
-        <button type="submit" class="st-btn st-btn--danger st-btn--sm" :disabled="submitting">
-          <ShieldBan class="h-3.5 w-3.5" />
-          {{ submitting ? "提交中..." : "确认拉黑" }}
-        </button>
-      </div>
     </form>
+    <template #footer>
+      <UiButton variant="quiet" size="sm" :disabled="submitting" @click="emit('close')">
+        取消
+      </UiButton>
+      <UiButton
+        type="submit"
+        form="quick-ban-form"
+        variant="danger"
+        size="sm"
+        :loading="submitting"
+      >
+        <ShieldBan v-if="!submitting" class="h-3.5 w-3.5" />
+        {{ submitting ? "提交中..." : "确认拉黑" }}
+      </UiButton>
+    </template>
   </UiDialog>
 </template>

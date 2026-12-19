@@ -6,6 +6,7 @@ import { api } from "../api";
 import { formatBytes, formatTime } from "../format";
 import EmptyState from "./ui/EmptyState.vue";
 import UiSelect from "./ui/UiSelect.vue";
+import UiButton from "./ui/UiButton.vue";
 
 const emit = defineEmits<{
   quickBan: [payload: { type: BlacklistType; pattern: string; reason: string }];
@@ -150,12 +151,12 @@ onMounted(() => {
           />
         </div>
         <div class="w-[134px] shrink-0">
-          <UiSelect v-model="hoursValue" :options="HOURS_OPTIONS" />
+          <UiSelect v-model="hoursValue" :options="HOURS_OPTIONS" aria-label="时间范围" />
         </div>
-        <button type="button" class="st-btn st-btn--quiet st-btn--sm shrink-0" :disabled="loading" @click="load">
+        <UiButton :disabled="loading" @click="load" variant="quiet" size="sm" class="shrink-0">
           <RefreshCw class="h-3.5 w-3.5" :class="{ 'animate-spin': loading }" />
           刷新
-        </button>
+        </UiButton>
       </div>
     </div>
 

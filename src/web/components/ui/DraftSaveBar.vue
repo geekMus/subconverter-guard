@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { CheckCircle2, CircleDot, Loader2, RotateCcw, Save } from "lucide-vue-next";
 import { computed, onBeforeUnmount, onMounted } from "vue";
+import UiButton from "./UiButton.vue";
 
 const props = withDefaults(
   defineProps<{
@@ -72,25 +73,15 @@ onBeforeUnmount(() => window.removeEventListener("keydown", handleKeydown));
       </div>
     </div>
     <div class="st-save-actions">
-      <button
-        type="button"
-        class="st-btn st-btn--quiet st-btn--sm"
-        :disabled="!dirty || saving"
-        @click="emit('reset')"
-      >
+      <UiButton :disabled="!dirty || saving" @click="emit('reset')" variant="quiet" size="sm">
         <RotateCcw class="h-3.5 w-3.5" />
         {{ resetLabel }}
-      </button>
-      <button
-        type="button"
-        class="st-btn st-btn--primary st-btn--sm"
-        :disabled="!dirty || saving"
-        @click="emit('save')"
-      >
+      </UiButton>
+      <UiButton :disabled="!dirty || saving" @click="emit('save')" variant="primary" size="sm">
         <Loader2 v-if="saving" class="h-3.5 w-3.5 animate-spin" />
         <Save v-else class="h-3.5 w-3.5" />
         {{ saving ? savingLabel : saveLabel }}
-      </button>
+      </UiButton>
     </div>
   </section>
 </template>

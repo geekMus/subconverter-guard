@@ -8,6 +8,7 @@ import ConfirmDialog from "./ui/ConfirmDialog.vue";
 import EmptyState from "./ui/EmptyState.vue";
 import UiSegmented from "./ui/UiSegmented.vue";
 import UiSwitch from "./ui/UiSwitch.vue";
+import UiButton from "./ui/UiButton.vue";
 
 const emit = defineEmits<{
   openAdd: [type?: BlacklistType];
@@ -126,23 +127,14 @@ onMounted(() => {
           <UiSegmented v-model="filterType" :options="filterTabOptions" aria-label="黑名单类型筛选" />
         </div>
         <div class="flex shrink-0 items-center gap-2">
-          <button
-            type="button"
-            class="st-btn st-btn--quiet st-btn--sm"
-            :disabled="loading"
-            @click="load"
-          >
+          <UiButton :disabled="loading" @click="load" variant="quiet" size="sm">
             <RefreshCw class="h-3.5 w-3.5" :class="{ 'animate-spin': loading }" />
             刷新
-          </button>
-          <button
-            type="button"
-            class="st-btn st-btn--primary st-btn--sm"
-            @click="emit('openAdd', addType())"
-          >
+          </UiButton>
+          <UiButton @click="emit('openAdd', addType())" variant="primary" size="sm">
             <Plus class="h-3.5 w-3.5" />
             添加规则
-          </button>
+          </UiButton>
         </div>
       </div>
     </div>
@@ -218,14 +210,10 @@ onMounted(() => {
                   description="添加规则后，匹配到的请求会立即被拦截并返回 403"
                 >
                   <template #action>
-                    <button
-                      type="button"
-                      class="st-btn st-btn--primary st-btn--sm"
-                      @click="emit('openAdd', addType())"
-                    >
+                    <UiButton @click="emit('openAdd', addType())" variant="primary" size="sm">
                       <Plus class="h-3.5 w-3.5" />
                       添加规则
-                    </button>
+                    </UiButton>
                   </template>
                 </EmptyState>
               </td>

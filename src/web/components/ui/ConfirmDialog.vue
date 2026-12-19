@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import UiButton from "./UiButton.vue";
 import UiDialog from "./UiDialog.vue";
 
 withDefaults(
@@ -22,27 +23,24 @@ const emit = defineEmits<{
 
 <template>
   <UiDialog :open="open" :title="title" size="sm" @update:open="emit('update:open', $event)">
-    <div class="px-6 py-5">
-      <p class="text-[0.85rem] leading-relaxed text-ink-2">{{ message }}</p>
-    </div>
-    <div class="flex items-center justify-end gap-2 border-t border-line bg-soft px-6 py-4">
-      <button
-        type="button"
-        class="st-btn st-btn--quiet st-btn--sm"
+    <p class="st-dialog-message">{{ message }}</p>
+    <template #footer>
+      <UiButton
+        variant="quiet"
+        size="sm"
         :disabled="loading"
         @click="emit('update:open', false)"
       >
         {{ cancelLabel }}
-      </button>
-      <button
-        type="button"
-        class="st-btn st-btn--sm"
-        :class="tone === 'danger' ? 'st-btn--danger' : 'st-btn--primary'"
-        :disabled="loading"
+      </UiButton>
+      <UiButton
+        :variant="tone === 'danger' ? 'danger' : 'primary'"
+        size="sm"
+        :loading="loading"
         @click="emit('confirm')"
       >
         {{ loading ? "处理中..." : confirmLabel }}
-      </button>
-    </div>
+      </UiButton>
+    </template>
   </UiDialog>
 </template>
