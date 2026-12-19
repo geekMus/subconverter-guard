@@ -3,7 +3,6 @@ mod alert;
 mod app;
 mod assets;
 mod auth;
-mod backup;
 mod cache;
 mod config;
 mod db;

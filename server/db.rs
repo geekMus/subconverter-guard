@@ -1075,13 +1075,6 @@ impl GuardDatabase {
                 "subIdRateLimitWindowSec",
                 defaults.sub_id_rate_limit_window_sec,
             ),
-            backup_enabled: parse_field(&map, "backupEnabled", defaults.backup_enabled),
-            backup_interval_hours: parse_field(
-                &map,
-                "backupIntervalHours",
-                defaults.backup_interval_hours,
-            ),
-            backup_keep: parse_field(&map, "backupKeep", defaults.backup_keep),
             version_provider: parse_field(&map, "versionProvider", defaults.version_provider.clone()),
         }
     }
@@ -1111,20 +1104,11 @@ impl GuardDatabase {
                 "subIdRateLimitWindowSec",
                 serde_json::to_string(&settings.sub_id_rate_limit_window_sec).unwrap(),
             ),
-            (
-                "backupEnabled",
-                serde_json::to_string(&settings.backup_enabled).unwrap(),
-            ),
-            (
-                "backupIntervalHours",
-                serde_json::to_string(&settings.backup_interval_hours).unwrap(),
-            ),
-            ("backupKeep", serde_json::to_string(&settings.backup_keep).unwrap()),
             ("versionProvider", serde_json::to_string(&settings.version_provider).unwrap()),
         ];
 
         tx.execute(
-            "DELETE FROM settings WHERE key IN ('subIdParams', 'subIdRegex', 'versionPrefix', 'versionSuffix')",
+            "DELETE FROM settings WHERE key IN ('subIdParams', 'subIdRegex', 'versionPrefix', 'versionSuffix', 'backupEnabled', 'backupIntervalHours', 'backupKeep')",
             [],
         )?;
         for (k, v) in pairs {
@@ -1404,12 +1388,6 @@ impl GuardDatabase {
         Ok(list)
     }
 
-    pub fn backup_to(&self, path: &str) -> rusqlite::Result<()> {
-        let conn = self.conn.lock().expect("db mutex poisoned");
-        let escaped = path.replace('\'', "''");
-        conn.execute_batch(&format!("VACUUM INTO '{escaped}'"))?;
-        Ok(())
-    }
 }
 
 #[cfg(test)]

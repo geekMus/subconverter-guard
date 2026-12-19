@@ -20,7 +20,6 @@ use crate::app::AppState;
 use crate::auth::{
     REMEMBER_TTL_MS, REMEMBER_TTL_SECS, SESSION_COOKIE, sha256_hex,
 };
-use crate::backup;
 use crate::db::{LogQueryFilter, now_ms};
 use crate::guard::validate_blacklist_pattern;
 use crate::ip::resolve_client_ip;
@@ -801,8 +800,6 @@ pub async fn save_settings(
     body.log_max_rows = body.log_max_rows.clamp(1_000, 10_000_000);
     body.sub_id_rate_limit_max = body.sub_id_rate_limit_max.clamp(1, 100_000);
     body.sub_id_rate_limit_window_sec = body.sub_id_rate_limit_window_sec.clamp(1, 3600);
-    body.backup_interval_hours = body.backup_interval_hours.clamp(1, 720);
-    body.backup_keep = body.backup_keep.clamp(1, 100);
     body.version_provider = sanitize_version_provider(&body.version_provider);
 
     if let Err(e) = state.db.save_settings(&body) {
@@ -816,8 +813,8 @@ pub async fn save_settings(
         "settings.update",
         "guard settings",
         &format!(
-            "rateLimit={} autoBan={} subIdRateLimit={} backup={}",
-            body.rate_limit_enabled, body.auto_ban_enabled, body.sub_id_rate_limit_enabled, body.backup_enabled
+            "rateLimit={} autoBan={} subIdRateLimit={}",
+            body.rate_limit_enabled, body.auto_ban_enabled, body.sub_id_rate_limit_enabled
         ),
     );
     Json(body).into_response()
@@ -1543,8 +1540,6 @@ pub async fn import_config_handler(
                 settings.sub_id_rate_limit_max = settings.sub_id_rate_limit_max.clamp(1, 100_000);
                 settings.sub_id_rate_limit_window_sec =
                     settings.sub_id_rate_limit_window_sec.clamp(1, 3600);
-                settings.backup_interval_hours = settings.backup_interval_hours.clamp(1, 720);
-                settings.backup_keep = settings.backup_keep.clamp(1, 100);
                 settings.version_provider = sanitize_version_provider(&settings.version_provider);
                 if let Err(e) = state.db.save_settings(&settings) {
                     return err_response(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string());
@@ -1586,37 +1581,6 @@ pub async fn import_config_handler(
         &format!("backends={imported_backends}"),
     );
     Json(json!({ "ok": true, "importedBackends": imported_backends })).into_response()
-}
-
-pub async fn list_backups_handler(State(state): State<AppState>, headers: HeaderMap) -> Response {
-    if let Some(r) = require_auth(&headers, &state) {
-        return r;
-    }
-    Json(backup::list_backups(&state.config.backup_dir)).into_response()
-}
-
-pub async fn create_backup_handler(
-    State(state): State<AppState>,
-    headers: HeaderMap,
-) -> Response {
-    if let Some(r) = require_auth(&headers, &state) {
-        return r;
-    }
-    let keep = state.get_settings().backup_keep;
-    match backup::run_backup(&state.db, &state.config.backup_dir, keep) {
-        Ok(info) => {
-            audit(
-                &state,
-                Some(&headers),
-                "",
-                "backup.create",
-                &info.file,
-                &format!("size={}", info.size_bytes),
-            );
-            Json(json!({ "ok": true, "backup": info })).into_response()
-        }
-        Err(e) => err_response(StatusCode::INTERNAL_SERVER_ERROR, &e),
-    }
 }
 
 pub async fn test_alert_handler(State(state): State<AppState>, headers: HeaderMap) -> Response {

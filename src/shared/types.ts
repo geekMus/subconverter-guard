@@ -130,9 +130,6 @@ export interface RuntimeSettings {
   subIdRateLimitEnabled: boolean;
   subIdRateLimitMax: number;
   subIdRateLimitWindowSec: number;
-  backupEnabled: boolean;
-  backupIntervalHours: number;
-  backupKeep: number;
   versionProvider: string;
 }
 
@@ -290,12 +287,6 @@ export interface ConvertTestResponse {
   contentType: string | null;
   bodyBytes: number;
   preview: string;
-}
-
-export interface BackupInfo {
-  file: string;
-  sizeBytes: number;
-  createdAt: number;
 }
 
 export interface BackendActionAllResult {

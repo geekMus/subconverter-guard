@@ -6,7 +6,6 @@ import type {
   BackendListResponse,
   BackendStatus,
   BackendUpsert,
-  BackupInfo,
   BlacklistEntry,
   BlacklistInput,
   CacheStats,
@@ -220,10 +219,6 @@ export const api = {
       method: "POST",
       body: JSON.stringify(config),
     }),
-
-  backups: () => request<BackupInfo[]>("/api/admin/backups"),
-  createBackup: () =>
-    request<{ ok: boolean; backup: BackupInfo }>("/api/admin/backups", { method: "POST" }),
 
   testAlert: () =>
     request<{ ok: boolean; status?: number; body?: string; error?: string }>("/api/admin/alerts/test", {

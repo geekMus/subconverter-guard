@@ -18,7 +18,6 @@ use crate::admin;
 use crate::alert::AlertManager;
 use crate::assets::serve_admin_asset;
 use crate::auth::{AdminCredential, SessionStore, generate_admin_password, hash_secret};
-use crate::backup;
 use crate::cache::ResponseCache;
 use crate::config::ServerConfig;
 use crate::db::GuardDatabase;
@@ -185,7 +184,6 @@ impl AppState {
                 state.guard.prune_memory_buckets();
                 state.sessions.cleanup();
                 let _ = state.db.cleanup_expired_remember_tokens();
-                backup::maybe_run_scheduled_backup(&state);
             }
         })
     }
@@ -1056,10 +1054,6 @@ pub fn build_admin_router(state: AppState) -> Router {
             "/api/admin/config/import",
             post(admin::import_config_handler),
         )
-        .route(
-            "/api/admin/backups",
-            get(admin::list_backups_handler).post(admin::create_backup_handler),
-        )
         .route("/api/admin/alerts/test", post(admin::test_alert_handler))
         .route_layer(axum::middleware::from_fn_with_state(
             state.clone(),
@@ -1722,7 +1716,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn multi_backend_failover_cache_admin_apis_and_backup() {
+    async fn multi_backend_failover_cache_admin_apis() {
         use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering as AtomicOrdering};
 
         let hits = Arc::new(AtomicUsize::new(0));
@@ -1778,7 +1772,6 @@ mod tests {
             axum::serve(failing_listener, failing_router).await.unwrap();
         });
 
-        let backup_dir = std::env::temp_dir().join(format!("subgate-test-backups-{}", crate::db::now_ms()));
         let mut cfg = ServerConfig::from_env();
         cfg.host = "127.0.0.1".into();
         cfg.port = 0;
@@ -1788,7 +1781,6 @@ mod tests {
         cfg.admin_password = Some("test-admin-secret".into());
         cfg.secret_key = Some("test-master-key".into());
         cfg.alert_webhook_url = None;
-        cfg.backup_dir = backup_dir.to_string_lossy().to_string();
         cfg.dev_frontend_url = None;
         cfg.default_settings = RuntimeSettings {
             rate_limit_enabled: false,
@@ -1982,7 +1974,7 @@ mod tests {
         assert_eq!(convert["backendName"], "healthy");
         assert!(convert["preview"].as_str().unwrap().contains("proxies"));
 
-        // 6) Subscriptions insight, audit, metrics, export/import, backup.
+        // 6) Subscriptions insight, audit, metrics, export/import.
         let subs: serde_json::Value =
             auth(client.get(format!("{base}/api/admin/subscriptions?hours=24")))
                 .send()
@@ -2043,21 +2035,6 @@ mod tests {
         assert_eq!(imported["ok"], true);
         assert_eq!(imported["importedBackends"], 2);
 
-        let backup: serde_json::Value = auth(client.post(format!("{base}/api/admin/backups")))
-            .send()
-            .await
-            .unwrap()
-            .json()
-            .await
-            .unwrap();
-        assert_eq!(backup["ok"], true);
-        let backup_file = backup["backup"]["file"].as_str().unwrap();
-        assert!(std::path::Path::new(&cfg_backup_dir_for_test(&backup_dir, backup_file)).exists());
-        let _ = std::fs::remove_dir_all(&backup_dir);
-    }
-
-    fn cfg_backup_dir_for_test(dir: &std::path::Path, file: &str) -> std::path::PathBuf {
-        dir.join(file)
     }
 
     #[tokio::test]
