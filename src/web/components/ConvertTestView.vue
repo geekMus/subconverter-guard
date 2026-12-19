@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { BackendListResponse, ConvertTestResponse } from "@shared/types";
-import { FlaskConical, Play } from "lucide-vue-next";
+import { Play } from "lucide-vue-next";
 import { computed, reactive, ref } from "vue";
 import { api } from "../api";
 import UiButton from "./ui/UiButton.vue";
@@ -86,23 +86,9 @@ async function runConvertTest() {
 
 <template>
   <div class="st-page">
-    <section class="st-card p-5 sm:p-6">
-      <div class="flex items-start gap-3">
-        <div
-          class="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-brand-soft text-brand-text"
-        >
-          <FlaskConical class="h-4 w-4" />
-        </div>
-        <div>
-          <h3 class="font-display text-[0.95rem] font-semibold text-ink">发起转换测试</h3>
-          <p class="mt-0.5 text-xs leading-relaxed text-ink-3">
-            填写订阅地址与转换格式，可指定后端节点，查看每次尝试过程和返回内容预览
-          </p>
-        </div>
-      </div>
-
+    <section class="st-card p-4">
       <form
-        class="mt-5 grid grid-cols-1 gap-4 border-t border-line pt-5 sm:grid-cols-2 lg:grid-cols-12"
+        class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-12"
         @submit.prevent="runConvertTest"
       >
         <div class="sm:col-span-2 lg:col-span-5">

@@ -1,15 +1,6 @@
 <script setup lang="ts">
-import type { AuditLogRecord, BackendListResponse } from "@shared/types";
-import {
-  Bell,
-  Download,
-  FileJson,
-  RefreshCw,
-  Server,
-  ShieldAlert,
-  ShieldCheck,
-  Upload,
-} from "lucide-vue-next";
+import type { AuditLogRecord } from "@shared/types";
+import { Bell, Download, FileJson, RefreshCw, ShieldAlert, ShieldCheck, Upload } from "lucide-vue-next";
 import { computed, onMounted, ref } from "vue";
 import { api } from "../api";
 import { formatTime } from "../format";
@@ -17,10 +8,6 @@ import ConfirmDialog from "./ui/ConfirmDialog.vue";
 import EmptyState from "./ui/EmptyState.vue";
 import UiButton from "./ui/UiButton.vue";
 import UiSwitch from "./ui/UiSwitch.vue";
-
-defineProps<{
-  pool: BackendListResponse | null;
-}>();
 
 const emit = defineEmits<{
   notify: [msg: string, tone?: "ok" | "err"];
@@ -30,7 +17,6 @@ const emit = defineEmits<{
 const currentPassword = ref("");
 const newPassword = ref("");
 const confirmPassword = ref("");
-const passwordError = ref("");
 const changingPassword = ref(false);
 
 const alertTesting = ref(false);
@@ -52,10 +38,6 @@ const importMessage = computed(() => {
   return `文件「${pendingImportName.value}」包含 ${backendCount} 个后端节点${blacklistCount > 0 ? `、${blacklistCount} 条黑名单规则` : ""}。导入会覆盖当前设置与黑名单，后端节点按地址合并，是否继续？`;
 });
 
-function clearPasswordError() {
-  if (passwordError.value) passwordError.value = "";
-}
-
 function validatePasswordChange(): string | null {
   if (!currentPassword.value) return "请输入当前密码";
   if (newPassword.value.length < 8) return "新密码至少需要 8 个字符";
@@ -69,10 +51,9 @@ async function changePassword() {
   if (changingPassword.value) return;
   const problem = validatePasswordChange();
   if (problem) {
-    passwordError.value = problem;
+    emit("notify", problem, "err");
     return;
   }
-  passwordError.value = "";
   changingPassword.value = true;
   try {
     await api.changePassword(currentPassword.value, newPassword.value);
@@ -82,9 +63,7 @@ async function changePassword() {
     emit("notify", "管理密码已修改，其他登录会话已失效", "ok");
     await loadAudit();
   } catch (err) {
-    const message = err instanceof Error ? err.message : "未知错误";
-    passwordError.value = message;
-    emit("notify", `修改密码失败：${message}`, "err");
+    emit("notify", `修改密码失败：${err instanceof Error ? err.message : "未知错误"}`, "err");
   } finally {
     changingPassword.value = false;
   }
@@ -220,21 +199,12 @@ onMounted(() => {
     <div class="st-settings-grid">
       <section class="st-card st-settings-section">
         <header class="st-settings-section-head">
-          <div class="st-settings-section-icon"><Bell class="h-4 w-4" /></div>
           <div>
             <h3>告警通知</h3>
-            <p>节点自动暂停、检测失败或全部后端不可用/恢复时发送通知</p>
           </div>
         </header>
         <div class="st-settings-section-body space-y-4">
-          <p class="text-xs leading-relaxed text-ink-3">
-            设置 <code class="st-code">ALERT_WEBHOOK_URL</code> 后生效；
-            <code class="st-code">ALERT_WEBHOOK_TYPE</code> 可选
-            <code class="st-code">generic</code> / <code class="st-code">feishu</code> /
-            <code class="st-code">wecom</code> / <code class="st-code">telegram</code>，
-            Telegram 另需 <code class="st-code">ALERT_TELEGRAM_CHAT_ID</code>；同一事件在
-            <code class="st-code">ALERT_COOLDOWN_SEC</code>（默认 300 秒）内不重复发送。
-          </p>
+          <p class="st-hint">Webhook 由 <code class="st-code">ALERT_WEBHOOK_URL</code> 配置，<code class="st-code">ALERT_WEBHOOK_TYPE</code> 支持 generic / feishu / wecom / telegram（Telegram 需 <code class="st-code">ALERT_TELEGRAM_CHAT_ID</code>）。</p>
           <div class="flex justify-end">
             <UiButton :disabled="alertTesting" @click="sendTestAlert" variant="quiet" size="sm">
               <Bell class="h-3.5 w-3.5" />
@@ -246,10 +216,8 @@ onMounted(() => {
 
       <section class="st-card st-settings-section">
         <header class="st-settings-section-head">
-          <div class="st-settings-section-icon"><FileJson class="h-4 w-4" /></div>
           <div>
             <h3>配置导入导出</h3>
-            <p>导出或导入节点、设置和黑名单；导入前会二次确认</p>
           </div>
         </header>
         <div class="st-settings-section-body space-y-4">
@@ -284,10 +252,8 @@ onMounted(() => {
 
       <section class="st-card st-settings-section lg:col-span-2">
         <header class="st-settings-section-head">
-          <div class="st-settings-section-icon"><ShieldCheck class="h-4 w-4" /></div>
           <div>
             <h3>管理密码</h3>
-            <p>修改后台登录密码；修改成功后其他设备的登录会话会立即失效</p>
           </div>
         </header>
         <form class="st-settings-section-body space-y-4" @submit.prevent="changePassword">
@@ -300,7 +266,6 @@ onMounted(() => {
                 autocomplete="current-password"
                 class="field mono"
                 placeholder="当前登录密码"
-                @input="clearPasswordError"
               />
             </div>
             <div>
@@ -311,7 +276,6 @@ onMounted(() => {
                 autocomplete="new-password"
                 class="field mono"
                 placeholder="至少 8 个字符"
-                @input="clearPasswordError"
               />
             </div>
             <div>
@@ -322,16 +286,9 @@ onMounted(() => {
                 autocomplete="new-password"
                 class="field mono"
                 placeholder="再次输入新密码"
-                @input="clearPasswordError"
               />
             </div>
           </div>
-          <p
-            v-if="passwordError"
-            class="rounded-field bg-danger-soft px-3 py-2 text-xs font-medium text-danger"
-          >
-            {{ passwordError }}
-          </p>
           <div class="flex flex-wrap items-center justify-between gap-3">
             <p class="st-hint !mt-0 max-w-2xl">
               首次启动未设置 ADMIN_PASSWORD 时，随机密码会输出在容器日志中；修改后密码以加盐哈希保存在数据库，重启后保持不变。
@@ -344,54 +301,12 @@ onMounted(() => {
       </section>
     </div>
 
-    <div class="st-settings-divider">
-      <span>系统信息</span>
-      <p>只读状态与最近 20 条管理员操作记录</p>
-    </div>
-
-    <div class="st-settings-grid">
-      <section v-if="pool" class="st-card st-settings-section">
-        <header class="st-settings-section-head">
-          <div class="st-settings-section-icon"><Server class="h-4 w-4" /></div>
-          <div class="min-w-0 flex-1">
-            <div class="flex items-center justify-between gap-2">
-              <h3>后端节点信息</h3>
-              <span class="st-pill">{{ pool.summary.healthy }}/{{ pool.summary.enabled }} 在线</span>
-            </div>
-            <p>当前后端池概览，节点管理请前往「后端」页面</p>
-          </div>
-        </header>
-        <div class="st-settings-section-body space-y-2">
-          <div
-            v-for="b in pool.items"
-            :key="b.id"
-            class="flex items-center justify-between gap-3 rounded-field border border-line bg-soft px-3 py-2.5 text-xs"
-          >
-            <div class="min-w-0">
-              <div class="flex items-center gap-2">
-                <span class="font-medium text-ink">{{ b.name }}</span>
-                <span class="st-pill h-5 px-2 text-[10px]">权重 {{ b.weight }}</span>
-              </div>
-              <div class="mono mt-0.5 truncate text-[11px] text-ink-3">{{ b.url }}</div>
-            </div>
-            <span class="shrink-0 text-ink-2">
-              {{ b.hasToken ? "Token 已配置" : "未配置 Token" }}
-            </span>
-          </div>
-          <p class="text-[11px] text-ink-3">
-            Token 仅保存在服务端；设置 <code class="st-code">SUBGATE_SECRET_KEY</code> 后加密存储
-          </p>
-        </div>
-      </section>
-
       <section class="st-card st-settings-section overflow-hidden lg:col-span-2">
         <header class="st-settings-section-head">
-          <div class="st-settings-section-icon"><ShieldAlert class="h-4 w-4" /></div>
           <div class="min-w-0 flex-1">
             <div class="flex items-center justify-between gap-3">
               <div>
                 <h3>操作记录</h3>
-                <p>最近 20 条管理员操作记录</p>
               </div>
               <UiButton :disabled="auditLoading" @click="loadAudit" variant="quiet" size="sm" class="shrink-0">
                 <RefreshCw class="h-3.5 w-3.5" :class="{ 'animate-spin': auditLoading }" />
@@ -439,8 +354,7 @@ onMounted(() => {
             </tbody>
           </table>
         </div>
-      </section>
-    </div>
+    </section>
 
     <ConfirmDialog
       :open="pendingImport !== null"

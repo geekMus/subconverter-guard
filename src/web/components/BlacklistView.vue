@@ -204,18 +204,7 @@ onMounted(() => {
 
             <tr v-if="!loading && filteredRules.length === 0">
               <td colspan="6" class="!p-0">
-                <EmptyState
-                  :icon="ShieldBan"
-                  title="当前分类暂无黑名单规则"
-                  description="添加规则后，匹配到的请求会立即被拦截并返回 403"
-                >
-                  <template #action>
-                    <UiButton @click="emit('openAdd', addType())" variant="primary" size="sm">
-                      <Plus class="h-3.5 w-3.5" />
-                      添加规则
-                    </UiButton>
-                  </template>
-                </EmptyState>
+                <EmptyState :icon="ShieldBan" title="当前分类暂无规则" />
               </td>
             </tr>
           </tbody>

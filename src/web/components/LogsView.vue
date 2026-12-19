@@ -6,7 +6,6 @@ import {
   Copy,
   Download,
   Inbox,
-  Radio,
   RefreshCw,
   Search,
   ShieldBan,
@@ -402,7 +401,6 @@ onBeforeUnmount(() => {
         <div class="flex w-full flex-wrap items-center gap-2 sm:ml-auto sm:w-auto">
           <UiButton :title="liveEnabled ? '点击暂停实时更新' : '点击恢复实时更新'" @click="liveEnabled = !liveEnabled" variant="quiet" size="sm" class="gap-1.5 px-2.5 sm:gap-2 sm:px-3">
             <span class="st-dot" :class="liveDotClass" />
-            <Radio v-if="liveEnabled && sseConnected" class="h-3.5 w-3.5 text-ok" />
             {{ liveLabel }}
           </UiButton>
           <UiButton @click="downloadExport('csv')" variant="quiet" size="sm" class="px-2.5 sm:px-3">
@@ -428,7 +426,7 @@ onBeforeUnmount(() => {
     <!-- Log storage & retention summary -->
     <div
       v-if="storage"
-      class="st-card flex flex-wrap items-center gap-x-[18px] gap-y-1.5 px-3.5 py-2.5 text-[11.5px] text-ink-3"
+      class="st-log-meta flex flex-wrap items-center gap-x-4 gap-y-1 text-[11.5px] text-ink-3"
     >
       <span>
         日志总数
@@ -768,9 +766,7 @@ onBeforeUnmount(() => {
             <p v-else-if="selected.responseKind === 'other'" class="text-ink-3">
               没有识别到订阅 ID（后端返回未识别为订阅配置）
             </p>
-            <p v-else class="text-ink-3">
-              没有识别到订阅 ID（已自动分析订阅地址中的路径令牌与参数；可在「设置」中补充规则）
-            </p>
+            <p v-else class="text-ink-3">没有识别到订阅 ID</p>
           </section>
 
           <!-- Sub URLs -->

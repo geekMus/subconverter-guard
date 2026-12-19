@@ -415,23 +415,8 @@ onMounted(() => {
       @reset="resetRouting"
     />
 
-    <div class="st-page-actions">
-      <UiButton :disabled="actionKey !== null" @click="runAllAction('readconf', '重新加载配置')" variant="quiet" size="sm">
-        <RefreshCw class="h-3.5 w-3.5" :class="{ 'animate-spin': actionKey === 'all:readconf' }" />
-        全部重新加载配置
-      </UiButton>
-      <UiButton :disabled="actionKey !== null" @click="runAllAction('flushcache', '清除缓存')" variant="quiet" size="sm">
-        <Eraser class="h-3.5 w-3.5" />
-        全部清除缓存
-      </UiButton>
-      <UiButton @click="openCreate" variant="primary" size="sm">
-        <Plus class="h-3.5 w-3.5" />
-        添加节点
-      </UiButton>
-    </div>
-
-    <!-- Summary -->
-    <section class="st-card st-stats-card" aria-label="后端池概览指标">
+    <div class="st-backends-top">
+      <section class="st-card st-stats-card" aria-label="后端池概览指标">
       <div class="st-stats-grid">
         <div class="st-stat-cell">
           <p class="st-stat-label">在线节点</p>
@@ -464,28 +449,29 @@ onMounted(() => {
           </p>
         </div>
       </div>
-    </section>
+      </section>
+      <div class="st-backends-actions">
+        <UiButton :disabled="actionKey !== null" @click="runAllAction('readconf', '重新加载配置')" variant="quiet" size="sm">
+          <RefreshCw class="h-3.5 w-3.5" :class="{ 'animate-spin': actionKey === 'all:readconf' }" />
+          全部重新加载
+        </UiButton>
+        <UiButton :disabled="actionKey !== null" @click="runAllAction('flushcache', '清除缓存')" variant="quiet" size="sm">
+          <Eraser class="h-3.5 w-3.5" />
+          全部清除缓存
+        </UiButton>
+        <UiButton @click="openCreate" variant="primary" size="sm">
+          <Plus class="h-3.5 w-3.5" />
+          添加节点
+        </UiButton>
+      </div>
+    </div>
 
     <!-- Routing & cache -->
-    <section class="st-card p-4 sm:p-5">
+    <section class="st-card p-4">
       <div class="flex flex-wrap items-center justify-between gap-3">
-        <div class="flex items-center gap-2.5">
-          <div
-            class="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-brand-soft text-brand-text"
-          >
-            <SlidersHorizontal class="h-4 w-4" />
-          </div>
-          <div>
-            <div class="flex flex-wrap items-center gap-2">
-              <h3 class="font-display text-[0.95rem] font-semibold text-ink">分配与缓存设置</h3>
-              <span v-if="routingDirty" class="st-pill st-pill--warn">有未保存修改</span>
-            </div>
-            <p class="mt-0.5 text-xs text-ink-3">
-              {{ strategyShortLabel }} · 最多尝试 {{ routingForm.maxAttempts }} 次 · 缓存{{
-                routingForm.cacheEnabled ? "已开启（仅内存）" : "已关闭"
-              }}
-            </p>
-          </div>
+        <div class="flex flex-wrap items-center gap-2">
+          <h3 class="st-section-title">分配与缓存设置</h3>
+          <span v-if="routingDirty" class="st-pill st-pill--warn">未保存</span>
         </div>
         <div class="flex flex-wrap items-center gap-2">
           <UiButton @click="purgeCache" variant="quiet" size="sm">
@@ -666,14 +652,9 @@ onMounted(() => {
 
     <!-- Backend cards -->
     <div v-if="backends.length > 0" class="st-auto-grid">
-      <div v-for="b in backends" :key="b.id" class="st-card flex flex-col p-5">
+      <div v-for="b in backends" :key="b.id" class="st-card st-backend-card flex flex-col p-4">
         <div class="flex items-start justify-between gap-3">
-          <div class="flex min-w-0 items-center gap-2.5">
-            <div
-              class="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-line bg-soft text-ink-2"
-            >
-              <Server class="h-4 w-4" />
-            </div>
+          <div class="flex min-w-0 items-center gap-2">
             <div class="min-w-0">
               <div class="flex flex-wrap items-center gap-2">
                 <h3 class="truncate font-display text-[0.98rem] font-semibold text-ink">
@@ -800,20 +781,7 @@ onMounted(() => {
         </div>
       </div>
     </div>
-    <div v-else class="st-card">
-      <EmptyState
-        :icon="Server"
-        title="尚未配置后端节点"
-        description="添加 Subgate 后端后即可开始分配请求"
-      >
-        <template #action>
-          <UiButton @click="openCreate" variant="primary" size="sm">
-            <Plus class="h-3.5 w-3.5" />
-            添加节点
-          </UiButton>
-        </template>
-      </EmptyState>
-    </div>
+    <div v-else class="st-card"><EmptyState :icon="Server" title="尚未配置后端节点" /></div>
 
     <!-- Add/Edit modal -->
     <UiDialog
@@ -823,13 +791,6 @@ onMounted(() => {
       size="md"
       @update:open="(value) => !value && (modal.open = false)"
     >
-      <template #icon>
-        <div
-          class="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-brand-soft text-brand-text"
-        >
-          <Server class="h-4 w-4" />
-        </div>
-      </template>
       <form id="backend-modal-form" class="space-y-4" @submit.prevent="submitModal">
         <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <div>
