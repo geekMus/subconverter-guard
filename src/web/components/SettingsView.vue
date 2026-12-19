@@ -51,7 +51,7 @@ const logStorage = ref<LogStorageStats | null>(null);
 const versionPreview = computed(() => {
   const version = (props.version || "unknown").trim();
   const provider = form.versionProvider.trim();
-  const core = `subgate v${version} backend`;
+  const core = `subgate v${version}`;
   return provider ? `${core} provided by ${provider}` : core;
 });
 

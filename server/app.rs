@@ -263,9 +263,9 @@ fn render_public_version(provider: &str) -> String {
     let version = env!("SUBGATE_VERSION");
     let provider = provider.trim();
     if provider.is_empty() {
-        format!("subgate v{version} backend\n")
+        format!("subgate v{version}\n")
     } else {
-        format!("subgate v{version} backend provided by {provider}\n")
+        format!("subgate v{version} provided by {provider}\n")
     }
 }
 
@@ -1325,7 +1325,7 @@ mod tests {
         assert_eq!(
             version_text,
             format!(
-                "subgate v{} backend provided by mus\n",
+                "subgate v{} provided by mus\n",
                 env!("SUBGATE_VERSION")
             )
         );
@@ -1474,7 +1474,7 @@ mod tests {
         assert_eq!(
             branded_version,
             format!(
-                "subgate v{} backend provided by integration-provider\n",
+                "subgate v{} provided by integration-provider\n",
                 env!("SUBGATE_VERSION")
             )
         );
@@ -1497,7 +1497,7 @@ mod tests {
             .unwrap();
         assert_eq!(
             default_version,
-            format!("subgate v{} backend\n", env!("SUBGATE_VERSION"))
+            format!("subgate v{}\n", env!("SUBGATE_VERSION"))
         );
 
         let root = no_redirect
@@ -2108,7 +2108,7 @@ mod tests {
         assert_eq!(local_version.status(), StatusCode::OK);
         assert_eq!(
             local_version.text().await.unwrap(),
-            format!("subgate v{} backend\n", env!("SUBGATE_VERSION"))
+            format!("subgate v{}\n", env!("SUBGATE_VERSION"))
         );
         for path in ["/readconf", "/updateconf", "/refreshrules", "/flushcache"] {
             let res = client
@@ -2339,10 +2339,10 @@ mod tests {
     #[test]
     fn version_branding_is_configurable() {
         let v = env!("SUBGATE_VERSION");
-        assert_eq!(render_public_version(""), format!("subgate v{v} backend\n"));
+        assert_eq!(render_public_version(""), format!("subgate v{v}\n"));
         assert_eq!(
             render_public_version("mus"),
-            format!("subgate v{v} backend provided by mus\n")
+            format!("subgate v{v} provided by mus\n")
         );
         let home = render_public_info_page();
         assert!(home.contains("<title>Subgate · 订阅转换防护</title>"));
