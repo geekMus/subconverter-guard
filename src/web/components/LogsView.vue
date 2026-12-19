@@ -720,6 +720,15 @@ onBeforeUnmount(() => {
                 <dt class="shrink-0 text-ink-3">转换格式</dt>
                 <dd class="mono text-ink">{{ selected.target || "—" }}</dd>
               </div>
+              <div
+                v-if="selected.queryRaw && selected.responseKind !== 'subscription'"
+                class="flex items-start justify-between gap-4"
+              >
+                <dt class="shrink-0 text-ink-3">请求查询</dt>
+                <dd class="mono min-w-0 text-right break-all text-ink-2">
+                  {{ selected.queryRaw }}
+                </dd>
+              </div>
               <div class="flex items-start justify-between gap-4">
                 <dt class="shrink-0 text-ink-3">客户端标识（User-Agent）</dt>
                 <dd class="mono min-w-0 text-right break-all text-ink">

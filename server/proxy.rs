@@ -136,16 +136,34 @@ struct LogDetails {
     cache_status: Option<String>,
 }
 
-/// 只有后端明确返回可识别的订阅配置时才确认订阅身份；其余响应不记录订阅 ID 与流量信息。
+struct SubscriptionLogFields {
+    sub_urls: Vec<String>,
+    sub_domains: Vec<String>,
+    sub_ids: Vec<String>,
+    userinfo: Option<SubscriptionUserInfo>,
+}
+
+/// 只有后端明确返回可识别的订阅配置时才确认订阅身份；
+/// 其余响应不记录订阅地址、域名、订阅 ID 与流量信息。
 fn confirmed_subscription_fields(
     response_kind: Option<&str>,
     parsed: &ParsedSubRequest,
     userinfo: Option<SubscriptionUserInfo>,
-) -> (Vec<String>, Option<SubscriptionUserInfo>) {
+) -> SubscriptionLogFields {
     if response_kind == Some("subscription") {
-        (parsed.sub_ids.clone(), userinfo)
+        SubscriptionLogFields {
+            sub_urls: parsed.sub_urls.clone(),
+            sub_domains: parsed.sub_domains.clone(),
+            sub_ids: parsed.sub_ids.clone(),
+            userinfo,
+        }
     } else {
-        (Vec::new(), None)
+        SubscriptionLogFields {
+            sub_urls: Vec::new(),
+            sub_domains: Vec::new(),
+            sub_ids: Vec::new(),
+            userinfo: None,
+        }
     }
 }
 
@@ -157,7 +175,7 @@ fn write_log(state: &AppState, meta: &RequestMeta<'_>, details: LogDetails) {
     } else {
         details.attempts.len() as i64
     };
-    let (sub_ids, userinfo) = confirmed_subscription_fields(
+    let confirmed = confirmed_subscription_fields(
         details.response_kind.as_deref(),
         meta.parsed,
         details.userinfo,
@@ -171,9 +189,9 @@ fn write_log(state: &AppState, meta: &RequestMeta<'_>, details: LogDetails) {
         query_raw: meta.parsed.query_raw.clone(),
         target: meta.parsed.target.clone(),
         config_url: meta.parsed.config_url.clone(),
-        sub_urls: meta.parsed.sub_urls.clone(),
-        sub_domains: meta.parsed.sub_domains.clone(),
-        sub_ids,
+        sub_urls: confirmed.sub_urls,
+        sub_domains: confirmed.sub_domains,
+        sub_ids: confirmed.sub_ids,
         status_code: details.status_code,
         upstream_status: details.upstream_status,
         latency_ms,
@@ -183,7 +201,7 @@ fn write_log(state: &AppState, meta: &RequestMeta<'_>, details: LogDetails) {
         matched_rule_type: details.matched_rule_type,
         matched_rule_value: details.matched_rule_value,
         error_message: details.error_message,
-        userinfo,
+        userinfo: confirmed.userinfo,
         response_kind: details.response_kind,
         backend_id: details.backend_id,
         backend_name: details.backend_name,
@@ -990,16 +1008,22 @@ mod tests {
             raw: "upload=1; download=2; total=100; expire=1893456000".into(),
         });
 
-        let (ids, userinfo) =
+        let confirmed =
             confirmed_subscription_fields(Some("subscription"), &parsed, info.clone());
-        assert_eq!(ids, vec!["tok_alpha123"]);
-        assert!(userinfo.is_some());
+        assert_eq!(
+            confirmed.sub_urls,
+            vec!["https://airport.example.com/sub?token=tok_alpha123"]
+        );
+        assert_eq!(confirmed.sub_domains, vec!["airport.example.com"]);
+        assert_eq!(confirmed.sub_ids, vec!["tok_alpha123"]);
+        assert!(confirmed.userinfo.is_some());
 
         for response_kind in [Some("other"), None] {
-            let (ids, userinfo) =
-                confirmed_subscription_fields(response_kind, &parsed, info.clone());
-            assert!(ids.is_empty());
-            assert!(userinfo.is_none());
+            let fields = confirmed_subscription_fields(response_kind, &parsed, info.clone());
+            assert!(fields.sub_urls.is_empty());
+            assert!(fields.sub_domains.is_empty());
+            assert!(fields.sub_ids.is_empty());
+            assert!(fields.userinfo.is_none());
         }
     }
 
