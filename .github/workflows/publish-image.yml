@@ -274,7 +274,8 @@ jobs:
     needs: [prepare, check]
     if: github.ref == 'refs/heads/main' && needs.prepare.outputs.publish == 'true' && needs.check.result == 'success'
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    # ARM64 镜像在 QEMU 下编译 Rust release 约需 40 分钟，预留充足超时时间。
+    timeout-minutes: 90
     permissions:
       contents: read
       packages: write
