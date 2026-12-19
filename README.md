@@ -137,9 +137,9 @@ docker logs subconverter-guard 2>&1 | grep "generated random admin password"
 ### 镜像标签与版本发布
 
 - 镜像发布到 `ghcr.io/geekmus/subconverter-guard`，仅构建 `linux/arm64`。
-- 发布版本以 `package.json` 的 `version` 为准（`YYYY.MM.DD` 或同日修订 `YYYY.MM.DD.N`，日期必须为 `Asia/Shanghai` 当天）。
-- 仅在 `main` 分支发布：`package.json` 的 `version` 变更并合并到 `main` 时自动触发，也可在 Actions 页面选择 `main` 手动运行 `.github/workflows/publish-image.yml`。
-- 发布前会比较 GHCR `latest` 的版本标签：相同版本跳过，拒绝回退或同一天修订号不更高的版本；检查与测试全部通过后才发布版本标签与 `latest`，并通过 `APP_VERSION` 注入镜像内的 `/version` 与后台版本信息。
+- 发布版本由发布工作流按 `Asia/Shanghai` 当天日期自动生成（`YYYY.MM.DD`；同一天再次发布自动递增为 `YYYY.MM.DD.1`、`.2`…），无需手动维护版本号（`package.json` 不再声明 `version`）。
+- 仅在 `main` 分支发布：合并到 `main` 且改动涉及会进入镜像的构建输入（`server/**`、`src/**`、`public/**`、`Dockerfile`、`package.json`、`Cargo.toml`、`Cargo.lock`、`build.rs` 等）时自动触发；也可在 Actions 页面选择 `main` 手动运行 `.github/workflows/publish-image.yml`。
+- 发布前会读取 GHCR `latest` 的版本标签：同一天已有发布时自动递增修订号，拒绝回退；旧格式（无版本标签或非日期格式）的 `latest` 会自动迁移到当天版本。检查与测试全部通过后才发布版本标签与 `latest`，并通过构建参数 `APP_VERSION`、`APP_COMMIT`、`APP_BRANCH` 注入镜像内的 `/version`、提交号、分支与后台版本信息。
 - 首次发布后，如 GHCR 包默认是私有的，请在 GitHub 仓库的 Packages 设置中将 `subconverter-guard` 可见性改为 Public；私有镜像需先 `docker login ghcr.io` 再拉取。
 - 发布流程与发布前检查详见 [`docs/operations.md`](docs/operations.md)。
 
@@ -183,7 +183,7 @@ cp .env.example .env
 - **管理 API**：全部 `/api/admin/*` 仅在管理端口提供；除 `/api/admin/me`、`/api/admin/login`、`/api/admin/logout` 外均需登录（会话 Cookie 或 Bearer 当前管理员密码）；「设置 → 管理密码」可修改密码并持久化。
 - **数据安全与备份**：`GUARD_SECRET_KEY` 用于加密后端 Token；后台「设置」页支持立即备份数据库、自动备份间隔与保留份数，以及包含后端节点、分配与缓存设置、防护设置和黑名单规则的配置导入导出。
 - **转换测试**：后台「后端」页底部可输入订阅地址测试转换（自动选择或指定节点），展示耗时、每次尝试过程和返回内容预览，不写入操作记录，也不受黑名单和频率限制影响。
-- **版本号规则**：参考 Simple Theme，仅使用日期版本：发布为 `YYYY.MM.DD`（同一天再次发布加 `.1`、`.2`…），开发构建为 `YYYY.MM.DD+dev`。镜像发布工作流读取 `package.json` 的 `version` 并通过构建参数 `APP_VERSION` 注入镜像；本地构建按 `APP_VERSION` 环境变量 → 仓库根目录 `VERSION` 文件 → 与当前提交精确匹配的日期 git tag（如 `v2026.12.19`）→ 当前日期 `+dev` 解析。界面侧栏、登录页、`/api/admin/me` 与公网 `/version` 使用同一版本号。
+- **版本号规则**：参考 Simple Theme，仅使用日期版本：发布为 `YYYY.MM.DD`（同一天再次发布自动递增 `.1`、`.2`…），开发构建为 `YYYY.MM.DD+dev`。镜像发布工作流按 `Asia/Shanghai` 当天日期自动计算版本，并通过构建参数 `APP_VERSION`、`APP_COMMIT`、`APP_BRANCH` 注入镜像；本地构建按 `APP_VERSION` 环境变量 → 仓库根目录 `VERSION` 文件 → 与当前提交精确匹配的日期 git tag（如 `v2026.12.19`）→ 当前日期 `+dev` 解析，提交号与分支优先取 `APP_COMMIT` / `APP_BRANCH`，其次取 git，缺失时显示 `unknown`。界面侧栏、登录页、`/api/admin/me` 与公网 `/version` 使用同一版本号。
 - **对外版本标识**：公网 `/version` 由本服务直接生成，默认返回 `subconverter v<版本号> backend`；在后台「设置 → 公开 /version 标识」填写提供者名称（如 `mus`）后返回 `subconverter v<版本号> backend provided by mus`，保存后立即生效。也可配置自定义前缀/后缀模板（支持 `{version}`、`{provider}` 占位符，填写后覆盖默认的 `provided by` 追加）。环境变量 `VERSION_PROVIDER` / `VERSION_PREFIX` / `VERSION_SUFFIX` 仅作为初始默认值，后台设置保存后优先使用数据库中的值。
 - **项目信息、版本元数据与版权**：登录页底部提供 GitHub 仓库、使用文档、更新记录与问题反馈入口；公网 `27100` 的 `/` 最简公开入口页只保留 header 与转换入口，不再显示底部链接或说明文案。公网首页、403/404 说明页与管理后台都会在 meta、`#app-version-info` JSON 与浏览器控制台输出完整版本信息（版本号、提交号、分支、构建时间、是否发布版、仓库与版权），并透出 `window.__SUBCONVERTER_GUARD_ATTRIBUTION__`（公网页面另含 `window.__SUBCONVERTER_GUARD_PAGE__`）；版权年份按运行时的当前年份动态生成，不写死年份。公网另提供 `/version.json` 与 `/humans.txt`，所有公网响应带 `X-Subconverter-Guard-Version` / `Commit` / `Source` 响应头；后台提供 `/admin/humans.txt`。
 

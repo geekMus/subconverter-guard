@@ -71,7 +71,7 @@ cp .env.example .env
 - `bun run check` 执行三类检查：`scripts/check-workflows.ts` 工作流规则校验、`vue-tsc` 类型检查、`vite build` 前端构建；不运行单元测试。
 - `bun run test` 当前运行 `cargo test`（覆盖后端单元/集成测试）。项目当前没有前端单元测试框架，也没有覆盖率阈值/报告上传。
 - `.github/workflows/quality-checks.yml` 在推送到 `dev` 以及目标分支为 `main` / `dev` 的 PR 时运行：阶段 1 为代码正确性检查（`bun run check`），阶段 2 为 Rust 单元测试（先构建 `dist/web` 再运行 `cargo test`），阶段 3 的 `质量检查门槛` 汇总结果并作为合并门禁。
-- `.github/workflows/publish-image.yml` 在发布前执行同样的 `bun run check` 与 `bun run test`，通过后才构建 `linux/arm64` 镜像。
+- `.github/workflows/publish-image.yml` 在 `main` 上监听构建输入变更，按 `Asia/Shanghai` 当天日期自动计算版本（同一天递增修订号），先执行 `bun run check` 与 `bun run test`，通过后才构建 `linux/arm64` 镜像。
 - 本地与 CI 都不会自动验证 GitHub Actions 在 GitHub 上的实际运行结果；远端运行情况需在 Actions 页面确认。
 
 ## 项目结构
@@ -81,11 +81,11 @@ cp .env.example .env
 - `scripts/`：开发启动脚本（`dev.ts` / `dev-server.ts`）与工作流校验脚本（`check-workflows.ts`）。
 - `docs/`：`GUIDE.md`（功能、配置、API 与部署）、`development.md`（开发）、`operations.md`（发布、运维与仓库工作流）。
 - `.github/`：GitHub Actions 工作流、Issue/PR 模板与 Release 分类配置。
-- `build.rs`：注入版本号、提交号、分支、构建时间与发布标记；版本解析优先级为 `APP_VERSION` → 根目录 `VERSION` 文件 → 与当前提交精确匹配的日期 git tag → 当前日期 `+dev`。
+- `build.rs`：注入版本号、提交号、分支、构建时间与发布标记；版本解析优先级为 `APP_VERSION` → 根目录 `VERSION` 文件 → 与当前提交精确匹配的日期 git tag → 当前日期 `+dev`；提交号与分支优先取 `APP_COMMIT` / `APP_BRANCH`，其次取 git，缺失时为 `unknown`。
 - `Dockerfile` / `docker-compose.yml`：`linux/arm64` 镜像构建与双端口部署配置。
 
 ## 版本与发布
 
-- 镜像发布版本以 `package.json` 的 `version` 为准（`YYYY.MM.DD` 或同日修订 `YYYY.MM.DD.N`），发布工作流通过 `APP_VERSION` 传入 Docker 构建。
-- 本地开发构建不读取 `package.json` 版本，仍按 `build.rs` 的优先级解析；没有发布 tag 时显示 `YYYY.MM.DD+dev`。
+- 镜像发布版本由发布工作流按 `Asia/Shanghai` 当天日期自动计算（`YYYY.MM.DD` 或同日修订 `YYYY.MM.DD.N`），并通过 `APP_VERSION`、`APP_COMMIT`、`APP_BRANCH` 传入 Docker 构建；`package.json` 不再声明 `version`，镜像版本完全由工作流自动计算。
+- 本地开发构建不读取 `package.json` 版本，仍按 `build.rs` 的优先级解析；没有发布 tag 或未传 `APP_VERSION` 时显示 `YYYY.MM.DD+dev`（发布镜像必须由工作流传入上述构建参数，避免回退成 `dev`）。
 - 发布校验、GHCR latest 比较与运维步骤见 [docs/operations.md](operations.md)。

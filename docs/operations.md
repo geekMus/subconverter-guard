@@ -5,21 +5,21 @@
 - 镜像：`ghcr.io/geekmus/subconverter-guard`
 - 默认标签：`latest`
 - 架构：仅 `linux/arm64`
-- 版本来源：根目录 `package.json` 的 `version`，格式 `YYYY.MM.DD` 或同日修订 `YYYY.MM.DD.N`（例如 `2026.12.19`、`2026.12.19.1`）。
-- 自动发布：仅在 `main` 分支上且 `package.json` 发生变更时触发；也可在 GitHub Actions 页面手动运行 `publish-image.yml`（非 `main` 引用不会执行任何 job）。
-- 发布时区：`Asia/Shanghai`。版本日期必须是发布当天的日期；过去或未来日期均不允许发布。
+- 版本来源：由发布工作流自动计算，格式 `YYYY.MM.DD` 或同日修订 `YYYY.MM.DD.N`（例如 `2026.12.19`、`2026.12.19.1`），无需手动维护版本号（`package.json` 不再声明 `version`）。
+- 自动发布：合并到 `main` 且改动涉及会进入镜像的构建输入（`server/**`、`src/**`、`public/**`、`index.html`、`package.json`、`bun.lock`、`Cargo.toml`、`Cargo.lock`、`build.rs`、`Dockerfile`、`vite.config.ts`、`tsconfig*.json` 与发布工作流自身）时触发；也可在 GitHub Actions 页面选择 `main` 手动运行 `publish-image.yml`（非 `main` 引用不会执行任何 job）。
+- 发布时区：`Asia/Shanghai`。以当天日期作为基础版本；同一天已有发布时自动递增修订号（`.1`、`.2`…）。
 - 发布前检查：
-  1. 校验 `package.json.version` 格式与当天日期；
-  2. 通过 GHCR 读取 `latest` 的 `org.opencontainers.image.version` 标签，比较版本；
-  3. 相同版本跳过重复发布；早于已有版本或同一天修订号不高于已有版本时拒绝发布，避免回退；已有 `latest` 为旧格式（无版本标签或非日期格式）时允许迁移到当天版本；
+  1. 计算 `Asia/Shanghai` 当天日期版本；
+  2. 通过 GHCR 读取 `latest` 的 `org.opencontainers.image.version` 标签；
+  3. 同一天已有版本时自动递增修订号；拒绝发布早于当前发布日的版本；已有 `latest` 为旧格式（无版本标签或非日期格式）时自动迁移到当天版本；
   4. 运行 `bun run check` 与 `bun run test`，全部通过后才构建镜像。
-- 发布结果：推送镜像标签 `ghcr.io/geekmus/subconverter-guard:<version>` 与 `latest`，通过构建参数 `APP_VERSION` 注入镜像内的 `/version`、后台与 `/version.json`，并写入 OCI labels 与 manifest annotations。
+- 发布结果：推送镜像标签 `ghcr.io/geekmus/subconverter-guard:<version>` 与 `latest`，通过构建参数 `APP_VERSION`、`APP_COMMIT`、`APP_BRANCH` 注入镜像内的 `/version`、提交号、分支、后台与 `/version.json`，并写入 OCI labels 与 manifest annotations。
 
 ### 发布新版本
 
-1. 在 `dev` 分支把 `package.json` 的 `version` 改为发布当天（`Asia/Shanghai`）的日期；同一天第二次发布改为 `YYYY.MM.DD.1`，之后依次递增 `.2`、`.3`…
-2. 通过 Pull Request 将 `dev` 合入 `main`。`package.json` 的变更会触发 `publish-image.yml`；其他代码/文档变更如果不同时修改版本号，不会自动发布镜像。
-3. 如工作流执行失败，修复后可在当天于 Actions 页面选择 `main` 分支手动重新运行；如果已经是另一天，需要先更新 `package.json` 的日期版本再合入。
+1. 在 `dev` 完成改动并通过 Pull Request 合入 `main`；无需提前维护版本号，合并后由发布工作流自动计算当天日期版本（同一天多次合入自动递增 `.1`、`.2`…）。
+2. 仅文档、规则或不被镜像包含的变更合并到 `main` 不会触发构建；需要重新发布时可在 Actions 页面选择 `main` 手动运行 `publish-image.yml`。
+3. 如工作流执行失败，修复后重新合入或在 Actions 页面选择 `main` 手动运行即可；发布前会再次与 GHCR `latest` 比较版本，不会回退或覆盖更高版本。
 4. 发布前请在 `main` 保留必需检查通过的状态；首次发布后如 GHCR 包为私有，请在 Packages 设置中确认可见性。
 
 具体发布工作流见 [.github/workflows/publish-image.yml](../.github/workflows/publish-image.yml)。
@@ -73,7 +73,7 @@ docker run -d \
 - [代码质量检查](../.github/workflows/quality-checks.yml)：仅在 `dev` 分支 push，以及目标分支为 `main` / `dev` 的 Pull Request 时启动；不配置手动触发。阶段依次运行 `bun run check`、Rust 单元测试与最终的质量检查门槛。
 - [主分支包含性检查](../.github/workflows/main-inclusion.yml)：仅在目标分支为 `main` / `dev` 的 Pull Request 时启动；不响应 push，也不配置手动触发。兼容 Squash Merge。
 - [合并后同步 main 到 dev](../.github/workflows/sync-main-to-dev.yml)：仅在目标为 `main` 的 PR 确实合并后，自动将最新 `main` 合并到 `dev`；不配置手动触发。若存在冲突会停止并提示人工处理。
-- [构建并发布 Docker 镜像](../.github/workflows/publish-image.yml)：在 `main` 上校验 `package.json.version` 当天日期并与 GHCR `latest` 比较后，运行检查与测试并发布 `linux/arm64` 镜像。
+- [构建并发布 Docker 镜像](../.github/workflows/publish-image.yml)：在 `main` 上按 `Asia/Shanghai` 当天日期自动计算版本并与 GHCR `latest` 比较，运行检查与测试后发布 `linux/arm64` 镜像。
 - [清理废弃工作流记录](../.github/workflows/cleanup-obsolete-workflow-runs.yml)：只允许定时与手动触发，不设置分支限制；清理已从默认分支移除的工作流历史运行记录。
 - [Agent 项目级强制规则](../AGENTS.md)：分支操作、工作流触发限制、发布权限与并发策略，新增或修改工作流前必须阅读。
 - [贡献指南](../CONTRIBUTING.md) 与 [安全政策](../SECURITY.md)：提交规范、验证要求与漏洞报告方式。
