@@ -18,17 +18,63 @@ export default defineConfig({
     target: "es2022",
   },
   server: {
-    port: 5173,
+    // 固定监听 IPv4 回环，与 DEV_FRONTEND_URL 默认值 http://127.0.0.1:27102 保持一致；
+    // 否则 Windows 上 Vite 可能只绑定 ::1，导致后端 302 跳转后无法打开页面。
+    host: "127.0.0.1",
+    port: 27102,
+    strictPort: true,
     watch: {
       ignored: ["**/target/**", "**/dist/**", "**/data/**"],
     },
     proxy: {
+      // Admin API + metrics live on the internal admin listener.
       "/api": {
-        target: "http://127.0.0.1:8080",
+        target: "http://127.0.0.1:27101",
         changeOrigin: true,
       },
+      "/metrics": {
+        target: "http://127.0.0.1:27101",
+        changeOrigin: true,
+      },
+      // Original subconverter public endpoints live on the public listener.
       "/sub": {
-        target: "http://127.0.0.1:8080",
+        target: "http://127.0.0.1:27100",
+        changeOrigin: true,
+      },
+      "/sub2clashr": {
+        target: "http://127.0.0.1:27100",
+        changeOrigin: true,
+      },
+      "/surge2clash": {
+        target: "http://127.0.0.1:27100",
+        changeOrigin: true,
+      },
+      "/getprofile": {
+        target: "http://127.0.0.1:27100",
+        changeOrigin: true,
+      },
+      "/getruleset": {
+        target: "http://127.0.0.1:27100",
+        changeOrigin: true,
+      },
+      "/render": {
+        target: "http://127.0.0.1:27100",
+        changeOrigin: true,
+      },
+      "/convert": {
+        target: "http://127.0.0.1:27100",
+        changeOrigin: true,
+      },
+      "/version": {
+        target: "http://127.0.0.1:27100",
+        changeOrigin: true,
+      },
+      "/qx-rewrite": {
+        target: "http://127.0.0.1:27100",
+        changeOrigin: true,
+      },
+      "/qx-script": {
+        target: "http://127.0.0.1:27100",
         changeOrigin: true,
       },
     },

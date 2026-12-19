@@ -1,0 +1,45 @@
+// 一条命令启动 Vite 开发服务器 + Rust 后端，并自动配置热更新跳转。
+import { createServer } from "vite";
+
+const env: Record<string, string | undefined> = { ...process.env };
+if (env.DEV_FRONTEND_URL === undefined) {
+  env.DEV_FRONTEND_URL = "http://127.0.0.1:27102";
+}
+
+const server = await createServer({ configFile: "vite.config.ts" });
+await server.listen();
+server.printUrls();
+console.log(
+  env.DEV_FRONTEND_URL
+    ? `[dev] /admin (27101) -> ${env.DEV_FRONTEND_URL}/admin/ (hot reload enabled)`
+    : "[dev] DEV_FRONTEND_URL is empty; serving embedded dist/web (no hot reload)",
+);
+
+const child = Bun.spawn(["cargo", "run"], {
+  stdio: ["inherit", "inherit", "inherit"],
+  env,
+});
+let closing = false;
+async function shutdown(code: number) {
+  if (closing) return;
+  closing = true;
+  try {
+    child.kill();
+  } catch {
+    // child already exited
+  }
+  try {
+    await server.close();
+  } catch {
+    // server already closed
+  }
+  process.exit(code);
+}
+process.on("SIGINT", () => {
+  void shutdown(0);
+});
+process.on("SIGTERM", () => {
+  void shutdown(0);
+});
+const code = await child.exited;
+await shutdown(code);

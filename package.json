@@ -4,9 +4,14 @@
   "private": true,
   "type": "module",
   "description": "Ultra-lightweight Rust monitoring gateway with embedded Vue 3 admin WebUI for tindy2013/subconverter.",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/geekMus/subconverter-guard"
+  },
   "scripts": {
+    "dev": "bun scripts/dev.ts",
     "dev:web": "vite --config vite.config.ts",
-    "dev:server": "cargo run",
+    "dev:server": "bun scripts/dev-server.ts",
     "build:web": "vite build --config vite.config.ts",
     "build:server": "cargo build --release",
     "build": "bun run build:web && bun run build:server",
