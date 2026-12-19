@@ -26,7 +26,7 @@ import {
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 import { api } from "../api";
 import { useDraft } from "../composables/useDraft";
-import { formatClock, formatFullTime, formatTime } from "../format";
+import { formatFullTime, formatTime } from "../format";
 import ConfirmDialog from "./ui/ConfirmDialog.vue";
 import DraftSaveBar from "./ui/DraftSaveBar.vue";
 import EmptyState from "./ui/EmptyState.vue";
@@ -66,7 +66,6 @@ const TARGET_OPTIONS = [
 
 const showRouting = ref(false);
 const savingRouting = ref(false);
-const routingSavedAt = ref("");
 const cacheStats = ref<CacheStats | null>(null);
 const probingId = ref<number | null>(null);
 const actionKey = ref<string | null>(null);
@@ -227,7 +226,6 @@ async function saveRouting() {
   try {
     const saved = await api.saveRouting({ ...routingForm });
     commitRouting(saved);
-    routingSavedAt.value = formatClock(Date.now());
     emit("notify", "分配与缓存设置已保存并生效", "ok");
     emit("refresh");
     await loadCacheStats();
@@ -481,8 +479,7 @@ onMounted(() => {
       :dirty="routingDirty"
       :dirty-count="routingDirtyCount"
       :saving="savingRouting"
-      :saved-at="routingSavedAt"
-      hint="分配与缓存设置修改后，点击右侧按钮保存才会生效"
+      hint="保存后立即生效 · 可按 Ctrl/⌘ + S 快速保存"
       save-label="保存分配设置"
       @save="saveRouting"
       @reset="resetRouting"
