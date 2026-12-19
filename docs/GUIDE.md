@@ -7,7 +7,7 @@
 subconverter-guard 是 [tindy2013/subconverter](https://github.com/tindy2013/subconverter) 的前置网关，在同一进程内提供两个相互独立的监听面：
 
 - **公网转换入口（`HOST:PORT`，默认 `0.0.0.0:27100`）**：提供原版 subconverter 的公开接口（`/sub`、`/convert` 等）与 `/healthz`、`/version.json`、`/humans.txt`，响应带 `Access-Control-Allow-Origin: *` 并支持 `OPTIONS` 预检；`/version` 由本服务直接生成（不访问上游）并支持提供者前后缀配置；负责识别真实客户端 IP、订阅信息、黑名单、请求频率限制和请求日志。公网根路径 `/` 仅提供极简项目介绍页（项目说明、仓库/文档/反馈地址、版本元数据与版权声明，不含任何管理入口）；管理页面、管理 API、指标以及原版非 API 模式的 `/get`、`/getlocal` 在此端口一律不提供。
-- **内部管理后台（`ADMIN_HOST:ADMIN_PORT`，默认 `127.0.0.1:27101`）**：提供内嵌 Vue 3 管理后台（`/admin/`）、全部 `/api/admin/*`、Prometheus `/metrics` 与 `/healthz`。管理面通过 `ADMIN_PASSWORD` 密码登录保护（登录页只需输入密码，管理员账号固定；未配置密码时禁止登录），默认仅监听本机回环。
+- **内部管理后台（`ADMIN_HOST:ADMIN_PORT`，默认 `127.0.0.1:27101`）**：提供内嵌 Vue 3 管理后台（`/admin/`）、全部 `/api/admin/*`、Prometheus `/metrics` 与 `/healthz`。管理面通过管理员密码登录保护（登录页只需输入密码，管理员账号固定）；未配置 `ADMIN_PASSWORD` 时启动会生成随机初始密码并输出到日志，登录后可在后台「设置 → 管理密码」修改并持久化到数据库；默认仅监听本机回环。
 - 两个监听共享同一进程、SQLite 数据库、后端池、缓存、限流状态与告警配置；可管理多个 subconverter 后端节点，按设置分配请求、出错自动切换、恢复后自动重新启用，并提供告警通知、操作记录和备份。
 
 ```text
@@ -19,7 +19,7 @@ subconverter-guard 是 [tindy2013/subconverter](https://github.com/tindy2013/sub
                └─ /admin、/api/admin/*、/metrics、/ 均不可见
 
 内网管理员 → subconverter-guard admin :27101（ADMIN_HOST:ADMIN_PORT，默认 127.0.0.1）
-               ├─ /admin/ 内嵌控制台（密码登录，仅输入 ADMIN_PASSWORD）
+               ├─ /admin/ 内嵌控制台（管理员密码登录；未配置时使用日志中的随机初始密码）
                ├─ /api/admin/*、/metrics、/healthz（API 与指标需登录）
                └─ / 与 /admin 重定向到 /admin/（REDIRECT_ROOT_TO_ADMIN）
 ```
@@ -37,7 +37,7 @@ subconverter-guard 是 [tindy2013/subconverter](https://github.com/tindy2013/sub
 - **结果缓存**：只在内存中缓存成功结果；相同请求同时到达时只发一次后端请求；全部后端出错时可返回旧缓存。
 - **运维功能**：逐节点或全部重新加载配置、刷新规则、清除缓存；转换测试；配置导入导出；自动备份数据库；操作记录；Token 加密保存。
 - **监控与告警**：Prometheus `/metrics`（仅管理端口）、Webhook 告警（generic / feishu / wecom / telegram）、订阅统计。
-- **双端口隔离与安全边界**：公网端口仅原版 subconverter 公开接口与单屏项目门户可达（含 `/convert` 与 CORS 预检；`/version` 由本服务本地生成；`/` 展示公开入口、接口快捷入口、项目链接、版本/构建信息与版权声明，不含管理入口），浏览器访问公网 403/404 时返回同风格说明页；`/admin`、`/api/admin/*`、`/metrics`、`/get`、`/getlocal` 等返回 404；`/readconf`、`/updateconf`、`/refreshrules`、`/flushcache` 在公网端口返回 403，仅管理员通过后台逐节点触发。管理端口使用 `ADMIN_PASSWORD` 登录保护（HttpOnly Cookie 会话、登录失败限速；未配置时禁止登录），默认只监听 `127.0.0.1`。
+- **双端口隔离与安全边界**：公网端口仅原版 subconverter 公开接口与单屏项目门户可达（含 `/convert` 与 CORS 预检；`/version` 由本服务本地生成；`/` 展示公开入口、接口快捷入口、项目链接、版本/构建信息与版权声明，不含管理入口），浏览器访问公网 403/404 时返回同风格说明页；`/admin`、`/api/admin/*`、`/metrics`、`/get`、`/getlocal` 等返回 404；`/readconf`、`/updateconf`、`/refreshrules`、`/flushcache` 在公网端口返回 403，仅管理员通过后台逐节点触发。管理端口使用管理员密码登录保护（HttpOnly Cookie 会话、登录失败限速）；未设置 `ADMIN_PASSWORD` 时启动自动生成随机初始密码并输出到日志，可在后台「设置 → 管理密码」修改并以加盐哈希持久化，默认只监听 `127.0.0.1`。
 
 ### 会被转发的路径
 
@@ -83,27 +83,38 @@ docker pull ghcr.io/geekmus/subconverter-guard:latest
 
 ```bash
 cp .env.example .env
-# 必须设置 ADMIN_PASSWORD（管理后台登录密码）；按需设置 UPSTREAM_TOKEN、TRUST_PROXY 等
+# ADMIN_PASSWORD 可留空：首次启动会生成随机密码并输出到日志；按需设置 UPSTREAM_TOKEN、TRUST_PROXY 等
 docker compose pull
 docker compose up -d
+
+# 未设置 ADMIN_PASSWORD 时，从容器日志查看随机初始密码
+docker compose logs subconverter-guard 2>&1 | grep "generated random admin password"
 ```
 
 - 订阅转换入口（公网）：`http://<host>:27100/sub?target=clash&url=...`
-- 管理后台（内部）：`http://127.0.0.1:27101/admin/`（默认仅本机可访问，首次打开输入 `ADMIN_PASSWORD` 登录）
+- 管理后台（内部）：`http://127.0.0.1:27101/admin/`（默认仅本机可访问；首次登录使用日志中的随机初始密码，登录后在「设置 → 管理密码」修改）
 
 Compose 默认映射公网 `27100:27100` 与管理回环 `127.0.0.1:27101:27101`；远程管理请使用 SSH 端口转发。镜像标签规则：仅在 `main` 分支发布；`package.json` 的 `version` 发生变更并合入 `main` 时自动触发，也可在 Actions 页面选择 `main` 手动运行 `publish-image.yml`。`package.json.version` 必须为 `Asia/Shanghai` 当天的日期版本（`YYYY.MM.DD` 或同日修订 `YYYY.MM.DD.N`），经 GHCR `latest` 版本比较和检查/测试通过后发布 `<version>` 与 `latest` 标签，并将版本注入镜像内的 `/version`。首次发布后请确认 GHCR 包可见性为 Public（私有镜像需先 `docker login ghcr.io`）。发布与运维细节见 [operations.md](operations.md)。
 
-不使用 Compose 时可直接运行：
+不使用 Compose 时可直接运行。镜像已内置默认监听端口与数据目录；**推荐使用宿主机路径挂载（bind mount）持久化 `/data`，不要使用命名卷（volume）**：
 
 ```bash
+mkdir -p /opt/subconverter-guard/data
+
 docker run -d --name subconverter-guard --restart unless-stopped \
-  -p 27100:27100 -p 127.0.0.1:27101:27101 \
-  -e ADMIN_HOST=0.0.0.0 -e ADMIN_PORT=27101 \
-  -e ADMIN_PASSWORD='<设置一个强密码>' \
+  -p 27100:27100 \
+  -p 127.0.0.1:27101:27101 \
   -e UPSTREAM_URL=http://<subconverter-host>:25500 \
-  -v "$PWD/data:/data" \
+  -v /opt/subconverter-guard/data:/data \
   ghcr.io/geekmus/subconverter-guard:latest
+
+# 首次启动未设置 ADMIN_PASSWORD 时，从日志查看随机初始密码
+docker logs subconverter-guard 2>&1 | grep "generated random admin password"
 ```
+
+- `ADMIN_PASSWORD` 可选：不传时自动生成随机初始密码并打印到日志，登录后可在后台「设置 → 管理密码」修改；如传入固定初始密码，在后台修改后仍以数据库中的密码为准。
+- 请用路径映射（如 `-v /opt/subconverter-guard/data:/data` 或 `-v "$PWD/data:/data"`）挂载到 `/data`，不要使用命名卷；数据库、备份与修改后的密码都保存在这个目录。
+- Compose 与 docker run 均默认映射 `27100:27100` 公网入口与 `127.0.0.1:27101:27101` 管理回环；远程管理请使用 SSH 端口转发。
 
 ### 从源码构建（开发）
 
@@ -144,8 +155,8 @@ Vite 开发代理约定：`/api` 与 `/metrics` 代理到管理端口 `127.0.0.1
 | 变量 | 默认值 | 说明 |
 |---|---|---|
 | `HOST` / `PORT` | `0.0.0.0` / `27100` | 对外转换入口监听地址与端口 |
-| `ADMIN_HOST` / `ADMIN_PORT` | `127.0.0.1` / `27101` | 内部管理监听地址与端口；管理端需 `ADMIN_PASSWORD` 登录，建议仅限可信网络可达 |
-| `ADMIN_PASSWORD` | 空（debug 开发构建默认 `pw`） | 管理后台登录密码；release/Docker 必填，未设置时管理登录被锁定；debug 构建（如 `cargo run`）未设置时默认使用 `pw` |
+| `ADMIN_HOST` / `ADMIN_PORT` | `127.0.0.1` / `27101` | 内部管理监听地址与端口；管理端需管理员密码登录，建议仅限可信网络可达 |
+| `ADMIN_PASSWORD` | 空（debug 开发构建默认 `pw`） | 可选的管理员初始密码；release/Docker 未设置时启动生成随机初始密码并输出到日志，登录后可在后台「设置 → 管理密码」修改；后台修改后的密码以加盐哈希保存在数据库并优先于环境变量；debug 构建未设置时默认使用 `pw` |
 | `SESSION_TTL_HOURS` | `168` | 管理登录会话有效期（1–2160 小时） |
 | `VERSION_PROVIDER` | 空 | `/version` 提供者名称的初始默认值；后台「设置 → 公开 /version 标识」保存后以数据库为准 |
 | `VERSION_PREFIX` | 空 | `/version` 自定义前缀模板的初始默认值（支持 `{version}`、`{provider}`）；设置后覆盖默认 provider 追加 |
@@ -244,14 +255,14 @@ Vite 开发代理约定：`/api` 与 `/metrics` 代理到管理端口 `127.0.0.1
 
 ## 6. 管理后台
 
-管理后台仅在管理监听端口提供：`http://<admin-host>:<ADMIN_PORT>/admin/`（默认 `http://127.0.0.1:27101/admin/`）。首次打开会显示登录页，只需输入 `ADMIN_PASSWORD`（管理员账号固定，无需用户名）；登录成功后通过 HttpOnly Cookie（`sg_session`，`SameSite=Strict`）保持会话，顶栏可退出登录。登录会话保存在进程内存中，服务重启后需要重新登录。
+管理后台仅在管理监听端口提供：`http://<admin-host>:<ADMIN_PORT>/admin/`（默认 `http://127.0.0.1:27101/admin/`）。首次打开会显示登录页，只需输入管理员密码（管理员账号固定，无需用户名）：未设置 `ADMIN_PASSWORD` 时，首次启动的随机初始密码会输出到服务日志；登录后可在「设置 → 管理密码」修改，修改后的密码以加盐哈希保存在数据库，重启后保持不变。登录成功后通过 HttpOnly Cookie（`sg_session`，`SameSite=Strict`）保持会话，顶栏可退出登录；登录会话保存在进程内存中，服务重启后需要重新登录。
 
 - **概览**：关键指标（今日请求、已拦截、活跃 IP、平均耗时、使用缓存、自动切换）、每小时趋势图、后端节点状态列表、高频客户端 IP / 订阅 ID / 订阅域名排行（可直接查看日志或拉黑）。
 - **请求日志**：按 IP、订阅 ID、域名、转换格式和结果筛选；实时更新、CSV 导出、清空日志；表格标记“切换×N”与缓存状态；详情抽屉展示基本信息、匹配到的黑名单规则、每次尝试过程、订阅 ID/地址/域名、远程配置、订阅流量信息与错误摘要。
 - **黑名单**：按类型筛选并显示数量、启用/停用开关、删除确认；支持临时有效期。
 - **订阅**：按订阅 ID 汇总请求次数、流量使用进度、到期时间（7 天内到期/已过期提醒）、关联域名；支持搜索与拉黑。
 - **后端**：节点汇总、分配与缓存设置、节点卡片（状态、请求/失败/接手/延迟、12 小时迷你柱状图、权重、超时、版本、最近检测时间、错误信息、启用与“暂停接新请求”开关、测试连接/重新加载配置/刷新规则/清除缓存/编辑/删除）、添加/编辑节点弹窗、转换测试台。
-- **设置**：频率限制、频繁触发后自动封禁、按订阅 ID 限制频率、订阅 ID 识别规则、公开 `/version` 标识（提供者名称与可选前后缀，带实时预览）、日志保留与自动/立即备份、告警测试、配置导入导出、后端节点信息、操作记录。
+- **设置**：频率限制、频繁触发后自动封禁、按订阅 ID 限制频率、订阅 ID 识别规则、公开 `/version` 标识（提供者名称与可选前后缀，带实时预览）、日志保留与自动/立即备份、告警测试、管理密码修改、配置导入导出、后端节点信息、操作记录。
 - **版本、项目信息与版权**：侧栏版本胶囊、登录页和 `/api/admin/me` 使用构建时注入的日期版本与构建元数据（提交号、分支、构建时间、是否发布版）。登录页底部与公网 `27100` 的 `/` 单屏项目门户提供 GitHub 仓库、使用文档、更新记录和问题反馈入口，并展示 `Copyright (c) 2026 geekMus` 版权声明。公网首页、403/404 说明页与管理后台都会在可见元素、meta、`#app-version-info` JSON 与浏览器控制台输出完整版本信息（提交号、分支、构建时间、发布标记、仓库、文档与版权），并透出 `window.__SUBCONVERTER_GUARD_ATTRIBUTION__`（公网页面另含 `window.__SUBCONVERTER_GUARD_PAGE__`）；公网提供 `/version.json` 与 `/humans.txt` 及 `X-Subconverter-Guard-*` 响应头，后台提供 `/admin/humans.txt`。
 
 后台所有页面采用同一套响应式布局：桌面显示左侧边栏；宽度小于 `<1024px` 时侧栏隐藏，改为顶栏汉堡菜单展开下拉导航，顶栏滚动时显示半透明毛玻璃底板。
@@ -267,8 +278,8 @@ Vite 开发代理约定：`/api` 与 `/metrics` 代理到管理端口 `127.0.0.1
 管理 API 仅在管理监听端口（默认 `127.0.0.1:27101`）提供，需要登录鉴权：
 
 - 浏览器登录后自动携带 HttpOnly `sg_session` Cookie；
-- 脚本/监控也可使用 `Authorization: Bearer <ADMIN_PASSWORD>` 请求头；
-- 未登录访问受保护接口返回 `401 Unauthorized`；登录失败 5 次/5 分钟触发 IP 限流（`429` + `Retry-After`）；未配置 `ADMIN_PASSWORD` 时登录接口返回 `503` 且管理页面无法进入；
+- 脚本/监控也可使用 `Authorization: Bearer <当前管理员密码>` 请求头（未设置 `ADMIN_PASSWORD` 时可用日志中的随机初始密码，或在后台修改后的新密码）；
+- 未登录访问受保护接口返回 `401 Unauthorized`；登录失败 5 次/5 分钟触发 IP 限流（`429` + `Retry-After`）；修改密码成功后其他登录会话立即失效；
 - 公网端口对所有 `/api/admin/*` 请求返回 404。管理端口仍建议只从受信网络访问。
 
 | 方法 | 路径 | 说明 |
@@ -276,6 +287,7 @@ Vite 开发代理约定：`/api` 与 `/metrics` 代理到管理端口 `127.0.0.1
 | `GET` | `/api/admin/me` | 当前登录状态与构建版本号（`authenticated`、`authRequired`、`expiresAt`、`version`） |
 | `POST` | `/api/admin/login` | 密码登录（body `{"password":"..."}`），成功后写入 HttpOnly 会话 Cookie |
 | `POST` | `/api/admin/logout` | 退出登录并清除服务端会话与 Cookie |
+| `PUT` | `/api/admin/password` | 修改管理员密码（需要登录，body `currentPassword` / `newPassword`；成功后其他登录会话失效并刷新当前 Cookie） |
 | `GET` | `/api/admin/stats?hours=24` | 概览统计（1–168 小时） |
 | `GET` | `/api/admin/events` | SSE 实时日志事件 |
 | `GET/DELETE` | `/api/admin/logs` | 日志分页查询 / 按 `olderThanDays` 清理或清空全部 |
@@ -381,7 +393,7 @@ SQLite 表：
 
 ## 10. 注意事项与已知限制
 
-1. **管理端口隔离与登录**：管理后台、管理 API 与 `/metrics` 需要 `ADMIN_PASSWORD` 登录（HttpOnly 会话 Cookie；脚本可用 Bearer 头），未配置密码时登录被锁定。管理端口默认只监听 `127.0.0.1:27101`；修改 `ADMIN_HOST`、做端口映射或反向代理时，仍应确保只有受信网络可达管理端口，切勿通过公网反向代理暴露 27101；公网只需发布 `PORT`。Docker Compose 默认只把管理端口映射到宿主机回环 `127.0.0.1:27101:27101`，远程管理推荐 `ssh -L 27101:127.0.0.1:27101 user@server` 后访问 `http://127.0.0.1:27101/admin/`。
+1. **管理端口隔离与登录**：管理后台、管理 API 与 `/metrics` 需要管理员密码登录（HttpOnly 会话 Cookie；脚本可用 Bearer 头）；未配置 `ADMIN_PASSWORD` 时 release/Docker 会生成随机初始密码并输出到日志，登录后请在「设置 → 管理密码」修改（修改后以加盐哈希持久化到数据库）。管理端口默认只监听 `127.0.0.1:27101`；修改 `ADMIN_HOST`、做端口映射或反向代理时，仍应确保只有受信网络可达管理端口，切勿通过公网反向代理暴露 27101；公网只需发布 `PORT`。Docker Compose 默认只把管理端口映射到宿主机回环 `127.0.0.1:27101:27101`，远程管理推荐 `ssh -L 27101:127.0.0.1:27101 user@server` 后访问 `http://127.0.0.1:27101/admin/`。
 2. **后端同构**：同一后端池内的 subconverter 应使用一致的配置、规则集与外部网络可达性；不同配置的节点建议使用“固定使用同一节点”方式或独立实例。
 3. **缓存仅内存**：进程重启即清空；订阅结果可能包含节点凭据，因此默认不落盘、默认关闭。
 4. **Token 主密钥**：设置 `GUARD_SECRET_KEY` 后请妥善保存；更换或丢失密钥会导致已加密 Token 无法解密，需要重新填写。

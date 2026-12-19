@@ -26,16 +26,17 @@
 
 ## 更新已部署容器
 
-使用仓库的 Compose 配置时：
+使用仓库的 Compose 配置时（`ADMIN_PASSWORD` 可留空；未设置时首次启动会生成随机密码并输出到日志）：
 
 ```bash
 cp .env.example .env
-# 按需修改 ADMIN_PASSWORD、UPSTREAM_* 等配置
+# ADMIN_PASSWORD 可留空；按需修改 UPSTREAM_* 等配置
 docker compose pull
 docker compose up -d
+docker compose logs subconverter-guard 2>&1 | grep "generated random admin password"
 ```
 
-直接使用 `docker run`（注意保留原有数据目录、端口和额外环境变量）：
+直接使用 `docker run`（注意保留原有数据目录、端口和额外环境变量；**必须使用宿主机路径映射到 `/data`，不要使用命名卷**）：
 
 ```bash
 docker pull ghcr.io/geekmus/subconverter-guard:latest
@@ -46,15 +47,12 @@ docker run -d \
   --restart unless-stopped \
   -p 27100:27100 \
   -p 127.0.0.1:27101:27101 \
-  -e ADMIN_HOST=0.0.0.0 \
-  -e ADMIN_PORT=27101 \
-  -e ADMIN_PASSWORD='<设置一个强密码>' \
   -e UPSTREAM_URL=http://<subconverter-host>:25500 \
-  -v "$PWD/data:/data" \
+  -v /opt/subconverter-guard/data:/data \
   ghcr.io/geekmus/subconverter-guard:latest
 ```
 
-不要为了升级而删除持久化数据；升级前建议先通过后台备份或复制数据目录中的数据库。管理后台默认仅建议监听本机回环 `127.0.0.1:27101`，远程管理优先使用 SSH 端口转发；更完整的环境变量与行为说明见 [GUIDE.md](GUIDE.md)。
+不要为了升级而删除持久化数据；升级前建议先通过后台备份或复制路径映射目录中的数据库。未设置 `ADMIN_PASSWORD` 时，首次启动日志会输出 `generated random admin password`；登录后可在「设置 → 管理密码」修改，修改后的密码以加盐哈希保存在数据库。管理后台默认仅建议监听本机回环 `127.0.0.1:27101`，远程管理优先使用 SSH 端口转发；更完整的环境变量与行为说明见 [GUIDE.md](GUIDE.md)。
 
 ## GitHub 仓库维护
 

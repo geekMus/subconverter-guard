@@ -24,8 +24,8 @@ services:
       PORT: 27100
       ADMIN_HOST: 0.0.0.0
       ADMIN_PORT: 27101
-      # 管理后台登录密码：请在 .env 中设置 ADMIN_PASSWORD
-      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?Please set ADMIN_PASSWORD in .env}
+      # 管理后台登录密码（可选）：留空时首次启动会生成随机密码并输出到容器日志，登录后可在「设置 → 管理密码」修改
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
       SESSION_TTL_HOURS: ${SESSION_TTL_HOURS:-168}
       VERSION_PROVIDER: ${VERSION_PROVIDER:-}
       VERSION_PREFIX: ${VERSION_PREFIX:-}
@@ -39,4 +39,5 @@ services:
       LOG_RETENTION_DAYS: ${LOG_RETENTION_DAYS:-30}
       LOG_MAX_ROWS: ${LOG_MAX_ROWS:-200000}
     volumes:
+      # 使用宿主机路径挂载（bind mount），不要改为命名卷；数据库与备份保存在 ./data 下
       - ./data:/data
