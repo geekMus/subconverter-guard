@@ -650,6 +650,20 @@ onBeforeUnmount(() => {
             >
               {{ cacheMeta(selected.cacheStatus)!.label }}
             </span>
+            <span
+              v-if="selected.responseKind === 'subscription'"
+              class="st-pill st-pill--dot st-pill--ok"
+              title="根据后端返回的状态码、响应头和内容识别为订阅配置"
+            >
+              订阅响应
+            </span>
+            <span
+              v-else-if="selected.responseKind === 'other'"
+              class="st-pill st-pill--dot"
+              title="后端返回了响应，但不包含订阅流量头或可识别的订阅配置内容"
+            >
+              非订阅响应
+            </span>
           </div>
 
           <!-- Attempt chain -->
@@ -751,7 +765,12 @@ onBeforeUnmount(() => {
                 </div>
               </div>
             </div>
-            <p v-else class="text-ink-3">没有识别到订阅 ID（可在「设置」中调整识别规则）</p>
+            <p v-else-if="selected.responseKind === 'other'" class="text-ink-3">
+              没有识别到订阅 ID（后端返回未识别为订阅配置）
+            </p>
+            <p v-else class="text-ink-3">
+              没有识别到订阅 ID（已自动分析订阅地址中的路径令牌与参数；可在「设置」中补充规则）
+            </p>
           </section>
 
           <!-- Sub URLs -->

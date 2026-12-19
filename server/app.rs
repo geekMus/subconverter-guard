@@ -1550,6 +1550,7 @@ mod tests {
         assert!(logs.items[0].sub_ids.contains(&"user_token_99".into()));
         assert!(logs.items[0].sub_domains.contains(&"airport.example.com".into()));
         assert_eq!(logs.items[0].userinfo.as_ref().unwrap().total, Some(10000));
+        assert_eq!(logs.items[0].response_kind.as_deref(), Some("subscription"));
 
         // 6. Add blacklist rule by sub_id
         let ban_res = client

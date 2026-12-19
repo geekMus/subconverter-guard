@@ -122,6 +122,8 @@ pub struct RequestLogRecord {
     pub matched_rule_value: Option<String>,
     pub error_message: Option<String>,
     pub userinfo: Option<SubscriptionUserInfo>,
+    /// 后端响应是否为订阅配置："subscription" / "other"；无后端响应时为空
+    pub response_kind: Option<String>,
     pub backend_id: Option<i64>,
     pub backend_name: Option<String>,
     pub attempt_count: i64,
@@ -153,6 +155,8 @@ pub struct NewRequestLog {
     pub matched_rule_value: Option<String>,
     pub error_message: Option<String>,
     pub userinfo: Option<SubscriptionUserInfo>,
+    /// 后端响应是否为订阅配置："subscription" / "other"；无后端响应时为空
+    pub response_kind: Option<String>,
     pub backend_id: Option<i64>,
     pub backend_name: Option<String>,
     pub attempt_count: i64,

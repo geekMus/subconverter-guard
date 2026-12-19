@@ -15,7 +15,8 @@ use crate::models::{
     RequestAction, SubscriptionUserInfo,
 };
 use crate::parser::{
-    ParsedSubRequest, parse_subscription_request, parse_subscription_userinfo,
+    ParsedSubRequest, classify_upstream_response, parse_subscription_request,
+    parse_subscription_userinfo,
 };
 use crate::upstream::{
     Backend, SelectionContext, execute_backend_action_for,
@@ -125,6 +126,7 @@ struct LogDetails {
     action: RequestAction,
     error_message: Option<String>,
     userinfo: Option<SubscriptionUserInfo>,
+    response_kind: Option<String>,
     matched_rule_id: Option<i64>,
     matched_rule_type: Option<crate::models::BlacklistType>,
     matched_rule_value: Option<String>,
@@ -164,6 +166,7 @@ fn write_log(state: &AppState, meta: &RequestMeta<'_>, details: LogDetails) {
         matched_rule_value: details.matched_rule_value,
         error_message: details.error_message,
         userinfo: details.userinfo,
+        response_kind: details.response_kind,
         backend_id: details.backend_id,
         backend_name: details.backend_name,
         attempt_count,
@@ -530,6 +533,11 @@ fn finish_dispatch_response(
             action,
             error_message,
             userinfo,
+            response_kind: Some(
+                classify_upstream_response(status, &result.response.headers, &result.response.body)
+                    .as_str()
+                    .into(),
+            ),
             matched_rule_id: None,
             matched_rule_type: None,
             matched_rule_value: None,
@@ -587,6 +595,11 @@ fn log_cache_hit(
             action,
             error_message,
             userinfo,
+            response_kind: Some(
+                classify_upstream_response(status, &cached.headers, &cached.body)
+                    .as_str()
+                    .into(),
+            ),
             matched_rule_id: None,
             matched_rule_type: None,
             matched_rule_value: None,
@@ -658,6 +671,7 @@ pub async fn handle_guarded_proxy(
                 action: decision.action,
                 error_message: Some(decision.message.to_string()),
                 userinfo: None,
+                response_kind: None,
                 matched_rule_id: matched.as_ref().map(|r| r.id),
                 matched_rule_type: matched.as_ref().map(|r| r.rule_type),
                 matched_rule_value: matched.map(|r| r.pattern),
@@ -821,6 +835,15 @@ pub async fn handle_guarded_proxy(
                             action,
                             error_message,
                             userinfo,
+                            response_kind: Some(
+                                classify_upstream_response(
+                                    status,
+                                    &flight.response.headers,
+                                    &flight.response.body,
+                                )
+                                .as_str()
+                                .into(),
+                            ),
                             matched_rule_id: None,
                             matched_rule_type: None,
                             matched_rule_value: None,

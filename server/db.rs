@@ -132,6 +132,7 @@ fn map_log_row(row: &Row<'_>) -> rusqlite::Result<RequestLogRecord> {
         matched_rule_value: row.get("matched_rule_value")?,
         error_message: row.get("error_message")?,
         userinfo: parse_userinfo(userinfo_json),
+        response_kind: row.get("response_kind").unwrap_or(None),
         backend_id: row.get("backend_id").unwrap_or(None),
         backend_name: row.get("backend_name").unwrap_or(None),
         attempt_count: row.get::<_, Option<i64>>("attempt_count").unwrap_or(None).unwrap_or(1),
@@ -222,7 +223,8 @@ impl GuardDatabase {
               matched_rule_type TEXT,
               matched_rule_value TEXT,
               error_message TEXT,
-              userinfo_json TEXT
+              userinfo_json TEXT,
+              response_kind TEXT
             );
 
             CREATE INDEX IF NOT EXISTS idx_logs_ts ON request_logs (ts DESC);
@@ -311,6 +313,7 @@ impl GuardDatabase {
             "TEXT NOT NULL DEFAULT '[]'",
         )?;
         ensure_column(&conn, "request_logs", "cache_status", "TEXT")?;
+        ensure_column(&conn, "request_logs", "response_kind", "TEXT")?;
         conn.execute_batch(
             "CREATE INDEX IF NOT EXISTS idx_logs_backend ON request_logs (backend_id);",
         )?;
@@ -342,13 +345,14 @@ impl GuardDatabase {
                 sub_urls_json, sub_domains_json, sub_ids_json,
                 status_code, upstream_status, latency_ms, response_bytes, action,
                 matched_rule_id, matched_rule_type, matched_rule_value, error_message, userinfo_json,
-                backend_id, backend_name, attempt_count, failover, attempts_json, cache_status
+                backend_id, backend_name, attempt_count, failover, attempts_json, cache_status,
+                response_kind
             ) VALUES (
                 ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8,
                 ?9, ?10, ?11,
                 ?12, ?13, ?14, ?15, ?16,
                 ?17, ?18, ?19, ?20, ?21,
-                ?22, ?23, ?24, ?25, ?26, ?27
+                ?22, ?23, ?24, ?25, ?26, ?27, ?28
             )",
             params![
                 entry.ts,
@@ -378,6 +382,7 @@ impl GuardDatabase {
                 entry.failover as i64,
                 attempts_json,
                 entry.cache_status,
+                entry.response_kind,
             ],
         )?;
         let id = conn.last_insert_rowid();
@@ -405,6 +410,7 @@ impl GuardDatabase {
             matched_rule_value: entry.matched_rule_value,
             error_message: entry.error_message,
             userinfo: entry.userinfo,
+            response_kind: entry.response_kind,
             backend_id: entry.backend_id,
             backend_name: entry.backend_name,
             attempt_count: entry.attempt_count,
@@ -1343,7 +1349,9 @@ impl GuardDatabase {
         let cutoff = now_ms() - hours.clamp(1, 24 * 365) * 3_600_000;
         let mut stmt = conn.prepare(
             "SELECT ts, sub_ids_json, sub_domains_json, userinfo_json FROM request_logs
-             WHERE ts >= ?1 AND sub_ids_json != '[]' ORDER BY ts DESC LIMIT 8000",
+             WHERE ts >= ?1 AND sub_ids_json != '[]'
+               AND (response_kind IS NULL OR response_kind = 'subscription')
+             ORDER BY ts DESC LIMIT 8000",
         )?;
         let rows = stmt.query_map([cutoff], |r| {
             Ok((
@@ -1446,6 +1454,7 @@ mod tests {
             matched_rule_value: None,
             error_message: None,
             userinfo: None,
+            response_kind: None,
             backend_id: None,
             backend_name: None,
             attempt_count: 1,
@@ -1515,5 +1524,29 @@ mod tests {
         db.delete_all_remember_tokens().unwrap();
         assert!(db.validate_remember_token("hash-b").is_none());
         assert!(db.validate_remember_token("hash-c").is_none());
+    }
+
+    #[test]
+    fn subscription_insights_count_confirmed_subscription_responses() {
+        let db = GuardDatabase::open(":memory:").unwrap();
+        let now = now_ms();
+        let mut confirmed = sample_log(now - 3000);
+        confirmed.sub_ids = vec!["sub-a".into()];
+        confirmed.response_kind = Some("subscription".into());
+        db.insert_log(confirmed).unwrap();
+        let mut legacy = sample_log(now - 2000);
+        legacy.sub_ids = vec!["sub-a".into()];
+        legacy.response_kind = None;
+        db.insert_log(legacy).unwrap();
+        let mut other = sample_log(now - 1000);
+        other.sub_ids = vec!["sub-a".into()];
+        other.response_kind = Some("other".into());
+        db.insert_log(other).unwrap();
+
+        let insights = db.list_subscriptions(24, 10).unwrap();
+        assert_eq!(insights.len(), 1);
+        assert_eq!(insights[0].sub_id, "sub-a");
+        // 已确认订阅与无响应类型的旧/拦截日志计入，非订阅响应不计入
+        assert_eq!(insights[0].requests, 2);
     }
 }

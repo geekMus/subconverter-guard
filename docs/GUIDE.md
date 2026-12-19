@@ -28,7 +28,7 @@ subconverter-guard 是 [tindy2013/subconverter](https://github.com/tindy2013/sub
 
 ## 2. 核心功能
 
-- **请求日志**：记录 IP、客户端标识、转换格式、远程配置、订阅地址/域名/订阅 ID、状态码、耗时、大小、实际使用的后端、每次尝试、自动切换与缓存使用情况，并实时更新。
+- **请求日志**：记录 IP、客户端标识、转换格式、远程配置、订阅地址/域名/订阅 ID、状态码、耗时、大小、实际使用的后端、每次尝试、自动切换与缓存使用情况，并实时更新；详情弹窗会标记后端响应是否识别为订阅配置。
 - **黑名单**：IP、IP 网段（CIDR）、域名（含子域）、订阅地址、订阅 ID、客户端标识（UA）六类规则；支持永久/临时拉黑与自动封禁。
 - **频率限制**：按客户端 IP 统计一段时间内的请求次数；也可按订阅 ID 单独限制。
 - **多后端节点**：后台增删改节点、权重、启用/停用、暂停接新请求、单独超时；旧环境变量自动迁移为默认节点。
@@ -190,11 +190,15 @@ Vite 开发代理约定：`/api` 与 `/metrics` 代理到管理端口 `127.0.0.1
 | `AUTO_BAN_DURATION_MIN` | `60` | 自动封禁时长（分钟） |
 | `LOG_RETENTION_DAYS` | `30` | 日志最长保留天数（1–3650 天）；超过天数的日志会自动删除 |
 | `LOG_MAX_ROWS` | `200000` | 日志最大保留条数（1000–10000000 条）；超过后优先清理最旧日志 |
-| `SUB_ID_PARAMS` | `id,sub_id,subid,token,sub,key,subscribe` | 用于识别订阅 ID 的参数名 |
-| `SUB_ID_REGEX` | 空 | 自定义订阅 ID 匹配规则（正则表达式，取第一个括号内的内容） |
+| `SUB_ID_PARAMS` | `id,sub_id,subid,token,sub,key,subscribe` | 用于识别订阅 ID 的参数名（此外自动分析路径令牌与长随机参数值） |
+| `SUB_ID_REGEX` | 空 | 自定义订阅 ID 匹配规则（正则表达式，取第一个括号内的内容）；未命中时继续使用自动令牌识别 |
 | `SUB_ID_RATE_LIMIT_ENABLED` | `false` | 是否按订阅 ID 单独限制请求频率 |
 | `SUB_ID_RATE_LIMIT_MAX` | `120` | 单个订阅 ID 在一段时间内最多允许的请求数 |
 | `SUB_ID_RATE_LIMIT_WINDOW_SEC` | `60` | 订阅 ID 频率限制的统计时间段（秒） |
+
+订阅 ID 自动识别顺序：优先匹配 `SUB_ID_PARAMS` 指定的参数名、`/s/`、`/sub/`、`/subscribe/`、`/link/`、`/profile/` 常见短链路径与 `SUB_ID_REGEX` 自定义正则；都未命中时会自动分析订阅地址，提取路径中的长随机令牌（如 16 位以上十六进制串、UUID、长度 12 以上的混合字符随机串，`https://cdn.example.com/heiying/<32位令牌>` 会识别为该令牌）以及查询参数中未列出的长随机值。`api/v1/client/subscribe` 等常见路由词不会被误判为订阅 ID。
+
+收到后端响应后，网关会根据响应头（`Subscription-UserInfo`、`Profile-Update-Interval`）与内容特征（Clash YAML、Surge / Quantumult X 配置段、sing-box / V2Ray JSON、SSD、节点链接或 Base64 节点链接）判断该响应是否为订阅配置：日志详情会显示“订阅响应 / 非订阅响应”，订阅统计只计入识别为订阅响应的日志（历史日志及被拦截/限流的请求保持兼容）。
 
 以上防护项均可在后台「设置」页动态修改并立即生效（数据库值优先于环境变量）。
 
@@ -385,7 +389,7 @@ curl -H "Authorization: Bearer $ADMIN_PASSWORD" http://127.0.0.1:27101/metrics
 
 SQLite 表：
 
-- `request_logs`：请求日志；自动迁移新增 `backend_id`、`backend_name`、`attempt_count`、`failover`、`attempts_json`、`cache_status` 列及后端索引。
+- `request_logs`：请求日志；自动迁移新增 `backend_id`、`backend_name`、`attempt_count`、`failover`、`attempts_json`、`cache_status`、`response_kind` 列及后端索引。
 - `backends`：后端节点配置（`url` 唯一）。
 - `blacklist`：黑名单规则。
 - `settings`：防护设置 key-value 与 `routing` 路由策略 JSON。

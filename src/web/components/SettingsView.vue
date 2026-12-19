@@ -430,10 +430,16 @@ onMounted(() => {
             <div class="st-settings-section-icon"><Braces class="h-4 w-4" /></div>
             <div>
               <h3>订阅 ID 识别规则</h3>
-              <p>从请求参数中识别订阅 ID，用于日志与订阅统计</p>
+              <p>自动分析订阅地址中的令牌与长随机参数值，用于日志、订阅统计、黑名单与限流</p>
             </div>
           </header>
           <div class="st-settings-section-body space-y-4">
+            <p
+              class="rounded-field border border-line bg-soft px-3.5 py-3 text-xs leading-relaxed text-ink-3"
+            >
+              默认会自动识别订阅地址路径中的随机令牌（如
+              <code class="st-code">/heiying/f400c5…</code>）、长随机参数值、常见短链路径（<code class="st-code">/s/</code>、<code class="st-code">/sub/</code>、<code class="st-code">/link/</code>、<code class="st-code">/profile/</code>）及下方配置的参数名，无需为每个服务商单独写规则。
+            </p>
             <div>
               <label class="st-label">参数名（用英文逗号分隔）</label>
               <input
@@ -442,7 +448,7 @@ onMounted(() => {
                 placeholder="id, sub_id, token, sub, key"
                 class="field mono"
               />
-              <p class="st-hint">例如 id, token, sub</p>
+              <p class="st-hint">例如 id, token, sub；未列出的参数名若值为长随机串也会自动识别</p>
             </div>
             <div>
               <label class="st-label">自定义正则（可选）</label>
@@ -452,7 +458,7 @@ onMounted(() => {
                 placeholder="例如 /client/subscribe/([A-Za-z0-9]+)"
                 class="field mono"
               />
-              <p class="st-hint">取括号内匹配内容；留空按参数名识别</p>
+              <p class="st-hint">取括号内匹配内容；留空时使用参数名与自动令牌规则</p>
             </div>
           </div>
         </section>
