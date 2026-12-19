@@ -31,7 +31,7 @@ export const PROJECT_LINKS = [
 /** 版本号以数字开头时补 v，与 simple-theme 侧栏胶囊显示一致。 */
 export function formatVersionLabel(version: string | null | undefined): string {
   const value = (version ?? "").trim();
-  if (!value) return "dev";
+  if (!value) return "";
   return /^\d/.test(value) ? `v${value}` : value;
 }
 
@@ -93,8 +93,8 @@ export function installProjectAttribution(rawVersion: string, build: ProjectBuil
     version,
     versionScheme: "date",
     release: build.release ?? !version.endsWith("+dev"),
-    commit: (build.commit || "dev").trim() || "dev",
-    branch: (build.branch || "dev").trim() || "dev",
+    commit: (build.commit || "unknown").trim() || "unknown",
+    branch: (build.branch || "unknown").trim() || "unknown",
     buildTime: (build.buildTime || "").trim(),
   };
   const attributionKey = `${version}|${info.commit}|${info.buildTime}`;
@@ -168,7 +168,7 @@ export function installProjectAttribution(rawVersion: string, build: ProjectBuil
     const plain = "color:#6b7280";
     const label = "color:#9ca3af";
     const value = "color:#0961e8;text-decoration:underline";
-    const commitSuffix = info.commit !== "dev" ? ` (${info.commit})` : "";
+    const commitSuffix = info.commit !== "unknown" ? ` (${info.commit})` : "";
     console.log(
       `%c${PROJECT.title}%c ${formatVersionLabel(version)}${commitSuffix} · ${copyright} · ${PROJECT.description}`,
       badge,

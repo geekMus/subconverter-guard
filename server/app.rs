@@ -726,8 +726,8 @@ const PUBLIC_PAGE_TEMPLATE: &str = r##"<!doctype html>
     var label = "color:#9ca3af";
     var value = "color:#0961e8;text-decoration:underline";
     var versionLabel = info.version && info.version.charAt(0) === "v" ? info.version : "v" + (info.version || "__VERSION__");
-    var commit = info.commit || "dev";
-    var branch = info.branch || "dev";
+    var commit = info.commit || "unknown";
+    var branch = info.branch || "unknown";
     var release = info.release ? "release" : "development";
     console.log("%cSubconverter Guard%c " + versionLabel + " (" + commit + ") · " + release + " · " + (info.copyright || "__COPYRIGHT__"), badge, plain);
     console.log("%c说明%c " + (info.description || "") + " · 源码 " + (info.repository || ""), label, value);

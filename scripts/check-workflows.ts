@@ -217,7 +217,11 @@ function checkWorkflow(file: string, text: string): Workflow | null {
     const push = asRecord(trigger.push) ?? {};
     const paths: string[] = Array.isArray(push.paths) ? push.paths.map(String) : [];
     if (!sameSet(pushBranches, ["main"])) fail(file, "push 仅允许触发 main 分支");
-    if (!paths.includes("package.json")) fail(file, "push.paths 必须包含 package.json（仅在版本变更时触发）");
+    for (const required of ["server/**", "src/**", "Dockerfile", "package.json"]) {
+      if (!paths.includes(required)) {
+        fail(file, "push.paths 必须包含 " + required + "（main 上构建输入变更应自动发布）");
+      }
+    }
     if (!hasDispatch) fail(file, "必须保留 workflow_dispatch 手动入口");
     if (jobs) {
       for (const [jobName, rawJob] of Object.entries(jobs)) {

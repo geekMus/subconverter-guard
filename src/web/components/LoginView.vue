@@ -132,7 +132,9 @@ async function submit() {
               </a>
             </template>
           </nav>
-          <p class="font-mono text-[10px] tracking-[0.08em]">{{ versionLabel }} · © {{ COPYRIGHT_YEAR }} geekMus</p>
+          <p class="font-mono text-[10px] tracking-[0.08em]">
+            {{ versionLabel ? `${versionLabel} · ` : "" }}© {{ COPYRIGHT_YEAR }} geekMus
+          </p>
         </footer>
       </div>
     </main>

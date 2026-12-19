@@ -1,13 +1,26 @@
 name: 构建并发布 Docker 镜像
 
 on:
-  # 自动触发只监听 main 上的 package.json 变更；是否发布由 GHCR latest 决定。
+  # 合入 main 后自动发布：监听会进入镜像的构建输入，无需手动修改版本号。
   push:
     branches:
       - main
     paths:
-      - package.json
-  # 手动触发也允许发布，但仍必须通过同样的日期和 latest 版本检查。
+      - 'server/**'
+      - 'src/**'
+      - 'public/**'
+      - 'index.html'
+      - 'package.json'
+      - 'bun.lock'
+      - 'bun.lockb'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'build.rs'
+      - 'Dockerfile'
+      - 'vite.config.ts'
+      - 'tsconfig*.json'
+      - '.github/workflows/publish-image.yml'
+  # 手动触发只允许在 main 上执行，并使用同样的自动日期版本与 latest 校验。
   workflow_dispatch:
 
 # 时区集中配置；将来需要更换发布日历时只需修改此变量。
@@ -25,7 +38,7 @@ permissions:
 
 jobs:
   prepare:
-    name: 判断镜像发布条件
+    name: 计算版本并判断发布条件
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -41,7 +54,7 @@ jobs:
       - name: 检出当前提交
         uses: actions/checkout@v7
 
-      - name: 检查当天版本并比较 GHCR latest
+      - name: 自动计算当天版本并比较 GHCR latest
         id: version
         env:
           GH_TOKEN: ${{ github.token }}
@@ -51,26 +64,10 @@ jobs:
           set -euo pipefail
           export LC_ALL=C
 
-          VERSION="$(jq -er '.version' package.json)"
-          # 版本格式：YYYY.MM.DD 或 YYYY.MM.DD.N（同一天再次发布时递增 N）。
-          if [[ ! "$VERSION" =~ ^([0-9]{4})\.([0-9]{2})\.([0-9]{2})(\.([1-9][0-9]*))?$ ]]; then
-            echo "::error::package.json.version 必须使用 YYYY.MM.DD 或 YYYY.MM.DD.N 日期格式（例如 2026.12.19 或 2026.12.19.1）。"
-            exit 1
-          fi
-          YEAR="${BASH_REMATCH[1]}"
-          MONTH="${BASH_REMATCH[2]}"
-          DAY="${BASH_REMATCH[3]}"
-          REVISION="${BASH_REMATCH[5]:-0}"
-          VERSION_DATE="${YEAR}.${MONTH}.${DAY}"
-          NORMALIZED_DATE="$(date -u -d "${YEAR}-${MONTH}-${DAY}" +%Y.%m.%d 2>/dev/null || true)"
-          if [[ -z "$NORMALIZED_DATE" || "$NORMALIZED_DATE" != "$VERSION_DATE" ]]; then
-            echo "::error::版本日期无效：$VERSION"
-            exit 1
-          fi
-
-          TODAY="$(TZ="$RELEASE_TIMEZONE" date +%Y.%m.%d)"
-          if [[ "$VERSION_DATE" != "$TODAY" ]]; then
-            echo "::error::版本日期必须恰好等于 $RELEASE_TIMEZONE 当天：今天是 $TODAY，package.json.version 为 $VERSION。过去或未来日期均不允许发布。"
+          # 版本在发布时自动计算：以 Asia/Shanghai 当天日期为基础，同一天已有发布则递增修订号。
+          VERSION_DATE="$(TZ="$RELEASE_TIMEZONE" date +%Y.%m.%d)"
+          if [[ ! "$VERSION_DATE" =~ ^[0-9]{4}\.[0-9]{2}\.[0-9]{2}$ ]]; then
+            echo "::error::无法计算 $RELEASE_TIMEZONE 当天日期版本。"
             exit 1
           fi
 
@@ -144,7 +141,7 @@ jobs:
             fi
             echo "GitHub Packages metadata HTTP 状态码：$PACKAGE_HTTP_STATUS"
             if [[ "$PACKAGE_HTTP_STATUS" == "404" ]]; then
-              echo "GHCR 尚无可见的 subconverter-guard 容器包，允许首次发布 $VERSION。"
+              echo "GHCR 尚无可见的 subconverter-guard 容器包，允许首次发布当天版本 $VERSION_DATE。"
             else
               echo "::error::GHCR 拒绝读取令牌（HTTP 403），但 GitHub Packages API 状态为 $PACKAGE_HTTP_STATUS；请检查包的可见性以及 Actions 对该包的访问权限。"
               exit 1
@@ -154,34 +151,29 @@ jobs:
             exit 1
           fi
 
+          VERSION="$VERSION_DATE"
           PUBLISH="true"
-          REASON="GHCR 尚无 latest 镜像，允许首次发布 $VERSION。"
+          REASON="GHCR 尚无 latest 镜像，自动发布当天版本 $VERSION。"
+
           if [[ -n "$PREVIOUS_VERSION" ]]; then
             if [[ "$PREVIOUS_VERSION" =~ ^([0-9]{4})\.([0-9]{2})\.([0-9]{2})(\.([1-9][0-9]*))?$ ]]; then
               PREVIOUS_DATE="${BASH_REMATCH[1]}.${BASH_REMATCH[2]}.${BASH_REMATCH[3]}"
               PREVIOUS_REVISION="${BASH_REMATCH[5]:-0}"
               if [[ "$PREVIOUS_DATE" > "$VERSION_DATE" ]]; then
-                echo "::error::拒绝覆盖更新的 latest：GHCR 版本 $PREVIOUS_VERSION 晚于本次版本日期 $VERSION。"
+                echo "::error::拒绝覆盖更新的 latest：GHCR 版本 $PREVIOUS_VERSION 晚于当前发布日 $VERSION_DATE。"
                 exit 1
               elif [[ "$PREVIOUS_DATE" == "$VERSION_DATE" ]]; then
-                if (( 10#$REVISION == 10#$PREVIOUS_REVISION )); then
-                  PUBLISH="false"
-                  REASON="当前版本与 GHCR latest 相同（$VERSION），跳过重复发布。"
-                elif (( 10#$REVISION < 10#$PREVIOUS_REVISION )); then
-                  echo "::error::同一天的修订序号必须高于 GHCR latest：上一版本 $PREVIOUS_VERSION，本次版本 $VERSION。"
-                  exit 1
-                else
-                  REASON="版本从 GHCR latest 的 $PREVIOUS_VERSION 更新为 $VERSION，允许发布。"
-                fi
+                NEXT_REVISION=$((10#$PREVIOUS_REVISION + 1))
+                VERSION="${VERSION_DATE}.${NEXT_REVISION}"
+                REASON="GHCR latest 已是当天版本 $PREVIOUS_VERSION，自动递增为 $VERSION 发布。"
               else
-                REASON="版本从 GHCR latest 的 $PREVIOUS_VERSION 更新为 $VERSION，允许发布。"
+                REASON="版本从 GHCR latest 的 $PREVIOUS_VERSION 更新为当天版本 $VERSION，自动发布。"
               fi
             else
-              echo "::warning::GHCR latest 使用非日期版本格式 $PREVIOUS_VERSION；允许迁移到当天版本 $VERSION。"
-              REASON="GHCR latest 版本 $PREVIOUS_VERSION 不是日期格式，允许迁移到 $VERSION。"
+              REASON="GHCR latest 使用旧版本格式 $PREVIOUS_VERSION，自动迁移并发布当天版本 $VERSION。"
             fi
           elif [[ "$TOKEN_HTTP_STATUS" == "200" && "$MANIFEST_STATUS" == "200" ]]; then
-            REASON="GHCR latest 镜像缺少版本标签，允许按当天版本 $VERSION 发布。"
+            REASON="GHCR latest 镜像缺少版本标签，自动按当天版本 $VERSION 发布。"
           fi
 
           {
@@ -192,8 +184,8 @@ jobs:
           } >> "$GITHUB_OUTPUT"
 
           echo "发布时区：$RELEASE_TIMEZONE"
-          echo "当前日期：$TODAY"
-          echo "项目版本：$VERSION"
+          echo "当前日期：$VERSION_DATE"
+          echo "本次版本：$VERSION"
           echo "GHCR latest 版本：${PREVIOUS_VERSION:-尚无 latest 镜像或缺少版本标签}"
           echo "发布判断：$REASON"
 
@@ -210,7 +202,7 @@ jobs:
           {
             echo "## 阶段 1：发布条件检查"
             echo
-            echo "- **当前版本：** ${VERSION:-未能读取}"
+            echo "- **本次版本：** ${VERSION:-未能计算}"
             echo "- **GHCR latest：** ${PREVIOUS_VERSION:-尚无镜像或缺少版本标签}"
             if [[ "$PUBLISH" == "true" ]]; then
               echo "- **发布决策：** 允许进入后续检查与发布阶段"
@@ -326,6 +318,8 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           build-args: |
             APP_VERSION=${{ needs.prepare.outputs.version }}
+            APP_COMMIT=${{ github.sha }}
+            APP_BRANCH=${{ github.ref_name }}
           cache-from: type=gha,scope=arm64
           cache-to: type=gha,mode=max,scope=arm64
           # GHCR 包页面读取镜像 manifest 的 OCI annotation；仅设置 config labels 不足以保证页面显示简介。
