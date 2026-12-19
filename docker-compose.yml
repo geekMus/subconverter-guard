@@ -14,16 +14,13 @@ services:
     restart: unless-stopped
     depends_on:
       - subconverter
-    ports:
-      # 对外转换入口
-      - "27100:27100"
-      # 管理后台：仅绑定宿主机回环地址，不暴露到公网；远程管理请用 SSH 端口转发
-      - "127.0.0.1:27101:27101"
+    # 默认不发布任何宿主机端口；需要直接端口映射时显式叠加 docker-compose.ports.yml：
+    #   docker compose -f docker-compose.yml -f docker-compose.ports.yml up -d
     environment:
       HOST: 0.0.0.0
-      PORT: 27100
+      PORT: ${PORT:-27100}
       ADMIN_HOST: 0.0.0.0
-      ADMIN_PORT: 27101
+      ADMIN_PORT: ${ADMIN_PORT:-27101}
       # 管理后台登录密码（可选）：留空时首次启动会生成随机密码并输出到容器日志，登录后可在「设置 → 管理密码」修改
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
       SESSION_TTL_HOURS: ${SESSION_TTL_HOURS:-168}

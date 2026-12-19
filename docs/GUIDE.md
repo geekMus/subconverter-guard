@@ -84,16 +84,22 @@ docker pull ghcr.io/geekmus/subconverter-guard:latest
 cp .env.example .env
 # ADMIN_PASSWORD 可留空：首次启动会生成随机密码并输出到日志；按需设置 UPSTREAM_TOKEN、TRUST_PROXY 等
 docker compose pull
+# 默认不发布任何宿主机端口，适合反向代理通过 Docker 网络访问
 docker compose up -d
+
+# 需要直接映射宿主机端口时显式叠加端口映射层
+docker compose -f docker-compose.yml -f docker-compose.ports.yml up -d
 
 # 未设置 ADMIN_PASSWORD 时，从容器日志查看随机初始密码
 docker compose logs subconverter-guard 2>&1 | grep "generated random admin password"
 ```
 
-- 订阅转换入口（公网）：`http://<host>:27100/sub?target=clash&url=...`
-- 管理后台（内部）：`http://127.0.0.1:27101/admin/`（默认仅本机可访问；首次登录使用日志中的随机初始密码，登录后在「设置 → 管理密码」修改）
+基础 Compose 不进行端口映射；显式加载 `docker-compose.ports.yml` 后才会映射 `${PUBLIC_BIND:-0.0.0.0}:${PORT:-27100}:${PORT:-27100}` 与 `127.0.0.1:${ADMIN_PORT:-27101}:${ADMIN_PORT:-27101}`：
 
-Compose 默认映射公网 `27100:27100` 与管理回环 `127.0.0.1:27101:27101`；远程管理请使用 SSH 端口转发。镜像标签规则：仅在 `main` 分支发布；合并到 `main` 且改动涉及会进入镜像的构建输入时自动触发，也可在 Actions 页面选择 `main` 手动运行 `publish-image.yml`。发布工作流按 `Asia/Shanghai` 当天日期自动生成版本（`YYYY.MM.DD` 或同日修订 `YYYY.MM.DD.N`），经 GHCR 版本标签比较和检查/测试通过后发布 `<version>` 与 `latest` 标签，并通过 `APP_VERSION`、`APP_COMMIT`、`APP_BRANCH` 注入镜像内的 `/version` 与构建信息。首次发布后请确认 GHCR 包可见性为 Public（私有镜像需先 `docker login ghcr.io`）。发布与运维细节见 [operations.md](operations.md)。
+- 订阅转换入口（公网，启用映射层时）：`http://<host>:27100/sub?target=clash&url=...`
+- 管理后台（内部，启用映射层时）：`http://127.0.0.1:27101/admin/`（默认仅本机可访问；首次登录使用日志中的随机初始密码，登录后在「设置 → 管理密码」修改）
+
+远程管理请使用 SSH 端口转发。镜像标签规则：仅在 `main` 分支发布；合并到 `main` 且改动涉及会进入镜像的构建输入时自动触发，也可在 Actions 页面选择 `main` 手动运行 `publish-image.yml`。发布工作流按 `Asia/Shanghai` 当天日期自动生成版本（`YYYY.MM.DD` 或同日修订 `YYYY.MM.DD.N`），经 GHCR 版本标签比较和检查/测试通过后发布 `<version>` 与 `latest` 标签，并通过 `APP_VERSION`、`APP_COMMIT`、`APP_BRANCH` 注入镜像内的 `/version` 与构建信息。首次发布后请确认 GHCR 包可见性为 Public（私有镜像需先 `docker login ghcr.io`）。发布与运维细节见 [operations.md](operations.md)。
 
 不使用 Compose 时可直接运行。镜像已内置默认监听端口与数据目录；**推荐使用宿主机路径挂载（bind mount）持久化 `/data`，不要使用命名卷（volume）**：
 
@@ -113,7 +119,7 @@ docker logs subconverter-guard 2>&1 | grep "generated random admin password"
 
 - `ADMIN_PASSWORD` 可选：不传时自动生成随机初始密码并打印到日志，登录后可在后台「设置 → 管理密码」修改；如传入固定初始密码，在后台修改后仍以数据库中的密码为准。
 - 请用路径映射（如 `-v /opt/subconverter-guard/data:/data` 或 `-v "$PWD/data:/data"`）挂载到 `/data`，不要使用命名卷；数据库、备份与修改后的密码都保存在这个目录。
-- Compose 与 docker run 均默认映射 `27100:27100` 公网入口与 `127.0.0.1:27101:27101` 管理回环；远程管理请使用 SSH 端口转发。
+- 镜像不会隐式发布端口；Compose 需显式加载 `docker-compose.ports.yml`，`docker run` 需显式传入 `-p`（基础镜像不再声明 `EXPOSE`）。
 
 ### 从源码构建（开发）
 
@@ -393,7 +399,7 @@ SQLite 表：
 
 ## 10. 注意事项与已知限制
 
-1. **管理端口隔离与登录**：管理后台、管理 API 与 `/metrics` 需要管理员密码登录（HttpOnly 会话 Cookie；脚本可用 Bearer 头）；未配置 `ADMIN_PASSWORD` 时 release/Docker 会生成随机初始密码并输出到日志，登录后请在「设置 → 管理密码」修改（修改后以加盐哈希持久化到数据库）。管理端口默认只监听 `127.0.0.1:27101`；修改 `ADMIN_HOST`、做端口映射或反向代理时，仍应确保只有受信网络可达管理端口，切勿通过公网反向代理暴露 27101；公网只需发布 `PORT`。Docker Compose 默认只把管理端口映射到宿主机回环 `127.0.0.1:27101:27101`，远程管理推荐 `ssh -L 27101:127.0.0.1:27101 user@server` 后访问 `http://127.0.0.1:27101/admin/`。
+1. **管理端口隔离与登录**：管理后台、管理 API 与 `/metrics` 需要管理员密码登录（HttpOnly 会话 Cookie；脚本可用 Bearer 头）；未配置 `ADMIN_PASSWORD` 时 release/Docker 会生成随机初始密码并输出到日志，登录后请在「设置 → 管理密码」修改（修改后以加盐哈希持久化到数据库）。管理端口默认只监听 `127.0.0.1:27101`；修改 `ADMIN_HOST`、做端口映射或反向代理时，仍应确保只有受信网络可达管理端口，切勿通过公网反向代理暴露 27101；公网只需发布 `PORT`。基础 Compose 不发布任何端口；显式加载 `docker-compose.ports.yml` 时管理端口仅映射到宿主机回环 `127.0.0.1:${ADMIN_PORT:-27101}`，远程管理推荐 `ssh -L 27101:127.0.0.1:27101 user@server` 后访问 `http://127.0.0.1:27101/admin/`。
 2. **后端同构**：同一后端池内的 subconverter 应使用一致的配置、规则集与外部网络可达性；不同配置的节点建议使用“固定使用同一节点”方式或独立实例。
 3. **缓存仅内存**：进程重启即清空；订阅结果可能包含节点凭据，因此默认不落盘、默认关闭。
 4. **Token 主密钥**：设置 `GUARD_SECRET_KEY` 后请妥善保存；更换或丢失密钥会导致已加密 Token 无法解密，需要重新填写。

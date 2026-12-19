@@ -84,19 +84,23 @@ docker pull ghcr.io/geekmus/subconverter-guard:latest
 cp .env.example .env
 # ADMIN_PASSWORD 可留空：首次启动会生成随机密码并输出到日志；按需设置 UPSTREAM_TOKEN、TRUST_PROXY 等
 docker compose pull
+# 基础配置不发布任何宿主机端口，适合反向代理通过 Docker 网络访问
 docker compose up -d
+
+# 如需直接映射宿主机端口，显式叠加端口映射层（推荐）
+docker compose -f docker-compose.yml -f docker-compose.ports.yml up -d
 
 # 未设置 ADMIN_PASSWORD 时，从容器日志查看随机初始密码
 docker compose logs subconverter-guard 2>&1 | grep "generated random admin password"
 ```
 
-Compose 默认映射：
+基础 `docker-compose.yml` **不会发布任何宿主机端口**；只有显式加载 `docker-compose.ports.yml` 才会映射端口：
 
-- `27100:27100`：对外转换入口，可公开访问
-- `127.0.0.1:27101:27101`：管理后台，仅宿主机本机可访问（需管理员密码登录）
-- `./data:/data`：推荐的宿主机路径挂载（bind mount，不使用命名卷），数据库与备份保存在 `./data`
+- `${PUBLIC_BIND:-0.0.0.0}:${PORT:-27100}:${PORT:-27100}`：对外转换入口（默认 27100，可用 `.env` 的 `PORT` / `PUBLIC_BIND` 调整）
+- `127.0.0.1:${ADMIN_PORT:-27101}:${ADMIN_PORT:-27101}`：管理后台，仅宿主机本机可访问（需管理员密码登录）
+- `./data:/data`：推荐的宿主机路径挂载（bind mount，不使用命名卷），数据库与备份保存在 `./data`（基础配置始终包含）
 
-启动后：
+启动后（以加载端口映射层为例）：
 
 - 订阅转换入口：`http://<host>:27100/sub?target=clash&url=...`（管理路径在此端口不可达）
 - 管理后台：`http://127.0.0.1:27101/admin/`（默认仅本机可访问；未设置 `ADMIN_PASSWORD` 时首次登录使用日志中的随机初始密码，登录后在「设置 → 管理密码」中修改）
@@ -109,11 +113,11 @@ ssh -L 27101:127.0.0.1:27101 user@your-server
 # 然后用本地浏览器打开 http://127.0.0.1:27101/admin/
 ```
 
-如管理后台必须由内网其他机器直接访问，请将端口映射限制到具体内网网卡地址（如 `192.168.1.10:27101:27101`）并配置防火墙来源白名单，切勿发布为 `0.0.0.0:27101`。
+如管理后台必须由内网其他机器直接访问，请在 `docker-compose.ports.yml` 中把管理端口绑定限制到具体内网网卡地址（如 `192.168.1.10:${ADMIN_PORT:-27101}:${ADMIN_PORT:-27101}`）并配置防火墙来源白名单，切勿发布为 `0.0.0.0:27101`。
 
 ### 直接使用 docker run（推荐路径挂载）
 
-不使用 Compose 时（假设已有可访问的 subconverter 后端服务）。镜像已内置默认监听端口（公网 `27100`、管理 `27101`）与数据目录 `/data`，无需额外环境变量；**请务必使用宿主机路径挂载（bind mount）持久化数据，不要使用命名卷（volume）**：
+不使用 Compose 时（假设已有可访问的 subconverter 后端服务）。镜像已内置默认监听端口（公网 `27100`、管理 `27101`）与数据目录 `/data`，无需额外环境变量，且**不会隐式发布端口**（必须显式传入 `-p`）；**请务必使用宿主机路径挂载（bind mount）持久化数据，不要使用命名卷（volume）**：
 
 ```bash
 # 准备宿主机数据目录（使用绝对路径或 $PWD/data 这类明确路径）
