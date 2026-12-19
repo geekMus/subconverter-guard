@@ -4,8 +4,9 @@ use std::net::SocketAddr;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
-use axum::extract::{ConnectInfo, Path, Query, State};
+use axum::extract::{ConnectInfo, Path, Query, Request, State};
 use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
+use axum::middleware::Next;
 use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::response::{IntoResponse, Response};
 use axum::Json;
@@ -119,6 +120,21 @@ fn require_auth(headers: &HeaderMap, state: &AppState) -> Option<Response> {
         None
     } else {
         Some(err_response(StatusCode::UNAUTHORIZED, "未登录或会话已过期"))
+    }
+}
+
+/// Route-level middleware for protected admin routes. Running auth before
+/// handler extractors guarantees unauthenticated calls always receive 401
+/// instead of body-validation errors such as 422.
+pub async fn require_admin_auth(
+    State(state): State<AppState>,
+    req: Request,
+    next: Next,
+) -> Response {
+    if authenticated_expiry(req.headers(), &state).is_some() {
+        next.run(req).await
+    } else {
+        err_response(StatusCode::UNAUTHORIZED, "未登录或会话已过期")
     }
 }
 
