@@ -1,0 +1,162 @@
+name: 代码质量检查
+
+on:
+  push:
+    branches:
+      - dev
+  pull_request:
+    branches:
+      - main
+      - dev
+
+# 同一工作流、同一 ref 只保留最新运行；不同工作流或不同 ref 互不取消。
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  prepare:
+    name: 代码正确性检查
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: 检出代码
+        id: checkout
+        uses: actions/checkout@v7
+
+      - name: 安装 Bun
+        id: setup-bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.3.14
+
+      - name: 安装依赖
+        id: install
+        run: bun install --frozen-lockfile
+
+      - name: 工作流规则、类型检查与前端构建
+        id: check
+        run: bun run check
+
+      - name: 阶段 1 小结
+        if: always()
+        env:
+          JOB_STATUS: ${{ job.status }}
+          CHECKOUT: ${{ steps.checkout.outcome }}
+          BUN: ${{ steps.setup-bun.outcome }}
+          INSTALL: ${{ steps.install.outcome }}
+          CHECK: ${{ steps.check.outcome }}
+        shell: bash
+        run: |
+          {
+            echo "## 阶段 1：代码正确性检查"
+            echo
+            echo "- **整体结果：** ${JOB_STATUS}"
+            echo "- **代码检出：** ${CHECKOUT}"
+            echo "- **Bun 环境：** ${BUN}"
+            echo "- **依赖安装：** ${INSTALL}"
+            echo "- **工作流/类型/前端构建：** ${CHECK}"
+            if [[ "${JOB_STATUS}" == "success" ]]; then
+              echo "- **后续阶段：** 可以进入 Rust 单元测试。"
+            else
+              echo "- **后续阶段：** 单元测试阶段不会执行；请先修复本阶段失败。"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  test:
+    name: Rust 单元测试
+    needs: prepare
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: 检出代码
+        id: checkout
+        uses: actions/checkout@v7
+
+      - name: 安装 Bun
+        id: setup-bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.3.14
+
+      - name: 安装前端依赖
+        id: install
+        run: bun install --frozen-lockfile
+
+      - name: 构建内嵌前端资源
+        id: build-web
+        run: bun run build:web
+
+      - name: 安装 Rust 工具链
+        id: rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: 运行 Rust 单元测试
+        id: tests
+        env:
+          NO_COLOR: "1"
+          FORCE_COLOR: "0"
+        shell: bash
+        run: |
+          set +e
+          bun run test > "$RUNNER_TEMP/test-output.log" 2>&1
+          TEST_STATUS=$?
+          set -e
+
+          if [[ "$TEST_STATUS" -ne 0 ]]; then
+            perl -pe 's/\e\[[0-9;?]*[ -\/]*[@-~]//g' "$RUNNER_TEMP/test-output.log"
+            exit "$TEST_STATUS"
+          fi
+
+      - name: 阶段 2 小结
+        if: always()
+        env:
+          JOB_STATUS: ${{ job.status }}
+          BUILD_WEB: ${{ steps.build-web.outcome }}
+          RUST: ${{ steps.rust.outcome }}
+          TESTS: ${{ steps.tests.outcome }}
+        shell: bash
+        run: |
+          {
+            echo "## 阶段 2：Rust 单元测试"
+            echo
+            echo "- **整体结果：** ${JOB_STATUS}"
+            echo "- **前端内嵌资源构建：** ${BUILD_WEB}"
+            echo "- **Rust 工具链：** ${RUST}"
+            echo "- **单元测试：** ${TESTS}"
+            if [[ "${TESTS}" == "success" ]]; then
+              echo "- **结论：** Rust 单元测试命令执行成功。"
+            else
+              echo "- **结论：** 单元测试未通过或未执行，请查看本阶段日志。"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  gate:
+    name: 质量检查门槛
+    needs: [prepare, test]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: 汇总并验证所有阶段结果
+        env:
+          PREPARE_RESULT: ${{ needs.prepare.result }}
+          TEST_RESULT: ${{ needs.test.result }}
+        shell: bash
+        run: |
+          {
+            echo "## 质量检查门槛"
+            echo
+            echo "- **阶段 1（代码正确性检查）：** ${PREPARE_RESULT}"
+            echo "- **阶段 2（Rust 单元测试）：** ${TEST_RESULT}"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          if [[ "$PREPARE_RESULT" != "success" || "$TEST_RESULT" != "success" ]]; then
+            echo "::error::至少一个必需阶段未成功，禁止通过质量检查门槛。"
+            exit 1
+          fi
+
+          echo "所有必需阶段均已成功。"
