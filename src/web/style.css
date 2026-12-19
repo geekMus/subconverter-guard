@@ -476,7 +476,9 @@
   }
 
   .st-main {
+    display: flex;
     flex: 1 1 auto;
+    flex-direction: column;
     width: 100%;
     padding: 16px;
   }
@@ -485,6 +487,10 @@
     flex-direction: column;
     gap: 12px;
     min-width: 0;
+  }
+  .st-page--fill {
+    flex: 1 1 auto;
+    min-height: 0;
   }
   .st-page-actions {
     display: flex;
@@ -1191,6 +1197,26 @@
   .st-table__row:hover {
     background: var(--st-bg-soft);
   }
+  .st-table-card {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    min-height: 200px;
+  }
+  .st-table-scroll {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow: auto;
+  }
+  .st-table--fill {
+    height: 100%;
+  }
+  .st-table--fill tbody tr {
+    height: 100%;
+  }
+  .st-table--fill tbody td {
+    vertical-align: middle;
+  }
   .st-log-meta {
     padding: 0 2px;
   }
@@ -1229,11 +1255,17 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
+  .st-overview {
+    flex: 1 1 auto;
+    min-height: 0;
+  }
   .st-overview-grid {
     display: grid;
+    flex: 1.25 1 0;
     grid-template-columns: minmax(0, 1.75fr) minmax(300px, 1fr);
     align-items: stretch;
     gap: 10px;
+    min-height: 290px;
   }
   .st-overview-card {
     display: flex;
@@ -1241,12 +1273,12 @@
     min-width: 0;
     overflow: hidden;
   }
-  .st-overview-trend > div {
-    padding: 4px 12px 10px;
-  }
-  .st-overview-trend > div:has(> .st-spinner) {
+  .st-overview-chart {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
     min-height: 220px;
-    padding: 0;
+    padding: 4px 12px 10px;
   }
   .st-chart-legend {
     display: flex;
@@ -1267,7 +1299,10 @@
     display: flex;
     flex: 1;
     flex-direction: column;
+    justify-content: safe center;
+    min-height: 0;
     padding: 4px 0;
+    overflow-y: auto;
   }
   .st-backend-row {
     display: flex;
@@ -1306,15 +1341,31 @@
   }
   .st-ranking-grid {
     display: grid;
+    flex: 1 1 0;
     grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 10px;
+    min-height: 200px;
   }
   .st-ranking-card {
+    display: flex;
+    flex-direction: column;
     min-width: 0;
     overflow: hidden;
   }
   .st-rank-list {
-    padding: 2px 0;
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    justify-content: safe center;
+    min-height: 0;
+    padding: 4px 0;
+    overflow-y: auto;
+  }
+  .st-overview .st-empty-inline {
+    display: flex;
+    flex: 1;
+    align-items: center;
+    justify-content: center;
   }
   .st-rank-row {
     display: flex;
@@ -2282,6 +2333,14 @@
   @media (max-width: 1023px) {
     .st-main {
       padding: 12px;
+    }
+    .st-overview {
+      flex: none;
+    }
+    .st-overview-grid,
+    .st-ranking-grid {
+      flex: none;
+      min-height: 0;
     }
   }
 

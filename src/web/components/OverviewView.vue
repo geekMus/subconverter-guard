@@ -115,7 +115,7 @@ const rankingGroups = computed(() => {
 </script>
 
 <template>
-  <div class="st-page st-overview">
+  <div class="st-page st-overview st-page--fill">
     <section class="st-metric-grid" aria-label="运行概览指标">
       <article
         v-for="card in cards"
@@ -159,8 +159,10 @@ const rankingGroups = computed(() => {
             </button>
           </div>
         </header>
-        <TimelineChart v-if="stats" :data="stats.timeline" />
-        <div v-else class="flex h-[240px] items-center justify-center">
+        <div v-if="stats" class="st-overview-chart">
+          <TimelineChart :data="stats.timeline" />
+        </div>
+        <div v-else class="flex min-h-[220px] flex-1 items-center justify-center">
           <span class="st-spinner" />
         </div>
       </section>
