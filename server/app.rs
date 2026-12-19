@@ -284,28 +284,24 @@ const PUBLIC_REPOSITORY: &str = "https://github.com/geekMus/subconverter-guard";
 const PUBLIC_DOCS: &str = "https://github.com/geekMus/subconverter-guard/blob/main/docs/GUIDE.md";
 const PUBLIC_RELEASES: &str = "https://github.com/geekMus/subconverter-guard/releases";
 const PUBLIC_ISSUES: &str = "https://github.com/geekMus/subconverter-guard/issues";
-const PUBLIC_COPYRIGHT: &str = "Copyright (c) 2026 geekMus";
+fn public_copyright() -> String {
+    let year = (chrono::Utc::now() + chrono::Duration::hours(8))
+        .format("%Y")
+        .to_string();
+    format!("Copyright (c) {year} geekMus")
+}
 
 /// Public homepage content: one quiet stage with the public entry and essential endpoints.
 const PUBLIC_HOME_BODY: &str = r##"<main class="stage">
-  <div class="core">
-    <h1 class="anim">一条更稳的订阅转换入口</h1>
-    <p class="lede anim d1"><span class="lede-seg">部署在 subconverter 前面的监控网关，</span><span class="lede-seg">提供请求日志、黑名单和多个后端节点管理。</span></p>
-    <div class="entry anim d2">
-      <div class="entry-head"><span>公开转换入口</span><span class="entry-hint">原版 subconverter 参数直接拼在地址后</span></div>
-      <div class="bar" data-ui>
-        <code id="entry-url" class="entry-url" aria-label="公开转换入口地址">/sub</code>
-        <button id="copy" type="button" aria-live="polite">复制地址</button>
-      </div>
+  <section class="entry-panel anim">
+    <div class="endpoint-row">
+      <code id="entry-url" class="endpoint" aria-label="订阅转换入口地址">/sub</code>
+      <button id="copy" type="button" aria-live="polite">
+        <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5.5" y="5.5" width="8" height="8" rx="1.6"/><path d="M10.5 5.5V4.2A1.7 1.7 0 0 0 8.8 2.5H4.2A1.7 1.7 0 0 0 2.5 4.2v4.6a1.7 1.7 0 0 0 1.7 1.7h1.3"/></svg>
+        <span id="copy-label">复制地址</span>
+      </button>
     </div>
-    <div class="quick anim d3">
-      <span class="lbl">查看</span>
-      <a href="/version" target="_blank" rel="noopener noreferrer">/version</a>
-      <a href="/version.json" target="_blank" rel="noopener noreferrer">/version.json</a>
-      <a href="/healthz" target="_blank" rel="noopener noreferrer">/healthz</a>
-      <a href="/humans.txt" target="_blank" rel="noopener noreferrer">/humans.txt</a>
-    </div>
-  </div>
+  </section>
 </main>"##;
 
 /// Shared shell for every browser-facing public page (home and error pages).
@@ -317,14 +313,14 @@ const PUBLIC_PAGE_TEMPLATE: &str = r##"<!doctype html>
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <!--
     subconverter-guard — Subconverter Guard
-    Copyright (c) 2026 geekMus
+    __COPYRIGHT__
     源码仓库: https://github.com/geekMus/subconverter-guard
   -->
   <meta name="color-scheme" content="light dark" />
   <meta name="robots" content="__ROBOTS__" />
   <meta name="description" content="__DESCRIPTION__" />
   <meta name="author" content="geekMus" />
-  <meta name="copyright" content="Copyright (c) 2026 geekMus" />
+  <meta name="copyright" content="__COPYRIGHT__" />
   <meta name="source" content="https://github.com/geekMus/subconverter-guard" />
   <meta name="generator" content="subconverter-guard" />
   <meta name="version" content="__VERSION__" />
@@ -334,8 +330,8 @@ const PUBLIC_PAGE_TEMPLATE: &str = r##"<!doctype html>
   <meta name="build-time" content="__BUILD_TIME__" />
   <meta name="page-type" content="__PAGE_TYPE__" />
   <meta name="http-status" content="__STATUS__" />
-  <meta name="theme-color" media="(prefers-color-scheme: light)" content="#f4f6fa" />
-  <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0b1016" />
+  <meta name="theme-color" media="(prefers-color-scheme: light)" content="#f2f5fa" />
+  <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#070d16" />
   <link rel="author" href="/humans.txt" type="text/plain" />
   <link rel="alternate" type="application/json" href="/version.json" title="版本信息 JSON" />
   <title>__PAGE_TITLE__</title>
@@ -367,48 +363,68 @@ const PUBLIC_PAGE_TEMPLATE: &str = r##"<!doctype html>
     *, *::before, *::after { box-sizing: border-box; }
     :root {
       color-scheme: light;
-      --bg: #f4f6fa;
-      --surface: #edf1f7;
-      --surface-2: #dde4ed;
+      --bg: #f2f5fa;
+      --card: rgba(255, 255, 255, .74);
       --field: #ffffff;
-      --ink: #0f1722;
-      --muted: #5b6b7e;
+      --ink: #0b1524;
+      --ink-2: #334155;
+      --muted: #607086;
       --accent: #0961e8;
+      --accent-2: #328cff;
       --accent-ink: #ffffff;
       --ok: #15803d;
-      --line: var(--surface-2);
-      --grid-minor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32'%3E%3Cpath d='M32 0H0V32' fill='none' stroke='%230f1722' stroke-opacity='.045' stroke-width='1'/%3E%3C/svg%3E");
-      --grid-major: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='128' height='128'%3E%3Cpath d='M128 0H0V128' fill='none' stroke='%230f1722' stroke-opacity='.065' stroke-width='1'/%3E%3C/svg%3E");
+      --line: #dfe6f0;
+      --line-strong: #cbd7e6;
+      --glow-a: rgba(9, 97, 232, .20);
+      --glow-b: rgba(86, 173, 255, .16);
+      --ring: rgba(9, 97, 232, .13);
+      --ring-faint: rgba(9, 97, 232, .045);
+      --shadow: 0 28px 70px -38px rgba(12, 31, 64, .38), 0 2px 6px rgba(12, 31, 64, .04);
+      --shadow-soft: 0 10px 30px -22px rgba(12, 31, 64, .35);
     }
     @media (prefers-color-scheme: dark) {
       :root:not([data-theme="light"]) {
         color-scheme: dark;
-        --bg: #0b1016;
-        --surface: #121a24;
-        --surface-2: #1e2a38;
-        --field: #0c131c;
-        --ink: #e7eef7;
-        --muted: #93a3b6;
-        --accent: #36b9ff;
-        --accent-ink: #041521;
+        --bg: #070d16;
+        --card: rgba(15, 24, 38, .74);
+        --field: #0a121e;
+        --ink: #edf4fd;
+        --ink-2: #c5d2e3;
+        --muted: #8ea1b8;
+        --accent: #4cb5ff;
+        --accent-2: #2f8cff;
+        --accent-ink: #04131f;
         --ok: #55c295;
-        --grid-minor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32'%3E%3Cpath d='M32 0H0V32' fill='none' stroke='%23e7eef7' stroke-opacity='.04' stroke-width='1'/%3E%3C/svg%3E");
-        --grid-major: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='128' height='128'%3E%3Cpath d='M128 0H0V128' fill='none' stroke='%23e7eef7' stroke-opacity='.06' stroke-width='1'/%3E%3C/svg%3E");
+        --line: #1c2a3d;
+        --line-strong: #2b3d56;
+        --glow-a: rgba(47, 140, 255, .24);
+        --glow-b: rgba(76, 181, 255, .13);
+        --ring: rgba(126, 190, 255, .13);
+        --ring-faint: rgba(126, 190, 255, .045);
+        --shadow: 0 34px 90px -40px rgba(0, 0, 0, .8), 0 2px 8px rgba(0, 0, 0, .25);
+        --shadow-soft: 0 12px 36px -24px rgba(0, 0, 0, .7);
       }
     }
     :root[data-theme="dark"] {
       color-scheme: dark;
-      --bg: #0b1016;
-      --surface: #121a24;
-      --surface-2: #1e2a38;
-      --field: #0c131c;
-      --ink: #e7eef7;
-      --muted: #93a3b6;
-      --accent: #36b9ff;
-      --accent-ink: #041521;
+      --bg: #070d16;
+      --card: rgba(15, 24, 38, .74);
+      --field: #0a121e;
+      --ink: #edf4fd;
+      --ink-2: #c5d2e3;
+      --muted: #8ea1b8;
+      --accent: #4cb5ff;
+      --accent-2: #2f8cff;
+      --accent-ink: #04131f;
       --ok: #55c295;
-      --grid-minor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32'%3E%3Cpath d='M32 0H0V32' fill='none' stroke='%23e7eef7' stroke-opacity='.04' stroke-width='1'/%3E%3C/svg%3E");
-      --grid-major: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='128' height='128'%3E%3Cpath d='M128 0H0V128' fill='none' stroke='%23e7eef7' stroke-opacity='.06' stroke-width='1'/%3E%3C/svg%3E");
+      --line: #1c2a3d;
+      --line-strong: #2b3d56;
+      --glow-a: rgba(47, 140, 255, .24);
+      --glow-b: rgba(76, 181, 255, .13);
+      --ring: rgba(126, 190, 255, .13);
+      --ring-faint: rgba(126, 190, 255, .045);
+      --shadow: 0 34px 90px -40px rgba(0, 0, 0, .8), 0 2px 8px rgba(0, 0, 0, .25);
+      --shadow-soft: 0 12px 36px -24px rgba(0, 0, 0, .7);
     }
     :root[data-theme="light"] { color-scheme: light; }
     html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
@@ -421,15 +437,31 @@ const PUBLIC_PAGE_TEMPLATE: &str = r##"<!doctype html>
       -webkit-font-smoothing: antialiased;
       text-rendering: optimizeLegibility;
     }
-    body::before {
-      content: "";
-      position: fixed;
-      inset: 0;
-      z-index: 0;
-      pointer-events: none;
-      background-image: var(--grid-minor), var(--grid-major);
-      background-size: 32px 32px, 128px 128px;
-      background-position: 0 0, 0 0;
+    .ambient { position: fixed; inset: 0; z-index: 0; overflow: hidden; pointer-events: none; }
+    .ambient .halo { position: absolute; border-radius: 50%; }
+    .ambient .halo-a {
+      width: min(760px, 80vw);
+      height: min(760px, 80vw);
+      right: -18vw;
+      top: -34vh;
+      background: radial-gradient(circle at center, var(--glow-a) 0%, transparent 68%);
+    }
+    .ambient .halo-b {
+      width: min(620px, 70vw);
+      height: min(620px, 70vw);
+      left: -22vw;
+      bottom: -38vh;
+      background: radial-gradient(circle at center, var(--glow-b) 0%, transparent 70%);
+    }
+    .ambient .ring {
+      position: absolute;
+      width: min(720px, 76vw);
+      height: min(720px, 76vw);
+      right: -16vw;
+      top: -28vh;
+      border-radius: 50%;
+      border: 1px solid var(--ring);
+      box-shadow: 0 0 0 64px var(--ring-faint), 0 0 0 156px var(--ring-faint);
     }
     .shell {
       position: relative;
@@ -437,31 +469,52 @@ const PUBLIC_PAGE_TEMPLATE: &str = r##"<!doctype html>
       min-height: 100svh;
       max-width: 1120px;
       margin: 0 auto;
-      padding: clamp(16px, 3vw, 28px) clamp(18px, 4vw, 44px) clamp(14px, 2.4vw, 22px);
+      padding: clamp(14px, 2.4vw, 24px) clamp(16px, 4vw, 44px);
       display: flex;
       flex-direction: column;
     }
     .top { display: flex; align-items: center; gap: 10px; flex: 0 0 auto; }
-    .home { display: inline-flex; align-items: center; gap: 10px; flex: 0 0 auto; color: inherit; text-decoration: none; padding: 2px 6px; margin: -2px -6px; }
+    .home { display: inline-flex; align-items: center; gap: 10px; color: inherit; text-decoration: none; padding: 2px 4px; margin: -2px -4px; }
     .home:hover .brand { color: var(--accent); }
-    .mark { width: 28px; height: 28px; flex: 0 0 auto; color: var(--accent); }
-    .mark svg { width: 100%; height: 100%; display: block; }
-    .brand { font-size: 15px; font-weight: 680; letter-spacing: -.014em; color: var(--ink); transition: color .18s ease; }
-    .top-sp { flex: 1 1 auto; }
-    .gh {
+    .mark {
+      width: 34px;
+      height: 34px;
       flex: 0 0 auto;
+      border-radius: 11px;
+      background: linear-gradient(145deg, var(--accent), var(--accent-2));
+      color: var(--accent-ink);
+      display: grid;
+      place-items: center;
+      box-shadow: 0 10px 22px -12px var(--accent);
+    }
+    .mark svg { width: 20px; height: 20px; display: block; }
+    .brand { font-size: 15px; font-weight: 700; letter-spacing: -.02em; color: var(--ink); transition: color .18s ease; white-space: nowrap; }
+    .top-sp { flex: 1 1 auto; }
+    .repo {
+      flex: 0 1 auto;
+      min-width: 0;
       display: inline-flex;
       align-items: center;
-      justify-content: center;
-      width: 40px;
+      gap: 7px;
       height: 40px;
-      color: var(--muted);
+      padding: 0 13px;
+      border-radius: 999px;
+      color: var(--ink-2);
+      background: var(--card);
       text-decoration: none;
-      box-shadow: inset 0 0 0 1px var(--line);
-      transition: color .18s ease, box-shadow .18s ease;
+      border: 1px solid var(--line);
+      box-shadow: var(--shadow-soft);
+      transition: color .18s ease, border-color .18s ease, transform .18s ease;
     }
-    .gh svg { width: 17px; height: 17px; display: block; fill: currentColor; }
-    .gh:hover { color: var(--ink); box-shadow: inset 0 0 0 1px var(--muted); }
+    .repo svg { width: 16px; height: 16px; flex: 0 0 auto; display: block; fill: currentColor; }
+    .repo-address {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      font: 500 11.5px/1 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      letter-spacing: -.01em;
+    }
+    .repo:hover { color: var(--accent); border-color: var(--line-strong); transform: translateY(-1px); }
     #theme {
       flex: 0 0 auto;
       display: inline-flex;
@@ -469,87 +522,51 @@ const PUBLIC_PAGE_TEMPLATE: &str = r##"<!doctype html>
       justify-content: center;
       gap: 6px;
       height: 40px;
-      min-width: 40px;
-      padding: 0 10px;
-      color: var(--muted);
-      background: transparent;
-      border: 0;
-      border-radius: 0;
+      padding: 0 13px;
+      color: var(--ink-2);
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: 999px;
       cursor: pointer;
       font: inherit;
-      font-size: 13px;
-      box-shadow: inset 0 0 0 1px var(--line);
-      transition: color .18s ease, box-shadow .18s ease;
+      font-size: 12.5px;
+      box-shadow: var(--shadow-soft);
+      transition: color .18s ease, border-color .18s ease, transform .18s ease;
+      white-space: nowrap;
     }
-    #theme:hover { color: var(--ink); box-shadow: inset 0 0 0 1px var(--muted); }
+    #theme:hover { color: var(--accent); border-color: var(--line-strong); transform: translateY(-1px); }
     .ti { display: none; line-height: 0; }
     .tl { display: none; }
     :root[data-theme="auto"] .ti-auto, :root[data-theme="auto"] .tl-auto { display: inline-flex; }
     :root[data-theme="light"] .ti-light, :root[data-theme="light"] .tl-light { display: inline-flex; }
     :root[data-theme="dark"] .ti-dark, :root[data-theme="dark"] .tl-dark { display: inline-flex; }
-    .stage {
-      flex: 1 1 auto;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      padding: clamp(26px, 6vh, 64px) 0;
-      text-align: center;
+    .stage { flex: 1 1 auto; display: flex; align-items: center; justify-content: center; padding: clamp(24px, 5vh, 56px) 0; }
+    .entry-panel {
+      width: min(640px, 100%);
+      padding: 18px;
+      border-radius: 24px;
+      background: var(--card);
+      border: 1px solid var(--line);
+      box-shadow: var(--shadow);
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
     }
-    .core { width: 100%; max-width: 720px; }
-    h1 {
-      margin: 0 0 14px;
-      font-size: clamp(27px, 4.2vw, 44px);
-      line-height: 1.16;
-      letter-spacing: -.035em;
-      font-weight: 680;
-      text-wrap: balance;
-    }
-    .lede {
-      margin: 0 auto 28px;
-      max-width: 42em;
-      color: var(--muted);
-      font-size: clamp(15px, 1.5vw, 16.5px);
-      line-height: 1.72;
-    }
-    .lede-seg { display: inline; }
-    .entry { width: 100%; text-align: left; }
-    .entry-head {
-      display: flex;
-      align-items: baseline;
-      justify-content: space-between;
-      gap: 12px;
-      margin: 0 2px 8px;
-      color: var(--muted);
-      font-size: 12.5px;
-    }
-    .entry-hint { text-align: right; }
-    .bar {
-      display: flex;
-      align-items: center;
-      gap: 6px;
-      width: 100%;
-      padding: 6px;
-      background: var(--field);
-      box-shadow: inset 0 0 0 1px var(--line);
-      transition: box-shadow .2s ease;
-    }
-    .bar:hover { box-shadow: inset 0 0 0 1px var(--muted); }
-    .bar:focus-within { box-shadow: inset 0 0 0 2px var(--accent); }
-    .entry-url {
+    .endpoint-row { display: flex; align-items: stretch; gap: 10px; }
+    .endpoint {
       flex: 1 1 auto;
       min-width: 0;
-      height: 46px;
+      min-height: 56px;
       display: flex;
       align-items: center;
-      padding: 0 12px;
+      padding: 0 18px;
+      border-radius: 16px;
+      border: 1px solid var(--line);
+      background: var(--field);
       color: var(--ink);
-      font: 500 15px/1 ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
+      font: 500 14.5px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+      word-break: break-all;
       user-select: all;
-      cursor: text;
+      box-shadow: inset 0 1px 2px rgba(15, 23, 42, .04);
     }
     #copy {
       flex: 0 0 auto;
@@ -557,116 +574,121 @@ const PUBLIC_PAGE_TEMPLATE: &str = r##"<!doctype html>
       align-items: center;
       justify-content: center;
       gap: 8px;
-      height: 46px;
-      padding: 0 20px;
-      color: var(--accent-ink);
-      background: var(--accent);
+      min-width: 142px;
+      min-height: 56px;
+      padding: 0 18px;
       border: 0;
-      border-radius: 0;
-      cursor: pointer;
+      border-radius: 16px;
+      background: var(--accent);
+      color: var(--accent-ink);
       font: inherit;
-      font-size: 14.5px;
-      font-weight: 620;
-      letter-spacing: .004em;
+      font-size: 14px;
+      font-weight: 650;
+      cursor: pointer;
+      box-shadow: 0 14px 28px -16px var(--accent);
       transition: filter .18s ease, transform .18s ease;
+      white-space: nowrap;
     }
-    #copy:hover { filter: brightness(1.06); }
-    #copy:active { transform: translateY(1px); }
-    #copy.done { filter: saturate(.85); }
-    .quick {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      justify-content: center;
-      gap: 4px 16px;
-      margin-top: 16px;
+    #copy:hover { filter: brightness(1.06); transform: translateY(-1px); }
+    #copy:active { transform: translateY(0); }
+    #copy.done { filter: saturate(.82); }
+    .error-panel {
+      width: min(620px, 100%);
+      margin: 0 auto;
+      padding: 32px;
+      border-radius: 24px;
+      background: var(--card);
+      border: 1px solid var(--line);
+      box-shadow: var(--shadow);
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
     }
-    .quick .lbl { color: var(--muted); font-size: 13px; }
-    .quick a {
-      display: inline-flex;
-      align-items: center;
-      height: 32px;
-      color: var(--ink);
-      font-size: 13px;
-      text-decoration: underline;
-      text-decoration-color: var(--line);
-      text-underline-offset: 4px;
-      transition: color .18s ease, text-decoration-color .18s ease;
-    }
-    .quick a:hover { color: var(--accent); text-decoration-color: var(--accent); }
     .err-code {
       display: inline-flex;
       align-items: center;
       justify-content: center;
       margin-bottom: 16px;
-      padding: 5px 10px;
+      padding: 5px 11px;
+      border-radius: 999px;
+      background: var(--ring-faint);
+      border: 1px solid var(--line);
       color: var(--accent);
-      background: var(--surface);
-      box-shadow: inset 0 0 0 1px var(--line);
-      font: 600 13px/1.2 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font: 600 12px/1.3 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
       letter-spacing: .12em;
     }
-    .error-core { max-width: 720px; }
+    .error-panel h1 {
+      margin: 0 0 14px;
+      font-size: clamp(28px, 3.6vw, 40px);
+      line-height: 1.1;
+      letter-spacing: -.04em;
+      font-weight: 720;
+    }
+    .error-panel .lede {
+      margin: 0 0 24px;
+      color: var(--muted);
+      font-size: 15.5px;
+      line-height: 1.72;
+    }
     .back-btn {
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      height: 42px;
-      padding: 0 18px;
-      color: var(--accent-ink);
+      height: 46px;
+      padding: 0 20px;
+      border-radius: 13px;
       background: var(--accent);
+      color: var(--accent-ink);
       font-size: 14px;
-      font-weight: 620;
+      font-weight: 650;
       text-decoration: none;
-      transition: filter .18s ease;
+      box-shadow: 0 14px 28px -16px var(--accent);
+      transition: filter .18s ease, transform .18s ease;
     }
-    .back-btn:hover { filter: brightness(1.06); text-decoration: none; color: var(--accent-ink); }
-    .foot { flex: 0 0 auto; margin-top: auto; color: var(--muted); font-size: 12.5px; }
-    .foot-row { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px 18px; }
-    .foot-links { display: flex; flex-wrap: wrap; gap: 4px 16px; }
-    .foot a { color: var(--muted); text-decoration: underline; text-decoration-color: var(--line); text-underline-offset: 3px; transition: color .18s ease; }
-    .foot a:hover { color: var(--accent); }
-    .ver { font: 500 12px/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; color: var(--muted); white-space: nowrap; }
-    .foot-meta { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); font-size: 12px; line-height: 1.5; }
-    .foot-meta .build { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; overflow-wrap: anywhere; }
+    .back-btn:hover { filter: brightness(1.06); transform: translateY(-1px); text-decoration: none; color: var(--accent-ink); }
     a:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
     ::selection { background: var(--accent); color: var(--accent-ink); }
     @media (prefers-reduced-motion: no-preference) {
-      .anim { animation: rise .52s cubic-bezier(.2, .7, .2, 1) both; }
-      .anim.d1 { animation-delay: .05s; }
-      .anim.d2 { animation-delay: .11s; }
-      .anim.d3 { animation-delay: .17s; }
-      @keyframes rise { from { opacity: 0; transform: translateY(9px); } to { opacity: 1; transform: none; } }
+      .anim { animation: in .52s cubic-bezier(.2, .7, .2, 1) both; }
+      .anim.d1 { animation-delay: .06s; }
+      @keyframes in { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
     }
     @media (prefers-reduced-motion: reduce) {
       * { animation: none !important; transition: none !important; }
     }
-    @media (max-width: 640px) {
-      h1 { font-size: clamp(24px, 7vw, 32px); margin-bottom: 12px; }
-      .lede { font-size: 15px; margin-bottom: 22px; }
-      .lede-seg { display: block; }
-      .entry-hint { display: none; }
-      .bar { flex-wrap: wrap; }
-      .entry-url { flex: 1 1 100%; height: 48px; font-size: 14px; }
-      #copy { flex: 1 1 100%; height: 48px; margin-top: 6px; }
-      .quick { gap: 6px 12px; }
-      .foot-row { flex-direction: column; align-items: flex-start; }
+    @media (max-width: 760px) {
+      .repo { width: 40px; padding: 0; justify-content: center; }
+      .repo-address { display: none; }
+      .ambient .ring { right: -38vw; top: -16vh; }
     }
-    @media (max-width: 480px) {
-      .tl { display: none !important; }
-      #theme { padding: 0; width: 40px; }
+    @media (max-width: 620px) {
+      .endpoint-row { flex-direction: column; }
+      .endpoint { min-height: 52px; font-size: 13.5px; padding: 0 15px; }
+      #copy { width: 100%; min-height: 50px; }
+      .entry-panel { padding: 14px; border-radius: 20px; }
+      .error-panel { padding: 26px 22px; }
+    }
+    @media (max-width: 420px) {
+      .shell { padding-left: 16px; padding-right: 16px; }
+      .brand { font-size: 14px; }
+      .top { gap: 8px; }
+      .repo { width: 38px; height: 38px; }
+      #theme { height: 38px; padding: 0 11px; font-size: 12px; }
     }
   </style>
 </head>
-<body data-app="subconverter-guard" data-page="__PAGE_TYPE__" data-status="__STATUS__" data-source="https://github.com/geekMus/subconverter-guard" data-description="__DESCRIPTION__" data-copyright="Copyright (c) 2026 geekMus" data-version="__VERSION__" data-commit="__COMMIT__" data-branch="__BRANCH__" data-build-time="__BUILD_TIME__" data-release="__RELEASE__">
+<body data-app="subconverter-guard" data-page="__PAGE_TYPE__" data-status="__STATUS__" data-source="https://github.com/geekMus/subconverter-guard" data-description="__DESCRIPTION__" data-copyright="__COPYRIGHT__" data-version="__VERSION__" data-commit="__COMMIT__" data-branch="__BRANCH__" data-build-time="__BUILD_TIME__" data-release="__RELEASE__">
 <div class="shell">
+  <div class="ambient" aria-hidden="true"><span class="halo halo-a"></span><span class="halo halo-b"></span><span class="ring"></span></div>
   <header class="top">
     <a class="home" href="/" title="回到首页" aria-label="Subconverter Guard 首页">
       <span class="mark" aria-hidden="true"><svg viewBox="0 0 32 32" fill="none"><path d="M16 3.5 27 7.4v8.3c0 6.5-4.4 11.5-11 13.8C9.4 27.2 5 22.2 5 15.7V7.4L16 3.5Z" stroke="currentColor" stroke-width="2.1" stroke-linejoin="round"/><path d="M10.5 16.2h4l1.9-4.3 3 8.6 1.5-4.3h2.6" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
       <span class="brand">Subconverter Guard</span>
     </a>
     <span class="top-sp"></span>
-    <a class="gh" href="https://github.com/geekMus/subconverter-guard" target="_blank" rel="noopener noreferrer" aria-label="打开项目仓库" title="项目仓库"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.012 8.012 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg></a>
+    <a class="repo" href="https://github.com/geekMus/subconverter-guard" target="_blank" rel="noopener noreferrer" title="https://github.com/geekMus/subconverter-guard" aria-label="GitHub 仓库：https://github.com/geekMus/subconverter-guard">
+      <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.012 8.012 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg>
+      <span class="repo-address">github.com/geekMus/subconverter-guard</span>
+    </a>
     <button id="theme" type="button" aria-label="切换主题（跟随系统 / 亮色 / 暗色）" title="切换主题">
       <span class="ti ti-auto" aria-hidden="true"><svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="1.5" y="2.5" width="13" height="9" rx="1"/><path d="M5.5 13.5h5M8 11.5v2" stroke-linecap="round"/></svg></span>
       <span class="ti ti-light" aria-hidden="true"><svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="8" cy="8" r="3"/><path d="M8 1v1.5M8 13.5V15M1 8h1.5M13.5 8H15M2.9 2.9l1.1 1.1M12 12l1.1 1.1M13.1 2.9L12 4M4 12l-1.1 1.1" stroke-linecap="round"/></svg></span>
@@ -675,21 +697,6 @@ const PUBLIC_PAGE_TEMPLATE: &str = r##"<!doctype html>
     </button>
   </header>
   __PAGE_BODY__
-  <footer class="foot">
-    <div class="foot-row">
-      <nav class="foot-links" aria-label="项目链接">
-        <a href="https://github.com/geekMus/subconverter-guard" target="_blank" rel="noopener noreferrer">GitHub 仓库</a>
-        <a href="https://github.com/geekMus/subconverter-guard/blob/main/docs/GUIDE.md" target="_blank" rel="noopener noreferrer">使用文档</a>
-        <a href="https://github.com/geekMus/subconverter-guard/releases" target="_blank" rel="noopener noreferrer">更新记录</a>
-        <a href="https://github.com/geekMus/subconverter-guard/issues" target="_blank" rel="noopener noreferrer">问题反馈</a>
-      </nav>
-      <span class="ver" title="当前版本">__VERSION_LABEL__</span>
-    </div>
-    <div class="foot-row foot-meta">
-      <span>Copyright (c) 2026 geekMus</span>
-      <span class="build">commit __COMMIT__ · __BRANCH__ · __BUILD_TIME__</span>
-    </div>
-  </footer>
 </div>
 <script>
   (function () {
@@ -722,7 +729,7 @@ const PUBLIC_PAGE_TEMPLATE: &str = r##"<!doctype html>
     var commit = info.commit || "dev";
     var branch = info.branch || "dev";
     var release = info.release ? "release" : "development";
-    console.log("%cSubconverter Guard%c " + versionLabel + " (" + commit + ") · " + release + " · " + (info.copyright || "Copyright (c) 2026 geekMus"), badge, plain);
+    console.log("%cSubconverter Guard%c " + versionLabel + " (" + commit + ") · " + release + " · " + (info.copyright || "__COPYRIGHT__"), badge, plain);
     console.log("%c说明%c " + (info.description || "") + " · 源码 " + (info.repository || ""), label, value);
     console.log("%c链接%c 文档 " + (info.docs || "") + " · 更新 " + (info.releases || "") + " · 反馈 " + (info.issues || ""), label, value);
     console.log("%c构建%c branch " + branch + " · " + (info.buildTime || "unknown") + " · 页面 " + page.type + " · HTTP " + page.status, label, plain);
@@ -747,13 +754,18 @@ const PUBLIC_PAGE_TEMPLATE: &str = r##"<!doctype html>
       var base = location.origin + "/sub";
       entry.textContent = base;
       if (copy) {
+        var copyLabel = document.getElementById("copy-label") || copy;
+        function setCopyLabel(text) {
+          if (copyLabel === copy) copy.textContent = text;
+          else copyLabel.textContent = text;
+        }
         var timer = null;
         function done() {
-          copy.textContent = "已复制";
+          setCopyLabel("已复制");
           copy.classList.add("done");
           if (timer) clearTimeout(timer);
           timer = setTimeout(function () {
-            copy.textContent = "复制地址";
+            setCopyLabel("复制地址");
             copy.classList.remove("done");
           }, 1600);
         }
@@ -783,11 +795,11 @@ const PUBLIC_PAGE_TEMPLATE: &str = r##"<!doctype html>
               sel.removeAllRanges();
               sel.addRange(range);
             } catch (e) {}
-            copy.textContent = "请手动复制";
+            setCopyLabel("请手动复制");
             copy.classList.add("done");
             if (timer) clearTimeout(timer);
             timer = setTimeout(function () {
-              copy.textContent = "复制地址";
+              setCopyLabel("复制地址");
               copy.classList.remove("done");
             }, 2000);
           }
@@ -802,8 +814,7 @@ const PUBLIC_PAGE_TEMPLATE: &str = r##"<!doctype html>
   })();
 </script>
 </body>
-</html>
-"##;
+</html>"##;
 
 fn public_version_label(version: &str) -> String {
     if version.starts_with('v') {
@@ -845,7 +856,7 @@ fn build_version_info() -> serde_json::Value {
         "buildTime": env!("GUARD_BUILD_TIME"),
         "description": PUBLIC_DESCRIPTION,
         "author": "geekMus",
-        "copyright": PUBLIC_COPYRIGHT,
+        "copyright": public_copyright(),
         "repository": PUBLIC_REPOSITORY,
         "docs": PUBLIC_DOCS,
         "releases": PUBLIC_RELEASES,
@@ -868,7 +879,7 @@ fn render_public_humans_txt() -> String {
         env!("GUARD_BUILD_COMMIT"),
         env!("GUARD_BUILD_BRANCH"),
         env!("GUARD_BUILD_TIME"),
-        PUBLIC_COPYRIGHT,
+        public_copyright(),
         PUBLIC_DESCRIPTION,
         PUBLIC_DOCS,
         PUBLIC_RELEASES,
@@ -894,8 +905,10 @@ fn render_public_page(
         "false"
     };
     let status_text = status.to_string();
+    let copyright = public_copyright();
     PUBLIC_PAGE_TEMPLATE
         .replace("__ROBOTS__", robots)
+        .replace("__COPYRIGHT__", &copyright)
         .replace("__PAGE_TITLE__", title)
         .replace("__PAGE_TYPE__", page_type)
         .replace("__STATUS__", &status_text)
@@ -924,11 +937,11 @@ fn render_public_error_page(status: StatusCode) -> String {
     let (heading, text) = match status {
         StatusCode::FORBIDDEN => (
             "该操作不对外开放",
-            "该操作仅在受信的管理环境提供，公网入口不开放。公开转换与版本信息仍可正常使用。",
+            "该操作仅在受信的管理环境提供，公网入口不开放。返回首页可使用公开转换入口。",
         ),
         StatusCode::NOT_FOUND => (
             "这里没有页面",
-            "请求的地址不存在，或只在内部管理端口提供。返回首页可查看公开入口与版本信息。",
+            "请求的地址不存在，或只在内部管理端口提供。返回首页可使用公开转换入口。",
         ),
         _ => (
             "请求无法完成",
@@ -937,7 +950,7 @@ fn render_public_error_page(status: StatusCode) -> String {
     };
     let code = status.as_u16();
     let body = format!(
-        r##"<main class="stage"><div class="core error-core"><div class="err-code anim">{code}</div><h1 class="anim">{heading}</h1><p class="lede anim d1">{text}</p><nav class="quick anim d2"><a class="back-btn" href="/">返回首页</a><a href="/version" target="_blank" rel="noopener noreferrer">/version</a><a href="/version.json" target="_blank" rel="noopener noreferrer">/version.json</a><a href="/humans.txt" target="_blank" rel="noopener noreferrer">/humans.txt</a></nav></div></main>"##
+        r##"<main class="stage"><section class="error-panel anim"><div class="err-code">{code}</div><h1>{heading}</h1><p class="lede">{text}</p><a class="back-btn" href="/">返回首页</a></section></main>"##
     );
     let page_type = match status {
         StatusCode::FORBIDDEN => "forbidden",
@@ -1140,6 +1153,19 @@ async fn public_fallback_handler(
 async fn admin_fallback_handler(State(state): State<AppState>, req: Request<Body>) -> Response {
     let path = req.uri().path().to_string();
     let query_raw = req.uri().query().unwrap_or("").to_string();
+
+    if path == "/admin/humans.txt" {
+        if req.method() != Method::GET && req.method() != Method::HEAD {
+            return not_found();
+        }
+        return body_response(
+            StatusCode::OK,
+            "text/plain; charset=utf-8",
+            render_public_humans_txt(),
+            req.method() == Method::HEAD,
+            "no-cache",
+        );
+    }
 
     if path == "/admin" {
         if let Some(dev) = state.config.dev_frontend_url.as_deref() {
@@ -1383,9 +1409,15 @@ mod tests {
         );
         let info_html = info_page.text().await.unwrap();
         assert!(info_html.contains("Subconverter Guard"));
-        assert!(info_html.contains("Copyright (c) 2026 geekMus"));
+        assert!(info_html.contains(&public_copyright()));
         assert!(info_html.contains("https://github.com/geekMus/subconverter-guard"));
-        assert!(info_html.contains(&format!("v{}", env!("GUARD_VERSION"))));
+        assert!(info_html.contains(env!("GUARD_VERSION")));
+        assert!(info_html.contains("class=\"repo\""));
+        assert!(info_html.contains("id=\"theme\""));
+        assert!(info_html.contains("id=\"entry-url\""));
+        assert!(!info_html.contains("<h1"));
+        assert!(!info_html.contains("class=\"foot"));
+        assert!(!info_html.contains("class=\"quick"));
         assert!(info_html.contains("id=\"app-version-info\""));
         assert!(info_html.contains("name=\"build-commit\""));
         assert!(info_html.contains("name=\"build-time\""));
@@ -1412,7 +1444,7 @@ mod tests {
         let not_found_html = browser_404.text().await.unwrap();
         assert!(not_found_html.contains("data-page=\"not-found\""));
         assert!(not_found_html.contains("name=\"http-status\" content=\"404\""));
-        assert!(not_found_html.contains("Copyright (c) 2026 geekMus"));
+        assert!(not_found_html.contains(&public_copyright()));
         assert!(not_found_html.contains("id=\"app-version-info\""));
         assert!(not_found_html.contains("__SUBCONVERTER_GUARD_ATTRIBUTION__"));
         assert!(!not_found_html.contains("/api/admin"));
@@ -1430,7 +1462,7 @@ mod tests {
         let forbidden_html = browser_403.text().await.unwrap();
         assert!(forbidden_html.contains("data-page=\"forbidden\""));
         assert!(forbidden_html.contains("name=\"http-status\" content=\"403\""));
-        assert!(forbidden_html.contains("Copyright (c) 2026 geekMus"));
+        assert!(forbidden_html.contains(&public_copyright()));
         let plain_404 = client
             .get(format!("{public_base}/missing-page"))
             .send()
@@ -1467,7 +1499,7 @@ mod tests {
         let version_json: serde_json::Value = version_json.json().await.unwrap();
         assert_eq!(version_json["version"], env!("GUARD_VERSION"));
         assert_eq!(version_json["commit"], env!("GUARD_BUILD_COMMIT"));
-        assert_eq!(version_json["copyright"], "Copyright (c) 2026 geekMus");
+        assert_eq!(version_json["copyright"], json!(public_copyright()));
         let humans = client
             .get(format!("{public_base}/humans.txt"))
             .send()
@@ -1475,7 +1507,7 @@ mod tests {
             .unwrap();
         assert_eq!(humans.status(), 200);
         let humans_text = humans.text().await.unwrap();
-        assert!(humans_text.contains("Copyright (c) 2026 geekMus"));
+        assert!(humans_text.contains(&public_copyright()));
         assert!(humans_text.contains("https://github.com/geekMus/subconverter-guard"));
 
         // 2b. Public listener mirrors vanilla subconverter endpoints such as /version and CORS preflight.
@@ -2199,7 +2231,7 @@ mod tests {
         assert_eq!(health_json["version"], env!("GUARD_VERSION"));
         assert_eq!(health_json["commit"], env!("GUARD_BUILD_COMMIT"));
         assert_eq!(health_json["branch"], env!("GUARD_BUILD_BRANCH"));
-        assert_eq!(health_json["copyright"], "Copyright (c) 2026 geekMus");
+        assert_eq!(health_json["copyright"], json!(public_copyright()));
         assert_eq!(
             health_json["repository"],
             "https://github.com/geekMus/subconverter-guard"
@@ -2210,7 +2242,7 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(public_info.status(), StatusCode::OK);
-        assert!(public_info.text().await.unwrap().contains("Copyright (c) 2026 geekMus"));
+        assert!(public_info.text().await.unwrap().contains(&public_copyright()));
         for path in [
             "/admin",
             "/admin/",
@@ -2460,7 +2492,7 @@ mod tests {
         assert!(home.contains("id=\"entry-url\""));
         assert!(home.contains("name=\"build-branch\""));
         assert!(home.contains("__SUBCONVERTER_GUARD_PAGE__"));
-        assert!(home.contains("Copyright (c) 2026 geekMus"));
+        assert!(home.contains(&public_copyright()));
         assert!(!home.contains("__PAGE_BODY__"));
         assert!(!home.contains("__BRANCH__"));
         let not_found_page = render_public_error_page(StatusCode::NOT_FOUND);

@@ -1,14 +1,20 @@
 /*!
- * subconverter-guard · Copyright (c) 2026 geekMus
+ * subconverter-guard · Copyright (c) geekMus
  * Source: https://github.com/geekMus/subconverter-guard
  */
+
+export function copyrightText(year = new Date().getFullYear()): string {
+  return `Copyright (c) ${year} geekMus`;
+}
+
+export const COPYRIGHT_YEAR = new Date().getFullYear();
 
 export const PROJECT = {
   name: "subconverter-guard",
   title: "Subconverter Guard",
   description: "部署在 subconverter 前面的监控网关，提供请求日志、黑名单和多个后端节点管理。",
   author: "geekMus",
-  copyright: "Copyright (c) 2026 geekMus",
+  copyright: copyrightText(),
   repository: "https://github.com/geekMus/subconverter-guard",
   docs: "https://github.com/geekMus/subconverter-guard/blob/main/docs/GUIDE.md",
   releases: "https://github.com/geekMus/subconverter-guard/releases",
@@ -80,8 +86,10 @@ function upsertMeta(name: string, content: string): void {
 export function installProjectAttribution(rawVersion: string, build: ProjectBuildInfo = {}): void {
   const version = (rawVersion || "").trim();
   if (!version) return;
+  const copyright = copyrightText();
   const info: ProjectAttribution = {
     ...PROJECT,
+    copyright,
     version,
     versionScheme: "date",
     release: build.release ?? !version.endsWith("+dev"),
@@ -98,13 +106,13 @@ export function installProjectAttribution(rawVersion: string, build: ProjectBuil
     upsertMeta("source", PROJECT.repository);
     upsertMeta("description", PROJECT.description);
     upsertMeta("author", PROJECT.author);
-    upsertMeta("copyright", PROJECT.copyright);
+    upsertMeta("copyright", copyright);
     upsertMeta("generator", "Vite");
     if (info.commit) upsertMeta("build-commit", info.commit);
     if (info.buildTime) upsertMeta("build-time", info.buildTime);
     document.body.dataset.app = PROJECT.name;
     document.body.dataset.source = PROJECT.repository;
-    document.body.dataset.copyright = PROJECT.copyright;
+    document.body.dataset.copyright = copyright;
     document.body.dataset.description = PROJECT.description;
     document.body.dataset.version = version;
     document.body.dataset.commit = info.commit;
@@ -162,7 +170,7 @@ export function installProjectAttribution(rawVersion: string, build: ProjectBuil
     const value = "color:#0961e8;text-decoration:underline";
     const commitSuffix = info.commit !== "dev" ? ` (${info.commit})` : "";
     console.log(
-      `%c${PROJECT.title}%c ${formatVersionLabel(version)}${commitSuffix} · ${PROJECT.copyright} · ${PROJECT.description}`,
+      `%c${PROJECT.title}%c ${formatVersionLabel(version)}${commitSuffix} · ${copyright} · ${PROJECT.description}`,
       badge,
       plain,
     );
