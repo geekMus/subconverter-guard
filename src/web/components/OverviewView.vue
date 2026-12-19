@@ -2,6 +2,7 @@
 import type { BackendAction, BackendListResponse, BackendView, DashboardStats } from "@shared/types";
 import {
   Activity,
+  FlaskConical,
   Gauge,
   Globe,
   RefreshCw,
@@ -10,6 +11,7 @@ import {
   Settings,
   ShieldBan,
   Users,
+  Wrench,
 } from "lucide-vue-next";
 import { computed, ref } from "vue";
 import { api } from "../api";
@@ -28,7 +30,7 @@ const emit = defineEmits<{
   quickBan: [payload: { type: "ip" | "domain" | "sub_id"; pattern: string; reason: string }];
   notify: [msg: string, tone?: "ok" | "err"];
   manageBackends: [];
-  navigate: [tab: "logs" | "blacklist" | "subscriptions" | "backends" | "settings"];
+  navigate: [tab: "logs" | "blacklist" | "subscriptions" | "backends" | "convert" | "settings" | "system"];
 }>();
 
 const runningAction = ref<BackendAction | null>(null);
@@ -85,7 +87,9 @@ const quickLinks = [
   { key: "blacklist" as const, label: "黑名单", icon: ShieldBan },
   { key: "subscriptions" as const, label: "订阅统计", icon: Gauge },
   { key: "backends" as const, label: "后端节点", icon: Server },
-  { key: "settings" as const, label: "系统设置", icon: Settings },
+  { key: "convert" as const, label: "转换测试", icon: FlaskConical },
+  { key: "settings" as const, label: "设置", icon: Settings },
+  { key: "system" as const, label: "系统与账户", icon: Wrench },
 ];
 
 const rankingGroups = computed(() => {
@@ -310,7 +314,7 @@ async function runBackendAction(action: BackendAction, label: string) {
             <component :is="group.icon" class="h-4 w-4 text-ink-3" />
             <h3 class="font-display text-[0.92rem] font-semibold text-ink">{{ group.title }}</h3>
           </div>
-          <span class="st-pill">TOP 5</span>
+          <span class="st-pill">前 5</span>
         </div>
 
         <div v-if="group.items.length > 0" class="mt-3.5 space-y-0.5">

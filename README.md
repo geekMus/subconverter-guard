@@ -51,7 +51,7 @@
 - **双端口隔离与安全边界**
   - 对外监听仅提供原版 subconverter 公开只读接口（`/sub`、`/convert` 等，仅允许 `GET`/`HEAD`）、`/version` 与 `/healthz`，响应带 `Access-Control-Allow-Origin: *` 并支持 `OPTIONS` 预检；其中 `/version` 由网关本地生成，不访问上游，版本号采用日期格式（如 `2026.12.19` / `2026.12.19+dev`），提供者名称与前后缀可在后台「设置 → 公开 /version 标识」中配置；公网 `/` 提供最简公开入口页（顶部 header 仅含左侧图标与项目名、右侧主题切换；中间仅展示公开转换入口与复制按钮；不展示仓库地址、标题、说明文字、底部链接与底部信息，不含管理入口），浏览器访问公网 403/404 时返回极简错误页；`/healthz` 仅返回 `{"ok":true}`，所有公网响应不暴露构建信息、内部地址或错误细节。管理页面、`/api/admin/*`、`/metrics`、`/get`、`/getlocal`、`/version.json`、`/humans.txt` 等返回 404
   - `/readconf`、`/updateconf`、`/refreshrules`、`/flushcache` 在公网端口返回 403，仅管理员通过后台逐节点触发
-  - 管理监听默认绑定 `127.0.0.1:27101`，管理后台、管理 API 与 `/metrics` 需要管理员密码登录（HttpOnly 会话 Cookie、登录失败限速）；登录页支持“记住密码（30 天免登）”，仅持久化随机凭证哈希并支持每次访问自动续期 30 天；未设置 `ADMIN_PASSWORD` 时启动会自动生成随机初始密码并输出到日志，登录后可在后台「设置 → 管理密码」修改，修改后的密码以加盐哈希保存在数据库并优先于环境变量；仍建议仅在内网访问
+  - 管理监听默认绑定 `127.0.0.1:27101`，管理后台、管理 API 与 `/metrics` 需要管理员密码登录（HttpOnly 会话 Cookie、登录失败限速）；登录页支持“记住密码（30 天免登）”，仅持久化随机凭证哈希并支持每次访问自动续期 30 天；未设置 `ADMIN_PASSWORD` 时启动会自动生成随机初始密码并输出到日志，登录后可在后台「系统」页修改管理密码，修改后的密码以加盐哈希保存在数据库并优先于环境变量；仍建议仅在内网访问
 - **多 subconverter 后端节点**
   - 后台「后端」页可添加、编辑或删除多个 subconverter 节点，修改后立即生效，无需重启；旧 `UPSTREAM_URL` / `UPSTREAM_TOKEN` 首次启动自动迁移为默认节点
   - 每个节点可单独设置 Token（设置 `GUARD_SECRET_KEY` 后会加密保存到数据库，页面不会显示已保存的内容）
@@ -103,7 +103,7 @@ docker compose logs subconverter-guard 2>&1 | grep "generated random admin passw
 启动后（以加载端口映射层为例）：
 
 - 订阅转换入口：`http://<host>:27100/sub?target=clash&url=...`（管理路径在此端口不可达）
-- 管理后台：`http://127.0.0.1:27101/admin/`（默认仅本机可访问；未设置 `ADMIN_PASSWORD` 时首次登录使用日志中的随机初始密码，登录后在「设置 → 管理密码」中修改）
+- 管理后台：`http://127.0.0.1:27101/admin/`（默认仅本机可访问；未设置 `ADMIN_PASSWORD` 时首次登录使用日志中的随机初始密码，登录后在「系统」页修改管理密码）
 - 如果已在后台修改过密码，后续启动不会再生成随机密码；密码以加盐哈希保存在数据库，重启后保持不变
 
 远程管理时推荐使用 SSH 端口转发（不要修改为公网映射）：
@@ -134,7 +134,7 @@ docker run -d --name subconverter-guard --restart unless-stopped \
 docker logs subconverter-guard 2>&1 | grep "generated random admin password"
 ```
 
-- `ADMIN_PASSWORD` 完全可选：不设置时自动生成随机初始密码并打印到容器日志；也可在后台「设置 → 管理密码」修改，修改后持久化到数据库。
+- `ADMIN_PASSWORD` 完全可选：不设置时自动生成随机初始密码并打印到容器日志；也可在后台「系统」页修改管理密码，修改后持久化到数据库。
 - 如确实需要固定初始密码，可额外传入 `-e ADMIN_PASSWORD='<强密码>'`；后台修改密码后以数据库中的密码为准。
 - 数据持久化必须映射到 `/data`（例如 `-v /opt/subconverter-guard/data:/data` 或 `-v "$PWD/data:/data"`），不要使用命名卷；删除或更换该目录会丢失数据库、配置和已修改的密码。
 
@@ -173,7 +173,7 @@ cp .env.example .env
 - 注意：直接运行 release 二进制且未设置 `DEV_FRONTEND_URL` 时，后台页面来自编译时内嵌的 `dist/web`，修改前端后必须重新执行 `bun run build:web` 并重新构建二进制，不会热更新。
 - `bun run check` 校验工作流规则、执行 Vue 类型检查并构建前端（需先 `bun install`）
 - `bun run test` 运行 Rust 单元测试（需先 `bun run build:web`，保证 `dist/web` 可供内嵌）
-- 开发模式（debug 构建，如 `cargo run`）未设置 `ADMIN_PASSWORD` 时，管理后台登录密码默认为 `pw`；release/Docker 未设置时会生成随机初始密码并输出到日志，可在后台「设置 → 管理密码」修改
+- 开发模式（debug 构建，如 `cargo run`）未设置 `ADMIN_PASSWORD` 时，管理后台登录密码默认为 `pw`；release/Docker 未设置时会生成随机初始密码并输出到日志，可在后台「系统」页修改管理密码
 - 开发分支与提交流程：日常改动在 `dev` 分支进行，通过 Pull Request 合入 `main`；详见 [`AGENTS.md`](AGENTS.md)、[`CONTRIBUTING.md`](CONTRIBUTING.md) 与 [`docs/development.md`](docs/development.md)
 
 ## 多后端配置与运维
@@ -182,18 +182,18 @@ cp .env.example .env
 - **默认设置**：按权重轮流分配；最多尝试 2 次、总等待上限 25 秒（沿用 `UPSTREAM_TIMEOUT_MS`）、每 15 秒自动检测一次、连续失败 3 次后自动暂停 30 秒。
 - **兼容旧配置**：数据库为空时用 `UPSTREAM_URL` / `UPSTREAM_TOKEN` 创建“默认后端”，之后以后台数据库为准。
 - **缓存**：默认关闭，可在「后端 → 分配与缓存设置」中开启（只保存在内存中，可设置有效期、最多条数、单条最大体积以及“全部后端出错时返回旧缓存”）；执行 `flushcache`、修改节点或设置会清空缓存。
-- **告警**：设置 `ALERT_WEBHOOK_URL` 与 `ALERT_WEBHOOK_TYPE`（`generic` / `feishu` / `wecom` / `telegram`），Telegram 另设 `ALERT_TELEGRAM_CHAT_ID`；后台「设置」页可发送测试告警。
+- **告警**：设置 `ALERT_WEBHOOK_URL` 与 `ALERT_WEBHOOK_TYPE`（`generic` / `feishu` / `wecom` / `telegram`），Telegram 另设 `ALERT_TELEGRAM_CHAT_ID`；后台「系统」页可发送测试告警。
 - **监控**：`GET http://127.0.0.1:27101/metrics` 输出 Prometheus 指标（请求数、拦截数、切换次数、缓存复用、各后端的在线 / 自动暂停 / 请求 / 失败 / 延迟状态），仅管理端口提供且需要登录（会话 Cookie 或请求头 `Authorization: Bearer <当前管理员密码>`）。
-- **管理 API**：全部 `/api/admin/*` 仅在管理端口提供；除 `/api/admin/me`、`/api/admin/login`、`/api/admin/logout` 外均需登录（会话 Cookie 或 Bearer 当前管理员密码）；「设置 → 管理密码」可修改密码并持久化。
-- **数据安全与备份**：`GUARD_SECRET_KEY` 用于加密后端 Token；后台「设置」页支持立即备份数据库、自动备份间隔与保留份数，以及包含后端节点、分配与缓存设置、防护设置和黑名单规则的配置导入导出。
-- **转换测试**：后台「后端」页底部可输入订阅地址测试转换（自动选择或指定节点），展示耗时、每次尝试过程和返回内容预览，不写入操作记录，也不受黑名单和频率限制影响。
+- **管理 API**：全部 `/api/admin/*` 仅在管理端口提供；除 `/api/admin/me`、`/api/admin/login`、`/api/admin/logout` 外均需登录（会话 Cookie 或 Bearer 当前管理员密码）；「系统」页可修改管理密码并持久化。
+- **数据安全与备份**：`GUARD_SECRET_KEY` 用于加密后端 Token；后台「设置」页支持立即备份数据库、自动备份间隔与保留份数；后台「系统」页支持导出或导入包含后端节点、分配与缓存设置、防护设置和黑名单规则的配置。
+- **转换测试**：后台「转换测试」页可输入订阅地址测试转换（自动选择或指定节点），展示耗时、每次尝试过程和返回内容预览，不写入操作记录，也不受黑名单和频率限制影响。
 - **版本号规则**：参考 Simple Theme，仅使用日期版本：发布为 `YYYY.MM.DD`（同一天再次发布自动递增 `.1`、`.2`…），开发构建为 `YYYY.MM.DD+dev`。镜像发布工作流按 `Asia/Shanghai` 当天日期自动计算版本，并通过构建参数 `APP_VERSION`、`APP_COMMIT`、`APP_BRANCH` 注入镜像；本地构建按 `APP_VERSION` 环境变量 → 仓库根目录 `VERSION` 文件 → 与当前提交精确匹配的日期 git tag（如 `v2026.12.19`）→ 当前日期 `+dev` 解析，提交号与分支优先取 `APP_COMMIT` / `APP_BRANCH`，其次取 git，缺失时显示 `unknown`。界面侧栏、`/api/admin/me` 与公网 `/version` 使用同一版本号。
 - **对外版本标识**：公网 `/version` 由本服务直接生成，默认返回 `subconverter v<版本号> backend`；在后台「设置 → 公开 /version 标识」填写提供者名称（如 `mus`）后返回 `subconverter v<版本号> backend provided by mus`，保存后立即生效。也可配置自定义前缀/后缀模板（支持 `{version}`、`{provider}` 占位符，填写后覆盖默认的 `provided by` 追加）。环境变量 `VERSION_PROVIDER` / `VERSION_PREFIX` / `VERSION_SUFFIX` 仅作为初始默认值，后台设置保存后优先使用数据库中的值。
 - **精简展示与信息边界**：公网 `27100` 的 `/` 只保留 header（图标、项目名、主题切换）与转换入口，不展示仓库地址、标题、说明、底部链接、构建号或控制台归属信息；公网错误页只显示状态码、简短标题与返回首页按钮。管理登录页只保留品牌、主题切换与密码登录表单，不展示底部链接、版本或版权信息；登录后仅在侧栏显示版本号，`/api/admin/me` 不返回提交号、分支或构建时间。
 
 ## 安全建议
 
-- **管理后台登录与端口隔离**：管理后台、管理 API 与 `/metrics` 需要管理员密码登录（登录页仅需密码，账号固定为管理员；可选择“记住密码（30 天免登）”，服务端仅保存随机令牌哈希并支持每次访问滑动续期 30 天；会话使用 HttpOnly Cookie，登录失败 5 次/5 分钟限速）。未配置 `ADMIN_PASSWORD` 时 Docker/release 启动会生成随机初始密码并输出到日志，首次登录后请在「设置 → 管理密码」修改；修改后的密码以加盐哈希保存在数据库。`ADMIN_HOST:ADMIN_PORT` 默认只监听 `127.0.0.1:27101`；不要将管理端口暴露到公网，也不要让公网反向代理转发到 27101。Docker 中容器内需设置 `ADMIN_HOST=0.0.0.0` 才能映射端口（镜像已内置该默认值），由宿主机映射（默认仅回环）控制暴露范围。
+- **管理后台登录与端口隔离**：管理后台、管理 API 与 `/metrics` 需要管理员密码登录（登录页仅需密码，账号固定为管理员；可选择“记住密码（30 天免登）”，服务端仅保存随机令牌哈希并支持每次访问滑动续期 30 天；会话使用 HttpOnly Cookie，登录失败 5 次/5 分钟限速）。未配置 `ADMIN_PASSWORD` 时 Docker/release 启动会生成随机初始密码并输出到日志，首次登录后请在「系统」页修改管理密码；修改后的密码以加盐哈希保存在数据库。`ADMIN_HOST:ADMIN_PORT` 默认只监听 `127.0.0.1:27101`；不要将管理端口暴露到公网，也不要让公网反向代理转发到 27101。Docker 中容器内需设置 `ADMIN_HOST=0.0.0.0` 才能映射端口（镜像已内置该默认值），由宿主机映射（默认仅回环）控制暴露范围。
 - **仅暴露转换入口**：公网只需发布 `HOST:PORT`；该端口不提供 `/admin`、`/api/admin/*`、`/metrics`，并对 `/readconf` 等管理路径返回 403。建议在公网入口前再套一层 HTTPS 反向代理。
 - 前面有 Nginx / Cloudflare / Caddy 时，设置 `TRUST_PROXY=true` 并准确配置 `TRUSTED_PROXIES`，避免伪造 `X-Forwarded-For`。
 - 确保 `subconverter` 的 `25500` 端口仅监听内网/本机，防止绕过网关。

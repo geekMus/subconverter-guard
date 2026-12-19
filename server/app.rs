@@ -442,6 +442,7 @@ const PUBLIC_PAGE_TEMPLATE: &str = r##"<!doctype html>
     }
     .mark svg { width: 20px; height: 20px; display: block; }
     .brand { font-size: 15px; font-weight: 700; letter-spacing: -.02em; color: var(--ink); transition: color .18s ease; white-space: nowrap; }
+    .brand-sub { font-size: 11px; font-weight: 600; letter-spacing: .02em; color: var(--muted); white-space: nowrap; }
     .top-sp { flex: 1 1 auto; }
     #theme {
       flex: 0 0 auto;
@@ -590,6 +591,7 @@ const PUBLIC_PAGE_TEMPLATE: &str = r##"<!doctype html>
     @media (max-width: 420px) {
       .shell { padding-left: 16px; padding-right: 16px; }
       .brand { font-size: 14px; }
+      .brand-sub { display: none; }
       .top { gap: 8px; }
       #theme { height: 38px; padding: 0 11px; font-size: 12px; }
     }
@@ -599,9 +601,10 @@ const PUBLIC_PAGE_TEMPLATE: &str = r##"<!doctype html>
 <div class="shell">
   <div class="ambient" aria-hidden="true"><span class="halo halo-a"></span><span class="halo halo-b"></span><span class="ring"></span></div>
   <header class="top">
-    <a class="home" href="/" title="回到首页" aria-label="Subconverter Guard 首页">
+    <a class="home" href="/" title="回到首页" aria-label="Subconverter 首页">
       <span class="mark" aria-hidden="true"><svg viewBox="0 0 32 32" fill="none"><path d="M16 3.5 27 7.4v8.3c0 6.5-4.4 11.5-11 13.8C9.4 27.2 5 22.2 5 15.7V7.4L16 3.5Z" stroke="currentColor" stroke-width="2.1" stroke-linejoin="round"/><path d="M10.5 16.2h4l1.9-4.3 3 8.6 1.5-4.3h2.6" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
-      <span class="brand">Subconverter Guard</span>
+      <span class="brand">Subconverter</span>
+      <span class="brand-sub">订阅转换防护</span>
     </a>
     <span class="top-sp"></span>
     <button id="theme" type="button" aria-label="切换主题（跟随系统 / 亮色 / 暗色）" title="切换主题">
@@ -723,7 +726,7 @@ fn render_public_page(robots: &str, title: &str, body: &str) -> String {
 }
 
 fn render_public_info_page() -> String {
-    render_public_page("index,follow", "Subconverter Guard", PUBLIC_HOME_BODY)
+    render_public_page("index,follow", "Subconverter · 订阅转换防护", PUBLIC_HOME_BODY)
 }
 
 fn render_public_error_page(status: StatusCode) -> String {
@@ -737,7 +740,7 @@ fn render_public_error_page(status: StatusCode) -> String {
     let body = format!(
         r##"<main class="stage"><section class="error-panel anim"><div class="err-code">{code}</div><h1>{heading}</h1><a class="back-btn" href="/">返回首页</a></section></main>"##
     );
-    let title = format!("{code} · Subconverter Guard");
+    let title = format!("{code} · Subconverter");
     render_public_page("noindex,nofollow", &title, &body)
 }
 
@@ -1194,7 +1197,7 @@ mod tests {
         // 1. Embedded Vue UI served under /admin/ on the admin listener.
         let ui_res = client.get(format!("{admin_base}/admin/")).send().await.unwrap();
         assert_eq!(ui_res.status(), 200);
-        assert!(ui_res.text().await.unwrap().contains("Subconverter Guard"));
+        assert!(ui_res.text().await.unwrap().contains("<title>Subconverter · 订阅转换防护后台</title>"));
 
         // 2. The public listener hides the entire admin surface.
         let raw_admin = client.get(format!("{public_base}/readconf")).send().await.unwrap();
@@ -1225,7 +1228,8 @@ mod tests {
         assert_eq!(info_page.headers().get("x-frame-options").unwrap(), "DENY");
         assert!(info_page.headers().get("content-security-policy").is_some());
         let info_html = info_page.text().await.unwrap();
-        assert!(info_html.contains("Subconverter Guard"));
+        assert!(info_html.contains("<title>Subconverter · 订阅转换防护</title>"));
+        assert!(info_html.contains("订阅转换防护"));
         assert!(!info_html.contains("github.com/geekMus"));
         assert!(!info_html.contains("class=\"repo\""));
         assert!(info_html.contains("id=\"theme\""));
@@ -1260,7 +1264,7 @@ mod tests {
             "text/html; charset=utf-8"
         );
         let not_found_html = browser_404.text().await.unwrap();
-        assert!(not_found_html.contains("404 · Subconverter Guard"));
+        assert!(not_found_html.contains("404 · Subconverter"));
         assert!(not_found_html.contains("页面不存在"));
         assert!(not_found_html.contains("noindex,nofollow"));
         assert!(!not_found_html.contains("app-version-info"));
@@ -1279,7 +1283,7 @@ mod tests {
             "text/html; charset=utf-8"
         );
         let forbidden_html = browser_403.text().await.unwrap();
-        assert!(forbidden_html.contains("403 · Subconverter Guard"));
+        assert!(forbidden_html.contains("403 · Subconverter"));
         assert!(forbidden_html.contains("禁止访问"));
         assert!(!forbidden_html.contains("app-version-info"));
         let plain_404 = client
@@ -2057,7 +2061,7 @@ mod tests {
             .unwrap();
         assert_eq!(public_info.status(), StatusCode::OK);
         let public_html = public_info.text().await.unwrap();
-        assert!(public_html.contains("Subconverter Guard"));
+        assert!(public_html.contains("<title>Subconverter · 订阅转换防护</title>"));
         assert!(!public_html.contains(env!("GUARD_VERSION")));
         for path in [
             "/admin",
@@ -2143,7 +2147,7 @@ mod tests {
         assert_eq!(admin.headers().get(header::LOCATION).unwrap(), "/admin/");
         let ui = client.get(format!("{admin_base}/admin/")).send().await.unwrap();
         assert_eq!(ui.status(), StatusCode::OK);
-        assert!(ui.text().await.unwrap().contains("Subconverter Guard"));
+        assert!(ui.text().await.unwrap().contains("<title>Subconverter · 订阅转换防护后台</title>"));
 
         let me: serde_json::Value = client
             .get(format!("{admin_base}/api/admin/me"))
@@ -2329,7 +2333,7 @@ mod tests {
             format!("mus :: subconverter v{v} backend | v{v}\n")
         );
         let home = render_public_info_page();
-        assert!(home.contains("Subconverter Guard"));
+        assert!(home.contains("<title>Subconverter · 订阅转换防护</title>"));
         assert!(home.contains("id=\"entry-url\""));
         assert!(!home.contains("class=\"repo\""));
         assert!(!home.contains("github.com/geekMus"));
@@ -2340,7 +2344,7 @@ mod tests {
         assert!(!home.contains("version.json"));
         assert!(!home.contains("__PAGE_BODY__"));
         let not_found_page = render_public_error_page(StatusCode::NOT_FOUND);
-        assert!(not_found_page.contains("404 · Subconverter Guard"));
+        assert!(not_found_page.contains("404 · Subconverter"));
         assert!(not_found_page.contains("页面不存在"));
         assert!(not_found_page.contains("noindex,nofollow"));
         assert!(!not_found_page.contains("内部管理端口"));
