@@ -700,20 +700,10 @@ impl GuardDatabase {
             })?
             .collect::<rusqlite::Result<Vec<_>>>()?;
 
-        let mut target_stmt = conn.prepare(
-            "SELECT target, COUNT(*) as cnt FROM request_logs WHERE ts >= ?1 AND target != '' GROUP BY target ORDER BY cnt DESC LIMIT 8",
-        )?;
-        let top_targets = target_stmt
-            .query_map([window_start], |r| {
-                Ok(TopItem {
-                    value: r.get(0)?,
-                    count: r.get(1)?,
-                })
-            })?
-            .collect::<rusqlite::Result<Vec<_>>>()?;
-
         let mut json_stmt = conn.prepare(
-            "SELECT sub_domains_json, sub_ids_json FROM request_logs WHERE ts >= ?1 ORDER BY ts DESC LIMIT 5000",
+            "SELECT sub_domains_json, sub_ids_json FROM request_logs
+             WHERE ts >= ?1 AND response_kind = 'subscription'
+             ORDER BY ts DESC LIMIT 5000",
         )?;
         let mut domain_counts: HashMap<String, i64> = HashMap::new();
         let mut sub_id_counts: HashMap<String, i64> = HashMap::new();
@@ -756,7 +746,6 @@ impl GuardDatabase {
             top_domains: to_top(domain_counts),
             top_sub_ids: to_top(sub_id_counts),
             top_ips,
-            top_targets,
         })
     }
 
@@ -1071,8 +1060,6 @@ impl GuardDatabase {
             ),
             log_retention_days: parse_field(&map, "logRetentionDays", defaults.log_retention_days),
             log_max_rows: parse_field(&map, "logMaxRows", defaults.log_max_rows),
-            sub_id_params: parse_field(&map, "subIdParams", defaults.sub_id_params.clone()),
-            sub_id_regex: parse_field(&map, "subIdRegex", defaults.sub_id_regex.clone()),
             sub_id_rate_limit_enabled: parse_field(
                 &map,
                 "subIdRateLimitEnabled",
@@ -1096,8 +1083,6 @@ impl GuardDatabase {
             ),
             backup_keep: parse_field(&map, "backupKeep", defaults.backup_keep),
             version_provider: parse_field(&map, "versionProvider", defaults.version_provider.clone()),
-            version_prefix: parse_field(&map, "versionPrefix", defaults.version_prefix.clone()),
-            version_suffix: parse_field(&map, "versionSuffix", defaults.version_suffix.clone()),
         }
     }
 
@@ -1114,8 +1099,6 @@ impl GuardDatabase {
             ("autoBanDurationMin", serde_json::to_string(&settings.auto_ban_duration_min).unwrap()),
             ("logRetentionDays", serde_json::to_string(&settings.log_retention_days).unwrap()),
             ("logMaxRows", serde_json::to_string(&settings.log_max_rows).unwrap()),
-            ("subIdParams", serde_json::to_string(&settings.sub_id_params).unwrap()),
-            ("subIdRegex", serde_json::to_string(&settings.sub_id_regex).unwrap()),
             (
                 "subIdRateLimitEnabled",
                 serde_json::to_string(&settings.sub_id_rate_limit_enabled).unwrap(),
@@ -1138,10 +1121,12 @@ impl GuardDatabase {
             ),
             ("backupKeep", serde_json::to_string(&settings.backup_keep).unwrap()),
             ("versionProvider", serde_json::to_string(&settings.version_provider).unwrap()),
-            ("versionPrefix", serde_json::to_string(&settings.version_prefix).unwrap()),
-            ("versionSuffix", serde_json::to_string(&settings.version_suffix).unwrap()),
         ];
 
+        tx.execute(
+            "DELETE FROM settings WHERE key IN ('subIdParams', 'subIdRegex', 'versionPrefix', 'versionSuffix')",
+            [],
+        )?;
         for (k, v) in pairs {
             tx.execute(
                 "INSERT INTO settings (key, value, updated_at) VALUES (?1, ?2, ?3)
@@ -1350,7 +1335,7 @@ impl GuardDatabase {
         let mut stmt = conn.prepare(
             "SELECT ts, sub_ids_json, sub_domains_json, userinfo_json FROM request_logs
              WHERE ts >= ?1 AND sub_ids_json != '[]'
-               AND (response_kind IS NULL OR response_kind = 'subscription')
+               AND response_kind = 'subscription'
              ORDER BY ts DESC LIMIT 8000",
         )?;
         let rows = stmt.query_map([cutoff], |r| {
@@ -1493,13 +1478,11 @@ mod tests {
         let db = GuardDatabase::open(":memory:").unwrap();
         let mut settings = RuntimeSettings::default();
         settings.version_provider = "my-provider".into();
-        settings.version_prefix = "{provider} | ".into();
-        settings.version_suffix = " | v{version}".into();
+        settings.rate_limit_max = 42;
         db.save_settings(&settings).unwrap();
         let loaded = db.load_settings(&RuntimeSettings::default());
         assert_eq!(loaded.version_provider, "my-provider");
-        assert_eq!(loaded.version_prefix, "{provider} | ");
-        assert_eq!(loaded.version_suffix, " | v{version}");
+        assert_eq!(loaded.rate_limit_max, 42);
     }
 
     #[test]
@@ -1546,7 +1529,30 @@ mod tests {
         let insights = db.list_subscriptions(24, 10).unwrap();
         assert_eq!(insights.len(), 1);
         assert_eq!(insights[0].sub_id, "sub-a");
-        // 已确认订阅与无响应类型的旧/拦截日志计入，非订阅响应不计入
-        assert_eq!(insights[0].requests, 2);
+        // 只有后端确认的订阅响应计入；无响应类型与明确非订阅响应均不计入
+        assert_eq!(insights[0].requests, 1);
+    }
+
+    #[test]
+    fn stats_rankings_only_count_confirmed_subscriptions() {
+        let db = GuardDatabase::open(":memory:").unwrap();
+        let now = now_ms();
+        let mut confirmed = sample_log(now - 2000);
+        confirmed.sub_ids = vec!["sub-a".into()];
+        confirmed.sub_domains = vec!["good.example".into()];
+        confirmed.response_kind = Some("subscription".into());
+        db.insert_log(confirmed).unwrap();
+
+        let mut other = sample_log(now - 1000);
+        other.sub_ids = vec!["sub-other".into()];
+        other.sub_domains = vec!["other.example".into()];
+        other.response_kind = Some("other".into());
+        db.insert_log(other).unwrap();
+
+        let stats = db.get_stats(24).unwrap();
+        assert_eq!(stats.top_sub_ids.len(), 1);
+        assert_eq!(stats.top_sub_ids[0].value, "sub-a");
+        assert_eq!(stats.top_domains.len(), 1);
+        assert_eq!(stats.top_domains[0].value, "good.example");
     }
 }

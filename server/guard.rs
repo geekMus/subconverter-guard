@@ -279,8 +279,6 @@ mod tests {
             auto_ban_threshold: 4,
             auto_ban_duration_min: 30,
             log_retention_days: 30,
-            sub_id_params: vec!["token".to_string()],
-            sub_id_regex: String::new(),
             ..RuntimeSettings::default()
         }
     }
@@ -314,8 +312,6 @@ mod tests {
         let clean = parse_subscription_request(
             "/sub",
             "target=clash&url=https%3A%2F%2Fgood.example%2Fsub%3Ftoken%3Dok",
-            &["token".into()],
-            "",
         );
 
         assert_eq!(guard.evaluate("1.2.3.4", "curl", &clean, &s).action, RequestAction::Block);
@@ -325,24 +321,18 @@ mod tests {
         let evil_domain = parse_subscription_request(
             "/sub",
             "target=clash&url=https%3A%2F%2Fsub.evil.example%2Fapi",
-            &["token".into()],
-            "",
         );
         assert_eq!(guard.evaluate("8.8.8.8", "curl", &evil_domain, &s).action, RequestAction::Block);
 
         let bad_url = parse_subscription_request(
             "/sub",
             "target=clash&url=https%3A%2F%2Fgood.example%2Fsecret-leak%2F1",
-            &["token".into()],
-            "",
         );
         assert_eq!(guard.evaluate("8.8.8.8", "curl", &bad_url, &s).action, RequestAction::Block);
 
         let bad_id = parse_subscription_request(
             "/sub",
             "target=clash&url=https%3A%2F%2Fgood.example%2Fapi%3Ftoken%3Dbad_sub_id",
-            &["token".into()],
-            "",
         );
         assert_eq!(guard.evaluate("8.8.8.8", "curl", &bad_id, &s).action, RequestAction::Block);
         assert!(guard.evaluate("8.8.8.8", "ClashMeta/1.0", &clean, &s).allowed);
@@ -353,7 +343,7 @@ mod tests {
         let db = Arc::new(GuardDatabase::open(":memory:").unwrap());
         let guard = GuardEngine::new(db.clone());
         let s = settings();
-        let parsed = parse_subscription_request("/sub", "target=clash", &["token".into()], "");
+        let parsed = parse_subscription_request("/sub", "target=clash");
 
         assert!(guard.evaluate("203.0.113.5", "clash", &parsed, &s).allowed);
         assert!(guard.evaluate("203.0.113.5", "clash", &parsed, &s).allowed);
@@ -374,20 +364,15 @@ mod tests {
             sub_id_rate_limit_enabled: true,
             sub_id_rate_limit_max: 1,
             sub_id_rate_limit_window_sec: 60,
-            sub_id_params: vec!["token".into()],
             ..RuntimeSettings::default()
         };
         let a = parse_subscription_request(
             "/sub",
             "target=clash&url=https%3A%2F%2Fa.example%2Fsub%3Ftoken%3Dtoken_a",
-            &s.sub_id_params,
-            "",
         );
         let b = parse_subscription_request(
             "/sub",
             "target=clash&url=https%3A%2F%2Fb.example%2Fsub%3Ftoken%3Dtoken_b",
-            &s.sub_id_params,
-            "",
         );
         assert!(guard.evaluate("1.1.1.1", "ua", &a, &s).allowed);
         assert_eq!(guard.evaluate("2.2.2.2", "ua", &a, &s).action, RequestAction::Ratelimit);
@@ -415,8 +400,6 @@ mod tests {
         let parsed = parse_subscription_request(
             "/sub",
             "target=clash&url=https%3A%2F%2Fcdn.heiying.xyz%2Fheiying%2Ff400c54473c8beec7f01289f70307269",
-            &s.sub_id_params,
-            "",
         );
         assert_eq!(parsed.sub_ids, vec!["f400c54473c8beec7f01289f70307269"]);
         let decision = guard.evaluate("8.8.8.8", "clash-verge", &parsed, &s);

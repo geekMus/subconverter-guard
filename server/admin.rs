@@ -28,7 +28,6 @@ use crate::models::{
     AuthState, BackendAction, BackendRecord, BackendUpsert, BlacklistInput, BlacklistPatch,
     ConvertTestBody, RequestLogRecord, RoutingSettings, RuntimeSettings,
 };
-use crate::parser::compile_sub_id_regex;
 use crate::proxy::{execute_backend_action, run_convert_test};
 use crate::upstream::{Backend, encrypt_token, execute_backend_action_for, probe_backend};
 
@@ -42,18 +41,6 @@ fn sanitize_version_provider(raw: &str) -> String {
         .map(|c| if c == '\r' || c == '\n' { ' ' } else { c })
         .collect();
     single_line.trim().chars().take(64).collect::<String>().trim().to_string()
-}
-
-/// 前缀/后缀可能有意包含首尾空格（例如 "mus :: " / " | {provider}"），因此只清理换行并限制长度。
-fn sanitize_version_wrapper(raw: &str) -> String {
-    let single_line: String = raw
-        .chars()
-        .map(|c| if c == '\r' || c == '\n' { ' ' } else { c })
-        .collect();
-    if single_line.trim().is_empty() {
-        return String::new();
-    }
-    single_line.chars().take(200).collect()
 }
 
 fn cookie_value(headers: &HeaderMap, name: &str) -> Option<String> {
@@ -806,29 +793,17 @@ pub async fn save_settings(
     if let Some(r) = require_auth(&headers, &state) {
         return r;
     }
-    body.sub_id_regex = body.sub_id_regex.trim().to_string();
-    if !body.sub_id_regex.is_empty() && compile_sub_id_regex(&body.sub_id_regex).is_none() {
-        return err_response(StatusCode::BAD_REQUEST, "订阅 ID 正则表达式语法无效");
-    }
     body.rate_limit_max = body.rate_limit_max.clamp(1, 100_000);
     body.rate_limit_window_sec = body.rate_limit_window_sec.clamp(1, 3600);
     body.auto_ban_threshold = body.auto_ban_threshold.clamp(5, 100_000);
     body.auto_ban_duration_min = body.auto_ban_duration_min.clamp(1, 60 * 24 * 365);
     body.log_retention_days = body.log_retention_days.clamp(1, 3650);
     body.log_max_rows = body.log_max_rows.clamp(1_000, 10_000_000);
-    body.sub_id_params = body
-        .sub_id_params
-        .into_iter()
-        .map(|s| s.trim().to_string())
-        .filter(|s| !s.is_empty())
-        .collect();
     body.sub_id_rate_limit_max = body.sub_id_rate_limit_max.clamp(1, 100_000);
     body.sub_id_rate_limit_window_sec = body.sub_id_rate_limit_window_sec.clamp(1, 3600);
     body.backup_interval_hours = body.backup_interval_hours.clamp(1, 720);
     body.backup_keep = body.backup_keep.clamp(1, 100);
     body.version_provider = sanitize_version_provider(&body.version_provider);
-    body.version_prefix = sanitize_version_wrapper(&body.version_prefix);
-    body.version_suffix = sanitize_version_wrapper(&body.version_suffix);
 
     if let Err(e) = state.db.save_settings(&body) {
         return err_response(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string());
@@ -1558,12 +1533,6 @@ pub async fn import_config_handler(
     if let Some(settings_value) = obj.get("settings").filter(|v| !v.is_null()) {
         match serde_json::from_value::<RuntimeSettings>(settings_value.clone()) {
             Ok(mut settings) => {
-                settings.sub_id_regex = settings.sub_id_regex.trim().to_string();
-                if !settings.sub_id_regex.is_empty()
-                    && compile_sub_id_regex(&settings.sub_id_regex).is_none()
-                {
-                    return err_response(StatusCode::BAD_REQUEST, "订阅 ID 正则表达式语法无效");
-                }
                 settings.rate_limit_max = settings.rate_limit_max.clamp(1, 100_000);
                 settings.rate_limit_window_sec = settings.rate_limit_window_sec.clamp(1, 3600);
                 settings.auto_ban_threshold = settings.auto_ban_threshold.clamp(5, 100_000);
@@ -1571,20 +1540,12 @@ pub async fn import_config_handler(
                     settings.auto_ban_duration_min.clamp(1, 60 * 24 * 365);
                 settings.log_retention_days = settings.log_retention_days.clamp(1, 3650);
                 settings.log_max_rows = settings.log_max_rows.clamp(1_000, 10_000_000);
-                settings.sub_id_params = settings
-                    .sub_id_params
-                    .into_iter()
-                    .map(|s| s.trim().to_string())
-                    .filter(|s| !s.is_empty())
-                    .collect();
                 settings.sub_id_rate_limit_max = settings.sub_id_rate_limit_max.clamp(1, 100_000);
                 settings.sub_id_rate_limit_window_sec =
                     settings.sub_id_rate_limit_window_sec.clamp(1, 3600);
                 settings.backup_interval_hours = settings.backup_interval_hours.clamp(1, 720);
                 settings.backup_keep = settings.backup_keep.clamp(1, 100);
                 settings.version_provider = sanitize_version_provider(&settings.version_provider);
-                settings.version_prefix = sanitize_version_wrapper(&settings.version_prefix);
-                settings.version_suffix = sanitize_version_wrapper(&settings.version_suffix);
                 if let Err(e) = state.db.save_settings(&settings) {
                     return err_response(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string());
                 }

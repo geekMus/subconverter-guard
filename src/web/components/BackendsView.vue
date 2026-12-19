@@ -475,9 +475,9 @@ onMounted(() => {
           <span v-if="routingDirty" class="st-pill st-pill--warn">未保存</span>
         </div>
         <div class="flex flex-wrap items-center gap-2">
-          <UiButton @click="purgeCache" variant="quiet" size="sm">
+          <UiButton @click="purgeCache" variant="quiet" size="sm" title="仅清除网关内存中的转换结果缓存">
             <Eraser class="h-3.5 w-3.5" />
-            清除缓存
+            清空结果缓存
           </UiButton>
           <UiButton @click="showRouting = !showRouting" variant="quiet" size="sm">
             {{ showRouting ? "收起设置" : "展开设置" }}

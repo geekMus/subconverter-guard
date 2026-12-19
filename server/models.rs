@@ -244,7 +244,6 @@ pub struct DashboardStats {
     pub top_domains: Vec<TopItem>,
     pub top_sub_ids: Vec<TopItem>,
     pub top_ips: Vec<TopItem>,
-    pub top_targets: Vec<TopItem>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -272,8 +271,6 @@ pub struct RuntimeSettings {
     pub auto_ban_duration_min: i64,
     pub log_retention_days: i64,
     pub log_max_rows: i64,
-    pub sub_id_params: Vec<String>,
-    pub sub_id_regex: String,
     pub sub_id_rate_limit_enabled: bool,
     pub sub_id_rate_limit_max: u32,
     pub sub_id_rate_limit_window_sec: u64,
@@ -281,8 +278,6 @@ pub struct RuntimeSettings {
     pub backup_interval_hours: u64,
     pub backup_keep: u32,
     pub version_provider: String,
-    pub version_prefix: String,
-    pub version_suffix: String,
 }
 
 impl Default for RuntimeSettings {
@@ -296,16 +291,6 @@ impl Default for RuntimeSettings {
             auto_ban_duration_min: 60,
             log_retention_days: 30,
             log_max_rows: 200_000,
-            sub_id_params: vec![
-                "id".into(),
-                "sub_id".into(),
-                "subid".into(),
-                "token".into(),
-                "sub".into(),
-                "key".into(),
-                "subscribe".into(),
-            ],
-            sub_id_regex: String::new(),
             sub_id_rate_limit_enabled: false,
             sub_id_rate_limit_max: 120,
             sub_id_rate_limit_window_sec: 60,
@@ -313,8 +298,6 @@ impl Default for RuntimeSettings {
             backup_interval_hours: 24,
             backup_keep: 7,
             version_provider: String::new(),
-            version_prefix: String::new(),
-            version_suffix: String::new(),
         }
     }
 }

@@ -114,7 +114,7 @@ onMounted(() => {
         <div class="st-stat-cell">
           <p class="st-stat-label">订阅总数</p>
           <p class="st-stat-value">{{ summary.total }}</p>
-          <p class="st-stat-meta">{{ hoursLabel }}内出现过的订阅 ID</p>
+          <p class="st-stat-meta">{{ hoursLabel }}内已确认的订阅 ID</p>
         </div>
         <div class="st-stat-cell">
           <p class="st-stat-label">到期提醒</p>
@@ -127,7 +127,7 @@ onMounted(() => {
         <div class="st-stat-cell">
           <p class="st-stat-label">累计请求</p>
           <p class="st-stat-value">{{ summary.requests.toLocaleString() }}</p>
-          <p class="st-stat-meta">带订阅 ID 的请求次数</p>
+          <p class="st-stat-meta">已确认的订阅请求次数</p>
         </div>
         <div class="st-stat-cell">
           <p class="st-stat-label">有流量数据</p>

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { BackupInfo, LogStorageStats, RuntimeSettings } from "@shared/types";
-import { Archive, Braces, Database, RefreshCw, Tag, Zap } from "lucide-vue-next";
+import { Archive, Database, RefreshCw, Tag, Zap } from "lucide-vue-next";
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { api } from "../api";
 import { useDraft } from "../composables/useDraft";
@@ -27,8 +27,6 @@ const DEFAULT_SETTINGS: RuntimeSettings = {
   autoBanDurationMin: 60,
   logRetentionDays: 30,
   logMaxRows: 200000,
-  subIdParams: ["id", "sub_id", "subid", "token", "sub", "key", "subscribe"],
-  subIdRegex: "",
   subIdRateLimitEnabled: false,
   subIdRateLimitMax: 120,
   subIdRateLimitWindowSec: 60,
@@ -36,29 +34,7 @@ const DEFAULT_SETTINGS: RuntimeSettings = {
   backupIntervalHours: 24,
   backupKeep: 7,
   versionProvider: "",
-  versionPrefix: "",
-  versionSuffix: "",
 };
-
-interface SettingsFormState extends Omit<RuntimeSettings, "subIdParams"> {
-  subIdParamsText: string;
-}
-
-function toFormState(settings: RuntimeSettings): SettingsFormState {
-  const { subIdParams, ...rest } = settings;
-  return { ...rest, subIdParamsText: subIdParams.join(", ") };
-}
-
-function toPayload(state: SettingsFormState): RuntimeSettings {
-  const { subIdParamsText, ...rest } = state;
-  return {
-    ...rest,
-    subIdParams: subIdParamsText
-      .split(",")
-      .map((item) => item.trim())
-      .filter(Boolean),
-  };
-}
 
 const {
   draft: form,
@@ -66,7 +42,7 @@ const {
   dirtyCount,
   commit: commitSettings,
   reset: resetSettings,
-} = useDraft<SettingsFormState>(toFormState(DEFAULT_SETTINGS));
+} = useDraft<RuntimeSettings>(DEFAULT_SETTINGS);
 
 const loadingSettings = ref(true);
 const loaded = ref(false);
@@ -80,14 +56,8 @@ const logStorage = ref<LogStorageStats | null>(null);
 const versionPreview = computed(() => {
   const version = (props.version || "unknown").trim();
   const provider = form.versionProvider.trim();
-  const render = (template: string) =>
-    template.replaceAll("{version}", version).replaceAll("{provider}", provider);
-  const core = render("subgate v{version} backend");
-  if (form.versionPrefix.trim() !== "" || form.versionSuffix.trim() !== "") {
-    return `${render(form.versionPrefix)}${core}${render(form.versionSuffix)}`;
-  }
-  if (provider) return `${core} provided by ${provider}`;
-  return core;
+  const core = `subgate v${version} backend`;
+  return provider ? `${core} provided by ${provider}` : core;
 });
 
 watch(
@@ -117,7 +87,7 @@ async function loadSettings() {
   loadError.value = "";
   try {
     const settings = await api.getSettings();
-    commitSettings(toFormState(settings));
+    commitSettings(settings);
     loaded.value = true;
   } catch (err) {
     const message = err instanceof Error ? err.message : "未知错误";
@@ -132,8 +102,8 @@ async function save() {
   if (saving.value || !settingsDirty.value) return;
   saving.value = true;
   try {
-    const saved = await api.saveSettings(toPayload(form));
-    commitSettings(toFormState(saved));
+    const saved = await api.saveSettings({ ...form });
+    commitSettings(saved);
     emit("notify", "设置已保存并立即生效", "ok");
     void loadLogStorage();
   } catch (err) {
@@ -343,47 +313,15 @@ onMounted(() => {
           </div>
         </section>
 
-        <section id="settings-subscription" class="st-card st-settings-section">
-          <header class="st-settings-section-head">
-            <div class="st-settings-head-main">
-              <span class="st-head-icon st-head-icon--violet"><Braces class="h-3.5 w-3.5" /></span>
-              <h3>订阅 ID 识别规则</h3>
-            </div>
-          </header>
-          <div class="st-settings-section-body space-y-4">
-            <p class="st-hint">自动识别订阅地址中的令牌、长随机参数与常见短链路径；下方参数名和正则可补充规则。</p>
-            <div>
-              <label class="st-label">参数名（用英文逗号分隔）</label>
-              <input
-                v-model="form.subIdParamsText"
-                type="text"
-                placeholder="id, sub_id, token, sub, key"
-                class="field mono"
-              />
-              <p class="st-hint">例如 id, token, sub；未列出的参数名若值为长随机串也会自动识别</p>
-            </div>
-            <div>
-              <label class="st-label">自定义正则（可选）</label>
-              <input
-                v-model="form.subIdRegex"
-                type="text"
-                placeholder="例如 /client/subscribe/([A-Za-z0-9]+)"
-                class="field mono"
-              />
-              <p class="st-hint">取括号内匹配内容；留空时使用参数名与自动令牌规则</p>
-            </div>
-          </div>
-        </section>
-
-        <section id="settings-version" class="st-card st-settings-section">
+        <section id="settings-version" class="st-card st-settings-section lg:col-span-2">
           <header class="st-settings-section-head">
             <div class="st-settings-head-main">
               <span class="st-head-icon st-head-icon--cyan"><Tag class="h-3.5 w-3.5" /></span>
               <h3>公开 /version 标识</h3>
             </div>
           </header>
-          <div class="st-settings-section-body space-y-4">
-            <div class="grid grid-cols-1 gap-4 sm:grid-cols-3">
+          <div class="st-settings-section-body">
+            <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div>
                 <label class="st-label">提供者名称</label>
                 <input
@@ -393,34 +331,12 @@ onMounted(() => {
                   placeholder="例如 mus；留空则不显示 provided by"
                   class="field mono"
                 />
+                <p class="st-hint">留空时返回默认版本信息</p>
               </div>
-              <div>
-                <label class="st-label">自定义前缀（可选）</label>
-                <input
-                  v-model="form.versionPrefix"
-                  type="text"
-                  maxlength="200"
-                  placeholder="例如 {provider} | "
-                  class="field mono"
-                />
+              <div class="rounded-field border border-line bg-soft px-3.5 py-3">
+                <p class="text-[10.5px] tracking-[0.06em] text-ink-3">当前 /version 返回</p>
+                <code class="mono mt-1 block break-all text-[12px] text-ink">{{ versionPreview }}</code>
               </div>
-              <div>
-                <label class="st-label">自定义后缀（可选）</label>
-                <input
-                  v-model="form.versionSuffix"
-                  type="text"
-                  maxlength="200"
-                  placeholder="例如 | v{version}"
-                  class="field mono"
-                />
-              </div>
-            </div>
-            <div class="rounded-field border border-line bg-soft px-3.5 py-3">
-              <p class="text-[10.5px] tracking-[0.06em] text-ink-3">当前 /version 返回</p>
-              <code class="mono mt-1 block break-all text-[12px] text-ink">{{ versionPreview }}</code>
-              <p class="st-hint mt-2">
-                留空不显示 provided by；前后缀支持 {version} 和 {provider}。
-              </p>
             </div>
           </div>
         </section>

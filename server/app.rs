@@ -261,20 +261,13 @@ fn not_found() -> Response {
 }
 
 /// Render the gateway's own /version payload (never proxied to an upstream backend).
-fn render_public_version(provider: &str, prefix: &str, suffix: &str) -> String {
+fn render_public_version(provider: &str) -> String {
     let version = env!("SUBGATE_VERSION");
-    let render = |template: &str| {
-        template
-            .replace("{version}", version)
-            .replace("{provider}", provider)
-    };
-    let core = render("subgate v{version} backend");
-    if !prefix.is_empty() || !suffix.is_empty() {
-        format!("{}{}{}\n", render(prefix), core, render(suffix))
-    } else if !provider.is_empty() {
-        format!("{core} provided by {provider}\n")
+    let provider = provider.trim();
+    if provider.is_empty() {
+        format!("subgate v{version} backend\n")
     } else {
-        format!("{core}\n")
+        format!("subgate v{version} backend provided by {provider}\n")
     }
 }
 
@@ -737,11 +730,7 @@ async fn public_fallback_handler(
             return public_error_response(&req, StatusCode::NOT_FOUND);
         }
         let settings = state.get_settings();
-        let body = render_public_version(
-            &settings.version_provider,
-            &settings.version_prefix,
-            &settings.version_suffix,
-        );
+        let body = render_public_version(&settings.version_provider);
         return body_response(
             StatusCode::OK,
             "text/plain; charset=utf-8",
@@ -1003,6 +992,13 @@ mod tests {
                                 .status(StatusCode::FORBIDDEN)
                                 .header("content-type", "text/plain; charset=utf-8")
                                 .body(Body::from("Unauthorized: missing upstream token"))
+                                .unwrap();
+                        }
+                        if q.get("simulate").map(String::as_str) == Some("other") {
+                            return Response::builder()
+                                .status(StatusCode::OK)
+                                .header("content-type", "text/html; charset=utf-8")
+                                .body(Body::from("<!doctype html><html><body>Not a subscription</body></html>"))
                                 .unwrap();
                         }
                         Response::builder()
@@ -1326,8 +1322,6 @@ mod tests {
             .await
             .unwrap();
         settings_json["versionProvider"] = json!("integration-provider");
-        settings_json["versionPrefix"] = json!("");
-        settings_json["versionSuffix"] = json!("");
         let saved_settings = client
             .put(format!("{admin_base}/api/admin/settings"))
             .header(header::COOKIE, &cookie_pair)
@@ -1352,16 +1346,15 @@ mod tests {
             )
         );
         settings_json["versionProvider"] = json!("");
-        settings_json["versionPrefix"] = json!("{provider} | ");
-        let saved_custom = client
+        let saved_default = client
             .put(format!("{admin_base}/api/admin/settings"))
             .header(header::COOKIE, &cookie_pair)
             .json(&settings_json)
             .send()
             .await
             .unwrap();
-        assert_eq!(saved_custom.status(), 200);
-        let custom_version = client
+        assert_eq!(saved_default.status(), 200);
+        let default_version = client
             .get(format!("{public_base}/version"))
             .send()
             .await
@@ -1370,8 +1363,8 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(
-            custom_version,
-            format!(" | subgate v{} backend\n", env!("SUBGATE_VERSION"))
+            default_version,
+            format!("subgate v{} backend\n", env!("SUBGATE_VERSION"))
         );
 
         let root = no_redirect
@@ -1410,6 +1403,48 @@ mod tests {
         assert!(logs.items[0].sub_domains.contains(&"airport.example.com".into()));
         assert_eq!(logs.items[0].userinfo.as_ref().unwrap().total, Some(10000));
         assert_eq!(logs.items[0].response_kind.as_deref(), Some("subscription"));
+
+        // 5b. Non-subscription responses never record subscription identity or analytics.
+        let encoded_non_sub =
+            "https%3A%2F%2Fairport.example.com%2Fsub%3Ftoken%3Dnot_a_subscription_token";
+        let non_sub_res = client
+            .get(format!(
+                "{public_base}/sub?target=clash&simulate=other&url={encoded_non_sub}"
+            ))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(non_sub_res.status(), 200);
+        let non_sub_logs_text = client
+            .get(format!(
+                "{admin_base}/api/admin/logs?url=not_a_subscription_token"
+            ))
+            .header(header::COOKIE, &cookie_pair)
+            .send()
+            .await
+            .unwrap()
+            .text()
+            .await
+            .unwrap();
+        let non_sub_logs: PaginatedResponse<RequestLogRecord> =
+            serde_json::from_str(&non_sub_logs_text).unwrap();
+        assert_eq!(non_sub_logs.total, 1);
+        assert_eq!(non_sub_logs.items[0].response_kind.as_deref(), Some("other"));
+        assert!(non_sub_logs.items[0].sub_ids.is_empty());
+        assert!(non_sub_logs.items[0].userinfo.is_none());
+
+        let subs_text = client
+            .get(format!("{admin_base}/api/admin/subscriptions?hours=24"))
+            .header(header::COOKIE, &cookie_pair)
+            .send()
+            .await
+            .unwrap()
+            .text()
+            .await
+            .unwrap();
+        let subs: Vec<serde_json::Value> = serde_json::from_str(&subs_text).unwrap();
+        assert_eq!(subs.len(), 1);
+        assert_eq!(subs[0]["subId"], "user_token_99");
 
         // 6. Add blacklist rule by sub_id
         let ban_res = client
@@ -1450,8 +1485,10 @@ mod tests {
             .await
             .unwrap();
         let stats: DashboardStats = serde_json::from_str(&stats_text).unwrap();
-        assert_eq!(stats.total_requests, 2);
+        assert_eq!(stats.total_requests, 3);
         assert_eq!(stats.blocked_requests, 1);
+        assert_eq!(stats.top_sub_ids.len(), 1);
+        assert_eq!(stats.top_sub_ids[0].value, "user_token_99");
 
         let storage: serde_json::Value = client
             .get(format!("{admin_base}/api/admin/logs/storage"))
@@ -2183,14 +2220,10 @@ mod tests {
     #[test]
     fn version_branding_is_configurable() {
         let v = env!("SUBGATE_VERSION");
-        assert_eq!(render_public_version("", "", ""), format!("subgate v{v} backend\n"));
+        assert_eq!(render_public_version(""), format!("subgate v{v} backend\n"));
         assert_eq!(
-            render_public_version("mus", "", ""),
+            render_public_version("mus"),
             format!("subgate v{v} backend provided by mus\n")
-        );
-        assert_eq!(
-            render_public_version("mus", "mus :: ", " | v{version}"),
-            format!("mus :: subgate v{v} backend | v{v}\n")
         );
         let home = render_public_info_page();
         assert!(home.contains("<title>Subgate · 订阅转换防护</title>"));
