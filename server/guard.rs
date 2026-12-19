@@ -1,0 +1,332 @@
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, RwLock};
+
+use url::Url;
+
+use crate::db::{now_ms, GuardDatabase};
+use crate::ip::{is_valid_cidr, is_valid_ip, match_cidr, normalize_ip};
+use crate::models::{BlacklistEntry, BlacklistInput, BlacklistType, RequestAction, RuntimeSettings};
+use crate::parser::ParsedSubRequest;
+
+#[derive(Debug)]
+pub struct GuardDecision {
+    pub allowed: bool,
+    pub action: RequestAction,
+    pub status_code: u16,
+    pub message: &'static str,
+    pub matched_rule: Option<BlacklistEntry>,
+}
+
+pub fn validate_blacklist_pattern(rule_type: BlacklistType, pattern: &str) -> Option<&'static str> {
+    let trimmed = pattern.trim();
+    if trimmed.is_empty() {
+        return Some("规则内容不能为空");
+    }
+    match rule_type {
+        BlacklistType::Ip => (!is_valid_ip(trimmed)).then_some("IP 地址格式不正确"),
+        BlacklistType::Cidr => {
+            (!is_valid_cidr(trimmed)).then_some("CIDR 网段格式不正确（例如 1.2.3.0/24）")
+        }
+        BlacklistType::Domain => (trimmed.contains('/') || trimmed.contains(' '))
+            .then_some("域名不应包含协议或路径"),
+        BlacklistType::Url | BlacklistType::SubId | BlacklistType::Ua => {
+            (trimmed.chars().count() > 512).then_some("规则长度不能超过 512 个字符")
+        }
+    }
+}
+
+pub struct GuardEngine {
+    db: Arc<GuardDatabase>,
+    rules: RwLock<Vec<BlacklistEntry>>,
+    rate_buckets: Mutex<HashMap<String, Vec<i64>>>,
+    auto_ban_strikes: Mutex<HashMap<String, Vec<i64>>>,
+}
+
+impl GuardEngine {
+    pub fn new(db: Arc<GuardDatabase>) -> Self {
+        let initial = db.list_blacklist(None, false).unwrap_or_default();
+        Self {
+            db,
+            rules: RwLock::new(initial),
+            rate_buckets: Mutex::new(HashMap::new()),
+            auto_ban_strikes: Mutex::new(HashMap::new()),
+        }
+    }
+
+    pub fn reload(&self) {
+        if let Ok(fresh) = self.db.list_blacklist(None, false)
+            && let Ok(mut guard) = self.rules.write()
+        {
+            *guard = fresh;
+        }
+    }
+
+    pub fn evaluate(
+        &self,
+        client_ip: &str,
+        user_agent: &str,
+        parsed: &ParsedSubRequest,
+        settings: &RuntimeSettings,
+    ) -> GuardDecision {
+        let now = now_ms();
+        let norm_ip = normalize_ip(client_ip);
+        let lower_ua = user_agent.to_lowercase();
+
+        // 1. Check blacklist rules
+        let matched = {
+            let guard = self.rules.read().expect("rules rwlock poisoned");
+            guard
+                .iter()
+                .find(|rule| {
+                    rule.enabled
+                        && rule.expires_at.map(|e| e > now).unwrap_or(true)
+                        && matches_rule(rule, &norm_ip, &lower_ua, parsed)
+                })
+                .cloned()
+        };
+
+        if let Some(rule) = matched {
+            self.db.record_blacklist_hit(rule.id);
+            return GuardDecision {
+                allowed: false,
+                action: RequestAction::Block,
+                status_code: 403,
+                message: "Forbidden by subconverter-guard blacklist",
+                matched_rule: Some(rule),
+            };
+        }
+
+        // 2. Sliding-window rate limiting
+        if settings.rate_limit_enabled && !norm_ip.is_empty() && norm_ip != "unknown" {
+            let window_ms = (settings.rate_limit_window_sec.max(1) * 1000) as i64;
+            let cutoff = now - window_ms;
+            let over_limit = {
+                let mut map = self.rate_buckets.lock().expect("rate mutex poisoned");
+                let bucket = map.entry(norm_ip.clone()).or_default();
+                bucket.retain(|&t| t > cutoff);
+                bucket.push(now);
+                bucket.len() as u32 > settings.rate_limit_max
+            };
+
+            if over_limit {
+                if settings.auto_ban_enabled {
+                    self.record_auto_ban_strike(&norm_ip, window_ms, now, settings);
+                }
+                return GuardDecision {
+                    allowed: false,
+                    action: RequestAction::Ratelimit,
+                    status_code: 429,
+                    message: "Too many requests",
+                    matched_rule: None,
+                };
+            }
+        }
+
+        GuardDecision {
+            allowed: true,
+            action: RequestAction::Allow,
+            status_code: 200,
+            message: "OK",
+            matched_rule: None,
+        }
+    }
+
+    fn record_auto_ban_strike(
+        &self,
+        norm_ip: &str,
+        window_ms: i64,
+        now: i64,
+        settings: &RuntimeSettings,
+    ) {
+        let cutoff = now - window_ms.max(600_000);
+        let should_ban = {
+            let mut map = self.auto_ban_strikes.lock().expect("strike mutex poisoned");
+            let strikes = map.entry(norm_ip.to_string()).or_default();
+            strikes.retain(|&t| t > cutoff);
+            strikes.push(now);
+            let triggered = (strikes.len() as u32) + settings.rate_limit_max
+                >= settings.auto_ban_threshold;
+            if triggered {
+                map.remove(norm_ip);
+            }
+            triggered
+        };
+
+        if should_ban && is_valid_ip(norm_ip) {
+            let _ = self.db.upsert_blacklist(
+                &BlacklistInput {
+                    rule_type: BlacklistType::Ip,
+                    pattern: norm_ip.to_string(),
+                    reason: Some(format!("触发自动封禁（超过阈值 {} 次）", settings.auto_ban_threshold)),
+                    enabled: Some(true),
+                    expires_in_minutes: Some(settings.auto_ban_duration_min),
+                    expires_at: None,
+                },
+                "auto",
+            );
+            self.reload();
+        }
+    }
+
+    pub fn prune_memory_buckets(&self) {
+        let cutoff = now_ms() - 600_000;
+        if let Ok(mut map) = self.rate_buckets.lock() {
+            map.retain(|_, hits| {
+                hits.retain(|&t| t > cutoff);
+                !hits.is_empty()
+            });
+        }
+        if let Ok(mut map) = self.auto_ban_strikes.lock() {
+            map.retain(|_, strikes| {
+                strikes.retain(|&t| t > cutoff);
+                !strikes.is_empty()
+            });
+        }
+    }
+}
+
+fn matches_rule(
+    rule: &BlacklistEntry,
+    norm_ip: &str,
+    lower_ua: &str,
+    parsed: &ParsedSubRequest,
+) -> bool {
+    let pat = rule.pattern.trim();
+    if pat.is_empty() {
+        return false;
+    }
+
+    match rule.rule_type {
+        BlacklistType::Ip => normalize_ip(pat) == norm_ip,
+        BlacklistType::Cidr => match_cidr(norm_ip, pat),
+        BlacklistType::Domain => {
+            let lower_pat = pat.to_lowercase();
+            let match_host = |host: &str| {
+                host == lower_pat
+                    || (host.len() > lower_pat.len()
+                        && host.ends_with(&lower_pat)
+                        && host.as_bytes()[host.len() - lower_pat.len() - 1] == b'.')
+            };
+            if parsed.sub_domains.iter().any(|h| match_host(h)) {
+                return true;
+            }
+            if !parsed.config_url.is_empty()
+                && let Ok(cfg) = Url::parse(&parsed.config_url)
+                && let Some(host) = cfg.host_str()
+            {
+                return match_host(&host.to_lowercase());
+            }
+            false
+        }
+        BlacklistType::Url => {
+            let lower_pat = pat.to_lowercase();
+            parsed
+                .sub_urls
+                .iter()
+                .any(|u| u.to_lowercase().contains(&lower_pat))
+                || parsed.config_url.to_lowercase().contains(&lower_pat)
+        }
+        BlacklistType::SubId => parsed.sub_ids.iter().any(|id| id == pat),
+        BlacklistType::Ua => lower_ua.contains(&pat.to_lowercase()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::parser::parse_subscription_request;
+
+    fn settings() -> RuntimeSettings {
+        RuntimeSettings {
+            rate_limit_enabled: true,
+            rate_limit_max: 2,
+            rate_limit_window_sec: 60,
+            auto_ban_enabled: true,
+            auto_ban_threshold: 4,
+            auto_ban_duration_min: 30,
+            log_retention_days: 30,
+            sub_id_params: vec!["token".to_string()],
+            sub_id_regex: String::new(),
+        }
+    }
+
+    #[test]
+    fn matches_all_blacklist_types() {
+        let db = Arc::new(GuardDatabase::open(":memory:").unwrap());
+        for (rule_type, pattern) in [
+            (BlacklistType::Ip, "1.2.3.4"),
+            (BlacklistType::Cidr, "10.20.0.0/16"),
+            (BlacklistType::Domain, "evil.example"),
+            (BlacklistType::Url, "secret-leak"),
+            (BlacklistType::SubId, "bad_sub_id"),
+            (BlacklistType::Ua, "badbot"),
+        ] {
+            db.upsert_blacklist(
+                &BlacklistInput {
+                    rule_type,
+                    pattern: pattern.into(),
+                    reason: None,
+                    enabled: Some(true),
+                    expires_in_minutes: None,
+                    expires_at: None,
+                },
+                "manual",
+            )
+            .unwrap();
+        }
+        let guard = GuardEngine::new(db);
+        let s = settings();
+        let clean = parse_subscription_request(
+            "/sub",
+            "target=clash&url=https%3A%2F%2Fgood.example%2Fsub%3Ftoken%3Dok",
+            &["token".into()],
+            "",
+        );
+
+        assert_eq!(guard.evaluate("1.2.3.4", "curl", &clean, &s).action, RequestAction::Block);
+        assert_eq!(guard.evaluate("10.20.5.9", "curl", &clean, &s).action, RequestAction::Block);
+        assert_eq!(guard.evaluate("8.8.8.8", "MyBadBot/1.0", &clean, &s).action, RequestAction::Block);
+
+        let evil_domain = parse_subscription_request(
+            "/sub",
+            "target=clash&url=https%3A%2F%2Fsub.evil.example%2Fapi",
+            &["token".into()],
+            "",
+        );
+        assert_eq!(guard.evaluate("8.8.8.8", "curl", &evil_domain, &s).action, RequestAction::Block);
+
+        let bad_url = parse_subscription_request(
+            "/sub",
+            "target=clash&url=https%3A%2F%2Fgood.example%2Fsecret-leak%2F1",
+            &["token".into()],
+            "",
+        );
+        assert_eq!(guard.evaluate("8.8.8.8", "curl", &bad_url, &s).action, RequestAction::Block);
+
+        let bad_id = parse_subscription_request(
+            "/sub",
+            "target=clash&url=https%3A%2F%2Fgood.example%2Fapi%3Ftoken%3Dbad_sub_id",
+            &["token".into()],
+            "",
+        );
+        assert_eq!(guard.evaluate("8.8.8.8", "curl", &bad_id, &s).action, RequestAction::Block);
+        assert!(guard.evaluate("8.8.8.8", "ClashMeta/1.0", &clean, &s).allowed);
+    }
+
+    #[test]
+    fn rate_limits_and_auto_bans() {
+        let db = Arc::new(GuardDatabase::open(":memory:").unwrap());
+        let guard = GuardEngine::new(db.clone());
+        let s = settings();
+        let parsed = parse_subscription_request("/sub", "target=clash", &["token".into()], "");
+
+        assert!(guard.evaluate("203.0.113.5", "clash", &parsed, &s).allowed);
+        assert!(guard.evaluate("203.0.113.5", "clash", &parsed, &s).allowed);
+        assert_eq!(guard.evaluate("203.0.113.5", "clash", &parsed, &s).action, RequestAction::Ratelimit);
+        assert_eq!(guard.evaluate("203.0.113.5", "clash", &parsed, &s).action, RequestAction::Ratelimit);
+        assert_eq!(guard.evaluate("203.0.113.5", "clash", &parsed, &s).action, RequestAction::Block);
+
+        let rules = db.list_blacklist(Some("ip"), true).unwrap();
+        assert!(rules.iter().any(|r| r.pattern == "203.0.113.5" && r.created_by == "auto"));
+    }
+}

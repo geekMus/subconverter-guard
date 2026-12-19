@@ -1,0 +1,28 @@
+services:
+  subconverter:
+    image: tindy2013/subconverter:latest
+    container_name: subconverter
+    restart: unless-stopped
+    # 不映射到宿主机公网，仅通过 Docker 内网供 subconverter-guard 访问
+    expose:
+      - "25500"
+
+  subconverter-guard:
+    build: .
+    container_name: subconverter-guard
+    restart: unless-stopped
+    depends_on:
+      - subconverter
+    ports:
+      - "8080:8080"
+    environment:
+      UPSTREAM_URL: http://subconverter:25500
+      UPSTREAM_TOKEN: ${UPSTREAM_TOKEN:-}
+      ADMIN_TOKEN: ${ADMIN_TOKEN:?Please set ADMIN_TOKEN in .env}
+      TRUST_PROXY: ${TRUST_PROXY:-false}
+      RATE_LIMIT_ENABLED: ${RATE_LIMIT_ENABLED:-true}
+      RATE_LIMIT_MAX: ${RATE_LIMIT_MAX:-60}
+      RATE_LIMIT_WINDOW_SEC: ${RATE_LIMIT_WINDOW_SEC:-60}
+      LOG_RETENTION_DAYS: ${LOG_RETENTION_DAYS:-30}
+    volumes:
+      - ./data:/data
