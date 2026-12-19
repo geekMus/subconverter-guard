@@ -223,6 +223,9 @@ function checkWorkflow(file: string, text: string): Workflow | null {
         fail(file, "push.paths 必须包含 " + required + "（main 上构建输入变更应自动发布）");
       }
     }
+    if (paths.some((item) => item.startsWith(".github/"))) {
+      fail(file, "push.paths 不应包含 .github/**（工作流自身变更不应触发镜像发布）");
+    }
     if (!hasDispatch) fail(file, "必须保留 workflow_dispatch 手动入口");
     if (jobs) {
       for (const [jobName, rawJob] of Object.entries(jobs)) {
