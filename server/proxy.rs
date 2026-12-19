@@ -196,6 +196,31 @@ fn is_retryable_status(status: u16) -> bool {
     status == 429 || status >= 500
 }
 
+/// Build the upstream URL for one attempt. When a backend token is configured,
+/// forward it as subconverter's `token` query parameter (required in api_mode)
+/// and drop any client-supplied token so it cannot override the configured one.
+fn build_upstream_url(base: &str, path: &str, query_raw: &str, token: &str) -> String {
+    let base = base.trim_end_matches('/');
+    let query = if token.is_empty() {
+        query_raw.trim().to_string()
+    } else {
+        let mut serializer = form_urlencoded::Serializer::new(String::new());
+        for (key, value) in form_urlencoded::parse(query_raw.as_bytes()) {
+            if key.eq_ignore_ascii_case("token") {
+                continue;
+            }
+            serializer.append_pair(&key, &value);
+        }
+        serializer.append_pair("token", token);
+        serializer.finish()
+    };
+    if query.is_empty() {
+        format!("{base}{path}")
+    } else {
+        format!("{base}{path}?{query}")
+    }
+}
+
 /// Forward one guarded request through the backend pool with failover, circuit
 /// breaker accounting and optional per-backend pinning (admin test console).
 #[allow(clippy::too_many_arguments)]
@@ -265,18 +290,23 @@ async fn dispatch_upstream(
             .unwrap_or(routing.attempt_timeout_ms)
             .min(remaining.as_millis().max(100) as u64)
             .max(100);
-        let upstream_url = if query_raw.is_empty() {
-            format!("{}{}", backend.url, path)
-        } else {
-            format!("{}{}?{}", backend.url, path, query_raw)
-        };
+        let upstream_url = build_upstream_url(&backend.url, path, query_raw, &backend.token);
         let mut req_builder = state
             .http
             .request(req_method.clone(), &upstream_url)
             .timeout(Duration::from_millis(attempt_timeout_ms));
         for (name, value) in headers.iter() {
             let lower = name.as_str().to_lowercase();
-            if is_hop_by_hop(&lower) || lower == "cookie" || lower == "authorization" {
+            if is_hop_by_hop(&lower)
+                || matches!(
+                    lower.as_str(),
+                    "cookie"
+                        | "authorization"
+                        | "x-forwarded-for"
+                        | "x-real-ip"
+                        | "forwarded"
+                )
+            {
                 continue;
             }
             req_builder = req_builder.header(name, value);
@@ -369,7 +399,7 @@ async fn dispatch_upstream(
                     }
                     Err(err) => {
                         let latency_ms = attempt_start.elapsed().as_millis() as u64;
-                        let message = format!("response body error: {err}");
+                        let message = format!("response body error: {}", err.without_url());
                         attempts.push(AttemptRecord {
                             backend_id: backend.id,
                             backend_name: backend.name.clone(),
@@ -394,7 +424,8 @@ async fn dispatch_upstream(
                 let message = if err.is_timeout() {
                     format!("upstream timeout after {attempt_timeout_ms}ms")
                 } else {
-                    err.to_string()
+                    // Never include the request URL in logs/API responses: it carries the upstream token.
+                    err.without_url().to_string()
                 };
                 attempts.push(AttemptRecord {
                     backend_id: backend.id,
@@ -876,5 +907,34 @@ pub async fn execute_backend_action(
     action: BackendAction,
 ) -> (bool, u16, String) {
     execute_backend_action_for(http, backend, action).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::build_upstream_url;
+
+    #[test]
+    fn upstream_url_injects_backend_token_and_replaces_client_token() {
+        assert_eq!(
+            build_upstream_url("http://up.example/", "/sub", "target=clash&url=x", "secret"),
+            "http://up.example/sub?target=clash&url=x&token=secret"
+        );
+        assert_eq!(
+            build_upstream_url("http://up.example", "/sub", "", "secret"),
+            "http://up.example/sub?token=secret"
+        );
+        let replaced = build_upstream_url(
+            "http://up.example",
+            "/sub",
+            "target=clash&token=client-supplied&url=https%3A%2F%2Fa.example%2Fsub",
+            "backend token",
+        );
+        assert!(!replaced.contains("client-supplied"));
+        assert!(replaced.ends_with("&token=backend+token"));
+        assert_eq!(
+            build_upstream_url("http://up.example", "/sub", "target=clash&token=client", ""),
+            "http://up.example/sub?target=clash&token=client"
+        );
+    }
 }
 
