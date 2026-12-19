@@ -60,53 +60,9 @@ function toPayload(state: SettingsFormState): RuntimeSettings {
   };
 }
 
-const SETTINGS_SECTIONS: ReadonlyArray<{
-  id: string;
-  label: string;
-  keys: readonly string[];
-}> = [
-  {
-    id: "settings-security",
-    label: "访问防护",
-    keys: [
-      "rateLimitEnabled",
-      "rateLimitMax",
-      "rateLimitWindowSec",
-      "autoBanEnabled",
-      "autoBanThreshold",
-      "autoBanDurationMin",
-      "subIdRateLimitEnabled",
-      "subIdRateLimitMax",
-      "subIdRateLimitWindowSec",
-    ],
-  },
-  {
-    id: "settings-subscription",
-    label: "订阅识别",
-    keys: ["subIdParamsText", "subIdRegex"],
-  },
-  {
-    id: "settings-version",
-    label: "版本标识",
-    keys: ["versionProvider", "versionPrefix", "versionSuffix"],
-  },
-  {
-    id: "settings-data",
-    label: "日志与备份",
-    keys: [
-      "logRetentionDays",
-      "logMaxRows",
-      "backupEnabled",
-      "backupIntervalHours",
-      "backupKeep",
-    ],
-  },
-];
-
 const {
   draft: form,
   dirty: settingsDirty,
-  dirtyKeys,
   dirtyCount,
   commit: commitSettings,
   reset: resetSettings,
@@ -120,16 +76,6 @@ const saving = ref(false);
 const creatingBackup = ref(false);
 const backups = ref<BackupInfo[]>([]);
 const logStorage = ref<LogStorageStats | null>(null);
-
-const sectionDirty = computed<Record<string, boolean>>(() => {
-  const changed = new Set(dirtyKeys.value);
-  return Object.fromEntries(
-    SETTINGS_SECTIONS.map((section) => [
-      section.id,
-      section.keys.some((key) => changed.has(key)),
-    ]),
-  );
-});
 
 const versionPreview = computed(() => {
   const version = (props.version || "unknown").trim();
@@ -151,10 +97,6 @@ watch(
 );
 
 onBeforeUnmount(() => emit("dirtyChange", false, 0));
-
-function scrollToSection(id: string) {
-  document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" });
-}
 
 function formatInterval(sec: number): string {
   if (sec >= 3600 && sec % 3600 === 0) return `${sec / 3600} 小时`;
@@ -249,20 +191,6 @@ onMounted(() => {
       @reset="discardChanges"
     />
 
-    <nav class="st-settings-nav" aria-label="设置分组">
-      <button
-        v-for="section in SETTINGS_SECTIONS"
-        :key="section.id"
-        type="button"
-        class="st-settings-nav-item"
-        :class="{ 'st-settings-nav-item--dirty': sectionDirty[section.id] }"
-        :title="sectionDirty[section.id] ? '该分组有未保存的修改' : '跳转到该设置分组'"
-        @click="scrollToSection(section.id)"
-      >
-        <span v-if="sectionDirty[section.id]" class="st-dot bg-warn" aria-hidden="true" />
-        {{ section.label }}
-      </button>
-    </nav>
 
     <div
       v-if="loadingSettings && !loaded"
@@ -287,10 +215,8 @@ onMounted(() => {
       <form id="settings-form" class="st-settings-grid" @submit.prevent="save">
         <section id="settings-security" class="st-card st-settings-section lg:col-span-2">
           <header class="st-settings-section-head">
-            <div class="st-settings-section-icon"><Zap class="h-4 w-4" /></div>
             <div>
               <h3>访问防护</h3>
-              <p>频率限制、自动封禁与按订阅 ID 限流，统一保存后立即生效</p>
             </div>
           </header>
           <div class="st-settings-section-body st-settings-stack">
@@ -301,9 +227,6 @@ onMounted(() => {
                   <p class="st-settings-block-desc">按客户端 IP 限制请求频率，超出返回 429</p>
                 </div>
                 <div class="flex shrink-0 items-center gap-2.5">
-                  <span class="hidden text-[11px] text-ink-3 sm:inline">
-                    {{ form.rateLimitEnabled ? "已启用" : "已关闭" }}
-                  </span>
                   <UiSwitch v-model="form.rateLimitEnabled" label="启用频率限制" />
                 </div>
               </div>
@@ -342,9 +265,6 @@ onMounted(() => {
                   <p class="st-settings-block-desc">达到次数后自动临时拉黑 IP</p>
                 </div>
                 <div class="flex shrink-0 items-center gap-2.5">
-                  <span class="hidden text-[11px] text-ink-3 sm:inline">
-                    {{ form.autoBanEnabled ? "已启用" : "已关闭" }}
-                  </span>
                   <UiSwitch
                     v-model="form.autoBanEnabled"
                     :disabled="!form.rateLimitEnabled"
@@ -386,9 +306,6 @@ onMounted(() => {
                   <p class="st-settings-block-desc">按订阅 ID 单独限制请求频率，超出返回 429</p>
                 </div>
                 <div class="flex shrink-0 items-center gap-2.5">
-                  <span class="hidden text-[11px] text-ink-3 sm:inline">
-                    {{ form.subIdRateLimitEnabled ? "已启用" : "已关闭" }}
-                  </span>
                   <UiSwitch
                     v-model="form.subIdRateLimitEnabled"
                     label="启用订阅 ID 频率限制"
@@ -427,19 +344,12 @@ onMounted(() => {
 
         <section id="settings-subscription" class="st-card st-settings-section">
           <header class="st-settings-section-head">
-            <div class="st-settings-section-icon"><Braces class="h-4 w-4" /></div>
             <div>
               <h3>订阅 ID 识别规则</h3>
-              <p>自动分析订阅地址中的令牌与长随机参数值，用于日志、订阅统计、黑名单与限流</p>
             </div>
           </header>
           <div class="st-settings-section-body space-y-4">
-            <p
-              class="rounded-field border border-line bg-soft px-3.5 py-3 text-xs leading-relaxed text-ink-3"
-            >
-              默认会自动识别订阅地址路径中的随机令牌（如
-              <code class="st-code">/heiying/f400c5…</code>）、长随机参数值、常见短链路径（<code class="st-code">/s/</code>、<code class="st-code">/sub/</code>、<code class="st-code">/link/</code>、<code class="st-code">/profile/</code>）及下方配置的参数名，无需为每个服务商单独写规则。
-            </p>
+            <p class="st-hint">自动识别订阅地址中的令牌、长随机参数与常见短链路径；下方参数名和正则可补充规则。</p>
             <div>
               <label class="st-label">参数名（用英文逗号分隔）</label>
               <input
@@ -465,10 +375,8 @@ onMounted(() => {
 
         <section id="settings-version" class="st-card st-settings-section">
           <header class="st-settings-section-head">
-            <div class="st-settings-section-icon"><Tag class="h-4 w-4" /></div>
             <div>
               <h3>公开 /version 标识</h3>
-              <p>设置公网 <code class="st-code">/version</code> 的提供者和前后缀</p>
             </div>
           </header>
           <div class="st-settings-section-body space-y-4">
@@ -516,10 +424,8 @@ onMounted(() => {
 
         <section id="settings-data" class="st-card st-settings-section lg:col-span-2">
           <header class="st-settings-section-head">
-            <div class="st-settings-section-icon"><Database class="h-4 w-4" /></div>
             <div>
               <h3>日志保留与数据备份</h3>
-              <p>定时清理过期日志并自动备份数据库；「立即备份」为即时操作</p>
             </div>
           </header>
           <div class="st-settings-section-body">

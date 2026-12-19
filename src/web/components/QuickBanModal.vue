@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import type { BlacklistInput, BlacklistType } from "@shared/types";
-import { ShieldBan } from "lucide-vue-next";
 import { computed, ref, watch } from "vue";
 import { BLACKLIST_TYPE_META } from "../format";
 import UiButton from "./ui/UiButton.vue";
@@ -89,13 +88,6 @@ function handleSubmit() {
     size="md"
     @update:open="(value) => !value && emit('close')"
   >
-    <template #icon>
-      <div
-        class="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-danger-soft text-danger"
-      >
-        <ShieldBan class="h-4 w-4" />
-      </div>
-    </template>
 
     <form id="quick-ban-form" class="space-y-4" @submit.prevent="handleSubmit">
       <div>

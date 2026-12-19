@@ -261,11 +261,7 @@ onMounted(() => {
 
             <tr v-if="!loading && filtered.length === 0">
               <td colspan="6" class="!p-0">
-                <EmptyState
-                  :icon="Gauge"
-                  title="暂无订阅数据"
-                  description="请求里带有可识别的订阅 ID 时，会自动统计到这里"
-                />
+                <EmptyState :icon="Gauge" title="暂无订阅数据" />
               </td>
             </tr>
           </tbody>

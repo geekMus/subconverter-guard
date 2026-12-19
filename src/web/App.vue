@@ -3,16 +3,17 @@ import type { AuthState, BackendListResponse, BlacklistInput, BlacklistType, Das
 import {
   AlertCircle,
   CheckCircle2,
-  ChevronRight,
   FlaskConical,
   Gauge,
   LayoutDashboard,
   LogOut,
+  Menu,
   ScrollText,
   Server,
   Settings,
   ShieldBan,
   Wrench,
+  X,
 } from "lucide-vue-next";
 import { computed, onBeforeUnmount, onMounted, reactive, ref, shallowRef } from "vue";
 import { api } from "./api";
@@ -31,90 +32,25 @@ import BrandMark from "./components/ui/BrandMark.vue";
 import ConfirmDialog from "./components/ui/ConfirmDialog.vue";
 import ThemeToggle from "./components/ui/ThemeToggle.vue";
 
-type TabKey =
-  | "overview"
-  | "logs"
-  | "blacklist"
-  | "subscriptions"
-  | "backends"
-  | "convert"
-  | "settings"
-  | "system";
+type TabKey = "overview" | "logs" | "blacklist" | "subscriptions" | "backends" | "convert" | "settings" | "system";
 
 interface NavItem {
   key: TabKey;
   label: string;
   title: string;
-  desc: string;
   group: string;
   icon: typeof LayoutDashboard;
 }
 
 const NAV_ITEMS: NavItem[] = [
-  {
-    key: "overview",
-    label: "概览",
-    title: "运行概览",
-    desc: "网关运行状态、请求趋势与后端健康度总览",
-    group: "监控",
-    icon: LayoutDashboard,
-  },
-  {
-    key: "logs",
-    label: "请求日志",
-    title: "请求日志",
-    desc: "查看每次转换请求的来源、订阅信息、耗时与拦截结果",
-    group: "监控",
-    icon: ScrollText,
-  },
-  {
-    key: "blacklist",
-    label: "黑名单",
-    title: "黑名单管理",
-    desc: "管理 IP、域名、订阅与客户端标识的访问规则",
-    group: "监控",
-    icon: ShieldBan,
-  },
-  {
-    key: "subscriptions",
-    label: "订阅",
-    title: "订阅统计",
-    desc: "按订阅 ID 汇总请求次数、流量使用与到期情况",
-    group: "监控",
-    icon: Gauge,
-  },
-  {
-    key: "backends",
-    label: "后端",
-    title: "后端节点",
-    desc: "配置 Subgate 后端节点、分流策略与结果缓存",
-    group: "节点",
-    icon: Server,
-  },
-  {
-    key: "convert",
-    label: "转换测试",
-    title: "转换测试台",
-    desc: "在不写入日志的情况下测试订阅转换与节点切换",
-    group: "节点",
-    icon: FlaskConical,
-  },
-  {
-    key: "settings",
-    label: "设置",
-    title: "防护与订阅设置",
-    desc: "调整访问防护、订阅识别、版本标识与日志备份策略",
-    group: "系统",
-    icon: Settings,
-  },
-  {
-    key: "system",
-    label: "系统",
-    title: "系统与账户",
-    desc: "账户安全、告警通知、配置迁移与操作记录",
-    group: "系统",
-    icon: Wrench,
-  },
+  { key: "overview", label: "概览", title: "运行概览", group: "监控", icon: LayoutDashboard },
+  { key: "logs", label: "请求日志", title: "请求日志", group: "监控", icon: ScrollText },
+  { key: "blacklist", label: "黑名单", title: "黑名单", group: "监控", icon: ShieldBan },
+  { key: "subscriptions", label: "订阅", title: "订阅统计", group: "监控", icon: Gauge },
+  { key: "backends", label: "后端", title: "后端节点", group: "节点", icon: Server },
+  { key: "convert", label: "转换测试", title: "转换测试", group: "节点", icon: FlaskConical },
+  { key: "settings", label: "设置", title: "设置", group: "系统", icon: Settings },
+  { key: "system", label: "系统", title: "系统", group: "系统", icon: Wrench },
 ];
 
 const NAV_GROUPS = computed(() => {
@@ -145,16 +81,31 @@ const banModal = ref<{
   type: BlacklistType;
   pattern: string;
   reason: string;
-}>({
-  open: false,
-  type: "ip",
-  pattern: "",
-  reason: "",
-});
+}>({ open: false, type: "ip", pattern: "", reason: "" });
 const banSubmitting = ref(false);
 
-const toast = ref<{ message: string; tone: "ok" | "err" } | null>(null);
-let toastTimer: ReturnType<typeof setTimeout> | null = null;
+interface ToastItem {
+  id: number;
+  message: string;
+  tone: "ok" | "err";
+}
+const toasts = ref<ToastItem[]>([]);
+let toastSeq = 0;
+const toastTimers = new Map<number, ReturnType<typeof setTimeout>>();
+
+function dismissToast(id: number) {
+  const timer = toastTimers.get(id);
+  if (timer) clearTimeout(timer);
+  toastTimers.delete(id);
+  toasts.value = toasts.value.filter((item) => item.id !== id);
+}
+
+function notify(message: string, tone: "ok" | "err" = "ok") {
+  const id = ++toastSeq;
+  toasts.value = [...toasts.value.slice(-3), { id, message, tone }];
+  const timer = setTimeout(() => dismissToast(id), tone === "err" ? 5000 : 3200);
+  toastTimers.set(id, timer);
+}
 
 // Unsaved-change guard: views with saveable drafts report their dirty state here.
 const dirtyByTab = reactive<Partial<Record<TabKey, boolean>>>({});
@@ -164,13 +115,7 @@ const activeDirty = computed(() => Boolean(dirtyByTab[activeTab.value]));
 const activeDirtyCount = computed(() => dirtyCountByTab[activeTab.value] ?? 0);
 
 const drawerOpen = ref(false);
-const mobileShellRef = ref<HTMLElement | null>(null);
-
-const currentNav = computed(
-  () =>
-    NAV_ITEMS.find((item) => item.key === activeTab.value) ?? NAV_ITEMS[0]!,
-);
-
+const currentNav = computed(() => NAV_ITEMS.find((item) => item.key === activeTab.value) ?? NAV_ITEMS[0]!);
 const versionLabel = computed(() => formatVersionLabel(appVersion.value));
 
 function applyVersion(version: string | undefined) {
@@ -181,7 +126,7 @@ function applyVersion(version: string | undefined) {
 const backendPill = computed(() => {
   if (!pool.value) return { label: "检测中", dotClass: "bg-ink-3" };
   const { healthy, enabled } = pool.value.summary;
-  if (healthy > 0) return { label: `${healthy}/${enabled} 后端在线`, dotClass: "bg-ok st-dot--pulse" };
+  if (healthy > 0) return { label: `${healthy}/${enabled} 在线`, dotClass: "bg-ok st-dot--pulse" };
   return { label: "后端离线", dotClass: "bg-danger" };
 });
 
@@ -208,13 +153,10 @@ function confirmLeave() {
 }
 
 function selectTab(key: TabKey) {
-  if (key === activeTab.value) {
-    drawerOpen.value = false;
-    return;
-  }
+  drawerOpen.value = false;
+  if (key === activeTab.value) return;
   requestLeave(() => {
     activeTab.value = key;
-    drawerOpen.value = false;
   });
 }
 
@@ -224,24 +166,8 @@ function handleBeforeUnload(event: BeforeUnloadEvent) {
   event.returnValue = "";
 }
 
-function handleDocumentPointerDown(event: PointerEvent) {
-  if (!drawerOpen.value) return;
-  const root = mobileShellRef.value;
-  if (root && event.target instanceof Node && !root.contains(event.target)) {
-    drawerOpen.value = false;
-  }
-}
-
 function handleDocumentKeydown(event: KeyboardEvent) {
   if (event.key === "Escape") drawerOpen.value = false;
-}
-
-function notify(message: string, tone: "ok" | "err" = "ok") {
-  toast.value = { message, tone };
-  if (toastTimer) clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => {
-    toast.value = null;
-  }, 3200);
 }
 
 async function refreshOverview() {
@@ -264,9 +190,7 @@ async function checkAuth() {
     authenticated.value = state.authenticated;
     authRequired.value = state.authRequired;
     applyVersion(state.version);
-    if (state.authenticated) {
-      await refreshOverview();
-    }
+    if (state.authenticated) await refreshOverview();
   } catch {
     authenticated.value = false;
   } finally {
@@ -275,9 +199,7 @@ async function checkAuth() {
 }
 
 async function handleAuthenticated(state?: AuthState) {
-  if (state) {
-    applyVersion(state.version);
-  }
+  if (state) applyVersion(state.version);
   authenticated.value = true;
   authRequired.value = true;
   await refreshOverview();
@@ -310,21 +232,11 @@ function handleAuthExpired() {
 }
 
 function openQuickBan(payload: { type: BlacklistType; pattern: string; reason: string }) {
-  banModal.value = {
-    open: true,
-    type: payload.type,
-    pattern: payload.pattern,
-    reason: payload.reason,
-  };
+  banModal.value = { open: true, type: payload.type, pattern: payload.pattern, reason: payload.reason };
 }
 
 function openAddRule(type: BlacklistType = "ip") {
-  banModal.value = {
-    open: true,
-    type,
-    pattern: "",
-    reason: "",
-  };
+  banModal.value = { open: true, type, pattern: "", reason: "" };
 }
 
 async function submitBan(payload: BlacklistInput) {
@@ -355,7 +267,6 @@ function handleConfigImported() {
 onMounted(() => {
   window.addEventListener("sg-auth-expired", handleAuthExpired);
   window.addEventListener("beforeunload", handleBeforeUnload);
-  document.addEventListener("pointerdown", handleDocumentPointerDown);
   document.addEventListener("keydown", handleDocumentKeydown);
   checkAuth();
 });
@@ -363,8 +274,9 @@ onMounted(() => {
 onBeforeUnmount(() => {
   window.removeEventListener("sg-auth-expired", handleAuthExpired);
   window.removeEventListener("beforeunload", handleBeforeUnload);
-  document.removeEventListener("pointerdown", handleDocumentPointerDown);
   document.removeEventListener("keydown", handleDocumentKeydown);
+  for (const timer of toastTimers.values()) clearTimeout(timer);
+  toastTimers.clear();
 });
 </script>
 
@@ -378,17 +290,13 @@ onBeforeUnmount(() => {
 
   <LoginView v-else-if="!authenticated" @authenticated="handleAuthenticated" />
 
-  <div v-else class="st-root st-console min-h-screen">
+  <div v-else class="st-root st-console">
     <aside class="st-sidebar">
       <div class="st-sidebar-head">
         <BrandMark size="sm" />
         <div class="st-sidebar-brand">
-          <div class="st-sidebar-name">Subgate</div>
-          <div v-if="versionLabel" class="st-sidebar-meta">
-            <span class="st-version-pill" :title="`当前版本 ${versionLabel}`">
-              {{ versionLabel }}
-            </span>
-          </div>
+          <span class="st-sidebar-name">Subgate</span>
+          <span v-if="versionLabel" class="st-version-pill" :title="`当前版本 ${versionLabel}`">{{ versionLabel }}</span>
         </div>
       </div>
 
@@ -408,116 +316,45 @@ onBeforeUnmount(() => {
           </button>
         </template>
       </nav>
-
-      <div class="st-sidebar-foot">
-        <button
-          type="button"
-          class="st-side-status"
-          :title="backendPill.label + ' · 查看运行概览'"
-          @click="selectTab('overview')"
-        >
-          <span class="st-side-status-dot">
-            <span class="st-dot" :class="backendPill.dotClass" />
-          </span>
-          <span class="st-side-status-copy">
-            <span class="st-side-status-label">后端池</span>
-            <span class="st-side-status-value">{{ backendPill.label }}</span>
-          </span>
-          <ChevronRight class="st-side-status-arrow h-3.5 w-3.5" />
-        </button>
-        <ThemeToggle variant="tabs" compact class="st-side-theme" />
-        <button
-          v-if="authRequired"
-          type="button"
-          class="st-side-logout"
-          title="退出登录"
-          @click="handleLogout"
-        >
-          <LogOut class="h-4 w-4 shrink-0" />
-          <span>退出登录</span>
-        </button>
-      </div>
     </aside>
 
     <div class="st-workspace">
-      <div ref="mobileShellRef" class="st-mobile-shell">
-        <header class="st-mobilebar">
+      <header class="st-topbar">
+        <button
+          type="button"
+          class="st-icon-btn st-burger"
+          :aria-label="drawerOpen ? '关闭导航' : '打开导航'"
+          @click="drawerOpen = !drawerOpen"
+        >
+          <Menu v-if="!drawerOpen" class="h-4 w-4" />
+          <X v-else class="h-4 w-4" />
+        </button>
+        <h1 class="st-topbar-title">{{ currentNav.title }}</h1>
+        <div class="st-topbar-actions">
           <button
             type="button"
-            class="st-burger"
-            :aria-expanded="drawerOpen"
-            aria-controls="st-mobile-drawer"
-            :aria-label="drawerOpen ? '关闭导航' : '打开导航'"
-            @click="drawerOpen = !drawerOpen"
+            class="st-topbar-status"
+            :title="backendPill.label + ' · 查看运行概览'"
+            @click="selectTab('overview')"
           >
-            <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
-              <path v-if="!drawerOpen" d="M3.5 6h13M3.5 10h13M3.5 14h13" stroke-linecap="round" />
-              <path v-else d="M5.5 5.5l9 9M14.5 5.5l-9 9" stroke-linecap="round" />
-            </svg>
+            <span class="st-dot" :class="backendPill.dotClass" />
+            <span class="st-topbar-status-text">{{ backendPill.label }}</span>
           </button>
-          <BrandMark size="sm" />
-          <span class="st-mobilebar-title">{{ currentNav.title }}</span>
           <ThemeToggle variant="icon" />
-        </header>
+          <button
+            v-if="authRequired"
+            type="button"
+            class="st-icon-btn st-topbar-logout"
+            title="退出登录"
+            aria-label="退出登录"
+            @click="handleLogout"
+          >
+            <LogOut class="h-4 w-4" />
+          </button>
+        </div>
+      </header>
 
-        <Transition name="st-mob-drawer">
-          <div v-if="drawerOpen" id="st-mobile-drawer" class="st-mob-drawer" role="dialog" aria-label="导航菜单">
-            <nav class="st-mob-drawer-nav" aria-label="主导航">
-              <template v-for="group in NAV_GROUPS" :key="group.label">
-                <div class="st-mob-drawer-caption">{{ group.label }}</div>
-                <button
-                  v-for="item in group.items"
-                  :key="item.key"
-                  type="button"
-                  class="st-mob-drawer-item"
-                  :class="{ 'st-mob-drawer-item--on': activeTab === item.key }"
-                  @click="selectTab(item.key)"
-                >
-                  <component :is="item.icon" class="h-4 w-4 shrink-0" />
-                  <span>{{ item.label }}</span>
-                </button>
-              </template>
-            </nav>
-            <div class="st-mob-drawer-prefs">
-              <div class="st-mob-drawer-row">
-                <span class="st-mob-drawer-row-label">主题</span>
-                <ThemeToggle variant="tabs" class="st-mob-drawer-theme" />
-              </div>
-              <div class="st-mob-drawer-row">
-                <span class="st-mob-drawer-row-label">后端池</span>
-                <button
-                  type="button"
-                  class="st-mob-drawer-status"
-                  :title="backendPill.label + ' · 查看运行概览'"
-                  @click="selectTab('overview')"
-                >
-                  <span class="st-dot" :class="backendPill.dotClass" />
-                  <span class="truncate">{{ backendPill.label }}</span>
-                </button>
-              </div>
-              <button
-                v-if="authRequired"
-                type="button"
-                class="st-mob-drawer-logout"
-                @click="handleLogout"
-              >
-                <LogOut class="h-4 w-4 shrink-0" />
-                <span>退出登录</span>
-              </button>
-            </div>
-          </div>
-        </Transition>
-      </div>
-
-      <main class="st-workspace-main">
-        <header class="st-page-header">
-          <div class="st-page-header-copy">
-            <p class="st-page-eyebrow">{{ currentNav.group }}</p>
-            <h1 class="st-page-heading">{{ currentNav.title }}</h1>
-            <p class="st-page-desc">{{ currentNav.desc }}</p>
-          </div>
-        </header>
-
+      <main class="st-main">
         <Transition name="st-view" mode="out-in">
           <OverviewView
             v-if="activeTab === 'overview'"
@@ -584,13 +421,45 @@ onBeforeUnmount(() => {
           <SystemView
             v-else-if="activeTab === 'system'"
             key="system"
-            :pool="pool"
             @notify="notify"
             @config-imported="handleConfigImported"
           />
         </Transition>
       </main>
     </div>
+
+    <Transition name="st-drawer">
+      <div v-if="drawerOpen" class="st-drawer-backdrop" @click.self="drawerOpen = false">
+        <aside id="st-mobile-drawer" class="st-mobile-drawer" role="dialog" aria-label="导航菜单">
+          <div class="st-sidebar-head">
+            <BrandMark size="sm" />
+            <div class="st-sidebar-brand">
+              <span class="st-sidebar-name">Subgate</span>
+              <span v-if="versionLabel" class="st-version-pill">{{ versionLabel }}</span>
+            </div>
+            <button type="button" class="st-icon-btn" aria-label="关闭导航" @click="drawerOpen = false">
+              <X class="h-4 w-4" />
+            </button>
+          </div>
+          <nav class="st-sidebar-nav" aria-label="主导航">
+            <template v-for="group in NAV_GROUPS" :key="group.label">
+              <div class="st-nav-caption">{{ group.label }}</div>
+              <button
+                v-for="item in group.items"
+                :key="item.key"
+                type="button"
+                class="st-nav-item"
+                :class="{ 'st-nav-item--active': activeTab === item.key }"
+                @click="selectTab(item.key)"
+              >
+                <component :is="item.icon" class="st-nav-ico" />
+                <span class="st-nav-label">{{ item.label }}</span>
+              </button>
+            </template>
+          </nav>
+        </aside>
+      </div>
+    </Transition>
 
     <QuickBanModal
       :open="banModal.open"
@@ -612,17 +481,17 @@ onBeforeUnmount(() => {
       @confirm="confirmLeave"
     />
 
-    <Transition name="st-toast">
-      <div
-        v-if="toast"
-        role="status"
-        aria-live="polite"
-        class="st-toast"
-      >
-        <CheckCircle2 v-if="toast.tone !== 'err'" class="h-4 w-4 shrink-0 text-ok" />
-        <AlertCircle v-else class="h-4 w-4 shrink-0 text-danger" />
-        <span class="text-ink">{{ toast.message }}</span>
-      </div>
-    </Transition>
+    <div class="st-toasts" aria-live="polite" aria-atomic="false">
+      <TransitionGroup name="st-toast">
+        <div v-for="item in toasts" :key="item.id" class="st-toast" :class="`st-toast--${item.tone}`" role="status">
+          <CheckCircle2 v-if="item.tone !== 'err'" class="st-toast-icon text-ok" />
+          <AlertCircle v-else class="st-toast-icon text-danger" />
+          <span class="st-toast-message">{{ item.message }}</span>
+          <button type="button" class="st-toast-close" aria-label="关闭提示" @click="dismissToast(item.id)">
+            <X class="h-3.5 w-3.5" />
+          </button>
+        </div>
+      </TransitionGroup>
+    </div>
   </div>
 </template>
