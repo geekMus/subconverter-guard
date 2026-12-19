@@ -220,7 +220,7 @@ fn render_public_version(provider: &str, prefix: &str, suffix: &str) -> String {
             .replace("{version}", version)
             .replace("{provider}", provider)
     };
-    let core = render("subconverter {version} backend");
+    let core = render("subconverter v{version} backend");
     if !prefix.is_empty() || !suffix.is_empty() {
         format!("{}{}{}\n", render(prefix), core, render(suffix))
     } else if !provider.is_empty() {
@@ -228,6 +228,141 @@ fn render_public_version(provider: &str, prefix: &str, suffix: &str) -> String {
     } else {
         format!("{core}\n")
     }
+}
+
+/// Public project info page served on GET / of the public listener (never exposes the admin surface).
+const PUBLIC_INFO_HTML: &str = r#"<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <!--
+    subconverter-guard — Subconverter Guard
+    Copyright (c) 2026 geekMus
+    源码仓库: https://github.com/geekMus/subconverter-guard
+  -->
+  <meta name="description" content="部署在 subconverter 前面的监控网关，提供请求日志、黑名单和多个后端节点管理。" />
+  <meta name="author" content="geekMus" />
+  <meta name="copyright" content="Copyright (c) 2026 geekMus" />
+  <meta name="source" content="https://github.com/geekMus/subconverter-guard" />
+  <meta name="version" content="__VERSION__" />
+  <meta name="generator" content="subconverter-guard" />
+  <title>Subconverter Guard</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%230961e8'/%3E%3Cpath d='M16 6l8 3v6c0 5-3.4 8.6-8 10-4.6-1.4-8-5-8-10V9l8-3z' fill='none' stroke='%23fff' stroke-width='2.2' stroke-linejoin='round'/%3E%3Cpath d='M12.5 15.5l2.5 2.5 4.5-5' fill='none' stroke='%23fff' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E" />
+  <script type="application/ld+json">
+    {
+      "@context": "https://schema.org",
+      "@type": "SoftwareApplication",
+      "name": "subconverter-guard",
+      "description": "部署在 subconverter 前面的监控网关，提供请求日志、黑名单和多个后端节点管理。",
+      "applicationCategory": "WebApplication",
+      "codeRepository": "https://github.com/geekMus/subconverter-guard",
+      "softwareVersion": "__VERSION__",
+      "copyrightHolder": { "@type": "Person", "name": "geekMus" },
+      "author": { "@type": "Person", "name": "geekMus" }
+    }
+  </script>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg: #f5f8fc;
+      --card: #ffffff;
+      --ink: #111827;
+      --muted: #6b7280;
+      --line: #e5e7eb;
+      --brand: #0961e8;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root { --bg: #0b0c0f; --card: #181818; --ink: #f3f4f6; --muted: #9ca3af; --line: #2a2a2a; --brand: #36b9ff; }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: grid;
+      place-items: center;
+      padding: 24px 16px;
+      background: var(--bg);
+      color: var(--ink);
+      font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+    }
+    main { width: min(560px, 100%); }
+    .card { padding: 26px; border: 1px solid var(--line); border-radius: 20px; background: var(--card); box-shadow: 0 12px 32px -22px rgba(0, 0, 0, 0.35); }
+    .brand { display: flex; align-items: center; gap: 10px; }
+    .mark { width: 32px; height: 32px; border-radius: 10px; background: var(--brand); color: #fff; display: grid; place-items: center; font-size: 12px; font-weight: 700; }
+    h1 { margin: 0; font-size: 1.1rem; letter-spacing: -0.02em; }
+    .version { margin-left: auto; padding: 2px 8px; border: 1px solid var(--line); border-radius: 8px; color: var(--muted); font: 11px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space: nowrap; }
+    .desc { margin: 18px 0 0; color: var(--muted); font-size: 14px; line-height: 1.7; }
+    .links { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 22px; }
+    .links a { padding: 7px 12px; border: 1px solid var(--line); border-radius: 999px; color: var(--ink); text-decoration: none; font-size: 13px; transition: color 0.18s ease, border-color 0.18s ease; }
+    .links a:hover { border-color: var(--brand); color: var(--brand); }
+    footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px; margin-top: 16px; padding: 0 4px; color: var(--muted); font-size: 11px; }
+  </style>
+</head>
+<body data-app="subconverter-guard" data-source="https://github.com/geekMus/subconverter-guard" data-copyright="Copyright (c) 2026 geekMus" data-version="__VERSION__">
+<main>
+  <section class="card">
+    <div class="brand">
+      <span class="mark" aria-hidden="true">SG</span>
+      <h1>Subconverter Guard</h1>
+      <span class="version">__VERSION_LABEL__</span>
+    </div>
+    <p class="desc">部署在 subconverter 前面的监控网关，提供请求日志、黑名单和多个后端节点管理。</p>
+    <nav class="links" aria-label="项目链接">
+      <a href="https://github.com/geekMus/subconverter-guard" target="_blank" rel="noopener noreferrer">GitHub 仓库</a>
+      <a href="https://github.com/geekMus/subconverter-guard/blob/main/docs/GUIDE.md" target="_blank" rel="noopener noreferrer">使用文档</a>
+      <a href="https://github.com/geekMus/subconverter-guard/releases" target="_blank" rel="noopener noreferrer">更新记录</a>
+      <a href="https://github.com/geekMus/subconverter-guard/issues" target="_blank" rel="noopener noreferrer">问题反馈</a>
+    </nav>
+  </section>
+  <footer>
+    <span>© 2026 geekMus</span>
+    <span>Copyright (c) 2026 geekMus</span>
+  </footer>
+</main>
+<script>
+  (function () {
+    var info = {
+      name: "subconverter-guard",
+      title: "Subconverter Guard",
+      version: "__VERSION__",
+      description: "部署在 subconverter 前面的监控网关，提供请求日志、黑名单和多个后端节点管理。",
+      author: "geekMus",
+      copyright: "Copyright (c) 2026 geekMus",
+      repository: "https://github.com/geekMus/subconverter-guard",
+      docs: "https://github.com/geekMus/subconverter-guard/blob/main/docs/GUIDE.md",
+      releases: "https://github.com/geekMus/subconverter-guard/releases",
+      issues: "https://github.com/geekMus/subconverter-guard/issues"
+    };
+    Object.defineProperty(window, "__SUBCONVERTER_GUARD_ATTRIBUTION__", {
+      value: Object.freeze(info),
+      writable: false,
+      configurable: false,
+      enumerable: false
+    });
+    var badge = "background:#0961e8;color:#fff;font-weight:600;padding:2px 6px;border-radius:4px";
+    var plain = "color:#6b7280";
+    var label = "color:#9ca3af";
+    var value = "color:#0961e8;text-decoration:underline";
+    console.log("%cSubconverter Guard%c __VERSION_LABEL__ · Copyright (c) 2026 geekMus · 部署在 subconverter 前面的监控网关", badge, plain);
+    console.log("%c源码仓库%c https://github.com/geekMus/subconverter-guard · 文档 https://github.com/geekMus/subconverter-guard/blob/main/docs/GUIDE.md", label, value);
+    console.log("%c控制台输入 __SUBCONVERTER_GUARD_ATTRIBUTION__ 查看结构化项目信息。", label);
+  })();
+</script>
+</body>
+</html>
+"#;
+
+fn render_public_info_page() -> String {
+    let version = env!("GUARD_VERSION");
+    let version_label = if version.starts_with('v') {
+        version.to_string()
+    } else {
+        format!("v{version}")
+    };
+    PUBLIC_INFO_HTML
+        .replace("__VERSION_LABEL__", &version_label)
+        .replace("__VERSION__", version)
 }
 
 /// Methods exposed on the public listener, mirroring vanilla subconverter routes.
@@ -265,6 +400,27 @@ async fn public_fallback_handler(
             .header(header::CONTENT_TYPE, "text/plain; charset=utf-8")
             .body(Body::from("Forbidden"))
             .unwrap();
+    }
+
+    if path == "/" {
+        if req.method() != Method::GET && req.method() != Method::HEAD {
+            return not_found();
+        }
+        let body = render_public_info_page();
+        let (body, len) = if req.method() == Method::HEAD {
+            (String::new(), body.len())
+        } else {
+            (body.clone(), body.len())
+        };
+        let mut res = Response::builder()
+            .status(StatusCode::OK)
+            .header(header::CONTENT_TYPE, "text/html; charset=utf-8")
+            .header(header::CONTENT_LENGTH, len)
+            .body(Body::from(body))
+            .unwrap();
+        res.headers_mut()
+            .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-cache"));
+        return res;
     }
 
     if path == "/version" {
@@ -548,7 +704,7 @@ mod tests {
         // 2. The public listener hides the entire admin surface.
         let raw_admin = client.get(format!("{public_base}/readconf")).send().await.unwrap();
         assert_eq!(raw_admin.status(), 403);
-        for hidden in ["/admin", "/admin/", "/api/admin/stats", "/metrics", "/", "/favicon.ico"] {
+        for hidden in ["/admin", "/admin/", "/api/admin/stats", "/metrics", "/favicon.ico"] {
             let res = client
                 .get(format!("{public_base}{hidden}"))
                 .send()
@@ -556,6 +712,19 @@ mod tests {
                 .unwrap();
             assert_eq!(res.status(), 404, "public path {hidden} must be hidden");
         }
+        let info_page = client.get(format!("{public_base}/")).send().await.unwrap();
+        assert_eq!(info_page.status(), 200);
+        assert_eq!(
+            info_page.headers().get(header::CONTENT_TYPE).unwrap(),
+            "text/html; charset=utf-8"
+        );
+        let info_html = info_page.text().await.unwrap();
+        assert!(info_html.contains("Subconverter Guard"));
+        assert!(info_html.contains("Copyright (c) 2026 geekMus"));
+        assert!(info_html.contains("https://github.com/geekMus/subconverter-guard"));
+        assert!(info_html.contains(&format!("v{}", env!("GUARD_VERSION"))));
+        assert!(!info_html.contains("__VERSION__"));
+        assert!(!info_html.contains("/api/admin"));
 
         // 2b. Public listener mirrors vanilla subconverter endpoints such as /version and CORS preflight.
         let version = client.get(format!("{public_base}/version")).send().await.unwrap();
@@ -569,7 +738,7 @@ mod tests {
         assert_eq!(
             version_text,
             format!(
-                "subconverter {} backend provided by mus\n",
+                "subconverter v{} backend provided by mus\n",
                 env!("GUARD_VERSION")
             )
         );
@@ -706,7 +875,7 @@ mod tests {
         assert_eq!(
             branded_version,
             format!(
-                "subconverter {} backend provided by integration-provider\n",
+                "subconverter v{} backend provided by integration-provider\n",
                 env!("GUARD_VERSION")
             )
         );
@@ -730,7 +899,7 @@ mod tests {
             .unwrap();
         assert_eq!(
             custom_version,
-            format!(" | subconverter {} backend\n", env!("GUARD_VERSION"))
+            format!(" | subconverter v{} backend\n", env!("GUARD_VERSION"))
         );
 
         let root = no_redirect
@@ -1263,7 +1432,7 @@ mod tests {
             .build()
             .unwrap();
 
-        // Public listener: conversion entry points and /healthz only.
+        // Public listener: conversion entry points, minimal project info page and /healthz only.
         assert_eq!(
             client
                 .get(format!("{public_base}/healthz"))
@@ -1273,8 +1442,14 @@ mod tests {
                 .status(),
             StatusCode::OK
         );
+        let public_info = client
+            .get(format!("{public_base}/"))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(public_info.status(), StatusCode::OK);
+        assert!(public_info.text().await.unwrap().contains("Copyright (c) 2026 geekMus"));
         for path in [
-            "/",
             "/admin",
             "/admin/",
             "/admin/assets/app.js",
@@ -1303,7 +1478,7 @@ mod tests {
         assert_eq!(local_version.status(), StatusCode::OK);
         assert_eq!(
             local_version.text().await.unwrap(),
-            format!("subconverter {} backend\n", env!("GUARD_VERSION"))
+            format!("subconverter v{} backend\n", env!("GUARD_VERSION"))
         );
         for path in ["/readconf", "/updateconf", "/refreshrules", "/flushcache"] {
             let res = client
@@ -1509,14 +1684,14 @@ mod tests {
     #[test]
     fn version_branding_is_configurable() {
         let v = env!("GUARD_VERSION");
-        assert_eq!(render_public_version("", "", ""), format!("subconverter {v} backend\n"));
+        assert_eq!(render_public_version("", "", ""), format!("subconverter v{v} backend\n"));
         assert_eq!(
             render_public_version("mus", "", ""),
-            format!("subconverter {v} backend provided by mus\n")
+            format!("subconverter v{v} backend provided by mus\n")
         );
         assert_eq!(
             render_public_version("mus", "mus :: ", " | v{version}"),
-            format!("mus :: subconverter {v} backend | v{v}\n")
+            format!("mus :: subconverter v{v} backend | v{v}\n")
         );
         // Version follows <YYYY.MM.DD>[.N][+dev].
         assert!(!v.contains('-'), "version must be date-only");
