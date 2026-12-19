@@ -415,24 +415,19 @@ onMounted(() => {
       @reset="resetRouting"
     />
 
-    <div class="st-card st-toolbar-card">
-      <div class="flex flex-wrap items-center justify-between gap-2">
-        <p class="st-page-note">多个 subconverter 后端节点，按权重分配，出错自动切换</p>
-        <div class="flex flex-wrap items-center gap-2">
-          <UiButton :disabled="actionKey !== null" @click="runAllAction('readconf', '重新加载配置')" variant="quiet" size="sm">
-            <RefreshCw class="h-3.5 w-3.5" :class="{ 'animate-spin': actionKey === 'all:readconf' }" />
-            全部重新加载配置
-          </UiButton>
-          <UiButton :disabled="actionKey !== null" @click="runAllAction('flushcache', '清除缓存')" variant="quiet" size="sm">
-            <Eraser class="h-3.5 w-3.5" />
-            全部清除缓存
-          </UiButton>
-          <UiButton @click="openCreate" variant="primary" size="sm">
-            <Plus class="h-3.5 w-3.5" />
-            添加节点
-          </UiButton>
-        </div>
-      </div>
+    <div class="st-page-actions">
+      <UiButton :disabled="actionKey !== null" @click="runAllAction('readconf', '重新加载配置')" variant="quiet" size="sm">
+        <RefreshCw class="h-3.5 w-3.5" :class="{ 'animate-spin': actionKey === 'all:readconf' }" />
+        全部重新加载配置
+      </UiButton>
+      <UiButton :disabled="actionKey !== null" @click="runAllAction('flushcache', '清除缓存')" variant="quiet" size="sm">
+        <Eraser class="h-3.5 w-3.5" />
+        全部清除缓存
+      </UiButton>
+      <UiButton @click="openCreate" variant="primary" size="sm">
+        <Plus class="h-3.5 w-3.5" />
+        添加节点
+      </UiButton>
     </div>
 
     <!-- Summary -->

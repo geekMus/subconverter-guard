@@ -63,6 +63,7 @@ function prefersReducedMotion(): boolean {
 
 function clearTransitionState(root: HTMLElement): void {
   root.removeAttribute("data-theme-updating");
+  root.removeAttribute("data-theme-dir");
   root.style.removeProperty("--st-theme-x");
   root.style.removeProperty("--st-theme-y");
   root.style.removeProperty("--st-theme-r");
@@ -90,6 +91,8 @@ async function applyRequest(
     root.style.setProperty("--st-theme-y", `${y}px`);
     root.style.setProperty("--st-theme-r", `${radius}px`);
     root.setAttribute("data-theme-updating", "");
+    // 亮转暗：新主题从点击处向外展开；暗转亮：旧主题向点击处收拢，露出新主题
+    root.setAttribute("data-theme-dir", theme === "dark" ? "expand" : "contract");
     try {
       const transition = doc.startViewTransition(() => {
         commit(pref, theme);

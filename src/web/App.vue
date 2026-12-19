@@ -3,6 +3,7 @@ import type { AuthState, BackendListResponse, BlacklistInput, BlacklistType, Das
 import {
   AlertCircle,
   CheckCircle2,
+  ChevronRight,
   FlaskConical,
   Gauge,
   LayoutDashboard,
@@ -13,7 +14,7 @@ import {
   ShieldBan,
   Wrench,
 } from "lucide-vue-next";
-import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from "vue";
+import { computed, onBeforeUnmount, onMounted, reactive, ref, shallowRef } from "vue";
 import { api } from "./api";
 import { formatVersionLabel } from "./project";
 import BackendsView from "./components/BackendsView.vue";
@@ -40,21 +41,91 @@ type TabKey =
   | "settings"
   | "system";
 
-const NAV_ITEMS: Array<{
+interface NavItem {
   key: TabKey;
   label: string;
   title: string;
+  desc: string;
+  group: string;
   icon: typeof LayoutDashboard;
-}> = [
-  { key: "overview", label: "概览", title: "运行概览", icon: LayoutDashboard },
-  { key: "logs", label: "请求日志", title: "请求日志", icon: ScrollText },
-  { key: "blacklist", label: "黑名单", title: "黑名单管理", icon: ShieldBan },
-  { key: "subscriptions", label: "订阅", title: "订阅统计", icon: Gauge },
-  { key: "backends", label: "后端", title: "后端节点", icon: Server },
-  { key: "convert", label: "转换测试", title: "转换测试台", icon: FlaskConical },
-  { key: "settings", label: "设置", title: "防护与订阅设置", icon: Settings },
-  { key: "system", label: "系统", title: "系统与账户", icon: Wrench },
+}
+
+const NAV_ITEMS: NavItem[] = [
+  {
+    key: "overview",
+    label: "概览",
+    title: "运行概览",
+    desc: "网关运行状态、请求趋势与后端健康度总览",
+    group: "监控",
+    icon: LayoutDashboard,
+  },
+  {
+    key: "logs",
+    label: "请求日志",
+    title: "请求日志",
+    desc: "查看每次转换请求的来源、订阅信息、耗时与拦截结果",
+    group: "监控",
+    icon: ScrollText,
+  },
+  {
+    key: "blacklist",
+    label: "黑名单",
+    title: "黑名单管理",
+    desc: "管理 IP、域名、订阅与客户端标识的访问规则",
+    group: "监控",
+    icon: ShieldBan,
+  },
+  {
+    key: "subscriptions",
+    label: "订阅",
+    title: "订阅统计",
+    desc: "按订阅 ID 汇总请求次数、流量使用与到期情况",
+    group: "监控",
+    icon: Gauge,
+  },
+  {
+    key: "backends",
+    label: "后端",
+    title: "后端节点",
+    desc: "配置 subconverter 后端节点、分流策略与结果缓存",
+    group: "节点",
+    icon: Server,
+  },
+  {
+    key: "convert",
+    label: "转换测试",
+    title: "转换测试台",
+    desc: "在不写入日志的情况下测试订阅转换与节点切换",
+    group: "节点",
+    icon: FlaskConical,
+  },
+  {
+    key: "settings",
+    label: "设置",
+    title: "防护与订阅设置",
+    desc: "调整访问防护、订阅识别、版本标识与日志备份策略",
+    group: "系统",
+    icon: Settings,
+  },
+  {
+    key: "system",
+    label: "系统",
+    title: "系统与账户",
+    desc: "账户安全、告警通知、配置迁移与操作记录",
+    group: "系统",
+    icon: Wrench,
+  },
 ];
+
+const NAV_GROUPS = computed(() => {
+  const groups: Array<{ label: string; items: NavItem[] }> = [];
+  for (const item of NAV_ITEMS) {
+    const last = groups[groups.length - 1];
+    if (last && last.label === item.group) last.items.push(item);
+    else groups.push({ label: item.group, items: [item] });
+  }
+  return groups;
+});
 
 const activeTab = ref<TabKey>("overview");
 const checkingAuth = ref(true);
@@ -92,14 +163,12 @@ const pendingLeave = shallowRef<(() => void) | null>(null);
 const activeDirty = computed(() => Boolean(dirtyByTab[activeTab.value]));
 const activeDirtyCount = computed(() => dirtyCountByTab[activeTab.value] ?? 0);
 
+const drawerOpen = ref(false);
+const mobileShellRef = ref<HTMLElement | null>(null);
+
 const currentNav = computed(
   () =>
-    NAV_ITEMS.find((item) => item.key === activeTab.value) ?? {
-      key: "overview",
-      label: "概览",
-      title: "运行概览",
-      icon: LayoutDashboard,
-    },
+    NAV_ITEMS.find((item) => item.key === activeTab.value) ?? NAV_ITEMS[0]!,
 );
 
 const versionLabel = computed(() => formatVersionLabel(appVersion.value));
@@ -115,56 +184,6 @@ const backendPill = computed(() => {
   if (healthy > 0) return { label: `${healthy}/${enabled} 后端在线`, dotClass: "bg-ok st-dot--pulse" };
   return { label: "后端离线", dotClass: "bg-danger" };
 });
-
-// Sliding active indicators for desktop sidebar / mobile drawer.
-const sidebarNavRef = ref<HTMLElement | null>(null);
-const sidebarIndicator = reactive({ x: 0, y: 0, w: 0, h: 0, ready: false });
-const navAnimate = ref(false);
-let navResizeObserver: ResizeObserver | null = null;
-
-const drawerOpen = ref(false);
-const topScrolled = ref(false);
-const topbarInnerRef = ref<HTMLElement | null>(null);
-const drawerNavRef = ref<HTMLElement | null>(null);
-const drawerIndicator = reactive({ x: 0, y: 0, w: 0, h: 0, ready: false });
-const drawerAnimate = ref(false);
-
-function updateNavIndicators() {
-  const side = sidebarNavRef.value;
-  if (side) {
-    const btn = side.querySelector<HTMLElement>(".st-nav-item--active");
-    if (btn) {
-      const cr = side.getBoundingClientRect();
-      const br = btn.getBoundingClientRect();
-      Object.assign(sidebarIndicator, {
-        x: br.left - cr.left + side.scrollLeft,
-        y: br.top - cr.top + side.scrollTop,
-        w: br.width,
-        h: br.height,
-        ready: true,
-      });
-    }
-  }
-}
-
-function updateDrawerIndicator() {
-  const nav = drawerNavRef.value;
-  if (!nav) return;
-  const btn = nav.querySelector<HTMLElement>(".st-mob-drawer-item--on");
-  if (!btn) {
-    drawerIndicator.ready = false;
-    return;
-  }
-  const nr = nav.getBoundingClientRect();
-  const br = btn.getBoundingClientRect();
-  Object.assign(drawerIndicator, {
-    x: br.left - nr.left + nav.scrollLeft,
-    y: br.top - nr.top + nav.scrollTop,
-    w: br.width,
-    h: br.height,
-    ready: true,
-  });
-}
 
 function handleDirtyChange(tab: TabKey, dirty: boolean, count = 0) {
   dirtyByTab[tab] = dirty;
@@ -205,80 +224,9 @@ function handleBeforeUnload(event: BeforeUnloadEvent) {
   event.returnValue = "";
 }
 
-function observeNavs() {
-  navResizeObserver?.disconnect();
-  if (typeof ResizeObserver === "undefined") return;
-  navResizeObserver = new ResizeObserver(() => updateNavIndicators());
-  if (sidebarNavRef.value) navResizeObserver.observe(sidebarNavRef.value);
-}
-
-async function initNav() {
-  navAnimate.value = false;
-  await nextTick();
-  updateNavIndicators();
-  observeNavs();
-  requestAnimationFrame(() => {
-    requestAnimationFrame(() => {
-      navAnimate.value = true;
-    });
-  });
-}
-
-watch(
-  () => authenticated.value && !checkingAuth.value,
-  (showShell) => {
-    if (showShell) {
-      initNav();
-    } else {
-      sidebarIndicator.ready = false;
-      drawerIndicator.ready = false;
-      drawerOpen.value = false;
-      navResizeObserver?.disconnect();
-    }
-  },
-);
-
-watch(drawerOpen, async (open) => {
-  drawerAnimate.value = false;
-  if (!open) {
-    drawerIndicator.ready = false;
-    return;
-  }
-  await nextTick();
-  updateDrawerIndicator();
-  requestAnimationFrame(() => {
-    requestAnimationFrame(() => {
-      drawerAnimate.value = true;
-      updateDrawerIndicator();
-    });
-  });
-});
-
-watch(activeTab, async () => {
-  await nextTick();
-  updateNavIndicators();
-  if (drawerOpen.value) updateDrawerIndicator();
-});
-
-function syncTopScroll() {
-  topScrolled.value = window.scrollY > 0;
-}
-
-function handleWindowResize() {
-  updateNavIndicators();
-  syncTopScroll();
-  if (drawerOpen.value) {
-    if (window.innerWidth >= 1024) {
-      drawerOpen.value = false;
-    } else {
-      updateDrawerIndicator();
-    }
-  }
-}
-
 function handleDocumentPointerDown(event: PointerEvent) {
   if (!drawerOpen.value) return;
-  const root = topbarInnerRef.value;
+  const root = mobileShellRef.value;
   if (root && event.target instanceof Node && !root.contains(event.target)) {
     drawerOpen.value = false;
   }
@@ -405,87 +353,61 @@ function handleConfigImported() {
 }
 
 onMounted(() => {
-  window.addEventListener("resize", handleWindowResize);
-  window.addEventListener("scroll", syncTopScroll, { passive: true });
-  window.addEventListener("pageshow", syncTopScroll);
   window.addEventListener("sg-auth-expired", handleAuthExpired);
   window.addEventListener("beforeunload", handleBeforeUnload);
   document.addEventListener("pointerdown", handleDocumentPointerDown);
   document.addEventListener("keydown", handleDocumentKeydown);
-  syncTopScroll();
   checkAuth();
 });
 
 onBeforeUnmount(() => {
-  window.removeEventListener("resize", handleWindowResize);
-  window.removeEventListener("scroll", syncTopScroll);
-  window.removeEventListener("pageshow", syncTopScroll);
   window.removeEventListener("sg-auth-expired", handleAuthExpired);
   window.removeEventListener("beforeunload", handleBeforeUnload);
   document.removeEventListener("pointerdown", handleDocumentPointerDown);
   document.removeEventListener("keydown", handleDocumentKeydown);
-  navResizeObserver?.disconnect();
 });
 </script>
 
 <template>
-  <div v-if="checkingAuth" class="st-root flex min-h-screen items-center justify-center">
-    <div class="relative z-10 flex flex-col items-center gap-3.5">
+  <div v-if="checkingAuth" class="st-root st-boot">
+    <div class="st-boot-inner">
       <BrandMark size="lg" />
-      <div class="flex items-center gap-2 text-xs text-ink-3">
-        <span class="st-spinner" />
-        正在加载后台...
-      </div>
+      <div class="st-boot-text"><span class="st-spinner" />正在加载后台...</div>
     </div>
   </div>
 
   <LoginView v-else-if="!authenticated" @authenticated="handleAuthenticated" />
 
   <div v-else class="st-root st-console min-h-screen">
-    <!-- Desktop rail (floating, aligned with sub2api-web-simple-theme ConsoleShell) -->
     <aside class="st-sidebar">
       <div class="st-sidebar-head">
         <BrandMark size="sm" />
-        <div class="min-w-0 flex-1 leading-tight">
-          <div
-            class="truncate font-display text-[0.82rem] font-semibold tracking-[-0.02em] text-ink"
-          >
-            Subconverter
-          </div>
-          <div class="mt-0.5 truncate text-[9.5px] font-medium tracking-[0.04em] text-ink-3">
-            订阅转换防护后台
+        <div class="st-sidebar-brand">
+          <div class="st-sidebar-name">Subconverter</div>
+          <div class="st-sidebar-sub-row">
+            <span class="st-sidebar-sub">订阅转换防护后台</span>
+            <span v-if="versionLabel" class="st-version-pill" :title="`当前版本 ${versionLabel}`">
+              {{ versionLabel }}
+            </span>
           </div>
         </div>
-        <span
-          v-if="versionLabel"
-          class="st-version-pill"
-          :title="`当前版本 ${versionLabel}`"
-          >{{ versionLabel }}</span
-        >
       </div>
 
-      <nav ref="sidebarNavRef" class="st-sidebar-nav">
-        <span
-          class="st-nav-indicator"
-          :class="{ 'st-nav-indicator--animate': sidebarIndicator.ready && navAnimate }"
-          :style="{
-            opacity: sidebarIndicator.ready ? 1 : 0,
-            transform: `translate(${sidebarIndicator.x}px, ${sidebarIndicator.y}px)`,
-            width: `${sidebarIndicator.w}px`,
-            height: `${sidebarIndicator.h}px`,
-          }"
-        />
-        <button
-          v-for="item in NAV_ITEMS"
-          :key="item.key"
-          type="button"
-          class="st-nav-item"
-          :class="{ 'st-nav-item--active': activeTab === item.key }"
-          @click="selectTab(item.key)"
-        >
-          <component :is="item.icon" class="h-4 w-4 shrink-0" />
-          {{ item.label }}
-        </button>
+      <nav class="st-sidebar-nav" aria-label="主导航">
+        <template v-for="group in NAV_GROUPS" :key="group.label">
+          <div class="st-nav-caption">{{ group.label }}</div>
+          <button
+            v-for="item in group.items"
+            :key="item.key"
+            type="button"
+            class="st-nav-item"
+            :class="{ 'st-nav-item--active': activeTab === item.key }"
+            @click="selectTab(item.key)"
+          >
+            <component :is="item.icon" class="st-nav-ico" />
+            <span class="st-nav-label">{{ item.label }}</span>
+          </button>
+        </template>
       </nav>
 
       <div class="st-sidebar-foot">
@@ -495,8 +417,14 @@ onBeforeUnmount(() => {
           :title="backendPill.label + ' · 查看运行概览'"
           @click="selectTab('overview')"
         >
-          <span class="st-dot" :class="backendPill.dotClass" />
-          <span class="min-w-0 truncate">{{ backendPill.label }}</span>
+          <span class="st-side-status-dot">
+            <span class="st-dot" :class="backendPill.dotClass" />
+          </span>
+          <span class="st-side-status-copy">
+            <span class="st-side-status-label">后端池</span>
+            <span class="st-side-status-value">{{ backendPill.label }}</span>
+          </span>
+          <ChevronRight class="st-side-status-arrow h-3.5 w-3.5" />
         </button>
         <ThemeToggle variant="tabs" compact class="st-side-theme" />
         <button
@@ -513,88 +441,84 @@ onBeforeUnmount(() => {
     </aside>
 
     <div class="st-workspace">
-      <!-- 内容区顶部栏：只保留页面标题 -->
-      <header class="st-topbar" :class="{ 'st-topbar--scrolled': topScrolled }">
-        <div ref="topbarInnerRef" class="st-topbar-inner">
-          <div class="st-page-head">
-            <button
-              type="button"
-              class="st-burger"
-              :aria-expanded="drawerOpen"
-              aria-controls="st-mobile-drawer"
-              :aria-label="drawerOpen ? '关闭导航' : '打开导航'"
-              @click="drawerOpen = !drawerOpen"
-            >
-              <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
-                <path v-if="!drawerOpen" d="M3.5 6h13M3.5 10h13M3.5 14h13" stroke-linecap="round" />
-                <path v-else d="M5.5 5.5l9 9M14.5 5.5l-9 9" stroke-linecap="round" />
-              </svg>
-            </button>
-            <span class="st-page-ico">
-              <component :is="currentNav.icon" class="h-4 w-4" />
-            </span>
-            <h1 class="st-page-title" :title="currentNav.title">{{ currentNav.title }}</h1>
-          </div>
+      <div ref="mobileShellRef" class="st-mobile-shell">
+        <header class="st-mobilebar">
+          <button
+            type="button"
+            class="st-burger"
+            :aria-expanded="drawerOpen"
+            aria-controls="st-mobile-drawer"
+            :aria-label="drawerOpen ? '关闭导航' : '打开导航'"
+            @click="drawerOpen = !drawerOpen"
+          >
+            <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+              <path v-if="!drawerOpen" d="M3.5 6h13M3.5 10h13M3.5 14h13" stroke-linecap="round" />
+              <path v-else d="M5.5 5.5l9 9M14.5 5.5l-9 9" stroke-linecap="round" />
+            </svg>
+          </button>
+          <BrandMark size="sm" />
+          <span class="st-mobilebar-title">{{ currentNav.title }}</span>
+          <ThemeToggle variant="icon" />
+        </header>
 
-          <Transition name="st-mob-drawer">
-            <div v-if="drawerOpen" id="st-mobile-drawer" class="st-mob-drawer" role="dialog" aria-label="导航菜单">
-              <nav ref="drawerNavRef" class="st-mob-drawer-nav" aria-label="主导航">
-                <span
-                  class="st-mob-drawer-indicator"
-                  :class="{ 'st-mob-drawer-indicator--animate': drawerIndicator.ready && drawerAnimate }"
-                  :style="{
-                    opacity: drawerIndicator.ready ? 1 : 0,
-                    transform: `translate(${drawerIndicator.x}px, ${drawerIndicator.y}px)`,
-                    width: `${drawerIndicator.w}px`,
-                    height: `${drawerIndicator.h}px`,
-                  }"
-                />
+        <Transition name="st-mob-drawer">
+          <div v-if="drawerOpen" id="st-mobile-drawer" class="st-mob-drawer" role="dialog" aria-label="导航菜单">
+            <nav class="st-mob-drawer-nav" aria-label="主导航">
+              <template v-for="group in NAV_GROUPS" :key="group.label">
+                <div class="st-mob-drawer-caption">{{ group.label }}</div>
                 <button
-                  v-for="item in NAV_ITEMS"
+                  v-for="item in group.items"
                   :key="item.key"
                   type="button"
                   class="st-mob-drawer-item"
                   :class="{ 'st-mob-drawer-item--on': activeTab === item.key }"
                   @click="selectTab(item.key)"
                 >
-                  <component :is="item.icon" class="h-[18px] w-[18px] shrink-0" />
+                  <component :is="item.icon" class="h-4 w-4 shrink-0" />
                   <span>{{ item.label }}</span>
                 </button>
-              </nav>
-              <div class="st-mob-drawer-prefs">
-                <div class="st-mob-drawer-row">
-                  <span class="st-mob-drawer-row-label">主题</span>
-                  <ThemeToggle variant="tabs" class="st-mob-drawer-theme" />
-                </div>
-                <div class="st-mob-drawer-row">
-                  <span class="st-mob-drawer-row-label">后端状态</span>
-                  <button
-                    type="button"
-                    class="st-mob-drawer-status"
-                    :title="backendPill.label + ' · 查看运行概览'"
-                    @click="selectTab('overview')"
-                  >
-                    <span class="st-dot" :class="backendPill.dotClass" />
-                    <span class="truncate">{{ backendPill.label }}</span>
-                  </button>
-                </div>
+              </template>
+            </nav>
+            <div class="st-mob-drawer-prefs">
+              <div class="st-mob-drawer-row">
+                <span class="st-mob-drawer-row-label">主题</span>
+                <ThemeToggle variant="tabs" class="st-mob-drawer-theme" />
+              </div>
+              <div class="st-mob-drawer-row">
+                <span class="st-mob-drawer-row-label">后端池</span>
                 <button
-                  v-if="authRequired"
                   type="button"
-                  class="st-mob-drawer-logout"
-                  @click="handleLogout"
+                  class="st-mob-drawer-status"
+                  :title="backendPill.label + ' · 查看运行概览'"
+                  @click="selectTab('overview')"
                 >
-                  <LogOut class="h-4 w-4 shrink-0" />
-                  <span>退出登录</span>
+                  <span class="st-dot" :class="backendPill.dotClass" />
+                  <span class="truncate">{{ backendPill.label }}</span>
                 </button>
               </div>
+              <button
+                v-if="authRequired"
+                type="button"
+                class="st-mob-drawer-logout"
+                @click="handleLogout"
+              >
+                <LogOut class="h-4 w-4 shrink-0" />
+                <span>退出登录</span>
+              </button>
             </div>
-          </Transition>
-        </div>
-      </header>
+          </div>
+        </Transition>
+      </div>
 
-      <!-- Content -->
       <main class="st-workspace-main">
+        <header class="st-page-header">
+          <div class="st-page-header-copy">
+            <p class="st-page-eyebrow">{{ currentNav.group }}</p>
+            <h1 class="st-page-heading">{{ currentNav.title }}</h1>
+            <p class="st-page-desc">{{ currentNav.desc }}</p>
+          </div>
+        </header>
+
         <Transition name="st-view" mode="out-in">
           <OverviewView
             v-if="activeTab === 'overview'"
@@ -607,7 +531,6 @@ onBeforeUnmount(() => {
             @quick-ban="openQuickBan"
             @notify="notify"
             @manage-backends="selectTab('backends')"
-            @navigate="selectTab"
           />
 
           <LogsView
@@ -668,7 +591,6 @@ onBeforeUnmount(() => {
           />
         </Transition>
       </main>
-
     </div>
 
     <QuickBanModal
@@ -691,13 +613,12 @@ onBeforeUnmount(() => {
       @confirm="confirmLeave"
     />
 
-    <!-- Toast -->
     <Transition name="st-toast">
       <div
         v-if="toast"
         role="status"
         aria-live="polite"
-        class="st-card fixed right-4 bottom-24 z-[70] flex max-w-[min(360px,calc(100vw-2rem))] items-center gap-2.5 px-4 py-3 text-xs font-medium shadow-st-2 lg:bottom-6"
+        class="st-toast"
       >
         <CheckCircle2 v-if="toast.tone !== 'err'" class="h-4 w-4 shrink-0 text-ok" />
         <AlertCircle v-else class="h-4 w-4 shrink-0 text-danger" />
