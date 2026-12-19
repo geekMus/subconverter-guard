@@ -1402,54 +1402,36 @@
     display: inline-grid;
     place-items: center;
     flex: none;
-    background: linear-gradient(
-      145deg,
-      var(--st-brand),
-      color-mix(in srgb, var(--st-brand) 68%, #ffffff)
-    );
-    color: var(--st-brand-ink);
-    box-shadow:
-      0 10px 24px -12px color-mix(in srgb, var(--st-brand) 70%, transparent),
-      inset 0 1px 0 rgba(255, 255, 255, 0.28);
+    overflow: hidden;
+    background: #0b837a;
   }
-  .st-brand-mark svg {
+  .st-brand-mark img {
     display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    user-select: none;
+    pointer-events: none;
   }
   .st-brand-mark--sm {
     width: 28px;
     height: 28px;
     border-radius: 8px;
   }
-  .st-brand-mark--sm svg {
-    width: 16px;
-    height: 16px;
-  }
   .st-brand-mark--md {
     width: 38px;
     height: 38px;
     border-radius: 11px;
-  }
-  .st-brand-mark--md svg {
-    width: 22px;
-    height: 22px;
   }
   .st-brand-mark--lg {
     width: 48px;
     height: 48px;
     border-radius: 14px;
   }
-  .st-brand-mark--lg svg {
-    width: 28px;
-    height: 28px;
-  }
   .st-brand-mark--xl {
     width: 58px;
     height: 58px;
     border-radius: 17px;
-  }
-  .st-brand-mark--xl svg {
-    width: 34px;
-    height: 34px;
   }
 
   /* ---------------- 复选框 ---------------- */
