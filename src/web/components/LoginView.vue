@@ -1,19 +1,15 @@
 <script setup lang="ts">
 import type { AuthState } from "@shared/types";
-import { AlertCircle, Eye, EyeOff, Lock, Moon, Sun } from "lucide-vue-next";
+import { AlertCircle, Eye, EyeOff, Lock } from "lucide-vue-next";
 import { ref } from "vue";
 import { api, ApiError } from "../api";
 import BrandMark from "./ui/BrandMark.vue";
 import UiButton from "./ui/UiButton.vue";
+import ThemeToggle from "./ui/ThemeToggle.vue";
 import UiCheckbox from "./ui/UiCheckbox.vue";
-
-defineProps<{
-  isDark: boolean;
-}>();
 
 const emit = defineEmits<{
   authenticated: [state: AuthState];
-  toggleTheme: [];
 }>();
 
 const token = ref("");
@@ -43,16 +39,7 @@ async function submit() {
 <template>
   <div class="st-root st-login">
     <header class="st-login-bar">
-      <button
-        type="button"
-        class="st-icon-btn st-login-theme"
-        :title="isDark ? '切换浅色' : '切换深色'"
-        :aria-label="isDark ? '切换浅色' : '切换深色'"
-        @click="emit('toggleTheme')"
-      >
-        <Sun v-if="isDark" class="h-4 w-4" />
-        <Moon v-else class="h-4 w-4" />
-      </button>
+      <ThemeToggle variant="icon" class="st-login-theme" />
     </header>
 
     <main class="st-login-main">
@@ -136,7 +123,9 @@ async function submit() {
   margin: 0 auto;
 }
 
-.st-login-theme {
+.st-login-bar .st-login-theme {
+  width: 36px;
+  height: 36px;
   border-color: var(--st-line);
   background: var(--st-bg);
 }

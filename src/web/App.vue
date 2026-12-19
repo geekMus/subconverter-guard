@@ -7,12 +7,10 @@ import {
   Gauge,
   LayoutDashboard,
   LogOut,
-  Moon,
   ScrollText,
   Server,
   Settings,
   ShieldBan,
-  Sun,
   Wrench,
 } from "lucide-vue-next";
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from "vue";
@@ -30,6 +28,7 @@ import SubscriptionsView from "./components/SubscriptionsView.vue";
 import SystemView from "./components/SystemView.vue";
 import BrandMark from "./components/ui/BrandMark.vue";
 import ConfirmDialog from "./components/ui/ConfirmDialog.vue";
+import ThemeToggle from "./components/ui/ThemeToggle.vue";
 
 type TabKey =
   | "overview"
@@ -93,8 +92,6 @@ const pendingLeave = shallowRef<(() => void) | null>(null);
 const activeDirty = computed(() => Boolean(dirtyByTab[activeTab.value]));
 const activeDirtyCount = computed(() => dirtyCountByTab[activeTab.value] ?? 0);
 
-const isDark = ref(true);
-
 const currentNav = computed(
   () =>
     NAV_ITEMS.find((item) => item.key === activeTab.value) ?? {
@@ -118,17 +115,6 @@ const backendPill = computed(() => {
   if (healthy > 0) return { label: `${healthy}/${enabled} 后端在线`, dotClass: "bg-ok st-dot--pulse" };
   return { label: "后端离线", dotClass: "bg-danger" };
 });
-
-function applyTheme(dark: boolean) {
-  isDark.value = dark;
-  document.documentElement.classList.toggle("dark", dark);
-  localStorage.setItem("sg_theme", dark ? "dark" : "light");
-}
-
-function initPreferences() {
-  const savedTheme = localStorage.getItem("sg_theme");
-  applyTheme(savedTheme ? savedTheme === "dark" : true);
-}
 
 // Sliding active indicators for desktop sidebar / mobile drawer.
 const sidebarNavRef = ref<HTMLElement | null>(null);
@@ -418,8 +404,6 @@ function handleConfigImported() {
   refreshOverview();
 }
 
-initPreferences();
-
 onMounted(() => {
   window.addEventListener("resize", handleWindowResize);
   window.addEventListener("scroll", syncTopScroll, { passive: true });
@@ -455,12 +439,7 @@ onBeforeUnmount(() => {
     </div>
   </div>
 
-  <LoginView
-    v-else-if="!authenticated"
-    :is-dark="isDark"
-    @toggle-theme="applyTheme(!isDark)"
-    @authenticated="handleAuthenticated"
-  />
+  <LoginView v-else-if="!authenticated" @authenticated="handleAuthenticated" />
 
   <div v-else class="st-root st-console min-h-screen">
     <!-- Desktop rail (floating, aligned with sub2api-web-simple-theme ConsoleShell) -->
@@ -508,10 +487,33 @@ onBeforeUnmount(() => {
           {{ item.label }}
         </button>
       </nav>
+
+      <div class="st-sidebar-foot">
+        <button
+          type="button"
+          class="st-side-status"
+          :title="backendPill.label + ' · 查看运行概览'"
+          @click="selectTab('overview')"
+        >
+          <span class="st-dot" :class="backendPill.dotClass" />
+          <span class="min-w-0 truncate">{{ backendPill.label }}</span>
+        </button>
+        <ThemeToggle variant="tabs" compact class="st-side-theme" />
+        <button
+          v-if="authRequired"
+          type="button"
+          class="st-side-logout"
+          title="退出登录"
+          @click="handleLogout"
+        >
+          <LogOut class="h-4 w-4 shrink-0" />
+          <span>退出登录</span>
+        </button>
+      </div>
     </aside>
 
     <div class="st-workspace">
-      <!-- Floating glass topbar: page title pill + utility pills -->
+      <!-- 内容区顶部栏：只保留页面标题 -->
       <header class="st-topbar" :class="{ 'st-topbar--scrolled': topScrolled }">
         <div ref="topbarInnerRef" class="st-topbar-inner">
           <div class="st-page-head">
@@ -532,38 +534,6 @@ onBeforeUnmount(() => {
               <component :is="currentNav.icon" class="h-4 w-4" />
             </span>
             <h1 class="st-page-title" :title="currentNav.title">{{ currentNav.title }}</h1>
-          </div>
-
-          <div class="st-top-actions">
-            <button
-              type="button"
-              class="st-top-pill"
-              :title="backendPill.label + ' · 查看运行概览'"
-              @click="selectTab('overview')"
-            >
-              <span class="st-dot" :class="backendPill.dotClass" />
-              <span class="hidden lg:inline">{{ backendPill.label }}</span>
-            </button>
-            <button
-              type="button"
-              class="st-top-icon st-top-theme"
-              :title="isDark ? '切换浅色' : '切换深色'"
-              :aria-label="isDark ? '切换浅色' : '切换深色'"
-              @click="applyTheme(!isDark)"
-            >
-              <Sun v-if="isDark" class="h-4 w-4" />
-              <Moon v-else class="h-4 w-4" />
-            </button>
-            <button
-              v-if="authRequired"
-              type="button"
-              class="st-top-icon"
-              title="退出登录"
-              aria-label="退出登录"
-              @click="handleLogout"
-            >
-              <LogOut class="h-4 w-4" />
-            </button>
           </div>
 
           <Transition name="st-mob-drawer">
@@ -594,27 +564,29 @@ onBeforeUnmount(() => {
               <div class="st-mob-drawer-prefs">
                 <div class="st-mob-drawer-row">
                   <span class="st-mob-drawer-row-label">主题</span>
-                  <div class="st-mob-drawer-theme" role="group" aria-label="主题切换">
-                    <button
-                      type="button"
-                      class="st-mob-drawer-theme-btn"
-                      :class="{ 'st-mob-drawer-theme-btn--on': !isDark }"
-                      @click="applyTheme(false)"
-                    >
-                      <Sun class="h-3.5 w-3.5" />
-                      浅色
-                    </button>
-                    <button
-                      type="button"
-                      class="st-mob-drawer-theme-btn"
-                      :class="{ 'st-mob-drawer-theme-btn--on': isDark }"
-                      @click="applyTheme(true)"
-                    >
-                      <Moon class="h-3.5 w-3.5" />
-                      深色
-                    </button>
-                  </div>
+                  <ThemeToggle variant="tabs" class="st-mob-drawer-theme" />
                 </div>
+                <div class="st-mob-drawer-row">
+                  <span class="st-mob-drawer-row-label">后端状态</span>
+                  <button
+                    type="button"
+                    class="st-mob-drawer-status"
+                    :title="backendPill.label + ' · 查看运行概览'"
+                    @click="selectTab('overview')"
+                  >
+                    <span class="st-dot" :class="backendPill.dotClass" />
+                    <span class="truncate">{{ backendPill.label }}</span>
+                  </button>
+                </div>
+                <button
+                  v-if="authRequired"
+                  type="button"
+                  class="st-mob-drawer-logout"
+                  @click="handleLogout"
+                >
+                  <LogOut class="h-4 w-4 shrink-0" />
+                  <span>退出登录</span>
+                </button>
               </div>
             </div>
           </Transition>
