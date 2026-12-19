@@ -391,6 +391,10 @@ onBeforeUnmount(() => {
             <Download class="h-3.5 w-3.5" />
             导出 CSV
           </button>
+          <button type="button" class="st-btn st-btn--quiet st-btn--sm px-2.5 sm:px-3" @click="downloadExport('json')">
+            <Download class="h-3.5 w-3.5" />
+            导出 JSON
+          </button>
           <button type="button" class="st-btn st-btn--danger-quiet st-btn--sm px-2.5 sm:px-3" @click="requestClearLogs">
             <Trash2 class="h-3.5 w-3.5" />
             清空

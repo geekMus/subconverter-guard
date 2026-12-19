@@ -699,7 +699,8 @@ onMounted(() => {
                 <code class="st-code">ALERT_WEBHOOK_TYPE</code> 可选
                 <code class="st-code">generic</code> / <code class="st-code">feishu</code> /
                 <code class="st-code">wecom</code> / <code class="st-code">telegram</code>，
-                Telegram 另需 <code class="st-code">ALERT_TELEGRAM_CHAT_ID</code>；同一事件 300 秒内不重复发送。
+                Telegram 另需 <code class="st-code">ALERT_TELEGRAM_CHAT_ID</code>；同一事件在
+                <code class="st-code">ALERT_COOLDOWN_SEC</code>（默认 300 秒）内不重复发送。
               </p>
             </div>
           </div>

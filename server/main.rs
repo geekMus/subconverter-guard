@@ -25,8 +25,8 @@ use crate::config::ServerConfig;
 #[tokio::main]
 async fn main() {
     let config = ServerConfig::from_env();
-    let public_addr = format!("{}:{}", config.host, config.port);
-    let admin_addr = format!("{}:{}", config.admin_host, config.admin_port);
+    let public_addr = socket_addr(&config.host, config.port);
+    let admin_addr = socket_addr(&config.admin_host, config.admin_port);
     let upstream_url = config.upstream_url.clone();
     let dev_frontend_url = config.dev_frontend_url.clone();
     let admin_is_loopback = matches!(
@@ -92,7 +92,7 @@ async fn main() {
 
     let (shutdown_tx, shutdown_rx) = watch::channel(false);
     tokio::spawn(async move {
-        let _ = tokio::signal::ctrl_c().await;
+        shutdown_signal().await;
         println!("[subconverter-guard] shutting down...");
         let _ = shutdown_tx.send(true);
     });
@@ -117,6 +117,31 @@ async fn main() {
         eprintln!("[subconverter-guard] admin listener error: {err}");
         std::process::exit(1);
     }
+}
+
+/// Format an IPv4/IPv6 host and port for TcpListener::bind without double-bracketing. */
+fn socket_addr(host: &str, port: u16) -> String {
+    let host = host.trim();
+    if host.contains(':') && !host.starts_with('[') {
+        format!("[{host}]:{port}")
+    } else {
+        format!("{host}:{port}")
+    }
+}
+
+async fn shutdown_signal() {
+    #[cfg(unix)]
+    {
+        use tokio::signal::unix::{signal, SignalKind};
+        if let Ok(mut terminate) = signal(SignalKind::terminate()) {
+            tokio::select! {
+                _ = tokio::signal::ctrl_c() => {},
+                _ = terminate.recv() => {},
+            }
+            return;
+        }
+    }
+    let _ = tokio::signal::ctrl_c().await;
 }
 
 fn bind_error(kind: &str, addr: &str, env_hint: &str, err: &dyn std::fmt::Display) -> ! {
