@@ -6,6 +6,7 @@ import { api } from "../api";
 import { BLACKLIST_TYPE_META, formatExpiry, formatTime } from "../format";
 import ConfirmDialog from "./ui/ConfirmDialog.vue";
 import EmptyState from "./ui/EmptyState.vue";
+import UiSegmented from "./ui/UiSegmented.vue";
 import UiSwitch from "./ui/UiSwitch.vue";
 
 const emit = defineEmits<{
@@ -23,11 +24,11 @@ const deleting = ref(false);
 const FILTER_TABS: Array<{ key: string; label: string }> = [
   { key: "all", label: "全部" },
   { key: "ip", label: "IP" },
-  { key: "cidr", label: "CIDR" },
+  { key: "cidr", label: "IP 网段" },
   { key: "domain", label: "域名" },
-  { key: "url", label: "订阅 URL" },
+  { key: "url", label: "订阅地址" },
   { key: "sub_id", label: "订阅 ID" },
-  { key: "ua", label: "User-Agent" },
+  { key: "ua", label: "客户端标识（UA）" },
 ];
 
 const counts = computed<Record<string, number>>(() => {
@@ -42,12 +43,20 @@ const filteredRules = computed(() =>
   filterType.value === "all" ? rules.value : rules.value.filter((r) => r.type === filterType.value),
 );
 
+const filterTabOptions = computed(() =>
+  FILTER_TABS.map((tab) => ({
+    value: tab.key,
+    label: tab.label,
+    count: counts.value[tab.key] ?? 0,
+  })),
+);
+
 async function load() {
   loading.value = true;
   try {
     rules.value = await api.blacklist();
   } catch (err) {
-    emit("notify", `加载黑名单失败：${err instanceof Error ? err.message : "unknown"}`, "err");
+    emit("notify", `加载黑名单失败：${err instanceof Error ? err.message : "未知错误"}`, "err");
   } finally {
     loading.value = false;
   }
@@ -61,7 +70,7 @@ async function toggleRule(rule: BlacklistEntry) {
     emit("notify", updated.enabled ? "已启用规则" : "已暂停规则", "ok");
     emit("changed");
   } catch (err) {
-    emit("notify", `操作失败：${err instanceof Error ? err.message : "unknown"}`, "err");
+    emit("notify", `操作失败：${err instanceof Error ? err.message : "未知错误"}`, "err");
   }
 }
 
@@ -80,7 +89,7 @@ async function confirmRemove() {
     emit("notify", "规则已删除", "ok");
     emit("changed");
   } catch (err) {
-    emit("notify", `删除失败：${err instanceof Error ? err.message : "unknown"}`, "err");
+    emit("notify", `删除失败：${err instanceof Error ? err.message : "未知错误"}`, "err");
   } finally {
     deleting.value = false;
   }
@@ -98,54 +107,32 @@ onMounted(() => {
 </script>
 
 <template>
-  <div class="space-y-4">
-    <div class="flex flex-wrap items-end justify-between gap-3">
-      <div>
-        <p class="st-eyebrow">Blacklist</p>
-        <h2
-          class="mt-1.5 font-display text-[1.55rem] leading-tight font-semibold tracking-[-0.03em] text-ink"
-        >
-          黑名单管理
-        </h2>
-        <p class="mt-1 text-[0.82rem] text-ink-3">
-          支持封禁 IP、CIDR 网段、订阅域名、订阅 URL、订阅 ID 及 User-Agent
-        </p>
-      </div>
-      <div class="flex items-center gap-2">
-        <button
-          type="button"
-          class="st-btn st-btn--quiet st-btn--sm"
-          :disabled="loading"
-          @click="load"
-        >
-          <RefreshCw class="h-3.5 w-3.5" :class="{ 'animate-spin': loading }" />
-          刷新
-        </button>
-        <button
-          type="button"
-          class="st-btn st-btn--primary st-btn--sm"
-          @click="emit('openAdd', addType())"
-        >
-          <Plus class="h-3.5 w-3.5" />
-          添加规则
-        </button>
-      </div>
-    </div>
-
-    <!-- Type filter -->
-    <div class="overflow-x-auto pb-1">
-      <div class="st-seg w-max">
-        <button
-          v-for="tab in FILTER_TABS"
-          :key="tab.key"
-          type="button"
-          class="st-seg__item"
-          :class="{ 'st-seg__item--active': filterType === tab.key }"
-          @click="filterType = tab.key"
-        >
-          {{ tab.label }}
-          <span class="st-seg__count">{{ counts[tab.key] ?? 0 }}</span>
-        </button>
+  <div class="st-page">
+    <!-- Toolbar: type filter + actions -->
+    <div class="st-card st-toolbar-card">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="min-w-0 overflow-x-auto">
+          <UiSegmented v-model="filterType" :options="filterTabOptions" aria-label="黑名单类型筛选" />
+        </div>
+        <div class="flex shrink-0 items-center gap-2">
+          <button
+            type="button"
+            class="st-btn st-btn--quiet st-btn--sm"
+            :disabled="loading"
+            @click="load"
+          >
+            <RefreshCw class="h-3.5 w-3.5" :class="{ 'animate-spin': loading }" />
+            刷新
+          </button>
+          <button
+            type="button"
+            class="st-btn st-btn--primary st-btn--sm"
+            @click="emit('openAdd', addType())"
+          >
+            <Plus class="h-3.5 w-3.5" />
+            添加规则
+          </button>
+        </div>
       </div>
     </div>
 
@@ -157,7 +144,7 @@ onMounted(() => {
             <tr>
               <th>规则</th>
               <th class="hidden lg:table-cell">备注</th>
-              <th class="hidden md:table-cell">命中</th>
+              <th class="hidden md:table-cell">拦截次数</th>
               <th class="hidden xl:table-cell">有效期</th>
               <th>状态</th>
               <th class="text-right">操作</th>
@@ -179,7 +166,7 @@ onMounted(() => {
               </td>
               <td class="hidden whitespace-nowrap md:table-cell">
                 <div class="mono text-ink">{{ rule.hitCount }}</div>
-                <div v-if="rule.lastHitAt" class="text-[10px] text-ink-3">
+                <div v-if="rule.lastHitAt" class="text-[10px] text-ink-3" title="最近一次拦截时间">
                   {{ formatTime(rule.lastHitAt) }}
                 </div>
               </td>
@@ -216,7 +203,7 @@ onMounted(() => {
                 <EmptyState
                   :icon="ShieldBan"
                   title="当前分类暂无黑名单规则"
-                  description="添加一条拦截规则后，命中请求会立即被网关以 403 拒绝"
+                  description="添加规则后，匹配到的请求会立即被拦截并返回 403"
                 >
                   <template #action>
                     <button

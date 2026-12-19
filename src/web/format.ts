@@ -4,32 +4,32 @@ export const BLACKLIST_TYPE_META: Record<BlacklistType, { label: string; placeho
   ip: {
     label: "IP",
     placeholder: "例如 1.2.3.4",
-    hint: "精确匹配单个 IPv4 或 IPv6 地址",
+    hint: "只拦截这一个 IP 地址（支持 IPv4 / IPv6）",
   },
   cidr: {
-    label: "CIDR 网段",
+    label: "IP 网段",
     placeholder: "例如 203.0.113.0/24",
-    hint: "匹配整个 IPv4 / IPv6 子网段",
+    hint: "匹配整个网段内的所有 IP，例如 203.0.113.0/24",
   },
   domain: {
     label: "域名",
     placeholder: "例如 bad-provider.com",
-    hint: "匹配订阅源或远程配置域名及其子域名",
+    hint: "匹配订阅地址或远程配置的域名，以及它的子域名",
   },
   url: {
-    label: "订阅 URL",
+    label: "订阅地址",
     placeholder: "例如 example.com/api/v1/subscribe?token=abc",
-    hint: "子串匹配完整订阅地址或远程配置地址",
+    hint: "订阅地址或远程配置地址中包含这段内容时就会拦截",
   },
   sub_id: {
     label: "订阅 ID",
     placeholder: "例如 abc123token",
-    hint: "精确匹配提取出的订阅 ID / Token",
+    hint: "只拦截识别出的这个订阅 ID",
   },
   ua: {
-    label: "User-Agent",
+    label: "客户端标识（UA）",
     placeholder: "例如 python-requests",
-    hint: "不区分大小写子串匹配客户端 UA",
+    hint: "匹配请求里的客户端标识（不区分大小写）",
   },
 };
 
@@ -47,7 +47,7 @@ export const ACTION_META: Record<RequestAction, { label: string; className: stri
     className: "st-pill--warn",
   },
   error: {
-    label: "上游异常",
+    label: "后端异常",
     className: "st-pill--error",
   },
 };

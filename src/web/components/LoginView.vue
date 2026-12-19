@@ -1,16 +1,20 @@
 <script setup lang="ts">
 import { Eye, EyeOff, Lock, Moon, ShieldCheck, Sun } from "lucide-vue-next";
-import { ref } from "vue";
+import { computed, ref } from "vue";
 import { api, ApiError } from "../api";
+import { formatVersionLabel, PROJECT_LINKS } from "../project";
 
-defineProps<{
+const props = defineProps<{
   isDark: boolean;
+  version?: string;
 }>();
 
 const emit = defineEmits<{
-  authenticated: [];
+  authenticated: [version: string];
   toggleTheme: [];
 }>();
+
+const versionLabel = computed(() => formatVersionLabel(props.version));
 
 const token = ref("");
 const showToken = ref(false);
@@ -25,8 +29,8 @@ async function submit() {
   loading.value = true;
   error.value = "";
   try {
-    await api.login(token.value.trim());
-    emit("authenticated");
+    const state = await api.login(token.value.trim());
+    emit("authenticated", state.version ?? "");
   } catch (err) {
     error.value = err instanceof ApiError ? err.message : "登录失败，请重试";
   } finally {
@@ -37,7 +41,17 @@ async function submit() {
 
 <template>
   <div class="st-root flex min-h-screen flex-col px-4 py-5 sm:px-6">
-    <div class="relative z-10 flex items-center justify-end">
+    <header class="relative z-10 mx-auto flex w-full max-w-6xl items-center justify-between gap-3">
+      <div class="flex items-center gap-2.5">
+        <div
+          class="flex h-8 w-8 items-center justify-center rounded-[11px] bg-brand text-brand-ink shadow-st-1"
+        >
+          <ShieldCheck class="h-[18px] w-[18px]" />
+        </div>
+        <span class="font-display text-[0.95rem] font-semibold tracking-[-0.02em] text-ink">
+          Subconverter Guard
+        </span>
+      </div>
       <button
         type="button"
         class="st-icon-btn"
@@ -48,26 +62,14 @@ async function submit() {
         <Sun v-if="isDark" class="h-4 w-4" />
         <Moon v-else class="h-4 w-4" />
       </button>
-    </div>
+    </header>
 
-    <div class="relative z-10 flex flex-1 items-center justify-center pb-14">
-      <div class="w-full max-w-[400px]">
-        <div class="mb-7 flex flex-col items-center text-center">
-          <div
-            class="flex h-14 w-14 items-center justify-center rounded-[18px] bg-brand text-brand-ink shadow-st-2"
-          >
-            <ShieldCheck class="h-7 w-7" />
-          </div>
-          <p class="st-eyebrow mt-5">Monitoring Gateway</p>
-          <h1
-            class="mt-2 font-display text-[1.9rem] leading-tight font-semibold tracking-[-0.04em] text-ink"
-          >
-            Subconverter Guard
+    <main class="relative z-10 flex flex-1 items-center justify-center py-10">
+      <div class="w-full max-w-sm">
+        <div class="st-card p-6 shadow-st-3 sm:p-7">
+          <h1 class="mb-5 font-display text-[1.15rem] font-semibold tracking-[-0.02em] text-ink">
+            登录管理后台
           </h1>
-          <p class="mt-2 text-[0.82rem] text-ink-3">订阅转换监控网关与黑名单管理后台</p>
-        </div>
-
-        <div class="st-card p-7 shadow-st-3 sm:p-8">
           <form class="space-y-4" @submit.prevent="submit">
             <div>
               <label for="admin-token" class="st-label">管理密码</label>
@@ -109,22 +111,29 @@ async function submit() {
               class="st-btn st-btn--primary h-11 w-full text-[0.9rem]"
               :disabled="loading"
             >
-              {{ loading ? "验证中..." : "进入后台" }}
+              {{ loading ? "登录中..." : "登录" }}
             </button>
           </form>
-
-          <div class="mt-6 flex items-center gap-2 border-t border-line pt-4 text-[11px] text-ink-3">
-            <span class="st-dot bg-ok" />
-            仅授权管理员可访问 · 会话通过 HttpOnly Cookie 保持
-          </div>
         </div>
 
-        <p
-          class="mt-6 text-center font-mono text-[10px] tracking-[0.16em] text-ink-3 uppercase"
-        >
-          Single binary · Rust · SQLite
-        </p>
+        <footer class="mt-5 flex flex-col items-center gap-2 text-[11px] text-ink-3">
+          <nav class="flex flex-wrap items-center justify-center gap-x-2.5 gap-y-1" aria-label="项目链接">
+            <template v-for="(link, index) in PROJECT_LINKS" :key="link.key">
+              <span v-if="index > 0" aria-hidden="true">·</span>
+              <a
+                class="st-login-link"
+                :href="link.href"
+                target="_blank"
+                rel="noopener noreferrer"
+                :title="link.href"
+              >
+                {{ link.label }}
+              </a>
+            </template>
+          </nav>
+          <p class="font-mono text-[10px] tracking-[0.08em]">{{ versionLabel }}</p>
+        </footer>
       </div>
-    </div>
+    </main>
   </div>
 </template>

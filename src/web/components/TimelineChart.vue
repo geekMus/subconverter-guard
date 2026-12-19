@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { TimeBucket } from "@shared/types";
-import { computed, onBeforeUnmount, onMounted, ref } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 
 const props = defineProps<{
   data: TimeBucket[];
@@ -86,10 +86,56 @@ function errorY(bucket: TimeBucket): number {
 const activeBucket = computed(() =>
   hovered.value !== null ? (props.data[hovered.value] ?? null) : null,
 );
+
+const pointer = reactive({ x: 0, y: 0 });
+const tooltipRef = ref<HTMLElement | null>(null);
+const tooltipSize = reactive({ w: 176, h: 108 });
+
+function trackPointer(event: MouseEvent) {
+  const el = wrapRef.value;
+  if (!el) return;
+  const rect = el.getBoundingClientRect();
+  pointer.x = event.clientX - rect.left;
+  pointer.y = event.clientY - rect.top;
+}
+
+watch(activeBucket, async (bucket) => {
+  if (!bucket) return;
+  await nextTick();
+  const el = tooltipRef.value;
+  if (el) {
+    tooltipSize.w = el.offsetWidth;
+    tooltipSize.h = el.offsetHeight;
+  }
+});
+
+const tooltipStyle = computed(() => {
+  if (!activeBucket.value) return {};
+  const gap = 14;
+  const edge = 4;
+  const maxW = Math.max(0, width.value);
+  const maxH = height;
+  let left = pointer.x + gap;
+  if (left + tooltipSize.w > maxW - edge) {
+    left = pointer.x - tooltipSize.w - gap;
+  }
+  left = Math.max(edge, Math.min(left, maxW - tooltipSize.w - edge));
+  let top = pointer.y - tooltipSize.h - gap;
+  if (top < edge) {
+    top = pointer.y + gap;
+  }
+  top = Math.max(edge, Math.min(top, maxH - tooltipSize.h - edge));
+  return { left: `${Math.round(left)}px`, top: `${Math.round(top)}px` };
+});
 </script>
 
 <template>
-  <div ref="wrapRef" class="relative w-full">
+  <div
+    ref="wrapRef"
+    class="relative w-full"
+    @mousemove="trackPointer"
+    @mouseleave="hovered = null"
+  >
     <svg
       v-if="data.length > 0"
       :viewBox="`0 0 ${width} ${height}`"
@@ -164,7 +210,7 @@ const activeBucket = computed(() =>
           @mouseleave="hovered = null"
         />
 
-        <!-- 上游异常 -->
+        <!-- 后端异常 -->
         <rect
           v-if="segments(bucket).errors > 0"
           :x="barX(idx)"
@@ -200,7 +246,9 @@ const activeBucket = computed(() =>
     <!-- Tooltip -->
     <div
       v-if="activeBucket"
-      class="st-card pointer-events-none absolute top-2 right-2 z-10 min-w-[164px] px-3.5 py-3 text-xs shadow-st-2"
+      ref="tooltipRef"
+      class="st-card pointer-events-none absolute z-10 min-w-[164px] px-3.5 py-3 text-xs shadow-st-2"
+      :style="tooltipStyle"
     >
       <div class="font-mono text-[11px] font-medium text-ink">{{ activeBucket.label }}</div>
       <div class="mt-2 space-y-1.5">

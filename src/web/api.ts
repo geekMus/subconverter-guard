@@ -1,13 +1,25 @@
 import type {
   AuthState,
   BackendAction,
+  BackendActionAllResult,
+  BackendActionOneResult,
+  BackendListResponse,
   BackendStatus,
+  BackendUpsert,
+  BackupInfo,
   BlacklistEntry,
   BlacklistInput,
+  CacheStats,
+  ConvertTestBody,
+  ConvertTestResponse,
   DashboardStats,
+  AuditLogRecord,
+  LogStorageStats,
   PaginatedResponse,
   RequestLogRecord,
+  RoutingSettings,
   RuntimeSettings,
+  SubscriptionInsight,
 } from "@shared/types";
 
 export class ApiError extends Error {
@@ -30,12 +42,15 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   });
 
   if (!res.ok) {
-    let message = `HTTP ${res.status}`;
+    let message = `请求失败（状态码 ${res.status}）`;
     try {
       const data = (await res.json()) as { error?: string };
       if (data.error) message = data.error;
     } catch {
       // fallback to status code
+    }
+    if (res.status === 401 && path !== "/api/admin/login" && typeof window !== "undefined") {
+      window.dispatchEvent(new Event("sg-auth-expired"));
     }
     throw new ApiError(res.status, message);
   }
@@ -68,10 +83,10 @@ function buildLogQuery(params: LogQueryParams): string {
 
 export const api = {
   me: () => request<AuthState>("/api/admin/me"),
-  login: (token: string) =>
+  login: (password: string) =>
     request<AuthState>("/api/admin/login", {
       method: "POST",
-      body: JSON.stringify({ token }),
+      body: JSON.stringify({ password }),
     }),
   logout: () =>
     request<{ ok: boolean }>("/api/admin/logout", {
@@ -82,6 +97,7 @@ export const api = {
 
   logs: (params: LogQueryParams) =>
     request<PaginatedResponse<RequestLogRecord>>(`/api/admin/logs${buildLogQuery(params)}`),
+  logStorage: () => request<LogStorageStats>("/api/admin/logs/storage"),
   exportLogsUrl: (params: LogQueryParams, format: "csv" | "json") => {
     const search = new URLSearchParams();
     for (const [k, v] of Object.entries(params)) {
@@ -127,10 +143,85 @@ export const api = {
       body: JSON.stringify(settings),
     }),
 
+  // Legacy single-backend endpoints (kept for backwards compatibility).
   backendStatus: () => request<BackendStatus>("/api/admin/backend/status"),
   backendAction: (action: BackendAction) =>
     request<{ ok: boolean; status: number; body: string }>("/api/admin/backend/action", {
       method: "POST",
       body: JSON.stringify({ action }),
+    }),
+
+  // Multi-backend pool management.
+  backends: () => request<BackendListResponse>("/api/admin/backends"),
+  createBackend: (input: BackendUpsert) =>
+    request<{ ok: boolean; backend: import("@shared/types").BackendView }>("/api/admin/backends", {
+      method: "POST",
+      body: JSON.stringify(input),
+    }),
+  updateBackend: (id: number, patch: BackendUpsert) =>
+    request<{ ok: boolean; backend: import("@shared/types").BackendView }>(`/api/admin/backends/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify(patch),
+    }),
+  deleteBackend: (id: number) =>
+    request<{ ok: boolean }>(`/api/admin/backends/${id}`, { method: "DELETE" }),
+  probeBackend: (id: number) =>
+    request<{
+      ok: boolean;
+      version?: string;
+      latencyMs?: number;
+      error?: string;
+      backend?: import("@shared/types").BackendView;
+    }>(`/api/admin/backends/${id}/probe`, { method: "POST" }),
+  backendActionOne: (id: number, action: BackendAction) =>
+    request<BackendActionOneResult>(`/api/admin/backends/${id}/action`, {
+      method: "POST",
+      body: JSON.stringify({ action }),
+    }),
+  backendActionAll: (action: BackendAction) =>
+    request<{ ok: boolean; results: BackendActionAllResult[] }>("/api/admin/backends/action", {
+      method: "POST",
+      body: JSON.stringify({ action }),
+    }),
+
+  getRouting: () => request<RoutingSettings>("/api/admin/routing"),
+  saveRouting: (routing: RoutingSettings) =>
+    request<RoutingSettings>("/api/admin/routing", {
+      method: "PUT",
+      body: JSON.stringify(routing),
+    }),
+
+  getCache: () => request<CacheStats>("/api/admin/cache"),
+  purgeCache: () => request<{ ok: boolean; purged: number }>("/api/admin/cache", { method: "DELETE" }),
+
+  audit: (page = 1, pageSize = 20) =>
+    request<PaginatedResponse<AuditLogRecord>>(`/api/admin/audit?page=${page}&pageSize=${pageSize}`),
+
+  subscriptions: (hours = 24 * 30, limit = 100) =>
+    request<SubscriptionInsight[]>(`/api/admin/subscriptions?hours=${hours}&limit=${limit}`),
+
+  convertTest: (body: ConvertTestBody) =>
+    request<ConvertTestResponse>("/api/admin/convert-test", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+
+  exportConfig: (includeSecrets = false) =>
+    request<Record<string, unknown>>(
+      `/api/admin/config/export${includeSecrets ? "?includeSecrets=true" : ""}`,
+    ),
+  importConfig: (config: unknown) =>
+    request<{ ok: boolean; importedBackends: number }>("/api/admin/config/import", {
+      method: "POST",
+      body: JSON.stringify(config),
+    }),
+
+  backups: () => request<BackupInfo[]>("/api/admin/backups"),
+  createBackup: () =>
+    request<{ ok: boolean; backup: BackupInfo }>("/api/admin/backups", { method: "POST" }),
+
+  testAlert: () =>
+    request<{ ok: boolean; status?: number; body?: string; error?: string }>("/api/admin/alerts/test", {
+      method: "POST",
     }),
 };

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { BlacklistType, RequestLogRecord } from "@shared/types";
+import type { BlacklistType, LogStorageStats, RequestLogRecord } from "@shared/types";
 import {
   ChevronLeft,
   ChevronRight,
@@ -48,15 +48,16 @@ const filters = reactive({
 });
 
 const actionOptions = [
-  { value: "", label: "全部动作" },
+  { value: "", label: "全部结果" },
   { value: "allow", label: "放行" },
   { value: "block", label: "黑名单拦截" },
   { value: "ratelimit", label: "频率限制" },
-  { value: "error", label: "上游异常" },
+  { value: "error", label: "后端异常" },
 ];
 
 const items = ref<RequestLogRecord[]>([]);
 const total = ref(0);
+const storage = ref<LogStorageStats | null>(null);
 const page = ref(1);
 const pageSize = 30;
 const loading = ref(false);
@@ -70,6 +71,33 @@ let eventSource: EventSource | null = null;
 
 const totalPages = computed(() => Math.max(1, Math.ceil(total.value / pageSize)));
 
+function outcomeLabel(outcome: string): string {
+  const map: Record<string, string> = {
+    success: "成功",
+    client_error: "请求有误",
+    http_5xx: "后端异常",
+    rate_limited: "后端请求过多",
+    timeout: "超时",
+    connect_error: "连接失败",
+    body_error: "返回内容读取失败",
+  };
+  return map[outcome] ?? outcome;
+}
+
+function outcomeTone(outcome: string): string {
+  if (outcome === "success") return "st-pill--ok";
+  if (outcome === "client_error") return "";
+  if (outcome === "rate_limited") return "st-pill--warn";
+  return "st-pill--danger";
+}
+
+function cacheMeta(status: string | null): { label: string; className: string } | null {
+  if (status === "hit") return { label: "使用缓存", className: "st-pill--ok" };
+  if (status === "coalesced") return { label: "同时请求合并", className: "st-pill--accent" };
+  if (status === "stale") return { label: "使用过期缓存", className: "st-pill--warn" };
+  return null;
+}
+
 const extraFilterCount = computed(
   () =>
     [filters.ip, filters.subId, filters.domain, filters.target].filter((v) => v.trim() !== "").length,
@@ -81,9 +109,23 @@ const liveDotClass = computed(() => {
 });
 
 const liveLabel = computed(() => {
-  if (!liveEnabled.value) return "实时推送已暂停";
-  return sseConnected.value ? "实时推送中" : "连接中...";
+  if (!liveEnabled.value) return "已暂停实时更新";
+  return sseConnected.value ? "实时更新中" : "连接中...";
 });
+
+function formatInterval(sec: number): string {
+  if (sec >= 3600 && sec % 3600 === 0) return `${sec / 3600} 小时`;
+  if (sec >= 60) return `${Math.round(sec / 60)} 分钟`;
+  return `${sec} 秒`;
+}
+
+async function loadStorage() {
+  try {
+    storage.value = await api.logStorage();
+  } catch {
+    // storage card is non-critical
+  }
+}
 
 async function fetchLogs(targetPage = page.value) {
   loading.value = true;
@@ -102,7 +144,7 @@ async function fetchLogs(targetPage = page.value) {
     items.value = res.items;
     total.value = res.total;
   } catch (err) {
-    emit("notify", `加载日志失败：${err instanceof Error ? err.message : "unknown"}`, "err");
+    emit("notify", `加载日志失败：${err instanceof Error ? err.message : "未知错误"}`, "err");
   } finally {
     loading.value = false;
   }
@@ -154,6 +196,14 @@ function connectSse() {
   eventSource.addEventListener("log", (ev) => {
     try {
       const log = JSON.parse((ev as MessageEvent<string>).data) as RequestLogRecord;
+      if (storage.value) {
+        storage.value.totalLogs += 1;
+        storage.value.newestTs = log.ts;
+        if (storage.value.oldestTs === null) storage.value.oldestTs = log.ts;
+        if (storage.value.maxRows > 0) {
+          storage.value.overLimitLogs = Math.max(0, storage.value.totalLogs - storage.value.maxRows);
+        }
+      }
       if (page.value === 1 && matchesCurrentFilter(log)) {
         items.value = [log, ...items.value].slice(0, pageSize);
         total.value += 1;
@@ -214,8 +264,9 @@ async function confirmClearLogs() {
     selected.value = null;
     confirmClearOpen.value = false;
     fetchLogs(1);
+    loadStorage();
   } catch (err) {
-    emit("notify", `清空失败：${err instanceof Error ? err.message : "unknown"}`, "err");
+    emit("notify", `清空失败：${err instanceof Error ? err.message : "未知错误"}`, "err");
   } finally {
     clearing.value = false;
   }
@@ -240,6 +291,7 @@ onMounted(() => {
   if (!props.presetFilter) {
     fetchLogs(1);
   }
+  loadStorage();
   connectSse();
 });
 
@@ -249,53 +301,9 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="space-y-4">
-    <!-- Header -->
-    <div class="flex flex-wrap items-end justify-between gap-3">
-      <div>
-        <p class="st-eyebrow">Audit Logs</p>
-        <h2
-          class="mt-1.5 font-display text-[1.55rem] leading-tight font-semibold tracking-[-0.03em] text-ink"
-        >
-          请求审计日志
-        </h2>
-        <p class="mt-1 text-[0.82rem] text-ink-3">
-          查看请求 IP、订阅 ID、上游订阅地址及黑名单命中详情
-        </p>
-      </div>
-      <div class="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:flex-wrap sm:items-center">
-        <button
-          type="button"
-          class="st-btn st-btn--quiet st-btn--sm gap-1.5 px-2.5 sm:gap-2 sm:px-3"
-          :title="liveEnabled ? '点击暂停实时推送' : '点击恢复实时推送'"
-          @click="liveEnabled = !liveEnabled"
-        >
-          <span class="st-dot" :class="liveDotClass" />
-          <Radio v-if="liveEnabled && sseConnected" class="h-3.5 w-3.5 text-ok" />
-          {{ liveLabel }}
-        </button>
-        <button type="button" class="st-btn st-btn--quiet st-btn--sm px-2.5 sm:px-3" @click="downloadExport('csv')">
-          <Download class="h-3.5 w-3.5" />
-          导出 CSV
-        </button>
-        <button type="button" class="st-btn st-btn--danger-quiet st-btn--sm px-2.5 sm:px-3" @click="requestClearLogs">
-          <Trash2 class="h-3.5 w-3.5" />
-          清空
-        </button>
-        <button
-          type="button"
-          class="st-btn st-btn--quiet st-btn--sm px-2.5 sm:px-3"
-          :disabled="loading"
-          @click="fetchLogs(page)"
-        >
-          <RefreshCw class="h-3.5 w-3.5" :class="{ 'animate-spin': loading }" />
-          刷新
-        </button>
-      </div>
-    </div>
-
-    <!-- Filters -->
-    <form class="st-card p-3.5" @submit.prevent="fetchLogs(1)">
+  <div class="st-page">
+    <!-- Toolbar: filters + log actions -->
+    <form class="st-card st-toolbar-card" @submit.prevent="fetchLogs(1)">
       <div class="flex flex-wrap items-center gap-2">
         <div class="flex w-full items-center gap-2 sm:contents">
           <div class="relative min-w-0 flex-1 sm:min-w-[200px]">
@@ -305,7 +313,7 @@ onBeforeUnmount(() => {
             <input
               v-model="filters.q"
               type="text"
-              placeholder="搜索 IP / 订阅 URL / 订阅 ID / UA"
+              placeholder="搜索 IP、订阅地址或订阅 ID"
               class="field pl-9"
             />
           </div>
@@ -353,7 +361,7 @@ onBeforeUnmount(() => {
           <input
             v-model="filters.target"
             type="text"
-            placeholder="格式 target"
+            placeholder="转换格式"
             class="field mono w-[calc(50%-0.25rem)] sm:w-[112px]"
           />
         </div>
@@ -368,8 +376,71 @@ onBeforeUnmount(() => {
             </button>
           </div>
         </div>
+        <div class="flex w-full flex-wrap items-center gap-2 sm:ml-auto sm:w-auto">
+          <button
+            type="button"
+            class="st-btn st-btn--quiet st-btn--sm gap-1.5 px-2.5 sm:gap-2 sm:px-3"
+            :title="liveEnabled ? '点击暂停实时更新' : '点击恢复实时更新'"
+            @click="liveEnabled = !liveEnabled"
+          >
+            <span class="st-dot" :class="liveDotClass" />
+            <Radio v-if="liveEnabled && sseConnected" class="h-3.5 w-3.5 text-ok" />
+            {{ liveLabel }}
+          </button>
+          <button type="button" class="st-btn st-btn--quiet st-btn--sm px-2.5 sm:px-3" @click="downloadExport('csv')">
+            <Download class="h-3.5 w-3.5" />
+            导出 CSV
+          </button>
+          <button type="button" class="st-btn st-btn--danger-quiet st-btn--sm px-2.5 sm:px-3" @click="requestClearLogs">
+            <Trash2 class="h-3.5 w-3.5" />
+            清空
+          </button>
+          <button
+            type="button"
+            class="st-btn st-btn--quiet st-btn--sm px-2.5 sm:px-3"
+            :disabled="loading"
+            @click="fetchLogs(page)"
+          >
+            <RefreshCw class="h-3.5 w-3.5" :class="{ 'animate-spin': loading }" />
+            刷新
+          </button>
+        </div>
       </div>
     </form>
+
+    <!-- Log storage & retention summary -->
+    <div
+      v-if="storage"
+      class="st-card flex flex-wrap items-center gap-x-[18px] gap-y-1.5 px-3.5 py-2.5 text-[11.5px] text-ink-3"
+    >
+      <span>
+        日志总数
+        <strong class="mono font-semibold text-ink">{{ storage.totalLogs.toLocaleString() }}</strong> 条
+      </span>
+      <span>
+        最长保留
+        <strong class="mono font-semibold text-ink">{{ storage.retentionDays }}</strong> 天 · 最多
+        <strong class="mono font-semibold text-ink">{{ storage.maxRows.toLocaleString() }}</strong> 条
+      </span>
+      <span>每 {{ formatInterval(storage.cleanupIntervalSec) }} 自动清理</span>
+      <span>
+        最早
+        <span class="mono text-ink-2">{{ storage.oldestTs ? formatTime(storage.oldestTs) : "—" }}</span>
+      </span>
+      <span>
+        最新
+        <span class="mono text-ink-2">{{ storage.newestTs ? formatTime(storage.newestTs) : "—" }}</span>
+      </span>
+      <span>
+        占用空间 <span class="mono text-ink-2">{{ formatBytes(storage.databaseBytes) }}</span>
+      </span>
+      <span v-if="storage.expiredLogs > 0" class="font-medium text-warn">
+        过期待清理 {{ storage.expiredLogs.toLocaleString() }} 条
+      </span>
+      <span v-if="storage.overLimitLogs > 0" class="font-medium text-warn">
+        超出上限待清理 {{ storage.overLimitLogs.toLocaleString() }} 条
+      </span>
+    </div>
 
     <!-- Table -->
     <div class="st-card overflow-hidden">
@@ -382,7 +453,7 @@ onBeforeUnmount(() => {
               <th>状态</th>
               <th class="hidden xl:table-cell">订阅 ID</th>
               <th class="hidden md:table-cell">订阅地址 / 域名</th>
-              <th class="hidden xl:table-cell">格式</th>
+              <th class="hidden xl:table-cell">转换格式</th>
               <th class="hidden text-right xl:table-cell">耗时</th>
               <th class="text-right">操作</th>
             </tr>
@@ -420,10 +491,26 @@ onBeforeUnmount(() => {
               </td>
               <td class="mono font-medium whitespace-nowrap text-ink">{{ row.clientIp }}</td>
               <td class="whitespace-nowrap">
-                <span class="st-pill st-pill--dot" :class="ACTION_META[row.action].className">
-                  {{ ACTION_META[row.action].label }}
-                  <span class="mono hidden font-normal opacity-70 sm:inline">{{ row.statusCode }}</span>
-                </span>
+                <div class="flex flex-wrap items-center gap-1">
+                  <span class="st-pill st-pill--dot" :class="ACTION_META[row.action].className">
+                    {{ ACTION_META[row.action].label }}
+                    <span class="mono hidden font-normal opacity-70 sm:inline">{{ row.statusCode }}</span>
+                  </span>
+                  <span
+                    v-if="row.failover"
+                    class="st-pill st-pill--warn hidden px-1.5 text-[10px] sm:inline-flex"
+                    :title="`自动切换：共尝试了 ${row.attemptCount} 个后端节点`"
+                  >
+                    切换×{{ row.attemptCount }}
+                  </span>
+                  <span
+                    v-if="cacheMeta(row.cacheStatus)"
+                    class="st-pill hidden px-1.5 text-[10px] xl:inline-flex"
+                    :class="cacheMeta(row.cacheStatus)!.className"
+                  >
+                    {{ cacheMeta(row.cacheStatus)!.label }}
+                  </span>
+                </div>
               </td>
               <td class="hidden max-w-[160px] xl:table-cell">
                 <div v-if="row.subIds.length > 0" class="flex flex-wrap items-center gap-1">
@@ -478,7 +565,7 @@ onBeforeUnmount(() => {
                 <EmptyState
                   :icon="Inbox"
                   title="暂无匹配的请求日志"
-                  description="调整筛选条件，或等待新的订阅转换请求进入"
+                  description="调整筛选条件，或等待新请求"
                 />
               </td>
             </tr>
@@ -535,7 +622,17 @@ onBeforeUnmount(() => {
               耗时 <span class="mono text-ink">{{ selected.latencyMs }} ms</span>
             </span>
             <span class="st-pill">
-              响应 <span class="mono text-ink">{{ formatBytes(selected.responseBytes) }}</span>
+              返回大小 <span class="mono text-ink">{{ formatBytes(selected.responseBytes) }}</span>
+            </span>
+            <span v-if="selected.backendName" class="st-pill">
+              后端 <span class="text-ink">{{ selected.backendName }}</span>
+            </span>
+            <span
+              v-if="selected.cacheStatus && cacheMeta(selected.cacheStatus)"
+              class="st-pill"
+              :class="cacheMeta(selected.cacheStatus)!.className"
+            >
+              {{ cacheMeta(selected.cacheStatus)!.label }}
             </span>
             <button
               type="button"
@@ -549,12 +646,39 @@ onBeforeUnmount(() => {
             </button>
           </div>
 
+          <!-- Attempt chain -->
+          <section v-if="selected.attempts && selected.attempts.length > 0" class="space-y-2.5">
+            <p class="st-rule-title">尝试过程（共 {{ selected.attempts.length }} 次）</p>
+            <div class="space-y-1.5">
+              <div
+                v-for="(attempt, idx) in selected.attempts"
+                :key="idx"
+                class="flex flex-wrap items-center gap-2 rounded-field border border-line bg-soft px-3 py-2"
+              >
+                <span class="mono text-[10px] text-ink-3">#{{ idx + 1 }}</span>
+                <span class="font-medium text-ink">{{ attempt.backendName }}</span>
+                <span class="st-pill st-pill--dot" :class="outcomeTone(attempt.outcome)">
+                  {{ outcomeLabel(attempt.outcome) }}
+                </span>
+                <span v-if="attempt.status" class="mono text-ink-2">{{ attempt.status }}</span>
+                <span class="mono text-ink-3">{{ attempt.latencyMs }} ms</span>
+                <span
+                  v-if="attempt.error"
+                  class="min-w-0 flex-1 truncate text-[11px] text-danger"
+                  :title="attempt.error"
+                >
+                  {{ attempt.error }}
+                </span>
+              </div>
+            </div>
+          </section>
+
           <!-- Matched rule -->
           <div
             v-if="selected.matchedRuleValue"
             class="rounded-card border border-danger/25 bg-danger-soft p-4"
           >
-            <div class="font-medium text-danger">命中黑名单规则 #{{ selected.matchedRuleId }}</div>
+            <div class="font-medium text-danger">被黑名单规则 #{{ selected.matchedRuleId }} 拦截</div>
             <div class="st-code-block mt-2 !border-transparent !bg-transparent !px-0 !py-0 text-ink">
               [{{ selected.matchedRuleType }}] {{ selected.matchedRuleValue }}
             </div>
@@ -575,11 +699,11 @@ onBeforeUnmount(() => {
                 </dd>
               </div>
               <div class="flex items-start justify-between gap-4">
-                <dt class="shrink-0 text-ink-3">目标格式</dt>
+                <dt class="shrink-0 text-ink-3">转换格式</dt>
                 <dd class="mono text-ink">{{ selected.target || "—" }}</dd>
               </div>
               <div class="flex items-start justify-between gap-4">
-                <dt class="shrink-0 text-ink-3">User-Agent</dt>
+                <dt class="shrink-0 text-ink-3">客户端标识（User-Agent）</dt>
                 <dd class="mono min-w-0 text-right break-all text-ink">
                   {{ selected.userAgent || "—" }}
                 </dd>
@@ -621,12 +745,12 @@ onBeforeUnmount(() => {
                 </div>
               </div>
             </div>
-            <p v-else class="text-ink-3">未提取到订阅 ID（可在「设置」中调整提取参数或正则）</p>
+            <p v-else class="text-ink-3">没有识别到订阅 ID（可在「设置」中调整识别规则）</p>
           </section>
 
           <!-- Sub URLs -->
           <section class="space-y-2.5">
-            <p class="st-rule-title">上游订阅地址（{{ selected.subUrls.length }}）</p>
+            <p class="st-rule-title">订阅地址（{{ selected.subUrls.length }}）</p>
             <div v-if="selected.subUrls.length > 0" class="space-y-2">
               <div
                 v-for="u in selected.subUrls"
@@ -640,7 +764,7 @@ onBeforeUnmount(() => {
                     class="st-btn st-btn--ghost st-btn--sm h-7 px-2 text-[0.72rem]"
                     @click="copyText(u)"
                   >
-                    <Copy class="h-3 w-3" /> 复制 URL
+                    <Copy class="h-3 w-3" /> 复制地址
                   </button>
                   <button
                     type="button"
@@ -649,12 +773,12 @@ onBeforeUnmount(() => {
                       emit('quickBan', { type: 'url', pattern: u, reason: `来自日志 #${selected.id}` })
                     "
                   >
-                    <ShieldBan class="h-3 w-3" /> 拉黑该 URL
+                    <ShieldBan class="h-3 w-3" /> 拉黑该地址
                   </button>
                 </div>
               </div>
             </div>
-            <p v-else class="text-ink-3">无订阅 URL 参数</p>
+            <p v-else class="text-ink-3">没有订阅地址参数</p>
           </section>
 
           <!-- Domains -->
@@ -679,13 +803,13 @@ onBeforeUnmount(() => {
 
           <!-- Remote config -->
           <section v-if="selected.configUrl" class="space-y-2.5">
-            <p class="st-rule-title">远程配置（config）</p>
+            <p class="st-rule-title">远程配置地址</p>
             <div class="st-code-block bg-soft">{{ selected.configUrl }}</div>
           </section>
 
           <!-- Subscription userinfo -->
           <section v-if="selected.userinfo" class="space-y-2.5">
-            <p class="st-rule-title">上游流量信息（Subscription-Userinfo）</p>
+            <p class="st-rule-title">订阅流量信息</p>
             <div class="grid grid-cols-2 gap-3 rounded-card border border-line bg-soft p-4">
               <div>
                 <div class="text-[10.5px] text-ink-3">上传</div>

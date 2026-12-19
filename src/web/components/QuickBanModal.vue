@@ -79,7 +79,7 @@ function handleSubmit() {
   <UiDialog
     :open="open"
     title="添加黑名单规则"
-    description="保存后立即生效，无需重启服务"
+    description="保存后立即生效"
     size="md"
     @update:open="(value) => !value && emit('close')"
   >
@@ -99,7 +99,7 @@ function handleSubmit() {
       </div>
 
       <div>
-        <label class="st-label">匹配内容</label>
+        <label class="st-label">要拦截的内容</label>
         <input
           v-model="pattern"
           type="text"
@@ -110,7 +110,7 @@ function handleSubmit() {
       </div>
 
       <div>
-        <label class="st-label">封禁时长</label>
+        <label class="st-label">拉黑时长</label>
         <div class="grid grid-cols-3 gap-1.5 sm:grid-cols-5">
           <button
             v-for="opt in DURATION_OPTIONS"
@@ -130,7 +130,7 @@ function handleSubmit() {
       </div>
 
       <div>
-        <label class="st-label">封禁备注（可选）</label>
+        <label class="st-label">备注（可选）</label>
         <input
           v-model="reason"
           type="text"

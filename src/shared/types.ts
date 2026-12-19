@@ -35,6 +35,21 @@ export interface RequestLogRecord {
   matchedRuleValue: string | null;
   errorMessage: string | null;
   userinfo: SubscriptionUserInfo | null;
+  backendId: number | null;
+  backendName: string | null;
+  attemptCount: number;
+  failover: boolean;
+  attempts: AttemptRecord[];
+  cacheStatus: string | null;
+}
+
+export interface AttemptRecord {
+  backendId: number;
+  backendName: string;
+  status: number | null;
+  latencyMs: number;
+  outcome: string;
+  error: string | null;
 }
 
 export interface BlacklistEntry {
@@ -82,11 +97,25 @@ export interface DashboardStats {
   uniqueIps: number;
   activeBlacklistRules: number;
   avgLatencyMs: number;
+  failoverRequests: number;
+  cacheHits: number;
   timeline: TimeBucket[];
   topDomains: TopItem[];
   topSubIds: TopItem[];
   topIps: TopItem[];
   topTargets: TopItem[];
+}
+
+export interface LogStorageStats {
+  totalLogs: number;
+  oldestTs: number | null;
+  newestTs: number | null;
+  retentionDays: number;
+  maxRows: number;
+  cleanupIntervalSec: number;
+  expiredLogs: number;
+  overLimitLogs: number;
+  databaseBytes: number;
 }
 
 export interface RuntimeSettings {
@@ -97,8 +126,18 @@ export interface RuntimeSettings {
   autoBanThreshold: number;
   autoBanDurationMin: number;
   logRetentionDays: number;
+  logMaxRows: number;
   subIdParams: string[];
   subIdRegex: string;
+  subIdRateLimitEnabled: boolean;
+  subIdRateLimitMax: number;
+  subIdRateLimitWindowSec: number;
+  backupEnabled: boolean;
+  backupIntervalHours: number;
+  backupKeep: number;
+  versionProvider: string;
+  versionPrefix: string;
+  versionSuffix: string;
 }
 
 export interface BackendStatus {
@@ -122,4 +161,161 @@ export interface AuthState {
   authenticated: boolean;
   authRequired: boolean;
   expiresAt: number | null;
+  version?: string;
 }
+
+export interface BackendUpsert {
+  name?: string;
+  url?: string;
+  token?: string;
+  weight?: number;
+  enabled?: boolean;
+  drain?: boolean;
+  timeoutMs?: number;
+  tags?: string;
+}
+
+export interface BackendHourBucket {
+  ts: number;
+  requests: number;
+  failures: number;
+}
+
+export interface BackendView {
+  id: number;
+  name: string;
+  url: string;
+  hasToken: boolean;
+  weight: number;
+  enabled: boolean;
+  drain: boolean;
+  timeoutMs: number | null;
+  tags: string;
+  createdAt: number;
+  updatedAt: number;
+  online: boolean;
+  circuit: "closed" | "open" | "half_open";
+  version: string | null;
+  probeLatencyMs: number | null;
+  ewmaLatencyMs: number | null;
+  consecutiveFailures: number;
+  lastError: string | null;
+  checkedAt: number | null;
+  activeRequests: number;
+  requests: number;
+  successes: number;
+  failures: number;
+  failoversOut: number;
+  failoversIn: number;
+  hourly: BackendHourBucket[];
+}
+
+export interface PoolSummary {
+  total: number;
+  enabled: number;
+  healthy: number;
+  openCircuit: number;
+  draining: number;
+  activeRequests: number;
+  strategy: string;
+}
+
+export interface RoutingSettings {
+  strategy: "weighted_rr" | "least_latency" | "sticky";
+  maxAttempts: number;
+  attemptTimeoutMs: number;
+  totalTimeoutMs: number;
+  probeIntervalSec: number;
+  failureThreshold: number;
+  cooldownSec: number;
+  stickyKey: "sub_id" | "url" | "ip";
+  canaryBackendId: number | null;
+  canaryPercent: number;
+  cacheEnabled: boolean;
+  cacheTtlSec: number;
+  cacheMaxEntries: number;
+  cacheMaxBodyBytes: number;
+  cacheStaleIfError: boolean;
+}
+
+export interface BackendListResponse {
+  items: BackendView[];
+  summary: PoolSummary;
+  routing: RoutingSettings;
+}
+
+export interface CacheStats {
+  enabled: boolean;
+  entries: number;
+  maxEntries: number;
+  hits: number;
+  misses: number;
+  coalesced: number;
+  staleHits: number;
+  evictions: number;
+}
+
+export interface AuditLogRecord {
+  id: number;
+  ts: number;
+  actor: string;
+  ip: string;
+  action: string;
+  target: string;
+  detail: string;
+}
+
+export interface SubscriptionInsight {
+  subId: string;
+  requests: number;
+  firstSeen: number;
+  lastSeen: number;
+  upload: number | null;
+  download: number | null;
+  total: number | null;
+  expire: number | null;
+  domains: string[];
+}
+
+export interface ConvertTestBody {
+  url: string;
+  target?: string;
+  config?: string;
+  backendId?: number | null;
+}
+
+export interface ConvertTestResponse {
+  ok: boolean;
+  status: number;
+  latencyMs: number;
+  backendId: number | null;
+  backendName: string | null;
+  attempts: AttemptRecord[];
+  contentType: string | null;
+  bodyBytes: number;
+  preview: string;
+}
+
+export interface BackupInfo {
+  file: string;
+  sizeBytes: number;
+  createdAt: number;
+}
+
+export interface BackendActionAllResult {
+  backendId: number;
+  backendName: string;
+  url: string;
+  ok: boolean;
+  status: number;
+  body: string;
+}
+
+export interface BackendActionOneResult {
+  ok: boolean;
+  status: number;
+  body: string;
+  backendId: number;
+  backendName: string;
+}
+
