@@ -668,6 +668,8 @@ impl BackendPool {
             };
             rt.successes += 1;
             rt.consecutive_failures = 0;
+            rt.probe_failures = 0;
+            rt.last_error = None;
             rt.update_latency(latency_ms);
             let _ = now;
             let was_open = !matches!(rt.circuit, CircuitState::Closed);
@@ -702,6 +704,9 @@ impl BackendPool {
             rt.update_latency(latency_ms);
             let _ = now;
             rt.consecutive_failures = 0;
+            rt.probe_failures = 0;
+            rt.last_error = None;
+            rt.online = true;
             let was_open = !matches!(rt.circuit, CircuitState::Closed);
             if matches!(rt.circuit, CircuitState::HalfOpen) {
                 rt.circuit = CircuitState::Closed;
@@ -791,19 +796,29 @@ impl BackendPool {
             match result {
                 Ok((version, latency_ms)) => {
                     let was_online = rt.online;
+                    let was_open = !matches!(rt.circuit, CircuitState::Closed);
                     rt.online = true;
                     rt.version = Some(version);
                     rt.probe_latency_ms = Some(latency_ms);
                     rt.checked_at = Some(now);
                     rt.probe_failures = 0;
-                    if !was_online
+                    rt.consecutive_failures = 0;
+                    rt.last_error = None;
+                    // 探测确认后端可用时同步关闭熔断，避免界面长期停留在“正在尝试恢复”。
+                    rt.circuit = CircuitState::Closed;
+                    rt.half_open_probe = false;
+                    if (!was_online || was_open)
                         && let Some(b) = backend
                     {
                         events.push(AlertEvent {
                             key: format!("backend-probe-up-{}", b.id),
                             level: "info".into(),
-                            title: "subconverter 后端连接检测恢复".into(),
-                            message: format!("节点 {} ({}) 连接检测恢复正常", b.name, b.url),
+                            title: if was_open {
+                                "subconverter 后端已恢复".into()
+                            } else {
+                                "subconverter 后端连接检测恢复".into()
+                            },
+                            message: format!("节点 {} ({}) 连接检测恢复正常并重新加入调度", b.name, b.url),
                         });
                     }
                 }
@@ -814,13 +829,22 @@ impl BackendPool {
                     rt.last_error = Some(err.chars().take(300).collect());
                     rt.probe_failures += 1;
                     let mut just_opened = false;
-                    if matches!(rt.circuit, CircuitState::Closed)
-                        && rt.probe_failures >= routing.failure_threshold
-                    {
-                        rt.circuit = CircuitState::Open {
-                            until_ms: now + routing.cooldown_sec as i64 * 1000,
-                        };
-                        just_opened = true;
+                    let cooldown_ms = routing.cooldown_sec as i64 * 1000;
+                    match rt.circuit {
+                        CircuitState::Closed => {
+                            if rt.probe_failures >= routing.failure_threshold {
+                                rt.circuit = CircuitState::Open {
+                                    until_ms: now + cooldown_ms,
+                                };
+                                just_opened = true;
+                            }
+                        }
+                        CircuitState::Open { .. } | CircuitState::HalfOpen => {
+                            rt.circuit = CircuitState::Open {
+                                until_ms: now + cooldown_ms,
+                            };
+                            rt.half_open_probe = false;
+                        }
                     }
                     if let Some(b) = backend {
                         if was_online || just_opened {
@@ -1114,6 +1138,32 @@ mod tests {
         let snap = pool.snapshot();
         assert_eq!(snap.items[0].circuit, "closed");
         assert_eq!(snap.items[0].consecutive_failures, 0);
+        assert_eq!(snap.items[0].last_error, None);
+
+        // Successful health probes must also recover the circuit after request failures.
+        for _ in 0..2 {
+            let lease = pool.pick_next(&ctx, &[]).unwrap();
+            lease.finish_failure(5, "error sending request");
+        }
+        assert_eq!(pool.snapshot().items[0].circuit, "open");
+        assert!(pool.snapshot().items[0].last_error.is_some());
+        pool.record_probe(1, Ok(("subconverter v1.0".into(), 1)));
+        let snap = pool.snapshot();
+        assert_eq!(snap.items[0].online, true);
+        assert_eq!(snap.items[0].circuit, "closed");
+        assert_eq!(snap.items[0].version.as_deref(), Some("subconverter v1.0"));
+        assert_eq!(snap.items[0].last_error, None);
+        assert_eq!(snap.items[0].consecutive_failures, 0);
+
+        // Failed probes must not leave the circuit stuck in half_open forever.
+        for _ in 0..2 {
+            let lease = pool.pick_next(&ctx, &[]).unwrap();
+            lease.finish_failure(5, "error sending request");
+        }
+        pool.record_probe(1, Err("connection refused".into()));
+        let snap = pool.snapshot();
+        assert_eq!(snap.items[0].online, false);
+        assert_eq!(snap.items[0].circuit, "open");
     }
 
     #[test]
