@@ -1,21 +1,17 @@
 <script setup lang="ts">
 import type { AuthState } from "@shared/types";
 import { Eye, EyeOff, Lock, Moon, ShieldCheck, Sun } from "lucide-vue-next";
-import { computed, ref } from "vue";
+import { ref } from "vue";
 import { api, ApiError } from "../api";
-import { COPYRIGHT_YEAR, formatVersionLabel, PROJECT_LINKS } from "../project";
 
-const props = defineProps<{
+defineProps<{
   isDark: boolean;
-  version?: string;
 }>();
 
 const emit = defineEmits<{
   authenticated: [state: AuthState];
   toggleTheme: [];
 }>();
-
-const versionLabel = computed(() => formatVersionLabel(props.version));
 
 const token = ref("");
 const showToken = ref(false);
@@ -117,25 +113,6 @@ async function submit() {
           </form>
         </div>
 
-        <footer class="mt-5 flex flex-col items-center gap-2 text-[11px] text-ink-3">
-          <nav class="flex flex-wrap items-center justify-center gap-x-2.5 gap-y-1" aria-label="项目链接">
-            <template v-for="(link, index) in PROJECT_LINKS" :key="link.key">
-              <span v-if="index > 0" aria-hidden="true">·</span>
-              <a
-                class="st-login-link"
-                :href="link.href"
-                target="_blank"
-                rel="noopener noreferrer"
-                :title="link.href"
-              >
-                {{ link.label }}
-              </a>
-            </template>
-          </nav>
-          <p class="font-mono text-[10px] tracking-[0.08em]">
-            {{ versionLabel ? `${versionLabel} · ` : "" }}© {{ COPYRIGHT_YEAR }} geekMus
-          </p>
-        </footer>
       </div>
     </main>
   </div>
