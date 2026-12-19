@@ -5,27 +5,52 @@ use crate::models::RuntimeSettings;
 
 #[derive(Debug, Clone)]
 pub struct ServerConfig {
+    /// Public listener: exposes vanilla subconverter public endpoints (+ /version, /healthz).
     pub host: String,
     pub port: u16,
+    /// Internal admin listener: serves /admin UI, /api/admin APIs and /metrics.
+    pub admin_host: String,
+    pub admin_port: u16,
+    /// Admin console password (env: ADMIN_PASSWORD). Login is locked when unset.
+    pub admin_password: Option<String>,
+    /// Admin session lifetime in hours (env: SESSION_TTL_HOURS).
+    pub session_ttl_hours: u64,
     pub upstream_url: String,
     pub upstream_token: String,
     pub upstream_timeout_ms: u64,
-    pub admin_token: String,
-    pub admin_auth_required: bool,
-    pub session_ttl_hours: i64,
     pub db_path: String,
     pub trust_proxy: bool,
     pub trusted_proxies: Vec<String>,
     pub cleanup_interval_sec: u64,
     pub redirect_root_to_admin: bool,
-    /// Optional Vite dev server origin (e.g. http://127.0.0.1:5173).
-    /// When set, /admin requests are 302-redirected there instead of serving embedded assets.
+    /// Optional Vite dev server origin (e.g. http://127.0.0.1:27102).
+    /// When set, /admin requests on the admin listener are 307-redirected there.
     pub dev_frontend_url: Option<String>,
+    pub secret_key: Option<String>,
+    pub alert_webhook_url: Option<String>,
+    pub alert_webhook_type: String,
+    pub alert_telegram_chat_id: Option<String>,
+    pub alert_cooldown_sec: u64,
+    pub backup_dir: String,
     pub default_settings: RuntimeSettings,
 }
 
 fn env_var(key: &str) -> Option<String> {
     env::var(key).ok().map(|s| s.trim().to_string()).filter(|s| !s.is_empty())
+}
+
+/// Debug/dev builds fall back to the well-known password `pw` when ADMIN_PASSWORD
+/// is unset. Release builds (Docker/production) never use this fallback.
+fn dev_default_admin_password() -> Option<String> {
+    if cfg!(debug_assertions) {
+        Some("pw".to_string())
+    } else {
+        None
+    }
+}
+
+fn admin_password_from_env() -> Option<String> {
+    env_var("ADMIN_PASSWORD").or_else(dev_default_admin_password)
 }
 
 fn parse_bool(key: &str, fallback: bool) -> bool {
@@ -69,24 +94,26 @@ impl ServerConfig {
             Some(raw) => raw,
             None => PathBuf::from(&data_dir).join("guard.db").to_string_lossy().to_string(),
         };
-        let admin_token = env_var("ADMIN_TOKEN").unwrap_or_default();
 
         let dev_frontend_url = env_var("DEV_FRONTEND_URL")
             .map(|v| v.trim_end_matches('/').to_string())
             .filter(|v| !v.is_empty());
+        let backup_dir = env_var("BACKUP_DIR")
+            .unwrap_or_else(|| PathBuf::from(&data_dir).join("backups").to_string_lossy().to_string());
 
         Self {
             host: env_var("HOST").unwrap_or_else(|| "0.0.0.0".to_string()),
-            port: parse_u64("PORT", 8080, 0, 65535) as u16,
+            port: parse_u64("PORT", 27100, 0, 65535) as u16,
+            admin_host: env_var("ADMIN_HOST").unwrap_or_else(|| "127.0.0.1".to_string()),
+            admin_port: parse_u64("ADMIN_PORT", 27101, 1, 65535) as u16,
+            admin_password: admin_password_from_env(),
+            session_ttl_hours: parse_u64("SESSION_TTL_HOURS", 168, 1, 2160),
             upstream_url: env_var("UPSTREAM_URL")
                 .unwrap_or_else(|| "http://127.0.0.1:25500".to_string())
                 .trim_end_matches('/')
                 .to_string(),
             upstream_token: env_var("UPSTREAM_TOKEN").unwrap_or_default(),
             upstream_timeout_ms: parse_u64("UPSTREAM_TIMEOUT_MS", 25_000, 1_000, 120_000),
-            admin_auth_required: !admin_token.is_empty(),
-            admin_token,
-            session_ttl_hours: parse_i64("SESSION_TTL_HOURS", 24 * 7, 1, 24 * 90),
             db_path,
             trust_proxy: parse_bool("TRUST_PROXY", false),
             trusted_proxies: parse_list(
@@ -96,6 +123,14 @@ impl ServerConfig {
             cleanup_interval_sec: parse_u64("CLEANUP_INTERVAL_SEC", 3600, 10, 86_400),
             redirect_root_to_admin: parse_bool("REDIRECT_ROOT_TO_ADMIN", true),
             dev_frontend_url,
+            secret_key: env_var("GUARD_SECRET_KEY"),
+            alert_webhook_url: env_var("ALERT_WEBHOOK_URL"),
+            alert_webhook_type: env_var("ALERT_WEBHOOK_TYPE")
+                .unwrap_or_else(|| "generic".to_string())
+                .to_lowercase(),
+            alert_telegram_chat_id: env_var("ALERT_TELEGRAM_CHAT_ID"),
+            alert_cooldown_sec: parse_u64("ALERT_COOLDOWN_SEC", 300, 10, 86_400),
+            backup_dir,
             default_settings: RuntimeSettings {
                 rate_limit_enabled: parse_bool("RATE_LIMIT_ENABLED", true),
                 rate_limit_max: parse_u64("RATE_LIMIT_MAX", 60, 1, 100_000) as u32,
@@ -104,12 +139,32 @@ impl ServerConfig {
                 auto_ban_threshold: parse_u64("AUTO_BAN_THRESHOLD", 120, 5, 100_000) as u32,
                 auto_ban_duration_min: parse_i64("AUTO_BAN_DURATION_MIN", 60, 1, 60 * 24 * 365),
                 log_retention_days: parse_i64("LOG_RETENTION_DAYS", 30, 1, 3650),
+                log_max_rows: parse_i64("LOG_MAX_ROWS", 200_000, 1_000, 10_000_000),
                 sub_id_params: parse_list(
                     "SUB_ID_PARAMS",
                     &["id", "sub_id", "subid", "token", "sub", "key", "subscribe"],
                 ),
                 sub_id_regex: env_var("SUB_ID_REGEX").unwrap_or_default(),
+                sub_id_rate_limit_enabled: parse_bool("SUB_ID_RATE_LIMIT_ENABLED", false),
+                sub_id_rate_limit_max: parse_u64("SUB_ID_RATE_LIMIT_MAX", 120, 1, 100_000) as u32,
+                sub_id_rate_limit_window_sec: parse_u64("SUB_ID_RATE_LIMIT_WINDOW_SEC", 60, 1, 3600),
+                backup_enabled: parse_bool("BACKUP_ENABLED", false),
+                backup_interval_hours: parse_u64("BACKUP_INTERVAL_HOURS", 24, 1, 24 * 30),
+                backup_keep: parse_u64("BACKUP_KEEP", 7, 1, 100) as u32,
+                version_provider: env_var("VERSION_PROVIDER").unwrap_or_default(),
+                version_prefix: env_var("VERSION_PREFIX").unwrap_or_default(),
+                version_suffix: env_var("VERSION_SUFFIX").unwrap_or_default(),
             },
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn debug_builds_use_pw_as_dev_admin_password() {
+        assert_eq!(dev_default_admin_password(), Some("pw".into()));
     }
 }

@@ -3,13 +3,15 @@ name = "subconverter-guard"
 version = "0.1.0"
 edition = "2024"
 description = "Ultra-lightweight Rust monitoring gateway, request auditor, blacklist firewall, and embedded Vue 3 admin WebUI for tindy2013/subconverter."
+repository = "https://github.com/geekMus/subconverter-guard"
 
 [[bin]]
 name = "subconverter-guard"
 path = "server/main.rs"
 
 [dependencies]
-axum = { version = "0.8", features = ["json"] }
+aes-gcm = "0.10"
+axum = { version = "0.8", features = ["json", "macros"] }
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 hex = "0.4"
 ipnet = "2"
@@ -17,7 +19,7 @@ mime_guess = "2"
 percent-encoding = "2"
 rand = "0.9"
 regex = "1"
-reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "charset", "http2"] }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "charset", "http2", "json"] }
 rusqlite = { version = "0.35", features = ["bundled"] }
 rust-embed = { version = "8", features = ["interpolate-folder-path"] }
 serde = { version = "1", features = ["derive"] }
@@ -27,6 +29,9 @@ subtle = "2"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "signal", "time", "sync"] }
 tokio-stream = { version = "0.1", features = ["sync"] }
 url = "2"
+
+[build-dependencies]
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
 
 [profile.release]
 opt-level = 3

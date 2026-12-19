@@ -39,6 +39,7 @@ pub struct GuardEngine {
     db: Arc<GuardDatabase>,
     rules: RwLock<Vec<BlacklistEntry>>,
     rate_buckets: Mutex<HashMap<String, Vec<i64>>>,
+    sub_id_buckets: Mutex<HashMap<String, Vec<i64>>>,
     auto_ban_strikes: Mutex<HashMap<String, Vec<i64>>>,
 }
 
@@ -49,6 +50,7 @@ impl GuardEngine {
             db,
             rules: RwLock::new(initial),
             rate_buckets: Mutex::new(HashMap::new()),
+            sub_id_buckets: Mutex::new(HashMap::new()),
             auto_ban_strikes: Mutex::new(HashMap::new()),
         }
     }
@@ -122,6 +124,32 @@ impl GuardEngine {
             }
         }
 
+        // 3. Per-subscription-ID sliding-window rate limiting
+        if settings.sub_id_rate_limit_enabled && !parsed.sub_ids.is_empty() {
+            let window_ms = (settings.sub_id_rate_limit_window_sec.max(1) * 1000) as i64;
+            let cutoff = now - window_ms;
+            let mut over_limit = false;
+            if let Ok(mut map) = self.sub_id_buckets.lock() {
+                for sub_id in &parsed.sub_ids {
+                    let bucket = map.entry(sub_id.clone()).or_default();
+                    bucket.retain(|&t| t > cutoff);
+                    bucket.push(now);
+                    if bucket.len() as u32 > settings.sub_id_rate_limit_max {
+                        over_limit = true;
+                    }
+                }
+            }
+            if over_limit {
+                return GuardDecision {
+                    allowed: false,
+                    action: RequestAction::Ratelimit,
+                    status_code: 429,
+                    message: "Too many requests for this subscription",
+                    matched_rule: None,
+                };
+            }
+        }
+
         GuardDecision {
             allowed: true,
             action: RequestAction::Allow,
@@ -171,6 +199,12 @@ impl GuardEngine {
     pub fn prune_memory_buckets(&self) {
         let cutoff = now_ms() - 600_000;
         if let Ok(mut map) = self.rate_buckets.lock() {
+            map.retain(|_, hits| {
+                hits.retain(|&t| t > cutoff);
+                !hits.is_empty()
+            });
+        }
+        if let Ok(mut map) = self.sub_id_buckets.lock() {
             map.retain(|_, hits| {
                 hits.retain(|&t| t > cutoff);
                 !hits.is_empty()
@@ -247,6 +281,7 @@ mod tests {
             log_retention_days: 30,
             sub_id_params: vec!["token".to_string()],
             sub_id_regex: String::new(),
+            ..RuntimeSettings::default()
         }
     }
 
@@ -328,5 +363,35 @@ mod tests {
 
         let rules = db.list_blacklist(Some("ip"), true).unwrap();
         assert!(rules.iter().any(|r| r.pattern == "203.0.113.5" && r.created_by == "auto"));
+    }
+
+    #[test]
+    fn sub_id_rate_limit_is_independent_per_subscription() {
+        let db = Arc::new(GuardDatabase::open(":memory:").unwrap());
+        let guard = GuardEngine::new(db);
+        let s = RuntimeSettings {
+            rate_limit_enabled: false,
+            sub_id_rate_limit_enabled: true,
+            sub_id_rate_limit_max: 1,
+            sub_id_rate_limit_window_sec: 60,
+            sub_id_params: vec!["token".into()],
+            ..RuntimeSettings::default()
+        };
+        let a = parse_subscription_request(
+            "/sub",
+            "target=clash&url=https%3A%2F%2Fa.example%2Fsub%3Ftoken%3Dtoken_a",
+            &s.sub_id_params,
+            "",
+        );
+        let b = parse_subscription_request(
+            "/sub",
+            "target=clash&url=https%3A%2F%2Fb.example%2Fsub%3Ftoken%3Dtoken_b",
+            &s.sub_id_params,
+            "",
+        );
+        assert!(guard.evaluate("1.1.1.1", "ua", &a, &s).allowed);
+        assert_eq!(guard.evaluate("2.2.2.2", "ua", &a, &s).action, RequestAction::Ratelimit);
+        assert!(guard.evaluate("1.1.1.1", "ua", &b, &s).allowed);
+        assert_eq!(guard.evaluate("3.3.3.3", "ua", &b, &s).action, RequestAction::Ratelimit);
     }
 }

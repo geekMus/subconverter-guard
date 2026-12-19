@@ -1,5 +1,7 @@
+use std::collections::{HashMap, HashSet};
 use std::convert::Infallible;
 use std::net::SocketAddr;
+use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use axum::extract::{ConnectInfo, Path, Query, State};
@@ -7,108 +9,148 @@ use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
 use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::response::{IntoResponse, Response};
 use axum::Json;
-use rand::RngCore;
 use serde::Deserialize;
 use serde_json::json;
-use sha2::{Digest, Sha256};
-use subtle::ConstantTimeEq;
 use tokio_stream::wrappers::BroadcastStream;
 use tokio_stream::StreamExt;
 
+use crate::alert::AlertEvent;
 use crate::app::AppState;
-use crate::db::{now_ms, LogQueryFilter};
+use crate::auth::{SESSION_COOKIE, verify_secret};
+use crate::backup;
+use crate::db::{LogQueryFilter, now_ms};
 use crate::guard::validate_blacklist_pattern;
 use crate::ip::resolve_client_ip;
 use crate::models::{
-    AuthState, BackendAction, BlacklistInput, BlacklistPatch, RequestLogRecord, RuntimeSettings,
+    AuthState, BackendAction, BackendRecord, BackendUpsert, BlacklistInput, BlacklistPatch,
+    ConvertTestBody, RequestLogRecord, RoutingSettings, RuntimeSettings,
 };
 use crate::parser::compile_sub_id_regex;
-use crate::proxy::{execute_backend_action, fetch_backend_status};
-
-const SESSION_COOKIE: &str = "sg_session";
-
-fn sha256_hex(input: &str) -> String {
-    let mut hasher = Sha256::new();
-    hasher.update(input.as_bytes());
-    hex::encode(hasher.finalize())
-}
-
-fn ct_eq(a: &str, b: &str) -> bool {
-    let ha = Sha256::digest(a.as_bytes());
-    let hb = Sha256::digest(b.as_bytes());
-    ha.ct_eq(&hb).into()
-}
-
-fn get_cookie(headers: &HeaderMap, key: &str) -> Option<String> {
-    let raw = headers.get(header::COOKIE)?.to_str().ok()?;
-    for part in raw.split(';') {
-        let Some((k, v)) = part.split_once('=') else {
-            continue;
-        };
-        if k.trim() == key {
-            return Some(v.trim().to_string());
-        }
-    }
-    None
-}
-
-fn auth_state(headers: &HeaderMap, state: &AppState) -> AuthState {
-    if !state.config.admin_auth_required {
-        return AuthState {
-            authenticated: true,
-            auth_required: false,
-            expires_at: None,
-        };
-    }
-
-    if let Some(auth) = headers.get(header::AUTHORIZATION).and_then(|v| v.to_str().ok())
-        && let Some(token) = auth.strip_prefix("Bearer ")
-        && ct_eq(token.trim(), &state.config.admin_token)
-    {
-        return AuthState {
-            authenticated: true,
-            auth_required: true,
-            expires_at: None,
-        };
-    }
-
-    if let Some(cookie) = get_cookie(headers, SESSION_COOKIE) {
-        let hash = sha256_hex(&cookie);
-        if let Ok(Some(expires_at)) = state.db.get_session(&hash) {
-            return AuthState {
-                authenticated: true,
-                auth_required: true,
-                expires_at: Some(expires_at),
-            };
-        }
-    }
-
-    AuthState {
-        authenticated: false,
-        auth_required: true,
-        expires_at: None,
-    }
-}
+use crate::proxy::{execute_backend_action, run_convert_test};
+use crate::upstream::{Backend, encrypt_token, execute_backend_action_for, probe_backend};
 
 fn err_response(status: StatusCode, msg: &str) -> Response {
     (status, Json(json!({ "error": msg }))).into_response()
 }
 
+fn sanitize_version_provider(raw: &str) -> String {
+    let single_line: String = raw
+        .chars()
+        .map(|c| if c == '\r' || c == '\n' { ' ' } else { c })
+        .collect();
+    single_line.trim().chars().take(64).collect::<String>().trim().to_string()
+}
+
+/// 前缀/后缀可能有意包含首尾空格（例如 "mus :: " / " | {provider}"），因此只清理换行并限制长度。
+fn sanitize_version_wrapper(raw: &str) -> String {
+    let single_line: String = raw
+        .chars()
+        .map(|c| if c == '\r' || c == '\n' { ' ' } else { c })
+        .collect();
+    if single_line.trim().is_empty() {
+        return String::new();
+    }
+    single_line.chars().take(200).collect()
+}
+
+fn cookie_value(headers: &HeaderMap, name: &str) -> Option<String> {
+    for value in headers.get_all(header::COOKIE) {
+        let Ok(raw) = value.to_str() else {
+            continue;
+        };
+        for part in raw.split(';') {
+            let Some((key, val)) = part.trim().split_once('=') else {
+                continue;
+            };
+            if key.trim() == name {
+                let val = val.trim();
+                if !val.is_empty() {
+                    return Some(val.to_string());
+                }
+            }
+        }
+    }
+    None
+}
+
+fn cookie_token(headers: &HeaderMap) -> Option<String> {
+    cookie_value(headers, SESSION_COOKIE)
+}
+
+fn bearer_token(headers: &HeaderMap) -> Option<&str> {
+    let raw = headers.get(header::AUTHORIZATION)?.to_str().ok()?;
+    let token = raw
+        .strip_prefix("Bearer ")
+        .or_else(|| raw.strip_prefix("bearer "))?
+        .trim();
+    if token.is_empty() { None } else { Some(token) }
+}
+
+/// Returns `Some(Some(expires_at))` for a cookie session,
+/// `Some(None)` for Bearer password auth, or `None` when unauthenticated.
+fn authenticated_expiry(headers: &HeaderMap, state: &AppState) -> Option<Option<i64>> {
+    if let Some(token) = cookie_token(headers)
+        && let Some(expires_at) = state.sessions.validate_session(&token)
+    {
+        return Some(Some(expires_at));
+    }
+    if let Some(expected) = state.config.admin_password.as_deref()
+        && let Some(token) = bearer_token(headers)
+        && verify_secret(token, expected)
+    {
+        return Some(None);
+    }
+    None
+}
+
 fn require_auth(headers: &HeaderMap, state: &AppState) -> Option<Response> {
-    if auth_state(headers, state).authenticated {
+    if authenticated_expiry(headers, state).is_some() {
         None
     } else {
-        Some(err_response(StatusCode::UNAUTHORIZED, "Unauthorized"))
+        Some(err_response(StatusCode::UNAUTHORIZED, "未登录或会话已过期"))
     }
 }
 
+fn audit(
+    state: &AppState,
+    headers: Option<&HeaderMap>,
+    ip: &str,
+    action: &str,
+    target: &str,
+    detail: &str,
+) {
+    let ip_value = if !ip.is_empty() {
+        ip.to_string()
+    } else {
+        headers
+            .and_then(|h| h.get("x-forwarded-for"))
+            .and_then(|v| v.to_str().ok())
+            .map(|s| s.split(',').next().unwrap_or(s).trim().to_string())
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| "admin".into())
+    };
+    let _ = state
+        .db
+        .insert_audit("admin", &ip_value, action, target, detail);
+}
+
 pub async fn me(State(state): State<AppState>, headers: HeaderMap) -> Response {
-    Json(auth_state(&headers, &state)).into_response()
+    let auth = authenticated_expiry(&headers, &state);
+    let mut res = Json(AuthState {
+        authenticated: auth.is_some(),
+        auth_required: true,
+        expires_at: auth.flatten(),
+        version: env!("GUARD_VERSION").to_string(),
+    })
+    .into_response();
+    res.headers_mut()
+        .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    res
 }
 
 #[derive(Deserialize)]
 pub struct LoginBody {
-    pub token: Option<String>,
+    password: String,
 }
 
 pub async fn login(
@@ -117,72 +159,66 @@ pub async fn login(
     headers: HeaderMap,
     Json(body): Json<LoginBody>,
 ) -> Response {
-    if !state.config.admin_auth_required {
-        return Json(AuthState {
-            authenticated: true,
-            auth_required: false,
-            expires_at: None,
-        })
-        .into_response();
-    }
-
-    let token = body.token.unwrap_or_default();
-    if token.trim().is_empty() || !ct_eq(token.trim(), &state.config.admin_token) {
-        return err_response(StatusCode::UNAUTHORIZED, "管理密码错误");
-    }
-
-    let mut raw_bytes = [0u8; 32];
-    rand::rng().fill_bytes(&mut raw_bytes);
-    let raw_session = hex::encode(raw_bytes);
-    let expires_at = now_ms() + state.config.session_ttl_hours * 3_600_000;
-    let client_ip = resolve_client_ip(
+    let ip = resolve_client_ip(
         &headers,
         Some(addr.ip()),
         state.config.trust_proxy,
         &state.config.trusted_proxies,
     );
-    let ua = headers
-        .get(header::USER_AGENT)
-        .and_then(|v| v.to_str().ok())
-        .unwrap_or("");
-
-    let _ = state
-        .db
-        .create_session(&sha256_hex(&raw_session), expires_at, &client_ip, ua);
-
-    let max_age = state.config.session_ttl_hours * 3600;
-    let is_https = headers
-        .get("x-forwarded-proto")
-        .and_then(|v| v.to_str().ok())
-        .map(|v| v.eq_ignore_ascii_case("https"))
-        .unwrap_or(false);
+    let Some(expected) = state.config.admin_password.as_deref() else {
+        return err_response(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "管理后台未配置 ADMIN_PASSWORD，已禁止登录",
+        );
+    };
+    if let Some(retry_after) = state.sessions.login_retry_after_secs(&ip) {
+        audit(&state, Some(&headers), &ip, "login.blocked", "", "too many failures");
+        let mut res = err_response(StatusCode::TOO_MANY_REQUESTS, "登录失败次数过多，请稍后再试");
+        if let Ok(value) = HeaderValue::from_str(&retry_after.to_string()) {
+            res.headers_mut().insert(header::RETRY_AFTER, value);
+        }
+        return res;
+    }
+    if !verify_secret(&body.password, expected) {
+        state.sessions.record_login_failure(&ip);
+        audit(&state, Some(&headers), &ip, "login.failure", "", "");
+        return err_response(StatusCode::UNAUTHORIZED, "密码错误");
+    }
+    state.sessions.clear_login_failures(&ip);
+    let (token, expires_at) = state.sessions.create_session(state.config.session_ttl_hours);
+    let max_age = state.config.session_ttl_hours.saturating_mul(3600);
     let cookie = format!(
-        "{SESSION_COOKIE}={raw_session}; Path=/; HttpOnly; SameSite=Lax; Max-Age={max_age}{}",
-        if is_https { "; Secure" } else { "" }
+        "{SESSION_COOKIE}={token}; Path=/; HttpOnly; SameSite=Strict; Max-Age={max_age}"
     );
-
-    let mut resp = Json(AuthState {
+    let mut res = Json(AuthState {
         authenticated: true,
         auth_required: true,
         expires_at: Some(expires_at),
+        version: env!("GUARD_VERSION").to_string(),
     })
     .into_response();
-    if let Ok(hv) = HeaderValue::from_str(&cookie) {
-        resp.headers_mut().insert(header::SET_COOKIE, hv);
+    res.headers_mut()
+        .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    if let Ok(value) = HeaderValue::from_str(&cookie) {
+        res.headers_mut().insert(header::SET_COOKIE, value);
     }
-    resp
+    audit(&state, Some(&headers), &ip, "login.success", "", "");
+    res
 }
 
 pub async fn logout(State(state): State<AppState>, headers: HeaderMap) -> Response {
-    if let Some(cookie) = get_cookie(&headers, SESSION_COOKIE) {
-        state.db.delete_session(&sha256_hex(&cookie));
+    if let Some(token) = cookie_token(&headers) {
+        state.sessions.remove_session(&token);
     }
-    let mut resp = Json(json!({ "ok": true })).into_response();
-    resp.headers_mut().insert(
-        header::SET_COOKIE,
-        HeaderValue::from_static("sg_session=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0"),
-    );
-    resp
+    let mut res = Json(json!({ "ok": true })).into_response();
+    res.headers_mut()
+        .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    if let Ok(value) = HeaderValue::from_str(&format!(
+        "{SESSION_COOKIE}=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0"
+    )) {
+        res.headers_mut().insert(header::SET_COOKIE, value);
+    }
+    res
 }
 
 #[derive(Deserialize)]
@@ -371,6 +407,21 @@ fn logs_to_csv(items: &[RequestLogRecord]) -> String {
     out
 }
 
+pub async fn log_storage(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    if let Some(r) = require_auth(&headers, &state) {
+        return r;
+    }
+    let settings = state.get_settings();
+    match state.db.get_log_storage(
+        settings.log_retention_days,
+        settings.log_max_rows,
+        state.config.cleanup_interval_sec,
+    ) {
+        Ok(stats) => Json(stats).into_response(),
+        Err(e) => err_response(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
+    }
+}
+
 pub async fn export_logs(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -539,17 +590,36 @@ pub async fn save_settings(
     body.auto_ban_threshold = body.auto_ban_threshold.clamp(5, 100_000);
     body.auto_ban_duration_min = body.auto_ban_duration_min.clamp(1, 60 * 24 * 365);
     body.log_retention_days = body.log_retention_days.clamp(1, 3650);
+    body.log_max_rows = body.log_max_rows.clamp(1_000, 10_000_000);
     body.sub_id_params = body
         .sub_id_params
         .into_iter()
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty())
         .collect();
+    body.sub_id_rate_limit_max = body.sub_id_rate_limit_max.clamp(1, 100_000);
+    body.sub_id_rate_limit_window_sec = body.sub_id_rate_limit_window_sec.clamp(1, 3600);
+    body.backup_interval_hours = body.backup_interval_hours.clamp(1, 720);
+    body.backup_keep = body.backup_keep.clamp(1, 100);
+    body.version_provider = sanitize_version_provider(&body.version_provider);
+    body.version_prefix = sanitize_version_wrapper(&body.version_prefix);
+    body.version_suffix = sanitize_version_wrapper(&body.version_suffix);
 
     if let Err(e) = state.db.save_settings(&body) {
         return err_response(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string());
     }
     state.set_settings(body.clone());
+    audit(
+        &state,
+        Some(&headers),
+        "",
+        "settings.update",
+        "guard settings",
+        &format!(
+            "rateLimit={} autoBan={} subIdRateLimit={} backup={}",
+            body.rate_limit_enabled, body.auto_ban_enabled, body.sub_id_rate_limit_enabled, body.backup_enabled
+        ),
+    );
     Json(body).into_response()
 }
 
@@ -557,7 +627,7 @@ pub async fn backend_status(State(state): State<AppState>, headers: HeaderMap) -
     if let Some(r) = require_auth(&headers, &state) {
         return r;
     }
-    Json(fetch_backend_status(&state.http, &state.config).await).into_response()
+    Json(state.pool.legacy_status()).into_response()
 }
 
 #[derive(Deserialize)]
@@ -573,11 +643,884 @@ pub async fn backend_action(
     if let Some(r) = require_auth(&headers, &state) {
         return r;
     }
-    let (ok, status, resp_body) = execute_backend_action(&state.http, &state.config, body.action).await;
-    let code = if ok {
+    let backends: Vec<Backend> = state
+        .pool
+        .backends()
+        .into_iter()
+        .filter(|b| b.enabled)
+        .collect();
+    if backends.is_empty() {
+        return err_response(StatusCode::BAD_GATEWAY, "没有可用的后端节点");
+    }
+    let mut ok_all = true;
+    let mut last_status = 200u16;
+    let mut bodies = Vec::new();
+    for backend in &backends {
+        let (ok, status, resp_body) =
+            execute_backend_action(&state.http, backend, body.action).await;
+        ok_all &= ok;
+        last_status = status;
+        bodies.push(resp_body);
+    }
+    if matches!(body.action, BackendAction::Flushcache) {
+        state.cache.purge();
+    }
+    audit(
+        &state,
+        Some(&headers),
+        "",
+        "backend.action",
+        "all",
+        &format!("action={:?} ok={ok_all}", body.action),
+    );
+    let code = if ok_all {
         StatusCode::OK
     } else {
         StatusCode::BAD_GATEWAY
     };
-    (code, Json(json!({ "ok": ok, "status": status, "body": resp_body }))).into_response()
+    (
+        code,
+        Json(json!({ "ok": ok_all, "status": last_status, "body": bodies.join("\n") })),
+    )
+        .into_response()
+}
+
+// ---------------------------------------------------------------------------
+// Multi-backend pool admin API
+// ---------------------------------------------------------------------------
+
+fn validate_backend_url(raw: &str) -> Result<String, String> {
+    let trimmed = raw.trim().trim_end_matches('/');
+    if trimmed.is_empty() {
+        return Err("后端地址不能为空".into());
+    }
+    let parsed = url::Url::parse(trimmed).map_err(|_| "后端地址格式无效".to_string())?;
+    if !matches!(parsed.scheme(), "http" | "https") {
+        return Err("后端地址仅支持 http / https".into());
+    }
+    if parsed.host_str().is_none() {
+        return Err("后端地址缺少主机名".into());
+    }
+    if !parsed.username().is_empty() || parsed.password().is_some() {
+        return Err("后端地址不能包含账号密码".into());
+    }
+    Ok(trimmed.to_string())
+}
+
+fn reload_pool_from_db(state: &AppState) -> Result<(), String> {
+    let records = state.db.list_backends().map_err(|e| e.to_string())?;
+    let backends = records
+        .into_iter()
+        .map(|r| Backend::from_record(r, state.config.secret_key.as_deref()))
+        .collect();
+    let routing = state.pool.routing();
+    state.pool.reload(backends, routing);
+    state.cache.purge();
+    Ok(())
+}
+
+fn backend_view_by_id(state: &AppState, id: i64) -> Option<crate::models::BackendView> {
+    state
+        .pool
+        .snapshot()
+        .items
+        .into_iter()
+        .find(|b| b.id == id)
+}
+
+pub async fn list_backends_handler(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    if let Some(r) = require_auth(&headers, &state) {
+        return r;
+    }
+    Json(state.pool.snapshot()).into_response()
+}
+
+pub async fn create_backend_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(body): Json<BackendUpsert>,
+) -> Response {
+    if let Some(r) = require_auth(&headers, &state) {
+        return r;
+    }
+    let name = body.name.unwrap_or_default().trim().to_string();
+    if name.is_empty() {
+        return err_response(StatusCode::BAD_REQUEST, "节点名称不能为空");
+    }
+    let Some(raw_url) = body.url else {
+        return err_response(StatusCode::BAD_REQUEST, "后端地址不能为空");
+    };
+    let url = match validate_backend_url(&raw_url) {
+        Ok(u) => u,
+        Err(e) => return err_response(StatusCode::BAD_REQUEST, &e),
+    };
+    let token_plain = body.token.unwrap_or_default().trim().to_string();
+    let encrypted = encrypt_token(&token_plain, state.config.secret_key.as_deref());
+    let weight = body.weight.unwrap_or(1).clamp(1, 100);
+    let enabled = body.enabled.unwrap_or(true);
+    let drain = body.drain.unwrap_or(false);
+    let timeout_ms = body
+        .timeout_ms
+        .and_then(|v| if v == 0 { None } else { Some(v.clamp(100, 120_000)) });
+    let tags = body.tags.unwrap_or_default().trim().chars().take(200).collect::<String>();
+
+    let record = match state
+        .db
+        .insert_backend(&name, &url, &encrypted, weight, enabled, drain, timeout_ms, &tags)
+    {
+        Ok(r) => r,
+        Err(e) => {
+            let msg = e.to_string();
+            if msg.contains("UNIQUE") {
+                return err_response(StatusCode::CONFLICT, "该后端地址已存在");
+            }
+            return err_response(StatusCode::INTERNAL_SERVER_ERROR, &msg);
+        }
+    };
+    if let Err(e) = reload_pool_from_db(&state) {
+        return err_response(StatusCode::INTERNAL_SERVER_ERROR, &e);
+    }
+    audit(
+        &state,
+        Some(&headers),
+        "",
+        "backend.create",
+        &format!("#{} {}", record.id, record.url),
+        &format!("name={} weight={} enabled={}", record.name, record.weight, record.enabled),
+    );
+    let view = backend_view_by_id(&state, record.id);
+    (StatusCode::CREATED, Json(json!({ "ok": true, "backend": view }))).into_response()
+}
+
+pub async fn update_backend_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<i64>,
+    Json(body): Json<BackendUpsert>,
+) -> Response {
+    if let Some(r) = require_auth(&headers, &state) {
+        return r;
+    }
+    let mut record = match state.db.get_backend(id) {
+        Ok(Some(r)) => r,
+        Ok(None) => return err_response(StatusCode::NOT_FOUND, "后端节点不存在"),
+        Err(e) => return err_response(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
+    };
+    if let Some(name) = body.name {
+        let trimmed = name.trim().to_string();
+        if trimmed.is_empty() {
+            return err_response(StatusCode::BAD_REQUEST, "节点名称不能为空");
+        }
+        record.name = trimmed;
+    }
+    if let Some(raw_url) = body.url {
+        match validate_backend_url(&raw_url) {
+            Ok(u) => record.url = u,
+            Err(e) => return err_response(StatusCode::BAD_REQUEST, &e),
+        }
+    }
+    if let Some(token) = body.token {
+        let trimmed = token.trim();
+        if trimmed.is_empty() {
+            record.token.clear();
+        } else {
+            record.token = encrypt_token(trimmed, state.config.secret_key.as_deref());
+        }
+    }
+    if let Some(weight) = body.weight {
+        record.weight = weight.clamp(1, 100);
+    }
+    if let Some(enabled) = body.enabled {
+        record.enabled = enabled;
+    }
+    if let Some(drain) = body.drain {
+        record.drain = drain;
+    }
+    if let Some(timeout_ms) = body.timeout_ms {
+        record.timeout_ms = if timeout_ms == 0 {
+            None
+        } else {
+            Some(timeout_ms.clamp(100, 120_000))
+        };
+    }
+    if let Some(tags) = body.tags {
+        record.tags = tags.trim().chars().take(200).collect();
+    }
+    if let Err(e) = state.db.update_backend(&record) {
+        let msg = e.to_string();
+        if msg.contains("UNIQUE") {
+            return err_response(StatusCode::CONFLICT, "该后端地址已存在");
+        }
+        return err_response(StatusCode::INTERNAL_SERVER_ERROR, &msg);
+    }
+    if let Err(e) = reload_pool_from_db(&state) {
+        return err_response(StatusCode::INTERNAL_SERVER_ERROR, &e);
+    }
+    audit(
+        &state,
+        Some(&headers),
+        "",
+        "backend.update",
+        &format!("#{} {}", id, record.url),
+        &format!(
+            "name={} weight={} enabled={} drain={}",
+            record.name, record.weight, record.enabled, record.drain
+        ),
+    );
+    Json(json!({ "ok": true, "backend": backend_view_by_id(&state, id) })).into_response()
+}
+
+pub async fn delete_backend_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<i64>,
+) -> Response {
+    if let Some(r) = require_auth(&headers, &state) {
+        return r;
+    }
+    if state.db.backend_count().unwrap_or(0) <= 1 {
+        return err_response(StatusCode::BAD_REQUEST, "至少需要保留一个后端节点");
+    }
+    match state.db.delete_backend(id) {
+        Ok(true) => {
+            if let Err(e) = reload_pool_from_db(&state) {
+                return err_response(StatusCode::INTERNAL_SERVER_ERROR, &e);
+            }
+            audit(
+                &state,
+                Some(&headers),
+                "",
+                "backend.delete",
+                &format!("#{id}"),
+                "backend removed from pool",
+            );
+            Json(json!({ "ok": true })).into_response()
+        }
+        Ok(false) => err_response(StatusCode::NOT_FOUND, "后端节点不存在"),
+        Err(e) => err_response(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
+    }
+}
+
+pub async fn probe_backend_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<i64>,
+) -> Response {
+    if let Some(r) = require_auth(&headers, &state) {
+        return r;
+    }
+    let Some(backend) = state.pool.backend_by_id(id) else {
+        return err_response(StatusCode::NOT_FOUND, "后端节点不存在");
+    };
+    let outcome = probe_backend(&state.http, &backend).await;
+    state.pool.record_probe(id, outcome.clone());
+    let view = backend_view_by_id(&state, id);
+    match outcome {
+        Ok((version, latency_ms)) => Json(json!({
+            "ok": true,
+            "version": version,
+            "latencyMs": latency_ms,
+            "backend": view,
+        }))
+        .into_response(),
+        Err(error) => Json(json!({
+            "ok": false,
+            "error": error,
+            "backend": view,
+        }))
+        .into_response(),
+    }
+}
+
+pub async fn backend_action_one_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<i64>,
+    Json(body): Json<BackendActionBody>,
+) -> Response {
+    if let Some(r) = require_auth(&headers, &state) {
+        return r;
+    }
+    let Some(backend) = state.pool.backend_by_id(id) else {
+        return err_response(StatusCode::NOT_FOUND, "后端节点不存在");
+    };
+    let (ok, status, resp_body) =
+        execute_backend_action_for(&state.http, &backend, body.action).await;
+    if matches!(body.action, BackendAction::Flushcache) {
+        state.cache.purge();
+    }
+    audit(
+        &state,
+        Some(&headers),
+        "",
+        "backend.action",
+        &format!("#{id} {}", backend.url),
+        &format!("action={:?} ok={ok} status={status}", body.action),
+    );
+    Json(json!({
+        "ok": ok,
+        "status": status,
+        "body": resp_body,
+        "backendId": backend.id,
+        "backendName": backend.name,
+    }))
+    .into_response()
+}
+
+pub async fn backend_action_all_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(body): Json<BackendActionBody>,
+) -> Response {
+    if let Some(r) = require_auth(&headers, &state) {
+        return r;
+    }
+    let backends: Vec<Backend> = state
+        .pool
+        .backends()
+        .into_iter()
+        .filter(|b| b.enabled)
+        .collect();
+    if backends.is_empty() {
+        return err_response(StatusCode::BAD_REQUEST, "没有启用的后端节点");
+    }
+    let mut results = Vec::new();
+    let mut all_ok = true;
+    for backend in &backends {
+        let (ok, status, resp_body) =
+            execute_backend_action_for(&state.http, backend, body.action).await;
+        all_ok &= ok;
+        results.push(json!({
+            "backendId": backend.id,
+            "backendName": backend.name,
+            "url": backend.url,
+            "ok": ok,
+            "status": status,
+            "body": resp_body,
+        }));
+    }
+    if matches!(body.action, BackendAction::Flushcache) {
+        state.cache.purge();
+    }
+    audit(
+        &state,
+        Some(&headers),
+        "",
+        "backend.action",
+        "all",
+        &format!("action={:?} ok={all_ok}", body.action),
+    );
+    Json(json!({ "ok": all_ok, "results": results })).into_response()
+}
+
+pub async fn get_routing_handler(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    if let Some(r) = require_auth(&headers, &state) {
+        return r;
+    }
+    Json(state.pool.routing()).into_response()
+}
+
+pub async fn save_routing_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(body): Json<RoutingSettings>,
+) -> Response {
+    if let Some(r) = require_auth(&headers, &state) {
+        return r;
+    }
+    let routing = body.normalized();
+    if routing.canary_percent > 0
+        && let Some(cid) = routing.canary_backend_id
+        && state.pool.backend_by_id(cid).is_none()
+    {
+        return err_response(StatusCode::BAD_REQUEST, "试用节点不存在");
+    }
+    if let Err(e) = state.db.save_routing(&routing) {
+        return err_response(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string());
+    }
+    state.pool.set_routing(routing.clone());
+    state.cache.purge();
+    audit(
+        &state,
+        Some(&headers),
+        "",
+        "routing.update",
+        "routing",
+        &format!(
+            "strategy={} attempts={} cacheEnabled={} canary={:?}/{}",
+            routing.strategy, routing.max_attempts, routing.cache_enabled, routing.canary_backend_id, routing.canary_percent
+        ),
+    );
+    Json(routing).into_response()
+}
+
+pub async fn get_cache_handler(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    if let Some(r) = require_auth(&headers, &state) {
+        return r;
+    }
+    let routing = state.pool.routing();
+    Json(state.cache.stats(routing.cache_enabled, routing.cache_max_entries)).into_response()
+}
+
+pub async fn purge_cache_handler(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    if let Some(r) = require_auth(&headers, &state) {
+        return r;
+    }
+    let purged = state.cache.purge();
+    audit(
+        &state,
+        Some(&headers),
+        "",
+        "cache.purge",
+        "response cache",
+        &format!("purged={purged}"),
+    );
+    Json(json!({ "ok": true, "purged": purged })).into_response()
+}
+
+pub async fn list_audit_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(q): Query<HashMap<String, String>>,
+) -> Response {
+    if let Some(r) = require_auth(&headers, &state) {
+        return r;
+    }
+    let page = q.get("page").and_then(|v| v.parse().ok()).unwrap_or(1);
+    let page_size = q.get("pageSize").and_then(|v| v.parse().ok()).unwrap_or(20);
+    match state.db.list_audit(page, page_size) {
+        Ok(res) => Json(res).into_response(),
+        Err(e) => err_response(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
+    }
+}
+
+pub async fn list_subscriptions_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(q): Query<HashMap<String, String>>,
+) -> Response {
+    if let Some(r) = require_auth(&headers, &state) {
+        return r;
+    }
+    let hours = q.get("hours").and_then(|v| v.parse().ok()).unwrap_or(24 * 30);
+    let limit = q.get("limit").and_then(|v| v.parse().ok()).unwrap_or(100);
+    match state.db.list_subscriptions(hours, limit) {
+        Ok(items) => Json(items).into_response(),
+        Err(e) => err_response(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
+    }
+}
+
+pub async fn convert_test_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(body): Json<ConvertTestBody>,
+) -> Response {
+    if let Some(r) = require_auth(&headers, &state) {
+        return r;
+    }
+    let url = body.url.trim();
+    if url.is_empty() {
+        return err_response(StatusCode::BAD_REQUEST, "订阅地址不能为空");
+    }
+    match url::Url::parse(url) {
+        Ok(parsed) if matches!(parsed.scheme(), "http" | "https") => {}
+        _ => return err_response(StatusCode::BAD_REQUEST, "订阅地址必须是 http/https URL"),
+    }
+    if let Some(id) = body.backend_id
+        && state.pool.backend_by_id(id).is_none()
+    {
+        return err_response(StatusCode::NOT_FOUND, "后端节点不存在");
+    }
+    let result = run_convert_test(&state, body).await;
+    Json(result).into_response()
+}
+
+pub async fn export_config_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(q): Query<HashMap<String, String>>,
+) -> Response {
+    if let Some(r) = require_auth(&headers, &state) {
+        return r;
+    }
+    let include_secrets = matches!(
+        q.get("includeSecrets").map(|s| s.as_str()),
+        Some("1") | Some("true") | Some("yes")
+    );
+    let backends: Vec<serde_json::Value> = state
+        .pool
+        .backends()
+        .into_iter()
+        .map(|b| {
+            let mut obj = json!({
+                "name": b.name,
+                "url": b.url,
+                "weight": b.weight,
+                "enabled": b.enabled,
+                "drain": b.drain,
+                "timeoutMs": b.timeout_ms,
+                "tags": b.tags,
+            });
+            if include_secrets && !b.token.is_empty() {
+                obj["token"] = json!(b.token);
+            }
+            obj
+        })
+        .collect();
+    let blacklist = state.db.list_blacklist(None, true).unwrap_or_default();
+    Json(json!({
+        "version": 1,
+        "exportedAt": now_ms(),
+        "includeSecrets": include_secrets,
+        "backends": backends,
+        "routing": state.pool.routing(),
+        "settings": state.get_settings(),
+        "blacklist": blacklist,
+    }))
+    .into_response()
+}
+
+pub async fn import_config_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(body): Json<serde_json::Value>,
+) -> Response {
+    if let Some(r) = require_auth(&headers, &state) {
+        return r;
+    }
+    let Some(obj) = body.as_object() else {
+        return err_response(StatusCode::BAD_REQUEST, "配置格式无效");
+    };
+    let secret = state.config.secret_key.as_deref();
+    let mut imported_backends = 0usize;
+
+    if let Some(backends_value) = obj.get("backends") {
+        let Some(arr) = backends_value.as_array() else {
+            return err_response(StatusCode::BAD_REQUEST, "backends 必须是数组");
+        };
+        if arr.is_empty() {
+            return err_response(StatusCode::BAD_REQUEST, "至少需要保留一个后端节点");
+        }
+        let existing = state.db.list_backends().unwrap_or_default();
+        let existing_by_url: HashMap<String, BackendRecord> = existing
+            .iter()
+            .cloned()
+            .map(|r| (r.url.clone(), r))
+            .collect();
+        struct Desired {
+            name: String,
+            url: String,
+            token_raw: Option<String>,
+            weight: u32,
+            enabled: bool,
+            drain: bool,
+            timeout_ms: Option<u64>,
+            tags: String,
+        }
+        let mut desired: Vec<Desired> = Vec::new();
+        let mut seen_urls = HashSet::new();
+        for item in arr {
+            let Some(o) = item.as_object() else {
+                return err_response(StatusCode::BAD_REQUEST, "backends 元素格式无效");
+            };
+            let url_raw = o.get("url").and_then(|v| v.as_str()).unwrap_or("");
+            let url = match validate_backend_url(url_raw) {
+                Ok(u) => u,
+                Err(e) => return err_response(StatusCode::BAD_REQUEST, &e),
+            };
+            if !seen_urls.insert(url.clone()) {
+                return err_response(StatusCode::BAD_REQUEST, "导入配置中存在重复的后端地址");
+            }
+            let name = o
+                .get("name")
+                .and_then(|v| v.as_str())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(|s| s.to_string())
+                .unwrap_or_else(|| url.clone());
+            let token_plain = o.get("token").and_then(|v| v.as_str()).map(str::trim);
+            let token_raw = match token_plain {
+                Some(t) if !t.is_empty() => Some(encrypt_token(t, secret)),
+                _ => existing_by_url.get(&url).map(|r| r.token.clone()),
+            };
+            desired.push(Desired {
+                name,
+                url,
+                token_raw,
+                weight: o
+                    .get("weight")
+                    .and_then(|v| v.as_u64())
+                    .unwrap_or(1)
+                    .clamp(1, 100) as u32,
+                enabled: o.get("enabled").and_then(|v| v.as_bool()).unwrap_or(true),
+                drain: o.get("drain").and_then(|v| v.as_bool()).unwrap_or(false),
+                timeout_ms: o
+                    .get("timeoutMs")
+                    .and_then(|v| v.as_u64())
+                    .and_then(|v| if v == 0 { None } else { Some(v.clamp(100, 120_000)) }),
+                tags: o
+                    .get("tags")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("")
+                    .trim()
+                    .chars()
+                    .take(200)
+                    .collect(),
+            });
+        }
+        // Delete backends that are no longer present.
+        for record in &existing {
+            if !seen_urls.contains(&record.url)
+                && let Err(e) = state.db.delete_backend(record.id)
+            {
+                return err_response(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string());
+            }
+        }
+        for d in desired {
+            if let Some(old) = existing_by_url.get(&d.url) {
+                let updated = BackendRecord {
+                    id: old.id,
+                    name: d.name,
+                    url: d.url,
+                    token: d.token_raw.unwrap_or_else(|| old.token.clone()),
+                    weight: d.weight,
+                    enabled: d.enabled,
+                    drain: d.drain,
+                    timeout_ms: d.timeout_ms,
+                    tags: d.tags,
+                    created_at: old.created_at,
+                    updated_at: now_ms(),
+                };
+                if let Err(e) = state.db.update_backend(&updated) {
+                    return err_response(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string());
+                }
+            } else if let Err(e) = state.db.insert_backend(
+                &d.name,
+                &d.url,
+                d.token_raw.as_deref().unwrap_or(""),
+                d.weight,
+                d.enabled,
+                d.drain,
+                d.timeout_ms,
+                &d.tags,
+            ) {
+                return err_response(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string());
+            }
+            imported_backends += 1;
+        }
+        if let Err(e) = reload_pool_from_db(&state) {
+            return err_response(StatusCode::INTERNAL_SERVER_ERROR, &e);
+        }
+    }
+
+    if let Some(routing_value) = obj.get("routing").filter(|v| !v.is_null()) {
+        match serde_json::from_value::<RoutingSettings>(routing_value.clone()) {
+            Ok(routing) => {
+                let routing = routing.normalized();
+                if let Err(e) = state.db.save_routing(&routing) {
+                    return err_response(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string());
+                }
+                state.pool.set_routing(routing);
+                state.cache.purge();
+            }
+            Err(e) => return err_response(StatusCode::BAD_REQUEST, &format!("routing 配置无效: {e}")),
+        }
+    }
+
+    if let Some(settings_value) = obj.get("settings").filter(|v| !v.is_null()) {
+        match serde_json::from_value::<RuntimeSettings>(settings_value.clone()) {
+            Ok(mut settings) => {
+                settings.sub_id_regex = settings.sub_id_regex.trim().to_string();
+                if !settings.sub_id_regex.is_empty()
+                    && compile_sub_id_regex(&settings.sub_id_regex).is_none()
+                {
+                    return err_response(StatusCode::BAD_REQUEST, "订阅 ID 正则表达式语法无效");
+                }
+                settings.rate_limit_max = settings.rate_limit_max.clamp(1, 100_000);
+                settings.rate_limit_window_sec = settings.rate_limit_window_sec.clamp(1, 3600);
+                settings.auto_ban_threshold = settings.auto_ban_threshold.clamp(5, 100_000);
+                settings.auto_ban_duration_min =
+                    settings.auto_ban_duration_min.clamp(1, 60 * 24 * 365);
+                settings.log_retention_days = settings.log_retention_days.clamp(1, 3650);
+                settings.log_max_rows = settings.log_max_rows.clamp(1_000, 10_000_000);
+                settings.sub_id_params = settings
+                    .sub_id_params
+                    .into_iter()
+                    .map(|s| s.trim().to_string())
+                    .filter(|s| !s.is_empty())
+                    .collect();
+                settings.sub_id_rate_limit_max = settings.sub_id_rate_limit_max.clamp(1, 100_000);
+                settings.sub_id_rate_limit_window_sec =
+                    settings.sub_id_rate_limit_window_sec.clamp(1, 3600);
+                settings.backup_interval_hours = settings.backup_interval_hours.clamp(1, 720);
+                settings.backup_keep = settings.backup_keep.clamp(1, 100);
+                settings.version_provider = sanitize_version_provider(&settings.version_provider);
+                settings.version_prefix = sanitize_version_wrapper(&settings.version_prefix);
+                settings.version_suffix = sanitize_version_wrapper(&settings.version_suffix);
+                if let Err(e) = state.db.save_settings(&settings) {
+                    return err_response(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string());
+                }
+                state.set_settings(settings);
+            }
+            Err(e) => return err_response(StatusCode::BAD_REQUEST, &format!("settings 配置无效: {e}")),
+        }
+    }
+
+    if let Some(blacklist_value) = obj.get("blacklist").and_then(|v| v.as_array()) {
+        for item in blacklist_value {
+            match serde_json::from_value::<BlacklistInput>(item.clone()) {
+                Ok(input) => {
+                    if let Err(e) = state.db.upsert_blacklist(&input, "import") {
+                        return err_response(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string());
+                    }
+                }
+                Err(e) => {
+                    return err_response(StatusCode::BAD_REQUEST, &format!("blacklist 条目无效: {e}"));
+                }
+            }
+        }
+        state.guard.reload();
+    }
+
+    audit(
+        &state,
+        Some(&headers),
+        "",
+        "config.import",
+        "config",
+        &format!("backends={imported_backends}"),
+    );
+    Json(json!({ "ok": true, "importedBackends": imported_backends })).into_response()
+}
+
+pub async fn list_backups_handler(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    if let Some(r) = require_auth(&headers, &state) {
+        return r;
+    }
+    Json(backup::list_backups(&state.config.backup_dir)).into_response()
+}
+
+pub async fn create_backup_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Response {
+    if let Some(r) = require_auth(&headers, &state) {
+        return r;
+    }
+    let keep = state.get_settings().backup_keep;
+    match backup::run_backup(&state.db, &state.config.backup_dir, keep) {
+        Ok(info) => {
+            audit(
+                &state,
+                Some(&headers),
+                "",
+                "backup.create",
+                &info.file,
+                &format!("size={}", info.size_bytes),
+            );
+            Json(json!({ "ok": true, "backup": info })).into_response()
+        }
+        Err(e) => err_response(StatusCode::INTERNAL_SERVER_ERROR, &e),
+    }
+}
+
+pub async fn test_alert_handler(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    if let Some(r) = require_auth(&headers, &state) {
+        return r;
+    }
+    let Some(alerts) = state.alerts.clone() else {
+        return err_response(
+            StatusCode::BAD_REQUEST,
+            "未配置 ALERT_WEBHOOK_URL，无法发送测试告警",
+        );
+    };
+    let event = AlertEvent {
+        key: "manual-test".into(),
+        level: "info".into(),
+        title: "subconverter-guard 测试告警".into(),
+        message: "这是一条来自后台的测试告警，说明 Webhook 配置可用。".into(),
+    };
+    let result = alerts.send_now(&event).await;
+    audit(
+        &state,
+        Some(&headers),
+        "",
+        "alert.test",
+        "webhook",
+        if result.is_ok() { "ok" } else { "failed" },
+    );
+    match result {
+        Ok((status, body)) => Json(json!({ "ok": true, "status": status, "body": body })).into_response(),
+        Err(e) => (StatusCode::BAD_GATEWAY, Json(json!({ "ok": false, "error": e }))).into_response(),
+    }
+}
+
+pub async fn metrics(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    if let Some(r) = require_auth(&headers, &state) {
+        return r;
+    }
+    use std::fmt::Write as _;
+    let snapshot = state.pool.snapshot();
+    let routing = &snapshot.routing;
+    let cache = state.cache.stats(routing.cache_enabled, routing.cache_max_entries);
+    let m = &state.metrics;
+    let mut out = String::new();
+    let _ = writeln!(out, "# HELP guard_requests_total Total guarded requests handled.");
+    let _ = writeln!(out, "# TYPE guard_requests_total counter");
+    let _ = writeln!(out, "guard_requests_total {}", m.requests_total.load(Ordering::Relaxed));
+    let _ = writeln!(out, "guard_requests_allowed_total {}", m.allowed_total.load(Ordering::Relaxed));
+    let _ = writeln!(out, "guard_requests_blocked_total {}", m.blocked_total.load(Ordering::Relaxed));
+    let _ = writeln!(out, "guard_requests_ratelimited_total {}", m.ratelimited_total.load(Ordering::Relaxed));
+    let _ = writeln!(out, "guard_requests_errors_total {}", m.errors_total.load(Ordering::Relaxed));
+    let _ = writeln!(out, "guard_failover_requests_total {}", m.failover_requests.load(Ordering::Relaxed));
+    let _ = writeln!(out, "guard_cache_hits_total {}", m.cache_hits.load(Ordering::Relaxed));
+    let _ = writeln!(out, "guard_cache_misses_total {}", m.cache_misses.load(Ordering::Relaxed));
+    let _ = writeln!(out, "guard_cache_coalesced_total {}", m.cache_coalesced.load(Ordering::Relaxed));
+    let _ = writeln!(out, "guard_cache_stale_total {}", m.cache_stale.load(Ordering::Relaxed));
+    let _ = writeln!(out, "guard_cache_enabled {}", if cache.enabled { 1 } else { 0 });
+    let _ = writeln!(out, "guard_cache_entries {}", cache.entries);
+    let _ = writeln!(out, "guard_backends_total {}", snapshot.summary.total);
+    let _ = writeln!(out, "guard_backends_enabled {}", snapshot.summary.enabled);
+    let _ = writeln!(out, "guard_backends_healthy {}", snapshot.summary.healthy);
+    let _ = writeln!(out, "guard_backends_open_circuit {}", snapshot.summary.open_circuit);
+    let settings = state.get_settings();
+    if let Ok(logs) = state.db.get_log_storage(
+        settings.log_retention_days,
+        settings.log_max_rows,
+        state.config.cleanup_interval_sec,
+    ) {
+        let _ = writeln!(out, "# HELP guard_logs_total Total request logs currently stored.");
+        let _ = writeln!(out, "# TYPE guard_logs_total gauge");
+        let _ = writeln!(out, "guard_logs_total {}", logs.total_logs);
+        let _ = writeln!(out, "guard_logs_expired_pending {}", logs.expired_logs);
+        let _ = writeln!(out, "guard_logs_over_limit_pending {}", logs.over_limit_logs);
+        let _ = writeln!(out, "guard_logs_retention_days {}", logs.retention_days);
+        let _ = writeln!(out, "guard_logs_max_rows {}", logs.max_rows);
+        let _ = writeln!(
+            out,
+            "guard_logs_oldest_timestamp_seconds {}",
+            logs.oldest_ts.unwrap_or(0) / 1000
+        );
+        let _ = writeln!(out, "guard_logs_database_bytes {}", logs.database_bytes);
+    }
+    let _ = writeln!(out, "# TYPE guard_backend_up gauge");
+    for b in &snapshot.items {
+        let name = b.name.replace('\\', "\\\\").replace('"', "\\\"");
+        let labels = format!("backend=\"{name}\",id=\"{}\"", b.id);
+        let up = if b.enabled && !b.drain && b.online && b.circuit == "closed" { 1 } else { 0 };
+        let open = if b.circuit == "open" { 1 } else { 0 };
+        let _ = writeln!(out, "guard_backend_up{{{labels}}} {up}");
+        let _ = writeln!(out, "guard_backend_circuit_open{{{labels}}} {open}");
+        let _ = writeln!(out, "guard_backend_requests_total{{{labels}}} {}", b.requests);
+        let _ = writeln!(out, "guard_backend_success_total{{{labels}}} {}", b.successes);
+        let _ = writeln!(out, "guard_backend_failures_total{{{labels}}} {}", b.failures);
+        let _ = writeln!(out, "guard_backend_failovers_in_total{{{labels}}} {}", b.failovers_in);
+        let _ = writeln!(out, "guard_backend_latency_ms{{{labels}}} {}", b.ewma_latency_ms.unwrap_or(0));
+    }
+    (
+        StatusCode::OK,
+        [(header::CONTENT_TYPE, "text/plain; version=0.0.4; charset=utf-8")],
+        out,
+    )
+        .into_response()
 }

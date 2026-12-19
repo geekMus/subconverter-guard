@@ -88,6 +88,17 @@ pub struct SubscriptionUserInfo {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct AttemptRecord {
+    pub backend_id: i64,
+    pub backend_name: String,
+    pub status: Option<u16>,
+    pub latency_ms: u64,
+    pub outcome: String,
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct RequestLogRecord {
     pub id: i64,
     pub ts: i64,
@@ -111,6 +122,12 @@ pub struct RequestLogRecord {
     pub matched_rule_value: Option<String>,
     pub error_message: Option<String>,
     pub userinfo: Option<SubscriptionUserInfo>,
+    pub backend_id: Option<i64>,
+    pub backend_name: Option<String>,
+    pub attempt_count: i64,
+    pub failover: bool,
+    pub attempts: Vec<AttemptRecord>,
+    pub cache_status: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -136,6 +153,12 @@ pub struct NewRequestLog {
     pub matched_rule_value: Option<String>,
     pub error_message: Option<String>,
     pub userinfo: Option<SubscriptionUserInfo>,
+    pub backend_id: Option<i64>,
+    pub backend_name: Option<String>,
+    pub attempt_count: i64,
+    pub failover: bool,
+    pub attempts: Vec<AttemptRecord>,
+    pub cache_status: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -211,6 +234,8 @@ pub struct DashboardStats {
     pub unique_ips: i64,
     pub active_blacklist_rules: i64,
     pub avg_latency_ms: i64,
+    pub failover_requests: i64,
+    pub cache_hits: i64,
     pub timeline: Vec<TimeBucket>,
     pub top_domains: Vec<TopItem>,
     pub top_sub_ids: Vec<TopItem>,
@@ -220,6 +245,20 @@ pub struct DashboardStats {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct LogStorageStats {
+    pub total_logs: i64,
+    pub oldest_ts: Option<i64>,
+    pub newest_ts: Option<i64>,
+    pub retention_days: i64,
+    pub max_rows: i64,
+    pub cleanup_interval_sec: u64,
+    pub expired_logs: i64,
+    pub over_limit_logs: i64,
+    pub database_bytes: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
 pub struct RuntimeSettings {
     pub rate_limit_enabled: bool,
     pub rate_limit_max: u32,
@@ -228,8 +267,52 @@ pub struct RuntimeSettings {
     pub auto_ban_threshold: u32,
     pub auto_ban_duration_min: i64,
     pub log_retention_days: i64,
+    pub log_max_rows: i64,
     pub sub_id_params: Vec<String>,
     pub sub_id_regex: String,
+    pub sub_id_rate_limit_enabled: bool,
+    pub sub_id_rate_limit_max: u32,
+    pub sub_id_rate_limit_window_sec: u64,
+    pub backup_enabled: bool,
+    pub backup_interval_hours: u64,
+    pub backup_keep: u32,
+    pub version_provider: String,
+    pub version_prefix: String,
+    pub version_suffix: String,
+}
+
+impl Default for RuntimeSettings {
+    fn default() -> Self {
+        Self {
+            rate_limit_enabled: true,
+            rate_limit_max: 60,
+            rate_limit_window_sec: 60,
+            auto_ban_enabled: false,
+            auto_ban_threshold: 120,
+            auto_ban_duration_min: 60,
+            log_retention_days: 30,
+            log_max_rows: 200_000,
+            sub_id_params: vec![
+                "id".into(),
+                "sub_id".into(),
+                "subid".into(),
+                "token".into(),
+                "sub".into(),
+                "key".into(),
+                "subscribe".into(),
+            ],
+            sub_id_regex: String::new(),
+            sub_id_rate_limit_enabled: false,
+            sub_id_rate_limit_max: 120,
+            sub_id_rate_limit_window_sec: 60,
+            backup_enabled: false,
+            backup_interval_hours: 24,
+            backup_keep: 7,
+            version_provider: String::new(),
+            version_prefix: String::new(),
+            version_suffix: String::new(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -259,4 +342,240 @@ pub struct AuthState {
     pub authenticated: bool,
     pub auth_required: bool,
     pub expires_at: Option<i64>,
+    pub version: String,
 }
+
+// ---------------------------------------------------------------------------
+// Multi-backend upstream pool
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone)]
+pub struct BackendRecord {
+    pub id: i64,
+    pub name: String,
+    pub url: String,
+    /// Raw stored token (may be encrypted with "enc:v1:" prefix).
+    pub token: String,
+    pub weight: u32,
+    pub enabled: bool,
+    pub drain: bool,
+    pub timeout_ms: Option<u64>,
+    pub tags: String,
+    pub created_at: i64,
+    pub updated_at: i64,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BackendUpsert {
+    pub name: Option<String>,
+    pub url: Option<String>,
+    pub token: Option<String>,
+    pub weight: Option<u32>,
+    pub enabled: Option<bool>,
+    pub drain: Option<bool>,
+    pub timeout_ms: Option<u64>,
+    pub tags: Option<String>,
+}
+
+/// Backend as exposed to the admin UI. Tokens are never returned.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BackendView {
+    pub id: i64,
+    pub name: String,
+    pub url: String,
+    pub has_token: bool,
+    pub weight: u32,
+    pub enabled: bool,
+    pub drain: bool,
+    pub timeout_ms: Option<u64>,
+    pub tags: String,
+    pub created_at: i64,
+    pub updated_at: i64,
+    pub online: bool,
+    pub circuit: String,
+    pub version: Option<String>,
+    pub probe_latency_ms: Option<u64>,
+    pub ewma_latency_ms: Option<u64>,
+    pub consecutive_failures: u32,
+    pub last_error: Option<String>,
+    pub checked_at: Option<i64>,
+    pub active_requests: u64,
+    pub requests: u64,
+    pub successes: u64,
+    pub failures: u64,
+    pub failovers_out: u64,
+    pub failovers_in: u64,
+    pub hourly: Vec<BackendHourBucket>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BackendHourBucket {
+    pub ts: i64,
+    pub requests: u64,
+    pub failures: u64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PoolSummary {
+    pub total: usize,
+    pub enabled: usize,
+    pub healthy: usize,
+    pub open_circuit: usize,
+    pub draining: usize,
+    pub active_requests: u64,
+    pub strategy: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BackendListResponse {
+    pub items: Vec<BackendView>,
+    pub summary: PoolSummary,
+    pub routing: RoutingSettings,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct RoutingSettings {
+    /// weighted_rr | least_latency | sticky
+    pub strategy: String,
+    pub max_attempts: u32,
+    pub attempt_timeout_ms: u64,
+    pub total_timeout_ms: u64,
+    pub probe_interval_sec: u64,
+    pub failure_threshold: u32,
+    pub cooldown_sec: u64,
+    /// sub_id | url | ip
+    pub sticky_key: String,
+    pub canary_backend_id: Option<i64>,
+    pub canary_percent: u8,
+    pub cache_enabled: bool,
+    pub cache_ttl_sec: u64,
+    pub cache_max_entries: u32,
+    pub cache_max_body_bytes: u64,
+    pub cache_stale_if_error: bool,
+}
+
+impl Default for RoutingSettings {
+    fn default() -> Self {
+        Self {
+            strategy: "weighted_rr".into(),
+            max_attempts: 2,
+            attempt_timeout_ms: 10_000,
+            total_timeout_ms: 25_000,
+            probe_interval_sec: 15,
+            failure_threshold: 3,
+            cooldown_sec: 30,
+            sticky_key: "sub_id".into(),
+            canary_backend_id: None,
+            canary_percent: 0,
+            cache_enabled: false,
+            cache_ttl_sec: 60,
+            cache_max_entries: 512,
+            cache_max_body_bytes: 2 * 1024 * 1024,
+            cache_stale_if_error: true,
+        }
+    }
+}
+
+impl RoutingSettings {
+    pub fn normalized(mut self) -> Self {
+        if !matches!(
+            self.strategy.as_str(),
+            "weighted_rr" | "least_latency" | "sticky"
+        ) {
+            self.strategy = "weighted_rr".into();
+        }
+        if !matches!(self.sticky_key.as_str(), "sub_id" | "url" | "ip") {
+            self.sticky_key = "sub_id".into();
+        }
+        self.max_attempts = self.max_attempts.clamp(1, 5);
+        self.attempt_timeout_ms = self.attempt_timeout_ms.clamp(500, 120_000);
+        self.total_timeout_ms = self
+            .total_timeout_ms
+            .clamp(self.attempt_timeout_ms, 300_000);
+        self.probe_interval_sec = self.probe_interval_sec.clamp(5, 3600);
+        self.failure_threshold = self.failure_threshold.clamp(1, 100);
+        self.cooldown_sec = self.cooldown_sec.clamp(1, 3600);
+        self.canary_percent = self.canary_percent.min(100);
+        self.cache_ttl_sec = self.cache_ttl_sec.clamp(1, 86_400);
+        self.cache_max_entries = self.cache_max_entries.clamp(1, 10_000);
+        self.cache_max_body_bytes = self.cache_max_body_bytes.clamp(1024, 64 * 1024 * 1024);
+        self
+    }
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CacheStats {
+    pub enabled: bool,
+    pub entries: usize,
+    pub max_entries: u32,
+    pub hits: u64,
+    pub misses: u64,
+    pub coalesced: u64,
+    pub stale_hits: u64,
+    pub evictions: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AuditLogRecord {
+    pub id: i64,
+    pub ts: i64,
+    pub actor: String,
+    pub ip: String,
+    pub action: String,
+    pub target: String,
+    pub detail: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SubscriptionInsight {
+    pub sub_id: String,
+    pub requests: i64,
+    pub first_seen: i64,
+    pub last_seen: i64,
+    pub upload: Option<u64>,
+    pub download: Option<u64>,
+    pub total: Option<u64>,
+    pub expire: Option<u64>,
+    pub domains: Vec<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ConvertTestBody {
+    pub url: String,
+    pub target: Option<String>,
+    pub config: Option<String>,
+    pub backend_id: Option<i64>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ConvertTestResponse {
+    pub ok: bool,
+    pub status: u16,
+    pub latency_ms: u64,
+    pub backend_id: Option<i64>,
+    pub backend_name: Option<String>,
+    pub attempts: Vec<AttemptRecord>,
+    pub content_type: Option<String>,
+    pub body_bytes: usize,
+    pub preview: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BackupInfo {
+    pub file: String,
+    pub size_bytes: u64,
+    pub created_at: i64,
+}
+

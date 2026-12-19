@@ -7,9 +7,10 @@ use chrono::{Local, TimeZone};
 use rusqlite::{params, params_from_iter, Connection, OptionalExtension, Row, ToSql};
 
 use crate::models::{
-    BlacklistEntry, BlacklistInput, BlacklistPatch, BlacklistType, DashboardStats, NewRequestLog,
-    PaginatedResponse, RequestAction, RequestLogRecord, RuntimeSettings, SubscriptionUserInfo,
-    TimeBucket, TopItem,
+    AuditLogRecord, BackendRecord, BlacklistEntry, BlacklistInput,
+    BlacklistPatch, BlacklistType, DashboardStats, LogStorageStats, NewRequestLog,
+    PaginatedResponse, RequestAction, RequestLogRecord, RoutingSettings, RuntimeSettings,
+    SubscriptionInsight, SubscriptionUserInfo, TimeBucket, TopItem,
 };
 
 #[derive(Debug, Default)]
@@ -48,6 +49,53 @@ fn truncate_chars(s: &str, max_chars: usize) -> String {
     }
 }
 
+fn ensure_column(
+    conn: &Connection,
+    table: &str,
+    column: &str,
+    ddl: &str,
+) -> rusqlite::Result<()> {
+    let mut stmt = conn.prepare(&format!("PRAGMA table_info({table})"))?;
+    let exists = stmt
+        .query_map([], |r| r.get::<_, String>(1))?
+        .filter_map(Result::ok)
+        .any(|name| name == column);
+    if !exists {
+        conn.execute_batch(&format!(
+            "ALTER TABLE {table} ADD COLUMN {column} {ddl}"
+        ))?;
+    }
+    Ok(())
+}
+
+fn map_backend_row(row: &Row<'_>) -> rusqlite::Result<BackendRecord> {
+    Ok(BackendRecord {
+        id: row.get("id")?,
+        name: row.get("name")?,
+        url: row.get("url")?,
+        token: row.get("token")?,
+        weight: row.get::<_, i64>("weight")?.max(1) as u32,
+        enabled: row.get::<_, i64>("enabled")? == 1,
+        drain: row.get::<_, i64>("drain")? == 1,
+        timeout_ms: row.get::<_, Option<i64>>("timeout_ms")?.map(|v| v.max(0) as u64),
+        tags: row.get("tags")?,
+        created_at: row.get("created_at")?,
+        updated_at: row.get("updated_at")?,
+    })
+}
+
+fn map_audit_row(row: &Row<'_>) -> rusqlite::Result<AuditLogRecord> {
+    Ok(AuditLogRecord {
+        id: row.get("id")?,
+        ts: row.get("ts")?,
+        actor: row.get("actor")?,
+        ip: row.get("ip")?,
+        action: row.get("action")?,
+        target: row.get("target")?,
+        detail: row.get("detail")?,
+    })
+}
+
 fn map_log_row(row: &Row<'_>) -> rusqlite::Result<RequestLogRecord> {
     let action_str: String = row.get("action")?;
     let matched_type_str: Option<String> = row.get("matched_rule_type")?;
@@ -59,6 +107,7 @@ fn map_log_row(row: &Row<'_>) -> rusqlite::Result<RequestLogRecord> {
     let upstream_status: Option<i64> = row.get("upstream_status")?;
     let latency_ms: i64 = row.get("latency_ms")?;
     let response_bytes: i64 = row.get("response_bytes")?;
+    let attempts_json: Option<String> = row.get("attempts_json").unwrap_or(None);
 
     Ok(RequestLogRecord {
         id: row.get("id")?,
@@ -83,6 +132,14 @@ fn map_log_row(row: &Row<'_>) -> rusqlite::Result<RequestLogRecord> {
         matched_rule_value: row.get("matched_rule_value")?,
         error_message: row.get("error_message")?,
         userinfo: parse_userinfo(userinfo_json),
+        backend_id: row.get("backend_id").unwrap_or(None),
+        backend_name: row.get("backend_name").unwrap_or(None),
+        attempt_count: row.get::<_, Option<i64>>("attempt_count").unwrap_or(None).unwrap_or(1),
+        failover: row.get::<_, Option<i64>>("failover").unwrap_or(None).unwrap_or(0) == 1,
+        attempts: attempts_json
+            .and_then(|s| serde_json::from_str(&s).ok())
+            .unwrap_or_default(),
+        cache_status: row.get("cache_status").unwrap_or(None),
     })
 }
 
@@ -195,14 +252,58 @@ impl GuardDatabase {
               updated_at INTEGER NOT NULL
             );
 
-            CREATE TABLE IF NOT EXISTS admin_sessions (
-              token_hash TEXT PRIMARY KEY,
+            CREATE TABLE IF NOT EXISTS backends (
+              id INTEGER PRIMARY KEY AUTOINCREMENT,
+              name TEXT NOT NULL,
+              url TEXT NOT NULL UNIQUE,
+              token TEXT NOT NULL DEFAULT '',
+              weight INTEGER NOT NULL DEFAULT 1,
+              enabled INTEGER NOT NULL DEFAULT 1,
+              drain INTEGER NOT NULL DEFAULT 0,
+              timeout_ms INTEGER,
+              tags TEXT NOT NULL DEFAULT '',
               created_at INTEGER NOT NULL,
-              expires_at INTEGER NOT NULL,
-              client_ip TEXT NOT NULL DEFAULT '',
-              user_agent TEXT NOT NULL DEFAULT ''
+              updated_at INTEGER NOT NULL
             );
+
+            CREATE TABLE IF NOT EXISTS admin_audit (
+              id INTEGER PRIMARY KEY AUTOINCREMENT,
+              ts INTEGER NOT NULL,
+              actor TEXT NOT NULL DEFAULT 'admin',
+              ip TEXT NOT NULL DEFAULT '',
+              action TEXT NOT NULL,
+              target TEXT NOT NULL DEFAULT '',
+              detail TEXT NOT NULL DEFAULT ''
+            );
+
+            CREATE INDEX IF NOT EXISTS idx_audit_ts ON admin_audit (ts DESC);
             ",
+        )?;
+
+        // Online migrations for databases created by older versions.
+        ensure_column(&conn, "request_logs", "backend_id", "INTEGER")?;
+        ensure_column(&conn, "request_logs", "backend_name", "TEXT")?;
+        ensure_column(
+            &conn,
+            "request_logs",
+            "attempt_count",
+            "INTEGER NOT NULL DEFAULT 1",
+        )?;
+        ensure_column(
+            &conn,
+            "request_logs",
+            "failover",
+            "INTEGER NOT NULL DEFAULT 0",
+        )?;
+        ensure_column(
+            &conn,
+            "request_logs",
+            "attempts_json",
+            "TEXT NOT NULL DEFAULT '[]'",
+        )?;
+        ensure_column(&conn, "request_logs", "cache_status", "TEXT")?;
+        conn.execute_batch(
+            "CREATE INDEX IF NOT EXISTS idx_logs_backend ON request_logs (backend_id);",
         )?;
 
         Ok(Self {
@@ -223,18 +324,22 @@ impl GuardDatabase {
             .userinfo
             .as_ref()
             .and_then(|u| serde_json::to_string(u).ok());
+        let attempts_json =
+            serde_json::to_string(&entry.attempts).unwrap_or_else(|_| "[]".into());
 
         conn.execute(
             "INSERT INTO request_logs (
                 ts, client_ip, user_agent, method, path, query_raw, target, config_url,
                 sub_urls_json, sub_domains_json, sub_ids_json,
                 status_code, upstream_status, latency_ms, response_bytes, action,
-                matched_rule_id, matched_rule_type, matched_rule_value, error_message, userinfo_json
+                matched_rule_id, matched_rule_type, matched_rule_value, error_message, userinfo_json,
+                backend_id, backend_name, attempt_count, failover, attempts_json, cache_status
             ) VALUES (
                 ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8,
                 ?9, ?10, ?11,
                 ?12, ?13, ?14, ?15, ?16,
-                ?17, ?18, ?19, ?20, ?21
+                ?17, ?18, ?19, ?20, ?21,
+                ?22, ?23, ?24, ?25, ?26, ?27
             )",
             params![
                 entry.ts,
@@ -258,6 +363,12 @@ impl GuardDatabase {
                 entry.matched_rule_value,
                 entry.error_message,
                 userinfo_json,
+                entry.backend_id,
+                entry.backend_name,
+                entry.attempt_count as i64,
+                entry.failover as i64,
+                attempts_json,
+                entry.cache_status,
             ],
         )?;
         let id = conn.last_insert_rowid();
@@ -285,6 +396,12 @@ impl GuardDatabase {
             matched_rule_value: entry.matched_rule_value,
             error_message: entry.error_message,
             userinfo: entry.userinfo,
+            backend_id: entry.backend_id,
+            backend_name: entry.backend_name,
+            attempt_count: entry.attempt_count,
+            failover: entry.failover,
+            attempts: entry.attempts,
+            cache_status: entry.cache_status,
         })
     }
 
@@ -392,6 +509,57 @@ impl GuardDatabase {
         conn.execute("DELETE FROM request_logs WHERE ts < ?1", [cutoff])
     }
 
+    /// Trim the oldest request logs so at most `max_rows` rows remain.
+    pub fn prune_logs_over_max_rows(&self, max_rows: i64) -> rusqlite::Result<usize> {
+        if max_rows <= 0 {
+            return Ok(0);
+        }
+        let conn = self.conn.lock().expect("db mutex poisoned");
+        conn.execute(
+            "DELETE FROM request_logs WHERE id IN (
+                 SELECT id FROM request_logs ORDER BY ts DESC, id DESC LIMIT -1 OFFSET ?1
+             )",
+            [max_rows],
+        )
+    }
+
+    pub fn get_log_storage(
+        &self,
+        retention_days: i64,
+        max_rows: i64,
+        cleanup_interval_sec: u64,
+    ) -> rusqlite::Result<LogStorageStats> {
+        let conn = self.conn.lock().expect("db mutex poisoned");
+        let (total_logs, oldest_ts, newest_ts): (i64, Option<i64>, Option<i64>) = conn.query_row(
+            "SELECT COUNT(*), MIN(ts), MAX(ts) FROM request_logs",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )?;
+        let cutoff = now_ms() - retention_days.max(0) * 86_400_000;
+        let expired_logs: i64 = conn.query_row(
+            "SELECT COUNT(*) FROM request_logs WHERE ts < ?1",
+            [cutoff],
+            |r| r.get(0),
+        )?;
+        let page_count: i64 = conn
+            .query_row("PRAGMA page_count", [], |r| r.get(0))
+            .unwrap_or(0);
+        let page_size: i64 = conn
+            .query_row("PRAGMA page_size", [], |r| r.get(0))
+            .unwrap_or(0);
+        Ok(LogStorageStats {
+            total_logs,
+            oldest_ts,
+            newest_ts,
+            retention_days,
+            max_rows,
+            cleanup_interval_sec,
+            expired_logs,
+            over_limit_logs: (total_logs - max_rows.max(0)).max(0),
+            database_bytes: page_count.saturating_mul(page_size),
+        })
+    }
+
     pub fn clear_all_logs(&self) -> rusqlite::Result<usize> {
         let conn = self.conn.lock().expect("db mutex poisoned");
         conn.execute("DELETE FROM request_logs", [])
@@ -404,13 +572,24 @@ impl GuardDatabase {
         let window_start = now - safe_hours * 3_600_000;
         let today_start = start_of_today_ms();
 
-        let (total, blocked, ratelimited, errors, unique_ips, avg_latency): (
+        let (
+            total,
+            blocked,
+            ratelimited,
+            errors,
+            unique_ips,
+            avg_latency,
+            failover_requests,
+            cache_hits,
+        ): (
             i64,
             Option<i64>,
             Option<i64>,
             Option<i64>,
             i64,
             Option<f64>,
+            Option<i64>,
+            Option<i64>,
         ) = conn.query_row(
             "SELECT
                 COUNT(*),
@@ -418,7 +597,9 @@ impl GuardDatabase {
                 SUM(CASE WHEN action = 'ratelimit' THEN 1 ELSE 0 END),
                 SUM(CASE WHEN action = 'error' THEN 1 ELSE 0 END),
                 COUNT(DISTINCT client_ip),
-                AVG(CASE WHEN action = 'allow' THEN latency_ms ELSE NULL END)
+                AVG(CASE WHEN action = 'allow' THEN latency_ms ELSE NULL END),
+                SUM(CASE WHEN failover = 1 THEN 1 ELSE 0 END),
+                SUM(CASE WHEN action = 'allow' AND cache_status IN ('hit', 'coalesced', 'stale') THEN 1 ELSE 0 END)
              FROM request_logs WHERE ts >= ?1",
             [window_start],
             |r| {
@@ -429,6 +610,8 @@ impl GuardDatabase {
                     r.get(3)?,
                     r.get(4)?,
                     r.get(5)?,
+                    r.get(6)?,
+                    r.get(7)?,
                 ))
             },
         )?;
@@ -552,6 +735,8 @@ impl GuardDatabase {
             unique_ips,
             active_blacklist_rules: active_rules,
             avg_latency_ms: avg_latency.map(|v| v.round() as i64).unwrap_or(0),
+            failover_requests: failover_requests.unwrap_or(0),
+            cache_hits: cache_hits.unwrap_or(0),
             timeline,
             top_domains: to_top(domain_counts),
             top_sub_ids: to_top(sub_id_counts),
@@ -754,8 +939,34 @@ impl GuardDatabase {
                 defaults.auto_ban_duration_min,
             ),
             log_retention_days: parse_field(&map, "logRetentionDays", defaults.log_retention_days),
+            log_max_rows: parse_field(&map, "logMaxRows", defaults.log_max_rows),
             sub_id_params: parse_field(&map, "subIdParams", defaults.sub_id_params.clone()),
             sub_id_regex: parse_field(&map, "subIdRegex", defaults.sub_id_regex.clone()),
+            sub_id_rate_limit_enabled: parse_field(
+                &map,
+                "subIdRateLimitEnabled",
+                defaults.sub_id_rate_limit_enabled,
+            ),
+            sub_id_rate_limit_max: parse_field(
+                &map,
+                "subIdRateLimitMax",
+                defaults.sub_id_rate_limit_max,
+            ),
+            sub_id_rate_limit_window_sec: parse_field(
+                &map,
+                "subIdRateLimitWindowSec",
+                defaults.sub_id_rate_limit_window_sec,
+            ),
+            backup_enabled: parse_field(&map, "backupEnabled", defaults.backup_enabled),
+            backup_interval_hours: parse_field(
+                &map,
+                "backupIntervalHours",
+                defaults.backup_interval_hours,
+            ),
+            backup_keep: parse_field(&map, "backupKeep", defaults.backup_keep),
+            version_provider: parse_field(&map, "versionProvider", defaults.version_provider.clone()),
+            version_prefix: parse_field(&map, "versionPrefix", defaults.version_prefix.clone()),
+            version_suffix: parse_field(&map, "versionSuffix", defaults.version_suffix.clone()),
         }
     }
 
@@ -771,8 +982,33 @@ impl GuardDatabase {
             ("autoBanThreshold", serde_json::to_string(&settings.auto_ban_threshold).unwrap()),
             ("autoBanDurationMin", serde_json::to_string(&settings.auto_ban_duration_min).unwrap()),
             ("logRetentionDays", serde_json::to_string(&settings.log_retention_days).unwrap()),
+            ("logMaxRows", serde_json::to_string(&settings.log_max_rows).unwrap()),
             ("subIdParams", serde_json::to_string(&settings.sub_id_params).unwrap()),
             ("subIdRegex", serde_json::to_string(&settings.sub_id_regex).unwrap()),
+            (
+                "subIdRateLimitEnabled",
+                serde_json::to_string(&settings.sub_id_rate_limit_enabled).unwrap(),
+            ),
+            (
+                "subIdRateLimitMax",
+                serde_json::to_string(&settings.sub_id_rate_limit_max).unwrap(),
+            ),
+            (
+                "subIdRateLimitWindowSec",
+                serde_json::to_string(&settings.sub_id_rate_limit_window_sec).unwrap(),
+            ),
+            (
+                "backupEnabled",
+                serde_json::to_string(&settings.backup_enabled).unwrap(),
+            ),
+            (
+                "backupIntervalHours",
+                serde_json::to_string(&settings.backup_interval_hours).unwrap(),
+            ),
+            ("backupKeep", serde_json::to_string(&settings.backup_keep).unwrap()),
+            ("versionProvider", serde_json::to_string(&settings.version_provider).unwrap()),
+            ("versionPrefix", serde_json::to_string(&settings.version_prefix).unwrap()),
+            ("versionSuffix", serde_json::to_string(&settings.version_suffix).unwrap()),
         ];
 
         for (k, v) in pairs {
@@ -786,51 +1022,349 @@ impl GuardDatabase {
         Ok(())
     }
 
-    pub fn create_session(
+    pub fn load_routing(&self, defaults: &RoutingSettings) -> RoutingSettings {
+        let conn = self.conn.lock().expect("db mutex poisoned");
+        let raw = conn
+            .query_row(
+                "SELECT value FROM settings WHERE key = 'routing'",
+                [],
+                |r| r.get::<_, String>(0),
+            )
+            .optional()
+            .ok()
+            .flatten();
+        raw.and_then(|s| serde_json::from_str::<RoutingSettings>(&s).ok())
+            .unwrap_or_else(|| defaults.clone())
+            .normalized()
+    }
+
+    pub fn save_routing(&self, routing: &RoutingSettings) -> rusqlite::Result<()> {
+        let conn = self.conn.lock().expect("db mutex poisoned");
+        let raw = serde_json::to_string(routing).unwrap_or_else(|_| "{}".into());
+        conn.execute(
+            "INSERT INTO settings (key, value, updated_at) VALUES ('routing', ?1, ?2)
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
+            params![raw, now_ms()],
+        )?;
+        Ok(())
+    }
+
+    pub fn list_backends(&self) -> rusqlite::Result<Vec<BackendRecord>> {
+        let conn = self.conn.lock().expect("db mutex poisoned");
+        let mut stmt = conn.prepare("SELECT * FROM backends ORDER BY id ASC")?;
+        let items = stmt
+            .query_map([], map_backend_row)?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok(items)
+    }
+
+    pub fn get_backend(&self, id: i64) -> rusqlite::Result<Option<BackendRecord>> {
+        let conn = self.conn.lock().expect("db mutex poisoned");
+        conn.query_row("SELECT * FROM backends WHERE id = ?1", [id], map_backend_row)
+            .optional()
+    }
+
+    pub fn backend_count(&self) -> rusqlite::Result<i64> {
+        let conn = self.conn.lock().expect("db mutex poisoned");
+        conn.query_row("SELECT COUNT(*) FROM backends", [], |r| r.get(0))
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn insert_backend(
         &self,
-        token_hash: &str,
-        expires_at: i64,
-        client_ip: &str,
-        user_agent: &str,
-    ) -> rusqlite::Result<()> {
+        name: &str,
+        url: &str,
+        token: &str,
+        weight: u32,
+        enabled: bool,
+        drain: bool,
+        timeout_ms: Option<u64>,
+        tags: &str,
+    ) -> rusqlite::Result<BackendRecord> {
+        let conn = self.conn.lock().expect("db mutex poisoned");
+        let now = now_ms();
+        conn.execute(
+            "INSERT INTO backends (name, url, token, weight, enabled, drain, timeout_ms, tags, created_at, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?9)",
+            params![
+                name,
+                url,
+                token,
+                weight.max(1) as i64,
+                enabled as i64,
+                drain as i64,
+                timeout_ms.map(|v| v as i64),
+                tags,
+                now
+            ],
+        )?;
+        let id = conn.last_insert_rowid();
+        Ok(BackendRecord {
+            id,
+            name: name.to_string(),
+            url: url.to_string(),
+            token: token.to_string(),
+            weight: weight.max(1),
+            enabled,
+            drain,
+            timeout_ms,
+            tags: tags.to_string(),
+            created_at: now,
+            updated_at: now,
+        })
+    }
+
+    pub fn update_backend(&self, record: &BackendRecord) -> rusqlite::Result<()> {
         let conn = self.conn.lock().expect("db mutex poisoned");
         conn.execute(
-            "INSERT OR REPLACE INTO admin_sessions (token_hash, created_at, expires_at, client_ip, user_agent)
-             VALUES (?1, ?2, ?3, ?4, ?5)",
+            "UPDATE backends SET name = ?1, url = ?2, token = ?3, weight = ?4, enabled = ?5,
+                drain = ?6, timeout_ms = ?7, tags = ?8, updated_at = ?9 WHERE id = ?10",
             params![
-                token_hash,
+                record.name,
+                record.url,
+                record.token,
+                record.weight.max(1) as i64,
+                record.enabled as i64,
+                record.drain as i64,
+                record.timeout_ms.map(|v| v as i64),
+                record.tags,
                 now_ms(),
-                expires_at,
-                client_ip,
-                truncate_chars(user_agent, 256)
+                record.id
             ],
         )?;
         Ok(())
     }
 
-    pub fn get_session(&self, token_hash: &str) -> rusqlite::Result<Option<i64>> {
+    pub fn delete_backend(&self, id: i64) -> rusqlite::Result<bool> {
         let conn = self.conn.lock().expect("db mutex poisoned");
-        conn.query_row(
-            "SELECT expires_at FROM admin_sessions WHERE token_hash = ?1 AND expires_at > ?2",
-            params![token_hash, now_ms()],
-            |r| r.get(0),
-        )
-        .optional()
+        let affected = conn.execute("DELETE FROM backends WHERE id = ?1", [id])?;
+        Ok(affected > 0)
     }
 
-    pub fn delete_session(&self, token_hash: &str) {
-        let conn = self.conn.lock().expect("db mutex poisoned");
-        let _ = conn.execute(
-            "DELETE FROM admin_sessions WHERE token_hash = ?1",
-            [token_hash],
-        );
-    }
-
-    pub fn cleanup_expired_sessions(&self) -> rusqlite::Result<usize> {
+    pub fn insert_audit(
+        &self,
+        actor: &str,
+        ip: &str,
+        action: &str,
+        target: &str,
+        detail: &str,
+    ) -> rusqlite::Result<()> {
         let conn = self.conn.lock().expect("db mutex poisoned");
         conn.execute(
-            "DELETE FROM admin_sessions WHERE expires_at <= ?1",
-            [now_ms()],
+            "INSERT INTO admin_audit (ts, actor, ip, action, target, detail) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            params![
+                now_ms(),
+                truncate_chars(actor, 64),
+                truncate_chars(ip, 64),
+                truncate_chars(action, 80),
+                truncate_chars(target, 160),
+                truncate_chars(detail, 2000)
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub fn list_audit(
+        &self,
+        page: i64,
+        page_size: i64,
+    ) -> rusqlite::Result<PaginatedResponse<AuditLogRecord>> {
+        let conn = self.conn.lock().expect("db mutex poisoned");
+        let page = page.max(1);
+        let page_size = page_size.clamp(1, 200);
+        let total: i64 = conn.query_row("SELECT COUNT(*) FROM admin_audit", [], |r| r.get(0))?;
+        let offset = (page - 1) * page_size;
+        let mut stmt = conn.prepare(
+            "SELECT * FROM admin_audit ORDER BY ts DESC, id DESC LIMIT ?1 OFFSET ?2",
+        )?;
+        let items = stmt
+            .query_map(params![page_size, offset], map_audit_row)?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok(PaginatedResponse {
+            items,
+            total,
+            page,
+            page_size,
+        })
+    }
+
+    pub fn prune_audit(&self, keep: i64) -> rusqlite::Result<usize> {
+        let conn = self.conn.lock().expect("db mutex poisoned");
+        conn.execute(
+            "DELETE FROM admin_audit WHERE id NOT IN (
+                SELECT id FROM admin_audit ORDER BY ts DESC, id DESC LIMIT ?1
+             )",
+            [keep.max(100)],
         )
+    }
+
+    pub fn list_subscriptions(
+        &self,
+        hours: i64,
+        limit: i64,
+    ) -> rusqlite::Result<Vec<SubscriptionInsight>> {
+        struct Acc {
+            requests: i64,
+            first_seen: i64,
+            last_seen: i64,
+            upload: Option<u64>,
+            download: Option<u64>,
+            total: Option<u64>,
+            expire: Option<u64>,
+            domains: Vec<String>,
+            seen_userinfo: bool,
+        }
+        let conn = self.conn.lock().expect("db mutex poisoned");
+        let cutoff = now_ms() - hours.clamp(1, 24 * 365) * 3_600_000;
+        let mut stmt = conn.prepare(
+            "SELECT ts, sub_ids_json, sub_domains_json, userinfo_json FROM request_logs
+             WHERE ts >= ?1 AND sub_ids_json != '[]' ORDER BY ts DESC LIMIT 8000",
+        )?;
+        let rows = stmt.query_map([cutoff], |r| {
+            Ok((
+                r.get::<_, i64>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+                r.get::<_, Option<String>>(3)?,
+            ))
+        })?;
+        let mut map: HashMap<String, Acc> = HashMap::new();
+        for row in rows {
+            let (ts, ids_raw, domains_raw, userinfo_raw) = row?;
+            let domains = parse_string_vec(domains_raw);
+            let userinfo = parse_userinfo(userinfo_raw);
+            for id in parse_string_vec(ids_raw) {
+                if id.trim().is_empty() {
+                    continue;
+                }
+                let entry = map.entry(id).or_insert_with(|| Acc {
+                    requests: 0,
+                    first_seen: ts,
+                    last_seen: ts,
+                    upload: None,
+                    download: None,
+                    total: None,
+                    expire: None,
+                    domains: Vec::new(),
+                    seen_userinfo: false,
+                });
+                entry.requests += 1;
+                entry.first_seen = entry.first_seen.min(ts);
+                entry.last_seen = entry.last_seen.max(ts);
+                for d in &domains {
+                    if entry.domains.len() < 5 && !entry.domains.contains(d) {
+                        entry.domains.push(d.clone());
+                    }
+                }
+                if !entry.seen_userinfo
+                    && let Some(u) = &userinfo
+                {
+                    entry.upload = u.upload;
+                    entry.download = u.download;
+                    entry.total = u.total;
+                    entry.expire = u.expire;
+                    entry.seen_userinfo = true;
+                }
+            }
+        }
+        let mut list: Vec<SubscriptionInsight> = map
+            .into_iter()
+            .map(|(sub_id, a)| SubscriptionInsight {
+                sub_id,
+                requests: a.requests,
+                first_seen: a.first_seen,
+                last_seen: a.last_seen,
+                upload: a.upload,
+                download: a.download,
+                total: a.total,
+                expire: a.expire,
+                domains: a.domains,
+            })
+            .collect();
+        list.sort_by(|a, b| b.last_seen.cmp(&a.last_seen).then_with(|| b.requests.cmp(&a.requests)));
+        list.truncate(limit.clamp(1, 500) as usize);
+        Ok(list)
+    }
+
+    pub fn backup_to(&self, path: &str) -> rusqlite::Result<()> {
+        let conn = self.conn.lock().expect("db mutex poisoned");
+        let escaped = path.replace('\'', "''");
+        conn.execute_batch(&format!("VACUUM INTO '{escaped}'"))?;
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sample_log(ts: i64) -> NewRequestLog {
+        NewRequestLog {
+            ts,
+            client_ip: "127.0.0.1".into(),
+            user_agent: "test".into(),
+            method: "GET".into(),
+            path: "/sub".into(),
+            query_raw: String::new(),
+            target: "clash".into(),
+            config_url: String::new(),
+            sub_urls: Vec::new(),
+            sub_domains: Vec::new(),
+            sub_ids: Vec::new(),
+            status_code: 200,
+            upstream_status: Some(200),
+            latency_ms: 1,
+            response_bytes: 2,
+            action: RequestAction::Allow,
+            matched_rule_id: None,
+            matched_rule_type: None,
+            matched_rule_value: None,
+            error_message: None,
+            userinfo: None,
+            backend_id: None,
+            backend_name: None,
+            attempt_count: 1,
+            failover: false,
+            attempts: Vec::new(),
+            cache_status: None,
+        }
+    }
+
+    #[test]
+    fn log_storage_stats_and_retention_caps() {
+        let db = GuardDatabase::open(":memory:").unwrap();
+        let now = now_ms();
+        for i in 0..5 {
+            // Logs older than one day so the retention-day pruning assertion is deterministic.
+            db.insert_log(sample_log(now - 10 * 86_400_000 - i * 1000)).unwrap();
+        }
+        let stats = db.get_log_storage(30, 1_000, 3_600).unwrap();
+        assert_eq!(stats.total_logs, 5);
+        assert!(stats.oldest_ts.is_some() && stats.newest_ts.is_some());
+        assert_eq!(stats.expired_logs, 0);
+        assert_eq!(stats.over_limit_logs, 0);
+        assert!(stats.database_bytes > 0);
+
+        assert_eq!(db.prune_logs_over_max_rows(3).unwrap(), 2);
+        let stats = db.get_log_storage(30, 3, 3_600).unwrap();
+        assert_eq!(stats.total_logs, 3);
+        assert_eq!(stats.over_limit_logs, 0);
+
+        assert!(db.prune_logs_older_than_days(0).unwrap() >= 3);
+        assert_eq!(db.get_log_storage(30, 3, 3_600).unwrap().total_logs, 0);
+    }
+
+    #[test]
+    fn settings_roundtrip_includes_version_branding() {
+        let db = GuardDatabase::open(":memory:").unwrap();
+        let mut settings = RuntimeSettings::default();
+        settings.version_provider = "my-provider".into();
+        settings.version_prefix = "{provider} | ".into();
+        settings.version_suffix = " | v{version}".into();
+        db.save_settings(&settings).unwrap();
+        let loaded = db.load_settings(&RuntimeSettings::default());
+        assert_eq!(loaded.version_provider, "my-provider");
+        assert_eq!(loaded.version_prefix, "{provider} | ");
+        assert_eq!(loaded.version_suffix, " | v{version}");
     }
 }
