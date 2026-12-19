@@ -271,17 +271,66 @@ fn render_public_version(provider: &str) -> String {
     }
 }
 
-/// Public homepage content: one quiet stage with the public entry and essential endpoints.
-const PUBLIC_HOME_BODY: &str = r##"<main class="stage">
-  <section class="entry-panel anim">
-    <div class="endpoint-row">
-      <code id="entry-url" class="endpoint" aria-label="订阅转换入口地址">/sub</code>
-      <button id="copy" type="button" aria-live="polite">
-        <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5.5" y="5.5" width="8" height="8" rx="1.6"/><path d="M10.5 5.5V4.2A1.7 1.7 0 0 0 8.8 2.5H4.2A1.7 1.7 0 0 0 2.5 4.2v4.6a1.7 1.7 0 0 0 1.7 1.7h1.3"/></svg>
-        <span id="copy-label">复制地址</span>
-      </button>
-    </div>
-  </section>
+/// Public homepage content: entry endpoint plus a concise built-in usage guide.
+const PUBLIC_HOME_BODY: &str = r##"<main class="stage home">
+  <div class="content">
+    <section class="entry-panel anim">
+      <div class="entry-intro">
+        <h2 class="entry-title">订阅转换入口</h2>
+        <p class="entry-desc">复制入口地址，按下方说明拼接你的订阅链接即可使用。</p>
+      </div>
+      <div class="endpoint-row">
+        <code id="entry-url" class="endpoint" aria-label="订阅转换入口地址">/sub</code>
+        <button id="copy" type="button" aria-live="polite">
+          <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5.5" y="5.5" width="8" height="8" rx="1.6"/><path d="M10.5 5.5V4.2A1.7 1.7 0 0 0 8.8 2.5H4.2A1.7 1.7 0 0 0 2.5 4.2v4.6a1.7 1.7 0 0 0 1.7 1.7h1.3"/></svg>
+          <span id="copy-label">复制地址</span>
+        </button>
+      </div>
+    </section>
+
+    <section id="usage-guide" class="guide-grid anim" aria-label="使用说明">
+      <article class="guide-card">
+        <div class="guide-head">
+          <span class="step-badge" aria-hidden="true">1</span>
+          <h2>怎么拼 URL</h2>
+        </div>
+        <ol class="steps">
+          <li>复制上方入口地址，在后面追加 <code class="k">?target=clash&amp;url=...</code>。</li>
+          <li><code class="k">target</code> 填输出格式，<code class="k">url</code> 填你的订阅地址。</li>
+          <li>把整个订阅地址做 URL 编码后填到 <code class="k">url</code> 后面；多个地址用 <code class="k">|</code> 分隔。</li>
+        </ol>
+        <div class="example">
+          <div class="example-head">
+            <span>转换地址示例</span>
+            <button id="copy-example" type="button" class="copy-mini" aria-live="polite"><span id="copy-example-label">复制示例</span></button>
+          </div>
+          <code id="example-url" aria-label="转换地址示例">http://127.0.0.1:27100/sub?target=clash&amp;url=https%3A%2F%2Fexample.com%2Fsub</code>
+        </div>
+      </article>
+
+      <article class="guide-card">
+        <div class="guide-head">
+          <span class="step-badge" aria-hidden="true">2</span>
+          <h2>常用参数</h2>
+        </div>
+        <dl class="params">
+          <div class="param">
+            <dt><code class="k">target</code></dt>
+            <dd><span class="req">必填</span> · 输出格式：clash、clashr、surge、v2ray、singbox、quan、mixed</dd>
+          </div>
+          <div class="param">
+            <dt><code class="k">url</code></dt>
+            <dd><span class="req">必填</span> · 你的订阅地址，整体需要 URL 编码；多个地址用 <code class="k">|</code> 分隔</dd>
+          </div>
+          <div class="param">
+            <dt><code class="k">config</code></dt>
+            <dd><span class="opt">可选</span> · 远程规则或配置地址</dd>
+          </div>
+        </dl>
+        <p class="tip">提示：如果订阅地址自身带有 <code class="k">?</code> 或 <code class="k">&amp;</code>，整段做 URL 编码后再拼接，可避免参数被截断。</p>
+      </article>
+    </section>
+  </div>
 </main>"##;
 
 /// Shared shell for every browser-facing public page (home and error pages).
@@ -320,6 +369,10 @@ const PUBLIC_PAGE_TEMPLATE: &str = r##"<!doctype html>
       --line: #dfe5ef;
       --line-strong: #c6d0de;
       --shadow: 0 1px 2px rgba(15, 23, 42, .05), 0 12px 32px -20px rgba(15, 23, 42, .24);
+      --card-shadow: 0 1px 2px rgba(15, 23, 42, .04);
+      --teal: #0e9384;
+      --teal-soft: rgba(14, 147, 132, .10);
+      --accent-soft: rgba(37, 99, 235, .08);
     }
     @media (prefers-color-scheme: dark) {
       :root:not([data-theme="light"]) {
@@ -335,6 +388,10 @@ const PUBLIC_PAGE_TEMPLATE: &str = r##"<!doctype html>
         --line: #222a38;
         --line-strong: #344055;
         --shadow: 0 2px 8px rgba(0, 0, 0, .45), 0 20px 48px -28px rgba(0, 0, 0, .9);
+        --card-shadow: 0 1px 2px rgba(0, 0, 0, .35);
+        --teal: #2dd4bf;
+        --teal-soft: rgba(45, 212, 191, .12);
+        --accent-soft: rgba(79, 141, 255, .14);
       }
     }
     :root[data-theme="dark"] {
@@ -350,6 +407,10 @@ const PUBLIC_PAGE_TEMPLATE: &str = r##"<!doctype html>
       --line: #222a38;
       --line-strong: #344055;
       --shadow: 0 2px 8px rgba(0, 0, 0, .45), 0 20px 48px -28px rgba(0, 0, 0, .9);
+      --card-shadow: 0 1px 2px rgba(0, 0, 0, .35);
+      --teal: #2dd4bf;
+      --teal-soft: rgba(45, 212, 191, .12);
+      --accent-soft: rgba(79, 141, 255, .14);
     }
     :root[data-theme="light"] { color-scheme: light; }
     html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
@@ -392,15 +453,20 @@ const PUBLIC_PAGE_TEMPLATE: &str = r##"<!doctype html>
     :root[data-theme="light"] .ti-light, :root[data-theme="light"] .tl-light { display: inline-flex; }
     :root[data-theme="dark"] .ti-dark, :root[data-theme="dark"] .tl-dark { display: inline-flex; }
     .stage { flex: 1 1 auto; display: flex; align-items: center; justify-content: center; padding: 24px 0 48px; }
+    .stage.home { align-items: flex-start; padding: clamp(24px, 6vh, 56px) 0 48px; }
+    .content { display: flex; flex-direction: column; gap: 12px; width: min(860px, 100%); }
     .entry-panel {
-      width: min(600px, 100%);
-      padding: 12px;
+      width: 100%;
+      padding: 14px;
       border: 1px solid var(--line);
-      border-top: 2px solid #0e9384;
+      border-top: 2px solid var(--teal);
       border-radius: 12px;
       background: var(--card);
       box-shadow: var(--shadow);
     }
+    .entry-intro { display: flex; flex-direction: column; gap: 3px; margin-bottom: 10px; }
+    .entry-title { margin: 0; color: var(--ink); font-size: 15px; font-weight: 650; letter-spacing: -.01em; }
+    .entry-desc { margin: 0; color: var(--ink-2); font-size: 12px; line-height: 1.5; }
     .endpoint-row { display: flex; align-items: center; gap: 8px; }
     .endpoint {
       display: flex; align-items: center; flex: 1 1 auto; min-width: 0; height: 40px; padding: 0 12px;
@@ -417,6 +483,64 @@ const PUBLIC_PAGE_TEMPLATE: &str = r##"<!doctype html>
     #copy:hover { filter: brightness(1.06); }
     #copy:active { transform: translateY(1px); }
     #copy.done { filter: saturate(.85); }
+    .guide-grid { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 12px; }
+    .guide-card {
+      min-width: 0; padding: 16px; border: 1px solid var(--line); border-radius: 12px;
+      background: var(--card); box-shadow: var(--card-shadow);
+    }
+    .guide-head { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
+    .guide-head h2 { margin: 0; color: var(--ink); font-size: 13.5px; font-weight: 650; }
+    .step-badge {
+      display: inline-grid; flex: none; place-items: center; width: 24px; height: 24px;
+      border-radius: 7px; background: var(--teal-soft); color: var(--teal);
+      font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 11px; font-weight: 700;
+    }
+    .steps { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; list-style: none; counter-reset: step; }
+    .steps li { position: relative; padding-left: 24px; color: var(--ink-2); font-size: 12px; line-height: 1.65; }
+    .steps li::before {
+      counter-increment: step; content: counter(step); position: absolute; top: 2px; left: 0;
+      display: grid; place-items: center; width: 17px; height: 17px; border-radius: 999px;
+      background: var(--teal-soft); color: var(--teal); font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+      font-size: 10px; font-weight: 700; line-height: 1;
+    }
+    .k {
+      padding: 1px 4px; border: 1px solid var(--line); border-radius: 4px; background: var(--bg);
+      color: var(--ink); font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+      font-size: 11px; line-height: 1.45; white-space: nowrap;
+    }
+    .example { margin-top: 12px; border: 1px solid var(--line); border-radius: 9px; background: var(--bg); overflow: hidden; }
+    .example-head {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      padding: 6px 8px 6px 10px; border-bottom: 1px solid var(--line); color: var(--muted); font-size: 11px;
+    }
+    .copy-mini {
+      padding: 3px 6px; border: 0; border-radius: 5px; background: transparent; color: var(--accent);
+      font: inherit; font-size: 11.5px; font-weight: 600; cursor: pointer;
+      transition: background-color .15s ease, color .15s ease;
+    }
+    .copy-mini:hover { background: var(--accent-soft); }
+    .copy-mini.done { color: var(--teal); }
+    #example-url {
+      display: block; padding: 10px 11px; color: var(--ink);
+      font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 11.5px;
+      line-height: 1.65; word-break: break-all; user-select: all;
+    }
+    .params { display: flex; flex-direction: column; margin: 0; }
+    .param {
+      display: grid; grid-template-columns: 68px minmax(0, 1fr); gap: 10px;
+      padding: 9px 0; border-top: 1px solid var(--line); font-size: 12px; line-height: 1.55;
+    }
+    .param:first-child { padding-top: 0; border-top: 0; }
+    .param:last-child { padding-bottom: 0; }
+    .param dt, .param dd { margin: 0; }
+    .param dt { padding-top: 1px; }
+    .param dd { color: var(--ink-2); }
+    .req { color: var(--ink); font-weight: 600; }
+    .opt { color: var(--muted); font-weight: 500; }
+    .tip {
+      margin: 12px 0 0; padding: 8px 10px; border-radius: 8px;
+      background: var(--teal-soft); color: var(--ink-2); font-size: 11.5px; line-height: 1.6;
+    }
     .error-panel {
       display: flex; flex-direction: column; align-items: center; gap: 8px;
       width: min(420px, 100%); padding: 28px 24px; text-align: center;
@@ -435,11 +559,17 @@ const PUBLIC_PAGE_TEMPLATE: &str = r##"<!doctype html>
     @media (prefers-reduced-motion: reduce) {
       * { animation: none !important; transition: none !important; }
     }
+    @media (max-width: 760px) {
+      .guide-grid { grid-template-columns: minmax(0, 1fr); }
+    }
     @media (max-width: 620px) {
+      .stage.home { padding-top: 16px; }
       .endpoint-row { flex-direction: column; align-items: stretch; }
       .endpoint { height: 40px; font-size: 12px; }
       #copy { width: 100%; height: 40px; }
-      .entry-panel { padding: 10px; }
+      .entry-panel { padding: 12px; }
+      .guide-card { padding: 14px; }
+      .param { grid-template-columns: 60px minmax(0, 1fr); gap: 8px; }
       .error-panel { padding: 24px 18px; }
     }
     @media (max-width: 420px) {
@@ -484,68 +614,72 @@ const PUBLIC_PAGE_TEMPLATE: &str = r##"<!doctype html>
         try { localStorage.setItem(K, next); } catch (e) {}
       });
     }
-    var entry = document.getElementById("entry-url");
-    var copy = document.getElementById("copy");
-    if (entry) {
-      var base = location.origin + "/sub";
-      entry.textContent = base;
-      if (copy) {
-        var copyLabel = document.getElementById("copy-label") || copy;
-        function setCopyLabel(text) {
-          if (copyLabel === copy) copy.textContent = text;
-          else copyLabel.textContent = text;
-        }
-        var timer = null;
-        function done() {
-          setCopyLabel("已复制");
-          copy.classList.add("done");
-          if (timer) clearTimeout(timer);
-          timer = setTimeout(function () {
-            setCopyLabel("复制地址");
-            copy.classList.remove("done");
-          }, 1600);
-        }
-        copy.addEventListener("click", function () {
-          var text = entry.textContent || base;
-          function fallback() {
-            try {
-              var ta = document.createElement("textarea");
-              ta.value = text;
-              ta.setAttribute("readonly", "");
-              ta.style.position = "fixed";
-              ta.style.top = "-1000px";
-              ta.style.opacity = "0";
-              document.body.appendChild(ta);
-              ta.select();
-              var ok = document.execCommand("copy");
-              document.body.removeChild(ta);
-              if (ok) {
-                done();
-                return;
-              }
-            } catch (e) {}
-            try {
-              var range = document.createRange();
-              range.selectNodeContents(entry);
-              var sel = window.getSelection();
-              sel.removeAllRanges();
-              sel.addRange(range);
-            } catch (e) {}
-            setCopyLabel("请手动复制");
-            copy.classList.add("done");
-            if (timer) clearTimeout(timer);
-            timer = setTimeout(function () {
-              setCopyLabel("复制地址");
-              copy.classList.remove("done");
-            }, 2000);
-          }
-          if (navigator.clipboard && navigator.clipboard.writeText) {
-            navigator.clipboard.writeText(text).then(done).catch(fallback);
-          } else {
-            fallback();
-          }
-        });
+    function bindCopy(button, source, labelId, idleLabel) {
+      if (!button || !source) return;
+      var label = labelId ? document.getElementById(labelId) : null;
+      if (!label) label = button;
+      var timer = null;
+      function setLabel(text) {
+        if (label === button) button.textContent = text;
+        else label.textContent = text;
       }
+      function reset() {
+        setLabel(idleLabel);
+        button.classList.remove("done");
+      }
+      function done(text, ms) {
+        setLabel(text);
+        button.classList.add("done");
+        if (timer) clearTimeout(timer);
+        timer = setTimeout(reset, ms);
+      }
+      button.addEventListener("click", function () {
+        var text = source.textContent || "";
+        function fallback() {
+          try {
+            var ta = document.createElement("textarea");
+            ta.value = text;
+            ta.setAttribute("readonly", "");
+            ta.style.position = "fixed";
+            ta.style.top = "-1000px";
+            ta.style.opacity = "0";
+            document.body.appendChild(ta);
+            ta.select();
+            var ok = document.execCommand("copy");
+            document.body.removeChild(ta);
+            if (ok) {
+              done("已复制", 1600);
+              return;
+            }
+          } catch (e) {}
+          try {
+            var range = document.createRange();
+            range.selectNodeContents(source);
+            var sel = window.getSelection();
+            sel.removeAllRanges();
+            sel.addRange(range);
+          } catch (e) {}
+          done("请手动复制", 2000);
+        }
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(text).then(function () {
+            done("已复制", 1600);
+          }).catch(fallback);
+        } else {
+          fallback();
+        }
+      });
+    }
+    var base = location.origin + "/sub";
+    var entry = document.getElementById("entry-url");
+    if (entry) {
+      entry.textContent = base;
+      bindCopy(document.getElementById("copy"), entry, "copy-label", "复制地址");
+    }
+    var example = document.getElementById("example-url");
+    if (example) {
+      example.textContent = base + "?target=clash&url=" + encodeURIComponent("https://example.com/sub");
+      bindCopy(document.getElementById("copy-example"), example, "copy-example-label", "复制示例");
     }
   })();
 </script>
@@ -1089,6 +1223,11 @@ mod tests {
         assert!(!info_html.contains("class=\"repo\""));
         assert!(info_html.contains("id=\"theme\""));
         assert!(info_html.contains("id=\"entry-url\""));
+        assert!(info_html.contains("id=\"usage-guide\""));
+        assert!(info_html.contains("id=\"example-url\""));
+        assert!(info_html.contains("id=\"copy-example\""));
+        assert!(info_html.contains("怎么拼 URL"));
+        assert!(info_html.contains("URL 编码"));
         assert!(!info_html.contains("<h1"));
         assert!(!info_html.contains("class=\"foot"));
         assert!(!info_html.contains("class=\"quick"));
@@ -2231,6 +2370,9 @@ mod tests {
         let home = render_public_info_page();
         assert!(home.contains("<title>Subgate · 订阅转换防护</title>"));
         assert!(home.contains("id=\"entry-url\""));
+        assert!(home.contains("id=\"usage-guide\""));
+        assert!(home.contains("id=\"example-url\""));
+        assert!(home.contains("id=\"copy-example\""));
         assert!(!home.contains("class=\"repo\""));
         assert!(!home.contains("github.com/geekMus"));
         assert!(!home.contains("app-version-info"));

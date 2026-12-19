@@ -6,7 +6,7 @@
 
 **Subgate** 是部署在 [tindy2013/subconverter](https://github.com/tindy2013/subconverter) 前面的订阅转换防护网关，在同一进程内提供两个相互独立的监听面：
 
-- **公网转换入口（`HOST:PORT`，默认 `0.0.0.0:27100`）**：仅提供原版 subconverter 的公开只读接口（`/sub`、`/convert` 等，仅允许 `GET`/`HEAD`）与 `/healthz`，响应带 `Access-Control-Allow-Origin: *` 并支持 `OPTIONS` 预检；`/version` 由本服务直接生成（不访问上游）并支持提供者名称配置；负责识别真实客户端 IP、订阅信息、黑名单、请求频率限制和请求日志。公网根路径 `/` 提供最简公开入口页（顶部 header 只含图标、项目名和主题切换；中间只展示公开转换入口与复制按钮；不显示仓库地址、标题、说明文案、底部链接与底部信息，不含任何管理入口），403/404 使用极简错误页；`/healthz` 仅返回 `{"ok":true}`，不暴露构建信息、内部地址或错误细节；管理页面、管理 API、指标以及原版非 API 模式的 `/get`、`/getlocal`、`/version.json`、`/humans.txt` 在此端口一律不提供。
+- **公网转换入口（`HOST:PORT`，默认 `0.0.0.0:27100`）**：仅提供原版 subconverter 的公开只读接口（`/sub`、`/convert` 等，仅允许 `GET`/`HEAD`）与 `/healthz`，响应带 `Access-Control-Allow-Origin: *` 并支持 `OPTIONS` 预检；`/version` 由本服务直接生成（不访问上游）并支持提供者名称配置；负责识别真实客户端 IP、订阅信息、黑名单、请求频率限制和请求日志。公网根路径 `/` 提供公开入口页（顶部 header 只含图标、项目名和主题切换；中间展示公开转换入口与复制按钮，并内置简洁使用说明：如何拼接 `/sub` URL、常用参数与可复制示例；不显示仓库地址、底部链接、构建信息、额外接口入口与管理入口），403/404 使用极简错误页；`/healthz` 仅返回 `{"ok":true}`，不暴露构建信息、内部地址或错误细节；管理页面、管理 API、指标以及原版非 API 模式的 `/get`、`/getlocal`、`/version.json`、`/humans.txt` 在此端口一律不提供。
 - **内部管理后台（`ADMIN_HOST:ADMIN_PORT`，默认 `127.0.0.1:27101`）**：提供内嵌 Vue 3 管理后台（`/admin/`）、全部 `/api/admin/*`、Prometheus `/metrics` 与 `/healthz`。管理面通过管理员密码登录保护（登录页只需输入密码，管理员账号固定）；未配置 `ADMIN_PASSWORD` 时启动会生成随机初始密码并输出到日志，登录后可在后台「系统」页修改管理密码并持久化到数据库；默认仅监听本机回环。
 - 两个监听共享同一进程、SQLite 数据库、后端池、缓存、限流状态与告警配置；可管理多个 subconverter 后端节点，按设置分配请求、出错自动切换、恢复后自动重新启用，并提供告警通知、操作记录和备份。
 
@@ -37,7 +37,7 @@
 - **结果缓存**：只在内存中缓存成功结果；相同请求同时到达时只发一次后端请求；全部后端出错时可返回旧缓存。
 - **运维功能**：逐节点或全部重新加载配置、刷新规则、清除缓存；转换测试；配置导入导出；自动备份数据库；操作记录；Token 加密保存。
 - **监控与告警**：Prometheus `/metrics`（仅管理端口）、Webhook 告警（generic / feishu / wecom / telegram）、订阅统计。
-- **双端口隔离与安全边界**：公网端口仅原版 subconverter 公开接口与单屏项目门户可达（含 `/convert` 与 CORS 预检；`/version` 由本服务本地生成；`/` 仅展示顶部 header（图标、项目名、主题切换）和中间的公开转换入口，不含底部链接、说明文案、额外接口入口与管理入口），浏览器访问公网 403/404 时返回同风格说明页；`/admin`、`/api/admin/*`、`/metrics`、`/get`、`/getlocal` 等返回 404；`/readconf`、`/updateconf`、`/refreshrules`、`/flushcache` 在公网端口返回 403，仅管理员通过后台逐节点触发。管理端口使用管理员密码登录保护（HttpOnly Cookie 会话、登录失败限速）；未设置 `ADMIN_PASSWORD` 时启动自动生成随机初始密码并输出到日志，可在后台「系统」页修改管理密码并以加盐哈希持久化，默认只监听 `127.0.0.1`。
+- **双端口隔离与安全边界**：公网端口仅原版 subconverter 公开接口与单屏项目门户可达（含 `/convert` 与 CORS 预检；`/version` 由本服务本地生成；`/` 展示顶部 header（图标、项目名、主题切换）、公开转换入口与内置使用说明（拼 URL 步骤、常用参数、可复制示例），不含底部链接、仓库地址、构建信息、额外接口入口与管理入口），浏览器访问公网 403/404 时返回同风格说明页；`/admin`、`/api/admin/*`、`/metrics`、`/get`、`/getlocal` 等返回 404；`/readconf`、`/updateconf`、`/refreshrules`、`/flushcache` 在公网端口返回 403，仅管理员通过后台逐节点触发。管理端口使用管理员密码登录保护（HttpOnly Cookie 会话、登录失败限速）；未设置 `ADMIN_PASSWORD` 时启动自动生成随机初始密码并输出到日志，可在后台「系统」页修改管理密码并以加盐哈希持久化，默认只监听 `127.0.0.1`。
 
 ### 会被转发的路径
 
@@ -64,7 +64,7 @@
 | `/admin`、`/admin/*` | 404 | 内嵌控制台静态资源；开发模式重定向到 Vite |
 | `/api/admin/*` | 404 | 登录后管理 API（`/api/admin/login`、`/api/admin/me`、`/api/admin/logout` 公开） |
 | `/metrics` | 404 | 登录后 Prometheus 指标 |
-| `/` | 200，最简公开入口页（顶部 header：图标+项目名、主题切换；中间：公开转换入口与复制按钮；无仓库地址、标题、说明与底部信息，不含管理入口） | 默认 307 重定向到 `/admin/`；关闭 `REDIRECT_ROOT_TO_ADMIN` 时返回纯文本提示 |
+| `/` | 200，公开入口页（顶部 header：图标+项目名、主题切换；中间：公开转换入口与复制按钮、内置使用说明（拼 URL 步骤、常用参数与可复制示例）；无仓库地址、底部信息与管理入口） | 默认 307 重定向到 `/admin/`；关闭 `REDIRECT_ROOT_TO_ADMIN` 时返回纯文本提示 |
 | `/readconf`、`/updateconf`、`/refreshrules`、`/flushcache` | 403；非 HTML 请求返回纯文本 `Forbidden`，浏览器访问返回同风格 403 说明页 | 404 |
 | 其他未知路径 | 404；非 HTML 请求返回纯文本 `Not Found`，浏览器访问返回同风格 404 说明页 | 404 |
 
