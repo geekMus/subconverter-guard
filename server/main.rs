@@ -54,38 +54,38 @@ async fn main() {
     let admin_app = build_admin_router(state);
 
     println!(
-        "[subconverter-guard] public gateway listening on http://{public_local} (subconverter endpoints incl. /version + /healthz)"
+        "[subgate] public gateway listening on http://{public_local} (subconverter endpoints incl. /version + /healthz)"
     );
     println!(
-        "[subconverter-guard] upstream: {upstream_url} ({backend_count} backend(s) in pool)"
+        "[subgate] upstream: {upstream_url} ({backend_count} backend(s) in pool)"
     );
     if let Some(dev) = &dev_frontend_url {
         println!(
-            "[subconverter-guard] admin console (dev redirect): {dev}/admin/ from http://{admin_local}/admin/"
+            "[subgate] admin console (dev redirect): {dev}/admin/ from http://{admin_local}/admin/"
         );
     } else {
-        println!("[subconverter-guard] admin console listening on http://{admin_local}/admin/");
+        println!("[subgate] admin console listening on http://{admin_local}/admin/");
     }
     if let Some(generated_password) = &generated_admin_password {
         println!(
-            "[subconverter-guard] ADMIN_PASSWORD is not set; generated random admin password: {generated_password}"
+            "[subgate] ADMIN_PASSWORD is not set; generated random admin password: {generated_password}"
         );
         println!(
-            "[subconverter-guard] sign in at http://{admin_local}/admin/ and change it in Settings -> Admin password"
+            "[subgate] sign in at http://{admin_local}/admin/ and change it in Settings -> Admin password"
         );
     }
     if admin_is_dev_default {
         println!(
-            "[subconverter-guard] admin password: development default 'pw' (set ADMIN_PASSWORD to override)"
+            "[subgate] admin password: development default 'pw' (set ADMIN_PASSWORD to override)"
         );
     } else if admin_is_loopback {
         println!(
-            "[subconverter-guard] admin access: password login required; listening on loopback port {}",
+            "[subgate] admin access: password login required; listening on loopback port {}",
             admin_local.port()
         );
     } else {
         println!(
-            "[subconverter-guard] admin access: password login required; bound to {} — restrict port {} to trusted networks",
+            "[subgate] admin access: password login required; bound to {} — restrict port {} to trusted networks",
             admin_addr, admin_local.port()
         );
     }
@@ -93,7 +93,7 @@ async fn main() {
     let (shutdown_tx, shutdown_rx) = watch::channel(false);
     tokio::spawn(async move {
         shutdown_signal().await;
-        println!("[subconverter-guard] shutting down...");
+        println!("[subgate] shutting down...");
         let _ = shutdown_tx.send(true);
     });
 
@@ -110,11 +110,11 @@ async fn main() {
 
     let (public_res, admin_res) = tokio::join!(public_server, admin_server);
     if let Err(err) = public_res {
-        eprintln!("[subconverter-guard] public listener error: {err}");
+        eprintln!("[subgate] public listener error: {err}");
         std::process::exit(1);
     }
     if let Err(err) = admin_res {
-        eprintln!("[subconverter-guard] admin listener error: {err}");
+        eprintln!("[subgate] admin listener error: {err}");
         std::process::exit(1);
     }
 }
@@ -145,9 +145,9 @@ async fn shutdown_signal() {
 }
 
 fn bind_error(kind: &str, addr: &str, env_hint: &str, err: &dyn std::fmt::Display) -> ! {
-    eprintln!("[subconverter-guard] failed to bind {kind} listener on {addr}: {err}");
+    eprintln!("[subgate] failed to bind {kind} listener on {addr}: {err}");
     eprintln!(
-        "[subconverter-guard] check {env_hint} and make sure another process is not using this address"
+        "[subgate] check {env_hint} and make sure another process is not using this address"
     );
     std::process::exit(1);
 }

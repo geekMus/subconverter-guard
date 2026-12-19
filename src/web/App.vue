@@ -87,7 +87,7 @@ const NAV_ITEMS: NavItem[] = [
     key: "backends",
     label: "后端",
     title: "后端节点",
-    desc: "配置 subconverter 后端节点、分流策略与结果缓存",
+    desc: "配置 Subgate 后端节点、分流策略与结果缓存",
     group: "节点",
     icon: Server,
   },
@@ -383,10 +383,9 @@ onBeforeUnmount(() => {
       <div class="st-sidebar-head">
         <BrandMark size="sm" />
         <div class="st-sidebar-brand">
-          <div class="st-sidebar-name">Subconverter</div>
-          <div class="st-sidebar-sub-row">
-            <span class="st-sidebar-sub">订阅转换防护后台</span>
-            <span v-if="versionLabel" class="st-version-pill" :title="`当前版本 ${versionLabel}`">
+          <div class="st-sidebar-name">Subgate</div>
+          <div v-if="versionLabel" class="st-sidebar-meta">
+            <span class="st-version-pill" :title="`当前版本 ${versionLabel}`">
               {{ versionLabel }}
             </span>
           </div>

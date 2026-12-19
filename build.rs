@@ -119,9 +119,9 @@ fn main() {
     let build_time = chrono::Utc::now().format("%Y-%m-%dT%H:%M:%SZ").to_string();
     let release = !version.ends_with("+dev");
 
-    println!("cargo:rustc-env=GUARD_VERSION={version}");
-    println!("cargo:rustc-env=GUARD_BUILD_COMMIT={commit}");
-    println!("cargo:rustc-env=GUARD_BUILD_BRANCH={branch}");
-    println!("cargo:rustc-env=GUARD_BUILD_TIME={build_time}");
-    println!("cargo:rustc-env=GUARD_VERSION_RELEASE={}", if release { "true" } else { "false" });
+    println!("cargo:rustc-env=SUBGATE_VERSION={version}");
+    println!("cargo:rustc-env=SUBGATE_BUILD_COMMIT={commit}");
+    println!("cargo:rustc-env=SUBGATE_BUILD_BRANCH={branch}");
+    println!("cargo:rustc-env=SUBGATE_BUILD_TIME={build_time}");
+    println!("cargo:rustc-env=SUBGATE_VERSION_RELEASE={}", if release { "true" } else { "false" });
 }

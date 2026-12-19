@@ -804,7 +804,7 @@ onMounted(() => {
       <EmptyState
         :icon="Server"
         title="尚未配置后端节点"
-        description="添加 subconverter 后端后即可开始分配请求"
+        description="添加 Subgate 后端后即可开始分配请求"
       >
         <template #action>
           <UiButton @click="openCreate" variant="primary" size="sm">
@@ -862,7 +862,7 @@ onMounted(() => {
               :placeholder="
                 modal.mode === 'edit' && modal.hasToken && !modal.clearToken
                   ? '留空则保持现有 Token 不变'
-                  : '填写 subconverter 的 api_access_token，没有可留空'
+                  : '填写后端的 api_access_token，没有可留空'
               "
               class="field mono"
             />

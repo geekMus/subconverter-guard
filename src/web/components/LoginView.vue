@@ -47,7 +47,7 @@ async function submit() {
       <div class="st-login-brand">
         <BrandMark size="sm" />
         <div class="st-login-brand-copy">
-          <span class="st-login-brand-name">Subconverter</span>
+          <span class="st-login-brand-name">Subgate</span>
           <span class="st-login-brand-sub">订阅转换防护后台</span>
         </div>
       </div>

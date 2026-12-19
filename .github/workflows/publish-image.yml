@@ -24,7 +24,7 @@ on:
 # 时区集中配置；将来需要更换发布日历时只需修改此变量。
 env:
   RELEASE_TIMEZONE: Asia/Shanghai
-  IMAGE_NAME: ghcr.io/geekmus/subconverter-guard
+  IMAGE_NAME: ghcr.io/geekmus/subgate
 
 # 同一工作流、同一 ref 只保留最新运行；不同工作流或不同 ref 互不取消。
 concurrency:
@@ -73,7 +73,7 @@ jobs:
           if ! TOKEN_HTTP_STATUS="$(curl --retry 2 --retry-delay 1 --connect-timeout 10 --max-time 30 -sS \
             -u "${GITHUB_ACTOR}:${GH_TOKEN}" \
             -o "$RUNNER_TEMP/ghcr-token-response.json" -w '%{http_code}' \
-            'https://ghcr.io/token?scope=repository:geekmus/subconverter-guard:pull&service=ghcr.io')"; then
+            'https://ghcr.io/token?scope=repository:geekmus/subgate:pull&service=ghcr.io')"; then
             echo "::error::访问 GHCR token endpoint 失败；请检查网络连接。"
             exit 1
           fi
@@ -89,7 +89,7 @@ jobs:
             if ! TAGS_HTTP_STATUS="$(curl --retry 2 --retry-delay 1 --connect-timeout 10 --max-time 30 -sS \
               -H "Authorization: Bearer $REGISTRY_TOKEN" \
               -o "$RUNNER_TEMP/ghcr-tags.json" -w '%{http_code}' \
-              'https://ghcr.io/v2/geekmus/subconverter-guard/tags/list?n=1000')"; then
+              'https://ghcr.io/v2/geekmus/subgate/tags/list?n=1000')"; then
               echo "::error::请求 GHCR 标签列表时网络连接失败。"
               exit 1
             fi
@@ -114,13 +114,13 @@ jobs:
               -H "Authorization: Bearer $GH_TOKEN" \
               -H "X-GitHub-Api-Version: 2022-11-28" \
               -o "$RUNNER_TEMP/package-metadata.json" -w '%{http_code}' \
-              'https://api.github.com/users/geekMus/packages/container/subconverter-guard')"; then
+              'https://api.github.com/users/geekMus/packages/container/subgate')"; then
               echo "::error::GHCR 拒绝读取令牌，且查询 GitHub Packages 状态时网络连接失败。"
               exit 1
             fi
             echo "GitHub Packages metadata HTTP 状态码：$PACKAGE_HTTP_STATUS"
             if [[ "$PACKAGE_HTTP_STATUS" == "404" ]]; then
-              echo "GHCR 尚无可见的 subconverter-guard 容器包，允许首次发布当天版本 $VERSION_DATE。"
+              echo "GHCR 尚无可见的 subgate 容器包，允许首次发布当天版本 $VERSION_DATE。"
             else
               echo "::error::GHCR 拒绝读取令牌（HTTP 403），但 GitHub Packages API 状态为 $PACKAGE_HTTP_STATUS；请检查包的可见性以及 Actions 对该包的访问权限。"
               exit 1
@@ -275,9 +275,9 @@ jobs:
             type=raw,value=${{ needs.prepare.outputs.version }}
             type=raw,value=latest
           labels: |
-            org.opencontainers.image.title=subconverter-guard
-            org.opencontainers.image.description=部署在 subconverter 前面的监控网关，提供请求日志、黑名单和多个后端节点管理
-            org.opencontainers.image.source=https://github.com/geekMus/subconverter-guard
+            org.opencontainers.image.title=subgate
+            org.opencontainers.image.description=Subgate：部署在 subconverter 前面的订阅转换防护网关，提供请求日志、黑名单和多个后端节点管理
+            org.opencontainers.image.source=https://github.com/geekMus/subgate
             org.opencontainers.image.version=${{ needs.prepare.outputs.version }}
             org.opencontainers.image.revision=${{ github.sha }}
 
@@ -300,8 +300,8 @@ jobs:
           cache-to: type=gha,mode=max,scope=arm64
           # GHCR 包页面读取镜像 manifest 的 OCI annotation；仅设置 config labels 不足以保证页面显示简介。
           annotations: |
-            manifest:org.opencontainers.image.description=部署在 subconverter 前面的监控网关，提供请求日志、黑名单和多个后端节点管理
-            manifest:org.opencontainers.image.source=https://github.com/geekMus/subconverter-guard
+            manifest:org.opencontainers.image.description=Subgate：部署在 subconverter 前面的订阅转换防护网关，提供请求日志、黑名单和多个后端节点管理
+            manifest:org.opencontainers.image.source=https://github.com/geekMus/subgate
             manifest:org.opencontainers.image.version=${{ needs.prepare.outputs.version }}
             manifest:org.opencontainers.image.revision=${{ github.sha }}
 

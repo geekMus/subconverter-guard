@@ -1,24 +1,24 @@
-# subconverter-guard 使用与配置指南
+# Subgate 使用与配置指南
 
 本文档描述项目的功能、配置项、后台页面、管理 API 与行为语义。不包含开发/验收过程记录。
 
 ## 1. 项目定位
 
-subconverter-guard 是 [tindy2013/subconverter](https://github.com/tindy2013/subconverter) 的前置网关，在同一进程内提供两个相互独立的监听面：
+**Subgate** 是部署在 [tindy2013/subconverter](https://github.com/tindy2013/subconverter) 前面的订阅转换防护网关，在同一进程内提供两个相互独立的监听面：
 
 - **公网转换入口（`HOST:PORT`，默认 `0.0.0.0:27100`）**：仅提供原版 subconverter 的公开只读接口（`/sub`、`/convert` 等，仅允许 `GET`/`HEAD`）与 `/healthz`，响应带 `Access-Control-Allow-Origin: *` 并支持 `OPTIONS` 预检；`/version` 由本服务直接生成（不访问上游）并支持提供者前后缀配置；负责识别真实客户端 IP、订阅信息、黑名单、请求频率限制和请求日志。公网根路径 `/` 提供最简公开入口页（顶部 header 只含图标、项目名和主题切换；中间只展示公开转换入口与复制按钮；不显示仓库地址、标题、说明文案、底部链接与底部信息，不含任何管理入口），403/404 使用极简错误页；`/healthz` 仅返回 `{"ok":true}`，不暴露构建信息、内部地址或错误细节；管理页面、管理 API、指标以及原版非 API 模式的 `/get`、`/getlocal`、`/version.json`、`/humans.txt` 在此端口一律不提供。
 - **内部管理后台（`ADMIN_HOST:ADMIN_PORT`，默认 `127.0.0.1:27101`）**：提供内嵌 Vue 3 管理后台（`/admin/`）、全部 `/api/admin/*`、Prometheus `/metrics` 与 `/healthz`。管理面通过管理员密码登录保护（登录页只需输入密码，管理员账号固定）；未配置 `ADMIN_PASSWORD` 时启动会生成随机初始密码并输出到日志，登录后可在后台「系统」页修改管理密码并持久化到数据库；默认仅监听本机回环。
 - 两个监听共享同一进程、SQLite 数据库、后端池、缓存、限流状态与告警配置；可管理多个 subconverter 后端节点，按设置分配请求、出错自动切换、恢复后自动重新启用，并提供告警通知、操作记录和备份。
 
 ```text
-公网客户端 → subconverter-guard public :27100（HOST:PORT）
+公网客户端 → subgate public :27100（HOST:PORT）
                ├─ 原版公开接口（/sub、/convert 等，含 CORS 预检）+ 本地生成的 /version + /healthz
                ├─ 防护：黑名单 / IP 频率限制 / 订阅 ID 频率限制 / 请求日志
                ├─ 分配：结果缓存 / 选择后端节点 / 自动切换 / 总等待上限
                ├─ 后端节点：subconverter A、B、C …（按权重轮流、优先最快或固定节点）
                └─ /admin、/api/admin/*、/metrics、/ 均不可见
 
-内网管理员 → subconverter-guard admin :27101（ADMIN_HOST:ADMIN_PORT，默认 127.0.0.1）
+内网管理员 → subgate admin :27101（ADMIN_HOST:ADMIN_PORT，默认 127.0.0.1）
                ├─ /admin/ 内嵌控制台（管理员密码登录；未配置时使用日志中的随机初始密码）
                ├─ /api/admin/*、/metrics、/healthz（API 与指标需登录）
                └─ / 与 /admin 重定向到 /admin/（REDIRECT_ROOT_TO_ADMIN）
@@ -47,8 +47,8 @@ subconverter-guard 是 [tindy2013/subconverter](https://github.com/tindy2013/sub
 
 - `/version` 不转发上游，由本服务直接生成并返回 `text/plain`（支持 `GET`/`HEAD`，`Cache-Control: no-store`）：
   - 版本号采用纯日期格式：发布为 `YYYY.MM.DD`（同一天再次发布自动递增 `.1`、`.2`…），开发构建为 `YYYY.MM.DD+dev`。镜像发布工作流按 `Asia/Shanghai` 当天日期自动计算版本，并通过构建参数 `APP_VERSION`、`APP_COMMIT`、`APP_BRANCH` 注入镜像；本地构建按 `APP_VERSION` 环境变量 → 仓库根目录 `VERSION` 文件 → 与当前提交精确匹配的日期 git tag（如 `v2026.12.19`）→ 当前日期 `+dev` 解析，提交号与分支优先取 `APP_COMMIT` / `APP_BRANCH`，其次取 git，缺失时为 `unknown`。
-  - 默认：`subconverter v<版本号> backend`；
-  - 在后台「设置 → 公开 /version 标识」填写提供者名称（如 `mus`）后返回 `subconverter v<版本号> backend provided by mus`，保存后立即生效；也可填写自定义前缀/后缀模板（支持 `{version}`、`{provider}` 占位符，填写后覆盖默认的 `provided by` 追加）。
+  - 默认：`subgate v<版本号> backend`；
+  - 在后台「设置 → 公开 /version 标识」填写提供者名称（如 `mus`）后返回 `subgate v<版本号> backend provided by mus`，保存后立即生效；也可填写自定义前缀/后缀模板（支持 `{version}`、`{provider}` 占位符，填写后覆盖默认的 `provided by` 追加）。
   - 环境变量 `VERSION_PROVIDER` / `VERSION_PREFIX` / `VERSION_SUFFIX` 仅作为尚未保存后台设置时的初始默认值，数据库中的设置优先。
 - 所有公网响应仅带 `Access-Control-Allow-Origin: *` 及通用安全响应头（`X-Content-Type-Options: nosniff`、`X-Frame-Options: DENY`、`Referrer-Policy: no-referrer`、`Permissions-Policy` 与严格 CSP），不暴露版本、提交、构建时间或源码归属响应头；首页与 403/404 页面不包含构建元数据、控制台归属日志或内部错误信息。`OPTIONS` 预检返回相应允许方法（`/sub` 为 `GET,HEAD`，其余为 `GET`）与固定允许请求头 `Accept, Content-Type, Authorization`；未知路径的预检返回 404，非允许方法返回 405。
 - `/get`、`/getlocal`（原版非 API 模式接口）不对外暴露；`/readconf`、`/updateconf`、`/refreshrules`、`/flushcache` 仍返回 403。
@@ -75,7 +75,7 @@ subconverter-guard 是 [tindy2013/subconverter](https://github.com/tindy2013/sub
 项目通过 GitHub Actions 仅构建并发布 `linux/arm64` 镜像到 GitHub Container Registry：
 
 ```bash
-docker pull ghcr.io/geekmus/subconverter-guard:latest
+docker pull ghcr.io/geekmus/subgate:latest
 ```
 
 使用仓库中的 `docker-compose.yml`（默认直接拉取该镜像，同时启动一个仅内网可达的 subconverter 上游）：
@@ -91,7 +91,7 @@ docker compose up -d
 docker compose -f docker-compose.yml -f docker-compose.ports.yml up -d
 
 # 未设置 ADMIN_PASSWORD 时，从容器日志查看随机初始密码
-docker compose logs subconverter-guard 2>&1 | grep "generated random admin password"
+docker compose logs subgate 2>&1 | grep "generated random admin password"
 ```
 
 基础 Compose 不进行端口映射；显式加载 `docker-compose.ports.yml` 后才会映射 `${PUBLIC_BIND:-0.0.0.0}:${PORT:-27100}:${PORT:-27100}` 与 `127.0.0.1:${ADMIN_PORT:-27101}:${ADMIN_PORT:-27101}`：
@@ -104,21 +104,21 @@ docker compose logs subconverter-guard 2>&1 | grep "generated random admin passw
 不使用 Compose 时可直接运行。镜像已内置默认监听端口与数据目录；**推荐使用宿主机路径挂载（bind mount）持久化 `/data`，不要使用命名卷（volume）**：
 
 ```bash
-mkdir -p /opt/subconverter-guard/data
+mkdir -p /opt/subgate/data
 
-docker run -d --name subconverter-guard --restart unless-stopped \
+docker run -d --name subgate --restart unless-stopped \
   -p 27100:27100 \
   -p 127.0.0.1:27101:27101 \
   -e UPSTREAM_URL=http://<subconverter-host>:25500 \
-  -v /opt/subconverter-guard/data:/data \
-  ghcr.io/geekmus/subconverter-guard:latest
+  -v /opt/subgate/data:/data \
+  ghcr.io/geekmus/subgate:latest
 
 # 首次启动未设置 ADMIN_PASSWORD 时，从日志查看随机初始密码
-docker logs subconverter-guard 2>&1 | grep "generated random admin password"
+docker logs subgate 2>&1 | grep "generated random admin password"
 ```
 
 - `ADMIN_PASSWORD` 可选：不传时自动生成随机初始密码并打印到日志，登录后可在后台「系统」页修改管理密码；如传入固定初始密码，在后台修改后仍以数据库中的密码为准。
-- 请用路径映射（如 `-v /opt/subconverter-guard/data:/data` 或 `-v "$PWD/data:/data"`）挂载到 `/data`，不要使用命名卷；数据库、备份与修改后的密码都保存在这个目录。
+- 请用路径映射（如 `-v /opt/subgate/data:/data` 或 `-v "$PWD/data:/data"`）挂载到 `/data`，不要使用命名卷；数据库、备份与修改后的密码都保存在这个目录。
 - 镜像声明容器端口 `EXPOSE 27100 27101` 供 Docker 与管理面板识别；Compose 基础配置不发布宿主机端口，需显式加载 `docker-compose.ports.yml`，`docker run` 需显式传入 `-p` 才会映射到宿主机。
 
 ### 从源码构建（开发）
@@ -131,7 +131,7 @@ bun run build:web
 cargo build --release
 cp .env.example .env
 # 至少设置 UPSTREAM_URL；管理端默认 127.0.0.1:27101
-./target/release/subconverter-guard
+./target/release/subgate
 ```
 
 开发模式（热更新）：
@@ -169,14 +169,14 @@ Vite 开发代理约定：`/api` 与 `/metrics` 代理到管理端口 `127.0.0.1
 | `UPSTREAM_URL` | `http://127.0.0.1:25500` | 旧版单个后端地址；仅在首次启动且数据库无后端节点时生成「默认后端」 |
 | `UPSTREAM_TOKEN` | 空 | 上游 subconverter 的 `api_access_token`；作为默认后端 Token，同时用于转发转换请求与管理操作 |
 | `UPSTREAM_TIMEOUT_MS` | `25000` | 单个后端请求的总等待上限（范围 1000–120000，最终以首次初始化时的默认值为准） |
-| `DATA_DIR` | `data` | 数据目录，默认数据库位于 `data/guard.db` |
+| `DATA_DIR` | `data` | 数据目录，默认数据库位于 `data/subgate.db` |
 | `DB_PATH` | 自动 | 可显式指定 SQLite 路径，`:memory:` 用于临时内存库 |
 | `TRUST_PROXY` | `false` | 是否信任 `X-Forwarded-For`（需同时配置可信代理） |
 | `TRUSTED_PROXIES` | 本机与私有网段 | 可信代理 IP/CIDR，逗号分隔 |
 | `CLEANUP_INTERVAL_SEC` | `3600` | 后台清理任务间隔（过期日志、黑名单、操作记录、备份检查） |
 | `REDIRECT_ROOT_TO_ADMIN` | `true` | 管理端口访问 `/` 是否重定向到 `/admin/`（公网端口返回最简公开入口页） |
 | `DEV_FRONTEND_URL` | 空 | 开发模式：设置后管理端口的 `/admin` 返回 302 到 Vite 地址（如 `http://127.0.0.1:27102`），生产留空 |
-| `GUARD_SECRET_KEY` | 空 | 设置后，新保存的后端 Token 会加密存入数据库；丢失该密钥将无法解密旧 Token |
+| `SUBGATE_SECRET_KEY` | 空 | 设置后，新保存的后端 Token 会加密存入数据库；丢失该密钥将无法解密旧 Token |
 
 ### 防护与频率限制
 
@@ -260,7 +260,7 @@ Vite 开发代理约定：`/api` 与 `/metrics` 代理到管理端口 `127.0.0.1
 - 相同请求同时到达时，只由第一个请求访问后端，其余请求等待并复用结果；第一个请求取消时会由等待者接手。
 - 后端出错时返回旧缓存的保留上限为 `max(有效期 × 10, 3600 秒)`。
 - 清空缓存的时机：调用 `flushcache`、新增/编辑/删除后端、修改分配与缓存设置、导入配置、后台“清除缓存”。
-- 响应头 `x-guard-cache` 取值：`hit` / `miss` / `coalesced` / `stale`；`x-guard-attempts` 为实际尝试次数。
+- 响应头 `x-subgate-cache` 取值：`hit` / `miss` / `coalesced` / `stale`；`x-subgate-attempts` 为实际尝试次数。
 
 ## 6. 管理后台
 
@@ -283,7 +283,7 @@ Vite 开发代理约定：`/api` 与 `/metrics` 代理到管理端口 `127.0.0.1
 - 新增节点时 Token 可留空；编辑时留空表示保持现有 Token，也可点击“清除已保存 Token”。
 - 接口不返回 Token 明文，只返回 `hasToken`。
 - 转发 `/sub` 等转换请求时，服务端会剔除客户端自带的顶层 `token` 参数并附加该节点配置的 Token（`?token=...`），以兼容上游 subconverter 开启 `api_mode` + `api_access_token` 的鉴权；管理操作 `/readconf`、`/refreshrules`、`/flushcache` 同样携带该 Token。
-- 配置 `GUARD_SECRET_KEY` 后使用 AES-256-GCM 加密存储；未配置时按明文存入 SQLite（沿用本地信任边界）。
+- 配置 `SUBGATE_SECRET_KEY` 后使用 AES-256-GCM 加密存储；未配置时按明文存入 SQLite（沿用本地信任边界）。
 
 ## 7. 管理 API
 
@@ -369,23 +369,23 @@ curl "http://127.0.0.1:27100/sub?target=clash&url=https%3A%2F%2Fexample.com%2Fsu
 curl -H "Authorization: Bearer $ADMIN_PASSWORD" http://127.0.0.1:27101/metrics
 ```
 
-- `guard_requests_total`、`guard_requests_allowed_total`、`guard_requests_blocked_total`、`guard_requests_ratelimited_total`、`guard_requests_errors_total`
-- `guard_failover_requests_total`、`guard_cache_hits_total`、`guard_cache_misses_total`、`guard_cache_coalesced_total`、`guard_cache_stale_total`
-- `guard_cache_enabled`、`guard_cache_entries`
-- `guard_logs_total`、`guard_logs_expired_pending`、`guard_logs_over_limit_pending`、`guard_logs_retention_days`、`guard_logs_max_rows`、`guard_logs_oldest_timestamp_seconds`、`guard_logs_database_bytes`
-- `guard_backends_total`、`guard_backends_enabled`、`guard_backends_healthy`、`guard_backends_open_circuit`
-- 按后端标签 `backend="<名称>",id="<id>"`：`guard_backend_up`、`guard_backend_circuit_open`、`guard_backend_requests_total`、`guard_backend_success_total`、`guard_backend_failures_total`、`guard_backend_failovers_in_total`、`guard_backend_latency_ms`
+- `subgate_requests_total`、`subgate_requests_allowed_total`、`subgate_requests_blocked_total`、`subgate_requests_ratelimited_total`、`subgate_requests_errors_total`
+- `subgate_failover_requests_total`、`subgate_cache_hits_total`、`subgate_cache_misses_total`、`subgate_cache_coalesced_total`、`subgate_cache_stale_total`
+- `subgate_cache_enabled`、`subgate_cache_entries`
+- `subgate_logs_total`、`subgate_logs_expired_pending`、`subgate_logs_over_limit_pending`、`subgate_logs_retention_days`、`subgate_logs_max_rows`、`subgate_logs_oldest_timestamp_seconds`、`subgate_logs_database_bytes`
+- `subgate_backends_total`、`subgate_backends_enabled`、`subgate_backends_healthy`、`subgate_backends_open_circuit`
+- 按后端标签 `backend="<名称>",id="<id>"`：`subgate_backend_up`、`subgate_backend_circuit_open`、`subgate_backend_requests_total`、`subgate_backend_success_total`、`subgate_backend_failures_total`、`subgate_backend_failovers_in_total`、`subgate_backend_latency_ms`
 
 ### Webhook 负载
 
-- `generic`：`{"event","level","title","message","timestamp","service":"subconverter-guard"}`
+- `generic`：`{"event","level","title","message","timestamp","service":"subgate"}`
 - `feishu`：`{"msg_type":"text","content":{"text":"[LEVEL] title\nmessage"}}`
 - `wecom`：`{"msgtype":"markdown","markdown":{"content":"**title**\n> message"}}`
 - `telegram`：`{"chat_id": "...","text":"[LEVEL] title\nmessage"}`
 
 ## 9. 数据存储与兼容迁移
 
-日志保存策略：`request_logs` 同时受「最长保留天数」（`LOG_RETENTION_DAYS`，默认 30 天）与「最大保留条数」（`LOG_MAX_ROWS`，默认 200,000 条）约束；后台清理任务启动时立即执行一次，之后按 `CLEANUP_INTERVAL_SEC`（默认 3600 秒）运行，先删除超过保留天数的日志，再删除超出条数上限的最旧日志。当前日志总数、最早/最新时间、待清理数量、数据库占用可通过日志页 / 设置页、`GET /api/admin/logs/storage` 以及 Prometheus `guard_logs_*` 指标查看。
+日志保存策略：`request_logs` 同时受「最长保留天数」（`LOG_RETENTION_DAYS`，默认 30 天）与「最大保留条数」（`LOG_MAX_ROWS`，默认 200,000 条）约束；后台清理任务启动时立即执行一次，之后按 `CLEANUP_INTERVAL_SEC`（默认 3600 秒）运行，先删除超过保留天数的日志，再删除超出条数上限的最旧日志。当前日志总数、最早/最新时间、待清理数量、数据库占用可通过日志页 / 设置页、`GET /api/admin/logs/storage` 以及 Prometheus `subgate_logs_*` 指标查看。
 
 SQLite 表：
 
@@ -408,7 +408,7 @@ SQLite 表：
 1. **管理端口隔离与登录**：管理后台、管理 API 与 `/metrics` 需要管理员密码登录（HttpOnly 会话 Cookie；脚本可用 Bearer 头）；未配置 `ADMIN_PASSWORD` 时 release/Docker 会生成随机初始密码并输出到日志，登录后请在「系统」页修改管理密码（修改后以加盐哈希持久化到数据库）。管理端口默认只监听 `127.0.0.1:27101`；修改 `ADMIN_HOST`、做端口映射或反向代理时，仍应确保只有受信网络可达管理端口，切勿通过公网反向代理暴露 27101；公网只需发布 `PORT`。基础 Compose 不发布任何端口；显式加载 `docker-compose.ports.yml` 时管理端口仅映射到宿主机回环 `127.0.0.1:${ADMIN_PORT:-27101}`，远程管理推荐 `ssh -L 27101:127.0.0.1:27101 user@server` 后访问 `http://127.0.0.1:27101/admin/`。
 2. **后端同构**：同一后端池内的 subconverter 应使用一致的配置、规则集与外部网络可达性；不同配置的节点建议使用“固定使用同一节点”方式或独立实例。
 3. **缓存仅内存**：进程重启即清空；订阅结果可能包含节点凭据，因此默认不落盘、默认关闭。
-4. **Token 主密钥**：设置 `GUARD_SECRET_KEY` 后请妥善保存；更换或丢失密钥会导致已加密 Token 无法解密，需要重新填写。
+4. **Token 主密钥**：设置 `SUBGATE_SECRET_KEY` 后请妥善保存；更换或丢失密钥会导致已加密 Token 无法解密，需要重新填写。
 5. **非幂等请求**：POST 等非 GET/HEAD 请求不会进行失败切换重试。
 6. **整包缓冲**：为支持自动切换，网关会先完整接收后端返回内容再发回；如遇超大响应，可在后端与网络层限制，缓存侧可设置 `cacheMaxBodyBytes`。
 7. **告警外部送达**：Webhook 需要目标平台可达且凭据正确；可在后台通过“发送测试告警”验证连通性。

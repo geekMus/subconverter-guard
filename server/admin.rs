@@ -240,7 +240,7 @@ pub async fn me(State(state): State<AppState>, headers: HeaderMap) -> Response {
         authenticated: auth.is_some(),
         auth_required: true,
         expires_at: auth.flatten(),
-        version: env!("GUARD_VERSION").to_string(),
+        version: env!("SUBGATE_VERSION").to_string(),
     })
     .into_response();
     res.headers_mut()
@@ -314,7 +314,7 @@ pub async fn login(
         authenticated: true,
         auth_required: true,
         expires_at: Some(expires_at),
-        version: env!("GUARD_VERSION").to_string(),
+        version: env!("SUBGATE_VERSION").to_string(),
     })
     .into_response();
     res.headers_mut()
@@ -681,7 +681,7 @@ pub async fn export_logs(
                 (header::CONTENT_TYPE, "text/csv; charset=utf-8"),
                 (
                     header::CONTENT_DISPOSITION,
-                    "attachment; filename=\"subconverter-guard-logs.csv\"",
+                    "attachment; filename=\"subgate-logs.csv\"",
                 ),
             ],
             logs_to_csv(&all_items),
@@ -696,7 +696,7 @@ pub async fn export_logs(
             (header::CONTENT_TYPE, "application/json; charset=utf-8"),
             (
                 header::CONTENT_DISPOSITION,
-                "attachment; filename=\"subconverter-guard-logs.json\"",
+                "attachment; filename=\"subgate-logs.json\"",
             ),
         ],
         body,
@@ -1671,7 +1671,7 @@ pub async fn test_alert_handler(State(state): State<AppState>, headers: HeaderMa
     let event = AlertEvent {
         key: "manual-test".into(),
         level: "info".into(),
-        title: "subconverter-guard 测试告警".into(),
+        title: "subgate 测试告警".into(),
         message: "这是一条来自后台的测试告警，说明 Webhook 配置可用。".into(),
     };
     let result = alerts.send_now(&event).await;
@@ -1699,57 +1699,57 @@ pub async fn metrics(State(state): State<AppState>, headers: HeaderMap) -> Respo
     let cache = state.cache.stats(routing.cache_enabled, routing.cache_max_entries);
     let m = &state.metrics;
     let mut out = String::new();
-    let _ = writeln!(out, "# HELP guard_requests_total Total guarded requests handled.");
-    let _ = writeln!(out, "# TYPE guard_requests_total counter");
-    let _ = writeln!(out, "guard_requests_total {}", m.requests_total.load(Ordering::Relaxed));
-    let _ = writeln!(out, "guard_requests_allowed_total {}", m.allowed_total.load(Ordering::Relaxed));
-    let _ = writeln!(out, "guard_requests_blocked_total {}", m.blocked_total.load(Ordering::Relaxed));
-    let _ = writeln!(out, "guard_requests_ratelimited_total {}", m.ratelimited_total.load(Ordering::Relaxed));
-    let _ = writeln!(out, "guard_requests_errors_total {}", m.errors_total.load(Ordering::Relaxed));
-    let _ = writeln!(out, "guard_failover_requests_total {}", m.failover_requests.load(Ordering::Relaxed));
-    let _ = writeln!(out, "guard_cache_hits_total {}", m.cache_hits.load(Ordering::Relaxed));
-    let _ = writeln!(out, "guard_cache_misses_total {}", m.cache_misses.load(Ordering::Relaxed));
-    let _ = writeln!(out, "guard_cache_coalesced_total {}", m.cache_coalesced.load(Ordering::Relaxed));
-    let _ = writeln!(out, "guard_cache_stale_total {}", m.cache_stale.load(Ordering::Relaxed));
-    let _ = writeln!(out, "guard_cache_enabled {}", if cache.enabled { 1 } else { 0 });
-    let _ = writeln!(out, "guard_cache_entries {}", cache.entries);
-    let _ = writeln!(out, "guard_backends_total {}", snapshot.summary.total);
-    let _ = writeln!(out, "guard_backends_enabled {}", snapshot.summary.enabled);
-    let _ = writeln!(out, "guard_backends_healthy {}", snapshot.summary.healthy);
-    let _ = writeln!(out, "guard_backends_open_circuit {}", snapshot.summary.open_circuit);
+    let _ = writeln!(out, "# HELP subgate_requests_total Total guarded requests handled.");
+    let _ = writeln!(out, "# TYPE subgate_requests_total counter");
+    let _ = writeln!(out, "subgate_requests_total {}", m.requests_total.load(Ordering::Relaxed));
+    let _ = writeln!(out, "subgate_requests_allowed_total {}", m.allowed_total.load(Ordering::Relaxed));
+    let _ = writeln!(out, "subgate_requests_blocked_total {}", m.blocked_total.load(Ordering::Relaxed));
+    let _ = writeln!(out, "subgate_requests_ratelimited_total {}", m.ratelimited_total.load(Ordering::Relaxed));
+    let _ = writeln!(out, "subgate_requests_errors_total {}", m.errors_total.load(Ordering::Relaxed));
+    let _ = writeln!(out, "subgate_failover_requests_total {}", m.failover_requests.load(Ordering::Relaxed));
+    let _ = writeln!(out, "subgate_cache_hits_total {}", m.cache_hits.load(Ordering::Relaxed));
+    let _ = writeln!(out, "subgate_cache_misses_total {}", m.cache_misses.load(Ordering::Relaxed));
+    let _ = writeln!(out, "subgate_cache_coalesced_total {}", m.cache_coalesced.load(Ordering::Relaxed));
+    let _ = writeln!(out, "subgate_cache_stale_total {}", m.cache_stale.load(Ordering::Relaxed));
+    let _ = writeln!(out, "subgate_cache_enabled {}", if cache.enabled { 1 } else { 0 });
+    let _ = writeln!(out, "subgate_cache_entries {}", cache.entries);
+    let _ = writeln!(out, "subgate_backends_total {}", snapshot.summary.total);
+    let _ = writeln!(out, "subgate_backends_enabled {}", snapshot.summary.enabled);
+    let _ = writeln!(out, "subgate_backends_healthy {}", snapshot.summary.healthy);
+    let _ = writeln!(out, "subgate_backends_open_circuit {}", snapshot.summary.open_circuit);
     let settings = state.get_settings();
     if let Ok(logs) = state.db.get_log_storage(
         settings.log_retention_days,
         settings.log_max_rows,
         state.config.cleanup_interval_sec,
     ) {
-        let _ = writeln!(out, "# HELP guard_logs_total Total request logs currently stored.");
-        let _ = writeln!(out, "# TYPE guard_logs_total gauge");
-        let _ = writeln!(out, "guard_logs_total {}", logs.total_logs);
-        let _ = writeln!(out, "guard_logs_expired_pending {}", logs.expired_logs);
-        let _ = writeln!(out, "guard_logs_over_limit_pending {}", logs.over_limit_logs);
-        let _ = writeln!(out, "guard_logs_retention_days {}", logs.retention_days);
-        let _ = writeln!(out, "guard_logs_max_rows {}", logs.max_rows);
+        let _ = writeln!(out, "# HELP subgate_logs_total Total request logs currently stored.");
+        let _ = writeln!(out, "# TYPE subgate_logs_total gauge");
+        let _ = writeln!(out, "subgate_logs_total {}", logs.total_logs);
+        let _ = writeln!(out, "subgate_logs_expired_pending {}", logs.expired_logs);
+        let _ = writeln!(out, "subgate_logs_over_limit_pending {}", logs.over_limit_logs);
+        let _ = writeln!(out, "subgate_logs_retention_days {}", logs.retention_days);
+        let _ = writeln!(out, "subgate_logs_max_rows {}", logs.max_rows);
         let _ = writeln!(
             out,
-            "guard_logs_oldest_timestamp_seconds {}",
+            "subgate_logs_oldest_timestamp_seconds {}",
             logs.oldest_ts.unwrap_or(0) / 1000
         );
-        let _ = writeln!(out, "guard_logs_database_bytes {}", logs.database_bytes);
+        let _ = writeln!(out, "subgate_logs_database_bytes {}", logs.database_bytes);
     }
-    let _ = writeln!(out, "# TYPE guard_backend_up gauge");
+    let _ = writeln!(out, "# TYPE subgate_backend_up gauge");
     for b in &snapshot.items {
         let name = b.name.replace('\\', "\\\\").replace('"', "\\\"");
         let labels = format!("backend=\"{name}\",id=\"{}\"", b.id);
         let up = if b.enabled && !b.drain && b.online && b.circuit == "closed" { 1 } else { 0 };
         let open = if b.circuit == "open" { 1 } else { 0 };
-        let _ = writeln!(out, "guard_backend_up{{{labels}}} {up}");
-        let _ = writeln!(out, "guard_backend_circuit_open{{{labels}}} {open}");
-        let _ = writeln!(out, "guard_backend_requests_total{{{labels}}} {}", b.requests);
-        let _ = writeln!(out, "guard_backend_success_total{{{labels}}} {}", b.successes);
-        let _ = writeln!(out, "guard_backend_failures_total{{{labels}}} {}", b.failures);
-        let _ = writeln!(out, "guard_backend_failovers_in_total{{{labels}}} {}", b.failovers_in);
-        let _ = writeln!(out, "guard_backend_latency_ms{{{labels}}} {}", b.ewma_latency_ms.unwrap_or(0));
+        let _ = writeln!(out, "subgate_backend_up{{{labels}}} {up}");
+        let _ = writeln!(out, "subgate_backend_circuit_open{{{labels}}} {open}");
+        let _ = writeln!(out, "subgate_backend_requests_total{{{labels}}} {}", b.requests);
+        let _ = writeln!(out, "subgate_backend_success_total{{{labels}}} {}", b.successes);
+        let _ = writeln!(out, "subgate_backend_failures_total{{{labels}}} {}", b.failures);
+        let _ = writeln!(out, "subgate_backend_failovers_in_total{{{labels}}} {}", b.failovers_in);
+        let _ = writeln!(out, "subgate_backend_latency_ms{{{labels}}} {}", b.ewma_latency_ms.unwrap_or(0));
     }
     (
         StatusCode::OK,

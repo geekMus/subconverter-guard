@@ -7,7 +7,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        提问前请先阅读 [使用与配置指南](https://github.com/geekMus/subconverter-guard/blob/main/docs/GUIDE.md) 与 [开发指南](https://github.com/geekMus/subconverter-guard/blob/main/docs/development.md)。请勿粘贴密码、Token 或真实订阅数据。
+        提问前请先阅读 [使用与配置指南](https://github.com/geekMus/subgate/blob/main/docs/GUIDE.md) 与 [开发指南](https://github.com/geekMus/subgate/blob/main/docs/development.md)。请勿粘贴密码、Token 或真实订阅数据。
   - type: textarea
     id: question
     attributes:

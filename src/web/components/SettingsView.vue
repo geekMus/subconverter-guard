@@ -136,7 +136,7 @@ const versionPreview = computed(() => {
   const provider = form.versionProvider.trim();
   const render = (template: string) =>
     template.replaceAll("{version}", version).replaceAll("{provider}", provider);
-  const core = render("subconverter v{version} backend");
+  const core = render("subgate v{version} backend");
   if (form.versionPrefix.trim() !== "" || form.versionSuffix.trim() !== "") {
     return `${render(form.versionPrefix)}${core}${render(form.versionSuffix)}`;
   }

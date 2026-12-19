@@ -3,14 +3,14 @@ services:
     image: tindy2013/subconverter:latest
     container_name: subconverter
     restart: unless-stopped
-    # 不映射到宿主机公网，仅通过 Docker 内网供 subconverter-guard 访问
+    # 不映射到宿主机公网，仅通过 Docker 内网供 subgate 访问
     expose:
       - "25500"
 
-  subconverter-guard:
-    # 默认拉取 GitHub Actions 发布到 GHCR 的镜像；本地源码构建可设置 GUARD_IMAGE=subconverter-guard:local
-    image: ${GUARD_IMAGE:-ghcr.io/geekmus/subconverter-guard:latest}
-    container_name: subconverter-guard
+  subgate:
+    # 默认拉取 GitHub Actions 发布到 GHCR 的镜像；本地源码构建可设置 SUBGATE_IMAGE=subgate:local
+    image: ${SUBGATE_IMAGE:-ghcr.io/geekmus/subgate:latest}
+    container_name: subgate
     restart: unless-stopped
     depends_on:
       - subconverter
@@ -30,7 +30,7 @@ services:
       UPSTREAM_URL: http://subconverter:25500
       UPSTREAM_TOKEN: ${UPSTREAM_TOKEN:-}
       UPSTREAM_TIMEOUT_MS: ${UPSTREAM_TIMEOUT_MS:-25000}
-      GUARD_SECRET_KEY: ${GUARD_SECRET_KEY:-}
+      SUBGATE_SECRET_KEY: ${SUBGATE_SECRET_KEY:-}
       ALERT_WEBHOOK_URL: ${ALERT_WEBHOOK_URL:-}
       ALERT_WEBHOOK_TYPE: ${ALERT_WEBHOOK_TYPE:-generic}
       ALERT_TELEGRAM_CHAT_ID: ${ALERT_TELEGRAM_CHAT_ID:-}

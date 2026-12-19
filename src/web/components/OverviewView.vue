@@ -179,7 +179,7 @@ async function runBackendAction(action: BackendAction, label: string) {
       <section class="st-card st-overview-card st-overview-backend">
         <header class="st-overview-card-head">
           <div>
-            <h2 class="st-card-title">Subconverter 后端</h2>
+            <h2 class="st-card-title">Subgate 后端</h2>
             <p class="st-card-desc">
               {{ poolStrategy }} · 最多尝试 {{ pool?.routing.maxAttempts ?? 2 }} 次
             </p>

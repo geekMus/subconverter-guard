@@ -477,7 +477,7 @@ impl BackendPool {
                             all_down_alert = Some(AlertEvent {
                                 key: "pool-all-down".into(),
                                 level: "error".into(),
-                                title: "所有 subconverter 后端均不可用".into(),
+                                title: "所有转换后端均不可用".into(),
                                 message: format!(
                                     "{} 个已启用的后端节点都处于自动暂停或检测中状态，请检查后端服务",
                                     healthy
@@ -682,7 +682,7 @@ impl BackendPool {
                 events.push(AlertEvent {
                     key: format!("backend-up-{}", b.id),
                     level: "info".into(),
-                    title: "subconverter 后端已恢复".into(),
+                    title: "转换后端已恢复".into(),
                     message: format!("节点 {} ({}) 已恢复正常并重新加入调度", b.name, b.url),
                 });
             }
@@ -716,7 +716,7 @@ impl BackendPool {
                 events.push(AlertEvent {
                     key: format!("backend-up-{}", b.id),
                     level: "info".into(),
-                    title: "subconverter 后端已恢复".into(),
+                    title: "转换后端已恢复".into(),
                     message: format!("节点 {} ({}) 已恢复响应", b.name, b.url),
                 });
             }
@@ -770,7 +770,7 @@ impl BackendPool {
                 events.push(AlertEvent {
                     key: format!("backend-down-{}", b.id),
                     level: "error".into(),
-                    title: "subconverter 后端已自动暂停".into(),
+                    title: "转换后端已自动暂停".into(),
                     message: format!(
                         "节点 {} ({}) 连续失败 {} 次，已暂停分配请求 {} 秒：{}",
                         b.name, b.url, rt.consecutive_failures, routing.cooldown_sec, error
@@ -814,9 +814,9 @@ impl BackendPool {
                             key: format!("backend-probe-up-{}", b.id),
                             level: "info".into(),
                             title: if was_open {
-                                "subconverter 后端已恢复".into()
+                                "转换后端已恢复".into()
                             } else {
-                                "subconverter 后端连接检测恢复".into()
+                                "转换后端连接检测恢复".into()
                             },
                             message: format!("节点 {} ({}) 连接检测恢复正常并重新加入调度", b.name, b.url),
                         });
@@ -851,7 +851,7 @@ impl BackendPool {
                             events.push(AlertEvent {
                                 key: format!("backend-probe-down-{}", b.id),
                                 level: "warn".into(),
-                                title: "subconverter 后端连接检测失败".into(),
+                                title: "转换后端连接检测失败".into(),
                                 message: format!("节点 {} ({}) 连接检测失败：{}", b.name, b.url, err),
                             });
                         }

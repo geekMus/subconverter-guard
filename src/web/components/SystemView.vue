@@ -116,7 +116,7 @@ async function exportConfig() {
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = url;
-    link.download = "subconverter-guard-config.json";
+    link.download = "subgate-config.json";
     link.click();
     URL.revokeObjectURL(url);
     emit("notify", "配置已导出到文件", "ok");
@@ -379,7 +379,7 @@ onMounted(() => {
             </span>
           </div>
           <p class="text-[11px] text-ink-3">
-            Token 仅保存在服务端；设置 <code class="st-code">GUARD_SECRET_KEY</code> 后加密存储
+            Token 仅保存在服务端；设置 <code class="st-code">SUBGATE_SECRET_KEY</code> 后加密存储
           </p>
         </div>
       </section>

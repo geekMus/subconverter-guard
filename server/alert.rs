@@ -58,7 +58,7 @@ impl AlertManager {
         let manager = Arc::clone(self);
         tokio::spawn(async move {
             if let Err(err) = manager.send_now(&event).await {
-                eprintln!("[subconverter-guard] alert webhook failed: {err}");
+                eprintln!("[subgate] alert webhook failed: {err}");
             }
         });
     }
@@ -83,7 +83,7 @@ impl AlertManager {
                 "title": event.title,
                 "message": event.message,
                 "timestamp": now_ms(),
-                "service": "subconverter-guard",
+                "service": "subgate",
             }),
         };
 

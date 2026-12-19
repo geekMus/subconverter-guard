@@ -1,6 +1,6 @@
 # 贡献指南
 
-感谢关注 subconverter-guard。提交 Issue 或 Pull Request 前，请先阅读 [使用与配置指南](docs/GUIDE.md)、[开发指南](docs/development.md) 与 [AGENTS.md](AGENTS.md)。
+感谢关注 Subgate。提交 Issue 或 Pull Request 前，请先阅读 [使用与配置指南](docs/GUIDE.md)、[开发指南](docs/development.md) 与 [AGENTS.md](AGENTS.md)。
 
 ## 分支与提交
 

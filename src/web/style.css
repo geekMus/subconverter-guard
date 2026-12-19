@@ -2576,20 +2576,11 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  .st-sidebar-sub-row {
+  .st-sidebar-meta {
     display: flex;
     align-items: center;
     gap: 6px;
     min-width: 0;
-  }
-  .st-sidebar-sub {
-    overflow: hidden;
-    color: var(--st-ink-3);
-    font-size: 0.65rem;
-    font-weight: 500;
-    letter-spacing: 0.02em;
-    text-overflow: ellipsis;
-    white-space: nowrap;
   }
   .st-version-pill {
     flex: none;
