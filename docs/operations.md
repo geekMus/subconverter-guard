@@ -55,7 +55,7 @@ docker run -d \
   ghcr.io/geekmus/subconverter-guard:latest
 ```
 
-不要为了升级而删除持久化数据；升级前建议先通过后台备份或复制路径映射目录中的数据库。未设置 `ADMIN_PASSWORD` 时，首次启动日志会输出 `generated random admin password`；登录后可在「设置 → 管理密码」修改，修改后的密码以加盐哈希保存在数据库。管理后台默认仅建议监听本机回环 `127.0.0.1:27101`，远程管理优先使用 SSH 端口转发；更完整的环境变量与行为说明见 [GUIDE.md](GUIDE.md)。
+不要为了升级而删除持久化数据；升级前建议先通过后台备份或复制路径映射目录中的数据库。未设置 `ADMIN_PASSWORD` 时，首次启动日志会输出 `generated random admin password`；登录后可在「系统」页修改管理密码，修改后的密码以加盐哈希保存在数据库。管理后台默认仅建议监听本机回环 `127.0.0.1:27101`，远程管理优先使用 SSH 端口转发；更完整的环境变量与行为说明见 [GUIDE.md](GUIDE.md)。
 
 ## GitHub 仓库维护
 

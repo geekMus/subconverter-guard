@@ -303,7 +303,7 @@ const PUBLIC_PAGE_TEMPLATE: &str = r##"<!doctype html>
   <meta name="theme-color" media="(prefers-color-scheme: light)" content="#f2f5fa" />
   <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#070d16" />
   <title>__PAGE_TITLE__</title>
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230961e8'/%3E%3Cpath d='M16 5.5 25.5 9v6.5c0 5-3.4 8.8-9.5 10.8-6.1-2-9.5-5.8-9.5-10.8V9L16 5.5z' fill='none' stroke='%23fff' stroke-width='1.8' stroke-linejoin='round'/%3E%3Cpath d='M11.7 16.4h3.2l1.5-3.4 2.4 6.8 1.2-3.4h2.3' fill='none' stroke='%23fff' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E" />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%230961e8'/%3E%3Cpath fill='%23fff' fill-rule='evenodd' d='M12.94 6.01 Q13.91 5.71 14.03 4.42 L14.1 3.61 Q14.22 2.31 15.52 2.31 L16.48 2.31 Q17.78 2.31 17.9 3.61 L17.97 4.42 Q18.09 5.71 19.06 6.01 L19.06 6.01 Q20.02 6.3 20.91 6.77 L20.91 6.77 Q21.8 7.24 22.8 6.41 L23.42 5.9 Q24.42 5.07 25.34 5.99 L26.01 6.66 Q26.93 7.58 26.1 8.58 L25.59 9.2 Q24.76 10.2 25.23 11.09 L25.23 11.09 Q25.7 11.98 25.99 12.94 L25.99 12.94 Q26.29 13.91 27.58 14.03 L28.39 14.1 Q29.69 14.22 29.69 15.52 L29.69 16.48 Q29.69 17.78 28.39 17.9 L27.58 17.97 Q26.29 18.09 25.99 19.06 L25.99 19.06 Q25.7 20.02 25.23 20.91 L25.23 20.91 Q24.76 21.8 25.59 22.8 L26.1 23.42 Q26.93 24.42 26.01 25.34 L25.34 26.01 Q24.42 26.93 23.42 26.1 L22.8 25.59 Q21.8 24.76 20.91 25.23 L20.91 25.23 Q20.02 25.7 19.06 25.99 L19.06 25.99 Q18.09 26.29 17.97 27.58 L17.9 28.39 Q17.78 29.69 16.48 29.69 L15.52 29.69 Q14.22 29.69 14.1 28.39 L14.03 27.58 Q13.91 26.29 12.94 25.99 L12.94 25.99 Q11.98 25.7 11.09 25.23 L11.09 25.23 Q10.2 24.76 9.2 25.59 L8.58 26.1 Q7.58 26.93 6.66 26.01 L5.99 25.34 Q5.07 24.42 5.9 23.42 L6.41 22.8 Q7.24 21.8 6.77 20.91 L6.77 20.91 Q6.3 20.02 6.01 19.06 L6.01 19.06 Q5.71 18.09 4.42 17.97 L3.61 17.9 Q2.31 17.78 2.31 16.48 L2.31 15.52 Q2.31 14.22 3.61 14.1 L4.42 14.03 Q5.71 13.91 6.01 12.94 L6.01 12.94 Q6.3 11.98 6.77 11.09 L6.77 11.09 Q7.24 10.2 6.41 9.2 L5.9 8.58 Q5.07 7.58 5.99 6.66 L6.66 5.99 Q7.58 5.07 8.58 5.9 L9.2 6.41 Q10.2 7.24 11.09 6.77 L11.09 6.77 Q11.98 6.3 12.94 6.01 Z M10.6 11.7L17.6 11.7L17.6 9.7L21.8 13L17.6 16.3L17.6 14.3L10.6 14.3Z M21.4 17.7L14.4 17.7L14.4 15.7L10.2 19L14.4 22.3L14.4 20.3L21.4 20.3Z'/%3E%3C/svg%3E" />
   <script>
     (function () {
       var root = document.documentElement;
@@ -442,6 +442,7 @@ const PUBLIC_PAGE_TEMPLATE: &str = r##"<!doctype html>
     }
     .mark svg { width: 20px; height: 20px; display: block; }
     .brand { font-size: 15px; font-weight: 700; letter-spacing: -.02em; color: var(--ink); transition: color .18s ease; white-space: nowrap; }
+    .brand-sub { font-size: 11px; font-weight: 600; letter-spacing: .02em; color: var(--muted); white-space: nowrap; }
     .top-sp { flex: 1 1 auto; }
     #theme {
       flex: 0 0 auto;
@@ -590,6 +591,7 @@ const PUBLIC_PAGE_TEMPLATE: &str = r##"<!doctype html>
     @media (max-width: 420px) {
       .shell { padding-left: 16px; padding-right: 16px; }
       .brand { font-size: 14px; }
+      .brand-sub { display: none; }
       .top { gap: 8px; }
       #theme { height: 38px; padding: 0 11px; font-size: 12px; }
     }
@@ -599,9 +601,10 @@ const PUBLIC_PAGE_TEMPLATE: &str = r##"<!doctype html>
 <div class="shell">
   <div class="ambient" aria-hidden="true"><span class="halo halo-a"></span><span class="halo halo-b"></span><span class="ring"></span></div>
   <header class="top">
-    <a class="home" href="/" title="回到首页" aria-label="Subconverter Guard 首页">
-      <span class="mark" aria-hidden="true"><svg viewBox="0 0 32 32" fill="none"><path d="M16 3.5 27 7.4v8.3c0 6.5-4.4 11.5-11 13.8C9.4 27.2 5 22.2 5 15.7V7.4L16 3.5Z" stroke="currentColor" stroke-width="2.1" stroke-linejoin="round"/><path d="M10.5 16.2h4l1.9-4.3 3 8.6 1.5-4.3h2.6" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
-      <span class="brand">Subconverter Guard</span>
+    <a class="home" href="/" title="回到首页" aria-label="Subconverter 首页">
+      <span class="mark" aria-hidden="true"><svg viewBox="0 0 32 32" fill="currentColor"><path fill-rule="evenodd" d="M12.94 6.01 Q13.91 5.71 14.03 4.42 L14.1 3.61 Q14.22 2.31 15.52 2.31 L16.48 2.31 Q17.78 2.31 17.9 3.61 L17.97 4.42 Q18.09 5.71 19.06 6.01 L19.06 6.01 Q20.02 6.3 20.91 6.77 L20.91 6.77 Q21.8 7.24 22.8 6.41 L23.42 5.9 Q24.42 5.07 25.34 5.99 L26.01 6.66 Q26.93 7.58 26.1 8.58 L25.59 9.2 Q24.76 10.2 25.23 11.09 L25.23 11.09 Q25.7 11.98 25.99 12.94 L25.99 12.94 Q26.29 13.91 27.58 14.03 L28.39 14.1 Q29.69 14.22 29.69 15.52 L29.69 16.48 Q29.69 17.78 28.39 17.9 L27.58 17.97 Q26.29 18.09 25.99 19.06 L25.99 19.06 Q25.7 20.02 25.23 20.91 L25.23 20.91 Q24.76 21.8 25.59 22.8 L26.1 23.42 Q26.93 24.42 26.01 25.34 L25.34 26.01 Q24.42 26.93 23.42 26.1 L22.8 25.59 Q21.8 24.76 20.91 25.23 L20.91 25.23 Q20.02 25.7 19.06 25.99 L19.06 25.99 Q18.09 26.29 17.97 27.58 L17.9 28.39 Q17.78 29.69 16.48 29.69 L15.52 29.69 Q14.22 29.69 14.1 28.39 L14.03 27.58 Q13.91 26.29 12.94 25.99 L12.94 25.99 Q11.98 25.7 11.09 25.23 L11.09 25.23 Q10.2 24.76 9.2 25.59 L8.58 26.1 Q7.58 26.93 6.66 26.01 L5.99 25.34 Q5.07 24.42 5.9 23.42 L6.41 22.8 Q7.24 21.8 6.77 20.91 L6.77 20.91 Q6.3 20.02 6.01 19.06 L6.01 19.06 Q5.71 18.09 4.42 17.97 L3.61 17.9 Q2.31 17.78 2.31 16.48 L2.31 15.52 Q2.31 14.22 3.61 14.1 L4.42 14.03 Q5.71 13.91 6.01 12.94 L6.01 12.94 Q6.3 11.98 6.77 11.09 L6.77 11.09 Q7.24 10.2 6.41 9.2 L5.9 8.58 Q5.07 7.58 5.99 6.66 L6.66 5.99 Q7.58 5.07 8.58 5.9 L9.2 6.41 Q10.2 7.24 11.09 6.77 L11.09 6.77 Q11.98 6.3 12.94 6.01 Z M10.6 11.7L17.6 11.7L17.6 9.7L21.8 13L17.6 16.3L17.6 14.3L10.6 14.3Z M21.4 17.7L14.4 17.7L14.4 15.7L10.2 19L14.4 22.3L14.4 20.3L21.4 20.3Z"/></svg></span>
+      <span class="brand">Subconverter</span>
+      <span class="brand-sub">订阅转换防护</span>
     </a>
     <span class="top-sp"></span>
     <button id="theme" type="button" aria-label="切换主题（跟随系统 / 亮色 / 暗色）" title="切换主题">
@@ -723,7 +726,7 @@ fn render_public_page(robots: &str, title: &str, body: &str) -> String {
 }
 
 fn render_public_info_page() -> String {
-    render_public_page("index,follow", "Subconverter Guard", PUBLIC_HOME_BODY)
+    render_public_page("index,follow", "Subconverter · 订阅转换防护", PUBLIC_HOME_BODY)
 }
 
 fn render_public_error_page(status: StatusCode) -> String {
@@ -737,7 +740,7 @@ fn render_public_error_page(status: StatusCode) -> String {
     let body = format!(
         r##"<main class="stage"><section class="error-panel anim"><div class="err-code">{code}</div><h1>{heading}</h1><a class="back-btn" href="/">返回首页</a></section></main>"##
     );
-    let title = format!("{code} · Subconverter Guard");
+    let title = format!("{code} · Subconverter");
     render_public_page("noindex,nofollow", &title, &body)
 }
 
@@ -1194,7 +1197,7 @@ mod tests {
         // 1. Embedded Vue UI served under /admin/ on the admin listener.
         let ui_res = client.get(format!("{admin_base}/admin/")).send().await.unwrap();
         assert_eq!(ui_res.status(), 200);
-        assert!(ui_res.text().await.unwrap().contains("Subconverter Guard"));
+        assert!(ui_res.text().await.unwrap().contains("<title>Subconverter · 订阅转换防护后台</title>"));
 
         // 2. The public listener hides the entire admin surface.
         let raw_admin = client.get(format!("{public_base}/readconf")).send().await.unwrap();
@@ -1225,7 +1228,8 @@ mod tests {
         assert_eq!(info_page.headers().get("x-frame-options").unwrap(), "DENY");
         assert!(info_page.headers().get("content-security-policy").is_some());
         let info_html = info_page.text().await.unwrap();
-        assert!(info_html.contains("Subconverter Guard"));
+        assert!(info_html.contains("<title>Subconverter · 订阅转换防护</title>"));
+        assert!(info_html.contains("订阅转换防护"));
         assert!(!info_html.contains("github.com/geekMus"));
         assert!(!info_html.contains("class=\"repo\""));
         assert!(info_html.contains("id=\"theme\""));
@@ -1260,7 +1264,7 @@ mod tests {
             "text/html; charset=utf-8"
         );
         let not_found_html = browser_404.text().await.unwrap();
-        assert!(not_found_html.contains("404 · Subconverter Guard"));
+        assert!(not_found_html.contains("404 · Subconverter"));
         assert!(not_found_html.contains("页面不存在"));
         assert!(not_found_html.contains("noindex,nofollow"));
         assert!(!not_found_html.contains("app-version-info"));
@@ -1279,7 +1283,7 @@ mod tests {
             "text/html; charset=utf-8"
         );
         let forbidden_html = browser_403.text().await.unwrap();
-        assert!(forbidden_html.contains("403 · Subconverter Guard"));
+        assert!(forbidden_html.contains("403 · Subconverter"));
         assert!(forbidden_html.contains("禁止访问"));
         assert!(!forbidden_html.contains("app-version-info"));
         let plain_404 = client
@@ -2057,7 +2061,7 @@ mod tests {
             .unwrap();
         assert_eq!(public_info.status(), StatusCode::OK);
         let public_html = public_info.text().await.unwrap();
-        assert!(public_html.contains("Subconverter Guard"));
+        assert!(public_html.contains("<title>Subconverter · 订阅转换防护</title>"));
         assert!(!public_html.contains(env!("GUARD_VERSION")));
         for path in [
             "/admin",
@@ -2143,7 +2147,7 @@ mod tests {
         assert_eq!(admin.headers().get(header::LOCATION).unwrap(), "/admin/");
         let ui = client.get(format!("{admin_base}/admin/")).send().await.unwrap();
         assert_eq!(ui.status(), StatusCode::OK);
-        assert!(ui.text().await.unwrap().contains("Subconverter Guard"));
+        assert!(ui.text().await.unwrap().contains("<title>Subconverter · 订阅转换防护后台</title>"));
 
         let me: serde_json::Value = client
             .get(format!("{admin_base}/api/admin/me"))
@@ -2329,7 +2333,7 @@ mod tests {
             format!("mus :: subconverter v{v} backend | v{v}\n")
         );
         let home = render_public_info_page();
-        assert!(home.contains("Subconverter Guard"));
+        assert!(home.contains("<title>Subconverter · 订阅转换防护</title>"));
         assert!(home.contains("id=\"entry-url\""));
         assert!(!home.contains("class=\"repo\""));
         assert!(!home.contains("github.com/geekMus"));
@@ -2340,7 +2344,7 @@ mod tests {
         assert!(!home.contains("version.json"));
         assert!(!home.contains("__PAGE_BODY__"));
         let not_found_page = render_public_error_page(StatusCode::NOT_FOUND);
-        assert!(not_found_page.contains("404 · Subconverter Guard"));
+        assert!(not_found_page.contains("404 · Subconverter"));
         assert!(not_found_page.contains("页面不存在"));
         assert!(not_found_page.contains("noindex,nofollow"));
         assert!(!not_found_page.contains("内部管理端口"));

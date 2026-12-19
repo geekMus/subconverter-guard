@@ -47,7 +47,10 @@ async function submit() {
     <header class="st-login-header">
       <div class="st-login-brand">
         <BrandMark size="sm" />
-        <span class="st-login-brand-name">Subconverter Guard</span>
+        <span class="st-login-brand-text">
+          <span class="st-login-brand-name">Subconverter</span>
+          <span class="st-login-brand-sub">订阅转换防护后台</span>
+        </span>
       </div>
       <button
         type="button"
@@ -173,12 +176,28 @@ async function submit() {
   min-width: 0;
 }
 
+.st-login-brand-text {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+  line-height: 1.2;
+}
+
 .st-login-brand-name {
   color: var(--st-ink);
   font-family: var(--st-font-display);
   font-size: 0.95rem;
   font-weight: 600;
   letter-spacing: -0.02em;
+  white-space: nowrap;
+}
+
+.st-login-brand-sub {
+  color: var(--st-ink-3);
+  font-size: 0.66rem;
+  font-weight: 500;
+  letter-spacing: 0.02em;
   white-space: nowrap;
 }
 

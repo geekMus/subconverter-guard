@@ -35,7 +35,7 @@ bun run dev:web     # 仅启动 Vite 开发服务器（固定 127.0.0.1:27102）
 bun run dev:server  # 仅启动 Rust 后端；未设置 DEV_FRONTEND_URL 时默认跳转到 Vite
 ```
 
-可参考根目录 [.env.example](../.env.example) 配置本地环境。开发模式（debug 构建）未设置 `ADMIN_PASSWORD` 时默认使用 `pw`；release/Docker 未设置时会生成随机初始密码并输出到日志，登录后可在后台「设置 → 管理密码」修改；修改后的密码以加盐哈希保存在数据库。Vite 代理约定：`/api` 与 `/metrics` 代理到管理端口 `27101`，`/sub`、`/version`、`/convert`、`/getprofile` 等原版公开路径代理到公网端口 `27100`。
+可参考根目录 [.env.example](../.env.example) 配置本地环境。开发模式（debug 构建）未设置 `ADMIN_PASSWORD` 时默认使用 `pw`；release/Docker 未设置时会生成随机初始密码并输出到日志，登录后可在后台「系统」页修改管理密码；修改后的密码以加盐哈希保存在数据库。Vite 代理约定：`/api` 与 `/metrics` 代理到管理端口 `27101`，`/sub`、`/version`、`/convert`、`/getprofile` 等原版公开路径代理到公网端口 `27100`。
 
 ## 常用命令
 

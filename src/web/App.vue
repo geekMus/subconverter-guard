@@ -3,6 +3,7 @@ import type { AuthState, BackendListResponse, BlacklistInput, BlacklistType, Das
 import {
   AlertCircle,
   CheckCircle2,
+  FlaskConical,
   Gauge,
   LayoutDashboard,
   LogOut,
@@ -12,22 +13,33 @@ import {
   Settings,
   ShieldBan,
   Sun,
+  Wrench,
 } from "lucide-vue-next";
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from "vue";
 import { api } from "./api";
 import { formatVersionLabel } from "./project";
 import BackendsView from "./components/BackendsView.vue";
 import BlacklistView from "./components/BlacklistView.vue";
+import ConvertTestView from "./components/ConvertTestView.vue";
 import LoginView from "./components/LoginView.vue";
 import LogsView from "./components/LogsView.vue";
 import OverviewView from "./components/OverviewView.vue";
 import QuickBanModal from "./components/QuickBanModal.vue";
 import SettingsView from "./components/SettingsView.vue";
 import SubscriptionsView from "./components/SubscriptionsView.vue";
+import SystemView from "./components/SystemView.vue";
 import BrandMark from "./components/ui/BrandMark.vue";
 import ConfirmDialog from "./components/ui/ConfirmDialog.vue";
 
-type TabKey = "overview" | "logs" | "blacklist" | "subscriptions" | "backends" | "settings";
+type TabKey =
+  | "overview"
+  | "logs"
+  | "blacklist"
+  | "subscriptions"
+  | "backends"
+  | "convert"
+  | "settings"
+  | "system";
 
 const NAV_ITEMS: Array<{
   key: TabKey;
@@ -40,7 +52,9 @@ const NAV_ITEMS: Array<{
   { key: "blacklist", label: "黑名单", title: "黑名单管理", icon: ShieldBan },
   { key: "subscriptions", label: "订阅", title: "订阅统计", icon: Gauge },
   { key: "backends", label: "后端", title: "后端节点", icon: Server },
+  { key: "convert", label: "转换测试", title: "转换测试台", icon: FlaskConical },
   { key: "settings", label: "设置", title: "防护与订阅设置", icon: Settings },
+  { key: "system", label: "系统", title: "系统与账户", icon: Wrench },
 ];
 
 const activeTab = ref<TabKey>("overview");
@@ -459,8 +473,8 @@ onBeforeUnmount(() => {
           >
             Subconverter
           </div>
-          <div class="mt-0.5 truncate text-[9px] font-medium tracking-[0.03em] text-ink-3 uppercase">
-            Guard Console
+          <div class="mt-0.5 truncate text-[9.5px] font-medium tracking-[0.04em] text-ink-3">
+            订阅转换防护后台
           </div>
         </div>
         <span
@@ -658,14 +672,27 @@ onBeforeUnmount(() => {
             @dirty-change="(dirty, count) => handleDirtyChange('backends', dirty, count)"
           />
 
+          <ConvertTestView
+            v-else-if="activeTab === 'convert'"
+            key="convert"
+            :pool="pool"
+            @notify="notify"
+          />
+
           <SettingsView
             v-else-if="activeTab === 'settings'"
             key="settings"
-            :pool="pool"
             :version="appVersion"
             @notify="notify"
-            @config-imported="handleConfigImported"
             @dirty-change="(dirty, count) => handleDirtyChange('settings', dirty, count)"
+          />
+
+          <SystemView
+            v-else-if="activeTab === 'system'"
+            key="system"
+            :pool="pool"
+            @notify="notify"
+            @config-imported="handleConfigImported"
           />
         </Transition>
       </main>
