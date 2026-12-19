@@ -996,16 +996,18 @@ pub fn build_public_router(state: AppState) -> Router {
 /// Internal admin router: embedded console, admin APIs and /metrics.
 /// Password login is required; keep this listener on trusted networks as well.
 pub fn build_admin_router(state: AppState) -> Router {
-    Router::new()
-        .route("/healthz", get(healthz))
+    let protected_routes: Router<AppState> = Router::new()
         .route("/metrics", get(admin::metrics))
-        .route("/api/admin/me", get(admin::me))
-        .route("/api/admin/login", post(admin::login))
-        .route("/api/admin/logout", post(admin::logout))
-        .route("/api/admin/password", put(admin::change_password))
+        .route(
+            "/api/admin/password",
+            put(admin::change_password),
+        )
         .route("/api/admin/stats", get(admin::stats))
         .route("/api/admin/events", get(admin::events))
-        .route("/api/admin/logs", get(admin::list_logs).delete(admin::delete_logs))
+        .route(
+            "/api/admin/logs",
+            get(admin::list_logs).delete(admin::delete_logs),
+        )
         .route("/api/admin/logs/export", get(admin::export_logs))
         .route("/api/admin/logs/storage", get(admin::log_storage))
         .route("/api/admin/logs/{id}", get(admin::get_log_detail))
@@ -1052,15 +1054,38 @@ pub fn build_admin_router(state: AppState) -> Router {
             get(admin::get_cache_handler).delete(admin::purge_cache_handler),
         )
         .route("/api/admin/audit", get(admin::list_audit_handler))
-        .route("/api/admin/subscriptions", get(admin::list_subscriptions_handler))
-        .route("/api/admin/convert-test", post(admin::convert_test_handler))
-        .route("/api/admin/config/export", get(admin::export_config_handler))
-        .route("/api/admin/config/import", post(admin::import_config_handler))
+        .route(
+            "/api/admin/subscriptions",
+            get(admin::list_subscriptions_handler),
+        )
+        .route(
+            "/api/admin/convert-test",
+            post(admin::convert_test_handler),
+        )
+        .route(
+            "/api/admin/config/export",
+            get(admin::export_config_handler),
+        )
+        .route(
+            "/api/admin/config/import",
+            post(admin::import_config_handler),
+        )
         .route(
             "/api/admin/backups",
             get(admin::list_backups_handler).post(admin::create_backup_handler),
         )
         .route("/api/admin/alerts/test", post(admin::test_alert_handler))
+        .route_layer(axum::middleware::from_fn_with_state(
+            state.clone(),
+            admin::require_admin_auth,
+        ));
+
+    Router::new()
+        .route("/healthz", get(healthz))
+        .route("/api/admin/me", get(admin::me))
+        .route("/api/admin/login", post(admin::login))
+        .route("/api/admin/logout", post(admin::logout))
+        .merge(protected_routes)
         .fallback(admin_fallback_handler)
         .layer(axum::middleware::from_fn(admin_security_headers))
         .with_state(state)
@@ -2137,6 +2162,26 @@ mod tests {
                 .await
                 .unwrap();
             assert_eq!(res.status(), StatusCode::UNAUTHORIZED, "auth required for {path}");
+        }
+        // Auth must run before body extractors: incomplete bodies from
+        // unauthenticated callers get 401 rather than 422 validation errors.
+        for (method, path) in [
+            (reqwest::Method::PUT, "/api/admin/password"),
+            (reqwest::Method::POST, "/api/admin/convert-test"),
+            (reqwest::Method::POST, "/api/admin/config/import"),
+            (reqwest::Method::POST, "/api/admin/backends"),
+        ] {
+            let res = client
+                .request(method, format!("{admin_base}{path}"))
+                .json(&json!({}))
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(
+                res.status(),
+                StatusCode::UNAUTHORIZED,
+                "auth must run before body validation for {path}"
+            );
         }
         let wrong_login = client
             .post(format!("{admin_base}/api/admin/login"))
