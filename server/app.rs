@@ -8,7 +8,7 @@ use axum::extract::{ConnectInfo, State};
 use axum::http::{header, HeaderName, HeaderValue, Method, Request, StatusCode};
 use axum::middleware::map_response;
 use axum::response::{IntoResponse, Redirect, Response};
-use axum::routing::{get, patch, post};
+use axum::routing::{get, patch, post, put};
 use axum::Router;
 use reqwest::Client;
 use serde_json::json;
@@ -17,7 +17,7 @@ use tokio::sync::broadcast;
 use crate::admin;
 use crate::alert::AlertManager;
 use crate::assets::serve_admin_asset;
-use crate::auth::SessionStore;
+use crate::auth::{AdminCredential, SessionStore, generate_admin_password, hash_secret};
 use crate::backup;
 use crate::cache::ResponseCache;
 use crate::config::ServerConfig;
@@ -54,12 +54,26 @@ pub struct AppState {
     pub alerts: Option<Arc<AlertManager>>,
     pub metrics: Arc<Metrics>,
     pub sessions: Arc<SessionStore>,
+    admin_auth: Arc<RwLock<AdminCredential>>,
+    generated_admin_password: Option<String>,
     settings: Arc<RwLock<RuntimeSettings>>,
 }
 
 impl AppState {
     pub fn new(config: ServerConfig) -> rusqlite::Result<Self> {
         let db = Arc::new(GuardDatabase::open(&config.db_path)?);
+        let (admin_auth, generated_admin_password) =
+            if let Some(hash) = db.load_admin_password_hash() {
+                (AdminCredential::Hashed(hash), None)
+            } else if let Some(plain) = config.admin_password.clone() {
+                (AdminCredential::Plain(plain), None)
+            } else {
+                let generated = generate_admin_password();
+                (
+                    AdminCredential::Plain(generated.clone()),
+                    Some(generated),
+                )
+            };
         let initial_settings = db.load_settings(&config.default_settings);
         let guard = Arc::new(GuardEngine::new(db.clone()));
         let http = Client::builder()
@@ -111,6 +125,8 @@ impl AppState {
             alerts,
             metrics: Arc::new(Metrics::default()),
             sessions: Arc::new(SessionStore::new()),
+            admin_auth: Arc::new(RwLock::new(admin_auth)),
+            generated_admin_password,
             settings: Arc::new(RwLock::new(initial_settings)),
         })
     }
@@ -123,6 +139,30 @@ impl AppState {
         if let Ok(mut guard) = self.settings.write() {
             *guard = next;
         }
+    }
+
+    pub fn verify_admin_password(&self, candidate: &str) -> bool {
+        self.admin_auth
+            .read()
+            .map(|credential| credential.verify(candidate))
+            .unwrap_or(false)
+    }
+
+    pub fn generated_admin_password(&self) -> Option<String> {
+        self.generated_admin_password.clone()
+    }
+
+    pub fn update_admin_password(&self, new_password: &str) -> Result<(), String> {
+        let hash = hash_secret(new_password);
+        self.db
+            .save_admin_password_hash(&hash)
+            .map_err(|error| error.to_string())?;
+        let mut credential = self
+            .admin_auth
+            .write()
+            .map_err(|_| "admin auth lock poisoned".to_string())?;
+        *credential = AdminCredential::Hashed(hash);
+        Ok(())
     }
 
     pub fn spawn_cleanup_task(&self) -> tokio::task::JoinHandle<()> {
@@ -1149,6 +1189,7 @@ pub fn build_admin_router(state: AppState) -> Router {
         .route("/api/admin/me", get(admin::me))
         .route("/api/admin/login", post(admin::login))
         .route("/api/admin/logout", post(admin::logout))
+        .route("/api/admin/password", put(admin::change_password))
         .route("/api/admin/stats", get(admin::stats))
         .route("/api/admin/events", get(admin::events))
         .route("/api/admin/logs", get(admin::list_logs).delete(admin::delete_logs))
@@ -2477,7 +2518,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn admin_login_locked_when_password_not_configured() {
+    async fn admin_password_is_generated_when_not_configured_and_can_be_changed() {
         let mut cfg = ServerConfig::from_env();
         cfg.host = "127.0.0.1".into();
         cfg.port = 0;
@@ -2493,33 +2534,158 @@ mod tests {
             ..RuntimeSettings::default()
         };
         let state = AppState::new(cfg).unwrap();
+        let initial_password = state
+            .generated_admin_password()
+            .expect("missing ADMIN_PASSWORD must generate a random admin password");
+        assert_eq!(initial_password.len(), 24);
+        assert!(initial_password.chars().all(|c| c.is_ascii_hexdigit()));
+        assert!(state.verify_admin_password(&initial_password));
+        assert!(!state.verify_admin_password("anything"));
+
         let (_public_base, admin_base) = spawn_dual(state).await;
         let client = Client::new();
-        let login = client
+        let denied = client
             .post(format!("{admin_base}/api/admin/login"))
             .json(&json!({ "password": "anything" }))
             .send()
             .await
             .unwrap();
-        assert_eq!(login.status(), StatusCode::SERVICE_UNAVAILABLE);
-        let me: serde_json::Value = client
-            .get(format!("{admin_base}/api/admin/me"))
+        assert_eq!(denied.status(), StatusCode::UNAUTHORIZED);
+
+        let login = client
+            .post(format!("{admin_base}/api/admin/login"))
+            .json(&json!({ "password": initial_password }))
             .send()
             .await
+            .unwrap();
+        assert_eq!(login.status(), StatusCode::OK);
+        let old_cookie = login
+            .headers()
+            .get(header::SET_COOKIE)
             .unwrap()
-            .json()
+            .to_str()
+            .unwrap()
+            .split(';')
+            .next()
+            .unwrap()
+            .to_string();
+
+        let weak = client
+            .put(format!("{admin_base}/api/admin/password"))
+            .header(header::COOKIE, &old_cookie)
+            .json(&json!({ "currentPassword": initial_password, "newPassword": "short" }))
+            .send()
             .await
             .unwrap();
-        assert_eq!(me["authenticated"], false);
-        assert_eq!(me["authRequired"], true);
+        assert_eq!(weak.status(), StatusCode::BAD_REQUEST);
+
+        let wrong_change = client
+            .put(format!("{admin_base}/api/admin/password"))
+            .header(header::COOKIE, &old_cookie)
+            .json(&json!({ "currentPassword": "wrong", "newPassword": "new-admin-secret-123" }))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(wrong_change.status(), StatusCode::UNAUTHORIZED);
+
+        let changed = client
+            .put(format!("{admin_base}/api/admin/password"))
+            .header(header::COOKIE, &old_cookie)
+            .json(&json!({ "currentPassword": initial_password, "newPassword": "new-admin-secret-123" }))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(changed.status(), StatusCode::OK);
+        let new_cookie = changed
+            .headers()
+            .get(header::SET_COOKIE)
+            .unwrap()
+            .to_str()
+            .unwrap()
+            .split(';')
+            .next()
+            .unwrap()
+            .to_string();
+        assert_ne!(old_cookie, new_cookie);
         assert_eq!(
             client
                 .get(format!("{admin_base}/api/admin/stats"))
+                .header(header::COOKIE, &old_cookie)
                 .send()
                 .await
                 .unwrap()
                 .status(),
             StatusCode::UNAUTHORIZED
         );
+        assert_eq!(
+            client
+                .get(format!("{admin_base}/api/admin/stats"))
+                .header(header::COOKIE, &new_cookie)
+                .send()
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::OK
+        );
+        let old_login = client
+            .post(format!("{admin_base}/api/admin/login"))
+            .json(&json!({ "password": initial_password }))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(old_login.status(), StatusCode::UNAUTHORIZED);
+        let new_login = client
+            .post(format!("{admin_base}/api/admin/login"))
+            .json(&json!({ "password": "new-admin-secret-123" }))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(new_login.status(), StatusCode::OK);
+    }
+
+    #[test]
+    fn persisted_admin_password_hash_overrides_env_after_restart() {
+        let db_path = std::env::temp_dir().join(format!("scg-admin-pw-{}.db", crate::db::now_ms()));
+        let db_path_str = db_path.to_string_lossy().to_string();
+
+        let mut cfg = ServerConfig::from_env();
+        cfg.host = "127.0.0.1".into();
+        cfg.port = 0;
+        cfg.admin_host = "127.0.0.1".into();
+        cfg.admin_port = 0;
+        cfg.db_path = db_path_str.clone();
+        cfg.admin_password = None;
+        cfg.upstream_url = "http://127.0.0.1:9".into();
+        cfg.upstream_token = String::new();
+        cfg.default_settings = RuntimeSettings {
+            rate_limit_enabled: false,
+            ..RuntimeSettings::default()
+        };
+        let state = AppState::new(cfg).unwrap();
+        let generated = state.generated_admin_password().unwrap();
+        assert!(state.verify_admin_password(&generated));
+        state.update_admin_password("persisted-secret-123").unwrap();
+        drop(state);
+
+        let mut cfg2 = ServerConfig::from_env();
+        cfg2.host = "127.0.0.1".into();
+        cfg2.port = 0;
+        cfg2.admin_host = "127.0.0.1".into();
+        cfg2.admin_port = 0;
+        cfg2.db_path = db_path_str;
+        cfg2.admin_password = Some("env-password-123".into());
+        cfg2.upstream_url = "http://127.0.0.1:9".into();
+        cfg2.upstream_token = String::new();
+        cfg2.default_settings = RuntimeSettings {
+            rate_limit_enabled: false,
+            ..RuntimeSettings::default()
+        };
+        let state2 = AppState::new(cfg2).unwrap();
+        assert!(state2.generated_admin_password().is_none());
+        assert!(state2.verify_admin_password("persisted-secret-123"));
+        assert!(!state2.verify_admin_password("env-password-123"));
+        assert!(!state2.verify_admin_password(&generated));
+        drop(state2);
+        let _ = std::fs::remove_file(&db_path);
     }
 }

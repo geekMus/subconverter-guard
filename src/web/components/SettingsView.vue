@@ -62,6 +62,10 @@ const form = reactive<RuntimeSettings>({
 
 const subIdParamsText = ref("");
 const saving = ref(false);
+const currentPassword = ref("");
+const newPassword = ref("");
+const confirmPassword = ref("");
+const changingPassword = ref(false);
 const alertTesting = ref(false);
 const creatingBackup = ref(false);
 const backups = ref<BackupInfo[]>([]);
@@ -130,6 +134,39 @@ async function save() {
     emit("notify", `保存失败：${err instanceof Error ? err.message : "未知错误"}`, "err");
   } finally {
     saving.value = false;
+  }
+}
+
+async function changePassword() {
+  if (changingPassword.value) return;
+  if (!currentPassword.value) {
+    emit("notify", "请输入当前密码", "err");
+    return;
+  }
+  if (newPassword.value.length < 8) {
+    emit("notify", "新密码至少需要 8 个字符", "err");
+    return;
+  }
+  if (newPassword.value !== confirmPassword.value) {
+    emit("notify", "两次输入的新密码不一致", "err");
+    return;
+  }
+  if (newPassword.value === currentPassword.value) {
+    emit("notify", "新密码不能与当前密码相同", "err");
+    return;
+  }
+  changingPassword.value = true;
+  try {
+    await api.changePassword(currentPassword.value, newPassword.value);
+    currentPassword.value = "";
+    newPassword.value = "";
+    confirmPassword.value = "";
+    emit("notify", "管理密码已修改，其他登录会话已失效", "ok");
+    await loadAudit();
+  } catch (err) {
+    emit("notify", `修改密码失败：${err instanceof Error ? err.message : "未知错误"}`, "err");
+  } finally {
+    changingPassword.value = false;
   }
 }
 
@@ -233,6 +270,8 @@ const AUDIT_ACTION_LABELS: Record<string, string> = {
   "backend.action": "后端操作",
   "routing.update": "更新分配与缓存设置",
   "settings.update": "保存设置",
+  "password.change": "修改管理密码",
+  "password.change.failure": "修改管理密码失败",
   "cache.purge": "清除缓存",
   "config.import": "导入配置",
   "backup.create": "创建备份",
@@ -674,6 +713,68 @@ onMounted(() => {
             {{ alertTesting ? "发送中..." : "发送测试告警" }}
           </button>
         </div>
+      </section>
+
+      <!-- Admin password -->
+      <section class="st-card p-5 sm:p-6 lg:col-span-2">
+        <div class="flex flex-wrap items-start justify-between gap-4">
+          <div class="flex items-start gap-3">
+            <div
+              class="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-brand-soft text-brand-text"
+            >
+              <ShieldCheck class="h-4 w-4" />
+            </div>
+            <div>
+              <h3 class="font-display text-[0.95rem] font-semibold text-ink">管理密码</h3>
+              <p class="mt-0.5 text-xs leading-relaxed text-ink-3">
+                修改后台登录密码；保存后其他设备的登录会话会失效
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            class="st-btn st-btn--primary st-btn--sm shrink-0"
+            :disabled="changingPassword || !currentPassword || !newPassword || !confirmPassword"
+            @click="changePassword"
+          >
+            {{ changingPassword ? "修改中..." : "修改密码" }}
+          </button>
+        </div>
+        <div class="mt-5 grid grid-cols-1 gap-4 border-t border-line pt-5 sm:grid-cols-3">
+          <div>
+            <label class="st-label">当前密码</label>
+            <input
+              v-model="currentPassword"
+              type="password"
+              autocomplete="current-password"
+              class="field mono"
+              placeholder="当前登录密码"
+            />
+          </div>
+          <div>
+            <label class="st-label">新密码</label>
+            <input
+              v-model="newPassword"
+              type="password"
+              autocomplete="new-password"
+              class="field mono"
+              placeholder="至少 8 个字符"
+            />
+          </div>
+          <div>
+            <label class="st-label">确认新密码</label>
+            <input
+              v-model="confirmPassword"
+              type="password"
+              autocomplete="new-password"
+              class="field mono"
+              placeholder="再次输入新密码"
+            />
+          </div>
+        </div>
+        <p class="st-hint mt-3">
+          首次启动未设置 ADMIN_PASSWORD 时，随机密码会输出在容器日志中；修改后密码以加盐哈希保存在数据库，重启后保持不变。
+        </p>
       </section>
 
       <!-- Config export/import -->

@@ -92,6 +92,11 @@ export const api = {
     request<{ ok: boolean }>("/api/admin/logout", {
       method: "POST",
     }),
+  changePassword: (currentPassword: string, newPassword: string) =>
+    request<{ ok: boolean; expiresAt: number }>("/api/admin/password", {
+      method: "PUT",
+      body: JSON.stringify({ currentPassword, newPassword }),
+    }),
 
   stats: (hours = 24) => request<DashboardStats>(`/api/admin/stats?hours=${hours}`),
 

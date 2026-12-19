@@ -899,6 +899,37 @@ impl GuardDatabase {
         )
     }
 
+    /// Load the salted administrator password hash changed from the admin console.
+    pub fn load_admin_password_hash(&self) -> Option<String> {
+        let conn = self.conn.lock().expect("db mutex poisoned");
+        let raw = conn
+            .query_row(
+                "SELECT value FROM settings WHERE key = 'adminPasswordHash'",
+                [],
+                |row| row.get::<_, String>(0),
+            )
+            .optional()
+            .ok()
+            .flatten()?;
+        let hash = serde_json::from_str::<String>(&raw).ok()?;
+        let (salt, digest) = hash.split_once(':')?;
+        if salt.is_empty() || digest.is_empty() {
+            return None;
+        }
+        Some(hash)
+    }
+
+    pub fn save_admin_password_hash(&self, hash: &str) -> rusqlite::Result<()> {
+        let conn = self.conn.lock().expect("db mutex poisoned");
+        let raw = serde_json::to_string(hash).unwrap_or_else(|_| "\"\"".into());
+        conn.execute(
+            "INSERT INTO settings (key, value, updated_at) VALUES ('adminPasswordHash', ?1, ?2)
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
+            params![raw, now_ms()],
+        )?;
+        Ok(())
+    }
+
     pub fn load_settings(&self, defaults: &RuntimeSettings) -> RuntimeSettings {
         let conn = self.conn.lock().expect("db mutex poisoned");
         let Ok(mut stmt) = conn.prepare("SELECT key, value FROM settings") else {
