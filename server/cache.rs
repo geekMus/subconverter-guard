@@ -20,6 +20,8 @@ pub struct FlightResult {
     pub backend_id: Option<i64>,
     pub backend_name: Option<String>,
     pub attempts: Vec<AttemptRecord>,
+    pub upstream_status: Option<u16>,
+    pub error_message: Option<String>,
 }
 
 impl FlightResult {

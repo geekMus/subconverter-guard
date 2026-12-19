@@ -2306,6 +2306,11 @@ mod tests {
             "/sub must be routed on the public listener, got {}",
             sub.status()
         );
+        assert_eq!(sub.status(), StatusCode::BAD_GATEWAY);
+        let sub_body = sub.text().await.unwrap();
+        assert_eq!(sub_body, "Bad Gateway");
+        assert!(!sub_body.contains("127.0.0.1"));
+        assert!(!sub_body.contains("25500"));
 
         // Admin listener: console shell + login endpoints are public, API and metrics require login.
         assert_eq!(
