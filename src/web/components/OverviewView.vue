@@ -14,6 +14,7 @@ import {
 import { computed, ref } from "vue";
 import { api } from "../api";
 import TimelineChart from "./TimelineChart.vue";
+import UiButton from "./ui/UiButton.vue";
 
 const props = defineProps<{
   stats: DashboardStats | null;
@@ -284,38 +285,19 @@ async function runBackendAction(action: BackendAction, label: string) {
 
         <div class="mt-auto space-y-2 border-t border-line pt-4">
           <div class="grid grid-cols-3 gap-2">
-            <button
-              type="button"
-              class="st-btn st-btn--quiet st-btn--sm h-8 px-2 text-[0.74rem]"
-              :disabled="runningAction !== null"
-              @click="runBackendAction('readconf', '重新加载配置')"
-            >
+            <UiButton :disabled="runningAction !== null" @click="runBackendAction('readconf', '重新加载配置')" variant="quiet" size="sm" class="h-8 px-2 text-[0.74rem]">
               {{ runningAction === "readconf" ? "执行中" : "重新加载配置" }}
-            </button>
-            <button
-              type="button"
-              class="st-btn st-btn--quiet st-btn--sm h-8 px-2 text-[0.74rem]"
-              :disabled="runningAction !== null"
-              @click="runBackendAction('refreshrules', '刷新规则')"
-            >
+            </UiButton>
+            <UiButton :disabled="runningAction !== null" @click="runBackendAction('refreshrules', '刷新规则')" variant="quiet" size="sm" class="h-8 px-2 text-[0.74rem]">
               {{ runningAction === "refreshrules" ? "执行中" : "刷新规则" }}
-            </button>
-            <button
-              type="button"
-              class="st-btn st-btn--quiet st-btn--sm h-8 px-2 text-[0.74rem]"
-              :disabled="runningAction !== null"
-              @click="runBackendAction('flushcache', '清除缓存')"
-            >
+            </UiButton>
+            <UiButton :disabled="runningAction !== null" @click="runBackendAction('flushcache', '清除缓存')" variant="quiet" size="sm" class="h-8 px-2 text-[0.74rem]">
               {{ runningAction === "flushcache" ? "执行中" : "清除缓存" }}
-            </button>
+            </UiButton>
           </div>
-          <button
-            type="button"
-            class="st-btn st-btn--ghost st-btn--sm h-8 w-full text-[0.74rem]"
-            @click="emit('manageBackends')"
-          >
+          <UiButton @click="emit('manageBackends')" variant="ghost" size="sm" class="h-8 w-full text-[0.74rem]">
             管理后端节点 →
-          </button>
+          </UiButton>
         </div>
       </div>
     </div>

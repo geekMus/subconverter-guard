@@ -25,6 +25,7 @@ import {
 } from "../format";
 import ConfirmDialog from "./ui/ConfirmDialog.vue";
 import EmptyState from "./ui/EmptyState.vue";
+import UiButton from "./ui/UiButton.vue";
 import UiDialog from "./ui/UiDialog.vue";
 import UiSelect from "./ui/UiSelect.vue";
 
@@ -337,12 +338,7 @@ onBeforeUnmount(() => {
               class="field pl-9"
             />
           </div>
-          <button
-            type="button"
-            class="st-btn st-btn--quiet st-btn--sm shrink-0 px-3 sm:hidden"
-            :aria-expanded="showAdvanced"
-            @click="showAdvanced = !showAdvanced"
-          >
+          <UiButton :aria-expanded="showAdvanced" @click="showAdvanced = !showAdvanced" variant="quiet" size="sm" class="shrink-0 px-3 sm:hidden">
             <SlidersHorizontal class="h-3.5 w-3.5" />
             {{ showAdvanced ? "收起" : "更多筛选" }}
             <span
@@ -351,7 +347,7 @@ onBeforeUnmount(() => {
             >
               {{ extraFilterCount }}
             </span>
-          </button>
+          </UiButton>
         </div>
         <div
           :class="
@@ -387,58 +383,44 @@ onBeforeUnmount(() => {
         </div>
         <div class="flex w-full items-center gap-2 sm:contents">
           <div class="min-w-0 flex-1 sm:w-[132px] sm:flex-none">
-            <UiSelect v-model="filters.action" :options="actionOptions" />
+            <UiSelect v-model="filters.action" :options="actionOptions" aria-label="按请求结果筛选" />
           </div>
           <div class="flex shrink-0 items-center gap-1.5 sm:gap-2">
-            <button
-              type="submit"
-              class="st-btn st-btn--primary st-btn--sm px-3"
-              :title="hasUnappliedFilters ? '筛选条件已修改，点击筛选生效' : '应用筛选条件'"
-            >
+            <UiButton type="submit" :title="hasUnappliedFilters ? '筛选条件已修改，点击筛选生效' : '应用筛选条件'" variant="primary" size="sm" class="px-3">
               <span
                 v-if="hasUnappliedFilters"
                 class="h-1.5 w-1.5 rounded-full bg-warn"
                 aria-hidden="true"
               />
               筛选
-            </button>
-            <button type="button" class="st-btn st-btn--ghost st-btn--sm px-2.5" @click="resetFilters">
+            </UiButton>
+            <UiButton @click="resetFilters" variant="ghost" size="sm" class="px-2.5">
               重置
-            </button>
+            </UiButton>
           </div>
         </div>
         <div class="flex w-full flex-wrap items-center gap-2 sm:ml-auto sm:w-auto">
-          <button
-            type="button"
-            class="st-btn st-btn--quiet st-btn--sm gap-1.5 px-2.5 sm:gap-2 sm:px-3"
-            :title="liveEnabled ? '点击暂停实时更新' : '点击恢复实时更新'"
-            @click="liveEnabled = !liveEnabled"
-          >
+          <UiButton :title="liveEnabled ? '点击暂停实时更新' : '点击恢复实时更新'" @click="liveEnabled = !liveEnabled" variant="quiet" size="sm" class="gap-1.5 px-2.5 sm:gap-2 sm:px-3">
             <span class="st-dot" :class="liveDotClass" />
             <Radio v-if="liveEnabled && sseConnected" class="h-3.5 w-3.5 text-ok" />
             {{ liveLabel }}
-          </button>
-          <button type="button" class="st-btn st-btn--quiet st-btn--sm px-2.5 sm:px-3" @click="downloadExport('csv')">
+          </UiButton>
+          <UiButton @click="downloadExport('csv')" variant="quiet" size="sm" class="px-2.5 sm:px-3">
             <Download class="h-3.5 w-3.5" />
             导出 CSV
-          </button>
-          <button type="button" class="st-btn st-btn--quiet st-btn--sm px-2.5 sm:px-3" @click="downloadExport('json')">
+          </UiButton>
+          <UiButton @click="downloadExport('json')" variant="quiet" size="sm" class="px-2.5 sm:px-3">
             <Download class="h-3.5 w-3.5" />
             导出 JSON
-          </button>
-          <button type="button" class="st-btn st-btn--danger-quiet st-btn--sm px-2.5 sm:px-3" @click="requestClearLogs">
+          </UiButton>
+          <UiButton @click="requestClearLogs" variant="danger-quiet" size="sm" class="px-2.5 sm:px-3">
             <Trash2 class="h-3.5 w-3.5" />
             清空
-          </button>
-          <button
-            type="button"
-            class="st-btn st-btn--quiet st-btn--sm px-2.5 sm:px-3"
-            :disabled="loading"
-            @click="fetchLogs(page)"
-          >
+          </UiButton>
+          <UiButton :disabled="loading" @click="fetchLogs(page)" variant="quiet" size="sm" class="px-2.5 sm:px-3">
             <RefreshCw class="h-3.5 w-3.5" :class="{ 'animate-spin': loading }" />
             刷新
-          </button>
+          </UiButton>
         </div>
       </div>
     </form>
@@ -637,16 +619,15 @@ onBeforeUnmount(() => {
       </div>
     </div>
 
-    <!-- Detail drawer -->
+    <!-- Detail modal -->
     <UiDialog
       :open="selected !== null"
-      variant="drawer"
+      size="xl"
       :title="selected ? '请求详情 #' + selected.id : '请求详情'"
       :description="selected ? formatFullTime(selected.ts) : undefined"
       @update:open="(value) => !value && (selected = null)"
     >
-      <div v-if="selected" class="flex min-h-0 flex-1 flex-col">
-        <div class="flex-1 space-y-6 overflow-y-auto px-4 py-5 text-xs sm:px-6">
+      <div v-if="selected" class="space-y-6 text-xs">
           <!-- Status row -->
           <div class="flex flex-wrap items-center gap-2">
             <span class="st-pill st-pill--dot" :class="ACTION_META[selected.action].className">
@@ -669,16 +650,6 @@ onBeforeUnmount(() => {
             >
               {{ cacheMeta(selected.cacheStatus)!.label }}
             </span>
-            <button
-              type="button"
-              class="st-btn st-btn--danger-quiet st-btn--sm ml-auto"
-              @click="
-                emit('quickBan', { type: 'ip', pattern: selected.clientIp, reason: `来自日志 #${selected.id}` })
-              "
-            >
-              <ShieldBan class="h-3.5 w-3.5" />
-              拉黑 IP
-            </button>
           </div>
 
           <!-- Attempt chain -->
@@ -794,22 +765,12 @@ onBeforeUnmount(() => {
               >
                 <div class="mono break-all text-ink">{{ u }}</div>
                 <div class="mt-2.5 flex flex-wrap items-center gap-1">
-                  <button
-                    type="button"
-                    class="st-btn st-btn--ghost st-btn--sm h-7 px-2 text-[0.72rem]"
-                    @click="copyText(u)"
-                  >
+                  <UiButton @click="copyText(u)" variant="ghost" size="sm" class="h-7 px-2 text-[0.72rem]">
                     <Copy class="h-3 w-3" /> 复制地址
-                  </button>
-                  <button
-                    type="button"
-                    class="st-btn st-btn--ghost st-btn--sm h-7 px-2 text-[0.72rem] hover:text-danger"
-                    @click="
-                      emit('quickBan', { type: 'url', pattern: u, reason: `来自日志 #${selected.id}` })
-                    "
-                  >
+                  </UiButton>
+                  <UiButton @click=" emit('quickBan', { type: 'url', pattern: u, reason: `来自日志 #${selected.id}` }) " variant="ghost" size="sm" class="h-7 px-2 text-[0.72rem] hover:text-danger">
                     <ShieldBan class="h-3 w-3" /> 拉黑该地址
-                  </button>
+                  </UiButton>
                 </div>
               </div>
             </div>
@@ -872,8 +833,27 @@ onBeforeUnmount(() => {
               class="mono rounded-field bg-danger-soft p-3 text-[11px] leading-relaxed break-all whitespace-pre-wrap text-danger"
             >{{ selected.errorMessage }}</pre>
           </section>
-        </div>
       </div>
+      <template #footer>
+        <div class="flex w-full flex-wrap items-center justify-between gap-2">
+          <UiButton
+            variant="danger-quiet"
+            size="sm"
+            @click="
+              selected &&
+                emit('quickBan', {
+                  type: 'ip',
+                  pattern: selected.clientIp,
+                  reason: `来自日志 #${selected.id}`,
+                })
+            "
+          >
+            <ShieldBan class="h-3.5 w-3.5" />
+            拉黑 IP
+          </UiButton>
+          <UiButton variant="quiet" size="sm" @click="selected = null">关闭</UiButton>
+        </div>
+      </template>
     </UiDialog>
 
     <ConfirmDialog

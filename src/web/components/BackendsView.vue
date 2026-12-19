@@ -6,14 +6,12 @@ import type {
   BackendUpsert,
   BackendView,
   CacheStats,
-  ConvertTestResponse,
   RoutingSettings,
 } from "@shared/types";
 import {
   ChevronDown,
   ChevronUp,
   Eraser,
-  FlaskConical,
   Pencil,
   Play,
   Plus,
@@ -30,6 +28,7 @@ import { formatFullTime, formatTime } from "../format";
 import ConfirmDialog from "./ui/ConfirmDialog.vue";
 import DraftSaveBar from "./ui/DraftSaveBar.vue";
 import EmptyState from "./ui/EmptyState.vue";
+import UiButton from "./ui/UiButton.vue";
 import UiDialog from "./ui/UiDialog.vue";
 import UiSelect from "./ui/UiSelect.vue";
 import UiSwitch from "./ui/UiSwitch.vue";
@@ -54,16 +53,6 @@ const STICKY_KEY_OPTIONS = [
   { value: "url", label: "订阅地址" },
   { value: "ip", label: "客户端 IP" },
 ];
-const TARGET_OPTIONS = [
-  { value: "clash", label: "clash" },
-  { value: "clashr", label: "clashr" },
-  { value: "surge", label: "surge" },
-  { value: "v2ray", label: "v2ray" },
-  { value: "singbox", label: "singbox" },
-  { value: "quan", label: "quan" },
-  { value: "mixed", label: "mixed" },
-];
-
 const showRouting = ref(false);
 const savingRouting = ref(false);
 const cacheStats = ref<CacheStats | null>(null);
@@ -149,21 +138,6 @@ const canaryValue = computed({
   },
 });
 
-const pinOptions = computed(() => [
-  { value: "0", label: "自动选择" },
-  ...backends.value.map((b) => ({ value: String(b.id), label: b.name })),
-]);
-
-const testForm = reactive({
-  url: "",
-  target: "clash",
-  config: "",
-  backendId: "0",
-});
-const testLoading = ref(false);
-const testResult = ref<ConvertTestResponse | null>(null);
-const testError = ref("");
-
 function statusMeta(b: BackendView): { label: string; className: string } {
   if (!b.enabled) return { label: "已停用", className: "" };
   if (b.drain) return { label: "暂停接新请求", className: "st-pill--warn" };
@@ -171,26 +145,6 @@ function statusMeta(b: BackendView): { label: string; className: string } {
   if (b.circuit === "half_open") return { label: "正在尝试恢复", className: "st-pill--warn" };
   if (!b.online) return { label: "离线", className: "st-pill--danger" };
   return { label: "在线", className: "st-pill--ok" };
-}
-
-function outcomeLabel(outcome: string): string {
-  const map: Record<string, string> = {
-    success: "成功",
-    client_error: "请求有误",
-    http_5xx: "后端异常",
-    rate_limited: "后端请求过多",
-    timeout: "超时",
-    connect_error: "连接失败",
-    body_error: "返回内容读取失败",
-  };
-  return map[outcome] ?? outcome;
-}
-
-function outcomeTone(outcome: string): string {
-  if (outcome === "success") return "st-pill--ok";
-  if (outcome === "client_error") return "";
-  if (outcome === "rate_limited") return "st-pill--warn";
-  return "st-pill--danger";
 }
 
 function maxHourly(b: BackendView): number {
@@ -443,30 +397,6 @@ async function confirmDelete() {
   }
 }
 
-async function runConvertTest() {
-  if (!testForm.url.trim()) {
-    testError.value = "请输入要测试的订阅地址";
-    testResult.value = null;
-    return;
-  }
-  testLoading.value = true;
-  testError.value = "";
-  try {
-    testResult.value = await api.convertTest({
-      url: testForm.url.trim(),
-      target: testForm.target,
-      config: testForm.config.trim() || undefined,
-      backendId: testForm.backendId === "0" ? null : Number(testForm.backendId),
-    });
-  } catch (err) {
-    testResult.value = null;
-    testError.value = err instanceof Error ? err.message : "测试失败";
-    emit("notify", `测试失败：${testError.value}`, "err");
-  } finally {
-    testLoading.value = false;
-  }
-}
-
 onMounted(() => {
   loadCacheStats();
 });
@@ -489,28 +419,18 @@ onMounted(() => {
       <div class="flex flex-wrap items-center justify-between gap-2">
         <p class="st-page-note">多个 subconverter 后端节点，按权重分配，出错自动切换</p>
         <div class="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            class="st-btn st-btn--quiet st-btn--sm"
-            :disabled="actionKey !== null"
-            @click="runAllAction('readconf', '重新加载配置')"
-          >
+          <UiButton :disabled="actionKey !== null" @click="runAllAction('readconf', '重新加载配置')" variant="quiet" size="sm">
             <RefreshCw class="h-3.5 w-3.5" :class="{ 'animate-spin': actionKey === 'all:readconf' }" />
             全部重新加载配置
-          </button>
-          <button
-            type="button"
-            class="st-btn st-btn--quiet st-btn--sm"
-            :disabled="actionKey !== null"
-            @click="runAllAction('flushcache', '清除缓存')"
-          >
+          </UiButton>
+          <UiButton :disabled="actionKey !== null" @click="runAllAction('flushcache', '清除缓存')" variant="quiet" size="sm">
             <Eraser class="h-3.5 w-3.5" />
             全部清除缓存
-          </button>
-          <button type="button" class="st-btn st-btn--primary st-btn--sm" @click="openCreate">
+          </UiButton>
+          <UiButton @click="openCreate" variant="primary" size="sm">
             <Plus class="h-3.5 w-3.5" />
             添加节点
-          </button>
+          </UiButton>
         </div>
       </div>
     </div>
@@ -573,19 +493,15 @@ onMounted(() => {
           </div>
         </div>
         <div class="flex flex-wrap items-center gap-2">
-          <button type="button" class="st-btn st-btn--quiet st-btn--sm" @click="purgeCache">
+          <UiButton @click="purgeCache" variant="quiet" size="sm">
             <Eraser class="h-3.5 w-3.5" />
             清除缓存
-          </button>
-          <button
-            type="button"
-            class="st-btn st-btn--quiet st-btn--sm"
-            @click="showRouting = !showRouting"
-          >
+          </UiButton>
+          <UiButton @click="showRouting = !showRouting" variant="quiet" size="sm">
             {{ showRouting ? "收起设置" : "展开设置" }}
             <ChevronUp v-if="showRouting" class="h-3.5 w-3.5" />
             <ChevronDown v-else class="h-3.5 w-3.5" />
-          </button>
+          </UiButton>
         </div>
       </div>
 
@@ -609,12 +525,12 @@ onMounted(() => {
         <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
           <div>
             <label class="st-label">分配方式</label>
-            <UiSelect v-model="routingForm.strategy" :options="STRATEGY_OPTIONS" />
+            <UiSelect v-model="routingForm.strategy" :options="STRATEGY_OPTIONS" aria-label="分配方式" />
             <p class="st-hint">权重越高，分到的请求越多</p>
           </div>
           <div>
             <label class="st-label">固定依据（固定节点时生效）</label>
-            <UiSelect v-model="routingForm.stickyKey" :options="STICKY_KEY_OPTIONS" />
+            <UiSelect v-model="routingForm.stickyKey" :options="STICKY_KEY_OPTIONS" aria-label="固定依据" />
             <p class="st-hint">同一来源固定使用同一节点</p>
           </div>
           <div>
@@ -681,7 +597,7 @@ onMounted(() => {
           </div>
           <div>
             <label class="st-label">试用节点</label>
-            <UiSelect v-model="canaryValue" :options="canaryOptions" />
+            <UiSelect v-model="canaryValue" :options="canaryOptions" aria-label="试用节点" />
           </div>
           <div>
             <label class="st-label">试用比例（%）</label>
@@ -853,39 +769,19 @@ onMounted(() => {
         </p>
 
         <div class="mt-4 flex flex-wrap items-center gap-1.5">
-          <button
-            type="button"
-            class="st-btn st-btn--quiet st-btn--sm h-8 px-2.5"
-            :disabled="probingId === b.id"
-            @click="probe(b)"
-          >
+          <UiButton :disabled="probingId === b.id" @click="probe(b)" variant="quiet" size="sm" class="h-8 px-2.5">
             <Play class="h-3 w-3" />
             {{ probingId === b.id ? "测试中" : "测试连接" }}
-          </button>
-          <button
-            type="button"
-            class="st-btn st-btn--ghost st-btn--sm h-8 px-2.5"
-            :disabled="actionKey !== null"
-            @click="runAction(b, 'readconf', '重新加载配置')"
-          >
+          </UiButton>
+          <UiButton :disabled="actionKey !== null" @click="runAction(b, 'readconf', '重新加载配置')" variant="ghost" size="sm" class="h-8 px-2.5">
             {{ actionKey === `${b.id}:readconf` ? "执行中" : "重新加载配置" }}
-          </button>
-          <button
-            type="button"
-            class="st-btn st-btn--ghost st-btn--sm h-8 px-2.5"
-            :disabled="actionKey !== null"
-            @click="runAction(b, 'refreshrules', '刷新规则')"
-          >
+          </UiButton>
+          <UiButton :disabled="actionKey !== null" @click="runAction(b, 'refreshrules', '刷新规则')" variant="ghost" size="sm" class="h-8 px-2.5">
             {{ actionKey === `${b.id}:refreshrules` ? "执行中" : "刷新规则" }}
-          </button>
-          <button
-            type="button"
-            class="st-btn st-btn--ghost st-btn--sm h-8 px-2.5"
-            :disabled="actionKey !== null"
-            @click="runAction(b, 'flushcache', '清除缓存')"
-          >
+          </UiButton>
+          <UiButton :disabled="actionKey !== null" @click="runAction(b, 'flushcache', '清除缓存')" variant="ghost" size="sm" class="h-8 px-2.5">
             {{ actionKey === `${b.id}:flushcache` ? "执行中" : "清除缓存" }}
-          </button>
+          </UiButton>
           <span class="ml-auto flex items-center gap-0.5">
             <button
               type="button"
@@ -916,110 +812,13 @@ onMounted(() => {
         description="添加 subconverter 后端后即可开始分配请求"
       >
         <template #action>
-          <button type="button" class="st-btn st-btn--primary st-btn--sm" @click="openCreate">
+          <UiButton @click="openCreate" variant="primary" size="sm">
             <Plus class="h-3.5 w-3.5" />
             添加节点
-          </button>
+          </UiButton>
         </template>
       </EmptyState>
     </div>
-
-    <!-- Convert test console -->
-    <section class="st-card p-5 sm:p-6">
-      <div class="flex items-start gap-3">
-        <div
-          class="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-brand-soft text-brand-text"
-        >
-          <FlaskConical class="h-4 w-4" />
-        </div>
-        <div>
-          <h3 class="font-display text-[0.95rem] font-semibold text-ink">转换测试台</h3>
-          <p class="mt-0.5 text-xs leading-relaxed text-ink-3">
-            测试订阅转换结果、耗时和自动切换，不写入日志，不受黑名单和频率限制影响
-          </p>
-        </div>
-      </div>
-
-      <form class="mt-5 grid grid-cols-1 gap-4 border-t border-line pt-5 sm:grid-cols-2 lg:grid-cols-12" @submit.prevent="runConvertTest">
-        <div class="sm:col-span-2 lg:col-span-5">
-          <label class="st-label">订阅地址</label>
-          <input
-            v-model="testForm.url"
-            type="url"
-            placeholder="https://airport.example.com/api/v1/subscribe?token=..."
-            class="field mono"
-          />
-        </div>
-        <div class="lg:col-span-2">
-          <label class="st-label">转换格式</label>
-          <UiSelect v-model="testForm.target" :options="TARGET_OPTIONS" />
-        </div>
-        <div class="sm:col-span-2 lg:col-span-3">
-          <label class="st-label">远程配置（可选）</label>
-          <input
-            v-model="testForm.config"
-            type="url"
-            placeholder="https://example.com/config.ini"
-            class="field mono"
-          />
-        </div>
-        <div class="lg:col-span-2">
-          <label class="st-label">指定节点</label>
-          <UiSelect v-model="testForm.backendId" :options="pinOptions" />
-        </div>
-        <div class="flex items-center justify-end gap-2 sm:col-span-2 lg:col-span-12">
-          <button type="submit" class="st-btn st-btn--primary" :disabled="testLoading">
-            <Play class="h-4 w-4" />
-            {{ testLoading ? "测试中..." : "开始测试转换" }}
-          </button>
-        </div>
-      </form>
-
-      <p v-if="testError" class="mt-4 rounded-field bg-danger-soft px-3 py-2 text-xs text-danger">
-        {{ testError }}
-      </p>
-
-      <div v-if="testResult" class="mt-4 space-y-3 rounded-card border border-line bg-soft p-4 text-xs">
-        <div class="flex flex-wrap items-center gap-2">
-          <span class="st-pill st-pill--dot" :class="testResult.ok ? 'st-pill--ok' : 'st-pill--danger'">
-            {{ testResult.ok ? "转换成功" : "转换失败" }}
-          </span>
-          <span class="st-pill">状态码 <span class="mono text-ink">{{ testResult.status }}</span></span>
-          <span class="st-pill">耗时 <span class="mono text-ink">{{ testResult.latencyMs }} ms</span></span>
-          <span v-if="testResult.backendName" class="st-pill">
-            节点 <span class="text-ink">{{ testResult.backendName }}</span>
-          </span>
-          <span class="st-pill">返回大小 <span class="mono text-ink">{{ testResult.bodyBytes }} B</span></span>
-        </div>
-
-        <div v-if="testResult.attempts.length > 0" class="space-y-1.5">
-          <div class="st-rule-title">尝试过程</div>
-          <div
-            v-for="(attempt, idx) in testResult.attempts"
-            :key="idx"
-            class="flex flex-wrap items-center gap-2 rounded-field border border-line bg-surface px-3 py-2"
-          >
-            <span class="mono text-[10px] text-ink-3">#{{ idx + 1 }}</span>
-            <span class="text-ink">{{ attempt.backendName }}</span>
-            <span class="st-pill st-pill--dot" :class="outcomeTone(attempt.outcome)">
-              {{ outcomeLabel(attempt.outcome) }}
-            </span>
-            <span v-if="attempt.status" class="mono text-ink-2">{{ attempt.status }}</span>
-            <span class="mono text-ink-3">{{ attempt.latencyMs }} ms</span>
-            <span v-if="attempt.error" class="min-w-0 flex-1 truncate text-[11px] text-danger" :title="attempt.error">
-              {{ attempt.error }}
-            </span>
-          </div>
-        </div>
-
-        <div>
-          <div class="st-rule-title mb-2">返回内容预览（前 2 KB）</div>
-          <pre
-            class="st-code-block max-h-64 overflow-auto !bg-surface text-[11px] leading-relaxed whitespace-pre-wrap"
-          >{{ testResult.preview || "(没有返回内容)" }}</pre>
-        </div>
-      </div>
-    </section>
 
     <!-- Add/Edit modal -->
     <UiDialog
@@ -1036,7 +835,7 @@ onMounted(() => {
           <Server class="h-4 w-4" />
         </div>
       </template>
-      <form class="space-y-4 overflow-y-auto p-5 sm:p-6" @submit.prevent="submitModal">
+      <form id="backend-modal-form" class="space-y-4" @submit.prevent="submitModal">
         <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <div>
             <label class="st-label">节点名称</label>
@@ -1074,13 +873,9 @@ onMounted(() => {
             />
             <div v-if="modal.mode === 'edit' && modal.hasToken" class="mt-2 flex items-center justify-between gap-2">
               <p class="st-hint !mt-0">Token 仅保存在服务端，不会明文显示</p>
-              <button
-                type="button"
-                class="st-btn st-btn--ghost st-btn--sm h-7 px-2 text-[0.72rem]"
-                @click="modal.clearToken = !modal.clearToken"
-              >
+              <UiButton @click="modal.clearToken = !modal.clearToken" variant="ghost" size="sm" class="h-7 px-2 text-[0.72rem]">
                 {{ modal.clearToken ? "取消清除" : "清除已保存 Token" }}
-              </button>
+              </UiButton>
             </div>
           </div>
           <div>
@@ -1114,21 +909,27 @@ onMounted(() => {
           {{ modal.error }}
         </p>
 
-        <div class="flex items-center justify-end gap-2 border-t border-line pt-4">
-          <button
-            type="button"
-            class="st-btn st-btn--quiet st-btn--sm"
-            :disabled="modal.submitting"
-            @click="modal.open = false"
-          >
-            取消
-          </button>
-          <button type="submit" class="st-btn st-btn--primary st-btn--sm" :disabled="modal.submitting">
-            <Save class="h-3.5 w-3.5" />
-            {{ modal.submitting ? "保存中..." : modal.mode === "create" ? "添加节点" : "保存修改" }}
-          </button>
-        </div>
       </form>
+      <template #footer>
+        <UiButton
+          variant="quiet"
+          size="sm"
+          :disabled="modal.submitting"
+          @click="modal.open = false"
+        >
+          取消
+        </UiButton>
+        <UiButton
+          type="submit"
+          form="backend-modal-form"
+          variant="primary"
+          size="sm"
+          :loading="modal.submitting"
+        >
+          <Save v-if="!modal.submitting" class="h-3.5 w-3.5" />
+          {{ modal.submitting ? "保存中..." : modal.mode === "create" ? "添加节点" : "保存修改" }}
+        </UiButton>
+      </template>
     </UiDialog>
 
     <ConfirmDialog
