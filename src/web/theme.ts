@@ -49,7 +49,7 @@ function applyThemeClass(theme: ThemeName): void {
   document.documentElement.classList.toggle("dark", theme === "dark");
   document
     .querySelector('meta[name="theme-color"]')
-    ?.setAttribute("content", theme === "dark" ? "#101010" : "#f4f4f6");
+    ?.setAttribute("content", theme === "dark" ? "#0a0a0a" : "#f1f3f8");
 }
 
 function commit(pref: ThemePreference, theme: ThemeName): void {
