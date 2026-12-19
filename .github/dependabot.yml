@@ -16,6 +16,9 @@ updates:
       # 该规则只约束版本更新，安全更新仍会照常创建 PR。
       - dependency-name: "vite"
         versions: [">=8.0.0"]
+      # TypeScript 7 移除了 typescript/lib/tsc 导出，vue-tsc 3.x 无法启动；固定在 6.x。
+      - dependency-name: "typescript"
+        versions: [">=7.0.0"]
   - package-ecosystem: cargo
     directory: /
     target-branch: dev
