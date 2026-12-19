@@ -60,15 +60,14 @@ jobs:
             echo "- **依赖安装：** ${INSTALL}"
             echo "- **工作流/类型/前端构建：** ${CHECK}"
             if [[ "${JOB_STATUS}" == "success" ]]; then
-              echo "- **后续阶段：** 可以进入 Rust 单元测试。"
+              echo "- **结论：** 代码正确性检查通过（与 Rust 单元测试并行执行）。"
             else
-              echo "- **后续阶段：** 单元测试阶段不会执行；请先修复本阶段失败。"
+              echo "- **处理：** 请先修复本阶段失败；质量检查门槛不会通过。"
             fi
           } >> "$GITHUB_STEP_SUMMARY"
 
   test:
     name: Rust 单元测试
-    needs: prepare
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -93,6 +92,9 @@ jobs:
       - name: 安装 Rust 工具链
         id: rust
         uses: dtolnay/rust-toolchain@stable
+
+      - name: 缓存 Rust 构建产物
+        uses: Swatinem/rust-cache@v2
 
       - name: 运行 Rust 单元测试
         id: tests

@@ -26,6 +26,7 @@ const MIN_ACTION_MAJOR: Record<string, number> = {
   "docker/setup-buildx-action": 4,
   "docker/setup-qemu-action": 4,
   "oven-sh/setup-bun": 2,
+  "Swatinem/rust-cache": 2,
 };
 
 /** 使用分支名而不是 vN 标签的 action（例如 Rust 工具链）。 */

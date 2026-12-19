@@ -73,10 +73,10 @@ docker run -d \
 
 ### 工作流清单
 
-- [代码质量检查](../.github/workflows/quality-checks.yml)：仅在 `dev` 分支 push，以及目标分支为 `main` / `dev` 的 Pull Request 时启动；不配置手动触发。阶段依次运行 `bun run check`、Rust 单元测试与最终的质量检查门槛。
-- [主分支包含性检查](../.github/workflows/main-inclusion.yml)：仅在目标分支为 `main` / `dev` 的 Pull Request 时启动；不响应 push，也不配置手动触发。兼容 Squash Merge。
+- [代码质量检查](../.github/workflows/quality-checks.yml)：仅在 `dev` 分支 push，以及目标分支为 `main` / `dev` 的 Pull Request 时启动；不配置手动触发。代码正确性检查（`bun run check`）与 Rust 单元测试并行执行（使用 Rust 构建缓存），由 `质量检查门槛` 汇总作为合并门禁。
+- [主分支包含性检查](../.github/workflows/main-inclusion.yml)：仅在目标分支为 `main` / `dev` 的 Pull Request 时启动；不响应 push，也不配置手动触发。单个任务完成检出、获取 `main` 与包含性检查，兼容 Squash Merge。
 - [合并后同步 main 到 dev](../.github/workflows/sync-main-to-dev.yml)：仅在目标为 `main` 的 PR 确实合并后，自动将最新 `main` 合并到 `dev`；不配置手动触发。若存在冲突会停止并提示人工处理。
-- [构建并发布 Docker 镜像](../.github/workflows/publish-image.yml)：在 `main` 上按 `Asia/Shanghai` 当天日期自动计算版本并与 GHCR 版本标签比较，运行检查与测试后发布 `linux/arm64` 镜像。
+- [构建并发布 Docker 镜像](../.github/workflows/publish-image.yml)：在 `main` 上按 `Asia/Shanghai` 当天日期自动计算版本并与 GHCR 版本标签比较，运行检查与测试后发布 `linux/arm64` 镜像。镜像构建使用 GitHub 原生 `ubuntu-24.04-arm` Runner（不再经过 QEMU 模拟），并通过 Rust 缓存与 Docker 依赖层缓存缩短构建时间。
 - [清理废弃工作流记录](../.github/workflows/cleanup-obsolete-workflow-runs.yml)：只允许定时与手动触发，不设置分支限制；清理已从默认分支移除的工作流历史运行记录。
 - [Agent 项目级强制规则](../AGENTS.md)：分支操作、工作流触发限制、发布权限与并发策略，新增或修改工作流前必须阅读。
 - [贡献指南](../CONTRIBUTING.md) 与 [安全政策](../SECURITY.md)：提交规范、验证要求与漏洞报告方式。

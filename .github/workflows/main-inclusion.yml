@@ -15,59 +15,8 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  prepare:
-    name: 准备待检查分支
-
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    outputs:
-      source_sha: ${{ steps.source.outputs.sha }}
-      main_sha: ${{ steps.main.outputs.sha }}
-    steps:
-      - name: 检出当前分支
-        id: checkout
-        uses: actions/checkout@v7
-        with:
-          # 对外部 Fork PR，检出贡献者仓库中的源提交。
-          repository: ${{ github.event.pull_request.head.repo.full_name || github.repository }}
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
-          fetch-depth: 0
-
-      - name: 记录来源提交
-        id: source
-        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
-
-      - name: 获取主仓库最新 main
-        id: main
-        env:
-          BASE_REPOSITORY: ${{ github.repository }}
-        run: |
-          git remote add upstream "https://github.com/${BASE_REPOSITORY}.git"
-          git fetch upstream main:refs/remotes/upstream/main
-          echo "sha=$(git rev-parse upstream/main)" >> "$GITHUB_OUTPUT"
-
-      - name: 阶段 1 小结
-        if: always()
-        env:
-          JOB_STATUS: ${{ job.status }}
-          SOURCE_SHA: ${{ steps.source.outputs.sha }}
-          MAIN_SHA: ${{ steps.main.outputs.sha }}
-        shell: bash
-        run: |
-          {
-            echo "## 阶段 1：准备待检查分支"
-            echo
-            echo "- **结果：** ${JOB_STATUS}"
-            echo "- **来源提交：** ${SOURCE_SHA:-未获取}"
-            echo "- **检查时 main 提交：** ${MAIN_SHA:-未获取}"
-            if [[ "${JOB_STATUS}" != "success" ]]; then
-              echo "- **后续处理：** 阶段 2 不会执行。"
-            fi
-          } >> "$GITHUB_STEP_SUMMARY"
-
   inclusion:
-    name: 检查是否包含最新 main
-    needs: prepare
+    name: 主分支包含性检查
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -75,8 +24,9 @@ jobs:
         id: checkout
         uses: actions/checkout@v7
         with:
+          # 对外部 Fork PR，检出贡献者仓库中的源提交。
           repository: ${{ github.event.pull_request.head.repo.full_name || github.repository }}
-          ref: ${{ needs.prepare.outputs.source_sha }}
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           fetch-depth: 0
 
       - name: 获取主仓库最新 main
@@ -111,54 +61,29 @@ jobs:
             exit 1
           fi
 
-      - name: 阶段 2 小结
+      - name: 汇总检查结果
         if: always()
         env:
           JOB_STATUS: ${{ job.status }}
-          SOURCE_SHA: ${{ needs.prepare.outputs.source_sha }}
-          MAIN_SHA: ${{ needs.prepare.outputs.main_sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          CHECKOUT_RESULT: ${{ steps.checkout.outcome }}
           FETCH_RESULT: ${{ steps.fetch-main.outcome }}
           CHECK_RESULT: ${{ steps.inclusion-check.outcome }}
         shell: bash
         run: |
           {
-            echo "## 阶段 2：检查是否包含最新 main"
+            echo "## 主分支包含性检查"
             echo
             echo "- **整体结果：** ${JOB_STATUS}"
-            echo "- **来源提交：** ${SOURCE_SHA:-未获取}"
-            echo "- **准备阶段记录的 main：** ${MAIN_SHA:-未获取}"
-            echo "- **检查阶段获取 main：** ${FETCH_RESULT}"
+            echo "- **来源提交：** ${HEAD_SHA:-未获取}"
+            echo "- **目标分支基线：** ${BASE_SHA:-未获取}"
+            echo "- **代码检出：** ${CHECKOUT_RESULT:-未执行}"
+            echo "- **获取 main：** ${FETCH_RESULT:-未执行}"
             echo "- **代码同步检查：** ${CHECK_RESULT:-未执行}"
-            if [[ "${CHECK_RESULT}" == "success" ]]; then
-              echo "- **结论：** 当前分支包含最新 main 的提交，或其历史中存在与最新 main 完全一致的文件树。"
+            if [[ "${JOB_STATUS}" == "success" ]]; then
+              echo "- **结论：** 当前分支已包含最新 main 的提交，或其历史中存在与最新 main 完全一致的文件树。"
             else
               echo "- **结论：** 当前分支尚未同步最新 main 的代码快照；请先将 main 合入 dev 后重新推送。"
             fi
           } >> "$GITHUB_STEP_SUMMARY"
-
-  gate:
-    name: 主分支包含性检查
-    needs: [prepare, inclusion]
-    if: always()
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    steps:
-      - name: 汇总并验证检查结果
-        env:
-          PREPARE_RESULT: ${{ needs.prepare.result }}
-          INCLUSION_RESULT: ${{ needs.inclusion.result }}
-        shell: bash
-        run: |
-          {
-            echo "## 主分支包含性检查"
-            echo
-            echo "- **阶段 1（准备待检查分支）：** ${PREPARE_RESULT}"
-            echo "- **阶段 2（检查是否包含最新 main）：** ${INCLUSION_RESULT}"
-          } >> "$GITHUB_STEP_SUMMARY"
-
-          if [[ "$PREPARE_RESULT" != "success" || "$INCLUSION_RESULT" != "success" ]]; then
-            echo "::error::主分支包含性检查未通过，禁止合并。"
-            exit 1
-          fi
-
-          echo "主分支包含性检查通过。"
