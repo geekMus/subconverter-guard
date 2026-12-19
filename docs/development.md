@@ -70,7 +70,7 @@ cp .env.example .env
 
 - `bun run check` 执行三类检查：`scripts/check-workflows.ts` 工作流规则校验、`vue-tsc` 类型检查、`vite build` 前端构建；不运行单元测试。
 - `bun run test` 当前运行 `cargo test`（覆盖后端单元/集成测试）。项目当前没有前端单元测试框架，也没有覆盖率阈值/报告上传。
-- `.github/workflows/quality-checks.yml` 在推送到 `dev` 以及目标分支为 `main` / `dev` 的 PR 时运行：阶段 1 为代码正确性检查（`bun run check`），阶段 2 为 Rust 单元测试（先构建 `dist/web` 再运行 `cargo test`），阶段 3 的 `质量检查门槛` 汇总结果并作为合并门禁。
+- `.github/workflows/quality-checks.yml` 在推送到 `dev` 以及目标分支为 `main` / `dev` 的 PR 时运行：代码正确性检查（`bun run check`）与 Rust 单元测试（先构建 `dist/web` 再运行 `cargo test`，带 Rust 构建缓存）并行执行，最后由 `质量检查门槛` 汇总结果并作为合并门禁。
 - `.github/workflows/publish-image.yml` 在 `main` 上监听构建输入变更，按 `Asia/Shanghai` 当天日期自动计算版本（同一天递增修订号），先执行 `bun run check` 与 `bun run test`，通过后才构建 `linux/arm64` 镜像。
 - 本地与 CI 都不会自动验证 GitHub Actions 在 GitHub 上的实际运行结果；远端运行情况需在 Actions 页面确认。
 

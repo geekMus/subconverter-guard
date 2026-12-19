@@ -21,10 +21,14 @@ RUN apk add --no-cache musl-dev gcc make pkgconfig
 
 WORKDIR /app
 COPY Cargo.toml Cargo.lock* build.rs ./
+
+# 先编译依赖层：源码改动不会触发依赖重新编译，配合 BuildKit 缓存显著缩短镜像构建时间。
+RUN mkdir -p server && printf 'fn main() {}\n' > server/main.rs \
+    && cargo build --release --locked
+
 COPY server ./server
 COPY --from=web-builder /app/dist/web ./dist/web
-
-RUN cargo build --release
+RUN cargo build --release --locked
 
 # 3) Minimal runtime image
 FROM alpine:3.21 AS runner
