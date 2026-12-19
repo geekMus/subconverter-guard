@@ -25,6 +25,9 @@ RUN cargo build --release
 
 # 3) Minimal runtime image
 FROM alpine:3.21 AS runner
+LABEL org.opencontainers.image.title="subconverter-guard" \
+      org.opencontainers.image.description="Subconverter monitoring gateway with embedded admin console" \
+      org.opencontainers.image.source="https://github.com/geekMus/subconverter-guard"
 RUN apk add --no-cache ca-certificates tzdata
 
 WORKDIR /app
@@ -37,7 +40,7 @@ ENV ADMIN_PORT=27101
 ENV DATA_DIR=/data
 
 VOLUME ["/data"]
-# 27100: public conversion entrypoint; 27101: internal admin console (no login)
+# 27100: public conversion entrypoint; 27101: internal admin console (password login required)
 EXPOSE 27100 27101
 
 ENTRYPOINT ["/usr/local/bin/subconverter-guard"]
