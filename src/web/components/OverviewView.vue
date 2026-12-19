@@ -124,6 +124,7 @@ const rankingGroups = computed(() => {
 });
 
 async function runBackendAction(action: BackendAction, label: string) {
+  if (runningAction.value !== null) return;
   runningAction.value = action;
   try {
     const res = await api.backendActionAll(action);

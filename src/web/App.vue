@@ -14,7 +14,7 @@ import {
   ShieldCheck,
   Sun,
 } from "lucide-vue-next";
-import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from "vue";
 import { api } from "./api";
 import { formatVersionLabel } from "./project";
 import BackendsView from "./components/BackendsView.vue";
@@ -25,6 +25,7 @@ import OverviewView from "./components/OverviewView.vue";
 import QuickBanModal from "./components/QuickBanModal.vue";
 import SettingsView from "./components/SettingsView.vue";
 import SubscriptionsView from "./components/SubscriptionsView.vue";
+import ConfirmDialog from "./components/ui/ConfirmDialog.vue";
 
 type TabKey = "overview" | "logs" | "blacklist" | "subscriptions" | "backends" | "settings";
 
@@ -70,6 +71,13 @@ const banSubmitting = ref(false);
 
 const toast = ref<{ message: string; tone: "ok" | "err" } | null>(null);
 let toastTimer: ReturnType<typeof setTimeout> | null = null;
+
+// Unsaved-change guard: views with saveable drafts report their dirty state here.
+const dirtyByTab = reactive<Partial<Record<TabKey, boolean>>>({});
+const dirtyCountByTab = reactive<Partial<Record<TabKey, number>>>({});
+const pendingLeave = shallowRef<(() => void) | null>(null);
+const activeDirty = computed(() => Boolean(dirtyByTab[activeTab.value]));
+const activeDirtyCount = computed(() => dirtyCountByTab[activeTab.value] ?? 0);
 
 const isDark = ref(true);
 
@@ -158,9 +166,43 @@ function updateDrawerIndicator() {
   });
 }
 
+function handleDirtyChange(tab: TabKey, dirty: boolean, count = 0) {
+  dirtyByTab[tab] = dirty;
+  dirtyCountByTab[tab] = dirty ? count : 0;
+}
+
+function requestLeave(action: () => void) {
+  if (activeDirty.value) {
+    pendingLeave.value = action;
+    return;
+  }
+  action();
+}
+
+function confirmLeave() {
+  const action = pendingLeave.value;
+  pendingLeave.value = null;
+  if (!action) return;
+  dirtyByTab[activeTab.value] = false;
+  dirtyCountByTab[activeTab.value] = 0;
+  action();
+}
+
 function selectTab(key: TabKey) {
-  activeTab.value = key;
-  drawerOpen.value = false;
+  if (key === activeTab.value) {
+    drawerOpen.value = false;
+    return;
+  }
+  requestLeave(() => {
+    activeTab.value = key;
+    drawerOpen.value = false;
+  });
+}
+
+function handleBeforeUnload(event: BeforeUnloadEvent) {
+  if (!activeDirty.value) return;
+  event.preventDefault();
+  event.returnValue = "";
 }
 
 function observeNavs() {
@@ -293,13 +335,22 @@ async function handleAuthenticated(state?: AuthState) {
   await refreshOverview();
 }
 
-async function handleLogout() {
+async function performLogout() {
   await api.logout().catch(() => {});
   authenticated.value = false;
   drawerOpen.value = false;
   activeTab.value = "overview";
+  dirtyByTab.overview = false;
+  dirtyByTab.backends = false;
+  dirtyByTab.settings = false;
   stats.value = null;
   pool.value = null;
+}
+
+function handleLogout() {
+  requestLeave(() => {
+    void performLogout();
+  });
 }
 
 function handleAuthExpired() {
@@ -329,6 +380,7 @@ function openAddRule(type: BlacklistType = "ip") {
 }
 
 async function submitBan(payload: BlacklistInput) {
+  if (banSubmitting.value) return;
   banSubmitting.value = true;
   try {
     await api.addBlacklist(payload);
@@ -345,7 +397,7 @@ async function submitBan(payload: BlacklistInput) {
 
 function jumpToLogs(filter: { ip?: string; domain?: string; subId?: string; target?: string }) {
   logPreset.value = filter;
-  activeTab.value = "logs";
+  selectTab("logs");
 }
 
 function handleConfigImported() {
@@ -359,6 +411,7 @@ onMounted(() => {
   window.addEventListener("scroll", syncTopScroll, { passive: true });
   window.addEventListener("pageshow", syncTopScroll);
   window.addEventListener("sg-auth-expired", handleAuthExpired);
+  window.addEventListener("beforeunload", handleBeforeUnload);
   document.addEventListener("pointerdown", handleDocumentPointerDown);
   document.addEventListener("keydown", handleDocumentKeydown);
   syncTopScroll();
@@ -370,6 +423,7 @@ onBeforeUnmount(() => {
   window.removeEventListener("scroll", syncTopScroll);
   window.removeEventListener("pageshow", syncTopScroll);
   window.removeEventListener("sg-auth-expired", handleAuthExpired);
+  window.removeEventListener("beforeunload", handleBeforeUnload);
   document.removeEventListener("pointerdown", handleDocumentPointerDown);
   document.removeEventListener("keydown", handleDocumentKeydown);
   navResizeObserver?.disconnect();
@@ -442,7 +496,7 @@ onBeforeUnmount(() => {
           type="button"
           class="st-nav-item"
           :class="{ 'st-nav-item--active': activeTab === item.key }"
-          @click="activeTab = item.key"
+          @click="selectTab(item.key)"
         >
           <component :is="item.icon" class="h-4 w-4 shrink-0" />
           {{ item.label }}
@@ -574,8 +628,8 @@ onBeforeUnmount(() => {
             @jump-to-logs="jumpToLogs"
             @quick-ban="openQuickBan"
             @notify="notify"
-            @manage-backends="activeTab = 'backends'"
-            @navigate="(tab) => (activeTab = tab)"
+            @manage-backends="selectTab('backends')"
+            @navigate="selectTab"
           />
 
           <LogsView
@@ -609,6 +663,7 @@ onBeforeUnmount(() => {
             :pool="pool"
             @refresh="refreshOverview"
             @notify="notify"
+            @dirty-change="(dirty, count) => handleDirtyChange('backends', dirty, count)"
           />
 
           <SettingsView
@@ -618,6 +673,7 @@ onBeforeUnmount(() => {
             :version="appVersion"
             @notify="notify"
             @config-imported="handleConfigImported"
+            @dirty-change="(dirty, count) => handleDirtyChange('settings', dirty, count)"
           />
         </Transition>
       </main>
@@ -634,10 +690,22 @@ onBeforeUnmount(() => {
       @submit="submitBan"
     />
 
+    <ConfirmDialog
+      :open="pendingLeave !== null"
+      title="放弃未保存的修改？"
+      :message="`当前页面还有 ${activeDirtyCount} 项未保存的更改，离开后将丢失。`"
+      confirm-label="放弃修改并离开"
+      cancel-label="继续编辑"
+      @update:open="(value) => !value && (pendingLeave = null)"
+      @confirm="confirmLeave"
+    />
+
     <!-- Toast -->
     <Transition name="st-toast">
       <div
         v-if="toast"
+        role="status"
+        aria-live="polite"
         class="st-card fixed right-4 bottom-24 z-[70] flex max-w-[min(360px,calc(100vw-2rem))] items-center gap-2.5 px-4 py-3 text-xs font-medium shadow-st-2 lg:bottom-6"
       >
         <CheckCircle2 v-if="toast.tone !== 'err'" class="h-4 w-4 shrink-0 text-ok" />

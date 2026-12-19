@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { BlacklistType, SubscriptionInsight } from "@shared/types";
 import { Gauge, RefreshCw, Search, ShieldBan } from "lucide-vue-next";
-import { computed, onMounted, ref } from "vue";
+import { computed, onMounted, ref, watch } from "vue";
 import { api } from "../api";
 import { formatBytes, formatTime } from "../format";
 import EmptyState from "./ui/EmptyState.vue";
@@ -25,7 +25,6 @@ const hoursValue = computed({
   get: () => String(hours.value),
   set: (value: string) => {
     hours.value = Number(value);
-    load();
   },
 });
 
@@ -81,19 +80,29 @@ function trafficInfo(item: SubscriptionInsight) {
   return { used, total: item.total ?? 0, percent };
 }
 
+let loadSeq = 0;
+
 async function load() {
+  const seq = ++loadSeq;
   loading.value = true;
   try {
-    items.value = await api.subscriptions(hours.value, 100);
+    const result = await api.subscriptions(hours.value, 100);
+    if (seq === loadSeq) items.value = result;
   } catch (err) {
-    emit("notify", `加载订阅统计失败：${err instanceof Error ? err.message : "未知错误"}`, "err");
+    if (seq === loadSeq) {
+      emit("notify", `加载订阅统计失败：${err instanceof Error ? err.message : "未知错误"}`, "err");
+    }
   } finally {
-    loading.value = false;
+    if (seq === loadSeq) loading.value = false;
   }
 }
 
+watch(hours, () => {
+  void load();
+});
+
 onMounted(() => {
-  load();
+  void load();
 });
 </script>
 
