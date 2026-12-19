@@ -17,7 +17,9 @@ use tokio_stream::StreamExt;
 
 use crate::alert::AlertEvent;
 use crate::app::AppState;
-use crate::auth::SESSION_COOKIE;
+use crate::auth::{
+    REMEMBER_TTL_MS, REMEMBER_TTL_SECS, SESSION_COOKIE, sha256_hex,
+};
 use crate::backup;
 use crate::db::{LogQueryFilter, now_ms};
 use crate::guard::validate_blacklist_pattern;
@@ -90,6 +92,51 @@ fn secure_cookie_suffix(headers: &HeaderMap, state: &AppState) -> &'static str {
     if https { "; Secure" } else { "" }
 }
 
+#[derive(Debug, Clone)]
+struct CookieSession {
+    token: String,
+    expires_at: i64,
+    remember: bool,
+}
+
+fn session_cookie(token: &str, max_age: u64, headers: &HeaderMap, state: &AppState) -> String {
+    let secure = secure_cookie_suffix(headers, state);
+    format!("{SESSION_COOKIE}={token}; Path=/; HttpOnly; SameSite=Strict; Max-Age={max_age}{secure}")
+}
+
+fn attach_session_cookie(
+    res: &mut Response,
+    token: &str,
+    max_age: u64,
+    headers: &HeaderMap,
+    state: &AppState,
+) {
+    if let Ok(value) = HeaderValue::from_str(&session_cookie(token, max_age, headers, state)) {
+        res.headers_mut().insert(header::SET_COOKIE, value);
+    }
+}
+
+/// Resolve a cookie session from memory, falling back to the SQLite remember-token
+/// store after a restart. Remember sessions are restored into memory for SSE checks.
+fn cookie_session(headers: &HeaderMap, state: &AppState) -> Option<CookieSession> {
+    let token = cookie_token(headers)?;
+    if let Some((expires_at, remember)) = state.sessions.session_info(&token) {
+        return Some(CookieSession {
+            token,
+            expires_at,
+            remember,
+        });
+    }
+    let hash = sha256_hex(&token);
+    let expires_at = state.db.validate_remember_token(&hash)?;
+    state.sessions.restore_remember_session(&token, expires_at);
+    Some(CookieSession {
+        token,
+        expires_at,
+        remember: true,
+    })
+}
+
 fn bearer_token(headers: &HeaderMap) -> Option<&str> {
     let raw = headers.get(header::AUTHORIZATION)?.to_str().ok()?;
     let token = raw
@@ -102,10 +149,8 @@ fn bearer_token(headers: &HeaderMap) -> Option<&str> {
 /// Returns `Some(Some(expires_at))` for a cookie session,
 /// `Some(None)` for Bearer password auth, or `None` when unauthenticated.
 fn authenticated_expiry(headers: &HeaderMap, state: &AppState) -> Option<Option<i64>> {
-    if let Some(token) = cookie_token(headers)
-        && let Some(expires_at) = state.sessions.validate_session(&token)
-    {
-        return Some(Some(expires_at));
+    if let Some(session) = cookie_session(headers, state) {
+        return Some(Some(session.expires_at));
     }
     if let Some(token) = bearer_token(headers)
         && state.verify_admin_password(token)
@@ -162,7 +207,35 @@ fn audit(
 }
 
 pub async fn me(State(state): State<AppState>, headers: HeaderMap) -> Response {
-    let auth = authenticated_expiry(&headers, &state);
+    let mut auth = authenticated_expiry(&headers, &state);
+    let mut refreshed_cookie: Option<String> = None;
+
+    // Sliding renewal: every visit within the 30-day window extends both the
+    // persisted expiry and the browser cookie by another 30 days.
+    if let Some(session) = cookie_session(&headers, &state)
+        && session.remember
+    {
+        let new_expires_at = now_ms() + REMEMBER_TTL_MS;
+        let renewed = state
+            .db
+            .renew_remember_token(&sha256_hex(&session.token), new_expires_at)
+            .unwrap_or(false);
+        if renewed {
+            state.sessions.renew_session(&session.token, new_expires_at);
+            auth = Some(Some(new_expires_at));
+            refreshed_cookie = Some(session_cookie(
+                &session.token,
+                REMEMBER_TTL_SECS,
+                &headers,
+                &state,
+            ));
+        } else {
+            state.sessions.remove_session(&session.token);
+            auth = None;
+            refreshed_cookie = Some(session_cookie("", 0, &headers, &state));
+        }
+    }
+
     let mut res = Json(AuthState {
         authenticated: auth.is_some(),
         auth_required: true,
@@ -172,12 +245,19 @@ pub async fn me(State(state): State<AppState>, headers: HeaderMap) -> Response {
     .into_response();
     res.headers_mut()
         .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    if let Some(cookie) = refreshed_cookie
+        && let Ok(value) = HeaderValue::from_str(&cookie)
+    {
+        res.headers_mut().insert(header::SET_COOKIE, value);
+    }
     res
 }
 
 #[derive(Deserialize)]
 pub struct LoginBody {
     password: String,
+    #[serde(default)]
+    remember: bool,
 }
 
 pub async fn login(
@@ -206,12 +286,30 @@ pub async fn login(
         return err_response(StatusCode::UNAUTHORIZED, "密码错误");
     }
     state.sessions.clear_login_failures(&ip);
-    let (token, expires_at) = state.sessions.create_session(state.config.session_ttl_hours);
-    let max_age = state.config.session_ttl_hours.saturating_mul(3600);
-    let secure = secure_cookie_suffix(&headers, &state);
-    let cookie = format!(
-        "{SESSION_COOKIE}={token}; Path=/; HttpOnly; SameSite=Strict; Max-Age={max_age}{secure}"
-    );
+    let remember = body.remember;
+    let (token, expires_at, max_age) = if remember {
+        let (token, expires_at) = state.sessions.create_remember_session();
+        if let Err(error) = state
+            .db
+            .save_remember_token(&sha256_hex(&token), expires_at)
+        {
+            state.sessions.remove_session(&token);
+            return err_response(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                &format!("保存登录状态失败：{error}"),
+            );
+        }
+        (token, expires_at, REMEMBER_TTL_SECS)
+    } else {
+        let (token, expires_at) = state
+            .sessions
+            .create_session(state.config.session_ttl_hours);
+        (
+            token,
+            expires_at,
+            state.config.session_ttl_hours.saturating_mul(3600),
+        )
+    };
     let mut res = Json(AuthState {
         authenticated: true,
         auth_required: true,
@@ -221,9 +319,7 @@ pub async fn login(
     .into_response();
     res.headers_mut()
         .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
-    if let Ok(value) = HeaderValue::from_str(&cookie) {
-        res.headers_mut().insert(header::SET_COOKIE, value);
-    }
+    attach_session_cookie(&mut res, &token, max_age, &headers, &state);
     audit(&state, Some(&headers), &ip, "login.success", "", "");
     res
 }
@@ -231,16 +327,12 @@ pub async fn login(
 pub async fn logout(State(state): State<AppState>, headers: HeaderMap) -> Response {
     if let Some(token) = cookie_token(&headers) {
         state.sessions.remove_session(&token);
+        let _ = state.db.delete_remember_token(&sha256_hex(&token));
     }
     let mut res = Json(json!({ "ok": true })).into_response();
     res.headers_mut()
         .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
-    let secure = secure_cookie_suffix(&headers, &state);
-    if let Ok(value) = HeaderValue::from_str(&format!(
-        "{SESSION_COOKIE}=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0{secure}"
-    )) {
-        res.headers_mut().insert(header::SET_COOKIE, value);
-    }
+    attach_session_cookie(&mut res, "", 0, &headers, &state);
     res
 }
 
@@ -259,6 +351,9 @@ pub async fn change_password(
     if let Some(r) = require_auth(&headers, &state) {
         return r;
     }
+    let was_remember = cookie_session(&headers, &state)
+        .map(|session| session.remember)
+        .unwrap_or(false);
     let new_password = body.new_password;
     let length = new_password.chars().count();
     if length < 8 {
@@ -288,18 +383,37 @@ pub async fn change_password(
         );
     }
     state.sessions.invalidate_all();
-    let (token, expires_at) = state.sessions.create_session(state.config.session_ttl_hours);
-    let max_age = state.config.session_ttl_hours.saturating_mul(3600);
-    let secure = secure_cookie_suffix(&headers, &state);
-    let cookie = format!(
-        "{SESSION_COOKIE}={token}; Path=/; HttpOnly; SameSite=Strict; Max-Age={max_age}{secure}"
-    );
+    let _ = state.db.delete_all_remember_tokens();
+    let (token, expires_at, max_age) = if was_remember {
+        let (token, expires_at) = state.sessions.create_remember_session();
+        match state.db.save_remember_token(&sha256_hex(&token), expires_at) {
+            Ok(()) => (token, expires_at, REMEMBER_TTL_SECS),
+            Err(_) => {
+                state.sessions.remove_session(&token);
+                let (token, expires_at) = state
+                    .sessions
+                    .create_session(state.config.session_ttl_hours);
+                (
+                    token,
+                    expires_at,
+                    state.config.session_ttl_hours.saturating_mul(3600),
+                )
+            }
+        }
+    } else {
+        let (token, expires_at) = state
+            .sessions
+            .create_session(state.config.session_ttl_hours);
+        (
+            token,
+            expires_at,
+            state.config.session_ttl_hours.saturating_mul(3600),
+        )
+    };
     let mut res = Json(json!({ "ok": true, "expiresAt": expires_at })).into_response();
     res.headers_mut()
         .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
-    if let Ok(value) = HeaderValue::from_str(&cookie) {
-        res.headers_mut().insert(header::SET_COOKIE, value);
-    }
+    attach_session_cookie(&mut res, &token, max_age, &headers, &state);
     audit(
         &state,
         Some(&headers),

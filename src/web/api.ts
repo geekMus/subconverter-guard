@@ -83,10 +83,10 @@ function buildLogQuery(params: LogQueryParams): string {
 
 export const api = {
   me: () => request<AuthState>("/api/admin/me"),
-  login: (password: string) =>
+  login: (password: string, remember = false) =>
     request<AuthState>("/api/admin/login", {
       method: "POST",
-      body: JSON.stringify({ password }),
+      body: JSON.stringify({ password, remember }),
     }),
   logout: () =>
     request<{ ok: boolean }>("/api/admin/logout", {
