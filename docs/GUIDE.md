@@ -6,7 +6,7 @@
 
 subconverter-guard 是 [tindy2013/subconverter](https://github.com/tindy2013/subconverter) 的前置网关，在同一进程内提供两个相互独立的监听面：
 
-- **公网转换入口（`HOST:PORT`，默认 `0.0.0.0:27100`）**：提供原版 subconverter 的公开接口（`/sub`、`/convert` 等）与 `/healthz`、`/version.json`、`/humans.txt`，响应带 `Access-Control-Allow-Origin: *` 并支持 `OPTIONS` 预检；`/version` 由本服务直接生成（不访问上游）并支持提供者前后缀配置；负责识别真实客户端 IP、订阅信息、黑名单、请求频率限制和请求日志。公网根路径 `/` 仅提供极简项目介绍页（项目说明、仓库/文档/反馈地址、版本元数据与版权声明，不含任何管理入口）；管理页面、管理 API、指标以及原版非 API 模式的 `/get`、`/getlocal` 在此端口一律不提供。
+- **公网转换入口（`HOST:PORT`，默认 `0.0.0.0:27100`）**：提供原版 subconverter 的公开接口（`/sub`、`/convert` 等）与 `/healthz`、`/version.json`、`/humans.txt`，响应带 `Access-Control-Allow-Origin: *` 并支持 `OPTIONS` 预检；`/version` 由本服务直接生成（不访问上游）并支持提供者前后缀配置；负责识别真实客户端 IP、订阅信息、黑名单、请求频率限制和请求日志。公网根路径 `/` 提供最简公开入口页（顶部 header 只含图标与项目名、GitHub 仓库地址和主题切换；中间只展示公开转换入口与复制按钮；不显示标题、说明文案、底部链接与底部信息，不含任何管理入口）；管理页面、管理 API、指标以及原版非 API 模式的 `/get`、`/getlocal` 在此端口一律不提供。
 - **内部管理后台（`ADMIN_HOST:ADMIN_PORT`，默认 `127.0.0.1:27101`）**：提供内嵌 Vue 3 管理后台（`/admin/`）、全部 `/api/admin/*`、Prometheus `/metrics` 与 `/healthz`。管理面通过管理员密码登录保护（登录页只需输入密码，管理员账号固定）；未配置 `ADMIN_PASSWORD` 时启动会生成随机初始密码并输出到日志，登录后可在后台「设置 → 管理密码」修改并持久化到数据库；默认仅监听本机回环。
 - 两个监听共享同一进程、SQLite 数据库、后端池、缓存、限流状态与告警配置；可管理多个 subconverter 后端节点，按设置分配请求、出错自动切换、恢复后自动重新启用，并提供告警通知、操作记录和备份。
 
@@ -37,7 +37,7 @@ subconverter-guard 是 [tindy2013/subconverter](https://github.com/tindy2013/sub
 - **结果缓存**：只在内存中缓存成功结果；相同请求同时到达时只发一次后端请求；全部后端出错时可返回旧缓存。
 - **运维功能**：逐节点或全部重新加载配置、刷新规则、清除缓存；转换测试；配置导入导出；自动备份数据库；操作记录；Token 加密保存。
 - **监控与告警**：Prometheus `/metrics`（仅管理端口）、Webhook 告警（generic / feishu / wecom / telegram）、订阅统计。
-- **双端口隔离与安全边界**：公网端口仅原版 subconverter 公开接口与单屏项目门户可达（含 `/convert` 与 CORS 预检；`/version` 由本服务本地生成；`/` 展示公开入口、接口快捷入口、项目链接、版本/构建信息与版权声明，不含管理入口），浏览器访问公网 403/404 时返回同风格说明页；`/admin`、`/api/admin/*`、`/metrics`、`/get`、`/getlocal` 等返回 404；`/readconf`、`/updateconf`、`/refreshrules`、`/flushcache` 在公网端口返回 403，仅管理员通过后台逐节点触发。管理端口使用管理员密码登录保护（HttpOnly Cookie 会话、登录失败限速）；未设置 `ADMIN_PASSWORD` 时启动自动生成随机初始密码并输出到日志，可在后台「设置 → 管理密码」修改并以加盐哈希持久化，默认只监听 `127.0.0.1`。
+- **双端口隔离与安全边界**：公网端口仅原版 subconverter 公开接口与单屏项目门户可达（含 `/convert` 与 CORS 预检；`/version` 由本服务本地生成；`/` 仅展示顶部 header（图标与项目名、GitHub 仓库地址、主题切换）和中间的公开转换入口，不含底部链接、说明文案、额外接口入口与管理入口），浏览器访问公网 403/404 时返回同风格说明页；`/admin`、`/api/admin/*`、`/metrics`、`/get`、`/getlocal` 等返回 404；`/readconf`、`/updateconf`、`/refreshrules`、`/flushcache` 在公网端口返回 403，仅管理员通过后台逐节点触发。管理端口使用管理员密码登录保护（HttpOnly Cookie 会话、登录失败限速）；未设置 `ADMIN_PASSWORD` 时启动自动生成随机初始密码并输出到日志，可在后台「设置 → 管理密码」修改并以加盐哈希持久化，默认只监听 `127.0.0.1`。
 
 ### 会被转发的路径
 
@@ -65,7 +65,7 @@ subconverter-guard 是 [tindy2013/subconverter](https://github.com/tindy2013/sub
 | `/admin`、`/admin/*` | 404 | 内嵌控制台静态资源；开发模式重定向到 Vite |
 | `/api/admin/*` | 404 | 登录后管理 API（`/api/admin/login`、`/api/admin/me`、`/api/admin/logout` 公开） |
 | `/metrics` | 404 | 登录后 Prometheus 指标 |
-| `/` | 200，单屏项目门户（公开转换入口、公开接口快捷入口、仓库/文档链接、版本与版权信息，支持亮/暗主题，不含管理入口） | 默认 307 重定向到 `/admin/`；关闭 `REDIRECT_ROOT_TO_ADMIN` 时返回纯文本提示 |
+| `/` | 200，最简公开入口页（顶部 header：图标+项目名、GitHub 仓库地址、主题切换；中间：公开转换入口与复制按钮；无标题、说明与底部信息，不含管理入口） | 默认 307 重定向到 `/admin/`；关闭 `REDIRECT_ROOT_TO_ADMIN` 时返回纯文本提示 |
 | `/readconf`、`/updateconf`、`/refreshrules`、`/flushcache` | 403；非 HTML 请求返回纯文本 `Forbidden`，浏览器访问返回同风格 403 说明页 | 404 |
 | 其他未知路径 | 404；非 HTML 请求返回纯文本 `Not Found`，浏览器访问返回同风格 404 说明页 | 404 |
 
@@ -169,7 +169,7 @@ Vite 开发代理约定：`/api` 与 `/metrics` 代理到管理端口 `127.0.0.1
 | `TRUST_PROXY` | `false` | 是否信任 `X-Forwarded-For`（需同时配置可信代理） |
 | `TRUSTED_PROXIES` | 本机与私有网段 | 可信代理 IP/CIDR，逗号分隔 |
 | `CLEANUP_INTERVAL_SEC` | `3600` | 后台清理任务间隔（过期日志、黑名单、操作记录、备份检查） |
-| `REDIRECT_ROOT_TO_ADMIN` | `true` | 管理端口访问 `/` 是否重定向到 `/admin/`（公网端口返回极简项目介绍页） |
+| `REDIRECT_ROOT_TO_ADMIN` | `true` | 管理端口访问 `/` 是否重定向到 `/admin/`（公网端口返回最简公开入口页） |
 | `DEV_FRONTEND_URL` | 空 | 开发模式：设置后管理端口的 `/admin` 返回 302 到 Vite 地址（如 `http://127.0.0.1:27102`），生产留空 |
 | `GUARD_SECRET_KEY` | 空 | 设置后，新保存的后端 Token 会加密存入数据库；丢失该密钥将无法解密旧 Token |
 
@@ -263,7 +263,7 @@ Vite 开发代理约定：`/api` 与 `/metrics` 代理到管理端口 `127.0.0.1
 - **订阅**：按订阅 ID 汇总请求次数、流量使用进度、到期时间（7 天内到期/已过期提醒）、关联域名；支持搜索与拉黑。
 - **后端**：节点汇总、分配与缓存设置、节点卡片（状态、请求/失败/接手/延迟、12 小时迷你柱状图、权重、超时、版本、最近检测时间、错误信息、启用与“暂停接新请求”开关、测试连接/重新加载配置/刷新规则/清除缓存/编辑/删除）、添加/编辑节点弹窗、转换测试台。
 - **设置**：频率限制、频繁触发后自动封禁、按订阅 ID 限制频率、订阅 ID 识别规则、公开 `/version` 标识（提供者名称与可选前后缀，带实时预览）、日志保留与自动/立即备份、告警测试、管理密码修改、配置导入导出、后端节点信息、操作记录。
-- **版本、项目信息与版权**：侧栏版本胶囊、登录页和 `/api/admin/me` 使用构建时注入的日期版本与构建元数据（提交号、分支、构建时间、是否发布版）。登录页底部与公网 `27100` 的 `/` 单屏项目门户提供 GitHub 仓库、使用文档、更新记录和问题反馈入口，并展示 `Copyright (c) 2026 geekMus` 版权声明。公网首页、403/404 说明页与管理后台都会在可见元素、meta、`#app-version-info` JSON 与浏览器控制台输出完整版本信息（提交号、分支、构建时间、发布标记、仓库、文档与版权），并透出 `window.__SUBCONVERTER_GUARD_ATTRIBUTION__`（公网页面另含 `window.__SUBCONVERTER_GUARD_PAGE__`）；公网提供 `/version.json` 与 `/humans.txt` 及 `X-Subconverter-Guard-*` 响应头，后台提供 `/admin/humans.txt`。
+- **版本、项目信息与版权**：侧栏版本胶囊、登录页和 `/api/admin/me` 使用构建时注入的日期版本与构建元数据（提交号、分支、构建时间、是否发布版）。登录页底部保留 GitHub 仓库、使用文档、更新记录和问题反馈入口；公网 `27100` 的 `/` 最简公开入口页只保留 header 与转换入口。公网首页、403/404 说明页与管理后台都会在 meta、`#app-version-info` JSON 与浏览器控制台输出完整版本信息（提交号、分支、构建时间、发布标记、仓库、文档与版权），并透出 `window.__SUBCONVERTER_GUARD_ATTRIBUTION__`（公网页面另含 `window.__SUBCONVERTER_GUARD_PAGE__`）；版权年份按运行时的当前年份动态生成，不写死年份。公网提供 `/version.json` 与 `/humans.txt` 及 `X-Subconverter-Guard-*` 响应头，后台提供 `/admin/humans.txt`。
 
 后台所有页面采用同一套响应式布局：桌面显示左侧边栏；宽度小于 `<1024px` 时侧栏隐藏，改为顶栏汉堡菜单展开下拉导航，顶栏滚动时显示半透明毛玻璃底板。
 
