@@ -7,10 +7,11 @@ withDefaults(
     title: string;
     message: string;
     confirmLabel?: string;
+    cancelLabel?: string;
     loading?: boolean;
     tone?: "danger" | "primary";
   }>(),
-  { confirmLabel: "确认", loading: false, tone: "danger" },
+  { confirmLabel: "确认", cancelLabel: "取消", loading: false, tone: "danger" },
 );
 
 const emit = defineEmits<{
@@ -31,7 +32,7 @@ const emit = defineEmits<{
         :disabled="loading"
         @click="emit('update:open', false)"
       >
-        取消
+        {{ cancelLabel }}
       </button>
       <button
         type="button"

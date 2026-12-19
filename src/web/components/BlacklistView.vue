@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { BlacklistEntry, BlacklistType } from "@shared/types";
 import { Plus, RefreshCw, ShieldBan, Trash2 } from "lucide-vue-next";
-import { computed, onMounted, ref } from "vue";
+import { computed, onMounted, reactive, ref } from "vue";
 import { api } from "../api";
 import { BLACKLIST_TYPE_META, formatExpiry, formatTime } from "../format";
 import ConfirmDialog from "./ui/ConfirmDialog.vue";
@@ -20,6 +20,7 @@ const rules = ref<BlacklistEntry[]>([]);
 const loading = ref(false);
 const pendingDelete = ref<BlacklistEntry | null>(null);
 const deleting = ref(false);
+const togglingIds = reactive(new Set<number>());
 
 const FILTER_TABS: Array<{ key: string; label: string }> = [
   { key: "all", label: "全部" },
@@ -51,18 +52,26 @@ const filterTabOptions = computed(() =>
   })),
 );
 
+let loadSeq = 0;
+
 async function load() {
+  const seq = ++loadSeq;
   loading.value = true;
   try {
-    rules.value = await api.blacklist();
+    const result = await api.blacklist();
+    if (seq === loadSeq) rules.value = result;
   } catch (err) {
-    emit("notify", `加载黑名单失败：${err instanceof Error ? err.message : "未知错误"}`, "err");
+    if (seq === loadSeq) {
+      emit("notify", `加载黑名单失败：${err instanceof Error ? err.message : "未知错误"}`, "err");
+    }
   } finally {
-    loading.value = false;
+    if (seq === loadSeq) loading.value = false;
   }
 }
 
 async function toggleRule(rule: BlacklistEntry) {
+  if (togglingIds.has(rule.id)) return;
+  togglingIds.add(rule.id);
   try {
     const updated = await api.updateBlacklist(rule.id, { enabled: !rule.enabled });
     const idx = rules.value.findIndex((r) => r.id === rule.id);
@@ -71,6 +80,8 @@ async function toggleRule(rule: BlacklistEntry) {
     emit("changed");
   } catch (err) {
     emit("notify", `操作失败：${err instanceof Error ? err.message : "未知错误"}`, "err");
+  } finally {
+    togglingIds.delete(rule.id);
   }
 }
 
@@ -177,6 +188,7 @@ onMounted(() => {
                 <div class="flex items-center gap-2">
                   <UiSwitch
                     :model-value="rule.enabled"
+                    :disabled="togglingIds.has(rule.id)"
                     :label="rule.enabled ? '暂停规则' : '启用规则'"
                     @update:model-value="toggleRule(rule)"
                   />

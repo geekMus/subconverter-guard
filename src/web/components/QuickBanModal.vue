@@ -58,7 +58,12 @@ watch(
   },
 );
 
+watch([type, pattern], () => {
+  if (error.value) error.value = "";
+});
+
 function handleSubmit() {
+  if (props.submitting) return;
   if (!pattern.value.trim()) {
     error.value = "请输入要拦截的内容";
     return;

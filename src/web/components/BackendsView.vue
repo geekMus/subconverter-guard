@@ -23,10 +23,12 @@ import {
   SlidersHorizontal,
   Trash2,
 } from "lucide-vue-next";
-import { computed, onMounted, reactive, ref, watch } from "vue";
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 import { api } from "../api";
-import { formatFullTime, formatTime } from "../format";
+import { useDraft } from "../composables/useDraft";
+import { formatClock, formatFullTime, formatTime } from "../format";
 import ConfirmDialog from "./ui/ConfirmDialog.vue";
+import DraftSaveBar from "./ui/DraftSaveBar.vue";
 import EmptyState from "./ui/EmptyState.vue";
 import UiDialog from "./ui/UiDialog.vue";
 import UiSelect from "./ui/UiSelect.vue";
@@ -39,6 +41,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   refresh: [];
   notify: [msg: string, tone?: "ok" | "err"];
+  dirtyChange: [dirty: boolean, count: number];
 }>();
 
 const STRATEGY_OPTIONS = [
@@ -63,11 +66,13 @@ const TARGET_OPTIONS = [
 
 const showRouting = ref(false);
 const savingRouting = ref(false);
+const routingSavedAt = ref("");
 const cacheStats = ref<CacheStats | null>(null);
 const probingId = ref<number | null>(null);
 const actionKey = ref<string | null>(null);
+const togglingFields = reactive(new Set<string>());
 
-const routingForm = reactive<RoutingSettings>({
+const DEFAULT_ROUTING: RoutingSettings = {
   strategy: "weighted_rr",
   maxAttempts: 2,
   attemptTimeoutMs: 10000,
@@ -83,15 +88,35 @@ const routingForm = reactive<RoutingSettings>({
   cacheMaxEntries: 512,
   cacheMaxBodyBytes: 2 * 1024 * 1024,
   cacheStaleIfError: true,
-});
+};
+
+const {
+  draft: routingForm,
+  dirty: routingDirty,
+  dirtyCount: routingDirtyCount,
+  commit: commitRouting,
+  reset: resetRoutingForm,
+  rebase: rebaseRouting,
+} = useDraft<RoutingSettings>(DEFAULT_ROUTING);
 
 watch(
   () => props.pool?.routing,
   (routing) => {
-    if (routing) Object.assign(routingForm, routing);
+    if (!routing) return;
+    // Never overwrite local edits when the pool refreshes (e.g. after a probe).
+    if (routingDirty.value) rebaseRouting(routing);
+    else commitRouting(routing);
   },
   { immediate: true },
 );
+
+watch(
+  [routingDirty, routingDirtyCount],
+  ([isDirty, count]) => emit("dirtyChange", isDirty, isDirty ? count : 0),
+  { immediate: true },
+);
+
+onBeforeUnmount(() => emit("dirtyChange", false, 0));
 
 const summary = computed(() => props.pool?.summary ?? null);
 const backends = computed(() => props.pool?.items ?? []);
@@ -197,9 +222,12 @@ async function loadCacheStats() {
 }
 
 async function saveRouting() {
+  if (savingRouting.value || !routingDirty.value) return;
   savingRouting.value = true;
   try {
-    await api.saveRouting({ ...routingForm });
+    const saved = await api.saveRouting({ ...routingForm });
+    commitRouting(saved);
+    routingSavedAt.value = formatClock(Date.now());
     emit("notify", "分配与缓存设置已保存并生效", "ok");
     emit("refresh");
     await loadCacheStats();
@@ -208,6 +236,12 @@ async function saveRouting() {
   } finally {
     savingRouting.value = false;
   }
+}
+
+function resetRouting() {
+  if (savingRouting.value || !routingDirty.value) return;
+  resetRoutingForm();
+  emit("notify", "已放弃未保存的分配与缓存修改", "ok");
 }
 
 async function purgeCache() {
@@ -221,12 +255,17 @@ async function purgeCache() {
 }
 
 async function toggleField(backend: BackendView, field: "enabled" | "drain") {
+  const key = `${field}:${backend.id}`;
+  if (togglingFields.has(key)) return;
+  togglingFields.add(key);
   try {
     await api.updateBackend(backend.id, { [field]: !backend[field] });
     emit("notify", `已更新节点「${backend.name}」`, "ok");
     emit("refresh");
   } catch (err) {
     emit("notify", `更新节点失败：${err instanceof Error ? err.message : "未知错误"}`, "err");
+  } finally {
+    togglingFields.delete(key);
   }
 }
 
@@ -437,6 +476,18 @@ onMounted(() => {
 
 <template>
   <div class="st-page">
+    <DraftSaveBar
+      v-if="routingDirty"
+      :dirty="routingDirty"
+      :dirty-count="routingDirtyCount"
+      :saving="savingRouting"
+      :saved-at="routingSavedAt"
+      hint="分配与缓存设置修改后，点击右侧按钮保存才会生效"
+      save-label="保存分配设置"
+      @save="saveRouting"
+      @reset="resetRouting"
+    />
+
     <div class="st-card st-toolbar-card">
       <div class="flex flex-wrap items-center justify-between gap-2">
         <p class="st-page-note">多个 subconverter 后端节点，按权重分配，出错自动切换</p>
@@ -513,7 +564,10 @@ onMounted(() => {
             <SlidersHorizontal class="h-4 w-4" />
           </div>
           <div>
-            <h3 class="font-display text-[0.95rem] font-semibold text-ink">分配与缓存设置</h3>
+            <div class="flex flex-wrap items-center gap-2">
+              <h3 class="font-display text-[0.95rem] font-semibold text-ink">分配与缓存设置</h3>
+              <span v-if="routingDirty" class="st-pill st-pill--warn">有未保存修改</span>
+            </div>
             <p class="mt-0.5 text-xs text-ink-3">
               {{ strategyShortLabel }} · 最多尝试 {{ routingForm.maxAttempts }} 次 · 缓存{{
                 routingForm.cacheEnabled ? "已开启（仅内存）" : "已关闭"
@@ -699,12 +753,6 @@ onMounted(() => {
           </div>
         </div>
 
-        <div class="flex justify-end">
-          <button type="submit" class="st-btn st-btn--primary" :disabled="savingRouting">
-            <Save class="h-4 w-4" />
-            {{ savingRouting ? "保存中..." : "保存设置" }}
-          </button>
-        </div>
       </form>
     </section>
 
@@ -781,6 +829,7 @@ onMounted(() => {
           <span class="flex items-center gap-2">
             <UiSwitch
               :model-value="b.enabled"
+              :disabled="togglingFields.has('enabled:' + b.id)"
               :label="b.enabled ? '停用节点' : '启用节点'"
               @update:model-value="toggleField(b, 'enabled')"
             />
@@ -789,7 +838,7 @@ onMounted(() => {
           <span class="flex items-center gap-2">
             <UiSwitch
               :model-value="b.drain"
-              :disabled="!b.enabled"
+              :disabled="!b.enabled || togglingFields.has('drain:' + b.id)"
               label="暂停接新请求"
               @update:model-value="toggleField(b, 'drain')"
             />

@@ -38,13 +38,36 @@ const emit = defineEmits<{
   notify: [msg: string, tone?: "ok" | "err"];
 }>();
 
-const filters = reactive({
+const EMPTY_FILTERS = {
   q: "",
   ip: "",
   subId: "",
   domain: "",
   target: "",
   action: "",
+};
+type LogFilterKey = keyof typeof EMPTY_FILTERS;
+
+// The form edits a draft; only appliedFilters drive fetching, live SSE matching and exports.
+const filters = reactive({ ...EMPTY_FILTERS });
+const appliedFilters = reactive({ ...EMPTY_FILTERS });
+
+function normalizedFilters(source: typeof filters): typeof EMPTY_FILTERS {
+  return {
+    q: source.q.trim(),
+    ip: source.ip.trim(),
+    subId: source.subId.trim(),
+    domain: source.domain.trim(),
+    target: source.target.trim(),
+    action: source.action,
+  };
+}
+
+const hasUnappliedFilters = computed(() => {
+  const draft = normalizedFilters(filters);
+  return (Object.keys(EMPTY_FILTERS) as LogFilterKey[]).some(
+    (key) => draft[key] !== appliedFilters[key],
+  );
 });
 
 const actionOptions = [
@@ -127,47 +150,53 @@ async function loadStorage() {
   }
 }
 
+let fetchSeq = 0;
+
 async function fetchLogs(targetPage = page.value) {
+  const seq = ++fetchSeq;
   loading.value = true;
   page.value = targetPage;
   try {
     const res = await api.logs({
-      q: filters.q,
-      ip: filters.ip,
-      subId: filters.subId,
-      domain: filters.domain,
-      target: filters.target,
-      action: filters.action,
+      ...appliedFilters,
       page: page.value,
       pageSize,
     });
+    if (seq !== fetchSeq) return;
     items.value = res.items;
     total.value = res.total;
   } catch (err) {
+    if (seq !== fetchSeq) return;
     emit("notify", `加载日志失败：${err instanceof Error ? err.message : "未知错误"}`, "err");
   } finally {
-    loading.value = false;
+    if (seq === fetchSeq) loading.value = false;
   }
 }
 
-function resetFilters() {
-  filters.q = "";
-  filters.ip = "";
-  filters.subId = "";
-  filters.domain = "";
-  filters.target = "";
-  filters.action = "";
-  fetchLogs(1);
+function applyFilters() {
+  Object.assign(appliedFilters, normalizedFilters(filters));
+  void fetchLogs(1);
 }
 
-function matchesCurrentFilter(log: RequestLogRecord): boolean {
-  if (filters.ip && !log.clientIp.includes(filters.ip.trim())) return false;
-  if (filters.subId && !log.subIds.some((id) => id.includes(filters.subId.trim()))) return false;
-  if (filters.domain && !log.subDomains.some((d) => d.includes(filters.domain.trim().toLowerCase()))) return false;
-  if (filters.target && log.target !== filters.target.trim().toLowerCase()) return false;
-  if (filters.action && log.action !== filters.action) return false;
-  if (filters.q) {
-    const q = filters.q.trim().toLowerCase();
+function resetFilters() {
+  Object.assign(filters, EMPTY_FILTERS);
+  Object.assign(appliedFilters, EMPTY_FILTERS);
+  void fetchLogs(1);
+}
+
+function matchesAppliedFilter(log: RequestLogRecord): boolean {
+  if (appliedFilters.ip && !log.clientIp.includes(appliedFilters.ip)) return false;
+  if (appliedFilters.subId && !log.subIds.some((id) => id.includes(appliedFilters.subId))) return false;
+  if (
+    appliedFilters.domain &&
+    !log.subDomains.some((d) => d.includes(appliedFilters.domain.toLowerCase()))
+  ) {
+    return false;
+  }
+  if (appliedFilters.target && log.target !== appliedFilters.target.toLowerCase()) return false;
+  if (appliedFilters.action && log.action !== appliedFilters.action) return false;
+  if (appliedFilters.q) {
+    const q = appliedFilters.q.toLowerCase();
     const hay = [
       log.clientIp,
       log.userAgent,
@@ -204,7 +233,7 @@ function connectSse() {
           storage.value.overLimitLogs = Math.max(0, storage.value.totalLogs - storage.value.maxRows);
         }
       }
-      if (page.value === 1 && matchesCurrentFilter(log)) {
+      if (page.value === 1 && matchesAppliedFilter(log)) {
         items.value = [log, ...items.value].slice(0, pageSize);
         total.value += 1;
       }
@@ -237,8 +266,9 @@ watch(
     filters.domain = preset.domain ?? "";
     filters.target = preset.target ?? "";
     filters.action = "";
+    Object.assign(appliedFilters, normalizedFilters(filters));
     emit("consumePreset");
-    fetchLogs(1);
+    void fetchLogs(1);
   },
   { immediate: true },
 );
@@ -273,17 +303,7 @@ async function confirmClearLogs() {
 }
 
 function downloadExport(format: "csv" | "json") {
-  const href = api.exportLogsUrl(
-    {
-      q: filters.q,
-      ip: filters.ip,
-      subId: filters.subId,
-      domain: filters.domain,
-      target: filters.target,
-      action: filters.action,
-    },
-    format,
-  );
+  const href = api.exportLogsUrl({ ...appliedFilters }, format);
   window.open(href, "_blank");
 }
 
@@ -303,7 +323,7 @@ onBeforeUnmount(() => {
 <template>
   <div class="st-page">
     <!-- Toolbar: filters + log actions -->
-    <form class="st-card st-toolbar-card" @submit.prevent="fetchLogs(1)">
+    <form class="st-card st-toolbar-card" @submit.prevent="applyFilters">
       <div class="flex flex-wrap items-center gap-2">
         <div class="flex w-full items-center gap-2 sm:contents">
           <div class="relative min-w-0 flex-1 sm:min-w-[200px]">
@@ -370,7 +390,18 @@ onBeforeUnmount(() => {
             <UiSelect v-model="filters.action" :options="actionOptions" />
           </div>
           <div class="flex shrink-0 items-center gap-1.5 sm:gap-2">
-            <button type="submit" class="st-btn st-btn--primary st-btn--sm px-3">筛选</button>
+            <button
+              type="submit"
+              class="st-btn st-btn--primary st-btn--sm px-3"
+              :title="hasUnappliedFilters ? '筛选条件已修改，点击筛选生效' : '应用筛选条件'"
+            >
+              <span
+                v-if="hasUnappliedFilters"
+                class="h-1.5 w-1.5 rounded-full bg-warn"
+                aria-hidden="true"
+              />
+              筛选
+            </button>
             <button type="button" class="st-btn st-btn--ghost st-btn--sm px-2.5" @click="resetFilters">
               重置
             </button>
