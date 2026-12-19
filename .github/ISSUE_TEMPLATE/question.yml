@@ -1,0 +1,27 @@
+name: 使用问题
+description: 询问部署、配置或功能使用方式
+title: "[Question] "
+labels:
+  - question
+body:
+  - type: markdown
+    attributes:
+      value: |
+        提问前请先阅读 [使用与配置指南](https://github.com/geekMus/subconverter-guard/blob/main/docs/GUIDE.md) 与 [开发指南](https://github.com/geekMus/subconverter-guard/blob/main/docs/development.md)。请勿粘贴密码、Token 或真实订阅数据。
+  - type: textarea
+    id: question
+    attributes:
+      label: 问题
+      description: 请说明你的目标、已尝试的配置和实际现象。
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: 版本
+      description: 管理后台、/version 或镜像标签显示的版本号。
+  - type: textarea
+    id: environment
+    attributes:
+      label: 运行环境
+      description: 例如部署方式、架构（arm64）、操作系统与上游 subconverter 版本。

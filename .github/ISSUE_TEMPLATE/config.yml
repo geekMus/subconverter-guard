@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: 使用与配置指南
+    url: https://github.com/geekMus/subconverter-guard/blob/main/docs/GUIDE.md
+    about: 部署、环境变量、管理后台与常见问题请先阅读指南。
+  - name: 安全问题私密报告
+    url: https://github.com/geekMus/subconverter-guard/security/advisories/new
+    about: 请勿在公开 Issue 中提交漏洞细节、密码或真实订阅数据。
