@@ -47,8 +47,8 @@
 
 - `/version` 不转发上游，由本服务直接生成并返回 `text/plain`（支持 `GET`/`HEAD`，`Cache-Control: no-store`）：
   - 版本号采用纯日期格式：发布为 `YYYY.MM.DD`（同一天再次发布自动递增 `.1`、`.2`…），开发构建为 `YYYY.MM.DD+dev`。镜像发布工作流按 `Asia/Shanghai` 当天日期自动计算版本，并通过构建参数 `APP_VERSION`、`APP_COMMIT`、`APP_BRANCH` 注入镜像；本地构建按 `APP_VERSION` 环境变量 → 仓库根目录 `VERSION` 文件 → 与当前提交精确匹配的日期 git tag（如 `v2026.12.19`）→ 当前日期 `+dev` 解析，提交号与分支优先取 `APP_COMMIT` / `APP_BRANCH`，其次取 git，缺失时为 `unknown`。
-  - 默认：`subgate v<版本号> backend`；
-  - 在后台「设置 → 公开 /version 标识」填写提供者名称（如 `mus`）后返回 `subgate v<版本号> backend provided by mus`，保存后立即生效。
+  - 默认：`subgate v<版本号>`；
+  - 在后台「设置 → 公开 /version 标识」填写提供者名称（如 `mus`）后返回 `subgate v<版本号> provided by mus`，保存后立即生效。
   - 环境变量 `VERSION_PROVIDER` 仅作为尚未保存后台设置时的初始默认值，数据库中的设置优先。
 - 所有公网响应仅带 `Access-Control-Allow-Origin: *` 及通用安全响应头（`X-Content-Type-Options: nosniff`、`X-Frame-Options: DENY`、`Referrer-Policy: no-referrer`、`Permissions-Policy` 与严格 CSP），不暴露版本、提交、构建时间或源码归属响应头；首页与 403/404 页面不包含构建元数据、控制台归属日志或内部错误信息。`OPTIONS` 预检返回相应允许方法（`/sub` 为 `GET,HEAD`，其余为 `GET`）与固定允许请求头 `Accept, Content-Type, Authorization`；未知路径的预检返回 404，非允许方法返回 405。
 - `/get`、`/getlocal`（原版非 API 模式接口）不对外暴露；`/readconf`、`/updateconf`、`/refreshrules`、`/flushcache` 仍返回 403。
