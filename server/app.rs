@@ -442,31 +442,6 @@ const PUBLIC_PAGE_TEMPLATE: &str = r##"<!doctype html>
     .mark svg { width: 20px; height: 20px; display: block; }
     .brand { font-size: 15px; font-weight: 700; letter-spacing: -.02em; color: var(--ink); transition: color .18s ease; white-space: nowrap; }
     .top-sp { flex: 1 1 auto; }
-    .repo {
-      flex: 0 1 auto;
-      min-width: 0;
-      display: inline-flex;
-      align-items: center;
-      gap: 7px;
-      height: 40px;
-      padding: 0 13px;
-      border-radius: 999px;
-      color: var(--ink-2);
-      background: var(--card);
-      text-decoration: none;
-      border: 1px solid var(--line);
-      box-shadow: var(--shadow-soft);
-      transition: color .18s ease, border-color .18s ease, transform .18s ease;
-    }
-    .repo svg { width: 16px; height: 16px; flex: 0 0 auto; display: block; fill: currentColor; }
-    .repo-address {
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-      font: 500 11.5px/1 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-      letter-spacing: -.01em;
-    }
-    .repo:hover { color: var(--accent); border-color: var(--line-strong); transform: translateY(-1px); }
     #theme {
       flex: 0 0 auto;
       display: inline-flex;
@@ -602,8 +577,6 @@ const PUBLIC_PAGE_TEMPLATE: &str = r##"<!doctype html>
       * { animation: none !important; transition: none !important; }
     }
     @media (max-width: 760px) {
-      .repo { width: 40px; padding: 0; justify-content: center; }
-      .repo-address { display: none; }
       .ambient .ring { right: -38vw; top: -16vh; }
     }
     @media (max-width: 620px) {
@@ -617,7 +590,6 @@ const PUBLIC_PAGE_TEMPLATE: &str = r##"<!doctype html>
       .shell { padding-left: 16px; padding-right: 16px; }
       .brand { font-size: 14px; }
       .top { gap: 8px; }
-      .repo { width: 38px; height: 38px; }
       #theme { height: 38px; padding: 0 11px; font-size: 12px; }
     }
   </style>
@@ -631,10 +603,6 @@ const PUBLIC_PAGE_TEMPLATE: &str = r##"<!doctype html>
       <span class="brand">Subconverter Guard</span>
     </a>
     <span class="top-sp"></span>
-    <a class="repo" href="https://github.com/geekMus/subconverter-guard" target="_blank" rel="noopener noreferrer" title="https://github.com/geekMus/subconverter-guard" aria-label="GitHub 仓库：https://github.com/geekMus/subconverter-guard">
-      <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.012 8.012 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg>
-      <span class="repo-address">github.com/geekMus/subconverter-guard</span>
-    </a>
     <button id="theme" type="button" aria-label="切换主题（跟随系统 / 亮色 / 暗色）" title="切换主题">
       <span class="ti ti-auto" aria-hidden="true"><svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="1.5" y="2.5" width="13" height="9" rx="1"/><path d="M5.5 13.5h5M8 11.5v2" stroke-linecap="round"/></svg></span>
       <span class="ti ti-light" aria-hidden="true"><svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="8" cy="8" r="3"/><path d="M8 1v1.5M8 13.5V15M1 8h1.5M13.5 8H15M2.9 2.9l1.1 1.1M12 12l1.1 1.1M13.1 2.9L12 4M4 12l-1.1 1.1" stroke-linecap="round"/></svg></span>
@@ -1232,8 +1200,8 @@ mod tests {
         assert!(info_page.headers().get("content-security-policy").is_some());
         let info_html = info_page.text().await.unwrap();
         assert!(info_html.contains("Subconverter Guard"));
-        assert!(info_html.contains("https://github.com/geekMus/subconverter-guard"));
-        assert!(info_html.contains("class=\"repo\""));
+        assert!(!info_html.contains("github.com/geekMus"));
+        assert!(!info_html.contains("class=\"repo\""));
         assert!(info_html.contains("id=\"theme\""));
         assert!(info_html.contains("id=\"entry-url\""));
         assert!(!info_html.contains("<h1"));
@@ -2317,7 +2285,8 @@ mod tests {
         let home = render_public_info_page();
         assert!(home.contains("Subconverter Guard"));
         assert!(home.contains("id=\"entry-url\""));
-        assert!(home.contains("class=\"repo\""));
+        assert!(!home.contains("class=\"repo\""));
+        assert!(!home.contains("github.com/geekMus"));
         assert!(!home.contains("app-version-info"));
         assert!(!home.contains("build-commit"));
         assert!(!home.contains(env!("GUARD_VERSION")));
