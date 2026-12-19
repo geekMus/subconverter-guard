@@ -144,7 +144,6 @@ docker logs subconverter-guard 2>&1 | grep "generated random admin password"
 - 发布版本由发布工作流按 `Asia/Shanghai` 当天日期自动生成（`YYYY.MM.DD`；同一天再次发布自动递增为 `YYYY.MM.DD.1`、`.2`…），无需手动维护版本号（`package.json` 不再声明 `version`）。
 - 仅在 `main` 分支发布：合并到 `main` 且改动涉及会进入镜像的构建输入（`server/**`、`src/**`、`Dockerfile`、`package.json`、`Cargo.toml`、`Cargo.lock`、`build.rs` 等）时自动触发；也可在 Actions 页面选择 `main` 手动运行 `.github/workflows/publish-image.yml`。
 - 发布前会读取 GHCR 版本标签（`tags/list`）中的最新日期版本：同一天已有发布时自动递增修订号，拒绝回退；仅存在旧格式标签（如 `main`、`latest`）时会自动迁移到当天版本。检查与测试全部通过后才发布版本标签与 `latest`，并通过构建参数 `APP_VERSION`、`APP_COMMIT`、`APP_BRANCH` 注入镜像内的 `/version`、提交号、分支与后台版本信息。
-- 每次发布成功后会清理 GHCR 中除本次版本以外的历史镜像版本，只保留最新活动版本（`latest` 与本次版本标签）。
 - 首次发布后，如 GHCR 包默认是私有的，请在 GitHub 仓库的 Packages 设置中将 `subconverter-guard` 可见性改为 Public；私有镜像需先 `docker login ghcr.io` 再拉取。
 - 发布流程与发布前检查详见 [`docs/operations.md`](docs/operations.md)。
 

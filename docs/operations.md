@@ -14,7 +14,6 @@
   3. 同一天已有版本时自动递增修订号；拒绝发布早于当前发布日的版本；仅有旧格式标签（如 `main`、`latest`）时自动迁移到当天版本；
   4. 运行 `bun run check` 与 `bun run test`，全部通过后才构建镜像。
 - 发布结果：推送镜像标签 `ghcr.io/geekmus/subconverter-guard:<version>` 与 `latest`，通过构建参数 `APP_VERSION`、`APP_COMMIT`、`APP_BRANCH` 注入镜像内的 `/version` 与后台版本信息，并写入 OCI labels 与 manifest annotations。
-- 旧版本清理：发布成功后会通过 GitHub Packages API 删除除本次版本外的全部历史镜像版本（包括旧日期标签与未标记版本），使 GHCR 只保留最新活动版本；依赖工作流的 `packages: write` 权限，清理失败会使发布任务失败并提示检查清理日志。
 
 ### 发布新版本
 
