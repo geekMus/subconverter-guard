@@ -343,10 +343,6 @@ pub struct AuthState {
     pub auth_required: bool,
     pub expires_at: Option<i64>,
     pub version: String,
-    pub build_commit: String,
-    pub build_branch: String,
-    pub build_time: String,
-    pub release: bool,
 }
 
 // ---------------------------------------------------------------------------

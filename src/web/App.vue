@@ -16,7 +16,7 @@ import {
 } from "lucide-vue-next";
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 import { api } from "./api";
-import { formatVersionLabel, installProjectAttribution } from "./project";
+import { formatVersionLabel } from "./project";
 import BackendsView from "./components/BackendsView.vue";
 import BlacklistView from "./components/BlacklistView.vue";
 import LoginView from "./components/LoginView.vue";
@@ -85,13 +85,9 @@ const currentNav = computed(
 
 const versionLabel = computed(() => formatVersionLabel(appVersion.value));
 
-type BuildMeta = { commit?: string; branch?: string; buildTime?: string; release?: boolean };
-function applyVersion(version: string | undefined, build?: BuildMeta) {
+function applyVersion(version: string | undefined) {
   const next = (version ?? "").trim();
   if (next) appVersion.value = next;
-  if (appVersion.value) {
-    installProjectAttribution(appVersion.value, build);
-  }
 }
 
 const backendPill = computed(() => {
@@ -277,12 +273,7 @@ async function checkAuth() {
     const state = await api.me();
     authenticated.value = state.authenticated;
     authRequired.value = state.authRequired;
-    applyVersion(state.version, {
-      commit: state.buildCommit,
-      branch: state.buildBranch,
-      buildTime: state.buildTime,
-      release: state.release,
-    });
+    applyVersion(state.version);
     if (state.authenticated) {
       await refreshOverview();
     }
@@ -295,12 +286,7 @@ async function checkAuth() {
 
 async function handleAuthenticated(state?: AuthState) {
   if (state) {
-    applyVersion(state.version, {
-      commit: state.buildCommit,
-      branch: state.buildBranch,
-      buildTime: state.buildTime,
-      release: state.release,
-    });
+    applyVersion(state.version);
   }
   authenticated.value = true;
   authRequired.value = true;

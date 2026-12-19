@@ -69,7 +69,7 @@ async function submit() {
       <div class="w-full max-w-sm">
         <div class="st-card p-6 shadow-st-3 sm:p-7">
           <h1 class="mb-5 font-display text-[1.15rem] font-semibold tracking-[-0.02em] text-ink">
-            登录管理后台
+            登录
           </h1>
           <form class="space-y-4" @submit.prevent="submit">
             <div>

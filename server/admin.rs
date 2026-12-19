@@ -77,6 +77,18 @@ fn cookie_token(headers: &HeaderMap) -> Option<String> {
     cookie_value(headers, SESSION_COOKIE)
 }
 
+/// Mark the session cookie Secure when the admin console is reached through a
+/// trusted HTTPS reverse proxy (X-Forwarded-Proto: https).
+fn secure_cookie_suffix(headers: &HeaderMap, state: &AppState) -> &'static str {
+    let https = state.config.trust_proxy
+        && headers
+            .get("x-forwarded-proto")
+            .and_then(|v| v.to_str().ok())
+            .map(|v| v.split(',').next().unwrap_or(v).trim().eq_ignore_ascii_case("https"))
+            .unwrap_or(false);
+    if https { "; Secure" } else { "" }
+}
+
 fn bearer_token(headers: &HeaderMap) -> Option<&str> {
     let raw = headers.get(header::AUTHORIZATION)?.to_str().ok()?;
     let token = raw
@@ -140,10 +152,6 @@ pub async fn me(State(state): State<AppState>, headers: HeaderMap) -> Response {
         auth_required: true,
         expires_at: auth.flatten(),
         version: env!("GUARD_VERSION").to_string(),
-        build_commit: env!("GUARD_BUILD_COMMIT").to_string(),
-        build_branch: env!("GUARD_BUILD_BRANCH").to_string(),
-        build_time: env!("GUARD_BUILD_TIME").to_string(),
-        release: env!("GUARD_VERSION_RELEASE") == "true",
     })
     .into_response();
     res.headers_mut()
@@ -184,18 +192,15 @@ pub async fn login(
     state.sessions.clear_login_failures(&ip);
     let (token, expires_at) = state.sessions.create_session(state.config.session_ttl_hours);
     let max_age = state.config.session_ttl_hours.saturating_mul(3600);
+    let secure = secure_cookie_suffix(&headers, &state);
     let cookie = format!(
-        "{SESSION_COOKIE}={token}; Path=/; HttpOnly; SameSite=Strict; Max-Age={max_age}"
+        "{SESSION_COOKIE}={token}; Path=/; HttpOnly; SameSite=Strict; Max-Age={max_age}{secure}"
     );
     let mut res = Json(AuthState {
         authenticated: true,
         auth_required: true,
         expires_at: Some(expires_at),
         version: env!("GUARD_VERSION").to_string(),
-        build_commit: env!("GUARD_BUILD_COMMIT").to_string(),
-        build_branch: env!("GUARD_BUILD_BRANCH").to_string(),
-        build_time: env!("GUARD_BUILD_TIME").to_string(),
-        release: env!("GUARD_VERSION_RELEASE") == "true",
     })
     .into_response();
     res.headers_mut()
@@ -214,8 +219,9 @@ pub async fn logout(State(state): State<AppState>, headers: HeaderMap) -> Respon
     let mut res = Json(json!({ "ok": true })).into_response();
     res.headers_mut()
         .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    let secure = secure_cookie_suffix(&headers, &state);
     if let Ok(value) = HeaderValue::from_str(&format!(
-        "{SESSION_COOKIE}=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0"
+        "{SESSION_COOKIE}=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0{secure}"
     )) {
         res.headers_mut().insert(header::SET_COOKIE, value);
     }
@@ -268,8 +274,9 @@ pub async fn change_password(
     state.sessions.invalidate_all();
     let (token, expires_at) = state.sessions.create_session(state.config.session_ttl_hours);
     let max_age = state.config.session_ttl_hours.saturating_mul(3600);
+    let secure = secure_cookie_suffix(&headers, &state);
     let cookie = format!(
-        "{SESSION_COOKIE}={token}; Path=/; HttpOnly; SameSite=Strict; Max-Age={max_age}"
+        "{SESSION_COOKIE}={token}; Path=/; HttpOnly; SameSite=Strict; Max-Age={max_age}{secure}"
     );
     let mut res = Json(json!({ "ok": true, "expiresAt": expires_at })).into_response();
     res.headers_mut()
@@ -312,17 +319,31 @@ pub async fn events(State(state): State<AppState>, headers: HeaderMap) -> Respon
         return r;
     }
     let rx = state.log_tx.subscribe();
+    let auth_cookie = cookie_token(&headers);
+    let auth_bearer = bearer_token(&headers).map(str::to_owned);
+    let auth_state = state.clone();
     // Send an initial comment so proxies (e.g. Vite dev proxy) flush SSE headers
     // immediately and the browser fires `open` without waiting for the first log.
     let stream = tokio_stream::once(Ok::<Event, Infallible>(
         Event::default().comment("connected"),
     ))
-    .chain(BroadcastStream::new(rx).filter_map(|msg| match msg {
-        Ok(log) => {
-            let data = serde_json::to_string(&log).ok()?;
-            Some(Ok::<Event, Infallible>(Event::default().event("log").data(data)))
+    .chain(BroadcastStream::new(rx).filter_map(move |msg| {
+        // Stop forwarding log data once the session is logged out / invalidated.
+        let still_authed = match (&auth_cookie, &auth_bearer) {
+            (Some(token), _) => auth_state.sessions.validate_session(token).is_some(),
+            (None, Some(token)) => auth_state.verify_admin_password(token),
+            _ => false,
+        };
+        if !still_authed {
+            return None;
         }
-        Err(_) => None,
+        match msg {
+            Ok(log) => {
+                let data = serde_json::to_string(&log).ok()?;
+                Some(Ok::<Event, Infallible>(Event::default().event("log").data(data)))
+            }
+            Err(_) => None,
+        }
     }));
     Sse::new(stream)
         .keep_alive(KeepAlive::new().interval(Duration::from_secs(15)).text("ping"))
@@ -433,10 +454,16 @@ pub async fn delete_logs(
 }
 
 fn csv_cell(val: &str) -> String {
-    if val.contains([',', '"', '\n', '\r']) {
-        format!("\"{}\"", val.replace('"', "\"\""))
+    // Prevent spreadsheet formula injection from logged client-controlled fields.
+    let guarded = if val.starts_with(['=', '+', '-', '@', '\t', '\r']) {
+        format!("'{val}")
     } else {
         val.to_string()
+    };
+    if guarded.contains([',', '"', '\n', '\r']) {
+        format!("\"{}\"", guarded.replace('"', "\"\""))
+    } else {
+        guarded
     }
 }
 

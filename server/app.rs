@@ -3,10 +3,10 @@ use std::sync::atomic::AtomicU64;
 use std::sync::{Arc, RwLock};
 use std::time::Duration;
 
-use axum::body::{to_bytes, Body};
+use axum::body::Body;
 use axum::extract::{ConnectInfo, State};
-use axum::http::{header, HeaderName, HeaderValue, Method, Request, StatusCode};
-use axum::middleware::map_response;
+use axum::http::{header, HeaderMap, HeaderName, HeaderValue, Method, Request, StatusCode};
+use axum::middleware::{Next, map_response};
 use axum::response::{IntoResponse, Redirect, Response};
 use axum::routing::{get, patch, post, put};
 use axum::Router;
@@ -218,15 +218,14 @@ pub async fn probe_all_backends(state: &AppState) {
 }
 
 async fn healthz() -> Response {
-    let mut info = build_version_info();
-    if let Some(obj) = info.as_object_mut() {
-        obj.insert("ok".to_string(), json!(true));
-    }
-    let body = format!(
-        "{}\n",
-        serde_json::to_string(&info).unwrap_or_else(|_| "{\"ok\":true}".into())
-    );
-    body_response(StatusCode::OK, "application/json; charset=utf-8", body, false, "no-store")
+    // Public/admin health probes only need a liveness signal; no build or host metadata.
+    body_response(
+        StatusCode::OK,
+        "application/json; charset=utf-8",
+        "{\"ok\":true}\n".into(),
+        false,
+        "no-store",
+    )
 }
 
 /// 302 redirect used in dev when DEV_FRONTEND_URL points at the Vite dev server.
@@ -278,19 +277,6 @@ fn render_public_version(provider: &str, prefix: &str, suffix: &str) -> String {
     }
 }
 
-/// Shared public project metadata, also exposed by /version.json, /humans.txt and response headers.
-const PUBLIC_DESCRIPTION: &str = "部署在 subconverter 前面的监控网关，提供请求日志、黑名单和多个后端节点管理。";
-const PUBLIC_REPOSITORY: &str = "https://github.com/geekMus/subconverter-guard";
-const PUBLIC_DOCS: &str = "https://github.com/geekMus/subconverter-guard/blob/main/docs/GUIDE.md";
-const PUBLIC_RELEASES: &str = "https://github.com/geekMus/subconverter-guard/releases";
-const PUBLIC_ISSUES: &str = "https://github.com/geekMus/subconverter-guard/issues";
-fn public_copyright() -> String {
-    let year = (chrono::Utc::now() + chrono::Duration::hours(8))
-        .format("%Y")
-        .to_string();
-    format!("Copyright (c) {year} geekMus")
-}
-
 /// Public homepage content: one quiet stage with the public entry and essential endpoints.
 const PUBLIC_HOME_BODY: &str = r##"<main class="stage">
   <section class="entry-panel anim">
@@ -311,46 +297,12 @@ const PUBLIC_PAGE_TEMPLATE: &str = r##"<!doctype html>
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <!--
-    subconverter-guard — Subconverter Guard
-    __COPYRIGHT__
-    源码仓库: https://github.com/geekMus/subconverter-guard
-  -->
   <meta name="color-scheme" content="light dark" />
   <meta name="robots" content="__ROBOTS__" />
-  <meta name="description" content="__DESCRIPTION__" />
-  <meta name="author" content="geekMus" />
-  <meta name="copyright" content="__COPYRIGHT__" />
-  <meta name="source" content="https://github.com/geekMus/subconverter-guard" />
-  <meta name="generator" content="subconverter-guard" />
-  <meta name="version" content="__VERSION__" />
-  <meta name="release" content="__RELEASE__" />
-  <meta name="build-commit" content="__COMMIT__" />
-  <meta name="build-branch" content="__BRANCH__" />
-  <meta name="build-time" content="__BUILD_TIME__" />
-  <meta name="page-type" content="__PAGE_TYPE__" />
-  <meta name="http-status" content="__STATUS__" />
   <meta name="theme-color" media="(prefers-color-scheme: light)" content="#f2f5fa" />
   <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#070d16" />
-  <link rel="author" href="/humans.txt" type="text/plain" />
-  <link rel="alternate" type="application/json" href="/version.json" title="版本信息 JSON" />
   <title>__PAGE_TITLE__</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230961e8'/%3E%3Cpath d='M16 5.5 25.5 9v6.5c0 5-3.4 8.8-9.5 10.8-6.1-2-9.5-5.8-9.5-10.8V9L16 5.5z' fill='none' stroke='%23fff' stroke-width='1.8' stroke-linejoin='round'/%3E%3Cpath d='M11.7 16.4h3.2l1.5-3.4 2.4 6.8 1.2-3.4h2.3' fill='none' stroke='%23fff' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E" />
-  <script type="application/ld+json">
-    {
-      "@context": "https://schema.org",
-      "@type": "SoftwareApplication",
-      "name": "subconverter-guard",
-      "alternateName": "Subconverter Guard",
-      "description": "__DESCRIPTION__",
-      "applicationCategory": "WebApplication",
-      "codeRepository": "https://github.com/geekMus/subconverter-guard",
-      "softwareVersion": "__VERSION__",
-      "copyrightHolder": { "@type": "Person", "name": "geekMus" },
-      "author": { "@type": "Person", "name": "geekMus" }
-    }
-  </script>
-  <script type="application/json" id="app-version-info">__VERSION_INFO_JSON__</script>
   <script>
     (function () {
       var root = document.documentElement;
@@ -623,12 +575,6 @@ const PUBLIC_PAGE_TEMPLATE: &str = r##"<!doctype html>
       letter-spacing: -.04em;
       font-weight: 720;
     }
-    .error-panel .lede {
-      margin: 0 0 24px;
-      color: var(--muted);
-      font-size: 15.5px;
-      line-height: 1.72;
-    }
     .back-btn {
       display: inline-flex;
       align-items: center;
@@ -676,7 +622,7 @@ const PUBLIC_PAGE_TEMPLATE: &str = r##"<!doctype html>
     }
   </style>
 </head>
-<body data-app="subconverter-guard" data-page="__PAGE_TYPE__" data-status="__STATUS__" data-source="https://github.com/geekMus/subconverter-guard" data-description="__DESCRIPTION__" data-copyright="__COPYRIGHT__" data-version="__VERSION__" data-commit="__COMMIT__" data-branch="__BRANCH__" data-build-time="__BUILD_TIME__" data-release="__RELEASE__">
+<body>
 <div class="shell">
   <div class="ambient" aria-hidden="true"><span class="halo halo-a"></span><span class="halo halo-b"></span><span class="ring"></span></div>
   <header class="top">
@@ -700,40 +646,6 @@ const PUBLIC_PAGE_TEMPLATE: &str = r##"<!doctype html>
 </div>
 <script>
   (function () {
-    var info = {};
-    try {
-      var infoNode = document.getElementById("app-version-info");
-      if (infoNode && infoNode.textContent) info = JSON.parse(infoNode.textContent);
-    } catch (e) {}
-    Object.defineProperty(window, "__SUBCONVERTER_GUARD_ATTRIBUTION__", {
-      value: Object.freeze(info),
-      writable: false,
-      configurable: false,
-      enumerable: false
-    });
-    var page = {
-      type: document.body.getAttribute("data-page") || "home",
-      status: Number(document.body.getAttribute("data-status") || "0")
-    };
-    Object.defineProperty(window, "__SUBCONVERTER_GUARD_PAGE__", {
-      value: Object.freeze(page),
-      writable: false,
-      configurable: false,
-      enumerable: false
-    });
-    var badge = "background:#0961e8;color:#fff;font-weight:600;padding:2px 6px;border-radius:4px";
-    var plain = "color:#6b7280";
-    var label = "color:#9ca3af";
-    var value = "color:#0961e8;text-decoration:underline";
-    var versionLabel = info.version && info.version.charAt(0) === "v" ? info.version : "v" + (info.version || "__VERSION__");
-    var commit = info.commit || "unknown";
-    var branch = info.branch || "unknown";
-    var release = info.release ? "release" : "development";
-    console.log("%cSubconverter Guard%c " + versionLabel + " (" + commit + ") · " + release + " · " + (info.copyright || "__COPYRIGHT__"), badge, plain);
-    console.log("%c说明%c " + (info.description || "") + " · 源码 " + (info.repository || ""), label, value);
-    console.log("%c链接%c 文档 " + (info.docs || "") + " · 更新 " + (info.releases || "") + " · 反馈 " + (info.issues || ""), label, value);
-    console.log("%c构建%c branch " + branch + " · " + (info.buildTime || "unknown") + " · 页面 " + page.type + " · HTTP " + page.status, label, plain);
-    console.log("%c版本接口%c /version · /version.json · /humans.txt · 控制台输入 __SUBCONVERTER_GUARD_ATTRIBUTION__ 查看结构化项目信息。", label, value);
     var root = document.documentElement;
     var btn = document.getElementById("theme");
     if (btn) {
@@ -816,14 +728,6 @@ const PUBLIC_PAGE_TEMPLATE: &str = r##"<!doctype html>
 </body>
 </html>"##;
 
-fn public_version_label(version: &str) -> String {
-    if version.starts_with('v') {
-        version.to_string()
-    } else {
-        format!("v{version}")
-    }
-}
-
 fn body_response(
     status: StatusCode,
     content_type: &'static str,
@@ -842,123 +746,30 @@ fn body_response(
         .unwrap()
 }
 
-fn build_version_info() -> serde_json::Value {
-    let version = env!("GUARD_VERSION");
-    json!({
-        "name": "subconverter-guard",
-        "title": "Subconverter Guard",
-        "versionScheme": "date",
-        "version": version,
-        "frontendVersion": version,
-        "release": env!("GUARD_VERSION_RELEASE") == "true",
-        "commit": env!("GUARD_BUILD_COMMIT"),
-        "branch": env!("GUARD_BUILD_BRANCH"),
-        "buildTime": env!("GUARD_BUILD_TIME"),
-        "description": PUBLIC_DESCRIPTION,
-        "author": "geekMus",
-        "copyright": public_copyright(),
-        "repository": PUBLIC_REPOSITORY,
-        "docs": PUBLIC_DOCS,
-        "releases": PUBLIC_RELEASES,
-        "issues": PUBLIC_ISSUES
-    })
-}
-
-fn render_public_version_json() -> String {
-    format!(
-        "{}\n",
-        serde_json::to_string_pretty(&build_version_info()).unwrap_or_else(|_| "{}".into())
-    )
-}
-
-fn render_public_humans_txt() -> String {
-    format!(
-        "/* TEAM */\n  维护者: geekMus\n  仓库: {}\n\n/* SITE */\n  名称: Subconverter Guard\n  版本: {}\n  提交: {}\n  分支: {}\n  构建时间: {}\n  版权: {}\n  说明: {}\n  文档: {}\n  更新记录: {}\n  问题反馈: {}\n",
-        PUBLIC_REPOSITORY,
-        env!("GUARD_VERSION"),
-        env!("GUARD_BUILD_COMMIT"),
-        env!("GUARD_BUILD_BRANCH"),
-        env!("GUARD_BUILD_TIME"),
-        public_copyright(),
-        PUBLIC_DESCRIPTION,
-        PUBLIC_DOCS,
-        PUBLIC_RELEASES,
-        PUBLIC_ISSUES,
-    )
-}
-
-fn render_public_page(
-    page_type: &str,
-    status: u16,
-    robots: &str,
-    title: &str,
-    body: &str,
-) -> String {
-    let version = env!("GUARD_VERSION");
-    let version_label = public_version_label(version);
-    let info_json = serde_json::to_string(&build_version_info())
-        .unwrap_or_else(|_| "{}".into())
-        .replace("</", "<\\/");
-    let release = if env!("GUARD_VERSION_RELEASE") == "true" {
-        "true"
-    } else {
-        "false"
-    };
-    let status_text = status.to_string();
-    let copyright = public_copyright();
+fn render_public_page(robots: &str, title: &str, body: &str) -> String {
     PUBLIC_PAGE_TEMPLATE
         .replace("__ROBOTS__", robots)
-        .replace("__COPYRIGHT__", &copyright)
         .replace("__PAGE_TITLE__", title)
-        .replace("__PAGE_TYPE__", page_type)
-        .replace("__STATUS__", &status_text)
-        .replace("__DESCRIPTION__", PUBLIC_DESCRIPTION)
-        .replace("__VERSION_INFO_JSON__", &info_json)
-        .replace("__VERSION_LABEL__", &version_label)
-        .replace("__VERSION__", version)
-        .replace("__COMMIT__", env!("GUARD_BUILD_COMMIT"))
-        .replace("__BRANCH__", env!("GUARD_BUILD_BRANCH"))
-        .replace("__BUILD_TIME__", env!("GUARD_BUILD_TIME"))
-        .replace("__RELEASE__", release)
         .replace("__PAGE_BODY__", body)
 }
 
 fn render_public_info_page() -> String {
-    render_public_page(
-        "home",
-        200,
-        "index,follow",
-        "Subconverter Guard · 订阅转换网关",
-        PUBLIC_HOME_BODY,
-    )
+    render_public_page("index,follow", "Subconverter Guard", PUBLIC_HOME_BODY)
 }
 
 fn render_public_error_page(status: StatusCode) -> String {
-    let (heading, text) = match status {
-        StatusCode::FORBIDDEN => (
-            "该操作不对外开放",
-            "该操作仅在受信的管理环境提供，公网入口不开放。返回首页可使用公开转换入口。",
-        ),
-        StatusCode::NOT_FOUND => (
-            "这里没有页面",
-            "请求的地址不存在，或只在内部管理端口提供。返回首页可使用公开转换入口。",
-        ),
-        _ => (
-            "请求无法完成",
-            "当前请求无法处理，请返回首页重试。",
-        ),
+    let (heading, _) = match status {
+        StatusCode::FORBIDDEN => ("禁止访问", "Forbidden"),
+        StatusCode::NOT_FOUND => ("页面不存在", "Not Found"),
+        StatusCode::METHOD_NOT_ALLOWED => ("请求不受支持", "Method Not Allowed"),
+        _ => ("请求失败", "Request Failed"),
     };
     let code = status.as_u16();
     let body = format!(
-        r##"<main class="stage"><section class="error-panel anim"><div class="err-code">{code}</div><h1>{heading}</h1><p class="lede">{text}</p><a class="back-btn" href="/">返回首页</a></section></main>"##
+        r##"<main class="stage"><section class="error-panel anim"><div class="err-code">{code}</div><h1>{heading}</h1><a class="back-btn" href="/">返回首页</a></section></main>"##
     );
-    let page_type = match status {
-        StatusCode::FORBIDDEN => "forbidden",
-        StatusCode::NOT_FOUND => "not-found",
-        _ => "error",
-    };
     let title = format!("{code} · Subconverter Guard");
-    render_public_page(page_type, code, "noindex,follow", &title, &body)
+    render_public_page("noindex,nofollow", &title, &body)
 }
 
 fn wants_html(req: &Request<Body>) -> bool {
@@ -987,6 +798,7 @@ fn public_error_response(req: &Request<Body>, status: StatusCode) -> Response {
     let text = match status {
         StatusCode::FORBIDDEN => "Forbidden",
         StatusCode::NOT_FOUND => "Not Found",
+        StatusCode::METHOD_NOT_ALLOWED => "Method Not Allowed",
         _ => "Request Failed",
     };
     body_response(
@@ -1008,27 +820,56 @@ fn public_allowed_methods(path: &str) -> Option<&'static str> {
     }
 }
 
-/// Original subconverter sends `Access-Control-Allow-Origin: *` on every response.
-/// Every public response also carries the gateway version, commit and source attribution.
+const CSP_PUBLIC: &str = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; frame-ancestors 'none'; form-action 'none'";
+const CSP_ADMIN: &str = "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'";
+
+fn apply_security_headers(headers: &mut HeaderMap, admin: bool) {
+    headers
+        .entry(HeaderName::from_static("x-content-type-options"))
+        .or_insert(HeaderValue::from_static("nosniff"));
+    headers
+        .entry(HeaderName::from_static("x-frame-options"))
+        .or_insert(HeaderValue::from_static("DENY"));
+    headers
+        .entry(HeaderName::from_static("referrer-policy"))
+        .or_insert(HeaderValue::from_static("no-referrer"));
+    headers
+        .entry(HeaderName::from_static("permissions-policy"))
+        .or_insert(HeaderValue::from_static("camera=(), microphone=(), geolocation=()"));
+    headers
+        .entry(HeaderName::from_static("cross-origin-opener-policy"))
+        .or_insert(HeaderValue::from_static("same-origin"));
+    headers
+        .entry(header::CONTENT_SECURITY_POLICY)
+        .or_insert(HeaderValue::from_static(if admin { CSP_ADMIN } else { CSP_PUBLIC }));
+    if admin {
+        headers
+            .entry(HeaderName::from_static("x-robots-tag"))
+            .or_insert(HeaderValue::from_static("noindex, nofollow, noarchive"));
+    }
+}
+
+/// Original subconverter sends `Access-Control-Allow-Origin: *` on public responses.
+/// No build metadata or custom headers are exposed.
 async fn public_cors_headers(mut res: Response) -> Response {
     let headers = res.headers_mut();
     headers
         .entry(header::ACCESS_CONTROL_ALLOW_ORIGIN)
         .or_insert(HeaderValue::from_static("*"));
-    headers
-        .entry(HeaderName::from_static("x-subconverter-guard-version"))
-        .or_insert(HeaderValue::from_static(env!("GUARD_VERSION")));
-    headers
-        .entry(HeaderName::from_static("x-subconverter-guard-commit"))
-        .or_insert(HeaderValue::from_static(env!("GUARD_BUILD_COMMIT")));
-    headers
-        .entry(HeaderName::from_static("x-subconverter-guard-source"))
-        .or_insert(HeaderValue::from_static(PUBLIC_REPOSITORY));
-    headers
-        .entry(header::ACCESS_CONTROL_EXPOSE_HEADERS)
-        .or_insert(HeaderValue::from_static(
-            "X-Subconverter-Guard-Version, X-Subconverter-Guard-Commit, X-Subconverter-Guard-Source",
-        ));
+    apply_security_headers(headers, false);
+    res
+}
+
+async fn admin_security_headers(req: Request<Body>, next: Next) -> Response {
+    let is_api = req.uri().path().starts_with("/api/");
+    let mut res = next.run(req).await;
+    let headers = res.headers_mut();
+    apply_security_headers(headers, true);
+    if is_api {
+        headers
+            .entry(header::CACHE_CONTROL)
+            .or_insert(HeaderValue::from_static("no-store"));
+    }
     res
 }
 
@@ -1060,32 +901,6 @@ async fn public_fallback_handler(
         );
     }
 
-    if path == "/version.json" {
-        if req.method() != Method::GET && req.method() != Method::HEAD {
-            return public_error_response(&req, StatusCode::NOT_FOUND);
-        }
-        return body_response(
-            StatusCode::OK,
-            "application/json; charset=utf-8",
-            render_public_version_json(),
-            req.method() == Method::HEAD,
-            "no-store",
-        );
-    }
-
-    if path == "/humans.txt" {
-        if req.method() != Method::GET && req.method() != Method::HEAD {
-            return public_error_response(&req, StatusCode::NOT_FOUND);
-        }
-        return body_response(
-            StatusCode::OK,
-            "text/plain; charset=utf-8",
-            render_public_humans_txt(),
-            req.method() == Method::HEAD,
-            "no-cache",
-        );
-    }
-
     if path == "/version" {
         if req.method() != Method::GET && req.method() != Method::HEAD {
             return public_error_response(&req, StatusCode::NOT_FOUND);
@@ -1109,11 +924,6 @@ async fn public_fallback_handler(
         let Some(methods) = public_allowed_methods(&path) else {
             return public_error_response(&req, StatusCode::NOT_FOUND);
         };
-        let allow_headers = req
-            .headers()
-            .get(header::ACCESS_CONTROL_REQUEST_HEADERS)
-            .and_then(|v| v.to_str().ok())
-            .unwrap_or("Content-Type,Authorization");
         let mut res = Response::builder()
             .status(StatusCode::OK)
             .body(Body::empty())
@@ -1122,15 +932,32 @@ async fn public_fallback_handler(
             header::ACCESS_CONTROL_ALLOW_METHODS,
             HeaderValue::from_static(methods),
         );
-        if let Ok(value) = HeaderValue::from_str(allow_headers) {
-            res.headers_mut()
-                .insert(header::ACCESS_CONTROL_ALLOW_HEADERS, value);
-        }
+        res.headers_mut().insert(
+            header::ACCESS_CONTROL_ALLOW_HEADERS,
+            HeaderValue::from_static("Accept, Content-Type, Authorization"),
+        );
+        res.headers_mut().insert(
+            header::ACCESS_CONTROL_MAX_AGE,
+            HeaderValue::from_static("600"),
+        );
         return res;
     }
 
     if is_guarded_path(&path) {
         let method = req.method().clone();
+        let allowed = public_allowed_methods(&path).unwrap_or("");
+        let method_allowed = match method {
+            Method::GET => allowed.contains("GET"),
+            Method::HEAD => allowed.contains("HEAD"),
+            _ => false,
+        };
+        if !method_allowed {
+            let mut res = public_error_response(&req, StatusCode::METHOD_NOT_ALLOWED);
+            if let Ok(value) = HeaderValue::from_str(allowed) {
+                res.headers_mut().insert(header::ALLOW, value);
+            }
+            return res;
+        }
         let headers = req.headers().clone();
         let client_ip = resolve_client_ip(
             &headers,
@@ -1138,12 +965,17 @@ async fn public_fallback_handler(
             state.config.trust_proxy,
             &state.config.trusted_proxies,
         );
-        let body_bytes = to_bytes(req.into_body(), 10 * 1024 * 1024)
-            .await
-            .map(|b| b.to_vec())
-            .unwrap_or_default();
-        return handle_guarded_proxy(&state, method, &path, &query_raw, &headers, body_bytes, client_ip)
-            .await;
+        // Guarded public endpoints are read-only (GET/HEAD); never buffer client bodies.
+        return handle_guarded_proxy(
+            &state,
+            method,
+            &path,
+            &query_raw,
+            &headers,
+            Vec::new(),
+            client_ip,
+        )
+        .await;
     }
 
     public_error_response(&req, StatusCode::NOT_FOUND)
@@ -1153,19 +985,6 @@ async fn public_fallback_handler(
 async fn admin_fallback_handler(State(state): State<AppState>, req: Request<Body>) -> Response {
     let path = req.uri().path().to_string();
     let query_raw = req.uri().query().unwrap_or("").to_string();
-
-    if path == "/admin/humans.txt" || path == "/humans.txt" {
-        if req.method() != Method::GET && req.method() != Method::HEAD {
-            return not_found();
-        }
-        return body_response(
-            StatusCode::OK,
-            "text/plain; charset=utf-8",
-            render_public_humans_txt(),
-            req.method() == Method::HEAD,
-            "no-cache",
-        );
-    }
 
     if path == "/admin" {
         if let Some(dev) = state.config.dev_frontend_url.as_deref() {
@@ -1275,6 +1094,7 @@ pub fn build_admin_router(state: AppState) -> Router {
         )
         .route("/api/admin/alerts/test", post(admin::test_alert_handler))
         .fallback(admin_fallback_handler)
+        .layer(axum::middleware::from_fn(admin_security_headers))
         .with_state(state)
 }
 
@@ -1400,43 +1220,36 @@ mod tests {
             "text/html; charset=utf-8"
         );
         assert_eq!(
-            info_page.headers().get("x-subconverter-guard-version").unwrap(),
-            env!("GUARD_VERSION")
+            info_page.headers().get(header::ACCESS_CONTROL_ALLOW_ORIGIN).unwrap(),
+            "*"
         );
-        assert_eq!(
-            info_page.headers().get("x-subconverter-guard-commit").unwrap(),
-            env!("GUARD_BUILD_COMMIT")
-        );
-        assert_eq!(
-            info_page.headers().get("x-subconverter-guard-source").unwrap(),
-            "https://github.com/geekMus/subconverter-guard"
-        );
-        assert_eq!(
-            info_page
-                .headers()
-                .get(header::ACCESS_CONTROL_EXPOSE_HEADERS)
-                .unwrap(),
-            "X-Subconverter-Guard-Version, X-Subconverter-Guard-Commit, X-Subconverter-Guard-Source"
-        );
+        assert!(info_page.headers().get("x-subconverter-guard-version").is_none());
+        assert!(info_page.headers().get("x-subconverter-guard-commit").is_none());
+        assert!(info_page.headers().get("x-subconverter-guard-source").is_none());
+        assert!(info_page.headers().get(header::ACCESS_CONTROL_EXPOSE_HEADERS).is_none());
+        assert_eq!(info_page.headers().get("x-content-type-options").unwrap(), "nosniff");
+        assert_eq!(info_page.headers().get("x-frame-options").unwrap(), "DENY");
+        assert!(info_page.headers().get("content-security-policy").is_some());
         let info_html = info_page.text().await.unwrap();
         assert!(info_html.contains("Subconverter Guard"));
-        assert!(info_html.contains(&public_copyright()));
         assert!(info_html.contains("https://github.com/geekMus/subconverter-guard"));
-        assert!(info_html.contains(env!("GUARD_VERSION")));
         assert!(info_html.contains("class=\"repo\""));
         assert!(info_html.contains("id=\"theme\""));
         assert!(info_html.contains("id=\"entry-url\""));
         assert!(!info_html.contains("<h1"));
         assert!(!info_html.contains("class=\"foot"));
         assert!(!info_html.contains("class=\"quick"));
-        assert!(info_html.contains("id=\"app-version-info\""));
-        assert!(info_html.contains("name=\"build-commit\""));
-        assert!(info_html.contains("name=\"build-time\""));
-        assert!(info_html.contains("name=\"build-branch\""));
-        assert!(info_html.contains("data-page=\"home\""));
-        assert!(info_html.contains("id=\"entry-url\""));
-        assert!(info_html.contains("__SUBCONVERTER_GUARD_ATTRIBUTION__"));
-        assert!(info_html.contains("__SUBCONVERTER_GUARD_PAGE__"));
+        assert!(!info_html.contains("app-version-info"));
+        assert!(!info_html.contains("build-commit"));
+        assert!(!info_html.contains("build-time"));
+        assert!(!info_html.contains("build-branch"));
+        assert!(!info_html.contains("data-page="));
+        assert!(!info_html.contains("__SUBCONVERTER_GUARD"));
+        assert!(!info_html.contains(env!("GUARD_VERSION")));
+        assert!(!info_html.contains(env!("GUARD_BUILD_COMMIT")));
+        assert!(!info_html.contains("humans.txt"));
+        assert!(!info_html.contains("version.json"));
+        assert!(!info_html.contains("console.log"));
         assert!(!info_html.contains("__VERSION__"));
         assert!(!info_html.contains("__PAGE_BODY__"));
         assert!(!info_html.contains("__BRANCH__"));
@@ -1453,11 +1266,12 @@ mod tests {
             "text/html; charset=utf-8"
         );
         let not_found_html = browser_404.text().await.unwrap();
-        assert!(not_found_html.contains("data-page=\"not-found\""));
-        assert!(not_found_html.contains("name=\"http-status\" content=\"404\""));
-        assert!(not_found_html.contains(&public_copyright()));
-        assert!(not_found_html.contains("id=\"app-version-info\""));
-        assert!(not_found_html.contains("__SUBCONVERTER_GUARD_ATTRIBUTION__"));
+        assert!(not_found_html.contains("404 · Subconverter Guard"));
+        assert!(not_found_html.contains("页面不存在"));
+        assert!(not_found_html.contains("noindex,nofollow"));
+        assert!(!not_found_html.contains("app-version-info"));
+        assert!(!not_found_html.contains("__SUBCONVERTER_GUARD"));
+        assert!(!not_found_html.contains("内部管理端口"));
         assert!(!not_found_html.contains("/api/admin"));
         let browser_403 = client
             .get(format!("{public_base}/readconf"))
@@ -1471,9 +1285,9 @@ mod tests {
             "text/html; charset=utf-8"
         );
         let forbidden_html = browser_403.text().await.unwrap();
-        assert!(forbidden_html.contains("data-page=\"forbidden\""));
-        assert!(forbidden_html.contains("name=\"http-status\" content=\"403\""));
-        assert!(forbidden_html.contains(&public_copyright()));
+        assert!(forbidden_html.contains("403 · Subconverter Guard"));
+        assert!(forbidden_html.contains("禁止访问"));
+        assert!(!forbidden_html.contains("app-version-info"));
         let plain_404 = client
             .get(format!("{public_base}/missing-page"))
             .send()
@@ -1497,29 +1311,21 @@ mod tests {
             "text/html; charset=utf-8"
         );
         assert_eq!(head_page.text().await.unwrap(), "");
-        let version_json = client
-            .get(format!("{public_base}/version.json"))
+        for removed in ["/version.json", "/humans.txt"] {
+            let res = client
+                .get(format!("{public_base}{removed}"))
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(res.status(), StatusCode::NOT_FOUND, "{removed} must not be exposed");
+        }
+        let method_not_allowed = client
+            .post(format!("{public_base}/sub?target=clash&url=https%3A%2F%2Fexample.com"))
             .send()
             .await
             .unwrap();
-        assert_eq!(version_json.status(), 200);
-        assert_eq!(
-            version_json.headers().get(header::CONTENT_TYPE).unwrap(),
-            "application/json; charset=utf-8"
-        );
-        let version_json: serde_json::Value = version_json.json().await.unwrap();
-        assert_eq!(version_json["version"], env!("GUARD_VERSION"));
-        assert_eq!(version_json["commit"], env!("GUARD_BUILD_COMMIT"));
-        assert_eq!(version_json["copyright"], json!(public_copyright()));
-        let humans = client
-            .get(format!("{public_base}/humans.txt"))
-            .send()
-            .await
-            .unwrap();
-        assert_eq!(humans.status(), 200);
-        let humans_text = humans.text().await.unwrap();
-        assert!(humans_text.contains(&public_copyright()));
-        assert!(humans_text.contains("https://github.com/geekMus/subconverter-guard"));
+        assert_eq!(method_not_allowed.status(), StatusCode::METHOD_NOT_ALLOWED);
+        assert_eq!(method_not_allowed.headers().get(header::ALLOW).unwrap(), "GET,HEAD");
 
         // 2b. Public listener mirrors vanilla subconverter endpoints such as /version and CORS preflight.
         let version = client.get(format!("{public_base}/version")).send().await.unwrap();
@@ -1637,8 +1443,20 @@ mod tests {
         assert_eq!(me_authed["authRequired"], true);
         assert!(me_authed["expiresAt"].is_i64());
         assert_eq!(me_authed["version"], env!("GUARD_VERSION"));
-        assert_eq!(me_authed["buildCommit"], env!("GUARD_BUILD_COMMIT"));
-        assert!(me_authed["buildTime"].as_str().unwrap().ends_with('Z'));
+        assert!(me_authed.get("buildCommit").is_none());
+        assert!(me_authed.get("buildBranch").is_none());
+        assert!(me_authed.get("buildTime").is_none());
+        assert!(me_authed.get("release").is_none());
+        assert!(me_authed.get("version").is_some());
+        // Admin API responses must not be cached by browsers/proxies.
+        let me_headers = client
+            .get(format!("{admin_base}/api/admin/me"))
+            .header(header::COOKIE, &cookie_pair)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(me_headers.headers().get(header::CACHE_CONTROL).unwrap(), "no-store");
+        assert_eq!(me_headers.headers().get("x-content-type-options").unwrap(), "nosniff");
 
         // Runtime settings can change /version branding without restart.
         let mut settings_json: serde_json::Value = client
@@ -2237,23 +2055,16 @@ mod tests {
             .unwrap();
         assert_eq!(health_res.status(), StatusCode::OK);
         let health_json: serde_json::Value = health_res.json().await.unwrap();
-        assert_eq!(health_json["ok"], true);
-        assert_eq!(health_json["name"], "subconverter-guard");
-        assert_eq!(health_json["version"], env!("GUARD_VERSION"));
-        assert_eq!(health_json["commit"], env!("GUARD_BUILD_COMMIT"));
-        assert_eq!(health_json["branch"], env!("GUARD_BUILD_BRANCH"));
-        assert_eq!(health_json["copyright"], json!(public_copyright()));
-        assert_eq!(
-            health_json["repository"],
-            "https://github.com/geekMus/subconverter-guard"
-        );
+        assert_eq!(health_json, json!({ "ok": true }));
         let public_info = client
             .get(format!("{public_base}/"))
             .send()
             .await
             .unwrap();
         assert_eq!(public_info.status(), StatusCode::OK);
-        assert!(public_info.text().await.unwrap().contains(&public_copyright()));
+        let public_html = public_info.text().await.unwrap();
+        assert!(public_html.contains("Subconverter Guard"));
+        assert!(!public_html.contains(env!("GUARD_VERSION")));
         for path in [
             "/admin",
             "/admin/",
@@ -2504,19 +2315,22 @@ mod tests {
             format!("mus :: subconverter v{v} backend | v{v}\n")
         );
         let home = render_public_info_page();
-        assert!(home.contains("data-page=\"home\""));
+        assert!(home.contains("Subconverter Guard"));
         assert!(home.contains("id=\"entry-url\""));
-        assert!(home.contains("name=\"build-branch\""));
-        assert!(home.contains("__SUBCONVERTER_GUARD_PAGE__"));
-        assert!(home.contains(&public_copyright()));
+        assert!(home.contains("class=\"repo\""));
+        assert!(!home.contains("app-version-info"));
+        assert!(!home.contains("build-commit"));
+        assert!(!home.contains(env!("GUARD_VERSION")));
+        assert!(!home.contains("humans.txt"));
+        assert!(!home.contains("version.json"));
         assert!(!home.contains("__PAGE_BODY__"));
-        assert!(!home.contains("__BRANCH__"));
         let not_found_page = render_public_error_page(StatusCode::NOT_FOUND);
         assert!(not_found_page.contains("404 · Subconverter Guard"));
-        assert!(not_found_page.contains("data-page=\"not-found\""));
-        assert!(not_found_page.contains("noindex,follow"));
+        assert!(not_found_page.contains("页面不存在"));
+        assert!(not_found_page.contains("noindex,nofollow"));
+        assert!(!not_found_page.contains("内部管理端口"));
         let forbidden_page = render_public_error_page(StatusCode::FORBIDDEN);
-        assert!(forbidden_page.contains("data-page=\"forbidden\""));
+        assert!(forbidden_page.contains("禁止访问"));
         // Version follows <YYYY.MM.DD>[.N][+dev].
         assert!(!v.contains('-'), "version must be date-only");
         let date = v.trim_end_matches("+dev");
