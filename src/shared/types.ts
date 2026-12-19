@@ -35,6 +35,7 @@ export interface RequestLogRecord {
   matchedRuleValue: string | null;
   errorMessage: string | null;
   userinfo: SubscriptionUserInfo | null;
+  responseKind: "subscription" | "other" | null;
   backendId: number | null;
   backendName: string | null;
   attemptCount: number;

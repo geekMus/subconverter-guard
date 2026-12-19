@@ -394,4 +394,36 @@ mod tests {
         assert!(guard.evaluate("1.1.1.1", "ua", &b, &s).allowed);
         assert_eq!(guard.evaluate("3.3.3.3", "ua", &b, &s).action, RequestAction::Ratelimit);
     }
+
+    #[test]
+    fn blocks_auto_detected_path_token_subscription_id() {
+        let db = Arc::new(GuardDatabase::open(":memory:").unwrap());
+        db.upsert_blacklist(
+            &BlacklistInput {
+                rule_type: BlacklistType::SubId,
+                pattern: "f400c54473c8beec7f01289f70307269".into(),
+                reason: None,
+                enabled: Some(true),
+                expires_in_minutes: None,
+                expires_at: None,
+            },
+            "manual",
+        )
+        .unwrap();
+        let guard = GuardEngine::new(db);
+        let s = settings();
+        let parsed = parse_subscription_request(
+            "/sub",
+            "target=clash&url=https%3A%2F%2Fcdn.heiying.xyz%2Fheiying%2Ff400c54473c8beec7f01289f70307269",
+            &s.sub_id_params,
+            "",
+        );
+        assert_eq!(parsed.sub_ids, vec!["f400c54473c8beec7f01289f70307269"]);
+        let decision = guard.evaluate("8.8.8.8", "clash-verge", &parsed, &s);
+        assert_eq!(decision.action, RequestAction::Block);
+        assert_eq!(
+            decision.matched_rule.as_ref().map(|rule| rule.rule_type),
+            Some(BlacklistType::SubId)
+        );
+    }
 }
