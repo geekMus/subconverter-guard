@@ -6,14 +6,14 @@
 - 默认标签：`latest`
 - 架构：仅 `linux/arm64`
 - 版本来源：由发布工作流自动计算，格式 `YYYY.MM.DD` 或同日修订 `YYYY.MM.DD.N`（例如 `2026.12.19`、`2026.12.19.1`），无需手动维护版本号（`package.json` 不再声明 `version`）。
-- 自动发布：合并到 `main` 且改动涉及会进入镜像的构建输入（`server/**`、`src/**`、`public/**`、`index.html`、`package.json`、`bun.lock`、`Cargo.toml`、`Cargo.lock`、`build.rs`、`Dockerfile`、`vite.config.ts`、`tsconfig*.json` 与发布工作流自身）时触发；也可在 GitHub Actions 页面选择 `main` 手动运行 `publish-image.yml`（非 `main` 引用不会执行任何 job）。
+- 自动发布：合并到 `main` 且改动涉及会进入镜像的构建输入（`server/**`、`src/**`、`index.html`、`package.json`、`bun.lock`、`Cargo.toml`、`Cargo.lock`、`build.rs`、`Dockerfile`、`vite.config.ts`、`tsconfig*.json` 与发布工作流自身）时触发；也可在 GitHub Actions 页面选择 `main` 手动运行 `publish-image.yml`（非 `main` 引用不会执行任何 job）。
 - 发布时区：`Asia/Shanghai`。以当天日期作为基础版本；同一天已有发布时自动递增修订号（`.1`、`.2`…）。
 - 发布前检查：
   1. 计算 `Asia/Shanghai` 当天日期版本；
   2. 通过 GHCR 版本标签列表（`tags/list`）读取最新日期版本；
   3. 同一天已有版本时自动递增修订号；拒绝发布早于当前发布日的版本；仅有旧格式标签（如 `main`、`latest`）时自动迁移到当天版本；
   4. 运行 `bun run check` 与 `bun run test`，全部通过后才构建镜像。
-- 发布结果：推送镜像标签 `ghcr.io/geekmus/subconverter-guard:<version>` 与 `latest`，通过构建参数 `APP_VERSION`、`APP_COMMIT`、`APP_BRANCH` 注入镜像内的 `/version`、提交号、分支、后台与 `/version.json`，并写入 OCI labels 与 manifest annotations。
+- 发布结果：推送镜像标签 `ghcr.io/geekmus/subconverter-guard:<version>` 与 `latest`，通过构建参数 `APP_VERSION`、`APP_COMMIT`、`APP_BRANCH` 注入镜像内的 `/version` 与后台版本信息，并写入 OCI labels 与 manifest annotations。
 
 ### 发布新版本
 

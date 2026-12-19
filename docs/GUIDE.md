@@ -6,7 +6,7 @@
 
 subconverter-guard 是 [tindy2013/subconverter](https://github.com/tindy2013/subconverter) 的前置网关，在同一进程内提供两个相互独立的监听面：
 
-- **公网转换入口（`HOST:PORT`，默认 `0.0.0.0:27100`）**：提供原版 subconverter 的公开接口（`/sub`、`/convert` 等）与 `/healthz`、`/version.json`、`/humans.txt`，响应带 `Access-Control-Allow-Origin: *` 并支持 `OPTIONS` 预检；`/version` 由本服务直接生成（不访问上游）并支持提供者前后缀配置；负责识别真实客户端 IP、订阅信息、黑名单、请求频率限制和请求日志。公网根路径 `/` 提供最简公开入口页（顶部 header 只含图标与项目名、GitHub 仓库地址和主题切换；中间只展示公开转换入口与复制按钮；不显示标题、说明文案、底部链接与底部信息，不含任何管理入口）；管理页面、管理 API、指标以及原版非 API 模式的 `/get`、`/getlocal` 在此端口一律不提供。
+- **公网转换入口（`HOST:PORT`，默认 `0.0.0.0:27100`）**：仅提供原版 subconverter 的公开只读接口（`/sub`、`/convert` 等，仅允许 `GET`/`HEAD`）与 `/healthz`，响应带 `Access-Control-Allow-Origin: *` 并支持 `OPTIONS` 预检；`/version` 由本服务直接生成（不访问上游）并支持提供者前后缀配置；负责识别真实客户端 IP、订阅信息、黑名单、请求频率限制和请求日志。公网根路径 `/` 提供最简公开入口页（顶部 header 只含图标与项目名、GitHub 仓库地址和主题切换；中间只展示公开转换入口与复制按钮；不显示标题、说明文案、底部链接与底部信息，不含任何管理入口），403/404 使用极简错误页；`/healthz` 仅返回 `{"ok":true}`，不暴露构建信息、内部地址或错误细节；管理页面、管理 API、指标以及原版非 API 模式的 `/get`、`/getlocal`、`/version.json`、`/humans.txt` 在此端口一律不提供。
 - **内部管理后台（`ADMIN_HOST:ADMIN_PORT`，默认 `127.0.0.1:27101`）**：提供内嵌 Vue 3 管理后台（`/admin/`）、全部 `/api/admin/*`、Prometheus `/metrics` 与 `/healthz`。管理面通过管理员密码登录保护（登录页只需输入密码，管理员账号固定）；未配置 `ADMIN_PASSWORD` 时启动会生成随机初始密码并输出到日志，登录后可在后台「设置 → 管理密码」修改并持久化到数据库；默认仅监听本机回环。
 - 两个监听共享同一进程、SQLite 数据库、后端池、缓存、限流状态与告警配置；可管理多个 subconverter 后端节点，按设置分配请求、出错自动切换、恢复后自动重新启用，并提供告警通知、操作记录和备份。
 
@@ -50,7 +50,7 @@ subconverter-guard 是 [tindy2013/subconverter](https://github.com/tindy2013/sub
   - 默认：`subconverter v<版本号> backend`；
   - 在后台「设置 → 公开 /version 标识」填写提供者名称（如 `mus`）后返回 `subconverter v<版本号> backend provided by mus`，保存后立即生效；也可填写自定义前缀/后缀模板（支持 `{version}`、`{provider}` 占位符，填写后覆盖默认的 `provided by` 追加）。
   - 环境变量 `VERSION_PROVIDER` / `VERSION_PREFIX` / `VERSION_SUFFIX` 仅作为尚未保存后台设置时的初始默认值，数据库中的设置优先。
-- 所有公网响应带 `Access-Control-Allow-Origin: *`，并附加 `X-Subconverter-Guard-Version`、`X-Subconverter-Guard-Commit`、`X-Subconverter-Guard-Source` 响应头与对应 `Access-Control-Expose-Headers`；首页、403/404 页面、`/healthz` 与 `/version.json` 同步展示版本、构建与源码归属信息。`OPTIONS` 预检返回相应允许方法（`/sub` 为 `GET,HEAD`，其余为 `GET`）/允许请求头；未知路径的预检返回 404。
+- 所有公网响应仅带 `Access-Control-Allow-Origin: *` 及通用安全响应头（`X-Content-Type-Options: nosniff`、`X-Frame-Options: DENY`、`Referrer-Policy: no-referrer`、`Permissions-Policy` 与严格 CSP），不暴露版本、提交、构建时间或源码归属响应头；首页与 403/404 页面不包含构建元数据、控制台归属日志或内部错误信息。`OPTIONS` 预检返回相应允许方法（`/sub` 为 `GET,HEAD`，其余为 `GET`）与固定允许请求头 `Accept, Content-Type, Authorization`；未知路径的预检返回 404，非允许方法返回 405。
 - `/get`、`/getlocal`（原版非 API 模式接口）不对外暴露；`/readconf`、`/updateconf`、`/refreshrules`、`/flushcache` 仍返回 403。
 
 ### 两个端口的行为
@@ -59,9 +59,8 @@ subconverter-guard 是 [tindy2013/subconverter](https://github.com/tindy2013/sub
 |---|---|---|
 | 原版公开接口（`/sub`、`/convert` 等与预检） | 正常守卫并转发；`OPTIONS` 返回 CORS 预检 | 404 |
 | `/version` | 200，本服务本地生成（不访问上游） | 404 |
-| `/version.json` | 200，结构化版本信息（版本、提交、分支、构建时间、版权与仓库） | 404 |
-| `/humans.txt` | 200，项目与版权 credits | 404（后台对应 `/admin/humans.txt`） |
-| `/healthz` | 200，JSON（`ok` 及服务名称、版本、提交、分支、构建时间、版权与仓库） | 200（同左） |
+| `/healthz` | 200，JSON `{"ok":true}` | 200（同左） |
+| `/version.json`、`/humans.txt` | 404（已移除） | 404 |
 | `/admin`、`/admin/*` | 404 | 内嵌控制台静态资源；开发模式重定向到 Vite |
 | `/api/admin/*` | 404 | 登录后管理 API（`/api/admin/login`、`/api/admin/me`、`/api/admin/logout` 公开） |
 | `/metrics` | 404 | 登录后 Prometheus 指标 |
@@ -263,7 +262,7 @@ Vite 开发代理约定：`/api` 与 `/metrics` 代理到管理端口 `127.0.0.1
 - **订阅**：按订阅 ID 汇总请求次数、流量使用进度、到期时间（7 天内到期/已过期提醒）、关联域名；支持搜索与拉黑。
 - **后端**：节点汇总、分配与缓存设置、节点卡片（状态、请求/失败/接手/延迟、12 小时迷你柱状图、权重、超时、版本、最近检测时间、错误信息、启用与“暂停接新请求”开关、测试连接/重新加载配置/刷新规则/清除缓存/编辑/删除）、添加/编辑节点弹窗、转换测试台。
 - **设置**：频率限制、频繁触发后自动封禁、按订阅 ID 限制频率、订阅 ID 识别规则、公开 `/version` 标识（提供者名称与可选前后缀，带实时预览）、日志保留与自动/立即备份、告警测试、管理密码修改、配置导入导出、后端节点信息、操作记录。
-- **版本、项目信息与版权**：侧栏版本胶囊、登录页和 `/api/admin/me` 使用构建时注入的日期版本与构建元数据（提交号、分支、构建时间、是否发布版）。登录页底部保留 GitHub 仓库、使用文档、更新记录和问题反馈入口；公网 `27100` 的 `/` 最简公开入口页只保留 header 与转换入口。公网首页、403/404 说明页与管理后台都会在 meta、`#app-version-info` JSON 与浏览器控制台输出完整版本信息（提交号、分支、构建时间、发布标记、仓库、文档与版权），并透出 `window.__SUBCONVERTER_GUARD_ATTRIBUTION__`（公网页面另含 `window.__SUBCONVERTER_GUARD_PAGE__`）；版权年份按运行时的当前年份动态生成，不写死年份。公网提供 `/version.json` 与 `/humans.txt` 及 `X-Subconverter-Guard-*` 响应头，后台提供 `/admin/humans.txt`。
+- **版本与版权展示**：登录页与侧栏仅显示构建时注入的日期版本号，`/api/admin/me` 仅返回版本号（不返回提交号、分支或构建时间）；登录页底部保留 GitHub、文档、更新与反馈入口。公网 `27100` 的 `/` 只保留 header 与转换入口，公网错误页只保留状态码、简短标题与返回首页按钮；公网页面不输出构建元数据、控制台归属日志或版本/归属响应头，版权年份仅在登录页按运行时当前年份动态生成。
 
 后台所有页面采用同一套响应式布局：桌面显示左侧边栏；宽度小于 `<1024px` 时侧栏隐藏，改为顶栏汉堡菜单展开下拉导航，顶栏滚动时显示半透明毛玻璃底板。
 
@@ -285,7 +284,7 @@ Vite 开发代理约定：`/api` 与 `/metrics` 代理到管理端口 `127.0.0.1
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
-| `GET` | `/api/admin/me` | 当前登录状态与构建版本号（`authenticated`、`authRequired`、`expiresAt`、`version`） |
+| `GET` | `/api/admin/me` | 当前登录状态与版本号（`authenticated`、`authRequired`、`expiresAt`、`version`） |
 | `POST` | `/api/admin/login` | 密码登录（body `{"password":"..."}`），成功后写入 HttpOnly 会话 Cookie |
 | `POST` | `/api/admin/logout` | 退出登录并清除服务端会话与 Cookie |
 | `PUT` | `/api/admin/password` | 修改管理员密码（需要登录，body `currentPassword` / `newPassword`；成功后其他登录会话失效并刷新当前 Cookie） |
