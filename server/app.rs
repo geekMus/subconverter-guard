@@ -11,7 +11,6 @@ use axum::response::{IntoResponse, Redirect, Response};
 use axum::routing::{get, patch, post, put};
 use axum::Router;
 use reqwest::Client;
-use serde_json::json;
 use tokio::sync::broadcast;
 
 use crate::admin;
@@ -295,7 +294,7 @@ const PUBLIC_HOME_BODY: &str = r##"<main class="stage home">
         <ol class="steps">
           <li>复制上方入口地址，在后面追加 <code class="k">?target=clash&amp;url=...</code>。</li>
           <li><code class="k">target</code> 填输出格式，<code class="k">url</code> 填你的订阅地址。</li>
-          <li>把整个订阅地址做 URL 编码后填到 <code class="k">url</code> 后面；多个地址用 <code class="k">|</code> 分隔。</li>
+          <li>把整个订阅地址做 URL 编码后作为 <code class="k">url</code> 的值；多个地址用 <code class="k">|</code> 分隔。</li>
         </ol>
         <div class="example">
           <div class="example-head">
@@ -427,7 +426,7 @@ const PUBLIC_PAGE_TEMPLATE: &str = r##"<!doctype html>
       display: flex;
       flex-direction: column;
       min-height: 100svh;
-      max-width: 1120px;
+      max-width: 940px;
       margin: 0 auto;
       padding: 0 clamp(16px, 4vw, 40px) 32px;
     }
@@ -607,8 +606,9 @@ const PUBLIC_PAGE_TEMPLATE: &str = r##"<!doctype html>
         return (t === "light" || t === "dark") ? t : "auto";
       }
       btn.addEventListener("click", function () {
-        var next = { auto: "light", light: "dark", dark: "auto" }[cur()];
-        root.setAttribute("data-theme", next);
+        // 与后台主题偏好保持一致：localStorage 使用 system / light / dark。
+        var next = { auto: "light", light: "dark", dark: "system" }[cur()];
+        root.setAttribute("data-theme", next === "system" ? "auto" : next);
         try { localStorage.setItem(K, next); } catch (e) {}
       });
     }
@@ -1076,6 +1076,7 @@ mod tests {
     use super::*;
     use crate::models::{BlacklistEntry, DashboardStats, PaginatedResponse};
     use axum::routing::get as axum_get;
+    use serde_json::json;
     use tokio::net::TcpListener;
 
     async fn spawn_dual(state: AppState) -> (String, String) {

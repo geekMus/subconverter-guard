@@ -126,6 +126,7 @@ function applyVersion(version: string | undefined) {
 const backendPill = computed(() => {
   if (!pool.value) return { label: "检测中", dotClass: "bg-ink-3" };
   const { healthy, enabled } = pool.value.summary;
+  if (enabled === 0) return { label: "后端未启用", dotClass: "bg-ink-3" };
   if (healthy > 0) return { label: `${healthy}/${enabled} 在线`, dotClass: "bg-ok st-dot--pulse" };
   return { label: "后端离线", dotClass: "bg-danger" };
 });
@@ -152,11 +153,20 @@ function confirmLeave() {
   action();
 }
 
+function refreshOnEnter(key: TabKey) {
+  if (key === "overview" || key === "backends") void refreshOverview();
+  else if (key === "convert") void refreshPool(false);
+}
+
 function selectTab(key: TabKey) {
   drawerOpen.value = false;
-  if (key === activeTab.value) return;
+  if (key === activeTab.value) {
+    refreshOnEnter(key);
+    return;
+  }
   requestLeave(() => {
     activeTab.value = key;
+    refreshOnEnter(key);
   });
 }
 
@@ -168,6 +178,14 @@ function handleBeforeUnload(event: BeforeUnloadEvent) {
 
 function handleDocumentKeydown(event: KeyboardEvent) {
   if (event.key === "Escape") drawerOpen.value = false;
+}
+
+async function refreshPool(showError = true) {
+  try {
+    pool.value = await api.backends();
+  } catch (err) {
+    if (showError) notify(`加载后端状态失败：${err instanceof Error ? err.message : "未知错误"}`, "err");
+  }
 }
 
 async function refreshOverview() {
@@ -229,6 +247,16 @@ function handleAuthExpired() {
   authRequired.value = true;
   stats.value = null;
   pool.value = null;
+  drawerOpen.value = false;
+  pendingLeave.value = null;
+  banModal.value.open = false;
+  activeTab.value = "overview";
+  dirtyByTab.overview = false;
+  dirtyByTab.backends = false;
+  dirtyByTab.settings = false;
+  dirtyCountByTab.overview = 0;
+  dirtyCountByTab.backends = 0;
+  dirtyCountByTab.settings = 0;
 }
 
 function openQuickBan(payload: { type: BlacklistType; pattern: string; reason: string }) {
@@ -256,8 +284,10 @@ async function submitBan(payload: BlacklistInput) {
 }
 
 function jumpToLogs(filter: { ip?: string; domain?: string; subId?: string; target?: string }) {
-  logPreset.value = filter;
-  selectTab("logs");
+  requestLeave(() => {
+    logPreset.value = filter;
+    activeTab.value = "logs";
+  });
 }
 
 function handleConfigImported() {
@@ -340,7 +370,7 @@ onBeforeUnmount(() => {
             <span class="st-dot" :class="backendPill.dotClass" />
             <span class="st-topbar-status-text">{{ backendPill.label }}</span>
           </button>
-          <ThemeToggle variant="icon" />
+          <ThemeToggle />
           <button
             v-if="authRequired"
             type="button"
@@ -398,6 +428,7 @@ onBeforeUnmount(() => {
             v-else-if="activeTab === 'backends'"
             key="backends"
             :pool="pool"
+            :loading="loadingOverview"
             @refresh="refreshOverview"
             @notify="notify"
             @dirty-change="(dirty, count) => handleDirtyChange('backends', dirty, count)"

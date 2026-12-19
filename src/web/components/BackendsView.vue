@@ -24,7 +24,7 @@ import {
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 import { api } from "../api";
 import { useDraft } from "../composables/useDraft";
-import { formatFullTime, formatTime } from "../format";
+import { formatLatencyMs, formatTime } from "../format";
 import ConfirmDialog from "./ui/ConfirmDialog.vue";
 import DraftSaveBar from "./ui/DraftSaveBar.vue";
 import EmptyState from "./ui/EmptyState.vue";
@@ -35,6 +35,7 @@ import UiSwitch from "./ui/UiSwitch.vue";
 
 const props = defineProps<{
   pool: BackendListResponse | null;
+  loading?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -161,9 +162,28 @@ function hourlySlots(b: BackendView): BackendHourBucket[] {
 }
 
 function formatLatency(b: BackendView): string {
-  const value = b.ewmaLatencyMs ?? b.probeLatencyMs;
-  if (value == null) return "—";
-  return value === 0 ? "<1 ms" : `${value} ms`;
+  return formatLatencyMs(b.ewmaLatencyMs ?? b.probeLatencyMs);
+}
+
+function inRange(value: unknown, min: number, max: number): boolean {
+  return typeof value === "number" && Number.isInteger(value) && value >= min && value <= max;
+}
+
+function routingProblem(): string | null {
+  const f = routingForm;
+  if (!inRange(f.maxAttempts, 1, 5)) return "最多尝试次数需为 1–5 的整数";
+  if (!inRange(f.attemptTimeoutMs, 500, 120000)) return "单次请求超时需为 500–120000 毫秒";
+  if (!inRange(f.totalTimeoutMs, 500, 300000)) return "总等待上限需为 500–300000 毫秒";
+  if (f.totalTimeoutMs < f.attemptTimeoutMs) return "总等待上限不能小于单次请求超时";
+  if (!inRange(f.probeIntervalSec, 5, 3600)) return "自动检测间隔需为 5–3600 秒";
+  if (!inRange(f.failureThreshold, 1, 100)) return "连续失败阈值需为 1–100 的整数";
+  if (!inRange(f.cooldownSec, 1, 3600)) return "暂停恢复等待需为 1–3600 秒";
+  if (!inRange(f.canaryPercent, 0, 100)) return "试用比例需为 0–100 的整数";
+  if (f.canaryPercent > 0 && f.canaryBackendId == null) return "试用比例大于 0 时请选择试用节点";
+  if (!inRange(f.cacheTtlSec, 1, 86400)) return "缓存有效期需为 1–86400 秒";
+  if (!inRange(f.cacheMaxEntries, 1, 10000)) return "最多缓存条数需为 1–10000 的整数";
+  if (!inRange(f.cacheMaxBodyBytes, 1024, 67108864)) return "单条结果最大体积需为 1024–67108864 字节";
+  return null;
 }
 
 async function loadCacheStats() {
@@ -176,6 +196,11 @@ async function loadCacheStats() {
 
 async function saveRouting() {
   if (savingRouting.value || !routingDirty.value) return;
+  const problem = routingProblem();
+  if (problem) {
+    emit("notify", problem, "err");
+    return;
+  }
   savingRouting.value = true;
   try {
     const saved = await api.saveRouting({ ...routingForm });
@@ -350,13 +375,15 @@ async function submitModal() {
   modal.submitting = true;
   modal.error = "";
   try {
+    const weight = Math.min(100, Math.max(1, Math.round(Number(modal.weight) || 1)));
+    const timeoutMs = Math.min(120000, Math.max(0, Math.round(Number(modal.timeoutMs) || 0)));
     const payload: BackendUpsert = {
       name: modal.name.trim(),
       url: modal.url.trim(),
-      weight: Number(modal.weight) || 1,
+      weight,
       enabled: modal.enabled,
       drain: modal.drain,
-      timeoutMs: Number(modal.timeoutMs) || 0,
+      timeoutMs,
       tags: modal.tags.trim(),
     };
     if (modal.mode === "create") {
@@ -451,6 +478,10 @@ onMounted(() => {
       </div>
       </section>
       <div class="st-backends-actions">
+        <UiButton :disabled="loading" @click="emit('refresh')" variant="quiet" size="sm">
+          <RefreshCw class="h-3.5 w-3.5" :class="{ 'animate-spin': loading }" />
+          刷新
+        </UiButton>
         <UiButton :disabled="actionKey !== null" @click="runAllAction('readconf', '重新加载配置')" variant="quiet" size="sm">
           <RefreshCw class="h-3.5 w-3.5" :class="{ 'animate-spin': actionKey === 'all:readconf' }" />
           全部重新加载

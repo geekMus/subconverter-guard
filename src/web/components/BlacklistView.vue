@@ -45,6 +45,10 @@ const filteredRules = computed(() =>
   filterType.value === "all" ? rules.value : rules.value.filter((r) => r.type === filterType.value),
 );
 
+const emptyTitle = computed(() =>
+  filterType.value === "all" ? "暂无黑名单规则" : "当前分类暂无规则",
+);
+
 const filterTabOptions = computed(() =>
   FILTER_TABS.map((tab) => ({
     value: tab.key,
@@ -204,7 +208,15 @@ onMounted(() => {
 
             <tr v-if="!loading && filteredRules.length === 0">
               <td colspan="6" class="!p-0">
-                <EmptyState :icon="ShieldBan" title="当前分类暂无规则" />
+                <EmptyState
+                  :icon="ShieldBan"
+                  :title="emptyTitle"
+                  :description="
+                    filterType === 'all'
+                      ? '可在日志、概览或订阅页快速拉黑，也可点击右上角添加规则'
+                      : '切换到其他分类，或点击右上角添加规则'
+                  "
+                />
               </td>
             </tr>
           </tbody>

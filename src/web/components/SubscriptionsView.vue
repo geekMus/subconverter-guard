@@ -16,6 +16,8 @@ const emit = defineEmits<{
 const items = ref<SubscriptionInsight[]>([]);
 const loading = ref(false);
 const query = ref("");
+const SUBSCRIPTION_LIMIT = 500;
+const DAY_MS = 86_400_000;
 const hours = ref(24 * 30);
 const HOURS_OPTIONS = [
   { value: "24", label: "近 24 小时" },
@@ -60,18 +62,33 @@ const summary = computed(() => {
       else if (ms <= 7 * 86_400_000) expiringSoon += 1;
     }
   }
-  return { total: items.value.length, expiringSoon, expired, requests, withTraffic };
+  return {
+    total: items.value.length,
+    expiringSoon,
+    expired,
+    requests,
+    withTraffic,
+    limited: items.value.length >= SUBSCRIPTION_LIMIT,
+  };
 });
 
 function expiryMeta(expire: number | null): { label: string; className: string } {
   if (!expire || expire <= 0) return { label: "未知", className: "" };
   const diff = expire * 1000 - Date.now();
   if (diff <= 0) return { label: "已过期", className: "st-pill--danger" };
-  const days = Math.floor(diff / 86_400_000);
-  if (days < 1) return { label: "不足 1 天", className: "st-pill--warn" };
-  if (days < 7) return { label: `${days} 天后到期`, className: "st-pill--warn" };
+  if (diff < DAY_MS) return { label: "不足 1 天", className: "st-pill--warn" };
+  if (diff <= 7 * DAY_MS) {
+    return { label: `${Math.ceil(diff / DAY_MS)} 天后到期`, className: "st-pill--warn" };
+  }
   return { label: new Date(expire * 1000).toLocaleDateString("zh-CN"), className: "st-pill--ok" };
 }
+
+const emptyTitle = computed(() => (query.value.trim() ? "没有匹配的订阅" : "暂无订阅数据"));
+const emptyDesc = computed(() =>
+  query.value.trim()
+    ? "换个订阅 ID 或域名关键词试试"
+    : "只有后端确认是订阅配置的请求才会出现在这里",
+);
 
 function trafficInfo(item: SubscriptionInsight) {
   const has = item.total != null && item.total > 0;
@@ -87,7 +104,7 @@ async function load() {
   const seq = ++loadSeq;
   loading.value = true;
   try {
-    const result = await api.subscriptions(hours.value, 100);
+    const result = await api.subscriptions(hours.value, SUBSCRIPTION_LIMIT);
     if (seq === loadSeq) items.value = result;
   } catch (err) {
     if (seq === loadSeq) {
@@ -114,7 +131,13 @@ onMounted(() => {
         <div class="st-stat-cell">
           <p class="st-stat-label">订阅总数</p>
           <p class="st-stat-value">{{ summary.total }}</p>
-          <p class="st-stat-meta">{{ hoursLabel }}内已确认的订阅 ID</p>
+          <p class="st-stat-meta">
+            {{
+              summary.limited
+                ? `${hoursLabel}内最近 ${SUBSCRIPTION_LIMIT} 个已确认订阅`
+                : `${hoursLabel}内已确认的订阅 ID`
+            }}
+          </p>
         </div>
         <div class="st-stat-cell">
           <p class="st-stat-label">到期提醒</p>
@@ -187,7 +210,7 @@ onMounted(() => {
 
             <tr v-for="item in filtered" v-else :key="item.subId" class="st-table__row">
               <td class="min-w-0">
-                <div class="flex items-center justify-between gap-2">
+                <div class="st-sub-id-row flex items-center justify-between gap-2">
                   <div class="mono min-w-0 max-w-[96px] truncate font-medium text-ink sm:max-w-[260px]" :title="item.subId">
                     {{ item.subId }}
                   </div>
@@ -214,7 +237,7 @@ onMounted(() => {
               <td class="mono hidden whitespace-nowrap text-ink md:table-cell">
                 {{ item.requests }}
               </td>
-              <td class="min-w-[100px] sm:min-w-[150px]">
+              <td class="st-sub-traffic min-w-[100px] sm:min-w-[150px]">
                 <template v-if="trafficInfo(item)">
                   <div class="mono text-[10px] whitespace-nowrap text-ink-3">
                     {{ formatBytes(trafficInfo(item)!.used) }} / {{ formatBytes(trafficInfo(item)!.total) }}
@@ -261,7 +284,7 @@ onMounted(() => {
 
             <tr v-if="!loading && filtered.length === 0">
               <td colspan="6" class="!p-0">
-                <EmptyState :icon="Gauge" title="暂无订阅数据" />
+                <EmptyState :icon="Gauge" :title="emptyTitle" :description="emptyDesc" />
               </td>
             </tr>
           </tbody>

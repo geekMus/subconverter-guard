@@ -4,7 +4,7 @@ import { Database, RefreshCw, Tag, Zap } from "lucide-vue-next";
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { api } from "../api";
 import { useDraft } from "../composables/useDraft";
-import { formatBytes, formatTime } from "../format";
+import { formatBytes, formatInterval, formatTime } from "../format";
 import DraftSaveBar from "./ui/DraftSaveBar.vue";
 import UiSwitch from "./ui/UiSwitch.vue";
 import UiButton from "./ui/UiButton.vue";
@@ -63,12 +63,6 @@ watch(
 
 onBeforeUnmount(() => emit("dirtyChange", false, 0));
 
-function formatInterval(sec: number): string {
-  if (sec >= 3600 && sec % 3600 === 0) return `${sec / 3600} 小时`;
-  if (sec >= 60) return `${Math.round(sec / 60)} 分钟`;
-  return `${sec} 秒`;
-}
-
 async function loadLogStorage() {
   try {
     logStorage.value = await api.logStorage();
@@ -93,8 +87,30 @@ async function loadSettings() {
   }
 }
 
+function inRange(value: unknown, min: number, max: number): boolean {
+  return typeof value === "number" && Number.isInteger(value) && value >= min && value <= max;
+}
+
+function settingsProblem(): string | null {
+  const f = form;
+  if (!inRange(f.rateLimitWindowSec, 1, 3600)) return "IP 频率限制统计时间段需为 1–3600 秒";
+  if (!inRange(f.rateLimitMax, 1, 100000)) return "单 IP 最大请求数需为 1–100000 的整数";
+  if (!inRange(f.autoBanThreshold, 5, 100000)) return "自动封禁触发次数需为 5–100000 的整数";
+  if (!inRange(f.autoBanDurationMin, 1, 31536000)) return "自动封禁时长需为 1–31536000 分钟";
+  if (!inRange(f.subIdRateLimitWindowSec, 1, 3600)) return "订阅 ID 限流统计时间段需为 1–3600 秒";
+  if (!inRange(f.subIdRateLimitMax, 1, 100000)) return "单订阅 ID 最大请求数需为 1–100000 的整数";
+  if (!inRange(f.logRetentionDays, 1, 3650)) return "日志最长保留天数需为 1–3650 的整数";
+  if (!inRange(f.logMaxRows, 1000, 10000000)) return "日志最大保留条数需为 1000–10000000 的整数";
+  return null;
+}
+
 async function save() {
   if (saving.value || !settingsDirty.value) return;
+  const problem = settingsProblem();
+  if (problem) {
+    emit("notify", problem, "err");
+    return;
+  }
   saving.value = true;
   try {
     const saved = await api.saveSettings({ ...form });

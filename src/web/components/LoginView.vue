@@ -52,7 +52,7 @@ async function submit() {
           <BrandMark size="sm" />
           <span class="st-login-mobile-name">Subgate</span>
         </div>
-        <ThemeToggle variant="icon" />
+        <ThemeToggle />
       </header>
 
       <main class="st-login-main">
@@ -85,7 +85,7 @@ async function submit() {
               </div>
             </div>
 
-            <UiCheckbox v-model="remember" label="记住密码（30 天免登录）" />
+            <UiCheckbox v-model="remember" label="保持登录（30 天免登录）" />
 
             <p v-if="error" class="st-login-error" role="alert">
               <AlertCircle class="h-4 w-4 shrink-0" />
@@ -119,6 +119,13 @@ async function submit() {
   padding: clamp(32px, 5vw, 64px);
   background: linear-gradient(155deg, #0f9b8e 0%, #0b837a 44%, #064b4a 100%);
   color: #ffffff;
+}
+
+.dark .st-login-aside {
+  border-right: 1px solid var(--st-line);
+  background:
+    radial-gradient(circle at 30% 34%, rgba(79, 179, 166, 0.12), transparent 55%),
+    linear-gradient(155deg, #1a1a1a 0%, #111111 55%, #0a0a0a 100%);
 }
 
 .st-login-aside-brand {

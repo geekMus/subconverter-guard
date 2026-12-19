@@ -2,6 +2,7 @@
 import type { BackendListResponse, BackendView, DashboardStats } from "@shared/types";
 import { Activity, Gauge, Globe, RefreshCw, Server, ShieldBan, Users } from "lucide-vue-next";
 import { computed } from "vue";
+import { formatLatencyMs } from "../format";
 import TimelineChart from "./TimelineChart.vue";
 
 const props = defineProps<{
@@ -28,13 +29,13 @@ const poolStrategy = computed(() => {
   return labels[props.pool?.routing.strategy ?? "weighted_rr"] ?? "按权重轮流";
 });
 
-function backendStateLabel(b: BackendView): string {
-  if (!b.enabled) return "已停用";
-  if (b.drain) return "暂停接新请求";
-  if (b.circuit === "open") return "已自动暂停";
-  if (b.circuit === "half_open") return "正在尝试恢复";
-  if (!b.online) return "离线";
-  return "在线";
+function backendState(b: BackendView): { label: string; className: string } {
+  if (!b.enabled) return { label: "已停用", className: "" };
+  if (b.drain) return { label: "暂停接新请求", className: "st-pill--warn" };
+  if (b.circuit === "open") return { label: "已自动暂停", className: "st-pill--danger" };
+  if (b.circuit === "half_open") return { label: "正在尝试恢复", className: "st-pill--warn" };
+  if (!b.online) return { label: "离线", className: "st-pill--danger" };
+  return { label: "在线", className: "st-pill--ok" };
 }
 
 const cards = computed(() => {
@@ -177,8 +178,23 @@ const rankingGroups = computed(() => {
             </div>
           </div>
           <div class="st-card-head-actions">
-            <span class="st-pill st-pill--dot" :class="(pool?.summary.healthy ?? 0) > 0 ? 'st-pill--ok' : 'st-pill--danger'">
-              {{ pool?.summary.healthy ?? 0 }}/{{ pool?.summary.enabled ?? 0 }} 在线
+            <span
+              class="st-pill st-pill--dot"
+              :class="
+                !pool || pool.summary.enabled === 0
+                  ? ''
+                  : pool.summary.healthy > 0
+                    ? 'st-pill--ok'
+                    : 'st-pill--danger'
+              "
+            >
+              {{
+                !pool
+                  ? "检测中"
+                  : pool.summary.enabled === 0
+                    ? "未启用"
+                    : `${pool.summary.healthy}/${pool.summary.enabled} 在线`
+              }}
             </span>
             <button type="button" class="st-link-btn" @click="emit('manageBackends')">管理</button>
           </div>
@@ -190,15 +206,15 @@ const rankingGroups = computed(() => {
             <div class="min-w-0 flex-1">
               <div class="flex flex-wrap items-center gap-1.5">
                 <span class="st-backend-name">{{ b.name }}</span>
-                <span class="st-pill" :class="!b.enabled ? '' : b.circuit !== 'closed' ? 'st-pill--warn' : b.online ? 'st-pill--ok' : 'st-pill--danger'">
-                  {{ backendStateLabel(b) }}
+                <span class="st-pill" :class="backendState(b).className">
+                  {{ backendState(b).label }}
                 </span>
               </div>
               <div class="st-backend-url mono" :title="b.url">{{ b.url }}</div>
             </div>
             <div class="st-backend-metrics">
               <span class="mono text-ink-2">
-                {{ b.ewmaLatencyMs != null ? b.ewmaLatencyMs + " ms" : b.probeLatencyMs != null ? b.probeLatencyMs + " ms" : "—" }}
+                {{ formatLatencyMs(b.ewmaLatencyMs ?? b.probeLatencyMs) }}
               </span>
               <span>权重 {{ b.weight }}</span>
             </div>
