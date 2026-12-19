@@ -10,8 +10,8 @@
 - 发布时区：`Asia/Shanghai`。以当天日期作为基础版本；同一天已有发布时自动递增修订号（`.1`、`.2`…）。
 - 发布前检查：
   1. 计算 `Asia/Shanghai` 当天日期版本；
-  2. 通过 GHCR 读取 `latest` 的 `org.opencontainers.image.version` 标签；
-  3. 同一天已有版本时自动递增修订号；拒绝发布早于当前发布日的版本；已有 `latest` 为旧格式（无版本标签或非日期格式）时自动迁移到当天版本；
+  2. 通过 GHCR 版本标签列表（`tags/list`）读取最新日期版本；
+  3. 同一天已有版本时自动递增修订号；拒绝发布早于当前发布日的版本；仅有旧格式标签（如 `main`、`latest`）时自动迁移到当天版本；
   4. 运行 `bun run check` 与 `bun run test`，全部通过后才构建镜像。
 - 发布结果：推送镜像标签 `ghcr.io/geekmus/subconverter-guard:<version>` 与 `latest`，通过构建参数 `APP_VERSION`、`APP_COMMIT`、`APP_BRANCH` 注入镜像内的 `/version`、提交号、分支、后台与 `/version.json`，并写入 OCI labels 与 manifest annotations。
 
@@ -19,7 +19,7 @@
 
 1. 在 `dev` 完成改动并通过 Pull Request 合入 `main`；无需提前维护版本号，合并后由发布工作流自动计算当天日期版本（同一天多次合入自动递增 `.1`、`.2`…）。
 2. 仅文档、规则或不被镜像包含的变更合并到 `main` 不会触发构建；需要重新发布时可在 Actions 页面选择 `main` 手动运行 `publish-image.yml`。
-3. 如工作流执行失败，修复后重新合入或在 Actions 页面选择 `main` 手动运行即可；发布前会再次与 GHCR `latest` 比较版本，不会回退或覆盖更高版本。
+3. 如工作流执行失败，修复后重新合入或在 Actions 页面选择 `main` 手动运行即可；发布前会再次与 GHCR 已有版本标签比较，不会回退或覆盖更高版本。
 4. 发布前请在 `main` 保留必需检查通过的状态；首次发布后如 GHCR 包为私有，请在 Packages 设置中确认可见性。
 
 具体发布工作流见 [.github/workflows/publish-image.yml](../.github/workflows/publish-image.yml)。
@@ -73,7 +73,7 @@ docker run -d \
 - [代码质量检查](../.github/workflows/quality-checks.yml)：仅在 `dev` 分支 push，以及目标分支为 `main` / `dev` 的 Pull Request 时启动；不配置手动触发。阶段依次运行 `bun run check`、Rust 单元测试与最终的质量检查门槛。
 - [主分支包含性检查](../.github/workflows/main-inclusion.yml)：仅在目标分支为 `main` / `dev` 的 Pull Request 时启动；不响应 push，也不配置手动触发。兼容 Squash Merge。
 - [合并后同步 main 到 dev](../.github/workflows/sync-main-to-dev.yml)：仅在目标为 `main` 的 PR 确实合并后，自动将最新 `main` 合并到 `dev`；不配置手动触发。若存在冲突会停止并提示人工处理。
-- [构建并发布 Docker 镜像](../.github/workflows/publish-image.yml)：在 `main` 上按 `Asia/Shanghai` 当天日期自动计算版本并与 GHCR `latest` 比较，运行检查与测试后发布 `linux/arm64` 镜像。
+- [构建并发布 Docker 镜像](../.github/workflows/publish-image.yml)：在 `main` 上按 `Asia/Shanghai` 当天日期自动计算版本并与 GHCR 版本标签比较，运行检查与测试后发布 `linux/arm64` 镜像。
 - [清理废弃工作流记录](../.github/workflows/cleanup-obsolete-workflow-runs.yml)：只允许定时与手动触发，不设置分支限制；清理已从默认分支移除的工作流历史运行记录。
 - [Agent 项目级强制规则](../AGENTS.md)：分支操作、工作流触发限制、发布权限与并发策略，新增或修改工作流前必须阅读。
 - [贡献指南](../CONTRIBUTING.md) 与 [安全政策](../SECURITY.md)：提交规范、验证要求与漏洞报告方式。

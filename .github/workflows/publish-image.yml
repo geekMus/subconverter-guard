@@ -54,7 +54,7 @@ jobs:
       - name: 检出当前提交
         uses: actions/checkout@v7
 
-      - name: 自动计算当天版本并比较 GHCR latest
+      - name: 自动计算当天版本并比较 GHCR 版本标签
         id: version
         env:
           GH_TOKEN: ${{ github.token }}
@@ -72,8 +72,9 @@ jobs:
           fi
 
           PREVIOUS_VERSION=""
+          LEGACY_TAGS=""
           TOKEN_HTTP_STATUS=""
-          MANIFEST_STATUS=""
+          TAGS_HTTP_STATUS=""
           if ! TOKEN_HTTP_STATUS="$(curl --retry 2 --retry-delay 1 --connect-timeout 10 --max-time 30 -sS \
             -u "${GITHUB_ACTOR}:${GH_TOKEN}" \
             -o "$RUNNER_TEMP/ghcr-token-response.json" -w '%{http_code}' \
@@ -89,42 +90,25 @@ jobs:
               exit 1
             fi
 
-            MANIFEST_ACCEPT="application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json"
-            if ! MANIFEST_STATUS="$(curl --retry 2 --retry-delay 1 --connect-timeout 10 --max-time 30 -sS \
-              -o "$RUNNER_TEMP/latest-manifest.json" -w '%{http_code}' \
+            # 通过 tags/list 读取日期版本标签，避免依赖旧 latest 清单中可能缺失的平台子清单。
+            if ! TAGS_HTTP_STATUS="$(curl --retry 2 --retry-delay 1 --connect-timeout 10 --max-time 30 -sS \
               -H "Authorization: Bearer $REGISTRY_TOKEN" \
-              -H "Accept: $MANIFEST_ACCEPT" \
-              'https://ghcr.io/v2/geekmus/subconverter-guard/manifests/latest')"; then
-              echo "::error::请求 GHCR latest 清单时网络连接失败。"
+              -o "$RUNNER_TEMP/ghcr-tags.json" -w '%{http_code}' \
+              'https://ghcr.io/v2/geekmus/subconverter-guard/tags/list?n=1000')"; then
+              echo "::error::请求 GHCR 标签列表时网络连接失败。"
               exit 1
             fi
-            echo "GHCR latest manifest HTTP 状态码：$MANIFEST_STATUS"
+            echo "GHCR tags/list HTTP 状态码：$TAGS_HTTP_STATUS"
 
-            if [[ "$MANIFEST_STATUS" == "200" ]]; then
-              if jq -e '.manifests | type == "array"' "$RUNNER_TEMP/latest-manifest.json" >/dev/null; then
-                ARM64_DIGEST="$(jq -er '[.manifests[] | select(.platform.os == "linux" and .platform.architecture == "arm64")][0].digest' "$RUNNER_TEMP/latest-manifest.json")"
-                curl --retry 2 --retry-delay 1 --connect-timeout 10 --max-time 30 -fsSL \
-                  -H "Authorization: Bearer $REGISTRY_TOKEN" -H "Accept: $MANIFEST_ACCEPT" \
-                  "https://ghcr.io/v2/geekmus/subconverter-guard/manifests/$ARM64_DIGEST" \
-                  -o "$RUNNER_TEMP/latest-platform-manifest.json"
-              elif jq -e '.config.digest' "$RUNNER_TEMP/latest-manifest.json" >/dev/null; then
-                cp "$RUNNER_TEMP/latest-manifest.json" "$RUNNER_TEMP/latest-platform-manifest.json"
-              else
-                echo "::error::GHCR latest 标签返回无法识别的镜像清单。"
-                exit 1
+            if [[ "$TAGS_HTTP_STATUS" == "200" ]]; then
+              PREVIOUS_VERSION="$(jq -r '.tags // [] | map(select(test("^[0-9]{4}[.][0-9]{2}[.][0-9]{2}([.][1-9][0-9]*)?$"))) | sort_by(split(".") | map(tonumber)) | last // empty' "$RUNNER_TEMP/ghcr-tags.json")"
+              LEGACY_TAGS="$(jq -r '.tags // [] | map(select(test("^[0-9]{4}[.][0-9]{2}[.][0-9]{2}([.][1-9][0-9]*)?$") | not)) | join(", ")' "$RUNNER_TEMP/ghcr-tags.json")"
+              echo "GHCR 日期版本标签：${PREVIOUS_VERSION:-无}"
+              if [[ -n "$LEGACY_TAGS" ]]; then
+                echo "GHCR 非日期标签：$LEGACY_TAGS"
               fi
-
-              CONFIG_DIGEST="$(jq -er '.config.digest' "$RUNNER_TEMP/latest-platform-manifest.json")"
-              curl --retry 2 --retry-delay 1 --connect-timeout 10 --max-time 30 -fsSL \
-                -H "Authorization: Bearer $REGISTRY_TOKEN" \
-                "https://ghcr.io/v2/geekmus/subconverter-guard/blobs/$CONFIG_DIGEST" \
-                -o "$RUNNER_TEMP/latest-config.json"
-              PREVIOUS_VERSION="$(jq -r '.config.Labels["org.opencontainers.image.version"] // empty' "$RUNNER_TEMP/latest-config.json")"
-              if [[ -z "$PREVIOUS_VERSION" ]]; then
-                echo "::warning::GHCR latest 镜像缺少 org.opencontainers.image.version 标签，按旧格式镜像处理，允许本次发布。"
-              fi
-            elif [[ "$MANIFEST_STATUS" != "404" ]]; then
-              echo "::error::读取 GHCR latest 失败，HTTP 状态码：$MANIFEST_STATUS"
+            elif [[ "$TAGS_HTTP_STATUS" != "404" ]]; then
+              echo "::error::读取 GHCR 标签列表失败，HTTP 状态码：$TAGS_HTTP_STATUS"
               exit 1
             fi
           elif [[ "$TOKEN_HTTP_STATUS" == "403" ]]; then
@@ -153,27 +137,27 @@ jobs:
 
           VERSION="$VERSION_DATE"
           PUBLISH="true"
-          REASON="GHCR 尚无 latest 镜像，自动发布当天版本 $VERSION。"
+          REASON="GHCR 尚无可用版本标签，自动发布当天版本 $VERSION。"
 
           if [[ -n "$PREVIOUS_VERSION" ]]; then
             if [[ "$PREVIOUS_VERSION" =~ ^([0-9]{4})\.([0-9]{2})\.([0-9]{2})(\.([1-9][0-9]*))?$ ]]; then
               PREVIOUS_DATE="${BASH_REMATCH[1]}.${BASH_REMATCH[2]}.${BASH_REMATCH[3]}"
               PREVIOUS_REVISION="${BASH_REMATCH[5]:-0}"
               if [[ "$PREVIOUS_DATE" > "$VERSION_DATE" ]]; then
-                echo "::error::拒绝覆盖更新的 latest：GHCR 版本 $PREVIOUS_VERSION 晚于当前发布日 $VERSION_DATE。"
+                echo "::error::拒绝覆盖更新的版本：GHCR 已有版本 $PREVIOUS_VERSION 晚于当前发布日 $VERSION_DATE。"
                 exit 1
               elif [[ "$PREVIOUS_DATE" == "$VERSION_DATE" ]]; then
                 NEXT_REVISION=$((10#$PREVIOUS_REVISION + 1))
                 VERSION="${VERSION_DATE}.${NEXT_REVISION}"
-                REASON="GHCR latest 已是当天版本 $PREVIOUS_VERSION，自动递增为 $VERSION 发布。"
+                REASON="GHCR 已有当天版本 $PREVIOUS_VERSION，自动递增为 $VERSION 发布。"
               else
-                REASON="版本从 GHCR latest 的 $PREVIOUS_VERSION 更新为当天版本 $VERSION，自动发布。"
+                REASON="版本从 GHCR 的 $PREVIOUS_VERSION 更新为当天版本 $VERSION，自动发布。"
               fi
-            else
-              REASON="GHCR latest 使用旧版本格式 $PREVIOUS_VERSION，自动迁移并发布当天版本 $VERSION。"
             fi
-          elif [[ "$TOKEN_HTTP_STATUS" == "200" && "$MANIFEST_STATUS" == "200" ]]; then
-            REASON="GHCR latest 镜像缺少版本标签，自动按当天版本 $VERSION 发布。"
+          elif [[ -n "$LEGACY_TAGS" ]]; then
+            REASON="GHCR 使用旧版本标签（$LEGACY_TAGS），自动迁移并发布当天版本 $VERSION。"
+          elif [[ "$TOKEN_HTTP_STATUS" == "200" && "$TAGS_HTTP_STATUS" == "200" ]]; then
+            REASON="GHCR 尚无日期版本标签，自动发布当天版本 $VERSION。"
           fi
 
           {
@@ -186,9 +170,8 @@ jobs:
           echo "发布时区：$RELEASE_TIMEZONE"
           echo "当前日期：$VERSION_DATE"
           echo "本次版本：$VERSION"
-          echo "GHCR latest 版本：${PREVIOUS_VERSION:-尚无 latest 镜像或缺少版本标签}"
+          echo "GHCR 已有日期版本：${PREVIOUS_VERSION:-无}"
           echo "发布判断：$REASON"
-
       - name: 汇总发布条件检查
         if: always()
         env:
@@ -203,7 +186,7 @@ jobs:
             echo "## 阶段 1：发布条件检查"
             echo
             echo "- **本次版本：** ${VERSION:-未能计算}"
-            echo "- **GHCR latest：** ${PREVIOUS_VERSION:-尚无镜像或缺少版本标签}"
+            echo "- **GHCR 已有日期版本：** ${PREVIOUS_VERSION:-无}"
             if [[ "$PUBLISH" == "true" ]]; then
               echo "- **发布决策：** 允许进入后续检查与发布阶段"
             elif [[ "$PUBLISH" == "false" ]]; then
