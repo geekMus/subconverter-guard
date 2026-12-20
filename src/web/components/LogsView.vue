@@ -15,6 +15,7 @@ import {
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 import { api } from "../api";
 import { copyToClipboard } from "../clipboard";
+import { ensureIpGeo, ipGeoText } from "../ipGeo";
 import {
   ACTION_META,
   BLACKLIST_TYPE_META,
@@ -162,6 +163,7 @@ async function fetchLogs(targetPage = page.value) {
     if (seq !== fetchSeq) return;
     items.value = res.items;
     total.value = res.total;
+    void ensureIpGeo(res.items.map((item) => item.clientIp));
   } catch (err) {
     if (seq !== fetchSeq) return;
     emit("notify", `加载日志失败：${err instanceof Error ? err.message : "未知错误"}`, "err");
@@ -196,6 +198,7 @@ function matchesAppliedFilter(log: RequestLogRecord): boolean {
     const q = appliedFilters.q.toLowerCase();
     const hay = [
       log.clientIp,
+      ipGeoText(log.clientIp),
       log.userAgent,
       log.configUrl,
       log.queryRaw,
@@ -223,6 +226,7 @@ function connectSse() {
   eventSource.addEventListener("log", (ev) => {
     try {
       const log = JSON.parse((ev as MessageEvent<string>).data) as RequestLogRecord;
+      void ensureIpGeo([log.clientIp]);
       if (storage.value) {
         storage.value.totalLogs += 1;
         storage.value.newestTs = Math.max(storage.value.newestTs ?? log.ts, log.ts);
@@ -516,7 +520,16 @@ onBeforeUnmount(() => {
                 <span class="sm:hidden">{{ formatClock(row.ts) }}</span>
                 <span class="hidden sm:inline">{{ formatTime(row.ts) }}</span>
               </td>
-              <td class="mono font-medium whitespace-nowrap text-ink">{{ row.clientIp }}</td>
+              <td class="whitespace-nowrap">
+                <div class="mono font-medium text-ink">{{ row.clientIp }}</div>
+                <div
+                  v-if="ipGeoText(row.clientIp)"
+                  class="mt-0.5 max-w-[220px] truncate text-[10.5px] text-ink-3"
+                  :title="ipGeoText(row.clientIp)"
+                >
+                  {{ ipGeoText(row.clientIp) }}
+                </div>
+              </td>
               <td class="whitespace-nowrap">
                 <div class="flex flex-wrap items-center gap-1">
                   <span class="st-pill st-pill--dot" :class="ACTION_META[row.action].className">
@@ -721,7 +734,12 @@ onBeforeUnmount(() => {
             <dl class="space-y-2.5 rounded-card border border-line bg-soft p-4">
               <div class="flex items-start justify-between gap-4">
                 <dt class="shrink-0 text-ink-3">客户端 IP</dt>
-                <dd class="mono min-w-0 text-right break-all text-ink">{{ selected.clientIp }}</dd>
+                <dd class="min-w-0 text-right">
+                  <div class="mono break-all text-ink">{{ selected.clientIp }}</div>
+                  <div v-if="ipGeoText(selected.clientIp)" class="mt-0.5 break-all text-[11px] text-ink-3">
+                    {{ ipGeoText(selected.clientIp) }}
+                  </div>
+                </dd>
               </div>
               <div class="flex items-start justify-between gap-4">
                 <dt class="shrink-0 text-ink-3">请求路径</dt>

@@ -273,6 +273,21 @@ export interface SubscriptionInsight {
   domains: string[];
 }
 
+export interface IpGeoInfo {
+  ip: string;
+  country?: string;
+  countryCode?: string;
+  region?: string;
+  city?: string;
+  isp?: string;
+  organization?: string;
+  asn?: number;
+  timezone?: string;
+  postalCode?: string;
+  special?: string;
+  source?: string;
+}
+
 export interface BackendActionAllResult {
   backendId: number;
   backendName: string;

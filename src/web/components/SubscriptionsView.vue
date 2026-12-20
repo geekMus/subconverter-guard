@@ -6,6 +6,7 @@ import { api } from "../api";
 import { copyToClipboard } from "../clipboard";
 import { formatBytes, formatTime } from "../format";
 import EmptyState from "./ui/EmptyState.vue";
+import UiDialog from "./ui/UiDialog.vue";
 import UiSelect from "./ui/UiSelect.vue";
 import UiButton from "./ui/UiButton.vue";
 
@@ -15,7 +16,7 @@ const emit = defineEmits<{
 }>();
 
 const items = ref<SubscriptionInsight[]>([]);
-const expandedUrls = ref<Set<string>>(new Set());
+const urlDialogItem = ref<SubscriptionInsight | null>(null);
 const loading = ref(false);
 const query = ref("");
 const SUBSCRIPTION_LIMIT = 500;
@@ -106,11 +107,15 @@ function firstUrl(item: SubscriptionInsight): string {
   return item.subUrls[0] ?? "";
 }
 
-function toggleUrls(subId: string) {
-  const next = new Set(expandedUrls.value);
-  if (next.has(subId)) next.delete(subId);
-  else next.add(subId);
-  expandedUrls.value = next;
+function openUrlDialog(item: SubscriptionInsight) {
+  urlDialogItem.value = item;
+}
+
+function banUrlFromDialog(url: string) {
+  if (!urlDialogItem.value) return;
+  const subId = urlDialogItem.value.subId;
+  urlDialogItem.value = null;
+  emit("quickBan", { type: "url", pattern: url, reason: `来自订阅统计 ${subId}` });
 }
 
 async function copyText(text: string) {
@@ -289,37 +294,15 @@ onMounted(() => {
                       </UiButton>
                     </div>
                   </div>
-                  <template v-if="item.subUrls.length > 1">
-                    <button
-                      type="button"
-                      class="mt-2 text-[11px] text-brand-text transition-opacity hover:opacity-80"
-                      @click="toggleUrls(item.subId)"
-                    >
-                      {{ expandedUrls.has(item.subId) ? "收起其他地址" : `展开其他 ${item.subUrls.length - 1} 个地址` }}
-                    </button>
-                    <div v-if="expandedUrls.has(item.subId)" class="mt-2 space-y-2">
-                      <div
-                        v-for="u in item.subUrls.slice(1)"
-                        :key="u"
-                        class="rounded-field border border-line bg-soft p-2.5"
-                      >
-                        <div class="mono break-all text-[11px] leading-relaxed text-ink">{{ u }}</div>
-                        <div class="mt-1.5 flex flex-wrap items-center gap-1">
-                          <UiButton @click="copyText(u)" variant="ghost" size="sm" class="h-7 px-2 text-[0.72rem]">
-                            <Copy class="h-3 w-3" /> 复制地址
-                          </UiButton>
-                          <UiButton
-                            @click="emit('quickBan', { type: 'url', pattern: u, reason: '来自订阅统计' })"
-                            variant="ghost"
-                            size="sm"
-                            class="h-7 px-2 text-[0.72rem] hover:text-danger"
-                          >
-                            <ShieldBan class="h-3 w-3" /> 拉黑地址
-                          </UiButton>
-                        </div>
-                      </div>
-                    </div>
-                  </template>
+                  <UiButton
+                    v-if="item.subUrls.length > 1"
+                    @click="openUrlDialog(item)"
+                    variant="ghost"
+                    size="sm"
+                    class="mt-1.5 h-7 px-2 text-[0.72rem]"
+                  >
+                    查看全部 {{ item.subUrls.length }} 个地址
+                  </UiButton>
                 </template>
                 <span v-else class="text-ink-3">—</span>
               </td>
@@ -380,5 +363,36 @@ onMounted(() => {
         </table>
       </div>
     </div>
+
+    <UiDialog
+      :open="Boolean(urlDialogItem)"
+      title="订阅地址"
+      :description="urlDialogItem ? `订阅 ID：${urlDialogItem.subId} · 共 ${urlDialogItem.subUrls.length} 个地址` : undefined"
+      size="xl"
+      @update:open="(open) => !open && (urlDialogItem = null)"
+    >
+      <div v-if="urlDialogItem" class="space-y-2.5">
+        <div
+          v-for="u in urlDialogItem.subUrls"
+          :key="u"
+          class="rounded-field border border-line bg-soft p-3"
+        >
+          <div class="mono break-all text-[11px] leading-relaxed text-ink">{{ u }}</div>
+          <div class="mt-2 flex flex-wrap items-center gap-1">
+            <UiButton @click="copyText(u)" variant="ghost" size="sm" class="h-7 px-2 text-[0.72rem]">
+              <Copy class="h-3 w-3" /> 复制地址
+            </UiButton>
+            <UiButton
+              @click="banUrlFromDialog(u)"
+              variant="ghost"
+              size="sm"
+              class="h-7 px-2 text-[0.72rem] hover:text-danger"
+            >
+              <ShieldBan class="h-3 w-3" /> 拉黑地址
+            </UiButton>
+          </div>
+        </div>
+      </div>
+    </UiDialog>
   </div>
 </template>

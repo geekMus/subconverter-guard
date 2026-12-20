@@ -11,6 +11,7 @@ import type {
   CacheStats,
   DashboardStats,
   AuditLogRecord,
+  IpGeoInfo,
   LogStorageStats,
   PaginatedResponse,
   RequestLogRecord,
@@ -201,6 +202,11 @@ export const api = {
 
   subscriptions: (hours = 24 * 30, limit = 100) =>
     request<SubscriptionInsight[]>(`/api/admin/subscriptions?hours=${hours}&limit=${limit}`),
+
+  ipGeo: (ips: string[]) =>
+    request<{ items: IpGeoInfo[] }>(
+      `/api/admin/ip-geo?ips=${encodeURIComponent(ips.join(","))}`,
+    ),
 
   exportConfig: (includeSecrets = false) =>
     request<Record<string, unknown>>(
