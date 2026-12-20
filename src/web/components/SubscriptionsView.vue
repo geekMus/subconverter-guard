@@ -1,10 +1,12 @@
 <script setup lang="ts">
-import type { BlacklistType, SubscriptionInsight } from "@shared/types";
+import type { BlacklistType, RequestLogRecord, SubscriptionInsight } from "@shared/types";
 import { Copy, Gauge, RefreshCw, Search, ShieldBan } from "lucide-vue-next";
 import { computed, onMounted, ref, watch } from "vue";
 import { api } from "../api";
 import { copyToClipboard } from "../clipboard";
-import { formatBytes, formatTime } from "../format";
+import { formatBytes, formatFullTime, formatTime } from "../format";
+import { ensureIpGeo } from "../ipGeo";
+import RequestLogDetail from "./RequestLogDetail.vue";
 import EmptyState from "./ui/EmptyState.vue";
 import UiDialog from "./ui/UiDialog.vue";
 import UiSelect from "./ui/UiSelect.vue";
@@ -17,6 +19,11 @@ const emit = defineEmits<{
 
 const items = ref<SubscriptionInsight[]>([]);
 const urlDialogItem = ref<SubscriptionInsight | null>(null);
+const detailItem = ref<SubscriptionInsight | null>(null);
+const detailLog = ref<RequestLogRecord | null>(null);
+const detailLoading = ref(false);
+const detailError = ref("");
+let detailSeq = 0;
 const loading = ref(false);
 const query = ref("");
 const SUBSCRIPTION_LIMIT = 500;
@@ -109,6 +116,50 @@ function firstUrl(item: SubscriptionInsight): string {
 
 function openUrlDialog(item: SubscriptionInsight) {
   urlDialogItem.value = item;
+}
+
+function openDetail(item: SubscriptionInsight) {
+  const seq = ++detailSeq;
+  detailItem.value = item;
+  detailLog.value = null;
+  detailError.value = "";
+  detailLoading.value = true;
+  if (!item.latestLogId) {
+    detailLoading.value = false;
+    detailError.value = "没有可用的请求日志";
+    return;
+  }
+  api
+    .logDetail(item.latestLogId)
+    .then((log) => {
+      if (seq !== detailSeq) return;
+      detailLog.value = log;
+      void ensureIpGeo([log.clientIp]);
+    })
+    .catch((err) => {
+      if (seq !== detailSeq) return;
+      detailError.value = err instanceof Error ? err.message : "未知错误";
+    })
+    .finally(() => {
+      if (seq === detailSeq) detailLoading.value = false;
+    });
+}
+
+function closeDetail() {
+  detailSeq += 1;
+  detailItem.value = null;
+  detailLog.value = null;
+  detailError.value = "";
+  detailLoading.value = false;
+}
+
+function banFromDetail(payload: { type: BlacklistType; pattern: string; reason: string }) {
+  closeDetail();
+  emit("quickBan", payload);
+}
+
+function forwardNotify(msg: string, tone?: "ok" | "err") {
+  emit("notify", msg, tone);
 }
 
 function banUrlFromDialog(url: string) {
@@ -220,6 +271,7 @@ onMounted(() => {
               <th>订阅 ID / 域名</th>
               <th>订阅地址</th>
               <th class="hidden md:table-cell">请求</th>
+              <th class="hidden md:table-cell">节点</th>
               <th>流量使用</th>
               <th>到期时间</th>
               <th class="hidden lg:table-cell">最近出现</th>
@@ -232,6 +284,7 @@ onMounted(() => {
                 <td class="!py-3.5"><div class="st-skeleton h-3.5 w-40" /></td>
                 <td class="!py-3.5"><div class="st-skeleton h-3.5 w-48" /></td>
                 <td class="hidden !py-3.5 md:table-cell"><div class="st-skeleton h-3.5 w-12" /></td>
+                <td class="hidden !py-3.5 md:table-cell"><div class="st-skeleton h-3.5 w-10" /></td>
                 <td class="!py-3.5"><div class="st-skeleton h-3.5 w-32" /></td>
                 <td class="!py-3.5"><div class="st-skeleton h-3.5 w-20" /></td>
                 <td class="hidden !py-3.5 lg:table-cell"><div class="st-skeleton h-3.5 w-24" /></td>
@@ -239,7 +292,13 @@ onMounted(() => {
               </tr>
             </template>
 
-            <tr v-for="item in filtered" v-else :key="item.subId" class="st-table__row">
+            <tr
+              v-for="item in filtered"
+              v-else
+              :key="item.subId"
+              class="st-table__row cursor-pointer"
+              @click="openDetail(item)"
+            >
               <td class="min-w-0 align-top">
                 <div class="st-sub-id-row flex items-center justify-between gap-2">
                   <div class="mono min-w-0 max-w-[96px] truncate font-medium text-ink sm:max-w-[260px]" :title="item.subId">
@@ -251,7 +310,7 @@ onMounted(() => {
                       class="st-icon-btn h-8 w-8"
                       title="复制订阅 ID"
                       aria-label="复制订阅 ID"
-                      @click="copyText(item.subId)"
+                      @click.stop="copyText(item.subId)"
                     >
                       <Copy class="h-3.5 w-3.5" />
                     </button>
@@ -260,7 +319,7 @@ onMounted(() => {
                       class="st-icon-btn st-icon-btn--danger h-8 w-8 sm:hidden"
                       title="拉黑该订阅 ID"
                       aria-label="拉黑该订阅 ID"
-                      @click="emit('quickBan', { type: 'sub_id', pattern: item.subId, reason: '来自订阅统计' })"
+                      @click.stop="emit('quickBan', { type: 'sub_id', pattern: item.subId, reason: '来自订阅统计' })"
                     >
                       <ShieldBan class="h-3.5 w-3.5" />
                     </button>
@@ -281,11 +340,11 @@ onMounted(() => {
                   <div class="rounded-field border border-line bg-soft p-2.5">
                     <div class="mono break-all text-[11px] leading-relaxed text-ink">{{ firstUrl(item) }}</div>
                     <div class="mt-1.5 flex flex-wrap items-center gap-1">
-                      <UiButton @click="copyText(firstUrl(item))" variant="ghost" size="sm" class="h-7 px-2 text-[0.72rem]">
+                      <UiButton @click.stop="copyText(firstUrl(item))" variant="ghost" size="sm" class="h-7 px-2 text-[0.72rem]">
                         <Copy class="h-3 w-3" /> 复制地址
                       </UiButton>
                       <UiButton
-                        @click="emit('quickBan', { type: 'url', pattern: firstUrl(item), reason: '来自订阅统计' })"
+                        @click.stop="emit('quickBan', { type: 'url', pattern: firstUrl(item), reason: '来自订阅统计' })"
                         variant="ghost"
                         size="sm"
                         class="h-7 px-2 text-[0.72rem] hover:text-danger"
@@ -296,7 +355,7 @@ onMounted(() => {
                   </div>
                   <UiButton
                     v-if="item.subUrls.length > 1"
-                    @click="openUrlDialog(item)"
+                    @click.stop="openUrlDialog(item)"
                     variant="ghost"
                     size="sm"
                     class="mt-1.5 h-7 px-2 text-[0.72rem]"
@@ -308,6 +367,10 @@ onMounted(() => {
               </td>
               <td class="mono hidden whitespace-nowrap text-ink md:table-cell">
                 {{ item.requests }}
+              </td>
+              <td class="mono hidden whitespace-nowrap text-ink md:table-cell">
+                <template v-if="item.nodeCount != null">{{ item.nodeCount }}</template>
+                <span v-else class="text-ink-3">—</span>
               </td>
               <td class="st-sub-traffic min-w-[100px] sm:min-w-[150px]">
                 <template v-if="trafficInfo(item)">
@@ -347,7 +410,7 @@ onMounted(() => {
                   class="st-icon-btn st-icon-btn--danger h-8 w-8"
                   title="拉黑该订阅 ID"
                   aria-label="拉黑该订阅 ID"
-                  @click="emit('quickBan', { type: 'sub_id', pattern: item.subId, reason: '来自订阅统计' })"
+                  @click.stop="emit('quickBan', { type: 'sub_id', pattern: item.subId, reason: '来自订阅统计' })"
                 >
                   <ShieldBan class="h-3.5 w-3.5" />
                 </button>
@@ -355,7 +418,7 @@ onMounted(() => {
             </tr>
 
             <tr v-if="!loading && filtered.length === 0">
-              <td colspan="7" class="!p-0">
+              <td colspan="8" class="!p-0">
                 <EmptyState :icon="Gauge" :title="emptyTitle" :description="emptyDesc" />
               </td>
             </tr>
@@ -393,6 +456,73 @@ onMounted(() => {
           </div>
         </div>
       </div>
+    </UiDialog>
+
+    <UiDialog
+      :open="detailItem !== null"
+      title="订阅详情"
+      :subtitle="detailItem ? '订阅 ID：' + detailItem.subId + ' · 最近请求 ' + formatFullTime(detailItem.lastSeen) : undefined"
+      size="xl"
+      @update:open="(open) => !open && closeDetail()"
+    >
+      <div v-if="detailItem" class="space-y-6 text-xs">
+        <div class="flex flex-wrap items-center gap-2">
+          <span class="st-pill st-pill--dot st-pill--ok">订阅响应</span>
+          <span class="st-pill">
+            请求 <span class="mono text-ink">{{ detailItem.requests.toLocaleString() }}</span> 次
+          </span>
+          <span v-if="detailItem.nodeCount != null" class="st-pill" title="后端返回的订阅配置中的节点数量">
+            节点 <span class="mono text-ink">{{ detailItem.nodeCount }}</span>
+          </span>
+          <span v-if="trafficInfo(detailItem)" class="st-pill">
+            流量
+            <span class="mono text-ink">
+              {{ formatBytes(trafficInfo(detailItem)!.used) }} / {{ formatBytes(trafficInfo(detailItem)!.total) }}
+            </span>
+          </span>
+          <span class="st-pill" :class="expiryMeta(detailItem.expire).className">
+            到期 {{ expiryMeta(detailItem.expire).label }}
+          </span>
+          <span class="st-pill">
+            首次 <span class="mono text-ink">{{ formatTime(detailItem.firstSeen) }}</span>
+          </span>
+        </div>
+
+        <section class="space-y-2.5">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <p class="st-rule-title">最近一次请求</p>
+            <span v-if="detailLog" class="mono text-[10.5px] text-ink-3">
+              日志 #{{ detailLog.id }} · {{ formatFullTime(detailLog.ts) }}
+            </span>
+          </div>
+          <p v-if="detailLoading" class="text-ink-3">正在加载最近一次请求详情...</p>
+          <div
+            v-else-if="detailError"
+            class="rounded-field border border-line bg-soft px-3 py-2 text-danger"
+          >
+            加载请求详情失败：{{ detailError }}
+          </div>
+          <RequestLogDetail
+            v-else-if="detailLog"
+            :log="detailLog"
+            @quick-ban="banFromDetail"
+            @notify="forwardNotify"
+          />
+        </section>
+      </div>
+      <template #footer>
+        <div class="flex w-full flex-wrap items-center justify-between gap-2">
+          <UiButton
+            variant="danger-quiet"
+            size="sm"
+            @click="detailItem && banFromDetail({ type: 'sub_id', pattern: detailItem.subId, reason: '来自订阅统计' })"
+          >
+            <ShieldBan class="h-3.5 w-3.5" />
+            拉黑订阅 ID
+          </UiButton>
+          <UiButton variant="quiet" size="sm" @click="closeDetail">关闭</UiButton>
+        </div>
+      </template>
     </UiDialog>
   </div>
 </template>

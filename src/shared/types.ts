@@ -36,6 +36,7 @@ export interface RequestLogRecord {
   errorMessage: string | null;
   userinfo: SubscriptionUserInfo | null;
   responseKind: "subscription" | "other" | null;
+  nodeCount: number | null;
   backendId: number | null;
   backendName: string | null;
   attemptCount: number;
@@ -297,6 +298,8 @@ export interface SubscriptionInsight {
   subId: string;
   subUrls: string[];
   requests: number;
+  nodeCount: number | null;
+  latestLogId: number;
   firstSeen: number;
   lastSeen: number;
   upload: number | null;

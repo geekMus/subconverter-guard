@@ -103,6 +103,7 @@ export const api = {
 
   logs: (params: LogQueryParams) =>
     request<PaginatedResponse<RequestLogRecord>>(`/api/admin/logs${buildLogQuery(params)}`),
+  logDetail: (id: number) => request<RequestLogRecord>(`/api/admin/logs/${id}`),
   logStorage: () => request<LogStorageStats>("/api/admin/logs/storage"),
   exportLogsUrl: (params: LogQueryParams, format: "csv" | "json") => {
     const search = new URLSearchParams();
