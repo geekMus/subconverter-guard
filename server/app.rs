@@ -1000,6 +1000,8 @@ pub fn build_admin_router(state: AppState) -> Router {
         )
         .route("/api/admin/logs/export", get(admin::export_logs))
         .route("/api/admin/logs/storage", get(admin::log_storage))
+        .route("/api/admin/storage", get(admin::storage_overview))
+        .route("/api/admin/storage/cleanup", post(admin::cleanup_storage))
         .route("/api/admin/logs/{id}", get(admin::get_log_detail))
         .route(
             "/api/admin/blacklist",
@@ -1691,6 +1693,108 @@ mod tests {
             serde_json::from_str(&action_res.text().await.unwrap()).unwrap();
         assert_eq!(action_json["ok"], true);
         assert_eq!(action_json["body"], "done");
+
+        // 10. Storage overview and cleanup endpoints
+        let unauth_storage = client
+            .get(format!("{admin_base}/api/admin/storage"))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(unauth_storage.status(), 401);
+
+        let before_logs = storage["totalLogs"].as_i64().unwrap();
+        let storage_overview: serde_json::Value = client
+            .get(format!("{admin_base}/api/admin/storage"))
+            .header(header::COOKIE, &cookie_pair)
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(storage_overview["logStorage"]["totalLogs"], before_logs);
+        assert!(storage_overview["logicalBytes"].as_i64().unwrap() > 0);
+        assert!(storage_overview["diskBytes"].as_i64().unwrap() >= 0);
+        assert!(storage_overview["cacheEntries"].is_i64());
+        let tables = storage_overview["tables"].as_array().unwrap();
+        let table_rows = |key: &str| {
+            tables
+                .iter()
+                .find(|item| item["key"] == key)
+                .and_then(|item| item["rows"].as_i64())
+                .unwrap()
+        };
+        assert_eq!(table_rows("request_logs"), before_logs);
+        assert!(table_rows("admin_audit") >= 1);
+        assert!(table_rows("blacklist") >= 1);
+        assert!(table_rows("backends") >= 1);
+        let request_log_bytes = tables
+            .iter()
+            .find(|item| item["key"] == "request_logs")
+            .and_then(|item| item["bytes"].as_i64())
+            .unwrap();
+        assert!(request_log_bytes > 0);
+
+        let bad_cleanup = client
+            .post(format!("{admin_base}/api/admin/storage/cleanup"))
+            .header(header::COOKIE, &cookie_pair)
+            .json(&json!({ "targets": ["unknownTarget"] }))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(bad_cleanup.status(), 400);
+        let empty_cleanup = client
+            .post(format!("{admin_base}/api/admin/storage/cleanup"))
+            .header(header::COOKIE, &cookie_pair)
+            .json(&json!({ "targets": [] }))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(empty_cleanup.status(), 400);
+
+        let cleanup_res = client
+            .post(format!("{admin_base}/api/admin/storage/cleanup"))
+            .header(header::COOKIE, &cookie_pair)
+            .json(&json!({ "targets": ["requestLogs", "ipGeoCache", "responseCache"] }))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(cleanup_res.status(), 200);
+        let cleanup_json: serde_json::Value = cleanup_res.json().await.unwrap();
+        assert_eq!(cleanup_json["clearedRequestLogs"], before_logs);
+        assert!(cleanup_json["clearedIpGeo"].as_i64().unwrap() >= 0);
+        assert!(cleanup_json["purgedCacheEntries"].as_i64().unwrap() >= 0);
+        assert_eq!(cleanup_json["vacuumed"], true);
+        assert_eq!(cleanup_json["storage"]["logStorage"]["totalLogs"], 0);
+        let cleanup_tables = cleanup_json["storage"]["tables"].as_array().unwrap();
+        let cleanup_rows = |key: &str| {
+            cleanup_tables
+                .iter()
+                .find(|item| item["key"] == key)
+                .and_then(|item| item["rows"].as_i64())
+                .unwrap()
+        };
+        assert_eq!(cleanup_rows("request_logs"), 0);
+        assert!(cleanup_rows("blacklist") >= 1);
+        assert!(cleanup_rows("backends") >= 1);
+
+        let audit_res = client
+            .post(format!("{admin_base}/api/admin/storage/cleanup"))
+            .header(header::COOKIE, &cookie_pair)
+            .json(&json!({ "targets": ["auditLogs"] }))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(audit_res.status(), 200);
+        let audit_json: serde_json::Value = audit_res.json().await.unwrap();
+        assert!(audit_json["clearedAuditLogs"].as_i64().unwrap() >= 2);
+        let audit_tables = audit_json["storage"]["tables"].as_array().unwrap();
+        let audit_rows = audit_tables
+            .iter()
+            .find(|item| item["key"] == "admin_audit")
+            .and_then(|item| item["rows"].as_i64())
+            .unwrap();
+        assert_eq!(audit_rows, 1);
     }
 
     #[tokio::test]

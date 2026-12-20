@@ -463,7 +463,7 @@ onBeforeUnmount(() => {
         <span class="mono text-ink-2">{{ storage.newestTs ? formatTime(storage.newestTs) : "—" }}</span>
       </span>
       <span>
-        占用空间 <span class="mono text-ink-2">{{ formatBytes(storage.databaseBytes) }}</span>
+        数据库占用 <span class="mono text-ink-2">{{ formatBytes(storage.databaseBytes) }}</span>
       </span>
       <span v-if="storage.expiredLogs > 0" class="font-medium text-warn">
         过期待清理 {{ storage.expiredLogs.toLocaleString() }} 条

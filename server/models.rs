@@ -260,6 +260,43 @@ pub struct LogStorageStats {
     pub database_bytes: i64,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StorageTableStat {
+    pub key: String,
+    pub rows: i64,
+    pub bytes: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StorageOverview {
+    pub tables: Vec<StorageTableStat>,
+    pub logical_bytes: i64,
+    pub db_file_bytes: i64,
+    pub wal_bytes: i64,
+    pub shm_bytes: i64,
+    pub disk_bytes: i64,
+    pub free_bytes: i64,
+    pub in_memory: bool,
+    pub log_storage: LogStorageStats,
+    pub cache_enabled: bool,
+    pub cache_entries: i64,
+    pub cache_max_entries: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StorageCleanupResult {
+    pub cleared_request_logs: i64,
+    pub cleared_audit_logs: i64,
+    pub cleared_ip_geo: i64,
+    pub purged_cache_entries: i64,
+    pub reclaimed_bytes: i64,
+    pub vacuumed: bool,
+    pub storage: StorageOverview,
+}
+
 pub const DEFAULT_TRUSTED_PROXIES: &str =
     "127.0.0.1,::1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16";
 

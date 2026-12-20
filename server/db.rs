@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use chrono::{Local, TimeZone};
@@ -10,7 +10,7 @@ use crate::models::{
     AuditLogRecord, BackendRecord, BlacklistEntry, BlacklistInput,
     BlacklistPatch, BlacklistType, DashboardStats, IpGeoInfo, LogStorageStats, NewRequestLog,
     PaginatedResponse, RequestAction, RequestLogRecord, RoutingSettings, RuntimeSettings,
-    SubscriptionInsight, SubscriptionUserInfo, TimeBucket, TopItem,
+    StorageTableStat, SubscriptionInsight, SubscriptionUserInfo, TimeBucket, TopItem,
 };
 
 #[derive(Debug, Default)]
@@ -31,6 +31,39 @@ pub struct LogQueryFilter {
 
 pub fn now_ms() -> i64 {
     chrono::Utc::now().timestamp_millis()
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct DatabaseUsage {
+    pub logical_bytes: i64,
+    pub free_bytes: i64,
+    pub db_file_bytes: i64,
+    pub wal_bytes: i64,
+    pub shm_bytes: i64,
+    pub disk_bytes: i64,
+    pub in_memory: bool,
+}
+
+const STORAGE_TABLES: [&str; 7] = [
+    "request_logs",
+    "admin_audit",
+    "ip_geo",
+    "blacklist",
+    "backends",
+    "settings",
+    "admin_remember_tokens",
+];
+
+fn append_path_suffix(path: &Path, suffix: &str) -> PathBuf {
+    let mut raw = path.as_os_str().to_os_string();
+    raw.push(suffix);
+    PathBuf::from(raw)
+}
+
+fn file_size_bytes(path: &Path) -> i64 {
+    fs::metadata(path)
+        .map(|meta| meta.len() as i64)
+        .unwrap_or(0)
 }
 
 fn parse_string_vec(raw: String) -> Vec<String> {
@@ -180,10 +213,16 @@ fn start_of_today_ms() -> i64 {
 
 pub struct GuardDatabase {
     conn: Mutex<Connection>,
+    path: Option<String>,
 }
 
 impl GuardDatabase {
     pub fn open(db_path: &str) -> rusqlite::Result<Self> {
+        let stored_path = if db_path == ":memory:" {
+            None
+        } else {
+            Some(db_path.to_string())
+        };
         let conn = if db_path == ":memory:" {
             Connection::open_in_memory()?
         } else {
@@ -336,6 +375,7 @@ impl GuardDatabase {
 
         Ok(Self {
             conn: Mutex::new(conn),
+            path: stored_path,
         })
     }
 
@@ -594,6 +634,94 @@ impl GuardDatabase {
     pub fn clear_all_logs(&self) -> rusqlite::Result<usize> {
         let conn = self.conn.lock().expect("db mutex poisoned");
         conn.execute("DELETE FROM request_logs", [])
+    }
+
+    pub fn clear_audit_logs(&self) -> rusqlite::Result<usize> {
+        let conn = self.conn.lock().expect("db mutex poisoned");
+        conn.execute("DELETE FROM admin_audit", [])
+    }
+
+    pub fn clear_ip_geo_cache(&self) -> rusqlite::Result<usize> {
+        let conn = self.conn.lock().expect("db mutex poisoned");
+        conn.execute("DELETE FROM ip_geo", [])
+    }
+
+    pub fn get_database_usage(&self) -> DatabaseUsage {
+        let conn = self.conn.lock().expect("db mutex poisoned");
+        let page_count: i64 = conn
+            .query_row("PRAGMA page_count", [], |r| r.get(0))
+            .unwrap_or(0);
+        let page_size: i64 = conn
+            .query_row("PRAGMA page_size", [], |r| r.get(0))
+            .unwrap_or(0);
+        let freelist_count: i64 = conn
+            .query_row("PRAGMA freelist_count", [], |r| r.get(0))
+            .unwrap_or(0);
+        let (db_file_bytes, wal_bytes, shm_bytes) = match self.path.as_deref() {
+            Some(raw) => {
+                let path = Path::new(raw);
+                let wal_path = append_path_suffix(path, "-wal");
+                let shm_path = append_path_suffix(path, "-shm");
+                (
+                    file_size_bytes(path),
+                    file_size_bytes(&wal_path),
+                    file_size_bytes(&shm_path),
+                )
+            }
+            None => (0, 0, 0),
+        };
+        DatabaseUsage {
+            logical_bytes: page_count.saturating_mul(page_size),
+            free_bytes: freelist_count.saturating_mul(page_size),
+            db_file_bytes,
+            wal_bytes,
+            shm_bytes,
+            disk_bytes: db_file_bytes
+                .saturating_add(wal_bytes)
+                .saturating_add(shm_bytes),
+            in_memory: self.path.is_none(),
+        }
+    }
+
+    pub fn get_table_stats(&self) -> Vec<StorageTableStat> {
+        let conn = self.conn.lock().expect("db mutex poisoned");
+        let mut bytes_by_table: HashMap<String, i64> = HashMap::new();
+        if let Ok(mut stmt) = conn.prepare(
+            "SELECT m.tbl_name, COALESCE(SUM(d.pgsize), 0)
+             FROM dbstat d JOIN sqlite_master m ON m.name = d.name
+             GROUP BY m.tbl_name",
+        ) && let Ok(rows) =
+            stmt.query_map([], |row| Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?)))
+        {
+            for (table, bytes) in rows.flatten() {
+                bytes_by_table.insert(table, bytes);
+            }
+        }
+        STORAGE_TABLES
+            .iter()
+            .map(|table| {
+                let rows = conn
+                    .query_row(&format!("SELECT COUNT(*) FROM \"{table}\""), [], |r| {
+                        r.get(0)
+                    })
+                    .unwrap_or(0);
+                let bytes = bytes_by_table.get(*table).copied().unwrap_or(0);
+                StorageTableStat {
+                    key: (*table).to_string(),
+                    rows,
+                    bytes,
+                }
+            })
+            .collect()
+    }
+
+    pub fn vacuum(&self) -> rusqlite::Result<()> {
+        let conn = self.conn.lock().expect("db mutex poisoned");
+        conn.execute_batch("VACUUM")?;
+        if self.path.is_some() {
+            let _ = conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE)");
+        }
+        Ok(())
     }
 
     pub fn get_stats(&self, window_hours: i64) -> rusqlite::Result<DashboardStats> {
@@ -1680,5 +1808,80 @@ mod tests {
         assert_eq!(loaded.asn, Some(45102));
         assert!(db.get_ip_geo("223.5.5.5", 1_001).is_none());
         assert!(db.get_ip_geo("2001:4860:4860::8888", 0).is_none());
+    }
+
+    #[test]
+    fn storage_overview_counts_tables_and_clears_runtime_data() {
+        let db = GuardDatabase::open(":memory:").unwrap();
+        let now = now_ms();
+        db.insert_log(sample_log(now)).unwrap();
+        db.insert_audit("admin", "127.0.0.1", "settings.update", "guard settings", "test")
+            .unwrap();
+        db.insert_backend("keep", "http://127.0.0.1:25500", "", 1, true, false, None, "")
+            .unwrap();
+        let geo = IpGeoInfo {
+            ip: "223.5.5.5".into(),
+            country: Some("China".into()),
+            ..Default::default()
+        };
+        db.save_ip_geo("223.5.5.5", &geo, now).unwrap();
+
+        let usage = db.get_database_usage();
+        assert!(usage.in_memory);
+        assert_eq!(usage.disk_bytes, 0);
+        assert!(usage.logical_bytes > 0);
+
+        let stats = db.get_table_stats();
+        let find = |key: &str| stats.iter().find(|item| item.key == key).unwrap();
+        assert_eq!(find("request_logs").rows, 1);
+        assert_eq!(find("admin_audit").rows, 1);
+        assert_eq!(find("ip_geo").rows, 1);
+        assert_eq!(find("backends").rows, 1);
+        assert!(find("request_logs").bytes > 0);
+        assert!(find("admin_audit").bytes > 0);
+
+        assert_eq!(db.clear_all_logs().unwrap(), 1);
+        assert_eq!(db.clear_audit_logs().unwrap(), 1);
+        assert_eq!(db.clear_ip_geo_cache().unwrap(), 1);
+        db.vacuum().unwrap();
+
+        let stats = db.get_table_stats();
+        let find = |key: &str| stats.iter().find(|item| item.key == key).unwrap();
+        assert_eq!(find("request_logs").rows, 0);
+        assert_eq!(find("admin_audit").rows, 0);
+        assert_eq!(find("ip_geo").rows, 0);
+        assert_eq!(find("backends").rows, 1);
+    }
+
+    #[test]
+    fn file_database_usage_shrinks_after_cleanup_and_vacuum() {
+        let path = std::env::temp_dir().join(format!("subgate-storage-{}.db", now_ms()));
+        let path_str = path.to_string_lossy().to_string();
+        {
+            let db = GuardDatabase::open(&path_str).unwrap();
+            let now = now_ms();
+            for i in 0..120 {
+                let mut log = sample_log(now + i);
+                log.query_raw = "x".repeat(4096);
+                db.insert_log(log).unwrap();
+            }
+            let before = db.get_database_usage();
+            assert!(!before.in_memory);
+            assert!(before.logical_bytes > 200_000);
+            assert!(before.db_file_bytes + before.wal_bytes > 0);
+
+            assert_eq!(db.clear_all_logs().unwrap(), 120);
+            db.vacuum().unwrap();
+            let after = db.get_database_usage();
+            assert!(after.logical_bytes < before.logical_bytes);
+            assert!(after.disk_bytes < before.disk_bytes);
+            assert!(after.free_bytes <= 8192);
+        }
+        let _ = std::fs::remove_file(&path);
+        for suffix in ["-wal", "-shm"] {
+            let mut raw = path.as_os_str().to_os_string();
+            raw.push(suffix);
+            let _ = std::fs::remove_file(std::path::PathBuf::from(raw));
+        }
     }
 }

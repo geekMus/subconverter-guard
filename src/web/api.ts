@@ -17,6 +17,9 @@ import type {
   RequestLogRecord,
   RoutingSettings,
   RuntimeSettings,
+  StorageCleanupResult,
+  StorageCleanupTarget,
+  StorageOverview,
   SubscriptionInsight,
 } from "@shared/types";
 
@@ -116,6 +119,13 @@ export const api = {
       olderThanDays !== undefined ? `/api/admin/logs?olderThanDays=${olderThanDays}` : "/api/admin/logs",
       { method: "DELETE" },
     ),
+
+  storageOverview: () => request<StorageOverview>("/api/admin/storage"),
+  cleanupStorage: (targets: StorageCleanupTarget[]) =>
+    request<StorageCleanupResult>("/api/admin/storage/cleanup", {
+      method: "POST",
+      body: JSON.stringify({ targets }),
+    }),
 
   blacklist: (type?: string) =>
     request<BlacklistEntry[]>(

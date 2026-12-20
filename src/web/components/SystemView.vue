@@ -5,6 +5,7 @@ import { computed, onMounted, ref } from "vue";
 import { api } from "../api";
 import { formatTime } from "../format";
 import { ensureIpGeo, ipGeoText } from "../ipGeo";
+import StoragePanel from "./StoragePanel.vue";
 import ConfirmDialog from "./ui/ConfirmDialog.vue";
 import EmptyState from "./ui/EmptyState.vue";
 import UiButton from "./ui/UiButton.vue";
@@ -207,6 +208,9 @@ const AUDIT_ACTION_LABELS: Record<string, string> = {
   "login.success": "登录成功",
   "login.failure": "登录失败",
   "login.blocked": "登录次数受限",
+  "logs.clear": "清空请求日志",
+  "logs.prune": "清理过期日志",
+  "storage.cleanup": "清理存储数据",
 };
 
 function auditLabel(action: string): string {
@@ -220,8 +224,19 @@ function auditTone(action: string): string {
   if (action.includes("create") || action.includes("import") || action === "login.success") {
     return "st-pill--ok";
   }
-  if (action.includes("update") || action.includes("purge")) return "st-pill--accent";
+  if (
+    action.includes("update") ||
+    action.includes("purge") ||
+    action === "storage.cleanup" ||
+    action.startsWith("logs.")
+  ) {
+    return "st-pill--accent";
+  }
   return "";
+}
+
+function forwardNotify(msg: string, tone?: "ok" | "err") {
+  emit("notify", msg, tone);
 }
 
 onMounted(() => {
@@ -337,6 +352,8 @@ onMounted(() => {
           </div>
         </form>
       </section>
+
+      <StoragePanel @notify="forwardNotify" @cleaned="loadAudit" />
 
       <section class="st-card st-settings-section overflow-hidden lg:col-span-2">
         <header class="st-settings-section-head">

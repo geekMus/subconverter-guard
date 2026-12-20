@@ -118,6 +118,39 @@ export interface LogStorageStats {
   databaseBytes: number;
 }
 
+export interface StorageTableStat {
+  key: string;
+  rows: number;
+  bytes: number;
+}
+
+export interface StorageOverview {
+  tables: StorageTableStat[];
+  logicalBytes: number;
+  dbFileBytes: number;
+  walBytes: number;
+  shmBytes: number;
+  diskBytes: number;
+  freeBytes: number;
+  inMemory: boolean;
+  logStorage: LogStorageStats;
+  cacheEnabled: boolean;
+  cacheEntries: number;
+  cacheMaxEntries: number;
+}
+
+export type StorageCleanupTarget = "requestLogs" | "auditLogs" | "ipGeoCache" | "responseCache";
+
+export interface StorageCleanupResult {
+  clearedRequestLogs: number;
+  clearedAuditLogs: number;
+  clearedIpGeo: number;
+  purgedCacheEntries: number;
+  reclaimedBytes: number;
+  vacuumed: boolean;
+  storage: StorageOverview;
+}
+
 export interface RuntimeSettings {
   rateLimitEnabled: boolean;
   rateLimitMax: number;

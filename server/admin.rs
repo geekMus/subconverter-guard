@@ -25,7 +25,8 @@ use crate::guard::validate_blacklist_pattern;
 use crate::ip::{parse_trusted_proxies, resolve_client_ip};
 use crate::models::{
     AuthState, BackendAction, BackendRecord, BackendUpsert, BlacklistInput, BlacklistPatch,
-    ConvertTestBody, RequestLogRecord, RoutingSettings, RuntimeSettings,
+    ConvertTestBody, RequestLogRecord, RoutingSettings, RuntimeSettings, StorageCleanupResult,
+    StorageOverview,
 };
 use crate::proxy::{execute_backend_action, run_convert_test};
 use crate::upstream::{Backend, encrypt_token, execute_backend_action_for, probe_backend};
@@ -610,13 +611,27 @@ pub async fn delete_logs(
     if let Some(r) = require_auth(&headers, &state) {
         return r;
     }
+    let audit_action = if q.older_than_days.is_some() { "logs.prune" } else { "logs.clear" };
     let res = match q.older_than_days {
         Some(days) if days >= 0 => state.db.prune_logs_older_than_days(days),
         Some(_) => return err_response(StatusCode::BAD_REQUEST, "olderThanDays 参数无效"),
         None => state.db.clear_all_logs(),
     };
     match res {
-        Ok(deleted) => Json(json!({ "deleted": deleted })).into_response(),
+        Ok(deleted) => {
+            if deleted > 0 {
+                let _ = state.db.vacuum();
+                audit(
+                    &state,
+                    Some(&headers),
+                    "",
+                    audit_action,
+                    "request logs",
+                    &format!("deleted={deleted}"),
+                );
+            }
+            Json(json!({ "deleted": deleted })).into_response()
+        }
         Err(e) => err_response(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
     }
 }
@@ -683,6 +698,142 @@ pub async fn log_storage(State(state): State<AppState>, headers: HeaderMap) -> R
         Ok(stats) => Json(stats).into_response(),
         Err(e) => err_response(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
     }
+}
+
+fn build_storage_overview(state: &AppState) -> rusqlite::Result<StorageOverview> {
+    let settings = state.get_settings();
+    let log_storage = state.db.get_log_storage(
+        settings.log_retention_days,
+        settings.log_max_rows,
+        state.config.cleanup_interval_sec,
+    )?;
+    let usage = state.db.get_database_usage();
+    let routing = state.pool.routing();
+    let cache = state
+        .cache
+        .stats(routing.cache_enabled, routing.cache_max_entries);
+    Ok(StorageOverview {
+        tables: state.db.get_table_stats(),
+        logical_bytes: usage.logical_bytes,
+        db_file_bytes: usage.db_file_bytes,
+        wal_bytes: usage.wal_bytes,
+        shm_bytes: usage.shm_bytes,
+        disk_bytes: usage.disk_bytes,
+        free_bytes: usage.free_bytes,
+        in_memory: usage.in_memory,
+        log_storage,
+        cache_enabled: cache.enabled,
+        cache_entries: cache.entries as i64,
+        cache_max_entries: cache.max_entries as i64,
+    })
+}
+
+pub async fn storage_overview(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    if let Some(r) = require_auth(&headers, &state) {
+        return r;
+    }
+    match build_storage_overview(&state) {
+        Ok(storage) => Json(storage).into_response(),
+        Err(e) => err_response(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
+    }
+}
+
+#[derive(Deserialize)]
+pub struct StorageCleanupRequest {
+    #[serde(default)]
+    pub targets: Vec<String>,
+}
+
+pub async fn cleanup_storage(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(body): Json<StorageCleanupRequest>,
+) -> Response {
+    if let Some(r) = require_auth(&headers, &state) {
+        return r;
+    }
+    if body.targets.is_empty() {
+        return err_response(StatusCode::BAD_REQUEST, "请至少选择一项要清理的数据");
+    }
+    let (mut want_logs, mut want_audit, mut want_geo, mut want_cache) =
+        (false, false, false, false);
+    for target in &body.targets {
+        match target.as_str() {
+            "requestLogs" => want_logs = true,
+            "auditLogs" => want_audit = true,
+            "ipGeoCache" => want_geo = true,
+            "responseCache" => want_cache = true,
+            _ => return err_response(StatusCode::BAD_REQUEST, "不支持清理的数据类型"),
+        }
+    }
+
+    let before = state.db.get_database_usage();
+    let mut cleared_request_logs = 0i64;
+    let mut cleared_audit_logs = 0i64;
+    let mut cleared_ip_geo = 0i64;
+    let mut purged_cache_entries = 0i64;
+
+    if want_logs {
+        match state.db.clear_all_logs() {
+            Ok(n) => cleared_request_logs = n as i64,
+            Err(e) => {
+                return err_response(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string());
+            }
+        }
+    }
+    if want_geo {
+        match state.geo.clear_cache() {
+            Ok(n) => cleared_ip_geo = n as i64,
+            Err(e) => {
+                return err_response(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string());
+            }
+        }
+    }
+    if want_audit {
+        match state.db.clear_audit_logs() {
+            Ok(n) => cleared_audit_logs = n as i64,
+            Err(e) => {
+                return err_response(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string());
+            }
+        }
+    }
+    if want_cache {
+        purged_cache_entries = state.cache.purge() as i64;
+    }
+
+    audit(
+        &state,
+        Some(&headers),
+        "",
+        "storage.cleanup",
+        "storage",
+        &format!(
+            "targets={} clearedLogs={} clearedAudit={} clearedIpGeo={} purgedCache={}",
+            body.targets.join(","),
+            cleared_request_logs,
+            cleared_audit_logs,
+            cleared_ip_geo,
+            purged_cache_entries
+        ),
+    );
+
+    let db_touched = want_logs || want_audit || want_geo;
+    let vacuumed = db_touched && state.db.vacuum().is_ok();
+    let after = state.db.get_database_usage();
+    let storage = match build_storage_overview(&state) {
+        Ok(storage) => storage,
+        Err(e) => return err_response(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
+    };
+    Json(StorageCleanupResult {
+        cleared_request_logs,
+        cleared_audit_logs,
+        cleared_ip_geo,
+        purged_cache_entries,
+        reclaimed_bytes: before.disk_bytes.saturating_sub(after.disk_bytes),
+        vacuumed,
+        storage,
+    })
+    .into_response()
 }
 
 pub async fn export_logs(
