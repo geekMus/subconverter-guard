@@ -296,19 +296,22 @@ onBeforeUnmount(() => {
   <div class="st-page st-page--fill">
     <!-- Toolbar: filters + log actions -->
     <form class="st-card st-toolbar-card" @submit.prevent="applyFilters">
-      <div class="flex flex-wrap items-center gap-2">
-        <div class="flex w-full items-center gap-2 sm:contents">
-          <div class="relative min-w-0 flex-1 sm:min-w-[200px]">
-            <Search
-              class="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-ink-3"
-            />
-            <input
-              v-model="filters.q"
-              type="text"
-              placeholder="搜索 IP、订阅地址或订阅 ID"
-              class="field pl-9"
-            />
-          </div>
+      <div class="flex flex-wrap items-end gap-2">
+        <div class="flex w-full items-end gap-2 sm:contents">
+          <label class="st-filter-field min-w-0 flex-1 sm:min-w-[240px]">
+            <span class="st-filter-label">关键词</span>
+            <div class="relative">
+              <Search
+                class="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-ink-3"
+              />
+              <input
+                v-model="filters.q"
+                type="text"
+                placeholder="IP、订阅地址或订阅 ID"
+                class="field pl-9"
+              />
+            </div>
+          </label>
           <UiButton :aria-expanded="showAdvanced" @click="showAdvanced = !showAdvanced" variant="quiet" size="sm" class="shrink-0 px-3 sm:hidden">
             <SlidersHorizontal class="h-3.5 w-3.5" />
             {{ showAdvanced ? "收起" : "更多筛选" }}
@@ -323,37 +326,50 @@ onBeforeUnmount(() => {
         <div
           :class="
             showAdvanced
-              ? 'flex w-full flex-wrap items-center gap-2 sm:contents'
+              ? 'flex w-full flex-wrap items-end gap-2 sm:contents'
               : 'hidden sm:contents'
           "
         >
-          <input
-            v-model="filters.ip"
-            type="text"
-            placeholder="客户端 IP"
-            class="field mono w-[calc(50%-0.25rem)] sm:w-[138px]"
-          />
-          <input
-            v-model="filters.subId"
-            type="text"
-            placeholder="订阅 ID"
-            class="field mono w-[calc(50%-0.25rem)] sm:w-[138px]"
-          />
-          <input
-            v-model="filters.domain"
-            type="text"
-            placeholder="订阅域名"
-            class="field mono w-[calc(50%-0.25rem)] sm:w-[148px]"
-          />
-          <input
-            v-model="filters.target"
-            type="text"
-            placeholder="转换格式"
-            class="field mono w-[calc(50%-0.25rem)] sm:w-[112px]"
-          />
+          <label class="st-filter-field w-[calc(50%-0.25rem)] sm:w-[142px]">
+            <span class="st-filter-label">客户端 IP</span>
+            <input
+              v-model="filters.ip"
+              type="text"
+              placeholder="例如 1.1.1.1"
+              class="field mono"
+            />
+          </label>
+          <label class="st-filter-field w-[calc(50%-0.25rem)] sm:w-[142px]">
+            <span class="st-filter-label">订阅 ID</span>
+            <input
+              v-model="filters.subId"
+              type="text"
+              placeholder="订阅 ID"
+              class="field mono"
+            />
+          </label>
+          <label class="st-filter-field w-[calc(50%-0.25rem)] sm:w-[152px]">
+            <span class="st-filter-label">订阅域名</span>
+            <input
+              v-model="filters.domain"
+              type="text"
+              placeholder="sub.example.com"
+              class="field mono"
+            />
+          </label>
+          <label class="st-filter-field w-[calc(50%-0.25rem)] sm:w-[118px]">
+            <span class="st-filter-label">转换格式</span>
+            <input
+              v-model="filters.target"
+              type="text"
+              placeholder="clash"
+              class="field mono"
+            />
+          </label>
         </div>
-        <div class="flex w-full items-center gap-2 sm:contents">
-          <div class="min-w-0 flex-1 sm:w-[132px] sm:flex-none">
+        <div class="flex w-full items-end gap-2 sm:contents">
+          <div class="st-filter-field min-w-0 flex-1 sm:w-[136px] sm:flex-none">
+            <span class="st-filter-label">请求结果</span>
             <UiSelect v-model="filters.action" :options="actionOptions" aria-label="按请求结果筛选" />
           </div>
           <div class="flex shrink-0 items-center gap-1.5 sm:gap-2">
@@ -370,7 +386,7 @@ onBeforeUnmount(() => {
             </UiButton>
           </div>
         </div>
-        <div class="flex w-full flex-wrap items-center gap-2 sm:ml-auto sm:w-auto">
+        <div class="st-toolbar-actions flex w-full flex-wrap items-center gap-2 sm:ml-auto sm:w-auto sm:self-stretch">
           <UiButton :title="liveEnabled ? '点击暂停实时更新' : '点击恢复实时更新'" :class="{ 'st-live-btn--on': liveEnabled }" @click="liveEnabled = !liveEnabled" variant="quiet" size="sm" class="gap-1.5 px-2.5 sm:gap-2 sm:px-3">
             <span class="st-dot" :class="liveDotClass" />
             {{ liveLabel }}
@@ -410,7 +426,7 @@ onBeforeUnmount(() => {
     <!-- Log storage & retention summary -->
     <div
       v-if="storage"
-      class="st-log-meta flex flex-wrap items-center gap-x-4 gap-y-1 text-[11.5px] text-ink-3"
+      class="st-log-meta flex flex-wrap items-center gap-x-4 gap-y-1 text-[11.5px] text-ink-2"
     >
       <span>
         日志总数

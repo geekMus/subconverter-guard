@@ -194,7 +194,7 @@ onMounted(() => {
 </script>
 
 <template>
-  <section class="st-card st-settings-section overflow-hidden lg:col-span-2">
+  <section id="system-storage" class="st-card st-settings-section overflow-hidden lg:col-span-2">
     <header class="st-settings-section-head">
       <div class="min-w-0 flex-1">
         <div class="flex items-center justify-between gap-3">

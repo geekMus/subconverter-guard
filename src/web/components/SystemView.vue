@@ -350,8 +350,16 @@ onMounted(() => {
 
 <template>
   <div class="st-page">
+    <nav class="st-anchor-nav" aria-label="系统分组">
+      <a class="st-anchor-link" href="#system-alerts">告警通知</a>
+      <a class="st-anchor-link" href="#system-config">配置导入导出</a>
+      <a class="st-anchor-link" href="#system-account">管理密码</a>
+      <a class="st-anchor-link" href="#system-totp">两步验证</a>
+      <a class="st-anchor-link" href="#system-storage">存储与数据</a>
+      <a class="st-anchor-link" href="#system-audit">操作记录</a>
+    </nav>
     <div class="st-settings-grid">
-      <section class="st-card st-settings-section">
+      <section id="system-alerts" class="st-card st-settings-section">
         <header class="st-settings-section-head">
           <div class="st-settings-head-main">
             <span class="st-head-icon st-head-icon--amber"><Bell class="h-3.5 w-3.5" /></span>
@@ -369,7 +377,7 @@ onMounted(() => {
         </div>
       </section>
 
-      <section class="st-card st-settings-section">
+      <section id="system-config" class="st-card st-settings-section">
         <header class="st-settings-section-head">
           <div class="st-settings-head-main">
             <span class="st-head-icon st-head-icon--green"><FileJson class="h-3.5 w-3.5" /></span>
@@ -406,7 +414,7 @@ onMounted(() => {
         </div>
       </section>
 
-      <section class="st-card st-settings-section lg:col-span-2">
+      <section id="system-account" class="st-card st-settings-section lg:col-span-2">
         <header class="st-settings-section-head">
           <div class="st-settings-head-main">
             <span class="st-head-icon st-head-icon--rose"><ShieldCheck class="h-3.5 w-3.5" /></span>
@@ -457,7 +465,7 @@ onMounted(() => {
         </form>
       </section>
 
-      <section class="st-card st-settings-section lg:col-span-2">
+      <section id="system-totp" class="st-card st-settings-section lg:col-span-2">
         <header class="st-settings-section-head">
           <div class="min-w-0 flex-1">
             <div class="flex items-center justify-between gap-3">
@@ -558,7 +566,7 @@ onMounted(() => {
 
       <StoragePanel @notify="forwardNotify" @cleaned="loadAudit" />
 
-      <section class="st-card st-settings-section overflow-hidden lg:col-span-2">
+      <section id="system-audit" class="st-card st-settings-section overflow-hidden lg:col-span-2">
         <header class="st-settings-section-head">
           <div class="min-w-0 flex-1">
             <div class="flex items-center justify-between gap-3">
