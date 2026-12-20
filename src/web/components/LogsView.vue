@@ -3,7 +3,6 @@ import type { BlacklistType, LogStorageStats, RequestLogRecord } from "@shared/t
 import {
   ChevronLeft,
   ChevronRight,
-  Copy,
   Download,
   Inbox,
   RefreshCw,
@@ -14,18 +13,16 @@ import {
 } from "lucide-vue-next";
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 import { api } from "../api";
-import { copyToClipboard } from "../clipboard";
 import { ensureIpGeo, ipGeoText } from "../ipGeo";
 import {
   ACTION_META,
-  BLACKLIST_TYPE_META,
   formatBytes,
   formatClock,
-  formatExpireUnix,
   formatFullTime,
   formatInterval,
   formatTime,
 } from "../format";
+import RequestLogDetail from "./RequestLogDetail.vue";
 import ConfirmDialog from "./ui/ConfirmDialog.vue";
 import EmptyState from "./ui/EmptyState.vue";
 import UiButton from "./ui/UiButton.vue";
@@ -97,26 +94,6 @@ const showAdvanced = ref(false);
 let eventSource: EventSource | null = null;
 
 const totalPages = computed(() => Math.max(1, Math.ceil(total.value / pageSize)));
-
-function outcomeLabel(outcome: string): string {
-  const map: Record<string, string> = {
-    success: "成功",
-    client_error: "请求有误",
-    http_5xx: "后端异常",
-    rate_limited: "后端请求过多",
-    timeout: "超时",
-    connect_error: "连接失败",
-    body_error: "返回内容读取失败",
-  };
-  return map[outcome] ?? outcome;
-}
-
-function outcomeTone(outcome: string): string {
-  if (outcome === "success") return "st-pill--ok";
-  if (outcome === "client_error") return "";
-  if (outcome === "rate_limited") return "st-pill--warn";
-  return "st-pill--danger";
-}
 
 function cacheMeta(status: string | null): { label: string; className: string } | null {
   if (status === "hit") return { label: "使用缓存", className: "st-pill--ok" };
@@ -276,15 +253,6 @@ watch(
   },
   { immediate: true },
 );
-
-async function copyText(text: string) {
-  try {
-    await copyToClipboard(text);
-    emit("notify", "已复制到剪贴板", "ok");
-  } catch {
-    emit("notify", "复制失败，请手动选中复制", "err");
-  }
-}
 
 function requestClearLogs() {
   confirmClearOpen.value = true;
@@ -650,248 +618,12 @@ onBeforeUnmount(() => {
       :description="selected ? formatFullTime(selected.ts) : undefined"
       @update:open="(value) => !value && (selected = null)"
     >
-      <div v-if="selected" class="space-y-6 text-xs">
-          <!-- Status row -->
-          <div class="flex flex-wrap items-center gap-2">
-            <span class="st-pill st-pill--dot" :class="ACTION_META[selected.action].className">
-              {{ ACTION_META[selected.action].label }}
-              <span class="mono font-normal opacity-70">{{ selected.statusCode }}</span>
-            </span>
-            <span class="st-pill">
-              耗时 <span class="mono text-ink">{{ selected.latencyMs }} ms</span>
-            </span>
-            <span class="st-pill">
-              返回大小 <span class="mono text-ink">{{ formatBytes(selected.responseBytes) }}</span>
-            </span>
-            <span v-if="selected.backendName" class="st-pill">
-              后端 <span class="text-ink">{{ selected.backendName }}</span>
-            </span>
-            <span
-              v-if="selected.cacheStatus && cacheMeta(selected.cacheStatus)"
-              class="st-pill"
-              :class="cacheMeta(selected.cacheStatus)!.className"
-            >
-              {{ cacheMeta(selected.cacheStatus)!.label }}
-            </span>
-            <span
-              v-if="selected.responseKind === 'subscription'"
-              class="st-pill st-pill--dot st-pill--ok"
-              title="根据后端返回的状态码、响应头和内容识别为订阅配置"
-            >
-              订阅响应
-            </span>
-            <span
-              v-else-if="selected.responseKind === 'other'"
-              class="st-pill st-pill--dot"
-              title="后端返回了响应，但不包含订阅流量头或可识别的订阅配置内容"
-            >
-              非订阅响应
-            </span>
-          </div>
-
-          <!-- Attempt chain -->
-          <section v-if="selected.attempts && selected.attempts.length > 0" class="space-y-2.5">
-            <p class="st-rule-title">尝试过程（共 {{ selected.attempts.length }} 次）</p>
-            <div class="space-y-1.5">
-              <div
-                v-for="(attempt, idx) in selected.attempts"
-                :key="idx"
-                class="flex flex-wrap items-center gap-2 rounded-field border border-line bg-soft px-3 py-2"
-              >
-                <span class="mono text-[10px] text-ink-3">#{{ idx + 1 }}</span>
-                <span class="font-medium text-ink">{{ attempt.backendName }}</span>
-                <span class="st-pill st-pill--dot" :class="outcomeTone(attempt.outcome)">
-                  {{ outcomeLabel(attempt.outcome) }}
-                </span>
-                <span v-if="attempt.status" class="mono text-ink-2">{{ attempt.status }}</span>
-                <span class="mono text-ink-3">{{ attempt.latencyMs }} ms</span>
-                <span
-                  v-if="attempt.error"
-                  class="min-w-0 flex-1 truncate text-[11px] text-danger"
-                  :title="attempt.error"
-                >
-                  {{ attempt.error }}
-                </span>
-              </div>
-            </div>
-          </section>
-
-          <!-- Matched rule -->
-          <div
-            v-if="selected.matchedRuleValue"
-            class="rounded-card border border-danger/25 bg-danger-soft p-4"
-          >
-            <div class="font-medium text-danger">被黑名单规则 #{{ selected.matchedRuleId }} 拦截</div>
-            <div class="st-code-block mt-2 !border-transparent !bg-transparent !px-0 !py-0 text-ink">
-              [{{ selected.matchedRuleType ? (BLACKLIST_TYPE_META[selected.matchedRuleType]?.label ?? selected.matchedRuleType) : "规则" }}]
-              {{ selected.matchedRuleValue }}
-            </div>
-          </div>
-
-          <!-- Basic info -->
-          <section class="space-y-2.5">
-            <p class="st-rule-title">基本信息</p>
-            <dl class="space-y-2.5 rounded-card border border-line bg-soft p-4">
-              <div class="flex items-start justify-between gap-4">
-                <dt class="shrink-0 text-ink-3">客户端 IP</dt>
-                <dd class="min-w-0 text-right">
-                  <div class="mono break-all text-ink">{{ selected.clientIp }}</div>
-                  <div v-if="ipGeoText(selected.clientIp)" class="mt-0.5 break-all text-[11px] text-ink-3">
-                    {{ ipGeoText(selected.clientIp) }}
-                  </div>
-                </dd>
-              </div>
-              <div class="flex items-start justify-between gap-4">
-                <dt class="shrink-0 text-ink-3">请求路径</dt>
-                <dd class="mono min-w-0 text-right break-all text-ink">
-                  {{ selected.method }} {{ selected.path }}
-                </dd>
-              </div>
-              <div class="flex items-start justify-between gap-4">
-                <dt class="shrink-0 text-ink-3">转换格式</dt>
-                <dd class="mono text-ink">{{ selected.target || "—" }}</dd>
-              </div>
-              <div
-                v-if="selected.queryRaw && selected.responseKind !== 'subscription'"
-                class="flex items-start justify-between gap-4"
-              >
-                <dt class="shrink-0 text-ink-3">请求查询</dt>
-                <dd class="mono min-w-0 text-right break-all text-ink-2">
-                  {{ selected.queryRaw }}
-                </dd>
-              </div>
-              <div class="flex items-start justify-between gap-4">
-                <dt class="shrink-0 text-ink-3">客户端标识（User-Agent）</dt>
-                <dd class="mono min-w-0 text-right break-all text-ink">
-                  {{ selected.userAgent || "—" }}
-                </dd>
-              </div>
-            </dl>
-          </section>
-
-          <!-- Sub IDs -->
-          <section class="space-y-2.5">
-            <p class="st-rule-title">订阅 ID（{{ selected.subIds.length }}）</p>
-            <div v-if="selected.subIds.length > 0" class="space-y-1.5">
-              <div
-                v-for="id in selected.subIds"
-                :key="id"
-                class="flex items-center justify-between gap-2 rounded-field border border-line bg-soft px-3 py-2"
-              >
-                <span class="mono min-w-0 break-all text-ink">{{ id }}</span>
-                <div class="flex shrink-0 items-center gap-0.5">
-                  <button
-                    type="button"
-                    class="st-icon-btn h-7 w-7"
-                    title="复制"
-                    aria-label="复制订阅 ID"
-                    @click="copyText(id)"
-                  >
-                    <Copy class="h-3.5 w-3.5" />
-                  </button>
-                  <button
-                    type="button"
-                    class="st-icon-btn st-icon-btn--danger h-7 w-7"
-                    title="拉黑该订阅 ID"
-                    aria-label="拉黑该订阅 ID"
-                    @click="
-                      emit('quickBan', { type: 'sub_id', pattern: id, reason: `来自日志 #${selected.id}` })
-                    "
-                  >
-                    <ShieldBan class="h-3.5 w-3.5" />
-                  </button>
-                </div>
-              </div>
-            </div>
-            <p v-else-if="selected.responseKind === 'other'" class="text-ink-3">
-              没有识别到订阅 ID（后端返回未识别为订阅配置）
-            </p>
-            <p v-else class="text-ink-3">没有识别到订阅 ID</p>
-          </section>
-
-          <!-- Sub URLs -->
-          <section class="space-y-2.5">
-            <p class="st-rule-title">订阅地址（{{ selected.subUrls.length }}）</p>
-            <div v-if="selected.subUrls.length > 0" class="space-y-2">
-              <div
-                v-for="u in selected.subUrls"
-                :key="u"
-                class="rounded-field border border-line bg-soft p-3"
-              >
-                <div class="mono break-all text-ink">{{ u }}</div>
-                <div class="mt-2.5 flex flex-wrap items-center gap-1">
-                  <UiButton @click="copyText(u)" variant="ghost" size="sm" class="h-7 px-2 text-[0.72rem]">
-                    <Copy class="h-3 w-3" /> 复制地址
-                  </UiButton>
-                  <UiButton @click=" emit('quickBan', { type: 'url', pattern: u, reason: `来自日志 #${selected.id}` }) " variant="ghost" size="sm" class="h-7 px-2 text-[0.72rem] hover:text-danger">
-                    <ShieldBan class="h-3 w-3" /> 拉黑该地址
-                  </UiButton>
-                </div>
-              </div>
-            </div>
-            <p v-else-if="selected.responseKind === 'other'" class="text-ink-3">
-              未记录订阅地址（后端返回未识别为订阅配置）
-            </p>
-            <p v-else class="text-ink-3">没有订阅地址参数</p>
-          </section>
-
-          <!-- Domains -->
-          <section v-if="selected.subDomains.length > 0" class="space-y-2.5">
-            <p class="st-rule-title">订阅域名</p>
-            <div class="flex flex-wrap gap-1.5">
-              <button
-                v-for="d in selected.subDomains"
-                :key="d"
-                type="button"
-                class="st-pill transition-colors hover:border-danger/35 hover:text-danger"
-                title="点击拉黑该域名"
-                @click="
-                  emit('quickBan', { type: 'domain', pattern: d, reason: `来自日志 #${selected.id}` })
-                "
-              >
-                <span class="mono">{{ d }}</span>
-                <ShieldBan class="h-3 w-3 opacity-70" />
-              </button>
-            </div>
-          </section>
-
-          <!-- Remote config -->
-          <section v-if="selected.configUrl" class="space-y-2.5">
-            <p class="st-rule-title">远程配置地址</p>
-            <div class="st-code-block bg-soft">{{ selected.configUrl }}</div>
-          </section>
-
-          <!-- Subscription userinfo -->
-          <section v-if="selected.userinfo" class="space-y-2.5">
-            <p class="st-rule-title">订阅流量信息</p>
-            <div class="grid grid-cols-2 gap-3 rounded-card border border-line bg-soft p-4">
-              <div>
-                <div class="text-[10.5px] text-ink-3">上传</div>
-                <div class="mono mt-0.5 text-ink">{{ formatBytes(selected.userinfo.upload ?? 0) }}</div>
-              </div>
-              <div>
-                <div class="text-[10.5px] text-ink-3">下载</div>
-                <div class="mono mt-0.5 text-ink">{{ formatBytes(selected.userinfo.download ?? 0) }}</div>
-              </div>
-              <div>
-                <div class="text-[10.5px] text-ink-3">总量</div>
-                <div class="mono mt-0.5 text-ink">{{ formatBytes(selected.userinfo.total ?? 0) }}</div>
-              </div>
-              <div>
-                <div class="text-[10.5px] text-ink-3">到期</div>
-                <div class="mono mt-0.5 text-ink">{{ formatExpireUnix(selected.userinfo.expire) }}</div>
-              </div>
-            </div>
-          </section>
-
-          <!-- Error -->
-          <section v-if="selected.errorMessage" class="space-y-2.5">
-            <p class="st-rule-title">响应 / 错误摘要</p>
-            <pre
-              class="mono rounded-field bg-danger-soft p-3 text-[11px] leading-relaxed break-all whitespace-pre-wrap text-danger"
-            >{{ selected.errorMessage }}</pre>
-          </section>
-      </div>
+      <RequestLogDetail
+        v-if="selected"
+        :log="selected"
+        @quick-ban="(payload) => emit('quickBan', payload)"
+        @notify="(msg, tone) => emit('notify', msg, tone)"
+      />
       <template #footer>
         <div class="flex w-full flex-wrap items-center justify-between gap-2">
           <UiButton

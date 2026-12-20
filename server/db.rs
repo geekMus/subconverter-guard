@@ -141,6 +141,7 @@ fn map_log_row(row: &Row<'_>) -> rusqlite::Result<RequestLogRecord> {
     let latency_ms: i64 = row.get("latency_ms")?;
     let response_bytes: i64 = row.get("response_bytes")?;
     let attempts_json: Option<String> = row.get("attempts_json").unwrap_or(None);
+    let node_count: Option<i64> = row.get("node_count").unwrap_or(None);
 
     Ok(RequestLogRecord {
         id: row.get("id")?,
@@ -166,6 +167,7 @@ fn map_log_row(row: &Row<'_>) -> rusqlite::Result<RequestLogRecord> {
         error_message: row.get("error_message")?,
         userinfo: parse_userinfo(userinfo_json),
         response_kind: row.get("response_kind").unwrap_or(None),
+        node_count: node_count.and_then(|v| u32::try_from(v).ok()),
         backend_id: row.get("backend_id").unwrap_or(None),
         backend_name: row.get("backend_name").unwrap_or(None),
         attempt_count: row.get::<_, Option<i64>>("attempt_count").unwrap_or(None).unwrap_or(1),
@@ -263,7 +265,8 @@ impl GuardDatabase {
               matched_rule_value TEXT,
               error_message TEXT,
               userinfo_json TEXT,
-              response_kind TEXT
+              response_kind TEXT,
+              node_count INTEGER
             );
 
             CREATE INDEX IF NOT EXISTS idx_logs_ts ON request_logs (ts DESC);
@@ -369,6 +372,7 @@ impl GuardDatabase {
         )?;
         ensure_column(&conn, "request_logs", "cache_status", "TEXT")?;
         ensure_column(&conn, "request_logs", "response_kind", "TEXT")?;
+        ensure_column(&conn, "request_logs", "node_count", "INTEGER")?;
         conn.execute_batch(
             "CREATE INDEX IF NOT EXISTS idx_logs_backend ON request_logs (backend_id);",
         )?;
@@ -402,13 +406,13 @@ impl GuardDatabase {
                 status_code, upstream_status, latency_ms, response_bytes, action,
                 matched_rule_id, matched_rule_type, matched_rule_value, error_message, userinfo_json,
                 backend_id, backend_name, attempt_count, failover, attempts_json, cache_status,
-                response_kind
+                response_kind, node_count
             ) VALUES (
                 ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8,
                 ?9, ?10, ?11,
                 ?12, ?13, ?14, ?15, ?16,
                 ?17, ?18, ?19, ?20, ?21,
-                ?22, ?23, ?24, ?25, ?26, ?27, ?28
+                ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29
             )",
             params![
                 entry.ts,
@@ -439,6 +443,7 @@ impl GuardDatabase {
                 attempts_json,
                 entry.cache_status,
                 entry.response_kind,
+                entry.node_count.map(i64::from),
             ],
         )?;
         let id = conn.last_insert_rowid();
@@ -467,6 +472,7 @@ impl GuardDatabase {
             error_message: entry.error_message,
             userinfo: entry.userinfo,
             response_kind: entry.response_kind,
+            node_count: entry.node_count,
             backend_id: entry.backend_id,
             backend_name: entry.backend_name,
             attempt_count: entry.attempt_count,
@@ -1520,6 +1526,8 @@ impl GuardDatabase {
     ) -> rusqlite::Result<Vec<SubscriptionInsight>> {
         struct Acc {
             requests: i64,
+            node_count: Option<u32>,
+            latest_log_id: i64,
             first_seen: i64,
             last_seen: i64,
             upload: Option<u64>,
@@ -1533,32 +1541,37 @@ impl GuardDatabase {
         let conn = self.conn.lock().expect("db mutex poisoned");
         let cutoff = now_ms() - hours.clamp(1, 24 * 365) * 3_600_000;
         let mut stmt = conn.prepare(
-            "SELECT ts, sub_ids_json, sub_domains_json, userinfo_json, sub_urls_json FROM request_logs
+            "SELECT id, ts, sub_ids_json, sub_domains_json, userinfo_json, sub_urls_json, node_count FROM request_logs
              WHERE ts >= ?1 AND sub_ids_json != '[]'
                AND response_kind = 'subscription'
-             ORDER BY ts DESC",
+             ORDER BY ts DESC, id DESC",
         )?;
         let rows = stmt.query_map([cutoff], |r| {
             Ok((
                 r.get::<_, i64>(0)?,
-                r.get::<_, String>(1)?,
+                r.get::<_, i64>(1)?,
                 r.get::<_, String>(2)?,
-                r.get::<_, Option<String>>(3)?,
-                r.get::<_, String>(4)?,
+                r.get::<_, String>(3)?,
+                r.get::<_, Option<String>>(4)?,
+                r.get::<_, String>(5)?,
+                r.get::<_, Option<i64>>(6)?,
             ))
         })?;
         let mut map: HashMap<String, Acc> = HashMap::new();
         for row in rows {
-            let (ts, ids_raw, domains_raw, userinfo_raw, urls_raw) = row?;
+            let (log_id, ts, ids_raw, domains_raw, userinfo_raw, urls_raw, node_count_raw) = row?;
             let domains = parse_string_vec(domains_raw);
             let urls = parse_string_vec(urls_raw);
             let userinfo = parse_userinfo(userinfo_raw);
+            let node_count = node_count_raw.and_then(|v| u32::try_from(v).ok());
             for id in parse_string_vec(ids_raw) {
                 if id.trim().is_empty() {
                     continue;
                 }
                 let entry = map.entry(id).or_insert_with(|| Acc {
                     requests: 0,
+                    node_count: None,
+                    latest_log_id: log_id,
                     first_seen: ts,
                     last_seen: ts,
                     upload: None,
@@ -1591,6 +1604,9 @@ impl GuardDatabase {
                     entry.expire = u.expire;
                     entry.seen_userinfo = true;
                 }
+                if entry.node_count.is_none() && let Some(count) = node_count {
+                    entry.node_count = Some(count);
+                }
             }
         }
         let mut list: Vec<SubscriptionInsight> = map
@@ -1599,6 +1615,8 @@ impl GuardDatabase {
                 sub_id,
                 sub_urls: a.urls,
                 requests: a.requests,
+                node_count: a.node_count,
+                latest_log_id: a.latest_log_id,
                 first_seen: a.first_seen,
                 last_seen: a.last_seen,
                 upload: a.upload,
@@ -1643,6 +1661,7 @@ mod tests {
             error_message: None,
             userinfo: None,
             response_kind: None,
+            node_count: None,
             backend_id: None,
             backend_name: None,
             attempt_count: 1,
@@ -1724,7 +1743,8 @@ mod tests {
         confirmed.sub_ids = vec!["sub-a".into()];
         confirmed.sub_urls = vec!["https://a.example.com/api/v1/subscribe?token=token_a".into()];
         confirmed.response_kind = Some("subscription".into());
-        db.insert_log(confirmed).unwrap();
+        confirmed.node_count = Some(12);
+        let confirmed_id = db.insert_log(confirmed).unwrap().id;
         let mut legacy = sample_log(now - 2000);
         legacy.sub_ids = vec!["sub-a".into()];
         legacy.response_kind = None;
@@ -1743,6 +1763,18 @@ mod tests {
         );
         // 只有后端确认的订阅响应计入；无响应类型与明确非订阅响应均不计入
         assert_eq!(insights[0].requests, 1);
+        assert_eq!(insights[0].node_count, Some(12));
+        assert_eq!(insights[0].latest_log_id, confirmed_id);
+
+        let mut newer = sample_log(now - 500);
+        newer.sub_ids = vec!["sub-a".into()];
+        newer.response_kind = Some("subscription".into());
+        newer.node_count = Some(24);
+        let newer_id = db.insert_log(newer).unwrap().id;
+        let insights = db.list_subscriptions(24, 10).unwrap();
+        assert_eq!(insights[0].requests, 2);
+        assert_eq!(insights[0].node_count, Some(24));
+        assert_eq!(insights[0].latest_log_id, newer_id);
     }
 
     #[test]

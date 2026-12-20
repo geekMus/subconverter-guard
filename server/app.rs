@@ -1573,6 +1573,18 @@ mod tests {
         assert!(logs.items[0].sub_domains.contains(&"airport.example.com".into()));
         assert_eq!(logs.items[0].userinfo.as_ref().unwrap().total, Some(10000));
         assert_eq!(logs.items[0].response_kind.as_deref(), Some("subscription"));
+        assert_eq!(logs.items[0].node_count, Some(1));
+        let log_detail_text = client
+            .get(format!("{admin_base}/api/admin/logs/{}", logs.items[0].id))
+            .header(header::COOKIE, &cookie_pair)
+            .send()
+            .await
+            .unwrap()
+            .text()
+            .await
+            .unwrap();
+        let log_detail: RequestLogRecord = serde_json::from_str(&log_detail_text).unwrap();
+        assert_eq!(log_detail.node_count, Some(1));
 
         // 5b. Non-subscription responses never record subscription identity or analytics.
         let encoded_non_sub =
@@ -1600,6 +1612,7 @@ mod tests {
             serde_json::from_str(&non_sub_logs_text).unwrap();
         assert_eq!(non_sub_logs.total, 1);
         assert_eq!(non_sub_logs.items[0].response_kind.as_deref(), Some("other"));
+        assert_eq!(non_sub_logs.items[0].node_count, None);
         assert!(non_sub_logs.items[0].query_raw.contains("not_a_subscription_token"));
         assert!(non_sub_logs.items[0].sub_urls.is_empty());
         assert!(non_sub_logs.items[0].sub_domains.is_empty());
@@ -1618,6 +1631,8 @@ mod tests {
         let subs: Vec<serde_json::Value> = serde_json::from_str(&subs_text).unwrap();
         assert_eq!(subs.len(), 1);
         assert_eq!(subs[0]["subId"], "user_token_99");
+        assert_eq!(subs[0]["nodeCount"], 1);
+        assert_eq!(subs[0]["latestLogId"], logs.items[0].id);
 
         // 6. Add blacklist rule by sub_id
         let ban_res = client

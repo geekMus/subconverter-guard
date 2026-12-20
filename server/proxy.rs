@@ -15,8 +15,8 @@ use crate::models::{
     RequestAction, SubscriptionUserInfo,
 };
 use crate::parser::{
-    ParsedSubRequest, classify_upstream_response, parse_subscription_request,
-    parse_subscription_userinfo,
+    ParsedSubRequest, ResponseKind, classify_upstream_response, extract_node_count,
+    parse_subscription_request, parse_subscription_userinfo,
 };
 use crate::upstream::{
     Backend, SelectionContext, execute_backend_action_for,
@@ -148,6 +148,7 @@ struct LogDetails {
     error_message: Option<String>,
     userinfo: Option<SubscriptionUserInfo>,
     response_kind: Option<String>,
+    node_count: Option<u32>,
     matched_rule_id: Option<i64>,
     matched_rule_type: Option<crate::models::BlacklistType>,
     matched_rule_value: Option<String>,
@@ -162,6 +163,7 @@ struct SubscriptionLogFields {
     sub_domains: Vec<String>,
     sub_ids: Vec<String>,
     userinfo: Option<SubscriptionUserInfo>,
+    node_count: Option<u32>,
 }
 
 /// 只有后端明确返回可识别的订阅配置时才确认订阅身份；
@@ -170,6 +172,7 @@ fn confirmed_subscription_fields(
     response_kind: Option<&str>,
     parsed: &ParsedSubRequest,
     userinfo: Option<SubscriptionUserInfo>,
+    node_count: Option<u32>,
 ) -> SubscriptionLogFields {
     if response_kind == Some("subscription") {
         SubscriptionLogFields {
@@ -177,6 +180,7 @@ fn confirmed_subscription_fields(
             sub_domains: parsed.sub_domains.clone(),
             sub_ids: parsed.sub_ids.clone(),
             userinfo,
+            node_count,
         }
     } else {
         SubscriptionLogFields {
@@ -184,6 +188,7 @@ fn confirmed_subscription_fields(
             sub_domains: Vec::new(),
             sub_ids: Vec::new(),
             userinfo: None,
+            node_count: None,
         }
     }
 }
@@ -200,6 +205,7 @@ fn write_log(state: &AppState, meta: &RequestMeta<'_>, details: LogDetails) {
         details.response_kind.as_deref(),
         meta.parsed,
         details.userinfo,
+        details.node_count,
     );
     if let Ok(log) = state.db.insert_log(NewRequestLog {
         ts: meta.ts,
@@ -224,6 +230,7 @@ fn write_log(state: &AppState, meta: &RequestMeta<'_>, details: LogDetails) {
         error_message: details.error_message,
         userinfo: confirmed.userinfo,
         response_kind: details.response_kind,
+        node_count: confirmed.node_count,
         backend_id: details.backend_id,
         backend_name: details.backend_name,
         attempt_count,
@@ -607,6 +614,13 @@ fn finish_dispatch_response(
     } else {
         None
     };
+    let response_kind =
+        classify_upstream_response(status, &result.response.headers, &result.response.body);
+    let node_count = if response_kind == ResponseKind::Subscription {
+        extract_node_count(&result.response.headers, &result.response.body)
+    } else {
+        None
+    };
     let attempt_count = result.attempts.len();
     let failover = attempt_count > 1;
     write_log(
@@ -619,11 +633,8 @@ fn finish_dispatch_response(
             action,
             error_message,
             userinfo,
-            response_kind: Some(
-                classify_upstream_response(status, &result.response.headers, &result.response.body)
-                    .as_str()
-                    .into(),
-            ),
+            response_kind: Some(response_kind.as_str().into()),
+            node_count,
             matched_rule_id: None,
             matched_rule_type: None,
             matched_rule_value: None,
@@ -671,6 +682,12 @@ fn log_cache_hit(
     } else {
         None
     };
+    let response_kind = classify_upstream_response(status, &cached.headers, &cached.body);
+    let node_count = if response_kind == ResponseKind::Subscription {
+        extract_node_count(&cached.headers, &cached.body)
+    } else {
+        None
+    };
     write_log(
         state,
         meta,
@@ -681,11 +698,8 @@ fn log_cache_hit(
             action,
             error_message,
             userinfo,
-            response_kind: Some(
-                classify_upstream_response(status, &cached.headers, &cached.body)
-                    .as_str()
-                    .into(),
-            ),
+            response_kind: Some(response_kind.as_str().into()),
+            node_count,
             matched_rule_id: None,
             matched_rule_type: None,
             matched_rule_value: None,
@@ -753,6 +767,7 @@ pub async fn handle_guarded_proxy(
                 error_message: Some(decision.message.to_string()),
                 userinfo: None,
                 response_kind: None,
+                node_count: None,
                 matched_rule_id: matched.as_ref().map(|r| r.id),
                 matched_rule_type: matched.as_ref().map(|r| r.rule_type),
                 matched_rule_value: matched.map(|r| r.pattern),
@@ -906,6 +921,16 @@ pub async fn handle_guarded_proxy(
                     } else {
                         None
                     };
+                    let response_kind = classify_upstream_response(
+                        status,
+                        &flight.response.headers,
+                        &flight.response.body,
+                    );
+                    let node_count = if response_kind == ResponseKind::Subscription {
+                        extract_node_count(&flight.response.headers, &flight.response.body)
+                    } else {
+                        None
+                    };
                     write_log(
                         state,
                         &meta,
@@ -916,15 +941,8 @@ pub async fn handle_guarded_proxy(
                             action,
                             error_message,
                             userinfo,
-                            response_kind: Some(
-                                classify_upstream_response(
-                                    status,
-                                    &flight.response.headers,
-                                    &flight.response.body,
-                                )
-                                .as_str()
-                                .into(),
-                            ),
+                            response_kind: Some(response_kind.as_str().into()),
+                            node_count,
                             matched_rule_id: None,
                             matched_rule_type: None,
                             matched_rule_value: None,
@@ -1062,8 +1080,12 @@ mod tests {
             raw: "upload=1; download=2; total=100; expire=1893456000".into(),
         });
 
-        let confirmed =
-            confirmed_subscription_fields(Some("subscription"), &parsed, info.clone());
+        let confirmed = confirmed_subscription_fields(
+            Some("subscription"),
+            &parsed,
+            info.clone(),
+            Some(42),
+        );
         assert_eq!(
             confirmed.sub_urls,
             vec!["https://airport.example.com/sub?token=tok_alpha123"]
@@ -1071,13 +1093,16 @@ mod tests {
         assert_eq!(confirmed.sub_domains, vec!["airport.example.com"]);
         assert_eq!(confirmed.sub_ids, vec!["tok_alpha123"]);
         assert!(confirmed.userinfo.is_some());
+        assert_eq!(confirmed.node_count, Some(42));
 
         for response_kind in [Some("other"), None] {
-            let fields = confirmed_subscription_fields(response_kind, &parsed, info.clone());
+            let fields =
+                confirmed_subscription_fields(response_kind, &parsed, info.clone(), Some(42));
             assert!(fields.sub_urls.is_empty());
             assert!(fields.sub_domains.is_empty());
             assert!(fields.sub_ids.is_empty());
             assert!(fields.userinfo.is_none());
+            assert!(fields.node_count.is_none());
         }
     }
 
