@@ -5,6 +5,7 @@ import {
   CheckCircle2,
   FlaskConical,
   Gauge,
+  Info,
   LayoutDashboard,
   LogOut,
   Menu,
@@ -84,27 +85,67 @@ const banModal = ref<{
 }>({ open: false, type: "ip", pattern: "", reason: "" });
 const banSubmitting = ref(false);
 
+interface ToastAction {
+  label: string;
+  onClick: () => void;
+}
 interface ToastItem {
   id: number;
   message: string;
-  tone: "ok" | "err";
+  tone: "ok" | "err" | "info";
+  action?: ToastAction;
+}
+interface ActionToastPayload {
+  message: string;
+  actionLabel: string;
+  duration?: number;
+  onAction: () => void;
 }
 const toasts = ref<ToastItem[]>([]);
 let toastSeq = 0;
+let promptToastId: number | null = null;
 const toastTimers = new Map<number, ReturnType<typeof setTimeout>>();
 
 function dismissToast(id: number) {
   const timer = toastTimers.get(id);
   if (timer) clearTimeout(timer);
   toastTimers.delete(id);
+  if (promptToastId === id) promptToastId = null;
   toasts.value = toasts.value.filter((item) => item.id !== id);
 }
 
+function pushToast(item: ToastItem, duration: number): number {
+  toasts.value = [...toasts.value.slice(-3), item];
+  const timer = setTimeout(() => dismissToast(item.id), duration);
+  toastTimers.set(item.id, timer);
+  return item.id;
+}
+
 function notify(message: string, tone: "ok" | "err" = "ok") {
-  const id = ++toastSeq;
-  toasts.value = [...toasts.value.slice(-3), { id, message, tone }];
-  const timer = setTimeout(() => dismissToast(id), tone === "err" ? 5000 : 3200);
-  toastTimers.set(id, timer);
+  pushToast({ id: ++toastSeq, message, tone }, tone === "err" ? 5000 : 3200);
+}
+
+function notifyAction(payload: ActionToastPayload) {
+  const id = pushToast(
+    {
+      id: ++toastSeq,
+      message: payload.message,
+      tone: "info",
+      action: { label: payload.actionLabel, onClick: payload.onAction },
+    },
+    payload.duration ?? 8000,
+  );
+  promptToastId = id;
+}
+
+function dismissPromptToast() {
+  if (promptToastId !== null) dismissToast(promptToastId);
+}
+
+function runToastAction(item: ToastItem) {
+  const action = item.action;
+  dismissToast(item.id);
+  action?.onClick();
 }
 
 // Unsaved-change guard: views with saveable drafts report their dirty state here.
@@ -425,7 +466,12 @@ onBeforeUnmount(() => {
             @dirty-change="(dirty, count) => handleDirtyChange('backends', dirty, count)"
           />
 
-          <ConvertTestView v-else-if="activeTab === 'convert'" key="convert" />
+          <ConvertTestView
+            v-else-if="activeTab === 'convert'"
+            key="convert"
+            @prompt="notifyAction"
+            @dismiss-prompt="dismissPromptToast"
+          />
 
           <SettingsView
             v-else-if="activeTab === 'settings'"
@@ -501,9 +547,18 @@ onBeforeUnmount(() => {
     <div class="st-toasts" aria-live="polite" aria-atomic="false">
       <TransitionGroup name="st-toast">
         <div v-for="item in toasts" :key="item.id" class="st-toast" :class="`st-toast--${item.tone}`" role="status">
-          <CheckCircle2 v-if="item.tone !== 'err'" class="st-toast-icon text-ok" />
+          <Info v-if="item.tone === 'info'" class="st-toast-icon text-brand-text" />
+          <CheckCircle2 v-else-if="item.tone !== 'err'" class="st-toast-icon text-ok" />
           <AlertCircle v-else class="st-toast-icon text-danger" />
           <span class="st-toast-message">{{ item.message }}</span>
+          <button
+            v-if="item.action"
+            type="button"
+            class="st-toast-action"
+            @click="runToastAction(item)"
+          >
+            {{ item.action.label }}
+          </button>
           <button type="button" class="st-toast-close" aria-label="关闭提示" @click="dismissToast(item.id)">
             <X class="h-3.5 w-3.5" />
           </button>

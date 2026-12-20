@@ -2,13 +2,15 @@
 import { onBeforeUnmount, onMounted, ref } from "vue";
 
 const DEFAULT_FRAME_URL = "https://sub.geekmus.com/";
+const CACHE_KEY = "sg_convert_test_url";
 const MANIFEST_URLS = [
   "https://cdn.jsdelivr.net/gh/geekMus/subgate@main/convert-test.json",
   "https://raw.githubusercontent.com/geekMus/subgate/main/convert-test.json",
 ];
-const frameUrl = ref(DEFAULT_FRAME_URL);
-let activeController: AbortController | null = null;
-let disposed = false;
+const emit = defineEmits<{
+  prompt: [payload: { message: string; actionLabel: string; duration?: number; onAction: () => void }];
+  dismissPrompt: [];
+}>();
 
 function parseFrameUrl(raw: unknown): string | null {
   if (typeof raw !== "string") return null;
@@ -21,6 +23,27 @@ function parseFrameUrl(raw: unknown): string | null {
     return null;
   }
 }
+
+function readCachedFrameUrl(): string | null {
+  try {
+    return parseFrameUrl(localStorage.getItem(CACHE_KEY));
+  } catch {
+    return null;
+  }
+}
+
+function writeCachedFrameUrl(url: string) {
+  try {
+    localStorage.setItem(CACHE_KEY, url);
+  } catch {
+    // localStorage 不可用时仍保持本次页面可用
+  }
+}
+
+const cachedFrameUrl = readCachedFrameUrl();
+const frameUrl = ref(cachedFrameUrl ?? DEFAULT_FRAME_URL);
+let activeController: AbortController | null = null;
+let disposed = false;
 
 async function fetchFrameUrl(url: string): Promise<string | null> {
   const controller = new AbortController();
@@ -39,13 +62,33 @@ async function fetchFrameUrl(url: string): Promise<string | null> {
   }
 }
 
+function applyLatestFrameUrl(latest: string) {
+  const previous = frameUrl.value;
+  writeCachedFrameUrl(latest);
+  if (latest === previous) return;
+  if (cachedFrameUrl === null) {
+    // 首次获取没有旧地址可保留，直接使用最新地址并写入缓存
+    frameUrl.value = latest;
+    return;
+  }
+  emit("prompt", {
+    message: "转换测试页面地址有更新",
+    actionLabel: "切换",
+    duration: 8000,
+    onAction: () => {
+      if (disposed) return;
+      frameUrl.value = latest;
+    },
+  });
+}
+
 async function loadFrameUrl() {
   for (const url of MANIFEST_URLS) {
     if (disposed) return;
     const next = await fetchFrameUrl(url);
     if (disposed) return;
     if (next) {
-      frameUrl.value = next;
+      applyLatestFrameUrl(next);
       return;
     }
   }
@@ -58,6 +101,7 @@ onMounted(() => {
 onBeforeUnmount(() => {
   disposed = true;
   activeController?.abort();
+  emit("dismissPrompt");
 });
 </script>
 
