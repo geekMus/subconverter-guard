@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { AuthState } from "@shared/types";
 import { AlertCircle, Eye, EyeOff } from "lucide-vue-next";
-import { ref } from "vue";
+import { nextTick, ref } from "vue";
 import { api, ApiError } from "../api";
 import BrandMark from "./ui/BrandMark.vue";
 import ThemeToggle from "./ui/ThemeToggle.vue";
@@ -17,19 +17,35 @@ const showToken = ref(false);
 const remember = ref(true);
 const loading = ref(false);
 const error = ref("");
+const totp = ref("");
+const totpRequired = ref(false);
+const totpInput = ref<HTMLInputElement | null>(null);
 
 async function submit() {
   if (!token.value.trim()) {
     error.value = "请输入管理密码";
     return;
   }
+  if (totpRequired.value && !totp.value.trim()) {
+    error.value = "请输入两步验证码";
+    return;
+  }
   loading.value = true;
   error.value = "";
   try {
-    const state = await api.login(token.value, remember.value);
+    const state = await api.login(token.value, remember.value, totp.value.trim() || undefined);
     emit("authenticated", state);
   } catch (err) {
-    error.value = err instanceof ApiError ? err.message : "登录失败，请重试";
+    if (err instanceof ApiError) {
+      error.value = err.message;
+      if (err.totpRequired) {
+        totpRequired.value = true;
+        await nextTick();
+        totpInput.value?.focus();
+      }
+    } else {
+      error.value = "登录失败，请重试";
+    }
   } finally {
     loading.value = false;
   }
@@ -83,6 +99,21 @@ async function submit() {
                   <Eye v-else class="h-4 w-4" />
                 </button>
               </div>
+            </div>
+
+            <div v-if="totpRequired">
+              <label for="admin-totp" class="st-label">两步验证码</label>
+              <input
+                id="admin-totp"
+                ref="totpInput"
+                v-model="totp"
+                type="text"
+                inputmode="numeric"
+                maxlength="6"
+                autocomplete="one-time-code"
+                placeholder="6 位验证码"
+                class="field mono st-login-input"
+              />
             </div>
 
             <UiCheckbox v-model="remember" label="保持登录（30 天免登录）" />

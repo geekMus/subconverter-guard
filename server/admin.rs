@@ -4,6 +4,7 @@ use std::net::SocketAddr;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
+use axum::body::{Body, Bytes};
 use axum::extract::{ConnectInfo, Path, Query, Request, State};
 use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
 use axum::middleware::Next;
@@ -12,15 +13,17 @@ use axum::response::{IntoResponse, Response};
 use axum::Json;
 use serde::Deserialize;
 use serde_json::json;
-use tokio_stream::wrappers::BroadcastStream;
+use tokio_stream::wrappers::{BroadcastStream, ReceiverStream};
 use tokio_stream::StreamExt;
 
 use crate::alert::AlertEvent;
 use crate::app::AppState;
 use crate::auth::{
-    REMEMBER_TTL_MS, REMEMBER_TTL_SECS, SESSION_COOKIE, sha256_hex,
+    REMEMBER_TTL_MS, REMEMBER_TTL_SECS, SESSION_COOKIE, base32_encode, generate_totp_secret_hex,
+    sha256_hex, totp_otpauth_uri, verify_totp_code,
 };
-use crate::db::{LogQueryFilter, now_ms};
+use crate::db::{ConfigImportBackend, ConfigImportPlan, LogQueryFilter, now_ms};
+use crate::geo::normalize_geo_settings;
 use crate::guard::validate_blacklist_pattern;
 use crate::ip::{parse_trusted_proxies, resolve_client_ip};
 use crate::models::{
@@ -166,16 +169,50 @@ fn require_auth(headers: &HeaderMap, state: &AppState) -> Option<Response> {
 /// Route-level middleware for protected admin routes. Running auth before
 /// handler extractors guarantees unauthenticated calls always receive 401
 /// instead of body-validation errors such as 422.
+fn admin_request_ip(headers: &HeaderMap, peer: Option<SocketAddr>, state: &AppState) -> String {
+    let settings = state.get_settings();
+    let trusted_proxies = parse_trusted_proxies(&settings.trusted_proxies).unwrap_or_default();
+    resolve_client_ip(
+        headers,
+        peer.map(|addr| addr.ip()),
+        settings.trust_proxy,
+        &trusted_proxies,
+    )
+}
+
 pub async fn require_admin_auth(
     State(state): State<AppState>,
     req: Request,
     next: Next,
 ) -> Response {
-    if authenticated_expiry(req.headers(), &state).is_some() {
-        next.run(req).await
-    } else {
-        err_response(StatusCode::UNAUTHORIZED, "未登录或会话已过期")
+    if cookie_session(req.headers(), &state).is_some() {
+        return next.run(req).await;
     }
+    let bearer = bearer_token(req.headers()).map(str::to_owned);
+    if let Some(token) = bearer {
+        let peer = req
+            .extensions()
+            .get::<ConnectInfo<SocketAddr>>()
+            .map(|info| info.0);
+        let ip = admin_request_ip(req.headers(), peer, &state);
+        if let Some(retry_after) = state.sessions.login_retry_after_secs(&ip) {
+            let mut res = err_response(
+                StatusCode::TOO_MANY_REQUESTS,
+                &format!("认证失败次数过多，请 {retry_after} 秒后重试"),
+            );
+            if let Ok(value) = HeaderValue::from_str(&retry_after.to_string()) {
+                res.headers_mut().insert(header::RETRY_AFTER, value);
+            }
+            return res;
+        }
+        if state.verify_admin_password(&token) {
+            state.sessions.clear_login_failures(&ip);
+            return next.run(req).await;
+        }
+        state.sessions.record_login_failure(&ip);
+        return err_response(StatusCode::UNAUTHORIZED, "未登录或会话已过期");
+    }
+    err_response(StatusCode::UNAUTHORIZED, "未登录或会话已过期")
 }
 
 fn audit(
@@ -253,6 +290,19 @@ pub struct LoginBody {
     password: String,
     #[serde(default)]
     remember: bool,
+    #[serde(default)]
+    totp: Option<String>,
+}
+
+fn totp_required_response(msg: &str) -> Response {
+    let mut res = (
+        StatusCode::UNAUTHORIZED,
+        Json(json!({ "error": msg, "totpRequired": true })),
+    )
+        .into_response();
+    res.headers_mut()
+        .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    res
 }
 
 pub async fn login(
@@ -282,13 +332,28 @@ pub async fn login(
     }
     let candidate = body.password.as_str();
     let trimmed_candidate = candidate.trim();
-    if !state.verify_admin_password(candidate)
-        && (trimmed_candidate == candidate
-            || !state.verify_admin_password(trimmed_candidate))
-    {
+    let matched_password = if state.verify_admin_password(candidate) {
+        candidate
+    } else if state.verify_admin_password(trimmed_candidate) {
+        trimmed_candidate
+    } else {
         state.sessions.record_login_failure(&ip);
         audit(&state, Some(&headers), &ip, "login.failure", "", "");
         return err_response(StatusCode::UNAUTHORIZED, "密码错误");
+    };
+    if state.totp_enabled() {
+        let code = body.totp.as_deref().map(str::trim).unwrap_or("");
+        if code.is_empty() {
+            return totp_required_response("请输入两步验证码");
+        }
+        if !state.verify_totp_now(code) {
+            state.sessions.record_login_failure(&ip);
+            audit(&state, Some(&headers), &ip, "login.failure", "totp", "");
+            return totp_required_response("两步验证码不正确");
+        }
+    }
+    if state.admin_password_needs_rehash() {
+        let _ = state.update_admin_password(matched_password);
     }
     state.sessions.clear_login_failures(&ip);
     let remember = body.remember;
@@ -441,6 +506,96 @@ pub struct StatsQuery {
     pub hours: Option<i64>,
 }
 
+pub async fn totp_status_handler(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    if let Some(r) = require_auth(&headers, &state) {
+        return r;
+    }
+    Json(json!({ "enabled": state.totp_enabled() })).into_response()
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TotpCodeBody {
+    #[serde(default)]
+    pub code: String,
+}
+
+pub async fn totp_setup_handler(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    if let Some(r) = require_auth(&headers, &state) {
+        return r;
+    }
+    if state.totp_enabled() {
+        return err_response(StatusCode::BAD_REQUEST, "两步验证已启用");
+    }
+    let secret_hex = generate_totp_secret_hex();
+    let secret_bytes = hex::decode(&secret_hex).unwrap_or_default();
+    let secret_base32 = base32_encode(&secret_bytes);
+    state.set_pending_totp_secret(Some(secret_hex));
+    Json(json!({
+        "secret": secret_base32,
+        "otpauthUri": totp_otpauth_uri(&secret_base32),
+    }))
+    .into_response()
+}
+
+pub async fn totp_enable_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(body): Json<TotpCodeBody>,
+) -> Response {
+    if let Some(r) = require_auth(&headers, &state) {
+        return r;
+    }
+    if state.totp_enabled() {
+        return err_response(StatusCode::BAD_REQUEST, "两步验证已启用");
+    }
+    let Some(secret) = state.pending_totp_secret() else {
+        return err_response(StatusCode::BAD_REQUEST, "请先获取两步验证密钥");
+    };
+    let now_secs = (now_ms() / 1000) as u64;
+    if !verify_totp_code(&secret, &body.code, now_secs) {
+        return err_response(StatusCode::BAD_REQUEST, "验证码不正确或已过期");
+    }
+    if let Err(e) = state.save_totp_secret(&secret) {
+        return err_response(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string());
+    }
+    state.set_pending_totp_secret(None);
+    audit(&state, Some(&headers), "", "security.totp.enable", "admin", "");
+    Json(json!({ "ok": true, "enabled": true })).into_response()
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TotpDisableBody {
+    current_password: String,
+    #[serde(default)]
+    code: String,
+}
+
+pub async fn totp_disable_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(body): Json<TotpDisableBody>,
+) -> Response {
+    if let Some(r) = require_auth(&headers, &state) {
+        return r;
+    }
+    if !state.verify_admin_password(&body.current_password) {
+        return err_response(StatusCode::BAD_REQUEST, "当前密码不正确");
+    }
+    if !state.totp_enabled() {
+        return err_response(StatusCode::BAD_REQUEST, "两步验证未启用");
+    }
+    if !state.verify_totp_now(&body.code) {
+        return err_response(StatusCode::BAD_REQUEST, "两步验证码不正确");
+    }
+    if let Err(e) = state.clear_totp_secret() {
+        return err_response(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string());
+    }
+    audit(&state, Some(&headers), "", "security.totp.disable", "admin", "");
+    Json(json!({ "ok": true, "enabled": false })).into_response()
+}
+
 pub async fn stats(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -584,7 +739,11 @@ pub async fn ip_geo_handler(
     if ips.len() > 100 {
         return err_response(StatusCode::BAD_REQUEST, "单次最多查询 100 个 IP 归属地");
     }
-    let items = state.geo.resolve_many(&ips).await;
+    let settings = state.get_settings();
+    let items = state
+        .geo
+        .resolve_many(&ips, &settings.geo_mode, &settings.geo_local_db_path)
+        .await;
     Json(json!({ "items": items })).into_response()
 }
 
@@ -620,7 +779,8 @@ pub async fn delete_logs(
     match res {
         Ok(deleted) => {
             if deleted > 0 {
-                let _ = state.db.vacuum();
+                let db = state.db.clone();
+                let _ = tokio::task::spawn_blocking(move || db.vacuum()).await;
                 audit(
                     &state,
                     Some(&headers),
@@ -650,39 +810,36 @@ fn csv_cell(val: &str) -> String {
     }
 }
 
-fn logs_to_csv(items: &[RequestLogRecord]) -> String {
-    let mut out = String::from(
-        "id,time,client_ip,action,status_code,target,sub_ids,sub_domains,sub_urls,latency_ms,response_bytes,matched_rule_type,matched_rule_value,user_agent,response_kind,error_message\n",
-    );
-    for item in items {
-        let iso = chrono::DateTime::from_timestamp_millis(item.ts)
-            .map(|dt| dt.to_rfc3339())
-            .unwrap_or_default();
-        let fields = [
-            item.id.to_string(),
-            iso,
-            item.client_ip.clone(),
-            item.action.as_str().to_string(),
-            item.status_code.to_string(),
-            item.target.clone(),
-            item.sub_ids.join(" | "),
-            item.sub_domains.join(" | "),
-            item.sub_urls.join(" | "),
-            item.latency_ms.to_string(),
-            item.response_bytes.to_string(),
-            item.matched_rule_type
-                .map(|t| t.as_str().to_string())
-                .unwrap_or_default(),
-            item.matched_rule_value.clone().unwrap_or_default(),
-            item.user_agent.clone(),
-            item.response_kind.clone().unwrap_or_default(),
-            item.error_message.clone().unwrap_or_default(),
-        ];
-        let line: Vec<String> = fields.iter().map(|s| csv_cell(s)).collect();
-        out.push_str(&line.join(","));
-        out.push('\n');
-    }
-    out
+const LOG_CSV_HEADER: &str = "id,time,client_ip,action,status_code,target,sub_ids,sub_domains,sub_urls,latency_ms,response_bytes,matched_rule_type,matched_rule_value,user_agent,response_kind,node_count,error_message\n";
+
+fn append_log_csv(out: &mut String, item: &RequestLogRecord) {
+    let iso = chrono::DateTime::from_timestamp_millis(item.ts)
+        .map(|dt| dt.to_rfc3339())
+        .unwrap_or_default();
+    let fields = [
+        item.id.to_string(),
+        iso,
+        item.client_ip.clone(),
+        item.action.as_str().to_string(),
+        item.status_code.to_string(),
+        item.target.clone(),
+        item.sub_ids.join(" | "),
+        item.sub_domains.join(" | "),
+        item.sub_urls.join(" | "),
+        item.latency_ms.to_string(),
+        item.response_bytes.to_string(),
+        item.matched_rule_type
+            .map(|t| t.as_str().to_string())
+            .unwrap_or_default(),
+        item.matched_rule_value.clone().unwrap_or_default(),
+        item.user_agent.clone(),
+        item.response_kind.clone().unwrap_or_default(),
+        item.node_count.map(|v| v.to_string()).unwrap_or_default(),
+        item.error_message.clone().unwrap_or_default(),
+    ];
+    let line: Vec<String> = fields.iter().map(|s| csv_cell(s)).collect();
+    out.push_str(&line.join(","));
+    out.push('\n');
 }
 
 pub async fn log_storage(State(state): State<AppState>, headers: HeaderMap) -> Response {
@@ -818,7 +975,14 @@ pub async fn cleanup_storage(
     );
 
     let db_touched = want_logs || want_audit || want_geo;
-    let vacuumed = db_touched && state.db.vacuum().is_ok();
+    let vacuumed = if db_touched {
+        let db = state.db.clone();
+        tokio::task::spawn_blocking(move || db.vacuum().is_ok())
+            .await
+            .unwrap_or(false)
+    } else {
+        false
+    };
     let after = state.db.get_database_usage();
     let storage = match build_storage_overview(&state) {
         Ok(storage) => storage,
@@ -849,48 +1013,80 @@ pub async fn export_logs(
         .clone()
         .unwrap_or_else(|| "json".into())
         .to_lowercase();
-    let base_filter = q.into_filter(200);
-    let mut all_items = Vec::new();
-    for p in 1..=25 {
-        let res = match state.db.query_logs(&clone_filter(&base_filter, p, 200)) {
-            Ok(r) => r,
-            Err(e) => return err_response(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
-        };
-        let fetched = res.items.len();
-        all_items.extend(res.items);
-        if fetched < 200 || all_items.len() as i64 >= res.total {
-            break;
+    let is_csv = format == "csv";
+    let mut base_filter = q.into_filter(200);
+    if base_filter.to.is_none() {
+        base_filter.to = Some(now_ms());
+    }
+    let db = state.db.clone();
+    let (tx, rx) = tokio::sync::mpsc::channel::<Result<Bytes, std::convert::Infallible>>(8);
+    tokio::task::spawn_blocking(move || {
+        let send = |data: String| tx.blocking_send(Ok(Bytes::from(data))).is_ok();
+        if is_csv {
+            if !send(String::from(LOG_CSV_HEADER)) {
+                return;
+            }
+        } else if !send(String::from("[\n")) {
+            return;
         }
-    }
-
-    if format == "csv" {
-        return (
-            StatusCode::OK,
-            [
-                (header::CONTENT_TYPE, "text/csv; charset=utf-8"),
-                (
-                    header::CONTENT_DISPOSITION,
-                    "attachment; filename=\"subgate-logs.csv\"",
-                ),
-            ],
-            logs_to_csv(&all_items),
+        let mut page = 1_i64;
+        let mut sent = 0_i64;
+        let mut total = 0_i64;
+        loop {
+            let res = match db.query_logs(&clone_filter(&base_filter, page, 200)) {
+                Ok(res) => res,
+                Err(_) => break,
+            };
+            if page == 1 {
+                total = res.total;
+            }
+            let fetched = res.items.len();
+            if fetched == 0 {
+                break;
+            }
+            let mut chunk = String::new();
+            for item in &res.items {
+                if is_csv {
+                    append_log_csv(&mut chunk, item);
+                } else {
+                    if sent > 0 {
+                        chunk.push(',');
+                    }
+                    if let Ok(encoded) = serde_json::to_string(item) {
+                        chunk.push_str(&encoded);
+                    }
+                    chunk.push('\n');
+                }
+            }
+            if !chunk.is_empty() && !send(chunk) {
+                return;
+            }
+            sent += fetched as i64;
+            if fetched < 200 || sent >= total {
+                break;
+            }
+            page += 1;
+        }
+        if !is_csv {
+            let _ = send(String::from("\n]\n"));
+        }
+    });
+    let stream = ReceiverStream::new(rx);
+    let (content_type, disposition) = if is_csv {
+        ("text/csv; charset=utf-8", "attachment; filename=\"subgate-logs.csv\"")
+    } else {
+        (
+            "application/json; charset=utf-8",
+            "attachment; filename=\"subgate-logs.json\"",
         )
-            .into_response();
-    }
-
-    let body = serde_json::to_string_pretty(&all_items).unwrap_or_else(|_| "[]".into());
-    (
-        StatusCode::OK,
-        [
-            (header::CONTENT_TYPE, "application/json; charset=utf-8"),
-            (
-                header::CONTENT_DISPOSITION,
-                "attachment; filename=\"subgate-logs.json\"",
-            ),
-        ],
-        body,
-    )
-        .into_response()
+    };
+    Response::builder()
+        .status(StatusCode::OK)
+        .header(header::CONTENT_TYPE, content_type)
+        .header(header::CONTENT_DISPOSITION, disposition)
+        .header(header::CACHE_CONTROL, "no-store")
+        .body(Body::from_stream(stream))
+        .unwrap()
 }
 
 #[derive(Deserialize)]
@@ -1006,6 +1202,13 @@ pub async fn save_settings(
     body.version_provider = sanitize_version_provider(&body.version_provider);
     match normalize_trusted_proxies(&body.trusted_proxies, body.trust_proxy) {
         Ok(normalized) => body.trusted_proxies = normalized,
+        Err(msg) => return err_response(StatusCode::BAD_REQUEST, &msg),
+    }
+    match normalize_geo_settings(&body.geo_mode, &body.geo_local_db_path) {
+        Ok((mode, path)) => {
+            body.geo_mode = mode;
+            body.geo_local_db_path = path;
+        }
         Err(msg) => return err_response(StatusCode::BAD_REQUEST, &msg),
     }
 
@@ -1618,46 +1821,26 @@ pub async fn import_config_handler(
         return r;
     }
     let Some(obj) = body.as_object() else {
-        return err_response(StatusCode::BAD_REQUEST, "配置格式无效");
+        return err_response(StatusCode::BAD_REQUEST, "配置文件必须是 JSON 对象");
     };
-    let has_backends = obj.contains_key("backends");
+    let has_backends = obj.get("backends").is_some_and(|v| !v.is_null());
     let has_routing = obj.get("routing").is_some_and(|v| !v.is_null());
     let has_settings = obj.get("settings").is_some_and(|v| !v.is_null());
     let has_blacklist = obj.get("blacklist").is_some_and(|v| !v.is_null());
-    if obj.get("blacklist").is_some_and(|v| !v.is_array()) {
-        return err_response(StatusCode::BAD_REQUEST, "blacklist 必须是数组");
-    }
     if !has_backends && !has_routing && !has_settings && !has_blacklist {
         return err_response(StatusCode::BAD_REQUEST, "配置文件中没有可导入的配置项");
     }
     let secret = state.config.secret_key.as_deref();
-    let mut imported_backends = 0usize;
 
-    if let Some(backends_value) = obj.get("backends") {
-        let Some(arr) = backends_value.as_array() else {
+    let backends = if let Some(value) = obj.get("backends").filter(|v| !v.is_null()) {
+        let Some(arr) = value.as_array() else {
             return err_response(StatusCode::BAD_REQUEST, "backends 必须是数组");
         };
         if arr.is_empty() {
             return err_response(StatusCode::BAD_REQUEST, "至少需要保留一个后端节点");
         }
-        let existing = state.db.list_backends().unwrap_or_default();
-        let existing_by_url: HashMap<String, BackendRecord> = existing
-            .iter()
-            .cloned()
-            .map(|r| (r.url.clone(), r))
-            .collect();
-        struct Desired {
-            name: String,
-            url: String,
-            token_raw: Option<String>,
-            weight: u32,
-            enabled: bool,
-            drain: bool,
-            timeout_ms: Option<u64>,
-            tags: String,
-        }
-        let mut desired: Vec<Desired> = Vec::new();
-        let mut seen_urls = HashSet::new();
+        let mut list = Vec::with_capacity(arr.len());
+        let mut seen_urls: HashSet<String> = HashSet::new();
         for item in arr {
             let Some(o) = item.as_object() else {
                 return err_response(StatusCode::BAD_REQUEST, "backends 元素格式无效");
@@ -1675,99 +1858,60 @@ pub async fn import_config_handler(
                 .and_then(|v| v.as_str())
                 .map(str::trim)
                 .filter(|s| !s.is_empty())
-                .map(|s| s.to_string())
+                .map(str::to_string)
                 .unwrap_or_else(|| url.clone());
-            let token_plain = o.get("token").and_then(|v| v.as_str()).map(str::trim);
-            let token_raw = match token_plain {
-                Some(t) if !t.is_empty() => Some(encrypt_token(t, secret)),
-                _ => existing_by_url.get(&url).map(|r| r.token.clone()),
-            };
-            desired.push(Desired {
+            let token = o
+                .get("token")
+                .and_then(|v| v.as_str())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(|t| encrypt_token(t, secret));
+            let weight = o
+                .get("weight")
+                .and_then(|v| v.as_u64())
+                .unwrap_or(1)
+                .clamp(1, 100) as u32;
+            let enabled = o.get("enabled").and_then(|v| v.as_bool()).unwrap_or(true);
+            let drain = o.get("drain").and_then(|v| v.as_bool()).unwrap_or(false);
+            let timeout_ms = o
+                .get("timeoutMs")
+                .and_then(|v| v.as_u64())
+                .and_then(|v| if v == 0 { None } else { Some(v.clamp(100, 120_000)) });
+            let tags = o
+                .get("tags")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .trim()
+                .chars()
+                .take(200)
+                .collect();
+            list.push(ConfigImportBackend {
                 name,
                 url,
-                token_raw,
-                weight: o
-                    .get("weight")
-                    .and_then(|v| v.as_u64())
-                    .unwrap_or(1)
-                    .clamp(1, 100) as u32,
-                enabled: o.get("enabled").and_then(|v| v.as_bool()).unwrap_or(true),
-                drain: o.get("drain").and_then(|v| v.as_bool()).unwrap_or(false),
-                timeout_ms: o
-                    .get("timeoutMs")
-                    .and_then(|v| v.as_u64())
-                    .and_then(|v| if v == 0 { None } else { Some(v.clamp(100, 120_000)) }),
-                tags: o
-                    .get("tags")
-                    .and_then(|v| v.as_str())
-                    .unwrap_or("")
-                    .trim()
-                    .chars()
-                    .take(200)
-                    .collect(),
+                token,
+                weight,
+                enabled,
+                drain,
+                timeout_ms,
+                tags,
             });
         }
-        // Delete backends that are no longer present.
-        for record in &existing {
-            if !seen_urls.contains(&record.url)
-                && let Err(e) = state.db.delete_backend(record.id)
-            {
-                return err_response(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string());
-            }
-        }
-        for d in desired {
-            if let Some(old) = existing_by_url.get(&d.url) {
-                let updated = BackendRecord {
-                    id: old.id,
-                    name: d.name,
-                    url: d.url,
-                    token: d.token_raw.unwrap_or_else(|| old.token.clone()),
-                    weight: d.weight,
-                    enabled: d.enabled,
-                    drain: d.drain,
-                    timeout_ms: d.timeout_ms,
-                    tags: d.tags,
-                    created_at: old.created_at,
-                    updated_at: now_ms(),
-                };
-                if let Err(e) = state.db.update_backend(&updated) {
-                    return err_response(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string());
-                }
-            } else if let Err(e) = state.db.insert_backend(
-                &d.name,
-                &d.url,
-                d.token_raw.as_deref().unwrap_or(""),
-                d.weight,
-                d.enabled,
-                d.drain,
-                d.timeout_ms,
-                &d.tags,
-            ) {
-                return err_response(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string());
-            }
-            imported_backends += 1;
-        }
-        if let Err(e) = reload_pool_from_db(&state) {
-            return err_response(StatusCode::INTERNAL_SERVER_ERROR, &e);
-        }
-    }
+        Some(list)
+    } else {
+        None
+    };
 
-    if let Some(routing_value) = obj.get("routing").filter(|v| !v.is_null()) {
-        match serde_json::from_value::<RoutingSettings>(routing_value.clone()) {
-            Ok(routing) => {
-                let routing = routing.normalized();
-                if let Err(e) = state.db.save_routing(&routing) {
-                    return err_response(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string());
-                }
-                state.pool.set_routing(routing);
-                state.cache.purge();
-            }
+    let routing = if let Some(value) = obj.get("routing").filter(|v| !v.is_null()) {
+        match serde_json::from_value::<RoutingSettings>(value.clone()) {
+            Ok(routing) => Some(routing.normalized()),
             Err(e) => return err_response(StatusCode::BAD_REQUEST, &format!("routing 配置无效: {e}")),
         }
-    }
+    } else {
+        None
+    };
 
-    if let Some(settings_value) = obj.get("settings").filter(|v| !v.is_null()) {
-        match serde_json::from_value::<RuntimeSettings>(settings_value.clone()) {
+    let settings = if let Some(value) = obj.get("settings").filter(|v| !v.is_null()) {
+        match serde_json::from_value::<RuntimeSettings>(value.clone()) {
             Ok(mut settings) => {
                 settings.rate_limit_max = settings.rate_limit_max.clamp(1, 100_000);
                 settings.rate_limit_window_sec = settings.rate_limit_window_sec.clamp(1, 3600);
@@ -1784,34 +1928,68 @@ pub async fn import_config_handler(
                     Ok(normalized) => settings.trusted_proxies = normalized,
                     Err(msg) => return err_response(StatusCode::BAD_REQUEST, &msg),
                 }
-                if let Err(e) = state.db.save_settings(&settings) {
-                    return err_response(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string());
+                match normalize_geo_settings(&settings.geo_mode, &settings.geo_local_db_path) {
+                    Ok((mode, path)) => {
+                        settings.geo_mode = mode;
+                        settings.geo_local_db_path = path;
+                    }
+                    Err(msg) => return err_response(StatusCode::BAD_REQUEST, &msg),
                 }
-                state.set_settings(settings);
+                Some(settings)
             }
             Err(e) => return err_response(StatusCode::BAD_REQUEST, &format!("settings 配置无效: {e}")),
         }
+    } else {
+        None
+    };
+
+    let blacklist = if let Some(value) = obj.get("blacklist").filter(|v| !v.is_null()) {
+        let Some(arr) = value.as_array() else {
+            return err_response(StatusCode::BAD_REQUEST, "blacklist 必须是数组");
+        };
+        let mut entries = Vec::with_capacity(arr.len());
+        for item in arr {
+            let Ok(input) = serde_json::from_value::<BlacklistInput>(item.clone()) else {
+                return err_response(StatusCode::BAD_REQUEST, "blacklist 条目无效");
+            };
+            if let Some(msg) = validate_blacklist_pattern(input.rule_type, &input.pattern) {
+                return err_response(
+                    StatusCode::BAD_REQUEST,
+                    &format!("blacklist 条目无效：{msg}"),
+                );
+            }
+            entries.push(input);
+        }
+        Some(entries)
+    } else {
+        None
+    };
+
+    let imported_backends = backends.as_ref().map(Vec::len).unwrap_or(0);
+    let has_blacklist_entries = blacklist.is_some();
+    let plan = ConfigImportPlan {
+        backends,
+        routing,
+        settings,
+        blacklist,
+    };
+    if let Err(e) = state.db.apply_config_import(&plan) {
+        return err_response(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string());
     }
 
-    if let Some(blacklist_value) = obj.get("blacklist").and_then(|v| v.as_array()) {
-        for item in blacklist_value {
-            match serde_json::from_value::<BlacklistInput>(item.clone()) {
-                Ok(input) => {
-                    if let Some(msg) = validate_blacklist_pattern(input.rule_type, &input.pattern) {
-                        return err_response(
-                            StatusCode::BAD_REQUEST,
-                            &format!("blacklist 条目无效：{msg}"),
-                        );
-                    }
-                    if let Err(e) = state.db.upsert_blacklist(&input, "import") {
-                        return err_response(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string());
-                    }
-                }
-                Err(e) => {
-                    return err_response(StatusCode::BAD_REQUEST, &format!("blacklist 条目无效: {e}"));
-                }
-            }
-        }
+    if plan.backends.is_some()
+        && let Err(e) = reload_pool_from_db(&state)
+    {
+        return err_response(StatusCode::INTERNAL_SERVER_ERROR, &e);
+    }
+    if let Some(routing) = &plan.routing {
+        state.pool.set_routing(routing.clone());
+        state.cache.purge();
+    }
+    if let Some(settings) = &plan.settings {
+        state.set_settings(settings.clone());
+    }
+    if has_blacklist_entries {
         state.guard.reload();
     }
 
@@ -1881,6 +2059,43 @@ pub async fn metrics(State(state): State<AppState>, headers: HeaderMap) -> Respo
     let _ = writeln!(out, "subgate_cache_stale_total {}", m.cache_stale.load(Ordering::Relaxed));
     let _ = writeln!(out, "subgate_cache_enabled {}", if cache.enabled { 1 } else { 0 });
     let _ = writeln!(out, "subgate_cache_entries {}", cache.entries);
+    let _ = writeln!(
+        out,
+        "subgate_empty_nodes_retries_total {}",
+        m.empty_nodes_retries_total.load(Ordering::Relaxed)
+    );
+    let _ = writeln!(out, "# HELP subgate_requests_latency_ms Guarded request latency in milliseconds.");
+    let _ = writeln!(out, "# TYPE subgate_requests_latency_ms histogram");
+    const LATENCY_BOUNDS_MS: [u64; 8] = [50, 100, 250, 500, 1000, 2500, 5000, 10000];
+    let mut cumulative = 0u64;
+    for (index, bound) in LATENCY_BOUNDS_MS.iter().enumerate() {
+        cumulative = cumulative
+            .saturating_add(m.latency_buckets[index].load(Ordering::Relaxed));
+        let _ = writeln!(
+            out,
+            "subgate_requests_latency_ms_bucket{{le=\"{bound}\"}} {cumulative}"
+        );
+    }
+    cumulative = cumulative.saturating_add(m.latency_buckets[8].load(Ordering::Relaxed));
+    let _ = writeln!(
+        out,
+        "subgate_requests_latency_ms_bucket{{le=\"+Inf\"}} {cumulative}"
+    );
+    let _ = writeln!(
+        out,
+        "subgate_requests_latency_ms_sum {}",
+        m.latency_sum_ms.load(Ordering::Relaxed)
+    );
+    let _ = writeln!(
+        out,
+        "subgate_requests_latency_ms_count {}",
+        m.latency_count.load(Ordering::Relaxed)
+    );
+    let usage = state.db.get_database_usage();
+    let _ = writeln!(out, "subgate_database_logical_bytes {}", usage.logical_bytes);
+    let _ = writeln!(out, "subgate_database_free_bytes {}", usage.free_bytes);
+    let _ = writeln!(out, "subgate_database_disk_bytes {}", usage.disk_bytes);
+    let _ = writeln!(out, "subgate_database_wal_bytes {}", usage.wal_bytes);
     let _ = writeln!(out, "subgate_backends_total {}", snapshot.summary.total);
     let _ = writeln!(out, "subgate_backends_enabled {}", snapshot.summary.enabled);
     let _ = writeln!(out, "subgate_backends_healthy {}", snapshot.summary.healthy);

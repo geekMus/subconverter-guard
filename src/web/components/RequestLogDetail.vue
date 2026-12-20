@@ -69,7 +69,7 @@ async function copyText(text: string) {
         <span v-if="log.backendName" class="st-pill">
           后端 <span class="text-ink">{{ log.backendName }}</span>
         </span>
-        <span v-if="log.nodeCount != null" class="st-pill" title="后端返回的订阅配置中的节点数量">
+        <span v-if="log.nodeCount != null" class="st-pill" title="仅统计可识别订阅格式；旧日志或未知格式为空">
           节点 <span class="mono text-ink">{{ log.nodeCount }}</span>
         </span>
         <span

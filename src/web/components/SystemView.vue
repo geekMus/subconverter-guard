@@ -3,6 +3,7 @@ import type { AuditLogRecord } from "@shared/types";
 import { Bell, Download, FileJson, RefreshCw, ShieldAlert, ShieldCheck, Upload } from "lucide-vue-next";
 import { computed, onMounted, ref } from "vue";
 import { api } from "../api";
+import { copyToClipboard } from "../clipboard";
 import { formatTime } from "../format";
 import { ensureIpGeo, ipGeoText } from "../ipGeo";
 import StoragePanel from "./StoragePanel.vue";
@@ -32,6 +33,98 @@ const pendingImportName = ref("");
 const auditItems = ref<AuditLogRecord[]>([]);
 const auditLoading = ref(false);
 const auditError = ref("");
+
+const totpLoaded = ref(false);
+const totpEnabled = ref(false);
+const totpSetup = ref<{ secret: string; otpauthUri: string } | null>(null);
+const totpCode = ref("");
+const totpEnabling = ref(false);
+const totpDisablePassword = ref("");
+const totpDisableCode = ref("");
+const totpDisabling = ref(false);
+
+async function loadTotp() {
+  try {
+    const res = await api.totpStatus();
+    totpEnabled.value = res.enabled;
+  } catch {
+    // TOTP status is non-critical for the rest of the system page.
+  } finally {
+    totpLoaded.value = true;
+  }
+}
+
+async function startTotpSetup() {
+  if (totpEnabling.value) return;
+  try {
+    totpSetup.value = await api.totpSetup();
+    totpCode.value = "";
+  } catch (err) {
+    emit("notify", `生成两步验证密钥失败：${err instanceof Error ? err.message : "未知错误"}`, "err");
+  }
+}
+
+function cancelTotpSetup() {
+  if (totpEnabling.value) return;
+  totpSetup.value = null;
+  totpCode.value = "";
+}
+
+async function enableTotp() {
+  const code = totpCode.value.trim();
+  if (!/^\d{6}$/.test(code)) {
+    emit("notify", "请输入 6 位数字验证码", "err");
+    return;
+  }
+  totpEnabling.value = true;
+  try {
+    await api.totpEnable(code);
+    totpEnabled.value = true;
+    totpSetup.value = null;
+    totpCode.value = "";
+    emit("notify", "两步验证已启用", "ok");
+    await loadAudit();
+  } catch (err) {
+    emit("notify", `启用两步验证失败：${err instanceof Error ? err.message : "未知错误"}`, "err");
+  } finally {
+    totpEnabling.value = false;
+  }
+}
+
+async function disableTotp() {
+  const current = totpDisablePassword.value.trim();
+  const code = totpDisableCode.value.trim();
+  if (!current) {
+    emit("notify", "请输入当前管理密码", "err");
+    return;
+  }
+  if (!/^\d{6}$/.test(code)) {
+    emit("notify", "请输入 6 位数字验证码", "err");
+    return;
+  }
+  totpDisabling.value = true;
+  try {
+    await api.totpDisable(current, code);
+    totpEnabled.value = false;
+    totpDisablePassword.value = "";
+    totpDisableCode.value = "";
+    emit("notify", "两步验证已关闭", "ok");
+    await loadAudit();
+  } catch (err) {
+    emit("notify", `关闭两步验证失败：${err instanceof Error ? err.message : "未知错误"}`, "err");
+  } finally {
+    totpDisabling.value = false;
+  }
+}
+
+async function copyTotpText(text: string, label: string) {
+  try {
+    await copyToClipboard(text);
+    emit("notify", `${label}已复制到剪贴板`, "ok");
+  } catch {
+    emit("notify", "复制失败，请手动选中复制", "err");
+  }
+}
 
 function hasImportableConfig(data: Record<string, unknown>): boolean {
   return (
@@ -211,6 +304,8 @@ const AUDIT_ACTION_LABELS: Record<string, string> = {
   "logs.clear": "清空请求日志",
   "logs.prune": "清理过期日志",
   "storage.cleanup": "清理存储数据",
+  "security.totp.enable": "启用两步验证",
+  "security.totp.disable": "关闭两步验证",
 };
 
 function auditLabel(action: string): string {
@@ -221,9 +316,15 @@ function auditTone(action: string): string {
   if (action.includes("delete") || action.includes("failure") || action.includes("blocked")) {
     return "st-pill--danger";
   }
-  if (action.includes("create") || action.includes("import") || action === "login.success") {
+  if (
+    action.includes("create") ||
+    action.includes("import") ||
+    action === "login.success" ||
+    action === "security.totp.enable"
+  ) {
     return "st-pill--ok";
   }
+  if (action === "security.totp.disable") return "st-pill--warn";
   if (
     action.includes("update") ||
     action.includes("purge") ||
@@ -241,6 +342,7 @@ function forwardNotify(msg: string, tone?: "ok" | "err") {
 
 onMounted(() => {
   void loadAudit();
+  void loadTotp();
 });
 </script>
 
@@ -351,6 +453,105 @@ onMounted(() => {
             </UiButton>
           </div>
         </form>
+      </section>
+
+      <section class="st-card st-settings-section lg:col-span-2">
+        <header class="st-settings-section-head">
+          <div class="min-w-0 flex-1">
+            <div class="flex items-center justify-between gap-3">
+              <div class="st-settings-head-main">
+                <span class="st-head-icon st-head-icon--green"><ShieldCheck class="h-3.5 w-3.5" /></span>
+                <h3>两步验证（TOTP）</h3>
+              </div>
+              <span v-if="totpLoaded" class="st-pill" :class="totpEnabled ? 'st-pill--ok' : ''">
+                {{ totpEnabled ? "已启用" : "未启用" }}
+              </span>
+            </div>
+          </div>
+        </header>
+        <div class="st-settings-section-body space-y-4">
+          <template v-if="totpEnabled">
+            <p class="st-hint !mt-0">
+              登录时除管理密码外还需输入验证器 App 中的 6 位动态验证码。关闭前需验证当前密码与动态验证码。
+            </p>
+            <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div>
+                <label class="st-label">当前管理密码</label>
+                <input
+                  v-model="totpDisablePassword"
+                  type="password"
+                  autocomplete="current-password"
+                  class="field mono"
+                  placeholder="当前登录密码"
+                />
+              </div>
+              <div>
+                <label class="st-label">验证器 6 位验证码</label>
+                <input
+                  v-model="totpDisableCode"
+                  type="text"
+                  inputmode="numeric"
+                  maxlength="6"
+                  autocomplete="one-time-code"
+                  class="field mono"
+                  placeholder="请输入 6 位验证码"
+                />
+              </div>
+            </div>
+            <div class="flex justify-end">
+              <UiButton :disabled="totpDisabling" @click="disableTotp" variant="danger-quiet" size="sm">
+                {{ totpDisabling ? "处理中..." : "关闭两步验证" }}
+              </UiButton>
+            </div>
+          </template>
+          <template v-else>
+            <p class="st-hint !mt-0">
+              启用后登录需要额外输入 TOTP 动态验证码。管理员密码哈希已升级为 Argon2id；丢失验证器时可在服务端执行
+              <code class="st-code">subgate reset-password</code> 重置管理员密码并关闭两步验证。
+            </p>
+            <template v-if="totpSetup">
+              <div class="space-y-2 rounded-field border border-line bg-soft p-3">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <span class="text-[11px] text-ink-3">密钥（手动添加到验证器）</span>
+                  <UiButton @click="copyTotpText(totpSetup.secret, '密钥')" variant="ghost" size="sm">
+                    复制密钥
+                  </UiButton>
+                </div>
+                <div class="mono text-ink break-all">{{ totpSetup.secret }}</div>
+                <div class="flex flex-wrap items-center justify-between gap-2 pt-2">
+                  <span class="text-[11px] text-ink-3">otpauth URI</span>
+                  <UiButton @click="copyTotpText(totpSetup.otpauthUri, 'URI')" variant="ghost" size="sm">
+                    复制 URI
+                  </UiButton>
+                </div>
+                <div class="mono text-[11px] break-all text-ink-2">{{ totpSetup.otpauthUri }}</div>
+              </div>
+              <div class="flex flex-wrap items-end gap-2">
+                <div class="w-full max-w-[220px]">
+                  <label class="st-label">验证器 6 位验证码</label>
+                  <input
+                    v-model="totpCode"
+                    type="text"
+                    inputmode="numeric"
+                    maxlength="6"
+                    autocomplete="one-time-code"
+                    class="field mono"
+                    placeholder="请输入 6 位验证码"
+                  />
+                </div>
+                <UiButton :disabled="totpEnabling" @click="enableTotp" variant="primary" size="sm">
+                  {{ totpEnabling ? "启用中..." : "确认启用" }}
+                </UiButton>
+                <UiButton :disabled="totpEnabling" @click="cancelTotpSetup" variant="quiet" size="sm">
+                  取消
+                </UiButton>
+              </div>
+            </template>
+            <div v-else class="flex justify-end">
+              <UiButton @click="startTotpSetup" variant="quiet" size="sm">生成两步验证密钥</UiButton>
+            </div>
+          </template>
+        </div>
       </section>
 
       <StoragePanel @notify="forwardNotify" @cleaned="loadAudit" />

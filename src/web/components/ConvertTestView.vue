@@ -7,6 +7,8 @@ const MANIFEST_URLS = [
   "https://cdn.jsdelivr.net/gh/geekMus/subgate@main/convert-test.json",
   "https://raw.githubusercontent.com/geekMus/subgate/main/convert-test.json",
 ];
+// Keep this list in sync with CSP_ADMIN frame-src in server/app.rs.
+const ALLOWED_FRAME_ORIGINS = new Set(["https://sub.geekmus.com", "https://cdn.jsdelivr.net"]);
 const emit = defineEmits<{
   prompt: [payload: { message: string; actionLabel: string; duration?: number; onAction: () => void }];
   dismissPrompt: [];
@@ -18,7 +20,10 @@ function parseFrameUrl(raw: unknown): string | null {
   if (!value) return null;
   try {
     const parsed = new URL(value);
-    return parsed.protocol === "https:" ? parsed.href : null;
+    if (parsed.protocol !== "https:" || !ALLOWED_FRAME_ORIGINS.has(parsed.origin)) {
+      return null;
+    }
+    return parsed.href;
   } catch {
     return null;
   }
@@ -42,20 +47,34 @@ function writeCachedFrameUrl(url: string) {
 
 const cachedFrameUrl = readCachedFrameUrl();
 const frameUrl = ref(cachedFrameUrl ?? DEFAULT_FRAME_URL);
+const frameNotice = ref("");
 let activeController: AbortController | null = null;
 let disposed = false;
 
-async function fetchFrameUrl(url: string): Promise<string | null> {
+async function fetchFrameUrl(
+  url: string,
+): Promise<{ url: string | null; rejectedOrigin?: string }> {
   const controller = new AbortController();
   activeController = controller;
   const timer = setTimeout(() => controller.abort(), 4000);
   try {
     const res = await fetch(url, { cache: "no-store", signal: controller.signal });
-    if (!res.ok) return null;
+    if (!res.ok) return { url: null };
     const data = (await res.json()) as { url?: unknown };
-    return parseFrameUrl(data?.url);
+    const raw = data?.url;
+    if (typeof raw === "string" && raw.trim()) {
+      try {
+        const parsed = new URL(raw.trim());
+        if (parsed.protocol === "https:" && !ALLOWED_FRAME_ORIGINS.has(parsed.origin)) {
+          return { url: null, rejectedOrigin: parsed.origin };
+        }
+      } catch {
+        // fall through to parseFrameUrl (returns null)
+      }
+    }
+    return { url: parseFrameUrl(raw) };
   } catch {
-    return null;
+    return { url: null };
   } finally {
     clearTimeout(timer);
     if (activeController === controller) activeController = null;
@@ -85,10 +104,15 @@ function applyLatestFrameUrl(latest: string) {
 async function loadFrameUrl() {
   for (const url of MANIFEST_URLS) {
     if (disposed) return;
-    const next = await fetchFrameUrl(url);
+    const result = await fetchFrameUrl(url);
     if (disposed) return;
-    if (next) {
-      applyLatestFrameUrl(next);
+    if (result.rejectedOrigin) {
+      frameNotice.value = `清单返回的测试页面域名 ${result.rejectedOrigin} 不在允许列表内（仅允许 ${[...ALLOWED_FRAME_ORIGINS].join("、")}），已保留当前页面`;
+      continue;
+    }
+    if (result.url) {
+      frameNotice.value = "";
+      applyLatestFrameUrl(result.url);
       return;
     }
   }
@@ -107,6 +131,12 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="st-page st-page--fill">
+    <p
+      v-if="frameNotice"
+      class="rounded-field border border-line bg-soft px-3 py-2 text-[11px] text-warn"
+    >
+      {{ frameNotice }}
+    </p>
     <section class="st-card st-convert-embed-card">
       <iframe
         class="st-convert-frame"

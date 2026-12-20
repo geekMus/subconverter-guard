@@ -4,7 +4,7 @@ import { Copy, Gauge, RefreshCw, Search, ShieldBan } from "lucide-vue-next";
 import { computed, onMounted, ref, watch } from "vue";
 import { api } from "../api";
 import { copyToClipboard } from "../clipboard";
-import { formatBytes, formatFullTime, formatTime } from "../format";
+import { ACTION_META, formatBytes, formatFullTime, formatTime } from "../format";
 import { ensureIpGeo } from "../ipGeo";
 import RequestLogDetail from "./RequestLogDetail.vue";
 import EmptyState from "./ui/EmptyState.vue";
@@ -21,8 +21,12 @@ const items = ref<SubscriptionInsight[]>([]);
 const urlDialogItem = ref<SubscriptionInsight | null>(null);
 const detailItem = ref<SubscriptionInsight | null>(null);
 const detailLog = ref<RequestLogRecord | null>(null);
+const detailLogs = ref<RequestLogRecord[]>([]);
+const detailActiveId = ref<number | null>(null);
 const detailLoading = ref(false);
 const detailError = ref("");
+const detailLogsLoading = ref(false);
+const detailLogsError = ref("");
 let detailSeq = 0;
 const loading = ref(false);
 const query = ref("");
@@ -118,14 +122,25 @@ function openUrlDialog(item: SubscriptionInsight) {
   urlDialogItem.value = item;
 }
 
+function selectDetailLog(log: RequestLogRecord) {
+  detailLog.value = log;
+  detailActiveId.value = log.id;
+  void ensureIpGeo([log.clientIp]);
+}
+
 function openDetail(item: SubscriptionInsight) {
   const seq = ++detailSeq;
   detailItem.value = item;
   detailLog.value = null;
+  detailLogs.value = [];
+  detailLogsError.value = "";
   detailError.value = "";
+  detailActiveId.value = item.latestLogId || null;
   detailLoading.value = true;
+  detailLogsLoading.value = true;
   if (!item.latestLogId) {
     detailLoading.value = false;
+    detailLogsLoading.value = false;
     detailError.value = "没有可用的请求日志";
     return;
   }
@@ -133,8 +148,7 @@ function openDetail(item: SubscriptionInsight) {
     .logDetail(item.latestLogId)
     .then((log) => {
       if (seq !== detailSeq) return;
-      detailLog.value = log;
-      void ensureIpGeo([log.clientIp]);
+      selectDetailLog(log);
     })
     .catch((err) => {
       if (seq !== detailSeq) return;
@@ -143,14 +157,32 @@ function openDetail(item: SubscriptionInsight) {
     .finally(() => {
       if (seq === detailSeq) detailLoading.value = false;
     });
+  api
+    .logs({ subId: item.subId, pageSize: 50 })
+    .then((res) => {
+      if (seq !== detailSeq) return;
+      detailLogs.value = res.items.filter((log) => log.responseKind === "subscription");
+      void ensureIpGeo(detailLogs.value.slice(0, 20).map((log) => log.clientIp));
+    })
+    .catch((err) => {
+      if (seq !== detailSeq) return;
+      detailLogsError.value = err instanceof Error ? err.message : "未知错误";
+    })
+    .finally(() => {
+      if (seq === detailSeq) detailLogsLoading.value = false;
+    });
 }
 
 function closeDetail() {
   detailSeq += 1;
   detailItem.value = null;
   detailLog.value = null;
+  detailLogs.value = [];
+  detailActiveId.value = null;
   detailError.value = "";
+  detailLogsError.value = "";
   detailLoading.value = false;
+  detailLogsLoading.value = false;
 }
 
 function banFromDetail(payload: { type: BlacklistType; pattern: string; reason: string }) {
@@ -161,6 +193,70 @@ function banFromDetail(payload: { type: BlacklistType; pattern: string; reason: 
 function forwardNotify(msg: string, tone?: "ok" | "err") {
   emit("notify", msg, tone);
 }
+
+function logTrafficSummary(log: RequestLogRecord): string {
+  const info = log.userinfo;
+  if (!info || !info.total || info.total <= 0) return "—";
+  const used = (info.upload ?? 0) + (info.download ?? 0);
+  return formatBytes(used) + " / " + formatBytes(info.total);
+}
+
+interface TrendChart {
+  points: Array<{ ts: number; value: number; x: number; y: number }>;
+  min: number;
+  max: number;
+  latest: number;
+  polyline: string;
+}
+
+function buildTrend(points: Array<{ ts: number; value: number }>): TrendChart {
+  if (points.length === 0) {
+    return { points: [], min: 0, max: 0, latest: 0, polyline: "" };
+  }
+  const width = 320;
+  const height = 56;
+  const pad = 4;
+  const min = Math.min(...points.map((point) => point.value));
+  const max = Math.max(...points.map((point) => point.value));
+  const span = max - min || 1;
+  const coords = points.map((point, index) => {
+    const x =
+      points.length === 1 ? width / 2 : pad + (index / (points.length - 1)) * (width - pad * 2);
+    const y = height - pad - ((point.value - min) / span) * (height - pad * 2);
+    return {
+      ...point,
+      x: Math.round(x * 10) / 10,
+      y: Math.round(y * 10) / 10,
+    };
+  });
+  return {
+    points: coords,
+    min,
+    max,
+    latest: points[points.length - 1]!.value,
+    polyline: coords.map((point) => point.x + "," + point.y).join(" "),
+  };
+}
+
+const nodeTrend = computed(() => {
+  const points = [...detailLogs.value]
+    .reverse()
+    .filter((log) => log.nodeCount != null)
+    .map((log) => ({ ts: log.ts, value: log.nodeCount as number }));
+  return buildTrend(points);
+});
+
+const trafficTrend = computed(() => {
+  const points: Array<{ ts: number; value: number }> = [];
+  for (const log of [...detailLogs.value].reverse()) {
+    const info = log.userinfo;
+    if (!info?.total || info.total <= 0) continue;
+    const used = (info.upload ?? 0) + (info.download ?? 0);
+    const percent = Math.max(0, Math.min(100, Math.round((used / info.total) * 100)));
+    points.push({ ts: log.ts, value: percent });
+  }
+  return buildTrend(points);
+});
 
 function banUrlFromDialog(url: string) {
   if (!urlDialogItem.value) return;
@@ -271,7 +367,7 @@ onMounted(() => {
               <th>订阅 ID / 域名</th>
               <th>订阅地址</th>
               <th class="hidden md:table-cell">请求</th>
-              <th class="hidden md:table-cell">节点</th>
+              <th class="hidden md:table-cell" title="仅统计可识别订阅格式；旧日志或未知格式显示 —">节点</th>
               <th>流量使用</th>
               <th>到期时间</th>
               <th class="hidden lg:table-cell">最近出现</th>
@@ -369,7 +465,7 @@ onMounted(() => {
                 {{ item.requests }}
               </td>
               <td class="mono hidden whitespace-nowrap text-ink md:table-cell">
-                <template v-if="item.nodeCount != null">{{ item.nodeCount }}</template>
+                <span v-if="item.nodeCount != null" title="最近一次可识别的订阅响应节点数量">{{ item.nodeCount }}</span>
                 <span v-else class="text-ink-3">—</span>
               </td>
               <td class="st-sub-traffic min-w-[100px] sm:min-w-[150px]">
@@ -471,7 +567,11 @@ onMounted(() => {
           <span class="st-pill">
             请求 <span class="mono text-ink">{{ detailItem.requests.toLocaleString() }}</span> 次
           </span>
-          <span v-if="detailItem.nodeCount != null" class="st-pill" title="后端返回的订阅配置中的节点数量">
+          <span
+            v-if="detailItem.nodeCount != null"
+            class="st-pill"
+            title="最近一次可识别的订阅响应节点数量；旧日志或未知格式为空"
+          >
             节点 <span class="mono text-ink">{{ detailItem.nodeCount }}</span>
           </span>
           <span v-if="trafficInfo(detailItem)" class="st-pill">
@@ -488,14 +588,136 @@ onMounted(() => {
           </span>
         </div>
 
+        <div class="grid grid-cols-1 gap-3 md:grid-cols-2">
+          <div class="rounded-card border border-line bg-soft p-3">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <span class="text-[11px] text-ink-3">节点数趋势</span>
+              <span v-if="nodeTrend.points.length" class="mono text-[11px] text-ink-2">
+                最新 {{ nodeTrend.latest }} · 最低 {{ nodeTrend.min }} / 最高 {{ nodeTrend.max }}
+              </span>
+              <span v-else class="text-[11px] text-ink-3">暂无数据</span>
+            </div>
+            <svg
+              v-if="nodeTrend.points.length"
+              viewBox="0 0 320 56"
+              preserveAspectRatio="none"
+              class="mt-2 h-14 w-full text-brand-text"
+              role="img"
+              aria-label="节点数趋势"
+            >
+              <line x1="4" y1="52" x2="316" y2="52" stroke="currentColor" stroke-opacity="0.15" />
+              <polyline
+                v-if="nodeTrend.points.length > 1"
+                :points="nodeTrend.polyline"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                vector-effect="non-scaling-stroke"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              />
+              <circle
+                v-for="point in nodeTrend.points"
+                :key="point.ts"
+                :cx="point.x"
+                :cy="point.y"
+                r="2.4"
+                fill="currentColor"
+              />
+            </svg>
+            <p v-else class="mt-2 text-[11px] text-ink-3">旧日志或无法识别的格式不记录节点数</p>
+          </div>
+          <div class="rounded-card border border-line bg-soft p-3">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <span class="text-[11px] text-ink-3">流量使用趋势</span>
+              <span v-if="trafficTrend.points.length" class="mono text-[11px] text-ink-2">
+                最新 {{ trafficTrend.latest }}% · 最低 {{ trafficTrend.min }}% / 最高 {{ trafficTrend.max }}%
+              </span>
+              <span v-else class="text-[11px] text-ink-3">暂无数据</span>
+            </div>
+            <svg
+              v-if="trafficTrend.points.length"
+              viewBox="0 0 320 56"
+              preserveAspectRatio="none"
+              class="mt-2 h-14 w-full text-brand-text"
+              role="img"
+              aria-label="流量使用趋势"
+            >
+              <line x1="4" y1="52" x2="316" y2="52" stroke="currentColor" stroke-opacity="0.15" />
+              <polyline
+                v-if="trafficTrend.points.length > 1"
+                :points="trafficTrend.polyline"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                vector-effect="non-scaling-stroke"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              />
+              <circle
+                v-for="point in trafficTrend.points"
+                :key="point.ts"
+                :cx="point.x"
+                :cy="point.y"
+                r="2.4"
+                fill="currentColor"
+              />
+            </svg>
+            <p v-else class="mt-2 text-[11px] text-ink-3">上游返回 Subscription-UserInfo 后才记录流量</p>
+          </div>
+        </div>
+
         <section class="space-y-2.5">
           <div class="flex flex-wrap items-center justify-between gap-2">
-            <p class="st-rule-title">最近一次请求</p>
+            <p class="st-rule-title">最近请求（{{ detailLogs.length }}）</p>
+            <span class="text-[10.5px] text-ink-3">点击切换下方详情，最多显示最近 50 条</span>
+          </div>
+          <p v-if="detailLogsLoading && detailLogs.length === 0" class="text-ink-3">正在加载最近请求...</p>
+          <p v-else-if="detailLogsError" class="text-danger">加载最近请求失败：{{ detailLogsError }}</p>
+          <p v-else-if="detailLogs.length === 0" class="text-ink-3">暂无更多历史请求</p>
+          <div v-else class="max-h-56 overflow-y-auto rounded-card border border-line">
+            <table class="st-table w-full">
+              <thead>
+                <tr>
+                  <th>时间</th>
+                  <th>结果</th>
+                  <th class="hidden text-right sm:table-cell">节点</th>
+                  <th class="text-right">流量</th>
+                  <th class="hidden text-right md:table-cell">耗时</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr
+                  v-for="log in detailLogs"
+                  :key="log.id"
+                  class="st-table__row cursor-pointer"
+                  :class="{ 'bg-soft': detailActiveId === log.id }"
+                  @click="selectDetailLog(log)"
+                >
+                  <td class="mono text-[11px] whitespace-nowrap text-ink-2">{{ formatFullTime(log.ts) }}</td>
+                  <td class="whitespace-nowrap">
+                    <span class="st-pill st-pill--dot" :class="ACTION_META[log.action].className">
+                      {{ ACTION_META[log.action].label }}
+                      <span class="mono font-normal opacity-70">{{ log.statusCode }}</span>
+                    </span>
+                  </td>
+                  <td class="mono hidden text-right sm:table-cell">{{ log.nodeCount != null ? log.nodeCount : "—" }}</td>
+                  <td class="mono text-right text-[11px] text-ink-2">{{ logTrafficSummary(log) }}</td>
+                  <td class="mono hidden text-right md:table-cell">{{ log.latencyMs }} ms</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section class="space-y-2.5">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <p class="st-rule-title">请求详情</p>
             <span v-if="detailLog" class="mono text-[10.5px] text-ink-3">
               日志 #{{ detailLog.id }} · {{ formatFullTime(detailLog.ts) }}
             </span>
           </div>
-          <p v-if="detailLoading" class="text-ink-3">正在加载最近一次请求详情...</p>
+          <p v-if="detailLoading" class="text-ink-3">正在加载请求详情...</p>
           <div
             v-else-if="detailError"
             class="rounded-field border border-line bg-soft px-3 py-2 text-danger"

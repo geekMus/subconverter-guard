@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -53,6 +53,109 @@ const STORAGE_TABLES: [&str; 7] = [
     "settings",
     "admin_remember_tokens",
 ];
+
+fn like_pattern(raw: &str) -> String {
+    let escaped = raw
+        .replace('\\', "\\\\")
+        .replace('%', "\\%")
+        .replace('_', "\\_");
+    format!("%{escaped}%")
+}
+
+pub struct ConfigImportBackend {
+    pub name: String,
+    pub url: String,
+    pub token: Option<String>,
+    pub weight: u32,
+    pub enabled: bool,
+    pub drain: bool,
+    pub timeout_ms: Option<u64>,
+    pub tags: String,
+}
+
+pub struct ConfigImportPlan {
+    pub backends: Option<Vec<ConfigImportBackend>>,
+    pub routing: Option<RoutingSettings>,
+    pub settings: Option<RuntimeSettings>,
+    pub blacklist: Option<Vec<BlacklistInput>>,
+}
+
+fn settings_pairs(settings: &RuntimeSettings) -> Vec<(&'static str, String)> {
+    vec![
+        ("rateLimitEnabled", serde_json::to_string(&settings.rate_limit_enabled).unwrap()),
+        ("rateLimitMax", serde_json::to_string(&settings.rate_limit_max).unwrap()),
+        ("rateLimitWindowSec", serde_json::to_string(&settings.rate_limit_window_sec).unwrap()),
+        ("autoBanEnabled", serde_json::to_string(&settings.auto_ban_enabled).unwrap()),
+        ("autoBanThreshold", serde_json::to_string(&settings.auto_ban_threshold).unwrap()),
+        ("autoBanDurationMin", serde_json::to_string(&settings.auto_ban_duration_min).unwrap()),
+        ("logRetentionDays", serde_json::to_string(&settings.log_retention_days).unwrap()),
+        ("logMaxRows", serde_json::to_string(&settings.log_max_rows).unwrap()),
+        (
+            "subIdRateLimitEnabled",
+            serde_json::to_string(&settings.sub_id_rate_limit_enabled).unwrap(),
+        ),
+        (
+            "subIdRateLimitMax",
+            serde_json::to_string(&settings.sub_id_rate_limit_max).unwrap(),
+        ),
+        (
+            "subIdRateLimitWindowSec",
+            serde_json::to_string(&settings.sub_id_rate_limit_window_sec).unwrap(),
+        ),
+        ("trustProxy", serde_json::to_string(&settings.trust_proxy).unwrap()),
+        ("trustedProxies", serde_json::to_string(&settings.trusted_proxies).unwrap()),
+        ("versionProvider", serde_json::to_string(&settings.version_provider).unwrap()),
+        ("geoMode", serde_json::to_string(&settings.geo_mode).unwrap()),
+        (
+            "geoLocalDbPath",
+            serde_json::to_string(&settings.geo_local_db_path).unwrap(),
+        ),
+    ]
+}
+
+fn upsert_blacklist_on(
+    conn: &Connection,
+    input: &BlacklistInput,
+    created_by: &str,
+    now: i64,
+) -> rusqlite::Result<BlacklistEntry> {
+    let pattern = if input.rule_type == BlacklistType::Domain {
+        input.pattern.trim().to_lowercase()
+    } else {
+        input.pattern.trim().to_string()
+    };
+    let reason = truncate_chars(input.reason.as_deref().unwrap_or("").trim(), 300);
+    let enabled = if input.enabled == Some(false) { 0_i64 } else { 1_i64 };
+    let expires_at = input.expires_at.or_else(|| {
+        input
+            .expires_in_minutes
+            .filter(|m| *m > 0)
+            .map(|m| now + m * 60_000)
+    });
+    conn.execute(
+        "INSERT INTO blacklist (type, pattern, reason, enabled, expires_at, created_by, created_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+         ON CONFLICT(type, pattern) DO UPDATE SET
+           reason = excluded.reason,
+           enabled = excluded.enabled,
+           expires_at = excluded.expires_at,
+           created_by = excluded.created_by",
+        params![
+            input.rule_type.as_str(),
+            pattern,
+            reason,
+            enabled,
+            expires_at,
+            created_by,
+            now
+        ],
+    )?;
+    conn.query_row(
+        "SELECT * FROM blacklist WHERE type = ?1 AND pattern = ?2",
+        params![input.rule_type.as_str(), pattern],
+        map_blacklist_row,
+    )
+}
 
 fn append_path_suffix(path: &Path, suffix: &str) -> PathBuf {
     let mut raw = path.as_os_str().to_os_string();
@@ -497,22 +600,24 @@ impl GuardDatabase {
         let mut values: Vec<Box<dyn ToSql>> = Vec::new();
 
         if let Some(ip) = filter.ip.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
-            clauses.push("client_ip LIKE ?".into());
-            values.push(Box::new(format!("%{ip}%")));
+            clauses.push("client_ip LIKE ? ESCAPE '\\'".into());
+            values.push(Box::new(like_pattern(ip)));
         }
         if let Some(sub_id) = filter.sub_id.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
-            clauses.push("sub_ids_json LIKE ?".into());
-            values.push(Box::new(format!("%{sub_id}%")));
+            clauses.push(
+                "EXISTS (SELECT 1 FROM json_each(request_logs.sub_ids_json) WHERE value = ?)".into(),
+            );
+            values.push(Box::new(sub_id.to_string()));
         }
         if let Some(u) = filter.url.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
-            clauses.push("(sub_urls_json LIKE ? OR config_url LIKE ?)".into());
-            let pat = format!("%{u}%");
+            clauses.push("(sub_urls_json LIKE ? ESCAPE '\\' OR config_url LIKE ? ESCAPE '\\')".into());
+            let pat = like_pattern(u);
             values.push(Box::new(pat.clone()));
             values.push(Box::new(pat));
         }
         if let Some(d) = filter.domain.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
-            clauses.push("sub_domains_json LIKE ?".into());
-            values.push(Box::new(format!("%{}%", d.to_lowercase())));
+            clauses.push("sub_domains_json LIKE ? ESCAPE '\\'".into());
+            values.push(Box::new(like_pattern(&d.to_lowercase())));
         }
         if let Some(t) = filter.target.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
             clauses.push("target = ?".into());
@@ -535,8 +640,11 @@ impl GuardDatabase {
             values.push(Box::new(to));
         }
         if let Some(q) = filter.q.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
-            clauses.push("(client_ip LIKE ? OR query_raw LIKE ? OR sub_ids_json LIKE ? OR sub_urls_json LIKE ? OR sub_domains_json LIKE ? OR user_agent LIKE ? OR config_url LIKE ?)".into());
-            let pat = format!("%{q}%");
+            clauses.push(
+                "(client_ip LIKE ? ESCAPE '\\' OR query_raw LIKE ? ESCAPE '\\' OR sub_ids_json LIKE ? ESCAPE '\\' OR sub_urls_json LIKE ? ESCAPE '\\' OR sub_domains_json LIKE ? ESCAPE '\\' OR user_agent LIKE ? ESCAPE '\\' OR config_url LIKE ? ESCAPE '\\')"
+                    .into(),
+            );
+            let pat = like_pattern(q);
             for _ in 0..7 {
                 values.push(Box::new(pat.clone()));
             }
@@ -719,6 +827,15 @@ impl GuardDatabase {
                 }
             })
             .collect()
+    }
+
+    pub fn reclaim_space_if_needed(&self, min_free_bytes: i64) -> rusqlite::Result<bool> {
+        let usage = self.get_database_usage();
+        if usage.in_memory || usage.free_bytes <= 0 || usage.free_bytes < min_free_bytes {
+            return Ok(false);
+        }
+        self.vacuum()?;
+        Ok(true)
     }
 
     pub fn vacuum(&self) -> rusqlite::Result<()> {
@@ -945,45 +1062,7 @@ impl GuardDatabase {
         created_by: &str,
     ) -> rusqlite::Result<BlacklistEntry> {
         let conn = self.conn.lock().expect("db mutex poisoned");
-        let now = now_ms();
-        let pattern = if input.rule_type == BlacklistType::Domain {
-            input.pattern.trim().to_lowercase()
-        } else {
-            input.pattern.trim().to_string()
-        };
-        let reason = truncate_chars(input.reason.as_deref().unwrap_or("").trim(), 300);
-        let enabled = if input.enabled == Some(false) { 0_i64 } else { 1_i64 };
-        let expires_at = input.expires_at.or_else(|| {
-            input
-                .expires_in_minutes
-                .filter(|m| *m > 0)
-                .map(|m| now + m * 60_000)
-        });
-
-        conn.execute(
-            "INSERT INTO blacklist (type, pattern, reason, enabled, expires_at, created_by, created_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
-             ON CONFLICT(type, pattern) DO UPDATE SET
-               reason = excluded.reason,
-               enabled = excluded.enabled,
-               expires_at = excluded.expires_at,
-               created_by = excluded.created_by",
-            params![
-                input.rule_type.as_str(),
-                pattern,
-                reason,
-                enabled,
-                expires_at,
-                created_by,
-                now
-            ],
-        )?;
-
-        conn.query_row(
-            "SELECT * FROM blacklist WHERE type = ?1 AND pattern = ?2",
-            params![input.rule_type.as_str(), pattern],
-            map_blacklist_row,
-        )
+        upsert_blacklist_on(&conn, input, created_by, now_ms())
     }
 
     pub fn update_blacklist(
@@ -1066,11 +1145,44 @@ impl GuardDatabase {
             .ok()
             .flatten()?;
         let hash = serde_json::from_str::<String>(&raw).ok()?;
-        let (salt, digest) = hash.split_once(':')?;
-        if salt.is_empty() || digest.is_empty() {
-            return None;
-        }
-        Some(hash)
+        let valid = if let Some(rest) = hash.strip_prefix("argon2id$") {
+            let mut parts = rest.split('$');
+            matches!(
+                (parts.next(), parts.next(), parts.next()),
+                (Some(salt), Some(digest), None) if !salt.is_empty() && !digest.is_empty()
+            )
+        } else {
+            matches!(hash.split_once(':'), Some((salt, digest)) if !salt.is_empty() && !digest.is_empty())
+        };
+        valid.then_some(hash)
+    }
+
+    pub fn get_app_setting(&self, key: &str) -> Option<String> {
+        let conn = self.conn.lock().expect("db mutex poisoned");
+        conn.query_row(
+            "SELECT value FROM settings WHERE key = ?1",
+            [key],
+            |row| row.get::<_, String>(0),
+        )
+        .optional()
+        .ok()
+        .flatten()
+    }
+
+    pub fn set_app_setting(&self, key: &str, value: &str) -> rusqlite::Result<()> {
+        let conn = self.conn.lock().expect("db mutex poisoned");
+        conn.execute(
+            "INSERT INTO settings (key, value, updated_at) VALUES (?1, ?2, ?3)
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
+            params![key, value, now_ms()],
+        )?;
+        Ok(())
+    }
+
+    pub fn delete_app_setting(&self, key: &str) -> rusqlite::Result<()> {
+        let conn = self.conn.lock().expect("db mutex poisoned");
+        conn.execute("DELETE FROM settings WHERE key = ?1", [key])?;
+        Ok(())
     }
 
     pub fn save_admin_password_hash(&self, hash: &str) -> rusqlite::Result<()> {
@@ -1228,6 +1340,12 @@ impl GuardDatabase {
             trust_proxy: parse_field(&map, "trustProxy", defaults.trust_proxy),
             trusted_proxies: parse_field(&map, "trustedProxies", defaults.trusted_proxies.clone()),
             version_provider: parse_field(&map, "versionProvider", defaults.version_provider.clone()),
+            geo_mode: parse_field(&map, "geoMode", defaults.geo_mode.clone()),
+            geo_local_db_path: parse_field(
+                &map,
+                "geoLocalDbPath",
+                defaults.geo_local_db_path.clone(),
+            ),
         }
     }
 
@@ -1235,31 +1353,7 @@ impl GuardDatabase {
         let mut conn = self.conn.lock().expect("db mutex poisoned");
         let now = now_ms();
         let tx = conn.transaction()?;
-        let pairs: Vec<(&str, String)> = vec![
-            ("rateLimitEnabled", serde_json::to_string(&settings.rate_limit_enabled).unwrap()),
-            ("rateLimitMax", serde_json::to_string(&settings.rate_limit_max).unwrap()),
-            ("rateLimitWindowSec", serde_json::to_string(&settings.rate_limit_window_sec).unwrap()),
-            ("autoBanEnabled", serde_json::to_string(&settings.auto_ban_enabled).unwrap()),
-            ("autoBanThreshold", serde_json::to_string(&settings.auto_ban_threshold).unwrap()),
-            ("autoBanDurationMin", serde_json::to_string(&settings.auto_ban_duration_min).unwrap()),
-            ("logRetentionDays", serde_json::to_string(&settings.log_retention_days).unwrap()),
-            ("logMaxRows", serde_json::to_string(&settings.log_max_rows).unwrap()),
-            (
-                "subIdRateLimitEnabled",
-                serde_json::to_string(&settings.sub_id_rate_limit_enabled).unwrap(),
-            ),
-            (
-                "subIdRateLimitMax",
-                serde_json::to_string(&settings.sub_id_rate_limit_max).unwrap(),
-            ),
-            (
-                "subIdRateLimitWindowSec",
-                serde_json::to_string(&settings.sub_id_rate_limit_window_sec).unwrap(),
-            ),
-            ("trustProxy", serde_json::to_string(&settings.trust_proxy).unwrap()),
-            ("trustedProxies", serde_json::to_string(&settings.trusted_proxies).unwrap()),
-            ("versionProvider", serde_json::to_string(&settings.version_provider).unwrap()),
-        ];
+        let pairs = settings_pairs(settings);
 
         tx.execute(
             "DELETE FROM settings WHERE key IN ('subIdParams', 'subIdRegex', 'versionPrefix', 'versionSuffix', 'backupEnabled', 'backupIntervalHours', 'backupKeep')",
@@ -1300,6 +1394,102 @@ impl GuardDatabase {
              ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
             params![raw, now_ms()],
         )?;
+        Ok(())
+    }
+
+    pub fn apply_config_import(&self, plan: &ConfigImportPlan) -> rusqlite::Result<()> {
+        let mut conn = self.conn.lock().expect("db mutex poisoned");
+        let tx = conn.transaction()?;
+        let now = now_ms();
+        if let Some(backends) = &plan.backends {
+            let existing = {
+                let mut stmt = tx.prepare("SELECT * FROM backends ORDER BY id ASC")?;
+                stmt.query_map([], map_backend_row)?
+                    .collect::<rusqlite::Result<Vec<_>>>()?
+            };
+            let existing_by_url: HashMap<String, BackendRecord> = existing
+                .iter()
+                .cloned()
+                .map(|record| (record.url.clone(), record))
+                .collect();
+            let incoming_urls: HashSet<&str> =
+                backends.iter().map(|item| item.url.as_str()).collect();
+            for record in &existing {
+                if !incoming_urls.contains(record.url.as_str()) {
+                    tx.execute("DELETE FROM backends WHERE id = ?1", [record.id])?;
+                }
+            }
+            for item in backends {
+                let token = match &item.token {
+                    Some(value) => value.clone(),
+                    None => existing_by_url
+                        .get(&item.url)
+                        .map(|record| record.token.clone())
+                        .unwrap_or_default(),
+                };
+                if let Some(old) = existing_by_url.get(&item.url) {
+                    tx.execute(
+                        "UPDATE backends SET name = ?1, url = ?2, token = ?3, weight = ?4, enabled = ?5,
+                            drain = ?6, timeout_ms = ?7, tags = ?8, updated_at = ?9 WHERE id = ?10",
+                        params![
+                            item.name,
+                            item.url,
+                            token,
+                            item.weight.max(1) as i64,
+                            item.enabled as i64,
+                            item.drain as i64,
+                            item.timeout_ms.map(|value| value as i64),
+                            item.tags,
+                            now,
+                            old.id
+                        ],
+                    )?;
+                } else {
+                    tx.execute(
+                        "INSERT INTO backends (name, url, token, weight, enabled, drain, timeout_ms, tags, created_at, updated_at)
+                         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?9)",
+                        params![
+                            item.name,
+                            item.url,
+                            token,
+                            item.weight.max(1) as i64,
+                            item.enabled as i64,
+                            item.drain as i64,
+                            item.timeout_ms.map(|value| value as i64),
+                            item.tags,
+                            now
+                        ],
+                    )?;
+                }
+            }
+        }
+        if let Some(routing) = &plan.routing {
+            let raw = serde_json::to_string(routing).unwrap_or_else(|_| "{}".into());
+            tx.execute(
+                "INSERT INTO settings (key, value, updated_at) VALUES ('routing', ?1, ?2)
+                 ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
+                params![raw, now],
+            )?;
+        }
+        if let Some(settings) = &plan.settings {
+            tx.execute(
+                "DELETE FROM settings WHERE key IN ('subIdParams', 'subIdRegex', 'versionPrefix', 'versionSuffix', 'backupEnabled', 'backupIntervalHours', 'backupKeep')",
+                [],
+            )?;
+            for (key, value) in settings_pairs(settings) {
+                tx.execute(
+                    "INSERT INTO settings (key, value, updated_at) VALUES (?1, ?2, ?3)
+                     ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
+                    params![key, value, now],
+                )?;
+            }
+        }
+        if let Some(entries) = &plan.blacklist {
+            for input in entries {
+                upsert_blacklist_on(&tx, input, "import", now)?;
+            }
+        }
+        tx.commit()?;
         Ok(())
     }
 
@@ -1908,6 +2098,83 @@ mod tests {
             assert!(after.logical_bytes < before.logical_bytes);
             assert!(after.disk_bytes < before.disk_bytes);
             assert!(after.free_bytes <= 8192);
+        }
+        let _ = std::fs::remove_file(&path);
+        for suffix in ["-wal", "-shm"] {
+            let mut raw = path.as_os_str().to_os_string();
+            raw.push(suffix);
+            let _ = std::fs::remove_file(std::path::PathBuf::from(raw));
+        }
+    }
+
+    #[test]
+    fn log_filters_escape_like_wildcards_and_match_sub_id_exactly() {
+        let db = GuardDatabase::open(":memory:").unwrap();
+        let now = now_ms();
+        let mut first = sample_log(now);
+        first.client_ip = "10.0.0.1".into();
+        first.sub_ids = vec!["sub-a".into()];
+        let first_id = db.insert_log(first).unwrap().id;
+        let mut second = sample_log(now + 1);
+        second.client_ip = "10.0.0.2".into();
+        second.sub_ids = vec!["sub-ab".into()];
+        second.query_raw = "100%_done".into();
+        let second_id = db.insert_log(second).unwrap().id;
+
+        let filter = |sub_id: Option<&str>, q: Option<&str>, ip: Option<&str>| LogQueryFilter {
+            sub_id: sub_id.map(str::to_string),
+            q: q.map(str::to_string),
+            ip: ip.map(str::to_string),
+            page_size: 50,
+            ..Default::default()
+        };
+        let exact = db.query_logs(&filter(Some("sub-a"), None, None)).unwrap();
+        assert_eq!(exact.total, 1);
+        assert_eq!(exact.items[0].id, first_id);
+
+        let literal = db.query_logs(&filter(None, Some("%_"), None)).unwrap();
+        assert_eq!(literal.total, 1);
+        assert_eq!(literal.items[0].id, second_id);
+
+        let no_wildcard = db.query_logs(&filter(None, None, Some("10.0.0_"))).unwrap();
+        assert_eq!(no_wildcard.total, 0);
+        let prefix = db.query_logs(&filter(None, None, Some("10.0.0."))).unwrap();
+        assert_eq!(prefix.total, 2);
+    }
+
+    #[test]
+    fn settings_roundtrip_persists_geo_configuration() {
+        let db = GuardDatabase::open(":memory:").unwrap();
+        let mut settings = RuntimeSettings::default();
+        assert_eq!(settings.trusted_proxies, "127.0.0.1,::1");
+        settings.geo_mode = "local".into();
+        settings.geo_local_db_path = "/data/GeoLite2-City.mmdb".into();
+        db.save_settings(&settings).unwrap();
+        let loaded = db.load_settings(&RuntimeSettings::default());
+        assert_eq!(loaded.geo_mode, "local");
+        assert_eq!(loaded.geo_local_db_path, "/data/GeoLite2-City.mmdb");
+    }
+
+    #[test]
+    fn reclaim_space_if_needed_honors_threshold() {
+        let path = std::env::temp_dir().join(format!("subgate-reclaim-{}.db", now_ms()));
+        let path_str = path.to_string_lossy().to_string();
+        {
+            let db = GuardDatabase::open(&path_str).unwrap();
+            let now = now_ms();
+            for i in 0..100 {
+                let mut log = sample_log(now + i);
+                log.query_raw = "x".repeat(4096);
+                db.insert_log(log).unwrap();
+            }
+            assert_eq!(db.clear_all_logs().unwrap(), 100);
+            let before = db.get_database_usage();
+            assert!(before.free_bytes > 0);
+            assert!(!db.reclaim_space_if_needed(before.free_bytes + 1).unwrap());
+            assert!(db.reclaim_space_if_needed(1).unwrap());
+            let after = db.get_database_usage();
+            assert!(after.free_bytes <= 8192);
+            assert!(after.logical_bytes < before.logical_bytes);
         }
         let _ = std::fs::remove_file(&path);
         for suffix in ["-wal", "-shm"] {

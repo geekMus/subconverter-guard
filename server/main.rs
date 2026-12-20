@@ -211,6 +211,7 @@ fn update_admin_password_in_db(db_path: &str, raw_password: &str) -> Result<(), 
     db.save_admin_password_hash(&hash)
         .map_err(|err| format!("failed to save new admin password: {err}"))?;
     let _ = db.delete_all_remember_tokens();
+    let _ = db.delete_app_setting("adminTotpSecret");
     Ok(())
 }
 

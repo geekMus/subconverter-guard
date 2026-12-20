@@ -1,7 +1,10 @@
 use std::collections::HashMap;
 use std::sync::Mutex;
 
+use argon2::Argon2;
+use hmac::{Hmac, Mac};
 use rand::Rng;
+use sha1::Sha1;
 use sha2::{Digest, Sha256};
 use subtle::ConstantTimeEq;
 
@@ -35,16 +38,42 @@ pub fn generate_admin_password() -> String {
     hex::encode(bytes)
 }
 
-/// Hash a persisted administrator password as "salt:sha256hex".
+/// Hash a persisted administrator password with Argon2id as "argon2id$salthex$hashhex".
 pub fn hash_secret(secret: &str) -> String {
     let mut salt = [0u8; 16];
     rand::rng().fill_bytes(&mut salt);
-    let salt_hex = hex::encode(salt);
-    let digest = Sha256::digest(format!("{salt_hex}{secret}").as_bytes());
-    format!("{salt_hex}:{}", hex::encode(digest))
+    let mut digest = [0u8; 32];
+    Argon2::default()
+        .hash_password_into(secret.as_bytes(), &salt, &mut digest)
+        .expect("argon2 hash should succeed with valid salt");
+    format!("{}{}{}{}{}", "argon2id", "$", hex::encode(salt), "$", hex::encode(digest))
+}
+
+pub fn is_legacy_secret_hash(stored: &str) -> bool {
+    !stored.starts_with("argon2id$")
 }
 
 pub fn verify_secret_hash(candidate: &str, stored: &str) -> bool {
+    if let Some(rest) = stored.strip_prefix("argon2id$") {
+        let Some((salt_hex, expected_hex)) = rest.split_once('$') else {
+            return false;
+        };
+        let (Ok(salt), Ok(expected)) = (hex::decode(salt_hex), hex::decode(expected_hex)) else {
+            return false;
+        };
+        if salt.is_empty() || expected.len() != 32 {
+            return false;
+        }
+        let mut digest = [0u8; 32];
+        if Argon2::default()
+            .hash_password_into(candidate.as_bytes(), &salt, &mut digest)
+            .is_err()
+        {
+            return false;
+        }
+        return digest.as_slice().ct_eq(expected.as_slice()).into();
+    }
+    // Legacy format: "salthex:sha256hex" from earlier versions.
     let Some((salt, expected_hex)) = stored.split_once(':') else {
         return false;
     };
@@ -56,6 +85,79 @@ pub fn verify_secret_hash(candidate: &str, stored: &str) -> bool {
     };
     let digest = Sha256::digest(format!("{salt}{candidate}").as_bytes());
     digest.as_slice().ct_eq(expected.as_slice()).into()
+}
+
+const TOTP_DIGITS: u32 = 6;
+const TOTP_STEP_SECS: u64 = 30;
+
+pub fn generate_totp_secret_hex() -> String {
+    let mut bytes = [0u8; 20];
+    rand::rng().fill_bytes(&mut bytes);
+    hex::encode(bytes)
+}
+
+/// RFC 4648 base32 without padding (used by authenticator apps).
+pub fn base32_encode(bytes: &[u8]) -> String {
+    const ALPHABET: &[u8; 32] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+    let mut out = String::with_capacity(bytes.len().div_ceil(5) * 8);
+    let mut buffer = 0u32;
+    let mut bits = 0u32;
+    for &byte in bytes {
+        buffer = (buffer << 8) | u32::from(byte);
+        bits += 8;
+        while bits >= 5 {
+            bits -= 5;
+            out.push(ALPHABET[((buffer >> bits) & 31) as usize] as char);
+        }
+    }
+    if bits > 0 {
+        out.push(ALPHABET[((buffer << (5 - bits)) & 31) as usize] as char);
+    }
+    out
+}
+
+fn totp_code_for_counter(secret: &[u8], counter: u64) -> Option<String> {
+    type HmacSha1 = Hmac<Sha1>;
+    let mut mac = HmacSha1::new_from_slice(secret).ok()?;
+    mac.update(&counter.to_be_bytes());
+    let digest = mac.finalize().into_bytes();
+    let offset = usize::from(digest[19] & 0x0f);
+    let binary = ((u32::from(digest[offset]) & 0x7f) << 24)
+        | (u32::from(digest[offset + 1]) << 16)
+        | (u32::from(digest[offset + 2]) << 8)
+        | u32::from(digest[offset + 3]);
+    Some(format!("{:0width$}", binary % 10u32.pow(TOTP_DIGITS), width = TOTP_DIGITS as usize))
+}
+
+pub fn totp_code(secret_hex: &str, timestamp_secs: u64) -> Option<String> {
+    let secret = hex::decode(secret_hex).ok()?;
+    totp_code_for_counter(&secret, timestamp_secs / TOTP_STEP_SECS)
+}
+
+pub fn verify_totp_code(secret_hex: &str, code: &str, timestamp_secs: u64) -> bool {
+    let code = code.trim();
+    if code.len() != TOTP_DIGITS as usize || !code.bytes().all(|b| b.is_ascii_digit()) {
+        return false;
+    }
+    let Ok(secret) = hex::decode(secret_hex) else {
+        return false;
+    };
+    let counter = timestamp_secs / TOTP_STEP_SECS;
+    for offset in [-1i64, 0, 1] {
+        let Some(step) = counter.checked_add_signed(offset) else {
+            continue;
+        };
+        if let Some(expected) = totp_code_for_counter(&secret, step)
+            && expected.as_bytes().ct_eq(code.as_bytes()).into()
+        {
+            return true;
+        }
+    }
+    false
+}
+
+pub fn totp_otpauth_uri(secret_base32: &str) -> String {
+    format!("otpauth://totp/Subgate%3Aadmin?secret={secret_base32}&issuer=Subgate")
 }
 
 #[derive(Clone, Debug)]
@@ -264,10 +366,36 @@ mod tests {
     #[test]
     fn salted_secret_hash_roundtrips() {
         let stored = hash_secret("correct horse battery staple");
-        assert!(stored.contains(':'));
+        assert!(stored.starts_with("argon2id$"));
         assert!(verify_secret_hash("correct horse battery staple", &stored));
         assert!(!verify_secret_hash("wrong", &stored));
         assert!(!verify_secret_hash("correct horse battery staple", "invalid"));
+        assert!(!is_legacy_secret_hash(&stored));
+
+        // Legacy salted SHA-256 hashes remain valid for existing databases.
+        let salt = "00112233445566778899aabbccddeeff";
+        let legacy = format!(
+            "{salt}:{}",
+            hex::encode(Sha256::digest(format!("{salt}legacy-secret").as_bytes()))
+        );
+        assert!(is_legacy_secret_hash(&legacy));
+        assert!(verify_secret_hash("legacy-secret", &legacy));
+        assert!(!verify_secret_hash("wrong", &legacy));
+    }
+
+    #[test]
+    fn totp_matches_rfc_6238_vector_and_base32() {
+        let secret_hex = hex::encode(b"12345678901234567890");
+        assert_eq!(
+            base32_encode(b"12345678901234567890"),
+            "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ"
+        );
+        // RFC 6238 SHA-1 vector at T=59 (8 digits: 94287082), truncated to 6 digits.
+        assert_eq!(totp_code(&secret_hex, 59).as_deref(), Some("287082"));
+        assert!(verify_totp_code(&secret_hex, "287082", 59));
+        assert!(verify_totp_code(&secret_hex, "287082", 89));
+        assert!(!verify_totp_code(&secret_hex, "000000", 59));
+        assert!(!verify_totp_code(&secret_hex, "abc", 59));
     }
 
     #[test]
