@@ -1724,6 +1724,9 @@
   .st-toast--err {
     border-color: color-mix(in srgb, var(--st-danger) 30%, var(--st-line));
   }
+  .st-toast--info {
+    border-color: color-mix(in srgb, var(--st-brand) 30%, var(--st-line));
+  }
   .st-toast-icon {
     flex: none;
     width: 15px;
@@ -1734,6 +1737,27 @@
     flex: 1;
     min-width: 0;
     overflow-wrap: anywhere;
+  }
+  .st-toast-action {
+    flex: none;
+    align-self: center;
+    height: 26px;
+    padding: 0 9px;
+    border: 1px solid var(--st-brand-line);
+    border-radius: 6px;
+    background: var(--st-brand-soft);
+    color: var(--st-brand-text);
+    font-size: 11.5px;
+    font-weight: 600;
+    white-space: nowrap;
+    cursor: pointer;
+    transition:
+      background-color var(--st-t-fast) var(--st-ease),
+      color var(--st-t-fast) var(--st-ease);
+  }
+  .st-toast-action:hover {
+    background: var(--st-brand);
+    color: var(--st-brand-ink);
   }
   .st-toast-close {
     display: grid;
@@ -2273,6 +2297,9 @@
   .st-toast--err {
     border-left-color: var(--st-danger);
     background: color-mix(in srgb, var(--st-danger) 5%, var(--st-bg));
+  }
+  .st-toast--info {
+    border-left-color: var(--st-brand);
   }
 
   /* 转换测试 */
