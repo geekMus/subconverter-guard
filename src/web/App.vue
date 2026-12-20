@@ -155,7 +155,6 @@ function confirmLeave() {
 
 function refreshOnEnter(key: TabKey) {
   if (key === "overview" || key === "backends") void refreshOverview();
-  else if (key === "convert") void refreshPool(false);
 }
 
 function selectTab(key: TabKey) {
@@ -178,14 +177,6 @@ function handleBeforeUnload(event: BeforeUnloadEvent) {
 
 function handleDocumentKeydown(event: KeyboardEvent) {
   if (event.key === "Escape") drawerOpen.value = false;
-}
-
-async function refreshPool(showError = true) {
-  try {
-    pool.value = await api.backends();
-  } catch (err) {
-    if (showError) notify(`加载后端状态失败：${err instanceof Error ? err.message : "未知错误"}`, "err");
-  }
 }
 
 async function refreshOverview() {
@@ -434,12 +425,7 @@ onBeforeUnmount(() => {
             @dirty-change="(dirty, count) => handleDirtyChange('backends', dirty, count)"
           />
 
-          <ConvertTestView
-            v-else-if="activeTab === 'convert'"
-            key="convert"
-            :pool="pool"
-            @notify="notify"
-          />
+          <ConvertTestView v-else-if="activeTab === 'convert'" key="convert" />
 
           <SettingsView
             v-else-if="activeTab === 'settings'"

@@ -2276,16 +2276,20 @@
   }
 
   /* 转换测试 */
-  .st-convert-card {
+  .st-convert-embed-card {
+    display: flex;
+    flex: 1 1 auto;
+    min-height: 360px;
     overflow: hidden;
   }
-  .st-convert-result {
-    border-left: 3px solid var(--st-ok);
-    background: color-mix(in srgb, var(--st-ok) 4%, var(--st-bg-soft));
-  }
-  .st-convert-result--err {
-    border-left-color: var(--st-danger);
-    background: color-mix(in srgb, var(--st-danger) 4%, var(--st-bg-soft));
+  .st-convert-frame {
+    display: block;
+    flex: 1 1 auto;
+    width: 100%;
+    height: 100%;
+    min-height: 360px;
+    border: 0;
+    background: var(--st-bg);
   }
 
   .st-seg-scroll {

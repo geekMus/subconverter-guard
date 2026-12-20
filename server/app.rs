@@ -777,7 +777,7 @@ fn public_allowed_methods(path: &str) -> Option<&'static str> {
 }
 
 const CSP_PUBLIC: &str = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; frame-ancestors 'none'; form-action 'none'";
-const CSP_ADMIN: &str = "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'";
+const CSP_ADMIN: &str = "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self' https://cdn.jsdelivr.net https://raw.githubusercontent.com; frame-src https://sub.geekmus.com https://cdn.jsdelivr.net; frame-ancestors 'none'; base-uri 'self'; form-action 'self'";
 
 fn apply_security_headers(headers: &mut HeaderMap, admin: bool) {
     headers
@@ -2164,6 +2164,15 @@ mod tests {
         assert_eq!(admin.headers().get(header::LOCATION).unwrap(), "/admin/");
         let ui = client.get(format!("{admin_base}/admin/")).send().await.unwrap();
         assert_eq!(ui.status(), StatusCode::OK);
+        let admin_csp = ui
+            .headers()
+            .get(header::CONTENT_SECURITY_POLICY)
+            .unwrap()
+            .to_str()
+            .unwrap()
+            .to_string();
+        assert!(admin_csp.contains("frame-src https://sub.geekmus.com https://cdn.jsdelivr.net"));
+        assert!(admin_csp.contains("connect-src 'self' https://cdn.jsdelivr.net https://raw.githubusercontent.com"));
         assert!(ui.text().await.unwrap().contains("<title>Subgate · 订阅转换防护后台</title>"));
 
         let me: serde_json::Value = client
