@@ -9,8 +9,6 @@ import type {
   BlacklistEntry,
   BlacklistInput,
   CacheStats,
-  ConvertTestBody,
-  ConvertTestResponse,
   DashboardStats,
   AuditLogRecord,
   LogStorageStats,
@@ -203,12 +201,6 @@ export const api = {
 
   subscriptions: (hours = 24 * 30, limit = 100) =>
     request<SubscriptionInsight[]>(`/api/admin/subscriptions?hours=${hours}&limit=${limit}`),
-
-  convertTest: (body: ConvertTestBody) =>
-    request<ConvertTestResponse>("/api/admin/convert-test", {
-      method: "POST",
-      body: JSON.stringify(body),
-    }),
 
   exportConfig: (includeSecrets = false) =>
     request<Record<string, unknown>>(

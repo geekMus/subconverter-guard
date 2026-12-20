@@ -270,25 +270,6 @@ export interface SubscriptionInsight {
   domains: string[];
 }
 
-export interface ConvertTestBody {
-  url: string;
-  target?: string;
-  config?: string;
-  backendId?: number | null;
-}
-
-export interface ConvertTestResponse {
-  ok: boolean;
-  status: number;
-  latencyMs: number;
-  backendId: number | null;
-  backendName: string | null;
-  attempts: AttemptRecord[];
-  contentType: string | null;
-  bodyBytes: number;
-  preview: string;
-}
-
 export interface BackendActionAllResult {
   backendId: number;
   backendName: string;
