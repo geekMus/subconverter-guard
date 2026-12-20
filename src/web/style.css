@@ -2449,7 +2449,21 @@
   }
   .st-sidebar-head {
     height: 56px;
-    padding: 0 16px;
+    padding: 0 12px;
+  }
+  .st-sidebar-brand {
+    flex-direction: row;
+    align-items: center;
+    gap: 6px;
+    line-height: 1;
+  }
+  .st-sidebar-name {
+    flex: none;
+  }
+  .st-version-pill {
+    align-self: center;
+    flex: 0 1 auto;
+    min-width: 0;
   }
   .st-topbar {
     height: 56px;
@@ -2565,9 +2579,28 @@
     flex: none;
   }
   .st-table-card {
+    position: relative;
     flex: 1 1 0;
     min-height: 0;
     overflow: hidden;
+  }
+  .st-table-frame {
+    position: relative;
+    overflow: hidden;
+    background: var(--st-bg);
+  }
+  .st-table-card::after,
+  .st-table-frame::after {
+    content: "";
+    position: absolute;
+    top: 0;
+    right: 0;
+    width: var(--st-table-scrollbar-w, 0px);
+    height: var(--st-table-head-h, 0px);
+    background: color-mix(in srgb, var(--st-bg-soft) 72%, var(--st-line));
+    box-shadow: inset 0 -1px 0 var(--st-line-2);
+    pointer-events: none;
+    z-index: 6;
   }
   .st-table-card > :not(.st-table-scroll) {
     flex: none;
@@ -2791,9 +2824,11 @@
   }
 
   /* 弹窗内滚动表格 */
-  .st-dialog .st-table-scroll {
-    border: 1px solid var(--st-line);
+  .st-dialog .st-table-frame {
+    border-color: var(--st-line);
     border-radius: 9px;
+  }
+  .st-dialog .st-table-scroll {
     background: var(--st-bg);
   }
   .st-dialog .st-table-scroll thead th {
