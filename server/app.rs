@@ -71,6 +71,7 @@ pub struct AppState {
     pub alerts: Option<Arc<AlertManager>>,
     pub metrics: Arc<Metrics>,
     pub sessions: Arc<SessionStore>,
+    pub converters: Arc<crate::converters::ConverterService>,
     admin_auth: Arc<RwLock<AdminCredential>>,
     generated_admin_password: Option<String>,
     settings: Arc<RwLock<RuntimeSettings>>,
@@ -145,6 +146,7 @@ impl AppState {
             alerts,
             metrics: Arc::new(Metrics::default()),
             sessions: Arc::new(SessionStore::new()),
+            converters: Arc::new(crate::converters::ConverterService::new()),
             admin_auth: Arc::new(RwLock::new(admin_auth)),
             generated_admin_password,
             settings: Arc::new(RwLock::new(initial_settings)),
@@ -274,6 +276,17 @@ impl AppState {
 
     /// Periodically probe every backend's /version endpoint and keep runtime
     /// health/version/latency data fresh.
+    pub fn spawn_converter_task(&self) -> tokio::task::JoinHandle<()> {
+        let state = self.clone();
+        tokio::spawn(async move {
+            loop {
+                let interval_sec = state.config.converter_auto_update_check_sec.max(10);
+                crate::converters::auto_update_sweep(&state).await;
+                tokio::time::sleep(Duration::from_secs(interval_sec)).await;
+            }
+        })
+    }
+
     pub fn spawn_probe_task(&self) -> tokio::task::JoinHandle<()> {
         let state = self.clone();
         tokio::spawn(async move {
@@ -1128,12 +1141,78 @@ pub fn build_admin_router(state: AppState) -> Router {
             post(admin::probe_backend_handler),
         )
         .route(
+            "/api/admin/backends/{id}/capabilities/probe",
+            post(admin::probe_backend_capabilities_handler),
+        )
+        .route(
             "/api/admin/backends/{id}/action",
             post(admin::backend_action_one_handler),
         )
         .route(
             "/api/admin/routing",
             get(admin::get_routing_handler).put(admin::save_routing_handler),
+        )
+        .route(
+            "/api/admin/routing/simulate",
+            post(admin::simulate_route_handler),
+        )
+        .route(
+            "/api/admin/backends/weight-suggestions",
+            get(crate::converters::weight_suggestions_handler),
+        )
+        .route(
+            "/api/admin/converters/catalog",
+            get(crate::converters::catalog_handler),
+        )
+        .route(
+            "/api/admin/converters/settings",
+            get(crate::converters::get_settings_handler).put(crate::converters::save_settings_handler),
+        )
+        .route(
+            "/api/admin/converters/settings/test",
+            post(crate::converters::test_settings_handler),
+        )
+        .route(
+            "/api/admin/converters",
+            get(crate::converters::list_instances_handler).post(crate::converters::install_instance_handler),
+        )
+        .route(
+            "/api/admin/converters/auto-update/run",
+            post(crate::converters::auto_update_sweep_handler),
+        )
+        .route(
+            "/api/admin/converters/{id}",
+            get(crate::converters::get_instance_handler)
+                .patch(crate::converters::patch_instance_handler)
+                .delete(crate::converters::delete_instance_handler),
+        )
+        .route(
+            "/api/admin/converters/{id}/start",
+            post(crate::converters::start_instance_handler),
+        )
+        .route(
+            "/api/admin/converters/{id}/stop",
+            post(crate::converters::stop_instance_handler),
+        )
+        .route(
+            "/api/admin/converters/{id}/restart",
+            post(crate::converters::restart_instance_handler),
+        )
+        .route(
+            "/api/admin/converters/{id}/check-update",
+            post(crate::converters::check_update_handler),
+        )
+        .route(
+            "/api/admin/converters/{id}/update",
+            post(crate::converters::update_instance_handler),
+        )
+        .route(
+            "/api/admin/converters/{id}/rollback",
+            post(crate::converters::rollback_instance_handler),
+        )
+        .route(
+            "/api/admin/converters/{id}/logs",
+            get(crate::converters::logs_instance_handler),
         )
         .route(
             "/api/admin/cache",
@@ -3369,6 +3448,8 @@ mod tests {
                     failover: false,
                     attempts: Vec::new(),
                     cache_status: None,
+                    route_rule: None,
+                    route_reason: None,
                 })
                 .unwrap();
         }
@@ -3660,5 +3741,1121 @@ mod tests {
             .await
             .unwrap();
         assert!(after_disable.is_empty());
+    }
+
+    // -----------------------------------------------------------------------
+    // Converter / routing / adapter / managed lifecycle test helpers
+    // -----------------------------------------------------------------------
+    use axum::Json;
+    use axum::routing::{delete as axum_delete, post as axum_post};
+    use std::collections::HashMap;
+    use std::sync::atomic::{AtomicU64 as MockAtomicU64, Ordering as MockOrdering};
+
+    type Share<T> = std::sync::Arc<std::sync::Mutex<T>>;
+
+    fn share<T>(value: T) -> Share<T> {
+        std::sync::Arc::new(std::sync::Mutex::new(value))
+    }
+
+    async fn spawn_marker_upstream(marker: &str) -> String {
+        let body_text = format!("proxies:\n  - name: {marker}\n");
+        let router = Router::new()
+            .route("/version", axum_get(|| async { "mock v1" }))
+            .route(
+                "/sub",
+                axum_get({
+                    let body_text = body_text.clone();
+                    move || {
+                        let body_text = body_text.clone();
+                        async move {
+                            Response::builder()
+                                .status(StatusCode::OK)
+                                .header("content-type", "text/plain; charset=utf-8")
+                                .header("subscription-userinfo", "upload=1; download=2; total=3")
+                                .body(Body::from(body_text))
+                                .unwrap()
+                        }
+                    }
+                }),
+            )
+            .route("/readconf", axum_get(|| async { "readconf-ok" }));
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            axum::serve(listener, router).await.unwrap();
+        });
+        format!("http://{addr}")
+    }
+
+    async fn spawn_manual_mock_adapter() -> String {
+        let router = Router::new()
+            .route("/version", axum_get(|| async { "mock-adapter v1" }))
+            .route(
+                "/capabilities",
+                axum_get(|axum::extract::State(()): axum::extract::State<()>, headers: HeaderMap| async move {
+                    if headers.get("x-subgate-token").and_then(|v| v.to_str().ok()) != Some("adapter-secret") {
+                        return (StatusCode::UNAUTHORIZED, Json(json!({"error":"bad token"}))).into_response();
+                    }
+                    Json(json!({
+                        "engine": "mock-adapter",
+                        "targets": ["sing-box"],
+                        "features": ["rename", "filters"]
+                    }))
+                    .into_response()
+                }),
+            )
+            .route(
+                "/action",
+                axum_post(|headers: HeaderMap, Json(body): Json<serde_json::Value>| async move {
+                    if headers.get("x-subgate-token").and_then(|v| v.to_str().ok()) != Some("adapter-secret") {
+                        return (StatusCode::UNAUTHORIZED, "bad token").into_response();
+                    }
+                    Json(json!({"ok": true, "body": format!("action:{}", body["action"].as_str().unwrap_or(""))}))
+                        .into_response()
+                }),
+            )
+            .route(
+                "/convert",
+                axum_post(|headers: HeaderMap, Json(body): Json<serde_json::Value>| async move {
+                    if headers.get("x-subgate-token").and_then(|v| v.to_str().ok()) != Some("adapter-secret") {
+                        return (StatusCode::UNAUTHORIZED, "bad token").into_response();
+                    }
+                    if headers.get("x-subgate-adapter").and_then(|v| v.to_str().ok()) != Some("1") {
+                        return (StatusCode::BAD_REQUEST, "missing protocol header").into_response();
+                    }
+                    let target = body["target"].as_str().unwrap_or("");
+                    Json(json!({
+                        "status": 200,
+                        "headers": {
+                            "Content-Type": "text/plain; charset=utf-8",
+                            "Subscription-Userinfo": "upload=1; download=2; total=3",
+                            "X-Secret": "must-not-leak"
+                        },
+                        "body": format!("proxies:\n  - name: adapter-{target}\n")
+                    }))
+                    .into_response()
+                }),
+            )
+            .with_state(());
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            axum::serve(listener, router).await.unwrap();
+        });
+        format!("http://{addr}")
+    }
+
+    #[tokio::test]
+    async fn routing_capabilities_simulation_logs_and_adapter_protocol_flow() {
+        let base_a = spawn_marker_upstream("backend-a").await;
+        let base_b = spawn_marker_upstream("backend-b").await;
+        let adapter_base = spawn_manual_mock_adapter().await;
+
+        let mut cfg = ServerConfig::from_env();
+        cfg.host = "127.0.0.1".into();
+        cfg.port = 0;
+        cfg.upstream_url = "http://127.0.0.9".into();
+        cfg.upstream_token = String::new();
+        cfg.admin_password = Some("test-admin-secret".into());
+        cfg.db_path = ":memory:".into();
+        cfg.dev_frontend_url = None;
+        cfg.default_settings.rate_limit_enabled = false;
+        let state = AppState::new(cfg).unwrap();
+        let (public_base, admin_base) = spawn_dual(state).await;
+        let client = Client::new();
+        let auth = |req: reqwest::RequestBuilder| req.bearer_auth("test-admin-secret");
+
+        // Disable seeded legacy backend so only explicitly declared backends are candidates.
+        let backends: serde_json::Value = auth(client.get(format!("{admin_base}/api/admin/backends")))
+            .send().await.unwrap().json().await.unwrap();
+        let seeded_id = backends["items"][0]["id"].as_i64().unwrap();
+        let disabled = auth(client.patch(format!("{admin_base}/api/admin/backends/{seeded_id}")))
+            .json(&json!({ "enabled": false }))
+            .send().await.unwrap();
+        assert!(disabled.status().is_success());
+
+        // Legacy backend with empty engine falls back to subconverter defaults when probing capabilities.
+        let legacy_probe: serde_json::Value = auth(client
+            .post(format!("{admin_base}/api/admin/backends/{seeded_id}/capabilities/probe")))
+            .send().await.unwrap().json().await.unwrap();
+        assert_eq!(legacy_probe["ok"], true, "{legacy_probe}");
+        assert_eq!(legacy_probe["engine"], "subconverter");
+        assert!(legacy_probe["capabilities"]["targets"].as_array().unwrap().iter().any(|t| t == "clash"));
+        assert_eq!(legacy_probe["capabilities"]["source"], "catalog");
+
+        let create_a = auth(client.post(format!("{admin_base}/api/admin/backends")))
+            .json(&json!({
+                "name": "backend-a",
+                "url": base_a,
+                "engine": "subconverter",
+                "weight": 1,
+                "enabled": true,
+                "capabilities": {
+                    "targets": ["clash", "surge"],
+                    "features": ["rename", "filters"],
+                    "verified": true,
+                    "source": "manual"
+                }
+            }))
+            .send().await.unwrap();
+        assert_eq!(create_a.status(), StatusCode::CREATED);
+        let create_a_json: serde_json::Value = create_a.json().await.unwrap();
+        let id_a = create_a_json["backend"]["id"].as_i64().unwrap();
+        assert_eq!(create_a_json["backend"]["capabilities"]["targets"][0], "clash");
+        assert_eq!(create_a_json["backend"]["engine"], "subconverter");
+
+        let create_b = auth(client.post(format!("{admin_base}/api/admin/backends")))
+            .json(&json!({
+                "name": "backend-b",
+                "url": base_b,
+                "engine": "subconverter",
+                "weight": 1,
+                "enabled": true,
+                "capabilities": {
+                    "targets": ["clash"],
+                    "features": ["filters"],
+                    "verified": true,
+                    "source": "manual"
+                }
+            }))
+            .send().await.unwrap();
+        assert_eq!(create_b.status(), StatusCode::CREATED);
+        let id_b: i64 = create_b.json::<serde_json::Value>().await.unwrap()["backend"]["id"].as_i64().unwrap();
+
+        let routing_saved: serde_json::Value = auth(client.put(format!("{admin_base}/api/admin/routing")))
+            .json(&json!({
+                "cacheEnabled": false,
+                "capabilityFilterEnabled": true,
+                "rules": [{
+                    "id": "rename-rule",
+                    "name": "带 rename 的 Clash 请求交给 backend-a",
+                    "enabled": true,
+                    "match": {
+                        "targets": ["clash"],
+                        "pathPrefix": "/sub",
+                        "queryKeys": ["rename"]
+                    },
+                    "action": {
+                        "requireTarget": true,
+                        "requireFeatures": ["rename"],
+                        "allowedBackends": [],
+                        "requiredTags": [],
+                        "allowUnconfigured": false,
+                        "fallbackAny": false
+                    }
+                }]
+            }))
+            .send().await.unwrap().json().await.unwrap();
+        assert_eq!(routing_saved["capabilityFilterEnabled"], true);
+        assert_eq!(routing_saved["rules"][0]["id"], "rename-rule");
+
+        // Simulation: with rename -> rule matched, backend-a only eligible, backend-b excluded with reason.
+        let simulate: serde_json::Value = auth(client.post(format!("{admin_base}/api/admin/routing/simulate")))
+            .json(&json!({
+                "target": "clash",
+                "path": "/sub",
+                "query": "target=clash&url=http%3A%2F%2Fexample.com%2Fsub&rename=true",
+                "subId": "sub-sim"
+            }))
+            .send().await.unwrap().json().await.unwrap();
+        assert_eq!(simulate["matchedRule"]["id"], "rename-rule");
+        assert_eq!(simulate["matchedRule"]["name"], "带 rename 的 Clash 请求交给 backend-a");
+        assert_eq!(simulate["ruleFallback"], false);
+        assert_eq!(simulate["selectedBackendName"], "backend-a");
+        let candidates = simulate["candidates"].as_array().unwrap();
+        let cand_a = candidates.iter().find(|item| item["backendId"] == id_a).unwrap();
+        let cand_b = candidates.iter().find(|item| item["backendId"] == id_b).unwrap();
+        assert_eq!(cand_a["eligible"], true);
+        assert_eq!(cand_b["eligible"], false);
+        assert!(cand_b["reasons"].as_array().unwrap().iter().any(|r| r.as_str().unwrap().contains("规则过滤")));
+        assert!(simulate["demand"]["derivedFeatures"].as_array().unwrap().iter().any(|f| f == "rename"));
+
+        // Without rename the rule does not match; both clash backends remain eligible.
+        let simulate_plain: serde_json::Value = auth(client.post(format!("{admin_base}/api/admin/routing/simulate")))
+            .json(&json!({
+                "target": "clash",
+                "path": "/sub",
+                "query": "target=clash&url=http%3A%2F%2Fexample.com%2Fsub"
+            }))
+            .send().await.unwrap().json().await.unwrap();
+        assert!(simulate_plain["matchedRule"].is_null());
+        let plain_candidates = simulate_plain["candidates"].as_array().unwrap();
+        assert_eq!(plain_candidates.iter().filter(|item| item["eligible"] == true).count(), 2);
+
+        // Real request follows the rule and logs route rule / reason.
+        let proxied = client
+            .get(format!("{public_base}/sub?target=clash&url=https%3A%2F%2Fexample.com%2Fsub&rename=true&cb=route1"))
+            .send().await.unwrap();
+        assert_eq!(proxied.status(), StatusCode::OK);
+        let proxied_text = proxied.text().await.unwrap();
+        assert!(proxied_text.contains("backend-a"), "unexpected body: {proxied_text}");
+
+        let logs: serde_json::Value = auth(client.get(format!("{admin_base}/api/admin/logs?pageSize=10")))
+            .send().await.unwrap().json().await.unwrap();
+        let log_items = logs["items"].as_array().unwrap();
+        let route_log = log_items.iter().find(|item| item["routeRule"] == "带 rename 的 Clash 请求交给 backend-a")
+            .expect("log entry with routeRule matching rule name");
+        assert!(route_log["routeReason"].as_str().unwrap().contains("rename-rule"));
+        assert!(route_log["routeReason"].as_str().unwrap().contains("requiredFeatures=rename"));
+        assert_eq!(route_log["backendName"], "backend-a");
+
+        // Adapter backend: capability probe populates targets/features, convert uses adapter protocol.
+        let create_adapter = auth(client.post(format!("{admin_base}/api/admin/backends")))
+            .json(&json!({
+                "name": "adapter-a",
+                "url": adapter_base,
+                "token": "adapter-secret",
+                "engine": "adapter",
+                "weight": 1,
+                "enabled": true,
+                "capabilities": { "targets": [], "features": [] }
+            }))
+            .send().await.unwrap();
+        assert_eq!(create_adapter.status(), StatusCode::CREATED);
+        let adapter_created: serde_json::Value = create_adapter.json().await.unwrap();
+        let adapter_id = adapter_created["backend"]["id"].as_i64().unwrap();
+        assert_eq!(adapter_created["backend"]["capabilities"]["targets"].as_array().unwrap().len(), 0);
+        assert!(!adapter_created.to_string().contains("adapter-secret"));
+
+        let probed: serde_json::Value = auth(client
+            .post(format!("{admin_base}/api/admin/backends/{adapter_id}/capabilities/probe")))
+            .send().await.unwrap().json().await.unwrap();
+        assert_eq!(probed["ok"], true, "{probed}");
+        assert_eq!(probed["engine"], "adapter");
+        assert_eq!(probed["capabilities"]["source"], "adapter");
+        assert!(probed["capabilities"]["targets"].as_array().unwrap().iter().any(|t| t == "sing-box"));
+        assert!(probed["capabilities"]["features"].as_array().unwrap().iter().any(|f| f == "rename"));
+        assert_eq!(probed["backend"]["capabilities"]["verified"], true);
+
+        let adapter_res = client
+            .get(format!("{public_base}/sub?target=sing-box&url=https%3A%2F%2Fexample.com%2Fsub&cb=adapter1"))
+            .send().await.unwrap();
+        assert_eq!(adapter_res.status(), StatusCode::OK);
+        assert_eq!(adapter_res.headers().get("subscription-userinfo").and_then(|v| v.to_str().ok()), Some("upload=1; download=2; total=3"));
+        assert!(adapter_res.headers().get("x-secret").is_none());
+        let adapter_body = adapter_res.text().await.unwrap();
+        assert!(adapter_body.contains("adapter-sing-box"), "unexpected adapter body: {adapter_body}");
+
+        let action: serde_json::Value = auth(client
+            .post(format!("{admin_base}/api/admin/backends/{adapter_id}/action")))
+            .json(&json!({ "action": "readconf" }))
+            .send().await.unwrap().json().await.unwrap();
+        assert_eq!(action["ok"], true);
+        assert_eq!(action["body"], "action:readconf");
+    }
+
+    #[derive(Clone)]
+    struct MockConverterState {
+        version: String,
+        token: String,
+        name: String,
+    }
+
+    fn mock_token_ok(st: &MockConverterState, headers: &HeaderMap) -> bool {
+        st.token.is_empty()
+            || headers.get("x-subgate-token").and_then(|v| v.to_str().ok())
+                == Some(st.token.as_str())
+    }
+
+    async fn mock_conv_version(
+        axum::extract::State(st): axum::extract::State<MockConverterState>,
+    ) -> Response {
+        if st.version.contains("bad") {
+            return (StatusCode::SERVICE_UNAVAILABLE, "bad release").into_response();
+        }
+        (StatusCode::OK, st.version).into_response()
+    }
+
+    async fn mock_conv_sub(
+        axum::extract::State(st): axum::extract::State<MockConverterState>,
+    ) -> Response {
+        Response::builder()
+            .status(StatusCode::OK)
+            .header("content-type", "text/plain; charset=utf-8")
+            .body(Body::from(format!(
+                "proxies:\n  - name: {}-sub\n",
+                st.name
+            )))
+            .unwrap()
+    }
+
+    async fn mock_conv_caps(
+        axum::extract::State(st): axum::extract::State<MockConverterState>,
+        headers: HeaderMap,
+    ) -> Response {
+        if !mock_token_ok(&st, &headers) {
+            return (StatusCode::UNAUTHORIZED, "bad token").into_response();
+        }
+        Json(json!({
+            "engine": "mock-adapter",
+            "targets": ["clash", "sing-box", "custom-proto"],
+            "features": ["rename", "filters"]
+        }))
+        .into_response()
+    }
+
+    async fn mock_conv_action(
+        axum::extract::State(st): axum::extract::State<MockConverterState>,
+        headers: HeaderMap,
+        Json(body): Json<serde_json::Value>,
+    ) -> Response {
+        if !mock_token_ok(&st, &headers) {
+            return (StatusCode::UNAUTHORIZED, "bad token").into_response();
+        }
+        let action = body["action"].as_str().unwrap_or("");
+        Json(json!({ "ok": true, "body": format!("action:{action}") })).into_response()
+    }
+
+    async fn mock_conv_convert(
+        axum::extract::State(st): axum::extract::State<MockConverterState>,
+        headers: HeaderMap,
+        Json(body): Json<serde_json::Value>,
+    ) -> Response {
+        if !mock_token_ok(&st, &headers) {
+            return (StatusCode::UNAUTHORIZED, "bad token").into_response();
+        }
+        if headers.get("x-subgate-adapter").and_then(|v| v.to_str().ok()) != Some("1") {
+            return (StatusCode::BAD_REQUEST, "missing adapter header").into_response();
+        }
+        let target = body["target"].as_str().unwrap_or("");
+        Json(json!({
+            "status": 200,
+            "headers": {
+                "Content-Type": "text/plain; charset=utf-8",
+                "Subscription-Userinfo": "upload=1; download=2; total=3",
+                "Set-Cookie": "must-not-leak=1"
+            },
+            "body": format!("proxies:\n  - name: {}-adapter-{}\n", st.name, target)
+        }))
+        .into_response()
+    }
+
+    fn mock_converter_router(state: MockConverterState) -> Router {
+        Router::new()
+            .route("/version", axum_get(mock_conv_version))
+            .route("/sub", axum_get(mock_conv_sub))
+            .route("/capabilities", axum_get(mock_conv_caps))
+            .route("/action", axum_post(mock_conv_action))
+            .route("/convert", axum_post(mock_conv_convert))
+            .with_state(state)
+    }
+
+    #[derive(Clone)]
+    struct MockDockerState {
+        remote_digest: Share<String>,
+        remote_image_id: Share<String>,
+        image_refs: Share<HashMap<String, String>>,
+        local_images: Share<std::collections::HashSet<String>>,
+        containers: Share<HashMap<String, MockContainer>>,
+        next_idx: Share<u32>,
+    }
+
+    struct MockContainer {
+        id: String,
+        name: String,
+        image: String,
+        running: bool,
+        ip: String,
+        port: u16,
+        token: String,
+        server: Option<tokio::task::AbortHandle>,
+    }
+
+    impl MockDockerState {
+        fn new() -> Self {
+            Self {
+                remote_digest: share("sha256:digest01".to_string()),
+                remote_image_id: share("sha256:image01".to_string()),
+                image_refs: share(HashMap::new()),
+                local_images: share(std::collections::HashSet::new()),
+                containers: share(HashMap::new()),
+                next_idx: share(0),
+            }
+        }
+    }
+
+    static MOCK_CONTAINER_SERIAL: MockAtomicU64 = MockAtomicU64::new(1);
+
+    async fn mock_docker_version() -> Json<serde_json::Value> {
+        Json(json!({ "ApiVersion": "1.41" }))
+    }
+
+    async fn mock_docker_networks() -> Json<serde_json::Value> {
+        Json(json!([{ "Name": "bridge" }, { "Name": "DockerBridge" }]))
+    }
+
+    async fn mock_docker_pull(
+        axum::extract::State(st): axum::extract::State<MockDockerState>,
+        axum::extract::Query(q): axum::extract::Query<HashMap<String, String>>,
+    ) -> Response {
+        let repo = q.get("fromImage").cloned().unwrap_or_default();
+        let tag = q.get("tag").cloned().unwrap_or_else(|| "latest".into());
+        let id = st.remote_image_id.lock().unwrap().clone();
+        st.image_refs
+            .lock()
+            .unwrap()
+            .insert(format!("{repo}:{tag}"), id.clone());
+        st.local_images.lock().unwrap().insert(id);
+        (
+            StatusCode::OK,
+            [(axum::http::header::CONTENT_TYPE, "application/json")],
+            "{\"status\":\"Pull complete\"}\n",
+        )
+            .into_response()
+    }
+
+    async fn mock_docker_image(
+        axum::extract::State(st): axum::extract::State<MockDockerState>,
+        axum::extract::Path(rest): axum::extract::Path<String>,
+    ) -> Response {
+        let name = rest.trim_end_matches("/json");
+        let found = if let Some(id) = st.image_refs.lock().unwrap().get(name) {
+            Some(id.clone())
+        } else if st.local_images.lock().unwrap().contains(name) {
+            Some(name.to_string())
+        } else {
+            None
+        };
+        match found {
+            Some(id) => Json(json!({ "Id": id })).into_response(),
+            None => (StatusCode::NOT_FOUND, Json(json!({ "message": "No such image" }))).into_response(),
+        }
+    }
+
+    async fn mock_docker_distribution(
+        axum::extract::State(st): axum::extract::State<MockDockerState>,
+        axum::extract::Path(_rest): axum::extract::Path<String>,
+    ) -> Json<serde_json::Value> {
+        Json(json!({
+            "Descriptor": { "digest": st.remote_digest.lock().unwrap().clone() }
+        }))
+    }
+
+    async fn mock_docker_create(
+        axum::extract::State(st): axum::extract::State<MockDockerState>,
+        axum::extract::Query(q): axum::extract::Query<HashMap<String, String>>,
+        Json(body): Json<serde_json::Value>,
+    ) -> Response {
+        let serial = MOCK_CONTAINER_SERIAL.fetch_add(1, MockOrdering::Relaxed);
+        let idx = {
+            let mut guard = st.next_idx.lock().unwrap();
+            *guard += 1;
+            *guard
+        };
+        let ip = format!("127.0.0.{}", 9 + idx.min(200));
+        let id = format!("mock-cid-{serial}");
+        let name = q.get("name").cloned().unwrap_or_else(|| id.clone());
+        let image = body["Image"].as_str().unwrap_or("").to_string();
+        let port = body["Labels"]["subgate.port"]
+            .as_str()
+            .and_then(|value| value.parse::<u16>().ok())
+            .unwrap_or(25500);
+        let envs: Vec<String> = body["Env"]
+            .as_array()
+            .map(|items| {
+                items
+                    .iter()
+                    .filter_map(serde_json::Value::as_str)
+                    .map(str::to_string)
+                    .collect()
+            })
+            .unwrap_or_default();
+        let token = envs
+            .iter()
+            .find_map(|entry| entry.strip_prefix("SUBGATE_ADAPTER_TOKEN="))
+            .map(str::to_string)
+            .unwrap_or_default();
+        st.containers.lock().unwrap().insert(
+            id.clone(),
+            MockContainer {
+                id: id.clone(),
+                name,
+                image,
+                running: false,
+                ip,
+                port,
+                token,
+                server: None,
+            },
+        );
+        (StatusCode::CREATED, Json(json!({ "Id": id }))).into_response()
+    }
+
+    async fn mock_docker_start(
+        axum::extract::State(st): axum::extract::State<MockDockerState>,
+        axum::extract::Path(id): axum::extract::Path<String>,
+    ) -> Response {
+        let (ip, port, image, name, token) = {
+            let containers = st.containers.lock().unwrap();
+            let Some(container) = containers.get(&id) else {
+                return (StatusCode::NOT_FOUND, Json(json!({ "message": "No such container" }))).into_response();
+            };
+            (
+                container.ip.clone(),
+                container.port,
+                container.image.clone(),
+                container.name.clone(),
+                container.token.clone(),
+            )
+        };
+        let addr: std::net::Ipv4Addr = ip.parse().unwrap_or(std::net::Ipv4Addr::LOCALHOST);
+        let listener = match TcpListener::bind((addr, port)).await {
+            Ok(listener) => listener,
+            Err(err) => {
+                return (StatusCode::INTERNAL_SERVER_ERROR, format!("bind failed: {err}")).into_response();
+            }
+        };
+        let app = mock_converter_router(MockConverterState {
+            version: image,
+            token,
+            name,
+        });
+        let handle = tokio::spawn(async move {
+            let _ = axum::serve(listener, app).await;
+        });
+        let mut containers = st.containers.lock().unwrap();
+        if let Some(container) = containers.get_mut(&id) {
+            container.running = true;
+            container.server = Some(handle.abort_handle());
+        }
+        StatusCode::NO_CONTENT.into_response()
+    }
+
+    async fn mock_docker_stop(
+        axum::extract::State(st): axum::extract::State<MockDockerState>,
+        axum::extract::Path(id): axum::extract::Path<String>,
+    ) -> Response {
+        let handle = {
+            let mut containers = st.containers.lock().unwrap();
+            let Some(container) = containers.get_mut(&id) else {
+                return (StatusCode::NOT_FOUND, Json(json!({ "message": "No such container" }))).into_response();
+            };
+            container.running = false;
+            container.server.take()
+        };
+        if let Some(handle) = handle {
+            handle.abort();
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(80)).await;
+        StatusCode::NO_CONTENT.into_response()
+    }
+
+    async fn mock_docker_delete(
+        axum::extract::State(st): axum::extract::State<MockDockerState>,
+        axum::extract::Path(id): axum::extract::Path<String>,
+    ) -> Response {
+        let removed = st.containers.lock().unwrap().remove(&id);
+        if let Some(container) = removed
+            && let Some(handle) = container.server
+        {
+            handle.abort();
+            tokio::time::sleep(std::time::Duration::from_millis(40)).await;
+        }
+        StatusCode::NO_CONTENT.into_response()
+    }
+
+    async fn mock_docker_inspect(
+        axum::extract::State(st): axum::extract::State<MockDockerState>,
+        axum::extract::Path(id): axum::extract::Path<String>,
+    ) -> Response {
+        let containers = st.containers.lock().unwrap();
+        let Some(container) = containers.get(&id) else {
+            return (StatusCode::NOT_FOUND, Json(json!({ "message": "No such container" }))).into_response();
+        };
+        Json(json!({
+            "Id": container.id,
+            "Name": format!("/{}", container.name),
+            "State": {
+                "Running": container.running,
+                "Status": if container.running { "running" } else { "exited" }
+            },
+            "Config": { "Image": container.image },
+            "NetworkSettings": {
+                "Networks": { "bridge": { "IPAddress": container.ip } }
+            }
+        }))
+        .into_response()
+    }
+
+    async fn mock_docker_logs(
+        axum::extract::State(_st): axum::extract::State<MockDockerState>,
+        axum::extract::Path(id): axum::extract::Path<String>,
+    ) -> Response {
+        let text = format!("mock-log-line-{id}\n");
+        let mut body = vec![1u8, 0, 0, 0];
+        body.extend_from_slice(&(text.len() as u32).to_be_bytes());
+        body.extend_from_slice(text.as_bytes());
+        Response::builder()
+            .status(StatusCode::OK)
+            .header("content-type", "application/octet-stream")
+            .body(Body::from(body))
+            .unwrap()
+    }
+
+    fn mock_docker_router(state: MockDockerState) -> Router {
+        Router::new()
+            .route("/version", axum_get(mock_docker_version))
+            .route("/v1.41/images/create", axum_post(mock_docker_pull))
+            .route("/v1.41/images/{*rest}", axum_get(mock_docker_image))
+            .route("/v1.41/distribution/{*rest}", axum_get(mock_docker_distribution))
+            .route("/v1.41/containers/create", axum_post(mock_docker_create))
+            .route("/v1.41/containers/{id}/start", axum_post(mock_docker_start))
+            .route("/v1.41/containers/{id}/stop", axum_post(mock_docker_stop))
+            .route("/v1.41/containers/{id}/logs", axum_get(mock_docker_logs))
+            .route("/v1.41/containers/{id}/json", axum_get(mock_docker_inspect))
+            .route("/v1.41/containers/{id}", axum_delete(mock_docker_delete))
+            .route("/v1.41/networks", axum_get(mock_docker_networks))
+            .with_state(state)
+    }
+
+    fn mock_container_count(st: &MockDockerState) -> usize {
+        st.containers.lock().unwrap().len()
+    }
+
+    async fn test_admin_state() -> (AppState, String, String, reqwest::Client) {
+        let mut cfg = ServerConfig::from_env();
+        cfg.host = "127.0.0.1".into();
+        cfg.port = 0;
+        cfg.upstream_url = "http://127.0.0.9".into();
+        cfg.upstream_token = String::new();
+        cfg.admin_password = Some("test-admin-secret".into());
+        cfg.db_path = ":memory:".into();
+        cfg.dev_frontend_url = None;
+        cfg.docker_api_url = String::new();
+        cfg.docker_network = String::new();
+        cfg.converters_dir =
+            std::env::temp_dir().join(format!("subgate-converters-test-{}", crate::db::now_ms()))
+                .to_string_lossy()
+                .to_string();
+        cfg.default_settings.rate_limit_enabled = false;
+        cfg.default_settings.snapshot_enabled = false;
+        let state = AppState::new(cfg).unwrap();
+        let (public_base, admin_base) = spawn_dual(state.clone()).await;
+        (state, public_base, admin_base, Client::new())
+    }
+
+    async fn disable_seeded_backend(
+        client: &reqwest::Client,
+        admin_base: &str,
+    ) {
+        let backends: serde_json::Value = client
+            .get(format!("{admin_base}/api/admin/backends"))
+            .bearer_auth("test-admin-secret")
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        let seeded_id = backends["items"][0]["id"].as_i64().unwrap();
+        let res = client
+            .patch(format!("{admin_base}/api/admin/backends/{seeded_id}"))
+            .bearer_auth("test-admin-secret")
+            .json(&json!({ "enabled": false }))
+            .send()
+            .await
+            .unwrap();
+        assert!(res.status().is_success());
+    }
+
+    #[tokio::test]
+    async fn managed_docker_converters_update_rollback_autoupdate_and_suggestions() {
+        let port_listener_a = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port_listener_b = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let conv_port = port_listener_a.local_addr().unwrap().port();
+        let proc_port = port_listener_b.local_addr().unwrap().port();
+        let _ = proc_port;
+        drop(port_listener_a);
+        drop(port_listener_b);
+
+        let docker_state = MockDockerState::new();
+        let docker_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let docker_addr = docker_listener.local_addr().unwrap();
+        let docker_router = mock_docker_router(docker_state.clone());
+        tokio::spawn(async move {
+            axum::serve(docker_listener, docker_router).await.unwrap();
+        });
+        let docker_base = format!("http://{docker_addr}");
+
+        let (state, public_base, admin_base, client) = test_admin_state().await;
+        let auth = |req: reqwest::RequestBuilder| req.bearer_auth("test-admin-secret");
+        disable_seeded_backend(&client, &admin_base).await;
+
+        // Converter settings save + connectivity test.
+        let saved = auth(client.put(format!("{admin_base}/api/admin/converters/settings")))
+            .json(&json!({ "dockerApiUrl": docker_base, "dockerNetwork": "bridge" }))
+            .send().await.unwrap();
+        assert_eq!(saved.status(), StatusCode::OK);
+        let tested: serde_json::Value = auth(client
+            .post(format!("{admin_base}/api/admin/converters/settings/test")))
+            .json(&json!({}))
+            .send().await.unwrap().json().await.unwrap();
+        assert_eq!(tested["ok"], true, "{tested}");
+        assert_eq!(tested["resolvedNetwork"], "bridge");
+        assert!(tested["networks"].as_array().unwrap().iter().any(|n| n == "DockerBridge"));
+
+        let catalog: serde_json::Value = auth(client.get(format!("{admin_base}/api/admin/converters/catalog")))
+            .send().await.unwrap().json().await.unwrap();
+        assert_eq!(catalog["engines"].as_array().unwrap().len(), 2);
+        assert_eq!(catalog["engines"][0]["id"], "subconverter");
+        assert!(catalog["warnings"].as_array().unwrap().iter().any(|w| w.as_str().unwrap().contains("docker-socket-proxy")));
+
+        // Install managed docker subconverter instance.
+        let install = auth(client.post(format!("{admin_base}/api/admin/converters")))
+            .json(&json!({
+                "name": "dock1",
+                "engine": "subconverter",
+                "driver": "docker",
+                "image": "mock/subconverter:latest",
+                "port": conv_port,
+                "autoUpdate": true,
+                "updateIntervalSec": 60
+            }))
+            .send().await.unwrap();
+        let install_status = install.status();
+        let installed: serde_json::Value = install.json().await.unwrap();
+        assert_eq!(install_status, StatusCode::OK, "docker install failed: {installed}");
+        assert_eq!(installed["instance"]["status"], "running");
+        assert_eq!(installed["instance"]["currentDigest"], "sha256:digest01");
+        assert_eq!(installed["instance"]["imageId"], "sha256:image01");
+        let dock_id = installed["instance"]["id"].as_i64().unwrap();
+        let dock_backend_id = installed["instance"]["backendId"].as_i64().unwrap();
+        let dock_url1 = installed["instance"]["url"].as_str().unwrap().to_string();
+        assert!(dock_url1.starts_with("http://127.0.0."), "{dock_url1}");
+        assert_eq!(mock_container_count(&docker_state), 1);
+
+        // Managed backend is protected from direct mutation/deletion.
+        let mutate_managed = auth(client.patch(format!("{admin_base}/api/admin/backends/{dock_backend_id}")))
+            .json(&json!({ "url": "http://127.0.0.1:9" }))
+            .send().await.unwrap();
+        assert!(!mutate_managed.status().is_success());
+        let delete_managed = auth(client.delete(format!("{admin_base}/api/admin/backends/{dock_backend_id}")))
+            .send().await.unwrap();
+        assert!(!delete_managed.status().is_success());
+
+        // Public traffic flows through the managed backend.
+        for index in 0..6 {
+            let res = client
+                .get(format!("{public_base}/sub?target=clash&url=https%3A%2F%2Fexample.com%2Fsub&cb=sug{index}"))
+                .send().await.unwrap();
+            assert_eq!(res.status(), StatusCode::OK);
+            let body = res.text().await.unwrap();
+            assert!(body.contains("subgate-dock1"), "unexpected body: {body}");
+        }
+
+        let suggestions: serde_json::Value = auth(client.get(format!("{admin_base}/api/admin/backends/weight-suggestions")))
+            .send().await.unwrap().json().await.unwrap();
+        let sug_items = suggestions["items"].as_array().unwrap();
+        let dock_sug = sug_items.iter().find(|item| item["backendId"] == dock_backend_id)
+            .expect("dock1 suggestion present");
+        assert!(dock_sug["requests"].as_u64().unwrap() >= 6);
+        assert!(dock_sug["suggestedWeight"].as_u64().unwrap() >= 1);
+        assert!(dock_sug["rationale"].as_str().unwrap().contains("成功率"));
+        assert!(suggestions["notes"].as_array().unwrap().iter().any(|n| n.as_str().unwrap().contains("不会自动修改")));
+
+        // Check-update reports no update, then mock registry advances.
+        let chk: serde_json::Value = auth(client
+            .post(format!("{admin_base}/api/admin/converters/{dock_id}/check-update")))
+            .send().await.unwrap().json().await.unwrap();
+        assert_eq!(chk["updateAvailable"], false, "{chk}");
+        *docker_state.remote_digest.lock().unwrap() = "sha256:digest02".into();
+        *docker_state.remote_image_id.lock().unwrap() = "sha256:image02".into();
+        let chk2: serde_json::Value = auth(client
+            .post(format!("{admin_base}/api/admin/converters/{dock_id}/check-update")))
+            .send().await.unwrap().json().await.unwrap();
+        assert_eq!(chk2["updateAvailable"], true, "{chk2}");
+        assert_eq!(chk2["latest"], "sha256:digest02");
+
+        // Blue-green update: new container healthy, backend switched, old container removed.
+        let updated: serde_json::Value = auth(client
+            .post(format!("{admin_base}/api/admin/converters/{dock_id}/update")))
+            .json(&json!({}))
+            .send().await.unwrap().json().await.unwrap();
+        assert_eq!(updated["updated"], true, "update failed: {updated}");
+        assert_eq!(updated["instance"]["currentDigest"], "sha256:digest02");
+        assert_eq!(updated["instance"]["hasPreviousVersion"], true);
+        let dock_url2 = updated["instance"]["url"].as_str().unwrap().to_string();
+        assert_ne!(dock_url1, dock_url2);
+        assert_eq!(mock_container_count(&docker_state), 1);
+        let res = client
+            .get(format!("{public_base}/sub?target=clash&url=https%3A%2F%2Fexample.com%2Fsub&cb=afterupdate"))
+            .send().await.unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        assert!(res.text().await.unwrap().contains("subgate-dock1"));
+
+        // Failed update (health check fails) keeps old version running and cleans up the new container.
+        *docker_state.remote_digest.lock().unwrap() = "sha256:digestbad".into();
+        *docker_state.remote_image_id.lock().unwrap() = "sha256:imagebad".into();
+        let bad_update = auth(client
+            .post(format!("{admin_base}/api/admin/converters/{dock_id}/update")))
+            .json(&json!({}))
+            .send().await.unwrap();
+        assert!(!bad_update.status().is_success(), "bad update must fail");
+        let bad_body: serde_json::Value = bad_update.json().await.unwrap();
+        assert_eq!(bad_body["instance"]["status"], "running");
+        assert_eq!(bad_body["instance"]["currentDigest"], "sha256:digest02");
+        assert_eq!(bad_body["instance"]["url"], dock_url2);
+        assert_eq!(mock_container_count(&docker_state), 1);
+        assert!(bad_body["instance"]["lastError"].as_str().unwrap().contains("更新失败"));
+        let res = client
+            .get(format!("{public_base}/sub?target=clash&url=https%3A%2F%2Fexample.com%2Fsub&cb=afterbad"))
+            .send().await.unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        assert!(res.text().await.unwrap().contains("subgate-dock1"));
+
+        // Rollback restores previous image and a healthy container.
+        let rolled: serde_json::Value = auth(client
+            .post(format!("{admin_base}/api/admin/converters/{dock_id}/rollback")))
+            .send().await.unwrap().json().await.unwrap();
+        assert_eq!(rolled["ok"], true, "rollback failed: {rolled}");
+        assert_eq!(rolled["instance"]["currentDigest"], "sha256:digest01");
+        assert_eq!(rolled["instance"]["imageId"], "sha256:image01");
+        assert_eq!(rolled["instance"]["hasPreviousVersion"], true);
+        assert_eq!(mock_container_count(&docker_state), 1);
+        let res = client
+            .get(format!("{public_base}/sub?target=clash&url=https%3A%2F%2Fexample.com%2Fsub&cb=afterrollback"))
+            .send().await.unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        assert!(res.text().await.unwrap().contains("subgate-dock1"));
+
+        // Stop / start lifecycle with logs.
+        let stopped: serde_json::Value = auth(client
+            .post(format!("{admin_base}/api/admin/converters/{dock_id}/stop")))
+            .send().await.unwrap().json().await.unwrap();
+        assert_eq!(stopped["instance"]["status"], "stopped");
+        let backends_after_stop: serde_json::Value = auth(client.get(format!("{admin_base}/api/admin/backends")))
+            .send().await.unwrap().json().await.unwrap();
+        let managed_backend = backends_after_stop["items"].as_array().unwrap()
+            .iter().find(|item| item["id"] == dock_backend_id).unwrap();
+        assert_eq!(managed_backend["enabled"], false);
+        let started: serde_json::Value = auth(client
+            .post(format!("{admin_base}/api/admin/converters/{dock_id}/start")))
+            .send().await.unwrap().json().await.unwrap();
+        assert_eq!(started["instance"]["status"], "running", "{started}");
+        let logs: serde_json::Value = auth(client
+            .get(format!("{admin_base}/api/admin/converters/{dock_id}/logs?tail=10")))
+            .send().await.unwrap().json().await.unwrap();
+        assert!(logs["logs"].as_str().unwrap().contains("mock-log-line"));
+
+        // Install adapter container: capabilities are probed from /capabilities, /convert protocol works.
+        *docker_state.remote_digest.lock().unwrap() = "sha256:digest04".into();
+        *docker_state.remote_image_id.lock().unwrap() = "sha256:image04".into();
+        let install_adapter = auth(client.post(format!("{admin_base}/api/admin/converters")))
+            .json(&json!({
+                "name": "adapt1",
+                "engine": "adapter",
+                "driver": "docker",
+                "image": "mock/adapter:latest",
+                "port": conv_port
+            }))
+            .send().await.unwrap();
+        let adapter_status = install_adapter.status();
+        let adapter_installed: serde_json::Value = install_adapter.json().await.unwrap();
+        assert_eq!(adapter_status, StatusCode::OK, "adapter install failed: {adapter_installed}");
+        assert_eq!(adapter_installed["instance"]["status"], "running");
+        let adapter_id = adapter_installed["instance"]["id"].as_i64().unwrap();
+        let adapter_backend_id = adapter_installed["instance"]["backendId"].as_i64().unwrap();
+        let caps = &adapter_installed["instance"]["capabilities"];
+        assert_eq!(caps["source"], "adapter");
+        assert!(caps["targets"].as_array().unwrap().iter().any(|t| t == "sing-box"));
+        assert!(caps["features"].as_array().unwrap().iter().any(|f| f == "rename"));
+
+        let adapter_res = client
+            .get(format!("{public_base}/sub?target=custom-proto&url=https%3A%2F%2Fexample.com%2Fsub&cb=managedadapter"))
+            .send().await.unwrap();
+        assert_eq!(adapter_res.status(), StatusCode::OK);
+        assert_eq!(
+            adapter_res.headers().get("subscription-userinfo").and_then(|v| v.to_str().ok()),
+            Some("upload=1; download=2; total=3")
+        );
+        assert!(adapter_res.headers().get("set-cookie").is_none());
+        let adapter_text = adapter_res.text().await.unwrap();
+        assert!(adapter_text.contains("-adapter-custom-proto"), "unexpected adapter body: {adapter_text}");
+
+        let adapter_action: serde_json::Value = auth(client
+            .post(format!("{admin_base}/api/admin/backends/{adapter_backend_id}/action")))
+            .json(&json!({ "action": "readconf" }))
+            .send().await.unwrap().json().await.unwrap();
+        assert_eq!(adapter_action["ok"], true);
+        assert_eq!(adapter_action["body"], "action:readconf");
+
+        // Auto-update sweep: dock1 is due, mock registry advances to digest03.
+        if let Some(mut record) = state.db.get_converter(dock_id).unwrap() {
+            record.last_checked_at = Some(crate::db::now_ms() - 10 * 60 * 1000);
+            state.db.update_converter(&record).unwrap();
+        }
+        *docker_state.remote_digest.lock().unwrap() = "sha256:digest03".into();
+        *docker_state.remote_image_id.lock().unwrap() = "sha256:image03".into();
+        let sweep: serde_json::Value = auth(client
+            .post(format!("{admin_base}/api/admin/converters/auto-update/run")))
+            .send().await.unwrap().json().await.unwrap();
+        let results = sweep["results"].as_array().unwrap();
+        assert!(
+            results.iter().any(|r| r["name"] == "dock1" && r["updated"] == true),
+            "auto update sweep did not update dock1: {sweep}"
+        );
+        let dock_after_sweep: serde_json::Value = auth(client
+            .get(format!("{admin_base}/api/admin/converters/{dock_id}")))
+            .send().await.unwrap().json().await.unwrap();
+        assert_eq!(dock_after_sweep["instance"]["currentDigest"], "sha256:digest03");
+        let res = client
+            .get(format!("{public_base}/sub?target=clash&url=https%3A%2F%2Fexample.com%2Fsub&cb=aftersweep"))
+            .send().await.unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        assert!(res.text().await.unwrap().contains("subgate-dock1"));
+
+        // Uninstall removes containers and managed backends.
+        let del_adapter = auth(client.delete(format!("{admin_base}/api/admin/converters/{adapter_id}")))
+            .send().await.unwrap();
+        assert!(del_adapter.status().is_success());
+        let del_dock = auth(client.delete(format!("{admin_base}/api/admin/converters/{dock_id}")))
+            .send().await.unwrap();
+        assert!(del_dock.status().is_success());
+        assert_eq!(mock_container_count(&docker_state), 0);
+        let backends_final: serde_json::Value = auth(client.get(format!("{admin_base}/api/admin/backends")))
+            .send().await.unwrap().json().await.unwrap();
+        let items_final = backends_final["items"].as_array().unwrap();
+        assert!(!items_final.iter().any(|item| item["id"] == dock_backend_id || item["id"] == adapter_backend_id));
+        let _ = std::fs::remove_dir_all(&state.config.converters_dir);
+    }
+
+    #[tokio::test]
+    async fn managed_process_converter_update_rollback_and_lifecycle() {
+        let script_v1 = r#"const port = Number(process.env.TEST_PORT); Bun.serve({ hostname: "127.0.0.1", port, fetch(req) { const p = new URL(req.url).pathname; if (p === "/version") return new Response("mock-process-v1"); if (p === "/sub") return new Response("proxies:\n  - name: proc-node-v1\n", { headers: { "content-type": "text/plain; charset=utf-8" } }); return new Response("not found", { status: 404 }); } });"#;
+        let script_v2 = script_v1
+            .replace("mock-process-v1", "mock-process-v2")
+            .replace("proc-node-v1", "proc-node-v2");
+        let sha_v1 = crate::converters::sha256_hex_bytes(script_v1.as_bytes());
+        let sha_v2 = crate::converters::sha256_hex_bytes(script_v2.as_bytes());
+        let current_script = std::sync::Arc::new(std::sync::Mutex::new(script_v1.to_string()));
+        let binary_router = Router::new().route(
+            "/binary/process.js",
+            axum_get({
+                let current = current_script.clone();
+                move || {
+                    let current = current.clone();
+                    async move {
+                        let body = current.lock().unwrap().clone();
+                        Response::builder()
+                            .status(StatusCode::OK)
+                            .header("content-type", "application/javascript")
+                            .body(Body::from(body))
+                            .unwrap()
+                    }
+                }
+            }),
+        );
+        let binary_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let binary_addr = binary_listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            axum::serve(binary_listener, binary_router).await.unwrap();
+        });
+        let binary_base = format!("http://{binary_addr}");
+
+        let port_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let proc_port = port_listener.local_addr().unwrap().port();
+        drop(port_listener);
+
+        let (state, public_base, admin_base, client) = test_admin_state().await;
+        let auth = |req: reqwest::RequestBuilder| req.bearer_auth("test-admin-secret");
+        disable_seeded_backend(&client, &admin_base).await;
+
+        let install = auth(client.post(format!("{admin_base}/api/admin/converters")))
+            .json(&json!({
+                "name": "proc1",
+                "engine": "subconverter",
+                "driver": "process",
+                "port": proc_port,
+                "command": "bun",
+                "args": ["{binary}"],
+                "env": { "TEST_PORT": proc_port.to_string() },
+                "binaryUrl": format!("{binary_base}/binary/process.js"),
+                "binarySha256": sha_v1,
+                "updateIntervalSec": 60
+            }))
+            .send().await.unwrap();
+        let install_status = install.status();
+        let installed: serde_json::Value = install.json().await.unwrap();
+        assert_eq!(install_status, StatusCode::OK, "process install failed: {installed}");
+        assert_eq!(installed["instance"]["status"], "running");
+        assert_eq!(installed["instance"]["binaryPath"].as_str().unwrap().is_empty(), false);
+        assert!(installed["instance"]["url"].as_str().unwrap().contains(&proc_port.to_string()));
+        let proc_id = installed["instance"]["id"].as_i64().unwrap();
+        let proc_backend_id = installed["instance"]["backendId"].as_i64().unwrap();
+
+        let health_v1 = client.get(format!("http://127.0.0.1:{proc_port}/version")).send().await.unwrap();
+        assert_eq!(health_v1.status(), StatusCode::OK);
+        assert!(health_v1.text().await.unwrap().contains("mock-process-v1"));
+
+        let res = client
+            .get(format!("{public_base}/sub?target=clash&url=https%3A%2F%2Fexample.com%2Fsub&cb=proc1"))
+            .send().await.unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        assert!(res.text().await.unwrap().contains("proc-node-v1"));
+
+        let chk: serde_json::Value = auth(client
+            .post(format!("{admin_base}/api/admin/converters/{proc_id}/check-update")))
+            .send().await.unwrap().json().await.unwrap();
+        assert_eq!(chk["updateAvailable"], false, "{chk}");
+
+        // New binary published: check detects different hash; wrong SHA256 is rejected.
+        *current_script.lock().unwrap() = script_v2.clone();
+        let chk2: serde_json::Value = auth(client
+            .post(format!("{admin_base}/api/admin/converters/{proc_id}/check-update")))
+            .send().await.unwrap().json().await.unwrap();
+        assert_eq!(chk2["updateAvailable"], true, "{chk2}");
+        assert_eq!(chk2["latest"], sha_v2);
+
+        let wrong_sha = auth(client
+            .post(format!("{admin_base}/api/admin/converters/{proc_id}/update")))
+            .json(&json!({ "sha256": "0".repeat(64) }))
+            .send().await.unwrap();
+        assert!(!wrong_sha.status().is_success());
+        let still_v1 = client.get(format!("http://127.0.0.1:{proc_port}/version")).send().await.unwrap();
+        assert!(still_v1.text().await.unwrap().contains("mock-process-v1"));
+
+        let updated: serde_json::Value = auth(client
+            .post(format!("{admin_base}/api/admin/converters/{proc_id}/update")))
+            .json(&json!({ "sha256": sha_v2 }))
+            .send().await.unwrap().json().await.unwrap();
+        assert_eq!(updated["updated"], true, "process update failed: {updated}");
+        assert_eq!(updated["instance"]["hasPreviousVersion"], true);
+        let health_v2 = client.get(format!("http://127.0.0.1:{proc_port}/version")).send().await.unwrap();
+        assert!(health_v2.text().await.unwrap().contains("mock-process-v2"));
+        let res = client
+            .get(format!("{public_base}/sub?target=clash&url=https%3A%2F%2Fexample.com%2Fsub&cb=proc2"))
+            .send().await.unwrap();
+        assert!(res.text().await.unwrap().contains("proc-node-v2"));
+
+        let rolled: serde_json::Value = auth(client
+            .post(format!("{admin_base}/api/admin/converters/{proc_id}/rollback")))
+            .send().await.unwrap().json().await.unwrap();
+        assert_eq!(rolled["ok"], true, "process rollback failed: {rolled}");
+        let health_back = client.get(format!("http://127.0.0.1:{proc_port}/version")).send().await.unwrap();
+        assert!(health_back.text().await.unwrap().contains("mock-process-v1"));
+
+        let stopped: serde_json::Value = auth(client
+            .post(format!("{admin_base}/api/admin/converters/{proc_id}/stop")))
+            .send().await.unwrap().json().await.unwrap();
+        assert_eq!(stopped["instance"]["status"], "stopped");
+        let started: serde_json::Value = auth(client
+            .post(format!("{admin_base}/api/admin/converters/{proc_id}/start")))
+            .send().await.unwrap().json().await.unwrap();
+        assert_eq!(started["instance"]["status"], "running", "{started}");
+        let health_restarted = client.get(format!("http://127.0.0.1:{proc_port}/version")).send().await.unwrap();
+        assert!(health_restarted.text().await.unwrap().contains("mock-process-v1"));
+
+        let logs: serde_json::Value = auth(client
+            .get(format!("{admin_base}/api/admin/converters/{proc_id}/logs?tail=20")))
+            .send().await.unwrap().json().await.unwrap();
+        assert!(logs["logs"].is_string());
+
+        let deleted = auth(client.delete(format!("{admin_base}/api/admin/converters/{proc_id}")))
+            .send().await.unwrap();
+        assert!(deleted.status().is_success());
+        let backends: serde_json::Value = auth(client.get(format!("{admin_base}/api/admin/backends")))
+            .send().await.unwrap().json().await.unwrap();
+        assert!(!backends["items"].as_array().unwrap().iter().any(|item| item["id"] == proc_backend_id));
+        let _ = std::fs::remove_dir_all(&state.config.converters_dir);
     }
 }

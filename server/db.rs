@@ -7,7 +7,7 @@ use chrono::{Local, TimeZone};
 use rusqlite::{params, params_from_iter, Connection, OptionalExtension, Row, ToSql};
 
 use crate::models::{
-    AuditLogRecord, BackendRecord, BlacklistEntry, BlacklistInput,
+    AuditLogRecord, BackendCapabilities, BackendRecord, BlacklistEntry, BlacklistInput,
     BlacklistPatch, BlacklistType, DashboardStats, IpGeoInfo, LogStorageStats, NewRequestLog,
     PaginatedResponse, RequestAction, RequestLogRecord, RoutingSettings, RuntimeSettings,
     StorageTableStat, SubscriptionInsight, SubscriptionNodeRecord, SubscriptionSnapshotDetail,
@@ -308,6 +308,18 @@ fn map_backend_row(row: &Row<'_>) -> rusqlite::Result<BackendRecord> {
         drain: row.get::<_, i64>("drain")? == 1,
         timeout_ms: row.get::<_, Option<i64>>("timeout_ms")?.map(|v| v.max(0) as u64),
         tags: row.get("tags")?,
+        engine: row.get::<_, Option<String>>("engine").unwrap_or(None).unwrap_or_default(),
+        capabilities: {
+            let raw: Option<String> = row.get("capabilities_json").unwrap_or(None);
+            raw.and_then(|text| serde_json::from_str::<BackendCapabilities>(&text).ok())
+                .unwrap_or_default()
+                .normalized()
+        },
+        source: row
+            .get::<_, Option<String>>("source")
+            .unwrap_or(None)
+            .filter(|value| !value.is_empty())
+            .unwrap_or_else(|| "manual".into()),
         created_at: row.get("created_at")?,
         updated_at: row.get("updated_at")?,
     })
@@ -372,6 +384,8 @@ fn map_log_row(row: &Row<'_>) -> rusqlite::Result<RequestLogRecord> {
             .and_then(|s| serde_json::from_str(&s).ok())
             .unwrap_or_default(),
         cache_status: row.get("cache_status").unwrap_or(None),
+        route_rule: row.get("route_rule").unwrap_or(None),
+        route_reason: row.get("route_reason").unwrap_or(None),
     })
 }
 
@@ -462,7 +476,9 @@ impl GuardDatabase {
               error_message TEXT,
               userinfo_json TEXT,
               response_kind TEXT,
-              node_count INTEGER
+              node_count INTEGER,
+              route_rule TEXT,
+              route_reason TEXT
             );
 
             CREATE INDEX IF NOT EXISTS idx_logs_ts ON request_logs (ts DESC);
@@ -502,6 +518,46 @@ impl GuardDatabase {
               drain INTEGER NOT NULL DEFAULT 0,
               timeout_ms INTEGER,
               tags TEXT NOT NULL DEFAULT '',
+              engine TEXT NOT NULL DEFAULT '',
+              capabilities_json TEXT NOT NULL DEFAULT '{}',
+              source TEXT NOT NULL DEFAULT 'manual',
+              created_at INTEGER NOT NULL,
+              updated_at INTEGER NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS converter_instances (
+              id INTEGER PRIMARY KEY AUTOINCREMENT,
+              name TEXT NOT NULL UNIQUE,
+              engine TEXT NOT NULL,
+              driver TEXT NOT NULL DEFAULT 'docker',
+              status TEXT NOT NULL DEFAULT 'stopped',
+              container_id TEXT NOT NULL DEFAULT '',
+              container_name TEXT NOT NULL DEFAULT '',
+              image TEXT NOT NULL DEFAULT '',
+              image_id TEXT NOT NULL DEFAULT '',
+              current_digest TEXT NOT NULL DEFAULT '',
+              previous_image TEXT NOT NULL DEFAULT '',
+              previous_digest TEXT NOT NULL DEFAULT '',
+              previous_image_id TEXT NOT NULL DEFAULT '',
+              port INTEGER NOT NULL DEFAULT 0,
+              command TEXT NOT NULL DEFAULT '',
+              args_json TEXT NOT NULL DEFAULT '[]',
+              env_json TEXT NOT NULL DEFAULT '{}',
+              binary_url TEXT NOT NULL DEFAULT '',
+              binary_sha256 TEXT NOT NULL DEFAULT '',
+              binary_path TEXT NOT NULL DEFAULT '',
+              previous_command TEXT NOT NULL DEFAULT '',
+              previous_binary_path TEXT NOT NULL DEFAULT '',
+              health_url TEXT NOT NULL DEFAULT '',
+              backend_id INTEGER,
+              auto_update INTEGER NOT NULL DEFAULT 0,
+              update_interval_sec INTEGER NOT NULL DEFAULT 3600,
+              last_checked_at INTEGER,
+              last_update_at INTEGER,
+              last_error TEXT NOT NULL DEFAULT '',
+              message TEXT NOT NULL DEFAULT '',
+              capabilities_json TEXT NOT NULL DEFAULT '{}',
+              token TEXT NOT NULL DEFAULT '',
               created_at INTEGER NOT NULL,
               updated_at INTEGER NOT NULL
             );
@@ -613,6 +669,21 @@ impl GuardDatabase {
         ensure_column(&conn, "request_logs", "cache_status", "TEXT")?;
         ensure_column(&conn, "request_logs", "response_kind", "TEXT")?;
         ensure_column(&conn, "request_logs", "node_count", "INTEGER")?;
+        ensure_column(&conn, "request_logs", "route_rule", "TEXT")?;
+        ensure_column(&conn, "request_logs", "route_reason", "TEXT")?;
+        ensure_column(&conn, "backends", "engine", "TEXT NOT NULL DEFAULT ''")?;
+        ensure_column(
+            &conn,
+            "backends",
+            "capabilities_json",
+            "TEXT NOT NULL DEFAULT '{}'",
+        )?;
+        ensure_column(
+            &conn,
+            "backends",
+            "source",
+            "TEXT NOT NULL DEFAULT 'manual'",
+        )?;
         conn.execute_batch(
             "CREATE INDEX IF NOT EXISTS idx_logs_backend ON request_logs (backend_id);",
         )?;
@@ -646,13 +717,13 @@ impl GuardDatabase {
                 status_code, upstream_status, latency_ms, response_bytes, action,
                 matched_rule_id, matched_rule_type, matched_rule_value, error_message, userinfo_json,
                 backend_id, backend_name, attempt_count, failover, attempts_json, cache_status,
-                response_kind, node_count
+                response_kind, node_count, route_rule, route_reason
             ) VALUES (
                 ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8,
                 ?9, ?10, ?11,
                 ?12, ?13, ?14, ?15, ?16,
                 ?17, ?18, ?19, ?20, ?21,
-                ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29
+                ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?30, ?31
             )",
             params![
                 entry.ts,
@@ -684,6 +755,8 @@ impl GuardDatabase {
                 entry.cache_status,
                 entry.response_kind,
                 entry.node_count.map(i64::from),
+                entry.route_rule,
+                entry.route_reason,
             ],
         )?;
         let id = conn.last_insert_rowid();
@@ -719,6 +792,8 @@ impl GuardDatabase {
             failover: entry.failover,
             attempts: entry.attempts,
             cache_status: entry.cache_status,
+            route_rule: entry.route_rule,
+            route_reason: entry.route_reason,
         })
     }
 
@@ -1682,11 +1757,46 @@ impl GuardDatabase {
         timeout_ms: Option<u64>,
         tags: &str,
     ) -> rusqlite::Result<BackendRecord> {
+        self.insert_backend_with_caps(
+            name,
+            url,
+            token,
+            weight,
+            enabled,
+            drain,
+            timeout_ms,
+            tags,
+            "",
+            BackendCapabilities::default(),
+            "manual",
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn insert_backend_with_caps(
+        &self,
+        name: &str,
+        url: &str,
+        token: &str,
+        weight: u32,
+        enabled: bool,
+        drain: bool,
+        timeout_ms: Option<u64>,
+        tags: &str,
+        engine: &str,
+        capabilities: BackendCapabilities,
+        source: &str,
+    ) -> rusqlite::Result<BackendRecord> {
         let conn = self.conn.lock().expect("db mutex poisoned");
         let now = now_ms();
+        let capabilities = capabilities.normalized();
+        let capabilities_json =
+            serde_json::to_string(&capabilities).unwrap_or_else(|_| "{}".into());
+        let engine = engine.trim().to_ascii_lowercase();
+        let source = if source.trim().is_empty() { "manual" } else { source.trim() };
         conn.execute(
-            "INSERT INTO backends (name, url, token, weight, enabled, drain, timeout_ms, tags, created_at, updated_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?9)",
+            "INSERT INTO backends (name, url, token, weight, enabled, drain, timeout_ms, tags, engine, capabilities_json, source, created_at, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?12)",
             params![
                 name,
                 url,
@@ -1696,20 +1806,26 @@ impl GuardDatabase {
                 drain as i64,
                 timeout_ms.map(|v| v as i64),
                 tags,
+                engine,
+                capabilities_json,
+                source,
                 now
             ],
         )?;
         let id = conn.last_insert_rowid();
         Ok(BackendRecord {
             id,
-            name: name.to_string(),
-            url: url.to_string(),
-            token: token.to_string(),
+            name: name.trim().to_string(),
+            url: url.trim().to_string(),
+            token: token.trim().to_string(),
             weight: weight.max(1),
             enabled,
             drain,
             timeout_ms,
-            tags: tags.to_string(),
+            tags: tags.trim().to_string(),
+            engine,
+            capabilities,
+            source: source.to_string(),
             created_at: now,
             updated_at: now,
         })
@@ -1717,9 +1833,13 @@ impl GuardDatabase {
 
     pub fn update_backend(&self, record: &BackendRecord) -> rusqlite::Result<()> {
         let conn = self.conn.lock().expect("db mutex poisoned");
+        let capabilities = record.capabilities.clone().normalized();
+        let capabilities_json =
+            serde_json::to_string(&capabilities).unwrap_or_else(|_| "{}".into());
         conn.execute(
             "UPDATE backends SET name = ?1, url = ?2, token = ?3, weight = ?4, enabled = ?5,
-                drain = ?6, timeout_ms = ?7, tags = ?8, updated_at = ?9 WHERE id = ?10",
+                drain = ?6, timeout_ms = ?7, tags = ?8, engine = ?9, capabilities_json = ?10,
+                source = ?11, updated_at = ?12 WHERE id = ?13",
             params![
                 record.name,
                 record.url,
@@ -1729,6 +1849,9 @@ impl GuardDatabase {
                 record.drain as i64,
                 record.timeout_ms.map(|v| v as i64),
                 record.tags,
+                record.engine.trim().to_ascii_lowercase(),
+                capabilities_json,
+                record.source,
                 now_ms(),
                 record.id
             ],
@@ -2210,6 +2333,188 @@ impl GuardDatabase {
     }
 }
 
+impl GuardDatabase {
+    fn map_converter_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<crate::converters::ConverterRecord> {
+        Ok(crate::converters::ConverterRecord {
+            id: row.get(0)?,
+            name: row.get(1)?,
+            engine: row.get(2)?,
+            driver: row.get(3)?,
+            status: row.get(4)?,
+            container_id: row.get(5)?,
+            container_name: row.get(6)?,
+            image: row.get(7)?,
+            image_id: row.get(8)?,
+            current_digest: row.get(9)?,
+            previous_image: row.get(10)?,
+            previous_digest: row.get(11)?,
+            previous_image_id: row.get(12)?,
+            port: row.get::<_, i64>(13)? as u16,
+            command: row.get(14)?,
+            args_json: row.get(15)?,
+            env_json: row.get(16)?,
+            binary_url: row.get(17)?,
+            binary_sha256: row.get(18)?,
+            binary_path: row.get(19)?,
+            previous_command: row.get(20)?,
+            previous_binary_path: row.get(21)?,
+            health_url: row.get(22)?,
+            backend_id: row.get(23)?,
+            auto_update: row.get::<_, i64>(24)? != 0,
+            update_interval_sec: row.get::<_, i64>(25)? as u64,
+            last_checked_at: row.get(26)?,
+            last_update_at: row.get(27)?,
+            last_error: row.get(28)?,
+            message: row.get(29)?,
+            capabilities_json: row.get(30)?,
+            token: row.get(31)?,
+            created_at: row.get(32)?,
+            updated_at: row.get(33)?,
+        })
+    }
+
+    const CONVERTER_COLS: &'static str = "id, name, engine, driver, status, container_id, container_name, image, image_id, current_digest, previous_image, previous_digest, previous_image_id, port, command, args_json, env_json, binary_url, binary_sha256, binary_path, previous_command, previous_binary_path, health_url, backend_id, auto_update, update_interval_sec, last_checked_at, last_update_at, last_error, message, capabilities_json, token, created_at, updated_at";
+
+    pub fn list_converters(&self) -> rusqlite::Result<Vec<crate::converters::ConverterRecord>> {
+        let conn = self.conn.lock().expect("db mutex poisoned");
+        let sql = format!("SELECT {} FROM converter_instances ORDER BY id ASC", Self::CONVERTER_COLS);
+        let mut stmt = conn.prepare(&sql)?;
+        let items = stmt
+            .query_map([], Self::map_converter_row)?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok(items)
+    }
+
+    pub fn get_converter(&self, id: i64) -> rusqlite::Result<Option<crate::converters::ConverterRecord>> {
+        let conn = self.conn.lock().expect("db mutex poisoned");
+        let sql = format!("SELECT {} FROM converter_instances WHERE id = ?1", Self::CONVERTER_COLS);
+        conn.query_row(&sql, [id], Self::map_converter_row).optional()
+    }
+
+    pub fn get_converter_by_name(&self, name: &str) -> rusqlite::Result<Option<crate::converters::ConverterRecord>> {
+        let conn = self.conn.lock().expect("db mutex poisoned");
+        let sql = format!("SELECT {} FROM converter_instances WHERE name = ?1", Self::CONVERTER_COLS);
+        conn.query_row(&sql, [name], Self::map_converter_row).optional()
+    }
+
+    pub fn insert_converter(&self, record: &crate::converters::ConverterRecord) -> rusqlite::Result<crate::converters::ConverterRecord> {
+        let conn = self.conn.lock().expect("db mutex poisoned");
+        let now = now_ms();
+        let created = if record.created_at > 0 { record.created_at } else { now };
+        let updated = if record.updated_at > 0 { record.updated_at } else { now };
+        conn.execute(
+            "INSERT INTO converter_instances (
+                name, engine, driver, status, container_id, container_name, image, image_id,
+                current_digest, previous_image, previous_digest, previous_image_id, port, command,
+                args_json, env_json, binary_url, binary_sha256, binary_path, previous_command,
+                previous_binary_path, health_url, backend_id, auto_update, update_interval_sec,
+                last_checked_at, last_update_at, last_error, message, capabilities_json, token,
+                created_at, updated_at
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16,
+                ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?30, ?31, ?32, ?33)",
+            params![
+                record.name,
+                record.engine,
+                record.driver,
+                record.status,
+                record.container_id,
+                record.container_name,
+                record.image,
+                record.image_id,
+                record.current_digest,
+                record.previous_image,
+                record.previous_digest,
+                record.previous_image_id,
+                record.port as i64,
+                record.command,
+                record.args_json,
+                record.env_json,
+                record.binary_url,
+                record.binary_sha256,
+                record.binary_path,
+                record.previous_command,
+                record.previous_binary_path,
+                record.health_url,
+                record.backend_id,
+                record.auto_update as i64,
+                record.update_interval_sec as i64,
+                record.last_checked_at,
+                record.last_update_at,
+                record.last_error,
+                record.message,
+                record.capabilities_json,
+                record.token,
+                created,
+                updated,
+            ],
+        )?;
+        let id = conn.last_insert_rowid();
+        let mut out = record.clone();
+        out.id = id;
+        out.created_at = created;
+        out.updated_at = updated;
+        Ok(out)
+    }
+
+    pub fn update_converter(&self, record: &crate::converters::ConverterRecord) -> rusqlite::Result<()> {
+        let conn = self.conn.lock().expect("db mutex poisoned");
+        conn.execute(
+            "UPDATE converter_instances SET name = ?1, engine = ?2, driver = ?3, status = ?4,
+                container_id = ?5, container_name = ?6, image = ?7, image_id = ?8,
+                current_digest = ?9, previous_image = ?10, previous_digest = ?11,
+                previous_image_id = ?12, port = ?13, command = ?14, args_json = ?15,
+                env_json = ?16, binary_url = ?17, binary_sha256 = ?18, binary_path = ?19,
+                previous_command = ?20, previous_binary_path = ?21, health_url = ?22,
+                backend_id = ?23, auto_update = ?24, update_interval_sec = ?25,
+                last_checked_at = ?26, last_update_at = ?27, last_error = ?28, message = ?29,
+                capabilities_json = ?30, token = ?31, updated_at = ?32
+             WHERE id = ?33",
+            params![
+                record.name,
+                record.engine,
+                record.driver,
+                record.status,
+                record.container_id,
+                record.container_name,
+                record.image,
+                record.image_id,
+                record.current_digest,
+                record.previous_image,
+                record.previous_digest,
+                record.previous_image_id,
+                record.port as i64,
+                record.command,
+                record.args_json,
+                record.env_json,
+                record.binary_url,
+                record.binary_sha256,
+                record.binary_path,
+                record.previous_command,
+                record.previous_binary_path,
+                record.health_url,
+                record.backend_id,
+                record.auto_update as i64,
+                record.update_interval_sec as i64,
+                record.last_checked_at,
+                record.last_update_at,
+                record.last_error,
+                record.message,
+                record.capabilities_json,
+                record.token,
+                now_ms(),
+                record.id,
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub fn delete_converter(&self, id: i64) -> rusqlite::Result<bool> {
+        let conn = self.conn.lock().expect("db mutex poisoned");
+        let affected = conn.execute("DELETE FROM converter_instances WHERE id = ?1", [id])?;
+        Ok(affected > 0)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2245,6 +2550,8 @@ mod tests {
             failover: false,
             attempts: Vec::new(),
             cache_status: None,
+            route_rule: None,
+            route_reason: None,
         }
     }
 

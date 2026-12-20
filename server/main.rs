@@ -1,3 +1,4 @@
+mod adapter;
 mod admin;
 mod alert;
 mod app;
@@ -5,6 +6,7 @@ mod assets;
 mod auth;
 mod cache;
 mod config;
+mod converters;
 mod db;
 mod geo;
 mod guard;
@@ -13,6 +15,7 @@ mod models;
 mod nodes;
 mod parser;
 mod proxy;
+mod routing;
 mod snapshots;
 mod upstream;
 
@@ -64,6 +67,7 @@ async fn main() {
             .unwrap_or(true);
     let _cleanup_handle = state.spawn_cleanup_task();
     let _probe_handle = state.spawn_probe_task();
+    let _converter_handle = state.spawn_converter_task();
 
     let public_app = build_public_router(state.clone());
     let admin_app = build_admin_router(state);

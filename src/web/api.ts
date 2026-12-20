@@ -11,10 +11,22 @@ import type {
   CacheStats,
   DashboardStats,
   AuditLogRecord,
+  AutoUpdateSweepResult,
+  BackendCapabilities,
+  ConverterActionResponse,
+  ConverterCatalogResponse,
+  ConverterInstanceView,
+  ConverterListResponse,
+  ConverterLogsResponse,
+  ConverterSettingsView,
+  ConverterTestResult,
+  InstallConverterInput,
   IpGeoInfo,
   LogStorageStats,
   PaginatedResponse,
   RequestLogRecord,
+  RouteSimulateRequest,
+  RouteSimulationResult,
   RoutingSettings,
   RuntimeSettings,
   StorageCleanupResult,
@@ -25,6 +37,7 @@ import type {
   SubscriptionInsight,
   SubscriptionSnapshotDetail,
   SubscriptionSnapshotSummary,
+  WeightSuggestionsResponse,
 } from "@shared/types";
 
 export class ApiError extends Error {
@@ -264,6 +277,72 @@ export const api = {
 
   testAlert: () =>
     request<{ ok: boolean; status?: number; body?: string; error?: string }>("/api/admin/alerts/test", {
+      method: "POST",
+    }),
+
+  // Capability routing, adapter capabilities and route simulation.
+  probeBackendCapabilities: (id: number) =>
+    request<{
+      ok: boolean;
+      error?: string;
+      engine?: string;
+      capabilities?: BackendCapabilities;
+      backend?: import("@shared/types").BackendView;
+    }>(`/api/admin/backends/${id}/capabilities/probe`, { method: "POST" }),
+  simulateRoute: (payload: RouteSimulateRequest) =>
+    request<RouteSimulationResult>("/api/admin/routing/simulate", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  weightSuggestions: () => request<WeightSuggestionsResponse>("/api/admin/backends/weight-suggestions"),
+
+  // Managed converters (catalog / docker / process) and Docker settings.
+  converterCatalog: () => request<ConverterCatalogResponse>("/api/admin/converters/catalog"),
+  converters: () => request<ConverterListResponse>("/api/admin/converters"),
+  converterSettings: () => request<ConverterSettingsView>("/api/admin/converters/settings"),
+  saveConverterSettings: (payload: { dockerApiUrl: string; dockerNetwork: string }) =>
+    request<{ ok: boolean; dockerApiUrl: string; dockerNetwork: string; dockerConfigured: boolean }>(
+      "/api/admin/converters/settings",
+      { method: "PUT", body: JSON.stringify(payload) },
+    ),
+  testConverterSettings: (payload: { dockerApiUrl?: string; dockerNetwork?: string }) =>
+    request<ConverterTestResult>("/api/admin/converters/settings/test", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  installConverter: (payload: InstallConverterInput) =>
+    request<{ ok: boolean; instance: ConverterInstanceView; error?: string }>("/api/admin/converters", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  converter: (id: number) =>
+    request<{ instance: ConverterInstanceView }>(`/api/admin/converters/${id}`),
+  patchConverter: (id: number, patch: { autoUpdate?: boolean; updateIntervalSec?: number }) =>
+    request<{ ok: boolean; instance: ConverterInstanceView }>(`/api/admin/converters/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify(patch),
+    }),
+  deleteConverter: (id: number) =>
+    request<{ ok: boolean; message: string }>(`/api/admin/converters/${id}`, { method: "DELETE" }),
+  startConverter: (id: number) =>
+    request<ConverterActionResponse>(`/api/admin/converters/${id}/start`, { method: "POST" }),
+  stopConverter: (id: number) =>
+    request<ConverterActionResponse>(`/api/admin/converters/${id}/stop`, { method: "POST" }),
+  restartConverter: (id: number) =>
+    request<ConverterActionResponse>(`/api/admin/converters/${id}/restart`, { method: "POST" }),
+  checkConverterUpdate: (id: number) =>
+    request<ConverterActionResponse>(`/api/admin/converters/${id}/check-update`, { method: "POST" }),
+  updateConverter: (id: number, sha256?: string) =>
+    request<ConverterActionResponse>(`/api/admin/converters/${id}/update`, {
+      method: "POST",
+      body: JSON.stringify(sha256 ? { sha256 } : {}),
+    }),
+  rollbackConverter: (id: number) =>
+    request<ConverterActionResponse>(`/api/admin/converters/${id}/rollback`, { method: "POST" }),
+  converterLogs: (id: number, tail = 200) =>
+    request<ConverterLogsResponse>(`/api/admin/converters/${id}/logs?tail=${tail}`),
+  runConverterAutoUpdate: () =>
+    request<{ ok: boolean; results: AutoUpdateSweepResult[] }>("/api/admin/converters/auto-update/run", {
       method: "POST",
     }),
 };

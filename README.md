@@ -76,6 +76,14 @@
   - 运维功能：可逐节点或全部重新加载配置、刷新规则、清除缓存；提供 Prometheus `/metrics`（仅管理端口，含请求延迟直方图、空节点重试次数与数据库占用指标）、操作记录、配置导入导出（先完整校验后单事务应用）、告警通知（generic/feishu/wecom/telegram）和内嵌外部测试页的后台转换测试页
   - 订阅管理：可按订阅 ID 单独限制请求频率（后台「设置」页）
 
+- **内置转换器托管、能力路由与多引擎适配（新增）**
+  - 后台「转换器」页提供转换器目录：可一键用 Docker 托管安装 subconverter 官方镜像，或以 Adapter 协议接入自定义转换器镜像（实现 `POST /convert`、`GET /capabilities`、`GET /version`、`POST /action`）；也支持非 Docker 环境的受管进程 / 二进制模式（启动命令、下载地址与 SHA256 校验、健康检查与日志）。
+  - 托管实例自动登记为受保护的「托管后端」（`source=managed`），启停、更新、回滚、卸载都会同步后端池；Docker 更新采用蓝绿流程（新容器健康检查通过后再切换后端，失败保留旧版本并清理新容器），支持手动检查更新/更新/回滚/查看日志，以及按实例开启自动更新与检查间隔（后台任务按 `CONVERTER_AUTO_UPDATE_CHECK_SEC` 定期扫描）。
+  - 后端新增能力画像（支持的目标格式 `targets`、查询特性 `features`，来源 `manual` / `catalog` / `adapter` / `probe`），可在后端页编辑，或对 adapter 后端执行「探测能力」。
+  - 能力过滤与可排序的路由规则：按 target、路径前缀、查询参数键/键值、订阅 ID/域名/User-Agent 匹配；动作约束支持严格要求 target、必需特性、限定后端、必需标签、是否允许未配置能力的后端，以及规则无候选时按 `fallbackAny` 退回基础候选。请求日志会记录命中的规则名称与选择/过滤原因，「转换器」页提供路由模拟器（不消耗真实分配状态）。
+  - 指标权重建议：基于各后端的请求数、成功率、EWMA 延迟与熔断状态计算建议权重，仅作为建议展示，不会自动修改后端权重。
+  - Docker 驱动通过受限 `docker-socket-proxy` 提供的 HTTP API 工作（`DOCKER_API_URL` 或后台「转换器 → Docker 设置」），仓库提供 `docker-compose.managed.yml` 叠加层。**Docker API 具备宿主机容器管理权限，请仅在可信内网通过受限代理使用，切勿直接暴露公网。**
+
 ## 文档
 
 - 完整使用与配置指南（环境变量、双端口行为、分配与缓存设置、后台页面、管理 API、指标与告警内容、兼容迁移与注意事项）：[`docs/GUIDE.md`](docs/GUIDE.md)
@@ -106,6 +114,14 @@ docker compose -f docker-compose.yml -f docker-compose.ports.yml up -d
 # 未设置 ADMIN_PASSWORD 时，从容器日志查看随机初始密码
 docker compose logs subgate 2>&1 | grep "generated random admin password"
 ```
+
+如需在后台直接托管安装、更新或回滚转换器容器，可额外叠加 `docker-compose.managed.yml`（新增受限的 `docker-socket-proxy` 服务，并向 `subgate` 注入 `DOCKER_API_URL` / `DOCKER_NETWORK` / `CONVERTERS_DIR`）：
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.ports.yml -f docker-compose.managed.yml up -d
+```
+
+> **安全提示**：`docker-socket-proxy` 代理了 Docker Engine API，具备在宿主机创建/启动/停止/删除容器的权限；请仅在可信内网使用，不要发布其端口，也不需要后台托管功能时不要加载该叠加层。后台「转换器 → Docker 设置」另有安全提示与连接测试。
 
 基础 `docker-compose.yml` **不会发布任何宿主机端口**；只有显式加载 `docker-compose.ports.yml` 才会映射端口：
 

@@ -30,6 +30,13 @@ pub struct ServerConfig {
     pub alert_webhook_type: String,
     pub alert_telegram_chat_id: Option<String>,
     pub alert_cooldown_sec: u64,
+    /// Docker Engine HTTP API endpoint (e.g. http://docker-socket-proxy:2375).
+    pub docker_api_url: String,
+    /// Docker network joined by managed converter containers (empty = auto-detect).
+    pub docker_network: String,
+    /// Local directory for managed process binaries and logs.
+    pub converters_dir: String,
+    pub converter_auto_update_check_sec: u64,
     pub default_settings: RuntimeSettings,
 }
 
@@ -82,6 +89,8 @@ impl ServerConfig {
             None => PathBuf::from(&data_dir).join("subgate.db").to_string_lossy().to_string(),
         };
 
+        let converters_dir = env_var("CONVERTERS_DIR")
+            .unwrap_or_else(|| PathBuf::from(&data_dir).join("converters").to_string_lossy().to_string());
         let dev_frontend_url = env_var("DEV_FRONTEND_URL")
             .map(|v| v.trim_end_matches('/').to_string())
             .filter(|v| !v.is_empty());
@@ -109,6 +118,10 @@ impl ServerConfig {
                 .to_lowercase(),
             alert_telegram_chat_id: env_var("ALERT_TELEGRAM_CHAT_ID"),
             alert_cooldown_sec: parse_u64("ALERT_COOLDOWN_SEC", 300, 10, 86_400),
+            docker_api_url: env_var("DOCKER_API_URL").unwrap_or_default(),
+            docker_network: env_var("DOCKER_NETWORK").unwrap_or_default(),
+            converters_dir,
+            converter_auto_update_check_sec: parse_u64("CONVERTER_AUTO_UPDATE_CHECK_SEC", 60, 10, 3600),
             default_settings: RuntimeSettings {
                 rate_limit_enabled: parse_bool("RATE_LIMIT_ENABLED", true),
                 rate_limit_max: parse_u64("RATE_LIMIT_MAX", 60, 1, 100_000) as u32,

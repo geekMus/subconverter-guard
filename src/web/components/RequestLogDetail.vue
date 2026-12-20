@@ -24,6 +24,7 @@ function outcomeLabel(outcome: string): string {
     timeout: "超时",
     connect_error: "连接失败",
     body_error: "返回内容读取失败",
+    adapter_error: "适配器错误",
   };
   return map[outcome] ?? outcome;
 }
@@ -120,6 +121,21 @@ async function copyText(text: string) {
             </span>
           </div>
         </div>
+      </section>
+
+      <!-- Route decision -->
+      <section v-if="log.routeRule || log.routeReason" class="space-y-2.5">
+        <p class="st-rule-title">路由决策解释</p>
+        <dl class="space-y-2.5 rounded-card border border-line bg-soft p-4">
+          <div v-if="log.routeRule" class="flex items-start justify-between gap-4">
+            <dt class="shrink-0 text-ink-3">命中能力路由规则</dt>
+            <dd class="text-right font-medium text-ink">{{ log.routeRule }}</dd>
+          </div>
+          <div v-if="log.routeReason" class="flex items-start justify-between gap-4">
+            <dt class="shrink-0 text-ink-3">选择 / 过滤原因</dt>
+            <dd class="mono min-w-0 text-right break-all text-ink-2">{{ log.routeReason }}</dd>
+          </div>
+        </dl>
       </section>
 
       <!-- Matched rule -->
