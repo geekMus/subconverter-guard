@@ -14,6 +14,7 @@ import {
 } from "lucide-vue-next";
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 import { api } from "../api";
+import { copyToClipboard } from "../clipboard";
 import {
   ACTION_META,
   BLACKLIST_TYPE_META,
@@ -274,7 +275,7 @@ watch(
 
 async function copyText(text: string) {
   try {
-    await navigator.clipboard.writeText(text);
+    await copyToClipboard(text);
     emit("notify", "已复制到剪贴板", "ok");
   } catch {
     emit("notify", "复制失败，请手动选中复制", "err");

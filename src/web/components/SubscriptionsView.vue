@@ -3,6 +3,7 @@ import type { BlacklistType, SubscriptionInsight } from "@shared/types";
 import { Copy, Gauge, RefreshCw, Search, ShieldBan } from "lucide-vue-next";
 import { computed, onMounted, ref, watch } from "vue";
 import { api } from "../api";
+import { copyToClipboard } from "../clipboard";
 import { formatBytes, formatTime } from "../format";
 import EmptyState from "./ui/EmptyState.vue";
 import UiSelect from "./ui/UiSelect.vue";
@@ -114,7 +115,7 @@ function toggleUrls(subId: string) {
 
 async function copyText(text: string) {
   try {
-    await navigator.clipboard.writeText(text);
+    await copyToClipboard(text);
     emit("notify", "已复制到剪贴板", "ok");
   } catch {
     emit("notify", "复制失败，请手动选中复制", "err");
