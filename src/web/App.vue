@@ -16,7 +16,7 @@ import {
   Wrench,
   X,
 } from "lucide-vue-next";
-import { computed, onBeforeUnmount, onMounted, reactive, ref, shallowRef } from "vue";
+import { computed, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from "vue";
 import { api } from "./api";
 import { formatVersionLabel } from "./project";
 import BackendsView from "./components/BackendsView.vue";
@@ -65,6 +65,11 @@ const NAV_GROUPS = computed(() => {
 });
 
 const activeTab = ref<TabKey>("overview");
+const mainRef = ref<HTMLElement | null>(null);
+
+watch(activeTab, () => {
+  mainRef.value?.scrollTo({ top: 0 });
+});
 const checkingAuth = ref(true);
 const authenticated = ref(false);
 const authRequired = ref(false);
@@ -391,6 +396,7 @@ onBeforeUnmount(() => {
           <Menu v-if="!drawerOpen" class="h-4 w-4" />
           <X v-else class="h-4 w-4" />
         </button>
+        <span class="st-topbar-group">{{ currentNav.group }}</span>
         <h1 class="st-topbar-title">{{ currentNav.title }}</h1>
         <div class="st-topbar-actions">
           <button
@@ -416,7 +422,7 @@ onBeforeUnmount(() => {
         </div>
       </header>
 
-      <main class="st-main">
+      <main ref="mainRef" class="st-main">
         <Transition name="st-view" mode="out-in">
           <OverviewView
             v-if="activeTab === 'overview'"

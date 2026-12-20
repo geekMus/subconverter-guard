@@ -199,6 +199,13 @@ onMounted(() => {
     </div>
 
     <template v-else>
+      <nav class="st-anchor-nav" aria-label="设置分组">
+        <a class="st-anchor-link" href="#settings-security">访问防护</a>
+        <a class="st-anchor-link" href="#settings-version">/version 标识</a>
+        <a class="st-anchor-link" href="#settings-geo">IP 归属地</a>
+        <a class="st-anchor-link" href="#settings-snapshot">订阅节点快照</a>
+        <a class="st-anchor-link" href="#settings-data">日志保留</a>
+      </nav>
       <form id="settings-form" class="st-settings-grid" @submit.prevent="save">
         <section id="settings-security" class="st-card st-settings-section lg:col-span-2">
           <header class="st-settings-section-head">

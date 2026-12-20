@@ -468,19 +468,23 @@ onMounted(() => {
     </section>
 
     <div class="st-card st-toolbar-card">
-      <div class="flex flex-wrap items-center gap-2">
-        <div class="relative min-w-[200px] flex-1">
-          <Search
-            class="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-ink-3"
-          />
-          <input
-            v-model="query"
-            type="text"
-            placeholder="搜索订阅 ID、订阅地址或域名"
-            class="field pl-9"
-          />
-        </div>
-        <div class="w-[134px] shrink-0">
+      <div class="flex flex-wrap items-end gap-2">
+        <label class="st-filter-field min-w-[200px] flex-1">
+          <span class="st-filter-label">搜索订阅</span>
+          <div class="relative">
+            <Search
+              class="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-ink-3"
+            />
+            <input
+              v-model="query"
+              type="text"
+              placeholder="订阅 ID、订阅地址或域名"
+              class="field pl-9"
+            />
+          </div>
+        </label>
+        <div class="st-filter-field w-[142px] shrink-0">
+          <span class="st-filter-label">时间范围</span>
           <UiSelect v-model="hoursValue" :options="HOURS_OPTIONS" aria-label="时间范围" />
         </div>
         <UiButton :disabled="loading" @click="load" variant="quiet" size="sm" class="shrink-0">
@@ -867,7 +871,7 @@ onMounted(() => {
               >
                 未能从该快照解析出节点列表{{ activeSnapshotSummary?.parserError ? "：" + activeSnapshotSummary.parserError : "" }}；仍可下载原始响应查看完整内容。
               </div>
-              <div v-else class="max-h-72 overflow-auto rounded-card border border-line">
+              <div v-else class="st-table-scroll max-h-72 rounded-card border border-line">
                 <table class="st-table w-full">
                   <thead>
                     <tr>
@@ -921,7 +925,7 @@ onMounted(() => {
           <p v-if="detailLogsLoading && detailLogs.length === 0" class="text-ink-3">正在加载最近请求...</p>
           <p v-else-if="detailLogsError" class="text-danger">加载最近请求失败：{{ detailLogsError }}</p>
           <p v-else-if="detailLogs.length === 0" class="text-ink-3">暂无更多历史请求</p>
-          <div v-else class="max-h-56 overflow-y-auto rounded-card border border-line">
+          <div v-else class="st-table-scroll max-h-56 rounded-card border border-line">
             <table class="st-table w-full">
               <thead>
                 <tr>

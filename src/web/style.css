@@ -10,20 +10,21 @@
 :root {
   color-scheme: light;
 
-  --st-canvas: #f1f3f8;
+  --st-canvas: #edf0f5;
+  --st-chrome: #ffffff;
   --st-bg: #ffffff;
-  --st-bg-soft: #f5f7fb;
-  --st-bg-sink: #ecf0f6;
-  --st-skeleton: #e2e8f0;
-  --st-overlay: rgba(15, 23, 42, 0.46);
+  --st-bg-soft: #f4f7fb;
+  --st-bg-sink: #e7ecf4;
+  --st-skeleton: #dfe6f1;
+  --st-overlay: rgba(15, 23, 42, 0.5);
 
   --st-ink: #0b1220;
-  --st-ink-2: #445166;
-  --st-ink-3: #7b899d;
+  --st-ink-2: #3d4b60;
+  --st-ink-3: #6a798d;
   --st-ink-inv: #ffffff;
 
-  --st-line: #dfe5ef;
-  --st-line-2: #c6d0de;
+  --st-line: #d8e0ec;
+  --st-line-2: #b8c4d5;
 
   --st-brand: #2563eb;
   --st-brand-ink: #ffffff;
@@ -84,20 +85,21 @@
   color-scheme: dark;
 
   /* 中性黑与中性灰：避免暗色背景偏蓝或高饱和刺眼 */
-  --st-canvas: #0a0a0a;
-  --st-bg: #121212;
-  --st-bg-soft: #1a1a1a;
-  --st-bg-sink: #0e0e0e;
-  --st-skeleton: #262626;
-  --st-overlay: rgba(0, 0, 0, 0.72);
+  --st-canvas: #080808;
+  --st-chrome: #0f0f0f;
+  --st-bg: #151515;
+  --st-bg-soft: #1d1d1d;
+  --st-bg-sink: #0c0c0c;
+  --st-skeleton: #2a2a2a;
+  --st-overlay: rgba(0, 0, 0, 0.74);
 
-  --st-ink: #f2f2f2;
-  --st-ink-2: #b0b0b0;
-  --st-ink-3: #808080;
+  --st-ink: #f3f3f3;
+  --st-ink-2: #b9b9b9;
+  --st-ink-3: #8b8b8b;
   --st-ink-inv: #0a0a0a;
 
-  --st-line: #272727;
-  --st-line-2: #3b3b3b;
+  --st-line: #2a2a2a;
+  --st-line-2: #404040;
 
   --st-brand: #3f70ca;
   --st-brand-ink: #ffffff;
@@ -2432,6 +2434,408 @@
     }
     .st-topbar-status-text {
       display: inline;
+    }
+  }
+}
+
+@layer components {
+  /* ---------------- 版式与可读性优化 ---------------- */
+  .st-sidebar,
+  .st-topbar {
+    background: var(--st-chrome);
+  }
+  .st-sidebar {
+    width: 232px;
+  }
+  .st-sidebar-head {
+    height: 56px;
+    padding: 0 16px;
+  }
+  .st-topbar {
+    height: 56px;
+    padding: 0 20px;
+    gap: 10px;
+  }
+  .st-topbar-group {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    height: 22px;
+    padding: 0 8px;
+    border: 1px solid var(--st-line);
+    border-radius: 999px;
+    background: var(--st-bg-soft);
+    color: var(--st-ink-3);
+    font-size: 10.5px;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+    white-space: nowrap;
+  }
+  .st-topbar-title {
+    font-size: 16px;
+    font-weight: 650;
+    letter-spacing: -0.02em;
+  }
+
+  /* 侧栏导航：更强分组与当前页定位 */
+  .st-sidebar-nav {
+    gap: 2px;
+    padding: 12px 10px 16px;
+  }
+  .st-nav-caption {
+    padding: 16px 10px 5px;
+    font-size: 10.5px;
+    font-weight: 650;
+    letter-spacing: 0.08em;
+  }
+  .st-nav-caption:not(:first-child) {
+    margin-top: 8px;
+    border-top: 1px solid var(--st-line);
+  }
+  .st-nav-item {
+    height: 36px;
+    gap: 9px;
+    padding: 0 10px;
+    border-radius: 8px;
+    font-size: 13px;
+  }
+  .st-nav-item:hover {
+    background: color-mix(in srgb, var(--st-ink) 5%, transparent);
+  }
+  .st-nav-item--active,
+  .st-nav-item--active:hover {
+    background: var(--st-brand-soft);
+    box-shadow: inset 0 0 0 1px var(--st-brand-line);
+    color: var(--st-brand-text);
+    font-weight: 600;
+  }
+  .st-nav-item--active .st-nav-ico {
+    color: var(--st-brand);
+  }
+  .st-nav-item--active::before {
+    top: 9px;
+    bottom: 9px;
+    left: -10px;
+    width: 3px;
+  }
+  .dark .st-nav-item:hover {
+    background: #1f1f1f;
+  }
+  .dark .st-nav-item--active,
+  .dark .st-nav-item--active:hover {
+    background: #242424;
+    box-shadow: inset 0 0 0 1px #3c3c3c;
+    color: var(--st-ink);
+  }
+  .dark .st-nav-item--active .st-nav-ico {
+    color: var(--st-brand-text);
+  }
+  .st-nav-ico {
+    width: 17px;
+    height: 17px;
+  }
+
+  /* 固定外壳：内容区独立滚动，列表页仅表格区域滚动 */
+  .st-console,
+  .st-workspace {
+    height: 100dvh;
+    min-height: 0;
+    overflow: hidden;
+  }
+  .st-main {
+    flex: 1 1 auto;
+    min-height: 0;
+    padding: 20px;
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+  .st-page {
+    gap: 14px;
+  }
+  .st-page--fill {
+    flex: 1 1 0;
+    min-height: 0;
+  }
+  .st-page--fill:not(.st-overview) {
+    max-height: none;
+    overflow: hidden;
+  }
+  .st-page--fill:not(.st-overview) > :not(.st-table-card):not(.st-convert-embed-card) {
+    flex: none;
+  }
+  .st-table-card {
+    flex: 1 1 0;
+    min-height: 0;
+    overflow: hidden;
+  }
+  .st-table-card > :not(.st-table-scroll) {
+    flex: none;
+  }
+  .st-table-scroll {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow: auto;
+    overscroll-behavior: contain;
+    background: var(--st-bg);
+  }
+
+  /* 卡片、分组与标题层级 */
+  .st-card {
+    border-color: var(--st-line);
+    border-radius: 12px;
+    background: var(--st-bg);
+    box-shadow: var(--st-shadow-1);
+  }
+  .st-card-head {
+    padding: 12px 16px;
+    background: color-mix(in srgb, var(--st-bg-soft) 72%, var(--st-bg));
+  }
+  .st-card-title {
+    font-size: 14px;
+    font-weight: 650;
+  }
+  .st-card-meta {
+    color: var(--st-ink-3);
+    font-size: 11.5px;
+  }
+  .st-toolbar-card {
+    padding: 12px 14px;
+  }
+  .st-settings-section-head {
+    padding: 12px 16px;
+    background: color-mix(in srgb, var(--st-bg-soft) 72%, var(--st-bg));
+  }
+  .st-settings-section-head h3 {
+    font-size: 13.5px;
+    font-weight: 650;
+  }
+  .st-settings-section-body {
+    padding: 16px;
+  }
+  .st-settings-block-title {
+    font-size: 13px;
+    font-weight: 600;
+  }
+  .st-settings-block-desc {
+    color: var(--st-ink-3);
+    font-size: 11.5px;
+  }
+  .st-label {
+    color: var(--st-ink-2);
+    font-weight: 550;
+  }
+  .st-hint {
+    color: var(--st-ink-3);
+    font-size: 11.5px;
+    line-height: 1.5;
+  }
+
+  /* 页内锚点导航 */
+  .st-anchor-nav {
+    position: sticky;
+    top: 8px;
+    z-index: 7;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    padding: 8px 10px;
+    border: 1px solid var(--st-line);
+    border-radius: 11px;
+    background: color-mix(in srgb, var(--st-bg) 94%, transparent);
+    box-shadow: var(--st-shadow-1);
+    backdrop-filter: blur(10px);
+  }
+  .st-anchor-link {
+    display: inline-flex;
+    align-items: center;
+    height: 28px;
+    padding: 0 11px;
+    border: 1px solid transparent;
+    border-radius: 7px;
+    color: var(--st-ink-2);
+    font-size: 12px;
+    font-weight: 550;
+    text-decoration: none;
+    white-space: nowrap;
+    transition:
+      background-color var(--st-t-fast) var(--st-ease),
+      border-color var(--st-t-fast) var(--st-ease),
+      color var(--st-t-fast) var(--st-ease);
+  }
+  .st-anchor-link:hover {
+    border-color: var(--st-line);
+    background: var(--st-bg-soft);
+    color: var(--st-ink);
+  }
+  .st-settings-page .st-settings-section[id],
+  .st-settings-section[id^="system-"] {
+    scroll-margin-top: 64px;
+  }
+
+  /* 筛选区标签与操作分组 */
+  .st-filter-field {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+  }
+  .st-filter-label {
+    color: var(--st-ink-2);
+    font-size: 10.5px;
+    font-weight: 600;
+    letter-spacing: 0.01em;
+    line-height: 1.2;
+  }
+  .st-toolbar-actions {
+    padding-left: 12px;
+    border-left: 1px solid var(--st-line);
+  }
+
+  /* 输入控件：浅色白底，暗色下沉一阶 */
+  .field,
+  .st-select-trigger {
+    border-color: var(--st-line-2);
+    background: var(--st-bg);
+  }
+  .dark .field,
+  .dark .st-select-trigger {
+    border-color: var(--st-line-2);
+    background: #0f0f0f;
+  }
+  .dark .field:focus,
+  .dark .st-select-trigger:focus-visible {
+    background: #111111;
+  }
+  .field::placeholder {
+    color: var(--st-ink-3);
+  }
+
+  /* 指标与统计条 */
+  .st-stats-grid .st-stat-cell {
+    padding: 12px 16px;
+  }
+  .st-stat-label {
+    color: var(--st-ink-2);
+    font-size: 11.5px;
+    font-weight: 550;
+  }
+  .st-stats-grid .st-stat-label::before {
+    width: 6px;
+    height: 6px;
+    box-shadow: none;
+  }
+  .st-stat-value {
+    margin-top: 4px;
+    font-size: 21px;
+  }
+  .st-stat-meta {
+    color: var(--st-ink-3);
+    font-size: 11px;
+  }
+  .st-metric-card {
+    padding: 14px 16px;
+  }
+  .st-metric-label {
+    color: var(--st-ink-2);
+  }
+  .st-metric-value {
+    font-size: 26px;
+  }
+  .st-metric-meta {
+    color: var(--st-ink-3);
+  }
+
+  /* 表格：表头固定，仅内容区滚动 */
+  .st-table {
+    border-collapse: separate;
+    border-spacing: 0;
+    font-size: 12px;
+  }
+  .st-table thead th {
+    padding: 9px 12px;
+    border-bottom: 1px solid var(--st-line-2);
+    background: color-mix(in srgb, var(--st-bg-soft) 72%, var(--st-line));
+    color: var(--st-ink-2);
+    font-size: 11px;
+    font-weight: 650;
+    letter-spacing: 0.02em;
+  }
+  .st-table tbody td {
+    padding: 9px 12px;
+    border-bottom: 1px solid var(--st-line);
+  }
+  .st-table-scroll thead th {
+    position: sticky;
+    top: 0;
+    z-index: 4;
+    background: color-mix(in srgb, var(--st-bg-soft) 72%, var(--st-line));
+    box-shadow: 0 1px 0 var(--st-line-2);
+  }
+  .st-table__row:hover {
+    background: color-mix(in srgb, var(--st-brand) 5%, var(--st-bg-soft));
+  }
+  .dark .st-table__row:hover {
+    background: #1f1f1f;
+  }
+  .st-log-meta {
+    padding: 9px 12px;
+    border-color: var(--st-line);
+    background: var(--st-bg-soft);
+  }
+
+  .st-save-bar {
+    top: 8px;
+    z-index: 8;
+  }
+
+  /* 弹窗内滚动表格 */
+  .st-dialog .st-table-scroll {
+    border: 1px solid var(--st-line);
+    border-radius: 9px;
+    background: var(--st-bg);
+  }
+  .st-dialog .st-table-scroll thead th {
+    background: color-mix(in srgb, var(--st-bg-soft) 72%, var(--st-line));
+  }
+  .st-dialog-body {
+    padding: 16px;
+  }
+
+  @media (max-width: 1023px) {
+    .st-main {
+      padding: 14px;
+    }
+    .st-topbar {
+      padding: 0 14px;
+    }
+  }
+  @media (max-width: 639px) {
+    .st-topbar-group {
+      display: none;
+    }
+    .st-toolbar-actions {
+      width: 100%;
+      padding-top: 10px;
+      padding-left: 0;
+      border-top: 1px solid var(--st-line);
+      border-left: 0;
+    }
+  }
+  @media (max-width: 767px), (max-height: 560px) {
+    .st-main {
+      overflow-y: auto;
+    }
+    .st-page--fill:not(.st-overview) {
+      flex: none;
+      overflow: visible;
+    }
+    .st-table-card {
+      flex: none;
+    }
+    .st-table-scroll {
+      max-height: 62vh;
     }
   }
 }
