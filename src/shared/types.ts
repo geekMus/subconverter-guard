@@ -262,6 +262,7 @@ export interface AuditLogRecord {
 
 export interface SubscriptionInsight {
   subId: string;
+  subUrls: string[];
   requests: number;
   firstSeen: number;
   lastSeen: number;

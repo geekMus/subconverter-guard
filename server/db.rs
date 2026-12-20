@@ -1316,12 +1316,13 @@ impl GuardDatabase {
             total: Option<u64>,
             expire: Option<u64>,
             domains: Vec<String>,
+            urls: Vec<String>,
             seen_userinfo: bool,
         }
         let conn = self.conn.lock().expect("db mutex poisoned");
         let cutoff = now_ms() - hours.clamp(1, 24 * 365) * 3_600_000;
         let mut stmt = conn.prepare(
-            "SELECT ts, sub_ids_json, sub_domains_json, userinfo_json FROM request_logs
+            "SELECT ts, sub_ids_json, sub_domains_json, userinfo_json, sub_urls_json FROM request_logs
              WHERE ts >= ?1 AND sub_ids_json != '[]'
                AND response_kind = 'subscription'
              ORDER BY ts DESC",
@@ -1332,12 +1333,14 @@ impl GuardDatabase {
                 r.get::<_, String>(1)?,
                 r.get::<_, String>(2)?,
                 r.get::<_, Option<String>>(3)?,
+                r.get::<_, String>(4)?,
             ))
         })?;
         let mut map: HashMap<String, Acc> = HashMap::new();
         for row in rows {
-            let (ts, ids_raw, domains_raw, userinfo_raw) = row?;
+            let (ts, ids_raw, domains_raw, userinfo_raw, urls_raw) = row?;
             let domains = parse_string_vec(domains_raw);
+            let urls = parse_string_vec(urls_raw);
             let userinfo = parse_userinfo(userinfo_raw);
             for id in parse_string_vec(ids_raw) {
                 if id.trim().is_empty() {
@@ -1352,6 +1355,7 @@ impl GuardDatabase {
                     total: None,
                     expire: None,
                     domains: Vec::new(),
+                    urls: Vec::new(),
                     seen_userinfo: false,
                 });
                 entry.requests += 1;
@@ -1360,6 +1364,11 @@ impl GuardDatabase {
                 for d in &domains {
                     if entry.domains.len() < 5 && !entry.domains.contains(d) {
                         entry.domains.push(d.clone());
+                    }
+                }
+                for u in &urls {
+                    if entry.urls.len() < 20 && !entry.urls.contains(u) {
+                        entry.urls.push(u.clone());
                     }
                 }
                 if !entry.seen_userinfo
@@ -1377,6 +1386,7 @@ impl GuardDatabase {
             .into_iter()
             .map(|(sub_id, a)| SubscriptionInsight {
                 sub_id,
+                sub_urls: a.urls,
                 requests: a.requests,
                 first_seen: a.first_seen,
                 last_seen: a.last_seen,
@@ -1501,6 +1511,7 @@ mod tests {
         let now = now_ms();
         let mut confirmed = sample_log(now - 3000);
         confirmed.sub_ids = vec!["sub-a".into()];
+        confirmed.sub_urls = vec!["https://a.example.com/api/v1/subscribe?token=token_a".into()];
         confirmed.response_kind = Some("subscription".into());
         db.insert_log(confirmed).unwrap();
         let mut legacy = sample_log(now - 2000);
@@ -1515,6 +1526,10 @@ mod tests {
         let insights = db.list_subscriptions(24, 10).unwrap();
         assert_eq!(insights.len(), 1);
         assert_eq!(insights[0].sub_id, "sub-a");
+        assert_eq!(
+            insights[0].sub_urls,
+            vec!["https://a.example.com/api/v1/subscribe?token=token_a"]
+        );
         // 只有后端确认的订阅响应计入；无响应类型与明确非订阅响应均不计入
         assert_eq!(insights[0].requests, 1);
     }

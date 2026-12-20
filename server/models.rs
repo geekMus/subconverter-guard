@@ -526,6 +526,7 @@ pub struct AuditLogRecord {
 #[serde(rename_all = "camelCase")]
 pub struct SubscriptionInsight {
     pub sub_id: String,
+    pub sub_urls: Vec<String>,
     pub requests: i64,
     pub first_seen: i64,
     pub last_seen: i64,

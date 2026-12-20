@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { BlacklistType, SubscriptionInsight } from "@shared/types";
-import { Gauge, RefreshCw, Search, ShieldBan } from "lucide-vue-next";
+import { Copy, Gauge, RefreshCw, Search, ShieldBan } from "lucide-vue-next";
 import { computed, onMounted, ref, watch } from "vue";
 import { api } from "../api";
 import { formatBytes, formatTime } from "../format";
@@ -43,7 +43,9 @@ const filtered = computed(() => {
   if (!q) return items.value;
   return items.value.filter(
     (item) =>
-      item.subId.toLowerCase().includes(q) || item.domains.some((d) => d.toLowerCase().includes(q)),
+      item.subId.toLowerCase().includes(q) ||
+      item.domains.some((d) => d.toLowerCase().includes(q)) ||
+      item.subUrls.some((u) => u.toLowerCase().includes(q)),
   );
 });
 
@@ -86,7 +88,7 @@ function expiryMeta(expire: number | null): { label: string; className: string }
 const emptyTitle = computed(() => (query.value.trim() ? "没有匹配的订阅" : "暂无订阅数据"));
 const emptyDesc = computed(() =>
   query.value.trim()
-    ? "换个订阅 ID 或域名关键词试试"
+    ? "换个订阅 ID、订阅地址或域名关键词试试"
     : "只有后端确认是订阅配置的请求才会出现在这里",
 );
 
@@ -96,6 +98,15 @@ function trafficInfo(item: SubscriptionInsight) {
   const used = (item.upload ?? 0) + (item.download ?? 0);
   const percent = Math.max(0, Math.min(100, Math.round((used / (item.total ?? 1)) * 100)));
   return { used, total: item.total ?? 0, percent };
+}
+
+async function copyText(text: string) {
+  try {
+    await navigator.clipboard.writeText(text);
+    emit("notify", "已复制到剪贴板", "ok");
+  } catch {
+    emit("notify", "复制失败，请手动选中复制", "err");
+  }
 }
 
 let loadSeq = 0;
@@ -169,7 +180,7 @@ onMounted(() => {
           <input
             v-model="query"
             type="text"
-            placeholder="搜索订阅 ID 或订阅域名"
+            placeholder="搜索订阅 ID、订阅地址或域名"
             class="field pl-9"
           />
         </div>
@@ -189,6 +200,7 @@ onMounted(() => {
           <thead>
             <tr>
               <th>订阅 ID / 域名</th>
+              <th>订阅地址</th>
               <th class="hidden md:table-cell">请求</th>
               <th>流量使用</th>
               <th>到期时间</th>
@@ -200,6 +212,7 @@ onMounted(() => {
             <template v-if="loading && items.length === 0">
               <tr v-for="r in 5" :key="r">
                 <td class="!py-3.5"><div class="st-skeleton h-3.5 w-40" /></td>
+                <td class="!py-3.5"><div class="st-skeleton h-3.5 w-48" /></td>
                 <td class="hidden !py-3.5 md:table-cell"><div class="st-skeleton h-3.5 w-12" /></td>
                 <td class="!py-3.5"><div class="st-skeleton h-3.5 w-32" /></td>
                 <td class="!py-3.5"><div class="st-skeleton h-3.5 w-20" /></td>
@@ -214,15 +227,26 @@ onMounted(() => {
                   <div class="mono min-w-0 max-w-[96px] truncate font-medium text-ink sm:max-w-[260px]" :title="item.subId">
                     {{ item.subId }}
                   </div>
-                  <button
-                    type="button"
-                    class="st-icon-btn st-icon-btn--danger h-8 w-8 shrink-0 sm:hidden"
-                    title="拉黑该订阅 ID"
-                    aria-label="拉黑该订阅 ID"
-                    @click="emit('quickBan', { type: 'sub_id', pattern: item.subId, reason: '来自订阅统计' })"
-                  >
-                    <ShieldBan class="h-3.5 w-3.5" />
-                  </button>
+                  <div class="flex shrink-0 items-center gap-0.5">
+                    <button
+                      type="button"
+                      class="st-icon-btn h-8 w-8"
+                      title="复制订阅 ID"
+                      aria-label="复制订阅 ID"
+                      @click="copyText(item.subId)"
+                    >
+                      <Copy class="h-3.5 w-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      class="st-icon-btn st-icon-btn--danger h-8 w-8 sm:hidden"
+                      title="拉黑该订阅 ID"
+                      aria-label="拉黑该订阅 ID"
+                      @click="emit('quickBan', { type: 'sub_id', pattern: item.subId, reason: '来自订阅统计' })"
+                    >
+                      <ShieldBan class="h-3.5 w-3.5" />
+                    </button>
+                  </div>
                 </div>
                 <div v-if="item.domains.length > 0" class="mt-1 flex flex-wrap gap-1">
                   <span
@@ -233,6 +257,31 @@ onMounted(() => {
                     {{ d }}
                   </span>
                 </div>
+              </td>
+              <td class="min-w-[240px] max-w-[420px] align-top">
+                <div v-if="item.subUrls.length > 0" class="space-y-2">
+                  <div
+                    v-for="u in item.subUrls"
+                    :key="u"
+                    class="rounded-field border border-line bg-soft p-2.5"
+                  >
+                    <div class="mono break-all text-[11px] leading-relaxed text-ink">{{ u }}</div>
+                    <div class="mt-1.5 flex flex-wrap items-center gap-1">
+                      <UiButton @click="copyText(u)" variant="ghost" size="sm" class="h-7 px-2 text-[0.72rem]">
+                        <Copy class="h-3 w-3" /> 复制地址
+                      </UiButton>
+                      <UiButton
+                        @click="emit('quickBan', { type: 'url', pattern: u, reason: '来自订阅统计' })"
+                        variant="ghost"
+                        size="sm"
+                        class="h-7 px-2 text-[0.72rem] hover:text-danger"
+                      >
+                        <ShieldBan class="h-3 w-3" /> 拉黑地址
+                      </UiButton>
+                    </div>
+                  </div>
+                </div>
+                <span v-else class="text-ink-3">—</span>
               </td>
               <td class="mono hidden whitespace-nowrap text-ink md:table-cell">
                 {{ item.requests }}
@@ -283,7 +332,7 @@ onMounted(() => {
             </tr>
 
             <tr v-if="!loading && filtered.length === 0">
-              <td colspan="6" class="!p-0">
+              <td colspan="7" class="!p-0">
                 <EmptyState :icon="Gauge" :title="emptyTitle" :description="emptyDesc" />
               </td>
             </tr>
