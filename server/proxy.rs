@@ -57,6 +57,19 @@ fn is_hop_by_hop(name: &str) -> bool {
     )
 }
 
+fn upstream_user_agent(headers: &HeaderMap) -> Option<HeaderValue> {
+    let value = headers.get("user-agent")?;
+    let is_browser = value
+        .to_str()
+        .map(|ua| ua.trim_start().to_ascii_lowercase().starts_with("mozilla/"))
+        .unwrap_or(false);
+    if is_browser {
+        Some(HeaderValue::from_static("Clash/1.0"))
+    } else {
+        Some(value.clone())
+    }
+}
+
 fn collect_response_headers(headers: &HeaderMap) -> Vec<(String, String)> {
     let mut out = Vec::new();
     for (name, value) in headers.iter() {
@@ -352,11 +365,15 @@ async fn dispatch_upstream(
                         | "x-forwarded-for"
                         | "x-real-ip"
                         | "forwarded"
+                        | "user-agent"
                 )
             {
                 continue;
             }
             req_builder = req_builder.header(name, value);
+        }
+        if let Some(user_agent) = upstream_user_agent(headers) {
+            req_builder = req_builder.header("user-agent", user_agent);
         }
         req_builder = req_builder
             .header("x-forwarded-for", client_ip)
@@ -990,8 +1007,9 @@ pub async fn execute_backend_action(
 
 #[cfg(test)]
 mod tests {
-    use super::{build_upstream_url, confirmed_subscription_fields};
+    use super::{build_upstream_url, confirmed_subscription_fields, upstream_user_agent};
     use crate::models::SubscriptionUserInfo;
+    use axum::http::{HeaderMap, HeaderValue};
     use crate::parser::parse_subscription_request;
 
     #[test]
@@ -1049,6 +1067,30 @@ mod tests {
             build_upstream_url("http://up.example", "/sub", "target=clash&token=client", ""),
             "http://up.example/sub?target=clash&token=client"
         );
+    }
+
+    #[test]
+    fn browser_user_agent_is_normalized_for_upstream_requests() {
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            "user-agent",
+            HeaderValue::from_static(
+                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/159 Safari/537.36 Edg/159",
+            ),
+        );
+        assert_eq!(
+            upstream_user_agent(&headers).unwrap().to_str().unwrap(),
+            "Clash/1.0"
+        );
+
+        headers.insert("user-agent", HeaderValue::from_static("FlClash/0.8.80"));
+        assert_eq!(
+            upstream_user_agent(&headers).unwrap().to_str().unwrap(),
+            "FlClash/0.8.80"
+        );
+
+        headers.remove("user-agent");
+        assert!(upstream_user_agent(&headers).is_none());
     }
 }
 
