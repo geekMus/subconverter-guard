@@ -22,7 +22,7 @@ use crate::auth::{
 };
 use crate::db::{LogQueryFilter, now_ms};
 use crate::guard::validate_blacklist_pattern;
-use crate::ip::resolve_client_ip;
+use crate::ip::{parse_trusted_proxies, resolve_client_ip};
 use crate::models::{
     AuthState, BackendAction, BackendRecord, BackendUpsert, BlacklistInput, BlacklistPatch,
     ConvertTestBody, RequestLogRecord, RoutingSettings, RuntimeSettings,
@@ -32,6 +32,14 @@ use crate::upstream::{Backend, encrypt_token, execute_backend_action_for, probe_
 
 fn err_response(status: StatusCode, msg: &str) -> Response {
     (status, Json(json!({ "error": msg }))).into_response()
+}
+
+fn normalize_trusted_proxies(raw: &str, trust_proxy: bool) -> Result<String, String> {
+    let list = parse_trusted_proxies(raw)?;
+    if trust_proxy && list.is_empty() {
+        return Err("开启信任反向代理时至少需要填写一个可信代理 IP 或网段".into());
+    }
+    Ok(list.join(","))
 }
 
 fn sanitize_version_provider(raw: &str) -> String {
@@ -69,7 +77,7 @@ fn cookie_token(headers: &HeaderMap) -> Option<String> {
 /// Mark the session cookie Secure when the admin console is reached through a
 /// trusted HTTPS reverse proxy (X-Forwarded-Proto: https).
 fn secure_cookie_suffix(headers: &HeaderMap, state: &AppState) -> &'static str {
-    let https = state.config.trust_proxy
+    let https = state.get_settings().trust_proxy
         && headers
             .get("x-forwarded-proto")
             .and_then(|v| v.to_str().ok())
@@ -252,11 +260,13 @@ pub async fn login(
     headers: HeaderMap,
     Json(body): Json<LoginBody>,
 ) -> Response {
+    let settings = state.get_settings();
+    let trusted_proxies = parse_trusted_proxies(&settings.trusted_proxies).unwrap_or_default();
     let ip = resolve_client_ip(
         &headers,
         Some(addr.ip()),
-        state.config.trust_proxy,
-        &state.config.trusted_proxies,
+        settings.trust_proxy,
+        &trusted_proxies,
     );
     if let Some(retry_after) = state.sessions.login_retry_after_secs(&ip) {
         audit(&state, Some(&headers), &ip, "login.blocked", "", "too many failures");
@@ -815,6 +825,10 @@ pub async fn save_settings(
     body.sub_id_rate_limit_max = body.sub_id_rate_limit_max.clamp(1, 100_000);
     body.sub_id_rate_limit_window_sec = body.sub_id_rate_limit_window_sec.clamp(1, 3600);
     body.version_provider = sanitize_version_provider(&body.version_provider);
+    match normalize_trusted_proxies(&body.trusted_proxies, body.trust_proxy) {
+        Ok(normalized) => body.trusted_proxies = normalized,
+        Err(msg) => return err_response(StatusCode::BAD_REQUEST, &msg),
+    }
 
     if let Err(e) = state.db.save_settings(&body) {
         return err_response(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string());
@@ -827,8 +841,11 @@ pub async fn save_settings(
         "settings.update",
         "guard settings",
         &format!(
-            "rateLimit={} autoBan={} subIdRateLimit={}",
-            body.rate_limit_enabled, body.auto_ban_enabled, body.sub_id_rate_limit_enabled
+            "rateLimit={} autoBan={} subIdRateLimit={} trustProxy={}",
+            body.rate_limit_enabled,
+            body.auto_ban_enabled,
+            body.sub_id_rate_limit_enabled,
+            body.trust_proxy
         ),
     );
     Json(body).into_response()
@@ -1584,6 +1601,10 @@ pub async fn import_config_handler(
                 settings.sub_id_rate_limit_window_sec =
                     settings.sub_id_rate_limit_window_sec.clamp(1, 3600);
                 settings.version_provider = sanitize_version_provider(&settings.version_provider);
+                match normalize_trusted_proxies(&settings.trusted_proxies, settings.trust_proxy) {
+                    Ok(normalized) => settings.trusted_proxies = normalized,
+                    Err(msg) => return err_response(StatusCode::BAD_REQUEST, &msg),
+                }
                 if let Err(e) = state.db.save_settings(&settings) {
                     return err_response(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string());
                 }

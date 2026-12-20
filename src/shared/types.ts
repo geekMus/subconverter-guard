@@ -130,6 +130,8 @@ export interface RuntimeSettings {
   subIdRateLimitEnabled: boolean;
   subIdRateLimitMax: number;
   subIdRateLimitWindowSec: number;
+  trustProxy: boolean;
+  trustedProxies: string;
   versionProvider: string;
 }
 

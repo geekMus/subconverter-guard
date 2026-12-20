@@ -1,7 +1,7 @@
 use std::env;
 use std::path::PathBuf;
 
-use crate::models::RuntimeSettings;
+use crate::models::{DEFAULT_TRUSTED_PROXIES, RuntimeSettings};
 
 #[derive(Debug, Clone)]
 pub struct ServerConfig {
@@ -20,8 +20,6 @@ pub struct ServerConfig {
     pub upstream_token: String,
     pub upstream_timeout_ms: u64,
     pub db_path: String,
-    pub trust_proxy: bool,
-    pub trusted_proxies: Vec<String>,
     pub cleanup_interval_sec: u64,
     pub redirect_root_to_admin: bool,
     /// Optional Vite dev server origin (e.g. http://127.0.0.1:27102).
@@ -75,17 +73,6 @@ fn parse_i64(key: &str, fallback: i64, min: i64, max: i64) -> i64 {
         .unwrap_or(fallback)
 }
 
-fn parse_list(key: &str, fallback: &[&str]) -> Vec<String> {
-    match env_var(key) {
-        Some(v) => v
-            .split(',')
-            .map(|s| s.trim().to_string())
-            .filter(|s| !s.is_empty())
-            .collect(),
-        None => fallback.iter().map(|s| (*s).to_string()).collect(),
-    }
-}
-
 impl ServerConfig {
     pub fn from_env() -> Self {
         let data_dir = env_var("DATA_DIR").unwrap_or_else(|| "data".to_string());
@@ -112,11 +99,6 @@ impl ServerConfig {
             upstream_token: env_var("UPSTREAM_TOKEN").unwrap_or_default(),
             upstream_timeout_ms: parse_u64("UPSTREAM_TIMEOUT_MS", 25_000, 1_000, 120_000),
             db_path,
-            trust_proxy: parse_bool("TRUST_PROXY", false),
-            trusted_proxies: parse_list(
-                "TRUSTED_PROXIES",
-                &["127.0.0.1", "::1", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"],
-            ),
             cleanup_interval_sec: parse_u64("CLEANUP_INTERVAL_SEC", 3600, 10, 86_400),
             redirect_root_to_admin: parse_bool("REDIRECT_ROOT_TO_ADMIN", true),
             dev_frontend_url,
@@ -139,6 +121,8 @@ impl ServerConfig {
                 sub_id_rate_limit_enabled: parse_bool("SUB_ID_RATE_LIMIT_ENABLED", false),
                 sub_id_rate_limit_max: parse_u64("SUB_ID_RATE_LIMIT_MAX", 120, 1, 100_000) as u32,
                 sub_id_rate_limit_window_sec: parse_u64("SUB_ID_RATE_LIMIT_WINDOW_SEC", 60, 1, 3600),
+                trust_proxy: false,
+                trusted_proxies: DEFAULT_TRUSTED_PROXIES.to_string(),
                 version_provider: env_var("VERSION_PROVIDER").unwrap_or_default(),
             },
         }

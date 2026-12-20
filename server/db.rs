@@ -1075,6 +1075,8 @@ impl GuardDatabase {
                 "subIdRateLimitWindowSec",
                 defaults.sub_id_rate_limit_window_sec,
             ),
+            trust_proxy: parse_field(&map, "trustProxy", defaults.trust_proxy),
+            trusted_proxies: parse_field(&map, "trustedProxies", defaults.trusted_proxies.clone()),
             version_provider: parse_field(&map, "versionProvider", defaults.version_provider.clone()),
         }
     }
@@ -1104,6 +1106,8 @@ impl GuardDatabase {
                 "subIdRateLimitWindowSec",
                 serde_json::to_string(&settings.sub_id_rate_limit_window_sec).unwrap(),
             ),
+            ("trustProxy", serde_json::to_string(&settings.trust_proxy).unwrap()),
+            ("trustedProxies", serde_json::to_string(&settings.trusted_proxies).unwrap()),
             ("versionProvider", serde_json::to_string(&settings.version_provider).unwrap()),
         ];
 
@@ -1457,10 +1461,14 @@ mod tests {
         let mut settings = RuntimeSettings::default();
         settings.version_provider = "my-provider".into();
         settings.rate_limit_max = 42;
+        settings.trust_proxy = true;
+        settings.trusted_proxies = "127.0.0.1,10.0.0.0/8".into();
         db.save_settings(&settings).unwrap();
         let loaded = db.load_settings(&RuntimeSettings::default());
         assert_eq!(loaded.version_provider, "my-provider");
         assert_eq!(loaded.rate_limit_max, 42);
+        assert!(loaded.trust_proxy);
+        assert_eq!(loaded.trusted_proxies, "127.0.0.1,10.0.0.0/8");
     }
 
     #[test]

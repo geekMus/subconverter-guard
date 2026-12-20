@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::net::IpAddr;
 use std::str::FromStr;
 
@@ -47,6 +48,39 @@ pub fn match_cidr(ip_raw: &str, cidr_raw: &str) -> bool {
     net.contains(&ip)
 }
 
+/// Parse a comma/whitespace separated list of trusted proxy IPs and CIDRs.
+pub fn parse_trusted_proxies(raw: &str) -> Result<Vec<String>, String> {
+    if raw.chars().count() > 2048 {
+        return Err("可信代理列表过长（最多 2048 个字符）".into());
+    }
+    let mut out: Vec<String> = Vec::new();
+    let mut seen: HashSet<String> = HashSet::new();
+    for token in raw
+        .split(|c: char| c == ',' || c == '\n' || c == '\r' || c == '\t' || c == ' ')
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        if out.len() >= 64 {
+            return Err("可信代理列表最多 64 项".into());
+        }
+        let normalized = if token.contains('/') {
+            if !is_valid_cidr(token) {
+                return Err(format!("可信代理网段格式不正确：{token}"));
+            }
+            token.to_lowercase()
+        } else {
+            if !is_valid_ip(token) {
+                return Err(format!("可信代理 IP 格式不正确：{token}"));
+            }
+            normalize_ip(token)
+        };
+        if seen.insert(normalized.clone()) {
+            out.push(normalized);
+        }
+    }
+    Ok(out)
+}
+
 pub fn is_ip_in_list(ip_raw: &str, list: &[String]) -> bool {
     let Some(ip) = parse_ip(ip_raw) else {
         return false;
@@ -84,7 +118,7 @@ pub fn resolve_client_ip(
     if !trust_proxy || peer_str == "unknown" {
         return peer_str;
     }
-    if !trusted_proxies.is_empty() && !is_ip_in_list(&peer_str, trusted_proxies) {
+    if trusted_proxies.is_empty() || !is_ip_in_list(&peer_str, trusted_proxies) {
         return peer_str;
     }
 
@@ -139,6 +173,18 @@ mod tests {
     }
 
     #[test]
+    fn parses_trusted_proxy_lists() {
+        let list = parse_trusted_proxies("127.0.0.1, ::1, 10.0.0.0/8,172.16.0.0/12 192.168.0.0/16,127.0.0.1").unwrap();
+        assert_eq!(
+            list,
+            vec!["127.0.0.1", "::1", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"]
+        );
+        assert!(parse_trusted_proxies("not-an-ip").is_err());
+        assert!(parse_trusted_proxies("10.0.0.0/33").is_err());
+        assert!(parse_trusted_proxies("").unwrap().is_empty());
+    }
+
+    #[test]
     fn resolves_client_ip_safely() {
         let mut headers = HeaderMap::new();
         headers.insert(
@@ -158,6 +204,10 @@ mod tests {
         assert_eq!(
             resolve_client_ip(&headers, Some("10.0.0.2".parse().unwrap()), true, &trusted),
             "203.0.113.9"
+        );
+        assert_eq!(
+            resolve_client_ip(&headers, Some("10.0.0.2".parse().unwrap()), true, &[]),
+            "10.0.0.2"
         );
 
         headers.insert("cf-connecting-ip", HeaderValue::from_static("198.51.100.7"));
