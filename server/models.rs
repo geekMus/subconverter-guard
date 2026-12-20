@@ -295,10 +295,54 @@ pub struct StorageCleanupResult {
     pub cleared_request_logs: i64,
     pub cleared_audit_logs: i64,
     pub cleared_ip_geo: i64,
+    pub cleared_snapshots: i64,
     pub purged_cache_entries: i64,
     pub reclaimed_bytes: i64,
     pub vacuumed: bool,
     pub storage: StorageOverview,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SubscriptionSnapshotSummary {
+    pub id: i64,
+    pub sub_key: String,
+    pub sub_id: String,
+    pub sub_ids: Vec<String>,
+    pub sub_domain: String,
+    pub target: String,
+    pub content_type: String,
+    pub status_code: u16,
+    pub backend_name: Option<String>,
+    pub log_id: Option<i64>,
+    pub sha256: String,
+    pub original_bytes: i64,
+    pub stored_bytes: i64,
+    pub encoding: String,
+    pub node_count: i64,
+    pub parse_status: String,
+    pub parser_error: Option<String>,
+    pub parser_format: String,
+    pub created_at: i64,
+    pub last_seen_at: i64,
+    pub seen_count: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SubscriptionNodeRecord {
+    pub name: String,
+    pub protocol: String,
+    pub server: String,
+    pub port: Option<u16>,
+    pub detail: serde_json::Value,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SubscriptionSnapshotDetail {
+    pub snapshot: SubscriptionSnapshotSummary,
+    pub nodes: Vec<SubscriptionNodeRecord>,
 }
 
 pub const DEFAULT_TRUSTED_PROXIES: &str = "127.0.0.1,::1";
@@ -324,6 +368,14 @@ pub struct RuntimeSettings {
     pub geo_mode: String,
     /// 本地 MaxMind MMDB 文件路径（GeoIP2 / GeoLite2 City 等）
     pub geo_local_db_path: String,
+    /// 是否自动保存可识别的订阅响应原文并解析节点
+    pub snapshot_enabled: bool,
+    /// 订阅快照最长保留天数
+    pub snapshot_retention_days: i64,
+    /// 订阅快照最大保留条数
+    pub snapshot_max_count: i64,
+    /// 订阅快照压缩存储总容量上限（MB）
+    pub snapshot_max_total_mb: i64,
 }
 
 impl Default for RuntimeSettings {
@@ -345,6 +397,10 @@ impl Default for RuntimeSettings {
             version_provider: String::new(),
             geo_mode: "online".into(),
             geo_local_db_path: String::new(),
+            snapshot_enabled: true,
+            snapshot_retention_days: 30,
+            snapshot_max_count: 1000,
+            snapshot_max_total_mb: 200,
         }
     }
 }

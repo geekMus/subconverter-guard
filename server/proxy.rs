@@ -200,7 +200,19 @@ fn confirmed_subscription_fields(
     }
 }
 
-fn write_log(state: &AppState, meta: &RequestMeta<'_>, details: LogDetails) {
+fn response_header_value<'a>(headers: &'a [(String, String)], name: &str) -> Option<&'a str> {
+    headers
+        .iter()
+        .find(|(key, _)| key.eq_ignore_ascii_case(name))
+        .map(|(_, value)| value.as_str())
+}
+
+fn write_log(
+    state: &AppState,
+    meta: &RequestMeta<'_>,
+    details: LogDetails,
+    snapshot_source: Option<&CachedResponse>,
+) {
     let latency_ms = meta.start.elapsed().as_millis() as u64;
     state.metrics.observe_latency(latency_ms);
     let failover = details.attempts.len() > 1;
@@ -246,6 +258,23 @@ fn write_log(state: &AppState, meta: &RequestMeta<'_>, details: LogDetails) {
         attempts: details.attempts,
         cache_status: details.cache_status,
     }) {
+        if log.response_kind.as_deref() == Some("subscription")
+            && (200..300).contains(&log.status_code)
+            && let Some(response) = snapshot_source
+        {
+            let content_type = response_header_value(&response.headers, "content-type");
+            crate::snapshots::enqueue_snapshot_capture(
+                state,
+                meta.parsed,
+                Some(log.id),
+                log.status_code,
+                log.backend_id,
+                log.backend_name.as_deref(),
+                content_type,
+                &response.body,
+                meta.ts,
+            );
+        }
         let _ = state.log_tx.send(log);
     }
     let _ = meta.query_raw;
@@ -655,6 +684,7 @@ fn finish_dispatch_response(
             attempts: result.attempts.clone(),
             cache_status: log_cache_status,
         },
+        Some(&result.response),
     );
     if action == RequestAction::Allow {
         state.metrics.allowed_total.fetch_add(1, Ordering::Relaxed);
@@ -720,6 +750,7 @@ fn log_cache_hit(
             attempts: Vec::new(),
             cache_status: Some(cache_status.to_string()),
         },
+        Some(cached),
     );
 }
 
@@ -788,6 +819,7 @@ pub async fn handle_guarded_proxy(
                 attempts: Vec::new(),
                 cache_status: None,
             },
+            None,
         );
         return Response::builder()
             .status(StatusCode::from_u16(decision.status_code).unwrap_or(StatusCode::FORBIDDEN))
@@ -963,6 +995,7 @@ pub async fn handle_guarded_proxy(
                             attempts: flight.attempts.clone(),
                             cache_status: Some(cache_tag.to_string()),
                         },
+                        Some(&flight.response),
                     );
                     if action == RequestAction::Allow {
                         state.metrics.allowed_total.fetch_add(1, Ordering::Relaxed);

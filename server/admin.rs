@@ -22,12 +22,12 @@ use crate::auth::{
     REMEMBER_TTL_MS, REMEMBER_TTL_SECS, SESSION_COOKIE, base32_encode, generate_totp_secret_hex,
     sha256_hex, totp_otpauth_uri, verify_totp_code,
 };
-use crate::db::{ConfigImportBackend, ConfigImportPlan, LogQueryFilter, now_ms};
+use crate::db::{ConfigImportBackend, ConfigImportPlan, LogQueryFilter, SnapshotBodyRecord, now_ms};
 use crate::geo::normalize_geo_settings;
 use crate::guard::validate_blacklist_pattern;
 use crate::ip::{parse_trusted_proxies, resolve_client_ip};
 use crate::models::{
-    AuthState, BackendAction, BackendRecord, BackendUpsert, BlacklistInput, BlacklistPatch,
+    AuthState, BackendAction, BackendUpsert, BlacklistInput, BlacklistPatch,
     ConvertTestBody, RequestLogRecord, RoutingSettings, RuntimeSettings, StorageCleanupResult,
     StorageOverview,
 };
@@ -912,13 +912,14 @@ pub async fn cleanup_storage(
     if body.targets.is_empty() {
         return err_response(StatusCode::BAD_REQUEST, "请至少选择一项要清理的数据");
     }
-    let (mut want_logs, mut want_audit, mut want_geo, mut want_cache) =
-        (false, false, false, false);
+    let (mut want_logs, mut want_audit, mut want_geo, mut want_snapshots, mut want_cache) =
+        (false, false, false, false, false);
     for target in &body.targets {
         match target.as_str() {
             "requestLogs" => want_logs = true,
             "auditLogs" => want_audit = true,
             "ipGeoCache" => want_geo = true,
+            "subscriptionSnapshots" => want_snapshots = true,
             "responseCache" => want_cache = true,
             _ => return err_response(StatusCode::BAD_REQUEST, "不支持清理的数据类型"),
         }
@@ -928,6 +929,7 @@ pub async fn cleanup_storage(
     let mut cleared_request_logs = 0i64;
     let mut cleared_audit_logs = 0i64;
     let mut cleared_ip_geo = 0i64;
+    let mut cleared_snapshots = 0i64;
     let mut purged_cache_entries = 0i64;
 
     if want_logs {
@@ -954,6 +956,14 @@ pub async fn cleanup_storage(
             }
         }
     }
+    if want_snapshots {
+        match state.db.clear_all_snapshots() {
+            Ok(n) => cleared_snapshots = n as i64,
+            Err(e) => {
+                return err_response(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string());
+            }
+        }
+    }
     if want_cache {
         purged_cache_entries = state.cache.purge() as i64;
     }
@@ -965,16 +975,17 @@ pub async fn cleanup_storage(
         "storage.cleanup",
         "storage",
         &format!(
-            "targets={} clearedLogs={} clearedAudit={} clearedIpGeo={} purgedCache={}",
+            "targets={} clearedLogs={} clearedAudit={} clearedIpGeo={} clearedSnapshots={} purgedCache={}",
             body.targets.join(","),
             cleared_request_logs,
             cleared_audit_logs,
             cleared_ip_geo,
+            cleared_snapshots,
             purged_cache_entries
         ),
     );
 
-    let db_touched = want_logs || want_audit || want_geo;
+    let db_touched = want_logs || want_audit || want_geo || want_snapshots;
     let vacuumed = if db_touched {
         let db = state.db.clone();
         tokio::task::spawn_blocking(move || db.vacuum().is_ok())
@@ -992,6 +1003,7 @@ pub async fn cleanup_storage(
         cleared_request_logs,
         cleared_audit_logs,
         cleared_ip_geo,
+        cleared_snapshots,
         purged_cache_entries,
         reclaimed_bytes: before.disk_bytes.saturating_sub(after.disk_bytes),
         vacuumed,
@@ -1197,6 +1209,9 @@ pub async fn save_settings(
     body.auto_ban_duration_min = body.auto_ban_duration_min.clamp(1, 60 * 24 * 365);
     body.log_retention_days = body.log_retention_days.clamp(1, 3650);
     body.log_max_rows = body.log_max_rows.clamp(1_000, 10_000_000);
+    body.snapshot_retention_days = body.snapshot_retention_days.clamp(1, 3650);
+    body.snapshot_max_count = body.snapshot_max_count.clamp(1, 100_000);
+    body.snapshot_max_total_mb = body.snapshot_max_total_mb.clamp(1, 10_240);
     body.sub_id_rate_limit_max = body.sub_id_rate_limit_max.clamp(1, 100_000);
     body.sub_id_rate_limit_window_sec = body.sub_id_rate_limit_window_sec.clamp(1, 3600);
     body.version_provider = sanitize_version_provider(&body.version_provider);
@@ -1742,6 +1757,192 @@ pub async fn list_subscriptions_handler(
     }
 }
 
+fn snapshot_extension(target: &str, content_type: &str) -> &'static str {
+    let target = target.to_ascii_lowercase();
+    let content_type = content_type.to_ascii_lowercase();
+    if content_type.contains("json")
+        || target.contains("singbox")
+        || target.contains("sing-box")
+        || target.contains("v2ray")
+        || target.contains("json")
+    {
+        "json"
+    } else if content_type.contains("yaml")
+        || content_type.contains("yml")
+        || target.contains("clash")
+        || target.contains("mihomo")
+    {
+        "yaml"
+    } else if target.contains("surge") || target.contains("quan") || target.contains("qx") {
+        "conf"
+    } else {
+        "txt"
+    }
+}
+
+fn snapshot_download_filename(record: &SnapshotBodyRecord) -> String {
+    let stem_source = if !record.sub_id.is_empty() {
+        record.sub_id.as_str()
+    } else {
+        record.sub_key.trim_start_matches("url:")
+    };
+    let short: String = stem_source
+        .chars()
+        .filter(|ch| ch.is_ascii_alphanumeric() || *ch == '-' || *ch == '_')
+        .take(16)
+        .collect();
+    let short = if short.is_empty() {
+        "snapshot".to_string()
+    } else {
+        short
+    };
+    let target: String = record
+        .target
+        .chars()
+        .filter(|ch| ch.is_ascii_alphanumeric() || *ch == '-' || *ch == '_')
+        .take(20)
+        .collect();
+    let target = if target.is_empty() {
+        "sub".to_string()
+    } else {
+        target
+    };
+    format!(
+        "subgate-{short}-{target}-{}.{}",
+        record.id,
+        snapshot_extension(&record.target, &record.content_type)
+    )
+}
+
+pub async fn list_recent_snapshots_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(q): Query<HashMap<String, String>>,
+) -> Response {
+    if let Some(r) = require_auth(&headers, &state) {
+        return r;
+    }
+    let limit = q.get("limit").and_then(|v| v.parse().ok()).unwrap_or(50);
+    match state.db.list_recent_snapshots(limit) {
+        Ok(items) => Json(items).into_response(),
+        Err(e) => err_response(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
+    }
+}
+
+pub async fn list_subscription_snapshots_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(sub_id): Path<String>,
+    Query(q): Query<HashMap<String, String>>,
+) -> Response {
+    if let Some(r) = require_auth(&headers, &state) {
+        return r;
+    }
+    let sub_id = sub_id.trim();
+    if sub_id.is_empty() {
+        return err_response(StatusCode::BAD_REQUEST, "订阅 ID 不能为空");
+    }
+    let limit = q.get("limit").and_then(|v| v.parse().ok()).unwrap_or(50);
+    match state.db.list_snapshots_for_sub_id(sub_id, limit) {
+        Ok(items) => Json(items).into_response(),
+        Err(e) => err_response(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
+    }
+}
+
+pub async fn get_snapshot_detail_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<i64>,
+) -> Response {
+    if let Some(r) = require_auth(&headers, &state) {
+        return r;
+    }
+    match state.db.get_snapshot_detail(id) {
+        Ok(Some(detail)) => Json(detail).into_response(),
+        Ok(None) => err_response(StatusCode::NOT_FOUND, "订阅快照不存在"),
+        Err(e) => err_response(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
+    }
+}
+
+pub async fn download_snapshot_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<i64>,
+) -> Response {
+    if let Some(r) = require_auth(&headers, &state) {
+        return r;
+    }
+    let record = match state.db.get_snapshot_body(id) {
+        Ok(Some(record)) => record,
+        Ok(None) => return err_response(StatusCode::NOT_FOUND, "订阅快照不存在"),
+        Err(e) => return err_response(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
+    };
+    let body = match crate::snapshots::decode_snapshot_body(
+        &record.body,
+        &record.encoding,
+        state.config.secret_key.as_deref(),
+    ) {
+        Ok(body) => body,
+        Err(message) => return err_response(StatusCode::INTERNAL_SERVER_ERROR, &message),
+    };
+    audit(
+        &state,
+        Some(&headers),
+        "",
+        "subscription.snapshot.download",
+        &format!("snapshot#{}", record.id),
+        &format!(
+            "bytes={} originalBytes={} encoding={}",
+            body.len(),
+            record.original_bytes,
+            record.encoding
+        ),
+    );
+    let content_type = if record.content_type.trim().is_empty() {
+        "application/octet-stream".to_string()
+    } else {
+        record.content_type.trim().to_string()
+    };
+    let content_type_value = HeaderValue::from_str(&content_type)
+        .unwrap_or_else(|_| HeaderValue::from_static("application/octet-stream"));
+    let filename = snapshot_download_filename(&record);
+    let disposition = HeaderValue::from_str(&format!("attachment; filename=\"{filename}\""))
+        .unwrap_or_else(|_| HeaderValue::from_static("attachment"));
+    Response::builder()
+        .status(StatusCode::OK)
+        .header(header::CONTENT_TYPE, content_type_value)
+        .header(header::CONTENT_DISPOSITION, disposition)
+        .header(header::CACHE_CONTROL, "no-store")
+        .header("x-content-type-options", "nosniff")
+        .body(Body::from(body))
+        .unwrap()
+}
+
+pub async fn delete_snapshot_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<i64>,
+) -> Response {
+    if let Some(r) = require_auth(&headers, &state) {
+        return r;
+    }
+    match state.db.delete_snapshot(id) {
+        Ok(true) => {
+            audit(
+                &state,
+                Some(&headers),
+                "",
+                "subscription.snapshot.delete",
+                &format!("snapshot#{id}"),
+                "",
+            );
+            Json(json!({ "ok": true })).into_response()
+        }
+        Ok(false) => err_response(StatusCode::NOT_FOUND, "订阅快照不存在"),
+        Err(e) => err_response(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
+    }
+}
+
 pub async fn convert_test_handler(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -1920,6 +2121,9 @@ pub async fn import_config_handler(
                     settings.auto_ban_duration_min.clamp(1, 60 * 24 * 365);
                 settings.log_retention_days = settings.log_retention_days.clamp(1, 3650);
                 settings.log_max_rows = settings.log_max_rows.clamp(1_000, 10_000_000);
+                settings.snapshot_retention_days = settings.snapshot_retention_days.clamp(1, 3650);
+                settings.snapshot_max_count = settings.snapshot_max_count.clamp(1, 100_000);
+                settings.snapshot_max_total_mb = settings.snapshot_max_total_mb.clamp(1, 10_240);
                 settings.sub_id_rate_limit_max = settings.sub_id_rate_limit_max.clamp(1, 100_000);
                 settings.sub_id_rate_limit_window_sec =
                     settings.sub_id_rate_limit_window_sec.clamp(1, 3600);

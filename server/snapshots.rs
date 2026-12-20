@@ -1,0 +1,358 @@
+use std::io::{Read, Write};
+
+use flate2::read::GzDecoder;
+use flate2::write::GzEncoder;
+use flate2::Compression;
+use sha2::{Digest, Sha256};
+
+use crate::app::AppState;
+use crate::db::{GuardDatabase, NewSnapshotNode, NewSubscriptionSnapshot};
+use crate::nodes::parse_subscription_nodes;
+use crate::parser::ParsedSubRequest;
+use crate::upstream::{decrypt_bytes, encrypt_bytes};
+
+/// 单个订阅响应原文的最大保存大小；超过后跳过快照但日志仍正常记录。
+pub const MAX_SNAPSHOT_BODY_BYTES: usize = 4 * 1024 * 1024;
+
+struct SnapshotJob {
+    body: Vec<u8>,
+    content_type: String,
+    status_code: u16,
+    backend_id: Option<i64>,
+    backend_name: Option<String>,
+    log_id: Option<i64>,
+    ts: i64,
+    sub_ids: Vec<String>,
+    sub_domains: Vec<String>,
+    sub_urls: Vec<String>,
+    config_url: String,
+    target: String,
+}
+
+fn sha256_hex_bytes(data: &[u8]) -> String {
+    hex::encode(Sha256::digest(data))
+}
+
+fn snapshot_identity(job: &SnapshotJob) -> (String, String, String) {
+    let sub_ids: Vec<String> = job
+        .sub_ids
+        .iter()
+        .map(|id| id.trim().to_string())
+        .filter(|id| !id.is_empty())
+        .collect();
+    let primary = sub_ids.first().cloned().unwrap_or_default();
+    let sub_key = if !primary.is_empty() {
+        primary.clone()
+    } else {
+        let basis = job
+            .sub_urls
+            .iter()
+            .map(|value| value.trim())
+            .find(|value| !value.is_empty())
+            .or_else(|| {
+                let trimmed = job.config_url.trim();
+                (!trimmed.is_empty()).then_some(trimmed)
+            })
+            .unwrap_or("");
+        if basis.is_empty() {
+            "unknown".to_string()
+        } else {
+            format!("url:{}", &sha256_hex_bytes(basis.as_bytes())[..16])
+        }
+    };
+    let sub_domain = job.sub_domains.first().cloned().unwrap_or_default();
+    (sub_key, primary, sub_domain)
+}
+
+fn gzip_compress(raw: &[u8]) -> std::io::Result<Vec<u8>> {
+    let mut encoder = GzEncoder::new(Vec::new(), Compression::default());
+    encoder.write_all(raw)?;
+    encoder.finish()
+}
+
+fn gzip_decompress(raw: &[u8]) -> Result<Vec<u8>, String> {
+    let mut decoder = GzDecoder::new(raw);
+    let mut out = Vec::new();
+    decoder
+        .read_to_end(&mut out)
+        .map_err(|error| format!("快照解压失败：{error}"))?;
+    Ok(out)
+}
+
+fn encode_snapshot_body(body: &[u8], secret: Option<&str>) -> (Vec<u8>, String) {
+    let (payload, compressed) = match gzip_compress(body) {
+        Ok(compressed) if compressed.len() < body.len() => (compressed, true),
+        _ => (body.to_vec(), false),
+    };
+    let (stored, encrypted) = encrypt_bytes(&payload, secret);
+    let encoding = match (compressed, encrypted) {
+        (true, true) => "gzip+aesgcm",
+        (true, false) => "gzip",
+        (false, true) => "raw+aesgcm",
+        (false, false) => "raw",
+    };
+    (stored, encoding.to_string())
+}
+
+/// 还原快照原文；如果快照使用 AES-GCM 加密但密钥缺失或错误，返回可读错误。
+pub fn decode_snapshot_body(
+    stored: &[u8],
+    encoding: &str,
+    secret: Option<&str>,
+) -> Result<Vec<u8>, String> {
+    let encrypted = encoding.ends_with("+aesgcm");
+    let compressed = encoding.starts_with("gzip");
+    let raw = if encrypted {
+        decrypt_bytes(stored, secret).ok_or_else(|| {
+            if secret.filter(|s| !s.is_empty()).is_none() {
+                "快照已使用 SUBGATE_SECRET_KEY 加密，当前未配置该密钥，无法解密".to_string()
+            } else {
+                "快照解密失败：SUBGATE_SECRET_KEY 可能已变更".to_string()
+            }
+        })?
+    } else {
+        stored.to_vec()
+    };
+    if compressed {
+        gzip_decompress(&raw)
+    } else {
+        Ok(raw)
+    }
+}
+
+fn capture_blocking(
+    db: &GuardDatabase,
+    secret: Option<&str>,
+    job: SnapshotJob,
+) -> Result<(), String> {
+    let (sub_key, sub_id, sub_domain) = snapshot_identity(&job);
+    let sha256 = sha256_hex_bytes(&job.body);
+    let content_type = job
+        .content_type
+        .trim()
+        .chars()
+        .take(200)
+        .collect::<String>();
+    let parsed = parse_subscription_nodes(
+        &job.body,
+        if content_type.is_empty() {
+            None
+        } else {
+            Some(content_type.as_str())
+        },
+    );
+    let node_count = parsed.nodes.len() as i64;
+    let nodes: Vec<NewSnapshotNode> = parsed
+        .nodes
+        .into_iter()
+        .map(|node| NewSnapshotNode {
+            name: node.name,
+            protocol: node.protocol,
+            server: node.server,
+            port: node.port,
+            detail_json: node.detail_json,
+        })
+        .collect();
+    let (stored_body, encoding) = encode_snapshot_body(&job.body, secret);
+    let original_bytes = job.body.len() as i64;
+    let stored_bytes = stored_body.len() as i64;
+    let created_at = job.ts.max(1);
+    let snapshot = NewSubscriptionSnapshot {
+        sub_key,
+        sub_id,
+        sub_ids: job.sub_ids,
+        sub_domain,
+        target: job.target.trim().chars().take(64).collect(),
+        content_type,
+        status_code: job.status_code,
+        backend_id: job.backend_id,
+        backend_name: job.backend_name,
+        log_id: job.log_id,
+        sha256,
+        original_bytes,
+        stored_bytes,
+        encoding,
+        body: stored_body,
+        node_count,
+        parse_status: parsed.status,
+        parser_error: parsed.error,
+        parser_format: parsed.format,
+        created_at,
+        last_seen_at: created_at,
+        nodes,
+    };
+    db.insert_snapshot_or_touch(snapshot)
+        .map(|_| ())
+        .map_err(|error| error.to_string())
+}
+
+/// 将订阅响应快照加入后台阻塞任务；失败不影响请求本身。
+pub fn enqueue_snapshot_capture(
+    state: &AppState,
+    parsed: &ParsedSubRequest,
+    log_id: Option<i64>,
+    status_code: u16,
+    backend_id: Option<i64>,
+    backend_name: Option<&str>,
+    content_type: Option<&str>,
+    body: &[u8],
+    ts: i64,
+) {
+    if !state.get_settings().snapshot_enabled {
+        return;
+    }
+    if body.is_empty() || body.len() > MAX_SNAPSHOT_BODY_BYTES {
+        return;
+    }
+    let job = SnapshotJob {
+        body: body.to_vec(),
+        content_type: content_type.unwrap_or("").to_string(),
+        status_code,
+        backend_id,
+        backend_name: backend_name.map(str::to_string),
+        log_id,
+        ts,
+        sub_ids: parsed.sub_ids.clone(),
+        sub_domains: parsed.sub_domains.clone(),
+        sub_urls: parsed.sub_urls.clone(),
+        config_url: parsed.config_url.clone(),
+        target: parsed.target.clone(),
+    };
+    let db = state.db.clone();
+    let secret = state.config.secret_key.clone();
+    let run = move || {
+        if let Err(error) = capture_blocking(db.as_ref(), secret.as_deref(), job) {
+            eprintln!("[subgate] snapshot capture failed: {error}");
+        }
+    };
+    if let Ok(handle) = tokio::runtime::Handle::try_current() {
+        handle.spawn_blocking(run);
+    } else {
+        run();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::parser::parse_subscription_request;
+
+    fn sample_clash_body() -> Vec<u8> {
+        let mut body = String::from("proxies:\n");
+        for index in 0..12 {
+            body.push_str(&format!(
+                "  - name: \"Node {index}\"\n    type: vmess\n    server: node{index}.example.com\n    port: 443\n    uuid: 00000000-0000-0000-0000-000000000000\n"
+            ));
+        }
+        body.into_bytes()
+    }
+
+    fn sample_job(body: Vec<u8>) -> SnapshotJob {
+        let parsed = parse_subscription_request(
+            "/sub",
+            "target=clash&url=https%3A%2F%2Fsub.example.com%2Fapi%2Fv1%2Fclient%2Fsubscribe%3Ftoken%3Dtok_alpha123",
+        );
+        SnapshotJob {
+            body,
+            content_type: "text/yaml".into(),
+            status_code: 200,
+            backend_id: Some(1),
+            backend_name: Some("默认后端".into()),
+            log_id: Some(42),
+            ts: 1_800_000_000_000,
+            sub_ids: parsed.sub_ids,
+            sub_domains: parsed.sub_domains,
+            sub_urls: parsed.sub_urls,
+            config_url: parsed.config_url,
+            target: parsed.target,
+        }
+    }
+
+    #[test]
+    fn snapshot_roundtrip_compress_encrypt_and_dedupe() {
+        let db = GuardDatabase::open(":memory:").unwrap();
+        let body = sample_clash_body();
+        let job = sample_job(body.clone());
+        capture_blocking(&db, Some("unit-secret"), job).unwrap();
+
+        let list = db.list_recent_snapshots(10).unwrap();
+        assert_eq!(list.len(), 1);
+        let summary = &list[0];
+        assert_eq!(summary.node_count, 12);
+        assert_eq!(summary.parse_status, "ok");
+        assert_eq!(summary.parser_format, "clash");
+        assert_eq!(summary.original_bytes as usize, body.len());
+        assert!(summary.encoding.ends_with("+aesgcm"));
+        assert_eq!(summary.sub_ids.len(), 1);
+
+        let detail = db.get_snapshot_detail(summary.id).unwrap().unwrap();
+        assert_eq!(detail.nodes.len(), 12);
+        assert_eq!(detail.nodes[0].name, "Node 0");
+        assert_eq!(detail.nodes[0].protocol, "vmess");
+        assert_eq!(detail.nodes[0].server, "node0.example.com");
+        assert_eq!(detail.nodes[0].port, Some(443));
+        assert_eq!(
+            detail.nodes[0].detail["uuid"],
+            "00000000-0000-0000-0000-000000000000"
+        );
+
+        let stored = db.get_snapshot_body(summary.id).unwrap().unwrap();
+        let decoded = decode_snapshot_body(&stored.body, &stored.encoding, Some("unit-secret")).unwrap();
+        assert_eq!(decoded, body);
+        assert!(decode_snapshot_body(&stored.body, &stored.encoding, Some("wrong-secret")).is_err());
+        let missing = decode_snapshot_body(&stored.body, &stored.encoding, None).unwrap_err();
+        assert!(missing.contains("SUBGATE_SECRET_KEY"));
+
+        // 相同内容再次捕获时只更新 last_seen / seen_count，不重复插入节点。
+        let mut repeated = sample_job(body.clone());
+        repeated.ts += 5_000;
+        repeated.log_id = Some(43);
+        capture_blocking(&db, Some("unit-secret"), repeated).unwrap();
+        let list = db.list_recent_snapshots(10).unwrap();
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0].seen_count, 2);
+        assert_eq!(list[0].last_seen_at, 1_800_000_005_000);
+        assert_eq!(list[0].log_id, Some(43));
+        assert_eq!(db.get_snapshot_detail(summary.id).unwrap().unwrap().nodes.len(), 12);
+    }
+
+    #[test]
+    fn snapshot_plain_and_base64_support_without_secret() {
+        let db = GuardDatabase::open(":memory:").unwrap();
+        let body = sample_clash_body();
+        capture_blocking(&db, None, sample_job(body.clone())).unwrap();
+        let list = db.list_recent_snapshots(10).unwrap();
+        let stored = db.get_snapshot_body(list[0].id).unwrap().unwrap();
+        assert!(stored.encoding == "gzip" || stored.encoding == "raw");
+        let decoded = decode_snapshot_body(&stored.body, &stored.encoding, None).unwrap();
+        assert_eq!(decoded, body);
+        assert_eq!(gzip_decompress(&gzip_compress(&body).unwrap()).unwrap(), body);
+    }
+
+    #[test]
+    fn prune_snapshots_applies_age_count_and_size_caps() {
+        let db = GuardDatabase::open(":memory:").unwrap();
+        let base_ts = crate::db::now_ms() - 100 * 86_400_000;
+        for index in 0..6 {
+            let mut body = sample_clash_body();
+            body.extend_from_slice(format!("# version {index}\n").as_bytes());
+            let mut job = sample_job(body);
+            job.ts = base_ts + index * 10_000;
+            capture_blocking(&db, None, job).unwrap();
+        }
+        assert_eq!(db.list_recent_snapshots(20).unwrap().len(), 6);
+        let deleted = db.prune_snapshots(3650, 4, 1_000_000_000).unwrap();
+        assert_eq!(deleted, 2);
+        assert_eq!(db.list_recent_snapshots(20).unwrap().len(), 4);
+        let deleted = db.prune_snapshots(3650, 100, 1).unwrap();
+        assert_eq!(deleted, 3);
+        let remaining = db.list_recent_snapshots(20).unwrap();
+        assert_eq!(remaining.len(), 1);
+        assert_eq!(db.get_snapshot_detail(remaining[0].id).unwrap().unwrap().nodes.len(), 12);
+        // 超过保留天数（last_seen_at 早于 cutoff）的快照被清理。
+        let deleted = db.prune_snapshots(1, 100, 1_000_000_000).unwrap();
+        assert_eq!(deleted, 1);
+        assert!(db.list_recent_snapshots(20).unwrap().is_empty());
+        assert_eq!(db.get_table_stats().iter().find(|t| t.key == "subscription_nodes").unwrap().rows, 0);
+    }
+}

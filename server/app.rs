@@ -254,6 +254,11 @@ impl AppState {
                 let settings = state.get_settings();
                 let _ = state.db.prune_logs_older_than_days(settings.log_retention_days);
                 let _ = state.db.prune_logs_over_max_rows(settings.log_max_rows);
+                let _ = state.db.prune_snapshots(
+                    settings.snapshot_retention_days,
+                    settings.snapshot_max_count,
+                    settings.snapshot_max_total_mb.saturating_mul(1024 * 1024),
+                );
                 let _ = state.db.prune_audit(5000);
                 let db = state.db.clone();
                 let _ = tokio::task::spawn_blocking(move || {
@@ -1138,6 +1143,22 @@ pub fn build_admin_router(state: AppState) -> Router {
         .route(
             "/api/admin/subscriptions",
             get(admin::list_subscriptions_handler),
+        )
+        .route(
+            "/api/admin/subscriptions/{sub_id}/snapshots",
+            get(admin::list_subscription_snapshots_handler),
+        )
+        .route(
+            "/api/admin/subscription-snapshots",
+            get(admin::list_recent_snapshots_handler),
+        )
+        .route(
+            "/api/admin/subscription-snapshots/{id}",
+            get(admin::get_snapshot_detail_handler).delete(admin::delete_snapshot_handler),
+        )
+        .route(
+            "/api/admin/subscription-snapshots/{id}/download",
+            get(admin::download_snapshot_handler),
         )
         .route("/api/admin/ip-geo", get(admin::ip_geo_handler))
         .route(
@@ -3363,5 +3384,281 @@ mod tests {
             .unwrap();
         assert_eq!(body.lines().count(), 5002);
         assert!(body.lines().next().unwrap().contains("node_count"));
+    }
+
+    #[tokio::test]
+    async fn subscription_snapshot_capture_download_dedupe_and_cleanup_flow() {
+        let yaml_body = "proxies:\n  - name: HK 01\n    type: vmess\n    server: hk.example.com\n    port: 443\n    uuid: test-uuid\n  - name: JP 02\n    type: trojan\n    server: jp.example.com\n    port: 8443\n";
+        let upstream_body = yaml_body.to_string();
+        let upstream_router = Router::new().route(
+            "/sub",
+            axum_get(move || {
+                let body = upstream_body.clone();
+                async move {
+                    Response::builder()
+                        .status(StatusCode::OK)
+                        .header("content-type", "text/yaml; charset=utf-8")
+                        .header(
+                            "subscription-userinfo",
+                            "upload=100; download=200; total=10000; expire=1893456000",
+                        )
+                        .body(Body::from(body))
+                        .unwrap()
+                }
+            }),
+        );
+        let up_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let up_addr = up_listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            axum::serve(up_listener, upstream_router).await.unwrap();
+        });
+
+        let mut cfg = ServerConfig::from_env();
+        cfg.host = "127.0.0.1".into();
+        cfg.port = 0;
+        cfg.admin_host = "127.0.0.1".into();
+        cfg.admin_port = 0;
+        cfg.upstream_url = format!("http://{up_addr}");
+        cfg.upstream_token = "up-secret".into();
+        cfg.admin_password = Some("test-admin-secret".into());
+        cfg.secret_key = Some("snapshot-test-secret".into());
+        cfg.db_path = ":memory:".into();
+        cfg.dev_frontend_url = None;
+        cfg.default_settings.rate_limit_enabled = false;
+
+        let state = AppState::new(cfg).unwrap();
+        let (public_base, admin_base) = spawn_dual(state).await;
+        let client = Client::new();
+        let target_url = format!(
+            "{public_base}/sub?target=clash&url=https%3A%2F%2Fsub.example.com%2Fapi%2Fv1%2Fclient%2Fsubscribe%3Ftoken%3Dtok_alpha123"
+        );
+
+        let res = client
+            .get(&target_url)
+            .header("user-agent", "snapshot-test/1")
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        let returned = res.text().await.unwrap();
+        assert_eq!(returned, yaml_body);
+
+        let mut snapshots: Vec<serde_json::Value> = Vec::new();
+        for _ in 0..80 {
+            let list: Vec<serde_json::Value> = client
+                .get(format!("{admin_base}/api/admin/subscription-snapshots"))
+                .bearer_auth("test-admin-secret")
+                .send()
+                .await
+                .unwrap()
+                .json()
+                .await
+                .unwrap();
+            if !list.is_empty() {
+                snapshots = list;
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+        assert!(!snapshots.is_empty(), "subscription snapshot was not captured in time");
+        let snapshot = &snapshots[0];
+        let snapshot_id = snapshot["id"].as_i64().unwrap();
+        let sub_id = snapshot["subIds"][0].as_str().unwrap();
+        assert_eq!(sub_id, "tok_alpha123");
+        assert_eq!(snapshot["subKey"].as_str(), Some("tok_alpha123"));
+        assert_eq!(snapshot["nodeCount"].as_i64(), Some(2));
+        assert_eq!(snapshot["parseStatus"].as_str(), Some("ok"));
+        assert_eq!(snapshot["parserFormat"].as_str(), Some("clash"));
+        assert_eq!(snapshot["target"].as_str(), Some("clash"));
+        assert_eq!(snapshot["seenCount"].as_i64(), Some(1));
+        assert_eq!(snapshot["originalBytes"].as_i64(), Some(yaml_body.len() as i64));
+        assert!(
+            snapshot["encoding"].as_str().unwrap_or("").contains("aesgcm"),
+            "configured SUBGATE_SECRET_KEY must encrypt snapshots"
+        );
+
+        let by_sub_id: Vec<serde_json::Value> = client
+            .get(format!(
+                "{admin_base}/api/admin/subscriptions/{sub_id}/snapshots"
+            ))
+            .bearer_auth("test-admin-secret")
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(by_sub_id.len(), 1);
+        assert_eq!(by_sub_id[0]["id"].as_i64(), Some(snapshot_id));
+
+        let detail: serde_json::Value = client
+            .get(format!(
+                "{admin_base}/api/admin/subscription-snapshots/{snapshot_id}"
+            ))
+            .bearer_auth("test-admin-secret")
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        let nodes = detail["nodes"].as_array().unwrap();
+        assert_eq!(nodes.len(), 2);
+        assert_eq!(nodes[0]["name"].as_str(), Some("HK 01"));
+        assert_eq!(nodes[0]["protocol"].as_str(), Some("vmess"));
+        assert_eq!(nodes[0]["server"].as_str(), Some("hk.example.com"));
+        assert_eq!(nodes[0]["port"].as_u64(), Some(443));
+        assert_eq!(nodes[0]["detail"]["uuid"].as_str(), Some("test-uuid"));
+        assert_eq!(nodes[1]["name"].as_str(), Some("JP 02"));
+        assert_eq!(nodes[1]["protocol"].as_str(), Some("trojan"));
+
+        let unauth = client
+            .get(format!(
+                "{admin_base}/api/admin/subscription-snapshots/{snapshot_id}/download"
+            ))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(unauth.status(), StatusCode::UNAUTHORIZED);
+
+        let download = client
+            .get(format!(
+                "{admin_base}/api/admin/subscription-snapshots/{snapshot_id}/download"
+            ))
+            .bearer_auth("test-admin-secret")
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(download.status(), StatusCode::OK);
+        assert!(
+            download
+                .headers()
+                .get(header::CONTENT_TYPE)
+                .and_then(|value| value.to_str().ok())
+                .unwrap_or("")
+                .contains("yaml")
+        );
+        let disposition = download
+            .headers()
+            .get(header::CONTENT_DISPOSITION)
+            .and_then(|value| value.to_str().ok())
+            .unwrap_or("")
+            .to_string();
+        assert!(disposition.contains("attachment"));
+        assert!(disposition.contains(".yaml"));
+        assert_eq!(download.text().await.unwrap(), yaml_body);
+
+        // 相同内容再次进入：去重更新 seenCount/lastSeenAt，不新增快照。
+        let second = client
+            .get(&target_url)
+            .header("user-agent", "snapshot-test/2")
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(second.status(), StatusCode::OK);
+        let _ = second.text().await.unwrap();
+        let mut updated: Vec<serde_json::Value> = Vec::new();
+        for _ in 0..80 {
+            let list: Vec<serde_json::Value> = client
+                .get(format!("{admin_base}/api/admin/subscription-snapshots"))
+                .bearer_auth("test-admin-secret")
+                .send()
+                .await
+                .unwrap()
+                .json()
+                .await
+                .unwrap();
+            if list
+                .first()
+                .and_then(|item| item["seenCount"].as_i64())
+                == Some(2)
+            {
+                updated = list;
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+        assert_eq!(updated.len(), 1);
+        assert_eq!(updated[0]["seenCount"].as_i64(), Some(2));
+
+        let cleanup: serde_json::Value = client
+            .post(format!("{admin_base}/api/admin/storage/cleanup"))
+            .bearer_auth("test-admin-secret")
+            .json(&json!({ "targets": ["subscriptionSnapshots"] }))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(cleanup["clearedSnapshots"].as_i64(), Some(1));
+        assert_eq!(cleanup["clearedRequestLogs"].as_i64(), Some(0));
+        let snapshot_table_rows = cleanup["storage"]["tables"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|table| table["key"].as_str() == Some("subscription_snapshots"))
+            .and_then(|table| table["rows"].as_i64());
+        assert_eq!(snapshot_table_rows, Some(0));
+        let nodes_table_rows = cleanup["storage"]["tables"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|table| table["key"].as_str() == Some("subscription_nodes"))
+            .and_then(|table| table["rows"].as_i64());
+        assert_eq!(nodes_table_rows, Some(0));
+        let gone = client
+            .get(format!(
+                "{admin_base}/api/admin/subscription-snapshots/{snapshot_id}"
+            ))
+            .bearer_auth("test-admin-secret")
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(gone.status(), StatusCode::NOT_FOUND);
+
+        // 关闭快照开关后新的订阅响应不再保存。
+        let mut settings: serde_json::Value = client
+            .get(format!("{admin_base}/api/admin/settings"))
+            .bearer_auth("test-admin-secret")
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        settings["snapshotEnabled"] = json!(false);
+        settings["snapshotRetentionDays"] = json!(60);
+        let saved: serde_json::Value = client
+            .put(format!("{admin_base}/api/admin/settings"))
+            .bearer_auth("test-admin-secret")
+            .json(&settings)
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(saved["snapshotEnabled"].as_bool(), Some(false));
+        assert_eq!(saved["snapshotRetentionDays"].as_i64(), Some(60));
+        let third = client
+            .get(&target_url)
+            .header("user-agent", "snapshot-test/3")
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(third.status(), StatusCode::OK);
+        let _ = third.text().await.unwrap();
+        tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+        let after_disable: Vec<serde_json::Value> = client
+            .get(format!("{admin_base}/api/admin/subscription-snapshots"))
+            .bearer_auth("test-admin-secret")
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert!(after_disable.is_empty());
     }
 }

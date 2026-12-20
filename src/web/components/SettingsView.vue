@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { LogStorageStats, RuntimeSettings } from "@shared/types";
-import { Database, MapPin, RefreshCw, Tag, Zap } from "lucide-vue-next";
+import { Database, Layers, MapPin, RefreshCw, Tag, Zap } from "lucide-vue-next";
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { api } from "../api";
 import { useDraft } from "../composables/useDraft";
@@ -36,6 +36,10 @@ const DEFAULT_SETTINGS: RuntimeSettings = {
   versionProvider: "",
   geoMode: "online",
   geoLocalDbPath: "",
+  snapshotEnabled: true,
+  snapshotRetentionDays: 30,
+  snapshotMaxCount: 1000,
+  snapshotMaxTotalMb: 200,
 };
 
 const GEO_MODE_OPTIONS = [
@@ -123,6 +127,9 @@ function settingsProblem(): string | null {
   if (f.trustProxy && !f.trustedProxies.trim()) return "开启信任反向代理时至少填写一个可信代理 IP 或网段";
   if (!["online", "local", "auto", "off"].includes(f.geoMode)) return "归属地查询模式无效";
   if (f.geoMode === "local" && !f.geoLocalDbPath.trim()) return "仅本地归属地模式需要填写 MMDB 数据库路径";
+  if (!inRange(f.snapshotRetentionDays, 1, 3650)) return "订阅快照最长保留天数需为 1–3650 的整数";
+  if (!inRange(f.snapshotMaxCount, 1, 100000)) return "订阅快照最大保留条数需为 1–100000 的整数";
+  if (!inRange(f.snapshotMaxTotalMb, 1, 10240)) return "订阅快照总容量上限需为 1–10240 的整数（MB）";
   return null;
 }
 
@@ -408,6 +415,68 @@ onMounted(() => {
               命中本地库时离线返回，否则回退在线；<strong class="text-ink">仅本地</strong>
               完全不请求外部接口；<strong class="text-ink">关闭</strong> 仅显示已缓存结果与内网/回环等本地标注。
             </div>
+          </div>
+        </section>
+
+
+        <section id="settings-snapshot" class="st-card st-settings-section lg:col-span-2">
+          <header class="st-settings-section-head">
+            <div class="st-settings-head-main">
+              <span class="st-head-icon st-head-icon--green"><Layers class="h-3.5 w-3.5" /></span>
+              <h3>订阅节点快照</h3>
+            </div>
+          </header>
+          <div class="st-settings-section-body">
+            <div class="flex items-start justify-between gap-4">
+              <div>
+                <h4 class="st-settings-block-title">保存订阅节点快照</h4>
+                <p class="st-settings-block-desc">自动保存可识别的订阅响应原文并解析节点；相同内容自动去重</p>
+              </div>
+              <div class="flex shrink-0 items-center gap-2.5">
+                <UiSwitch v-model="form.snapshotEnabled" label="启用订阅节点快照" />
+              </div>
+            </div>
+            <div class="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-3">
+              <div>
+                <label class="st-label">最长保留天数</label>
+                <input
+                  v-model.number="form.snapshotRetentionDays"
+                  type="number"
+                  min="1"
+                  max="3650"
+                  :disabled="!form.snapshotEnabled"
+                  class="field mono"
+                />
+                <p class="st-hint">范围 1–3650 天</p>
+              </div>
+              <div>
+                <label class="st-label">最大保留条数</label>
+                <input
+                  v-model.number="form.snapshotMaxCount"
+                  type="number"
+                  min="1"
+                  max="100000"
+                  :disabled="!form.snapshotEnabled"
+                  class="field mono"
+                />
+                <p class="st-hint">超过后优先清理最旧快照</p>
+              </div>
+              <div>
+                <label class="st-label">总容量上限（MB）</label>
+                <input
+                  v-model.number="form.snapshotMaxTotalMb"
+                  type="number"
+                  min="1"
+                  max="10240"
+                  :disabled="!form.snapshotEnabled"
+                  class="field mono"
+                />
+                <p class="st-hint">压缩后存储占用，范围 1–10240 MB</p>
+              </div>
+            </div>
+            <p class="st-hint mt-4">
+              原始响应经 gzip 压缩后保存；配置 SUBGATE_SECRET_KEY 时额外使用 AES-256-GCM 加密。单个响应超过 4 MiB 时跳过保存。可在「订阅详情」查看节点并下载原始快照，在「系统 → 存储与数据」查看占用。
+            </p>
           </div>
         </section>
 

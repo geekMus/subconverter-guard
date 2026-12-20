@@ -47,10 +47,14 @@
   - 支持实时更新、多条件搜索、详情查看，以及按当前筛选条件流式导出全部匹配日志（CSV / JSON，不再限制 5000 条）
   - 订阅详情：从后端返回的订阅配置中提取节点数量（支持 Clash / Surge / Quantumult X、sing-box / V2Ray JSON 与明文/Base64 节点链接，无法识别格式时为空），写入请求日志与订阅汇总；订阅页显示最近节点数，点击任意订阅行弹出订阅摘要（请求次数、节点数、流量、到期、首次出现）与最近一次请求的完整详情（后端返回的流量头、节点数、后端节点、尝试过程、订阅地址/域名、远程配置等）；订阅详情同时展示节点数与流量使用趋势图和最近 50 条请求列表，可点击历史记录切换查看
   - 日志自动清理：按保留天数（`LOG_RETENTION_DAYS`，默认 30 天）与最大条数（`LOG_MAX_ROWS`，默认 200,000 条）清理，日志页与设置页会显示当前日志总数、最早/最新时间、保留上限和数据库占用；完整的数据库/缓存占用与清理入口位于「系统 → 存储与数据」
+- **订阅节点快照与下载**
+  - 每次收到被确认为订阅的后端响应时自动保存原始响应快照（单个响应上限 4 MiB；相同内容按订阅去重并累计出现次数），并解析节点列表（Clash YAML、sing-box / V2Ray JSON、Surge / Quantumult X、明文/Base64 节点 URI），无法解析或部分解析失败时仍保留原始响应
+  - 快照使用 gzip 压缩存储；配置 `SUBGATE_SECRET_KEY` 时额外使用 AES-256-GCM 加密；默认保留 30 天 / 1000 条 / 200 MB，可在「设置 → 订阅节点快照」调整或关闭
+  - 订阅详情弹窗新增「订阅节点快照」区块：切换历史快照、查看节点名称 / 协议 / 服务器 / 端口与原始配置详情，并可下载与上游返回一致的原始响应（`/api/admin/subscription-snapshots/{id}/download`）
 - **存储与数据清理**
-  - 后台「系统 → 存储与数据」展示 SQLite 主库 / WAL / SHM 磁盘占用、数据库逻辑大小、空闲可回收页、各数据表条数与页占用（请求日志、操作记录、IP 归属地缓存、黑名单、后端节点、设置、记住登录令牌）以及内存响应缓存条数
-  - 支持按类别清空请求日志、操作记录、IP 归属地缓存与内存响应缓存，或一键清理全部日志与缓存；清理后执行 `VACUUM` 并截断 WAL 回收磁盘空间，不会删除后端节点、黑名单规则和系统设置；清空操作记录时本次清理操作本身仍会保留一条安全审计记录
-  - 管理接口：`GET /api/admin/storage`、`POST /api/admin/storage/cleanup`（`targets` 支持 `requestLogs` / `auditLogs` / `ipGeoCache` / `responseCache`）
+  - 后台「系统 → 存储与数据」展示 SQLite 主库 / WAL / SHM 磁盘占用、数据库逻辑大小、空闲可回收页、各数据表条数与页占用（请求日志、操作记录、IP 归属地缓存、订阅节点快照、订阅节点解析、黑名单、后端节点、设置、记住登录令牌）以及内存响应缓存条数
+  - 支持按类别清空请求日志、操作记录、IP 归属地缓存、订阅节点快照与内存响应缓存，或一键清理全部日志与缓存；清理后执行 `VACUUM` 并截断 WAL 回收磁盘空间，不会删除后端节点、黑名单规则和系统设置；清空操作记录时本次清理操作本身仍会保留一条安全审计记录
+  - 管理接口：`GET /api/admin/storage`、`POST /api/admin/storage/cleanup`（`targets` 支持 `requestLogs` / `auditLogs` / `ipGeoCache` / `subscriptionSnapshots` / `responseCache`）
 - **黑名单与防护**
   - 支持 6 类规则：**IP、IP 网段、域名（含子域名）、订阅地址、订阅 ID、客户端标识（User-Agent）**
   - 支持永久或临时拉黑（到期自动解除），修改后立即生效
@@ -195,7 +199,7 @@ cp .env.example .env
 - **监控**：`GET http://127.0.0.1:27101/metrics` 输出 Prometheus 指标（请求数、拦截数、切换次数、缓存复用、各后端的在线 / 自动暂停 / 请求 / 失败 / 延迟状态），仅管理端口提供且需要登录（会话 Cookie 或请求头 `Authorization: Bearer <当前管理员密码>`）。
 - **管理 API**：全部 `/api/admin/*` 仅在管理端口提供；除 `/api/admin/me`、`/api/admin/login`、`/api/admin/logout` 外均需登录（会话 Cookie 或 Bearer 当前管理员密码）；「系统」页可修改管理密码并持久化。
 - **修改/重置管理密码**：已登录时可进入后台「系统 → 管理密码」修改（需校验当前密码，保存后其他会话失效）；忘记密码时可在服务端或容器内执行 `subgate set-admin-password '新密码'`（或省略参数从标准输入读取），命令会更新数据库中的 Argon2id 密码哈希、撤销持久登录令牌并关闭两步验证（TOTP），执行后重启服务或容器生效。
-- **数据安全与配置迁移**：`SUBGATE_SECRET_KEY` 用于加密后端 Token；后台「系统」页支持导出或导入包含后端节点、分配与缓存设置、防护设置和黑名单规则的配置；数据库文件位于挂载的 `data/` 目录，可直接按需复制备份；可在「系统 → 存储与数据」查看数据库/缓存占用并按类别清理日志等运行数据。
+- **数据安全与配置迁移**：`SUBGATE_SECRET_KEY` 用于加密后端 Token 与订阅快照原文；后台「系统」页支持导出或导入包含后端节点、分配与缓存设置、防护设置和黑名单规则的配置（不包含请求日志与订阅快照）；数据库文件位于挂载的 `data/` 目录，包含日志、订阅快照与节点凭据，可直接按需复制备份并注意访问权限；可在「系统 → 存储与数据」查看数据库/缓存占用并按类别清理日志、快照等运行数据。
 - **转换测试**：后台「转换测试」页已替换为内嵌外部转换测试页面（默认 `https://sub.geekmus.com/`）。iframe 地址在运行时从仓库根目录 `convert-test.json` 获取：优先 `https://cdn.jsdelivr.net/gh/geekMus/subgate@main/convert-test.json`，失败时回退 `https://raw.githubusercontent.com/geekMus/subgate/main/convert-test.json`，均失败或格式无效时使用内置默认地址；其他实例也可直接读取该 JSON。已获取过的地址缓存在浏览器 `localStorage`（`sg_convert_test_url`），再次进入先显示缓存地址并后台刷新清单；最新地址有变化时弹出带“切换”按钮的 toast：点击后立即切换，不点击则本次保持旧地址但缓存已更新，下次进入直接显示新地址。管理端 CSP 已允许 `sub.geekmus.com` / jsDelivr 的 iframe 与清单拉取；原 `POST /api/admin/convert-test` API 仍保留；清单返回的 iframe 地址仅允许 `https://sub.geekmus.com` 与 `https://cdn.jsdelivr.net`，其他域名会被拒绝并保留当前页面。
 - **版本号规则**：参考 Simple Theme，仅使用日期版本：发布为 `YYYY.MM.DD`（同一天再次发布自动递增 `.1`、`.2`…），开发构建为 `YYYY.MM.DD+dev`。镜像发布工作流按 `Asia/Shanghai` 当天日期自动计算版本，并通过构建参数 `APP_VERSION`、`APP_COMMIT`、`APP_BRANCH` 注入镜像；本地构建按 `APP_VERSION` 环境变量 → 仓库根目录 `VERSION` 文件 → 与当前提交精确匹配的日期 git tag（如 `v2026.12.19`）→ 当前日期 `+dev` 解析，提交号与分支优先取 `APP_COMMIT` / `APP_BRANCH`，其次取 git，缺失时显示 `unknown`。界面侧栏、`/api/admin/me` 与公网 `/version` 使用同一版本号。
 - **对外版本标识**：公网 `/version` 由本服务直接生成，默认返回 `subgate v<版本号>`；在后台「设置 → 公开 /version 标识」填写提供者名称（如 `mus`）后返回 `subgate v<版本号> provided by mus`，保存后立即生效。环境变量 `VERSION_PROVIDER` 仅作为初始默认值，后台设置保存后优先使用数据库中的值。
@@ -207,4 +211,4 @@ cp .env.example .env
 - **仅暴露转换入口**：公网只需发布 `HOST:PORT`；该端口不提供 `/admin`、`/api/admin/*`、`/metrics`，并对 `/readconf` 等管理路径返回 403。建议在公网入口前再套一层 HTTPS 反向代理。
 - 前面有 Nginx / Cloudflare / Caddy 时，在后台「设置 → 访问防护 → 反向代理 IP 透传」开启“信任反向代理请求头”，并只填写实际代理的精确 IP（默认仅 `127.0.0.1,::1`，避免整段私网导致其他容器伪造客户端 IP）；仅直连来源命中列表时才采用 `X-Forwarded-For` / `X-Real-IP` / `CF-Connecting-IP`，避免伪造请求头。
 - 确保 `subconverter` 的 `25500` 端口仅监听内网/本机，防止绕过网关。
-- 日志会记录明文订阅地址，请根据需要合理设置 `LOG_RETENTION_DAYS` 日志保留天数。
+- 日志会记录明文订阅地址，订阅快照包含节点服务器、UUID/密码等敏感配置；请根据需要合理设置 `LOG_RETENTION_DAYS` 与 `SNAPSHOT_RETENTION_DAYS`，并建议配置 `SUBGATE_SECRET_KEY` 以加密落库；管理端口与数据库文件请仅在受信范围访问和备份。

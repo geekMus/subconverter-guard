@@ -306,6 +306,8 @@ const AUDIT_ACTION_LABELS: Record<string, string> = {
   "storage.cleanup": "清理存储数据",
   "security.totp.enable": "启用两步验证",
   "security.totp.disable": "关闭两步验证",
+  "subscription.snapshot.download": "下载订阅快照",
+  "subscription.snapshot.delete": "删除订阅快照",
 };
 
 function auditLabel(action: string): string {
