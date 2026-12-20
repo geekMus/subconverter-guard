@@ -37,6 +37,7 @@
 ## 核心功能
 
 - **上游请求头兼容**：转发到上游 subconverter 时，将浏览器类 User-Agent（`Mozilla/...`）固定替换为 Clash Verge Rev 最新版 UA（`clash-verge/v2.6.0`，兼容 `target=auto` 且避免订阅源站拒绝浏览器 UA 导致 `No nodes were found!`）；FlClash / Clash 等客户端 UA 原样透传。
+- **空订阅自动重试**：上游 subconverter 返回 `400 No nodes were found!`（常见于源站临时拦截或 Cloudflare 挑战）时，GET/HEAD 请求会自动重试最多 3 次，并在请求日志记录每次尝试。
 - **请求日志**
   - 记录真实客户端 IP、客户端标识（User-Agent）、转换格式（`target`）、远程配置（`config`）、状态码、耗时与返回大小
   - 根据后端返回的响应头（`Subscription-UserInfo` / `Profile-Update-Interval`）与内容（Clash、Surge、Quantumult X、sing-box、V2Ray、SSD、节点链接等）判断是否为订阅响应，并在日志详情标记

@@ -45,7 +45,7 @@
 
 `/sub`、`/sub2clashr`、`/surge2clash`、`/getprofile`、`/getruleset`、`/render`、`/convert`、`/qx-rewrite`、`/qx-script`。
 
-转发到上游时会过滤 Cookie、Authorization 与转发类请求头，并将浏览器类 User-Agent（`Mozilla/...`）固定替换为 `clash-verge/v2.6.0`（Clash Verge Rev 最新版 UA，兼容 `target=auto`），避免订阅源站拒绝浏览器 UA 导致空结果；其他客户端 UA 原样透传。
+转发到上游时会过滤 Cookie、Authorization 与转发类请求头，并将浏览器类 User-Agent（`Mozilla/...`）固定替换为 `clash-verge/v2.6.0`（Clash Verge Rev 最新版 UA，兼容 `target=auto`），避免订阅源站拒绝浏览器 UA 导致空结果；其他客户端 UA 原样透传。上游返回 `400 No nodes were found!`（常见于源站临时拦截或 Cloudflare 挑战）时，GET/HEAD 请求会自动重试最多 3 次，不改变后端健康状态，并在请求日志中记录每次尝试（`empty_nodes`）。
 
 - `/version` 不转发上游，由本服务直接生成并返回 `text/plain`（支持 `GET`/`HEAD`，`Cache-Control: no-store`）：
   - 版本号采用纯日期格式：发布为 `YYYY.MM.DD`（同一天再次发布自动递增 `.1`、`.2`…），开发构建为 `YYYY.MM.DD+dev`。镜像发布工作流按 `Asia/Shanghai` 当天日期自动计算版本，并通过构建参数 `APP_VERSION`、`APP_COMMIT`、`APP_BRANCH` 注入镜像；本地构建按 `APP_VERSION` 环境变量 → 仓库根目录 `VERSION` 文件 → 与当前提交精确匹配的日期 git tag（如 `v2026.12.19`）→ 当前日期 `+dev` 解析，提交号与分支优先取 `APP_COMMIT` / `APP_BRANCH`，其次取 git，缺失时为 `unknown`。
