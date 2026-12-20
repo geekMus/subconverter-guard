@@ -260,6 +260,9 @@ pub struct LogStorageStats {
     pub database_bytes: i64,
 }
 
+pub const DEFAULT_TRUSTED_PROXIES: &str =
+    "127.0.0.1,::1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16";
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct RuntimeSettings {
@@ -274,6 +277,8 @@ pub struct RuntimeSettings {
     pub sub_id_rate_limit_enabled: bool,
     pub sub_id_rate_limit_max: u32,
     pub sub_id_rate_limit_window_sec: u64,
+    pub trust_proxy: bool,
+    pub trusted_proxies: String,
     pub version_provider: String,
 }
 
@@ -291,6 +296,8 @@ impl Default for RuntimeSettings {
             sub_id_rate_limit_enabled: false,
             sub_id_rate_limit_max: 120,
             sub_id_rate_limit_window_sec: 60,
+            trust_proxy: false,
+            trusted_proxies: DEFAULT_TRUSTED_PROXIES.to_string(),
             version_provider: String::new(),
         }
     }
@@ -478,7 +485,7 @@ impl RoutingSettings {
         self.attempt_timeout_ms = self.attempt_timeout_ms.clamp(500, 120_000);
         self.total_timeout_ms = self
             .total_timeout_ms
-            .clamp(self.attempt_timeout_ms, 300_000);
+            .clamp(self.attempt_timeout_ms, 600_000);
         self.probe_interval_sec = self.probe_interval_sec.clamp(5, 3600);
         self.failure_threshold = self.failure_threshold.clamp(1, 100);
         self.cooldown_sec = self.cooldown_sec.clamp(1, 3600);
@@ -550,5 +557,31 @@ pub struct ConvertTestResponse {
     pub content_type: Option<String>,
     pub body_bytes: usize,
     pub preview: String,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::RoutingSettings;
+
+    #[test]
+    fn routing_timeout_limits_allow_two_minutes_attempt_and_ten_minutes_total() {
+        let routing = RoutingSettings {
+            attempt_timeout_ms: 120_000,
+            total_timeout_ms: 600_000,
+            ..RoutingSettings::default()
+        }
+        .normalized();
+        assert_eq!(routing.attempt_timeout_ms, 120_000);
+        assert_eq!(routing.total_timeout_ms, 600_000);
+
+        let clamped = RoutingSettings {
+            attempt_timeout_ms: 999_999,
+            total_timeout_ms: 999_999,
+            ..RoutingSettings::default()
+        }
+        .normalized();
+        assert_eq!(clamped.attempt_timeout_ms, 120_000);
+        assert_eq!(clamped.total_timeout_ms, 600_000);
+    }
 }
 

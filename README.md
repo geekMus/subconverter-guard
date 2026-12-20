@@ -82,7 +82,7 @@ docker pull ghcr.io/geekmus/subgate:latest
 
 ```bash
 cp .env.example .env
-# ADMIN_PASSWORD 可留空：首次启动会生成随机密码并输出到日志；按需设置 UPSTREAM_TOKEN、TRUST_PROXY 等
+# ADMIN_PASSWORD 可留空：首次启动会生成随机密码并输出到日志；按需设置 UPSTREAM_TOKEN 等
 docker compose pull
 # 基础配置不发布任何宿主机端口，适合反向代理通过 Docker 网络访问
 docker compose up -d
@@ -196,6 +196,6 @@ cp .env.example .env
 
 - **管理后台登录与端口隔离**：管理后台、管理 API 与 `/metrics` 需要管理员密码登录（登录页仅需密码，账号固定为管理员；可选择“保持登录（30 天免登录）”，服务端仅保存随机令牌哈希并支持每次访问滑动续期 30 天；会话使用 HttpOnly Cookie，登录失败按 5 次/分钟限速，触发后最多等待约 60 秒）。未配置 `ADMIN_PASSWORD` 时 Docker/release 启动会生成随机初始密码并输出到日志，首次登录后请在「系统」页修改管理密码；修改后的密码以加盐哈希保存在数据库。`ADMIN_HOST:ADMIN_PORT` 默认只监听 `127.0.0.1:27101`；不要将管理端口暴露到公网，也不要让公网反向代理转发到 27101。Docker 中容器内需设置 `ADMIN_HOST=0.0.0.0` 才能映射端口（镜像已内置该默认值），由宿主机映射（默认仅回环）控制暴露范围。
 - **仅暴露转换入口**：公网只需发布 `HOST:PORT`；该端口不提供 `/admin`、`/api/admin/*`、`/metrics`，并对 `/readconf` 等管理路径返回 403。建议在公网入口前再套一层 HTTPS 反向代理。
-- 前面有 Nginx / Cloudflare / Caddy 时，设置 `TRUST_PROXY=true` 并准确配置 `TRUSTED_PROXIES`，避免伪造 `X-Forwarded-For`。
+- 前面有 Nginx / Cloudflare / Caddy 时，在后台「设置 → 访问防护 → 反向代理 IP 透传」开启“信任反向代理请求头”，并按实际代理地址填写可信代理 IP/CIDR（默认本机与私有网段）；仅直连来源命中列表时才采用 `X-Forwarded-For` / `X-Real-IP` / `CF-Connecting-IP`，避免伪造请求头。
 - 确保 `subconverter` 的 `25500` 端口仅监听内网/本机，防止绕过网关。
 - 日志会记录明文订阅地址，请根据需要合理设置 `LOG_RETENTION_DAYS` 日志保留天数。

@@ -30,6 +30,8 @@ const DEFAULT_SETTINGS: RuntimeSettings = {
   subIdRateLimitEnabled: false,
   subIdRateLimitMax: 120,
   subIdRateLimitWindowSec: 60,
+  trustProxy: false,
+  trustedProxies: "127.0.0.1,::1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16",
   versionProvider: "",
 };
 
@@ -101,6 +103,7 @@ function settingsProblem(): string | null {
   if (!inRange(f.subIdRateLimitMax, 1, 100000)) return "单订阅 ID 最大请求数需为 1–100000 的整数";
   if (!inRange(f.logRetentionDays, 1, 3650)) return "日志最长保留天数需为 1–3650 的整数";
   if (!inRange(f.logMaxRows, 1000, 10000000)) return "日志最大保留条数需为 1000–10000000 的整数";
+  if (f.trustProxy && !f.trustedProxies.trim()) return "开启信任反向代理时至少填写一个可信代理 IP 或网段";
   return null;
 }
 
@@ -296,6 +299,31 @@ onMounted(() => {
                   />
                   <p class="st-hint">超出返回 429</p>
                 </div>
+              </div>
+            </div>
+
+            <div class="st-settings-block st-settings-block--divided">
+              <div class="flex items-start justify-between gap-4">
+                <div>
+                  <h4 class="st-settings-block-title">反向代理 IP 透传</h4>
+                  <p class="st-settings-block-desc">信任反向代理请求头，记录真实客户端 IP</p>
+                </div>
+                <div class="flex shrink-0 items-center gap-2.5">
+                  <UiSwitch v-model="form.trustProxy" label="信任反向代理请求头" />
+                </div>
+              </div>
+              <div class="mt-4">
+                <label class="st-label">可信代理 IP / 网段</label>
+                <input
+                  v-model="form.trustedProxies"
+                  type="text"
+                  :disabled="!form.trustProxy"
+                  placeholder="127.0.0.1,::1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16"
+                  class="field mono"
+                />
+                <p class="st-hint">
+                  仅当直连来源命中列表时才采用 X-Forwarded-For / X-Real-IP / CF-Connecting-IP；支持 IP 或 CIDR，逗号分隔。建议填写 Nginx 容器或代理所在网段，公网直连时请保持关闭。
+                </p>
               </div>
             </div>
           </div>

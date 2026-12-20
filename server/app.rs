@@ -21,7 +21,7 @@ use crate::cache::ResponseCache;
 use crate::config::ServerConfig;
 use crate::db::GuardDatabase;
 use crate::guard::GuardEngine;
-use crate::ip::resolve_client_ip;
+use crate::ip::{parse_trusted_proxies, resolve_client_ip};
 use crate::models::{RequestLogRecord, RoutingSettings, RuntimeSettings};
 use crate::proxy::{handle_guarded_proxy, is_blocked_public_admin_path, is_guarded_path};
 use crate::upstream::{BackendPool, build_pool_from_records, encrypt_token, probe_backend};
@@ -911,11 +911,13 @@ async fn public_fallback_handler(
             return res;
         }
         let headers = req.headers().clone();
+        let settings = state.get_settings();
+        let trusted_proxies = parse_trusted_proxies(&settings.trusted_proxies).unwrap_or_default();
         let client_ip = resolve_client_ip(
             &headers,
             Some(addr.ip()),
-            state.config.trust_proxy,
-            &state.config.trusted_proxies,
+            settings.trust_proxy,
+            &trusted_proxies,
         );
         // Guarded public endpoints are read-only (GET/HEAD); never buffer client bodies.
         return handle_guarded_proxy(
@@ -1455,6 +1457,33 @@ mod tests {
             .json()
             .await
             .unwrap();
+        settings_json["trustProxy"] = json!(true);
+        settings_json["trustedProxies"] = json!("not-an-ip");
+        let bad_trusted = client
+            .put(format!("{admin_base}/api/admin/settings"))
+            .header(header::COOKIE, &cookie_pair)
+            .json(&settings_json)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(bad_trusted.status(), StatusCode::BAD_REQUEST);
+        settings_json["trustedProxies"] = json!("127.0.0.1, 10.0.0.0/8,127.0.0.1");
+        let normalized_trusted = client
+            .put(format!("{admin_base}/api/admin/settings"))
+            .header(header::COOKIE, &cookie_pair)
+            .json(&settings_json)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(normalized_trusted.status(), StatusCode::OK);
+        let normalized_trusted_json: serde_json::Value = normalized_trusted.json().await.unwrap();
+        assert_eq!(normalized_trusted_json["trustProxy"], json!(true));
+        assert_eq!(
+            normalized_trusted_json["trustedProxies"],
+            json!("127.0.0.1,10.0.0.0/8")
+        );
+        settings_json["trustProxy"] = json!(false);
+        settings_json["trustedProxies"] = json!("127.0.0.1,::1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16");
         settings_json["versionProvider"] = json!("integration-provider");
         let saved_settings = client
             .put(format!("{admin_base}/api/admin/settings"))

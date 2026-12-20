@@ -173,7 +173,7 @@ function routingProblem(): string | null {
   const f = routingForm;
   if (!inRange(f.maxAttempts, 1, 5)) return "最多尝试次数需为 1–5 的整数";
   if (!inRange(f.attemptTimeoutMs, 500, 120000)) return "单次请求超时需为 500–120000 毫秒";
-  if (!inRange(f.totalTimeoutMs, 500, 300000)) return "总等待上限需为 500–300000 毫秒";
+  if (!inRange(f.totalTimeoutMs, 500, 600000)) return "总等待上限需为 500–600000 毫秒";
   if (f.totalTimeoutMs < f.attemptTimeoutMs) return "总等待上限不能小于单次请求超时";
   if (!inRange(f.probeIntervalSec, 5, 3600)) return "自动检测间隔需为 5–3600 秒";
   if (!inRange(f.failureThreshold, 1, 100)) return "连续失败阈值需为 1–100 的整数";
@@ -573,7 +573,7 @@ onMounted(() => {
               v-model.number="routingForm.totalTimeoutMs"
               type="number"
               min="500"
-              max="300000"
+              max="600000"
               class="field mono"
             />
             <p class="st-hint">所有尝试共用该时间</p>
