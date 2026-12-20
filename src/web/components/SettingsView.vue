@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import type { LogStorageStats, RuntimeSettings } from "@shared/types";
-import { Database, RefreshCw, Tag, Zap } from "lucide-vue-next";
+import { Database, MapPin, RefreshCw, Tag, Zap } from "lucide-vue-next";
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { api } from "../api";
 import { useDraft } from "../composables/useDraft";
 import { formatBytes, formatInterval, formatTime } from "../format";
 import DraftSaveBar from "./ui/DraftSaveBar.vue";
+import UiSelect from "./ui/UiSelect.vue";
 import UiSwitch from "./ui/UiSwitch.vue";
 import UiButton from "./ui/UiButton.vue";
 
@@ -31,9 +32,18 @@ const DEFAULT_SETTINGS: RuntimeSettings = {
   subIdRateLimitMax: 120,
   subIdRateLimitWindowSec: 60,
   trustProxy: false,
-  trustedProxies: "127.0.0.1,::1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16",
+  trustedProxies: "127.0.0.1,::1",
   versionProvider: "",
+  geoMode: "online",
+  geoLocalDbPath: "",
 };
+
+const GEO_MODE_OPTIONS = [
+  { value: "online", label: "在线查询（默认）" },
+  { value: "auto", label: "本地优先，在线回退" },
+  { value: "local", label: "仅本地 MMDB" },
+  { value: "off", label: "关闭（仅显示缓存）" },
+];
 
 const {
   draft: form,
@@ -49,6 +59,13 @@ const loadError = ref("");
 const saving = ref(false);
 
 const logStorage = ref<LogStorageStats | null>(null);
+
+const geoModeValue = computed({
+  get: () => form.geoMode,
+  set: (value: string) => {
+    form.geoMode = value as RuntimeSettings["geoMode"];
+  },
+});
 
 const versionPreview = computed(() => {
   const version = (props.version || "unknown").trim();
@@ -104,6 +121,8 @@ function settingsProblem(): string | null {
   if (!inRange(f.logRetentionDays, 1, 3650)) return "日志最长保留天数需为 1–3650 的整数";
   if (!inRange(f.logMaxRows, 1000, 10000000)) return "日志最大保留条数需为 1000–10000000 的整数";
   if (f.trustProxy && !f.trustedProxies.trim()) return "开启信任反向代理时至少填写一个可信代理 IP 或网段";
+  if (!["online", "local", "auto", "off"].includes(f.geoMode)) return "归属地查询模式无效";
+  if (f.geoMode === "local" && !f.geoLocalDbPath.trim()) return "仅本地归属地模式需要填写 MMDB 数据库路径";
   return null;
 }
 
@@ -318,11 +337,11 @@ onMounted(() => {
                   v-model="form.trustedProxies"
                   type="text"
                   :disabled="!form.trustProxy"
-                  placeholder="127.0.0.1,::1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16"
+                  placeholder="127.0.0.1,::1"
                   class="field mono"
                 />
                 <p class="st-hint">
-                  仅当直连来源命中列表时才采用 X-Forwarded-For / X-Real-IP / CF-Connecting-IP；支持 IP 或 CIDR，逗号分隔。建议填写 Nginx 容器或代理所在网段，公网直连时请保持关闭。
+                  仅当直连来源命中列表时才采用 X-Forwarded-For / X-Real-IP / CF-Connecting-IP；支持 IP 或 CIDR，逗号分隔。建议只填写实际代理的精确 IP（例如 Nginx 容器地址），避免填写整个私网网段导致其他容器伪造客户端 IP；公网直连时请保持关闭。
                 </p>
               </div>
             </div>
@@ -353,6 +372,41 @@ onMounted(() => {
                 <p class="text-[10.5px] tracking-[0.06em] text-ink-3">当前 /version 返回</p>
                 <code class="mono mt-1 block break-all text-[12px] text-ink">{{ versionPreview }}</code>
               </div>
+            </div>
+          </div>
+        </section>
+
+        <section id="settings-geo" class="st-card st-settings-section lg:col-span-2">
+          <header class="st-settings-section-head">
+            <div class="st-settings-head-main">
+              <span class="st-head-icon st-head-icon--blue"><MapPin class="h-3.5 w-3.5" /></span>
+              <h3>IP 归属地</h3>
+            </div>
+          </header>
+          <div class="st-settings-section-body">
+            <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div>
+                <label class="st-label">查询模式</label>
+                <UiSelect v-model="geoModeValue" :options="GEO_MODE_OPTIONS" aria-label="IP 归属地查询模式" />
+                <p class="st-hint">在线查询会调用第三方接口；本地与关闭模式不会发起外部请求</p>
+              </div>
+              <div>
+                <label class="st-label">本地 MMDB 数据库路径</label>
+                <input
+                  v-model="form.geoLocalDbPath"
+                  type="text"
+                  class="field mono"
+                  placeholder="/data/GeoLite2-City.mmdb"
+                />
+                <p class="st-hint">支持 MaxMind GeoIP2 / GeoLite2 City 等 .mmdb（IPv4/IPv6）；仅本地模式必填</p>
+              </div>
+            </div>
+            <div
+              class="mt-4 rounded-field border border-line bg-soft px-3 py-2 text-[11px] leading-relaxed text-ink-3"
+            >
+              模式说明：<strong class="text-ink">在线查询</strong> 优先外部接口；<strong class="text-ink">本地优先</strong>
+              命中本地库时离线返回，否则回退在线；<strong class="text-ink">仅本地</strong>
+              完全不请求外部接口；<strong class="text-ink">关闭</strong> 仅显示已缓存结果与内网/回环等本地标注。
             </div>
           </div>
         </section>

@@ -376,7 +376,7 @@ onBeforeUnmount(() => {
             {{ liveLabel }}
           </UiButton>
           <UiButton
-            title="按当前筛选条件导出，最多包含最近 5000 条匹配日志"
+            title="按当前筛选条件流式导出全部匹配日志"
             @click="downloadExport('csv')"
             variant="quiet"
             size="sm"
@@ -386,7 +386,7 @@ onBeforeUnmount(() => {
             导出 CSV
           </UiButton>
           <UiButton
-            title="按当前筛选条件导出，最多包含最近 5000 条匹配日志"
+            title="按当前筛选条件流式导出全部匹配日志"
             @click="downloadExport('json')"
             variant="quiet"
             size="sm"

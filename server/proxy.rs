@@ -78,6 +78,13 @@ fn upstream_user_agent(headers: &HeaderMap) -> Option<HeaderValue> {
     }
 }
 
+fn cache_key_for(path: &str, query_raw: &str, headers: &HeaderMap) -> String {
+    let user_agent = upstream_user_agent(headers)
+        .map(|value| String::from_utf8_lossy(value.as_bytes()).into_owned())
+        .unwrap_or_default();
+    format!("{path}?{query_raw}\nua={user_agent}")
+}
+
 fn collect_response_headers(headers: &HeaderMap) -> Vec<(String, String)> {
     let mut out = Vec::new();
     for (name, value) in headers.iter() {
@@ -195,6 +202,7 @@ fn confirmed_subscription_fields(
 
 fn write_log(state: &AppState, meta: &RequestMeta<'_>, details: LogDetails) {
     let latency_ms = meta.start.elapsed().as_millis() as u64;
+    state.metrics.observe_latency(latency_ms);
     let failover = details.attempts.len() > 1;
     let attempt_count = if details.attempts.is_empty() {
         if details.cache_status.is_some() { 0 } else { 1 }
@@ -458,6 +466,10 @@ async fn dispatch_upstream(
                             && !deadline.saturating_duration_since(Instant::now()).is_zero()
                         {
                             empty_retries_left -= 1;
+                            state
+                                .metrics
+                                .empty_nodes_retries_total
+                                .fetch_add(1, Ordering::Relaxed);
                             attempts.push(AttemptRecord {
                                 backend_id: backend.id,
                                 backend_name: backend.name.clone(),
@@ -799,7 +811,7 @@ pub async fn handle_guarded_proxy(
     let cache_eligible =
         routing.cache_enabled && method == Method::GET && body_bytes.is_empty();
     if cache_eligible {
-        let cache_key = format!("{path}?{query_raw}");
+        let cache_key = cache_key_for(path, query_raw, headers);
         if let Some(fresh) = state.cache.get_fresh(&cache_key) {
             state.metrics.cache_hits.fetch_add(1, Ordering::Relaxed);
             log_cache_hit(state, &meta, &fresh, "hit");
@@ -1152,6 +1164,21 @@ mod tests {
 
         headers.remove("user-agent");
         assert!(upstream_user_agent(&headers).is_none());
+    }
+
+    #[test]
+    fn cache_key_includes_effective_user_agent() {
+        let mut browser = HeaderMap::new();
+        browser.insert("user-agent", HeaderValue::from_static("Mozilla/5.0 Firefox/120"));
+        let mut clash = HeaderMap::new();
+        clash.insert("user-agent", HeaderValue::from_static("clash-verge/v2.6.0"));
+        let mut flclash = HeaderMap::new();
+        flclash.insert("user-agent", HeaderValue::from_static("FlClash/0.8.80"));
+
+        let browser_key = super::cache_key_for("/sub", "target=auto&url=x", &browser);
+        assert_eq!(browser_key, super::cache_key_for("/sub", "target=auto&url=x", &clash));
+        assert_ne!(browser_key, super::cache_key_for("/sub", "target=auto&url=x", &flclash));
+        assert_eq!(browser_key, super::cache_key_for("/sub", "target=auto&url=x", &browser));
     }
 
     #[test]

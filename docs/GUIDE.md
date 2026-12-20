@@ -172,7 +172,7 @@ Vite 开发代理约定：`/api` 与 `/metrics` 代理到管理端口 `127.0.0.1
 | `UPSTREAM_TIMEOUT_MS` | `25000` | 单个后端请求的总等待上限（范围 1000–120000，最终以首次初始化时的默认值为准） |
 | `DATA_DIR` | `data` | 数据目录，默认数据库位于 `data/subgate.db` |
 | `DB_PATH` | 自动 | 可显式指定 SQLite 路径，`:memory:` 用于临时内存库 |
-| `CLEANUP_INTERVAL_SEC` | `3600` | 后台清理任务间隔（过期日志、黑名单、操作记录） |
+| `CLEANUP_INTERVAL_SEC` | `3600` | 后台清理任务间隔（过期日志、黑名单、操作记录）；空闲页超过 8 MiB 时后台自动 VACUUM 回收空间 |
 | `REDIRECT_ROOT_TO_ADMIN` | `true` | 管理端口访问 `/` 是否重定向到 `/admin/`（公网端口返回公开入口页（含内置使用说明）） |
 | `DEV_FRONTEND_URL` | 空 | 开发模式：设置后管理端口的 `/admin` 返回 302 到 Vite 地址（如 `http://127.0.0.1:27102`），生产留空 |
 | `SUBGATE_SECRET_KEY` | 空 | 设置后，新保存的后端 Token 会加密存入数据库；丢失该密钥将无法解密旧 Token |
@@ -192,10 +192,12 @@ Vite 开发代理约定：`/api` 与 `/metrics` 代理到管理端口 `127.0.0.1
 | `SUB_ID_RATE_LIMIT_ENABLED` | `false` | 是否按订阅 ID 单独限制请求频率 |
 | `SUB_ID_RATE_LIMIT_MAX` | `120` | 单个订阅 ID 在一段时间内最多允许的请求数 |
 | `SUB_ID_RATE_LIMIT_WINDOW_SEC` | `60` | 订阅 ID 频率限制的统计时间段（秒） |
+| `GEO_MODE` | `online` | IP 归属地初始查询模式：`online` / `auto` / `local` / `off`（后台「设置 → IP 归属地」保存后以数据库为准） |
+| `GEO_LOCAL_DB_PATH` | 空 | 本地 MaxMind MMDB 文件路径初始值（如 `/data/GeoLite2-City.mmdb`；后台设置保存后以数据库为准） |
 
-订阅识别完全自动，无需配置参数名或正则：网关收到后端响应后，根据响应头（`Subscription-UserInfo`、`Profile-Update-Interval`）与内容特征（Clash YAML、Surge / Quantumult X 配置段、sing-box / V2Ray JSON、SSD、节点链接或 Base64 节点链接）判断该响应是否为订阅配置。只有确认是订阅配置时，才从请求的来源地址中提取订阅地址、域名、订阅 ID（自动匹配常见参数名 `id/sub_id/subid/token/sub/key/subscribe`、`/s/`、`/sub/`、`/subscribe/`、`/link/`、`/profile/` 短链路径、UUID、长十六进制串或长随机混合串，以及 `/getprofile?name=`）与流量信息并写入日志与订阅统计；被拦截、失败或非订阅响应不会写入这些订阅字段，也不会出现在订阅统计与概览排行中，原始查询参数仍保留在日志中用于排错。订阅页按订阅 ID 汇总请求次数、节点数量（最近一次可识别值）、流量、到期时间、域名及完整订阅地址，默认展示最新地址，更多历史地址通过加高弹窗查看；支持搜索地址、复制订阅 ID / 地址以及直接拉黑订阅 ID 或订阅地址。点击任意订阅行会打开订阅详情弹窗，顶部显示请求次数、节点数、流量、到期与首次出现摘要，下方复用请求日志详情组件展示最近一次请求的完整数据（`latestLogId` 对应日志）；升级前已记录的历史订阅没有节点数量，显示为 `—`。
+订阅识别完全自动，无需配置参数名或正则：网关收到后端响应后，根据响应头（`Subscription-UserInfo`、`Profile-Update-Interval`）与内容特征（Clash YAML、Surge / Quantumult X 配置段、sing-box / V2Ray JSON、SSD、节点链接或 Base64 节点链接）判断该响应是否为订阅配置。只有确认是订阅配置时，才从请求的来源地址中提取订阅地址、域名、订阅 ID（自动匹配常见参数名 `id/sub_id/subid/token/sub/key/subscribe`、`/s/`、`/sub/`、`/subscribe/`、`/link/`、`/profile/` 短链路径、UUID、长十六进制串或长随机混合串，以及 `/getprofile?name=`）与流量信息并写入日志与订阅统计；被拦截、失败或非订阅响应不会写入这些订阅字段，也不会出现在订阅统计与概览排行中，原始查询参数仍保留在日志中用于排错。订阅页按订阅 ID 汇总请求次数、节点数量（最近一次可识别值）、流量、到期时间、域名及完整订阅地址，默认展示最新地址，更多历史地址通过加高弹窗查看；支持搜索地址、复制订阅 ID / 地址以及直接拉黑订阅 ID 或订阅地址。点击任意订阅行会打开订阅详情弹窗，顶部显示请求次数、节点数、流量、到期与首次出现摘要，下方复用请求日志详情组件展示最近一次请求的完整数据（`latestLogId` 对应日志）；弹窗同时展示最近 50 条请求列表（点击切换详情）以及节点数、流量使用百分比趋势图。升级前已记录的历史订阅没有节点数量，显示为 `—`，且不会自动回填旧日志。
 
-以上防护项均可在后台「设置」页动态修改并立即生效（数据库值优先于环境变量）。反向代理 IP 透传（是否信任请求头及可信代理 IP/CIDR 列表）同样在后台「设置 → 访问防护 → 反向代理 IP 透传」配置并持久化到数据库，不再读取环境变量。
+以上防护项均可在后台「设置」页动态修改并立即生效（数据库值优先于环境变量）。反向代理 IP 透传（是否信任请求头及可信代理 IP/CIDR 列表）同样在后台「设置 → 访问防护 → 反向代理 IP 透传」配置并持久化到数据库，不再读取环境变量；默认可信代理仅 `127.0.0.1,::1`，建议只填写实际反向代理的精确 IP。IP 归属地查询模式与本地 MMDB 路径在后台「设置 → IP 归属地」配置并持久化到数据库（支持 `online` / `auto` / `local` / `off`；`local` 模式不发起任何外部请求，`off` 仅展示已缓存结果与本地特殊地址标注；本地库支持 MaxMind GeoIP2/GeoLite2 City `.mmdb` 与 IPv4/IPv6）。
 
 ### 告警
 
@@ -250,16 +252,16 @@ Vite 开发代理约定：`/api` 与 `/metrics` 代理到管理端口 `127.0.0.1
 
 ## 6. 管理后台
 
-管理后台仅在管理监听端口提供：`http://<admin-host>:<ADMIN_PORT>/admin/`（默认 `http://127.0.0.1:27101/admin/`）。首次打开会显示登录页，只需输入管理员密码（管理员账号固定，无需用户名）：未设置 `ADMIN_PASSWORD` 时，首次启动的随机初始密码会输出到服务日志；登录后可在「系统」页修改管理密码，修改后的密码以加盐哈希保存在数据库，重启后保持不变。登录成功后通过 HttpOnly Cookie（`sg_session`，`SameSite=Strict`）保持会话，顶栏右侧可退出登录。登录页支持“保持登录（30 天免登录）”（默认勾选）：勾选后服务端生成随机登录凭证，仅在 SQLite 中保存其 SHA-256 哈希，不保存明文密码；Cookie 有效期 30 天，服务重启后仍可自动登录。每次打开后台校验会话（`GET /api/admin/me`）会把数据库过期时间与 Cookie 同时顺延 30 天，实现滑动续期；未勾选时使用 `SESSION_TTL_HOURS` 会话且仅保存在进程内存，服务重启后需要重新登录。退出登录或修改管理密码会立即撤销相应的记住登录凭证（修改密码会撤销全部会话）。
+管理后台仅在管理监听端口提供：`http://<admin-host>:<ADMIN_PORT>/admin/`（默认 `http://127.0.0.1:27101/admin/`）。首次打开会显示登录页，只需输入管理员密码（管理员账号固定，无需用户名）：未设置 `ADMIN_PASSWORD` 时，首次启动的随机初始密码会输出到服务日志；登录后可在「系统」页修改管理密码，修改后的密码以加盐哈希保存在数据库，重启后保持不变。登录成功后通过 HttpOnly Cookie（`sg_session`，`SameSite=Strict`）保持会话，顶栏右侧可退出登录。登录页支持“保持登录（30 天免登录）”（默认勾选）：勾选后服务端生成随机登录凭证，仅在 SQLite 中保存其 SHA-256 哈希，不保存明文密码；Cookie 有效期 30 天，服务重启后仍可自动登录。每次打开后台校验会话（`GET /api/admin/me`）会把数据库过期时间与 Cookie 同时顺延 30 天，实现滑动续期；未勾选时使用 `SESSION_TTL_HOURS` 会话且仅保存在进程内存，服务重启后需要重新登录。退出登录或修改管理密码会立即撤销相应的记住登录凭证（修改密码会撤销全部会话）。管理员密码使用 Argon2id 哈希存储（旧 SHA-256 哈希在成功登录时自动升级）；可在「系统」页启用 TOTP 两步验证，启用后登录需同时输入 6 位动态验证码；Bearer 认证失败与登录失败共用每 IP 5 次/分钟限速。
 
 - **概览**：关键指标（今日请求、已拦截、活跃 IP、平均耗时；卡片内补充近 24 小时请求与缓存、黑名单与频率限制、黑名单规则数、后端异常与自动切换）、每小时趋势图、后端节点状态列表、高频客户端 IP / 订阅 ID / 订阅域名排行（可直接查看日志或拉黑）。
-- **请求日志**：按 IP、订阅 ID、域名、转换格式和结果筛选（修改条件后需点击“筛选”应用，实时更新、CSV/JSON 导出与结果列表统一使用已应用的条件）；实时更新、清空日志；表格标记“切换×N”与缓存状态；请求详情使用居中弹窗（固定头部与底部操作区，内容区可滚动），展示基本信息、匹配到的黑名单规则、每次尝试过程、订阅节点数、订阅 ID/地址/域名、远程配置、订阅流量信息与错误摘要。
+- **请求日志**：按 IP、订阅 ID、域名、转换格式和结果筛选（修改条件后需点击“筛选”应用，实时更新、按当前筛选条件流式导出全部匹配日志（CSV/JSON，CSV 含 `node_count` 列）与结果列表统一使用已应用的条件）；实时更新、清空日志；表格标记“切换×N”与缓存状态；请求详情使用居中弹窗（固定头部与底部操作区，内容区可滚动），展示基本信息、匹配到的黑名单规则、每次尝试过程、订阅节点数、订阅 ID/地址/域名、远程配置、订阅流量信息与错误摘要。
 - **黑名单**：按类型筛选并显示数量、启用/停用开关、删除确认；支持临时有效期。
-- **订阅**：按订阅 ID 汇总请求次数、节点数量、流量使用进度、到期时间（7 天内到期/已过期提醒）、关联域名；支持搜索与拉黑（列表最多展示最近 500 个订阅，达到上限时汇总会标注统计范围）。点击任意行打开订阅详情弹窗，展示订阅摘要与最近一次请求详情（复用请求日志详情组件），表格中的复制、拉黑与查看全部地址按钮不会触发行点击。
+- **订阅**：按订阅 ID 汇总请求次数、节点数量、流量使用进度、到期时间（7 天内到期/已过期提醒）、关联域名；支持搜索与拉黑（列表最多展示最近 500 个订阅，达到上限时汇总会标注统计范围）。点击任意行打开订阅详情弹窗，展示订阅摘要、节点数与流量趋势图和最近 50 条请求列表，点击历史请求可切换下方请求详情（复用请求日志详情组件）；表格中的复制、拉黑与查看全部地址按钮不会触发行点击。
 - **后端**：节点汇总、分配与缓存设置（使用统一草稿保存栏，修改后即使节点池刷新也不会覆盖未保存内容，支持放弃/保存并在页面顶部吸底显示）、节点卡片（状态、请求/失败/接手/延迟、12 小时迷你柱状图、权重、超时、版本、最近检测时间、错误信息、启用与“暂停接新请求”开关、测试连接/重新加载配置/刷新规则/清除缓存/编辑/删除）、添加/编辑节点弹窗。
-- **转换测试**：页面内嵌转换测试 iframe（替换原站内表单），支持从仓库 JSON 清单动态更新地址：优先拉取 `https://cdn.jsdelivr.net/gh/geekMus/subgate@main/convert-test.json`，失败回退 `https://raw.githubusercontent.com/geekMus/subgate/main/convert-test.json`，均失败或格式无效时使用内置默认 `https://sub.geekmus.com/`；仓库根目录 `convert-test.json` 格式为 `{"url":"https://sub.geekmus.com/"}`，其他实例也可直接读取。已获取过的地址缓存在浏览器 `localStorage`（`sg_convert_test_url`），再次进入页面先展示缓存地址并异步刷新清单；如最新地址有变化，弹出带“切换”按钮的 toast，点击立即切换，不点击则本次保持旧地址但缓存已更新，下次进入直接展示新地址。管理端 CSP 的 `frame-src` 允许 `https://sub.geekmus.com` 与 `https://cdn.jsdelivr.net`，`connect-src` 允许 jsDelivr 与 GitHub raw；`POST /api/admin/convert-test` API 仍保留供脚本调用。
-- **设置**：按“访问防护（频率限制、自动封禁、按订阅 ID 限流、反向代理 IP 透传）/ 公开 /version 标识（提供者名称）/ 日志保留”分组；订阅识别完全自动，不提供识别规则配置。仅在存在未保存修改时于页面顶部显示吸底保存栏（显示未保存项数量、放弃更改/保存设置并支持 Ctrl/⌘+S）；离开有未保存修改的页面时会二次确认。
-- **系统**：集中放置即时生效的账户与运维操作及只读信息：告警通知（发送测试告警）、配置导入导出（导入前二次确认）、管理密码修改（支持行内校验）与最近 20 条管理员操作记录。
+- **转换测试**：页面内嵌转换测试 iframe（替换原站内表单），支持从仓库 JSON 清单动态更新地址：优先拉取 `https://cdn.jsdelivr.net/gh/geekMus/subgate@main/convert-test.json`，失败回退 `https://raw.githubusercontent.com/geekMus/subgate/main/convert-test.json`，均失败或格式无效时使用内置默认 `https://sub.geekmus.com/`；仓库根目录 `convert-test.json` 格式为 `{"url":"https://sub.geekmus.com/"}`，其他实例也可直接读取。已获取过的地址缓存在浏览器 `localStorage`（`sg_convert_test_url`），再次进入页面先展示缓存地址并异步刷新清单；如最新地址有变化，弹出带“切换”按钮的 toast，点击立即切换，不点击则本次保持旧地址但缓存已更新，下次进入直接展示新地址。管理端 CSP 的 `frame-src` 允许 `https://sub.geekmus.com` 与 `https://cdn.jsdelivr.net`，`connect-src` 允许 jsDelivr 与 GitHub raw；前端会校验清单返回的 iframe 地址域名必须在该允许列表内，否则拒绝切换并提示，保留当前页面；`POST /api/admin/convert-test` API 仍保留供脚本调用。
+- **设置**：按“访问防护（频率限制、自动封禁、按订阅 ID 限流、反向代理 IP 透传）/ 公开 /version 标识（提供者名称）/ IP 归属地（查询模式与本地 MMDB 路径）/ 日志保留”分组；订阅识别完全自动，不提供识别规则配置。反向代理可信列表默认仅本机回环，建议只填写实际代理 IP。仅在存在未保存修改时于页面顶部显示吸底保存栏（显示未保存项数量、放弃更改/保存设置并支持 Ctrl/⌘+S）；离开有未保存修改的页面时会二次确认。
+- **系统**：集中放置即时生效的账户与运维操作及只读信息：告警通知（发送测试告警）、配置导入导出（导入前二次确认；先完整校验后单事务应用）、管理密码修改（支持行内校验）、两步验证（TOTP 启用/关闭）、存储与数据（占用查看、分类清理与自动空间回收）与最近 20 条管理员操作记录。
 - **精简展示与信息边界**：登录页只保留品牌、主题切换图标（跟随系统 / 浅色 / 深色循环）与管理员密码登录表单，不展示底部链接、版本或版权信息；登录后左侧边栏仅显示品牌、构建时注入的日期版本号与分组导航（监控 / 节点 / 系统），顶栏显示当前页面标题、后端状态胶囊、主题切换图标与退出登录按钮，`/api/admin/me` 仅返回版本号（不返回提交号、分支或构建时间）。公网 `27100` 的 `/` 保留 header、公开转换入口与内置使用说明，公网错误页只保留状态码、简短标题与返回首页按钮；公网页面不输出构建元数据、控制台归属日志或版本/归属响应头。
 
 后台所有页面采用统一的扁平化控制台布局：桌面端为固定左侧边栏（品牌、版本号与按「监控 / 节点 / 系统」分组的导航）+ 右侧内容区（顶栏显示当前页面标题、后端状态、主题切换图标与退出登录，下方为卡片式内容）；宽度小于 `<1024px` 时侧栏隐藏，改为顶栏汉堡菜单展开抽屉导航（抽屉仅含品牌与导航）。整体保持实色表面、细描边与单一蓝色强调色，不使用毛玻璃背景采样。主题切换为顶栏图标按钮，点击按“跟随系统 → 浅色 → 深色”循环（默认跟随系统，持久化到 `localStorage` 的 `sg_theme`），支持系统配色变化与跨标签页同步，切换时按点击位置播放圆形揭示动画（尊重减少动态效果设置）。有可保存草稿的页面仅在存在未保存修改时显示吸底保存栏，并在切换页面/退出登录或关闭页面时提示未保存修改。
@@ -283,13 +285,17 @@ Vite 开发代理约定：`/api` 与 `/metrics` 代理到管理端口 `127.0.0.1
 | 方法 | 路径 | 说明 |
 |---|---|---|
 | `GET` | `/api/admin/me` | 当前登录状态与版本号（`authenticated`、`authRequired`、`expiresAt`、`version`） |
-| `POST` | `/api/admin/login` | 密码登录（body `{"password":"...","remember":true}`，`remember` 可选，默认 `false`；为 `true` 时写入 30 天持久化免登 Cookie） |
+| `POST` | `/api/admin/login` | 密码登录（body `{"password":"...","remember":true,"totp":"123456"}`，`remember` 默认 `false`；启用 TOTP 时必须提供 `totp`，否则返回 401 且响应含 `totpRequired: true`） |
 | `POST` | `/api/admin/logout` | 退出登录并清除服务端会话与 Cookie |
 | `PUT` | `/api/admin/password` | 修改管理员密码（需要登录，body `currentPassword` / `newPassword`；成功后其他登录会话失效并刷新当前 Cookie） |
+| `GET` | `/api/admin/security/totp` | 查询两步验证是否启用（`{ "enabled": bool }`） |
+| `POST` | `/api/admin/security/totp/setup` | 生成待验证的 TOTP 密钥（返回 base32 `secret` 与 `otpauthUri`，未启用前不生效） |
+| `POST` | `/api/admin/security/totp/enable` | 提交 6 位验证码启用两步验证（body `{"code":"123456"}`） |
+| `POST` | `/api/admin/security/totp/disable` | 关闭两步验证（body `currentPassword` 与 `code`） |
 | `GET` | `/api/admin/stats?hours=24` | 概览统计（1–168 小时） |
 | `GET` | `/api/admin/events` | SSE 实时日志事件 |
 | `GET/DELETE` | `/api/admin/logs` | 日志分页查询 / 按 `olderThanDays` 清理或清空全部 |
-| `GET` | `/api/admin/logs/export?format=csv|json` | 导出日志（最多 5000 条） |
+| `GET` | `/api/admin/logs/export?format=csv|json` | 按筛选条件流式导出全部匹配日志（CSV 新增 `node_count` 列，无 5000 条上限） |
 | `GET` | `/api/admin/logs/storage` | 日志存储统计（总数、最早/最新时间、保留天数、最大条数、清理间隔、待清理数、数据库大小） |
 | `GET` | `/api/admin/storage` | 存储占用总览（主库/WAL/SHM 磁盘占用、数据库逻辑大小与空闲页、各数据表条数与页占用、日志保留策略、内存响应缓存条数） |
 | `POST` | `/api/admin/storage/cleanup` | 分类清理日志与缓存（body `{"targets":[...]}`，支持 `requestLogs` / `auditLogs` / `ipGeoCache` / `responseCache`；清理后执行 `VACUUM` 并截断 WAL，不删除后端、黑名单和设置） |
@@ -307,10 +313,10 @@ Vite 开发代理约定：`/api` 与 `/metrics` 代理到管理端口 `127.0.0.1
 | `GET/DELETE` | `/api/admin/cache` | 缓存统计 / 清空缓存 |
 | `GET` | `/api/admin/audit?page=1&pageSize=20` | 操作记录分页 |
 | `GET` | `/api/admin/subscriptions?hours=720&limit=100` | 订阅统计汇总（含完整订阅地址、节点数量 `nodeCount` 与最近一次请求日志 `latestLogId`） |
-| `GET` | `/api/admin/ip-geo?ips=1.1.1.1,2001:4860:4860::8888` | 批量查询 IP 归属地（IPv4/IPv6，最多 100 个，SQLite 缓存 30 天） |
+| `GET` | `/api/admin/ip-geo?ips=1.1.1.1,2001:4860:4860::8888` | 批量查询 IP 归属地（IPv4/IPv6，最多 100 个，SQLite 缓存 30 天；支持在线/本地 MMDB/关闭模式） |
 | `POST` | `/api/admin/convert-test` | 转换测试（`url`、`target`、`config`、`backendId`） |
 | `GET` | `/api/admin/config/export?includeSecrets=false` | 导出配置 JSON（默认不含 Token） |
-| `POST` | `/api/admin/config/import` | 导入配置 JSON（按后端 URL 合并） |
+| `POST` | `/api/admin/config/import` | 导入配置 JSON（按后端 URL 合并；先完成全部校验再在单个事务中应用） |
 | `POST` | `/api/admin/alerts/test` | 发送测试告警 |
 | `GET` | `/healthz` | 存活检查（公网端口与管理端口均提供） |
 | `GET` | `/metrics` | Prometheus 指标（仅管理端口） |
@@ -360,6 +366,8 @@ curl -H "Authorization: Bearer $ADMIN_PASSWORD" http://127.0.0.1:27101/metrics
 - `subgate_requests_total`、`subgate_requests_allowed_total`、`subgate_requests_blocked_total`、`subgate_requests_ratelimited_total`、`subgate_requests_errors_total`
 - `subgate_failover_requests_total`、`subgate_cache_hits_total`、`subgate_cache_misses_total`、`subgate_cache_coalesced_total`、`subgate_cache_stale_total`
 - `subgate_cache_enabled`、`subgate_cache_entries`
+- `subgate_requests_latency_ms_bucket{le="..."}`、`subgate_requests_latency_ms_sum`、`subgate_requests_latency_ms_count`（请求延迟直方图）、`subgate_empty_nodes_retries_total`（空节点自动重试次数）
+- `subgate_database_logical_bytes`、`subgate_database_free_bytes`、`subgate_database_disk_bytes`、`subgate_database_wal_bytes`
 - `subgate_logs_total`、`subgate_logs_expired_pending`、`subgate_logs_over_limit_pending`、`subgate_logs_retention_days`、`subgate_logs_max_rows`、`subgate_logs_oldest_timestamp_seconds`、`subgate_logs_database_bytes`
 - `subgate_backends_total`、`subgate_backends_enabled`、`subgate_backends_healthy`、`subgate_backends_open_circuit`
 - 按后端标签 `backend="<名称>",id="<id>"`：`subgate_backend_up`、`subgate_backend_circuit_open`、`subgate_backend_requests_total`、`subgate_backend_success_total`、`subgate_backend_failures_total`、`subgate_backend_failovers_in_total`、`subgate_backend_latency_ms`
@@ -393,15 +401,17 @@ SQLite 表：
 - 旧日志字段缺失时默认 `attempt_count=1`、`failover=false`、`attempts=[]`。
 - 旧版 `/api/admin/backend/status` 与 `/api/admin/backend/action` 仍返回兼容结构。
 - 旧版本数据库中的 `admin_sessions` 表已不再使用，可忽略或手动删除。
+- `settings` 表中的管理员密码哈希已升级为 `argon2id$<salt>$<hash>` 格式（旧 `salt:sha256hex` 仍可验证并在登录成功后自动重写）；两步验证密钥保存在 `adminTotpSecret`（设置 `SUBGATE_SECRET_KEY` 时加密存储），CLI 重置管理员密码会同时删除该设置。
+- 本地 IP 归属地数据库文件不写入 SQLite，由管理员自行放置（如 `/data/GeoLite2-City.mmdb`）；`ip_geo` 表仅保存查询缓存。
 - 配置导入时：后端按 URL 合并（未提供 Token 时保留原有 Token，未出现在导入中的后端会被删除）；策略与防护设置覆盖为导入值；黑名单按 `(type, pattern)` 合并。
 
 ## 10. 注意事项与已知限制
 
-1. **管理端口隔离与登录**：管理后台、管理 API 与 `/metrics` 需要管理员密码登录（HttpOnly 会话 Cookie；脚本可用 Bearer 头）；未配置 `ADMIN_PASSWORD` 时 release/Docker 会生成随机初始密码并输出到日志，登录后请在「系统」页修改管理密码（修改后以加盐哈希持久化到数据库）。管理端口默认只监听 `127.0.0.1:27101`；修改 `ADMIN_HOST`、做端口映射或反向代理时，仍应确保只有受信网络可达管理端口，切勿通过公网反向代理暴露 27101；公网只需发布 `PORT`。如前方有 Nginx / Cloudflare / Caddy 反向代理，请在后台「设置 → 访问防护 → 反向代理 IP 透传」开启并仅填写实际代理 IP/CIDR，以记录真实客户端 IP 并避免伪造请求头。基础 Compose 不发布任何端口；显式加载 `docker-compose.ports.yml` 时管理端口仅映射到宿主机回环 `127.0.0.1:${ADMIN_PORT:-27101}`，远程管理推荐 `ssh -L 27101:127.0.0.1:27101 user@server` 后访问 `http://127.0.0.1:27101/admin/`。
+1. **管理端口隔离与登录**：管理后台、管理 API 与 `/metrics` 需要管理员密码登录（HttpOnly 会话 Cookie；脚本可用 Bearer 头）；未配置 `ADMIN_PASSWORD` 时 release/Docker 会生成随机初始密码并输出到日志，登录后请在「系统」页修改管理密码（修改后以加盐哈希持久化到数据库）。管理端口默认只监听 `127.0.0.1:27101`；修改 `ADMIN_HOST`、做端口映射或反向代理时，仍应确保只有受信网络可达管理端口，切勿通过公网反向代理暴露 27101；公网只需发布 `PORT`。如前方有 Nginx / Cloudflare / Caddy 反向代理，请在后台「设置 → 访问防护 → 反向代理 IP 透传」开启并仅填写实际代理 IP/CIDR（默认可信代理只有 `127.0.0.1,::1`；不要填写整段私网，除非你信任该网段内所有主机都不会伪造 `X-Forwarded-For` / `CF-Connecting-IP`），同时确保代理层清理/覆盖客户端传入的转发头。基础 Compose 不发布任何端口；显式加载 `docker-compose.ports.yml` 时管理端口仅映射到宿主机回环 `127.0.0.1:${ADMIN_PORT:-27101}`，远程管理推荐 `ssh -L 27101:127.0.0.1:27101 user@server` 后访问 `http://127.0.0.1:27101/admin/`。
 2. **后端同构**：同一后端池内的 subconverter 应使用一致的配置、规则集与外部网络可达性；不同配置的节点建议使用“固定使用同一节点”方式或独立实例。
 3. **缓存仅内存**：进程重启即清空；订阅结果可能包含节点凭据，因此默认不落盘、默认关闭。
 4. **Token 主密钥**：设置 `SUBGATE_SECRET_KEY` 后请妥善保存；更换或丢失密钥会导致已加密 Token 无法解密，需要重新填写。
 5. **非幂等请求**：POST 等非 GET/HEAD 请求不会进行失败切换重试。
 6. **整包缓冲**：为支持自动切换，网关会先完整接收后端返回内容再发回；如遇超大响应，可在后端与网络层限制，缓存侧可设置 `cacheMaxBodyBytes`。
 7. **告警外部送达**：Webhook 需要目标平台可达且凭据正确；可在后台通过“发送测试告警”验证连通性。
-8. **多实例部署**：当前运行状态（频率限制计数、自动暂停、缓存、节点分配状态）保存在单进程内存，数据库为单机文件；如需多实例部署，需要额外的共享状态和固定入口设计。
+8. **多实例部署**：当前运行状态（频率限制计数、自动暂停、缓存、节点分配状态、待验证 TOTP 密钥）保存在单进程内存，数据库为单机文件；如需多实例部署，需要额外的共享状态和固定入口设计。日志导出为流式响应但会占用一次数据库连接读取；本地 MMDB 路径需在容器内可见并挂载到 `/data`；IP 归属地结果依赖本地库或第三方接口精度。

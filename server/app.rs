@@ -1,6 +1,6 @@
 use std::net::SocketAddr;
-use std::sync::atomic::AtomicU64;
-use std::sync::{Arc, RwLock};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, RwLock};
 use std::time::Duration;
 
 use axum::body::Body;
@@ -39,6 +39,23 @@ pub struct Metrics {
     pub cache_stale: AtomicU64,
     pub cache_coalesced: AtomicU64,
     pub cache_misses: AtomicU64,
+    pub empty_nodes_retries_total: AtomicU64,
+    pub latency_buckets: [AtomicU64; 9],
+    pub latency_sum_ms: AtomicU64,
+    pub latency_count: AtomicU64,
+}
+
+impl Metrics {
+    pub fn observe_latency(&self, latency_ms: u64) {
+        const BOUNDS: [u64; 8] = [50, 100, 250, 500, 1000, 2500, 5000, 10000];
+        let index = BOUNDS
+            .iter()
+            .position(|bound| latency_ms <= *bound)
+            .unwrap_or(BOUNDS.len());
+        self.latency_buckets[index].fetch_add(1, Ordering::Relaxed);
+        self.latency_sum_ms.fetch_add(latency_ms, Ordering::Relaxed);
+        self.latency_count.fetch_add(1, Ordering::Relaxed);
+    }
 }
 
 #[derive(Clone)]
@@ -57,6 +74,7 @@ pub struct AppState {
     admin_auth: Arc<RwLock<AdminCredential>>,
     generated_admin_password: Option<String>,
     settings: Arc<RwLock<RuntimeSettings>>,
+    pending_totp: Arc<Mutex<Option<String>>>,
 }
 
 impl AppState {
@@ -130,6 +148,7 @@ impl AppState {
             admin_auth: Arc::new(RwLock::new(admin_auth)),
             generated_admin_password,
             settings: Arc::new(RwLock::new(initial_settings)),
+            pending_totp: Arc::new(Mutex::new(None)),
         })
     }
 
@@ -152,6 +171,58 @@ impl AppState {
 
     pub fn generated_admin_password(&self) -> Option<String> {
         self.generated_admin_password.clone()
+    }
+
+    pub fn admin_password_needs_rehash(&self) -> bool {
+        self.admin_auth
+            .read()
+            .map(|credential| match &*credential {
+                AdminCredential::Hashed(stored) => {
+                    crate::auth::is_legacy_secret_hash(stored)
+                }
+                AdminCredential::Plain(_) => false,
+            })
+            .unwrap_or(false)
+    }
+
+    pub fn load_totp_secret(&self) -> Option<String> {
+        let stored = self.db.get_app_setting("adminTotpSecret")?;
+        let secret = crate::upstream::decrypt_token(&stored, self.config.secret_key.as_deref());
+        (!secret.is_empty()).then_some(secret)
+    }
+
+    pub fn totp_enabled(&self) -> bool {
+        self.load_totp_secret().is_some()
+    }
+
+    pub fn save_totp_secret(&self, secret_hex: &str) -> rusqlite::Result<()> {
+        let stored = crate::upstream::encrypt_token(secret_hex, self.config.secret_key.as_deref());
+        self.db.set_app_setting("adminTotpSecret", &stored)
+    }
+
+    pub fn clear_totp_secret(&self) -> rusqlite::Result<()> {
+        self.set_pending_totp_secret(None);
+        self.db.delete_app_setting("adminTotpSecret")
+    }
+
+    pub fn pending_totp_secret(&self) -> Option<String> {
+        self.pending_totp
+            .lock()
+            .ok()
+            .and_then(|guard| guard.clone())
+    }
+
+    pub fn set_pending_totp_secret(&self, secret: Option<String>) {
+        if let Ok(mut guard) = self.pending_totp.lock() {
+            *guard = secret;
+        }
+    }
+
+    pub fn verify_totp_now(&self, code: &str) -> bool {
+        let Some(secret) = self.load_totp_secret() else {
+            return false;
+        };
+        crate::auth::verify_totp_code(&secret, code, (crate::db::now_ms() / 1000) as u64)
     }
 
     pub fn update_admin_password(&self, new_password: &str) -> Result<(), String> {
@@ -184,6 +255,11 @@ impl AppState {
                 let _ = state.db.prune_logs_older_than_days(settings.log_retention_days);
                 let _ = state.db.prune_logs_over_max_rows(settings.log_max_rows);
                 let _ = state.db.prune_audit(5000);
+                let db = state.db.clone();
+                let _ = tokio::task::spawn_blocking(move || {
+                    db.reclaim_space_if_needed(8 * 1024 * 1024)
+                })
+                .await;
                 state.guard.prune_memory_buckets();
                 state.sessions.cleanup();
                 let _ = state.db.cleanup_expired_remember_tokens();
@@ -1015,6 +1091,19 @@ pub fn build_admin_router(state: AppState) -> Router {
             "/api/admin/settings",
             get(admin::get_settings).put(admin::save_settings),
         )
+        .route("/api/admin/security/totp", get(admin::totp_status_handler))
+        .route(
+            "/api/admin/security/totp/setup",
+            post(admin::totp_setup_handler),
+        )
+        .route(
+            "/api/admin/security/totp/enable",
+            post(admin::totp_enable_handler),
+        )
+        .route(
+            "/api/admin/security/totp/disable",
+            post(admin::totp_disable_handler),
+        )
         .route("/api/admin/backend/status", get(admin::backend_status))
         .route("/api/admin/backend/action", post(admin::backend_action))
         .route(
@@ -1585,6 +1674,32 @@ mod tests {
             .unwrap();
         let log_detail: RequestLogRecord = serde_json::from_str(&log_detail_text).unwrap();
         assert_eq!(log_detail.node_count, Some(1));
+
+        let csv_export = client
+            .get(format!(
+                "{admin_base}/api/admin/logs/export?format=csv&subId=user_token_99"
+            ))
+            .header(header::COOKIE, &cookie_pair)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(csv_export.status(), 200);
+        let csv_body = csv_export.text().await.unwrap();
+        assert!(csv_body.lines().next().unwrap().contains("node_count"));
+        assert!(csv_body.contains("user_token_99"));
+        let json_export: Vec<RequestLogRecord> = client
+            .get(format!(
+                "{admin_base}/api/admin/logs/export?format=json&subId=user_token_99"
+            ))
+            .header(header::COOKIE, &cookie_pair)
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(json_export.len(), 1);
+        assert_eq!(json_export[0].node_count, Some(1));
 
         // 5b. Non-subscription responses never record subscription identity or analytics.
         let encoded_non_sub =
@@ -2168,6 +2283,10 @@ mod tests {
         assert!(metrics.contains("subgate_backends_total 2"));
         assert!(metrics.contains("subgate_failover_requests_total"));
         assert!(metrics.contains("subgate_cache_entries"));
+        assert!(metrics.contains("subgate_requests_latency_ms_bucket{le=\"50\"}"));
+        assert!(metrics.contains("subgate_requests_latency_ms_count"));
+        assert!(metrics.contains("subgate_database_disk_bytes"));
+        assert!(metrics.contains("subgate_empty_nodes_retries_total"));
 
         let exported: serde_json::Value = auth(client.get(format!("{base}/api/admin/config/export")))
             .send()
@@ -2189,6 +2308,46 @@ mod tests {
         assert_eq!(imported["ok"], true);
         assert_eq!(imported["importedBackends"], 2);
 
+        // A later invalid section must not partially apply earlier sections.
+        let before_backends: serde_json::Value =
+            auth(client.get(format!("{base}/api/admin/backends")))
+                .send()
+                .await
+                .unwrap()
+                .json()
+                .await
+                .unwrap();
+        let before_names: Vec<String> = before_backends["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|item| item["name"].as_str().unwrap().to_string())
+            .collect();
+        let bad_import = json!({
+            "backends": [{ "name": "should-not-apply", "url": "http://127.0.0.1:9" }],
+            "settings": { "trustProxy": true, "trustedProxies": "definitely-not-an-ip" }
+        });
+        let bad_res = auth(client.post(format!("{base}/api/admin/config/import")))
+            .json(&bad_import)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(bad_res.status(), StatusCode::BAD_REQUEST);
+        let after_backends: serde_json::Value =
+            auth(client.get(format!("{base}/api/admin/backends")))
+                .send()
+                .await
+                .unwrap()
+                .json()
+                .await
+                .unwrap();
+        let after_names: Vec<String> = after_backends["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|item| item["name"].as_str().unwrap().to_string())
+            .collect();
+        assert_eq!(after_names, before_names);
     }
 
     #[tokio::test]
@@ -2981,5 +3140,228 @@ mod tests {
         );
 
         let _ = std::fs::remove_file(&db_path);
+    }
+    #[tokio::test]
+    async fn bearer_auth_rate_limit_and_legacy_password_hash_upgrade() {
+        let db_path =
+            std::env::temp_dir().join(format!("subgate-legacy-hash-{}.db", crate::db::now_ms()));
+        let db_path_str = db_path.to_string_lossy().into_owned();
+        {
+            let db = GuardDatabase::open(&db_path_str).unwrap();
+            let salt = "00112233445566778899aabbccddeeff";
+            let legacy = format!(
+                "{salt}:{}",
+                crate::auth::sha256_hex(&format!("{salt}test-admin-secret"))
+            );
+            db.save_admin_password_hash(&legacy).unwrap();
+        }
+        let mut cfg = ServerConfig::from_env();
+        cfg.host = "127.0.0.1".into();
+        cfg.port = 0;
+        cfg.admin_host = "127.0.0.1".into();
+        cfg.admin_port = 0;
+        cfg.admin_password = Some("ignored-env-password".into());
+        cfg.db_path = db_path_str.clone();
+        cfg.default_settings.rate_limit_enabled = false;
+        let state = AppState::new(cfg).unwrap();
+        let (_public_base, admin_base) = spawn_dual(state.clone()).await;
+        let client = Client::new();
+
+        let valid = client
+            .get(format!("{admin_base}/api/admin/stats"))
+            .bearer_auth("test-admin-secret")
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(valid.status(), StatusCode::OK);
+
+        for _ in 0..5 {
+            let res = client
+                .get(format!("{admin_base}/api/admin/stats"))
+                .bearer_auth("wrong-token")
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(res.status(), StatusCode::UNAUTHORIZED);
+        }
+        let locked = client
+            .get(format!("{admin_base}/api/admin/stats"))
+            .bearer_auth("test-admin-secret")
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(locked.status(), StatusCode::TOO_MANY_REQUESTS);
+        assert!(locked.headers().contains_key(header::RETRY_AFTER));
+
+        state.sessions.clear_all_login_failures();
+        let login = client
+            .post(format!("{admin_base}/api/admin/login"))
+            .json(&json!({ "password": "test-admin-secret" }))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(login.status(), StatusCode::OK);
+        let stored = state.db.load_admin_password_hash().unwrap();
+        assert!(stored.starts_with("argon2id$"));
+        let _ = std::fs::remove_file(&db_path);
+    }
+
+    #[tokio::test]
+    async fn totp_is_required_for_login_and_can_be_disabled() {
+        let mut cfg = ServerConfig::from_env();
+        cfg.host = "127.0.0.1".into();
+        cfg.port = 0;
+        cfg.admin_host = "127.0.0.1".into();
+        cfg.admin_port = 0;
+        cfg.db_path = ":memory:".into();
+        cfg.admin_password = Some("test-admin-secret".into());
+        cfg.default_settings.rate_limit_enabled = false;
+        let state = AppState::new(cfg).unwrap();
+        let (_public_base, admin_base) = spawn_dual(state.clone()).await;
+        let client = Client::new();
+
+        let status: serde_json::Value = client
+            .get(format!("{admin_base}/api/admin/security/totp"))
+            .bearer_auth("test-admin-secret")
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(status["enabled"], false);
+
+        let setup: serde_json::Value = client
+            .post(format!("{admin_base}/api/admin/security/totp/setup"))
+            .bearer_auth("test-admin-secret")
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert!(setup["otpauthUri"].as_str().unwrap().starts_with("otpauth://totp/"));
+        assert!(!setup["secret"].as_str().unwrap().is_empty());
+        let secret_hex = state.pending_totp_secret().expect("pending TOTP secret");
+        let code = crate::auth::totp_code(&secret_hex, (crate::db::now_ms() / 1000) as u64)
+            .expect("TOTP code");
+        let enabled = client
+            .post(format!("{admin_base}/api/admin/security/totp/enable"))
+            .bearer_auth("test-admin-secret")
+            .json(&json!({ "code": code }))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(enabled.status(), StatusCode::OK);
+
+        let missing = client
+            .post(format!("{admin_base}/api/admin/login"))
+            .json(&json!({ "password": "test-admin-secret" }))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(missing.status(), StatusCode::UNAUTHORIZED);
+        let missing_json: serde_json::Value = missing.json().await.unwrap();
+        assert_eq!(missing_json["totpRequired"], true);
+
+        let current_code =
+            crate::auth::totp_code(&secret_hex, (crate::db::now_ms() / 1000) as u64).unwrap();
+        let login_ok = client
+            .post(format!("{admin_base}/api/admin/login"))
+            .json(&json!({ "password": "test-admin-secret", "totp": current_code }))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(login_ok.status(), StatusCode::OK);
+
+        let disable_code =
+            crate::auth::totp_code(&secret_hex, (crate::db::now_ms() / 1000) as u64).unwrap();
+        let disabled = client
+            .post(format!("{admin_base}/api/admin/security/totp/disable"))
+            .bearer_auth("test-admin-secret")
+            .json(&json!({ "currentPassword": "test-admin-secret", "code": disable_code }))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(disabled.status(), StatusCode::OK);
+        let status_after: serde_json::Value = client
+            .get(format!("{admin_base}/api/admin/security/totp"))
+            .bearer_auth("test-admin-secret")
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(status_after["enabled"], false);
+        let login_without_totp = client
+            .post(format!("{admin_base}/api/admin/login"))
+            .json(&json!({ "password": "test-admin-secret" }))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(login_without_totp.status(), StatusCode::OK);
+    }
+    #[tokio::test]
+    async fn logs_export_streams_all_rows_beyond_5000() {
+        use crate::models::{NewRequestLog, RequestAction};
+        let mut cfg = ServerConfig::from_env();
+        cfg.host = "127.0.0.1".into();
+        cfg.port = 0;
+        cfg.admin_host = "127.0.0.1".into();
+        cfg.admin_port = 0;
+        cfg.db_path = ":memory:".into();
+        cfg.admin_password = Some("test-admin-secret".into());
+        cfg.default_settings.rate_limit_enabled = false;
+        let state = AppState::new(cfg).unwrap();
+        let now = crate::db::now_ms();
+        for i in 0..5001_i64 {
+            state
+                .db
+                .insert_log(NewRequestLog {
+                    ts: now - i,
+                    client_ip: "127.0.0.1".into(),
+                    user_agent: "export-test".into(),
+                    method: "GET".into(),
+                    path: "/sub".into(),
+                    query_raw: String::new(),
+                    target: "clash".into(),
+                    config_url: String::new(),
+                    sub_urls: Vec::new(),
+                    sub_domains: Vec::new(),
+                    sub_ids: Vec::new(),
+                    status_code: 200,
+                    upstream_status: Some(200),
+                    latency_ms: 1,
+                    response_bytes: 1,
+                    action: RequestAction::Allow,
+                    matched_rule_id: None,
+                    matched_rule_type: None,
+                    matched_rule_value: None,
+                    error_message: None,
+                    userinfo: None,
+                    response_kind: Some("subscription".into()),
+                    node_count: Some(1),
+                    backend_id: None,
+                    backend_name: None,
+                    attempt_count: 1,
+                    failover: false,
+                    attempts: Vec::new(),
+                    cache_status: None,
+                })
+                .unwrap();
+        }
+        let (_public_base, admin_base) = spawn_dual(state).await;
+        let body = Client::new()
+            .get(format!("{admin_base}/api/admin/logs/export?format=csv"))
+            .bearer_auth("test-admin-secret")
+            .send()
+            .await
+            .unwrap()
+            .text()
+            .await
+            .unwrap();
+        assert_eq!(body.lines().count(), 5002);
+        assert!(body.lines().next().unwrap().contains("node_count"));
     }
 }

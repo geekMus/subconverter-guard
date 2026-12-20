@@ -122,6 +122,15 @@ pub fn resolve_client_ip(
         return peer_str;
     }
 
+    // Reverse proxies such as Nginx always overwrite X-Real-IP with $remote_addr
+    // (after real_ip restoration), so prefer it over client-forwardable headers.
+    if let Some(real_ip) = headers.get("x-real-ip").and_then(|v| v.to_str().ok()) {
+        let norm = normalize_ip(real_ip);
+        if is_valid_ip(&norm) {
+            return norm;
+        }
+    }
+
     if let Some(cf) = headers.get("cf-connecting-ip").and_then(|v| v.to_str().ok()) {
         let norm = normalize_ip(cf);
         if is_valid_ip(&norm) {
@@ -142,13 +151,6 @@ pub fn resolve_client_ip(
         }
         if let Some(first) = chain.first() {
             return first.clone();
-        }
-    }
-
-    if let Some(real_ip) = headers.get("x-real-ip").and_then(|v| v.to_str().ok()) {
-        let norm = normalize_ip(real_ip);
-        if is_valid_ip(&norm) {
-            return norm;
         }
     }
 
@@ -214,6 +216,14 @@ mod tests {
         assert_eq!(
             resolve_client_ip(&headers, Some("10.0.0.2".parse().unwrap()), true, &trusted),
             "198.51.100.7"
+        );
+
+        // Nginx overwrites X-Real-IP with the restored peer address; it must win
+        // over a client-supplied CF-Connecting-IP / X-Forwarded-For.
+        headers.insert("x-real-ip", HeaderValue::from_static("203.0.113.42"));
+        assert_eq!(
+            resolve_client_ip(&headers, Some("10.0.0.2".parse().unwrap()), true, &trusted),
+            "203.0.113.42"
         );
     }
 }

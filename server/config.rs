@@ -124,6 +124,18 @@ impl ServerConfig {
                 trust_proxy: false,
                 trusted_proxies: DEFAULT_TRUSTED_PROXIES.to_string(),
                 version_provider: env_var("VERSION_PROVIDER").unwrap_or_default(),
+                geo_mode: match env_var("GEO_MODE")
+                    .unwrap_or_default()
+                    .to_lowercase()
+                    .as_str()
+                {
+                    "local" => "local",
+                    "auto" => "auto",
+                    "off" => "off",
+                    _ => "online",
+                }
+                .into(),
+                geo_local_db_path: env_var("GEO_LOCAL_DB_PATH").unwrap_or_default(),
             },
         }
     }

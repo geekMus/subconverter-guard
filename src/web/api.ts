@@ -18,6 +18,8 @@ import type {
   RoutingSettings,
   RuntimeSettings,
   StorageCleanupResult,
+  TotpSetup,
+  TotpStatus,
   StorageCleanupTarget,
   StorageOverview,
   SubscriptionInsight,
@@ -27,6 +29,7 @@ export class ApiError extends Error {
   constructor(
     public readonly status: number,
     message: string,
+    public readonly totpRequired: boolean = false,
   ) {
     super(message);
   }
@@ -44,16 +47,18 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 
   if (!res.ok) {
     let message = `请求失败（状态码 ${res.status}）`;
+    let totpRequired = false;
     try {
-      const data = (await res.json()) as { error?: string };
+      const data = (await res.json()) as { error?: string; totpRequired?: boolean };
       if (data.error) message = data.error;
+      totpRequired = data.totpRequired === true;
     } catch {
       // fallback to status code
     }
     if (res.status === 401 && path !== "/api/admin/login" && typeof window !== "undefined") {
       window.dispatchEvent(new Event("sg-auth-expired"));
     }
-    throw new ApiError(res.status, message);
+    throw new ApiError(res.status, message, totpRequired);
   }
 
   return (await res.json()) as T;
@@ -84,10 +89,14 @@ function buildLogQuery(params: LogQueryParams): string {
 
 export const api = {
   me: () => request<AuthState>("/api/admin/me"),
-  login: (password: string, remember = false) =>
+  login: (password: string, remember = false, totp?: string) =>
     request<AuthState>("/api/admin/login", {
       method: "POST",
-      body: JSON.stringify({ password, remember }),
+      body: JSON.stringify({
+        password,
+        remember,
+        ...(totp ? { totp } : {}),
+      }),
     }),
   logout: () =>
     request<{ ok: boolean }>("/api/admin/logout", {
@@ -155,6 +164,19 @@ export const api = {
     request<RuntimeSettings>("/api/admin/settings", {
       method: "PUT",
       body: JSON.stringify(settings),
+    }),
+
+  totpStatus: () => request<TotpStatus>("/api/admin/security/totp"),
+  totpSetup: () => request<TotpSetup>("/api/admin/security/totp/setup", { method: "POST" }),
+  totpEnable: (code: string) =>
+    request<{ ok: boolean; enabled: boolean }>("/api/admin/security/totp/enable", {
+      method: "POST",
+      body: JSON.stringify({ code }),
+    }),
+  totpDisable: (currentPassword: string, code: string) =>
+    request<{ ok: boolean; enabled: boolean }>("/api/admin/security/totp/disable", {
+      method: "POST",
+      body: JSON.stringify({ currentPassword, code }),
     }),
 
   // Legacy single-backend endpoints (kept for backwards compatibility).

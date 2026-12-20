@@ -301,8 +301,7 @@ pub struct StorageCleanupResult {
     pub storage: StorageOverview,
 }
 
-pub const DEFAULT_TRUSTED_PROXIES: &str =
-    "127.0.0.1,::1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16";
+pub const DEFAULT_TRUSTED_PROXIES: &str = "127.0.0.1,::1";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -321,6 +320,10 @@ pub struct RuntimeSettings {
     pub trust_proxy: bool,
     pub trusted_proxies: String,
     pub version_provider: String,
+    /// 归属地查询模式：online（在线接口）/ local（仅本地 MMDB）/ auto（本地优先，在线回退）/ off（仅显示已缓存数据）
+    pub geo_mode: String,
+    /// 本地 MaxMind MMDB 文件路径（GeoIP2 / GeoLite2 City 等）
+    pub geo_local_db_path: String,
 }
 
 impl Default for RuntimeSettings {
@@ -340,6 +343,8 @@ impl Default for RuntimeSettings {
             trust_proxy: false,
             trusted_proxies: DEFAULT_TRUSTED_PROXIES.to_string(),
             version_provider: String::new(),
+            geo_mode: "online".into(),
+            geo_local_db_path: String::new(),
         }
     }
 }

@@ -1,10 +1,12 @@
 use std::collections::{HashMap, HashSet};
+use std::fs;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 use std::str::FromStr;
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use reqwest::Client;
+use serde::Deserialize;
 use serde_json::Value;
 
 use crate::db::{GuardDatabase, now_ms};
@@ -25,11 +27,117 @@ enum GeoProvider {
     GeoJs,
 }
 
+struct LocalGeoDb {
+    path: String,
+    modified: Option<SystemTime>,
+    reader: maxminddb::Reader<maxminddb::Mmap>,
+}
+
+#[derive(Debug, Deserialize, Default)]
+struct MmdbNames {
+    #[serde(rename = "zh-CN")]
+    zh_cn: Option<String>,
+    #[serde(rename = "zh-TW")]
+    zh_tw: Option<String>,
+    en: Option<String>,
+}
+
+impl MmdbNames {
+    fn pick(&self) -> Option<String> {
+        self.zh_cn
+            .clone()
+            .or_else(|| self.zh_tw.clone())
+            .or_else(|| self.en.clone())
+    }
+}
+
+#[derive(Debug, Deserialize, Default)]
+struct MmdbPlace {
+    names: Option<MmdbNames>,
+}
+
+#[derive(Debug, Deserialize, Default)]
+struct MmdbCountry {
+    iso_code: Option<String>,
+    names: Option<MmdbNames>,
+}
+
+#[derive(Debug, Deserialize, Default)]
+struct MmdbLocation {
+    time_zone: Option<String>,
+}
+
+#[derive(Debug, Deserialize, Default)]
+struct MmdbPostal {
+    code: Option<String>,
+}
+
+#[derive(Debug, Deserialize, Default)]
+struct MmdbTraits {
+    autonomous_system_number: Option<u32>,
+    autonomous_system_organization: Option<String>,
+    isp: Option<String>,
+    organization: Option<String>,
+}
+
+#[derive(Debug, Deserialize, Default)]
+struct MmdbCityRecord {
+    city: Option<MmdbPlace>,
+    country: Option<MmdbCountry>,
+    registered_country: Option<MmdbCountry>,
+    location: Option<MmdbLocation>,
+    postal: Option<MmdbPostal>,
+    traits: Option<MmdbTraits>,
+    subdivisions: Option<Vec<MmdbPlace>>,
+}
+
+pub fn validate_local_db_path(path: &str) -> Result<(), String> {
+    let trimmed = path.trim();
+    if trimmed.is_empty() {
+        return Err("本地 IP 数据库路径不能为空".into());
+    }
+    if trimmed.chars().count() > 1024 {
+        return Err("本地 IP 数据库路径过长（最多 1024 个字符）".into());
+    }
+    let meta = fs::metadata(trimmed).map_err(|_| "本地 IP 数据库文件不存在或无法读取".to_string())?;
+    if !meta.is_file() {
+        return Err("本地 IP 数据库路径必须指向文件".into());
+    }
+    // SAFETY: the configured database is a local admin-managed file; it should be
+    // replaced atomically (rename) rather than modified in place while the service runs.
+    unsafe { maxminddb::Reader::open_mmap(trimmed) }
+        .map_err(|e| format!("无法读取本地 IP 数据库：{e}"))?;
+    Ok(())
+}
+
+pub fn normalize_geo_settings(mode: &str, path: &str) -> Result<(String, String), String> {
+    let mode = mode.trim().to_ascii_lowercase();
+    if !matches!(mode.as_str(), "online" | "local" | "auto" | "off") {
+        return Err("归属地查询模式无效（支持 online / local / auto / off）".into());
+    }
+    let path = path.trim().to_string();
+    if path.chars().count() > 1024 {
+        return Err("本地 IP 数据库路径过长（最多 1024 个字符）".into());
+    }
+    match mode.as_str() {
+        "local" => {
+            if path.is_empty() {
+                return Err("本地查询模式需要填写本地 MMDB 数据库路径".into());
+            }
+            validate_local_db_path(&path)?;
+        }
+        "auto" if !path.is_empty() => validate_local_db_path(&path)?,
+        _ => {}
+    }
+    Ok((mode, path))
+}
+
 #[derive(Clone)]
 pub struct IpGeoResolver {
     client: Client,
     db: Arc<GuardDatabase>,
     failed: Arc<Mutex<HashMap<String, Instant>>>,
+    local: Arc<Mutex<Option<LocalGeoDb>>>,
 }
 
 impl IpGeoResolver {
@@ -38,18 +146,101 @@ impl IpGeoResolver {
             client,
             db,
             failed: Arc::new(Mutex::new(HashMap::new())),
+            local: Arc::new(Mutex::new(None)),
         }
     }
 
-    /// Drop both the in-memory failure cache and the persisted IP geo cache.
-    pub fn clear_cache(&self) -> rusqlite::Result<usize> {
-        if let Ok(mut failed) = self.failed.lock() {
-            failed.clear();
+    fn lookup_local(&self, original: &str, ip: IpAddr, path: &str) -> Option<IpGeoInfo> {
+        let trimmed = path.trim();
+        if trimmed.is_empty() {
+            return None;
         }
-        self.db.clear_ip_geo_cache()
+        let modified = fs::metadata(trimmed).and_then(|meta| meta.modified()).ok();
+        let mut guard = self.local.lock().ok()?;
+        let reload = match guard.as_ref() {
+            Some(db) => db.path != trimmed || db.modified != modified,
+            None => true,
+        };
+        if reload {
+            // SAFETY: see validate_local_db_path; readers are reloaded when metadata changes.
+            let reader = unsafe { maxminddb::Reader::open_mmap(trimmed) }.ok()?;
+            *guard = Some(LocalGeoDb {
+                path: trimmed.to_string(),
+                modified,
+                reader,
+            });
+        }
+        let db = guard.as_ref()?;
+        let lookup = db.reader.lookup(ip).ok()?;
+        let record = lookup.decode::<MmdbCityRecord>().ok().flatten()?;
+        let country = record.country.as_ref();
+        let registered = record.registered_country.as_ref();
+        let country_name = country
+            .and_then(|c| c.names.as_ref())
+            .and_then(MmdbNames::pick)
+            .or_else(|| {
+                registered
+                    .and_then(|c| c.names.as_ref())
+                    .and_then(MmdbNames::pick)
+            });
+        let country_code = country
+            .and_then(|c| c.iso_code.clone())
+            .or_else(|| registered.and_then(|c| c.iso_code.clone()));
+        let region = record
+            .subdivisions
+            .as_ref()
+            .and_then(|list| list.first())
+            .and_then(|place| place.names.as_ref())
+            .and_then(MmdbNames::pick);
+        let city = record
+            .city
+            .as_ref()
+            .and_then(|place| place.names.as_ref())
+            .and_then(MmdbNames::pick);
+        let timezone = record
+            .location
+            .as_ref()
+            .and_then(|location| location.time_zone.clone());
+        let postal_code = record
+            .postal
+            .as_ref()
+            .and_then(|postal| postal.code.clone());
+        let traits = record.traits.as_ref();
+        let isp = traits.and_then(|t| t.isp.clone());
+        let organization = traits.and_then(|t| {
+            t.organization
+                .clone()
+                .or_else(|| t.autonomous_system_organization.clone())
+        });
+        let asn = traits.and_then(|t| t.autonomous_system_number);
+        build_geo(
+            original,
+            "local:mmdb",
+            country_name,
+            country_code,
+            region,
+            city,
+            isp,
+            organization,
+            asn,
+            timezone,
+            postal_code,
+        )
     }
 
-    pub async fn resolve_many(&self, raw_ips: &[String]) -> Vec<IpGeoInfo> {
+    pub async fn resolve_many(
+        &self,
+        raw_ips: &[String],
+        geo_mode: &str,
+        local_db_path: &str,
+    ) -> Vec<IpGeoInfo> {
+        let mode = match geo_mode.trim().to_ascii_lowercase().as_str() {
+            "local" => "local",
+            "auto" => "auto",
+            "off" => "off",
+            _ => "online",
+        };
+        let local_path = local_db_path.trim().to_owned();
         let mut results = Vec::new();
         let mut missing: Vec<(String, String)> = Vec::new();
         let mut seen = HashSet::new();
@@ -80,12 +271,14 @@ impl IpGeoResolver {
                 results.push(info);
                 continue;
             }
-            if let Ok(guard) = self.failed.lock() {
-                if let Some(at) = guard.get(&key).copied() {
-                    if at.elapsed() < GEO_FAILURE_TTL {
-                        continue;
-                    }
-                }
+            if mode == "off" {
+                continue;
+            }
+            if let Ok(guard) = self.failed.lock()
+                && let Some(at) = guard.get(&key).copied()
+                && at.elapsed() < GEO_FAILURE_TTL
+            {
+                continue;
             }
             missing.push((raw.to_string(), key));
         }
@@ -96,8 +289,12 @@ impl IpGeoResolver {
                 let resolver = self.clone();
                 let original = original.clone();
                 let key = key.clone();
+                let mode = mode.to_owned();
+                let local_path = local_path.clone();
                 handles.push(tokio::spawn(async move {
-                    resolver.resolve_public_one(original, key).await
+                    resolver
+                        .resolve_public_one(original, key, &mode, &local_path)
+                        .await
                 }));
             }
             for handle in handles {
@@ -109,7 +306,24 @@ impl IpGeoResolver {
         results
     }
 
-    async fn resolve_public_one(&self, original: String, key: String) -> Option<IpGeoInfo> {
+    async fn resolve_public_one(
+        &self,
+        original: String,
+        key: String,
+        mode: &str,
+        local_path: &str,
+    ) -> Option<IpGeoInfo> {
+        if mode == "local" || mode == "auto" {
+            if let Ok(ip) = key.parse::<IpAddr>()
+                && let Some(geo) = self.lookup_local(&original, ip, local_path)
+            {
+                let _ = self.db.save_ip_geo(&key, &geo, now_ms());
+                return Some(geo);
+            }
+            if mode == "local" {
+                return None;
+            }
+        }
         match self.lookup_public(&key).await {
             Some(mut geo) => {
                 if self.db.save_ip_geo(&key, &geo, now_ms()).is_err() {
@@ -125,6 +339,14 @@ impl IpGeoResolver {
                 None
             }
         }
+    }
+
+    /// Drop both the in-memory failure cache and the persisted IP geo cache.
+    pub fn clear_cache(&self) -> rusqlite::Result<usize> {
+        if let Ok(mut failed) = self.failed.lock() {
+            failed.clear();
+        }
+        self.db.clear_ip_geo_cache()
     }
 
     async fn lookup_public(&self, key: &str) -> Option<IpGeoInfo> {
@@ -487,5 +709,53 @@ mod tests {
         assert_eq!(info.asn, Some(45102));
         assert_eq!(info.organization.as_deref(), Some("Alibaba (US) Technology Co., Ltd."));
         assert_eq!(info.country_code.as_deref(), Some("CN"));
+    }
+
+    #[tokio::test]
+    async fn local_mmdb_lookup_and_geo_mode_validation() {
+        let fixture = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("server/tests/fixtures/GeoIP2-City-Test.mmdb");
+        let path = fixture.to_string_lossy().into_owned();
+        assert!(validate_local_db_path(&path).is_ok());
+        assert!(validate_local_db_path("/nonexistent/subgate.mmdb").is_err());
+        assert!(normalize_geo_settings("local", "").is_err());
+        assert!(normalize_geo_settings("invalid", "").is_err());
+        assert!(normalize_geo_settings("auto", "/nonexistent/subgate.mmdb").is_err());
+        let (mode, normalized) =
+            normalize_geo_settings(" LOCAL ", format!("  {path}  ").as_str()).unwrap();
+        assert_eq!(mode, "local");
+        assert_eq!(normalized, path);
+
+        let db = Arc::new(GuardDatabase::open(":memory:").unwrap());
+        let resolver = IpGeoResolver::new(db.clone(), Client::new());
+        assert!(
+            resolver
+                .resolve_many(&["81.2.69.142".into()], "off", &path)
+                .await
+                .is_empty()
+        );
+        let results = resolver
+            .resolve_many(&["81.2.69.142".into(), "2001:218::".into()], "local", &path)
+            .await;
+        let ipv4 = results
+            .iter()
+            .find(|item| item.ip == "81.2.69.142")
+            .expect("ipv4 result");
+        assert_eq!(ipv4.country_code.as_deref(), Some("GB"));
+        assert_eq!(ipv4.source.as_deref(), Some("local:mmdb"));
+        assert!(ipv4.city.is_some());
+        assert_eq!(
+            db.get_ip_geo("81.2.69.142", 0)
+                .unwrap()
+                .country_code
+                .as_deref(),
+            Some("GB")
+        );
+        let ipv6 = results.iter().find(|item| item.ip == "2001:218::");
+        assert!(
+            ipv6.is_some(),
+            "expected IPv6 local lookup, got: {:?}",
+            results.iter().map(|item| item.ip.clone()).collect::<Vec<_>>()
+        );
     }
 }

@@ -142,6 +142,15 @@ export interface StorageOverview {
 
 export type StorageCleanupTarget = "requestLogs" | "auditLogs" | "ipGeoCache" | "responseCache";
 
+export interface TotpStatus {
+  enabled: boolean;
+}
+
+export interface TotpSetup {
+  secret: string;
+  otpauthUri: string;
+}
+
 export interface StorageCleanupResult {
   clearedRequestLogs: number;
   clearedAuditLogs: number;
@@ -167,6 +176,8 @@ export interface RuntimeSettings {
   trustProxy: boolean;
   trustedProxies: string;
   versionProvider: string;
+  geoMode: "online" | "local" | "auto" | "off";
+  geoLocalDbPath: string;
 }
 
 export interface BackendStatus {

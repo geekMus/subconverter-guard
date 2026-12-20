@@ -11,10 +11,13 @@ path = "server/main.rs"
 
 [dependencies]
 aes-gcm = "0.11"
+argon2 = "0.5"
 axum = { version = "0.8", features = ["json", "macros"] }
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 hex = "0.4"
+hmac = "0.12"
 ipnet = "2"
+maxminddb = { version = "0.34", features = ["mmap"] }
 mime_guess = "2"
 percent-encoding = "2"
 rand = "0.10"
@@ -23,6 +26,7 @@ rusqlite = { version = "0.44", features = ["bundled"] }
 rust-embed = { version = "8", features = ["interpolate-folder-path"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+sha1 = "0.10"
 sha2 = "0.11"
 subtle = "2"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "signal", "time", "sync"] }
