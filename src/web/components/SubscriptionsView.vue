@@ -14,6 +14,7 @@ const emit = defineEmits<{
 }>();
 
 const items = ref<SubscriptionInsight[]>([]);
+const expandedUrls = ref<Set<string>>(new Set());
 const loading = ref(false);
 const query = ref("");
 const SUBSCRIPTION_LIMIT = 500;
@@ -98,6 +99,17 @@ function trafficInfo(item: SubscriptionInsight) {
   const used = (item.upload ?? 0) + (item.download ?? 0);
   const percent = Math.max(0, Math.min(100, Math.round((used / (item.total ?? 1)) * 100)));
   return { used, total: item.total ?? 0, percent };
+}
+
+function firstUrl(item: SubscriptionInsight): string {
+  return item.subUrls[0] ?? "";
+}
+
+function toggleUrls(subId: string) {
+  const next = new Set(expandedUrls.value);
+  if (next.has(subId)) next.delete(subId);
+  else next.add(subId);
+  expandedUrls.value = next;
 }
 
 async function copyText(text: string) {
@@ -222,7 +234,7 @@ onMounted(() => {
             </template>
 
             <tr v-for="item in filtered" v-else :key="item.subId" class="st-table__row">
-              <td class="min-w-0">
+              <td class="min-w-0 align-top">
                 <div class="st-sub-id-row flex items-center justify-between gap-2">
                   <div class="mono min-w-0 max-w-[96px] truncate font-medium text-ink sm:max-w-[260px]" :title="item.subId">
                     {{ item.subId }}
@@ -259,19 +271,15 @@ onMounted(() => {
                 </div>
               </td>
               <td class="min-w-[240px] max-w-[420px] align-top">
-                <div v-if="item.subUrls.length > 0" class="space-y-2">
-                  <div
-                    v-for="u in item.subUrls"
-                    :key="u"
-                    class="rounded-field border border-line bg-soft p-2.5"
-                  >
-                    <div class="mono break-all text-[11px] leading-relaxed text-ink">{{ u }}</div>
+                <template v-if="item.subUrls.length > 0">
+                  <div class="rounded-field border border-line bg-soft p-2.5">
+                    <div class="mono break-all text-[11px] leading-relaxed text-ink">{{ firstUrl(item) }}</div>
                     <div class="mt-1.5 flex flex-wrap items-center gap-1">
-                      <UiButton @click="copyText(u)" variant="ghost" size="sm" class="h-7 px-2 text-[0.72rem]">
+                      <UiButton @click="copyText(firstUrl(item))" variant="ghost" size="sm" class="h-7 px-2 text-[0.72rem]">
                         <Copy class="h-3 w-3" /> 复制地址
                       </UiButton>
                       <UiButton
-                        @click="emit('quickBan', { type: 'url', pattern: u, reason: '来自订阅统计' })"
+                        @click="emit('quickBan', { type: 'url', pattern: firstUrl(item), reason: '来自订阅统计' })"
                         variant="ghost"
                         size="sm"
                         class="h-7 px-2 text-[0.72rem] hover:text-danger"
@@ -280,7 +288,38 @@ onMounted(() => {
                       </UiButton>
                     </div>
                   </div>
-                </div>
+                  <template v-if="item.subUrls.length > 1">
+                    <button
+                      type="button"
+                      class="mt-2 text-[11px] text-brand-text transition-opacity hover:opacity-80"
+                      @click="toggleUrls(item.subId)"
+                    >
+                      {{ expandedUrls.has(item.subId) ? "收起其他地址" : `展开其他 ${item.subUrls.length - 1} 个地址` }}
+                    </button>
+                    <div v-if="expandedUrls.has(item.subId)" class="mt-2 space-y-2">
+                      <div
+                        v-for="u in item.subUrls.slice(1)"
+                        :key="u"
+                        class="rounded-field border border-line bg-soft p-2.5"
+                      >
+                        <div class="mono break-all text-[11px] leading-relaxed text-ink">{{ u }}</div>
+                        <div class="mt-1.5 flex flex-wrap items-center gap-1">
+                          <UiButton @click="copyText(u)" variant="ghost" size="sm" class="h-7 px-2 text-[0.72rem]">
+                            <Copy class="h-3 w-3" /> 复制地址
+                          </UiButton>
+                          <UiButton
+                            @click="emit('quickBan', { type: 'url', pattern: u, reason: '来自订阅统计' })"
+                            variant="ghost"
+                            size="sm"
+                            class="h-7 px-2 text-[0.72rem] hover:text-danger"
+                          >
+                            <ShieldBan class="h-3 w-3" /> 拉黑地址
+                          </UiButton>
+                        </div>
+                      </div>
+                    </div>
+                  </template>
+                </template>
                 <span v-else class="text-ink-3">—</span>
               </td>
               <td class="mono hidden whitespace-nowrap text-ink md:table-cell">
