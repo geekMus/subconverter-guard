@@ -119,6 +119,7 @@ docker logs subgate 2>&1 | grep "generated random admin password"
 
 - `ADMIN_PASSWORD` 可选：不传时自动生成随机初始密码并打印到日志，登录后可在后台「系统」页修改管理密码；如传入固定初始密码，在后台修改后仍以数据库中的密码为准。
 - 请用路径映射（如 `-v /opt/subgate/data:/data` 或 `-v "$PWD/data:/data"`）挂载到 `/data`，不要使用命名卷；数据库与修改后的密码都保存在这个目录。
+- **忘记管理员密码时重置**：可在容器/服务端执行 `subgate set-admin-password '新密码'`（或省略参数从标准输入读取，例如 `printf '%s\n' '新密码' | docker compose exec -T subgate subgate set-admin-password`）。命令会更新数据库中的加盐哈希并撤销持久登录令牌，执行后重启 subgate 容器/进程使新密码生效；已登录时仍推荐在后台「系统 → 管理密码」修改。
 - 镜像声明容器端口 `EXPOSE 27100 27101` 供 Docker 与管理面板识别；Compose 基础配置不发布宿主机端口，需显式加载 `docker-compose.ports.yml`，`docker run` 需显式传入 `-p` 才会映射到宿主机。
 
 ### 从源码构建（开发）

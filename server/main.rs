@@ -13,16 +13,29 @@ mod parser;
 mod proxy;
 mod upstream;
 
+use std::io::Read;
 use std::net::SocketAddr;
+use std::path::Path;
 
 use tokio::net::TcpListener;
 use tokio::sync::watch;
 
 use crate::app::{AppState, build_admin_router, build_public_router};
+use crate::auth::hash_secret;
 use crate::config::ServerConfig;
+use crate::db::GuardDatabase;
 
 #[tokio::main]
 async fn main() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.first().map(String::as_str) == Some("set-admin-password") {
+        std::process::exit(run_set_admin_password(&args[1..]));
+    }
+    if let Some(arg) = args.first() {
+        eprintln!("[subgate] unknown argument: {arg}");
+        eprintln!("[subgate] usage: subgate [set-admin-password [<new-password>]]");
+        std::process::exit(2);
+    }
     let config = ServerConfig::from_env();
     let public_addr = socket_addr(&config.host, config.port);
     let admin_addr = socket_addr(&config.admin_host, config.admin_port);
@@ -143,6 +156,63 @@ async fn shutdown_signal() {
     let _ = tokio::signal::ctrl_c().await;
 }
 
+fn run_set_admin_password(args: &[String]) -> i32 {
+    if args.len() > 1 {
+        eprintln!("[subgate] usage: subgate set-admin-password [<new-password>]");
+        eprintln!("[subgate] omit the argument to read the new password from stdin");
+        return 2;
+    }
+    let raw = if let Some(arg) = args.first() {
+        arg.clone()
+    } else {
+        let mut buffer = String::new();
+        if let Err(err) = std::io::stdin().read_to_string(&mut buffer) {
+            eprintln!("[subgate] failed to read new admin password from stdin: {err}");
+            return 1;
+        }
+        buffer
+    };
+    let config = ServerConfig::from_env();
+    match update_admin_password_in_db(&config.db_path, &raw) {
+        Ok(()) => {
+            println!(
+                "[subgate] admin password updated in {}",
+                config.db_path
+            );
+            println!(
+                "[subgate] restart the subgate process/container to apply the new password and revoke active sessions"
+            );
+            0
+        }
+        Err(err) => {
+            eprintln!("[subgate] {err}");
+            1
+        }
+    }
+}
+
+fn update_admin_password_in_db(db_path: &str, raw_password: &str) -> Result<(), String> {
+    let new_password = raw_password
+        .trim_start_matches('\u{feff}')
+        .trim();
+    let length = new_password.chars().count();
+    if !(8..=128).contains(&length) {
+        return Err("new admin password must be 8-128 characters".into());
+    }
+    if db_path != ":memory:" && !Path::new(db_path).exists() {
+        return Err(format!(
+            "database not found: {db_path} (check DB_PATH / DATA_DIR)"
+        ));
+    }
+    let db = GuardDatabase::open(db_path)
+        .map_err(|err| format!("failed to open database: {err}"))?;
+    let hash = hash_secret(new_password);
+    db.save_admin_password_hash(&hash)
+        .map_err(|err| format!("failed to save new admin password: {err}"))?;
+    let _ = db.delete_all_remember_tokens();
+    Ok(())
+}
+
 fn bind_error(kind: &str, addr: &str, env_hint: &str, err: &dyn std::fmt::Display) -> ! {
     eprintln!("[subgate] failed to bind {kind} listener on {addr}: {err}");
     eprintln!(
@@ -166,5 +236,35 @@ async fn wait_shutdown(mut rx: watch::Receiver<bool>) {
         if *rx.borrow() {
             break;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reset_admin_password_updates_db_and_revokes_remember_tokens() {
+        let path = std::env::temp_dir().join(format!(
+            "subgate-reset-password-{}.db",
+            crate::db::now_ms()
+        ));
+        let path_str = path.to_string_lossy().to_string();
+        let db = crate::db::GuardDatabase::open(&path_str).unwrap();
+        db.save_remember_token("remember-hash", crate::db::now_ms() + 60_000)
+            .unwrap();
+
+        update_admin_password_in_db(&path_str, "\u{feff}  reset-secret-123  ").unwrap();
+
+        let loaded = db.load_admin_password_hash().expect("password hash saved");
+        assert!(crate::auth::verify_secret_hash("reset-secret-123", &loaded));
+        assert!(db.validate_remember_token("remember-hash").is_none());
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn reset_admin_password_validates_length() {
+        assert!(update_admin_password_in_db(":memory:", "short").is_err());
+        assert!(update_admin_password_in_db(":memory:", &"x".repeat(129)).is_err());
     }
 }
