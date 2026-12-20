@@ -2,6 +2,7 @@
 import type { AuthState, BackendListResponse, BlacklistInput, BlacklistType, DashboardStats } from "@shared/types";
 import {
   AlertCircle,
+  Boxes,
   CheckCircle2,
   FlaskConical,
   Gauge,
@@ -21,6 +22,7 @@ import { api } from "./api";
 import { formatVersionLabel } from "./project";
 import { initTableScrollMask } from "./tableScrollMask";
 import BackendsView from "./components/BackendsView.vue";
+import ConvertersView from "./components/ConvertersView.vue";
 import BlacklistView from "./components/BlacklistView.vue";
 import ConvertTestView from "./components/ConvertTestView.vue";
 import LoginView from "./components/LoginView.vue";
@@ -34,7 +36,7 @@ import BrandMark from "./components/ui/BrandMark.vue";
 import ConfirmDialog from "./components/ui/ConfirmDialog.vue";
 import ThemeToggle from "./components/ui/ThemeToggle.vue";
 
-type TabKey = "overview" | "logs" | "blacklist" | "subscriptions" | "backends" | "convert" | "settings" | "system";
+type TabKey = "overview" | "logs" | "blacklist" | "subscriptions" | "backends" | "converters" | "convert" | "settings" | "system";
 
 interface NavItem {
   key: TabKey;
@@ -50,6 +52,7 @@ const NAV_ITEMS: NavItem[] = [
   { key: "blacklist", label: "黑名单", title: "黑名单", group: "监控", icon: ShieldBan },
   { key: "subscriptions", label: "订阅", title: "订阅统计", group: "监控", icon: Gauge },
   { key: "backends", label: "后端", title: "后端节点", group: "节点", icon: Server },
+  { key: "converters", label: "转换器", title: "转换器与路由", group: "节点", icon: Boxes },
   { key: "convert", label: "转换测试", title: "转换测试", group: "节点", icon: FlaskConical },
   { key: "settings", label: "设置", title: "设置", group: "系统", icon: Settings },
   { key: "system", label: "系统", title: "系统", group: "系统", icon: Wrench },
@@ -270,6 +273,7 @@ async function performLogout() {
   dirtyByTab.overview = false;
   dirtyByTab.backends = false;
   dirtyByTab.settings = false;
+  dirtyByTab.converters = false;
   stats.value = null;
   pool.value = null;
 }
@@ -293,9 +297,11 @@ function handleAuthExpired() {
   dirtyByTab.overview = false;
   dirtyByTab.backends = false;
   dirtyByTab.settings = false;
+  dirtyByTab.converters = false;
   dirtyCountByTab.overview = 0;
   dirtyCountByTab.backends = 0;
   dirtyCountByTab.settings = 0;
+  dirtyCountByTab.converters = 0;
 }
 
 function openQuickBan(payload: { type: BlacklistType; pattern: string; reason: string }) {
@@ -474,7 +480,16 @@ onBeforeUnmount(() => {
             :loading="loadingOverview"
             @refresh="refreshOverview"
             @notify="notify"
+            @manage-converters="selectTab('converters')"
             @dirty-change="(dirty, count) => handleDirtyChange('backends', dirty, count)"
+          />
+
+          <ConvertersView
+            v-else-if="activeTab === 'converters'"
+            key="converters"
+            @notify="notify"
+            @refresh="refreshOverview"
+            @dirty-change="(dirty, count) => handleDirtyChange('converters', dirty, count)"
           />
 
           <ConvertTestView
@@ -489,6 +504,7 @@ onBeforeUnmount(() => {
             key="settings"
             :version="appVersion"
             @notify="notify"
+            @open-converters="selectTab('converters')"
             @dirty-change="(dirty, count) => handleDirtyChange('settings', dirty, count)"
           />
 

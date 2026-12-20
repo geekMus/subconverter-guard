@@ -17,6 +17,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   notify: [msg: string, tone?: "ok" | "err"];
   dirtyChange: [dirty: boolean, count: number];
+  openConverters: [];
 }>();
 
 const DEFAULT_SETTINGS: RuntimeSettings = {
@@ -205,6 +206,7 @@ onMounted(() => {
         <a class="st-anchor-link" href="#settings-geo">IP 归属地</a>
         <a class="st-anchor-link" href="#settings-snapshot">订阅节点快照</a>
         <a class="st-anchor-link" href="#settings-data">日志保留</a>
+        <a class="st-anchor-link" href="#settings-converters">转换器</a>
       </nav>
       <form id="settings-form" class="st-settings-grid" @submit.prevent="save">
         <section id="settings-security" class="st-card st-settings-section lg:col-span-2">
@@ -533,6 +535,25 @@ onMounted(() => {
               </span>
             </div>
             <p class="st-hint">完整的数据库与缓存占用、分类清理入口位于「系统 → 存储与数据」。</p>
+          </div>
+        </section>
+
+        <section id="settings-converters" class="st-card st-settings-section lg:col-span-2">
+          <header class="st-settings-section-head">
+            <div class="st-settings-head-main">
+              <span class="st-head-icon st-head-icon--blue"><Layers class="h-3.5 w-3.5" /></span>
+              <h3>转换器与 Docker 设置</h3>
+            </div>
+          </header>
+          <div class="st-settings-section-body">
+            <p class="st-hint !mt-0">
+              内置转换器托管、Adapter 能力路由规则、路由模拟器、Docker API 连接与指标权重建议统一位于「转换器」页面。
+            </p>
+            <div class="mt-3">
+              <UiButton type="button" variant="quiet" size="sm" @click="emit('openConverters')">
+                前往转换器与 Docker 设置
+              </UiButton>
+            </div>
           </div>
         </section>
       </form>

@@ -420,7 +420,122 @@ SQLite 表：
 - 本地 IP 归属地数据库文件不写入 SQLite，由管理员自行放置（如 `/data/GeoLite2-City.mmdb`）；`ip_geo` 表仅保存查询缓存。
 - 配置导入时：后端按 URL 合并（未提供 Token 时保留原有 Token，未出现在导入中的后端会被删除）；策略与防护设置覆盖为导入值；黑名单按 `(type, pattern)` 合并。
 
-## 10. 注意事项与已知限制
+## 10. 转换器托管、能力路由与多引擎适配
+
+### 10.1 托管转换器（Docker / 受管进程）
+
+后台「转换器」页提供统一入口，旧的「后端」页仍保留手动添加外部后端的能力（`source=manual`）。
+
+- **转换器目录**：内置 `subconverter` 官方镜像（`tindy2013/subconverter:latest`，容器端口 25500）与通用 `adapter` 协议模板（自定义镜像，默认端口 8080）。修改器会记录手动添加的外部后端，托管实例不会替换它们。
+- **Docker 驱动**：通过 Docker Engine HTTP API 创建并管理带 `subgate.managed=true` 标签的容器。需要先在「转换器 → Docker 设置」或环境变量 `DOCKER_API_URL` 配置 HTTP 端点；**不支持直接填写 `unix://` socket**，推荐使用受限的 `docker-socket-proxy`（见 `docker-compose.managed.yml`）。`DOCKER_NETWORK`/后台网络留空时，会尝试读取 subgate 自身容器网络（无法识别回退 `bridge`）；托管容器通过容器 IP 直连，内部探测与适配器调用使用绕过系统代理的直连客户端。
+- **受管进程驱动**：适用于无 Docker 环境。安装时填写启动命令（如 `converter` 或 `bun`）、参数（支持 `{binary}` 占位符替换为当前二进制路径）、环境变量、端口与可选二进制下载地址 + SHA256。下载物保存于 `CONVERTERS_DIR`（默认 `$DATA_DIR/converters`），日志写入同目录 `process.log`。
+- **生命周期**：安装后自动启动并探测健康（`GET /version`）；支持启动、停止、重启、删除（卸载同时删除托管后端）、查看最近日志。
+- **更新与回滚**：
+  - Docker：先解析远端镜像摘要（优先 Docker Engine `/distribution/{image}/json`，失败时回退镜像仓库匿名 v2 接口），需要时拉取新镜像；采用蓝绿流程创建并启动新容器 → 健康检查 → 探测能力 → 切换托管后端地址并清空缓存 → 删除旧容器。任何一步失败都会清理新容器、保留旧实例继续运行。成功后保留上一版本镜像 ID，可一键回滚。
+  - 进程：下载新二进制并校验 SHA256（更新接口可显式传 `sha256` 进行强制校验），写入新版本目录后停止旧进程、启动新进程并等待健康检查；失败自动恢复旧版本并保持运行。支持回滚到上一二进制。
+  - 自动更新：每个实例可开启 `autoUpdate` 与 `updateIntervalSec`（60–86400 秒）；后台任务按 `CONVERTER_AUTO_UPDATE_CHECK_SEC`（默认 60 秒）扫描到期实例执行更新。也可在页面点击「立即执行自动更新检查」或调用 `POST /api/admin/converters/auto-update/run`。
+  - 托管后端受保护：在后端页不能修改托管后端的地址、Token、引擎、能力，也不能直接删除，需在「转换器」页卸载实例。
+
+安全提示：Docker API 拥有宿主机容器管理权限，必须通过可信内网和受限 `docker-socket-proxy` 暴露，严禁发布到公网；自动更新会替换运行中的转换器容器，建议对关键环境先在测试实例验证上游镜像。
+
+### 10.2 能力画像与能力过滤
+
+后端新增能力画像字段：
+
+```json
+{
+  "targets": ["clash", "sing-box", "surge"],
+  "features": ["rename", "filters", "emoji", "script"],
+  "verified": true,
+  "source": "manual"
+}
+```
+
+- `source` 可为 `manual` / `catalog` / `adapter` / `probe`。`targets` 与 `features` 均为空表示“未配置能力画像”，在基础过滤中作为通配后端。
+- 创建后端时 `engine` 默认为 `subconverter` 并自动填充默认能力；`engine=adapter` 使用适配器协议。
+- 请求进入时根据 `target`、路径与查询参数推导需求特性（如 `rename`、`filters`、`emoji`、`script`、`udp`、`tfo`、`rule-set` 等）。基础过滤要求后端声明的 `targets` 包含请求 target（未配置能力的后端直接通过）；`capabilityFilterEnabled=false` 时跳过能力与规则筛选。
+- 手动或 adapter 后端可在后端页点击「探测能力」：`POST /api/admin/backends/{id}/capabilities/probe`。adapter 后端会调用 `GET /capabilities` 写入能力画像；subconverter 后端重置为默认能力；托管后端会返回 409，请在转换器页操作。
+
+### 10.3 路由规则
+
+`PUT /api/admin/routing` 新增 `capabilityFilterEnabled`（默认 `true`）与 `rules` 数组（最多 64 条，按数组顺序首个匹配）：
+
+```json
+{
+  "capabilityFilterEnabled": true,
+  "rules": [
+    {
+      "id": "rename-rule",
+      "name": "带 rename 的 Clash 请求交给高端后端",
+      "enabled": true,
+      "match": {
+        "targets": ["clash"],
+        "pathPrefix": "/sub",
+        "queryKeys": ["rename"],
+        "queryContains": [{ "key": "rename", "value": "true" }],
+        "subIdContains": "",
+        "domainContains": "",
+        "userAgentContains": ""
+      },
+      "action": {
+        "requireTarget": true,
+        "requireFeatures": ["rename", "filters"],
+        "allowedBackends": [],
+        "requiredTags": [],
+        "allowUnconfigured": false,
+        "fallbackAny": true
+      }
+    }
+  ]
+}
+```
+
+- 匹配字段留空表示不限制；`queryKeys` 要求全部出现；`queryContains` 按 key/value 精确匹配（value 为空表示只要存在该键）。
+- `requireTarget` 要求后端能力 `targets` 包含请求 target；`requireFeatures` 全部满足；`allowedBackends` 与 `requiredTags` 限定候选。未配置能力的后端默认不满足严格规则，除非 `allowUnconfigured=true`。
+- 规则没有可用候选且 `fallbackAny=true` 时，退回基础能力候选并在日志原因中记录 `fallback=no-rule-candidate`；规则候选仍走既有熔断、灰度、粘性、权重与失败切换逻辑。
+- 请求日志新增 `routeRule`（命中规则名称）与 `routeReason`（选择/过滤原因摘要），日志详情弹窗展示「路由决策解释」。
+- 路由模拟：`POST /api/admin/routing/simulate`，请求体字段 `target` /`path` /`query` /`subId` /`domain` /`userAgent`，返回推导的需求画像、命中规则、是否规则降级、预计选中后端与每个候选的可用性及排除原因；不会消耗真实分配状态。
+
+### 10.4 多引擎 Adapter 协议
+
+自定义转换器镜像需实现以下 HTTP 接口（`engine=adapter` 后端请求会携带 `x-subgate-adapter: 1`，若后端配置了 Token 还会携带 `x-subgate-token`）：
+
+- `POST /convert`：请求 JSON：
+  ```json
+  {
+    "version": 1,
+    "path": "/sub",
+    "method": "GET",
+    "queryRaw": "target=sing-box&url=...",
+    "target": "sing-box",
+    "query": { "target": ["sing-box"], "url": ["..."] },
+    "urls": ["https://example.com/sub"],
+    "config": "",
+    "userAgent": "Clash/...",
+    "clientIp": "1.2.3.4"
+  }
+  ```
+  响应 JSON：`{ "status": 200, "headers": { "Content-Type": "text/plain; charset=utf-8", "Subscription-Userinfo": "..." }, "body": "..." }` 或使用 `bodyBase64` 返回二进制；响应头只白名单保留 `content-type`、`subscription-userinfo`、`profile-update-interval`、`content-disposition`、`content-language`、`cache-control`，响应体上限 16 MiB。适配器返回非 2xx HTTP 或无效 JSON 时按失败尝试处理并触发既有故障切换。
+- `GET /capabilities`：返回 `{ "engine": "my-engine", "targets": ["..."], "features": ["..."] }`，至少声明一个格式或特性；用于「探测能力」与托管实例安装/更新时自动采集能力画像。
+- `GET /version`：供健康检查与节点探测使用（返回版本文本即可）。
+- `POST /action`：请求 `{ "version": 1, "action": "readconf" | "refreshrules" | "flushcache" }`，响应可用 `{ "ok": true, "body": "..." }`。
+
+### 10.5 指标权重建议
+
+`GET /api/admin/backends/weight-suggestions` 基于运行指标计算建议权重：成功率越高、EWMA 延迟越低得分越高；熔断或离线后端降权；请求数不足 5 的后端保持当前权重。结果包含每项当前/建议权重、请求数、成功率、延迟与理由说明，以及“不会自动修改”的提示。后台「转换器 → 权重建议」可一键应用单项建议（实际调用后端更新接口修改权重）。
+
+### 10.6 新增管理 API 与配置
+
+- `GET /api/admin/converters/catalog`：转换器目录、驱动、默认配置、协议说明与安全警告
+- `GET /api/admin/converters` / `POST /api/admin/converters`：实例列表 / 安装
+- `PATCH /api/admin/converters/{id}` / `DELETE /api/admin/converters/{id}`：修改自动更新配置 / 卸载
+- `POST /api/admin/converters/{id}/start|stop|restart|check-update|update|rollback`；`GET /api/admin/converters/{id}/logs?tail=200`
+- `POST /api/admin/converters/auto-update/run`：立即执行一次到期自动更新扫描
+- `GET /api/admin/converters/settings` / `PUT /api/admin/converters/settings` / `POST /api/admin/converters/settings/test`：Docker API 与网络设置/连通性测试
+- `GET /api/admin/backends/weight-suggestions`；`POST /api/admin/backends/{id}/capabilities/probe`；`POST /api/admin/routing/simulate`
+- 环境变量：`DOCKER_API_URL`、`DOCKER_NETWORK`、`CONVERTERS_DIR`、`CONVERTER_AUTO_UPDATE_CHECK_SEC`（后台设置优先于环境变量默认值）。数据库新增 `converter_instances` 表，`backends` 表新增 `engine` / `capabilities_json` / `source`，`request_logs` 表新增 `route_rule` / `route_reason`（旧库启动时自动补列）。
+
+## 11. 注意事项与已知限制
 
 1. **管理端口隔离与登录**：管理后台、管理 API 与 `/metrics` 需要管理员密码登录（HttpOnly 会话 Cookie；脚本可用 Bearer 头）；未配置 `ADMIN_PASSWORD` 时 release/Docker 会生成随机初始密码并输出到日志，登录后请在「系统」页修改管理密码（修改后以加盐哈希持久化到数据库）。管理端口默认只监听 `127.0.0.1:27101`；修改 `ADMIN_HOST`、做端口映射或反向代理时，仍应确保只有受信网络可达管理端口，切勿通过公网反向代理暴露 27101；公网只需发布 `PORT`。如前方有 Nginx / Cloudflare / Caddy 反向代理，请在后台「设置 → 访问防护 → 反向代理 IP 透传」开启并仅填写实际代理 IP/CIDR（默认可信代理只有 `127.0.0.1,::1`；不要填写整段私网，除非你信任该网段内所有主机都不会伪造 `X-Forwarded-For` / `CF-Connecting-IP`），同时确保代理层清理/覆盖客户端传入的转发头。基础 Compose 不发布任何端口；显式加载 `docker-compose.ports.yml` 时管理端口仅映射到宿主机回环 `127.0.0.1:${ADMIN_PORT:-27101}`，远程管理推荐 `ssh -L 27101:127.0.0.1:27101 user@server` 后访问 `http://127.0.0.1:27101/admin/`。
 2. **后端同构**：同一后端池内的 subconverter 应使用一致的配置、规则集与外部网络可达性；不同配置的节点建议使用“固定使用同一节点”方式或独立实例。

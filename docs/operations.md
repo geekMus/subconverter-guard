@@ -57,6 +57,22 @@ docker run -d \
 
 不要为了升级而删除持久化数据；升级前建议先复制路径映射目录中的数据库文件。未设置 `ADMIN_PASSWORD` 时，首次启动日志会输出 `generated random admin password`；登录后可在「系统」页修改管理密码，修改后的密码以加盐哈希保存在数据库。管理后台默认仅建议监听本机回环 `127.0.0.1:27101`，远程管理优先使用 SSH 端口转发；更完整的环境变量与行为说明见 [GUIDE.md](GUIDE.md)。
 
+## 内置转换器托管与 Docker 代理（managed 叠加层）
+
+管理后台「转换器」页支持直接托管安装 / 更新 / 回滚 subconverter 或 Adapter 协议转换器容器。Docker 驱动通过 Docker Engine HTTP API 工作，推荐叠加 `docker-compose.managed.yml` 启动受限的 `docker-socket-proxy`：
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.ports.yml -f docker-compose.managed.yml up -d
+```
+
+- 叠加层会启动 `docker-socket-proxy`（仅内网 `expose` 2375，不发布宿主机端口），并向 `subgate` 注入 `DOCKER_API_URL=http://docker-socket-proxy:2375`、`DOCKER_NETWORK`、`CONVERTERS_DIR=/data/converters`、`CONVERTER_AUTO_UPDATE_CHECK_SEC`。
+- **安全提示**：`docker-socket-proxy` 代理了 Docker Engine API，具备创建/启动/停止/删除容器的权限。仅在可信内网使用；不要将其端口映射到宿主机或公网；不需要后台托管 Docker 转换器时不要加载本叠加层。若需要更严格的隔离，可调整 proxy 的 `CONTAINERS`/`IMAGES`/`NETWORKS`/`DISTRIBUTION`/`POST`/`DELETE` 放行项并自行验证创建、删除与拉取流程。
+- 后台「转换器 → Docker 设置」可覆盖 `DOCKER_API_URL` / `DOCKER_NETWORK`（数据库优先于环境变量），并执行连通性测试（列出网络与解析目标网络）。
+- 托管容器的数据均保存在本服务 SQLite 的 `converter_instances` 表；受管进程模式的文件位于 `CONVERTERS_DIR`（默认 `$DATA_DIR/converters`，容器部署即 `/data/converters`，随 `./data:/data` 持久化）。备份/迁移时请同时保留数据库与 `converters` 目录。
+- 托管后端（`source=managed`）由实例管理：后端页禁止修改其地址/Token/引擎/能力与直接删除；请在「转换器」页卸载实例。卸载不会删除已拉取的镜像。
+- 自动更新由后台任务按 `CONVERTER_AUTO_UPDATE_CHECK_SEC` 扫描到期实例；Docker 更新采用蓝绿流程（失败保留旧版本并清理新容器），进程更新失败自动恢复旧进程。上游镜像不兼容时可使用「回滚」。
+- 镜像仓库检查更新时，Docker 驱动优先调用 Docker Engine `/distribution/{image}/json`，失败时回退镜像仓库匿名 v2 接口（支持 Docker Hub 与常见 Bearer 鉴权）；私有仓库可能需要直接执行「更新」拉取。
+
 ## GitHub 仓库维护
 
 ### 分支与合并策略

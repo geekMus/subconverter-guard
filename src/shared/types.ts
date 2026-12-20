@@ -43,6 +43,8 @@ export interface RequestLogRecord {
   failover: boolean;
   attempts: AttemptRecord[];
   cacheStatus: string | null;
+  routeRule: string | null;
+  routeReason: string | null;
 }
 
 export interface AttemptRecord {
@@ -214,6 +216,13 @@ export interface AuthState {
   version?: string;
 }
 
+export interface BackendCapabilities {
+  targets: string[];
+  features: string[];
+  verified: boolean;
+  source: "manual" | "catalog" | "adapter" | "probe" | string;
+}
+
 export interface BackendUpsert {
   name?: string;
   url?: string;
@@ -223,6 +232,8 @@ export interface BackendUpsert {
   drain?: boolean;
   timeoutMs?: number;
   tags?: string;
+  engine?: string;
+  capabilities?: BackendCapabilities;
 }
 
 export interface BackendHourBucket {
@@ -241,6 +252,9 @@ export interface BackendView {
   drain: boolean;
   timeoutMs: number | null;
   tags: string;
+  engine: string;
+  capabilities: BackendCapabilities;
+  source: "manual" | "managed" | string;
   createdAt: number;
   updatedAt: number;
   online: boolean;
@@ -286,6 +300,8 @@ export interface RoutingSettings {
   cacheMaxEntries: number;
   cacheMaxBodyBytes: number;
   cacheStaleIfError: boolean;
+  capabilityFilterEnabled: boolean;
+  rules: RoutingRule[];
 }
 
 export interface BackendListResponse {
@@ -399,3 +415,233 @@ export interface BackendActionOneResult {
   backendName: string;
 }
 
+
+export interface QueryPairMatch {
+  key: string;
+  value: string;
+}
+
+export interface RoutingRuleMatch {
+  targets: string[];
+  pathPrefix: string;
+  queryKeys: string[];
+  queryContains: QueryPairMatch[];
+  subIdContains: string;
+  domainContains: string;
+  userAgentContains: string;
+}
+
+export interface RoutingRuleAction {
+  requireTarget: boolean;
+  requireFeatures: string[];
+  allowedBackends: number[];
+  requiredTags: string[];
+  allowUnconfigured: boolean;
+  fallbackAny: boolean;
+}
+
+export interface RoutingRule {
+  id: string;
+  name: string;
+  enabled: boolean;
+  match: RoutingRuleMatch;
+  action: RoutingRuleAction;
+}
+
+export interface RouteDemand {
+  target: string;
+  path: string;
+  derivedFeatures: string[];
+  queryKeys: string[];
+  query: Record<string, string[]>;
+  subId: string | null;
+  domains: string[];
+  userAgent: string;
+}
+
+export interface RouteSimulationCandidate {
+  backendId: number;
+  name: string;
+  engine: string;
+  enabled: boolean;
+  drain: boolean;
+  online: boolean;
+  eligible: boolean;
+  reasons: string[];
+  capabilities: BackendCapabilities;
+}
+
+export interface RouteSimulationResult {
+  demand: RouteDemand;
+  matchedRule: RoutingRule | null;
+  ruleFallback: boolean;
+  selectedBackendId: number | null;
+  selectedBackendName: string | null;
+  candidates: RouteSimulationCandidate[];
+}
+
+export interface RouteSimulateRequest {
+  target?: string;
+  path?: string;
+  query?: string;
+  subId?: string;
+  domain?: string;
+  userAgent?: string;
+}
+
+export interface CatalogEngine {
+  id: string;
+  name: string;
+  description: string;
+  driver: string;
+  engine: string;
+  protocol: string;
+  image: string;
+  defaultPort: number;
+  containerPort: number;
+  healthPath: string;
+  targets: string[];
+  features: string[];
+  multiInstance: boolean;
+  editableCapabilities: boolean;
+  requiresImage: boolean;
+  docsUrl: string;
+  tags: string[];
+}
+
+export interface AdapterProtocolInfo {
+  version: number;
+  convertEndpoint: string;
+  capabilitiesEndpoint: string;
+  healthEndpoint: string;
+  actionEndpoint: string;
+}
+
+export interface ConverterCatalogResponse {
+  engines: CatalogEngine[];
+  drivers: string[];
+  defaults: { dockerApiUrl: string; dockerNetwork: string; convertersDir: string };
+  adapterProtocol: AdapterProtocolInfo;
+  warnings: string[];
+}
+
+export interface ConverterSettingsView {
+  dockerApiUrl: string;
+  dockerNetwork: string;
+  dockerConfigured: boolean;
+  convertersDir: string;
+  autoUpdateCheckIntervalSec: number;
+}
+
+export interface ConverterTestResult {
+  ok: boolean;
+  error?: string;
+  apiVersion?: string;
+  networks?: string[];
+  resolvedNetwork?: string;
+}
+
+export interface ConverterInstanceView {
+  id: number;
+  name: string;
+  engine: string;
+  driver: string;
+  status: "running" | "stopped" | "error" | "creating" | string;
+  containerId: string;
+  containerName: string;
+  image: string;
+  imageId: string;
+  currentDigest: string;
+  previousImage: string;
+  previousDigest: string;
+  port: number;
+  url: string;
+  backendId: number | null;
+  autoUpdate: boolean;
+  updateIntervalSec: number;
+  lastCheckedAt: number | null;
+  lastUpdateAt: number | null;
+  lastError: string;
+  message: string;
+  capabilities: BackendCapabilities;
+  command: string;
+  args: string[];
+  envKeys: string[];
+  binaryUrl: string;
+  binaryPath: string;
+  healthUrl: string;
+  hasPreviousVersion: boolean;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface ConverterListResponse {
+  items: ConverterInstanceView[];
+  settings: { dockerApiUrl: string; dockerNetwork: string; dockerConfigured: boolean };
+  catalog: CatalogEngine[];
+}
+
+export interface InstallConverterInput {
+  name: string;
+  engine: string;
+  driver?: "docker" | "process" | string;
+  image?: string;
+  port?: number;
+  command?: string;
+  args?: string[];
+  env?: Record<string, string>;
+  binaryUrl?: string;
+  binarySha256?: string;
+  healthUrl?: string;
+  autoUpdate?: boolean;
+  updateIntervalSec?: number;
+  capabilities?: BackendCapabilities;
+}
+
+export interface ConverterActionResponse {
+  ok?: boolean;
+  message?: string;
+  error?: string;
+  instance?: ConverterInstanceView;
+  updateAvailable?: boolean;
+  current?: string;
+  latest?: string;
+  updated?: boolean;
+  from?: string;
+  to?: string;
+}
+
+export interface ConverterLogsResponse {
+  logs: string;
+}
+
+export interface AutoUpdateSweepResult {
+  instanceId: number;
+  name: string;
+  updated: boolean;
+  message: string;
+}
+
+export interface WeightSuggestionItem {
+  backendId: number;
+  name: string;
+  currentWeight: number;
+  suggestedWeight: number;
+  requests: number;
+  successes: number;
+  failures: number;
+  successRate: number;
+  ewmaLatencyMs: number | null;
+  circuit: string;
+  online: boolean;
+  enabled: boolean;
+  drain: boolean;
+  lowSample?: boolean;
+  rationale: string;
+}
+
+export interface WeightSuggestionsResponse {
+  generatedAt: number;
+  items: WeightSuggestionItem[];
+  notes: string[];
+}

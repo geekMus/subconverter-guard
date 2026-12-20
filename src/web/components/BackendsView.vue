@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type {
   BackendAction,
+  BackendCapabilities,
   BackendHourBucket,
   BackendListResponse,
   BackendUpsert,
@@ -42,6 +43,7 @@ const emit = defineEmits<{
   refresh: [];
   notify: [msg: string, tone?: "ok" | "err"];
   dirtyChange: [dirty: boolean, count: number];
+  manageConverters: [];
 }>();
 
 const STRATEGY_OPTIONS = [
@@ -77,6 +79,8 @@ const DEFAULT_ROUTING: RoutingSettings = {
   cacheMaxEntries: 512,
   cacheMaxBodyBytes: 2 * 1024 * 1024,
   cacheStaleIfError: true,
+  capabilityFilterEnabled: true,
+  rules: [],
 };
 
 const {
@@ -267,6 +271,28 @@ async function probe(backend: BackendView) {
   }
 }
 
+async function probeCapabilities(backend: BackendView) {
+  probingId.value = backend.id;
+  try {
+    const res = await api.probeBackendCapabilities(backend.id);
+    if (res.ok) {
+      const caps = res.capabilities;
+      emit(
+        "notify",
+        `${backend.name} 能力探测成功：${caps?.targets.length ?? 0} 种格式 / ${caps?.features.length ?? 0} 项特性`,
+        "ok",
+      );
+    } else {
+      emit("notify", `${backend.name} 能力探测失败：${res.error ?? "未知错误"}`, "err");
+    }
+    emit("refresh");
+  } catch (err) {
+    emit("notify", `能力探测失败：${err instanceof Error ? err.message : "未知错误"}`, "err");
+  } finally {
+    probingId.value = null;
+  }
+}
+
 async function runAction(backend: BackendView, action: BackendAction, label: string) {
   actionKey.value = `${backend.id}:${action}`;
   try {
@@ -319,6 +345,12 @@ const modal = reactive({
   drain: false,
   timeoutMs: 0,
   tags: "",
+  engine: "subconverter",
+  capTargets: "",
+  capFeatures: "",
+  capSource: "manual",
+  capVerified: false,
+  isManaged: false,
   submitting: false,
   error: "",
 });
@@ -338,6 +370,12 @@ function openCreate() {
     drain: false,
     timeoutMs: 0,
     tags: "",
+    engine: "subconverter",
+    capTargets: "",
+    capFeatures: "",
+    capSource: "manual",
+    capVerified: false,
+    isManaged: false,
     submitting: false,
     error: "",
   });
@@ -358,6 +396,12 @@ function openEdit(backend: BackendView) {
     drain: backend.drain,
     timeoutMs: backend.timeoutMs ?? 0,
     tags: backend.tags,
+    engine: backend.engine || "subconverter",
+    capTargets: (backend.capabilities?.targets ?? []).join(", "),
+    capFeatures: (backend.capabilities?.features ?? []).join(", "),
+    capSource: backend.capabilities?.source || "manual",
+    capVerified: backend.capabilities?.verified === true,
+    isManaged: backend.source === "managed",
     submitting: false,
     error: "",
   });
@@ -386,6 +430,21 @@ async function submitModal() {
       timeoutMs,
       tags: modal.tags.trim(),
     };
+    if (!modal.isManaged) {
+      payload.engine = modal.engine;
+      payload.capabilities = {
+        targets: modal.capTargets
+          .split(/[,\s，]+/)
+          .map((item) => item.trim())
+          .filter(Boolean),
+        features: modal.capFeatures
+          .split(/[,\s，]+/)
+          .map((item) => item.trim())
+          .filter(Boolean),
+        verified: modal.capVerified,
+        source: modal.capSource || "manual",
+      };
+    }
     if (modal.mode === "create") {
       if (modal.token.trim()) payload.token = modal.token.trim();
       await api.createBackend(payload);
@@ -535,6 +594,20 @@ onMounted(() => {
         class="mt-5 space-y-5 border-t border-line pt-5"
         @submit.prevent="saveRouting"
       >
+        <div class="flex flex-wrap items-center justify-between gap-3 rounded-field border border-line bg-soft px-3 py-2.5">
+          <div class="flex items-center gap-2.5">
+            <UiSwitch v-model="routingForm.capabilityFilterEnabled" label="启用能力与规则过滤" />
+            <div>
+              <div class="text-[0.82rem] font-medium text-ink">启用能力过滤与自定义路由规则</div>
+              <p class="st-hint !mt-0">
+                当前已配置 {{ (routingForm.rules ?? []).length }} 条路由规则；规则的添加、排序与模拟器在「转换器」页面
+              </p>
+            </div>
+          </div>
+          <UiButton variant="quiet" size="sm" @click="emit('manageConverters')">
+            编辑规则与模拟
+          </UiButton>
+        </div>
         <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
           <div>
             <label class="st-label">分配方式</label>
@@ -694,6 +767,8 @@ onMounted(() => {
                   {{ b.name }}
                 </h3>
                 <span v-if="b.tags" class="st-pill">{{ b.tags }}</span>
+                <span class="st-pill">{{ b.engine === "adapter" ? "adapter 协议" : (b.engine || "subconverter") }}</span>
+                <span v-if="b.source === 'managed'" class="st-pill st-pill--accent">托管后端</span>
               </div>
               <p class="mono mt-0.5 truncate text-[11px] text-ink-3" :title="b.url">{{ b.url }}</p>
             </div>
@@ -702,6 +777,17 @@ onMounted(() => {
             {{ statusMeta(b).label }}
           </span>
         </div>
+
+        <p class="mt-2.5 rounded-field bg-soft px-2.5 py-1.5 text-[11px] leading-relaxed text-ink-2">
+          <template v-if="b.capabilities && (b.capabilities.targets.length > 0 || b.capabilities.features.length > 0)">
+            能力：{{ b.capabilities.targets.slice(0, 4).join(" / ") || "—" }}
+            <template v-if="b.capabilities.features.length > 0">
+              · 特性：{{ b.capabilities.features.slice(0, 5).join(" / ") }}
+            </template>
+            <span v-if="b.capabilities.verified" class="text-ok"> · 已验证</span>
+          </template>
+          <template v-else>能力：未配置（基础过滤中作为通配后端）</template>
+        </p>
 
         <div class="st-backend-stats mt-3 grid grid-cols-4 gap-2 p-2.5 text-center">
           <div>
@@ -781,6 +867,16 @@ onMounted(() => {
           <UiButton :disabled="probingId === b.id" @click="probe(b)" variant="quiet" size="sm" class="h-8 px-2.5">
             <Play class="h-3 w-3" />
             {{ probingId === b.id ? "测试中" : "测试连接" }}
+          </UiButton>
+          <UiButton
+            v-if="b.source !== 'managed'"
+            :disabled="probingId === b.id"
+            @click="probeCapabilities(b)"
+            variant="quiet"
+            size="sm"
+            class="h-8 px-2.5"
+          >
+            {{ probingId === b.id ? "探测中" : "探测能力" }}
           </UiButton>
           <UiButton :disabled="actionKey !== null" @click="runAction(b, 'readconf', '重新加载配置')" variant="ghost" size="sm" class="h-8 px-2.5">
             {{ actionKey === `${b.id}:readconf` ? "执行中" : "重新加载配置" }}
@@ -868,6 +964,21 @@ onMounted(() => {
             </div>
           </div>
           <div>
+            <label class="st-label">协议引擎</label>
+            <UiSelect
+              v-model="modal.engine"
+              :disabled="modal.isManaged"
+              :options="[
+                { value: 'subconverter', label: 'subconverter（HTTP 兼容接口）' },
+                { value: 'adapter', label: 'adapter（自定义适配器协议）' },
+              ]"
+              aria-label="协议引擎"
+            />
+            <p class="st-hint">
+              {{ modal.isManaged ? "托管后端由转换器实例管理，请在「转换器」页面操作" : "adapter 引擎使用 POST /convert 协议，可通过下方“探测能力”自动获取能力画像" }}
+            </p>
+          </div>
+          <div>
             <label class="st-label">单独设置超时（毫秒，填 0 使用全局设置）</label>
             <input
               v-model.number="modal.timeoutMs"
@@ -880,6 +991,29 @@ onMounted(() => {
           <div>
             <label class="st-label">标签（可选）</label>
             <input v-model="modal.tags" type="text" placeholder="例如 东京 / 高配 / 备用" class="field" />
+          </div>
+          <div class="sm:col-span-2">
+            <label class="st-label">能力画像 · 支持的目标格式 targets（逗号分隔）</label>
+            <input
+              v-model="modal.capTargets"
+              type="text"
+              :disabled="modal.isManaged"
+              placeholder="例如 clash, sing-box, surge, v2ray"
+              class="field mono"
+            />
+          </div>
+          <div class="sm:col-span-2">
+            <label class="st-label">能力画像 · 支持的查询特性 features（逗号分隔）</label>
+            <input
+              v-model="modal.capFeatures"
+              type="text"
+              :disabled="modal.isManaged"
+              placeholder="例如 rename, filters, emoji, script"
+              class="field mono"
+            />
+            <p class="st-hint">
+              留空表示未配置能力画像（在基础过滤中作为通配后端；规则设置严格要求时会默认被排除，除非勾选“允许未配置”）。来源：{{ modal.capSource }}
+            </p>
           </div>
         </div>
 
