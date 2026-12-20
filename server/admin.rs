@@ -559,6 +559,34 @@ pub async fn list_logs(
     }
 }
 
+pub async fn ip_geo_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(q): Query<HashMap<String, String>>,
+) -> Response {
+    if let Some(r) = require_auth(&headers, &state) {
+        return r;
+    }
+    let ips: Vec<String> = q
+        .get("ips")
+        .map(|raw| {
+            raw.split(',')
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_string)
+                .collect()
+        })
+        .unwrap_or_default();
+    if ips.is_empty() {
+        return Json(json!({ "items": [] })).into_response();
+    }
+    if ips.len() > 100 {
+        return err_response(StatusCode::BAD_REQUEST, "单次最多查询 100 个 IP 归属地");
+    }
+    let items = state.geo.resolve_many(&ips).await;
+    Json(json!({ "items": items })).into_response()
+}
+
 pub async fn get_log_detail(
     State(state): State<AppState>,
     headers: HeaderMap,

@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import type { BackendListResponse, BackendView, DashboardStats } from "@shared/types";
 import { Activity, Gauge, Globe, RefreshCw, Server, ShieldBan, Users } from "lucide-vue-next";
-import { computed } from "vue";
+import { computed, watch } from "vue";
 import { formatLatencyMs } from "../format";
+import { ensureIpGeo, ipGeoText } from "../ipGeo";
 import TimelineChart from "./TimelineChart.vue";
 
 const props = defineProps<{
@@ -18,6 +19,15 @@ const emit = defineEmits<{
   notify: [msg: string, tone?: "ok" | "err"];
   manageBackends: [];
 }>();
+
+watch(
+  () => (props.stats?.topIps ?? []).map((item) => item.value).join(","),
+  () => {
+    const ips = (props.stats?.topIps ?? []).map((item) => item.value);
+    if (ips.length > 0) void ensureIpGeo(ips);
+  },
+  { immediate: true },
+);
 
 const poolBackends = computed(() => props.pool?.items ?? []);
 const poolStrategy = computed(() => {
@@ -237,7 +247,12 @@ const rankingGroups = computed(() => {
         </header>
 
         <div v-if="group.items.length > 0" class="st-rank-list">
-          <div v-for="(item, idx) in group.items" :key="item.value" class="st-rank-row group">
+          <div
+            v-for="(item, idx) in group.items"
+            :key="item.value"
+            class="st-rank-row group"
+            :class="{ 'st-rank-row--geo': group.key === 'ips' }"
+          >
             <button
               type="button"
               class="st-rank-main"
@@ -245,7 +260,16 @@ const rankingGroups = computed(() => {
               @click="emit('jumpToLogs', group.filter(item.value))"
             >
               <span class="st-rank-index mono">{{ String(idx + 1).padStart(2, "0") }}</span>
-              <span class="mono st-rank-value">{{ item.value }}</span>
+              <span class="min-w-0 flex-1">
+                <span class="mono st-rank-value">{{ item.value }}</span>
+                <span
+                  v-if="group.key === 'ips' && ipGeoText(item.value)"
+                  class="mt-0.5 block truncate text-[10px] leading-tight text-ink-3"
+                  :title="ipGeoText(item.value)"
+                >
+                  {{ ipGeoText(item.value) }}
+                </span>
+              </span>
               <span class="mono st-rank-num">{{ item.count }}</span>
             </button>
             <button

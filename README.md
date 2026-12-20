@@ -38,6 +38,7 @@
 
 - **上游请求头兼容**：转发到上游 subconverter 时，将浏览器类 User-Agent（`Mozilla/...`）固定替换为 Clash Verge Rev 最新版 UA（`clash-verge/v2.6.0`，兼容 `target=auto` 且避免订阅源站拒绝浏览器 UA 导致 `No nodes were found!`）；FlClash / Clash 等客户端 UA 原样透传。
 - **空订阅自动重试**：上游 subconverter 返回 `400 No nodes were found!`（常见于源站临时拦截或 Cloudflare 挑战）时，GET/HEAD 请求会自动重试最多 3 次，并在请求日志记录每次尝试。
+- **IP 归属地**：请求日志列表/详情、概览高频 IP 与操作记录展示 IP 归属地（国家/地区/城市/运营商/ASN），支持 IPv4 与 IPv6；内网、回环、链路本地等地址本地标注，公网地址优先使用 ipwho.is 中文结果（依次回退 ip2location.io、ipinfo.io、ip.sb、geojs），结果写入 SQLite 缓存 30 天。
 - **请求日志**
   - 记录真实客户端 IP、客户端标识（User-Agent）、转换格式（`target`）、远程配置（`config`）、状态码、耗时与返回大小
   - 根据后端返回的响应头（`Subscription-UserInfo` / `Profile-Update-Interval`）与内容（Clash、Surge、Quantumult X、sing-box、V2Ray、SSD、节点链接等）判断是否为订阅响应，并在日志详情标记

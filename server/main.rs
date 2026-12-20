@@ -6,6 +6,7 @@ mod auth;
 mod cache;
 mod config;
 mod db;
+mod geo;
 mod guard;
 mod ip;
 mod models;

@@ -4,6 +4,7 @@ import { Bell, Download, FileJson, RefreshCw, ShieldAlert, ShieldCheck, Upload }
 import { computed, onMounted, ref } from "vue";
 import { api } from "../api";
 import { formatTime } from "../format";
+import { ensureIpGeo, ipGeoText } from "../ipGeo";
 import ConfirmDialog from "./ui/ConfirmDialog.vue";
 import EmptyState from "./ui/EmptyState.vue";
 import UiButton from "./ui/UiButton.vue";
@@ -182,6 +183,7 @@ async function loadAudit() {
   try {
     const res = await api.audit(1, 20);
     auditItems.value = res.items;
+    void ensureIpGeo(res.items.map((item) => item.ip));
   } catch (err) {
     auditItems.value = [];
     auditError.value = err instanceof Error ? err.message : "未知错误";
@@ -381,8 +383,15 @@ onMounted(() => {
                 <td class="hidden max-w-[260px] truncate text-ink-2 sm:table-cell" :title="item.detail">
                   {{ item.detail || "—" }}
                 </td>
-                <td class="mono hidden text-[11px] whitespace-nowrap text-ink-3 xl:table-cell">
-                  {{ item.ip }}
+                <td class="hidden text-[11px] xl:table-cell">
+                  <div class="mono whitespace-nowrap text-ink-3">{{ item.ip }}</div>
+                  <div
+                    v-if="ipGeoText(item.ip)"
+                    class="mt-0.5 max-w-[220px] truncate text-[10px] text-ink-3"
+                    :title="ipGeoText(item.ip)"
+                  >
+                    {{ ipGeoText(item.ip) }}
+                  </div>
                 </td>
               </tr>
               <tr v-if="!auditLoading && auditItems.length === 0">

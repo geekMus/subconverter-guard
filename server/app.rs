@@ -20,6 +20,7 @@ use crate::auth::{AdminCredential, SessionStore, generate_admin_password, hash_s
 use crate::cache::ResponseCache;
 use crate::config::ServerConfig;
 use crate::db::GuardDatabase;
+use crate::geo::IpGeoResolver;
 use crate::guard::GuardEngine;
 use crate::ip::{parse_trusted_proxies, resolve_client_ip};
 use crate::models::{RequestLogRecord, RoutingSettings, RuntimeSettings};
@@ -46,6 +47,7 @@ pub struct AppState {
     pub db: Arc<GuardDatabase>,
     pub guard: Arc<GuardEngine>,
     pub http: Client,
+    pub geo: Arc<IpGeoResolver>,
     pub log_tx: broadcast::Sender<RequestLogRecord>,
     pub pool: Arc<BackendPool>,
     pub cache: Arc<ResponseCache>,
@@ -80,6 +82,7 @@ impl AppState {
             .build()
             .expect("failed to build reqwest client");
         let (log_tx, _) = broadcast::channel(512);
+        let geo = Arc::new(IpGeoResolver::new(db.clone(), http.clone()));
         let alerts = AlertManager::from_config(&config, http.clone());
         let total_timeout = config.upstream_timeout_ms.clamp(1_000, 300_000);
         let default_routing = RoutingSettings {
@@ -117,6 +120,7 @@ impl AppState {
             db,
             guard,
             http,
+            geo,
             log_tx,
             pool,
             cache: Arc::new(ResponseCache::new()),
@@ -1044,6 +1048,7 @@ pub fn build_admin_router(state: AppState) -> Router {
             "/api/admin/subscriptions",
             get(admin::list_subscriptions_handler),
         )
+        .route("/api/admin/ip-geo", get(admin::ip_geo_handler))
         .route(
             "/api/admin/convert-test",
             post(admin::convert_test_handler),

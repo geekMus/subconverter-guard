@@ -8,7 +8,7 @@ use rusqlite::{params, params_from_iter, Connection, OptionalExtension, Row, ToS
 
 use crate::models::{
     AuditLogRecord, BackendRecord, BlacklistEntry, BlacklistInput,
-    BlacklistPatch, BlacklistType, DashboardStats, LogStorageStats, NewRequestLog,
+    BlacklistPatch, BlacklistType, DashboardStats, IpGeoInfo, LogStorageStats, NewRequestLog,
     PaginatedResponse, RequestAction, RequestLogRecord, RoutingSettings, RuntimeSettings,
     SubscriptionInsight, SubscriptionUserInfo, TimeBucket, TopItem,
 };
@@ -288,6 +288,22 @@ impl GuardDatabase {
             );
 
             CREATE INDEX IF NOT EXISTS idx_remember_expires ON admin_remember_tokens (expires_at);
+
+            CREATE TABLE IF NOT EXISTS ip_geo (
+              ip TEXT PRIMARY KEY,
+              country TEXT,
+              country_code TEXT,
+              region TEXT,
+              city TEXT,
+              isp TEXT,
+              organization TEXT,
+              asn INTEGER,
+              timezone TEXT,
+              postal_code TEXT,
+              special TEXT,
+              source TEXT,
+              updated_at INTEGER NOT NULL
+            );
             ",
         )?;
 
@@ -1302,6 +1318,73 @@ impl GuardDatabase {
         )
     }
 
+    pub fn get_ip_geo(&self, ip: &str, min_updated_at: i64) -> Option<IpGeoInfo> {
+        let conn = self.conn.lock().ok()?;
+        conn.query_row(
+            "SELECT country, country_code, region, city, isp, organization, asn, timezone, postal_code, special, source
+             FROM ip_geo WHERE ip = ?1 AND updated_at >= ?2",
+            params![ip, min_updated_at],
+            |row| {
+                Ok(IpGeoInfo {
+                    ip: ip.to_string(),
+                    country: row.get(0)?,
+                    country_code: row.get(1)?,
+                    region: row.get(2)?,
+                    city: row.get(3)?,
+                    isp: row.get(4)?,
+                    organization: row.get(5)?,
+                    asn: row.get::<_, Option<i64>>(6)?.and_then(|v| u32::try_from(v).ok()),
+                    timezone: row.get(7)?,
+                    postal_code: row.get(8)?,
+                    special: row.get(9)?,
+                    source: row.get(10)?,
+                })
+            },
+        )
+        .optional()
+        .ok()
+        .flatten()
+    }
+
+    pub fn save_ip_geo(&self, ip: &str, info: &IpGeoInfo, now: i64) -> rusqlite::Result<()> {
+        let conn = self.conn.lock().expect("db mutex poisoned");
+        conn.execute(
+            "INSERT INTO ip_geo (
+                ip, country, country_code, region, city, isp, organization,
+                asn, timezone, postal_code, special, source, updated_at
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)
+             ON CONFLICT(ip) DO UPDATE SET
+                country = excluded.country,
+                country_code = excluded.country_code,
+                region = excluded.region,
+                city = excluded.city,
+                isp = excluded.isp,
+                organization = excluded.organization,
+                asn = excluded.asn,
+                timezone = excluded.timezone,
+                postal_code = excluded.postal_code,
+                special = excluded.special,
+                source = excluded.source,
+                updated_at = excluded.updated_at",
+            params![
+                ip,
+                info.country.as_deref(),
+                info.country_code.as_deref(),
+                info.region.as_deref(),
+                info.city.as_deref(),
+                info.isp.as_deref(),
+                info.organization.as_deref(),
+                info.asn.map(i64::from),
+                info.timezone.as_deref(),
+                info.postal_code.as_deref(),
+                info.special.as_deref(),
+                info.source.as_deref(),
+                now,
+            ],
+        )?;
+        Ok(())
+    }
+
     pub fn list_subscriptions(
         &self,
         hours: i64,
@@ -1572,5 +1655,30 @@ mod tests {
         assert_eq!(stats.top_sub_ids[0].value, "sub-a");
         assert_eq!(stats.top_domains.len(), 1);
         assert_eq!(stats.top_domains[0].value, "good.example");
+    }
+
+    #[test]
+    fn ip_geo_cache_roundtrips_and_honors_ttl() {
+        let db = GuardDatabase::open(":memory:").unwrap();
+        let info = IpGeoInfo {
+            ip: "223.5.5.5".into(),
+            country: Some("China".into()),
+            country_code: Some("CN".into()),
+            region: Some("Zhejiang".into()),
+            city: Some("Hangzhou".into()),
+            isp: Some("Alibaba".into()),
+            organization: None,
+            asn: Some(45102),
+            timezone: Some("Asia/Shanghai".into()),
+            postal_code: None,
+            special: None,
+            source: Some("ip.sb".into()),
+        };
+        db.save_ip_geo("223.5.5.5", &info, 1_000).unwrap();
+        let loaded = db.get_ip_geo("223.5.5.5", 500).unwrap();
+        assert_eq!(loaded.city.as_deref(), Some("Hangzhou"));
+        assert_eq!(loaded.asn, Some(45102));
+        assert!(db.get_ip_geo("223.5.5.5", 1_001).is_none());
+        assert!(db.get_ip_geo("2001:4860:4860::8888", 0).is_none());
     }
 }

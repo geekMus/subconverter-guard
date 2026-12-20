@@ -2089,6 +2089,19 @@
   .st-rank-value {
     font-size: 12px;
   }
+  .st-rank-row--geo {
+    height: auto;
+    min-height: 38px;
+    padding-top: 4px;
+    padding-bottom: 4px;
+  }
+  .st-rank-row--geo .st-rank-main {
+    height: auto;
+    align-items: flex-start;
+  }
+  .st-rank-row--geo .st-rank-value {
+    flex: none;
+  }
 
   /* 表格 / 状态 / 筛选 */
   .st-table thead th {
