@@ -64,11 +64,14 @@ const importMessage = computed(() => {
 });
 
 function validatePasswordChange(): string | null {
-  if (!currentPassword.value) return "请输入当前密码";
-  if (newPassword.value.length < 8) return "新密码至少需要 8 个字符";
-  if (newPassword.value.length > 128) return "新密码不能超过 128 个字符";
-  if (newPassword.value !== confirmPassword.value) return "两次输入的新密码不一致";
-  if (newPassword.value === currentPassword.value) return "新密码不能与当前密码相同";
+  const current = currentPassword.value.trim();
+  const next = newPassword.value.trim();
+  const confirm = confirmPassword.value.trim();
+  if (!current) return "请输入当前密码";
+  if (next.length < 8) return "新密码至少需要 8 个字符";
+  if (next.length > 128) return "新密码不能超过 128 个字符";
+  if (next !== confirm) return "两次输入的新密码不一致";
+  if (next === current) return "新密码不能与当前密码相同";
   return null;
 }
 
@@ -81,7 +84,7 @@ async function changePassword() {
   }
   changingPassword.value = true;
   try {
-    await api.changePassword(currentPassword.value, newPassword.value);
+    await api.changePassword(currentPassword.value, newPassword.value.trim());
     currentPassword.value = "";
     newPassword.value = "";
     confirmPassword.value = "";

@@ -26,7 +26,7 @@ async function submit() {
   loading.value = true;
   error.value = "";
   try {
-    const state = await api.login(token.value.trim(), remember.value);
+    const state = await api.login(token.value, remember.value);
     emit("authenticated", state);
   } catch (err) {
     error.value = err instanceof ApiError ? err.message : "登录失败，请重试";
