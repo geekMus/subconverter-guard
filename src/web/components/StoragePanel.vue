@@ -93,7 +93,7 @@ const hasClearableData = computed(() => {
 
 const confirmTitle = computed(() => {
   const targets = pendingTargets.value ?? [];
-  return targets.length === ALL_TARGETS.length ? "清理全部日志与缓存" : "确认清理数据";
+  return targets.length === ALL_TARGETS.length ? "清理全部日志、快照与缓存" : "确认清理数据";
 });
 
 const confirmMessage = computed(() => {
@@ -331,7 +331,7 @@ onMounted(() => {
 
         <div class="flex flex-wrap items-center justify-between gap-3">
           <p class="st-hint !mt-0 max-w-2xl">
-            清理只作用于日志、操作记录与缓存，不会删除后端节点、黑名单规则和系统设置；数据库清理后会执行
+            清理只作用于日志、操作记录、订阅快照与缓存，不会删除后端节点、黑名单规则和系统设置；数据库清理后会执行
             VACUUM 并截断 WAL 以释放磁盘空间。
           </p>
           <UiButton
@@ -342,7 +342,7 @@ onMounted(() => {
             class="shrink-0"
           >
             <Trash2 class="h-3.5 w-3.5" />
-            清理全部日志与缓存
+            清理全部日志、快照与缓存
           </UiButton>
         </div>
       </template>
