@@ -13,8 +13,7 @@ pub const REMEMBER_TTL_MS: i64 = REMEMBER_LOGIN_DAYS * 24 * 60 * 60 * 1000;
 pub const REMEMBER_TTL_SECS: u64 = REMEMBER_LOGIN_DAYS as u64 * 24 * 60 * 60;
 
 const MAX_LOGIN_FAILURES: u32 = 5;
-const LOGIN_WINDOW_MS: i64 = 5 * 60 * 1000;
-const LOGIN_LOCK_MS: i64 = 5 * 60 * 1000;
+const LOGIN_WINDOW_MS: i64 = 60 * 1000;
 
 pub fn sha256_hex(value: &str) -> String {
     hex::encode(Sha256::digest(value.as_bytes()))
@@ -234,14 +233,18 @@ impl SessionStore {
         }
         entry.count = entry.count.saturating_add(1);
         if entry.count >= MAX_LOGIN_FAILURES {
-            entry.locked_until = now + LOGIN_LOCK_MS;
+            entry.locked_until = (entry.window_start + LOGIN_WINDOW_MS).max(now + 1_000);
             entry.count = 0;
-            entry.window_start = now;
         }
     }
 
     pub fn clear_login_failures(&self, ip: &str) {
         self.lock().failures.remove(ip);
+    }
+
+    /// Clear all login failure counters (used after a successful password change).
+    pub fn clear_all_login_failures(&self) {
+        self.lock().failures.clear();
     }
 
     pub fn cleanup(&self) {
@@ -279,6 +282,18 @@ mod tests {
         let hashed = AdminCredential::Hashed(hash_secret(&first));
         assert!(hashed.verify(&first));
         assert!(!hashed.verify(&second));
+    }
+
+    #[test]
+    fn login_failures_lock_for_one_minute_window() {
+        let store = SessionStore::new();
+        for _ in 0..5 {
+            store.record_login_failure("127.0.0.1");
+        }
+        let retry = store.login_retry_after_secs("127.0.0.1").expect("locked");
+        assert!((1..=60).contains(&retry), "unexpected retry window: {retry}");
+        store.clear_all_login_failures();
+        assert!(store.login_retry_after_secs("127.0.0.1").is_none());
     }
 
     #[test]

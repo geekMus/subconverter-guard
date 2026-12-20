@@ -260,13 +260,21 @@ pub async fn login(
     );
     if let Some(retry_after) = state.sessions.login_retry_after_secs(&ip) {
         audit(&state, Some(&headers), &ip, "login.blocked", "", "too many failures");
-        let mut res = err_response(StatusCode::TOO_MANY_REQUESTS, "登录失败次数过多，请稍后再试");
+        let mut res = err_response(
+            StatusCode::TOO_MANY_REQUESTS,
+            &format!("登录失败次数过多，请 {retry_after} 秒后重试"),
+        );
         if let Ok(value) = HeaderValue::from_str(&retry_after.to_string()) {
             res.headers_mut().insert(header::RETRY_AFTER, value);
         }
         return res;
     }
-    if !state.verify_admin_password(&body.password) {
+    let candidate = body.password.as_str();
+    let trimmed_candidate = candidate.trim();
+    if !state.verify_admin_password(candidate)
+        && (trimmed_candidate == candidate
+            || !state.verify_admin_password(trimmed_candidate))
+    {
         state.sessions.record_login_failure(&ip);
         audit(&state, Some(&headers), &ip, "login.failure", "", "");
         return err_response(StatusCode::UNAUTHORIZED, "密码错误");
@@ -340,7 +348,9 @@ pub async fn change_password(
     let was_remember = cookie_session(&headers, &state)
         .map(|session| session.remember)
         .unwrap_or(false);
-    let new_password = body.new_password;
+    let current_raw = body.current_password.as_str();
+    let current_password = current_raw.trim().to_string();
+    let new_password = body.new_password.trim().to_string();
     let length = new_password.chars().count();
     if length < 8 {
         return err_response(StatusCode::BAD_REQUEST, "新密码至少需要 8 个字符");
@@ -348,10 +358,13 @@ pub async fn change_password(
     if length > 128 {
         return err_response(StatusCode::BAD_REQUEST, "新密码不能超过 128 个字符");
     }
-    if body.current_password == new_password {
+    if current_password == new_password {
         return err_response(StatusCode::BAD_REQUEST, "新密码不能与当前密码相同");
     }
-    if !state.verify_admin_password(&body.current_password) {
+    if !state.verify_admin_password(current_raw)
+        && (current_raw == current_password
+            || !state.verify_admin_password(&current_password))
+    {
         audit(
             &state,
             Some(&headers),
@@ -369,6 +382,7 @@ pub async fn change_password(
         );
     }
     state.sessions.invalidate_all();
+    state.sessions.clear_all_login_failures();
     let _ = state.db.delete_all_remember_tokens();
     let (token, expires_at, max_age) = if was_remember {
         let (token, expires_at) = state.sessions.create_remember_session();

@@ -2420,7 +2420,18 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(blocked.status(), StatusCode::TOO_MANY_REQUESTS);
-        assert!(blocked.headers().contains_key(header::RETRY_AFTER));
+        let retry_after: u64 = blocked
+            .headers()
+            .get(header::RETRY_AFTER)
+            .unwrap()
+            .to_str()
+            .unwrap()
+            .parse()
+            .unwrap();
+        assert!(
+            (1..=60).contains(&retry_after),
+            "retry_after should be within one minute, got {retry_after}"
+        );
     }
 
     #[tokio::test]
@@ -2497,7 +2508,7 @@ mod tests {
         let changed = client
             .put(format!("{admin_base}/api/admin/password"))
             .header(header::COOKIE, &old_cookie)
-            .json(&json!({ "currentPassword": initial_password, "newPassword": "new-admin-secret-123" }))
+            .json(&json!({ "currentPassword": initial_password, "newPassword": "  new-admin-secret-123  " }))
             .send()
             .await
             .unwrap();
@@ -2533,6 +2544,13 @@ mod tests {
                 .status(),
             StatusCode::OK
         );
+        let logout = client
+            .post(format!("{admin_base}/api/admin/logout"))
+            .header(header::COOKIE, &new_cookie)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(logout.status(), StatusCode::OK);
         let old_login = client
             .post(format!("{admin_base}/api/admin/login"))
             .json(&json!({ "password": initial_password }))
@@ -2542,7 +2560,7 @@ mod tests {
         assert_eq!(old_login.status(), StatusCode::UNAUTHORIZED);
         let new_login = client
             .post(format!("{admin_base}/api/admin/login"))
-            .json(&json!({ "password": "new-admin-secret-123" }))
+            .json(&json!({ "password": "  new-admin-secret-123  " }))
             .send()
             .await
             .unwrap();
