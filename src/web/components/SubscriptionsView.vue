@@ -1,6 +1,13 @@
 <script setup lang="ts">
-import type { BlacklistType, RequestLogRecord, SubscriptionInsight } from "@shared/types";
-import { Copy, Gauge, RefreshCw, Search, ShieldBan } from "lucide-vue-next";
+import type {
+  BlacklistType,
+  RequestLogRecord,
+  SubscriptionInsight,
+  SubscriptionNode,
+  SubscriptionSnapshotDetail,
+  SubscriptionSnapshotSummary,
+} from "@shared/types";
+import { Copy, Download, Gauge, RefreshCw, Search, ShieldBan } from "lucide-vue-next";
 import { computed, onMounted, ref, watch } from "vue";
 import { api } from "../api";
 import { copyToClipboard } from "../clipboard";
@@ -27,7 +34,16 @@ const detailLoading = ref(false);
 const detailError = ref("");
 const detailLogsLoading = ref(false);
 const detailLogsError = ref("");
+const snapshots = ref<SubscriptionSnapshotSummary[]>([]);
+const snapshotsLoading = ref(false);
+const snapshotsError = ref("");
+const activeSnapshotId = ref<number | null>(null);
+const snapshotDetail = ref<SubscriptionSnapshotDetail | null>(null);
+const snapshotDetailLoading = ref(false);
+const snapshotDetailError = ref("");
+const expandedNodeIndex = ref<number | null>(null);
 let detailSeq = 0;
+let snapshotSeq = 0;
 const loading = ref(false);
 const query = ref("");
 const SUBSCRIPTION_LIMIT = 500;
@@ -128,6 +144,102 @@ function selectDetailLog(log: RequestLogRecord) {
   void ensureIpGeo([log.clientIp]);
 }
 
+function snapshotParseMeta(status: string): { label: string; className: string } {
+  switch (status) {
+    case "ok":
+      return { label: "解析完成", className: "st-pill--ok" };
+    case "partial":
+      return { label: "部分解析", className: "st-pill--warn" };
+    case "error":
+      return { label: "解析失败", className: "st-pill--danger" };
+    case "unsupported":
+      return { label: "未识别格式", className: "" };
+    default:
+      return { label: status || "未知状态", className: "" };
+  }
+}
+
+function snapshotStorageLabel(snapshot: SubscriptionSnapshotSummary): string {
+  const encrypted = snapshot.encoding.includes("aesgcm");
+  const compressed = snapshot.encoding.startsWith("gzip");
+  if (encrypted && compressed) return "gzip 压缩 + 加密";
+  if (encrypted) return "加密存储";
+  if (compressed) return "gzip 压缩";
+  return "原始存储";
+}
+
+function snapshotLabel(snapshot: SubscriptionSnapshotSummary): string {
+  const seen = snapshot.seenCount > 1 ? ` · 出现 ${snapshot.seenCount} 次` : "";
+  return `${formatFullTime(snapshot.createdAt)} · ${snapshot.target || "未知格式"} · ${snapshot.nodeCount} 节点${seen}`;
+}
+
+const snapshotOptions = computed(() =>
+  snapshots.value.map((snapshot) => ({ value: String(snapshot.id), label: snapshotLabel(snapshot) })),
+);
+
+const activeSnapshotSummary = computed<SubscriptionSnapshotSummary | null>(() => {
+  if (!activeSnapshotId.value) return null;
+  return snapshots.value.find((snapshot) => snapshot.id === activeSnapshotId.value) ?? snapshotDetail.value?.snapshot ?? null;
+});
+
+const activeSnapshotValue = computed({
+  get: () => (activeSnapshotId.value != null ? String(activeSnapshotId.value) : ""),
+  set: (value: string) => {
+    const snapshot = snapshots.value.find((item) => String(item.id) === value);
+    if (snapshot) selectSnapshot(snapshot);
+  },
+});
+
+function selectSnapshot(snapshot: SubscriptionSnapshotSummary) {
+  activeSnapshotId.value = snapshot.id;
+  expandedNodeIndex.value = null;
+  snapshotDetail.value = null;
+  snapshotDetailError.value = "";
+  snapshotDetailLoading.value = true;
+  const seq = ++snapshotSeq;
+  api
+    .snapshotDetail(snapshot.id)
+    .then((detail) => {
+      if (seq !== snapshotSeq) return;
+      snapshotDetail.value = detail;
+    })
+    .catch((err) => {
+      if (seq !== snapshotSeq) return;
+      snapshotDetailError.value = err instanceof Error ? err.message : "未知错误";
+    })
+    .finally(() => {
+      if (seq === snapshotSeq) snapshotDetailLoading.value = false;
+    });
+}
+
+function toggleNodeDetail(index: number) {
+  expandedNodeIndex.value = expandedNodeIndex.value === index ? null : index;
+}
+
+function formatNodeDetail(node: SubscriptionNode): string {
+  try {
+    return JSON.stringify(node.detail, null, 2);
+  } catch {
+    return String(node.detail);
+  }
+}
+
+function downloadSnapshot(snapshot: SubscriptionSnapshotSummary) {
+  window.location.assign(api.snapshotDownloadUrl(snapshot.id));
+}
+
+function resetSnapshotState() {
+  snapshotSeq += 1;
+  snapshots.value = [];
+  snapshotsLoading.value = false;
+  snapshotsError.value = "";
+  activeSnapshotId.value = null;
+  snapshotDetail.value = null;
+  snapshotDetailLoading.value = false;
+  snapshotDetailError.value = "";
+  expandedNodeIndex.value = null;
+}
+
 function openDetail(item: SubscriptionInsight) {
   const seq = ++detailSeq;
   detailItem.value = item;
@@ -136,8 +248,26 @@ function openDetail(item: SubscriptionInsight) {
   detailLogsError.value = "";
   detailError.value = "";
   detailActiveId.value = item.latestLogId || null;
+  resetSnapshotState();
   detailLoading.value = true;
   detailLogsLoading.value = true;
+  snapshotsLoading.value = true;
+  const snapSeq = detailSeq;
+  api
+    .subscriptionSnapshots(item.subId, 30)
+    .then((result) => {
+      if (snapSeq !== detailSeq) return;
+      snapshots.value = result;
+      const first = result[0];
+      if (first) selectSnapshot(first);
+    })
+    .catch((err) => {
+      if (snapSeq !== detailSeq) return;
+      snapshotsError.value = err instanceof Error ? err.message : "未知错误";
+    })
+    .finally(() => {
+      if (snapSeq === detailSeq) snapshotsLoading.value = false;
+    });
   if (!item.latestLogId) {
     detailLoading.value = false;
     detailLogsLoading.value = false;
@@ -183,6 +313,7 @@ function closeDetail() {
   detailLogsError.value = "";
   detailLoading.value = false;
   detailLogsLoading.value = false;
+  resetSnapshotState();
 }
 
 function banFromDetail(payload: { type: BlacklistType; pattern: string; reason: string }) {
@@ -666,6 +797,121 @@ onMounted(() => {
             <p v-else class="mt-2 text-[11px] text-ink-3">上游返回 Subscription-UserInfo 后才记录流量</p>
           </div>
         </div>
+
+        <section class="space-y-2.5">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <p class="st-rule-title">订阅节点快照（{{ snapshots.length }}）</p>
+            <span class="text-[10.5px] text-ink-3">自动保存可识别订阅响应；相同内容自动去重</span>
+          </div>
+          <p v-if="snapshotsLoading && snapshots.length === 0" class="text-ink-3">正在加载节点快照...</p>
+          <p v-else-if="snapshotsError" class="text-danger">加载节点快照失败：{{ snapshotsError }}</p>
+          <p v-else-if="snapshots.length === 0" class="text-ink-3">
+            暂无节点快照。确认「设置 → 订阅节点快照」已启用，且该订阅收到可识别的订阅响应。
+          </p>
+          <template v-else>
+            <div class="flex flex-wrap items-end gap-2">
+              <div class="min-w-[240px] flex-1">
+                <label class="st-label">快照版本</label>
+                <UiSelect v-model="activeSnapshotValue" :options="snapshotOptions" aria-label="订阅快照版本" />
+              </div>
+              <UiButton
+                v-if="activeSnapshotSummary"
+                variant="quiet"
+                size="sm"
+                @click="downloadSnapshot(activeSnapshotSummary)"
+              >
+                <Download class="h-3.5 w-3.5" /> 下载原始响应
+              </UiButton>
+            </div>
+            <div v-if="activeSnapshotSummary" class="rounded-card border border-line bg-soft p-3">
+              <div class="flex flex-wrap items-center gap-2">
+                <span
+                  class="st-pill st-pill--dot"
+                  :class="snapshotParseMeta(activeSnapshotSummary.parseStatus).className"
+                >
+                  {{ snapshotParseMeta(activeSnapshotSummary.parseStatus).label }}
+                </span>
+                <span class="st-pill">{{ activeSnapshotSummary.parserFormat || "unknown" }}</span>
+                <span class="st-pill">
+                  节点 <span class="mono text-ink">{{ activeSnapshotSummary.nodeCount }}</span>
+                </span>
+                <span class="st-pill">
+                  原始 {{ formatBytes(activeSnapshotSummary.originalBytes) }} · 存储
+                  {{ formatBytes(activeSnapshotSummary.storedBytes) }}
+                </span>
+                <span class="st-pill">{{ snapshotStorageLabel(activeSnapshotSummary) }}</span>
+                <span class="st-pill">出现 {{ activeSnapshotSummary.seenCount }} 次</span>
+                <span class="st-pill">格式 {{ activeSnapshotSummary.target || "—" }}</span>
+              </div>
+              <p class="mt-2 text-[10.5px] text-ink-3">
+                首次保存 {{ formatFullTime(activeSnapshotSummary.createdAt) }} · 最近出现
+                {{ formatFullTime(activeSnapshotSummary.lastSeenAt) }}
+                <template v-if="activeSnapshotSummary.backendName"> · 后端 {{ activeSnapshotSummary.backendName }}</template>
+                <template v-if="activeSnapshotSummary.subDomain"> · 域名 {{ activeSnapshotSummary.subDomain }}</template>
+              </p>
+              <p v-if="activeSnapshotSummary.parserError" class="mt-2 text-[11px] text-warn">
+                {{ activeSnapshotSummary.parserError }}
+              </p>
+            </div>
+            <div v-if="snapshotDetailLoading" class="text-ink-3">正在加载节点列表...</div>
+            <div
+              v-else-if="snapshotDetailError"
+              class="rounded-field border border-line bg-soft px-3 py-2 text-danger"
+            >
+              加载节点列表失败：{{ snapshotDetailError }}
+            </div>
+            <template v-else-if="snapshotDetail">
+              <div
+                v-if="snapshotDetail.nodes.length === 0"
+                class="rounded-field border border-line bg-soft px-3 py-2 text-ink-3"
+              >
+                未能从该快照解析出节点列表{{ activeSnapshotSummary?.parserError ? "：" + activeSnapshotSummary.parserError : "" }}；仍可下载原始响应查看完整内容。
+              </div>
+              <div v-else class="max-h-72 overflow-auto rounded-card border border-line">
+                <table class="st-table w-full">
+                  <thead>
+                    <tr>
+                      <th>#</th>
+                      <th>节点名称</th>
+                      <th>协议</th>
+                      <th>服务器</th>
+                      <th class="text-right">端口</th>
+                      <th class="text-right">详情</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <template v-for="(node, index) in snapshotDetail.nodes" :key="index">
+                      <tr class="st-table__row">
+                        <td class="mono text-[11px] text-ink-3">{{ index + 1 }}</td>
+                        <td class="max-w-[220px] break-all">{{ node.name }}</td>
+                        <td>
+                          <span class="st-pill">{{ node.protocol || "unknown" }}</span>
+                        </td>
+                        <td class="mono max-w-[220px] break-all text-[11px] text-ink-2">{{ node.server || "—" }}</td>
+                        <td class="mono text-right text-[11px]">{{ node.port ?? "—" }}</td>
+                        <td class="text-right">
+                          <UiButton
+                            variant="ghost"
+                            size="sm"
+                            class="h-7 px-2 text-[0.72rem]"
+                            @click="toggleNodeDetail(index)"
+                          >
+                            {{ expandedNodeIndex === index ? "收起" : "查看" }}
+                          </UiButton>
+                        </td>
+                      </tr>
+                      <tr v-if="expandedNodeIndex === index">
+                        <td colspan="6" class="bg-soft px-3 py-2">
+                          <pre class="mono max-h-48 overflow-auto whitespace-pre-wrap break-all text-[10.5px] leading-relaxed text-ink-2">{{ formatNodeDetail(node) }}</pre>
+                        </td>
+                      </tr>
+                    </template>
+                  </tbody>
+                </table>
+              </div>
+            </template>
+          </template>
+        </section>
 
         <section class="space-y-2.5">
           <div class="flex flex-wrap items-center justify-between gap-2">

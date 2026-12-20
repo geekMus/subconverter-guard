@@ -293,7 +293,7 @@ fn header_value<'a>(headers: &'a [(String, String)], key: &str) -> Option<&'a st
         .map(|(_, value)| value.as_str())
 }
 
-fn is_subscription_link_line(line: &str) -> bool {
+pub(crate) fn is_subscription_link_line(line: &str) -> bool {
     let lower = line.trim_start().to_ascii_lowercase();
     [
         "vmess://",
@@ -325,7 +325,7 @@ fn json_looks_like_subscription(value: &serde_json::Value) -> bool {
         || (obj.contains_key("server") && obj.contains_key("server_port"))
 }
 
-fn decode_base64_loose(input: &str) -> Option<Vec<u8>> {
+pub(crate) fn decode_base64_loose(input: &str) -> Option<Vec<u8>> {
     let mut out = Vec::with_capacity(input.len() * 3 / 4);
     let mut buffer = 0u32;
     let mut bits = 0u32;

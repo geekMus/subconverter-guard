@@ -140,7 +140,12 @@ export interface StorageOverview {
   cacheMaxEntries: number;
 }
 
-export type StorageCleanupTarget = "requestLogs" | "auditLogs" | "ipGeoCache" | "responseCache";
+export type StorageCleanupTarget =
+  | "requestLogs"
+  | "auditLogs"
+  | "ipGeoCache"
+  | "subscriptionSnapshots"
+  | "responseCache";
 
 export interface TotpStatus {
   enabled: boolean;
@@ -155,6 +160,7 @@ export interface StorageCleanupResult {
   clearedRequestLogs: number;
   clearedAuditLogs: number;
   clearedIpGeo: number;
+  clearedSnapshots: number;
   purgedCacheEntries: number;
   reclaimedBytes: number;
   vacuumed: boolean;
@@ -178,6 +184,10 @@ export interface RuntimeSettings {
   versionProvider: string;
   geoMode: "online" | "local" | "auto" | "off";
   geoLocalDbPath: string;
+  snapshotEnabled: boolean;
+  snapshotRetentionDays: number;
+  snapshotMaxCount: number;
+  snapshotMaxTotalMb: number;
 }
 
 export interface BackendStatus {
@@ -303,6 +313,43 @@ export interface AuditLogRecord {
   action: string;
   target: string;
   detail: string;
+}
+
+export interface SubscriptionSnapshotSummary {
+  id: number;
+  subKey: string;
+  subId: string;
+  subIds: string[];
+  subDomain: string;
+  target: string;
+  contentType: string;
+  statusCode: number;
+  backendName: string | null;
+  logId: number | null;
+  sha256: string;
+  originalBytes: number;
+  storedBytes: number;
+  encoding: string;
+  nodeCount: number;
+  parseStatus: "ok" | "partial" | "unsupported" | "error" | string;
+  parserError: string | null;
+  parserFormat: string;
+  createdAt: number;
+  lastSeenAt: number;
+  seenCount: number;
+}
+
+export interface SubscriptionNode {
+  name: string;
+  protocol: string;
+  server: string;
+  port: number | null;
+  detail: unknown;
+}
+
+export interface SubscriptionSnapshotDetail {
+  snapshot: SubscriptionSnapshotSummary;
+  nodes: SubscriptionNode[];
 }
 
 export interface SubscriptionInsight {

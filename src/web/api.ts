@@ -23,6 +23,8 @@ import type {
   StorageCleanupTarget,
   StorageOverview,
   SubscriptionInsight,
+  SubscriptionSnapshotDetail,
+  SubscriptionSnapshotSummary,
 } from "@shared/types";
 
 export class ApiError extends Error {
@@ -235,6 +237,15 @@ export const api = {
 
   subscriptions: (hours = 24 * 30, limit = 100) =>
     request<SubscriptionInsight[]>(`/api/admin/subscriptions?hours=${hours}&limit=${limit}`),
+  subscriptionSnapshots: (subId: string, limit = 50) =>
+    request<SubscriptionSnapshotSummary[]>(
+      `/api/admin/subscriptions/${encodeURIComponent(subId)}/snapshots?limit=${limit}`,
+    ),
+  snapshotDetail: (id: number) =>
+    request<SubscriptionSnapshotDetail>(`/api/admin/subscription-snapshots/${id}`),
+  deleteSnapshot: (id: number) =>
+    request<{ ok: boolean }>(`/api/admin/subscription-snapshots/${id}`, { method: "DELETE" }),
+  snapshotDownloadUrl: (id: number) => `/api/admin/subscription-snapshots/${id}/download`,
 
   ipGeo: (ips: string[]) =>
     request<{ items: IpGeoInfo[] }>(

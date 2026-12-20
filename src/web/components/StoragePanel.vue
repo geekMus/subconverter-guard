@@ -34,6 +34,15 @@ const TABLE_META: Record<string, TableMeta> = {
     hint: "公网 IP 归属地查询结果（缓存 30 天）",
     target: "ipGeoCache",
   },
+  subscription_snapshots: {
+    label: "订阅节点快照",
+    hint: "订阅响应原文（压缩/可选加密）与去重记录",
+    target: "subscriptionSnapshots",
+  },
+  subscription_nodes: {
+    label: "订阅节点解析",
+    hint: "随订阅快照一起清理",
+  },
   blacklist: { label: "黑名单规则", hint: "受保护，清理时不会删除" },
   backends: { label: "后端节点", hint: "受保护，清理时不会删除" },
   settings: { label: "系统设置", hint: "受保护，清理时不会删除" },
@@ -44,6 +53,7 @@ const TARGET_LABELS: Record<StorageCleanupTarget, string> = {
   requestLogs: "请求日志",
   auditLogs: "操作记录",
   ipGeoCache: "IP 归属地缓存",
+  subscriptionSnapshots: "订阅节点快照",
   responseCache: "响应缓存",
 };
 
@@ -51,6 +61,7 @@ const ALL_TARGETS: StorageCleanupTarget[] = [
   "requestLogs",
   "auditLogs",
   "ipGeoCache",
+  "subscriptionSnapshots",
   "responseCache",
 ];
 
@@ -75,6 +86,7 @@ const hasClearableData = computed(() => {
     (rows.get("request_logs") ?? 0) > 0 ||
     (rows.get("admin_audit") ?? 0) > 0 ||
     (rows.get("ip_geo") ?? 0) > 0 ||
+    (rows.get("subscription_snapshots") ?? 0) > 0 ||
     data.cacheEntries > 0
   );
 });
@@ -96,9 +108,12 @@ const confirmMessage = computed(() => {
   if (targets.includes("ipGeoCache")) {
     notes.push("清理后查看 IP 归属地时会重新请求外部服务并写入缓存");
   }
+  if (targets.includes("subscriptionSnapshots")) {
+    notes.push("已保存的订阅响应原文与节点解析结果不可恢复");
+  }
   const dbTouched = targets.some((target) => target !== "responseCache");
   const suffix = dbTouched ? "，并执行 VACUUM 与 WAL 截断以释放磁盘空间" : "";
-  const list = allSelected ? "全部请求日志、操作记录、IP 归属地缓存与内存响应缓存" : names;
+  const list = allSelected ? "全部请求日志、操作记录、IP 归属地缓存、订阅节点快照与内存响应缓存" : names;
   const noteText = notes.length > 0 ? `（${notes.join("；")}）` : "";
   return `确认清空${list}${noteText}${suffix}。后端节点、黑名单规则和系统设置不会被删除，此操作不可恢复。`;
 });
@@ -144,6 +159,9 @@ function summarizeResult(result: StorageCleanupResult, targets: StorageCleanupTa
   }
   if (targets.includes("ipGeoCache")) {
     parts.push(`IP 归属地缓存 ${result.clearedIpGeo.toLocaleString()} 条`);
+  }
+  if (targets.includes("subscriptionSnapshots")) {
+    parts.push(`订阅节点快照 ${result.clearedSnapshots.toLocaleString()} 条`);
   }
   if (targets.includes("responseCache")) {
     parts.push(`响应缓存 ${result.purgedCacheEntries.toLocaleString()} 条`);

@@ -72,6 +72,38 @@ pub fn decrypt_token(stored: &str, secret: Option<&str>) -> String {
         .unwrap_or_default()
 }
 
+/// 使用 AES-256-GCM 加密二进制内容；未配置密钥时原样返回并标记 false。
+pub fn encrypt_bytes(data: &[u8], secret: Option<&str>) -> (Vec<u8>, bool) {
+    let Some(secret) = secret.filter(|s| !s.is_empty()) else {
+        return (data.to_vec(), false);
+    };
+    let cipher = Aes256Gcm::new_from_slice(&derive_key(secret)).expect("32-byte key");
+    let mut nonce_bytes = [0u8; 12];
+    rand::rng().fill_bytes(&mut nonce_bytes);
+    match cipher.encrypt(Nonce::from_slice(&nonce_bytes), data) {
+        Ok(ciphertext) => {
+            let mut out = Vec::with_capacity(12 + ciphertext.len());
+            out.extend_from_slice(&nonce_bytes);
+            out.extend_from_slice(&ciphertext);
+            (out, true)
+        }
+        Err(_) => (data.to_vec(), false),
+    }
+}
+
+/// 解密 `encrypt_bytes` 的输出（前 12 字节为 nonce）。
+pub fn decrypt_bytes(data: &[u8], secret: Option<&str>) -> Option<Vec<u8>> {
+    let secret = secret.filter(|s| !s.is_empty())?;
+    if data.len() <= 12 {
+        return None;
+    }
+    let (nonce_bytes, ciphertext) = data.split_at(12);
+    let cipher = Aes256Gcm::new_from_slice(&derive_key(secret)).expect("32-byte key");
+    cipher
+        .decrypt(Nonce::from_slice(nonce_bytes), ciphertext)
+        .ok()
+}
+
 #[derive(Debug, Clone)]
 pub struct Backend {
     pub id: i64,

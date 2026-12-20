@@ -194,10 +194,16 @@ Vite 开发代理约定：`/api` 与 `/metrics` 代理到管理端口 `127.0.0.1
 | `SUB_ID_RATE_LIMIT_WINDOW_SEC` | `60` | 订阅 ID 频率限制的统计时间段（秒） |
 | `GEO_MODE` | `online` | IP 归属地初始查询模式：`online` / `auto` / `local` / `off`（后台「设置 → IP 归属地」保存后以数据库为准） |
 | `GEO_LOCAL_DB_PATH` | 空 | 本地 MaxMind MMDB 文件路径初始值（如 `/data/GeoLite2-City.mmdb`；后台设置保存后以数据库为准） |
+| `SNAPSHOT_ENABLED` | `true` | 是否自动保存可识别的订阅响应原文并解析节点（后台「设置 → 订阅节点快照」保存后以数据库为准） |
+| `SNAPSHOT_RETENTION_DAYS` | `30` | 订阅快照最长保留天数（1–3650 天，按最近出现时间计算） |
+| `SNAPSHOT_MAX_COUNT` | `1000` | 订阅快照最大保留条数（1–100000 条）；超过后优先清理最旧快照 |
+| `SNAPSHOT_MAX_TOTAL_MB` | `200` | 订阅快照压缩存储总容量上限（1–10240 MB）；超出时优先清理最旧快照，至少保留最新一条 |
 
 订阅识别完全自动，无需配置参数名或正则：网关收到后端响应后，根据响应头（`Subscription-UserInfo`、`Profile-Update-Interval`）与内容特征（Clash YAML、Surge / Quantumult X 配置段、sing-box / V2Ray JSON、SSD、节点链接或 Base64 节点链接）判断该响应是否为订阅配置。只有确认是订阅配置时，才从请求的来源地址中提取订阅地址、域名、订阅 ID（自动匹配常见参数名 `id/sub_id/subid/token/sub/key/subscribe`、`/s/`、`/sub/`、`/subscribe/`、`/link/`、`/profile/` 短链路径、UUID、长十六进制串或长随机混合串，以及 `/getprofile?name=`）与流量信息并写入日志与订阅统计；被拦截、失败或非订阅响应不会写入这些订阅字段，也不会出现在订阅统计与概览排行中，原始查询参数仍保留在日志中用于排错。订阅页按订阅 ID 汇总请求次数、节点数量（最近一次可识别值）、流量、到期时间、域名及完整订阅地址，默认展示最新地址，更多历史地址通过加高弹窗查看；支持搜索地址、复制订阅 ID / 地址以及直接拉黑订阅 ID 或订阅地址。点击任意订阅行会打开订阅详情弹窗，顶部显示请求次数、节点数、流量、到期与首次出现摘要，下方复用请求日志详情组件展示最近一次请求的完整数据（`latestLogId` 对应日志）；弹窗同时展示最近 50 条请求列表（点击切换详情）以及节点数、流量使用百分比趋势图。升级前已记录的历史订阅没有节点数量，显示为 `—`，且不会自动回填旧日志。
 
 以上防护项均可在后台「设置」页动态修改并立即生效（数据库值优先于环境变量）。反向代理 IP 透传（是否信任请求头及可信代理 IP/CIDR 列表）同样在后台「设置 → 访问防护 → 反向代理 IP 透传」配置并持久化到数据库，不再读取环境变量；默认可信代理仅 `127.0.0.1,::1`，建议只填写实际反向代理的精确 IP。IP 归属地查询模式与本地 MMDB 路径在后台「设置 → IP 归属地」配置并持久化到数据库（支持 `online` / `auto` / `local` / `off`；`local` 模式不发起任何外部请求，`off` 仅展示已缓存结果与本地特殊地址标注；本地库支持 MaxMind GeoIP2/GeoLite2 City `.mmdb` 与 IPv4/IPv6）。
+
+订阅节点快照：每次后端响应被确认为订阅配置（2xx 且识别为订阅）时，网关会把原始响应原文与解析出的节点列表异步保存到 `subscription_snapshots` / `subscription_nodes`（单个响应超过 4 MiB 时跳过；按订阅 + 响应 SHA-256 去重，并累计 `seenCount` 与 `lastSeenAt`）。原始响应默认 gzip 压缩，配置 `SUBGATE_SECRET_KEY` 时额外使用 AES-256-GCM 加密；更换或丢失密钥会导致已加密快照无法下载解密。默认保留 30 天 / 1000 条 / 200 MB，后台清理任务按 `SNAPSHOT_RETENTION_DAYS`、`SNAPSHOT_MAX_COUNT`、`SNAPSHOT_MAX_TOTAL_MB` 自动清理（至少保留最新一条），也可在「系统 → 存储与数据」按类别清空（`subscriptionSnapshots`）或通过 API 删除单条。可解析格式包括 Clash YAML `proxies`、sing-box / V2Ray JSON（`outbounds` / `proxies` / `servers`）、Surge `[Proxy]`、Quantumult X `[server_local]` 以及明文或 Base64 的 vmess / vless / trojan / ss / ssr / hysteria2 / tuic 等节点链接；无法识别、解析失败或仅包含 `proxy-providers` 外部提供者的配置会保留原始快照并记录解析状态与错误原因。仅保存经过 subgate 且被确认为订阅的响应，被拦截、失败或非订阅响应不保存；同一订阅的不同 `target` 若响应内容不同会作为不同快照保存。
 
 ### 告警
 
@@ -257,10 +263,10 @@ Vite 开发代理约定：`/api` 与 `/metrics` 代理到管理端口 `127.0.0.1
 - **概览**：关键指标（今日请求、已拦截、活跃 IP、平均耗时；卡片内补充近 24 小时请求与缓存、黑名单与频率限制、黑名单规则数、后端异常与自动切换）、每小时趋势图、后端节点状态列表、高频客户端 IP / 订阅 ID / 订阅域名排行（可直接查看日志或拉黑）。
 - **请求日志**：按 IP、订阅 ID、域名、转换格式和结果筛选（修改条件后需点击“筛选”应用，实时更新、按当前筛选条件流式导出全部匹配日志（CSV/JSON，CSV 含 `node_count` 列）与结果列表统一使用已应用的条件）；实时更新、清空日志；表格标记“切换×N”与缓存状态；请求详情使用居中弹窗（固定头部与底部操作区，内容区可滚动），展示基本信息、匹配到的黑名单规则、每次尝试过程、订阅节点数、订阅 ID/地址/域名、远程配置、订阅流量信息与错误摘要。
 - **黑名单**：按类型筛选并显示数量、启用/停用开关、删除确认；支持临时有效期。
-- **订阅**：按订阅 ID 汇总请求次数、节点数量、流量使用进度、到期时间（7 天内到期/已过期提醒）、关联域名；支持搜索与拉黑（列表最多展示最近 500 个订阅，达到上限时汇总会标注统计范围）。点击任意行打开订阅详情弹窗，展示订阅摘要、节点数与流量趋势图和最近 50 条请求列表，点击历史请求可切换下方请求详情（复用请求日志详情组件）；表格中的复制、拉黑与查看全部地址按钮不会触发行点击。
+- **订阅**：按订阅 ID 汇总请求次数、节点数量、流量使用进度、到期时间（7 天内到期/已过期提醒）、关联域名；支持搜索与拉黑（列表最多展示最近 500 个订阅，达到上限时汇总会标注统计范围）。点击任意行打开订阅详情弹窗，展示订阅摘要、节点数与流量趋势图、订阅节点快照（可切换历史版本、查看节点名称/协议/服务器/端口/原始配置详情并下载原始响应）和最近 50 条请求列表，点击历史请求可切换下方请求详情（复用请求日志详情组件）；表格中的复制、拉黑与查看全部地址按钮不会触发行点击。
 - **后端**：节点汇总、分配与缓存设置（使用统一草稿保存栏，修改后即使节点池刷新也不会覆盖未保存内容，支持放弃/保存并在页面顶部吸底显示）、节点卡片（状态、请求/失败/接手/延迟、12 小时迷你柱状图、权重、超时、版本、最近检测时间、错误信息、启用与“暂停接新请求”开关、测试连接/重新加载配置/刷新规则/清除缓存/编辑/删除）、添加/编辑节点弹窗。
 - **转换测试**：页面内嵌转换测试 iframe（替换原站内表单），支持从仓库 JSON 清单动态更新地址：优先拉取 `https://cdn.jsdelivr.net/gh/geekMus/subgate@main/convert-test.json`，失败回退 `https://raw.githubusercontent.com/geekMus/subgate/main/convert-test.json`，均失败或格式无效时使用内置默认 `https://sub.geekmus.com/`；仓库根目录 `convert-test.json` 格式为 `{"url":"https://sub.geekmus.com/"}`，其他实例也可直接读取。已获取过的地址缓存在浏览器 `localStorage`（`sg_convert_test_url`），再次进入页面先展示缓存地址并异步刷新清单；如最新地址有变化，弹出带“切换”按钮的 toast，点击立即切换，不点击则本次保持旧地址但缓存已更新，下次进入直接展示新地址。管理端 CSP 的 `frame-src` 允许 `https://sub.geekmus.com` 与 `https://cdn.jsdelivr.net`，`connect-src` 允许 jsDelivr 与 GitHub raw；前端会校验清单返回的 iframe 地址域名必须在该允许列表内，否则拒绝切换并提示，保留当前页面；`POST /api/admin/convert-test` API 仍保留供脚本调用。
-- **设置**：按“访问防护（频率限制、自动封禁、按订阅 ID 限流、反向代理 IP 透传）/ 公开 /version 标识（提供者名称）/ IP 归属地（查询模式与本地 MMDB 路径）/ 日志保留”分组；订阅识别完全自动，不提供识别规则配置。反向代理可信列表默认仅本机回环，建议只填写实际代理 IP。仅在存在未保存修改时于页面顶部显示吸底保存栏（显示未保存项数量、放弃更改/保存设置并支持 Ctrl/⌘+S）；离开有未保存修改的页面时会二次确认。
+- **设置**：按“访问防护（频率限制、自动封禁、按订阅 ID 限流、反向代理 IP 透传）/ 公开 /version 标识（提供者名称）/ IP 归属地（查询模式与本地 MMDB 路径）/ 订阅节点快照（开关、保留天数、最大条数、总容量上限）/ 日志保留”分组；订阅识别完全自动，不提供识别规则配置。反向代理可信列表默认仅本机回环，建议只填写实际代理 IP。仅在存在未保存修改时于页面顶部显示吸底保存栏（显示未保存项数量、放弃更改/保存设置并支持 Ctrl/⌘+S）；离开有未保存修改的页面时会二次确认。
 - **系统**：集中放置即时生效的账户与运维操作及只读信息：告警通知（发送测试告警）、配置导入导出（导入前二次确认；先完整校验后单事务应用）、管理密码修改（支持行内校验）、两步验证（TOTP 启用/关闭）、存储与数据（占用查看、分类清理与自动空间回收）与最近 20 条管理员操作记录。
 - **精简展示与信息边界**：登录页只保留品牌、主题切换图标（跟随系统 / 浅色 / 深色循环）与管理员密码登录表单，不展示底部链接、版本或版权信息；登录后左侧边栏仅显示品牌、构建时注入的日期版本号与分组导航（监控 / 节点 / 系统），顶栏显示当前页面标题、后端状态胶囊、主题切换图标与退出登录按钮，`/api/admin/me` 仅返回版本号（不返回提交号、分支或构建时间）。公网 `27100` 的 `/` 保留 header、公开转换入口与内置使用说明，公网错误页只保留状态码、简短标题与返回首页按钮；公网页面不输出构建元数据、控制台归属日志或版本/归属响应头。
 
@@ -298,7 +304,7 @@ Vite 开发代理约定：`/api` 与 `/metrics` 代理到管理端口 `127.0.0.1
 | `GET` | `/api/admin/logs/export?format=csv|json` | 按筛选条件流式导出全部匹配日志（CSV 新增 `node_count` 列，无 5000 条上限） |
 | `GET` | `/api/admin/logs/storage` | 日志存储统计（总数、最早/最新时间、保留天数、最大条数、清理间隔、待清理数、数据库大小） |
 | `GET` | `/api/admin/storage` | 存储占用总览（主库/WAL/SHM 磁盘占用、数据库逻辑大小与空闲页、各数据表条数与页占用、日志保留策略、内存响应缓存条数） |
-| `POST` | `/api/admin/storage/cleanup` | 分类清理日志与缓存（body `{"targets":[...]}`，支持 `requestLogs` / `auditLogs` / `ipGeoCache` / `responseCache`；清理后执行 `VACUUM` 并截断 WAL，不删除后端、黑名单和设置） |
+| `POST` | `/api/admin/storage/cleanup` | 分类清理日志与缓存（body `{"targets":[...]}`，支持 `requestLogs` / `auditLogs` / `ipGeoCache` / `subscriptionSnapshots` / `responseCache`；清理后执行 `VACUUM` 并截断 WAL，不删除后端、黑名单和设置） |
 | `GET` | `/api/admin/logs/{id}` | 日志详情 |
 | `GET/POST` | `/api/admin/blacklist` | 列表 / 新增规则 |
 | `PATCH/DELETE` | `/api/admin/blacklist/{id}` | 修改 / 删除规则 |
@@ -313,6 +319,11 @@ Vite 开发代理约定：`/api` 与 `/metrics` 代理到管理端口 `127.0.0.1
 | `GET/DELETE` | `/api/admin/cache` | 缓存统计 / 清空缓存 |
 | `GET` | `/api/admin/audit?page=1&pageSize=20` | 操作记录分页 |
 | `GET` | `/api/admin/subscriptions?hours=720&limit=100` | 订阅统计汇总（含完整订阅地址、节点数量 `nodeCount` 与最近一次请求日志 `latestLogId`） |
+| `GET` | `/api/admin/subscriptions/{sub_id}/snapshots?limit=50` | 指定订阅的节点快照列表（仅元数据，按 `subIds` 精确匹配） |
+| `GET` | `/api/admin/subscription-snapshots?limit=50` | 最近保存的订阅快照列表（仅元数据） |
+| `GET` | `/api/admin/subscription-snapshots/{id}` | 快照详情与解析出的节点列表 |
+| `DELETE` | `/api/admin/subscription-snapshots/{id}` | 删除单条快照及其节点解析结果 |
+| `GET` | `/api/admin/subscription-snapshots/{id}/download` | 下载解密并解压后的原始订阅响应（记录操作审计；加密快照需 `SUBGATE_SECRET_KEY`） |
 | `GET` | `/api/admin/ip-geo?ips=1.1.1.1,2001:4860:4860::8888` | 批量查询 IP 归属地（IPv4/IPv6，最多 100 个，SQLite 缓存 30 天；支持在线/本地 MMDB/关闭模式） |
 | `POST` | `/api/admin/convert-test` | 转换测试（`url`、`target`、`config`、`backendId`） |
 | `GET` | `/api/admin/config/export?includeSecrets=false` | 导出配置 JSON（默认不含 Token） |
@@ -385,6 +396,8 @@ curl -H "Authorization: Bearer $ADMIN_PASSWORD" http://127.0.0.1:27101/metrics
 
 存储占用与清理：后台「系统 → 存储与数据」或 `GET /api/admin/storage` 提供完整的存储占用总览，包括 SQLite 主库 / WAL / SHM 磁盘占用、数据库逻辑大小、空闲可回收页、各数据表条数与页占用（请求日志、操作记录、IP 归属地缓存、黑名单、后端节点、设置、记住登录令牌）以及内存响应缓存条数。`POST /api/admin/storage/cleanup` 可按类别清理 `requestLogs`、`auditLogs`、`ipGeoCache` 与 `responseCache`，清理后执行 `VACUUM` 并截断 WAL 以释放磁盘空间；后端节点、黑名单规则和系统设置不会被删除。清空 `auditLogs` 时，本次清理操作本身仍会写入一条新的操作记录。通过 `DELETE /api/admin/logs` 清空日志后同样会执行 `VACUUM` 并记录操作审计。
 
+订阅快照保存策略：`subscription_snapshots` 与 `subscription_nodes` 同时受「最长保留天数」（`SNAPSHOT_RETENTION_DAYS`，默认 30 天）、「最大保留条数」（`SNAPSHOT_MAX_COUNT`，默认 1000 条）与「总容量上限」（`SNAPSHOT_MAX_TOTAL_MB`，默认 200 MB，按压缩后 `stored_bytes` 计算）约束；后台清理任务先删除超过保留天数的快照，再按最近出现时间删除超出条数或容量上限的最旧快照（至少保留最新一条）。原始响应经 gzip 压缩存储，配置 `SUBGATE_SECRET_KEY` 时额外 AES-256-GCM 加密；未配置密钥时与后端 Token 一样按本地明文边界存储。每个响应原文上限 4 MiB，超过时跳过快照保存但请求日志照常记录。
+
 SQLite 表：
 
 - `request_logs`：请求日志；自动迁移新增 `backend_id`、`backend_name`、`attempt_count`、`failover`、`attempts_json`、`cache_status`、`response_kind`、`node_count` 列及后端索引。`node_count` 记录可识别订阅响应中的节点数量，旧日志为空。
@@ -393,6 +406,8 @@ SQLite 表：
 - `settings`：防护设置 key-value 与 `routing` 路由策略 JSON。
 - `admin_audit`：管理员操作记录。
 - `ip_geo`：IP 归属地缓存（有效期 30 天，清理 `ipGeoCache` 会清空该表与内存失败缓存）。
+- `subscription_snapshots`：订阅响应快照（元数据、压缩/可选加密的原文 BLOB、解析状态与去重计数，`UNIQUE(sub_key, sha256)`）。
+- `subscription_nodes`：解析出的节点列表（外键关联 `subscription_snapshots(id)` 并级联删除）。
 - `admin_remember_tokens`：记住登录令牌哈希与过期时间（受保护，不在存储清理范围内）。
 
 兼容性：
@@ -415,3 +430,4 @@ SQLite 表：
 6. **整包缓冲**：为支持自动切换，网关会先完整接收后端返回内容再发回；如遇超大响应，可在后端与网络层限制，缓存侧可设置 `cacheMaxBodyBytes`。
 7. **告警外部送达**：Webhook 需要目标平台可达且凭据正确；可在后台通过“发送测试告警”验证连通性。
 8. **多实例部署**：当前运行状态（频率限制计数、自动暂停、缓存、节点分配状态、待验证 TOTP 密钥）保存在单进程内存，数据库为单机文件；如需多实例部署，需要额外的共享状态和固定入口设计。日志导出为流式响应但会占用一次数据库连接读取；本地 MMDB 路径需在容器内可见并挂载到 `/data`；IP 归属地结果依赖本地库或第三方接口精度。
+9. **订阅节点快照**：快照原文包含节点服务器、端口、UUID、密码等敏感配置，仅在管理端口登录后可查看和下载，下载操作会写入审计记录；建议配置 `SUBGATE_SECRET_KEY` 并限制数据库文件与备份的访问范围，更换或丢失密钥会导致旧加密快照无法解密。仅保存经过 subgate 的已确认订阅响应；解析覆盖常见订阅格式，少数自定义格式或外部 `proxy-providers` 可能无法解析出节点，但原始快照仍会保留并可下载。

@@ -10,7 +10,8 @@ use crate::models::{
     AuditLogRecord, BackendRecord, BlacklistEntry, BlacklistInput,
     BlacklistPatch, BlacklistType, DashboardStats, IpGeoInfo, LogStorageStats, NewRequestLog,
     PaginatedResponse, RequestAction, RequestLogRecord, RoutingSettings, RuntimeSettings,
-    StorageTableStat, SubscriptionInsight, SubscriptionUserInfo, TimeBucket, TopItem,
+    StorageTableStat, SubscriptionInsight, SubscriptionNodeRecord, SubscriptionSnapshotDetail,
+    SubscriptionSnapshotSummary, SubscriptionUserInfo, TimeBucket, TopItem,
 };
 
 #[derive(Debug, Default)]
@@ -44,10 +45,12 @@ pub struct DatabaseUsage {
     pub in_memory: bool,
 }
 
-const STORAGE_TABLES: [&str; 7] = [
+const STORAGE_TABLES: [&str; 9] = [
     "request_logs",
     "admin_audit",
     "ip_geo",
+    "subscription_snapshots",
+    "subscription_nodes",
     "blacklist",
     "backends",
     "settings",
@@ -80,6 +83,80 @@ pub struct ConfigImportPlan {
     pub blacklist: Option<Vec<BlacklistInput>>,
 }
 
+pub struct NewSnapshotNode {
+    pub name: String,
+    pub protocol: String,
+    pub server: String,
+    pub port: Option<u16>,
+    pub detail_json: String,
+}
+
+pub struct NewSubscriptionSnapshot {
+    pub sub_key: String,
+    pub sub_id: String,
+    pub sub_ids: Vec<String>,
+    pub sub_domain: String,
+    pub target: String,
+    pub content_type: String,
+    pub status_code: u16,
+    pub backend_id: Option<i64>,
+    pub backend_name: Option<String>,
+    pub log_id: Option<i64>,
+    pub sha256: String,
+    pub original_bytes: i64,
+    pub stored_bytes: i64,
+    pub encoding: String,
+    pub body: Vec<u8>,
+    pub node_count: i64,
+    pub parse_status: String,
+    pub parser_error: Option<String>,
+    pub parser_format: String,
+    pub created_at: i64,
+    pub last_seen_at: i64,
+    pub nodes: Vec<NewSnapshotNode>,
+}
+
+pub struct SnapshotBodyRecord {
+    pub id: i64,
+    pub sub_id: String,
+    pub sub_key: String,
+    pub target: String,
+    pub content_type: String,
+    pub encoding: String,
+    pub original_bytes: i64,
+    pub body: Vec<u8>,
+}
+
+const SNAPSHOT_COLUMNS: &str = "id, sub_key, sub_id, sub_ids_json, sub_domain, target, content_type, status_code, backend_name, log_id, sha256, original_bytes, stored_bytes, encoding, node_count, parse_status, parser_error, parser_format, created_at, last_seen_at, seen_count";
+
+fn map_snapshot_row(row: &Row<'_>) -> rusqlite::Result<SubscriptionSnapshotSummary> {
+    let sub_ids_raw: String = row.get(3)?;
+    let status_code: i64 = row.get(7)?;
+    Ok(SubscriptionSnapshotSummary {
+        id: row.get(0)?,
+        sub_key: row.get(1)?,
+        sub_id: row.get(2)?,
+        sub_ids: parse_string_vec(sub_ids_raw),
+        sub_domain: row.get(4)?,
+        target: row.get(5)?,
+        content_type: row.get(6)?,
+        status_code: u16::try_from(status_code).unwrap_or(0),
+        backend_name: row.get(8)?,
+        log_id: row.get(9)?,
+        sha256: row.get(10)?,
+        original_bytes: row.get(11)?,
+        stored_bytes: row.get(12)?,
+        encoding: row.get(13)?,
+        node_count: row.get(14)?,
+        parse_status: row.get(15)?,
+        parser_error: row.get(16)?,
+        parser_format: row.get(17)?,
+        created_at: row.get(18)?,
+        last_seen_at: row.get(19)?,
+        seen_count: row.get(20)?,
+    })
+}
+
 fn settings_pairs(settings: &RuntimeSettings) -> Vec<(&'static str, String)> {
     vec![
         ("rateLimitEnabled", serde_json::to_string(&settings.rate_limit_enabled).unwrap()),
@@ -109,6 +186,22 @@ fn settings_pairs(settings: &RuntimeSettings) -> Vec<(&'static str, String)> {
         (
             "geoLocalDbPath",
             serde_json::to_string(&settings.geo_local_db_path).unwrap(),
+        ),
+        (
+            "snapshotEnabled",
+            serde_json::to_string(&settings.snapshot_enabled).unwrap(),
+        ),
+        (
+            "snapshotRetentionDays",
+            serde_json::to_string(&settings.snapshot_retention_days).unwrap(),
+        ),
+        (
+            "snapshotMaxCount",
+            serde_json::to_string(&settings.snapshot_max_count).unwrap(),
+        ),
+        (
+            "snapshotMaxTotalMb",
+            serde_json::to_string(&settings.snapshot_max_total_mb).unwrap(),
         ),
     ]
 }
@@ -449,6 +542,50 @@ impl GuardDatabase {
               source TEXT,
               updated_at INTEGER NOT NULL
             );
+
+            CREATE TABLE IF NOT EXISTS subscription_snapshots (
+              id INTEGER PRIMARY KEY AUTOINCREMENT,
+              sub_key TEXT NOT NULL,
+              sub_id TEXT NOT NULL DEFAULT '',
+              sub_ids_json TEXT NOT NULL DEFAULT '[]',
+              sub_domain TEXT NOT NULL DEFAULT '',
+              target TEXT NOT NULL DEFAULT '',
+              content_type TEXT NOT NULL DEFAULT '',
+              status_code INTEGER NOT NULL,
+              backend_id INTEGER,
+              backend_name TEXT,
+              log_id INTEGER,
+              sha256 TEXT NOT NULL,
+              original_bytes INTEGER NOT NULL,
+              stored_bytes INTEGER NOT NULL,
+              encoding TEXT NOT NULL,
+              body BLOB NOT NULL,
+              node_count INTEGER NOT NULL DEFAULT 0,
+              parse_status TEXT NOT NULL DEFAULT 'ok',
+              parser_error TEXT,
+              parser_format TEXT NOT NULL DEFAULT '',
+              created_at INTEGER NOT NULL,
+              last_seen_at INTEGER NOT NULL,
+              seen_count INTEGER NOT NULL DEFAULT 1,
+              UNIQUE(sub_key, sha256)
+            );
+
+            CREATE INDEX IF NOT EXISTS idx_snapshots_sub_key ON subscription_snapshots(sub_key, created_at DESC);
+            CREATE INDEX IF NOT EXISTS idx_snapshots_created ON subscription_snapshots(created_at DESC);
+            CREATE INDEX IF NOT EXISTS idx_snapshots_last_seen ON subscription_snapshots(last_seen_at DESC);
+
+            CREATE TABLE IF NOT EXISTS subscription_nodes (
+              id INTEGER PRIMARY KEY AUTOINCREMENT,
+              snapshot_id INTEGER NOT NULL REFERENCES subscription_snapshots(id) ON DELETE CASCADE,
+              position INTEGER NOT NULL,
+              name TEXT NOT NULL,
+              protocol TEXT NOT NULL,
+              server TEXT NOT NULL DEFAULT '',
+              port INTEGER,
+              detail_json TEXT NOT NULL DEFAULT '{}'
+            );
+
+            CREATE INDEX IF NOT EXISTS idx_nodes_snapshot ON subscription_nodes(snapshot_id, position);
             ",
         )?;
 
@@ -1346,6 +1483,26 @@ impl GuardDatabase {
                 "geoLocalDbPath",
                 defaults.geo_local_db_path.clone(),
             ),
+            snapshot_enabled: parse_field(
+                &map,
+                "snapshotEnabled",
+                defaults.snapshot_enabled,
+            ),
+            snapshot_retention_days: parse_field(
+                &map,
+                "snapshotRetentionDays",
+                defaults.snapshot_retention_days,
+            ),
+            snapshot_max_count: parse_field(
+                &map,
+                "snapshotMaxCount",
+                defaults.snapshot_max_count,
+            ),
+            snapshot_max_total_mb: parse_field(
+                &map,
+                "snapshotMaxTotalMb",
+                defaults.snapshot_max_total_mb,
+            ),
         }
     }
 
@@ -1821,6 +1978,236 @@ impl GuardDatabase {
         Ok(list)
     }
 
+    pub fn insert_snapshot_or_touch(
+        &self,
+        snapshot: NewSubscriptionSnapshot,
+    ) -> rusqlite::Result<bool> {
+        let mut conn = self.conn.lock().expect("db mutex poisoned");
+        let tx = conn.transaction()?;
+        let existing: Option<i64> = tx
+            .query_row(
+                "SELECT id FROM subscription_snapshots WHERE sub_key = ?1 AND sha256 = ?2",
+                params![snapshot.sub_key, snapshot.sha256],
+                |row| row.get(0),
+            )
+            .optional()?;
+        if let Some(id) = existing {
+            tx.execute(
+                "UPDATE subscription_snapshots
+                 SET last_seen_at = MAX(last_seen_at, ?1),
+                     seen_count = seen_count + 1,
+                     log_id = COALESCE(?2, log_id),
+                     backend_id = COALESCE(?3, backend_id),
+                     backend_name = COALESCE(?4, backend_name)
+                 WHERE id = ?5",
+                params![
+                    snapshot.last_seen_at,
+                    snapshot.log_id,
+                    snapshot.backend_id,
+                    snapshot.backend_name,
+                    id
+                ],
+            )?;
+            tx.commit()?;
+            return Ok(false);
+        }
+        let sub_ids_json = serde_json::to_string(&snapshot.sub_ids).unwrap_or_else(|_| "[]".into());
+        tx.execute(
+            "INSERT INTO subscription_snapshots (
+                sub_key, sub_id, sub_ids_json, sub_domain, target, content_type, status_code,
+                backend_id, backend_name, log_id, sha256, original_bytes, stored_bytes, encoding,
+                body, node_count, parse_status, parser_error, parser_format, created_at, last_seen_at, seen_count
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, 1)",
+            params![
+                snapshot.sub_key,
+                snapshot.sub_id,
+                sub_ids_json,
+                snapshot.sub_domain,
+                snapshot.target,
+                snapshot.content_type,
+                i64::from(snapshot.status_code),
+                snapshot.backend_id,
+                snapshot.backend_name,
+                snapshot.log_id,
+                snapshot.sha256,
+                snapshot.original_bytes,
+                snapshot.stored_bytes,
+                snapshot.encoding,
+                snapshot.body.as_slice(),
+                snapshot.node_count,
+                snapshot.parse_status,
+                snapshot.parser_error,
+                snapshot.parser_format,
+                snapshot.created_at,
+                snapshot.last_seen_at,
+            ],
+        )?;
+        let snapshot_id = tx.last_insert_rowid();
+        for (position, node) in snapshot.nodes.iter().enumerate() {
+            tx.execute(
+                "INSERT INTO subscription_nodes (snapshot_id, position, name, protocol, server, port, detail_json)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                params![
+                    snapshot_id,
+                    position as i64,
+                    node.name,
+                    node.protocol,
+                    node.server,
+                    node.port.map(i64::from),
+                    node.detail_json,
+                ],
+            )?;
+        }
+        tx.commit()?;
+        Ok(true)
+    }
+
+    pub fn list_snapshots_for_sub_id(
+        &self,
+        sub_id: &str,
+        limit: i64,
+    ) -> rusqlite::Result<Vec<SubscriptionSnapshotSummary>> {
+        let conn = self.conn.lock().expect("db mutex poisoned");
+        let mut stmt = conn.prepare(&format!(
+            "SELECT {SNAPSHOT_COLUMNS} FROM subscription_snapshots
+             WHERE EXISTS (SELECT 1 FROM json_each(subscription_snapshots.sub_ids_json) WHERE value = ?1)
+                OR sub_key = ?1
+             ORDER BY created_at DESC, id DESC LIMIT ?2"
+        ))?;
+        let rows = stmt.query_map(params![sub_id, limit.clamp(1, 200)], map_snapshot_row)?;
+        rows.collect()
+    }
+
+    pub fn list_recent_snapshots(
+        &self,
+        limit: i64,
+    ) -> rusqlite::Result<Vec<SubscriptionSnapshotSummary>> {
+        let conn = self.conn.lock().expect("db mutex poisoned");
+        let mut stmt = conn.prepare(&format!(
+            "SELECT {SNAPSHOT_COLUMNS} FROM subscription_snapshots ORDER BY created_at DESC, id DESC LIMIT ?1"
+        ))?;
+        let rows = stmt.query_map(params![limit.clamp(1, 200)], map_snapshot_row)?;
+        rows.collect()
+    }
+
+    pub fn get_snapshot_detail(
+        &self,
+        id: i64,
+    ) -> rusqlite::Result<Option<SubscriptionSnapshotDetail>> {
+        let conn = self.conn.lock().expect("db mutex poisoned");
+        let Some(snapshot) = conn
+            .query_row(
+                &format!("SELECT {SNAPSHOT_COLUMNS} FROM subscription_snapshots WHERE id = ?1"),
+                params![id],
+                map_snapshot_row,
+            )
+            .optional()?
+        else {
+            return Ok(None);
+        };
+        let mut stmt = conn.prepare(
+            "SELECT name, protocol, server, port, detail_json FROM subscription_nodes
+             WHERE snapshot_id = ?1 ORDER BY position ASC, id ASC",
+        )?;
+        let rows = stmt.query_map(params![id], |row| {
+            let port: Option<i64> = row.get(3)?;
+            let detail_raw: String = row.get(4)?;
+            let detail = serde_json::from_str(&detail_raw)
+                .unwrap_or(serde_json::Value::String(detail_raw));
+            Ok(SubscriptionNodeRecord {
+                name: row.get(0)?,
+                protocol: row.get(1)?,
+                server: row.get(2)?,
+                port: port.and_then(|value| u16::try_from(value).ok()),
+                detail,
+            })
+        })?;
+        let nodes = rows.collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok(Some(SubscriptionSnapshotDetail { snapshot, nodes }))
+    }
+
+    pub fn get_snapshot_body(&self, id: i64) -> rusqlite::Result<Option<SnapshotBodyRecord>> {
+        let conn = self.conn.lock().expect("db mutex poisoned");
+        conn.query_row(
+            "SELECT id, sub_id, sub_key, target, content_type, encoding, original_bytes, body
+             FROM subscription_snapshots WHERE id = ?1",
+            params![id],
+            |row| {
+                Ok(SnapshotBodyRecord {
+                    id: row.get(0)?,
+                    sub_id: row.get(1)?,
+                    sub_key: row.get(2)?,
+                    target: row.get(3)?,
+                    content_type: row.get(4)?,
+                    encoding: row.get(5)?,
+                    original_bytes: row.get(6)?,
+                    body: row.get(7)?,
+                })
+            },
+        )
+        .optional()
+    }
+
+    pub fn delete_snapshot(&self, id: i64) -> rusqlite::Result<bool> {
+        let conn = self.conn.lock().expect("db mutex poisoned");
+        let affected = conn.execute(
+            "DELETE FROM subscription_snapshots WHERE id = ?1",
+            params![id],
+        )?;
+        Ok(affected > 0)
+    }
+
+    pub fn clear_all_snapshots(&self) -> rusqlite::Result<usize> {
+        let conn = self.conn.lock().expect("db mutex poisoned");
+        conn.execute("DELETE FROM subscription_snapshots", [])
+    }
+
+    pub fn prune_snapshots(
+        &self,
+        retention_days: i64,
+        max_count: i64,
+        max_total_bytes: i64,
+    ) -> rusqlite::Result<usize> {
+        let mut conn = self.conn.lock().expect("db mutex poisoned");
+        let tx = conn.transaction()?;
+        let cutoff = now_ms() - retention_days.max(0) * 86_400_000;
+        let mut deleted = tx.execute(
+            "DELETE FROM subscription_snapshots WHERE last_seen_at < ?1",
+            params![cutoff],
+        )?;
+        let max_count = max_count.max(1);
+        let max_total_bytes = max_total_bytes.max(0);
+        let rows: Vec<(i64, i64)> = {
+            let mut stmt = tx.prepare(
+                "SELECT id, stored_bytes FROM subscription_snapshots
+                 ORDER BY last_seen_at DESC, id DESC",
+            )?;
+            let mapped =
+                stmt.query_map([], |row| Ok((row.get::<_, i64>(0)?, row.get::<_, i64>(1)?)))?;
+            mapped.collect::<rusqlite::Result<Vec<_>>>()?
+        };
+        let mut kept_count = 0i64;
+        let mut kept_bytes = 0i64;
+        let mut to_delete = Vec::new();
+        for (id, bytes) in rows {
+            let next_count = kept_count + 1;
+            let next_bytes = kept_bytes.saturating_add(bytes.max(0));
+            if kept_count > 0 && (next_count > max_count || next_bytes > max_total_bytes) {
+                to_delete.push(id);
+            } else {
+                kept_count = next_count;
+                kept_bytes = next_bytes;
+            }
+        }
+        for id in to_delete {
+            deleted += tx.execute(
+                "DELETE FROM subscription_snapshots WHERE id = ?1",
+                params![id],
+            )?;
+        }
+        tx.commit()?;
+        Ok(deleted)
+    }
 }
 
 #[cfg(test)]
@@ -2149,10 +2536,18 @@ mod tests {
         assert_eq!(settings.trusted_proxies, "127.0.0.1,::1");
         settings.geo_mode = "local".into();
         settings.geo_local_db_path = "/data/GeoLite2-City.mmdb".into();
+        settings.snapshot_enabled = false;
+        settings.snapshot_retention_days = 45;
+        settings.snapshot_max_count = 321;
+        settings.snapshot_max_total_mb = 64;
         db.save_settings(&settings).unwrap();
         let loaded = db.load_settings(&RuntimeSettings::default());
         assert_eq!(loaded.geo_mode, "local");
         assert_eq!(loaded.geo_local_db_path, "/data/GeoLite2-City.mmdb");
+        assert!(!loaded.snapshot_enabled);
+        assert_eq!(loaded.snapshot_retention_days, 45);
+        assert_eq!(loaded.snapshot_max_count, 321);
+        assert_eq!(loaded.snapshot_max_total_mb, 64);
     }
 
     #[test]

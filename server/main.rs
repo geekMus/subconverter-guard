@@ -10,8 +10,10 @@ mod geo;
 mod guard;
 mod ip;
 mod models;
+mod nodes;
 mod parser;
 mod proxy;
+mod snapshots;
 mod upstream;
 
 use std::io::Read;
