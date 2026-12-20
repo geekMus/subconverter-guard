@@ -58,6 +58,12 @@ fn is_hop_by_hop(name: &str) -> bool {
 }
 
 const BROWSER_FALLBACK_USER_AGENT: &str = "clash-verge/v2.6.0";
+const EMPTY_NODES_BODY: &str = "No nodes were found!";
+const EMPTY_NODES_MAX_RETRIES: usize = 3;
+
+fn is_empty_nodes_response(status: u16, body: &[u8]) -> bool {
+    status == 400 && String::from_utf8_lossy(body).trim() == EMPTY_NODES_BODY
+}
 
 fn upstream_user_agent(headers: &HeaderMap) -> Option<HeaderValue> {
     let value = headers.get("user-agent")?;
@@ -306,6 +312,12 @@ async fn dispatch_upstream(
     if pinned_backend.is_some() || !retryable_method {
         max_attempts = 1;
     }
+    let max_empty_retries = if retryable_method && pinned_backend.is_none() {
+        EMPTY_NODES_MAX_RETRIES
+    } else {
+        0
+    };
+    let mut empty_retries_left = max_empty_retries;
 
     let req_method =
         reqwest::Method::from_bytes(method.as_str().as_bytes()).unwrap_or(reqwest::Method::GET);
@@ -324,7 +336,7 @@ async fn dispatch_upstream(
     let mut last_response: Option<(CachedResponse, Option<i64>, Option<String>)> = None;
     let mut last_error: Option<String> = None;
 
-    for attempt_idx in 0..max_attempts {
+    for attempt_idx in 0..(max_attempts + max_empty_retries) {
         let remaining = deadline.saturating_duration_since(Instant::now());
         if remaining.is_zero() {
             last_error = Some("total timeout budget exhausted".into());
@@ -434,6 +446,25 @@ async fn dispatch_upstream(
                             headers: collect_response_headers(&resp_headers),
                             body: body_vec,
                         };
+                        if is_empty_nodes_response(status_code, &response.body)
+                            && empty_retries_left > 0
+                            && !deadline.saturating_duration_since(Instant::now()).is_zero()
+                        {
+                            empty_retries_left -= 1;
+                            attempts.push(AttemptRecord {
+                                backend_id: backend.id,
+                                backend_name: backend.name.clone(),
+                                status: Some(status_code),
+                                latency_ms,
+                                outcome: "empty_nodes".into(),
+                                error: Some(EMPTY_NODES_BODY.into()),
+                            });
+                            lease.finish_neutral(latency_ms);
+                            last_error = Some(EMPTY_NODES_BODY.into());
+                            last_response = Some((response, Some(backend.id), Some(backend.name.clone())));
+                            tried.retain(|id| *id != backend.id);
+                            continue;
+                        }
                         if status_code >= 400 {
                             attempts.push(AttemptRecord {
                                 backend_id: backend.id,
@@ -1009,7 +1040,10 @@ pub async fn execute_backend_action(
 
 #[cfg(test)]
 mod tests {
-    use super::{build_upstream_url, confirmed_subscription_fields, upstream_user_agent};
+    use super::{
+        build_upstream_url, confirmed_subscription_fields, is_empty_nodes_response,
+        upstream_user_agent,
+    };
     use crate::models::SubscriptionUserInfo;
     use axum::http::{HeaderMap, HeaderValue};
     use crate::parser::parse_subscription_request;
@@ -1093,6 +1127,14 @@ mod tests {
 
         headers.remove("user-agent");
         assert!(upstream_user_agent(&headers).is_none());
+    }
+
+    #[test]
+    fn identifies_transient_empty_nodes_response() {
+        assert!(is_empty_nodes_response(400, b"No nodes were found!"));
+        assert!(is_empty_nodes_response(400, b" No nodes were found!\n"));
+        assert!(!is_empty_nodes_response(200, b"No nodes were found!"));
+        assert!(!is_empty_nodes_response(400, b"Invalid target!"));
     }
 }
 
