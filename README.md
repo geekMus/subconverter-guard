@@ -36,6 +36,7 @@
 
 ## 核心功能
 
+- **上游请求头兼容**：转发到上游 subconverter 时，将浏览器类 User-Agent（`Mozilla/...`）替换为 `Clash/1.0`，避免部分订阅源站拒绝浏览器 UA 导致 `No nodes were found!`；FlClash / Clash 等客户端 UA 原样透传以兼容 `target=auto`。
 - **请求日志**
   - 记录真实客户端 IP、客户端标识（User-Agent）、转换格式（`target`）、远程配置（`config`）、状态码、耗时与返回大小
   - 根据后端返回的响应头（`Subscription-UserInfo` / `Profile-Update-Interval`）与内容（Clash、Surge、Quantumult X、sing-box、V2Ray、SSD、节点链接等）判断是否为订阅响应，并在日志详情标记
