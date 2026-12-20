@@ -52,7 +52,6 @@ const loadError = ref("");
 const busyKey = ref<string | null>(null);
 
 const catalogEngines = ref<CatalogEngine[]>([]);
-const catalogWarnings = ref<string[]>([]);
 const instances = ref<ConverterInstanceView[]>([]);
 const converterSettings = ref<ConverterSettingsView | null>(null);
 const poolBackends = ref<BackendView[]>([]);
@@ -95,14 +94,21 @@ function statusMeta(inst: ConverterInstanceView): { label: string; className: st
   return { label: inst.status, className: "" };
 }
 
-function capabilitySummary(targets: string[], features: string[], limit = 4): string {
-  if (targets.length === 0 && features.length === 0) return "未配置能力画像（作为通配后端）";
+function capabilitySummary(targets: string[], features: string[], limit = 3): string {
+  if (targets.length === 0 && features.length === 0) return "未配置能力（通配）";
+  const brief = (items: string[]) =>
+    items.slice(0, limit).join(" / ") + (items.length > limit ? " +" + (items.length - limit) : "");
   const parts: string[] = [];
-  const targetText = targets.slice(0, limit).join(" / ") + (targets.length > limit ? " +" + (targets.length - limit) : "");
-  const featureText = features.slice(0, limit).join(" / ") + (features.length > limit ? " +" + (features.length - limit) : "");
-  if (targets.length > 0) parts.push("格式：" + (targetText || "—"));
-  if (features.length > 0) parts.push("特性：" + (featureText || "—"));
+  if (targets.length > 0) parts.push(brief(targets));
+  if (features.length > 0) parts.push("特性 " + brief(features));
   return parts.join(" · ");
+}
+
+function capabilityTitle(targets: string[], features: string[]): string {
+  const parts: string[] = [];
+  if (targets.length > 0) parts.push("格式：" + targets.join(" / "));
+  if (features.length > 0) parts.push("特性：" + features.join(" / "));
+  return parts.length > 0 ? parts.join("；") : "未配置能力画像";
 }
 
 async function loadWeight() {
@@ -134,7 +140,6 @@ async function loadAll() {
       api.weightSuggestions().catch(() => null),
     ]);
     catalogEngines.value = catalogRes.engines;
-    catalogWarnings.value = catalogRes.warnings ?? [];
     instances.value = listRes.items;
     converterSettings.value = {
       dockerApiUrl: listRes.settings.dockerApiUrl,
@@ -751,15 +756,6 @@ onMounted(() => {
       @reset="resetRules"
     />
 
-    <nav class="st-anchor-nav" aria-label="转换器分组">
-      <a class="st-anchor-link" href="#converters-instances">托管实例</a>
-      <a class="st-anchor-link" href="#converters-catalog">转换器目录</a>
-      <a class="st-anchor-link" href="#converters-rules">路由规则</a>
-      <a class="st-anchor-link" href="#converters-simulate">路由模拟</a>
-      <a class="st-anchor-link" href="#converters-docker">Docker 设置</a>
-      <a class="st-anchor-link" href="#converters-weights">权重建议</a>
-    </nav>
-
     <div
       v-if="loading && instances.length === 0 && catalogEngines.length === 0"
       class="st-card flex items-center justify-center gap-2.5 px-5 py-16 text-xs text-ink-3"
@@ -785,7 +781,7 @@ onMounted(() => {
         <div class="flex flex-wrap items-center justify-between gap-3">
           <div class="st-card-head-main">
             <span class="st-head-icon st-head-icon--blue"><Boxes class="h-3.5 w-3.5" /></span>
-            <h3 class="st-section-title">托管转换器实例</h3>
+            <h3 class="st-section-title">托管实例</h3>
             <span class="st-pill">{{ instances.length }} 个实例</span>
             <span v-if="converterSettings && !converterSettings.dockerConfigured" class="st-pill st-pill--warn">Docker 未配置</span>
           </div>
@@ -794,9 +790,15 @@ onMounted(() => {
               <RefreshCw class="h-3.5 w-3.5" :class="{ 'animate-spin': loading }" />
               刷新
             </UiButton>
-            <UiButton :disabled="busyKey !== null" @click="runAutoUpdate" variant="quiet" size="sm">
+            <UiButton
+              :disabled="busyKey !== null"
+              @click="runAutoUpdate"
+              variant="quiet"
+              size="sm"
+              title="立即执行一次到期自动更新扫描"
+            >
               <Download class="h-3.5 w-3.5" />
-              {{ busyKey === "auto-update" ? "检查中" : "立即执行自动更新检查" }}
+              {{ busyKey === "auto-update" ? "检查中" : "检查自动更新" }}
             </UiButton>
             <UiButton @click="openInstall('subconverter', 'docker')" variant="primary" size="sm">
               <Plus class="h-3.5 w-3.5" />
@@ -805,7 +807,7 @@ onMounted(() => {
           </div>
         </div>
         <p class="st-hint mt-2">
-          托管实例会自动登记为「托管后端」并纳入能力路由；托管后端的地址、Token、引擎与能力由实例管理，无法在后端页直接修改或删除。
+          自动登记为托管后端；地址、Token 与能力由实例管理，后端页不可直接修改或删除。
         </p>
 
         <div v-if="instances.length > 0" class="st-auto-grid mt-4">
@@ -828,66 +830,70 @@ onMounted(() => {
               </span>
             </div>
 
-            <dl class="mt-3 space-y-1.5 text-[11px] text-ink-3">
-              <div class="flex items-start justify-between gap-3">
-                <dt class="shrink-0">镜像 / 程序</dt>
-                <dd class="mono min-w-0 text-right break-all text-ink-2">{{ inst.driver === "docker" ? (inst.image || "—") : (inst.binaryPath || inst.command || "—") }}</dd>
-              </div>
-              <div class="flex items-start justify-between gap-3">
-                <dt class="shrink-0">当前版本</dt>
-                <dd class="mono text-right text-ink-2" :title="inst.currentDigest">{{ shortDigest(inst.currentDigest || inst.imageId) }}</dd>
-              </div>
-              <div class="flex items-start justify-between gap-3">
-                <dt class="shrink-0">端口 / 后端</dt>
-                <dd class="mono text-right text-ink-2">
-                  {{ inst.port }} · {{ inst.backendId ? ("#" + inst.backendId) : "未登记" }}
+            <dl class="mt-3 grid grid-cols-2 gap-x-3 gap-y-2 text-[11px] text-ink-3">
+              <div class="min-w-0">
+                <dt>程序 / 镜像</dt>
+                <dd class="mono truncate text-ink-2" :title="inst.driver === 'docker' ? inst.image : (inst.binaryPath || inst.command)">
+                  {{ inst.driver === "docker" ? (inst.image || "—") : (inst.binaryPath || inst.command || "—") }}
                 </dd>
               </div>
-              <div class="flex items-start justify-between gap-3">
-                <dt class="shrink-0">最近检查</dt>
-                <dd class="text-right text-ink-2">{{ inst.lastCheckedAt ? formatTime(inst.lastCheckedAt) : "尚未检查" }}</dd>
+              <div class="min-w-0">
+                <dt>当前版本</dt>
+                <dd class="mono text-ink-2" :title="inst.currentDigest">{{ shortDigest(inst.currentDigest || inst.imageId) }}</dd>
               </div>
-              <div v-if="inst.lastUpdateAt" class="flex items-start justify-between gap-3">
-                <dt class="shrink-0">最近更新</dt>
-                <dd class="text-right text-ink-2">{{ formatTime(inst.lastUpdateAt) }}</dd>
+              <div>
+                <dt>端口 / 后端</dt>
+                <dd class="mono text-ink-2">{{ inst.port }} · {{ inst.backendId ? ("#" + inst.backendId) : "未登记" }}</dd>
+              </div>
+              <div class="min-w-0">
+                <dt>最近检查</dt>
+                <dd class="truncate text-ink-2">{{ inst.lastCheckedAt ? formatTime(inst.lastCheckedAt) : "尚未检查" }}</dd>
               </div>
             </dl>
 
-            <p class="mt-3 rounded-field bg-soft px-3 py-2 text-[11px] leading-relaxed text-ink-2">
+            <p
+              class="mt-3 truncate rounded-field bg-soft px-2.5 py-1.5 text-[11px] text-ink-2"
+              :title="capabilityTitle(inst.capabilities.targets, inst.capabilities.features)"
+            >
               {{ capabilitySummary(inst.capabilities.targets, inst.capabilities.features) }}
             </p>
 
-            <p v-if="inst.lastError" class="mt-2 rounded-field bg-danger-soft px-3 py-2 text-[11px] leading-relaxed break-all text-danger">
+            <p
+              v-if="inst.lastError"
+              class="mt-2 line-clamp-2 rounded-field bg-danger-soft px-2.5 py-1.5 text-[11px] leading-relaxed break-all text-danger"
+              :title="inst.lastError"
+            >
               {{ inst.lastError }}
             </p>
 
-            <div class="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-line pt-3 text-[11px] text-ink-3">
-              <span class="flex items-center gap-2">
-                <UiSwitch
-                  :model-value="inst.autoUpdate"
-                  :disabled="busyKey !== null"
-                  :label="inst.autoUpdate ? '关闭自动更新' : '开启自动更新'"
-                  @update:model-value="toggleAutoUpdate(inst)"
-                />
-                自动更新
-              </span>
-              <label class="flex items-center gap-1.5">
-                间隔
-                <input
-                  type="number"
-                  min="60"
-                  max="86400"
-                  class="field mono !w-[92px] !py-1 !text-[11px]"
-                  :value="inst.updateIntervalSec"
-                  :disabled="busyKey !== null"
-                  @change="changeInterval(inst, $event)"
-                />
-                秒
-              </label>
-              <span v-if="inst.hasPreviousVersion" class="st-pill">可回滚</span>
-            </div>
+            <div class="mt-auto pt-3">
+              <div class="flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-line pt-3 text-[11px] text-ink-3">
+                <span class="flex items-center gap-2">
+                  <UiSwitch
+                    :model-value="inst.autoUpdate"
+                    :disabled="busyKey !== null"
+                    :label="inst.autoUpdate ? '关闭自动更新' : '开启自动更新'"
+                    @update:model-value="toggleAutoUpdate(inst)"
+                  />
+                  自动更新
+                </span>
+                <label class="flex items-center gap-1.5">
+                  间隔
+                  <input
+                    type="number"
+                    min="60"
+                    max="86400"
+                    class="field mono !w-[88px] !py-1 !text-[11px]"
+                    :value="inst.updateIntervalSec"
+                    :disabled="busyKey !== null"
+                    @change="changeInterval(inst, $event)"
+                  />
+                  秒
+                </label>
+                <span v-if="inst.hasPreviousVersion" class="st-pill">可回滚</span>
+              </div>
 
-            <div class="mt-4 flex flex-wrap items-center gap-1.5">
+              <div class="mt-2.5 flex flex-wrap items-center gap-1.5">
               <UiButton
                 v-if="inst.status !== 'running'"
                 :disabled="busyKey !== null"
@@ -944,11 +950,12 @@ onMounted(() => {
               >
                 <Trash2 class="h-3.5 w-3.5" />
               </button>
+              </div>
             </div>
           </div>
         </div>
         <div v-else class="mt-4">
-          <EmptyState :icon="Boxes" title="尚未安装托管转换器" description="可从下方转换器目录一键安装 subconverter，或安装自定义适配器镜像 / 受管进程。" />
+          <EmptyState :icon="Boxes" title="尚未安装托管转换器" description="从目录安装 subconverter、Adapter 镜像或受管进程。" />
         </div>
       </section>
 
@@ -958,46 +965,47 @@ onMounted(() => {
           <div class="st-card-head-main">
             <span class="st-head-icon st-head-icon--blue"><FlaskConical class="h-3.5 w-3.5" /></span>
             <h3 class="st-section-title">转换器目录</h3>
-            <span class="st-pill">Docker 托管 / 受管进程 / Adapter 适配协议</span>
           </div>
           <UiButton @click="openInstall('subconverter', 'process')" variant="quiet" size="sm">
             <Plus class="h-3.5 w-3.5" />
-            自定义 / 进程模式安装
+            自定义安装
           </UiButton>
         </div>
         <div class="st-auto-grid mt-4">
           <div v-for="entry in catalogEngines" :key="entry.id" class="st-card flex flex-col p-4">
             <div class="flex items-start justify-between gap-2">
-              <div>
-                <h4 class="font-display text-[0.95rem] font-semibold text-ink">{{ entry.name }}</h4>
-                <p class="mono mt-0.5 text-[11px] text-ink-3">{{ entry.image || "需提供自定义镜像" }}</p>
+              <div class="min-w-0">
+                <h4 class="truncate font-display text-[0.95rem] font-semibold text-ink">{{ entry.name }}</h4>
+                <p class="mono mt-0.5 truncate text-[11px] text-ink-3" :title="entry.image">
+                  {{ entry.image || "自定义镜像" }}
+                </p>
               </div>
-              <span class="st-pill">{{ entry.id }}</span>
+              <span class="st-pill shrink-0">{{ entry.id }}</span>
             </div>
-            <p class="mt-2 text-xs leading-relaxed text-ink-2">{{ entry.description }}</p>
-            <p class="mt-3 rounded-field bg-soft px-3 py-2 text-[11px] leading-relaxed text-ink-2">
+            <p class="mt-2 line-clamp-2 text-xs leading-relaxed text-ink-2" :title="entry.description">
+              {{ entry.description }}
+            </p>
+            <p
+              class="mt-3 truncate rounded-field bg-soft px-2.5 py-1.5 text-[11px] text-ink-2"
+              :title="capabilityTitle(entry.targets, entry.features)"
+            >
               {{ capabilitySummary(entry.targets, entry.features) }}
             </p>
             <div class="mt-3 flex flex-wrap gap-1.5">
               <span v-for="tag in entry.tags" :key="tag" class="st-pill">{{ tag }}</span>
               <span class="st-pill">端口 {{ entry.defaultPort }}</span>
-              <span class="st-pill">{{ entry.protocol }} 协议</span>
+              <span class="st-pill">{{ entry.protocol }}</span>
             </div>
-            <div class="mt-4 flex flex-wrap gap-2">
+            <div class="mt-auto flex flex-wrap gap-2 pt-4">
               <UiButton @click="openInstall(entry.id, 'docker')" variant="primary" size="sm">
                 <Download class="h-3.5 w-3.5" />
                 Docker 安装
               </UiButton>
               <UiButton @click="openInstall(entry.id, 'process')" variant="quiet" size="sm">
-                进程模式安装
+                进程安装
               </UiButton>
             </div>
           </div>
-        </div>
-        <div v-if="catalogWarnings.length > 0" class="mt-4 space-y-1.5">
-          <p v-for="warning in catalogWarnings" :key="warning" class="rounded-field bg-warn-soft px-3 py-2 text-[11px] leading-relaxed text-warn">
-            {{ warning }}
-          </p>
         </div>
       </section>
 
@@ -1025,14 +1033,14 @@ onMounted(() => {
           </div>
         </div>
         <p class="st-hint mt-2">
-          开启能力过滤后，先按请求推导能力需求（格式、rename/filters 等查询特性），再按顺序匹配规则筛选后端；规则设置 requireFeatures 等严格约束时，未配置能力的后端默认被排除（可开启“允许未配置”）。关闭能力过滤则跳过能力与规则筛选，仅保留基础 target 声明约束。
+          按顺序匹配规则并筛选后端；严格规则默认排除未配置能力的后端。关闭后仅保留基础 target 过滤。
         </p>
 
         <div v-if="ruleForms.length === 0" class="mt-4">
           <EmptyState
             :icon="Settings2"
             title="尚未配置路由规则"
-            description="未命中规则时按请求 target 与后端能力画像进行基础过滤；添加规则可把特定格式/特性请求定向到更合适的后端。"
+            description="未命中时按 target 与能力画像过滤。"
           />
         </div>
 
@@ -1061,10 +1069,10 @@ onMounted(() => {
 
             <div class="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-2">
               <div class="space-y-3">
-                <h4 class="st-rule-title">匹配条件（留空表示不限制）</h4>
+                <h4 class="st-rule-title">匹配条件</h4>
                 <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <div>
-                    <label class="st-label">目标格式 target（逗号分隔）</label>
+                    <label class="st-label">目标格式（逗号分隔）</label>
                     <input v-model="form.targets" type="text" placeholder="clash, sing-box" class="field mono" />
                   </div>
                   <div>
@@ -1072,15 +1080,15 @@ onMounted(() => {
                     <input v-model="form.pathPrefix" type="text" placeholder="/sub" class="field mono" />
                   </div>
                   <div>
-                    <label class="st-label">必须包含的查询参数（逗号分隔）</label>
+                    <label class="st-label">必需查询参数（逗号分隔）</label>
                     <input v-model="form.queryKeys" type="text" placeholder="rename, emoji" class="field mono" />
                   </div>
                   <div>
                     <label class="st-label">订阅 ID 包含</label>
-                    <input v-model="form.subIdContains" type="text" placeholder="留空不限制" class="field mono" />
+                    <input v-model="form.subIdContains" type="text" placeholder="可选" class="field mono" />
                   </div>
                   <div>
-                    <label class="st-label">订阅域名包含</label>
+                    <label class="st-label">域名包含</label>
                     <input v-model="form.domainContains" type="text" placeholder="example.com" class="field mono" />
                   </div>
                   <div>
@@ -1089,25 +1097,25 @@ onMounted(() => {
                   </div>
                 </div>
                 <div>
-                  <label class="st-label">查询参数键值包含（每行一条 key=value）</label>
+                  <label class="st-label">参数键值（每行一条 key=value）</label>
                   <textarea v-model="form.queryContainsText" rows="2" placeholder="rename=true" class="field mono !text-[11px]" />
                 </div>
               </div>
 
               <div class="space-y-3">
-                <h4 class="st-rule-title">动作约束（仅命中规则时生效）</h4>
+                <h4 class="st-rule-title">动作约束</h4>
                 <div class="flex flex-wrap items-center gap-x-5 gap-y-2">
                   <span class="flex items-center gap-2 text-xs text-ink-2">
-                    <UiSwitch v-model="form.requireTarget" label="严格要求 target 能力" />
-                    严格要求 target 能力
+                    <UiSwitch v-model="form.requireTarget" label="严格匹配 target" />
+                    严格匹配 target
                   </span>
                   <span class="flex items-center gap-2 text-xs text-ink-2">
-                    <UiSwitch v-model="form.allowUnconfigured" label="允许未配置能力的后端" />
-                    允许未配置能力的后端
+                    <UiSwitch v-model="form.allowUnconfigured" label="允许未配置后端" />
+                    允许未配置后端
                   </span>
                   <span class="flex items-center gap-2 text-xs text-ink-2">
-                    <UiSwitch v-model="form.fallbackAny" label="无候选时退回基础候选" />
-                    无候选时退回基础候选
+                    <UiSwitch v-model="form.fallbackAny" label="无候选时退回" />
+                    无候选时退回
                   </span>
                 </div>
                 <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -1121,7 +1129,7 @@ onMounted(() => {
                   </div>
                 </div>
                 <div>
-                  <label class="st-label">限定后端（不选表示不限制）</label>
+                  <label class="st-label">限定后端（可选）</label>
                   <div class="flex flex-wrap gap-1.5">
                     <button
                       v-for="b in poolBackends"
@@ -1147,31 +1155,31 @@ onMounted(() => {
         <div class="st-card-head-main">
           <span class="st-head-icon st-head-icon--blue"><Activity class="h-3.5 w-3.5" /></span>
           <h3 class="st-section-title">路由模拟器</h3>
-          <span class="st-pill">不消耗真实分配状态</span>
+          <span class="st-pill">仅模拟</span>
         </div>
         <div class="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
           <div>
-            <label class="st-label">目标格式 target</label>
+            <label class="st-label">目标格式</label>
             <input v-model="simForm.target" type="text" class="field mono" />
           </div>
           <div>
-            <label class="st-label">请求路径</label>
+            <label class="st-label">路径</label>
             <input v-model="simForm.path" type="text" class="field mono" />
           </div>
           <div>
-            <label class="st-label">订阅 ID（可选）</label>
-            <input v-model="simForm.subId" type="text" class="field mono" />
+            <label class="st-label">订阅 ID</label>
+            <input v-model="simForm.subId" type="text" placeholder="可选" class="field mono" />
           </div>
           <div class="sm:col-span-2 lg:col-span-3">
-            <label class="st-label">查询字符串 query（不含问号）</label>
+            <label class="st-label">查询字符串（不含 ?）</label>
             <input v-model="simForm.query" type="text" class="field mono" />
           </div>
           <div>
-            <label class="st-label">订阅域名（可选）</label>
+            <label class="st-label">域名</label>
             <input v-model="simForm.domain" type="text" placeholder="example.com" class="field mono" />
           </div>
           <div>
-            <label class="st-label">User-Agent（可选）</label>
+            <label class="st-label">User-Agent</label>
             <input v-model="simForm.userAgent" type="text" placeholder="ClashforWindows/0.20.39" class="field" />
           </div>
           <div class="flex items-end">
@@ -1215,14 +1223,14 @@ onMounted(() => {
                   <dt class="text-ink-3">命中规则</dt>
                   <dd class="text-right text-ink">
                     <template v-if="simResult.matchedRule">{{ simResult.matchedRule.name }} <span class="mono text-ink-3">({{ simResult.matchedRule.id }})</span></template>
-                    <template v-else>未命中规则（按基础能力过滤）</template>
+                    <template v-else>未命中规则</template>
                   </dd>
                 </div>
                 <div v-if="simResult.matchedRule" class="flex justify-between gap-3">
                   <dt class="text-ink-3">规则降级</dt>
                   <dd>
                     <span class="st-pill" :class="simResult.ruleFallback ? 'st-pill--warn' : 'st-pill--ok'">
-                      {{ simResult.ruleFallback ? "规则无候选，已按 fallbackAny 退回" : "规则候选有效" }}
+                      {{ simResult.ruleFallback ? "无候选，已退回" : "候选有效" }}
                     </span>
                   </dd>
                 </div>
@@ -1254,8 +1262,11 @@ onMounted(() => {
                     {{ candidate.capabilities.targets.length }} 格式 · {{ candidate.capabilities.features.length }} 特性
                   </span>
                 </div>
-                <p class="mt-1 text-[11px] leading-relaxed text-ink-3">
-                  {{ capabilitySummary(candidate.capabilities.targets, candidate.capabilities.features, 6) }}
+                <p
+                  class="mt-1 truncate text-[11px] text-ink-3"
+                  :title="capabilityTitle(candidate.capabilities.targets, candidate.capabilities.features)"
+                >
+                  {{ capabilitySummary(candidate.capabilities.targets, candidate.capabilities.features) }}
                 </p>
                 <ul v-if="candidate.reasons.length > 0" class="mt-1 space-y-0.5 text-[11px] text-ink-2">
                   <li v-for="(reason, rIdx) in candidate.reasons" :key="rIdx">· {{ reason }}</li>
@@ -1270,34 +1281,32 @@ onMounted(() => {
       <section id="converters-docker" class="st-card p-4">
         <div class="st-card-head-main">
           <span class="st-head-icon st-head-icon--blue"><Server class="h-3.5 w-3.5" /></span>
-          <h3 class="st-section-title">Docker 设置与受限访问</h3>
+          <h3 class="st-section-title">Docker 设置</h3>
           <span class="st-pill" :class="converterSettings?.dockerConfigured ? 'st-pill--ok' : 'st-pill--warn'">
             {{ converterSettings?.dockerConfigured ? "已配置" : "未配置" }}
           </span>
         </div>
         <div class="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-2">
           <div>
-            <label class="st-label">Docker Engine HTTP API 地址</label>
+            <label class="st-label">Docker API 地址</label>
             <input
               v-model="dockerForm.dockerApiUrl"
               type="text"
               placeholder="http://docker-socket-proxy:2375"
               class="field mono"
             />
-            <p class="st-hint">
-              推荐通过受限制的 docker-socket-proxy 暴露 API（仅允许容器/镜像/网络相关接口）。不支持直接填写 unix:// socket；环境变量 DOCKER_API_URL 可作为默认值。
-            </p>
+            <p class="st-hint">通过受限 docker-socket-proxy 暴露；不支持 unix://。</p>
           </div>
           <div>
-            <label class="st-label">容器网络（留空自动检测）</label>
-            <input v-model="dockerForm.dockerNetwork" type="text" placeholder="留空则自动识别当前 subgate 所在 Docker 网络" class="field mono" />
-            <p class="st-hint">新创建的托管容器会加入该网络，subgate 通过容器 IP 直连（绕过系统代理）。</p>
+            <label class="st-label">容器网络（可选）</label>
+            <input v-model="dockerForm.dockerNetwork" type="text" placeholder="自动识别" class="field mono" />
+            <p class="st-hint">新容器加入该网络并通过容器 IP 直连。</p>
           </div>
         </div>
         <div class="mt-4 flex flex-wrap items-center gap-2">
           <UiButton :loading="savingSettings" @click="saveDockerSettings" variant="primary" size="sm">
             <Save v-if="!savingSettings" class="h-3.5 w-3.5" />
-            保存 Docker 设置
+            保存设置
           </UiButton>
           <UiButton :loading="testingSettings" @click="testDockerSettings" variant="quiet" size="sm">
             <Play v-if="!testingSettings" class="h-3.5 w-3.5" />
@@ -1309,13 +1318,13 @@ onMounted(() => {
         </div>
         <div v-if="testResult" class="mt-3 rounded-field px-3 py-2 text-[11px] leading-relaxed" :class="testResult.ok ? 'bg-ok-soft text-ok' : 'bg-danger-soft text-danger'">
           <template v-if="testResult.ok">
-            Docker API 连接成功：API {{ testResult.apiVersion }}，解析网络 {{ testResult.resolvedNetwork }}
-            <template v-if="testResult.networks && testResult.networks.length > 0">；可用网络：{{ testResult.networks.join("、") }}</template>
+            连接成功：API {{ testResult.apiVersion }} · 网络 {{ testResult.resolvedNetwork }}
+            <template v-if="testResult.networks && testResult.networks.length > 0"> · 可用：{{ testResult.networks.join("、") }}</template>
           </template>
           <template v-else>{{ testResult.error || "连接失败" }}</template>
         </div>
         <p class="mt-3 rounded-field bg-warn-soft px-3 py-2 text-[11px] leading-relaxed text-warn">
-          安全提示：Docker API 具备宿主机容器管理权限。请只在内网通过受限 docker-socket-proxy 提供，切勿直接暴露到公网或不受信任网络。
+          安全提示：Docker API 具备宿主机容器管理权限，请在可信内网通过受限代理使用，勿暴露公网。
         </p>
       </section>
 
@@ -1325,7 +1334,7 @@ onMounted(() => {
           <div class="st-card-head-main">
             <span class="st-head-icon st-head-icon--blue"><Activity class="h-3.5 w-3.5" /></span>
             <h3 class="st-section-title">指标权重建议</h3>
-            <span class="st-pill">仅建议 · 不自动修改权重</span>
+            <span class="st-pill">不自动修改权重</span>
           </div>
           <UiButton :disabled="loadingWeight" @click="refreshWeight" variant="quiet" size="sm">
             <RefreshCw class="h-3.5 w-3.5" :class="{ 'animate-spin': loadingWeight }" />
@@ -1358,12 +1367,12 @@ onMounted(() => {
               class="h-7 px-2.5"
               @click="applyWeight(item)"
             >
-              应用建议权重
+              应用
             </UiButton>
           </div>
         </div>
         <div v-else class="mt-4">
-          <EmptyState :icon="Activity" title="暂无权重建议" description="后端产生请求样本后，将根据成功率、延迟与熔断状态计算建议权重。" />
+          <EmptyState :icon="Activity" title="暂无权重建议" description="产生请求样本后按成功率、延迟与熔断状态计算。" />
         </div>
         <ul v-if="weight && weight.notes.length > 0" class="mt-3 space-y-1 text-[11px] text-ink-3">
           <li v-for="note in weight.notes" :key="note">· {{ note }}</li>
@@ -1375,7 +1384,7 @@ onMounted(() => {
     <UiDialog
       :open="installModal.open"
       :title="'安装转换器 · ' + (selectedCatalogEngine?.name ?? installModal.engine)"
-      description="填写实例名称、驱动与运行参数，安装后自动启动并登记为托管后端"
+      description="安装后自动启动并登记为托管后端"
       size="lg"
       @update:open="(value) => !value && (installModal.open = false)"
     >
@@ -1402,7 +1411,7 @@ onMounted(() => {
           <div>
             <label class="st-label">端口</label>
             <input v-model.number="installModal.port" type="number" min="1" max="65535" class="field mono" />
-            <p class="st-hint">Docker 模式为容器内监听端口；进程模式为健康检查端口</p>
+            <p class="st-hint">Docker 为容器端口；进程为监听端口</p>
           </div>
         </div>
 
@@ -1410,7 +1419,7 @@ onMounted(() => {
           <div>
             <label class="st-label">镜像地址</label>
             <input v-model="installModal.image" type="text" placeholder="tindy2013/subconverter:latest" class="field mono" />
-            <p class="st-hint">Docker 模式需先在上方 Docker 设置中配置可用的 Docker API，并确保镜像可被拉取。</p>
+            <p class="st-hint">需先在 Docker 设置中配置可用 API。</p>
           </div>
         </template>
         <template v-else>
@@ -1418,7 +1427,7 @@ onMounted(() => {
             <div>
               <label class="st-label">启动命令</label>
               <input v-model="installModal.command" type="text" placeholder="例如 bun /usr/local/bin/converter" class="field mono" />
-              <p class="st-hint">留空则直接执行下载的二进制文件</p>
+              <p class="st-hint">留空则执行下载的二进制</p>
             </div>
             <div>
               <label class="st-label">二进制下载地址（可选）</label>
@@ -1435,7 +1444,7 @@ onMounted(() => {
           </div>
           <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>
-              <label class="st-label">命令参数（每行一个，{binary} 会替换为当前二进制路径）</label>
+              <label class="st-label">命令参数（每行一个，支持 {binary}）</label>
               <textarea v-model="installModal.argsText" rows="3" placeholder="{binary}" class="field mono !text-[11px]" />
             </div>
             <div>
@@ -1448,24 +1457,24 @@ onMounted(() => {
         <template v-if="installModal.engine === 'subconverter'">
           <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>
-              <label class="st-label">能力格式 targets（逗号分隔，可选）</label>
-              <input v-model="installModal.capTargets" type="text" placeholder="留空使用 subconverter 默认能力" class="field mono" />
+              <label class="st-label">能力格式 targets（可选，逗号分隔）</label>
+              <input v-model="installModal.capTargets" type="text" placeholder="留空使用默认能力" class="field mono" />
             </div>
             <div>
-              <label class="st-label">能力特性 features（逗号分隔，可选）</label>
+              <label class="st-label">能力特性 features（可选，逗号分隔）</label>
               <input v-model="installModal.capFeatures" type="text" placeholder="rename, filters, emoji" class="field mono" />
             </div>
           </div>
-          <p class="st-hint !mt-0">subconverter 默认能力会包含常用格式与查询特性；自定义留空会自动填充默认画像，安装后也可在后端页探测/修改。</p>
+          <p class="st-hint !mt-0">留空使用默认能力，安装后可在后端页调整。</p>
         </template>
         <p v-else class="st-hint !mt-0">
-          Adapter 协议镜像需实现 POST /convert、GET /capabilities、GET /version 与 POST /action；安装时将自动探测能力画像并写入后端。
+          需实现 /convert、/capabilities、/version、/action；安装时自动探测能力。
         </p>
 
         <div class="flex flex-wrap items-center gap-6 border-t border-line pt-4">
           <label class="flex items-center gap-2.5 text-xs text-ink-2">
             <UiSwitch v-model="installModal.autoUpdate" label="开启自动更新" />
-            开启自动更新
+            自动更新
           </label>
           <label class="flex items-center gap-2 text-xs text-ink-2">
             检查间隔
@@ -1507,7 +1516,7 @@ onMounted(() => {
     <ConfirmDialog
       :open="pendingDelete !== null"
       title="卸载转换器实例"
-      :message="pendingDelete ? ('确认卸载实例「' + pendingDelete.name + '」吗？容器/进程会被停止并移除，对应的托管后端也会一并删除。') : ''"
+      :message="pendingDelete ? ('确认卸载「' + pendingDelete.name + '」？将移除容器/进程及对应托管后端。') : ''"
       confirm-label="卸载实例"
       :loading="deleting"
       @update:open="(value) => !value && (pendingDelete = null)"

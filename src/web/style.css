@@ -1493,9 +1493,9 @@
   }
   .st-auto-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
-    gap: 10px;
-    align-items: start;
+    grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+    gap: 12px;
+    align-items: stretch;
   }
   .st-backend-card {
     min-width: 0;
@@ -1645,9 +1645,6 @@
 
   /* ---------------- 草稿保存栏 ---------------- */
   .st-save-bar {
-    position: sticky;
-    top: 56px;
-    z-index: 15;
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -2662,49 +2659,6 @@
     color: var(--st-ink-3);
     font-size: 11.5px;
     line-height: 1.5;
-  }
-
-  /* 页内锚点导航 */
-  .st-anchor-nav {
-    position: sticky;
-    top: 8px;
-    z-index: 7;
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 6px;
-    padding: 8px 10px;
-    border: 1px solid var(--st-line);
-    border-radius: 11px;
-    background: color-mix(in srgb, var(--st-bg) 94%, transparent);
-    box-shadow: var(--st-shadow-1);
-    backdrop-filter: blur(10px);
-  }
-  .st-anchor-link {
-    display: inline-flex;
-    align-items: center;
-    height: 28px;
-    padding: 0 11px;
-    border: 1px solid transparent;
-    border-radius: 7px;
-    color: var(--st-ink-2);
-    font-size: 12px;
-    font-weight: 550;
-    text-decoration: none;
-    white-space: nowrap;
-    transition:
-      background-color var(--st-t-fast) var(--st-ease),
-      border-color var(--st-t-fast) var(--st-ease),
-      color var(--st-t-fast) var(--st-ease);
-  }
-  .st-anchor-link:hover {
-    border-color: var(--st-line);
-    background: var(--st-bg-soft);
-    color: var(--st-ink);
-  }
-  .st-settings-page .st-settings-section[id],
-  .st-settings-section[id^="system-"] {
-    scroll-margin-top: 64px;
   }
 
   /* 筛选区标签与操作分组 */

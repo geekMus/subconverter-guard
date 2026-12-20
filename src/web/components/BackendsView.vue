@@ -169,6 +169,35 @@ function formatLatency(b: BackendView): string {
   return formatLatencyMs(b.ewmaLatencyMs ?? b.probeLatencyMs);
 }
 
+function capabilityLine(b: BackendView): string {
+  const caps = b.capabilities;
+  if (!caps || (caps.targets.length === 0 && caps.features.length === 0)) return "能力：未配置（通配）";
+  const brief = (items: string[]) =>
+    items.slice(0, 3).join(" / ") + (items.length > 3 ? " +" + (items.length - 3) : "");
+  const parts: string[] = [];
+  if (caps.targets.length > 0) parts.push(brief(caps.targets));
+  if (caps.features.length > 0) parts.push("特性 " + brief(caps.features));
+  return "能力：" + parts.join(" · ");
+}
+
+function displayTags(b: BackendView): string {
+  const skip = new Set(["managed", "subconverter", "adapter", (b.engine || "subconverter").toLowerCase()]);
+  return b.tags
+    .split(/[,\s，]+/)
+    .map((tag) => tag.trim())
+    .filter((tag) => tag && !skip.has(tag.toLowerCase()))
+    .join(", ");
+}
+
+function capabilityTitle(b: BackendView): string {
+  const caps = b.capabilities;
+  if (!caps || (caps.targets.length === 0 && caps.features.length === 0)) return "未配置能力画像（在基础过滤中作为通配后端）";
+  const parts: string[] = [];
+  if (caps.targets.length > 0) parts.push("格式：" + caps.targets.join(" / "));
+  if (caps.features.length > 0) parts.push("特性：" + caps.features.join(" / "));
+  return parts.join("；");
+}
+
 function inRange(value: unknown, min: number, max: number): boolean {
   return typeof value === "number" && Number.isInteger(value) && value >= min && value <= max;
 }
@@ -600,7 +629,7 @@ onMounted(() => {
             <div>
               <div class="text-[0.82rem] font-medium text-ink">启用能力过滤与自定义路由规则</div>
               <p class="st-hint !mt-0">
-                当前已配置 {{ (routingForm.rules ?? []).length }} 条路由规则；规则的添加、排序与模拟器在「转换器」页面
+                {{ (routingForm.rules ?? []).length }} 条规则 · 编辑与模拟在「转换器」页
               </p>
             </div>
           </div>
@@ -762,14 +791,9 @@ onMounted(() => {
           <div class="flex min-w-0 items-center gap-2.5">
             <span class="st-head-icon st-head-icon--teal"><Server class="h-3.5 w-3.5" /></span>
             <div class="min-w-0">
-              <div class="flex flex-wrap items-center gap-2">
-                <h3 class="truncate font-display text-[0.98rem] font-semibold text-ink">
-                  {{ b.name }}
-                </h3>
-                <span v-if="b.tags" class="st-pill">{{ b.tags }}</span>
-                <span class="st-pill">{{ b.engine === "adapter" ? "adapter 协议" : (b.engine || "subconverter") }}</span>
-                <span v-if="b.source === 'managed'" class="st-pill st-pill--accent">托管后端</span>
-              </div>
+              <h3 class="truncate font-display text-[0.98rem] font-semibold text-ink">
+                {{ b.name }}
+              </h3>
               <p class="mono mt-0.5 truncate text-[11px] text-ink-3" :title="b.url">{{ b.url }}</p>
             </div>
           </div>
@@ -777,16 +801,15 @@ onMounted(() => {
             {{ statusMeta(b).label }}
           </span>
         </div>
+        <div class="mt-2 flex flex-wrap items-center gap-1.5">
+          <span class="st-pill">{{ b.engine === "adapter" ? "adapter 协议" : (b.engine || "subconverter") }}</span>
+          <span v-if="b.source === 'managed'" class="st-pill st-pill--accent">托管后端</span>
+          <span v-if="displayTags(b)" class="st-pill">{{ displayTags(b) }}</span>
+        </div>
 
-        <p class="mt-2.5 rounded-field bg-soft px-2.5 py-1.5 text-[11px] leading-relaxed text-ink-2">
-          <template v-if="b.capabilities && (b.capabilities.targets.length > 0 || b.capabilities.features.length > 0)">
-            能力：{{ b.capabilities.targets.slice(0, 4).join(" / ") || "—" }}
-            <template v-if="b.capabilities.features.length > 0">
-              · 特性：{{ b.capabilities.features.slice(0, 5).join(" / ") }}
-            </template>
-            <span v-if="b.capabilities.verified" class="text-ok"> · 已验证</span>
-          </template>
-          <template v-else>能力：未配置（基础过滤中作为通配后端）</template>
+        <p class="mt-2.5 flex items-center gap-1.5 rounded-field bg-soft px-2.5 py-1.5 text-[11px] text-ink-2">
+          <span class="min-w-0 flex-1 truncate" :title="capabilityTitle(b)">{{ capabilityLine(b) }}</span>
+          <span v-if="b.capabilities && b.capabilities.verified && (b.capabilities.targets.length > 0 || b.capabilities.features.length > 0)" class="shrink-0 text-ok">已验证</span>
         </p>
 
         <div class="st-backend-stats mt-3 grid grid-cols-4 gap-2 p-2.5 text-center">
@@ -863,7 +886,7 @@ onMounted(() => {
           最近错误：{{ b.lastError }}
         </p>
 
-        <div class="mt-4 flex flex-wrap items-center gap-1.5">
+        <div class="mt-auto flex flex-wrap items-center gap-1.5 pt-4">
           <UiButton :disabled="probingId === b.id" @click="probe(b)" variant="quiet" size="sm" class="h-8 px-2.5">
             <Play class="h-3 w-3" />
             {{ probingId === b.id ? "测试中" : "测试连接" }}
@@ -975,7 +998,7 @@ onMounted(() => {
               aria-label="协议引擎"
             />
             <p class="st-hint">
-              {{ modal.isManaged ? "托管后端由转换器实例管理，请在「转换器」页面操作" : "adapter 引擎使用 POST /convert 协议，可通过下方“探测能力”自动获取能力画像" }}
+              {{ modal.isManaged ? "托管后端请在「转换器」页操作" : "adapter 使用 /convert 协议，可通过「探测能力」自动获取画像" }}
             </p>
           </div>
           <div>
@@ -1012,7 +1035,7 @@ onMounted(() => {
               class="field mono"
             />
             <p class="st-hint">
-              留空表示未配置能力画像（在基础过滤中作为通配后端；规则设置严格要求时会默认被排除，除非勾选“允许未配置”）。来源：{{ modal.capSource }}
+              留空表示通配；严格规则默认排除未配置后端。来源：{{ modal.capSource }}
             </p>
           </div>
         </div>

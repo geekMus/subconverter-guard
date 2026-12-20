@@ -200,14 +200,6 @@ onMounted(() => {
     </div>
 
     <template v-else>
-      <nav class="st-anchor-nav" aria-label="设置分组">
-        <a class="st-anchor-link" href="#settings-security">访问防护</a>
-        <a class="st-anchor-link" href="#settings-version">/version 标识</a>
-        <a class="st-anchor-link" href="#settings-geo">IP 归属地</a>
-        <a class="st-anchor-link" href="#settings-snapshot">订阅节点快照</a>
-        <a class="st-anchor-link" href="#settings-data">日志保留</a>
-        <a class="st-anchor-link" href="#settings-converters">转换器</a>
-      </nav>
       <form id="settings-form" class="st-settings-grid" @submit.prevent="save">
         <section id="settings-security" class="st-card st-settings-section lg:col-span-2">
           <header class="st-settings-section-head">
@@ -547,11 +539,11 @@ onMounted(() => {
           </header>
           <div class="st-settings-section-body">
             <p class="st-hint !mt-0">
-              内置转换器托管、Adapter 能力路由规则、路由模拟器、Docker API 连接与指标权重建议统一位于「转换器」页面。
+              托管转换器、能力路由、Docker 设置与权重建议已集中到「转换器」页。
             </p>
             <div class="mt-3">
               <UiButton type="button" variant="quiet" size="sm" @click="emit('openConverters')">
-                前往转换器与 Docker 设置
+                前往转换器页
               </UiButton>
             </div>
           </div>

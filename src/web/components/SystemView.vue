@@ -350,14 +350,6 @@ onMounted(() => {
 
 <template>
   <div class="st-page">
-    <nav class="st-anchor-nav" aria-label="系统分组">
-      <a class="st-anchor-link" href="#system-alerts">告警通知</a>
-      <a class="st-anchor-link" href="#system-config">配置导入导出</a>
-      <a class="st-anchor-link" href="#system-account">管理密码</a>
-      <a class="st-anchor-link" href="#system-totp">两步验证</a>
-      <a class="st-anchor-link" href="#system-storage">存储与数据</a>
-      <a class="st-anchor-link" href="#system-audit">操作记录</a>
-    </nav>
     <div class="st-settings-grid">
       <section id="system-alerts" class="st-card st-settings-section">
         <header class="st-settings-section-head">
