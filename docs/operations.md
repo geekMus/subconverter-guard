@@ -66,7 +66,7 @@ docker compose -f docker-compose.yml -f docker-compose.ports.yml -f docker-compo
 ```
 
 - 叠加层会启动 `docker-socket-proxy`（仅内网 `expose` 2375，不发布宿主机端口），并向 `subgate` 注入 `DOCKER_API_URL=http://docker-socket-proxy:2375`、`DOCKER_NETWORK`、`CONVERTERS_DIR=/data/converters`、`CONVERTER_AUTO_UPDATE_CHECK_SEC`。
-- **安全提示**：`docker-socket-proxy` 代理了 Docker Engine API，具备创建/启动/停止/删除容器的权限。仅在可信内网使用；不要将其端口映射到宿主机或公网；不需要后台托管 Docker 转换器时不要加载本叠加层。若需要更严格的隔离，可调整 proxy 的 `CONTAINERS`/`IMAGES`/`NETWORKS`/`DISTRIBUTION`/`POST`/`DELETE` 放行项并自行验证创建、删除与拉取流程。
+- **安全提示**：`docker-socket-proxy` 代理了 Docker Engine API，具备创建/启动/停止/删除容器的权限。仅在可信内网使用；不要将其端口映射到宿主机或公网；不需要后台托管 Docker 转换器时不要加载本叠加层。模板已放行 `CONTAINERS`/`IMAGES`/`NETWORKS`/`DISTRIBUTION`/`POST` 以及容器启动/停止/重启所需的 `ALLOW_START`/`ALLOW_STOP`/`ALLOW_RESTARTS`/`VERSION`/`PING`；如需更严格隔离，可逐项收紧并自行验证创建、启动、停止、删除与拉取流程。
 - 后台「转换器 → Docker 设置」可覆盖 `DOCKER_API_URL` / `DOCKER_NETWORK`（数据库优先于环境变量），并执行连通性测试（列出网络与解析目标网络）。
 - 托管容器的数据均保存在本服务 SQLite 的 `converter_instances` 表；受管进程模式的文件位于 `CONVERTERS_DIR`（默认 `$DATA_DIR/converters`，容器部署即 `/data/converters`，随 `./data:/data` 持久化）。备份/迁移时请同时保留数据库与 `converters` 目录。
 - 托管后端（`source=managed`）由实例管理：后端页禁止修改其地址/Token/引擎/能力与直接删除；请在「转换器」页卸载实例。卸载不会删除已拉取的镜像。
