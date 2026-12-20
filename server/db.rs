@@ -543,6 +543,7 @@ impl GuardDatabase {
               command TEXT NOT NULL DEFAULT '',
               args_json TEXT NOT NULL DEFAULT '[]',
               env_json TEXT NOT NULL DEFAULT '{}',
+              docker_config_json TEXT NOT NULL DEFAULT '{}',
               binary_url TEXT NOT NULL DEFAULT '',
               binary_sha256 TEXT NOT NULL DEFAULT '',
               binary_path TEXT NOT NULL DEFAULT '',
@@ -683,6 +684,12 @@ impl GuardDatabase {
             "backends",
             "source",
             "TEXT NOT NULL DEFAULT 'manual'",
+        )?;
+        ensure_column(
+            &conn,
+            "converter_instances",
+            "docker_config_json",
+            "TEXT NOT NULL DEFAULT '{}'",
         )?;
         conn.execute_batch(
             "CREATE INDEX IF NOT EXISTS idx_logs_backend ON request_logs (backend_id);",
@@ -2370,10 +2377,11 @@ impl GuardDatabase {
             token: row.get(31)?,
             created_at: row.get(32)?,
             updated_at: row.get(33)?,
+            docker_config_json: row.get(34)?,
         })
     }
 
-    const CONVERTER_COLS: &'static str = "id, name, engine, driver, status, container_id, container_name, image, image_id, current_digest, previous_image, previous_digest, previous_image_id, port, command, args_json, env_json, binary_url, binary_sha256, binary_path, previous_command, previous_binary_path, health_url, backend_id, auto_update, update_interval_sec, last_checked_at, last_update_at, last_error, message, capabilities_json, token, created_at, updated_at";
+    const CONVERTER_COLS: &'static str = "id, name, engine, driver, status, container_id, container_name, image, image_id, current_digest, previous_image, previous_digest, previous_image_id, port, command, args_json, env_json, binary_url, binary_sha256, binary_path, previous_command, previous_binary_path, health_url, backend_id, auto_update, update_interval_sec, last_checked_at, last_update_at, last_error, message, capabilities_json, token, created_at, updated_at, docker_config_json";
 
     pub fn list_converters(&self) -> rusqlite::Result<Vec<crate::converters::ConverterRecord>> {
         let conn = self.conn.lock().expect("db mutex poisoned");
@@ -2406,12 +2414,12 @@ impl GuardDatabase {
             "INSERT INTO converter_instances (
                 name, engine, driver, status, container_id, container_name, image, image_id,
                 current_digest, previous_image, previous_digest, previous_image_id, port, command,
-                args_json, env_json, binary_url, binary_sha256, binary_path, previous_command,
+                args_json, env_json, docker_config_json, binary_url, binary_sha256, binary_path, previous_command,
                 previous_binary_path, health_url, backend_id, auto_update, update_interval_sec,
                 last_checked_at, last_update_at, last_error, message, capabilities_json, token,
                 created_at, updated_at
              ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16,
-                ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?30, ?31, ?32, ?33)",
+                ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?30, ?31, ?32, ?33, ?34)",
             params![
                 record.name,
                 record.engine,
@@ -2429,6 +2437,7 @@ impl GuardDatabase {
                 record.command,
                 record.args_json,
                 record.env_json,
+                record.docker_config_json,
                 record.binary_url,
                 record.binary_sha256,
                 record.binary_path,
@@ -2463,12 +2472,12 @@ impl GuardDatabase {
                 container_id = ?5, container_name = ?6, image = ?7, image_id = ?8,
                 current_digest = ?9, previous_image = ?10, previous_digest = ?11,
                 previous_image_id = ?12, port = ?13, command = ?14, args_json = ?15,
-                env_json = ?16, binary_url = ?17, binary_sha256 = ?18, binary_path = ?19,
-                previous_command = ?20, previous_binary_path = ?21, health_url = ?22,
-                backend_id = ?23, auto_update = ?24, update_interval_sec = ?25,
-                last_checked_at = ?26, last_update_at = ?27, last_error = ?28, message = ?29,
-                capabilities_json = ?30, token = ?31, updated_at = ?32
-             WHERE id = ?33",
+                env_json = ?16, docker_config_json = ?17, binary_url = ?18, binary_sha256 = ?19, binary_path = ?20,
+                previous_command = ?21, previous_binary_path = ?22, health_url = ?23,
+                backend_id = ?24, auto_update = ?25, update_interval_sec = ?26,
+                last_checked_at = ?27, last_update_at = ?28, last_error = ?29, message = ?30,
+                capabilities_json = ?31, token = ?32, updated_at = ?33
+             WHERE id = ?34",
             params![
                 record.name,
                 record.engine,
@@ -2486,6 +2495,7 @@ impl GuardDatabase {
                 record.command,
                 record.args_json,
                 record.env_json,
+                record.docker_config_json,
                 record.binary_url,
                 record.binary_sha256,
                 record.binary_path,

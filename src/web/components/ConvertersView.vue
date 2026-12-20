@@ -32,7 +32,14 @@ import {
 } from "lucide-vue-next";
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 import { api } from "../api";
+import {
+  dockerFormFromConfig,
+  dockerFormToConfig,
+  emptyDockerForm,
+  type DockerFormState,
+} from "../converterDockerForm";
 import { formatTime } from "../format";
+import ConverterDockerFields from "./ConverterDockerFields.vue";
 import ConfirmDialog from "./ui/ConfirmDialog.vue";
 import DraftSaveBar from "./ui/DraftSaveBar.vue";
 import EmptyState from "./ui/EmptyState.vue";
@@ -58,6 +65,9 @@ const poolBackends = ref<BackendView[]>([]);
 const routing = ref<RoutingSettings | null>(null);
 const weight = ref<WeightSuggestionsResponse | null>(null);
 const loadingWeight = ref(false);
+const dockerNetworks = ref<string[]>([]);
+const loadingDockerNetworks = ref(false);
+const dockerNetworksError = ref("");
 
 const DRIVER_LABELS: Record<string, string> = {
   docker: "Docker 容器",
@@ -111,6 +121,18 @@ function capabilityTitle(targets: string[], features: string[]): string {
   return parts.length > 0 ? parts.join("；") : "未配置能力画像";
 }
 
+function dockerConfigSummary(inst: ConverterInstanceView): string {
+  const cfg = inst.dockerConfig;
+  if (!cfg) return "";
+  const parts = [cfg.network ? "网络 " + cfg.network : "默认网络"];
+  if (cfg.mounts.length > 0) parts.push("挂载 " + cfg.mounts.length);
+  if (cfg.ports.length > 0) parts.push("端口 " + cfg.ports.length);
+  if (cfg.dns.length > 0) parts.push("DNS " + cfg.dns.length);
+  if (cfg.extraHosts.length > 0) parts.push("Hosts " + cfg.extraHosts.length);
+  if (cfg.restartPolicy && cfg.restartPolicy !== "unless-stopped") parts.push(cfg.restartPolicy);
+  return parts.join(" · ");
+}
+
 async function loadWeight() {
   loadingWeight.value = true;
   try {
@@ -150,6 +172,7 @@ async function loadAll() {
     };
     dockerForm.dockerApiUrl = listRes.settings.dockerApiUrl;
     dockerForm.dockerNetwork = listRes.settings.dockerNetwork;
+    if (listRes.settings.dockerConfigured) void loadDockerNetworks();
     routing.value = routingRes;
     rebuildRuleForms();
     poolBackends.value = poolRes.items;
@@ -182,6 +205,33 @@ const savingSettings = ref(false);
 const testingSettings = ref(false);
 const testResult = ref<ConverterTestResult | null>(null);
 
+const dockerNetworkOptions = computed(() => {
+  const names = new Set(
+    dockerNetworks.value.filter((name) => name && name !== "host" && name !== "none"),
+  );
+  const options = [{ value: "", label: "自动识别" }];
+  for (const name of names) options.push({ value: name, label: name });
+  const current = dockerForm.dockerNetwork.trim();
+  if (current && !names.has(current)) options.push({ value: current, label: current + "（当前）" });
+  return options;
+});
+
+async function loadDockerNetworks() {
+  if (loadingDockerNetworks.value) return;
+  loadingDockerNetworks.value = true;
+  dockerNetworksError.value = "";
+  try {
+    const res = await api.converterDockerNetworks();
+    dockerNetworks.value = res.ok ? (res.networks ?? []) : [];
+    if (!res.ok) dockerNetworksError.value = res.error ?? "无法读取 Docker 网络列表";
+  } catch (err) {
+    dockerNetworks.value = [];
+    dockerNetworksError.value = errMessage(err);
+  } finally {
+    loadingDockerNetworks.value = false;
+  }
+}
+
 async function saveDockerSettings() {
   if (savingSettings.value) return;
   savingSettings.value = true;
@@ -201,6 +251,7 @@ async function saveDockerSettings() {
       };
     }
     testResult.value = null;
+    void loadDockerNetworks();
     emit("notify", "Docker 设置已保存", "ok");
   } catch (err) {
     emit("notify", "保存 Docker 设置失败：" + errMessage(err), "err");
@@ -220,6 +271,8 @@ async function testDockerSettings() {
     });
     testResult.value = res;
     if (res.ok) {
+      if (res.networks) dockerNetworks.value = res.networks;
+      dockerNetworksError.value = "";
       emit("notify", "Docker API 连接正常（API " + (res.apiVersion ?? "?") + "）", "ok");
     } else {
       emit("notify", "Docker API 连接失败：" + (res.error ?? "未知错误"), "err");
@@ -255,6 +308,7 @@ const installModal = reactive({
   submitting: false,
   error: "",
 });
+const installDockerForm = reactive<DockerFormState>(emptyDockerForm());
 
 const engineOptions = computed(() =>
   catalogEngines.value.map((entry) => ({ value: entry.id, label: entry.name })),
@@ -295,7 +349,9 @@ function openInstall(engineId = "subconverter", driver: "docker" | "process" = "
     submitting: false,
     error: "",
   });
+  Object.assign(installDockerForm, emptyDockerForm());
   applyEngineDefaults(engineId);
+  if (driver === "docker") void loadDockerNetworks();
 }
 
 function parseEnvText(raw: string): Record<string, string> {
@@ -330,12 +386,20 @@ async function submitInstall() {
     autoUpdate: installModal.autoUpdate,
     updateIntervalSec: Math.min(86400, Math.max(60, Number(installModal.updateIntervalSec) || 3600)),
   };
+  const envMap = parseEnvText(installModal.envText);
   if (installModal.driver === "docker") {
     if (!installModal.image.trim()) {
       installModal.error = "Docker 模式需要填写镜像地址";
       return;
     }
     payload.image = installModal.image.trim();
+    try {
+      payload.dockerConfig = dockerFormToConfig(installDockerForm);
+    } catch (err) {
+      installModal.error = errMessage(err);
+      return;
+    }
+    payload.env = envMap;
   } else {
     const command = installModal.command.trim();
     const binaryUrl = installModal.binaryUrl.trim();
@@ -345,7 +409,7 @@ async function submitInstall() {
     }
     payload.command = command;
     payload.args = installModal.argsText.split("\n").map((line) => line.trim()).filter(Boolean);
-    payload.env = parseEnvText(installModal.envText);
+    payload.env = envMap;
     payload.binaryUrl = binaryUrl;
     payload.binarySha256 = installModal.binarySha256.trim();
     payload.healthUrl = installModal.healthUrl.trim();
@@ -501,6 +565,55 @@ async function runAutoUpdate() {
     emit("notify", "执行自动更新检查失败：" + errMessage(err), "err");
   } finally {
     busyKey.value = null;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Container config modal (Docker driver)
+// ---------------------------------------------------------------------------
+const configModal = reactive({
+  open: false,
+  id: 0,
+  name: "",
+  submitting: false,
+  error: "",
+});
+const configDockerForm = reactive<DockerFormState>(emptyDockerForm());
+
+function openConfig(inst: ConverterInstanceView) {
+  if (inst.driver !== "docker") return;
+  configModal.open = true;
+  configModal.id = inst.id;
+  configModal.name = inst.name;
+  configModal.submitting = false;
+  configModal.error = "";
+  Object.assign(configDockerForm, dockerFormFromConfig(inst.dockerConfig));
+  void loadDockerNetworks();
+}
+
+async function submitConfig() {
+  if (configModal.submitting) return;
+  let cfg;
+  try {
+    cfg = dockerFormToConfig(configDockerForm);
+  } catch (err) {
+    configModal.error = errMessage(err);
+    return;
+  }
+  configModal.submitting = true;
+  configModal.error = "";
+  try {
+    const res = await api.patchConverter(configModal.id, { dockerConfig: cfg });
+    configModal.open = false;
+    emit("notify", res.message || "已更新实例「" + configModal.name + "」的容器配置", "ok");
+    await loadAll();
+    emit("refresh");
+  } catch (err) {
+    configModal.error = errMessage(err);
+    await reloadInstances();
+    emit("refresh");
+  } finally {
+    configModal.submitting = false;
   }
 }
 
@@ -857,6 +970,13 @@ onMounted(() => {
             >
               {{ capabilitySummary(inst.capabilities.targets, inst.capabilities.features) }}
             </p>
+            <p
+              v-if="inst.driver === 'docker'"
+              class="mt-2 truncate text-[11px] text-ink-3"
+              :title="dockerConfigSummary(inst)"
+            >
+              {{ dockerConfigSummary(inst) }}
+            </p>
 
             <p
               v-if="inst.lastError"
@@ -940,6 +1060,17 @@ onMounted(() => {
               <UiButton :disabled="busyKey !== null" variant="ghost" size="sm" class="h-8 px-2.5" @click="viewLogs(inst)">
                 <FileText class="h-3 w-3" />
                 日志
+              </UiButton>
+              <UiButton
+                v-if="inst.driver === 'docker'"
+                :disabled="busyKey !== null"
+                variant="ghost"
+                size="sm"
+                class="h-8 px-2.5"
+                @click="openConfig(inst)"
+              >
+                <Settings2 class="h-3 w-3" />
+                容器配置
               </UiButton>
               <button
                 type="button"
@@ -1298,9 +1429,30 @@ onMounted(() => {
             <p class="st-hint">通过受限 docker-socket-proxy 暴露；不支持 unix://。</p>
           </div>
           <div>
-            <label class="st-label">容器网络（可选）</label>
-            <input v-model="dockerForm.dockerNetwork" type="text" placeholder="自动识别" class="field mono" />
-            <p class="st-hint">新容器加入该网络并通过容器 IP 直连。</p>
+            <label class="st-label">默认容器网络（可选）</label>
+            <div class="flex items-center gap-2">
+              <div class="min-w-0 flex-1">
+                <UiSelect
+                  :model-value="dockerForm.dockerNetwork"
+                  :options="dockerNetworkOptions"
+                  placeholder="自动识别"
+                  aria-label="默认容器网络"
+                  @update:model-value="dockerForm.dockerNetwork = $event"
+                />
+              </div>
+              <UiButton
+                :disabled="loadingDockerNetworks"
+                variant="quiet"
+                size="sm"
+                title="刷新网络列表"
+                @click="loadDockerNetworks"
+              >
+                <RefreshCw class="h-3.5 w-3.5" :class="{ 'animate-spin': loadingDockerNetworks }" />
+                刷新
+              </UiButton>
+            </div>
+            <p class="st-hint">实例未单独指定网络时使用；留空自动识别 subgate 所在网络。</p>
+            <p v-if="dockerNetworksError" class="st-hint text-warn">{{ dockerNetworksError }}</p>
           </div>
         </div>
         <div class="mt-4 flex flex-wrap items-center gap-2">
@@ -1421,6 +1573,25 @@ onMounted(() => {
             <input v-model="installModal.image" type="text" placeholder="tindy2013/subconverter:latest" class="field mono" />
             <p class="st-hint">需先在 Docker 设置中配置可用 API。</p>
           </div>
+          <ConverterDockerFields
+            :form="installDockerForm"
+            :networks="dockerNetworks"
+            :loading="loadingDockerNetworks"
+            :default-network="dockerForm.dockerNetwork"
+            @refresh="loadDockerNetworks"
+          />
+          <p v-if="dockerNetworksError" class="st-hint !mt-0 text-warn">
+            网络列表读取失败（{{ dockerNetworksError }}），仍可使用全局默认网络。
+          </p>
+          <div>
+            <label class="st-label">环境变量（每行 KEY=VALUE）</label>
+            <textarea
+              v-model="installModal.envText"
+              rows="3"
+              placeholder="TZ=Asia/Shanghai"
+              class="field mono !text-[11px]"
+            />
+          </div>
         </template>
         <template v-else>
           <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -1494,6 +1665,43 @@ onMounted(() => {
         <UiButton type="submit" form="converter-install-form" variant="primary" size="sm" :loading="installModal.submitting">
           <Download v-if="!installModal.submitting" class="h-3.5 w-3.5" />
           {{ installModal.submitting ? "安装中..." : "安装并启动" }}
+        </UiButton>
+      </template>
+    </UiDialog>
+
+    <!-- Container config dialog -->
+    <UiDialog
+      :open="configModal.open"
+      :title="'容器配置 · ' + configModal.name"
+      description="运行中的实例保存后会自动重建容器并切换托管后端；使用固定宿主机端口时会短暂中断。"
+      size="lg"
+      @update:open="(value) => !value && (configModal.open = false)"
+    >
+      <form id="converter-config-form" class="space-y-4" @submit.prevent="submitConfig">
+        <ConverterDockerFields
+          :form="configDockerForm"
+          :networks="dockerNetworks"
+          :loading="loadingDockerNetworks"
+          :default-network="dockerForm.dockerNetwork"
+          @refresh="loadDockerNetworks"
+        />
+        <p v-if="dockerNetworksError" class="st-hint !mt-0 text-warn">
+          网络列表读取失败（{{ dockerNetworksError }}），仍可使用全局默认网络。
+        </p>
+        <p
+          v-if="configModal.error"
+          class="rounded-field bg-danger-soft px-3 py-2 text-xs font-medium text-danger"
+        >
+          {{ configModal.error }}
+        </p>
+      </form>
+      <template #footer>
+        <UiButton variant="quiet" size="sm" :disabled="configModal.submitting" @click="configModal.open = false">
+          取消
+        </UiButton>
+        <UiButton type="submit" form="converter-config-form" variant="primary" size="sm" :loading="configModal.submitting">
+          <Save v-if="!configModal.submitting" class="h-3.5 w-3.5" />
+          {{ configModal.submitting ? "保存中..." : "保存配置" }}
         </UiButton>
       </template>
     </UiDialog>

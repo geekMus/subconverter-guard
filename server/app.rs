@@ -111,6 +111,7 @@ impl AppState {
         }
         .normalized();
         let routing = db.load_routing(&default_routing);
+        crate::converters::reconcile_process_instances(&config, &db);
         let mut records = db.list_backends()?;
         if records.is_empty() {
             // Bootstrap the pool from legacy single-upstream env vars on first run.
@@ -1171,6 +1172,10 @@ pub fn build_admin_router(state: AppState) -> Router {
         .route(
             "/api/admin/converters/settings/test",
             post(crate::converters::test_settings_handler),
+        )
+        .route(
+            "/api/admin/converters/docker/networks",
+            get(crate::converters::docker_networks_handler),
         )
         .route(
             "/api/admin/converters",
@@ -4158,6 +4163,9 @@ mod tests {
         ip: String,
         port: u16,
         token: String,
+        body: serde_json::Value,
+        network: String,
+        fixed_host_ports: Vec<String>,
         server: Option<tokio::task::AbortHandle>,
     }
 
@@ -4181,7 +4189,12 @@ mod tests {
     }
 
     async fn mock_docker_networks() -> Json<serde_json::Value> {
-        Json(json!([{ "Name": "bridge" }, { "Name": "DockerBridge" }]))
+        Json(json!([
+            { "Name": "bridge", "Driver": "bridge" },
+            { "Name": "DockerBridge", "Driver": "bridge" },
+            { "Name": "host", "Driver": "host" },
+            { "Name": "none", "Driver": "null" }
+        ]))
     }
 
     async fn mock_docker_pull(
@@ -4265,6 +4278,31 @@ mod tests {
             .find_map(|entry| entry.strip_prefix("SUBGATE_ADAPTER_TOKEN="))
             .map(str::to_string)
             .unwrap_or_default();
+        let network = body
+            .pointer("/HostConfig/NetworkMode")
+            .and_then(serde_json::Value::as_str)
+            .filter(|value| !value.trim().is_empty())
+            .unwrap_or("bridge")
+            .to_string();
+        let fixed_host_ports: Vec<String> = body
+            .pointer("/HostConfig/PortBindings")
+            .and_then(serde_json::Value::as_object)
+            .map(|bindings| {
+                bindings
+                    .values()
+                    .filter_map(serde_json::Value::as_array)
+                    .flatten()
+                    .filter_map(|binding| {
+                        let host_port = binding.get("HostPort").and_then(serde_json::Value::as_str)?;
+                        if host_port.trim().is_empty() {
+                            return None;
+                        }
+                        let host_ip = binding.get("HostIp").and_then(serde_json::Value::as_str).unwrap_or("");
+                        Some(format!("{host_ip}:{host_port}"))
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
         st.containers.lock().unwrap().insert(
             id.clone(),
             MockContainer {
@@ -4275,6 +4313,9 @@ mod tests {
                 ip,
                 port,
                 token,
+                body,
+                network,
+                fixed_host_ports,
                 server: None,
             },
         );
@@ -4290,6 +4331,21 @@ mod tests {
             let Some(container) = containers.get(&id) else {
                 return (StatusCode::NOT_FOUND, Json(json!({ "message": "No such container" }))).into_response();
             };
+            let port_conflict = containers.values().any(|other| {
+                other.id != id
+                    && other.running
+                    && other
+                        .fixed_host_ports
+                        .iter()
+                        .any(|port| container.fixed_host_ports.contains(port))
+            });
+            if port_conflict {
+                return (
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    Json(json!({ "message": "driver failed programming external connectivity: port is already allocated" })),
+                )
+                    .into_response();
+            }
             (
                 container.ip.clone(),
                 container.port,
@@ -4362,6 +4418,17 @@ mod tests {
         let Some(container) = containers.get(&id) else {
             return (StatusCode::NOT_FOUND, Json(json!({ "message": "No such container" }))).into_response();
         };
+        let mut networks = serde_json::Map::new();
+        networks.insert(
+            container.network.clone(),
+            json!({ "IPAddress": container.ip }),
+        );
+        if container.network != "bridge" {
+            networks.insert(
+                "bridge".into(),
+                json!({ "IPAddress": container.ip }),
+            );
+        }
         Json(json!({
             "Id": container.id,
             "Name": format!("/{}", container.name),
@@ -4371,7 +4438,7 @@ mod tests {
             },
             "Config": { "Image": container.image },
             "NetworkSettings": {
-                "Networks": { "bridge": { "IPAddress": container.ip } }
+                "Networks": serde_json::Value::Object(networks)
             }
         }))
         .into_response()
@@ -4410,6 +4477,15 @@ mod tests {
 
     fn mock_container_count(st: &MockDockerState) -> usize {
         st.containers.lock().unwrap().len()
+    }
+
+    fn mock_single_container_body(st: &MockDockerState) -> serde_json::Value {
+        let guard = st.containers.lock().unwrap();
+        guard
+            .values()
+            .next()
+            .map(|container| container.body.clone())
+            .unwrap_or(serde_json::Value::Null)
     }
 
     async fn test_admin_state() -> (AppState, String, String, reqwest::Client) {
@@ -4494,6 +4570,18 @@ mod tests {
         assert_eq!(tested["resolvedNetwork"], "bridge");
         assert!(tested["networks"].as_array().unwrap().iter().any(|n| n == "DockerBridge"));
 
+        let docker_networks: serde_json::Value = auth(client
+            .get(format!("{admin_base}/api/admin/converters/docker/networks")))
+            .send().await.unwrap().json().await.unwrap();
+        assert_eq!(docker_networks["ok"], true, "{docker_networks}");
+        assert!(
+            docker_networks["networks"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|n| n == "DockerBridge")
+        );
+
         let catalog: serde_json::Value = auth(client.get(format!("{admin_base}/api/admin/converters/catalog")))
             .send().await.unwrap().json().await.unwrap();
         assert_eq!(catalog["engines"].as_array().unwrap().len(), 2);
@@ -4508,6 +4596,15 @@ mod tests {
                 "driver": "docker",
                 "image": "mock/subconverter:latest",
                 "port": conv_port,
+                "env": { "SUBCONVERTER_FEATURE": "1" },
+                "dockerConfig": {
+                    "network": "DockerBridge",
+                    "mounts": [{ "source": "/srv/subgate/conf", "target": "/etc/subconverter", "readOnly": true }],
+                    "ports": [{ "hostIp": "127.0.0.1", "hostPort": 18888, "containerPort": conv_port, "protocol": "tcp" }],
+                    "dns": ["1.1.1.1", "2606:4700:4700::1111"],
+                    "extraHosts": [{ "host": "host.docker.internal", "ip": "host-gateway" }],
+                    "restartPolicy": "on-failure"
+                },
                 "autoUpdate": true,
                 "updateIntervalSec": 60
             }))
@@ -4523,6 +4620,84 @@ mod tests {
         let dock_url1 = installed["instance"]["url"].as_str().unwrap().to_string();
         assert!(dock_url1.starts_with("http://127.0.0."), "{dock_url1}");
         assert_eq!(mock_container_count(&docker_state), 1);
+        assert_eq!(installed["instance"]["dockerConfig"]["network"], "DockerBridge");
+        assert_eq!(installed["instance"]["dockerConfig"]["restartPolicy"], "on-failure");
+        let body1 = mock_single_container_body(&docker_state);
+        assert_eq!(body1["HostConfig"]["NetworkMode"], "DockerBridge");
+        assert_eq!(
+            body1["HostConfig"]["Binds"][0],
+            "/srv/subgate/conf:/etc/subconverter:ro"
+        );
+        let port_key = format!("{conv_port}/tcp");
+        assert_eq!(body1["ExposedPorts"].get(&port_key).is_some(), true, "{body1}");
+        assert_eq!(
+            body1["HostConfig"]["PortBindings"][&port_key][0]["HostIp"],
+            "127.0.0.1"
+        );
+        assert_eq!(
+            body1["HostConfig"]["PortBindings"][&port_key][0]["HostPort"],
+            "18888"
+        );
+        assert_eq!(body1["HostConfig"]["DNS"][0], "1.1.1.1");
+        assert_eq!(
+            body1["HostConfig"]["ExtraHosts"][0],
+            "host.docker.internal:host-gateway"
+        );
+        assert_eq!(body1["HostConfig"]["RestartPolicy"]["Name"], "on-failure");
+        assert!(
+            body1["Env"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|item| item == "SUBCONVERTER_FEATURE=1")
+        );
+        assert!(
+            body1["NetworkingConfig"]["EndpointsConfig"]["DockerBridge"]["Aliases"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|item| item.as_str().unwrap().starts_with("subgate-dock1-"))
+        );
+
+        // Container config validation and live reconfigure (rebuilds container, keeps traffic working).
+        let bad_config = auth(client
+            .patch(format!("{admin_base}/api/admin/converters/{dock_id}")))
+            .json(&json!({
+                "dockerConfig": { "mounts": [{ "source": "/srv/x", "target": "relative/path" }] }
+            }))
+            .send().await.unwrap();
+        assert_eq!(bad_config.status(), StatusCode::BAD_REQUEST);
+        let reconfigured: serde_json::Value = auth(client
+            .patch(format!("{admin_base}/api/admin/converters/{dock_id}")))
+            .json(&json!({
+                "dockerConfig": {
+                    "network": "DockerBridge",
+                    "mounts": [{ "source": "/srv/subgate/conf2", "target": "/etc/subconverter", "readOnly": false }],
+                    "ports": [{ "hostIp": "0.0.0.0", "hostPort": 18889, "containerPort": conv_port, "protocol": "tcp" }],
+                    "dns": ["8.8.8.8"],
+                    "extraHosts": [],
+                    "restartPolicy": "always"
+                }
+            }))
+            .send().await.unwrap().json().await.unwrap();
+        assert_eq!(reconfigured["ok"], true, "{reconfigured}");
+        assert_eq!(reconfigured["instance"]["status"], "running");
+        assert_eq!(reconfigured["instance"]["dockerConfig"]["restartPolicy"], "always");
+        let dock_url_reconfigured = reconfigured["instance"]["url"].as_str().unwrap().to_string();
+        assert_ne!(dock_url1, dock_url_reconfigured);
+        assert_eq!(mock_container_count(&docker_state), 1);
+        let body_re = mock_single_container_body(&docker_state);
+        assert_eq!(
+            body_re["HostConfig"]["Binds"][0],
+            "/srv/subgate/conf2:/etc/subconverter:rw"
+        );
+        assert_eq!(body_re["HostConfig"]["DNS"][0], "8.8.8.8");
+        assert_eq!(body_re["HostConfig"]["RestartPolicy"]["Name"], "always");
+        let res = client
+            .get(format!("{public_base}/sub?target=clash&url=https%3A%2F%2Fexample.com%2Fsub&cb=afterreconfig"))
+            .send().await.unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        assert!(res.text().await.unwrap().contains("subgate-dock1"));
 
         // Managed backend is protected from direct mutation/deletion.
         let mutate_managed = auth(client.patch(format!("{admin_base}/api/admin/backends/{dock_backend_id}")))
@@ -4636,6 +4811,44 @@ mod tests {
             .get(format!("{admin_base}/api/admin/converters/{dock_id}/logs?tail=10")))
             .send().await.unwrap().json().await.unwrap();
         assert!(logs["logs"].as_str().unwrap().contains("mock-log-line"));
+
+        // Reconfiguring a stopped instance drops the stale container and rebuilds on next start.
+        let stopped_again: serde_json::Value = auth(client
+            .post(format!("{admin_base}/api/admin/converters/{dock_id}/stop")))
+            .send().await.unwrap().json().await.unwrap();
+        assert_eq!(stopped_again["instance"]["status"], "stopped");
+        let stopped_cfg: serde_json::Value = auth(client
+            .patch(format!("{admin_base}/api/admin/converters/{dock_id}")))
+            .json(&json!({
+                "dockerConfig": {
+                    "network": "DockerBridge",
+                    "mounts": [],
+                    "ports": [],
+                    "dns": ["9.9.9.9"],
+                    "extraHosts": [],
+                    "restartPolicy": "unless-stopped"
+                }
+            }))
+            .send().await.unwrap().json().await.unwrap();
+        assert_eq!(stopped_cfg["ok"], true, "{stopped_cfg}");
+        assert_eq!(stopped_cfg["instance"]["status"], "stopped");
+        assert_eq!(stopped_cfg["instance"]["dockerConfig"]["dns"][0], "9.9.9.9");
+        assert_eq!(mock_container_count(&docker_state), 0);
+        *docker_state.remote_digest.lock().unwrap() = "sha256:digest01".into();
+        *docker_state.remote_image_id.lock().unwrap() = "sha256:image01".into();
+        docker_state
+            .image_refs
+            .lock()
+            .unwrap()
+            .insert("mock/subconverter:latest".into(), "sha256:image01".into());
+        let restarted: serde_json::Value = auth(client
+            .post(format!("{admin_base}/api/admin/converters/{dock_id}/start")))
+            .send().await.unwrap().json().await.unwrap();
+        assert_eq!(restarted["instance"]["status"], "running", "{restarted}");
+        assert_eq!(mock_container_count(&docker_state), 1);
+        let body_stopped_re = mock_single_container_body(&docker_state);
+        assert_eq!(body_stopped_re["HostConfig"]["DNS"][0], "9.9.9.9");
+        assert_eq!(body_stopped_re["HostConfig"]["RestartPolicy"]["Name"], "unless-stopped");
 
         // Install adapter container: capabilities are probed from /capabilities, /convert protocol works.
         *docker_state.remote_digest.lock().unwrap() = "sha256:digest04".into();

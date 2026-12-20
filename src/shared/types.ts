@@ -541,6 +541,40 @@ export interface ConverterTestResult {
   resolvedNetwork?: string;
 }
 
+export interface DockerMountConfig {
+  source: string;
+  target: string;
+  readOnly: boolean;
+}
+
+export interface DockerPortMappingConfig {
+  hostIp: string;
+  hostPort: number | null;
+  containerPort: number;
+  protocol: string;
+}
+
+export interface DockerExtraHostConfig {
+  host: string;
+  ip: string;
+}
+
+export interface DockerContainerConfig {
+  network: string;
+  mounts: DockerMountConfig[];
+  ports: DockerPortMappingConfig[];
+  dns: string[];
+  extraHosts: DockerExtraHostConfig[];
+  restartPolicy: string;
+}
+
+export interface ConverterNetworksResponse {
+  ok: boolean;
+  error?: string;
+  networks: string[];
+  resolvedNetwork?: string;
+}
+
 export interface ConverterInstanceView {
   id: number;
   name: string;
@@ -555,6 +589,7 @@ export interface ConverterInstanceView {
   previousImage: string;
   previousDigest: string;
   port: number;
+  dockerConfig: DockerContainerConfig;
   url: string;
   backendId: number | null;
   autoUpdate: boolean;
@@ -590,6 +625,7 @@ export interface InstallConverterInput {
   command?: string;
   args?: string[];
   env?: Record<string, string>;
+  dockerConfig?: DockerContainerConfig;
   binaryUrl?: string;
   binarySha256?: string;
   healthUrl?: string;

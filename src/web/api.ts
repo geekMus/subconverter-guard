@@ -18,7 +18,9 @@ import type {
   ConverterInstanceView,
   ConverterListResponse,
   ConverterLogsResponse,
+  ConverterNetworksResponse,
   ConverterSettingsView,
+  DockerContainerConfig,
   ConverterTestResult,
   InstallConverterInput,
   IpGeoInfo,
@@ -310,6 +312,8 @@ export const api = {
       method: "POST",
       body: JSON.stringify(payload),
     }),
+  converterDockerNetworks: () =>
+    request<ConverterNetworksResponse>("/api/admin/converters/docker/networks"),
   installConverter: (payload: InstallConverterInput) =>
     request<{ ok: boolean; instance: ConverterInstanceView; error?: string }>("/api/admin/converters", {
       method: "POST",
@@ -317,8 +321,11 @@ export const api = {
     }),
   converter: (id: number) =>
     request<{ instance: ConverterInstanceView }>(`/api/admin/converters/${id}`),
-  patchConverter: (id: number, patch: { autoUpdate?: boolean; updateIntervalSec?: number }) =>
-    request<{ ok: boolean; instance: ConverterInstanceView }>(`/api/admin/converters/${id}`, {
+  patchConverter: (
+    id: number,
+    patch: { autoUpdate?: boolean; updateIntervalSec?: number; dockerConfig?: DockerContainerConfig },
+  ) =>
+    request<{ ok: boolean; message?: string; instance: ConverterInstanceView }>(`/api/admin/converters/${id}`, {
       method: "PATCH",
       body: JSON.stringify(patch),
     }),

@@ -428,6 +428,14 @@ SQLite 表：
 
 - **转换器目录**：内置 `subconverter` 官方镜像（`tindy2013/subconverter:latest`，容器端口 25500）与通用 `adapter` 协议模板（自定义镜像，默认端口 8080）。修改器会记录手动添加的外部后端，托管实例不会替换它们。
 - **Docker 驱动**：通过 Docker Engine HTTP API 创建并管理带 `subgate.managed=true` 标签的容器。需要先在「转换器 → Docker 设置」或环境变量 `DOCKER_API_URL` 配置 HTTP 端点；**不支持直接填写 `unix://` socket**，推荐使用受限的 `docker-socket-proxy`（见 `docker-compose.managed.yml`）。`DOCKER_NETWORK`/后台网络留空时，会尝试读取 subgate 自身容器网络（无法识别回退 `bridge`）；托管容器通过容器 IP 直连，内部探测与适配器调用使用绕过系统代理的直连客户端。
+- **Docker 容器自定义配置**（参考 dPanel 的容器创建能力，聚焦转换器托管场景）：安装时或实例卡片「容器配置」中可设置：
+  - `network`：从 Docker 网络列表选择实例挂载网络，留空沿用全局默认网络；不支持 `host` / `none`（实例需要容器 IP 直连健康检查与后端流量）。
+  - `mounts`：最多 16 条 bind 挂载或 Docker 命名卷 `{source, target, readOnly}`；容器内路径必须为以 `/` 开头的绝对路径且不能重复。
+  - `ports`：最多 32 条端口映射 `{hostIp, hostPort, containerPort, protocol}`；`hostPort` 留空由 Docker 随机分配，`protocol` 支持 `tcp`/`udp`，容器主端口会自动暴露。
+  - `dns`（最多 8 个 IPv4/IPv6）、`extraHosts`（最多 16 条 `host=ip`，IP 支持 IPv6 或 `host-gateway`）、`restartPolicy`（`no` / `on-failure` / `always` / `unless-stopped`，默认 `unless-stopped`）以及环境变量（每行 `KEY=VALUE`，最多 32 个，Docker 与进程驱动通用）。
+  - 配置保存在 `converter_instances.docker_config_json`；安装、自动更新、回滚、停止后重新启动都会沿用。运行中的实例通过「容器配置」保存（`PATCH /api/admin/converters/{id}` 的 `dockerConfig`）会重建容器并切换托管后端，新容器健康检查或切换失败时清理新容器并恢复旧容器；停止状态的实例修改配置会移除旧容器，下次启动按新配置重建。
+  - 若实例配置了固定宿主机端口映射，重建/更新/回滚时会先停止旧容器以避免端口占用冲突，因此会出现短暂中断；端口冲突导致启动失败时自动恢复旧容器。
+  - 为保持 Docker API 最小权限，不提供 privileged、capabilities、device/GPU、host PID、自定义 Docker socket 等宿主机特权选项；以上功能仅依赖 `docker-socket-proxy` 已放行的 `containers` / `networks` 接口，无需新增代理权限。
 - **受管进程驱动**：适用于无 Docker 环境。安装时填写启动命令（如 `converter` 或 `bun`）、参数（支持 `{binary}` 占位符替换为当前二进制路径）、环境变量、端口与可选二进制下载地址 + SHA256。下载物保存于 `CONVERTERS_DIR`（默认 `$DATA_DIR/converters`），日志写入同目录 `process.log`。
 - **生命周期**：安装后自动启动并探测健康（`GET /version`）；支持启动、停止、重启、删除（卸载同时删除托管后端）、查看最近日志。
 - **更新与回滚**：
@@ -528,10 +536,12 @@ SQLite 表：
 
 - `GET /api/admin/converters/catalog`：转换器目录、驱动、默认配置、协议说明与安全警告
 - `GET /api/admin/converters` / `POST /api/admin/converters`：实例列表 / 安装
-- `PATCH /api/admin/converters/{id}` / `DELETE /api/admin/converters/{id}`：修改自动更新配置 / 卸载
+- `PATCH /api/admin/converters/{id}` / `DELETE /api/admin/converters/{id}`：修改自动更新配置或 Docker 容器配置（`dockerConfig`，运行中实例会重建容器）/ 卸载
 - `POST /api/admin/converters/{id}/start|stop|restart|check-update|update|rollback`；`GET /api/admin/converters/{id}/logs?tail=200`
 - `POST /api/admin/converters/auto-update/run`：立即执行一次到期自动更新扫描
-- `GET /api/admin/converters/settings` / `PUT /api/admin/converters/settings` / `POST /api/admin/converters/settings/test`：Docker API 与网络设置/连通性测试
+- `GET /api/admin/converters/settings` / `PUT /api/admin/converters/settings` / `POST /api/admin/converters/settings/test`：Docker API 与默认网络设置/连通性测试
+- `GET /api/admin/converters/docker/networks`：列出 Docker 网络供实例挂载网络选择
+- `GET /api/admin/converters/settings` 返回当前默认网络；`converter_instances` 表新增 `docker_config_json` 字段保存实例级容器高级配置（旧库启动时自动补列）
 - `GET /api/admin/backends/weight-suggestions`；`POST /api/admin/backends/{id}/capabilities/probe`；`POST /api/admin/routing/simulate`
 - 环境变量：`DOCKER_API_URL`、`DOCKER_NETWORK`、`CONVERTERS_DIR`、`CONVERTER_AUTO_UPDATE_CHECK_SEC`（后台设置优先于环境变量默认值）。数据库新增 `converter_instances` 表，`backends` 表新增 `engine` / `capabilities_json` / `source`，`request_logs` 表新增 `route_rule` / `route_reason`（旧库启动时自动补列）。
 
