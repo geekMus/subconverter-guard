@@ -57,29 +57,16 @@ fn is_hop_by_hop(name: &str) -> bool {
     )
 }
 
-fn upstream_target(query_raw: &str) -> String {
-    form_urlencoded::parse(query_raw.as_bytes())
-        .find(|(key, _)| key == "target")
-        .map(|(_, value)| value.trim().to_ascii_lowercase())
-        .unwrap_or_default()
-}
+const BROWSER_FALLBACK_USER_AGENT: &str = "clash-verge/v2.6.0";
 
-fn upstream_user_agent(headers: &HeaderMap, query_raw: &str) -> Option<HeaderValue> {
+fn upstream_user_agent(headers: &HeaderMap) -> Option<HeaderValue> {
     let value = headers.get("user-agent")?;
     let is_browser = value
         .to_str()
         .map(|ua| ua.trim_start().to_ascii_lowercase().starts_with("mozilla/"))
         .unwrap_or(false);
     if is_browser {
-        let target = upstream_target(query_raw);
-        if target.is_empty() || target == "auto" {
-            Some(HeaderValue::from_static("Clash/1.0"))
-        } else {
-            Some(HeaderValue::from_static(concat!(
-                "subgate/v",
-                env!("SUBGATE_VERSION")
-            )))
-        }
+        Some(HeaderValue::from_static(BROWSER_FALLBACK_USER_AGENT))
     } else {
         Some(value.clone())
     }
@@ -387,7 +374,7 @@ async fn dispatch_upstream(
             }
             req_builder = req_builder.header(name, value);
         }
-        if let Some(user_agent) = upstream_user_agent(headers, query_raw) {
+        if let Some(user_agent) = upstream_user_agent(headers) {
             req_builder = req_builder.header("user-agent", user_agent);
         }
         req_builder = req_builder
@@ -1094,38 +1081,18 @@ mod tests {
             ),
         );
         assert_eq!(
-            upstream_user_agent(&headers, "target=clash&url=x")
-                .unwrap()
-                .to_str()
-                .unwrap(),
-            concat!("subgate/v", env!("SUBGATE_VERSION"))
-        );
-        assert_eq!(
-            upstream_user_agent(&headers, "target=auto&url=x")
-                .unwrap()
-                .to_str()
-                .unwrap(),
-            "Clash/1.0"
-        );
-        assert_eq!(
-            upstream_user_agent(&headers, "url=x")
-                .unwrap()
-                .to_str()
-                .unwrap(),
-            "Clash/1.0"
+            upstream_user_agent(&headers).unwrap().to_str().unwrap(),
+            "clash-verge/v2.6.0"
         );
 
         headers.insert("user-agent", HeaderValue::from_static("FlClash/0.8.80"));
         assert_eq!(
-            upstream_user_agent(&headers, "target=clash&url=x")
-                .unwrap()
-                .to_str()
-                .unwrap(),
+            upstream_user_agent(&headers).unwrap().to_str().unwrap(),
             "FlClash/0.8.80"
         );
 
         headers.remove("user-agent");
-        assert!(upstream_user_agent(&headers, "target=clash&url=x").is_none());
+        assert!(upstream_user_agent(&headers).is_none());
     }
 }
 
