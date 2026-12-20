@@ -871,7 +871,8 @@ onMounted(() => {
               >
                 未能从该快照解析出节点列表{{ activeSnapshotSummary?.parserError ? "：" + activeSnapshotSummary.parserError : "" }}；仍可下载原始响应查看完整内容。
               </div>
-              <div v-else class="st-table-scroll max-h-72 rounded-card border border-line">
+              <div v-else class="st-table-frame rounded-card border border-line">
+                <div class="st-table-scroll max-h-72">
                 <table class="st-table w-full">
                   <thead>
                     <tr>
@@ -912,6 +913,7 @@ onMounted(() => {
                     </template>
                   </tbody>
                 </table>
+                </div>
               </div>
             </template>
           </template>
@@ -925,7 +927,8 @@ onMounted(() => {
           <p v-if="detailLogsLoading && detailLogs.length === 0" class="text-ink-3">正在加载最近请求...</p>
           <p v-else-if="detailLogsError" class="text-danger">加载最近请求失败：{{ detailLogsError }}</p>
           <p v-else-if="detailLogs.length === 0" class="text-ink-3">暂无更多历史请求</p>
-          <div v-else class="st-table-scroll max-h-56 rounded-card border border-line">
+          <div v-else class="st-table-frame rounded-card border border-line">
+            <div class="st-table-scroll max-h-56">
             <table class="st-table w-full">
               <thead>
                 <tr>
@@ -957,6 +960,7 @@ onMounted(() => {
                 </tr>
               </tbody>
             </table>
+            </div>
           </div>
         </section>
 

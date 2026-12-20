@@ -19,6 +19,7 @@ import {
 import { computed, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from "vue";
 import { api } from "./api";
 import { formatVersionLabel } from "./project";
+import { initTableScrollMask } from "./tableScrollMask";
 import BackendsView from "./components/BackendsView.vue";
 import BlacklistView from "./components/BlacklistView.vue";
 import ConvertTestView from "./components/ConvertTestView.vue";
@@ -66,6 +67,7 @@ const NAV_GROUPS = computed(() => {
 
 const activeTab = ref<TabKey>("overview");
 const mainRef = ref<HTMLElement | null>(null);
+let disposeTableScrollMask: (() => void) | null = null;
 
 watch(activeTab, () => {
   mainRef.value?.scrollTo({ top: 0 });
@@ -335,6 +337,7 @@ onMounted(() => {
   window.addEventListener("sg-auth-expired", handleAuthExpired);
   window.addEventListener("beforeunload", handleBeforeUnload);
   document.addEventListener("keydown", handleDocumentKeydown);
+  disposeTableScrollMask = initTableScrollMask();
   checkAuth();
 });
 
@@ -342,6 +345,8 @@ onBeforeUnmount(() => {
   window.removeEventListener("sg-auth-expired", handleAuthExpired);
   window.removeEventListener("beforeunload", handleBeforeUnload);
   document.removeEventListener("keydown", handleDocumentKeydown);
+  disposeTableScrollMask?.();
+  disposeTableScrollMask = null;
   for (const timer of toastTimers.values()) clearTimeout(timer);
   toastTimers.clear();
 });
