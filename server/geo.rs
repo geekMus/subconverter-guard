@@ -41,6 +41,14 @@ impl IpGeoResolver {
         }
     }
 
+    /// Drop both the in-memory failure cache and the persisted IP geo cache.
+    pub fn clear_cache(&self) -> rusqlite::Result<usize> {
+        if let Ok(mut failed) = self.failed.lock() {
+            failed.clear();
+        }
+        self.db.clear_ip_geo_cache()
+    }
+
     pub async fn resolve_many(&self, raw_ips: &[String]) -> Vec<IpGeoInfo> {
         let mut results = Vec::new();
         let mut missing: Vec<(String, String)> = Vec::new();

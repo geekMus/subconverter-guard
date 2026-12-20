@@ -291,6 +291,8 @@ Vite 开发代理约定：`/api` 与 `/metrics` 代理到管理端口 `127.0.0.1
 | `GET/DELETE` | `/api/admin/logs` | 日志分页查询 / 按 `olderThanDays` 清理或清空全部 |
 | `GET` | `/api/admin/logs/export?format=csv|json` | 导出日志（最多 5000 条） |
 | `GET` | `/api/admin/logs/storage` | 日志存储统计（总数、最早/最新时间、保留天数、最大条数、清理间隔、待清理数、数据库大小） |
+| `GET` | `/api/admin/storage` | 存储占用总览（主库/WAL/SHM 磁盘占用、数据库逻辑大小与空闲页、各数据表条数与页占用、日志保留策略、内存响应缓存条数） |
+| `POST` | `/api/admin/storage/cleanup` | 分类清理日志与缓存（body `{"targets":[...]}`，支持 `requestLogs` / `auditLogs` / `ipGeoCache` / `responseCache`；清理后执行 `VACUUM` 并截断 WAL，不删除后端、黑名单和设置） |
 | `GET` | `/api/admin/logs/{id}` | 日志详情 |
 | `GET/POST` | `/api/admin/blacklist` | 列表 / 新增规则 |
 | `PATCH/DELETE` | `/api/admin/blacklist/{id}` | 修改 / 删除规则 |
@@ -373,6 +375,8 @@ curl -H "Authorization: Bearer $ADMIN_PASSWORD" http://127.0.0.1:27101/metrics
 
 日志保存策略：`request_logs` 同时受「最长保留天数」（`LOG_RETENTION_DAYS`，默认 30 天）与「最大保留条数」（`LOG_MAX_ROWS`，默认 200,000 条）约束；后台清理任务启动时立即执行一次，之后按 `CLEANUP_INTERVAL_SEC`（默认 3600 秒）运行，先删除超过保留天数的日志，再删除超出条数上限的最旧日志。当前日志总数、最早/最新时间、待清理数量、数据库占用可通过日志页 / 设置页、`GET /api/admin/logs/storage` 以及 Prometheus `subgate_logs_*` 指标查看。
 
+存储占用与清理：后台「系统 → 存储与数据」或 `GET /api/admin/storage` 提供完整的存储占用总览，包括 SQLite 主库 / WAL / SHM 磁盘占用、数据库逻辑大小、空闲可回收页、各数据表条数与页占用（请求日志、操作记录、IP 归属地缓存、黑名单、后端节点、设置、记住登录令牌）以及内存响应缓存条数。`POST /api/admin/storage/cleanup` 可按类别清理 `requestLogs`、`auditLogs`、`ipGeoCache` 与 `responseCache`，清理后执行 `VACUUM` 并截断 WAL 以释放磁盘空间；后端节点、黑名单规则和系统设置不会被删除。清空 `auditLogs` 时，本次清理操作本身仍会写入一条新的操作记录。通过 `DELETE /api/admin/logs` 清空日志后同样会执行 `VACUUM` 并记录操作审计。
+
 SQLite 表：
 
 - `request_logs`：请求日志；自动迁移新增 `backend_id`、`backend_name`、`attempt_count`、`failover`、`attempts_json`、`cache_status`、`response_kind` 列及后端索引。
@@ -380,6 +384,8 @@ SQLite 表：
 - `blacklist`：黑名单规则。
 - `settings`：防护设置 key-value 与 `routing` 路由策略 JSON。
 - `admin_audit`：管理员操作记录。
+- `ip_geo`：IP 归属地缓存（有效期 30 天，清理 `ipGeoCache` 会清空该表与内存失败缓存）。
+- `admin_remember_tokens`：记住登录令牌哈希与过期时间（受保护，不在存储清理范围内）。
 
 兼容性：
 

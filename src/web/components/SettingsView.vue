@@ -396,12 +396,13 @@ onMounted(() => {
               <span>当前日志 <strong class="mono text-ink">{{ logStorage.totalLogs.toLocaleString() }}</strong> 条</span>
               <span>最早 <span class="mono text-ink-2">{{ logStorage.oldestTs ? formatTime(logStorage.oldestTs) : "—" }}</span></span>
               <span>最新 <span class="mono text-ink-2">{{ logStorage.newestTs ? formatTime(logStorage.newestTs) : "—" }}</span></span>
-              <span>占用空间 <span class="mono text-ink-2">{{ formatBytes(logStorage.databaseBytes) }}</span></span>
+              <span>数据库占用 <span class="mono text-ink-2">{{ formatBytes(logStorage.databaseBytes) }}</span></span>
               <span>每 {{ formatInterval(logStorage.cleanupIntervalSec) }} 自动清理</span>
               <span v-if="logStorage.expiredLogs + logStorage.overLimitLogs > 0" class="font-medium text-warn">
                 待清理 {{ (logStorage.expiredLogs + logStorage.overLimitLogs).toLocaleString() }} 条
               </span>
             </div>
+            <p class="st-hint">完整的数据库与缓存占用、分类清理入口位于「系统 → 存储与数据」。</p>
           </div>
         </section>
       </form>

@@ -45,7 +45,11 @@
   - 仅在后端返回可识别的订阅配置时确认订阅身份，随后自动解码并按 `|` 拆分请求中的订阅地址、提取来源域名、订阅 ID / Token（兼容 `/getprofile?name=`）与流量信息（上传、下载、总量、到期时间），无需配置参数名或正则
   - 非订阅响应、被拦截或失败的请求不写入订阅地址、域名、订阅 ID 与流量信息（原始查询参数保留在日志中用于排错），订阅统计与概览排行只统计已确认的订阅响应
   - 支持实时更新、多条件搜索、详情查看以及 CSV/JSON 导出
-  - 日志自动清理：按保留天数（`LOG_RETENTION_DAYS`，默认 30 天）与最大条数（`LOG_MAX_ROWS`，默认 200,000 条）清理，日志页与设置页会显示当前日志总数、最早/最新时间、保留上限和占用空间
+  - 日志自动清理：按保留天数（`LOG_RETENTION_DAYS`，默认 30 天）与最大条数（`LOG_MAX_ROWS`，默认 200,000 条）清理，日志页与设置页会显示当前日志总数、最早/最新时间、保留上限和数据库占用；完整的数据库/缓存占用与清理入口位于「系统 → 存储与数据」
+- **存储与数据清理**
+  - 后台「系统 → 存储与数据」展示 SQLite 主库 / WAL / SHM 磁盘占用、数据库逻辑大小、空闲可回收页、各数据表条数与页占用（请求日志、操作记录、IP 归属地缓存、黑名单、后端节点、设置、记住登录令牌）以及内存响应缓存条数
+  - 支持按类别清空请求日志、操作记录、IP 归属地缓存与内存响应缓存，或一键清理全部日志与缓存；清理后执行 `VACUUM` 并截断 WAL 回收磁盘空间，不会删除后端节点、黑名单规则和系统设置；清空操作记录时本次清理操作本身仍会保留一条安全审计记录
+  - 管理接口：`GET /api/admin/storage`、`POST /api/admin/storage/cleanup`（`targets` 支持 `requestLogs` / `auditLogs` / `ipGeoCache` / `responseCache`）
 - **黑名单与防护**
   - 支持 6 类规则：**IP、IP 网段、域名（含子域名）、订阅地址、订阅 ID、客户端标识（User-Agent）**
   - 支持永久或临时拉黑（到期自动解除），修改后立即生效
@@ -189,7 +193,7 @@ cp .env.example .env
 - **监控**：`GET http://127.0.0.1:27101/metrics` 输出 Prometheus 指标（请求数、拦截数、切换次数、缓存复用、各后端的在线 / 自动暂停 / 请求 / 失败 / 延迟状态），仅管理端口提供且需要登录（会话 Cookie 或请求头 `Authorization: Bearer <当前管理员密码>`）。
 - **管理 API**：全部 `/api/admin/*` 仅在管理端口提供；除 `/api/admin/me`、`/api/admin/login`、`/api/admin/logout` 外均需登录（会话 Cookie 或 Bearer 当前管理员密码）；「系统」页可修改管理密码并持久化。
 - **修改/重置管理密码**：已登录时可进入后台「系统 → 管理密码」修改（需校验当前密码，保存后其他会话失效）；忘记密码时可在服务端或容器内执行 `subgate set-admin-password '新密码'`（或省略参数从标准输入读取），命令会更新数据库中的加盐哈希并撤销持久登录令牌，执行后重启服务或容器生效。
-- **数据安全与配置迁移**：`SUBGATE_SECRET_KEY` 用于加密后端 Token；后台「系统」页支持导出或导入包含后端节点、分配与缓存设置、防护设置和黑名单规则的配置；数据库文件位于挂载的 `data/` 目录，可直接按需复制备份。
+- **数据安全与配置迁移**：`SUBGATE_SECRET_KEY` 用于加密后端 Token；后台「系统」页支持导出或导入包含后端节点、分配与缓存设置、防护设置和黑名单规则的配置；数据库文件位于挂载的 `data/` 目录，可直接按需复制备份；可在「系统 → 存储与数据」查看数据库/缓存占用并按类别清理日志等运行数据。
 - **转换测试**：后台「转换测试」页已替换为内嵌外部转换测试页面（默认 `https://sub.geekmus.com/`）。iframe 地址在运行时从仓库根目录 `convert-test.json` 获取：优先 `https://cdn.jsdelivr.net/gh/geekMus/subgate@main/convert-test.json`，失败时回退 `https://raw.githubusercontent.com/geekMus/subgate/main/convert-test.json`，均失败或格式无效时使用内置默认地址；其他实例也可直接读取该 JSON。已获取过的地址缓存在浏览器 `localStorage`（`sg_convert_test_url`），再次进入先显示缓存地址并后台刷新清单；最新地址有变化时弹出带“切换”按钮的 toast：点击后立即切换，不点击则本次保持旧地址但缓存已更新，下次进入直接显示新地址。管理端 CSP 已允许 `sub.geekmus.com` / jsDelivr 的 iframe 与清单拉取；原 `POST /api/admin/convert-test` API 仍保留。
 - **版本号规则**：参考 Simple Theme，仅使用日期版本：发布为 `YYYY.MM.DD`（同一天再次发布自动递增 `.1`、`.2`…），开发构建为 `YYYY.MM.DD+dev`。镜像发布工作流按 `Asia/Shanghai` 当天日期自动计算版本，并通过构建参数 `APP_VERSION`、`APP_COMMIT`、`APP_BRANCH` 注入镜像；本地构建按 `APP_VERSION` 环境变量 → 仓库根目录 `VERSION` 文件 → 与当前提交精确匹配的日期 git tag（如 `v2026.12.19`）→ 当前日期 `+dev` 解析，提交号与分支优先取 `APP_COMMIT` / `APP_BRANCH`，其次取 git，缺失时显示 `unknown`。界面侧栏、`/api/admin/me` 与公网 `/version` 使用同一版本号。
 - **对外版本标识**：公网 `/version` 由本服务直接生成，默认返回 `subgate v<版本号>`；在后台「设置 → 公开 /version 标识」填写提供者名称（如 `mus`）后返回 `subgate v<版本号> provided by mus`，保存后立即生效。环境变量 `VERSION_PROVIDER` 仅作为初始默认值，后台设置保存后优先使用数据库中的值。
