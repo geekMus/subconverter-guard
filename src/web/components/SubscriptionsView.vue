@@ -51,6 +51,20 @@ let detailSeq = 0;
 let snapshotSeq = 0;
 const loading = ref(false);
 const query = ref("");
+const statusFilter = ref("all");
+const sortBy = ref("recent");
+const STATUS_OPTIONS = [
+  { value: "all", label: "全部状态" },
+  { value: "expiring", label: "7 天内到期" },
+  { value: "expired", label: "已过期" },
+  { value: "lowTraffic", label: "流量紧张" },
+];
+const SORT_OPTIONS = [
+  { value: "recent", label: "最近出现" },
+  { value: "expire", label: "到期由近到远" },
+  { value: "traffic", label: "流量使用最高" },
+  { value: "requests", label: "请求次数最多" },
+];
 const SUBSCRIPTION_LIMIT = 500;
 const DAY_MS = 86_400_000;
 const hours = ref(24 * 30);
@@ -73,15 +87,57 @@ const hoursLabel = computed(() => {
   return `近 ${hours.value} 小时`;
 });
 
+function trafficRatio(item: SubscriptionInsight): number {
+  if (item.total == null || item.total <= 0) return -1;
+  const used = (item.upload ?? 0) + (item.download ?? 0);
+  return used / item.total;
+}
+
 const filtered = computed(() => {
   const q = query.value.trim().toLowerCase();
-  if (!q) return items.value;
-  return items.value.filter(
-    (item) =>
-      item.subId.toLowerCase().includes(q) ||
-      item.domains.some((d) => d.toLowerCase().includes(q)) ||
-      item.subUrls.some((u) => u.toLowerCase().includes(q)),
-  );
+  const now = Date.now();
+  const result = items.value.filter((item) => {
+    if (
+      q &&
+      !item.subId.toLowerCase().includes(q) &&
+      !item.domains.some((d) => d.toLowerCase().includes(q)) &&
+      !item.subUrls.some((u) => u.toLowerCase().includes(q))
+    ) {
+      return false;
+    }
+    if (statusFilter.value === "expiring") {
+      if (item.expire == null || item.expire <= 0) return false;
+      const left = item.expire * 1000 - now;
+      return left > 0 && left <= 7 * DAY_MS;
+    }
+    if (statusFilter.value === "expired") {
+      return item.expire != null && item.expire > 0 && item.expire * 1000 <= now;
+    }
+    if (statusFilter.value === "lowTraffic") {
+      return trafficRatio(item) >= 0.8;
+    }
+    return true;
+  });
+  const sorted = [...result];
+  if (sortBy.value === "expire") {
+    const expireKey = (item: SubscriptionInsight) =>
+      item.expire != null && item.expire > 0 ? item.expire : Number.MAX_SAFE_INTEGER;
+    sorted.sort((a, b) => expireKey(a) - expireKey(b) || b.lastSeen - a.lastSeen);
+  } else if (sortBy.value === "traffic") {
+    sorted.sort((a, b) => {
+      const ar = trafficRatio(a);
+      const br = trafficRatio(b);
+      if (ar < 0 && br < 0) return b.requests - a.requests || b.lastSeen - a.lastSeen;
+      if (ar < 0) return 1;
+      if (br < 0) return -1;
+      return br - ar || b.requests - a.requests;
+    });
+  } else if (sortBy.value === "requests") {
+    sorted.sort((a, b) => b.requests - a.requests || b.lastSeen - a.lastSeen);
+  } else {
+    sorted.sort((a, b) => b.lastSeen - a.lastSeen);
+  }
+  return sorted;
 });
 
 const summary = computed(() => {
@@ -120,12 +176,13 @@ function expiryMeta(expire: number | null): { label: string; className: string }
   return { label: new Date(expire * 1000).toLocaleDateString("zh-CN"), className: "st-pill--ok" };
 }
 
-const emptyTitle = computed(() => (query.value.trim() ? "没有匹配的订阅" : "暂无订阅数据"));
-const emptyDesc = computed(() =>
-  query.value.trim()
-    ? "换个订阅 ID、订阅地址或域名关键词试试"
-    : "只有后端确认是订阅配置的请求才会出现在这里",
-);
+const hasActiveFilter = computed(() => Boolean(query.value.trim()) || statusFilter.value !== "all");
+const emptyTitle = computed(() => (hasActiveFilter.value ? "没有匹配的订阅" : "暂无订阅数据"));
+const emptyDesc = computed(() => {
+  if (query.value.trim()) return "换个订阅 ID、订阅地址或域名关键词试试";
+  if (statusFilter.value !== "all") return "当前状态筛选无结果，切换到全部状态或调整时间范围试试";
+  return "只有后端确认是订阅配置的请求才会出现在这里";
+});
 
 function trafficInfo(item: SubscriptionInsight) {
   const has = item.total != null && item.total > 0;
@@ -533,6 +590,14 @@ onMounted(() => {
             />
           </div>
         </label>
+        <div class="st-filter-field w-[136px] shrink-0">
+          <span class="st-filter-label">状态</span>
+          <UiSelect v-model="statusFilter" :options="STATUS_OPTIONS" aria-label="订阅状态筛选" />
+        </div>
+        <div class="st-filter-field w-[164px] shrink-0">
+          <span class="st-filter-label">排序</span>
+          <UiSelect v-model="sortBy" :options="SORT_OPTIONS" aria-label="订阅排序" />
+        </div>
         <div class="st-filter-field w-[142px] shrink-0">
           <span class="st-filter-label">时间范围</span>
           <UiSelect v-model="hoursValue" :options="HOURS_OPTIONS" aria-label="时间范围" />
