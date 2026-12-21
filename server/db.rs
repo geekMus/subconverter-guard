@@ -184,6 +184,8 @@ fn settings_pairs(settings: &RuntimeSettings) -> Vec<(&'static str, String)> {
         ("trustProxy", serde_json::to_string(&settings.trust_proxy).unwrap()),
         ("trustedProxies", serde_json::to_string(&settings.trusted_proxies).unwrap()),
         ("versionProvider", serde_json::to_string(&settings.version_provider).unwrap()),
+        ("brandName", serde_json::to_string(&settings.brand_name).unwrap()),
+        ("brandIcon", serde_json::to_string(&settings.brand_icon).unwrap()),
         ("geoMode", serde_json::to_string(&settings.geo_mode).unwrap()),
         (
             "geoLocalDbPath",
@@ -1544,6 +1546,8 @@ impl GuardDatabase {
             trust_proxy: parse_field(&map, "trustProxy", defaults.trust_proxy),
             trusted_proxies: parse_field(&map, "trustedProxies", defaults.trusted_proxies.clone()),
             version_provider: parse_field(&map, "versionProvider", defaults.version_provider.clone()),
+            brand_name: parse_field(&map, "brandName", defaults.brand_name.clone()),
+            brand_icon: parse_field(&map, "brandIcon", defaults.brand_icon.clone()),
             geo_mode: parse_field(&map, "geoMode", defaults.geo_mode.clone()),
             geo_local_db_path: parse_field(
                 &map,
@@ -2594,12 +2598,16 @@ mod tests {
         let db = GuardDatabase::open(":memory:").unwrap();
         let mut settings = RuntimeSettings::default();
         settings.version_provider = "my-provider".into();
+        settings.brand_name = "我的面板".into();
+        settings.brand_icon = "data:image/png;base64,AAAA".into();
         settings.rate_limit_max = 42;
         settings.trust_proxy = true;
         settings.trusted_proxies = "127.0.0.1,10.0.0.0/8".into();
         db.save_settings(&settings).unwrap();
         let loaded = db.load_settings(&RuntimeSettings::default());
         assert_eq!(loaded.version_provider, "my-provider");
+        assert_eq!(loaded.brand_name, "我的面板");
+        assert_eq!(loaded.brand_icon, "data:image/png;base64,AAAA");
         assert_eq!(loaded.rate_limit_max, 42);
         assert!(loaded.trust_proxy);
         assert_eq!(loaded.trusted_proxies, "127.0.0.1,10.0.0.0/8");

@@ -794,18 +794,95 @@ fn body_response(
         .unwrap()
 }
 
-fn render_public_page(robots: &str, title: &str, body: &str) -> String {
-    PUBLIC_PAGE_TEMPLATE
+fn escape_html_text(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    for ch in raw.chars() {
+        match ch {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' => out.push_str("&quot;"),
+            '\'' => out.push_str("&#39;"),
+            _ => out.push(ch),
+        }
+    }
+    out
+}
+
+fn replace_html_attr(html: &str, marker: &str, value: &str) -> String {
+    let Some(start) = html.find(marker) else {
+        return html.to_string();
+    };
+    let value_start = start + marker.len();
+    let Some(rel_end) = html[value_start..].find('"') else {
+        return html.to_string();
+    };
+    let end = value_start + rel_end;
+    format!("{}{}{}", &html[..value_start], value, &html[end..])
+}
+
+fn apply_public_brand(html: &str, brand_name: &str, brand_icon: &str) -> String {
+    let name = brand_name.trim();
+    let name = if name.is_empty() { "Subgate" } else { name };
+    let escaped = escape_html_text(name);
+    let mut out = html
+        .replace(
+            "aria-label=\"Subgate 首页\"",
+            &format!("aria-label=\"{} 首页\"", escaped),
+        )
+        .replace(
+            "<span class=\"brand\">Subgate</span>",
+            &format!("<span class=\"brand\">{}</span>", escaped),
+        );
+    let icon = brand_icon.trim();
+    if !icon.is_empty() {
+        out = replace_html_attr(&out, "<link rel=\"icon\" href=\"", icon);
+        out = replace_html_attr(
+            &out,
+            "<span class=\"mark\" aria-hidden=\"true\"><img src=\"",
+            icon,
+        );
+    }
+    out
+}
+
+fn render_public_page(
+    robots: &str,
+    title: &str,
+    body: &str,
+    brand_name: &str,
+    brand_icon: &str,
+) -> String {
+    let html = PUBLIC_PAGE_TEMPLATE
         .replace("__ROBOTS__", robots)
         .replace("__PAGE_TITLE__", title)
-        .replace("__PAGE_BODY__", body)
+        .replace("__PAGE_BODY__", body);
+    apply_public_brand(&html, brand_name, brand_icon)
 }
 
+fn render_public_info_page_with_brand(brand_name: &str, brand_icon: &str) -> String {
+    let name = brand_name.trim();
+    let name = if name.is_empty() { "Subgate" } else { name };
+    let title = format!("{} · 订阅转换防护", escape_html_text(name));
+    render_public_page(
+        "index,follow",
+        &title,
+        PUBLIC_HOME_BODY,
+        brand_name,
+        brand_icon,
+    )
+}
+
+#[cfg(test)]
 fn render_public_info_page() -> String {
-    render_public_page("index,follow", "Subgate · 订阅转换防护", PUBLIC_HOME_BODY)
+    render_public_info_page_with_brand("Subgate", "")
 }
 
-fn render_public_error_page(status: StatusCode) -> String {
+fn render_public_error_page_with_brand(
+    status: StatusCode,
+    brand_name: &str,
+    brand_icon: &str,
+) -> String {
     let (heading, _) = match status {
         StatusCode::FORBIDDEN => ("禁止访问", "Forbidden"),
         StatusCode::NOT_FOUND => ("页面不存在", "Not Found"),
@@ -816,8 +893,15 @@ fn render_public_error_page(status: StatusCode) -> String {
     let body = format!(
         r##"<main class="stage"><section class="error-panel anim"><div class="err-code">{code}</div><h1>{heading}</h1><a class="back-btn" href="/">返回首页</a></section></main>"##
     );
-    let title = format!("{code} · Subgate");
-    render_public_page("noindex,nofollow", &title, &body)
+    let name = brand_name.trim();
+    let name = if name.is_empty() { "Subgate" } else { name };
+    let title = format!("{code} · {}", escape_html_text(name));
+    render_public_page("noindex,nofollow", &title, &body, brand_name, brand_icon)
+}
+
+#[cfg(test)]
+fn render_public_error_page(status: StatusCode) -> String {
+    render_public_error_page_with_brand(status, "Subgate", "")
 }
 
 fn wants_html(req: &Request<Body>) -> bool {
@@ -831,10 +915,15 @@ fn wants_html(req: &Request<Body>) -> bool {
         .unwrap_or(false)
 }
 
-fn public_error_response(req: &Request<Body>, status: StatusCode) -> Response {
+fn public_error_response(req: &Request<Body>, status: StatusCode, state: &AppState) -> Response {
     let head_only = req.method() == Method::HEAD;
     if wants_html(req) {
-        let body = render_public_error_page(status);
+        let settings = state.get_settings();
+        let body = render_public_error_page_with_brand(
+            status,
+            &settings.brand_name,
+            &settings.brand_icon,
+        );
         return body_response(
             status,
             "text/html; charset=utf-8",
@@ -933,17 +1022,18 @@ async fn public_fallback_handler(
     let query_raw = req.uri().query().unwrap_or("").trim().to_string();
 
     if is_blocked_public_admin_path(&path) {
-        return public_error_response(&req, StatusCode::FORBIDDEN);
+        return public_error_response(&req, StatusCode::FORBIDDEN, &state);
     }
 
     if path == "/" {
         if req.method() != Method::GET && req.method() != Method::HEAD {
-            return public_error_response(&req, StatusCode::NOT_FOUND);
+            return public_error_response(&req, StatusCode::NOT_FOUND, &state);
         }
+        let settings = state.get_settings();
         return body_response(
             StatusCode::OK,
             "text/html; charset=utf-8",
-            render_public_info_page(),
+            render_public_info_page_with_brand(&settings.brand_name, &settings.brand_icon),
             req.method() == Method::HEAD,
             "no-cache",
         );
@@ -951,7 +1041,7 @@ async fn public_fallback_handler(
 
     if path == "/version" {
         if req.method() != Method::GET && req.method() != Method::HEAD {
-            return public_error_response(&req, StatusCode::NOT_FOUND);
+            return public_error_response(&req, StatusCode::NOT_FOUND, &state);
         }
         let settings = state.get_settings();
         let body = render_public_version(&settings.version_provider);
@@ -966,7 +1056,7 @@ async fn public_fallback_handler(
 
     if req.method() == Method::OPTIONS {
         let Some(methods) = public_allowed_methods(&path) else {
-            return public_error_response(&req, StatusCode::NOT_FOUND);
+            return public_error_response(&req, StatusCode::NOT_FOUND, &state);
         };
         let mut res = Response::builder()
             .status(StatusCode::OK)
@@ -996,7 +1086,7 @@ async fn public_fallback_handler(
             _ => false,
         };
         if !method_allowed {
-            let mut res = public_error_response(&req, StatusCode::METHOD_NOT_ALLOWED);
+            let mut res = public_error_response(&req, StatusCode::METHOD_NOT_ALLOWED, &state);
             if let Ok(value) = HeaderValue::from_str(allowed) {
                 res.headers_mut().insert(header::ALLOW, value);
             }
@@ -1024,7 +1114,7 @@ async fn public_fallback_handler(
         .await;
     }
 
-    public_error_response(&req, StatusCode::NOT_FOUND)
+    public_error_response(&req, StatusCode::NOT_FOUND, &state)
 }
 
 /// Admin listener fallback: serves the embedded web console or redirects to the Vite dev server.
@@ -1255,10 +1345,6 @@ pub fn build_admin_router(state: AppState) -> Router {
             get(admin::snapshot_diff_handler),
         )
         .route("/api/admin/ip-geo", get(admin::ip_geo_handler))
-        .route(
-            "/api/admin/convert-test",
-            post(admin::convert_test_handler),
-        )
         .route(
             "/api/admin/config/export",
             get(admin::export_config_handler),
@@ -2334,25 +2420,7 @@ mod tests {
         assert!(stale.text().await.unwrap().contains("proxies"));
         healthy_ok.store(true, AtomicOrdering::SeqCst);
 
-        // 5) Convert test console pinned to healthy backend.
-        let convert: serde_json::Value = auth(client.post(format!("{base}/api/admin/convert-test")))
-            .json(&json!({
-                "url": "https://example.com/sub?token=demo",
-                "target": "clash",
-                "backendId": healthy_id
-            }))
-            .send()
-            .await
-            .unwrap()
-            .json()
-            .await
-            .unwrap();
-        assert_eq!(convert["ok"], true);
-        assert_eq!(convert["status"], 200);
-        assert_eq!(convert["backendName"], "healthy");
-        assert!(convert["preview"].as_str().unwrap().contains("proxies"));
-
-        // 6) Subscriptions insight, audit, metrics, export/import.
+        // 5) Subscriptions insight, audit, metrics, export/import.
         let subs: serde_json::Value =
             auth(client.get(format!("{base}/api/admin/subscriptions?hours=24")))
                 .send()
@@ -2665,7 +2733,6 @@ mod tests {
         // unauthenticated callers get 401 rather than 422 validation errors.
         for (method, path) in [
             (reqwest::Method::PUT, "/api/admin/password"),
-            (reqwest::Method::POST, "/api/admin/convert-test"),
             (reqwest::Method::POST, "/api/admin/config/import"),
             (reqwest::Method::POST, "/api/admin/backends"),
         ] {
@@ -4994,6 +5061,70 @@ mod tests {
             .unwrap();
         crate::admin::reload_pool_from_db(state).unwrap();
         record.id
+    }
+
+    #[tokio::test]
+    async fn brand_settings_persist_and_expose_in_auth_state() {
+        let (state, public_base, admin_base, client) = test_admin_state().await;
+        let auth = |req: reqwest::RequestBuilder| req.bearer_auth("test-admin-secret");
+        let icon = "data:image/png;base64,AAAA";
+        let mut settings: serde_json::Value = auth(
+            client.get(format!("{admin_base}/api/admin/settings")),
+        )
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+        settings["brandName"] = json!("  My Panel  ");
+        settings["brandIcon"] = json!(icon);
+        let saved: serde_json::Value = auth(
+            client.put(format!("{admin_base}/api/admin/settings")),
+        )
+        .json(&settings)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+        assert_eq!(saved["brandName"], "My Panel");
+        assert_eq!(saved["brandIcon"], icon);
+
+        let me: serde_json::Value = client
+            .get(format!("{admin_base}/api/admin/me"))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(me["authenticated"], false);
+        assert_eq!(me["brandName"], "My Panel");
+        assert_eq!(me["brandIcon"], icon);
+
+        let public_home = client
+            .get(format!("{public_base}/"))
+            .send()
+            .await
+            .unwrap()
+            .text()
+            .await
+            .unwrap();
+        assert!(public_home.contains("<title>My Panel · 订阅转换防护</title>"));
+        assert!(public_home.contains("<span class=\"brand\">My Panel</span>"));
+        assert!(public_home.contains(icon));
+
+        let mut bad = saved;
+        bad["brandIcon"] = json!("https://example.com/icon.png");
+        let rejected = auth(client.put(format!("{admin_base}/api/admin/settings")))
+            .json(&bad)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(rejected.status(), StatusCode::BAD_REQUEST);
+        assert_eq!(state.get_settings().brand_name, "My Panel");
     }
 
     #[tokio::test]

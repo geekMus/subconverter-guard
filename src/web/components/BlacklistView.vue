@@ -60,7 +60,7 @@ const FILTER_TABS: Array<{ key: string; label: string }> = [
   { key: "domain", label: "域名" },
   { key: "url", label: "订阅地址" },
   { key: "sub_id", label: "订阅 ID" },
-  { key: "ua", label: "客户端标识（UA）" },
+  { key: "ua", label: "客户端 UA" },
 ];
 
 const counts = computed<Record<string, number>>(() => {
@@ -250,8 +250,8 @@ onMounted(() => {
             :title="emptyTitle"
             :description="
               filterType === 'all'
-                ? '可在日志、概览或订阅页快速拉黑，也可点击右上角添加规则'
-                : '切换到其他分类，或点击右上角添加规则'
+                ? '可在日志、概览或订阅页快速拉黑，或点击「添加规则」。'
+                : '切换到其他分类，或点击「添加规则」。'
             "
           />
         </template>

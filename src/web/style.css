@@ -320,7 +320,7 @@
   .st-sidebar-brand {
     display: flex;
     flex: 1 1 auto;
-    flex-direction: column;
+    align-items: center;
     gap: 2px;
     min-width: 0;
     line-height: 1.15;
@@ -402,6 +402,26 @@
     min-height: 0;
     padding: 10px 8px 14px;
     overflow-y: auto;
+  }
+  .st-sidebar-foot {
+    display: flex;
+    flex: none;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 12px 14px;
+    border-top: 1px solid var(--st-line);
+  }
+  .st-sidebar-foot-label {
+    color: var(--st-ink-3);
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+  }
+  .st-sidebar-foot .st-version-pill {
+    align-self: center;
+    flex: 0 1 auto;
+    min-width: 0;
   }
   .st-nav-caption {
     padding: 14px 8px 4px;
@@ -1730,6 +1750,9 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
+  .st-save-hint-compact {
+    display: none;
+  }
   .st-save-actions {
     display: flex;
     flex: none;
@@ -2356,70 +2379,6 @@
     border-left-color: var(--st-brand);
   }
 
-  /* 转换测试 */
-  .st-convert-embed-card {
-    position: relative;
-    display: flex;
-    flex: 1 1 auto;
-    min-height: 360px;
-    overflow: hidden;
-  }
-  .st-convert-loading {
-    position: absolute;
-    inset: 0;
-    z-index: 2;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    gap: 8px;
-    padding: 16px;
-    background: var(--st-bg);
-    text-align: center;
-  }
-  .st-convert-loading-title {
-    margin: 0;
-    color: var(--st-ink-2);
-    font-size: 12px;
-  }
-  .st-convert-loading-hint {
-    max-width: 38ch;
-    margin: 0;
-    color: var(--st-ink-3);
-    font-size: 11px;
-    line-height: 1.5;
-  }
-  .st-convert-open {
-    position: absolute;
-    top: 10px;
-    right: 10px;
-    z-index: 3;
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    padding: 4px 8px;
-    border: 1px solid var(--st-line);
-    border-radius: 8px;
-    background: color-mix(in srgb, var(--st-bg) 88%, transparent);
-    color: var(--st-ink-2);
-    font-size: 11px;
-    text-decoration: none;
-    backdrop-filter: blur(8px);
-  }
-  .st-convert-open:hover {
-    border-color: color-mix(in srgb, var(--st-brand) 40%, var(--st-line));
-    color: var(--st-ink);
-  }
-  .st-convert-frame {
-    display: block;
-    flex: 1 1 auto;
-    width: 100%;
-    height: 100%;
-    min-height: 360px;
-    border: 0;
-    background: var(--st-bg);
-  }
-
   .st-seg-scroll {
     scrollbar-width: none;
     -ms-overflow-style: none;
@@ -2539,8 +2498,8 @@
     padding: 0 14px;
   }
   .st-sidebar-brand {
-    flex-direction: column;
-    align-items: flex-start;
+    flex-direction: row;
+    align-items: center;
     gap: 5px;
     line-height: 1.1;
   }
@@ -2659,12 +2618,11 @@
     min-height: 0;
   }
   .st-page--fill:not(.st-overview) {
-    /* 转换测试等嵌入页铺满剩余高度 */
     flex: 1 0 auto;
     max-height: none;
     overflow: hidden;
   }
-  .st-page--fill:not(.st-overview) > :not(.st-table-card):not(.st-convert-embed-card) {
+  .st-page--fill:not(.st-overview) > :not(.st-table-card) {
     flex: none;
   }
   /* 列表页高度由表格行数决定：默认最多 10 行，超过滚动，不足 5 行保底；整页超出视口时由 .st-main 滚动 */
@@ -3010,12 +2968,6 @@
     flex-direction: column;
     gap: 14px;
   }
-  .st-convert-form {
-    display: flex;
-    flex-direction: column;
-    gap: 14px;
-    padding: 14px 16px 16px;
-  }
   .st-install-auto-update {
     display: flex;
     flex-wrap: wrap;
@@ -3037,6 +2989,15 @@
     flex-wrap: wrap;
     align-items: flex-start;
     gap: 12px;
+  }
+  .st-docker-gate-title-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+  }
+  .st-docker-gate-refresh {
+    margin-left: auto;
   }
   .st-docker-gate-icon {
     display: inline-flex;
@@ -3109,9 +3070,6 @@
     color: var(--st-zone-color);
     opacity: 0.55;
     transform: rotate(90deg);
-  }
-  .st-docker-gate-alert {
-    min-width: 0;
   }
   @media (min-width: 1280px) {
     .st-docker-gate-steps {
@@ -3259,71 +3217,17 @@
     color: var(--st-zone-muted);
   }
 
-  /* 转换测试 */
-  .st-convert-actions {
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: flex-end;
-    gap: 8px;
-  }
-  .st-convert-result-body {
-    display: flex;
-    flex-direction: column;
-    gap: 14px;
-    padding: 14px 16px 16px;
-  }
-  .st-convert-stats {
-    display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: 8px;
-    margin: 0;
-  }
-  .st-convert-stats > div {
-    min-width: 0;
-    padding: 9px 10px;
-    border: 1px solid var(--st-zone-line);
-    border-radius: 8px;
-    background: color-mix(in srgb, var(--st-zone-soft) 24%, var(--st-bg));
-  }
-  .st-convert-stats dt {
-    color: var(--st-zone-muted);
-    font-size: 10.5px;
-    font-weight: 600;
-    line-height: 1.35;
-  }
-  .st-convert-stats dd {
-    margin: 3px 0 0;
-    overflow: hidden;
-    color: var(--st-zone-ink);
-    font-size: 12.5px;
-    font-weight: 600;
-    line-height: 1.35;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .st-convert-subtitle {
-    margin: 0 0 7px;
-    color: var(--st-zone-ink);
-    font-size: 11.5px;
-    font-weight: 600;
-    line-height: 1.4;
-  }
-
   @media (max-width: 639px) {
-    .st-docker-gate-head {
-      display: grid;
-      grid-template-columns: auto minmax(0, 1fr);
-      align-items: start;
+    .st-docker-gate-title-row .st-section-title {
+      flex: 1 1 100%;
     }
-    .st-docker-gate-head > button {
-      grid-column: 1 / -1;
-      justify-self: end;
+    .st-docker-gate-refresh {
+      margin-left: 0;
+      height: 32px;
+      padding: 0 10px;
     }
     .st-docker-gate-arrow {
       display: none;
-    }
-    .st-convert-stats {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
     }
   }
 

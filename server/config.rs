@@ -136,6 +136,8 @@ impl ServerConfig {
                 trust_proxy: false,
                 trusted_proxies: DEFAULT_TRUSTED_PROXIES.to_string(),
                 version_provider: env_var("VERSION_PROVIDER").unwrap_or_default(),
+                brand_name: "Subgate".into(),
+                brand_icon: String::new(),
                 geo_mode: match env_var("GEO_MODE")
                     .unwrap_or_default()
                     .to_lowercase()

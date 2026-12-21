@@ -395,6 +395,10 @@ pub struct RuntimeSettings {
     pub trust_proxy: bool,
     pub trusted_proxies: String,
     pub version_provider: String,
+    /// 站点品牌名称（显示在侧栏、登录页、浏览器标题）
+    pub brand_name: String,
+    /// 站点品牌图标（空字符串表示使用内置默认图标，否则为图片 data URL）
+    pub brand_icon: String,
     /// 归属地查询模式：online（在线接口）/ local（仅本地 MMDB）/ auto（本地优先，在线回退）/ off（仅显示已缓存数据）
     pub geo_mode: String,
     /// 本地 MaxMind MMDB 文件路径（GeoIP2 / GeoLite2 City 等）
@@ -426,6 +430,8 @@ impl Default for RuntimeSettings {
             trust_proxy: false,
             trusted_proxies: DEFAULT_TRUSTED_PROXIES.to_string(),
             version_provider: String::new(),
+            brand_name: "Subgate".into(),
+            brand_icon: String::new(),
             geo_mode: "online".into(),
             geo_local_db_path: String::new(),
             snapshot_enabled: true,
@@ -464,6 +470,8 @@ pub struct AuthState {
     pub auth_required: bool,
     pub expires_at: Option<i64>,
     pub version: String,
+    pub brand_name: String,
+    pub brand_icon: String,
 }
 
 // ---------------------------------------------------------------------------
@@ -701,29 +709,6 @@ pub struct SubscriptionInsight {
     pub total: Option<u64>,
     pub expire: Option<u64>,
     pub domains: Vec<String>,
-}
-
-#[derive(Debug, Clone, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ConvertTestBody {
-    pub url: String,
-    pub target: Option<String>,
-    pub config: Option<String>,
-    pub backend_id: Option<i64>,
-}
-
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ConvertTestResponse {
-    pub ok: bool,
-    pub status: u16,
-    pub latency_ms: u64,
-    pub backend_id: Option<i64>,
-    pub backend_name: Option<String>,
-    pub attempts: Vec<AttemptRecord>,
-    pub content_type: Option<String>,
-    pub body_bytes: usize,
-    pub preview: String,
 }
 
 #[cfg(test)]

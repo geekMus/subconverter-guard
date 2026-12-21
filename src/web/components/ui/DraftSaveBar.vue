@@ -11,6 +11,7 @@ const props = withDefaults(
     savedAt?: string;
     cleanText?: string;
     hint?: string;
+    compactHint?: string;
     saveLabel?: string;
     savingLabel?: string;
     resetLabel?: string;
@@ -21,6 +22,7 @@ const props = withDefaults(
     savedAt: "",
     cleanText: "所有更改已保存",
     hint: "修改后点击右侧按钮保存才会生效",
+    compactHint: "",
     saveLabel: "保存更改",
     savingLabel: "保存中...",
     resetLabel: "放弃更改",
@@ -69,7 +71,10 @@ onBeforeUnmount(() => window.removeEventListener("keydown", handleKeydown));
       </span>
       <div class="st-save-copy">
         <p class="st-save-title">{{ title }}</p>
-        <p class="st-save-hint">{{ subtitle }}</p>
+        <p class="st-save-hint">
+          <span class="st-save-hint-full">{{ subtitle }}</span>
+          <span class="st-save-hint-compact">{{ compactHint || subtitle }}</span>
+        </p>
       </div>
     </div>
     <div class="st-save-actions">

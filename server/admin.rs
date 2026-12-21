@@ -28,10 +28,10 @@ use crate::guard::validate_blacklist_pattern;
 use crate::ip::{parse_trusted_proxies, resolve_client_ip};
 use crate::models::{
     AuthState, BackendAction, BackendUpsert, BlacklistInput, BlacklistPatch,
-    ConvertTestBody, RequestLogRecord, RoutingSettings, RuntimeSettings, SnapshotDiffSummary,
+    RequestLogRecord, RoutingSettings, RuntimeSettings, SnapshotDiffSummary,
     StorageCleanupResult, StorageOverview, SubscriptionSnapshotDiff,
 };
-use crate::proxy::{execute_backend_action, run_convert_test};
+use crate::proxy::execute_backend_action;
 use crate::upstream::{Backend, encrypt_token, execute_backend_action_for, probe_backend};
 
 fn err_response(status: StatusCode, msg: &str) -> Response {
@@ -52,6 +52,72 @@ fn sanitize_version_provider(raw: &str) -> String {
         .map(|c| if c == '\r' || c == '\n' { ' ' } else { c })
         .collect();
     single_line.trim().chars().take(64).collect::<String>().trim().to_string()
+}
+
+pub(crate) const DEFAULT_BRAND_NAME: &str = "Subgate";
+const MAX_BRAND_NAME_CHARS: usize = 32;
+const MAX_BRAND_ICON_LEN: usize = 300_000;
+
+pub(crate) fn sanitize_brand_name(raw: &str) -> String {
+    let cleaned: String = raw.chars().filter(|c| !c.is_control()).collect();
+    let trimmed = cleaned.trim();
+    if trimmed.is_empty() {
+        return DEFAULT_BRAND_NAME.into();
+    }
+    trimmed.chars().take(MAX_BRAND_NAME_CHARS).collect::<String>().trim().to_string()
+}
+
+pub(crate) fn sanitize_brand_icon(raw: &str) -> Result<String, String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Ok(String::new());
+    }
+    if trimmed.len() > MAX_BRAND_ICON_LEN {
+        return Err("站点图标数据过大（最多约 220 KB），请压缩后再上传".into());
+    }
+    const PREFIXES: [&str; 5] = [
+        "data:image/png;base64,",
+        "data:image/jpeg;base64,",
+        "data:image/jpg;base64,",
+        "data:image/webp;base64,",
+        "data:image/svg+xml;base64,",
+    ];
+    if !PREFIXES.iter().any(|prefix| trimmed.starts_with(prefix)) {
+        return Err("站点图标格式无效，仅支持 PNG、JPG、WebP 或 SVG".into());
+    }
+    let Some((_, payload)) = trimmed.split_once(',') else {
+        return Err("站点图标内容无效".into());
+    };
+    if payload.is_empty()
+        || !payload
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'/' | b'='))
+    {
+        return Err("站点图标内容无效".into());
+    }
+    Ok(trimmed.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{sanitize_brand_icon, sanitize_brand_name};
+
+    #[test]
+    fn brand_name_and_icon_are_sanitized() {
+        assert_eq!(sanitize_brand_name(""), "Subgate");
+        assert_eq!(sanitize_brand_name("  My\nPanel  "), "MyPanel");
+        assert_eq!(sanitize_brand_name(&"a".repeat(40)).chars().count(), 32);
+        assert_eq!(sanitize_brand_icon("").unwrap(), "");
+        assert_eq!(
+            sanitize_brand_icon("data:image/png;base64,AAAA").unwrap(),
+            "data:image/png;base64,AAAA"
+        );
+        assert!(sanitize_brand_icon("http://example.com/a.png").is_err());
+        assert!(sanitize_brand_icon("data:image/png;base64,<script>").is_err());
+        assert!(
+            sanitize_brand_icon(&format!("data:image/png;base64,{}", "A".repeat(300_001))).is_err()
+        );
+    }
 }
 
 fn cookie_value(headers: &HeaderMap, name: &str) -> Option<String> {
@@ -268,11 +334,14 @@ pub async fn me(State(state): State<AppState>, headers: HeaderMap) -> Response {
         }
     }
 
+    let settings = state.get_settings();
     let mut res = Json(AuthState {
         authenticated: auth.is_some(),
         auth_required: true,
         expires_at: auth.flatten(),
         version: env!("SUBGATE_VERSION").to_string(),
+        brand_name: settings.brand_name,
+        brand_icon: settings.brand_icon,
     })
     .into_response();
     res.headers_mut()
@@ -385,6 +454,8 @@ pub async fn login(
         auth_required: true,
         expires_at: Some(expires_at),
         version: env!("SUBGATE_VERSION").to_string(),
+        brand_name: settings.brand_name.clone(),
+        brand_icon: settings.brand_icon.clone(),
     })
     .into_response();
     res.headers_mut()
@@ -1220,6 +1291,11 @@ pub async fn save_settings(
     body.sub_id_rate_limit_max = body.sub_id_rate_limit_max.clamp(1, 100_000);
     body.sub_id_rate_limit_window_sec = body.sub_id_rate_limit_window_sec.clamp(1, 3600);
     body.version_provider = sanitize_version_provider(&body.version_provider);
+    body.brand_name = sanitize_brand_name(&body.brand_name);
+    body.brand_icon = match sanitize_brand_icon(&body.brand_icon) {
+        Ok(icon) => icon,
+        Err(msg) => return err_response(StatusCode::BAD_REQUEST, &msg),
+    };
     match normalize_trusted_proxies(&body.trusted_proxies, body.trust_proxy) {
         Ok(normalized) => body.trusted_proxies = normalized,
         Err(msg) => return err_response(StatusCode::BAD_REQUEST, &msg),
@@ -2230,31 +2306,6 @@ pub async fn delete_snapshot_handler(
     }
 }
 
-pub async fn convert_test_handler(
-    State(state): State<AppState>,
-    headers: HeaderMap,
-    Json(body): Json<ConvertTestBody>,
-) -> Response {
-    if let Some(r) = require_auth(&headers, &state) {
-        return r;
-    }
-    let url = body.url.trim();
-    if url.is_empty() {
-        return err_response(StatusCode::BAD_REQUEST, "订阅地址不能为空");
-    }
-    match url::Url::parse(url) {
-        Ok(parsed) if matches!(parsed.scheme(), "http" | "https") => {}
-        _ => return err_response(StatusCode::BAD_REQUEST, "订阅地址必须是 http/https URL"),
-    }
-    if let Some(id) = body.backend_id
-        && state.pool.backend_by_id(id).is_none()
-    {
-        return err_response(StatusCode::NOT_FOUND, "后端节点不存在");
-    }
-    let result = run_convert_test(&state, body).await;
-    Json(result).into_response()
-}
-
 pub async fn export_config_handler(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -2454,6 +2505,11 @@ pub async fn import_config_handler(
                 settings.sub_id_rate_limit_window_sec =
                     settings.sub_id_rate_limit_window_sec.clamp(1, 3600);
                 settings.version_provider = sanitize_version_provider(&settings.version_provider);
+                settings.brand_name = sanitize_brand_name(&settings.brand_name);
+                settings.brand_icon = match sanitize_brand_icon(&settings.brand_icon) {
+                    Ok(icon) => icon,
+                    Err(msg) => return err_response(StatusCode::BAD_REQUEST, &msg),
+                };
                 match normalize_trusted_proxies(&settings.trusted_proxies, settings.trust_proxy) {
                     Ok(normalized) => settings.trusted_proxies = normalized,
                     Err(msg) => return err_response(StatusCode::BAD_REQUEST, &msg),

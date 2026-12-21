@@ -11,8 +11,7 @@ use crate::app::AppState;
 use crate::cache::{CachedResponse, FlightResult, FlightRole};
 use crate::db::now_ms;
 use crate::models::{
-    AttemptRecord, BackendAction, ConvertTestBody, ConvertTestResponse, NewRequestLog,
-    RequestAction, SubscriptionUserInfo,
+    AttemptRecord, BackendAction, NewRequestLog, RequestAction, SubscriptionUserInfo,
 };
 use crate::parser::{
     ParsedSubRequest, ResponseKind, classify_upstream_response, extract_node_count,
@@ -1037,66 +1036,6 @@ pub async fn handle_guarded_proxy(
     )
     .await;
     finish_dispatch_response(state, &meta, result, None, None)
-}
-
-pub async fn run_convert_test(state: &AppState, body: ConvertTestBody) -> ConvertTestResponse {
-    let url = body.url.trim().to_string();
-    let target = body
-        .target
-        .map(|t| t.trim().to_lowercase())
-        .filter(|t| !t.is_empty())
-        .unwrap_or_else(|| "clash".into());
-    let config = body
-        .config
-        .map(|c| c.trim().to_string())
-        .filter(|c| !c.is_empty());
-    let query_raw = {
-        let mut serializer = form_urlencoded::Serializer::new(String::new());
-        serializer.append_pair("target", &target);
-        serializer.append_pair("url", &url);
-        if let Some(cfg) = &config {
-            serializer.append_pair("config", cfg);
-        }
-        serializer.finish()
-    };
-    let parsed = parse_subscription_request("/sub", &query_raw);
-    let ctx = SelectionContext {
-        client_ip: "127.0.0.1".into(),
-        sub_id: parsed.sub_ids.first().cloned(),
-        sticky_url: parsed.sub_urls.join("|"),
-    };
-    let headers = HeaderMap::new();
-    let started = Instant::now();
-    let result = dispatch_upstream(
-        state,
-        &Method::GET,
-        "/sub",
-        &query_raw,
-        &headers,
-        &[],
-        "127.0.0.1",
-        &parsed,
-        body.backend_id,
-        &ctx,
-    )
-    .await;
-    let status = result.response.status;
-    let content_type = header_from_pairs(&result.response.headers, "content-type")
-        .map(|s| s.to_string());
-    let body_bytes = result.response.body.len();
-    let preview_bytes = &result.response.body[..result.response.body.len().min(2000)];
-    let preview = String::from_utf8_lossy(preview_bytes).to_string();
-    ConvertTestResponse {
-        ok: result.from_upstream && status < 400,
-        status,
-        latency_ms: started.elapsed().as_millis() as u64,
-        backend_id: result.backend_id,
-        backend_name: result.backend_name,
-        attempts: result.attempts,
-        content_type,
-        body_bytes,
-        preview,
-    }
 }
 
 /// Legacy helper retained for admin per-backend actions.

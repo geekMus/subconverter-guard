@@ -743,6 +743,12 @@
     text-overflow: clip;
     white-space: normal;
   }
+  .st-save-hint-full {
+    display: none;
+  }
+  .st-save-hint-compact {
+    display: inline;
+  }
   .st-save-actions {
     margin-left: auto;
   }
@@ -1017,6 +1023,7 @@
   }
   .st-log-meta > span {
     flex: 0 1 auto;
+    white-space: nowrap;
   }
 
   .st-stat-value.st-stat-value--compact {
@@ -1025,8 +1032,29 @@
     line-height: 1.35;
     letter-spacing: -0.01em;
   }
+  .st-backends-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    width: 100%;
+    gap: 6px;
+  }
   .st-backends-actions .el-button.st-btn {
-    flex: 1 1 auto;
+    width: 100%;
+    margin: 0;
+    padding: 0 8px;
+  }
+  .st-backends-actions .el-button.st-btn:last-child {
+    order: -1;
+    grid-column: 1 / -1;
+  }
+  .st-backend-card-actions .el-button.st-btn--ghost {
+    border-color: var(--st-line);
+    background: var(--st-bg);
+  }
+  .st-backend-card-actions .el-button.st-btn--ghost:hover,
+  .st-backend-card-actions .el-button.st-btn--ghost:focus {
+    border-color: var(--st-line);
+    background: var(--st-bg-soft);
   }
 
   .st-settings-head-actions {
@@ -1048,8 +1076,47 @@
     flex: 1 1 0;
   }
   .st-seg-scroll {
-    mask-image: linear-gradient(to right, #000 calc(100% - 22px), transparent);
-    -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 22px), transparent);
+    width: 100%;
+    overflow: visible;
+    mask-image: none;
+    -webkit-mask-image: none;
+  }
+  .st-seg-scroll .el-segmented.st-el-segmented {
+    display: block;
+    width: 100%;
+    min-height: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    font-size: 12.5px;
+  }
+  .st-seg-scroll .el-segmented__group {
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+  }
+  .st-seg-scroll .el-segmented__item-selected {
+    display: none;
+  }
+  .st-seg-scroll .el-segmented__item {
+    flex: 0 0 auto;
+    min-height: 30px;
+    padding: 0 9px;
+    border: 1px solid var(--st-line);
+    border-radius: 8px;
+    background: var(--st-bg);
+    color: var(--st-ink-3);
+    font-weight: 550;
+  }
+  .st-seg-scroll .el-segmented__item.is-selected {
+    border-color: var(--st-brand-line);
+    background: var(--st-brand-soft);
+    color: var(--st-brand-text);
+    font-weight: 600;
+  }
+  .st-seg-scroll .el-segmented__item.is-selected .st-seg-count {
+    background: color-mix(in srgb, var(--st-brand) 16%, transparent);
+    color: var(--st-brand-text);
   }
 
   .st-conv-instances-head .st-conv-header-actions {

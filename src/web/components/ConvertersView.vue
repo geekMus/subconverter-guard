@@ -32,6 +32,7 @@ import {
 } from "lucide-vue-next";
 import { computed, onMounted, reactive, ref } from "vue";
 import { api } from "../api";
+import { branding } from "../branding";
 import { copyToClipboard } from "../clipboard";
 import {
   dockerFormFromConfig,
@@ -736,29 +737,35 @@ onMounted(() => {
         <div class="st-docker-gate-head">
           <span class="st-docker-gate-icon"><PlugZap class="h-5 w-5" /></span>
           <div class="min-w-0 flex-1">
-            <div class="flex flex-wrap items-center gap-2">
+            <div class="st-docker-gate-title-row">
               <h2 class="st-section-title">请先完成 Docker 连接</h2>
               <el-tag class="st-pill st-pill--dot" :class="dockerGatePillClass">
                 <span class="st-dot" />
                 {{ dockerGateLabel }}
               </el-tag>
+              <UiButton
+                class="st-docker-gate-refresh"
+                variant="quiet"
+                size="sm"
+                :disabled="loadingDockerNetworks"
+                @click="loadDockerNetworks"
+              >
+                <RefreshCw class="h-3.5 w-3.5" :class="{ 'animate-spin': loadingDockerNetworks }" />
+                <span class="st-docker-gate-refresh-text">重新检测</span>
+              </UiButton>
             </div>
             <p class="st-docker-gate-desc">
               转换器托管依赖 Docker Engine。连接成功后才能查看托管实例、安装转换器和权重建议；请先完成下方 Docker 设置。
             </p>
           </div>
-          <UiButton variant="quiet" size="sm" :disabled="loadingDockerNetworks" @click="loadDockerNetworks">
-            <RefreshCw class="h-3.5 w-3.5" :class="{ 'animate-spin': loadingDockerNetworks }" />
-            重新检测
-          </UiButton>
         </div>
         <div class="st-docker-gate-steps">
           <div class="st-docker-gate-step">
             <span class="st-docker-gate-step-no">1</span>
             <div class="min-w-0 flex-1">
               <p class="st-docker-gate-step-title">挂载 Docker socket</p>
-              <p class="st-docker-gate-step-desc">让容器内的 Subgate 能访问宿主机的 Docker 服务</p>
-              <DockerSocketGuide />
+              <p class="st-docker-gate-step-desc">让容器内的 {{ branding.name }} 能访问宿主机的 Docker 服务</p>
+              <DockerSocketGuide embedded />
             </div>
           </div>
           <span class="st-docker-gate-arrow" aria-hidden="true"><ArrowRight class="h-3.5 w-3.5" /></span>
@@ -780,8 +787,12 @@ onMounted(() => {
             </div>
           </div>
         </div>
-        <div v-if="dockerNetworksError" class="st-docker-gate-alert">
-          <el-alert :title="dockerNetworksError" type="error" :closable="false" show-icon class="st-el-alert" />
+        <div v-if="dockerNetworksError" class="st-docker-result st-docker-result--error" role="alert">
+          <CircleX class="h-4 w-4 shrink-0" />
+          <div class="min-w-0">
+            <p class="st-docker-result-title">Docker 连接失败</p>
+            <p class="st-docker-result-desc break-words">{{ dockerNetworksError }}</p>
+          </div>
         </div>
       </section>
 
@@ -1023,7 +1034,7 @@ onMounted(() => {
               class="mono"
             />
             <p class="st-hint">
-              默认自动连接本机 Docker；若 Subgate 运行在容器中，请把宿主机 Docker socket 映射进容器（映射关系见挂载参考）。也支持远程 Docker 地址或受限的 docker-socket-proxy。
+              默认自动连接本机 Docker；若 {{ branding.name }} 运行在容器中，请把宿主机 Docker socket 映射进容器（映射关系见挂载参考）。也支持远程 Docker 地址或受限的 docker-socket-proxy。
             </p>
           </div>
           <div>
@@ -1050,13 +1061,12 @@ onMounted(() => {
               </UiButton>
             </div>
             <p class="st-hint">转换器未单独指定网络时使用；留空自动识别当前网络。</p>
-            <p v-if="dockerNetworksError" class="st-hint text-warn">{{ dockerNetworksError }}</p>
           </div>
         </div>
         <div v-if="dockerConnected" class="st-docker-mount-ref">
           <div class="st-docker-mount-ref-head">
             <p class="st-docker-mount-ref-title">容器挂载参考</p>
-            <span class="st-docker-mount-ref-meta">重建或迁移 Subgate 容器时使用</span>
+            <span class="st-docker-mount-ref-meta">重建或迁移 {{ branding.name }} 容器时使用</span>
           </div>
           <DockerSocketGuide compact />
         </div>
