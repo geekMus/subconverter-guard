@@ -1049,7 +1049,12 @@ async fn admin_fallback_handler(State(state): State<AppState>, req: Request<Body
         if let Some(dev) = state.config.dev_frontend_url.as_deref() {
             return dev_frontend_redirect(dev, &path, &query_raw);
         }
-        return serve_admin_asset(&path);
+        let accept_gzip = req
+            .headers()
+            .get(header::ACCEPT_ENCODING)
+            .and_then(|value| value.to_str().ok())
+            .is_some_and(|value| value.to_ascii_lowercase().contains("gzip"));
+        return serve_admin_asset(&path, accept_gzip);
     }
 
     if path == "/" {
