@@ -1309,6 +1309,10 @@ impl DockerClient {
         Ok(strip_docker_log_headers(&bytes))
     }
 
+    async fn inspect_network(&self, id: &str) -> Result<Value, String> {
+        self.get_json(&format!("/networks/{id}")).await
+    }
+
     async fn list_network_details(&self) -> Result<Vec<DockerNetworkDetail>, String> {
         let value = self.get_json("/networks").await?;
         let mut details = Vec::new();
@@ -1345,8 +1349,21 @@ impl DockerClient {
                     }
                 }
             }
+            // Docker 29+ omits Containers from GET /networks; inspect the network
+            // detail so occupied container IPs are available for random/static IP checks.
+            let containers = match item.get("Containers").and_then(Value::as_object) {
+                Some(map) => Some(map.clone()),
+                None => match item.get("Id").and_then(Value::as_str) {
+                    Some(id) => self
+                        .inspect_network(id)
+                        .await
+                        .ok()
+                        .and_then(|detail| detail.get("Containers").and_then(Value::as_object).cloned()),
+                    None => None,
+                },
+            };
             let mut used_ips = Vec::new();
-            if let Some(containers) = item.get("Containers").and_then(Value::as_object) {
+            if let Some(containers) = containers {
                 for container in containers.values() {
                     if let Some(address) = container.get("IPv4Address").and_then(Value::as_str) {
                         let ip = address.split('/').next().unwrap_or("").trim();
