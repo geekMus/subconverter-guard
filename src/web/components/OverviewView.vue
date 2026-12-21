@@ -160,7 +160,7 @@ const rankingGroups = computed(() => {
     </section>
 
     <div class="st-overview-grid">
-      <section class="st-card st-overview-card st-overview-trend">
+      <section class="st-card st-overview-card st-overview-trend st-zone-card st-zone-card--blue">
         <header class="st-card-head">
           <div class="st-card-head-main">
             <span class="st-head-icon st-head-icon--blue"><Activity class="h-3.5 w-3.5" /></span>
@@ -194,7 +194,7 @@ const rankingGroups = computed(() => {
         </div>
       </section>
 
-      <section class="st-card st-overview-card st-overview-backend">
+      <section class="st-card st-overview-card st-overview-backend st-zone-card st-zone-card--teal">
         <header class="st-card-head">
           <div class="st-card-head-main">
             <span class="st-head-icon st-head-icon--teal"><Server class="h-3.5 w-3.5" /></span>
@@ -259,7 +259,7 @@ const rankingGroups = computed(() => {
       </section>
     </div>
 
-    <section v-if="stats && stats.totalRequests === 0" class="st-card p-4" aria-label="快速开始">
+    <section v-if="stats && stats.totalRequests === 0" class="st-card st-zone-card st-zone-card--blue p-4" aria-label="快速开始">
       <div class="st-card-head-main">
         <span class="st-head-icon st-head-icon--blue"><Activity class="h-3.5 w-3.5" /></span>
         <h2 class="st-card-title">开始使用 Subgate</h2>
@@ -304,7 +304,12 @@ const rankingGroups = computed(() => {
     </section>
 
     <section v-else class="st-ranking-grid" aria-label="高频排行">
-      <div v-for="group in rankingGroups" :key="group.key" class="st-card st-ranking-card">
+      <div
+        v-for="group in rankingGroups"
+        :key="group.key"
+        class="st-card st-ranking-card st-zone-card"
+        :class="`st-zone-card--${group.tone}`"
+      >
         <header class="st-card-head">
           <div class="st-card-head-main">
             <span class="st-head-icon" :class="`st-head-icon--${group.tone}`">

@@ -48,5 +48,4 @@ services:
       DOCKER_NETWORK: ${DOCKER_NETWORK:-}
       CONVERTER_AUTO_UPDATE_CHECK_SEC: ${CONVERTER_AUTO_UPDATE_CHECK_SEC:-60}
     depends_on:
-      - subconverter
       - docker-socket-proxy

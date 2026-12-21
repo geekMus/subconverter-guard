@@ -22,8 +22,8 @@ import {
   Wrench,
   X,
 } from "lucide-vue-next";
-import { ElButton, ElMessage } from "element-plus";
-import { computed, h, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from "vue";
+import { ElMessage } from "element-plus";
+import { computed, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from "vue";
 import { api } from "./api";
 import { formatVersionLabel } from "./project";
 import BackendsView from "./components/BackendsView.vue";
@@ -157,18 +157,6 @@ const banModal = ref<{
 }>({ open: false, type: "ip", pattern: "", reason: "" });
 const banSubmitting = ref(false);
 
-interface ToastAction {
-  label: string;
-  onClick: () => void;
-}
-interface ActionToastPayload {
-  message: string;
-  actionLabel: string;
-  duration?: number;
-  onAction: () => void;
-}
-let promptToast: { close: () => void } | null = null;
-
 function notify(message: string, tone: "ok" | "err" = "ok") {
   ElMessage({
     message,
@@ -178,39 +166,6 @@ function notify(message: string, tone: "ok" | "err" = "ok") {
     grouping: true,
     customClass: "st-el-message",
   });
-}
-
-function notifyAction(payload: ActionToastPayload) {
-  let handler: { close: () => void } | null = null;
-  handler = ElMessage({
-    type: "info",
-    duration: payload.duration ?? 8000,
-    showClose: true,
-    customClass: "st-el-message",
-    message: h("div", { class: "st-toast-action-row" }, [
-      h("span", { class: "st-toast-action-text" }, payload.message),
-      h(
-        ElButton,
-        {
-          class: "st-link-btn",
-          link: true,
-          type: "primary",
-          size: "small",
-          onClick: () => {
-            handler?.close();
-            payload.onAction();
-          },
-        },
-        () => payload.actionLabel,
-      ),
-    ]),
-  });
-  promptToast = handler;
-}
-
-function dismissPromptToast() {
-  promptToast?.close();
-  promptToast = null;
 }
 
 // Unsaved-change guard: views with saveable drafts report their dirty state here.
@@ -626,8 +581,9 @@ onBeforeUnmount(() => {
           <ConvertTestView
             v-else-if="activeTab === 'convert'"
             key="convert"
-            @prompt="notifyAction"
-            @dismiss-prompt="dismissPromptToast"
+            :pool="pool"
+            @notify="notify"
+            @open-backends="selectTab('backends')"
           />
 
           <SettingsView

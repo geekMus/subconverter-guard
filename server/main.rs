@@ -44,7 +44,6 @@ async fn main() {
     let config = ServerConfig::from_env();
     let public_addr = socket_addr(&config.host, config.port);
     let admin_addr = socket_addr(&config.admin_host, config.admin_port);
-    let upstream_url = config.upstream_url.clone();
     let dev_frontend_url = config.dev_frontend_url.clone();
     let admin_is_loopback = matches!(
         config.admin_host.as_str(),
@@ -74,9 +73,7 @@ async fn main() {
     println!(
         "[subgate] public gateway listening on http://{public_local} (subconverter endpoints incl. /version + /healthz)"
     );
-    println!(
-        "[subgate] upstream: {upstream_url} ({backend_count} backend(s) in pool)"
-    );
+    println!("[subgate] backend pool: {backend_count} backend(s) configured");
     if let Some(dev) = &dev_frontend_url {
         println!(
             "[subgate] admin console (dev redirect): {dev}/admin/ from http://{admin_local}/admin/"

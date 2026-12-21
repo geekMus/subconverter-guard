@@ -798,6 +798,18 @@ html.dark {
   font-weight: 400;
   line-height: 1.45;
 }
+.st-zone-card .el-empty.st-empty .el-empty__description p,
+.st-zone-card .st-empty-title {
+  color: var(--st-zone-ink);
+}
+.st-zone-card .el-empty.st-empty .st-empty-desc {
+  color: var(--st-zone-muted);
+}
+.st-zone-card .el-empty.st-empty .st-empty-icon {
+  border-color: var(--st-zone-line);
+  background: var(--st-zone-soft);
+  color: var(--st-zone-color);
+}
 .el-empty.st-empty .st-empty-action {
   margin-top: 10px;
 }

@@ -16,8 +16,6 @@ pub struct ServerConfig {
     pub admin_password: Option<String>,
     /// Admin session lifetime in hours (env: SESSION_TTL_HOURS).
     pub session_ttl_hours: u64,
-    pub upstream_url: String,
-    pub upstream_token: String,
     pub upstream_timeout_ms: u64,
     pub db_path: String,
     pub cleanup_interval_sec: u64,
@@ -105,11 +103,6 @@ impl ServerConfig {
             admin_port: parse_u64("ADMIN_PORT", 27101, 1, 65535) as u16,
             admin_password: admin_password_from_env(),
             session_ttl_hours: parse_u64("SESSION_TTL_HOURS", 168, 1, 2160),
-            upstream_url: env_var("UPSTREAM_URL")
-                .unwrap_or_else(|| "http://127.0.0.1:25500".to_string())
-                .trim_end_matches('/')
-                .to_string(),
-            upstream_token: env_var("UPSTREAM_TOKEN").unwrap_or_default(),
             upstream_timeout_ms: parse_u64("UPSTREAM_TIMEOUT_MS", 25_000, 1_000, 120_000),
             db_path,
             cleanup_interval_sec: parse_u64("CLEANUP_INTERVAL_SEC", 3600, 10, 86_400),

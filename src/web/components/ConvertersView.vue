@@ -11,11 +11,13 @@ import type {
 } from "@shared/types";
 import {
   Activity,
+  ArrowRight,
   Boxes,
   Copy,
   Download,
   FileText,
   Play,
+  PlugZap,
   Plus,
   RefreshCw,
   RotateCcw,
@@ -69,7 +71,15 @@ const dockerNetworks = ref<string[]>([]);
 const dockerNetworkDetails = ref<DockerNetworkDetail[]>([]);
 const dockerResolvedNetwork = ref("");
 const loadingDockerNetworks = ref(false);
+let dockerNetworkRequestSeq = 0;
 const dockerNetworksError = ref("");
+const dockerConnectionOk = ref(false);
+const dockerConnected = computed(
+  () =>
+    Boolean(converterSettings.value?.dockerConfigured) &&
+    dockerConnectionOk.value &&
+    !dockerNetworksError.value,
+);
 
 const FALLBACK_ENGINE: CatalogEngine = {
   id: "subconverter",
@@ -163,11 +173,7 @@ async function loadAll() {
   loading.value = true;
   loadError.value = "";
   try {
-    const [catalogRes, listRes, weightRes] = await Promise.all([
-      api.converterCatalog(),
-      api.converters(),
-      api.weightSuggestions().catch(() => null),
-    ]);
+    const [catalogRes, listRes] = await Promise.all([api.converterCatalog(), api.converters()]);
     catalogEngines.value = catalogRes.engines;
     instances.value = listRes.items;
     converterSettings.value = {
@@ -178,8 +184,20 @@ async function loadAll() {
     };
     dockerForm.dockerApiUrl = listRes.settings.dockerApiUrl;
     dockerForm.dockerNetwork = listRes.settings.dockerNetwork;
-    if (listRes.settings.dockerConfigured) void loadDockerNetworks();
-    weight.value = weightRes;
+    dockerConnectionOk.value = false;
+    if (listRes.settings.dockerConfigured) {
+      await loadDockerNetworks();
+    } else {
+      dockerNetworks.value = [];
+      dockerNetworkDetails.value = [];
+      dockerResolvedNetwork.value = "";
+      dockerNetworksError.value = "";
+    }
+    if (dockerConnected.value) {
+      await loadWeight();
+    } else {
+      weight.value = null;
+    }
   } catch (err) {
     loadError.value = errMessage(err);
     emit("notify", "加载转换器数据失败：" + loadError.value, "err");
@@ -220,23 +238,27 @@ const dockerNetworkOptions = computed(() => {
 });
 
 async function loadDockerNetworks() {
-  if (loadingDockerNetworks.value) return;
+  const seq = ++dockerNetworkRequestSeq;
   loadingDockerNetworks.value = true;
   dockerNetworksError.value = "";
   try {
     const res = await api.converterDockerNetworks();
+    if (seq !== dockerNetworkRequestSeq) return;
     dockerNetworks.value = res.ok ? (res.networks ?? []) : [];
     dockerNetworkDetails.value = res.ok ? (res.details ?? []) : [];
     dockerResolvedNetwork.value = res.ok ? (res.resolvedNetwork ?? "") : "";
+    dockerConnectionOk.value = Boolean(res.ok);
     if (!res.ok) dockerNetworksError.value = res.error ?? "无法读取 Docker 网络列表";
     ensureInstallNetworkPreset();
   } catch (err) {
+    if (seq !== dockerNetworkRequestSeq) return;
     dockerNetworks.value = [];
     dockerNetworkDetails.value = [];
     dockerResolvedNetwork.value = "";
+    dockerConnectionOk.value = false;
     dockerNetworksError.value = errMessage(err);
   } finally {
-    loadingDockerNetworks.value = false;
+    if (seq === dockerNetworkRequestSeq) loadingDockerNetworks.value = false;
   }
 }
 
@@ -717,14 +739,75 @@ onMounted(() => {
     </div>
 
     <template v-else>
+      <!-- Docker connection gate -->
+      <section
+        v-if="!dockerConnected"
+        id="converters-docker-gate"
+        class="st-card st-zone-card st-zone-card--amber st-docker-gate"
+      >
+        <div class="st-docker-gate-head">
+          <span class="st-docker-gate-icon"><PlugZap class="h-5 w-5" /></span>
+          <div class="min-w-0 flex-1">
+            <div class="flex flex-wrap items-center gap-2">
+              <h2 class="st-section-title">请先完成 Docker 连接</h2>
+              <el-tag
+                class="st-pill st-pill--dot"
+                :class="loadingDockerNetworks ? 'st-pill--warn' : 'st-pill--danger'"
+              >
+                <span class="st-dot" />
+                {{ loadingDockerNetworks ? "正在检测 Docker 连接" : "Docker 未连接" }}
+              </el-tag>
+            </div>
+            <p class="st-docker-gate-desc">
+              转换器托管依赖 Docker Engine。连接成功后才能查看托管实例、安装转换器和权重建议；请先完成下方 Docker 设置。
+            </p>
+          </div>
+          <UiButton variant="quiet" size="sm" :disabled="loadingDockerNetworks" @click="loadDockerNetworks">
+            <RefreshCw class="h-3.5 w-3.5" :class="{ 'animate-spin': loadingDockerNetworks }" />
+            重新检测
+          </UiButton>
+        </div>
+        <div class="st-docker-gate-steps">
+          <div class="st-docker-gate-step">
+            <span class="st-docker-gate-step-no">1</span>
+            <div class="min-w-0">
+              <p class="st-docker-gate-step-title">挂载 Docker socket</p>
+              <p class="st-docker-gate-step-desc">
+                创建容器时挂载 <code class="st-code">/var/run/docker.sock:/var/run/docker.sock</code>（DPanel 在「挂载目录」填写）
+              </p>
+            </div>
+          </div>
+          <span class="st-docker-gate-arrow" aria-hidden="true"><ArrowRight class="h-3.5 w-3.5" /></span>
+          <div class="st-docker-gate-step">
+            <span class="st-docker-gate-step-no">2</span>
+            <div class="min-w-0">
+              <p class="st-docker-gate-step-title">确认连接设置并保存</p>
+              <p class="st-docker-gate-step-desc">
+                默认连接 <code class="st-code">unix:///var/run/docker.sock</code>，按需修改后保存或测试连接
+              </p>
+            </div>
+          </div>
+          <span class="st-docker-gate-arrow" aria-hidden="true"><ArrowRight class="h-3.5 w-3.5" /></span>
+          <div class="st-docker-gate-step">
+            <span class="st-docker-gate-step-no">3</span>
+            <div class="min-w-0">
+              <p class="st-docker-gate-step-title">开始使用转换器</p>
+              <p class="st-docker-gate-step-desc">连接通过后自动展示托管实例、安装转换器与权重建议</p>
+            </div>
+          </div>
+        </div>
+        <div v-if="dockerNetworksError" class="st-docker-gate-alert">
+          <el-alert :title="dockerNetworksError" type="error" :closable="false" show-icon class="st-el-alert" />
+        </div>
+      </section>
+
       <!-- Instances -->
-      <section id="converters-instances" class="st-card p-4">
+      <section v-if="dockerConnected" id="converters-instances" class="st-card st-zone-card st-zone-card--blue p-4">
         <div class="st-conv-instances-head flex flex-wrap items-center justify-between gap-3">
           <div class="st-card-head-main">
             <span class="st-head-icon st-head-icon--blue"><Boxes class="h-3.5 w-3.5" /></span>
             <h3 class="st-section-title">托管实例</h3>
             <el-tag class="st-pill">{{ instances.length }} 个实例</el-tag>
-            <el-tag v-if="converterSettings && !converterSettings.dockerConfigured" class="st-pill st-pill--warn">Docker 未配置</el-tag>
           </div>
           <div class="st-conv-header-actions flex flex-wrap items-center gap-2">
             <UiButton :disabled="loading" @click="loadAll" variant="quiet" size="sm">
@@ -918,14 +1001,35 @@ onMounted(() => {
       </section>
 
       <!-- Docker settings -->
-      <section id="converters-docker" class="st-card p-4">
+      <section
+        id="converters-docker"
+        class="st-card st-zone-card p-4"
+        :class="dockerConnected ? 'st-zone-card--teal' : 'st-zone-card--amber'"
+      >
         <div class="st-card-head-main">
-          <span class="st-head-icon st-head-icon--blue"><Server class="h-3.5 w-3.5" /></span>
+          <span class="st-head-icon" :class="dockerConnected ? 'st-head-icon--teal' : 'st-head-icon--amber'">
+            <Server class="h-3.5 w-3.5" />
+          </span>
           <h3 class="st-section-title">Docker 设置</h3>
-          <el-tag class="st-pill" :class="converterSettings?.dockerConfigured ? 'st-pill--ok' : 'st-pill--warn'">
-            {{ converterSettings?.dockerConfigured ? (dockerUsesLocalEndpoint ? "本机 Docker" : "已配置") : "未配置" }}
+          <el-tag
+            class="st-pill st-pill--dot"
+            :class="dockerConnected ? 'st-pill--ok' : 'st-pill--warn'"
+          >
+            <span class="st-dot" />
+            {{
+              dockerConnected
+                ? dockerUsesLocalEndpoint
+                  ? "本机 Docker 已连接"
+                  : "Docker 已连接"
+                : converterSettings?.dockerConfigured
+                  ? "Docker 连接失败"
+                  : "Docker 未配置"
+            }}
           </el-tag>
         </div>
+        <p class="st-hint mt-2">
+          Docker 连接用于托管转换器容器；镜像默认使用本机 socket，保存设置后会立即重新检测连接。
+        </p>
         <div class="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-2">
           <div>
             <label class="st-label">Docker 连接地址</label>
@@ -998,10 +1102,14 @@ onMounted(() => {
       </section>
 
       <!-- Weight suggestions -->
-      <section id="converters-weights" class="st-card p-4">
+      <section
+        v-if="dockerConnected"
+        id="converters-weights"
+        class="st-card st-zone-card st-zone-card--amber p-4"
+      >
         <div class="flex flex-wrap items-center justify-between gap-3">
           <div class="st-card-head-main">
-            <span class="st-head-icon st-head-icon--blue"><Activity class="h-3.5 w-3.5" /></span>
+            <span class="st-head-icon st-head-icon--amber"><Activity class="h-3.5 w-3.5" /></span>
             <h3 class="st-section-title">权重建议</h3>
             <el-tag class="st-pill">仅供参考，不自动修改</el-tag>
           </div>
@@ -1063,51 +1171,73 @@ onMounted(() => {
       size="lg"
       @update:open="(value) => !value && (installModal.open = false)"
     >
-      <form id="converter-install-form" class="space-y-4" @submit.prevent="submitInstall">
-        <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <div>
-            <label class="st-label">转换器</label>
-            <UiSelect
-              :model-value="installModal.engine"
-              :options="installEngineOptions"
-              aria-label="转换器类型"
-              @update:model-value="onInstallEngineChange"
-            />
-            <p class="st-hint">{{ selectedInstallEngine.description }}</p>
-          </div>
-          <div>
-            <label class="st-label">镜像</label>
-            <UiSelect v-model="installModal.imagePreset" :options="installImageOptions" aria-label="镜像版本" />
-            <p class="st-hint">
-              实际镜像：<span class="mono break-words text-ink-2">{{ installResolvedImage || "—" }}</span>
-            </p>
-          </div>
-        </div>
+      <form id="converter-install-form" class="st-install-form" @submit.prevent="submitInstall">
+        <section class="st-form-section st-form-section--blue">
+          <header class="st-form-section-head">
+            <span class="st-form-section-icon"><Boxes class="h-3.5 w-3.5" /></span>
+            <div class="st-form-section-copy">
+              <h3 class="st-form-section-title">1. 转换器与镜像</h3>
+              <p class="st-form-section-desc">先选择转换器引擎，再选择官方镜像预设或填写官方镜像地址</p>
+            </div>
+          </header>
+          <div class="st-form-section-body">
+            <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div>
+                <label class="st-label">转换器</label>
+                <UiSelect
+                  :model-value="installModal.engine"
+                  :options="installEngineOptions"
+                  aria-label="转换器类型"
+                  @update:model-value="onInstallEngineChange"
+                />
+                <p class="st-hint">{{ selectedInstallEngine.description }}</p>
+              </div>
+              <div>
+                <label class="st-label">镜像</label>
+                <UiSelect v-model="installModal.imagePreset" :options="installImageOptions" aria-label="镜像版本" />
+                <p class="st-hint">
+                  实际镜像：<span class="mono break-words text-ink-2">{{ installResolvedImage || "—" }}</span>
+                </p>
+              </div>
+            </div>
 
-        <div v-if="installModal.imagePreset === 'custom'">
-          <label class="st-label">自定义镜像 / 标签</label>
-          <el-input
-            v-model="installModal.customImage"
-            :placeholder="`输入官方标签（如 0.9.0）或官方镜像地址`"
-            class="mono"
-          />
-          <p class="st-hint">
-            输入标签会自动补全为官方地址；仅允许所选转换器的官方镜像仓库 <span class="mono">{{ installImageRepository }}</span>（可带镜像仓库前缀），其他镜像会被拒绝。
-          </p>
-        </div>
+            <div v-if="installModal.imagePreset === 'custom'">
+              <label class="st-label">自定义镜像 / 标签</label>
+              <el-input
+                v-model="installModal.customImage"
+                :placeholder="`输入官方标签（如 0.9.0）或官方镜像地址`"
+                class="mono"
+              />
+              <p class="st-hint">
+                输入标签会自动补全为官方地址；仅允许所选转换器的官方镜像仓库 <span class="mono">{{ installImageRepository }}</span>（可带镜像仓库前缀），其他镜像会被拒绝。
+              </p>
+            </div>
+          </div>
+        </section>
 
-        <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <div>
-            <label class="st-label">实例名称</label>
-            <el-input v-model="installModal.name" placeholder="例如 subconverter-main" class="mono" />
-            <p class="st-hint">字母、数字、-、_，2–40 个字符</p>
+        <section class="st-form-section st-form-section--teal">
+          <header class="st-form-section-head">
+            <span class="st-form-section-icon"><Server class="h-3.5 w-3.5" /></span>
+            <div class="st-form-section-copy">
+              <h3 class="st-form-section-title">2. 实例与端口</h3>
+              <p class="st-form-section-desc">设置实例名称与容器内监听端口；容器端口仅用于容器内访问，不发布宿主机端口</p>
+            </div>
+          </header>
+          <div class="st-form-section-body">
+            <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div>
+                <label class="st-label">实例名称</label>
+                <el-input v-model="installModal.name" placeholder="例如 subconverter-main" class="mono" />
+                <p class="st-hint">字母、数字、-、_，2–40 个字符</p>
+              </div>
+              <div>
+                <label class="st-label">容器端口</label>
+                <el-input-number v-model="installModal.port" :min="1" :max="65535" class="st-el-number mono" />
+                <p class="st-hint">容器内监听端口，默认 25500；不映射宿主机端口</p>
+              </div>
+            </div>
           </div>
-          <div>
-            <label class="st-label">容器端口</label>
-            <el-input-number v-model="installModal.port" :min="1" :max="65535" class="st-el-number mono" />
-            <p class="st-hint">容器内监听端口，默认 25500；不映射宿主机端口</p>
-          </div>
-        </div>
+        </section>
 
         <ConverterDockerFields
           :form="installDockerForm"
@@ -1117,37 +1247,48 @@ onMounted(() => {
           :default-network="dockerForm.dockerNetwork"
           :show-ports="false"
           :auto-ip="true"
+          :numbered="true"
           @refresh="loadDockerNetworks"
         />
         <p v-if="dockerNetworksError" class="st-hint !mt-0 text-warn">
           网络列表读取失败（{{ dockerNetworksError }}），仍可使用全局默认网络；容器 IP 可留空由 Docker 自动分配。
         </p>
-        <div>
-          <label class="st-label">环境变量（每行 KEY=VALUE）</label>
-          <el-input
-            v-model="installModal.envText"
-            type="textarea"
-            :rows="3"
-            placeholder="TZ=Asia/Shanghai"
-            class="mono"
-          />
-        </div>
 
-        <p class="st-hint !mt-0">
-          仅允许为所选转换器使用对应官方镜像仓库；默认加入同一 Docker 网络并通过容器 IP 直连，不映射宿主机端口，安装后自动探测 /version 并登记为托管后端。
-        </p>
-
-        <div class="flex flex-wrap items-center gap-6 border-t border-line pt-4">
-          <label class="flex items-center gap-2.5 text-xs text-ink-2">
-            <UiSwitch v-model="installModal.autoUpdate" label="开启自动更新" />
-            自动更新
-          </label>
-          <label v-if="installModal.autoUpdate" class="flex items-center gap-2 text-xs text-ink-2">
-            检查间隔
-            <el-input-number v-model="installModal.updateIntervalSec" :min="60" :max="86400" class="st-el-number !w-[100px] mono" />
-            秒
-          </label>
-        </div>
+        <section class="st-form-section st-form-section--green">
+          <header class="st-form-section-head">
+            <span class="st-form-section-icon"><Settings2 class="h-3.5 w-3.5" /></span>
+            <div class="st-form-section-copy">
+              <h3 class="st-form-section-title">6. 环境变量与自动更新</h3>
+              <p class="st-form-section-desc">按 KEY=VALUE 注入容器环境变量，并按需开启镜像自动更新策略</p>
+            </div>
+          </header>
+          <div class="st-form-section-body">
+            <div>
+              <label class="st-label">环境变量（每行 KEY=VALUE）</label>
+              <el-input
+                v-model="installModal.envText"
+                type="textarea"
+                :rows="3"
+                placeholder="TZ=Asia/Shanghai"
+                class="mono"
+              />
+            </div>
+            <div class="st-install-auto-update">
+              <label class="flex items-center gap-2.5 text-xs text-ink">
+                <UiSwitch v-model="installModal.autoUpdate" label="开启自动更新" />
+                自动更新
+              </label>
+              <label v-if="installModal.autoUpdate" class="flex items-center gap-2 text-xs text-ink-2">
+                检查间隔
+                <el-input-number v-model="installModal.updateIntervalSec" :min="60" :max="86400" class="st-el-number !w-[100px] mono" />
+                秒
+              </label>
+            </div>
+            <p class="st-hint !mt-0">
+              仅允许为所选转换器使用对应官方镜像仓库；默认加入同一 Docker 网络并通过容器 IP 直连，不映射宿主机端口，安装后自动探测 /version 并登记为托管后端。
+            </p>
+          </div>
+        </section>
 
         <el-alert
           v-if="installModal.error"
