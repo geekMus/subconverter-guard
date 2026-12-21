@@ -315,7 +315,14 @@ export const api = {
   converters: () => request<ConverterListResponse>("/api/admin/converters"),
   converterSettings: () => request<ConverterSettingsView>("/api/admin/converters/settings"),
   saveConverterSettings: (payload: { dockerApiUrl: string; dockerNetwork: string }) =>
-    request<{ ok: boolean; dockerApiUrl: string; dockerNetwork: string; dockerConfigured: boolean }>(
+    request<{
+      ok: boolean;
+      dockerApiUrl: string;
+      dockerNetwork: string;
+      dockerConfigured: boolean;
+      dockerApiUrlSource?: string;
+      detectedDockerApiUrl?: string;
+    }>(
       "/api/admin/converters/settings",
       { method: "PUT", body: JSON.stringify(payload) },
     ),

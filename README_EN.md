@@ -31,7 +31,7 @@ Tech stack: Rust (Axum + Tokio + rusqlite) + Vue 3 + TypeScript + Vite 7 + Tailw
 - **In-memory result cache**: caches successful conversions only in memory with configurable TTL, max entries, max body size and “serve stale cache when all backends fail”; identical concurrent requests are coalesced, with `x-subgate-cache` and `x-subgate-attempts` response headers.
 - **Subscription snapshots & diffs**: stores original responses confirmed as subscriptions (gzip, plus AES-256-GCM when `SUBGATE_SECRET_KEY` is set), parses nodes, diffs added / removed / changed nodes against the previous version, and supports history switching, downloads, deletion and Webhook alerts.
 - **Built-in converter hosting (Docker only)**: auto-connects to the local Docker socket and installs hosted converters from the official `tindy2013/subconverter` image only; supports blue-green updates and rollback, auto-update checks, logs, and per-instance network, static IP, mounts, ports, DNS, Hosts, environment variables and restart policy, registered automatically as protected managed backends.
-- **Alerts & operations**: generic / Feishu / WeCom / Telegram Webhooks (circuit open/recovery, full pool outage, subscription expiry/traffic, node changes); config import/export, admin audit log, storage usage and selective cleanup, Prometheus `/metrics` (admin port and login required) and GHCR version check.
+- **Alerts & operations**: a dedicated Notifications page for generic / Feishu / WeCom / Telegram Webhooks (circuit open/recovery, full pool outage, subscription expiry/traffic, node changes) with test alerts; config import/export, admin audit log, storage usage and selective cleanup, Prometheus `/metrics` (admin port and login required) and GHCR version check.
 - **Admin console**: Vue 3 + TypeScript + Tailwind CSS v4 + Element Plus with a flat console layout; light / dark / system themes, mobile adaptation, custom site name and icon, version dialog and build-time embedded static assets.
 
 ---
@@ -54,13 +54,17 @@ The UI follows the system theme by default and can be switched between light and
 | --- | --- |
 | ![Subscriptions](docs/screenshots/zh/desktop/subscriptions.png) | ![Backends](docs/screenshots/zh/desktop/backends.png) |
 
-| Settings | System |
+| Settings | Notifications |
 | --- | --- |
-| ![Settings](docs/screenshots/zh/desktop/settings.png) | ![System](docs/screenshots/zh/desktop/system.png) |
+| ![Settings](docs/screenshots/zh/desktop/settings.png) | ![Notifications](docs/screenshots/zh/desktop/notifications.png) |
 
-| Blacklist | Login |
+| System | Blacklist |
 | --- | --- |
-| ![Blacklist](docs/screenshots/zh/desktop/blacklist.png) | ![Login](docs/screenshots/zh/desktop/login.png) |
+| ![System](docs/screenshots/zh/desktop/system.png) | ![Blacklist](docs/screenshots/zh/desktop/blacklist.png) |
+
+| Login | Converters |
+| --- | --- |
+| ![Login](docs/screenshots/zh/desktop/login.png) | ![Converters](docs/screenshots/zh/desktop/converters.png) |
 
 ### Mobile
 
@@ -99,7 +103,7 @@ After startup:
 - Admin console: `http://127.0.0.1:27101/admin/` (loopback only by default; use `ssh -L 27101:127.0.0.1:27101 user@server` for remote access)
 - The backend list is empty on first startup: sign in and install a hosted converter on the Converters page, or add an external subconverter backend on the Backends page.
 
-`docker-compose.yml` mounts the host Docker socket by default so converter hosting works out of the box; that grants root-equivalent Docker control and should only be used in trusted environments. Remove that mount or use the restricted `docker-socket-proxy` overlay (`docker-compose.managed.yml`) when it is not needed. See [docs/DEPLOY.md](docs/DEPLOY.md) (Chinese) for `docker run`, DPanel deployment, image defaults, password reset and upgrades.
+`docker-compose.yml` mounts the host Docker socket read-write (`rw`) by default (`/var/run/docker.sock`), auto-detects and connects to it, and auto-selects the default container network; mounting the Docker socket grants root-equivalent control and should only be used in trusted environments. Remove that mount or use the restricted `docker-socket-proxy` overlay (`docker-compose.managed.yml`) when it is not needed. See [docs/DEPLOY.md](docs/DEPLOY.md) (Chinese) for `docker run`, DPanel deployment, image defaults, password reset and upgrades.
 
 ### Source development
 

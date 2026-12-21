@@ -31,7 +31,7 @@
 - **内存结果缓存**：只在内存中缓存成功转换结果，可配置有效期、最多条数、单条最大体积以及“全部后端出错时返回旧缓存”；相同请求并发合并，响应带 `x-subgate-cache` 与 `x-subgate-attempts` 响应头。
 - **订阅快照与变更对比**：自动保存被确认为订阅的原始响应（gzip 压缩，配置 `SUBGATE_SECRET_KEY` 时额外使用 AES-256-GCM 加密），解析节点列表并与上一版本对比新增 / 移除 / 变更节点，支持历史快照切换、下载、删除与 Webhook 告警。
 - **内置转换器托管（仅 Docker）**：自动连接本机 Docker socket，仅支持从官方 `tindy2013/subconverter` 镜像安装与托管；支持蓝绿更新与回滚、自动更新检查、运行日志，以及实例级网络、静态 IP、挂载、端口、DNS、Hosts、环境变量与重启策略配置，自动登记为受保护的托管后端。
-- **告警与运维**：支持 generic / Feishu / WeCom / Telegram Webhook（节点熔断与恢复、全池不可用、订阅到期与流量、节点变更）；提供配置导入导出、管理员操作记录、存储占用查看与分类清理、Prometheus `/metrics`（仅管理端口，需登录）与 GHCR 版本检查。
+- **告警与运维**：独立「通知」页配置 generic / Feishu / WeCom / Telegram Webhook（节点熔断与恢复、全池不可用、订阅到期与流量、节点变更）并可发送测试告警；提供配置导入导出、管理员操作记录、存储占用查看与分类清理、Prometheus `/metrics`（仅管理端口，需登录）与 GHCR 版本检查。
 - **管理后台**：Vue 3 + TypeScript + Tailwind CSS v4 + Element Plus，扁平化控制台布局；支持亮 / 暗主题与跟随系统、移动端适配、站点名称与图标自定义、版本信息弹窗与构建期静态资源内嵌。
 
 ---
@@ -54,13 +54,17 @@
 | --- | --- |
 | ![订阅](docs/screenshots/zh/desktop/subscriptions.png) | ![后端](docs/screenshots/zh/desktop/backends.png) |
 
-| 设置 | 系统 |
+| 设置 | 通知 |
 | --- | --- |
-| ![设置](docs/screenshots/zh/desktop/settings.png) | ![系统](docs/screenshots/zh/desktop/system.png) |
+| ![设置](docs/screenshots/zh/desktop/settings.png) | ![通知](docs/screenshots/zh/desktop/notifications.png) |
 
-| 黑名单 | 登录 |
+| 系统 | 黑名单 |
 | --- | --- |
-| ![黑名单](docs/screenshots/zh/desktop/blacklist.png) | ![登录](docs/screenshots/zh/desktop/login.png) |
+| ![系统](docs/screenshots/zh/desktop/system.png) | ![黑名单](docs/screenshots/zh/desktop/blacklist.png) |
+
+| 登录 | 转换器 |
+| --- | --- |
+| ![登录](docs/screenshots/zh/desktop/login.png) | ![转换器](docs/screenshots/zh/desktop/converters.png) |
 
 ### 移动端
 
@@ -99,7 +103,7 @@ docker compose logs subgate 2>&1 | grep "generated random admin password"
 - 管理后台：`http://127.0.0.1:27101/admin/`（默认仅宿主机回环可访问；远程管理推荐 `ssh -L 27101:127.0.0.1:27101 user@server`）
 - 首次启动后端列表为空：登录后台在「转换器」页安装托管转换器，或在「后端」页添加外部 subconverter 节点。
 
-`docker-compose.yml` 默认挂载本机 Docker socket 以开箱启用转换器托管；该权限等同宿主机 root，仅应在可信环境使用，不需要时删除该挂载或改用受限 `docker-socket-proxy` 加固层。完整的 `docker run`、DPanel 部署、环境变量默认值、忘记密码重置与升级方式见 [docs/DEPLOY.md](docs/DEPLOY.md)。
+`docker-compose.yml` 默认以读写（rw）权限挂载本机 Docker socket（`/var/run/docker.sock`），启动后会自动检测并连接，默认容器网络也自动识别；挂载 Docker socket 等同宿主机 root 权限，仅应在可信环境使用，不需要时删除该挂载或改用受限 `docker-socket-proxy` 加固层。完整的 `docker run`、DPanel 部署、环境变量默认值、忘记密码重置与升级方式见 [docs/DEPLOY.md](docs/DEPLOY.md)。
 
 ### 源码开发
 

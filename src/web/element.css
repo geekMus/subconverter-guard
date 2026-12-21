@@ -724,7 +724,7 @@ html.dark {
   font-family: inherit;
   font-size: 12.5px;
   line-height: 1.55;
-  resize: vertical;
+  resize: none;
 }
 .el-textarea__inner:hover {
   box-shadow: 0 0 0 1px var(--st-line-2) inset;

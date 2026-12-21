@@ -2745,7 +2745,7 @@ pub async fn test_alert_handler(State(state): State<AppState>, headers: HeaderMa
     if !state.alerts.is_configured() {
         return err_response(
             StatusCode::BAD_REQUEST,
-            "未配置告警 Webhook，请先在「系统 → 告警通知」中配置并保存",
+            "未配置告警 Webhook，请先在「通知」页中配置并保存",
         );
     }
     let event = AlertEvent {

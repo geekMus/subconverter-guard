@@ -66,51 +66,58 @@ const subscriptionColumns: DataTableColumn<SubscriptionInsight>[] = [
   {
     key: "sub",
     label: "订阅 ID / 域名",
-    tdClass: "min-w-0 align-top",
+    tdClass: "min-w-0 align-middle",
+    minWidth: 196,
     mobileMinWidth: 132,
-    tabletMinWidth: 170,
+    tabletMinWidth: 168,
   },
   {
     key: "url",
     label: "订阅地址",
     thClass: "hidden lg:table-cell",
-    tdClass: "hidden min-w-[240px] max-w-[420px] align-top lg:table-cell",
+    tdClass: "hidden align-middle lg:table-cell",
+    minWidth: 250,
   },
   {
     key: "requests",
     label: "请求",
     thClass: "hidden md:table-cell",
     tdClass: "mono hidden whitespace-nowrap text-ink md:table-cell",
-    tabletWidth: 72,
+    width: 56,
+    tabletWidth: 56,
   },
   {
     key: "nodes",
     label: "节点",
     thClass: "hidden md:table-cell",
     tdClass: "mono hidden whitespace-nowrap text-ink md:table-cell",
-    tabletWidth: 72,
+    width: 56,
+    tabletWidth: 56,
   },
   {
     key: "traffic",
     label: "流量使用",
     tdClass: "st-sub-traffic min-w-[100px] sm:min-w-[150px]",
+    width: 148,
     mobileWidth: 104,
-    tabletMinWidth: 140,
+    tabletWidth: 136,
   },
-  { key: "expire", label: "到期时间", tdClass: "whitespace-nowrap", mobileWidth: 98, tabletWidth: 108 },
+  { key: "expire", label: "到期时间", tdClass: "whitespace-nowrap", width: 100, mobileWidth: 94, tabletWidth: 96 },
   {
     key: "lastSeen",
     label: "最近出现",
-    thClass: "hidden lg:table-cell",
-    tdClass: "mono hidden whitespace-nowrap text-[11px] text-ink-3 lg:table-cell",
+    thClass: "hidden xl:table-cell",
+    tdClass: "mono hidden whitespace-nowrap text-[11px] text-ink-3 xl:table-cell",
+    width: 110,
   },
   {
     key: "actions",
     label: "操作",
     align: "right",
     thClass: "hidden sm:table-cell",
-    tdClass: "hidden sm:table-cell",
-    tabletWidth: 56,
+    tdClass: "hidden whitespace-nowrap sm:table-cell",
+    width: 172,
+    tabletWidth: 96,
   },
 ];
 
@@ -871,26 +878,14 @@ onMounted(() => {
             >
               {{ item.subId }}
             </div>
-            <div class="flex shrink-0 items-center gap-0.5">
-              <el-button
-                class="st-sub-copy st-el-icon-btn h-8 w-8"
-                title="复制订阅 ID"
-                aria-label="复制订阅 ID"
-                @click.stop="copyText(item.subId)"
-              >
-                <Copy class="h-3.5 w-3.5" />
-              </el-button>
-              <span class="sm:hidden">
-                <el-button
-                  class="st-el-icon-btn st-el-icon-btn--danger h-8 w-8"
-                  title="拉黑该订阅 ID"
-                  aria-label="拉黑该订阅 ID"
-                  @click.stop="emit('quickBan', { type: 'sub_id', pattern: item.subId, reason: '来自订阅统计' })"
-                >
-                  <ShieldBan class="h-3.5 w-3.5" />
-                </el-button>
-              </span>
-            </div>
+            <el-button
+              class="st-sub-copy st-el-icon-btn h-8 w-8"
+              title="复制订阅 ID"
+              aria-label="复制订阅 ID"
+              @click.stop="copyText(item.subId)"
+            >
+              <Copy class="h-3.5 w-3.5" />
+            </el-button>
           </div>
           <div v-if="item.domains.length > 0" class="st-sub-domains mt-1 flex flex-wrap gap-1">
             <span v-for="d in item.domains.slice(0, 2)" :key="d" class="mono text-[10.5px] text-ink-3">
@@ -899,33 +894,34 @@ onMounted(() => {
           </div>
         </template>
         <template #cell-url="{ row: item }">
-          <template v-if="item.subUrls.length > 0">
-            <div class="rounded-field border border-line bg-soft p-2.5">
-              <div class="mono break-all text-[11px] leading-relaxed text-ink">{{ firstUrl(item) }}</div>
-              <div class="mt-1.5 flex flex-wrap items-center gap-1">
-                <UiButton @click.stop="copyText(firstUrl(item))" variant="ghost" size="sm" class="h-7 px-2 text-[0.72rem]">
-                  <Copy class="h-3 w-3" /> 复制地址
-                </UiButton>
-                <UiButton
-                  @click.stop="emit('quickBan', { type: 'url', pattern: firstUrl(item), reason: '来自订阅统计' })"
-                  variant="ghost"
-                  size="sm"
-                  class="h-7 px-2 text-[0.72rem] hover:text-danger"
-                >
-                  <ShieldBan class="h-3 w-3" /> 拉黑地址
-                </UiButton>
-              </div>
-            </div>
+          <div v-if="item.subUrls.length > 0" class="flex min-w-0 items-center gap-1.5">
+            <span
+              class="mono min-w-0 flex-1 truncate text-[11px] leading-relaxed text-ink"
+              :title="item.subUrls.join('\n')"
+            >
+              {{ firstUrl(item) }}
+            </span>
+            <UiButton
+              @click.stop="copyText(firstUrl(item))"
+              variant="ghost"
+              size="sm"
+              class="h-7 shrink-0 px-2 text-[0.72rem]"
+              title="复制订阅地址"
+              aria-label="复制订阅地址"
+            >
+              <Copy class="h-3 w-3" /> 复制地址
+            </UiButton>
             <UiButton
               v-if="item.subUrls.length > 1"
               @click.stop="openUrlDialog(item)"
               variant="ghost"
               size="sm"
-              class="mt-1.5 h-7 px-2 text-[0.72rem]"
+              class="h-7 shrink-0 px-2 text-[0.72rem]"
+              :title="`查看全部 ${item.subUrls.length} 个订阅地址`"
             >
-              查看全部 {{ item.subUrls.length }} 个地址
+              全部 {{ item.subUrls.length }} 个
             </UiButton>
-          </template>
+          </div>
           <span v-else class="text-ink-3">—</span>
         </template>
         <template #cell-requests="{ row: item }">{{ item.requests }}</template>
@@ -966,14 +962,29 @@ onMounted(() => {
         </template>
         <template #cell-lastSeen="{ row: item }">{{ formatTime(item.lastSeen) }}</template>
         <template #cell-actions="{ row: item }">
-          <el-button
-            class="st-el-icon-btn st-el-icon-btn--danger h-8 w-8"
-            title="拉黑该订阅 ID"
-            aria-label="拉黑该订阅 ID"
-            @click.stop="emit('quickBan', { type: 'sub_id', pattern: item.subId, reason: '来自订阅统计' })"
-          >
-            <ShieldBan class="h-3.5 w-3.5" />
-          </el-button>
+          <div class="flex items-center justify-end gap-1">
+            <UiButton
+              @click.stop="emit('quickBan', { type: 'sub_id', pattern: item.subId, reason: '来自订阅统计' })"
+              variant="danger-quiet"
+              size="sm"
+              class="h-7 shrink-0 px-1.5 text-[0.72rem]"
+              title="拉黑该订阅 ID"
+              aria-label="拉黑该订阅 ID"
+            >
+              拉黑订阅 ID
+            </UiButton>
+            <UiButton
+              v-if="item.subUrls.length > 0"
+              @click.stop="emit('quickBan', { type: 'url', pattern: firstUrl(item), reason: '来自订阅统计' })"
+              variant="danger-quiet"
+              size="sm"
+              class="h-7 shrink-0 px-1.5 text-[0.72rem] max-lg:hidden"
+              title="拉黑当前显示的订阅地址"
+              aria-label="拉黑当前显示的订阅地址"
+            >
+              拉黑地址
+            </UiButton>
+          </div>
         </template>
         <template #empty>
           <EmptyState :icon="Gauge" :title="emptyTitle" :description="emptyDesc" />

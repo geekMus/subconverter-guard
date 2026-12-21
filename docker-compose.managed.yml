@@ -36,6 +36,8 @@ services:
       PLUGINS: 0
       SESSION: 0
     volumes:
+      # 代理容器按 docker-socket-proxy 官方用法只读挂载 socket；实际允许的 Docker API 操作由上方环境变量白名单控制。
+      # Subgate 本身不挂载 docker.sock，而是通过 DOCKER_API_URL 连接本代理。
       - /var/run/docker.sock:/var/run/docker.sock:ro
     expose:
       - "2375"

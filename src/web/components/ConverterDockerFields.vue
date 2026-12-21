@@ -6,6 +6,7 @@ import type { DockerFormState } from "../converterDockerForm";
 import UiButton from "./ui/UiButton.vue";
 import UiCheckbox from "./ui/UiCheckbox.vue";
 import UiSelect from "./ui/UiSelect.vue";
+import UiTextarea from "./ui/UiTextarea.vue";
 
 const props = withDefaults(
   defineProps<{
@@ -32,8 +33,8 @@ const networkOptions = computed(() => {
     {
       value: "",
       label: props.defaultNetwork
-        ? `跟随全局默认（${props.defaultNetwork}）`
-        : "跟随全局默认（自动识别）",
+        ? `自动识别（${props.defaultNetwork}）`
+        : "自动识别（默认）",
     },
   ];
   for (const name of names) {
@@ -117,11 +118,11 @@ function addPort() {
             <UiSelect
               :model-value="form.network"
               :options="networkOptions"
-              :placeholder="defaultNetwork || '跟随全局默认'"
+              :placeholder="defaultNetwork ? `自动识别（${defaultNetwork}）` : '自动识别（默认）'"
               aria-label="挂载网络"
               @update:model-value="onNetworkChange"
             />
-            <p class="st-hint">留空沿用 Docker 设置中的默认网络或自动识别；实例通过所选网络内的容器 IP 直连。</p>
+            <p class="st-hint">留空自动识别当前容器网络（默认）；实例通过所选网络内的容器 IP 直连。</p>
           </div>
           <div>
             <div class="st-docker-field-head">
@@ -303,14 +304,22 @@ function addPort() {
       </header>
       <div class="st-form-section-body">
         <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <div>
+          <div class="min-w-0">
             <label class="st-label">DNS 服务器（可选）</label>
-            <el-input v-model="form.dnsText" type="textarea" :rows="3" class="mono" />
+            <UiTextarea
+              v-model="form.dnsText"
+              placeholder="例如 1.1.1.1"
+              aria-label="DNS 服务器"
+            />
             <p class="st-hint">每行或逗号分隔一个 IPv4 / IPv6 地址，最多 8 个；留空使用 Docker 默认 DNS。</p>
           </div>
-          <div>
+          <div class="min-w-0">
             <label class="st-label">额外 Hosts（可选）</label>
-            <el-input v-model="form.extraHostsText" type="textarea" :rows="3" class="mono" />
+            <UiTextarea
+              v-model="form.extraHostsText"
+              placeholder="例如 api.local=192.168.1.10"
+              aria-label="额外 Hosts"
+            />
             <p class="st-hint">每行填写一项，格式为「主机名=IP」（例如 api.local=192.168.1.10）；IP 支持 IPv4、IPv6，也可写 host-gateway 指向宿主机；留空则不添加。</p>
           </div>
         </div>

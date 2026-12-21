@@ -497,6 +497,8 @@ export interface ConverterSettingsView {
   dockerNetwork: string;
   dockerConfigured: boolean;
   autoUpdateCheckIntervalSec: number;
+  dockerApiUrlSource?: string;
+  detectedDockerApiUrl?: string;
 }
 
 export interface DockerNetworkDetail {
@@ -583,7 +585,13 @@ export interface ConverterInstanceView {
 
 export interface ConverterListResponse {
   items: ConverterInstanceView[];
-  settings: { dockerApiUrl: string; dockerNetwork: string; dockerConfigured: boolean };
+  settings: {
+    dockerApiUrl: string;
+    dockerNetwork: string;
+    dockerConfigured: boolean;
+    dockerApiUrlSource?: string;
+    detectedDockerApiUrl?: string;
+  };
   catalog: CatalogEngine[];
 }
 

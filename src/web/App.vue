@@ -9,6 +9,7 @@ import type {
   VersionCheckResponse,
 } from "@shared/types";
 import {
+  Bell,
   Boxes,
   Gauge,
   LayoutDashboard,
@@ -32,6 +33,7 @@ import ConvertersView from "./components/ConvertersView.vue";
 import BlacklistView from "./components/BlacklistView.vue";
 import LoginView from "./components/LoginView.vue";
 import LogsView from "./components/LogsView.vue";
+import NotificationsView from "./components/NotificationsView.vue";
 import OverviewView from "./components/OverviewView.vue";
 import QuickBanModal from "./components/QuickBanModal.vue";
 import SettingsView from "./components/SettingsView.vue";
@@ -51,6 +53,7 @@ type TabKey =
   | "backends"
   | "converters"
   | "settings"
+  | "notifications"
   | "system";
 
 interface NavItem {
@@ -69,6 +72,7 @@ const NAV_ITEMS: NavItem[] = [
   { key: "backends", label: "后端", title: "后端", group: "节点", icon: Server },
   { key: "converters", label: "转换器", title: "转换器", group: "节点", icon: Boxes },
   { key: "settings", label: "设置", title: "设置", group: "系统", icon: Settings },
+  { key: "notifications", label: "通知", title: "通知", group: "系统", icon: Bell },
   { key: "system", label: "系统", title: "系统", group: "系统", icon: Wrench },
 ];
 
@@ -90,6 +94,7 @@ const TAB_KEYS: TabKey[] = [
   "backends",
   "converters",
   "settings",
+  "notifications",
   "system",
 ];
 
@@ -607,6 +612,12 @@ onBeforeUnmount(() => {
             @notify="notify"
             @open-converters="selectTab('converters')"
             @dirty-change="(dirty, count) => handleDirtyChange('settings', dirty, count)"
+          />
+
+          <NotificationsView
+            v-else-if="activeTab === 'notifications'"
+            key="notifications"
+            @notify="notify"
           />
 
           <SystemView

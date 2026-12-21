@@ -122,10 +122,10 @@ docker compose logs subgate 2>&1 | grep "generated random admin password"
 | `REDIRECT_ROOT_TO_ADMIN` | `true` | 管理端口访问 `/` 是否重定向到 `/admin/`（公网端口返回公开入口页（含内置使用说明）） |
 | `DEV_FRONTEND_URL` | 空 | 开发模式：设置后管理端口的 `/admin` 返回 302 到 Vite 地址（如 `http://127.0.0.1:27102`），生产留空 |
 | `SUBGATE_SECRET_KEY` | 空 | 设置后，新保存的后端 Token 会加密存入数据库；丢失该密钥将无法解密旧 Token |
-| `DOCKER_API_URL` | 空（自动检测本机 socket） | Docker 连接地址，支持 `unix:///var/run/docker.sock`、`npipe:////./pipe/docker_engine`、`tcp://`、`http(s)://`；留空自动检测 `/var/run/docker.sock`，后台「转换器 → Docker 设置」保存后优先 |
-| `DOCKER_HOST` | `unix:///var/run/docker.sock`（镜像 ENV 默认；二进制直接运行留空时自动检测本机 socket） | `DOCKER_API_URL` 未设置时使用的标准 Docker 环境变量（格式相同） |
-| `DOCKER_SOCKET_PATH` | `/var/run/docker.sock` | 仅 `docker-compose.yml` 使用：挂载到容器内 `/var/run/docker.sock` 的宿主机 socket 路径（rootless/自定义路径时调整） |
-| `DOCKER_NETWORK` | 空 | 托管转换器默认 Docker 网络；留空自动识别 subgate 容器所在网络，无法识别时回退 `bridge` |
+| `DOCKER_API_URL` | 空（自动检测本机 socket） | Docker 连接回退地址（远程 Docker 或 `docker-socket-proxy` 加固层使用），支持 `unix:///var/run/docker.sock`、`npipe:////./pipe/docker_engine`、`tcp://`、`http(s)://`；已挂载本机 `/var/run/docker.sock` 时优先自动检测本机 socket，无需配置 |
+| `DOCKER_HOST` | `unix:///var/run/docker.sock`（镜像 ENV 默认；二进制直接运行留空时自动检测本机 socket） | `DOCKER_API_URL` 未设置时的标准 Docker 环境变量（格式相同）；仅在未检测到已挂载本机 socket 时作为回退 |
+| `DOCKER_SOCKET_PATH` | `/var/run/docker.sock` | 仅 `docker-compose.yml` 使用：以读写（rw）权限挂载到容器内 `/var/run/docker.sock` 的宿主机 socket 路径（rootless/自定义路径时调整） |
+| `DOCKER_NETWORK` | 空 | 托管转换器默认 Docker 网络（高级回退）；留空自动识别 subgate 容器所在网络，无法识别时回退 `bridge`；后台 Docker 设置不提供默认网络项，默认始终自动 |
 | `CONVERTER_AUTO_UPDATE_CHECK_SEC` | `60` | 自动更新后台扫描间隔（10–3600 秒） |
 
 ### 防护与频率限制
@@ -160,14 +160,14 @@ docker compose logs subgate 2>&1 | grep "generated random admin password"
 
 | 变量 | 默认值 | 说明 |
 |---|---|---|
-| `ALERT_WEBHOOK_URL` | 空 | 告警接收地址初始默认值；后台「系统 → 告警通知」保存后以数据库配置为准（留空保存即关闭告警） |
+| `ALERT_WEBHOOK_URL` | 空 | 告警接收地址初始默认值；后台「通知」页保存后以数据库配置为准（留空保存即关闭告警） |
 | `ALERT_WEBHOOK_TYPE` | `generic` | `generic` / `feishu` / `wecom` / `telegram` 初始默认值 |
 | `ALERT_TELEGRAM_CHAT_ID` | 空 | Telegram 的 chat id（URL 形如 `https://api.telegram.org/bot<token>/sendMessage`） |
 | `ALERT_COOLDOWN_SEC` | `300` | 同一事件多少秒内不重复通知 |
 
-后台「系统 → 告警通知」可直接配置 Webhook 地址、类型、Telegram Chat ID 与相同告警冷却时间，保存后无需重启立即生效并持久化到数据库（Webhook 地址留空保存即关闭告警），配置表单可折叠以保持页面紧凑。
+后台「通知」页可直接配置 Webhook 地址、类型、Telegram Chat ID 与相同告警冷却时间，保存后无需重启立即生效并持久化到数据库（Webhook 地址留空保存即关闭告警）；该页面为独立菜单，同时展示当前告警状态、触发事件与支持的通知渠道说明。
 
-触发事件：节点被自动暂停、连接检测失败、连接检测恢复、节点恢复、全部后端不可用、订阅节点发生变化（新快照对比上一版本出现新增 / 移除 / 变更，按订阅哈希去重并受冷却时间限制）、订阅即将到期（7 天内）/ 已过期、订阅流量达到 80% / 用尽。订阅相关告警按订阅哈希与状态档位去重，消息中的订阅标识会脱敏，不发送完整订阅 Token。后台「系统」页可发送测试告警。
+触发事件：节点被自动暂停、连接检测失败、连接检测恢复、节点恢复、全部后端不可用、订阅节点发生变化（新快照对比上一版本出现新增 / 移除 / 变更，按订阅哈希去重并受冷却时间限制）、订阅即将到期（7 天内）/ 已过期、订阅流量达到 80% / 用尽。订阅相关告警按订阅哈希与状态档位去重，消息中的订阅标识会脱敏，不发送完整订阅 Token。后台「通知」页可发送测试告警。
 
 ---
 
@@ -223,7 +223,8 @@ docker compose logs subgate 2>&1 | grep "generated random admin password"
 - **订阅**：按订阅 ID 汇总请求次数、节点数量、流量使用进度、到期时间（7 天内到期/已过期提醒）、关联域名；支持搜索、按状态筛选（7 天内到期 / 已过期 / 流量紧张 ≥ 80%）、按最近出现 / 到期时间 / 流量使用 / 请求次数排序与拉黑，并可导出当前时间范围内订阅汇总 CSV / JSON（列表最多展示最近 500 个订阅，达到上限时汇总会标注统计范围）。点击任意行（或聚焦后按 Enter/空格）打开订阅详情弹窗，展示订阅摘要、节点数与流量趋势图、订阅快照（可切换历史版本、查看节点名称/协议/服务器/端口/原始配置详情、自动或手动选择任意历史快照对比新增/移除/变更节点、下载原始响应以及二次确认后删除单条快照，删除不影响请求日志与订阅统计）和最近 50 条请求列表，点击历史请求可切换下方请求详情（复用请求日志详情组件）；表格中的复制、拉黑与查看全部地址按钮不会触发行点击。
 - **后端**：后端状态汇总（缓存开启或存在缓存时显示缓存命中条）、分配与缓存设置（使用统一草稿保存栏，修改后即使后端池刷新也不会覆盖未保存内容，支持放弃/保存）、顶部工具（刷新、全部测试、全部重载、清除缓存）、后端卡片（状态、请求/失败/接手/延迟、12 小时迷你柱状图、权重、超时、版本、最近检测时间、错误信息、启用与“暂停接新请求”开关、测试连接/重新加载配置/刷新规则/清除缓存/编辑/删除）、添加/编辑节点弹窗。
 - **设置**：双列紧凑布局，按“站点品牌（站点名称、上传 PNG/JPG/WebP/SVG 图标并自动压缩，可恢复默认）/ 访问防护（频率限制、自动封禁、按订阅 ID 限流、反向代理 IP 透传）/ 公开 /version 标识（提供者名称）/ IP 归属地（查询模式与本地数据库路径）/ 订阅快照（开关、保留天数、最大条数、总容量上限）/ 日志保留”分组，关闭的配置项自动折叠隐藏输入框，避免无关配置占位；订阅识别完全自动，不提供识别规则配置。反向代理可信列表默认仅本机回环，建议只填写实际代理 IP。仅在存在未保存修改时于页面顶部显示保存栏（显示未保存项数量、放弃更改/保存设置并支持 Ctrl/⌘+S）；离开有未保存修改的页面时会二次确认。
-- **系统**：集中放置即时生效的账户与运维操作及只读信息：告警通知（后台编辑 Webhook 地址 / 类型 / Telegram Chat ID / 冷却时间并保存立即生效与持久化、发送测试告警）、配置导入导出（勾选敏感项时同时导出后端 Token 与告警通知配置；导入前二次确认并预览覆盖范围，先完整校验后单事务应用，告警配置导入后立即生效）、管理密码修改（支持行内校验）、两步验证（TOTP 启用/关闭）、存储与数据（占用查看、分类清理与自动空间回收）与最近 20 条管理员操作记录（支持按时间倒序流式导出全部操作记录 CSV / JSON）。
+- **通知**：独立菜单页面（侧栏「系统」分组），展示告警通知启用状态与当前配置（Webhook 地址 / 渠道类型 / Telegram Chat ID / 同类告警冷却时间），支持编辑配置并保存立即生效与持久化、发送测试告警；同时列出支持的触发事件与通知渠道（generic / 飞书 / 企业微信 / Telegram）说明。
+- **系统**：集中放置即时生效的账户与运维操作及只读信息：配置导入导出（勾选敏感项时同时导出后端 Token 与告警通知配置；导入前二次确认并预览覆盖范围，先完整校验后单事务应用，告警配置导入后立即生效，可在「通知」页查看）、管理密码修改（支持行内校验）、两步验证（TOTP 启用/关闭）、存储与数据（占用查看、分类清理与自动空间回收）与最近 20 条管理员操作记录（支持按时间倒序流式导出全部操作记录 CSV / JSON）。
 - **精简展示与信息边界**：登录页只保留品牌、主题切换图标（跟随系统 / 浅色 / 深色循环）与管理员密码登录表单，不展示底部链接、版本或版权信息；登录后左侧边栏顶部显示品牌图标与名称，中间为分组导航（监控 / 节点 / 系统），底部以分隔线区隔并显示构建时注入的日期版本号；顶栏显示当前页面标题、后端状态胶囊、主题切换图标与退出登录按钮。站点名称与图标可在「设置 → 站点品牌」中自定义（图标支持 PNG/JPG/WebP/SVG，位图自动压缩为 128×128，留空名称或图标使用内置默认），保存后同步更新侧栏、登录页、公网 `/` 门户与错误页、浏览器标题与 favicon，`/api/admin/me` 返回版本号与站点品牌信息（不返回提交号、分支或构建时间）。公网 `27100` 的 `/` 保留 header、公开转换入口与内置使用说明，公网错误页只保留状态码、简短标题与返回首页按钮；公网页面不输出构建元数据、控制台归属日志或版本/归属响应头。
 
 后台所有页面采用统一的扁平化控制台布局：桌面端为固定左侧边栏（顶部品牌图标与名称、按「监控 / 节点 / 系统」分组的导航、底部以分隔线区隔的版本信息）+ 右侧内容区（顶栏显示当前页面标题、后端状态、主题切换图标与退出登录，下方为卡片式内容）；宽度小于 `<1024px` 时侧栏隐藏，改为顶栏汉堡菜单展开抽屉导航（抽屉包含顶部品牌、导航与底部版本信息，矮屏与窄屏下保持可滚动）。响应式字号与控件尺寸按三档协调：桌面端（≥1024px）保持紧凑密度；平板端（640–1023px）适度放大表格、表单、按钮与标签；手机端（≤639px）统一提升可读性与触控面积（表单控件高度 40px，输入框字号 16px，按钮 36–40px，状态标签 24px，表格正文 13px，弹窗与抽屉适配窄屏）；弹窗按场景提供 420 / 560 / 720 / 860px 四档宽度并在窄屏限制在视口内，头部与底部操作区固定、内容区统一滚动，日志弹窗取消嵌套滚动和重复说明，并使用按断点隐藏次要列与自适应列宽避免表格被挤压：订阅列表在手机端仅保留「订阅 ID / 域名」「流量使用」「到期时间」三列（订阅地址与操作在详情弹窗中查看），快照节点表在手机端仅保留「节点名称」「详情」两列，其余表格按关键列优先分配宽度。表格高度按行数自适应：默认最多展示 10 行，超过 10 行时才由表格内容区滚动；不足 10 行按实际行数展示且最小保留 5 行高度，空表格同样保留 5 行区域；页面内容超出视口时由主内容区整体滚动，不再强行把表格压缩到固定视口高度。主内容区、弹窗内容区、代码块与表格滚动条统一使用项目滚动条样式（共享粗细、圆角与颜色变量）；表格在行数超过 10 行或列宽超出时始终显示滚动条，不再依赖悬停才出现。各页面首次进入时先显示统一加载态，数据全部就绪后一次性展示最终内容；刷新、分页或切换筛选时保留现有内容，不回退到空数据或未配置状态。手机端订阅概览压缩为四列指标条、筛选区改为两行两列网格，日志页将导出/清空/刷新收拢为单行操作区、日志摘要按行换行完整展示，转换器卡片的标题、标签与操作按钮统一分组排布。请求日志、订阅统计、黑名单规则与操作记录列表底栏统一提供条目统计与每页条数选择（10 / 20 / 50 / 100 条，默认 10 条，偏好持久化到 `localStorage` 的 `sg_table_page_size`），切换分页或条数时筛选条件与导出范围保持不变。订阅详情弹窗的最近请求表在手机端改为短时间格式与紧凑流量格式。侧栏/抽屉底部以分隔线区隔版本区域并显示版本号胶囊，点击版本号打开版本信息弹窗，可查看当前/最新版本、检查 GHCR 镜像标签更新并打开 GitHub 仓库与镜像仓库链接；发现新版本时版本胶囊高亮并显示提示点。整体保持实色表面、细描边与单一蓝色强调色，不使用毛玻璃背景采样。主题切换为顶栏图标按钮，点击按“跟随系统 → 浅色 → 深色”循环（默认跟随系统，持久化到 `localStorage` 的 `sg_theme`），支持系统配色变化与跨标签页同步，切换时按点击位置播放圆形揭示动画（尊重减少动态效果设置）。有可保存草稿的页面仅在存在未保存修改时显示保存栏，并在切换页面/退出登录或关闭页面时提示未保存修改。当前页面写入 URL hash（如 `#converters`），刷新后保持所在页面。管理后台内嵌静态资源对支持 gzip 的客户端启用 gzip 压缩（首次请求后缓存在内存中），带指纹的 JS/CSS 等资源使用一年 immutable 缓存。
@@ -396,11 +397,11 @@ SQLite 表：
 
 后台「转换器」页提供统一入口，旧的「后端」页仍保留手动添加外部后端的能力（`source=manual`）。目前自部署转换器仅支持 `subconverter` 引擎和 Docker 安装方式，不再支持外部自定义适配器协议或本地受管进程 / 二进制模式。
 
-- **转换器目录**：仅内置 `subconverter` 引擎（容器端口 25500）与官方镜像仓库 `tindy2013/subconverter`；安装弹窗先选择转换器，再选择镜像预设（官方最新版 latest / 0.9.0 / 0.8.1）或自定义镜像/标签。自定义输入可填标签（如 `0.9.0`，自动补全为官方地址）或带镜像仓库前缀的官方镜像地址，其他镜像仓库会被前后端共同拒绝，避免把非 subconverter 镜像误当成所选转换器；不再提供单独的快速安装卡片。安装弹窗按编号分区展示（1 转换器与镜像、2 实例与端口、3 网络与容器、4 挂载目录、5 DNS 与 Hosts、6 环境变量与自动更新），字段标签与分区标题使用不同颜色层级；表单不预填挂载目录、端口映射、网络、容器 IP、重启策略、端口协议或示例环境变量等默认值，未指定项通过分区提示明确声明 Docker 默认行为。修改器会记录手动添加的外部后端，托管实例不会替换它们。
-- **Docker 驱动**：通过 Docker Engine API 创建并管理带 `subgate.managed=true` 标签的容器。支持直接连接本机 Docker socket（`unix:///var/run/docker.sock`，Windows 为 `npipe:////./pipe/docker_engine`）、`tcp://`、`http(s)://`（受限 `docker-socket-proxy`）。在容器内挂载 `/var/run/docker.sock` 后会自动检测并连接，无需任何配置；也可通过环境变量 `DOCKER_API_URL` / `DOCKER_HOST` 或后台「转换器 → Docker 设置」指定（后台保存后优先，留空恢复自动检测）。`DOCKER_NETWORK`/后台网络留空时，会尝试读取 subgate 自身容器网络（无法识别回退 `bridge`）；托管容器通过容器 IP 直连，内部探测使用绕过系统代理的直连客户端。网络列表接口会自动对每个网络补查详情，兼容 Docker 29+ 列表省略容器信息的行为，确保已占用 IP 信息完整返回。
-- **Docker 连接门禁**：尚未配置 Docker 或连接检测失败时，「转换器」页仅展示连接引导（当前状态、重新检测与挂载说明）和 Docker 设置区域，不展示托管实例列表、实例操作与权重建议；连接成功后展示完整页面。
+- **转换器目录**：仅内置 `subconverter` 引擎（容器端口 25500）与官方镜像仓库 `tindy2013/subconverter`；安装弹窗先选择转换器，再选择镜像；镜像选项仅提供「最新版（`latest`）」与「自定义镜像 / 标签」两项，默认选择最新版（固定跟随官方 `tindy2013/subconverter:latest` 标签，自动使用官方当前最新构建）。自定义输入可填官方标签（自动补全为官方地址）或带镜像仓库前缀的官方镜像地址，其他镜像仓库会被前后端共同拒绝，避免把非 subconverter 镜像误当成所选转换器；不再提供单独的快速安装卡片。安装弹窗按编号分区展示（1 转换器与镜像、2 实例与端口、3 网络与容器、4 挂载目录、5 DNS 与 Hosts、6 环境变量与自动更新），字段标签与分区标题使用不同颜色层级；表单不预填挂载目录、端口映射、网络、容器 IP、重启策略、端口协议或示例环境变量等默认值，未指定项通过分区提示明确声明 Docker 默认行为。修改器会记录手动添加的外部后端，托管实例不会替换它们。
+- **Docker 驱动**：通过 Docker Engine API 创建并管理带 `subgate.managed=true` 标签的容器。支持直接连接本机 Docker socket（`unix:///var/run/docker.sock`，Windows 为 `npipe:////./pipe/docker_engine`）、`tcp://`、`http(s)://`（受限 `docker-socket-proxy`）。**只需要把宿主机 `/var/run/docker.sock` 以读写（rw）权限挂载到容器内同一路径**，程序会自动检测并连接（优先于手动保存值与环境变量），默认容器网络自动识别，后台不再要求填写连接地址或默认网络。Docker 挂载只有读写（rw）和只读（ro），没有只写；直连必须使用读写，只读无法限制 Docker API 写入。仅当未挂载本机 socket（远程 Docker 或 `docker-socket-proxy` 加固层）时，才通过环境变量 `DOCKER_API_URL` / `DOCKER_HOST` 提供回退地址（兼容 API 仍支持 `PUT /api/admin/converters/settings` 保存手动地址，优先级低于已挂载的本机 socket）。`DOCKER_NETWORK` 仅作为高级回退，留空时尝试读取 subgate 自身容器网络（无法识别回退 `bridge`）；托管容器通过容器 IP 直连，内部探测使用绕过系统代理的直连客户端。网络列表接口会自动对每个网络补查详情，兼容 Docker 29+ 列表省略容器信息的行为，确保已占用 IP 信息完整返回。
+- **Docker 连接门禁**：尚未配置 Docker 或连接检测失败时，「转换器」页仅展示连接引导（当前状态、自动检测结果、重新检测与挂载说明）和 Docker 连接状态区域，不展示托管实例列表、实例操作与权重建议；连接成功后展示完整页面。挂载引导会明确标注宿主机与容器内路径均为 `/var/run/docker.sock`、权限选择读写（rw），并说明只读（ro）不能限制 Docker API 写入、只写模式不存在。
 - **Docker 容器自定义配置**（聚焦转换器托管场景）：安装时或实例卡片「容器配置」中可设置：
-  - `network`：从 Docker 网络列表选择实例挂载网络，留空沿用全局默认网络；不支持 `host` / `none`（实例需要容器 IP 直连健康检查与后端流量）。网络接口会额外返回 IPv4 子网、网关与已占用 IP（`details`），供安装弹窗选择与校验。
+  - `network`：从 Docker 网络列表选择实例挂载网络，留空自动识别当前容器网络（全局默认始终自动，不再提供默认网络设置项）；不支持 `host` / `none`（实例需要容器 IP 直连健康检查与后端流量）。网络接口会额外返回 IPv4 子网、网关与已占用 IP（`details`），供安装弹窗选择与校验。
   - `ipAddress`：可选的容器 IPv4 静态地址；安装弹窗不预设网络与容器 IP，也不提供随机生成，留空由 Docker 自动分配；如需静态地址请由用户自行填写。Docker 默认 `bridge` 网络不支持固定容器 IP，前端会提示留空。后端按网络子网、网络/广播地址与网关校验，并在容器创建请求中使用 `IPAMConfig.IPv4Address`。
   - `mounts`：最多 16 条 bind 挂载或 Docker 命名卷 `{source, target, readOnly}`；默认不添加任何挂载（未指定即不挂载），容器内路径必须为以 `/` 开头的绝对路径且不能重复。
   - `ports`：最多 32 条端口声明/映射 `{hostIp, hostPort, containerPort, protocol}`；每条都会写入 `ExposedPorts` 声明容器端口，只有用户明确填写 `hostPort` 时才生成 `PortBindings` 宿主机映射；`hostPort` 留空时不映射宿主机端口，也不会由 Docker 自动分配随机端口；`hostIp` 仅用于显式映射并同时支持 IPv4 与 IPv6（填写 `hostIp` 时必须同时填写 `hostPort`）；`protocol` 支持 `tcp`/`udp`，留空时按 `tcp` 处理（不保存默认协议值）；容器主端口始终声明暴露，安装弹窗隐藏端口区域，安装后可在「容器配置」自行声明或映射。
@@ -431,17 +432,17 @@ SQLite 表：
 ### 10.4 新增管理 API 与配置
 
 - `GET /api/admin/version/check`：检查 GHCR 公共镜像日期版本标签并返回当前/最新版本、是否有更新与仓库地址
-- `GET /api/admin/converters/catalog`：转换器目录（仅 subconverter，驱动仅 `docker`；含官方镜像预设与仓库限制）、默认配置与安全警告
+- `GET /api/admin/converters/catalog`：转换器目录（仅 subconverter，驱动仅 `docker`；仅含最新版镜像选项与仓库限制）、默认配置与安全警告
 - `GET /api/admin/converters` / `POST /api/admin/converters`：实例列表 / 安装（仅支持 `engine=subconverter` 与 `driver=docker`，其他引擎或进程驱动返回 400）
 - `PATCH /api/admin/converters/{id}` / `DELETE /api/admin/converters/{id}`：修改自动更新配置或 Docker 容器配置（`dockerConfig`，运行中实例会重建容器）/ 卸载（遗留进程模式实例仅允许卸载）
 - `POST /api/admin/converters/{id}/start|stop|restart|check-update|update|rollback`；`GET /api/admin/converters/{id}/logs?tail=200`
 - `POST /api/admin/converters/auto-update/run`：立即执行一次到期自动更新扫描
 - `POST /api/admin/converters/{id}/bind-backend`：将已部署转换器关联为托管后端（自动复用运行地址与 Token；已关联时幂等返回，可附带 `weight` / `enabled` / `drain` / `timeoutMs` / `tags` 覆盖项）
-- `GET /api/admin/converters/settings` / `PUT /api/admin/converters/settings` / `POST /api/admin/converters/settings/test`：Docker API 与默认网络设置/连通性测试
+- `GET /api/admin/converters/settings` / `PUT /api/admin/converters/settings` / `POST /api/admin/converters/settings/test`：Docker 连接信息（含 `dockerApiUrlSource` 来源与 `detectedDockerApiUrl` 自动检测结果）、兼容的手动设置接口与连通性测试
 - `GET /api/admin/converters/docker/networks`：列出 Docker 网络供实例挂载网络选择
-- `GET /api/admin/converters/settings` 返回当前默认网络；`converter_instances` 表保存实例与 `docker_config_json` 容器高级配置（旧库启动时自动补列）
+- `GET /api/admin/converters/settings` 返回当前连接地址、来源与自动检测结果（默认容器网络自动识别）；`converter_instances` 表保存实例与 `docker_config_json` 容器高级配置（旧库启动时自动补列）
 - `GET /api/admin/backends/weight-suggestions`
-- 环境变量：`DOCKER_API_URL`（兼容标准 `DOCKER_HOST`；支持 `unix://`、`npipe://`、`tcp://`、`http(s)://`；留空自动检测 `/var/run/docker.sock`）、`DOCKER_NETWORK`、`CONVERTER_AUTO_UPDATE_CHECK_SEC`（后台设置优先于环境变量默认值，后台留空则回退环境变量并自动检测）；托管转换器仅使用 Docker 驱动，`CONVERTERS_DIR` 不再提供配置。数据库新增 `converter_instances` 表，`backends` 表新增 `source`（旧版 `engine` / `capabilities_json` 与 `request_logs.route_rule` / `route_reason` 列不再使用，旧库可保留忽略）。
+- 环境变量：`DOCKER_API_URL`（兼容标准 `DOCKER_HOST`；支持 `unix://`、`npipe://`、`tcp://`、`http(s)://`；仅在未挂载本机 `/var/run/docker.sock` 时作为回退）、`DOCKER_NETWORK`、`CONVERTER_AUTO_UPDATE_CHECK_SEC`；连接地址优先级为已挂载的本机 socket > 手动保存值 > `DOCKER_API_URL` > `DOCKER_HOST`，默认容器网络自动识别。托管转换器仅使用 Docker 驱动，`CONVERTERS_DIR` 不再提供配置。数据库新增 `converter_instances` 表，`backends` 表新增 `source`（旧版 `engine` / `capabilities_json` 与 `request_logs.route_rule` / `route_reason` 列不再使用，旧库可保留忽略）。
 
 ---
 
