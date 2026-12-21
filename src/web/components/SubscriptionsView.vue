@@ -20,7 +20,9 @@ import ConfirmDialog from "./ui/ConfirmDialog.vue";
 import DataTable from "./ui/DataTable.vue";
 import EmptyState from "./ui/EmptyState.vue";
 import type { DataTableColumn } from "./ui/dataTable";
+import { useTablePageSize } from "../tablePageSize";
 import UiDialog from "./ui/UiDialog.vue";
+import UiPagination from "./ui/UiPagination.vue";
 import UiSelect from "./ui/UiSelect.vue";
 import UiButton from "./ui/UiButton.vue";
 
@@ -203,6 +205,26 @@ const filtered = computed(() => {
   }
   return sorted;
 });
+
+const page = ref(1);
+const pageSize = useTablePageSize();
+const pageCount = computed(() => Math.max(1, Math.ceil(filtered.value.length / Math.max(1, pageSize.value))));
+const paged = computed(() => {
+  const current = Math.min(Math.max(1, page.value), pageCount.value);
+  const start = (current - 1) * pageSize.value;
+  return filtered.value.slice(start, start + pageSize.value);
+});
+
+watch([query, statusFilter, sortBy, hoursValue], () => {
+  page.value = 1;
+});
+watch(pageCount, (count) => {
+  if (page.value > count) page.value = count;
+});
+function onPageSizeChange(next: number) {
+  pageSize.value = next;
+  page.value = 1;
+}
 
 const summary = computed(() => {
   const now = Date.now();
@@ -765,7 +787,7 @@ onMounted(() => {
       <div class="st-subs-filters flex flex-wrap items-end gap-2">
         <label class="st-filter-field min-w-0 flex-1 sm:min-w-[200px]">
           <span class="st-filter-label">搜索订阅</span>
-          <el-input v-model="query" placeholder="订阅 ID、订阅地址或域名" clearable>
+          <el-input v-model="query" placeholder="订阅 ID / 域名" clearable>
             <template #prefix>
               <Search class="h-3.5 w-3.5" />
             </template>
@@ -821,7 +843,7 @@ onMounted(() => {
     <div class="st-card st-table-card overflow-hidden">
       <DataTable
         :columns="subscriptionColumns"
-        :rows="filtered"
+        :rows="paged"
         :row-key="(row) => row.subId"
         label="订阅统计"
         :loading="loading && items.length === 0"
@@ -949,6 +971,15 @@ onMounted(() => {
           <EmptyState :icon="Gauge" :title="emptyTitle" :description="emptyDesc" />
         </template>
       </DataTable>
+      <UiPagination
+        :total="filtered.length"
+        :page="page"
+        :page-size="pageSize"
+        unit="个订阅"
+        :disabled="loading"
+        @update:page="page = $event"
+        @update:page-size="onPageSizeChange"
+      />
     </div>
 
     <UiDialog

@@ -1,13 +1,15 @@
 <script setup lang="ts">
 import type { BlacklistEntry, BlacklistType } from "@shared/types";
 import { Plus, RefreshCw, ShieldBan, Trash2 } from "lucide-vue-next";
-import { computed, onMounted, reactive, ref } from "vue";
+import { computed, onMounted, reactive, ref, watch } from "vue";
 import { api } from "../api";
 import { BLACKLIST_TYPE_META, formatExpiry, formatTime } from "../format";
+import { useTablePageSize } from "../tablePageSize";
 import ConfirmDialog from "./ui/ConfirmDialog.vue";
 import DataTable from "./ui/DataTable.vue";
 import EmptyState from "./ui/EmptyState.vue";
 import type { DataTableColumn } from "./ui/dataTable";
+import UiPagination from "./ui/UiPagination.vue";
 import UiSegmented from "./ui/UiSegmented.vue";
 import UiSwitch from "./ui/UiSwitch.vue";
 import UiButton from "./ui/UiButton.vue";
@@ -70,6 +72,25 @@ const counts = computed<Record<string, number>>(() => {
 const filteredRules = computed(() =>
   filterType.value === "all" ? rules.value : rules.value.filter((r) => r.type === filterType.value),
 );
+
+const page = ref(1);
+const pageSize = useTablePageSize();
+const pageCount = computed(() => Math.max(1, Math.ceil(filteredRules.value.length / Math.max(1, pageSize.value))));
+const pagedRules = computed(() => {
+  const current = Math.min(Math.max(1, page.value), pageCount.value);
+  const start = (current - 1) * pageSize.value;
+  return filteredRules.value.slice(start, start + pageSize.value);
+});
+watch(filterType, () => {
+  page.value = 1;
+});
+watch(pageCount, (count) => {
+  if (page.value > count) page.value = count;
+});
+function onPageSizeChange(next: number) {
+  pageSize.value = next;
+  page.value = 1;
+}
 
 const emptyTitle = computed(() =>
   filterType.value === "all" ? "暂无黑名单规则" : "当前分类暂无规则",
@@ -156,7 +177,7 @@ onMounted(() => {
         <div class="st-seg-scroll min-w-0 overflow-x-auto">
           <UiSegmented v-model="filterType" :options="filterTabOptions" aria-label="黑名单类型筛选" />
         </div>
-        <div class="flex shrink-0 items-center gap-2">
+        <div class="st-blacklist-actions flex shrink-0 items-center gap-2">
           <UiButton :disabled="loading" @click="load" variant="quiet" size="sm">
             <RefreshCw class="h-3.5 w-3.5" :class="{ 'animate-spin': loading }" />
             刷新
@@ -173,7 +194,7 @@ onMounted(() => {
     <div class="st-card st-table-card overflow-hidden">
       <DataTable
         :columns="ruleColumns"
-        :rows="filteredRules"
+        :rows="pagedRules"
         :row-key="(row) => row.id"
         label="黑名单规则"
         :loading="loading && rules.length === 0"
@@ -228,6 +249,15 @@ onMounted(() => {
           />
         </template>
       </DataTable>
+      <UiPagination
+        :total="filteredRules.length"
+        :page="page"
+        :page-size="pageSize"
+        unit="条规则"
+        :disabled="loading"
+        @update:page="page = $event"
+        @update:page-size="onPageSizeChange"
+      />
     </div>
 
     <ConfirmDialog

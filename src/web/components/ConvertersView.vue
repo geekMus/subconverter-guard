@@ -603,14 +603,14 @@ onMounted(() => {
     <template v-else>
       <!-- Instances -->
       <section id="converters-instances" class="st-card p-4">
-        <div class="flex flex-wrap items-center justify-between gap-3">
+        <div class="st-conv-instances-head flex flex-wrap items-center justify-between gap-3">
           <div class="st-card-head-main">
             <span class="st-head-icon st-head-icon--blue"><Boxes class="h-3.5 w-3.5" /></span>
             <h3 class="st-section-title">托管实例</h3>
             <el-tag class="st-pill">{{ instances.length }} 个实例</el-tag>
             <el-tag v-if="converterSettings && !converterSettings.dockerConfigured" class="st-pill st-pill--warn">Docker 未配置</el-tag>
           </div>
-          <div class="flex flex-wrap items-center gap-2">
+          <div class="st-conv-header-actions flex flex-wrap items-center gap-2">
             <UiButton :disabled="loading" @click="loadAll" variant="quiet" size="sm">
               <RefreshCw class="h-3.5 w-3.5" :class="{ 'animate-spin': loading }" />
               刷新
@@ -639,18 +639,18 @@ onMounted(() => {
               <div class="flex min-w-0 items-center gap-2.5">
                 <span class="st-head-icon st-head-icon--teal"><Server class="h-3.5 w-3.5" /></span>
                 <div class="min-w-0">
-                  <div class="flex flex-wrap items-center gap-2">
-                    <h3 class="truncate font-display text-[0.98rem] font-semibold text-ink">{{ inst.name }}</h3>
-                    <el-tag class="st-pill">subconverter</el-tag>
-                    <el-tag class="st-pill">{{ DRIVER_LABELS[inst.driver] ?? inst.driver }}</el-tag>
-                    <el-tag v-if="inst.autoUpdate" class="st-pill st-pill--accent">自动更新</el-tag>
-                  </div>
+                  <h3 class="truncate font-display text-[0.98rem] font-semibold text-ink">{{ inst.name }}</h3>
                   <p class="mono mt-0.5 truncate text-[11px] text-ink-3" :title="inst.url">{{ inst.url || "未登记后端地址" }}</p>
                 </div>
               </div>
               <el-tag class="st-pill st-pill--dot shrink-0" :class="statusMeta(inst).className">
                 {{ statusMeta(inst).label }}
               </el-tag>
+            </div>
+            <div class="mt-2 flex flex-wrap items-center gap-1.5">
+              <el-tag class="st-pill">subconverter</el-tag>
+              <el-tag class="st-pill">{{ DRIVER_LABELS[inst.driver] ?? inst.driver }}</el-tag>
+              <el-tag v-if="inst.autoUpdate" class="st-pill st-pill--accent">自动更新</el-tag>
             </div>
 
             <dl class="mt-3 grid grid-cols-2 gap-x-3 gap-y-2 text-[11px] text-ink-3">
@@ -673,11 +673,11 @@ onMounted(() => {
             </dl>
 
             <p
-              v-if="inst.driver === 'docker'"
+              v-if="inst.driver === 'docker' && dockerConfigSummary(inst)"
               class="mt-2 truncate text-[11px] text-ink-3"
               :title="dockerConfigSummary(inst)"
             >
-              {{ dockerConfigSummary(inst) }}
+              容器配置 · {{ dockerConfigSummary(inst) }}
             </p>
 
             <p
@@ -698,7 +698,7 @@ onMounted(() => {
             <div class="mt-auto pt-3">
               <div
                 v-if="inst.driver === 'docker'"
-                class="flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-line pt-3 text-[11px] text-ink-3"
+                class="st-conv-schedule flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-line pt-3 text-[11px] text-ink-3"
               >
                 <span class="flex items-center gap-2">
                   <UiSwitch
@@ -725,7 +725,7 @@ onMounted(() => {
                 <el-tag v-if="inst.hasPreviousVersion" class="st-pill">可回滚</el-tag>
               </div>
 
-              <div class="mt-2.5 flex flex-wrap items-center gap-1.5">
+              <div class="st-conv-actions mt-2.5 flex flex-wrap items-center gap-1.5">
               <template v-if="inst.driver === 'docker'">
               <UiButton
                 v-if="inst.status !== 'running'"
@@ -804,17 +804,17 @@ onMounted(() => {
 
       <!-- Catalog -->
       <section id="converters-catalog" class="st-card px-4 py-3">
-        <div class="flex flex-wrap items-center gap-2">
+        <div class="st-quick-install flex flex-wrap items-center gap-2">
           <div class="st-card-head-main">
             <span class="st-head-icon st-head-icon--blue"><FlaskConical class="h-3.5 w-3.5" /></span>
             <h3 class="st-section-title">快速安装</h3>
             <el-tag class="st-pill">{{ catalogEngines.length }} 种</el-tag>
           </div>
-          <div class="ml-auto flex flex-wrap items-center gap-1.5">
+          <div class="st-quick-list ml-auto flex flex-wrap items-center gap-1.5">
             <div
               v-for="entry in catalogEngines"
               :key="entry.id"
-              class="flex items-center gap-1.5 rounded-field border border-line bg-soft py-1 pl-2.5 pr-1"
+              class="st-quick-item flex items-center gap-1.5 rounded-field border border-line bg-soft py-1 pl-2.5 pr-1"
               :title="entry.name + ' · ' + (entry.image || '自定义镜像') + ' · 端口 ' + entry.defaultPort + '/' + entry.protocol + ' · ' + entry.description"
             >
               <span class="font-display text-[11.5px] font-semibold whitespace-nowrap text-ink">

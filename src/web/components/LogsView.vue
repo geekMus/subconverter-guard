@@ -23,10 +23,12 @@ import {
 import RequestLogDetail from "./RequestLogDetail.vue";
 import ConfirmDialog from "./ui/ConfirmDialog.vue";
 import EmptyState from "./ui/EmptyState.vue";
+import { useTablePageSize } from "../tablePageSize";
 import UiButton from "./ui/UiButton.vue";
 import UiDialog from "./ui/UiDialog.vue";
 import DataTable from "./ui/DataTable.vue";
 import type { DataTableColumn } from "./ui/dataTable";
+import UiPagination from "./ui/UiPagination.vue";
 import UiSelect from "./ui/UiSelect.vue";
 
 const props = defineProps<{
@@ -152,7 +154,7 @@ const items = ref<RequestLogRecord[]>([]);
 const total = ref(0);
 const storage = ref<LogStorageStats | null>(null);
 const page = ref(1);
-const pageSize = 30;
+const pageSize = useTablePageSize();
 const loading = ref(false);
 const selected = ref<RequestLogRecord | null>(null);
 const liveEnabled = ref(true);
@@ -161,8 +163,6 @@ const confirmClearOpen = ref(false);
 const clearing = ref(false);
 const showAdvanced = ref(false);
 let eventSource: EventSource | null = null;
-
-const totalPages = computed(() => Math.max(1, Math.ceil(total.value / pageSize)));
 
 function cacheMeta(status: string | null): { label: string; className: string } | null {
   if (status === "hit") return { label: "使用缓存", className: "st-pill--ok" };
@@ -211,7 +211,7 @@ async function fetchLogs(targetPage = page.value) {
     const res = await api.logs({
       ...appliedApiParams(),
       page: page.value,
-      pageSize,
+      pageSize: pageSize.value,
     });
     if (seq !== fetchSeq) return;
     items.value = res.items;
@@ -227,6 +227,17 @@ async function fetchLogs(targetPage = page.value) {
 
 function applyFilters() {
   Object.assign(appliedFilters, normalizedFilters(filters));
+  void fetchLogs(1);
+}
+
+function onPageChange(next: number) {
+  if (next === page.value) return;
+  void fetchLogs(next);
+}
+
+function onPageSizeChange(next: number) {
+  pageSize.value = next;
+  page.value = 1;
   void fetchLogs(1);
 }
 
@@ -294,7 +305,7 @@ function connectSse() {
       if (matchesAppliedFilter(log)) {
         total.value += 1;
         if (page.value === 1) {
-          items.value = [log, ...items.value].slice(0, pageSize);
+          items.value = [log, ...items.value].slice(0, pageSize.value);
         }
       }
     } catch {
@@ -381,7 +392,7 @@ onBeforeUnmount(() => {
             <span class="st-filter-label">关键词</span>
             <el-input
               v-model="filters.q"
-              placeholder="IP、订阅地址、订阅 ID、后端或错误信息"
+              placeholder="IP、订阅或错误信息"
               clearable
             >
               <template #prefix>
@@ -639,21 +650,15 @@ onBeforeUnmount(() => {
       </DataTable>
 
       <!-- Pagination -->
-      <div class="flex items-center justify-between gap-3 border-t border-line px-4 py-3 text-xs">
-        <span class="text-ink-3">
-          共 <strong class="mono font-medium text-ink">{{ total }}</strong> 条记录
-        </span>
-        <el-pagination
-          class="st-pagination"
-          background
-          layout="prev, pager, next"
-          :current-page="page"
-          :page-size="pageSize"
-          :pager-count="5"
-          :total="total"
-          @current-change="fetchLogs"
-        />
-      </div>
+      <UiPagination
+        :total="total"
+        :page="page"
+        :page-size="pageSize"
+        unit="条记录"
+        :disabled="loading"
+        @update:page="onPageChange"
+        @update:page-size="onPageSizeChange"
+      />
     </div>
 
     <!-- Detail modal -->

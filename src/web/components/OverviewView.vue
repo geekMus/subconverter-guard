@@ -71,7 +71,7 @@ const cards = computed(() => {
       tone: "blue",
       value: s ? s.todayRequests.toLocaleString() : "—",
       sub: s
-        ? `近 ${s.windowHours} 小时 ${s.totalRequests.toLocaleString()} 次 · 缓存 ${s.cacheHits} 次`
+        ? `近 ${s.windowHours}\u00a0小时 ${s.totalRequests.toLocaleString()}\u00a0次 · 缓存 ${s.cacheHits}\u00a0次`
         : "等待数据",
     },
     {
@@ -200,7 +200,7 @@ const rankingGroups = computed(() => {
             <span class="st-head-icon st-head-icon--teal"><Server class="h-3.5 w-3.5" /></span>
             <div class="min-w-0">
               <h2 class="st-card-title">后端池</h2>
-              <p class="st-card-meta">{{ poolStrategy }} · 最多尝试 {{ pool?.routing.maxAttempts ?? 2 }} 次</p>
+              <p class="st-card-meta">{{ poolStrategy }} · 最多 {{ pool?.routing.maxAttempts ?? 2 }} 次</p>
             </div>
           </div>
           <div class="st-card-head-actions">

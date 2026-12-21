@@ -649,7 +649,7 @@ onMounted(() => {
           <p class="st-stat-label">分配方式</p>
           <p class="st-stat-value st-stat-value--compact">{{ strategyShortLabel }}</p>
           <p class="st-stat-meta">
-            最多尝试 {{ routingForm.maxAttempts }} 次 · 总超时 {{ timeoutSummary }}
+            最多 {{ routingForm.maxAttempts }} 次 · 总超时 {{ timeoutSummary }}
           </p>
         </div>
         <div class="st-stat-cell">

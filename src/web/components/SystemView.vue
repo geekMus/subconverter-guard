@@ -7,12 +7,14 @@ import { api } from "../api";
 import { copyToClipboard } from "../clipboard";
 import { formatTime } from "../format";
 import { ensureIpGeo, ipGeoText } from "../ipGeo";
+import { useTablePageSize } from "../tablePageSize";
 import StoragePanel from "./StoragePanel.vue";
 import ConfirmDialog from "./ui/ConfirmDialog.vue";
 import DataTable from "./ui/DataTable.vue";
 import EmptyState from "./ui/EmptyState.vue";
 import type { DataTableColumn } from "./ui/dataTable";
 import UiButton from "./ui/UiButton.vue";
+import UiPagination from "./ui/UiPagination.vue";
 import UiSelect from "./ui/UiSelect.vue";
 import UiSwitch from "./ui/UiSwitch.vue";
 
@@ -72,6 +74,9 @@ const auditColumns: DataTableColumn<AuditLogRecord>[] = [
 ];
 
 const auditItems = ref<AuditLogRecord[]>([]);
+const auditTotal = ref(0);
+const auditPage = ref(1);
+const auditPageSize = useTablePageSize();
 const auditLoading = ref(false);
 const auditError = ref("");
 
@@ -375,19 +380,39 @@ function exportAudit(format: "csv" | "json") {
   window.location.assign(api.auditExportUrl(format));
 }
 
-async function loadAudit() {
+async function loadAudit(targetPage = auditPage.value) {
+  const requestedPage = Math.max(1, targetPage);
   auditLoading.value = true;
   auditError.value = "";
   try {
-    const res = await api.audit(1, 20);
+    const res = await api.audit(requestedPage, auditPageSize.value);
+    const maxPage = Math.max(1, Math.ceil(res.total / Math.max(1, auditPageSize.value)));
+    if (res.items.length === 0 && res.total > 0 && requestedPage > maxPage) {
+      await loadAudit(maxPage);
+      return;
+    }
     auditItems.value = res.items;
+    auditTotal.value = res.total;
+    auditPage.value = requestedPage;
     void ensureIpGeo(res.items.map((item) => item.ip));
   } catch (err) {
     auditItems.value = [];
+    auditTotal.value = 0;
     auditError.value = err instanceof Error ? err.message : "未知错误";
   } finally {
     auditLoading.value = false;
   }
+}
+
+function onAuditPageChange(next: number) {
+  if (next === auditPage.value) return;
+  void loadAudit(next);
+}
+
+function onAuditPageSizeChange(next: number) {
+  auditPageSize.value = next;
+  auditPage.value = 1;
+  void loadAudit(1);
 }
 
 const AUDIT_ACTION_LABELS: Record<string, string> = {
@@ -765,7 +790,7 @@ onMounted(() => {
                   <Download class="h-3.5 w-3.5" />
                   导出 JSON
                 </UiButton>
-                <UiButton :disabled="auditLoading" @click="loadAudit" variant="quiet" size="sm" class="shrink-0">
+                <UiButton :disabled="auditLoading" @click="loadAudit()" variant="quiet" size="sm" class="shrink-0">
                   <RefreshCw class="h-3.5 w-3.5" :class="{ 'animate-spin': auditLoading }" />
                   刷新
                 </UiButton>
@@ -810,6 +835,15 @@ onMounted(() => {
             />
           </template>
         </DataTable>
+        <UiPagination
+          :total="auditTotal"
+          :page="auditPage"
+          :page-size="auditPageSize"
+          unit="条记录"
+          :disabled="auditLoading"
+          @update:page="onAuditPageChange"
+          @update:page-size="onAuditPageSizeChange"
+        />
       </section>
     </div>
 

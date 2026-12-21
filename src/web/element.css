@@ -596,10 +596,12 @@ html.dark {
 }
 .el-input__inner {
   height: 30px;
+  overflow: hidden;
   color: var(--st-ink);
   font-family: inherit;
   font-size: 12.5px;
   line-height: 1.4;
+  text-overflow: ellipsis;
 }
 .el-input__inner::placeholder {
   color: var(--st-ink-3);
@@ -1235,4 +1237,83 @@ html.dark {
 .el-empty.st-empty-inline .el-empty__image .st-empty-icon svg {
   width: 20px;
   height: 20px;
+}
+
+/* Table footer & page-size selector */
+.st-table-footer {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  min-height: 44px;
+  padding: 7px 14px;
+  border-top: 1px solid var(--st-line);
+  color: var(--st-ink-3);
+  font-size: 12px;
+}
+.st-table-total {
+  white-space: nowrap;
+}
+.st-table-total strong {
+  color: var(--st-ink);
+  font-weight: 600;
+}
+.st-page-indicator {
+  display: none;
+  align-items: center;
+  padding: 0 4px;
+  color: var(--st-ink-2);
+  font-family: var(--st-font-mono);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.el-pagination.st-table-pagination {
+  display: inline-flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+}
+.el-pagination.st-table-pagination .el-pagination__sizes {
+  margin: 0;
+}
+.el-pagination.st-table-pagination .el-pagination__sizes .el-select {
+  width: 96px;
+}
+.el-pagination.st-table-pagination .el-pagination__sizes .el-select__wrapper {
+  min-height: 28px;
+  padding: 0 7px;
+  border-radius: 6px;
+  box-shadow: 0 0 0 1px var(--st-line) inset;
+  font-size: 11.5px;
+}
+.el-pagination.st-table-pagination .el-pagination__sizes .el-select__selected-item,
+.el-pagination.st-table-pagination .el-pagination__sizes .el-select__placeholder {
+  color: var(--st-ink-2);
+  font-size: 11.5px;
+}
+.el-pagination.st-table-pagination .el-select__caret {
+  font-size: 12px;
+}
+.el-pagination.st-table-pagination .btn-prev,
+.el-pagination.st-table-pagination .btn-next {
+  margin: 0;
+}
+.el-pagination.st-table-pagination .el-pager li {
+  margin: 0 2px;
+}
+
+/* Toolbar action buttons keep a consistent outline, including danger actions */
+.el-button.st-btn.st-btn--danger-quiet.st-log-action {
+  border-color: var(--st-line);
+  background: var(--st-bg);
+}
+.el-button.st-btn.st-btn--danger-quiet.st-log-action:hover,
+.el-button.st-btn.st-btn--danger-quiet.st-log-action:focus {
+  border-color: var(--st-line);
+  background: var(--st-danger-soft);
+  color: var(--st-danger);
 }
