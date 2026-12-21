@@ -4,6 +4,7 @@ version = "0.1.0"
 edition = "2024"
 description = "Subgate — independent Rust subscription conversion protection gateway with request audit, access control, multi-backend failover, Docker converter hosting and embedded Vue 3 admin WebUI."
 repository = "https://github.com/geekMus/subgate"
+license = "MIT"
 
 [[bin]]
 name = "subgate"

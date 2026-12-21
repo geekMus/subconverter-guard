@@ -2,11 +2,12 @@
   "name": "subgate",
   "private": true,
   "type": "module",
-  "description": "Subgate — independent Rust subscription conversion protection gateway with request audit, access control, multi-backend failover and embedded Vue 3 admin WebUI.",
+  "description": "Subgate — 独立实现的订阅转换防护网关与运维控制台 · An independent Rust subscription conversion protection gateway with request audit, access control, multi-backend failover, Docker converter hosting and embedded Vue 3 admin console.",
   "repository": {
     "type": "git",
     "url": "https://github.com/geekMus/subgate"
   },
+  "license": "MIT",
   "engines": {
     "bun": ">=1.3.14"
   },
