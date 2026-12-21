@@ -162,6 +162,7 @@ function onRowKeydown(event: KeyboardEvent, row: T) {
   flex: 1 1 auto;
   min-height: 0;
   overflow: auto;
+  overscroll-behavior: contain;
   background: var(--st-bg);
 }
 .st-data-table__table {

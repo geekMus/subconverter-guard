@@ -2795,6 +2795,7 @@
   }
   .st-dialog-body {
     padding: 16px;
+    overscroll-behavior: contain;
   }
 
   @media (max-width: 1023px) {
@@ -2817,7 +2818,7 @@
       border-left: 0;
     }
   }
-  @media (max-width: 767px), (max-height: 560px) {
+  @media (max-width: 767px), (max-height: 420px) {
     .st-main {
       overflow-y: auto;
     }
