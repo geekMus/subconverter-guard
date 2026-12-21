@@ -3,7 +3,6 @@ import { FolderOpen, Globe, Network, Plus, RefreshCw, Trash2 } from "lucide-vue-
 import { computed } from "vue";
 import type { DockerNetworkDetail } from "@shared/types";
 import type { DockerFormState } from "../converterDockerForm";
-import { randomIpForNetwork } from "../converterDockerForm";
 import UiButton from "./ui/UiButton.vue";
 import UiCheckbox from "./ui/UiCheckbox.vue";
 import UiSelect from "./ui/UiSelect.vue";
@@ -73,7 +72,7 @@ const ipHint = computed(() => {
   const detail = selectedNetworkDetail.value;
   if (detail?.supportsStaticIp && detail.subnet) {
     const gateway = detail.gateway ? ` · 网关 ${detail.gateway}` : "";
-    return `子网 ${detail.subnet}${gateway}；可点击「随机生成」选择同网段可用 IPv4，或留空由 Docker 自动分配。`;
+    return `子网 ${detail.subnet}${gateway}；留空由 Docker 自动分配，填写时请自行指定同网段静态 IPv4。`;
   }
   return "当前网络未提供可用的 IPv4 子网，可留空由 Docker 自动分配。";
 });
@@ -84,12 +83,6 @@ function sectionTitle(step: number, title: string): string {
 
 function onNetworkChange(value: string) {
   props.form.network = value;
-}
-
-function fillRandomIp() {
-  const target = props.form.network || props.defaultNetwork;
-  const ip = randomIpForNetwork(props.networkDetails, target);
-  if (ip) props.form.ipAddress = ip;
 }
 
 function addMount() {
@@ -133,15 +126,6 @@ function addPort() {
           <div>
             <div class="st-docker-field-head">
               <label class="st-label">容器 IP（IPv4）</label>
-              <el-button
-                link
-                class="st-link-btn"
-                :disabled="!selectedNetworkDetail?.supportsStaticIp"
-                @click="fillRandomIp"
-              >
-                <RefreshCw class="h-3 w-3" />
-                随机生成
-              </el-button>
             </div>
             <el-input v-model="form.ipAddress" class="mono" placeholder="留空由 Docker 自动分配" />
             <p class="st-hint">{{ ipHint }}</p>
@@ -162,7 +146,7 @@ function addPort() {
 
         <div v-if="!showPorts" class="st-form-tip">
           <p class="st-hint !mt-0 !mb-0">
-            未配置端口映射时不发布宿主机端口：实例加入同一 Docker 网络并通过容器 IP 直连；安装后可在「容器配置」中按需添加端口映射。
+            容器主端口仅作声明，不发布宿主机端口，也不会自动分配随机端口；如需对外访问，请在安装后于「容器配置」中自行填写宿主机 IP 与端口映射。
           </p>
         </div>
       </div>
@@ -173,7 +157,7 @@ function addPort() {
         <span class="st-form-section-icon"><FolderOpen class="h-3.5 w-3.5" /></span>
         <div class="st-form-section-copy">
           <h3 class="st-form-section-title">{{ sectionTitle(4, "挂载目录") }}</h3>
-          <p class="st-form-section-desc">按需添加宿主机目录或 Docker 命名卷挂载；容器内路径需为绝对路径</p>
+          <p class="st-form-section-desc">仅绑定你明确填写的宿主机目录或 Docker 命名卷；容器内路径需为绝对路径</p>
         </div>
       </header>
       <div class="st-form-section-body">
@@ -224,11 +208,11 @@ function addPort() {
             </UiButton>
           </div>
           <p class="st-hint !mt-0 !mb-0">
-            宿主机路径以 bind 方式挂载，也可填写 Docker 命名卷；容器内路径需为绝对路径。
+            宿主机路径以 bind 方式挂载，也可填写 Docker 命名卷；容器内路径需为绝对路径。挂载仅在明确填写源路径与容器内路径后生效。
           </p>
         </div>
         <p v-else class="st-hint !mt-0 !mb-0">
-          未配置挂载目录：不挂载宿主机目录或 Docker 命名卷。
+          未配置挂载目录：不挂载宿主机目录或 Docker 命名卷，也不会自动创建匿名卷或随机宿主机路径。
         </p>
       </div>
     </section>
@@ -237,8 +221,8 @@ function addPort() {
       <header class="st-form-section-head">
         <span class="st-form-section-icon"><Plus class="h-3.5 w-3.5" /></span>
         <div class="st-form-section-copy">
-          <h3 class="st-form-section-title">端口映射</h3>
-          <p class="st-form-section-desc">未配置时不发布宿主机端口，仅通过容器网络 IP 直连；需要宿主机或其他网络访问时再添加</p>
+          <h3 class="st-form-section-title">端口声明与映射</h3>
+          <p class="st-form-section-desc">默认仅声明容器端口；留空宿主机 IP 与端口时不会映射到宿主机，也不会自动分配随机端口</p>
         </div>
       </header>
       <div class="st-form-section-body">
@@ -300,11 +284,11 @@ function addPort() {
             </div>
           </div>
           <p class="st-hint !mt-0 !mb-0">
-            宿主机 IP 支持 IPv4 与 IPv6；留空表示不指定宿主机 IP，由 Docker 默认同时监听 IPv4 与 IPv6。宿主机端口留空由 Docker 随机分配；协议留空时默认 tcp。固定端口会对外暴露转换器，请按需限制宿主机 IP 与防火墙。
+            宿主机 IP 支持 IPv4 与 IPv6；宿主机 IP 与端口均留空时仅声明容器端口，不映射宿主机端口，也不会自动分配随机端口；需要映射时请自行填写宿主机 IP 与端口。协议留空时默认 tcp。固定端口会对外暴露转换器，请按需限制宿主机 IP 与防火墙。
           </p>
         </div>
         <p v-else class="st-hint !mt-0 !mb-0">
-          未配置端口映射：不发布宿主机端口，转换器仅通过容器网络 IP 直接访问。
+          未配置端口声明：仅声明容器主端口，不发布宿主机端口，也不会自动分配随机端口。如需对外映射，请添加端口并自行填写宿主机 IP 与端口。
         </p>
       </div>
     </section>

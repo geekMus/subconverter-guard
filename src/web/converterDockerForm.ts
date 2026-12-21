@@ -2,7 +2,6 @@ import type {
   CatalogEngine,
   DockerContainerConfig,
   DockerMountConfig,
-  DockerNetworkDetail,
   DockerPortMappingConfig,
 } from "@shared/types";
 
@@ -70,64 +69,6 @@ function ipv4ToNumber(raw: string): number | null {
   return (((a << 24) >>> 0) + (b << 16) + (c << 8) + d) >>> 0;
 }
 
-function numberToIpv4(value: number): string {
-  const num = value >>> 0;
-  return [num >>> 24, (num >>> 16) & 255, (num >>> 8) & 255, num & 255].join(".");
-}
-
-function parseIpv4Subnet(subnet?: string | null): { network: number; broadcast: number; prefix: number } | null {
-  if (!subnet) return null;
-  const [address, prefixRaw] = subnet.trim().split("/");
-  if (!address || prefixRaw === undefined) return null;
-  const base = ipv4ToNumber(address);
-  const prefix = Number(prefixRaw);
-  if (base === null || !Number.isInteger(prefix) || prefix < 0 || prefix > 30) return null;
-  const mask = prefix === 0 ? 0 : (0xffffffff << (32 - prefix)) >>> 0;
-  const network = (base & mask) >>> 0;
-  const broadcast = (network | (~mask >>> 0)) >>> 0;
-  return { network, broadcast, prefix };
-}
-
-export function networkSupportsStaticIp(
-  details: DockerNetworkDetail[] | undefined,
-  network: string,
-): boolean {
-  if (!network || network === "bridge") return false;
-  const detail = details?.find((item) => item.name === network);
-  return Boolean(detail?.supportsStaticIp && parseIpv4Subnet(detail.subnet));
-}
-
-/** 在指定 Docker 网络的 IPv4 子网内随机挑选一个未占用、非网关的可用主机地址。 */
-export function randomIpForNetwork(
-  details: DockerNetworkDetail[] | undefined,
-  network: string,
-): string {
-  if (!network || network === "bridge") return "";
-  const detail = details?.find((item) => item.name === network);
-  if (!detail || !detail.supportsStaticIp) return "";
-  const parsed = parseIpv4Subnet(detail.subnet);
-  if (!parsed) return "";
-  const gateway = detail.gateway ? ipv4ToNumber(detail.gateway) : null;
-  const used = new Set<number>();
-  for (const ip of detail.usedIps ?? []) {
-    const value = ipv4ToNumber(ip);
-    if (value !== null) used.add(value);
-  }
-  const start = parsed.network + 1;
-  const end = parsed.broadcast - 1;
-  const span = end - start + 1;
-  if (span <= 0) return "";
-  for (let attempt = 0; attempt < 80; attempt += 1) {
-    const candidate = start + Math.floor(Math.random() * span);
-    if (candidate === gateway || used.has(candidate)) continue;
-    return numberToIpv4(candidate);
-  }
-  for (let candidate = start; candidate <= end; candidate += 1) {
-    if (candidate !== gateway && !used.has(candidate)) return numberToIpv4(candidate);
-  }
-  return "";
-}
-
 export function engineImageRepository(engine: CatalogEngine | null | undefined): string {
   return engine?.imageRepository || "tindy2013/subconverter";
 }
@@ -188,9 +129,12 @@ export function dockerFormToConfig(form: DockerFormState): DockerContainerConfig
     if (hostRaw) {
       const parsed = Number(hostRaw);
       if (!Number.isInteger(parsed) || parsed < 1 || parsed > 65535) {
-        throw new Error(`端口映射 #${index + 1} 的宿主机端口需为 1–65535（留空为随机端口）`);
+        throw new Error(`端口映射 #${index + 1} 的宿主机端口需为 1–65535（留空表示仅声明容器端口）`);
       }
       hostPort = parsed;
+    }
+    if (hostIp && hostPort === null) {
+      throw new Error(`端口映射 #${index + 1} 填写宿主机 IP 时需同时填写宿主机端口`);
     }
     ports.push({
       hostIp,
