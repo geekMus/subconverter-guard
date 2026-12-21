@@ -23,13 +23,11 @@ export interface DockerFormState {
   extraHostsText: string;
 }
 
-export const DEFAULT_DOCKER_RESTART_POLICY = "unless-stopped";
-
 export function emptyDockerForm(): DockerFormState {
   return {
     network: "",
     ipAddress: "",
-    restartPolicy: DEFAULT_DOCKER_RESTART_POLICY,
+    restartPolicy: "",
     mounts: [],
     ports: [],
     dnsText: "",
@@ -41,7 +39,7 @@ export function dockerFormFromConfig(cfg?: Partial<DockerContainerConfig> | null
   return {
     network: cfg?.network ?? "",
     ipAddress: cfg?.ipAddress ?? "",
-    restartPolicy: cfg?.restartPolicy || DEFAULT_DOCKER_RESTART_POLICY,
+    restartPolicy: cfg?.restartPolicy ?? "",
     mounts: (cfg?.mounts ?? []).map((mount) => ({
       source: mount.source,
       target: mount.target,
@@ -51,7 +49,7 @@ export function dockerFormFromConfig(cfg?: Partial<DockerContainerConfig> | null
       hostIp: port.hostIp ?? "",
       hostPort: port.hostPort != null ? String(port.hostPort) : "",
       containerPort: port.containerPort ? String(port.containerPort) : "",
-      protocol: port.protocol || "tcp",
+      protocol: port.protocol || "",
     })),
     dnsText: (cfg?.dns ?? []).join("\n"),
     extraHostsText: (cfg?.extraHosts ?? []).map((host) => `${host.host}=${host.ip}`).join("\n"),
@@ -166,7 +164,7 @@ export function dockerFormToConfig(form: DockerFormState): DockerContainerConfig
   if (ipAddress && !isIpv4Address(ipAddress)) {
     throw new Error("容器 IP 需为有效的 IPv4 地址（例如 172.20.0.23），或留空由 Docker 自动分配");
   }
-  const restartPolicy = form.restartPolicy.trim() || DEFAULT_DOCKER_RESTART_POLICY;
+  const restartPolicy = form.restartPolicy.trim();
   const mounts: DockerMountConfig[] = [];
   form.mounts.forEach((row, index) => {
     const source = row.source.trim();
@@ -198,7 +196,7 @@ export function dockerFormToConfig(form: DockerFormState): DockerContainerConfig
       hostIp,
       hostPort,
       containerPort,
-      protocol: (row.protocol || "tcp").trim().toLowerCase(),
+      protocol: row.protocol.trim().toLowerCase(),
     });
   });
   const dns = form.dnsText
