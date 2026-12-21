@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import type { LogStorageStats, RuntimeSettings } from "@shared/types";
-import { Database, Layers, MapPin, RefreshCw, Tag, Zap } from "lucide-vue-next";
+import { Database, Layers, MapPin, Palette, RefreshCw, Tag, Upload, Zap } from "lucide-vue-next";
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { api } from "../api";
+import { applyBranding } from "../branding";
 import { useDraft } from "../composables/useDraft";
 import { formatBytes, formatInterval, formatTime } from "../format";
+import BrandMark from "./ui/BrandMark.vue";
 import DraftSaveBar from "./ui/DraftSaveBar.vue";
 import UiPageLoading from "./ui/UiPageLoading.vue";
 import UiSelect from "./ui/UiSelect.vue";
@@ -36,6 +38,8 @@ const DEFAULT_SETTINGS: RuntimeSettings = {
   trustProxy: false,
   trustedProxies: "127.0.0.1,::1",
   versionProvider: "",
+  brandName: "Subgate",
+  brandIcon: "",
   geoMode: "online",
   geoLocalDbPath: "",
   snapshotEnabled: true,
@@ -65,6 +69,81 @@ const loadError = ref("");
 const saving = ref(false);
 
 const logStorage = ref<LogStorageStats | null>(null);
+const brandIconInput = ref<HTMLInputElement | null>(null);
+const brandPreviewName = computed(() => form.brandName.trim() || "Subgate");
+
+function pickBrandIcon() {
+  brandIconInput.value?.click();
+}
+
+function readFileAsDataUrl(file: File) {
+  return new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ""));
+    reader.onerror = () => reject(new Error("读取图片失败"));
+    reader.readAsDataURL(file);
+  });
+}
+
+function loadImageElement(src: string) {
+  return new Promise<HTMLImageElement>((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = () => reject(new Error("无法解析图片"));
+    img.src = src;
+  });
+}
+
+async function processBrandIcon(file: File) {
+  const allowedTypes = ["image/png", "image/jpeg", "image/webp", "image/svg+xml"];
+  if (!allowedTypes.includes(file.type)) {
+    emit("notify", "图标仅支持 PNG、JPG、WebP 或 SVG 图片", "err");
+    return;
+  }
+  if (file.size > 2 * 1024 * 1024) {
+    emit("notify", "图标文件不能超过 2 MB", "err");
+    return;
+  }
+  try {
+    let dataUrl = "";
+    if (file.type === "image/svg+xml") {
+      dataUrl = await readFileAsDataUrl(file);
+    } else {
+      const raw = await readFileAsDataUrl(file);
+      const img = await loadImageElement(raw);
+      const size = 128;
+      const canvas = document.createElement("canvas");
+      canvas.width = size;
+      canvas.height = size;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) throw new Error("浏览器不支持图片处理");
+      const scale = Math.max(size / img.naturalWidth, size / img.naturalHeight);
+      const width = img.naturalWidth * scale;
+      const height = img.naturalHeight * scale;
+      ctx.clearRect(0, 0, size, size);
+      ctx.drawImage(img, (size - width) / 2, (size - height) / 2, width, height);
+      dataUrl = canvas.toDataURL("image/png");
+    }
+    if (!/^data:image\/(png|jpeg|webp|svg\+xml);base64,/.test(dataUrl)) {
+      throw new Error("不支持的图片格式");
+    }
+    if (dataUrl.length > 280000) {
+      emit("notify", "图标处理后的体积仍然过大，请换一张更简洁的图片", "err");
+      return;
+    }
+    form.brandIcon = dataUrl;
+    emit("notify", "图标已更新，保存设置后生效", "ok");
+  } catch (err) {
+    emit("notify", "图标处理失败：" + (err instanceof Error ? err.message : "未知错误"), "err");
+  }
+}
+
+async function onBrandIconChange(event: Event) {
+  const input = event.target as HTMLInputElement;
+  const file = input.files?.[0];
+  input.value = "";
+  if (file) await processBrandIcon(file);
+}
 
 const geoModeValue = computed({
   get: () => form.geoMode,
@@ -102,6 +181,7 @@ async function loadSettings() {
   try {
     const [settings] = await Promise.all([api.getSettings(), loadLogStorage()]);
     commitSettings(settings);
+    applyBranding(settings);
     loaded.value = true;
   } catch (err) {
     const message = err instanceof Error ? err.message : "未知错误";
@@ -127,6 +207,8 @@ function settingsProblem(): string | null {
   if (!inRange(f.logRetentionDays, 1, 3650)) return "日志最长保留天数需为 1–3650 的整数";
   if (!inRange(f.logMaxRows, 1000, 10000000)) return "日志最大保留条数需为 1000–10000000 的整数";
   if (f.trustProxy && !f.trustedProxies.trim()) return "开启信任反向代理时至少填写一个可信代理 IP 或网段";
+  if ([...f.brandName.trim()].length > 32) return "站点名称最多 32 个字符";
+  if (f.brandIcon && f.brandIcon.length > 300000) return "站点图标数据过大，请压缩后再上传";
   if (!["online", "local", "auto", "off"].includes(f.geoMode)) return "归属地查询模式无效";
   if (f.geoMode === "local" && !f.geoLocalDbPath.trim()) return "「仅本地」模式需要填写本地 IP 数据库路径";
   if (!inRange(f.snapshotRetentionDays, 1, 3650)) return "订阅快照最长保留天数需为 1–3650 的整数";
@@ -146,6 +228,7 @@ async function save() {
   try {
     const saved = await api.saveSettings({ ...form });
     commitSettings(saved);
+    applyBranding(saved);
     emit("notify", "设置已保存并立即生效", "ok");
     void loadLogStorage();
   } catch (err) {
@@ -174,6 +257,7 @@ onMounted(() => {
       :dirty-count="dirtyCount"
       :saving="saving"
       hint="保存后立即生效 · 可按 Ctrl/⌘ + S 快速保存"
+      compact-hint="保存后立即生效"
       save-label="保存设置"
       @save="save"
       @reset="discardChanges"
@@ -195,6 +279,60 @@ onMounted(() => {
 
     <template v-else>
       <form id="settings-form" class="st-settings-grid" @submit.prevent="save">
+        <section id="settings-brand" class="st-card st-settings-section lg:col-span-2">
+          <header class="st-settings-section-head">
+            <div class="st-settings-head-main">
+              <span class="st-head-icon st-head-icon--teal"><Palette class="h-3.5 w-3.5" /></span>
+              <h3>站点品牌</h3>
+            </div>
+          </header>
+          <div class="st-settings-section-body">
+            <div class="st-brand-editor">
+              <div class="st-brand-editor-preview">
+                <BrandMark size="lg" :icon="form.brandIcon" />
+                <div class="min-w-0">
+                  <p class="st-brand-editor-name">{{ brandPreviewName }}</p>
+                  <p class="st-hint !mt-0">品牌预览 · 保存后生效</p>
+                </div>
+              </div>
+              <div class="st-brand-editor-controls">
+                <div>
+                  <label class="st-label">站点名称</label>
+                  <el-input v-model="form.brandName" maxlength="32" placeholder="Subgate" />
+                  <p class="st-hint">显示在侧栏、登录页与浏览器标题；留空使用默认名称 Subgate。</p>
+                </div>
+                <div>
+                  <label class="st-label">站点图标</label>
+                  <div class="st-brand-editor-actions">
+                    <UiButton type="button" variant="quiet" size="sm" :disabled="saving" @click="pickBrandIcon">
+                      <Upload class="h-3.5 w-3.5" />
+                      上传图标
+                    </UiButton>
+                    <UiButton
+                      v-if="form.brandIcon"
+                      type="button"
+                      variant="quiet"
+                      size="sm"
+                      :disabled="saving"
+                      @click="form.brandIcon = ''"
+                    >
+                      恢复默认图标
+                    </UiButton>
+                    <input
+                      ref="brandIconInput"
+                      type="file"
+                      class="hidden"
+                      accept="image/png,image/jpeg,image/webp,image/svg+xml"
+                      @change="onBrandIconChange"
+                    />
+                  </div>
+                  <p class="st-hint">支持 PNG、JPG、WebP 或 SVG，建议使用正方形图片；位图会自动压缩为 128×128。</p>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
         <section id="settings-security" class="st-card st-settings-section lg:col-span-2">
           <header class="st-settings-section-head">
             <div class="st-settings-head-main">
@@ -508,3 +646,49 @@ onMounted(() => {
     </template>
   </div>
 </template>
+
+<style scoped>
+.st-brand-editor {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
+  gap: 14px;
+  align-items: start;
+}
+.st-brand-editor-preview {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--st-line);
+  border-radius: 10px;
+  background: var(--st-bg-soft);
+}
+.st-brand-editor-name {
+  margin: 0;
+  overflow: hidden;
+  color: var(--st-ink);
+  font-family: var(--st-font-display);
+  font-size: 14px;
+  font-weight: 650;
+  line-height: 1.35;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.st-brand-editor-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+.st-brand-editor-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+@media (max-width: 1023px) {
+  .st-brand-editor {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+</style>

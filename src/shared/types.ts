@@ -54,18 +54,6 @@ export interface AttemptRecord {
   error: string | null;
 }
 
-export interface ConvertTestResponse {
-  ok: boolean;
-  status: number;
-  latencyMs: number;
-  backendId: number | null;
-  backendName: string | null;
-  attempts: AttemptRecord[];
-  contentType: string | null;
-  bodyBytes: number;
-  preview: string;
-}
-
 export interface BlacklistEntry {
   id: number;
   type: BlacklistType;
@@ -194,6 +182,8 @@ export interface RuntimeSettings {
   trustProxy: boolean;
   trustedProxies: string;
   versionProvider: string;
+  brandName: string;
+  brandIcon: string;
   geoMode: "online" | "local" | "auto" | "off";
   geoLocalDbPath: string;
   snapshotEnabled: boolean;
@@ -224,6 +214,8 @@ export interface AuthState {
   authRequired: boolean;
   expiresAt: number | null;
   version?: string;
+  brandName?: string;
+  brandIcon?: string;
 }
 
 export interface BackendUpsert {

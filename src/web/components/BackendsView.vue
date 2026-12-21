@@ -634,6 +634,7 @@ async function confirmDelete() {
       :dirty-count="routingDirtyCount"
       :saving="savingRouting"
       hint="保存后立即生效 · 可按 Ctrl/⌘ + S 快速保存"
+      compact-hint="保存后立即生效"
       save-label="保存分配设置"
       @save="saveRouting"
       @reset="resetRouting"
@@ -989,7 +990,7 @@ async function confirmDelete() {
           最近错误：{{ friendlyBackendError(b.lastError) }}
         </p>
 
-        <div class="mt-auto flex flex-wrap items-center gap-1.5 pt-4">
+        <div class="st-backend-card-actions mt-auto flex flex-wrap items-center gap-1.5 pt-4">
           <UiButton :disabled="probingId === b.id" @click="probe(b)" variant="quiet" size="sm" class="h-8 px-2.5">
             <Play class="h-3 w-3" />
             {{ probingId === b.id ? "测试中" : "测试连接" }}

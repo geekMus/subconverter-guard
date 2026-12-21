@@ -2,6 +2,7 @@
 import type { BackendListResponse, BackendView, DashboardStats } from "@shared/types";
 import { Activity, Gauge, Globe, RefreshCw, Server, ShieldBan, Users } from "lucide-vue-next";
 import { computed, watch } from "vue";
+import { branding } from "../branding";
 import { formatLatencyMs } from "../format";
 import { ensureIpGeo, ipGeoText } from "../ipGeo";
 import TimelineChart from "./TimelineChart.vue";
@@ -262,7 +263,7 @@ const rankingGroups = computed(() => {
     <section v-if="stats && stats.totalRequests === 0" class="st-card st-zone-card st-zone-card--blue p-4" aria-label="快速开始">
       <div class="st-card-head-main">
         <span class="st-head-icon st-head-icon--blue"><Activity class="h-3.5 w-3.5" /></span>
-        <h2 class="st-card-title">开始使用 Subgate</h2>
+        <h2 class="st-card-title">开始使用 {{ branding.name }}</h2>
         <el-tag class="st-pill">3 步完成</el-tag>
       </div>
       <div class="mt-3 grid grid-cols-1 gap-2.5 md:grid-cols-3">
@@ -272,7 +273,7 @@ const rankingGroups = computed(() => {
             <p class="text-xs font-medium text-ink">配置转换入口</p>
           </div>
           <p class="mt-1.5 text-[11px] leading-relaxed text-ink-3">
-            客户端订阅地址使用「公网地址 <code class="st-code">/sub</code>」，并带上转换格式（<code class="st-code">target</code>）与原始订阅链接（<code class="st-code">url</code>）；可在「转换测试」中验证。
+            客户端订阅地址使用「公网地址 <code class="st-code">/sub</code>」，并带上转换格式（<code class="st-code">target</code>）与原始订阅链接（<code class="st-code">url</code>）。
           </p>
         </div>
         <div class="rounded-card border border-line bg-soft p-3">

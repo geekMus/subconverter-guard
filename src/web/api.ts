@@ -25,7 +25,6 @@ import type {
   ConverterSettingsView,
   DockerContainerConfig,
   ConverterTestResult,
-  ConvertTestResponse,
   InstallConverterInput,
   IpGeoInfo,
   LogStorageStats,
@@ -309,11 +308,6 @@ export const api = {
     }),
 
   weightSuggestions: () => request<WeightSuggestionsResponse>("/api/admin/backends/weight-suggestions"),
-  convertTest: (input: { url: string; target?: string; config?: string; backendId?: number | null }) =>
-    request<ConvertTestResponse>("/api/admin/convert-test", {
-      method: "POST",
-      body: JSON.stringify(input),
-    }),
 
   // Managed converters (Docker only) and Docker settings.
   checkVersion: () => request<VersionCheckResponse>("/api/admin/version/check"),

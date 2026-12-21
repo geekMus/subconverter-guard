@@ -10,7 +10,6 @@ import type {
 } from "@shared/types";
 import {
   Boxes,
-  FlaskConical,
   Gauge,
   LayoutDashboard,
   LogOut,
@@ -26,11 +25,11 @@ import {
 import { ElMessage } from "element-plus";
 import { computed, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from "vue";
 import { api } from "./api";
+import { applyBranding, branding } from "./branding";
 import { formatVersionLabel } from "./project";
 import BackendsView from "./components/BackendsView.vue";
 import ConvertersView from "./components/ConvertersView.vue";
 import BlacklistView from "./components/BlacklistView.vue";
-import ConvertTestView from "./components/ConvertTestView.vue";
 import LoginView from "./components/LoginView.vue";
 import LogsView from "./components/LogsView.vue";
 import OverviewView from "./components/OverviewView.vue";
@@ -51,7 +50,6 @@ type TabKey =
   | "subscriptions"
   | "backends"
   | "converters"
-  | "convert"
   | "settings"
   | "system";
 
@@ -70,7 +68,6 @@ const NAV_ITEMS: NavItem[] = [
   { key: "subscriptions", label: "订阅", title: "订阅统计", group: "监控", icon: Gauge },
   { key: "backends", label: "后端", title: "后端", group: "节点", icon: Server },
   { key: "converters", label: "转换器", title: "转换器", group: "节点", icon: Boxes },
-  { key: "convert", label: "转换测试", title: "转换测试", group: "节点", icon: FlaskConical },
   { key: "settings", label: "设置", title: "设置", group: "系统", icon: Settings },
   { key: "system", label: "系统", title: "系统", group: "系统", icon: Wrench },
 ];
@@ -92,7 +89,6 @@ const TAB_KEYS: TabKey[] = [
   "subscriptions",
   "backends",
   "converters",
-  "convert",
   "settings",
   "system",
 ];
@@ -327,6 +323,7 @@ async function checkAuth() {
     authenticated.value = state.authenticated;
     authRequired.value = state.authRequired;
     applyVersion(state.version);
+    applyBranding(state);
     if (state.authenticated) {
       ensureVersionCheck();
       await refreshOverview();
@@ -340,7 +337,10 @@ async function checkAuth() {
 }
 
 async function handleAuthenticated(state?: AuthState) {
-  if (state) applyVersion(state.version);
+  if (state) {
+    applyVersion(state.version);
+    applyBranding(state);
+  }
   authenticated.value = true;
   authRequired.value = true;
   workspaceBooting.value = true;
@@ -465,23 +465,7 @@ onBeforeUnmount(() => {
       <div class="st-sidebar-head">
         <BrandMark size="sm" />
         <div class="st-sidebar-brand">
-          <span class="st-sidebar-name">Subgate</span>
-          <button
-            v-if="versionLabel"
-            type="button"
-            class="st-version-pill"
-            :class="{ 'st-version-pill--update': hasVersionUpdate }"
-            :title="
-              hasVersionUpdate
-                ? `发现新版本 ${formatVersionLabel(versionCheckInfo?.latest)} · 查看版本信息`
-                : `当前版本 ${versionLabel} · 查看版本信息`
-            "
-            :aria-label="hasVersionUpdate ? `当前版本 ${versionLabel}，发现新版本，查看版本信息` : `当前版本 ${versionLabel}，查看版本信息`"
-            @click="openVersionDialog"
-          >
-            <span class="st-version-pill-text">{{ versionLabel }}</span>
-            <span v-if="hasVersionUpdate" class="st-version-pill-dot" aria-hidden="true" />
-          </button>
+          <span class="st-sidebar-name">{{ branding.name }}</span>
         </div>
       </div>
 
@@ -498,6 +482,25 @@ onBeforeUnmount(() => {
           </el-menu-item>
         </el-menu-item-group>
       </el-menu>
+
+      <div v-if="versionLabel" class="st-sidebar-foot">
+        <span class="st-sidebar-foot-label">版本</span>
+        <button
+          type="button"
+          class="st-version-pill"
+          :class="{ 'st-version-pill--update': hasVersionUpdate }"
+          :title="
+            hasVersionUpdate
+              ? `发现新版本 ${formatVersionLabel(versionCheckInfo?.latest)} · 查看版本信息`
+              : `当前版本 ${versionLabel} · 查看版本信息`
+          "
+          :aria-label="hasVersionUpdate ? `当前版本 ${versionLabel}，发现新版本，查看版本信息` : `当前版本 ${versionLabel}，查看版本信息`"
+          @click="openVersionDialog"
+        >
+          <span class="st-version-pill-text">{{ versionLabel }}</span>
+          <span v-if="hasVersionUpdate" class="st-version-pill-dot" aria-hidden="true" />
+        </button>
+      </div>
     </aside>
 
     <div class="st-workspace">
@@ -597,15 +600,6 @@ onBeforeUnmount(() => {
             @dirty-change="(dirty, count) => handleDirtyChange('converters', dirty, count)"
           />
 
-          <ConvertTestView
-            v-else-if="activeTab === 'convert'"
-            key="convert"
-            :pool="pool"
-            :loading="loadingOverview"
-            @notify="notify"
-            @open-backends="selectTab('backends')"
-          />
-
           <SettingsView
             v-else-if="activeTab === 'settings'"
             key="settings"
@@ -630,23 +624,7 @@ onBeforeUnmount(() => {
           <div class="st-sidebar-head">
             <BrandMark size="sm" />
             <div class="st-sidebar-brand">
-              <span class="st-sidebar-name">Subgate</span>
-              <button
-                v-if="versionLabel"
-                type="button"
-                class="st-version-pill"
-                :class="{ 'st-version-pill--update': hasVersionUpdate }"
-                :title="
-                  hasVersionUpdate
-                    ? `发现新版本 ${formatVersionLabel(versionCheckInfo?.latest)} · 查看版本信息`
-                    : `当前版本 ${versionLabel} · 查看版本信息`
-                "
-                :aria-label="hasVersionUpdate ? `当前版本 ${versionLabel}，发现新版本，查看版本信息` : `当前版本 ${versionLabel}，查看版本信息`"
-                @click="openVersionDialog"
-              >
-                <span class="st-version-pill-text">{{ versionLabel }}</span>
-                <span v-if="hasVersionUpdate" class="st-version-pill-dot" aria-hidden="true" />
-              </button>
+              <span class="st-sidebar-name">{{ branding.name }}</span>
             </div>
             <el-button class="st-el-icon-btn" aria-label="关闭导航" @click="drawerOpen = false">
               <X class="h-4 w-4" />
@@ -665,6 +643,25 @@ onBeforeUnmount(() => {
               </el-menu-item>
             </el-menu-item-group>
           </el-menu>
+
+          <div v-if="versionLabel" class="st-sidebar-foot">
+            <span class="st-sidebar-foot-label">版本</span>
+            <button
+              type="button"
+              class="st-version-pill"
+              :class="{ 'st-version-pill--update': hasVersionUpdate }"
+              :title="
+                hasVersionUpdate
+                  ? `发现新版本 ${formatVersionLabel(versionCheckInfo?.latest)} · 查看版本信息`
+                  : `当前版本 ${versionLabel} · 查看版本信息`
+              "
+              :aria-label="hasVersionUpdate ? `当前版本 ${versionLabel}，发现新版本，查看版本信息` : `当前版本 ${versionLabel}，查看版本信息`"
+              @click="openVersionDialog"
+            >
+              <span class="st-version-pill-text">{{ versionLabel }}</span>
+              <span v-if="hasVersionUpdate" class="st-version-pill-dot" aria-hidden="true" />
+            </button>
+          </div>
         </aside>
       </div>
     </Transition>

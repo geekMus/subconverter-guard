@@ -2,6 +2,7 @@
 import type { AuthState } from "@shared/types";
 import { nextTick, ref } from "vue";
 import { api, ApiError } from "../api";
+import { branding } from "../branding";
 import BrandMark from "./ui/BrandMark.vue";
 import ThemeToggle from "./ui/ThemeToggle.vue";
 import UiButton from "./ui/UiButton.vue";
@@ -55,7 +56,7 @@ async function submit() {
     <aside class="st-login-aside" aria-hidden="true">
       <div class="st-login-aside-brand">
         <BrandMark size="xl" class="st-login-mark" />
-        <div class="st-login-wordmark">Subgate</div>
+        <div class="st-login-wordmark">{{ branding.name }}</div>
         <div class="st-login-sub">订阅转换防护后台</div>
       </div>
     </aside>
@@ -64,7 +65,7 @@ async function submit() {
       <header class="st-login-top">
         <div class="st-login-mobile-brand">
           <BrandMark size="sm" />
-          <span class="st-login-mobile-name">Subgate</span>
+          <span class="st-login-mobile-name">{{ branding.name }}</span>
         </div>
         <ThemeToggle />
       </header>

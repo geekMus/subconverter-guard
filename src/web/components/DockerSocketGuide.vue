@@ -1,17 +1,22 @@
 <script setup lang="ts">
 import { ArrowRight } from "lucide-vue-next";
+import { branding } from "../branding";
 
 withDefaults(
   defineProps<{
     compact?: boolean;
     showNote?: boolean;
+    embedded?: boolean;
   }>(),
-  { compact: false, showNote: true },
+  { compact: false, showNote: true, embedded: false },
 );
 </script>
 
 <template>
-  <div class="st-socket-guide" :class="{ 'st-socket-guide--compact': compact }">
+  <div
+    class="st-socket-guide"
+    :class="{ 'st-socket-guide--compact': compact, 'st-socket-guide--embedded': embedded }"
+  >
     <div class="st-socket-guide-flow" role="group" aria-label="Docker socket 挂载对应关系">
       <div class="st-socket-guide-cell">
         <span class="st-socket-guide-label">宿主机文件</span>
@@ -26,7 +31,7 @@ withDefaults(
       </div>
     </div>
     <p v-if="showNote" class="st-socket-guide-note">
-      <strong>DPanel 等面板：</strong>创建 Subgate 容器时，在「挂载目录」按左右两列分别填写；不要留空或使用匿名卷。
+      <strong>DPanel 等面板：</strong>创建 {{ branding.name }} 容器时，在「挂载目录」按左右两列分别填写；不要留空或使用匿名卷。
     </p>
   </div>
 </template>
@@ -96,6 +101,15 @@ withDefaults(
 }
 .st-socket-guide--compact .st-socket-guide-cell {
   padding: 5px 8px;
+}
+.st-socket-guide--embedded {
+  margin-top: 8px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+.st-socket-guide--embedded .st-socket-guide-note {
+  padding: 0 2px;
 }
 @media (max-width: 639px) {
   .st-socket-guide-flow {
