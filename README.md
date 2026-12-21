@@ -84,7 +84,7 @@
   - 托管实例自动登记为受保护的「托管后端」（`source=managed`），启停、更新、回滚、卸载都会同步后端池；Docker 更新采用蓝绿流程（新容器健康检查通过后再切换后端，失败保留旧版本并清理新容器），支持手动检查更新/更新/回滚/查看日志（弹窗支持刷新与一键复制），以及按实例开启自动更新与检查间隔（后台任务按 `CONVERTER_AUTO_UPDATE_CHECK_SEC` 定期扫描）。
   - 指标权重建议：基于各后端的请求数、成功率、EWMA 延迟与熔断状态计算建议权重，仅作为建议展示，不会自动修改后端权重。
   - **对外接口与扩展方式**：公网监听仅透出原版 subconverter 兼容接口（`/sub`、`/convert` 等），不暴露自定义适配器协议或内部管理接口；适配逻辑内置在本项目内，后期如需支持其他转换引擎，将在项目内部新增内置适配层扩展，不再通过外部 Adapter 容器协议接入。
-  - Docker 驱动通过受限 `docker-socket-proxy` 提供的 HTTP API 工作（`DOCKER_API_URL` 或后台「转换器 → Docker 设置」），仓库提供 `docker-compose.managed.yml` 叠加层。**Docker API 具备宿主机容器管理权限，请仅在可信内网通过受限代理使用，切勿直接暴露公网。**
+  - Docker 驱动默认挂载并自动检测本机 Docker socket（`unix:///var/run/docker.sock`），无需配置即可托管转换器；也支持 `DOCKER_API_URL` / `DOCKER_HOST` 或后台「转换器 → Docker 设置」指定 `unix://`、`tcp://`、受限 `docker-socket-proxy` 的 HTTP(S) 地址（`docker-compose.managed.yml` 为可选加固层）。**Docker 连接具备宿主机容器管理权限（挂载本机 socket 等同宿主机 root 权限），请仅在可信环境使用，切勿暴露公网。**
 
 ## 文档
 
@@ -99,56 +99,42 @@
 docker pull ghcr.io/geekmus/subgate:latest
 ```
 
-### Docker Compose
+### Docker Compose（一条命令开箱即用）
 
-仓库内的 `docker-compose.yml` 默认直接拉取该镜像（同时启动一个仅内网可达的 `tindy2013/subconverter` 后端节点）：
+仓库内的 `docker-compose.yml` 默认直接拉取该镜像并启动一个仅内网可达的 `tindy2013/subconverter` 后端节点，同时默认完成以下配置，无需额外叠加文件或环境变量：
+
+- 发布转换入口 `${PUBLIC_BIND:-0.0.0.0}:${PORT:-27100}:${PORT:-27100}` 与仅宿主机回环可访问的管理后台 `127.0.0.1:${ADMIN_PORT:-27101}:${ADMIN_PORT:-27101}`；
+- 使用 `./data:/data` 宿主机路径挂载（bind mount，不使用命名卷）持久化数据库与配置；
+- 挂载本机 Docker socket（`${DOCKER_SOCKET_PATH:-/var/run/docker.sock}:/var/run/docker.sock`），subgate 启动后会自动识别为 `unix:///var/run/docker.sock`，后台「转换器」开箱即可安装、更新与回滚 subconverter 容器。
 
 ```bash
-cp .env.example .env
-# ADMIN_PASSWORD 可留空：首次启动会生成随机密码并输出到日志；按需设置 UPSTREAM_TOKEN 等
-docker compose pull
-# 基础配置不发布任何宿主机端口，适合反向代理通过 Docker 网络访问
+# 可选：cp .env.example .env 后按需修改端口、UPSTREAM_TOKEN 等；ADMIN_PASSWORD 留空会自动生成随机密码并输出到日志
 docker compose up -d
-
-# 如需直接映射宿主机端口，显式叠加端口映射层（推荐）
-docker compose -f docker-compose.yml -f docker-compose.ports.yml up -d
 
 # 未设置 ADMIN_PASSWORD 时，从容器日志查看随机初始密码
 docker compose logs subgate 2>&1 | grep "generated random admin password"
 ```
 
-如需在后台直接托管安装、更新或回滚转换器容器，可额外叠加 `docker-compose.managed.yml`（新增受限的 `docker-socket-proxy` 服务，并向 `subgate` 注入 `DOCKER_API_URL` / `DOCKER_NETWORK`）：
-
-```bash
-docker compose -f docker-compose.yml -f docker-compose.ports.yml -f docker-compose.managed.yml up -d
-```
-
-> **安全提示**：`docker-socket-proxy` 代理了 Docker Engine API，具备在宿主机创建/启动/停止/删除容器的权限；请仅在可信内网使用，不要发布其端口，也不需要后台托管功能时不要加载该叠加层。后台「转换器 → Docker 设置」另有安全提示与连接测试。
-
-基础 `docker-compose.yml` **不会发布任何宿主机端口**；只有显式加载 `docker-compose.ports.yml` 才会映射端口：
-
-- `${PUBLIC_BIND:-0.0.0.0}:${PORT:-27100}:${PORT:-27100}`：对外转换入口（默认 27100，可用 `.env` 的 `PORT` / `PUBLIC_BIND` 调整）
-- `127.0.0.1:${ADMIN_PORT:-27101}:${ADMIN_PORT:-27101}`：管理后台，仅宿主机本机可访问（需管理员密码登录）
-- `./data:/data`：推荐的宿主机路径挂载（bind mount，不使用命名卷），数据库保存在 `./data`（基础配置始终包含）
-
-启动后（以加载端口映射层为例）：
+启动后：
 
 - 订阅转换入口：`http://<host>:27100/sub?target=clash&url=...`（管理路径在此端口不可达）
-- 管理后台：`http://127.0.0.1:27101/admin/`（默认仅本机可访问；未设置 `ADMIN_PASSWORD` 时首次登录使用日志中的随机初始密码，登录后在「系统」页修改管理密码）
+- 管理后台：`http://127.0.0.1:27101/admin/`（默认仅宿主机本机可访问；远程管理推荐 `ssh -L 27101:127.0.0.1:27101 user@server` 后打开 `http://127.0.0.1:27101/admin/`）
+- Docker 连接：自动检测容器内挂载的 `/var/run/docker.sock`；也可在 `.env` 中设置 `DOCKER_API_URL`（支持 `unix://`、`tcp://`、`http(s)://`，留空恢复自动检测）或 `DOCKER_SOCKET_PATH` 覆盖宿主机 socket 路径。后台「转换器 → Docker 设置」保存后的配置优先于环境变量。
+
+> **安全提示**：默认挂载 `/var/run/docker.sock` 后，subgate 容器拥有与宿主机 root 等价的 Docker 控制权限，仅应在可信环境使用；如不需要后台托管转换器，可删除 `docker-compose.yml` 中挂载 `docker.sock` 的那一行。如需保留托管功能但降低权限，可改用受限 `docker-socket-proxy` 加固层（需要 Docker Compose v2.24+ 以支持 `!override` 移除默认 socket 挂载）：
+>
+> ```bash
+> docker compose -f docker-compose.yml -f docker-compose.managed.yml up -d
+> ```
+>
+> 加固层会启动仅内网暴露 2375 的 `docker-socket-proxy` 并注入 `DOCKER_API_URL=http://docker-socket-proxy:2375`；不要将 Docker API 或代理端口发布到宿主机/公网。后台「转换器 → Docker 设置」另有安全提示与连接测试。
+
+如仅通过反向代理或 Docker 内网访问、不希望发布宿主机端口，可删除 `docker-compose.yml` 的 `ports` 段；端口可通过 `.env` 的 `PUBLIC_BIND` / `PORT` / `ADMIN_PORT` 调整。如管理后台必须由内网其他机器直接访问，请将管理端口绑定限制到具体内网网卡地址（如 `192.168.1.10:${ADMIN_PORT:-27101}:${ADMIN_PORT:-27101}`）并配置防火墙来源白名单，切勿发布为 `0.0.0.0:27101`。
 - 如果已在后台修改过密码，后续启动不会再生成随机密码；密码以 Argon2id 加盐哈希保存在数据库，重启后保持不变
-
-远程管理时推荐使用 SSH 端口转发（不要修改为公网映射）：
-
-```bash
-ssh -L 27101:127.0.0.1:27101 user@your-server
-# 然后用本地浏览器打开 http://127.0.0.1:27101/admin/
-```
-
-如管理后台必须由内网其他机器直接访问，请在 `docker-compose.ports.yml` 中把管理端口绑定限制到具体内网网卡地址（如 `192.168.1.10:${ADMIN_PORT:-27101}:${ADMIN_PORT:-27101}`）并配置防火墙来源白名单，切勿发布为 `0.0.0.0:27101`。
 
 ### 直接使用 docker run（推荐路径挂载）
 
-不使用 Compose 时（假设已有可访问的 subconverter 后端服务）。镜像已内置默认监听端口（公网 `27100`、管理 `27101`）、声明 `EXPOSE 27100 27101` 并提供数据目录 `/data`，无需额外环境变量；**端口默认不发布到宿主机**（必须显式传入 `-p`）；**请务必使用宿主机路径挂载（bind mount）持久化数据，不要使用命名卷（volume）**：
+不使用 Compose 时（假设已有可访问的 subconverter 后端服务）。镜像已内置默认监听端口（公网 `27100`、管理 `27101`）、声明 `EXPOSE 27100 27101` 并提供数据目录 `/data`，无需额外环境变量；**端口默认不发布到宿主机**（必须显式传入 `-p`）；**请务必使用宿主机路径挂载（bind mount）持久化数据，不要使用命名卷（volume）**。额外挂载 Docker socket 后即可在后台托管转换器，程序会自动识别，无需配置 `DOCKER_API_URL`：
 
 ```bash
 # 准备宿主机数据目录（使用绝对路径或 $PWD/data 这类明确路径）
@@ -157,17 +143,20 @@ mkdir -p /opt/subgate/data
 docker run -d --name subgate --restart unless-stopped \
   -p 27100:27100 \
   -p 127.0.0.1:27101:27101 \
-  -e UPSTREAM_URL=http://<subconverter-host>:25500 \
   -v /opt/subgate/data:/data \
+  -v /var/run/docker.sock:/var/run/docker.sock \
+  -e UPSTREAM_URL=http://<subconverter-host>:25500 \
   ghcr.io/geekmus/subgate:latest
 
 # 首次启动未设置 ADMIN_PASSWORD 时，从日志查看随机初始密码
 docker logs subgate 2>&1 | grep "generated random admin password"
 ```
 
+- **Docker 自动连接**：挂载 `/var/run/docker.sock` 后会自动识别为 `unix:///var/run/docker.sock`；也可显式传入 `-e DOCKER_API_URL=...`（支持 `unix://`、`npipe:////./pipe/docker_engine`（Windows Docker Desktop）、`tcp://`、`http(s)://`）或 `-e DOCKER_HOST=...`。如不需要托管转换器或不希望授予 Docker 控制权限，删除 `-v /var/run/docker.sock:/var/run/docker.sock` 一行即可。
 - `ADMIN_PASSWORD` 完全可选：不设置时自动生成随机初始密码并打印到容器日志；也可在后台「系统」页修改管理密码，修改后持久化到数据库。
 - 如确实需要固定初始密码，可额外传入 `-e ADMIN_PASSWORD='<强密码>'`；后台修改密码后以数据库中的密码为准。
 - 数据持久化必须映射到 `/data`（例如 `-v /opt/subgate/data:/data` 或 `-v "$PWD/data:/data"`），不要使用命名卷；删除或更换该目录会丢失数据库、配置和已修改的密码。
+- 安全提示：挂载 Docker socket 等同于授予容器宿主机 root 级 Docker 控制权限，请仅在可信环境使用；如需最小权限，改用 `docker run` 时不要挂载 socket，或使用 `docker-compose.managed.yml` 的受限 socket 代理方案。
 
 ### 镜像标签与版本发布
 

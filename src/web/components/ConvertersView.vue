@@ -60,6 +60,9 @@ const busyKey = ref<string | null>(null);
 const catalogEngines = ref<CatalogEngine[]>([]);
 const instances = ref<ConverterInstanceView[]>([]);
 const converterSettings = ref<ConverterSettingsView | null>(null);
+const dockerUsesLocalEndpoint = computed(() =>
+  /^(unix:\/\/|npipe:)/i.test(converterSettings.value?.dockerApiUrl ?? ""),
+);
 const weight = ref<WeightSuggestionsResponse | null>(null);
 const loadingWeight = ref(false);
 const dockerNetworks = ref<string[]>([]);
@@ -920,18 +923,20 @@ onMounted(() => {
           <span class="st-head-icon st-head-icon--blue"><Server class="h-3.5 w-3.5" /></span>
           <h3 class="st-section-title">Docker 设置</h3>
           <el-tag class="st-pill" :class="converterSettings?.dockerConfigured ? 'st-pill--ok' : 'st-pill--warn'">
-            {{ converterSettings?.dockerConfigured ? "已配置" : "未配置" }}
+            {{ converterSettings?.dockerConfigured ? (dockerUsesLocalEndpoint ? "本机 Docker" : "已配置") : "未配置" }}
           </el-tag>
         </div>
         <div class="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-2">
           <div>
-            <label class="st-label">Docker API 地址</label>
+            <label class="st-label">Docker 连接地址</label>
             <el-input
               v-model="dockerForm.dockerApiUrl"
-              placeholder="http://docker-socket-proxy:2375"
+              placeholder="留空自动检测 unix:///var/run/docker.sock"
               class="mono"
             />
-            <p class="st-hint">通过受限 docker-socket-proxy 暴露，不支持 unix://。</p>
+            <p class="st-hint">
+              留空自动检测已挂载的本机 Docker socket；也支持 tcp://、http(s):// 或受限 docker-socket-proxy。
+            </p>
           </div>
           <div>
             <label class="st-label">默认容器网络（可选）</label>
@@ -984,7 +989,7 @@ onMounted(() => {
           </template>
         </el-alert>
         <el-alert
-          title="安全提示：Docker API 可管理宿主机容器，仅限可信内网使用，切勿暴露公网。"
+          title="安全提示：Docker 连接可管理宿主机容器（本机 socket 等同宿主机 root 权限），切勿将 Docker API 暴露到公网；如需降低权限请改用受限 docker-socket-proxy。"
           type="warning"
           :closable="false"
           show-icon

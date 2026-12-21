@@ -30,7 +30,9 @@ pub struct ServerConfig {
     pub alert_webhook_type: String,
     pub alert_telegram_chat_id: Option<String>,
     pub alert_cooldown_sec: u64,
-    /// Docker Engine HTTP API endpoint (e.g. http://docker-socket-proxy:2375).
+    /// Docker Engine endpoint (env: DOCKER_API_URL, then DOCKER_HOST). Supports
+    /// unix:///var/run/docker.sock, npipe:////./pipe/docker_engine, tcp://, http(s)://.
+    /// Empty means auto-detect /var/run/docker.sock (or /run/docker.sock) on Unix.
     pub docker_api_url: String,
     /// Docker network joined by managed converter containers (empty = auto-detect).
     pub docker_network: String,
@@ -120,7 +122,9 @@ impl ServerConfig {
                 .to_lowercase(),
             alert_telegram_chat_id: env_var("ALERT_TELEGRAM_CHAT_ID"),
             alert_cooldown_sec: parse_u64("ALERT_COOLDOWN_SEC", 300, 10, 86_400),
-            docker_api_url: env_var("DOCKER_API_URL").unwrap_or_default(),
+            docker_api_url: env_var("DOCKER_API_URL")
+                .or_else(|| env_var("DOCKER_HOST"))
+                .unwrap_or_default(),
             docker_network: env_var("DOCKER_NETWORK").unwrap_or_default(),
             converters_dir,
             converter_auto_update_check_sec: parse_u64("CONVERTER_AUTO_UPDATE_CHECK_SEC", 60, 10, 3600),

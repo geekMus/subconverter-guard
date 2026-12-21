@@ -1,7 +1,9 @@
-# 可选叠加层：在后台直接托管安装 / 更新 / 回滚转换器容器。
+# 可选安全加固叠加层：改用受限 docker-socket-proxy，并移除基础配置中直接挂载的宿主机 docker.sock。
 # 用法：docker compose -f docker-compose.yml -f docker-compose.managed.yml up -d
+# 需要 Docker Compose v2.24+（支持 !override 覆盖基础配置的 volumes）。
 # 安全提示：docker-socket-proxy 会代理宿主机 Docker Engine API，具备创建/启动/停止/删除容器的权限。
-#   请仅在可信内网使用，不要将 2375 端口发布到宿主机或公网；如无需后台托管 Docker 转换器，不要加载本文件。
+#   基础配置默认直接挂载本机 socket 以开箱即用；本叠加层用于改为只读挂载 socket 的受限代理方案。
+#   请仅在可信内网使用，不要将 2375 端口发布到宿主机或公网。
 services:
   docker-socket-proxy:
     image: tecnativa/docker-socket-proxy:latest
@@ -39,9 +41,12 @@ services:
       - "2375"
 
   subgate:
+    volumes: !override
+      - ./data:/data
     environment:
       DOCKER_API_URL: http://docker-socket-proxy:2375
       DOCKER_NETWORK: ${DOCKER_NETWORK:-}
       CONVERTER_AUTO_UPDATE_CHECK_SEC: ${CONVERTER_AUTO_UPDATE_CHECK_SEC:-60}
     depends_on:
+      - subconverter
       - docker-socket-proxy

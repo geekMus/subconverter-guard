@@ -528,18 +528,25 @@ impl ConverterSettings {
 }
 
 fn effective_settings(state: &AppState) -> ConverterSettings {
-    match state
+    let stored = state
         .db
         .get_app_setting(CONVERTER_SETTINGS_KEY)
-        .and_then(|raw| serde_json::from_str::<ConverterSettings>(&raw).ok())
-    {
-        Some(settings) => settings.normalized(),
-        None => ConverterSettings {
-            docker_api_url: state.config.docker_api_url.clone(),
-            docker_network: state.config.docker_network.clone(),
-        }
-        .normalized(),
+        .and_then(|raw| serde_json::from_str::<ConverterSettings>(&raw).ok());
+    let raw_url = stored
+        .as_ref()
+        .map(|settings| settings.docker_api_url.as_str())
+        .filter(|value| !value.trim().is_empty())
+        .unwrap_or(state.config.docker_api_url.as_str());
+    let raw_network = stored
+        .as_ref()
+        .map(|settings| settings.docker_network.as_str())
+        .filter(|value| !value.trim().is_empty())
+        .unwrap_or(state.config.docker_network.as_str());
+    ConverterSettings {
+        docker_api_url: resolve_docker_endpoint(raw_url),
+        docker_network: raw_network.to_string(),
     }
+    .normalized()
 }
 
 pub fn catalog() -> Vec<Value> {
@@ -660,18 +667,6 @@ fn normalize_converter_image(engine: &str, raw: &str) -> Result<String, String> 
         ));
     }
     Ok(image)
-}
-
-fn validate_http_url(raw: &str, field: &str) -> Result<String, String> {
-    let value = raw.trim().trim_end_matches('/').to_string();
-    if value.is_empty() {
-        return Ok(value);
-    }
-    let parsed = url::Url::parse(&value).map_err(|_| format!("{field} 不是有效的 URL"))?;
-    if !matches!(parsed.scheme(), "http" | "https") {
-        return Err(format!("{field} 仅支持 http:// 或 https:// 地址"));
-    }
-    Ok(value)
 }
 
 fn validate_env_map(env_map: &HashMap<String, String>) -> Result<(), String> {
@@ -899,6 +894,153 @@ async fn resolve_registry_digest(http: &reqwest::Client, image: &str) -> Result<
     Ok(header_digest.unwrap_or_else(|| format!("sha256:{}", sha256_hex_bytes(&body))))
 }
 
+const DEFAULT_DOCKER_SOCKET: &str = "/var/run/docker.sock";
+
+fn normalize_docker_endpoint(raw: &str) -> Result<String, String> {
+    let value = raw.trim();
+    if value.is_empty() {
+        return Ok(String::new());
+    }
+    if value.len() > 512
+        || value
+            .chars()
+            .any(|ch| ch.is_whitespace() || ch.is_control())
+    {
+        return Err("Docker 连接地址格式无效".into());
+    }
+    if value.starts_with("unix:") {
+        let Some(path) = value.strip_prefix("unix://") else {
+            return Err("unix socket 地址格式应为 unix:///var/run/docker.sock".into());
+        };
+        let path = path.trim_end_matches('/');
+        if path.is_empty() || !path.starts_with('/') {
+            return Err("unix:// 地址必须使用绝对路径，例如 unix:///var/run/docker.sock".into());
+        }
+        return Ok(format!("unix://{path}"));
+    }
+    if value.starts_with("npipe:") {
+        parse_npipe_path(value)?;
+        return Ok(value.to_string());
+    }
+    if let Some(rest) = value.strip_prefix("tcp://") {
+        if rest.is_empty() {
+            return Err("tcp:// 地址缺少主机端口，例如 tcp://127.0.0.1:2375".into());
+        }
+        let candidate = format!("http://{rest}");
+        let parsed = url::Url::parse(&candidate)
+            .map_err(|_| "Docker 连接地址不是有效的 URL".to_string())?;
+        if parsed.host_str().is_none() {
+            return Err("Docker 连接地址缺少主机名".into());
+        }
+        return Ok(candidate.trim_end_matches('/').to_string());
+    }
+    if !value.contains("://") {
+        let candidate = format!("http://{value}");
+        let parsed = url::Url::parse(&candidate)
+            .map_err(|_| "Docker 连接地址不是有效的 URL".to_string())?;
+        if parsed.host_str().is_none() {
+            return Err("Docker 连接地址缺少主机名".into());
+        }
+        return Ok(candidate.trim_end_matches('/').to_string());
+    }
+    let parsed = url::Url::parse(value)
+        .map_err(|_| "Docker 连接地址不是有效的 URL".to_string())?;
+    if !matches!(parsed.scheme(), "http" | "https") {
+        return Err("Docker 连接地址仅支持 unix://、npipe://、tcp://、http:// 或 https://".into());
+    }
+    Ok(value.trim_end_matches('/').to_string())
+}
+
+fn parse_npipe_path(value: &str) -> Result<Option<String>, String> {
+    if !value.starts_with("npipe:") {
+        return Ok(None);
+    }
+    let Some(rest) = value.strip_prefix("npipe://") else {
+        return Err("npipe 地址格式应为 npipe:////./pipe/docker_engine".into());
+    };
+    let trimmed = rest.trim_start_matches('/');
+    let cleaned = trimmed
+        .strip_prefix("./")
+        .unwrap_or(trimmed)
+        .trim_start_matches('/');
+    if cleaned.is_empty()
+        || !cleaned.chars().any(|ch| ch.is_ascii_alphanumeric())
+        || !cleaned
+            .chars()
+            .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '_' | '-' | '.' | '/'))
+    {
+        return Err("npipe 地址格式无效，应类似 npipe:////./pipe/docker_engine".into());
+    }
+    Ok(Some(format!(r"\\.\{}", cleaned.replace('/', r"\"))))
+}
+
+fn detected_local_docker_endpoint() -> Option<String> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::FileTypeExt;
+        for path in [DEFAULT_DOCKER_SOCKET, "/run/docker.sock"] {
+            if std::fs::metadata(path)
+                .map(|meta| meta.file_type().is_socket())
+                .unwrap_or(false)
+            {
+                return Some(format!("unix://{path}"));
+            }
+        }
+    }
+    None
+}
+
+fn resolve_docker_endpoint(configured: &str) -> String {
+    let trimmed = configured.trim();
+    if trimmed.is_empty() {
+        detected_local_docker_endpoint().unwrap_or_default()
+    } else {
+        trimmed.to_string()
+    }
+}
+
+#[cfg(unix)]
+fn docker_socket_transport(endpoint: &str) -> Result<(String, reqwest::Client), String> {
+    use std::os::unix::fs::FileTypeExt;
+    let path = endpoint.strip_prefix("unix://").unwrap_or(endpoint);
+    let meta = std::fs::metadata(path).map_err(|err| {
+        format!(
+            "无法访问 Docker socket（{path}）：{err}；请确认容器已挂载 {DEFAULT_DOCKER_SOCKET}（-v /var/run/docker.sock:/var/run/docker.sock）"
+        )
+    })?;
+    if !meta.file_type().is_socket() {
+        return Err(format!("Docker socket 路径不是 socket 文件：{path}"));
+    }
+    let client = reqwest::Client::builder()
+        .no_proxy()
+        .pool_max_idle_per_host(16)
+        .unix_socket(path)
+        .build()
+        .map_err(|err| format!("初始化 Docker socket 连接失败：{err}"))?;
+    Ok(("http://localhost".to_string(), client))
+}
+
+#[cfg(not(unix))]
+fn docker_socket_transport(_endpoint: &str) -> Result<(String, reqwest::Client), String> {
+    Err("当前系统不支持 unix:// Docker socket，请改用 tcp:// 或 http:// Docker API 地址".into())
+}
+
+#[cfg(windows)]
+fn docker_npipe_transport(pipe: &str) -> Result<(String, reqwest::Client), String> {
+    let client = reqwest::Client::builder()
+        .no_proxy()
+        .pool_max_idle_per_host(16)
+        .windows_named_pipe(pipe.to_string())
+        .build()
+        .map_err(|err| format!("初始化 Docker named pipe 连接失败：{err}"))?;
+    Ok(("http://localhost".to_string(), client))
+}
+
+#[cfg(not(windows))]
+fn docker_npipe_transport(_pipe: &str) -> Result<(String, reqwest::Client), String> {
+    Err("当前系统不支持 npipe://（仅 Windows 可用），请使用 unix:// 或 http:// Docker API 地址".into())
+}
+
 struct DockerClient {
     base: String,
     prefix: String,
@@ -907,28 +1049,42 @@ struct DockerClient {
 
 impl DockerClient {
     async fn connect(raw: &str, http: &reqwest::Client) -> Result<Self, String> {
-        let mut base = raw.trim().trim_end_matches('/').to_string();
-        if base.is_empty() {
-            return Err("未配置 Docker API 地址，请先在“转换器 → Docker 设置”中配置（推荐通过 docker-socket-proxy 暴露 HTTP 端点）".into());
+        let raw = raw.trim();
+        if raw.is_empty() {
+            return Err(format!(
+                "未检测到可用的 Docker 连接：请挂载本机 Docker socket（-v {DEFAULT_DOCKER_SOCKET}:{DEFAULT_DOCKER_SOCKET}），或在“转换器 → Docker 设置”/环境变量 DOCKER_API_URL、DOCKER_HOST 中配置"
+            ));
         }
-        if base.starts_with("unix://") {
-            return Err("不支持直接连接 unix:// Docker socket，请通过受限制的 docker-socket-proxy 暴露 http:// 端点".into());
-        }
-        if base.starts_with("tcp://") {
-            base = format!("http://{}", &base["tcp://".len()..]);
-        } else if !base.starts_with("http://") && !base.starts_with("https://") {
-            base = format!("http://{base}");
-        }
-        let parsed = url::Url::parse(&base).map_err(|_| "Docker API 地址格式无效".to_string())?;
-        if !matches!(parsed.scheme(), "http" | "https") {
-            return Err("Docker API 地址仅支持 http:// 或 https://".into());
-        }
-        let version: Value = http
+        let endpoint = normalize_docker_endpoint(raw)?;
+        let (base, client) = if endpoint.starts_with("unix://") {
+            docker_socket_transport(&endpoint)?
+        } else if endpoint.starts_with("npipe:") {
+            let pipe = parse_npipe_path(&endpoint)?
+                .ok_or_else(|| "npipe 地址格式无效".to_string())?;
+            docker_npipe_transport(&pipe)?
+        } else {
+            (endpoint.clone(), http.clone())
+        };
+        let version: Value = client
             .get(format!("{base}/version"))
             .timeout(Duration::from_secs(5))
             .send()
             .await
-            .map_err(|err| format!("无法连接 Docker API（{base}）：{}", err.without_url()))?
+            .map_err(|err| {
+                if endpoint.starts_with("unix://") {
+                    format!(
+                        "无法连接 Docker socket（{endpoint}）：{}；请确认容器已挂载 {DEFAULT_DOCKER_SOCKET} 且当前进程有访问权限",
+                        err.without_url()
+                    )
+                } else if endpoint.starts_with("npipe:") {
+                    format!(
+                        "无法连接 Docker named pipe（{endpoint}）：{}",
+                        err.without_url()
+                    )
+                } else {
+                    format!("无法连接 Docker API（{base}）：{}", err.without_url())
+                }
+            })?
             .json()
             .await
             .map_err(|err| format!("Docker API /version 响应无效：{err}"))?;
@@ -941,7 +1097,7 @@ impl DockerClient {
         Ok(Self {
             base,
             prefix: format!("/v{api_version}"),
-            http: http.clone(),
+            http: client,
         })
     }
 
@@ -2401,7 +2557,7 @@ pub async fn catalog_handler(State(state): State<AppState>, headers: HeaderMap) 
             "dockerNetwork": settings.docker_network,
         },
         "warnings": [
-            "Docker API 暴露了宿主机的容器管理权限：请只通过受限 docker-socket-proxy 在内网提供，切勿直接暴露公网。",
+            "Docker 连接拥有宿主机容器管理权限（挂载本机 docker.sock 等同于宿主机 root 权限）：请仅在可信环境使用，切勿将 Docker API 暴露到公网；如需降低权限可改用受限 docker-socket-proxy（docker-compose.managed.yml）。",
             "自动更新会替换运行中的转换器容器；如上游镜像出现不兼容变更，可使用回滚功能恢复上一版本。"
         ],
     }))
@@ -2442,21 +2598,15 @@ pub async fn save_settings_handler(
     let docker_api_url = match body.docker_api_url {
         Some(raw) => {
             let trimmed = raw.trim().to_string();
-            if trimmed.starts_with("unix://") {
-                return api_error(
-                    StatusCode::BAD_REQUEST,
-                    "不支持直接连接 unix:// Docker socket，请使用受限 docker-socket-proxy 暴露 http:// 地址",
-                );
-            }
             let value = if trimmed.is_empty() {
                 String::new()
             } else {
-                match validate_http_url(&trimmed, "Docker API 地址") {
+                match normalize_docker_endpoint(&trimmed) {
                     Ok(value) => value,
                     Err(err) => return api_error(StatusCode::BAD_REQUEST, &err),
                 }
             };
-            // Do a live connectivity check? Saving is allowed without connectivity, but we validate format only.
+            // Saving is allowed without connectivity; only the endpoint format is validated here.
             value
         }
         None => current.docker_api_url.clone(),
@@ -2504,11 +2654,12 @@ pub async fn save_settings_handler(
             }
         ),
     );
+    let effective = effective_settings(&state);
     Json(json!({
         "ok": true,
-        "dockerApiUrl": next.docker_api_url,
-        "dockerNetwork": next.docker_network,
-        "dockerConfigured": !next.docker_api_url.is_empty(),
+        "dockerApiUrl": effective.docker_api_url,
+        "dockerNetwork": effective.docker_network,
+        "dockerConfigured": !effective.docker_api_url.is_empty(),
     }))
     .into_response()
 }
@@ -2522,11 +2673,12 @@ pub async fn test_settings_handler(
         return r;
     }
     let current = effective_settings(&state);
-    let url = body
-        .docker_api_url
-        .unwrap_or(current.docker_api_url)
-        .trim()
-        .to_string();
+    let raw_url = body.docker_api_url.unwrap_or(current.docker_api_url);
+    let url = if raw_url.trim().is_empty() {
+        resolve_docker_endpoint(&state.config.docker_api_url)
+    } else {
+        raw_url.trim().to_string()
+    };
     let network_override = body.docker_network.unwrap_or(current.docker_network);
     let docker = match DockerClient::connect(&url, &direct_http()).await {
         Ok(docker) => docker,
@@ -3350,6 +3502,56 @@ mod tests {
             managed_backend_tags("managed,adapter"),
             "managed,subconverter"
         );
+    }
+
+    #[test]
+    fn docker_endpoint_accepts_socket_proxy_and_tcp() {
+        assert_eq!(
+            normalize_docker_endpoint(" unix:///var/run/docker.sock ").unwrap(),
+            "unix:///var/run/docker.sock"
+        );
+        assert_eq!(
+            normalize_docker_endpoint("unix:///var/run/docker.sock/").unwrap(),
+            "unix:///var/run/docker.sock"
+        );
+        assert_eq!(
+            normalize_docker_endpoint("tcp://127.0.0.1:2375").unwrap(),
+            "http://127.0.0.1:2375"
+        );
+        assert_eq!(
+            normalize_docker_endpoint("docker-socket-proxy:2375").unwrap(),
+            "http://docker-socket-proxy:2375"
+        );
+        assert_eq!(
+            normalize_docker_endpoint("http://docker-socket-proxy:2375/").unwrap(),
+            "http://docker-socket-proxy:2375"
+        );
+        assert_eq!(
+            normalize_docker_endpoint("npipe:////./pipe/docker_engine").unwrap(),
+            "npipe:////./pipe/docker_engine"
+        );
+        assert_eq!(
+            parse_npipe_path("npipe:////./pipe/docker_engine")
+                .unwrap()
+                .as_deref(),
+            Some(r"\\.\pipe\docker_engine")
+        );
+        assert!(normalize_docker_endpoint("unix://var/run/docker.sock")
+            .unwrap_err()
+            .contains("绝对路径"));
+        assert!(normalize_docker_endpoint("unix:/var/run/docker.sock")
+            .unwrap_err()
+            .contains("unix://"));
+        assert!(normalize_docker_endpoint("fd://3")
+            .unwrap_err()
+            .contains("仅支持"));
+        assert!(normalize_docker_endpoint("bad endpoint")
+            .unwrap_err()
+            .contains("格式无效"));
+        assert!(normalize_docker_endpoint("npipe:")
+            .unwrap_err()
+            .contains("npipe"));
+        assert_eq!(normalize_docker_endpoint("").unwrap(), "");
     }
 
     use crate::config::ServerConfig;

@@ -81,26 +81,23 @@
 docker pull ghcr.io/geekmus/subgate:latest
 ```
 
-使用仓库中的 `docker-compose.yml`（默认直接拉取该镜像，同时启动一个仅内网可达的 subconverter 上游）：
+使用仓库中的 `docker-compose.yml`（默认直接拉取该镜像、启动一个仅内网可达的 subconverter 上游，并开箱即用托管转换器）：
 
 ```bash
-cp .env.example .env
-# ADMIN_PASSWORD 可留空：首次启动会生成随机密码并输出到日志；按需设置 UPSTREAM_TOKEN 等
-docker compose pull
-# 默认不发布任何宿主机端口，适合反向代理通过 Docker 网络访问
+# 可选：cp .env.example .env 后按需修改端口、UPSTREAM_TOKEN 等；ADMIN_PASSWORD 留空会自动生成随机密码并输出到日志
 docker compose up -d
-
-# 需要直接映射宿主机端口时显式叠加端口映射层
-docker compose -f docker-compose.yml -f docker-compose.ports.yml up -d
 
 # 未设置 ADMIN_PASSWORD 时，从容器日志查看随机初始密码
 docker compose logs subgate 2>&1 | grep "generated random admin password"
 ```
 
-基础 Compose 不进行端口映射；显式加载 `docker-compose.ports.yml` 后才会映射 `${PUBLIC_BIND:-0.0.0.0}:${PORT:-27100}:${PORT:-27100}` 与 `127.0.0.1:${ADMIN_PORT:-27101}:${ADMIN_PORT:-27101}`：
+基础 Compose 默认发布 `${PUBLIC_BIND:-0.0.0.0}:${PORT:-27100}:${PORT:-27100}`（公网转换入口）与 `127.0.0.1:${ADMIN_PORT:-27101}:${ADMIN_PORT:-27101}`（仅宿主机回环可访问的管理后台），并默认挂载本机 Docker socket（`${DOCKER_SOCKET_PATH:-/var/run/docker.sock}:/var/run/docker.sock`）；subgate 会自动检测为 `unix:///var/run/docker.sock`，无需设置 `DOCKER_API_URL` 即可在后台「转换器」安装/更新/回滚容器。如仅通过反向代理或 Docker 内网访问，可删除 Compose 中的 `ports` 段。
 
-- 订阅转换入口（公网，启用映射层时）：`http://<host>:27100/sub?target=clash&url=...`
-- 管理后台（内部，启用映射层时）：`http://127.0.0.1:27101/admin/`（默认仅本机可访问；首次登录使用日志中的随机初始密码，登录后在「系统」页修改管理密码）
+- 订阅转换入口（公网）：`http://<host>:27100/sub?target=clash&url=...`
+- 管理后台（内部）：`http://127.0.0.1:27101/admin/`（默认仅本机可访问；首次登录使用日志中的随机初始密码，登录后在「系统」页修改管理密码）
+- Docker 连接：自动检测容器内挂载的 `/var/run/docker.sock`；也可通过 `.env` 的 `DOCKER_API_URL`（支持 `unix://`、`tcp://`、`http(s)://`，留空恢复自动检测）或 `DOCKER_SOCKET_PATH` 覆盖宿主机 socket 路径。
+
+> **安全提示**：默认挂载 `/var/run/docker.sock` 等同于授予容器宿主机 root 级 Docker 控制权限，仅应在可信环境使用；不需要托管转换器时删除该挂载行即可。如需保留托管能力但降低权限，可叠加受限 `docker-socket-proxy` 加固层（需要 Docker Compose v2.24+ 以支持 `!override` 移除默认 socket 挂载）：`docker compose -f docker-compose.yml -f docker-compose.managed.yml up -d`，加固层会注入 `DOCKER_API_URL=http://docker-socket-proxy:2375`。
 
 远程管理请使用 SSH 端口转发。镜像标签规则：仅在 `main` 分支发布；只有改动涉及会进入镜像的代码或构建输入时自动触发（文档、规则、Compose 配置与工作流本身变更不会触发），也可在 Actions 页面选择 `main` 手动运行 `publish-image.yml`。发布工作流按 `Asia/Shanghai` 当天日期自动生成版本（`YYYY.MM.DD` 或同日修订 `YYYY.MM.DD.N`），经 GHCR 版本标签比较和检查/测试通过后发布 `<version>` 与 `latest` 标签，并通过 `APP_VERSION`、`APP_COMMIT`、`APP_BRANCH` 注入镜像内的 `/version` 与构建信息。首次发布后请确认 GHCR 包可见性为 Public（私有镜像需先 `docker login ghcr.io`）。发布与运维细节见 [operations.md](operations.md)。
 
@@ -112,8 +109,9 @@ mkdir -p /opt/subgate/data
 docker run -d --name subgate --restart unless-stopped \
   -p 27100:27100 \
   -p 127.0.0.1:27101:27101 \
-  -e UPSTREAM_URL=http://<subconverter-host>:25500 \
   -v /opt/subgate/data:/data \
+  -v /var/run/docker.sock:/var/run/docker.sock \
+  -e UPSTREAM_URL=http://<subconverter-host>:25500 \
   ghcr.io/geekmus/subgate:latest
 
 # 首次启动未设置 ADMIN_PASSWORD 时，从日志查看随机初始密码
@@ -123,7 +121,8 @@ docker logs subgate 2>&1 | grep "generated random admin password"
 - `ADMIN_PASSWORD` 可选：不传时自动生成随机初始密码并打印到日志，登录后可在后台「系统」页修改管理密码；如传入固定初始密码，在后台修改后仍以数据库中的密码为准。
 - 请用路径映射（如 `-v /opt/subgate/data:/data` 或 `-v "$PWD/data:/data"`）挂载到 `/data`，不要使用命名卷；数据库与修改后的密码都保存在这个目录。
 - **忘记管理员密码时重置**：可在容器/服务端执行 `subgate set-admin-password '新密码'`（或省略参数从标准输入读取，例如 `printf '%s\n' '新密码' | docker compose exec -T subgate subgate set-admin-password`）。命令会更新数据库中的加盐哈希并撤销持久登录令牌，执行后重启 subgate 容器/进程使新密码生效；已登录时仍推荐在后台「系统 → 管理密码」修改。
-- 镜像声明容器端口 `EXPOSE 27100 27101` 供 Docker 与管理面板识别；Compose 基础配置不发布宿主机端口，需显式加载 `docker-compose.ports.yml`，`docker run` 需显式传入 `-p` 才会映射到宿主机。
+- 挂载 `/var/run/docker.sock` 后即可在后台托管转换器，程序会自动识别为 `unix:///var/run/docker.sock`，无需设置 `DOCKER_API_URL`；也可通过 `-e DOCKER_API_URL=...` 或 `-e DOCKER_HOST=...` 指定 `unix://`、`npipe:////./pipe/docker_engine`（Windows Docker Desktop）、`tcp://` 或 `http(s)://` 地址。如不需要托管转换器或不希望授予 Docker 控制权限，删除该 socket 挂载即可。
+- 镜像声明容器端口 `EXPOSE 27100 27101` 供 Docker 与管理面板识别；Compose 默认已发布转换入口与管理后台回环端口（可删除 `ports` 段），`docker run` 需显式传入 `-p` 才会映射到宿主机。
 
 ### 从源码构建（开发）
 
@@ -177,6 +176,11 @@ Vite 开发代理约定：`/api` 与 `/metrics` 代理到管理端口 `127.0.0.1
 | `REDIRECT_ROOT_TO_ADMIN` | `true` | 管理端口访问 `/` 是否重定向到 `/admin/`（公网端口返回公开入口页（含内置使用说明）） |
 | `DEV_FRONTEND_URL` | 空 | 开发模式：设置后管理端口的 `/admin` 返回 302 到 Vite 地址（如 `http://127.0.0.1:27102`），生产留空 |
 | `SUBGATE_SECRET_KEY` | 空 | 设置后，新保存的后端 Token 会加密存入数据库；丢失该密钥将无法解密旧 Token |
+| `DOCKER_API_URL` | 空（自动检测本机 socket） | Docker 连接地址，支持 `unix:///var/run/docker.sock`、`npipe:////./pipe/docker_engine`、`tcp://`、`http(s)://`；留空自动检测 `/var/run/docker.sock`，后台「转换器 → Docker 设置」保存后优先 |
+| `DOCKER_HOST` | 空 | `DOCKER_API_URL` 未设置时使用的标准 Docker 环境变量（格式相同） |
+| `DOCKER_SOCKET_PATH` | `/var/run/docker.sock` | 仅 `docker-compose.yml` 使用：挂载到容器内 `/var/run/docker.sock` 的宿主机 socket 路径（rootless/自定义路径时调整） |
+| `DOCKER_NETWORK` | 空 | 托管转换器默认 Docker 网络；留空自动识别 subgate 容器所在网络，无法识别时回退 `bridge` |
+| `CONVERTER_AUTO_UPDATE_CHECK_SEC` | `60` | 自动更新后台扫描间隔（10–3600 秒） |
 
 ### 防护与频率限制
 
@@ -437,7 +441,7 @@ SQLite 表：
 后台「转换器」页提供统一入口，旧的「后端」页仍保留手动添加外部后端的能力（`source=manual`）。目前自部署转换器仅支持 `subconverter` 引擎和 Docker 安装方式，不再支持外部自定义适配器协议或本地受管进程 / 二进制模式。
 
 - **转换器目录**：仅内置 `subconverter` 引擎（容器端口 25500）与官方镜像仓库 `tindy2013/subconverter`；安装弹窗先选择转换器，再选择镜像预设（官方最新版 latest / 0.9.0 / 0.8.1）或自定义镜像/标签。自定义输入可填标签（如 `0.9.0`，自动补全为官方地址）或带镜像仓库前缀的官方镜像地址，其他镜像仓库会被前后端共同拒绝，避免把非 subconverter 镜像误当成所选转换器；不再提供单独的快速安装卡片。修改器会记录手动添加的外部后端，托管实例不会替换它们。
-- **Docker 驱动**：通过 Docker Engine HTTP API 创建并管理带 `subgate.managed=true` 标签的容器。需要先在「转换器 → Docker 设置」或环境变量 `DOCKER_API_URL` 配置 HTTP 端点；**不支持直接填写 `unix://` socket**，推荐使用受限的 `docker-socket-proxy`（见 `docker-compose.managed.yml`）。`DOCKER_NETWORK`/后台网络留空时，会尝试读取 subgate 自身容器网络（无法识别回退 `bridge`）；托管容器通过容器 IP 直连，内部探测使用绕过系统代理的直连客户端。
+- **Docker 驱动**：通过 Docker Engine API 创建并管理带 `subgate.managed=true` 标签的容器。支持直接连接本机 Docker socket（`unix:///var/run/docker.sock`，Windows 为 `npipe:////./pipe/docker_engine`）、`tcp://`、`http(s)://`（受限 `docker-socket-proxy`）。在容器内挂载 `/var/run/docker.sock` 后会自动检测并连接，无需任何配置；也可通过环境变量 `DOCKER_API_URL` / `DOCKER_HOST` 或后台「转换器 → Docker 设置」指定（后台保存后优先，留空恢复自动检测）。`DOCKER_NETWORK`/后台网络留空时，会尝试读取 subgate 自身容器网络（无法识别回退 `bridge`）；托管容器通过容器 IP 直连，内部探测使用绕过系统代理的直连客户端。
 - **Docker 容器自定义配置**（参考 dPanel 的容器创建能力，聚焦转换器托管场景）：安装时或实例卡片「容器配置」中可设置：
   - `network`：从 Docker 网络列表选择实例挂载网络，留空沿用全局默认网络；不支持 `host` / `none`（实例需要容器 IP 直连健康检查与后端流量）。网络接口会额外返回 IPv4 子网、网关与已占用 IP（`details`），供安装弹窗预设与校验。
   - `ipAddress`：可选的容器 IPv4 静态地址；安装弹窗默认选中与 subgate 相同的自定义 Docker 网络，并随机预设该子网内未被占用、非网关的可用 IP（可修改或点击「随机生成」，也可留空由 Docker 自动分配）。Docker 默认 `bridge` 网络不支持固定容器 IP，前端会提示留空。后端按网络子网、网络/广播地址与网关校验，并在容器创建请求中使用 `IPAMConfig.IPv4Address`。
@@ -446,7 +450,7 @@ SQLite 表：
   - `dns`（最多 8 个 IPv4/IPv6）、`extraHosts`（最多 16 条 `host=ip`，IP 支持 IPv6 或 `host-gateway`）、`restartPolicy`（`no` / `on-failure` / `always` / `unless-stopped`，默认 `unless-stopped`）以及环境变量（每行 `KEY=VALUE`，最多 32 个，仅用于 Docker 容器）。
   - 配置保存在 `converter_instances.docker_config_json`；安装、自动更新、回滚、停止后重新启动都会沿用。运行中的实例通过「容器配置」保存（`PATCH /api/admin/converters/{id}` 的 `dockerConfig`）会重建容器并切换托管后端，新容器健康检查或切换失败时清理新容器并恢复旧容器；停止状态的实例修改配置会移除旧容器，下次启动按新配置重建。
   - 若实例配置了固定宿主机端口映射或固定容器 IP，重建/更新/回滚时会先停止旧容器以避免端口/IP 占用冲突，因此会出现短暂中断；端口冲突或 IP 校验失败导致启动失败时自动恢复旧容器。
-  - 为保持 Docker API 最小权限，不提供 privileged、capabilities、device/GPU、host PID、自定义 Docker socket 等宿主机特权选项；以上功能仅依赖 `docker-socket-proxy` 已放行的 `containers` / `networks` 接口，无需新增代理权限。
+  - 为保持 Docker API 最小权限，不提供 privileged、capabilities、device/GPU、host PID、自定义 Docker socket 等宿主机特权选项；以上功能仅依赖 `containers` / `networks` 等容器管理与网络查询接口（直接连接本机 socket 或受限 `docker-socket-proxy` 均可，代理模式无需新增放行项）。
 - **仅 Docker 安装**：安装对话框固定为 Docker 容器方式，顺序为「转换器 → 镜像 → 实例名称/容器端口 → 网络与容器 IP → 挂载/重启策略 → 环境变量」；默认不映射宿主机端口。`POST /api/admin/converters` 校验所选转换器的官方镜像仓库（纯标签自动补全）并对 `driver=process` 返回 400；静态 IP 在创建记录前按网络子网/网关预校验，无效时直接返回 400。升级前遗留的进程模式实例会在启动时标记为不可用并禁用其托管后端，仅允许在页面卸载后改用 Docker 重新安装（旧数据库列保留忽略）。
 - **生命周期**：安装后自动启动并探测健康（`GET /version`）；支持启动、停止、重启、删除（卸载同时删除托管后端）、查看最近日志。
 - **更新与回滚**：
@@ -455,7 +459,7 @@ SQLite 表：
   - 托管后端受保护：在后端页不能修改托管后端的地址、Token，也不能直接删除，需在「转换器」页卸载实例；编辑托管后端时只提交权重、启停、超时与标签，自定义标签会在转换器更新/重建同步时保留。
   - 添加后端关联转换器：后端页「添加节点」默认提供「关联已部署转换器」，选择实例后自动展示并复用其实时地址与 Token；已经自动登记为托管后端的实例会直接提供「编辑该托管后端」，无需重复填写任何字段，也不会创建重复节点。仅当实例未登记（旧数据或异常解除关联）时调用 `POST /api/admin/converters/{id}/bind-backend`，服务端按实例当前运行地址重建并绑定托管后端；实例未运行时返回明确错误。仍可切换「手动填写外部后端」添加外部 subconverter 节点。
 
-安全提示：Docker API 拥有宿主机容器管理权限，必须通过可信内网和受限 `docker-socket-proxy` 暴露，严禁发布到公网；自动更新会替换运行中的转换器容器，建议对关键环境先在测试实例验证上游镜像。
+安全提示：Docker 连接拥有宿主机容器管理权限（挂载本机 `/var/run/docker.sock` 等同宿主机 root 权限），请仅在可信环境使用，严禁将 Docker API/代理端口暴露到公网；如需降低权限可改用受限 `docker-socket-proxy`（`docker-compose.managed.yml`）。自动更新会替换运行中的转换器容器，建议对关键环境先在测试实例验证上游镜像。
 
 ### 10.2 对外接口与内置适配
 
@@ -480,11 +484,11 @@ SQLite 表：
 - `GET /api/admin/converters/docker/networks`：列出 Docker 网络供实例挂载网络选择
 - `GET /api/admin/converters/settings` 返回当前默认网络；`converter_instances` 表保存实例与 `docker_config_json` 容器高级配置（旧库启动时自动补列）
 - `GET /api/admin/backends/weight-suggestions`
-- 环境变量：`DOCKER_API_URL`、`DOCKER_NETWORK`、`CONVERTER_AUTO_UPDATE_CHECK_SEC`（后台设置优先于环境变量默认值）；托管转换器仅使用 Docker 驱动，`CONVERTERS_DIR` 不再提供配置。数据库新增 `converter_instances` 表，`backends` 表新增 `source`（旧版 `engine` / `capabilities_json` 与 `request_logs.route_rule` / `route_reason` 列不再使用，旧库可保留忽略）。
+- 环境变量：`DOCKER_API_URL`（兼容标准 `DOCKER_HOST`；支持 `unix://`、`npipe://`、`tcp://`、`http(s)://`；留空自动检测 `/var/run/docker.sock`）、`DOCKER_NETWORK`、`CONVERTER_AUTO_UPDATE_CHECK_SEC`（后台设置优先于环境变量默认值，后台留空则回退环境变量并自动检测）；托管转换器仅使用 Docker 驱动，`CONVERTERS_DIR` 不再提供配置。数据库新增 `converter_instances` 表，`backends` 表新增 `source`（旧版 `engine` / `capabilities_json` 与 `request_logs.route_rule` / `route_reason` 列不再使用，旧库可保留忽略）。
 
 ## 11. 注意事项与已知限制
 
-1. **管理端口隔离与登录**：管理后台、管理 API 与 `/metrics` 需要管理员密码登录（HttpOnly 会话 Cookie；脚本可用 Bearer 头）；未配置 `ADMIN_PASSWORD` 时 release/Docker 会生成随机初始密码并输出到日志，登录后请在「系统」页修改管理密码（修改后以加盐哈希持久化到数据库）。管理端口默认只监听 `127.0.0.1:27101`；修改 `ADMIN_HOST`、做端口映射或反向代理时，仍应确保只有受信网络可达管理端口，切勿通过公网反向代理暴露 27101；公网只需发布 `PORT`。如前方有 Nginx / Cloudflare / Caddy 反向代理，请在后台「设置 → 访问防护 → 反向代理 IP 透传」开启并仅填写实际代理 IP/CIDR（默认可信代理只有 `127.0.0.1,::1`；不要填写整段私网，除非你信任该网段内所有主机都不会伪造 `X-Forwarded-For` / `CF-Connecting-IP`），同时确保代理层清理/覆盖客户端传入的转发头。基础 Compose 不发布任何端口；显式加载 `docker-compose.ports.yml` 时管理端口仅映射到宿主机回环 `127.0.0.1:${ADMIN_PORT:-27101}`，远程管理推荐 `ssh -L 27101:127.0.0.1:27101 user@server` 后访问 `http://127.0.0.1:27101/admin/`。
+1. **管理端口隔离与登录**：管理后台、管理 API 与 `/metrics` 需要管理员密码登录（HttpOnly 会话 Cookie；脚本可用 Bearer 头）；未配置 `ADMIN_PASSWORD` 时 release/Docker 会生成随机初始密码并输出到日志，登录后请在「系统」页修改管理密码（修改后以加盐哈希持久化到数据库）。管理端口默认只监听 `127.0.0.1:27101`；修改 `ADMIN_HOST`、做端口映射或反向代理时，仍应确保只有受信网络可达管理端口，切勿通过公网反向代理暴露 27101；公网只需发布 `PORT`。如前方有 Nginx / Cloudflare / Caddy 反向代理，请在后台「设置 → 访问防护 → 反向代理 IP 透传」开启并仅填写实际代理 IP/CIDR（默认可信代理只有 `127.0.0.1,::1`；不要填写整段私网，除非你信任该网段内所有主机都不会伪造 `X-Forwarded-For` / `CF-Connecting-IP`），同时确保代理层清理/覆盖客户端传入的转发头。Compose 默认将转换入口发布到 `${PUBLIC_BIND:-0.0.0.0}:${PORT:-27100}`、管理端口仅映射到宿主机回环 `127.0.0.1:${ADMIN_PORT:-27101}`（如仅通过反向代理/Docker 内网访问可删除 `ports` 段），远程管理推荐 `ssh -L 27101:127.0.0.1:27101 user@server` 后访问 `http://127.0.0.1:27101/admin/`。
 2. **后端同构**：同一后端池内的 subconverter 应使用一致的配置、规则集与外部网络可达性；不同配置的节点建议使用“固定使用同一节点”方式或独立实例。
 3. **缓存仅内存**：进程重启即清空；订阅结果可能包含节点凭据，因此默认不落盘、默认关闭。
 4. **Token 主密钥**：设置 `SUBGATE_SECRET_KEY` 后请妥善保存；更换或丢失密钥会导致已加密 Token 无法解密，需要重新填写。
