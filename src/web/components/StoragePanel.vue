@@ -328,7 +328,7 @@ onMounted(() => {
           :rows="storageRows"
           :row-key="(row) => row.key"
           label="存储明细"
-          :max-height="300"
+          :max-height="420"
         >
           <template #cell-item="{ row: table }">
             <div class="flex flex-wrap items-baseline gap-x-2 text-[12px] text-ink">

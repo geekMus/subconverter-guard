@@ -188,6 +188,11 @@ const liveLabel = computed(() => {
   return sseConnected.value ? "实时更新中" : "连接中...";
 });
 
+const liveShortLabel = computed(() => {
+  if (!liveEnabled.value) return "已暂停";
+  return sseConnected.value ? "更新中" : "连接中";
+});
+
 async function loadStorage() {
   try {
     storage.value = await api.logStorage();
@@ -446,38 +451,65 @@ onBeforeUnmount(() => {
             </UiButton>
           </div>
         </div>
-        <div class="st-toolbar-actions flex w-full flex-wrap items-center gap-2 sm:ml-auto sm:w-auto sm:self-stretch">
-          <UiButton :title="liveEnabled ? '点击暂停实时更新' : '点击恢复实时更新'" :class="{ 'st-live-btn--on': liveEnabled }" @click="liveEnabled = !liveEnabled" variant="quiet" size="sm" class="gap-1.5 px-2.5 sm:gap-2 sm:px-3">
+        <div class="st-toolbar-actions st-log-actions flex w-full flex-wrap items-center gap-2 sm:ml-auto sm:w-auto sm:self-stretch">
+          <UiButton
+            :title="liveEnabled ? '点击暂停实时更新' : '点击恢复实时更新'"
+            :class="{ 'st-live-btn--on': liveEnabled }"
+            @click="liveEnabled = !liveEnabled"
+            variant="quiet"
+            size="sm"
+            class="st-log-live gap-1.5 px-2.5 sm:gap-2 sm:px-3"
+          >
             <span class="st-dot" :class="liveDotClass" />
-            {{ liveLabel }}
+            <span class="hidden sm:inline">{{ liveLabel }}</span>
+            <span class="sm:hidden">{{ liveShortLabel }}</span>
           </UiButton>
           <UiButton
             title="按当前筛选条件流式导出全部匹配日志"
+            aria-label="导出 CSV"
             @click="downloadExport('csv')"
             variant="quiet"
             size="sm"
-            class="px-2.5 sm:px-3"
+            class="st-log-action st-log-action--label px-2.5 sm:px-3"
           >
-            <Download class="h-3.5 w-3.5" />
-            导出 CSV
+            <Download class="hidden h-3.5 w-3.5 sm:block" />
+            <span class="sm:hidden">CSV</span>
+            <span class="hidden sm:inline">导出 CSV</span>
           </UiButton>
           <UiButton
             title="按当前筛选条件流式导出全部匹配日志"
+            aria-label="导出 JSON"
             @click="downloadExport('json')"
             variant="quiet"
             size="sm"
-            class="px-2.5 sm:px-3"
+            class="st-log-action st-log-action--label px-2.5 sm:px-3"
           >
-            <Download class="h-3.5 w-3.5" />
-            导出 JSON
+            <Download class="hidden h-3.5 w-3.5 sm:block" />
+            <span class="sm:hidden">JSON</span>
+            <span class="hidden sm:inline">导出 JSON</span>
           </UiButton>
-          <UiButton @click="requestClearLogs" variant="danger-quiet" size="sm" class="px-2.5 sm:px-3">
+          <UiButton
+            title="清空全部历史请求日志"
+            aria-label="清空日志"
+            @click="requestClearLogs"
+            variant="danger-quiet"
+            size="sm"
+            class="st-log-action st-log-action--icon px-2.5 sm:px-3"
+          >
             <Trash2 class="h-3.5 w-3.5" />
-            清空
+            <span class="hidden sm:inline">清空</span>
           </UiButton>
-          <UiButton :disabled="loading" @click="fetchLogs(page)" variant="quiet" size="sm" class="px-2.5 sm:px-3">
+          <UiButton
+            title="刷新日志"
+            aria-label="刷新日志"
+            :disabled="loading"
+            @click="fetchLogs(page)"
+            variant="quiet"
+            size="sm"
+            class="st-log-action st-log-action--icon px-2.5 sm:px-3"
+          >
             <RefreshCw class="h-3.5 w-3.5" :class="{ 'animate-spin': loading }" />
-            刷新
+            <span class="hidden sm:inline">刷新</span>
           </UiButton>
         </div>
       </div>

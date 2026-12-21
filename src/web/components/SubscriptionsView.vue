@@ -13,7 +13,7 @@ import { Copy, Download, Gauge, RefreshCw, Search, ShieldBan, Trash2 } from "luc
 import { computed, onMounted, ref, watch } from "vue";
 import { api } from "../api";
 import { copyToClipboard } from "../clipboard";
-import { ACTION_META, formatBytes, formatFullTime, formatTime } from "../format";
+import { ACTION_META, formatBytes, formatClock, formatFullTime, formatTime } from "../format";
 import { ensureIpGeo } from "../ipGeo";
 import RequestLogDetail from "./RequestLogDetail.vue";
 import ConfirmDialog from "./ui/ConfirmDialog.vue";
@@ -334,9 +334,9 @@ const recentLogColumns: DataTableColumn<RequestLogRecord>[] = [
     key: "time",
     label: "时间",
     tdClass: "mono text-[11px] whitespace-nowrap text-ink-2",
-    mobileMinWidth: 138,
+    mobileMinWidth: 84,
   },
-  { key: "result", label: "结果", tdClass: "whitespace-nowrap", mobileWidth: 82 },
+  { key: "result", label: "结果", tdClass: "whitespace-nowrap", mobileWidth: 78 },
   {
     key: "nodes",
     label: "节点",
@@ -344,7 +344,7 @@ const recentLogColumns: DataTableColumn<RequestLogRecord>[] = [
     thClass: "hidden sm:table-cell",
     tdClass: "mono hidden sm:table-cell",
   },
-  { key: "traffic", label: "流量", align: "right", tdClass: "mono text-[11px] text-ink-2", mobileWidth: 70 },
+  { key: "traffic", label: "流量", align: "right", tdClass: "mono text-[11px] text-ink-2", mobileMinWidth: 112 },
   {
     key: "latency",
     label: "耗时",
@@ -611,11 +611,16 @@ function forwardNotify(msg: string, tone?: "ok" | "err") {
   emit("notify", msg, tone);
 }
 
-function logTrafficSummary(log: RequestLogRecord): string {
+function logTrafficSummary(log: RequestLogRecord, compact = false): string {
   const info = log.userinfo;
   if (!info || !info.total || info.total <= 0) return "—";
   const used = (info.upload ?? 0) + (info.download ?? 0);
-  return formatBytes(used) + " / " + formatBytes(info.total);
+  const usedText = formatBytes(used);
+  const totalText = formatBytes(info.total);
+  if (!compact) return usedText + " / " + totalText;
+  const [usedValue, usedUnit] = usedText.split(" ");
+  const [totalValue, totalUnit] = totalText.split(" ");
+  return usedUnit === totalUnit ? `${usedValue}/${totalValue} ${totalUnit}` : `${usedText}/${totalText}`;
 }
 
 interface TrendChart {
@@ -746,7 +751,10 @@ onMounted(() => {
           <p class="st-stat-meta">已确认的订阅请求次数</p>
         </div>
         <div class="st-stat-cell">
-          <p class="st-stat-label">有流量数据</p>
+          <p class="st-stat-label">
+            <span class="sm:hidden">有流量</span>
+            <span class="hidden sm:inline">有流量数据</span>
+          </p>
           <p class="st-stat-value">{{ summary.withTraffic }}</p>
           <p class="st-stat-meta">能读取到流量用量的订阅</p>
         </div>
@@ -754,8 +762,8 @@ onMounted(() => {
     </section>
 
     <div class="st-card st-toolbar-card">
-      <div class="flex flex-wrap items-end gap-2">
-        <label class="st-filter-field min-w-[200px] flex-1">
+      <div class="st-subs-filters flex flex-wrap items-end gap-2">
+        <label class="st-filter-field min-w-0 flex-1 sm:min-w-[200px]">
           <span class="st-filter-label">搜索订阅</span>
           <el-input v-model="query" placeholder="订阅 ID、订阅地址或域名" clearable>
             <template #prefix>
@@ -763,42 +771,50 @@ onMounted(() => {
             </template>
           </el-input>
         </label>
-        <div class="st-filter-field w-[136px] shrink-0">
+        <div class="st-filter-field w-full sm:w-[136px] sm:shrink-0">
           <span class="st-filter-label">状态</span>
           <UiSelect v-model="statusFilter" :options="STATUS_OPTIONS" aria-label="订阅状态筛选" />
         </div>
-        <div class="st-filter-field w-[164px] shrink-0">
+        <div class="st-filter-field w-full sm:w-[164px] sm:shrink-0">
           <span class="st-filter-label">排序</span>
           <UiSelect v-model="sortBy" :options="SORT_OPTIONS" aria-label="订阅排序" />
         </div>
-        <div class="st-filter-field w-[142px] shrink-0">
+        <div class="st-filter-field w-full sm:w-[142px] sm:shrink-0">
           <span class="st-filter-label">时间范围</span>
           <UiSelect v-model="hoursValue" :options="HOURS_OPTIONS" aria-label="时间范围" />
         </div>
-        <UiButton
-          @click="exportSubscriptions('csv')"
-          variant="quiet"
-          size="sm"
-          class="shrink-0 px-2.5"
-          title="导出当前时间范围内的订阅汇总 CSV"
-        >
-          <Download class="h-3.5 w-3.5" />
-          CSV
-        </UiButton>
-        <UiButton
-          @click="exportSubscriptions('json')"
-          variant="quiet"
-          size="sm"
-          class="shrink-0 px-2.5"
-          title="导出当前时间范围内的订阅汇总 JSON"
-        >
-          <Download class="h-3.5 w-3.5" />
-          JSON
-        </UiButton>
-        <UiButton :disabled="loading" @click="load" variant="quiet" size="sm" class="shrink-0">
-          <RefreshCw class="h-3.5 w-3.5" :class="{ 'animate-spin': loading }" />
-          刷新
-        </UiButton>
+        <div class="st-subs-actions flex w-full items-center gap-2 sm:contents">
+          <UiButton
+            @click="exportSubscriptions('csv')"
+            variant="quiet"
+            size="sm"
+            class="min-w-0 flex-1 px-2.5 sm:flex-none sm:shrink-0"
+            title="导出当前时间范围内的订阅汇总 CSV"
+          >
+            <Download class="h-3.5 w-3.5" />
+            CSV
+          </UiButton>
+          <UiButton
+            @click="exportSubscriptions('json')"
+            variant="quiet"
+            size="sm"
+            class="min-w-0 flex-1 px-2.5 sm:flex-none sm:shrink-0"
+            title="导出当前时间范围内的订阅汇总 JSON"
+          >
+            <Download class="h-3.5 w-3.5" />
+            JSON
+          </UiButton>
+          <UiButton
+            :disabled="loading"
+            @click="load"
+            variant="quiet"
+            size="sm"
+            class="min-w-0 flex-1 sm:flex-none sm:shrink-0"
+          >
+            <RefreshCw class="h-3.5 w-3.5" :class="{ 'animate-spin': loading }" />
+            刷新
+          </UiButton>
+        </div>
       </div>
     </div>
 
@@ -1291,11 +1307,14 @@ onMounted(() => {
             :row-key="(row) => row.id"
             label="最近请求"
             clickable-rows
-            :max-height="224"
+            :max-height="300"
             :row-class="(row) => (detailActiveId === row.id ? 'bg-soft' : '')"
             @row-click="selectDetailLog"
           >
-            <template #cell-time="{ row }">{{ formatFullTime(row.ts) }}</template>
+            <template #cell-time="{ row }">
+              <span class="sm:hidden">{{ formatClock(row.ts) }}</span>
+              <span class="hidden sm:inline">{{ formatFullTime(row.ts) }}</span>
+            </template>
             <template #cell-result="{ row }">
               <el-tag class="st-pill st-pill--dot" :class="ACTION_META[row.action].className">
                 {{ ACTION_META[row.action].label }}
@@ -1303,7 +1322,10 @@ onMounted(() => {
               </el-tag>
             </template>
             <template #cell-nodes="{ row }">{{ row.nodeCount != null ? row.nodeCount : "—" }}</template>
-            <template #cell-traffic="{ row }">{{ logTrafficSummary(row) }}</template>
+            <template #cell-traffic="{ row }">
+              <span class="hidden sm:inline">{{ logTrafficSummary(row) }}</span>
+              <span class="sm:hidden">{{ logTrafficSummary(row, true) }}</span>
+            </template>
             <template #cell-latency="{ row }">{{ row.latencyMs }} ms</template>
           </DataTable>
         </section>

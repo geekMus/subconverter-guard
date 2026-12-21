@@ -2607,6 +2607,8 @@
     min-height: 0;
   }
   .st-page--fill:not(.st-overview) {
+    /* 视口足够时铺满剩余高度；视口过矮或工具区过高时保持表格最小可用高度，由 .st-main 承接滚动 */
+    flex: 1 0 auto;
     max-height: none;
     overflow: hidden;
   }
@@ -2616,7 +2618,7 @@
   .st-table-card {
     position: relative;
     flex: 1 1 0;
-    min-height: 0;
+    min-height: 260px;
     overflow: hidden;
   }
   .st-table-frame {

@@ -741,12 +741,12 @@ onMounted(() => {
       <section id="system-audit" class="st-card st-settings-section overflow-hidden lg:col-span-2">
         <header class="st-settings-section-head">
           <div class="min-w-0 flex-1">
-            <div class="flex items-center justify-between gap-3">
+            <div class="st-settings-head-row flex items-center justify-between gap-3">
               <div class="st-settings-head-main">
                 <span class="st-head-icon st-head-icon--violet"><ShieldAlert class="h-3.5 w-3.5" /></span>
                 <h3>操作记录</h3>
               </div>
-              <div class="flex shrink-0 flex-wrap items-center justify-end gap-1.5">
+              <div class="st-settings-head-actions flex min-w-0 flex-wrap items-center justify-end gap-1.5">
                 <UiButton
                   @click="exportAudit('csv')"
                   variant="quiet"
@@ -782,7 +782,7 @@ onMounted(() => {
           :loading="auditLoading && auditItems.length === 0"
           :skeleton-rows="3"
           :empty="!auditLoading && auditItems.length === 0"
-          :max-height="180"
+          :max-height="360"
         >
           <template #cell-time="{ row: item }">{{ formatTime(item.ts) }}</template>
           <template #cell-action="{ row: item }">
