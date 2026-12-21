@@ -47,6 +47,7 @@ const snapshotDetailError = ref("");
 const snapshotDiff = ref<SubscriptionSnapshotDiff | null>(null);
 const snapshotDiffLoading = ref(false);
 const snapshotDiffError = ref("");
+const diffBaselineId = ref<"auto" | number>("auto");
 const pendingDeleteSnapshot = ref<SubscriptionSnapshotSummary | null>(null);
 const deletingSnapshot = ref(false);
 const deleteSnapshotMessage = computed(() => {
@@ -57,6 +58,7 @@ const deleteSnapshotMessage = computed(() => {
 const expandedNodeIndex = ref<number | null>(null);
 let detailSeq = 0;
 let snapshotSeq = 0;
+let snapshotDiffSeq = 0;
 const loading = ref(false);
 const query = ref("");
 const statusFilter = ref("all");
@@ -247,6 +249,21 @@ const snapshotOptions = computed(() =>
   snapshots.value.map((snapshot) => ({ value: String(snapshot.id), label: snapshotLabel(snapshot) })),
 );
 
+const baselineOptions = computed(() => [
+  { value: "auto", label: "自动（上一版本）" },
+  ...snapshots.value
+    .filter((snapshot) => snapshot.id !== activeSnapshotId.value)
+    .map((snapshot) => ({ value: String(snapshot.id), label: snapshotLabel(snapshot) })),
+]);
+
+const baselineValue = computed({
+  get: () => (diffBaselineId.value === "auto" ? "auto" : String(diffBaselineId.value)),
+  set: (value: string) => {
+    diffBaselineId.value = value === "auto" ? "auto" : Number(value);
+    loadSnapshotDiff();
+  },
+});
+
 const activeSnapshotSummary = computed<SubscriptionSnapshotSummary | null>(() => {
   if (!activeSnapshotId.value) return null;
   return snapshots.value.find((snapshot) => snapshot.id === activeSnapshotId.value) ?? snapshotDetail.value?.snapshot ?? null;
@@ -260,15 +277,40 @@ const activeSnapshotValue = computed({
   },
 });
 
+function loadSnapshotDiff() {
+  const snapshotId = activeSnapshotId.value;
+  if (!snapshotId) {
+    snapshotDiff.value = null;
+    snapshotDiffLoading.value = false;
+    return;
+  }
+  snapshotDiff.value = null;
+  snapshotDiffError.value = "";
+  snapshotDiffLoading.value = true;
+  const seq = ++snapshotDiffSeq;
+  const against = diffBaselineId.value === "auto" ? undefined : diffBaselineId.value;
+  api
+    .snapshotDiff(snapshotId, against)
+    .then((diff) => {
+      if (seq !== snapshotDiffSeq) return;
+      snapshotDiff.value = diff;
+    })
+    .catch((err) => {
+      if (seq !== snapshotDiffSeq) return;
+      snapshotDiffError.value = err instanceof Error ? err.message : "未知错误";
+    })
+    .finally(() => {
+      if (seq === snapshotDiffSeq) snapshotDiffLoading.value = false;
+    });
+}
+
 function selectSnapshot(snapshot: SubscriptionSnapshotSummary) {
   activeSnapshotId.value = snapshot.id;
+  diffBaselineId.value = "auto";
   expandedNodeIndex.value = null;
   snapshotDetail.value = null;
   snapshotDetailError.value = "";
   snapshotDetailLoading.value = true;
-  snapshotDiff.value = null;
-  snapshotDiffError.value = "";
-  snapshotDiffLoading.value = true;
   const seq = ++snapshotSeq;
   api
     .snapshotDetail(snapshot.id)
@@ -283,19 +325,7 @@ function selectSnapshot(snapshot: SubscriptionSnapshotSummary) {
     .finally(() => {
       if (seq === snapshotSeq) snapshotDetailLoading.value = false;
     });
-  api
-    .snapshotDiff(snapshot.id)
-    .then((diff) => {
-      if (seq !== snapshotSeq) return;
-      snapshotDiff.value = diff;
-    })
-    .catch((err) => {
-      if (seq !== snapshotSeq) return;
-      snapshotDiffError.value = err instanceof Error ? err.message : "未知错误";
-    })
-    .finally(() => {
-      if (seq === snapshotSeq) snapshotDiffLoading.value = false;
-    });
+  loadSnapshotDiff();
 }
 
 function nodeEndpoint(node: SubscriptionNode): string {
@@ -364,6 +394,7 @@ async function confirmDeleteSnapshot() {
 
 function resetSnapshotState() {
   snapshotSeq += 1;
+  snapshotDiffSeq += 1;
   snapshots.value = [];
   snapshotsLoading.value = false;
   snapshotsError.value = "";
@@ -374,6 +405,7 @@ function resetSnapshotState() {
   snapshotDiff.value = null;
   snapshotDiffLoading.value = false;
   snapshotDiffError.value = "";
+  diffBaselineId.value = "auto";
   pendingDeleteSnapshot.value = null;
   deletingSnapshot.value = false;
   expandedNodeIndex.value = null;
@@ -967,6 +999,15 @@ onMounted(() => {
               <div class="min-w-[240px] flex-1">
                 <label class="st-label">快照版本</label>
                 <UiSelect v-model="activeSnapshotValue" :options="snapshotOptions" aria-label="订阅快照版本" />
+              </div>
+              <div class="w-[190px] shrink-0">
+                <label class="st-label">对比基准</label>
+                <UiSelect
+                  v-model="baselineValue"
+                  :options="baselineOptions"
+                  :disabled="!activeSnapshotSummary || snapshots.length < 2"
+                  aria-label="对比基准版本"
+                />
               </div>
               <UiButton
                 v-if="activeSnapshotSummary"
