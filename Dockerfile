@@ -49,17 +49,10 @@ ENV DATA_DIR=/data
 ENV TZ=Asia/Shanghai
 ENV DOCKER_HOST=unix:///var/run/docker.sock
 
-# Declare default mount points for panels such as DPanel:
-#   /data                -> host data directory, e.g. -v /opt/subgate/data:/data
-#   /var/run/docker.sock -> host Docker socket, e.g. -v /var/run/docker.sock:/var/run/docker.sock
-# Docker images cannot bind a host path by themselves: when creating the container, map
-# these targets to host paths (the socket mount is required for converter hosting).
-VOLUME ["/data", "/var/run/docker.sock"]
-
-# Declare container ports for Docker/panel discovery. EXPOSE is metadata only;
-# publishing to the host still requires explicit -p (docker-compose.yml publishes them by default).
-# Public entry defaults to 27100, admin console to 27101.
-EXPOSE 27100 27101
+# 不声明 EXPOSE / VOLUME 元数据：DPanel、Portainer 等面板在创建容器时会据此自动生成
+# 随机宿主机端口映射与默认挂载目录。端口与挂载路径仅在 README / docs 中声明，请按需自行映射：
+#   端口：27100（公网转换入口）、27101（管理后台）
+#   挂载：/data（持久化数据）、/var/run/docker.sock（转换器托管所需的 Docker socket）
 
 # Zero-config defaults: no ADMIN_PASSWORD is required; release builds generate a random admin password
 # on startup and print it to container logs (change it later in Settings).

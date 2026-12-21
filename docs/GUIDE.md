@@ -101,7 +101,7 @@ docker compose logs subgate 2>&1 | grep "generated random admin password"
 
 远程管理请使用 SSH 端口转发。镜像标签规则：仅在 `main` 分支发布；只有改动涉及会进入镜像的代码或构建输入时自动触发（文档、规则、Compose 配置与工作流本身变更不会触发），也可在 Actions 页面选择 `main` 手动运行 `publish-image.yml`。发布工作流按 `Asia/Shanghai` 当天日期自动生成版本（`YYYY.MM.DD` 或同日修订 `YYYY.MM.DD.N`），经 GHCR 版本标签比较和检查/测试通过后发布 `<version>` 与 `latest` 标签，并通过 `APP_VERSION`、`APP_COMMIT`、`APP_BRANCH` 注入镜像内的 `/version` 与构建信息。首次发布后请确认 GHCR 包可见性为 Public（私有镜像需先 `docker login ghcr.io`）。发布与运维细节见 [operations.md](operations.md)。
 
-不使用 Compose 时可直接运行。镜像已内置默认监听端口、默认环境变量（含 `TZ=Asia/Shanghai`、`DOCKER_HOST=unix:///var/run/docker.sock`）、`EXPOSE 27100 27101` 以及 `VOLUME /data /var/run/docker.sock`；**推荐使用宿主机路径挂载（bind mount）持久化 `/data`，不要仅依赖匿名卷**：
+不使用 Compose 时可直接运行。镜像已内置默认环境变量（含 `TZ=Asia/Shanghai`、`DOCKER_HOST=unix:///var/run/docker.sock`），不声明 `EXPOSE` / `VOLUME`；**推荐显式传入 `-p` 并按需使用宿主机路径挂载（bind mount）持久化 `/data`**：
 
 ```bash
 mkdir -p /opt/subgate/data
@@ -118,21 +118,21 @@ docker logs subgate 2>&1 | grep "generated random admin password"
 ```
 
 - `ADMIN_PASSWORD` 可选：不传时自动生成随机初始密码并打印到日志，登录后可在后台「系统」页修改管理密码；如传入固定初始密码，在后台修改后仍以数据库中的密码为准。
-- 请用路径映射（如 `-v /opt/subgate/data:/data` 或 `-v "$PWD/data:/data"`）挂载到 `/data`；镜像默认声明了 `/data` 卷，未映射宿主机路径时 Docker 会创建匿名卷，不便于迁移备份。数据库与修改后的密码都保存在这个目录。
+- 请用路径映射（如 `-v /opt/subgate/data:/data` 或 `-v "$PWD/data:/data"`）挂载到 `/data`；镜像未声明 `/data` 卷，未映射宿主机路径时数据保存在容器可写层，重建容器会丢失且不便于迁移备份。数据库与修改后的密码都保存在这个目录。
 - **忘记管理员密码时重置**：可在容器/服务端执行 `subgate set-admin-password '新密码'`（或省略参数从标准输入读取，例如 `printf '%s\n' '新密码' | docker compose exec -T subgate subgate set-admin-password`）。命令会更新数据库中的加盐哈希并撤销持久登录令牌，执行后重启 subgate 容器/进程使新密码生效；已登录时仍推荐在后台「系统 → 管理密码」修改。
 - 挂载 `/var/run/docker.sock` 后即可在后台托管转换器，程序会自动识别为 `unix:///var/run/docker.sock`，无需设置 `DOCKER_API_URL`；也可通过 `-e DOCKER_API_URL=...` 或 `-e DOCKER_HOST=...` 指定 `unix://`、`npipe:////./pipe/docker_engine`（Windows Docker Desktop）、`tcp://` 或 `http(s)://` 地址。如不需要托管转换器或不希望授予 Docker 控制权限，删除该 socket 挂载即可。
-- 镜像声明容器端口 `EXPOSE 27100 27101` 供 Docker 与管理面板识别；Compose 默认已发布转换入口与管理后台回环端口（可删除 `ports` 段），`docker run` 需显式传入 `-p` 才会映射到宿主机。
+- 镜像不声明 `EXPOSE` / `VOLUME` 元数据；Compose 已显式发布转换入口与管理后台回环端口（可删除 `ports` 段），`docker run` 需显式传入 `-p` 才会映射到宿主机。
 
-#### 镜像默认值与 DPanel 等面板部署
+#### 镜像环境变量默认值与 DPanel 等面板部署
 
-镜像默认元数据包括：`EXPOSE 27100 27101`、`VOLUME /data /var/run/docker.sock`，以及环境变量 `HOST=0.0.0.0`、`PORT=27100`、`ADMIN_HOST=0.0.0.0`、`ADMIN_PORT=27101`、`DATA_DIR=/data`、`TZ=Asia/Shanghai`、`DOCKER_HOST=unix:///var/run/docker.sock`。DPanel、Portainer 等面板创建容器时会自动带入端口、挂载目录与环境变量默认值。
+镜像仅内置以下环境变量默认值：`HOST=0.0.0.0`、`PORT=27100`、`ADMIN_HOST=0.0.0.0`、`ADMIN_PORT=27101`、`DATA_DIR=/data`、`TZ=Asia/Shanghai`、`DOCKER_HOST=unix:///var/run/docker.sock`，可直接使用或按需覆盖。
 
-DPanel 单容器创建时需确认“挂载目录”中的宿主机映射：
+镜像不声明 `EXPOSE` / `VOLUME` 元数据，避免 DPanel、Portainer 等面板在只填写容器名称创建容器时自动生成随机宿主机端口映射与默认挂载目录。端口和挂载路径仅作如下声明，请在创建容器时按需自行添加映射：
 
-- `/var/run/docker.sock` ← `/var/run/docker.sock`（读写；转换器托管必需，DPanel 自身容器也手动挂载该路径）
-- `/data` ← `/opt/subgate/data`（推荐宿主机路径，持久化数据库与配置）
+- 端口：`27100/tcp`（公网转换入口）、`27101/tcp`（管理后台，建议仅映射宿主机回环）
+- 挂载：`/var/run/docker.sock` ← `/var/run/docker.sock`（读写；转换器托管必需，DPanel 自身容器也手动挂载该路径）、`/data` ← `/opt/subgate/data`（推荐宿主机路径，持久化数据库与配置）
 
-Docker 镜像无法在创建时自行绑定宿主机 socket，`VOLUME` 只声明容器内路径；若未填写宿主机映射，Docker 会创建匿名卷，程序会提示 Docker socket 未以 Unix socket 形式挂载。使用 DPanel 的 Compose 功能直接部署仓库 `docker-compose.yml` 时，端口、`docker.sock` 与 `./data` 已默认配置好。
+若未填写 `/var/run/docker.sock` 的宿主机映射，容器仍可启动，但程序会提示 Docker socket 未以 Unix socket 形式挂载。单容器创建时 DPanel/Portainer 无法从镜像元数据读取固定宿主机端口建议，请在面板中手动填写固定映射（如 `27100 -> 27100`、`127.0.0.1:27101 -> 27101`）；如需自动预设固定端口与挂载，可使用 DPanel 的 Compose 功能部署仓库 `docker-compose.yml`（已显式配置端口、`docker.sock` 与 `./data` 映射，可在其中自行调整或删除）。
 
 ### 从源码构建（开发）
 
