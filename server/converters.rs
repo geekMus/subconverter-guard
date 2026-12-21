@@ -268,6 +268,12 @@ fn normalize_docker_config(raw: DockerConfig) -> Result<DockerConfig, String> {
         if port.host_port == Some(0) {
             port.host_port = None;
         }
+        if !port.host_ip.is_empty() && port.host_port.is_none() {
+            return Err(format!(
+                "端口映射 #{} 填写宿主机 IP 时需同时填写宿主机端口",
+                index + 1
+            ));
+        }
     }
     let mut dns = Vec::new();
     for item in cfg.dns {
@@ -426,9 +432,12 @@ fn build_container_create_body(
         };
         let key = format!("{}/{}", mapping.container_port, protocol);
         exposed.insert(key.clone(), json!({}));
+        let Some(host_port) = mapping.host_port else {
+            continue;
+        };
         let binding = json!({
             "HostIp": mapping.host_ip,
-            "HostPort": mapping.host_port.map(|port| port.to_string()).unwrap_or_default(),
+            "HostPort": host_port.to_string(),
         });
         if let Some(items) = port_bindings
             .entry(key)
@@ -3385,6 +3394,24 @@ mod tests {
         let normalized = normalize_docker_config(cfg).unwrap();
         assert_eq!(normalized.ports[0].host_ip, "2001:db8::10");
         assert!(normalized.ports[0].protocol.is_empty());
+
+        let mut declared = DockerConfig::default();
+        declared.ports.push(DockerPortMapping {
+            host_ip: String::new(),
+            host_port: None,
+            container_port: 9000,
+            protocol: String::new(),
+        });
+        let declared = normalize_docker_config(declared).unwrap();
+        inst.set_docker_config(&declared);
+        let declared_body = build_container_create_body(
+            &inst,
+            "sha256:image",
+            "subgate-conv-default-8-2",
+            "bridge",
+        );
+        assert!(declared_body["ExposedPorts"].get("9000/tcp").is_some());
+        assert!(declared_body["HostConfig"].get("PortBindings").is_none());
     }
 
     #[test]
@@ -3412,6 +3439,10 @@ mod tests {
         let mut cfg = sample_config();
         cfg.ports[0].host_ip = "999.1.1.1".into();
         assert!(normalize_docker_config(cfg).unwrap_err().contains("宿主机 IP"));
+
+        let mut cfg = sample_config();
+        cfg.ports[0].host_port = None;
+        assert!(normalize_docker_config(cfg).unwrap_err().contains("宿主机端口"));
 
         let mut cfg = sample_config();
         cfg.extra_hosts[0].ip = "invalid-ip".into();
@@ -3482,7 +3513,7 @@ mod tests {
         });
         cfg.ports.push(DockerPortMapping {
             host_ip: "::1".into(),
-            host_port: None,
+            host_port: Some(19054),
             container_port: 5353,
             protocol: "udp".into(),
         });
@@ -3504,13 +3535,10 @@ mod tests {
             body["HostConfig"]["PortBindings"]["8080/tcp"][0],
             json!({ "HostIp": "127.0.0.1", "HostPort": "18080" })
         );
-        assert_eq!(
-            body["HostConfig"]["PortBindings"]["5353/tcp"][0],
-            json!({ "HostIp": "", "HostPort": "" })
-        );
+        assert!(body["HostConfig"]["PortBindings"].get("5353/tcp").is_none());
         assert_eq!(
             body["HostConfig"]["PortBindings"]["5353/udp"][0],
-            json!({ "HostIp": "::1", "HostPort": "" })
+            json!({ "HostIp": "::1", "HostPort": "19054" })
         );
         assert!(body["ExposedPorts"].get("8080/tcp").is_some());
         assert!(body["ExposedPorts"].get("5353/tcp").is_some());
