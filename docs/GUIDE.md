@@ -203,7 +203,7 @@ Vite 开发代理约定：`/api` 与 `/metrics` 代理到管理端口 `127.0.0.1
 
 以上防护项均可在后台「设置」页动态修改并立即生效（数据库值优先于环境变量）。反向代理 IP 透传（是否信任请求头及可信代理 IP/CIDR 列表）同样在后台「设置 → 访问防护 → 反向代理 IP 透传」配置并持久化到数据库，不再读取环境变量；默认可信代理仅 `127.0.0.1,::1`，建议只填写实际反向代理的精确 IP。IP 归属地查询模式与本地 MMDB 路径在后台「设置 → IP 归属地」配置并持久化到数据库（支持 `online` / `auto` / `local` / `off`；`local` 模式不发起任何外部请求，`off` 仅展示已缓存结果与本地特殊地址标注；本地库支持 MaxMind GeoIP2/GeoLite2 City `.mmdb` 与 IPv4/IPv6）。
 
-订阅快照：每次后端响应被确认为订阅配置（2xx 且识别为订阅）时，网关会把原始响应原文与解析出的节点列表异步保存到 `subscription_snapshots` / `subscription_nodes`（单个响应超过 4 MiB 时跳过；按订阅 + 响应 SHA-256 去重，并累计 `seenCount` 与 `lastSeenAt`）。原始响应默认 gzip 压缩，配置 `SUBGATE_SECRET_KEY` 时额外使用 AES-256-GCM 加密；更换或丢失密钥会导致已加密快照无法下载解密。默认保留 30 天 / 1000 条 / 200 MB，后台清理任务按 `SNAPSHOT_RETENTION_DAYS`、`SNAPSHOT_MAX_COUNT`、`SNAPSHOT_MAX_TOTAL_MB` 自动清理（至少保留最新一条），也可在「系统 → 存储与数据」按类别清空（`subscriptionSnapshots`）或通过 API 删除单条。可解析格式包括 Clash YAML `proxies`、sing-box / V2Ray JSON（`outbounds` / `proxies` / `servers`）、Surge `[Proxy]`、Quantumult X `[server_local]` 以及明文或 Base64 的 vmess / vless / trojan / ss / ssr / hysteria2 / tuic 等节点链接；无法识别、解析失败或仅包含 `proxy-providers` 外部提供者的配置会保留原始快照并记录解析状态与错误原因。仅保存经过 subgate 且被确认为订阅的响应，被拦截、失败或非订阅响应不保存；同一订阅的不同 `target` 若响应内容不同会作为不同快照保存。查看快照时可自动与同一订阅的上一版本（优先相同 `target`）对比节点差异，按新增 / 移除 / 变更 / 未变统计；变更会标出名称、协议、服务器、端口与配置参数变化。
+订阅快照：每次后端响应被确认为订阅配置（2xx 且识别为订阅）时，网关会把原始响应原文与解析出的节点列表异步保存到 `subscription_snapshots` / `subscription_nodes`（单个响应超过 4 MiB 时跳过；按订阅 + 响应 SHA-256 去重，并累计 `seenCount` 与 `lastSeenAt`）。原始响应默认 gzip 压缩，配置 `SUBGATE_SECRET_KEY` 时额外使用 AES-256-GCM 加密；更换或丢失密钥会导致已加密快照无法下载解密。默认保留 30 天 / 1000 条 / 200 MB，后台清理任务按 `SNAPSHOT_RETENTION_DAYS`、`SNAPSHOT_MAX_COUNT`、`SNAPSHOT_MAX_TOTAL_MB` 自动清理（至少保留最新一条），也可在「系统 → 存储与数据」按类别清空（`subscriptionSnapshots`）或通过 API 删除单条。可解析格式包括 Clash YAML `proxies`、sing-box / V2Ray JSON（`outbounds` / `proxies` / `servers`）、Surge `[Proxy]`、Quantumult X `[server_local]` 以及明文或 Base64 的 vmess / vless / trojan / ss / ssr / hysteria2 / tuic 等节点链接；无法识别、解析失败或仅包含 `proxy-providers` 外部提供者的配置会保留原始快照并记录解析状态与错误原因。仅保存经过 subgate 且被确认为订阅的响应，被拦截、失败或非订阅响应不保存；同一订阅的不同 `target` 若响应内容不同会作为不同快照保存。查看快照时可自动与同一订阅的上一版本（优先相同 `target`）对比节点差异，按新增 / 移除 / 变更 / 未变统计；变更会标出名称、协议、服务器、端口与配置参数变化。配置 `ALERT_WEBHOOK_URL` 后，新快照检测到节点变化会自动发送一条 `warn` 级别 Webhook 告警（去重键只包含订阅哈希，不暴露订阅凭据）。
 
 ### 告警
 
@@ -214,7 +214,7 @@ Vite 开发代理约定：`/api` 与 `/metrics` 代理到管理端口 `127.0.0.1
 | `ALERT_TELEGRAM_CHAT_ID` | 空 | Telegram 的 chat id（URL 形如 `https://api.telegram.org/bot<token>/sendMessage`） |
 | `ALERT_COOLDOWN_SEC` | `300` | 同一事件多少秒内不重复通知 |
 
-触发事件：节点被自动暂停、连接检测失败、连接检测恢复、节点恢复、全部后端不可用。后台「系统」页可发送测试告警。
+触发事件：节点被自动暂停、连接检测失败、连接检测恢复、节点恢复、全部后端不可用、订阅节点发生变化（新快照对比上一版本出现新增 / 移除 / 变更，按订阅哈希去重并受冷却时间限制）。后台「系统」页可发送测试告警。
 
 ## 5. 分配与缓存设置
 

@@ -3910,6 +3910,127 @@ mod tests {
         assert_eq!(missing_base.status(), StatusCode::NOT_FOUND);
     }
 
+    #[tokio::test]
+    async fn subscription_snapshot_change_emits_webhook_alert() {
+        let upstream_body = std::sync::Arc::new(std::sync::Mutex::new(String::from(
+            "proxies:\n  - name: HK 01\n    type: vmess\n    server: hk.example.com\n    port: 443\n    uuid: test-uuid\n",
+        )));
+        let body_handle = std::sync::Arc::clone(&upstream_body);
+        let upstream_router = Router::new().route(
+            "/sub",
+            axum_get(move || {
+                let body = body_handle.lock().unwrap().clone();
+                async move {
+                    Response::builder()
+                        .status(StatusCode::OK)
+                        .header("content-type", "text/yaml; charset=utf-8")
+                        .body(Body::from(body))
+                        .unwrap()
+                }
+            }),
+        );
+        let up_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let up_addr = up_listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            axum::serve(up_listener, upstream_router).await.unwrap();
+        });
+
+        let alerts = std::sync::Arc::new(std::sync::Mutex::new(Vec::<serde_json::Value>::new()));
+        let alert_sink = std::sync::Arc::clone(&alerts);
+        let hook_router = Router::new().route(
+            "/hook",
+            axum_post(move |Json(body): Json<serde_json::Value>| {
+                let sink = std::sync::Arc::clone(&alert_sink);
+                async move {
+                    sink.lock().unwrap().push(body);
+                    "ok"
+                }
+            }),
+        );
+        let hook_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let hook_addr = hook_listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            axum::serve(hook_listener, hook_router).await.unwrap();
+        });
+
+        let mut cfg = ServerConfig::from_env();
+        cfg.host = "127.0.0.1".into();
+        cfg.port = 0;
+        cfg.admin_host = "127.0.0.1".into();
+        cfg.admin_port = 0;
+        cfg.upstream_url = format!("http://{up_addr}");
+        cfg.upstream_token = String::new();
+        cfg.admin_password = Some("test-admin-secret".into());
+        cfg.db_path = ":memory:".into();
+        cfg.dev_frontend_url = None;
+        cfg.alert_webhook_url = Some(format!("http://{hook_addr}/hook"));
+        cfg.alert_webhook_type = "generic".into();
+        cfg.alert_cooldown_sec = 60;
+        cfg.default_settings.rate_limit_enabled = false;
+        cfg.default_settings.snapshot_enabled = true;
+        let state = AppState::new(cfg).unwrap();
+        let (public_base, admin_base) = spawn_dual(state).await;
+        let client = Client::new();
+        let sub_url = format!(
+            "{public_base}/sub?target=clash&url=https%3A%2F%2Fsub.example.com%2Fsubscribe%3Ftoken%3Dtok_alert123"
+        );
+
+        let first = client
+            .get(&sub_url)
+            .header("user-agent", "snapshot-alert/1")
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(first.status(), StatusCode::OK);
+        let _ = first.text().await.unwrap();
+        for _ in 0..80 {
+            let list: Vec<serde_json::Value> = client
+                .get(format!("{admin_base}/api/admin/subscription-snapshots"))
+                .bearer_auth("test-admin-secret")
+                .send()
+                .await
+                .unwrap()
+                .json()
+                .await
+                .unwrap();
+            if list.len() >= 1 {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+        assert!(alerts.lock().unwrap().is_empty(), "首次快照不应触发节点变化告警");
+
+        *upstream_body.lock().unwrap() = String::from(
+            "proxies:\n  - name: HK 01\n    type: vmess\n    server: hk.example.com\n    port: 443\n    uuid: test-uuid\n  - name: JP 02\n    type: trojan\n    server: jp.example.com\n    port: 8443\n    password: test-pass\n",
+        );
+        let second = client
+            .get(&sub_url)
+            .header("user-agent", "snapshot-alert/2")
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(second.status(), StatusCode::OK);
+        let _ = second.text().await.unwrap();
+
+        let mut captured = Vec::new();
+        for _ in 0..100 {
+            captured = alerts.lock().unwrap().clone();
+            if !captured.is_empty() {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+        assert_eq!(captured.len(), 1, "节点变化应发送一条 Webhook 告警：{captured:?}");
+        let payload = &captured[0];
+        assert!(payload["event"].as_str().unwrap().starts_with("snapshot-change-"));
+        assert!(!payload["event"].as_str().unwrap().contains("tok_alert123"));
+        assert_eq!(payload["level"], "warn");
+        assert!(payload["title"].as_str().unwrap().contains("订阅节点"));
+        let message = payload["message"].as_str().unwrap();
+        assert!(message.contains("新增 1"), "{message}");
+        assert!(message.contains("JP 02"), "{message}");
+    }
+
     // -----------------------------------------------------------------------
     // Converter / routing / adapter / managed lifecycle test helpers
     // -----------------------------------------------------------------------

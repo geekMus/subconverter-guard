@@ -2220,6 +2220,25 @@ impl GuardDatabase {
         rows.collect()
     }
 
+    /// 查找同一订阅与目标格式最近保存的一版快照（用于插入新快照前判断节点变化）。
+    pub fn latest_snapshot_for_target(
+        &self,
+        sub_key: &str,
+        target: &str,
+    ) -> rusqlite::Result<Option<SubscriptionSnapshotSummary>> {
+        let conn = self.conn.lock().expect("db mutex poisoned");
+        conn.query_row(
+            &format!(
+                "SELECT {SNAPSHOT_COLUMNS} FROM subscription_snapshots
+                 WHERE sub_key = ?1 AND target = ?2
+                 ORDER BY created_at DESC, id DESC LIMIT 1"
+            ),
+            params![sub_key, target],
+            map_snapshot_row,
+        )
+        .optional()
+    }
+
     /// 查找同一订阅（优先相同目标格式）在指定快照之前最近保存的一版。
     pub fn previous_snapshot_summary(
         &self,
