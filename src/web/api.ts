@@ -40,6 +40,7 @@ import type {
   StorageOverview,
   SubscriptionInsight,
   SubscriptionSnapshotDetail,
+  SubscriptionSnapshotDiff,
   SubscriptionSnapshotSummary,
   WeightSuggestionsResponse,
 } from "@shared/types";
@@ -260,6 +261,10 @@ export const api = {
     ),
   snapshotDetail: (id: number) =>
     request<SubscriptionSnapshotDetail>(`/api/admin/subscription-snapshots/${id}`),
+  snapshotDiff: (id: number, against?: number) =>
+    request<SubscriptionSnapshotDiff>(
+      `/api/admin/subscription-snapshots/${id}/diff${against ? `?against=${against}` : ""}`,
+    ),
   deleteSnapshot: (id: number) =>
     request<{ ok: boolean }>(`/api/admin/subscription-snapshots/${id}`, { method: "DELETE" }),
   snapshotDownloadUrl: (id: number) => `/api/admin/subscription-snapshots/${id}/download`,

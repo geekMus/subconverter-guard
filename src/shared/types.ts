@@ -368,6 +368,31 @@ export interface SubscriptionSnapshotDetail {
   nodes: SubscriptionNode[];
 }
 
+export interface SnapshotDiffSummary {
+  added: number;
+  removed: number;
+  changed: number;
+  unchanged: number;
+}
+
+export interface SnapshotNodeChange {
+  name: string;
+  fields: string[];
+  before: SubscriptionNode;
+  after: SubscriptionNode;
+}
+
+export interface SubscriptionSnapshotDiff {
+  available: boolean;
+  message: string;
+  current: SubscriptionSnapshotSummary;
+  base: SubscriptionSnapshotSummary | null;
+  summary: SnapshotDiffSummary;
+  added: SubscriptionNode[];
+  removed: SubscriptionNode[];
+  changed: SnapshotNodeChange[];
+}
+
 export interface SubscriptionInsight {
   subId: string;
   subUrls: string[];

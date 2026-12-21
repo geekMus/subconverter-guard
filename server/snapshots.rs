@@ -7,6 +7,7 @@ use sha2::{Digest, Sha256};
 
 use crate::app::AppState;
 use crate::db::{GuardDatabase, NewSnapshotNode, NewSubscriptionSnapshot};
+use crate::models::{SnapshotNodeChange, SubscriptionNodeRecord};
 use crate::nodes::parse_subscription_nodes;
 use crate::parser::ParsedSubRequest;
 use crate::upstream::{decrypt_bytes, encrypt_bytes};
@@ -232,6 +233,116 @@ pub fn enqueue_snapshot_capture(
     }
 }
 
+fn node_exact_key(node: &SubscriptionNodeRecord) -> String {
+    format!(
+        "{}\u{1f}{}\u{1f}{}\u{1f}{}\u{1f}{}",
+        node.name,
+        node.protocol,
+        node.server,
+        node.port.map(i64::from).unwrap_or(-1),
+        node.detail
+    )
+}
+
+fn find_changed_base(
+    node: &SubscriptionNodeRecord,
+    base: &[SubscriptionNodeRecord],
+    used: &[bool],
+) -> Option<usize> {
+    let available = |idx: usize| !used[idx];
+    // 1) 名称、协议、服务器与端口一致，仅配置参数变化。
+    if let Some(idx) = (0..base.len()).find(|&idx| {
+        available(idx)
+            && base[idx].name == node.name
+            && base[idx].protocol == node.protocol
+            && base[idx].server == node.server
+            && base[idx].port == node.port
+    }) {
+        return Some(idx);
+    }
+    // 2) 协议、服务器与端口一致，仅节点改名或配置变化。
+    if let Some(idx) = (0..base.len()).find(|&idx| {
+        available(idx)
+            && base[idx].protocol == node.protocol
+            && base[idx].server == node.server
+            && base[idx].port == node.port
+            && !node.server.is_empty()
+    }) {
+        return Some(idx);
+    }
+    // 3) 节点名称一致，服务器/端口/协议或配置发生变化。
+    (0..base.len()).find(|&idx| available(idx) && base[idx].name == node.name && !node.name.is_empty())
+}
+
+fn build_node_change(before: &SubscriptionNodeRecord, after: &SubscriptionNodeRecord) -> SnapshotNodeChange {
+    let mut fields = Vec::new();
+    if before.name != after.name {
+        fields.push("名称".to_string());
+    }
+    if before.protocol != after.protocol {
+        fields.push("协议".to_string());
+    }
+    if before.server != after.server {
+        fields.push("服务器".to_string());
+    }
+    if before.port != after.port {
+        fields.push("端口".to_string());
+    }
+    if before.detail != after.detail {
+        fields.push("配置".to_string());
+    }
+    SnapshotNodeChange {
+        name: after.name.clone(),
+        fields,
+        before: before.clone(),
+        after: after.clone(),
+    }
+}
+
+/// 对比两个快照的节点列表，返回 (新增, 移除, 变更, 未变化数量)。
+pub fn diff_snapshot_nodes(
+    base: &[SubscriptionNodeRecord],
+    current: &[SubscriptionNodeRecord],
+) -> (
+    Vec<SubscriptionNodeRecord>,
+    Vec<SubscriptionNodeRecord>,
+    Vec<SnapshotNodeChange>,
+    usize,
+) {
+    let mut base_used = vec![false; base.len()];
+    let mut unmatched_current = Vec::new();
+    let mut unchanged = 0usize;
+    for (current_index, node) in current.iter().enumerate() {
+        let key = node_exact_key(node);
+        if let Some(index) = (0..base.len())
+            .find(|&index| !base_used[index] && node_exact_key(&base[index]) == key)
+        {
+            base_used[index] = true;
+            unchanged += 1;
+        } else {
+            unmatched_current.push(current_index);
+        }
+    }
+    let mut added = Vec::new();
+    let mut changed = Vec::new();
+    for current_index in unmatched_current {
+        let node = &current[current_index];
+        if let Some(base_index) = find_changed_base(node, base, &base_used) {
+            base_used[base_index] = true;
+            changed.push(build_node_change(&base[base_index], node));
+        } else {
+            added.push(node.clone());
+        }
+    }
+    let removed = base
+        .iter()
+        .enumerate()
+        .filter(|(index, _)| !base_used[*index])
+        .map(|(_, node)| node.clone())
+        .collect();
+    (added, removed, changed, unchanged)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -354,5 +465,46 @@ mod tests {
         assert_eq!(deleted, 1);
         assert!(db.list_recent_snapshots(20).unwrap().is_empty());
         assert_eq!(db.get_table_stats().iter().find(|t| t.key == "subscription_nodes").unwrap().rows, 0);
+    }
+
+    #[test]
+    fn snapshot_diff_classifies_added_removed_and_changed_nodes() {
+        let node = |name: &str, protocol: &str, server: &str, port: u16, detail: serde_json::Value| {
+            SubscriptionNodeRecord {
+                name: name.into(),
+                protocol: protocol.into(),
+                server: server.into(),
+                port: Some(port),
+                detail,
+            }
+        };
+        let base = vec![
+            node("A", "vmess", "a.example", 443, serde_json::json!({"uuid": "a"})),
+            node("B", "trojan", "b.example", 443, serde_json::json!({"password": "b"})),
+            node("C", "ss", "c.example", 8388, serde_json::json!({"cipher": "c"})),
+            node("D", "vless", "d.example", 443, serde_json::json!({"uuid": "d"})),
+            node("E", "ss", "e.example", 1000, serde_json::json!({"cipher": "e"})),
+        ];
+        let current = vec![
+            node("A", "vmess", "a.example", 443, serde_json::json!({"uuid": "a"})),
+            node("B", "trojan", "b.example", 8443, serde_json::json!({"password": "b"})),
+            node("D-new", "vless", "d.example", 443, serde_json::json!({"uuid": "d"})),
+            node("E", "ss", "e.example", 1000, serde_json::json!({"cipher": "f"})),
+            node("F", "vmess", "f.example", 443, serde_json::json!({"uuid": "f"})),
+        ];
+        let (added, removed, changed, unchanged) = diff_snapshot_nodes(&base, &current);
+        assert_eq!(unchanged, 1);
+        assert_eq!(added.len(), 1);
+        assert_eq!(added[0].name, "F");
+        assert_eq!(removed.len(), 1);
+        assert_eq!(removed[0].name, "C");
+        assert_eq!(changed.len(), 3);
+        let by_name: std::collections::HashMap<_, _> =
+            changed.iter().map(|change| (change.name.as_str(), change)).collect();
+        assert_eq!(by_name["B"].fields, vec!["端口"]);
+        assert_eq!(by_name["D-new"].fields, vec!["名称"]);
+        assert_eq!(by_name["E"].fields, vec!["配置"]);
+        assert_eq!(by_name["D-new"].before.name, "D");
+        assert!(diff_snapshot_nodes(&current, &current).2.is_empty());
     }
 }

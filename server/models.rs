@@ -351,6 +351,37 @@ pub struct SubscriptionSnapshotDetail {
     pub nodes: Vec<SubscriptionNodeRecord>,
 }
 
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SnapshotDiffSummary {
+    pub added: usize,
+    pub removed: usize,
+    pub changed: usize,
+    pub unchanged: usize,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SnapshotNodeChange {
+    pub name: String,
+    pub fields: Vec<String>,
+    pub before: SubscriptionNodeRecord,
+    pub after: SubscriptionNodeRecord,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SubscriptionSnapshotDiff {
+    pub available: bool,
+    pub message: String,
+    pub current: SubscriptionSnapshotSummary,
+    pub base: Option<SubscriptionSnapshotSummary>,
+    pub summary: SnapshotDiffSummary,
+    pub added: Vec<SubscriptionNodeRecord>,
+    pub removed: Vec<SubscriptionNodeRecord>,
+    pub changed: Vec<SnapshotNodeChange>,
+}
+
 pub const DEFAULT_TRUSTED_PROXIES: &str = "127.0.0.1,::1";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

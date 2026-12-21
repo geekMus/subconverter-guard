@@ -2,9 +2,11 @@
 import type {
   BlacklistType,
   RequestLogRecord,
+  SnapshotNodeChange,
   SubscriptionInsight,
   SubscriptionNode,
   SubscriptionSnapshotDetail,
+  SubscriptionSnapshotDiff,
   SubscriptionSnapshotSummary,
 } from "@shared/types";
 import { Copy, Download, Gauge, RefreshCw, Search, ShieldBan } from "lucide-vue-next";
@@ -41,6 +43,9 @@ const activeSnapshotId = ref<number | null>(null);
 const snapshotDetail = ref<SubscriptionSnapshotDetail | null>(null);
 const snapshotDetailLoading = ref(false);
 const snapshotDetailError = ref("");
+const snapshotDiff = ref<SubscriptionSnapshotDiff | null>(null);
+const snapshotDiffLoading = ref(false);
+const snapshotDiffError = ref("");
 const expandedNodeIndex = ref<number | null>(null);
 let detailSeq = 0;
 let snapshotSeq = 0;
@@ -196,6 +201,9 @@ function selectSnapshot(snapshot: SubscriptionSnapshotSummary) {
   snapshotDetail.value = null;
   snapshotDetailError.value = "";
   snapshotDetailLoading.value = true;
+  snapshotDiff.value = null;
+  snapshotDiffError.value = "";
+  snapshotDiffLoading.value = true;
   const seq = ++snapshotSeq;
   api
     .snapshotDetail(snapshot.id)
@@ -210,6 +218,45 @@ function selectSnapshot(snapshot: SubscriptionSnapshotSummary) {
     .finally(() => {
       if (seq === snapshotSeq) snapshotDetailLoading.value = false;
     });
+  api
+    .snapshotDiff(snapshot.id)
+    .then((diff) => {
+      if (seq !== snapshotSeq) return;
+      snapshotDiff.value = diff;
+    })
+    .catch((err) => {
+      if (seq !== snapshotSeq) return;
+      snapshotDiffError.value = err instanceof Error ? err.message : "未知错误";
+    })
+    .finally(() => {
+      if (seq === snapshotSeq) snapshotDiffLoading.value = false;
+    });
+}
+
+function nodeEndpoint(node: SubscriptionNode): string {
+  const server = node.server || "—";
+  return node.port != null ? `${server}:${node.port}` : server;
+}
+
+function nodeChipTitle(node: SubscriptionNode): string {
+  return `${node.name} · ${node.protocol || "unknown"} · ${nodeEndpoint(node)}`;
+}
+
+function changeDetailText(change: SnapshotNodeChange): string {
+  const parts: string[] = [];
+  if (change.fields.includes("名称")) {
+    parts.push(`名称 ${change.before.name} → ${change.after.name}`);
+  }
+  if (change.fields.includes("协议")) {
+    parts.push(`协议 ${change.before.protocol || "—"} → ${change.after.protocol || "—"}`);
+  }
+  if (change.fields.includes("服务器") || change.fields.includes("端口")) {
+    parts.push(`${nodeEndpoint(change.before)} → ${nodeEndpoint(change.after)}`);
+  }
+  if (change.fields.includes("配置")) {
+    parts.push("配置参数变更");
+  }
+  return parts.join("；");
 }
 
 function toggleNodeDetail(index: number) {
@@ -237,6 +284,9 @@ function resetSnapshotState() {
   snapshotDetail.value = null;
   snapshotDetailLoading.value = false;
   snapshotDetailError.value = "";
+  snapshotDiff.value = null;
+  snapshotDiffLoading.value = false;
+  snapshotDiffError.value = "";
   expandedNodeIndex.value = null;
 }
 
@@ -859,6 +909,80 @@ onMounted(() => {
               <p v-if="activeSnapshotSummary.parserError" class="mt-2 text-[11px] text-warn">
                 {{ activeSnapshotSummary.parserError }}
               </p>
+            </div>
+            <div v-if="snapshotDiffLoading" class="text-[11px] text-ink-3">正在对比上一版本...</div>
+            <div
+              v-else-if="snapshotDiffError"
+              class="rounded-field border border-line bg-soft px-3 py-2 text-[11px] text-warn"
+            >
+              版本对比失败：{{ snapshotDiffError }}
+            </div>
+            <div v-else-if="snapshotDiff" class="rounded-card border border-line bg-soft p-3">
+              <template v-if="snapshotDiff.available && snapshotDiff.base">
+                <div class="flex flex-wrap items-center gap-2">
+                  <span class="text-[11px] font-medium text-ink">版本对比</span>
+                  <span class="st-pill st-pill--ok">新增 {{ snapshotDiff.summary.added }}</span>
+                  <span class="st-pill st-pill--danger">移除 {{ snapshotDiff.summary.removed }}</span>
+                  <span class="st-pill st-pill--warn">变更 {{ snapshotDiff.summary.changed }}</span>
+                  <span class="st-pill">未变 {{ snapshotDiff.summary.unchanged }}</span>
+                  <span class="ml-auto text-[10.5px] text-ink-3">
+                    基准 {{ formatFullTime(snapshotDiff.base.createdAt)
+                    }}{{ snapshotDiff.base.target ? " · " + snapshotDiff.base.target : "" }}
+                  </span>
+                </div>
+                <p
+                  v-if="snapshotDiff.summary.added + snapshotDiff.summary.removed + snapshotDiff.summary.changed === 0"
+                  class="mt-2 text-[11px] text-ink-3"
+                >
+                  节点列表与上一版本一致
+                </p>
+                <div v-if="snapshotDiff.changed.length > 0" class="mt-2.5 space-y-1">
+                  <p class="text-[10.5px] text-ink-3">节点变更（{{ snapshotDiff.changed.length }}）</p>
+                  <div class="max-h-40 space-y-1 overflow-auto pr-1">
+                    <div
+                      v-for="(change, index) in snapshotDiff.changed"
+                      :key="'snapshot-change-' + index"
+                      class="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 rounded-field bg-surface px-2.5 py-1.5 text-[11px]"
+                    >
+                      <span class="font-medium text-ink">{{ change.after.name }}</span>
+                      <span class="text-warn">{{ change.fields.join(" / ") }}</span>
+                      <span class="mono min-w-0 break-all text-[10.5px] text-ink-3">{{ changeDetailText(change) }}</span>
+                    </div>
+                  </div>
+                </div>
+                <div v-if="snapshotDiff.added.length > 0" class="mt-2.5 space-y-1">
+                  <p class="text-[10.5px] text-ok">新增节点（{{ snapshotDiff.added.length }}）</p>
+                  <div class="flex max-h-28 flex-wrap gap-1 overflow-auto pr-1">
+                    <span
+                      v-for="(node, index) in snapshotDiff.added"
+                      :key="'snapshot-added-' + index"
+                      class="st-pill max-w-full !whitespace-normal"
+                      :title="nodeChipTitle(node)"
+                    >
+                      <span class="font-medium text-ink">{{ node.name }}</span>
+                      <span class="mono text-[10px] text-ink-3">{{ node.protocol || "unknown" }} · {{ nodeEndpoint(node) }}</span>
+                    </span>
+                  </div>
+                </div>
+                <div v-if="snapshotDiff.removed.length > 0" class="mt-2.5 space-y-1">
+                  <p class="text-[10.5px] text-danger">移除节点（{{ snapshotDiff.removed.length }}）</p>
+                  <div class="flex max-h-28 flex-wrap gap-1 overflow-auto pr-1">
+                    <span
+                      v-for="(node, index) in snapshotDiff.removed"
+                      :key="'snapshot-removed-' + index"
+                      class="st-pill max-w-full !whitespace-normal"
+                      :title="nodeChipTitle(node)"
+                    >
+                      <span class="font-medium text-ink line-through decoration-danger/60">{{ node.name }}</span>
+                      <span class="mono text-[10px] text-ink-3">{{ node.protocol || "unknown" }} · {{ nodeEndpoint(node) }}</span>
+                    </span>
+                  </div>
+                </div>
+              </template>
+              <div v-else class="flex flex-wrap items-center gap-2">
+                <span class="text-[11px] font-medium text-ink">版本对比</span>
+                <span class="text-[11px] text-ink-3">{{ snapshotDiff.message || "暂无更早版本可对比" }}</span>
+              </div>
             </div>
             <div v-if="snapshotDetailLoading" class="text-ink-3">正在加载节点列表...</div>
             <div

@@ -1253,6 +1253,10 @@ pub fn build_admin_router(state: AppState) -> Router {
             "/api/admin/subscription-snapshots/{id}/download",
             get(admin::download_snapshot_handler),
         )
+        .route(
+            "/api/admin/subscription-snapshots/{id}/diff",
+            get(admin::snapshot_diff_handler),
+        )
         .route("/api/admin/ip-geo", get(admin::ip_geo_handler))
         .route(
             "/api/admin/convert-test",
@@ -3755,6 +3759,155 @@ mod tests {
             .await
             .unwrap();
         assert!(after_disable.is_empty());
+    }
+
+    #[tokio::test]
+    async fn subscription_snapshot_diff_reports_added_removed_and_changed_nodes() {
+        let (state, _public_base, admin_base, client) = test_admin_state().await;
+        let auth = |req: reqwest::RequestBuilder| req.bearer_auth("test-admin-secret");
+
+        let build_snapshot = |sha: &str, created_at: i64, nodes: Vec<(&str, &str, &str, u16, serde_json::Value)>| {
+            let parse_nodes = nodes
+                .iter()
+                .map(|(name, protocol, server, port, detail)| crate::db::NewSnapshotNode {
+                    name: (*name).into(),
+                    protocol: (*protocol).into(),
+                    server: (*server).into(),
+                    port: Some(*port),
+                    detail_json: detail.to_string(),
+                })
+                .collect::<Vec<_>>();
+            let node_count = parse_nodes.len() as i64;
+            crate::db::NewSubscriptionSnapshot {
+                sub_key: "sub-diff-001".into(),
+                sub_id: "sub-diff-001".into(),
+                sub_ids: vec!["sub-diff-001".into()],
+                sub_domain: "sub.example.com".into(),
+                target: "clash".into(),
+                content_type: "text/yaml".into(),
+                status_code: 200,
+                backend_id: None,
+                backend_name: Some("mock".into()),
+                log_id: None,
+                sha256: sha.into(),
+                original_bytes: 0,
+                stored_bytes: 0,
+                encoding: "raw".into(),
+                body: Vec::new(),
+                node_count,
+                parse_status: "ok".into(),
+                parser_error: None,
+                parser_format: "clash".into(),
+                created_at,
+                last_seen_at: created_at,
+                nodes: parse_nodes,
+            }
+        };
+
+        let created_at = 1_800_000_000_000i64;
+        state
+            .db
+            .insert_snapshot_or_touch(build_snapshot(
+                "sha-base",
+                created_at,
+                vec![
+                    ("A", "vmess", "a.example.com", 443, json!({"uuid": "a"})),
+                    ("B", "trojan", "b.example.com", 443, json!({"password": "b"})),
+                    ("C", "ss", "c.example.com", 8388, json!({"cipher": "c"})),
+                ],
+            ))
+            .unwrap();
+        let first_id = state.db.list_recent_snapshots(10).unwrap()[0].id;
+        state
+            .db
+            .insert_snapshot_or_touch(build_snapshot(
+                "sha-current",
+                created_at + 60_000,
+                vec![
+                    ("A", "vmess", "a.example.com", 443, json!({"uuid": "a"})),
+                    ("B", "trojan", "b.example.com", 8443, json!({"password": "b"})),
+                    ("D", "vless", "d.example.com", 443, json!({"uuid": "d"})),
+                ],
+            ))
+            .unwrap();
+        let snapshots = state.db.list_recent_snapshots(10).unwrap();
+        let second_id = snapshots[0].id;
+        assert_eq!(snapshots[1].id, first_id);
+
+        let unauth = client
+            .get(format!("{admin_base}/api/admin/subscription-snapshots/{second_id}/diff"))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(unauth.status(), StatusCode::UNAUTHORIZED);
+
+        let diff: serde_json::Value = auth(client.get(format!(
+            "{admin_base}/api/admin/subscription-snapshots/{second_id}/diff"
+        )))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+        assert_eq!(diff["available"], true, "{diff}");
+        assert_eq!(diff["current"]["id"], second_id);
+        assert_eq!(diff["base"]["id"], first_id);
+        assert_eq!(diff["summary"]["added"], 1);
+        assert_eq!(diff["summary"]["removed"], 1);
+        assert_eq!(diff["summary"]["changed"], 1);
+        assert_eq!(diff["summary"]["unchanged"], 1);
+        assert_eq!(diff["added"][0]["name"], "D");
+        assert_eq!(diff["removed"][0]["name"], "C");
+        assert_eq!(diff["changed"][0]["name"], "B");
+        assert_eq!(diff["changed"][0]["fields"][0], "端口");
+        assert_eq!(diff["changed"][0]["before"]["port"], 443);
+        assert_eq!(diff["changed"][0]["after"]["port"], 8443);
+
+        let first_diff: serde_json::Value = auth(client.get(format!(
+            "{admin_base}/api/admin/subscription-snapshots/{first_id}/diff"
+        )))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+        assert_eq!(first_diff["available"], false);
+        assert!(first_diff["base"].is_null());
+        assert!(first_diff["message"].as_str().unwrap().contains("暂无"));
+        assert_eq!(first_diff["summary"]["added"], 0);
+
+        // 显式指定对比基准时允许反向对比两个版本。
+        let reversed: serde_json::Value = auth(client.get(format!(
+            "{admin_base}/api/admin/subscription-snapshots/{first_id}/diff?against={second_id}"
+        )))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+        assert_eq!(reversed["available"], true);
+        assert_eq!(reversed["base"]["id"], second_id);
+        assert_eq!(reversed["added"][0]["name"], "C");
+        assert_eq!(reversed["removed"][0]["name"], "D");
+
+        let self_diff = auth(client.get(format!(
+            "{admin_base}/api/admin/subscription-snapshots/{first_id}/diff?against={first_id}"
+        )))
+        .send()
+        .await
+        .unwrap();
+        assert_eq!(self_diff.status(), StatusCode::BAD_REQUEST);
+
+        let missing_base = auth(client.get(format!(
+            "{admin_base}/api/admin/subscription-snapshots/{first_id}/diff?against=999999"
+        )))
+        .send()
+        .await
+        .unwrap();
+        assert_eq!(missing_base.status(), StatusCode::NOT_FOUND);
     }
 
     // -----------------------------------------------------------------------

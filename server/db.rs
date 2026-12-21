@@ -2220,6 +2220,42 @@ impl GuardDatabase {
         rows.collect()
     }
 
+    /// 查找同一订阅（优先相同目标格式）在指定快照之前最近保存的一版。
+    pub fn previous_snapshot_summary(
+        &self,
+        current: &SubscriptionSnapshotSummary,
+    ) -> rusqlite::Result<Option<SubscriptionSnapshotSummary>> {
+        let conn = self.conn.lock().expect("db mutex poisoned");
+        if !current.target.trim().is_empty() {
+            let same_target = conn
+                .query_row(
+                    &format!(
+                        "SELECT {SNAPSHOT_COLUMNS} FROM subscription_snapshots
+                         WHERE sub_key = ?1 AND target = ?2 AND id != ?3
+                           AND (created_at < ?4 OR (created_at = ?4 AND id < ?3))
+                         ORDER BY created_at DESC, id DESC LIMIT 1"
+                    ),
+                    params![current.sub_key, current.target, current.id, current.created_at],
+                    map_snapshot_row,
+                )
+                .optional()?;
+            if same_target.is_some() {
+                return Ok(same_target);
+            }
+        }
+        conn.query_row(
+            &format!(
+                "SELECT {SNAPSHOT_COLUMNS} FROM subscription_snapshots
+                 WHERE sub_key = ?1 AND id != ?2
+                   AND (created_at < ?3 OR (created_at = ?3 AND id < ?2))
+                 ORDER BY created_at DESC, id DESC LIMIT 1"
+            ),
+            params![current.sub_key, current.id, current.created_at],
+            map_snapshot_row,
+        )
+        .optional()
+    }
+
     pub fn get_snapshot_detail(
         &self,
         id: i64,

@@ -28,8 +28,8 @@ use crate::guard::validate_blacklist_pattern;
 use crate::ip::{parse_trusted_proxies, resolve_client_ip};
 use crate::models::{
     AuthState, BackendAction, BackendUpsert, BlacklistInput, BlacklistPatch,
-    ConvertTestBody, RequestLogRecord, RoutingSettings, RuntimeSettings, StorageCleanupResult,
-    StorageOverview,
+    ConvertTestBody, RequestLogRecord, RoutingSettings, RuntimeSettings, SnapshotDiffSummary,
+    StorageCleanupResult, StorageOverview, SubscriptionSnapshotDiff,
 };
 use crate::proxy::{execute_backend_action, run_convert_test};
 use crate::upstream::{Backend, encrypt_token, execute_backend_action_for, probe_backend};
@@ -2073,6 +2073,76 @@ pub async fn get_snapshot_detail_handler(
         Ok(None) => err_response(StatusCode::NOT_FOUND, "订阅快照不存在"),
         Err(e) => err_response(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
     }
+}
+
+pub async fn snapshot_diff_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<i64>,
+    Query(q): Query<HashMap<String, String>>,
+) -> Response {
+    if let Some(r) = require_auth(&headers, &state) {
+        return r;
+    }
+    let current_detail = match state.db.get_snapshot_detail(id) {
+        Ok(Some(detail)) => detail,
+        Ok(None) => return err_response(StatusCode::NOT_FOUND, "订阅快照不存在"),
+        Err(e) => return err_response(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
+    };
+    let explicit_against = q
+        .get("against")
+        .and_then(|value| value.trim().parse::<i64>().ok());
+    if explicit_against == Some(id) {
+        return err_response(StatusCode::BAD_REQUEST, "不能与当前快照自身对比");
+    }
+    let base_detail = if let Some(base_id) = explicit_against {
+        match state.db.get_snapshot_detail(base_id) {
+            Ok(Some(detail)) => Some(detail),
+            Ok(None) => return err_response(StatusCode::NOT_FOUND, "对比基准快照不存在"),
+            Err(e) => return err_response(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
+        }
+    } else {
+        match state.db.previous_snapshot_summary(&current_detail.snapshot) {
+            Ok(Some(previous)) => match state.db.get_snapshot_detail(previous.id) {
+                Ok(detail) => detail,
+                Err(e) => return err_response(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
+            },
+            Ok(None) => None,
+            Err(e) => return err_response(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
+        }
+    };
+    let Some(base_detail) = base_detail else {
+        return Json(SubscriptionSnapshotDiff {
+            available: false,
+            message: "暂无更早的同订阅快照可对比".to_string(),
+            current: current_detail.snapshot,
+            base: None,
+            summary: SnapshotDiffSummary::default(),
+            added: Vec::new(),
+            removed: Vec::new(),
+            changed: Vec::new(),
+        })
+        .into_response();
+    };
+    let (added, removed, changed, unchanged) =
+        crate::snapshots::diff_snapshot_nodes(&base_detail.nodes, &current_detail.nodes);
+    let summary = SnapshotDiffSummary {
+        added: added.len(),
+        removed: removed.len(),
+        changed: changed.len(),
+        unchanged,
+    };
+    Json(SubscriptionSnapshotDiff {
+        available: true,
+        message: String::new(),
+        current: current_detail.snapshot,
+        base: Some(base_detail.snapshot),
+        summary,
+        added,
+        removed,
+        changed,
+    })
+    .into_response()
 }
 
 pub async fn download_snapshot_handler(
