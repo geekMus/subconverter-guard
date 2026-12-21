@@ -526,6 +526,7 @@ onBeforeUnmount(() => {
             v-else-if="activeTab === 'logs'"
             key="logs"
             :preset-filter="logPreset"
+            :backends="pool?.items ?? []"
             @consume-preset="logPreset = null"
             @quick-ban="openQuickBan"
             @notify="notify"

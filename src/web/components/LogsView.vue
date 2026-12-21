@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { BlacklistType, LogStorageStats, RequestLogRecord } from "@shared/types";
+import type { BackendView, BlacklistType, LogStorageStats, RequestLogRecord } from "@shared/types";
 import {
   ChevronLeft,
   ChevronRight,
@@ -31,6 +31,7 @@ import UiSelect from "./ui/UiSelect.vue";
 
 const props = defineProps<{
   presetFilter?: { ip?: string; domain?: string; subId?: string; target?: string } | null;
+  backends?: BackendView[];
 }>();
 
 const emit = defineEmits<{
@@ -46,6 +47,7 @@ const EMPTY_FILTERS = {
   domain: "",
   target: "",
   action: "",
+  backendId: "",
 };
 type LogFilterKey = keyof typeof EMPTY_FILTERS;
 
@@ -61,6 +63,22 @@ function normalizedFilters(source: typeof filters): typeof EMPTY_FILTERS {
     domain: source.domain.trim(),
     target: source.target.trim(),
     action: source.action,
+    backendId: source.backendId,
+  };
+}
+
+const backendOptions = computed(() => [
+  { value: "", label: "全部后端" },
+  ...(props.backends ?? []).map((backend) => ({
+    value: String(backend.id),
+    label: backend.name || `后端 #${backend.id}`,
+  })),
+]);
+
+function appliedApiParams() {
+  return {
+    ...appliedFilters,
+    backendId: appliedFilters.backendId ? Number(appliedFilters.backendId) : undefined,
   };
 }
 
@@ -104,7 +122,8 @@ function cacheMeta(status: string | null): { label: string; className: string } 
 
 const extraFilterCount = computed(
   () =>
-    [filters.ip, filters.subId, filters.domain, filters.target].filter((v) => v.trim() !== "").length,
+    [filters.ip, filters.subId, filters.domain, filters.target].filter((v) => v.trim() !== "").length +
+    (filters.backendId ? 1 : 0),
 );
 
 const liveDotClass = computed(() => {
@@ -133,7 +152,7 @@ async function fetchLogs(targetPage = page.value) {
   page.value = targetPage;
   try {
     const res = await api.logs({
-      ...appliedFilters,
+      ...appliedApiParams(),
       page: page.value,
       pageSize,
     });
@@ -171,6 +190,7 @@ function matchesAppliedFilter(log: RequestLogRecord): boolean {
   }
   if (appliedFilters.target && log.target !== appliedFilters.target.toLowerCase()) return false;
   if (appliedFilters.action && log.action !== appliedFilters.action) return false;
+  if (appliedFilters.backendId && String(log.backendId ?? "") !== appliedFilters.backendId) return false;
   if (appliedFilters.q) {
     const q = appliedFilters.q.toLowerCase();
     const hay = [
@@ -182,6 +202,9 @@ function matchesAppliedFilter(log: RequestLogRecord): boolean {
       ...log.subIds,
       ...log.subUrls,
       ...log.subDomains,
+      log.backendName ?? "",
+      log.routeRule ?? "",
+      log.errorMessage ?? "",
     ]
       .join(" ")
       .toLowerCase();
@@ -275,7 +298,7 @@ async function confirmClearLogs() {
 }
 
 function downloadExport(format: "csv" | "json") {
-  const href = api.exportLogsUrl({ ...appliedFilters }, format);
+  const href = api.exportLogsUrl(appliedApiParams(), format);
   window.open(href, "_blank");
 }
 
@@ -307,7 +330,7 @@ onBeforeUnmount(() => {
               <input
                 v-model="filters.q"
                 type="text"
-                placeholder="IP、订阅地址或订阅 ID"
+                placeholder="IP、订阅地址、订阅 ID、后端或错误信息"
                 class="field pl-9"
               />
             </div>
@@ -366,6 +389,10 @@ onBeforeUnmount(() => {
               class="field mono"
             />
           </label>
+          <div class="st-filter-field w-[calc(50%-0.25rem)] sm:w-[142px]">
+            <span class="st-filter-label">后端</span>
+            <UiSelect v-model="filters.backendId" :options="backendOptions" aria-label="按后端筛选" />
+          </div>
         </div>
         <div class="flex w-full items-end gap-2 sm:contents">
           <div class="st-filter-field min-w-0 flex-1 sm:w-[136px] sm:flex-none">

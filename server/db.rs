@@ -22,6 +22,7 @@ pub struct LogQueryFilter {
     pub domain: Option<String>,
     pub target: Option<String>,
     pub action: Option<String>,
+    pub backend_id: Option<i64>,
     pub status: Option<i64>,
     pub from: Option<i64>,
     pub to: Option<i64>,
@@ -846,6 +847,10 @@ impl GuardDatabase {
             clauses.push("action = ?".into());
             values.push(Box::new(a.to_lowercase()));
         }
+        if let Some(backend_id) = filter.backend_id {
+            clauses.push("backend_id = ?".into());
+            values.push(Box::new(backend_id));
+        }
         if let Some(status) = filter.status {
             clauses.push("status_code = ?".into());
             values.push(Box::new(status));
@@ -860,11 +865,11 @@ impl GuardDatabase {
         }
         if let Some(q) = filter.q.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
             clauses.push(
-                "(client_ip LIKE ? ESCAPE '\\' OR query_raw LIKE ? ESCAPE '\\' OR sub_ids_json LIKE ? ESCAPE '\\' OR sub_urls_json LIKE ? ESCAPE '\\' OR sub_domains_json LIKE ? ESCAPE '\\' OR user_agent LIKE ? ESCAPE '\\' OR config_url LIKE ? ESCAPE '\\')"
+                "(client_ip LIKE ? ESCAPE '\\' OR query_raw LIKE ? ESCAPE '\\' OR sub_ids_json LIKE ? ESCAPE '\\' OR sub_urls_json LIKE ? ESCAPE '\\' OR sub_domains_json LIKE ? ESCAPE '\\' OR user_agent LIKE ? ESCAPE '\\' OR config_url LIKE ? ESCAPE '\\' OR backend_name LIKE ? ESCAPE '\\' OR route_rule LIKE ? ESCAPE '\\' OR error_message LIKE ? ESCAPE '\\')"
                     .into(),
             );
             let pat = like_pattern(q);
-            for _ in 0..7 {
+            for _ in 0..10 {
                 values.push(Box::new(pat.clone()));
             }
         }
@@ -2873,11 +2878,17 @@ mod tests {
         let mut first = sample_log(now);
         first.client_ip = "10.0.0.1".into();
         first.sub_ids = vec!["sub-a".into()];
+        first.backend_id = Some(11);
+        first.backend_name = Some("后端甲".into());
         let first_id = db.insert_log(first).unwrap().id;
         let mut second = sample_log(now + 1);
         second.client_ip = "10.0.0.2".into();
         second.sub_ids = vec!["sub-ab".into()];
         second.query_raw = "100%_done".into();
+        second.backend_id = Some(22);
+        second.backend_name = Some("后端乙".into());
+        second.route_rule = Some("规则X".into());
+        second.error_message = Some("upstream timeout marker".into());
         let second_id = db.insert_log(second).unwrap().id;
 
         let filter = |sub_id: Option<&str>, q: Option<&str>, ip: Option<&str>| LogQueryFilter {
@@ -2899,6 +2910,26 @@ mod tests {
         assert_eq!(no_wildcard.total, 0);
         let prefix = db.query_logs(&filter(None, None, Some("10.0.0."))).unwrap();
         assert_eq!(prefix.total, 2);
+
+        let by_backend = db
+            .query_logs(&LogQueryFilter {
+                backend_id: Some(11),
+                page_size: 50,
+                ..Default::default()
+            })
+            .unwrap();
+        assert_eq!(by_backend.total, 1);
+        assert_eq!(by_backend.items[0].id, first_id);
+
+        let by_backend_name = db.query_logs(&filter(None, Some("后端乙"), None)).unwrap();
+        assert_eq!(by_backend_name.total, 1);
+        assert_eq!(by_backend_name.items[0].id, second_id);
+        let by_route_rule = db.query_logs(&filter(None, Some("规则X"), None)).unwrap();
+        assert_eq!(by_route_rule.total, 1);
+        assert_eq!(by_route_rule.items[0].id, second_id);
+        let by_error = db.query_logs(&filter(None, Some("timeout marker"), None)).unwrap();
+        assert_eq!(by_error.total, 1);
+        assert_eq!(by_error.items[0].id, second_id);
     }
 
     #[test]

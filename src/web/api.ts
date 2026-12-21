@@ -91,6 +91,7 @@ export interface LogQueryParams {
   domain?: string;
   target?: string;
   action?: string;
+  backendId?: number;
   q?: string;
   page?: number;
   pageSize?: number;
