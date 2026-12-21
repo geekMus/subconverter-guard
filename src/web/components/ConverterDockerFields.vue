@@ -102,7 +102,7 @@ function addPort() {
   <div class="space-y-4">
     <div class="grid grid-cols-1 gap-4 sm:grid-cols-3">
       <div>
-        <div class="flex items-center justify-between gap-2">
+        <div class="st-docker-field-head">
           <label class="st-label">挂载网络</label>
           <el-button link class="st-link-btn" :disabled="loading" @click="emit('refresh')">
             <RefreshCw class="h-3 w-3" :class="{ 'animate-spin': loading }" />
@@ -119,7 +119,7 @@ function addPort() {
         <p class="st-hint">留空沿用 Docker 设置中的默认网络；实例通过所选网络内的容器 IP 直连。</p>
       </div>
       <div>
-        <div class="flex items-center justify-between gap-2">
+        <div class="st-docker-field-head">
           <label class="st-label">容器 IP</label>
           <el-button
             link
@@ -135,7 +135,9 @@ function addPort() {
         <p class="st-hint">{{ ipHint }}</p>
       </div>
       <div>
-        <label class="st-label">重启策略</label>
+        <div class="st-docker-field-head">
+          <label class="st-label">重启策略</label>
+        </div>
         <UiSelect
           :model-value="form.restartPolicy"
           :options="restartOptions"
@@ -287,3 +289,17 @@ function addPort() {
     </div>
   </div>
 </template>
+
+<style scoped>
+.st-docker-field-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 26px;
+  margin-bottom: 2px;
+}
+.st-docker-field-head .st-label {
+  margin-bottom: 0;
+}
+</style>

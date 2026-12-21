@@ -271,7 +271,7 @@
     width: 40px;
   }
   .el-button.st-link-btn {
-    padding: 6px 2px;
+    padding: 6px 6px;
     font-size: 13px;
   }
   .el-button.st-el-icon-btn {
@@ -401,8 +401,8 @@
     align-self: center;
   }
   .st-version-pill {
-    height: 22px;
-    padding: 0 8px;
+    height: 26px;
+    padding: 0 9px;
     font-size: 11px;
   }
   @media (max-width: 1023px) {

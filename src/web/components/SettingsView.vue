@@ -226,7 +226,6 @@ onMounted(() => {
                     v-model="form.rateLimitWindowSec"
                     :min="1"
                     :max="3600"
-                    controls-position="right"
                     :disabled="!form.rateLimitEnabled"
                     class="st-el-number mono"
                   />
@@ -237,7 +236,6 @@ onMounted(() => {
                     v-model="form.rateLimitMax"
                     :min="1"
                     :max="100000"
-                    controls-position="right"
                     :disabled="!form.rateLimitEnabled"
                     class="st-el-number mono"
                   />
@@ -266,7 +264,6 @@ onMounted(() => {
                     v-model="form.autoBanThreshold"
                     :min="5"
                     :max="100000"
-                    controls-position="right"
                     :disabled="!form.rateLimitEnabled || !form.autoBanEnabled"
                     class="st-el-number mono"
                   />
@@ -276,7 +273,6 @@ onMounted(() => {
                   <el-input-number
                     v-model="form.autoBanDurationMin"
                     :min="1"
-                    controls-position="right"
                     :disabled="!form.rateLimitEnabled || !form.autoBanEnabled"
                     class="st-el-number mono"
                   />
@@ -304,7 +300,6 @@ onMounted(() => {
                     v-model="form.subIdRateLimitWindowSec"
                     :min="1"
                     :max="3600"
-                    controls-position="right"
                     :disabled="!form.subIdRateLimitEnabled"
                     class="st-el-number mono"
                   />
@@ -315,7 +310,6 @@ onMounted(() => {
                     v-model="form.subIdRateLimitMax"
                     :min="1"
                     :max="100000"
-                    controls-position="right"
                     :disabled="!form.subIdRateLimitEnabled"
                     class="st-el-number mono"
                   />
@@ -430,7 +424,6 @@ onMounted(() => {
                   v-model="form.snapshotRetentionDays"
                   :min="1"
                   :max="3650"
-                  controls-position="right"
                   class="st-el-number mono"
                 />
               </div>
@@ -440,7 +433,6 @@ onMounted(() => {
                   v-model="form.snapshotMaxCount"
                   :min="1"
                   :max="100000"
-                  controls-position="right"
                   class="st-el-number mono"
                 />
               </div>
@@ -450,7 +442,6 @@ onMounted(() => {
                   v-model="form.snapshotMaxTotalMb"
                   :min="1"
                   :max="10240"
-                  controls-position="right"
                   class="st-el-number mono"
                 />
               </div>
@@ -476,7 +467,6 @@ onMounted(() => {
                   v-model="form.logRetentionDays"
                   :min="1"
                   :max="3650"
-                  controls-position="right"
                   class="st-el-number mono"
                 />
 
@@ -487,7 +477,6 @@ onMounted(() => {
                   v-model="form.logMaxRows"
                   :min="1000"
                   :max="10000000"
-                  controls-position="right"
                   class="st-el-number mono"
                 />
 

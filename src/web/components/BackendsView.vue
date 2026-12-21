@@ -766,7 +766,6 @@ onMounted(() => {
               v-model="routingForm.maxAttempts"
               :min="1"
               :max="5"
-              controls-position="right"
               class="st-el-number mono"
             />
             <p class="st-hint">含首次请求，默认 2 次</p>
@@ -777,7 +776,6 @@ onMounted(() => {
               v-model="routingForm.attemptTimeoutMs"
               :min="500"
               :max="120000"
-              controls-position="right"
               class="st-el-number mono"
             />
           </div>
@@ -787,7 +785,6 @@ onMounted(() => {
               v-model="routingForm.totalTimeoutMs"
               :min="500"
               :max="600000"
-              controls-position="right"
               class="st-el-number mono"
             />
             <p class="st-hint">所有尝试共用该时间</p>
@@ -798,7 +795,6 @@ onMounted(() => {
               v-model="routingForm.probeIntervalSec"
               :min="5"
               :max="3600"
-              controls-position="right"
               class="st-el-number mono"
             />
           </div>
@@ -808,7 +804,6 @@ onMounted(() => {
               v-model="routingForm.failureThreshold"
               :min="1"
               :max="100"
-              controls-position="right"
               class="st-el-number mono"
             />
           </div>
@@ -818,7 +813,6 @@ onMounted(() => {
               v-model="routingForm.cooldownSec"
               :min="1"
               :max="3600"
-              controls-position="right"
               class="st-el-number mono"
             />
           </div>
@@ -832,7 +826,6 @@ onMounted(() => {
               v-model="routingForm.canaryPercent"
               :min="0"
               :max="100"
-              controls-position="right"
               class="st-el-number mono"
             />
             <p class="st-hint">按订阅 ID 分配，比例内的订阅优先使用该后端</p>
@@ -854,7 +847,6 @@ onMounted(() => {
               :min="1"
               :max="86400"
               :disabled="!routingForm.cacheEnabled"
-              controls-position="right"
               class="st-el-number mono"
             />
           </div>
@@ -865,7 +857,6 @@ onMounted(() => {
               :min="1"
               :max="10000"
               :disabled="!routingForm.cacheEnabled"
-              controls-position="right"
               class="st-el-number mono"
             />
           </div>
@@ -876,7 +867,6 @@ onMounted(() => {
               :min="1024"
               :max="67108864"
               :disabled="!routingForm.cacheEnabled"
-              controls-position="right"
               class="st-el-number mono"
             />
           </div>
@@ -1134,12 +1124,12 @@ onMounted(() => {
                   <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
                     <div>
                       <label class="st-label">权重（1–100）</label>
-                      <el-input-number v-model="modal.bindWeight" :min="1" :max="100" controls-position="right" class="st-el-number mono" />
+                      <el-input-number v-model="modal.bindWeight" :min="1" :max="100" class="st-el-number mono" />
                       <p class="st-hint">默认 100；数值越大分到的请求越多</p>
                     </div>
                     <div>
                       <label class="st-label">单独设置超时（毫秒，0 使用全局）</label>
-                      <el-input-number v-model="modal.bindTimeoutMs" :min="0" :max="120000" controls-position="right" class="st-el-number mono" />
+                      <el-input-number v-model="modal.bindTimeoutMs" :min="0" :max="120000" class="st-el-number mono" />
                     </div>
                     <div class="sm:col-span-2">
                       <label class="st-label">标签（可选）</label>
@@ -1171,7 +1161,7 @@ onMounted(() => {
           </div>
           <div>
             <label class="st-label">权重（1–100）</label>
-            <el-input-number v-model="modal.weight" :min="1" :max="100" controls-position="right" class="st-el-number mono" />
+            <el-input-number v-model="modal.weight" :min="1" :max="100" class="st-el-number mono" />
             <p class="st-hint">数值越大，分到的请求越多</p>
           </div>
           <div class="sm:col-span-2">
@@ -1226,7 +1216,6 @@ onMounted(() => {
               v-model="modal.timeoutMs"
               :min="0"
               :max="120000"
-              controls-position="right"
               class="st-el-number mono"
             />
           </div>

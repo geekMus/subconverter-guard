@@ -546,7 +546,6 @@ onMounted(() => {
                   v-model="alertForm.cooldownSec"
                   :min="10"
                   :max="86400"
-                  controls-position="right"
                   class="st-el-number mono"
                 />
               </div>

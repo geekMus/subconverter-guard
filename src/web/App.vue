@@ -260,6 +260,7 @@ function ensureVersionCheck() {
 }
 
 function openVersionDialog() {
+  drawerOpen.value = false;
   versionDialogOpen.value = true;
   ensureVersionCheck();
 }
