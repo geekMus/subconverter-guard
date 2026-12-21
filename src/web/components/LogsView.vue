@@ -26,6 +26,7 @@ import EmptyState from "./ui/EmptyState.vue";
 import { useTablePageSize } from "../tablePageSize";
 import UiButton from "./ui/UiButton.vue";
 import UiDialog from "./ui/UiDialog.vue";
+import UiPageLoading from "./ui/UiPageLoading.vue";
 import DataTable from "./ui/DataTable.vue";
 import type { DataTableColumn } from "./ui/dataTable";
 import UiPagination from "./ui/UiPagination.vue";
@@ -155,7 +156,8 @@ const total = ref(0);
 const storage = ref<LogStorageStats | null>(null);
 const page = ref(1);
 const pageSize = useTablePageSize();
-const loading = ref(false);
+const loading = ref(true);
+const ready = ref(false);
 const selected = ref<RequestLogRecord | null>(null);
 const liveEnabled = ref(true);
 const sseConnected = ref(false);
@@ -327,21 +329,24 @@ watch(liveEnabled, () => {
   else disconnectSse();
 });
 
+function applyPresetFilter(preset: NonNullable<typeof props.presetFilter>) {
+  filters.q = "";
+  filters.ip = preset.ip ?? "";
+  filters.subId = preset.subId ?? "";
+  filters.domain = preset.domain ?? "";
+  filters.target = preset.target ?? "";
+  filters.action = "";
+  Object.assign(appliedFilters, normalizedFilters(filters));
+  emit("consumePreset");
+}
+
 watch(
   () => props.presetFilter,
   (preset) => {
     if (!preset) return;
-    filters.q = "";
-    filters.ip = preset.ip ?? "";
-    filters.subId = preset.subId ?? "";
-    filters.domain = preset.domain ?? "";
-    filters.target = preset.target ?? "";
-    filters.action = "";
-    Object.assign(appliedFilters, normalizedFilters(filters));
-    emit("consumePreset");
+    applyPresetFilter(preset);
     void fetchLogs(1);
   },
-  { immediate: true },
 );
 
 function requestClearLogs() {
@@ -369,12 +374,15 @@ function downloadExport(format: "csv" | "json") {
   window.open(href, "_blank");
 }
 
+async function initialize() {
+  if (props.presetFilter) applyPresetFilter(props.presetFilter);
+  await Promise.allSettled([fetchLogs(1), loadStorage()]);
+  if (liveEnabled.value) connectSse();
+  ready.value = true;
+}
+
 onMounted(() => {
-  if (!props.presetFilter) {
-    fetchLogs(1);
-  }
-  loadStorage();
-  connectSse();
+  void initialize();
 });
 
 onBeforeUnmount(() => {
@@ -384,6 +392,8 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="st-page st-page--fill st-page--list">
+    <UiPageLoading v-if="!ready" label="正在加载请求日志..." />
+    <template v-else>
     <!-- Toolbar: filters + log actions -->
     <form class="st-card st-toolbar-card" @submit.prevent="applyFilters">
       <div class="flex flex-wrap items-end gap-2">
@@ -706,5 +716,6 @@ onBeforeUnmount(() => {
       @update:open="confirmClearOpen = $event"
       @confirm="confirmClearLogs"
     />
+    </template>
   </div>
 </template>

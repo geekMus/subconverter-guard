@@ -6,6 +6,7 @@ import { api } from "../api";
 import { useDraft } from "../composables/useDraft";
 import { formatBytes, formatInterval, formatTime } from "../format";
 import DraftSaveBar from "./ui/DraftSaveBar.vue";
+import UiPageLoading from "./ui/UiPageLoading.vue";
 import UiSelect from "./ui/UiSelect.vue";
 import UiSwitch from "./ui/UiSwitch.vue";
 import UiButton from "./ui/UiButton.vue";
@@ -99,7 +100,7 @@ async function loadSettings() {
   loadingSettings.value = true;
   loadError.value = "";
   try {
-    const settings = await api.getSettings();
+    const [settings] = await Promise.all([api.getSettings(), loadLogStorage()]);
     commitSettings(settings);
     loaded.value = true;
   } catch (err) {
@@ -162,7 +163,6 @@ function discardChanges() {
 
 onMounted(() => {
   void loadSettings();
-  void loadLogStorage();
 });
 </script>
 
@@ -180,13 +180,7 @@ onMounted(() => {
     />
 
 
-    <div
-      v-if="loadingSettings && !loaded"
-      class="st-card flex items-center justify-center gap-2.5 px-5 py-16 text-xs text-ink-3"
-    >
-      <el-icon class="is-loading"><RefreshCw class="h-3.5 w-3.5" /></el-icon>
-      正在加载设置...
-    </div>
+    <UiPageLoading v-if="loadingSettings && !loaded" label="正在加载设置..." />
 
     <div
       v-else-if="loadError && !loaded"

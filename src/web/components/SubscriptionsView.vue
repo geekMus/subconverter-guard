@@ -22,6 +22,7 @@ import EmptyState from "./ui/EmptyState.vue";
 import type { DataTableColumn } from "./ui/dataTable";
 import { useTablePageSize } from "../tablePageSize";
 import UiDialog from "./ui/UiDialog.vue";
+import UiPageLoading from "./ui/UiPageLoading.vue";
 import UiPagination from "./ui/UiPagination.vue";
 import UiScrollArea from "./ui/UiScrollArea.vue";
 import UiSelect from "./ui/UiSelect.vue";
@@ -116,7 +117,8 @@ const subscriptionColumns: DataTableColumn<SubscriptionInsight>[] = [
 let detailSeq = 0;
 let snapshotSeq = 0;
 let snapshotDiffSeq = 0;
-const loading = ref(false);
+const loading = ref(true);
+const ready = ref(false);
 const query = ref("");
 const statusFilter = ref("all");
 const sortBy = ref("recent");
@@ -732,7 +734,10 @@ async function load() {
       emit("notify", `加载订阅统计失败：${err instanceof Error ? err.message : "未知错误"}`, "err");
     }
   } finally {
-    if (seq === loadSeq) loading.value = false;
+    if (seq === loadSeq) {
+      loading.value = false;
+      ready.value = true;
+    }
   }
 }
 
@@ -747,6 +752,8 @@ onMounted(() => {
 
 <template>
   <div class="st-page st-page--fill st-page--list">
+    <UiPageLoading v-if="!ready" label="正在加载订阅统计..." />
+    <template v-else>
     <section class="st-card st-stats-card" aria-label="订阅概览指标">
       <div class="st-stats-grid">
         <div class="st-stat-cell">
@@ -1406,5 +1413,6 @@ onMounted(() => {
       @update:open="(open) => !open && (pendingDeleteSnapshot = null)"
       @confirm="confirmDeleteSnapshot"
     />
+    </template>
   </div>
 </template>

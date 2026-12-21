@@ -5,12 +5,14 @@ import { computed, reactive, ref } from "vue";
 import { api } from "../api";
 import { formatBytes } from "../format";
 import EmptyState from "./ui/EmptyState.vue";
+import UiPageLoading from "./ui/UiPageLoading.vue";
 import UiButton from "./ui/UiButton.vue";
 import UiScrollArea from "./ui/UiScrollArea.vue";
 import UiSelect from "./ui/UiSelect.vue";
 
 const props = defineProps<{
   pool: BackendListResponse | null;
+  loading?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -99,7 +101,8 @@ async function runConvertTest() {
 
 <template>
   <div class="st-page st-convert-page">
-    <section v-if="!hasBackends" class="st-card st-zone-card st-zone-card--amber">
+    <UiPageLoading v-if="!pool && loading" label="正在检查后端配置..." />
+    <section v-else-if="!hasBackends" class="st-card st-zone-card st-zone-card--amber">
       <EmptyState
         :icon="Server"
         title="尚未配置后端"

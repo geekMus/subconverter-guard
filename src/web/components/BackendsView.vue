@@ -22,7 +22,7 @@ import {
   SlidersHorizontal,
   Trash2,
 } from "lucide-vue-next";
-import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
+import { computed, onBeforeUnmount, reactive, ref, watch } from "vue";
 import { api } from "../api";
 import { useDraft } from "../composables/useDraft";
 import { formatLatencyMs, formatTime } from "../format";
@@ -37,6 +37,7 @@ import UiSwitch from "./ui/UiSwitch.vue";
 
 const props = defineProps<{
   pool: BackendListResponse | null;
+  cacheStats?: CacheStats | null;
   loading?: boolean;
 }>();
 
@@ -60,6 +61,13 @@ const STICKY_KEY_OPTIONS = [
 const showRouting = ref(false);
 const savingRouting = ref(false);
 const cacheStats = ref<CacheStats | null>(null);
+watch(
+  () => props.cacheStats,
+  (value) => {
+    if (value) cacheStats.value = value;
+  },
+  { immediate: true },
+);
 const probingId = ref<number | null>(null);
 const actionKey = ref<string | null>(null);
 const togglingFields = reactive(new Set<string>());
@@ -616,9 +624,6 @@ async function confirmDelete() {
   }
 }
 
-onMounted(() => {
-  loadCacheStats();
-});
 </script>
 
 <template>
@@ -664,7 +669,7 @@ onMounted(() => {
           <p class="st-stat-label">正在处理</p>
           <p class="st-stat-value">{{ summary?.activeRequests ?? 0 }}</p>
           <p class="st-stat-meta">
-            缓存 {{ routingForm.cacheEnabled ? "已开启" : "已关闭" }} · {{ cacheStats?.entries ?? 0 }} 条
+            缓存 {{ routingForm.cacheEnabled ? "已开启" : "已关闭" }} · {{ cacheStats ? cacheStats.entries : "—" }} 条
           </p>
         </div>
       </div>
