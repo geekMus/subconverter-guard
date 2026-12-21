@@ -5,8 +5,165 @@ use std::time::Duration;
 use reqwest::Client;
 use serde_json::json;
 
+use crate::auth::sha256_hex;
 use crate::config::ServerConfig;
 use crate::db::now_ms;
+use crate::models::SubscriptionUserInfo;
+
+const DAY_MS: i64 = 86_400_000;
+
+fn format_bytes(value: u64) -> String {
+    const KB: f64 = 1024.0;
+    const MB: f64 = KB * 1024.0;
+    const GB: f64 = MB * 1024.0;
+    const TB: f64 = GB * 1024.0;
+    let raw = value as f64;
+    if raw >= TB {
+        format!("{:.2} TB", raw / TB)
+    } else if raw >= GB {
+        format!("{:.2} GB", raw / GB)
+    } else if raw >= MB {
+        format!("{:.1} MB", raw / MB)
+    } else if raw >= KB {
+        format!("{:.1} KB", raw / KB)
+    } else {
+        format!("{value} B")
+    }
+}
+
+/// 告警中只展示脱敏后的订阅标识，避免把完整订阅 Token 发送到外部 Webhook。
+pub fn mask_subscription_label(raw: &str) -> String {
+    let chars: Vec<char> = raw.trim().chars().collect();
+    if chars.len() <= 8 {
+        return format!("{}***", chars.iter().take(2).collect::<String>());
+    }
+    format!(
+        "{}…{}",
+        chars[..4].iter().collect::<String>(),
+        chars[chars.len() - 4..].iter().collect::<String>()
+    )
+}
+
+fn format_utc_date(epoch_secs: i64) -> String {
+    chrono::DateTime::<chrono::Utc>::from_timestamp(epoch_secs, 0)
+        .map(|value| value.format("%Y-%m-%d").to_string())
+        .unwrap_or_else(|| epoch_secs.to_string())
+}
+
+/// 根据已确认订阅的流量信息生成到期与流量告警；去重键只包含订阅哈希与档位，不暴露订阅凭据。
+pub fn subscription_health_alerts(
+    sub_ids: &[String],
+    sub_domains: &[String],
+    userinfo: Option<&SubscriptionUserInfo>,
+    now: i64,
+) -> Vec<AlertEvent> {
+    let Some(info) = userinfo else {
+        return Vec::new();
+    };
+    let sub_id = sub_ids
+        .iter()
+        .map(|value| value.trim())
+        .find(|value| !value.is_empty())
+        .unwrap_or("");
+    let domain = sub_domains
+        .iter()
+        .map(|value| value.trim())
+        .find(|value| !value.is_empty())
+        .unwrap_or("");
+    let basis = if !sub_id.is_empty() {
+        sub_id
+    } else if !domain.is_empty() {
+        domain
+    } else {
+        "unknown"
+    };
+    let hash = &sha256_hex(basis)[..12];
+    let label = if !sub_id.is_empty() {
+        mask_subscription_label(sub_id)
+    } else if !domain.is_empty() {
+        domain.chars().take(40).collect::<String>()
+    } else {
+        "未知订阅".to_string()
+    };
+    let mut events = Vec::new();
+    let now = now.max(0);
+
+    if let Some(expire) = info.expire.filter(|value| *value > 0) {
+        let expire_ms = (expire as i64).saturating_mul(1000);
+        if expire_ms <= now {
+            events.push(AlertEvent {
+                key: format!("sub-expired-{hash}-{expire}"),
+                level: "error".into(),
+                title: "订阅已过期".into(),
+                message: format!(
+                    "订阅 {} 已于 {} 过期，请及时续费或检查上游订阅。",
+                    label,
+                    format_utc_date(expire as i64)
+                ),
+            });
+            return events;
+        }
+        let left = expire_ms - now;
+        if left <= 7 * DAY_MS {
+            let days = (left + DAY_MS - 1) / DAY_MS;
+            events.push(AlertEvent {
+                key: format!("sub-expiring-{hash}-{expire}"),
+                level: "warn".into(),
+                title: "订阅即将到期".into(),
+                message: format!(
+                    "订阅 {} 将于 {} 天后到期（{}）。",
+                    label,
+                    days,
+                    format_utc_date(expire as i64)
+                ),
+            });
+        }
+    }
+
+    if let Some(total) = info.total.filter(|value| *value > 0) {
+        let upload = info.upload.unwrap_or(0);
+        let download = info.download.unwrap_or(0);
+        let used = upload.saturating_add(download);
+        let percent = ((used as u128) * 100 / (total as u128)) as u64;
+        if percent >= 80 {
+            let bucket = if percent >= 100 { 10 } else { percent / 10 };
+            let period = info
+                .expire
+                .filter(|value| *value > 0)
+                .map(|value| value.to_string())
+                .unwrap_or_else(|| (now / DAY_MS).to_string());
+            let key = format!("sub-traffic-{hash}-{total}-{period}-{bucket}");
+            if percent >= 100 {
+                events.push(AlertEvent {
+                    key,
+                    level: "error".into(),
+                    title: "订阅流量已用尽".into(),
+                    message: format!(
+                        "订阅 {} 已使用 {} / {}（{}%），流量已用尽。",
+                        label,
+                        format_bytes(used),
+                        format_bytes(total),
+                        percent
+                    ),
+                });
+            } else {
+                events.push(AlertEvent {
+                    key,
+                    level: "warn".into(),
+                    title: "订阅流量即将用尽".into(),
+                    message: format!(
+                        "订阅 {} 已使用 {} / {}（{}%），请留意剩余流量。",
+                        label,
+                        format_bytes(used),
+                        format_bytes(total),
+                        percent
+                    ),
+                });
+            }
+        }
+    }
+    events
+}
 
 #[derive(Debug, Clone)]
 pub struct AlertEvent {
@@ -153,5 +310,121 @@ mod tests {
         let body = captured.lock().unwrap().clone();
         assert!(body.contains("backend-down-1"));
         assert!(body.contains("后端熔断"));
+    }
+
+    fn sample_userinfo(
+        upload: Option<u64>,
+        download: Option<u64>,
+        total: Option<u64>,
+        expire: Option<u64>,
+    ) -> SubscriptionUserInfo {
+        SubscriptionUserInfo {
+            upload,
+            download,
+            total,
+            expire,
+            raw: String::new(),
+        }
+    }
+
+    #[test]
+    fn subscription_health_alerts_cover_expiry_and_traffic_thresholds() {
+        let now = 1_800_000_000_000i64;
+        let now_secs = now / 1000;
+        let sub_ids = vec!["tok_secret_alpha".to_string()];
+        let domains = vec!["sub.example.com".to_string()];
+
+        let expiring = subscription_health_alerts(
+            &sub_ids,
+            &domains,
+            Some(&sample_userinfo(
+                Some(1),
+                Some(1),
+                Some(100),
+                Some((now_secs + 3 * 86_400) as u64),
+            )),
+            now,
+        );
+        assert_eq!(expiring.len(), 1);
+        assert_eq!(expiring[0].level, "warn");
+        assert_eq!(expiring[0].title, "订阅即将到期");
+        assert!(expiring[0].message.contains("3 天后到期"), "{}", expiring[0].message);
+        assert!(expiring[0].key.starts_with("sub-expiring-"));
+        assert!(!expiring[0].key.contains("tok_secret_alpha"));
+        assert!(!expiring[0].message.contains("tok_secret_alpha"));
+
+        let expired = subscription_health_alerts(
+            &sub_ids,
+            &domains,
+            Some(&sample_userinfo(
+                Some(90),
+                Some(20),
+                Some(100),
+                Some((now_secs - 60) as u64),
+            )),
+            now,
+        );
+        assert_eq!(expired.len(), 1, "过期订阅不应重复叠加流量告警");
+        assert_eq!(expired[0].level, "error");
+        assert_eq!(expired[0].title, "订阅已过期");
+
+        let high_traffic = subscription_health_alerts(
+            &sub_ids,
+            &domains,
+            Some(&sample_userinfo(
+                Some(0),
+                Some(850_000_000_000),
+                Some(1_000_000_000_000),
+                Some((now_secs + 30 * 86_400) as u64),
+            )),
+            now,
+        );
+        assert_eq!(high_traffic.len(), 1);
+        assert_eq!(high_traffic[0].level, "warn");
+        assert_eq!(high_traffic[0].title, "订阅流量即将用尽");
+        assert!(high_traffic[0].message.contains("85%"), "{}", high_traffic[0].message);
+        assert!(high_traffic[0].message.contains("791.62 GB"));
+        assert!(!high_traffic[0].key.contains("tok_secret_alpha"));
+        let again = subscription_health_alerts(
+            &sub_ids,
+            &domains,
+            Some(&sample_userinfo(
+                Some(0),
+                Some(860_000_000_000),
+                Some(1_000_000_000_000),
+                Some((now_secs + 30 * 86_400) as u64),
+            )),
+            now,
+        );
+        assert_eq!(again[0].key, high_traffic[0].key, "同一档位内去重键保持稳定");
+
+        let used_up = subscription_health_alerts(
+            &sub_ids,
+            &domains,
+            Some(&sample_userinfo(
+                Some(1_000_000_000_000),
+                Some(0),
+                Some(1_000_000_000_000),
+                Some((now_secs + 30 * 86_400) as u64),
+            )),
+            now,
+        );
+        assert_eq!(used_up.len(), 1);
+        assert_eq!(used_up[0].level, "error");
+        assert_eq!(used_up[0].title, "订阅流量已用尽");
+
+        let normal = subscription_health_alerts(
+            &sub_ids,
+            &domains,
+            Some(&sample_userinfo(
+                Some(100),
+                Some(400),
+                Some(1000),
+                Some((now_secs + 30 * 86_400) as u64),
+            )),
+            now,
+        );
+        assert!(normal.is_empty());
+        assert!(subscription_health_alerts(&sub_ids, &domains, None, now).is_empty());
     }
 }

@@ -4031,6 +4031,104 @@ mod tests {
         assert!(message.contains("JP 02"), "{message}");
     }
 
+    #[tokio::test]
+    async fn subscription_health_alert_is_emitted_once_per_state() {
+        let expire = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs()
+            + 3 * 86_400;
+        let userinfo = format!("upload=50; download=800; total=1000; expire={expire}");
+        let upstream_router = Router::new().route(
+            "/sub",
+            axum_get(move || {
+                let userinfo = userinfo.clone();
+                async move {
+                    Response::builder()
+                        .status(StatusCode::OK)
+                        .header("content-type", "text/yaml; charset=utf-8")
+                        .header("subscription-userinfo", userinfo)
+                        .body(Body::from("proxies:\n  - name: HK 01\n    type: vmess\n    server: hk.example.com\n    port: 443\n    uuid: test-uuid\n"))
+                        .unwrap()
+                }
+            }),
+        );
+        let up_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let up_addr = up_listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            axum::serve(up_listener, upstream_router).await.unwrap();
+        });
+
+        let alerts = std::sync::Arc::new(std::sync::Mutex::new(Vec::<serde_json::Value>::new()));
+        let alert_sink = std::sync::Arc::clone(&alerts);
+        let hook_router = Router::new().route(
+            "/hook",
+            axum_post(move |Json(body): Json<serde_json::Value>| {
+                let sink = std::sync::Arc::clone(&alert_sink);
+                async move {
+                    sink.lock().unwrap().push(body);
+                    "ok"
+                }
+            }),
+        );
+        let hook_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let hook_addr = hook_listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            axum::serve(hook_listener, hook_router).await.unwrap();
+        });
+
+        let mut cfg = ServerConfig::from_env();
+        cfg.host = "127.0.0.1".into();
+        cfg.port = 0;
+        cfg.admin_host = "127.0.0.1".into();
+        cfg.admin_port = 0;
+        cfg.upstream_url = format!("http://{up_addr}");
+        cfg.upstream_token = String::new();
+        cfg.admin_password = Some("test-admin-secret".into());
+        cfg.db_path = ":memory:".into();
+        cfg.dev_frontend_url = None;
+        cfg.alert_webhook_url = Some(format!("http://{hook_addr}/hook"));
+        cfg.alert_webhook_type = "generic".into();
+        cfg.alert_cooldown_sec = 60;
+        cfg.default_settings.rate_limit_enabled = false;
+        cfg.default_settings.snapshot_enabled = false;
+        let state = AppState::new(cfg).unwrap();
+        let (public_base, _admin_base) = spawn_dual(state).await;
+        let client = Client::new();
+        let sub_url = format!(
+            "{public_base}/sub?target=clash&url=https%3A%2F%2Fsub.example.com%2Fsubscribe%3Ftoken%3Dtok_health_alert"
+        );
+        for ua in ["health-alert/1", "health-alert/2"] {
+            let res = client
+                .get(&sub_url)
+                .header("user-agent", ua)
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(res.status(), StatusCode::OK);
+            let _ = res.text().await.unwrap();
+        }
+        let mut captured = alerts.lock().unwrap().clone();
+        for _ in 0..100 {
+            if captured.len() >= 2 {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+            captured = alerts.lock().unwrap().clone();
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(150)).await;
+        captured = alerts.lock().unwrap().clone();
+        assert_eq!(captured.len(), 2, "同一订阅状态重复请求不应重复告警：{captured:?}");
+        let events: Vec<&str> = captured.iter().filter_map(|item| item["event"].as_str()).collect();
+        assert!(events.iter().any(|key| key.starts_with("sub-expiring-")), "{events:?}");
+        assert!(events.iter().any(|key| key.starts_with("sub-traffic-")), "{events:?}");
+        for item in &captured {
+            assert!(!item["event"].as_str().unwrap().contains("tok_health_alert"));
+            assert!(!item["message"].as_str().unwrap().contains("tok_health_alert"));
+            assert_eq!(item["level"], "warn");
+        }
+    }
+
     // -----------------------------------------------------------------------
     // Converter / routing / adapter / managed lifecycle test helpers
     // -----------------------------------------------------------------------

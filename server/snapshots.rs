@@ -203,7 +203,7 @@ fn capture_blocking(
         nodes,
     };
     let label = if !snapshot.sub_id.trim().is_empty() {
-        snapshot.sub_id.trim().chars().take(24).collect::<String>()
+        crate::alert::mask_subscription_label(snapshot.sub_id.trim())
     } else {
         snapshot.sub_key.chars().take(24).collect::<String>()
     };
