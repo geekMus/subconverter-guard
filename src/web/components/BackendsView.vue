@@ -712,7 +712,7 @@ onMounted(() => {
     </div>
 
     <!-- Routing & cache -->
-    <section class="st-card p-4">
+    <section class="st-card st-zone-card st-zone-card--blue p-4">
       <div class="flex flex-wrap items-center justify-between gap-3">
         <div class="st-card-head-main">
           <span class="st-head-icon st-head-icon--blue"><SlidersHorizontal class="h-3.5 w-3.5" /></span>
@@ -888,7 +888,7 @@ onMounted(() => {
 
     <!-- Backend cards -->
     <div v-if="backends.length > 0" class="st-auto-grid">
-      <div v-for="b in backends" :key="b.id" class="st-card st-backend-card flex flex-col p-4">
+      <div v-for="b in backends" :key="b.id" class="st-card st-backend-card st-zone-card st-zone-card--teal flex flex-col p-4">
         <div class="flex items-start justify-between gap-3">
           <div class="flex min-w-0 items-center gap-2.5">
             <span class="st-head-icon st-head-icon--teal"><Server class="h-3.5 w-3.5" /></span>
@@ -1019,7 +1019,7 @@ onMounted(() => {
         </div>
       </div>
     </div>
-    <div v-else class="st-card"><EmptyState :icon="Server" title="尚未配置后端" /></div>
+    <div v-else class="st-card st-zone-card st-zone-card--amber"><EmptyState :icon="Server" title="尚未配置后端" /></div>
 
     <!-- Add/Edit modal -->
     <UiDialog

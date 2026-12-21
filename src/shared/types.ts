@@ -54,6 +54,18 @@ export interface AttemptRecord {
   error: string | null;
 }
 
+export interface ConvertTestResponse {
+  ok: boolean;
+  status: number;
+  latencyMs: number;
+  backendId: number | null;
+  backendName: string | null;
+  attempts: AttemptRecord[];
+  contentType: string | null;
+  bodyBytes: number;
+  preview: string;
+}
+
 export interface BlacklistEntry {
   id: number;
   type: BlacklistType;

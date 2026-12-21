@@ -1,19 +1,9 @@
 services:
-  subconverter:
-    image: tindy2013/subconverter:latest
-    container_name: subconverter
-    restart: unless-stopped
-    # 不映射到宿主机公网，仅通过 Docker 内网供 subgate 访问
-    expose:
-      - "25500"
-
   subgate:
     # 默认拉取 GitHub Actions 发布到 GHCR 的镜像；本地源码构建可设置 SUBGATE_IMAGE=subgate:local
     image: ${SUBGATE_IMAGE:-ghcr.io/geekmus/subgate:latest}
     container_name: subgate
     restart: unless-stopped
-    depends_on:
-      - subconverter
     # 默认开箱即用：发布公网转换入口，管理后台仅映射到宿主机回环地址。
     # 如仅通过反向代理或 Docker 内网访问，可删除以下 ports 段。
     ports:
@@ -29,8 +19,7 @@ services:
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
       SESSION_TTL_HOURS: ${SESSION_TTL_HOURS:-168}
       VERSION_PROVIDER: ${VERSION_PROVIDER:-}
-      UPSTREAM_URL: http://subconverter:25500
-      UPSTREAM_TOKEN: ${UPSTREAM_TOKEN:-}
+      # 首次启动后端列表为空：请在后台「后端」页添加节点，或在「转换器」页安装托管转换器
       UPSTREAM_TIMEOUT_MS: ${UPSTREAM_TIMEOUT_MS:-25000}
       SUBGATE_SECRET_KEY: ${SUBGATE_SECRET_KEY:-}
       ALERT_WEBHOOK_URL: ${ALERT_WEBHOOK_URL:-}

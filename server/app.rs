@@ -25,7 +25,7 @@ use crate::guard::GuardEngine;
 use crate::ip::{parse_trusted_proxies, resolve_client_ip};
 use crate::models::{RequestLogRecord, RoutingSettings, RuntimeSettings};
 use crate::proxy::{handle_guarded_proxy, is_blocked_public_admin_path, is_guarded_path};
-use crate::upstream::{BackendPool, build_pool_from_records, encrypt_token, probe_backend};
+use crate::upstream::{BackendPool, build_pool_from_records, probe_backend};
 
 #[derive(Default)]
 pub struct Metrics {
@@ -119,23 +119,7 @@ impl AppState {
         .normalized();
         let routing = db.load_routing(&default_routing);
         crate::converters::retire_legacy_process_instances(&config, &db);
-        let mut records = db.list_backends()?;
-        if records.is_empty() {
-            // Bootstrap the pool from legacy single-upstream env vars on first run.
-            let encrypted_token = encrypt_token(&config.upstream_token, config.secret_key.as_deref());
-            db.insert_backend(
-                "默认后端",
-                config.upstream_url.trim_end_matches('/'),
-                &encrypted_token,
-                1,
-                true,
-                false,
-                None,
-                "",
-                "manual",
-            )?;
-            records = db.list_backends()?;
-        }
+        let records = db.list_backends()?;
         let pool = Arc::new(build_pool_from_records(
             records,
             routing,
@@ -885,7 +869,7 @@ fn public_allowed_methods(path: &str) -> Option<&'static str> {
 }
 
 const CSP_PUBLIC: &str = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; frame-ancestors 'none'; form-action 'none'";
-const CSP_ADMIN: &str = "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self' https://cdn.jsdelivr.net https://raw.githubusercontent.com; frame-src https://sub.geekmus.com https://cdn.jsdelivr.net; frame-ancestors 'none'; base-uri 'self'; form-action 'self'";
+const CSP_ADMIN: &str = "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self'; frame-src 'none'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'";
 
 fn apply_security_headers(headers: &mut HeaderMap, admin: bool) {
     headers
@@ -1395,8 +1379,6 @@ mod tests {
         let mut cfg = ServerConfig::from_env();
         cfg.host = "127.0.0.1".into();
         cfg.port = 0;
-        cfg.upstream_url = format!("http://{up_addr}");
-        cfg.upstream_token = "up-secret".into();
         cfg.admin_password = Some("test-admin-secret".into());
         cfg.default_settings.version_provider = "mus".into();
         cfg.db_path = ":memory:".into();
@@ -1404,6 +1386,7 @@ mod tests {
         cfg.default_settings.rate_limit_enabled = false;
 
         let state = AppState::new(cfg).unwrap();
+        seed_test_backend(&state, "测试后端", &format!("http://{up_addr}"), "up-secret");
         let (public_base, admin_base) = spawn_dual(state).await;
         let client = Client::new();
         let no_redirect = Client::builder()
@@ -1944,7 +1927,7 @@ mod tests {
         assert!(storage["maxRows"].as_i64().unwrap() >= 1_000);
         assert!(storage["cleanupIntervalSec"].as_u64().unwrap() >= 10);
 
-        // 9. Backend action injects UPSTREAM_TOKEN server-side
+        // 9. Backend action injects the backend token server-side
         let action_res = client
             .post(format!("{admin_base}/api/admin/backend/action"))
             .header(header::COOKIE, &cookie_pair)
@@ -2180,8 +2163,6 @@ mod tests {
         cfg.host = "127.0.0.1".into();
         cfg.port = 0;
         cfg.db_path = ":memory:".into();
-        cfg.upstream_url = "http://127.0.0.1:9".into();
-        cfg.upstream_token = String::new();
         cfg.admin_password = Some("test-admin-secret".into());
         cfg.secret_key = Some("test-master-key".into());
         cfg.alert_webhook_url = None;
@@ -2198,7 +2179,7 @@ mod tests {
         // Authenticate admin API calls with the configured admin password.
         let auth = |req: reqwest::RequestBuilder| req.bearer_auth("test-admin-secret");
 
-        // Seeded legacy backend exists initially; add failing + healthy backends.
+        // A fresh instance has no default backend; add failing + healthy backends.
         let list: serde_json::Value = auth(client.get(format!("{base}/api/admin/backends")))
             .send()
             .await
@@ -2206,7 +2187,7 @@ mod tests {
             .json()
             .await
             .unwrap();
-        let seeded_id = list["items"][0]["id"].as_i64().unwrap();
+        assert_eq!(list["items"].as_array().unwrap().len(), 0);
 
         let create_failing = auth(client.post(format!("{base}/api/admin/backends")))
             .json(&json!({
@@ -2240,13 +2221,6 @@ mod tests {
         assert_eq!(create_healthy.status(), StatusCode::CREATED);
         let healthy_json: serde_json::Value = create_healthy.json().await.unwrap();
         let healthy_id = healthy_json["backend"]["id"].as_i64().unwrap();
-
-        // Remove the seeded unreachable backend (3 -> 2 backends).
-        let del = auth(client.delete(format!("{base}/api/admin/backends/{seeded_id}")))
-            .send()
-            .await
-            .unwrap();
-        assert_eq!(del.status(), StatusCode::OK);
 
         // 1) Failover: failing backend returns 500, healthy backend serves the request.
         let sub_url = format!(
@@ -2541,8 +2515,6 @@ mod tests {
         cfg.admin_host = "127.0.0.1".into();
         cfg.admin_port = 0;
         cfg.db_path = ":memory:".into();
-        cfg.upstream_url = "http://127.0.0.1:9".into();
-        cfg.upstream_token = String::new();
         cfg.admin_password = Some("test-admin-secret".into());
         cfg.dev_frontend_url = None;
         cfg.default_settings = RuntimeSettings {
@@ -2666,8 +2638,8 @@ mod tests {
             .to_str()
             .unwrap()
             .to_string();
-        assert!(admin_csp.contains("frame-src https://sub.geekmus.com https://cdn.jsdelivr.net"));
-        assert!(admin_csp.contains("connect-src 'self' https://cdn.jsdelivr.net https://raw.githubusercontent.com"));
+        assert!(admin_csp.contains("frame-src 'none'"));
+        assert!(admin_csp.contains("connect-src 'self'"));
         assert!(ui.text().await.unwrap().contains("<title>Subgate · 订阅转换防护后台</title>"));
 
         let me: serde_json::Value = client
@@ -2889,8 +2861,6 @@ mod tests {
         cfg.admin_port = 0;
         cfg.admin_password = Some("right-secret".into());
         cfg.db_path = ":memory:".into();
-        cfg.upstream_url = "http://127.0.0.1:9".into();
-        cfg.upstream_token = String::new();
         cfg.dev_frontend_url = None;
         cfg.default_settings = RuntimeSettings {
             rate_limit_enabled: false,
@@ -2938,8 +2908,6 @@ mod tests {
         cfg.admin_port = 0;
         cfg.admin_password = None;
         cfg.db_path = ":memory:".into();
-        cfg.upstream_url = "http://127.0.0.1:9".into();
-        cfg.upstream_token = String::new();
         cfg.dev_frontend_url = None;
         cfg.default_settings = RuntimeSettings {
             rate_limit_enabled: false,
@@ -3074,8 +3042,6 @@ mod tests {
         cfg.admin_port = 0;
         cfg.db_path = db_path_str.clone();
         cfg.admin_password = None;
-        cfg.upstream_url = "http://127.0.0.1:9".into();
-        cfg.upstream_token = String::new();
         cfg.default_settings = RuntimeSettings {
             rate_limit_enabled: false,
             ..RuntimeSettings::default()
@@ -3093,8 +3059,6 @@ mod tests {
         cfg2.admin_port = 0;
         cfg2.db_path = db_path_str;
         cfg2.admin_password = Some("env-password-123".into());
-        cfg2.upstream_url = "http://127.0.0.1:9".into();
-        cfg2.upstream_token = String::new();
         cfg2.default_settings = RuntimeSettings {
             rate_limit_enabled: false,
             ..RuntimeSettings::default()
@@ -3121,8 +3085,6 @@ mod tests {
             cfg.admin_password = Some("remember-secret".into());
             cfg.session_ttl_hours = 1;
             cfg.db_path = path;
-            cfg.upstream_url = "http://127.0.0.1:9".into();
-            cfg.upstream_token = String::new();
             cfg.dev_frontend_url = None;
             cfg.default_settings = RuntimeSettings {
                 rate_limit_enabled: false,
@@ -3580,8 +3542,6 @@ mod tests {
         cfg.port = 0;
         cfg.admin_host = "127.0.0.1".into();
         cfg.admin_port = 0;
-        cfg.upstream_url = format!("http://{up_addr}");
-        cfg.upstream_token = "up-secret".into();
         cfg.admin_password = Some("test-admin-secret".into());
         cfg.secret_key = Some("snapshot-test-secret".into());
         cfg.db_path = ":memory:".into();
@@ -3589,6 +3549,7 @@ mod tests {
         cfg.default_settings.rate_limit_enabled = false;
 
         let state = AppState::new(cfg).unwrap();
+        seed_test_backend(&state, "测试后端", &format!("http://{up_addr}"), "up-secret");
         let (public_base, admin_base) = spawn_dual(state).await;
         let client = Client::new();
         let target_url = format!(
@@ -4021,8 +3982,6 @@ mod tests {
         cfg.port = 0;
         cfg.admin_host = "127.0.0.1".into();
         cfg.admin_port = 0;
-        cfg.upstream_url = format!("http://{up_addr}");
-        cfg.upstream_token = String::new();
         cfg.admin_password = Some("test-admin-secret".into());
         cfg.db_path = ":memory:".into();
         cfg.dev_frontend_url = None;
@@ -4032,6 +3991,7 @@ mod tests {
         cfg.default_settings.rate_limit_enabled = false;
         cfg.default_settings.snapshot_enabled = true;
         let state = AppState::new(cfg).unwrap();
+        seed_test_backend(&state, "测试后端", &format!("http://{up_addr}"), "");
         let (public_base, admin_base) = spawn_dual(state).await;
         let client = Client::new();
         let sub_url = format!(
@@ -4145,8 +4105,6 @@ mod tests {
         cfg.port = 0;
         cfg.admin_host = "127.0.0.1".into();
         cfg.admin_port = 0;
-        cfg.upstream_url = format!("http://{up_addr}");
-        cfg.upstream_token = String::new();
         cfg.admin_password = Some("test-admin-secret".into());
         cfg.db_path = ":memory:".into();
         cfg.dev_frontend_url = None;
@@ -4156,6 +4114,7 @@ mod tests {
         cfg.default_settings.rate_limit_enabled = false;
         cfg.default_settings.snapshot_enabled = false;
         let state = AppState::new(cfg).unwrap();
+        seed_test_backend(&state, "测试后端", &format!("http://{up_addr}"), "");
         let (public_base, _admin_base) = spawn_dual(state).await;
         let client = Client::new();
         let sub_url = format!(
@@ -4224,8 +4183,6 @@ mod tests {
             cfg.port = 0;
             cfg.admin_host = "127.0.0.1".into();
             cfg.admin_port = 0;
-            cfg.upstream_url = "http://127.0.0.9".into();
-            cfg.upstream_token = String::new();
             cfg.admin_password = Some("test-admin-secret".into());
             cfg.db_path = db_path.into();
             cfg.dev_frontend_url = None;
@@ -4544,8 +4501,6 @@ mod tests {
         let mut cfg = ServerConfig::from_env();
         cfg.host = "127.0.0.1".into();
         cfg.port = 0;
-        cfg.upstream_url = "http://127.0.0.9".into();
-        cfg.upstream_token = String::new();
         cfg.admin_password = Some("test-admin-secret".into());
         cfg.db_path = ":memory:".into();
         cfg.dev_frontend_url = None;
@@ -4557,15 +4512,15 @@ mod tests {
 
         let backends: serde_json::Value = auth(client.get(format!("{admin_base}/api/admin/backends")))
             .send().await.unwrap().json().await.unwrap();
-        let seeded_id = backends["items"][0]["id"].as_i64().unwrap();
-        let disabled = auth(client.patch(format!("{admin_base}/api/admin/backends/{seeded_id}")))
-            .json(&json!({ "enabled": false }))
-            .send().await.unwrap();
-        assert!(disabled.status().is_success());
+        assert_eq!(
+            backends["items"].as_array().unwrap().len(),
+            0,
+            "fresh instance must not seed a default backend"
+        );
 
         // Capability probing and route simulation endpoints are removed.
         let probe_req = client.post(format!(
-            "{admin_base}/api/admin/backends/{seeded_id}/capabilities/probe"
+            "{admin_base}/api/admin/backends/1/capabilities/probe"
         ));
         let probe_removed = auth(probe_req).send().await.unwrap();
         assert_eq!(probe_removed.status(), StatusCode::NOT_FOUND);
@@ -5011,8 +4966,6 @@ mod tests {
         let mut cfg = ServerConfig::from_env();
         cfg.host = "127.0.0.1".into();
         cfg.port = 0;
-        cfg.upstream_url = "http://127.0.0.9".into();
-        cfg.upstream_token = String::new();
         cfg.admin_password = Some("test-admin-secret".into());
         cfg.db_path = ":memory:".into();
         cfg.dev_frontend_url = None;
@@ -5033,28 +4986,14 @@ mod tests {
         (state, public_base, admin_base, Client::new())
     }
 
-    async fn disable_seeded_backend(
-        client: &reqwest::Client,
-        admin_base: &str,
-    ) {
-        let backends: serde_json::Value = client
-            .get(format!("{admin_base}/api/admin/backends"))
-            .bearer_auth("test-admin-secret")
-            .send()
-            .await
-            .unwrap()
-            .json()
-            .await
+    fn seed_test_backend(state: &AppState, name: &str, url: &str, token: &str) -> i64 {
+        let encrypted = crate::upstream::encrypt_token(token, state.config.secret_key.as_deref());
+        let record = state
+            .db
+            .insert_backend(name, url, &encrypted, 1, true, false, None, "", "manual")
             .unwrap();
-        let seeded_id = backends["items"][0]["id"].as_i64().unwrap();
-        let res = client
-            .patch(format!("{admin_base}/api/admin/backends/{seeded_id}"))
-            .bearer_auth("test-admin-secret")
-            .json(&json!({ "enabled": false }))
-            .send()
-            .await
-            .unwrap();
-        assert!(res.status().is_success());
+        crate::admin::reload_pool_from_db(state).unwrap();
+        record.id
     }
 
     #[tokio::test]
@@ -5078,7 +5017,6 @@ mod tests {
 
         let (state, public_base, admin_base, client) = test_admin_state().await;
         let auth = |req: reqwest::RequestBuilder| req.bearer_auth("test-admin-secret");
-        disable_seeded_backend(&client, &admin_base).await;
 
         // Converter settings save + connectivity test.
         let saved = auth(client.put(format!("{admin_base}/api/admin/converters/settings")))
@@ -5452,7 +5390,6 @@ mod tests {
         let docker_base = format!("http://{docker_addr}");
         let (state, public_base, admin_base, client) = test_admin_state().await;
         let auth = |req: reqwest::RequestBuilder| req.bearer_auth("test-admin-secret");
-        disable_seeded_backend(&client, &admin_base).await;
         let saved = auth(client.put(format!("{admin_base}/api/admin/converters/settings")))
             .json(&json!({ "dockerApiUrl": docker_base, "dockerNetwork": "bridge" }))
             .send().await.unwrap();
@@ -5561,7 +5498,6 @@ mod tests {
     async fn process_converter_mode_is_removed_and_legacy_instances_can_be_uninstalled() {
         let (state, _public_base, admin_base, client) = test_admin_state().await;
         let auth = |req: reqwest::RequestBuilder| req.bearer_auth("test-admin-secret");
-        disable_seeded_backend(&client, &admin_base).await;
 
         let rejected = auth(client.post(format!("{admin_base}/api/admin/converters")))
             .json(&json!({
