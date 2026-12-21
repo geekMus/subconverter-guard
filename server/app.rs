@@ -14,7 +14,7 @@ use reqwest::Client;
 use tokio::sync::broadcast;
 
 use crate::admin;
-use crate::alert::AlertManager;
+use crate::alert::{AlertManager, AlertSettings};
 use crate::assets::serve_admin_asset;
 use crate::auth::{AdminCredential, SessionStore, generate_admin_password, hash_secret};
 use crate::cache::ResponseCache;
@@ -68,7 +68,7 @@ pub struct AppState {
     pub log_tx: broadcast::Sender<RequestLogRecord>,
     pub pool: Arc<BackendPool>,
     pub cache: Arc<ResponseCache>,
-    pub alerts: Option<Arc<AlertManager>>,
+    pub alerts: Arc<AlertManager>,
     pub metrics: Arc<Metrics>,
     pub sessions: Arc<SessionStore>,
     pub converters: Arc<crate::converters::ConverterService>,
@@ -102,7 +102,13 @@ impl AppState {
             .expect("failed to build reqwest client");
         let (log_tx, _) = broadcast::channel(512);
         let geo = Arc::new(IpGeoResolver::new(db.clone(), http.clone()));
-        let alerts = AlertManager::from_config(&config, http.clone());
+        let saved_alert = db
+            .get_app_setting(crate::alert::ALERT_SETTINGS_KEY)
+            .and_then(|raw| serde_json::from_str::<AlertSettings>(&raw).ok());
+        let initial_alert = saved_alert
+            .or_else(|| AlertSettings::from_config(&config))
+            .unwrap_or_else(|| AlertSettings::disabled_default(&config));
+        let alerts = AlertManager::new(http.clone(), initial_alert);
         let total_timeout = config.upstream_timeout_ms.clamp(1_000, 300_000);
         let default_routing = RoutingSettings {
             total_timeout_ms: total_timeout,
@@ -132,7 +138,7 @@ impl AppState {
             records,
             routing,
             config.secret_key.as_deref(),
-            alerts.clone(),
+            Some(alerts.clone()),
         ));
 
         Ok(Self {
@@ -1269,6 +1275,10 @@ pub fn build_admin_router(state: AppState) -> Router {
         .route(
             "/api/admin/config/import",
             post(admin::import_config_handler),
+        )
+        .route(
+            "/api/admin/alerts/settings",
+            get(admin::get_alert_settings_handler).put(admin::save_alert_settings_handler),
         )
         .route("/api/admin/alerts/test", post(admin::test_alert_handler))
         .route_layer(axum::middleware::from_fn_with_state(
@@ -4128,6 +4138,149 @@ mod tests {
             assert!(!item["event"].as_str().unwrap().contains("tok_health_alert"));
             assert!(!item["message"].as_str().unwrap().contains("tok_health_alert"));
             assert_eq!(item["level"], "warn");
+        }
+    }
+
+    #[tokio::test]
+    async fn alert_settings_api_persists_and_test_alert_uses_saved_config() {
+        let captured = std::sync::Arc::new(std::sync::Mutex::new(Vec::<serde_json::Value>::new()));
+        let sink = std::sync::Arc::clone(&captured);
+        let hook_router = Router::new().route(
+            "/hook",
+            axum_post(move |Json(body): Json<serde_json::Value>| {
+                let sink = std::sync::Arc::clone(&sink);
+                async move {
+                    sink.lock().unwrap().push(body);
+                    "ok"
+                }
+            }),
+        );
+        let hook_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let hook_addr = hook_listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            axum::serve(hook_listener, hook_router).await.unwrap();
+        });
+        let hook_url = format!("http://{hook_addr}/hook");
+
+        let db_path = std::env::temp_dir().join(format!(
+            "subgate-alert-settings-{}.db",
+            crate::db::now_ms()
+        ));
+        let db_path_str = db_path.to_string_lossy().to_string();
+        let build_cfg = |db_path: &str| {
+            let mut cfg = ServerConfig::from_env();
+            cfg.host = "127.0.0.1".into();
+            cfg.port = 0;
+            cfg.admin_host = "127.0.0.1".into();
+            cfg.admin_port = 0;
+            cfg.upstream_url = "http://127.0.0.9".into();
+            cfg.upstream_token = String::new();
+            cfg.admin_password = Some("test-admin-secret".into());
+            cfg.db_path = db_path.into();
+            cfg.dev_frontend_url = None;
+            cfg.alert_webhook_url = None;
+            cfg.alert_telegram_chat_id = None;
+            cfg.alert_webhook_type = "generic".into();
+            cfg.alert_cooldown_sec = 300;
+            cfg.default_settings.rate_limit_enabled = false;
+            cfg.default_settings.snapshot_enabled = false;
+            cfg
+        };
+        let state = AppState::new(build_cfg(&db_path_str)).unwrap();
+        let (_public_base, admin_base) = spawn_dual(state.clone()).await;
+        let client = Client::new();
+        let auth = |req: reqwest::RequestBuilder| req.bearer_auth("test-admin-secret");
+
+        let unauth = client
+            .get(format!("{admin_base}/api/admin/alerts/settings"))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(unauth.status(), StatusCode::UNAUTHORIZED);
+
+        let initial: serde_json::Value = auth(client.get(format!(
+            "{admin_base}/api/admin/alerts/settings"
+        )))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+        assert_eq!(initial["configured"], false, "{initial}");
+        assert_eq!(initial["webhookType"], "generic");
+        assert_eq!(initial["cooldownSec"], 300);
+
+        let unconfigured_test = auth(client.post(format!("{admin_base}/api/admin/alerts/test")))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(unconfigured_test.status(), StatusCode::BAD_REQUEST);
+
+        for (body, expected) in [
+            (json!({"webhookUrl": "not-a-url"}), "Webhook"),
+            (json!({"webhookUrl": hook_url, "webhookType": "sms"}), "告警类型"),
+            (json!({"webhookUrl": hook_url, "webhookType": "telegram", "telegramChatId": ""}), "Chat ID"),
+        ] {
+            let bad = auth(client.put(format!("{admin_base}/api/admin/alerts/settings")))
+                .json(&body)
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(bad.status(), StatusCode::BAD_REQUEST, "{body}");
+            let text = bad.text().await.unwrap();
+            assert!(text.contains(expected), "{text}");
+        }
+
+        let saved: serde_json::Value = auth(client.put(format!("{admin_base}/api/admin/alerts/settings")))
+            .json(&json!({
+                "webhookUrl": hook_url,
+                "webhookType": "generic",
+                "telegramChatId": "",
+                "cooldownSec": 45
+            }))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(saved["configured"], true, "{saved}");
+        assert_eq!(saved["webhookUrl"], hook_url);
+        assert_eq!(saved["webhookType"], "generic");
+        assert_eq!(saved["cooldownSec"], 45);
+
+        let test_res: serde_json::Value = auth(client.post(format!("{admin_base}/api/admin/alerts/test")))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(test_res["ok"], true, "{test_res}");
+        let mut received = captured.lock().unwrap().clone();
+        for _ in 0..40 {
+            if !received.is_empty() {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+            received = captured.lock().unwrap().clone();
+        }
+        assert_eq!(received.len(), 1, "测试告警应发送到已保存的 Webhook");
+        assert_eq!(received[0]["event"], "manual-test");
+
+        // 重启后从数据库恢复已保存的告警配置，环境变量保持为空也不影响。
+        let restarted = AppState::new(build_cfg(&db_path_str)).unwrap();
+        assert!(restarted.alerts.is_configured());
+        let restored = restarted.alerts.current_settings();
+        assert_eq!(restored.webhook_url, hook_url);
+        assert_eq!(restored.cooldown_sec, 45);
+
+        let _ = std::fs::remove_file(&db_path);
+        for suffix in ["-wal", "-shm"] {
+            let mut raw = db_path.as_os_str().to_os_string();
+            raw.push(suffix);
+            let _ = std::fs::remove_file(std::path::PathBuf::from(raw));
         }
     }
 

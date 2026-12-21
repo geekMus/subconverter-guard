@@ -321,6 +321,21 @@ export interface CacheStats {
   evictions: number;
 }
 
+export interface AlertSettingsView {
+  configured: boolean;
+  webhookUrl: string;
+  webhookType: string;
+  telegramChatId: string;
+  cooldownSec: number;
+}
+
+export interface AlertSettingsInput {
+  webhookUrl: string;
+  webhookType: string;
+  telegramChatId: string;
+  cooldownSec: number;
+}
+
 export interface AuditLogRecord {
   id: number;
   ts: number;

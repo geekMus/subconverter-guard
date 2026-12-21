@@ -16,7 +16,7 @@ use serde_json::json;
 use tokio_stream::wrappers::{BroadcastStream, ReceiverStream};
 use tokio_stream::StreamExt;
 
-use crate::alert::AlertEvent;
+use crate::alert::{ALERT_SETTINGS_KEY, AlertEvent, AlertSettings};
 use crate::app::AppState;
 use crate::auth::{
     REMEMBER_TTL_MS, REMEMBER_TTL_SECS, SESSION_COOKIE, base32_encode, generate_totp_secret_hex,
@@ -2492,23 +2492,142 @@ pub async fn import_config_handler(
     Json(json!({ "ok": true, "importedBackends": imported_backends })).into_response()
 }
 
+fn alert_settings_view(state: &AppState) -> serde_json::Value {
+    let settings = state.alerts.current_settings();
+    json!({
+        "configured": settings.is_enabled(),
+        "webhookUrl": settings.webhook_url,
+        "webhookType": settings.webhook_type,
+        "telegramChatId": settings.telegram_chat_id.unwrap_or_default(),
+        "cooldownSec": settings.cooldown_sec,
+    })
+}
+
+pub async fn get_alert_settings_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Response {
+    if let Some(r) = require_auth(&headers, &state) {
+        return r;
+    }
+    Json(alert_settings_view(&state)).into_response()
+}
+
+#[derive(Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct AlertSettingsBody {
+    pub webhook_url: Option<String>,
+    pub webhook_type: Option<String>,
+    pub telegram_chat_id: Option<String>,
+    pub cooldown_sec: Option<u64>,
+}
+
+pub async fn save_alert_settings_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(body): Json<AlertSettingsBody>,
+) -> Response {
+    if let Some(r) = require_auth(&headers, &state) {
+        return r;
+    }
+    let current = state.alerts.current_settings();
+    let webhook_url = body
+        .webhook_url
+        .unwrap_or(current.webhook_url)
+        .trim()
+        .to_string();
+    if webhook_url.len() > 2048 {
+        return err_response(StatusCode::BAD_REQUEST, "Webhook 地址过长（最多 2048 字符）");
+    }
+    if !webhook_url.is_empty() {
+        let valid = url::Url::parse(&webhook_url)
+            .ok()
+            .is_some_and(|parsed| {
+                matches!(parsed.scheme(), "http" | "https") && parsed.host_str().is_some()
+            });
+        if !valid {
+            return err_response(
+                StatusCode::BAD_REQUEST,
+                "Webhook 地址必须是有效的 http:// 或 https:// 地址",
+            );
+        }
+    }
+    let webhook_type = body
+        .webhook_type
+        .unwrap_or(current.webhook_type)
+        .trim()
+        .to_ascii_lowercase();
+    let webhook_type = if webhook_type.is_empty() {
+        "generic".to_string()
+    } else {
+        webhook_type
+    };
+    if !matches!(webhook_type.as_str(), "generic" | "feishu" | "wecom" | "telegram") {
+        return err_response(
+            StatusCode::BAD_REQUEST,
+            "告警类型仅支持 generic、feishu、wecom 或 telegram",
+        );
+    }
+    let telegram_chat_id = body
+        .telegram_chat_id
+        .unwrap_or_else(|| current.telegram_chat_id.unwrap_or_default())
+        .trim()
+        .to_string();
+    if webhook_type == "telegram" && !webhook_url.is_empty() && telegram_chat_id.is_empty() {
+        return err_response(StatusCode::BAD_REQUEST, "Telegram 告警需要填写 Chat ID");
+    }
+    let cooldown_sec = body
+        .cooldown_sec
+        .unwrap_or(current.cooldown_sec)
+        .clamp(10, 86_400);
+    let settings = AlertSettings {
+        webhook_url,
+        webhook_type,
+        telegram_chat_id: (!telegram_chat_id.is_empty()).then_some(telegram_chat_id),
+        cooldown_sec,
+    }
+    .normalized();
+    let raw = serde_json::to_string(&settings).unwrap_or_else(|_| "{}".into());
+    if let Err(error) = state.db.set_app_setting(ALERT_SETTINGS_KEY, &raw) {
+        return err_response(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            &format!("保存告警配置失败：{error}"),
+        );
+    }
+    state.alerts.update_settings(settings);
+    audit(
+        &state,
+        Some(&headers),
+        "",
+        "alert.settings.save",
+        "webhook",
+        &format!(
+            "enabled={} type={} cooldownSec={}",
+            state.alerts.is_configured(),
+            state.alerts.current_settings().webhook_type,
+            state.alerts.current_settings().cooldown_sec
+        ),
+    );
+    Json(alert_settings_view(&state)).into_response()
+}
+
 pub async fn test_alert_handler(State(state): State<AppState>, headers: HeaderMap) -> Response {
     if let Some(r) = require_auth(&headers, &state) {
         return r;
     }
-    let Some(alerts) = state.alerts.clone() else {
+    if !state.alerts.is_configured() {
         return err_response(
             StatusCode::BAD_REQUEST,
-            "未配置 ALERT_WEBHOOK_URL，无法发送测试告警",
+            "未配置告警 Webhook，请先在「系统 → 告警通知」中配置并保存",
         );
-    };
+    }
     let event = AlertEvent {
         key: "manual-test".into(),
         level: "info".into(),
         title: "subgate 测试告警".into(),
         message: "这是一条来自后台的测试告警，说明 Webhook 配置可用。".into(),
     };
-    let result = alerts.send_now(&event).await;
+    let result = state.alerts.send_now(&event).await;
     audit(
         &state,
         Some(&headers),

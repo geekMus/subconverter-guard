@@ -1,8 +1,9 @@
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, RwLock};
 use std::time::Duration;
 
 use reqwest::Client;
+use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 use crate::auth::sha256_hex;
@@ -173,40 +174,117 @@ pub struct AlertEvent {
     pub message: String,
 }
 
+pub const ALERT_SETTINGS_KEY: &str = "alert_settings";
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AlertSettings {
+    pub webhook_url: String,
+    pub webhook_type: String,
+    pub telegram_chat_id: Option<String>,
+    pub cooldown_sec: u64,
+}
+
+impl AlertSettings {
+    pub fn from_config(config: &ServerConfig) -> Option<Self> {
+        let webhook_url = config.alert_webhook_url.clone()?;
+        Some(
+            Self {
+                webhook_url,
+                webhook_type: config.alert_webhook_type.clone(),
+                telegram_chat_id: config.alert_telegram_chat_id.clone(),
+                cooldown_sec: config.alert_cooldown_sec,
+            }
+            .normalized(),
+        )
+    }
+
+    pub fn disabled_default(config: &ServerConfig) -> Self {
+        Self {
+            webhook_url: String::new(),
+            webhook_type: "generic".into(),
+            telegram_chat_id: None,
+            cooldown_sec: config.alert_cooldown_sec,
+        }
+        .normalized()
+    }
+
+    pub fn normalized(mut self) -> Self {
+        self.webhook_url = self.webhook_url.trim().to_string();
+        self.webhook_type = self.webhook_type.trim().to_ascii_lowercase();
+        if self.webhook_type.is_empty() {
+            self.webhook_type = "generic".into();
+        }
+        self.telegram_chat_id = self.telegram_chat_id.and_then(|value| {
+            let trimmed = value.trim().to_string();
+            (!trimmed.is_empty()).then_some(trimmed.to_string())
+        });
+        self.cooldown_sec = self.cooldown_sec.clamp(10, 86_400);
+        self
+    }
+
+    pub fn is_enabled(&self) -> bool {
+        !self.webhook_url.is_empty()
+    }
+}
+
 pub struct AlertManager {
-    webhook_url: String,
-    kind: String,
-    telegram_chat_id: Option<String>,
-    cooldown_sec: u64,
+    settings: RwLock<AlertSettings>,
     http: Client,
     last_sent: Mutex<HashMap<String, i64>>,
 }
 
 impl AlertManager {
-    pub fn from_config(config: &ServerConfig, http: Client) -> Option<Arc<Self>> {
-        let webhook_url = config.alert_webhook_url.clone()?;
-        Some(Arc::new(Self {
-            webhook_url,
-            kind: config.alert_webhook_type.clone(),
-            telegram_chat_id: config.alert_telegram_chat_id.clone(),
-            cooldown_sec: config.alert_cooldown_sec,
+    pub fn new(http: Client, settings: AlertSettings) -> Arc<Self> {
+        Arc::new(Self {
+            settings: RwLock::new(settings.normalized()),
             http,
             last_sent: Mutex::new(HashMap::new()),
-        }))
+        })
+    }
+
+    pub fn current_settings(&self) -> AlertSettings {
+        self.settings
+            .read()
+            .map(|guard| guard.clone())
+            .unwrap_or_else(|_| AlertSettings {
+                webhook_url: String::new(),
+                webhook_type: "generic".into(),
+                telegram_chat_id: None,
+                cooldown_sec: 300,
+            })
+    }
+
+    pub fn update_settings(&self, settings: AlertSettings) {
+        let normalized = settings.normalized();
+        if let Ok(mut guard) = self.settings.write() {
+            *guard = normalized;
+        }
+        if let Ok(mut guard) = self.last_sent.lock() {
+            guard.clear();
+        }
+    }
+
+    pub fn is_configured(&self) -> bool {
+        self.current_settings().is_enabled()
     }
 
     /// Fire-and-forget notification with per-key cooldown to avoid alert storms.
     pub fn emit(self: &Arc<Self>, event: AlertEvent) {
+        let settings = self.current_settings();
+        if !settings.is_enabled() {
+            return;
+        }
         let now = now_ms();
         {
             let mut guard = match self.last_sent.lock() {
                 Ok(g) => g,
                 Err(_) => return,
             };
-            let cutoff = now - (self.cooldown_sec as i64 * 1000);
+            let cutoff = now - (settings.cooldown_sec as i64 * 1000);
             guard.retain(|_, ts| *ts > cutoff);
             if let Some(prev) = guard.get(&event.key)
-                && now - *prev < self.cooldown_sec as i64 * 1000
+                && now - *prev < settings.cooldown_sec as i64 * 1000
             {
                 return;
             }
@@ -214,14 +292,26 @@ impl AlertManager {
         }
         let manager = Arc::clone(self);
         tokio::spawn(async move {
-            if let Err(err) = manager.send_now(&event).await {
+            if let Err(err) = manager.send_with(&settings, &event).await {
                 eprintln!("[subgate] alert webhook failed: {err}");
             }
         });
     }
 
     pub async fn send_now(&self, event: &AlertEvent) -> Result<(u16, String), String> {
-        let payload = match self.kind.as_str() {
+        let settings = self.current_settings();
+        if !settings.is_enabled() {
+            return Err("未配置告警 Webhook".into());
+        }
+        self.send_with(&settings, event).await
+    }
+
+    async fn send_with(
+        &self,
+        settings: &AlertSettings,
+        event: &AlertEvent,
+    ) -> Result<(u16, String), String> {
+        let payload = match settings.webhook_type.as_str() {
             "feishu" => json!({
                 "msg_type": "text",
                 "content": { "text": format!("[{}] {}\n{}", event.level.to_uppercase(), event.title, event.message) }
@@ -231,7 +321,7 @@ impl AlertManager {
                 "markdown": { "content": format!("**{}**\n> {}", event.title, event.message) }
             }),
             "telegram" => json!({
-                "chat_id": self.telegram_chat_id.clone().unwrap_or_default(),
+                "chat_id": settings.telegram_chat_id.clone().unwrap_or_default(),
                 "text": format!("[{}] {}\n{}", event.level.to_uppercase(), event.title, event.message),
             }),
             _ => json!({
@@ -246,7 +336,7 @@ impl AlertManager {
 
         let res = self
             .http
-            .post(&self.webhook_url)
+            .post(&settings.webhook_url)
             .timeout(Duration::from_secs(6))
             .json(&payload)
             .send()
@@ -289,14 +379,15 @@ mod tests {
         tokio::spawn(async move {
             axum::serve(listener, app).await.unwrap();
         });
-        let manager = AlertManager {
-            webhook_url: format!("http://{addr}/hook"),
-            kind: "generic".into(),
-            telegram_chat_id: None,
-            cooldown_sec: 60,
-            http: Client::new(),
-            last_sent: Mutex::new(HashMap::new()),
-        };
+        let manager = AlertManager::new(
+            Client::new(),
+            AlertSettings {
+                webhook_url: format!("http://{addr}/hook"),
+                webhook_type: "generic".into(),
+                telegram_chat_id: None,
+                cooldown_sec: 60,
+            },
+        );
         let (status, _) = manager
             .send_now(&AlertEvent {
                 key: "backend-down-1".into(),

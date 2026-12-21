@@ -289,11 +289,7 @@ pub fn enqueue_snapshot_capture(
     let secret = state.config.secret_key.clone();
     let alerts = state.alerts.clone();
     let run = move || match capture_blocking(db.as_ref(), secret.as_deref(), job) {
-        Ok(Some(event)) => {
-            if let Some(alerts) = &alerts {
-                alerts.emit(event);
-            }
-        }
+        Ok(Some(event)) => alerts.emit(event),
         Ok(None) => {}
         Err(error) => eprintln!("[subgate] snapshot capture failed: {error}"),
     };

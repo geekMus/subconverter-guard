@@ -1,4 +1,6 @@
 import type {
+  AlertSettingsInput,
+  AlertSettingsView,
   AuthState,
   BackendAction,
   BackendActionAllResult,
@@ -285,6 +287,12 @@ export const api = {
       body: JSON.stringify(config),
     }),
 
+  alertSettings: () => request<AlertSettingsView>("/api/admin/alerts/settings"),
+  saveAlertSettings: (input: AlertSettingsInput) =>
+    request<AlertSettingsView>("/api/admin/alerts/settings", {
+      method: "PUT",
+      body: JSON.stringify(input),
+    }),
   testAlert: () =>
     request<{ ok: boolean; status?: number; body?: string; error?: string }>("/api/admin/alerts/test", {
       method: "POST",

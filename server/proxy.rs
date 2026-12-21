@@ -264,7 +264,6 @@ fn write_log(
     }) {
         if log.response_kind.as_deref() == Some("subscription")
             && (200..300).contains(&log.status_code)
-            && let Some(alerts) = &state.alerts
         {
             for event in crate::alert::subscription_health_alerts(
                 &log.sub_ids,
@@ -272,7 +271,7 @@ fn write_log(
                 log.userinfo.as_ref(),
                 log.ts,
             ) {
-                alerts.emit(event);
+                state.alerts.emit(event);
             }
         }
         if log.response_kind.as_deref() == Some("subscription")

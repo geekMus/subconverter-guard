@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import type { AuditLogRecord } from "@shared/types";
+import type { AlertSettingsInput, AlertSettingsView, AuditLogRecord } from "@shared/types";
 import { Bell, Download, FileJson, RefreshCw, ShieldAlert, ShieldCheck, Upload } from "lucide-vue-next";
-import { computed, onMounted, ref } from "vue";
+import { computed, onMounted, reactive, ref } from "vue";
 import { api } from "../api";
 import { copyToClipboard } from "../clipboard";
 import { formatTime } from "../format";
@@ -10,6 +10,7 @@ import StoragePanel from "./StoragePanel.vue";
 import ConfirmDialog from "./ui/ConfirmDialog.vue";
 import EmptyState from "./ui/EmptyState.vue";
 import UiButton from "./ui/UiButton.vue";
+import UiSelect from "./ui/UiSelect.vue";
 import UiSwitch from "./ui/UiSwitch.vue";
 
 const emit = defineEmits<{
@@ -23,6 +24,21 @@ const confirmPassword = ref("");
 const changingPassword = ref(false);
 
 const alertTesting = ref(false);
+const alertSettings = ref<AlertSettingsView | null>(null);
+const alertSaving = ref(false);
+const alertEditing = ref(false);
+const alertForm = reactive<AlertSettingsInput>({
+  webhookUrl: "",
+  webhookType: "generic",
+  telegramChatId: "",
+  cooldownSec: 300,
+});
+const ALERT_TYPE_OPTIONS = [
+  { value: "generic", label: "generic" },
+  { value: "feishu", label: "飞书" },
+  { value: "wecom", label: "企业微信" },
+  { value: "telegram", label: "Telegram" },
+];
 const includeSecrets = ref(false);
 const exporting = ref(false);
 const importing = ref(false);
@@ -192,6 +208,55 @@ async function changePassword() {
   }
 }
 
+function applyAlertSettings(view: AlertSettingsView) {
+  alertForm.webhookUrl = view.webhookUrl;
+  alertForm.webhookType = view.webhookType || "generic";
+  alertForm.telegramChatId = view.telegramChatId || "";
+  alertForm.cooldownSec = view.cooldownSec || 300;
+}
+
+async function loadAlertSettings() {
+  try {
+    const view = await api.alertSettings();
+    alertSettings.value = view;
+    applyAlertSettings(view);
+  } catch {
+    // Alert settings are non-critical for the rest of the system page.
+  }
+}
+
+function editAlertSettings() {
+  if (alertSettings.value) applyAlertSettings(alertSettings.value);
+  alertEditing.value = true;
+}
+
+function cancelAlertEdit() {
+  if (alertSettings.value) applyAlertSettings(alertSettings.value);
+  alertEditing.value = false;
+}
+
+async function saveAlertSettings() {
+  if (alertSaving.value) return;
+  alertSaving.value = true;
+  try {
+    const res = await api.saveAlertSettings({
+      ...alertForm,
+      webhookUrl: alertForm.webhookUrl.trim(),
+      telegramChatId: alertForm.telegramChatId.trim(),
+      cooldownSec: Number(alertForm.cooldownSec) || 300,
+    });
+    alertSettings.value = res;
+    applyAlertSettings(res);
+    alertEditing.value = false;
+    emit("notify", res.configured ? "告警配置已保存并生效" : "已关闭告警通知", "ok");
+    await loadAudit();
+  } catch (err) {
+    emit("notify", `保存告警配置失败：${err instanceof Error ? err.message : "未知错误"}`, "err");
+  } finally {
+    alertSaving.value = false;
+  }
+}
+
 async function sendTestAlert() {
   if (alertTesting.value) return;
   alertTesting.value = true;
@@ -345,6 +410,7 @@ function forwardNotify(msg: string, tone?: "ok" | "err") {
 onMounted(() => {
   void loadAudit();
   void loadTotp();
+  void loadAlertSettings();
 });
 </script>
 
@@ -357,15 +423,89 @@ onMounted(() => {
             <span class="st-head-icon st-head-icon--amber"><Bell class="h-3.5 w-3.5" /></span>
             <h3>告警通知</h3>
           </div>
+          <span
+            v-if="alertSettings"
+            class="st-pill"
+            :class="alertSettings.configured ? 'st-pill--ok' : 'st-pill--warn'"
+          >
+            {{ alertSettings.configured ? "已启用" : "未配置" }}
+          </span>
         </header>
-        <div class="st-settings-section-body space-y-4">
-          <p class="st-hint !mt-0">通过环境变量 <code class="st-code">ALERT_WEBHOOK_URL</code> 配置 Webhook；类型支持 generic / feishu / wecom / telegram（Telegram 需填写 Chat ID）。</p>
-          <div class="flex justify-end">
-            <UiButton :disabled="alertTesting" @click="sendTestAlert" variant="quiet" size="sm">
-              <Bell class="h-3.5 w-3.5" />
-              {{ alertTesting ? "发送中..." : "发送测试告警" }}
-            </UiButton>
-          </div>
+        <div class="st-settings-section-body space-y-3">
+          <template v-if="!alertEditing">
+            <template v-if="alertSettings?.configured">
+              <p class="mono truncate text-[11px] text-ink-2" :title="alertSettings.webhookUrl">
+                {{ alertSettings.webhookUrl }}
+              </p>
+              <p class="st-hint !mt-0">
+                类型 {{ alertSettings.webhookType }} · 冷却 {{ alertSettings.cooldownSec }} 秒
+                <template v-if="alertSettings.webhookType === 'telegram' && alertSettings.telegramChatId">
+                  · Chat ID 已配置
+                </template>
+              </p>
+            </template>
+            <p v-else class="st-hint !mt-0">
+              尚未配置 Webhook，可直接在此填写并保存立即生效；环境变量
+              <code class="st-code">ALERT_WEBHOOK_URL</code> 仅作为初始默认值。
+            </p>
+            <div class="flex flex-wrap justify-end gap-2">
+              <UiButton @click="editAlertSettings" variant="quiet" size="sm">编辑配置</UiButton>
+              <UiButton
+                :disabled="alertTesting || !alertSettings?.configured"
+                @click="sendTestAlert"
+                variant="quiet"
+                size="sm"
+              >
+                <Bell class="h-3.5 w-3.5" />
+                {{ alertTesting ? "发送中..." : "发送测试告警" }}
+              </UiButton>
+            </div>
+          </template>
+          <form v-else class="space-y-3" @submit.prevent="saveAlertSettings">
+            <div>
+              <label class="st-label">Webhook 地址</label>
+              <input
+                v-model="alertForm.webhookUrl"
+                type="text"
+                placeholder="https://example.com/webhook（留空关闭告警）"
+                class="field mono"
+              />
+              <p class="st-hint">支持 generic / feishu / wecom / telegram，保存后立即生效并持久化。</p>
+            </div>
+            <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div>
+                <label class="st-label">告警类型</label>
+                <UiSelect v-model="alertForm.webhookType" :options="ALERT_TYPE_OPTIONS" aria-label="告警类型" />
+              </div>
+              <div>
+                <label class="st-label">相同告警冷却（秒）</label>
+                <input
+                  v-model.number="alertForm.cooldownSec"
+                  type="number"
+                  min="10"
+                  max="86400"
+                  class="field mono"
+                />
+              </div>
+            </div>
+            <div v-if="alertForm.webhookType === 'telegram'">
+              <label class="st-label">Telegram Chat ID</label>
+              <input
+                v-model="alertForm.telegramChatId"
+                type="text"
+                placeholder="例如 123456789"
+                class="field mono"
+              />
+            </div>
+            <div class="flex flex-wrap justify-end gap-2">
+              <UiButton type="button" :disabled="alertSaving" variant="quiet" size="sm" @click="cancelAlertEdit">
+                取消
+              </UiButton>
+              <UiButton type="submit" :loading="alertSaving" variant="primary" size="sm">
+                {{ alertSaving ? "保存中..." : "保存并生效" }}
+              </UiButton>
+            </div>
+          </form>
         </div>
       </section>
 
@@ -574,7 +714,7 @@ onMounted(() => {
             </div>
           </div>
         </header>
-        <div class="max-h-[300px] overflow-auto border-t border-line">
+        <div class="max-h-[180px] overflow-auto border-t border-line">
           <table class="st-table w-full">
             <thead>
               <tr>
