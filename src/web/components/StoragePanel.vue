@@ -5,6 +5,8 @@ import { computed, onMounted, ref } from "vue";
 import { api } from "../api";
 import { formatBytes, formatInterval, formatTime } from "../format";
 import ConfirmDialog from "./ui/ConfirmDialog.vue";
+import DataTable from "./ui/DataTable.vue";
+import type { DataTableColumn } from "./ui/dataTable";
 import UiButton from "./ui/UiButton.vue";
 
 const emit = defineEmits<{
@@ -79,6 +81,35 @@ const tableRows = computed(() =>
 );
 
 const detailRows = computed(() => tableRows.value.filter((table) => table.meta.target));
+
+interface StorageTableRow {
+  key: string;
+  meta: TableMeta;
+  rows: number;
+  bytes: number | null;
+}
+
+const storageColumns: DataTableColumn<StorageTableRow>[] = [
+  { key: "item", label: "数据项", tdClass: "py-2" },
+  { key: "rows", label: "条数", align: "right", tdClass: "mono" },
+  { key: "bytes", label: "占用", align: "right", tdClass: "mono" },
+  { key: "actions", label: "操作", align: "right", tdClass: "whitespace-nowrap" },
+];
+
+const storageRows = computed<StorageTableRow[]>(() => [
+  ...detailRows.value.map((table) => ({
+    key: table.key,
+    meta: table.meta,
+    rows: table.rows,
+    bytes: table.bytes as number | null,
+  })),
+  {
+    key: "response_cache",
+    meta: { label: "内存响应缓存", hint: "仅保存在进程内存中，重启后清空" },
+    rows: overview.value?.cacheEntries ?? 0,
+    bytes: null,
+  },
+]);
 
 const hasClearableData = computed(() => {
   const data = overview.value;
@@ -291,60 +322,46 @@ onMounted(() => {
           <span v-if="overview.inMemory" class="font-medium text-warn">当前为内存数据库</span>
         </div>
 
-        <div class="max-h-[300px] overflow-auto rounded-field border border-line">
-          <table class="st-table w-full">
-            <thead>
-              <tr>
-                <th>数据项</th>
-                <th class="text-right">条数</th>
-                <th class="text-right">占用</th>
-                <th class="text-right">操作</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr v-for="table in detailRows" :key="table.key">
-                <td class="py-2">
-                  <div class="flex flex-wrap items-baseline gap-x-2 text-[12px] text-ink">
-                    <span>{{ table.meta.label }}</span>
-                    <span class="text-[10.5px] text-ink-3">{{ table.meta.hint }}</span>
-                  </div>
-                </td>
-                <td class="mono text-right">{{ table.rows.toLocaleString() }}</td>
-                <td class="mono text-right">{{ formatBytes(table.bytes) }}</td>
-                <td class="whitespace-nowrap text-right">
-                  <UiButton
-                    v-if="table.meta.target"
-                    :disabled="cleaning || table.rows === 0"
-                    @click="clearTable(table.meta.target)"
-                    variant="danger-quiet"
-                    size="sm"
-                  >
-                    清空
-                  </UiButton>
-                  <span v-else class="text-[11px] text-ink-3">保留</span>
-                </td>
-              </tr>
-              <tr>
-                <td>
-                  <div class="text-[12px] text-ink">内存响应缓存</div>
-                  <div class="mt-0.5 text-[11px] text-ink-3">仅保存在进程内存中，重启后清空</div>
-                </td>
-                <td class="mono text-right">{{ overview.cacheEntries.toLocaleString() }}</td>
-                <td class="mono text-right text-ink-3">—</td>
-                <td class="whitespace-nowrap text-right">
-                  <UiButton
-                    :disabled="cleaning || overview.cacheEntries === 0"
-                    @click="requestCleanup(['responseCache'])"
-                    variant="danger-quiet"
-                    size="sm"
-                  >
-                    清空
-                  </UiButton>
-                </td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
+        <DataTable
+          class="rounded-field border border-line"
+          :columns="storageColumns"
+          :rows="storageRows"
+          :row-key="(row) => row.key"
+          label="存储明细"
+          scroll-class="max-h-[300px] overflow-auto"
+        >
+          <template #cell-item="{ row: table }">
+            <div class="flex flex-wrap items-baseline gap-x-2 text-[12px] text-ink">
+              <span>{{ table.meta.label }}</span>
+              <span class="text-[10.5px] text-ink-3">{{ table.meta.hint }}</span>
+            </div>
+          </template>
+          <template #cell-rows="{ row: table }">{{ table.rows.toLocaleString() }}</template>
+          <template #cell-bytes="{ row: table }">
+            {{ table.bytes != null ? formatBytes(table.bytes) : "—" }}
+          </template>
+          <template #cell-actions="{ row: table }">
+            <UiButton
+              v-if="table.key === 'response_cache'"
+              :disabled="cleaning || (overview?.cacheEntries ?? 0) === 0"
+              @click="requestCleanup(['responseCache'])"
+              variant="danger-quiet"
+              size="sm"
+            >
+              清空
+            </UiButton>
+            <UiButton
+              v-else-if="table.meta.target"
+              :disabled="cleaning || table.rows === 0"
+              @click="clearTable(table.meta.target)"
+              variant="danger-quiet"
+              size="sm"
+            >
+              清空
+            </UiButton>
+            <span v-else class="text-[11px] text-ink-3">保留</span>
+          </template>
+        </DataTable>
 
         <div class="flex flex-wrap items-center justify-between gap-3">
           <p class="st-hint !mt-0">

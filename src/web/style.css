@@ -1205,20 +1205,6 @@
     flex-direction: column;
     min-height: 200px;
   }
-  .st-table-scroll {
-    flex: 1 1 auto;
-    min-height: 0;
-    overflow: auto;
-  }
-  .st-table--fill {
-    height: 100%;
-  }
-  .st-table--fill tbody tr {
-    height: 100%;
-  }
-  .st-table--fill tbody td {
-    vertical-align: middle;
-  }
   .st-log-meta {
     padding: 0 2px;
   }
@@ -2638,28 +2624,8 @@
     overflow: hidden;
     background: var(--st-bg);
   }
-  .st-table-card::after,
-  .st-table-frame::after {
-    content: "";
-    position: absolute;
-    top: 0;
-    right: 0;
-    width: var(--st-table-scrollbar-w, 0px);
-    height: var(--st-table-head-h, 0px);
-    background: color-mix(in srgb, var(--st-bg-soft) 72%, var(--st-line));
-    box-shadow: inset 0 -1px 0 var(--st-line-2);
-    pointer-events: none;
-    z-index: 6;
-  }
-  .st-table-card > :not(.st-table-scroll) {
+  .st-table-card > :not(.st-data-table) {
     flex: none;
-  }
-  .st-table-scroll {
-    flex: 1 1 auto;
-    min-height: 0;
-    overflow: auto;
-    overscroll-behavior: contain;
-    background: var(--st-bg);
   }
 
   /* 卡片、分组与标题层级 */
@@ -2786,7 +2752,7 @@
     color: var(--st-ink-3);
   }
 
-  /* 表格：表头固定，仅内容区滚动 */
+  /* 表格基础样式（普通表格流，不做固定表头） */
   .st-table {
     border-collapse: separate;
     border-spacing: 0;
@@ -2804,13 +2770,6 @@
   .st-table tbody td {
     padding: 9px 12px;
     border-bottom: 1px solid var(--st-line);
-  }
-  .st-table-scroll thead th {
-    position: sticky;
-    top: 0;
-    z-index: 4;
-    background: color-mix(in srgb, var(--st-bg-soft) 72%, var(--st-line));
-    box-shadow: 0 1px 0 var(--st-line-2);
   }
   .st-table__row:hover {
     background: color-mix(in srgb, var(--st-brand) 5%, var(--st-bg-soft));
@@ -2833,12 +2792,6 @@
   .st-dialog .st-table-frame {
     border-color: var(--st-line);
     border-radius: 9px;
-  }
-  .st-dialog .st-table-scroll {
-    background: var(--st-bg);
-  }
-  .st-dialog .st-table-scroll thead th {
-    background: color-mix(in srgb, var(--st-bg-soft) 72%, var(--st-line));
   }
   .st-dialog-body {
     padding: 16px;
@@ -2875,7 +2828,7 @@
     .st-table-card {
       flex: none;
     }
-    .st-table-scroll {
+    .st-table-card .st-data-table__scroll {
       max-height: 62vh;
     }
   }

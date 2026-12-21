@@ -17,7 +17,9 @@ import { ACTION_META, formatBytes, formatFullTime, formatTime } from "../format"
 import { ensureIpGeo } from "../ipGeo";
 import RequestLogDetail from "./RequestLogDetail.vue";
 import ConfirmDialog from "./ui/ConfirmDialog.vue";
+import DataTable from "./ui/DataTable.vue";
 import EmptyState from "./ui/EmptyState.vue";
+import type { DataTableColumn } from "./ui/dataTable";
 import UiDialog from "./ui/UiDialog.vue";
 import UiSelect from "./ui/UiSelect.vue";
 import UiButton from "./ui/UiButton.vue";
@@ -56,6 +58,38 @@ const deleteSnapshotMessage = computed(() => {
   return `确认删除该订阅快照（${formatFullTime(snapshot.createdAt)} · ${snapshot.target || "未知格式"} · ${snapshot.nodeCount} 节点）吗？删除后不可恢复，已记录的请求日志与订阅统计不受影响。`;
 });
 const expandedNodeIndex = ref<number | null>(null);
+const subscriptionColumns: DataTableColumn<SubscriptionInsight>[] = [
+  { key: "sub", label: "订阅 ID / 域名", tdClass: "min-w-0 align-top" },
+  { key: "url", label: "订阅地址", tdClass: "min-w-[240px] max-w-[420px] align-top" },
+  {
+    key: "requests",
+    label: "请求",
+    thClass: "hidden md:table-cell",
+    tdClass: "mono hidden whitespace-nowrap text-ink md:table-cell",
+  },
+  {
+    key: "nodes",
+    label: "节点",
+    thClass: "hidden md:table-cell",
+    tdClass: "mono hidden whitespace-nowrap text-ink md:table-cell",
+  },
+  { key: "traffic", label: "流量使用", tdClass: "st-sub-traffic min-w-[100px] sm:min-w-[150px]" },
+  { key: "expire", label: "到期时间", tdClass: "whitespace-nowrap" },
+  {
+    key: "lastSeen",
+    label: "最近出现",
+    thClass: "hidden lg:table-cell",
+    tdClass: "mono hidden whitespace-nowrap text-[11px] text-ink-3 lg:table-cell",
+  },
+  {
+    key: "actions",
+    label: "操作",
+    align: "right",
+    thClass: "hidden sm:table-cell",
+    tdClass: "hidden sm:table-cell",
+  },
+];
+
 let detailSeq = 0;
 let snapshotSeq = 0;
 let snapshotDiffSeq = 0;
@@ -244,6 +278,35 @@ function snapshotLabel(snapshot: SubscriptionSnapshotSummary): string {
   const seen = snapshot.seenCount > 1 ? ` · 出现 ${snapshot.seenCount} 次` : "";
   return `${formatFullTime(snapshot.createdAt)} · ${snapshot.target || "未知格式"} · ${snapshot.nodeCount} 节点${seen}`;
 }
+
+const snapshotNodeColumns: DataTableColumn<SubscriptionNode>[] = [
+  { key: "index", label: "#", tdClass: "mono text-[11px] text-ink-3" },
+  { key: "name", label: "节点名称", tdClass: "max-w-[220px] break-all" },
+  { key: "protocol", label: "协议" },
+  { key: "server", label: "服务器", tdClass: "mono max-w-[220px] break-all text-[11px] text-ink-2" },
+  { key: "port", label: "端口", align: "right", tdClass: "mono text-[11px]" },
+  { key: "actions", label: "详情", align: "right" },
+];
+
+const recentLogColumns: DataTableColumn<RequestLogRecord>[] = [
+  { key: "time", label: "时间", tdClass: "mono text-[11px] whitespace-nowrap text-ink-2" },
+  { key: "result", label: "结果", tdClass: "whitespace-nowrap" },
+  {
+    key: "nodes",
+    label: "节点",
+    align: "right",
+    thClass: "hidden sm:table-cell",
+    tdClass: "mono hidden sm:table-cell",
+  },
+  { key: "traffic", label: "流量", align: "right", tdClass: "mono text-[11px] text-ink-2" },
+  {
+    key: "latency",
+    label: "耗时",
+    align: "right",
+    thClass: "hidden md:table-cell",
+    tdClass: "mono hidden md:table-cell",
+  },
+];
 
 const snapshotOptions = computed(() =>
   snapshots.value.map((snapshot) => ({ value: String(snapshot.id), label: snapshotLabel(snapshot) })),
@@ -700,170 +763,133 @@ onMounted(() => {
     </div>
 
     <div class="st-card st-table-card overflow-hidden">
-      <div class="st-table-scroll overflow-x-auto">
-        <table class="st-table w-full" :class="{ 'st-table--fill': !loading && filtered.length === 0 }">
-          <thead>
-            <tr>
-              <th>订阅 ID / 域名</th>
-              <th>订阅地址</th>
-              <th class="hidden md:table-cell">请求</th>
-              <th class="hidden md:table-cell" title="仅统计可识别订阅格式；旧日志或未知格式显示 —">节点</th>
-              <th>流量使用</th>
-              <th>到期时间</th>
-              <th class="hidden lg:table-cell">最近出现</th>
-              <th class="hidden text-right sm:table-cell">操作</th>
-            </tr>
-          </thead>
-          <tbody>
-            <template v-if="loading && items.length === 0">
-              <tr v-for="r in 5" :key="r">
-                <td class="!py-3.5"><div class="st-skeleton h-3.5 w-40" /></td>
-                <td class="!py-3.5"><div class="st-skeleton h-3.5 w-48" /></td>
-                <td class="hidden !py-3.5 md:table-cell"><div class="st-skeleton h-3.5 w-12" /></td>
-                <td class="hidden !py-3.5 md:table-cell"><div class="st-skeleton h-3.5 w-10" /></td>
-                <td class="!py-3.5"><div class="st-skeleton h-3.5 w-32" /></td>
-                <td class="!py-3.5"><div class="st-skeleton h-3.5 w-20" /></td>
-                <td class="hidden !py-3.5 lg:table-cell"><div class="st-skeleton h-3.5 w-24" /></td>
-                <td class="hidden !py-3.5 sm:table-cell"><div class="st-skeleton ml-auto h-3.5 w-7" /></td>
-              </tr>
-            </template>
-
-            <tr
-              v-for="item in filtered"
-              v-else
-              :key="item.subId"
-              class="st-table__row cursor-pointer"
-              tabindex="0"
-              @click="openDetail(item)"
-              @keydown.enter="openDetail(item)"
-              @keydown.space.prevent="openDetail(item)"
-            >
-              <td class="min-w-0 align-top">
-                <div class="st-sub-id-row flex items-center justify-between gap-2">
-                  <div class="mono min-w-0 max-w-[96px] truncate font-medium text-ink sm:max-w-[260px]" :title="item.subId">
-                    {{ item.subId }}
-                  </div>
-                  <div class="flex shrink-0 items-center gap-0.5">
-                    <button
-                      type="button"
-                      class="st-icon-btn h-8 w-8"
-                      title="复制订阅 ID"
-                      aria-label="复制订阅 ID"
-                      @click.stop="copyText(item.subId)"
-                    >
-                      <Copy class="h-3.5 w-3.5" />
-                    </button>
-                    <button
-                      type="button"
-                      class="st-icon-btn st-icon-btn--danger h-8 w-8 sm:hidden"
-                      title="拉黑该订阅 ID"
-                      aria-label="拉黑该订阅 ID"
-                      @click.stop="emit('quickBan', { type: 'sub_id', pattern: item.subId, reason: '来自订阅统计' })"
-                    >
-                      <ShieldBan class="h-3.5 w-3.5" />
-                    </button>
-                  </div>
-                </div>
-                <div v-if="item.domains.length > 0" class="mt-1 flex flex-wrap gap-1">
-                  <span
-                    v-for="d in item.domains.slice(0, 2)"
-                    :key="d"
-                    class="mono text-[10.5px] text-ink-3"
-                  >
-                    {{ d }}
-                  </span>
-                </div>
-              </td>
-              <td class="min-w-[240px] max-w-[420px] align-top">
-                <template v-if="item.subUrls.length > 0">
-                  <div class="rounded-field border border-line bg-soft p-2.5">
-                    <div class="mono break-all text-[11px] leading-relaxed text-ink">{{ firstUrl(item) }}</div>
-                    <div class="mt-1.5 flex flex-wrap items-center gap-1">
-                      <UiButton @click.stop="copyText(firstUrl(item))" variant="ghost" size="sm" class="h-7 px-2 text-[0.72rem]">
-                        <Copy class="h-3 w-3" /> 复制地址
-                      </UiButton>
-                      <UiButton
-                        @click.stop="emit('quickBan', { type: 'url', pattern: firstUrl(item), reason: '来自订阅统计' })"
-                        variant="ghost"
-                        size="sm"
-                        class="h-7 px-2 text-[0.72rem] hover:text-danger"
-                      >
-                        <ShieldBan class="h-3 w-3" /> 拉黑地址
-                      </UiButton>
-                    </div>
-                  </div>
-                  <UiButton
-                    v-if="item.subUrls.length > 1"
-                    @click.stop="openUrlDialog(item)"
-                    variant="ghost"
-                    size="sm"
-                    class="mt-1.5 h-7 px-2 text-[0.72rem]"
-                  >
-                    查看全部 {{ item.subUrls.length }} 个地址
-                  </UiButton>
-                </template>
-                <span v-else class="text-ink-3">—</span>
-              </td>
-              <td class="mono hidden whitespace-nowrap text-ink md:table-cell">
-                {{ item.requests }}
-              </td>
-              <td class="mono hidden whitespace-nowrap text-ink md:table-cell">
-                <span v-if="item.nodeCount != null" title="最近一次可识别的订阅响应节点数量">{{ item.nodeCount }}</span>
-                <span v-else class="text-ink-3">—</span>
-              </td>
-              <td class="st-sub-traffic min-w-[100px] sm:min-w-[150px]">
-                <template v-if="trafficInfo(item)">
-                  <div class="mono text-[10px] whitespace-nowrap text-ink-3">
-                    {{ formatBytes(trafficInfo(item)!.used) }} / {{ formatBytes(trafficInfo(item)!.total) }}
-                  </div>
-                  <div class="mt-1.5 flex items-center gap-1.5">
-                    <div class="h-1.5 min-w-0 flex-1 overflow-hidden rounded-full bg-sink">
-                      <div
-                        class="h-full rounded-full transition-[width]"
-                        :class="
-                          trafficInfo(item)!.percent >= 90
-                            ? 'bg-danger'
-                            : trafficInfo(item)!.percent >= 70
-                              ? 'bg-warn'
-                              : 'bg-brand-text'
-                        "
-                        :style="{ width: trafficInfo(item)!.percent + '%' }"
-                      />
-                    </div>
-                    <span class="mono shrink-0 text-[10px] text-ink-3">{{ trafficInfo(item)!.percent }}%</span>
-                  </div>
-                </template>
-                <span v-else class="text-ink-3">—</span>
-              </td>
-              <td class="whitespace-nowrap">
-                <span class="st-pill" :class="expiryMeta(item.expire).className">
-                  {{ expiryMeta(item.expire).label }}
-                </span>
-              </td>
-              <td class="mono hidden whitespace-nowrap text-[11px] text-ink-3 lg:table-cell">
-                {{ formatTime(item.lastSeen) }}
-              </td>
-              <td class="hidden text-right sm:table-cell">
-                <button
-                  type="button"
-                  class="st-icon-btn st-icon-btn--danger h-8 w-8"
-                  title="拉黑该订阅 ID"
-                  aria-label="拉黑该订阅 ID"
-                  @click.stop="emit('quickBan', { type: 'sub_id', pattern: item.subId, reason: '来自订阅统计' })"
+      <DataTable
+        :columns="subscriptionColumns"
+        :rows="filtered"
+        :row-key="(row) => row.subId"
+        label="订阅统计"
+        :loading="loading && items.length === 0"
+        :skeleton-rows="5"
+        :empty="!loading && filtered.length === 0"
+        clickable-rows
+        scroll-class="overflow-x-auto"
+        @row-click="openDetail"
+      >
+        <template #head-nodes>
+          <span title="仅统计可识别订阅格式；旧日志或未知格式显示 —">节点</span>
+        </template>
+        <template #cell-sub="{ row: item }">
+          <div class="st-sub-id-row flex items-center justify-between gap-2">
+            <div class="mono min-w-0 max-w-[96px] truncate font-medium text-ink sm:max-w-[260px]" :title="item.subId">
+              {{ item.subId }}
+            </div>
+            <div class="flex shrink-0 items-center gap-0.5">
+              <button
+                type="button"
+                class="st-icon-btn h-8 w-8"
+                title="复制订阅 ID"
+                aria-label="复制订阅 ID"
+                @click.stop="copyText(item.subId)"
+              >
+                <Copy class="h-3.5 w-3.5" />
+              </button>
+              <button
+                type="button"
+                class="st-icon-btn st-icon-btn--danger h-8 w-8 sm:hidden"
+                title="拉黑该订阅 ID"
+                aria-label="拉黑该订阅 ID"
+                @click.stop="emit('quickBan', { type: 'sub_id', pattern: item.subId, reason: '来自订阅统计' })"
+              >
+                <ShieldBan class="h-3.5 w-3.5" />
+              </button>
+            </div>
+          </div>
+          <div v-if="item.domains.length > 0" class="mt-1 flex flex-wrap gap-1">
+            <span v-for="d in item.domains.slice(0, 2)" :key="d" class="mono text-[10.5px] text-ink-3">
+              {{ d }}
+            </span>
+          </div>
+        </template>
+        <template #cell-url="{ row: item }">
+          <template v-if="item.subUrls.length > 0">
+            <div class="rounded-field border border-line bg-soft p-2.5">
+              <div class="mono break-all text-[11px] leading-relaxed text-ink">{{ firstUrl(item) }}</div>
+              <div class="mt-1.5 flex flex-wrap items-center gap-1">
+                <UiButton @click.stop="copyText(firstUrl(item))" variant="ghost" size="sm" class="h-7 px-2 text-[0.72rem]">
+                  <Copy class="h-3 w-3" /> 复制地址
+                </UiButton>
+                <UiButton
+                  @click.stop="emit('quickBan', { type: 'url', pattern: firstUrl(item), reason: '来自订阅统计' })"
+                  variant="ghost"
+                  size="sm"
+                  class="h-7 px-2 text-[0.72rem] hover:text-danger"
                 >
-                  <ShieldBan class="h-3.5 w-3.5" />
-                </button>
-              </td>
-            </tr>
-
-            <tr v-if="!loading && filtered.length === 0">
-              <td colspan="8" class="!p-0">
-                <EmptyState :icon="Gauge" :title="emptyTitle" :description="emptyDesc" />
-              </td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
+                  <ShieldBan class="h-3 w-3" /> 拉黑地址
+                </UiButton>
+              </div>
+            </div>
+            <UiButton
+              v-if="item.subUrls.length > 1"
+              @click.stop="openUrlDialog(item)"
+              variant="ghost"
+              size="sm"
+              class="mt-1.5 h-7 px-2 text-[0.72rem]"
+            >
+              查看全部 {{ item.subUrls.length }} 个地址
+            </UiButton>
+          </template>
+          <span v-else class="text-ink-3">—</span>
+        </template>
+        <template #cell-requests="{ row: item }">{{ item.requests }}</template>
+        <template #cell-nodes="{ row: item }">
+          <span v-if="item.nodeCount != null" title="最近一次可识别的订阅响应节点数量">{{ item.nodeCount }}</span>
+          <span v-else class="text-ink-3">—</span>
+        </template>
+        <template #cell-traffic="{ row: item }">
+          <template v-if="trafficInfo(item)">
+            <div class="mono text-[10px] whitespace-nowrap text-ink-3">
+              {{ formatBytes(trafficInfo(item)!.used) }} / {{ formatBytes(trafficInfo(item)!.total) }}
+            </div>
+            <div class="mt-1.5 flex items-center gap-1.5">
+              <div class="h-1.5 min-w-0 flex-1 overflow-hidden rounded-full bg-sink">
+                <div
+                  class="h-full rounded-full transition-[width]"
+                  :class="
+                    trafficInfo(item)!.percent >= 90
+                      ? 'bg-danger'
+                      : trafficInfo(item)!.percent >= 70
+                        ? 'bg-warn'
+                        : 'bg-brand-text'
+                  "
+                  :style="{ width: trafficInfo(item)!.percent + '%' }"
+                />
+              </div>
+              <span class="mono shrink-0 text-[10px] text-ink-3">{{ trafficInfo(item)!.percent }}%</span>
+            </div>
+          </template>
+          <span v-else class="text-ink-3">—</span>
+        </template>
+        <template #cell-expire="{ row: item }">
+          <span class="st-pill" :class="expiryMeta(item.expire).className">
+            {{ expiryMeta(item.expire).label }}
+          </span>
+        </template>
+        <template #cell-lastSeen="{ row: item }">{{ formatTime(item.lastSeen) }}</template>
+        <template #cell-actions="{ row: item }">
+          <button
+            type="button"
+            class="st-icon-btn st-icon-btn--danger h-8 w-8"
+            title="拉黑该订阅 ID"
+            aria-label="拉黑该订阅 ID"
+            @click.stop="emit('quickBan', { type: 'sub_id', pattern: item.subId, reason: '来自订阅统计' })"
+          >
+            <ShieldBan class="h-3.5 w-3.5" />
+          </button>
+        </template>
+        <template #empty>
+          <EmptyState :icon="Gauge" :title="emptyTitle" :description="emptyDesc" />
+        </template>
+      </DataTable>
     </div>
 
     <UiDialog
@@ -1171,50 +1197,40 @@ onMounted(() => {
               >
                 未能从该快照解析出节点列表{{ activeSnapshotSummary?.parserError ? "：" + activeSnapshotSummary.parserError : "" }}；仍可下载原始响应查看完整内容。
               </div>
-              <div v-else class="st-table-frame rounded-card border border-line">
-                <div class="st-table-scroll max-h-72">
-                <table class="st-table w-full">
-                  <thead>
-                    <tr>
-                      <th>#</th>
-                      <th>节点名称</th>
-                      <th>协议</th>
-                      <th>服务器</th>
-                      <th class="text-right">端口</th>
-                      <th class="text-right">详情</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    <template v-for="(node, index) in snapshotDetail.nodes" :key="index">
-                      <tr class="st-table__row">
-                        <td class="mono text-[11px] text-ink-3">{{ index + 1 }}</td>
-                        <td class="max-w-[220px] break-all">{{ node.name }}</td>
-                        <td>
-                          <span class="st-pill">{{ node.protocol || "unknown" }}</span>
-                        </td>
-                        <td class="mono max-w-[220px] break-all text-[11px] text-ink-2">{{ node.server || "—" }}</td>
-                        <td class="mono text-right text-[11px]">{{ node.port ?? "—" }}</td>
-                        <td class="text-right">
-                          <UiButton
-                            variant="ghost"
-                            size="sm"
-                            class="h-7 px-2 text-[0.72rem]"
-                            @click="toggleNodeDetail(index)"
-                          >
-                            {{ expandedNodeIndex === index ? "收起" : "查看" }}
-                          </UiButton>
-                        </td>
-                      </tr>
-                      <tr v-if="expandedNodeIndex === index">
-                        <td colspan="6" class="bg-soft px-3 py-2">
-                          <pre class="mono max-h-48 overflow-auto whitespace-pre-wrap break-all text-[10.5px] leading-relaxed text-ink-2">{{ formatNodeDetail(node) }}</pre>
-                        </td>
-                      </tr>
-                    </template>
-                  </tbody>
-                </table>
-                </div>
-              </div>
+              <DataTable
+                v-else
+                class="st-table-frame rounded-card border border-line"
+                :columns="snapshotNodeColumns"
+                :rows="snapshotDetail.nodes"
+                :row-key="(_row, index) => index"
+                label="快照节点列表"
+                scroll-class="max-h-72 overflow-auto"
+              >
+                <template #cell-index="{ index }">{{ index + 1 }}</template>
+                <template #cell-name="{ row }">{{ row.name }}</template>
+                <template #cell-protocol="{ row }">
+                  <span class="st-pill">{{ row.protocol || "unknown" }}</span>
+                </template>
+                <template #cell-server="{ row }">{{ row.server || "—" }}</template>
+                <template #cell-port="{ row }">{{ row.port ?? "—" }}</template>
+                <template #cell-actions="{ row: node, index }">
+                  <UiButton
+                    variant="ghost"
+                    size="sm"
+                    class="h-7 px-2 text-[0.72rem]"
+                    @click="toggleNodeDetail(index)"
+                  >
+                    {{ expandedNodeIndex === index ? "收起" : "查看" }}
+                  </UiButton>
+                </template>
+                <template #after-row="{ row: node, index }">
+                  <tr v-if="expandedNodeIndex === index">
+                    <td colspan="6" class="bg-soft px-3 py-2">
+                      <pre class="mono max-h-48 overflow-auto whitespace-pre-wrap break-all text-[10.5px] leading-relaxed text-ink-2">{{ formatNodeDetail(node) }}</pre>
+                    </td>
+                  </tr>
+                </template>
+              </DataTable>
             </template>
           </template>
         </section>
@@ -1227,41 +1243,29 @@ onMounted(() => {
           <p v-if="detailLogsLoading && detailLogs.length === 0" class="text-ink-3">正在加载最近请求...</p>
           <p v-else-if="detailLogsError" class="text-danger">加载最近请求失败：{{ detailLogsError }}</p>
           <p v-else-if="detailLogs.length === 0" class="text-ink-3">暂无更多历史请求</p>
-          <div v-else class="st-table-frame rounded-card border border-line">
-            <div class="st-table-scroll max-h-56">
-            <table class="st-table w-full">
-              <thead>
-                <tr>
-                  <th>时间</th>
-                  <th>结果</th>
-                  <th class="hidden text-right sm:table-cell">节点</th>
-                  <th class="text-right">流量</th>
-                  <th class="hidden text-right md:table-cell">耗时</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr
-                  v-for="log in detailLogs"
-                  :key="log.id"
-                  class="st-table__row cursor-pointer"
-                  :class="{ 'bg-soft': detailActiveId === log.id }"
-                  @click="selectDetailLog(log)"
-                >
-                  <td class="mono text-[11px] whitespace-nowrap text-ink-2">{{ formatFullTime(log.ts) }}</td>
-                  <td class="whitespace-nowrap">
-                    <span class="st-pill st-pill--dot" :class="ACTION_META[log.action].className">
-                      {{ ACTION_META[log.action].label }}
-                      <span class="mono font-normal opacity-70">{{ log.statusCode }}</span>
-                    </span>
-                  </td>
-                  <td class="mono hidden text-right sm:table-cell">{{ log.nodeCount != null ? log.nodeCount : "—" }}</td>
-                  <td class="mono text-right text-[11px] text-ink-2">{{ logTrafficSummary(log) }}</td>
-                  <td class="mono hidden text-right md:table-cell">{{ log.latencyMs }} ms</td>
-                </tr>
-              </tbody>
-            </table>
-            </div>
-          </div>
+          <DataTable
+            v-else
+            class="st-table-frame rounded-card border border-line"
+            :columns="recentLogColumns"
+            :rows="detailLogs"
+            :row-key="(row) => row.id"
+            label="最近请求"
+            clickable-rows
+            scroll-class="max-h-56 overflow-auto"
+            :row-class="(row) => (detailActiveId === row.id ? 'bg-soft' : '')"
+            @row-click="selectDetailLog"
+          >
+            <template #cell-time="{ row }">{{ formatFullTime(row.ts) }}</template>
+            <template #cell-result="{ row }">
+              <span class="st-pill st-pill--dot" :class="ACTION_META[row.action].className">
+                {{ ACTION_META[row.action].label }}
+                <span class="mono font-normal opacity-70">{{ row.statusCode }}</span>
+              </span>
+            </template>
+            <template #cell-nodes="{ row }">{{ row.nodeCount != null ? row.nodeCount : "—" }}</template>
+            <template #cell-traffic="{ row }">{{ logTrafficSummary(row) }}</template>
+            <template #cell-latency="{ row }">{{ row.latencyMs }} ms</template>
+          </DataTable>
         </section>
 
         <section class="space-y-2.5">

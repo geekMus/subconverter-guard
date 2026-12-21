@@ -27,6 +27,8 @@ import ConfirmDialog from "./ui/ConfirmDialog.vue";
 import EmptyState from "./ui/EmptyState.vue";
 import UiButton from "./ui/UiButton.vue";
 import UiDialog from "./ui/UiDialog.vue";
+import DataTable from "./ui/DataTable.vue";
+import type { DataTableColumn } from "./ui/dataTable";
 import UiSelect from "./ui/UiSelect.vue";
 
 const props = defineProps<{
@@ -107,6 +109,33 @@ const hasUnappliedFilters = computed(() => {
     (key) => draft[key] !== appliedFilters[key],
   );
 });
+
+const logColumns: DataTableColumn<RequestLogRecord>[] = [
+  { key: "time", label: "时间", tdClass: "mono text-[11px] whitespace-nowrap text-ink-3" },
+  { key: "ip", label: "请求 IP", tdClass: "whitespace-nowrap" },
+  { key: "status", label: "状态", tdClass: "whitespace-nowrap" },
+  { key: "subIds", label: "订阅 ID", thClass: "hidden xl:table-cell", tdClass: "hidden max-w-[160px] xl:table-cell" },
+  {
+    key: "subUrl",
+    label: "订阅地址 / 域名",
+    thClass: "hidden md:table-cell",
+    tdClass: "hidden max-w-[300px] md:table-cell",
+  },
+  {
+    key: "target",
+    label: "转换格式",
+    thClass: "hidden xl:table-cell",
+    tdClass: "mono hidden whitespace-nowrap text-ink-2 xl:table-cell",
+  },
+  {
+    key: "latency",
+    label: "耗时",
+    align: "right",
+    thClass: "hidden xl:table-cell",
+    tdClass: "mono hidden whitespace-nowrap text-ink-2 xl:table-cell",
+  },
+  { key: "actions", label: "操作", align: "right", tdClass: "whitespace-nowrap" },
+];
 
 const actionOptions = [
   { value: "", label: "全部结果" },
@@ -510,146 +539,93 @@ onBeforeUnmount(() => {
 
     <!-- Table -->
     <div class="st-card st-table-card overflow-hidden">
-      <div class="st-table-scroll overflow-x-auto">
-        <table class="st-table w-full" :class="{ 'st-table--fill': !loading && items.length === 0 }">
-          <thead>
-            <tr>
-              <th>时间</th>
-              <th>请求 IP</th>
-              <th>状态</th>
-              <th class="hidden xl:table-cell">订阅 ID</th>
-              <th class="hidden md:table-cell">订阅地址 / 域名</th>
-              <th class="hidden xl:table-cell">转换格式</th>
-              <th class="hidden text-right xl:table-cell">耗时</th>
-              <th class="text-right">操作</th>
-            </tr>
-          </thead>
-          <tbody>
-            <template v-if="loading && items.length === 0">
-              <tr v-for="r in 6" :key="r">
-                <td
-                  v-for="c in 8"
-                  :key="c"
-                  class="!py-3.5"
-                  :class="{
-                    'hidden xl:table-cell': c === 4 || c === 6 || c === 7,
-                    'hidden md:table-cell': c === 5,
-                  }"
-                >
-                  <div
-                    class="st-skeleton h-3.5"
-                    :style="{ width: c === 1 ? '84px' : c === 5 ? '200px' : c === 8 ? '48px' : '104px', marginLeft: c >= 7 ? 'auto' : 0 }"
-                  />
-                </td>
-              </tr>
-            </template>
-
-            <tr
-              v-for="row in items"
-              v-else
-              :key="row.id"
-              class="st-table__row group cursor-pointer"
-              tabindex="0"
-              @click="selected = row"
-              @keydown.enter="selected = row"
-              @keydown.space.prevent="selected = row"
+      <DataTable
+        :columns="logColumns"
+        :rows="items"
+        :row-key="(row, index) => row.id ?? index"
+        label="请求日志"
+        :loading="loading && items.length === 0"
+        :skeleton-rows="6"
+        :empty="!loading && items.length === 0"
+        clickable-rows
+        row-class="group"
+        scroll-class="overflow-x-auto"
+        @row-click="(row) => (selected = row)"
+      >
+        <template #cell-time="{ row }">
+          <span class="sm:hidden">{{ formatClock(row.ts) }}</span>
+          <span class="hidden sm:inline">{{ formatTime(row.ts) }}</span>
+        </template>
+        <template #cell-ip="{ row }">
+          <div class="mono font-medium text-ink">{{ row.clientIp }}</div>
+          <div
+            v-if="ipGeoText(row.clientIp)"
+            class="mt-0.5 max-w-[220px] truncate text-[10.5px] text-ink-3"
+            :title="ipGeoText(row.clientIp)"
+          >
+            {{ ipGeoText(row.clientIp) }}
+          </div>
+        </template>
+        <template #cell-status="{ row }">
+          <div class="flex flex-wrap items-center gap-1">
+            <span class="st-pill st-pill--dot" :class="ACTION_META[row.action].className">
+              {{ ACTION_META[row.action].label }}
+              <span class="mono hidden font-normal opacity-70 sm:inline">{{ row.statusCode }}</span>
+            </span>
+            <span
+              v-if="row.failover"
+              class="st-pill st-pill--warn hidden px-1.5 text-[10px] sm:inline-flex"
+              :title="`自动切换：共尝试了 ${row.attemptCount} 个后端节点`"
             >
-              <td class="mono text-[11px] whitespace-nowrap text-ink-3">
-                <span class="sm:hidden">{{ formatClock(row.ts) }}</span>
-                <span class="hidden sm:inline">{{ formatTime(row.ts) }}</span>
-              </td>
-              <td class="whitespace-nowrap">
-                <div class="mono font-medium text-ink">{{ row.clientIp }}</div>
-                <div
-                  v-if="ipGeoText(row.clientIp)"
-                  class="mt-0.5 max-w-[220px] truncate text-[10.5px] text-ink-3"
-                  :title="ipGeoText(row.clientIp)"
-                >
-                  {{ ipGeoText(row.clientIp) }}
-                </div>
-              </td>
-              <td class="whitespace-nowrap">
-                <div class="flex flex-wrap items-center gap-1">
-                  <span class="st-pill st-pill--dot" :class="ACTION_META[row.action].className">
-                    {{ ACTION_META[row.action].label }}
-                    <span class="mono hidden font-normal opacity-70 sm:inline">{{ row.statusCode }}</span>
-                  </span>
-                  <span
-                    v-if="row.failover"
-                    class="st-pill st-pill--warn hidden px-1.5 text-[10px] sm:inline-flex"
-                    :title="`自动切换：共尝试了 ${row.attemptCount} 个后端节点`"
-                  >
-                    切换×{{ row.attemptCount }}
-                  </span>
-                  <span
-                    v-if="cacheMeta(row.cacheStatus)"
-                    class="st-pill hidden px-1.5 text-[10px] xl:inline-flex"
-                    :class="cacheMeta(row.cacheStatus)!.className"
-                  >
-                    {{ cacheMeta(row.cacheStatus)!.label }}
-                  </span>
-                </div>
-              </td>
-              <td class="hidden max-w-[160px] xl:table-cell">
-                <div v-if="row.subIds.length > 0" class="flex flex-wrap items-center gap-1">
-                  <span
-                    v-for="id in row.subIds.slice(0, 2)"
-                    :key="id"
-                    class="st-id-chip mono"
-                  >
-                    {{ id }}
-                  </span>
-                  <span v-if="row.subIds.length > 2" class="text-[10.5px] text-ink-3">
-                    +{{ row.subIds.length - 2 }}
-                  </span>
-                </div>
-                <span v-else class="text-ink-3">—</span>
-              </td>
-              <td class="hidden max-w-[300px] md:table-cell">
-                <div v-if="row.subUrls.length > 0" class="min-w-0">
-                  <div class="truncate">
-                    <span class="mono text-ink">{{ row.subDomains[0] || row.subUrls[0] }}</span>
-                    <span v-if="row.subUrls.length > 1" class="ml-1 text-[10.5px] text-ink-3">
-                      等 {{ row.subUrls.length }} 条
-                    </span>
-                  </div>
-                  <div class="mono truncate text-[10.5px] text-ink-3">{{ row.subUrls[0] }}</div>
-                </div>
-                <span v-else class="mono text-ink-3">{{ row.path }}</span>
-              </td>
-              <td class="mono hidden whitespace-nowrap text-ink-2 xl:table-cell">
-                {{ row.target || "—" }}
-              </td>
-              <td class="mono hidden text-right whitespace-nowrap text-ink-2 xl:table-cell">
-                {{ row.latencyMs }} ms
-              </td>
-              <td class="text-right whitespace-nowrap" @click.stop>
-                <button
-                  type="button"
-                  title="拉黑该 IP"
-                  aria-label="拉黑该 IP"
-                  class="st-icon-btn st-icon-btn--danger h-8 w-8 opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100 max-lg:opacity-100"
-                  @click="
-                    emit('quickBan', { type: 'ip', pattern: row.clientIp, reason: `来自日志 #${row.id}` })
-                  "
-                >
-                  <ShieldBan class="h-3.5 w-3.5" />
-                </button>
-              </td>
-            </tr>
-
-            <tr v-if="!loading && items.length === 0">
-              <td colspan="8" class="!p-0">
-                <EmptyState
-                  :icon="Inbox"
-                  title="暂无匹配的请求日志"
-                  description="调整筛选条件，或等待新请求"
-                />
-              </td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
+              切换×{{ row.attemptCount }}
+            </span>
+            <span
+              v-if="cacheMeta(row.cacheStatus)"
+              class="st-pill hidden px-1.5 text-[10px] xl:inline-flex"
+              :class="cacheMeta(row.cacheStatus)!.className"
+            >
+              {{ cacheMeta(row.cacheStatus)!.label }}
+            </span>
+          </div>
+        </template>
+        <template #cell-subIds="{ row }">
+          <div v-if="row.subIds.length > 0" class="flex flex-wrap items-center gap-1">
+            <span v-for="id in row.subIds.slice(0, 2)" :key="id" class="st-id-chip mono">{{ id }}</span>
+            <span v-if="row.subIds.length > 2" class="text-[10.5px] text-ink-3">
+              +{{ row.subIds.length - 2 }}
+            </span>
+          </div>
+          <span v-else class="text-ink-3">—</span>
+        </template>
+        <template #cell-subUrl="{ row }">
+          <div v-if="row.subUrls.length > 0" class="min-w-0">
+            <div class="truncate">
+              <span class="mono text-ink">{{ row.subDomains[0] || row.subUrls[0] }}</span>
+              <span v-if="row.subUrls.length > 1" class="ml-1 text-[10.5px] text-ink-3">
+                等 {{ row.subUrls.length }} 条
+              </span>
+            </div>
+            <div class="mono truncate text-[10.5px] text-ink-3">{{ row.subUrls[0] }}</div>
+          </div>
+          <span v-else class="mono text-ink-3">{{ row.path }}</span>
+        </template>
+        <template #cell-target="{ row }">{{ row.target || "—" }}</template>
+        <template #cell-latency="{ row }">{{ row.latencyMs }} ms</template>
+        <template #cell-actions="{ row }">
+          <button
+            type="button"
+            title="拉黑该 IP"
+            aria-label="拉黑该 IP"
+            class="st-icon-btn st-icon-btn--danger h-8 w-8 opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100 max-lg:opacity-100"
+            @click.stop="emit('quickBan', { type: 'ip', pattern: row.clientIp, reason: `来自日志 #${row.id}` })"
+          >
+            <ShieldBan class="h-3.5 w-3.5" />
+          </button>
+        </template>
+        <template #empty>
+          <EmptyState :icon="Inbox" title="暂无匹配的请求日志" description="调整筛选条件，或等待新请求" />
+        </template>
+      </DataTable>
 
       <!-- Pagination -->
       <div class="flex items-center justify-between gap-3 border-t border-line px-4 py-3 text-xs">

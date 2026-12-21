@@ -8,7 +8,9 @@ import { formatTime } from "../format";
 import { ensureIpGeo, ipGeoText } from "../ipGeo";
 import StoragePanel from "./StoragePanel.vue";
 import ConfirmDialog from "./ui/ConfirmDialog.vue";
+import DataTable from "./ui/DataTable.vue";
 import EmptyState from "./ui/EmptyState.vue";
+import type { DataTableColumn } from "./ui/dataTable";
 import UiButton from "./ui/UiButton.vue";
 import UiSelect from "./ui/UiSelect.vue";
 import UiSwitch from "./ui/UiSwitch.vue";
@@ -45,6 +47,29 @@ const importing = ref(false);
 const fileInput = ref<HTMLInputElement | null>(null);
 const pendingImport = ref<Record<string, unknown> | null>(null);
 const pendingImportName = ref("");
+
+const auditColumns: DataTableColumn<AuditLogRecord>[] = [
+  { key: "time", label: "时间", tdClass: "mono text-[11px] whitespace-nowrap text-ink-3" },
+  { key: "action", label: "操作", tdClass: "whitespace-nowrap" },
+  {
+    key: "target",
+    label: "操作对象",
+    thClass: "hidden md:table-cell",
+    tdClass: "mono hidden max-w-[180px] truncate text-[11px] text-ink-2 md:table-cell",
+  },
+  {
+    key: "detail",
+    label: "详情",
+    thClass: "hidden sm:table-cell",
+    tdClass: "hidden max-w-[260px] truncate text-ink-2 sm:table-cell",
+  },
+  {
+    key: "ip",
+    label: "来源 IP",
+    thClass: "hidden xl:table-cell",
+    tdClass: "hidden text-[11px] xl:table-cell",
+  },
+];
 
 const auditItems = ref<AuditLogRecord[]>([]);
 const auditLoading = ref(false);
@@ -754,67 +779,43 @@ onMounted(() => {
             </div>
           </div>
         </header>
-        <div class="max-h-[180px] overflow-auto border-t border-line">
-          <table class="st-table w-full">
-            <thead>
-              <tr>
-                <th>时间</th>
-                <th>操作</th>
-                <th class="hidden md:table-cell">操作对象</th>
-                <th class="hidden sm:table-cell">详情</th>
-                <th class="hidden xl:table-cell">来源 IP</th>
-              </tr>
-            </thead>
-            <tbody>
-              <template v-if="auditLoading && auditItems.length === 0">
-                <tr v-for="row in 3" :key="'sk-' + row">
-                  <td><div class="st-skeleton h-3.5 w-24" /></td>
-                  <td><div class="st-skeleton h-3.5 w-20" /></td>
-                  <td class="hidden md:table-cell"><div class="st-skeleton h-3.5 w-28" /></td>
-                  <td class="hidden sm:table-cell"><div class="st-skeleton h-3.5 w-36" /></td>
-                  <td class="hidden xl:table-cell"><div class="st-skeleton h-3.5 w-24" /></td>
-                </tr>
-              </template>
-              <tr v-for="item in auditItems" :key="item.id">
-                <td class="mono text-[11px] whitespace-nowrap text-ink-3">
-                  {{ formatTime(item.ts) }}
-                </td>
-                <td class="whitespace-nowrap">
-                  <span class="st-pill" :class="auditTone(item.action)">
-                    {{ auditLabel(item.action) }}
-                  </span>
-                  <p class="mt-1 max-w-[120px] truncate text-[11px] text-ink-2 sm:hidden" :title="item.detail || item.target">
-                    {{ item.detail || item.target || "—" }}
-                  </p>
-                </td>
-                <td class="mono hidden max-w-[180px] truncate text-[11px] text-ink-2 md:table-cell" :title="item.target">
-                  {{ item.target || "—" }}
-                </td>
-                <td class="hidden max-w-[260px] truncate text-ink-2 sm:table-cell" :title="item.detail">
-                  {{ item.detail || "—" }}
-                </td>
-                <td class="hidden text-[11px] xl:table-cell">
-                  <div class="mono whitespace-nowrap text-ink-3">{{ item.ip }}</div>
-                  <div
-                    v-if="ipGeoText(item.ip)"
-                    class="mt-0.5 max-w-[220px] truncate text-[10px] text-ink-3"
-                    :title="ipGeoText(item.ip)"
-                  >
-                    {{ ipGeoText(item.ip) }}
-                  </div>
-                </td>
-              </tr>
-              <tr v-if="!auditLoading && auditItems.length === 0">
-                <td colspan="5" class="!p-0">
-                  <EmptyState
-                    :title="auditError ? '加载操作记录失败' : '暂无操作记录'"
-                    :description="auditError || undefined"
-                  />
-                </td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
+        <DataTable
+          class="border-t border-line"
+          :columns="auditColumns"
+          :rows="auditItems"
+          :row-key="(row) => row.id"
+          label="操作记录"
+          :loading="auditLoading && auditItems.length === 0"
+          :skeleton-rows="3"
+          :empty="!auditLoading && auditItems.length === 0"
+          scroll-class="max-h-[180px] overflow-auto"
+        >
+          <template #cell-time="{ row: item }">{{ formatTime(item.ts) }}</template>
+          <template #cell-action="{ row: item }">
+            <span class="st-pill" :class="auditTone(item.action)">{{ auditLabel(item.action) }}</span>
+            <p class="mt-1 max-w-[120px] truncate text-[11px] text-ink-2 sm:hidden" :title="item.detail || item.target">
+              {{ item.detail || item.target || "—" }}
+            </p>
+          </template>
+          <template #cell-target="{ row: item }">{{ item.target || "—" }}</template>
+          <template #cell-detail="{ row: item }">{{ item.detail || "—" }}</template>
+          <template #cell-ip="{ row: item }">
+            <div class="mono whitespace-nowrap text-ink-3">{{ item.ip }}</div>
+            <div
+              v-if="ipGeoText(item.ip)"
+              class="mt-0.5 max-w-[220px] truncate text-[10px] text-ink-3"
+              :title="ipGeoText(item.ip)"
+            >
+              {{ ipGeoText(item.ip) }}
+            </div>
+          </template>
+          <template #empty>
+            <EmptyState
+              :title="auditError ? '加载操作记录失败' : '暂无操作记录'"
+              :description="auditError || undefined"
+            />
+          </template>
+        </DataTable>
       </section>
     </div>
 

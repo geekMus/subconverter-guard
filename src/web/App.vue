@@ -22,7 +22,6 @@ import {
 import { computed, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from "vue";
 import { api } from "./api";
 import { formatVersionLabel } from "./project";
-import { initTableScrollMask } from "./tableScrollMask";
 import BackendsView from "./components/BackendsView.vue";
 import ConvertersView from "./components/ConvertersView.vue";
 import BlacklistView from "./components/BlacklistView.vue";
@@ -104,7 +103,6 @@ function readTabFromHash(): TabKey {
 
 const activeTab = ref<TabKey>(readTabFromHash());
 const mainRef = ref<HTMLElement | null>(null);
-let disposeTableScrollMask: (() => void) | null = null;
 
 watch(activeTab, (tab) => {
   mainRef.value?.scrollTo({ top: 0 });
@@ -430,7 +428,6 @@ onMounted(() => {
   window.addEventListener("beforeunload", handleBeforeUnload);
   document.addEventListener("keydown", handleDocumentKeydown);
   document.addEventListener("visibilitychange", handleVisibilityChange);
-  disposeTableScrollMask = initTableScrollMask();
   checkAuth();
 });
 
@@ -440,8 +437,6 @@ onBeforeUnmount(() => {
   window.removeEventListener("beforeunload", handleBeforeUnload);
   document.removeEventListener("keydown", handleDocumentKeydown);
   document.removeEventListener("visibilitychange", handleVisibilityChange);
-  disposeTableScrollMask?.();
-  disposeTableScrollMask = null;
   for (const timer of toastTimers.values()) clearTimeout(timer);
   toastTimers.clear();
 });
