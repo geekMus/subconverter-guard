@@ -33,28 +33,32 @@ RUN cargo build --release --locked
 # 3) Minimal runtime image
 FROM alpine:3.21 AS runner
 LABEL org.opencontainers.image.title="subgate" \
-      org.opencontainers.image.description="Subgate subscription conversion gateway with embedded admin console" \
+      org.opencontainers.image.description="Subgate — independent subscription conversion protection gateway with request audit, access control, converter hosting and embedded admin console" \
       org.opencontainers.image.source="https://github.com/geekMus/subgate"
 RUN apk add --no-cache ca-certificates tzdata
 
 WORKDIR /app
 COPY --from=rust-builder /app/target/release/subgate /usr/local/bin/subgate
 
+# Default runtime values shown by Docker/DPanel/Portainer when creating a container.
 ENV HOST=0.0.0.0
 ENV PORT=27100
 ENV ADMIN_HOST=0.0.0.0
 ENV ADMIN_PORT=27101
 ENV DATA_DIR=/data
+ENV TZ=Asia/Shanghai
+ENV DOCKER_HOST=unix:///var/run/docker.sock
 
-# Persist data with an explicit host path bind mount at runtime, e.g.
-#   -v /opt/subgate/data:/data
-# No VOLUME is declared so Docker never creates an implicit named/anonymous volume.
+# Declare default mount points for panels such as DPanel:
+#   /data                -> host data directory, e.g. -v /opt/subgate/data:/data
+#   /var/run/docker.sock -> host Docker socket, e.g. -v /var/run/docker.sock:/var/run/docker.sock
+# Docker images cannot bind a host path by themselves: when creating the container, map
+# these targets to host paths (the socket mount is required for converter hosting).
+VOLUME ["/data", "/var/run/docker.sock"]
+
 # Declare container ports for Docker/panel discovery. EXPOSE is metadata only;
 # publishing to the host still requires explicit -p (docker-compose.yml publishes them by default).
 # Public entry defaults to 27100, admin console to 27101.
-# Mounting /var/run/docker.sock is optional and enables built-in converter hosting; it is
-# auto-detected as unix:///var/run/docker.sock with no extra configuration:
-#   -v /var/run/docker.sock:/var/run/docker.sock
 EXPOSE 27100 27101
 
 # Zero-config defaults: no ADMIN_PASSWORD is required; release builds generate a random admin password

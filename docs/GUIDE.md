@@ -101,7 +101,7 @@ docker compose logs subgate 2>&1 | grep "generated random admin password"
 
 远程管理请使用 SSH 端口转发。镜像标签规则：仅在 `main` 分支发布；只有改动涉及会进入镜像的代码或构建输入时自动触发（文档、规则、Compose 配置与工作流本身变更不会触发），也可在 Actions 页面选择 `main` 手动运行 `publish-image.yml`。发布工作流按 `Asia/Shanghai` 当天日期自动生成版本（`YYYY.MM.DD` 或同日修订 `YYYY.MM.DD.N`），经 GHCR 版本标签比较和检查/测试通过后发布 `<version>` 与 `latest` 标签，并通过 `APP_VERSION`、`APP_COMMIT`、`APP_BRANCH` 注入镜像内的 `/version` 与构建信息。首次发布后请确认 GHCR 包可见性为 Public（私有镜像需先 `docker login ghcr.io`）。发布与运维细节见 [operations.md](operations.md)。
 
-不使用 Compose 时可直接运行。镜像已内置默认监听端口与数据目录；**推荐使用宿主机路径挂载（bind mount）持久化 `/data`，不要使用命名卷（volume）**：
+不使用 Compose 时可直接运行。镜像已内置默认监听端口、默认环境变量（含 `TZ=Asia/Shanghai`、`DOCKER_HOST=unix:///var/run/docker.sock`）、`EXPOSE 27100 27101` 以及 `VOLUME /data /var/run/docker.sock`；**推荐使用宿主机路径挂载（bind mount）持久化 `/data`，不要仅依赖匿名卷**：
 
 ```bash
 mkdir -p /opt/subgate/data
@@ -119,10 +119,21 @@ docker logs subgate 2>&1 | grep "generated random admin password"
 ```
 
 - `ADMIN_PASSWORD` 可选：不传时自动生成随机初始密码并打印到日志，登录后可在后台「系统」页修改管理密码；如传入固定初始密码，在后台修改后仍以数据库中的密码为准。
-- 请用路径映射（如 `-v /opt/subgate/data:/data` 或 `-v "$PWD/data:/data"`）挂载到 `/data`，不要使用命名卷；数据库与修改后的密码都保存在这个目录。
+- 请用路径映射（如 `-v /opt/subgate/data:/data` 或 `-v "$PWD/data:/data"`）挂载到 `/data`；镜像默认声明了 `/data` 卷，未映射宿主机路径时 Docker 会创建匿名卷，不便于迁移备份。数据库与修改后的密码都保存在这个目录。
 - **忘记管理员密码时重置**：可在容器/服务端执行 `subgate set-admin-password '新密码'`（或省略参数从标准输入读取，例如 `printf '%s\n' '新密码' | docker compose exec -T subgate subgate set-admin-password`）。命令会更新数据库中的加盐哈希并撤销持久登录令牌，执行后重启 subgate 容器/进程使新密码生效；已登录时仍推荐在后台「系统 → 管理密码」修改。
 - 挂载 `/var/run/docker.sock` 后即可在后台托管转换器，程序会自动识别为 `unix:///var/run/docker.sock`，无需设置 `DOCKER_API_URL`；也可通过 `-e DOCKER_API_URL=...` 或 `-e DOCKER_HOST=...` 指定 `unix://`、`npipe:////./pipe/docker_engine`（Windows Docker Desktop）、`tcp://` 或 `http(s)://` 地址。如不需要托管转换器或不希望授予 Docker 控制权限，删除该 socket 挂载即可。
 - 镜像声明容器端口 `EXPOSE 27100 27101` 供 Docker 与管理面板识别；Compose 默认已发布转换入口与管理后台回环端口（可删除 `ports` 段），`docker run` 需显式传入 `-p` 才会映射到宿主机。
+
+#### 镜像默认值与 DPanel 等面板部署
+
+镜像默认元数据包括：`EXPOSE 27100 27101`、`VOLUME /data /var/run/docker.sock`，以及环境变量 `HOST=0.0.0.0`、`PORT=27100`、`ADMIN_HOST=0.0.0.0`、`ADMIN_PORT=27101`、`DATA_DIR=/data`、`TZ=Asia/Shanghai`、`DOCKER_HOST=unix:///var/run/docker.sock`。DPanel、Portainer 等面板创建容器时会自动带入端口、挂载目录与环境变量默认值。
+
+DPanel 单容器创建时需确认“挂载目录”中的宿主机映射：
+
+- `/var/run/docker.sock` ← `/var/run/docker.sock`（读写；转换器托管必需，DPanel 自身容器也手动挂载该路径）
+- `/data` ← `/opt/subgate/data`（推荐宿主机路径，持久化数据库与配置）
+
+Docker 镜像无法在创建时自行绑定宿主机 socket，`VOLUME` 只声明容器内路径；若未填写宿主机映射，Docker 会创建匿名卷，程序会提示 Docker socket 未以 Unix socket 形式挂载。使用 DPanel 的 Compose 功能直接部署仓库 `docker-compose.yml` 时，端口、`docker.sock` 与 `./data` 已默认配置好。
 
 ### 从源码构建（开发）
 
@@ -162,6 +173,7 @@ Vite 开发代理约定：`/api` 与 `/metrics` 代理到管理端口 `127.0.0.1
 
 | 变量 | 默认值 | 说明 |
 |---|---|---|
+| `TZ` | `Asia/Shanghai`（镜像默认） | 容器时区；`docker-compose.yml` 通过 `TZ` 变量透传，可由 `.env` 覆盖 |
 | `HOST` / `PORT` | `0.0.0.0` / `27100` | 对外转换入口监听地址与端口 |
 | `ADMIN_HOST` / `ADMIN_PORT` | `127.0.0.1` / `27101` | 内部管理监听地址与端口；管理端需管理员密码登录，建议仅限可信网络可达 |
 | `ADMIN_PASSWORD` | 空（debug 开发构建默认 `pw`） | 可选的管理员初始密码；release/Docker 未设置时启动生成随机初始密码并输出到日志，登录后可在后台「系统」页修改管理密码；后台修改后的密码以加盐哈希保存在数据库并优先于环境变量；debug 构建未设置时默认使用 `pw` |
@@ -177,7 +189,7 @@ Vite 开发代理约定：`/api` 与 `/metrics` 代理到管理端口 `127.0.0.1
 | `DEV_FRONTEND_URL` | 空 | 开发模式：设置后管理端口的 `/admin` 返回 302 到 Vite 地址（如 `http://127.0.0.1:27102`），生产留空 |
 | `SUBGATE_SECRET_KEY` | 空 | 设置后，新保存的后端 Token 会加密存入数据库；丢失该密钥将无法解密旧 Token |
 | `DOCKER_API_URL` | 空（自动检测本机 socket） | Docker 连接地址，支持 `unix:///var/run/docker.sock`、`npipe:////./pipe/docker_engine`、`tcp://`、`http(s)://`；留空自动检测 `/var/run/docker.sock`，后台「转换器 → Docker 设置」保存后优先 |
-| `DOCKER_HOST` | 空 | `DOCKER_API_URL` 未设置时使用的标准 Docker 环境变量（格式相同） |
+| `DOCKER_HOST` | `unix:///var/run/docker.sock`（镜像 ENV 默认；二进制直接运行留空时自动检测本机 socket） | `DOCKER_API_URL` 未设置时使用的标准 Docker 环境变量（格式相同） |
 | `DOCKER_SOCKET_PATH` | `/var/run/docker.sock` | 仅 `docker-compose.yml` 使用：挂载到容器内 `/var/run/docker.sock` 的宿主机 socket 路径（rootless/自定义路径时调整） |
 | `DOCKER_NETWORK` | 空 | 托管转换器默认 Docker 网络；留空自动识别 subgate 容器所在网络，无法识别时回退 `bridge` |
 | `CONVERTER_AUTO_UPDATE_CHECK_SEC` | `60` | 自动更新后台扫描间隔（10–3600 秒） |

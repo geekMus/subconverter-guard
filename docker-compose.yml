@@ -21,6 +21,7 @@ services:
       - "127.0.0.1:${ADMIN_PORT:-27101}:${ADMIN_PORT:-27101}"
     environment:
       HOST: 0.0.0.0
+      TZ: ${TZ:-Asia/Shanghai}
       PORT: ${PORT:-27100}
       ADMIN_HOST: 0.0.0.0
       ADMIN_PORT: ${ADMIN_PORT:-27101}
