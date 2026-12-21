@@ -1074,7 +1074,7 @@ onMounted(() => {
             <label class="st-label">镜像</label>
             <UiSelect v-model="installModal.imagePreset" :options="installImageOptions" aria-label="镜像版本" />
             <p class="st-hint">
-              实际镜像：<span class="mono break-all text-ink-2">{{ installResolvedImage || "—" }}</span>
+              实际镜像：<span class="mono break-words text-ink-2">{{ installResolvedImage || "—" }}</span>
             </p>
           </div>
         </div>

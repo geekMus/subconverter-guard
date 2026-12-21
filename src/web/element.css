@@ -632,6 +632,13 @@ html.dark {
 .el-input.is-mono .el-input__inner {
   font-family: var(--st-font-mono);
 }
+.el-input.mono .el-input__inner::placeholder,
+.el-input.is-mono .el-input__inner::placeholder,
+.el-textarea.mono .el-textarea__inner::placeholder,
+.el-textarea.is-mono .el-textarea__inner::placeholder {
+  font-family: var(--st-font-body);
+  letter-spacing: normal;
+}
 .el-input--small .el-input__wrapper {
   padding: 0 7px;
 }
