@@ -308,7 +308,7 @@ export const api = {
 
   weightSuggestions: () => request<WeightSuggestionsResponse>("/api/admin/backends/weight-suggestions"),
 
-  // Managed converters (catalog / docker / process) and Docker settings.
+  // Managed converters (Docker only) and Docker settings.
   converterCatalog: () => request<ConverterCatalogResponse>("/api/admin/converters/catalog"),
   converters: () => request<ConverterListResponse>("/api/admin/converters"),
   converterSettings: () => request<ConverterSettingsView>("/api/admin/converters/settings"),
@@ -354,10 +354,9 @@ export const api = {
     request<ConverterActionResponse>(`/api/admin/converters/${id}/restart`, { method: "POST" }),
   checkConverterUpdate: (id: number) =>
     request<ConverterActionResponse>(`/api/admin/converters/${id}/check-update`, { method: "POST" }),
-  updateConverter: (id: number, sha256?: string) =>
+  updateConverter: (id: number) =>
     request<ConverterActionResponse>(`/api/admin/converters/${id}/update`, {
       method: "POST",
-      body: JSON.stringify(sha256 ? { sha256 } : {}),
     }),
   rollbackConverter: (id: number) =>
     request<ConverterActionResponse>(`/api/admin/converters/${id}/rollback`, { method: "POST" }),

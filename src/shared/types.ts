@@ -461,7 +461,7 @@ export interface CatalogEngine {
 export interface ConverterCatalogResponse {
   engines: CatalogEngine[];
   drivers: string[];
-  defaults: { dockerApiUrl: string; dockerNetwork: string; convertersDir: string };
+  defaults: { dockerApiUrl: string; dockerNetwork: string };
   warnings: string[];
 }
 
@@ -469,7 +469,6 @@ export interface ConverterSettingsView {
   dockerApiUrl: string;
   dockerNetwork: string;
   dockerConfigured: boolean;
-  convertersDir: string;
   autoUpdateCheckIntervalSec: number;
 }
 
@@ -537,12 +536,7 @@ export interface ConverterInstanceView {
   lastUpdateAt: number | null;
   lastError: string;
   message: string;
-  command: string;
-  args: string[];
   envKeys: string[];
-  binaryUrl: string;
-  binaryPath: string;
-  healthUrl: string;
   hasPreviousVersion: boolean;
   createdAt: number;
   updatedAt: number;
@@ -556,16 +550,11 @@ export interface ConverterListResponse {
 
 export interface InstallConverterInput {
   name: string;
-  driver?: "docker" | "process" | string;
+  driver?: "docker";
   image?: string;
   port?: number;
-  command?: string;
-  args?: string[];
   env?: Record<string, string>;
   dockerConfig?: DockerContainerConfig;
-  binaryUrl?: string;
-  binarySha256?: string;
-  healthUrl?: string;
   autoUpdate?: boolean;
   updateIntervalSec?: number;
 }

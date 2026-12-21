@@ -12,7 +12,6 @@ use axum::Json;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
-use tokio::process::Child;
 use tokio::sync::Mutex as AsyncMutex;
 
 use crate::app::AppState;
@@ -22,7 +21,9 @@ use crate::upstream::encrypt_token;
 static RELEASE_COUNTER: AtomicU64 = AtomicU64::new(1);
 static DIRECT_HTTP: std::sync::OnceLock<reqwest::Client> = std::sync::OnceLock::new();
 
-/// HTTP client that never uses system/env proxies. Used for Docker API and container/process
+const DOCKER_ONLY_ERROR: &str = "仅支持 Docker 驱动的转换器；受管进程模式已移除，请卸载该实例并改用 Docker 重新安装";
+
+/// HTTP client that never uses system/env proxies. Used for Docker API and container
 /// health checks on private container networks.
 pub(crate) fn direct_http() -> reqwest::Client {
     DIRECT_HTTP
@@ -38,7 +39,6 @@ pub(crate) fn direct_http() -> reqwest::Client {
 
 const CONVERTER_SETTINGS_KEY: &str = "converterSettings";
 const HEALTH_TIMEOUT: Duration = Duration::from_secs(15);
-const MAX_BINARY_BYTES: usize = 256 * 1024 * 1024;
 const DEFAULT_UPDATE_INTERVAL_SEC: u64 = 3600;
 
 #[derive(Debug, Clone)]
@@ -80,7 +80,7 @@ pub struct ConverterRecord {
 }
 
 impl ConverterRecord {
-    fn new(name: &str, engine: &str, driver: &str) -> Self {
+    pub(crate) fn new(name: &str, engine: &str, driver: &str) -> Self {
         Self {
             id: 0,
             name: name.into(),
@@ -119,10 +119,6 @@ impl ConverterRecord {
         }
     }
 
-    fn args(&self) -> Vec<String> {
-        serde_json::from_str(&self.args_json).unwrap_or_default()
-    }
-
     fn env(&self) -> HashMap<String, String> {
         serde_json::from_str(&self.env_json).unwrap_or_default()
     }
@@ -142,7 +138,6 @@ impl ConverterRecord {
 #[derive(Clone, Default)]
 pub struct ConverterService {
     pub ops: Arc<AsyncMutex<()>>,
-    pub children: Arc<AsyncMutex<HashMap<i64, Child>>>,
 }
 
 impl ConverterService {
@@ -1311,214 +1306,12 @@ async fn cleanup_container(docker: &DockerClient, container_id: &str) {
     let _ = docker.remove_container(container_id).await;
 }
 
-fn process_program(inst: &ConverterRecord) -> String {
-    if !inst.command.trim().is_empty() {
-        inst.command.trim().to_string()
-    } else {
-        inst.binary_path.trim().to_string()
-    }
-}
-
-fn process_args(inst: &ConverterRecord) -> Vec<String> {
-    let binary = inst.binary_path.clone();
-    inst.args()
-        .into_iter()
-        .map(|arg| arg.replace("{binary}", &binary))
-        .collect()
-}
-
-fn releases_dir(state: &AppState, inst: &ConverterRecord) -> PathBuf {
-    PathBuf::from(&state.config.converters_dir)
-        .join(&inst.name)
-        .join("releases")
-}
-
-fn process_log_path(state: &AppState, inst: &ConverterRecord) -> PathBuf {
-    PathBuf::from(&state.config.converters_dir)
-        .join(&inst.name)
-        .join("process.log")
-}
-
-async fn download_binary(state: &AppState, url: &str) -> Result<Vec<u8>, String> {
-    let parsed = url::Url::parse(url).map_err(|_| "二进制下载地址无效".to_string())?;
-    if !matches!(parsed.scheme(), "http" | "https") {
-        return Err("二进制下载地址仅支持 http:// 或 https://".into());
-    }
-    let response = state
-        .http
-        .get(url)
-        .timeout(Duration::from_secs(180))
-        .send()
-        .await
-        .map_err(|err| format!("下载二进制失败：{}", err.without_url()))?;
-    if !response.status().is_success() {
-        return Err(format!("下载二进制失败：HTTP {}", response.status().as_u16()));
-    }
-    if let Some(length) = response.content_length()
-        && length as usize > MAX_BINARY_BYTES
-    {
-        return Err(format!("二进制文件过大（{} 字节）", length));
-    }
-    let bytes = response
-        .bytes()
-        .await
-        .map_err(|err| format!("读取二进制失败：{}", err.without_url()))?;
-    if bytes.len() > MAX_BINARY_BYTES {
-        return Err(format!("二进制文件过大（{} 字节）", bytes.len()));
-    }
-    Ok(bytes.to_vec())
-}
-
-fn write_release_file(
-    state: &AppState,
-    inst: &ConverterRecord,
-    bytes: &[u8],
-    digest: &str,
-) -> Result<String, String> {
-    let dir = releases_dir(state, inst).join(digest.trim_start_matches("sha256:"));
-    std::fs::create_dir_all(&dir).map_err(|err| format!("创建版本目录失败：{err}"))?;
-    let filename = url::Url::parse(&inst.binary_url)
-        .ok()
-        .and_then(|url| {
-            url.path_segments()
-                .and_then(|mut segments| segments.next_back())
-                .map(str::to_string)
-        })
-        .filter(|name| {
-            !name.is_empty()
-                && name.len() <= 80
-                && name
-                    .chars()
-                    .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '.' | '_' | '-'))
-        })
-        .unwrap_or_else(|| "converter.bin".to_string());
-    let path = dir.join(filename);
-    std::fs::write(&path, bytes).map_err(|err| format!("写入二进制失败：{err}"))?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755));
-    }
-    Ok(path.to_string_lossy().to_string())
-}
-
-async fn spawn_process(state: &AppState, inst: &ConverterRecord) -> Result<Child, String> {
-    let program = process_program(inst);
-    if program.is_empty() {
-        return Err("实例未配置可执行命令或二进制文件".into());
-    }
-    let args = process_args(inst);
-    let log_path = process_log_path(state, inst);
-    if let Some(parent) = log_path.parent() {
-        std::fs::create_dir_all(parent).map_err(|err| format!("创建运行目录失败：{err}"))?;
-    }
-    if let Ok(meta) = std::fs::metadata(&log_path)
-        && meta.len() > 2 * 1024 * 1024
-    {
-        let _ = std::fs::write(&log_path, b"");
-    }
-    let log = std::fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(&log_path)
-        .map_err(|err| format!("打开进程日志失败：{err}"))?;
-    let log_err = log
-        .try_clone()
-        .map_err(|err| format!("打开进程日志失败：{err}"))?;
-    let mut cmd = tokio::process::Command::new(&program);
-    cmd.args(&args)
-        .stdin(Stdio::null())
-        .stdout(Stdio::from(log))
-        .stderr(Stdio::from(log_err));
-    for (key, value) in inst.env() {
-        cmd.env(key, value);
-    }
-    let child = cmd
-        .spawn()
-        .map_err(|err| format!("启动进程失败（{program}）：{err}"))?;
-    if let Some(pid) = child.id() {
-        let pid_path = PathBuf::from(&state.config.converters_dir)
-            .join(&inst.name)
-            .join("process.pid");
-        let _ = std::fs::write(pid_path, pid.to_string());
-    }
-    Ok(child)
-}
-
-fn kill_pid(pid: u32) {
-    #[cfg(windows)]
-    {
-        let _ = std::process::Command::new("taskkill")
-            .args(["/PID", &pid.to_string(), "/T", "/F"])
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status();
-    }
-    #[cfg(not(windows))]
-    {
-        let _ = std::process::Command::new("kill")
-            .args(["-9", &pid.to_string()])
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status();
-    }
-}
-
-async fn stop_process(state: &AppState, inst: &ConverterRecord) -> Result<(), String> {
-    let mut children = state.converters.children.lock().await;
-    if let Some(mut child) = children.remove(&inst.id) {
-        let _ = child.start_kill();
-        let _ = tokio::time::timeout(Duration::from_secs(5), child.wait()).await;
-    }
-    drop(children);
-    let pid_path = PathBuf::from(&state.config.converters_dir)
-        .join(&inst.name)
-        .join("process.pid");
-    if let Ok(raw) = std::fs::read_to_string(&pid_path) {
-        if let Ok(pid) = raw.trim().parse::<u32>() {
-            kill_pid(pid);
-        }
-        let _ = std::fs::remove_file(&pid_path);
-    }
-    Ok(())
-}
-
-async fn spawn_process_and_wait(
-    state: &AppState,
-    inst: &mut ConverterRecord,
-    timeout: Duration,
-) -> Result<(), String> {
-    let base_url = if !inst.health_url.trim().is_empty() {
-        inst.health_url.trim().trim_end_matches('/').to_string()
-    } else {
-        format!("http://127.0.0.1:{}", inst.port)
-    };
-    let child = spawn_process(state, inst).await?;
-    let pid = child.id();
-    state.converters.children.lock().await.insert(inst.id, child);
-    match wait_instance_healthy(&direct_http(), &base_url, timeout).await {
-        Ok(_) => Ok(()),
-        Err(err) => {
-            let _ = stop_process(state, inst).await;
-            if let Some(pid) = pid {
-                let pid_path = PathBuf::from(&state.config.converters_dir)
-                    .join(&inst.name)
-                    .join("process.pid");
-                let _ = pid;
-                let _ = pid_path;
-            }
-            Err(format!("进程启动后健康检查失败：{err}"))
-        }
-    }
-}
-
 fn build_view(state: &AppState, inst: &ConverterRecord) -> Value {
     let backend_url = inst
         .backend_id
         .and_then(|id| state.pool.snapshot().items.into_iter().find(|item| item.id == id))
         .map(|item| item.url)
         .unwrap_or_default();
-    let args = inst.args();
     let env_keys: Vec<String> = {
         let mut keys: Vec<String> = inst.env().into_keys().collect();
         keys.sort();
@@ -1547,13 +1340,8 @@ fn build_view(state: &AppState, inst: &ConverterRecord) -> Value {
         "lastUpdateAt": inst.last_update_at,
         "lastError": inst.last_error,
         "message": inst.message,
-        "command": if inst.driver == "process" { inst.command.clone() } else { String::new() },
-        "args": if inst.driver == "process" { args } else { Vec::new() },
         "envKeys": env_keys,
-        "binaryUrl": inst.binary_url,
-        "binaryPath": inst.binary_path,
-        "healthUrl": inst.health_url,
-        "hasPreviousVersion": if inst.driver == "docker" { !inst.previous_image_id.is_empty() } else { !inst.previous_binary_path.is_empty() },
+        "hasPreviousVersion": !inst.previous_image_id.is_empty(),
         "createdAt": inst.created_at,
         "updatedAt": inst.updated_at,
     })
@@ -1611,31 +1399,25 @@ async fn start_container_instance(
     Ok("容器实例已创建并启动".into())
 }
 
-async fn start_process_instance(
-    state: &AppState,
-    inst: &mut ConverterRecord,
-) -> Result<String, String> {
-    spawn_process_and_wait(state, inst, HEALTH_TIMEOUT).await?;
-    let base_url = if !inst.health_url.trim().is_empty() {
-        inst.health_url.trim().trim_end_matches('/').to_string()
+fn ensure_docker_instance(inst: &ConverterRecord) -> Result<(), String> {
+    if inst.driver == "docker" {
+        Ok(())
     } else {
-        format!("http://127.0.0.1:{}", inst.port)
-    };
-    sync_managed_backend(state, inst, &base_url, true).await?;
-    inst.status = "running".into();
-    inst.last_error = String::new();
-    Ok("受管进程已启动".into())
+        Err(DOCKER_ONLY_ERROR.into())
+    }
 }
 
 async fn start_instance_inner(
     state: &AppState,
     inst: &mut ConverterRecord,
 ) -> Result<String, String> {
-    let result = if inst.driver == "docker" {
-        start_container_instance(state, inst).await
-    } else {
-        start_process_instance(state, inst).await
-    };
+    if let Err(err) = ensure_docker_instance(inst) {
+        inst.status = "error".into();
+        inst.last_error = err.clone();
+        let _ = save_instance(state, inst).await;
+        return Err(err);
+    }
+    let result = start_container_instance(state, inst).await;
     match &result {
         Ok(message) => inst.message = message.clone(),
         Err(err) => {
@@ -1651,15 +1433,13 @@ async fn stop_instance_inner(
     state: &AppState,
     inst: &mut ConverterRecord,
 ) -> Result<String, String> {
-    let result = if inst.driver == "docker" {
+    ensure_docker_instance(inst)?;
+    let result = {
         let (docker, _) = docker_deps(state).await?;
         if !inst.container_id.is_empty() {
             let _ = docker.stop_container(&inst.container_id).await;
         }
         Ok("容器实例已停止".to_string())
-    } else {
-        stop_process(state, inst).await?;
-        Ok("受管进程已停止".to_string())
     };
     inst.status = "stopped".into();
     inst.message = "实例已停止".into();
@@ -1687,38 +1467,25 @@ async fn check_update_inner(
     state: &AppState,
     inst: &ConverterRecord,
 ) -> Result<(bool, String, String), String> {
-    if inst.driver == "docker" {
-        let (docker, _) = docker_deps(state).await?;
-        let latest = resolve_remote_digest(&docker, &state.http, &inst.image).await?;
-        let current = if !inst.current_digest.is_empty() {
-            inst.current_digest.clone()
-        } else {
-            inst.image_id.clone()
-        };
-        let available = latest != current && latest != inst.image_id;
-        Ok((available, current, latest))
+    ensure_docker_instance(inst)?;
+    let (docker, _) = docker_deps(state).await?;
+    let latest = resolve_remote_digest(&docker, &state.http, &inst.image).await?;
+    let current = if !inst.current_digest.is_empty() {
+        inst.current_digest.clone()
     } else {
-        if inst.binary_url.trim().is_empty() {
-            return Err("该进程实例未配置二进制下载地址".into());
-        }
-        let bytes = download_binary(state, &inst.binary_url).await?;
-        let hash = sha256_hex_bytes(&bytes);
-        let current = if inst.binary_sha256.is_empty() {
-            inst.binary_path.clone()
-        } else {
-            inst.binary_sha256.clone()
-        };
-        Ok((hash != inst.binary_sha256, current, hash))
-    }
+        inst.image_id.clone()
+    };
+    let available = latest != current && latest != inst.image_id;
+    Ok((available, current, latest))
 }
 
 async fn update_instance_inner(
     state: &AppState,
     mut inst: ConverterRecord,
-    expected_sha256: Option<String>,
 ) -> Result<UpdateOutcome, String> {
+    ensure_docker_instance(&inst)?;
     inst.last_checked_at = Some(now_ms());
-    if inst.driver == "docker" {
+    {
         let (docker, settings) = docker_deps(state).await?;
         let network = resolve_instance_network(&docker, &inst, &settings).await;
         let remote_digest = resolve_remote_digest(&docker, &state.http, &inst.image).await?;
@@ -1822,75 +1589,6 @@ async fn update_instance_inner(
             from: current,
             to: remote_digest,
         })
-    } else {
-        if inst.binary_url.trim().is_empty() {
-            return Err("该进程实例未配置二进制下载地址".into());
-        }
-        let bytes = download_binary(state, &inst.binary_url).await?;
-        let hash = sha256_hex_bytes(&bytes);
-        if let Some(expected) = expected_sha256
-            .map(|value| value.trim().to_ascii_lowercase())
-            .filter(|value| !value.is_empty())
-            && expected != hash
-        {
-            return Err(format!(
-                "二进制 SHA256 校验失败：期望 {expected}，实际 {hash}"
-            ));
-        }
-        if hash == inst.binary_sha256 && !inst.binary_path.is_empty() {
-            inst.message = "已是最新版本".into();
-            inst.last_error = String::new();
-            save_instance(state, &mut inst).await?;
-            return Ok(UpdateOutcome {
-                updated: false,
-                message: "已是最新版本".into(),
-                from: hash.clone(),
-                to: hash,
-            });
-        }
-        let new_path = write_release_file(state, &inst, &bytes, &hash)?;
-        let old = inst.clone();
-        stop_process(state, &old).await?;
-        inst.previous_command = old.command.clone();
-        inst.previous_binary_path = old.binary_path.clone();
-        inst.previous_digest = old.binary_sha256.clone();
-        inst.binary_path = new_path;
-        inst.binary_sha256 = hash.clone();
-        match spawn_process_and_wait(state, &mut inst, HEALTH_TIMEOUT).await {
-            Ok(()) => {
-                let base_url = if !inst.health_url.trim().is_empty() {
-                    inst.health_url.trim().trim_end_matches('/').to_string()
-                } else {
-                    format!("http://127.0.0.1:{}", inst.port)
-                };
-                let _ = sync_managed_backend(state, &mut inst, &base_url, true).await;
-                inst.status = "running".into();
-                inst.last_update_at = Some(now_ms());
-                inst.last_error = String::new();
-                inst.message = format!("已更新到 {}", short_digest(&hash));
-                save_instance(state, &mut inst).await?;
-                Ok(UpdateOutcome {
-                    updated: true,
-                    message: inst.message.clone(),
-                    from: old.binary_sha256.clone(),
-                    to: hash,
-                })
-            }
-            Err(err) => {
-                let _ = stop_process(state, &inst).await;
-                inst.previous_command = old.previous_command.clone();
-                inst.previous_binary_path = old.previous_binary_path.clone();
-                inst.previous_digest = old.previous_digest.clone();
-                inst.command = old.command.clone();
-                inst.binary_path = old.binary_path.clone();
-                inst.binary_sha256 = old.binary_sha256.clone();
-                let _ = spawn_process_and_wait(state, &mut inst, HEALTH_TIMEOUT).await;
-                inst.status = "running".into();
-                inst.last_error = format!("更新失败并已恢复旧版本：{err}");
-                save_instance(state, &mut inst).await?;
-                Err(format!("更新失败并已恢复旧版本：{err}"))
-            }
-        }
     }
 }
 
@@ -1903,7 +1601,8 @@ async fn rollback_instance_inner(
     state: &AppState,
     mut inst: ConverterRecord,
 ) -> Result<String, String> {
-    if inst.driver == "docker" {
+    ensure_docker_instance(&inst)?;
+    {
         if inst.previous_image_id.is_empty() {
             return Err("没有可回滚的历史镜像版本".into());
         }
@@ -1967,45 +1666,6 @@ async fn rollback_instance_inner(
             cleanup_container(&docker, &old.container_id).await;
         }
         Ok(inst.message.clone())
-    } else {
-        if inst.previous_binary_path.is_empty() && inst.previous_command.is_empty() {
-            return Err("没有可回滚的历史二进制版本".into());
-        }
-        let old = inst.clone();
-        stop_process(state, &old).await?;
-        inst.command = old.previous_command.clone();
-        inst.binary_path = old.previous_binary_path.clone();
-        inst.binary_sha256 = old.previous_digest.clone();
-        match spawn_process_and_wait(state, &mut inst, HEALTH_TIMEOUT).await {
-            Ok(()) => {
-                let base_url = if !inst.health_url.trim().is_empty() {
-                    inst.health_url.trim().trim_end_matches('/').to_string()
-                } else {
-                    format!("http://127.0.0.1:{}", inst.port)
-                };
-                let _ = sync_managed_backend(state, &mut inst, &base_url, true).await;
-                inst.previous_command = old.command.clone();
-                inst.previous_binary_path = old.binary_path.clone();
-                inst.previous_digest = old.binary_sha256.clone();
-                inst.status = "running".into();
-                inst.last_error = String::new();
-                inst.last_update_at = Some(now_ms());
-                inst.message = "已回滚到上一个版本".into();
-                save_instance(state, &mut inst).await?;
-                Ok(inst.message.clone())
-            }
-            Err(err) => {
-                let _ = stop_process(state, &inst).await;
-                inst.command = old.command.clone();
-                inst.binary_path = old.binary_path.clone();
-                inst.binary_sha256 = old.binary_sha256.clone();
-                let _ = spawn_process_and_wait(state, &mut inst, HEALTH_TIMEOUT).await;
-                inst.status = "running".into();
-                inst.last_error = format!("回滚失败并已恢复当前版本：{err}");
-                save_instance(state, &mut inst).await?;
-                Err(format!("回滚失败并已恢复当前版本：{err}"))
-            }
-        }
     }
 }
 
@@ -2014,8 +1674,6 @@ async fn uninstall_instance_inner(state: &AppState, inst: &ConverterRecord) -> R
         if let Ok((docker, _)) = docker_deps(state).await && !inst.container_id.is_empty() {
             cleanup_container(&docker, &inst.container_id).await;
         }
-    } else {
-        let _ = stop_process(state, inst).await;
     }
     remove_managed_backend(state, inst.backend_id);
     state
@@ -2025,10 +1683,10 @@ async fn uninstall_instance_inner(state: &AppState, inst: &ConverterRecord) -> R
     Ok(())
 }
 
-/// On startup, child processes from a previous run are gone: reset running process
-/// instances to stopped and disable their managed backend until started again.
-/// Docker containers keep running across restarts, so they are left untouched.
-pub(crate) fn reconcile_process_instances(
+/// Retire legacy process-driver instances: stop any local process recorded in
+/// CONVERTERS_DIR, disable their managed backend, and mark them unsupported so
+/// they can be uninstalled from the console. Docker containers are untouched.
+pub(crate) fn retire_legacy_process_instances(
     config: &crate::config::ServerConfig,
     db: &crate::db::GuardDatabase,
 ) {
@@ -2036,21 +1694,23 @@ pub(crate) fn reconcile_process_instances(
         return;
     };
     for mut inst in instances {
-        if inst.driver != "process" || inst.status != "running" {
+        if inst.driver == "docker" {
             continue;
         }
-        let pid_path = PathBuf::from(&config.converters_dir)
-            .join(&inst.name)
-            .join("process.pid");
-        if let Ok(raw) = std::fs::read_to_string(&pid_path) {
-            if let Ok(pid) = raw.trim().parse::<u32>() {
-                kill_pid(pid);
+        if inst.status == "running" {
+            let pid_path = PathBuf::from(&config.converters_dir)
+                .join(&inst.name)
+                .join("process.pid");
+            if let Ok(raw) = std::fs::read_to_string(&pid_path) {
+                if let Ok(pid) = raw.trim().parse::<u32>() {
+                    kill_pid(pid);
+                }
+                let _ = std::fs::remove_file(&pid_path);
             }
-            let _ = std::fs::remove_file(&pid_path);
         }
-        inst.status = "stopped".into();
-        inst.message = "服务重启后需重新启动".into();
-        inst.last_error.clear();
+        inst.status = "error".into();
+        inst.message = String::new();
+        inst.last_error = "受管进程模式已移除，请卸载该实例并改用 Docker 重新安装".into();
         inst.updated_at = now_ms();
         let _ = db.update_converter(&inst);
         if let Some(backend_id) = inst.backend_id
@@ -2060,6 +1720,22 @@ pub(crate) fn reconcile_process_instances(
             record.updated_at = now_ms();
             let _ = db.update_backend(&record);
         }
+    }
+}
+
+fn kill_pid(pid: u32) {
+    if cfg!(target_os = "windows") {
+        let _ = std::process::Command::new("taskkill")
+            .args(["/PID", &pid.to_string(), "/T", "/F"])
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status();
+    } else {
+        let _ = std::process::Command::new("kill")
+            .args(["-TERM", &pid.to_string()])
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status();
     }
 }
 
@@ -2078,6 +1754,7 @@ async fn load_instance(state: &AppState, id: i64) -> Result<ConverterRecord, Str
 pub async fn start_instance(state: &AppState, id: i64) -> Result<String, String> {
     let _guard = state.converters.ops.lock().await;
     let mut inst = load_instance(state, id).await?;
+    ensure_docker_instance(&inst)?;
     if inst.status == "running" {
         return Ok("实例已在运行".into());
     }
@@ -2087,6 +1764,7 @@ pub async fn start_instance(state: &AppState, id: i64) -> Result<String, String>
 pub async fn stop_instance(state: &AppState, id: i64) -> Result<String, String> {
     let _guard = state.converters.ops.lock().await;
     let mut inst = load_instance(state, id).await?;
+    ensure_docker_instance(&inst)?;
     if inst.status == "stopped" {
         return Ok("实例已停止".into());
     }
@@ -2096,6 +1774,7 @@ pub async fn stop_instance(state: &AppState, id: i64) -> Result<String, String> 
 pub async fn restart_instance(state: &AppState, id: i64) -> Result<String, String> {
     let _guard = state.converters.ops.lock().await;
     let mut inst = load_instance(state, id).await?;
+    ensure_docker_instance(&inst)?;
     if inst.status == "running" {
         let _ = stop_instance_inner(state, &mut inst).await;
     }
@@ -2106,6 +1785,7 @@ pub async fn restart_instance(state: &AppState, id: i64) -> Result<String, Strin
 pub async fn check_update_instance(state: &AppState, id: i64) -> Result<Value, String> {
     let _guard = state.converters.ops.lock().await;
     let mut inst = load_instance(state, id).await?;
+    ensure_docker_instance(&inst)?;
     let (available, current, latest) = check_update_inner(state, &inst).await?;
     inst.last_checked_at = Some(now_ms());
     inst.last_error = String::new();
@@ -2118,14 +1798,11 @@ pub async fn check_update_instance(state: &AppState, id: i64) -> Result<Value, S
     }))
 }
 
-pub async fn update_instance(
-    state: &AppState,
-    id: i64,
-    expected_sha256: Option<String>,
-) -> Result<Value, String> {
+pub async fn update_instance(state: &AppState, id: i64) -> Result<Value, String> {
     let _guard = state.converters.ops.lock().await;
     let inst = load_instance(state, id).await?;
-    let outcome = update_instance_inner(state, inst, expected_sha256).await?;
+    ensure_docker_instance(&inst)?;
+    let outcome = update_instance_inner(state, inst).await?;
     let fresh = load_instance(state, id).await?;
     Ok(json!({
         "updated": outcome.updated,
@@ -2139,6 +1816,7 @@ pub async fn update_instance(
 pub async fn rollback_instance_api(state: &AppState, id: i64) -> Result<Value, String> {
     let _guard = state.converters.ops.lock().await;
     let inst = load_instance(state, id).await?;
+    ensure_docker_instance(&inst)?;
     let message = rollback_instance_inner(state, inst).await?;
     let fresh = load_instance(state, id).await?;
     Ok(json!({ "ok": true, "message": message, "instance": build_view(state, &fresh) }))
@@ -2153,21 +1831,14 @@ pub async fn uninstall_instance(state: &AppState, id: i64) -> Result<String, Str
 
 pub async fn logs_instance(state: &AppState, id: i64, tail: u32) -> Result<String, String> {
     let inst = load_instance(state, id).await?;
+    ensure_docker_instance(&inst)?;
     let tail = tail.clamp(1, 1000);
-    if inst.driver == "docker" {
-        let (docker, _) = docker_deps(state).await?;
-        if inst.container_id.is_empty() {
-            return Ok(String::new());
-        }
-        let text = docker.container_logs(&inst.container_id, tail).await?;
-        Ok(tail_text(&text, tail as usize))
-    } else {
-        let path = process_log_path(state, &inst);
-        match std::fs::read_to_string(path) {
-            Ok(text) => Ok(tail_text(&text, tail as usize)),
-            Err(_) => Ok(String::new()),
-        }
+    let (docker, _) = docker_deps(state).await?;
+    if inst.container_id.is_empty() {
+        return Ok(String::new());
     }
+    let text = docker.container_logs(&inst.container_id, tail).await?;
+    Ok(tail_text(&text, tail as usize))
 }
 
 #[derive(Debug, Serialize)]
@@ -2185,7 +1856,7 @@ pub async fn auto_update_sweep(state: &AppState) -> Vec<AutoUpdateResult> {
     let now = now_ms();
     let mut results = Vec::new();
     for mut inst in instances {
-        if !inst.auto_update || inst.status != "running" {
+        if inst.driver != "docker" || !inst.auto_update || inst.status != "running" {
             continue;
         }
         let interval_ms = inst.update_interval_sec.max(60) as i64 * 1000;
@@ -2196,7 +1867,7 @@ pub async fn auto_update_sweep(state: &AppState) -> Vec<AutoUpdateResult> {
         }
         inst.last_checked_at = Some(now);
         let _ = state.db.update_converter(&inst);
-        match update_instance_inner(state, inst.clone(), None).await {
+        match update_instance_inner(state, inst.clone()).await {
             Ok(outcome) => results.push(AutoUpdateResult {
                 instance_id: inst.id,
                 name: inst.name.clone(),
@@ -2364,39 +2035,28 @@ fn backend_view_for_id(
 }
 
 async fn current_instance_url(state: &AppState, inst: &ConverterRecord) -> Result<String, String> {
-    if inst.driver == "docker" {
-        if inst.container_id.is_empty() {
-            return Err("转换器实例尚未启动容器，请先在「转换器」页启动后再关联后端".into());
-        }
-        let (docker, settings) = docker_deps(state).await?;
-        let info = docker
-            .inspect_container(&inst.container_id)
-            .await
-            .map_err(|_| "转换器容器不存在，请先在「转换器」页启动或重启实例".to_string())?;
-        let running = info
-            .pointer("/State/Running")
-            .and_then(Value::as_bool)
-            .unwrap_or(false);
-        if !running {
-            return Err("转换器实例未运行，请先在「转换器」页启动后再关联后端".into());
-        }
-        let network = resolve_instance_network(&docker, inst, &settings).await;
-        let ip = container_ip(&info, &network);
-        if ip.is_empty() {
-            return Err("无法获取转换器容器 IP，请检查实例网络配置".into());
-        }
-        Ok(container_url(&ip, inst.port))
-    } else {
-        if inst.status != "running" {
-            return Err("转换器实例未运行，请先在「转换器」页启动后再关联后端".into());
-        }
-        let health = inst.health_url.trim().trim_end_matches('/');
-        if health.is_empty() {
-            Ok(format!("http://127.0.0.1:{}", inst.port))
-        } else {
-            Ok(health.to_string())
-        }
+    ensure_docker_instance(inst)?;
+    if inst.container_id.is_empty() {
+        return Err("转换器实例尚未启动容器，请先在「转换器」页启动后再关联后端".into());
     }
+    let (docker, settings) = docker_deps(state).await?;
+    let info = docker
+        .inspect_container(&inst.container_id)
+        .await
+        .map_err(|_| "转换器容器不存在，请先在「转换器」页启动或重启实例".to_string())?;
+    let running = info
+        .pointer("/State/Running")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    if !running {
+        return Err("转换器实例未运行，请先在「转换器」页启动后再关联后端".into());
+    }
+    let network = resolve_instance_network(&docker, inst, &settings).await;
+    let ip = container_ip(&info, &network);
+    if ip.is_empty() {
+        return Err("无法获取转换器容器 IP，请检查实例网络配置".into());
+    }
+    Ok(container_url(&ip, inst.port))
 }
 
 async fn apply_bind_backend_overrides(
@@ -2534,11 +2194,10 @@ pub async fn catalog_handler(State(state): State<AppState>, headers: HeaderMap) 
     let settings = effective_settings(&state);
     Json(json!({
         "engines": catalog(),
-        "drivers": ["docker", "process"],
+        "drivers": ["docker"],
         "defaults": {
             "dockerApiUrl": settings.docker_api_url,
             "dockerNetwork": settings.docker_network,
-            "convertersDir": state.config.converters_dir,
         },
         "warnings": [
             "Docker API 暴露了宿主机的容器管理权限：请只通过受限 docker-socket-proxy 在内网提供，切勿直接暴露公网。",
@@ -2558,7 +2217,6 @@ pub async fn get_settings_handler(State(state): State<AppState>, headers: Header
         "dockerApiUrl": settings.docker_api_url,
         "dockerNetwork": settings.docker_network,
         "dockerConfigured": docker_configured,
-        "convertersDir": state.config.converters_dir,
         "autoUpdateCheckIntervalSec": state.config.converter_auto_update_check_sec,
     }))
     .into_response()
@@ -2738,12 +2396,7 @@ pub struct InstallConverterBody {
     pub driver: Option<String>,
     pub image: Option<String>,
     pub port: Option<u16>,
-    pub command: Option<String>,
-    pub args: Option<Vec<String>>,
     pub env: Option<HashMap<String, String>>,
-    pub binary_url: Option<String>,
-    pub binary_sha256: Option<String>,
-    pub health_url: Option<String>,
     pub auto_update: Option<bool>,
     pub update_interval_sec: Option<u64>,
     pub docker_config: Option<DockerConfig>,
@@ -2778,8 +2431,11 @@ pub async fn install_instance_handler(
         .unwrap_or_else(|| "docker".into())
         .trim()
         .to_ascii_lowercase();
-    if !matches!(driver.as_str(), "docker" | "process") {
-        return api_error(StatusCode::BAD_REQUEST, "驱动仅支持 docker 或 process");
+    if driver != "docker" {
+        return api_error(
+            StatusCode::BAD_REQUEST,
+            "仅支持 Docker 安装方式；受管进程模式已移除",
+        );
     }
     let port = body.port.unwrap_or(25500).max(1);
     if port == 0 {
@@ -2803,98 +2459,26 @@ pub async fn install_instance_handler(
         &format!("conv-{}", hex::encode(rand::random::<[u8; 16]>())),
         state.config.secret_key.as_deref(),
     );
-    match driver.as_str() {
-        "docker" => {
-            let default_image = catalog_item
-                .get("image")
-                .and_then(Value::as_str)
-                .unwrap_or("");
-            let raw_image = body
-                .image
-                .as_deref()
-                .filter(|value| !value.trim().is_empty())
-                .unwrap_or(default_image);
-            let image = match sanitize_image(raw_image) {
-                Ok(image) => image,
-                Err(err) => return api_error(StatusCode::BAD_REQUEST, &err),
-            };
-            record.image = image;
-            let docker_config = match normalize_docker_config(body.docker_config.unwrap_or_default()) {
-                Ok(cfg) => cfg,
-                Err(err) => return api_error(StatusCode::BAD_REQUEST, &err),
-            };
-            record.set_docker_config(&docker_config);
-        }
-        _ => {
-            let command = body.command.unwrap_or_default().trim().to_string();
-            let binary_url = match body.binary_url.unwrap_or_default().trim().to_string() {
-                value if value.is_empty() => String::new(),
-                value => match validate_http_url(&value, "二进制下载地址") {
-                    Ok(value) => value,
-                    Err(err) => return api_error(StatusCode::BAD_REQUEST, &err),
-                },
-            };
-            let binary_sha256 = body
-                .binary_sha256
-                .unwrap_or_default()
-                .trim()
-                .to_ascii_lowercase();
-            if !binary_sha256.is_empty()
-                && (binary_sha256.len() != 64
-                    || !binary_sha256.chars().all(|ch| ch.is_ascii_hexdigit()))
-            {
-                return api_error(StatusCode::BAD_REQUEST, "SHA256 需为 64 位十六进制字符串");
-            }
-            if command.is_empty() && binary_url.is_empty() {
-                return api_error(
-                    StatusCode::BAD_REQUEST,
-                    "进程模式需要填写启动命令或二进制下载地址",
-                );
-            }
-            if !binary_sha256.is_empty() && binary_url.is_empty() {
-                return api_error(
-                    StatusCode::BAD_REQUEST,
-                    "仅在配置二进制下载地址时可提供 SHA256",
-                );
-            }
-            let args: Vec<String> = body
-                .args
-                .unwrap_or_default()
-                .into_iter()
-                .map(|arg| arg.chars().take(512).collect::<String>())
-                .take(32)
-                .collect();
-            record.command = command;
-            record.args_json = serde_json::to_string(&args).unwrap_or_else(|_| "[]".into());
-            record.binary_url = binary_url;
-            record.health_url = match validate_http_url(
-                &body.health_url.unwrap_or_default(),
-                "健康检查地址",
-            ) {
-                Ok(value) => value,
-                Err(err) => return api_error(StatusCode::BAD_REQUEST, &err),
-            };
-            if !record.binary_url.is_empty() {
-                let bytes = match download_binary(&state, &record.binary_url).await {
-                    Ok(bytes) => bytes,
-                    Err(err) => return api_error(StatusCode::BAD_REQUEST, &err),
-                };
-                let digest = sha256_hex_bytes(&bytes);
-                if !binary_sha256.is_empty() && binary_sha256 != digest {
-                    return api_error(
-                        StatusCode::BAD_REQUEST,
-                        &format!("二进制 SHA256 校验失败：期望 {binary_sha256}，实际 {digest}"),
-                    );
-                }
-                match write_release_file(&state, &record, &bytes, &digest) {
-                    Ok(path) => {
-                        record.binary_path = path;
-                        record.binary_sha256 = digest;
-                    }
-                    Err(err) => return api_error(StatusCode::INTERNAL_SERVER_ERROR, &err),
-                }
-            }
-        }
+    {
+        let default_image = catalog_item
+            .get("image")
+            .and_then(Value::as_str)
+            .unwrap_or("");
+        let raw_image = body
+            .image
+            .as_deref()
+            .filter(|value| !value.trim().is_empty())
+            .unwrap_or(default_image);
+        let image = match sanitize_image(raw_image) {
+            Ok(image) => image,
+            Err(err) => return api_error(StatusCode::BAD_REQUEST, &err),
+        };
+        record.image = image;
+        let docker_config = match normalize_docker_config(body.docker_config.unwrap_or_default()) {
+            Ok(cfg) => cfg,
+            Err(err) => return api_error(StatusCode::BAD_REQUEST, &err),
+        };
+        record.set_docker_config(&docker_config);
     }
     let mut record = match state.db.insert_converter(&record) {
         Ok(record) => record,
@@ -2979,6 +2563,9 @@ pub async fn patch_instance_handler(
         Ok(inst) => inst,
         Err(err) => return api_error(StatusCode::NOT_FOUND, &err),
     };
+    if let Err(err) = ensure_docker_instance(&inst) {
+        return api_error(StatusCode::BAD_REQUEST, &err);
+    }
     if let Some(auto_update) = body.auto_update {
         inst.auto_update = auto_update;
     }
@@ -3066,6 +2653,9 @@ pub async fn start_instance_handler(
 
 fn instance_action_error(state: &AppState, id: i64, err: String) -> Response {
     let inst = state.db.get_converter(id).ok().flatten();
+    if inst.as_ref().is_some_and(|item| item.driver != "docker") {
+        return api_error(StatusCode::BAD_REQUEST, &err);
+    }
     (
         StatusCode::BAD_GATEWAY,
         Json(json!({
@@ -3126,23 +2716,15 @@ pub async fn check_update_handler(
     }
 }
 
-#[derive(Deserialize, Default)]
-#[serde(rename_all = "camelCase")]
-pub struct UpdateInstanceBody {
-    pub sha256: Option<String>,
-}
-
 pub async fn update_instance_handler(
     State(state): State<AppState>,
     headers: HeaderMap,
     Path(id): Path<i64>,
-    body: Option<Json<UpdateInstanceBody>>,
 ) -> Response {
     if let Some(r) = crate::admin::require_auth(&headers, &state) {
         return r;
     }
-    let body = body.map(|Json(body)| body).unwrap_or_default();
-    match update_instance(&state, id, body.sha256).await {
+    match update_instance(&state, id).await {
         Ok(value) => {
             crate::admin::audit(
                 &state,
@@ -3498,11 +3080,11 @@ mod tests {
     use crate::db::GuardDatabase;
 
     #[test]
-    fn reconcile_resets_stale_process_instances_but_keeps_docker() {
+    fn retire_legacy_process_instances_marks_process_unsupported_and_keeps_docker() {
         let db = GuardDatabase::open(":memory:").unwrap();
         let mut cfg = ServerConfig::from_env();
         cfg.converters_dir = std::env::temp_dir()
-            .join(format!("subgate-reconcile-{}", now_ms()))
+            .join(format!("subgate-retire-{}", now_ms()))
             .to_string_lossy()
             .to_string();
         let p_backend = db
@@ -3543,11 +3125,11 @@ mod tests {
         docker_rec.port = 8;
         let docker_rec = db.insert_converter(&docker_rec).unwrap();
 
-        reconcile_process_instances(&cfg, &db);
+        retire_legacy_process_instances(&cfg, &db);
 
         let after_proc = db.get_converter(proc_rec.id).unwrap().unwrap();
-        assert_eq!(after_proc.status, "stopped");
-        assert_eq!(after_proc.message, "服务重启后需重新启动");
+        assert_eq!(after_proc.status, "error");
+        assert!(after_proc.last_error.contains("受管进程模式已移除"));
         assert!(!db.get_backend(p_backend.id).unwrap().unwrap().enabled);
         let after_docker = db.get_converter(docker_rec.id).unwrap().unwrap();
         assert_eq!(after_docker.status, "running");

@@ -431,9 +431,9 @@ SQLite 表：
 
 ## 10. 转换器托管与 subconverter 接口适配
 
-### 10.1 托管转换器（Docker / 受管进程）
+### 10.1 托管转换器（仅 Docker）
 
-后台「转换器」页提供统一入口，旧的「后端」页仍保留手动添加外部后端的能力（`source=manual`）。目前自部署转换器仅支持 `subconverter` 引擎，不再支持外部自定义适配器协议。
+后台「转换器」页提供统一入口，旧的「后端」页仍保留手动添加外部后端的能力（`source=manual`）。目前自部署转换器仅支持 `subconverter` 引擎和 Docker 安装方式，不再支持外部自定义适配器协议或本地受管进程 / 二进制模式。
 
 - **转换器目录**：仅内置 `subconverter` 官方镜像（`tindy2013/subconverter:latest`，容器端口 25500）。修改器会记录手动添加的外部后端，托管实例不会替换它们。
 - **Docker 驱动**：通过 Docker Engine HTTP API 创建并管理带 `subgate.managed=true` 标签的容器。需要先在「转换器 → Docker 设置」或环境变量 `DOCKER_API_URL` 配置 HTTP 端点；**不支持直接填写 `unix://` socket**，推荐使用受限的 `docker-socket-proxy`（见 `docker-compose.managed.yml`）。`DOCKER_NETWORK`/后台网络留空时，会尝试读取 subgate 自身容器网络（无法识别回退 `bridge`）；托管容器通过容器 IP 直连，内部探测使用绕过系统代理的直连客户端。
@@ -441,15 +441,14 @@ SQLite 表：
   - `network`：从 Docker 网络列表选择实例挂载网络，留空沿用全局默认网络；不支持 `host` / `none`（实例需要容器 IP 直连健康检查与后端流量）。
   - `mounts`：最多 16 条 bind 挂载或 Docker 命名卷 `{source, target, readOnly}`；容器内路径必须为以 `/` 开头的绝对路径且不能重复。
   - `ports`：最多 32 条端口映射 `{hostIp, hostPort, containerPort, protocol}`；`hostPort` 留空由 Docker 随机分配，`protocol` 支持 `tcp`/`udp`，容器主端口会自动暴露。
-  - `dns`（最多 8 个 IPv4/IPv6）、`extraHosts`（最多 16 条 `host=ip`，IP 支持 IPv6 或 `host-gateway`）、`restartPolicy`（`no` / `on-failure` / `always` / `unless-stopped`，默认 `unless-stopped`）以及环境变量（每行 `KEY=VALUE`，最多 32 个，Docker 与进程驱动通用）。
+  - `dns`（最多 8 个 IPv4/IPv6）、`extraHosts`（最多 16 条 `host=ip`，IP 支持 IPv6 或 `host-gateway`）、`restartPolicy`（`no` / `on-failure` / `always` / `unless-stopped`，默认 `unless-stopped`）以及环境变量（每行 `KEY=VALUE`，最多 32 个，仅用于 Docker 容器）。
   - 配置保存在 `converter_instances.docker_config_json`；安装、自动更新、回滚、停止后重新启动都会沿用。运行中的实例通过「容器配置」保存（`PATCH /api/admin/converters/{id}` 的 `dockerConfig`）会重建容器并切换托管后端，新容器健康检查或切换失败时清理新容器并恢复旧容器；停止状态的实例修改配置会移除旧容器，下次启动按新配置重建。
   - 若实例配置了固定宿主机端口映射，重建/更新/回滚时会先停止旧容器以避免端口占用冲突，因此会出现短暂中断；端口冲突导致启动失败时自动恢复旧容器。
   - 为保持 Docker API 最小权限，不提供 privileged、capabilities、device/GPU、host PID、自定义 Docker socket 等宿主机特权选项；以上功能仅依赖 `docker-socket-proxy` 已放行的 `containers` / `networks` 接口，无需新增代理权限。
-- **受管进程驱动**：适用于无 Docker 环境。安装时填写启动命令（如 `converter` 或 `bun`）、参数（支持 `{binary}` 占位符替换为当前二进制路径）、环境变量、端口与可选二进制下载地址 + SHA256。下载物保存于 `CONVERTERS_DIR`（默认 `$DATA_DIR/converters`），日志写入同目录 `process.log`。
+- **仅 Docker 安装**：安装对话框固定为 Docker 容器方式，只需填写实例名称、容器端口、镜像地址、Docker 容器高级配置与环境变量；`POST /api/admin/converters` 对 `driver=process` 返回 400。升级前遗留的进程模式实例会在启动时标记为不可用并禁用其托管后端，仅允许在页面卸载后改用 Docker 重新安装（旧数据库列保留忽略）。
 - **生命周期**：安装后自动启动并探测健康（`GET /version`）；支持启动、停止、重启、删除（卸载同时删除托管后端）、查看最近日志。
 - **更新与回滚**：
-  - Docker：先解析远端镜像摘要（优先 Docker Engine `/distribution/{image}/json`，失败时回退镜像仓库匿名 v2 接口），需要时拉取新镜像；采用蓝绿流程创建并启动新容器 → 健康检查 → 切换托管后端地址并清空缓存 → 删除旧容器。任何一步失败都会清理新容器、保留旧实例继续运行。成功后保留上一版本镜像 ID，可一键回滚。
-  - 进程：下载新二进制并校验 SHA256（更新接口可显式传 `sha256` 进行强制校验），写入新版本目录后停止旧进程、启动新进程并等待健康检查；失败自动恢复旧版本并保持运行。支持回滚到上一二进制。
+  - 先解析远端镜像摘要（优先 Docker Engine `/distribution/{image}/json`，失败时回退镜像仓库匿名 v2 接口），需要时拉取新镜像；采用蓝绿流程创建并启动新容器 → 健康检查 → 切换托管后端地址并清空缓存 → 删除旧容器。任何一步失败都会清理新容器、保留旧实例继续运行。成功后保留上一版本镜像 ID，可一键回滚。
   - 自动更新：每个实例可开启 `autoUpdate` 与 `updateIntervalSec`（60–86400 秒）；后台任务按 `CONVERTER_AUTO_UPDATE_CHECK_SEC`（默认 60 秒）扫描到期实例执行更新。也可在页面点击「立即执行自动更新检查」或调用 `POST /api/admin/converters/auto-update/run`。
   - 托管后端受保护：在后端页不能修改托管后端的地址、Token，也不能直接删除，需在「转换器」页卸载实例；编辑托管后端时只提交权重、启停、超时与标签，自定义标签会在转换器更新/重建同步时保留。
   - 添加后端关联转换器：后端页「添加节点」默认提供「关联已部署转换器」，选择实例后自动展示并复用其实时地址与 Token；已经自动登记为托管后端的实例会直接提供「编辑该托管后端」，无需重复填写任何字段，也不会创建重复节点。仅当实例未登记（旧数据或异常解除关联）时调用 `POST /api/admin/converters/{id}/bind-backend`，服务端按实例当前运行地址重建并绑定托管后端；实例未运行时返回明确错误。仍可切换「手动填写外部后端」添加外部 subconverter 节点。
@@ -468,9 +467,9 @@ SQLite 表：
 
 ### 10.4 新增管理 API 与配置
 
-- `GET /api/admin/converters/catalog`：转换器目录（仅 subconverter）、驱动、默认配置与安全警告
-- `GET /api/admin/converters` / `POST /api/admin/converters`：实例列表 / 安装（仅支持 `engine=subconverter`，其他引擎返回 400）
-- `PATCH /api/admin/converters/{id}` / `DELETE /api/admin/converters/{id}`：修改自动更新配置或 Docker 容器配置（`dockerConfig`，运行中实例会重建容器）/ 卸载
+- `GET /api/admin/converters/catalog`：转换器目录（仅 subconverter，驱动仅 `docker`）、默认配置与安全警告
+- `GET /api/admin/converters` / `POST /api/admin/converters`：实例列表 / 安装（仅支持 `engine=subconverter` 与 `driver=docker`，其他引擎或进程驱动返回 400）
+- `PATCH /api/admin/converters/{id}` / `DELETE /api/admin/converters/{id}`：修改自动更新配置或 Docker 容器配置（`dockerConfig`，运行中实例会重建容器）/ 卸载（遗留进程模式实例仅允许卸载）
 - `POST /api/admin/converters/{id}/start|stop|restart|check-update|update|rollback`；`GET /api/admin/converters/{id}/logs?tail=200`
 - `POST /api/admin/converters/auto-update/run`：立即执行一次到期自动更新扫描
 - `POST /api/admin/converters/{id}/bind-backend`：将已部署转换器关联为托管后端（自动复用运行地址与 Token；已关联时幂等返回，可附带 `weight` / `enabled` / `drain` / `timeoutMs` / `tags` 覆盖项）
@@ -478,7 +477,7 @@ SQLite 表：
 - `GET /api/admin/converters/docker/networks`：列出 Docker 网络供实例挂载网络选择
 - `GET /api/admin/converters/settings` 返回当前默认网络；`converter_instances` 表保存实例与 `docker_config_json` 容器高级配置（旧库启动时自动补列）
 - `GET /api/admin/backends/weight-suggestions`
-- 环境变量：`DOCKER_API_URL`、`DOCKER_NETWORK`、`CONVERTERS_DIR`、`CONVERTER_AUTO_UPDATE_CHECK_SEC`（后台设置优先于环境变量默认值）。数据库新增 `converter_instances` 表，`backends` 表新增 `source`（旧版 `engine` / `capabilities_json` 与 `request_logs.route_rule` / `route_reason` 列不再使用，旧库可保留忽略）。
+- 环境变量：`DOCKER_API_URL`、`DOCKER_NETWORK`、`CONVERTER_AUTO_UPDATE_CHECK_SEC`（后台设置优先于环境变量默认值）；托管转换器仅使用 Docker 驱动，`CONVERTERS_DIR` 不再提供配置。数据库新增 `converter_instances` 表，`backends` 表新增 `source`（旧版 `engine` / `capabilities_json` 与 `request_logs.route_rule` / `route_reason` 列不再使用，旧库可保留忽略）。
 
 ## 11. 注意事项与已知限制
 

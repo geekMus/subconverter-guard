@@ -65,12 +65,12 @@ docker run -d \
 docker compose -f docker-compose.yml -f docker-compose.ports.yml -f docker-compose.managed.yml up -d
 ```
 
-- 叠加层会启动 `docker-socket-proxy`（仅内网 `expose` 2375，不发布宿主机端口），并向 `subgate` 注入 `DOCKER_API_URL=http://docker-socket-proxy:2375`、`DOCKER_NETWORK`、`CONVERTERS_DIR=/data/converters`、`CONVERTER_AUTO_UPDATE_CHECK_SEC`。
+- 叠加层会启动 `docker-socket-proxy`（仅内网 `expose` 2375，不发布宿主机端口），并向 `subgate` 注入 `DOCKER_API_URL=http://docker-socket-proxy:2375`、`DOCKER_NETWORK`、`CONVERTER_AUTO_UPDATE_CHECK_SEC`。
 - **安全提示**：`docker-socket-proxy` 代理了 Docker Engine API，具备创建/启动/停止/删除容器的权限。仅在可信内网使用；不要将其端口映射到宿主机或公网；不需要后台托管 Docker 转换器时不要加载本叠加层。模板已放行 `CONTAINERS`/`IMAGES`/`NETWORKS`/`DISTRIBUTION`/`POST` 以及容器启动/停止/重启所需的 `ALLOW_START`/`ALLOW_STOP`/`ALLOW_RESTARTS`/`VERSION`/`PING`；如需更严格隔离，可逐项收紧并自行验证创建、启动、停止、删除与拉取流程。
 - 后台「转换器 → Docker 设置」可覆盖 `DOCKER_API_URL` / `DOCKER_NETWORK`（数据库优先于环境变量），并执行连通性测试（列出网络与解析目标网络）；网络列表同时用于实例级挂载网络选择。
 - 每个 Docker 转换器实例可单独配置挂载网络、bind/命名卷挂载（只读/读写）、端口映射（宿主机 IP/端口/协议，宿主端口可留空随机分配）、DNS、额外 Hosts、环境变量与重启策略（`no`/`on-failure`/`always`/`unless-stopped`），并可在实例卡片「容器配置」中修改后自动重建。上述能力只使用容器创建参数与既有的 `/networks` 查询，`docker-socket-proxy` 无需增加 `EXEC`、`VOLUMES`、`SYSTEM` 等额外放行项；不支持 `host`/`none` 网络模式，也不支持 privileged、device/GPU、capabilities 等宿主机特权配置。
 - 带固定宿主机端口的实例在更新、回滚或重配时会先停止旧容器再启动新容器以避免端口冲突，因此会短暂中断；启动失败会自动恢复旧容器。带挂载目录或端口映射时请自行确认宿主机路径、端口占用与防火墙范围；宿主机端口映射会绕过默认的「不发布任何端口」策略，仅在确有需要时配置并限制 `HostIp`。
-- 托管容器的数据均保存在本服务 SQLite 的 `converter_instances` 表（含 `docker_config_json` 实例级容器配置）；受管进程模式的文件位于 `CONVERTERS_DIR`（默认 `$DATA_DIR/converters`，容器部署即 `/data/converters`，随 `./data:/data` 持久化）。备份/迁移时请同时保留数据库与 `converters` 目录。
+- 托管转换器仅支持 Docker 驱动，实例配置保存在本服务 SQLite 的 `converter_instances` 表（含 `docker_config_json` 实例级容器配置），备份/迁移时保留数据库即可。升级前遗留的进程模式实例会在启动时标记为不可用并禁用对应托管后端，可在「转换器」页卸载后改用 Docker 重新安装。
 - 托管后端（`source=managed`）由实例管理：后端页禁止修改其地址/Token 与直接删除；请在「转换器」页卸载实例。卸载不会删除已拉取的镜像。后端页「添加节点」支持关联已部署转换器，自动展示并复用实例的地址与 Token；已自动登记的实例直接提供托管后端编辑（权重/启停/超时/标签），异常未登记时可通过 `POST /api/admin/converters/{id}/bind-backend` 重新绑定。
 - 自动更新由后台任务按 `CONVERTER_AUTO_UPDATE_CHECK_SEC` 扫描到期实例；Docker 更新采用蓝绿流程（失败保留旧版本并清理新容器），进程更新失败自动恢复旧进程。上游镜像不兼容时可使用「回滚」。
 - 镜像仓库检查更新时，Docker 驱动优先调用 Docker Engine `/distribution/{image}/json`，失败时回退镜像仓库匿名 v2 接口（支持 Docker Hub 与常见 Bearer 鉴权）；私有仓库可能需要直接执行「更新」拉取。

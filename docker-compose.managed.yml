@@ -42,7 +42,6 @@ services:
     environment:
       DOCKER_API_URL: http://docker-socket-proxy:2375
       DOCKER_NETWORK: ${DOCKER_NETWORK:-}
-      CONVERTERS_DIR: /data/converters
       CONVERTER_AUTO_UPDATE_CHECK_SEC: ${CONVERTER_AUTO_UPDATE_CHECK_SEC:-60}
     depends_on:
       - docker-socket-proxy

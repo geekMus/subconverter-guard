@@ -78,7 +78,7 @@
   - 订阅管理：可按订阅 ID 单独限制请求频率（后台「设置」页）
 
 - **内置转换器托管与 subconverter 接口适配**
-  - 后台「转换器」页提供转换器目录：目前自部署后端仅支持 `subconverter` 引擎，可一键用 Docker 托管安装 subconverter 官方镜像（`tindy2013/subconverter:latest`，容器端口 25500）；也支持非 Docker 环境的受管进程 / 二进制模式（启动命令、下载地址与 SHA256 校验、健康检查与日志）。
+  - 后台「转换器」页提供转换器目录：目前自部署后端仅支持 `subconverter` 引擎，仅支持 Docker 托管安装 subconverter 官方镜像（`tindy2013/subconverter:latest`，容器端口 25500）；不再提供本地受管进程 / 二进制安装方式。旧版本遗留的进程模式实例升级后会标记为不可用，仅支持卸载后改用 Docker 重新安装。
   - Docker 托管实例支持实例级自定义配置：选择挂载网络（从 Docker 网络列表选择，留空沿用全局默认）、bind/命名卷挂载（只读/读写）、端口映射（宿主机 IP/端口/协议）、DNS、额外 Hosts、环境变量与重启策略，可在安装时填写或安装后在「容器配置」中修改并自动重建容器；配置会随更新与回滚保留。
   - 后端页「添加节点」支持直接「关联已部署转换器」：自动带出实例的运行地址与 Token，已自动登记的转换器无需重复填写（可直接编辑该托管后端的权重/启停/超时/标签）；仅保留手动添加外部 subconverter 后端作为备用入口。
   - 托管实例自动登记为受保护的「托管后端」（`source=managed`），启停、更新、回滚、卸载都会同步后端池；Docker 更新采用蓝绿流程（新容器健康检查通过后再切换后端，失败保留旧版本并清理新容器），支持手动检查更新/更新/回滚/查看日志（弹窗支持刷新与一键复制），以及按实例开启自动更新与检查间隔（后台任务按 `CONVERTER_AUTO_UPDATE_CHECK_SEC` 定期扫描）。
@@ -117,7 +117,7 @@ docker compose -f docker-compose.yml -f docker-compose.ports.yml up -d
 docker compose logs subgate 2>&1 | grep "generated random admin password"
 ```
 
-如需在后台直接托管安装、更新或回滚转换器容器，可额外叠加 `docker-compose.managed.yml`（新增受限的 `docker-socket-proxy` 服务，并向 `subgate` 注入 `DOCKER_API_URL` / `DOCKER_NETWORK` / `CONVERTERS_DIR`）：
+如需在后台直接托管安装、更新或回滚转换器容器，可额外叠加 `docker-compose.managed.yml`（新增受限的 `docker-socket-proxy` 服务，并向 `subgate` 注入 `DOCKER_API_URL` / `DOCKER_NETWORK`）：
 
 ```bash
 docker compose -f docker-compose.yml -f docker-compose.ports.yml -f docker-compose.managed.yml up -d

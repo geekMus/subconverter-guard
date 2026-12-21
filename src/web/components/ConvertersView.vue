@@ -64,7 +64,7 @@ const dockerNetworksError = ref("");
 
 const DRIVER_LABELS: Record<string, string> = {
   docker: "Docker 容器",
-  process: "受管进程",
+  process: "受管进程（已移除）",
 };
 
 function errMessage(err: unknown): string {
@@ -123,7 +123,6 @@ async function loadAll() {
       dockerApiUrl: listRes.settings.dockerApiUrl,
       dockerNetwork: listRes.settings.dockerNetwork,
       dockerConfigured: listRes.settings.dockerConfigured,
-      convertersDir: catalogRes.defaults.convertersDir,
       autoUpdateCheckIntervalSec: 0,
     };
     dockerForm.dockerApiUrl = listRes.settings.dockerApiUrl;
@@ -243,16 +242,10 @@ async function testDockerSettings() {
 // ---------------------------------------------------------------------------
 const installModal = reactive({
   open: false,
-  driver: "docker",
   name: "",
   image: "",
   port: 25500,
-  command: "",
-  argsText: "",
   envText: "",
-  binaryUrl: "",
-  binarySha256: "",
-  healthUrl: "",
   autoUpdate: false,
   updateIntervalSec: 3600,
   submitting: false,
@@ -260,10 +253,6 @@ const installModal = reactive({
 });
 const installDockerForm = reactive<DockerFormState>(emptyDockerForm());
 
-const driverOptions = [
-  { value: "docker", label: "Docker 容器（托管实例）" },
-  { value: "process", label: "本地受管进程（非 Docker）" },
-];
 const selectedCatalogEngine = computed(
   () => catalogEngines.value.find((entry) => entry.id === "subconverter") ?? catalogEngines.value[0] ?? null,
 );
@@ -274,19 +263,13 @@ function applyCatalogDefaults() {
   installModal.port = entry?.defaultPort || 25500;
 }
 
-function openInstall(driver: "docker" | "process" = "docker") {
+function openInstall() {
   Object.assign(installModal, {
     open: true,
-    driver,
     name: "",
     image: "",
     port: 25500,
-    command: "",
-    argsText: "",
     envText: "",
-    binaryUrl: "",
-    binarySha256: "",
-    healthUrl: "",
     autoUpdate: false,
     updateIntervalSec: 3600,
     submitting: false,
@@ -294,7 +277,7 @@ function openInstall(driver: "docker" | "process" = "docker") {
   });
   Object.assign(installDockerForm, emptyDockerForm());
   applyCatalogDefaults();
-  if (driver === "docker") void loadDockerNetworks();
+  void loadDockerNetworks();
 }
 
 function parseEnvText(raw: string): Record<string, string> {
@@ -321,41 +304,27 @@ async function submitInstall() {
     installModal.error = "端口需在 1–65535 之间";
     return;
   }
+  if (!installModal.image.trim()) {
+    installModal.error = "请填写 Docker 镜像地址";
+    return;
+  }
+  let dockerConfig;
+  try {
+    dockerConfig = dockerFormToConfig(installDockerForm);
+  } catch (err) {
+    installModal.error = errMessage(err);
+    return;
+  }
   const payload: Record<string, unknown> = {
     name,
-    driver: installModal.driver,
+    driver: "docker",
+    image: installModal.image.trim(),
     port,
+    env: parseEnvText(installModal.envText),
+    dockerConfig,
     autoUpdate: installModal.autoUpdate,
     updateIntervalSec: Math.min(86400, Math.max(60, Number(installModal.updateIntervalSec) || 3600)),
   };
-  const envMap = parseEnvText(installModal.envText);
-  if (installModal.driver === "docker") {
-    if (!installModal.image.trim()) {
-      installModal.error = "Docker 模式需要填写镜像地址";
-      return;
-    }
-    payload.image = installModal.image.trim();
-    try {
-      payload.dockerConfig = dockerFormToConfig(installDockerForm);
-    } catch (err) {
-      installModal.error = errMessage(err);
-      return;
-    }
-    payload.env = envMap;
-  } else {
-    const command = installModal.command.trim();
-    const binaryUrl = installModal.binaryUrl.trim();
-    if (!command && !binaryUrl) {
-      installModal.error = "进程模式需要填写启动命令或二进制下载地址";
-      return;
-    }
-    payload.command = command;
-    payload.args = installModal.argsText.split("\n").map((line) => line.trim()).filter(Boolean);
-    payload.env = envMap;
-    payload.binaryUrl = binaryUrl;
-    payload.binarySha256 = installModal.binarySha256.trim();
-    payload.healthUrl = installModal.healthUrl.trim();
-  }
   installModal.submitting = true;
   installModal.error = "";
   try {
@@ -656,7 +625,7 @@ onMounted(() => {
               <Download class="h-3.5 w-3.5" />
               {{ busyKey === "auto-update" ? "检查中" : "检查自动更新" }}
             </UiButton>
-            <UiButton @click="openInstall('docker')" variant="primary" size="sm">
+            <UiButton @click="openInstall()" variant="primary" size="sm">
               <Plus class="h-3.5 w-3.5" />
               安装转换器
             </UiButton>
@@ -686,10 +655,8 @@ onMounted(() => {
 
             <dl class="mt-3 grid grid-cols-2 gap-x-3 gap-y-2 text-[11px] text-ink-3">
               <div class="min-w-0">
-                <dt>程序 / 镜像</dt>
-                <dd class="mono truncate text-ink-2" :title="inst.driver === 'docker' ? inst.image : (inst.binaryPath || inst.command)">
-                  {{ inst.driver === "docker" ? (inst.image || "—") : (inst.binaryPath || inst.command || "—") }}
-                </dd>
+                <dt>镜像</dt>
+                <dd class="mono truncate text-ink-2" :title="inst.image">{{ inst.image || "—" }}</dd>
               </div>
               <div class="min-w-0">
                 <dt>当前版本</dt>
@@ -721,8 +688,18 @@ onMounted(() => {
               {{ inst.lastError }}
             </p>
 
+            <p
+              v-if="inst.driver !== 'docker'"
+              class="mt-2 rounded-field bg-warn-soft px-2.5 py-1.5 text-[11px] leading-relaxed text-warn"
+            >
+              受管进程模式已移除，请卸载该实例并改用 Docker 重新安装。
+            </p>
+
             <div class="mt-auto pt-3">
-              <div class="flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-line pt-3 text-[11px] text-ink-3">
+              <div
+                v-if="inst.driver === 'docker'"
+                class="flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-line pt-3 text-[11px] text-ink-3"
+              >
                 <span class="flex items-center gap-2">
                   <UiSwitch
                     :model-value="inst.autoUpdate"
@@ -749,6 +726,7 @@ onMounted(() => {
               </div>
 
               <div class="mt-2.5 flex flex-wrap items-center gap-1.5">
+              <template v-if="inst.driver === 'docker'">
               <UiButton
                 v-if="inst.status !== 'running'"
                 :disabled="busyKey !== null"
@@ -797,7 +775,6 @@ onMounted(() => {
                 日志
               </UiButton>
               <UiButton
-                v-if="inst.driver === 'docker'"
                 :disabled="busyKey !== null"
                 variant="ghost"
                 size="sm"
@@ -807,6 +784,7 @@ onMounted(() => {
                 <Settings2 class="h-3 w-3" />
                 容器配置
               </UiButton>
+              </template>
               <el-button
                 class="st-el-icon-btn st-el-icon-btn--danger ml-auto h-8 w-8"
                 title="卸载实例"
@@ -820,7 +798,7 @@ onMounted(() => {
           </div>
         </div>
         <div v-else class="mt-4">
-          <EmptyState :icon="Boxes" title="尚未安装转换器" description="从下方快速安装，或点击「安装转换器」选择镜像与运行方式。" />
+          <EmptyState :icon="Boxes" title="尚未安装转换器" description="从下方快速安装，或点击「安装转换器」配置镜像与 Docker 容器。" />
         </div>
       </section>
 
@@ -842,12 +820,9 @@ onMounted(() => {
               <span class="font-display text-[11.5px] font-semibold whitespace-nowrap text-ink">
                 subconverter
               </span>
-              <UiButton @click="openInstall('docker')" variant="quiet" size="sm" class="h-7 px-2">
+              <UiButton @click="openInstall()" variant="quiet" size="sm" class="h-7 px-2">
                 <Download class="h-3 w-3" />
                 Docker 安装
-              </UiButton>
-              <UiButton @click="openInstall('process')" variant="ghost" size="sm" class="h-7 px-2">
-                进程安装
               </UiButton>
             </div>
           </div>
@@ -908,13 +883,7 @@ onMounted(() => {
             <Play v-if="!testingSettings" class="h-3.5 w-3.5" />
             测试连接
           </UiButton>
-          <span
-            v-if="converterSettings?.convertersDir"
-            class="mono min-w-0 max-w-full truncate text-[11px] text-ink-3"
-            :title="converterSettings.convertersDir"
-          >
-            进程目录：{{ converterSettings.convertersDir }}
-          </span>
+
         </div>
         <el-alert
           v-if="testResult"
@@ -1011,76 +980,39 @@ onMounted(() => {
             <p class="st-hint">字母、数字、-、_，2–40 个字符</p>
           </div>
           <div>
-            <label class="st-label">运行驱动</label>
-            <UiSelect v-model="installModal.driver" :options="driverOptions" aria-label="运行驱动" />
-          </div>
-          <div>
-            <label class="st-label">端口</label>
+            <label class="st-label">容器端口</label>
             <el-input-number v-model="installModal.port" :min="1" :max="65535" controls-position="right" class="st-el-number mono" />
-            <p class="st-hint">Docker 为容器端口；进程为监听端口</p>
+            <p class="st-hint">仅支持 Docker 容器端口，默认 25500</p>
           </div>
         </div>
 
-        <template v-if="installModal.driver === 'docker'">
-          <div>
-            <label class="st-label">镜像地址</label>
-            <el-input v-model="installModal.image" placeholder="tindy2013/subconverter:latest" class="mono" />
-            <p class="st-hint">需先在 Docker 设置中配置可用 API。</p>
-          </div>
-          <ConverterDockerFields
-            :form="installDockerForm"
-            :networks="dockerNetworks"
-            :loading="loadingDockerNetworks"
-            :default-network="dockerForm.dockerNetwork"
-            @refresh="loadDockerNetworks"
+        <div>
+          <label class="st-label">镜像地址</label>
+          <el-input v-model="installModal.image" placeholder="tindy2013/subconverter:latest" class="mono" />
+          <p class="st-hint">安装方式固定为 Docker 容器，需先在 Docker 设置中配置可用 API。</p>
+        </div>
+        <ConverterDockerFields
+          :form="installDockerForm"
+          :networks="dockerNetworks"
+          :loading="loadingDockerNetworks"
+          :default-network="dockerForm.dockerNetwork"
+          @refresh="loadDockerNetworks"
+        />
+        <p v-if="dockerNetworksError" class="st-hint !mt-0 text-warn">
+          网络列表读取失败（{{ dockerNetworksError }}），仍可使用全局默认网络。
+        </p>
+        <div>
+          <label class="st-label">环境变量（每行 KEY=VALUE）</label>
+          <el-input
+            v-model="installModal.envText"
+            type="textarea"
+            :rows="3"
+            placeholder="TZ=Asia/Shanghai"
+            class="mono"
           />
-          <p v-if="dockerNetworksError" class="st-hint !mt-0 text-warn">
-            网络列表读取失败（{{ dockerNetworksError }}），仍可使用全局默认网络。
-          </p>
-          <div>
-            <label class="st-label">环境变量（每行 KEY=VALUE）</label>
-            <el-input
-              v-model="installModal.envText"
-              type="textarea"
-              :rows="3"
-              placeholder="TZ=Asia/Shanghai"
-              class="mono"
-            />
-          </div>
-        </template>
-        <template v-else>
-          <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <div>
-              <label class="st-label">启动命令</label>
-              <el-input v-model="installModal.command" placeholder="例如 bun /usr/local/bin/converter" class="mono" />
-              <p class="st-hint">留空则执行下载的二进制</p>
-            </div>
-            <div>
-              <label class="st-label">二进制下载地址（可选）</label>
-              <el-input v-model="installModal.binaryUrl" placeholder="https://example.com/converter-linux-arm64" class="mono" />
-            </div>
-            <div>
-              <label class="st-label">二进制 SHA256（可选）</label>
-              <el-input v-model="installModal.binarySha256" placeholder="64 位十六进制" class="mono" />
-            </div>
-            <div>
-              <label class="st-label">自定义健康检查地址（可选）</label>
-              <el-input v-model="installModal.healthUrl" placeholder="默认 http://127.0.0.1:端口" class="mono" />
-            </div>
-          </div>
-          <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <div>
-              <label class="st-label">命令参数（每行一个，支持 {binary}）</label>
-              <el-input v-model="installModal.argsText" type="textarea" :rows="3" placeholder="{binary}" class="mono" />
-            </div>
-            <div>
-              <label class="st-label">环境变量（每行 KEY=VALUE）</label>
-              <el-input v-model="installModal.envText" type="textarea" :rows="3" placeholder="TEST_PORT=25500" class="mono" />
-            </div>
-          </div>
-        </template>
+        </div>
 
-        <p class="st-hint !mt-0">当前仅支持内置 subconverter 镜像或受管进程，安装后自动探测 /version 并登记为托管后端。</p>
+        <p class="st-hint !mt-0">当前仅支持 Docker 安装 subconverter 官方镜像，安装后自动探测 /version 并登记为托管后端。</p>
 
         <div class="flex flex-wrap items-center gap-6 border-t border-line pt-4">
           <label class="flex items-center gap-2.5 text-xs text-ink-2">
@@ -1187,7 +1119,7 @@ onMounted(() => {
     <ConfirmDialog
       :open="pendingDelete !== null"
       title="卸载转换器实例"
-      :message="pendingDelete ? ('确认卸载「' + pendingDelete.name + '」？将移除容器/进程及对应托管后端。') : ''"
+      :message="pendingDelete ? ('确认卸载「' + pendingDelete.name + '」？将移除容器实例及对应托管后端。') : ''"
       confirm-label="卸载实例"
       :loading="deleting"
       @update:open="(value) => !value && (pendingDelete = null)"

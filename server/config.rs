@@ -34,7 +34,7 @@ pub struct ServerConfig {
     pub docker_api_url: String,
     /// Docker network joined by managed converter containers (empty = auto-detect).
     pub docker_network: String,
-    /// Local directory for managed process binaries and logs.
+    /// Legacy process-mode directory; only used to stop/clean old local processes during upgrade.
     pub converters_dir: String,
     pub converter_auto_update_check_sec: u64,
     pub default_settings: RuntimeSettings,
@@ -89,8 +89,10 @@ impl ServerConfig {
             None => PathBuf::from(&data_dir).join("subgate.db").to_string_lossy().to_string(),
         };
 
-        let converters_dir = env_var("CONVERTERS_DIR")
-            .unwrap_or_else(|| PathBuf::from(&data_dir).join("converters").to_string_lossy().to_string());
+        let converters_dir = PathBuf::from(&data_dir)
+            .join("converters")
+            .to_string_lossy()
+            .to_string();
         let dev_frontend_url = env_var("DEV_FRONTEND_URL")
             .map(|v| v.trim_end_matches('/').to_string())
             .filter(|v| !v.is_empty());

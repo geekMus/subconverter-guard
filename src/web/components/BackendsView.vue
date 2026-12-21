@@ -421,11 +421,12 @@ async function loadConverters() {
   convertersError.value = "";
   try {
     const res = await api.converters();
-    converterInstances.value = res.items;
+    const available = res.items.filter((inst) => inst.driver === "docker");
+    converterInstances.value = available;
     const stillExists =
-      modal.converterId != null && res.items.some((inst) => inst.id === modal.converterId);
+      modal.converterId != null && available.some((inst) => inst.id === modal.converterId);
     if (!stillExists) {
-      const firstUnlinked = res.items.find(
+      const firstUnlinked = available.find(
         (inst) => inst.backendId == null || !backends.value.some((b) => b.id === inst.backendId),
       );
       modal.converterId = (firstUnlinked ?? res.items[0])?.id ?? null;
@@ -1095,7 +1096,7 @@ onMounted(() => {
                 <div class="flex flex-wrap items-center gap-1.5">
                   <span class="font-medium text-ink">{{ selectedConverter.name }}</span>
                   <el-tag class="st-pill">subconverter</el-tag>
-                  <el-tag class="st-pill">{{ selectedConverter.driver === "docker" ? "Docker 容器" : "受管进程" }}</el-tag>
+                  <el-tag class="st-pill">Docker 容器</el-tag>
                   <el-tag
                     class="st-pill"
                     :class="selectedConverter.status === 'running' ? 'st-pill--ok' : 'st-pill--warn'"

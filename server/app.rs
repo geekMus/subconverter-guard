@@ -118,7 +118,7 @@ impl AppState {
         }
         .normalized();
         let routing = db.load_routing(&default_routing);
-        crate::converters::reconcile_process_instances(&config, &db);
+        crate::converters::retire_legacy_process_instances(&config, &db);
         let mut records = db.list_backends()?;
         if records.is_empty() {
             // Bootstrap the pool from legacy single-upstream env vars on first run.
@@ -5554,142 +5554,36 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn managed_process_converter_update_rollback_and_lifecycle() {
-        let script_v1 = r#"const port = Number(process.env.TEST_PORT); Bun.serve({ hostname: "127.0.0.1", port, fetch(req) { const p = new URL(req.url).pathname; if (p === "/version") return new Response("mock-process-v1"); if (p === "/sub") return new Response("proxies:\n  - name: proc-node-v1\n", { headers: { "content-type": "text/plain; charset=utf-8" } }); return new Response("not found", { status: 404 }); } });"#;
-        let script_v2 = script_v1
-            .replace("mock-process-v1", "mock-process-v2")
-            .replace("proc-node-v1", "proc-node-v2");
-        let sha_v1 = crate::converters::sha256_hex_bytes(script_v1.as_bytes());
-        let sha_v2 = crate::converters::sha256_hex_bytes(script_v2.as_bytes());
-        let current_script = std::sync::Arc::new(std::sync::Mutex::new(script_v1.to_string()));
-        let binary_router = Router::new().route(
-            "/binary/process.js",
-            axum_get({
-                let current = current_script.clone();
-                move || {
-                    let current = current.clone();
-                    async move {
-                        let body = current.lock().unwrap().clone();
-                        Response::builder()
-                            .status(StatusCode::OK)
-                            .header("content-type", "application/javascript")
-                            .body(Body::from(body))
-                            .unwrap()
-                    }
-                }
-            }),
-        );
-        let binary_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let binary_addr = binary_listener.local_addr().unwrap();
-        tokio::spawn(async move {
-            axum::serve(binary_listener, binary_router).await.unwrap();
-        });
-        let binary_base = format!("http://{binary_addr}");
-
-        let port_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let proc_port = port_listener.local_addr().unwrap().port();
-        drop(port_listener);
-
-        let (state, public_base, admin_base, client) = test_admin_state().await;
+    async fn process_converter_mode_is_removed_and_legacy_instances_can_be_uninstalled() {
+        let (state, _public_base, admin_base, client) = test_admin_state().await;
         let auth = |req: reqwest::RequestBuilder| req.bearer_auth("test-admin-secret");
         disable_seeded_backend(&client, &admin_base).await;
 
-        let install = auth(client.post(format!("{admin_base}/api/admin/converters")))
+        let rejected = auth(client.post(format!("{admin_base}/api/admin/converters")))
             .json(&json!({
                 "name": "proc1",
                 "engine": "subconverter",
                 "driver": "process",
-                "port": proc_port,
+                "port": 25500,
                 "command": "bun",
                 "args": ["{binary}"],
-                "env": { "TEST_PORT": proc_port.to_string() },
-                "binaryUrl": format!("{binary_base}/binary/process.js"),
-                "binarySha256": sha_v1,
-                "updateIntervalSec": 60
+                "binaryUrl": "https://example.com/converter-linux-arm64"
             }))
             .send().await.unwrap();
-        let install_status = install.status();
-        let installed: serde_json::Value = install.json().await.unwrap();
-        assert_eq!(install_status, StatusCode::OK, "process install failed: {installed}");
-        assert_eq!(installed["instance"]["status"], "running");
-        assert_eq!(installed["instance"]["binaryPath"].as_str().unwrap().is_empty(), false);
-        assert!(installed["instance"]["url"].as_str().unwrap().contains(&proc_port.to_string()));
-        let proc_id = installed["instance"]["id"].as_i64().unwrap();
-        let proc_backend_id = installed["instance"]["backendId"].as_i64().unwrap();
+        assert_eq!(rejected.status(), StatusCode::BAD_REQUEST);
+        let rejected_body: serde_json::Value = rejected.json().await.unwrap();
+        assert!(rejected_body["error"].as_str().unwrap().contains("仅支持 Docker"), "{rejected_body}");
 
-        let health_v1 = client.get(format!("http://127.0.0.1:{proc_port}/version")).send().await.unwrap();
-        assert_eq!(health_v1.status(), StatusCode::OK);
-        assert!(health_v1.text().await.unwrap().contains("mock-process-v1"));
-
-        let res = client
-            .get(format!("{public_base}/sub?target=clash&url=https%3A%2F%2Fexample.com%2Fsub&cb=proc1"))
+        let mut legacy = crate::converters::ConverterRecord::new("proc-legacy", "subconverter", "process");
+        legacy.status = "running".into();
+        legacy.port = 25500;
+        let legacy = state.db.insert_converter(&legacy).unwrap();
+        let started = auth(client.post(format!("{admin_base}/api/admin/converters/{}/start", legacy.id)))
             .send().await.unwrap();
-        assert_eq!(res.status(), StatusCode::OK);
-        assert!(res.text().await.unwrap().contains("proc-node-v1"));
-
-        let chk: serde_json::Value = auth(client
-            .post(format!("{admin_base}/api/admin/converters/{proc_id}/check-update")))
-            .send().await.unwrap().json().await.unwrap();
-        assert_eq!(chk["updateAvailable"], false, "{chk}");
-
-        // New binary published: check detects different hash; wrong SHA256 is rejected.
-        *current_script.lock().unwrap() = script_v2.clone();
-        let chk2: serde_json::Value = auth(client
-            .post(format!("{admin_base}/api/admin/converters/{proc_id}/check-update")))
-            .send().await.unwrap().json().await.unwrap();
-        assert_eq!(chk2["updateAvailable"], true, "{chk2}");
-        assert_eq!(chk2["latest"], sha_v2);
-
-        let wrong_sha = auth(client
-            .post(format!("{admin_base}/api/admin/converters/{proc_id}/update")))
-            .json(&json!({ "sha256": "0".repeat(64) }))
-            .send().await.unwrap();
-        assert!(!wrong_sha.status().is_success());
-        let still_v1 = client.get(format!("http://127.0.0.1:{proc_port}/version")).send().await.unwrap();
-        assert!(still_v1.text().await.unwrap().contains("mock-process-v1"));
-
-        let updated: serde_json::Value = auth(client
-            .post(format!("{admin_base}/api/admin/converters/{proc_id}/update")))
-            .json(&json!({ "sha256": sha_v2 }))
-            .send().await.unwrap().json().await.unwrap();
-        assert_eq!(updated["updated"], true, "process update failed: {updated}");
-        assert_eq!(updated["instance"]["hasPreviousVersion"], true);
-        let health_v2 = client.get(format!("http://127.0.0.1:{proc_port}/version")).send().await.unwrap();
-        assert!(health_v2.text().await.unwrap().contains("mock-process-v2"));
-        let res = client
-            .get(format!("{public_base}/sub?target=clash&url=https%3A%2F%2Fexample.com%2Fsub&cb=proc2"))
-            .send().await.unwrap();
-        assert!(res.text().await.unwrap().contains("proc-node-v2"));
-
-        let rolled: serde_json::Value = auth(client
-            .post(format!("{admin_base}/api/admin/converters/{proc_id}/rollback")))
-            .send().await.unwrap().json().await.unwrap();
-        assert_eq!(rolled["ok"], true, "process rollback failed: {rolled}");
-        let health_back = client.get(format!("http://127.0.0.1:{proc_port}/version")).send().await.unwrap();
-        assert!(health_back.text().await.unwrap().contains("mock-process-v1"));
-
-        let stopped: serde_json::Value = auth(client
-            .post(format!("{admin_base}/api/admin/converters/{proc_id}/stop")))
-            .send().await.unwrap().json().await.unwrap();
-        assert_eq!(stopped["instance"]["status"], "stopped");
-        let started: serde_json::Value = auth(client
-            .post(format!("{admin_base}/api/admin/converters/{proc_id}/start")))
-            .send().await.unwrap().json().await.unwrap();
-        assert_eq!(started["instance"]["status"], "running", "{started}");
-        let health_restarted = client.get(format!("http://127.0.0.1:{proc_port}/version")).send().await.unwrap();
-        assert!(health_restarted.text().await.unwrap().contains("mock-process-v1"));
-
-        let logs: serde_json::Value = auth(client
-            .get(format!("{admin_base}/api/admin/converters/{proc_id}/logs?tail=20")))
-            .send().await.unwrap().json().await.unwrap();
-        assert!(logs["logs"].is_string());
-
-        let deleted = auth(client.delete(format!("{admin_base}/api/admin/converters/{proc_id}")))
+        assert_eq!(started.status(), StatusCode::BAD_REQUEST);
+        let deleted = auth(client.delete(format!("{admin_base}/api/admin/converters/{}", legacy.id)))
             .send().await.unwrap();
         assert!(deleted.status().is_success());
-        let backends: serde_json::Value = auth(client.get(format!("{admin_base}/api/admin/backends")))
-            .send().await.unwrap().json().await.unwrap();
-        assert!(!backends["items"].as_array().unwrap().iter().any(|item| item["id"] == proc_backend_id));
-        let _ = std::fs::remove_dir_all(&state.config.converters_dir);
+        assert!(state.db.get_converter(legacy.id).unwrap().is_none());
     }
 }
