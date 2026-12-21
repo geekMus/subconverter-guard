@@ -9,13 +9,14 @@ import type {
   SubscriptionSnapshotDiff,
   SubscriptionSnapshotSummary,
 } from "@shared/types";
-import { Copy, Download, Gauge, RefreshCw, Search, ShieldBan } from "lucide-vue-next";
+import { Copy, Download, Gauge, RefreshCw, Search, ShieldBan, Trash2 } from "lucide-vue-next";
 import { computed, onMounted, ref, watch } from "vue";
 import { api } from "../api";
 import { copyToClipboard } from "../clipboard";
 import { ACTION_META, formatBytes, formatFullTime, formatTime } from "../format";
 import { ensureIpGeo } from "../ipGeo";
 import RequestLogDetail from "./RequestLogDetail.vue";
+import ConfirmDialog from "./ui/ConfirmDialog.vue";
 import EmptyState from "./ui/EmptyState.vue";
 import UiDialog from "./ui/UiDialog.vue";
 import UiSelect from "./ui/UiSelect.vue";
@@ -46,6 +47,13 @@ const snapshotDetailError = ref("");
 const snapshotDiff = ref<SubscriptionSnapshotDiff | null>(null);
 const snapshotDiffLoading = ref(false);
 const snapshotDiffError = ref("");
+const pendingDeleteSnapshot = ref<SubscriptionSnapshotSummary | null>(null);
+const deletingSnapshot = ref(false);
+const deleteSnapshotMessage = computed(() => {
+  const snapshot = pendingDeleteSnapshot.value;
+  if (!snapshot) return "";
+  return `确认删除该订阅快照（${formatFullTime(snapshot.createdAt)} · ${snapshot.target || "未知格式"} · ${snapshot.nodeCount} 节点）吗？删除后不可恢复，已记录的请求日志与订阅统计不受影响。`;
+});
 const expandedNodeIndex = ref<number | null>(null);
 let detailSeq = 0;
 let snapshotSeq = 0;
@@ -332,6 +340,28 @@ function downloadSnapshot(snapshot: SubscriptionSnapshotSummary) {
   window.location.assign(api.snapshotDownloadUrl(snapshot.id));
 }
 
+async function confirmDeleteSnapshot() {
+  const target = pendingDeleteSnapshot.value;
+  if (!target || deletingSnapshot.value) return;
+  deletingSnapshot.value = true;
+  try {
+    await api.deleteSnapshot(target.id);
+    emit("notify", "已删除订阅快照", "ok");
+    const index = snapshots.value.findIndex((item) => item.id === target.id);
+    snapshots.value = snapshots.value.filter((item) => item.id !== target.id);
+    pendingDeleteSnapshot.value = null;
+    if (activeSnapshotId.value === target.id) {
+      const next = snapshots.value[Math.min(Math.max(index, 0), snapshots.value.length - 1)];
+      if (next) selectSnapshot(next);
+      else resetSnapshotState();
+    }
+  } catch (err) {
+    emit("notify", "删除订阅快照失败：" + (err instanceof Error ? err.message : "未知错误"), "err");
+  } finally {
+    deletingSnapshot.value = false;
+  }
+}
+
 function resetSnapshotState() {
   snapshotSeq += 1;
   snapshots.value = [];
@@ -344,6 +374,8 @@ function resetSnapshotState() {
   snapshotDiff.value = null;
   snapshotDiffLoading.value = false;
   snapshotDiffError.value = "";
+  pendingDeleteSnapshot.value = null;
+  deletingSnapshot.value = false;
   expandedNodeIndex.value = null;
 }
 
@@ -944,6 +976,15 @@ onMounted(() => {
               >
                 <Download class="h-3.5 w-3.5" /> 下载原始响应
               </UiButton>
+              <UiButton
+                v-if="activeSnapshotSummary"
+                variant="danger-quiet"
+                size="sm"
+                :disabled="deletingSnapshot"
+                @click="pendingDeleteSnapshot = activeSnapshotSummary"
+              >
+                <Trash2 class="h-3.5 w-3.5" /> 删除快照
+              </UiButton>
             </div>
             <div v-if="activeSnapshotSummary" class="rounded-card border border-line bg-soft p-3">
               <div class="flex flex-wrap items-center gap-2">
@@ -1192,5 +1233,15 @@ onMounted(() => {
         </div>
       </template>
     </UiDialog>
+
+    <ConfirmDialog
+      :open="pendingDeleteSnapshot !== null"
+      title="删除订阅快照"
+      :message="deleteSnapshotMessage"
+      confirm-label="删除快照"
+      :loading="deletingSnapshot"
+      @update:open="(open) => !open && (pendingDeleteSnapshot = null)"
+      @confirm="confirmDeleteSnapshot"
+    />
   </div>
 </template>
