@@ -1097,43 +1097,30 @@ onMounted(() => {
       </section>
 
       <!-- Catalog -->
-      <section id="converters-catalog" class="st-card p-4">
-        <div class="st-card-head-main">
-          <span class="st-head-icon st-head-icon--blue"><FlaskConical class="h-3.5 w-3.5" /></span>
-          <h3 class="st-section-title">快速安装</h3>
-          <span class="st-pill">{{ catalogEngines.length }} 种</span>
-        </div>
-        <div class="st-auto-grid mt-3">
-          <div v-for="entry in catalogEngines" :key="entry.id" class="st-card flex flex-col p-3.5">
-            <div class="flex items-start justify-between gap-2">
-              <div class="min-w-0">
-                <h4 class="truncate font-display text-[0.92rem] font-semibold text-ink">{{ entry.name }}</h4>
-                <p class="mono mt-0.5 truncate text-[11px] text-ink-3" :title="entry.image">
-                  {{ entry.image || "自定义镜像" }}
-                </p>
-              </div>
-              <span class="st-pill shrink-0">{{ entry.id }}</span>
-            </div>
-            <p class="mt-2 truncate text-[11.5px] text-ink-2" :title="entry.description">
-              {{ entry.description }}
-            </p>
-            <p
-              class="mt-2 truncate rounded-field bg-soft px-2.5 py-1.5 text-[11px] text-ink-2"
-              :title="capabilityTitle(entry.targets, entry.features)"
+      <section id="converters-catalog" class="st-card px-4 py-3">
+        <div class="flex flex-wrap items-center gap-2">
+          <div class="st-card-head-main">
+            <span class="st-head-icon st-head-icon--blue"><FlaskConical class="h-3.5 w-3.5" /></span>
+            <h3 class="st-section-title">快速安装</h3>
+            <span class="st-pill">{{ catalogEngines.length }} 种</span>
+          </div>
+          <div class="ml-auto flex flex-wrap items-center gap-1.5">
+            <div
+              v-for="entry in catalogEngines"
+              :key="entry.id"
+              class="flex items-center gap-1.5 rounded-field border border-line bg-soft py-1 pl-2.5 pr-1"
+              :title="entry.name + ' · ' + (entry.image || '自定义镜像') + ' · 端口 ' + entry.defaultPort + '/' + entry.protocol + ' · ' + capabilityTitle(entry.targets, entry.features) + ' · ' + entry.description"
             >
-              {{ capabilitySummary(entry.targets, entry.features) }}
-            </p>
-            <div class="mt-auto flex flex-wrap items-center gap-2 pt-3">
-              <span class="text-[10.5px] text-ink-3">端口 {{ entry.defaultPort }} · {{ entry.protocol }} 协议</span>
-              <div class="ml-auto flex gap-1.5">
-                <UiButton @click="openInstall(entry.id, 'docker')" variant="primary" size="sm" class="h-7 px-2.5">
-                  <Download class="h-3 w-3" />
-                  Docker 安装
-                </UiButton>
-                <UiButton @click="openInstall(entry.id, 'process')" variant="quiet" size="sm" class="h-7 px-2.5">
-                  进程安装
-                </UiButton>
-              </div>
+              <span class="font-display text-[11.5px] font-semibold whitespace-nowrap text-ink">
+                {{ ENGINE_LABELS[entry.id] ?? entry.name }}
+              </span>
+              <UiButton @click="openInstall(entry.id, 'docker')" variant="quiet" size="sm" class="h-7 px-2">
+                <Download class="h-3 w-3" />
+                Docker 安装
+              </UiButton>
+              <UiButton @click="openInstall(entry.id, 'process')" variant="ghost" size="sm" class="h-7 px-2">
+                进程安装
+              </UiButton>
             </div>
           </div>
         </div>
