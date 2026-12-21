@@ -41,6 +41,7 @@ import type {
   SubscriptionSnapshotDetail,
   SubscriptionSnapshotDiff,
   SubscriptionSnapshotSummary,
+  VersionCheckResponse,
   WeightSuggestionsResponse,
 } from "@shared/types";
 
@@ -309,6 +310,7 @@ export const api = {
   weightSuggestions: () => request<WeightSuggestionsResponse>("/api/admin/backends/weight-suggestions"),
 
   // Managed converters (Docker only) and Docker settings.
+  checkVersion: () => request<VersionCheckResponse>("/api/admin/version/check"),
   converterCatalog: () => request<ConverterCatalogResponse>("/api/admin/converters/catalog"),
   converters: () => request<ConverterListResponse>("/api/admin/converters"),
   converterSettings: () => request<ConverterSettingsView>("/api/admin/converters/settings"),

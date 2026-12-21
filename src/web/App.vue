@@ -1,5 +1,12 @@
 <script setup lang="ts">
-import type { AuthState, BackendListResponse, BlacklistInput, BlacklistType, DashboardStats } from "@shared/types";
+import type {
+  AuthState,
+  BackendListResponse,
+  BlacklistInput,
+  BlacklistType,
+  DashboardStats,
+  VersionCheckResponse,
+} from "@shared/types";
 import {
   Boxes,
   FlaskConical,
@@ -33,6 +40,7 @@ import SystemView from "./components/SystemView.vue";
 import BrandMark from "./components/ui/BrandMark.vue";
 import ConfirmDialog from "./components/ui/ConfirmDialog.vue";
 import ThemeToggle from "./components/ui/ThemeToggle.vue";
+import VersionDialog from "./components/VersionDialog.vue";
 
 type TabKey =
   | "overview"
@@ -106,6 +114,9 @@ const checkingAuth = ref(true);
 const authenticated = ref(false);
 const authRequired = ref(false);
 const appVersion = ref("");
+const versionDialogOpen = ref(false);
+const versionCheckLoading = ref(false);
+const versionCheckInfo = ref<VersionCheckResponse | null>(null);
 
 const stats = ref<DashboardStats | null>(null);
 const overviewHours = ref(24);
@@ -218,6 +229,41 @@ function applyVersion(version: string | undefined) {
   if (next) appVersion.value = next;
 }
 
+const hasVersionUpdate = computed(() => Boolean(versionCheckInfo.value?.updateAvailable));
+
+async function refreshVersionCheck() {
+  if (versionCheckLoading.value) return;
+  versionCheckLoading.value = true;
+  try {
+    versionCheckInfo.value = await api.checkVersion();
+  } catch (err) {
+    versionCheckInfo.value = {
+      ok: false,
+      current: appVersion.value,
+      latest: null,
+      updateAvailable: false,
+      checkedAt: Date.now(),
+      repoUrl: "https://github.com/geekMus/subgate",
+      image: "ghcr.io/geekmus/subgate",
+      imageUrl: "https://github.com/geekMus/subgate/pkgs/container/subgate",
+      source: "ghcr",
+      error: err instanceof Error ? err.message : "未知错误",
+    };
+  } finally {
+    versionCheckLoading.value = false;
+  }
+}
+
+function ensureVersionCheck() {
+  if (versionCheckInfo.value || versionCheckLoading.value) return;
+  void refreshVersionCheck();
+}
+
+function openVersionDialog() {
+  versionDialogOpen.value = true;
+  ensureVersionCheck();
+}
+
 const backendPill = computed(() => {
   if (!pool.value) return { label: "检测中", dotClass: "bg-ink-3" };
   const { healthy, enabled } = pool.value.summary;
@@ -317,6 +363,7 @@ async function checkAuth() {
     authRequired.value = state.authRequired;
     applyVersion(state.version);
     if (state.authenticated) {
+      ensureVersionCheck();
       await refreshOverview();
       startBackgroundRefresh();
     }
@@ -331,6 +378,7 @@ async function handleAuthenticated(state?: AuthState) {
   if (state) applyVersion(state.version);
   authenticated.value = true;
   authRequired.value = true;
+  ensureVersionCheck();
   await refreshOverview();
   startBackgroundRefresh();
 }
@@ -444,7 +492,22 @@ onBeforeUnmount(() => {
         <BrandMark size="sm" />
         <div class="st-sidebar-brand">
           <span class="st-sidebar-name">Subgate</span>
-          <el-tag v-if="versionLabel" class="st-version-pill" :title="`当前版本 ${versionLabel}`">{{ versionLabel }}</el-tag>
+          <button
+            v-if="versionLabel"
+            type="button"
+            class="st-version-pill"
+            :class="{ 'st-version-pill--update': hasVersionUpdate }"
+            :title="
+              hasVersionUpdate
+                ? `发现新版本 ${formatVersionLabel(versionCheckInfo?.latest)} · 查看版本信息`
+                : `当前版本 ${versionLabel} · 查看版本信息`
+            "
+            :aria-label="hasVersionUpdate ? `当前版本 ${versionLabel}，发现新版本，查看版本信息` : `当前版本 ${versionLabel}，查看版本信息`"
+            @click="openVersionDialog"
+          >
+            <span class="st-version-pill-text">{{ versionLabel }}</span>
+            <span v-if="hasVersionUpdate" class="st-version-pill-dot" aria-hidden="true" />
+          </button>
         </div>
       </div>
 
@@ -591,7 +654,22 @@ onBeforeUnmount(() => {
             <BrandMark size="sm" />
             <div class="st-sidebar-brand">
               <span class="st-sidebar-name">Subgate</span>
-              <el-tag v-if="versionLabel" class="st-version-pill">{{ versionLabel }}</el-tag>
+              <button
+                v-if="versionLabel"
+                type="button"
+                class="st-version-pill"
+                :class="{ 'st-version-pill--update': hasVersionUpdate }"
+                :title="
+                  hasVersionUpdate
+                    ? `发现新版本 ${formatVersionLabel(versionCheckInfo?.latest)} · 查看版本信息`
+                    : `当前版本 ${versionLabel} · 查看版本信息`
+                "
+                :aria-label="hasVersionUpdate ? `当前版本 ${versionLabel}，发现新版本，查看版本信息` : `当前版本 ${versionLabel}，查看版本信息`"
+                @click="openVersionDialog"
+              >
+                <span class="st-version-pill-text">{{ versionLabel }}</span>
+                <span v-if="hasVersionUpdate" class="st-version-pill-dot" aria-hidden="true" />
+              </button>
             </div>
             <el-button class="st-el-icon-btn" aria-label="关闭导航" @click="drawerOpen = false">
               <X class="h-4 w-4" />
@@ -613,6 +691,14 @@ onBeforeUnmount(() => {
         </aside>
       </div>
     </Transition>
+
+    <VersionDialog
+      :open="versionDialogOpen"
+      :info="versionCheckInfo"
+      :loading="versionCheckLoading"
+      @update:open="versionDialogOpen = $event"
+      @refresh="refreshVersionCheck"
+    />
 
     <QuickBanModal
       :open="banModal.open"

@@ -176,6 +176,7 @@ pub struct DockerExtraHost {
 #[serde(rename_all = "camelCase", default)]
 pub struct DockerConfig {
     pub network: String,
+    pub ip_address: String,
     pub mounts: Vec<DockerMount>,
     pub ports: Vec<DockerPortMapping>,
     pub dns: Vec<String>,
@@ -187,6 +188,7 @@ impl Default for DockerConfig {
     fn default() -> Self {
         Self {
             network: String::new(),
+            ip_address: String::new(),
             mounts: Vec::new(),
             ports: Vec::new(),
             dns: Vec::new(),
@@ -200,6 +202,7 @@ impl DockerConfig {
     pub fn normalized(&self) -> Self {
         let mut cfg = self.clone();
         cfg.network = cfg.network.trim().to_string();
+        cfg.ip_address = cfg.ip_address.trim().to_string();
         cfg.restart_policy = cfg.restart_policy.trim().to_ascii_lowercase();
         if cfg.restart_policy.is_empty() {
             cfg.restart_policy = DEFAULT_RESTART_POLICY.into();
@@ -220,6 +223,9 @@ fn normalize_docker_config(raw: DockerConfig) -> Result<DockerConfig, String> {
     }
     if matches!(cfg.network.as_str(), "host" | "none") {
         return Err("Docker 网络不支持 host 或 none 模式，请选择可分配容器 IP 的网络".into());
+    }
+    if !cfg.ip_address.is_empty() && cfg.ip_address.parse::<std::net::Ipv4Addr>().is_err() {
+        return Err("容器 IP 需为有效的 IPv4 地址（例如 172.20.0.23）".into());
     }
     if cfg.mounts.len() > 16 {
         return Err("挂载目录数量不能超过 16 个".into());
@@ -316,10 +322,82 @@ fn normalize_docker_config(raw: DockerConfig) -> Result<DockerConfig, String> {
     Ok(cfg)
 }
 
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DockerNetworkDetail {
+    pub name: String,
+    pub driver: String,
+    pub subnet: String,
+    pub gateway: String,
+    pub used_ips: Vec<String>,
+    pub supports_static_ip: bool,
+}
+
+fn parse_ipv4_subnet(subnet: &str) -> Option<(std::net::Ipv4Addr, u8)> {
+    let (address, prefix) = subnet.trim().split_once('/')?;
+    let address = address.parse::<std::net::Ipv4Addr>().ok()?;
+    let prefix = prefix.parse::<u8>().ok()?;
+    if prefix > 32 {
+        return None;
+    }
+    Some((address, prefix))
+}
+
+fn validate_static_ip(
+    details: &[DockerNetworkDetail],
+    network: &str,
+    ip: &str,
+) -> Result<(), String> {
+    let trimmed = ip.trim();
+    if trimmed.is_empty() {
+        return Ok(());
+    }
+    let address = trimmed
+        .parse::<std::net::Ipv4Addr>()
+        .map_err(|_| "容器 IP 需为有效的 IPv4 地址（例如 172.20.0.23）".to_string())?;
+    if network == "bridge" {
+        return Err(
+            "Docker 默认 bridge 网络不支持固定容器 IP，请选择自定义网络，或留空容器 IP 由 Docker 自动分配"
+                .into(),
+        );
+    }
+    let detail = details
+        .iter()
+        .find(|item| item.name == network)
+        .ok_or_else(|| format!("未找到 Docker 网络：{network}"))?;
+    let (base, prefix) = parse_ipv4_subnet(&detail.subnet).ok_or_else(|| {
+        format!("网络 {network} 未配置可用的 IPv4 子网，无法设置固定容器 IP")
+    })?;
+    if prefix > 30 {
+        return Err(format!("网络 {network} 的子网 {} 过小，无法分配固定容器 IP", detail.subnet));
+    }
+    let mask = if prefix == 0 { 0 } else { u32::MAX << (32 - prefix) };
+    let base_num = u32::from(base);
+    let network_num = base_num & mask;
+    let broadcast = network_num | !mask;
+    let ip_num = u32::from(address);
+    if ip_num <= network_num || ip_num >= broadcast {
+        return Err(format!(
+            "IP {trimmed} 不在网络 {network} 的可用主机范围内（子网 {}）",
+            detail.subnet
+        ));
+    }
+    if detail.gateway.parse::<std::net::Ipv4Addr>().ok() == Some(address) {
+        return Err(format!(
+            "IP {trimmed} 是网络 {network} 的网关地址，请使用其他地址"
+        ));
+    }
+    Ok(())
+}
+
 fn has_fixed_host_ports(cfg: &DockerConfig) -> bool {
     cfg.ports
         .iter()
         .any(|port| port.host_port.is_some_and(|value| value > 0))
+}
+
+fn needs_stop_before_recreate(cfg: &DockerConfig) -> bool {
+    has_fixed_host_ports(cfg) || !cfg.ip_address.is_empty()
 }
 
 fn docker_mount_spec(mount: &DockerMount) -> String {
@@ -397,6 +475,18 @@ fn build_container_create_body(
             );
         }
     }
+    let mut endpoint = serde_json::Map::new();
+    endpoint.insert("Aliases".into(), json!([container_name]));
+    if !cfg.ip_address.is_empty() {
+        endpoint.insert(
+            "IPAMConfig".into(),
+            json!({ "IPv4Address": cfg.ip_address }),
+        );
+    }
+    let mut endpoints = serde_json::Map::new();
+    endpoints.insert(network.to_string(), Value::Object(endpoint));
+    let mut networking = serde_json::Map::new();
+    networking.insert("EndpointsConfig".into(), Value::Object(endpoints));
     json!({
         "Image": image_id,
         "Env": env_vec,
@@ -408,9 +498,7 @@ fn build_container_create_body(
         },
         "ExposedPorts": Value::Object(exposed),
         "HostConfig": host_config,
-        "NetworkingConfig": {
-            "EndpointsConfig": { network: { "Aliases": [container_name] } }
-        }
+        "NetworkingConfig": Value::Object(networking),
     })
 }
 
@@ -457,17 +545,41 @@ fn effective_settings(state: &AppState) -> ConverterSettings {
 pub fn catalog() -> Vec<Value> {
     vec![json!({
         "id": "subconverter",
-        "name": "subconverter 官方镜像",
-        "description": "官方镜像，支持 Clash / Surge / V2Ray / Sing-box 等格式转换。",
+        "name": "subconverter",
+        "description": "官方订阅转换引擎，支持 Clash / Surge / V2Ray / Sing-box 等格式转换。",
         "driver": "docker",
         "engine": "subconverter",
         "protocol": "subconverter",
         "image": "tindy2013/subconverter:latest",
+        "imageRepository": "tindy2013/subconverter",
+        "images": [
+            {
+                "id": "latest",
+                "label": "官方最新版",
+                "tag": "latest",
+                "image": "tindy2013/subconverter:latest",
+                "description": "跟随官方 latest 标签，适合大多数场景。",
+            },
+            {
+                "id": "0.9.0",
+                "label": "官方 0.9.0",
+                "tag": "0.9.0",
+                "image": "tindy2013/subconverter:0.9.0",
+                "description": "固定版本，便于复现与稳定运行。",
+            },
+            {
+                "id": "0.8.1",
+                "label": "官方 0.8.1",
+                "tag": "0.8.1",
+                "image": "tindy2013/subconverter:0.8.1",
+                "description": "较旧的官方稳定版本。",
+            },
+        ],
         "defaultPort": 25500,
         "containerPort": 25500,
         "healthPath": "/version",
         "multiInstance": true,
-        "requiresImage": false,
+        "requiresImage": true,
         "docsUrl": "https://github.com/tindy2013/subconverter",
         "tags": ["docker", "内置推荐", "subconverter"],
     })]
@@ -510,6 +622,44 @@ fn sanitize_image(raw: &str) -> Result<String, String> {
         return Err("镜像地址格式无效".into());
     }
     Ok(image.to_string())
+}
+
+fn engine_image_repository(engine: &str) -> String {
+    catalog_entry(engine)
+        .and_then(|item| item.get("imageRepository").and_then(Value::as_str).map(str::to_string))
+        .unwrap_or_else(|| "tindy2013/subconverter".into())
+}
+
+fn image_repository_path(image: &str) -> String {
+    let without_digest = image.split('@').next().unwrap_or(image);
+    let last_slash = without_digest.rfind('/');
+    let last_colon = without_digest.rfind(':');
+    match last_colon {
+        Some(index) if last_slash.is_none_or(|slash| index > slash) => without_digest[..index].to_string(),
+        _ => without_digest.to_string(),
+    }
+}
+
+/// 仅允许使用所选转换器对应的官方镜像仓库；纯标签（如 0.9.0）会自动补全为官方地址。
+fn normalize_converter_image(engine: &str, raw: &str) -> Result<String, String> {
+    let repository = engine_image_repository(engine);
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err("请选择或填写镜像".into());
+    }
+    let candidate = if trimmed.contains('/') {
+        trimmed.to_string()
+    } else {
+        format!("{repository}:{trimmed}")
+    };
+    let image = sanitize_image(&candidate)?;
+    let path = image_repository_path(&image);
+    if path != repository && !path.ends_with(&format!("/{repository}")) {
+        return Err(format!(
+            "所选转换器仅允许使用官方镜像仓库 {repository}，不能使用其他镜像：{image}"
+        ));
+    }
+    Ok(image)
 }
 
 fn validate_http_url(raw: &str, field: &str) -> Result<String, String> {
@@ -1003,19 +1153,65 @@ impl DockerClient {
         Ok(strip_docker_log_headers(&bytes))
     }
 
-    async fn list_networks(&self) -> Result<Vec<String>, String> {
+    async fn list_network_details(&self) -> Result<Vec<DockerNetworkDetail>, String> {
         let value = self.get_json("/networks").await?;
-        let names = value
-            .as_array()
-            .map(|items| {
-                items
-                    .iter()
-                    .filter_map(|item| item.get("Name").and_then(Value::as_str))
-                    .map(str::to_string)
-                    .collect::<Vec<_>>()
-            })
-            .unwrap_or_default();
-        Ok(names)
+        let mut details = Vec::new();
+        let Some(items) = value.as_array() else {
+            return Ok(details);
+        };
+        for item in items {
+            let Some(name) = item.get("Name").and_then(Value::as_str) else {
+                continue;
+            };
+            if matches!(name, "host" | "none") {
+                continue;
+            }
+            let driver = item
+                .get("Driver")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string();
+            let mut subnet = String::new();
+            let mut gateway = String::new();
+            if let Some(configs) = item.pointer("/IPAM/Config").and_then(Value::as_array) {
+                for config in configs {
+                    if let Some(value) = config.get("Subnet").and_then(Value::as_str) {
+                        if value.contains(':') {
+                            continue;
+                        }
+                        subnet = value.to_string();
+                        gateway = config
+                            .get("Gateway")
+                            .and_then(Value::as_str)
+                            .unwrap_or("")
+                            .to_string();
+                        break;
+                    }
+                }
+            }
+            let mut used_ips = Vec::new();
+            if let Some(containers) = item.get("Containers").and_then(Value::as_object) {
+                for container in containers.values() {
+                    if let Some(address) = container.get("IPv4Address").and_then(Value::as_str) {
+                        let ip = address.split('/').next().unwrap_or("").trim();
+                        if !ip.is_empty() {
+                            used_ips.push(ip.to_string());
+                        }
+                    }
+                }
+            }
+            let supports_static_ip =
+                driver == "bridge" && name != "bridge" && parse_ipv4_subnet(&subnet).is_some();
+            details.push(DockerNetworkDetail {
+                name: name.to_string(),
+                driver,
+                subnet,
+                gateway,
+                used_ips,
+                supports_static_ip,
+            });
+        }
+        Ok(details)
     }
 }
 
@@ -1159,6 +1355,11 @@ async fn create_container(
     image_id: &str,
     network: &str,
 ) -> Result<(String, String, String), String> {
+    let cfg = inst.docker_config();
+    if !cfg.ip_address.is_empty() {
+        let details = docker.list_network_details().await.unwrap_or_default();
+        validate_static_ip(&details, network, &cfg.ip_address)?;
+    }
     let container_name = format!(
         "subgate-{}-{}-{}",
         inst.name.chars().take(20).collect::<String>(),
@@ -1527,7 +1728,7 @@ async fn update_instance_inner(
         }
         let old = inst.clone();
         let mut old_stopped = false;
-        if has_fixed_host_ports(&inst.docker_config()) && !old.container_id.is_empty() {
+        if needs_stop_before_recreate(&inst.docker_config()) && !old.container_id.is_empty() {
             if let Ok(info) = docker.inspect_container(&old.container_id).await
                 && info
                     .pointer("/State/Running")
@@ -1615,7 +1816,7 @@ async fn rollback_instance_inner(
             .map_err(|_| "历史镜像已不在本地，无法回滚，请先重新拉取对应镜像".to_string())?;
         let old = inst.clone();
         let mut old_stopped = false;
-        if has_fixed_host_ports(&inst.docker_config()) && !old.container_id.is_empty() {
+        if needs_stop_before_recreate(&inst.docker_config()) && !old.container_id.is_empty() {
             if let Ok(info) = docker.inspect_container(&old.container_id).await
                 && info
                     .pointer("/State/Running")
@@ -1965,7 +2166,7 @@ async fn reconfigure_docker_instance_locked(
     candidate.set_docker_config(&new_cfg);
     candidate.image_id = image_id.clone();
     let mut old_stopped = false;
-    if has_fixed_host_ports(&new_cfg) {
+    if needs_stop_before_recreate(&new_cfg) {
         if let Err(err) = docker.stop_container(&old.container_id).await {
             return Err(format!("停止旧容器失败，无法重建：{err}"));
         }
@@ -2333,12 +2534,14 @@ pub async fn test_settings_handler(
             return Json(json!({ "ok": false, "error": err })).into_response();
         }
     };
-    let networks = docker.list_networks().await.unwrap_or_default();
+    let details = docker.list_network_details().await.unwrap_or_default();
+    let networks: Vec<String> = details.iter().map(|item| item.name.clone()).collect();
     let detected = resolve_network(&docker, &network_override).await;
     Json(json!({
         "ok": true,
         "apiVersion": docker.prefix.trim_start_matches("/v"),
         "networks": networks,
+        "details": details,
         "resolvedNetwork": detected,
     }))
     .into_response()
@@ -2352,20 +2555,25 @@ pub async fn docker_networks_handler(State(state): State<AppState>, headers: Hea
     let docker = match DockerClient::connect(&settings.docker_api_url, &direct_http()).await {
         Ok(docker) => docker,
         Err(err) => {
-            return Json(json!({ "ok": false, "error": err, "networks": [] })).into_response();
+            return Json(json!({ "ok": false, "error": err, "networks": [], "details": [] }))
+                .into_response();
         }
     };
-    match docker.list_networks().await {
-        Ok(networks) => {
+    match docker.list_network_details().await {
+        Ok(details) => {
+            let networks: Vec<String> = details.iter().map(|item| item.name.clone()).collect();
             let resolved = resolve_network(&docker, &settings.docker_network).await;
             Json(json!({
                 "ok": true,
                 "networks": networks,
+                "details": details,
                 "resolvedNetwork": resolved,
             }))
             .into_response()
         }
-        Err(err) => Json(json!({ "ok": false, "error": err, "networks": [] })).into_response(),
+        Err(err) => {
+            Json(json!({ "ok": false, "error": err, "networks": [], "details": [] })).into_response()
+        }
     }
 }
 
@@ -2463,13 +2671,14 @@ pub async fn install_instance_handler(
         let default_image = catalog_item
             .get("image")
             .and_then(Value::as_str)
-            .unwrap_or("");
+            .unwrap_or("tindy2013/subconverter:latest");
         let raw_image = body
             .image
             .as_deref()
-            .filter(|value| !value.trim().is_empty())
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
             .unwrap_or(default_image);
-        let image = match sanitize_image(raw_image) {
+        let image = match normalize_converter_image(&engine, raw_image) {
             Ok(image) => image,
             Err(err) => return api_error(StatusCode::BAD_REQUEST, &err),
         };
@@ -2478,6 +2687,22 @@ pub async fn install_instance_handler(
             Ok(cfg) => cfg,
             Err(err) => return api_error(StatusCode::BAD_REQUEST, &err),
         };
+        if !docker_config.ip_address.is_empty()
+            && let Ok((docker, settings)) = docker_deps(&state).await
+        {
+            let configured_network = if docker_config.network.is_empty() {
+                settings.docker_network.as_str()
+            } else {
+                docker_config.network.as_str()
+            };
+            let resolved_network = resolve_network(&docker, configured_network).await;
+            let details = docker.list_network_details().await.unwrap_or_default();
+            if let Err(err) =
+                validate_static_ip(&details, &resolved_network, &docker_config.ip_address)
+            {
+                return api_error(StatusCode::BAD_REQUEST, &err);
+            }
+        }
         record.set_docker_config(&docker_config);
     }
     let mut record = match state.db.insert_converter(&record) {
@@ -2922,6 +3147,7 @@ mod tests {
     fn sample_config() -> DockerConfig {
         DockerConfig {
             network: " app-net ".into(),
+            ip_address: " 172.20.0.8 ".into(),
             mounts: vec![
                 DockerMount {
                     source: " /srv/conf ".into(),
@@ -2956,6 +3182,7 @@ mod tests {
         assert!(empty.network.is_empty());
         let cfg = normalize_docker_config(sample_config()).unwrap();
         assert_eq!(cfg.network, "app-net");
+        assert_eq!(cfg.ip_address, "172.20.0.8");
         assert_eq!(cfg.restart_policy, "on-failure");
         assert_eq!(cfg.ports[0].protocol, "tcp");
         assert_eq!(cfg.mounts[0].source, "/srv/conf");
@@ -2995,6 +3222,51 @@ mod tests {
         let mut cfg = sample_config();
         cfg.restart_policy = "sometimes".into();
         assert!(normalize_docker_config(cfg).unwrap_err().contains("重启策略"));
+
+        let mut cfg = sample_config();
+        cfg.ip_address = "not-an-ip".into();
+        assert!(normalize_docker_config(cfg).unwrap_err().contains("容器 IP"));
+    }
+
+    #[test]
+    fn converter_image_must_belong_to_selected_engine_repository() {
+        assert_eq!(
+            normalize_converter_image("subconverter", "0.9.0").unwrap(),
+            "tindy2013/subconverter:0.9.0"
+        );
+        assert_eq!(
+            normalize_converter_image("subconverter", "tindy2013/subconverter:latest").unwrap(),
+            "tindy2013/subconverter:latest"
+        );
+        assert_eq!(
+            normalize_converter_image("subconverter", "mirror.example.com/tindy2013/subconverter:0.8.1")
+                .unwrap(),
+            "mirror.example.com/tindy2013/subconverter:0.8.1"
+        );
+        assert!(normalize_converter_image("subconverter", "evil/subconverter:latest")
+            .unwrap_err()
+            .contains("官方镜像仓库"));
+        assert!(normalize_converter_image("subconverter", "tindy2013/subconverter2:latest")
+            .unwrap_err()
+            .contains("官方镜像仓库"));
+    }
+
+    #[test]
+    fn static_ip_validation_checks_subnet_gateway_and_bridge() {
+        let details = vec![DockerNetworkDetail {
+            name: "subgate-net".into(),
+            driver: "bridge".into(),
+            subnet: "172.20.0.0/24".into(),
+            gateway: "172.20.0.1".into(),
+            used_ips: vec!["172.20.0.5".into()],
+            supports_static_ip: true,
+        }];
+        assert!(validate_static_ip(&details, "subgate-net", "").is_ok());
+        assert!(validate_static_ip(&details, "subgate-net", "172.20.0.23").is_ok());
+        assert!(validate_static_ip(&details, "subgate-net", "172.20.0.1").unwrap_err().contains("网关"));
+        assert!(validate_static_ip(&details, "subgate-net", "172.20.1.23").unwrap_err().contains("可用主机范围"));
+        assert!(validate_static_ip(&details, "bridge", "172.17.0.23").unwrap_err().contains("bridge"));
+        assert!(validate_static_ip(&details, "missing", "172.20.0.23").unwrap_err().contains("未找到"));
     }
 
     #[test]
@@ -3057,6 +3329,10 @@ mod tests {
         assert_eq!(
             body["NetworkingConfig"]["EndpointsConfig"]["app-net"]["Aliases"],
             json!(["subgate-conv1-7-1"])
+        );
+        assert_eq!(
+            body["NetworkingConfig"]["EndpointsConfig"]["app-net"]["IPAMConfig"]["IPv4Address"],
+            "172.20.0.8"
         );
     }
 

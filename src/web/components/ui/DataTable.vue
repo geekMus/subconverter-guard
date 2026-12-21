@@ -18,6 +18,8 @@ const props = withDefaults(
     scrollClass?: string;
     tableClass?: string;
     maxHeight?: string | number;
+    minRows?: number;
+    maxRows?: number;
     expandedRowKeys?: Array<string | number>;
   }>(),
   {
@@ -31,6 +33,8 @@ const props = withDefaults(
     scrollClass: "",
     tableClass: "",
     maxHeight: undefined,
+    minRows: 5,
+    maxRows: 10,
     expandedRowKeys: undefined,
   },
 );
@@ -49,11 +53,79 @@ const slots = defineSlots<{
 }>();
 
 const viewportWidth = ref(typeof window !== "undefined" ? window.innerWidth : 1440);
+const rootRef = ref<HTMLElement | null>(null);
+const measuredHeaderHeight = ref(40);
+const measuredBodyHeight = ref(0);
+let resizeObserver: ResizeObserver | null = null;
+let measureRaf: number | null = null;
+
 function onResize() {
   viewportWidth.value = window.innerWidth;
 }
-onMounted(() => window.addEventListener("resize", onResize, { passive: true }));
-onBeforeUnmount(() => window.removeEventListener("resize", onResize));
+
+const estimateRowHeight = computed(() =>
+  viewportWidth.value <= 639 ? 60 : viewportWidth.value <= 1023 ? 56 : 54,
+);
+
+function measureTable() {
+  const root = rootRef.value;
+  if (!root) return;
+  const header = root.querySelector<HTMLElement>(".el-table__header-wrapper");
+  const headerHeight = header ? header.getBoundingClientRect().height : 0;
+  if (headerHeight > 0) {
+    const nextHeader = Math.ceil(headerHeight);
+    if (nextHeader !== measuredHeaderHeight.value) measuredHeaderHeight.value = nextHeader;
+  }
+  const rowEls = Array.from(root.querySelectorAll<HTMLElement>(".el-table__body tbody tr.el-table__row"));
+  const heights = rowEls.map((row) => row.getBoundingClientRect().height).filter((height) => height > 0);
+  const fallback = estimateRowHeight.value;
+  const minRows = Math.max(1, props.minRows);
+  const maxRows = Math.max(minRows, props.maxRows);
+  let nextBody: number;
+  if (heights.length === 0) {
+    nextBody = fallback * minRows;
+  } else if (heights.length > maxRows) {
+    nextBody = heights.slice(0, maxRows).reduce((sum, height) => sum + height, 0);
+  } else {
+    const total = heights.reduce((sum, height) => sum + height, 0);
+    const average = total / heights.length;
+    nextBody = Math.max(total, average * minRows);
+  }
+  nextBody = Math.ceil(nextBody);
+  if (Math.abs(nextBody - measuredBodyHeight.value) > 0.5) measuredBodyHeight.value = nextBody;
+}
+
+function scheduleMeasure() {
+  if (typeof window === "undefined" || measureRaf !== null) return;
+  measureRaf = window.requestAnimationFrame(() => {
+    measureRaf = null;
+    measureTable();
+  });
+}
+
+function observeTableElements() {
+  const root = rootRef.value;
+  if (!root || typeof ResizeObserver === "undefined") return;
+  if (!resizeObserver) resizeObserver = new ResizeObserver(() => scheduleMeasure());
+  resizeObserver.disconnect();
+  const body = root.querySelector<HTMLElement>(".el-table__body");
+  const header = root.querySelector<HTMLElement>(".el-table__header-wrapper");
+  if (body) resizeObserver.observe(body);
+  if (header) resizeObserver.observe(header);
+}
+
+onMounted(() => {
+  window.addEventListener("resize", onResize, { passive: true });
+  void nextTick(() => {
+    observeTableElements();
+    measureTable();
+  });
+});
+onBeforeUnmount(() => {
+  window.removeEventListener("resize", onResize);
+  resizeObserver?.disconnect();
+  if (measureRaf !== null) window.cancelAnimationFrame(measureRaf);
+});
 
 const BREAKPOINTS: Array<[string, number]> = [
   ["sm", 640],
@@ -117,9 +189,13 @@ const resolvedMaxHeight = computed<string | number | undefined>(() => {
   if (scale) return Number(scale[1]) * 4;
   return undefined;
 });
-const tableHeight = computed<string | undefined>(() =>
-  resolvedMaxHeight.value === undefined ? "100%" : undefined,
-);
+const tableHeight = computed<string | number | undefined>(() => {
+  if (resolvedMaxHeight.value !== undefined) return undefined;
+  const minRows = Math.max(1, props.minRows);
+  const minimumBody = estimateRowHeight.value * minRows;
+  const bodyHeight = Math.max(measuredBodyHeight.value, minimumBody);
+  return Math.ceil(measuredHeaderHeight.value + bodyHeight);
+});
 const expandedKeys = computed<string[]>(() =>
   (props.expandedRowKeys ?? []).map((key) => String(key)),
 );
@@ -136,6 +212,8 @@ async function syncExpandedRows() {
   for (const row of props.rows) {
     table.toggleRowExpansion(row, keys.has(rowKeyOf(row)));
   }
+  await nextTick();
+  scheduleMeasure();
 }
 
 watch(
@@ -144,6 +222,16 @@ watch(
     void syncExpandedRows();
   },
   { immediate: true, deep: true, flush: "post" },
+);
+
+watch(
+  [() => props.rows, () => props.columns, viewportWidth, showSkeleton],
+  async () => {
+    await nextTick();
+    observeTableElements();
+    scheduleMeasure();
+  },
+  { flush: "post" },
 );
 
 function alignValue(align?: string): "left" | "center" | "right" {
@@ -169,6 +257,7 @@ function onRowClick(row: T) {
 
 <template>
   <div
+    ref="rootRef"
     class="st-data-table"
     :class="{
       'st-data-table--clickable': clickableRows,

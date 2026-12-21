@@ -170,7 +170,7 @@ onMounted(() => {
 </script>
 
 <template>
-  <div class="st-page st-page--fill">
+  <div class="st-page st-page--fill st-page--list">
     <!-- Toolbar: type filter + actions -->
     <div class="st-card st-toolbar-card">
       <div class="flex flex-wrap items-center justify-between gap-2">

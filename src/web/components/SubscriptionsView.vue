@@ -745,7 +745,7 @@ onMounted(() => {
 </script>
 
 <template>
-  <div class="st-page st-page--fill">
+  <div class="st-page st-page--fill st-page--list">
     <section class="st-card st-stats-card" aria-label="订阅概览指标">
       <div class="st-stats-grid">
         <div class="st-stat-cell">
@@ -1294,7 +1294,6 @@ onMounted(() => {
                 :rows="snapshotDetail.nodes"
                 :row-key="(_row, index) => index"
                 label="快照节点列表"
-                :max-height="288"
                 :expanded-row-keys="expandedNodeIndex !== null ? [expandedNodeIndex] : []"
               >
                 <template #cell-index="{ index }">{{ index + 1 }}</template>
@@ -1338,7 +1337,6 @@ onMounted(() => {
             :row-key="(row) => row.id"
             label="最近请求"
             clickable-rows
-            :max-height="300"
             :row-class="(row) => (detailActiveId === row.id ? 'bg-soft' : '')"
             @row-click="selectDetailLog"
           >

@@ -1168,6 +1168,10 @@ pub fn build_admin_router(state: AppState) -> Router {
             get(crate::converters::weight_suggestions_handler),
         )
         .route(
+            "/api/admin/version/check",
+            get(crate::version_check::check_version_handler),
+        )
+        .route(
             "/api/admin/converters/catalog",
             get(crate::converters::catalog_handler),
         )
@@ -5114,7 +5118,7 @@ mod tests {
                 "name": "dock1",
                 "engine": "subconverter",
                 "driver": "docker",
-                "image": "mock/subconverter:latest",
+                "image": "tindy2013/subconverter:latest",
                 "port": conv_port,
                 "env": { "SUBCONVERTER_FEATURE": "1" },
                 "dockerConfig": {
@@ -5373,7 +5377,7 @@ mod tests {
             .image_refs
             .lock()
             .unwrap()
-            .insert("mock/subconverter:latest".into(), "sha256:image01".into());
+            .insert("tindy2013/subconverter:latest".into(), "sha256:image01".into());
         let restarted: serde_json::Value = auth(client
             .post(format!("{admin_base}/api/admin/converters/{dock_id}/start")))
             .send().await.unwrap().json().await.unwrap();
@@ -5459,7 +5463,7 @@ mod tests {
                 "name": "bind1",
                 "engine": "subconverter",
                 "driver": "docker",
-                "image": "mock/subconverter:latest",
+                "image": "tindy2013/subconverter:latest",
                 "port": conv_port
             }))
             .send().await.unwrap();

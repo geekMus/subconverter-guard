@@ -391,6 +391,31 @@
     padding: 2px 7px;
     font-size: 12px;
   }
+  .st-sidebar-brand {
+    flex-direction: row;
+    align-items: center;
+    gap: 12px;
+    line-height: 1;
+  }
+  .st-sidebar-brand .st-version-pill {
+    align-self: center;
+  }
+  .st-version-pill {
+    height: 22px;
+    padding: 0 8px;
+    font-size: 11px;
+  }
+  @media (max-width: 1023px) {
+    .st-sidebar-brand {
+      flex-direction: row;
+      align-items: center;
+      gap: 12px;
+      line-height: 1;
+    }
+    .st-sidebar-brand .st-version-pill {
+      align-self: center;
+    }
+  }
   .el-tag.st-version-pill {
     height: 18px;
     padding: 0 5px;
@@ -1041,14 +1066,23 @@
   .st-conv-actions .el-button.st-el-icon-btn {
     margin-left: 0;
   }
-  .st-quick-install .st-quick-list {
-    width: 100%;
-    margin-left: 0;
-    gap: 8px;
+}
+
+/* Number inputs: no stepper buttons, left aligned value */
+@media (max-width: 1023px) {
+  .el-input-number.st-el-number .el-input__wrapper,
+  .el-input-number.st-el-number.is-controls-right .el-input__wrapper {
+    padding-right: 10px;
   }
-  .st-quick-install .st-quick-item {
-    flex: 1 1 auto;
-    justify-content: space-between;
+  .el-input-number.st-el-number .el-input-number__increase,
+  .el-input-number.st-el-number .el-input-number__decrease {
+    display: none;
+  }
+}
+@media (max-width: 639px) {
+  .el-input-number.st-el-number .el-input__wrapper,
+  .el-input-number.st-el-number.is-controls-right .el-input__wrapper {
     padding-left: 12px;
+    padding-right: 12px;
   }
 }

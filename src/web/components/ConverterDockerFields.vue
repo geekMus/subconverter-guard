@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { Plus, RefreshCw, Trash2 } from "lucide-vue-next";
 import { computed } from "vue";
+import type { DockerNetworkDetail } from "@shared/types";
 import type { DockerFormState } from "../converterDockerForm";
+import { randomIpForNetwork } from "../converterDockerForm";
 import UiButton from "./ui/UiButton.vue";
 import UiCheckbox from "./ui/UiCheckbox.vue";
 import UiSelect from "./ui/UiSelect.vue";
@@ -10,10 +12,13 @@ const props = withDefaults(
   defineProps<{
     form: DockerFormState;
     networks: string[];
+    networkDetails?: DockerNetworkDetail[];
     loading?: boolean;
     defaultNetwork?: string;
+    showPorts?: boolean;
+    autoIp?: boolean;
   }>(),
-  { loading: false, defaultNetwork: "" },
+  { loading: false, defaultNetwork: "", showPorts: true, autoIp: false },
 );
 
 const emit = defineEmits<{
@@ -53,6 +58,37 @@ const protocolOptions = [
   { value: "udp", label: "udp" },
 ];
 
+const selectedNetworkDetail = computed(() => {
+  const name = props.form.network || props.defaultNetwork;
+  return props.networkDetails?.find((item) => item.name === name) ?? null;
+});
+
+const ipHint = computed(() => {
+  const name = props.form.network || props.defaultNetwork;
+  if (!name || name === "bridge") {
+    return "Docker 默认 bridge 网络不支持固定容器 IP，可留空由 Docker 自动分配。";
+  }
+  const detail = selectedNetworkDetail.value;
+  if (detail?.supportsStaticIp && detail.subnet) {
+    const gateway = detail.gateway ? ` · 网关 ${detail.gateway}` : "";
+    return `子网 ${detail.subnet}${gateway}；默认随机预设同网段可用 IP，可自行修改。`;
+  }
+  return "当前网络未提供可用的 IPv4 子网，可留空由 Docker 自动分配。";
+});
+
+function onNetworkChange(value: string) {
+  props.form.network = value;
+  if (props.autoIp) {
+    props.form.ipAddress = randomIpForNetwork(props.networkDetails, value || props.defaultNetwork);
+  }
+}
+
+function fillRandomIp() {
+  const target = props.form.network || props.defaultNetwork;
+  const ip = randomIpForNetwork(props.networkDetails, target);
+  if (ip) props.form.ipAddress = ip;
+}
+
 function addMount() {
   props.form.mounts.push({ source: "", target: "", readOnly: false });
 }
@@ -64,7 +100,7 @@ function addPort() {
 
 <template>
   <div class="space-y-4">
-    <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+    <div class="grid grid-cols-1 gap-4 sm:grid-cols-3">
       <div>
         <div class="flex items-center justify-between gap-2">
           <label class="st-label">挂载网络</label>
@@ -78,9 +114,25 @@ function addPort() {
           :options="networkOptions"
           :placeholder="defaultNetwork || '跟随全局默认'"
           aria-label="挂载网络"
-          @update:model-value="form.network = $event"
+          @update:model-value="onNetworkChange"
         />
         <p class="st-hint">留空沿用 Docker 设置中的默认网络；实例通过所选网络内的容器 IP 直连。</p>
+      </div>
+      <div>
+        <div class="flex items-center justify-between gap-2">
+          <label class="st-label">容器 IP</label>
+          <el-button
+            link
+            class="st-link-btn"
+            :disabled="!selectedNetworkDetail?.supportsStaticIp"
+            @click="fillRandomIp"
+          >
+            <RefreshCw class="h-3 w-3" />
+            随机生成
+          </el-button>
+        </div>
+        <el-input v-model="form.ipAddress" class="mono" placeholder="留空由 Docker 自动分配" />
+        <p class="st-hint">{{ ipHint }}</p>
       </div>
       <div>
         <label class="st-label">重启策略</label>
@@ -92,6 +144,12 @@ function addPort() {
         />
         <p class="st-hint">容器异常退出或宿主机重启后的自动拉起策略。</p>
       </div>
+    </div>
+
+    <div v-if="!showPorts" class="rounded-card border border-line bg-soft px-3 py-2">
+      <p class="st-hint !mt-0 !mb-0">
+        实例将加入同一 Docker 网络并通过容器 IP 直连，默认不发布宿主机端口；安装后可在「容器配置」中按需添加端口映射。
+      </p>
     </div>
 
     <div class="rounded-card border border-line bg-soft p-3">
@@ -143,7 +201,7 @@ function addPort() {
       </p>
     </div>
 
-    <div class="rounded-card border border-line bg-soft p-3">
+    <div v-if="showPorts" class="rounded-card border border-line bg-soft p-3">
       <div class="flex flex-wrap items-center justify-between gap-2">
         <div class="flex items-center gap-2">
           <span class="text-xs font-medium text-ink">端口映射</span>

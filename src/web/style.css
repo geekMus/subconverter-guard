@@ -294,7 +294,7 @@
     display: flex;
     flex: none;
     flex-direction: column;
-    width: 220px;
+    width: 228px;
     height: 100dvh;
     border-right: 1px solid var(--st-line);
     background: var(--st-bg);
@@ -304,7 +304,7 @@
     display: flex;
     flex: none;
     align-items: center;
-    gap: 9px;
+    gap: 10px;
     height: 52px;
     padding: 0 14px;
     border-bottom: 1px solid var(--st-line);
@@ -328,19 +328,62 @@
     white-space: nowrap;
   }
   .st-version-pill {
-    align-self: flex-start;
+    display: inline-flex;
+    flex: 0 1 auto;
+    align-items: center;
+    gap: 5px;
+    align-self: center;
+    min-width: 0;
     max-width: 100%;
+    height: 20px;
     overflow: hidden;
-    padding: 0 4px;
+    padding: 0 7px;
     border: 1px solid var(--st-line);
-    border-radius: 4px;
+    border-radius: 999px;
     background: var(--st-bg-soft);
     color: var(--st-ink-3);
     font-family: var(--st-font-mono);
     font-size: 10px;
-    line-height: 1.45;
+    font-weight: 500;
+    line-height: 1;
+    cursor: pointer;
+    transition:
+      background-color var(--st-t-fast) var(--st-ease),
+      border-color var(--st-t-fast) var(--st-ease),
+      color var(--st-t-fast) var(--st-ease);
+  }
+  .st-version-pill:hover {
+    border-color: color-mix(in srgb, var(--st-brand) 32%, var(--st-line));
+    background: var(--st-bg);
+    color: var(--st-ink-2);
+  }
+  .st-version-pill:focus-visible {
+    outline: 2px solid var(--st-brand);
+    outline-offset: 2px;
+  }
+  .st-version-pill-text {
+    min-width: 0;
+    overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+  .st-version-pill-dot {
+    flex: none;
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--st-brand);
+    box-shadow: 0 0 0 2px var(--st-brand-soft);
+  }
+  .st-version-pill--update {
+    border-color: color-mix(in srgb, var(--st-brand) 40%, var(--st-line));
+    background: var(--st-brand-soft);
+    color: var(--st-brand-text);
+  }
+  .st-version-pill--update:hover {
+    border-color: var(--st-brand);
+    background: var(--st-brand-soft);
+    color: var(--st-brand-text);
   }
 
   .st-sidebar-nav {
@@ -2484,19 +2527,20 @@
   }
   .st-sidebar-head {
     height: 56px;
-    padding: 0 12px;
+    gap: 10px;
+    padding: 0 14px;
   }
   .st-sidebar-brand {
-    flex-direction: row;
-    align-items: center;
-    gap: 6px;
-    line-height: 1;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 5px;
+    line-height: 1.1;
   }
   .st-sidebar-name {
     flex: none;
   }
   .st-version-pill {
-    align-self: center;
+    align-self: flex-start;
     flex: 0 1 auto;
     min-width: 0;
   }
@@ -2607,7 +2651,7 @@
     min-height: 0;
   }
   .st-page--fill:not(.st-overview) {
-    /* 视口足够时铺满剩余高度；视口过矮或工具区过高时保持表格最小可用高度，由 .st-main 承接滚动 */
+    /* 转换测试等嵌入页铺满剩余高度 */
     flex: 1 0 auto;
     max-height: none;
     overflow: hidden;
@@ -2615,11 +2659,22 @@
   .st-page--fill:not(.st-overview) > :not(.st-table-card):not(.st-convert-embed-card) {
     flex: none;
   }
+  /* 列表页高度由表格行数决定：默认最多 10 行，超过滚动，不足 5 行保底；整页超出视口时由 .st-main 滚动 */
+  .st-page--fill.st-page--list {
+    flex: none;
+    min-height: 0;
+    max-height: none;
+    overflow: visible;
+  }
   .st-table-card {
     position: relative;
     flex: 1 1 0;
-    min-height: 280px;
+    min-height: 0;
     overflow: hidden;
+  }
+  .st-page--list .st-table-card {
+    flex: none;
+    min-height: 0;
   }
   .st-table-frame {
     position: relative;

@@ -807,7 +807,6 @@ onMounted(() => {
           :loading="auditLoading && auditItems.length === 0"
           :skeleton-rows="3"
           :empty="!auditLoading && auditItems.length === 0"
-          :max-height="360"
         >
           <template #cell-time="{ row: item }">{{ formatTime(item.ts) }}</template>
           <template #cell-action="{ row: item }">

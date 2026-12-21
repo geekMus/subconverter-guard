@@ -16,6 +16,7 @@ mod parser;
 mod proxy;
 mod snapshots;
 mod upstream;
+mod version_check;
 
 use std::io::Read;
 use std::net::SocketAddr;

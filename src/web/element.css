@@ -601,7 +601,13 @@ html.dark {
   font-family: inherit;
   font-size: 12.5px;
   line-height: 1.4;
+  text-align: left;
   text-overflow: ellipsis;
+}
+.el-input-number .el-input__inner,
+.el-input-number.is-center .el-input__inner,
+.el-input-number.st-el-number.is-center .el-input__inner {
+  text-align: left;
 }
 .el-input__inner::placeholder {
   color: var(--st-ink-3);
@@ -677,15 +683,14 @@ html.dark {
   padding-left: 9px;
   padding-right: 34px;
 }
-.el-input-number.st-el-number .el-input-number__increase,
-.el-input-number.st-el-number .el-input-number__decrease {
-  border-color: var(--st-line);
-  background: var(--st-bg-soft);
-  color: var(--st-ink-2);
+.el-input-number .el-input-number__increase,
+.el-input-number .el-input-number__decrease {
+  display: none;
 }
-.el-input-number.st-el-number .el-input-number__increase:hover,
-.el-input-number.st-el-number .el-input-number__decrease:hover {
-  color: var(--st-brand-text);
+.el-input-number.st-el-number .el-input__wrapper,
+.el-input-number.st-el-number.is-controls-right .el-input__wrapper {
+  padding-left: 9px;
+  padding-right: 9px;
 }
 
 /* Tags (replaces .st-pill spans) */

@@ -383,7 +383,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="st-page st-page--fill">
+  <div class="st-page st-page--fill st-page--list">
     <!-- Toolbar: filters + log actions -->
     <form class="st-card st-toolbar-card" @submit.prevent="applyFilters">
       <div class="flex flex-wrap items-end gap-2">

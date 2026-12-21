@@ -441,6 +441,14 @@ export interface BackendActionOneResult {
 }
 
 
+export interface CatalogImagePreset {
+  id: string;
+  label: string;
+  tag: string;
+  image: string;
+  description?: string;
+}
+
 export interface CatalogEngine {
   id: string;
   name: string;
@@ -449,6 +457,8 @@ export interface CatalogEngine {
   engine: string;
   protocol: string;
   image: string;
+  imageRepository?: string;
+  images?: CatalogImagePreset[];
   defaultPort: number;
   containerPort: number;
   healthPath: string;
@@ -456,6 +466,19 @@ export interface CatalogEngine {
   requiresImage: boolean;
   docsUrl: string;
   tags: string[];
+}
+
+export interface VersionCheckResponse {
+  ok: boolean;
+  current: string;
+  latest: string | null;
+  updateAvailable: boolean;
+  checkedAt: number;
+  repoUrl: string;
+  image: string;
+  imageUrl: string;
+  source: string;
+  error: string | null;
 }
 
 export interface ConverterCatalogResponse {
@@ -472,11 +495,21 @@ export interface ConverterSettingsView {
   autoUpdateCheckIntervalSec: number;
 }
 
+export interface DockerNetworkDetail {
+  name: string;
+  driver: string;
+  subnet: string;
+  gateway: string;
+  usedIps: string[];
+  supportsStaticIp: boolean;
+}
+
 export interface ConverterTestResult {
   ok: boolean;
   error?: string;
   apiVersion?: string;
   networks?: string[];
+  details?: DockerNetworkDetail[];
   resolvedNetwork?: string;
 }
 
@@ -500,6 +533,7 @@ export interface DockerExtraHostConfig {
 
 export interface DockerContainerConfig {
   network: string;
+  ipAddress: string;
   mounts: DockerMountConfig[];
   ports: DockerPortMappingConfig[];
   dns: string[];
@@ -511,6 +545,7 @@ export interface ConverterNetworksResponse {
   ok: boolean;
   error?: string;
   networks: string[];
+  details?: DockerNetworkDetail[];
   resolvedNetwork?: string;
 }
 
@@ -550,6 +585,7 @@ export interface ConverterListResponse {
 
 export interface InstallConverterInput {
   name: string;
+  engine?: string;
   driver?: "docker";
   image?: string;
   port?: number;

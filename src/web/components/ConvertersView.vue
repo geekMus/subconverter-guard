@@ -5,6 +5,7 @@ import type {
   ConverterInstanceView,
   ConverterSettingsView,
   ConverterTestResult,
+  DockerNetworkDetail,
   WeightSuggestionItem,
   WeightSuggestionsResponse,
 } from "@shared/types";
@@ -14,7 +15,6 @@ import {
   Copy,
   Download,
   FileText,
-  FlaskConical,
   Play,
   Plus,
   RefreshCw,
@@ -32,6 +32,10 @@ import {
   dockerFormFromConfig,
   dockerFormToConfig,
   emptyDockerForm,
+  engineImageRepository,
+  imageMatchesEngine,
+  randomIpForNetwork,
+  resolveEngineImage,
   type DockerFormState,
 } from "../converterDockerForm";
 import { formatTime } from "../format";
@@ -59,8 +63,51 @@ const converterSettings = ref<ConverterSettingsView | null>(null);
 const weight = ref<WeightSuggestionsResponse | null>(null);
 const loadingWeight = ref(false);
 const dockerNetworks = ref<string[]>([]);
+const dockerNetworkDetails = ref<DockerNetworkDetail[]>([]);
+const dockerResolvedNetwork = ref("");
 const loadingDockerNetworks = ref(false);
 const dockerNetworksError = ref("");
+
+const FALLBACK_ENGINE: CatalogEngine = {
+  id: "subconverter",
+  name: "subconverter",
+  description: "官方订阅转换引擎，支持 Clash / Surge / V2Ray / Sing-box 等格式转换。",
+  driver: "docker",
+  engine: "subconverter",
+  protocol: "subconverter",
+  image: "tindy2013/subconverter:latest",
+  imageRepository: "tindy2013/subconverter",
+  images: [
+    {
+      id: "latest",
+      label: "官方最新版",
+      tag: "latest",
+      image: "tindy2013/subconverter:latest",
+      description: "跟随官方 latest 标签，适合大多数场景。",
+    },
+    {
+      id: "0.9.0",
+      label: "官方 0.9.0",
+      tag: "0.9.0",
+      image: "tindy2013/subconverter:0.9.0",
+      description: "固定版本，便于复现与稳定运行。",
+    },
+    {
+      id: "0.8.1",
+      label: "官方 0.8.1",
+      tag: "0.8.1",
+      image: "tindy2013/subconverter:0.8.1",
+      description: "较旧的官方稳定版本。",
+    },
+  ],
+  defaultPort: 25500,
+  containerPort: 25500,
+  healthPath: "/version",
+  multiInstance: true,
+  requiresImage: true,
+  docsUrl: "https://github.com/tindy2013/subconverter",
+  tags: ["docker", "内置推荐", "subconverter"],
+};
 
 const DRIVER_LABELS: Record<string, string> = {
   docker: "Docker 容器",
@@ -89,6 +136,7 @@ function dockerConfigSummary(inst: ConverterInstanceView): string {
   const cfg = inst.dockerConfig;
   if (!cfg) return "";
   const parts = [cfg.network ? "网络 " + cfg.network : "默认网络"];
+  if (cfg.ipAddress) parts.push("IP " + cfg.ipAddress);
   if (cfg.mounts.length > 0) parts.push("挂载 " + cfg.mounts.length);
   if (cfg.ports.length > 0) parts.push("端口 " + cfg.ports.length);
   if (cfg.dns.length > 0) parts.push("DNS " + cfg.dns.length);
@@ -175,9 +223,14 @@ async function loadDockerNetworks() {
   try {
     const res = await api.converterDockerNetworks();
     dockerNetworks.value = res.ok ? (res.networks ?? []) : [];
+    dockerNetworkDetails.value = res.ok ? (res.details ?? []) : [];
+    dockerResolvedNetwork.value = res.ok ? (res.resolvedNetwork ?? "") : "";
     if (!res.ok) dockerNetworksError.value = res.error ?? "无法读取 Docker 网络列表";
+    ensureInstallNetworkPreset();
   } catch (err) {
     dockerNetworks.value = [];
+    dockerNetworkDetails.value = [];
+    dockerResolvedNetwork.value = "";
     dockerNetworksError.value = errMessage(err);
   } finally {
     loadingDockerNetworks.value = false;
@@ -224,6 +277,9 @@ async function testDockerSettings() {
     testResult.value = res;
     if (res.ok) {
       if (res.networks) dockerNetworks.value = res.networks;
+      if (res.details) dockerNetworkDetails.value = res.details;
+      if (res.resolvedNetwork) dockerResolvedNetwork.value = res.resolvedNetwork;
+      ensureInstallNetworkPreset();
       dockerNetworksError.value = "";
       emit("notify", "Docker API 连接正常（API " + (res.apiVersion ?? "?") + "）", "ok");
     } else {
@@ -243,7 +299,9 @@ async function testDockerSettings() {
 const installModal = reactive({
   open: false,
   name: "",
-  image: "",
+  engine: "subconverter",
+  imagePreset: "latest",
+  customImage: "",
   port: 25500,
   envText: "",
   autoUpdate: false,
@@ -253,21 +311,69 @@ const installModal = reactive({
 });
 const installDockerForm = reactive<DockerFormState>(emptyDockerForm());
 
-const selectedCatalogEngine = computed(
-  () => catalogEngines.value.find((entry) => entry.id === "subconverter") ?? catalogEngines.value[0] ?? null,
+const installEngines = computed(() =>
+  catalogEngines.value.length > 0 ? catalogEngines.value : [FALLBACK_ENGINE],
+);
+const installEngineOptions = computed(() =>
+  installEngines.value.map((entry) => ({ value: entry.id, label: entry.name })),
+);
+const selectedInstallEngine = computed(
+  () => installEngines.value.find((entry) => entry.id === installModal.engine) ?? installEngines.value[0] ?? FALLBACK_ENGINE,
+);
+const installImageOptions = computed(() => {
+  const images = selectedInstallEngine.value.images ?? [];
+  return [
+    ...images.map((image) => ({ value: image.id, label: `${image.label}（${image.tag}）` })),
+    { value: "custom", label: "自定义镜像 / 标签" },
+  ];
+});
+const installImageRepository = computed(() => engineImageRepository(selectedInstallEngine.value));
+const installResolvedImage = computed(() =>
+  resolveEngineImage(selectedInstallEngine.value, installModal.imagePreset, installModal.customImage),
 );
 
-function applyCatalogDefaults() {
-  const entry = selectedCatalogEngine.value;
-  installModal.image = entry?.image || "tindy2013/subconverter:latest";
-  installModal.port = entry?.defaultPort || 25500;
+function applyEngineDefaults(engineId = installModal.engine) {
+  const entry =
+    installEngines.value.find((item) => item.id === engineId) ??
+    installEngines.value[0] ??
+    FALLBACK_ENGINE;
+  installModal.engine = entry.id;
+  installModal.port = entry.defaultPort || 25500;
+  installModal.imagePreset = entry.images?.[0]?.id ?? "latest";
+  installModal.customImage = "";
+}
+
+function onInstallEngineChange(value: string) {
+  installModal.engine = value;
+  applyEngineDefaults(value);
+  installModal.error = "";
+}
+
+function ensureInstallNetworkPreset() {
+  if (!installModal.open) return;
+  const details = dockerNetworkDetails.value;
+  if (details.length === 0) return;
+  if (!installDockerForm.network) {
+    const preferred =
+      dockerResolvedNetwork.value ||
+      dockerForm.dockerNetwork.trim() ||
+      details.find((item) => item.supportsStaticIp)?.name ||
+      details[0]?.name ||
+      "";
+    installDockerForm.network = preferred;
+  }
+  if (!installDockerForm.ipAddress && installDockerForm.network) {
+    installDockerForm.ipAddress = randomIpForNetwork(details, installDockerForm.network);
+  }
 }
 
 function openInstall() {
   Object.assign(installModal, {
     open: true,
     name: "",
-    image: "",
+    engine: "subconverter",
+    imagePreset: "latest",
+    customImage: "",
     port: 25500,
     envText: "",
     autoUpdate: false,
@@ -276,7 +382,8 @@ function openInstall() {
     error: "",
   });
   Object.assign(installDockerForm, emptyDockerForm());
-  applyCatalogDefaults();
+  applyEngineDefaults("subconverter");
+  ensureInstallNetworkPreset();
   void loadDockerNetworks();
 }
 
@@ -304,8 +411,13 @@ async function submitInstall() {
     installModal.error = "端口需在 1–65535 之间";
     return;
   }
-  if (!installModal.image.trim()) {
-    installModal.error = "请填写 Docker 镜像地址";
+  const resolvedImage = installResolvedImage.value.trim();
+  if (!resolvedImage) {
+    installModal.error = "请选择镜像或填写自定义镜像 / 标签";
+    return;
+  }
+  if (!imageMatchesEngine(selectedInstallEngine.value, resolvedImage)) {
+    installModal.error = `所选转换器仅允许使用官方镜像仓库 ${installImageRepository.value}，请调整镜像地址`;
     return;
   }
   let dockerConfig;
@@ -317,8 +429,9 @@ async function submitInstall() {
   }
   const payload: Record<string, unknown> = {
     name,
+    engine: installModal.engine,
     driver: "docker",
-    image: installModal.image.trim(),
+    image: resolvedImage,
     port,
     env: parseEnvText(installModal.envText),
     dockerConfig,
@@ -715,7 +828,6 @@ onMounted(() => {
                     :model-value="inst.updateIntervalSec"
                     :min="60"
                     :max="86400"
-                    controls-position="right"
                     class="st-el-number st-el-number--inline mono"
                     :disabled="busyKey !== null"
                     @change="onIntervalChange(inst, $event)"
@@ -798,36 +910,10 @@ onMounted(() => {
           </div>
         </div>
         <div v-else class="mt-4">
-          <EmptyState :icon="Boxes" title="尚未安装转换器" description="从下方快速安装，或点击「安装转换器」配置镜像与 Docker 容器。" />
+          <EmptyState :icon="Boxes" title="尚未安装转换器" description="点击右上角「安装转换器」选择转换器、镜像与 Docker 网络后自动部署。" />
         </div>
       </section>
 
-      <!-- Catalog -->
-      <section id="converters-catalog" class="st-card px-4 py-3">
-        <div class="st-quick-install flex flex-wrap items-center gap-2">
-          <div class="st-card-head-main">
-            <span class="st-head-icon st-head-icon--blue"><FlaskConical class="h-3.5 w-3.5" /></span>
-            <h3 class="st-section-title">快速安装</h3>
-            <el-tag class="st-pill">{{ catalogEngines.length }} 种</el-tag>
-          </div>
-          <div class="st-quick-list ml-auto flex flex-wrap items-center gap-1.5">
-            <div
-              v-for="entry in catalogEngines"
-              :key="entry.id"
-              class="st-quick-item flex items-center gap-1.5 rounded-field border border-line bg-soft py-1 pl-2.5 pr-1"
-              :title="entry.name + ' · ' + (entry.image || '自定义镜像') + ' · 端口 ' + entry.defaultPort + '/' + entry.protocol + ' · ' + entry.description"
-            >
-              <span class="font-display text-[11.5px] font-semibold whitespace-nowrap text-ink">
-                subconverter
-              </span>
-              <UiButton @click="openInstall()" variant="quiet" size="sm" class="h-7 px-2">
-                <Download class="h-3 w-3" />
-                Docker 安装
-              </UiButton>
-            </div>
-          </div>
-        </div>
-      </section>
       <!-- Docker settings -->
       <section id="converters-docker" class="st-card p-4">
         <div class="st-card-head-main">
@@ -967,12 +1053,44 @@ onMounted(() => {
     <!-- Install dialog -->
     <UiDialog
       :open="installModal.open"
-      :title="'安装转换器 · ' + (selectedCatalogEngine?.name ?? 'subconverter')"
-      description="安装后自动启动并登记为托管后端"
+      title="安装转换器"
+      description="先选择转换器与镜像，安装后自动启动并登记为托管后端"
       size="lg"
       @update:open="(value) => !value && (installModal.open = false)"
     >
       <form id="converter-install-form" class="space-y-4" @submit.prevent="submitInstall">
+        <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <div>
+            <label class="st-label">转换器</label>
+            <UiSelect
+              :model-value="installModal.engine"
+              :options="installEngineOptions"
+              aria-label="转换器类型"
+              @update:model-value="onInstallEngineChange"
+            />
+            <p class="st-hint">{{ selectedInstallEngine.description }}</p>
+          </div>
+          <div>
+            <label class="st-label">镜像</label>
+            <UiSelect v-model="installModal.imagePreset" :options="installImageOptions" aria-label="镜像版本" />
+            <p class="st-hint">
+              实际镜像：<span class="mono break-all text-ink-2">{{ installResolvedImage || "—" }}</span>
+            </p>
+          </div>
+        </div>
+
+        <div v-if="installModal.imagePreset === 'custom'">
+          <label class="st-label">自定义镜像 / 标签</label>
+          <el-input
+            v-model="installModal.customImage"
+            :placeholder="`输入官方标签（如 0.9.0）或官方镜像地址`"
+            class="mono"
+          />
+          <p class="st-hint">
+            输入标签会自动补全为官方地址；仅允许所选转换器的官方镜像仓库 <span class="mono">{{ installImageRepository }}</span>（可带镜像仓库前缀），其他镜像会被拒绝。
+          </p>
+        </div>
+
         <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <div>
             <label class="st-label">实例名称</label>
@@ -981,25 +1099,23 @@ onMounted(() => {
           </div>
           <div>
             <label class="st-label">容器端口</label>
-            <el-input-number v-model="installModal.port" :min="1" :max="65535" controls-position="right" class="st-el-number mono" />
-            <p class="st-hint">仅支持 Docker 容器端口，默认 25500</p>
+            <el-input-number v-model="installModal.port" :min="1" :max="65535" class="st-el-number mono" />
+            <p class="st-hint">容器内监听端口，默认 25500；不映射宿主机端口</p>
           </div>
         </div>
 
-        <div>
-          <label class="st-label">镜像地址</label>
-          <el-input v-model="installModal.image" placeholder="tindy2013/subconverter:latest" class="mono" />
-          <p class="st-hint">安装方式固定为 Docker 容器，需先在 Docker 设置中配置可用 API。</p>
-        </div>
         <ConverterDockerFields
           :form="installDockerForm"
           :networks="dockerNetworks"
+          :network-details="dockerNetworkDetails"
           :loading="loadingDockerNetworks"
           :default-network="dockerForm.dockerNetwork"
+          :show-ports="false"
+          :auto-ip="true"
           @refresh="loadDockerNetworks"
         />
         <p v-if="dockerNetworksError" class="st-hint !mt-0 text-warn">
-          网络列表读取失败（{{ dockerNetworksError }}），仍可使用全局默认网络。
+          网络列表读取失败（{{ dockerNetworksError }}），仍可使用全局默认网络；容器 IP 可留空由 Docker 自动分配。
         </p>
         <div>
           <label class="st-label">环境变量（每行 KEY=VALUE）</label>
@@ -1012,7 +1128,9 @@ onMounted(() => {
           />
         </div>
 
-        <p class="st-hint !mt-0">当前仅支持 Docker 安装 subconverter 官方镜像，安装后自动探测 /version 并登记为托管后端。</p>
+        <p class="st-hint !mt-0">
+          仅允许为所选转换器使用对应官方镜像仓库；默认加入同一 Docker 网络并通过容器 IP 直连，不映射宿主机端口，安装后自动探测 /version 并登记为托管后端。
+        </p>
 
         <div class="flex flex-wrap items-center gap-6 border-t border-line pt-4">
           <label class="flex items-center gap-2.5 text-xs text-ink-2">
@@ -1021,7 +1139,7 @@ onMounted(() => {
           </label>
           <label v-if="installModal.autoUpdate" class="flex items-center gap-2 text-xs text-ink-2">
             检查间隔
-            <el-input-number v-model="installModal.updateIntervalSec" :min="60" :max="86400" controls-position="right" class="st-el-number !w-[100px] mono" />
+            <el-input-number v-model="installModal.updateIntervalSec" :min="60" :max="86400" class="st-el-number !w-[100px] mono" />
             秒
           </label>
         </div>
@@ -1058,6 +1176,7 @@ onMounted(() => {
         <ConverterDockerFields
           :form="configDockerForm"
           :networks="dockerNetworks"
+          :network-details="dockerNetworkDetails"
           :loading="loadingDockerNetworks"
           :default-network="dockerForm.dockerNetwork"
           @refresh="loadDockerNetworks"
