@@ -294,7 +294,7 @@
     display: flex;
     flex: none;
     flex-direction: column;
-    width: 220px;
+    width: 228px;
     height: 100dvh;
     border-right: 1px solid var(--st-line);
     background: var(--st-bg);
@@ -304,7 +304,7 @@
     display: flex;
     flex: none;
     align-items: center;
-    gap: 9px;
+    gap: 10px;
     height: 52px;
     padding: 0 14px;
     border-bottom: 1px solid var(--st-line);
@@ -328,19 +328,62 @@
     white-space: nowrap;
   }
   .st-version-pill {
-    align-self: flex-start;
+    display: inline-flex;
+    flex: 0 1 auto;
+    align-items: center;
+    gap: 5px;
+    align-self: center;
+    min-width: 0;
     max-width: 100%;
+    height: 24px;
     overflow: hidden;
-    padding: 0 4px;
+    padding: 0 8px;
     border: 1px solid var(--st-line);
-    border-radius: 4px;
+    border-radius: 999px;
     background: var(--st-bg-soft);
     color: var(--st-ink-3);
     font-family: var(--st-font-mono);
     font-size: 10px;
-    line-height: 1.45;
+    font-weight: 500;
+    line-height: 1;
+    cursor: pointer;
+    transition:
+      background-color var(--st-t-fast) var(--st-ease),
+      border-color var(--st-t-fast) var(--st-ease),
+      color var(--st-t-fast) var(--st-ease);
+  }
+  .st-version-pill:hover {
+    border-color: color-mix(in srgb, var(--st-brand) 32%, var(--st-line));
+    background: var(--st-bg);
+    color: var(--st-ink-2);
+  }
+  .st-version-pill:focus-visible {
+    outline: 2px solid var(--st-brand);
+    outline-offset: 2px;
+  }
+  .st-version-pill-text {
+    min-width: 0;
+    overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+  .st-version-pill-dot {
+    flex: none;
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--st-brand);
+    box-shadow: 0 0 0 2px var(--st-brand-soft);
+  }
+  .st-version-pill--update {
+    border-color: color-mix(in srgb, var(--st-brand) 40%, var(--st-line));
+    background: var(--st-brand-soft);
+    color: var(--st-brand-text);
+  }
+  .st-version-pill--update:hover {
+    border-color: var(--st-brand);
+    background: var(--st-brand-soft);
+    color: var(--st-brand-text);
   }
 
   .st-sidebar-nav {
@@ -1205,20 +1248,6 @@
     flex-direction: column;
     min-height: 200px;
   }
-  .st-table-scroll {
-    flex: 1 1 auto;
-    min-height: 0;
-    overflow: auto;
-  }
-  .st-table--fill {
-    height: 100%;
-  }
-  .st-table--fill tbody tr {
-    height: 100%;
-  }
-  .st-table--fill tbody td {
-    vertical-align: middle;
-  }
   .st-log-meta {
     padding: 0 2px;
   }
@@ -1493,12 +1522,17 @@
   }
   .st-auto-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
-    gap: 10px;
-    align-items: start;
+    grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+    gap: 12px;
+    align-items: stretch;
   }
   .st-backend-card {
     min-width: 0;
+  }
+
+  .st-table__row:focus-visible {
+    outline: 2px solid var(--st-brand);
+    outline-offset: -2px;
   }
 
   /* ---------------- 弹窗 ---------------- */
@@ -1645,9 +1679,6 @@
 
   /* ---------------- 草稿保存栏 ---------------- */
   .st-save-bar {
-    position: sticky;
-    top: 56px;
-    z-index: 15;
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -2319,10 +2350,57 @@
 
   /* 转换测试 */
   .st-convert-embed-card {
+    position: relative;
     display: flex;
     flex: 1 1 auto;
     min-height: 360px;
     overflow: hidden;
+  }
+  .st-convert-loading {
+    position: absolute;
+    inset: 0;
+    z-index: 2;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    padding: 16px;
+    background: var(--st-bg);
+    text-align: center;
+  }
+  .st-convert-loading-title {
+    margin: 0;
+    color: var(--st-ink-2);
+    font-size: 12px;
+  }
+  .st-convert-loading-hint {
+    max-width: 38ch;
+    margin: 0;
+    color: var(--st-ink-3);
+    font-size: 11px;
+    line-height: 1.5;
+  }
+  .st-convert-open {
+    position: absolute;
+    top: 10px;
+    right: 10px;
+    z-index: 3;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 4px 8px;
+    border: 1px solid var(--st-line);
+    border-radius: 8px;
+    background: color-mix(in srgb, var(--st-bg) 88%, transparent);
+    color: var(--st-ink-2);
+    font-size: 11px;
+    text-decoration: none;
+    backdrop-filter: blur(8px);
+  }
+  .st-convert-open:hover {
+    border-color: color-mix(in srgb, var(--st-brand) 40%, var(--st-line));
+    color: var(--st-ink);
   }
   .st-convert-frame {
     display: block;
@@ -2449,19 +2527,20 @@
   }
   .st-sidebar-head {
     height: 56px;
-    padding: 0 12px;
+    gap: 10px;
+    padding: 0 14px;
   }
   .st-sidebar-brand {
-    flex-direction: row;
-    align-items: center;
-    gap: 6px;
-    line-height: 1;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 5px;
+    line-height: 1.1;
   }
   .st-sidebar-name {
     flex: none;
   }
   .st-version-pill {
-    align-self: center;
+    align-self: flex-start;
     flex: 0 1 auto;
     min-width: 0;
   }
@@ -2572,11 +2651,20 @@
     min-height: 0;
   }
   .st-page--fill:not(.st-overview) {
+    /* 转换测试等嵌入页铺满剩余高度 */
+    flex: 1 0 auto;
     max-height: none;
     overflow: hidden;
   }
   .st-page--fill:not(.st-overview) > :not(.st-table-card):not(.st-convert-embed-card) {
     flex: none;
+  }
+  /* 列表页高度由表格行数决定：默认最多 10 行，超过滚动，不足 5 行保底；整页超出视口时由 .st-main 滚动 */
+  .st-page--fill.st-page--list {
+    flex: none;
+    min-height: 0;
+    max-height: none;
+    overflow: visible;
   }
   .st-table-card {
     position: relative;
@@ -2584,33 +2672,17 @@
     min-height: 0;
     overflow: hidden;
   }
+  .st-page--list .st-table-card {
+    flex: none;
+    min-height: 0;
+  }
   .st-table-frame {
     position: relative;
     overflow: hidden;
     background: var(--st-bg);
   }
-  .st-table-card::after,
-  .st-table-frame::after {
-    content: "";
-    position: absolute;
-    top: 0;
-    right: 0;
-    width: var(--st-table-scrollbar-w, 0px);
-    height: var(--st-table-head-h, 0px);
-    background: color-mix(in srgb, var(--st-bg-soft) 72%, var(--st-line));
-    box-shadow: inset 0 -1px 0 var(--st-line-2);
-    pointer-events: none;
-    z-index: 6;
-  }
-  .st-table-card > :not(.st-table-scroll) {
+  .st-table-card > :not(.st-data-table) {
     flex: none;
-  }
-  .st-table-scroll {
-    flex: 1 1 auto;
-    min-height: 0;
-    overflow: auto;
-    overscroll-behavior: contain;
-    background: var(--st-bg);
   }
 
   /* 卡片、分组与标题层级 */
@@ -2662,49 +2734,6 @@
     color: var(--st-ink-3);
     font-size: 11.5px;
     line-height: 1.5;
-  }
-
-  /* 页内锚点导航 */
-  .st-anchor-nav {
-    position: sticky;
-    top: 8px;
-    z-index: 7;
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 6px;
-    padding: 8px 10px;
-    border: 1px solid var(--st-line);
-    border-radius: 11px;
-    background: color-mix(in srgb, var(--st-bg) 94%, transparent);
-    box-shadow: var(--st-shadow-1);
-    backdrop-filter: blur(10px);
-  }
-  .st-anchor-link {
-    display: inline-flex;
-    align-items: center;
-    height: 28px;
-    padding: 0 11px;
-    border: 1px solid transparent;
-    border-radius: 7px;
-    color: var(--st-ink-2);
-    font-size: 12px;
-    font-weight: 550;
-    text-decoration: none;
-    white-space: nowrap;
-    transition:
-      background-color var(--st-t-fast) var(--st-ease),
-      border-color var(--st-t-fast) var(--st-ease),
-      color var(--st-t-fast) var(--st-ease);
-  }
-  .st-anchor-link:hover {
-    border-color: var(--st-line);
-    background: var(--st-bg-soft);
-    color: var(--st-ink);
-  }
-  .st-settings-page .st-settings-section[id],
-  .st-settings-section[id^="system-"] {
-    scroll-margin-top: 64px;
   }
 
   /* 筛选区标签与操作分组 */
@@ -2780,7 +2809,7 @@
     color: var(--st-ink-3);
   }
 
-  /* 表格：表头固定，仅内容区滚动 */
+  /* 表格基础样式（普通表格流，不做固定表头） */
   .st-table {
     border-collapse: separate;
     border-spacing: 0;
@@ -2798,13 +2827,6 @@
   .st-table tbody td {
     padding: 9px 12px;
     border-bottom: 1px solid var(--st-line);
-  }
-  .st-table-scroll thead th {
-    position: sticky;
-    top: 0;
-    z-index: 4;
-    background: color-mix(in srgb, var(--st-bg-soft) 72%, var(--st-line));
-    box-shadow: 0 1px 0 var(--st-line-2);
   }
   .st-table__row:hover {
     background: color-mix(in srgb, var(--st-brand) 5%, var(--st-bg-soft));
@@ -2828,14 +2850,9 @@
     border-color: var(--st-line);
     border-radius: 9px;
   }
-  .st-dialog .st-table-scroll {
-    background: var(--st-bg);
-  }
-  .st-dialog .st-table-scroll thead th {
-    background: color-mix(in srgb, var(--st-bg-soft) 72%, var(--st-line));
-  }
   .st-dialog-body {
     padding: 16px;
+    overscroll-behavior: contain;
   }
 
   @media (max-width: 1023px) {
@@ -2858,19 +2875,5 @@
       border-left: 0;
     }
   }
-  @media (max-width: 767px), (max-height: 560px) {
-    .st-main {
-      overflow-y: auto;
-    }
-    .st-page--fill:not(.st-overview) {
-      flex: none;
-      overflow: visible;
-    }
-    .st-table-card {
-      flex: none;
-    }
-    .st-table-scroll {
-      max-height: 62vh;
-    }
-  }
+  /* 窄屏同样保持列表页填充视口，仅表格内容区滚动；其他页面仍由 .st-main 整页滚动 */
 }

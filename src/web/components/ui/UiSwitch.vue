@@ -1,6 +1,4 @@
 <script setup lang="ts">
-import { SwitchRoot, SwitchThumb } from "reka-ui";
-
 withDefaults(
   defineProps<{
     modelValue: boolean;
@@ -16,13 +14,11 @@ const emit = defineEmits<{
 </script>
 
 <template>
-  <SwitchRoot
+  <el-switch
+    class="st-el-switch"
     :model-value="modelValue"
     :disabled="disabled"
     :aria-label="label"
-    class="st-switch"
-    @update:model-value="emit('update:modelValue', $event)"
-  >
-    <SwitchThumb class="st-switch-thumb" />
-  </SwitchRoot>
+    @update:model-value="(value: string | number | boolean) => emit('update:modelValue', value === true)"
+  />
 </template>

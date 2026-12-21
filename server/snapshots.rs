@@ -5,8 +5,10 @@ use flate2::write::GzEncoder;
 use flate2::Compression;
 use sha2::{Digest, Sha256};
 
+use crate::alert::AlertEvent;
 use crate::app::AppState;
 use crate::db::{GuardDatabase, NewSnapshotNode, NewSubscriptionSnapshot};
+use crate::models::{SnapshotNodeChange, SubscriptionNodeRecord};
 use crate::nodes::parse_subscription_nodes;
 use crate::parser::ParsedSubRequest;
 use crate::upstream::{decrypt_bytes, encrypt_bytes};
@@ -14,6 +16,7 @@ use crate::upstream::{decrypt_bytes, encrypt_bytes};
 /// 单个订阅响应原文的最大保存大小；超过后跳过快照但日志仍正常记录。
 pub const MAX_SNAPSHOT_BODY_BYTES: usize = 4 * 1024 * 1024;
 
+#[derive(Clone)]
 struct SnapshotJob {
     body: Vec<u8>,
     content_type: String,
@@ -124,7 +127,7 @@ fn capture_blocking(
     db: &GuardDatabase,
     secret: Option<&str>,
     job: SnapshotJob,
-) -> Result<(), String> {
+) -> Result<Option<AlertEvent>, String> {
     let (sub_key, sub_id, sub_domain) = snapshot_identity(&job);
     let sha256 = sha256_hex_bytes(&job.body);
     let content_type = job
@@ -142,6 +145,24 @@ fn capture_blocking(
         },
     );
     let node_count = parsed.nodes.len() as i64;
+    let current_nodes: Vec<SubscriptionNodeRecord> = parsed
+        .nodes
+        .iter()
+        .map(|node| SubscriptionNodeRecord {
+            name: node.name.clone(),
+            protocol: node.protocol.clone(),
+            server: node.server.clone(),
+            port: node.port,
+            detail: serde_json::from_str(&node.detail_json)
+                .unwrap_or_else(|_| serde_json::Value::String(node.detail_json.clone())),
+        })
+        .collect();
+    let target = job.target.trim().chars().take(64).collect::<String>();
+    let previous_detail = db
+        .latest_snapshot_for_target(&sub_key, &target)
+        .ok()
+        .flatten()
+        .and_then(|summary| db.get_snapshot_detail(summary.id).ok().flatten());
     let nodes: Vec<NewSnapshotNode> = parsed
         .nodes
         .into_iter()
@@ -162,7 +183,7 @@ fn capture_blocking(
         sub_id,
         sub_ids: job.sub_ids,
         sub_domain,
-        target: job.target.trim().chars().take(64).collect(),
+        target,
         content_type,
         status_code: job.status_code,
         backend_id: job.backend_id,
@@ -181,9 +202,55 @@ fn capture_blocking(
         last_seen_at: created_at,
         nodes,
     };
-    db.insert_snapshot_or_touch(snapshot)
-        .map(|_| ())
-        .map_err(|error| error.to_string())
+    let label = if !snapshot.sub_id.trim().is_empty() {
+        crate::alert::mask_subscription_label(snapshot.sub_id.trim())
+    } else {
+        snapshot.sub_key.chars().take(24).collect::<String>()
+    };
+    let alert_key = format!(
+        "snapshot-change-{}",
+        &sha256_hex_bytes(snapshot.sub_key.as_bytes())[..12]
+    );
+    let inserted = db
+        .insert_snapshot_or_touch(snapshot)
+        .map_err(|error| error.to_string())?;
+    if !inserted {
+        return Ok(None);
+    }
+    let Some(previous) = previous_detail else {
+        return Ok(None);
+    };
+    let (added, removed, changed, _) = diff_snapshot_nodes(&previous.nodes, &current_nodes);
+    if added.is_empty() && removed.is_empty() && changed.is_empty() {
+        return Ok(None);
+    }
+    let mut message = format!(
+        "订阅 {} 节点发生变化：新增 {}、移除 {}、变更 {}（当前 {} 个节点）",
+        label,
+        added.len(),
+        removed.len(),
+        changed.len(),
+        node_count
+    );
+    if let Some(node) = added.first() {
+        message.push_str(&format!("；新增示例：{}", node.name));
+    }
+    if let Some(node) = removed.first() {
+        message.push_str(&format!("；移除示例：{}", node.name));
+    }
+    if let Some(change) = changed.first() {
+        message.push_str(&format!(
+            "；变更示例：{}（{}）",
+            change.name,
+            change.fields.join("/")
+        ));
+    }
+    Ok(Some(AlertEvent {
+        key: alert_key,
+        level: "warn".into(),
+        title: "订阅节点发生变化".into(),
+        message,
+    }))
 }
 
 /// 将订阅响应快照加入后台阻塞任务；失败不影响请求本身。
@@ -220,16 +287,127 @@ pub fn enqueue_snapshot_capture(
     };
     let db = state.db.clone();
     let secret = state.config.secret_key.clone();
-    let run = move || {
-        if let Err(error) = capture_blocking(db.as_ref(), secret.as_deref(), job) {
-            eprintln!("[subgate] snapshot capture failed: {error}");
-        }
+    let alerts = state.alerts.clone();
+    let run = move || match capture_blocking(db.as_ref(), secret.as_deref(), job) {
+        Ok(Some(event)) => alerts.emit(event),
+        Ok(None) => {}
+        Err(error) => eprintln!("[subgate] snapshot capture failed: {error}"),
     };
     if let Ok(handle) = tokio::runtime::Handle::try_current() {
         handle.spawn_blocking(run);
     } else {
         run();
     }
+}
+
+fn node_exact_key(node: &SubscriptionNodeRecord) -> String {
+    format!(
+        "{}\u{1f}{}\u{1f}{}\u{1f}{}\u{1f}{}",
+        node.name,
+        node.protocol,
+        node.server,
+        node.port.map(i64::from).unwrap_or(-1),
+        node.detail
+    )
+}
+
+fn find_changed_base(
+    node: &SubscriptionNodeRecord,
+    base: &[SubscriptionNodeRecord],
+    used: &[bool],
+) -> Option<usize> {
+    let available = |idx: usize| !used[idx];
+    // 1) 名称、协议、服务器与端口一致，仅配置参数变化。
+    if let Some(idx) = (0..base.len()).find(|&idx| {
+        available(idx)
+            && base[idx].name == node.name
+            && base[idx].protocol == node.protocol
+            && base[idx].server == node.server
+            && base[idx].port == node.port
+    }) {
+        return Some(idx);
+    }
+    // 2) 协议、服务器与端口一致，仅节点改名或配置变化。
+    if let Some(idx) = (0..base.len()).find(|&idx| {
+        available(idx)
+            && base[idx].protocol == node.protocol
+            && base[idx].server == node.server
+            && base[idx].port == node.port
+            && !node.server.is_empty()
+    }) {
+        return Some(idx);
+    }
+    // 3) 节点名称一致，服务器/端口/协议或配置发生变化。
+    (0..base.len()).find(|&idx| available(idx) && base[idx].name == node.name && !node.name.is_empty())
+}
+
+fn build_node_change(before: &SubscriptionNodeRecord, after: &SubscriptionNodeRecord) -> SnapshotNodeChange {
+    let mut fields = Vec::new();
+    if before.name != after.name {
+        fields.push("名称".to_string());
+    }
+    if before.protocol != after.protocol {
+        fields.push("协议".to_string());
+    }
+    if before.server != after.server {
+        fields.push("服务器".to_string());
+    }
+    if before.port != after.port {
+        fields.push("端口".to_string());
+    }
+    if before.detail != after.detail {
+        fields.push("配置".to_string());
+    }
+    SnapshotNodeChange {
+        name: after.name.clone(),
+        fields,
+        before: before.clone(),
+        after: after.clone(),
+    }
+}
+
+/// 对比两个快照的节点列表，返回 (新增, 移除, 变更, 未变化数量)。
+pub fn diff_snapshot_nodes(
+    base: &[SubscriptionNodeRecord],
+    current: &[SubscriptionNodeRecord],
+) -> (
+    Vec<SubscriptionNodeRecord>,
+    Vec<SubscriptionNodeRecord>,
+    Vec<SnapshotNodeChange>,
+    usize,
+) {
+    let mut base_used = vec![false; base.len()];
+    let mut unmatched_current = Vec::new();
+    let mut unchanged = 0usize;
+    for (current_index, node) in current.iter().enumerate() {
+        let key = node_exact_key(node);
+        if let Some(index) = (0..base.len())
+            .find(|&index| !base_used[index] && node_exact_key(&base[index]) == key)
+        {
+            base_used[index] = true;
+            unchanged += 1;
+        } else {
+            unmatched_current.push(current_index);
+        }
+    }
+    let mut added = Vec::new();
+    let mut changed = Vec::new();
+    for current_index in unmatched_current {
+        let node = &current[current_index];
+        if let Some(base_index) = find_changed_base(node, base, &base_used) {
+            base_used[base_index] = true;
+            changed.push(build_node_change(&base[base_index], node));
+        } else {
+            added.push(node.clone());
+        }
+    }
+    let removed = base
+        .iter()
+        .enumerate()
+        .filter(|(index, _)| !base_used[*index])
+        .map(|(_, node)| node.clone())
+        .collect();
+    (added, removed, changed, unchanged)
 }
 
 #[cfg(test)]
@@ -354,5 +532,74 @@ mod tests {
         assert_eq!(deleted, 1);
         assert!(db.list_recent_snapshots(20).unwrap().is_empty());
         assert_eq!(db.get_table_stats().iter().find(|t| t.key == "subscription_nodes").unwrap().rows, 0);
+    }
+
+    #[test]
+    fn snapshot_diff_classifies_added_removed_and_changed_nodes() {
+        let node = |name: &str, protocol: &str, server: &str, port: u16, detail: serde_json::Value| {
+            SubscriptionNodeRecord {
+                name: name.into(),
+                protocol: protocol.into(),
+                server: server.into(),
+                port: Some(port),
+                detail,
+            }
+        };
+        let base = vec![
+            node("A", "vmess", "a.example", 443, serde_json::json!({"uuid": "a"})),
+            node("B", "trojan", "b.example", 443, serde_json::json!({"password": "b"})),
+            node("C", "ss", "c.example", 8388, serde_json::json!({"cipher": "c"})),
+            node("D", "vless", "d.example", 443, serde_json::json!({"uuid": "d"})),
+            node("E", "ss", "e.example", 1000, serde_json::json!({"cipher": "e"})),
+        ];
+        let current = vec![
+            node("A", "vmess", "a.example", 443, serde_json::json!({"uuid": "a"})),
+            node("B", "trojan", "b.example", 8443, serde_json::json!({"password": "b"})),
+            node("D-new", "vless", "d.example", 443, serde_json::json!({"uuid": "d"})),
+            node("E", "ss", "e.example", 1000, serde_json::json!({"cipher": "f"})),
+            node("F", "vmess", "f.example", 443, serde_json::json!({"uuid": "f"})),
+        ];
+        let (added, removed, changed, unchanged) = diff_snapshot_nodes(&base, &current);
+        assert_eq!(unchanged, 1);
+        assert_eq!(added.len(), 1);
+        assert_eq!(added[0].name, "F");
+        assert_eq!(removed.len(), 1);
+        assert_eq!(removed[0].name, "C");
+        assert_eq!(changed.len(), 3);
+        let by_name: std::collections::HashMap<_, _> =
+            changed.iter().map(|change| (change.name.as_str(), change)).collect();
+        assert_eq!(by_name["B"].fields, vec!["端口"]);
+        assert_eq!(by_name["D-new"].fields, vec!["名称"]);
+        assert_eq!(by_name["E"].fields, vec!["配置"]);
+        assert_eq!(by_name["D-new"].before.name, "D");
+        assert!(diff_snapshot_nodes(&current, &current).2.is_empty());
+    }
+
+    #[test]
+    fn snapshot_change_emits_alert_event_for_new_version() {
+        let db = GuardDatabase::open(":memory:").unwrap();
+        let body_v1 = sample_clash_body();
+        let first = capture_blocking(&db, None, sample_job(body_v1.clone())).unwrap();
+        assert!(first.is_none(), "首个快照没有历史版本，不应触发告警");
+
+        let text = String::from_utf8(body_v1.clone())
+            .unwrap()
+            .replace("node0.example.com", "node0-new.example.com")
+            .replace("\"Node 1\"", "\"Node 1-new\"");
+        let mut job_v2 = sample_job(text.into_bytes());
+        job_v2.ts += 1_000;
+        let event = capture_blocking(&db, None, job_v2.clone())
+            .unwrap()
+            .expect("节点变化应产生告警事件");
+        assert_eq!(event.level, "warn");
+        assert_eq!(event.title, "订阅节点发生变化");
+        assert!(event.key.starts_with("snapshot-change-"), "{}", event.key);
+        assert!(!event.key.contains("tok_alpha123"), "告警去重键不应包含订阅凭据");
+        assert!(event.message.contains("变更 2"), "{}", event.message);
+        assert!(event.message.contains("新增 0、移除 0"), "{}", event.message);
+
+        // 相同响应重复到达只更新去重计数，不应再次告警。
+        let repeated = capture_blocking(&db, None, job_v2).unwrap();
+        assert!(repeated.is_none());
     }
 }

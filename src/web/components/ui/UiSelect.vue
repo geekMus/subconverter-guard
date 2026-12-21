@@ -1,17 +1,4 @@
 <script setup lang="ts">
-import { Check, ChevronDown } from "lucide-vue-next";
-import {
-  SelectContent,
-  SelectIcon,
-  SelectItem,
-  SelectItemIndicator,
-  SelectItemText,
-  SelectPortal,
-  SelectRoot,
-  SelectTrigger,
-  SelectValue,
-  SelectViewport,
-} from "reka-ui";
 import { computed } from "vue";
 
 export interface SelectOption {
@@ -37,57 +24,34 @@ const emit = defineEmits<{
 
 const EMPTY_VALUE = "__st_empty__";
 const hasEmptyOption = computed(() => props.options.some((opt) => opt.value === ""));
-const internalValue = computed(() => {
-  if (props.modelValue === "") {
-    return hasEmptyOption.value ? EMPTY_VALUE : undefined;
-  }
-  return props.modelValue;
-});
-
+const internalValue = computed(() =>
+  props.modelValue === "" && hasEmptyOption.value ? EMPTY_VALUE : props.modelValue,
+);
 function optionValue(value: string): string {
   return value === "" ? EMPTY_VALUE : value;
 }
-
-function handleValueChange(value: string | undefined) {
-  if (value === undefined) return;
-  emit("update:modelValue", value === EMPTY_VALUE ? "" : value);
+function handleUpdate(value: string | number | boolean | undefined) {
+  if (value == null) return;
+  const text = String(value);
+  emit("update:modelValue", text === EMPTY_VALUE ? "" : text);
 }
 </script>
 
 <template>
-  <SelectRoot
+  <el-select
+    class="st-el-select"
     :model-value="internalValue"
+    :placeholder="placeholder"
     :disabled="disabled"
-    @update:model-value="handleValueChange"
+    :aria-label="ariaLabel || undefined"
+    @update:model-value="handleUpdate"
   >
-    <SelectTrigger class="st-select-trigger" :aria-label="ariaLabel || undefined">
-      <SelectValue class="st-select-value" :placeholder="placeholder" />
-      <SelectIcon class="st-select-icon">
-        <ChevronDown class="h-3.5 w-3.5" />
-      </SelectIcon>
-    </SelectTrigger>
-    <SelectPortal>
-      <SelectContent
-        class="st-select-content"
-        position="popper"
-        :side-offset="6"
-        :collision-padding="8"
-      >
-        <SelectViewport class="st-select-viewport">
-          <SelectItem
-            v-for="opt in options"
-            :key="opt.value"
-            :value="optionValue(opt.value)"
-            :disabled="opt.disabled"
-            class="st-select-item"
-          >
-            <SelectItemText>{{ opt.label }}</SelectItemText>
-            <SelectItemIndicator class="st-select-indicator">
-              <Check class="h-3.5 w-3.5" />
-            </SelectItemIndicator>
-          </SelectItem>
-        </SelectViewport>
-      </SelectContent>
-    </SelectPortal>
-  </SelectRoot>
+    <el-option
+      v-for="opt in options"
+      :key="opt.value"
+      :label="opt.label"
+      :value="optionValue(opt.value)"
+      :disabled="opt.disabled"
+    />
+  </el-select>
 </template>

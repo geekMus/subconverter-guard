@@ -2,20 +2,27 @@
 import type {
   BlacklistType,
   RequestLogRecord,
+  SnapshotNodeChange,
   SubscriptionInsight,
   SubscriptionNode,
   SubscriptionSnapshotDetail,
+  SubscriptionSnapshotDiff,
   SubscriptionSnapshotSummary,
 } from "@shared/types";
-import { Copy, Download, Gauge, RefreshCw, Search, ShieldBan } from "lucide-vue-next";
+import { Copy, Download, Gauge, RefreshCw, Search, ShieldBan, Trash2 } from "lucide-vue-next";
 import { computed, onMounted, ref, watch } from "vue";
 import { api } from "../api";
 import { copyToClipboard } from "../clipboard";
-import { ACTION_META, formatBytes, formatFullTime, formatTime } from "../format";
+import { ACTION_META, formatBytes, formatClock, formatFullTime, formatTime } from "../format";
 import { ensureIpGeo } from "../ipGeo";
 import RequestLogDetail from "./RequestLogDetail.vue";
+import ConfirmDialog from "./ui/ConfirmDialog.vue";
+import DataTable from "./ui/DataTable.vue";
 import EmptyState from "./ui/EmptyState.vue";
+import type { DataTableColumn } from "./ui/dataTable";
+import { useTablePageSize } from "../tablePageSize";
 import UiDialog from "./ui/UiDialog.vue";
+import UiPagination from "./ui/UiPagination.vue";
 import UiSelect from "./ui/UiSelect.vue";
 import UiButton from "./ui/UiButton.vue";
 
@@ -41,11 +48,89 @@ const activeSnapshotId = ref<number | null>(null);
 const snapshotDetail = ref<SubscriptionSnapshotDetail | null>(null);
 const snapshotDetailLoading = ref(false);
 const snapshotDetailError = ref("");
+const snapshotDiff = ref<SubscriptionSnapshotDiff | null>(null);
+const snapshotDiffLoading = ref(false);
+const snapshotDiffError = ref("");
+const diffBaselineId = ref<"auto" | number>("auto");
+const pendingDeleteSnapshot = ref<SubscriptionSnapshotSummary | null>(null);
+const deletingSnapshot = ref(false);
+const deleteSnapshotMessage = computed(() => {
+  const snapshot = pendingDeleteSnapshot.value;
+  if (!snapshot) return "";
+  return `确认删除该订阅快照（${formatFullTime(snapshot.createdAt)} · ${snapshot.target || "未知格式"} · ${snapshot.nodeCount} 节点）吗？删除后不可恢复，已记录的请求日志与订阅统计不受影响。`;
+});
 const expandedNodeIndex = ref<number | null>(null);
+const subscriptionColumns: DataTableColumn<SubscriptionInsight>[] = [
+  {
+    key: "sub",
+    label: "订阅 ID / 域名",
+    tdClass: "min-w-0 align-top",
+    mobileMinWidth: 132,
+    tabletMinWidth: 170,
+  },
+  {
+    key: "url",
+    label: "订阅地址",
+    thClass: "hidden lg:table-cell",
+    tdClass: "hidden min-w-[240px] max-w-[420px] align-top lg:table-cell",
+  },
+  {
+    key: "requests",
+    label: "请求",
+    thClass: "hidden md:table-cell",
+    tdClass: "mono hidden whitespace-nowrap text-ink md:table-cell",
+    tabletWidth: 72,
+  },
+  {
+    key: "nodes",
+    label: "节点",
+    thClass: "hidden md:table-cell",
+    tdClass: "mono hidden whitespace-nowrap text-ink md:table-cell",
+    tabletWidth: 72,
+  },
+  {
+    key: "traffic",
+    label: "流量使用",
+    tdClass: "st-sub-traffic min-w-[100px] sm:min-w-[150px]",
+    mobileWidth: 104,
+    tabletMinWidth: 140,
+  },
+  { key: "expire", label: "到期时间", tdClass: "whitespace-nowrap", mobileWidth: 98, tabletWidth: 108 },
+  {
+    key: "lastSeen",
+    label: "最近出现",
+    thClass: "hidden lg:table-cell",
+    tdClass: "mono hidden whitespace-nowrap text-[11px] text-ink-3 lg:table-cell",
+  },
+  {
+    key: "actions",
+    label: "操作",
+    align: "right",
+    thClass: "hidden sm:table-cell",
+    tdClass: "hidden sm:table-cell",
+    tabletWidth: 56,
+  },
+];
+
 let detailSeq = 0;
 let snapshotSeq = 0;
+let snapshotDiffSeq = 0;
 const loading = ref(false);
 const query = ref("");
+const statusFilter = ref("all");
+const sortBy = ref("recent");
+const STATUS_OPTIONS = [
+  { value: "all", label: "全部状态" },
+  { value: "expiring", label: "7 天内到期" },
+  { value: "expired", label: "已过期" },
+  { value: "lowTraffic", label: "流量紧张" },
+];
+const SORT_OPTIONS = [
+  { value: "recent", label: "最近出现" },
+  { value: "expire", label: "到期由近到远" },
+  { value: "traffic", label: "流量使用最高" },
+  { value: "requests", label: "请求次数最多" },
+];
 const SUBSCRIPTION_LIMIT = 500;
 const DAY_MS = 86_400_000;
 const hours = ref(24 * 30);
@@ -68,16 +153,78 @@ const hoursLabel = computed(() => {
   return `近 ${hours.value} 小时`;
 });
 
+function trafficRatio(item: SubscriptionInsight): number {
+  if (item.total == null || item.total <= 0) return -1;
+  const used = (item.upload ?? 0) + (item.download ?? 0);
+  return used / item.total;
+}
+
 const filtered = computed(() => {
   const q = query.value.trim().toLowerCase();
-  if (!q) return items.value;
-  return items.value.filter(
-    (item) =>
-      item.subId.toLowerCase().includes(q) ||
-      item.domains.some((d) => d.toLowerCase().includes(q)) ||
-      item.subUrls.some((u) => u.toLowerCase().includes(q)),
-  );
+  const now = Date.now();
+  const result = items.value.filter((item) => {
+    if (
+      q &&
+      !item.subId.toLowerCase().includes(q) &&
+      !item.domains.some((d) => d.toLowerCase().includes(q)) &&
+      !item.subUrls.some((u) => u.toLowerCase().includes(q))
+    ) {
+      return false;
+    }
+    if (statusFilter.value === "expiring") {
+      if (item.expire == null || item.expire <= 0) return false;
+      const left = item.expire * 1000 - now;
+      return left > 0 && left <= 7 * DAY_MS;
+    }
+    if (statusFilter.value === "expired") {
+      return item.expire != null && item.expire > 0 && item.expire * 1000 <= now;
+    }
+    if (statusFilter.value === "lowTraffic") {
+      return trafficRatio(item) >= 0.8;
+    }
+    return true;
+  });
+  const sorted = [...result];
+  if (sortBy.value === "expire") {
+    const expireKey = (item: SubscriptionInsight) =>
+      item.expire != null && item.expire > 0 ? item.expire : Number.MAX_SAFE_INTEGER;
+    sorted.sort((a, b) => expireKey(a) - expireKey(b) || b.lastSeen - a.lastSeen);
+  } else if (sortBy.value === "traffic") {
+    sorted.sort((a, b) => {
+      const ar = trafficRatio(a);
+      const br = trafficRatio(b);
+      if (ar < 0 && br < 0) return b.requests - a.requests || b.lastSeen - a.lastSeen;
+      if (ar < 0) return 1;
+      if (br < 0) return -1;
+      return br - ar || b.requests - a.requests;
+    });
+  } else if (sortBy.value === "requests") {
+    sorted.sort((a, b) => b.requests - a.requests || b.lastSeen - a.lastSeen);
+  } else {
+    sorted.sort((a, b) => b.lastSeen - a.lastSeen);
+  }
+  return sorted;
 });
+
+const page = ref(1);
+const pageSize = useTablePageSize();
+const pageCount = computed(() => Math.max(1, Math.ceil(filtered.value.length / Math.max(1, pageSize.value))));
+const paged = computed(() => {
+  const current = Math.min(Math.max(1, page.value), pageCount.value);
+  const start = (current - 1) * pageSize.value;
+  return filtered.value.slice(start, start + pageSize.value);
+});
+
+watch([query, statusFilter, sortBy, hoursValue], () => {
+  page.value = 1;
+});
+watch(pageCount, (count) => {
+  if (page.value > count) page.value = count;
+});
+function onPageSizeChange(next: number) {
+  pageSize.value = next;
+  page.value = 1;
+}
 
 const summary = computed(() => {
   const now = Date.now();
@@ -115,12 +262,13 @@ function expiryMeta(expire: number | null): { label: string; className: string }
   return { label: new Date(expire * 1000).toLocaleDateString("zh-CN"), className: "st-pill--ok" };
 }
 
-const emptyTitle = computed(() => (query.value.trim() ? "没有匹配的订阅" : "暂无订阅数据"));
-const emptyDesc = computed(() =>
-  query.value.trim()
-    ? "换个订阅 ID、订阅地址或域名关键词试试"
-    : "只有后端确认是订阅配置的请求才会出现在这里",
-);
+const hasActiveFilter = computed(() => Boolean(query.value.trim()) || statusFilter.value !== "all");
+const emptyTitle = computed(() => (hasActiveFilter.value ? "没有匹配的订阅" : "暂无订阅数据"));
+const emptyDesc = computed(() => {
+  if (query.value.trim()) return "换个订阅 ID、订阅地址或域名关键词试试";
+  if (statusFilter.value !== "all") return "当前状态筛选无结果，切换到全部状态或调整时间范围试试";
+  return "只有后端确认是订阅配置的请求才会出现在这里";
+});
 
 function trafficInfo(item: SubscriptionInsight) {
   const has = item.total != null && item.total > 0;
@@ -173,9 +321,79 @@ function snapshotLabel(snapshot: SubscriptionSnapshotSummary): string {
   return `${formatFullTime(snapshot.createdAt)} · ${snapshot.target || "未知格式"} · ${snapshot.nodeCount} 节点${seen}`;
 }
 
+const snapshotNodeColumns: DataTableColumn<SubscriptionNode>[] = [
+  {
+    key: "index",
+    label: "#",
+    thClass: "hidden md:table-cell",
+    tdClass: "mono hidden text-[11px] text-ink-3 md:table-cell",
+  },
+  { key: "name", label: "节点名称", tdClass: "max-w-[220px] break-all" },
+  {
+    key: "protocol",
+    label: "协议",
+    thClass: "hidden sm:table-cell",
+    tdClass: "hidden sm:table-cell",
+  },
+  {
+    key: "server",
+    label: "服务器",
+    thClass: "hidden md:table-cell",
+    tdClass: "mono hidden max-w-[220px] break-all text-[11px] text-ink-2 md:table-cell",
+  },
+  {
+    key: "port",
+    label: "端口",
+    align: "right",
+    thClass: "hidden md:table-cell",
+    tdClass: "mono hidden text-[11px] md:table-cell",
+  },
+  { key: "actions", label: "详情", align: "right", mobileWidth: 64 },
+];
+
+const recentLogColumns: DataTableColumn<RequestLogRecord>[] = [
+  {
+    key: "time",
+    label: "时间",
+    tdClass: "mono text-[11px] whitespace-nowrap text-ink-2",
+    mobileMinWidth: 84,
+  },
+  { key: "result", label: "结果", tdClass: "whitespace-nowrap", mobileWidth: 78 },
+  {
+    key: "nodes",
+    label: "节点",
+    align: "right",
+    thClass: "hidden sm:table-cell",
+    tdClass: "mono hidden sm:table-cell",
+  },
+  { key: "traffic", label: "流量", align: "right", tdClass: "mono text-[11px] text-ink-2", mobileMinWidth: 112 },
+  {
+    key: "latency",
+    label: "耗时",
+    align: "right",
+    thClass: "hidden md:table-cell",
+    tdClass: "mono hidden md:table-cell",
+  },
+];
+
 const snapshotOptions = computed(() =>
   snapshots.value.map((snapshot) => ({ value: String(snapshot.id), label: snapshotLabel(snapshot) })),
 );
+
+const baselineOptions = computed(() => [
+  { value: "auto", label: "自动（上一版本）" },
+  ...snapshots.value
+    .filter((snapshot) => snapshot.id !== activeSnapshotId.value)
+    .map((snapshot) => ({ value: String(snapshot.id), label: snapshotLabel(snapshot) })),
+]);
+
+const baselineValue = computed({
+  get: () => (diffBaselineId.value === "auto" ? "auto" : String(diffBaselineId.value)),
+  set: (value: string) => {
+    diffBaselineId.value = value === "auto" ? "auto" : Number(value);
+    loadSnapshotDiff();
+  },
+});
 
 const activeSnapshotSummary = computed<SubscriptionSnapshotSummary | null>(() => {
   if (!activeSnapshotId.value) return null;
@@ -190,8 +408,36 @@ const activeSnapshotValue = computed({
   },
 });
 
+function loadSnapshotDiff() {
+  const snapshotId = activeSnapshotId.value;
+  if (!snapshotId) {
+    snapshotDiff.value = null;
+    snapshotDiffLoading.value = false;
+    return;
+  }
+  snapshotDiff.value = null;
+  snapshotDiffError.value = "";
+  snapshotDiffLoading.value = true;
+  const seq = ++snapshotDiffSeq;
+  const against = diffBaselineId.value === "auto" ? undefined : diffBaselineId.value;
+  api
+    .snapshotDiff(snapshotId, against)
+    .then((diff) => {
+      if (seq !== snapshotDiffSeq) return;
+      snapshotDiff.value = diff;
+    })
+    .catch((err) => {
+      if (seq !== snapshotDiffSeq) return;
+      snapshotDiffError.value = err instanceof Error ? err.message : "未知错误";
+    })
+    .finally(() => {
+      if (seq === snapshotDiffSeq) snapshotDiffLoading.value = false;
+    });
+}
+
 function selectSnapshot(snapshot: SubscriptionSnapshotSummary) {
   activeSnapshotId.value = snapshot.id;
+  diffBaselineId.value = "auto";
   expandedNodeIndex.value = null;
   snapshotDetail.value = null;
   snapshotDetailError.value = "";
@@ -210,6 +456,33 @@ function selectSnapshot(snapshot: SubscriptionSnapshotSummary) {
     .finally(() => {
       if (seq === snapshotSeq) snapshotDetailLoading.value = false;
     });
+  loadSnapshotDiff();
+}
+
+function nodeEndpoint(node: SubscriptionNode): string {
+  const server = node.server || "—";
+  return node.port != null ? `${server}:${node.port}` : server;
+}
+
+function nodeChipTitle(node: SubscriptionNode): string {
+  return `${node.name} · ${node.protocol || "unknown"} · ${nodeEndpoint(node)}`;
+}
+
+function changeDetailText(change: SnapshotNodeChange): string {
+  const parts: string[] = [];
+  if (change.fields.includes("名称")) {
+    parts.push(`名称 ${change.before.name} → ${change.after.name}`);
+  }
+  if (change.fields.includes("协议")) {
+    parts.push(`协议 ${change.before.protocol || "—"} → ${change.after.protocol || "—"}`);
+  }
+  if (change.fields.includes("服务器") || change.fields.includes("端口")) {
+    parts.push(`${nodeEndpoint(change.before)} → ${nodeEndpoint(change.after)}`);
+  }
+  if (change.fields.includes("配置")) {
+    parts.push("配置参数变更");
+  }
+  return parts.join("；");
 }
 
 function toggleNodeDetail(index: number) {
@@ -224,12 +497,41 @@ function formatNodeDetail(node: SubscriptionNode): string {
   }
 }
 
+function exportSubscriptions(format: "csv" | "json") {
+  window.location.assign(
+    api.subscriptionsExportUrl({ hours: hours.value, limit: SUBSCRIPTION_LIMIT, format }),
+  );
+}
+
 function downloadSnapshot(snapshot: SubscriptionSnapshotSummary) {
   window.location.assign(api.snapshotDownloadUrl(snapshot.id));
 }
 
+async function confirmDeleteSnapshot() {
+  const target = pendingDeleteSnapshot.value;
+  if (!target || deletingSnapshot.value) return;
+  deletingSnapshot.value = true;
+  try {
+    await api.deleteSnapshot(target.id);
+    emit("notify", "已删除订阅快照", "ok");
+    const index = snapshots.value.findIndex((item) => item.id === target.id);
+    snapshots.value = snapshots.value.filter((item) => item.id !== target.id);
+    pendingDeleteSnapshot.value = null;
+    if (activeSnapshotId.value === target.id) {
+      const next = snapshots.value[Math.min(Math.max(index, 0), snapshots.value.length - 1)];
+      if (next) selectSnapshot(next);
+      else resetSnapshotState();
+    }
+  } catch (err) {
+    emit("notify", "删除订阅快照失败：" + (err instanceof Error ? err.message : "未知错误"), "err");
+  } finally {
+    deletingSnapshot.value = false;
+  }
+}
+
 function resetSnapshotState() {
   snapshotSeq += 1;
+  snapshotDiffSeq += 1;
   snapshots.value = [];
   snapshotsLoading.value = false;
   snapshotsError.value = "";
@@ -237,6 +539,12 @@ function resetSnapshotState() {
   snapshotDetail.value = null;
   snapshotDetailLoading.value = false;
   snapshotDetailError.value = "";
+  snapshotDiff.value = null;
+  snapshotDiffLoading.value = false;
+  snapshotDiffError.value = "";
+  diffBaselineId.value = "auto";
+  pendingDeleteSnapshot.value = null;
+  deletingSnapshot.value = false;
   expandedNodeIndex.value = null;
 }
 
@@ -325,11 +633,16 @@ function forwardNotify(msg: string, tone?: "ok" | "err") {
   emit("notify", msg, tone);
 }
 
-function logTrafficSummary(log: RequestLogRecord): string {
+function logTrafficSummary(log: RequestLogRecord, compact = false): string {
   const info = log.userinfo;
   if (!info || !info.total || info.total <= 0) return "—";
   const used = (info.upload ?? 0) + (info.download ?? 0);
-  return formatBytes(used) + " / " + formatBytes(info.total);
+  const usedText = formatBytes(used);
+  const totalText = formatBytes(info.total);
+  if (!compact) return usedText + " / " + totalText;
+  const [usedValue, usedUnit] = usedText.split(" ");
+  const [totalValue, totalUnit] = totalText.split(" ");
+  return usedUnit === totalUnit ? `${usedValue}/${totalValue} ${totalUnit}` : `${usedText}/${totalText}`;
 }
 
 interface TrendChart {
@@ -432,7 +745,7 @@ onMounted(() => {
 </script>
 
 <template>
-  <div class="st-page st-page--fill">
+  <div class="st-page st-page--fill st-page--list">
     <section class="st-card st-stats-card" aria-label="订阅概览指标">
       <div class="st-stats-grid">
         <div class="st-stat-cell">
@@ -460,7 +773,10 @@ onMounted(() => {
           <p class="st-stat-meta">已确认的订阅请求次数</p>
         </div>
         <div class="st-stat-cell">
-          <p class="st-stat-label">有流量数据</p>
+          <p class="st-stat-label">
+            <span class="sm:hidden">有流量</span>
+            <span class="hidden sm:inline">有流量数据</span>
+          </p>
           <p class="st-stat-value">{{ summary.withTraffic }}</p>
           <p class="st-stat-meta">能读取到流量用量的订阅</p>
         </div>
@@ -468,194 +784,202 @@ onMounted(() => {
     </section>
 
     <div class="st-card st-toolbar-card">
-      <div class="flex flex-wrap items-end gap-2">
-        <label class="st-filter-field min-w-[200px] flex-1">
+      <div class="st-subs-filters flex flex-wrap items-end gap-2">
+        <label class="st-filter-field min-w-0 flex-1 sm:min-w-[200px]">
           <span class="st-filter-label">搜索订阅</span>
-          <div class="relative">
-            <Search
-              class="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-ink-3"
-            />
-            <input
-              v-model="query"
-              type="text"
-              placeholder="订阅 ID、订阅地址或域名"
-              class="field pl-9"
-            />
-          </div>
+          <el-input v-model="query" placeholder="订阅 ID / 域名" clearable>
+            <template #prefix>
+              <Search class="h-3.5 w-3.5" />
+            </template>
+          </el-input>
         </label>
-        <div class="st-filter-field w-[142px] shrink-0">
+        <div class="st-filter-field w-full sm:w-[136px] sm:shrink-0">
+          <span class="st-filter-label">状态</span>
+          <UiSelect v-model="statusFilter" :options="STATUS_OPTIONS" aria-label="订阅状态筛选" />
+        </div>
+        <div class="st-filter-field w-full sm:w-[164px] sm:shrink-0">
+          <span class="st-filter-label">排序</span>
+          <UiSelect v-model="sortBy" :options="SORT_OPTIONS" aria-label="订阅排序" />
+        </div>
+        <div class="st-filter-field w-full sm:w-[142px] sm:shrink-0">
           <span class="st-filter-label">时间范围</span>
           <UiSelect v-model="hoursValue" :options="HOURS_OPTIONS" aria-label="时间范围" />
         </div>
-        <UiButton :disabled="loading" @click="load" variant="quiet" size="sm" class="shrink-0">
-          <RefreshCw class="h-3.5 w-3.5" :class="{ 'animate-spin': loading }" />
-          刷新
-        </UiButton>
+        <div class="st-subs-actions flex w-full items-center gap-2 sm:contents">
+          <UiButton
+            @click="exportSubscriptions('csv')"
+            variant="quiet"
+            size="sm"
+            class="min-w-0 flex-1 px-2.5 sm:flex-none sm:shrink-0"
+            title="导出当前时间范围内的订阅汇总 CSV"
+          >
+            <Download class="h-3.5 w-3.5" />
+            CSV
+          </UiButton>
+          <UiButton
+            @click="exportSubscriptions('json')"
+            variant="quiet"
+            size="sm"
+            class="min-w-0 flex-1 px-2.5 sm:flex-none sm:shrink-0"
+            title="导出当前时间范围内的订阅汇总 JSON"
+          >
+            <Download class="h-3.5 w-3.5" />
+            JSON
+          </UiButton>
+          <UiButton
+            :disabled="loading"
+            @click="load"
+            variant="quiet"
+            size="sm"
+            class="min-w-0 flex-1 sm:flex-none sm:shrink-0"
+          >
+            <RefreshCw class="h-3.5 w-3.5" :class="{ 'animate-spin': loading }" />
+            刷新
+          </UiButton>
+        </div>
       </div>
     </div>
 
     <div class="st-card st-table-card overflow-hidden">
-      <div class="st-table-scroll overflow-x-auto">
-        <table class="st-table w-full" :class="{ 'st-table--fill': !loading && filtered.length === 0 }">
-          <thead>
-            <tr>
-              <th>订阅 ID / 域名</th>
-              <th>订阅地址</th>
-              <th class="hidden md:table-cell">请求</th>
-              <th class="hidden md:table-cell" title="仅统计可识别订阅格式；旧日志或未知格式显示 —">节点</th>
-              <th>流量使用</th>
-              <th>到期时间</th>
-              <th class="hidden lg:table-cell">最近出现</th>
-              <th class="hidden text-right sm:table-cell">操作</th>
-            </tr>
-          </thead>
-          <tbody>
-            <template v-if="loading && items.length === 0">
-              <tr v-for="r in 5" :key="r">
-                <td class="!py-3.5"><div class="st-skeleton h-3.5 w-40" /></td>
-                <td class="!py-3.5"><div class="st-skeleton h-3.5 w-48" /></td>
-                <td class="hidden !py-3.5 md:table-cell"><div class="st-skeleton h-3.5 w-12" /></td>
-                <td class="hidden !py-3.5 md:table-cell"><div class="st-skeleton h-3.5 w-10" /></td>
-                <td class="!py-3.5"><div class="st-skeleton h-3.5 w-32" /></td>
-                <td class="!py-3.5"><div class="st-skeleton h-3.5 w-20" /></td>
-                <td class="hidden !py-3.5 lg:table-cell"><div class="st-skeleton h-3.5 w-24" /></td>
-                <td class="hidden !py-3.5 sm:table-cell"><div class="st-skeleton ml-auto h-3.5 w-7" /></td>
-              </tr>
-            </template>
-
-            <tr
-              v-for="item in filtered"
-              v-else
-              :key="item.subId"
-              class="st-table__row cursor-pointer"
-              @click="openDetail(item)"
+      <DataTable
+        :columns="subscriptionColumns"
+        :rows="paged"
+        :row-key="(row) => row.subId"
+        label="订阅统计"
+        :loading="loading && items.length === 0"
+        :skeleton-rows="5"
+        :empty="!loading && filtered.length === 0"
+        clickable-rows
+        @row-click="openDetail"
+      >
+        <template #head-nodes>
+          <span title="仅统计可识别订阅格式；旧日志或未知格式显示 —">节点</span>
+        </template>
+        <template #cell-sub="{ row: item }">
+          <div class="st-sub-id-row flex items-center justify-between gap-2">
+            <div
+              class="st-sub-id-text mono min-w-0 max-w-[96px] truncate font-medium text-ink sm:max-w-[260px]"
+              :title="item.subId"
             >
-              <td class="min-w-0 align-top">
-                <div class="st-sub-id-row flex items-center justify-between gap-2">
-                  <div class="mono min-w-0 max-w-[96px] truncate font-medium text-ink sm:max-w-[260px]" :title="item.subId">
-                    {{ item.subId }}
-                  </div>
-                  <div class="flex shrink-0 items-center gap-0.5">
-                    <button
-                      type="button"
-                      class="st-icon-btn h-8 w-8"
-                      title="复制订阅 ID"
-                      aria-label="复制订阅 ID"
-                      @click.stop="copyText(item.subId)"
-                    >
-                      <Copy class="h-3.5 w-3.5" />
-                    </button>
-                    <button
-                      type="button"
-                      class="st-icon-btn st-icon-btn--danger h-8 w-8 sm:hidden"
-                      title="拉黑该订阅 ID"
-                      aria-label="拉黑该订阅 ID"
-                      @click.stop="emit('quickBan', { type: 'sub_id', pattern: item.subId, reason: '来自订阅统计' })"
-                    >
-                      <ShieldBan class="h-3.5 w-3.5" />
-                    </button>
-                  </div>
-                </div>
-                <div v-if="item.domains.length > 0" class="mt-1 flex flex-wrap gap-1">
-                  <span
-                    v-for="d in item.domains.slice(0, 2)"
-                    :key="d"
-                    class="mono text-[10.5px] text-ink-3"
-                  >
-                    {{ d }}
-                  </span>
-                </div>
-              </td>
-              <td class="min-w-[240px] max-w-[420px] align-top">
-                <template v-if="item.subUrls.length > 0">
-                  <div class="rounded-field border border-line bg-soft p-2.5">
-                    <div class="mono break-all text-[11px] leading-relaxed text-ink">{{ firstUrl(item) }}</div>
-                    <div class="mt-1.5 flex flex-wrap items-center gap-1">
-                      <UiButton @click.stop="copyText(firstUrl(item))" variant="ghost" size="sm" class="h-7 px-2 text-[0.72rem]">
-                        <Copy class="h-3 w-3" /> 复制地址
-                      </UiButton>
-                      <UiButton
-                        @click.stop="emit('quickBan', { type: 'url', pattern: firstUrl(item), reason: '来自订阅统计' })"
-                        variant="ghost"
-                        size="sm"
-                        class="h-7 px-2 text-[0.72rem] hover:text-danger"
-                      >
-                        <ShieldBan class="h-3 w-3" /> 拉黑地址
-                      </UiButton>
-                    </div>
-                  </div>
-                  <UiButton
-                    v-if="item.subUrls.length > 1"
-                    @click.stop="openUrlDialog(item)"
-                    variant="ghost"
-                    size="sm"
-                    class="mt-1.5 h-7 px-2 text-[0.72rem]"
-                  >
-                    查看全部 {{ item.subUrls.length }} 个地址
-                  </UiButton>
-                </template>
-                <span v-else class="text-ink-3">—</span>
-              </td>
-              <td class="mono hidden whitespace-nowrap text-ink md:table-cell">
-                {{ item.requests }}
-              </td>
-              <td class="mono hidden whitespace-nowrap text-ink md:table-cell">
-                <span v-if="item.nodeCount != null" title="最近一次可识别的订阅响应节点数量">{{ item.nodeCount }}</span>
-                <span v-else class="text-ink-3">—</span>
-              </td>
-              <td class="st-sub-traffic min-w-[100px] sm:min-w-[150px]">
-                <template v-if="trafficInfo(item)">
-                  <div class="mono text-[10px] whitespace-nowrap text-ink-3">
-                    {{ formatBytes(trafficInfo(item)!.used) }} / {{ formatBytes(trafficInfo(item)!.total) }}
-                  </div>
-                  <div class="mt-1.5 flex items-center gap-1.5">
-                    <div class="h-1.5 min-w-0 flex-1 overflow-hidden rounded-full bg-sink">
-                      <div
-                        class="h-full rounded-full transition-[width]"
-                        :class="
-                          trafficInfo(item)!.percent >= 90
-                            ? 'bg-danger'
-                            : trafficInfo(item)!.percent >= 70
-                              ? 'bg-warn'
-                              : 'bg-brand-text'
-                        "
-                        :style="{ width: trafficInfo(item)!.percent + '%' }"
-                      />
-                    </div>
-                    <span class="mono shrink-0 text-[10px] text-ink-3">{{ trafficInfo(item)!.percent }}%</span>
-                  </div>
-                </template>
-                <span v-else class="text-ink-3">—</span>
-              </td>
-              <td class="whitespace-nowrap">
-                <span class="st-pill" :class="expiryMeta(item.expire).className">
-                  {{ expiryMeta(item.expire).label }}
-                </span>
-              </td>
-              <td class="mono hidden whitespace-nowrap text-[11px] text-ink-3 lg:table-cell">
-                {{ formatTime(item.lastSeen) }}
-              </td>
-              <td class="hidden text-right sm:table-cell">
-                <button
-                  type="button"
-                  class="st-icon-btn st-icon-btn--danger h-8 w-8"
+              {{ item.subId }}
+            </div>
+            <div class="flex shrink-0 items-center gap-0.5">
+              <el-button
+                class="st-sub-copy st-el-icon-btn h-8 w-8"
+                title="复制订阅 ID"
+                aria-label="复制订阅 ID"
+                @click.stop="copyText(item.subId)"
+              >
+                <Copy class="h-3.5 w-3.5" />
+              </el-button>
+              <span class="sm:hidden">
+                <el-button
+                  class="st-el-icon-btn st-el-icon-btn--danger h-8 w-8"
                   title="拉黑该订阅 ID"
                   aria-label="拉黑该订阅 ID"
                   @click.stop="emit('quickBan', { type: 'sub_id', pattern: item.subId, reason: '来自订阅统计' })"
                 >
                   <ShieldBan class="h-3.5 w-3.5" />
-                </button>
-              </td>
-            </tr>
-
-            <tr v-if="!loading && filtered.length === 0">
-              <td colspan="8" class="!p-0">
-                <EmptyState :icon="Gauge" :title="emptyTitle" :description="emptyDesc" />
-              </td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
+                </el-button>
+              </span>
+            </div>
+          </div>
+          <div v-if="item.domains.length > 0" class="st-sub-domains mt-1 flex flex-wrap gap-1">
+            <span v-for="d in item.domains.slice(0, 2)" :key="d" class="mono text-[10.5px] text-ink-3">
+              {{ d }}
+            </span>
+          </div>
+        </template>
+        <template #cell-url="{ row: item }">
+          <template v-if="item.subUrls.length > 0">
+            <div class="rounded-field border border-line bg-soft p-2.5">
+              <div class="mono break-all text-[11px] leading-relaxed text-ink">{{ firstUrl(item) }}</div>
+              <div class="mt-1.5 flex flex-wrap items-center gap-1">
+                <UiButton @click.stop="copyText(firstUrl(item))" variant="ghost" size="sm" class="h-7 px-2 text-[0.72rem]">
+                  <Copy class="h-3 w-3" /> 复制地址
+                </UiButton>
+                <UiButton
+                  @click.stop="emit('quickBan', { type: 'url', pattern: firstUrl(item), reason: '来自订阅统计' })"
+                  variant="ghost"
+                  size="sm"
+                  class="h-7 px-2 text-[0.72rem] hover:text-danger"
+                >
+                  <ShieldBan class="h-3 w-3" /> 拉黑地址
+                </UiButton>
+              </div>
+            </div>
+            <UiButton
+              v-if="item.subUrls.length > 1"
+              @click.stop="openUrlDialog(item)"
+              variant="ghost"
+              size="sm"
+              class="mt-1.5 h-7 px-2 text-[0.72rem]"
+            >
+              查看全部 {{ item.subUrls.length }} 个地址
+            </UiButton>
+          </template>
+          <span v-else class="text-ink-3">—</span>
+        </template>
+        <template #cell-requests="{ row: item }">{{ item.requests }}</template>
+        <template #cell-nodes="{ row: item }">
+          <span v-if="item.nodeCount != null" title="最近一次可识别的订阅响应节点数量">{{ item.nodeCount }}</span>
+          <span v-else class="text-ink-3">—</span>
+        </template>
+        <template #cell-traffic="{ row: item }">
+          <template v-if="trafficInfo(item)">
+            <div class="st-sub-traffic-text mono text-[10px] whitespace-nowrap text-ink-3">
+              <span>{{ formatBytes(trafficInfo(item)!.used) }}</span>
+              <span class="st-sub-traffic-sep"> / </span>
+              <span class="st-sub-traffic-total">{{ formatBytes(trafficInfo(item)!.total) }}</span>
+            </div>
+            <div class="mt-1.5 flex items-center gap-1.5">
+              <div class="h-1.5 min-w-0 flex-1 overflow-hidden rounded-full bg-sink">
+                <div
+                  class="h-full rounded-full transition-[width]"
+                  :class="
+                    trafficInfo(item)!.percent >= 90
+                      ? 'bg-danger'
+                      : trafficInfo(item)!.percent >= 70
+                        ? 'bg-warn'
+                        : 'bg-brand-text'
+                  "
+                  :style="{ width: trafficInfo(item)!.percent + '%' }"
+                />
+              </div>
+              <span class="mono shrink-0 text-[10px] text-ink-3">{{ trafficInfo(item)!.percent }}%</span>
+            </div>
+          </template>
+          <span v-else class="text-ink-3">—</span>
+        </template>
+        <template #cell-expire="{ row: item }">
+          <el-tag class="st-pill" :class="expiryMeta(item.expire).className">
+            {{ expiryMeta(item.expire).label }}
+          </el-tag>
+        </template>
+        <template #cell-lastSeen="{ row: item }">{{ formatTime(item.lastSeen) }}</template>
+        <template #cell-actions="{ row: item }">
+          <el-button
+            class="st-el-icon-btn st-el-icon-btn--danger h-8 w-8"
+            title="拉黑该订阅 ID"
+            aria-label="拉黑该订阅 ID"
+            @click.stop="emit('quickBan', { type: 'sub_id', pattern: item.subId, reason: '来自订阅统计' })"
+          >
+            <ShieldBan class="h-3.5 w-3.5" />
+          </el-button>
+        </template>
+        <template #empty>
+          <EmptyState :icon="Gauge" :title="emptyTitle" :description="emptyDesc" />
+        </template>
+      </DataTable>
+      <UiPagination
+        :total="filtered.length"
+        :page="page"
+        :page-size="pageSize"
+        unit="个订阅"
+        :disabled="loading"
+        @update:page="page = $event"
+        @update:page-size="onPageSizeChange"
+      />
     </div>
 
     <UiDialog
@@ -692,35 +1016,35 @@ onMounted(() => {
     <UiDialog
       :open="detailItem !== null"
       title="订阅详情"
-      :subtitle="detailItem ? '订阅 ID：' + detailItem.subId + ' · 最近请求 ' + formatFullTime(detailItem.lastSeen) : undefined"
+      :description="detailItem ? '订阅 ID：' + detailItem.subId + ' · 最近请求 ' + formatFullTime(detailItem.lastSeen) : undefined"
       size="xl"
       @update:open="(open) => !open && closeDetail()"
     >
       <div v-if="detailItem" class="space-y-6 text-xs">
         <div class="flex flex-wrap items-center gap-2">
-          <span class="st-pill st-pill--dot st-pill--ok">订阅响应</span>
-          <span class="st-pill">
+          <el-tag class="st-pill st-pill--dot st-pill--ok">订阅响应</el-tag>
+          <el-tag class="st-pill">
             请求 <span class="mono text-ink">{{ detailItem.requests.toLocaleString() }}</span> 次
-          </span>
-          <span
+          </el-tag>
+          <el-tag
             v-if="detailItem.nodeCount != null"
             class="st-pill"
             title="最近一次可识别的订阅响应节点数量；旧日志或未知格式为空"
           >
             节点 <span class="mono text-ink">{{ detailItem.nodeCount }}</span>
-          </span>
-          <span v-if="trafficInfo(detailItem)" class="st-pill">
+          </el-tag>
+          <el-tag v-if="trafficInfo(detailItem)" class="st-pill">
             流量
             <span class="mono text-ink">
               {{ formatBytes(trafficInfo(detailItem)!.used) }} / {{ formatBytes(trafficInfo(detailItem)!.total) }}
             </span>
-          </span>
-          <span class="st-pill" :class="expiryMeta(detailItem.expire).className">
+          </el-tag>
+          <el-tag class="st-pill" :class="expiryMeta(detailItem.expire).className">
             到期 {{ expiryMeta(detailItem.expire).label }}
-          </span>
-          <span class="st-pill">
+          </el-tag>
+          <el-tag class="st-pill">
             首次 <span class="mono text-ink">{{ formatTime(detailItem.firstSeen) }}</span>
-          </span>
+          </el-tag>
         </div>
 
         <div class="grid grid-cols-1 gap-3 md:grid-cols-2">
@@ -804,19 +1128,28 @@ onMounted(() => {
 
         <section class="space-y-2.5">
           <div class="flex flex-wrap items-center justify-between gap-2">
-            <p class="st-rule-title">订阅节点快照（{{ snapshots.length }}）</p>
+            <p class="st-rule-title">订阅快照（{{ snapshots.length }}）</p>
             <span class="text-[10.5px] text-ink-3">自动保存可识别订阅响应；相同内容自动去重</span>
           </div>
-          <p v-if="snapshotsLoading && snapshots.length === 0" class="text-ink-3">正在加载节点快照...</p>
-          <p v-else-if="snapshotsError" class="text-danger">加载节点快照失败：{{ snapshotsError }}</p>
+          <p v-if="snapshotsLoading && snapshots.length === 0" class="text-ink-3">正在加载订阅快照...</p>
+          <p v-else-if="snapshotsError" class="text-danger">加载订阅快照失败：{{ snapshotsError }}</p>
           <p v-else-if="snapshots.length === 0" class="text-ink-3">
-            暂无节点快照。确认「设置 → 订阅节点快照」已启用，且该订阅收到可识别的订阅响应。
+            暂无订阅快照。确认「设置 → 订阅快照」已启用，且该订阅收到可识别的订阅响应。
           </p>
           <template v-else>
             <div class="flex flex-wrap items-end gap-2">
               <div class="min-w-[240px] flex-1">
                 <label class="st-label">快照版本</label>
                 <UiSelect v-model="activeSnapshotValue" :options="snapshotOptions" aria-label="订阅快照版本" />
+              </div>
+              <div class="w-[190px] shrink-0">
+                <label class="st-label">对比基准</label>
+                <UiSelect
+                  v-model="baselineValue"
+                  :options="baselineOptions"
+                  :disabled="!activeSnapshotSummary || snapshots.length < 2"
+                  aria-label="对比基准版本"
+                />
               </div>
               <UiButton
                 v-if="activeSnapshotSummary"
@@ -826,26 +1159,35 @@ onMounted(() => {
               >
                 <Download class="h-3.5 w-3.5" /> 下载原始响应
               </UiButton>
+              <UiButton
+                v-if="activeSnapshotSummary"
+                variant="danger-quiet"
+                size="sm"
+                :disabled="deletingSnapshot"
+                @click="pendingDeleteSnapshot = activeSnapshotSummary"
+              >
+                <Trash2 class="h-3.5 w-3.5" /> 删除快照
+              </UiButton>
             </div>
             <div v-if="activeSnapshotSummary" class="rounded-card border border-line bg-soft p-3">
               <div class="flex flex-wrap items-center gap-2">
-                <span
+                <el-tag
                   class="st-pill st-pill--dot"
                   :class="snapshotParseMeta(activeSnapshotSummary.parseStatus).className"
                 >
                   {{ snapshotParseMeta(activeSnapshotSummary.parseStatus).label }}
-                </span>
-                <span class="st-pill">{{ activeSnapshotSummary.parserFormat || "unknown" }}</span>
-                <span class="st-pill">
+                </el-tag>
+                <el-tag class="st-pill">{{ activeSnapshotSummary.parserFormat || "unknown" }}</el-tag>
+                <el-tag class="st-pill">
                   节点 <span class="mono text-ink">{{ activeSnapshotSummary.nodeCount }}</span>
-                </span>
-                <span class="st-pill">
+                </el-tag>
+                <el-tag class="st-pill">
                   原始 {{ formatBytes(activeSnapshotSummary.originalBytes) }} · 存储
                   {{ formatBytes(activeSnapshotSummary.storedBytes) }}
-                </span>
-                <span class="st-pill">{{ snapshotStorageLabel(activeSnapshotSummary) }}</span>
-                <span class="st-pill">出现 {{ activeSnapshotSummary.seenCount }} 次</span>
-                <span class="st-pill">格式 {{ activeSnapshotSummary.target || "—" }}</span>
+                </el-tag>
+                <el-tag class="st-pill">{{ snapshotStorageLabel(activeSnapshotSummary) }}</el-tag>
+                <el-tag class="st-pill">出现 {{ activeSnapshotSummary.seenCount }} 次</el-tag>
+                <el-tag class="st-pill">格式 {{ activeSnapshotSummary.target || "—" }}</el-tag>
               </div>
               <p class="mt-2 text-[10.5px] text-ink-3">
                 首次保存 {{ formatFullTime(activeSnapshotSummary.createdAt) }} · 最近出现
@@ -856,6 +1198,80 @@ onMounted(() => {
               <p v-if="activeSnapshotSummary.parserError" class="mt-2 text-[11px] text-warn">
                 {{ activeSnapshotSummary.parserError }}
               </p>
+            </div>
+            <div v-if="snapshotDiffLoading" class="text-[11px] text-ink-3">正在对比上一版本...</div>
+            <div
+              v-else-if="snapshotDiffError"
+              class="rounded-field border border-line bg-soft px-3 py-2 text-[11px] text-warn"
+            >
+              版本对比失败：{{ snapshotDiffError }}
+            </div>
+            <div v-else-if="snapshotDiff" class="rounded-card border border-line bg-soft p-3">
+              <template v-if="snapshotDiff.available && snapshotDiff.base">
+                <div class="flex flex-wrap items-center gap-2">
+                  <span class="text-[11px] font-medium text-ink">版本对比</span>
+                  <el-tag class="st-pill st-pill--ok">新增 {{ snapshotDiff.summary.added }}</el-tag>
+                  <el-tag class="st-pill st-pill--danger">移除 {{ snapshotDiff.summary.removed }}</el-tag>
+                  <el-tag class="st-pill st-pill--warn">变更 {{ snapshotDiff.summary.changed }}</el-tag>
+                  <el-tag class="st-pill">未变 {{ snapshotDiff.summary.unchanged }}</el-tag>
+                  <span class="ml-auto text-[10.5px] text-ink-3">
+                    基准 {{ formatFullTime(snapshotDiff.base.createdAt)
+                    }}{{ snapshotDiff.base.target ? " · " + snapshotDiff.base.target : "" }}
+                  </span>
+                </div>
+                <p
+                  v-if="snapshotDiff.summary.added + snapshotDiff.summary.removed + snapshotDiff.summary.changed === 0"
+                  class="mt-2 text-[11px] text-ink-3"
+                >
+                  节点列表与上一版本一致
+                </p>
+                <div v-if="snapshotDiff.changed.length > 0" class="mt-2.5 space-y-1">
+                  <p class="text-[10.5px] text-ink-3">节点变更（{{ snapshotDiff.changed.length }}）</p>
+                  <div class="max-h-40 space-y-1 overflow-auto pr-1">
+                    <div
+                      v-for="(change, index) in snapshotDiff.changed"
+                      :key="'snapshot-change-' + index"
+                      class="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 rounded-field bg-surface px-2.5 py-1.5 text-[11px]"
+                    >
+                      <span class="font-medium text-ink">{{ change.after.name }}</span>
+                      <span class="text-warn">{{ change.fields.join(" / ") }}</span>
+                      <span class="mono min-w-0 break-all text-[10.5px] text-ink-3">{{ changeDetailText(change) }}</span>
+                    </div>
+                  </div>
+                </div>
+                <div v-if="snapshotDiff.added.length > 0" class="mt-2.5 space-y-1">
+                  <p class="text-[10.5px] text-ok">新增节点（{{ snapshotDiff.added.length }}）</p>
+                  <div class="flex max-h-28 flex-wrap gap-1 overflow-auto pr-1">
+                    <el-tag
+                      v-for="(node, index) in snapshotDiff.added"
+                      :key="'snapshot-added-' + index"
+                      class="st-pill max-w-full !whitespace-normal"
+                      :title="nodeChipTitle(node)"
+                    >
+                      <span class="font-medium text-ink">{{ node.name }}</span>
+                      <span class="mono text-[10px] text-ink-3">{{ node.protocol || "unknown" }} · {{ nodeEndpoint(node) }}</span>
+                    </el-tag>
+                  </div>
+                </div>
+                <div v-if="snapshotDiff.removed.length > 0" class="mt-2.5 space-y-1">
+                  <p class="text-[10.5px] text-danger">移除节点（{{ snapshotDiff.removed.length }}）</p>
+                  <div class="flex max-h-28 flex-wrap gap-1 overflow-auto pr-1">
+                    <el-tag
+                      v-for="(node, index) in snapshotDiff.removed"
+                      :key="'snapshot-removed-' + index"
+                      class="st-pill max-w-full !whitespace-normal"
+                      :title="nodeChipTitle(node)"
+                    >
+                      <span class="font-medium text-ink line-through decoration-danger/60">{{ node.name }}</span>
+                      <span class="mono text-[10px] text-ink-3">{{ node.protocol || "unknown" }} · {{ nodeEndpoint(node) }}</span>
+                    </el-tag>
+                  </div>
+                </div>
+              </template>
+              <div v-else class="flex flex-wrap items-center gap-2">
+                <span class="text-[11px] font-medium text-ink">版本对比</span>
+                <span class="text-[11px] text-ink-3">{{ snapshotDiff.message || "暂无更早版本可对比" }}</span>
+              </div>
             </div>
             <div v-if="snapshotDetailLoading" class="text-ink-3">正在加载节点列表...</div>
             <div
@@ -871,50 +1287,36 @@ onMounted(() => {
               >
                 未能从该快照解析出节点列表{{ activeSnapshotSummary?.parserError ? "：" + activeSnapshotSummary.parserError : "" }}；仍可下载原始响应查看完整内容。
               </div>
-              <div v-else class="st-table-frame rounded-card border border-line">
-                <div class="st-table-scroll max-h-72">
-                <table class="st-table w-full">
-                  <thead>
-                    <tr>
-                      <th>#</th>
-                      <th>节点名称</th>
-                      <th>协议</th>
-                      <th>服务器</th>
-                      <th class="text-right">端口</th>
-                      <th class="text-right">详情</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    <template v-for="(node, index) in snapshotDetail.nodes" :key="index">
-                      <tr class="st-table__row">
-                        <td class="mono text-[11px] text-ink-3">{{ index + 1 }}</td>
-                        <td class="max-w-[220px] break-all">{{ node.name }}</td>
-                        <td>
-                          <span class="st-pill">{{ node.protocol || "unknown" }}</span>
-                        </td>
-                        <td class="mono max-w-[220px] break-all text-[11px] text-ink-2">{{ node.server || "—" }}</td>
-                        <td class="mono text-right text-[11px]">{{ node.port ?? "—" }}</td>
-                        <td class="text-right">
-                          <UiButton
-                            variant="ghost"
-                            size="sm"
-                            class="h-7 px-2 text-[0.72rem]"
-                            @click="toggleNodeDetail(index)"
-                          >
-                            {{ expandedNodeIndex === index ? "收起" : "查看" }}
-                          </UiButton>
-                        </td>
-                      </tr>
-                      <tr v-if="expandedNodeIndex === index">
-                        <td colspan="6" class="bg-soft px-3 py-2">
-                          <pre class="mono max-h-48 overflow-auto whitespace-pre-wrap break-all text-[10.5px] leading-relaxed text-ink-2">{{ formatNodeDetail(node) }}</pre>
-                        </td>
-                      </tr>
-                    </template>
-                  </tbody>
-                </table>
-                </div>
-              </div>
+              <DataTable
+                v-else
+                class="st-table-frame rounded-card border border-line"
+                :columns="snapshotNodeColumns"
+                :rows="snapshotDetail.nodes"
+                :row-key="(_row, index) => index"
+                label="快照节点列表"
+                :expanded-row-keys="expandedNodeIndex !== null ? [expandedNodeIndex] : []"
+              >
+                <template #cell-index="{ index }">{{ index + 1 }}</template>
+                <template #cell-name="{ row }">{{ row.name }}</template>
+                <template #cell-protocol="{ row }">
+                  <el-tag class="st-pill">{{ row.protocol || "unknown" }}</el-tag>
+                </template>
+                <template #cell-server="{ row }">{{ row.server || "—" }}</template>
+                <template #cell-port="{ row }">{{ row.port ?? "—" }}</template>
+                <template #cell-actions="{ row: node, index }">
+                  <UiButton
+                    variant="ghost"
+                    size="sm"
+                    class="h-7 px-2 text-[0.72rem]"
+                    @click="toggleNodeDetail(index)"
+                  >
+                    {{ expandedNodeIndex === index ? "收起" : "查看" }}
+                  </UiButton>
+                </template>
+                <template #expanded="{ row: node }">
+                  <pre class="mono max-h-48 overflow-auto whitespace-pre-wrap break-all px-3 py-2 text-[10.5px] leading-relaxed text-ink-2">{{ formatNodeDetail(node) }}</pre>
+                </template>
+              </DataTable>
             </template>
           </template>
         </section>
@@ -927,41 +1329,34 @@ onMounted(() => {
           <p v-if="detailLogsLoading && detailLogs.length === 0" class="text-ink-3">正在加载最近请求...</p>
           <p v-else-if="detailLogsError" class="text-danger">加载最近请求失败：{{ detailLogsError }}</p>
           <p v-else-if="detailLogs.length === 0" class="text-ink-3">暂无更多历史请求</p>
-          <div v-else class="st-table-frame rounded-card border border-line">
-            <div class="st-table-scroll max-h-56">
-            <table class="st-table w-full">
-              <thead>
-                <tr>
-                  <th>时间</th>
-                  <th>结果</th>
-                  <th class="hidden text-right sm:table-cell">节点</th>
-                  <th class="text-right">流量</th>
-                  <th class="hidden text-right md:table-cell">耗时</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr
-                  v-for="log in detailLogs"
-                  :key="log.id"
-                  class="st-table__row cursor-pointer"
-                  :class="{ 'bg-soft': detailActiveId === log.id }"
-                  @click="selectDetailLog(log)"
-                >
-                  <td class="mono text-[11px] whitespace-nowrap text-ink-2">{{ formatFullTime(log.ts) }}</td>
-                  <td class="whitespace-nowrap">
-                    <span class="st-pill st-pill--dot" :class="ACTION_META[log.action].className">
-                      {{ ACTION_META[log.action].label }}
-                      <span class="mono font-normal opacity-70">{{ log.statusCode }}</span>
-                    </span>
-                  </td>
-                  <td class="mono hidden text-right sm:table-cell">{{ log.nodeCount != null ? log.nodeCount : "—" }}</td>
-                  <td class="mono text-right text-[11px] text-ink-2">{{ logTrafficSummary(log) }}</td>
-                  <td class="mono hidden text-right md:table-cell">{{ log.latencyMs }} ms</td>
-                </tr>
-              </tbody>
-            </table>
-            </div>
-          </div>
+          <DataTable
+            v-else
+            class="st-table-frame rounded-card border border-line"
+            :columns="recentLogColumns"
+            :rows="detailLogs"
+            :row-key="(row) => row.id"
+            label="最近请求"
+            clickable-rows
+            :row-class="(row) => (detailActiveId === row.id ? 'bg-soft' : '')"
+            @row-click="selectDetailLog"
+          >
+            <template #cell-time="{ row }">
+              <span class="sm:hidden">{{ formatClock(row.ts) }}</span>
+              <span class="hidden sm:inline">{{ formatFullTime(row.ts) }}</span>
+            </template>
+            <template #cell-result="{ row }">
+              <el-tag class="st-pill st-pill--dot" :class="ACTION_META[row.action].className">
+                {{ ACTION_META[row.action].label }}
+                <span class="mono font-normal opacity-70">{{ row.statusCode }}</span>
+              </el-tag>
+            </template>
+            <template #cell-nodes="{ row }">{{ row.nodeCount != null ? row.nodeCount : "—" }}</template>
+            <template #cell-traffic="{ row }">
+              <span class="hidden sm:inline">{{ logTrafficSummary(row) }}</span>
+              <span class="sm:hidden">{{ logTrafficSummary(row, true) }}</span>
+            </template>
+            <template #cell-latency="{ row }">{{ row.latencyMs }} ms</template>
+          </DataTable>
         </section>
 
         <section class="space-y-2.5">
@@ -1000,5 +1395,15 @@ onMounted(() => {
         </div>
       </template>
     </UiDialog>
+
+    <ConfirmDialog
+      :open="pendingDeleteSnapshot !== null"
+      title="删除订阅快照"
+      :message="deleteSnapshotMessage"
+      confirm-label="删除快照"
+      :loading="deletingSnapshot"
+      @update:open="(open) => !open && (pendingDeleteSnapshot = null)"
+      @confirm="confirmDeleteSnapshot"
+    />
   </div>
 </template>

@@ -29,15 +29,12 @@
 使用仓库的 Compose 配置时（`ADMIN_PASSWORD` 可留空；未设置时首次启动会生成随机密码并输出到日志）：
 
 ```bash
-cp .env.example .env
-# ADMIN_PASSWORD 可留空；按需修改 UPSTREAM_* 等配置
-docker compose pull
-# 默认不发布宿主机端口：
+# 可选：cp .env.example .env 后按需修改端口、UPSTREAM_* 等配置
 docker compose up -d
-# 需要直接映射端口时显式叠加端口层：
-docker compose -f docker-compose.yml -f docker-compose.ports.yml up -d
 docker compose logs subgate 2>&1 | grep "generated random admin password"
 ```
+
+`docker-compose.yml` 默认已发布转换入口（`${PUBLIC_BIND:-0.0.0.0}:${PORT:-27100}`）与管理后台回环端口（`127.0.0.1:${ADMIN_PORT:-27101}`），并默认挂载 `/var/run/docker.sock` 使转换器托管开箱即用（自动识别为 `unix:///var/run/docker.sock`）。
 
 直接使用 `docker run`（注意保留原有数据目录、端口和额外环境变量；**必须使用宿主机路径映射到 `/data`，不要使用命名卷**）：
 
@@ -50,26 +47,31 @@ docker run -d \
   --restart unless-stopped \
   -p 27100:27100 \
   -p 127.0.0.1:27101:27101 \
-  -e UPSTREAM_URL=http://<subconverter-host>:25500 \
   -v /opt/subgate/data:/data \
+  -v /var/run/docker.sock:/var/run/docker.sock \
+  -e UPSTREAM_URL=http://<subconverter-host>:25500 \
   ghcr.io/geekmus/subgate:latest
 ```
 
 不要为了升级而删除持久化数据；升级前建议先复制路径映射目录中的数据库文件。未设置 `ADMIN_PASSWORD` 时，首次启动日志会输出 `generated random admin password`；登录后可在「系统」页修改管理密码，修改后的密码以加盐哈希保存在数据库。管理后台默认仅建议监听本机回环 `127.0.0.1:27101`，远程管理优先使用 SSH 端口转发；更完整的环境变量与行为说明见 [GUIDE.md](GUIDE.md)。
 
-## 内置转换器托管与 Docker 代理（managed 叠加层）
+## 内置转换器托管（默认自动连接本机 Docker）
 
-管理后台「转换器」页支持直接托管安装 / 更新 / 回滚 subconverter 或 Adapter 协议转换器容器。Docker 驱动通过 Docker Engine HTTP API 工作，推荐叠加 `docker-compose.managed.yml` 启动受限的 `docker-socket-proxy`：
+管理后台「转换器」页支持直接托管安装 / 更新 / 回滚 subconverter 转换器容器（目前仅支持 subconverter 引擎）。基础 `docker-compose.yml` 默认挂载本机 `/var/run/docker.sock`，subgate 启动后自动识别为 `unix:///var/run/docker.sock`，无需设置 `DOCKER_API_URL` 即可使用；也可通过环境变量 `DOCKER_API_URL` / `DOCKER_HOST`（支持 `unix://`、`npipe://`、`tcp://`、`http(s)://`）或后台「转换器 → Docker 设置」指定。
+
+如需改用受限 `docker-socket-proxy` 加固（需要 Docker Compose v2.24+ 以支持 `!override` 移除基础配置中默认的 socket 挂载）：
 
 ```bash
-docker compose -f docker-compose.yml -f docker-compose.ports.yml -f docker-compose.managed.yml up -d
+docker compose -f docker-compose.yml -f docker-compose.managed.yml up -d
 ```
 
-- 叠加层会启动 `docker-socket-proxy`（仅内网 `expose` 2375，不发布宿主机端口），并向 `subgate` 注入 `DOCKER_API_URL=http://docker-socket-proxy:2375`、`DOCKER_NETWORK`、`CONVERTERS_DIR=/data/converters`、`CONVERTER_AUTO_UPDATE_CHECK_SEC`。
-- **安全提示**：`docker-socket-proxy` 代理了 Docker Engine API，具备创建/启动/停止/删除容器的权限。仅在可信内网使用；不要将其端口映射到宿主机或公网；不需要后台托管 Docker 转换器时不要加载本叠加层。模板已放行 `CONTAINERS`/`IMAGES`/`NETWORKS`/`DISTRIBUTION`/`POST` 以及容器启动/停止/重启所需的 `ALLOW_START`/`ALLOW_STOP`/`ALLOW_RESTARTS`/`VERSION`/`PING`；如需更严格隔离，可逐项收紧并自行验证创建、启动、停止、删除与拉取流程。
-- 后台「转换器 → Docker 设置」可覆盖 `DOCKER_API_URL` / `DOCKER_NETWORK`（数据库优先于环境变量），并执行连通性测试（列出网络与解析目标网络）。
-- 托管容器的数据均保存在本服务 SQLite 的 `converter_instances` 表；受管进程模式的文件位于 `CONVERTERS_DIR`（默认 `$DATA_DIR/converters`，容器部署即 `/data/converters`，随 `./data:/data` 持久化）。备份/迁移时请同时保留数据库与 `converters` 目录。
-- 托管后端（`source=managed`）由实例管理：后端页禁止修改其地址/Token/引擎/能力与直接删除；请在「转换器」页卸载实例。卸载不会删除已拉取的镜像。
+- 加固层会启动 `docker-socket-proxy`（仅内网 `expose` 2375，不发布宿主机端口），通过 `!override` 移除 `subgate` 直接挂载的 `docker.sock`，并向 `subgate` 注入 `DOCKER_API_URL=http://docker-socket-proxy:2375`、`DOCKER_NETWORK`、`CONVERTER_AUTO_UPDATE_CHECK_SEC`。
+- **安全提示**：默认挂载 `/var/run/docker.sock` 或使用 `docker-socket-proxy` 都具备创建/启动/停止/删除容器的权限（本机 socket 等同宿主机 root 权限）。仅在可信环境使用；不要将 Docker API/代理端口映射到宿主机或公网；不需要后台托管转换器时删除基础 Compose 的 `docker.sock` 挂载行即可。代理模板已放行 `CONTAINERS`/`IMAGES`/`NETWORKS`/`DISTRIBUTION`/`POST` 以及容器启动/停止/重启所需的 `ALLOW_START`/`ALLOW_STOP`/`ALLOW_RESTARTS`/`VERSION`/`PING`，如需更严格隔离可逐项收紧并自行验证创建、启动、停止、删除与拉取流程。
+- 后台「转换器 → Docker 设置」可覆盖 `DOCKER_API_URL` / `DOCKER_NETWORK`（数据库优先于环境变量，留空则回退环境变量并自动检测本机 socket），并执行连通性测试（列出网络与解析目标网络）；网络列表同时用于实例级挂载网络选择。
+- 每个 Docker 转换器实例可单独配置挂载网络、bind/命名卷挂载（只读/读写）、端口映射（宿主机 IP/端口/协议，宿主端口可留空随机分配）、DNS、额外 Hosts、环境变量与重启策略（`no`/`on-failure`/`always`/`unless-stopped`），并可在实例卡片「容器配置」中修改后自动重建。上述能力只使用容器创建参数与既有的 `/networks` 查询，`docker-socket-proxy` 无需增加 `EXEC`、`VOLUMES`、`SYSTEM` 等额外放行项；不支持 `host`/`none` 网络模式，也不支持 privileged、device/GPU、capabilities 等宿主机特权配置。
+- 带固定宿主机端口的实例在更新、回滚或重配时会先停止旧容器再启动新容器以避免端口冲突，因此会短暂中断；启动失败会自动恢复旧容器。带挂载目录或端口映射时请自行确认宿主机路径、端口占用与防火墙范围；宿主机端口映射会绕过默认的「不发布任何端口」策略，仅在确有需要时配置并限制 `HostIp`。
+- 托管转换器仅支持 Docker 驱动，实例配置保存在本服务 SQLite 的 `converter_instances` 表（含 `docker_config_json` 实例级容器配置），备份/迁移时保留数据库即可。升级前遗留的进程模式实例会在启动时标记为不可用并禁用对应托管后端，可在「转换器」页卸载后改用 Docker 重新安装。
+- 托管后端（`source=managed`）由实例管理：后端页禁止修改其地址/Token 与直接删除；请在「转换器」页卸载实例。卸载不会删除已拉取的镜像。后端页「添加节点」支持关联已部署转换器，自动展示并复用实例的地址与 Token；已自动登记的实例直接提供托管后端编辑（权重/启停/超时/标签），异常未登记时可通过 `POST /api/admin/converters/{id}/bind-backend` 重新绑定。
 - 自动更新由后台任务按 `CONVERTER_AUTO_UPDATE_CHECK_SEC` 扫描到期实例；Docker 更新采用蓝绿流程（失败保留旧版本并清理新容器），进程更新失败自动恢复旧进程。上游镜像不兼容时可使用「回滚」。
 - 镜像仓库检查更新时，Docker 驱动优先调用 Docker Engine `/distribution/{image}/json`，失败时回退镜像仓库匿名 v2 接口（支持 Docker Hub 与常见 Bearer 鉴权）；私有仓库可能需要直接执行「更新」拉取。
 
@@ -79,7 +81,7 @@ docker compose -f docker-compose.yml -f docker-compose.ports.yml -f docker-compo
 
 - 长期保留分支只有 `main` 与 `dev`。所有代码、文档、配置与工作流改动都在 `dev` 进行，`main` 只通过 Pull Request 合入。
 - 合并到 `main` 的 PR 会由 `sync-main-to-dev.yml` 自动把最新 `main` 合并回 `dev`；所有面向 `main` / `dev` 的 PR 都会运行 `main-inclusion.yml`，要求当前分支包含最新 `main`（兼容 Squash Merge）。
-- 已在 GitHub 仓库设置中启用与 Simple Theme 对齐的 5 条分支 Rulesets（均为 active，属于仓库设置而非仓库文件）：
+- 已在 GitHub 仓库设置中启用 5 条分支 Rulesets（均为 active，属于仓库设置而非仓库文件）：
   1. **强制PR合入**：仅默认分支 `main`；要求通过 Pull Request 合入，允许 merge / squash / rebase，要求解决所有 review 线程并忽略过期审批；不要求固定审批人数。
   2. **更新分支启用状态检查**：仅默认分支 `main`；要求必需检查 `主分支包含性检查` 与 `质量检查门槛` 均通过，且分支必须与最新 `main` 同步（strict）。
   3. **禁止主分支更新**：仅默认分支 `main`；禁止直接更新，维护者 `geekMus` 仅可通过 PR 合入（bypass_mode: pull_request）。

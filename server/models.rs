@@ -132,10 +132,6 @@ pub struct RequestLogRecord {
     pub failover: bool,
     pub attempts: Vec<AttemptRecord>,
     pub cache_status: Option<String>,
-    /// 命中的能力路由规则名称；未命中为空
-    pub route_rule: Option<String>,
-    /// 路由选择/降级原因摘要
-    pub route_reason: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -171,8 +167,6 @@ pub struct NewRequestLog {
     pub failover: bool,
     pub attempts: Vec<AttemptRecord>,
     pub cache_status: Option<String>,
-    pub route_rule: Option<String>,
-    pub route_reason: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -351,6 +345,37 @@ pub struct SubscriptionSnapshotDetail {
     pub nodes: Vec<SubscriptionNodeRecord>,
 }
 
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SnapshotDiffSummary {
+    pub added: usize,
+    pub removed: usize,
+    pub changed: usize,
+    pub unchanged: usize,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SnapshotNodeChange {
+    pub name: String,
+    pub fields: Vec<String>,
+    pub before: SubscriptionNodeRecord,
+    pub after: SubscriptionNodeRecord,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SubscriptionSnapshotDiff {
+    pub available: bool,
+    pub message: String,
+    pub current: SubscriptionSnapshotSummary,
+    pub base: Option<SubscriptionSnapshotSummary>,
+    pub summary: SnapshotDiffSummary,
+    pub added: Vec<SubscriptionNodeRecord>,
+    pub removed: Vec<SubscriptionNodeRecord>,
+    pub changed: Vec<SnapshotNodeChange>,
+}
+
 pub const DEFAULT_TRUSTED_PROXIES: &str = "127.0.0.1,::1";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -445,157 +470,6 @@ pub struct AuthState {
 // Multi-backend upstream pool
 // ---------------------------------------------------------------------------
 
-fn normalize_cap_tokens(list: Vec<String>, max_items: usize) -> Vec<String> {
-    let mut out: Vec<String> = Vec::new();
-    for raw in list {
-        let cleaned: String = raw
-            .trim()
-            .to_ascii_lowercase()
-            .chars()
-            .filter(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '.' | '_' | '-' | '*' | '&' | '=' | '+' | ':'))
-            .take(48)
-            .collect();
-        if cleaned.is_empty() || out.contains(&cleaned) {
-            continue;
-        }
-        out.push(cleaned);
-        if out.len() >= max_items {
-            break;
-        }
-    }
-    out
-}
-
-/// 后端转换能力画像；targets/features 为空表示未配置能力（兼容旧后端）。
-#[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq, Eq)]
-#[serde(rename_all = "camelCase", default)]
-pub struct BackendCapabilities {
-    pub targets: Vec<String>,
-    pub features: Vec<String>,
-    pub verified: bool,
-    /// manual | catalog | adapter | probe
-    pub source: String,
-}
-
-impl BackendCapabilities {
-    pub fn normalized(mut self) -> Self {
-        self.targets = normalize_cap_tokens(self.targets, 32);
-        self.features = normalize_cap_tokens(self.features, 64);
-        self.source = self.source.trim().to_ascii_lowercase();
-        if !matches!(self.source.as_str(), "manual" | "catalog" | "adapter" | "probe") {
-            self.source = "manual".into();
-        }
-        self
-    }
-
-    pub fn is_unconfigured(&self) -> bool {
-        self.targets.is_empty() && self.features.is_empty()
-    }
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq, Eq)]
-#[serde(rename_all = "camelCase", default)]
-pub struct QueryPairMatch {
-    pub key: String,
-    pub value: String,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq, Eq)]
-#[serde(rename_all = "camelCase", default)]
-pub struct RoutingRuleMatch {
-    pub targets: Vec<String>,
-    pub path_prefix: String,
-    pub query_keys: Vec<String>,
-    pub query_contains: Vec<QueryPairMatch>,
-    pub sub_id_contains: String,
-    pub domain_contains: String,
-    pub user_agent_contains: String,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "camelCase", default)]
-pub struct RoutingRuleAction {
-    /// 严格匹配能力中的 target（未配置能力的后端需要 allowUnconfigured）
-    pub require_target: bool,
-    pub require_features: Vec<String>,
-    pub allowed_backends: Vec<i64>,
-    pub required_tags: Vec<String>,
-    /// 是否允许未配置能力画像的后端满足该规则
-    pub allow_unconfigured: bool,
-    /// 规则没有可用后端时是否退回其他普通候选后端
-    pub fallback_any: bool,
-}
-
-impl Default for RoutingRuleAction {
-    fn default() -> Self {
-        Self {
-            require_target: false,
-            require_features: Vec::new(),
-            allowed_backends: Vec::new(),
-            required_tags: Vec::new(),
-            allow_unconfigured: false,
-            fallback_any: true,
-        }
-    }
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "camelCase", default)]
-pub struct RoutingRule {
-    pub id: String,
-    pub name: String,
-    pub enabled: bool,
-    #[serde(rename = "match")]
-    pub matcher: RoutingRuleMatch,
-    pub action: RoutingRuleAction,
-}
-
-impl Default for RoutingRule {
-    fn default() -> Self {
-        Self {
-            id: String::new(),
-            name: String::new(),
-            enabled: true,
-            matcher: RoutingRuleMatch::default(),
-            action: RoutingRuleAction::default(),
-        }
-    }
-}
-
-impl RoutingRule {
-    pub fn normalized(mut self, index: usize) -> Self {
-        self.id = self.id.trim().chars().take(64).collect();
-        if self.id.is_empty() {
-            self.id = format!("rule-{}", index + 1);
-        }
-        self.name = self.name.trim().chars().take(80).collect();
-        if self.name.is_empty() {
-            self.name = format!("规则 {}", index + 1);
-        }
-        self.matcher.targets = normalize_cap_tokens(self.matcher.targets, 32);
-        self.matcher.path_prefix = self.matcher.path_prefix.trim().chars().take(120).collect();
-        self.matcher.query_keys = normalize_cap_tokens(self.matcher.query_keys, 32);
-        self.matcher.query_contains = self
-            .matcher
-            .query_contains
-            .into_iter()
-            .filter_map(|item| {
-                let key = item.key.trim().to_ascii_lowercase();
-                let value = item.value.trim().chars().take(200).collect::<String>();
-                (!key.is_empty()).then_some(QueryPairMatch { key, value })
-            })
-            .take(32)
-            .collect();
-        self.matcher.sub_id_contains = self.matcher.sub_id_contains.trim().chars().take(120).collect();
-        self.matcher.domain_contains = self.matcher.domain_contains.trim().to_ascii_lowercase().chars().take(120).collect();
-        self.matcher.user_agent_contains = self.matcher.user_agent_contains.trim().chars().take(160).collect();
-        self.action.require_features = normalize_cap_tokens(self.action.require_features, 32);
-        self.action.allowed_backends = self.action.allowed_backends.into_iter().filter(|id| *id > 0).take(64).collect();
-        self.action.required_tags = normalize_cap_tokens(self.action.required_tags, 16);
-        self
-    }
-}
-
 #[derive(Debug, Clone)]
 pub struct BackendRecord {
     pub id: i64,
@@ -608,8 +482,6 @@ pub struct BackendRecord {
     pub drain: bool,
     pub timeout_ms: Option<u64>,
     pub tags: String,
-    pub engine: String,
-    pub capabilities: BackendCapabilities,
     /// manual | managed
     pub source: String,
     pub created_at: i64,
@@ -627,8 +499,6 @@ pub struct BackendUpsert {
     pub drain: Option<bool>,
     pub timeout_ms: Option<u64>,
     pub tags: Option<String>,
-    pub engine: Option<String>,
-    pub capabilities: Option<BackendCapabilities>,
 }
 
 /// Backend as exposed to the admin UI. Tokens are never returned.
@@ -644,8 +514,6 @@ pub struct BackendView {
     pub drain: bool,
     pub timeout_ms: Option<u64>,
     pub tags: String,
-    pub engine: String,
-    pub capabilities: BackendCapabilities,
     pub source: String,
     pub created_at: i64,
     pub updated_at: i64,
@@ -714,10 +582,6 @@ pub struct RoutingSettings {
     pub cache_max_entries: u32,
     pub cache_max_body_bytes: u64,
     pub cache_stale_if_error: bool,
-    /// 是否启用基于后端能力画像的候选过滤
-    pub capability_filter_enabled: bool,
-    /// 有序路由规则（先匹配先生效）
-    pub rules: Vec<RoutingRule>,
 }
 
 impl Default for RoutingSettings {
@@ -738,8 +602,6 @@ impl Default for RoutingSettings {
             cache_max_entries: 512,
             cache_max_body_bytes: 2 * 1024 * 1024,
             cache_stale_if_error: true,
-            capability_filter_enabled: true,
-            rules: Vec::new(),
         }
     }
 }
@@ -767,63 +629,8 @@ impl RoutingSettings {
         self.cache_ttl_sec = self.cache_ttl_sec.clamp(1, 86_400);
         self.cache_max_entries = self.cache_max_entries.clamp(1, 10_000);
         self.cache_max_body_bytes = self.cache_max_body_bytes.clamp(1024, 64 * 1024 * 1024);
-        let normalized: Vec<RoutingRule> = self
-            .rules
-            .into_iter()
-            .take(64)
-            .enumerate()
-            .map(|(index, rule)| rule.normalized(index))
-            .collect();
-        let mut seen_ids = std::collections::HashSet::new();
-        let mut rules = Vec::with_capacity(normalized.len());
-        for (index, mut rule) in normalized.into_iter().enumerate() {
-            if !seen_ids.insert(rule.id.clone()) {
-                rule.id = format!("{}-{}", rule.id, index + 1);
-                seen_ids.insert(rule.id.clone());
-            }
-            rules.push(rule);
-        }
-        self.rules = rules;
         self
     }
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
-#[serde(rename_all = "camelCase")]
-pub struct RouteDemand {
-    pub target: String,
-    pub path: String,
-    pub derived_features: Vec<String>,
-    pub query_keys: Vec<String>,
-    pub query: std::collections::BTreeMap<String, Vec<String>>,
-    pub sub_id: Option<String>,
-    pub domains: Vec<String>,
-    pub user_agent: String,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct RouteSimulationCandidate {
-    pub backend_id: i64,
-    pub name: String,
-    pub engine: String,
-    pub enabled: bool,
-    pub drain: bool,
-    pub online: bool,
-    pub eligible: bool,
-    pub reasons: Vec<String>,
-    pub capabilities: BackendCapabilities,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct RouteSimulationResult {
-    pub demand: RouteDemand,
-    pub matched_rule: Option<RoutingRule>,
-    pub rule_fallback: bool,
-    pub selected_backend_id: Option<i64>,
-    pub selected_backend_name: Option<String>,
-    pub candidates: Vec<RouteSimulationCandidate>,
 }
 
 #[derive(Debug, Clone, Serialize)]

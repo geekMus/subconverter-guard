@@ -43,8 +43,6 @@ export interface RequestLogRecord {
   failover: boolean;
   attempts: AttemptRecord[];
   cacheStatus: string | null;
-  routeRule: string | null;
-  routeReason: string | null;
 }
 
 export interface AttemptRecord {
@@ -216,13 +214,6 @@ export interface AuthState {
   version?: string;
 }
 
-export interface BackendCapabilities {
-  targets: string[];
-  features: string[];
-  verified: boolean;
-  source: "manual" | "catalog" | "adapter" | "probe" | string;
-}
-
 export interface BackendUpsert {
   name?: string;
   url?: string;
@@ -232,8 +223,6 @@ export interface BackendUpsert {
   drain?: boolean;
   timeoutMs?: number;
   tags?: string;
-  engine?: string;
-  capabilities?: BackendCapabilities;
 }
 
 export interface BackendHourBucket {
@@ -252,8 +241,6 @@ export interface BackendView {
   drain: boolean;
   timeoutMs: number | null;
   tags: string;
-  engine: string;
-  capabilities: BackendCapabilities;
   source: "manual" | "managed" | string;
   createdAt: number;
   updatedAt: number;
@@ -300,8 +287,6 @@ export interface RoutingSettings {
   cacheMaxEntries: number;
   cacheMaxBodyBytes: number;
   cacheStaleIfError: boolean;
-  capabilityFilterEnabled: boolean;
-  rules: RoutingRule[];
 }
 
 export interface BackendListResponse {
@@ -319,6 +304,21 @@ export interface CacheStats {
   coalesced: number;
   staleHits: number;
   evictions: number;
+}
+
+export interface AlertSettingsView {
+  configured: boolean;
+  webhookUrl: string;
+  webhookType: string;
+  telegramChatId: string;
+  cooldownSec: number;
+}
+
+export interface AlertSettingsInput {
+  webhookUrl: string;
+  webhookType: string;
+  telegramChatId: string;
+  cooldownSec: number;
 }
 
 export interface AuditLogRecord {
@@ -366,6 +366,31 @@ export interface SubscriptionNode {
 export interface SubscriptionSnapshotDetail {
   snapshot: SubscriptionSnapshotSummary;
   nodes: SubscriptionNode[];
+}
+
+export interface SnapshotDiffSummary {
+  added: number;
+  removed: number;
+  changed: number;
+  unchanged: number;
+}
+
+export interface SnapshotNodeChange {
+  name: string;
+  fields: string[];
+  before: SubscriptionNode;
+  after: SubscriptionNode;
+}
+
+export interface SubscriptionSnapshotDiff {
+  available: boolean;
+  message: string;
+  current: SubscriptionSnapshotSummary;
+  base: SubscriptionSnapshotSummary | null;
+  summary: SnapshotDiffSummary;
+  added: SubscriptionNode[];
+  removed: SubscriptionNode[];
+  changed: SnapshotNodeChange[];
 }
 
 export interface SubscriptionInsight {
@@ -416,77 +441,12 @@ export interface BackendActionOneResult {
 }
 
 
-export interface QueryPairMatch {
-  key: string;
-  value: string;
-}
-
-export interface RoutingRuleMatch {
-  targets: string[];
-  pathPrefix: string;
-  queryKeys: string[];
-  queryContains: QueryPairMatch[];
-  subIdContains: string;
-  domainContains: string;
-  userAgentContains: string;
-}
-
-export interface RoutingRuleAction {
-  requireTarget: boolean;
-  requireFeatures: string[];
-  allowedBackends: number[];
-  requiredTags: string[];
-  allowUnconfigured: boolean;
-  fallbackAny: boolean;
-}
-
-export interface RoutingRule {
+export interface CatalogImagePreset {
   id: string;
-  name: string;
-  enabled: boolean;
-  match: RoutingRuleMatch;
-  action: RoutingRuleAction;
-}
-
-export interface RouteDemand {
-  target: string;
-  path: string;
-  derivedFeatures: string[];
-  queryKeys: string[];
-  query: Record<string, string[]>;
-  subId: string | null;
-  domains: string[];
-  userAgent: string;
-}
-
-export interface RouteSimulationCandidate {
-  backendId: number;
-  name: string;
-  engine: string;
-  enabled: boolean;
-  drain: boolean;
-  online: boolean;
-  eligible: boolean;
-  reasons: string[];
-  capabilities: BackendCapabilities;
-}
-
-export interface RouteSimulationResult {
-  demand: RouteDemand;
-  matchedRule: RoutingRule | null;
-  ruleFallback: boolean;
-  selectedBackendId: number | null;
-  selectedBackendName: string | null;
-  candidates: RouteSimulationCandidate[];
-}
-
-export interface RouteSimulateRequest {
-  target?: string;
-  path?: string;
-  query?: string;
-  subId?: string;
-  domain?: string;
-  userAgent?: string;
+  label: string;
+  tag: string;
+  image: string;
+  description?: string;
 }
 
 export interface CatalogEngine {
@@ -497,31 +457,34 @@ export interface CatalogEngine {
   engine: string;
   protocol: string;
   image: string;
+  imageRepository?: string;
+  images?: CatalogImagePreset[];
   defaultPort: number;
   containerPort: number;
   healthPath: string;
-  targets: string[];
-  features: string[];
   multiInstance: boolean;
-  editableCapabilities: boolean;
   requiresImage: boolean;
   docsUrl: string;
   tags: string[];
 }
 
-export interface AdapterProtocolInfo {
-  version: number;
-  convertEndpoint: string;
-  capabilitiesEndpoint: string;
-  healthEndpoint: string;
-  actionEndpoint: string;
+export interface VersionCheckResponse {
+  ok: boolean;
+  current: string;
+  latest: string | null;
+  updateAvailable: boolean;
+  checkedAt: number;
+  repoUrl: string;
+  image: string;
+  imageUrl: string;
+  source: string;
+  error: string | null;
 }
 
 export interface ConverterCatalogResponse {
   engines: CatalogEngine[];
   drivers: string[];
-  defaults: { dockerApiUrl: string; dockerNetwork: string; convertersDir: string };
-  adapterProtocol: AdapterProtocolInfo;
+  defaults: { dockerApiUrl: string; dockerNetwork: string };
   warnings: string[];
 }
 
@@ -529,8 +492,16 @@ export interface ConverterSettingsView {
   dockerApiUrl: string;
   dockerNetwork: string;
   dockerConfigured: boolean;
-  convertersDir: string;
   autoUpdateCheckIntervalSec: number;
+}
+
+export interface DockerNetworkDetail {
+  name: string;
+  driver: string;
+  subnet: string;
+  gateway: string;
+  usedIps: string[];
+  supportsStaticIp: boolean;
 }
 
 export interface ConverterTestResult {
@@ -538,13 +509,49 @@ export interface ConverterTestResult {
   error?: string;
   apiVersion?: string;
   networks?: string[];
+  details?: DockerNetworkDetail[];
+  resolvedNetwork?: string;
+}
+
+export interface DockerMountConfig {
+  source: string;
+  target: string;
+  readOnly: boolean;
+}
+
+export interface DockerPortMappingConfig {
+  hostIp: string;
+  hostPort: number | null;
+  containerPort: number;
+  protocol: string;
+}
+
+export interface DockerExtraHostConfig {
+  host: string;
+  ip: string;
+}
+
+export interface DockerContainerConfig {
+  network: string;
+  ipAddress: string;
+  mounts: DockerMountConfig[];
+  ports: DockerPortMappingConfig[];
+  dns: string[];
+  extraHosts: DockerExtraHostConfig[];
+  restartPolicy: string;
+}
+
+export interface ConverterNetworksResponse {
+  ok: boolean;
+  error?: string;
+  networks: string[];
+  details?: DockerNetworkDetail[];
   resolvedNetwork?: string;
 }
 
 export interface ConverterInstanceView {
   id: number;
   name: string;
-  engine: string;
   driver: string;
   status: "running" | "stopped" | "error" | "creating" | string;
   containerId: string;
@@ -555,6 +562,7 @@ export interface ConverterInstanceView {
   previousImage: string;
   previousDigest: string;
   port: number;
+  dockerConfig: DockerContainerConfig;
   url: string;
   backendId: number | null;
   autoUpdate: boolean;
@@ -563,13 +571,7 @@ export interface ConverterInstanceView {
   lastUpdateAt: number | null;
   lastError: string;
   message: string;
-  capabilities: BackendCapabilities;
-  command: string;
-  args: string[];
   envKeys: string[];
-  binaryUrl: string;
-  binaryPath: string;
-  healthUrl: string;
   hasPreviousVersion: boolean;
   createdAt: number;
   updatedAt: number;
@@ -583,19 +585,31 @@ export interface ConverterListResponse {
 
 export interface InstallConverterInput {
   name: string;
-  engine: string;
-  driver?: "docker" | "process" | string;
+  engine?: string;
+  driver?: "docker";
   image?: string;
   port?: number;
-  command?: string;
-  args?: string[];
   env?: Record<string, string>;
-  binaryUrl?: string;
-  binarySha256?: string;
-  healthUrl?: string;
+  dockerConfig?: DockerContainerConfig;
   autoUpdate?: boolean;
   updateIntervalSec?: number;
-  capabilities?: BackendCapabilities;
+}
+
+export interface BindConverterBackendInput {
+  weight?: number;
+  enabled?: boolean;
+  drain?: boolean;
+  timeoutMs?: number;
+  tags?: string;
+}
+
+export interface BindConverterBackendResponse {
+  ok: boolean;
+  message?: string;
+  alreadyLinked?: boolean;
+  backendId?: number;
+  backend?: BackendView;
+  instance?: ConverterInstanceView;
 }
 
 export interface ConverterActionResponse {

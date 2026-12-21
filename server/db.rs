@@ -7,7 +7,7 @@ use chrono::{Local, TimeZone};
 use rusqlite::{params, params_from_iter, Connection, OptionalExtension, Row, ToSql};
 
 use crate::models::{
-    AuditLogRecord, BackendCapabilities, BackendRecord, BlacklistEntry, BlacklistInput,
+    AuditLogRecord, BackendRecord, BlacklistEntry, BlacklistInput,
     BlacklistPatch, BlacklistType, DashboardStats, IpGeoInfo, LogStorageStats, NewRequestLog,
     PaginatedResponse, RequestAction, RequestLogRecord, RoutingSettings, RuntimeSettings,
     StorageTableStat, SubscriptionInsight, SubscriptionNodeRecord, SubscriptionSnapshotDetail,
@@ -22,6 +22,7 @@ pub struct LogQueryFilter {
     pub domain: Option<String>,
     pub target: Option<String>,
     pub action: Option<String>,
+    pub backend_id: Option<i64>,
     pub status: Option<i64>,
     pub from: Option<i64>,
     pub to: Option<i64>,
@@ -81,6 +82,7 @@ pub struct ConfigImportPlan {
     pub routing: Option<RoutingSettings>,
     pub settings: Option<RuntimeSettings>,
     pub blacklist: Option<Vec<BlacklistInput>>,
+    pub alerts_json: Option<String>,
 }
 
 pub struct NewSnapshotNode {
@@ -308,13 +310,6 @@ fn map_backend_row(row: &Row<'_>) -> rusqlite::Result<BackendRecord> {
         drain: row.get::<_, i64>("drain")? == 1,
         timeout_ms: row.get::<_, Option<i64>>("timeout_ms")?.map(|v| v.max(0) as u64),
         tags: row.get("tags")?,
-        engine: row.get::<_, Option<String>>("engine").unwrap_or(None).unwrap_or_default(),
-        capabilities: {
-            let raw: Option<String> = row.get("capabilities_json").unwrap_or(None);
-            raw.and_then(|text| serde_json::from_str::<BackendCapabilities>(&text).ok())
-                .unwrap_or_default()
-                .normalized()
-        },
         source: row
             .get::<_, Option<String>>("source")
             .unwrap_or(None)
@@ -384,8 +379,6 @@ fn map_log_row(row: &Row<'_>) -> rusqlite::Result<RequestLogRecord> {
             .and_then(|s| serde_json::from_str(&s).ok())
             .unwrap_or_default(),
         cache_status: row.get("cache_status").unwrap_or(None),
-        route_rule: row.get("route_rule").unwrap_or(None),
-        route_reason: row.get("route_reason").unwrap_or(None),
     })
 }
 
@@ -406,11 +399,17 @@ fn map_blacklist_row(row: &Row<'_>) -> rusqlite::Result<BlacklistEntry> {
     })
 }
 
-fn format_hour_label(ts_ms: i64) -> String {
+fn format_hour_label(ts_ms: i64, window_hours: i64) -> String {
     Local
         .timestamp_millis_opt(ts_ms)
         .single()
-        .map(|dt| dt.format("%H:00").to_string())
+        .map(|dt| {
+            if window_hours > 24 {
+                dt.format("%m-%d %H:00").to_string()
+            } else {
+                dt.format("%H:00").to_string()
+            }
+        })
         .unwrap_or_else(|| "--:00".to_string())
 }
 
@@ -476,9 +475,7 @@ impl GuardDatabase {
               error_message TEXT,
               userinfo_json TEXT,
               response_kind TEXT,
-              node_count INTEGER,
-              route_rule TEXT,
-              route_reason TEXT
+              node_count INTEGER
             );
 
             CREATE INDEX IF NOT EXISTS idx_logs_ts ON request_logs (ts DESC);
@@ -518,8 +515,6 @@ impl GuardDatabase {
               drain INTEGER NOT NULL DEFAULT 0,
               timeout_ms INTEGER,
               tags TEXT NOT NULL DEFAULT '',
-              engine TEXT NOT NULL DEFAULT '',
-              capabilities_json TEXT NOT NULL DEFAULT '{}',
               source TEXT NOT NULL DEFAULT 'manual',
               created_at INTEGER NOT NULL,
               updated_at INTEGER NOT NULL
@@ -543,6 +538,7 @@ impl GuardDatabase {
               command TEXT NOT NULL DEFAULT '',
               args_json TEXT NOT NULL DEFAULT '[]',
               env_json TEXT NOT NULL DEFAULT '{}',
+              docker_config_json TEXT NOT NULL DEFAULT '{}',
               binary_url TEXT NOT NULL DEFAULT '',
               binary_sha256 TEXT NOT NULL DEFAULT '',
               binary_path TEXT NOT NULL DEFAULT '',
@@ -556,7 +552,6 @@ impl GuardDatabase {
               last_update_at INTEGER,
               last_error TEXT NOT NULL DEFAULT '',
               message TEXT NOT NULL DEFAULT '',
-              capabilities_json TEXT NOT NULL DEFAULT '{}',
               token TEXT NOT NULL DEFAULT '',
               created_at INTEGER NOT NULL,
               updated_at INTEGER NOT NULL
@@ -669,20 +664,17 @@ impl GuardDatabase {
         ensure_column(&conn, "request_logs", "cache_status", "TEXT")?;
         ensure_column(&conn, "request_logs", "response_kind", "TEXT")?;
         ensure_column(&conn, "request_logs", "node_count", "INTEGER")?;
-        ensure_column(&conn, "request_logs", "route_rule", "TEXT")?;
-        ensure_column(&conn, "request_logs", "route_reason", "TEXT")?;
-        ensure_column(&conn, "backends", "engine", "TEXT NOT NULL DEFAULT ''")?;
-        ensure_column(
-            &conn,
-            "backends",
-            "capabilities_json",
-            "TEXT NOT NULL DEFAULT '{}'",
-        )?;
         ensure_column(
             &conn,
             "backends",
             "source",
             "TEXT NOT NULL DEFAULT 'manual'",
+        )?;
+        ensure_column(
+            &conn,
+            "converter_instances",
+            "docker_config_json",
+            "TEXT NOT NULL DEFAULT '{}'",
         )?;
         conn.execute_batch(
             "CREATE INDEX IF NOT EXISTS idx_logs_backend ON request_logs (backend_id);",
@@ -717,13 +709,13 @@ impl GuardDatabase {
                 status_code, upstream_status, latency_ms, response_bytes, action,
                 matched_rule_id, matched_rule_type, matched_rule_value, error_message, userinfo_json,
                 backend_id, backend_name, attempt_count, failover, attempts_json, cache_status,
-                response_kind, node_count, route_rule, route_reason
+                response_kind, node_count
             ) VALUES (
                 ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8,
                 ?9, ?10, ?11,
                 ?12, ?13, ?14, ?15, ?16,
                 ?17, ?18, ?19, ?20, ?21,
-                ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?30, ?31
+                ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29
             )",
             params![
                 entry.ts,
@@ -755,8 +747,6 @@ impl GuardDatabase {
                 entry.cache_status,
                 entry.response_kind,
                 entry.node_count.map(i64::from),
-                entry.route_rule,
-                entry.route_reason,
             ],
         )?;
         let id = conn.last_insert_rowid();
@@ -792,8 +782,6 @@ impl GuardDatabase {
             failover: entry.failover,
             attempts: entry.attempts,
             cache_status: entry.cache_status,
-            route_rule: entry.route_rule,
-            route_reason: entry.route_reason,
         })
     }
 
@@ -839,6 +827,10 @@ impl GuardDatabase {
             clauses.push("action = ?".into());
             values.push(Box::new(a.to_lowercase()));
         }
+        if let Some(backend_id) = filter.backend_id {
+            clauses.push("backend_id = ?".into());
+            values.push(Box::new(backend_id));
+        }
         if let Some(status) = filter.status {
             clauses.push("status_code = ?".into());
             values.push(Box::new(status));
@@ -853,11 +845,11 @@ impl GuardDatabase {
         }
         if let Some(q) = filter.q.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
             clauses.push(
-                "(client_ip LIKE ? ESCAPE '\\' OR query_raw LIKE ? ESCAPE '\\' OR sub_ids_json LIKE ? ESCAPE '\\' OR sub_urls_json LIKE ? ESCAPE '\\' OR sub_domains_json LIKE ? ESCAPE '\\' OR user_agent LIKE ? ESCAPE '\\' OR config_url LIKE ? ESCAPE '\\')"
+                "(client_ip LIKE ? ESCAPE '\\' OR query_raw LIKE ? ESCAPE '\\' OR sub_ids_json LIKE ? ESCAPE '\\' OR sub_urls_json LIKE ? ESCAPE '\\' OR sub_domains_json LIKE ? ESCAPE '\\' OR user_agent LIKE ? ESCAPE '\\' OR config_url LIKE ? ESCAPE '\\' OR backend_name LIKE ? ESCAPE '\\' OR error_message LIKE ? ESCAPE '\\')"
                     .into(),
             );
             let pat = like_pattern(q);
-            for _ in 0..7 {
+            for _ in 0..9 {
                 values.push(Box::new(pat.clone()));
             }
         }
@@ -1133,7 +1125,7 @@ impl GuardDatabase {
             idx_map.insert(bucket_ts, i as usize);
             timeline.push(TimeBucket {
                 bucket_ts,
-                label: format_hour_label(bucket_ts),
+                label: format_hour_label(bucket_ts, safe_hours),
                 total: 0,
                 blocked: 0,
                 errors: 0,
@@ -1721,6 +1713,13 @@ impl GuardDatabase {
                 upsert_blacklist_on(&tx, input, "import", now)?;
             }
         }
+        if let Some(raw) = &plan.alerts_json {
+            tx.execute(
+                "INSERT INTO settings (key, value, updated_at) VALUES (?1, ?2, ?3)
+                 ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
+                params![crate::alert::ALERT_SETTINGS_KEY, raw, now],
+            )?;
+        }
         tx.commit()?;
         Ok(())
     }
@@ -1746,6 +1745,7 @@ impl GuardDatabase {
     }
 
     #[allow(clippy::too_many_arguments)]
+    #[allow(clippy::too_many_arguments)]
     pub fn insert_backend(
         &self,
         name: &str,
@@ -1756,47 +1756,14 @@ impl GuardDatabase {
         drain: bool,
         timeout_ms: Option<u64>,
         tags: &str,
-    ) -> rusqlite::Result<BackendRecord> {
-        self.insert_backend_with_caps(
-            name,
-            url,
-            token,
-            weight,
-            enabled,
-            drain,
-            timeout_ms,
-            tags,
-            "",
-            BackendCapabilities::default(),
-            "manual",
-        )
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    pub fn insert_backend_with_caps(
-        &self,
-        name: &str,
-        url: &str,
-        token: &str,
-        weight: u32,
-        enabled: bool,
-        drain: bool,
-        timeout_ms: Option<u64>,
-        tags: &str,
-        engine: &str,
-        capabilities: BackendCapabilities,
         source: &str,
     ) -> rusqlite::Result<BackendRecord> {
         let conn = self.conn.lock().expect("db mutex poisoned");
         let now = now_ms();
-        let capabilities = capabilities.normalized();
-        let capabilities_json =
-            serde_json::to_string(&capabilities).unwrap_or_else(|_| "{}".into());
-        let engine = engine.trim().to_ascii_lowercase();
         let source = if source.trim().is_empty() { "manual" } else { source.trim() };
         conn.execute(
-            "INSERT INTO backends (name, url, token, weight, enabled, drain, timeout_ms, tags, engine, capabilities_json, source, created_at, updated_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?12)",
+            "INSERT INTO backends (name, url, token, weight, enabled, drain, timeout_ms, tags, source, created_at, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?10)",
             params![
                 name,
                 url,
@@ -1806,8 +1773,6 @@ impl GuardDatabase {
                 drain as i64,
                 timeout_ms.map(|v| v as i64),
                 tags,
-                engine,
-                capabilities_json,
                 source,
                 now
             ],
@@ -1823,8 +1788,6 @@ impl GuardDatabase {
             drain,
             timeout_ms,
             tags: tags.trim().to_string(),
-            engine,
-            capabilities,
             source: source.to_string(),
             created_at: now,
             updated_at: now,
@@ -1833,13 +1796,9 @@ impl GuardDatabase {
 
     pub fn update_backend(&self, record: &BackendRecord) -> rusqlite::Result<()> {
         let conn = self.conn.lock().expect("db mutex poisoned");
-        let capabilities = record.capabilities.clone().normalized();
-        let capabilities_json =
-            serde_json::to_string(&capabilities).unwrap_or_else(|_| "{}".into());
         conn.execute(
             "UPDATE backends SET name = ?1, url = ?2, token = ?3, weight = ?4, enabled = ?5,
-                drain = ?6, timeout_ms = ?7, tags = ?8, engine = ?9, capabilities_json = ?10,
-                source = ?11, updated_at = ?12 WHERE id = ?13",
+                drain = ?6, timeout_ms = ?7, tags = ?8, source = ?9, updated_at = ?10 WHERE id = ?11",
             params![
                 record.name,
                 record.url,
@@ -1849,8 +1808,6 @@ impl GuardDatabase {
                 record.drain as i64,
                 record.timeout_ms.map(|v| v as i64),
                 record.tags,
-                record.engine.trim().to_ascii_lowercase(),
-                capabilities_json,
                 record.source,
                 now_ms(),
                 record.id
@@ -2213,6 +2170,61 @@ impl GuardDatabase {
         rows.collect()
     }
 
+    /// 查找同一订阅与目标格式最近保存的一版快照（用于插入新快照前判断节点变化）。
+    pub fn latest_snapshot_for_target(
+        &self,
+        sub_key: &str,
+        target: &str,
+    ) -> rusqlite::Result<Option<SubscriptionSnapshotSummary>> {
+        let conn = self.conn.lock().expect("db mutex poisoned");
+        conn.query_row(
+            &format!(
+                "SELECT {SNAPSHOT_COLUMNS} FROM subscription_snapshots
+                 WHERE sub_key = ?1 AND target = ?2
+                 ORDER BY created_at DESC, id DESC LIMIT 1"
+            ),
+            params![sub_key, target],
+            map_snapshot_row,
+        )
+        .optional()
+    }
+
+    /// 查找同一订阅（优先相同目标格式）在指定快照之前最近保存的一版。
+    pub fn previous_snapshot_summary(
+        &self,
+        current: &SubscriptionSnapshotSummary,
+    ) -> rusqlite::Result<Option<SubscriptionSnapshotSummary>> {
+        let conn = self.conn.lock().expect("db mutex poisoned");
+        if !current.target.trim().is_empty() {
+            let same_target = conn
+                .query_row(
+                    &format!(
+                        "SELECT {SNAPSHOT_COLUMNS} FROM subscription_snapshots
+                         WHERE sub_key = ?1 AND target = ?2 AND id != ?3
+                           AND (created_at < ?4 OR (created_at = ?4 AND id < ?3))
+                         ORDER BY created_at DESC, id DESC LIMIT 1"
+                    ),
+                    params![current.sub_key, current.target, current.id, current.created_at],
+                    map_snapshot_row,
+                )
+                .optional()?;
+            if same_target.is_some() {
+                return Ok(same_target);
+            }
+        }
+        conn.query_row(
+            &format!(
+                "SELECT {SNAPSHOT_COLUMNS} FROM subscription_snapshots
+                 WHERE sub_key = ?1 AND id != ?2
+                   AND (created_at < ?3 OR (created_at = ?3 AND id < ?2))
+                 ORDER BY created_at DESC, id DESC LIMIT 1"
+            ),
+            params![current.sub_key, current.id, current.created_at],
+            map_snapshot_row,
+        )
+        .optional()
+    }
+
     pub fn get_snapshot_detail(
         &self,
         id: i64,
@@ -2366,14 +2378,14 @@ impl GuardDatabase {
             last_update_at: row.get(27)?,
             last_error: row.get(28)?,
             message: row.get(29)?,
-            capabilities_json: row.get(30)?,
-            token: row.get(31)?,
-            created_at: row.get(32)?,
-            updated_at: row.get(33)?,
+            token: row.get(30)?,
+            created_at: row.get(31)?,
+            updated_at: row.get(32)?,
+            docker_config_json: row.get(33)?,
         })
     }
 
-    const CONVERTER_COLS: &'static str = "id, name, engine, driver, status, container_id, container_name, image, image_id, current_digest, previous_image, previous_digest, previous_image_id, port, command, args_json, env_json, binary_url, binary_sha256, binary_path, previous_command, previous_binary_path, health_url, backend_id, auto_update, update_interval_sec, last_checked_at, last_update_at, last_error, message, capabilities_json, token, created_at, updated_at";
+    const CONVERTER_COLS: &'static str = "id, name, engine, driver, status, container_id, container_name, image, image_id, current_digest, previous_image, previous_digest, previous_image_id, port, command, args_json, env_json, binary_url, binary_sha256, binary_path, previous_command, previous_binary_path, health_url, backend_id, auto_update, update_interval_sec, last_checked_at, last_update_at, last_error, message, token, created_at, updated_at, docker_config_json";
 
     pub fn list_converters(&self) -> rusqlite::Result<Vec<crate::converters::ConverterRecord>> {
         let conn = self.conn.lock().expect("db mutex poisoned");
@@ -2406,9 +2418,9 @@ impl GuardDatabase {
             "INSERT INTO converter_instances (
                 name, engine, driver, status, container_id, container_name, image, image_id,
                 current_digest, previous_image, previous_digest, previous_image_id, port, command,
-                args_json, env_json, binary_url, binary_sha256, binary_path, previous_command,
+                args_json, env_json, docker_config_json, binary_url, binary_sha256, binary_path, previous_command,
                 previous_binary_path, health_url, backend_id, auto_update, update_interval_sec,
-                last_checked_at, last_update_at, last_error, message, capabilities_json, token,
+                last_checked_at, last_update_at, last_error, message, token,
                 created_at, updated_at
              ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16,
                 ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?30, ?31, ?32, ?33)",
@@ -2429,6 +2441,7 @@ impl GuardDatabase {
                 record.command,
                 record.args_json,
                 record.env_json,
+                record.docker_config_json,
                 record.binary_url,
                 record.binary_sha256,
                 record.binary_path,
@@ -2442,7 +2455,6 @@ impl GuardDatabase {
                 record.last_update_at,
                 record.last_error,
                 record.message,
-                record.capabilities_json,
                 record.token,
                 created,
                 updated,
@@ -2463,11 +2475,11 @@ impl GuardDatabase {
                 container_id = ?5, container_name = ?6, image = ?7, image_id = ?8,
                 current_digest = ?9, previous_image = ?10, previous_digest = ?11,
                 previous_image_id = ?12, port = ?13, command = ?14, args_json = ?15,
-                env_json = ?16, binary_url = ?17, binary_sha256 = ?18, binary_path = ?19,
-                previous_command = ?20, previous_binary_path = ?21, health_url = ?22,
-                backend_id = ?23, auto_update = ?24, update_interval_sec = ?25,
-                last_checked_at = ?26, last_update_at = ?27, last_error = ?28, message = ?29,
-                capabilities_json = ?30, token = ?31, updated_at = ?32
+                env_json = ?16, docker_config_json = ?17, binary_url = ?18, binary_sha256 = ?19, binary_path = ?20,
+                previous_command = ?21, previous_binary_path = ?22, health_url = ?23,
+                backend_id = ?24, auto_update = ?25, update_interval_sec = ?26,
+                last_checked_at = ?27, last_update_at = ?28, last_error = ?29, message = ?30,
+                token = ?31, updated_at = ?32
              WHERE id = ?33",
             params![
                 record.name,
@@ -2486,6 +2498,7 @@ impl GuardDatabase {
                 record.command,
                 record.args_json,
                 record.env_json,
+                record.docker_config_json,
                 record.binary_url,
                 record.binary_sha256,
                 record.binary_path,
@@ -2499,7 +2512,6 @@ impl GuardDatabase {
                 record.last_update_at,
                 record.last_error,
                 record.message,
-                record.capabilities_json,
                 record.token,
                 now_ms(),
                 record.id,
@@ -2550,8 +2562,6 @@ mod tests {
             failover: false,
             attempts: Vec::new(),
             cache_status: None,
-            route_rule: None,
-            route_reason: None,
         }
     }
 
@@ -2733,7 +2743,7 @@ mod tests {
         db.insert_log(sample_log(now)).unwrap();
         db.insert_audit("admin", "127.0.0.1", "settings.update", "guard settings", "test")
             .unwrap();
-        db.insert_backend("keep", "http://127.0.0.1:25500", "", 1, true, false, None, "")
+        db.insert_backend("keep", "http://127.0.0.1:25500", "", 1, true, false, None, "", "manual")
             .unwrap();
         let geo = IpGeoInfo {
             ip: "223.5.5.5".into(),
@@ -2808,11 +2818,16 @@ mod tests {
         let mut first = sample_log(now);
         first.client_ip = "10.0.0.1".into();
         first.sub_ids = vec!["sub-a".into()];
+        first.backend_id = Some(11);
+        first.backend_name = Some("后端甲".into());
         let first_id = db.insert_log(first).unwrap().id;
         let mut second = sample_log(now + 1);
         second.client_ip = "10.0.0.2".into();
         second.sub_ids = vec!["sub-ab".into()];
         second.query_raw = "100%_done".into();
+        second.backend_id = Some(22);
+        second.backend_name = Some("后端乙".into());
+        second.error_message = Some("upstream timeout marker 规则X".into());
         let second_id = db.insert_log(second).unwrap().id;
 
         let filter = |sub_id: Option<&str>, q: Option<&str>, ip: Option<&str>| LogQueryFilter {
@@ -2834,6 +2849,23 @@ mod tests {
         assert_eq!(no_wildcard.total, 0);
         let prefix = db.query_logs(&filter(None, None, Some("10.0.0."))).unwrap();
         assert_eq!(prefix.total, 2);
+
+        let by_backend = db
+            .query_logs(&LogQueryFilter {
+                backend_id: Some(11),
+                page_size: 50,
+                ..Default::default()
+            })
+            .unwrap();
+        assert_eq!(by_backend.total, 1);
+        assert_eq!(by_backend.items[0].id, first_id);
+
+        let by_backend_name = db.query_logs(&filter(None, Some("后端乙"), None)).unwrap();
+        assert_eq!(by_backend_name.total, 1);
+        assert_eq!(by_backend_name.items[0].id, second_id);
+        let by_error = db.query_logs(&filter(None, Some("timeout marker"), None)).unwrap();
+        assert_eq!(by_error.total, 1);
+        assert_eq!(by_error.items[0].id, second_id);
     }
 
     #[test]

@@ -1,15 +1,20 @@
 <script setup lang="ts">
-import type { AuthState, BackendListResponse, BlacklistInput, BlacklistType, DashboardStats } from "@shared/types";
+import type {
+  AuthState,
+  BackendListResponse,
+  BlacklistInput,
+  BlacklistType,
+  DashboardStats,
+  VersionCheckResponse,
+} from "@shared/types";
 import {
-  AlertCircle,
   Boxes,
-  CheckCircle2,
   FlaskConical,
   Gauge,
-  Info,
   LayoutDashboard,
   LogOut,
   Menu,
+  RefreshCw,
   ScrollText,
   Server,
   Settings,
@@ -17,10 +22,10 @@ import {
   Wrench,
   X,
 } from "lucide-vue-next";
-import { computed, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from "vue";
+import { ElButton, ElMessage } from "element-plus";
+import { computed, h, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from "vue";
 import { api } from "./api";
 import { formatVersionLabel } from "./project";
-import { initTableScrollMask } from "./tableScrollMask";
 import BackendsView from "./components/BackendsView.vue";
 import ConvertersView from "./components/ConvertersView.vue";
 import BlacklistView from "./components/BlacklistView.vue";
@@ -35,8 +40,18 @@ import SystemView from "./components/SystemView.vue";
 import BrandMark from "./components/ui/BrandMark.vue";
 import ConfirmDialog from "./components/ui/ConfirmDialog.vue";
 import ThemeToggle from "./components/ui/ThemeToggle.vue";
+import VersionDialog from "./components/VersionDialog.vue";
 
-type TabKey = "overview" | "logs" | "blacklist" | "subscriptions" | "backends" | "converters" | "convert" | "settings" | "system";
+type TabKey =
+  | "overview"
+  | "logs"
+  | "blacklist"
+  | "subscriptions"
+  | "backends"
+  | "converters"
+  | "convert"
+  | "settings"
+  | "system";
 
 interface NavItem {
   key: TabKey;
@@ -51,8 +66,8 @@ const NAV_ITEMS: NavItem[] = [
   { key: "logs", label: "请求日志", title: "请求日志", group: "监控", icon: ScrollText },
   { key: "blacklist", label: "黑名单", title: "黑名单", group: "监控", icon: ShieldBan },
   { key: "subscriptions", label: "订阅", title: "订阅统计", group: "监控", icon: Gauge },
-  { key: "backends", label: "后端", title: "后端节点", group: "节点", icon: Server },
-  { key: "converters", label: "转换器", title: "转换器与路由", group: "节点", icon: Boxes },
+  { key: "backends", label: "后端", title: "后端", group: "节点", icon: Server },
+  { key: "converters", label: "转换器", title: "转换器", group: "节点", icon: Boxes },
   { key: "convert", label: "转换测试", title: "转换测试", group: "节点", icon: FlaskConical },
   { key: "settings", label: "设置", title: "设置", group: "系统", icon: Settings },
   { key: "system", label: "系统", title: "系统", group: "系统", icon: Wrench },
@@ -68,21 +83,68 @@ const NAV_GROUPS = computed(() => {
   return groups;
 });
 
-const activeTab = ref<TabKey>("overview");
-const mainRef = ref<HTMLElement | null>(null);
-let disposeTableScrollMask: (() => void) | null = null;
+const TAB_KEYS: TabKey[] = [
+  "overview",
+  "logs",
+  "blacklist",
+  "subscriptions",
+  "backends",
+  "converters",
+  "convert",
+  "settings",
+  "system",
+];
 
-watch(activeTab, () => {
+function readTabFromHash(): TabKey {
+  const key = window.location.hash.replace(/^#\/?/, "");
+  return TAB_KEYS.includes(key as TabKey) ? (key as TabKey) : "overview";
+}
+
+const activeTab = ref<TabKey>(readTabFromHash());
+const mainRef = ref<HTMLElement | null>(null);
+
+watch(activeTab, (tab) => {
   mainRef.value?.scrollTo({ top: 0 });
+  const nextHash = `#${tab}`;
+  if (window.location.hash !== nextHash) {
+    window.history.replaceState(null, "", `${window.location.pathname}${window.location.search}${nextHash}`);
+  }
 });
 const checkingAuth = ref(true);
 const authenticated = ref(false);
 const authRequired = ref(false);
 const appVersion = ref("");
+const versionDialogOpen = ref(false);
+const versionCheckLoading = ref(false);
+const versionCheckInfo = ref<VersionCheckResponse | null>(null);
 
 const stats = ref<DashboardStats | null>(null);
+const overviewHours = ref(24);
 const pool = ref<BackendListResponse | null>(null);
 const loadingOverview = ref(false);
+let overviewRefreshing = false;
+let overviewRefreshPending: boolean | null = null;
+let overviewTimer: ReturnType<typeof setInterval> | null = null;
+const BACKGROUND_REFRESH_MS = 15000;
+
+function startBackgroundRefresh() {
+  stopBackgroundRefresh();
+  overviewTimer = setInterval(() => {
+    if (!authenticated.value || document.hidden) return;
+    void refreshOverview(true);
+  }, BACKGROUND_REFRESH_MS);
+}
+
+function stopBackgroundRefresh() {
+  if (overviewTimer) {
+    clearInterval(overviewTimer);
+    overviewTimer = null;
+  }
+}
+
+function handleVisibilityChange() {
+  if (!document.hidden && authenticated.value) void refreshOverview(true);
+}
 
 const logPreset = ref<{ ip?: string; domain?: string; subId?: string; target?: string } | null>(null);
 const blacklistRef = ref<InstanceType<typeof BlacklistView> | null>(null);
@@ -99,63 +161,56 @@ interface ToastAction {
   label: string;
   onClick: () => void;
 }
-interface ToastItem {
-  id: number;
-  message: string;
-  tone: "ok" | "err" | "info";
-  action?: ToastAction;
-}
 interface ActionToastPayload {
   message: string;
   actionLabel: string;
   duration?: number;
   onAction: () => void;
 }
-const toasts = ref<ToastItem[]>([]);
-let toastSeq = 0;
-let promptToastId: number | null = null;
-const toastTimers = new Map<number, ReturnType<typeof setTimeout>>();
-
-function dismissToast(id: number) {
-  const timer = toastTimers.get(id);
-  if (timer) clearTimeout(timer);
-  toastTimers.delete(id);
-  if (promptToastId === id) promptToastId = null;
-  toasts.value = toasts.value.filter((item) => item.id !== id);
-}
-
-function pushToast(item: ToastItem, duration: number): number {
-  toasts.value = [...toasts.value.slice(-3), item];
-  const timer = setTimeout(() => dismissToast(item.id), duration);
-  toastTimers.set(item.id, timer);
-  return item.id;
-}
+let promptToast: { close: () => void } | null = null;
 
 function notify(message: string, tone: "ok" | "err" = "ok") {
-  pushToast({ id: ++toastSeq, message, tone }, tone === "err" ? 5000 : 3200);
+  ElMessage({
+    message,
+    type: tone === "err" ? "error" : "success",
+    duration: tone === "err" ? 5000 : 3200,
+    showClose: true,
+    grouping: true,
+    customClass: "st-el-message",
+  });
 }
 
 function notifyAction(payload: ActionToastPayload) {
-  const id = pushToast(
-    {
-      id: ++toastSeq,
-      message: payload.message,
-      tone: "info",
-      action: { label: payload.actionLabel, onClick: payload.onAction },
-    },
-    payload.duration ?? 8000,
-  );
-  promptToastId = id;
+  let handler: { close: () => void } | null = null;
+  handler = ElMessage({
+    type: "info",
+    duration: payload.duration ?? 8000,
+    showClose: true,
+    customClass: "st-el-message",
+    message: h("div", { class: "st-toast-action-row" }, [
+      h("span", { class: "st-toast-action-text" }, payload.message),
+      h(
+        ElButton,
+        {
+          class: "st-link-btn",
+          link: true,
+          type: "primary",
+          size: "small",
+          onClick: () => {
+            handler?.close();
+            payload.onAction();
+          },
+        },
+        () => payload.actionLabel,
+      ),
+    ]),
+  });
+  promptToast = handler;
 }
 
 function dismissPromptToast() {
-  if (promptToastId !== null) dismissToast(promptToastId);
-}
-
-function runToastAction(item: ToastItem) {
-  const action = item.action;
-  dismissToast(item.id);
-  action?.onClick();
+  promptToast?.close();
+  promptToast = null;
 }
 
 // Unsaved-change guard: views with saveable drafts report their dirty state here.
@@ -172,6 +227,42 @@ const versionLabel = computed(() => formatVersionLabel(appVersion.value));
 function applyVersion(version: string | undefined) {
   const next = (version ?? "").trim();
   if (next) appVersion.value = next;
+}
+
+const hasVersionUpdate = computed(() => Boolean(versionCheckInfo.value?.updateAvailable));
+
+async function refreshVersionCheck() {
+  if (versionCheckLoading.value) return;
+  versionCheckLoading.value = true;
+  try {
+    versionCheckInfo.value = await api.checkVersion();
+  } catch (err) {
+    versionCheckInfo.value = {
+      ok: false,
+      current: appVersion.value,
+      latest: null,
+      updateAvailable: false,
+      checkedAt: Date.now(),
+      repoUrl: "https://github.com/geekMus/subgate",
+      image: "ghcr.io/geekmus/subgate",
+      imageUrl: "https://github.com/geekMus/subgate/pkgs/container/subgate",
+      source: "ghcr",
+      error: err instanceof Error ? err.message : "未知错误",
+    };
+  } finally {
+    versionCheckLoading.value = false;
+  }
+}
+
+function ensureVersionCheck() {
+  if (versionCheckInfo.value || versionCheckLoading.value) return;
+  void refreshVersionCheck();
+}
+
+function openVersionDialog() {
+  drawerOpen.value = false;
+  versionDialogOpen.value = true;
+  ensureVersionCheck();
 }
 
 const backendPill = computed(() => {
@@ -208,6 +299,10 @@ function refreshOnEnter(key: TabKey) {
   if (key === "overview" || key === "backends") void refreshOverview();
 }
 
+function handleNavSelect(key: string) {
+  selectTab(key as TabKey);
+}
+
 function selectTab(key: TabKey) {
   drawerOpen.value = false;
   if (key === activeTab.value) {
@@ -230,17 +325,35 @@ function handleDocumentKeydown(event: KeyboardEvent) {
   if (event.key === "Escape") drawerOpen.value = false;
 }
 
-async function refreshOverview() {
-  loadingOverview.value = true;
+async function refreshOverview(silent = false) {
+  if (overviewRefreshing) {
+    overviewRefreshPending =
+      overviewRefreshPending === false || !silent ? false : overviewRefreshPending ?? true;
+    return;
+  }
+  overviewRefreshing = true;
+  if (!silent) loadingOverview.value = true;
   try {
-    const [s, b] = await Promise.all([api.stats(24), api.backends()]);
+    const [s, b] = await Promise.all([api.stats(overviewHours.value), api.backends()]);
     stats.value = s;
     pool.value = b;
   } catch (err) {
-    notify(`加载概览失败：${err instanceof Error ? err.message : "未知错误"}`, "err");
+    if (!silent) {
+      notify(`加载概览失败：${err instanceof Error ? err.message : "未知错误"}`, "err");
+    }
   } finally {
-    loadingOverview.value = false;
+    overviewRefreshing = false;
+    if (!silent) loadingOverview.value = false;
+    const pending = overviewRefreshPending;
+    overviewRefreshPending = null;
+    if (pending !== null) void refreshOverview(pending);
   }
+}
+
+function changeOverviewHours(hours: number) {
+  if (overviewHours.value === hours) return;
+  overviewHours.value = hours;
+  void refreshOverview();
 }
 
 async function checkAuth() {
@@ -250,7 +363,11 @@ async function checkAuth() {
     authenticated.value = state.authenticated;
     authRequired.value = state.authRequired;
     applyVersion(state.version);
-    if (state.authenticated) await refreshOverview();
+    if (state.authenticated) {
+      ensureVersionCheck();
+      await refreshOverview();
+      startBackgroundRefresh();
+    }
   } catch {
     authenticated.value = false;
   } finally {
@@ -262,10 +379,13 @@ async function handleAuthenticated(state?: AuthState) {
   if (state) applyVersion(state.version);
   authenticated.value = true;
   authRequired.value = true;
+  ensureVersionCheck();
   await refreshOverview();
+  startBackgroundRefresh();
 }
 
 async function performLogout() {
+  stopBackgroundRefresh();
   await api.logout().catch(() => {});
   authenticated.value = false;
   drawerOpen.value = false;
@@ -286,6 +406,7 @@ function handleLogout() {
 
 function handleAuthExpired() {
   if (checkingAuth.value) return;
+  stopBackgroundRefresh();
   authenticated.value = false;
   authRequired.value = true;
   stats.value = null;
@@ -343,18 +464,16 @@ onMounted(() => {
   window.addEventListener("sg-auth-expired", handleAuthExpired);
   window.addEventListener("beforeunload", handleBeforeUnload);
   document.addEventListener("keydown", handleDocumentKeydown);
-  disposeTableScrollMask = initTableScrollMask();
+  document.addEventListener("visibilitychange", handleVisibilityChange);
   checkAuth();
 });
 
 onBeforeUnmount(() => {
+  stopBackgroundRefresh();
   window.removeEventListener("sg-auth-expired", handleAuthExpired);
   window.removeEventListener("beforeunload", handleBeforeUnload);
   document.removeEventListener("keydown", handleDocumentKeydown);
-  disposeTableScrollMask?.();
-  disposeTableScrollMask = null;
-  for (const timer of toastTimers.values()) clearTimeout(timer);
-  toastTimers.clear();
+  document.removeEventListener("visibilitychange", handleVisibilityChange);
 });
 </script>
 
@@ -362,7 +481,7 @@ onBeforeUnmount(() => {
   <div v-if="checkingAuth" class="st-root st-boot">
     <div class="st-boot-inner">
       <BrandMark size="lg" />
-      <div class="st-boot-text"><span class="st-spinner" />正在加载后台...</div>
+      <div class="st-boot-text"><el-icon class="is-loading"><RefreshCw class="h-3.5 w-3.5" /></el-icon>正在加载后台...</div>
     </div>
   </div>
 
@@ -374,67 +493,75 @@ onBeforeUnmount(() => {
         <BrandMark size="sm" />
         <div class="st-sidebar-brand">
           <span class="st-sidebar-name">Subgate</span>
-          <span v-if="versionLabel" class="st-version-pill" :title="`当前版本 ${versionLabel}`">{{ versionLabel }}</span>
+          <button
+            v-if="versionLabel"
+            type="button"
+            class="st-version-pill"
+            :class="{ 'st-version-pill--update': hasVersionUpdate }"
+            :title="
+              hasVersionUpdate
+                ? `发现新版本 ${formatVersionLabel(versionCheckInfo?.latest)} · 查看版本信息`
+                : `当前版本 ${versionLabel} · 查看版本信息`
+            "
+            :aria-label="hasVersionUpdate ? `当前版本 ${versionLabel}，发现新版本，查看版本信息` : `当前版本 ${versionLabel}，查看版本信息`"
+            @click="openVersionDialog"
+          >
+            <span class="st-version-pill-text">{{ versionLabel }}</span>
+            <span v-if="hasVersionUpdate" class="st-version-pill-dot" aria-hidden="true" />
+          </button>
         </div>
       </div>
 
-      <nav class="st-sidebar-nav" aria-label="主导航">
-        <template v-for="group in NAV_GROUPS" :key="group.label">
-          <div class="st-nav-caption">{{ group.label }}</div>
-          <button
-            v-for="item in group.items"
-            :key="item.key"
-            type="button"
-            class="st-nav-item"
-            :class="{ 'st-nav-item--active': activeTab === item.key }"
-            @click="selectTab(item.key)"
-          >
+      <el-menu
+        class="st-sidebar-nav"
+        :default-active="activeTab"
+        aria-label="主导航"
+        @select="handleNavSelect"
+      >
+        <el-menu-item-group v-for="group in NAV_GROUPS" :key="group.label" :title="group.label">
+          <el-menu-item v-for="item in group.items" :key="item.key" :index="item.key">
             <component :is="item.icon" class="st-nav-ico" />
             <span class="st-nav-label">{{ item.label }}</span>
-          </button>
-        </template>
-      </nav>
+          </el-menu-item>
+        </el-menu-item-group>
+      </el-menu>
     </aside>
 
     <div class="st-workspace">
       <header class="st-topbar">
-        <button
-          type="button"
-          class="st-icon-btn st-burger"
+        <el-button
+          class="st-el-icon-btn st-burger"
           :aria-label="drawerOpen ? '关闭导航' : '打开导航'"
           @click="drawerOpen = !drawerOpen"
         >
           <Menu v-if="!drawerOpen" class="h-4 w-4" />
           <X v-else class="h-4 w-4" />
-        </button>
+        </el-button>
         <span class="st-topbar-group">{{ currentNav.group }}</span>
         <h1 class="st-topbar-title">{{ currentNav.title }}</h1>
         <div class="st-topbar-actions">
-          <button
-            type="button"
+          <el-button
             class="st-topbar-status"
             :title="backendPill.label + ' · 查看运行概览'"
             @click="selectTab('overview')"
           >
             <span class="st-dot" :class="backendPill.dotClass" />
             <span class="st-topbar-status-text">{{ backendPill.label }}</span>
-          </button>
+          </el-button>
           <ThemeToggle />
-          <button
+          <el-button
             v-if="authRequired"
-            type="button"
-            class="st-icon-btn st-topbar-logout"
+            class="st-el-icon-btn st-topbar-logout"
             title="退出登录"
             aria-label="退出登录"
             @click="handleLogout"
           >
             <LogOut class="h-4 w-4" />
-          </button>
+          </el-button>
         </div>
       </header>
 
       <main ref="mainRef" class="st-main">
-        <Transition name="st-view" mode="out-in">
           <OverviewView
             v-if="activeTab === 'overview'"
             key="overview"
@@ -445,13 +572,17 @@ onBeforeUnmount(() => {
             @jump-to-logs="jumpToLogs"
             @quick-ban="openQuickBan"
             @notify="notify"
+            :hours="overviewHours"
+            @change-hours="changeOverviewHours"
             @manage-backends="selectTab('backends')"
+            @manage-converters="selectTab('converters')"
           />
 
           <LogsView
             v-else-if="activeTab === 'logs'"
             key="logs"
             :preset-filter="logPreset"
+            :backends="pool?.items ?? []"
             @consume-preset="logPreset = null"
             @quick-ban="openQuickBan"
             @notify="notify"
@@ -514,7 +645,6 @@ onBeforeUnmount(() => {
             @notify="notify"
             @config-imported="handleConfigImported"
           />
-        </Transition>
       </main>
     </div>
 
@@ -525,31 +655,51 @@ onBeforeUnmount(() => {
             <BrandMark size="sm" />
             <div class="st-sidebar-brand">
               <span class="st-sidebar-name">Subgate</span>
-              <span v-if="versionLabel" class="st-version-pill">{{ versionLabel }}</span>
-            </div>
-            <button type="button" class="st-icon-btn" aria-label="关闭导航" @click="drawerOpen = false">
-              <X class="h-4 w-4" />
-            </button>
-          </div>
-          <nav class="st-sidebar-nav" aria-label="主导航">
-            <template v-for="group in NAV_GROUPS" :key="group.label">
-              <div class="st-nav-caption">{{ group.label }}</div>
               <button
-                v-for="item in group.items"
-                :key="item.key"
+                v-if="versionLabel"
                 type="button"
-                class="st-nav-item"
-                :class="{ 'st-nav-item--active': activeTab === item.key }"
-                @click="selectTab(item.key)"
+                class="st-version-pill"
+                :class="{ 'st-version-pill--update': hasVersionUpdate }"
+                :title="
+                  hasVersionUpdate
+                    ? `发现新版本 ${formatVersionLabel(versionCheckInfo?.latest)} · 查看版本信息`
+                    : `当前版本 ${versionLabel} · 查看版本信息`
+                "
+                :aria-label="hasVersionUpdate ? `当前版本 ${versionLabel}，发现新版本，查看版本信息` : `当前版本 ${versionLabel}，查看版本信息`"
+                @click="openVersionDialog"
               >
+                <span class="st-version-pill-text">{{ versionLabel }}</span>
+                <span v-if="hasVersionUpdate" class="st-version-pill-dot" aria-hidden="true" />
+              </button>
+            </div>
+            <el-button class="st-el-icon-btn" aria-label="关闭导航" @click="drawerOpen = false">
+              <X class="h-4 w-4" />
+            </el-button>
+          </div>
+          <el-menu
+            class="st-sidebar-nav"
+            :default-active="activeTab"
+            aria-label="主导航"
+            @select="handleNavSelect"
+          >
+            <el-menu-item-group v-for="group in NAV_GROUPS" :key="group.label" :title="group.label">
+              <el-menu-item v-for="item in group.items" :key="item.key" :index="item.key">
                 <component :is="item.icon" class="st-nav-ico" />
                 <span class="st-nav-label">{{ item.label }}</span>
-              </button>
-            </template>
-          </nav>
+              </el-menu-item>
+            </el-menu-item-group>
+          </el-menu>
         </aside>
       </div>
     </Transition>
+
+    <VersionDialog
+      :open="versionDialogOpen"
+      :info="versionCheckInfo"
+      :loading="versionCheckLoading"
+      @update:open="versionDialogOpen = $event"
+      @refresh="refreshVersionCheck"
+    />
 
     <QuickBanModal
       :open="banModal.open"
@@ -571,26 +721,5 @@ onBeforeUnmount(() => {
       @confirm="confirmLeave"
     />
 
-    <div class="st-toasts" aria-live="polite" aria-atomic="false">
-      <TransitionGroup name="st-toast">
-        <div v-for="item in toasts" :key="item.id" class="st-toast" :class="`st-toast--${item.tone}`" role="status">
-          <Info v-if="item.tone === 'info'" class="st-toast-icon text-brand-text" />
-          <CheckCircle2 v-else-if="item.tone !== 'err'" class="st-toast-icon text-ok" />
-          <AlertCircle v-else class="st-toast-icon text-danger" />
-          <span class="st-toast-message">{{ item.message }}</span>
-          <button
-            v-if="item.action"
-            type="button"
-            class="st-toast-action"
-            @click="runToastAction(item)"
-          >
-            {{ item.action.label }}
-          </button>
-          <button type="button" class="st-toast-close" aria-label="关闭提示" @click="dismissToast(item.id)">
-            <X class="h-3.5 w-3.5" />
-          </button>
-        </div>
-      </TransitionGroup>
-    </div>
   </div>
 </template>

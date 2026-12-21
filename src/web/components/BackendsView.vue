@@ -1,12 +1,12 @@
 <script setup lang="ts">
 import type {
   BackendAction,
-  BackendCapabilities,
   BackendHourBucket,
   BackendListResponse,
   BackendUpsert,
   BackendView,
   CacheStats,
+  ConverterInstanceView,
   RoutingSettings,
 } from "@shared/types";
 import {
@@ -31,6 +31,7 @@ import DraftSaveBar from "./ui/DraftSaveBar.vue";
 import EmptyState from "./ui/EmptyState.vue";
 import UiButton from "./ui/UiButton.vue";
 import UiDialog from "./ui/UiDialog.vue";
+import UiSegmented from "./ui/UiSegmented.vue";
 import UiSelect from "./ui/UiSelect.vue";
 import UiSwitch from "./ui/UiSwitch.vue";
 
@@ -48,8 +49,8 @@ const emit = defineEmits<{
 
 const STRATEGY_OPTIONS = [
   { value: "weighted_rr", label: "按权重轮流分配（推荐）" },
-  { value: "least_latency", label: "优先最快的节点" },
-  { value: "sticky", label: "固定使用同一节点" },
+  { value: "least_latency", label: "优先最快的后端" },
+  { value: "sticky", label: "固定使用同一后端" },
 ];
 const STICKY_KEY_OPTIONS = [
   { value: "sub_id", label: "订阅 ID" },
@@ -79,8 +80,6 @@ const DEFAULT_ROUTING: RoutingSettings = {
   cacheMaxEntries: 512,
   cacheMaxBodyBytes: 2 * 1024 * 1024,
   cacheStaleIfError: true,
-  capabilityFilterEnabled: true,
-  rules: [],
 };
 
 const {
@@ -121,8 +120,8 @@ const strategyLabel = computed(
 const strategyShortLabel = computed(() => {
   const labels: Record<string, string> = {
     weighted_rr: "按权重轮流",
-    least_latency: "优先最快节点",
-    sticky: "固定节点",
+    least_latency: "优先最快后端",
+    sticky: "固定后端",
   };
   return labels[routingForm.strategy] ?? "按权重轮流";
 });
@@ -169,6 +168,26 @@ function formatLatency(b: BackendView): string {
   return formatLatencyMs(b.ewmaLatencyMs ?? b.probeLatencyMs);
 }
 
+function displayTags(b: BackendView): string {
+  const skip = new Set(["managed", "subconverter", "subgate"]);
+  return b.tags
+    .split(/[,\s，]+/)
+    .map((tag) => tag.trim())
+    .filter((tag) => tag && !skip.has(tag.toLowerCase()))
+    .join(", ");
+}
+
+function friendlyBackendError(raw: string): string {
+  const text = raw.trim();
+  if (!text) return "";
+  if (/error sending request/i.test(text)) return "连接失败（后端无响应）";
+  if (/connection refused/i.test(text)) return "连接被拒绝（端口未监听）";
+  if (/timed?\s*out|timeout/i.test(text)) return "连接超时";
+  if (/dns error|failed to lookup/i.test(text)) return "域名解析失败";
+  if (/certificate|unknown issuer/i.test(text)) return "TLS 证书校验失败";
+  return text;
+}
+
 function inRange(value: unknown, min: number, max: number): boolean {
   return typeof value === "number" && Number.isInteger(value) && value >= min && value <= max;
 }
@@ -183,7 +202,7 @@ function routingProblem(): string | null {
   if (!inRange(f.failureThreshold, 1, 100)) return "连续失败阈值需为 1–100 的整数";
   if (!inRange(f.cooldownSec, 1, 3600)) return "暂停恢复等待需为 1–3600 秒";
   if (!inRange(f.canaryPercent, 0, 100)) return "试用比例需为 0–100 的整数";
-  if (f.canaryPercent > 0 && f.canaryBackendId == null) return "试用比例大于 0 时请选择试用节点";
+  if (f.canaryPercent > 0 && f.canaryBackendId == null) return "试用比例大于 0 时请选择试用后端";
   if (!inRange(f.cacheTtlSec, 1, 86400)) return "缓存有效期需为 1–86400 秒";
   if (!inRange(f.cacheMaxEntries, 1, 10000)) return "最多缓存条数需为 1–10000 的整数";
   if (!inRange(f.cacheMaxBodyBytes, 1024, 67108864)) return "单条结果最大体积需为 1024–67108864 字节";
@@ -241,10 +260,10 @@ async function toggleField(backend: BackendView, field: "enabled" | "drain") {
   togglingFields.add(key);
   try {
     await api.updateBackend(backend.id, { [field]: !backend[field] });
-    emit("notify", `已更新节点「${backend.name}」`, "ok");
+    emit("notify", `已更新后端「${backend.name}」`, "ok");
     emit("refresh");
   } catch (err) {
-    emit("notify", `更新节点失败：${err instanceof Error ? err.message : "未知错误"}`, "err");
+    emit("notify", `更新后端失败：${err instanceof Error ? err.message : "未知错误"}`, "err");
   } finally {
     togglingFields.delete(key);
   }
@@ -271,28 +290,6 @@ async function probe(backend: BackendView) {
   }
 }
 
-async function probeCapabilities(backend: BackendView) {
-  probingId.value = backend.id;
-  try {
-    const res = await api.probeBackendCapabilities(backend.id);
-    if (res.ok) {
-      const caps = res.capabilities;
-      emit(
-        "notify",
-        `${backend.name} 能力探测成功：${caps?.targets.length ?? 0} 种格式 / ${caps?.features.length ?? 0} 项特性`,
-        "ok",
-      );
-    } else {
-      emit("notify", `${backend.name} 能力探测失败：${res.error ?? "未知错误"}`, "err");
-    }
-    emit("refresh");
-  } catch (err) {
-    emit("notify", `能力探测失败：${err instanceof Error ? err.message : "未知错误"}`, "err");
-  } finally {
-    probingId.value = null;
-  }
-}
-
 async function runAction(backend: BackendView, action: BackendAction, label: string) {
   actionKey.value = `${backend.id}:${action}`;
   try {
@@ -311,6 +308,37 @@ async function runAction(backend: BackendView, action: BackendAction, label: str
   }
 }
 
+async function probeAll() {
+  if (actionKey.value || backends.value.length === 0) return;
+  actionKey.value = "all:probe";
+  try {
+    const results = await Promise.all(
+      backends.value.map(async (backend) => {
+        try {
+          const res = await api.probeBackend(backend.id);
+          return { backend, ok: res.ok === true, error: res.error };
+        } catch (err) {
+          return { backend, ok: false, error: err instanceof Error ? err.message : "未知错误" };
+        }
+      }),
+    );
+    const failed = results.filter((item) => !item.ok);
+    if (failed.length === 0) {
+      emit("notify", `全部 ${results.length} 个后端连接正常`, "ok");
+    } else {
+      const names = failed.slice(0, 2).map((item) => item.backend.name).join("、");
+      emit(
+        "notify",
+        `测试完成：${results.length - failed.length} 正常，${failed.length} 异常（${names}${failed.length > 2 ? " 等" : ""}）`,
+        "err",
+      );
+    }
+    emit("refresh");
+  } finally {
+    actionKey.value = null;
+  }
+}
+
 async function runAllAction(action: BackendAction, label: string) {
   actionKey.value = `all:${action}`;
   try {
@@ -318,7 +346,7 @@ async function runAllAction(action: BackendAction, label: string) {
     const okCount = res.results.filter((r) => r.ok).length;
     const failed = res.results.length - okCount;
     if (res.ok) {
-      emit("notify", `全部节点${label}成功（${okCount}/${res.results.length}）`, "ok");
+      emit("notify", `全部后端${label}成功（${okCount}/${res.results.length}）`, "ok");
     } else {
       emit("notify", `${label}完成：${okCount} 成功，${failed} 失败`, "err");
     }
@@ -331,10 +359,27 @@ async function runAllAction(action: BackendAction, label: string) {
   }
 }
 
+const converterInstances = ref<ConverterInstanceView[]>([]);
+const loadingConverters = ref(false);
+const convertersError = ref("");
+
+const ADD_MODE_OPTIONS = [
+  { value: "converter", label: "关联已部署转换器" },
+  { value: "manual", label: "手动填写外部后端" },
+];
+
 const modal = reactive({
   open: false,
   mode: "create" as "create" | "edit",
   id: null as number | null,
+  addMode: "converter" as "converter" | "manual",
+  converterId: null as number | null,
+  bindWeight: 100,
+  bindEnabled: true,
+  bindDrain: false,
+  bindTimeoutMs: 0,
+  bindTags: "",
+  binding: false,
   name: "",
   url: "",
   token: "",
@@ -345,21 +390,85 @@ const modal = reactive({
   drain: false,
   timeoutMs: 0,
   tags: "",
-  engine: "subconverter",
-  capTargets: "",
-  capFeatures: "",
-  capSource: "manual",
-  capVerified: false,
   isManaged: false,
   submitting: false,
   error: "",
 });
+
+const converterOptions = computed(() =>
+  converterInstances.value.map((inst) => {
+    const linked = inst.backendId != null && backends.value.some((b) => b.id === inst.backendId);
+    const status =
+      inst.status === "running" ? "运行中" : inst.status === "stopped" ? "已停止" : inst.status;
+    return {
+      value: String(inst.id),
+      label: `${inst.name} · ${status}${linked ? " · 已关联后端" : ""}`,
+    };
+  }),
+);
+
+const selectedConverter = computed(
+  () => converterInstances.value.find((inst) => inst.id === modal.converterId) ?? null,
+);
+const selectedConverterLinkedBackend = computed(() => {
+  const inst = selectedConverter.value;
+  if (!inst?.backendId) return null;
+  return backends.value.find((b) => b.id === inst.backendId) ?? null;
+});
+
+async function loadConverters() {
+  loadingConverters.value = true;
+  convertersError.value = "";
+  try {
+    const res = await api.converters();
+    const available = res.items.filter((inst) => inst.driver === "docker");
+    converterInstances.value = available;
+    const stillExists =
+      modal.converterId != null && available.some((inst) => inst.id === modal.converterId);
+    if (!stillExists) {
+      const firstUnlinked = available.find(
+        (inst) => inst.backendId == null || !backends.value.some((b) => b.id === inst.backendId),
+      );
+      modal.converterId = (firstUnlinked ?? res.items[0])?.id ?? null;
+    }
+  } catch (err) {
+    convertersError.value = err instanceof Error ? err.message : "读取转换器实例失败";
+    converterInstances.value = [];
+    modal.converterId = null;
+  } finally {
+    loadingConverters.value = false;
+  }
+}
+
+function selectConverter(value: string) {
+  const id = Number(value);
+  modal.converterId = Number.isInteger(id) && id > 0 ? id : null;
+  modal.error = "";
+}
+
+function goManageConverters() {
+  modal.open = false;
+  emit("manageConverters");
+}
+
+function editLinkedConverterBackend() {
+  const backend = selectedConverterLinkedBackend.value;
+  if (backend) openEdit(backend);
+}
 
 function openCreate() {
   Object.assign(modal, {
     open: true,
     mode: "create",
     id: null,
+    addMode: "converter",
+    converterId: null,
+    bindWeight: 100,
+    bindEnabled: true,
+    bindDrain: false,
+    bindTimeoutMs: 0,
+    bindTags: "",
+    binding: false,
     name: "",
     url: "http://127.0.0.1:25500",
     token: "",
@@ -370,15 +479,11 @@ function openCreate() {
     drain: false,
     timeoutMs: 0,
     tags: "",
-    engine: "subconverter",
-    capTargets: "",
-    capFeatures: "",
-    capSource: "manual",
-    capVerified: false,
     isManaged: false,
     submitting: false,
     error: "",
   });
+  void loadConverters();
 }
 
 function openEdit(backend: BackendView) {
@@ -396,11 +501,6 @@ function openEdit(backend: BackendView) {
     drain: backend.drain,
     timeoutMs: backend.timeoutMs ?? 0,
     tags: backend.tags,
-    engine: backend.engine || "subconverter",
-    capTargets: (backend.capabilities?.targets ?? []).join(", "),
-    capFeatures: (backend.capabilities?.features ?? []).join(", "),
-    capSource: backend.capabilities?.source || "manual",
-    capVerified: backend.capabilities?.verified === true,
     isManaged: backend.source === "managed",
     submitting: false,
     error: "",
@@ -409,10 +509,10 @@ function openEdit(backend: BackendView) {
 
 async function submitModal() {
   if (!modal.name.trim()) {
-    modal.error = "请输入节点名称";
+    modal.error = "请输入后端名称";
     return;
   }
-  if (!modal.url.trim()) {
+  if (!modal.isManaged && !modal.url.trim()) {
     modal.error = "请输入后端地址";
     return;
   }
@@ -423,7 +523,6 @@ async function submitModal() {
     const timeoutMs = Math.min(120000, Math.max(0, Math.round(Number(modal.timeoutMs) || 0)));
     const payload: BackendUpsert = {
       name: modal.name.trim(),
-      url: modal.url.trim(),
       weight,
       enabled: modal.enabled,
       drain: modal.drain,
@@ -431,29 +530,21 @@ async function submitModal() {
       tags: modal.tags.trim(),
     };
     if (!modal.isManaged) {
-      payload.engine = modal.engine;
-      payload.capabilities = {
-        targets: modal.capTargets
-          .split(/[,\s，]+/)
-          .map((item) => item.trim())
-          .filter(Boolean),
-        features: modal.capFeatures
-          .split(/[,\s，]+/)
-          .map((item) => item.trim())
-          .filter(Boolean),
-        verified: modal.capVerified,
-        source: modal.capSource || "manual",
-      };
+      payload.url = modal.url.trim();
+      if (modal.mode === "create") {
+        if (modal.token.trim()) payload.token = modal.token.trim();
+      } else if (modal.clearToken) {
+        payload.token = "";
+      } else if (modal.token.trim()) {
+        payload.token = modal.token.trim();
+      }
     }
     if (modal.mode === "create") {
-      if (modal.token.trim()) payload.token = modal.token.trim();
       await api.createBackend(payload);
-      emit("notify", `已添加节点：${payload.name}`, "ok");
+      emit("notify", `已添加后端：${payload.name}`, "ok");
     } else if (modal.id !== null) {
-      if (modal.clearToken) payload.token = "";
-      else if (modal.token.trim()) payload.token = modal.token.trim();
       await api.updateBackend(modal.id, payload);
-      emit("notify", `已更新节点：${payload.name}`, "ok");
+      emit("notify", `已更新后端：${payload.name}`, "ok");
     }
     modal.open = false;
     emit("refresh");
@@ -461,6 +552,48 @@ async function submitModal() {
     modal.error = err instanceof Error ? err.message : "保存失败";
   } finally {
     modal.submitting = false;
+  }
+}
+
+async function submitConverterBind() {
+  if (modal.binding) return;
+  const inst = selectedConverter.value;
+  if (!inst) {
+    modal.error = "请选择已部署的转换器实例";
+    return;
+  }
+  if (selectedConverterLinkedBackend.value) {
+    modal.error = "该转换器已关联托管后端，请直接编辑该后端";
+    return;
+  }
+  modal.binding = true;
+  modal.error = "";
+  try {
+    const weight = Math.min(100, Math.max(1, Math.round(Number(modal.bindWeight) || 100)));
+    const timeoutMs = Math.min(120000, Math.max(0, Math.round(Number(modal.bindTimeoutMs) || 0)));
+    const res = await api.bindConverterBackend(inst.id, {
+      weight,
+      enabled: modal.bindEnabled,
+      drain: modal.bindDrain,
+      timeoutMs,
+      tags: modal.bindTags.trim(),
+    });
+    modal.open = false;
+    emit("notify", res.message || `已关联转换器：${inst.name}`, "ok");
+    await loadConverters();
+    emit("refresh");
+  } catch (err) {
+    modal.error = err instanceof Error ? err.message : "关联转换器失败";
+  } finally {
+    modal.binding = false;
+  }
+}
+
+function submitBackendForm() {
+  if (modal.mode === "create" && modal.addMode === "converter") {
+    void submitConverterBind();
+  } else {
+    void submitModal();
   }
 }
 
@@ -474,7 +607,7 @@ async function confirmDelete() {
   try {
     await api.deleteBackend(target.id);
     pendingDelete.value = null;
-    emit("notify", `已删除节点：${target.name}`, "ok");
+    emit("notify", `已删除后端：${target.name}`, "ok");
     emit("refresh");
   } catch (err) {
     emit("notify", `删除失败：${err instanceof Error ? err.message : "未知错误"}`, "err");
@@ -505,22 +638,22 @@ onMounted(() => {
       <section class="st-card st-stats-card" aria-label="后端池概览指标">
       <div class="st-stats-grid">
         <div class="st-stat-cell">
-          <p class="st-stat-label">在线节点</p>
+          <p class="st-stat-label">在线后端</p>
           <p class="st-stat-value">
             {{ summary?.healthy ?? 0 }}
             <span class="st-stat-value__unit">/ {{ summary?.enabled ?? 0 }}</span>
           </p>
-          <p class="st-stat-meta">共 {{ summary?.total ?? 0 }} 个节点</p>
+          <p class="st-stat-meta">共 {{ summary?.total ?? 0 }} 个后端</p>
         </div>
         <div class="st-stat-cell">
           <p class="st-stat-label">分配方式</p>
           <p class="st-stat-value st-stat-value--compact">{{ strategyShortLabel }}</p>
           <p class="st-stat-meta">
-            最多尝试 {{ routingForm.maxAttempts }} 次 · 总超时 {{ timeoutSummary }}
+            最多 {{ routingForm.maxAttempts }} 次 · 总超时 {{ timeoutSummary }}
           </p>
         </div>
         <div class="st-stat-cell">
-          <p class="st-stat-label">暂停节点</p>
+          <p class="st-stat-label">暂停后端</p>
           <p class="st-stat-value">
             {{ summary?.openCircuit ?? 0 }}
             <span class="st-stat-value__unit">/ {{ summary?.draining ?? 0 }}</span>
@@ -541,17 +674,39 @@ onMounted(() => {
           <RefreshCw class="h-3.5 w-3.5" :class="{ 'animate-spin': loading }" />
           刷新
         </UiButton>
-        <UiButton :disabled="actionKey !== null" @click="runAllAction('readconf', '重新加载配置')" variant="quiet" size="sm">
-          <RefreshCw class="h-3.5 w-3.5" :class="{ 'animate-spin': actionKey === 'all:readconf' }" />
-          全部重新加载
+        <UiButton
+          :disabled="actionKey !== null || backends.length === 0"
+          @click="probeAll"
+          variant="quiet"
+          size="sm"
+          title="逐个测试全部后端的连接状态"
+        >
+          <Play class="h-3.5 w-3.5" :class="{ 'animate-pulse': actionKey === 'all:probe' }" />
+          {{ actionKey === "all:probe" ? "测试中" : "全部测试" }}
         </UiButton>
-        <UiButton :disabled="actionKey !== null" @click="runAllAction('flushcache', '清除缓存')" variant="quiet" size="sm">
+        <UiButton
+          :disabled="actionKey !== null"
+          @click="runAllAction('readconf', '重新加载配置')"
+          variant="quiet"
+          size="sm"
+          title="全部后端重新加载配置"
+        >
+          <RefreshCw class="h-3.5 w-3.5" :class="{ 'animate-spin': actionKey === 'all:readconf' }" />
+          全部重载
+        </UiButton>
+        <UiButton
+          :disabled="actionKey !== null"
+          @click="runAllAction('flushcache', '清除缓存')"
+          variant="quiet"
+          size="sm"
+          title="全部后端清除转换缓存"
+        >
           <Eraser class="h-3.5 w-3.5" />
-          全部清除缓存
+          清除缓存
         </UiButton>
         <UiButton @click="openCreate" variant="primary" size="sm">
           <Plus class="h-3.5 w-3.5" />
-          添加节点
+          添加后端
         </UiButton>
       </div>
     </div>
@@ -562,7 +717,7 @@ onMounted(() => {
         <div class="st-card-head-main">
           <span class="st-head-icon st-head-icon--blue"><SlidersHorizontal class="h-3.5 w-3.5" /></span>
           <h3 class="st-section-title">分配与缓存设置</h3>
-          <span v-if="routingDirty" class="st-pill st-pill--warn">未保存</span>
+          <el-tag v-if="routingDirty" class="st-pill st-pill--warn">未保存</el-tag>
         </div>
         <div class="flex flex-wrap items-center gap-2">
           <UiButton @click="purgeCache" variant="quiet" size="sm" title="仅清除网关内存中的转换结果缓存">
@@ -578,7 +733,7 @@ onMounted(() => {
       </div>
 
       <div
-        v-if="cacheStats"
+        v-if="cacheStats && (routingForm.cacheEnabled || cacheStats.entries > 0)"
         class="mt-4 flex flex-wrap items-center gap-x-4 gap-y-1.5 rounded-field border border-line bg-soft px-3 py-2 text-[11px] text-ink-3"
       >
         <span>已缓存 <strong class="mono text-ink">{{ cacheStats.entries }}</strong> / {{ cacheStats.maxEntries }} 条</span>
@@ -594,20 +749,6 @@ onMounted(() => {
         class="mt-5 space-y-5 border-t border-line pt-5"
         @submit.prevent="saveRouting"
       >
-        <div class="flex flex-wrap items-center justify-between gap-3 rounded-field border border-line bg-soft px-3 py-2.5">
-          <div class="flex items-center gap-2.5">
-            <UiSwitch v-model="routingForm.capabilityFilterEnabled" label="启用能力与规则过滤" />
-            <div>
-              <div class="text-[0.82rem] font-medium text-ink">启用能力过滤与自定义路由规则</div>
-              <p class="st-hint !mt-0">
-                当前已配置 {{ (routingForm.rules ?? []).length }} 条路由规则；规则的添加、排序与模拟器在「转换器」页面
-              </p>
-            </div>
-          </div>
-          <UiButton variant="quiet" size="sm" @click="emit('manageConverters')">
-            编辑规则与模拟
-          </UiButton>
-        </div>
         <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
           <div>
             <label class="st-label">分配方式</label>
@@ -615,86 +756,79 @@ onMounted(() => {
             <p class="st-hint">权重越高，分到的请求越多</p>
           </div>
           <div>
-            <label class="st-label">固定依据（固定节点时生效）</label>
+            <label class="st-label">固定依据（固定后端时生效）</label>
             <UiSelect v-model="routingForm.stickyKey" :options="STICKY_KEY_OPTIONS" aria-label="固定依据" />
-            <p class="st-hint">同一来源固定使用同一节点</p>
+            <p class="st-hint">同一来源固定使用同一后端</p>
           </div>
           <div>
             <label class="st-label">最多尝试次数</label>
-            <input
-              v-model.number="routingForm.maxAttempts"
-              type="number"
-              min="1"
-              max="5"
-              class="field mono"
+            <el-input-number
+              v-model="routingForm.maxAttempts"
+              :min="1"
+              :max="5"
+              class="st-el-number mono"
             />
             <p class="st-hint">含首次请求，默认 2 次</p>
           </div>
           <div>
             <label class="st-label">单次请求超时（毫秒）</label>
-            <input
-              v-model.number="routingForm.attemptTimeoutMs"
-              type="number"
-              min="500"
-              max="120000"
-              class="field mono"
+            <el-input-number
+              v-model="routingForm.attemptTimeoutMs"
+              :min="500"
+              :max="120000"
+              class="st-el-number mono"
             />
           </div>
           <div>
             <label class="st-label">总等待上限（毫秒）</label>
-            <input
-              v-model.number="routingForm.totalTimeoutMs"
-              type="number"
-              min="500"
-              max="600000"
-              class="field mono"
+            <el-input-number
+              v-model="routingForm.totalTimeoutMs"
+              :min="500"
+              :max="600000"
+              class="st-el-number mono"
             />
             <p class="st-hint">所有尝试共用该时间</p>
           </div>
           <div>
             <label class="st-label">自动检测间隔（秒）</label>
-            <input
-              v-model.number="routingForm.probeIntervalSec"
-              type="number"
-              min="5"
-              max="3600"
-              class="field mono"
+            <el-input-number
+              v-model="routingForm.probeIntervalSec"
+              :min="5"
+              :max="3600"
+              class="st-el-number mono"
             />
           </div>
           <div>
             <label class="st-label">连续失败多少次后自动暂停</label>
-            <input
-              v-model.number="routingForm.failureThreshold"
-              type="number"
-              min="1"
-              max="100"
-              class="field mono"
+            <el-input-number
+              v-model="routingForm.failureThreshold"
+              :min="1"
+              :max="100"
+              class="st-el-number mono"
             />
           </div>
           <div>
             <label class="st-label">暂停后等待恢复（秒）</label>
-            <input
-              v-model.number="routingForm.cooldownSec"
-              type="number"
-              min="1"
-              max="3600"
-              class="field mono"
+            <el-input-number
+              v-model="routingForm.cooldownSec"
+              :min="1"
+              :max="3600"
+              class="st-el-number mono"
             />
           </div>
           <div>
-            <label class="st-label">试用节点</label>
-            <UiSelect v-model="canaryValue" :options="canaryOptions" aria-label="试用节点" />
+            <label class="st-label">试用后端</label>
+            <UiSelect v-model="canaryValue" :options="canaryOptions" aria-label="试用后端" />
           </div>
           <div>
             <label class="st-label">试用比例（%）</label>
-            <input
-              v-model.number="routingForm.canaryPercent"
-              type="number"
-              min="0"
-              max="100"
-              class="field mono"
+            <el-input-number
+              v-model="routingForm.canaryPercent"
+              :min="0"
+              :max="100"
+              class="st-el-number mono"
             />
-            <p class="st-hint">按订阅 ID 分配，比例内的订阅优先使用该节点</p>
+            <p class="st-hint">按订阅 ID 分配，比例内的订阅优先使用该后端</p>
           </div>
         </div>
 
@@ -708,35 +842,32 @@ onMounted(() => {
           </div>
           <div>
             <label class="st-label">缓存有效期（秒）</label>
-            <input
-              v-model.number="routingForm.cacheTtlSec"
-              type="number"
-              min="1"
-              max="86400"
-              class="field mono"
+            <el-input-number
+              v-model="routingForm.cacheTtlSec"
+              :min="1"
+              :max="86400"
               :disabled="!routingForm.cacheEnabled"
+              class="st-el-number mono"
             />
           </div>
           <div>
             <label class="st-label">最多缓存条数</label>
-            <input
-              v-model.number="routingForm.cacheMaxEntries"
-              type="number"
-              min="1"
-              max="10000"
-              class="field mono"
+            <el-input-number
+              v-model="routingForm.cacheMaxEntries"
+              :min="1"
+              :max="10000"
               :disabled="!routingForm.cacheEnabled"
+              class="st-el-number mono"
             />
           </div>
           <div>
             <label class="st-label">单条结果最大体积（字节）</label>
-            <input
-              v-model.number="routingForm.cacheMaxBodyBytes"
-              type="number"
-              min="1024"
-              max="67108864"
-              class="field mono"
+            <el-input-number
+              v-model="routingForm.cacheMaxBodyBytes"
+              :min="1024"
+              :max="67108864"
               :disabled="!routingForm.cacheEnabled"
+              class="st-el-number mono"
             />
           </div>
           <div class="flex items-start justify-between gap-3 sm:col-span-2 lg:col-span-4">
@@ -762,32 +893,21 @@ onMounted(() => {
           <div class="flex min-w-0 items-center gap-2.5">
             <span class="st-head-icon st-head-icon--teal"><Server class="h-3.5 w-3.5" /></span>
             <div class="min-w-0">
-              <div class="flex flex-wrap items-center gap-2">
-                <h3 class="truncate font-display text-[0.98rem] font-semibold text-ink">
-                  {{ b.name }}
-                </h3>
-                <span v-if="b.tags" class="st-pill">{{ b.tags }}</span>
-                <span class="st-pill">{{ b.engine === "adapter" ? "adapter 协议" : (b.engine || "subconverter") }}</span>
-                <span v-if="b.source === 'managed'" class="st-pill st-pill--accent">托管后端</span>
-              </div>
+              <h3 class="truncate font-display text-[0.98rem] font-semibold text-ink">
+                {{ b.name }}
+              </h3>
               <p class="mono mt-0.5 truncate text-[11px] text-ink-3" :title="b.url">{{ b.url }}</p>
             </div>
           </div>
-          <span class="st-pill st-pill--dot shrink-0" :class="statusMeta(b).className">
+          <el-tag class="st-pill st-pill--dot shrink-0" :class="statusMeta(b).className">
             {{ statusMeta(b).label }}
-          </span>
+          </el-tag>
         </div>
-
-        <p class="mt-2.5 rounded-field bg-soft px-2.5 py-1.5 text-[11px] leading-relaxed text-ink-2">
-          <template v-if="b.capabilities && (b.capabilities.targets.length > 0 || b.capabilities.features.length > 0)">
-            能力：{{ b.capabilities.targets.slice(0, 4).join(" / ") || "—" }}
-            <template v-if="b.capabilities.features.length > 0">
-              · 特性：{{ b.capabilities.features.slice(0, 5).join(" / ") }}
-            </template>
-            <span v-if="b.capabilities.verified" class="text-ok"> · 已验证</span>
-          </template>
-          <template v-else>能力：未配置（基础过滤中作为通配后端）</template>
-        </p>
+        <div class="mt-2 flex flex-wrap items-center gap-1.5">
+          <el-tag class="st-pill">subconverter</el-tag>
+          <el-tag v-if="b.source === 'managed'" class="st-pill st-pill--accent">托管后端</el-tag>
+          <el-tag v-if="displayTags(b)" class="st-pill">{{ displayTags(b) }}</el-tag>
+        </div>
 
         <div class="st-backend-stats mt-3 grid grid-cols-4 gap-2 p-2.5 text-center">
           <div>
@@ -800,7 +920,7 @@ onMounted(() => {
               {{ b.failures }}
             </div>
           </div>
-          <div title="其他节点失败后，改由本节点处理的次数">
+          <div title="其他后端失败后，改由本后端处理的次数">
             <div class="text-[10px] text-ink-3">接手</div>
             <div class="mono mt-0.5 text-sm font-medium text-ink">{{ b.failoversIn }}</div>
           </div>
@@ -838,7 +958,7 @@ onMounted(() => {
             <UiSwitch
               :model-value="b.enabled"
               :disabled="togglingFields.has('enabled:' + b.id)"
-              :label="b.enabled ? '停用节点' : '启用节点'"
+              :label="b.enabled ? '停用后端' : '启用后端'"
               @update:model-value="toggleField(b, 'enabled')"
             />
             启用
@@ -858,25 +978,16 @@ onMounted(() => {
 
         <p
           v-if="b.lastError"
-          class="mt-3 rounded-field bg-danger-soft px-3 py-2 text-[11px] leading-relaxed break-all text-danger"
+          class="mt-3 line-clamp-2 rounded-field bg-danger-soft px-3 py-2 text-[11px] leading-relaxed break-all text-danger"
+          :title="b.lastError"
         >
-          最近错误：{{ b.lastError }}
+          最近错误：{{ friendlyBackendError(b.lastError) }}
         </p>
 
-        <div class="mt-4 flex flex-wrap items-center gap-1.5">
+        <div class="mt-auto flex flex-wrap items-center gap-1.5 pt-4">
           <UiButton :disabled="probingId === b.id" @click="probe(b)" variant="quiet" size="sm" class="h-8 px-2.5">
             <Play class="h-3 w-3" />
             {{ probingId === b.id ? "测试中" : "测试连接" }}
-          </UiButton>
-          <UiButton
-            v-if="b.source !== 'managed'"
-            :disabled="probingId === b.id"
-            @click="probeCapabilities(b)"
-            variant="quiet"
-            size="sm"
-            class="h-8 px-2.5"
-          >
-            {{ probingId === b.id ? "探测中" : "探测能力" }}
           </UiButton>
           <UiButton :disabled="actionKey !== null" @click="runAction(b, 'readconf', '重新加载配置')" variant="ghost" size="sm" class="h-8 px-2.5">
             {{ actionKey === `${b.id}:readconf` ? "执行中" : "重新加载配置" }}
@@ -888,73 +999,209 @@ onMounted(() => {
             {{ actionKey === `${b.id}:flushcache` ? "执行中" : "清除缓存" }}
           </UiButton>
           <span class="ml-auto flex items-center gap-0.5">
-            <button
-              type="button"
-              class="st-icon-btn h-8 w-8"
-              title="编辑节点"
-              aria-label="编辑节点"
+            <el-button
+              class="st-el-icon-btn h-8 w-8"
+              title="编辑后端"
+              aria-label="编辑后端"
               @click="openEdit(b)"
             >
               <Pencil class="h-3.5 w-3.5" />
-            </button>
-            <button
-              type="button"
-              class="st-icon-btn st-icon-btn--danger h-8 w-8"
-              title="删除节点"
-              aria-label="删除节点"
+            </el-button>
+            <el-button
+              class="st-el-icon-btn st-el-icon-btn--danger h-8 w-8"
+              title="删除后端"
+              aria-label="删除后端"
               @click="pendingDelete = b"
             >
               <Trash2 class="h-3.5 w-3.5" />
-            </button>
+            </el-button>
           </span>
         </div>
       </div>
     </div>
-    <div v-else class="st-card"><EmptyState :icon="Server" title="尚未配置后端节点" /></div>
+    <div v-else class="st-card"><EmptyState :icon="Server" title="尚未配置后端" /></div>
 
     <!-- Add/Edit modal -->
     <UiDialog
       :open="modal.open"
-      :title="modal.mode === 'create' ? '添加后端节点' : `编辑节点 · ${modal.name}`"
-      description="保存后立即生效"
+      :title="modal.mode === 'create' ? '添加后端' : `编辑后端 · ${modal.name}`"
+      :description="modal.mode === 'create' && modal.addMode === 'converter' ? '自动关联已部署转换器并带出运行地址与 Token' : '保存后立即生效'"
       size="md"
       @update:open="(value) => !value && (modal.open = false)"
     >
-      <form id="backend-modal-form" class="space-y-4" @submit.prevent="submitModal">
-        <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+      <form id="backend-modal-form" class="space-y-4" @submit.prevent="submitBackendForm">
+        <div v-if="modal.mode === 'create'">
+          <label class="st-label">添加方式</label>
+          <UiSegmented v-model="modal.addMode" :options="ADD_MODE_OPTIONS" aria-label="添加方式" />
+        </div>
+
+        <template v-if="modal.mode === 'create' && modal.addMode === 'converter'">
+          <div class="space-y-4">
+            <div
+              v-if="loadingConverters && converterInstances.length === 0"
+              class="flex items-center gap-2 rounded-card border border-line bg-soft px-3 py-4 text-xs text-ink-3"
+            >
+              <el-icon class="is-loading"><RefreshCw class="h-3.5 w-3.5" /></el-icon>
+              正在读取已部署转换器...
+            </div>
+            <div
+              v-else-if="converterOptions.length === 0"
+              class="rounded-card border border-line bg-soft p-4 text-center"
+            >
+              <p class="text-xs font-medium text-ink">尚未部署转换器</p>
+              <p class="st-hint !mt-1">
+                在「转换器」页部署 subconverter 后会自动登记为托管后端，也可直接回到这里关联。
+              </p>
+              <UiButton class="mt-3" variant="quiet" size="sm" @click="goManageConverters">
+                <Server class="h-3.5 w-3.5" />
+                前往转换器页安装
+              </UiButton>
+            </div>
+            <template v-else>
+              <div>
+                <div class="flex items-center justify-between gap-2">
+                  <label class="st-label">选择已部署转换器</label>
+                  <el-button
+                    link
+                    class="st-link-btn"
+                    :disabled="loadingConverters"
+                    @click="loadConverters"
+                  >
+                    <RefreshCw class="h-3 w-3" :class="{ 'animate-spin': loadingConverters }" />
+                    刷新实例
+                  </el-button>
+                </div>
+                <UiSelect
+                  :model-value="modal.converterId !== null ? String(modal.converterId) : ''"
+                  :options="converterOptions"
+                  placeholder="选择转换器实例"
+                  aria-label="选择已部署转换器"
+                  @update:model-value="selectConverter"
+                />
+                <p class="st-hint">自动复用实例的运行地址与访问 Token，无需手动填写。</p>
+                <p v-if="convertersError" class="st-hint text-warn">{{ convertersError }}</p>
+              </div>
+
+              <div v-if="selectedConverter" class="rounded-card border border-line bg-soft p-3">
+                <div class="flex flex-wrap items-center gap-1.5">
+                  <span class="font-medium text-ink">{{ selectedConverter.name }}</span>
+                  <el-tag class="st-pill">subconverter</el-tag>
+                  <el-tag class="st-pill">Docker 容器</el-tag>
+                  <el-tag
+                    class="st-pill"
+                    :class="selectedConverter.status === 'running' ? 'st-pill--ok' : 'st-pill--warn'"
+                  >
+                    {{ selectedConverter.status === "running" ? "运行中" : selectedConverter.status === "stopped" ? "已停止" : selectedConverter.status }}
+                  </el-tag>
+                  <el-tag v-if="selectedConverterLinkedBackend" class="st-pill st-pill--accent">
+                    托管后端 #{{ selectedConverterLinkedBackend.id }}
+                  </el-tag>
+                  <el-tag v-else class="st-pill st-pill--warn">尚未登记后端</el-tag>
+                </div>
+                <p class="mono mt-1.5 truncate text-[11px] text-ink-3" :title="selectedConverter.url">
+                  {{ selectedConverter.url || "实例启动后自动生成地址" }}
+                </p>
+              </div>
+
+              <template v-if="selectedConverter">
+                <template v-if="selectedConverterLinkedBackend">
+                  <div class="rounded-field bg-ok-soft px-3 py-2 text-[11px] leading-relaxed text-ok">
+                    该转换器的地址与 Token 已由实例自动同步到托管后端，无需重复添加。点击下方“编辑该托管后端”可调整权重、启停、超时与标签。
+                  </div>
+                  <div class="flex flex-wrap items-center gap-2">
+                    <UiButton variant="quiet" size="sm" @click="goManageConverters">管理转换器实例</UiButton>
+                    <span class="st-hint !mt-0">切换手动模式可添加其他外部后端。</span>
+                  </div>
+                </template>
+                <template v-else>
+                  <div class="rounded-field bg-warn-soft px-3 py-2 text-[11px] leading-relaxed text-warn">
+                    {{
+                      selectedConverter.status === "running"
+                        ? "保存时会自动使用该实例当前运行地址与 Token 创建托管后端，无需手动填写。"
+                        : "该实例当前未运行。请先在「转换器」页启动实例，再回来关联为托管后端。"
+                    }}
+                  </div>
+                  <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                    <div>
+                      <label class="st-label">权重（1–100）</label>
+                      <el-input-number v-model="modal.bindWeight" :min="1" :max="100" class="st-el-number mono" />
+                      <p class="st-hint">默认 100；数值越大分到的请求越多</p>
+                    </div>
+                    <div>
+                      <label class="st-label">单独设置超时（毫秒，0 使用全局）</label>
+                      <el-input-number v-model="modal.bindTimeoutMs" :min="0" :max="120000" class="st-el-number mono" />
+                    </div>
+                    <div class="sm:col-span-2">
+                      <label class="st-label">标签（可选）</label>
+                      <el-input v-model="modal.bindTags" placeholder="例如 东京 / 高配 / 备用" />
+                      <p class="st-hint">自定义标签会保留；managed 与引擎标记由系统自动维护。</p>
+                    </div>
+                  </div>
+                  <div class="flex flex-wrap items-center gap-6 border-t border-line pt-4">
+                    <label class="flex items-center gap-2.5 text-xs text-ink-2">
+                      <UiSwitch v-model="modal.bindEnabled" label="启用后端" />
+                      启用
+                    </label>
+                    <label class="flex items-center gap-2.5 text-xs text-ink-2">
+                      <UiSwitch v-model="modal.bindDrain" :disabled="!modal.bindEnabled" label="暂停接新请求" />
+                      暂停接新请求（不参与分流）
+                    </label>
+                  </div>
+                </template>
+              </template>
+            </template>
+          </div>
+        </template>
+
+        <template v-else>
+          <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <div>
-            <label class="st-label">节点名称</label>
-            <input v-model="modal.name" type="text" placeholder="例如 主力-东京" class="field" />
+            <label class="st-label">后端名称</label>
+            <el-input v-model="modal.name" placeholder="例如 主力-东京" :disabled="modal.isManaged" />
           </div>
           <div>
             <label class="st-label">权重（1–100）</label>
-            <input v-model.number="modal.weight" type="number" min="1" max="100" class="field mono" />
+            <el-input-number v-model="modal.weight" :min="1" :max="100" class="st-el-number mono" />
             <p class="st-hint">数值越大，分到的请求越多</p>
           </div>
           <div class="sm:col-span-2">
             <label class="st-label">后端地址</label>
-            <input
+            <el-input
               v-model="modal.url"
-              type="url"
+              :disabled="modal.isManaged"
               placeholder="http://127.0.0.1:25500"
-              class="field mono"
+              class="mono"
             />
+            <p v-if="modal.isManaged" class="st-hint">
+              托管后端的地址与 Token 由转换器实例自动维护，这里只需调整权重、启停、超时与标签。
+            </p>
+            <UiButton
+              v-if="modal.isManaged"
+              type="button"
+              variant="quiet"
+              size="sm"
+              class="mt-2 h-7 px-2.5"
+              @click="goManageConverters"
+            >
+              前往转换器页管理实例
+            </UiButton>
           </div>
           <div class="sm:col-span-2">
             <label class="st-label">
               访问 Token（可选）
             </label>
-            <input
+            <el-input
               v-model="modal.token"
               type="password"
+              show-password
               autocomplete="new-password"
-              :disabled="modal.clearToken"
+              :disabled="modal.clearToken || modal.isManaged"
               :placeholder="
                 modal.mode === 'edit' && modal.hasToken && !modal.clearToken
                   ? '留空则保持现有 Token 不变'
                   : '填写后端的 api_access_token，没有可留空'
               "
-              class="field mono"
+              class="mono"
             />
             <div v-if="modal.mode === 'edit' && modal.hasToken" class="mt-2 flex items-center justify-between gap-2">
               <p class="st-hint !mt-0">Token 仅保存在服务端，不会明文显示</p>
@@ -964,85 +1211,76 @@ onMounted(() => {
             </div>
           </div>
           <div>
-            <label class="st-label">协议引擎</label>
-            <UiSelect
-              v-model="modal.engine"
-              :disabled="modal.isManaged"
-              :options="[
-                { value: 'subconverter', label: 'subconverter（HTTP 兼容接口）' },
-                { value: 'adapter', label: 'adapter（自定义适配器协议）' },
-              ]"
-              aria-label="协议引擎"
-            />
-            <p class="st-hint">
-              {{ modal.isManaged ? "托管后端由转换器实例管理，请在「转换器」页面操作" : "adapter 引擎使用 POST /convert 协议，可通过下方“探测能力”自动获取能力画像" }}
-            </p>
-          </div>
-          <div>
             <label class="st-label">单独设置超时（毫秒，填 0 使用全局设置）</label>
-            <input
-              v-model.number="modal.timeoutMs"
-              type="number"
-              min="0"
-              max="120000"
-              class="field mono"
+            <el-input-number
+              v-model="modal.timeoutMs"
+              :min="0"
+              :max="120000"
+              class="st-el-number mono"
             />
           </div>
           <div>
             <label class="st-label">标签（可选）</label>
-            <input v-model="modal.tags" type="text" placeholder="例如 东京 / 高配 / 备用" class="field" />
-          </div>
-          <div class="sm:col-span-2">
-            <label class="st-label">能力画像 · 支持的目标格式 targets（逗号分隔）</label>
-            <input
-              v-model="modal.capTargets"
-              type="text"
-              :disabled="modal.isManaged"
-              placeholder="例如 clash, sing-box, surge, v2ray"
-              class="field mono"
-            />
-          </div>
-          <div class="sm:col-span-2">
-            <label class="st-label">能力画像 · 支持的查询特性 features（逗号分隔）</label>
-            <input
-              v-model="modal.capFeatures"
-              type="text"
-              :disabled="modal.isManaged"
-              placeholder="例如 rename, filters, emoji, script"
-              class="field mono"
-            />
-            <p class="st-hint">
-              留空表示未配置能力画像（在基础过滤中作为通配后端；规则设置严格要求时会默认被排除，除非勾选“允许未配置”）。来源：{{ modal.capSource }}
-            </p>
+            <el-input v-model="modal.tags" placeholder="例如 东京 / 高配 / 备用" />
           </div>
         </div>
 
         <div class="flex flex-wrap items-center gap-6 border-t border-line pt-4">
           <label class="flex items-center gap-2.5 text-xs text-ink-2">
-            <UiSwitch v-model="modal.enabled" label="启用节点" />
+            <UiSwitch v-model="modal.enabled" label="启用后端" />
             启用
           </label>
           <label class="flex items-center gap-2.5 text-xs text-ink-2">
             <UiSwitch v-model="modal.drain" :disabled="!modal.enabled" label="暂停接新请求" />
-            暂停接新请求（不参与分流，保留节点配置）
+            暂停接新请求（不参与分流，保留后端配置）
           </label>
         </div>
+        </template>
 
-        <p v-if="modal.error" class="rounded-field bg-danger-soft px-3 py-2 text-xs font-medium text-danger">
-          {{ modal.error }}
-        </p>
+        <el-alert
+          v-if="modal.error"
+          :title="modal.error"
+          type="error"
+          :closable="false"
+          show-icon
+          class="st-el-alert"
+        />
 
       </form>
       <template #footer>
         <UiButton
           variant="quiet"
           size="sm"
-          :disabled="modal.submitting"
+          :disabled="modal.submitting || modal.binding"
           @click="modal.open = false"
         >
           取消
         </UiButton>
+        <template v-if="modal.mode === 'create' && modal.addMode === 'converter'">
+          <UiButton
+            v-if="selectedConverterLinkedBackend"
+            variant="primary"
+            size="sm"
+            @click="editLinkedConverterBackend"
+          >
+            <Pencil class="h-3.5 w-3.5" />
+            编辑该托管后端
+          </UiButton>
+          <UiButton
+            v-else-if="converterOptions.length > 0"
+            type="submit"
+            form="backend-modal-form"
+            variant="primary"
+            size="sm"
+            :loading="modal.binding"
+            :disabled="!selectedConverter || selectedConverter.status !== 'running'"
+          >
+            <Plus v-if="!modal.binding" class="h-3.5 w-3.5" />
+            {{ modal.binding ? "关联中..." : "关联为后端" }}
+          </UiButton>
+        </template>
         <UiButton
+          v-else
           type="submit"
           form="backend-modal-form"
           variant="primary"
@@ -1050,16 +1288,16 @@ onMounted(() => {
           :loading="modal.submitting"
         >
           <Save v-if="!modal.submitting" class="h-3.5 w-3.5" />
-          {{ modal.submitting ? "保存中..." : modal.mode === "create" ? "添加节点" : "保存修改" }}
+          {{ modal.submitting ? "保存中..." : modal.mode === "create" ? "添加后端" : "保存修改" }}
         </UiButton>
       </template>
     </UiDialog>
 
     <ConfirmDialog
       :open="pendingDelete !== null"
-      title="删除后端节点"
-      :message="pendingDelete ? `确认删除节点「${pendingDelete.name}」（${pendingDelete.url}）吗？删除后会立即从后端节点列表中移除。` : ''"
-      confirm-label="删除节点"
+      title="删除后端"
+      :message="pendingDelete ? `确认删除后端「${pendingDelete.name}」（${pendingDelete.url}）吗？删除后会立即从后端列表中移除。` : ''"
+      confirm-label="删除后端"
       :loading="deleting"
       @update:open="(value) => !value && (pendingDelete = null)"
       @confirm="confirmDelete"

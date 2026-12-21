@@ -1,19 +1,21 @@
 # Subgate
 
-**Subgate** 是部署在 [tindy2013/subconverter](https://github.com/tindy2013/subconverter) 前面的订阅转换防护网关，提供请求日志、黑名单和多个后端节点管理。
+**Subgate** 是一个独立设计并实现的订阅转换防护网关与运维控制台，提供请求审计、黑名单与访问控制、多后端池管理、订阅快照、告警和 Docker 转换器托管，并内置 Vue 3 管理后台。项目对外兼容 subconverter 协议的公开接口，可对接兼容的转换器后端（当前内置支持 subconverter 引擎的 Docker 托管）。
+
+> **项目定位**：Subgate 是从零独立设计并实现的完整项目，并非任何现有管理面板、订阅转换网关或前端模板的衍生版本；文档中提及 subconverter 仅指可对接的兼容转换器协议与引擎镜像，属于互操作说明。
 
 - **后端**：**Rust**（`axum` + `tokio` + `reqwest` + `rusqlite bundled` + `rust-embed`）
-- **前端**：**Vue 3 + TypeScript + Vite + Tailwind CSS v4**（使用 Bun 安装依赖与构建，**编译期直接嵌入单个 Rust 二进制**）
+- **前端**：**Vue 3 + TypeScript + Vite + Tailwind CSS v4 + Element Plus**（表格、表单、弹窗、导航等组件统一使用 Element Plus，使用 Bun 安装依赖与构建，**编译期直接嵌入单个 Rust 二进制**）
 - **运行形态**：单个静态二进制文件 + 极小 Alpine Docker 镜像，零 GC 开销，无外部数据库依赖
 - **镜像发布**：GitHub Actions 自动构建并发布 `linux/arm64` Docker 镜像到 `ghcr.io/geekmus/subgate`
 - **双端口隔离**：对外转换入口与内部管理后台分别监听不同端口；公网端口不暴露任何管理页面、管理 API 或指标
 
 ```text
 公网客户端 / 用户
-   │  原版公开接口（/sub、/version 等）与 /healthz
+   │  兼容公开接口（/sub、/version 等）与 /healthz
    ▼
 [ subgate public :27100 ]  (HOST:PORT)
-   ├─ 原版 subconverter 公开接口（/sub、/version、/getprofile、/convert 等，含 CORS 预检）
+   ├─ subconverter 兼容公开接口（/sub、/version、/getprofile、/convert 等，含 CORS 预检）
    ├─ 识别真实客户端 IP（支持可信代理与 IP 网段）
    ├─ 识别订阅地址、域名和订阅 ID
    ├─ 黑名单拦截与请求频率限制（IP、IP 网段、域名、订阅地址、订阅 ID、客户端标识）
@@ -44,16 +46,17 @@
   - 根据后端返回的响应头（`Subscription-UserInfo` / `Profile-Update-Interval`）与内容（Clash、Surge、Quantumult X、sing-box、V2Ray、SSD、节点链接等）判断是否为订阅响应，并在日志详情标记
   - 仅在后端返回可识别的订阅配置时确认订阅身份，随后自动解码并按 `|` 拆分请求中的订阅地址、提取来源域名、订阅 ID / Token（兼容 `/getprofile?name=`）与流量信息（上传、下载、总量、到期时间），无需配置参数名或正则
   - 非订阅响应、被拦截或失败的请求不写入订阅地址、域名、订阅 ID 与流量信息（原始查询参数保留在日志中用于排错），订阅统计与概览排行只统计已确认的订阅响应
-  - 支持实时更新、多条件搜索、详情查看，以及按当前筛选条件流式导出全部匹配日志（CSV / JSON，不再限制 5000 条）
+  - 支持实时更新、多条件搜索（含后端名称与错误信息）、按后端与时间范围（近 1 小时 / 24 小时 / 7 天 / 30 天）筛选、详情查看，以及按当前筛选条件流式导出全部匹配日志（CSV / JSON，不再限制 5000 条）
   - 订阅详情：从后端返回的订阅配置中提取节点数量（支持 Clash / Surge / Quantumult X、sing-box / V2Ray JSON 与明文/Base64 节点链接，无法识别格式时为空），写入请求日志与订阅汇总；订阅页显示最近节点数，点击任意订阅行弹出订阅摘要（请求次数、节点数、流量、到期、首次出现）与最近一次请求的完整详情（后端返回的流量头、节点数、后端节点、尝试过程、订阅地址/域名、远程配置等）；订阅详情同时展示节点数与流量使用趋势图和最近 50 条请求列表，可点击历史记录切换查看
   - 日志自动清理：按保留天数（`LOG_RETENTION_DAYS`，默认 30 天）与最大条数（`LOG_MAX_ROWS`，默认 200,000 条）清理，日志页与设置页会显示当前日志总数、最早/最新时间、保留上限和数据库占用；完整的数据库/缓存占用与清理入口位于「系统 → 存储与数据」
-- **订阅节点快照与下载**
+- **订阅快照与下载**
   - 每次收到被确认为订阅的后端响应时自动保存原始响应快照（单个响应上限 4 MiB；相同内容按订阅去重并累计出现次数），并解析节点列表（Clash YAML、sing-box / V2Ray JSON、Surge / Quantumult X、明文/Base64 节点 URI），无法解析或部分解析失败时仍保留原始响应
-  - 快照使用 gzip 压缩存储；配置 `SUBGATE_SECRET_KEY` 时额外使用 AES-256-GCM 加密；默认保留 30 天 / 1000 条 / 200 MB，可在「设置 → 订阅节点快照」调整或关闭
-  - 订阅详情弹窗新增「订阅节点快照」区块：切换历史快照、查看节点名称 / 协议 / 服务器 / 端口与原始配置详情，并可下载与上游返回一致的原始响应（`/api/admin/subscription-snapshots/{id}/download`）
+  - 快照使用 gzip 压缩存储；配置 `SUBGATE_SECRET_KEY` 时额外使用 AES-256-GCM 加密；默认保留 30 天 / 1000 条 / 200 MB，可在「设置 → 订阅快照」调整或关闭
+  - 订阅详情弹窗新增「订阅快照」区块：切换历史快照、查看节点名称 / 协议 / 服务器 / 端口与原始配置详情，可下载与上游返回一致的原始响应（`/api/admin/subscription-snapshots/{id}/download`），也可二次确认后删除单条快照
+  - 快照版本对比：自动对比当前快照与同一订阅的上一版本，标出新增、移除与变更节点（名称 / 协议 / 服务器 / 端口 / 配置变化）；订阅详情可选择任意历史快照作为对比基准（接口 `/api/admin/subscription-snapshots/{id}/diff?against={baseId}`）；配置告警 Webhook 后，新快照检测到节点新增 / 移除 / 变更会自动发送一次警告通知（按订阅哈希去重）
 - **存储与数据清理**
-  - 后台「系统 → 存储与数据」展示 SQLite 主库 / WAL / SHM 磁盘占用、数据库逻辑大小、空闲可回收页、各数据表条数与页占用（请求日志、操作记录、IP 归属地缓存、订阅节点快照、订阅节点解析、黑名单、后端节点、设置、记住登录令牌）以及内存响应缓存条数
-  - 支持按类别清空请求日志、操作记录、IP 归属地缓存、订阅节点快照与内存响应缓存，或一键清理全部日志与缓存；清理后执行 `VACUUM` 并截断 WAL 回收磁盘空间，不会删除后端节点、黑名单规则和系统设置；清空操作记录时本次清理操作本身仍会保留一条安全审计记录
+  - 后台「系统 → 存储与数据」展示 SQLite 主库 / WAL / SHM 磁盘占用、数据库逻辑大小、空闲可回收页、各数据表条数与页占用（请求日志、操作记录、IP 归属地缓存、订阅快照、订阅节点解析、黑名单、后端节点、设置、记住登录令牌）以及内存响应缓存条数
+  - 支持按类别清空请求日志、操作记录、IP 归属地缓存、订阅快照与内存响应缓存，或一键清理全部日志与缓存；清理后执行 `VACUUM` 并截断 WAL 回收磁盘空间，不会删除后端节点、黑名单规则和系统设置；清空操作记录时本次清理操作本身仍会保留一条安全审计记录
   - 管理接口：`GET /api/admin/storage`、`POST /api/admin/storage/cleanup`（`targets` 支持 `requestLogs` / `auditLogs` / `ipGeoCache` / `subscriptionSnapshots` / `responseCache`）
 - **黑名单与防护**
   - 支持 6 类规则：**IP、IP 网段、域名（含子域名）、订阅地址、订阅 ID、客户端标识（User-Agent）**
@@ -62,7 +65,7 @@
   - 内置按时间段的请求频率限制（超出返回 `429`）与可选的自动封禁
 - **管理安全增强**：管理员密码使用 Argon2id 加盐哈希（旧 SHA-256 哈希在成功登录时自动升级）；支持可选 TOTP 两步验证（6 位动态码，登录需密码 + 动态码，后台可关闭，重置密码 CLI 同时关闭两步验证）；Bearer 认证失败同样纳入登录失败限速；可信代理默认仅 `127.0.0.1,::1`，避免整段私网伪造客户端 IP。
 - **双端口隔离与安全边界**
-  - 对外监听仅提供原版 subconverter 公开只读接口（`/sub`、`/convert` 等，仅允许 `GET`/`HEAD`）、`/version` 与 `/healthz`，响应带 `Access-Control-Allow-Origin: *` 并支持 `OPTIONS` 预检；其中 `/version` 由网关本地生成，不访问上游，版本号采用日期格式（如 `2026.12.19` / `2026.12.19+dev`），提供者名称可在后台「设置 → 公开 /version 标识」中配置；公网 `/` 提供公开入口页（顶部 header 仅含左侧图标与项目名、右侧主题切换；中间展示公开转换入口与复制按钮，并内置简洁使用说明：如何拼接 `/sub` URL、常用参数与可复制示例；不展示仓库地址、底部链接、构建信息、额外接口入口与管理入口），浏览器访问公网 403/404 时返回极简错误页；`/healthz` 仅返回 `{"ok":true}`，所有公网响应不暴露构建信息、内部地址或错误细节。管理页面、`/api/admin/*`、`/metrics`、`/get`、`/getlocal`、`/version.json`、`/humans.txt` 等返回 404
+  - 对外监听仅提供 subconverter 兼容公开只读接口（`/sub`、`/convert` 等，仅允许 `GET`/`HEAD`）、`/version` 与 `/healthz`，响应带 `Access-Control-Allow-Origin: *` 并支持 `OPTIONS` 预检；其中 `/version` 由网关本地生成，不访问上游，版本号采用日期格式（如 `2026.12.19` / `2026.12.19+dev`），提供者名称可在后台「设置 → 公开 /version 标识」中配置；公网 `/` 提供公开入口页（顶部 header 仅含左侧图标与项目名、右侧主题切换；中间展示公开转换入口与复制按钮，并内置简洁使用说明：如何拼接 `/sub` URL、常用参数与可复制示例；不展示仓库地址、底部链接、构建信息、额外接口入口与管理入口），浏览器访问公网 403/404 时返回极简错误页；`/healthz` 仅返回 `{"ok":true}`，所有公网响应不暴露构建信息、内部地址或错误细节。管理页面、`/api/admin/*`、`/metrics`、`/get`、`/getlocal`、`/version.json`、`/humans.txt` 等返回 404
   - `/readconf`、`/updateconf`、`/refreshrules`、`/flushcache` 在公网端口返回 403，仅管理员通过后台逐节点触发
   - 管理监听默认绑定 `127.0.0.1:27101`，管理后台、管理 API 与 `/metrics` 需要管理员密码登录（HttpOnly 会话 Cookie、登录与 Bearer 认证失败限速；密码使用 Argon2id 加盐哈希，支持可选 TOTP 两步验证）；登录页支持“保持登录（30 天免登录）”，仅持久化随机凭证哈希并支持每次访问自动续期 30 天；未设置 `ADMIN_PASSWORD` 时启动会自动生成随机初始密码并输出到日志，登录后可在后台「系统」页修改管理密码，修改后的密码以 Argon2id 加盐哈希保存在数据库并优先于环境变量；仍建议仅在内网访问
 - **多 subconverter 后端节点**
@@ -72,17 +75,18 @@
   - 自动切换：在总等待时间内，根据错误类型自动切换节点（连接错误、超时、5xx、429 会重试，4xx 不重试），最多尝试次数可配置
   - 健康检测与自动暂停：记录连续失败次数并定时访问 `/version` 检测节点是否可用；连续失败达到设定次数后自动暂停，等待一段时间后放行一次试探请求，成功即恢复；全部节点都暂停时仍允许一次试探
   - 结果缓存：只在内存中缓存成功的转换结果（有效期、最多条数、单条最大体积可配置）；相同请求同时到达时只请求一次后端；全部后端出错时可返回上次成功的结果
-  - 运行记录：日志记录实际使用的后端、每次尝试过程、自动切换与缓存使用情况；订阅统计汇总请求次数、流量、到期时间与完整订阅地址，支持一键复制订阅 ID / 地址、按地址搜索以及直接拉黑订阅 ID 或订阅地址
-  - 运维功能：可逐节点或全部重新加载配置、刷新规则、清除缓存；提供 Prometheus `/metrics`（仅管理端口，含请求延迟直方图、空节点重试次数与数据库占用指标）、操作记录、配置导入导出（先完整校验后单事务应用）、告警通知（generic/feishu/wecom/telegram）和内嵌外部测试页的后台转换测试页
+  - 运行记录：日志记录实际使用的后端、每次尝试过程、自动切换与缓存使用情况；订阅统计汇总请求次数、流量、到期时间与完整订阅地址，支持按状态（7 天内到期 / 已过期 / 流量紧张）筛选与按最近出现、到期时间、流量使用、请求次数排序，支持一键复制订阅 ID / 地址、按地址搜索、导出当前时间范围订阅汇总 CSV / JSON 以及直接拉黑订阅 ID 或订阅地址；配置 Webhook 后订阅 7 天内到期、已过期、流量达到 80% 或用尽会自动告警（按订阅哈希与状态档位去重，消息中订阅标识脱敏）
+  - 运维功能：可逐节点或全部重新加载配置、刷新规则、清除缓存；提供 Prometheus `/metrics`（仅管理端口，含请求延迟直方图、空节点重试次数、转换器运行状态与数据库占用指标）、操作记录（支持流式导出 CSV / JSON）、配置导入导出（先完整校验后单事务应用，勾选敏感项时可同时迁移后端 Token 与告警通知配置）、告警通知（generic/feishu/wecom/telegram，覆盖后端熔断/恢复、全池不可用与订阅到期、流量告警；可在后台系统页直接配置 Webhook、冷却时间并即时生效持久化，环境变量仅作初始默认值）和内嵌外部测试页的后台转换测试页
   - 订阅管理：可按订阅 ID 单独限制请求频率（后台「设置」页）
 
-- **内置转换器托管、能力路由与多引擎适配（新增）**
-  - 后台「转换器」页提供转换器目录：可一键用 Docker 托管安装 subconverter 官方镜像，或以 Adapter 协议接入自定义转换器镜像（实现 `POST /convert`、`GET /capabilities`、`GET /version`、`POST /action`）；也支持非 Docker 环境的受管进程 / 二进制模式（启动命令、下载地址与 SHA256 校验、健康检查与日志）。
-  - 托管实例自动登记为受保护的「托管后端」（`source=managed`），启停、更新、回滚、卸载都会同步后端池；Docker 更新采用蓝绿流程（新容器健康检查通过后再切换后端，失败保留旧版本并清理新容器），支持手动检查更新/更新/回滚/查看日志，以及按实例开启自动更新与检查间隔（后台任务按 `CONVERTER_AUTO_UPDATE_CHECK_SEC` 定期扫描）。
-  - 后端新增能力画像（支持的目标格式 `targets`、查询特性 `features`，来源 `manual` / `catalog` / `adapter` / `probe`），可在后端页编辑，或对 adapter 后端执行「探测能力」。
-  - 能力过滤与可排序的路由规则：按 target、路径前缀、查询参数键/键值、订阅 ID/域名/User-Agent 匹配；动作约束支持严格要求 target、必需特性、限定后端、必需标签、是否允许未配置能力的后端，以及规则无候选时按 `fallbackAny` 退回基础候选。请求日志会记录命中的规则名称与选择/过滤原因，「转换器」页提供路由模拟器（不消耗真实分配状态）。
+- **内置转换器托管与 subconverter 接口适配**
+  - 后台「转换器」页提供转换器目录：目前自部署后端仅支持 `subconverter` 引擎，仅支持 Docker 托管安装 subconverter 官方镜像仓库（`tindy2013/subconverter`，容器端口 25500）。安装弹窗按「转换器 → 镜像」顺序选择，内置官方 latest / 0.9.0 / 0.8.1 镜像预设并支持自定义标签或官方镜像地址（其他镜像仓库会被拒绝）；不再提供单独的快速安装卡片，也不再提供本地受管进程 / 二进制安装方式。默认安装加入同一 Docker 网络并预设可修改的随机容器 IP，不映射宿主机端口；旧版本遗留的进程模式实例升级后会标记为不可用，仅支持卸载后改用 Docker 重新安装。
+  - Docker 托管实例支持实例级自定义配置：选择挂载网络（从 Docker 网络列表选择，留空沿用全局默认）、bind/命名卷挂载（只读/读写）、端口映射（宿主机 IP/端口/协议）、DNS、额外 Hosts、环境变量与重启策略，可在安装时填写或安装后在「容器配置」中修改并自动重建容器；配置会随更新与回滚保留。
+  - 后端页「添加节点」支持直接「关联已部署转换器」：自动带出实例的运行地址与 Token，已自动登记的转换器无需重复填写（可直接编辑该托管后端的权重/启停/超时/标签）；仅保留手动添加外部 subconverter 后端作为备用入口。
+  - 托管实例自动登记为受保护的「托管后端」（`source=managed`），启停、更新、回滚、卸载都会同步后端池；Docker 更新采用蓝绿流程（新容器健康检查通过后再切换后端，失败保留旧版本并清理新容器），支持手动检查更新/更新/回滚/查看日志（弹窗支持刷新与一键复制），以及按实例开启自动更新与检查间隔（后台任务按 `CONVERTER_AUTO_UPDATE_CHECK_SEC` 定期扫描）。
   - 指标权重建议：基于各后端的请求数、成功率、EWMA 延迟与熔断状态计算建议权重，仅作为建议展示，不会自动修改后端权重。
-  - Docker 驱动通过受限 `docker-socket-proxy` 提供的 HTTP API 工作（`DOCKER_API_URL` 或后台「转换器 → Docker 设置」），仓库提供 `docker-compose.managed.yml` 叠加层。**Docker API 具备宿主机容器管理权限，请仅在可信内网通过受限代理使用，切勿直接暴露公网。**
+  - **对外接口与扩展方式**：公网监听仅透出 subconverter 兼容接口（`/sub`、`/convert` 等），不暴露自定义适配器协议或内部管理接口；适配逻辑内置在本项目内，后期如需支持其他转换引擎，将在项目内部新增内置适配层扩展，不再通过外部 Adapter 容器协议接入。
+  - Docker 驱动默认挂载并自动检测本机 Docker socket（`unix:///var/run/docker.sock`），无需配置即可托管转换器；也支持 `DOCKER_API_URL` / `DOCKER_HOST` 或后台「转换器 → Docker 设置」指定 `unix://`、`tcp://`、受限 `docker-socket-proxy` 的 HTTP(S) 地址（`docker-compose.managed.yml` 为可选加固层）。**Docker 连接具备宿主机容器管理权限（挂载本机 socket 等同宿主机 root 权限），请仅在可信环境使用，切勿暴露公网。**
 
 ## 文档
 
@@ -97,56 +101,42 @@
 docker pull ghcr.io/geekmus/subgate:latest
 ```
 
-### Docker Compose
+### Docker Compose（一条命令开箱即用）
 
-仓库内的 `docker-compose.yml` 默认直接拉取该镜像（同时启动一个仅内网可达的 `tindy2013/subconverter` 后端节点）：
+仓库内的 `docker-compose.yml` 默认直接拉取该镜像并启动一个仅内网可达的 `tindy2013/subconverter` 后端节点，同时默认完成以下配置，无需额外叠加文件或环境变量：
+
+- 发布转换入口 `${PUBLIC_BIND:-0.0.0.0}:${PORT:-27100}:${PORT:-27100}` 与仅宿主机回环可访问的管理后台 `127.0.0.1:${ADMIN_PORT:-27101}:${ADMIN_PORT:-27101}`；
+- 使用 `./data:/data` 宿主机路径挂载（bind mount，不使用命名卷）持久化数据库与配置；
+- 挂载本机 Docker socket（`${DOCKER_SOCKET_PATH:-/var/run/docker.sock}:/var/run/docker.sock`），subgate 启动后会自动识别为 `unix:///var/run/docker.sock`，后台「转换器」开箱即可安装、更新与回滚 subconverter 容器。
 
 ```bash
-cp .env.example .env
-# ADMIN_PASSWORD 可留空：首次启动会生成随机密码并输出到日志；按需设置 UPSTREAM_TOKEN 等
-docker compose pull
-# 基础配置不发布任何宿主机端口，适合反向代理通过 Docker 网络访问
+# 可选：cp .env.example .env 后按需修改端口、UPSTREAM_TOKEN 等；ADMIN_PASSWORD 留空会自动生成随机密码并输出到日志
 docker compose up -d
-
-# 如需直接映射宿主机端口，显式叠加端口映射层（推荐）
-docker compose -f docker-compose.yml -f docker-compose.ports.yml up -d
 
 # 未设置 ADMIN_PASSWORD 时，从容器日志查看随机初始密码
 docker compose logs subgate 2>&1 | grep "generated random admin password"
 ```
 
-如需在后台直接托管安装、更新或回滚转换器容器，可额外叠加 `docker-compose.managed.yml`（新增受限的 `docker-socket-proxy` 服务，并向 `subgate` 注入 `DOCKER_API_URL` / `DOCKER_NETWORK` / `CONVERTERS_DIR`）：
-
-```bash
-docker compose -f docker-compose.yml -f docker-compose.ports.yml -f docker-compose.managed.yml up -d
-```
-
-> **安全提示**：`docker-socket-proxy` 代理了 Docker Engine API，具备在宿主机创建/启动/停止/删除容器的权限；请仅在可信内网使用，不要发布其端口，也不需要后台托管功能时不要加载该叠加层。后台「转换器 → Docker 设置」另有安全提示与连接测试。
-
-基础 `docker-compose.yml` **不会发布任何宿主机端口**；只有显式加载 `docker-compose.ports.yml` 才会映射端口：
-
-- `${PUBLIC_BIND:-0.0.0.0}:${PORT:-27100}:${PORT:-27100}`：对外转换入口（默认 27100，可用 `.env` 的 `PORT` / `PUBLIC_BIND` 调整）
-- `127.0.0.1:${ADMIN_PORT:-27101}:${ADMIN_PORT:-27101}`：管理后台，仅宿主机本机可访问（需管理员密码登录）
-- `./data:/data`：推荐的宿主机路径挂载（bind mount，不使用命名卷），数据库保存在 `./data`（基础配置始终包含）
-
-启动后（以加载端口映射层为例）：
+启动后：
 
 - 订阅转换入口：`http://<host>:27100/sub?target=clash&url=...`（管理路径在此端口不可达）
-- 管理后台：`http://127.0.0.1:27101/admin/`（默认仅本机可访问；未设置 `ADMIN_PASSWORD` 时首次登录使用日志中的随机初始密码，登录后在「系统」页修改管理密码）
+- 管理后台：`http://127.0.0.1:27101/admin/`（默认仅宿主机本机可访问；远程管理推荐 `ssh -L 27101:127.0.0.1:27101 user@server` 后打开 `http://127.0.0.1:27101/admin/`）
+- Docker 连接：自动检测容器内挂载的 `/var/run/docker.sock`；也可在 `.env` 中设置 `DOCKER_API_URL`（支持 `unix://`、`tcp://`、`http(s)://`，留空恢复自动检测）或 `DOCKER_SOCKET_PATH` 覆盖宿主机 socket 路径。后台「转换器 → Docker 设置」保存后的配置优先于环境变量。
+
+> **安全提示**：默认挂载 `/var/run/docker.sock` 后，subgate 容器拥有与宿主机 root 等价的 Docker 控制权限，仅应在可信环境使用；如不需要后台托管转换器，可删除 `docker-compose.yml` 中挂载 `docker.sock` 的那一行。如需保留托管功能但降低权限，可改用受限 `docker-socket-proxy` 加固层（需要 Docker Compose v2.24+ 以支持 `!override` 移除默认 socket 挂载）：
+>
+> ```bash
+> docker compose -f docker-compose.yml -f docker-compose.managed.yml up -d
+> ```
+>
+> 加固层会启动仅内网暴露 2375 的 `docker-socket-proxy` 并注入 `DOCKER_API_URL=http://docker-socket-proxy:2375`；不要将 Docker API 或代理端口发布到宿主机/公网。后台「转换器 → Docker 设置」另有安全提示与连接测试。
+
+如仅通过反向代理或 Docker 内网访问、不希望发布宿主机端口，可删除 `docker-compose.yml` 的 `ports` 段；端口可通过 `.env` 的 `PUBLIC_BIND` / `PORT` / `ADMIN_PORT` 调整。如管理后台必须由内网其他机器直接访问，请将管理端口绑定限制到具体内网网卡地址（如 `192.168.1.10:${ADMIN_PORT:-27101}:${ADMIN_PORT:-27101}`）并配置防火墙来源白名单，切勿发布为 `0.0.0.0:27101`。
 - 如果已在后台修改过密码，后续启动不会再生成随机密码；密码以 Argon2id 加盐哈希保存在数据库，重启后保持不变
-
-远程管理时推荐使用 SSH 端口转发（不要修改为公网映射）：
-
-```bash
-ssh -L 27101:127.0.0.1:27101 user@your-server
-# 然后用本地浏览器打开 http://127.0.0.1:27101/admin/
-```
-
-如管理后台必须由内网其他机器直接访问，请在 `docker-compose.ports.yml` 中把管理端口绑定限制到具体内网网卡地址（如 `192.168.1.10:${ADMIN_PORT:-27101}:${ADMIN_PORT:-27101}`）并配置防火墙来源白名单，切勿发布为 `0.0.0.0:27101`。
 
 ### 直接使用 docker run（推荐路径挂载）
 
-不使用 Compose 时（假设已有可访问的 subconverter 后端服务）。镜像已内置默认监听端口（公网 `27100`、管理 `27101`）、声明 `EXPOSE 27100 27101` 并提供数据目录 `/data`，无需额外环境变量；**端口默认不发布到宿主机**（必须显式传入 `-p`）；**请务必使用宿主机路径挂载（bind mount）持久化数据，不要使用命名卷（volume）**：
+不使用 Compose 时（假设已有可访问的 subconverter 后端服务）。镜像已内置默认监听端口（公网 `27100`、管理 `27101`）、声明 `EXPOSE 27100 27101` 并提供数据目录 `/data`，无需额外环境变量；**端口默认不发布到宿主机**（必须显式传入 `-p`）；**请务必使用宿主机路径挂载（bind mount）持久化数据，不要使用命名卷（volume）**。额外挂载 Docker socket 后即可在后台托管转换器，程序会自动识别，无需配置 `DOCKER_API_URL`：
 
 ```bash
 # 准备宿主机数据目录（使用绝对路径或 $PWD/data 这类明确路径）
@@ -155,17 +145,20 @@ mkdir -p /opt/subgate/data
 docker run -d --name subgate --restart unless-stopped \
   -p 27100:27100 \
   -p 127.0.0.1:27101:27101 \
-  -e UPSTREAM_URL=http://<subconverter-host>:25500 \
   -v /opt/subgate/data:/data \
+  -v /var/run/docker.sock:/var/run/docker.sock \
+  -e UPSTREAM_URL=http://<subconverter-host>:25500 \
   ghcr.io/geekmus/subgate:latest
 
 # 首次启动未设置 ADMIN_PASSWORD 时，从日志查看随机初始密码
 docker logs subgate 2>&1 | grep "generated random admin password"
 ```
 
+- **Docker 自动连接**：挂载 `/var/run/docker.sock` 后会自动识别为 `unix:///var/run/docker.sock`；也可显式传入 `-e DOCKER_API_URL=...`（支持 `unix://`、`npipe:////./pipe/docker_engine`（Windows Docker Desktop）、`tcp://`、`http(s)://`）或 `-e DOCKER_HOST=...`。如不需要托管转换器或不希望授予 Docker 控制权限，删除 `-v /var/run/docker.sock:/var/run/docker.sock` 一行即可。
 - `ADMIN_PASSWORD` 完全可选：不设置时自动生成随机初始密码并打印到容器日志；也可在后台「系统」页修改管理密码，修改后持久化到数据库。
 - 如确实需要固定初始密码，可额外传入 `-e ADMIN_PASSWORD='<强密码>'`；后台修改密码后以数据库中的密码为准。
 - 数据持久化必须映射到 `/data`（例如 `-v /opt/subgate/data:/data` 或 `-v "$PWD/data:/data"`），不要使用命名卷；删除或更换该目录会丢失数据库、配置和已修改的密码。
+- 安全提示：挂载 Docker socket 等同于授予容器宿主机 root 级 Docker 控制权限，请仅在可信环境使用；如需最小权限，改用 `docker run` 时不要挂载 socket，或使用 `docker-compose.managed.yml` 的受限 socket 代理方案。
 
 ### 镜像标签与版本发布
 
@@ -217,7 +210,7 @@ cp .env.example .env
 - **修改/重置管理密码**：已登录时可进入后台「系统 → 管理密码」修改（需校验当前密码，保存后其他会话失效）；忘记密码时可在服务端或容器内执行 `subgate set-admin-password '新密码'`（或省略参数从标准输入读取），命令会更新数据库中的 Argon2id 密码哈希、撤销持久登录令牌并关闭两步验证（TOTP），执行后重启服务或容器生效。
 - **数据安全与配置迁移**：`SUBGATE_SECRET_KEY` 用于加密后端 Token 与订阅快照原文；后台「系统」页支持导出或导入包含后端节点、分配与缓存设置、防护设置和黑名单规则的配置（不包含请求日志与订阅快照）；数据库文件位于挂载的 `data/` 目录，包含日志、订阅快照与节点凭据，可直接按需复制备份并注意访问权限；可在「系统 → 存储与数据」查看数据库/缓存占用并按类别清理日志、快照等运行数据。
 - **转换测试**：后台「转换测试」页已替换为内嵌外部转换测试页面（默认 `https://sub.geekmus.com/`）。iframe 地址在运行时从仓库根目录 `convert-test.json` 获取：优先 `https://cdn.jsdelivr.net/gh/geekMus/subgate@main/convert-test.json`，失败时回退 `https://raw.githubusercontent.com/geekMus/subgate/main/convert-test.json`，均失败或格式无效时使用内置默认地址；其他实例也可直接读取该 JSON。已获取过的地址缓存在浏览器 `localStorage`（`sg_convert_test_url`），再次进入先显示缓存地址并后台刷新清单；最新地址有变化时弹出带“切换”按钮的 toast：点击后立即切换，不点击则本次保持旧地址但缓存已更新，下次进入直接显示新地址。管理端 CSP 已允许 `sub.geekmus.com` / jsDelivr 的 iframe 与清单拉取；原 `POST /api/admin/convert-test` API 仍保留；清单返回的 iframe 地址仅允许 `https://sub.geekmus.com` 与 `https://cdn.jsdelivr.net`，其他域名会被拒绝并保留当前页面。
-- **版本号规则**：参考 Simple Theme，仅使用日期版本：发布为 `YYYY.MM.DD`（同一天再次发布自动递增 `.1`、`.2`…），开发构建为 `YYYY.MM.DD+dev`。镜像发布工作流按 `Asia/Shanghai` 当天日期自动计算版本，并通过构建参数 `APP_VERSION`、`APP_COMMIT`、`APP_BRANCH` 注入镜像；本地构建按 `APP_VERSION` 环境变量 → 仓库根目录 `VERSION` 文件 → 与当前提交精确匹配的日期 git tag（如 `v2026.12.19`）→ 当前日期 `+dev` 解析，提交号与分支优先取 `APP_COMMIT` / `APP_BRANCH`，其次取 git，缺失时显示 `unknown`。界面侧栏、`/api/admin/me` 与公网 `/version` 使用同一版本号。
+- **版本号规则**：采用纯日期版本：发布为 `YYYY.MM.DD`（同一天再次发布自动递增 `.1`、`.2`…），开发构建为 `YYYY.MM.DD+dev`。镜像发布工作流按 `Asia/Shanghai` 当天日期自动计算版本，并通过构建参数 `APP_VERSION`、`APP_COMMIT`、`APP_BRANCH` 注入镜像；本地构建按 `APP_VERSION` 环境变量 → 仓库根目录 `VERSION` 文件 → 与当前提交精确匹配的日期 git tag（如 `v2026.12.19`）→ 当前日期 `+dev` 解析，提交号与分支优先取 `APP_COMMIT` / `APP_BRANCH`，其次取 git，缺失时显示 `unknown`。界面侧栏、`/api/admin/me` 与公网 `/version` 使用同一版本号。
 - **对外版本标识**：公网 `/version` 由本服务直接生成，默认返回 `subgate v<版本号>`；在后台「设置 → 公开 /version 标识」填写提供者名称（如 `mus`）后返回 `subgate v<版本号> provided by mus`，保存后立即生效。环境变量 `VERSION_PROVIDER` 仅作为初始默认值，后台设置保存后优先使用数据库中的值。
 - **精简展示与信息边界**：公网 `27100` 的 `/` 保留 header（图标、项目名、主题切换）、转换入口与内置使用说明（拼 URL 步骤、常用参数、动态示例与复制按钮），不展示仓库地址、底部链接、构建号、控制台归属信息或管理入口；公网错误页只显示状态码、简短标题与返回首页按钮。管理登录页只保留品牌、主题切换图标（跟随系统 / 浅色 / 深色循环）与密码登录表单，不展示底部链接、版本或版权信息；登录后左侧边栏仅显示品牌、日期版本号与分组导航（监控 / 节点 / 系统），顶栏显示当前页面标题、后端状态胶囊、主题切换图标与退出登录入口，`/api/admin/me` 不返回提交号、分支或构建时间。
 

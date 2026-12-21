@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import type { AuthState } from "@shared/types";
-import { AlertCircle, Eye, EyeOff } from "lucide-vue-next";
 import { nextTick, ref } from "vue";
 import { api, ApiError } from "../api";
 import BrandMark from "./ui/BrandMark.vue";
@@ -13,13 +12,12 @@ const emit = defineEmits<{
 }>();
 
 const token = ref("");
-const showToken = ref(false);
 const remember = ref(true);
 const loading = ref(false);
 const error = ref("");
 const totp = ref("");
 const totpRequired = ref(false);
-const totpInput = ref<HTMLInputElement | null>(null);
+const totpInput = ref<{ focus: () => void } | null>(null);
 
 async function submit() {
   if (!token.value.trim()) {
@@ -78,32 +76,21 @@ async function submit() {
           <form class="st-login-form" @submit.prevent="submit">
             <div>
               <label for="admin-token" class="st-label">管理密码</label>
-              <div class="st-login-input-wrap">
-                <input
-                  id="admin-token"
-                  v-model="token"
-                  :type="showToken ? 'text' : 'password'"
-                  autocomplete="current-password"
-                  placeholder="请输入管理密码"
-                  class="field st-login-input"
-                  autofocus
-                />
-                <button
-                  type="button"
-                  class="st-icon-btn st-login-eye"
-                  :aria-label="showToken ? '隐藏密码' : '显示密码'"
-                  :title="showToken ? '隐藏密码' : '显示密码'"
-                  @click="showToken = !showToken"
-                >
-                  <EyeOff v-if="showToken" class="h-4 w-4" />
-                  <Eye v-else class="h-4 w-4" />
-                </button>
-              </div>
+              <el-input
+                id="admin-token"
+                v-model="token"
+                type="password"
+                show-password
+                autocomplete="current-password"
+                placeholder="请输入管理密码"
+                class="st-login-input"
+                autofocus
+              />
             </div>
 
             <div v-if="totpRequired">
               <label for="admin-totp" class="st-label">两步验证码</label>
-              <input
+              <el-input
                 id="admin-totp"
                 ref="totpInput"
                 v-model="totp"
@@ -112,16 +99,20 @@ async function submit() {
                 maxlength="6"
                 autocomplete="one-time-code"
                 placeholder="6 位验证码"
-                class="field mono st-login-input"
+                class="mono st-login-input"
               />
             </div>
 
             <UiCheckbox v-model="remember" label="保持登录（30 天免登录）" />
 
-            <p v-if="error" class="st-login-error" role="alert">
-              <AlertCircle class="h-4 w-4 shrink-0" />
-              <span>{{ error }}</span>
-            </p>
+            <el-alert
+              v-if="error"
+              :title="error"
+              type="error"
+              :closable="false"
+              show-icon
+              class="st-login-error"
+            />
 
             <UiButton type="submit" variant="primary" size="lg" block :loading="loading" class="st-login-submit">
               {{ loading ? "登录中..." : "登录" }}
@@ -258,36 +249,29 @@ async function submit() {
   gap: 14px;
 }
 
-.st-login-input-wrap {
-  position: relative;
+.st-login-input :deep(.el-input__wrapper) {
+  height: 38px;
+  padding: 0 11px;
 }
 
-.st-login-input {
-  height: 38px;
-  padding-right: 40px;
+.st-login-input :deep(.el-input__inner) {
+  height: 36px;
   font-size: 0.84rem;
 }
 
-.st-login-eye {
-  position: absolute;
-  top: 50%;
-  right: 3px;
-  width: 32px;
-  height: 32px;
-  transform: translateY(-50%);
-}
-
-.st-login-error {
-  display: flex;
-  align-items: flex-start;
-  gap: 6px;
-  margin: 0;
+.st-login-error.el-alert {
   padding: 8px 10px;
   border-radius: var(--st-r-sm);
   background: var(--st-danger-soft);
   color: var(--st-danger);
   font-size: 0.75rem;
   line-height: 1.45;
+}
+
+.st-login-error.el-alert :deep(.el-alert__title),
+.st-login-error.el-alert :deep(.el-alert__icon) {
+  color: var(--st-danger);
+  font-size: inherit;
 }
 
 .st-login-submit {
@@ -319,6 +303,43 @@ async function submit() {
   .st-login-card {
     padding: 22px 20px;
     border-radius: 12px;
+  }
+}
+
+@media (max-width: 639px) {
+  .st-login-title {
+    font-size: 1.35rem;
+  }
+
+  .st-login-card {
+    gap: 16px;
+    padding: 24px 20px;
+    border-radius: 14px;
+  }
+
+  .st-login-input :deep(.el-input__wrapper) {
+    height: 46px;
+    padding: 0 13px;
+  }
+
+  .st-login-input :deep(.el-input__inner) {
+    height: 44px;
+    font-size: 16px;
+  }
+
+  .st-login-submit {
+    height: 46px;
+    font-size: 15px;
+  }
+
+  .st-login-error.el-alert {
+    padding: 10px 12px;
+    font-size: 13px;
+  }
+
+  .st-login-error.el-alert :deep(.el-alert__title),
+  .st-login-error.el-alert :deep(.el-alert__icon) {
+    font-size: 13px;
   }
 }
 </style>

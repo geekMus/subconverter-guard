@@ -1,25 +1,20 @@
 <script setup lang="ts">
 import type {
-  BackendView,
   CatalogEngine,
   ConverterActionResponse,
   ConverterInstanceView,
   ConverterSettingsView,
   ConverterTestResult,
-  RouteSimulationResult,
-  RoutingRule,
-  RoutingSettings,
+  DockerNetworkDetail,
   WeightSuggestionItem,
   WeightSuggestionsResponse,
 } from "@shared/types";
 import {
   Activity,
-  ArrowDown,
-  ArrowUp,
   Boxes,
+  Copy,
   Download,
   FileText,
-  FlaskConical,
   Play,
   Plus,
   RefreshCw,
@@ -30,11 +25,22 @@ import {
   Square,
   Trash2,
 } from "lucide-vue-next";
-import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
+import { computed, onMounted, reactive, ref } from "vue";
 import { api } from "../api";
+import { copyToClipboard } from "../clipboard";
+import {
+  dockerFormFromConfig,
+  dockerFormToConfig,
+  emptyDockerForm,
+  engineImageRepository,
+  imageMatchesEngine,
+  randomIpForNetwork,
+  resolveEngineImage,
+  type DockerFormState,
+} from "../converterDockerForm";
 import { formatTime } from "../format";
+import ConverterDockerFields from "./ConverterDockerFields.vue";
 import ConfirmDialog from "./ui/ConfirmDialog.vue";
-import DraftSaveBar from "./ui/DraftSaveBar.vue";
 import EmptyState from "./ui/EmptyState.vue";
 import UiButton from "./ui/UiButton.vue";
 import UiDialog from "./ui/UiDialog.vue";
@@ -52,33 +58,67 @@ const loadError = ref("");
 const busyKey = ref<string | null>(null);
 
 const catalogEngines = ref<CatalogEngine[]>([]);
-const catalogWarnings = ref<string[]>([]);
 const instances = ref<ConverterInstanceView[]>([]);
 const converterSettings = ref<ConverterSettingsView | null>(null);
-const poolBackends = ref<BackendView[]>([]);
-const routing = ref<RoutingSettings | null>(null);
+const dockerUsesLocalEndpoint = computed(() =>
+  /^(unix:\/\/|npipe:)/i.test(converterSettings.value?.dockerApiUrl ?? ""),
+);
 const weight = ref<WeightSuggestionsResponse | null>(null);
 const loadingWeight = ref(false);
+const dockerNetworks = ref<string[]>([]);
+const dockerNetworkDetails = ref<DockerNetworkDetail[]>([]);
+const dockerResolvedNetwork = ref("");
+const loadingDockerNetworks = ref(false);
+const dockerNetworksError = ref("");
+
+const FALLBACK_ENGINE: CatalogEngine = {
+  id: "subconverter",
+  name: "subconverter",
+  description: "官方订阅转换引擎，支持 Clash / Surge / V2Ray / Sing-box 等格式转换。",
+  driver: "docker",
+  engine: "subconverter",
+  protocol: "subconverter",
+  image: "tindy2013/subconverter:latest",
+  imageRepository: "tindy2013/subconverter",
+  images: [
+    {
+      id: "latest",
+      label: "官方最新版",
+      tag: "latest",
+      image: "tindy2013/subconverter:latest",
+      description: "跟随官方 latest 标签，适合大多数场景。",
+    },
+    {
+      id: "0.9.0",
+      label: "官方 0.9.0",
+      tag: "0.9.0",
+      image: "tindy2013/subconverter:0.9.0",
+      description: "固定版本，便于复现与稳定运行。",
+    },
+    {
+      id: "0.8.1",
+      label: "官方 0.8.1",
+      tag: "0.8.1",
+      image: "tindy2013/subconverter:0.8.1",
+      description: "较旧的官方稳定版本。",
+    },
+  ],
+  defaultPort: 25500,
+  containerPort: 25500,
+  healthPath: "/version",
+  multiInstance: true,
+  requiresImage: true,
+  docsUrl: "https://github.com/tindy2013/subconverter",
+  tags: ["docker", "内置推荐", "subconverter"],
+};
 
 const DRIVER_LABELS: Record<string, string> = {
   docker: "Docker 容器",
-  process: "受管进程",
-};
-
-const ENGINE_LABELS: Record<string, string> = {
-  subconverter: "subconverter",
-  adapter: "adapter 协议",
+  process: "受管进程（已移除）",
 };
 
 function errMessage(err: unknown): string {
   return err instanceof Error ? err.message : "未知错误";
-}
-
-function splitList(raw: string): string[] {
-  return raw
-    .split(/[,\s，]+/)
-    .map((item) => item.trim())
-    .filter(Boolean);
 }
 
 function shortDigest(value: string): string {
@@ -95,13 +135,16 @@ function statusMeta(inst: ConverterInstanceView): { label: string; className: st
   return { label: inst.status, className: "" };
 }
 
-function capabilitySummary(targets: string[], features: string[], limit = 4): string {
-  if (targets.length === 0 && features.length === 0) return "未配置能力画像（作为通配后端）";
-  const parts: string[] = [];
-  const targetText = targets.slice(0, limit).join(" / ") + (targets.length > limit ? " +" + (targets.length - limit) : "");
-  const featureText = features.slice(0, limit).join(" / ") + (features.length > limit ? " +" + (features.length - limit) : "");
-  if (targets.length > 0) parts.push("格式：" + (targetText || "—"));
-  if (features.length > 0) parts.push("特性：" + (featureText || "—"));
+function dockerConfigSummary(inst: ConverterInstanceView): string {
+  const cfg = inst.dockerConfig;
+  if (!cfg) return "";
+  const parts = [cfg.network ? "网络 " + cfg.network : "默认网络"];
+  if (cfg.ipAddress) parts.push("IP " + cfg.ipAddress);
+  if (cfg.mounts.length > 0) parts.push("挂载 " + cfg.mounts.length);
+  if (cfg.ports.length > 0) parts.push("端口 " + cfg.ports.length);
+  if (cfg.dns.length > 0) parts.push("DNS " + cfg.dns.length);
+  if (cfg.extraHosts.length > 0) parts.push("Hosts " + cfg.extraHosts.length);
+  if (cfg.restartPolicy && cfg.restartPolicy !== "unless-stopped") parts.push(cfg.restartPolicy);
   return parts.join(" · ");
 }
 
@@ -116,38 +159,26 @@ async function loadWeight() {
   }
 }
 
-function rebuildRuleForms() {
-  const rules = routing.value?.rules ?? [];
-  ruleForms.value = rules.map((rule) => ruleToForm(rule));
-  filterDraft.value = routing.value?.capabilityFilterEnabled !== false;
-}
-
 async function loadAll() {
   loading.value = true;
   loadError.value = "";
   try {
-    const [catalogRes, listRes, routingRes, poolRes, weightRes] = await Promise.all([
+    const [catalogRes, listRes, weightRes] = await Promise.all([
       api.converterCatalog(),
       api.converters(),
-      api.getRouting(),
-      api.backends(),
       api.weightSuggestions().catch(() => null),
     ]);
     catalogEngines.value = catalogRes.engines;
-    catalogWarnings.value = catalogRes.warnings ?? [];
     instances.value = listRes.items;
     converterSettings.value = {
       dockerApiUrl: listRes.settings.dockerApiUrl,
       dockerNetwork: listRes.settings.dockerNetwork,
       dockerConfigured: listRes.settings.dockerConfigured,
-      convertersDir: catalogRes.defaults.convertersDir,
       autoUpdateCheckIntervalSec: 0,
     };
     dockerForm.dockerApiUrl = listRes.settings.dockerApiUrl;
     dockerForm.dockerNetwork = listRes.settings.dockerNetwork;
-    routing.value = routingRes;
-    rebuildRuleForms();
-    poolBackends.value = poolRes.items;
+    if (listRes.settings.dockerConfigured) void loadDockerNetworks();
     weight.value = weightRes;
   } catch (err) {
     loadError.value = errMessage(err);
@@ -177,6 +208,38 @@ const savingSettings = ref(false);
 const testingSettings = ref(false);
 const testResult = ref<ConverterTestResult | null>(null);
 
+const dockerNetworkOptions = computed(() => {
+  const names = new Set(
+    dockerNetworks.value.filter((name) => name && name !== "host" && name !== "none"),
+  );
+  const options = [{ value: "", label: "自动识别" }];
+  for (const name of names) options.push({ value: name, label: name });
+  const current = dockerForm.dockerNetwork.trim();
+  if (current && !names.has(current)) options.push({ value: current, label: current + "（当前）" });
+  return options;
+});
+
+async function loadDockerNetworks() {
+  if (loadingDockerNetworks.value) return;
+  loadingDockerNetworks.value = true;
+  dockerNetworksError.value = "";
+  try {
+    const res = await api.converterDockerNetworks();
+    dockerNetworks.value = res.ok ? (res.networks ?? []) : [];
+    dockerNetworkDetails.value = res.ok ? (res.details ?? []) : [];
+    dockerResolvedNetwork.value = res.ok ? (res.resolvedNetwork ?? "") : "";
+    if (!res.ok) dockerNetworksError.value = res.error ?? "无法读取 Docker 网络列表";
+    ensureInstallNetworkPreset();
+  } catch (err) {
+    dockerNetworks.value = [];
+    dockerNetworkDetails.value = [];
+    dockerResolvedNetwork.value = "";
+    dockerNetworksError.value = errMessage(err);
+  } finally {
+    loadingDockerNetworks.value = false;
+  }
+}
+
 async function saveDockerSettings() {
   if (savingSettings.value) return;
   savingSettings.value = true;
@@ -196,6 +259,7 @@ async function saveDockerSettings() {
       };
     }
     testResult.value = null;
+    void loadDockerNetworks();
     emit("notify", "Docker 设置已保存", "ok");
   } catch (err) {
     emit("notify", "保存 Docker 设置失败：" + errMessage(err), "err");
@@ -215,6 +279,11 @@ async function testDockerSettings() {
     });
     testResult.value = res;
     if (res.ok) {
+      if (res.networks) dockerNetworks.value = res.networks;
+      if (res.details) dockerNetworkDetails.value = res.details;
+      if (res.resolvedNetwork) dockerResolvedNetwork.value = res.resolvedNetwork;
+      ensureInstallNetworkPreset();
+      dockerNetworksError.value = "";
       emit("notify", "Docker API 连接正常（API " + (res.apiVersion ?? "?") + "）", "ok");
     } else {
       emit("notify", "Docker API 连接失败：" + (res.error ?? "未知错误"), "err");
@@ -232,65 +301,93 @@ async function testDockerSettings() {
 // ---------------------------------------------------------------------------
 const installModal = reactive({
   open: false,
-  engine: "subconverter",
-  driver: "docker",
   name: "",
-  image: "",
+  engine: "subconverter",
+  imagePreset: "latest",
+  customImage: "",
   port: 25500,
-  command: "",
-  argsText: "",
   envText: "",
-  binaryUrl: "",
-  binarySha256: "",
-  healthUrl: "",
   autoUpdate: false,
   updateIntervalSec: 3600,
-  capTargets: "",
-  capFeatures: "",
   submitting: false,
   error: "",
 });
+const installDockerForm = reactive<DockerFormState>(emptyDockerForm());
 
-const engineOptions = computed(() =>
-  catalogEngines.value.map((entry) => ({ value: entry.id, label: entry.name })),
+const installEngines = computed(() =>
+  catalogEngines.value.length > 0 ? catalogEngines.value : [FALLBACK_ENGINE],
 );
-const driverOptions = [
-  { value: "docker", label: "Docker 容器（托管实例）" },
-  { value: "process", label: "本地受管进程（非 Docker）" },
-];
-const selectedCatalogEngine = computed(
-  () => catalogEngines.value.find((entry) => entry.id === installModal.engine) ?? null,
+const installEngineOptions = computed(() =>
+  installEngines.value.map((entry) => ({ value: entry.id, label: entry.name })),
+);
+const selectedInstallEngine = computed(
+  () => installEngines.value.find((entry) => entry.id === installModal.engine) ?? installEngines.value[0] ?? FALLBACK_ENGINE,
+);
+const installImageOptions = computed(() => {
+  const images = selectedInstallEngine.value.images ?? [];
+  return [
+    ...images.map((image) => ({ value: image.id, label: `${image.label}（${image.tag}）` })),
+    { value: "custom", label: "自定义镜像 / 标签" },
+  ];
+});
+const installImageRepository = computed(() => engineImageRepository(selectedInstallEngine.value));
+const installResolvedImage = computed(() =>
+  resolveEngineImage(selectedInstallEngine.value, installModal.imagePreset, installModal.customImage),
 );
 
-function applyEngineDefaults(engineId: string) {
-  const entry = catalogEngines.value.find((item) => item.id === engineId);
-  if (!entry) return;
-  installModal.image = entry.image;
-  installModal.port = entry.defaultPort || (engineId === "adapter" ? 8080 : 25500);
+function applyEngineDefaults(engineId = installModal.engine) {
+  const entry =
+    installEngines.value.find((item) => item.id === engineId) ??
+    installEngines.value[0] ??
+    FALLBACK_ENGINE;
+  installModal.engine = entry.id;
+  installModal.port = entry.defaultPort || 25500;
+  installModal.imagePreset = entry.images?.[0]?.id ?? "latest";
+  installModal.customImage = "";
 }
 
-function openInstall(engineId = "subconverter", driver: "docker" | "process" = "docker") {
+function onInstallEngineChange(value: string) {
+  installModal.engine = value;
+  applyEngineDefaults(value);
+  installModal.error = "";
+}
+
+function ensureInstallNetworkPreset() {
+  if (!installModal.open) return;
+  const details = dockerNetworkDetails.value;
+  if (details.length === 0) return;
+  if (!installDockerForm.network) {
+    const preferred =
+      dockerResolvedNetwork.value ||
+      dockerForm.dockerNetwork.trim() ||
+      details.find((item) => item.supportsStaticIp)?.name ||
+      details[0]?.name ||
+      "";
+    installDockerForm.network = preferred;
+  }
+  if (!installDockerForm.ipAddress && installDockerForm.network) {
+    installDockerForm.ipAddress = randomIpForNetwork(details, installDockerForm.network);
+  }
+}
+
+function openInstall() {
   Object.assign(installModal, {
     open: true,
-    engine: engineId,
-    driver,
     name: "",
-    image: "",
-    port: engineId === "adapter" ? 8080 : 25500,
-    command: "",
-    argsText: "",
+    engine: "subconverter",
+    imagePreset: "latest",
+    customImage: "",
+    port: 25500,
     envText: "",
-    binaryUrl: "",
-    binarySha256: "",
-    healthUrl: "",
     autoUpdate: false,
     updateIntervalSec: 3600,
-    capTargets: "",
-    capFeatures: "",
     submitting: false,
     error: "",
   });
-  applyEngineDefaults(engineId);
+  Object.assign(installDockerForm, emptyDockerForm());
+  applyEngineDefaults("subconverter");
+  ensureInstallNetworkPreset();
+  void loadDockerNetworks();
 }
 
 function parseEnvText(raw: string): Record<string, string> {
@@ -317,41 +414,33 @@ async function submitInstall() {
     installModal.error = "端口需在 1–65535 之间";
     return;
   }
+  const resolvedImage = installResolvedImage.value.trim();
+  if (!resolvedImage) {
+    installModal.error = "请选择镜像或填写自定义镜像 / 标签";
+    return;
+  }
+  if (!imageMatchesEngine(selectedInstallEngine.value, resolvedImage)) {
+    installModal.error = `所选转换器仅允许使用官方镜像仓库 ${installImageRepository.value}，请调整镜像地址`;
+    return;
+  }
+  let dockerConfig;
+  try {
+    dockerConfig = dockerFormToConfig(installDockerForm);
+  } catch (err) {
+    installModal.error = errMessage(err);
+    return;
+  }
   const payload: Record<string, unknown> = {
     name,
     engine: installModal.engine,
-    driver: installModal.driver,
+    driver: "docker",
+    image: resolvedImage,
     port,
+    env: parseEnvText(installModal.envText),
+    dockerConfig,
     autoUpdate: installModal.autoUpdate,
     updateIntervalSec: Math.min(86400, Math.max(60, Number(installModal.updateIntervalSec) || 3600)),
   };
-  if (installModal.driver === "docker") {
-    if (!installModal.image.trim()) {
-      installModal.error = "Docker 模式需要填写镜像地址";
-      return;
-    }
-    payload.image = installModal.image.trim();
-  } else {
-    const command = installModal.command.trim();
-    const binaryUrl = installModal.binaryUrl.trim();
-    if (!command && !binaryUrl) {
-      installModal.error = "进程模式需要填写启动命令或二进制下载地址";
-      return;
-    }
-    payload.command = command;
-    payload.args = installModal.argsText.split("\n").map((line) => line.trim()).filter(Boolean);
-    payload.env = parseEnvText(installModal.envText);
-    payload.binaryUrl = binaryUrl;
-    payload.binarySha256 = installModal.binarySha256.trim();
-    payload.healthUrl = installModal.healthUrl.trim();
-  }
-  if (installModal.engine === "subconverter") {
-    const targets = splitList(installModal.capTargets);
-    const features = splitList(installModal.capFeatures);
-    if (targets.length > 0 || features.length > 0) {
-      payload.capabilities = { targets, features, verified: false, source: "manual" };
-    }
-  }
   installModal.submitting = true;
   installModal.error = "";
   try {
@@ -374,7 +463,13 @@ async function submitInstall() {
 // ---------------------------------------------------------------------------
 const pendingDelete = ref<ConverterInstanceView | null>(null);
 const deleting = ref(false);
-const logsDialog = reactive({ open: false, title: "", text: "", loading: false });
+const logsDialog = reactive({
+  open: false,
+  title: "",
+  text: "",
+  loading: false,
+  instanceId: null as number | null,
+});
 
 async function instanceAction(inst: ConverterInstanceView, action: string) {
   const key = inst.id + ":" + action;
@@ -434,8 +529,12 @@ async function toggleAutoUpdate(inst: ConverterInstanceView) {
   }
 }
 
-async function changeInterval(inst: ConverterInstanceView, event: Event) {
-  const raw = Number((event.target as HTMLInputElement).value);
+function onIntervalChange(inst: ConverterInstanceView, value: number | undefined) {
+  void changeInterval(inst, value);
+}
+
+async function changeInterval(inst: ConverterInstanceView, value: number | undefined) {
+  const raw = Number(value);
   const interval = Math.min(86400, Math.max(60, Math.round(raw || 3600)));
   if (interval === inst.updateIntervalSec) return;
   try {
@@ -447,18 +546,37 @@ async function changeInterval(inst: ConverterInstanceView, event: Event) {
   }
 }
 
-async function viewLogs(inst: ConverterInstanceView) {
-  logsDialog.open = true;
-  logsDialog.title = "实例日志 · " + inst.name;
-  logsDialog.text = "";
+async function loadLogs(instanceId: number) {
   logsDialog.loading = true;
   try {
-    const res = await api.converterLogs(inst.id, 300);
+    const res = await api.converterLogs(instanceId, 300);
     logsDialog.text = res.logs || "（暂无日志输出）";
   } catch (err) {
     logsDialog.text = "读取日志失败：" + errMessage(err);
   } finally {
     logsDialog.loading = false;
+  }
+}
+
+function viewLogs(inst: ConverterInstanceView) {
+  logsDialog.open = true;
+  logsDialog.title = "实例日志 · " + inst.name;
+  logsDialog.instanceId = inst.id;
+  logsDialog.text = "";
+  void loadLogs(inst.id);
+}
+
+function refreshLogs() {
+  if (logsDialog.instanceId != null) void loadLogs(logsDialog.instanceId);
+}
+
+async function copyLogs() {
+  if (!logsDialog.text) return;
+  try {
+    await copyToClipboard(logsDialog.text);
+    emit("notify", "日志已复制到剪贴板", "ok");
+  } catch {
+    emit("notify", "复制失败，请手动选中复制", "err");
   }
 }
 
@@ -500,212 +618,51 @@ async function runAutoUpdate() {
 }
 
 // ---------------------------------------------------------------------------
-// Routing rules editor
+// Container config modal (Docker driver)
 // ---------------------------------------------------------------------------
-interface RuleForm {
-  id: string;
-  name: string;
-  enabled: boolean;
-  targets: string;
-  pathPrefix: string;
-  queryKeys: string;
-  queryContainsText: string;
-  subIdContains: string;
-  domainContains: string;
-  userAgentContains: string;
-  requireTarget: boolean;
-  requireFeatures: string;
-  allowedBackends: number[];
-  requiredTags: string;
-  allowUnconfigured: boolean;
-  fallbackAny: boolean;
-}
-
-const filterDraft = ref(true);
-const ruleForms = ref<RuleForm[]>([]);
-const savingRules = ref(false);
-
-function ruleToForm(rule: RoutingRule): RuleForm {
-  return {
-    id: rule.id,
-    name: rule.name,
-    enabled: rule.enabled,
-    targets: (rule.match?.targets ?? []).join(", "),
-    pathPrefix: rule.match?.pathPrefix ?? "",
-    queryKeys: (rule.match?.queryKeys ?? []).join(", "),
-    queryContainsText: (rule.match?.queryContains ?? [])
-      .map((pair) => pair.key + "=" + pair.value)
-      .join("\n"),
-    subIdContains: rule.match?.subIdContains ?? "",
-    domainContains: rule.match?.domainContains ?? "",
-    userAgentContains: rule.match?.userAgentContains ?? "",
-    requireTarget: rule.action?.requireTarget === true,
-    requireFeatures: (rule.action?.requireFeatures ?? []).join(", "),
-    allowedBackends: Array.isArray(rule.action?.allowedBackends) ? [...rule.action.allowedBackends] : [],
-    requiredTags: (rule.action?.requiredTags ?? []).join(", "),
-    allowUnconfigured: rule.action?.allowUnconfigured === true,
-    fallbackAny: rule.action?.fallbackAny !== false,
-  };
-}
-
-function formsToRules(): RoutingRule[] {
-  return ruleForms.value.map((form) => ({
-    id: form.id.trim(),
-    name: form.name.trim(),
-    enabled: form.enabled,
-    match: {
-      targets: splitList(form.targets).map((item) => item.toLowerCase()),
-      pathPrefix: form.pathPrefix.trim(),
-      queryKeys: splitList(form.queryKeys).map((item) => item.toLowerCase()),
-      queryContains: form.queryContainsText
-        .split("\n")
-        .map((line) => line.trim())
-        .filter(Boolean)
-        .map((line) => {
-          const idx = line.indexOf("=");
-          if (idx <= 0) return { key: line.toLowerCase(), value: "" };
-          return {
-            key: line.slice(0, idx).trim().toLowerCase(),
-            value: line.slice(idx + 1).trim(),
-          };
-        }),
-      subIdContains: form.subIdContains.trim(),
-      domainContains: form.domainContains.trim(),
-      userAgentContains: form.userAgentContains.trim(),
-    },
-    action: {
-      requireTarget: form.requireTarget,
-      requireFeatures: splitList(form.requireFeatures).map((item) => item.toLowerCase()),
-      allowedBackends: Array.from(new Set(form.allowedBackends)),
-      requiredTags: splitList(form.requiredTags).map((item) => item.toLowerCase()),
-      allowUnconfigured: form.allowUnconfigured,
-      fallbackAny: form.fallbackAny,
-    },
-  }));
-}
-
-const rulesDirty = computed(() => {
-  if (!routing.value) return false;
-  if (filterDraft.value !== (routing.value.capabilityFilterEnabled !== false)) return true;
-  return JSON.stringify(formsToRules()) !== JSON.stringify(routing.value.rules ?? []);
+const configModal = reactive({
+  open: false,
+  id: 0,
+  name: "",
+  submitting: false,
+  error: "",
 });
+const configDockerForm = reactive<DockerFormState>(emptyDockerForm());
 
-const routingDirtyCount = computed(() => {
-  if (!routing.value) return 0;
-  let count = filterDraft.value !== (routing.value.capabilityFilterEnabled !== false) ? 1 : 0;
-  const current = formsToRules();
-  const saved = routing.value.rules ?? [];
-  const max = Math.max(current.length, saved.length);
-  for (let i = 0; i < max; i++) {
-    if (JSON.stringify(current[i] ?? null) !== JSON.stringify(saved[i] ?? null)) count += 1;
-  }
-  return count;
-});
-
-watch(
-  [rulesDirty, routingDirtyCount],
-  ([dirty, count]) => emit("dirtyChange", dirty, dirty ? count : 0),
-  { immediate: true },
-);
-
-onBeforeUnmount(() => emit("dirtyChange", false, 0));
-
-function addRule() {
-  ruleForms.value.push({
-    id: "rule-" + Date.now(),
-    name: "规则 " + (ruleForms.value.length + 1),
-    enabled: true,
-    targets: "",
-    pathPrefix: "",
-    queryKeys: "",
-    queryContainsText: "",
-    subIdContains: "",
-    domainContains: "",
-    userAgentContains: "",
-    requireTarget: false,
-    requireFeatures: "",
-    allowedBackends: [],
-    requiredTags: "",
-    allowUnconfigured: false,
-    fallbackAny: true,
-  });
+function openConfig(inst: ConverterInstanceView) {
+  if (inst.driver !== "docker") return;
+  configModal.open = true;
+  configModal.id = inst.id;
+  configModal.name = inst.name;
+  configModal.submitting = false;
+  configModal.error = "";
+  Object.assign(configDockerForm, dockerFormFromConfig(inst.dockerConfig));
+  void loadDockerNetworks();
 }
 
-function removeRule(index: number) {
-  ruleForms.value.splice(index, 1);
-}
-
-function moveRule(index: number, delta: number) {
-  const target = index + delta;
-  if (target < 0 || target >= ruleForms.value.length) return;
-  const item = ruleForms.value[index];
-  if (!item) return;
-  ruleForms.value.splice(index, 1);
-  ruleForms.value.splice(target, 0, item);
-}
-
-function toggleAllowedBackend(form: RuleForm, backendId: number) {
-  const idx = form.allowedBackends.indexOf(backendId);
-  if (idx >= 0) form.allowedBackends.splice(idx, 1);
-  else form.allowedBackends.push(backendId);
-}
-
-async function saveRules() {
-  if (savingRules.value || !routing.value || !rulesDirty.value) return;
-  savingRules.value = true;
+async function submitConfig() {
+  if (configModal.submitting) return;
+  let cfg;
   try {
-    const saved = await api.saveRouting({
-      ...routing.value,
-      capabilityFilterEnabled: filterDraft.value,
-      rules: formsToRules(),
-    });
-    routing.value = saved;
-    rebuildRuleForms();
-    emit("notify", "路由规则已保存并生效", "ok");
+    cfg = dockerFormToConfig(configDockerForm);
+  } catch (err) {
+    configModal.error = errMessage(err);
+    return;
+  }
+  configModal.submitting = true;
+  configModal.error = "";
+  try {
+    const res = await api.patchConverter(configModal.id, { dockerConfig: cfg });
+    configModal.open = false;
+    emit("notify", res.message || "已更新实例「" + configModal.name + "」的容器配置", "ok");
+    await loadAll();
     emit("refresh");
   } catch (err) {
-    emit("notify", "保存路由规则失败：" + errMessage(err), "err");
+    configModal.error = errMessage(err);
+    await reloadInstances();
+    emit("refresh");
   } finally {
-    savingRules.value = false;
-  }
-}
-
-function resetRules() {
-  if (savingRules.value) return;
-  rebuildRuleForms();
-  emit("notify", "已放弃未保存的规则修改", "ok");
-}
-
-// ---------------------------------------------------------------------------
-// Route simulator
-// ---------------------------------------------------------------------------
-const simForm = reactive({
-  target: "clash",
-  path: "/sub",
-  query: "target=clash&url=https%3A%2F%2Fexample.com%2Fsub&rename=true",
-  subId: "",
-  domain: "",
-  userAgent: "",
-});
-const simResult = ref<RouteSimulationResult | null>(null);
-const simulating = ref(false);
-
-async function runSimulation() {
-  if (simulating.value) return;
-  simulating.value = true;
-  try {
-    simResult.value = await api.simulateRoute({
-      target: simForm.target.trim(),
-      path: simForm.path.trim(),
-      query: simForm.query.trim(),
-      subId: simForm.subId.trim(),
-      domain: simForm.domain.trim(),
-      userAgent: simForm.userAgent.trim(),
-    });
-  } catch (err) {
-    emit("notify", "路由模拟失败：" + errMessage(err), "err");
-  } finally {
-    simulating.value = false;
+    configModal.submitting = false;
   }
 }
 
@@ -740,31 +697,11 @@ onMounted(() => {
 
 <template>
   <div class="st-page st-converters-page">
-    <DraftSaveBar
-      v-if="rulesDirty"
-      :dirty="rulesDirty"
-      :dirty-count="routingDirtyCount"
-      :saving="savingRules"
-      hint="保存后立即生效并清空结果缓存 · 规则按顺序首个匹配"
-      save-label="保存路由规则"
-      @save="saveRules"
-      @reset="resetRules"
-    />
-
-    <nav class="st-anchor-nav" aria-label="转换器分组">
-      <a class="st-anchor-link" href="#converters-instances">托管实例</a>
-      <a class="st-anchor-link" href="#converters-catalog">转换器目录</a>
-      <a class="st-anchor-link" href="#converters-rules">路由规则</a>
-      <a class="st-anchor-link" href="#converters-simulate">路由模拟</a>
-      <a class="st-anchor-link" href="#converters-docker">Docker 设置</a>
-      <a class="st-anchor-link" href="#converters-weights">权重建议</a>
-    </nav>
-
     <div
       v-if="loading && instances.length === 0 && catalogEngines.length === 0"
       class="st-card flex items-center justify-center gap-2.5 px-5 py-16 text-xs text-ink-3"
     >
-      <span class="st-spinner" />
+      <el-icon class="is-loading"><RefreshCw class="h-3.5 w-3.5" /></el-icon>
       正在加载转换器数据...
     </div>
 
@@ -782,31 +719,35 @@ onMounted(() => {
     <template v-else>
       <!-- Instances -->
       <section id="converters-instances" class="st-card p-4">
-        <div class="flex flex-wrap items-center justify-between gap-3">
+        <div class="st-conv-instances-head flex flex-wrap items-center justify-between gap-3">
           <div class="st-card-head-main">
             <span class="st-head-icon st-head-icon--blue"><Boxes class="h-3.5 w-3.5" /></span>
-            <h3 class="st-section-title">托管转换器实例</h3>
-            <span class="st-pill">{{ instances.length }} 个实例</span>
-            <span v-if="converterSettings && !converterSettings.dockerConfigured" class="st-pill st-pill--warn">Docker 未配置</span>
+            <h3 class="st-section-title">托管实例</h3>
+            <el-tag class="st-pill">{{ instances.length }} 个实例</el-tag>
+            <el-tag v-if="converterSettings && !converterSettings.dockerConfigured" class="st-pill st-pill--warn">Docker 未配置</el-tag>
           </div>
-          <div class="flex flex-wrap items-center gap-2">
+          <div class="st-conv-header-actions flex flex-wrap items-center gap-2">
             <UiButton :disabled="loading" @click="loadAll" variant="quiet" size="sm">
               <RefreshCw class="h-3.5 w-3.5" :class="{ 'animate-spin': loading }" />
               刷新
             </UiButton>
-            <UiButton :disabled="busyKey !== null" @click="runAutoUpdate" variant="quiet" size="sm">
+            <UiButton
+              :disabled="busyKey !== null"
+              @click="runAutoUpdate"
+              variant="quiet"
+              size="sm"
+              title="立即执行一次到期自动更新扫描"
+            >
               <Download class="h-3.5 w-3.5" />
-              {{ busyKey === "auto-update" ? "检查中" : "立即执行自动更新检查" }}
+              {{ busyKey === "auto-update" ? "检查中" : "检查自动更新" }}
             </UiButton>
-            <UiButton @click="openInstall('subconverter', 'docker')" variant="primary" size="sm">
+            <UiButton @click="openInstall()" variant="primary" size="sm">
               <Plus class="h-3.5 w-3.5" />
               安装转换器
             </UiButton>
           </div>
         </div>
-        <p class="st-hint mt-2">
-          托管实例会自动登记为「托管后端」并纳入能力路由；托管后端的地址、Token、引擎与能力由实例管理，无法在后端页直接修改或删除。
-        </p>
+        <p class="st-hint mt-2">自动登记为受保护的后端；地址与 Token 由实例自动维护。</p>
 
         <div v-if="instances.length > 0" class="st-auto-grid mt-4">
           <div v-for="inst in instances" :key="inst.id" class="st-card st-backend-card flex flex-col p-4">
@@ -814,80 +755,93 @@ onMounted(() => {
               <div class="flex min-w-0 items-center gap-2.5">
                 <span class="st-head-icon st-head-icon--teal"><Server class="h-3.5 w-3.5" /></span>
                 <div class="min-w-0">
-                  <div class="flex flex-wrap items-center gap-2">
-                    <h3 class="truncate font-display text-[0.98rem] font-semibold text-ink">{{ inst.name }}</h3>
-                    <span class="st-pill">{{ ENGINE_LABELS[inst.engine] ?? inst.engine }}</span>
-                    <span class="st-pill">{{ DRIVER_LABELS[inst.driver] ?? inst.driver }}</span>
-                    <span v-if="inst.autoUpdate" class="st-pill st-pill--accent">自动更新</span>
-                  </div>
+                  <h3 class="truncate font-display text-[0.98rem] font-semibold text-ink">{{ inst.name }}</h3>
                   <p class="mono mt-0.5 truncate text-[11px] text-ink-3" :title="inst.url">{{ inst.url || "未登记后端地址" }}</p>
                 </div>
               </div>
-              <span class="st-pill st-pill--dot shrink-0" :class="statusMeta(inst).className">
+              <el-tag class="st-pill st-pill--dot shrink-0" :class="statusMeta(inst).className">
                 {{ statusMeta(inst).label }}
-              </span>
+              </el-tag>
+            </div>
+            <div class="mt-2 flex flex-wrap items-center gap-1.5">
+              <el-tag class="st-pill">subconverter</el-tag>
+              <el-tag class="st-pill">{{ DRIVER_LABELS[inst.driver] ?? inst.driver }}</el-tag>
+              <el-tag v-if="inst.autoUpdate" class="st-pill st-pill--accent">自动更新</el-tag>
             </div>
 
-            <dl class="mt-3 space-y-1.5 text-[11px] text-ink-3">
-              <div class="flex items-start justify-between gap-3">
-                <dt class="shrink-0">镜像 / 程序</dt>
-                <dd class="mono min-w-0 text-right break-all text-ink-2">{{ inst.driver === "docker" ? (inst.image || "—") : (inst.binaryPath || inst.command || "—") }}</dd>
+            <dl class="mt-3 grid grid-cols-2 gap-x-3 gap-y-2 text-[11px] text-ink-3">
+              <div class="min-w-0">
+                <dt>镜像</dt>
+                <dd class="mono truncate text-ink-2" :title="inst.image">{{ inst.image || "—" }}</dd>
               </div>
-              <div class="flex items-start justify-between gap-3">
-                <dt class="shrink-0">当前版本</dt>
-                <dd class="mono text-right text-ink-2" :title="inst.currentDigest">{{ shortDigest(inst.currentDigest || inst.imageId) }}</dd>
+              <div class="min-w-0">
+                <dt>当前版本</dt>
+                <dd class="mono text-ink-2" :title="inst.currentDigest">{{ shortDigest(inst.currentDigest || inst.imageId) }}</dd>
               </div>
-              <div class="flex items-start justify-between gap-3">
-                <dt class="shrink-0">端口 / 后端</dt>
-                <dd class="mono text-right text-ink-2">
-                  {{ inst.port }} · {{ inst.backendId ? ("#" + inst.backendId) : "未登记" }}
-                </dd>
+              <div>
+                <dt>端口 / 后端</dt>
+                <dd class="mono text-ink-2">{{ inst.port }} · {{ inst.backendId ? ("#" + inst.backendId) : "未登记" }}</dd>
               </div>
-              <div class="flex items-start justify-between gap-3">
-                <dt class="shrink-0">最近检查</dt>
-                <dd class="text-right text-ink-2">{{ inst.lastCheckedAt ? formatTime(inst.lastCheckedAt) : "尚未检查" }}</dd>
-              </div>
-              <div v-if="inst.lastUpdateAt" class="flex items-start justify-between gap-3">
-                <dt class="shrink-0">最近更新</dt>
-                <dd class="text-right text-ink-2">{{ formatTime(inst.lastUpdateAt) }}</dd>
+              <div class="min-w-0">
+                <dt>最近检查</dt>
+                <dd class="truncate text-ink-2">{{ inst.lastCheckedAt ? formatTime(inst.lastCheckedAt) : "尚未检查" }}</dd>
               </div>
             </dl>
 
-            <p class="mt-3 rounded-field bg-soft px-3 py-2 text-[11px] leading-relaxed text-ink-2">
-              {{ capabilitySummary(inst.capabilities.targets, inst.capabilities.features) }}
+            <p
+              v-if="inst.driver === 'docker' && dockerConfigSummary(inst)"
+              class="mt-2 truncate text-[11px] text-ink-3"
+              :title="dockerConfigSummary(inst)"
+            >
+              容器配置 · {{ dockerConfigSummary(inst) }}
             </p>
 
-            <p v-if="inst.lastError" class="mt-2 rounded-field bg-danger-soft px-3 py-2 text-[11px] leading-relaxed break-all text-danger">
+            <p
+              v-if="inst.lastError"
+              class="mt-2 line-clamp-2 rounded-field bg-danger-soft px-2.5 py-1.5 text-[11px] leading-relaxed break-all text-danger"
+              :title="inst.lastError"
+            >
               {{ inst.lastError }}
             </p>
 
-            <div class="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-line pt-3 text-[11px] text-ink-3">
-              <span class="flex items-center gap-2">
-                <UiSwitch
-                  :model-value="inst.autoUpdate"
-                  :disabled="busyKey !== null"
-                  :label="inst.autoUpdate ? '关闭自动更新' : '开启自动更新'"
-                  @update:model-value="toggleAutoUpdate(inst)"
-                />
-                自动更新
-              </span>
-              <label class="flex items-center gap-1.5">
-                间隔
-                <input
-                  type="number"
-                  min="60"
-                  max="86400"
-                  class="field mono !w-[92px] !py-1 !text-[11px]"
-                  :value="inst.updateIntervalSec"
-                  :disabled="busyKey !== null"
-                  @change="changeInterval(inst, $event)"
-                />
-                秒
-              </label>
-              <span v-if="inst.hasPreviousVersion" class="st-pill">可回滚</span>
-            </div>
+            <p
+              v-if="inst.driver !== 'docker'"
+              class="mt-2 rounded-field bg-warn-soft px-2.5 py-1.5 text-[11px] leading-relaxed text-warn"
+            >
+              受管进程模式已移除，请卸载该实例并改用 Docker 重新安装。
+            </p>
 
-            <div class="mt-4 flex flex-wrap items-center gap-1.5">
+            <div class="mt-auto pt-3">
+              <div
+                v-if="inst.driver === 'docker'"
+                class="st-conv-schedule flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-line pt-3 text-[11px] text-ink-3"
+              >
+                <span class="flex items-center gap-2">
+                  <UiSwitch
+                    :model-value="inst.autoUpdate"
+                    :disabled="busyKey !== null"
+                    :label="inst.autoUpdate ? '关闭自动更新' : '开启自动更新'"
+                    @update:model-value="toggleAutoUpdate(inst)"
+                  />
+                  自动更新
+                </span>
+                <label class="st-interval-field flex items-center gap-1.5 whitespace-nowrap">
+                  间隔
+                  <el-input-number
+                    :model-value="inst.updateIntervalSec"
+                    :min="60"
+                    :max="86400"
+                    class="st-el-number st-el-number--inline mono"
+                    :disabled="busyKey !== null"
+                    @change="onIntervalChange(inst, $event)"
+                  />
+                  秒
+                </label>
+                <el-tag v-if="inst.hasPreviousVersion" class="st-pill">可回滚</el-tag>
+              </div>
+
+              <div class="st-conv-actions mt-2.5 flex flex-wrap items-center gap-1.5">
+              <template v-if="inst.driver === 'docker'">
               <UiButton
                 v-if="inst.status !== 'running'"
                 :disabled="busyKey !== null"
@@ -935,334 +889,31 @@ onMounted(() => {
                 <FileText class="h-3 w-3" />
                 日志
               </UiButton>
-              <button
-                type="button"
-                class="st-icon-btn st-icon-btn--danger ml-auto h-8 w-8"
+              <UiButton
+                :disabled="busyKey !== null"
+                variant="ghost"
+                size="sm"
+                class="h-8 px-2.5"
+                @click="openConfig(inst)"
+              >
+                <Settings2 class="h-3 w-3" />
+                容器配置
+              </UiButton>
+              </template>
+              <el-button
+                class="st-el-icon-btn st-el-icon-btn--danger ml-auto h-8 w-8"
                 title="卸载实例"
                 aria-label="卸载实例"
                 @click="pendingDelete = inst"
               >
                 <Trash2 class="h-3.5 w-3.5" />
-              </button>
+              </el-button>
+              </div>
             </div>
           </div>
         </div>
         <div v-else class="mt-4">
-          <EmptyState :icon="Boxes" title="尚未安装托管转换器" description="可从下方转换器目录一键安装 subconverter，或安装自定义适配器镜像 / 受管进程。" />
-        </div>
-      </section>
-
-      <!-- Catalog -->
-      <section id="converters-catalog" class="st-card p-4">
-        <div class="flex flex-wrap items-center justify-between gap-3">
-          <div class="st-card-head-main">
-            <span class="st-head-icon st-head-icon--blue"><FlaskConical class="h-3.5 w-3.5" /></span>
-            <h3 class="st-section-title">转换器目录</h3>
-            <span class="st-pill">Docker 托管 / 受管进程 / Adapter 适配协议</span>
-          </div>
-          <UiButton @click="openInstall('subconverter', 'process')" variant="quiet" size="sm">
-            <Plus class="h-3.5 w-3.5" />
-            自定义 / 进程模式安装
-          </UiButton>
-        </div>
-        <div class="st-auto-grid mt-4">
-          <div v-for="entry in catalogEngines" :key="entry.id" class="st-card flex flex-col p-4">
-            <div class="flex items-start justify-between gap-2">
-              <div>
-                <h4 class="font-display text-[0.95rem] font-semibold text-ink">{{ entry.name }}</h4>
-                <p class="mono mt-0.5 text-[11px] text-ink-3">{{ entry.image || "需提供自定义镜像" }}</p>
-              </div>
-              <span class="st-pill">{{ entry.id }}</span>
-            </div>
-            <p class="mt-2 text-xs leading-relaxed text-ink-2">{{ entry.description }}</p>
-            <p class="mt-3 rounded-field bg-soft px-3 py-2 text-[11px] leading-relaxed text-ink-2">
-              {{ capabilitySummary(entry.targets, entry.features) }}
-            </p>
-            <div class="mt-3 flex flex-wrap gap-1.5">
-              <span v-for="tag in entry.tags" :key="tag" class="st-pill">{{ tag }}</span>
-              <span class="st-pill">端口 {{ entry.defaultPort }}</span>
-              <span class="st-pill">{{ entry.protocol }} 协议</span>
-            </div>
-            <div class="mt-4 flex flex-wrap gap-2">
-              <UiButton @click="openInstall(entry.id, 'docker')" variant="primary" size="sm">
-                <Download class="h-3.5 w-3.5" />
-                Docker 安装
-              </UiButton>
-              <UiButton @click="openInstall(entry.id, 'process')" variant="quiet" size="sm">
-                进程模式安装
-              </UiButton>
-            </div>
-          </div>
-        </div>
-        <div v-if="catalogWarnings.length > 0" class="mt-4 space-y-1.5">
-          <p v-for="warning in catalogWarnings" :key="warning" class="rounded-field bg-warn-soft px-3 py-2 text-[11px] leading-relaxed text-warn">
-            {{ warning }}
-          </p>
-        </div>
-      </section>
-
-      <!-- Routing rules -->
-      <section id="converters-rules" class="st-card p-4">
-        <div class="flex flex-wrap items-center justify-between gap-3">
-          <div class="st-card-head-main">
-            <span class="st-head-icon st-head-icon--blue"><Settings2 class="h-3.5 w-3.5" /></span>
-            <h3 class="st-section-title">能力路由规则</h3>
-            <span v-if="rulesDirty" class="st-pill st-pill--warn">未保存</span>
-          </div>
-          <div class="flex flex-wrap items-center gap-2">
-            <span class="flex items-center gap-2 text-xs text-ink-2">
-              <UiSwitch v-model="filterDraft" label="启用能力过滤" />
-              启用能力过滤
-            </span>
-            <UiButton :disabled="savingRules || !rulesDirty" @click="saveRules" variant="primary" size="sm">
-              <Save class="h-3.5 w-3.5" />
-              保存规则
-            </UiButton>
-            <UiButton @click="addRule" variant="quiet" size="sm">
-              <Plus class="h-3.5 w-3.5" />
-              添加规则
-            </UiButton>
-          </div>
-        </div>
-        <p class="st-hint mt-2">
-          开启能力过滤后，先按请求推导能力需求（格式、rename/filters 等查询特性），再按顺序匹配规则筛选后端；规则设置 requireFeatures 等严格约束时，未配置能力的后端默认被排除（可开启“允许未配置”）。关闭能力过滤则跳过能力与规则筛选，仅保留基础 target 声明约束。
-        </p>
-
-        <div v-if="ruleForms.length === 0" class="mt-4">
-          <EmptyState
-            :icon="Settings2"
-            title="尚未配置路由规则"
-            description="未命中规则时按请求 target 与后端能力画像进行基础过滤；添加规则可把特定格式/特性请求定向到更合适的后端。"
-          />
-        </div>
-
-        <div v-else class="mt-4 space-y-4">
-          <div v-for="(form, idx) in ruleForms" :key="form.id + ':' + idx" class="rounded-card border border-line bg-soft p-4">
-            <div class="flex flex-wrap items-center gap-2">
-              <span class="pill-index mono text-[11px] text-ink-3">#{{ idx + 1 }}</span>
-              <input v-model="form.name" type="text" placeholder="规则名称" class="field !w-[220px] !py-1.5" />
-              <input v-model="form.id" type="text" placeholder="规则 ID" class="field mono !w-[150px] !py-1.5 !text-[11px]" />
-              <span class="flex items-center gap-2 text-xs text-ink-2">
-                <UiSwitch v-model="form.enabled" label="启用规则" />
-                启用
-              </span>
-              <span class="ml-auto flex items-center gap-1">
-                <button type="button" class="st-icon-btn h-8 w-8" title="上移" aria-label="上移" :disabled="idx === 0" @click="moveRule(idx, -1)">
-                  <ArrowUp class="h-3.5 w-3.5" />
-                </button>
-                <button type="button" class="st-icon-btn h-8 w-8" title="下移" aria-label="下移" :disabled="idx === ruleForms.length - 1" @click="moveRule(idx, 1)">
-                  <ArrowDown class="h-3.5 w-3.5" />
-                </button>
-                <button type="button" class="st-icon-btn st-icon-btn--danger h-8 w-8" title="删除规则" aria-label="删除规则" @click="removeRule(idx)">
-                  <Trash2 class="h-3.5 w-3.5" />
-                </button>
-              </span>
-            </div>
-
-            <div class="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-2">
-              <div class="space-y-3">
-                <h4 class="st-rule-title">匹配条件（留空表示不限制）</h4>
-                <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                  <div>
-                    <label class="st-label">目标格式 target（逗号分隔）</label>
-                    <input v-model="form.targets" type="text" placeholder="clash, sing-box" class="field mono" />
-                  </div>
-                  <div>
-                    <label class="st-label">路径前缀</label>
-                    <input v-model="form.pathPrefix" type="text" placeholder="/sub" class="field mono" />
-                  </div>
-                  <div>
-                    <label class="st-label">必须包含的查询参数（逗号分隔）</label>
-                    <input v-model="form.queryKeys" type="text" placeholder="rename, emoji" class="field mono" />
-                  </div>
-                  <div>
-                    <label class="st-label">订阅 ID 包含</label>
-                    <input v-model="form.subIdContains" type="text" placeholder="留空不限制" class="field mono" />
-                  </div>
-                  <div>
-                    <label class="st-label">订阅域名包含</label>
-                    <input v-model="form.domainContains" type="text" placeholder="example.com" class="field mono" />
-                  </div>
-                  <div>
-                    <label class="st-label">User-Agent 包含</label>
-                    <input v-model="form.userAgentContains" type="text" placeholder="Clash" class="field mono" />
-                  </div>
-                </div>
-                <div>
-                  <label class="st-label">查询参数键值包含（每行一条 key=value）</label>
-                  <textarea v-model="form.queryContainsText" rows="2" placeholder="rename=true" class="field mono !text-[11px]" />
-                </div>
-              </div>
-
-              <div class="space-y-3">
-                <h4 class="st-rule-title">动作约束（仅命中规则时生效）</h4>
-                <div class="flex flex-wrap items-center gap-x-5 gap-y-2">
-                  <span class="flex items-center gap-2 text-xs text-ink-2">
-                    <UiSwitch v-model="form.requireTarget" label="严格要求 target 能力" />
-                    严格要求 target 能力
-                  </span>
-                  <span class="flex items-center gap-2 text-xs text-ink-2">
-                    <UiSwitch v-model="form.allowUnconfigured" label="允许未配置能力的后端" />
-                    允许未配置能力的后端
-                  </span>
-                  <span class="flex items-center gap-2 text-xs text-ink-2">
-                    <UiSwitch v-model="form.fallbackAny" label="无候选时退回基础候选" />
-                    无候选时退回基础候选
-                  </span>
-                </div>
-                <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                  <div>
-                    <label class="st-label">必需特性（逗号分隔）</label>
-                    <input v-model="form.requireFeatures" type="text" placeholder="rename, filters" class="field mono" />
-                  </div>
-                  <div>
-                    <label class="st-label">必需标签（逗号分隔）</label>
-                    <input v-model="form.requiredTags" type="text" placeholder="东京, 高配" class="field mono" />
-                  </div>
-                </div>
-                <div>
-                  <label class="st-label">限定后端（不选表示不限制）</label>
-                  <div class="flex flex-wrap gap-1.5">
-                    <button
-                      v-for="b in poolBackends"
-                      :key="b.id"
-                      type="button"
-                      class="st-pill transition-colors"
-                      :class="form.allowedBackends.includes(b.id) ? 'st-pill--accent' : ''"
-                      @click="toggleAllowedBackend(form, b.id)"
-                    >
-                      {{ b.name }}{{ b.source === "managed" ? " · 托管" : "" }}
-                    </button>
-                    <span v-if="poolBackends.length === 0" class="st-hint">暂无后端</span>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      <!-- Simulator -->
-      <section id="converters-simulate" class="st-card p-4">
-        <div class="st-card-head-main">
-          <span class="st-head-icon st-head-icon--blue"><Activity class="h-3.5 w-3.5" /></span>
-          <h3 class="st-section-title">路由模拟器</h3>
-          <span class="st-pill">不消耗真实分配状态</span>
-        </div>
-        <div class="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          <div>
-            <label class="st-label">目标格式 target</label>
-            <input v-model="simForm.target" type="text" class="field mono" />
-          </div>
-          <div>
-            <label class="st-label">请求路径</label>
-            <input v-model="simForm.path" type="text" class="field mono" />
-          </div>
-          <div>
-            <label class="st-label">订阅 ID（可选）</label>
-            <input v-model="simForm.subId" type="text" class="field mono" />
-          </div>
-          <div class="sm:col-span-2 lg:col-span-3">
-            <label class="st-label">查询字符串 query（不含问号）</label>
-            <input v-model="simForm.query" type="text" class="field mono" />
-          </div>
-          <div>
-            <label class="st-label">订阅域名（可选）</label>
-            <input v-model="simForm.domain" type="text" placeholder="example.com" class="field mono" />
-          </div>
-          <div>
-            <label class="st-label">User-Agent（可选）</label>
-            <input v-model="simForm.userAgent" type="text" placeholder="ClashforWindows/0.20.39" class="field" />
-          </div>
-          <div class="flex items-end">
-            <UiButton :loading="simulating" @click="runSimulation" variant="primary" size="sm" block>
-              <Play v-if="!simulating" class="h-3.5 w-3.5" />
-              运行模拟
-            </UiButton>
-          </div>
-        </div>
-
-        <div v-if="simResult" class="mt-5 space-y-4 border-t border-line pt-4">
-          <div class="grid grid-cols-1 gap-4 lg:grid-cols-2">
-            <div class="rounded-card border border-line bg-soft p-4">
-              <p class="st-rule-title">能力需求画像</p>
-              <dl class="mt-2 space-y-1.5 text-xs">
-                <div class="flex justify-between gap-3">
-                  <dt class="text-ink-3">target</dt>
-                  <dd class="mono text-ink">{{ simResult.demand.target || "—" }}</dd>
-                </div>
-                <div class="flex justify-between gap-3">
-                  <dt class="text-ink-3">路径</dt>
-                  <dd class="mono text-ink">{{ simResult.demand.path }}</dd>
-                </div>
-                <div class="flex justify-between gap-3">
-                  <dt class="text-ink-3">查询参数</dt>
-                  <dd class="mono text-right text-ink-2">{{ simResult.demand.queryKeys.join(", ") || "—" }}</dd>
-                </div>
-                <div>
-                  <dt class="text-ink-3">推导特性</dt>
-                  <dd class="mt-1 flex flex-wrap gap-1.5">
-                    <span v-for="f in simResult.demand.derivedFeatures" :key="f" class="st-pill st-pill--accent">{{ f }}</span>
-                    <span v-if="simResult.demand.derivedFeatures.length === 0" class="text-ink-3">无</span>
-                  </dd>
-                </div>
-              </dl>
-            </div>
-            <div class="rounded-card border border-line bg-soft p-4">
-              <p class="st-rule-title">决策结果</p>
-              <dl class="mt-2 space-y-1.5 text-xs">
-                <div class="flex justify-between gap-3">
-                  <dt class="text-ink-3">命中规则</dt>
-                  <dd class="text-right text-ink">
-                    <template v-if="simResult.matchedRule">{{ simResult.matchedRule.name }} <span class="mono text-ink-3">({{ simResult.matchedRule.id }})</span></template>
-                    <template v-else>未命中规则（按基础能力过滤）</template>
-                  </dd>
-                </div>
-                <div v-if="simResult.matchedRule" class="flex justify-between gap-3">
-                  <dt class="text-ink-3">规则降级</dt>
-                  <dd>
-                    <span class="st-pill" :class="simResult.ruleFallback ? 'st-pill--warn' : 'st-pill--ok'">
-                      {{ simResult.ruleFallback ? "规则无候选，已按 fallbackAny 退回" : "规则候选有效" }}
-                    </span>
-                  </dd>
-                </div>
-                <div class="flex justify-between gap-3">
-                  <dt class="text-ink-3">预计选中后端</dt>
-                  <dd class="font-medium" :class="simResult.selectedBackendName ? 'text-ink' : 'text-danger'">
-                    {{ simResult.selectedBackendName || "无可用后端" }}
-                  </dd>
-                </div>
-              </dl>
-            </div>
-          </div>
-
-          <div class="space-y-2">
-            <p class="st-rule-title">后端候选（{{ simResult.candidates.length }}）</p>
-            <div class="space-y-1.5">
-              <div
-                v-for="candidate in simResult.candidates"
-                :key="candidate.backendId"
-                class="rounded-field border border-line bg-soft px-3 py-2"
-              >
-                <div class="flex flex-wrap items-center gap-2">
-                  <span class="font-medium text-ink">{{ candidate.name }}</span>
-                  <span class="st-pill">{{ candidate.engine || "subconverter" }}</span>
-                  <span v-if="candidate.eligible" class="st-pill st-pill--dot st-pill--ok">可用</span>
-                  <span v-else class="st-pill st-pill--dot st-pill--danger">已排除</span>
-                  <span v-if="simResult.selectedBackendId === candidate.backendId" class="st-pill st-pill--accent">预计选中</span>
-                  <span class="mono ml-auto text-[10.5px] text-ink-3">
-                    {{ candidate.capabilities.targets.length }} 格式 · {{ candidate.capabilities.features.length }} 特性
-                  </span>
-                </div>
-                <p class="mt-1 text-[11px] leading-relaxed text-ink-3">
-                  {{ capabilitySummary(candidate.capabilities.targets, candidate.capabilities.features, 6) }}
-                </p>
-                <ul v-if="candidate.reasons.length > 0" class="mt-1 space-y-0.5 text-[11px] text-ink-2">
-                  <li v-for="(reason, rIdx) in candidate.reasons" :key="rIdx">· {{ reason }}</li>
-                </ul>
-              </div>
-            </div>
-          </div>
+          <EmptyState :icon="Boxes" title="尚未安装转换器" description="点击右上角「安装转换器」选择转换器、镜像与 Docker 网络后自动部署。" />
         </div>
       </section>
 
@@ -1270,53 +921,80 @@ onMounted(() => {
       <section id="converters-docker" class="st-card p-4">
         <div class="st-card-head-main">
           <span class="st-head-icon st-head-icon--blue"><Server class="h-3.5 w-3.5" /></span>
-          <h3 class="st-section-title">Docker 设置与受限访问</h3>
-          <span class="st-pill" :class="converterSettings?.dockerConfigured ? 'st-pill--ok' : 'st-pill--warn'">
-            {{ converterSettings?.dockerConfigured ? "已配置" : "未配置" }}
-          </span>
+          <h3 class="st-section-title">Docker 设置</h3>
+          <el-tag class="st-pill" :class="converterSettings?.dockerConfigured ? 'st-pill--ok' : 'st-pill--warn'">
+            {{ converterSettings?.dockerConfigured ? (dockerUsesLocalEndpoint ? "本机 Docker" : "已配置") : "未配置" }}
+          </el-tag>
         </div>
         <div class="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-2">
           <div>
-            <label class="st-label">Docker Engine HTTP API 地址</label>
-            <input
+            <label class="st-label">Docker 连接地址</label>
+            <el-input
               v-model="dockerForm.dockerApiUrl"
-              type="text"
-              placeholder="http://docker-socket-proxy:2375"
-              class="field mono"
+              placeholder="留空自动检测 unix:///var/run/docker.sock"
+              class="mono"
             />
             <p class="st-hint">
-              推荐通过受限制的 docker-socket-proxy 暴露 API（仅允许容器/镜像/网络相关接口）。不支持直接填写 unix:// socket；环境变量 DOCKER_API_URL 可作为默认值。
+              留空自动检测已挂载的本机 Docker socket；也支持 tcp://、http(s):// 或受限 docker-socket-proxy。
             </p>
           </div>
           <div>
-            <label class="st-label">容器网络（留空自动检测）</label>
-            <input v-model="dockerForm.dockerNetwork" type="text" placeholder="留空则自动识别当前 subgate 所在 Docker 网络" class="field mono" />
-            <p class="st-hint">新创建的托管容器会加入该网络，subgate 通过容器 IP 直连（绕过系统代理）。</p>
+            <label class="st-label">默认容器网络（可选）</label>
+            <div class="flex items-center gap-2">
+              <div class="min-w-0 flex-1">
+                <UiSelect
+                  :model-value="dockerForm.dockerNetwork"
+                  :options="dockerNetworkOptions"
+                  placeholder="自动识别"
+                  aria-label="默认容器网络"
+                  @update:model-value="dockerForm.dockerNetwork = $event"
+                />
+              </div>
+              <UiButton
+                :disabled="loadingDockerNetworks"
+                variant="quiet"
+                size="sm"
+                title="刷新网络列表"
+                @click="loadDockerNetworks"
+              >
+                <RefreshCw class="h-3.5 w-3.5" :class="{ 'animate-spin': loadingDockerNetworks }" />
+                刷新
+              </UiButton>
+            </div>
+            <p class="st-hint">实例未单独指定时使用；留空自动识别当前网络。</p>
+            <p v-if="dockerNetworksError" class="st-hint text-warn">{{ dockerNetworksError }}</p>
           </div>
         </div>
         <div class="mt-4 flex flex-wrap items-center gap-2">
           <UiButton :loading="savingSettings" @click="saveDockerSettings" variant="primary" size="sm">
             <Save v-if="!savingSettings" class="h-3.5 w-3.5" />
-            保存 Docker 设置
+            保存设置
           </UiButton>
           <UiButton :loading="testingSettings" @click="testDockerSettings" variant="quiet" size="sm">
             <Play v-if="!testingSettings" class="h-3.5 w-3.5" />
             测试连接
           </UiButton>
-          <span v-if="converterSettings?.convertersDir" class="mono ml-auto text-[11px] text-ink-3">
-            进程目录：{{ converterSettings.convertersDir }}
-          </span>
+
         </div>
-        <div v-if="testResult" class="mt-3 rounded-field px-3 py-2 text-[11px] leading-relaxed" :class="testResult.ok ? 'bg-ok-soft text-ok' : 'bg-danger-soft text-danger'">
-          <template v-if="testResult.ok">
-            Docker API 连接成功：API {{ testResult.apiVersion }}，解析网络 {{ testResult.resolvedNetwork }}
-            <template v-if="testResult.networks && testResult.networks.length > 0">；可用网络：{{ testResult.networks.join("、") }}</template>
+        <el-alert
+          v-if="testResult"
+          :title="testResult.ok ? `连接成功：API ${testResult.apiVersion} · 网络 ${testResult.resolvedNetwork}` : (testResult.error || '连接失败')"
+          :type="testResult.ok ? 'success' : 'error'"
+          :closable="false"
+          show-icon
+          class="mt-3 st-el-alert"
+        >
+          <template v-if="testResult.ok && testResult.networks && testResult.networks.length > 0">
+            可用：{{ testResult.networks.join("、") }}
           </template>
-          <template v-else>{{ testResult.error || "连接失败" }}</template>
-        </div>
-        <p class="mt-3 rounded-field bg-warn-soft px-3 py-2 text-[11px] leading-relaxed text-warn">
-          安全提示：Docker API 具备宿主机容器管理权限。请只在内网通过受限 docker-socket-proxy 提供，切勿直接暴露到公网或不受信任网络。
-        </p>
+        </el-alert>
+        <el-alert
+          title="安全提示：Docker 连接可管理宿主机容器（本机 socket 等同宿主机 root 权限），切勿将 Docker API 暴露到公网；如需降低权限请改用受限 docker-socket-proxy。"
+          type="warning"
+          :closable="false"
+          show-icon
+          class="mt-3 st-el-alert"
+        />
       </section>
 
       <!-- Weight suggestions -->
@@ -1324,8 +1002,8 @@ onMounted(() => {
         <div class="flex flex-wrap items-center justify-between gap-3">
           <div class="st-card-head-main">
             <span class="st-head-icon st-head-icon--blue"><Activity class="h-3.5 w-3.5" /></span>
-            <h3 class="st-section-title">指标权重建议</h3>
-            <span class="st-pill">仅建议 · 不自动修改权重</span>
+            <h3 class="st-section-title">权重建议</h3>
+            <el-tag class="st-pill">仅供参考，不自动修改</el-tag>
           </div>
           <UiButton :disabled="loadingWeight" @click="refreshWeight" variant="quiet" size="sm">
             <RefreshCw class="h-3.5 w-3.5" :class="{ 'animate-spin': loadingWeight }" />
@@ -1336,34 +1014,40 @@ onMounted(() => {
           <div
             v-for="item in weight.items"
             :key="item.backendId"
-            class="flex flex-wrap items-center gap-2 rounded-field border border-line bg-soft px-3 py-2 text-xs"
+            class="rounded-field border border-line bg-soft px-3 py-2 text-xs"
           >
-            <span class="font-medium text-ink">{{ item.name }}</span>
-            <span v-if="item.lowSample" class="st-pill st-pill--warn">样本不足</span>
-            <span v-if="!item.enabled" class="st-pill">已停用</span>
-            <span v-if="item.drain" class="st-pill">排空中</span>
-            <span class="st-pill" :class="item.online ? 'st-pill--ok' : 'st-pill--danger'">{{ item.online ? "在线" : "离线" }}</span>
-            <span class="mono text-ink-2">
-              权重 {{ item.currentWeight }} → <strong class="text-ink">{{ item.suggestedWeight }}</strong>
-            </span>
-            <span class="text-ink-3">
+            <div class="flex flex-wrap items-center gap-1.5">
+              <span class="font-medium text-ink">{{ item.name }}</span>
+              <el-tag v-if="item.lowSample" class="st-pill st-pill--warn">样本不足</el-tag>
+              <el-tag v-if="!item.enabled" class="st-pill">已停用</el-tag>
+              <el-tag v-if="item.drain" class="st-pill">排空中</el-tag>
+              <el-tag class="st-pill" :class="item.online ? 'st-pill--ok' : 'st-pill--danger'">
+                {{ item.online ? "在线" : "离线" }}
+              </el-tag>
+              <span class="mono ml-auto text-ink-2">
+                权重 {{ item.currentWeight }} → <strong class="text-ink">{{ item.suggestedWeight }}</strong>
+              </span>
+            </div>
+            <p class="mt-1 text-[11px] text-ink-3">
               请求 {{ item.requests }} · 成功率 {{ Math.round((item.successRate || 0) * 100) }}% · 延迟 {{ item.ewmaLatencyMs ?? "—" }} ms
-            </span>
-            <span class="min-w-0 flex-1 text-[11px] text-ink-3">{{ item.rationale }}</span>
-            <UiButton
-              v-if="item.suggestedWeight !== item.currentWeight && item.enabled && !item.drain"
-              :disabled="busyKey !== null"
-              variant="quiet"
-              size="sm"
-              class="h-7 px-2.5"
-              @click="applyWeight(item)"
-            >
-              应用建议权重
-            </UiButton>
+            </p>
+            <div class="mt-1.5 flex items-center justify-between gap-2">
+              <span class="min-w-0 flex-1 text-[11px] leading-relaxed text-ink-3">{{ item.rationale }}</span>
+              <UiButton
+                v-if="item.suggestedWeight !== item.currentWeight && item.enabled && !item.drain"
+                :disabled="busyKey !== null"
+                variant="quiet"
+                size="sm"
+                class="h-7 shrink-0 px-2.5"
+                @click="applyWeight(item)"
+              >
+                应用
+              </UiButton>
+            </div>
           </div>
         </div>
         <div v-else class="mt-4">
-          <EmptyState :icon="Activity" title="暂无权重建议" description="后端产生请求样本后，将根据成功率、延迟与熔断状态计算建议权重。" />
+          <EmptyState :icon="Activity" title="暂无权重建议" description="产生请求样本后按成功率、延迟与熔断状态计算。" />
         </div>
         <ul v-if="weight && weight.notes.length > 0" class="mt-3 space-y-1 text-[11px] text-ink-3">
           <li v-for="note in weight.notes" :key="note">· {{ note }}</li>
@@ -1374,109 +1058,105 @@ onMounted(() => {
     <!-- Install dialog -->
     <UiDialog
       :open="installModal.open"
-      :title="'安装转换器 · ' + (selectedCatalogEngine?.name ?? installModal.engine)"
-      description="填写实例名称、驱动与运行参数，安装后自动启动并登记为托管后端"
+      title="安装转换器"
+      description="先选择转换器与镜像，安装后自动启动并登记为托管后端"
       size="lg"
       @update:open="(value) => !value && (installModal.open = false)"
     >
       <form id="converter-install-form" class="space-y-4" @submit.prevent="submitInstall">
         <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <div>
-            <label class="st-label">实例名称</label>
-            <input v-model="installModal.name" type="text" placeholder="例如 subconverter-main" class="field mono" />
-            <p class="st-hint">字母、数字、-、_，2–40 个字符</p>
-          </div>
-          <div>
-            <label class="st-label">引擎 / 协议</label>
+            <label class="st-label">转换器</label>
             <UiSelect
               :model-value="installModal.engine"
-              :options="engineOptions"
-              aria-label="转换器引擎"
-              @update:model-value="(value) => { installModal.engine = value; applyEngineDefaults(value); }"
+              :options="installEngineOptions"
+              aria-label="转换器类型"
+              @update:model-value="onInstallEngineChange"
             />
+            <p class="st-hint">{{ selectedInstallEngine.description }}</p>
           </div>
           <div>
-            <label class="st-label">运行驱动</label>
-            <UiSelect v-model="installModal.driver" :options="driverOptions" aria-label="运行驱动" />
-          </div>
-          <div>
-            <label class="st-label">端口</label>
-            <input v-model.number="installModal.port" type="number" min="1" max="65535" class="field mono" />
-            <p class="st-hint">Docker 模式为容器内监听端口；进程模式为健康检查端口</p>
+            <label class="st-label">镜像</label>
+            <UiSelect v-model="installModal.imagePreset" :options="installImageOptions" aria-label="镜像版本" />
+            <p class="st-hint">
+              实际镜像：<span class="mono break-words text-ink-2">{{ installResolvedImage || "—" }}</span>
+            </p>
           </div>
         </div>
 
-        <template v-if="installModal.driver === 'docker'">
-          <div>
-            <label class="st-label">镜像地址</label>
-            <input v-model="installModal.image" type="text" placeholder="tindy2013/subconverter:latest" class="field mono" />
-            <p class="st-hint">Docker 模式需先在上方 Docker 设置中配置可用的 Docker API，并确保镜像可被拉取。</p>
-          </div>
-        </template>
-        <template v-else>
-          <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <div>
-              <label class="st-label">启动命令</label>
-              <input v-model="installModal.command" type="text" placeholder="例如 bun /usr/local/bin/converter" class="field mono" />
-              <p class="st-hint">留空则直接执行下载的二进制文件</p>
-            </div>
-            <div>
-              <label class="st-label">二进制下载地址（可选）</label>
-              <input v-model="installModal.binaryUrl" type="text" placeholder="https://example.com/converter-linux-arm64" class="field mono" />
-            </div>
-            <div>
-              <label class="st-label">二进制 SHA256（可选）</label>
-              <input v-model="installModal.binarySha256" type="text" placeholder="64 位十六进制" class="field mono !text-[11px]" />
-            </div>
-            <div>
-              <label class="st-label">自定义健康检查地址（可选）</label>
-              <input v-model="installModal.healthUrl" type="text" placeholder="默认 http://127.0.0.1:端口" class="field mono" />
-            </div>
-          </div>
-          <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <div>
-              <label class="st-label">命令参数（每行一个，{binary} 会替换为当前二进制路径）</label>
-              <textarea v-model="installModal.argsText" rows="3" placeholder="{binary}" class="field mono !text-[11px]" />
-            </div>
-            <div>
-              <label class="st-label">环境变量（每行 KEY=VALUE）</label>
-              <textarea v-model="installModal.envText" rows="3" placeholder="TEST_PORT=25500" class="field mono !text-[11px]" />
-            </div>
-          </div>
-        </template>
+        <div v-if="installModal.imagePreset === 'custom'">
+          <label class="st-label">自定义镜像 / 标签</label>
+          <el-input
+            v-model="installModal.customImage"
+            :placeholder="`输入官方标签（如 0.9.0）或官方镜像地址`"
+            class="mono"
+          />
+          <p class="st-hint">
+            输入标签会自动补全为官方地址；仅允许所选转换器的官方镜像仓库 <span class="mono">{{ installImageRepository }}</span>（可带镜像仓库前缀），其他镜像会被拒绝。
+          </p>
+        </div>
 
-        <template v-if="installModal.engine === 'subconverter'">
-          <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <div>
-              <label class="st-label">能力格式 targets（逗号分隔，可选）</label>
-              <input v-model="installModal.capTargets" type="text" placeholder="留空使用 subconverter 默认能力" class="field mono" />
-            </div>
-            <div>
-              <label class="st-label">能力特性 features（逗号分隔，可选）</label>
-              <input v-model="installModal.capFeatures" type="text" placeholder="rename, filters, emoji" class="field mono" />
-            </div>
+        <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <div>
+            <label class="st-label">实例名称</label>
+            <el-input v-model="installModal.name" placeholder="例如 subconverter-main" class="mono" />
+            <p class="st-hint">字母、数字、-、_，2–40 个字符</p>
           </div>
-          <p class="st-hint !mt-0">subconverter 默认能力会包含常用格式与查询特性；自定义留空会自动填充默认画像，安装后也可在后端页探测/修改。</p>
-        </template>
-        <p v-else class="st-hint !mt-0">
-          Adapter 协议镜像需实现 POST /convert、GET /capabilities、GET /version 与 POST /action；安装时将自动探测能力画像并写入后端。
+          <div>
+            <label class="st-label">容器端口</label>
+            <el-input-number v-model="installModal.port" :min="1" :max="65535" class="st-el-number mono" />
+            <p class="st-hint">容器内监听端口，默认 25500；不映射宿主机端口</p>
+          </div>
+        </div>
+
+        <ConverterDockerFields
+          :form="installDockerForm"
+          :networks="dockerNetworks"
+          :network-details="dockerNetworkDetails"
+          :loading="loadingDockerNetworks"
+          :default-network="dockerForm.dockerNetwork"
+          :show-ports="false"
+          :auto-ip="true"
+          @refresh="loadDockerNetworks"
+        />
+        <p v-if="dockerNetworksError" class="st-hint !mt-0 text-warn">
+          网络列表读取失败（{{ dockerNetworksError }}），仍可使用全局默认网络；容器 IP 可留空由 Docker 自动分配。
+        </p>
+        <div>
+          <label class="st-label">环境变量（每行 KEY=VALUE）</label>
+          <el-input
+            v-model="installModal.envText"
+            type="textarea"
+            :rows="3"
+            placeholder="TZ=Asia/Shanghai"
+            class="mono"
+          />
+        </div>
+
+        <p class="st-hint !mt-0">
+          仅允许为所选转换器使用对应官方镜像仓库；默认加入同一 Docker 网络并通过容器 IP 直连，不映射宿主机端口，安装后自动探测 /version 并登记为托管后端。
         </p>
 
         <div class="flex flex-wrap items-center gap-6 border-t border-line pt-4">
           <label class="flex items-center gap-2.5 text-xs text-ink-2">
             <UiSwitch v-model="installModal.autoUpdate" label="开启自动更新" />
-            开启自动更新
+            自动更新
           </label>
-          <label class="flex items-center gap-2 text-xs text-ink-2">
+          <label v-if="installModal.autoUpdate" class="flex items-center gap-2 text-xs text-ink-2">
             检查间隔
-            <input v-model.number="installModal.updateIntervalSec" type="number" min="60" max="86400" class="field mono !w-[100px] !py-1.5" />
+            <el-input-number v-model="installModal.updateIntervalSec" :min="60" :max="86400" class="st-el-number !w-[100px] mono" />
             秒
           </label>
         </div>
 
-        <p v-if="installModal.error" class="rounded-field bg-danger-soft px-3 py-2 text-xs font-medium text-danger">
-          {{ installModal.error }}
-        </p>
+        <el-alert
+          v-if="installModal.error"
+          :title="installModal.error"
+          type="error"
+          :closable="false"
+          show-icon
+          class="st-el-alert"
+        />
       </form>
       <template #footer>
         <UiButton variant="quiet" size="sm" :disabled="installModal.submitting" @click="installModal.open = false">
@@ -1485,6 +1165,46 @@ onMounted(() => {
         <UiButton type="submit" form="converter-install-form" variant="primary" size="sm" :loading="installModal.submitting">
           <Download v-if="!installModal.submitting" class="h-3.5 w-3.5" />
           {{ installModal.submitting ? "安装中..." : "安装并启动" }}
+        </UiButton>
+      </template>
+    </UiDialog>
+
+    <!-- Container config dialog -->
+    <UiDialog
+      :open="configModal.open"
+      :title="'容器配置 · ' + configModal.name"
+      description="运行中的实例保存后会自动重建容器并切换托管后端；使用固定宿主机端口时会短暂中断。"
+      size="lg"
+      @update:open="(value) => !value && (configModal.open = false)"
+    >
+      <form id="converter-config-form" class="space-y-4" @submit.prevent="submitConfig">
+        <ConverterDockerFields
+          :form="configDockerForm"
+          :networks="dockerNetworks"
+          :network-details="dockerNetworkDetails"
+          :loading="loadingDockerNetworks"
+          :default-network="dockerForm.dockerNetwork"
+          @refresh="loadDockerNetworks"
+        />
+        <p v-if="dockerNetworksError" class="st-hint !mt-0 text-warn">
+          网络列表读取失败（{{ dockerNetworksError }}），仍可使用全局默认网络。
+        </p>
+        <el-alert
+          v-if="configModal.error"
+          :title="configModal.error"
+          type="error"
+          :closable="false"
+          show-icon
+          class="st-el-alert"
+        />
+      </form>
+      <template #footer>
+        <UiButton variant="quiet" size="sm" :disabled="configModal.submitting" @click="configModal.open = false">
+          取消
+        </UiButton>
+        <UiButton type="submit" form="converter-config-form" variant="primary" size="sm" :loading="configModal.submitting">
+          <Save v-if="!configModal.submitting" class="h-3.5 w-3.5" />
+          {{ configModal.submitting ? "保存中..." : "保存配置" }}
         </UiButton>
       </template>
     </UiDialog>
@@ -1498,16 +1218,27 @@ onMounted(() => {
       @update:open="(value) => !value && (logsDialog.open = false)"
     >
       <div v-if="logsDialog.loading" class="flex items-center gap-2 text-xs text-ink-3">
-        <span class="st-spinner" />
+        <el-icon class="is-loading"><RefreshCw class="h-3.5 w-3.5" /></el-icon>
         正在加载日志...
       </div>
-      <pre v-else class="st-code-block max-h-[420px] overflow-auto whitespace-pre-wrap break-all text-[11px]">{{ logsDialog.text }}</pre>
+      <pre v-else class="st-code-block whitespace-pre-wrap break-all text-[11px]">{{ logsDialog.text }}</pre>
+      <template #footer>
+        <UiButton :disabled="logsDialog.loading || !logsDialog.text" variant="quiet" size="sm" @click="copyLogs">
+          <Copy class="h-3.5 w-3.5" />
+          复制日志
+        </UiButton>
+        <UiButton :loading="logsDialog.loading" variant="quiet" size="sm" @click="refreshLogs">
+          <RefreshCw v-if="!logsDialog.loading" class="h-3.5 w-3.5" />
+          刷新
+        </UiButton>
+        <UiButton variant="quiet" size="sm" @click="logsDialog.open = false">关闭</UiButton>
+      </template>
     </UiDialog>
 
     <ConfirmDialog
       :open="pendingDelete !== null"
       title="卸载转换器实例"
-      :message="pendingDelete ? ('确认卸载实例「' + pendingDelete.name + '」吗？容器/进程会被停止并移除，对应的托管后端也会一并删除。') : ''"
+      :message="pendingDelete ? ('确认卸载「' + pendingDelete.name + '」？将移除容器实例及对应托管后端。') : ''"
       confirm-label="卸载实例"
       :loading="deleting"
       @update:open="(value) => !value && (pendingDelete = null)"

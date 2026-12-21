@@ -16,7 +16,7 @@ use serde_json::json;
 use tokio_stream::wrappers::{BroadcastStream, ReceiverStream};
 use tokio_stream::StreamExt;
 
-use crate::alert::AlertEvent;
+use crate::alert::{ALERT_SETTINGS_KEY, AlertEvent, AlertSettings};
 use crate::app::AppState;
 use crate::auth::{
     REMEMBER_TTL_MS, REMEMBER_TTL_SECS, SESSION_COOKIE, base32_encode, generate_totp_secret_hex,
@@ -28,8 +28,8 @@ use crate::guard::validate_blacklist_pattern;
 use crate::ip::{parse_trusted_proxies, resolve_client_ip};
 use crate::models::{
     AuthState, BackendAction, BackendUpsert, BlacklistInput, BlacklistPatch,
-    ConvertTestBody, RequestLogRecord, RoutingSettings, RuntimeSettings, StorageCleanupResult,
-    StorageOverview,
+    ConvertTestBody, RequestLogRecord, RoutingSettings, RuntimeSettings, SnapshotDiffSummary,
+    StorageCleanupResult, StorageOverview, SubscriptionSnapshotDiff,
 };
 use crate::proxy::{execute_backend_action, run_convert_test};
 use crate::upstream::{Backend, encrypt_token, execute_backend_action_for, probe_backend};
@@ -655,6 +655,7 @@ pub struct LogsQueryParams {
     pub domain: Option<String>,
     pub target: Option<String>,
     pub action: Option<String>,
+    pub backend_id: Option<i64>,
     pub status: Option<i64>,
     pub from: Option<i64>,
     pub to: Option<i64>,
@@ -674,6 +675,7 @@ impl LogsQueryParams {
             domain: self.domain,
             target: self.target,
             action: self.action,
+            backend_id: self.backend_id,
             status: self.status,
             from: self.from,
             to: self.to,
@@ -692,6 +694,7 @@ fn clone_filter(f: &LogQueryFilter, page: i64, page_size: i64) -> LogQueryFilter
         domain: f.domain.clone(),
         target: f.target.clone(),
         action: f.action.clone(),
+        backend_id: f.backend_id,
         status: f.status,
         from: f.from,
         to: f.to,
@@ -1043,6 +1046,7 @@ pub async fn export_logs(
         }
         let mut page = 1_i64;
         let mut sent = 0_i64;
+        let mut emitted = 0_i64;
         let mut total = 0_i64;
         loop {
             let res = match db.query_logs(&clone_filter(&base_filter, page, 200)) {
@@ -1061,13 +1065,14 @@ pub async fn export_logs(
                 if is_csv {
                     append_log_csv(&mut chunk, item);
                 } else {
-                    if sent > 0 {
+                    if emitted > 0 {
                         chunk.push(',');
                     }
                     if let Ok(encoded) = serde_json::to_string(item) {
                         chunk.push_str(&encoded);
                     }
                     chunk.push('\n');
+                    emitted += 1;
                 }
             }
             if !chunk.is_empty() && !send(chunk) {
@@ -1363,21 +1368,6 @@ pub async fn list_backends_handler(State(state): State<AppState>, headers: Heade
     Json(state.pool.snapshot()).into_response()
 }
 
-fn sanitize_backend_engine(raw: &str) -> String {
-    let cleaned: String = raw
-        .trim()
-        .to_ascii_lowercase()
-        .chars()
-        .filter(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '.' | '_' | '-'))
-        .take(32)
-        .collect();
-    if cleaned.is_empty() {
-        "subconverter".into()
-    } else {
-        cleaned
-    }
-}
-
 pub async fn create_backend_handler(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -1406,19 +1396,8 @@ pub async fn create_backend_handler(
         .timeout_ms
         .and_then(|v| if v == 0 { None } else { Some(v.clamp(100, 120_000)) });
     let tags = body.tags.unwrap_or_default().trim().chars().take(200).collect::<String>();
-    let engine = body
-        .engine
-        .as_deref()
-        .map(sanitize_backend_engine)
-        .unwrap_or_else(|| "subconverter".into());
-    let mut capabilities = body.capabilities.unwrap_or_default().normalized();
-    if capabilities.is_unconfigured()
-        && let Some(defaults) = crate::routing::default_capabilities_for_engine(&engine)
-    {
-        capabilities = defaults.normalized();
-    }
 
-    let record = match state.db.insert_backend_with_caps(
+    let record = match state.db.insert_backend(
         &name,
         &url,
         &encrypted,
@@ -1427,8 +1406,6 @@ pub async fn create_backend_handler(
         drain,
         timeout_ms,
         &tags,
-        &engine,
-        capabilities,
         "manual",
     ) {
         Ok(r) => r,
@@ -1450,8 +1427,8 @@ pub async fn create_backend_handler(
         "backend.create",
         &format!("#{} {}", record.id, record.url),
         &format!(
-            "name={} engine={} weight={} enabled={}",
-            record.name, record.engine, record.weight, record.enabled
+            "name={} weight={} enabled={}",
+            record.name, record.weight, record.enabled
         ),
     );
     let view = backend_view_by_id(&state, record.id);
@@ -1472,15 +1449,10 @@ pub async fn update_backend_handler(
         Ok(None) => return err_response(StatusCode::NOT_FOUND, "后端节点不存在"),
         Err(e) => return err_response(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
     };
-    if record.source == "managed"
-        && (body.url.is_some()
-            || body.token.is_some()
-            || body.engine.is_some()
-            || body.capabilities.is_some())
-    {
+    if record.source == "managed" && (body.url.is_some() || body.token.is_some()) {
         return err_response(
             StatusCode::BAD_REQUEST,
-            "该后端由转换器实例托管，地址、引擎和能力由转换器页管理",
+            "该后端由转换器实例托管，地址与 Token 由转换器页管理",
         );
     }
     if let Some(name) = body.name {
@@ -1523,19 +1495,6 @@ pub async fn update_backend_handler(
     if let Some(tags) = body.tags {
         record.tags = tags.trim().chars().take(200).collect();
     }
-    if let Some(engine) = body.engine {
-        let next = sanitize_backend_engine(&engine);
-        let changed = next != record.engine;
-        record.engine = next;
-        if changed && record.capabilities.is_unconfigured()
-            && let Some(defaults) = crate::routing::default_capabilities_for_engine(&record.engine)
-        {
-            record.capabilities = defaults.normalized();
-        }
-    }
-    if let Some(capabilities) = body.capabilities {
-        record.capabilities = capabilities.normalized();
-    }
     if let Err(e) = state.db.update_backend(&record) {
         let msg = e.to_string();
         if msg.contains("UNIQUE") {
@@ -1553,8 +1512,8 @@ pub async fn update_backend_handler(
         "backend.update",
         &format!("#{} {}", id, record.url),
         &format!(
-            "name={} engine={} weight={} enabled={} drain={}",
-            record.name, record.engine, record.weight, record.enabled, record.drain
+            "name={} weight={} enabled={} drain={}",
+            record.name, record.weight, record.enabled, record.drain
         ),
     );
     Json(json!({ "ok": true, "backend": backend_view_by_id(&state, id) })).into_response()
@@ -1640,75 +1599,6 @@ pub async fn probe_backend_handler(
         }))
         .into_response(),
     }
-}
-
-pub async fn probe_backend_capabilities_handler(
-    State(state): State<AppState>,
-    headers: HeaderMap,
-    Path(id): Path<i64>,
-) -> Response {
-    if let Some(r) = require_auth(&headers, &state) {
-        return r;
-    }
-    let Some(mut record) = state.db.get_backend(id).ok().flatten() else {
-        return err_response(StatusCode::NOT_FOUND, "后端节点不存在");
-    };
-    if record.source == "managed" {
-        return err_response(
-            StatusCode::CONFLICT,
-            "托管后端由转换器实例管理，请在转换器页面探测或修改能力",
-        );
-    }
-    let backend = state.pool.backend_by_id(id).unwrap_or_else(|| {
-        Backend::from_record(record.clone(), state.config.secret_key.as_deref())
-    });
-    if record.engine == "adapter" {
-        match crate::adapter::fetch_adapter_capabilities(&crate::converters::direct_http(), &backend).await {
-            Ok((_, capabilities)) => {
-                // backend.engine is the wire protocol selector ("adapter"); the descriptive engine
-                // name declared by the adapter is informational and must not replace it.
-                record.capabilities = capabilities;
-            }
-            Err(error) => {
-                return Json(json!({
-                    "ok": false,
-                    "error": error,
-                    "backend": backend_view_by_id(&state, id),
-                }))
-                .into_response();
-            }
-        }
-    } else {
-        if record.engine.trim().is_empty() {
-            record.engine = "subconverter".into();
-        }
-        record.capabilities = crate::routing::default_capabilities_for_engine(&record.engine)
-            .or_else(|| crate::routing::default_capabilities_for_engine("subconverter"))
-            .unwrap_or_default()
-            .normalized();
-    }
-    record.updated_at = now_ms();
-    if let Err(e) = state.db.update_backend(&record) {
-        return err_response(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string());
-    }
-    if let Err(e) = reload_pool_from_db(&state) {
-        return err_response(StatusCode::INTERNAL_SERVER_ERROR, &e);
-    }
-    audit(
-        &state,
-        Some(&headers),
-        "",
-        "backend.capabilities.probe",
-        &format!("#{id} engine={}", record.engine),
-        "ok",
-    );
-    Json(json!({
-        "ok": true,
-        "engine": record.engine,
-        "capabilities": record.capabilities,
-        "backend": backend_view_by_id(&state, id),
-    }))
-    .into_response()
 }
 
 pub async fn backend_action_one_handler(
@@ -1831,86 +1721,13 @@ pub async fn save_routing_handler(
         "routing.update",
         "routing",
         &format!(
-            "strategy={} attempts={} cacheEnabled={} canary={:?}/{} capabilityFilter={} rules={}",
-            routing.strategy, routing.max_attempts, routing.cache_enabled, routing.canary_backend_id, routing.canary_percent, routing.capability_filter_enabled, routing.rules.len()
+            "strategy={} attempts={} cacheEnabled={} canary={:?}/{}",
+            routing.strategy, routing.max_attempts, routing.cache_enabled, routing.canary_backend_id, routing.canary_percent
         ),
     );
     Json(routing).into_response()
 }
 
-
-#[derive(Deserialize)]
-pub struct RouteSimulateRequest {
-    #[serde(default)]
-    pub target: Option<String>,
-    #[serde(default)]
-    pub path: Option<String>,
-    #[serde(default)]
-    pub query: Option<String>,
-    #[serde(default)]
-    pub sub_id: Option<String>,
-    #[serde(default)]
-    pub domain: Option<String>,
-    #[serde(default)]
-    pub user_agent: Option<String>,
-}
-
-pub async fn simulate_route_handler(
-    State(state): State<AppState>,
-    headers: HeaderMap,
-    Json(body): Json<RouteSimulateRequest>,
-) -> Response {
-    if let Some(r) = require_auth(&headers, &state) {
-        return r;
-    }
-    let raw_path = body.path.unwrap_or_else(|| "/sub".into());
-    let path = if raw_path.starts_with('/') {
-        raw_path
-    } else {
-        format!("/{raw_path}")
-    };
-    let query_raw = body
-        .query
-        .unwrap_or_default()
-        .trim_start_matches('?')
-        .to_string();
-    let parsed = crate::parser::parse_subscription_request(&path, &query_raw);
-    let user_agent = body.user_agent.unwrap_or_default();
-    let mut demand = crate::routing::derive_demand(
-        &parsed.target,
-        &parsed.path,
-        &query_raw,
-        &parsed,
-        &user_agent,
-    );
-    if let Some(target) = body.target.map(|t| t.trim().to_ascii_lowercase()).filter(|t| !t.is_empty()) {
-        demand.target = target.clone();
-        demand.query.insert("target".into(), vec![target]);
-        if !demand.query_keys.iter().any(|key| key == "target") {
-            demand.query_keys.push("target".into());
-            demand.query_keys.sort();
-        }
-    }
-    if let Some(sub_id) = body.sub_id.map(|s| s.trim().to_string()).filter(|s| !s.is_empty()) {
-        demand.sub_id = Some(sub_id);
-    }
-    if let Some(domain) = body.domain.map(|d| d.trim().to_ascii_lowercase()).filter(|d| !d.is_empty()) {
-        if !demand.domains.iter().any(|item| item == &domain) {
-            demand.domains.push(domain);
-        }
-    }
-    let ctx = crate::upstream::SelectionContext {
-        client_ip: String::new(),
-        sub_id: demand.sub_id.clone(),
-        sticky_url: if !parsed.sub_urls.is_empty() {
-            parsed.sub_urls.join("|")
-        } else {
-            parsed.config_url.clone()
-        },
-        demand,
-    };
-    Json(state.pool.simulate_route(&ctx)).into_response()
-}
 
 pub async fn get_cache_handler(State(state): State<AppState>, headers: HeaderMap) -> Response {
     if let Some(r) = require_auth(&headers, &state) {
@@ -1936,6 +1753,117 @@ pub async fn purge_cache_handler(State(state): State<AppState>, headers: HeaderM
     Json(json!({ "ok": true, "purged": purged })).into_response()
 }
 
+fn audit_csv_escape(value: &str) -> String {
+    if value.contains(',') || value.contains('"') || value.contains('\n') || value.contains('\r') {
+        format!("\"{}\"", value.replace('"', "\"\""))
+    } else {
+        value.to_string()
+    }
+}
+
+pub async fn export_audit_logs_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(q): Query<HashMap<String, String>>,
+) -> Response {
+    if let Some(r) = require_auth(&headers, &state) {
+        return r;
+    }
+    let format = q
+        .get("format")
+        .map(|value| value.trim().to_lowercase())
+        .unwrap_or_else(|| "json".into());
+    let is_csv = format == "csv";
+    let db = state.db.clone();
+    let (tx, rx) = tokio::sync::mpsc::channel::<Result<Bytes, std::convert::Infallible>>(8);
+    tokio::task::spawn_blocking(move || {
+        let send = |data: String| tx.blocking_send(Ok(Bytes::from(data))).is_ok();
+        if is_csv {
+            if !send(String::from("ts,actor,ip,action,target,detail\n")) {
+                return;
+            }
+        } else if !send(String::from("[\n")) {
+            return;
+        }
+        let mut page = 1_i64;
+        let mut sent = 0_i64;
+        let mut emitted = 0_i64;
+        let mut total = 0_i64;
+        loop {
+            let res = match db.list_audit(page, 200) {
+                Ok(res) => res,
+                Err(_) => break,
+            };
+            if page == 1 {
+                total = res.total;
+            }
+            let fetched = res.items.len();
+            if fetched == 0 {
+                break;
+            }
+            let mut chunk = String::new();
+            for item in &res.items {
+                if is_csv {
+                    chunk.push_str(&item.ts.to_string());
+                    chunk.push(',');
+                    for (index, field) in [
+                        item.actor.as_str(),
+                        item.ip.as_str(),
+                        item.action.as_str(),
+                        item.target.as_str(),
+                        item.detail.as_str(),
+                    ]
+                    .iter()
+                    .enumerate()
+                    {
+                        if index > 0 {
+                            chunk.push(',');
+                        }
+                        chunk.push_str(&audit_csv_escape(field));
+                    }
+                    chunk.push('\n');
+                } else {
+                    if emitted > 0 {
+                        chunk.push(',');
+                    }
+                    if let Ok(encoded) = serde_json::to_string(item) {
+                        chunk.push_str(&encoded);
+                    }
+                    chunk.push('\n');
+                    emitted += 1;
+                }
+            }
+            if !chunk.is_empty() && !send(chunk) {
+                return;
+            }
+            sent += fetched as i64;
+            if fetched < 200 || sent >= total {
+                break;
+            }
+            page += 1;
+        }
+        if !is_csv {
+            let _ = send(String::from("\n]\n"));
+        }
+    });
+    let stream = ReceiverStream::new(rx);
+    let (content_type, disposition) = if is_csv {
+        ("text/csv; charset=utf-8", "attachment; filename=\"subgate-audit.csv\"")
+    } else {
+        (
+            "application/json; charset=utf-8",
+            "attachment; filename=\"subgate-audit.json\"",
+        )
+    };
+    Response::builder()
+        .status(StatusCode::OK)
+        .header(header::CONTENT_TYPE, content_type)
+        .header(header::CONTENT_DISPOSITION, disposition)
+        .header(header::CACHE_CONTROL, "no-store")
+        .body(Body::from_stream(stream))
+        .unwrap()
+}
+
 pub async fn list_audit_handler(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -1950,6 +1878,84 @@ pub async fn list_audit_handler(
         Ok(res) => Json(res).into_response(),
         Err(e) => err_response(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
     }
+}
+
+pub async fn export_subscriptions_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(q): Query<HashMap<String, String>>,
+) -> Response {
+    if let Some(r) = require_auth(&headers, &state) {
+        return r;
+    }
+    let format = q
+        .get("format")
+        .map(|value| value.trim().to_lowercase())
+        .unwrap_or_else(|| "json".into());
+    let hours = q
+        .get("hours")
+        .and_then(|value| value.parse::<i64>().ok())
+        .unwrap_or(24 * 30)
+        .clamp(1, 24 * 365);
+    let limit = q
+        .get("limit")
+        .and_then(|value| value.parse::<i64>().ok())
+        .unwrap_or(500)
+        .clamp(1, 500);
+    let items = match state.db.list_subscriptions(hours, limit) {
+        Ok(items) => items,
+        Err(e) => return err_response(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
+    };
+    if format == "csv" {
+        let mut out = String::from(
+            "sub_id,sub_urls,domains,requests,node_count,upload,download,total,expire,first_seen,last_seen,latest_log_id\n",
+        );
+        let number = |value: Option<u64>| value.map(|v| v.to_string()).unwrap_or_default();
+        for item in &items {
+            let fields = [
+                item.sub_id.clone(),
+                item.sub_urls.join(" | "),
+                item.domains.join(" | "),
+                item.requests.to_string(),
+                item.node_count.map(|v| v.to_string()).unwrap_or_default(),
+                number(item.upload),
+                number(item.download),
+                number(item.total),
+                number(item.expire),
+                item.first_seen.to_string(),
+                item.last_seen.to_string(),
+                item.latest_log_id.to_string(),
+            ];
+            for (index, field) in fields.iter().enumerate() {
+                if index > 0 {
+                    out.push(',');
+                }
+                out.push_str(&audit_csv_escape(field));
+            }
+            out.push('\n');
+        }
+        return Response::builder()
+            .status(StatusCode::OK)
+            .header(header::CONTENT_TYPE, "text/csv; charset=utf-8")
+            .header(
+                header::CONTENT_DISPOSITION,
+                "attachment; filename=\"subgate-subscriptions.csv\"",
+            )
+            .header(header::CACHE_CONTROL, "no-store")
+            .body(Body::from(out))
+            .unwrap();
+    }
+    let body = serde_json::to_vec(&items).unwrap_or_else(|_| b"[]".to_vec());
+    Response::builder()
+        .status(StatusCode::OK)
+        .header(header::CONTENT_TYPE, "application/json; charset=utf-8")
+        .header(
+            header::CONTENT_DISPOSITION,
+            "attachment; filename=\"subgate-subscriptions.json\"",
+        )
+        .header(header::CACHE_CONTROL, "no-store")
+        .body(Body::from(body))
+        .unwrap()
 }
 
 pub async fn list_subscriptions_handler(
@@ -2073,6 +2079,76 @@ pub async fn get_snapshot_detail_handler(
         Ok(None) => err_response(StatusCode::NOT_FOUND, "订阅快照不存在"),
         Err(e) => err_response(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
     }
+}
+
+pub async fn snapshot_diff_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<i64>,
+    Query(q): Query<HashMap<String, String>>,
+) -> Response {
+    if let Some(r) = require_auth(&headers, &state) {
+        return r;
+    }
+    let current_detail = match state.db.get_snapshot_detail(id) {
+        Ok(Some(detail)) => detail,
+        Ok(None) => return err_response(StatusCode::NOT_FOUND, "订阅快照不存在"),
+        Err(e) => return err_response(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
+    };
+    let explicit_against = q
+        .get("against")
+        .and_then(|value| value.trim().parse::<i64>().ok());
+    if explicit_against == Some(id) {
+        return err_response(StatusCode::BAD_REQUEST, "不能与当前快照自身对比");
+    }
+    let base_detail = if let Some(base_id) = explicit_against {
+        match state.db.get_snapshot_detail(base_id) {
+            Ok(Some(detail)) => Some(detail),
+            Ok(None) => return err_response(StatusCode::NOT_FOUND, "对比基准快照不存在"),
+            Err(e) => return err_response(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
+        }
+    } else {
+        match state.db.previous_snapshot_summary(&current_detail.snapshot) {
+            Ok(Some(previous)) => match state.db.get_snapshot_detail(previous.id) {
+                Ok(detail) => detail,
+                Err(e) => return err_response(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
+            },
+            Ok(None) => None,
+            Err(e) => return err_response(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
+        }
+    };
+    let Some(base_detail) = base_detail else {
+        return Json(SubscriptionSnapshotDiff {
+            available: false,
+            message: "暂无更早的同订阅快照可对比".to_string(),
+            current: current_detail.snapshot,
+            base: None,
+            summary: SnapshotDiffSummary::default(),
+            added: Vec::new(),
+            removed: Vec::new(),
+            changed: Vec::new(),
+        })
+        .into_response();
+    };
+    let (added, removed, changed, unchanged) =
+        crate::snapshots::diff_snapshot_nodes(&base_detail.nodes, &current_detail.nodes);
+    let summary = SnapshotDiffSummary {
+        added: added.len(),
+        removed: removed.len(),
+        changed: changed.len(),
+        unchanged,
+    };
+    Json(SubscriptionSnapshotDiff {
+        available: true,
+        message: String::new(),
+        current: current_detail.snapshot,
+        base: Some(base_detail.snapshot),
+        summary,
+        added,
+        removed,
+        changed,
+    })
+    .into_response()
 }
 
 pub async fn download_snapshot_handler(
@@ -2212,7 +2288,7 @@ pub async fn export_config_handler(
         })
         .collect();
     let blacklist = state.db.list_blacklist(None, true).unwrap_or_default();
-    Json(json!({
+    let mut payload = json!({
         "version": 1,
         "exportedAt": now_ms(),
         "includeSecrets": include_secrets,
@@ -2220,8 +2296,46 @@ pub async fn export_config_handler(
         "routing": state.pool.routing(),
         "settings": state.get_settings(),
         "blacklist": blacklist,
-    }))
-    .into_response()
+    });
+    if include_secrets && let Some(obj) = payload.as_object_mut() {
+        obj.insert(
+            "alerts".into(),
+            serde_json::to_value(state.alerts.current_settings())
+                .unwrap_or(serde_json::Value::Null),
+        );
+    }
+    Json(payload).into_response()
+}
+
+fn validate_alert_settings_input(settings: AlertSettings) -> Result<AlertSettings, String> {
+    let settings = settings.normalized();
+    if settings.webhook_url.len() > 2048 {
+        return Err("Webhook 地址过长（最多 2048 字符）".into());
+    }
+    if !settings.webhook_url.is_empty() {
+        let valid = url::Url::parse(&settings.webhook_url)
+            .ok()
+            .is_some_and(|parsed| {
+                matches!(parsed.scheme(), "http" | "https") && parsed.host_str().is_some()
+            });
+        if !valid {
+            return Err("Webhook 地址必须是有效的 http:// 或 https:// 地址".into());
+        }
+    }
+    if !matches!(settings.webhook_type.as_str(), "generic" | "feishu" | "wecom" | "telegram") {
+        return Err("告警类型仅支持 generic、feishu、wecom 或 telegram".into());
+    }
+    if settings.webhook_type == "telegram"
+        && !settings.webhook_url.is_empty()
+        && settings
+            .telegram_chat_id
+            .as_deref()
+            .unwrap_or("")
+            .is_empty()
+    {
+        return Err("Telegram 告警需要填写 Chat ID".into());
+    }
+    Ok(settings)
 }
 
 pub async fn import_config_handler(
@@ -2239,7 +2353,8 @@ pub async fn import_config_handler(
     let has_routing = obj.get("routing").is_some_and(|v| !v.is_null());
     let has_settings = obj.get("settings").is_some_and(|v| !v.is_null());
     let has_blacklist = obj.get("blacklist").is_some_and(|v| !v.is_null());
-    if !has_backends && !has_routing && !has_settings && !has_blacklist {
+    let has_alerts = obj.get("alerts").is_some_and(|v| !v.is_null());
+    if !has_backends && !has_routing && !has_settings && !has_blacklist && !has_alerts {
         return err_response(StatusCode::BAD_REQUEST, "配置文件中没有可导入的配置项");
     }
     let secret = state.config.secret_key.as_deref();
@@ -2380,6 +2495,26 @@ pub async fn import_config_handler(
         None
     };
 
+    let alerts = if let Some(value) = obj.get("alerts").filter(|v| !v.is_null()) {
+        match serde_json::from_value::<AlertSettings>(value.clone()) {
+            Ok(settings) => match validate_alert_settings_input(settings) {
+                Ok(settings) => Some(settings),
+                Err(msg) => {
+                    return err_response(
+                        StatusCode::BAD_REQUEST,
+                        &format!("alerts 配置无效：{msg}"),
+                    );
+                }
+            },
+            Err(e) => return err_response(StatusCode::BAD_REQUEST, &format!("alerts 配置无效: {e}")),
+        }
+    } else {
+        None
+    };
+    let alerts_json = alerts
+        .as_ref()
+        .map(|settings| serde_json::to_string(settings).unwrap_or_else(|_| "{}".into()));
+
     let imported_backends = backends.as_ref().map(Vec::len).unwrap_or(0);
     let has_blacklist_entries = blacklist.is_some();
     let plan = ConfigImportPlan {
@@ -2387,6 +2522,7 @@ pub async fn import_config_handler(
         routing,
         settings,
         blacklist,
+        alerts_json,
     };
     if let Err(e) = state.db.apply_config_import(&plan) {
         return err_response(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string());
@@ -2407,6 +2543,9 @@ pub async fn import_config_handler(
     if has_blacklist_entries {
         state.guard.reload();
     }
+    if let Some(settings) = &alerts {
+        state.alerts.update_settings(settings.clone());
+    }
 
     audit(
         &state,
@@ -2414,28 +2553,152 @@ pub async fn import_config_handler(
         "",
         "config.import",
         "config",
-        &format!("backends={imported_backends}"),
+        &format!("backends={imported_backends} alerts={}", alerts.is_some()),
     );
-    Json(json!({ "ok": true, "importedBackends": imported_backends })).into_response()
+    Json(json!({
+        "ok": true,
+        "importedBackends": imported_backends,
+        "alertsImported": alerts.is_some(),
+    }))
+    .into_response()
+}
+
+fn alert_settings_view(state: &AppState) -> serde_json::Value {
+    let settings = state.alerts.current_settings();
+    json!({
+        "configured": settings.is_enabled(),
+        "webhookUrl": settings.webhook_url,
+        "webhookType": settings.webhook_type,
+        "telegramChatId": settings.telegram_chat_id.unwrap_or_default(),
+        "cooldownSec": settings.cooldown_sec,
+    })
+}
+
+pub async fn get_alert_settings_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Response {
+    if let Some(r) = require_auth(&headers, &state) {
+        return r;
+    }
+    Json(alert_settings_view(&state)).into_response()
+}
+
+#[derive(Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct AlertSettingsBody {
+    pub webhook_url: Option<String>,
+    pub webhook_type: Option<String>,
+    pub telegram_chat_id: Option<String>,
+    pub cooldown_sec: Option<u64>,
+}
+
+pub async fn save_alert_settings_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(body): Json<AlertSettingsBody>,
+) -> Response {
+    if let Some(r) = require_auth(&headers, &state) {
+        return r;
+    }
+    let current = state.alerts.current_settings();
+    let webhook_url = body
+        .webhook_url
+        .unwrap_or(current.webhook_url)
+        .trim()
+        .to_string();
+    if webhook_url.len() > 2048 {
+        return err_response(StatusCode::BAD_REQUEST, "Webhook 地址过长（最多 2048 字符）");
+    }
+    if !webhook_url.is_empty() {
+        let valid = url::Url::parse(&webhook_url)
+            .ok()
+            .is_some_and(|parsed| {
+                matches!(parsed.scheme(), "http" | "https") && parsed.host_str().is_some()
+            });
+        if !valid {
+            return err_response(
+                StatusCode::BAD_REQUEST,
+                "Webhook 地址必须是有效的 http:// 或 https:// 地址",
+            );
+        }
+    }
+    let webhook_type = body
+        .webhook_type
+        .unwrap_or(current.webhook_type)
+        .trim()
+        .to_ascii_lowercase();
+    let webhook_type = if webhook_type.is_empty() {
+        "generic".to_string()
+    } else {
+        webhook_type
+    };
+    if !matches!(webhook_type.as_str(), "generic" | "feishu" | "wecom" | "telegram") {
+        return err_response(
+            StatusCode::BAD_REQUEST,
+            "告警类型仅支持 generic、feishu、wecom 或 telegram",
+        );
+    }
+    let telegram_chat_id = body
+        .telegram_chat_id
+        .unwrap_or_else(|| current.telegram_chat_id.unwrap_or_default())
+        .trim()
+        .to_string();
+    if webhook_type == "telegram" && !webhook_url.is_empty() && telegram_chat_id.is_empty() {
+        return err_response(StatusCode::BAD_REQUEST, "Telegram 告警需要填写 Chat ID");
+    }
+    let cooldown_sec = body
+        .cooldown_sec
+        .unwrap_or(current.cooldown_sec)
+        .clamp(10, 86_400);
+    let settings = AlertSettings {
+        webhook_url,
+        webhook_type,
+        telegram_chat_id: (!telegram_chat_id.is_empty()).then_some(telegram_chat_id),
+        cooldown_sec,
+    }
+    .normalized();
+    let raw = serde_json::to_string(&settings).unwrap_or_else(|_| "{}".into());
+    if let Err(error) = state.db.set_app_setting(ALERT_SETTINGS_KEY, &raw) {
+        return err_response(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            &format!("保存告警配置失败：{error}"),
+        );
+    }
+    state.alerts.update_settings(settings);
+    audit(
+        &state,
+        Some(&headers),
+        "",
+        "alert.settings.save",
+        "webhook",
+        &format!(
+            "enabled={} type={} cooldownSec={}",
+            state.alerts.is_configured(),
+            state.alerts.current_settings().webhook_type,
+            state.alerts.current_settings().cooldown_sec
+        ),
+    );
+    Json(alert_settings_view(&state)).into_response()
 }
 
 pub async fn test_alert_handler(State(state): State<AppState>, headers: HeaderMap) -> Response {
     if let Some(r) = require_auth(&headers, &state) {
         return r;
     }
-    let Some(alerts) = state.alerts.clone() else {
+    if !state.alerts.is_configured() {
         return err_response(
             StatusCode::BAD_REQUEST,
-            "未配置 ALERT_WEBHOOK_URL，无法发送测试告警",
+            "未配置告警 Webhook，请先在「系统 → 告警通知」中配置并保存",
         );
-    };
+    }
     let event = AlertEvent {
         key: "manual-test".into(),
         level: "info".into(),
         title: "subgate 测试告警".into(),
         message: "这是一条来自后台的测试告警，说明 Webhook 配置可用。".into(),
     };
-    let result = alerts.send_now(&event).await;
+    let result = state.alerts.send_now(&event).await;
     audit(
         &state,
         Some(&headers),
@@ -2460,6 +2723,19 @@ pub async fn metrics(State(state): State<AppState>, headers: HeaderMap) -> Respo
     let cache = state.cache.stats(routing.cache_enabled, routing.cache_max_entries);
     let m = &state.metrics;
     let mut out = String::new();
+    let version = env!("SUBGATE_VERSION").replace('"', "\\\"");
+    let commit = env!("SUBGATE_BUILD_COMMIT").replace('"', "\\\"");
+    let branch = env!("SUBGATE_BUILD_BRANCH").replace('"', "\\\"");
+    let _ = writeln!(out, "# HELP subgate_build_info Build metadata.");
+    let _ = writeln!(out, "# TYPE subgate_build_info gauge");
+    let _ = writeln!(
+        out,
+        "subgate_build_info{{version=\"{version}\",commit=\"{commit}\",branch=\"{branch}\"}} 1"
+    );
+    let _ = writeln!(out, "# HELP subgate_uptime_seconds Process uptime in seconds.");
+    let _ = writeln!(out, "# TYPE subgate_uptime_seconds gauge");
+    let _ = writeln!(out, "subgate_uptime_seconds {}", state.started_at.elapsed().as_secs());
+    let _ = writeln!(out, "subgate_alert_configured {}", if state.alerts.is_configured() { 1 } else { 0 });
     let _ = writeln!(out, "# HELP subgate_requests_total Total guarded requests handled.");
     let _ = writeln!(out, "# TYPE subgate_requests_total counter");
     let _ = writeln!(out, "subgate_requests_total {}", m.requests_total.load(Ordering::Relaxed));
@@ -2548,6 +2824,27 @@ pub async fn metrics(State(state): State<AppState>, headers: HeaderMap) -> Respo
         let _ = writeln!(out, "subgate_backend_failures_total{{{labels}}} {}", b.failures);
         let _ = writeln!(out, "subgate_backend_failovers_in_total{{{labels}}} {}", b.failovers_in);
         let _ = writeln!(out, "subgate_backend_latency_ms{{{labels}}} {}", b.ewma_latency_ms.unwrap_or(0));
+    }
+    let converters = state.db.list_converters().unwrap_or_default();
+    let running_count = converters
+        .iter()
+        .filter(|converter| converter.status == "running")
+        .count();
+    let _ = writeln!(out, "# HELP subgate_converters_total Total managed converter instances.");
+    let _ = writeln!(out, "# TYPE subgate_converters_total gauge");
+    let _ = writeln!(out, "subgate_converters_total {}", converters.len());
+    let _ = writeln!(out, "subgate_converters_running {running_count}");
+    let _ = writeln!(out, "# TYPE subgate_converter_up gauge");
+    for converter in &converters {
+        let name = converter.name.replace('\\', "\\\\").replace('"', "\\\"");
+        let engine = converter.engine.replace('\\', "\\\\").replace('"', "\\\"");
+        let driver = converter.driver.replace('\\', "\\\\").replace('"', "\\\"");
+        let labels = format!(
+            "converter=\"{name}\",id=\"{}\",engine=\"{engine}\",driver=\"{driver}\"",
+            converter.id
+        );
+        let up = if converter.status == "running" { 1 } else { 0 };
+        let _ = writeln!(out, "subgate_converter_up{{{labels}}} {up}");
     }
     (
         StatusCode::OK,

@@ -1,8 +1,6 @@
 <script setup lang="ts">
-import type { BlacklistType, LogStorageStats, RequestLogRecord } from "@shared/types";
+import type { BackendView, BlacklistType, LogStorageStats, RequestLogRecord } from "@shared/types";
 import {
-  ChevronLeft,
-  ChevronRight,
   Download,
   Inbox,
   RefreshCw,
@@ -12,7 +10,7 @@ import {
   Trash2,
 } from "lucide-vue-next";
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
-import { api } from "../api";
+import { api, type LogQueryParams } from "../api";
 import { ensureIpGeo, ipGeoText } from "../ipGeo";
 import {
   ACTION_META,
@@ -25,12 +23,17 @@ import {
 import RequestLogDetail from "./RequestLogDetail.vue";
 import ConfirmDialog from "./ui/ConfirmDialog.vue";
 import EmptyState from "./ui/EmptyState.vue";
+import { useTablePageSize } from "../tablePageSize";
 import UiButton from "./ui/UiButton.vue";
 import UiDialog from "./ui/UiDialog.vue";
+import DataTable from "./ui/DataTable.vue";
+import type { DataTableColumn } from "./ui/dataTable";
+import UiPagination from "./ui/UiPagination.vue";
 import UiSelect from "./ui/UiSelect.vue";
 
 const props = defineProps<{
   presetFilter?: { ip?: string; domain?: string; subId?: string; target?: string } | null;
+  backends?: BackendView[];
 }>();
 
 const emit = defineEmits<{
@@ -46,7 +49,17 @@ const EMPTY_FILTERS = {
   domain: "",
   target: "",
   action: "",
+  backendId: "",
+  range: "",
 };
+
+const RANGE_OPTIONS = [
+  { value: "", label: "全部时间" },
+  { value: "1h", label: "近 1 小时" },
+  { value: "24h", label: "近 24 小时" },
+  { value: "7d", label: "近 7 天" },
+  { value: "30d", label: "近 30 天" },
+];
 type LogFilterKey = keyof typeof EMPTY_FILTERS;
 
 // The form edits a draft; only appliedFilters drive fetching, live SSE matching and exports.
@@ -61,7 +74,33 @@ function normalizedFilters(source: typeof filters): typeof EMPTY_FILTERS {
     domain: source.domain.trim(),
     target: source.target.trim(),
     action: source.action,
+    backendId: source.backendId,
+    range: source.range,
   };
+}
+
+const backendOptions = computed(() => [
+  { value: "", label: "全部后端" },
+  ...(props.backends ?? []).map((backend) => ({
+    value: String(backend.id),
+    label: backend.name || `后端 #${backend.id}`,
+  })),
+]);
+
+function appliedApiParams(): LogQueryParams {
+  const { range, backendId, ...rest } = appliedFilters;
+  const params: LogQueryParams = {
+    ...rest,
+    backendId: backendId ? Number(backendId) : undefined,
+  };
+  const hours =
+    range === "1h" ? 1 : range === "24h" ? 24 : range === "7d" ? 168 : range === "30d" ? 720 : 0;
+  if (hours > 0) {
+    const now = Date.now();
+    params.from = now - hours * 3_600_000;
+    params.to = now + 1000;
+  }
+  return params;
 }
 
 const hasUnappliedFilters = computed(() => {
@@ -70,6 +109,38 @@ const hasUnappliedFilters = computed(() => {
     (key) => draft[key] !== appliedFilters[key],
   );
 });
+
+const logColumns: DataTableColumn<RequestLogRecord>[] = [
+  {
+    key: "time",
+    label: "时间",
+    tdClass: "mono text-[11px] whitespace-nowrap text-ink-3",
+    mobileWidth: 82,
+  },
+  { key: "ip", label: "请求 IP", tdClass: "whitespace-nowrap", mobileMinWidth: 96 },
+  { key: "status", label: "状态", tdClass: "whitespace-nowrap", mobileMinWidth: 92 },
+  { key: "subIds", label: "订阅 ID", thClass: "hidden xl:table-cell", tdClass: "hidden max-w-[160px] xl:table-cell" },
+  {
+    key: "subUrl",
+    label: "订阅地址 / 域名",
+    thClass: "hidden md:table-cell",
+    tdClass: "hidden max-w-[300px] md:table-cell",
+  },
+  {
+    key: "target",
+    label: "转换格式",
+    thClass: "hidden xl:table-cell",
+    tdClass: "mono hidden whitespace-nowrap text-ink-2 xl:table-cell",
+  },
+  {
+    key: "latency",
+    label: "耗时",
+    align: "right",
+    thClass: "hidden xl:table-cell",
+    tdClass: "mono hidden whitespace-nowrap text-ink-2 xl:table-cell",
+  },
+  { key: "actions", label: "操作", align: "right", tdClass: "whitespace-nowrap", mobileWidth: 54 },
+];
 
 const actionOptions = [
   { value: "", label: "全部结果" },
@@ -83,7 +154,7 @@ const items = ref<RequestLogRecord[]>([]);
 const total = ref(0);
 const storage = ref<LogStorageStats | null>(null);
 const page = ref(1);
-const pageSize = 30;
+const pageSize = useTablePageSize();
 const loading = ref(false);
 const selected = ref<RequestLogRecord | null>(null);
 const liveEnabled = ref(true);
@@ -92,8 +163,6 @@ const confirmClearOpen = ref(false);
 const clearing = ref(false);
 const showAdvanced = ref(false);
 let eventSource: EventSource | null = null;
-
-const totalPages = computed(() => Math.max(1, Math.ceil(total.value / pageSize)));
 
 function cacheMeta(status: string | null): { label: string; className: string } | null {
   if (status === "hit") return { label: "使用缓存", className: "st-pill--ok" };
@@ -104,7 +173,9 @@ function cacheMeta(status: string | null): { label: string; className: string } 
 
 const extraFilterCount = computed(
   () =>
-    [filters.ip, filters.subId, filters.domain, filters.target].filter((v) => v.trim() !== "").length,
+    [filters.ip, filters.subId, filters.domain, filters.target].filter((v) => v.trim() !== "").length +
+    (filters.backendId ? 1 : 0) +
+    (filters.range ? 1 : 0),
 );
 
 const liveDotClass = computed(() => {
@@ -115,6 +186,11 @@ const liveDotClass = computed(() => {
 const liveLabel = computed(() => {
   if (!liveEnabled.value) return "已暂停实时更新";
   return sseConnected.value ? "实时更新中" : "连接中...";
+});
+
+const liveShortLabel = computed(() => {
+  if (!liveEnabled.value) return "已暂停";
+  return sseConnected.value ? "更新中" : "连接中";
 });
 
 async function loadStorage() {
@@ -133,9 +209,9 @@ async function fetchLogs(targetPage = page.value) {
   page.value = targetPage;
   try {
     const res = await api.logs({
-      ...appliedFilters,
+      ...appliedApiParams(),
       page: page.value,
-      pageSize,
+      pageSize: pageSize.value,
     });
     if (seq !== fetchSeq) return;
     items.value = res.items;
@@ -151,6 +227,17 @@ async function fetchLogs(targetPage = page.value) {
 
 function applyFilters() {
   Object.assign(appliedFilters, normalizedFilters(filters));
+  void fetchLogs(1);
+}
+
+function onPageChange(next: number) {
+  if (next === page.value) return;
+  void fetchLogs(next);
+}
+
+function onPageSizeChange(next: number) {
+  pageSize.value = next;
+  page.value = 1;
   void fetchLogs(1);
 }
 
@@ -171,6 +258,7 @@ function matchesAppliedFilter(log: RequestLogRecord): boolean {
   }
   if (appliedFilters.target && log.target !== appliedFilters.target.toLowerCase()) return false;
   if (appliedFilters.action && log.action !== appliedFilters.action) return false;
+  if (appliedFilters.backendId && String(log.backendId ?? "") !== appliedFilters.backendId) return false;
   if (appliedFilters.q) {
     const q = appliedFilters.q.toLowerCase();
     const hay = [
@@ -182,6 +270,8 @@ function matchesAppliedFilter(log: RequestLogRecord): boolean {
       ...log.subIds,
       ...log.subUrls,
       ...log.subDomains,
+      log.backendName ?? "",
+      log.errorMessage ?? "",
     ]
       .join(" ")
       .toLowerCase();
@@ -215,7 +305,7 @@ function connectSse() {
       if (matchesAppliedFilter(log)) {
         total.value += 1;
         if (page.value === 1) {
-          items.value = [log, ...items.value].slice(0, pageSize);
+          items.value = [log, ...items.value].slice(0, pageSize.value);
         }
       }
     } catch {
@@ -275,7 +365,7 @@ async function confirmClearLogs() {
 }
 
 function downloadExport(format: "csv" | "json") {
-  const href = api.exportLogsUrl({ ...appliedFilters }, format);
+  const href = api.exportLogsUrl(appliedApiParams(), format);
   window.open(href, "_blank");
 }
 
@@ -293,24 +383,22 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="st-page st-page--fill">
+  <div class="st-page st-page--fill st-page--list">
     <!-- Toolbar: filters + log actions -->
     <form class="st-card st-toolbar-card" @submit.prevent="applyFilters">
       <div class="flex flex-wrap items-end gap-2">
         <div class="flex w-full items-end gap-2 sm:contents">
           <label class="st-filter-field min-w-0 flex-1 sm:min-w-[240px]">
             <span class="st-filter-label">关键词</span>
-            <div class="relative">
-              <Search
-                class="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-ink-3"
-              />
-              <input
-                v-model="filters.q"
-                type="text"
-                placeholder="IP、订阅地址或订阅 ID"
-                class="field pl-9"
-              />
-            </div>
+            <el-input
+              v-model="filters.q"
+              placeholder="IP、订阅或错误信息"
+              clearable
+            >
+              <template #prefix>
+                <Search class="h-3.5 w-3.5" />
+              </template>
+            </el-input>
           </label>
           <UiButton :aria-expanded="showAdvanced" @click="showAdvanced = !showAdvanced" variant="quiet" size="sm" class="shrink-0 px-3 sm:hidden">
             <SlidersHorizontal class="h-3.5 w-3.5" />
@@ -332,40 +420,28 @@ onBeforeUnmount(() => {
         >
           <label class="st-filter-field w-[calc(50%-0.25rem)] sm:w-[142px]">
             <span class="st-filter-label">客户端 IP</span>
-            <input
-              v-model="filters.ip"
-              type="text"
-              placeholder="例如 1.1.1.1"
-              class="field mono"
-            />
+            <el-input v-model="filters.ip" placeholder="例如 1.1.1.1" class="mono" />
           </label>
           <label class="st-filter-field w-[calc(50%-0.25rem)] sm:w-[142px]">
             <span class="st-filter-label">订阅 ID</span>
-            <input
-              v-model="filters.subId"
-              type="text"
-              placeholder="订阅 ID"
-              class="field mono"
-            />
+            <el-input v-model="filters.subId" placeholder="订阅 ID" class="mono" />
           </label>
           <label class="st-filter-field w-[calc(50%-0.25rem)] sm:w-[152px]">
             <span class="st-filter-label">订阅域名</span>
-            <input
-              v-model="filters.domain"
-              type="text"
-              placeholder="sub.example.com"
-              class="field mono"
-            />
+            <el-input v-model="filters.domain" placeholder="sub.example.com" class="mono" />
           </label>
           <label class="st-filter-field w-[calc(50%-0.25rem)] sm:w-[118px]">
             <span class="st-filter-label">转换格式</span>
-            <input
-              v-model="filters.target"
-              type="text"
-              placeholder="clash"
-              class="field mono"
-            />
+            <el-input v-model="filters.target" placeholder="clash" class="mono" />
           </label>
+          <div class="st-filter-field w-[calc(50%-0.25rem)] sm:w-[142px]">
+            <span class="st-filter-label">后端</span>
+            <UiSelect v-model="filters.backendId" :options="backendOptions" aria-label="按后端筛选" />
+          </div>
+          <div class="st-filter-field w-[calc(50%-0.25rem)] sm:w-[128px]">
+            <span class="st-filter-label">时间范围</span>
+            <UiSelect v-model="filters.range" :options="RANGE_OPTIONS" aria-label="按时间范围筛选" />
+          </div>
         </div>
         <div class="flex w-full items-end gap-2 sm:contents">
           <div class="st-filter-field min-w-0 flex-1 sm:w-[136px] sm:flex-none">
@@ -386,38 +462,65 @@ onBeforeUnmount(() => {
             </UiButton>
           </div>
         </div>
-        <div class="st-toolbar-actions flex w-full flex-wrap items-center gap-2 sm:ml-auto sm:w-auto sm:self-stretch">
-          <UiButton :title="liveEnabled ? '点击暂停实时更新' : '点击恢复实时更新'" :class="{ 'st-live-btn--on': liveEnabled }" @click="liveEnabled = !liveEnabled" variant="quiet" size="sm" class="gap-1.5 px-2.5 sm:gap-2 sm:px-3">
+        <div class="st-toolbar-actions st-log-actions flex w-full flex-wrap items-center gap-2 sm:ml-auto sm:w-auto sm:self-stretch">
+          <UiButton
+            :title="liveEnabled ? '点击暂停实时更新' : '点击恢复实时更新'"
+            :class="{ 'st-live-btn--on': liveEnabled }"
+            @click="liveEnabled = !liveEnabled"
+            variant="quiet"
+            size="sm"
+            class="st-log-live gap-1.5 px-2.5 sm:gap-2 sm:px-3"
+          >
             <span class="st-dot" :class="liveDotClass" />
-            {{ liveLabel }}
+            <span class="hidden sm:inline">{{ liveLabel }}</span>
+            <span class="sm:hidden">{{ liveShortLabel }}</span>
           </UiButton>
           <UiButton
             title="按当前筛选条件流式导出全部匹配日志"
+            aria-label="导出 CSV"
             @click="downloadExport('csv')"
             variant="quiet"
             size="sm"
-            class="px-2.5 sm:px-3"
+            class="st-log-action st-log-action--label px-2.5 sm:px-3"
           >
-            <Download class="h-3.5 w-3.5" />
-            导出 CSV
+            <Download class="hidden h-3.5 w-3.5 sm:block" />
+            <span class="sm:hidden">CSV</span>
+            <span class="hidden sm:inline">导出 CSV</span>
           </UiButton>
           <UiButton
             title="按当前筛选条件流式导出全部匹配日志"
+            aria-label="导出 JSON"
             @click="downloadExport('json')"
             variant="quiet"
             size="sm"
-            class="px-2.5 sm:px-3"
+            class="st-log-action st-log-action--label px-2.5 sm:px-3"
           >
-            <Download class="h-3.5 w-3.5" />
-            导出 JSON
+            <Download class="hidden h-3.5 w-3.5 sm:block" />
+            <span class="sm:hidden">JSON</span>
+            <span class="hidden sm:inline">导出 JSON</span>
           </UiButton>
-          <UiButton @click="requestClearLogs" variant="danger-quiet" size="sm" class="px-2.5 sm:px-3">
+          <UiButton
+            title="清空全部历史请求日志"
+            aria-label="清空日志"
+            @click="requestClearLogs"
+            variant="danger-quiet"
+            size="sm"
+            class="st-log-action st-log-action--icon px-2.5 sm:px-3"
+          >
             <Trash2 class="h-3.5 w-3.5" />
-            清空
+            <span class="hidden sm:inline">清空</span>
           </UiButton>
-          <UiButton :disabled="loading" @click="fetchLogs(page)" variant="quiet" size="sm" class="px-2.5 sm:px-3">
+          <UiButton
+            title="刷新日志"
+            aria-label="刷新日志"
+            :disabled="loading"
+            @click="fetchLogs(page)"
+            variant="quiet"
+            size="sm"
+            class="st-log-action st-log-action--icon px-2.5 sm:px-3"
+          >
             <RefreshCw class="h-3.5 w-3.5" :class="{ 'animate-spin': loading }" />
-            刷新
+            <span class="hidden sm:inline">刷新</span>
           </UiButton>
         </div>
       </div>
@@ -459,171 +562,103 @@ onBeforeUnmount(() => {
 
     <!-- Table -->
     <div class="st-card st-table-card overflow-hidden">
-      <div class="st-table-scroll overflow-x-auto">
-        <table class="st-table w-full" :class="{ 'st-table--fill': !loading && items.length === 0 }">
-          <thead>
-            <tr>
-              <th>时间</th>
-              <th>请求 IP</th>
-              <th>状态</th>
-              <th class="hidden xl:table-cell">订阅 ID</th>
-              <th class="hidden md:table-cell">订阅地址 / 域名</th>
-              <th class="hidden xl:table-cell">转换格式</th>
-              <th class="hidden text-right xl:table-cell">耗时</th>
-              <th class="text-right">操作</th>
-            </tr>
-          </thead>
-          <tbody>
-            <template v-if="loading && items.length === 0">
-              <tr v-for="r in 6" :key="r">
-                <td
-                  v-for="c in 8"
-                  :key="c"
-                  class="!py-3.5"
-                  :class="{
-                    'hidden xl:table-cell': c === 4 || c === 6 || c === 7,
-                    'hidden md:table-cell': c === 5,
-                  }"
-                >
-                  <div
-                    class="st-skeleton h-3.5"
-                    :style="{ width: c === 1 ? '84px' : c === 5 ? '200px' : c === 8 ? '48px' : '104px', marginLeft: c >= 7 ? 'auto' : 0 }"
-                  />
-                </td>
-              </tr>
-            </template>
-
-            <tr
-              v-for="row in items"
-              v-else
-              :key="row.id"
-              class="st-table__row group cursor-pointer"
-              @click="selected = row"
+      <DataTable
+        :columns="logColumns"
+        :rows="items"
+        :row-key="(row, index) => row.id ?? index"
+        label="请求日志"
+        :loading="loading && items.length === 0"
+        :skeleton-rows="6"
+        :empty="!loading && items.length === 0"
+        clickable-rows
+        row-class="group"
+        @row-click="(row) => (selected = row)"
+      >
+        <template #cell-time="{ row }">
+          <span class="sm:hidden">{{ formatClock(row.ts) }}</span>
+          <span class="hidden sm:inline">{{ formatTime(row.ts) }}</span>
+        </template>
+        <template #cell-ip="{ row }">
+          <div class="mono font-medium text-ink">{{ row.clientIp }}</div>
+          <div
+            v-if="ipGeoText(row.clientIp)"
+            class="mt-0.5 max-w-[220px] truncate text-[10.5px] text-ink-3"
+            :title="ipGeoText(row.clientIp)"
+          >
+            {{ ipGeoText(row.clientIp) }}
+          </div>
+        </template>
+        <template #cell-status="{ row }">
+          <div class="flex flex-wrap items-center gap-1">
+            <el-tag class="st-pill st-pill--dot" :class="ACTION_META[row.action].className">
+              {{ ACTION_META[row.action].label }}
+              <span class="mono hidden font-normal opacity-70 sm:inline">{{ row.statusCode }}</span>
+            </el-tag>
+            <span
+              v-if="row.failover"
+              class="hidden sm:inline-flex"
+              :title="`自动切换：共尝试了 ${row.attemptCount} 个后端节点`"
             >
-              <td class="mono text-[11px] whitespace-nowrap text-ink-3">
-                <span class="sm:hidden">{{ formatClock(row.ts) }}</span>
-                <span class="hidden sm:inline">{{ formatTime(row.ts) }}</span>
-              </td>
-              <td class="whitespace-nowrap">
-                <div class="mono font-medium text-ink">{{ row.clientIp }}</div>
-                <div
-                  v-if="ipGeoText(row.clientIp)"
-                  class="mt-0.5 max-w-[220px] truncate text-[10.5px] text-ink-3"
-                  :title="ipGeoText(row.clientIp)"
-                >
-                  {{ ipGeoText(row.clientIp) }}
-                </div>
-              </td>
-              <td class="whitespace-nowrap">
-                <div class="flex flex-wrap items-center gap-1">
-                  <span class="st-pill st-pill--dot" :class="ACTION_META[row.action].className">
-                    {{ ACTION_META[row.action].label }}
-                    <span class="mono hidden font-normal opacity-70 sm:inline">{{ row.statusCode }}</span>
-                  </span>
-                  <span
-                    v-if="row.failover"
-                    class="st-pill st-pill--warn hidden px-1.5 text-[10px] sm:inline-flex"
-                    :title="`自动切换：共尝试了 ${row.attemptCount} 个后端节点`"
-                  >
-                    切换×{{ row.attemptCount }}
-                  </span>
-                  <span
-                    v-if="cacheMeta(row.cacheStatus)"
-                    class="st-pill hidden px-1.5 text-[10px] xl:inline-flex"
-                    :class="cacheMeta(row.cacheStatus)!.className"
-                  >
-                    {{ cacheMeta(row.cacheStatus)!.label }}
-                  </span>
-                </div>
-              </td>
-              <td class="hidden max-w-[160px] xl:table-cell">
-                <div v-if="row.subIds.length > 0" class="flex flex-wrap items-center gap-1">
-                  <span
-                    v-for="id in row.subIds.slice(0, 2)"
-                    :key="id"
-                    class="st-id-chip mono"
-                  >
-                    {{ id }}
-                  </span>
-                  <span v-if="row.subIds.length > 2" class="text-[10.5px] text-ink-3">
-                    +{{ row.subIds.length - 2 }}
-                  </span>
-                </div>
-                <span v-else class="text-ink-3">—</span>
-              </td>
-              <td class="hidden max-w-[300px] md:table-cell">
-                <div v-if="row.subUrls.length > 0" class="min-w-0">
-                  <div class="truncate">
-                    <span class="mono text-ink">{{ row.subDomains[0] || row.subUrls[0] }}</span>
-                    <span v-if="row.subUrls.length > 1" class="ml-1 text-[10.5px] text-ink-3">
-                      等 {{ row.subUrls.length }} 条
-                    </span>
-                  </div>
-                  <div class="mono truncate text-[10.5px] text-ink-3">{{ row.subUrls[0] }}</div>
-                </div>
-                <span v-else class="mono text-ink-3">{{ row.path }}</span>
-              </td>
-              <td class="mono hidden whitespace-nowrap text-ink-2 xl:table-cell">
-                {{ row.target || "—" }}
-              </td>
-              <td class="mono hidden text-right whitespace-nowrap text-ink-2 xl:table-cell">
-                {{ row.latencyMs }} ms
-              </td>
-              <td class="text-right whitespace-nowrap" @click.stop>
-                <button
-                  type="button"
-                  title="拉黑该 IP"
-                  aria-label="拉黑该 IP"
-                  class="st-icon-btn st-icon-btn--danger h-8 w-8 opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100 max-lg:opacity-100"
-                  @click="
-                    emit('quickBan', { type: 'ip', pattern: row.clientIp, reason: `来自日志 #${row.id}` })
-                  "
-                >
-                  <ShieldBan class="h-3.5 w-3.5" />
-                </button>
-              </td>
-            </tr>
-
-            <tr v-if="!loading && items.length === 0">
-              <td colspan="8" class="!p-0">
-                <EmptyState
-                  :icon="Inbox"
-                  title="暂无匹配的请求日志"
-                  description="调整筛选条件，或等待新请求"
-                />
-              </td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
+              <el-tag class="st-pill st-pill--warn st-pill--compact">切换×{{ row.attemptCount }}</el-tag>
+            </span>
+            <span v-if="cacheMeta(row.cacheStatus)" class="hidden xl:inline-flex">
+              <el-tag
+                class="st-pill st-pill--compact"
+                :class="cacheMeta(row.cacheStatus)!.className"
+              >
+                {{ cacheMeta(row.cacheStatus)!.label }}
+              </el-tag>
+            </span>
+          </div>
+        </template>
+        <template #cell-subIds="{ row }">
+          <div v-if="row.subIds.length > 0" class="flex flex-wrap items-center gap-1">
+            <el-tag v-for="id in row.subIds.slice(0, 2)" :key="id" class="st-id-chip mono">{{ id }}</el-tag>
+            <span v-if="row.subIds.length > 2" class="text-[10.5px] text-ink-3">
+              +{{ row.subIds.length - 2 }}
+            </span>
+          </div>
+          <span v-else class="text-ink-3">—</span>
+        </template>
+        <template #cell-subUrl="{ row }">
+          <div v-if="row.subUrls.length > 0" class="min-w-0">
+            <div class="truncate">
+              <span class="mono text-ink">{{ row.subDomains[0] || row.subUrls[0] }}</span>
+              <span v-if="row.subUrls.length > 1" class="ml-1 text-[10.5px] text-ink-3">
+                等 {{ row.subUrls.length }} 条
+              </span>
+            </div>
+            <div class="mono truncate text-[10.5px] text-ink-3">{{ row.subUrls[0] }}</div>
+          </div>
+          <span v-else class="mono text-ink-3">{{ row.path }}</span>
+        </template>
+        <template #cell-target="{ row }">{{ row.target || "—" }}</template>
+        <template #cell-latency="{ row }">{{ row.latencyMs }} ms</template>
+        <template #cell-actions="{ row }">
+          <el-button
+            title="拉黑该 IP"
+            aria-label="拉黑该 IP"
+            class="st-el-icon-btn st-el-icon-btn--danger h-8 w-8 opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100 max-lg:opacity-100"
+            @click.stop="emit('quickBan', { type: 'ip', pattern: row.clientIp, reason: `来自日志 #${row.id}` })"
+          >
+            <ShieldBan class="h-3.5 w-3.5" />
+          </el-button>
+        </template>
+        <template #empty>
+          <EmptyState :icon="Inbox" title="暂无匹配的请求日志" description="调整筛选条件，或等待新请求" />
+        </template>
+      </DataTable>
 
       <!-- Pagination -->
-      <div class="flex items-center justify-between gap-3 border-t border-line px-4 py-3 text-xs">
-        <span class="text-ink-3">
-          共 <strong class="mono font-medium text-ink">{{ total }}</strong> 条记录
-        </span>
-        <div class="flex items-center gap-1.5">
-          <button
-            type="button"
-            class="st-icon-btn h-8 w-8 border border-line"
-            aria-label="上一页"
-            :disabled="page <= 1"
-            @click="fetchLogs(page - 1)"
-          >
-            <ChevronLeft class="h-4 w-4" />
-          </button>
-          <span class="mono px-2 text-[11.5px] text-ink-2">{{ page }} / {{ totalPages }}</span>
-          <button
-            type="button"
-            class="st-icon-btn h-8 w-8 border border-line"
-            aria-label="下一页"
-            :disabled="page >= totalPages"
-            @click="fetchLogs(page + 1)"
-          >
-            <ChevronRight class="h-4 w-4" />
-          </button>
-        </div>
-      </div>
+      <UiPagination
+        :total="total"
+        :page="page"
+        :page-size="pageSize"
+        unit="条记录"
+        :disabled="loading"
+        @update:page="onPageChange"
+        @update:page-size="onPageSizeChange"
+      />
     </div>
 
     <!-- Detail modal -->

@@ -14,8 +14,11 @@ services:
     restart: unless-stopped
     depends_on:
       - subconverter
-    # 默认不发布任何宿主机端口；需要直接端口映射时显式叠加 docker-compose.ports.yml：
-    #   docker compose -f docker-compose.yml -f docker-compose.ports.yml up -d
+    # 默认开箱即用：发布公网转换入口，管理后台仅映射到宿主机回环地址。
+    # 如仅通过反向代理或 Docker 内网访问，可删除以下 ports 段。
+    ports:
+      - "${PUBLIC_BIND:-0.0.0.0}:${PORT:-27100}:${PORT:-27100}"
+      - "127.0.0.1:${ADMIN_PORT:-27101}:${ADMIN_PORT:-27101}"
     environment:
       HOST: 0.0.0.0
       PORT: ${PORT:-27100}
@@ -46,6 +49,16 @@ services:
       SUB_ID_RATE_LIMIT_ENABLED: ${SUB_ID_RATE_LIMIT_ENABLED:-false}
       SUB_ID_RATE_LIMIT_MAX: ${SUB_ID_RATE_LIMIT_MAX:-120}
       SUB_ID_RATE_LIMIT_WINDOW_SEC: ${SUB_ID_RATE_LIMIT_WINDOW_SEC:-60}
+      # Docker 连接默认无需配置：挂载本机 socket 后自动识别为 unix:///var/run/docker.sock。
+      # 如需自定义 Docker API/代理地址，可在 .env 中设置 DOCKER_API_URL。
+      DOCKER_API_URL: ${DOCKER_API_URL:-}
+      DOCKER_NETWORK: ${DOCKER_NETWORK:-}
+      CONVERTER_AUTO_UPDATE_CHECK_SEC: ${CONVERTER_AUTO_UPDATE_CHECK_SEC:-60}
     volumes:
       # 使用宿主机路径挂载（bind mount），不要改为命名卷；数据库保存在 ./data 下
       - ./data:/data
+      # 默认挂载本机 Docker socket，使后台「转换器」开箱即用（自动连接，无需额外配置）。
+      # 注意：挂载 docker.sock 等同于授予容器宿主机 root 级 Docker 控制权限；
+      # 不需要托管转换器时可删除此行，或叠加 docker-compose.managed.yml 改用受限 docker-socket-proxy。
+      # rootless / 自定义 socket 路径可通过 .env 的 DOCKER_SOCKET_PATH 覆盖。
+      - ${DOCKER_SOCKET_PATH:-/var/run/docker.sock}:/var/run/docker.sock

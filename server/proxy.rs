@@ -163,8 +163,6 @@ struct LogDetails {
     backend_name: Option<String>,
     attempts: Vec<AttemptRecord>,
     cache_status: Option<String>,
-    route_rule: Option<String>,
-    route_reason: Option<String>,
 }
 
 struct SubscriptionLogFields {
@@ -259,9 +257,19 @@ fn write_log(
         failover,
         attempts: details.attempts,
         cache_status: details.cache_status,
-        route_rule: details.route_rule,
-        route_reason: details.route_reason,
     }) {
+        if log.response_kind.as_deref() == Some("subscription")
+            && (200..300).contains(&log.status_code)
+        {
+            for event in crate::alert::subscription_health_alerts(
+                &log.sub_ids,
+                &log.sub_domains,
+                log.userinfo.as_ref(),
+                log.ts,
+            ) {
+                state.alerts.emit(event);
+            }
+        }
         if log.response_kind.as_deref() == Some("subscription")
             && (200..300).contains(&log.status_code)
             && let Some(response) = snapshot_source
@@ -294,8 +302,6 @@ struct DispatchResult {
     upstream_status: Option<u16>,
     /// Detailed failure reason for admin logs; never sent in the public response body.
     error_detail: Option<String>,
-    route_rule: Option<String>,
-    route_reason: Option<String>,
 }
 
 /// Public response body for failed gateway requests. Internal connection errors,
@@ -385,9 +391,6 @@ async fn dispatch_upstream(
     let mut tried: Vec<i64> = Vec::new();
     let mut last_response: Option<(CachedResponse, Option<i64>, Option<String>)> = None;
     let mut last_error: Option<String> = None;
-    let mut route_captured = false;
-    let mut route_rule: Option<String> = None;
-    let mut route_reason: Option<String> = None;
 
     for attempt_idx in 0..(max_attempts + max_empty_retries) {
         let remaining = deadline.saturating_duration_since(Instant::now());
@@ -409,12 +412,6 @@ async fn dispatch_upstream(
             }
             break;
         };
-        if !route_captured {
-            route_captured = true;
-            route_rule = lease.route_rule().map(str::to_string);
-            let reason = lease.route_reason().trim();
-            route_reason = (!reason.is_empty()).then(|| reason.to_string());
-        }
         let backend: Backend = lease.backend().clone();
         tried.push(backend.id);
 
@@ -425,26 +422,8 @@ async fn dispatch_upstream(
             .max(100);
         let attempt_start = Instant::now();
         let can_retry = retryable_method && attempt_idx + 1 < max_attempts;
-        let send_result: Result<(u16, Vec<(String, String)>, Vec<u8>), (&'static str, String)> =
-            if backend.engine == "adapter" {
-                match crate::adapter::call_adapter_convert(
-                    &crate::converters::direct_http(),
-                    &backend,
-                    method.as_str(),
-                    path,
-                    query_raw,
-                    parsed,
-                    headers,
-                    client_ip,
-                    attempt_timeout_ms,
-                )
-                .await
-                {
-                    Ok((status, resp_headers, bytes)) => Ok((status, resp_headers, bytes)),
-                    Err(error) => Err((error.outcome, error.message)),
-                }
-            } else {
-                let upstream_url = build_upstream_url(&backend.url, path, query_raw, &backend.token);
+        let send_result: Result<(u16, Vec<(String, String)>, Vec<u8>), (&'static str, String)> = {
+            let upstream_url = build_upstream_url(&backend.url, path, query_raw, &backend.token);
                 let upstream_http = if backend.source == "managed" {
                     crate::converters::direct_http()
                 } else {
@@ -598,8 +577,6 @@ async fn dispatch_upstream(
                             from_upstream: true,
                             upstream_status: Some(status_code),
                             error_detail: None,
-                            route_rule,
-                            route_reason,
                         };
             }
             Err((outcome, message)) => {
@@ -644,8 +621,6 @@ async fn dispatch_upstream(
             from_upstream,
             upstream_status,
             error_detail,
-            route_rule,
-            route_reason,
         };
     }
 
@@ -659,8 +634,6 @@ async fn dispatch_upstream(
         from_upstream: false,
         upstream_status: None,
         error_detail: Some(detail),
-        route_rule,
-        route_reason,
     }
 }
 
@@ -717,8 +690,6 @@ fn finish_dispatch_response(
             backend_name: result.backend_name.clone(),
             attempts: result.attempts.clone(),
             cache_status: log_cache_status,
-            route_rule: result.route_rule.clone(),
-            route_reason: result.route_reason.clone(),
         },
         Some(&result.response),
     );
@@ -785,8 +756,6 @@ fn log_cache_hit(
             backend_name: None,
             attempts: Vec::new(),
             cache_status: Some(cache_status.to_string()),
-            route_rule: None,
-            route_reason: Some("served-from-cache".into()),
         },
         Some(cached),
     );
@@ -856,8 +825,6 @@ pub async fn handle_guarded_proxy(
                 backend_name: None,
                 attempts: Vec::new(),
                 cache_status: None,
-                route_rule: None,
-                route_reason: None,
             },
             None,
         );
@@ -870,13 +837,6 @@ pub async fn handle_guarded_proxy(
     }
 
     let routing = state.pool.routing();
-    let demand = crate::routing::derive_demand(
-        &parsed.target,
-        &parsed.path,
-        query_raw,
-        &parsed,
-        &user_agent,
-    );
     let sel_ctx = SelectionContext {
         client_ip: client_ip.clone(),
         sub_id: parsed.sub_ids.first().cloned(),
@@ -885,7 +845,6 @@ pub async fn handle_guarded_proxy(
         } else {
             parsed.config_url.clone()
         },
-        demand,
     };
 
     let cache_eligible =
@@ -1042,8 +1001,6 @@ pub async fn handle_guarded_proxy(
                             backend_name: flight.backend_name.clone(),
                             attempts: flight.attempts.clone(),
                             cache_status: Some(cache_tag.to_string()),
-                            route_rule: None,
-                            route_reason: Some("coalesced-flight".into()),
                         },
                         Some(&flight.response),
                     );
@@ -1103,18 +1060,10 @@ pub async fn run_convert_test(state: &AppState, body: ConvertTestBody) -> Conver
         serializer.finish()
     };
     let parsed = parse_subscription_request("/sub", &query_raw);
-    let demand = crate::routing::derive_demand(
-        &parsed.target,
-        &parsed.path,
-        &query_raw,
-        &parsed,
-        "",
-    );
     let ctx = SelectionContext {
         client_ip: "127.0.0.1".into(),
         sub_id: parsed.sub_ids.first().cloned(),
         sticky_url: parsed.sub_urls.join("|"),
-        demand,
     };
     let headers = HeaderMap::new();
     let started = Instant::now();

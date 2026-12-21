@@ -50,8 +50,11 @@ ENV DATA_DIR=/data
 #   -v /opt/subgate/data:/data
 # No VOLUME is declared so Docker never creates an implicit named/anonymous volume.
 # Declare container ports for Docker/panel discovery. EXPOSE is metadata only;
-# publishing to the host still requires explicit -p or docker-compose.ports.yml.
+# publishing to the host still requires explicit -p (docker-compose.yml publishes them by default).
 # Public entry defaults to 27100, admin console to 27101.
+# Mounting /var/run/docker.sock is optional and enables built-in converter hosting; it is
+# auto-detected as unix:///var/run/docker.sock with no extra configuration:
+#   -v /var/run/docker.sock:/var/run/docker.sock
 EXPOSE 27100 27101
 
 # Zero-config defaults: no ADMIN_PASSWORD is required; release builds generate a random admin password

@@ -1,4 +1,6 @@
 import type {
+  AlertSettingsInput,
+  AlertSettingsView,
   AuthState,
   BackendAction,
   BackendActionAllResult,
@@ -12,21 +14,22 @@ import type {
   DashboardStats,
   AuditLogRecord,
   AutoUpdateSweepResult,
-  BackendCapabilities,
+  BindConverterBackendInput,
+  BindConverterBackendResponse,
   ConverterActionResponse,
   ConverterCatalogResponse,
   ConverterInstanceView,
   ConverterListResponse,
   ConverterLogsResponse,
+  ConverterNetworksResponse,
   ConverterSettingsView,
+  DockerContainerConfig,
   ConverterTestResult,
   InstallConverterInput,
   IpGeoInfo,
   LogStorageStats,
   PaginatedResponse,
   RequestLogRecord,
-  RouteSimulateRequest,
-  RouteSimulationResult,
   RoutingSettings,
   RuntimeSettings,
   StorageCleanupResult,
@@ -36,7 +39,9 @@ import type {
   StorageOverview,
   SubscriptionInsight,
   SubscriptionSnapshotDetail,
+  SubscriptionSnapshotDiff,
   SubscriptionSnapshotSummary,
+  VersionCheckResponse,
   WeightSuggestionsResponse,
 } from "@shared/types";
 
@@ -86,6 +91,9 @@ export interface LogQueryParams {
   domain?: string;
   target?: string;
   action?: string;
+  backendId?: number;
+  from?: number;
+  to?: number;
   q?: string;
   page?: number;
   pageSize?: number;
@@ -256,9 +264,22 @@ export const api = {
     ),
   snapshotDetail: (id: number) =>
     request<SubscriptionSnapshotDetail>(`/api/admin/subscription-snapshots/${id}`),
+  snapshotDiff: (id: number, against?: number) =>
+    request<SubscriptionSnapshotDiff>(
+      `/api/admin/subscription-snapshots/${id}/diff${against ? `?against=${against}` : ""}`,
+    ),
   deleteSnapshot: (id: number) =>
     request<{ ok: boolean }>(`/api/admin/subscription-snapshots/${id}`, { method: "DELETE" }),
   snapshotDownloadUrl: (id: number) => `/api/admin/subscription-snapshots/${id}/download`,
+
+  auditExportUrl: (format: "csv" | "json") => `/api/admin/audit/export?format=${format}`,
+  subscriptionsExportUrl: (params: { hours: number; limit?: number; format: "csv" | "json" }) => {
+    const search = new URLSearchParams();
+    search.set("hours", String(params.hours));
+    search.set("limit", String(params.limit ?? 500));
+    search.set("format", params.format);
+    return `/api/admin/subscriptions/export?${search.toString()}`;
+  },
 
   ipGeo: (ips: string[]) =>
     request<{ items: IpGeoInfo[] }>(
@@ -270,33 +291,26 @@ export const api = {
       `/api/admin/config/export${includeSecrets ? "?includeSecrets=true" : ""}`,
     ),
   importConfig: (config: unknown) =>
-    request<{ ok: boolean; importedBackends: number }>("/api/admin/config/import", {
+    request<{ ok: boolean; importedBackends: number; alertsImported?: boolean }>("/api/admin/config/import", {
       method: "POST",
       body: JSON.stringify(config),
     }),
 
+  alertSettings: () => request<AlertSettingsView>("/api/admin/alerts/settings"),
+  saveAlertSettings: (input: AlertSettingsInput) =>
+    request<AlertSettingsView>("/api/admin/alerts/settings", {
+      method: "PUT",
+      body: JSON.stringify(input),
+    }),
   testAlert: () =>
     request<{ ok: boolean; status?: number; body?: string; error?: string }>("/api/admin/alerts/test", {
       method: "POST",
     }),
 
-  // Capability routing, adapter capabilities and route simulation.
-  probeBackendCapabilities: (id: number) =>
-    request<{
-      ok: boolean;
-      error?: string;
-      engine?: string;
-      capabilities?: BackendCapabilities;
-      backend?: import("@shared/types").BackendView;
-    }>(`/api/admin/backends/${id}/capabilities/probe`, { method: "POST" }),
-  simulateRoute: (payload: RouteSimulateRequest) =>
-    request<RouteSimulationResult>("/api/admin/routing/simulate", {
-      method: "POST",
-      body: JSON.stringify(payload),
-    }),
   weightSuggestions: () => request<WeightSuggestionsResponse>("/api/admin/backends/weight-suggestions"),
 
-  // Managed converters (catalog / docker / process) and Docker settings.
+  // Managed converters (Docker only) and Docker settings.
+  checkVersion: () => request<VersionCheckResponse>("/api/admin/version/check"),
   converterCatalog: () => request<ConverterCatalogResponse>("/api/admin/converters/catalog"),
   converters: () => request<ConverterListResponse>("/api/admin/converters"),
   converterSettings: () => request<ConverterSettingsView>("/api/admin/converters/settings"),
@@ -310,6 +324,8 @@ export const api = {
       method: "POST",
       body: JSON.stringify(payload),
     }),
+  converterDockerNetworks: () =>
+    request<ConverterNetworksResponse>("/api/admin/converters/docker/networks"),
   installConverter: (payload: InstallConverterInput) =>
     request<{ ok: boolean; instance: ConverterInstanceView; error?: string }>("/api/admin/converters", {
       method: "POST",
@@ -317,8 +333,16 @@ export const api = {
     }),
   converter: (id: number) =>
     request<{ instance: ConverterInstanceView }>(`/api/admin/converters/${id}`),
-  patchConverter: (id: number, patch: { autoUpdate?: boolean; updateIntervalSec?: number }) =>
-    request<{ ok: boolean; instance: ConverterInstanceView }>(`/api/admin/converters/${id}`, {
+  bindConverterBackend: (id: number, payload: BindConverterBackendInput) =>
+    request<BindConverterBackendResponse>(`/api/admin/converters/${id}/bind-backend`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  patchConverter: (
+    id: number,
+    patch: { autoUpdate?: boolean; updateIntervalSec?: number; dockerConfig?: DockerContainerConfig },
+  ) =>
+    request<{ ok: boolean; message?: string; instance: ConverterInstanceView }>(`/api/admin/converters/${id}`, {
       method: "PATCH",
       body: JSON.stringify(patch),
     }),
@@ -332,10 +356,9 @@ export const api = {
     request<ConverterActionResponse>(`/api/admin/converters/${id}/restart`, { method: "POST" }),
   checkConverterUpdate: (id: number) =>
     request<ConverterActionResponse>(`/api/admin/converters/${id}/check-update`, { method: "POST" }),
-  updateConverter: (id: number, sha256?: string) =>
+  updateConverter: (id: number) =>
     request<ConverterActionResponse>(`/api/admin/converters/${id}/update`, {
       method: "POST",
-      body: JSON.stringify(sha256 ? { sha256 } : {}),
     }),
   rollbackConverter: (id: number) =>
     request<ConverterActionResponse>(`/api/admin/converters/${id}/rollback`, { method: "POST" }),

@@ -5,19 +5,24 @@ import { computed, watch } from "vue";
 import { formatLatencyMs } from "../format";
 import { ensureIpGeo, ipGeoText } from "../ipGeo";
 import TimelineChart from "./TimelineChart.vue";
+import UiButton from "./ui/UiButton.vue";
+import UiSelect from "./ui/UiSelect.vue";
 
 const props = defineProps<{
   stats: DashboardStats | null;
   pool: BackendListResponse | null;
   loading: boolean;
+  hours?: number;
 }>();
 
 const emit = defineEmits<{
   refresh: [];
+  changeHours: [hours: number];
   jumpToLogs: [filter: { ip?: string; domain?: string; subId?: string; target?: string }];
   quickBan: [payload: { type: "ip" | "domain" | "sub_id"; pattern: string; reason: string }];
   notify: [msg: string, tone?: "ok" | "err"];
   manageBackends: [];
+  manageConverters: [];
 }>();
 
 watch(
@@ -28,6 +33,15 @@ watch(
   },
   { immediate: true },
 );
+
+const OVERVIEW_RANGE_OPTIONS = [
+  { value: "24", label: "近 24 小时" },
+  { value: "168", label: "近 7 天" },
+];
+const hoursValue = computed({
+  get: () => String(props.hours ?? 24),
+  set: (value: string) => emit("changeHours", Number(value)),
+});
 
 const poolBackends = computed(() => props.pool?.items ?? []);
 const poolStrategy = computed(() => {
@@ -57,7 +71,7 @@ const cards = computed(() => {
       tone: "blue",
       value: s ? s.todayRequests.toLocaleString() : "—",
       sub: s
-        ? `近 ${s.windowHours} 小时 ${s.totalRequests.toLocaleString()} 次 · 缓存 ${s.cacheHits} 次`
+        ? `近 ${s.windowHours}\u00a0小时 ${s.totalRequests.toLocaleString()}\u00a0次 · 缓存 ${s.cacheHits}\u00a0次`
         : "等待数据",
     },
     {
@@ -72,7 +86,7 @@ const cards = computed(() => {
       icon: Users,
       tone: "cyan",
       value: s ? s.uniqueIps.toLocaleString() : "—",
-      sub: s ? `黑名单规则 ${s.activeBlacklistRules} 条生效` : "等待数据",
+      sub: s ? `近 ${s.windowHours} 小时独立客户端` : "等待数据",
     },
     {
       label: "平均耗时",
@@ -153,28 +167,30 @@ const rankingGroups = computed(() => {
             <h2 class="st-card-title">请求与拦截趋势</h2>
           </div>
           <div class="st-card-head-actions">
+            <div class="w-[112px] shrink-0">
+              <UiSelect v-model="hoursValue" :options="OVERVIEW_RANGE_OPTIONS" aria-label="概览统计时间范围" />
+            </div>
             <div class="st-chart-legend">
               <span><i style="background: var(--st-chart-1)" />放行</span>
               <span><i style="background: var(--st-danger)" />拦截</span>
               <span><i style="background: var(--st-warn)" />异常</span>
             </div>
-            <button
-              type="button"
-              class="st-icon-btn st-icon-btn--sm"
+            <el-button
+              class="st-el-icon-btn st-el-icon-btn--sm"
               title="刷新数据"
               aria-label="刷新数据"
               :disabled="loading"
               @click="emit('refresh')"
             >
               <RefreshCw class="h-3.5 w-3.5" :class="{ 'animate-spin': loading }" />
-            </button>
+            </el-button>
           </div>
         </header>
         <div v-if="stats" class="st-overview-chart">
           <TimelineChart :data="stats.timeline" />
         </div>
         <div v-else class="flex min-h-[220px] flex-1 items-center justify-center">
-          <span class="st-spinner" />
+          <el-skeleton :rows="4" animated class="w-full" />
         </div>
       </section>
 
@@ -184,11 +200,11 @@ const rankingGroups = computed(() => {
             <span class="st-head-icon st-head-icon--teal"><Server class="h-3.5 w-3.5" /></span>
             <div class="min-w-0">
               <h2 class="st-card-title">后端池</h2>
-              <p class="st-card-meta">{{ poolStrategy }} · 最多尝试 {{ pool?.routing.maxAttempts ?? 2 }} 次</p>
+              <p class="st-card-meta">{{ poolStrategy }} · 最多 {{ pool?.routing.maxAttempts ?? 2 }} 次</p>
             </div>
           </div>
           <div class="st-card-head-actions">
-            <span
+            <el-tag
               class="st-pill st-pill--dot"
               :class="
                 !pool || pool.summary.enabled === 0
@@ -205,8 +221,8 @@ const rankingGroups = computed(() => {
                     ? "未启用"
                     : `${pool.summary.healthy}/${pool.summary.enabled} 在线`
               }}
-            </span>
-            <button type="button" class="st-link-btn" @click="emit('manageBackends')">管理</button>
+            </el-tag>
+            <el-button link class="st-link-btn" @click="emit('manageBackends')">管理</el-button>
           </div>
         </header>
 
@@ -216,9 +232,9 @@ const rankingGroups = computed(() => {
             <div class="min-w-0 flex-1">
               <div class="flex flex-wrap items-center gap-1.5">
                 <span class="st-backend-name">{{ b.name }}</span>
-                <span class="st-pill" :class="backendState(b).className">
+                <el-tag class="st-pill" :class="backendState(b).className">
                   {{ backendState(b).label }}
-                </span>
+                </el-tag>
               </div>
               <div class="st-backend-url mono" :title="b.url">{{ b.url }}</div>
             </div>
@@ -229,12 +245,65 @@ const rankingGroups = computed(() => {
               <span>权重 {{ b.weight }}</span>
             </div>
           </div>
-          <p v-if="poolBackends.length === 0" class="st-empty-inline">尚未配置后端节点</p>
+          <el-empty
+            v-if="poolBackends.length === 0"
+            :image-size="34"
+            description="尚未配置后端节点"
+            class="st-empty-inline"
+          >
+            <template #image>
+              <el-icon class="st-empty-icon"><Server /></el-icon>
+            </template>
+          </el-empty>
         </div>
       </section>
     </div>
 
-    <section class="st-ranking-grid" aria-label="高频排行">
+    <section v-if="stats && stats.totalRequests === 0" class="st-card p-4" aria-label="快速开始">
+      <div class="st-card-head-main">
+        <span class="st-head-icon st-head-icon--blue"><Activity class="h-3.5 w-3.5" /></span>
+        <h2 class="st-card-title">开始使用 Subgate</h2>
+        <el-tag class="st-pill">3 步完成</el-tag>
+      </div>
+      <div class="mt-3 grid grid-cols-1 gap-2.5 md:grid-cols-3">
+        <div class="rounded-card border border-line bg-soft p-3">
+          <div class="flex items-center gap-2">
+            <el-tag class="st-pill pill-index mono">1</el-tag>
+            <p class="text-xs font-medium text-ink">配置转换入口</p>
+          </div>
+          <p class="mt-1.5 text-[11px] leading-relaxed text-ink-3">
+            客户端订阅地址指向公网端口的 <code class="st-code">/sub</code>，并带上 <code class="st-code">target</code> 与 <code class="st-code">url</code> 参数。
+          </p>
+        </div>
+        <div class="rounded-card border border-line bg-soft p-3">
+          <div class="flex items-center gap-2">
+            <el-tag class="st-pill pill-index mono">2</el-tag>
+            <p class="text-xs font-medium text-ink">准备转换后端</p>
+          </div>
+          <p class="mt-1.5 text-[11px] leading-relaxed text-ink-3">
+            关联已部署的转换器，或安装内置 subconverter 实例。
+          </p>
+          <div class="mt-2 flex flex-wrap gap-1.5">
+            <UiButton size="sm" variant="quiet" class="h-7 px-2.5" @click="emit('manageBackends')">前往后端</UiButton>
+            <UiButton size="sm" variant="quiet" class="h-7 px-2.5" @click="emit('manageConverters')">安装转换器</UiButton>
+          </div>
+        </div>
+        <div class="rounded-card border border-line bg-soft p-3">
+          <div class="flex items-center gap-2">
+            <el-tag class="st-pill pill-index mono">3</el-tag>
+            <p class="text-xs font-medium text-ink">查看日志与防护</p>
+          </div>
+          <p class="mt-1.5 text-[11px] leading-relaxed text-ink-3">
+            请求产生后可查看日志、订阅统计，并按需添加黑名单或频率限制。
+          </p>
+          <div class="mt-2">
+            <UiButton size="sm" variant="quiet" class="h-7 px-2.5" @click="emit('jumpToLogs', {})">打开请求日志</UiButton>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section v-else class="st-ranking-grid" aria-label="高频排行">
       <div v-for="group in rankingGroups" :key="group.key" class="st-card st-ranking-card">
         <header class="st-card-head">
           <div class="st-card-head-main">
@@ -253,8 +322,8 @@ const rankingGroups = computed(() => {
             class="st-rank-row group"
             :class="{ 'st-rank-row--geo': group.key === 'ips' }"
           >
-            <button
-              type="button"
+            <el-button
+              text
               class="st-rank-main"
               :title="`查看 ${item.value} 的请求日志`"
               @click="emit('jumpToLogs', group.filter(item.value))"
@@ -271,18 +340,21 @@ const rankingGroups = computed(() => {
                 </span>
               </span>
               <span class="mono st-rank-num">{{ item.count }}</span>
-            </button>
-            <button
-              type="button"
-              class="st-icon-btn st-icon-btn--danger st-rank-ban"
+            </el-button>
+            <el-button
+              class="st-el-icon-btn st-el-icon-btn--danger st-rank-ban"
               :title="`拉黑该${group.title.replace('高频', '').replace('客户端 ', '')}`"
               @click="emit('quickBan', { type: group.banType, pattern: item.value, reason: group.banReason })"
             >
               <ShieldBan class="h-3.5 w-3.5" />
-            </button>
+            </el-button>
           </div>
         </div>
-        <p v-else class="st-empty-inline">{{ group.empty }}</p>
+        <el-empty v-else :image-size="34" :description="group.empty" class="st-empty-inline">
+          <template #image>
+            <el-icon class="st-empty-icon"><component :is="group.icon" /></el-icon>
+          </template>
+        </el-empty>
       </div>
     </section>
   </div>

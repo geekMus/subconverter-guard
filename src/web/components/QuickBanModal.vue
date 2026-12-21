@@ -99,11 +99,10 @@ function handleSubmit() {
 
       <div>
         <label class="st-label">要拦截的内容</label>
-        <input
+        <el-input
           v-model="pattern"
-          type="text"
           :placeholder="currentMeta.placeholder"
-          class="field mono"
+          class="mono"
           autofocus
         />
       </div>
@@ -126,20 +125,20 @@ function handleSubmit() {
 
       <div>
         <label class="st-label">备注（可选）</label>
-        <input
+        <el-input
           v-model="reason"
-          type="text"
           placeholder="例如 高频异常调用 / 未知订阅来源"
-          class="field"
         />
       </div>
 
-      <p
+      <el-alert
         v-if="error"
-        class="rounded-field bg-danger-soft px-3 py-2 text-xs font-medium text-danger"
-      >
-        {{ error }}
-      </p>
+        :title="error"
+        type="error"
+        :closable="false"
+        show-icon
+        class="st-el-alert"
+      />
 
     </form>
     <template #footer>

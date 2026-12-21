@@ -29,15 +29,14 @@ function cycle(event: MouseEvent) {
 </script>
 
 <template>
-  <button
-    type="button"
+  <el-button
     class="st-theme-icon-btn"
     :title="iconTitle"
     :aria-label="iconTitle"
     @click="cycle"
   >
     <component :is="currentOption.icon" class="st-theme-icon-btn__ico" :stroke-width="1.7" aria-hidden="true" />
-  </button>
+  </el-button>
 </template>
 
 <style scoped>
@@ -47,10 +46,12 @@ function cycle(event: MouseEvent) {
   width: 34px;
   height: 34px;
   padding: 0;
+  margin-left: 0;
   border: 1px solid transparent;
   border-radius: 50%;
   background: transparent;
   color: var(--st-ink-2);
+  box-shadow: none;
   cursor: pointer;
   transition:
     color var(--st-t-fast) var(--st-ease),

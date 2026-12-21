@@ -1,15 +1,21 @@
 <script setup lang="ts">
-import type { AuditLogRecord } from "@shared/types";
+import type { AlertSettingsInput, AlertSettingsView, AuditLogRecord } from "@shared/types";
+import type { UploadFile } from "element-plus";
 import { Bell, Download, FileJson, RefreshCw, ShieldAlert, ShieldCheck, Upload } from "lucide-vue-next";
-import { computed, onMounted, ref } from "vue";
+import { computed, onMounted, reactive, ref } from "vue";
 import { api } from "../api";
 import { copyToClipboard } from "../clipboard";
 import { formatTime } from "../format";
 import { ensureIpGeo, ipGeoText } from "../ipGeo";
+import { useTablePageSize } from "../tablePageSize";
 import StoragePanel from "./StoragePanel.vue";
 import ConfirmDialog from "./ui/ConfirmDialog.vue";
+import DataTable from "./ui/DataTable.vue";
 import EmptyState from "./ui/EmptyState.vue";
+import type { DataTableColumn } from "./ui/dataTable";
 import UiButton from "./ui/UiButton.vue";
+import UiPagination from "./ui/UiPagination.vue";
+import UiSelect from "./ui/UiSelect.vue";
 import UiSwitch from "./ui/UiSwitch.vue";
 
 const emit = defineEmits<{
@@ -23,14 +29,54 @@ const confirmPassword = ref("");
 const changingPassword = ref(false);
 
 const alertTesting = ref(false);
+const alertSettings = ref<AlertSettingsView | null>(null);
+const alertSaving = ref(false);
+const alertEditing = ref(false);
+const alertForm = reactive<AlertSettingsInput>({
+  webhookUrl: "",
+  webhookType: "generic",
+  telegramChatId: "",
+  cooldownSec: 300,
+});
+const ALERT_TYPE_OPTIONS = [
+  { value: "generic", label: "generic" },
+  { value: "feishu", label: "飞书" },
+  { value: "wecom", label: "企业微信" },
+  { value: "telegram", label: "Telegram" },
+];
 const includeSecrets = ref(false);
 const exporting = ref(false);
 const importing = ref(false);
-const fileInput = ref<HTMLInputElement | null>(null);
 const pendingImport = ref<Record<string, unknown> | null>(null);
 const pendingImportName = ref("");
 
+const auditColumns: DataTableColumn<AuditLogRecord>[] = [
+  { key: "time", label: "时间", tdClass: "mono text-[11px] whitespace-nowrap text-ink-3" },
+  { key: "action", label: "操作", tdClass: "whitespace-nowrap" },
+  {
+    key: "target",
+    label: "操作对象",
+    thClass: "hidden md:table-cell",
+    tdClass: "mono hidden max-w-[180px] truncate text-[11px] text-ink-2 md:table-cell",
+  },
+  {
+    key: "detail",
+    label: "详情",
+    thClass: "hidden sm:table-cell",
+    tdClass: "hidden max-w-[260px] truncate text-ink-2 sm:table-cell",
+  },
+  {
+    key: "ip",
+    label: "来源 IP",
+    thClass: "hidden xl:table-cell",
+    tdClass: "hidden text-[11px] xl:table-cell",
+  },
+];
+
 const auditItems = ref<AuditLogRecord[]>([]);
+const auditTotal = ref(0);
+const auditPage = ref(1);
+const auditPageSize = useTablePageSize();
 const auditLoading = ref(false);
 const auditError = ref("");
 
@@ -131,7 +177,8 @@ function hasImportableConfig(data: Record<string, unknown>): boolean {
     Array.isArray(data.backends) ||
     Array.isArray(data.blacklist) ||
     (data.routing !== undefined && data.routing !== null) ||
-    (data.settings !== undefined && data.settings !== null)
+    (data.settings !== undefined && data.settings !== null) ||
+    (data.alerts !== undefined && data.alerts !== null)
   );
 }
 
@@ -150,11 +197,21 @@ const importMessage = computed(() => {
   }
   const hasRouting = data.routing !== undefined && data.routing !== null;
   const hasSettings = data.settings !== undefined && data.settings !== null;
-  if (hasRouting) parts.push("分配与缓存设置");
-  if (hasSettings) parts.push("防护设置");
-  if (hasRouting && hasSettings) effects.push("分配与缓存设置、防护设置会覆盖当前值");
-  else if (hasRouting) effects.push("分配与缓存设置会覆盖当前值");
-  else if (hasSettings) effects.push("防护设置会覆盖当前值");
+  const hasAlerts = data.alerts !== undefined && data.alerts !== null;
+  const overrides: string[] = [];
+  if (hasRouting) {
+    parts.push("分配与缓存设置");
+    overrides.push("分配与缓存设置");
+  }
+  if (hasSettings) {
+    parts.push("防护设置");
+    overrides.push("防护设置");
+  }
+  if (hasAlerts) {
+    parts.push("告警通知配置");
+    overrides.push("告警通知配置");
+  }
+  if (overrides.length > 0) effects.push(`${overrides.join("、")}会覆盖当前值`);
   return `文件「${pendingImportName.value}」包含 ${parts.join("、")}。导入后${effects.join("；")}。是否继续？`;
 });
 
@@ -189,6 +246,55 @@ async function changePassword() {
     emit("notify", `修改密码失败：${err instanceof Error ? err.message : "未知错误"}`, "err");
   } finally {
     changingPassword.value = false;
+  }
+}
+
+function applyAlertSettings(view: AlertSettingsView) {
+  alertForm.webhookUrl = view.webhookUrl;
+  alertForm.webhookType = view.webhookType || "generic";
+  alertForm.telegramChatId = view.telegramChatId || "";
+  alertForm.cooldownSec = view.cooldownSec || 300;
+}
+
+async function loadAlertSettings() {
+  try {
+    const view = await api.alertSettings();
+    alertSettings.value = view;
+    applyAlertSettings(view);
+  } catch {
+    // Alert settings are non-critical for the rest of the system page.
+  }
+}
+
+function editAlertSettings() {
+  if (alertSettings.value) applyAlertSettings(alertSettings.value);
+  alertEditing.value = true;
+}
+
+function cancelAlertEdit() {
+  if (alertSettings.value) applyAlertSettings(alertSettings.value);
+  alertEditing.value = false;
+}
+
+async function saveAlertSettings() {
+  if (alertSaving.value) return;
+  alertSaving.value = true;
+  try {
+    const res = await api.saveAlertSettings({
+      ...alertForm,
+      webhookUrl: alertForm.webhookUrl.trim(),
+      telegramChatId: alertForm.telegramChatId.trim(),
+      cooldownSec: Number(alertForm.cooldownSec) || 300,
+    });
+    alertSettings.value = res;
+    applyAlertSettings(res);
+    alertEditing.value = false;
+    emit("notify", res.configured ? "告警配置已保存并生效" : "已关闭告警通知", "ok");
+    await loadAudit();
+  } catch (err) {
+    emit("notify", `保存告警配置失败：${err instanceof Error ? err.message : "未知错误"}`, "err");
+  } finally {
+    alertSaving.value = false;
   }
 }
 
@@ -229,14 +335,8 @@ async function exportConfig() {
   }
 }
 
-function chooseImportFile() {
-  fileInput.value?.click();
-}
-
-async function importFile(event: Event) {
-  const input = event.target as HTMLInputElement;
-  const file = input.files?.[0];
-  input.value = "";
+async function handleImportChange(uploadFile: UploadFile) {
+  const file = uploadFile.raw;
   if (!file) return;
   try {
     const parsed = JSON.parse(await file.text()) as unknown;
@@ -261,8 +361,13 @@ async function confirmImport() {
   try {
     const res = await api.importConfig(data);
     pendingImport.value = null;
-    emit("notify", `配置导入成功（${res.importedBackends} 个后端节点）`, "ok");
+    emit(
+      "notify",
+      `配置导入成功（${res.importedBackends} 个后端节点${res.alertsImported ? "，告警配置已更新" : ""}）`,
+      "ok",
+    );
     emit("configImported");
+    await loadAlertSettings();
     await loadAudit();
   } catch (err) {
     emit("notify", `导入失败：${err instanceof Error ? err.message : "未知错误"}`, "err");
@@ -271,19 +376,43 @@ async function confirmImport() {
   }
 }
 
-async function loadAudit() {
+function exportAudit(format: "csv" | "json") {
+  window.location.assign(api.auditExportUrl(format));
+}
+
+async function loadAudit(targetPage = auditPage.value) {
+  const requestedPage = Math.max(1, targetPage);
   auditLoading.value = true;
   auditError.value = "";
   try {
-    const res = await api.audit(1, 20);
+    const res = await api.audit(requestedPage, auditPageSize.value);
+    const maxPage = Math.max(1, Math.ceil(res.total / Math.max(1, auditPageSize.value)));
+    if (res.items.length === 0 && res.total > 0 && requestedPage > maxPage) {
+      await loadAudit(maxPage);
+      return;
+    }
     auditItems.value = res.items;
+    auditTotal.value = res.total;
+    auditPage.value = requestedPage;
     void ensureIpGeo(res.items.map((item) => item.ip));
   } catch (err) {
     auditItems.value = [];
+    auditTotal.value = 0;
     auditError.value = err instanceof Error ? err.message : "未知错误";
   } finally {
     auditLoading.value = false;
   }
+}
+
+function onAuditPageChange(next: number) {
+  if (next === auditPage.value) return;
+  void loadAudit(next);
+}
+
+function onAuditPageSizeChange(next: number) {
+  auditPageSize.value = next;
+  auditPage.value = 1;
+  void loadAudit(1);
 }
 
 const AUDIT_ACTION_LABELS: Record<string, string> = {
@@ -345,19 +474,12 @@ function forwardNotify(msg: string, tone?: "ok" | "err") {
 onMounted(() => {
   void loadAudit();
   void loadTotp();
+  void loadAlertSettings();
 });
 </script>
 
 <template>
   <div class="st-page">
-    <nav class="st-anchor-nav" aria-label="系统分组">
-      <a class="st-anchor-link" href="#system-alerts">告警通知</a>
-      <a class="st-anchor-link" href="#system-config">配置导入导出</a>
-      <a class="st-anchor-link" href="#system-account">管理密码</a>
-      <a class="st-anchor-link" href="#system-totp">两步验证</a>
-      <a class="st-anchor-link" href="#system-storage">存储与数据</a>
-      <a class="st-anchor-link" href="#system-audit">操作记录</a>
-    </nav>
     <div class="st-settings-grid">
       <section id="system-alerts" class="st-card st-settings-section">
         <header class="st-settings-section-head">
@@ -365,15 +487,86 @@ onMounted(() => {
             <span class="st-head-icon st-head-icon--amber"><Bell class="h-3.5 w-3.5" /></span>
             <h3>告警通知</h3>
           </div>
+          <el-tag
+            v-if="alertSettings"
+            class="st-pill"
+            :class="alertSettings.configured ? 'st-pill--ok' : 'st-pill--warn'"
+          >
+            {{ alertSettings.configured ? "已启用" : "未配置" }}
+          </el-tag>
         </header>
-        <div class="st-settings-section-body space-y-4">
-          <p class="st-hint">Webhook 由 <code class="st-code">ALERT_WEBHOOK_URL</code> 配置，<code class="st-code">ALERT_WEBHOOK_TYPE</code> 支持 generic / feishu / wecom / telegram（Telegram 需 <code class="st-code">ALERT_TELEGRAM_CHAT_ID</code>）。</p>
-          <div class="flex justify-end">
-            <UiButton :disabled="alertTesting" @click="sendTestAlert" variant="quiet" size="sm">
-              <Bell class="h-3.5 w-3.5" />
-              {{ alertTesting ? "发送中..." : "发送测试告警" }}
-            </UiButton>
-          </div>
+        <div class="st-settings-section-body space-y-3">
+          <template v-if="!alertEditing">
+            <template v-if="alertSettings?.configured">
+              <p class="mono truncate text-[11px] text-ink-2" :title="alertSettings.webhookUrl">
+                {{ alertSettings.webhookUrl }}
+              </p>
+              <p class="st-hint !mt-0">
+                类型 {{ alertSettings.webhookType }} · 冷却 {{ alertSettings.cooldownSec }} 秒
+                <template v-if="alertSettings.webhookType === 'telegram' && alertSettings.telegramChatId">
+                  · Chat ID 已配置
+                </template>
+              </p>
+            </template>
+            <p v-else class="st-hint !mt-0">
+              尚未配置 Webhook，可直接在此填写并保存立即生效；环境变量
+              <code class="st-code">ALERT_WEBHOOK_URL</code> 仅作为初始默认值。
+            </p>
+            <div class="flex flex-wrap justify-end gap-2">
+              <UiButton @click="editAlertSettings" variant="quiet" size="sm">编辑配置</UiButton>
+              <UiButton
+                :disabled="alertTesting || !alertSettings?.configured"
+                @click="sendTestAlert"
+                variant="quiet"
+                size="sm"
+              >
+                <Bell class="h-3.5 w-3.5" />
+                {{ alertTesting ? "发送中..." : "发送测试告警" }}
+              </UiButton>
+            </div>
+          </template>
+          <form v-else class="space-y-3" @submit.prevent="saveAlertSettings">
+            <div>
+              <label class="st-label">Webhook 地址</label>
+              <el-input
+                v-model="alertForm.webhookUrl"
+                placeholder="https://example.com/webhook（留空关闭告警）"
+                class="mono"
+              />
+              <p class="st-hint">支持 generic / feishu / wecom / telegram，保存后立即生效并持久化。</p>
+            </div>
+            <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div>
+                <label class="st-label">告警类型</label>
+                <UiSelect v-model="alertForm.webhookType" :options="ALERT_TYPE_OPTIONS" aria-label="告警类型" />
+              </div>
+              <div>
+                <label class="st-label">相同告警冷却（秒）</label>
+                <el-input-number
+                  v-model="alertForm.cooldownSec"
+                  :min="10"
+                  :max="86400"
+                  class="st-el-number mono"
+                />
+              </div>
+            </div>
+            <div v-if="alertForm.webhookType === 'telegram'">
+              <label class="st-label">Telegram Chat ID</label>
+              <el-input
+                v-model="alertForm.telegramChatId"
+                placeholder="例如 123456789"
+                class="mono"
+              />
+            </div>
+            <div class="flex flex-wrap justify-end gap-2">
+              <UiButton type="button" :disabled="alertSaving" variant="quiet" size="sm" @click="cancelAlertEdit">
+                取消
+              </UiButton>
+              <UiButton type="submit" :loading="alertSaving" variant="primary" size="sm">
+                {{ alertSaving ? "保存中..." : "保存并生效" }}
+              </UiButton>
+            </div>
+          </form>
         </div>
       </section>
 
@@ -385,30 +578,30 @@ onMounted(() => {
           </div>
         </header>
         <div class="st-settings-section-body space-y-4">
-          <p class="text-xs leading-relaxed text-ink-3">
-            导入按后端地址合并，缺失的 Token 保留原值；导入前请确认文件来源可信。
+          <p class="st-hint !mt-0">
+            导入按后端地址合并，缺失的 Token 保留原值；请确认文件来源可信。
           </p>
           <div class="flex flex-wrap items-center gap-3">
             <label class="flex items-center gap-2.5 text-xs text-ink-2">
-              <UiSwitch v-model="includeSecrets" label="同时导出访问 Token" />
-              同时导出访问 Token（敏感）
+              <UiSwitch v-model="includeSecrets" label="同时导出访问 Token 与告警配置" />
+              同时导出访问 Token 与告警配置（敏感）
             </label>
             <div class="ml-auto flex flex-wrap items-center gap-2">
               <UiButton :disabled="exporting" @click="exportConfig" variant="quiet" size="sm">
                 <Download class="h-3.5 w-3.5" />
                 {{ exporting ? "导出中..." : "导出配置" }}
               </UiButton>
-              <UiButton :disabled="importing" @click="chooseImportFile" variant="primary" size="sm">
-                <Upload class="h-3.5 w-3.5" />
-                {{ importing ? "导入中..." : "导入配置" }}
-              </UiButton>
-              <input
-                ref="fileInput"
-                type="file"
+              <el-upload
+                :auto-upload="false"
+                :show-file-list="false"
                 accept="application/json,.json"
-                class="hidden"
-                @change="importFile"
-              />
+                :on-change="handleImportChange"
+              >
+                <UiButton :disabled="importing" variant="primary" size="sm">
+                  <Upload class="h-3.5 w-3.5" />
+                  {{ importing ? "导入中..." : "导入配置" }}
+                </UiButton>
+              </el-upload>
             </div>
           </div>
         </div>
@@ -425,38 +618,41 @@ onMounted(() => {
           <div class="grid grid-cols-1 gap-4 sm:grid-cols-3">
             <div>
               <label class="st-label">当前密码</label>
-              <input
+              <el-input
                 v-model="currentPassword"
                 type="password"
+                show-password
                 autocomplete="current-password"
-                class="field mono"
+                class="mono"
                 placeholder="当前登录密码"
               />
             </div>
             <div>
               <label class="st-label">新密码</label>
-              <input
+              <el-input
                 v-model="newPassword"
                 type="password"
+                show-password
                 autocomplete="new-password"
-                class="field mono"
+                class="mono"
                 placeholder="至少 8 个字符"
               />
             </div>
             <div>
               <label class="st-label">确认新密码</label>
-              <input
+              <el-input
                 v-model="confirmPassword"
                 type="password"
+                show-password
                 autocomplete="new-password"
-                class="field mono"
+                class="mono"
                 placeholder="再次输入新密码"
               />
             </div>
           </div>
           <div class="flex flex-wrap items-center justify-between gap-3">
             <p class="st-hint !mt-0 max-w-2xl">
-              首次启动未设置 ADMIN_PASSWORD 时，随机密码会输出在容器日志中；修改后密码以加盐哈希保存在数据库，重启后保持不变。忘记密码时可在服务端或容器内执行 <code class="st-code">subgate set-admin-password</code> 重置。
+              未设置 ADMIN_PASSWORD 时，初始随机密码会输出在容器日志中；忘记密码可执行 <code class="st-code">subgate set-admin-password</code> 重置。
             </p>
             <UiButton type="submit" :disabled="changingPassword || !currentPassword || !newPassword || !confirmPassword" variant="primary" size="sm" class="shrink-0">
               {{ changingPassword ? "修改中..." : "修改密码" }}
@@ -473,9 +669,10 @@ onMounted(() => {
                 <span class="st-head-icon st-head-icon--green"><ShieldCheck class="h-3.5 w-3.5" /></span>
                 <h3>两步验证（TOTP）</h3>
               </div>
-              <span v-if="totpLoaded" class="st-pill" :class="totpEnabled ? 'st-pill--ok' : ''">
+              <el-tag v-if="!totpLoaded" class="st-pill">检测中</el-tag>
+              <el-tag v-else class="st-pill" :class="totpEnabled ? 'st-pill--ok' : ''">
                 {{ totpEnabled ? "已启用" : "未启用" }}
-              </span>
+              </el-tag>
             </div>
           </div>
         </header>
@@ -487,23 +684,23 @@ onMounted(() => {
             <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div>
                 <label class="st-label">当前管理密码</label>
-                <input
+                <el-input
                   v-model="totpDisablePassword"
                   type="password"
+                  show-password
                   autocomplete="current-password"
-                  class="field mono"
+                  class="mono"
                   placeholder="当前登录密码"
                 />
               </div>
               <div>
                 <label class="st-label">验证器 6 位验证码</label>
-                <input
+                <el-input
                   v-model="totpDisableCode"
-                  type="text"
                   inputmode="numeric"
                   maxlength="6"
                   autocomplete="one-time-code"
-                  class="field mono"
+                  class="mono"
                   placeholder="请输入 6 位验证码"
                 />
               </div>
@@ -516,8 +713,8 @@ onMounted(() => {
           </template>
           <template v-else>
             <p class="st-hint !mt-0">
-              启用后登录需要额外输入 TOTP 动态验证码。管理员密码哈希已升级为 Argon2id；丢失验证器时可在服务端执行
-              <code class="st-code">subgate reset-password</code> 重置管理员密码并关闭两步验证。
+              启用后登录需额外输入验证器中的 6 位动态码；丢失验证器时可在服务端执行
+              <code class="st-code">subgate reset-password</code> 重置密码并关闭两步验证。
             </p>
             <template v-if="totpSetup">
               <div class="space-y-2 rounded-field border border-line bg-soft p-3">
@@ -539,13 +736,12 @@ onMounted(() => {
               <div class="flex flex-wrap items-end gap-2">
                 <div class="w-full max-w-[220px]">
                   <label class="st-label">验证器 6 位验证码</label>
-                  <input
+                  <el-input
                     v-model="totpCode"
-                    type="text"
                     inputmode="numeric"
                     maxlength="6"
                     autocomplete="one-time-code"
-                    class="field mono"
+                    class="mono"
                     placeholder="请输入 6 位验证码"
                   />
                 </div>
@@ -569,70 +765,83 @@ onMounted(() => {
       <section id="system-audit" class="st-card st-settings-section overflow-hidden lg:col-span-2">
         <header class="st-settings-section-head">
           <div class="min-w-0 flex-1">
-            <div class="flex items-center justify-between gap-3">
+            <div class="st-settings-head-row flex items-center justify-between gap-3">
               <div class="st-settings-head-main">
                 <span class="st-head-icon st-head-icon--violet"><ShieldAlert class="h-3.5 w-3.5" /></span>
                 <h3>操作记录</h3>
               </div>
-              <UiButton :disabled="auditLoading" @click="loadAudit" variant="quiet" size="sm" class="shrink-0">
-                <RefreshCw class="h-3.5 w-3.5" :class="{ 'animate-spin': auditLoading }" />
-                刷新
-              </UiButton>
+              <div class="st-settings-head-actions flex min-w-0 flex-wrap items-center justify-end gap-1.5">
+                <UiButton
+                  @click="exportAudit('csv')"
+                  variant="quiet"
+                  size="sm"
+                  title="按时间倒序流式导出全部操作记录 CSV"
+                >
+                  <Download class="h-3.5 w-3.5" />
+                  导出 CSV
+                </UiButton>
+                <UiButton
+                  @click="exportAudit('json')"
+                  variant="quiet"
+                  size="sm"
+                  title="按时间倒序流式导出全部操作记录 JSON"
+                >
+                  <Download class="h-3.5 w-3.5" />
+                  导出 JSON
+                </UiButton>
+                <UiButton :disabled="auditLoading" @click="loadAudit()" variant="quiet" size="sm" class="shrink-0">
+                  <RefreshCw class="h-3.5 w-3.5" :class="{ 'animate-spin': auditLoading }" />
+                  刷新
+                </UiButton>
+              </div>
             </div>
           </div>
         </header>
-        <div class="overflow-x-auto border-t border-line">
-          <table class="st-table w-full">
-            <thead>
-              <tr>
-                <th>时间</th>
-                <th>操作</th>
-                <th class="hidden md:table-cell">操作对象</th>
-                <th class="hidden sm:table-cell">详情</th>
-                <th class="hidden xl:table-cell">来源 IP</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr v-for="item in auditItems" :key="item.id">
-                <td class="mono text-[11px] whitespace-nowrap text-ink-3">
-                  {{ formatTime(item.ts) }}
-                </td>
-                <td class="whitespace-nowrap">
-                  <span class="st-pill" :class="auditTone(item.action)">
-                    {{ auditLabel(item.action) }}
-                  </span>
-                  <p class="mt-1 max-w-[120px] truncate text-[11px] text-ink-2 sm:hidden" :title="item.detail || item.target">
-                    {{ item.detail || item.target || "—" }}
-                  </p>
-                </td>
-                <td class="mono hidden max-w-[180px] truncate text-[11px] text-ink-2 md:table-cell" :title="item.target">
-                  {{ item.target || "—" }}
-                </td>
-                <td class="hidden max-w-[260px] truncate text-ink-2 sm:table-cell" :title="item.detail">
-                  {{ item.detail || "—" }}
-                </td>
-                <td class="hidden text-[11px] xl:table-cell">
-                  <div class="mono whitespace-nowrap text-ink-3">{{ item.ip }}</div>
-                  <div
-                    v-if="ipGeoText(item.ip)"
-                    class="mt-0.5 max-w-[220px] truncate text-[10px] text-ink-3"
-                    :title="ipGeoText(item.ip)"
-                  >
-                    {{ ipGeoText(item.ip) }}
-                  </div>
-                </td>
-              </tr>
-              <tr v-if="!auditLoading && auditItems.length === 0">
-                <td colspan="5" class="!p-0">
-                  <EmptyState
-                    :title="auditError ? '加载操作记录失败' : '暂无操作记录'"
-                    :description="auditError || undefined"
-                  />
-                </td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
+        <DataTable
+          class="border-t border-line"
+          :columns="auditColumns"
+          :rows="auditItems"
+          :row-key="(row) => row.id"
+          label="操作记录"
+          :loading="auditLoading && auditItems.length === 0"
+          :skeleton-rows="3"
+          :empty="!auditLoading && auditItems.length === 0"
+        >
+          <template #cell-time="{ row: item }">{{ formatTime(item.ts) }}</template>
+          <template #cell-action="{ row: item }">
+            <el-tag class="st-pill" :class="auditTone(item.action)">{{ auditLabel(item.action) }}</el-tag>
+            <p class="mt-1 max-w-[120px] truncate text-[11px] text-ink-2 sm:hidden" :title="item.detail || item.target">
+              {{ item.detail || item.target || "—" }}
+            </p>
+          </template>
+          <template #cell-target="{ row: item }">{{ item.target || "—" }}</template>
+          <template #cell-detail="{ row: item }">{{ item.detail || "—" }}</template>
+          <template #cell-ip="{ row: item }">
+            <div class="mono whitespace-nowrap text-ink-3">{{ item.ip }}</div>
+            <div
+              v-if="ipGeoText(item.ip)"
+              class="mt-0.5 max-w-[220px] truncate text-[10px] text-ink-3"
+              :title="ipGeoText(item.ip)"
+            >
+              {{ ipGeoText(item.ip) }}
+            </div>
+          </template>
+          <template #empty>
+            <EmptyState
+              :title="auditError ? '加载操作记录失败' : '暂无操作记录'"
+              :description="auditError || undefined"
+            />
+          </template>
+        </DataTable>
+        <UiPagination
+          :total="auditTotal"
+          :page="auditPage"
+          :page-size="auditPageSize"
+          unit="条记录"
+          :disabled="auditLoading"
+          @update:page="onAuditPageChange"
+          @update:page-size="onAuditPageSizeChange"
+        />
       </section>
     </div>
 

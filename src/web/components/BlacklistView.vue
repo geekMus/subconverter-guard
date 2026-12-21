@@ -1,11 +1,15 @@
 <script setup lang="ts">
 import type { BlacklistEntry, BlacklistType } from "@shared/types";
 import { Plus, RefreshCw, ShieldBan, Trash2 } from "lucide-vue-next";
-import { computed, onMounted, reactive, ref } from "vue";
+import { computed, onMounted, reactive, ref, watch } from "vue";
 import { api } from "../api";
 import { BLACKLIST_TYPE_META, formatExpiry, formatTime } from "../format";
+import { useTablePageSize } from "../tablePageSize";
 import ConfirmDialog from "./ui/ConfirmDialog.vue";
+import DataTable from "./ui/DataTable.vue";
 import EmptyState from "./ui/EmptyState.vue";
+import type { DataTableColumn } from "./ui/dataTable";
+import UiPagination from "./ui/UiPagination.vue";
 import UiSegmented from "./ui/UiSegmented.vue";
 import UiSwitch from "./ui/UiSwitch.vue";
 import UiButton from "./ui/UiButton.vue";
@@ -22,6 +26,30 @@ const loading = ref(false);
 const pendingDelete = ref<BlacklistEntry | null>(null);
 const deleting = ref(false);
 const togglingIds = reactive(new Set<number>());
+
+const ruleColumns: DataTableColumn<BlacklistEntry>[] = [
+  { key: "rule", label: "规则", tdClass: "min-w-0", mobileMinWidth: 160 },
+  {
+    key: "reason",
+    label: "备注",
+    thClass: "hidden lg:table-cell",
+    tdClass: "hidden max-w-[220px] truncate text-ink-2 lg:table-cell",
+  },
+  {
+    key: "hits",
+    label: "拦截次数",
+    thClass: "hidden md:table-cell",
+    tdClass: "hidden whitespace-nowrap md:table-cell",
+  },
+  {
+    key: "expires",
+    label: "有效期",
+    thClass: "hidden xl:table-cell",
+    tdClass: "hidden whitespace-nowrap text-ink-2 xl:table-cell",
+  },
+  { key: "status", label: "状态", tdClass: "whitespace-nowrap", mobileWidth: 96 },
+  { key: "actions", label: "操作", align: "right", mobileWidth: 54 },
+];
 
 const FILTER_TABS: Array<{ key: string; label: string }> = [
   { key: "all", label: "全部" },
@@ -44,6 +72,25 @@ const counts = computed<Record<string, number>>(() => {
 const filteredRules = computed(() =>
   filterType.value === "all" ? rules.value : rules.value.filter((r) => r.type === filterType.value),
 );
+
+const page = ref(1);
+const pageSize = useTablePageSize();
+const pageCount = computed(() => Math.max(1, Math.ceil(filteredRules.value.length / Math.max(1, pageSize.value))));
+const pagedRules = computed(() => {
+  const current = Math.min(Math.max(1, page.value), pageCount.value);
+  const start = (current - 1) * pageSize.value;
+  return filteredRules.value.slice(start, start + pageSize.value);
+});
+watch(filterType, () => {
+  page.value = 1;
+});
+watch(pageCount, (count) => {
+  if (page.value > count) page.value = count;
+});
+function onPageSizeChange(next: number) {
+  pageSize.value = next;
+  page.value = 1;
+}
 
 const emptyTitle = computed(() =>
   filterType.value === "all" ? "暂无黑名单规则" : "当前分类暂无规则",
@@ -123,14 +170,14 @@ onMounted(() => {
 </script>
 
 <template>
-  <div class="st-page st-page--fill">
+  <div class="st-page st-page--fill st-page--list">
     <!-- Toolbar: type filter + actions -->
     <div class="st-card st-toolbar-card">
       <div class="flex flex-wrap items-center justify-between gap-2">
         <div class="st-seg-scroll min-w-0 overflow-x-auto">
           <UiSegmented v-model="filterType" :options="filterTabOptions" aria-label="黑名单类型筛选" />
         </div>
-        <div class="flex shrink-0 items-center gap-2">
+        <div class="st-blacklist-actions flex shrink-0 items-center gap-2">
           <UiButton :disabled="loading" @click="load" variant="quiet" size="sm">
             <RefreshCw class="h-3.5 w-3.5" :class="{ 'animate-spin': loading }" />
             刷新
@@ -145,83 +192,72 @@ onMounted(() => {
 
     <!-- Rules table -->
     <div class="st-card st-table-card overflow-hidden">
-      <div class="st-table-scroll overflow-x-auto">
-        <table class="st-table w-full" :class="{ 'st-table--fill': !loading && filteredRules.length === 0 }">
-          <thead>
-            <tr>
-              <th>规则</th>
-              <th class="hidden lg:table-cell">备注</th>
-              <th class="hidden md:table-cell">拦截次数</th>
-              <th class="hidden xl:table-cell">有效期</th>
-              <th>状态</th>
-              <th class="text-right">操作</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="rule in filteredRules" :key="rule.id" class="st-table__row">
-              <td class="min-w-0">
-                <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
-                  <span class="st-pill shrink-0">{{ BLACKLIST_TYPE_META[rule.type].label }}</span>
-                  <span v-if="rule.createdBy === 'auto'" class="st-pill st-pill--warn shrink-0">
-                    自动
-                  </span>
-                  <span class="mono font-medium break-all text-ink">{{ rule.pattern }}</span>
-                </div>
-              </td>
-              <td class="hidden max-w-[220px] truncate text-ink-2 lg:table-cell" :title="rule.reason">
-                {{ rule.reason || "—" }}
-              </td>
-              <td class="hidden whitespace-nowrap md:table-cell">
-                <div class="mono text-ink">{{ rule.hitCount }}</div>
-                <div v-if="rule.lastHitAt" class="text-[10px] text-ink-3" title="最近一次拦截时间">
-                  {{ formatTime(rule.lastHitAt) }}
-                </div>
-              </td>
-              <td class="hidden whitespace-nowrap text-ink-2 xl:table-cell">
-                {{ formatExpiry(rule.expiresAt) }}
-              </td>
-              <td class="whitespace-nowrap">
-                <div class="flex items-center gap-2">
-                  <UiSwitch
-                    :model-value="rule.enabled"
-                    :disabled="togglingIds.has(rule.id)"
-                    :label="rule.enabled ? '暂停规则' : '启用规则'"
-                    @update:model-value="toggleRule(rule)"
-                  />
-                  <span class="hidden text-[11px] text-ink-3 sm:inline">
-                    {{ rule.enabled ? "启用" : "停用" }}
-                  </span>
-                </div>
-              </td>
-              <td class="text-right">
-                <button
-                  type="button"
-                  class="st-icon-btn st-icon-btn--danger h-8 w-8"
-                  title="删除规则"
-                  aria-label="删除规则"
-                  @click="requestRemove(rule)"
-                >
-                  <Trash2 class="h-3.5 w-3.5" />
-                </button>
-              </td>
-            </tr>
-
-            <tr v-if="!loading && filteredRules.length === 0">
-              <td colspan="6" class="!p-0">
-                <EmptyState
-                  :icon="ShieldBan"
-                  :title="emptyTitle"
-                  :description="
-                    filterType === 'all'
-                      ? '可在日志、概览或订阅页快速拉黑，也可点击右上角添加规则'
-                      : '切换到其他分类，或点击右上角添加规则'
-                  "
-                />
-              </td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
+      <DataTable
+        :columns="ruleColumns"
+        :rows="pagedRules"
+        :row-key="(row) => row.id"
+        label="黑名单规则"
+        :loading="loading && rules.length === 0"
+        :skeleton-rows="4"
+        :empty="!loading && filteredRules.length === 0"
+      >
+        <template #cell-rule="{ row: rule }">
+          <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
+            <el-tag class="st-pill shrink-0">{{ BLACKLIST_TYPE_META[rule.type].label }}</el-tag>
+            <el-tag v-if="rule.createdBy === 'auto'" class="st-pill st-pill--warn shrink-0">自动</el-tag>
+            <span class="mono font-medium break-all text-ink">{{ rule.pattern }}</span>
+          </div>
+        </template>
+        <template #cell-reason="{ row: rule }">{{ rule.reason || "—" }}</template>
+        <template #cell-hits="{ row: rule }">
+          <div class="mono text-ink">{{ rule.hitCount }}</div>
+          <div v-if="rule.lastHitAt" class="text-[10px] text-ink-3" title="最近一次拦截时间">
+            {{ formatTime(rule.lastHitAt) }}
+          </div>
+        </template>
+        <template #cell-expires="{ row: rule }">{{ formatExpiry(rule.expiresAt) }}</template>
+        <template #cell-status="{ row: rule }">
+          <div class="flex items-center gap-2">
+            <UiSwitch
+              :model-value="rule.enabled"
+              :disabled="togglingIds.has(rule.id)"
+              :label="rule.enabled ? '暂停规则' : '启用规则'"
+              @update:model-value="toggleRule(rule)"
+            />
+            <span class="hidden text-[11px] text-ink-3 sm:inline">{{ rule.enabled ? "启用" : "停用" }}</span>
+          </div>
+        </template>
+        <template #cell-actions="{ row: rule }">
+          <el-button
+            class="st-el-icon-btn st-el-icon-btn--danger h-8 w-8"
+            title="删除规则"
+            aria-label="删除规则"
+            @click="requestRemove(rule)"
+          >
+            <Trash2 class="h-3.5 w-3.5" />
+          </el-button>
+        </template>
+        <template #empty>
+          <EmptyState
+            :icon="ShieldBan"
+            :title="emptyTitle"
+            :description="
+              filterType === 'all'
+                ? '可在日志、概览或订阅页快速拉黑，也可点击右上角添加规则'
+                : '切换到其他分类，或点击右上角添加规则'
+            "
+          />
+        </template>
+      </DataTable>
+      <UiPagination
+        :total="filteredRules.length"
+        :page="page"
+        :page-size="pageSize"
+        unit="条规则"
+        :disabled="loading"
+        @update:page="page = $event"
+        @update:page-size="onPageSizeChange"
+      />
     </div>
 
     <ConfirmDialog

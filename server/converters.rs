@@ -12,19 +12,19 @@ use axum::Json;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
-use tokio::process::Child;
 use tokio::sync::Mutex as AsyncMutex;
 
 use crate::app::AppState;
 use crate::db::now_ms;
-use crate::models::{BackendCapabilities, BackendRecord};
-use crate::upstream::{Backend, decrypt_token, encrypt_token};
+use crate::upstream::encrypt_token;
 
 static RELEASE_COUNTER: AtomicU64 = AtomicU64::new(1);
 static DIRECT_HTTP: std::sync::OnceLock<reqwest::Client> = std::sync::OnceLock::new();
 
-/// HTTP client that never uses system/env proxies. Used for Docker API, container/process
-/// health checks and adapter calls on private container networks.
+const DOCKER_ONLY_ERROR: &str = "仅支持 Docker 驱动的转换器；受管进程模式已移除，请卸载该实例并改用 Docker 重新安装";
+
+/// HTTP client that never uses system/env proxies. Used for Docker API and container
+/// health checks on private container networks.
 pub(crate) fn direct_http() -> reqwest::Client {
     DIRECT_HTTP
         .get_or_init(|| {
@@ -39,7 +39,6 @@ pub(crate) fn direct_http() -> reqwest::Client {
 
 const CONVERTER_SETTINGS_KEY: &str = "converterSettings";
 const HEALTH_TIMEOUT: Duration = Duration::from_secs(15);
-const MAX_BINARY_BYTES: usize = 256 * 1024 * 1024;
 const DEFAULT_UPDATE_INTERVAL_SEC: u64 = 3600;
 
 #[derive(Debug, Clone)]
@@ -61,6 +60,7 @@ pub struct ConverterRecord {
     pub command: String,
     pub args_json: String,
     pub env_json: String,
+    pub docker_config_json: String,
     pub binary_url: String,
     pub binary_sha256: String,
     pub binary_path: String,
@@ -74,14 +74,13 @@ pub struct ConverterRecord {
     pub last_update_at: Option<i64>,
     pub last_error: String,
     pub message: String,
-    pub capabilities_json: String,
     pub token: String,
     pub created_at: i64,
     pub updated_at: i64,
 }
 
 impl ConverterRecord {
-    fn new(name: &str, engine: &str, driver: &str) -> Self {
+    pub(crate) fn new(name: &str, engine: &str, driver: &str) -> Self {
         Self {
             id: 0,
             name: name.into(),
@@ -100,6 +99,7 @@ impl ConverterRecord {
             command: String::new(),
             args_json: "[]".into(),
             env_json: "{}".into(),
+            docker_config_json: "{}".into(),
             binary_url: String::new(),
             binary_sha256: String::new(),
             binary_path: String::new(),
@@ -113,43 +113,393 @@ impl ConverterRecord {
             last_update_at: None,
             last_error: String::new(),
             message: String::new(),
-            capabilities_json: "{}".into(),
             token: String::new(),
             created_at: 0,
             updated_at: 0,
         }
     }
 
-    fn capabilities(&self) -> BackendCapabilities {
-        serde_json::from_str::<BackendCapabilities>(&self.capabilities_json)
+    fn env(&self) -> HashMap<String, String> {
+        serde_json::from_str(&self.env_json).unwrap_or_default()
+    }
+
+    fn docker_config(&self) -> DockerConfig {
+        serde_json::from_str::<DockerConfig>(&self.docker_config_json)
             .unwrap_or_default()
             .normalized()
     }
 
-    fn set_capabilities(&mut self, caps: BackendCapabilities) {
-        self.capabilities_json =
-            serde_json::to_string(&caps.normalized()).unwrap_or_else(|_| "{}".into());
-    }
-
-    fn args(&self) -> Vec<String> {
-        serde_json::from_str(&self.args_json).unwrap_or_default()
-    }
-
-    fn env(&self) -> HashMap<String, String> {
-        serde_json::from_str(&self.env_json).unwrap_or_default()
+    fn set_docker_config(&mut self, cfg: &DockerConfig) {
+        self.docker_config_json =
+            serde_json::to_string(&cfg.normalized()).unwrap_or_else(|_| "{}".into());
     }
 }
 
 #[derive(Clone, Default)]
 pub struct ConverterService {
     pub ops: Arc<AsyncMutex<()>>,
-    pub children: Arc<AsyncMutex<HashMap<i64, Child>>>,
 }
 
 impl ConverterService {
     pub fn new() -> Self {
         Self::default()
     }
+}
+
+pub const DEFAULT_RESTART_POLICY: &str = "unless-stopped";
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct DockerMount {
+    pub source: String,
+    pub target: String,
+    pub read_only: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct DockerPortMapping {
+    pub host_ip: String,
+    pub host_port: Option<u16>,
+    pub container_port: u16,
+    pub protocol: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct DockerExtraHost {
+    pub host: String,
+    pub ip: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct DockerConfig {
+    pub network: String,
+    pub ip_address: String,
+    pub mounts: Vec<DockerMount>,
+    pub ports: Vec<DockerPortMapping>,
+    pub dns: Vec<String>,
+    pub extra_hosts: Vec<DockerExtraHost>,
+    pub restart_policy: String,
+}
+
+impl Default for DockerConfig {
+    fn default() -> Self {
+        Self {
+            network: String::new(),
+            ip_address: String::new(),
+            mounts: Vec::new(),
+            ports: Vec::new(),
+            dns: Vec::new(),
+            extra_hosts: Vec::new(),
+            restart_policy: DEFAULT_RESTART_POLICY.into(),
+        }
+    }
+}
+
+impl DockerConfig {
+    pub fn normalized(&self) -> Self {
+        let mut cfg = self.clone();
+        cfg.network = cfg.network.trim().to_string();
+        cfg.ip_address = cfg.ip_address.trim().to_string();
+        cfg.restart_policy = cfg.restart_policy.trim().to_ascii_lowercase();
+        if cfg.restart_policy.is_empty() {
+            cfg.restart_policy = DEFAULT_RESTART_POLICY.into();
+        }
+        cfg
+    }
+}
+
+fn normalize_docker_config(raw: DockerConfig) -> Result<DockerConfig, String> {
+    let mut cfg = raw.normalized();
+    if cfg.network.len() > 80
+        || !cfg
+            .network
+            .chars()
+            .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '_' | '-' | '.'))
+    {
+        return Err("Docker 网络名称格式无效".into());
+    }
+    if matches!(cfg.network.as_str(), "host" | "none") {
+        return Err("Docker 网络不支持 host 或 none 模式，请选择可分配容器 IP 的网络".into());
+    }
+    if !cfg.ip_address.is_empty() && cfg.ip_address.parse::<std::net::Ipv4Addr>().is_err() {
+        return Err("容器 IP 需为有效的 IPv4 地址（例如 172.20.0.23）".into());
+    }
+    if cfg.mounts.len() > 16 {
+        return Err("挂载目录数量不能超过 16 个".into());
+    }
+    let mut mount_targets = std::collections::HashSet::new();
+    for (index, mount) in cfg.mounts.iter_mut().enumerate() {
+        mount.source = mount.source.trim().to_string();
+        mount.target = mount.target.trim().to_string();
+        let label = format!("挂载 #{}", index + 1);
+        if mount.source.is_empty()
+            || mount.source.len() > 512
+            || mount.source.chars().any(|ch| ch.is_control() || ch == ':')
+        {
+            return Err(format!("{label} 的宿主机路径或卷名无效"));
+        }
+        if mount.target.is_empty()
+            || mount.target.len() > 512
+            || mount.target == "/"
+            || !mount.target.starts_with('/')
+            || mount.target.chars().any(|ch| ch.is_control() || ch == ':')
+        {
+            return Err(format!("{label} 的容器内路径需为以 / 开头的绝对路径"));
+        }
+        if !mount_targets.insert(mount.target.clone()) {
+            return Err(format!("{label} 的容器内路径重复：{}", mount.target));
+        }
+    }
+    if cfg.ports.len() > 32 {
+        return Err("端口映射数量不能超过 32 个".into());
+    }
+    for (index, port) in cfg.ports.iter_mut().enumerate() {
+        port.host_ip = port.host_ip.trim().to_string();
+        if !port.host_ip.is_empty() && port.host_ip.parse::<std::net::IpAddr>().is_err() {
+            return Err(format!("端口映射 #{} 的宿主机 IP 无效", index + 1));
+        }
+        port.protocol = if port.protocol.trim().is_empty() {
+            "tcp".into()
+        } else {
+            port.protocol.trim().to_ascii_lowercase()
+        };
+        if !matches!(port.protocol.as_str(), "tcp" | "udp") {
+            return Err(format!("端口映射 #{} 的协议仅支持 tcp 或 udp", index + 1));
+        }
+        if port.container_port == 0 {
+            return Err(format!("端口映射 #{} 的容器端口无效", index + 1));
+        }
+        if port.host_port == Some(0) {
+            port.host_port = None;
+        }
+    }
+    let mut dns = Vec::new();
+    for item in cfg.dns {
+        let value = item.trim();
+        if value.is_empty() {
+            continue;
+        }
+        if value.parse::<std::net::IpAddr>().is_err() {
+            return Err(format!("DNS 地址无效：{value}"));
+        }
+        if !dns.iter().any(|existing| existing == value) {
+            dns.push(value.to_string());
+        }
+    }
+    if dns.len() > 8 {
+        return Err("DNS 地址数量不能超过 8 个".into());
+    }
+    cfg.dns = dns;
+    if cfg.extra_hosts.len() > 16 {
+        return Err("额外 Hosts 数量不能超过 16 个".into());
+    }
+    for (index, host) in cfg.extra_hosts.iter_mut().enumerate() {
+        host.host = host.host.trim().to_string();
+        host.ip = host.ip.trim().to_string();
+        let host_valid = !host.host.is_empty()
+            && host.host.len() <= 253
+            && host
+                .host
+                .chars()
+                .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '.' | '-' | '_'));
+        if !host_valid {
+            return Err(format!("额外 Hosts #{} 的主机名无效", index + 1));
+        }
+        let ip_valid = host.ip.eq_ignore_ascii_case("host-gateway")
+            || host.ip.parse::<std::net::IpAddr>().is_ok();
+        if !ip_valid {
+            return Err(format!("额外 Hosts #{} 的 IP 无效（可使用 IP 或 host-gateway）", index + 1));
+        }
+    }
+    cfg.restart_policy = match cfg.restart_policy.as_str() {
+        "" => DEFAULT_RESTART_POLICY.into(),
+        "no" | "always" | "unless-stopped" | "on-failure" => cfg.restart_policy.clone(),
+        _ => return Err("重启策略仅支持 no、on-failure、always、unless-stopped".into()),
+    };
+    Ok(cfg)
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DockerNetworkDetail {
+    pub name: String,
+    pub driver: String,
+    pub subnet: String,
+    pub gateway: String,
+    pub used_ips: Vec<String>,
+    pub supports_static_ip: bool,
+}
+
+fn parse_ipv4_subnet(subnet: &str) -> Option<(std::net::Ipv4Addr, u8)> {
+    let (address, prefix) = subnet.trim().split_once('/')?;
+    let address = address.parse::<std::net::Ipv4Addr>().ok()?;
+    let prefix = prefix.parse::<u8>().ok()?;
+    if prefix > 32 {
+        return None;
+    }
+    Some((address, prefix))
+}
+
+fn validate_static_ip(
+    details: &[DockerNetworkDetail],
+    network: &str,
+    ip: &str,
+) -> Result<(), String> {
+    let trimmed = ip.trim();
+    if trimmed.is_empty() {
+        return Ok(());
+    }
+    let address = trimmed
+        .parse::<std::net::Ipv4Addr>()
+        .map_err(|_| "容器 IP 需为有效的 IPv4 地址（例如 172.20.0.23）".to_string())?;
+    if network == "bridge" {
+        return Err(
+            "Docker 默认 bridge 网络不支持固定容器 IP，请选择自定义网络，或留空容器 IP 由 Docker 自动分配"
+                .into(),
+        );
+    }
+    let detail = details
+        .iter()
+        .find(|item| item.name == network)
+        .ok_or_else(|| format!("未找到 Docker 网络：{network}"))?;
+    let (base, prefix) = parse_ipv4_subnet(&detail.subnet).ok_or_else(|| {
+        format!("网络 {network} 未配置可用的 IPv4 子网，无法设置固定容器 IP")
+    })?;
+    if prefix > 30 {
+        return Err(format!("网络 {network} 的子网 {} 过小，无法分配固定容器 IP", detail.subnet));
+    }
+    let mask = if prefix == 0 { 0 } else { u32::MAX << (32 - prefix) };
+    let base_num = u32::from(base);
+    let network_num = base_num & mask;
+    let broadcast = network_num | !mask;
+    let ip_num = u32::from(address);
+    if ip_num <= network_num || ip_num >= broadcast {
+        return Err(format!(
+            "IP {trimmed} 不在网络 {network} 的可用主机范围内（子网 {}）",
+            detail.subnet
+        ));
+    }
+    if detail.gateway.parse::<std::net::Ipv4Addr>().ok() == Some(address) {
+        return Err(format!(
+            "IP {trimmed} 是网络 {network} 的网关地址，请使用其他地址"
+        ));
+    }
+    Ok(())
+}
+
+fn has_fixed_host_ports(cfg: &DockerConfig) -> bool {
+    cfg.ports
+        .iter()
+        .any(|port| port.host_port.is_some_and(|value| value > 0))
+}
+
+fn needs_stop_before_recreate(cfg: &DockerConfig) -> bool {
+    has_fixed_host_ports(cfg) || !cfg.ip_address.is_empty()
+}
+
+fn docker_mount_spec(mount: &DockerMount) -> String {
+    format!(
+        "{}:{}:{}",
+        mount.source.trim(),
+        mount.target.trim(),
+        if mount.read_only { "ro" } else { "rw" }
+    )
+}
+
+fn build_container_create_body(
+    inst: &ConverterRecord,
+    image_id: &str,
+    container_name: &str,
+    network: &str,
+) -> Value {
+    let cfg = inst.docker_config();
+    let mut env_pairs = inst.env();
+    env_pairs.insert("SUBGATE_MANAGED_INSTANCE".into(), inst.name.clone());
+    let mut env_vec: Vec<String> = env_pairs
+        .into_iter()
+        .map(|(key, value)| format!("{key}={value}"))
+        .collect();
+    env_vec.sort();
+    let mut exposed = serde_json::Map::new();
+    exposed.insert(format!("{}/tcp", inst.port), json!({}));
+    let mut port_bindings: serde_json::Map<String, Value> = serde_json::Map::new();
+    for mapping in &cfg.ports {
+        let protocol = if mapping.protocol.is_empty() {
+            "tcp"
+        } else {
+            mapping.protocol.as_str()
+        };
+        let key = format!("{}/{}", mapping.container_port, protocol);
+        exposed.insert(key.clone(), json!({}));
+        let binding = json!({
+            "HostIp": mapping.host_ip,
+            "HostPort": mapping.host_port.map(|port| port.to_string()).unwrap_or_default(),
+        });
+        if let Some(items) = port_bindings
+            .entry(key)
+            .or_insert_with(|| Value::Array(Vec::new()))
+            .as_array_mut()
+        {
+            items.push(binding);
+        }
+    }
+    let mut host_config = json!({
+        "NetworkMode": network,
+        "RestartPolicy": { "Name": cfg.restart_policy },
+    });
+    if let Some(obj) = host_config.as_object_mut() {
+        if !cfg.mounts.is_empty() {
+            obj.insert(
+                "Binds".into(),
+                json!(cfg.mounts.iter().map(docker_mount_spec).collect::<Vec<_>>()),
+            );
+        }
+        if !port_bindings.is_empty() {
+            obj.insert("PortBindings".into(), Value::Object(port_bindings));
+        }
+        if !cfg.dns.is_empty() {
+            obj.insert("DNS".into(), json!(cfg.dns));
+        }
+        if !cfg.extra_hosts.is_empty() {
+            obj.insert(
+                "ExtraHosts".into(),
+                json!(
+                    cfg.extra_hosts
+                        .iter()
+                        .map(|host| format!("{}:{}", host.host, host.ip))
+                        .collect::<Vec<_>>()
+                ),
+            );
+        }
+    }
+    let mut endpoint = serde_json::Map::new();
+    endpoint.insert("Aliases".into(), json!([container_name]));
+    if !cfg.ip_address.is_empty() {
+        endpoint.insert(
+            "IPAMConfig".into(),
+            json!({ "IPv4Address": cfg.ip_address }),
+        );
+    }
+    let mut endpoints = serde_json::Map::new();
+    endpoints.insert(network.to_string(), Value::Object(endpoint));
+    let mut networking = serde_json::Map::new();
+    networking.insert("EndpointsConfig".into(), Value::Object(endpoints));
+    json!({
+        "Image": image_id,
+        "Env": env_vec,
+        "Labels": {
+            "subgate.managed": "true",
+            "subgate.instance": inst.id.to_string(),
+            "subgate.engine": inst.engine,
+            "subgate.port": inst.port.to_string(),
+        },
+        "ExposedPorts": Value::Object(exposed),
+        "HostConfig": host_config,
+        "NetworkingConfig": Value::Object(networking),
+    })
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -178,72 +528,72 @@ impl ConverterSettings {
 }
 
 fn effective_settings(state: &AppState) -> ConverterSettings {
-    match state
+    let stored = state
         .db
         .get_app_setting(CONVERTER_SETTINGS_KEY)
-        .and_then(|raw| serde_json::from_str::<ConverterSettings>(&raw).ok())
-    {
-        Some(settings) => settings.normalized(),
-        None => ConverterSettings {
-            docker_api_url: state.config.docker_api_url.clone(),
-            docker_network: state.config.docker_network.clone(),
-        }
-        .normalized(),
+        .and_then(|raw| serde_json::from_str::<ConverterSettings>(&raw).ok());
+    let raw_url = stored
+        .as_ref()
+        .map(|settings| settings.docker_api_url.as_str())
+        .filter(|value| !value.trim().is_empty())
+        .unwrap_or(state.config.docker_api_url.as_str());
+    let raw_network = stored
+        .as_ref()
+        .map(|settings| settings.docker_network.as_str())
+        .filter(|value| !value.trim().is_empty())
+        .unwrap_or(state.config.docker_network.as_str());
+    ConverterSettings {
+        docker_api_url: resolve_docker_endpoint(raw_url),
+        docker_network: raw_network.to_string(),
     }
+    .normalized()
 }
 
 pub fn catalog() -> Vec<Value> {
-    let sub_caps = crate::routing::default_capabilities_for_engine("subconverter")
-        .unwrap_or_default()
-        .normalized();
-    vec![
-        json!({
-            "id": "subconverter",
-            "name": "subconverter 官方镜像",
-            "description": "内置 subconverter 官方镜像，支持 Clash / Clash Meta / Surge / V2Ray / Sing-box 等多种订阅格式转换。",
-            "driver": "docker",
-            "engine": "subconverter",
-            "protocol": "subconverter",
-            "image": "tindy2013/subconverter:latest",
-            "defaultPort": 25500,
-            "containerPort": 25500,
-            "healthPath": "/version",
-            "targets": sub_caps.targets,
-            "features": sub_caps.features,
-            "multiInstance": true,
-            "editableCapabilities": true,
-            "requiresImage": false,
-            "docsUrl": "https://github.com/tindy2013/subconverter",
-            "tags": ["docker", "内置推荐", "subconverter"],
-        }),
-        json!({
-            "id": "adapter",
-            "name": "通用转换器适配器（自定义镜像）",
-            "description": "任何实现 subgate Adapter 协议的转换器镜像（POST /convert、GET /capabilities、GET /version、POST /action），可接入非 subconverter 引擎。",
-            "driver": "docker",
-            "engine": "adapter",
-            "protocol": "adapter",
-            "image": "",
-            "defaultPort": 8080,
-            "containerPort": 8080,
-            "healthPath": "/version",
-            "targets": [],
-            "features": [],
-            "multiInstance": true,
-            "editableCapabilities": false,
-            "requiresImage": true,
-            "docsUrl": "https://github.com/geekMus/subgate",
-            "tags": ["docker", "adapter", "自定义镜像"],
-        }),
-    ]
+    vec![json!({
+        "id": "subconverter",
+        "name": "subconverter",
+        "description": "官方订阅转换引擎，支持 Clash / Surge / V2Ray / Sing-box 等格式转换。",
+        "driver": "docker",
+        "engine": "subconverter",
+        "protocol": "subconverter",
+        "image": "tindy2013/subconverter:latest",
+        "imageRepository": "tindy2013/subconverter",
+        "images": [
+            {
+                "id": "latest",
+                "label": "官方最新版",
+                "tag": "latest",
+                "image": "tindy2013/subconverter:latest",
+                "description": "跟随官方 latest 标签，适合大多数场景。",
+            },
+            {
+                "id": "0.9.0",
+                "label": "官方 0.9.0",
+                "tag": "0.9.0",
+                "image": "tindy2013/subconverter:0.9.0",
+                "description": "固定版本，便于复现与稳定运行。",
+            },
+            {
+                "id": "0.8.1",
+                "label": "官方 0.8.1",
+                "tag": "0.8.1",
+                "image": "tindy2013/subconverter:0.8.1",
+                "description": "较旧的官方稳定版本。",
+            },
+        ],
+        "defaultPort": 25500,
+        "containerPort": 25500,
+        "healthPath": "/version",
+        "multiInstance": true,
+        "requiresImage": true,
+        "docsUrl": "https://github.com/tindy2013/subconverter",
+        "tags": ["docker", "内置推荐", "subconverter"],
+    })]
 }
 
 fn catalog_entry(engine: &str) -> Option<Value> {
     catalog().into_iter().find(|item| item["id"] == engine)
-}
-
-fn default_port_for_engine(engine: &str) -> u16 {
-    if engine == "adapter" { 8080 } else { 25500 }
 }
 
 fn api_error(status: StatusCode, msg: &str) -> Response {
@@ -281,16 +631,59 @@ fn sanitize_image(raw: &str) -> Result<String, String> {
     Ok(image.to_string())
 }
 
-fn validate_http_url(raw: &str, field: &str) -> Result<String, String> {
-    let value = raw.trim().trim_end_matches('/').to_string();
-    if value.is_empty() {
-        return Ok(value);
+fn engine_image_repository(engine: &str) -> String {
+    catalog_entry(engine)
+        .and_then(|item| item.get("imageRepository").and_then(Value::as_str).map(str::to_string))
+        .unwrap_or_else(|| "tindy2013/subconverter".into())
+}
+
+fn image_repository_path(image: &str) -> String {
+    let without_digest = image.split('@').next().unwrap_or(image);
+    let last_slash = without_digest.rfind('/');
+    let last_colon = without_digest.rfind(':');
+    match last_colon {
+        Some(index) if last_slash.is_none_or(|slash| index > slash) => without_digest[..index].to_string(),
+        _ => without_digest.to_string(),
     }
-    let parsed = url::Url::parse(&value).map_err(|_| format!("{field} 不是有效的 URL"))?;
-    if !matches!(parsed.scheme(), "http" | "https") {
-        return Err(format!("{field} 仅支持 http:// 或 https:// 地址"));
+}
+
+/// 仅允许使用所选转换器对应的官方镜像仓库；纯标签（如 0.9.0）会自动补全为官方地址。
+fn normalize_converter_image(engine: &str, raw: &str) -> Result<String, String> {
+    let repository = engine_image_repository(engine);
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err("请选择或填写镜像".into());
     }
-    Ok(value)
+    let candidate = if trimmed.contains('/') {
+        trimmed.to_string()
+    } else {
+        format!("{repository}:{trimmed}")
+    };
+    let image = sanitize_image(&candidate)?;
+    let path = image_repository_path(&image);
+    if path != repository && !path.ends_with(&format!("/{repository}")) {
+        return Err(format!(
+            "所选转换器仅允许使用官方镜像仓库 {repository}，不能使用其他镜像：{image}"
+        ));
+    }
+    Ok(image)
+}
+
+fn validate_env_map(env_map: &HashMap<String, String>) -> Result<(), String> {
+    if env_map.len() > 32 {
+        return Err("环境变量数量不能超过 32 个".into());
+    }
+    for (key, value) in env_map {
+        let mut chars = key.chars();
+        let valid_key = chars
+            .next()
+            .is_some_and(|ch| ch.is_ascii_alphabetic() || ch == '_')
+            && chars.all(|ch| ch.is_ascii_alphanumeric() || ch == '_');
+        if !valid_key || key.len() > 64 || value.len() > 1024 {
+            return Err("环境变量名称或值无效".into());
+        }
+    }
+    Ok(())
 }
 
 pub(crate) fn sha256_hex_bytes(bytes: &[u8]) -> String {
@@ -501,6 +894,153 @@ async fn resolve_registry_digest(http: &reqwest::Client, image: &str) -> Result<
     Ok(header_digest.unwrap_or_else(|| format!("sha256:{}", sha256_hex_bytes(&body))))
 }
 
+const DEFAULT_DOCKER_SOCKET: &str = "/var/run/docker.sock";
+
+fn normalize_docker_endpoint(raw: &str) -> Result<String, String> {
+    let value = raw.trim();
+    if value.is_empty() {
+        return Ok(String::new());
+    }
+    if value.len() > 512
+        || value
+            .chars()
+            .any(|ch| ch.is_whitespace() || ch.is_control())
+    {
+        return Err("Docker 连接地址格式无效".into());
+    }
+    if value.starts_with("unix:") {
+        let Some(path) = value.strip_prefix("unix://") else {
+            return Err("unix socket 地址格式应为 unix:///var/run/docker.sock".into());
+        };
+        let path = path.trim_end_matches('/');
+        if path.is_empty() || !path.starts_with('/') {
+            return Err("unix:// 地址必须使用绝对路径，例如 unix:///var/run/docker.sock".into());
+        }
+        return Ok(format!("unix://{path}"));
+    }
+    if value.starts_with("npipe:") {
+        parse_npipe_path(value)?;
+        return Ok(value.to_string());
+    }
+    if let Some(rest) = value.strip_prefix("tcp://") {
+        if rest.is_empty() {
+            return Err("tcp:// 地址缺少主机端口，例如 tcp://127.0.0.1:2375".into());
+        }
+        let candidate = format!("http://{rest}");
+        let parsed = url::Url::parse(&candidate)
+            .map_err(|_| "Docker 连接地址不是有效的 URL".to_string())?;
+        if parsed.host_str().is_none() {
+            return Err("Docker 连接地址缺少主机名".into());
+        }
+        return Ok(candidate.trim_end_matches('/').to_string());
+    }
+    if !value.contains("://") {
+        let candidate = format!("http://{value}");
+        let parsed = url::Url::parse(&candidate)
+            .map_err(|_| "Docker 连接地址不是有效的 URL".to_string())?;
+        if parsed.host_str().is_none() {
+            return Err("Docker 连接地址缺少主机名".into());
+        }
+        return Ok(candidate.trim_end_matches('/').to_string());
+    }
+    let parsed = url::Url::parse(value)
+        .map_err(|_| "Docker 连接地址不是有效的 URL".to_string())?;
+    if !matches!(parsed.scheme(), "http" | "https") {
+        return Err("Docker 连接地址仅支持 unix://、npipe://、tcp://、http:// 或 https://".into());
+    }
+    Ok(value.trim_end_matches('/').to_string())
+}
+
+fn parse_npipe_path(value: &str) -> Result<Option<String>, String> {
+    if !value.starts_with("npipe:") {
+        return Ok(None);
+    }
+    let Some(rest) = value.strip_prefix("npipe://") else {
+        return Err("npipe 地址格式应为 npipe:////./pipe/docker_engine".into());
+    };
+    let trimmed = rest.trim_start_matches('/');
+    let cleaned = trimmed
+        .strip_prefix("./")
+        .unwrap_or(trimmed)
+        .trim_start_matches('/');
+    if cleaned.is_empty()
+        || !cleaned.chars().any(|ch| ch.is_ascii_alphanumeric())
+        || !cleaned
+            .chars()
+            .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '_' | '-' | '.' | '/'))
+    {
+        return Err("npipe 地址格式无效，应类似 npipe:////./pipe/docker_engine".into());
+    }
+    Ok(Some(format!(r"\\.\{}", cleaned.replace('/', r"\"))))
+}
+
+fn detected_local_docker_endpoint() -> Option<String> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::FileTypeExt;
+        for path in [DEFAULT_DOCKER_SOCKET, "/run/docker.sock"] {
+            if std::fs::metadata(path)
+                .map(|meta| meta.file_type().is_socket())
+                .unwrap_or(false)
+            {
+                return Some(format!("unix://{path}"));
+            }
+        }
+    }
+    None
+}
+
+fn resolve_docker_endpoint(configured: &str) -> String {
+    let trimmed = configured.trim();
+    if trimmed.is_empty() {
+        detected_local_docker_endpoint().unwrap_or_default()
+    } else {
+        trimmed.to_string()
+    }
+}
+
+#[cfg(unix)]
+fn docker_socket_transport(endpoint: &str) -> Result<(String, reqwest::Client), String> {
+    use std::os::unix::fs::FileTypeExt;
+    let path = endpoint.strip_prefix("unix://").unwrap_or(endpoint);
+    let meta = std::fs::metadata(path).map_err(|err| {
+        format!(
+            "无法访问 Docker socket（{path}）：{err}；请确认容器已挂载 {DEFAULT_DOCKER_SOCKET}（-v /var/run/docker.sock:/var/run/docker.sock）"
+        )
+    })?;
+    if !meta.file_type().is_socket() {
+        return Err(format!("Docker socket 路径不是 socket 文件：{path}"));
+    }
+    let client = reqwest::Client::builder()
+        .no_proxy()
+        .pool_max_idle_per_host(16)
+        .unix_socket(path)
+        .build()
+        .map_err(|err| format!("初始化 Docker socket 连接失败：{err}"))?;
+    Ok(("http://localhost".to_string(), client))
+}
+
+#[cfg(not(unix))]
+fn docker_socket_transport(_endpoint: &str) -> Result<(String, reqwest::Client), String> {
+    Err("当前系统不支持 unix:// Docker socket，请改用 tcp:// 或 http:// Docker API 地址".into())
+}
+
+#[cfg(windows)]
+fn docker_npipe_transport(pipe: &str) -> Result<(String, reqwest::Client), String> {
+    let client = reqwest::Client::builder()
+        .no_proxy()
+        .pool_max_idle_per_host(16)
+        .windows_named_pipe(pipe.to_string())
+        .build()
+        .map_err(|err| format!("初始化 Docker named pipe 连接失败：{err}"))?;
+    Ok(("http://localhost".to_string(), client))
+}
+
+#[cfg(not(windows))]
+fn docker_npipe_transport(_pipe: &str) -> Result<(String, reqwest::Client), String> {
+    Err("当前系统不支持 npipe://（仅 Windows 可用），请使用 unix:// 或 http:// Docker API 地址".into())
+}
+
 struct DockerClient {
     base: String,
     prefix: String,
@@ -509,28 +1049,42 @@ struct DockerClient {
 
 impl DockerClient {
     async fn connect(raw: &str, http: &reqwest::Client) -> Result<Self, String> {
-        let mut base = raw.trim().trim_end_matches('/').to_string();
-        if base.is_empty() {
-            return Err("未配置 Docker API 地址，请先在“转换器 → Docker 设置”中配置（推荐通过 docker-socket-proxy 暴露 HTTP 端点）".into());
+        let raw = raw.trim();
+        if raw.is_empty() {
+            return Err(format!(
+                "未检测到可用的 Docker 连接：请挂载本机 Docker socket（-v {DEFAULT_DOCKER_SOCKET}:{DEFAULT_DOCKER_SOCKET}），或在“转换器 → Docker 设置”/环境变量 DOCKER_API_URL、DOCKER_HOST 中配置"
+            ));
         }
-        if base.starts_with("unix://") {
-            return Err("不支持直接连接 unix:// Docker socket，请通过受限制的 docker-socket-proxy 暴露 http:// 端点".into());
-        }
-        if base.starts_with("tcp://") {
-            base = format!("http://{}", &base["tcp://".len()..]);
-        } else if !base.starts_with("http://") && !base.starts_with("https://") {
-            base = format!("http://{base}");
-        }
-        let parsed = url::Url::parse(&base).map_err(|_| "Docker API 地址格式无效".to_string())?;
-        if !matches!(parsed.scheme(), "http" | "https") {
-            return Err("Docker API 地址仅支持 http:// 或 https://".into());
-        }
-        let version: Value = http
+        let endpoint = normalize_docker_endpoint(raw)?;
+        let (base, client) = if endpoint.starts_with("unix://") {
+            docker_socket_transport(&endpoint)?
+        } else if endpoint.starts_with("npipe:") {
+            let pipe = parse_npipe_path(&endpoint)?
+                .ok_or_else(|| "npipe 地址格式无效".to_string())?;
+            docker_npipe_transport(&pipe)?
+        } else {
+            (endpoint.clone(), http.clone())
+        };
+        let version: Value = client
             .get(format!("{base}/version"))
             .timeout(Duration::from_secs(5))
             .send()
             .await
-            .map_err(|err| format!("无法连接 Docker API（{base}）：{}", err.without_url()))?
+            .map_err(|err| {
+                if endpoint.starts_with("unix://") {
+                    format!(
+                        "无法连接 Docker socket（{endpoint}）：{}；请确认容器已挂载 {DEFAULT_DOCKER_SOCKET} 且当前进程有访问权限",
+                        err.without_url()
+                    )
+                } else if endpoint.starts_with("npipe:") {
+                    format!(
+                        "无法连接 Docker named pipe（{endpoint}）：{}",
+                        err.without_url()
+                    )
+                } else {
+                    format!("无法连接 Docker API（{base}）：{}", err.without_url())
+                }
+            })?
             .json()
             .await
             .map_err(|err| format!("Docker API /version 响应无效：{err}"))?;
@@ -543,7 +1097,7 @@ impl DockerClient {
         Ok(Self {
             base,
             prefix: format!("/v{api_version}"),
-            http: http.clone(),
+            http: client,
         })
     }
 
@@ -755,19 +1309,82 @@ impl DockerClient {
         Ok(strip_docker_log_headers(&bytes))
     }
 
-    async fn list_networks(&self) -> Result<Vec<String>, String> {
+    async fn inspect_network(&self, id: &str) -> Result<Value, String> {
+        self.get_json(&format!("/networks/{id}")).await
+    }
+
+    async fn list_network_details(&self) -> Result<Vec<DockerNetworkDetail>, String> {
         let value = self.get_json("/networks").await?;
-        let names = value
-            .as_array()
-            .map(|items| {
-                items
-                    .iter()
-                    .filter_map(|item| item.get("Name").and_then(Value::as_str))
-                    .map(str::to_string)
-                    .collect::<Vec<_>>()
-            })
-            .unwrap_or_default();
-        Ok(names)
+        let mut details = Vec::new();
+        let Some(items) = value.as_array() else {
+            return Ok(details);
+        };
+        for item in items {
+            let Some(name) = item.get("Name").and_then(Value::as_str) else {
+                continue;
+            };
+            if matches!(name, "host" | "none") {
+                continue;
+            }
+            let driver = item
+                .get("Driver")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string();
+            let mut subnet = String::new();
+            let mut gateway = String::new();
+            if let Some(configs) = item.pointer("/IPAM/Config").and_then(Value::as_array) {
+                for config in configs {
+                    if let Some(value) = config.get("Subnet").and_then(Value::as_str) {
+                        if value.contains(':') {
+                            continue;
+                        }
+                        subnet = value.to_string();
+                        gateway = config
+                            .get("Gateway")
+                            .and_then(Value::as_str)
+                            .unwrap_or("")
+                            .to_string();
+                        break;
+                    }
+                }
+            }
+            // Docker 29+ omits Containers from GET /networks; inspect the network
+            // detail so occupied container IPs are available for random/static IP checks.
+            let containers = match item.get("Containers").and_then(Value::as_object) {
+                Some(map) => Some(map.clone()),
+                None => match item.get("Id").and_then(Value::as_str) {
+                    Some(id) => self
+                        .inspect_network(id)
+                        .await
+                        .ok()
+                        .and_then(|detail| detail.get("Containers").and_then(Value::as_object).cloned()),
+                    None => None,
+                },
+            };
+            let mut used_ips = Vec::new();
+            if let Some(containers) = containers {
+                for container in containers.values() {
+                    if let Some(address) = container.get("IPv4Address").and_then(Value::as_str) {
+                        let ip = address.split('/').next().unwrap_or("").trim();
+                        if !ip.is_empty() {
+                            used_ips.push(ip.to_string());
+                        }
+                    }
+                }
+            }
+            let supports_static_ip =
+                driver == "bridge" && name != "bridge" && parse_ipv4_subnet(&subnet).is_some();
+            details.push(DockerNetworkDetail {
+                name: name.to_string(),
+                driver,
+                subnet,
+                gateway,
+                used_ips,
+                supports_static_ip,
+            });
+        }
+        Ok(details)
     }
 }
 
@@ -798,6 +1415,23 @@ async fn resolve_network(docker: &DockerClient, configured: &str) -> String {
             }
         }
     "bridge".to_string()
+}
+
+fn instance_network_setting(inst: &ConverterRecord, settings: &ConverterSettings) -> String {
+    let configured = inst.docker_config().network;
+    if configured.is_empty() {
+        settings.docker_network.clone()
+    } else {
+        configured
+    }
+}
+
+async fn resolve_instance_network(
+    docker: &DockerClient,
+    inst: &ConverterRecord,
+    settings: &ConverterSettings,
+) -> String {
+    resolve_network(docker, &instance_network_setting(inst, settings)).await
 }
 
 fn container_ip(info: &Value, network: &str) -> String {
@@ -848,8 +1482,6 @@ async fn resolve_remote_digest(
 async fn wait_instance_healthy(
     http: &reqwest::Client,
     base_url: &str,
-    engine: &str,
-    token: &str,
     timeout: Duration,
 ) -> Result<String, String> {
     if base_url.trim().is_empty() {
@@ -875,22 +1507,6 @@ async fn wait_instance_healthy(
                 });
             }
             Ok(response) => {
-                if engine == "adapter" && response.status().as_u16() == 404 {
-                    // Some adapters may only expose /capabilities; probe that as a fallback.
-                    let caps_url = format!("{}/capabilities", base_url.trim_end_matches('/'));
-                    let mut builder = http
-                        .get(&caps_url)
-                        .timeout(Duration::from_secs(3))
-                        .header("x-subgate-adapter", "1");
-                    if !token.is_empty() {
-                        builder = builder.header("x-subgate-token", token);
-                    }
-                    if let Ok(caps_res) = builder.send().await
-                        && caps_res.status().is_success()
-                    {
-                        return Ok("adapter".into());
-                    }
-                }
                 last_error = format!("HTTP {}", response.status().as_u16());
             }
             Err(err) => {
@@ -906,88 +1522,24 @@ async fn wait_instance_healthy(
     ))
 }
 
-async fn probe_instance_capabilities(
-    state: &AppState,
-    inst: &ConverterRecord,
-    base_url: &str,
-) -> Result<BackendCapabilities, String> {
-    if inst.engine == "adapter" {
-        let record = BackendRecord {
-            id: 0,
-            name: managed_backend_name(&inst.name),
-            url: base_url.to_string(),
-            token: inst.token.clone(),
-            weight: 100,
-            enabled: true,
-            drain: false,
-            timeout_ms: None,
-            tags: String::new(),
-            engine: inst.engine.clone(),
-            capabilities: BackendCapabilities::default(),
-            source: "managed".into(),
-            created_at: 0,
-            updated_at: 0,
-        };
-        let backend = Backend::from_record(record, state.config.secret_key.as_deref());
-        let (_, capabilities) = crate::adapter::fetch_adapter_capabilities(&direct_http(), &backend)
-            .await
-            .map_err(|err| format!("适配器能力探测失败：{err}"))?;
-        return Ok(capabilities.normalized());
-    }
-    let existing = inst.capabilities();
-    if !existing.is_unconfigured() && existing.source != "adapter" {
-        return Ok(existing);
-    }
-    let defaults = crate::routing::default_capabilities_for_engine(&inst.engine)
-        .unwrap_or_else(|| {
-            crate::routing::default_capabilities_for_engine("subconverter").unwrap_or_default()
-        })
-        .normalized();
-    Ok(defaults)
-}
-
 async fn create_container(
-    state: &AppState,
     docker: &DockerClient,
     inst: &ConverterRecord,
     image_id: &str,
     network: &str,
 ) -> Result<(String, String, String), String> {
-    let plain_token = decrypt_token(&inst.token, state.config.secret_key.as_deref());
-    let mut env_pairs = inst.env();
-    if inst.engine == "adapter" && !plain_token.is_empty() {
-        env_pairs.insert("SUBGATE_ADAPTER_TOKEN".into(), plain_token);
+    let cfg = inst.docker_config();
+    if !cfg.ip_address.is_empty() {
+        let details = docker.list_network_details().await.unwrap_or_default();
+        validate_static_ip(&details, network, &cfg.ip_address)?;
     }
-    env_pairs.insert("SUBGATE_MANAGED_INSTANCE".into(), inst.name.clone());
-    let env_vec: Vec<String> = env_pairs
-        .into_iter()
-        .map(|(key, value)| format!("{key}={value}"))
-        .collect();
     let container_name = format!(
         "subgate-{}-{}-{}",
         inst.name.chars().take(20).collect::<String>(),
         inst.id,
         unique_suffix()
     );
-    let port_key = format!("{}/tcp", inst.port);
-    let body = json!({
-        "Image": image_id,
-        "Env": env_vec,
-        "Labels": {
-            "subgate.managed": "true",
-            "subgate.instance": inst.id.to_string(),
-            "subgate.engine": inst.engine,
-            "subgate.port": inst.port.to_string(),
-        },
-        "ExposedPorts": { port_key.clone(): {} },
-        "HostConfig": {
-            "NetworkMode": network,
-            "RestartPolicy": { "Name": "unless-stopped" },
-        },
-        "NetworkingConfig": {
-            "EndpointsConfig": { network: { "Aliases": [container_name.clone()] } }
-        }
-    });
+    let body = build_container_create_body(inst, image_id, &container_name, network);
     let created = docker
         .post_json(
             &format!("/containers/create?{}", qs(&[("name", &container_name)])),
@@ -1015,7 +1567,7 @@ async fn create_container(
     Ok((container_id, container_name, ip))
 }
 
-async fn find_backend_by_url(state: &AppState, url: &str) -> Option<BackendRecord> {
+async fn find_backend_by_url(state: &AppState, url: &str) -> Option<crate::models::BackendRecord> {
     state
         .db
         .list_backends()
@@ -1024,15 +1576,32 @@ async fn find_backend_by_url(state: &AppState, url: &str) -> Option<BackendRecor
         .find(|record| record.url == url)
 }
 
+fn managed_backend_tags(existing: &str) -> String {
+    let mut parts = vec!["managed".to_string(), "subconverter".to_string()];
+    for raw in existing
+        .split([',', '，'])
+        .map(str::trim)
+        .filter(|item| !item.is_empty())
+    {
+        let lower = raw.to_ascii_lowercase();
+        if lower == "managed" || lower == "subconverter" || lower == "adapter" {
+            continue;
+        }
+        if !parts.iter().any(|item| item.eq_ignore_ascii_case(raw)) {
+            parts.push(raw.to_string());
+        }
+    }
+    parts.join(",")
+}
+
 async fn sync_managed_backend(
     state: &AppState,
     inst: &mut ConverterRecord,
     url: &str,
     enabled: bool,
 ) -> Result<i64, String> {
-    let caps = inst.capabilities().normalized();
     let name = managed_backend_name(&inst.name);
-    let tags = format!("managed,{}", inst.engine);
+    let tags = "managed,subconverter".to_string();
     if let Some(backend_id) = inst.backend_id {
         if let Some(mut record) = state.db.get_backend(backend_id).map_err(|e| e.to_string())?
             && record.source == "managed"
@@ -1040,9 +1609,7 @@ async fn sync_managed_backend(
             record.name = name;
             record.url = url.to_string();
             record.token = inst.token.clone();
-            record.engine = inst.engine.clone();
-            record.capabilities = caps;
-            record.tags = tags;
+            record.tags = managed_backend_tags(&record.tags);
             record.enabled = enabled;
             record.drain = false;
             record.updated_at = now_ms();
@@ -1064,9 +1631,7 @@ async fn sync_managed_backend(
         let mut record = record;
         record.name = name;
         record.token = inst.token.clone();
-        record.engine = inst.engine.clone();
-        record.capabilities = caps;
-        record.tags = tags;
+        record.tags = managed_backend_tags(&record.tags);
         record.enabled = enabled;
         record.source = "managed".into();
         record.updated_at = now_ms();
@@ -1078,7 +1643,7 @@ async fn sync_managed_backend(
     }
     let record = state
         .db
-        .insert_backend_with_caps(
+        .insert_backend(
             &name,
             url,
             &inst.token,
@@ -1087,8 +1652,6 @@ async fn sync_managed_backend(
             false,
             None,
             &tags,
-            &inst.engine,
-            caps,
             "managed",
         )
         .map_err(|e| format!("创建托管后端失败：{e}"))?;
@@ -1117,221 +1680,17 @@ async fn cleanup_container(docker: &DockerClient, container_id: &str) {
     let _ = docker.remove_container(container_id).await;
 }
 
-fn process_program(inst: &ConverterRecord) -> String {
-    if !inst.command.trim().is_empty() {
-        inst.command.trim().to_string()
-    } else {
-        inst.binary_path.trim().to_string()
-    }
-}
-
-fn process_args(inst: &ConverterRecord) -> Vec<String> {
-    let binary = inst.binary_path.clone();
-    inst.args()
-        .into_iter()
-        .map(|arg| arg.replace("{binary}", &binary))
-        .collect()
-}
-
-fn releases_dir(state: &AppState, inst: &ConverterRecord) -> PathBuf {
-    PathBuf::from(&state.config.converters_dir)
-        .join(&inst.name)
-        .join("releases")
-}
-
-fn process_log_path(state: &AppState, inst: &ConverterRecord) -> PathBuf {
-    PathBuf::from(&state.config.converters_dir)
-        .join(&inst.name)
-        .join("process.log")
-}
-
-async fn download_binary(state: &AppState, url: &str) -> Result<Vec<u8>, String> {
-    let parsed = url::Url::parse(url).map_err(|_| "二进制下载地址无效".to_string())?;
-    if !matches!(parsed.scheme(), "http" | "https") {
-        return Err("二进制下载地址仅支持 http:// 或 https://".into());
-    }
-    let response = state
-        .http
-        .get(url)
-        .timeout(Duration::from_secs(180))
-        .send()
-        .await
-        .map_err(|err| format!("下载二进制失败：{}", err.without_url()))?;
-    if !response.status().is_success() {
-        return Err(format!("下载二进制失败：HTTP {}", response.status().as_u16()));
-    }
-    if let Some(length) = response.content_length()
-        && length as usize > MAX_BINARY_BYTES
-    {
-        return Err(format!("二进制文件过大（{} 字节）", length));
-    }
-    let bytes = response
-        .bytes()
-        .await
-        .map_err(|err| format!("读取二进制失败：{}", err.without_url()))?;
-    if bytes.len() > MAX_BINARY_BYTES {
-        return Err(format!("二进制文件过大（{} 字节）", bytes.len()));
-    }
-    Ok(bytes.to_vec())
-}
-
-fn write_release_file(
-    state: &AppState,
-    inst: &ConverterRecord,
-    bytes: &[u8],
-    digest: &str,
-) -> Result<String, String> {
-    let dir = releases_dir(state, inst).join(digest.trim_start_matches("sha256:"));
-    std::fs::create_dir_all(&dir).map_err(|err| format!("创建版本目录失败：{err}"))?;
-    let filename = url::Url::parse(&inst.binary_url)
-        .ok()
-        .and_then(|url| {
-            url.path_segments()
-                .and_then(|mut segments| segments.next_back())
-                .map(str::to_string)
-        })
-        .filter(|name| {
-            !name.is_empty()
-                && name.len() <= 80
-                && name
-                    .chars()
-                    .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '.' | '_' | '-'))
-        })
-        .unwrap_or_else(|| "converter.bin".to_string());
-    let path = dir.join(filename);
-    std::fs::write(&path, bytes).map_err(|err| format!("写入二进制失败：{err}"))?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755));
-    }
-    Ok(path.to_string_lossy().to_string())
-}
-
-async fn spawn_process(state: &AppState, inst: &ConverterRecord) -> Result<Child, String> {
-    let program = process_program(inst);
-    if program.is_empty() {
-        return Err("实例未配置可执行命令或二进制文件".into());
-    }
-    let args = process_args(inst);
-    let log_path = process_log_path(state, inst);
-    if let Some(parent) = log_path.parent() {
-        std::fs::create_dir_all(parent).map_err(|err| format!("创建运行目录失败：{err}"))?;
-    }
-    if let Ok(meta) = std::fs::metadata(&log_path)
-        && meta.len() > 2 * 1024 * 1024
-    {
-        let _ = std::fs::write(&log_path, b"");
-    }
-    let log = std::fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(&log_path)
-        .map_err(|err| format!("打开进程日志失败：{err}"))?;
-    let log_err = log
-        .try_clone()
-        .map_err(|err| format!("打开进程日志失败：{err}"))?;
-    let mut cmd = tokio::process::Command::new(&program);
-    cmd.args(&args)
-        .stdin(Stdio::null())
-        .stdout(Stdio::from(log))
-        .stderr(Stdio::from(log_err));
-    for (key, value) in inst.env() {
-        cmd.env(key, value);
-    }
-    let child = cmd
-        .spawn()
-        .map_err(|err| format!("启动进程失败（{program}）：{err}"))?;
-    if let Some(pid) = child.id() {
-        let pid_path = PathBuf::from(&state.config.converters_dir)
-            .join(&inst.name)
-            .join("process.pid");
-        let _ = std::fs::write(pid_path, pid.to_string());
-    }
-    Ok(child)
-}
-
-fn kill_pid(pid: u32) {
-    #[cfg(windows)]
-    {
-        let _ = std::process::Command::new("taskkill")
-            .args(["/PID", &pid.to_string(), "/T", "/F"])
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status();
-    }
-    #[cfg(not(windows))]
-    {
-        let _ = std::process::Command::new("kill")
-            .args(["-9", &pid.to_string()])
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status();
-    }
-}
-
-async fn stop_process(state: &AppState, inst: &ConverterRecord) -> Result<(), String> {
-    let mut children = state.converters.children.lock().await;
-    if let Some(mut child) = children.remove(&inst.id) {
-        let _ = child.start_kill();
-        let _ = tokio::time::timeout(Duration::from_secs(5), child.wait()).await;
-    }
-    drop(children);
-    let pid_path = PathBuf::from(&state.config.converters_dir)
-        .join(&inst.name)
-        .join("process.pid");
-    if let Ok(raw) = std::fs::read_to_string(&pid_path) {
-        if let Ok(pid) = raw.trim().parse::<u32>() {
-            kill_pid(pid);
-        }
-        let _ = std::fs::remove_file(&pid_path);
-    }
-    Ok(())
-}
-
-async fn spawn_process_and_wait(
-    state: &AppState,
-    inst: &mut ConverterRecord,
-    timeout: Duration,
-) -> Result<(), String> {
-    let base_url = if !inst.health_url.trim().is_empty() {
-        inst.health_url.trim().trim_end_matches('/').to_string()
-    } else {
-        format!("http://127.0.0.1:{}", inst.port)
-    };
-    let child = spawn_process(state, inst).await?;
-    let pid = child.id();
-    state.converters.children.lock().await.insert(inst.id, child);
-    let plain_token = decrypt_token(&inst.token, state.config.secret_key.as_deref());
-    match wait_instance_healthy(&direct_http(), &base_url, &inst.engine, &plain_token, timeout).await {
-        Ok(_) => Ok(()),
-        Err(err) => {
-            let _ = stop_process(state, inst).await;
-            if let Some(pid) = pid {
-                let pid_path = PathBuf::from(&state.config.converters_dir)
-                    .join(&inst.name)
-                    .join("process.pid");
-                let _ = pid;
-                let _ = pid_path;
-            }
-            Err(format!("进程启动后健康检查失败：{err}"))
-        }
-    }
-}
-
 fn build_view(state: &AppState, inst: &ConverterRecord) -> Value {
     let backend_url = inst
         .backend_id
         .and_then(|id| state.pool.snapshot().items.into_iter().find(|item| item.id == id))
         .map(|item| item.url)
         .unwrap_or_default();
-    let args = inst.args();
     let env_keys: Vec<String> = {
         let mut keys: Vec<String> = inst.env().into_keys().collect();
         keys.sort();
         keys
     };
-    let capabilities = inst.capabilities();
     json!({
         "id": inst.id,
         "name": inst.name,
@@ -1346,6 +1705,7 @@ fn build_view(state: &AppState, inst: &ConverterRecord) -> Value {
         "previousImage": inst.previous_image,
         "previousDigest": inst.previous_digest,
         "port": inst.port,
+        "dockerConfig": inst.docker_config(),
         "url": backend_url,
         "backendId": inst.backend_id,
         "autoUpdate": inst.auto_update,
@@ -1354,14 +1714,8 @@ fn build_view(state: &AppState, inst: &ConverterRecord) -> Value {
         "lastUpdateAt": inst.last_update_at,
         "lastError": inst.last_error,
         "message": inst.message,
-        "capabilities": capabilities,
-        "command": if inst.driver == "process" { inst.command.clone() } else { String::new() },
-        "args": if inst.driver == "process" { args } else { Vec::new() },
         "envKeys": env_keys,
-        "binaryUrl": inst.binary_url,
-        "binaryPath": inst.binary_path,
-        "healthUrl": inst.health_url,
-        "hasPreviousVersion": if inst.driver == "docker" { !inst.previous_image_id.is_empty() } else { !inst.previous_binary_path.is_empty() },
+        "hasPreviousVersion": !inst.previous_image_id.is_empty(),
         "createdAt": inst.created_at,
         "updatedAt": inst.updated_at,
     })
@@ -1372,7 +1726,7 @@ async fn start_container_instance(
     inst: &mut ConverterRecord,
 ) -> Result<String, String> {
     let (docker, settings) = docker_deps(state).await?;
-    let network = resolve_network(&docker, &settings.docker_network).await;
+    let network = resolve_instance_network(&docker, &inst, &settings).await;
     if !inst.container_id.is_empty()
         && let Ok(info) = docker.inspect_container(&inst.container_id).await
     {
@@ -1386,21 +1740,7 @@ async fn start_container_instance(
             return Err("无法获取容器 IP 地址".into());
         }
         let url = container_url(&ip, inst.port);
-        let plain_token = decrypt_token(&inst.token, state.config.secret_key.as_deref());
-        wait_instance_healthy(
-            &direct_http(),
-            &url,
-            &inst.engine,
-            &plain_token,
-            HEALTH_TIMEOUT,
-        )
-        .await?;
-        let caps = if inst.engine == "adapter" && inst.capabilities().is_unconfigured() {
-            probe_instance_capabilities(state, inst, &url).await?
-        } else {
-            probe_instance_capabilities(state, inst, &url).await?
-        };
-        inst.set_capabilities(caps);
+        wait_instance_healthy(&direct_http(), &url, HEALTH_TIMEOUT).await?;
         sync_managed_backend(state, inst, &url, true).await?;
         inst.status = "running".into();
         inst.last_error = String::new();
@@ -1411,38 +1751,19 @@ async fn start_container_instance(
         .await
         .unwrap_or_else(|_| image_id.clone());
     let (container_id, container_name, ip) =
-        match create_container(state, &docker, inst, &image_id, &network).await {
+        match create_container(&docker, inst, &image_id, &network).await {
             Ok(value) => value,
             Err(err) => return Err(err),
         };
     let url = container_url(&ip, inst.port);
-    let plain_token = decrypt_token(&inst.token, state.config.secret_key.as_deref());
-    if let Err(err) = wait_instance_healthy(
-        &direct_http(),
-        &url,
-        &inst.engine,
-        &plain_token,
-        HEALTH_TIMEOUT,
-    )
-    .await
-    {
+    if let Err(err) = wait_instance_healthy(&direct_http(), &url, HEALTH_TIMEOUT).await {
         cleanup_container(&docker, &container_id).await;
         return Err(format!("容器启动后健康检查失败：{err}"));
     }
-    let mut probe_inst = inst.clone();
-    probe_inst.container_id = container_id.clone();
-    let caps = match probe_instance_capabilities(state, &probe_inst, &url).await {
-        Ok(caps) => caps,
-        Err(err) => {
-            cleanup_container(&docker, &container_id).await;
-            return Err(err);
-        }
-    };
     inst.container_id = container_id;
     inst.container_name = container_name;
     inst.image_id = image_id;
     inst.current_digest = digest;
-    inst.set_capabilities(caps);
     if let Err(err) = sync_managed_backend(state, inst, &url, true).await {
         cleanup_container(&docker, &inst.container_id).await;
         return Err(err);
@@ -1452,33 +1773,25 @@ async fn start_container_instance(
     Ok("容器实例已创建并启动".into())
 }
 
-async fn start_process_instance(
-    state: &AppState,
-    inst: &mut ConverterRecord,
-) -> Result<String, String> {
-    spawn_process_and_wait(state, inst, HEALTH_TIMEOUT).await?;
-    let base_url = if !inst.health_url.trim().is_empty() {
-        inst.health_url.trim().trim_end_matches('/').to_string()
+fn ensure_docker_instance(inst: &ConverterRecord) -> Result<(), String> {
+    if inst.driver == "docker" {
+        Ok(())
     } else {
-        format!("http://127.0.0.1:{}", inst.port)
-    };
-    let caps = probe_instance_capabilities(state, inst, &base_url).await?;
-    inst.set_capabilities(caps);
-    sync_managed_backend(state, inst, &base_url, true).await?;
-    inst.status = "running".into();
-    inst.last_error = String::new();
-    Ok("受管进程已启动".into())
+        Err(DOCKER_ONLY_ERROR.into())
+    }
 }
 
 async fn start_instance_inner(
     state: &AppState,
     inst: &mut ConverterRecord,
 ) -> Result<String, String> {
-    let result = if inst.driver == "docker" {
-        start_container_instance(state, inst).await
-    } else {
-        start_process_instance(state, inst).await
-    };
+    if let Err(err) = ensure_docker_instance(inst) {
+        inst.status = "error".into();
+        inst.last_error = err.clone();
+        let _ = save_instance(state, inst).await;
+        return Err(err);
+    }
+    let result = start_container_instance(state, inst).await;
     match &result {
         Ok(message) => inst.message = message.clone(),
         Err(err) => {
@@ -1494,15 +1807,13 @@ async fn stop_instance_inner(
     state: &AppState,
     inst: &mut ConverterRecord,
 ) -> Result<String, String> {
-    let result = if inst.driver == "docker" {
+    ensure_docker_instance(inst)?;
+    let result = {
         let (docker, _) = docker_deps(state).await?;
         if !inst.container_id.is_empty() {
             let _ = docker.stop_container(&inst.container_id).await;
         }
         Ok("容器实例已停止".to_string())
-    } else {
-        stop_process(state, inst).await?;
-        Ok("受管进程已停止".to_string())
     };
     inst.status = "stopped".into();
     inst.message = "实例已停止".into();
@@ -1530,40 +1841,27 @@ async fn check_update_inner(
     state: &AppState,
     inst: &ConverterRecord,
 ) -> Result<(bool, String, String), String> {
-    if inst.driver == "docker" {
-        let (docker, _) = docker_deps(state).await?;
-        let latest = resolve_remote_digest(&docker, &state.http, &inst.image).await?;
-        let current = if !inst.current_digest.is_empty() {
-            inst.current_digest.clone()
-        } else {
-            inst.image_id.clone()
-        };
-        let available = latest != current && latest != inst.image_id;
-        Ok((available, current, latest))
+    ensure_docker_instance(inst)?;
+    let (docker, _) = docker_deps(state).await?;
+    let latest = resolve_remote_digest(&docker, &state.http, &inst.image).await?;
+    let current = if !inst.current_digest.is_empty() {
+        inst.current_digest.clone()
     } else {
-        if inst.binary_url.trim().is_empty() {
-            return Err("该进程实例未配置二进制下载地址".into());
-        }
-        let bytes = download_binary(state, &inst.binary_url).await?;
-        let hash = sha256_hex_bytes(&bytes);
-        let current = if inst.binary_sha256.is_empty() {
-            inst.binary_path.clone()
-        } else {
-            inst.binary_sha256.clone()
-        };
-        Ok((hash != inst.binary_sha256, current, hash))
-    }
+        inst.image_id.clone()
+    };
+    let available = latest != current && latest != inst.image_id;
+    Ok((available, current, latest))
 }
 
 async fn update_instance_inner(
     state: &AppState,
     mut inst: ConverterRecord,
-    expected_sha256: Option<String>,
 ) -> Result<UpdateOutcome, String> {
+    ensure_docker_instance(&inst)?;
     inst.last_checked_at = Some(now_ms());
-    if inst.driver == "docker" {
+    {
         let (docker, settings) = docker_deps(state).await?;
-        let network = resolve_network(&docker, &settings.docker_network).await;
+        let network = resolve_instance_network(&docker, &inst, &settings).await;
         let remote_digest = resolve_remote_digest(&docker, &state.http, &inst.image).await?;
         let current = if inst.current_digest.is_empty() {
             inst.image_id.clone()
@@ -1602,43 +1900,40 @@ async fn update_instance_inner(
             });
         }
         let old = inst.clone();
+        let mut old_stopped = false;
+        if needs_stop_before_recreate(&inst.docker_config()) && !old.container_id.is_empty() {
+            if let Ok(info) = docker.inspect_container(&old.container_id).await
+                && info
+                    .pointer("/State/Running")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false)
+            {
+                if let Err(err) = docker.stop_container(&old.container_id).await {
+                    return Err(format!("更新失败（停止旧容器失败）：{err}"));
+                }
+                old_stopped = true;
+            }
+        }
         let (new_container_id, new_container_name, ip) =
-            match create_container(state, &docker, &inst, &new_image_id, &network).await {
+            match create_container(&docker, &inst, &new_image_id, &network).await {
                 Ok(value) => value,
                 Err(err) => {
-                    inst.last_error = format!("更新失败：{err}");
-                    save_instance(state, &mut inst).await?;
+                    restore_stopped_old(&docker, &old, old_stopped).await;
+                    let mut failed = old.clone();
+                    failed.last_error = format!("更新失败：{err}");
+                    save_instance(state, &mut failed).await?;
                     return Err(format!("更新失败：{err}"));
                 }
             };
         let new_url = container_url(&ip, inst.port);
-        let plain_token = decrypt_token(&inst.token, state.config.secret_key.as_deref());
-        if let Err(err) = wait_instance_healthy(
-            &direct_http(),
-            &new_url,
-            &inst.engine,
-            &plain_token,
-            HEALTH_TIMEOUT,
-        )
-        .await
-        {
+        if let Err(err) = wait_instance_healthy(&direct_http(), &new_url, HEALTH_TIMEOUT).await {
             cleanup_container(&docker, &new_container_id).await;
-            inst.last_error = format!("更新失败（新容器健康检查未通过）：{err}");
-            save_instance(state, &mut inst).await?;
+            restore_stopped_old(&docker, &old, old_stopped).await;
+            let mut failed = old.clone();
+            failed.last_error = format!("更新失败（新容器健康检查未通过）：{err}");
+            save_instance(state, &mut failed).await?;
             return Err(format!("更新失败（新容器健康检查未通过）：{err}"));
         }
-        let mut probe_inst = inst.clone();
-        probe_inst.image_id = new_image_id.clone();
-        probe_inst.container_id = new_container_id.clone();
-        let caps = match probe_instance_capabilities(state, &probe_inst, &new_url).await {
-            Ok(caps) => caps,
-            Err(err) => {
-                cleanup_container(&docker, &new_container_id).await;
-                inst.last_error = format!("更新失败：{err}");
-                save_instance(state, &mut inst).await?;
-                return Err(format!("更新失败：{err}"));
-            }
-        };
         inst.previous_image = old.image.clone();
         inst.previous_digest = old.current_digest.clone();
         inst.previous_image_id = old.image_id.clone();
@@ -1646,14 +1941,16 @@ async fn update_instance_inner(
         inst.container_name = new_container_name;
         inst.image_id = new_image_id;
         inst.current_digest = remote_digest.clone();
-        inst.set_capabilities(caps);
         inst.status = "running".into();
         inst.last_update_at = Some(now_ms());
         inst.last_error = String::new();
         inst.message = format!("已更新到 {}", short_digest(&remote_digest));
         if let Err(err) = sync_managed_backend(state, &mut inst, &new_url, true).await {
-            inst.last_error = format!("更新失败（切换后端失败）：{err}");
-            save_instance(state, &mut inst).await?;
+            cleanup_container(&docker, &inst.container_id).await;
+            restore_stopped_old(&docker, &old, old_stopped).await;
+            let mut failed = old.clone();
+            failed.last_error = format!("更新失败（切换后端失败）：{err}");
+            save_instance(state, &mut failed).await?;
             return Err(err);
         }
         save_instance(state, &mut inst).await?;
@@ -1666,78 +1963,6 @@ async fn update_instance_inner(
             from: current,
             to: remote_digest,
         })
-    } else {
-        if inst.binary_url.trim().is_empty() {
-            return Err("该进程实例未配置二进制下载地址".into());
-        }
-        let bytes = download_binary(state, &inst.binary_url).await?;
-        let hash = sha256_hex_bytes(&bytes);
-        if let Some(expected) = expected_sha256
-            .map(|value| value.trim().to_ascii_lowercase())
-            .filter(|value| !value.is_empty())
-            && expected != hash
-        {
-            return Err(format!(
-                "二进制 SHA256 校验失败：期望 {expected}，实际 {hash}"
-            ));
-        }
-        if hash == inst.binary_sha256 && !inst.binary_path.is_empty() {
-            inst.message = "已是最新版本".into();
-            inst.last_error = String::new();
-            save_instance(state, &mut inst).await?;
-            return Ok(UpdateOutcome {
-                updated: false,
-                message: "已是最新版本".into(),
-                from: hash.clone(),
-                to: hash,
-            });
-        }
-        let new_path = write_release_file(state, &inst, &bytes, &hash)?;
-        let old = inst.clone();
-        stop_process(state, &old).await?;
-        inst.previous_command = old.command.clone();
-        inst.previous_binary_path = old.binary_path.clone();
-        inst.previous_digest = old.binary_sha256.clone();
-        inst.binary_path = new_path;
-        inst.binary_sha256 = hash.clone();
-        match spawn_process_and_wait(state, &mut inst, HEALTH_TIMEOUT).await {
-            Ok(()) => {
-                let base_url = if !inst.health_url.trim().is_empty() {
-                    inst.health_url.trim().trim_end_matches('/').to_string()
-                } else {
-                    format!("http://127.0.0.1:{}", inst.port)
-                };
-                if let Ok(caps) = probe_instance_capabilities(state, &inst, &base_url).await {
-                    inst.set_capabilities(caps);
-                }
-                let _ = sync_managed_backend(state, &mut inst, &base_url, true).await;
-                inst.status = "running".into();
-                inst.last_update_at = Some(now_ms());
-                inst.last_error = String::new();
-                inst.message = format!("已更新到 {}", short_digest(&hash));
-                save_instance(state, &mut inst).await?;
-                Ok(UpdateOutcome {
-                    updated: true,
-                    message: inst.message.clone(),
-                    from: old.binary_sha256.clone(),
-                    to: hash,
-                })
-            }
-            Err(err) => {
-                let _ = stop_process(state, &inst).await;
-                inst.previous_command = old.previous_command.clone();
-                inst.previous_binary_path = old.previous_binary_path.clone();
-                inst.previous_digest = old.previous_digest.clone();
-                inst.command = old.command.clone();
-                inst.binary_path = old.binary_path.clone();
-                inst.binary_sha256 = old.binary_sha256.clone();
-                let _ = spawn_process_and_wait(state, &mut inst, HEALTH_TIMEOUT).await;
-                inst.status = "running".into();
-                inst.last_error = format!("更新失败并已恢复旧版本：{err}");
-                save_instance(state, &mut inst).await?;
-                Err(format!("更新失败并已恢复旧版本：{err}"))
-            }
-        }
     }
 }
 
@@ -1750,37 +1975,47 @@ async fn rollback_instance_inner(
     state: &AppState,
     mut inst: ConverterRecord,
 ) -> Result<String, String> {
-    if inst.driver == "docker" {
+    ensure_docker_instance(&inst)?;
+    {
         if inst.previous_image_id.is_empty() {
             return Err("没有可回滚的历史镜像版本".into());
         }
         let (docker, settings) = docker_deps(state).await?;
-        let network = resolve_network(&docker, &settings.docker_network).await;
+        let network = resolve_instance_network(&docker, &inst, &settings).await;
         let target_image_id = inst.previous_image_id.clone();
         docker
             .inspect_image(&target_image_id)
             .await
             .map_err(|_| "历史镜像已不在本地，无法回滚，请先重新拉取对应镜像".to_string())?;
         let old = inst.clone();
+        let mut old_stopped = false;
+        if needs_stop_before_recreate(&inst.docker_config()) && !old.container_id.is_empty() {
+            if let Ok(info) = docker.inspect_container(&old.container_id).await
+                && info
+                    .pointer("/State/Running")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false)
+            {
+                if let Err(err) = docker.stop_container(&old.container_id).await {
+                    return Err(format!("回滚失败（停止旧容器失败）：{err}"));
+                }
+                old_stopped = true;
+            }
+        }
         let (new_container_id, new_container_name, ip) =
-            create_container(state, &docker, &inst, &target_image_id, &network).await?;
+            match create_container(&docker, &inst, &target_image_id, &network).await {
+                Ok(value) => value,
+                Err(err) => {
+                    restore_stopped_old(&docker, &old, old_stopped).await;
+                    return Err(format!("回滚失败：{err}"));
+                }
+            };
         let new_url = container_url(&ip, inst.port);
-        let plain_token = decrypt_token(&inst.token, state.config.secret_key.as_deref());
-        if let Err(err) = wait_instance_healthy(
-            &direct_http(),
-            &new_url,
-            &inst.engine,
-            &plain_token,
-            HEALTH_TIMEOUT,
-        )
-        .await
-        {
+        if let Err(err) = wait_instance_healthy(&direct_http(), &new_url, HEALTH_TIMEOUT).await {
             cleanup_container(&docker, &new_container_id).await;
+            restore_stopped_old(&docker, &old, old_stopped).await;
             return Err(format!("回滚失败（旧版本健康检查未通过）：{err}"));
         }
-        let mut probe_inst = inst.clone();
-        probe_inst.container_id = new_container_id.clone();
-        let caps = probe_instance_capabilities(state, &probe_inst, &new_url).await?;
         inst.previous_image = old.image.clone();
         inst.previous_digest = old.current_digest.clone();
         inst.previous_image_id = old.image_id.clone();
@@ -1788,59 +2023,23 @@ async fn rollback_instance_inner(
         inst.container_name = new_container_name;
         inst.image_id = target_image_id;
         inst.current_digest = old.previous_digest.clone();
-        inst.set_capabilities(caps);
         inst.status = "running".into();
         inst.last_error = String::new();
         inst.last_update_at = Some(now_ms());
         inst.message = format!("已回滚到 {}", short_digest(&inst.current_digest));
-        sync_managed_backend(state, &mut inst, &new_url, true).await?;
+        if let Err(err) = sync_managed_backend(state, &mut inst, &new_url, true).await {
+            cleanup_container(&docker, &inst.container_id).await;
+            restore_stopped_old(&docker, &old, old_stopped).await;
+            let mut failed = old.clone();
+            failed.last_error = format!("回滚失败（切换后端失败）：{err}");
+            save_instance(state, &mut failed).await?;
+            return Err(err);
+        }
         save_instance(state, &mut inst).await?;
         if !old.container_id.is_empty() {
             cleanup_container(&docker, &old.container_id).await;
         }
         Ok(inst.message.clone())
-    } else {
-        if inst.previous_binary_path.is_empty() && inst.previous_command.is_empty() {
-            return Err("没有可回滚的历史二进制版本".into());
-        }
-        let old = inst.clone();
-        stop_process(state, &old).await?;
-        inst.command = old.previous_command.clone();
-        inst.binary_path = old.previous_binary_path.clone();
-        inst.binary_sha256 = old.previous_digest.clone();
-        match spawn_process_and_wait(state, &mut inst, HEALTH_TIMEOUT).await {
-            Ok(()) => {
-                let base_url = if !inst.health_url.trim().is_empty() {
-                    inst.health_url.trim().trim_end_matches('/').to_string()
-                } else {
-                    format!("http://127.0.0.1:{}", inst.port)
-                };
-                if let Ok(caps) = probe_instance_capabilities(state, &inst, &base_url).await {
-                    inst.set_capabilities(caps);
-                }
-                let _ = sync_managed_backend(state, &mut inst, &base_url, true).await;
-                inst.previous_command = old.command.clone();
-                inst.previous_binary_path = old.binary_path.clone();
-                inst.previous_digest = old.binary_sha256.clone();
-                inst.status = "running".into();
-                inst.last_error = String::new();
-                inst.last_update_at = Some(now_ms());
-                inst.message = "已回滚到上一个版本".into();
-                save_instance(state, &mut inst).await?;
-                Ok(inst.message.clone())
-            }
-            Err(err) => {
-                let _ = stop_process(state, &inst).await;
-                inst.command = old.command.clone();
-                inst.binary_path = old.binary_path.clone();
-                inst.binary_sha256 = old.binary_sha256.clone();
-                let _ = spawn_process_and_wait(state, &mut inst, HEALTH_TIMEOUT).await;
-                inst.status = "running".into();
-                inst.last_error = format!("回滚失败并已恢复当前版本：{err}");
-                save_instance(state, &mut inst).await?;
-                Err(format!("回滚失败并已恢复当前版本：{err}"))
-            }
-        }
     }
 }
 
@@ -1849,8 +2048,6 @@ async fn uninstall_instance_inner(state: &AppState, inst: &ConverterRecord) -> R
         if let Ok((docker, _)) = docker_deps(state).await && !inst.container_id.is_empty() {
             cleanup_container(&docker, &inst.container_id).await;
         }
-    } else {
-        let _ = stop_process(state, inst).await;
     }
     remove_managed_backend(state, inst.backend_id);
     state
@@ -1858,6 +2055,62 @@ async fn uninstall_instance_inner(state: &AppState, inst: &ConverterRecord) -> R
         .delete_converter(inst.id)
         .map_err(|err| format!("删除转换器实例失败：{err}"))?;
     Ok(())
+}
+
+/// Retire legacy process-driver instances: stop any local process recorded in
+/// CONVERTERS_DIR, disable their managed backend, and mark them unsupported so
+/// they can be uninstalled from the console. Docker containers are untouched.
+pub(crate) fn retire_legacy_process_instances(
+    config: &crate::config::ServerConfig,
+    db: &crate::db::GuardDatabase,
+) {
+    let Ok(instances) = db.list_converters() else {
+        return;
+    };
+    for mut inst in instances {
+        if inst.driver == "docker" {
+            continue;
+        }
+        if inst.status == "running" {
+            let pid_path = PathBuf::from(&config.converters_dir)
+                .join(&inst.name)
+                .join("process.pid");
+            if let Ok(raw) = std::fs::read_to_string(&pid_path) {
+                if let Ok(pid) = raw.trim().parse::<u32>() {
+                    kill_pid(pid);
+                }
+                let _ = std::fs::remove_file(&pid_path);
+            }
+        }
+        inst.status = "error".into();
+        inst.message = String::new();
+        inst.last_error = "受管进程模式已移除，请卸载该实例并改用 Docker 重新安装".into();
+        inst.updated_at = now_ms();
+        let _ = db.update_converter(&inst);
+        if let Some(backend_id) = inst.backend_id
+            && let Ok(Some(mut record)) = db.get_backend(backend_id)
+        {
+            record.enabled = false;
+            record.updated_at = now_ms();
+            let _ = db.update_backend(&record);
+        }
+    }
+}
+
+fn kill_pid(pid: u32) {
+    if cfg!(target_os = "windows") {
+        let _ = std::process::Command::new("taskkill")
+            .args(["/PID", &pid.to_string(), "/T", "/F"])
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status();
+    } else {
+        let _ = std::process::Command::new("kill")
+            .args(["-TERM", &pid.to_string()])
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status();
+    }
 }
 
 async fn load_instance(state: &AppState, id: i64) -> Result<ConverterRecord, String> {
@@ -1875,6 +2128,7 @@ async fn load_instance(state: &AppState, id: i64) -> Result<ConverterRecord, Str
 pub async fn start_instance(state: &AppState, id: i64) -> Result<String, String> {
     let _guard = state.converters.ops.lock().await;
     let mut inst = load_instance(state, id).await?;
+    ensure_docker_instance(&inst)?;
     if inst.status == "running" {
         return Ok("实例已在运行".into());
     }
@@ -1884,6 +2138,7 @@ pub async fn start_instance(state: &AppState, id: i64) -> Result<String, String>
 pub async fn stop_instance(state: &AppState, id: i64) -> Result<String, String> {
     let _guard = state.converters.ops.lock().await;
     let mut inst = load_instance(state, id).await?;
+    ensure_docker_instance(&inst)?;
     if inst.status == "stopped" {
         return Ok("实例已停止".into());
     }
@@ -1893,6 +2148,7 @@ pub async fn stop_instance(state: &AppState, id: i64) -> Result<String, String> 
 pub async fn restart_instance(state: &AppState, id: i64) -> Result<String, String> {
     let _guard = state.converters.ops.lock().await;
     let mut inst = load_instance(state, id).await?;
+    ensure_docker_instance(&inst)?;
     if inst.status == "running" {
         let _ = stop_instance_inner(state, &mut inst).await;
     }
@@ -1903,6 +2159,7 @@ pub async fn restart_instance(state: &AppState, id: i64) -> Result<String, Strin
 pub async fn check_update_instance(state: &AppState, id: i64) -> Result<Value, String> {
     let _guard = state.converters.ops.lock().await;
     let mut inst = load_instance(state, id).await?;
+    ensure_docker_instance(&inst)?;
     let (available, current, latest) = check_update_inner(state, &inst).await?;
     inst.last_checked_at = Some(now_ms());
     inst.last_error = String::new();
@@ -1915,14 +2172,11 @@ pub async fn check_update_instance(state: &AppState, id: i64) -> Result<Value, S
     }))
 }
 
-pub async fn update_instance(
-    state: &AppState,
-    id: i64,
-    expected_sha256: Option<String>,
-) -> Result<Value, String> {
+pub async fn update_instance(state: &AppState, id: i64) -> Result<Value, String> {
     let _guard = state.converters.ops.lock().await;
     let inst = load_instance(state, id).await?;
-    let outcome = update_instance_inner(state, inst, expected_sha256).await?;
+    ensure_docker_instance(&inst)?;
+    let outcome = update_instance_inner(state, inst).await?;
     let fresh = load_instance(state, id).await?;
     Ok(json!({
         "updated": outcome.updated,
@@ -1936,6 +2190,7 @@ pub async fn update_instance(
 pub async fn rollback_instance_api(state: &AppState, id: i64) -> Result<Value, String> {
     let _guard = state.converters.ops.lock().await;
     let inst = load_instance(state, id).await?;
+    ensure_docker_instance(&inst)?;
     let message = rollback_instance_inner(state, inst).await?;
     let fresh = load_instance(state, id).await?;
     Ok(json!({ "ok": true, "message": message, "instance": build_view(state, &fresh) }))
@@ -1950,21 +2205,14 @@ pub async fn uninstall_instance(state: &AppState, id: i64) -> Result<String, Str
 
 pub async fn logs_instance(state: &AppState, id: i64, tail: u32) -> Result<String, String> {
     let inst = load_instance(state, id).await?;
+    ensure_docker_instance(&inst)?;
     let tail = tail.clamp(1, 1000);
-    if inst.driver == "docker" {
-        let (docker, _) = docker_deps(state).await?;
-        if inst.container_id.is_empty() {
-            return Ok(String::new());
-        }
-        let text = docker.container_logs(&inst.container_id, tail).await?;
-        Ok(tail_text(&text, tail as usize))
-    } else {
-        let path = process_log_path(state, &inst);
-        match std::fs::read_to_string(path) {
-            Ok(text) => Ok(tail_text(&text, tail as usize)),
-            Err(_) => Ok(String::new()),
-        }
+    let (docker, _) = docker_deps(state).await?;
+    if inst.container_id.is_empty() {
+        return Ok(String::new());
     }
+    let text = docker.container_logs(&inst.container_id, tail).await?;
+    Ok(tail_text(&text, tail as usize))
 }
 
 #[derive(Debug, Serialize)]
@@ -1982,7 +2230,7 @@ pub async fn auto_update_sweep(state: &AppState) -> Vec<AutoUpdateResult> {
     let now = now_ms();
     let mut results = Vec::new();
     for mut inst in instances {
-        if !inst.auto_update || inst.status != "running" {
+        if inst.driver != "docker" || !inst.auto_update || inst.status != "running" {
             continue;
         }
         let interval_ms = inst.update_interval_sec.max(60) as i64 * 1000;
@@ -1993,7 +2241,7 @@ pub async fn auto_update_sweep(state: &AppState) -> Vec<AutoUpdateResult> {
         }
         inst.last_checked_at = Some(now);
         let _ = state.db.update_converter(&inst);
-        match update_instance_inner(state, inst.clone(), None).await {
+        match update_instance_inner(state, inst.clone()).await {
             Ok(outcome) => results.push(AutoUpdateResult {
                 instance_id: inst.id,
                 name: inst.name.clone(),
@@ -2017,6 +2265,298 @@ pub async fn auto_update_sweep(state: &AppState) -> Vec<AutoUpdateResult> {
     results
 }
 
+async fn restore_stopped_old(docker: &DockerClient, old: &ConverterRecord, was_stopped: bool) {
+    if was_stopped && !old.container_id.is_empty() {
+        let _ = docker.start_container(&old.container_id).await;
+    }
+}
+
+async fn reconfigure_docker_instance_locked(
+    state: &AppState,
+    mut inst: ConverterRecord,
+    new_cfg: DockerConfig,
+) -> Result<String, String> {
+    if inst.driver != "docker" {
+        return Err("仅 Docker 驱动实例支持容器配置".into());
+    }
+    if inst.docker_config() == new_cfg {
+        inst.message = "容器配置未变化".into();
+        save_instance(state, &mut inst).await?;
+        return Ok(inst.message);
+    }
+    let old = inst.clone();
+    let (docker, settings) = docker_deps(state).await?;
+    let configured_network = if new_cfg.network.is_empty() {
+        settings.docker_network.as_str()
+    } else {
+        new_cfg.network.as_str()
+    };
+    let network = resolve_network(&docker, configured_network).await;
+    if inst.container_id.is_empty() {
+        inst.set_docker_config(&new_cfg);
+        inst.message = "容器配置已保存，将在启动时生效".into();
+        inst.last_error = String::new();
+        save_instance(state, &mut inst).await?;
+        return Ok(inst.message);
+    }
+    let info = match docker.inspect_container(&inst.container_id).await {
+        Ok(info) => info,
+        Err(_) => {
+            inst.container_id.clear();
+            inst.container_name.clear();
+            inst.set_docker_config(&new_cfg);
+            inst.status = "stopped".into();
+            inst.message = "原容器不存在，配置已保存，将在启动时生效".into();
+            inst.last_error = String::new();
+            save_instance(state, &mut inst).await?;
+            return Ok(inst.message);
+        }
+    };
+    let was_running = info
+        .pointer("/State/Running")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    if !was_running {
+        cleanup_container(&docker, &inst.container_id).await;
+        inst.container_id.clear();
+        inst.container_name.clear();
+        inst.set_docker_config(&new_cfg);
+        if inst.status == "running" {
+            inst.status = "stopped".into();
+        }
+        inst.message = "容器配置已保存，将在下次启动时重建生效".into();
+        inst.last_error = String::new();
+        save_instance(state, &mut inst).await?;
+        return Ok(inst.message);
+    }
+    let image_id = if !inst.image_id.is_empty() {
+        inst.image_id.clone()
+    } else {
+        let (id, _) = docker.ensure_image_id(&inst.image).await?;
+        id
+    };
+    let mut candidate = inst.clone();
+    candidate.set_docker_config(&new_cfg);
+    candidate.image_id = image_id.clone();
+    let mut old_stopped = false;
+    if needs_stop_before_recreate(&new_cfg) {
+        if let Err(err) = docker.stop_container(&old.container_id).await {
+            return Err(format!("停止旧容器失败，无法重建：{err}"));
+        }
+        old_stopped = true;
+    }
+    let (new_container_id, new_container_name, ip) =
+        match create_container(&docker, &candidate, &image_id, &network).await {
+            Ok(value) => value,
+            Err(err) => {
+                restore_stopped_old(&docker, &old, old_stopped).await;
+                let mut failed = old.clone();
+                failed.last_error = format!("应用容器配置失败：{err}");
+                let _ = save_instance(state, &mut failed).await;
+                return Err(failed.last_error);
+            }
+        };
+    let new_url = container_url(&ip, candidate.port);
+    if let Err(err) = wait_instance_healthy(&direct_http(), &new_url, HEALTH_TIMEOUT).await {
+        cleanup_container(&docker, &new_container_id).await;
+        restore_stopped_old(&docker, &old, old_stopped).await;
+        let mut failed = old.clone();
+        failed.last_error = format!("应用容器配置失败（新容器健康检查未通过）：{err}");
+        let _ = save_instance(state, &mut failed).await;
+        return Err(failed.last_error);
+    }
+    candidate.container_id = new_container_id.clone();
+    candidate.container_name = new_container_name;
+    candidate.image_id = image_id;
+    candidate.status = "running".into();
+    candidate.last_error = String::new();
+    candidate.message = "容器配置已更新并重建容器".into();
+    if let Err(err) = sync_managed_backend(state, &mut candidate, &new_url, true).await {
+        cleanup_container(&docker, &new_container_id).await;
+        restore_stopped_old(&docker, &old, old_stopped).await;
+        let mut failed = old.clone();
+        failed.last_error = format!("应用容器配置失败（切换后端失败）：{err}");
+        let _ = save_instance(state, &mut failed).await;
+        return Err(failed.last_error);
+    }
+    save_instance(state, &mut candidate).await?;
+    if !old.container_id.is_empty() {
+        cleanup_container(&docker, &old.container_id).await;
+    }
+    Ok(candidate.message)
+}
+
+#[derive(Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct BindBackendBody {
+    pub weight: Option<u32>,
+    pub enabled: Option<bool>,
+    pub drain: Option<bool>,
+    pub timeout_ms: Option<u64>,
+    pub tags: Option<String>,
+}
+
+fn backend_view_for_id(
+    state: &AppState,
+    id: i64,
+) -> Option<crate::models::BackendView> {
+    state
+        .pool
+        .snapshot()
+        .items
+        .into_iter()
+        .find(|item| item.id == id)
+}
+
+async fn current_instance_url(state: &AppState, inst: &ConverterRecord) -> Result<String, String> {
+    ensure_docker_instance(inst)?;
+    if inst.container_id.is_empty() {
+        return Err("转换器实例尚未启动容器，请先在「转换器」页启动后再关联后端".into());
+    }
+    let (docker, settings) = docker_deps(state).await?;
+    let info = docker
+        .inspect_container(&inst.container_id)
+        .await
+        .map_err(|_| "转换器容器不存在，请先在「转换器」页启动或重启实例".to_string())?;
+    let running = info
+        .pointer("/State/Running")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    if !running {
+        return Err("转换器实例未运行，请先在「转换器」页启动后再关联后端".into());
+    }
+    let network = resolve_instance_network(&docker, inst, &settings).await;
+    let ip = container_ip(&info, &network);
+    if ip.is_empty() {
+        return Err("无法获取转换器容器 IP，请检查实例网络配置".into());
+    }
+    Ok(container_url(&ip, inst.port))
+}
+
+async fn apply_bind_backend_overrides(
+    state: &AppState,
+    backend_id: i64,
+    body: &BindBackendBody,
+) -> Result<(), String> {
+    let Some(mut record) = state
+        .db
+        .get_backend(backend_id)
+        .map_err(|err| format!("读取托管后端失败：{err}"))?
+    else {
+        return Err("关联的后端节点不存在".into());
+    };
+    let mut changed = false;
+    if let Some(weight) = body.weight {
+        record.weight = weight.clamp(1, 100);
+        changed = true;
+    }
+    if let Some(enabled) = body.enabled {
+        record.enabled = enabled;
+        changed = true;
+    }
+    if let Some(drain) = body.drain {
+        record.drain = drain;
+        changed = true;
+    }
+    if body.timeout_ms.is_some() {
+        record.timeout_ms = body
+            .timeout_ms
+            .and_then(|value| if value == 0 { None } else { Some(value.clamp(100, 120_000)) });
+        changed = true;
+    }
+    if let Some(tags) = &body.tags {
+        let cleaned: String = tags.trim().chars().take(200).collect();
+        record.tags = managed_backend_tags(&cleaned);
+        changed = true;
+    }
+    if changed {
+        record.updated_at = now_ms();
+        state
+            .db
+            .update_backend(&record)
+            .map_err(|err| format!("更新托管后端失败：{err}"))?;
+        crate::admin::reload_pool_from_db(state)?;
+    }
+    Ok(())
+}
+
+pub async fn bind_backend_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<i64>,
+    Json(body): Json<BindBackendBody>,
+) -> Response {
+    if let Some(r) = crate::admin::require_auth(&headers, &state) {
+        return r;
+    }
+    let _guard = state.converters.ops.lock().await;
+    let mut inst = match load_instance(&state, id).await {
+        Ok(inst) => inst,
+        Err(err) => return api_error(StatusCode::NOT_FOUND, &err),
+    };
+    if let Some(backend_id) = inst.backend_id {
+        if let Ok(Some(record)) = state.db.get_backend(backend_id)
+            && record.source == "managed"
+        {
+            if let Err(err) = apply_bind_backend_overrides(&state, backend_id, &body).await {
+                return api_error(StatusCode::INTERNAL_SERVER_ERROR, &err);
+            }
+            let backend = backend_view_for_id(&state, backend_id);
+            return Json(json!({
+                "ok": true,
+                "alreadyLinked": true,
+                "message": format!("转换器「{}」已关联为托管后端，无需重复添加", inst.name),
+                "backendId": backend_id,
+                "backend": backend,
+                "instance": build_view(&state, &inst),
+            }))
+            .into_response();
+        }
+        inst.backend_id = None;
+    }
+    let url = match current_instance_url(&state, &inst).await {
+        Ok(url) => url,
+        Err(err) => return api_error(StatusCode::BAD_REQUEST, &err),
+    };
+    if let Some(existing) = find_backend_by_url(&state, &url).await
+        && existing.source != "managed"
+    {
+        return api_error(
+            StatusCode::CONFLICT,
+            "该转换器当前地址已存在手动添加的后端节点，请先移除或调整该节点",
+        );
+    }
+    let enabled = body.enabled.unwrap_or(true);
+    let backend_id = match sync_managed_backend(&state, &mut inst, &url, enabled).await {
+        Ok(id) => id,
+        Err(err) => return api_error(StatusCode::BAD_GATEWAY, &err),
+    };
+    if let Err(err) = apply_bind_backend_overrides(&state, backend_id, &body).await {
+        return api_error(StatusCode::INTERNAL_SERVER_ERROR, &err);
+    }
+    if let Err(err) = save_instance(&state, &mut inst).await {
+        return api_error(StatusCode::INTERNAL_SERVER_ERROR, &err);
+    }
+    crate::admin::audit(
+        &state,
+        Some(&headers),
+        "",
+        "converters.bind_backend",
+        &format!("#{id} {}", inst.name),
+        &format!("backendId={backend_id}"),
+    );
+    let backend = backend_view_for_id(&state, backend_id);
+    Json(json!({
+        "ok": true,
+        "alreadyLinked": false,
+        "message": format!("已将转换器「{}」关联为托管后端", inst.name),
+        "backendId": backend_id,
+        "backend": backend,
+        "instance": build_view(&state, &inst),
+    }))
+    .into_response()
+}
+
 // ---------------------------------------------------------------------------
 // HTTP handlers
 // ---------------------------------------------------------------------------
@@ -2028,21 +2568,13 @@ pub async fn catalog_handler(State(state): State<AppState>, headers: HeaderMap) 
     let settings = effective_settings(&state);
     Json(json!({
         "engines": catalog(),
-        "drivers": ["docker", "process"],
+        "drivers": ["docker"],
         "defaults": {
             "dockerApiUrl": settings.docker_api_url,
             "dockerNetwork": settings.docker_network,
-            "convertersDir": state.config.converters_dir,
-        },
-        "adapterProtocol": {
-            "version": crate::adapter::ADAPTER_PROTOCOL_VERSION,
-            "convertEndpoint": "POST /convert",
-            "capabilitiesEndpoint": "GET /capabilities",
-            "healthEndpoint": "GET /version",
-            "actionEndpoint": "POST /action",
         },
         "warnings": [
-            "Docker API 暴露了宿主机的容器管理权限：请只通过受限 docker-socket-proxy 在内网提供，切勿直接暴露公网。",
+            "Docker 连接拥有宿主机容器管理权限（挂载本机 docker.sock 等同于宿主机 root 权限）：请仅在可信环境使用，切勿将 Docker API 暴露到公网；如需降低权限可改用受限 docker-socket-proxy（docker-compose.managed.yml）。",
             "自动更新会替换运行中的转换器容器；如上游镜像出现不兼容变更，可使用回滚功能恢复上一版本。"
         ],
     }))
@@ -2059,7 +2591,6 @@ pub async fn get_settings_handler(State(state): State<AppState>, headers: Header
         "dockerApiUrl": settings.docker_api_url,
         "dockerNetwork": settings.docker_network,
         "dockerConfigured": docker_configured,
-        "convertersDir": state.config.converters_dir,
         "autoUpdateCheckIntervalSec": state.config.converter_auto_update_check_sec,
     }))
     .into_response()
@@ -2084,21 +2615,15 @@ pub async fn save_settings_handler(
     let docker_api_url = match body.docker_api_url {
         Some(raw) => {
             let trimmed = raw.trim().to_string();
-            if trimmed.starts_with("unix://") {
-                return api_error(
-                    StatusCode::BAD_REQUEST,
-                    "不支持直接连接 unix:// Docker socket，请使用受限 docker-socket-proxy 暴露 http:// 地址",
-                );
-            }
             let value = if trimmed.is_empty() {
                 String::new()
             } else {
-                match validate_http_url(&trimmed, "Docker API 地址") {
+                match normalize_docker_endpoint(&trimmed) {
                     Ok(value) => value,
                     Err(err) => return api_error(StatusCode::BAD_REQUEST, &err),
                 }
             };
-            // Do a live connectivity check? Saving is allowed without connectivity, but we validate format only.
+            // Saving is allowed without connectivity; only the endpoint format is validated here.
             value
         }
         None => current.docker_api_url.clone(),
@@ -2146,11 +2671,12 @@ pub async fn save_settings_handler(
             }
         ),
     );
+    let effective = effective_settings(&state);
     Json(json!({
         "ok": true,
-        "dockerApiUrl": next.docker_api_url,
-        "dockerNetwork": next.docker_network,
-        "dockerConfigured": !next.docker_api_url.is_empty(),
+        "dockerApiUrl": effective.docker_api_url,
+        "dockerNetwork": effective.docker_network,
+        "dockerConfigured": !effective.docker_api_url.is_empty(),
     }))
     .into_response()
 }
@@ -2164,11 +2690,12 @@ pub async fn test_settings_handler(
         return r;
     }
     let current = effective_settings(&state);
-    let url = body
-        .docker_api_url
-        .unwrap_or(current.docker_api_url)
-        .trim()
-        .to_string();
+    let raw_url = body.docker_api_url.unwrap_or(current.docker_api_url);
+    let url = if raw_url.trim().is_empty() {
+        resolve_docker_endpoint(&state.config.docker_api_url)
+    } else {
+        raw_url.trim().to_string()
+    };
     let network_override = body.docker_network.unwrap_or(current.docker_network);
     let docker = match DockerClient::connect(&url, &direct_http()).await {
         Ok(docker) => docker,
@@ -2176,15 +2703,47 @@ pub async fn test_settings_handler(
             return Json(json!({ "ok": false, "error": err })).into_response();
         }
     };
-    let networks = docker.list_networks().await.unwrap_or_default();
+    let details = docker.list_network_details().await.unwrap_or_default();
+    let networks: Vec<String> = details.iter().map(|item| item.name.clone()).collect();
     let detected = resolve_network(&docker, &network_override).await;
     Json(json!({
         "ok": true,
         "apiVersion": docker.prefix.trim_start_matches("/v"),
         "networks": networks,
+        "details": details,
         "resolvedNetwork": detected,
     }))
     .into_response()
+}
+
+pub async fn docker_networks_handler(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    if let Some(r) = crate::admin::require_auth(&headers, &state) {
+        return r;
+    }
+    let settings = effective_settings(&state);
+    let docker = match DockerClient::connect(&settings.docker_api_url, &direct_http()).await {
+        Ok(docker) => docker,
+        Err(err) => {
+            return Json(json!({ "ok": false, "error": err, "networks": [], "details": [] }))
+                .into_response();
+        }
+    };
+    match docker.list_network_details().await {
+        Ok(details) => {
+            let networks: Vec<String> = details.iter().map(|item| item.name.clone()).collect();
+            let resolved = resolve_network(&docker, &settings.docker_network).await;
+            Json(json!({
+                "ok": true,
+                "networks": networks,
+                "details": details,
+                "resolvedNetwork": resolved,
+            }))
+            .into_response()
+        }
+        Err(err) => {
+            Json(json!({ "ok": false, "error": err, "networks": [], "details": [] })).into_response()
+        }
+    }
 }
 
 pub async fn list_instances_handler(State(state): State<AppState>, headers: HeaderMap) -> Response {
@@ -2214,15 +2773,10 @@ pub struct InstallConverterBody {
     pub driver: Option<String>,
     pub image: Option<String>,
     pub port: Option<u16>,
-    pub command: Option<String>,
-    pub args: Option<Vec<String>>,
     pub env: Option<HashMap<String, String>>,
-    pub binary_url: Option<String>,
-    pub binary_sha256: Option<String>,
-    pub health_url: Option<String>,
     pub auto_update: Option<bool>,
     pub update_interval_sec: Option<u64>,
-    pub capabilities: Option<BackendCapabilities>,
+    pub docker_config: Option<DockerConfig>,
 }
 
 pub async fn install_instance_handler(
@@ -2240,26 +2794,27 @@ pub async fn install_instance_handler(
     if state.db.get_converter_by_name(&name).ok().flatten().is_some() {
         return api_error(StatusCode::CONFLICT, "同名转换器实例已存在");
     }
-    let engine = body.engine.trim().to_ascii_lowercase();
-    if !matches!(engine.as_str(), "subconverter" | "adapter") {
+    let requested_engine = body.engine.trim().to_ascii_lowercase();
+    if !requested_engine.is_empty() && requested_engine != "subconverter" {
         return api_error(
             StatusCode::BAD_REQUEST,
-            "不支持的转换器引擎：请使用目录中的 subconverter 或 adapter（自定义适配器镜像）",
+            "当前仅支持 subconverter 转换器引擎",
         );
     }
+    let engine = "subconverter".to_string();
     let catalog_item = catalog_entry(&engine).unwrap_or(Value::Null);
     let driver = body
         .driver
         .unwrap_or_else(|| "docker".into())
         .trim()
         .to_ascii_lowercase();
-    if !matches!(driver.as_str(), "docker" | "process") {
-        return api_error(StatusCode::BAD_REQUEST, "驱动仅支持 docker 或 process");
+    if driver != "docker" {
+        return api_error(
+            StatusCode::BAD_REQUEST,
+            "仅支持 Docker 安装方式；受管进程模式已移除",
+        );
     }
-    let port = body
-        .port
-        .unwrap_or_else(|| default_port_for_engine(&engine))
-        .max(1);
+    let port = body.port.unwrap_or(25500).max(1);
     if port == 0 {
         return api_error(StatusCode::BAD_REQUEST, "端口无效");
     }
@@ -2268,137 +2823,56 @@ pub async fn install_instance_handler(
         .update_interval_sec
         .unwrap_or(DEFAULT_UPDATE_INTERVAL_SEC)
         .clamp(60, 86_400);
+    let env_map = body.env.clone().unwrap_or_default();
+    if let Err(err) = validate_env_map(&env_map) {
+        return api_error(StatusCode::BAD_REQUEST, &err);
+    }
     let mut record = ConverterRecord::new(&name, &engine, &driver);
     record.port = port;
     record.auto_update = auto_update;
     record.update_interval_sec = update_interval_sec;
+    record.env_json = serde_json::to_string(&env_map).unwrap_or_else(|_| "{}".into());
     record.token = encrypt_token(
-        &format!("adapter-{}", hex::encode(rand::random::<[u8; 16]>())),
+        &format!("conv-{}", hex::encode(rand::random::<[u8; 16]>())),
         state.config.secret_key.as_deref(),
     );
-    if let Some(capabilities) = body.capabilities {
-        let normalized = capabilities.normalized();
-        if !normalized.is_unconfigured() {
-            record.set_capabilities(normalized);
-        }
-    }
-    match driver.as_str() {
-        "docker" => {
-            let default_image = catalog_item
-                .get("image")
-                .and_then(Value::as_str)
-                .unwrap_or("");
-            let raw_image = body
-                .image
-                .as_deref()
-                .filter(|value| !value.trim().is_empty())
-                .unwrap_or(default_image);
-            let image = match sanitize_image(raw_image) {
-                Ok(image) => image,
-                Err(err) => return api_error(StatusCode::BAD_REQUEST, &err),
+    {
+        let default_image = catalog_item
+            .get("image")
+            .and_then(Value::as_str)
+            .unwrap_or("tindy2013/subconverter:latest");
+        let raw_image = body
+            .image
+            .as_deref()
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .unwrap_or(default_image);
+        let image = match normalize_converter_image(&engine, raw_image) {
+            Ok(image) => image,
+            Err(err) => return api_error(StatusCode::BAD_REQUEST, &err),
+        };
+        record.image = image;
+        let docker_config = match normalize_docker_config(body.docker_config.unwrap_or_default()) {
+            Ok(cfg) => cfg,
+            Err(err) => return api_error(StatusCode::BAD_REQUEST, &err),
+        };
+        if !docker_config.ip_address.is_empty()
+            && let Ok((docker, settings)) = docker_deps(&state).await
+        {
+            let configured_network = if docker_config.network.is_empty() {
+                settings.docker_network.as_str()
+            } else {
+                docker_config.network.as_str()
             };
-            record.image = image;
-            if record.capabilities().is_unconfigured()
-                && engine == "subconverter"
+            let resolved_network = resolve_network(&docker, configured_network).await;
+            let details = docker.list_network_details().await.unwrap_or_default();
+            if let Err(err) =
+                validate_static_ip(&details, &resolved_network, &docker_config.ip_address)
             {
-                let defaults = crate::routing::default_capabilities_for_engine("subconverter")
-                    .unwrap_or_default();
-                record.set_capabilities(defaults);
+                return api_error(StatusCode::BAD_REQUEST, &err);
             }
         }
-        _ => {
-            if engine == "adapter" {
-                // Process-based adapters are allowed: binary is exposed on the configured port.
-            }
-            let command = body.command.unwrap_or_default().trim().to_string();
-            let binary_url = match body.binary_url.unwrap_or_default().trim().to_string() {
-                value if value.is_empty() => String::new(),
-                value => match validate_http_url(&value, "二进制下载地址") {
-                    Ok(value) => value,
-                    Err(err) => return api_error(StatusCode::BAD_REQUEST, &err),
-                },
-            };
-            let binary_sha256 = body
-                .binary_sha256
-                .unwrap_or_default()
-                .trim()
-                .to_ascii_lowercase();
-            if !binary_sha256.is_empty()
-                && (binary_sha256.len() != 64
-                    || !binary_sha256.chars().all(|ch| ch.is_ascii_hexdigit()))
-            {
-                return api_error(StatusCode::BAD_REQUEST, "SHA256 需为 64 位十六进制字符串");
-            }
-            if command.is_empty() && binary_url.is_empty() {
-                return api_error(
-                    StatusCode::BAD_REQUEST,
-                    "进程模式需要填写启动命令或二进制下载地址",
-                );
-            }
-            if !binary_sha256.is_empty() && binary_url.is_empty() {
-                return api_error(
-                    StatusCode::BAD_REQUEST,
-                    "仅在配置二进制下载地址时可提供 SHA256",
-                );
-            }
-            let args: Vec<String> = body
-                .args
-                .unwrap_or_default()
-                .into_iter()
-                .map(|arg| arg.chars().take(512).collect::<String>())
-                .take(32)
-                .collect();
-            let env_map = body.env.unwrap_or_default();
-            if env_map.len() > 32 {
-                return api_error(StatusCode::BAD_REQUEST, "环境变量数量不能超过 32 个");
-            }
-            for (key, value) in &env_map {
-                let mut chars = key.chars();
-                let valid_key = chars
-                    .next()
-                    .is_some_and(|ch| ch.is_ascii_alphabetic() || ch == '_')
-                    && chars.all(|ch| ch.is_ascii_alphanumeric() || ch == '_');
-                if !valid_key || key.len() > 64 || value.len() > 1024 {
-                    return api_error(StatusCode::BAD_REQUEST, "环境变量名称或值无效");
-                }
-            }
-            record.command = command;
-            record.args_json = serde_json::to_string(&args).unwrap_or_else(|_| "[]".into());
-            record.env_json = serde_json::to_string(&env_map).unwrap_or_else(|_| "{}".into());
-            record.binary_url = binary_url;
-            record.health_url = match validate_http_url(
-                &body.health_url.unwrap_or_default(),
-                "健康检查地址",
-            ) {
-                Ok(value) => value,
-                Err(err) => return api_error(StatusCode::BAD_REQUEST, &err),
-            };
-            if !record.binary_url.is_empty() {
-                let bytes = match download_binary(&state, &record.binary_url).await {
-                    Ok(bytes) => bytes,
-                    Err(err) => return api_error(StatusCode::BAD_REQUEST, &err),
-                };
-                let digest = sha256_hex_bytes(&bytes);
-                if !binary_sha256.is_empty() && binary_sha256 != digest {
-                    return api_error(
-                        StatusCode::BAD_REQUEST,
-                        &format!("二进制 SHA256 校验失败：期望 {binary_sha256}，实际 {digest}"),
-                    );
-                }
-                match write_release_file(&state, &record, &bytes, &digest) {
-                    Ok(path) => {
-                        record.binary_path = path;
-                        record.binary_sha256 = digest;
-                    }
-                    Err(err) => return api_error(StatusCode::INTERNAL_SERVER_ERROR, &err),
-                }
-            }
-            if engine == "subconverter" && record.capabilities().is_unconfigured() {
-                let defaults = crate::routing::default_capabilities_for_engine("subconverter")
-                    .unwrap_or_default();
-                record.set_capabilities(defaults);
-            }
-        }
+        record.set_docker_config(&docker_config);
     }
     let mut record = match state.db.insert_converter(&record) {
         Ok(record) => record,
@@ -2459,6 +2933,7 @@ pub async fn get_instance_handler(
 pub struct PatchConverterBody {
     pub auto_update: Option<bool>,
     pub update_interval_sec: Option<u64>,
+    pub docker_config: Option<DockerConfig>,
 }
 
 pub async fn patch_instance_handler(
@@ -2470,20 +2945,56 @@ pub async fn patch_instance_handler(
     if let Some(r) = crate::admin::require_auth(&headers, &state) {
         return r;
     }
+    let docker_config = match body.docker_config.clone() {
+        Some(raw) => match normalize_docker_config(raw) {
+            Ok(cfg) => Some(cfg),
+            Err(err) => return api_error(StatusCode::BAD_REQUEST, &err),
+        },
+        None => None,
+    };
     let _guard = state.converters.ops.lock().await;
     let mut inst = match load_instance(&state, id).await {
         Ok(inst) => inst,
         Err(err) => return api_error(StatusCode::NOT_FOUND, &err),
     };
+    if let Err(err) = ensure_docker_instance(&inst) {
+        return api_error(StatusCode::BAD_REQUEST, &err);
+    }
     if let Some(auto_update) = body.auto_update {
         inst.auto_update = auto_update;
     }
     if let Some(interval) = body.update_interval_sec {
         inst.update_interval_sec = interval.clamp(60, 86_400);
     }
-    match save_instance(&state, &mut inst).await {
-        Ok(()) => Json(json!({ "ok": true, "instance": build_view(&state, &inst) })).into_response(),
-        Err(err) => api_error(StatusCode::INTERNAL_SERVER_ERROR, &err),
+    if let Some(cfg) = docker_config {
+        let message = match reconfigure_docker_instance_locked(&state, inst, cfg).await {
+            Ok(message) => message,
+            Err(err) => {
+                let fresh = state.db.get_converter(id).ok().flatten();
+                return (
+                    StatusCode::BAD_GATEWAY,
+                    Json(json!({
+                        "error": err,
+                        "instance": fresh.as_ref().map(|inst| build_view(&state, inst)),
+                    })),
+                )
+                    .into_response();
+            }
+        };
+        match load_instance(&state, id).await {
+            Ok(fresh) => Json(json!({
+                "ok": true,
+                "message": message,
+                "instance": build_view(&state, &fresh),
+            }))
+            .into_response(),
+            Err(err) => api_error(StatusCode::INTERNAL_SERVER_ERROR, &err),
+        }
+    } else {
+        match save_instance(&state, &mut inst).await {
+            Ok(()) => Json(json!({ "ok": true, "instance": build_view(&state, &inst) })).into_response(),
+            Err(err) => api_error(StatusCode::INTERNAL_SERVER_ERROR, &err),
+        }
     }
 }
 
@@ -2536,6 +3047,9 @@ pub async fn start_instance_handler(
 
 fn instance_action_error(state: &AppState, id: i64, err: String) -> Response {
     let inst = state.db.get_converter(id).ok().flatten();
+    if inst.as_ref().is_some_and(|item| item.driver != "docker") {
+        return api_error(StatusCode::BAD_REQUEST, &err);
+    }
     (
         StatusCode::BAD_GATEWAY,
         Json(json!({
@@ -2596,23 +3110,15 @@ pub async fn check_update_handler(
     }
 }
 
-#[derive(Deserialize, Default)]
-#[serde(rename_all = "camelCase")]
-pub struct UpdateInstanceBody {
-    pub sha256: Option<String>,
-}
-
 pub async fn update_instance_handler(
     State(state): State<AppState>,
     headers: HeaderMap,
     Path(id): Path<i64>,
-    body: Option<Json<UpdateInstanceBody>>,
 ) -> Response {
     if let Some(r) = crate::admin::require_auth(&headers, &state) {
         return r;
     }
-    let body = body.map(|Json(body)| body).unwrap_or_default();
-    match update_instance(&state, id, body.sha256).await {
+    match update_instance(&state, id).await {
         Ok(value) => {
             crate::admin::audit(
                 &state,
@@ -2787,9 +3293,8 @@ pub fn weight_suggestions(state: &AppState) -> Value {
         "generatedAt": now_ms(),
         "items": suggestions,
         "notes": [
-            "建议基于现有运行指标（请求数、成功率、EWMA 延迟、熔断状态）计算，仅供参考，不会自动修改后端权重。",
-            "请求数少于 5 的后端保持当前权重，避免冷启动样本造成误判。",
-            "应用建议后可在后端池页面手动微调；权重仅影响 weighted_rr / least_latency 等加权策略。"
+            "基于成功率、EWMA 延迟与熔断状态计算，仅供参考，不会自动修改后端权重。",
+            "请求少于 5 次的后端保持当前权重；应用后可在后端页继续微调。"
         ],
     })
 }
@@ -2802,4 +3307,327 @@ pub async fn weight_suggestions_handler(
         return r;
     }
     Json(weight_suggestions(&state)).into_response()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sample_config() -> DockerConfig {
+        DockerConfig {
+            network: " app-net ".into(),
+            ip_address: " 172.20.0.8 ".into(),
+            mounts: vec![
+                DockerMount {
+                    source: " /srv/conf ".into(),
+                    target: " /etc/subconverter ".into(),
+                    read_only: true,
+                },
+                DockerMount {
+                    source: "cache-volume".into(),
+                    target: "/var/cache".into(),
+                    read_only: false,
+                },
+            ],
+            ports: vec![DockerPortMapping {
+                host_ip: "127.0.0.1".into(),
+                host_port: Some(18080),
+                container_port: 8080,
+                protocol: "TCP".into(),
+            }],
+            dns: vec!["1.1.1.1".into(), "2606:4700:4700::1111".into()],
+            extra_hosts: vec![DockerExtraHost {
+                host: "host.docker.internal".into(),
+                ip: "host-gateway".into(),
+            }],
+            restart_policy: "ON-FAILURE".into(),
+        }
+    }
+
+    #[test]
+    fn docker_config_deserializes_defaults_and_normalizes() {
+        let empty: DockerConfig = serde_json::from_str("{}").unwrap();
+        assert_eq!(empty.restart_policy, DEFAULT_RESTART_POLICY);
+        assert!(empty.network.is_empty());
+        let cfg = normalize_docker_config(sample_config()).unwrap();
+        assert_eq!(cfg.network, "app-net");
+        assert_eq!(cfg.ip_address, "172.20.0.8");
+        assert_eq!(cfg.restart_policy, "on-failure");
+        assert_eq!(cfg.ports[0].protocol, "tcp");
+        assert_eq!(cfg.mounts[0].source, "/srv/conf");
+        assert_eq!(cfg.mounts[0].target, "/etc/subconverter");
+    }
+
+    #[test]
+    fn docker_config_rejects_invalid_values() {
+        let mut cfg = sample_config();
+        cfg.network = "host".into();
+        assert!(normalize_docker_config(cfg).unwrap_err().contains("host"));
+
+        let mut cfg = sample_config();
+        cfg.mounts[0].target = "relative".into();
+        assert!(normalize_docker_config(cfg).unwrap_err().contains("绝对路径"));
+
+        let mut cfg = sample_config();
+        cfg.mounts[1].target = "/etc/subconverter".into();
+        assert!(normalize_docker_config(cfg).unwrap_err().contains("重复"));
+
+        let mut cfg = sample_config();
+        cfg.dns = vec!["not-an-ip".into()];
+        assert!(normalize_docker_config(cfg).unwrap_err().contains("DNS"));
+
+        let mut cfg = sample_config();
+        cfg.ports[0].protocol = "icmp".into();
+        assert!(normalize_docker_config(cfg).unwrap_err().contains("协议"));
+
+        let mut cfg = sample_config();
+        cfg.ports[0].host_ip = "999.1.1.1".into();
+        assert!(normalize_docker_config(cfg).unwrap_err().contains("宿主机 IP"));
+
+        let mut cfg = sample_config();
+        cfg.extra_hosts[0].ip = "invalid-ip".into();
+        assert!(normalize_docker_config(cfg).unwrap_err().contains("IP"));
+
+        let mut cfg = sample_config();
+        cfg.restart_policy = "sometimes".into();
+        assert!(normalize_docker_config(cfg).unwrap_err().contains("重启策略"));
+
+        let mut cfg = sample_config();
+        cfg.ip_address = "not-an-ip".into();
+        assert!(normalize_docker_config(cfg).unwrap_err().contains("容器 IP"));
+    }
+
+    #[test]
+    fn converter_image_must_belong_to_selected_engine_repository() {
+        assert_eq!(
+            normalize_converter_image("subconverter", "0.9.0").unwrap(),
+            "tindy2013/subconverter:0.9.0"
+        );
+        assert_eq!(
+            normalize_converter_image("subconverter", "tindy2013/subconverter:latest").unwrap(),
+            "tindy2013/subconverter:latest"
+        );
+        assert_eq!(
+            normalize_converter_image("subconverter", "mirror.example.com/tindy2013/subconverter:0.8.1")
+                .unwrap(),
+            "mirror.example.com/tindy2013/subconverter:0.8.1"
+        );
+        assert!(normalize_converter_image("subconverter", "evil/subconverter:latest")
+            .unwrap_err()
+            .contains("官方镜像仓库"));
+        assert!(normalize_converter_image("subconverter", "tindy2013/subconverter2:latest")
+            .unwrap_err()
+            .contains("官方镜像仓库"));
+    }
+
+    #[test]
+    fn static_ip_validation_checks_subnet_gateway_and_bridge() {
+        let details = vec![DockerNetworkDetail {
+            name: "subgate-net".into(),
+            driver: "bridge".into(),
+            subnet: "172.20.0.0/24".into(),
+            gateway: "172.20.0.1".into(),
+            used_ips: vec!["172.20.0.5".into()],
+            supports_static_ip: true,
+        }];
+        assert!(validate_static_ip(&details, "subgate-net", "").is_ok());
+        assert!(validate_static_ip(&details, "subgate-net", "172.20.0.23").is_ok());
+        assert!(validate_static_ip(&details, "subgate-net", "172.20.0.1").unwrap_err().contains("网关"));
+        assert!(validate_static_ip(&details, "subgate-net", "172.20.1.23").unwrap_err().contains("可用主机范围"));
+        assert!(validate_static_ip(&details, "bridge", "172.17.0.23").unwrap_err().contains("bridge"));
+        assert!(validate_static_ip(&details, "missing", "172.20.0.23").unwrap_err().contains("未找到"));
+    }
+
+    #[test]
+    fn container_body_maps_advanced_docker_options() {
+        let mut inst = ConverterRecord::new("conv1", "subconverter", "docker");
+        inst.id = 7;
+        inst.port = 8080;
+        inst.env_json = r#"{"B":"2","A":"1"}"#.into();
+        let mut cfg = sample_config();
+        cfg.ports.push(DockerPortMapping {
+            host_ip: String::new(),
+            host_port: Some(0),
+            container_port: 5353,
+            protocol: "".into(),
+        });
+        cfg.ports.push(DockerPortMapping {
+            host_ip: "::1".into(),
+            host_port: None,
+            container_port: 5353,
+            protocol: "udp".into(),
+        });
+        let cfg = normalize_docker_config(cfg).unwrap();
+        inst.set_docker_config(&cfg);
+        let body = build_container_create_body(
+            &inst,
+            "sha256:image",
+            "subgate-conv1-7-1",
+            "app-net",
+        );
+        assert_eq!(body["HostConfig"]["NetworkMode"], "app-net");
+        assert_eq!(body["HostConfig"]["RestartPolicy"]["Name"], "on-failure");
+        assert_eq!(
+            body["HostConfig"]["Binds"],
+            json!(["/srv/conf:/etc/subconverter:ro", "cache-volume:/var/cache:rw"])
+        );
+        assert_eq!(
+            body["HostConfig"]["PortBindings"]["8080/tcp"][0],
+            json!({ "HostIp": "127.0.0.1", "HostPort": "18080" })
+        );
+        assert_eq!(
+            body["HostConfig"]["PortBindings"]["5353/tcp"][0],
+            json!({ "HostIp": "", "HostPort": "" })
+        );
+        assert_eq!(
+            body["HostConfig"]["PortBindings"]["5353/udp"][0],
+            json!({ "HostIp": "::1", "HostPort": "" })
+        );
+        assert!(body["ExposedPorts"].get("8080/tcp").is_some());
+        assert!(body["ExposedPorts"].get("5353/tcp").is_some());
+        assert!(body["ExposedPorts"].get("5353/udp").is_some());
+        assert_eq!(body["HostConfig"]["DNS"], json!(["1.1.1.1", "2606:4700:4700::1111"]));
+        assert_eq!(
+            body["HostConfig"]["ExtraHosts"],
+            json!(["host.docker.internal:host-gateway"])
+        );
+        assert_eq!(
+            body["Env"],
+            json!(["A=1", "B=2", "SUBGATE_MANAGED_INSTANCE=conv1"])
+        );
+        assert_eq!(
+            body["NetworkingConfig"]["EndpointsConfig"]["app-net"]["Aliases"],
+            json!(["subgate-conv1-7-1"])
+        );
+        assert_eq!(
+            body["NetworkingConfig"]["EndpointsConfig"]["app-net"]["IPAMConfig"]["IPv4Address"],
+            "172.20.0.8"
+        );
+    }
+
+    #[test]
+    fn managed_backend_tags_preserve_custom_labels() {
+        assert_eq!(
+            managed_backend_tags("managed,subconverter,东京"),
+            "managed,subconverter,东京"
+        );
+        assert_eq!(
+            managed_backend_tags("东京，主力"),
+            "managed,subconverter,东京,主力"
+        );
+        assert_eq!(
+            managed_backend_tags("managed,adapter"),
+            "managed,subconverter"
+        );
+    }
+
+    #[test]
+    fn docker_endpoint_accepts_socket_proxy_and_tcp() {
+        assert_eq!(
+            normalize_docker_endpoint(" unix:///var/run/docker.sock ").unwrap(),
+            "unix:///var/run/docker.sock"
+        );
+        assert_eq!(
+            normalize_docker_endpoint("unix:///var/run/docker.sock/").unwrap(),
+            "unix:///var/run/docker.sock"
+        );
+        assert_eq!(
+            normalize_docker_endpoint("tcp://127.0.0.1:2375").unwrap(),
+            "http://127.0.0.1:2375"
+        );
+        assert_eq!(
+            normalize_docker_endpoint("docker-socket-proxy:2375").unwrap(),
+            "http://docker-socket-proxy:2375"
+        );
+        assert_eq!(
+            normalize_docker_endpoint("http://docker-socket-proxy:2375/").unwrap(),
+            "http://docker-socket-proxy:2375"
+        );
+        assert_eq!(
+            normalize_docker_endpoint("npipe:////./pipe/docker_engine").unwrap(),
+            "npipe:////./pipe/docker_engine"
+        );
+        assert_eq!(
+            parse_npipe_path("npipe:////./pipe/docker_engine")
+                .unwrap()
+                .as_deref(),
+            Some(r"\\.\pipe\docker_engine")
+        );
+        assert!(normalize_docker_endpoint("unix://var/run/docker.sock")
+            .unwrap_err()
+            .contains("绝对路径"));
+        assert!(normalize_docker_endpoint("unix:/var/run/docker.sock")
+            .unwrap_err()
+            .contains("unix://"));
+        assert!(normalize_docker_endpoint("fd://3")
+            .unwrap_err()
+            .contains("仅支持"));
+        assert!(normalize_docker_endpoint("bad endpoint")
+            .unwrap_err()
+            .contains("格式无效"));
+        assert!(normalize_docker_endpoint("npipe:")
+            .unwrap_err()
+            .contains("npipe"));
+        assert_eq!(normalize_docker_endpoint("").unwrap(), "");
+    }
+
+    use crate::config::ServerConfig;
+    use crate::db::GuardDatabase;
+
+    #[test]
+    fn retire_legacy_process_instances_marks_process_unsupported_and_keeps_docker() {
+        let db = GuardDatabase::open(":memory:").unwrap();
+        let mut cfg = ServerConfig::from_env();
+        cfg.converters_dir = std::env::temp_dir()
+            .join(format!("subgate-retire-{}", now_ms()))
+            .to_string_lossy()
+            .to_string();
+        let p_backend = db
+            .insert_backend(
+                "转换器:p1",
+                "http://127.0.0.1:9",
+                "",
+                1,
+                true,
+                false,
+                None,
+                "managed",
+                "managed",
+            )
+            .unwrap();
+        let mut proc_rec = ConverterRecord::new("p1", "subconverter", "process");
+        proc_rec.status = "running".into();
+        proc_rec.backend_id = Some(p_backend.id);
+        proc_rec.port = 9;
+        let proc_rec = db.insert_converter(&proc_rec).unwrap();
+
+        let d_backend = db
+            .insert_backend(
+                "转换器:d1",
+                "http://127.0.0.1:8",
+                "",
+                1,
+                true,
+                false,
+                None,
+                "managed",
+                "managed",
+            )
+            .unwrap();
+        let mut docker_rec = ConverterRecord::new("d1", "subconverter", "docker");
+        docker_rec.status = "running".into();
+        docker_rec.backend_id = Some(d_backend.id);
+        docker_rec.port = 8;
+        let docker_rec = db.insert_converter(&docker_rec).unwrap();
+
+        retire_legacy_process_instances(&cfg, &db);
+
+        let after_proc = db.get_converter(proc_rec.id).unwrap().unwrap();
+        assert_eq!(after_proc.status, "error");
+        assert!(after_proc.last_error.contains("受管进程模式已移除"));
+        assert!(!db.get_backend(p_backend.id).unwrap().unwrap().enabled);
+        let after_docker = db.get_converter(docker_rec.id).unwrap().unwrap();
+        assert_eq!(after_docker.status, "running");
+        assert!(db.get_backend(d_backend.id).unwrap().unwrap().enabled);
+    }
 }
