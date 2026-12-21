@@ -507,7 +507,7 @@ function selectConverter(value: string) {
   modal.error = "";
 }
 
-function goInstallConverters() {
+function goManageConverters() {
   modal.open = false;
   emit("manageConverters");
 }
@@ -1177,7 +1177,7 @@ onMounted(() => {
               <p class="st-hint !mt-1">
                 在「转换器」页部署 subconverter 或 Adapter 后会自动登记为托管后端，也可直接回到这里关联。
               </p>
-              <UiButton class="mt-3" variant="quiet" size="sm" @click="goInstallConverters">
+              <UiButton class="mt-3" variant="quiet" size="sm" @click="goManageConverters">
                 <Server class="h-3.5 w-3.5" />
                 前往转换器页安装
               </UiButton>
@@ -1237,7 +1237,7 @@ onMounted(() => {
                     该转换器的地址、Token、引擎与能力画像已由实例自动同步到托管后端，无需重复添加。点击下方“编辑该托管后端”可调整权重、启停、超时与标签；实例更新或重建后能力会自动保持同步。
                   </div>
                   <div class="flex flex-wrap items-center gap-2">
-                    <UiButton variant="quiet" size="sm" @click="goInstallConverters">管理转换器实例</UiButton>
+                    <UiButton variant="quiet" size="sm" @click="goManageConverters">管理转换器实例</UiButton>
                     <span class="st-hint !mt-0">切换手动模式可添加其他外部后端。</span>
                   </div>
                 </template>
@@ -1304,6 +1304,16 @@ onMounted(() => {
             <p v-if="modal.isManaged" class="st-hint">
               托管后端的地址、Token、引擎与能力画像由转换器实例自动维护，这里只需调整权重、启停、超时与标签。
             </p>
+            <UiButton
+              v-if="modal.isManaged"
+              type="button"
+              variant="quiet"
+              size="sm"
+              class="mt-2 h-7 px-2.5"
+              @click="goManageConverters"
+            >
+              前往转换器页管理实例
+            </UiButton>
           </div>
           <div class="sm:col-span-2">
             <label class="st-label">
