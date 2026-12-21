@@ -6,15 +6,18 @@ import { formatLatencyMs } from "../format";
 import { ensureIpGeo, ipGeoText } from "../ipGeo";
 import TimelineChart from "./TimelineChart.vue";
 import UiButton from "./ui/UiButton.vue";
+import UiSelect from "./ui/UiSelect.vue";
 
 const props = defineProps<{
   stats: DashboardStats | null;
   pool: BackendListResponse | null;
   loading: boolean;
+  hours?: number;
 }>();
 
 const emit = defineEmits<{
   refresh: [];
+  changeHours: [hours: number];
   jumpToLogs: [filter: { ip?: string; domain?: string; subId?: string; target?: string }];
   quickBan: [payload: { type: "ip" | "domain" | "sub_id"; pattern: string; reason: string }];
   notify: [msg: string, tone?: "ok" | "err"];
@@ -30,6 +33,15 @@ watch(
   },
   { immediate: true },
 );
+
+const OVERVIEW_RANGE_OPTIONS = [
+  { value: "24", label: "近 24 小时" },
+  { value: "168", label: "近 7 天" },
+];
+const hoursValue = computed({
+  get: () => String(props.hours ?? 24),
+  set: (value: string) => emit("changeHours", Number(value)),
+});
 
 const poolBackends = computed(() => props.pool?.items ?? []);
 const poolStrategy = computed(() => {
@@ -155,6 +167,9 @@ const rankingGroups = computed(() => {
             <h2 class="st-card-title">请求与拦截趋势</h2>
           </div>
           <div class="st-card-head-actions">
+            <div class="w-[112px] shrink-0">
+              <UiSelect v-model="hoursValue" :options="OVERVIEW_RANGE_OPTIONS" aria-label="概览统计时间范围" />
+            </div>
             <div class="st-chart-legend">
               <span><i style="background: var(--st-chart-1)" />放行</span>
               <span><i style="background: var(--st-danger)" />拦截</span>

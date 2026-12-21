@@ -119,6 +119,7 @@ const authRequired = ref(false);
 const appVersion = ref("");
 
 const stats = ref<DashboardStats | null>(null);
+const overviewHours = ref(24);
 const pool = ref<BackendListResponse | null>(null);
 const loadingOverview = ref(false);
 let overviewRefreshing = false;
@@ -295,7 +296,7 @@ async function refreshOverview(silent = false) {
   overviewRefreshing = true;
   if (!silent) loadingOverview.value = true;
   try {
-    const [s, b] = await Promise.all([api.stats(24), api.backends()]);
+    const [s, b] = await Promise.all([api.stats(overviewHours.value), api.backends()]);
     stats.value = s;
     pool.value = b;
   } catch (err) {
@@ -306,6 +307,12 @@ async function refreshOverview(silent = false) {
     overviewRefreshing = false;
     if (!silent) loadingOverview.value = false;
   }
+}
+
+function changeOverviewHours(hours: number) {
+  if (overviewHours.value === hours) return;
+  overviewHours.value = hours;
+  void refreshOverview();
 }
 
 async function checkAuth() {
@@ -518,6 +525,8 @@ onBeforeUnmount(() => {
             @jump-to-logs="jumpToLogs"
             @quick-ban="openQuickBan"
             @notify="notify"
+            :hours="overviewHours"
+            @change-hours="changeOverviewHours"
             @manage-backends="selectTab('backends')"
             @manage-converters="selectTab('converters')"
           />

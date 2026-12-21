@@ -408,11 +408,17 @@ fn map_blacklist_row(row: &Row<'_>) -> rusqlite::Result<BlacklistEntry> {
     })
 }
 
-fn format_hour_label(ts_ms: i64) -> String {
+fn format_hour_label(ts_ms: i64, window_hours: i64) -> String {
     Local
         .timestamp_millis_opt(ts_ms)
         .single()
-        .map(|dt| dt.format("%H:00").to_string())
+        .map(|dt| {
+            if window_hours > 24 {
+                dt.format("%m-%d %H:00").to_string()
+            } else {
+                dt.format("%H:00").to_string()
+            }
+        })
         .unwrap_or_else(|| "--:00".to_string())
 }
 
@@ -1146,7 +1152,7 @@ impl GuardDatabase {
             idx_map.insert(bucket_ts, i as usize);
             timeline.push(TimeBucket {
                 bucket_ts,
-                label: format_hour_label(bucket_ts),
+                label: format_hour_label(bucket_ts, safe_hours),
                 total: 0,
                 blocked: 0,
                 errors: 0,
