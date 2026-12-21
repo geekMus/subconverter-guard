@@ -36,7 +36,7 @@ docker compose logs subgate 2>&1 | grep "generated random admin password"
 
 `docker-compose.yml` 默认已发布转换入口（`${PUBLIC_BIND:-0.0.0.0}:${PORT:-27100}`）与管理后台回环端口（`127.0.0.1:${ADMIN_PORT:-27101}`），并默认挂载 `/var/run/docker.sock` 使转换器托管开箱即用（自动识别为 `unix:///var/run/docker.sock`）。
 
-直接使用 `docker run`（注意保留原有数据目录、端口和额外环境变量；**必须使用宿主机路径映射到 `/data`，不要使用命名卷**）：
+直接使用 `docker run`（镜像默认声明 `VOLUME /data /var/run/docker.sock` 与 `ENV TZ=Asia/Shanghai`、`DOCKER_HOST=unix:///var/run/docker.sock`；注意保留原有数据目录、端口和额外环境变量，**推荐使用宿主机路径映射到 `/data`**）：
 
 ```bash
 docker pull ghcr.io/geekmus/subgate:latest

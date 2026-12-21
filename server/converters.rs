@@ -1005,11 +1005,13 @@ fn docker_socket_transport(endpoint: &str) -> Result<(String, reqwest::Client), 
     let path = endpoint.strip_prefix("unix://").unwrap_or(endpoint);
     let meta = std::fs::metadata(path).map_err(|err| {
         format!(
-            "无法访问 Docker socket（{path}）：{err}；请确认容器已挂载 {DEFAULT_DOCKER_SOCKET}（-v /var/run/docker.sock:/var/run/docker.sock）"
+            "无法访问 Docker socket（{path}）：{err}。请在创建容器时绑定宿主机 {DEFAULT_DOCKER_SOCKET}:{DEFAULT_DOCKER_SOCKET}（例如 docker run -v /var/run/docker.sock:/var/run/docker.sock；DPanel 请在“挂载目录”填写该映射，不要留空或使用匿名卷）"
         )
     })?;
     if !meta.file_type().is_socket() {
-        return Err(format!("Docker socket 路径不是 socket 文件：{path}"));
+        return Err(format!(
+            "Docker socket 路径不是宿主机的 Unix socket 文件：{path}。请删除该路径上的匿名卷或目录，并在创建容器时绑定 {DEFAULT_DOCKER_SOCKET}:{DEFAULT_DOCKER_SOCKET}"
+        ));
     }
     let client = reqwest::Client::builder()
         .no_proxy()
@@ -1073,7 +1075,7 @@ impl DockerClient {
             .map_err(|err| {
                 if endpoint.starts_with("unix://") {
                     format!(
-                        "无法连接 Docker socket（{endpoint}）：{}；请确认容器已挂载 {DEFAULT_DOCKER_SOCKET} 且当前进程有访问权限",
+                        "无法连接 Docker socket（{endpoint}）：{}。请确认创建容器时已挂载 {DEFAULT_DOCKER_SOCKET}:{DEFAULT_DOCKER_SOCKET} 且当前进程有访问权限",
                         err.without_url()
                     )
                 } else if endpoint.starts_with("npipe:") {

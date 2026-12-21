@@ -935,7 +935,7 @@ onMounted(() => {
               class="mono"
             />
             <p class="st-hint">
-              留空自动检测已挂载的本机 Docker socket；也支持 tcp://、http(s):// 或受限 docker-socket-proxy。
+              镜像默认连接 unix:///var/run/docker.sock；创建容器时请挂载 /var/run/docker.sock:/var/run/docker.sock（DPanel 在「挂载目录」添加）。也支持 tcp://、http(s):// 或受限 docker-socket-proxy。
             </p>
           </div>
           <div>
