@@ -46,6 +46,7 @@ const emit = defineEmits<{
   notify: [msg: string, tone?: "ok" | "err"];
   dirtyChange: [dirty: boolean, count: number];
   manageConverters: [];
+  openRouting: [];
 }>();
 
 const STRATEGY_OPTIONS = [
@@ -839,12 +840,12 @@ onMounted(() => {
             <div>
               <div class="text-[0.82rem] font-medium text-ink">启用能力过滤与自定义路由规则</div>
               <p class="st-hint !mt-0">
-                {{ (routingForm.rules ?? []).length }} 条规则 · 编辑与模拟在「转换器」页
+                {{ (routingForm.rules ?? []).length }} 条规则 · 在左侧「路由规则」菜单编辑
               </p>
             </div>
           </div>
-          <UiButton variant="quiet" size="sm" @click="emit('manageConverters')">
-            编辑规则与模拟
+          <UiButton variant="quiet" size="sm" @click="emit('openRouting')">
+            编辑路由规则
           </UiButton>
         </div>
         <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">

@@ -45,9 +45,15 @@ import DraftSaveBar from "./ui/DraftSaveBar.vue";
 import EmptyState from "./ui/EmptyState.vue";
 import UiButton from "./ui/UiButton.vue";
 import UiDialog from "./ui/UiDialog.vue";
-import UiSegmented from "./ui/UiSegmented.vue";
 import UiSelect from "./ui/UiSelect.vue";
 import UiSwitch from "./ui/UiSwitch.vue";
+
+const props = withDefaults(
+  defineProps<{
+    mode?: "all" | "rules" | "simulate";
+  }>(),
+  { mode: "all" },
+);
 
 const emit = defineEmits<{
   notify: [msg: string, tone?: "ok" | "err"];
@@ -643,11 +649,6 @@ interface RuleForm {
 const filterDraft = ref(true);
 const ruleForms = ref<RuleForm[]>([]);
 const savingRules = ref(false);
-const routingView = ref<"rules" | "simulate">("rules");
-const routingViewOptions = [
-  { value: "rules", label: "路由规则" },
-  { value: "simulate", label: "路由模拟" },
-];
 
 function ruleToForm(rule: RoutingRule): RuleForm {
   return {
@@ -880,14 +881,14 @@ onMounted(() => {
       class="st-card flex items-center justify-center gap-2.5 px-5 py-16 text-xs text-ink-3"
     >
       <span class="st-spinner" />
-      正在加载转换器数据...
+      {{ mode === "all" ? "正在加载转换器数据..." : "正在加载路由数据..." }}
     </div>
 
     <div
       v-else-if="loadError && instances.length === 0 && catalogEngines.length === 0"
       class="st-card flex flex-col items-center gap-3 px-5 py-14 text-center"
     >
-      <p class="text-sm font-medium text-danger">加载转换器数据失败：{{ loadError }}</p>
+      <p class="text-sm font-medium text-danger">{{ mode === "all" ? "加载转换器数据失败" : "加载路由数据失败" }}：{{ loadError }}</p>
       <UiButton @click="loadAll" variant="quiet" size="sm">
         <RefreshCw class="h-3.5 w-3.5" />
         重新加载
@@ -895,6 +896,7 @@ onMounted(() => {
     </div>
 
     <template v-else>
+      <template v-if="mode === 'all'">
       <!-- Instances -->
       <section id="converters-instances" class="st-card p-4">
         <div class="flex flex-wrap items-center justify-between gap-3">
@@ -1136,26 +1138,20 @@ onMounted(() => {
           </div>
         </div>
       </section>
-
-      <section class="st-card flex flex-wrap items-center justify-between gap-3 px-4 py-2.5">
-        <div class="st-card-head-main">
-          <span class="st-head-icon st-head-icon--blue"><Settings2 class="h-3.5 w-3.5" /></span>
-          <h3 class="st-section-title">能力路由</h3>
-          <span class="st-pill">{{ ruleForms.length }} 条规则</span>
-          <span class="st-pill" :class="filterDraft ? 'st-pill--ok' : 'st-pill--warn'">
-            {{ filterDraft ? "过滤已启用" : "过滤已关闭" }}
-          </span>
-          <span v-if="rulesDirty" class="st-pill st-pill--warn">未保存</span>
-        </div>
-        <UiSegmented v-model="routingView" :options="routingViewOptions" aria-label="能力路由视图" />
-      </section>
+      </template>
 
       <!-- Routing rules -->
-      <section v-if="routingView === 'rules'" id="converters-rules" class="st-card p-4">
+      <section v-if="mode === 'rules'" id="converters-rules" class="st-card p-4">
         <div class="flex flex-wrap items-center justify-between gap-3">
-          <p class="st-hint !mt-0 max-w-[560px]">
-            按顺序匹配规则并筛选后端；严格规则默认排除未配置能力的后端，关闭过滤后仅按 target 筛选。
-          </p>
+          <div class="st-card-head-main">
+            <span class="st-head-icon st-head-icon--blue"><Settings2 class="h-3.5 w-3.5" /></span>
+            <h3 class="st-section-title">路由规则</h3>
+            <span class="st-pill">{{ ruleForms.length }} 条规则</span>
+            <span class="st-pill" :class="filterDraft ? 'st-pill--ok' : 'st-pill--warn'">
+              {{ filterDraft ? "过滤已启用" : "过滤已关闭" }}
+            </span>
+            <span v-if="rulesDirty" class="st-pill st-pill--warn">未保存</span>
+          </div>
           <div class="flex flex-wrap items-center gap-2">
             <span class="flex items-center gap-2 text-xs text-ink-2">
               <UiSwitch v-model="filterDraft" label="启用能力过滤" />
@@ -1171,6 +1167,9 @@ onMounted(() => {
             </UiButton>
           </div>
         </div>
+        <p class="st-hint mt-2">
+          按顺序匹配规则并筛选后端；严格规则默认排除未配置能力的后端，关闭过滤后仅按 target 筛选。
+        </p>
 
         <div
           v-if="ruleForms.length === 0"
@@ -1288,7 +1287,7 @@ onMounted(() => {
       </section>
 
       <!-- Simulator -->
-      <section v-else id="converters-simulate" class="st-card p-4">
+      <section v-if="mode === 'simulate'" id="converters-simulate" class="st-card p-4">
         <div class="st-card-head-main">
           <span class="st-head-icon st-head-icon--blue"><Activity class="h-3.5 w-3.5" /></span>
           <h3 class="st-section-title">路由模拟</h3>
@@ -1414,7 +1413,7 @@ onMounted(() => {
         </div>
       </section>
 
-      <div class="grid grid-cols-1 gap-3 xl:grid-cols-2">
+      <div v-if="mode === 'all'" class="grid grid-cols-1 gap-3 xl:grid-cols-2">
       <!-- Docker settings -->
       <section id="converters-docker" class="st-card p-4">
         <div class="st-card-head-main">

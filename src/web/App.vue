@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { AuthState, BackendListResponse, BlacklistInput, BlacklistType, DashboardStats } from "@shared/types";
 import {
+  Activity,
   AlertCircle,
   Boxes,
   CheckCircle2,
@@ -10,6 +11,7 @@ import {
   LayoutDashboard,
   LogOut,
   Menu,
+  Route,
   ScrollText,
   Server,
   Settings,
@@ -36,7 +38,18 @@ import BrandMark from "./components/ui/BrandMark.vue";
 import ConfirmDialog from "./components/ui/ConfirmDialog.vue";
 import ThemeToggle from "./components/ui/ThemeToggle.vue";
 
-type TabKey = "overview" | "logs" | "blacklist" | "subscriptions" | "backends" | "converters" | "convert" | "settings" | "system";
+type TabKey =
+  | "overview"
+  | "logs"
+  | "blacklist"
+  | "subscriptions"
+  | "backends"
+  | "converters"
+  | "rules"
+  | "simulate"
+  | "convert"
+  | "settings"
+  | "system";
 
 interface NavItem {
   key: TabKey;
@@ -53,6 +66,8 @@ const NAV_ITEMS: NavItem[] = [
   { key: "subscriptions", label: "订阅", title: "订阅统计", group: "监控", icon: Gauge },
   { key: "backends", label: "后端", title: "后端", group: "节点", icon: Server },
   { key: "converters", label: "转换器", title: "转换器", group: "节点", icon: Boxes },
+  { key: "rules", label: "路由规则", title: "路由规则", group: "节点", icon: Route },
+  { key: "simulate", label: "路由模拟", title: "路由模拟", group: "节点", icon: Activity },
   { key: "convert", label: "转换测试", title: "转换测试", group: "节点", icon: FlaskConical },
   { key: "settings", label: "设置", title: "设置", group: "系统", icon: Settings },
   { key: "system", label: "系统", title: "系统", group: "系统", icon: Wrench },
@@ -75,6 +90,8 @@ const TAB_KEYS: TabKey[] = [
   "subscriptions",
   "backends",
   "converters",
+  "rules",
+  "simulate",
   "convert",
   "settings",
   "system",
@@ -538,15 +555,17 @@ onBeforeUnmount(() => {
             @refresh="refreshOverview"
             @notify="notify"
             @manage-converters="selectTab('converters')"
+            @open-routing="selectTab('rules')"
             @dirty-change="(dirty, count) => handleDirtyChange('backends', dirty, count)"
           />
 
           <ConvertersView
-            v-else-if="activeTab === 'converters'"
-            key="converters"
+            v-else-if="activeTab === 'converters' || activeTab === 'rules' || activeTab === 'simulate'"
+            :key="activeTab"
+            :mode="activeTab === 'rules' ? 'rules' : activeTab === 'simulate' ? 'simulate' : 'all'"
             @notify="notify"
             @refresh="refreshOverview"
-            @dirty-change="(dirty, count) => handleDirtyChange('converters', dirty, count)"
+            @dirty-change="(dirty, count) => handleDirtyChange(activeTab, dirty, count)"
           />
 
           <ConvertTestView
