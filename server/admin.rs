@@ -2068,6 +2068,84 @@ pub async fn list_audit_handler(
     }
 }
 
+pub async fn export_subscriptions_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(q): Query<HashMap<String, String>>,
+) -> Response {
+    if let Some(r) = require_auth(&headers, &state) {
+        return r;
+    }
+    let format = q
+        .get("format")
+        .map(|value| value.trim().to_lowercase())
+        .unwrap_or_else(|| "json".into());
+    let hours = q
+        .get("hours")
+        .and_then(|value| value.parse::<i64>().ok())
+        .unwrap_or(24 * 30)
+        .clamp(1, 24 * 365);
+    let limit = q
+        .get("limit")
+        .and_then(|value| value.parse::<i64>().ok())
+        .unwrap_or(500)
+        .clamp(1, 500);
+    let items = match state.db.list_subscriptions(hours, limit) {
+        Ok(items) => items,
+        Err(e) => return err_response(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
+    };
+    if format == "csv" {
+        let mut out = String::from(
+            "sub_id,sub_urls,domains,requests,node_count,upload,download,total,expire,first_seen,last_seen,latest_log_id\n",
+        );
+        let number = |value: Option<u64>| value.map(|v| v.to_string()).unwrap_or_default();
+        for item in &items {
+            let fields = [
+                item.sub_id.clone(),
+                item.sub_urls.join(" | "),
+                item.domains.join(" | "),
+                item.requests.to_string(),
+                item.node_count.map(|v| v.to_string()).unwrap_or_default(),
+                number(item.upload),
+                number(item.download),
+                number(item.total),
+                number(item.expire),
+                item.first_seen.to_string(),
+                item.last_seen.to_string(),
+                item.latest_log_id.to_string(),
+            ];
+            for (index, field) in fields.iter().enumerate() {
+                if index > 0 {
+                    out.push(',');
+                }
+                out.push_str(&audit_csv_escape(field));
+            }
+            out.push('\n');
+        }
+        return Response::builder()
+            .status(StatusCode::OK)
+            .header(header::CONTENT_TYPE, "text/csv; charset=utf-8")
+            .header(
+                header::CONTENT_DISPOSITION,
+                "attachment; filename=\"subgate-subscriptions.csv\"",
+            )
+            .header(header::CACHE_CONTROL, "no-store")
+            .body(Body::from(out))
+            .unwrap();
+    }
+    let body = serde_json::to_vec(&items).unwrap_or_else(|_| b"[]".to_vec());
+    Response::builder()
+        .status(StatusCode::OK)
+        .header(header::CONTENT_TYPE, "application/json; charset=utf-8")
+        .header(
+            header::CONTENT_DISPOSITION,
+            "attachment; filename=\"subgate-subscriptions.json\"",
+        )
+        .header(header::CACHE_CONTROL, "no-store")
+        .body(Body::from(body))
+        .unwrap()
+}
+
 pub async fn list_subscriptions_handler(
     State(state): State<AppState>,
     headers: HeaderMap,

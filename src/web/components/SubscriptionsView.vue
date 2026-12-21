@@ -366,6 +366,12 @@ function formatNodeDetail(node: SubscriptionNode): string {
   }
 }
 
+function exportSubscriptions(format: "csv" | "json") {
+  window.location.assign(
+    api.subscriptionsExportUrl({ hours: hours.value, limit: SUBSCRIPTION_LIMIT, format }),
+  );
+}
+
 function downloadSnapshot(snapshot: SubscriptionSnapshotSummary) {
   window.location.assign(api.snapshotDownloadUrl(snapshot.id));
 }
@@ -666,6 +672,26 @@ onMounted(() => {
           <span class="st-filter-label">时间范围</span>
           <UiSelect v-model="hoursValue" :options="HOURS_OPTIONS" aria-label="时间范围" />
         </div>
+        <UiButton
+          @click="exportSubscriptions('csv')"
+          variant="quiet"
+          size="sm"
+          class="shrink-0 px-2.5"
+          title="导出当前时间范围内的订阅汇总 CSV"
+        >
+          <Download class="h-3.5 w-3.5" />
+          CSV
+        </UiButton>
+        <UiButton
+          @click="exportSubscriptions('json')"
+          variant="quiet"
+          size="sm"
+          class="shrink-0 px-2.5"
+          title="导出当前时间范围内的订阅汇总 JSON"
+        >
+          <Download class="h-3.5 w-3.5" />
+          JSON
+        </UiButton>
         <UiButton :disabled="loading" @click="load" variant="quiet" size="sm" class="shrink-0">
           <RefreshCw class="h-3.5 w-3.5" :class="{ 'animate-spin': loading }" />
           刷新

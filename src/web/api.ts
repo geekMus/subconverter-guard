@@ -273,6 +273,13 @@ export const api = {
   snapshotDownloadUrl: (id: number) => `/api/admin/subscription-snapshots/${id}/download`,
 
   auditExportUrl: (format: "csv" | "json") => `/api/admin/audit/export?format=${format}`,
+  subscriptionsExportUrl: (params: { hours: number; limit?: number; format: "csv" | "json" }) => {
+    const search = new URLSearchParams();
+    search.set("hours", String(params.hours));
+    search.set("limit", String(params.limit ?? 500));
+    search.set("format", params.format);
+    return `/api/admin/subscriptions/export?${search.toString()}`;
+  },
 
   ipGeo: (ips: string[]) =>
     request<{ items: IpGeoInfo[] }>(

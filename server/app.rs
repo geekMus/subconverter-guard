@@ -1244,6 +1244,10 @@ pub fn build_admin_router(state: AppState) -> Router {
         )
         .route("/api/admin/audit", get(admin::list_audit_handler))
         .route(
+            "/api/admin/subscriptions/export",
+            get(admin::export_subscriptions_handler),
+        )
+        .route(
             "/api/admin/subscriptions",
             get(admin::list_subscriptions_handler),
         )
@@ -2385,6 +2389,49 @@ mod tests {
                 .await
                 .unwrap();
         assert!(subs.as_array().unwrap().iter().any(|s| s["subId"] == "subtest1"));
+
+        let subs_csv = auth(client.get(format!(
+            "{base}/api/admin/subscriptions/export?hours=24&limit=500&format=csv"
+        )))
+        .send()
+        .await
+        .unwrap();
+        assert_eq!(subs_csv.status(), StatusCode::OK);
+        assert!(
+            subs_csv
+                .headers()
+                .get("content-type")
+                .and_then(|value| value.to_str().ok())
+                .unwrap_or("")
+                .contains("text/csv")
+        );
+        let subs_csv_body = subs_csv.text().await.unwrap();
+        assert!(
+            subs_csv_body.starts_with("sub_id,sub_urls,domains,requests,node_count,upload,download,total,expire,first_seen,last_seen,latest_log_id\n"),
+            "{}",
+            subs_csv_body.chars().take(160).collect::<String>()
+        );
+        assert!(subs_csv_body.contains("subtest1"), "{subs_csv_body}");
+        let subs_json: Vec<serde_json::Value> = auth(client.get(format!(
+            "{base}/api/admin/subscriptions/export?hours=24&limit=500&format=json"
+        )))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+        let exported_sub = subs_json
+            .iter()
+            .find(|item| item["subId"] == "subtest1")
+            .expect("exported subscription json should contain subtest1");
+        assert!(exported_sub["subUrls"].as_array().is_some_and(|urls| !urls.is_empty()));
+        let unauth_subs_export = client
+            .get(format!("{base}/api/admin/subscriptions/export?format=csv"))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(unauth_subs_export.status(), StatusCode::UNAUTHORIZED);
 
         let audit: serde_json::Value =
             auth(client.get(format!("{base}/api/admin/audit?pageSize=50")))
