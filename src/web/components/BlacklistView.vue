@@ -9,6 +9,7 @@ import ConfirmDialog from "./ui/ConfirmDialog.vue";
 import DataTable from "./ui/DataTable.vue";
 import EmptyState from "./ui/EmptyState.vue";
 import type { DataTableColumn } from "./ui/dataTable";
+import UiPageLoading from "./ui/UiPageLoading.vue";
 import UiPagination from "./ui/UiPagination.vue";
 import UiSegmented from "./ui/UiSegmented.vue";
 import UiSwitch from "./ui/UiSwitch.vue";
@@ -22,7 +23,8 @@ const emit = defineEmits<{
 
 const filterType = ref<string>("all");
 const rules = ref<BlacklistEntry[]>([]);
-const loading = ref(false);
+const loading = ref(true);
+const ready = ref(false);
 const pendingDelete = ref<BlacklistEntry | null>(null);
 const deleting = ref(false);
 const togglingIds = reactive(new Set<number>());
@@ -117,7 +119,10 @@ async function load() {
       emit("notify", `加载黑名单失败：${err instanceof Error ? err.message : "未知错误"}`, "err");
     }
   } finally {
-    if (seq === loadSeq) loading.value = false;
+    if (seq === loadSeq) {
+      loading.value = false;
+      ready.value = true;
+    }
   }
 }
 
@@ -171,6 +176,8 @@ onMounted(() => {
 
 <template>
   <div class="st-page st-page--fill st-page--list">
+    <UiPageLoading v-if="!ready" label="正在加载黑名单规则..." />
+    <template v-else>
     <!-- Toolbar: type filter + actions -->
     <div class="st-card st-toolbar-card">
       <div class="flex flex-wrap items-center justify-between gap-2">
@@ -269,5 +276,6 @@ onMounted(() => {
       @update:open="(value) => !value && (pendingDelete = null)"
       @confirm="confirmRemove"
     />
+    </template>
   </div>
 </template>

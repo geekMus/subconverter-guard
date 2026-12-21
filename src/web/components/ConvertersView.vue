@@ -45,6 +45,7 @@ import ConfirmDialog from "./ui/ConfirmDialog.vue";
 import EmptyState from "./ui/EmptyState.vue";
 import UiButton from "./ui/UiButton.vue";
 import UiDialog from "./ui/UiDialog.vue";
+import UiPageLoading from "./ui/UiPageLoading.vue";
 import UiSelect from "./ui/UiSelect.vue";
 import UiSwitch from "./ui/UiSwitch.vue";
 
@@ -55,6 +56,7 @@ const emit = defineEmits<{
 }>();
 
 const loading = ref(true);
+const ready = ref(false);
 const loadError = ref("");
 const busyKey = ref<string | null>(null);
 
@@ -78,6 +80,15 @@ const dockerConnected = computed(
     Boolean(converterSettings.value?.dockerConfigured) &&
     dockerConnectionOk.value &&
     !dockerNetworksError.value,
+);
+const dockerGateLabel = computed(() => {
+  if (loadingDockerNetworks.value) return "正在检测 Docker 连接";
+  return converterSettings.value?.dockerConfigured ? "Docker 未连接" : "Docker 未配置";
+});
+const dockerGatePillClass = computed(() =>
+  !loadingDockerNetworks.value && converterSettings.value?.dockerConfigured
+    ? "st-pill--danger"
+    : "st-pill--warn",
 );
 
 const FALLBACK_ENGINE: CatalogEngine = {
@@ -184,7 +195,6 @@ async function loadAll() {
     };
     dockerForm.dockerApiUrl = listRes.settings.dockerApiUrl;
     dockerForm.dockerNetwork = listRes.settings.dockerNetwork;
-    dockerConnectionOk.value = false;
     if (listRes.settings.dockerConfigured) {
       await loadDockerNetworks();
     } else {
@@ -198,6 +208,7 @@ async function loadAll() {
     } else {
       weight.value = null;
     }
+    ready.value = true;
   } catch (err) {
     loadError.value = errMessage(err);
     emit("notify", "加载转换器数据失败：" + loadError.value, "err");
@@ -698,16 +709,10 @@ onMounted(() => {
 
 <template>
   <div class="st-page st-converters-page">
-    <div
-      v-if="loading && instances.length === 0 && catalogEngines.length === 0"
-      class="st-card flex items-center justify-center gap-2.5 px-5 py-16 text-xs text-ink-3"
-    >
-      <el-icon class="is-loading"><RefreshCw class="h-3.5 w-3.5" /></el-icon>
-      正在加载转换器数据...
-    </div>
+    <UiPageLoading v-if="!ready && !loadError" label="正在加载转换器数据..." />
 
     <div
-      v-else-if="loadError && instances.length === 0 && catalogEngines.length === 0"
+      v-else-if="!ready"
       class="st-card flex flex-col items-center gap-3 px-5 py-14 text-center"
     >
       <p class="text-sm font-medium text-danger">加载转换器数据失败：{{ loadError }}</p>
@@ -729,12 +734,9 @@ onMounted(() => {
           <div class="min-w-0 flex-1">
             <div class="flex flex-wrap items-center gap-2">
               <h2 class="st-section-title">请先完成 Docker 连接</h2>
-              <el-tag
-                class="st-pill st-pill--dot"
-                :class="loadingDockerNetworks ? 'st-pill--warn' : 'st-pill--danger'"
-              >
+              <el-tag class="st-pill st-pill--dot" :class="dockerGatePillClass">
                 <span class="st-dot" />
-                {{ loadingDockerNetworks ? "正在检测 Docker 连接" : "Docker 未连接" }}
+                {{ dockerGateLabel }}
               </el-tag>
             </div>
             <p class="st-docker-gate-desc">

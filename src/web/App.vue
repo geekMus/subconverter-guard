@@ -4,6 +4,7 @@ import type {
   BackendListResponse,
   BlacklistInput,
   BlacklistType,
+  CacheStats,
   DashboardStats,
   VersionCheckResponse,
 } from "@shared/types";
@@ -122,7 +123,9 @@ const versionCheckInfo = ref<VersionCheckResponse | null>(null);
 const stats = ref<DashboardStats | null>(null);
 const overviewHours = ref(24);
 const pool = ref<BackendListResponse | null>(null);
+const cacheStats = ref<CacheStats | null>(null);
 const loadingOverview = ref(false);
+const workspaceBooting = ref(false);
 let overviewRefreshing = false;
 let overviewRefreshPending: boolean | null = null;
 let overviewTimer: ReturnType<typeof setInterval> | null = null;
@@ -290,9 +293,14 @@ async function refreshOverview(silent = false) {
   overviewRefreshing = true;
   if (!silent) loadingOverview.value = true;
   try {
-    const [s, b] = await Promise.all([api.stats(overviewHours.value), api.backends()]);
+    const [s, b, c] = await Promise.all([
+      api.stats(overviewHours.value),
+      api.backends(),
+      api.getCache().catch(() => null),
+    ]);
     stats.value = s;
     pool.value = b;
+    if (c) cacheStats.value = c;
   } catch (err) {
     if (!silent) {
       notify(`加载概览失败：${err instanceof Error ? err.message : "未知错误"}`, "err");
@@ -335,15 +343,21 @@ async function handleAuthenticated(state?: AuthState) {
   if (state) applyVersion(state.version);
   authenticated.value = true;
   authRequired.value = true;
+  workspaceBooting.value = true;
   ensureVersionCheck();
-  await refreshOverview();
-  startBackgroundRefresh();
+  try {
+    await refreshOverview();
+    startBackgroundRefresh();
+  } finally {
+    workspaceBooting.value = false;
+  }
 }
 
 async function performLogout() {
   stopBackgroundRefresh();
   await api.logout().catch(() => {});
   authenticated.value = false;
+  workspaceBooting.value = false;
   drawerOpen.value = false;
   activeTab.value = "overview";
   dirtyByTab.overview = false;
@@ -352,6 +366,7 @@ async function performLogout() {
   dirtyByTab.converters = false;
   stats.value = null;
   pool.value = null;
+  cacheStats.value = null;
 }
 
 function handleLogout() {
@@ -364,9 +379,11 @@ function handleAuthExpired() {
   if (checkingAuth.value) return;
   stopBackgroundRefresh();
   authenticated.value = false;
+  workspaceBooting.value = false;
   authRequired.value = true;
   stats.value = null;
   pool.value = null;
+  cacheStats.value = null;
   drawerOpen.value = false;
   pendingLeave.value = null;
   banModal.value.open = false;
@@ -434,7 +451,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div v-if="checkingAuth" class="st-root st-boot">
+  <div v-if="checkingAuth || workspaceBooting" class="st-root st-boot">
     <div class="st-boot-inner">
       <BrandMark size="lg" />
       <div class="st-boot-text"><el-icon class="is-loading"><RefreshCw class="h-3.5 w-3.5" /></el-icon>正在加载后台...</div>
@@ -564,6 +581,7 @@ onBeforeUnmount(() => {
             v-else-if="activeTab === 'backends'"
             key="backends"
             :pool="pool"
+            :cache-stats="cacheStats"
             :loading="loadingOverview"
             @refresh="refreshOverview"
             @notify="notify"
@@ -583,6 +601,7 @@ onBeforeUnmount(() => {
             v-else-if="activeTab === 'convert'"
             key="convert"
             :pool="pool"
+            :loading="loadingOverview"
             @notify="notify"
             @open-backends="selectTab('backends')"
           />

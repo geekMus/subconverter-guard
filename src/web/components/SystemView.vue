@@ -14,6 +14,7 @@ import DataTable from "./ui/DataTable.vue";
 import EmptyState from "./ui/EmptyState.vue";
 import type { DataTableColumn } from "./ui/dataTable";
 import UiButton from "./ui/UiButton.vue";
+import UiPageLoading from "./ui/UiPageLoading.vue";
 import UiPagination from "./ui/UiPagination.vue";
 import UiSelect from "./ui/UiSelect.vue";
 import UiSwitch from "./ui/UiSwitch.vue";
@@ -79,6 +80,7 @@ const auditPage = ref(1);
 const auditPageSize = useTablePageSize();
 const auditLoading = ref(false);
 const auditError = ref("");
+const ready = ref(false);
 
 const totpLoaded = ref(false);
 const totpEnabled = ref(false);
@@ -471,15 +473,20 @@ function forwardNotify(msg: string, tone?: "ok" | "err") {
   emit("notify", msg, tone);
 }
 
+async function initialize() {
+  await Promise.allSettled([loadAudit(), loadTotp(), loadAlertSettings()]);
+  ready.value = true;
+}
+
 onMounted(() => {
-  void loadAudit();
-  void loadTotp();
-  void loadAlertSettings();
+  void initialize();
 });
 </script>
 
 <template>
   <div class="st-page">
+    <UiPageLoading v-if="!ready" label="正在加载系统信息..." />
+    <template v-else>
     <div class="st-settings-grid">
       <section id="system-alerts" class="st-card st-settings-section">
         <header class="st-settings-section-head">
@@ -844,6 +851,7 @@ onMounted(() => {
         />
       </section>
     </div>
+    </template>
 
     <ConfirmDialog
       :open="pendingImport !== null"

@@ -68,7 +68,7 @@ const ALL_TARGETS: StorageCleanupTarget[] = [
 ];
 
 const overview = ref<StorageOverview | null>(null);
-const loading = ref(false);
+const loading = ref(true);
 const loadError = ref("");
 const pendingTargets = ref<StorageCleanupTarget[] | null>(null);
 const cleaning = ref(false);
