@@ -146,7 +146,7 @@ impl ConverterService {
     }
 }
 
-pub const DEFAULT_RESTART_POLICY: &str = "unless-stopped";
+pub const DOCKER_DEFAULT_RESTART_POLICY: &str = "no";
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
 #[serde(rename_all = "camelCase", default)]
@@ -193,7 +193,7 @@ impl Default for DockerConfig {
             ports: Vec::new(),
             dns: Vec::new(),
             extra_hosts: Vec::new(),
-            restart_policy: DEFAULT_RESTART_POLICY.into(),
+            restart_policy: String::new(),
         }
     }
 }
@@ -204,9 +204,6 @@ impl DockerConfig {
         cfg.network = cfg.network.trim().to_string();
         cfg.ip_address = cfg.ip_address.trim().to_string();
         cfg.restart_policy = cfg.restart_policy.trim().to_ascii_lowercase();
-        if cfg.restart_policy.is_empty() {
-            cfg.restart_policy = DEFAULT_RESTART_POLICY.into();
-        }
         cfg
     }
 }
@@ -261,12 +258,8 @@ fn normalize_docker_config(raw: DockerConfig) -> Result<DockerConfig, String> {
         if !port.host_ip.is_empty() && port.host_ip.parse::<std::net::IpAddr>().is_err() {
             return Err(format!("端口映射 #{} 的宿主机 IP 无效", index + 1));
         }
-        port.protocol = if port.protocol.trim().is_empty() {
-            "tcp".into()
-        } else {
-            port.protocol.trim().to_ascii_lowercase()
-        };
-        if !matches!(port.protocol.as_str(), "tcp" | "udp") {
+        port.protocol = port.protocol.trim().to_ascii_lowercase();
+        if !port.protocol.is_empty() && !matches!(port.protocol.as_str(), "tcp" | "udp") {
             return Err(format!("端口映射 #{} 的协议仅支持 tcp 或 udp", index + 1));
         }
         if port.container_port == 0 {
@@ -315,8 +308,7 @@ fn normalize_docker_config(raw: DockerConfig) -> Result<DockerConfig, String> {
         }
     }
     cfg.restart_policy = match cfg.restart_policy.as_str() {
-        "" => DEFAULT_RESTART_POLICY.into(),
-        "no" | "always" | "unless-stopped" | "on-failure" => cfg.restart_policy.clone(),
+        "" | "no" | "always" | "unless-stopped" | "on-failure" => cfg.restart_policy.clone(),
         _ => return Err("重启策略仅支持 no、on-failure、always、unless-stopped".into()),
     };
     Ok(cfg)
@@ -446,9 +438,14 @@ fn build_container_create_body(
             items.push(binding);
         }
     }
+    let restart_policy = if cfg.restart_policy.is_empty() {
+        DOCKER_DEFAULT_RESTART_POLICY
+    } else {
+        cfg.restart_policy.as_str()
+    };
     let mut host_config = json!({
         "NetworkMode": network,
-        "RestartPolicy": { "Name": cfg.restart_policy },
+        "RestartPolicy": { "Name": restart_policy },
     });
     if let Some(obj) = host_config.as_object_mut() {
         if !cfg.mounts.is_empty() {
@@ -3349,7 +3346,7 @@ mod tests {
     #[test]
     fn docker_config_deserializes_defaults_and_normalizes() {
         let empty: DockerConfig = serde_json::from_str("{}").unwrap();
-        assert_eq!(empty.restart_policy, DEFAULT_RESTART_POLICY);
+        assert!(empty.restart_policy.is_empty());
         assert!(empty.network.is_empty());
         let cfg = normalize_docker_config(sample_config()).unwrap();
         assert_eq!(cfg.network, "app-net");
@@ -3358,6 +3355,36 @@ mod tests {
         assert_eq!(cfg.ports[0].protocol, "tcp");
         assert_eq!(cfg.mounts[0].source, "/srv/conf");
         assert_eq!(cfg.mounts[0].target, "/etc/subconverter");
+    }
+
+    #[test]
+    fn docker_config_preserves_unspecified_values_and_accepts_ipv6_host_ip() {
+        let normalized_empty = normalize_docker_config(DockerConfig::default()).unwrap();
+        assert!(normalized_empty.restart_policy.is_empty());
+        assert!(normalized_empty.mounts.is_empty());
+        assert!(normalized_empty.ports.is_empty());
+        assert!(normalized_empty.network.is_empty());
+        assert!(normalized_empty.ip_address.is_empty());
+
+        let mut inst = ConverterRecord::new("conv-default", "subconverter", "docker");
+        inst.id = 8;
+        inst.set_docker_config(&normalized_empty);
+        let body = build_container_create_body(
+            &inst,
+            "sha256:image",
+            "subgate-conv-default-8-1",
+            "bridge",
+        );
+        assert_eq!(body["HostConfig"]["RestartPolicy"]["Name"], "no");
+        assert!(body["HostConfig"].get("Binds").is_none());
+        assert!(body["HostConfig"].get("PortBindings").is_none());
+
+        let mut cfg = sample_config();
+        cfg.ports[0].host_ip = "2001:db8::10".into();
+        cfg.ports[0].protocol = "".into();
+        let normalized = normalize_docker_config(cfg).unwrap();
+        assert_eq!(normalized.ports[0].host_ip, "2001:db8::10");
+        assert!(normalized.ports[0].protocol.is_empty());
     }
 
     #[test]

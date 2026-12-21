@@ -36,7 +36,6 @@ import {
   emptyDockerForm,
   engineImageRepository,
   imageMatchesEngine,
-  randomIpForNetwork,
   resolveEngineImage,
   type DockerFormState,
 } from "../converterDockerForm";
@@ -148,13 +147,14 @@ function statusMeta(inst: ConverterInstanceView): { label: string; className: st
 function dockerConfigSummary(inst: ConverterInstanceView): string {
   const cfg = inst.dockerConfig;
   if (!cfg) return "";
-  const parts = [cfg.network ? "网络 " + cfg.network : "默认网络"];
+  const parts: string[] = [];
+  if (cfg.network) parts.push("网络 " + cfg.network);
   if (cfg.ipAddress) parts.push("IP " + cfg.ipAddress);
   if (cfg.mounts.length > 0) parts.push("挂载 " + cfg.mounts.length);
   if (cfg.ports.length > 0) parts.push("端口 " + cfg.ports.length);
   if (cfg.dns.length > 0) parts.push("DNS " + cfg.dns.length);
   if (cfg.extraHosts.length > 0) parts.push("Hosts " + cfg.extraHosts.length);
-  if (cfg.restartPolicy && cfg.restartPolicy !== "unless-stopped") parts.push(cfg.restartPolicy);
+  if (cfg.restartPolicy && cfg.restartPolicy !== "no") parts.push(cfg.restartPolicy);
   return parts.join(" · ");
 }
 
@@ -249,7 +249,6 @@ async function loadDockerNetworks() {
     dockerResolvedNetwork.value = res.ok ? (res.resolvedNetwork ?? "") : "";
     dockerConnectionOk.value = Boolean(res.ok);
     if (!res.ok) dockerNetworksError.value = res.error ?? "无法读取 Docker 网络列表";
-    ensureInstallNetworkPreset();
   } catch (err) {
     if (seq !== dockerNetworkRequestSeq) return;
     dockerNetworks.value = [];
@@ -304,7 +303,6 @@ async function testDockerSettings() {
       if (res.networks) dockerNetworks.value = res.networks;
       if (res.details) dockerNetworkDetails.value = res.details;
       if (res.resolvedNetwork) dockerResolvedNetwork.value = res.resolvedNetwork;
-      ensureInstallNetworkPreset();
       dockerNetworksError.value = "";
       emit("notify", "Docker API 连接正常（API " + (res.apiVersion ?? "?") + "）", "ok");
     } else {
@@ -374,24 +372,6 @@ function onInstallEngineChange(value: string) {
   installModal.error = "";
 }
 
-function ensureInstallNetworkPreset() {
-  if (!installModal.open) return;
-  const details = dockerNetworkDetails.value;
-  if (details.length === 0) return;
-  if (!installDockerForm.network) {
-    const preferred =
-      dockerResolvedNetwork.value ||
-      dockerForm.dockerNetwork.trim() ||
-      details.find((item) => item.supportsStaticIp)?.name ||
-      details[0]?.name ||
-      "";
-    installDockerForm.network = preferred;
-  }
-  if (!installDockerForm.ipAddress && installDockerForm.network) {
-    installDockerForm.ipAddress = randomIpForNetwork(details, installDockerForm.network);
-  }
-}
-
 function openInstall() {
   Object.assign(installModal, {
     open: true,
@@ -408,7 +388,6 @@ function openInstall() {
   });
   Object.assign(installDockerForm, emptyDockerForm());
   applyEngineDefaults("subconverter");
-  ensureInstallNetworkPreset();
   void loadDockerNetworks();
 }
 
@@ -1205,7 +1184,7 @@ onMounted(() => {
               <label class="st-label">自定义镜像 / 标签</label>
               <el-input
                 v-model="installModal.customImage"
-                :placeholder="`输入官方标签（如 0.9.0）或官方镜像地址`"
+                :placeholder="`输入官方标签或官方镜像地址`"
                 class="mono"
               />
               <p class="st-hint">
@@ -1227,13 +1206,13 @@ onMounted(() => {
             <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div>
                 <label class="st-label">实例名称</label>
-                <el-input v-model="installModal.name" placeholder="例如 subconverter-main" class="mono" />
+                <el-input v-model="installModal.name" class="mono" />
                 <p class="st-hint">字母、数字、-、_，2–40 个字符</p>
               </div>
               <div>
                 <label class="st-label">容器端口</label>
                 <el-input-number v-model="installModal.port" :min="1" :max="65535" class="st-el-number mono" />
-                <p class="st-hint">容器内监听端口，默认 25500；不映射宿主机端口</p>
+                <p class="st-hint">容器内监听端口；不映射宿主机端口</p>
               </div>
             </div>
           </div>
@@ -1244,9 +1223,8 @@ onMounted(() => {
           :networks="dockerNetworks"
           :network-details="dockerNetworkDetails"
           :loading="loadingDockerNetworks"
-          :default-network="dockerForm.dockerNetwork"
+          :default-network="dockerForm.dockerNetwork || dockerResolvedNetwork"
           :show-ports="false"
-          :auto-ip="true"
           :numbered="true"
           @refresh="loadDockerNetworks"
         />
@@ -1265,13 +1243,8 @@ onMounted(() => {
           <div class="st-form-section-body">
             <div>
               <label class="st-label">环境变量（每行 KEY=VALUE）</label>
-              <el-input
-                v-model="installModal.envText"
-                type="textarea"
-                :rows="3"
-                placeholder="TZ=Asia/Shanghai"
-                class="mono"
-              />
+              <el-input v-model="installModal.envText" type="textarea" :rows="3" class="mono" />
+              <p class="st-hint">每行一个 KEY=VALUE，最多 32 个；不填写则不注入额外环境变量。</p>
             </div>
             <div class="st-install-auto-update">
               <label class="flex items-center gap-2.5 text-xs text-ink">
@@ -1285,7 +1258,7 @@ onMounted(() => {
               </label>
             </div>
             <p class="st-hint !mt-0">
-              仅允许为所选转换器使用对应官方镜像仓库；默认加入同一 Docker 网络并通过容器 IP 直连，不映射宿主机端口，安装后自动探测 /version 并登记为托管后端。
+              仅允许为所选转换器使用对应官方镜像仓库；未单独指定网络时沿用全局默认网络，未配置端口映射时不发布宿主机端口，通过容器 IP 直连，安装后自动探测 /version 并登记为托管后端。
             </p>
           </div>
         </section>
@@ -1324,7 +1297,7 @@ onMounted(() => {
           :networks="dockerNetworks"
           :network-details="dockerNetworkDetails"
           :loading="loadingDockerNetworks"
-          :default-network="dockerForm.dockerNetwork"
+          :default-network="dockerForm.dockerNetwork || dockerResolvedNetwork"
           @refresh="loadDockerNetworks"
         />
         <p v-if="dockerNetworksError" class="st-hint !mt-0 text-warn">
