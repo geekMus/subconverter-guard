@@ -1097,22 +1097,17 @@ onMounted(() => {
         <el-icon class="is-loading"><RefreshCw class="h-3.5 w-3.5" /></el-icon>
         正在加载日志...
       </div>
-      <pre v-else class="st-code-block max-h-[420px] overflow-auto whitespace-pre-wrap break-all text-[11px]">{{ logsDialog.text }}</pre>
+      <pre v-else class="st-code-block whitespace-pre-wrap break-all text-[11px]">{{ logsDialog.text }}</pre>
       <template #footer>
-        <div class="flex w-full flex-wrap items-center justify-between gap-2">
-          <span class="text-[10.5px] text-ink-3">最近 300 行输出</span>
-          <div class="flex flex-wrap items-center gap-2">
-            <UiButton :disabled="logsDialog.loading || !logsDialog.text" variant="ghost" size="sm" @click="copyLogs">
-              <Copy class="h-3.5 w-3.5" />
-              复制日志
-            </UiButton>
-            <UiButton :loading="logsDialog.loading" variant="quiet" size="sm" @click="refreshLogs">
-              <RefreshCw v-if="!logsDialog.loading" class="h-3.5 w-3.5" />
-              刷新
-            </UiButton>
-            <UiButton variant="quiet" size="sm" @click="logsDialog.open = false">关闭</UiButton>
-          </div>
-        </div>
+        <UiButton :disabled="logsDialog.loading || !logsDialog.text" variant="quiet" size="sm" @click="copyLogs">
+          <Copy class="h-3.5 w-3.5" />
+          复制日志
+        </UiButton>
+        <UiButton :loading="logsDialog.loading" variant="quiet" size="sm" @click="refreshLogs">
+          <RefreshCw v-if="!logsDialog.loading" class="h-3.5 w-3.5" />
+          刷新
+        </UiButton>
+        <UiButton variant="quiet" size="sm" @click="logsDialog.open = false">关闭</UiButton>
       </template>
     </UiDialog>
 

@@ -115,7 +115,7 @@ html.dark {
 .st-el-dialog.el-dialog {
   display: flex;
   flex-direction: column;
-  width: 520px;
+  width: var(--el-dialog-width, 520px);
   max-width: calc(100vw - 24px);
   max-height: min(86vh, 820px);
   margin: auto;
