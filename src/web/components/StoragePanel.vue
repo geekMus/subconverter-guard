@@ -35,7 +35,7 @@ const TABLE_META: Record<string, TableMeta> = {
     target: "ipGeoCache",
   },
   subscription_snapshots: {
-    label: "订阅节点快照",
+    label: "订阅快照",
     hint: "订阅响应原文（压缩/可选加密）与去重记录",
     target: "subscriptionSnapshots",
   },
@@ -53,7 +53,7 @@ const TARGET_LABELS: Record<StorageCleanupTarget, string> = {
   requestLogs: "请求日志",
   auditLogs: "操作记录",
   ipGeoCache: "IP 归属地缓存",
-  subscriptionSnapshots: "订阅节点快照",
+  subscriptionSnapshots: "订阅快照",
   responseCache: "响应缓存",
 };
 
@@ -77,6 +77,8 @@ const tableRows = computed(() =>
     meta: TABLE_META[table.key] ?? { label: table.key, hint: "" },
   })),
 );
+
+const detailRows = computed(() => tableRows.value.filter((table) => table.meta.target));
 
 const hasClearableData = computed(() => {
   const data = overview.value;
@@ -113,7 +115,7 @@ const confirmMessage = computed(() => {
   }
   const dbTouched = targets.some((target) => target !== "responseCache");
   const suffix = dbTouched ? "，并执行 VACUUM 与 WAL 截断以释放磁盘空间" : "";
-  const list = allSelected ? "全部请求日志、操作记录、IP 归属地缓存、订阅节点快照与内存响应缓存" : names;
+  const list = allSelected ? "全部请求日志、操作记录、IP 归属地缓存、订阅快照与内存响应缓存" : names;
   const noteText = notes.length > 0 ? `（${notes.join("；")}）` : "";
   return `确认清空${list}${noteText}${suffix}。后端节点、黑名单规则和系统设置不会被删除，此操作不可恢复。`;
 });
@@ -161,7 +163,7 @@ function summarizeResult(result: StorageCleanupResult, targets: StorageCleanupTa
     parts.push(`IP 归属地缓存 ${result.clearedIpGeo.toLocaleString()} 条`);
   }
   if (targets.includes("subscriptionSnapshots")) {
-    parts.push(`订阅节点快照 ${result.clearedSnapshots.toLocaleString()} 条`);
+    parts.push(`订阅快照 ${result.clearedSnapshots.toLocaleString()} 条`);
   }
   if (targets.includes("responseCache")) {
     parts.push(`响应缓存 ${result.purgedCacheEntries.toLocaleString()} 条`);
@@ -209,18 +211,20 @@ onMounted(() => {
         </div>
       </div>
     </header>
-    <div class="st-settings-section-body space-y-4">
+    <div class="st-settings-section-body space-y-2.5">
       <p v-if="loadError" class="text-xs text-danger">
         加载存储信息失败：{{ loadError }}（可点击右上角刷新重试）
       </p>
       <p v-if="!overview && loading" class="text-xs text-ink-3">正在读取存储占用信息...</p>
 
       <template v-if="overview">
-        <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
-          <div class="rounded-field border border-line bg-soft px-3.5 py-3">
-            <p class="text-[10.5px] tracking-[0.06em] text-ink-3">磁盘占用</p>
-            <p class="mono mt-1 text-[18px] font-semibold text-ink">{{ formatBytes(overview.diskBytes) }}</p>
-            <p class="mt-1 text-[11px] leading-relaxed text-ink-3">
+        <div class="grid grid-cols-2 gap-2.5 xl:grid-cols-4">
+          <div class="rounded-field border border-line bg-soft px-3 py-2">
+            <div class="flex items-baseline justify-between gap-2">
+              <span class="text-[10.5px] tracking-[0.06em] text-ink-3">磁盘占用</span>
+              <span class="mono text-[15px] font-semibold text-ink">{{ formatBytes(overview.diskBytes) }}</span>
+            </div>
+            <p class="mt-0.5 truncate text-[10.5px] leading-relaxed text-ink-3">
               <template v-if="overview.inMemory">内存数据库，不占用磁盘</template>
               <template v-else>
                 主库 {{ formatBytes(overview.dbFileBytes) }} · WAL {{ formatBytes(overview.walBytes) }}
@@ -228,32 +232,37 @@ onMounted(() => {
               </template>
             </p>
           </div>
-          <div class="rounded-field border border-line bg-soft px-3.5 py-3">
-            <p class="text-[10.5px] tracking-[0.06em] text-ink-3">数据库逻辑大小</p>
-            <p class="mono mt-1 text-[18px] font-semibold text-ink">{{ formatBytes(overview.logicalBytes) }}</p>
-            <p class="mt-1 text-[11px] leading-relaxed text-ink-3">
-              空闲页 {{ formatBytes(overview.freeBytes) }}，VACUUM 可回收
+          <div class="rounded-field border border-line bg-soft px-3 py-2">
+            <div class="flex items-baseline justify-between gap-2">
+              <span class="text-[10.5px] tracking-[0.06em] text-ink-3">数据库逻辑大小</span>
+              <span class="mono text-[15px] font-semibold text-ink">{{ formatBytes(overview.logicalBytes) }}</span>
+            </div>
+            <p class="mt-0.5 truncate text-[10.5px] leading-relaxed text-ink-3">
+              空闲 {{ formatBytes(overview.freeBytes) }} 可回收
             </p>
           </div>
-          <div class="rounded-field border border-line bg-soft px-3.5 py-3">
-            <p class="text-[10.5px] tracking-[0.06em] text-ink-3">请求日志</p>
-            <p class="mono mt-1 text-[18px] font-semibold text-ink">
-              {{ overview.logStorage.totalLogs.toLocaleString() }}
-              <span class="text-[11px] font-normal text-ink-3">条</span>
+          <div class="rounded-field border border-line bg-soft px-3 py-2">
+            <div class="flex items-baseline justify-between gap-2">
+              <span class="text-[10.5px] tracking-[0.06em] text-ink-3">请求日志</span>
+              <span class="mono text-[15px] font-semibold text-ink">
+                {{ overview.logStorage.totalLogs.toLocaleString() }}
+                <span class="text-[10.5px] font-normal text-ink-3">条</span>
+              </span>
+            </div>
+            <p v-if="overview.logStorage.oldestTs" class="mono mt-0.5 truncate text-[10.5px] leading-relaxed text-ink-3">
+              {{ formatTime(overview.logStorage.oldestTs) }} ～ {{ overview.logStorage.newestTs ? formatTime(overview.logStorage.newestTs) : "—" }}
             </p>
-            <p v-if="overview.logStorage.oldestTs" class="mono mt-1 text-[11px] leading-relaxed text-ink-3">
-              最早 {{ formatTime(overview.logStorage.oldestTs) }} · 最新
-              {{ overview.logStorage.newestTs ? formatTime(overview.logStorage.newestTs) : "—" }}
-            </p>
-            <p v-else class="mt-1 text-[11px] leading-relaxed text-ink-3">暂无请求日志</p>
+            <p v-else class="mt-0.5 text-[10.5px] leading-relaxed text-ink-3">暂无请求日志</p>
           </div>
-          <div class="rounded-field border border-line bg-soft px-3.5 py-3">
-            <p class="text-[10.5px] tracking-[0.06em] text-ink-3">内存响应缓存</p>
-            <p class="mono mt-1 text-[18px] font-semibold text-ink">
-              {{ overview.cacheEntries.toLocaleString() }}
-              <span class="text-[11px] font-normal text-ink-3">条</span>
-            </p>
-            <p class="mt-1 text-[11px] leading-relaxed text-ink-3">
+          <div class="rounded-field border border-line bg-soft px-3 py-2">
+            <div class="flex items-baseline justify-between gap-2">
+              <span class="text-[10.5px] tracking-[0.06em] text-ink-3">内存响应缓存</span>
+              <span class="mono text-[15px] font-semibold text-ink">
+                {{ overview.cacheEntries.toLocaleString() }}
+                <span class="text-[10.5px] font-normal text-ink-3">条</span>
+              </span>
+            </div>
+            <p class="mt-0.5 truncate text-[10.5px] leading-relaxed text-ink-3">
               {{ overview.cacheEnabled ? `上限 ${overview.cacheMaxEntries.toLocaleString()} 条` : "当前未启用" }}
             </p>
           </div>
@@ -276,7 +285,7 @@ onMounted(() => {
           <span v-if="overview.inMemory" class="font-medium text-warn">当前为内存数据库</span>
         </div>
 
-        <div class="overflow-x-auto rounded-field border border-line">
+        <div class="max-h-[300px] overflow-auto rounded-field border border-line">
           <table class="st-table w-full">
             <thead>
               <tr>
@@ -287,10 +296,12 @@ onMounted(() => {
               </tr>
             </thead>
             <tbody>
-              <tr v-for="table in tableRows" :key="table.key">
-                <td>
-                  <div class="text-[12px] text-ink">{{ table.meta.label }}</div>
-                  <div class="mt-0.5 text-[11px] text-ink-3">{{ table.meta.hint }}</div>
+              <tr v-for="table in detailRows" :key="table.key">
+                <td class="py-2">
+                  <div class="flex flex-wrap items-baseline gap-x-2 text-[12px] text-ink">
+                    <span>{{ table.meta.label }}</span>
+                    <span class="text-[10.5px] text-ink-3">{{ table.meta.hint }}</span>
+                  </div>
                 </td>
                 <td class="mono text-right">{{ table.rows.toLocaleString() }}</td>
                 <td class="mono text-right">{{ formatBytes(table.bytes) }}</td>
@@ -330,9 +341,8 @@ onMounted(() => {
         </div>
 
         <div class="flex flex-wrap items-center justify-between gap-3">
-          <p class="st-hint !mt-0 max-w-2xl">
-            清理只作用于日志、操作记录、订阅快照与缓存，不会删除后端节点、黑名单规则和系统设置；数据库清理后会执行
-            VACUUM 并截断 WAL 以释放磁盘空间。
+          <p class="st-hint !mt-0">
+            清理后自动压缩数据库；黑名单、后端节点、系统设置和登录令牌不会被删除。
           </p>
           <UiButton
             :disabled="cleaning || !hasClearableData"

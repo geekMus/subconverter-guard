@@ -72,7 +72,7 @@ const cards = computed(() => {
       icon: Users,
       tone: "cyan",
       value: s ? s.uniqueIps.toLocaleString() : "—",
-      sub: s ? `黑名单规则 ${s.activeBlacklistRules} 条生效` : "等待数据",
+      sub: s ? `近 ${s.windowHours} 小时独立客户端` : "等待数据",
     },
     {
       label: "平均耗时",

@@ -359,7 +359,7 @@ onMounted(() => {
           </div>
         </header>
         <div class="st-settings-section-body space-y-4">
-          <p class="st-hint">Webhook 由 <code class="st-code">ALERT_WEBHOOK_URL</code> 配置，<code class="st-code">ALERT_WEBHOOK_TYPE</code> 支持 generic / feishu / wecom / telegram（Telegram 需 <code class="st-code">ALERT_TELEGRAM_CHAT_ID</code>）。</p>
+          <p class="st-hint !mt-0">通过环境变量 <code class="st-code">ALERT_WEBHOOK_URL</code> 配置 Webhook；类型支持 generic / feishu / wecom / telegram（Telegram 需填写 Chat ID）。</p>
           <div class="flex justify-end">
             <UiButton :disabled="alertTesting" @click="sendTestAlert" variant="quiet" size="sm">
               <Bell class="h-3.5 w-3.5" />
@@ -377,8 +377,8 @@ onMounted(() => {
           </div>
         </header>
         <div class="st-settings-section-body space-y-4">
-          <p class="text-xs leading-relaxed text-ink-3">
-            导入按后端地址合并，缺失的 Token 保留原值；导入前请确认文件来源可信。
+          <p class="st-hint !mt-0">
+            导入按后端地址合并，缺失的 Token 保留原值；请确认文件来源可信。
           </p>
           <div class="flex flex-wrap items-center gap-3">
             <label class="flex items-center gap-2.5 text-xs text-ink-2">
@@ -448,7 +448,7 @@ onMounted(() => {
           </div>
           <div class="flex flex-wrap items-center justify-between gap-3">
             <p class="st-hint !mt-0 max-w-2xl">
-              首次启动未设置 ADMIN_PASSWORD 时，随机密码会输出在容器日志中；修改后密码以加盐哈希保存在数据库，重启后保持不变。忘记密码时可在服务端或容器内执行 <code class="st-code">subgate set-admin-password</code> 重置。
+              未设置 ADMIN_PASSWORD 时，初始随机密码会输出在容器日志中；忘记密码可执行 <code class="st-code">subgate set-admin-password</code> 重置。
             </p>
             <UiButton type="submit" :disabled="changingPassword || !currentPassword || !newPassword || !confirmPassword" variant="primary" size="sm" class="shrink-0">
               {{ changingPassword ? "修改中..." : "修改密码" }}
@@ -508,8 +508,8 @@ onMounted(() => {
           </template>
           <template v-else>
             <p class="st-hint !mt-0">
-              启用后登录需要额外输入 TOTP 动态验证码。管理员密码哈希已升级为 Argon2id；丢失验证器时可在服务端执行
-              <code class="st-code">subgate reset-password</code> 重置管理员密码并关闭两步验证。
+              启用后登录需额外输入验证器中的 6 位动态码；丢失验证器时可在服务端执行
+              <code class="st-code">subgate reset-password</code> 重置密码并关闭两步验证。
             </p>
             <template v-if="totpSetup">
               <div class="space-y-2 rounded-field border border-line bg-soft p-3">
@@ -573,7 +573,7 @@ onMounted(() => {
             </div>
           </div>
         </header>
-        <div class="overflow-x-auto border-t border-line">
+        <div class="max-h-[300px] overflow-auto border-t border-line">
           <table class="st-table w-full">
             <thead>
               <tr>
@@ -585,6 +585,15 @@ onMounted(() => {
               </tr>
             </thead>
             <tbody>
+              <template v-if="auditLoading && auditItems.length === 0">
+                <tr v-for="row in 3" :key="'sk-' + row">
+                  <td><div class="st-skeleton h-3.5 w-24" /></td>
+                  <td><div class="st-skeleton h-3.5 w-20" /></td>
+                  <td class="hidden md:table-cell"><div class="st-skeleton h-3.5 w-28" /></td>
+                  <td class="hidden sm:table-cell"><div class="st-skeleton h-3.5 w-36" /></td>
+                  <td class="hidden xl:table-cell"><div class="st-skeleton h-3.5 w-24" /></td>
+                </tr>
+              </template>
               <tr v-for="item in auditItems" :key="item.id">
                 <td class="mono text-[11px] whitespace-nowrap text-ink-3">
                   {{ formatTime(item.ts) }}

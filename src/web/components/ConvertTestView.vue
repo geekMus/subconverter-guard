@@ -1,5 +1,7 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref } from "vue";
+import { ExternalLink, RefreshCw } from "lucide-vue-next";
+import { onBeforeUnmount, onMounted, ref, watch } from "vue";
+import UiButton from "./ui/UiButton.vue";
 
 const DEFAULT_FRAME_URL = "https://sub.geekmus.com/";
 const CACHE_KEY = "sg_convert_test_url";
@@ -48,8 +50,41 @@ function writeCachedFrameUrl(url: string) {
 const cachedFrameUrl = readCachedFrameUrl();
 const frameUrl = ref(cachedFrameUrl ?? DEFAULT_FRAME_URL);
 const frameNotice = ref("");
+const frameLoading = ref(true);
+const frameSlow = ref(false);
+const frameKey = ref(0);
+let slowTimer: ReturnType<typeof setTimeout> | null = null;
 let activeController: AbortController | null = null;
 let disposed = false;
+
+function clearSlowTimer() {
+  if (slowTimer) {
+    clearTimeout(slowTimer);
+    slowTimer = null;
+  }
+}
+
+function beginFrameLoad() {
+  frameLoading.value = true;
+  frameSlow.value = false;
+  clearSlowTimer();
+  slowTimer = setTimeout(() => {
+    if (frameLoading.value) frameSlow.value = true;
+  }, 6000);
+}
+
+function handleFrameLoad() {
+  frameLoading.value = false;
+  frameSlow.value = false;
+  clearSlowTimer();
+}
+
+function retryFrame() {
+  frameKey.value += 1;
+  beginFrameLoad();
+}
+
+watch(frameUrl, () => beginFrameLoad());
 
 async function fetchFrameUrl(
   url: string,
@@ -119,11 +154,13 @@ async function loadFrameUrl() {
 }
 
 onMounted(() => {
+  beginFrameLoad();
   void loadFrameUrl();
 });
 
 onBeforeUnmount(() => {
   disposed = true;
+  clearSlowTimer();
   activeController?.abort();
   emit("dismissPrompt");
 });
@@ -139,13 +176,43 @@ onBeforeUnmount(() => {
     </p>
     <section class="st-card st-convert-embed-card">
       <iframe
+        :key="frameKey"
         class="st-convert-frame"
         :src="frameUrl"
         title="转换测试"
         loading="eager"
         referrerpolicy="no-referrer"
         allow="clipboard-read; clipboard-write"
+        @load="handleFrameLoad"
       />
+      <div v-if="frameLoading" class="st-convert-loading" role="status">
+        <span class="st-spinner" />
+        <p class="st-convert-loading-title">正在加载转换测试页面...</p>
+        <template v-if="frameSlow">
+          <p class="st-convert-loading-hint">加载时间较长，请检查网络，或在新窗口打开 / 重试。</p>
+          <div class="flex flex-wrap items-center justify-center gap-2">
+            <UiButton size="sm" variant="quiet" @click="retryFrame">
+              <RefreshCw class="h-3.5 w-3.5" />
+              重试
+            </UiButton>
+            <a class="st-btn st-btn--primary st-btn--sm" :href="frameUrl" target="_blank" rel="noopener noreferrer">
+              <ExternalLink class="h-3.5 w-3.5" />
+              新窗口打开
+            </a>
+          </div>
+        </template>
+      </div>
+      <a
+        v-else
+        class="st-convert-open"
+        :href="frameUrl"
+        target="_blank"
+        rel="noopener noreferrer"
+        title="在新窗口打开转换测试"
+      >
+        <ExternalLink class="h-3.5 w-3.5" />
+        <span>新窗口打开</span>
+      </a>
     </section>
   </div>
 </template>

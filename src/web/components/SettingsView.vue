@@ -208,18 +208,18 @@ onMounted(() => {
               <h3>访问防护</h3>
             </div>
           </header>
-          <div class="st-settings-section-body st-settings-stack">
-            <div class="st-settings-block">
+          <div class="st-settings-section-body grid grid-cols-1 gap-3 lg:grid-cols-2">
+            <div class="st-settings-block rounded-card border border-line bg-soft p-3.5">
               <div class="flex items-start justify-between gap-4">
                 <div>
                   <h4 class="st-settings-block-title">频率限制</h4>
-                  <p class="st-settings-block-desc">按客户端 IP 限制请求频率，超出返回 429</p>
+                  <p class="st-settings-block-desc">限制单个 IP 的请求频率，超出返回 429</p>
                 </div>
                 <div class="flex shrink-0 items-center gap-2.5">
                   <UiSwitch v-model="form.rateLimitEnabled" label="启用频率限制" />
                 </div>
               </div>
-              <div class="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div v-if="form.rateLimitEnabled" class="mt-3 grid grid-cols-2 gap-3">
                 <div>
                   <label class="st-label">统计时间段（秒）</label>
                   <input
@@ -230,7 +230,6 @@ onMounted(() => {
                     :disabled="!form.rateLimitEnabled"
                     class="field mono"
                   />
-                  <p class="st-hint">范围 1–3600 秒</p>
                 </div>
                 <div>
                   <label class="st-label">单 IP 最大请求数</label>
@@ -242,16 +241,15 @@ onMounted(() => {
                     :disabled="!form.rateLimitEnabled"
                     class="field mono"
                   />
-                  <p class="st-hint">单个 IP 在时间段内最多请求次数</p>
                 </div>
               </div>
             </div>
 
-            <div class="st-settings-block st-settings-block--divided">
+            <div class="st-settings-block rounded-card border border-line bg-soft p-3.5">
               <div class="flex items-start justify-between gap-4">
                 <div>
-                  <h4 class="st-settings-block-title">频繁触发后自动封禁</h4>
-                  <p class="st-settings-block-desc">达到次数后自动临时拉黑 IP</p>
+                  <h4 class="st-settings-block-title">自动封禁</h4>
+                  <p class="st-settings-block-desc">频繁触发限流后自动临时拉黑 IP</p>
                 </div>
                 <div class="flex shrink-0 items-center gap-2.5">
                   <UiSwitch
@@ -261,7 +259,7 @@ onMounted(() => {
                   />
                 </div>
               </div>
-              <div class="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div v-if="form.rateLimitEnabled && form.autoBanEnabled" class="mt-3 grid grid-cols-2 gap-3">
                 <div>
                   <label class="st-label">触发次数</label>
                   <input
@@ -272,7 +270,6 @@ onMounted(() => {
                     :disabled="!form.rateLimitEnabled || !form.autoBanEnabled"
                     class="field mono"
                   />
-                  <p class="st-hint">触发频率限制达到该次数后封禁，范围 5–100000</p>
                 </div>
                 <div>
                   <label class="st-label">封禁时长（分钟）</label>
@@ -283,16 +280,15 @@ onMounted(() => {
                     :disabled="!form.rateLimitEnabled || !form.autoBanEnabled"
                     class="field mono"
                   />
-                  <p class="st-hint">到期后自动解除封禁</p>
                 </div>
               </div>
             </div>
 
-            <div class="st-settings-block st-settings-block--divided">
+            <div class="st-settings-block rounded-card border border-line bg-soft p-3.5">
               <div class="flex items-start justify-between gap-4">
                 <div>
-                  <h4 class="st-settings-block-title">按订阅 ID 限制频率</h4>
-                  <p class="st-settings-block-desc">按订阅 ID 单独限制请求频率，超出返回 429</p>
+                  <h4 class="st-settings-block-title">订阅 ID 限流</h4>
+                  <p class="st-settings-block-desc">按订阅 ID 单独限制请求频率</p>
                 </div>
                 <div class="flex shrink-0 items-center gap-2.5">
                   <UiSwitch
@@ -301,7 +297,7 @@ onMounted(() => {
                   />
                 </div>
               </div>
-              <div class="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div v-if="form.subIdRateLimitEnabled" class="mt-3 grid grid-cols-2 gap-3">
                 <div>
                   <label class="st-label">统计时间段（秒）</label>
                   <input
@@ -312,7 +308,6 @@ onMounted(() => {
                     :disabled="!form.subIdRateLimitEnabled"
                     class="field mono"
                   />
-                  <p class="st-hint">范围 1–3600 秒</p>
                 </div>
                 <div>
                   <label class="st-label">单订阅 ID 最大请求数</label>
@@ -324,39 +319,37 @@ onMounted(() => {
                     :disabled="!form.subIdRateLimitEnabled"
                     class="field mono"
                   />
-                  <p class="st-hint">超出返回 429</p>
                 </div>
               </div>
             </div>
 
-            <div class="st-settings-block st-settings-block--divided">
+            <div class="st-settings-block rounded-card border border-line bg-soft p-3.5">
               <div class="flex items-start justify-between gap-4">
                 <div>
                   <h4 class="st-settings-block-title">反向代理 IP 透传</h4>
-                  <p class="st-settings-block-desc">信任反向代理请求头，记录真实客户端 IP</p>
+                  <p class="st-settings-block-desc">从可信代理获取真实客户端 IP</p>
                 </div>
                 <div class="flex shrink-0 items-center gap-2.5">
                   <UiSwitch v-model="form.trustProxy" label="信任反向代理请求头" />
                 </div>
               </div>
-              <div class="mt-4">
+              <div v-if="form.trustProxy" class="mt-3">
                 <label class="st-label">可信代理 IP / 网段</label>
                 <input
                   v-model="form.trustedProxies"
                   type="text"
-                  :disabled="!form.trustProxy"
                   placeholder="127.0.0.1,::1"
                   class="field mono"
                 />
                 <p class="st-hint">
-                  仅当直连来源命中列表时才采用 X-Forwarded-For / X-Real-IP / CF-Connecting-IP；支持 IP 或 CIDR，逗号分隔。建议只填写实际代理的精确 IP（例如 Nginx 容器地址），避免填写整个私网网段导致其他容器伪造客户端 IP；公网直连时请保持关闭。
+                  仅信任列表内的代理转发头（X-Forwarded-For 等），支持 IP 或 CIDR，逗号分隔；公网直连请保持关闭。
                 </p>
               </div>
             </div>
           </div>
         </section>
 
-        <section id="settings-version" class="st-card st-settings-section lg:col-span-2">
+        <section id="settings-version" class="st-card st-settings-section">
           <header class="st-settings-section-head">
             <div class="st-settings-head-main">
               <span class="st-head-icon st-head-icon--cyan"><Tag class="h-3.5 w-3.5" /></span>
@@ -371,10 +364,10 @@ onMounted(() => {
                   v-model="form.versionProvider"
                   type="text"
                   maxlength="64"
-                  placeholder="例如 mus；留空则不显示 provided by"
+                  placeholder="例如 mus"
                   class="field mono"
                 />
-                <p class="st-hint">留空时返回默认版本信息</p>
+                <p class="st-hint">留空则不显示提供者</p>
               </div>
               <div class="rounded-field border border-line bg-soft px-3.5 py-3">
                 <p class="text-[10.5px] tracking-[0.06em] text-ink-3">当前 /version 返回</p>
@@ -384,7 +377,7 @@ onMounted(() => {
           </div>
         </section>
 
-        <section id="settings-geo" class="st-card st-settings-section lg:col-span-2">
+        <section id="settings-geo" class="st-card st-settings-section">
           <header class="st-settings-section-head">
             <div class="st-settings-head-main">
               <span class="st-head-icon st-head-icon--blue"><MapPin class="h-3.5 w-3.5" /></span>
@@ -396,7 +389,7 @@ onMounted(() => {
               <div>
                 <label class="st-label">查询模式</label>
                 <UiSelect v-model="geoModeValue" :options="GEO_MODE_OPTIONS" aria-label="IP 归属地查询模式" />
-                <p class="st-hint">在线查询会调用第三方接口；本地与关闭模式不会发起外部请求</p>
+                <p class="st-hint">本地与关闭模式不会发起外部请求</p>
               </div>
               <div>
                 <label class="st-label">本地 MMDB 数据库路径</label>
@@ -406,82 +399,72 @@ onMounted(() => {
                   class="field mono"
                   placeholder="/data/GeoLite2-City.mmdb"
                 />
-                <p class="st-hint">支持 MaxMind GeoIP2 / GeoLite2 City 等 .mmdb（IPv4/IPv6）；仅本地模式必填</p>
+                <p class="st-hint">MaxMind .mmdb（IPv4/IPv6）；仅本地模式必填</p>
               </div>
             </div>
-            <div
-              class="mt-4 rounded-field border border-line bg-soft px-3 py-2 text-[11px] leading-relaxed text-ink-3"
-            >
-              模式说明：<strong class="text-ink">在线查询</strong> 优先外部接口；<strong class="text-ink">本地优先</strong>
-              命中本地库时离线返回，否则回退在线；<strong class="text-ink">仅本地</strong>
-              完全不请求外部接口；<strong class="text-ink">关闭</strong> 仅显示已缓存结果与内网/回环等本地标注。
-            </div>
+            <p class="st-hint">
+              在线：优先查询外部接口；本地优先：命中本地库即返回；仅本地：不请求外部；关闭：只显示缓存与内网标注。
+            </p>
           </div>
         </section>
 
 
-        <section id="settings-snapshot" class="st-card st-settings-section lg:col-span-2">
+        <section id="settings-snapshot" class="st-card st-settings-section">
           <header class="st-settings-section-head">
             <div class="st-settings-head-main">
               <span class="st-head-icon st-head-icon--green"><Layers class="h-3.5 w-3.5" /></span>
-              <h3>订阅节点快照</h3>
+              <h3>订阅快照</h3>
             </div>
           </header>
           <div class="st-settings-section-body">
             <div class="flex items-start justify-between gap-4">
               <div>
-                <h4 class="st-settings-block-title">保存订阅节点快照</h4>
-                <p class="st-settings-block-desc">自动保存可识别的订阅响应原文并解析节点；相同内容自动去重</p>
+                <h4 class="st-settings-block-title">保存订阅快照</h4>
+                <p class="st-settings-block-desc">保存可识别的订阅响应原文并解析节点，相同内容自动去重</p>
               </div>
               <div class="flex shrink-0 items-center gap-2.5">
-                <UiSwitch v-model="form.snapshotEnabled" label="启用订阅节点快照" />
+                <UiSwitch v-model="form.snapshotEnabled" label="启用订阅快照" />
               </div>
             </div>
-            <div class="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-3">
+            <div v-if="form.snapshotEnabled" class="mt-3 grid grid-cols-3 gap-3">
               <div>
-                <label class="st-label">最长保留天数</label>
+                <label class="st-label">保留天数</label>
                 <input
                   v-model.number="form.snapshotRetentionDays"
                   type="number"
                   min="1"
                   max="3650"
-                  :disabled="!form.snapshotEnabled"
                   class="field mono"
                 />
-                <p class="st-hint">范围 1–3650 天</p>
               </div>
               <div>
-                <label class="st-label">最大保留条数</label>
+                <label class="st-label">最多条数</label>
                 <input
                   v-model.number="form.snapshotMaxCount"
                   type="number"
                   min="1"
                   max="100000"
-                  :disabled="!form.snapshotEnabled"
                   class="field mono"
                 />
-                <p class="st-hint">超过后优先清理最旧快照</p>
               </div>
               <div>
-                <label class="st-label">总容量上限（MB）</label>
+                <label class="st-label">容量上限 MB</label>
                 <input
                   v-model.number="form.snapshotMaxTotalMb"
                   type="number"
                   min="1"
                   max="10240"
-                  :disabled="!form.snapshotEnabled"
                   class="field mono"
                 />
-                <p class="st-hint">压缩后存储占用，范围 1–10240 MB</p>
               </div>
             </div>
-            <p class="st-hint mt-4">
-              原始响应经 gzip 压缩后保存；配置 SUBGATE_SECRET_KEY 时额外使用 AES-256-GCM 加密。单个响应超过 4 MiB 时跳过保存。可在「订阅详情」查看节点并下载原始快照，在「系统 → 存储与数据」查看占用。
+            <p class="st-hint">
+              压缩存储，配置加密密钥后额外加密；单条超过 4 MiB 跳过。可在「订阅」详情中查看和下载。
             </p>
           </div>
         </section>
 
-        <section id="settings-data" class="st-card st-settings-section lg:col-span-2">
+        <section id="settings-data" class="st-card st-settings-section">
           <header class="st-settings-section-head">
             <div class="st-settings-head-main">
               <span class="st-head-icon st-head-icon--amber"><Database class="h-3.5 w-3.5" /></span>
@@ -499,7 +482,7 @@ onMounted(() => {
                   max="3650"
                   class="field mono"
                 />
-                <p class="st-hint">范围 1–3650 天，默认 30 天</p>
+
               </div>
               <div>
                 <label class="st-label">日志最大保留条数</label>
@@ -510,7 +493,7 @@ onMounted(() => {
                   max="10000000"
                   class="field mono"
                 />
-                <p class="st-hint">范围 1,000–10,000,000 条，默认 200,000 条</p>
+
               </div>
             </div>
             <div
@@ -526,7 +509,7 @@ onMounted(() => {
                 待清理 {{ (logStorage.expiredLogs + logStorage.overLimitLogs).toLocaleString() }} 条
               </span>
             </div>
-            <p class="st-hint">完整的数据库与缓存占用、分类清理入口位于「系统 → 存储与数据」。</p>
+            <p class="st-hint">详细占用与清理见「系统 → 存储与数据」。</p>
           </div>
         </section>
 
@@ -534,19 +517,12 @@ onMounted(() => {
           <header class="st-settings-section-head">
             <div class="st-settings-head-main">
               <span class="st-head-icon st-head-icon--blue"><Layers class="h-3.5 w-3.5" /></span>
-              <h3>转换器与 Docker 设置</h3>
+              <h3>转换器设置</h3>
             </div>
+            <UiButton type="button" variant="quiet" size="sm" @click="emit('openConverters')">
+              前往转换器
+            </UiButton>
           </header>
-          <div class="st-settings-section-body">
-            <p class="st-hint !mt-0">
-              托管转换器、能力路由、Docker 设置与权重建议已集中到「转换器」页。
-            </p>
-            <div class="mt-3">
-              <UiButton type="button" variant="quiet" size="sm" @click="emit('openConverters')">
-                前往转换器页
-              </UiButton>
-            </div>
-          </div>
         </section>
       </form>
     </template>

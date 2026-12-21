@@ -45,6 +45,7 @@ import DraftSaveBar from "./ui/DraftSaveBar.vue";
 import EmptyState from "./ui/EmptyState.vue";
 import UiButton from "./ui/UiButton.vue";
 import UiDialog from "./ui/UiDialog.vue";
+import UiSegmented from "./ui/UiSegmented.vue";
 import UiSelect from "./ui/UiSelect.vue";
 import UiSwitch from "./ui/UiSwitch.vue";
 
@@ -642,6 +643,11 @@ interface RuleForm {
 const filterDraft = ref(true);
 const ruleForms = ref<RuleForm[]>([]);
 const savingRules = ref(false);
+const routingView = ref<"rules" | "simulate">("rules");
+const routingViewOptions = [
+  { value: "rules", label: "路由规则" },
+  { value: "simulate", label: "路由模拟" },
+];
 
 function ruleToForm(rule: RoutingRule): RuleForm {
   return {
@@ -919,9 +925,7 @@ onMounted(() => {
             </UiButton>
           </div>
         </div>
-        <p class="st-hint mt-2">
-          自动登记为托管后端；地址、Token 与能力由实例管理，后端页不可直接修改或删除。
-        </p>
+        <p class="st-hint mt-2">自动登记为受保护的后端；地址、Token 与能力画像由实例自动维护。</p>
 
         <div v-if="instances.length > 0" class="st-auto-grid mt-4">
           <div v-for="inst in instances" :key="inst.id" class="st-card st-backend-card flex flex-col p-4">
@@ -1086,68 +1090,72 @@ onMounted(() => {
           </div>
         </div>
         <div v-else class="mt-4">
-          <EmptyState :icon="Boxes" title="尚未安装托管转换器" description="从目录安装 subconverter、Adapter 镜像或受管进程。" />
+          <EmptyState :icon="Boxes" title="尚未安装转换器" description="从下方快速安装，或点击「安装转换器」选择镜像与运行方式。" />
         </div>
       </section>
 
       <!-- Catalog -->
       <section id="converters-catalog" class="st-card p-4">
-        <div class="flex flex-wrap items-center justify-between gap-3">
-          <div class="st-card-head-main">
-            <span class="st-head-icon st-head-icon--blue"><FlaskConical class="h-3.5 w-3.5" /></span>
-            <h3 class="st-section-title">转换器目录</h3>
-          </div>
-          <UiButton @click="openInstall('subconverter', 'process')" variant="quiet" size="sm">
-            <Plus class="h-3.5 w-3.5" />
-            自定义安装
-          </UiButton>
+        <div class="st-card-head-main">
+          <span class="st-head-icon st-head-icon--blue"><FlaskConical class="h-3.5 w-3.5" /></span>
+          <h3 class="st-section-title">快速安装</h3>
+          <span class="st-pill">{{ catalogEngines.length }} 种</span>
         </div>
-        <div class="st-auto-grid mt-4">
-          <div v-for="entry in catalogEngines" :key="entry.id" class="st-card flex flex-col p-4">
+        <div class="st-auto-grid mt-3">
+          <div v-for="entry in catalogEngines" :key="entry.id" class="st-card flex flex-col p-3.5">
             <div class="flex items-start justify-between gap-2">
               <div class="min-w-0">
-                <h4 class="truncate font-display text-[0.95rem] font-semibold text-ink">{{ entry.name }}</h4>
+                <h4 class="truncate font-display text-[0.92rem] font-semibold text-ink">{{ entry.name }}</h4>
                 <p class="mono mt-0.5 truncate text-[11px] text-ink-3" :title="entry.image">
                   {{ entry.image || "自定义镜像" }}
                 </p>
               </div>
               <span class="st-pill shrink-0">{{ entry.id }}</span>
             </div>
-            <p class="mt-2 line-clamp-2 text-xs leading-relaxed text-ink-2" :title="entry.description">
+            <p class="mt-2 truncate text-[11.5px] text-ink-2" :title="entry.description">
               {{ entry.description }}
             </p>
             <p
-              class="mt-3 truncate rounded-field bg-soft px-2.5 py-1.5 text-[11px] text-ink-2"
+              class="mt-2 truncate rounded-field bg-soft px-2.5 py-1.5 text-[11px] text-ink-2"
               :title="capabilityTitle(entry.targets, entry.features)"
             >
               {{ capabilitySummary(entry.targets, entry.features) }}
             </p>
-            <div class="mt-3 flex flex-wrap gap-1.5">
-              <span v-for="tag in entry.tags" :key="tag" class="st-pill">{{ tag }}</span>
-              <span class="st-pill">端口 {{ entry.defaultPort }}</span>
-              <span class="st-pill">{{ entry.protocol }}</span>
-            </div>
-            <div class="mt-auto flex flex-wrap gap-2 pt-4">
-              <UiButton @click="openInstall(entry.id, 'docker')" variant="primary" size="sm">
-                <Download class="h-3.5 w-3.5" />
-                Docker 安装
-              </UiButton>
-              <UiButton @click="openInstall(entry.id, 'process')" variant="quiet" size="sm">
-                进程安装
-              </UiButton>
+            <div class="mt-auto flex flex-wrap items-center gap-2 pt-3">
+              <span class="text-[10.5px] text-ink-3">端口 {{ entry.defaultPort }} · {{ entry.protocol }} 协议</span>
+              <div class="ml-auto flex gap-1.5">
+                <UiButton @click="openInstall(entry.id, 'docker')" variant="primary" size="sm" class="h-7 px-2.5">
+                  <Download class="h-3 w-3" />
+                  Docker 安装
+                </UiButton>
+                <UiButton @click="openInstall(entry.id, 'process')" variant="quiet" size="sm" class="h-7 px-2.5">
+                  进程安装
+                </UiButton>
+              </div>
             </div>
           </div>
         </div>
       </section>
 
+      <section class="st-card flex flex-wrap items-center justify-between gap-3 px-4 py-2.5">
+        <div class="st-card-head-main">
+          <span class="st-head-icon st-head-icon--blue"><Settings2 class="h-3.5 w-3.5" /></span>
+          <h3 class="st-section-title">能力路由</h3>
+          <span class="st-pill">{{ ruleForms.length }} 条规则</span>
+          <span class="st-pill" :class="filterDraft ? 'st-pill--ok' : 'st-pill--warn'">
+            {{ filterDraft ? "过滤已启用" : "过滤已关闭" }}
+          </span>
+          <span v-if="rulesDirty" class="st-pill st-pill--warn">未保存</span>
+        </div>
+        <UiSegmented v-model="routingView" :options="routingViewOptions" aria-label="能力路由视图" />
+      </section>
+
       <!-- Routing rules -->
-      <section id="converters-rules" class="st-card p-4">
+      <section v-if="routingView === 'rules'" id="converters-rules" class="st-card p-4">
         <div class="flex flex-wrap items-center justify-between gap-3">
-          <div class="st-card-head-main">
-            <span class="st-head-icon st-head-icon--blue"><Settings2 class="h-3.5 w-3.5" /></span>
-            <h3 class="st-section-title">能力路由规则</h3>
-            <span v-if="rulesDirty" class="st-pill st-pill--warn">未保存</span>
-          </div>
+          <p class="st-hint !mt-0 max-w-[560px]">
+            按顺序匹配规则并筛选后端；严格规则默认排除未配置能力的后端，关闭过滤后仅按 target 筛选。
+          </p>
           <div class="flex flex-wrap items-center gap-2">
             <span class="flex items-center gap-2 text-xs text-ink-2">
               <UiSwitch v-model="filterDraft" label="启用能力过滤" />
@@ -1163,19 +1171,17 @@ onMounted(() => {
             </UiButton>
           </div>
         </div>
-        <p class="st-hint mt-2">
-          按顺序匹配规则并筛选后端；严格规则默认排除未配置能力的后端。关闭后仅保留基础 target 过滤。
-        </p>
 
-        <div v-if="ruleForms.length === 0" class="mt-4">
-          <EmptyState
-            :icon="Settings2"
-            title="尚未配置路由规则"
-            description="未命中时按 target 与能力画像过滤。"
-          />
+        <div
+          v-if="ruleForms.length === 0"
+          class="mt-3 flex flex-wrap items-center gap-2 rounded-card border border-dashed border-line bg-soft px-3 py-2.5 text-xs text-ink-3"
+        >
+          <Settings2 class="h-3.5 w-3.5 shrink-0" />
+          <span class="text-ink-2">尚未配置路由规则</span>
+          <span>· 未命中时按 target 与能力画像过滤。</span>
         </div>
 
-        <div v-else class="mt-4 space-y-4">
+        <div v-else class="mt-3 space-y-4">
           <div v-for="(form, idx) in ruleForms" :key="form.id + ':' + idx" class="rounded-card border border-line bg-soft p-4">
             <div class="flex flex-wrap items-center gap-2">
               <span class="pill-index mono text-[11px] text-ink-3">#{{ idx + 1 }}</span>
@@ -1282,13 +1288,13 @@ onMounted(() => {
       </section>
 
       <!-- Simulator -->
-      <section id="converters-simulate" class="st-card p-4">
+      <section v-else id="converters-simulate" class="st-card p-4">
         <div class="st-card-head-main">
           <span class="st-head-icon st-head-icon--blue"><Activity class="h-3.5 w-3.5" /></span>
-          <h3 class="st-section-title">路由模拟器</h3>
-          <span class="st-pill">仅模拟</span>
+          <h3 class="st-section-title">路由模拟</h3>
+          <span class="st-pill">仅模拟，不影响真实分配</span>
         </div>
-        <div class="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        <div class="mt-3 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
           <div>
             <label class="st-label">目标格式</label>
             <input v-model="simForm.target" type="text" class="field mono" />
@@ -1408,6 +1414,7 @@ onMounted(() => {
         </div>
       </section>
 
+      <div class="grid grid-cols-1 gap-3 xl:grid-cols-2">
       <!-- Docker settings -->
       <section id="converters-docker" class="st-card p-4">
         <div class="st-card-head-main">
@@ -1426,7 +1433,7 @@ onMounted(() => {
               placeholder="http://docker-socket-proxy:2375"
               class="field mono"
             />
-            <p class="st-hint">通过受限 docker-socket-proxy 暴露；不支持 unix://。</p>
+            <p class="st-hint">通过受限 docker-socket-proxy 暴露，不支持 unix://。</p>
           </div>
           <div>
             <label class="st-label">默认容器网络（可选）</label>
@@ -1451,7 +1458,7 @@ onMounted(() => {
                 刷新
               </UiButton>
             </div>
-            <p class="st-hint">实例未单独指定网络时使用；留空自动识别 subgate 所在网络。</p>
+            <p class="st-hint">实例未单独指定时使用；留空自动识别当前网络。</p>
             <p v-if="dockerNetworksError" class="st-hint text-warn">{{ dockerNetworksError }}</p>
           </div>
         </div>
@@ -1464,7 +1471,11 @@ onMounted(() => {
             <Play v-if="!testingSettings" class="h-3.5 w-3.5" />
             测试连接
           </UiButton>
-          <span v-if="converterSettings?.convertersDir" class="mono ml-auto text-[11px] text-ink-3">
+          <span
+            v-if="converterSettings?.convertersDir"
+            class="mono min-w-0 max-w-full truncate text-[11px] text-ink-3"
+            :title="converterSettings.convertersDir"
+          >
             进程目录：{{ converterSettings.convertersDir }}
           </span>
         </div>
@@ -1476,7 +1487,7 @@ onMounted(() => {
           <template v-else>{{ testResult.error || "连接失败" }}</template>
         </div>
         <p class="mt-3 rounded-field bg-warn-soft px-3 py-2 text-[11px] leading-relaxed text-warn">
-          安全提示：Docker API 具备宿主机容器管理权限，请在可信内网通过受限代理使用，勿暴露公网。
+          安全提示：Docker API 可管理宿主机容器，仅限可信内网使用，切勿暴露公网。
         </p>
       </section>
 
@@ -1485,8 +1496,8 @@ onMounted(() => {
         <div class="flex flex-wrap items-center justify-between gap-3">
           <div class="st-card-head-main">
             <span class="st-head-icon st-head-icon--blue"><Activity class="h-3.5 w-3.5" /></span>
-            <h3 class="st-section-title">指标权重建议</h3>
-            <span class="st-pill">不自动修改权重</span>
+            <h3 class="st-section-title">权重建议</h3>
+            <span class="st-pill">仅供参考，不自动修改</span>
           </div>
           <UiButton :disabled="loadingWeight" @click="refreshWeight" variant="quiet" size="sm">
             <RefreshCw class="h-3.5 w-3.5" :class="{ 'animate-spin': loadingWeight }" />
@@ -1497,30 +1508,36 @@ onMounted(() => {
           <div
             v-for="item in weight.items"
             :key="item.backendId"
-            class="flex flex-wrap items-center gap-2 rounded-field border border-line bg-soft px-3 py-2 text-xs"
+            class="rounded-field border border-line bg-soft px-3 py-2 text-xs"
           >
-            <span class="font-medium text-ink">{{ item.name }}</span>
-            <span v-if="item.lowSample" class="st-pill st-pill--warn">样本不足</span>
-            <span v-if="!item.enabled" class="st-pill">已停用</span>
-            <span v-if="item.drain" class="st-pill">排空中</span>
-            <span class="st-pill" :class="item.online ? 'st-pill--ok' : 'st-pill--danger'">{{ item.online ? "在线" : "离线" }}</span>
-            <span class="mono text-ink-2">
-              权重 {{ item.currentWeight }} → <strong class="text-ink">{{ item.suggestedWeight }}</strong>
-            </span>
-            <span class="text-ink-3">
+            <div class="flex flex-wrap items-center gap-1.5">
+              <span class="font-medium text-ink">{{ item.name }}</span>
+              <span v-if="item.lowSample" class="st-pill st-pill--warn">样本不足</span>
+              <span v-if="!item.enabled" class="st-pill">已停用</span>
+              <span v-if="item.drain" class="st-pill">排空中</span>
+              <span class="st-pill" :class="item.online ? 'st-pill--ok' : 'st-pill--danger'">
+                {{ item.online ? "在线" : "离线" }}
+              </span>
+              <span class="mono ml-auto text-ink-2">
+                权重 {{ item.currentWeight }} → <strong class="text-ink">{{ item.suggestedWeight }}</strong>
+              </span>
+            </div>
+            <p class="mt-1 text-[11px] text-ink-3">
               请求 {{ item.requests }} · 成功率 {{ Math.round((item.successRate || 0) * 100) }}% · 延迟 {{ item.ewmaLatencyMs ?? "—" }} ms
-            </span>
-            <span class="min-w-0 flex-1 text-[11px] text-ink-3">{{ item.rationale }}</span>
-            <UiButton
-              v-if="item.suggestedWeight !== item.currentWeight && item.enabled && !item.drain"
-              :disabled="busyKey !== null"
-              variant="quiet"
-              size="sm"
-              class="h-7 px-2.5"
-              @click="applyWeight(item)"
-            >
-              应用
-            </UiButton>
+            </p>
+            <div class="mt-1.5 flex items-center justify-between gap-2">
+              <span class="min-w-0 flex-1 text-[11px] leading-relaxed text-ink-3">{{ item.rationale }}</span>
+              <UiButton
+                v-if="item.suggestedWeight !== item.currentWeight && item.enabled && !item.drain"
+                :disabled="busyKey !== null"
+                variant="quiet"
+                size="sm"
+                class="h-7 shrink-0 px-2.5"
+                @click="applyWeight(item)"
+              >
+                应用
+              </UiButton>
+            </div>
           </div>
         </div>
         <div v-else class="mt-4">
@@ -1530,6 +1547,7 @@ onMounted(() => {
           <li v-for="note in weight.notes" :key="note">· {{ note }}</li>
         </ul>
       </section>
+      </div>
     </template>
 
     <!-- Install dialog -->

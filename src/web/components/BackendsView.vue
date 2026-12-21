@@ -50,8 +50,8 @@ const emit = defineEmits<{
 
 const STRATEGY_OPTIONS = [
   { value: "weighted_rr", label: "按权重轮流分配（推荐）" },
-  { value: "least_latency", label: "优先最快的节点" },
-  { value: "sticky", label: "固定使用同一节点" },
+  { value: "least_latency", label: "优先最快的后端" },
+  { value: "sticky", label: "固定使用同一后端" },
 ];
 const STICKY_KEY_OPTIONS = [
   { value: "sub_id", label: "订阅 ID" },
@@ -123,8 +123,8 @@ const strategyLabel = computed(
 const strategyShortLabel = computed(() => {
   const labels: Record<string, string> = {
     weighted_rr: "按权重轮流",
-    least_latency: "优先最快节点",
-    sticky: "固定节点",
+    least_latency: "优先最快后端",
+    sticky: "固定后端",
   };
   return labels[routingForm.strategy] ?? "按权重轮流";
 });
@@ -214,7 +214,7 @@ function routingProblem(): string | null {
   if (!inRange(f.failureThreshold, 1, 100)) return "连续失败阈值需为 1–100 的整数";
   if (!inRange(f.cooldownSec, 1, 3600)) return "暂停恢复等待需为 1–3600 秒";
   if (!inRange(f.canaryPercent, 0, 100)) return "试用比例需为 0–100 的整数";
-  if (f.canaryPercent > 0 && f.canaryBackendId == null) return "试用比例大于 0 时请选择试用节点";
+  if (f.canaryPercent > 0 && f.canaryBackendId == null) return "试用比例大于 0 时请选择试用后端";
   if (!inRange(f.cacheTtlSec, 1, 86400)) return "缓存有效期需为 1–86400 秒";
   if (!inRange(f.cacheMaxEntries, 1, 10000)) return "最多缓存条数需为 1–10000 的整数";
   if (!inRange(f.cacheMaxBodyBytes, 1024, 67108864)) return "单条结果最大体积需为 1024–67108864 字节";
@@ -272,10 +272,10 @@ async function toggleField(backend: BackendView, field: "enabled" | "drain") {
   togglingFields.add(key);
   try {
     await api.updateBackend(backend.id, { [field]: !backend[field] });
-    emit("notify", `已更新节点「${backend.name}」`, "ok");
+    emit("notify", `已更新后端「${backend.name}」`, "ok");
     emit("refresh");
   } catch (err) {
-    emit("notify", `更新节点失败：${err instanceof Error ? err.message : "未知错误"}`, "err");
+    emit("notify", `更新后端失败：${err instanceof Error ? err.message : "未知错误"}`, "err");
   } finally {
     togglingFields.delete(key);
   }
@@ -349,7 +349,7 @@ async function runAllAction(action: BackendAction, label: string) {
     const okCount = res.results.filter((r) => r.ok).length;
     const failed = res.results.length - okCount;
     if (res.ok) {
-      emit("notify", `全部节点${label}成功（${okCount}/${res.results.length}）`, "ok");
+      emit("notify", `全部后端${label}成功（${okCount}/${res.results.length}）`, "ok");
     } else {
       emit("notify", `${label}完成：${okCount} 成功，${failed} 失败`, "err");
     }
@@ -538,7 +538,7 @@ function openEdit(backend: BackendView) {
 
 async function submitModal() {
   if (!modal.name.trim()) {
-    modal.error = "请输入节点名称";
+    modal.error = "请输入后端名称";
     return;
   }
   if (!modal.isManaged && !modal.url.trim()) {
@@ -583,10 +583,10 @@ async function submitModal() {
     }
     if (modal.mode === "create") {
       await api.createBackend(payload);
-      emit("notify", `已添加节点：${payload.name}`, "ok");
+      emit("notify", `已添加后端：${payload.name}`, "ok");
     } else if (modal.id !== null) {
       await api.updateBackend(modal.id, payload);
-      emit("notify", `已更新节点：${payload.name}`, "ok");
+      emit("notify", `已更新后端：${payload.name}`, "ok");
     }
     modal.open = false;
     emit("refresh");
@@ -649,7 +649,7 @@ async function confirmDelete() {
   try {
     await api.deleteBackend(target.id);
     pendingDelete.value = null;
-    emit("notify", `已删除节点：${target.name}`, "ok");
+    emit("notify", `已删除后端：${target.name}`, "ok");
     emit("refresh");
   } catch (err) {
     emit("notify", `删除失败：${err instanceof Error ? err.message : "未知错误"}`, "err");
@@ -680,12 +680,12 @@ onMounted(() => {
       <section class="st-card st-stats-card" aria-label="后端池概览指标">
       <div class="st-stats-grid">
         <div class="st-stat-cell">
-          <p class="st-stat-label">在线节点</p>
+          <p class="st-stat-label">在线后端</p>
           <p class="st-stat-value">
             {{ summary?.healthy ?? 0 }}
             <span class="st-stat-value__unit">/ {{ summary?.enabled ?? 0 }}</span>
           </p>
-          <p class="st-stat-meta">共 {{ summary?.total ?? 0 }} 个节点</p>
+          <p class="st-stat-meta">共 {{ summary?.total ?? 0 }} 个后端</p>
         </div>
         <div class="st-stat-cell">
           <p class="st-stat-label">分配方式</p>
@@ -695,7 +695,7 @@ onMounted(() => {
           </p>
         </div>
         <div class="st-stat-cell">
-          <p class="st-stat-label">暂停节点</p>
+          <p class="st-stat-label">暂停后端</p>
           <p class="st-stat-value">
             {{ summary?.openCircuit ?? 0 }}
             <span class="st-stat-value__unit">/ {{ summary?.draining ?? 0 }}</span>
@@ -726,7 +726,7 @@ onMounted(() => {
         </UiButton>
         <UiButton @click="openCreate" variant="primary" size="sm">
           <Plus class="h-3.5 w-3.5" />
-          添加节点
+          添加后端
         </UiButton>
       </div>
     </div>
@@ -753,7 +753,7 @@ onMounted(() => {
       </div>
 
       <div
-        v-if="cacheStats"
+        v-if="cacheStats && (routingForm.cacheEnabled || cacheStats.entries > 0)"
         class="mt-4 flex flex-wrap items-center gap-x-4 gap-y-1.5 rounded-field border border-line bg-soft px-3 py-2 text-[11px] text-ink-3"
       >
         <span>已缓存 <strong class="mono text-ink">{{ cacheStats.entries }}</strong> / {{ cacheStats.maxEntries }} 条</span>
@@ -790,9 +790,9 @@ onMounted(() => {
             <p class="st-hint">权重越高，分到的请求越多</p>
           </div>
           <div>
-            <label class="st-label">固定依据（固定节点时生效）</label>
+            <label class="st-label">固定依据（固定后端时生效）</label>
             <UiSelect v-model="routingForm.stickyKey" :options="STICKY_KEY_OPTIONS" aria-label="固定依据" />
-            <p class="st-hint">同一来源固定使用同一节点</p>
+            <p class="st-hint">同一来源固定使用同一后端</p>
           </div>
           <div>
             <label class="st-label">最多尝试次数</label>
@@ -857,8 +857,8 @@ onMounted(() => {
             />
           </div>
           <div>
-            <label class="st-label">试用节点</label>
-            <UiSelect v-model="canaryValue" :options="canaryOptions" aria-label="试用节点" />
+            <label class="st-label">试用后端</label>
+            <UiSelect v-model="canaryValue" :options="canaryOptions" aria-label="试用后端" />
           </div>
           <div>
             <label class="st-label">试用比例（%）</label>
@@ -869,7 +869,7 @@ onMounted(() => {
               max="100"
               class="field mono"
             />
-            <p class="st-hint">按订阅 ID 分配，比例内的订阅优先使用该节点</p>
+            <p class="st-hint">按订阅 ID 分配，比例内的订阅优先使用该后端</p>
           </div>
         </div>
 
@@ -969,7 +969,7 @@ onMounted(() => {
               {{ b.failures }}
             </div>
           </div>
-          <div title="其他节点失败后，改由本节点处理的次数">
+          <div title="其他后端失败后，改由本后端处理的次数">
             <div class="text-[10px] text-ink-3">接手</div>
             <div class="mono mt-0.5 text-sm font-medium text-ink">{{ b.failoversIn }}</div>
           </div>
@@ -1007,7 +1007,7 @@ onMounted(() => {
             <UiSwitch
               :model-value="b.enabled"
               :disabled="togglingFields.has('enabled:' + b.id)"
-              :label="b.enabled ? '停用节点' : '启用节点'"
+              :label="b.enabled ? '停用后端' : '启用后端'"
               @update:model-value="toggleField(b, 'enabled')"
             />
             启用
@@ -1060,8 +1060,8 @@ onMounted(() => {
             <button
               type="button"
               class="st-icon-btn h-8 w-8"
-              title="编辑节点"
-              aria-label="编辑节点"
+              title="编辑后端"
+              aria-label="编辑后端"
               @click="openEdit(b)"
             >
               <Pencil class="h-3.5 w-3.5" />
@@ -1069,8 +1069,8 @@ onMounted(() => {
             <button
               type="button"
               class="st-icon-btn st-icon-btn--danger h-8 w-8"
-              title="删除节点"
-              aria-label="删除节点"
+              title="删除后端"
+              aria-label="删除后端"
               @click="pendingDelete = b"
             >
               <Trash2 class="h-3.5 w-3.5" />
@@ -1079,12 +1079,12 @@ onMounted(() => {
         </div>
       </div>
     </div>
-    <div v-else class="st-card"><EmptyState :icon="Server" title="尚未配置后端节点" /></div>
+    <div v-else class="st-card"><EmptyState :icon="Server" title="尚未配置后端" /></div>
 
     <!-- Add/Edit modal -->
     <UiDialog
       :open="modal.open"
-      :title="modal.mode === 'create' ? '添加后端节点' : `编辑节点 · ${modal.name}`"
+      :title="modal.mode === 'create' ? '添加后端' : `编辑后端 · ${modal.name}`"
       :subtitle="modal.mode === 'create' && modal.addMode === 'converter' ? '自动关联已部署转换器并带出地址、Token 与能力画像' : '保存后立即生效'"
       size="md"
       @update:open="(value) => !value && (modal.open = false)"
@@ -1202,7 +1202,7 @@ onMounted(() => {
                   </div>
                   <div class="flex flex-wrap items-center gap-6 border-t border-line pt-4">
                     <label class="flex items-center gap-2.5 text-xs text-ink-2">
-                      <UiSwitch v-model="modal.bindEnabled" label="启用节点" />
+                      <UiSwitch v-model="modal.bindEnabled" label="启用后端" />
                       启用
                     </label>
                     <label class="flex items-center gap-2.5 text-xs text-ink-2">
@@ -1219,7 +1219,7 @@ onMounted(() => {
         <template v-else>
           <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <div>
-            <label class="st-label">节点名称</label>
+            <label class="st-label">后端名称</label>
             <input v-model="modal.name" type="text" placeholder="例如 主力-东京" class="field" :disabled="modal.isManaged" />
           </div>
           <div>
@@ -1319,12 +1319,12 @@ onMounted(() => {
 
         <div class="flex flex-wrap items-center gap-6 border-t border-line pt-4">
           <label class="flex items-center gap-2.5 text-xs text-ink-2">
-            <UiSwitch v-model="modal.enabled" label="启用节点" />
+            <UiSwitch v-model="modal.enabled" label="启用后端" />
             启用
           </label>
           <label class="flex items-center gap-2.5 text-xs text-ink-2">
             <UiSwitch v-model="modal.drain" :disabled="!modal.enabled" label="暂停接新请求" />
-            暂停接新请求（不参与分流，保留节点配置）
+            暂停接新请求（不参与分流，保留后端配置）
           </label>
         </div>
         </template>
@@ -1375,16 +1375,16 @@ onMounted(() => {
           :loading="modal.submitting"
         >
           <Save v-if="!modal.submitting" class="h-3.5 w-3.5" />
-          {{ modal.submitting ? "保存中..." : modal.mode === "create" ? "添加节点" : "保存修改" }}
+          {{ modal.submitting ? "保存中..." : modal.mode === "create" ? "添加后端" : "保存修改" }}
         </UiButton>
       </template>
     </UiDialog>
 
     <ConfirmDialog
       :open="pendingDelete !== null"
-      title="删除后端节点"
-      :message="pendingDelete ? `确认删除节点「${pendingDelete.name}」（${pendingDelete.url}）吗？删除后会立即从后端节点列表中移除。` : ''"
-      confirm-label="删除节点"
+      title="删除后端"
+      :message="pendingDelete ? `确认删除后端「${pendingDelete.name}」（${pendingDelete.url}）吗？删除后会立即从后端列表中移除。` : ''"
+      confirm-label="删除后端"
       :loading="deleting"
       @update:open="(value) => !value && (pendingDelete = null)"
       @confirm="confirmDelete"

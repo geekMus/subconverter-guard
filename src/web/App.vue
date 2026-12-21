@@ -51,8 +51,8 @@ const NAV_ITEMS: NavItem[] = [
   { key: "logs", label: "请求日志", title: "请求日志", group: "监控", icon: ScrollText },
   { key: "blacklist", label: "黑名单", title: "黑名单", group: "监控", icon: ShieldBan },
   { key: "subscriptions", label: "订阅", title: "订阅统计", group: "监控", icon: Gauge },
-  { key: "backends", label: "后端", title: "后端节点", group: "节点", icon: Server },
-  { key: "converters", label: "转换器", title: "转换器与路由", group: "节点", icon: Boxes },
+  { key: "backends", label: "后端", title: "后端", group: "节点", icon: Server },
+  { key: "converters", label: "转换器", title: "转换器", group: "节点", icon: Boxes },
   { key: "convert", label: "转换测试", title: "转换测试", group: "节点", icon: FlaskConical },
   { key: "settings", label: "设置", title: "设置", group: "系统", icon: Settings },
   { key: "system", label: "系统", title: "系统", group: "系统", icon: Wrench },
@@ -83,6 +83,28 @@ const appVersion = ref("");
 const stats = ref<DashboardStats | null>(null);
 const pool = ref<BackendListResponse | null>(null);
 const loadingOverview = ref(false);
+let overviewRefreshing = false;
+let overviewTimer: ReturnType<typeof setInterval> | null = null;
+const BACKGROUND_REFRESH_MS = 15000;
+
+function startBackgroundRefresh() {
+  stopBackgroundRefresh();
+  overviewTimer = setInterval(() => {
+    if (!authenticated.value || document.hidden) return;
+    void refreshOverview(true);
+  }, BACKGROUND_REFRESH_MS);
+}
+
+function stopBackgroundRefresh() {
+  if (overviewTimer) {
+    clearInterval(overviewTimer);
+    overviewTimer = null;
+  }
+}
+
+function handleVisibilityChange() {
+  if (!document.hidden && authenticated.value) void refreshOverview(true);
+}
 
 const logPreset = ref<{ ip?: string; domain?: string; subId?: string; target?: string } | null>(null);
 const blacklistRef = ref<InstanceType<typeof BlacklistView> | null>(null);
@@ -230,16 +252,21 @@ function handleDocumentKeydown(event: KeyboardEvent) {
   if (event.key === "Escape") drawerOpen.value = false;
 }
 
-async function refreshOverview() {
-  loadingOverview.value = true;
+async function refreshOverview(silent = false) {
+  if (overviewRefreshing) return;
+  overviewRefreshing = true;
+  if (!silent) loadingOverview.value = true;
   try {
     const [s, b] = await Promise.all([api.stats(24), api.backends()]);
     stats.value = s;
     pool.value = b;
   } catch (err) {
-    notify(`加载概览失败：${err instanceof Error ? err.message : "未知错误"}`, "err");
+    if (!silent) {
+      notify(`加载概览失败：${err instanceof Error ? err.message : "未知错误"}`, "err");
+    }
   } finally {
-    loadingOverview.value = false;
+    overviewRefreshing = false;
+    if (!silent) loadingOverview.value = false;
   }
 }
 
@@ -250,7 +277,10 @@ async function checkAuth() {
     authenticated.value = state.authenticated;
     authRequired.value = state.authRequired;
     applyVersion(state.version);
-    if (state.authenticated) await refreshOverview();
+    if (state.authenticated) {
+      await refreshOverview();
+      startBackgroundRefresh();
+    }
   } catch {
     authenticated.value = false;
   } finally {
@@ -263,9 +293,11 @@ async function handleAuthenticated(state?: AuthState) {
   authenticated.value = true;
   authRequired.value = true;
   await refreshOverview();
+  startBackgroundRefresh();
 }
 
 async function performLogout() {
+  stopBackgroundRefresh();
   await api.logout().catch(() => {});
   authenticated.value = false;
   drawerOpen.value = false;
@@ -286,6 +318,7 @@ function handleLogout() {
 
 function handleAuthExpired() {
   if (checkingAuth.value) return;
+  stopBackgroundRefresh();
   authenticated.value = false;
   authRequired.value = true;
   stats.value = null;
@@ -343,14 +376,17 @@ onMounted(() => {
   window.addEventListener("sg-auth-expired", handleAuthExpired);
   window.addEventListener("beforeunload", handleBeforeUnload);
   document.addEventListener("keydown", handleDocumentKeydown);
+  document.addEventListener("visibilitychange", handleVisibilityChange);
   disposeTableScrollMask = initTableScrollMask();
   checkAuth();
 });
 
 onBeforeUnmount(() => {
+  stopBackgroundRefresh();
   window.removeEventListener("sg-auth-expired", handleAuthExpired);
   window.removeEventListener("beforeunload", handleBeforeUnload);
   document.removeEventListener("keydown", handleDocumentKeydown);
+  document.removeEventListener("visibilitychange", handleVisibilityChange);
   disposeTableScrollMask?.();
   disposeTableScrollMask = null;
   for (const timer of toastTimers.values()) clearTimeout(timer);
@@ -434,7 +470,6 @@ onBeforeUnmount(() => {
       </header>
 
       <main ref="mainRef" class="st-main">
-        <Transition name="st-view" mode="out-in">
           <OverviewView
             v-if="activeTab === 'overview'"
             key="overview"
@@ -514,7 +549,6 @@ onBeforeUnmount(() => {
             @notify="notify"
             @config-imported="handleConfigImported"
           />
-        </Transition>
       </main>
     </div>
 

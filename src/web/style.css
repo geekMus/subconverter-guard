@@ -1493,7 +1493,7 @@
   }
   .st-auto-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
     gap: 12px;
     align-items: stretch;
   }
@@ -2316,10 +2316,57 @@
 
   /* 转换测试 */
   .st-convert-embed-card {
+    position: relative;
     display: flex;
     flex: 1 1 auto;
     min-height: 360px;
     overflow: hidden;
+  }
+  .st-convert-loading {
+    position: absolute;
+    inset: 0;
+    z-index: 2;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    padding: 16px;
+    background: var(--st-bg);
+    text-align: center;
+  }
+  .st-convert-loading-title {
+    margin: 0;
+    color: var(--st-ink-2);
+    font-size: 12px;
+  }
+  .st-convert-loading-hint {
+    max-width: 38ch;
+    margin: 0;
+    color: var(--st-ink-3);
+    font-size: 11px;
+    line-height: 1.5;
+  }
+  .st-convert-open {
+    position: absolute;
+    top: 10px;
+    right: 10px;
+    z-index: 3;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 4px 8px;
+    border: 1px solid var(--st-line);
+    border-radius: 8px;
+    background: color-mix(in srgb, var(--st-bg) 88%, transparent);
+    color: var(--st-ink-2);
+    font-size: 11px;
+    text-decoration: none;
+    backdrop-filter: blur(8px);
+  }
+  .st-convert-open:hover {
+    border-color: color-mix(in srgb, var(--st-brand) 40%, var(--st-line));
+    color: var(--st-ink);
   }
   .st-convert-frame {
     display: block;
