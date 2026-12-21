@@ -38,6 +38,7 @@ import SettingsView from "./components/SettingsView.vue";
 import SubscriptionsView from "./components/SubscriptionsView.vue";
 import SystemView from "./components/SystemView.vue";
 import BrandMark from "./components/ui/BrandMark.vue";
+import UiScrollArea from "./components/ui/UiScrollArea.vue";
 import ConfirmDialog from "./components/ui/ConfirmDialog.vue";
 import ThemeToggle from "./components/ui/ThemeToggle.vue";
 import VersionDialog from "./components/VersionDialog.vue";
@@ -101,10 +102,10 @@ function readTabFromHash(): TabKey {
 }
 
 const activeTab = ref<TabKey>(readTabFromHash());
-const mainRef = ref<HTMLElement | null>(null);
+const mainRef = ref<InstanceType<typeof UiScrollArea> | null>(null);
 
 watch(activeTab, (tab) => {
-  mainRef.value?.scrollTo({ top: 0 });
+  mainRef.value?.scrollToTop();
   const nextHash = `#${tab}`;
   if (window.location.hash !== nextHash) {
     window.history.replaceState(null, "", `${window.location.pathname}${window.location.search}${nextHash}`);
@@ -516,7 +517,7 @@ onBeforeUnmount(() => {
         </div>
       </header>
 
-      <main ref="mainRef" class="st-main">
+      <UiScrollArea ref="mainRef" as="main" class="st-main" axis="y">
           <OverviewView
             v-if="activeTab === 'overview'"
             key="overview"
@@ -601,7 +602,7 @@ onBeforeUnmount(() => {
             @notify="notify"
             @config-imported="handleConfigImported"
           />
-      </main>
+      </UiScrollArea>
     </div>
 
     <Transition name="st-drawer">

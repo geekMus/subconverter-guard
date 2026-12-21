@@ -23,6 +23,7 @@ import type { DataTableColumn } from "./ui/dataTable";
 import { useTablePageSize } from "../tablePageSize";
 import UiDialog from "./ui/UiDialog.vue";
 import UiPagination from "./ui/UiPagination.vue";
+import UiScrollArea from "./ui/UiScrollArea.vue";
 import UiSelect from "./ui/UiSelect.vue";
 import UiButton from "./ui/UiButton.vue";
 
@@ -1314,7 +1315,7 @@ onMounted(() => {
                   </UiButton>
                 </template>
                 <template #expanded="{ row: node }">
-                  <pre class="mono max-h-48 overflow-auto whitespace-pre-wrap break-all px-3 py-2 text-[10.5px] leading-relaxed text-ink-2">{{ formatNodeDetail(node) }}</pre>
+                  <UiScrollArea as="pre" axis="both" class="mono max-h-48 whitespace-pre-wrap break-all px-3 py-2 text-[10.5px] leading-relaxed text-ink-2">{{ formatNodeDetail(node) }}</UiScrollArea>
                 </template>
               </DataTable>
             </template>

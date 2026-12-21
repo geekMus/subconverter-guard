@@ -258,6 +258,55 @@ html.dark {
   line-height: 1;
 }
 
+/* Shared scroll areas (native scrollbars + project scrollbar tokens) */
+.st-scroll-area {
+  min-width: 0;
+  min-height: 0;
+  overscroll-behavior: contain;
+}
+.st-scroll-area[data-scroll-axis="y"] {
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+.st-scroll-area[data-scroll-axis="x"] {
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+.st-scroll-area[data-scroll-axis="both"] {
+  overflow: auto;
+}
+
+/* Element Plus overlay scrollbars use the same project scrollbar tokens */
+.el-scrollbar__bar {
+  z-index: 6;
+  border-radius: var(--st-scrollbar-radius);
+  pointer-events: none;
+}
+.el-scrollbar__bar.is-vertical {
+  width: var(--st-scrollbar-size);
+  top: 2px;
+  right: 2px;
+  bottom: 2px;
+}
+.el-scrollbar__bar.is-horizontal {
+  height: var(--st-scrollbar-size);
+  right: 2px;
+  bottom: 2px;
+  left: 2px;
+}
+.el-scrollbar__thumb {
+  border-radius: var(--st-scrollbar-radius);
+  background: var(--st-scrollbar-thumb);
+  opacity: 1;
+  pointer-events: auto;
+  transition: background-color var(--st-t-fast) var(--st-ease);
+}
+.el-scrollbar__thumb:hover,
+.el-scrollbar__thumb:active {
+  background: var(--st-scrollbar-thumb-hover);
+  opacity: 1;
+}
+
 /* Element Plus table */
 .st-data-table {
   display: flex;

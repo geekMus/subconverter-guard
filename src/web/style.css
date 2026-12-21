@@ -77,6 +77,11 @@
     "Hiragino Sans GB", "Microsoft YaHei", system-ui, sans-serif;
   --st-font-mono: "JetBrains Mono Variable", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
 
+  --st-scrollbar-size: 8px;
+  --st-scrollbar-radius: 999px;
+  --st-scrollbar-thumb: color-mix(in srgb, var(--st-ink-3) 35%, transparent);
+  --st-scrollbar-thumb-hover: color-mix(in srgb, var(--st-ink-3) 60%, transparent);
+
   --st-seg-active-bg: #ffffff;
   --st-seg-active-text: var(--st-ink);
 }
@@ -221,18 +226,21 @@
   }
 
   ::-webkit-scrollbar {
-    width: 8px;
-    height: 8px;
+    width: var(--st-scrollbar-size);
+    height: var(--st-scrollbar-size);
   }
   ::-webkit-scrollbar-track {
     background: transparent;
   }
   ::-webkit-scrollbar-thumb {
-    border-radius: 999px;
-    background: color-mix(in srgb, var(--st-ink-3) 35%, transparent);
+    border-radius: var(--st-scrollbar-radius);
+    background: var(--st-scrollbar-thumb);
   }
   ::-webkit-scrollbar-thumb:hover {
-    background: color-mix(in srgb, var(--st-ink-3) 60%, transparent);
+    background: var(--st-scrollbar-thumb-hover);
+  }
+  ::-webkit-scrollbar-corner {
+    background: transparent;
   }
 
   :focus-visible {
