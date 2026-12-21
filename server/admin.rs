@@ -1368,21 +1368,6 @@ pub async fn list_backends_handler(State(state): State<AppState>, headers: Heade
     Json(state.pool.snapshot()).into_response()
 }
 
-fn sanitize_backend_engine(raw: &str) -> String {
-    let cleaned: String = raw
-        .trim()
-        .to_ascii_lowercase()
-        .chars()
-        .filter(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '.' | '_' | '-'))
-        .take(32)
-        .collect();
-    if cleaned.is_empty() {
-        "subconverter".into()
-    } else {
-        cleaned
-    }
-}
-
 pub async fn create_backend_handler(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -1411,19 +1396,8 @@ pub async fn create_backend_handler(
         .timeout_ms
         .and_then(|v| if v == 0 { None } else { Some(v.clamp(100, 120_000)) });
     let tags = body.tags.unwrap_or_default().trim().chars().take(200).collect::<String>();
-    let engine = body
-        .engine
-        .as_deref()
-        .map(sanitize_backend_engine)
-        .unwrap_or_else(|| "subconverter".into());
-    let mut capabilities = body.capabilities.unwrap_or_default().normalized();
-    if capabilities.is_unconfigured()
-        && let Some(defaults) = crate::routing::default_capabilities_for_engine(&engine)
-    {
-        capabilities = defaults.normalized();
-    }
 
-    let record = match state.db.insert_backend_with_caps(
+    let record = match state.db.insert_backend(
         &name,
         &url,
         &encrypted,
@@ -1432,8 +1406,6 @@ pub async fn create_backend_handler(
         drain,
         timeout_ms,
         &tags,
-        &engine,
-        capabilities,
         "manual",
     ) {
         Ok(r) => r,
@@ -1455,8 +1427,8 @@ pub async fn create_backend_handler(
         "backend.create",
         &format!("#{} {}", record.id, record.url),
         &format!(
-            "name={} engine={} weight={} enabled={}",
-            record.name, record.engine, record.weight, record.enabled
+            "name={} weight={} enabled={}",
+            record.name, record.weight, record.enabled
         ),
     );
     let view = backend_view_by_id(&state, record.id);
@@ -1477,15 +1449,10 @@ pub async fn update_backend_handler(
         Ok(None) => return err_response(StatusCode::NOT_FOUND, "后端节点不存在"),
         Err(e) => return err_response(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
     };
-    if record.source == "managed"
-        && (body.url.is_some()
-            || body.token.is_some()
-            || body.engine.is_some()
-            || body.capabilities.is_some())
-    {
+    if record.source == "managed" && (body.url.is_some() || body.token.is_some()) {
         return err_response(
             StatusCode::BAD_REQUEST,
-            "该后端由转换器实例托管，地址、引擎和能力由转换器页管理",
+            "该后端由转换器实例托管，地址与 Token 由转换器页管理",
         );
     }
     if let Some(name) = body.name {
@@ -1528,19 +1495,6 @@ pub async fn update_backend_handler(
     if let Some(tags) = body.tags {
         record.tags = tags.trim().chars().take(200).collect();
     }
-    if let Some(engine) = body.engine {
-        let next = sanitize_backend_engine(&engine);
-        let changed = next != record.engine;
-        record.engine = next;
-        if changed && record.capabilities.is_unconfigured()
-            && let Some(defaults) = crate::routing::default_capabilities_for_engine(&record.engine)
-        {
-            record.capabilities = defaults.normalized();
-        }
-    }
-    if let Some(capabilities) = body.capabilities {
-        record.capabilities = capabilities.normalized();
-    }
     if let Err(e) = state.db.update_backend(&record) {
         let msg = e.to_string();
         if msg.contains("UNIQUE") {
@@ -1558,8 +1512,8 @@ pub async fn update_backend_handler(
         "backend.update",
         &format!("#{} {}", id, record.url),
         &format!(
-            "name={} engine={} weight={} enabled={} drain={}",
-            record.name, record.engine, record.weight, record.enabled, record.drain
+            "name={} weight={} enabled={} drain={}",
+            record.name, record.weight, record.enabled, record.drain
         ),
     );
     Json(json!({ "ok": true, "backend": backend_view_by_id(&state, id) })).into_response()
@@ -1645,75 +1599,6 @@ pub async fn probe_backend_handler(
         }))
         .into_response(),
     }
-}
-
-pub async fn probe_backend_capabilities_handler(
-    State(state): State<AppState>,
-    headers: HeaderMap,
-    Path(id): Path<i64>,
-) -> Response {
-    if let Some(r) = require_auth(&headers, &state) {
-        return r;
-    }
-    let Some(mut record) = state.db.get_backend(id).ok().flatten() else {
-        return err_response(StatusCode::NOT_FOUND, "后端节点不存在");
-    };
-    if record.source == "managed" {
-        return err_response(
-            StatusCode::CONFLICT,
-            "托管后端由转换器实例管理，请在转换器页面探测或修改能力",
-        );
-    }
-    let backend = state.pool.backend_by_id(id).unwrap_or_else(|| {
-        Backend::from_record(record.clone(), state.config.secret_key.as_deref())
-    });
-    if record.engine == "adapter" {
-        match crate::adapter::fetch_adapter_capabilities(&crate::converters::direct_http(), &backend).await {
-            Ok((_, capabilities)) => {
-                // backend.engine is the wire protocol selector ("adapter"); the descriptive engine
-                // name declared by the adapter is informational and must not replace it.
-                record.capabilities = capabilities;
-            }
-            Err(error) => {
-                return Json(json!({
-                    "ok": false,
-                    "error": error,
-                    "backend": backend_view_by_id(&state, id),
-                }))
-                .into_response();
-            }
-        }
-    } else {
-        if record.engine.trim().is_empty() {
-            record.engine = "subconverter".into();
-        }
-        record.capabilities = crate::routing::default_capabilities_for_engine(&record.engine)
-            .or_else(|| crate::routing::default_capabilities_for_engine("subconverter"))
-            .unwrap_or_default()
-            .normalized();
-    }
-    record.updated_at = now_ms();
-    if let Err(e) = state.db.update_backend(&record) {
-        return err_response(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string());
-    }
-    if let Err(e) = reload_pool_from_db(&state) {
-        return err_response(StatusCode::INTERNAL_SERVER_ERROR, &e);
-    }
-    audit(
-        &state,
-        Some(&headers),
-        "",
-        "backend.capabilities.probe",
-        &format!("#{id} engine={}", record.engine),
-        "ok",
-    );
-    Json(json!({
-        "ok": true,
-        "engine": record.engine,
-        "capabilities": record.capabilities,
-        "backend": backend_view_by_id(&state, id),
-    }))
-    .into_response()
 }
 
 pub async fn backend_action_one_handler(
@@ -1836,86 +1721,13 @@ pub async fn save_routing_handler(
         "routing.update",
         "routing",
         &format!(
-            "strategy={} attempts={} cacheEnabled={} canary={:?}/{} capabilityFilter={} rules={}",
-            routing.strategy, routing.max_attempts, routing.cache_enabled, routing.canary_backend_id, routing.canary_percent, routing.capability_filter_enabled, routing.rules.len()
+            "strategy={} attempts={} cacheEnabled={} canary={:?}/{}",
+            routing.strategy, routing.max_attempts, routing.cache_enabled, routing.canary_backend_id, routing.canary_percent
         ),
     );
     Json(routing).into_response()
 }
 
-
-#[derive(Deserialize)]
-pub struct RouteSimulateRequest {
-    #[serde(default)]
-    pub target: Option<String>,
-    #[serde(default)]
-    pub path: Option<String>,
-    #[serde(default)]
-    pub query: Option<String>,
-    #[serde(default)]
-    pub sub_id: Option<String>,
-    #[serde(default)]
-    pub domain: Option<String>,
-    #[serde(default)]
-    pub user_agent: Option<String>,
-}
-
-pub async fn simulate_route_handler(
-    State(state): State<AppState>,
-    headers: HeaderMap,
-    Json(body): Json<RouteSimulateRequest>,
-) -> Response {
-    if let Some(r) = require_auth(&headers, &state) {
-        return r;
-    }
-    let raw_path = body.path.unwrap_or_else(|| "/sub".into());
-    let path = if raw_path.starts_with('/') {
-        raw_path
-    } else {
-        format!("/{raw_path}")
-    };
-    let query_raw = body
-        .query
-        .unwrap_or_default()
-        .trim_start_matches('?')
-        .to_string();
-    let parsed = crate::parser::parse_subscription_request(&path, &query_raw);
-    let user_agent = body.user_agent.unwrap_or_default();
-    let mut demand = crate::routing::derive_demand(
-        &parsed.target,
-        &parsed.path,
-        &query_raw,
-        &parsed,
-        &user_agent,
-    );
-    if let Some(target) = body.target.map(|t| t.trim().to_ascii_lowercase()).filter(|t| !t.is_empty()) {
-        demand.target = target.clone();
-        demand.query.insert("target".into(), vec![target]);
-        if !demand.query_keys.iter().any(|key| key == "target") {
-            demand.query_keys.push("target".into());
-            demand.query_keys.sort();
-        }
-    }
-    if let Some(sub_id) = body.sub_id.map(|s| s.trim().to_string()).filter(|s| !s.is_empty()) {
-        demand.sub_id = Some(sub_id);
-    }
-    if let Some(domain) = body.domain.map(|d| d.trim().to_ascii_lowercase()).filter(|d| !d.is_empty()) {
-        if !demand.domains.iter().any(|item| item == &domain) {
-            demand.domains.push(domain);
-        }
-    }
-    let ctx = crate::upstream::SelectionContext {
-        client_ip: String::new(),
-        sub_id: demand.sub_id.clone(),
-        sticky_url: if !parsed.sub_urls.is_empty() {
-            parsed.sub_urls.join("|")
-        } else {
-            parsed.config_url.clone()
-        },
-        demand,
-    };
-    Json(state.pool.simulate_route(&ctx)).into_response()
-}
 
 pub async fn get_cache_handler(State(state): State<AppState>, headers: HeaderMap) -> Response {
     if let Some(r) = require_auth(&headers, &state) {

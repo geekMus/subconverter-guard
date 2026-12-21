@@ -263,11 +263,10 @@ Vite 开发代理约定：`/api` 与 `/metrics` 代理到管理端口 `127.0.0.1
 管理后台仅在管理监听端口提供：`http://<admin-host>:<ADMIN_PORT>/admin/`（默认 `http://127.0.0.1:27101/admin/`）。首次打开会显示登录页，只需输入管理员密码（管理员账号固定，无需用户名）：未设置 `ADMIN_PASSWORD` 时，首次启动的随机初始密码会输出到服务日志；登录后可在「系统」页修改管理密码，修改后的密码以加盐哈希保存在数据库，重启后保持不变。登录成功后通过 HttpOnly Cookie（`sg_session`，`SameSite=Strict`）保持会话，顶栏右侧可退出登录。登录页支持“保持登录（30 天免登录）”（默认勾选）：勾选后服务端生成随机登录凭证，仅在 SQLite 中保存其 SHA-256 哈希，不保存明文密码；Cookie 有效期 30 天，服务重启后仍可自动登录。每次打开后台校验会话（`GET /api/admin/me`）会把数据库过期时间与 Cookie 同时顺延 30 天，实现滑动续期；未勾选时使用 `SESSION_TTL_HOURS` 会话且仅保存在进程内存，服务重启后需要重新登录。退出登录或修改管理密码会立即撤销相应的记住登录凭证（修改密码会撤销全部会话）。管理员密码使用 Argon2id 哈希存储（旧 SHA-256 哈希在成功登录时自动升级）；可在「系统」页启用 TOTP 两步验证，启用后登录需同时输入 6 位动态验证码；Bearer 认证失败与登录失败共用每 IP 5 次/分钟限速。
 
 - **概览**：关键指标（今日请求、已拦截、活跃 IP、平均耗时；卡片内补充所选统计窗口的请求与缓存、黑名单与频率限制、独立客户端数、后端异常与自动切换）、每小时趋势图（支持切换近 24 小时 / 近 7 天，7 天视图标签带日期）、后端状态列表、高频客户端 IP / 订阅 ID / 订阅域名排行（可直接查看日志或拉黑）；没有请求时展示三步快速开始引导。登录后页面可见时每 15 秒静默刷新概览与后端状态（不闪烁、不打断操作）。
-- **请求日志**：按 IP、订阅 ID、域名、转换格式、后端、结果与时间范围（全部 / 近 1 小时 / 近 24 小时 / 近 7 天 / 近 30 天）筛选，关键词同时匹配后端名称、路由规则与错误信息（修改条件后需点击“筛选”应用，实时更新、按当前筛选条件流式导出全部匹配日志（CSV/JSON，CSV 含 `node_count` 列）与结果列表统一使用已应用的条件）；实时更新、清空日志；表格标记“切换×N”与缓存状态；请求详情使用居中弹窗（固定头部与底部操作区，内容区可滚动），展示基本信息、匹配到的黑名单规则、每次尝试过程、订阅节点数、订阅 ID/地址/域名、远程配置、订阅流量信息与错误摘要。
+- **请求日志**：按 IP、订阅 ID、域名、转换格式、后端、结果与时间范围（全部 / 近 1 小时 / 近 24 小时 / 近 7 天 / 近 30 天）筛选，关键词同时匹配后端名称与错误信息（修改条件后需点击“筛选”应用，实时更新、按当前筛选条件流式导出全部匹配日志（CSV/JSON，CSV 含 `node_count` 列）与结果列表统一使用已应用的条件）；实时更新、清空日志；表格标记“切换×N”与缓存状态；请求详情使用居中弹窗（固定头部与底部操作区，内容区可滚动），展示基本信息、匹配到的黑名单规则、每次尝试过程、订阅节点数、订阅 ID/地址/域名、远程配置、订阅流量信息与错误摘要。
 - **黑名单**：按类型筛选并显示数量、启用/停用开关、删除确认；支持临时有效期。
 - **订阅**：按订阅 ID 汇总请求次数、节点数量、流量使用进度、到期时间（7 天内到期/已过期提醒）、关联域名；支持搜索、按状态筛选（7 天内到期 / 已过期 / 流量紧张 ≥ 80%）、按最近出现 / 到期时间 / 流量使用 / 请求次数排序与拉黑，并可导出当前时间范围内订阅汇总 CSV / JSON（列表最多展示最近 500 个订阅，达到上限时汇总会标注统计范围）。点击任意行（或聚焦后按 Enter/空格）打开订阅详情弹窗，展示订阅摘要、节点数与流量趋势图、订阅快照（可切换历史版本、查看节点名称/协议/服务器/端口/原始配置详情、自动或手动选择任意历史快照对比新增/移除/变更节点、下载原始响应以及二次确认后删除单条快照，删除不影响请求日志与订阅统计）和最近 50 条请求列表，点击历史请求可切换下方请求详情（复用请求日志详情组件）；表格中的复制、拉黑与查看全部地址按钮不会触发行点击。
 - **后端**：后端状态汇总（缓存开启或存在缓存时显示缓存命中条）、分配与缓存设置（使用统一草稿保存栏，修改后即使后端池刷新也不会覆盖未保存内容，支持放弃/保存）、顶部工具（刷新、全部测试、全部重载、清除缓存）、后端卡片（状态、请求/失败/接手/延迟、12 小时迷你柱状图、权重、超时、版本、最近检测时间、错误信息、启用与“暂停接新请求”开关、测试连接/重新加载配置/刷新规则/清除缓存/编辑/删除）、添加/编辑节点弹窗。
-- **路由规则 / 路由模拟**：侧边栏「节点」分组下提供独立菜单页，不再在页面顶部放置功能切换栏；「路由规则」页管理能力过滤开关与可排序规则，「路由模拟」页输入 target、路径、查询参数、订阅 ID、域名与 User-Agent 预览能力需求、命中规则、候选后端与预计选中项（仅模拟，不消耗真实分配状态）。保存规则后立即生效并清空结果缓存。
 - **转换测试**：页面内嵌转换测试 iframe（替换原站内表单），加载期间显示加载遮罩，超过 6 秒提示可重试或在新窗口打开，加载完成后右上角保留“新窗口打开”入口；支持从仓库 JSON 清单动态更新地址：优先拉取 `https://cdn.jsdelivr.net/gh/geekMus/subgate@main/convert-test.json`，失败回退 `https://raw.githubusercontent.com/geekMus/subgate/main/convert-test.json`，均失败或格式无效时使用内置默认 `https://sub.geekmus.com/`；仓库根目录 `convert-test.json` 格式为 `{"url":"https://sub.geekmus.com/"}`，其他实例也可直接读取。已获取过的地址缓存在浏览器 `localStorage`（`sg_convert_test_url`），再次进入页面先展示缓存地址并异步刷新清单；如最新地址有变化，弹出带“切换”按钮的 toast，点击立即切换，不点击则本次保持旧地址但缓存已更新，下次进入直接展示新地址。管理端 CSP 的 `frame-src` 允许 `https://sub.geekmus.com` 与 `https://cdn.jsdelivr.net`，`connect-src` 允许 jsDelivr 与 GitHub raw；前端会校验清单返回的 iframe 地址域名必须在该允许列表内，否则拒绝切换并提示，保留当前页面；`POST /api/admin/convert-test` API 仍保留供脚本调用。
 - **设置**：双列紧凑布局，按“访问防护（频率限制、自动封禁、按订阅 ID 限流、反向代理 IP 透传）/ 公开 /version 标识（提供者名称）/ IP 归属地（查询模式与本地 MMDB 路径）/ 订阅快照（开关、保留天数、最大条数、总容量上限）/ 日志保留”分组，关闭的配置项自动折叠隐藏输入框，避免无关配置占位；订阅识别完全自动，不提供识别规则配置。反向代理可信列表默认仅本机回环，建议只填写实际代理 IP。仅在存在未保存修改时于页面顶部显示保存栏（显示未保存项数量、放弃更改/保存设置并支持 Ctrl/⌘+S）；离开有未保存修改的页面时会二次确认。
 - **系统**：集中放置即时生效的账户与运维操作及只读信息：告警通知（后台编辑 Webhook 地址 / 类型 / Telegram Chat ID / 冷却时间并保存立即生效与持久化、发送测试告警）、配置导入导出（勾选敏感项时同时导出后端 Token 与告警通知配置；导入前二次确认并预览覆盖范围，先完整校验后单事务应用，告警配置导入后立即生效）、管理密码修改（支持行内校验）、两步验证（TOTP 启用/关闭）、存储与数据（占用查看、分类清理与自动空间回收）与最近 20 条管理员操作记录（支持按时间倒序流式导出全部操作记录 CSV / JSON）。
@@ -410,10 +409,10 @@ curl -H "Authorization: Bearer $ADMIN_PASSWORD" http://127.0.0.1:27101/metrics
 
 SQLite 表：
 
-- `request_logs`：请求日志；自动迁移新增 `backend_id`、`backend_name`、`attempt_count`、`failover`、`attempts_json`、`cache_status`、`response_kind`、`node_count` 列及后端索引。`node_count` 记录可识别订阅响应中的节点数量，旧日志为空。
-- `backends`：后端节点配置（`url` 唯一）。
+- `request_logs`：请求日志；自动迁移新增 `backend_id`、`backend_name`、`attempt_count`、`failover`、`attempts_json`、`cache_status`、`response_kind`、`node_count` 列及后端索引。`node_count` 记录可识别订阅响应中的节点数量，旧日志为空。旧库中的 `route_rule` / `route_reason` 列不再使用，可保留忽略。
+- `backends`：后端节点配置（`url` 唯一；旧库中的 `engine` / `capabilities_json` 列不再使用，可保留忽略）。
 - `blacklist`：黑名单规则。
-- `settings`：防护设置 key-value 与 `routing` 路由策略 JSON。
+- `settings`：防护设置 key-value 与 `routing` 分配/缓存策略 JSON（旧版 `capabilityFilterEnabled` / `rules` 字段会被忽略）。
 - `admin_audit`：管理员操作记录。
 - `ip_geo`：IP 归属地缓存（有效期 30 天，清理 `ipGeoCache` 会清空该表与内存失败缓存）。
 - `subscription_snapshots`：订阅响应快照（元数据、压缩/可选加密的原文 BLOB、解析状态与去重计数，`UNIQUE(sub_key, sha256)`）。
@@ -430,14 +429,14 @@ SQLite 表：
 - 本地 IP 归属地数据库文件不写入 SQLite，由管理员自行放置（如 `/data/GeoLite2-City.mmdb`）；`ip_geo` 表仅保存查询缓存。
 - 配置导入时：后端按 URL 合并（未提供 Token 时保留原有 Token，未出现在导入中的后端会被删除）；策略与防护设置覆盖为导入值；黑名单按 `(type, pattern)` 合并。
 
-## 10. 转换器托管、能力路由与多引擎适配
+## 10. 转换器托管与 subconverter 接口适配
 
 ### 10.1 托管转换器（Docker / 受管进程）
 
-后台「转换器」页提供统一入口，旧的「后端」页仍保留手动添加外部后端的能力（`source=manual`）。
+后台「转换器」页提供统一入口，旧的「后端」页仍保留手动添加外部后端的能力（`source=manual`）。目前自部署转换器仅支持 `subconverter` 引擎，不再支持外部自定义适配器协议。
 
-- **转换器目录**：内置 `subconverter` 官方镜像（`tindy2013/subconverter:latest`，容器端口 25500）与通用 `adapter` 协议模板（自定义镜像，默认端口 8080）。修改器会记录手动添加的外部后端，托管实例不会替换它们。
-- **Docker 驱动**：通过 Docker Engine HTTP API 创建并管理带 `subgate.managed=true` 标签的容器。需要先在「转换器 → Docker 设置」或环境变量 `DOCKER_API_URL` 配置 HTTP 端点；**不支持直接填写 `unix://` socket**，推荐使用受限的 `docker-socket-proxy`（见 `docker-compose.managed.yml`）。`DOCKER_NETWORK`/后台网络留空时，会尝试读取 subgate 自身容器网络（无法识别回退 `bridge`）；托管容器通过容器 IP 直连，内部探测与适配器调用使用绕过系统代理的直连客户端。
+- **转换器目录**：仅内置 `subconverter` 官方镜像（`tindy2013/subconverter:latest`，容器端口 25500）。修改器会记录手动添加的外部后端，托管实例不会替换它们。
+- **Docker 驱动**：通过 Docker Engine HTTP API 创建并管理带 `subgate.managed=true` 标签的容器。需要先在「转换器 → Docker 设置」或环境变量 `DOCKER_API_URL` 配置 HTTP 端点；**不支持直接填写 `unix://` socket**，推荐使用受限的 `docker-socket-proxy`（见 `docker-compose.managed.yml`）。`DOCKER_NETWORK`/后台网络留空时，会尝试读取 subgate 自身容器网络（无法识别回退 `bridge`）；托管容器通过容器 IP 直连，内部探测使用绕过系统代理的直连客户端。
 - **Docker 容器自定义配置**（参考 dPanel 的容器创建能力，聚焦转换器托管场景）：安装时或实例卡片「容器配置」中可设置：
   - `network`：从 Docker 网络列表选择实例挂载网络，留空沿用全局默认网络；不支持 `host` / `none`（实例需要容器 IP 直连健康检查与后端流量）。
   - `mounts`：最多 16 条 bind 挂载或 Docker 命名卷 `{source, target, readOnly}`；容器内路径必须为以 `/` 开头的绝对路径且不能重复。
@@ -449,113 +448,37 @@ SQLite 表：
 - **受管进程驱动**：适用于无 Docker 环境。安装时填写启动命令（如 `converter` 或 `bun`）、参数（支持 `{binary}` 占位符替换为当前二进制路径）、环境变量、端口与可选二进制下载地址 + SHA256。下载物保存于 `CONVERTERS_DIR`（默认 `$DATA_DIR/converters`），日志写入同目录 `process.log`。
 - **生命周期**：安装后自动启动并探测健康（`GET /version`）；支持启动、停止、重启、删除（卸载同时删除托管后端）、查看最近日志。
 - **更新与回滚**：
-  - Docker：先解析远端镜像摘要（优先 Docker Engine `/distribution/{image}/json`，失败时回退镜像仓库匿名 v2 接口），需要时拉取新镜像；采用蓝绿流程创建并启动新容器 → 健康检查 → 探测能力 → 切换托管后端地址并清空缓存 → 删除旧容器。任何一步失败都会清理新容器、保留旧实例继续运行。成功后保留上一版本镜像 ID，可一键回滚。
+  - Docker：先解析远端镜像摘要（优先 Docker Engine `/distribution/{image}/json`，失败时回退镜像仓库匿名 v2 接口），需要时拉取新镜像；采用蓝绿流程创建并启动新容器 → 健康检查 → 切换托管后端地址并清空缓存 → 删除旧容器。任何一步失败都会清理新容器、保留旧实例继续运行。成功后保留上一版本镜像 ID，可一键回滚。
   - 进程：下载新二进制并校验 SHA256（更新接口可显式传 `sha256` 进行强制校验），写入新版本目录后停止旧进程、启动新进程并等待健康检查；失败自动恢复旧版本并保持运行。支持回滚到上一二进制。
   - 自动更新：每个实例可开启 `autoUpdate` 与 `updateIntervalSec`（60–86400 秒）；后台任务按 `CONVERTER_AUTO_UPDATE_CHECK_SEC`（默认 60 秒）扫描到期实例执行更新。也可在页面点击「立即执行自动更新检查」或调用 `POST /api/admin/converters/auto-update/run`。
-  - 托管后端受保护：在后端页不能修改托管后端的地址、Token、引擎、能力，也不能直接删除，需在「转换器」页卸载实例；编辑托管后端时只提交权重、启停、超时与标签，自定义标签会在转换器更新/重建同步时保留。
-  - 添加后端关联转换器：后端页「添加节点」默认提供「关联已部署转换器」，选择实例后自动展示并复用其实时地址、Token、协议引擎与能力画像；已经自动登记为托管后端的实例会直接提供「编辑该托管后端」，无需重复填写任何字段，也不会创建重复节点。仅当实例未登记（旧数据或异常解除关联）时调用 `POST /api/admin/converters/{id}/bind-backend`，服务端按实例当前运行地址重建并绑定托管后端；实例未运行时返回明确错误。仍可切换「手动填写外部后端」添加外部节点。
+  - 托管后端受保护：在后端页不能修改托管后端的地址、Token，也不能直接删除，需在「转换器」页卸载实例；编辑托管后端时只提交权重、启停、超时与标签，自定义标签会在转换器更新/重建同步时保留。
+  - 添加后端关联转换器：后端页「添加节点」默认提供「关联已部署转换器」，选择实例后自动展示并复用其实时地址与 Token；已经自动登记为托管后端的实例会直接提供「编辑该托管后端」，无需重复填写任何字段，也不会创建重复节点。仅当实例未登记（旧数据或异常解除关联）时调用 `POST /api/admin/converters/{id}/bind-backend`，服务端按实例当前运行地址重建并绑定托管后端；实例未运行时返回明确错误。仍可切换「手动填写外部后端」添加外部 subconverter 节点。
 
 安全提示：Docker API 拥有宿主机容器管理权限，必须通过可信内网和受限 `docker-socket-proxy` 暴露，严禁发布到公网；自动更新会替换运行中的转换器容器，建议对关键环境先在测试实例验证上游镜像。
 
-### 10.2 能力画像与能力过滤
+### 10.2 对外接口与内置适配
 
-后端新增能力画像字段：
+- 对外监听仅透出原版 subconverter 兼容接口（`/sub`、`/convert` 等，仅允许 `GET`/`HEAD`）、`/version` 与 `/healthz`；不对外提供自定义适配器协议、路由规则/路由模拟或能力画像接口。
+- 适配逻辑内置于本项目（真实客户端 IP 与请求头处理、Token 注入、User-Agent 处理、空节点自动重试、订阅响应识别、后端选择与失败切换、结果缓存等）；后续如需支持其他转换引擎，将在项目内部新增对应内置适配层扩展，保持对外接口兼容。
+- 旧版配置或请求中的 `engine`、`capabilities`、`capabilityFilterEnabled`、`rules` 等字段会被忽略；`POST /api/admin/backends/{id}/capabilities/probe` 与 `POST /api/admin/routing/simulate` 已下线（返回 404），请求日志不再记录 `routeRule` / `routeReason`。
 
-```json
-{
-  "targets": ["clash", "sing-box", "surge"],
-  "features": ["rename", "filters", "emoji", "script"],
-  "verified": true,
-  "source": "manual"
-}
-```
-
-- `source` 可为 `manual` / `catalog` / `adapter` / `probe`。`targets` 与 `features` 均为空表示“未配置能力画像”，在基础过滤中作为通配后端。
-- 创建后端时 `engine` 默认为 `subconverter` 并自动填充默认能力；`engine=adapter` 使用适配器协议。
-- 请求进入时根据 `target`、路径与查询参数推导需求特性（如 `rename`、`filters`、`emoji`、`script`、`udp`、`tfo`、`rule-set` 等）。基础过滤要求后端声明的 `targets` 包含请求 target（未配置能力的后端直接通过）；`capabilityFilterEnabled=false` 时跳过能力与规则筛选。
-- 手动或 adapter 后端可在后端页点击「探测能力」：`POST /api/admin/backends/{id}/capabilities/probe`。adapter 后端会调用 `GET /capabilities` 写入能力画像；subconverter 后端重置为默认能力；托管后端会返回 409，请在转换器页操作。
-
-### 10.3 路由规则
-
-`PUT /api/admin/routing` 新增 `capabilityFilterEnabled`（默认 `true`）与 `rules` 数组（最多 64 条，按数组顺序首个匹配）：
-
-```json
-{
-  "capabilityFilterEnabled": true,
-  "rules": [
-    {
-      "id": "rename-rule",
-      "name": "带 rename 的 Clash 请求交给高端后端",
-      "enabled": true,
-      "match": {
-        "targets": ["clash"],
-        "pathPrefix": "/sub",
-        "queryKeys": ["rename"],
-        "queryContains": [{ "key": "rename", "value": "true" }],
-        "subIdContains": "",
-        "domainContains": "",
-        "userAgentContains": ""
-      },
-      "action": {
-        "requireTarget": true,
-        "requireFeatures": ["rename", "filters"],
-        "allowedBackends": [],
-        "requiredTags": [],
-        "allowUnconfigured": false,
-        "fallbackAny": true
-      }
-    }
-  ]
-}
-```
-
-- 匹配字段留空表示不限制；`queryKeys` 要求全部出现；`queryContains` 按 key/value 精确匹配（value 为空表示只要存在该键）。
-- `requireTarget` 要求后端能力 `targets` 包含请求 target；`requireFeatures` 全部满足；`allowedBackends` 与 `requiredTags` 限定候选。未配置能力的后端默认不满足严格规则，除非 `allowUnconfigured=true`。
-- 规则没有可用候选且 `fallbackAny=true` 时，退回基础能力候选并在日志原因中记录 `fallback=no-rule-candidate`；规则候选仍走既有熔断、灰度、粘性、权重与失败切换逻辑。
-- 请求日志新增 `routeRule`（命中规则名称）与 `routeReason`（选择/过滤原因摘要），日志详情弹窗展示「路由决策解释」。
-- 路由模拟：`POST /api/admin/routing/simulate`，请求体字段 `target` /`path` /`query` /`subId` /`domain` /`userAgent`，返回推导的需求画像、命中规则、是否规则降级、预计选中后端与每个候选的可用性及排除原因；不会消耗真实分配状态。
-
-### 10.4 多引擎 Adapter 协议
-
-自定义转换器镜像需实现以下 HTTP 接口（`engine=adapter` 后端请求会携带 `x-subgate-adapter: 1`，若后端配置了 Token 还会携带 `x-subgate-token`）：
-
-- `POST /convert`：请求 JSON：
-  ```json
-  {
-    "version": 1,
-    "path": "/sub",
-    "method": "GET",
-    "queryRaw": "target=sing-box&url=...",
-    "target": "sing-box",
-    "query": { "target": ["sing-box"], "url": ["..."] },
-    "urls": ["https://example.com/sub"],
-    "config": "",
-    "userAgent": "Clash/...",
-    "clientIp": "1.2.3.4"
-  }
-  ```
-  响应 JSON：`{ "status": 200, "headers": { "Content-Type": "text/plain; charset=utf-8", "Subscription-Userinfo": "..." }, "body": "..." }` 或使用 `bodyBase64` 返回二进制；响应头只白名单保留 `content-type`、`subscription-userinfo`、`profile-update-interval`、`content-disposition`、`content-language`、`cache-control`，响应体上限 16 MiB。适配器返回非 2xx HTTP 或无效 JSON 时按失败尝试处理并触发既有故障切换。
-- `GET /capabilities`：返回 `{ "engine": "my-engine", "targets": ["..."], "features": ["..."] }`，至少声明一个格式或特性；用于「探测能力」与托管实例安装/更新时自动采集能力画像。
-- `GET /version`：供健康检查与节点探测使用（返回版本文本即可）。
-- `POST /action`：请求 `{ "version": 1, "action": "readconf" | "refreshrules" | "flushcache" }`，响应可用 `{ "ok": true, "body": "..." }`。
-
-### 10.5 指标权重建议
+### 10.3 指标权重建议
 
 `GET /api/admin/backends/weight-suggestions` 基于运行指标计算建议权重：成功率越高、EWMA 延迟越低得分越高；熔断或离线后端降权；请求数不足 5 的后端保持当前权重。结果包含每项当前/建议权重、请求数、成功率、延迟与理由说明，以及“不会自动修改”的提示。后台「转换器 → 权重建议」可一键应用单项建议（实际调用后端更新接口修改权重）。
 
-### 10.6 新增管理 API 与配置
+### 10.4 新增管理 API 与配置
 
-- `GET /api/admin/converters/catalog`：转换器目录、驱动、默认配置、协议说明与安全警告
-- `GET /api/admin/converters` / `POST /api/admin/converters`：实例列表 / 安装
+- `GET /api/admin/converters/catalog`：转换器目录（仅 subconverter）、驱动、默认配置与安全警告
+- `GET /api/admin/converters` / `POST /api/admin/converters`：实例列表 / 安装（仅支持 `engine=subconverter`，其他引擎返回 400）
 - `PATCH /api/admin/converters/{id}` / `DELETE /api/admin/converters/{id}`：修改自动更新配置或 Docker 容器配置（`dockerConfig`，运行中实例会重建容器）/ 卸载
 - `POST /api/admin/converters/{id}/start|stop|restart|check-update|update|rollback`；`GET /api/admin/converters/{id}/logs?tail=200`
 - `POST /api/admin/converters/auto-update/run`：立即执行一次到期自动更新扫描
-- `POST /api/admin/converters/{id}/bind-backend`：将已部署转换器关联为托管后端（自动复用运行地址、Token、引擎与能力画像；已关联时幂等返回，可附带 `weight` / `enabled` / `drain` / `timeoutMs` / `tags` 覆盖项）
+- `POST /api/admin/converters/{id}/bind-backend`：将已部署转换器关联为托管后端（自动复用运行地址与 Token；已关联时幂等返回，可附带 `weight` / `enabled` / `drain` / `timeoutMs` / `tags` 覆盖项）
 - `GET /api/admin/converters/settings` / `PUT /api/admin/converters/settings` / `POST /api/admin/converters/settings/test`：Docker API 与默认网络设置/连通性测试
 - `GET /api/admin/converters/docker/networks`：列出 Docker 网络供实例挂载网络选择
-- `GET /api/admin/converters/settings` 返回当前默认网络；`converter_instances` 表新增 `docker_config_json` 字段保存实例级容器高级配置（旧库启动时自动补列）
-- `GET /api/admin/backends/weight-suggestions`；`POST /api/admin/backends/{id}/capabilities/probe`；`POST /api/admin/routing/simulate`
-- 环境变量：`DOCKER_API_URL`、`DOCKER_NETWORK`、`CONVERTERS_DIR`、`CONVERTER_AUTO_UPDATE_CHECK_SEC`（后台设置优先于环境变量默认值）。数据库新增 `converter_instances` 表，`backends` 表新增 `engine` / `capabilities_json` / `source`，`request_logs` 表新增 `route_rule` / `route_reason`（旧库启动时自动补列）。
+- `GET /api/admin/converters/settings` 返回当前默认网络；`converter_instances` 表保存实例与 `docker_config_json` 容器高级配置（旧库启动时自动补列）
+- `GET /api/admin/backends/weight-suggestions`
+- 环境变量：`DOCKER_API_URL`、`DOCKER_NETWORK`、`CONVERTERS_DIR`、`CONVERTER_AUTO_UPDATE_CHECK_SEC`（后台设置优先于环境变量默认值）。数据库新增 `converter_instances` 表，`backends` 表新增 `source`（旧版 `engine` / `capabilities_json` 与 `request_logs.route_rule` / `route_reason` 列不再使用，旧库可保留忽略）。
 
 ## 11. 注意事项与已知限制
 

@@ -1,4 +1,3 @@
-mod adapter;
 mod admin;
 mod alert;
 mod app;
@@ -15,7 +14,6 @@ mod models;
 mod nodes;
 mod parser;
 mod proxy;
-mod routing;
 mod snapshots;
 mod upstream;
 

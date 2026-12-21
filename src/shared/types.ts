@@ -43,8 +43,6 @@ export interface RequestLogRecord {
   failover: boolean;
   attempts: AttemptRecord[];
   cacheStatus: string | null;
-  routeRule: string | null;
-  routeReason: string | null;
 }
 
 export interface AttemptRecord {
@@ -216,13 +214,6 @@ export interface AuthState {
   version?: string;
 }
 
-export interface BackendCapabilities {
-  targets: string[];
-  features: string[];
-  verified: boolean;
-  source: "manual" | "catalog" | "adapter" | "probe" | string;
-}
-
 export interface BackendUpsert {
   name?: string;
   url?: string;
@@ -232,8 +223,6 @@ export interface BackendUpsert {
   drain?: boolean;
   timeoutMs?: number;
   tags?: string;
-  engine?: string;
-  capabilities?: BackendCapabilities;
 }
 
 export interface BackendHourBucket {
@@ -252,8 +241,6 @@ export interface BackendView {
   drain: boolean;
   timeoutMs: number | null;
   tags: string;
-  engine: string;
-  capabilities: BackendCapabilities;
   source: "manual" | "managed" | string;
   createdAt: number;
   updatedAt: number;
@@ -300,8 +287,6 @@ export interface RoutingSettings {
   cacheMaxEntries: number;
   cacheMaxBodyBytes: number;
   cacheStaleIfError: boolean;
-  capabilityFilterEnabled: boolean;
-  rules: RoutingRule[];
 }
 
 export interface BackendListResponse {
@@ -456,79 +441,6 @@ export interface BackendActionOneResult {
 }
 
 
-export interface QueryPairMatch {
-  key: string;
-  value: string;
-}
-
-export interface RoutingRuleMatch {
-  targets: string[];
-  pathPrefix: string;
-  queryKeys: string[];
-  queryContains: QueryPairMatch[];
-  subIdContains: string;
-  domainContains: string;
-  userAgentContains: string;
-}
-
-export interface RoutingRuleAction {
-  requireTarget: boolean;
-  requireFeatures: string[];
-  allowedBackends: number[];
-  requiredTags: string[];
-  allowUnconfigured: boolean;
-  fallbackAny: boolean;
-}
-
-export interface RoutingRule {
-  id: string;
-  name: string;
-  enabled: boolean;
-  match: RoutingRuleMatch;
-  action: RoutingRuleAction;
-}
-
-export interface RouteDemand {
-  target: string;
-  path: string;
-  derivedFeatures: string[];
-  queryKeys: string[];
-  query: Record<string, string[]>;
-  subId: string | null;
-  domains: string[];
-  userAgent: string;
-}
-
-export interface RouteSimulationCandidate {
-  backendId: number;
-  name: string;
-  engine: string;
-  enabled: boolean;
-  drain: boolean;
-  online: boolean;
-  eligible: boolean;
-  reasons: string[];
-  capabilities: BackendCapabilities;
-}
-
-export interface RouteSimulationResult {
-  demand: RouteDemand;
-  matchedRule: RoutingRule | null;
-  ruleFallback: boolean;
-  selectedBackendId: number | null;
-  selectedBackendName: string | null;
-  candidates: RouteSimulationCandidate[];
-}
-
-export interface RouteSimulateRequest {
-  target?: string;
-  path?: string;
-  query?: string;
-  subId?: string;
-  domain?: string;
-  userAgent?: string;
-}
-
 export interface CatalogEngine {
   id: string;
   name: string;
@@ -540,28 +452,16 @@ export interface CatalogEngine {
   defaultPort: number;
   containerPort: number;
   healthPath: string;
-  targets: string[];
-  features: string[];
   multiInstance: boolean;
-  editableCapabilities: boolean;
   requiresImage: boolean;
   docsUrl: string;
   tags: string[];
-}
-
-export interface AdapterProtocolInfo {
-  version: number;
-  convertEndpoint: string;
-  capabilitiesEndpoint: string;
-  healthEndpoint: string;
-  actionEndpoint: string;
 }
 
 export interface ConverterCatalogResponse {
   engines: CatalogEngine[];
   drivers: string[];
   defaults: { dockerApiUrl: string; dockerNetwork: string; convertersDir: string };
-  adapterProtocol: AdapterProtocolInfo;
   warnings: string[];
 }
 
@@ -618,7 +518,6 @@ export interface ConverterNetworksResponse {
 export interface ConverterInstanceView {
   id: number;
   name: string;
-  engine: string;
   driver: string;
   status: "running" | "stopped" | "error" | "creating" | string;
   containerId: string;
@@ -638,7 +537,6 @@ export interface ConverterInstanceView {
   lastUpdateAt: number | null;
   lastError: string;
   message: string;
-  capabilities: BackendCapabilities;
   command: string;
   args: string[];
   envKeys: string[];
@@ -658,7 +556,6 @@ export interface ConverterListResponse {
 
 export interface InstallConverterInput {
   name: string;
-  engine: string;
   driver?: "docker" | "process" | string;
   image?: string;
   port?: number;
@@ -671,7 +568,6 @@ export interface InstallConverterInput {
   healthUrl?: string;
   autoUpdate?: boolean;
   updateIntervalSec?: number;
-  capabilities?: BackendCapabilities;
 }
 
 export interface BindConverterBackendInput {

@@ -273,7 +273,7 @@ const rankingGroups = computed(() => {
             <p class="text-xs font-medium text-ink">准备转换后端</p>
           </div>
           <p class="mt-1.5 text-[11px] leading-relaxed text-ink-3">
-            关联已部署的转换器，或安装内置 subconverter / Adapter 实例。
+            关联已部署的转换器，或安装内置 subconverter 实例。
           </p>
           <div class="mt-2 flex flex-wrap gap-1.5">
             <UiButton size="sm" variant="quiet" class="h-7 px-2.5" @click="emit('manageBackends')">前往后端</UiButton>

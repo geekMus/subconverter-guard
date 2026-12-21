@@ -14,7 +14,6 @@ import type {
   DashboardStats,
   AuditLogRecord,
   AutoUpdateSweepResult,
-  BackendCapabilities,
   BindConverterBackendInput,
   BindConverterBackendResponse,
   ConverterActionResponse,
@@ -31,8 +30,6 @@ import type {
   LogStorageStats,
   PaginatedResponse,
   RequestLogRecord,
-  RouteSimulateRequest,
-  RouteSimulationResult,
   RoutingSettings,
   RuntimeSettings,
   StorageCleanupResult,
@@ -309,20 +306,6 @@ export const api = {
       method: "POST",
     }),
 
-  // Capability routing, adapter capabilities and route simulation.
-  probeBackendCapabilities: (id: number) =>
-    request<{
-      ok: boolean;
-      error?: string;
-      engine?: string;
-      capabilities?: BackendCapabilities;
-      backend?: import("@shared/types").BackendView;
-    }>(`/api/admin/backends/${id}/capabilities/probe`, { method: "POST" }),
-  simulateRoute: (payload: RouteSimulateRequest) =>
-    request<RouteSimulationResult>("/api/admin/routing/simulate", {
-      method: "POST",
-      body: JSON.stringify(payload),
-    }),
   weightSuggestions: () => request<WeightSuggestionsResponse>("/api/admin/backends/weight-suggestions"),
 
   // Managed converters (catalog / docker / process) and Docker settings.

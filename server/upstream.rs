@@ -11,9 +11,8 @@ use sha2::{Digest, Sha256};
 use crate::alert::{AlertEvent, AlertManager};
 use crate::db::now_ms;
 use crate::models::{
-    BackendAction, BackendCapabilities, BackendHourBucket, BackendListResponse, BackendRecord,
-    BackendStatus, BackendView, PoolSummary, RouteDemand, RouteSimulationCandidate,
-    RouteSimulationResult, RoutingSettings,
+    BackendAction, BackendHourBucket, BackendListResponse, BackendRecord, BackendStatus,
+    BackendView, PoolSummary, RoutingSettings,
 };
 
 const ENC_PREFIX: &str = "enc:v1:";
@@ -116,8 +115,6 @@ pub struct Backend {
     pub drain: bool,
     pub timeout_ms: Option<u64>,
     pub tags: String,
-    pub engine: String,
-    pub capabilities: BackendCapabilities,
     pub source: String,
     pub created_at: i64,
     pub updated_at: i64,
@@ -135,8 +132,6 @@ impl Backend {
             drain: record.drain,
             timeout_ms: record.timeout_ms,
             tags: record.tags,
-            engine: record.engine,
-            capabilities: record.capabilities,
             source: record.source,
             created_at: record.created_at,
             updated_at: record.updated_at,
@@ -297,7 +292,6 @@ pub struct SelectionContext {
     pub client_ip: String,
     pub sub_id: Option<String>,
     pub sticky_url: String,
-    pub demand: RouteDemand,
 }
 
 pub struct AttemptLease {
@@ -305,21 +299,11 @@ pub struct AttemptLease {
     backend: Backend,
     probe: bool,
     finished: bool,
-    route_rule: Option<String>,
-    route_reason: String,
 }
 
 impl AttemptLease {
     pub fn backend(&self) -> &Backend {
         &self.backend
-    }
-
-    pub fn route_rule(&self) -> Option<&str> {
-        self.route_rule.as_deref()
-    }
-
-    pub fn route_reason(&self) -> &str {
-        &self.route_reason
     }
 
     pub fn finish_success(mut self, latency_ms: u64) {
@@ -484,58 +468,7 @@ impl BackendPool {
             if candidate_indices.is_empty() {
                 None
             } else {
-                let matched_rule =
-                    crate::routing::first_matching_rule(&routing, &ctx.demand).cloned();
-                let mut rule_fallback = false;
-                let cap_candidates: Vec<usize> = if routing.capability_filter_enabled {
-                    let filtered: Vec<usize> = candidate_indices
-                        .iter()
-                        .copied()
-                        .filter(|&i| {
-                            crate::routing::check_backend(
-                                &inner.backends[i],
-                                &routing,
-                                &ctx.demand,
-                                matched_rule.as_ref(),
-                            )
-                            .is_ok()
-                        })
-                        .collect();
-                    if filtered.is_empty()
-                        && !candidate_indices.is_empty()
-                        && matched_rule
-                            .as_ref()
-                            .is_some_and(crate::routing::allows_fallback)
-                    {
-                        let fallback: Vec<usize> = candidate_indices
-                            .iter()
-                            .copied()
-                            .filter(|&i| {
-                                crate::routing::check_backend(
-                                    &inner.backends[i],
-                                    &routing,
-                                    &ctx.demand,
-                                    None,
-                                )
-                                .is_ok()
-                            })
-                            .collect();
-                        if !fallback.is_empty() {
-                            rule_fallback = true;
-                            fallback
-                        } else {
-                            filtered
-                        }
-                    } else {
-                        filtered
-                    }
-                } else {
-                    candidate_indices.clone()
-                };
-                if cap_candidates.is_empty() {
-                    None
-                } else {
-                let mut eligible: Vec<usize> = cap_candidates
+                let mut eligible: Vec<usize> = candidate_indices
                     .iter()
                     .copied()
                     .filter(|&i| {
@@ -552,7 +485,7 @@ impl BackendPool {
                 if eligible.is_empty() {
                     // All remaining candidates are circuit-open: let one probe through
                     // (fail-open) so a fully degraded pool can still try best-effort.
-                    eligible = cap_candidates
+                    eligible = candidate_indices
                         .iter()
                         .copied()
                         .filter(|&i| {
@@ -682,31 +615,6 @@ impl BackendPool {
                         }
                     };
 
-                    let route_rule_name = matched_rule.as_ref().map(|rule| rule.name.clone());
-                    let mut route_reason = if let Some(rule) = &matched_rule {
-                        let mut text = format!("rule={} ({})", rule.name, rule.id);
-                        if rule_fallback {
-                            text.push_str("; fallback=no-rule-candidate");
-                        }
-                        if !rule.action.require_features.is_empty() {
-                            text.push_str(&format!(
-                                "; requiredFeatures={}",
-                                rule.action.require_features.join(",")
-                            ));
-                        }
-                        text
-                    } else if routing.capability_filter_enabled {
-                        if ctx.demand.target.is_empty() {
-                            "capability-filter".into()
-                        } else {
-                            format!("capability-filter; target={}", ctx.demand.target)
-                        }
-                    } else {
-                        String::new()
-                    };
-                    if fail_open {
-                        route_reason.push_str("; fail-open");
-                    }
                     let backend = inner.backends[chosen_idx].clone();
                     let was_retry = !tried.is_empty();
                     let rt = inner.runtime.entry(backend.id).or_default();
@@ -738,8 +646,7 @@ impl BackendPool {
                     let now_bucket = now;
                     let rt = inner.runtime.get_mut(&backend.id).unwrap();
                     rt.record_bucket(now_bucket, false);
-                    Some((backend, is_probe, route_rule_name, route_reason))
-                }
+                    Some((backend, is_probe))
                 }
             }
         };
@@ -748,13 +655,11 @@ impl BackendPool {
             self.emit_events(vec![event]);
         }
 
-        chosen.map(|(backend, probe, route_rule, route_reason)| AttemptLease {
+        chosen.map(|(backend, probe)| AttemptLease {
             pool: Arc::clone(self),
             backend,
             probe,
             finished: false,
-            route_rule,
-            route_reason,
         })
     }
 
@@ -773,185 +678,7 @@ impl BackendPool {
             backend,
             probe: false,
             finished: false,
-            route_rule: None,
-            route_reason: "pinned-backend".into(),
         })
-    }
-
-    /// 仅用于后台规则模拟：不消耗分配状态，返回命中规则、候选过滤原因与估算选中后端。
-    pub fn simulate_route(&self, ctx: &SelectionContext) -> RouteSimulationResult {
-        let demand = ctx.demand.clone();
-        let Ok(inner) = self.inner.lock() else {
-            return RouteSimulationResult {
-                demand,
-                matched_rule: None,
-                rule_fallback: false,
-                selected_backend_id: None,
-                selected_backend_name: None,
-                candidates: Vec::new(),
-            };
-        };
-        let routing = &inner.routing;
-        let now = now_ms();
-        let matched_rule = crate::routing::first_matching_rule(routing, &demand).cloned();
-
-        let rule_checks: Vec<(Result<(), String>, Result<(), String>)> = inner
-            .backends
-            .iter()
-            .map(|backend| {
-                (
-                    crate::routing::check_backend(backend, routing, &demand, matched_rule.as_ref()),
-                    crate::routing::check_backend(backend, routing, &demand, None),
-                )
-            })
-            .collect();
-        let any_rule_candidate = inner.backends.iter().enumerate().any(|(index, backend)| {
-            let rt = inner.runtime.get(&backend.id).cloned().unwrap_or_default();
-            backend.enabled
-                && !backend.drain
-                && rule_checks[index].0.is_ok()
-                && rt.circuit_available(now)
-                && rt.online
-        });
-        let rule_fallback = matched_rule.is_some()
-            && !any_rule_candidate
-            && matched_rule
-                .as_ref()
-                .is_some_and(crate::routing::allows_fallback);
-
-        let mut candidates = Vec::with_capacity(inner.backends.len());
-        let mut eligible_indices: Vec<usize> = Vec::new();
-        for (index, backend) in inner.backends.iter().enumerate() {
-            let rt = inner.runtime.get(&backend.id).cloned().unwrap_or_default();
-            let mut reasons: Vec<String> = Vec::new();
-            if !backend.enabled {
-                reasons.push("已停用".into());
-            }
-            if backend.drain {
-                reasons.push("已暂停接新请求".into());
-            }
-            let (rule_result, base_result) = &rule_checks[index];
-            let capability_ok = if !routing.capability_filter_enabled {
-                true
-            } else if matched_rule.is_some() && !rule_fallback {
-                match rule_result {
-                    Ok(()) => true,
-                    Err(reason) => {
-                        reasons.push(format!("规则过滤：{reason}"));
-                        false
-                    }
-                }
-            } else {
-                match base_result {
-                    Ok(()) => true,
-                    Err(reason) => {
-                        reasons.push(format!("能力过滤：{reason}"));
-                        false
-                    }
-                }
-            };
-            if rule_fallback {
-                reasons.push("规则无可用后端，按 fallbackAny 退回基础能力候选".into());
-            }
-            let available = rt.circuit_available(now) && rt.online;
-            if !available {
-                reasons.push("后端离线或处于熔断/探测状态".into());
-            }
-            let eligible = backend.enabled && !backend.drain && capability_ok && available;
-            if eligible {
-                eligible_indices.push(index);
-            } else if reasons.is_empty() {
-                reasons.push("可用".into());
-            }
-            candidates.push(RouteSimulationCandidate {
-                backend_id: backend.id,
-                name: backend.name.clone(),
-                engine: backend.engine.clone(),
-                enabled: backend.enabled,
-                drain: backend.drain,
-                online: rt.online,
-                eligible,
-                reasons,
-                capabilities: backend.capabilities.clone(),
-            });
-        }
-
-        let mut selected_idx: Option<usize> = None;
-        if !eligible_indices.is_empty() {
-            let sticky_value = self.sticky_value(ctx, routing);
-            let canary_choice = if routing.canary_percent > 0
-                && let Some(cid) = routing.canary_backend_id
-                && (fnv1a(&format!("canary:{sticky_value}")) % 100)
-                    < routing.canary_percent as u64
-            {
-                eligible_indices
-                    .iter()
-                    .copied()
-                    .find(|&index| inner.backends[index].id == cid)
-            } else {
-                None
-            };
-            selected_idx = canary_choice.or_else(|| match routing.strategy.as_str() {
-                "least_latency" => {
-                    let mut best: Option<(usize, f64)> = None;
-                    for &index in &eligible_indices {
-                        let backend = &inner.backends[index];
-                        let rt = inner.runtime.get(&backend.id).cloned().unwrap_or_default();
-                        let base = rt
-                            .ewma_latency_ms
-                            .or(rt.probe_latency_ms.map(|v| v as f64))
-                            .unwrap_or(100.0)
-                            .max(1.0);
-                        let score = base * (1.0 + rt.inflight as f64)
-                            / backend.weight.max(1) as f64;
-                        if best.is_none_or(|(_, best_score)| score < best_score) {
-                            best = Some((index, score));
-                        }
-                    }
-                    best.map(|(index, _)| index).or_else(|| eligible_indices.first().copied())
-                }
-                "sticky" => {
-                    let mut best = eligible_indices[0];
-                    let mut best_score = f64::NEG_INFINITY;
-                    for &index in &eligible_indices {
-                        let backend = &inner.backends[index];
-                        let score =
-                            rendezvous_score(&sticky_value, backend.id, backend.weight);
-                        if score > best_score {
-                            best_score = score;
-                            best = index;
-                        }
-                    }
-                    Some(best)
-                }
-                _ => {
-                    let mut best: Option<(usize, i64)> = None;
-                    for &index in &eligible_indices {
-                        let backend = &inner.backends[index];
-                        let rt = inner.runtime.get(&backend.id).cloned().unwrap_or_default();
-                        let score = rt.current_weight + backend.weight.max(1) as i64;
-                        if best.is_none_or(|(_, best_score)| score > best_score) {
-                            best = Some((index, score));
-                        }
-                    }
-                    best.map(|(index, _)| index)
-                }
-            });
-        }
-        let (selected_backend_id, selected_backend_name) = selected_idx
-            .map(|index| {
-                let backend = &inner.backends[index];
-                (Some(backend.id), Some(backend.name.clone()))
-            })
-            .unwrap_or((None, None));
-        RouteSimulationResult {
-            demand,
-            matched_rule,
-            rule_fallback,
-            selected_backend_id,
-            selected_backend_name,
-            candidates,
-        }
     }
 
     pub fn mark_failover_out(&self, backend_id: i64) {
@@ -1218,8 +945,6 @@ impl BackendPool {
                 drain: backend.drain,
                 timeout_ms: backend.timeout_ms,
                 tags: backend.tags.clone(),
-                engine: backend.engine.clone(),
-                capabilities: backend.capabilities.clone(),
                 source: backend.source.clone(),
                 created_at: backend.created_at,
                 updated_at: backend.updated_at,
@@ -1331,9 +1056,6 @@ pub async fn execute_backend_action_for(
     backend: &Backend,
     action: BackendAction,
 ) -> (bool, u16, String) {
-    if backend.engine == "adapter" {
-        return crate::adapter::call_adapter_action(&crate::converters::direct_http(), backend, action).await;
-    }
     let direct = if backend.source == "managed" {
         Some(crate::converters::direct_http())
     } else {
@@ -1396,8 +1118,6 @@ mod tests {
             drain: false,
             timeout_ms: None,
             tags: String::new(),
-            engine: String::new(),
-            capabilities: BackendCapabilities::default(),
             source: "manual".into(),
             created_at: 0,
             updated_at: 0,
@@ -1432,7 +1152,6 @@ mod tests {
             client_ip: "127.0.0.1".into(),
             sub_id: Some("u1".into()),
             sticky_url: "https://x/sub".into(),
-            demand: RouteDemand::default(),
         };
         let mut counts = HashMap::new();
         for _ in 0..10 {
@@ -1515,7 +1234,6 @@ mod tests {
             client_ip: "10.0.0.1".into(),
             sub_id: Some("token-abc".into()),
             sticky_url: "https://airport.example/sub".into(),
-            demand: RouteDemand::default(),
         };
         let first = pool.pick_next(&ctx, &[]).unwrap().backend().id;
         let first_lease = pool.pick_next(&ctx, &[]).unwrap().backend().id;
@@ -1541,7 +1259,6 @@ mod tests {
             client_ip: "10.0.0.1".into(),
             sub_id: Some("token-abc".into()),
             sticky_url: String::new(),
-            demand: RouteDemand::default(),
         };
         let lease = pool.pick_next(&ctx, &[]).unwrap();
         assert_eq!(lease.backend().id, 2);

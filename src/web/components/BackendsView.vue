@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import type {
   BackendAction,
-  BackendCapabilities,
   BackendHourBucket,
   BackendListResponse,
   BackendUpsert,
@@ -46,7 +45,6 @@ const emit = defineEmits<{
   notify: [msg: string, tone?: "ok" | "err"];
   dirtyChange: [dirty: boolean, count: number];
   manageConverters: [];
-  openRouting: [];
 }>();
 
 const STRATEGY_OPTIONS = [
@@ -82,8 +80,6 @@ const DEFAULT_ROUTING: RoutingSettings = {
   cacheMaxEntries: 512,
   cacheMaxBodyBytes: 2 * 1024 * 1024,
   cacheStaleIfError: true,
-  capabilityFilterEnabled: true,
-  rules: [],
 };
 
 const {
@@ -172,33 +168,13 @@ function formatLatency(b: BackendView): string {
   return formatLatencyMs(b.ewmaLatencyMs ?? b.probeLatencyMs);
 }
 
-function capabilityLine(b: BackendView): string {
-  const caps = b.capabilities;
-  if (!caps || (caps.targets.length === 0 && caps.features.length === 0)) return "能力：未配置（通配）";
-  const brief = (items: string[]) =>
-    items.slice(0, 3).join(" / ") + (items.length > 3 ? " +" + (items.length - 3) : "");
-  const parts: string[] = [];
-  if (caps.targets.length > 0) parts.push(brief(caps.targets));
-  if (caps.features.length > 0) parts.push("特性 " + brief(caps.features));
-  return "能力：" + parts.join(" · ");
-}
-
 function displayTags(b: BackendView): string {
-  const skip = new Set(["managed", "subconverter", "adapter", (b.engine || "subconverter").toLowerCase()]);
+  const skip = new Set(["managed", "subconverter", "subgate"]);
   return b.tags
     .split(/[,\s，]+/)
     .map((tag) => tag.trim())
     .filter((tag) => tag && !skip.has(tag.toLowerCase()))
     .join(", ");
-}
-
-function capabilityTitle(b: BackendView): string {
-  const caps = b.capabilities;
-  if (!caps || (caps.targets.length === 0 && caps.features.length === 0)) return "未配置能力画像（在基础过滤中作为通配后端）";
-  const parts: string[] = [];
-  if (caps.targets.length > 0) parts.push("格式：" + caps.targets.join(" / "));
-  if (caps.features.length > 0) parts.push("特性：" + caps.features.join(" / "));
-  return parts.join("；");
 }
 
 function friendlyBackendError(raw: string): string {
@@ -314,28 +290,6 @@ async function probe(backend: BackendView) {
   }
 }
 
-async function probeCapabilities(backend: BackendView) {
-  probingId.value = backend.id;
-  try {
-    const res = await api.probeBackendCapabilities(backend.id);
-    if (res.ok) {
-      const caps = res.capabilities;
-      emit(
-        "notify",
-        `${backend.name} 能力探测成功：${caps?.targets.length ?? 0} 种格式 / ${caps?.features.length ?? 0} 项特性`,
-        "ok",
-      );
-    } else {
-      emit("notify", `${backend.name} 能力探测失败：${res.error ?? "未知错误"}`, "err");
-    }
-    emit("refresh");
-  } catch (err) {
-    emit("notify", `能力探测失败：${err instanceof Error ? err.message : "未知错误"}`, "err");
-  } finally {
-    probingId.value = null;
-  }
-}
-
 async function runAction(backend: BackendView, action: BackendAction, label: string) {
   actionKey.value = `${backend.id}:${action}`;
   try {
@@ -436,11 +390,6 @@ const modal = reactive({
   drain: false,
   timeoutMs: 0,
   tags: "",
-  engine: "subconverter",
-  capTargets: "",
-  capFeatures: "",
-  capSource: "manual",
-  capVerified: false,
   isManaged: false,
   submitting: false,
   error: "",
@@ -451,10 +400,9 @@ const converterOptions = computed(() =>
     const linked = inst.backendId != null && backends.value.some((b) => b.id === inst.backendId);
     const status =
       inst.status === "running" ? "运行中" : inst.status === "stopped" ? "已停止" : inst.status;
-    const engine = inst.engine === "adapter" ? "adapter" : inst.engine || "subconverter";
     return {
       value: String(inst.id),
-      label: `${inst.name} · ${engine} · ${status}${linked ? " · 已关联后端" : ""}`,
+      label: `${inst.name} · ${status}${linked ? " · 已关联后端" : ""}`,
     };
   }),
 );
@@ -467,17 +415,6 @@ const selectedConverterLinkedBackend = computed(() => {
   if (!inst?.backendId) return null;
   return backends.value.find((b) => b.id === inst.backendId) ?? null;
 });
-
-function converterCapabilitySummary(inst: ConverterInstanceView): string {
-  const caps = inst.capabilities;
-  if (!caps || (caps.targets.length === 0 && caps.features.length === 0)) return "未配置能力（通配）";
-  const brief = (items: string[]) =>
-    items.slice(0, 3).join(" / ") + (items.length > 3 ? " +" + (items.length - 3) : "");
-  const parts: string[] = [];
-  if (caps.targets.length > 0) parts.push(brief(caps.targets));
-  if (caps.features.length > 0) parts.push("特性 " + brief(caps.features));
-  return parts.join(" · ");
-}
 
 async function loadConverters() {
   loadingConverters.value = true;
@@ -541,11 +478,6 @@ function openCreate() {
     drain: false,
     timeoutMs: 0,
     tags: "",
-    engine: "subconverter",
-    capTargets: "",
-    capFeatures: "",
-    capSource: "manual",
-    capVerified: false,
     isManaged: false,
     submitting: false,
     error: "",
@@ -568,11 +500,6 @@ function openEdit(backend: BackendView) {
     drain: backend.drain,
     timeoutMs: backend.timeoutMs ?? 0,
     tags: backend.tags,
-    engine: backend.engine || "subconverter",
-    capTargets: (backend.capabilities?.targets ?? []).join(", "),
-    capFeatures: (backend.capabilities?.features ?? []).join(", "),
-    capSource: backend.capabilities?.source || "manual",
-    capVerified: backend.capabilities?.verified === true,
     isManaged: backend.source === "managed",
     submitting: false,
     error: "",
@@ -603,19 +530,6 @@ async function submitModal() {
     };
     if (!modal.isManaged) {
       payload.url = modal.url.trim();
-      payload.engine = modal.engine;
-      payload.capabilities = {
-        targets: modal.capTargets
-          .split(/[,\s，]+/)
-          .map((item) => item.trim())
-          .filter(Boolean),
-        features: modal.capFeatures
-          .split(/[,\s，]+/)
-          .map((item) => item.trim())
-          .filter(Boolean),
-        verified: modal.capVerified,
-        source: modal.capSource || "manual",
-      };
       if (modal.mode === "create") {
         if (modal.token.trim()) payload.token = modal.token.trim();
       } else if (modal.clearToken) {
@@ -834,20 +748,6 @@ onMounted(() => {
         class="mt-5 space-y-5 border-t border-line pt-5"
         @submit.prevent="saveRouting"
       >
-        <div class="flex flex-wrap items-center justify-between gap-3 rounded-field border border-line bg-soft px-3 py-2.5">
-          <div class="flex items-center gap-2.5">
-            <UiSwitch v-model="routingForm.capabilityFilterEnabled" label="启用能力与规则过滤" />
-            <div>
-              <div class="text-[0.82rem] font-medium text-ink">启用能力过滤与自定义路由规则</div>
-              <p class="st-hint !mt-0">
-                {{ (routingForm.rules ?? []).length }} 条规则 · 在左侧「路由规则」菜单编辑
-              </p>
-            </div>
-          </div>
-          <UiButton variant="quiet" size="sm" @click="emit('openRouting')">
-            编辑路由规则
-          </UiButton>
-        </div>
         <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
           <div>
             <label class="st-label">分配方式</label>
@@ -1013,15 +913,10 @@ onMounted(() => {
           </span>
         </div>
         <div class="mt-2 flex flex-wrap items-center gap-1.5">
-          <span class="st-pill">{{ b.engine === "adapter" ? "adapter 协议" : (b.engine || "subconverter") }}</span>
+          <span class="st-pill">subconverter</span>
           <span v-if="b.source === 'managed'" class="st-pill st-pill--accent">托管后端</span>
           <span v-if="displayTags(b)" class="st-pill">{{ displayTags(b) }}</span>
         </div>
-
-        <p class="mt-2.5 flex items-center gap-1.5 rounded-field bg-soft px-2.5 py-1.5 text-[11px] text-ink-2">
-          <span class="min-w-0 flex-1 truncate" :title="capabilityTitle(b)">{{ capabilityLine(b) }}</span>
-          <span v-if="b.capabilities && b.capabilities.verified && (b.capabilities.targets.length > 0 || b.capabilities.features.length > 0)" class="shrink-0 text-ok">已验证</span>
-        </p>
 
         <div class="st-backend-stats mt-3 grid grid-cols-4 gap-2 p-2.5 text-center">
           <div>
@@ -1103,16 +998,6 @@ onMounted(() => {
             <Play class="h-3 w-3" />
             {{ probingId === b.id ? "测试中" : "测试连接" }}
           </UiButton>
-          <UiButton
-            v-if="b.source !== 'managed'"
-            :disabled="probingId === b.id"
-            @click="probeCapabilities(b)"
-            variant="quiet"
-            size="sm"
-            class="h-8 px-2.5"
-          >
-            {{ probingId === b.id ? "探测中" : "探测能力" }}
-          </UiButton>
           <UiButton :disabled="actionKey !== null" @click="runAction(b, 'readconf', '重新加载配置')" variant="ghost" size="sm" class="h-8 px-2.5">
             {{ actionKey === `${b.id}:readconf` ? "执行中" : "重新加载配置" }}
           </UiButton>
@@ -1151,7 +1036,7 @@ onMounted(() => {
     <UiDialog
       :open="modal.open"
       :title="modal.mode === 'create' ? '添加后端' : `编辑后端 · ${modal.name}`"
-      :subtitle="modal.mode === 'create' && modal.addMode === 'converter' ? '自动关联已部署转换器并带出地址、Token 与能力画像' : '保存后立即生效'"
+      :subtitle="modal.mode === 'create' && modal.addMode === 'converter' ? '自动关联已部署转换器并带出运行地址与 Token' : '保存后立即生效'"
       size="md"
       @update:open="(value) => !value && (modal.open = false)"
     >
@@ -1176,7 +1061,7 @@ onMounted(() => {
             >
               <p class="text-xs font-medium text-ink">尚未部署转换器</p>
               <p class="st-hint !mt-1">
-                在「转换器」页部署 subconverter 或 Adapter 后会自动登记为托管后端，也可直接回到这里关联。
+                在「转换器」页部署 subconverter 后会自动登记为托管后端，也可直接回到这里关联。
               </p>
               <UiButton class="mt-3" variant="quiet" size="sm" @click="goManageConverters">
                 <Server class="h-3.5 w-3.5" />
@@ -1204,14 +1089,14 @@ onMounted(() => {
                   aria-label="选择已部署转换器"
                   @update:model-value="selectConverter"
                 />
-                <p class="st-hint">自动复用实例的运行地址、访问 Token、协议引擎与能力画像，无需手动填写。</p>
+                <p class="st-hint">自动复用实例的运行地址与访问 Token，无需手动填写。</p>
                 <p v-if="convertersError" class="st-hint text-warn">{{ convertersError }}</p>
               </div>
 
               <div v-if="selectedConverter" class="rounded-card border border-line bg-soft p-3">
                 <div class="flex flex-wrap items-center gap-1.5">
                   <span class="font-medium text-ink">{{ selectedConverter.name }}</span>
-                  <span class="st-pill">{{ selectedConverter.engine === "adapter" ? "adapter 协议" : (selectedConverter.engine || "subconverter") }}</span>
+                  <span class="st-pill">subconverter</span>
                   <span class="st-pill">{{ selectedConverter.driver === "docker" ? "Docker 容器" : "受管进程" }}</span>
                   <span
                     class="st-pill"
@@ -1227,15 +1112,12 @@ onMounted(() => {
                 <p class="mono mt-1.5 truncate text-[11px] text-ink-3" :title="selectedConverter.url">
                   {{ selectedConverter.url || "实例启动后自动生成地址" }}
                 </p>
-                <p class="mt-1 text-[11px] text-ink-2">
-                  能力画像：{{ converterCapabilitySummary(selectedConverter) }}
-                </p>
               </div>
 
               <template v-if="selectedConverter">
                 <template v-if="selectedConverterLinkedBackend">
                   <div class="rounded-field bg-ok-soft px-3 py-2 text-[11px] leading-relaxed text-ok">
-                    该转换器的地址、Token、引擎与能力画像已由实例自动同步到托管后端，无需重复添加。点击下方“编辑该托管后端”可调整权重、启停、超时与标签；实例更新或重建后能力会自动保持同步。
+                    该转换器的地址与 Token 已由实例自动同步到托管后端，无需重复添加。点击下方“编辑该托管后端”可调整权重、启停、超时与标签。
                   </div>
                   <div class="flex flex-wrap items-center gap-2">
                     <UiButton variant="quiet" size="sm" @click="goManageConverters">管理转换器实例</UiButton>
@@ -1246,7 +1128,7 @@ onMounted(() => {
                   <div class="rounded-field bg-warn-soft px-3 py-2 text-[11px] leading-relaxed text-warn">
                     {{
                       selectedConverter.status === "running"
-                        ? "保存时会自动使用该实例当前运行地址、Token、引擎与能力画像创建托管后端，无需手动填写。"
+                        ? "保存时会自动使用该实例当前运行地址与 Token 创建托管后端，无需手动填写。"
                         : "该实例当前未运行。请先在「转换器」页启动实例，再回来关联为托管后端。"
                     }}
                   </div>
@@ -1303,7 +1185,7 @@ onMounted(() => {
               class="field mono"
             />
             <p v-if="modal.isManaged" class="st-hint">
-              托管后端的地址、Token、引擎与能力画像由转换器实例自动维护，这里只需调整权重、启停、超时与标签。
+              托管后端的地址与 Token 由转换器实例自动维护，这里只需调整权重、启停、超时与标签。
             </p>
             <UiButton
               v-if="modal.isManaged"
@@ -1340,21 +1222,6 @@ onMounted(() => {
             </div>
           </div>
           <div>
-            <label class="st-label">协议引擎</label>
-            <UiSelect
-              v-model="modal.engine"
-              :disabled="modal.isManaged"
-              :options="[
-                { value: 'subconverter', label: 'subconverter（HTTP 兼容接口）' },
-                { value: 'adapter', label: 'adapter（自定义适配器协议）' },
-              ]"
-              aria-label="协议引擎"
-            />
-            <p class="st-hint">
-              {{ modal.isManaged ? "协议引擎由转换器实例自动提供" : "adapter 使用 /convert 协议，可通过「探测能力」自动获取画像" }}
-            </p>
-          </div>
-          <div>
             <label class="st-label">单独设置超时（毫秒，填 0 使用全局设置）</label>
             <input
               v-model.number="modal.timeoutMs"
@@ -1367,29 +1234,6 @@ onMounted(() => {
           <div>
             <label class="st-label">标签（可选）</label>
             <input v-model="modal.tags" type="text" placeholder="例如 东京 / 高配 / 备用" class="field" />
-          </div>
-          <div class="sm:col-span-2">
-            <label class="st-label">能力画像 · 支持的目标格式 targets（逗号分隔）</label>
-            <input
-              v-model="modal.capTargets"
-              type="text"
-              :disabled="modal.isManaged"
-              placeholder="例如 clash, sing-box, surge, v2ray"
-              class="field mono"
-            />
-          </div>
-          <div class="sm:col-span-2">
-            <label class="st-label">能力画像 · 支持的查询特性 features（逗号分隔）</label>
-            <input
-              v-model="modal.capFeatures"
-              type="text"
-              :disabled="modal.isManaged"
-              placeholder="例如 rename, filters, emoji, script"
-              class="field mono"
-            />
-            <p class="st-hint">
-              留空表示通配；严格规则默认排除未配置后端。来源：{{ modal.capSource }}
-            </p>
           </div>
         </div>
 

@@ -252,7 +252,6 @@ function matchesAppliedFilter(log: RequestLogRecord): boolean {
       ...log.subUrls,
       ...log.subDomains,
       log.backendName ?? "",
-      log.routeRule ?? "",
       log.errorMessage ?? "",
     ]
       .join(" ")
