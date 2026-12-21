@@ -215,7 +215,13 @@ onMounted(() => {
       <p v-if="loadError" class="text-xs text-danger">
         加载存储信息失败：{{ loadError }}（可点击右上角刷新重试）
       </p>
-      <p v-if="!overview && loading" class="text-xs text-ink-3">正在读取存储占用信息...</p>
+      <div
+        v-if="!overview && loading"
+        class="flex items-center justify-center gap-2 py-8 text-xs text-ink-3"
+      >
+        <span class="st-spinner" />
+        正在读取存储占用信息...
+      </div>
 
       <template v-if="overview">
         <div class="grid grid-cols-2 gap-2.5 xl:grid-cols-4">

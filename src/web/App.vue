@@ -68,12 +68,33 @@ const NAV_GROUPS = computed(() => {
   return groups;
 });
 
-const activeTab = ref<TabKey>("overview");
+const TAB_KEYS: TabKey[] = [
+  "overview",
+  "logs",
+  "blacklist",
+  "subscriptions",
+  "backends",
+  "converters",
+  "convert",
+  "settings",
+  "system",
+];
+
+function readTabFromHash(): TabKey {
+  const key = window.location.hash.replace(/^#\/?/, "");
+  return TAB_KEYS.includes(key as TabKey) ? (key as TabKey) : "overview";
+}
+
+const activeTab = ref<TabKey>(readTabFromHash());
 const mainRef = ref<HTMLElement | null>(null);
 let disposeTableScrollMask: (() => void) | null = null;
 
-watch(activeTab, () => {
+watch(activeTab, (tab) => {
   mainRef.value?.scrollTo({ top: 0 });
+  const nextHash = `#${tab}`;
+  if (window.location.hash !== nextHash) {
+    window.history.replaceState(null, "", `${window.location.pathname}${window.location.search}${nextHash}`);
+  }
 });
 const checkingAuth = ref(true);
 const authenticated = ref(false);
@@ -481,6 +502,7 @@ onBeforeUnmount(() => {
             @quick-ban="openQuickBan"
             @notify="notify"
             @manage-backends="selectTab('backends')"
+            @manage-converters="selectTab('converters')"
           />
 
           <LogsView

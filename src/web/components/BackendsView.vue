@@ -200,6 +200,17 @@ function capabilityTitle(b: BackendView): string {
   return parts.join("；");
 }
 
+function friendlyBackendError(raw: string): string {
+  const text = raw.trim();
+  if (!text) return "";
+  if (/error sending request/i.test(text)) return "连接失败（后端无响应）";
+  if (/connection refused/i.test(text)) return "连接被拒绝（端口未监听）";
+  if (/timed?\s*out|timeout/i.test(text)) return "连接超时";
+  if (/dns error|failed to lookup/i.test(text)) return "域名解析失败";
+  if (/certificate|unknown issuer/i.test(text)) return "TLS 证书校验失败";
+  return text;
+}
+
 function inRange(value: unknown, min: number, max: number): boolean {
   return typeof value === "number" && Number.isInteger(value) && value >= min && value <= max;
 }
@@ -337,6 +348,37 @@ async function runAction(backend: BackendView, action: BackendAction, label: str
     await loadCacheStats();
   } catch (err) {
     emit("notify", `${label}出错：${err instanceof Error ? err.message : "未知错误"}`, "err");
+  } finally {
+    actionKey.value = null;
+  }
+}
+
+async function probeAll() {
+  if (actionKey.value || backends.value.length === 0) return;
+  actionKey.value = "all:probe";
+  try {
+    const results = await Promise.all(
+      backends.value.map(async (backend) => {
+        try {
+          const res = await api.probeBackend(backend.id);
+          return { backend, ok: res.ok === true, error: res.error };
+        } catch (err) {
+          return { backend, ok: false, error: err instanceof Error ? err.message : "未知错误" };
+        }
+      }),
+    );
+    const failed = results.filter((item) => !item.ok);
+    if (failed.length === 0) {
+      emit("notify", `全部 ${results.length} 个后端连接正常`, "ok");
+    } else {
+      const names = failed.slice(0, 2).map((item) => item.backend.name).join("、");
+      emit(
+        "notify",
+        `测试完成：${results.length - failed.length} 正常，${failed.length} 异常（${names}${failed.length > 2 ? " 等" : ""}）`,
+        "err",
+      );
+    }
+    emit("refresh");
   } finally {
     actionKey.value = null;
   }
@@ -716,13 +758,35 @@ onMounted(() => {
           <RefreshCw class="h-3.5 w-3.5" :class="{ 'animate-spin': loading }" />
           刷新
         </UiButton>
-        <UiButton :disabled="actionKey !== null" @click="runAllAction('readconf', '重新加载配置')" variant="quiet" size="sm">
-          <RefreshCw class="h-3.5 w-3.5" :class="{ 'animate-spin': actionKey === 'all:readconf' }" />
-          全部重新加载
+        <UiButton
+          :disabled="actionKey !== null || backends.length === 0"
+          @click="probeAll"
+          variant="quiet"
+          size="sm"
+          title="逐个测试全部后端的连接状态"
+        >
+          <Play class="h-3.5 w-3.5" :class="{ 'animate-pulse': actionKey === 'all:probe' }" />
+          {{ actionKey === "all:probe" ? "测试中" : "全部测试" }}
         </UiButton>
-        <UiButton :disabled="actionKey !== null" @click="runAllAction('flushcache', '清除缓存')" variant="quiet" size="sm">
+        <UiButton
+          :disabled="actionKey !== null"
+          @click="runAllAction('readconf', '重新加载配置')"
+          variant="quiet"
+          size="sm"
+          title="全部后端重新加载配置"
+        >
+          <RefreshCw class="h-3.5 w-3.5" :class="{ 'animate-spin': actionKey === 'all:readconf' }" />
+          全部重载
+        </UiButton>
+        <UiButton
+          :disabled="actionKey !== null"
+          @click="runAllAction('flushcache', '清除缓存')"
+          variant="quiet"
+          size="sm"
+          title="全部后端清除转换缓存"
+        >
           <Eraser class="h-3.5 w-3.5" />
-          全部清除缓存
+          清除缓存
         </UiButton>
         <UiButton @click="openCreate" variant="primary" size="sm">
           <Plus class="h-3.5 w-3.5" />
@@ -1027,9 +1091,10 @@ onMounted(() => {
 
         <p
           v-if="b.lastError"
-          class="mt-3 rounded-field bg-danger-soft px-3 py-2 text-[11px] leading-relaxed break-all text-danger"
+          class="mt-3 line-clamp-2 rounded-field bg-danger-soft px-3 py-2 text-[11px] leading-relaxed break-all text-danger"
+          :title="b.lastError"
         >
-          最近错误：{{ b.lastError }}
+          最近错误：{{ friendlyBackendError(b.lastError) }}
         </p>
 
         <div class="mt-auto flex flex-wrap items-center gap-1.5 pt-4">

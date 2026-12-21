@@ -528,7 +528,10 @@ onMounted(() => {
               v-else
               :key="item.subId"
               class="st-table__row cursor-pointer"
+              tabindex="0"
               @click="openDetail(item)"
+              @keydown.enter="openDetail(item)"
+              @keydown.space.prevent="openDetail(item)"
             >
               <td class="min-w-0 align-top">
                 <div class="st-sub-id-row flex items-center justify-between gap-2">
@@ -807,8 +810,8 @@ onMounted(() => {
             <p class="st-rule-title">订阅快照（{{ snapshots.length }}）</p>
             <span class="text-[10.5px] text-ink-3">自动保存可识别订阅响应；相同内容自动去重</span>
           </div>
-          <p v-if="snapshotsLoading && snapshots.length === 0" class="text-ink-3">正在加载节点快照...</p>
-          <p v-else-if="snapshotsError" class="text-danger">加载节点快照失败：{{ snapshotsError }}</p>
+          <p v-if="snapshotsLoading && snapshots.length === 0" class="text-ink-3">正在加载订阅快照...</p>
+          <p v-else-if="snapshotsError" class="text-danger">加载订阅快照失败：{{ snapshotsError }}</p>
           <p v-else-if="snapshots.length === 0" class="text-ink-3">
             暂无订阅快照。确认「设置 → 订阅快照」已启用，且该订阅收到可识别的订阅响应。
           </p>

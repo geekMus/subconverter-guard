@@ -465,7 +465,8 @@ onMounted(() => {
                 <span class="st-head-icon st-head-icon--green"><ShieldCheck class="h-3.5 w-3.5" /></span>
                 <h3>两步验证（TOTP）</h3>
               </div>
-              <span v-if="totpLoaded" class="st-pill" :class="totpEnabled ? 'st-pill--ok' : ''">
+              <span v-if="!totpLoaded" class="st-pill">检测中</span>
+              <span v-else class="st-pill" :class="totpEnabled ? 'st-pill--ok' : ''">
                 {{ totpEnabled ? "已启用" : "未启用" }}
               </span>
             </div>

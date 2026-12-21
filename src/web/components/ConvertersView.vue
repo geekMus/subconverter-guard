@@ -1665,7 +1665,7 @@ onMounted(() => {
             <UiSwitch v-model="installModal.autoUpdate" label="开启自动更新" />
             自动更新
           </label>
-          <label class="flex items-center gap-2 text-xs text-ink-2">
+          <label v-if="installModal.autoUpdate" class="flex items-center gap-2 text-xs text-ink-2">
             检查间隔
             <input v-model.number="installModal.updateIntervalSec" type="number" min="60" max="86400" class="field mono !w-[100px] !py-1.5" />
             秒

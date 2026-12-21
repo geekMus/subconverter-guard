@@ -158,7 +158,17 @@ onMounted(() => {
             </tr>
           </thead>
           <tbody>
-            <tr v-for="rule in filteredRules" :key="rule.id" class="st-table__row">
+            <template v-if="loading && rules.length === 0">
+              <tr v-for="row in 4" :key="'sk-' + row">
+                <td><div class="st-skeleton h-3.5 w-44" /></td>
+                <td class="hidden lg:table-cell"><div class="st-skeleton h-3.5 w-28" /></td>
+                <td class="hidden md:table-cell"><div class="st-skeleton h-3.5 w-12" /></td>
+                <td class="hidden xl:table-cell"><div class="st-skeleton h-3.5 w-20" /></td>
+                <td><div class="st-skeleton h-3.5 w-14" /></td>
+                <td class="text-right"><div class="st-skeleton ml-auto h-6 w-6" /></td>
+              </tr>
+            </template>
+            <tr v-for="rule in filteredRules" v-else :key="rule.id" class="st-table__row">
               <td class="min-w-0">
                 <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
                   <span class="st-pill shrink-0">{{ BLACKLIST_TYPE_META[rule.type].label }}</span>

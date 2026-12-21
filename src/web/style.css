@@ -1501,6 +1501,11 @@
     min-width: 0;
   }
 
+  .st-table__row:focus-visible {
+    outline: 2px solid var(--st-brand);
+    outline-offset: -2px;
+  }
+
   /* ---------------- 弹窗 ---------------- */
   .st-dialog-overlay {
     position: fixed;

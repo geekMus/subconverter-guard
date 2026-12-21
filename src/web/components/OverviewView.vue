@@ -5,6 +5,7 @@ import { computed, watch } from "vue";
 import { formatLatencyMs } from "../format";
 import { ensureIpGeo, ipGeoText } from "../ipGeo";
 import TimelineChart from "./TimelineChart.vue";
+import UiButton from "./ui/UiButton.vue";
 
 const props = defineProps<{
   stats: DashboardStats | null;
@@ -18,6 +19,7 @@ const emit = defineEmits<{
   quickBan: [payload: { type: "ip" | "domain" | "sub_id"; pattern: string; reason: string }];
   notify: [msg: string, tone?: "ok" | "err"];
   manageBackends: [];
+  manageConverters: [];
 }>();
 
 watch(
@@ -234,7 +236,51 @@ const rankingGroups = computed(() => {
       </section>
     </div>
 
-    <section class="st-ranking-grid" aria-label="高频排行">
+    <section v-if="stats && stats.totalRequests === 0" class="st-card p-4" aria-label="快速开始">
+      <div class="st-card-head-main">
+        <span class="st-head-icon st-head-icon--blue"><Activity class="h-3.5 w-3.5" /></span>
+        <h2 class="st-card-title">开始使用 Subgate</h2>
+        <span class="st-pill">3 步完成</span>
+      </div>
+      <div class="mt-3 grid grid-cols-1 gap-2.5 md:grid-cols-3">
+        <div class="rounded-card border border-line bg-soft p-3">
+          <div class="flex items-center gap-2">
+            <span class="pill-index mono text-[11px] text-ink-3">1</span>
+            <p class="text-xs font-medium text-ink">配置转换入口</p>
+          </div>
+          <p class="mt-1.5 text-[11px] leading-relaxed text-ink-3">
+            客户端订阅地址指向公网端口的 <code class="st-code">/sub</code>，并带上 <code class="st-code">target</code> 与 <code class="st-code">url</code> 参数。
+          </p>
+        </div>
+        <div class="rounded-card border border-line bg-soft p-3">
+          <div class="flex items-center gap-2">
+            <span class="pill-index mono text-[11px] text-ink-3">2</span>
+            <p class="text-xs font-medium text-ink">准备转换后端</p>
+          </div>
+          <p class="mt-1.5 text-[11px] leading-relaxed text-ink-3">
+            关联已部署的转换器，或安装内置 subconverter / Adapter 实例。
+          </p>
+          <div class="mt-2 flex flex-wrap gap-1.5">
+            <UiButton size="sm" variant="quiet" class="h-7 px-2.5" @click="emit('manageBackends')">前往后端</UiButton>
+            <UiButton size="sm" variant="quiet" class="h-7 px-2.5" @click="emit('manageConverters')">安装转换器</UiButton>
+          </div>
+        </div>
+        <div class="rounded-card border border-line bg-soft p-3">
+          <div class="flex items-center gap-2">
+            <span class="pill-index mono text-[11px] text-ink-3">3</span>
+            <p class="text-xs font-medium text-ink">查看日志与防护</p>
+          </div>
+          <p class="mt-1.5 text-[11px] leading-relaxed text-ink-3">
+            请求产生后可查看日志、订阅统计，并按需添加黑名单或频率限制。
+          </p>
+          <div class="mt-2">
+            <UiButton size="sm" variant="quiet" class="h-7 px-2.5" @click="emit('jumpToLogs', {})">打开请求日志</UiButton>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section v-else class="st-ranking-grid" aria-label="高频排行">
       <div v-for="group in rankingGroups" :key="group.key" class="st-card st-ranking-card">
         <header class="st-card-head">
           <div class="st-card-head-main">

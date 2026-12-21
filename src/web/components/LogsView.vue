@@ -498,7 +498,10 @@ onBeforeUnmount(() => {
               v-else
               :key="row.id"
               class="st-table__row group cursor-pointer"
+              tabindex="0"
               @click="selected = row"
+              @keydown.enter="selected = row"
+              @keydown.space.prevent="selected = row"
             >
               <td class="mono text-[11px] whitespace-nowrap text-ink-3">
                 <span class="sm:hidden">{{ formatClock(row.ts) }}</span>
