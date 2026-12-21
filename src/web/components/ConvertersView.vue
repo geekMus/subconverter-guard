@@ -51,6 +51,7 @@ import UiDialog from "./ui/UiDialog.vue";
 import UiPageLoading from "./ui/UiPageLoading.vue";
 import UiSelect from "./ui/UiSelect.vue";
 import UiSwitch from "./ui/UiSwitch.vue";
+import UiTextarea from "./ui/UiTextarea.vue";
 
 const emit = defineEmits<{
   notify: [msg: string, tone?: "ok" | "err"];
@@ -1174,12 +1175,10 @@ onMounted(() => {
           <div class="st-form-section-body">
             <div>
               <label class="st-label">环境变量（可选）</label>
-              <el-input
+              <UiTextarea
                 v-model="installModal.envText"
-                type="textarea"
-                :rows="3"
-                class="mono"
                 placeholder="例如 LOG_LEVEL=info"
+                aria-label="环境变量"
               />
               <p class="st-hint">每行填写一项，格式为「名称=值」，最多 32 项；不填写则不注入额外环境变量。</p>
             </div>

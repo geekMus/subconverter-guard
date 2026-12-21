@@ -945,7 +945,7 @@
     height: auto;
     min-height: 72px;
     padding: 8px 9px;
-    resize: vertical;
+    resize: none;
   }
   .st-label {
     display: block;
