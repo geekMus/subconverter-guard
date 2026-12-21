@@ -336,6 +336,10 @@ async function confirmImport() {
   }
 }
 
+function exportAudit(format: "csv" | "json") {
+  window.location.assign(api.auditExportUrl(format));
+}
+
 async function loadAudit() {
   auditLoading.value = true;
   auditError.value = "";
@@ -707,10 +711,30 @@ onMounted(() => {
                 <span class="st-head-icon st-head-icon--violet"><ShieldAlert class="h-3.5 w-3.5" /></span>
                 <h3>操作记录</h3>
               </div>
-              <UiButton :disabled="auditLoading" @click="loadAudit" variant="quiet" size="sm" class="shrink-0">
-                <RefreshCw class="h-3.5 w-3.5" :class="{ 'animate-spin': auditLoading }" />
-                刷新
-              </UiButton>
+              <div class="flex shrink-0 flex-wrap items-center justify-end gap-1.5">
+                <UiButton
+                  @click="exportAudit('csv')"
+                  variant="quiet"
+                  size="sm"
+                  title="按时间倒序流式导出全部操作记录 CSV"
+                >
+                  <Download class="h-3.5 w-3.5" />
+                  导出 CSV
+                </UiButton>
+                <UiButton
+                  @click="exportAudit('json')"
+                  variant="quiet"
+                  size="sm"
+                  title="按时间倒序流式导出全部操作记录 JSON"
+                >
+                  <Download class="h-3.5 w-3.5" />
+                  导出 JSON
+                </UiButton>
+                <UiButton :disabled="auditLoading" @click="loadAudit" variant="quiet" size="sm" class="shrink-0">
+                  <RefreshCw class="h-3.5 w-3.5" :class="{ 'animate-spin': auditLoading }" />
+                  刷新
+                </UiButton>
+              </div>
             </div>
           </div>
         </header>

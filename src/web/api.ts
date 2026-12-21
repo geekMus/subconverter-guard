@@ -272,6 +272,8 @@ export const api = {
     request<{ ok: boolean }>(`/api/admin/subscription-snapshots/${id}`, { method: "DELETE" }),
   snapshotDownloadUrl: (id: number) => `/api/admin/subscription-snapshots/${id}/download`,
 
+  auditExportUrl: (format: "csv" | "json") => `/api/admin/audit/export?format=${format}`,
+
   ipGeo: (ips: string[]) =>
     request<{ items: IpGeoInfo[] }>(
       `/api/admin/ip-geo?ips=${encodeURIComponent(ips.join(","))}`,

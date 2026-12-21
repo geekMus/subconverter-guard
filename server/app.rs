@@ -1238,6 +1238,10 @@ pub fn build_admin_router(state: AppState) -> Router {
             "/api/admin/cache",
             get(admin::get_cache_handler).delete(admin::purge_cache_handler),
         )
+        .route(
+            "/api/admin/audit/export",
+            get(admin::export_audit_logs_handler),
+        )
         .route("/api/admin/audit", get(admin::list_audit_handler))
         .route(
             "/api/admin/subscriptions",
@@ -4282,6 +4286,64 @@ mod tests {
             raw.push(suffix);
             let _ = std::fs::remove_file(std::path::PathBuf::from(raw));
         }
+    }
+
+    #[tokio::test]
+    async fn audit_log_export_streams_csv_and_json_across_pages() {
+        let (state, _public_base, admin_base, client) = test_admin_state().await;
+        state
+            .db
+            .insert_audit("admin", "127.0.0.1", "demo.action", "target,x", "line1\nline2 \"quote\"")
+            .unwrap();
+        for index in 0..205 {
+            state
+                .db
+                .insert_audit("admin", "127.0.0.1", "bulk.action", &format!("target-{index}"), "detail")
+                .unwrap();
+        }
+
+        let unauth = client
+            .get(format!("{admin_base}/api/admin/audit/export?format=csv"))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(unauth.status(), StatusCode::UNAUTHORIZED);
+
+        let csv_res = client
+            .get(format!("{admin_base}/api/admin/audit/export?format=csv"))
+            .bearer_auth("test-admin-secret")
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(csv_res.status(), StatusCode::OK);
+        assert!(
+            csv_res
+                .headers()
+                .get("content-type")
+                .and_then(|value| value.to_str().ok())
+                .unwrap_or("")
+                .contains("text/csv")
+        );
+        let csv = csv_res.text().await.unwrap();
+        assert!(csv.starts_with("ts,actor,ip,action,target,detail\n"), "{}", csv.chars().take(120).collect::<String>());
+        assert!(csv.contains("\"target,x\""), "{csv}");
+        assert!(csv.contains("\"line1\nline2 \"\"quote\"\"\""), "{csv}");
+        assert_eq!(csv.matches("bulk.action").count(), 205, "导出应覆盖全部分页记录");
+        assert!(csv.contains("target-204"), "最后一页记录应出现在导出结果中");
+
+        let json_res = client
+            .get(format!("{admin_base}/api/admin/audit/export?format=json"))
+            .bearer_auth("test-admin-secret")
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(json_res.status(), StatusCode::OK);
+        let json_body = json_res.text().await.unwrap();
+        let parsed: serde_json::Value = serde_json::from_str(&json_body).unwrap();
+        let items = parsed.as_array().unwrap();
+        assert_eq!(items.len(), 206);
+        assert!(items.iter().any(|item| item["action"] == "demo.action"));
+        assert!(items.iter().any(|item| item["target"] == "target-204"));
     }
 
     // -----------------------------------------------------------------------

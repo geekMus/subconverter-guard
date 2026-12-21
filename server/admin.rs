@@ -1046,6 +1046,7 @@ pub async fn export_logs(
         }
         let mut page = 1_i64;
         let mut sent = 0_i64;
+        let mut emitted = 0_i64;
         let mut total = 0_i64;
         loop {
             let res = match db.query_logs(&clone_filter(&base_filter, page, 200)) {
@@ -1064,13 +1065,14 @@ pub async fn export_logs(
                 if is_csv {
                     append_log_csv(&mut chunk, item);
                 } else {
-                    if sent > 0 {
+                    if emitted > 0 {
                         chunk.push(',');
                     }
                     if let Ok(encoded) = serde_json::to_string(item) {
                         chunk.push_str(&encoded);
                     }
                     chunk.push('\n');
+                    emitted += 1;
                 }
             }
             if !chunk.is_empty() && !send(chunk) {
@@ -1937,6 +1939,117 @@ pub async fn purge_cache_handler(State(state): State<AppState>, headers: HeaderM
         &format!("purged={purged}"),
     );
     Json(json!({ "ok": true, "purged": purged })).into_response()
+}
+
+fn audit_csv_escape(value: &str) -> String {
+    if value.contains(',') || value.contains('"') || value.contains('\n') || value.contains('\r') {
+        format!("\"{}\"", value.replace('"', "\"\""))
+    } else {
+        value.to_string()
+    }
+}
+
+pub async fn export_audit_logs_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(q): Query<HashMap<String, String>>,
+) -> Response {
+    if let Some(r) = require_auth(&headers, &state) {
+        return r;
+    }
+    let format = q
+        .get("format")
+        .map(|value| value.trim().to_lowercase())
+        .unwrap_or_else(|| "json".into());
+    let is_csv = format == "csv";
+    let db = state.db.clone();
+    let (tx, rx) = tokio::sync::mpsc::channel::<Result<Bytes, std::convert::Infallible>>(8);
+    tokio::task::spawn_blocking(move || {
+        let send = |data: String| tx.blocking_send(Ok(Bytes::from(data))).is_ok();
+        if is_csv {
+            if !send(String::from("ts,actor,ip,action,target,detail\n")) {
+                return;
+            }
+        } else if !send(String::from("[\n")) {
+            return;
+        }
+        let mut page = 1_i64;
+        let mut sent = 0_i64;
+        let mut emitted = 0_i64;
+        let mut total = 0_i64;
+        loop {
+            let res = match db.list_audit(page, 200) {
+                Ok(res) => res,
+                Err(_) => break,
+            };
+            if page == 1 {
+                total = res.total;
+            }
+            let fetched = res.items.len();
+            if fetched == 0 {
+                break;
+            }
+            let mut chunk = String::new();
+            for item in &res.items {
+                if is_csv {
+                    chunk.push_str(&item.ts.to_string());
+                    chunk.push(',');
+                    for (index, field) in [
+                        item.actor.as_str(),
+                        item.ip.as_str(),
+                        item.action.as_str(),
+                        item.target.as_str(),
+                        item.detail.as_str(),
+                    ]
+                    .iter()
+                    .enumerate()
+                    {
+                        if index > 0 {
+                            chunk.push(',');
+                        }
+                        chunk.push_str(&audit_csv_escape(field));
+                    }
+                    chunk.push('\n');
+                } else {
+                    if emitted > 0 {
+                        chunk.push(',');
+                    }
+                    if let Ok(encoded) = serde_json::to_string(item) {
+                        chunk.push_str(&encoded);
+                    }
+                    chunk.push('\n');
+                    emitted += 1;
+                }
+            }
+            if !chunk.is_empty() && !send(chunk) {
+                return;
+            }
+            sent += fetched as i64;
+            if fetched < 200 || sent >= total {
+                break;
+            }
+            page += 1;
+        }
+        if !is_csv {
+            let _ = send(String::from("\n]\n"));
+        }
+    });
+    let stream = ReceiverStream::new(rx);
+    let (content_type, disposition) = if is_csv {
+        ("text/csv; charset=utf-8", "attachment; filename=\"subgate-audit.csv\"")
+    } else {
+        (
+            "application/json; charset=utf-8",
+            "attachment; filename=\"subgate-audit.json\"",
+        )
+    };
+    Response::builder()
+        .status(StatusCode::OK)
+        .header(header::CONTENT_TYPE, content_type)
+        .header(header::CONTENT_DISPOSITION, disposition)
+        .header(header::CACHE_CONTROL, "no-store")
+        .body(Body::from_stream(stream))
+        .unwrap()
 }
 
 pub async fn list_audit_handler(
