@@ -397,7 +397,7 @@ SQLite 表：
 
 后台「转换器」页提供统一入口，旧的「后端」页仍保留手动添加外部后端的能力（`source=manual`）。目前自部署转换器仅支持 `subconverter` 引擎和 Docker 安装方式，不再支持外部自定义适配器协议或本地受管进程 / 二进制模式。
 
-- **转换器目录**：仅内置 `subconverter` 引擎（容器端口 25500）与官方镜像仓库 `tindy2013/subconverter`；安装弹窗先选择转换器，再选择镜像预设（官方最新版 latest / 0.9.0 / 0.8.1）或自定义镜像/标签。自定义输入可填标签（如 `0.9.0`，自动补全为官方地址）或带镜像仓库前缀的官方镜像地址，其他镜像仓库会被前后端共同拒绝，避免把非 subconverter 镜像误当成所选转换器；不再提供单独的快速安装卡片。安装弹窗按编号分区展示（1 转换器与镜像、2 实例与端口、3 网络与容器、4 挂载目录、5 DNS 与 Hosts、6 环境变量与自动更新），字段标签与分区标题使用不同颜色层级；表单不预填挂载目录、端口映射、网络、容器 IP、重启策略、端口协议或示例环境变量等默认值，未指定项通过分区提示明确声明 Docker 默认行为。修改器会记录手动添加的外部后端，托管实例不会替换它们。
+- **转换器目录**：仅内置 `subconverter` 引擎（容器端口 25500）与官方镜像仓库 `tindy2013/subconverter`；安装弹窗先选择转换器，再选择镜像；镜像选项仅提供「最新版（`latest`）」与「自定义镜像 / 标签」两项，默认选择最新版（固定跟随官方 `tindy2013/subconverter:latest` 标签，自动使用官方当前最新构建）。自定义输入可填官方标签（自动补全为官方地址）或带镜像仓库前缀的官方镜像地址，其他镜像仓库会被前后端共同拒绝，避免把非 subconverter 镜像误当成所选转换器；不再提供单独的快速安装卡片。安装弹窗按编号分区展示（1 转换器与镜像、2 实例与端口、3 网络与容器、4 挂载目录、5 DNS 与 Hosts、6 环境变量与自动更新），字段标签与分区标题使用不同颜色层级；表单不预填挂载目录、端口映射、网络、容器 IP、重启策略、端口协议或示例环境变量等默认值，未指定项通过分区提示明确声明 Docker 默认行为。修改器会记录手动添加的外部后端，托管实例不会替换它们。
 - **Docker 驱动**：通过 Docker Engine API 创建并管理带 `subgate.managed=true` 标签的容器。支持直接连接本机 Docker socket（`unix:///var/run/docker.sock`，Windows 为 `npipe:////./pipe/docker_engine`）、`tcp://`、`http(s)://`（受限 `docker-socket-proxy`）。**只需要把宿主机 `/var/run/docker.sock` 以读写（rw）权限挂载到容器内同一路径**，程序会自动检测并连接（优先于手动保存值与环境变量），默认容器网络自动识别，后台不再要求填写连接地址或默认网络。Docker 挂载只有读写（rw）和只读（ro），没有只写；直连必须使用读写，只读无法限制 Docker API 写入。仅当未挂载本机 socket（远程 Docker 或 `docker-socket-proxy` 加固层）时，才通过环境变量 `DOCKER_API_URL` / `DOCKER_HOST` 提供回退地址（兼容 API 仍支持 `PUT /api/admin/converters/settings` 保存手动地址，优先级低于已挂载的本机 socket）。`DOCKER_NETWORK` 仅作为高级回退，留空时尝试读取 subgate 自身容器网络（无法识别回退 `bridge`）；托管容器通过容器 IP 直连，内部探测使用绕过系统代理的直连客户端。网络列表接口会自动对每个网络补查详情，兼容 Docker 29+ 列表省略容器信息的行为，确保已占用 IP 信息完整返回。
 - **Docker 连接门禁**：尚未配置 Docker 或连接检测失败时，「转换器」页仅展示连接引导（当前状态、自动检测结果、重新检测与挂载说明）和 Docker 连接状态区域，不展示托管实例列表、实例操作与权重建议；连接成功后展示完整页面。挂载引导会明确标注宿主机与容器内路径均为 `/var/run/docker.sock`、权限选择读写（rw），并说明只读（ro）不能限制 Docker API 写入、只写模式不存在。
 - **Docker 容器自定义配置**（聚焦转换器托管场景）：安装时或实例卡片「容器配置」中可设置：
@@ -432,7 +432,7 @@ SQLite 表：
 ### 10.4 新增管理 API 与配置
 
 - `GET /api/admin/version/check`：检查 GHCR 公共镜像日期版本标签并返回当前/最新版本、是否有更新与仓库地址
-- `GET /api/admin/converters/catalog`：转换器目录（仅 subconverter，驱动仅 `docker`；含官方镜像预设与仓库限制）、默认配置与安全警告
+- `GET /api/admin/converters/catalog`：转换器目录（仅 subconverter，驱动仅 `docker`；仅含最新版镜像选项与仓库限制）、默认配置与安全警告
 - `GET /api/admin/converters` / `POST /api/admin/converters`：实例列表 / 安装（仅支持 `engine=subconverter` 与 `driver=docker`，其他引擎或进程驱动返回 400）
 - `PATCH /api/admin/converters/{id}` / `DELETE /api/admin/converters/{id}`：修改自动更新配置或 Docker 容器配置（`dockerConfig`，运行中实例会重建容器）/ 卸载（遗留进程模式实例仅允许卸载）
 - `POST /api/admin/converters/{id}/start|stop|restart|check-update|update|rollback`；`GET /api/admin/converters/{id}/logs?tail=200`

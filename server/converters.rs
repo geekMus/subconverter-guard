@@ -616,24 +616,10 @@ pub fn catalog() -> Vec<Value> {
         "images": [
             {
                 "id": "latest",
-                "label": "官方最新版",
+                "label": "最新版",
                 "tag": "latest",
                 "image": "tindy2013/subconverter:latest",
-                "description": "跟随官方 latest 标签，适合大多数场景。",
-            },
-            {
-                "id": "0.9.0",
-                "label": "官方 0.9.0",
-                "tag": "0.9.0",
-                "image": "tindy2013/subconverter:0.9.0",
-                "description": "固定版本，便于复现与稳定运行。",
-            },
-            {
-                "id": "0.8.1",
-                "label": "官方 0.8.1",
-                "tag": "0.8.1",
-                "image": "tindy2013/subconverter:0.8.1",
-                "description": "较旧的官方稳定版本。",
+                "description": "跟随官方 latest 标签，自动使用当前最新构建。",
             },
         ],
         "defaultPort": 25500,
@@ -701,7 +687,7 @@ fn image_repository_path(image: &str) -> String {
     }
 }
 
-/// 仅允许使用所选转换器对应的官方镜像仓库；纯标签（如 0.9.0）会自动补全为官方地址。
+/// 仅允许使用所选转换器对应的官方镜像仓库；自定义纯标签会自动补全为官方地址。
 fn normalize_converter_image(engine: &str, raw: &str) -> Result<String, String> {
     let repository = engine_image_repository(engine);
     let trimmed = raw.trim();
@@ -3682,6 +3668,19 @@ mod tests {
         assert_eq!(payload["dockerConfigured"], true);
         assert_eq!(payload["dockerApiUrlSource"], "detected");
         assert_eq!(payload["detectedDockerApiUrl"], "unix:///var/run/docker.sock");
+    }
+
+    #[test]
+    fn converter_catalog_only_offers_latest_official_image() {
+        let catalog = catalog();
+        let engine = catalog
+            .iter()
+            .find(|item| item["id"] == "subconverter")
+            .expect("subconverter engine");
+        let images = engine["images"].as_array().expect("images array");
+        assert_eq!(images.len(), 1);
+        assert_eq!(images[0]["id"], "latest");
+        assert_eq!(images[0]["image"], "tindy2013/subconverter:latest");
     }
 
     #[test]

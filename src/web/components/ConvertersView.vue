@@ -120,24 +120,10 @@ const FALLBACK_ENGINE: CatalogEngine = {
   images: [
     {
       id: "latest",
-      label: "官方最新版",
+      label: "最新版",
       tag: "latest",
       image: "tindy2013/subconverter:latest",
-      description: "跟随官方 latest 标签，适合大多数场景。",
-    },
-    {
-      id: "0.9.0",
-      label: "官方 0.9.0",
-      tag: "0.9.0",
-      image: "tindy2013/subconverter:0.9.0",
-      description: "固定版本，便于复现与稳定运行。",
-    },
-    {
-      id: "0.8.1",
-      label: "官方 0.8.1",
-      tag: "0.8.1",
-      image: "tindy2013/subconverter:0.8.1",
-      description: "较旧的官方稳定版本。",
+      description: "跟随官方 latest 标签，自动使用当前最新构建。",
     },
   ],
   defaultPort: 25500,
@@ -1101,7 +1087,7 @@ onMounted(() => {
             <span class="st-form-section-icon"><Boxes class="h-3.5 w-3.5" /></span>
             <div class="st-form-section-copy">
               <h3 class="st-form-section-title">1. 转换器与镜像</h3>
-              <p class="st-form-section-desc">先选择转换器引擎，再选择官方镜像预设或填写官方镜像地址</p>
+              <p class="st-form-section-desc">先选择转换器引擎，再选择最新版官方镜像或自定义官方镜像标签 / 地址</p>
             </div>
           </header>
           <div class="st-form-section-body">
