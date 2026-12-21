@@ -140,13 +140,13 @@ function addPort() {
               aria-label="重启策略"
               @update:model-value="form.restartPolicy = $event"
             />
-            <p class="st-hint">留空由 Docker 默认处理（不自动重启）；需要随宿主机自动拉起时请手动选择策略。</p>
+            <p class="st-hint">留空时按 Docker 默认处理（不自动重启）；需要随宿主机自动启动时再手动选择。</p>
           </div>
         </div>
 
         <div v-if="!showPorts" class="st-form-tip">
           <p class="st-hint !mt-0 !mb-0">
-            容器主端口仅作声明，不发布宿主机端口，也不会自动分配随机端口；如需对外访问，请在安装后于「容器配置」中自行填写宿主机 IP 与端口映射。
+            容器主端口仅作声明，不发布宿主机端口，也不会自动分配随机端口；如需对外访问，请在安装后到「容器配置」填写宿主机 IP 与端口映射。
           </p>
         </div>
       </div>
@@ -157,7 +157,7 @@ function addPort() {
         <span class="st-form-section-icon"><FolderOpen class="h-3.5 w-3.5" /></span>
         <div class="st-form-section-copy">
           <h3 class="st-form-section-title">{{ sectionTitle(4, "挂载目录") }}</h3>
-          <p class="st-form-section-desc">仅绑定你明确填写的宿主机目录或 Docker 命名卷；容器内路径需为绝对路径</p>
+          <p class="st-form-section-desc">只在明确填写宿主机路径与容器内路径后挂载；留空不会创建匿名卷</p>
         </div>
       </header>
       <div class="st-form-section-body">
@@ -208,7 +208,7 @@ function addPort() {
             </UiButton>
           </div>
           <p class="st-hint !mt-0 !mb-0">
-            宿主机路径以 bind 方式挂载，也可填写 Docker 命名卷；容器内路径需为绝对路径。挂载仅在明确填写源路径与容器内路径后生效。
+            可填写宿主机目录（或 Docker 命名卷）与容器内绝对路径；两者都填写后才会生效。
           </p>
         </div>
         <p v-else class="st-hint !mt-0 !mb-0">
@@ -222,7 +222,7 @@ function addPort() {
         <span class="st-form-section-icon"><Plus class="h-3.5 w-3.5" /></span>
         <div class="st-form-section-copy">
           <h3 class="st-form-section-title">端口声明与映射</h3>
-          <p class="st-form-section-desc">默认仅声明容器端口；留空宿主机 IP 与端口时不会映射到宿主机，也不会自动分配随机端口</p>
+          <p class="st-form-section-desc">默认只声明容器端口；填写宿主机 IP 与端口后才会映射，不会自动分配随机端口</p>
         </div>
       </header>
       <div class="st-form-section-body">
@@ -284,11 +284,11 @@ function addPort() {
             </div>
           </div>
           <p class="st-hint !mt-0 !mb-0">
-            宿主机 IP 支持 IPv4 与 IPv6；宿主机 IP 与端口均留空时仅声明容器端口，不映射宿主机端口，也不会自动分配随机端口；需要映射时请自行填写宿主机 IP 与端口。协议留空时默认 tcp。固定端口会对外暴露转换器，请按需限制宿主机 IP 与防火墙。
+            留空宿主机 IP 与端口时只声明容器端口，不映射到宿主机，也不会自动分配随机端口；协议留空默认 TCP。需要对外访问时请填写宿主机 IP 与端口，并注意限制来源。
           </p>
         </div>
         <p v-else class="st-hint !mt-0 !mb-0">
-          未配置端口声明：仅声明容器主端口，不发布宿主机端口，也不会自动分配随机端口。如需对外映射，请添加端口并自行填写宿主机 IP 与端口。
+          未配置端口映射：只声明容器端口，不发布宿主机端口，也不会随机分配。需要对外访问时请添加端口并填写宿主机 IP 与端口。
         </p>
       </div>
     </section>
@@ -306,12 +306,12 @@ function addPort() {
           <div>
             <label class="st-label">DNS 服务器（可选）</label>
             <el-input v-model="form.dnsText" type="textarea" :rows="3" class="mono" />
-            <p class="st-hint">每行或逗号分隔一个 IPv4 / IPv6 地址，最多 8 个；不填写则不自定义容器 DNS。</p>
+            <p class="st-hint">每行或逗号分隔一个 IPv4 / IPv6 地址，最多 8 个；留空使用 Docker 默认 DNS。</p>
           </div>
           <div>
             <label class="st-label">额外 Hosts（可选）</label>
             <el-input v-model="form.extraHostsText" type="textarea" :rows="3" class="mono" />
-            <p class="st-hint">每行 host=ip；IP 支持 IPv6，也可使用 Docker 的 host-gateway；不填写则不添加额外 Hosts。</p>
+            <p class="st-hint">每行填写一项，格式为「主机名=IP」（例如 api.local=192.168.1.10）；IP 支持 IPv4、IPv6，也可写 host-gateway 指向宿主机；留空则不添加。</p>
           </div>
         </div>
       </div>

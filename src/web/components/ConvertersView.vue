@@ -13,6 +13,8 @@ import {
   Activity,
   ArrowRight,
   Boxes,
+  CheckCircle2,
+  CircleX,
   Copy,
   Download,
   FileText,
@@ -24,6 +26,7 @@ import {
   Save,
   Server,
   Settings2,
+  ShieldAlert,
   Square,
   Trash2,
 } from "lucide-vue-next";
@@ -41,6 +44,7 @@ import {
 } from "../converterDockerForm";
 import { formatTime } from "../format";
 import ConverterDockerFields from "./ConverterDockerFields.vue";
+import DockerSocketGuide from "./DockerSocketGuide.vue";
 import ConfirmDialog from "./ui/ConfirmDialog.vue";
 import EmptyState from "./ui/EmptyState.vue";
 import UiButton from "./ui/UiButton.vue";
@@ -751,11 +755,10 @@ onMounted(() => {
         <div class="st-docker-gate-steps">
           <div class="st-docker-gate-step">
             <span class="st-docker-gate-step-no">1</span>
-            <div class="min-w-0">
+            <div class="min-w-0 flex-1">
               <p class="st-docker-gate-step-title">挂载 Docker socket</p>
-              <p class="st-docker-gate-step-desc">
-                创建容器时挂载 <code class="st-code">/var/run/docker.sock:/var/run/docker.sock</code>（DPanel 在「挂载目录」填写）
-              </p>
+              <p class="st-docker-gate-step-desc">让容器内的 Subgate 能访问宿主机的 Docker 服务</p>
+              <DockerSocketGuide />
             </div>
           </div>
           <span class="st-docker-gate-arrow" aria-hidden="true"><ArrowRight class="h-3.5 w-3.5" /></span>
@@ -764,7 +767,7 @@ onMounted(() => {
             <div class="min-w-0">
               <p class="st-docker-gate-step-title">确认连接设置并保存</p>
               <p class="st-docker-gate-step-desc">
-                默认连接 <code class="st-code">unix:///var/run/docker.sock</code>，按需修改后保存或测试连接
+                保持默认即可连接本机 Docker；使用远程地址时，请在下方填写后保存并测试连接
               </p>
             </div>
           </div>
@@ -1009,18 +1012,18 @@ onMounted(() => {
           </el-tag>
         </div>
         <p class="st-hint mt-2">
-          Docker 连接用于托管转换器容器；镜像默认使用本机 socket，保存设置后会立即重新检测连接。
+          Docker 连接用于托管转换器容器，连接成功后才能安装与管理实例。
         </p>
         <div class="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-2">
           <div>
             <label class="st-label">Docker 连接地址</label>
             <el-input
               v-model="dockerForm.dockerApiUrl"
-              placeholder="留空自动检测 unix:///var/run/docker.sock"
+              placeholder="留空自动连接本机 Docker"
               class="mono"
             />
             <p class="st-hint">
-              镜像默认连接 unix:///var/run/docker.sock；创建容器时请挂载 /var/run/docker.sock:/var/run/docker.sock（DPanel 在「挂载目录」添加）。也支持 tcp://、http(s):// 或受限 docker-socket-proxy。
+              默认自动连接本机 Docker；若 Subgate 运行在容器中，请把宿主机 Docker socket 映射进容器（映射关系见挂载参考）。也支持远程 Docker 地址或受限的 docker-socket-proxy。
             </p>
           </div>
           <div>
@@ -1046,40 +1049,62 @@ onMounted(() => {
                 刷新
               </UiButton>
             </div>
-            <p class="st-hint">实例未单独指定时使用；留空自动识别当前网络。</p>
+            <p class="st-hint">转换器未单独指定网络时使用；留空自动识别当前网络。</p>
             <p v-if="dockerNetworksError" class="st-hint text-warn">{{ dockerNetworksError }}</p>
           </div>
         </div>
-        <div class="mt-4 flex flex-wrap items-center gap-2">
-          <UiButton :loading="savingSettings" @click="saveDockerSettings" variant="primary" size="sm">
-            <Save v-if="!savingSettings" class="h-3.5 w-3.5" />
-            保存设置
-          </UiButton>
-          <UiButton :loading="testingSettings" @click="testDockerSettings" variant="quiet" size="sm">
-            <Play v-if="!testingSettings" class="h-3.5 w-3.5" />
-            测试连接
-          </UiButton>
-
+        <div v-if="dockerConnected" class="st-docker-mount-ref">
+          <div class="st-docker-mount-ref-head">
+            <p class="st-docker-mount-ref-title">容器挂载参考</p>
+            <span class="st-docker-mount-ref-meta">重建或迁移 Subgate 容器时使用</span>
+          </div>
+          <DockerSocketGuide compact />
         </div>
-        <el-alert
-          v-if="testResult"
-          :title="testResult.ok ? `连接成功：API ${testResult.apiVersion} · 网络 ${testResult.resolvedNetwork}` : (testResult.error || '连接失败')"
-          :type="testResult.ok ? 'success' : 'error'"
-          :closable="false"
-          show-icon
-          class="mt-3 st-el-alert"
-        >
-          <template v-if="testResult.ok && testResult.networks && testResult.networks.length > 0">
-            可用：{{ testResult.networks.join("、") }}
-          </template>
-        </el-alert>
-        <el-alert
-          title="安全提示：Docker 连接可管理宿主机容器（本机 socket 等同宿主机 root 权限），切勿将 Docker API 暴露到公网；如需降低权限请改用受限 docker-socket-proxy。"
-          type="warning"
-          :closable="false"
-          show-icon
-          class="mt-3 st-el-alert"
-        />
+        <div class="st-docker-settings-foot">
+          <div class="st-docker-actions">
+            <UiButton :loading="savingSettings" @click="saveDockerSettings" variant="primary" size="sm">
+              <Save v-if="!savingSettings" class="h-3.5 w-3.5" />
+              保存设置
+            </UiButton>
+            <UiButton :loading="testingSettings" @click="testDockerSettings" variant="quiet" size="sm">
+              <Play v-if="!testingSettings" class="h-3.5 w-3.5" />
+              测试连接
+            </UiButton>
+            <span class="st-docker-actions-note">保存后立即重新检测连接</span>
+          </div>
+          <div
+            v-if="testResult"
+            class="st-docker-result"
+            :class="testResult.ok ? 'st-docker-result--ok' : 'st-docker-result--error'"
+            role="status"
+          >
+            <CheckCircle2 v-if="testResult.ok" class="h-4 w-4 shrink-0" />
+            <CircleX v-else class="h-4 w-4 shrink-0" />
+            <div class="min-w-0">
+              <p class="st-docker-result-title">
+                {{ testResult.ok ? `连接成功 · Docker API ${testResult.apiVersion}` : "连接失败" }}
+              </p>
+              <p v-if="testResult.ok" class="st-docker-result-desc">
+                默认网络 {{ testResult.resolvedNetwork }}
+                <template v-if="testResult.networks && testResult.networks.length > 0">
+                  · 可用网络 {{ testResult.networks.join("、") }}
+                </template>
+              </p>
+              <p v-else class="st-docker-result-desc break-words">
+                {{ testResult.error || "请检查连接地址与挂载后重试" }}
+              </p>
+            </div>
+          </div>
+          <div class="st-docker-security-note">
+            <span class="st-docker-security-icon"><ShieldAlert class="h-4 w-4" /></span>
+            <div class="min-w-0">
+              <p class="st-docker-security-title">权限说明</p>
+              <p class="st-docker-security-desc">
+                Docker 连接可管理宿主机容器，本机 socket 等同宿主机最高权限。请勿将 Docker API 暴露到公网；需要降低权限时，可改用受限的 docker-socket-proxy。
+              </p>
+            </div>
+          </div>
+        </div>
       </section>
 
       <!-- Weight suggestions -->
@@ -1239,14 +1264,20 @@ onMounted(() => {
             <span class="st-form-section-icon"><Settings2 class="h-3.5 w-3.5" /></span>
             <div class="st-form-section-copy">
               <h3 class="st-form-section-title">6. 环境变量与自动更新</h3>
-              <p class="st-form-section-desc">按 KEY=VALUE 注入容器环境变量，并按需开启镜像自动更新策略</p>
+              <p class="st-form-section-desc">按需填写容器环境变量，并设置镜像自动更新策略</p>
             </div>
           </header>
           <div class="st-form-section-body">
             <div>
-              <label class="st-label">环境变量（每行 KEY=VALUE）</label>
-              <el-input v-model="installModal.envText" type="textarea" :rows="3" class="mono" />
-              <p class="st-hint">每行一个 KEY=VALUE，最多 32 个；不填写则不注入额外环境变量。</p>
+              <label class="st-label">环境变量（可选）</label>
+              <el-input
+                v-model="installModal.envText"
+                type="textarea"
+                :rows="3"
+                class="mono"
+                placeholder="例如 LOG_LEVEL=info"
+              />
+              <p class="st-hint">每行填写一项，格式为「名称=值」，最多 32 项；不填写则不注入额外环境变量。</p>
             </div>
             <div class="st-install-auto-update">
               <label class="flex items-center gap-2.5 text-xs text-ink">
@@ -1260,7 +1291,7 @@ onMounted(() => {
               </label>
             </div>
             <p class="st-hint !mt-0">
-              仅允许为所选转换器使用对应官方镜像仓库；未单独指定网络时沿用全局默认网络，未配置端口映射时不发布宿主机端口，通过容器 IP 直连，安装后自动探测 /version 并登记为托管后端。
+              镜像仅限所选转换器的官方仓库。网络留空时沿用全局默认网络；未填写端口映射时只通过容器 IP 访问，不会发布宿主机端口。安装完成后会自动检测版本并登记为托管后端。
             </p>
           </div>
         </section>

@@ -516,8 +516,8 @@ onMounted(() => {
               </p>
             </template>
             <p v-else class="st-hint !mt-0">
-              尚未配置 Webhook，可直接在此填写并保存立即生效；环境变量
-              <code class="st-code">ALERT_WEBHOOK_URL</code> 仅作为初始默认值。
+              尚未配置告警通知。可点击「编辑配置」填写 Webhook 地址，保存后立即生效；环境变量
+              <code class="st-code">ALERT_WEBHOOK_URL</code> 只作为初始默认值。
             </p>
             <div class="flex flex-wrap justify-end gap-2">
               <UiButton @click="editAlertSettings" variant="quiet" size="sm">编辑配置</UiButton>
@@ -537,10 +537,10 @@ onMounted(() => {
               <label class="st-label">Webhook 地址</label>
               <el-input
                 v-model="alertForm.webhookUrl"
-                placeholder="https://example.com/webhook（留空关闭告警）"
+                placeholder="https://example.com/webhook"
                 class="mono"
               />
-              <p class="st-hint">支持 generic / feishu / wecom / telegram，保存后立即生效并持久化。</p>
+              <p class="st-hint">支持通用 Webhook、飞书、企业微信与 Telegram；保存后立即生效，留空表示关闭告警。</p>
             </div>
             <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div>
@@ -548,13 +548,14 @@ onMounted(() => {
                 <UiSelect v-model="alertForm.webhookType" :options="ALERT_TYPE_OPTIONS" aria-label="告警类型" />
               </div>
               <div>
-                <label class="st-label">相同告警冷却（秒）</label>
+                <label class="st-label">同类告警冷却（秒）</label>
                 <el-input-number
                   v-model="alertForm.cooldownSec"
                   :min="10"
                   :max="86400"
                   class="st-el-number mono"
                 />
+                <p class="st-hint">同一类告警在冷却时间内不会重复发送</p>
               </div>
             </div>
             <div v-if="alertForm.webhookType === 'telegram'">

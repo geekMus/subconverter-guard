@@ -124,7 +124,7 @@ async function runConvertTest() {
             <span class="st-head-icon st-head-icon--blue"><FlaskConical class="h-3.5 w-3.5" /></span>
             <div class="min-w-0">
               <h2 class="st-card-title">转换测试</h2>
-              <p class="st-card-meta">使用当前后端池执行一次真实转换测试，不占用公网转换入口</p>
+              <p class="st-card-meta">从当前后端池挑选节点执行一次真实转换测试，不影响线上转换入口</p>
             </div>
           </div>
           <span class="st-pill">可用后端 {{ backends.length }}</span>
@@ -167,7 +167,7 @@ async function runConvertTest() {
               <span class="st-form-section-icon"><Server class="h-3.5 w-3.5" /></span>
               <div class="st-form-section-copy">
                 <h3 class="st-form-section-title">远程配置（可选）</h3>
-                <p class="st-form-section-desc">填写外部配置地址时随测试请求一并提交；留空使用后端默认配置</p>
+                <p class="st-form-section-desc">可选：随测试请求附带外部配置文件地址；留空则使用后端的默认配置</p>
               </div>
             </header>
             <div class="st-form-section-body">

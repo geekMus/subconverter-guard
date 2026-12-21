@@ -1011,12 +1011,12 @@ fn docker_socket_transport(endpoint: &str) -> Result<(String, reqwest::Client), 
     let path = endpoint.strip_prefix("unix://").unwrap_or(endpoint);
     let meta = std::fs::metadata(path).map_err(|err| {
         format!(
-            "无法访问 Docker socket（{path}）：{err}。请在创建容器时绑定宿主机 {DEFAULT_DOCKER_SOCKET}:{DEFAULT_DOCKER_SOCKET}（例如 docker run -v /var/run/docker.sock:/var/run/docker.sock；DPanel 请在“挂载目录”填写该映射，不要留空或使用匿名卷）"
+            "无法访问 Docker socket（{path}）：{err}。请在创建 Subgate 容器时，把宿主机文件 {DEFAULT_DOCKER_SOCKET} 挂载到容器内同一路径 {DEFAULT_DOCKER_SOCKET}（DPanel 在「挂载目录」中分别填写宿主机路径与容器内路径），不要留空或使用匿名卷"
         )
     })?;
     if !meta.file_type().is_socket() {
         return Err(format!(
-            "Docker socket 路径不是宿主机的 Unix socket 文件：{path}。请删除该路径上的匿名卷或目录，并在创建容器时绑定 {DEFAULT_DOCKER_SOCKET}:{DEFAULT_DOCKER_SOCKET}"
+            "Docker socket 路径不是宿主机的 Unix socket 文件：{path}。请删除该路径上的匿名卷或目录，并把宿主机文件 {DEFAULT_DOCKER_SOCKET} 重新挂载到容器内同一路径"
         ));
     }
     let client = reqwest::Client::builder()
@@ -1060,7 +1060,7 @@ impl DockerClient {
         let raw = raw.trim();
         if raw.is_empty() {
             return Err(format!(
-                "未检测到可用的 Docker 连接：请挂载本机 Docker socket（-v {DEFAULT_DOCKER_SOCKET}:{DEFAULT_DOCKER_SOCKET}），或在“转换器 → Docker 设置”/环境变量 DOCKER_API_URL、DOCKER_HOST 中配置"
+                "未检测到可用的 Docker 连接：请把宿主机 Docker socket {DEFAULT_DOCKER_SOCKET} 挂载到容器内同一路径，或在「转换器 → Docker 设置」或环境变量 DOCKER_API_URL、DOCKER_HOST 中配置连接地址"
             ));
         }
         let endpoint = normalize_docker_endpoint(raw)?;
@@ -1081,7 +1081,7 @@ impl DockerClient {
             .map_err(|err| {
                 if endpoint.starts_with("unix://") {
                     format!(
-                        "无法连接 Docker socket（{endpoint}）：{}。请确认创建容器时已挂载 {DEFAULT_DOCKER_SOCKET}:{DEFAULT_DOCKER_SOCKET} 且当前进程有访问权限",
+                        "无法连接 Docker socket（{endpoint}）：{}。请确认 Subgate 容器已把宿主机文件 {DEFAULT_DOCKER_SOCKET} 挂载到容器内同一路径，且当前进程有读取权限",
                         err.without_url()
                     )
                 } else if endpoint.starts_with("npipe:") {

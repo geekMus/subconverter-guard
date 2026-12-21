@@ -1133,13 +1133,14 @@ async function confirmDelete() {
                       <p class="st-hint">默认 100；数值越大分到的请求越多</p>
                     </div>
                     <div>
-                      <label class="st-label">单独设置超时（毫秒，0 使用全局）</label>
+                      <label class="st-label">请求超时（毫秒）</label>
                       <el-input-number v-model="modal.bindTimeoutMs" :min="0" :max="120000" class="st-el-number mono" />
+                      <p class="st-hint">填 0 使用全局超时设置</p>
                     </div>
                     <div class="sm:col-span-2">
                       <label class="st-label">标签（可选）</label>
                       <el-input v-model="modal.bindTags" placeholder="例如 东京 / 高配 / 备用" />
-                      <p class="st-hint">自定义标签会保留；managed 与引擎标记由系统自动维护。</p>
+                      <p class="st-hint">自定义标签会原样保留；系统会自动维护托管与转换器标记。</p>
                     </div>
                   </div>
                   <div class="flex flex-wrap items-center gap-6 border-t border-line pt-4">
@@ -1204,7 +1205,7 @@ async function confirmDelete() {
               :placeholder="
                 modal.mode === 'edit' && modal.hasToken && !modal.clearToken
                   ? '留空则保持现有 Token 不变'
-                  : '填写后端的 api_access_token，没有可留空'
+                  : '填写后端的访问 Token，无需鉴权可留空'
               "
               class="mono"
             />
@@ -1216,13 +1217,14 @@ async function confirmDelete() {
             </div>
           </div>
           <div>
-            <label class="st-label">单独设置超时（毫秒，填 0 使用全局设置）</label>
+            <label class="st-label">请求超时（毫秒）</label>
             <el-input-number
               v-model="modal.timeoutMs"
               :min="0"
               :max="120000"
               class="st-el-number mono"
             />
+            <p class="st-hint">填 0 使用全局超时设置</p>
           </div>
           <div>
             <label class="st-label">标签（可选）</label>
