@@ -3058,15 +3058,16 @@
   }
   .st-docker-gate-steps {
     display: flex;
-    flex-wrap: wrap;
+    flex-direction: column;
     align-items: stretch;
-    gap: 10px;
+    gap: 8px;
   }
   .st-docker-gate-step {
     display: flex;
-    flex: 1 1 200px;
+    flex: none;
     align-items: flex-start;
     gap: 9px;
+    width: 100%;
     min-width: 0;
     padding: 10px 12px;
     border: 1px solid var(--st-zone-line);
@@ -3104,11 +3105,123 @@
   .st-docker-gate-arrow {
     display: inline-flex;
     align-items: center;
+    justify-content: center;
     color: var(--st-zone-color);
     opacity: 0.55;
+    transform: rotate(90deg);
   }
   .st-docker-gate-alert {
     min-width: 0;
+  }
+  @media (min-width: 1280px) {
+    .st-docker-gate-steps {
+      display: grid;
+      grid-template-columns: minmax(0, 1.55fr) auto minmax(0, 1fr) auto minmax(0, 1fr);
+      align-items: stretch;
+      gap: 10px;
+    }
+    .st-docker-gate-step {
+      width: auto;
+    }
+    .st-docker-gate-arrow {
+      align-self: center;
+      transform: none;
+    }
+  }
+
+  /* Docker 设置：挂载参考、底部操作区与权限说明 */
+  .st-docker-mount-ref {
+    margin-top: 14px;
+  }
+  .st-docker-mount-ref-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 8px;
+  }
+  .st-docker-mount-ref-title {
+    margin: 0;
+    color: var(--st-zone-ink);
+    font-size: 12px;
+    font-weight: 600;
+  }
+  .st-docker-mount-ref-meta {
+    color: var(--st-zone-muted);
+    font-size: 11px;
+  }
+  .st-docker-settings-foot {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    margin-top: 16px;
+    padding-top: 14px;
+    border-top: 1px dashed var(--st-zone-line);
+  }
+  .st-docker-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+  }
+  .st-docker-actions-note {
+    color: var(--st-ink-3);
+    font-size: 11px;
+  }
+  .st-docker-result {
+    display: flex;
+    align-items: flex-start;
+    gap: 9px;
+    padding: 9px 11px;
+    border: 1px solid var(--st-line);
+    border-radius: 9px;
+    font-size: 11.5px;
+    line-height: 1.5;
+  }
+  .st-docker-result--ok {
+    border-color: color-mix(in srgb, var(--st-ok) 30%, var(--st-line));
+    background: var(--st-ok-soft);
+    color: var(--st-ok);
+  }
+  .st-docker-result--error {
+    border-color: color-mix(in srgb, var(--st-danger) 30%, var(--st-line));
+    background: var(--st-danger-soft);
+    color: var(--st-danger);
+  }
+  .st-docker-result-title {
+    margin: 0;
+    font-weight: 600;
+  }
+  .st-docker-result-desc {
+    margin: 2px 0 0;
+    color: var(--st-ink-2);
+  }
+  .st-docker-security-note {
+    display: flex;
+    align-items: flex-start;
+    gap: 9px;
+    padding: 10px 11px;
+    border: 1px solid color-mix(in srgb, var(--st-warn) 22%, var(--st-line));
+    border-radius: 9px;
+    background: color-mix(in srgb, var(--st-warn-soft) 55%, var(--st-bg));
+  }
+  .st-docker-security-icon {
+    display: inline-flex;
+    flex: none;
+    margin-top: 2px;
+    color: var(--st-warn);
+  }
+  .st-docker-security-title {
+    margin: 0;
+    color: var(--st-ink);
+    font-size: 11.5px;
+    font-weight: 600;
+  }
+  .st-docker-security-desc {
+    margin: 2px 0 0;
+    color: var(--st-ink-3);
+    font-size: 11px;
+    line-height: 1.55;
   }
 
   /* 设置 / 系统分组按图标语义色着色 */
@@ -3197,6 +3310,15 @@
   }
 
   @media (max-width: 639px) {
+    .st-docker-gate-head {
+      display: grid;
+      grid-template-columns: auto minmax(0, 1fr);
+      align-items: start;
+    }
+    .st-docker-gate-head > button {
+      grid-column: 1 / -1;
+      justify-self: end;
+    }
     .st-docker-gate-arrow {
       display: none;
     }

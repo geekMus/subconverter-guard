@@ -272,7 +272,7 @@ const rankingGroups = computed(() => {
             <p class="text-xs font-medium text-ink">配置转换入口</p>
           </div>
           <p class="mt-1.5 text-[11px] leading-relaxed text-ink-3">
-            客户端订阅地址指向公网端口的 <code class="st-code">/sub</code>，并带上 <code class="st-code">target</code> 与 <code class="st-code">url</code> 参数。
+            客户端订阅地址使用「公网地址 <code class="st-code">/sub</code>」，并带上转换格式（<code class="st-code">target</code>）与原始订阅链接（<code class="st-code">url</code>）；可在「转换测试」中验证。
           </p>
         </div>
         <div class="rounded-card border border-line bg-soft p-3">

@@ -47,7 +47,7 @@ const DEFAULT_SETTINGS: RuntimeSettings = {
 const GEO_MODE_OPTIONS = [
   { value: "online", label: "在线查询（默认）" },
   { value: "auto", label: "本地优先，在线回退" },
-  { value: "local", label: "仅本地 MMDB" },
+  { value: "local", label: "仅本地数据库" },
   { value: "off", label: "关闭（仅显示缓存）" },
 ];
 
@@ -128,7 +128,7 @@ function settingsProblem(): string | null {
   if (!inRange(f.logMaxRows, 1000, 10000000)) return "日志最大保留条数需为 1000–10000000 的整数";
   if (f.trustProxy && !f.trustedProxies.trim()) return "开启信任反向代理时至少填写一个可信代理 IP 或网段";
   if (!["online", "local", "auto", "off"].includes(f.geoMode)) return "归属地查询模式无效";
-  if (f.geoMode === "local" && !f.geoLocalDbPath.trim()) return "仅本地归属地模式需要填写 MMDB 数据库路径";
+  if (f.geoMode === "local" && !f.geoLocalDbPath.trim()) return "「仅本地」模式需要填写本地 IP 数据库路径";
   if (!inRange(f.snapshotRetentionDays, 1, 3650)) return "订阅快照最长保留天数需为 1–3650 的整数";
   if (!inRange(f.snapshotMaxCount, 1, 100000)) return "订阅快照最大保留条数需为 1–100000 的整数";
   if (!inRange(f.snapshotMaxTotalMb, 1, 10240)) return "订阅快照总容量上限需为 1–10240 的整数（MB）";
@@ -325,11 +325,11 @@ onMounted(() => {
                 <label class="st-label">可信代理 IP / 网段</label>
                 <el-input
                   v-model="form.trustedProxies"
-                  placeholder="127.0.0.1,::1"
+                  placeholder="例如 127.0.0.1, 192.168.1.0/24"
                   class="mono"
                 />
                 <p class="st-hint">
-                  仅信任列表内的代理转发头（X-Forwarded-For 等），支持 IP 或 CIDR，逗号分隔；公网直连请保持关闭。
+                  只信任列表中的反向代理传来的客户端 IP 头，支持单个 IP 或网段（例如 192.168.1.0/24），多个用逗号分隔；没有反向代理时请保持关闭。
                 </p>
               </div>
             </div>
@@ -378,17 +378,17 @@ onMounted(() => {
                 <p class="st-hint">本地与关闭模式不会发起外部请求</p>
               </div>
               <div>
-                <label class="st-label">本地 MMDB 数据库路径</label>
+                <label class="st-label">本地 IP 数据库路径</label>
                 <el-input
                   v-model="form.geoLocalDbPath"
                   class="mono"
                   placeholder="/data/GeoLite2-City.mmdb"
                 />
-                <p class="st-hint">MaxMind .mmdb（IPv4/IPv6）；仅本地模式必填</p>
+                <p class="st-hint">MaxMind GeoLite2 等 .mmdb 文件（支持 IPv4/IPv6）；仅「仅本地」模式必填</p>
               </div>
             </div>
             <p class="st-hint">
-              在线：优先查询外部接口；本地优先：命中本地库即返回；仅本地：不请求外部；关闭：只显示缓存与内网标注。
+              在线：优先查外部接口；本地优先：先查本地库，未命中再请求外部；仅本地：完全不请求外部；关闭：只显示已有缓存与内网标注。
             </p>
           </div>
         </section>

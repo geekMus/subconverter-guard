@@ -153,7 +153,7 @@ export function dockerFormToConfig(form: DockerFormState): DockerContainerConfig
     if (!trimmed || trimmed.startsWith("#")) return;
     const pos = trimmed.indexOf("=");
     if (pos <= 0 || pos === trimmed.length - 1) {
-      throw new Error(`额外 Hosts 第 ${index + 1} 行格式应为 host=ip`);
+      throw new Error(`额外 Hosts 第 ${index + 1} 行格式应为「主机名=IP」`);
     }
     extraHosts.push({ host: trimmed.slice(0, pos).trim(), ip: trimmed.slice(pos + 1).trim() });
   });
