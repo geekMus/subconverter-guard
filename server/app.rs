@@ -4346,6 +4346,105 @@ mod tests {
         assert!(items.iter().any(|item| item["target"] == "target-204"));
     }
 
+    #[tokio::test]
+    async fn config_export_and_import_roundtrip_alert_settings() {
+        let (state, _public_base, admin_base, client) = test_admin_state().await;
+        let auth = |req: reqwest::RequestBuilder| req.bearer_auth("test-admin-secret");
+        let hook = "https://example.com/hook?token=abc";
+
+        let saved: serde_json::Value = auth(client.put(format!("{admin_base}/api/admin/alerts/settings")))
+            .json(&json!({
+                "webhookUrl": hook,
+                "webhookType": "wecom",
+                "telegramChatId": "chat-123",
+                "cooldownSec": 60
+            }))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(saved["configured"], true, "{saved}");
+
+        let public_export: serde_json::Value = auth(client.get(format!(
+            "{admin_base}/api/admin/config/export"
+        )))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+        assert!(public_export.get("alerts").is_none(), "默认导出不应包含告警配置");
+
+        let secret_export: serde_json::Value = auth(client.get(format!(
+            "{admin_base}/api/admin/config/export?includeSecrets=true"
+        )))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+        assert_eq!(secret_export["alerts"]["webhookUrl"], hook, "{secret_export}");
+        assert_eq!(secret_export["alerts"]["webhookType"], "wecom");
+        assert_eq!(secret_export["alerts"]["telegramChatId"], "chat-123");
+        assert_eq!(secret_export["alerts"]["cooldownSec"], 60);
+
+        let disabled: serde_json::Value = auth(client.put(format!("{admin_base}/api/admin/alerts/settings")))
+            .json(&json!({
+                "webhookUrl": "",
+                "webhookType": "generic",
+                "telegramChatId": "",
+                "cooldownSec": 300
+            }))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(disabled["configured"], false);
+        assert!(!state.alerts.is_configured());
+
+        let imported: serde_json::Value = auth(client.post(format!("{admin_base}/api/admin/config/import")))
+            .json(&json!({ "alerts": secret_export["alerts"] }))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(imported["ok"], true, "{imported}");
+        assert_eq!(imported["alertsImported"], true);
+        let restored = state.alerts.current_settings();
+        assert_eq!(restored.webhook_url, hook);
+        assert_eq!(restored.webhook_type, "wecom");
+        assert_eq!(restored.telegram_chat_id.as_deref(), Some("chat-123"));
+        assert_eq!(restored.cooldown_sec, 60);
+
+        let bad_url = auth(client.post(format!("{admin_base}/api/admin/config/import")))
+            .json(&json!({ "alerts": { "webhookUrl": "ftp://example.com/hook" } }))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(bad_url.status(), StatusCode::BAD_REQUEST);
+        let bad_telegram = auth(client.post(format!("{admin_base}/api/admin/config/import")))
+            .json(&json!({
+                "alerts": {
+                    "webhookUrl": "https://example.com/tg",
+                    "webhookType": "telegram",
+                    "telegramChatId": ""
+                }
+            }))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(bad_telegram.status(), StatusCode::BAD_REQUEST);
+        assert_eq!(state.alerts.current_settings().webhook_url, hook, "非法导入不应改变当前告警配置");
+    }
+
     // -----------------------------------------------------------------------
     // Converter / routing / adapter / managed lifecycle test helpers
     // -----------------------------------------------------------------------

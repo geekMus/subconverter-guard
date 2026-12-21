@@ -284,7 +284,7 @@ export const api = {
       `/api/admin/config/export${includeSecrets ? "?includeSecrets=true" : ""}`,
     ),
   importConfig: (config: unknown) =>
-    request<{ ok: boolean; importedBackends: number }>("/api/admin/config/import", {
+    request<{ ok: boolean; importedBackends: number; alertsImported?: boolean }>("/api/admin/config/import", {
       method: "POST",
       body: JSON.stringify(config),
     }),

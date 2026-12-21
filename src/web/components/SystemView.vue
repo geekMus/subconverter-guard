@@ -147,7 +147,8 @@ function hasImportableConfig(data: Record<string, unknown>): boolean {
     Array.isArray(data.backends) ||
     Array.isArray(data.blacklist) ||
     (data.routing !== undefined && data.routing !== null) ||
-    (data.settings !== undefined && data.settings !== null)
+    (data.settings !== undefined && data.settings !== null) ||
+    (data.alerts !== undefined && data.alerts !== null)
   );
 }
 
@@ -166,11 +167,21 @@ const importMessage = computed(() => {
   }
   const hasRouting = data.routing !== undefined && data.routing !== null;
   const hasSettings = data.settings !== undefined && data.settings !== null;
-  if (hasRouting) parts.push("分配与缓存设置");
-  if (hasSettings) parts.push("防护设置");
-  if (hasRouting && hasSettings) effects.push("分配与缓存设置、防护设置会覆盖当前值");
-  else if (hasRouting) effects.push("分配与缓存设置会覆盖当前值");
-  else if (hasSettings) effects.push("防护设置会覆盖当前值");
+  const hasAlerts = data.alerts !== undefined && data.alerts !== null;
+  const overrides: string[] = [];
+  if (hasRouting) {
+    parts.push("分配与缓存设置");
+    overrides.push("分配与缓存设置");
+  }
+  if (hasSettings) {
+    parts.push("防护设置");
+    overrides.push("防护设置");
+  }
+  if (hasAlerts) {
+    parts.push("告警通知配置");
+    overrides.push("告警通知配置");
+  }
+  if (overrides.length > 0) effects.push(`${overrides.join("、")}会覆盖当前值`);
   return `文件「${pendingImportName.value}」包含 ${parts.join("、")}。导入后${effects.join("；")}。是否继续？`;
 });
 
@@ -326,8 +337,13 @@ async function confirmImport() {
   try {
     const res = await api.importConfig(data);
     pendingImport.value = null;
-    emit("notify", `配置导入成功（${res.importedBackends} 个后端节点）`, "ok");
+    emit(
+      "notify",
+      `配置导入成功（${res.importedBackends} 个后端节点${res.alertsImported ? "，告警配置已更新" : ""}）`,
+      "ok",
+    );
     emit("configImported");
+    await loadAlertSettings();
     await loadAudit();
   } catch (err) {
     emit("notify", `导入失败：${err instanceof Error ? err.message : "未知错误"}`, "err");
@@ -526,8 +542,8 @@ onMounted(() => {
           </p>
           <div class="flex flex-wrap items-center gap-3">
             <label class="flex items-center gap-2.5 text-xs text-ink-2">
-              <UiSwitch v-model="includeSecrets" label="同时导出访问 Token" />
-              同时导出访问 Token（敏感）
+              <UiSwitch v-model="includeSecrets" label="同时导出访问 Token 与告警配置" />
+              同时导出访问 Token 与告警配置（敏感）
             </label>
             <div class="ml-auto flex flex-wrap items-center gap-2">
               <UiButton :disabled="exporting" @click="exportConfig" variant="quiet" size="sm">

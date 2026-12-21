@@ -82,6 +82,7 @@ pub struct ConfigImportPlan {
     pub routing: Option<RoutingSettings>,
     pub settings: Option<RuntimeSettings>,
     pub blacklist: Option<Vec<BlacklistInput>>,
+    pub alerts_json: Option<String>,
 }
 
 pub struct NewSnapshotNode {
@@ -1732,6 +1733,13 @@ impl GuardDatabase {
             for input in entries {
                 upsert_blacklist_on(&tx, input, "import", now)?;
             }
+        }
+        if let Some(raw) = &plan.alerts_json {
+            tx.execute(
+                "INSERT INTO settings (key, value, updated_at) VALUES (?1, ?2, ?3)
+                 ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
+                params![crate::alert::ALERT_SETTINGS_KEY, raw, now],
+            )?;
         }
         tx.commit()?;
         Ok(())

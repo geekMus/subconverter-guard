@@ -2398,7 +2398,7 @@ pub async fn export_config_handler(
         })
         .collect();
     let blacklist = state.db.list_blacklist(None, true).unwrap_or_default();
-    Json(json!({
+    let mut payload = json!({
         "version": 1,
         "exportedAt": now_ms(),
         "includeSecrets": include_secrets,
@@ -2406,8 +2406,46 @@ pub async fn export_config_handler(
         "routing": state.pool.routing(),
         "settings": state.get_settings(),
         "blacklist": blacklist,
-    }))
-    .into_response()
+    });
+    if include_secrets && let Some(obj) = payload.as_object_mut() {
+        obj.insert(
+            "alerts".into(),
+            serde_json::to_value(state.alerts.current_settings())
+                .unwrap_or(serde_json::Value::Null),
+        );
+    }
+    Json(payload).into_response()
+}
+
+fn validate_alert_settings_input(settings: AlertSettings) -> Result<AlertSettings, String> {
+    let settings = settings.normalized();
+    if settings.webhook_url.len() > 2048 {
+        return Err("Webhook 地址过长（最多 2048 字符）".into());
+    }
+    if !settings.webhook_url.is_empty() {
+        let valid = url::Url::parse(&settings.webhook_url)
+            .ok()
+            .is_some_and(|parsed| {
+                matches!(parsed.scheme(), "http" | "https") && parsed.host_str().is_some()
+            });
+        if !valid {
+            return Err("Webhook 地址必须是有效的 http:// 或 https:// 地址".into());
+        }
+    }
+    if !matches!(settings.webhook_type.as_str(), "generic" | "feishu" | "wecom" | "telegram") {
+        return Err("告警类型仅支持 generic、feishu、wecom 或 telegram".into());
+    }
+    if settings.webhook_type == "telegram"
+        && !settings.webhook_url.is_empty()
+        && settings
+            .telegram_chat_id
+            .as_deref()
+            .unwrap_or("")
+            .is_empty()
+    {
+        return Err("Telegram 告警需要填写 Chat ID".into());
+    }
+    Ok(settings)
 }
 
 pub async fn import_config_handler(
@@ -2425,7 +2463,8 @@ pub async fn import_config_handler(
     let has_routing = obj.get("routing").is_some_and(|v| !v.is_null());
     let has_settings = obj.get("settings").is_some_and(|v| !v.is_null());
     let has_blacklist = obj.get("blacklist").is_some_and(|v| !v.is_null());
-    if !has_backends && !has_routing && !has_settings && !has_blacklist {
+    let has_alerts = obj.get("alerts").is_some_and(|v| !v.is_null());
+    if !has_backends && !has_routing && !has_settings && !has_blacklist && !has_alerts {
         return err_response(StatusCode::BAD_REQUEST, "配置文件中没有可导入的配置项");
     }
     let secret = state.config.secret_key.as_deref();
@@ -2566,6 +2605,26 @@ pub async fn import_config_handler(
         None
     };
 
+    let alerts = if let Some(value) = obj.get("alerts").filter(|v| !v.is_null()) {
+        match serde_json::from_value::<AlertSettings>(value.clone()) {
+            Ok(settings) => match validate_alert_settings_input(settings) {
+                Ok(settings) => Some(settings),
+                Err(msg) => {
+                    return err_response(
+                        StatusCode::BAD_REQUEST,
+                        &format!("alerts 配置无效：{msg}"),
+                    );
+                }
+            },
+            Err(e) => return err_response(StatusCode::BAD_REQUEST, &format!("alerts 配置无效: {e}")),
+        }
+    } else {
+        None
+    };
+    let alerts_json = alerts
+        .as_ref()
+        .map(|settings| serde_json::to_string(settings).unwrap_or_else(|_| "{}".into()));
+
     let imported_backends = backends.as_ref().map(Vec::len).unwrap_or(0);
     let has_blacklist_entries = blacklist.is_some();
     let plan = ConfigImportPlan {
@@ -2573,6 +2632,7 @@ pub async fn import_config_handler(
         routing,
         settings,
         blacklist,
+        alerts_json,
     };
     if let Err(e) = state.db.apply_config_import(&plan) {
         return err_response(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string());
@@ -2593,6 +2653,9 @@ pub async fn import_config_handler(
     if has_blacklist_entries {
         state.guard.reload();
     }
+    if let Some(settings) = &alerts {
+        state.alerts.update_settings(settings.clone());
+    }
 
     audit(
         &state,
@@ -2600,9 +2663,14 @@ pub async fn import_config_handler(
         "",
         "config.import",
         "config",
-        &format!("backends={imported_backends}"),
+        &format!("backends={imported_backends} alerts={}", alerts.is_some()),
     );
-    Json(json!({ "ok": true, "importedBackends": imported_backends })).into_response()
+    Json(json!({
+        "ok": true,
+        "importedBackends": imported_backends,
+        "alertsImported": alerts.is_some(),
+    }))
+    .into_response()
 }
 
 fn alert_settings_view(state: &AppState) -> serde_json::Value {

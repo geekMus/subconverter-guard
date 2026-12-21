@@ -177,12 +177,23 @@ pub struct AlertEvent {
 pub const ALERT_SETTINGS_KEY: &str = "alert_settings";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", default)]
 pub struct AlertSettings {
     pub webhook_url: String,
     pub webhook_type: String,
     pub telegram_chat_id: Option<String>,
     pub cooldown_sec: u64,
+}
+
+impl Default for AlertSettings {
+    fn default() -> Self {
+        Self {
+            webhook_url: String::new(),
+            webhook_type: "generic".into(),
+            telegram_chat_id: None,
+            cooldown_sec: 300,
+        }
+    }
 }
 
 impl AlertSettings {
