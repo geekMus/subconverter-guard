@@ -1220,6 +1220,10 @@ pub fn build_admin_router(state: AppState) -> Router {
             get(crate::converters::logs_instance_handler),
         )
         .route(
+            "/api/admin/converters/{id}/bind-backend",
+            post(crate::converters::bind_backend_handler),
+        )
+        .route(
             "/api/admin/cache",
             get(admin::get_cache_handler).delete(admin::purge_cache_handler),
         )
@@ -4183,6 +4187,7 @@ mod tests {
     }
 
     static MOCK_CONTAINER_SERIAL: MockAtomicU64 = MockAtomicU64::new(1);
+    static TEST_DIR_SERIAL: MockAtomicU64 = MockAtomicU64::new(1);
 
     async fn mock_docker_version() -> Json<serde_json::Value> {
         Json(json!({ "ApiVersion": "1.41" }))
@@ -4499,10 +4504,14 @@ mod tests {
         cfg.dev_frontend_url = None;
         cfg.docker_api_url = String::new();
         cfg.docker_network = String::new();
-        cfg.converters_dir =
-            std::env::temp_dir().join(format!("subgate-converters-test-{}", crate::db::now_ms()))
-                .to_string_lossy()
-                .to_string();
+        let test_dir_serial = TEST_DIR_SERIAL.fetch_add(1, MockOrdering::Relaxed);
+        cfg.converters_dir = std::env::temp_dir().join(format!(
+            "subgate-converters-test-{}-{}",
+            crate::db::now_ms(),
+            test_dir_serial
+        ))
+        .to_string_lossy()
+        .to_string();
         cfg.default_settings.rate_limit_enabled = false;
         cfg.default_settings.snapshot_enabled = false;
         let state = AppState::new(cfg).unwrap();
@@ -4929,6 +4938,138 @@ mod tests {
             .send().await.unwrap().json().await.unwrap();
         let items_final = backends_final["items"].as_array().unwrap();
         assert!(!items_final.iter().any(|item| item["id"] == dock_backend_id || item["id"] == adapter_backend_id));
+        let _ = std::fs::remove_dir_all(&state.config.converters_dir);
+    }
+
+    #[tokio::test]
+    async fn bind_deployed_converter_reuses_runtime_and_capabilities() {
+        let port_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let conv_port = port_listener.local_addr().unwrap().port();
+        drop(port_listener);
+        let docker_state = MockDockerState::new();
+        let docker_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let docker_addr = docker_listener.local_addr().unwrap();
+        let docker_router = mock_docker_router(docker_state.clone());
+        tokio::spawn(async move {
+            axum::serve(docker_listener, docker_router).await.unwrap();
+        });
+        let docker_base = format!("http://{docker_addr}");
+        let (state, public_base, admin_base, client) = test_admin_state().await;
+        let auth = |req: reqwest::RequestBuilder| req.bearer_auth("test-admin-secret");
+        disable_seeded_backend(&client, &admin_base).await;
+        let saved = auth(client.put(format!("{admin_base}/api/admin/converters/settings")))
+            .json(&json!({ "dockerApiUrl": docker_base, "dockerNetwork": "bridge" }))
+            .send().await.unwrap();
+        assert_eq!(saved.status(), StatusCode::OK);
+
+        let install = auth(client.post(format!("{admin_base}/api/admin/converters")))
+            .json(&json!({
+                "name": "bind1",
+                "engine": "subconverter",
+                "driver": "docker",
+                "image": "mock/subconverter:latest",
+                "port": conv_port
+            }))
+            .send().await.unwrap();
+        let install_status = install.status();
+        let installed: serde_json::Value = install.json().await.unwrap();
+        assert_eq!(install_status, StatusCode::OK, "install failed: {installed}");
+        let conv_id = installed["instance"]["id"].as_i64().unwrap();
+        let old_backend_id = installed["instance"]["backendId"].as_i64().unwrap();
+
+        // Managed backend can be adjusted without resending URL/token/engine/capabilities.
+        let edit_res = auth(client.patch(format!("{admin_base}/api/admin/backends/{old_backend_id}")))
+            .json(&json!({
+                "name": "转换器:bind1",
+                "weight": 55,
+                "enabled": true,
+                "drain": false,
+                "timeoutMs": 0,
+                "tags": "东京,主力"
+            }))
+            .send().await.unwrap();
+        assert_eq!(edit_res.status(), StatusCode::OK);
+        let backends_after_edit: serde_json::Value = auth(client.get(format!("{admin_base}/api/admin/backends")))
+            .send().await.unwrap().json().await.unwrap();
+        let managed_edit = backends_after_edit["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|item| item["id"] == old_backend_id)
+            .expect("managed backend present");
+        assert_eq!(managed_edit["weight"], 55);
+        assert!(managed_edit["tags"].as_str().unwrap().contains("东京"));
+        assert_eq!(managed_edit["source"], "managed");
+
+        // Binding an already-linked converter is idempotent and applies overrides without duplicating.
+        let linked: serde_json::Value = auth(client
+            .post(format!("{admin_base}/api/admin/converters/{conv_id}/bind-backend")))
+            .json(&json!({ "weight": 42, "timeoutMs": 5000, "tags": "东京,主力" }))
+            .send().await.unwrap().json().await.unwrap();
+        assert_eq!(linked["ok"], true, "{linked}");
+        assert_eq!(linked["alreadyLinked"], true);
+        assert_eq!(linked["backendId"], old_backend_id);
+        assert_eq!(linked["backend"]["weight"], 42);
+        assert_eq!(linked["backend"]["timeoutMs"], 5000);
+        let linked_tags = linked["backend"]["tags"].as_str().unwrap();
+        assert!(linked_tags.contains("managed") && linked_tags.contains("subconverter") && linked_tags.contains("东京"));
+        assert!(linked["backend"]["capabilities"]["targets"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|target| target == "clash"));
+
+        // Simulate a legacy/unbound instance: binding recreates the managed backend from converter runtime and capabilities.
+        let backends_before_unlink = state.db.list_backends().unwrap().len();
+        let mut record = state.db.get_converter(conv_id).unwrap().unwrap();
+        record.backend_id = None;
+        state.db.update_converter(&record).unwrap();
+        state.db.delete_backend(old_backend_id).unwrap();
+        crate::admin::reload_pool_from_db(&state).unwrap();
+        let rebound: serde_json::Value = auth(client
+            .post(format!("{admin_base}/api/admin/converters/{conv_id}/bind-backend")))
+            .json(&json!({ "weight": 37, "enabled": true, "timeoutMs": 8000, "tags": "高配,东京" }))
+            .send().await.unwrap().json().await.unwrap();
+        assert_eq!(rebound["ok"], true, "{rebound}");
+        assert_eq!(rebound["alreadyLinked"], false);
+        let new_backend_id = rebound["backendId"].as_i64().unwrap();
+        assert_ne!(new_backend_id, old_backend_id);
+        assert_eq!(rebound["instance"]["backendId"], new_backend_id);
+        assert_eq!(rebound["backend"]["source"], "managed");
+        assert_eq!(rebound["backend"]["engine"], "subconverter");
+        assert_eq!(rebound["backend"]["weight"], 37);
+        assert_eq!(rebound["backend"]["timeoutMs"], 8000);
+        assert!(rebound["backend"]["url"].as_str().unwrap().starts_with("http://127.0.0."));
+        let rebound_tags = rebound["backend"]["tags"].as_str().unwrap();
+        assert!(rebound_tags.contains("managed") && rebound_tags.contains("subconverter") && rebound_tags.contains("高配"));
+        assert!(rebound["backend"]["capabilities"]["targets"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|target| target == "clash"), "{rebound}");
+        assert_eq!(state.db.list_backends().unwrap().len(), backends_before_unlink);
+        let res = client
+            .get(format!("{public_base}/sub?target=clash&url=https%3A%2F%2Fexample.com%2Fsub&cb=boundrebind"))
+            .send().await.unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        assert!(res.text().await.unwrap().contains("subgate-bind1"));
+
+        // Binding a stopped/unbound converter returns a clear error instead of a broken backend.
+        let stopped = auth(client.post(format!("{admin_base}/api/admin/converters/{conv_id}/stop")))
+            .send().await.unwrap();
+        assert_eq!(stopped.status(), StatusCode::OK);
+        let mut record = state.db.get_converter(conv_id).unwrap().unwrap();
+        record.backend_id = None;
+        state.db.update_converter(&record).unwrap();
+        state.db.delete_backend(new_backend_id).unwrap();
+        crate::admin::reload_pool_from_db(&state).unwrap();
+        let failed = auth(client
+            .post(format!("{admin_base}/api/admin/converters/{conv_id}/bind-backend")))
+            .json(&json!({}))
+            .send().await.unwrap();
+        assert_eq!(failed.status(), StatusCode::BAD_REQUEST);
+        let failed_body: serde_json::Value = failed.json().await.unwrap();
+        assert!(failed_body["error"].as_str().unwrap().contains("未运行"), "{failed_body}");
         let _ = std::fs::remove_dir_all(&state.config.converters_dir);
     }
 

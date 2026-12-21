@@ -13,6 +13,8 @@ import type {
   AuditLogRecord,
   AutoUpdateSweepResult,
   BackendCapabilities,
+  BindConverterBackendInput,
+  BindConverterBackendResponse,
   ConverterActionResponse,
   ConverterCatalogResponse,
   ConverterInstanceView,
@@ -321,6 +323,11 @@ export const api = {
     }),
   converter: (id: number) =>
     request<{ instance: ConverterInstanceView }>(`/api/admin/converters/${id}`),
+  bindConverterBackend: (id: number, payload: BindConverterBackendInput) =>
+    request<BindConverterBackendResponse>(`/api/admin/converters/${id}/bind-backend`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
   patchConverter: (
     id: number,
     patch: { autoUpdate?: boolean; updateIntervalSec?: number; dockerConfig?: DockerContainerConfig },

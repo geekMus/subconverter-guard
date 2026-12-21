@@ -7,6 +7,7 @@ import type {
   BackendUpsert,
   BackendView,
   CacheStats,
+  ConverterInstanceView,
   RoutingSettings,
 } from "@shared/types";
 import {
@@ -31,6 +32,7 @@ import DraftSaveBar from "./ui/DraftSaveBar.vue";
 import EmptyState from "./ui/EmptyState.vue";
 import UiButton from "./ui/UiButton.vue";
 import UiDialog from "./ui/UiDialog.vue";
+import UiSegmented from "./ui/UiSegmented.vue";
 import UiSelect from "./ui/UiSelect.vue";
 import UiSwitch from "./ui/UiSwitch.vue";
 
@@ -360,10 +362,27 @@ async function runAllAction(action: BackendAction, label: string) {
   }
 }
 
+const converterInstances = ref<ConverterInstanceView[]>([]);
+const loadingConverters = ref(false);
+const convertersError = ref("");
+
+const ADD_MODE_OPTIONS = [
+  { value: "converter", label: "关联已部署转换器" },
+  { value: "manual", label: "手动填写外部后端" },
+];
+
 const modal = reactive({
   open: false,
   mode: "create" as "create" | "edit",
   id: null as number | null,
+  addMode: "converter" as "converter" | "manual",
+  converterId: null as number | null,
+  bindWeight: 100,
+  bindEnabled: true,
+  bindDrain: false,
+  bindTimeoutMs: 0,
+  bindTags: "",
+  binding: false,
   name: "",
   url: "",
   token: "",
@@ -384,11 +403,91 @@ const modal = reactive({
   error: "",
 });
 
+const converterOptions = computed(() =>
+  converterInstances.value.map((inst) => {
+    const linked = inst.backendId != null && backends.value.some((b) => b.id === inst.backendId);
+    const status =
+      inst.status === "running" ? "运行中" : inst.status === "stopped" ? "已停止" : inst.status;
+    const engine = inst.engine === "adapter" ? "adapter" : inst.engine || "subconverter";
+    return {
+      value: String(inst.id),
+      label: `${inst.name} · ${engine} · ${status}${linked ? " · 已关联后端" : ""}`,
+    };
+  }),
+);
+
+const selectedConverter = computed(
+  () => converterInstances.value.find((inst) => inst.id === modal.converterId) ?? null,
+);
+const selectedConverterLinkedBackend = computed(() => {
+  const inst = selectedConverter.value;
+  if (!inst?.backendId) return null;
+  return backends.value.find((b) => b.id === inst.backendId) ?? null;
+});
+
+function converterCapabilitySummary(inst: ConverterInstanceView): string {
+  const caps = inst.capabilities;
+  if (!caps || (caps.targets.length === 0 && caps.features.length === 0)) return "未配置能力（通配）";
+  const brief = (items: string[]) =>
+    items.slice(0, 3).join(" / ") + (items.length > 3 ? " +" + (items.length - 3) : "");
+  const parts: string[] = [];
+  if (caps.targets.length > 0) parts.push(brief(caps.targets));
+  if (caps.features.length > 0) parts.push("特性 " + brief(caps.features));
+  return parts.join(" · ");
+}
+
+async function loadConverters() {
+  loadingConverters.value = true;
+  convertersError.value = "";
+  try {
+    const res = await api.converters();
+    converterInstances.value = res.items;
+    const stillExists =
+      modal.converterId != null && res.items.some((inst) => inst.id === modal.converterId);
+    if (!stillExists) {
+      const firstUnlinked = res.items.find(
+        (inst) => inst.backendId == null || !backends.value.some((b) => b.id === inst.backendId),
+      );
+      modal.converterId = (firstUnlinked ?? res.items[0])?.id ?? null;
+    }
+  } catch (err) {
+    convertersError.value = err instanceof Error ? err.message : "读取转换器实例失败";
+    converterInstances.value = [];
+    modal.converterId = null;
+  } finally {
+    loadingConverters.value = false;
+  }
+}
+
+function selectConverter(value: string) {
+  const id = Number(value);
+  modal.converterId = Number.isInteger(id) && id > 0 ? id : null;
+  modal.error = "";
+}
+
+function goInstallConverters() {
+  modal.open = false;
+  emit("manageConverters");
+}
+
+function editLinkedConverterBackend() {
+  const backend = selectedConverterLinkedBackend.value;
+  if (backend) openEdit(backend);
+}
+
 function openCreate() {
   Object.assign(modal, {
     open: true,
     mode: "create",
     id: null,
+    addMode: "converter",
+    converterId: null,
+    bindWeight: 100,
+    bindEnabled: true,
+    bindDrain: false,
+    bindTimeoutMs: 0,
+    bindTags: "",
+    binding: false,
     name: "",
     url: "http://127.0.0.1:25500",
     token: "",
@@ -408,6 +507,7 @@ function openCreate() {
     submitting: false,
     error: "",
   });
+  void loadConverters();
 }
 
 function openEdit(backend: BackendView) {
@@ -441,7 +541,7 @@ async function submitModal() {
     modal.error = "请输入节点名称";
     return;
   }
-  if (!modal.url.trim()) {
+  if (!modal.isManaged && !modal.url.trim()) {
     modal.error = "请输入后端地址";
     return;
   }
@@ -452,7 +552,6 @@ async function submitModal() {
     const timeoutMs = Math.min(120000, Math.max(0, Math.round(Number(modal.timeoutMs) || 0)));
     const payload: BackendUpsert = {
       name: modal.name.trim(),
-      url: modal.url.trim(),
       weight,
       enabled: modal.enabled,
       drain: modal.drain,
@@ -460,6 +559,7 @@ async function submitModal() {
       tags: modal.tags.trim(),
     };
     if (!modal.isManaged) {
+      payload.url = modal.url.trim();
       payload.engine = modal.engine;
       payload.capabilities = {
         targets: modal.capTargets
@@ -473,14 +573,18 @@ async function submitModal() {
         verified: modal.capVerified,
         source: modal.capSource || "manual",
       };
+      if (modal.mode === "create") {
+        if (modal.token.trim()) payload.token = modal.token.trim();
+      } else if (modal.clearToken) {
+        payload.token = "";
+      } else if (modal.token.trim()) {
+        payload.token = modal.token.trim();
+      }
     }
     if (modal.mode === "create") {
-      if (modal.token.trim()) payload.token = modal.token.trim();
       await api.createBackend(payload);
       emit("notify", `已添加节点：${payload.name}`, "ok");
     } else if (modal.id !== null) {
-      if (modal.clearToken) payload.token = "";
-      else if (modal.token.trim()) payload.token = modal.token.trim();
       await api.updateBackend(modal.id, payload);
       emit("notify", `已更新节点：${payload.name}`, "ok");
     }
@@ -490,6 +594,48 @@ async function submitModal() {
     modal.error = err instanceof Error ? err.message : "保存失败";
   } finally {
     modal.submitting = false;
+  }
+}
+
+async function submitConverterBind() {
+  if (modal.binding) return;
+  const inst = selectedConverter.value;
+  if (!inst) {
+    modal.error = "请选择已部署的转换器实例";
+    return;
+  }
+  if (selectedConverterLinkedBackend.value) {
+    modal.error = "该转换器已关联托管后端，请直接编辑该后端";
+    return;
+  }
+  modal.binding = true;
+  modal.error = "";
+  try {
+    const weight = Math.min(100, Math.max(1, Math.round(Number(modal.bindWeight) || 100)));
+    const timeoutMs = Math.min(120000, Math.max(0, Math.round(Number(modal.bindTimeoutMs) || 0)));
+    const res = await api.bindConverterBackend(inst.id, {
+      weight,
+      enabled: modal.bindEnabled,
+      drain: modal.bindDrain,
+      timeoutMs,
+      tags: modal.bindTags.trim(),
+    });
+    modal.open = false;
+    emit("notify", res.message || `已关联转换器：${inst.name}`, "ok");
+    await loadConverters();
+    emit("refresh");
+  } catch (err) {
+    modal.error = err instanceof Error ? err.message : "关联转换器失败";
+  } finally {
+    modal.binding = false;
+  }
+}
+
+function submitBackendForm() {
+  if (modal.mode === "create" && modal.addMode === "converter") {
+    void submitConverterBind();
+  } else {
+    void submitModal();
   }
 }
 
@@ -939,15 +1085,142 @@ onMounted(() => {
     <UiDialog
       :open="modal.open"
       :title="modal.mode === 'create' ? '添加后端节点' : `编辑节点 · ${modal.name}`"
-      description="保存后立即生效"
+      :subtitle="modal.mode === 'create' && modal.addMode === 'converter' ? '自动关联已部署转换器并带出地址、Token 与能力画像' : '保存后立即生效'"
       size="md"
       @update:open="(value) => !value && (modal.open = false)"
     >
-      <form id="backend-modal-form" class="space-y-4" @submit.prevent="submitModal">
-        <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+      <form id="backend-modal-form" class="space-y-4" @submit.prevent="submitBackendForm">
+        <div v-if="modal.mode === 'create'">
+          <label class="st-label">添加方式</label>
+          <UiSegmented v-model="modal.addMode" :options="ADD_MODE_OPTIONS" aria-label="添加方式" />
+        </div>
+
+        <template v-if="modal.mode === 'create' && modal.addMode === 'converter'">
+          <div class="space-y-4">
+            <div
+              v-if="loadingConverters && converterInstances.length === 0"
+              class="flex items-center gap-2 rounded-card border border-line bg-soft px-3 py-4 text-xs text-ink-3"
+            >
+              <span class="st-spinner" />
+              正在读取已部署转换器...
+            </div>
+            <div
+              v-else-if="converterOptions.length === 0"
+              class="rounded-card border border-line bg-soft p-4 text-center"
+            >
+              <p class="text-xs font-medium text-ink">尚未部署转换器</p>
+              <p class="st-hint !mt-1">
+                在「转换器」页部署 subconverter 或 Adapter 后会自动登记为托管后端，也可直接回到这里关联。
+              </p>
+              <UiButton class="mt-3" variant="quiet" size="sm" @click="goInstallConverters">
+                <Server class="h-3.5 w-3.5" />
+                前往转换器页安装
+              </UiButton>
+            </div>
+            <template v-else>
+              <div>
+                <div class="flex items-center justify-between gap-2">
+                  <label class="st-label">选择已部署转换器</label>
+                  <button
+                    type="button"
+                    class="inline-flex items-center gap-1 text-[11px] text-ink-3 transition-colors hover:text-ink disabled:opacity-50"
+                    :disabled="loadingConverters"
+                    @click="loadConverters"
+                  >
+                    <RefreshCw class="h-3 w-3" :class="{ 'animate-spin': loadingConverters }" />
+                    刷新实例
+                  </button>
+                </div>
+                <UiSelect
+                  :model-value="modal.converterId !== null ? String(modal.converterId) : ''"
+                  :options="converterOptions"
+                  placeholder="选择转换器实例"
+                  aria-label="选择已部署转换器"
+                  @update:model-value="selectConverter"
+                />
+                <p class="st-hint">自动复用实例的运行地址、访问 Token、协议引擎与能力画像，无需手动填写。</p>
+                <p v-if="convertersError" class="st-hint text-warn">{{ convertersError }}</p>
+              </div>
+
+              <div v-if="selectedConverter" class="rounded-card border border-line bg-soft p-3">
+                <div class="flex flex-wrap items-center gap-1.5">
+                  <span class="font-medium text-ink">{{ selectedConverter.name }}</span>
+                  <span class="st-pill">{{ selectedConverter.engine === "adapter" ? "adapter 协议" : (selectedConverter.engine || "subconverter") }}</span>
+                  <span class="st-pill">{{ selectedConverter.driver === "docker" ? "Docker 容器" : "受管进程" }}</span>
+                  <span
+                    class="st-pill"
+                    :class="selectedConverter.status === 'running' ? 'st-pill--ok' : 'st-pill--warn'"
+                  >
+                    {{ selectedConverter.status === "running" ? "运行中" : selectedConverter.status === "stopped" ? "已停止" : selectedConverter.status }}
+                  </span>
+                  <span v-if="selectedConverterLinkedBackend" class="st-pill st-pill--accent">
+                    托管后端 #{{ selectedConverterLinkedBackend.id }}
+                  </span>
+                  <span v-else class="st-pill st-pill--warn">尚未登记后端</span>
+                </div>
+                <p class="mono mt-1.5 truncate text-[11px] text-ink-3" :title="selectedConverter.url">
+                  {{ selectedConverter.url || "实例启动后自动生成地址" }}
+                </p>
+                <p class="mt-1 text-[11px] text-ink-2">
+                  能力画像：{{ converterCapabilitySummary(selectedConverter) }}
+                </p>
+              </div>
+
+              <template v-if="selectedConverter">
+                <template v-if="selectedConverterLinkedBackend">
+                  <div class="rounded-field bg-ok-soft px-3 py-2 text-[11px] leading-relaxed text-ok">
+                    该转换器的地址、Token、引擎与能力画像已由实例自动同步到托管后端，无需重复添加。点击下方“编辑该托管后端”可调整权重、启停、超时与标签；实例更新或重建后能力会自动保持同步。
+                  </div>
+                  <div class="flex flex-wrap items-center gap-2">
+                    <UiButton variant="quiet" size="sm" @click="goInstallConverters">管理转换器实例</UiButton>
+                    <span class="st-hint !mt-0">切换手动模式可添加其他外部后端。</span>
+                  </div>
+                </template>
+                <template v-else>
+                  <div class="rounded-field bg-warn-soft px-3 py-2 text-[11px] leading-relaxed text-warn">
+                    {{
+                      selectedConverter.status === "running"
+                        ? "保存时会自动使用该实例当前运行地址、Token、引擎与能力画像创建托管后端，无需手动填写。"
+                        : "该实例当前未运行。请先在「转换器」页启动实例，再回来关联为托管后端。"
+                    }}
+                  </div>
+                  <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                    <div>
+                      <label class="st-label">权重（1–100）</label>
+                      <input v-model.number="modal.bindWeight" type="number" min="1" max="100" class="field mono" />
+                      <p class="st-hint">默认 100；数值越大分到的请求越多</p>
+                    </div>
+                    <div>
+                      <label class="st-label">单独设置超时（毫秒，0 使用全局）</label>
+                      <input v-model.number="modal.bindTimeoutMs" type="number" min="0" max="120000" class="field mono" />
+                    </div>
+                    <div class="sm:col-span-2">
+                      <label class="st-label">标签（可选）</label>
+                      <input v-model="modal.bindTags" type="text" placeholder="例如 东京 / 高配 / 备用" class="field" />
+                      <p class="st-hint">自定义标签会保留；managed 与引擎标记由系统自动维护。</p>
+                    </div>
+                  </div>
+                  <div class="flex flex-wrap items-center gap-6 border-t border-line pt-4">
+                    <label class="flex items-center gap-2.5 text-xs text-ink-2">
+                      <UiSwitch v-model="modal.bindEnabled" label="启用节点" />
+                      启用
+                    </label>
+                    <label class="flex items-center gap-2.5 text-xs text-ink-2">
+                      <UiSwitch v-model="modal.bindDrain" :disabled="!modal.bindEnabled" label="暂停接新请求" />
+                      暂停接新请求（不参与分流）
+                    </label>
+                  </div>
+                </template>
+              </template>
+            </template>
+          </div>
+        </template>
+
+        <template v-else>
+          <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <div>
             <label class="st-label">节点名称</label>
-            <input v-model="modal.name" type="text" placeholder="例如 主力-东京" class="field" />
+            <input v-model="modal.name" type="text" placeholder="例如 主力-东京" class="field" :disabled="modal.isManaged" />
           </div>
           <div>
             <label class="st-label">权重（1–100）</label>
@@ -959,9 +1232,13 @@ onMounted(() => {
             <input
               v-model="modal.url"
               type="url"
+              :disabled="modal.isManaged"
               placeholder="http://127.0.0.1:25500"
               class="field mono"
             />
+            <p v-if="modal.isManaged" class="st-hint">
+              托管后端的地址、Token、引擎与能力画像由转换器实例自动维护，这里只需调整权重、启停、超时与标签。
+            </p>
           </div>
           <div class="sm:col-span-2">
             <label class="st-label">
@@ -971,7 +1248,7 @@ onMounted(() => {
               v-model="modal.token"
               type="password"
               autocomplete="new-password"
-              :disabled="modal.clearToken"
+              :disabled="modal.clearToken || modal.isManaged"
               :placeholder="
                 modal.mode === 'edit' && modal.hasToken && !modal.clearToken
                   ? '留空则保持现有 Token 不变'
@@ -998,7 +1275,7 @@ onMounted(() => {
               aria-label="协议引擎"
             />
             <p class="st-hint">
-              {{ modal.isManaged ? "托管后端请在「转换器」页操作" : "adapter 使用 /convert 协议，可通过「探测能力」自动获取画像" }}
+              {{ modal.isManaged ? "协议引擎由转换器实例自动提供" : "adapter 使用 /convert 协议，可通过「探测能力」自动获取画像" }}
             </p>
           </div>
           <div>
@@ -1050,6 +1327,7 @@ onMounted(() => {
             暂停接新请求（不参与分流，保留节点配置）
           </label>
         </div>
+        </template>
 
         <p v-if="modal.error" class="rounded-field bg-danger-soft px-3 py-2 text-xs font-medium text-danger">
           {{ modal.error }}
@@ -1060,12 +1338,36 @@ onMounted(() => {
         <UiButton
           variant="quiet"
           size="sm"
-          :disabled="modal.submitting"
+          :disabled="modal.submitting || modal.binding"
           @click="modal.open = false"
         >
           取消
         </UiButton>
+        <template v-if="modal.mode === 'create' && modal.addMode === 'converter'">
+          <UiButton
+            v-if="selectedConverterLinkedBackend"
+            variant="primary"
+            size="sm"
+            @click="editLinkedConverterBackend"
+          >
+            <Pencil class="h-3.5 w-3.5" />
+            编辑该托管后端
+          </UiButton>
+          <UiButton
+            v-else-if="converterOptions.length > 0"
+            type="submit"
+            form="backend-modal-form"
+            variant="primary"
+            size="sm"
+            :loading="modal.binding"
+            :disabled="!selectedConverter || selectedConverter.status !== 'running'"
+          >
+            <Plus v-if="!modal.binding" class="h-3.5 w-3.5" />
+            {{ modal.binding ? "关联中..." : "关联为后端" }}
+          </UiButton>
+        </template>
         <UiButton
+          v-else
           type="submit"
           form="backend-modal-form"
           variant="primary"

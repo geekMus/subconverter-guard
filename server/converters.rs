@@ -1316,6 +1316,29 @@ async fn find_backend_by_url(state: &AppState, url: &str) -> Option<BackendRecor
         .find(|record| record.url == url)
 }
 
+fn managed_backend_tags(existing: &str, engine: &str) -> String {
+    let engine_lower = engine.to_ascii_lowercase();
+    let mut parts = vec!["managed".to_string(), engine.to_string()];
+    for raw in existing
+        .split([',', '，'])
+        .map(str::trim)
+        .filter(|item| !item.is_empty())
+    {
+        let lower = raw.to_ascii_lowercase();
+        if lower == "managed"
+            || lower == "subconverter"
+            || lower == "adapter"
+            || lower == engine_lower
+        {
+            continue;
+        }
+        if !parts.iter().any(|item| item.eq_ignore_ascii_case(raw)) {
+            parts.push(raw.to_string());
+        }
+    }
+    parts.join(",")
+}
+
 async fn sync_managed_backend(
     state: &AppState,
     inst: &mut ConverterRecord,
@@ -1334,7 +1357,7 @@ async fn sync_managed_backend(
             record.token = inst.token.clone();
             record.engine = inst.engine.clone();
             record.capabilities = caps;
-            record.tags = tags;
+            record.tags = managed_backend_tags(&record.tags, &inst.engine);
             record.enabled = enabled;
             record.drain = false;
             record.updated_at = now_ms();
@@ -1358,7 +1381,7 @@ async fn sync_managed_backend(
         record.token = inst.token.clone();
         record.engine = inst.engine.clone();
         record.capabilities = caps;
-        record.tags = tags;
+        record.tags = managed_backend_tags(&record.tags, &inst.engine);
         record.enabled = enabled;
         record.source = "managed".into();
         record.updated_at = now_ms();
@@ -2550,6 +2573,189 @@ async fn reconfigure_docker_instance_locked(
     Ok(candidate.message)
 }
 
+#[derive(Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct BindBackendBody {
+    pub weight: Option<u32>,
+    pub enabled: Option<bool>,
+    pub drain: Option<bool>,
+    pub timeout_ms: Option<u64>,
+    pub tags: Option<String>,
+}
+
+fn backend_view_for_id(
+    state: &AppState,
+    id: i64,
+) -> Option<crate::models::BackendView> {
+    state
+        .pool
+        .snapshot()
+        .items
+        .into_iter()
+        .find(|item| item.id == id)
+}
+
+async fn current_instance_url(state: &AppState, inst: &ConverterRecord) -> Result<String, String> {
+    if inst.driver == "docker" {
+        if inst.container_id.is_empty() {
+            return Err("转换器实例尚未启动容器，请先在「转换器」页启动后再关联后端".into());
+        }
+        let (docker, settings) = docker_deps(state).await?;
+        let info = docker
+            .inspect_container(&inst.container_id)
+            .await
+            .map_err(|_| "转换器容器不存在，请先在「转换器」页启动或重启实例".to_string())?;
+        let running = info
+            .pointer("/State/Running")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        if !running {
+            return Err("转换器实例未运行，请先在「转换器」页启动后再关联后端".into());
+        }
+        let network = resolve_instance_network(&docker, inst, &settings).await;
+        let ip = container_ip(&info, &network);
+        if ip.is_empty() {
+            return Err("无法获取转换器容器 IP，请检查实例网络配置".into());
+        }
+        Ok(container_url(&ip, inst.port))
+    } else {
+        if inst.status != "running" {
+            return Err("转换器实例未运行，请先在「转换器」页启动后再关联后端".into());
+        }
+        let health = inst.health_url.trim().trim_end_matches('/');
+        if health.is_empty() {
+            Ok(format!("http://127.0.0.1:{}", inst.port))
+        } else {
+            Ok(health.to_string())
+        }
+    }
+}
+
+async fn apply_bind_backend_overrides(
+    state: &AppState,
+    inst: &ConverterRecord,
+    backend_id: i64,
+    body: &BindBackendBody,
+) -> Result<(), String> {
+    let Some(mut record) = state
+        .db
+        .get_backend(backend_id)
+        .map_err(|err| format!("读取托管后端失败：{err}"))?
+    else {
+        return Err("关联的后端节点不存在".into());
+    };
+    let mut changed = false;
+    if let Some(weight) = body.weight {
+        record.weight = weight.clamp(1, 100);
+        changed = true;
+    }
+    if let Some(enabled) = body.enabled {
+        record.enabled = enabled;
+        changed = true;
+    }
+    if let Some(drain) = body.drain {
+        record.drain = drain;
+        changed = true;
+    }
+    if body.timeout_ms.is_some() {
+        record.timeout_ms = body
+            .timeout_ms
+            .and_then(|value| if value == 0 { None } else { Some(value.clamp(100, 120_000)) });
+        changed = true;
+    }
+    if let Some(tags) = &body.tags {
+        let cleaned: String = tags.trim().chars().take(200).collect();
+        record.tags = managed_backend_tags(&cleaned, &inst.engine);
+        changed = true;
+    }
+    if changed {
+        record.updated_at = now_ms();
+        state
+            .db
+            .update_backend(&record)
+            .map_err(|err| format!("更新托管后端失败：{err}"))?;
+        crate::admin::reload_pool_from_db(state)?;
+    }
+    Ok(())
+}
+
+pub async fn bind_backend_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<i64>,
+    Json(body): Json<BindBackendBody>,
+) -> Response {
+    if let Some(r) = crate::admin::require_auth(&headers, &state) {
+        return r;
+    }
+    let _guard = state.converters.ops.lock().await;
+    let mut inst = match load_instance(&state, id).await {
+        Ok(inst) => inst,
+        Err(err) => return api_error(StatusCode::NOT_FOUND, &err),
+    };
+    if let Some(backend_id) = inst.backend_id {
+        if let Ok(Some(record)) = state.db.get_backend(backend_id)
+            && record.source == "managed"
+        {
+            if let Err(err) = apply_bind_backend_overrides(&state, &inst, backend_id, &body).await {
+                return api_error(StatusCode::INTERNAL_SERVER_ERROR, &err);
+            }
+            let backend = backend_view_for_id(&state, backend_id);
+            return Json(json!({
+                "ok": true,
+                "alreadyLinked": true,
+                "message": format!("转换器「{}」已关联为托管后端，无需重复添加", inst.name),
+                "backendId": backend_id,
+                "backend": backend,
+                "instance": build_view(&state, &inst),
+            }))
+            .into_response();
+        }
+        inst.backend_id = None;
+    }
+    let url = match current_instance_url(&state, &inst).await {
+        Ok(url) => url,
+        Err(err) => return api_error(StatusCode::BAD_REQUEST, &err),
+    };
+    if let Some(existing) = find_backend_by_url(&state, &url).await
+        && existing.source != "managed"
+    {
+        return api_error(
+            StatusCode::CONFLICT,
+            "该转换器当前地址已存在手动添加的后端节点，请先移除或调整该节点",
+        );
+    }
+    let enabled = body.enabled.unwrap_or(true);
+    let backend_id = match sync_managed_backend(&state, &mut inst, &url, enabled).await {
+        Ok(id) => id,
+        Err(err) => return api_error(StatusCode::BAD_GATEWAY, &err),
+    };
+    if let Err(err) = apply_bind_backend_overrides(&state, &inst, backend_id, &body).await {
+        return api_error(StatusCode::INTERNAL_SERVER_ERROR, &err);
+    }
+    if let Err(err) = save_instance(&state, &mut inst).await {
+        return api_error(StatusCode::INTERNAL_SERVER_ERROR, &err);
+    }
+    crate::admin::audit(
+        &state,
+        Some(&headers),
+        "",
+        "converters.bind_backend",
+        &format!("#{id} {}", inst.name),
+        &format!("backendId={backend_id}"),
+    );
+    let backend = backend_view_for_id(&state, backend_id);
+    Json(json!({
+        "ok": true,
+        "alreadyLinked": false,
+        "message": format!("已将转换器「{}」关联为托管后端", inst.name),
+        "backendId": backend_id,
+        "backend": backend,
+        "instance": build_view(&state, &inst),
+    }))
+    .into_response()
+}
+
 // ---------------------------------------------------------------------------
 // HTTP handlers
 // ---------------------------------------------------------------------------
@@ -3540,6 +3746,19 @@ mod tests {
             body["NetworkingConfig"]["EndpointsConfig"]["app-net"]["Aliases"],
             json!(["subgate-conv1-7-1"])
         );
+    }
+
+    #[test]
+    fn managed_backend_tags_preserve_custom_labels() {
+        assert_eq!(
+            managed_backend_tags("managed,subconverter,东京", "subconverter"),
+            "managed,subconverter,东京"
+        );
+        assert_eq!(
+            managed_backend_tags("东京，主力", "adapter"),
+            "managed,adapter,东京,主力"
+        );
+        assert_eq!(managed_backend_tags("managed,adapter", "subconverter"), "managed,subconverter");
     }
 
     use crate::config::ServerConfig;

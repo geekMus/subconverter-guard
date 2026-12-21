@@ -442,7 +442,8 @@ SQLite 表：
   - Docker：先解析远端镜像摘要（优先 Docker Engine `/distribution/{image}/json`，失败时回退镜像仓库匿名 v2 接口），需要时拉取新镜像；采用蓝绿流程创建并启动新容器 → 健康检查 → 探测能力 → 切换托管后端地址并清空缓存 → 删除旧容器。任何一步失败都会清理新容器、保留旧实例继续运行。成功后保留上一版本镜像 ID，可一键回滚。
   - 进程：下载新二进制并校验 SHA256（更新接口可显式传 `sha256` 进行强制校验），写入新版本目录后停止旧进程、启动新进程并等待健康检查；失败自动恢复旧版本并保持运行。支持回滚到上一二进制。
   - 自动更新：每个实例可开启 `autoUpdate` 与 `updateIntervalSec`（60–86400 秒）；后台任务按 `CONVERTER_AUTO_UPDATE_CHECK_SEC`（默认 60 秒）扫描到期实例执行更新。也可在页面点击「立即执行自动更新检查」或调用 `POST /api/admin/converters/auto-update/run`。
-  - 托管后端受保护：在后端页不能修改托管后端的地址、Token、引擎、能力，也不能直接删除，需在「转换器」页卸载实例。
+  - 托管后端受保护：在后端页不能修改托管后端的地址、Token、引擎、能力，也不能直接删除，需在「转换器」页卸载实例；编辑托管后端时只提交权重、启停、超时与标签，自定义标签会在转换器更新/重建同步时保留。
+  - 添加后端关联转换器：后端页「添加节点」默认提供「关联已部署转换器」，选择实例后自动展示并复用其实时地址、Token、协议引擎与能力画像；已经自动登记为托管后端的实例会直接提供「编辑该托管后端」，无需重复填写任何字段，也不会创建重复节点。仅当实例未登记（旧数据或异常解除关联）时调用 `POST /api/admin/converters/{id}/bind-backend`，服务端按实例当前运行地址重建并绑定托管后端；实例未运行时返回明确错误。仍可切换「手动填写外部后端」添加外部节点。
 
 安全提示：Docker API 拥有宿主机容器管理权限，必须通过可信内网和受限 `docker-socket-proxy` 暴露，严禁发布到公网；自动更新会替换运行中的转换器容器，建议对关键环境先在测试实例验证上游镜像。
 
@@ -539,6 +540,7 @@ SQLite 表：
 - `PATCH /api/admin/converters/{id}` / `DELETE /api/admin/converters/{id}`：修改自动更新配置或 Docker 容器配置（`dockerConfig`，运行中实例会重建容器）/ 卸载
 - `POST /api/admin/converters/{id}/start|stop|restart|check-update|update|rollback`；`GET /api/admin/converters/{id}/logs?tail=200`
 - `POST /api/admin/converters/auto-update/run`：立即执行一次到期自动更新扫描
+- `POST /api/admin/converters/{id}/bind-backend`：将已部署转换器关联为托管后端（自动复用运行地址、Token、引擎与能力画像；已关联时幂等返回，可附带 `weight` / `enabled` / `drain` / `timeoutMs` / `tags` 覆盖项）
 - `GET /api/admin/converters/settings` / `PUT /api/admin/converters/settings` / `POST /api/admin/converters/settings/test`：Docker API 与默认网络设置/连通性测试
 - `GET /api/admin/converters/docker/networks`：列出 Docker 网络供实例挂载网络选择
 - `GET /api/admin/converters/settings` 返回当前默认网络；`converter_instances` 表新增 `docker_config_json` 字段保存实例级容器高级配置（旧库启动时自动补列）

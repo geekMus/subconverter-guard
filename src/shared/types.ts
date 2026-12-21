@@ -634,6 +634,23 @@ export interface InstallConverterInput {
   capabilities?: BackendCapabilities;
 }
 
+export interface BindConverterBackendInput {
+  weight?: number;
+  enabled?: boolean;
+  drain?: boolean;
+  timeoutMs?: number;
+  tags?: string;
+}
+
+export interface BindConverterBackendResponse {
+  ok: boolean;
+  message?: string;
+  alreadyLinked?: boolean;
+  backendId?: number;
+  backend?: BackendView;
+  instance?: ConverterInstanceView;
+}
+
 export interface ConverterActionResponse {
   ok?: boolean;
   message?: string;
