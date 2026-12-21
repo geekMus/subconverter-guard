@@ -94,6 +94,8 @@ export interface LogQueryParams {
   target?: string;
   action?: string;
   backendId?: number;
+  from?: number;
+  to?: number;
   q?: string;
   page?: number;
   pageSize?: number;

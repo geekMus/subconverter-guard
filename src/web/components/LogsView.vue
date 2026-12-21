@@ -12,7 +12,7 @@ import {
   Trash2,
 } from "lucide-vue-next";
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
-import { api } from "../api";
+import { api, type LogQueryParams } from "../api";
 import { ensureIpGeo, ipGeoText } from "../ipGeo";
 import {
   ACTION_META,
@@ -48,7 +48,16 @@ const EMPTY_FILTERS = {
   target: "",
   action: "",
   backendId: "",
+  range: "",
 };
+
+const RANGE_OPTIONS = [
+  { value: "", label: "全部时间" },
+  { value: "1h", label: "近 1 小时" },
+  { value: "24h", label: "近 24 小时" },
+  { value: "7d", label: "近 7 天" },
+  { value: "30d", label: "近 30 天" },
+];
 type LogFilterKey = keyof typeof EMPTY_FILTERS;
 
 // The form edits a draft; only appliedFilters drive fetching, live SSE matching and exports.
@@ -64,6 +73,7 @@ function normalizedFilters(source: typeof filters): typeof EMPTY_FILTERS {
     target: source.target.trim(),
     action: source.action,
     backendId: source.backendId,
+    range: source.range,
   };
 }
 
@@ -75,11 +85,20 @@ const backendOptions = computed(() => [
   })),
 ]);
 
-function appliedApiParams() {
-  return {
-    ...appliedFilters,
-    backendId: appliedFilters.backendId ? Number(appliedFilters.backendId) : undefined,
+function appliedApiParams(): LogQueryParams {
+  const { range, backendId, ...rest } = appliedFilters;
+  const params: LogQueryParams = {
+    ...rest,
+    backendId: backendId ? Number(backendId) : undefined,
   };
+  const hours =
+    range === "1h" ? 1 : range === "24h" ? 24 : range === "7d" ? 168 : range === "30d" ? 720 : 0;
+  if (hours > 0) {
+    const now = Date.now();
+    params.from = now - hours * 3_600_000;
+    params.to = now + 1000;
+  }
+  return params;
 }
 
 const hasUnappliedFilters = computed(() => {
@@ -123,7 +142,8 @@ function cacheMeta(status: string | null): { label: string; className: string } 
 const extraFilterCount = computed(
   () =>
     [filters.ip, filters.subId, filters.domain, filters.target].filter((v) => v.trim() !== "").length +
-    (filters.backendId ? 1 : 0),
+    (filters.backendId ? 1 : 0) +
+    (filters.range ? 1 : 0),
 );
 
 const liveDotClass = computed(() => {
@@ -392,6 +412,10 @@ onBeforeUnmount(() => {
           <div class="st-filter-field w-[calc(50%-0.25rem)] sm:w-[142px]">
             <span class="st-filter-label">后端</span>
             <UiSelect v-model="filters.backendId" :options="backendOptions" aria-label="按后端筛选" />
+          </div>
+          <div class="st-filter-field w-[calc(50%-0.25rem)] sm:w-[128px]">
+            <span class="st-filter-label">时间范围</span>
+            <UiSelect v-model="filters.range" :options="RANGE_OPTIONS" aria-label="按时间范围筛选" />
           </div>
         </div>
         <div class="flex w-full items-end gap-2 sm:contents">
