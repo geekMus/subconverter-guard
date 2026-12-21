@@ -2619,6 +2619,27 @@ pub async fn metrics(State(state): State<AppState>, headers: HeaderMap) -> Respo
         let _ = writeln!(out, "subgate_backend_failovers_in_total{{{labels}}} {}", b.failovers_in);
         let _ = writeln!(out, "subgate_backend_latency_ms{{{labels}}} {}", b.ewma_latency_ms.unwrap_or(0));
     }
+    let converters = state.db.list_converters().unwrap_or_default();
+    let running_count = converters
+        .iter()
+        .filter(|converter| converter.status == "running")
+        .count();
+    let _ = writeln!(out, "# HELP subgate_converters_total Total managed converter instances.");
+    let _ = writeln!(out, "# TYPE subgate_converters_total gauge");
+    let _ = writeln!(out, "subgate_converters_total {}", converters.len());
+    let _ = writeln!(out, "subgate_converters_running {running_count}");
+    let _ = writeln!(out, "# TYPE subgate_converter_up gauge");
+    for converter in &converters {
+        let name = converter.name.replace('\\', "\\\\").replace('"', "\\\"");
+        let engine = converter.engine.replace('\\', "\\\\").replace('"', "\\\"");
+        let driver = converter.driver.replace('\\', "\\\\").replace('"', "\\\"");
+        let labels = format!(
+            "converter=\"{name}\",id=\"{}\",engine=\"{engine}\",driver=\"{driver}\"",
+            converter.id
+        );
+        let up = if converter.status == "running" { 1 } else { 0 };
+        let _ = writeln!(out, "subgate_converter_up{{{labels}}} {up}");
+    }
     (
         StatusCode::OK,
         [(header::CONTENT_TYPE, "text/plain; version=0.0.4; charset=utf-8")],

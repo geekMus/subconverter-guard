@@ -384,6 +384,7 @@ curl -H "Authorization: Bearer $ADMIN_PASSWORD" http://127.0.0.1:27101/metrics
 - `subgate_logs_total`、`subgate_logs_expired_pending`、`subgate_logs_over_limit_pending`、`subgate_logs_retention_days`、`subgate_logs_max_rows`、`subgate_logs_oldest_timestamp_seconds`、`subgate_logs_database_bytes`
 - `subgate_backends_total`、`subgate_backends_enabled`、`subgate_backends_healthy`、`subgate_backends_open_circuit`
 - 按后端标签 `backend="<名称>",id="<id>"`：`subgate_backend_up`、`subgate_backend_circuit_open`、`subgate_backend_requests_total`、`subgate_backend_success_total`、`subgate_backend_failures_total`、`subgate_backend_failovers_in_total`、`subgate_backend_latency_ms`
+- `subgate_converters_total`、`subgate_converters_running`；按转换器标签 `converter="<名称>",id="<id>",engine="<引擎>",driver="<驱动>"`：`subgate_converter_up`
 
 ### Webhook 负载
 

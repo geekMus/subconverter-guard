@@ -2399,6 +2399,8 @@ mod tests {
             .await
             .unwrap();
         assert!(metrics.contains("subgate_backends_total 2"));
+        assert!(metrics.contains("subgate_converters_total 0"));
+        assert!(metrics.contains("subgate_converters_running 0"));
         assert!(metrics.contains("subgate_failover_requests_total"));
         assert!(metrics.contains("subgate_cache_entries"));
         assert!(metrics.contains("subgate_requests_latency_ms_bucket{le=\"50\"}"));
@@ -5002,6 +5004,19 @@ mod tests {
         assert_eq!(installed["instance"]["currentDigest"], "sha256:digest01");
         assert_eq!(installed["instance"]["imageId"], "sha256:image01");
         let dock_id = installed["instance"]["id"].as_i64().unwrap();
+        let converter_metrics = auth(client.get(format!("{admin_base}/metrics")))
+            .send()
+            .await
+            .unwrap()
+            .text()
+            .await
+            .unwrap();
+        assert!(converter_metrics.contains("subgate_converters_total 1"), "{converter_metrics}");
+        assert!(converter_metrics.contains("subgate_converters_running 1"));
+        let expected_metric = format!(
+            "subgate_converter_up{{converter=\"dock1\",id=\"{dock_id}\",engine=\"subconverter\",driver=\"docker\"}} 1"
+        );
+        assert!(converter_metrics.contains(&expected_metric), "{converter_metrics}");
         let dock_backend_id = installed["instance"]["backendId"].as_i64().unwrap();
         let dock_url1 = installed["instance"]["url"].as_str().unwrap().to_string();
         assert!(dock_url1.starts_with("http://127.0.0."), "{dock_url1}");
