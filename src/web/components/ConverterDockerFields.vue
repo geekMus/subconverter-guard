@@ -68,15 +68,10 @@ function addPort() {
       <div>
         <div class="flex items-center justify-between gap-2">
           <label class="st-label">挂载网络</label>
-          <button
-            type="button"
-            class="inline-flex items-center gap-1 text-[11px] text-ink-3 transition-colors hover:text-ink disabled:opacity-50"
-            :disabled="loading"
-            @click="emit('refresh')"
-          >
+          <el-button link class="st-link-btn" :disabled="loading" @click="emit('refresh')">
             <RefreshCw class="h-3 w-3" :class="{ 'animate-spin': loading }" />
             刷新网络列表
-          </button>
+          </el-button>
         </div>
         <UiSelect
           :model-value="form.network"
@@ -103,7 +98,7 @@ function addPort() {
       <div class="flex flex-wrap items-center justify-between gap-2">
         <div class="flex items-center gap-2">
           <span class="text-xs font-medium text-ink">挂载目录</span>
-          <span class="st-pill">{{ form.mounts.length }}</span>
+          <el-tag class="st-pill">{{ form.mounts.length }}</el-tag>
         </div>
         <UiButton variant="quiet" size="sm" @click="addMount">
           <Plus class="h-3.5 w-3.5" />
@@ -116,16 +111,14 @@ function addPort() {
           :key="index"
           class="grid grid-cols-1 items-center gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto_auto]"
         >
-          <input
+          <el-input
             v-model="mount.source"
-            type="text"
-            class="field mono !text-[11px]"
+            class="mono"
             placeholder="宿主机路径或卷名，如 /srv/conf"
           />
-          <input
+          <el-input
             v-model="mount.target"
-            type="text"
-            class="field mono !text-[11px]"
+            class="mono"
             placeholder="容器内路径，如 /etc/subconverter"
           />
           <UiCheckbox
@@ -154,7 +147,7 @@ function addPort() {
       <div class="flex flex-wrap items-center justify-between gap-2">
         <div class="flex items-center gap-2">
           <span class="text-xs font-medium text-ink">端口映射</span>
-          <span class="st-pill">{{ form.ports.length }}</span>
+          <el-tag class="st-pill">{{ form.ports.length }}</el-tag>
         </div>
         <UiButton variant="quiet" size="sm" @click="addPort">
           <Plus class="h-3.5 w-3.5" />
@@ -167,24 +160,21 @@ function addPort() {
           :key="index"
           class="grid grid-cols-2 items-center gap-2 sm:grid-cols-[minmax(0,1fr)_92px_92px_84px_auto]"
         >
-          <input
+          <el-input
             v-model="port.hostIp"
-            type="text"
-            class="field mono !text-[11px]"
+            class="mono"
             placeholder="宿主机 IP（可选）"
           />
-          <input
+          <el-input
             v-model="port.hostPort"
-            type="text"
             inputmode="numeric"
-            class="field mono !text-[11px]"
+            class="mono"
             placeholder="宿主端口"
           />
-          <input
+          <el-input
             v-model="port.containerPort"
-            type="text"
             inputmode="numeric"
-            class="field mono !text-[11px]"
+            class="mono"
             placeholder="容器端口"
           />
           <UiSelect
@@ -216,20 +206,22 @@ function addPort() {
     <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
       <div>
         <label class="st-label">DNS 服务器（可选）</label>
-        <textarea
+        <el-input
           v-model="form.dnsText"
-          rows="3"
-          class="field mono !text-[11px]"
+          type="textarea"
+          :rows="3"
+          class="mono"
           placeholder="1.1.1.1&#10;2606:4700:4700::1111"
         />
         <p class="st-hint">每行或逗号分隔一个 IPv4 / IPv6 地址，最多 8 个。</p>
       </div>
       <div>
         <label class="st-label">额外 Hosts（可选）</label>
-        <textarea
+        <el-input
           v-model="form.extraHostsText"
-          rows="3"
-          class="field mono !text-[11px]"
+          type="textarea"
+          :rows="3"
+          class="mono"
           placeholder="host.docker.internal=host-gateway"
         />
         <p class="st-hint">每行 host=ip；IP 支持 IPv6，也可使用 Docker 的 host-gateway。</p>

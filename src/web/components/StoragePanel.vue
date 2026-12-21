@@ -250,7 +250,7 @@ onMounted(() => {
         v-if="!overview && loading"
         class="flex items-center justify-center gap-2 py-8 text-xs text-ink-3"
       >
-        <span class="st-spinner" />
+        <el-icon class="is-loading"><RefreshCw class="h-3.5 w-3.5" /></el-icon>
         正在读取存储占用信息...
       </div>
 
@@ -328,7 +328,7 @@ onMounted(() => {
           :rows="storageRows"
           :row-key="(row) => row.key"
           label="存储明细"
-          scroll-class="max-h-[300px] overflow-auto"
+          :max-height="300"
         >
           <template #cell-item="{ row: table }">
             <div class="flex flex-wrap items-baseline gap-x-2 text-[12px] text-ink">

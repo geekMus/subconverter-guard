@@ -444,8 +444,12 @@ async function toggleAutoUpdate(inst: ConverterInstanceView) {
   }
 }
 
-async function changeInterval(inst: ConverterInstanceView, event: Event) {
-  const raw = Number((event.target as HTMLInputElement).value);
+function onIntervalChange(inst: ConverterInstanceView, value: number | undefined) {
+  void changeInterval(inst, value);
+}
+
+async function changeInterval(inst: ConverterInstanceView, value: number | undefined) {
+  const raw = Number(value);
   const interval = Math.min(86400, Math.max(60, Math.round(raw || 3600)));
   if (interval === inst.updateIntervalSec) return;
   try {
@@ -612,7 +616,7 @@ onMounted(() => {
       v-if="loading && instances.length === 0 && catalogEngines.length === 0"
       class="st-card flex items-center justify-center gap-2.5 px-5 py-16 text-xs text-ink-3"
     >
-      <span class="st-spinner" />
+      <el-icon class="is-loading"><RefreshCw class="h-3.5 w-3.5" /></el-icon>
       正在加载转换器数据...
     </div>
 
@@ -634,8 +638,8 @@ onMounted(() => {
           <div class="st-card-head-main">
             <span class="st-head-icon st-head-icon--blue"><Boxes class="h-3.5 w-3.5" /></span>
             <h3 class="st-section-title">托管实例</h3>
-            <span class="st-pill">{{ instances.length }} 个实例</span>
-            <span v-if="converterSettings && !converterSettings.dockerConfigured" class="st-pill st-pill--warn">Docker 未配置</span>
+            <el-tag class="st-pill">{{ instances.length }} 个实例</el-tag>
+            <el-tag v-if="converterSettings && !converterSettings.dockerConfigured" class="st-pill st-pill--warn">Docker 未配置</el-tag>
           </div>
           <div class="flex flex-wrap items-center gap-2">
             <UiButton :disabled="loading" @click="loadAll" variant="quiet" size="sm">
@@ -668,16 +672,16 @@ onMounted(() => {
                 <div class="min-w-0">
                   <div class="flex flex-wrap items-center gap-2">
                     <h3 class="truncate font-display text-[0.98rem] font-semibold text-ink">{{ inst.name }}</h3>
-                    <span class="st-pill">subconverter</span>
-                    <span class="st-pill">{{ DRIVER_LABELS[inst.driver] ?? inst.driver }}</span>
-                    <span v-if="inst.autoUpdate" class="st-pill st-pill--accent">自动更新</span>
+                    <el-tag class="st-pill">subconverter</el-tag>
+                    <el-tag class="st-pill">{{ DRIVER_LABELS[inst.driver] ?? inst.driver }}</el-tag>
+                    <el-tag v-if="inst.autoUpdate" class="st-pill st-pill--accent">自动更新</el-tag>
                   </div>
                   <p class="mono mt-0.5 truncate text-[11px] text-ink-3" :title="inst.url">{{ inst.url || "未登记后端地址" }}</p>
                 </div>
               </div>
-              <span class="st-pill st-pill--dot shrink-0" :class="statusMeta(inst).className">
+              <el-tag class="st-pill st-pill--dot shrink-0" :class="statusMeta(inst).className">
                 {{ statusMeta(inst).label }}
-              </span>
+              </el-tag>
             </div>
 
             <dl class="mt-3 grid grid-cols-2 gap-x-3 gap-y-2 text-[11px] text-ink-3">
@@ -730,18 +734,18 @@ onMounted(() => {
                 </span>
                 <label class="flex items-center gap-1.5">
                   间隔
-                  <input
-                    type="number"
-                    min="60"
-                    max="86400"
-                    class="field mono !w-[88px] !py-1 !text-[11px]"
-                    :value="inst.updateIntervalSec"
+                  <el-input-number
+                    :model-value="inst.updateIntervalSec"
+                    :min="60"
+                    :max="86400"
+                    controls-position="right"
+                    class="st-el-number st-el-number--inline mono"
                     :disabled="busyKey !== null"
-                    @change="changeInterval(inst, $event)"
+                    @change="onIntervalChange(inst, $event)"
                   />
                   秒
                 </label>
-                <span v-if="inst.hasPreviousVersion" class="st-pill">可回滚</span>
+                <el-tag v-if="inst.hasPreviousVersion" class="st-pill">可回滚</el-tag>
               </div>
 
               <div class="mt-2.5 flex flex-wrap items-center gap-1.5">
@@ -803,15 +807,14 @@ onMounted(() => {
                 <Settings2 class="h-3 w-3" />
                 容器配置
               </UiButton>
-              <button
-                type="button"
-                class="st-icon-btn st-icon-btn--danger ml-auto h-8 w-8"
+              <el-button
+                class="st-el-icon-btn st-el-icon-btn--danger ml-auto h-8 w-8"
                 title="卸载实例"
                 aria-label="卸载实例"
                 @click="pendingDelete = inst"
               >
                 <Trash2 class="h-3.5 w-3.5" />
-              </button>
+              </el-button>
               </div>
             </div>
           </div>
@@ -827,7 +830,7 @@ onMounted(() => {
           <div class="st-card-head-main">
             <span class="st-head-icon st-head-icon--blue"><FlaskConical class="h-3.5 w-3.5" /></span>
             <h3 class="st-section-title">快速安装</h3>
-            <span class="st-pill">{{ catalogEngines.length }} 种</span>
+            <el-tag class="st-pill">{{ catalogEngines.length }} 种</el-tag>
           </div>
           <div class="ml-auto flex flex-wrap items-center gap-1.5">
             <div
@@ -855,18 +858,17 @@ onMounted(() => {
         <div class="st-card-head-main">
           <span class="st-head-icon st-head-icon--blue"><Server class="h-3.5 w-3.5" /></span>
           <h3 class="st-section-title">Docker 设置</h3>
-          <span class="st-pill" :class="converterSettings?.dockerConfigured ? 'st-pill--ok' : 'st-pill--warn'">
+          <el-tag class="st-pill" :class="converterSettings?.dockerConfigured ? 'st-pill--ok' : 'st-pill--warn'">
             {{ converterSettings?.dockerConfigured ? "已配置" : "未配置" }}
-          </span>
+          </el-tag>
         </div>
         <div class="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-2">
           <div>
             <label class="st-label">Docker API 地址</label>
-            <input
+            <el-input
               v-model="dockerForm.dockerApiUrl"
-              type="text"
               placeholder="http://docker-socket-proxy:2375"
-              class="field mono"
+              class="mono"
             />
             <p class="st-hint">通过受限 docker-socket-proxy 暴露，不支持 unix://。</p>
           </div>
@@ -914,16 +916,25 @@ onMounted(() => {
             进程目录：{{ converterSettings.convertersDir }}
           </span>
         </div>
-        <div v-if="testResult" class="mt-3 rounded-field px-3 py-2 text-[11px] leading-relaxed" :class="testResult.ok ? 'bg-ok-soft text-ok' : 'bg-danger-soft text-danger'">
-          <template v-if="testResult.ok">
-            连接成功：API {{ testResult.apiVersion }} · 网络 {{ testResult.resolvedNetwork }}
-            <template v-if="testResult.networks && testResult.networks.length > 0"> · 可用：{{ testResult.networks.join("、") }}</template>
+        <el-alert
+          v-if="testResult"
+          :title="testResult.ok ? `连接成功：API ${testResult.apiVersion} · 网络 ${testResult.resolvedNetwork}` : (testResult.error || '连接失败')"
+          :type="testResult.ok ? 'success' : 'error'"
+          :closable="false"
+          show-icon
+          class="mt-3 st-el-alert"
+        >
+          <template v-if="testResult.ok && testResult.networks && testResult.networks.length > 0">
+            可用：{{ testResult.networks.join("、") }}
           </template>
-          <template v-else>{{ testResult.error || "连接失败" }}</template>
-        </div>
-        <p class="mt-3 rounded-field bg-warn-soft px-3 py-2 text-[11px] leading-relaxed text-warn">
-          安全提示：Docker API 可管理宿主机容器，仅限可信内网使用，切勿暴露公网。
-        </p>
+        </el-alert>
+        <el-alert
+          title="安全提示：Docker API 可管理宿主机容器，仅限可信内网使用，切勿暴露公网。"
+          type="warning"
+          :closable="false"
+          show-icon
+          class="mt-3 st-el-alert"
+        />
       </section>
 
       <!-- Weight suggestions -->
@@ -932,7 +943,7 @@ onMounted(() => {
           <div class="st-card-head-main">
             <span class="st-head-icon st-head-icon--blue"><Activity class="h-3.5 w-3.5" /></span>
             <h3 class="st-section-title">权重建议</h3>
-            <span class="st-pill">仅供参考，不自动修改</span>
+            <el-tag class="st-pill">仅供参考，不自动修改</el-tag>
           </div>
           <UiButton :disabled="loadingWeight" @click="refreshWeight" variant="quiet" size="sm">
             <RefreshCw class="h-3.5 w-3.5" :class="{ 'animate-spin': loadingWeight }" />
@@ -947,12 +958,12 @@ onMounted(() => {
           >
             <div class="flex flex-wrap items-center gap-1.5">
               <span class="font-medium text-ink">{{ item.name }}</span>
-              <span v-if="item.lowSample" class="st-pill st-pill--warn">样本不足</span>
-              <span v-if="!item.enabled" class="st-pill">已停用</span>
-              <span v-if="item.drain" class="st-pill">排空中</span>
-              <span class="st-pill" :class="item.online ? 'st-pill--ok' : 'st-pill--danger'">
+              <el-tag v-if="item.lowSample" class="st-pill st-pill--warn">样本不足</el-tag>
+              <el-tag v-if="!item.enabled" class="st-pill">已停用</el-tag>
+              <el-tag v-if="item.drain" class="st-pill">排空中</el-tag>
+              <el-tag class="st-pill" :class="item.online ? 'st-pill--ok' : 'st-pill--danger'">
                 {{ item.online ? "在线" : "离线" }}
-              </span>
+              </el-tag>
               <span class="mono ml-auto text-ink-2">
                 权重 {{ item.currentWeight }} → <strong class="text-ink">{{ item.suggestedWeight }}</strong>
               </span>
@@ -996,7 +1007,7 @@ onMounted(() => {
         <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <div>
             <label class="st-label">实例名称</label>
-            <input v-model="installModal.name" type="text" placeholder="例如 subconverter-main" class="field mono" />
+            <el-input v-model="installModal.name" placeholder="例如 subconverter-main" class="mono" />
             <p class="st-hint">字母、数字、-、_，2–40 个字符</p>
           </div>
           <div>
@@ -1005,7 +1016,7 @@ onMounted(() => {
           </div>
           <div>
             <label class="st-label">端口</label>
-            <input v-model.number="installModal.port" type="number" min="1" max="65535" class="field mono" />
+            <el-input-number v-model="installModal.port" :min="1" :max="65535" controls-position="right" class="st-el-number mono" />
             <p class="st-hint">Docker 为容器端口；进程为监听端口</p>
           </div>
         </div>
@@ -1013,7 +1024,7 @@ onMounted(() => {
         <template v-if="installModal.driver === 'docker'">
           <div>
             <label class="st-label">镜像地址</label>
-            <input v-model="installModal.image" type="text" placeholder="tindy2013/subconverter:latest" class="field mono" />
+            <el-input v-model="installModal.image" placeholder="tindy2013/subconverter:latest" class="mono" />
             <p class="st-hint">需先在 Docker 设置中配置可用 API。</p>
           </div>
           <ConverterDockerFields
@@ -1028,11 +1039,12 @@ onMounted(() => {
           </p>
           <div>
             <label class="st-label">环境变量（每行 KEY=VALUE）</label>
-            <textarea
+            <el-input
               v-model="installModal.envText"
-              rows="3"
+              type="textarea"
+              :rows="3"
               placeholder="TZ=Asia/Shanghai"
-              class="field mono !text-[11px]"
+              class="mono"
             />
           </div>
         </template>
@@ -1040,30 +1052,30 @@ onMounted(() => {
           <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>
               <label class="st-label">启动命令</label>
-              <input v-model="installModal.command" type="text" placeholder="例如 bun /usr/local/bin/converter" class="field mono" />
+              <el-input v-model="installModal.command" placeholder="例如 bun /usr/local/bin/converter" class="mono" />
               <p class="st-hint">留空则执行下载的二进制</p>
             </div>
             <div>
               <label class="st-label">二进制下载地址（可选）</label>
-              <input v-model="installModal.binaryUrl" type="text" placeholder="https://example.com/converter-linux-arm64" class="field mono" />
+              <el-input v-model="installModal.binaryUrl" placeholder="https://example.com/converter-linux-arm64" class="mono" />
             </div>
             <div>
               <label class="st-label">二进制 SHA256（可选）</label>
-              <input v-model="installModal.binarySha256" type="text" placeholder="64 位十六进制" class="field mono !text-[11px]" />
+              <el-input v-model="installModal.binarySha256" placeholder="64 位十六进制" class="mono" />
             </div>
             <div>
               <label class="st-label">自定义健康检查地址（可选）</label>
-              <input v-model="installModal.healthUrl" type="text" placeholder="默认 http://127.0.0.1:端口" class="field mono" />
+              <el-input v-model="installModal.healthUrl" placeholder="默认 http://127.0.0.1:端口" class="mono" />
             </div>
           </div>
           <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>
               <label class="st-label">命令参数（每行一个，支持 {binary}）</label>
-              <textarea v-model="installModal.argsText" rows="3" placeholder="{binary}" class="field mono !text-[11px]" />
+              <el-input v-model="installModal.argsText" type="textarea" :rows="3" placeholder="{binary}" class="mono" />
             </div>
             <div>
               <label class="st-label">环境变量（每行 KEY=VALUE）</label>
-              <textarea v-model="installModal.envText" rows="3" placeholder="TEST_PORT=25500" class="field mono !text-[11px]" />
+              <el-input v-model="installModal.envText" type="textarea" :rows="3" placeholder="TEST_PORT=25500" class="mono" />
             </div>
           </div>
         </template>
@@ -1077,14 +1089,19 @@ onMounted(() => {
           </label>
           <label v-if="installModal.autoUpdate" class="flex items-center gap-2 text-xs text-ink-2">
             检查间隔
-            <input v-model.number="installModal.updateIntervalSec" type="number" min="60" max="86400" class="field mono !w-[100px] !py-1.5" />
+            <el-input-number v-model="installModal.updateIntervalSec" :min="60" :max="86400" controls-position="right" class="st-el-number !w-[100px] mono" />
             秒
           </label>
         </div>
 
-        <p v-if="installModal.error" class="rounded-field bg-danger-soft px-3 py-2 text-xs font-medium text-danger">
-          {{ installModal.error }}
-        </p>
+        <el-alert
+          v-if="installModal.error"
+          :title="installModal.error"
+          type="error"
+          :closable="false"
+          show-icon
+          class="st-el-alert"
+        />
       </form>
       <template #footer>
         <UiButton variant="quiet" size="sm" :disabled="installModal.submitting" @click="installModal.open = false">
@@ -1116,12 +1133,14 @@ onMounted(() => {
         <p v-if="dockerNetworksError" class="st-hint !mt-0 text-warn">
           网络列表读取失败（{{ dockerNetworksError }}），仍可使用全局默认网络。
         </p>
-        <p
+        <el-alert
           v-if="configModal.error"
-          class="rounded-field bg-danger-soft px-3 py-2 text-xs font-medium text-danger"
-        >
-          {{ configModal.error }}
-        </p>
+          :title="configModal.error"
+          type="error"
+          :closable="false"
+          show-icon
+          class="st-el-alert"
+        />
       </form>
       <template #footer>
         <UiButton variant="quiet" size="sm" :disabled="configModal.submitting" @click="configModal.open = false">
@@ -1143,7 +1162,7 @@ onMounted(() => {
       @update:open="(value) => !value && (logsDialog.open = false)"
     >
       <div v-if="logsDialog.loading" class="flex items-center gap-2 text-xs text-ink-3">
-        <span class="st-spinner" />
+        <el-icon class="is-loading"><RefreshCw class="h-3.5 w-3.5" /></el-icon>
         正在加载日志...
       </div>
       <pre v-else class="st-code-block max-h-[420px] overflow-auto whitespace-pre-wrap break-all text-[11px]">{{ logsDialog.text }}</pre>

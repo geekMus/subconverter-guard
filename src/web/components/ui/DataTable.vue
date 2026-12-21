@@ -1,5 +1,5 @@
 <script setup lang="ts" generic="T">
-import { computed } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, toRaw, watch } from "vue";
 import type { DataTableColumn } from "./dataTable";
 
 const props = withDefaults(
@@ -17,6 +17,8 @@ const props = withDefaults(
     rowAttrs?: (row: T) => Record<string, unknown>;
     scrollClass?: string;
     tableClass?: string;
+    maxHeight?: string | number;
+    expandedRowKeys?: Array<string | number>;
   }>(),
   {
     loading: false,
@@ -28,6 +30,8 @@ const props = withDefaults(
     rowAttrs: undefined,
     scrollClass: "",
     tableClass: "",
+    maxHeight: undefined,
+    expandedRowKeys: undefined,
   },
 );
 
@@ -40,21 +44,95 @@ const slots = defineSlots<{
   [key: `head-${string}`]: (slotProps: { column: DataTableColumn<T> }) => any;
   cell: (slotProps: { row: T; index: number; value: unknown }) => any;
   [key: `cell-${string}`]: (slotProps: { row: T; index: number; value: unknown }) => any;
-  "after-row": (slotProps: { row: T; index: number }) => any;
-  "after-rows": () => any;
+  expanded: (slotProps: { row: T; index: number }) => any;
   empty: () => any;
 }>();
 
-const showSkeleton = computed(() => props.loading && props.rows.length === 0);
-const isEmpty = computed(() => props.empty ?? props.rows.length === 0);
+const viewportWidth = ref(typeof window !== "undefined" ? window.innerWidth : 1440);
+function onResize() {
+  viewportWidth.value = window.innerWidth;
+}
+onMounted(() => window.addEventListener("resize", onResize, { passive: true }));
+onBeforeUnmount(() => window.removeEventListener("resize", onResize));
 
-function alignClass(align?: string): string {
-  if (align === "right") return "text-right";
-  if (align === "center") return "text-center";
-  return "";
+const BREAKPOINTS: Array<[string, number]> = [
+  ["sm", 640],
+  ["md", 768],
+  ["lg", 1024],
+  ["xl", 1280],
+  ["2xl", 1536],
+];
+
+function columnVisibleAt(column: DataTableColumn<T>, width: number): boolean {
+  const classes = `${column.thClass ?? ""} ${column.tdClass ?? ""}`;
+  if (!/(^|\s)hidden(\s|$)/.test(classes)) return true;
+  for (const [prefix, minWidth] of BREAKPOINTS) {
+    if (new RegExp(`(^|\\s)${prefix}:table-cell(\\s|$)`).test(classes) && width >= minWidth) {
+      return true;
+    }
+  }
+  return false;
 }
 
-function rowClassFor(row: T): string {
+const visibleColumns = computed(() =>
+  props.columns.filter((column) => columnVisibleAt(column, viewportWidth.value)),
+);
+
+function rowKeyOf(row: T): string {
+  const raw = typeof row === "object" && row !== null ? toRaw(row) : null;
+  let index = props.rows.indexOf(row);
+  if (index < 0 && raw) {
+    index = props.rows.findIndex((item) => toRaw(item) === raw);
+  }
+  return String(props.rowKey(row, index >= 0 ? index : 0));
+}
+
+const showSkeleton = computed(() => props.loading && props.rows.length === 0);
+const resolvedMaxHeight = computed<string | number | undefined>(() => {
+  if (props.maxHeight !== undefined) return props.maxHeight;
+  const raw = props.scrollClass ?? "";
+  const px = raw.match(/max-h-\[(\d+)px\]/);
+  if (px) return Number(px[1]);
+  const scale = raw.match(/(?:^|\s)max-h-(\d+)(?:\s|$)/);
+  if (scale) return Number(scale[1]) * 4;
+  return undefined;
+});
+const tableHeight = computed<string | undefined>(() =>
+  resolvedMaxHeight.value === undefined ? "100%" : undefined,
+);
+const expandedKeys = computed<string[]>(() =>
+  (props.expandedRowKeys ?? []).map((key) => String(key)),
+);
+
+const tableRef = ref<{
+  toggleRowExpansion: (row: T, expanded?: boolean) => void;
+} | null>(null);
+
+async function syncExpandedRows() {
+  await nextTick();
+  const table = tableRef.value;
+  if (!table || !slots.expanded) return;
+  const keys = new Set(expandedKeys.value);
+  for (const row of props.rows) {
+    table.toggleRowExpansion(row, keys.has(rowKeyOf(row)));
+  }
+}
+
+watch(
+  [() => props.expandedRowKeys, () => props.rows, () => Boolean(slots.expanded)],
+  () => {
+    void syncExpandedRows();
+  },
+  { immediate: true, deep: true, flush: "post" },
+);
+
+function alignValue(align?: string): "left" | "center" | "right" {
+  if (align === "right") return "right";
+  if (align === "center") return "center";
+  return "left";
+}
+
+function rowClassFor({ row }: { row: T }): string {
   if (typeof props.rowClass === "function") return props.rowClass(row);
   return props.rowClass || "";
 }
@@ -67,87 +145,80 @@ function cellValue(row: T, column: DataTableColumn<T>): unknown {
 function onRowClick(row: T) {
   if (props.clickableRows) emit("row-click", row);
 }
-
-function onRowKeydown(event: KeyboardEvent, row: T) {
-  if (!props.clickableRows) return;
-  if (event.key === "Enter" || event.key === " ") {
-    event.preventDefault();
-    emit("row-click", row);
-  }
-}
 </script>
 
 <template>
-  <div class="st-data-table" role="region" :aria-label="label">
-    <div class="st-data-table__scroll" :class="scrollClass">
-      <table
-        class="st-table st-data-table__table"
-        :class="[tableClass, { 'st-data-table__table--empty': isEmpty && !showSkeleton }]"
+  <div
+    class="st-data-table"
+    :class="{
+      'st-data-table--clickable': clickableRows,
+      'st-data-table--expanded': Boolean(slots.expanded),
+    }"
+    role="region"
+    :aria-label="label"
+  >
+    <el-table
+      ref="tableRef"
+      v-loading="showSkeleton"
+      :data="rows"
+      :row-key="rowKeyOf"
+      :height="tableHeight"
+      :max-height="resolvedMaxHeight"
+      :empty-text="emptyText"
+      :row-class-name="rowClassFor"
+      :class="['st-data-table__table', tableClass]"
+      @row-click="onRowClick"
+    >
+      <el-table-column
+        v-if="slots.expanded"
+        type="expand"
+        width="1"
+        class-name="st-data-table__expand-col"
       >
-        <thead>
-          <tr>
-            <th
-              v-for="column in columns"
-              :key="column.key"
-              scope="col"
-              :class="[column.thClass, alignClass(column.align)]"
-              :style="column.width ? { width: column.width } : undefined"
-            >
-              <slot v-if="slots[`head-${column.key}`]" :name="`head-${column.key}`" :column="column" />
-              <slot v-else name="head" :column="column">{{ column.label }}</slot>
-            </th>
-          </tr>
-        </thead>
-        <tbody v-if="showSkeleton">
-          <tr v-for="index in skeletonRows" :key="`sk-${index}`" aria-hidden="true">
-            <td v-for="column in columns" :key="column.key" :class="[column.tdClass, alignClass(column.align)]">
-              <span
-                class="st-skeleton st-data-table__skeleton"
-                :class="{ 'st-data-table__skeleton--end': column.align === 'right' }"
-              />
-            </td>
-          </tr>
-        </tbody>
-        <tbody v-else>
-          <tr v-if="isEmpty">
-            <td :colspan="columns.length" class="st-data-table__empty">
-              <slot name="empty">{{ emptyText }}</slot>
-            </td>
-          </tr>
-          <template v-else>
-            <template v-for="(row, index) in rows" :key="rowKey(row, index)">
-              <tr
-                class="st-table__row"
-                :class="[rowClassFor(row), { 'st-data-table__row--clickable': clickableRows }]"
-                v-bind="{
-                  ...(rowAttrs?.(row) ?? {}),
-                  ...(clickableRows ? { tabindex: 0 } : {}),
-                }"
-                @click="onRowClick(row)"
-                @keydown="onRowKeydown($event, row)"
-              >
-                <td
-                  v-for="column in columns"
-                  :key="column.key"
-                  :class="[column.tdClass, alignClass(column.align)]"
-                >
-                  <slot
-                    :name="`cell-${column.key}`"
-                    :row="row"
-                    :index="index"
-                    :value="cellValue(row, column)"
-                  >
-                    {{ cellValue(row, column) }}
-                  </slot>
-                </td>
-              </tr>
-              <slot name="after-row" :row="row" :index="index" />
-            </template>
-            <slot name="after-rows" />
+        <template #default="scope">
+          <template v-if="scope.$index >= 0">
+            <slot name="expanded" :row="scope.row" :index="scope.$index" />
           </template>
-        </tbody>
-      </table>
-    </div>
+        </template>
+      </el-table-column>
+      <el-table-column
+        v-for="column in visibleColumns"
+        :key="column.key"
+        :prop="column.key"
+        :label="column.label"
+        :align="alignValue(column.align)"
+        :header-align="alignValue(column.align)"
+        :width="column.width"
+        :min-width="column.minWidth"
+        :class-name="column.tdClass"
+        :label-class-name="column.thClass"
+      >
+        <template #header="scope">
+          <slot
+            v-if="slots[`head-${column.key}`]"
+            :name="`head-${column.key}`"
+            v-bind="scope"
+            :column="column"
+          />
+          <template v-else>{{ column.label }}</template>
+        </template>
+        <template #default="scope">
+          <template v-if="scope.$index >= 0">
+            <slot
+              v-if="slots[`cell-${column.key}`]"
+              :name="`cell-${column.key}`"
+              :row="scope.row"
+              :index="scope.$index"
+              :value="cellValue(scope.row, column)"
+            />
+            <template v-else>{{ cellValue(scope.row, column) }}</template>
+          </template>
+        </template>
+      </el-table-column>
+      <template #empty>
+        <slot name="empty">{{ emptyText }}</slot>
+      </template>
+    </el-table>
   </div>
 </template>
 
@@ -156,38 +227,13 @@ function onRowKeydown(event: KeyboardEvent, row: T) {
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;
+  min-width: 0;
   min-height: 0;
-}
-.st-data-table__scroll {
-  flex: 1 1 auto;
-  min-height: 0;
-  overflow: auto;
-  background: var(--st-bg);
+  overflow: hidden;
 }
 .st-data-table__table {
+  flex: 1 1 auto;
   width: 100%;
-}
-.st-data-table__table--empty {
-  height: 100%;
-}
-.st-data-table__table--empty tbody tr {
-  height: 100%;
-}
-.st-data-table__table--empty .st-data-table__empty {
-  padding: 0 !important;
-  vertical-align: middle;
-}
-.st-data-table__row--clickable {
-  cursor: pointer;
-}
-.st-data-table__skeleton {
-  display: block;
-  height: 14px;
-  width: 96px;
-  border-radius: 999px;
-}
-.st-data-table__skeleton--end {
-  margin-left: auto;
-  width: 56px;
+  min-height: 0;
 }
 </style>

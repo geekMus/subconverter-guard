@@ -716,7 +716,7 @@ onMounted(() => {
         <div class="st-card-head-main">
           <span class="st-head-icon st-head-icon--blue"><SlidersHorizontal class="h-3.5 w-3.5" /></span>
           <h3 class="st-section-title">分配与缓存设置</h3>
-          <span v-if="routingDirty" class="st-pill st-pill--warn">未保存</span>
+          <el-tag v-if="routingDirty" class="st-pill st-pill--warn">未保存</el-tag>
         </div>
         <div class="flex flex-wrap items-center gap-2">
           <UiButton @click="purgeCache" variant="quiet" size="sm" title="仅清除网关内存中的转换结果缓存">
@@ -761,64 +761,64 @@ onMounted(() => {
           </div>
           <div>
             <label class="st-label">最多尝试次数</label>
-            <input
-              v-model.number="routingForm.maxAttempts"
-              type="number"
-              min="1"
-              max="5"
-              class="field mono"
+            <el-input-number
+              v-model="routingForm.maxAttempts"
+              :min="1"
+              :max="5"
+              controls-position="right"
+              class="st-el-number mono"
             />
             <p class="st-hint">含首次请求，默认 2 次</p>
           </div>
           <div>
             <label class="st-label">单次请求超时（毫秒）</label>
-            <input
-              v-model.number="routingForm.attemptTimeoutMs"
-              type="number"
-              min="500"
-              max="120000"
-              class="field mono"
+            <el-input-number
+              v-model="routingForm.attemptTimeoutMs"
+              :min="500"
+              :max="120000"
+              controls-position="right"
+              class="st-el-number mono"
             />
           </div>
           <div>
             <label class="st-label">总等待上限（毫秒）</label>
-            <input
-              v-model.number="routingForm.totalTimeoutMs"
-              type="number"
-              min="500"
-              max="600000"
-              class="field mono"
+            <el-input-number
+              v-model="routingForm.totalTimeoutMs"
+              :min="500"
+              :max="600000"
+              controls-position="right"
+              class="st-el-number mono"
             />
             <p class="st-hint">所有尝试共用该时间</p>
           </div>
           <div>
             <label class="st-label">自动检测间隔（秒）</label>
-            <input
-              v-model.number="routingForm.probeIntervalSec"
-              type="number"
-              min="5"
-              max="3600"
-              class="field mono"
+            <el-input-number
+              v-model="routingForm.probeIntervalSec"
+              :min="5"
+              :max="3600"
+              controls-position="right"
+              class="st-el-number mono"
             />
           </div>
           <div>
             <label class="st-label">连续失败多少次后自动暂停</label>
-            <input
-              v-model.number="routingForm.failureThreshold"
-              type="number"
-              min="1"
-              max="100"
-              class="field mono"
+            <el-input-number
+              v-model="routingForm.failureThreshold"
+              :min="1"
+              :max="100"
+              controls-position="right"
+              class="st-el-number mono"
             />
           </div>
           <div>
             <label class="st-label">暂停后等待恢复（秒）</label>
-            <input
-              v-model.number="routingForm.cooldownSec"
-              type="number"
-              min="1"
-              max="3600"
-              class="field mono"
+            <el-input-number
+              v-model="routingForm.cooldownSec"
+              :min="1"
+              :max="3600"
+              controls-position="right"
+              class="st-el-number mono"
             />
           </div>
           <div>
@@ -827,12 +827,12 @@ onMounted(() => {
           </div>
           <div>
             <label class="st-label">试用比例（%）</label>
-            <input
-              v-model.number="routingForm.canaryPercent"
-              type="number"
-              min="0"
-              max="100"
-              class="field mono"
+            <el-input-number
+              v-model="routingForm.canaryPercent"
+              :min="0"
+              :max="100"
+              controls-position="right"
+              class="st-el-number mono"
             />
             <p class="st-hint">按订阅 ID 分配，比例内的订阅优先使用该后端</p>
           </div>
@@ -848,35 +848,35 @@ onMounted(() => {
           </div>
           <div>
             <label class="st-label">缓存有效期（秒）</label>
-            <input
-              v-model.number="routingForm.cacheTtlSec"
-              type="number"
-              min="1"
-              max="86400"
-              class="field mono"
+            <el-input-number
+              v-model="routingForm.cacheTtlSec"
+              :min="1"
+              :max="86400"
               :disabled="!routingForm.cacheEnabled"
+              controls-position="right"
+              class="st-el-number mono"
             />
           </div>
           <div>
             <label class="st-label">最多缓存条数</label>
-            <input
-              v-model.number="routingForm.cacheMaxEntries"
-              type="number"
-              min="1"
-              max="10000"
-              class="field mono"
+            <el-input-number
+              v-model="routingForm.cacheMaxEntries"
+              :min="1"
+              :max="10000"
               :disabled="!routingForm.cacheEnabled"
+              controls-position="right"
+              class="st-el-number mono"
             />
           </div>
           <div>
             <label class="st-label">单条结果最大体积（字节）</label>
-            <input
-              v-model.number="routingForm.cacheMaxBodyBytes"
-              type="number"
-              min="1024"
-              max="67108864"
-              class="field mono"
+            <el-input-number
+              v-model="routingForm.cacheMaxBodyBytes"
+              :min="1024"
+              :max="67108864"
               :disabled="!routingForm.cacheEnabled"
+              controls-position="right"
+              class="st-el-number mono"
             />
           </div>
           <div class="flex items-start justify-between gap-3 sm:col-span-2 lg:col-span-4">
@@ -908,14 +908,14 @@ onMounted(() => {
               <p class="mono mt-0.5 truncate text-[11px] text-ink-3" :title="b.url">{{ b.url }}</p>
             </div>
           </div>
-          <span class="st-pill st-pill--dot shrink-0" :class="statusMeta(b).className">
+          <el-tag class="st-pill st-pill--dot shrink-0" :class="statusMeta(b).className">
             {{ statusMeta(b).label }}
-          </span>
+          </el-tag>
         </div>
         <div class="mt-2 flex flex-wrap items-center gap-1.5">
-          <span class="st-pill">subconverter</span>
-          <span v-if="b.source === 'managed'" class="st-pill st-pill--accent">托管后端</span>
-          <span v-if="displayTags(b)" class="st-pill">{{ displayTags(b) }}</span>
+          <el-tag class="st-pill">subconverter</el-tag>
+          <el-tag v-if="b.source === 'managed'" class="st-pill st-pill--accent">托管后端</el-tag>
+          <el-tag v-if="displayTags(b)" class="st-pill">{{ displayTags(b) }}</el-tag>
         </div>
 
         <div class="st-backend-stats mt-3 grid grid-cols-4 gap-2 p-2.5 text-center">
@@ -1008,24 +1008,22 @@ onMounted(() => {
             {{ actionKey === `${b.id}:flushcache` ? "执行中" : "清除缓存" }}
           </UiButton>
           <span class="ml-auto flex items-center gap-0.5">
-            <button
-              type="button"
-              class="st-icon-btn h-8 w-8"
+            <el-button
+              class="st-el-icon-btn h-8 w-8"
               title="编辑后端"
               aria-label="编辑后端"
               @click="openEdit(b)"
             >
               <Pencil class="h-3.5 w-3.5" />
-            </button>
-            <button
-              type="button"
-              class="st-icon-btn st-icon-btn--danger h-8 w-8"
+            </el-button>
+            <el-button
+              class="st-el-icon-btn st-el-icon-btn--danger h-8 w-8"
               title="删除后端"
               aria-label="删除后端"
               @click="pendingDelete = b"
             >
               <Trash2 class="h-3.5 w-3.5" />
-            </button>
+            </el-button>
           </span>
         </div>
       </div>
@@ -1036,7 +1034,7 @@ onMounted(() => {
     <UiDialog
       :open="modal.open"
       :title="modal.mode === 'create' ? '添加后端' : `编辑后端 · ${modal.name}`"
-      :subtitle="modal.mode === 'create' && modal.addMode === 'converter' ? '自动关联已部署转换器并带出运行地址与 Token' : '保存后立即生效'"
+      :description="modal.mode === 'create' && modal.addMode === 'converter' ? '自动关联已部署转换器并带出运行地址与 Token' : '保存后立即生效'"
       size="md"
       @update:open="(value) => !value && (modal.open = false)"
     >
@@ -1052,7 +1050,7 @@ onMounted(() => {
               v-if="loadingConverters && converterInstances.length === 0"
               class="flex items-center gap-2 rounded-card border border-line bg-soft px-3 py-4 text-xs text-ink-3"
             >
-              <span class="st-spinner" />
+              <el-icon class="is-loading"><RefreshCw class="h-3.5 w-3.5" /></el-icon>
               正在读取已部署转换器...
             </div>
             <div
@@ -1072,15 +1070,15 @@ onMounted(() => {
               <div>
                 <div class="flex items-center justify-between gap-2">
                   <label class="st-label">选择已部署转换器</label>
-                  <button
-                    type="button"
-                    class="inline-flex items-center gap-1 text-[11px] text-ink-3 transition-colors hover:text-ink disabled:opacity-50"
+                  <el-button
+                    link
+                    class="st-link-btn"
                     :disabled="loadingConverters"
                     @click="loadConverters"
                   >
                     <RefreshCw class="h-3 w-3" :class="{ 'animate-spin': loadingConverters }" />
                     刷新实例
-                  </button>
+                  </el-button>
                 </div>
                 <UiSelect
                   :model-value="modal.converterId !== null ? String(modal.converterId) : ''"
@@ -1096,18 +1094,18 @@ onMounted(() => {
               <div v-if="selectedConverter" class="rounded-card border border-line bg-soft p-3">
                 <div class="flex flex-wrap items-center gap-1.5">
                   <span class="font-medium text-ink">{{ selectedConverter.name }}</span>
-                  <span class="st-pill">subconverter</span>
-                  <span class="st-pill">{{ selectedConverter.driver === "docker" ? "Docker 容器" : "受管进程" }}</span>
-                  <span
+                  <el-tag class="st-pill">subconverter</el-tag>
+                  <el-tag class="st-pill">{{ selectedConverter.driver === "docker" ? "Docker 容器" : "受管进程" }}</el-tag>
+                  <el-tag
                     class="st-pill"
                     :class="selectedConverter.status === 'running' ? 'st-pill--ok' : 'st-pill--warn'"
                   >
                     {{ selectedConverter.status === "running" ? "运行中" : selectedConverter.status === "stopped" ? "已停止" : selectedConverter.status }}
-                  </span>
-                  <span v-if="selectedConverterLinkedBackend" class="st-pill st-pill--accent">
+                  </el-tag>
+                  <el-tag v-if="selectedConverterLinkedBackend" class="st-pill st-pill--accent">
                     托管后端 #{{ selectedConverterLinkedBackend.id }}
-                  </span>
-                  <span v-else class="st-pill st-pill--warn">尚未登记后端</span>
+                  </el-tag>
+                  <el-tag v-else class="st-pill st-pill--warn">尚未登记后端</el-tag>
                 </div>
                 <p class="mono mt-1.5 truncate text-[11px] text-ink-3" :title="selectedConverter.url">
                   {{ selectedConverter.url || "实例启动后自动生成地址" }}
@@ -1135,16 +1133,16 @@ onMounted(() => {
                   <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
                     <div>
                       <label class="st-label">权重（1–100）</label>
-                      <input v-model.number="modal.bindWeight" type="number" min="1" max="100" class="field mono" />
+                      <el-input-number v-model="modal.bindWeight" :min="1" :max="100" controls-position="right" class="st-el-number mono" />
                       <p class="st-hint">默认 100；数值越大分到的请求越多</p>
                     </div>
                     <div>
                       <label class="st-label">单独设置超时（毫秒，0 使用全局）</label>
-                      <input v-model.number="modal.bindTimeoutMs" type="number" min="0" max="120000" class="field mono" />
+                      <el-input-number v-model="modal.bindTimeoutMs" :min="0" :max="120000" controls-position="right" class="st-el-number mono" />
                     </div>
                     <div class="sm:col-span-2">
                       <label class="st-label">标签（可选）</label>
-                      <input v-model="modal.bindTags" type="text" placeholder="例如 东京 / 高配 / 备用" class="field" />
+                      <el-input v-model="modal.bindTags" placeholder="例如 东京 / 高配 / 备用" />
                       <p class="st-hint">自定义标签会保留；managed 与引擎标记由系统自动维护。</p>
                     </div>
                   </div>
@@ -1168,21 +1166,20 @@ onMounted(() => {
           <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <div>
             <label class="st-label">后端名称</label>
-            <input v-model="modal.name" type="text" placeholder="例如 主力-东京" class="field" :disabled="modal.isManaged" />
+            <el-input v-model="modal.name" placeholder="例如 主力-东京" :disabled="modal.isManaged" />
           </div>
           <div>
             <label class="st-label">权重（1–100）</label>
-            <input v-model.number="modal.weight" type="number" min="1" max="100" class="field mono" />
+            <el-input-number v-model="modal.weight" :min="1" :max="100" controls-position="right" class="st-el-number mono" />
             <p class="st-hint">数值越大，分到的请求越多</p>
           </div>
           <div class="sm:col-span-2">
             <label class="st-label">后端地址</label>
-            <input
+            <el-input
               v-model="modal.url"
-              type="url"
               :disabled="modal.isManaged"
               placeholder="http://127.0.0.1:25500"
-              class="field mono"
+              class="mono"
             />
             <p v-if="modal.isManaged" class="st-hint">
               托管后端的地址与 Token 由转换器实例自动维护，这里只需调整权重、启停、超时与标签。
@@ -1202,9 +1199,10 @@ onMounted(() => {
             <label class="st-label">
               访问 Token（可选）
             </label>
-            <input
+            <el-input
               v-model="modal.token"
               type="password"
+              show-password
               autocomplete="new-password"
               :disabled="modal.clearToken || modal.isManaged"
               :placeholder="
@@ -1212,7 +1210,7 @@ onMounted(() => {
                   ? '留空则保持现有 Token 不变'
                   : '填写后端的 api_access_token，没有可留空'
               "
-              class="field mono"
+              class="mono"
             />
             <div v-if="modal.mode === 'edit' && modal.hasToken" class="mt-2 flex items-center justify-between gap-2">
               <p class="st-hint !mt-0">Token 仅保存在服务端，不会明文显示</p>
@@ -1223,17 +1221,17 @@ onMounted(() => {
           </div>
           <div>
             <label class="st-label">单独设置超时（毫秒，填 0 使用全局设置）</label>
-            <input
-              v-model.number="modal.timeoutMs"
-              type="number"
-              min="0"
-              max="120000"
-              class="field mono"
+            <el-input-number
+              v-model="modal.timeoutMs"
+              :min="0"
+              :max="120000"
+              controls-position="right"
+              class="st-el-number mono"
             />
           </div>
           <div>
             <label class="st-label">标签（可选）</label>
-            <input v-model="modal.tags" type="text" placeholder="例如 东京 / 高配 / 备用" class="field" />
+            <el-input v-model="modal.tags" placeholder="例如 东京 / 高配 / 备用" />
           </div>
         </div>
 
@@ -1249,9 +1247,14 @@ onMounted(() => {
         </div>
         </template>
 
-        <p v-if="modal.error" class="rounded-field bg-danger-soft px-3 py-2 text-xs font-medium text-danger">
-          {{ modal.error }}
-        </p>
+        <el-alert
+          v-if="modal.error"
+          :title="modal.error"
+          type="error"
+          :closable="false"
+          show-icon
+          class="st-el-alert"
+        />
 
       </form>
       <template #footer>

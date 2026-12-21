@@ -711,17 +711,11 @@ onMounted(() => {
       <div class="flex flex-wrap items-end gap-2">
         <label class="st-filter-field min-w-[200px] flex-1">
           <span class="st-filter-label">搜索订阅</span>
-          <div class="relative">
-            <Search
-              class="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-ink-3"
-            />
-            <input
-              v-model="query"
-              type="text"
-              placeholder="订阅 ID、订阅地址或域名"
-              class="field pl-9"
-            />
-          </div>
+          <el-input v-model="query" placeholder="订阅 ID、订阅地址或域名" clearable>
+            <template #prefix>
+              <Search class="h-3.5 w-3.5" />
+            </template>
+          </el-input>
         </label>
         <div class="st-filter-field w-[136px] shrink-0">
           <span class="st-filter-label">状态</span>
@@ -772,7 +766,6 @@ onMounted(() => {
         :skeleton-rows="5"
         :empty="!loading && filtered.length === 0"
         clickable-rows
-        scroll-class="overflow-x-auto"
         @row-click="openDetail"
       >
         <template #head-nodes>
@@ -784,24 +777,24 @@ onMounted(() => {
               {{ item.subId }}
             </div>
             <div class="flex shrink-0 items-center gap-0.5">
-              <button
-                type="button"
-                class="st-icon-btn h-8 w-8"
+              <el-button
+                class="st-el-icon-btn h-8 w-8"
                 title="复制订阅 ID"
                 aria-label="复制订阅 ID"
                 @click.stop="copyText(item.subId)"
               >
                 <Copy class="h-3.5 w-3.5" />
-              </button>
-              <button
-                type="button"
-                class="st-icon-btn st-icon-btn--danger h-8 w-8 sm:hidden"
-                title="拉黑该订阅 ID"
-                aria-label="拉黑该订阅 ID"
-                @click.stop="emit('quickBan', { type: 'sub_id', pattern: item.subId, reason: '来自订阅统计' })"
-              >
-                <ShieldBan class="h-3.5 w-3.5" />
-              </button>
+              </el-button>
+              <span class="sm:hidden">
+                <el-button
+                  class="st-el-icon-btn st-el-icon-btn--danger h-8 w-8"
+                  title="拉黑该订阅 ID"
+                  aria-label="拉黑该订阅 ID"
+                  @click.stop="emit('quickBan', { type: 'sub_id', pattern: item.subId, reason: '来自订阅统计' })"
+                >
+                  <ShieldBan class="h-3.5 w-3.5" />
+                </el-button>
+              </span>
             </div>
           </div>
           <div v-if="item.domains.length > 0" class="mt-1 flex flex-wrap gap-1">
@@ -870,21 +863,20 @@ onMounted(() => {
           <span v-else class="text-ink-3">—</span>
         </template>
         <template #cell-expire="{ row: item }">
-          <span class="st-pill" :class="expiryMeta(item.expire).className">
+          <el-tag class="st-pill" :class="expiryMeta(item.expire).className">
             {{ expiryMeta(item.expire).label }}
-          </span>
+          </el-tag>
         </template>
         <template #cell-lastSeen="{ row: item }">{{ formatTime(item.lastSeen) }}</template>
         <template #cell-actions="{ row: item }">
-          <button
-            type="button"
-            class="st-icon-btn st-icon-btn--danger h-8 w-8"
+          <el-button
+            class="st-el-icon-btn st-el-icon-btn--danger h-8 w-8"
             title="拉黑该订阅 ID"
             aria-label="拉黑该订阅 ID"
             @click.stop="emit('quickBan', { type: 'sub_id', pattern: item.subId, reason: '来自订阅统计' })"
           >
             <ShieldBan class="h-3.5 w-3.5" />
-          </button>
+          </el-button>
         </template>
         <template #empty>
           <EmptyState :icon="Gauge" :title="emptyTitle" :description="emptyDesc" />
@@ -926,35 +918,35 @@ onMounted(() => {
     <UiDialog
       :open="detailItem !== null"
       title="订阅详情"
-      :subtitle="detailItem ? '订阅 ID：' + detailItem.subId + ' · 最近请求 ' + formatFullTime(detailItem.lastSeen) : undefined"
+      :description="detailItem ? '订阅 ID：' + detailItem.subId + ' · 最近请求 ' + formatFullTime(detailItem.lastSeen) : undefined"
       size="xl"
       @update:open="(open) => !open && closeDetail()"
     >
       <div v-if="detailItem" class="space-y-6 text-xs">
         <div class="flex flex-wrap items-center gap-2">
-          <span class="st-pill st-pill--dot st-pill--ok">订阅响应</span>
-          <span class="st-pill">
+          <el-tag class="st-pill st-pill--dot st-pill--ok">订阅响应</el-tag>
+          <el-tag class="st-pill">
             请求 <span class="mono text-ink">{{ detailItem.requests.toLocaleString() }}</span> 次
-          </span>
-          <span
+          </el-tag>
+          <el-tag
             v-if="detailItem.nodeCount != null"
             class="st-pill"
             title="最近一次可识别的订阅响应节点数量；旧日志或未知格式为空"
           >
             节点 <span class="mono text-ink">{{ detailItem.nodeCount }}</span>
-          </span>
-          <span v-if="trafficInfo(detailItem)" class="st-pill">
+          </el-tag>
+          <el-tag v-if="trafficInfo(detailItem)" class="st-pill">
             流量
             <span class="mono text-ink">
               {{ formatBytes(trafficInfo(detailItem)!.used) }} / {{ formatBytes(trafficInfo(detailItem)!.total) }}
             </span>
-          </span>
-          <span class="st-pill" :class="expiryMeta(detailItem.expire).className">
+          </el-tag>
+          <el-tag class="st-pill" :class="expiryMeta(detailItem.expire).className">
             到期 {{ expiryMeta(detailItem.expire).label }}
-          </span>
-          <span class="st-pill">
+          </el-tag>
+          <el-tag class="st-pill">
             首次 <span class="mono text-ink">{{ formatTime(detailItem.firstSeen) }}</span>
-          </span>
+          </el-tag>
         </div>
 
         <div class="grid grid-cols-1 gap-3 md:grid-cols-2">
@@ -1081,23 +1073,23 @@ onMounted(() => {
             </div>
             <div v-if="activeSnapshotSummary" class="rounded-card border border-line bg-soft p-3">
               <div class="flex flex-wrap items-center gap-2">
-                <span
+                <el-tag
                   class="st-pill st-pill--dot"
                   :class="snapshotParseMeta(activeSnapshotSummary.parseStatus).className"
                 >
                   {{ snapshotParseMeta(activeSnapshotSummary.parseStatus).label }}
-                </span>
-                <span class="st-pill">{{ activeSnapshotSummary.parserFormat || "unknown" }}</span>
-                <span class="st-pill">
+                </el-tag>
+                <el-tag class="st-pill">{{ activeSnapshotSummary.parserFormat || "unknown" }}</el-tag>
+                <el-tag class="st-pill">
                   节点 <span class="mono text-ink">{{ activeSnapshotSummary.nodeCount }}</span>
-                </span>
-                <span class="st-pill">
+                </el-tag>
+                <el-tag class="st-pill">
                   原始 {{ formatBytes(activeSnapshotSummary.originalBytes) }} · 存储
                   {{ formatBytes(activeSnapshotSummary.storedBytes) }}
-                </span>
-                <span class="st-pill">{{ snapshotStorageLabel(activeSnapshotSummary) }}</span>
-                <span class="st-pill">出现 {{ activeSnapshotSummary.seenCount }} 次</span>
-                <span class="st-pill">格式 {{ activeSnapshotSummary.target || "—" }}</span>
+                </el-tag>
+                <el-tag class="st-pill">{{ snapshotStorageLabel(activeSnapshotSummary) }}</el-tag>
+                <el-tag class="st-pill">出现 {{ activeSnapshotSummary.seenCount }} 次</el-tag>
+                <el-tag class="st-pill">格式 {{ activeSnapshotSummary.target || "—" }}</el-tag>
               </div>
               <p class="mt-2 text-[10.5px] text-ink-3">
                 首次保存 {{ formatFullTime(activeSnapshotSummary.createdAt) }} · 最近出现
@@ -1120,10 +1112,10 @@ onMounted(() => {
               <template v-if="snapshotDiff.available && snapshotDiff.base">
                 <div class="flex flex-wrap items-center gap-2">
                   <span class="text-[11px] font-medium text-ink">版本对比</span>
-                  <span class="st-pill st-pill--ok">新增 {{ snapshotDiff.summary.added }}</span>
-                  <span class="st-pill st-pill--danger">移除 {{ snapshotDiff.summary.removed }}</span>
-                  <span class="st-pill st-pill--warn">变更 {{ snapshotDiff.summary.changed }}</span>
-                  <span class="st-pill">未变 {{ snapshotDiff.summary.unchanged }}</span>
+                  <el-tag class="st-pill st-pill--ok">新增 {{ snapshotDiff.summary.added }}</el-tag>
+                  <el-tag class="st-pill st-pill--danger">移除 {{ snapshotDiff.summary.removed }}</el-tag>
+                  <el-tag class="st-pill st-pill--warn">变更 {{ snapshotDiff.summary.changed }}</el-tag>
+                  <el-tag class="st-pill">未变 {{ snapshotDiff.summary.unchanged }}</el-tag>
                   <span class="ml-auto text-[10.5px] text-ink-3">
                     基准 {{ formatFullTime(snapshotDiff.base.createdAt)
                     }}{{ snapshotDiff.base.target ? " · " + snapshotDiff.base.target : "" }}
@@ -1152,7 +1144,7 @@ onMounted(() => {
                 <div v-if="snapshotDiff.added.length > 0" class="mt-2.5 space-y-1">
                   <p class="text-[10.5px] text-ok">新增节点（{{ snapshotDiff.added.length }}）</p>
                   <div class="flex max-h-28 flex-wrap gap-1 overflow-auto pr-1">
-                    <span
+                    <el-tag
                       v-for="(node, index) in snapshotDiff.added"
                       :key="'snapshot-added-' + index"
                       class="st-pill max-w-full !whitespace-normal"
@@ -1160,13 +1152,13 @@ onMounted(() => {
                     >
                       <span class="font-medium text-ink">{{ node.name }}</span>
                       <span class="mono text-[10px] text-ink-3">{{ node.protocol || "unknown" }} · {{ nodeEndpoint(node) }}</span>
-                    </span>
+                    </el-tag>
                   </div>
                 </div>
                 <div v-if="snapshotDiff.removed.length > 0" class="mt-2.5 space-y-1">
                   <p class="text-[10.5px] text-danger">移除节点（{{ snapshotDiff.removed.length }}）</p>
                   <div class="flex max-h-28 flex-wrap gap-1 overflow-auto pr-1">
-                    <span
+                    <el-tag
                       v-for="(node, index) in snapshotDiff.removed"
                       :key="'snapshot-removed-' + index"
                       class="st-pill max-w-full !whitespace-normal"
@@ -1174,7 +1166,7 @@ onMounted(() => {
                     >
                       <span class="font-medium text-ink line-through decoration-danger/60">{{ node.name }}</span>
                       <span class="mono text-[10px] text-ink-3">{{ node.protocol || "unknown" }} · {{ nodeEndpoint(node) }}</span>
-                    </span>
+                    </el-tag>
                   </div>
                 </div>
               </template>
@@ -1204,12 +1196,13 @@ onMounted(() => {
                 :rows="snapshotDetail.nodes"
                 :row-key="(_row, index) => index"
                 label="快照节点列表"
-                scroll-class="max-h-72 overflow-auto"
+                :max-height="288"
+                :expanded-row-keys="expandedNodeIndex !== null ? [expandedNodeIndex] : []"
               >
                 <template #cell-index="{ index }">{{ index + 1 }}</template>
                 <template #cell-name="{ row }">{{ row.name }}</template>
                 <template #cell-protocol="{ row }">
-                  <span class="st-pill">{{ row.protocol || "unknown" }}</span>
+                  <el-tag class="st-pill">{{ row.protocol || "unknown" }}</el-tag>
                 </template>
                 <template #cell-server="{ row }">{{ row.server || "—" }}</template>
                 <template #cell-port="{ row }">{{ row.port ?? "—" }}</template>
@@ -1223,12 +1216,8 @@ onMounted(() => {
                     {{ expandedNodeIndex === index ? "收起" : "查看" }}
                   </UiButton>
                 </template>
-                <template #after-row="{ row: node, index }">
-                  <tr v-if="expandedNodeIndex === index">
-                    <td colspan="6" class="bg-soft px-3 py-2">
-                      <pre class="mono max-h-48 overflow-auto whitespace-pre-wrap break-all text-[10.5px] leading-relaxed text-ink-2">{{ formatNodeDetail(node) }}</pre>
-                    </td>
-                  </tr>
+                <template #expanded="{ row: node }">
+                  <pre class="mono max-h-48 overflow-auto whitespace-pre-wrap break-all px-3 py-2 text-[10.5px] leading-relaxed text-ink-2">{{ formatNodeDetail(node) }}</pre>
                 </template>
               </DataTable>
             </template>
@@ -1251,16 +1240,16 @@ onMounted(() => {
             :row-key="(row) => row.id"
             label="最近请求"
             clickable-rows
-            scroll-class="max-h-56 overflow-auto"
+            :max-height="224"
             :row-class="(row) => (detailActiveId === row.id ? 'bg-soft' : '')"
             @row-click="selectDetailLog"
           >
             <template #cell-time="{ row }">{{ formatFullTime(row.ts) }}</template>
             <template #cell-result="{ row }">
-              <span class="st-pill st-pill--dot" :class="ACTION_META[row.action].className">
+              <el-tag class="st-pill st-pill--dot" :class="ACTION_META[row.action].className">
                 {{ ACTION_META[row.action].label }}
                 <span class="mono font-normal opacity-70">{{ row.statusCode }}</span>
-              </span>
+              </el-tag>
             </template>
             <template #cell-nodes="{ row }">{{ row.nodeCount != null ? row.nodeCount : "—" }}</template>
             <template #cell-traffic="{ row }">{{ logTrafficSummary(row) }}</template>

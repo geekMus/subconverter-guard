@@ -175,23 +175,22 @@ const rankingGroups = computed(() => {
               <span><i style="background: var(--st-danger)" />拦截</span>
               <span><i style="background: var(--st-warn)" />异常</span>
             </div>
-            <button
-              type="button"
-              class="st-icon-btn st-icon-btn--sm"
+            <el-button
+              class="st-el-icon-btn st-el-icon-btn--sm"
               title="刷新数据"
               aria-label="刷新数据"
               :disabled="loading"
               @click="emit('refresh')"
             >
               <RefreshCw class="h-3.5 w-3.5" :class="{ 'animate-spin': loading }" />
-            </button>
+            </el-button>
           </div>
         </header>
         <div v-if="stats" class="st-overview-chart">
           <TimelineChart :data="stats.timeline" />
         </div>
         <div v-else class="flex min-h-[220px] flex-1 items-center justify-center">
-          <span class="st-spinner" />
+          <el-skeleton :rows="4" animated class="w-full" />
         </div>
       </section>
 
@@ -205,7 +204,7 @@ const rankingGroups = computed(() => {
             </div>
           </div>
           <div class="st-card-head-actions">
-            <span
+            <el-tag
               class="st-pill st-pill--dot"
               :class="
                 !pool || pool.summary.enabled === 0
@@ -222,8 +221,8 @@ const rankingGroups = computed(() => {
                     ? "未启用"
                     : `${pool.summary.healthy}/${pool.summary.enabled} 在线`
               }}
-            </span>
-            <button type="button" class="st-link-btn" @click="emit('manageBackends')">管理</button>
+            </el-tag>
+            <el-button link class="st-link-btn" @click="emit('manageBackends')">管理</el-button>
           </div>
         </header>
 
@@ -233,9 +232,9 @@ const rankingGroups = computed(() => {
             <div class="min-w-0 flex-1">
               <div class="flex flex-wrap items-center gap-1.5">
                 <span class="st-backend-name">{{ b.name }}</span>
-                <span class="st-pill" :class="backendState(b).className">
+                <el-tag class="st-pill" :class="backendState(b).className">
                   {{ backendState(b).label }}
-                </span>
+                </el-tag>
               </div>
               <div class="st-backend-url mono" :title="b.url">{{ b.url }}</div>
             </div>
@@ -246,7 +245,16 @@ const rankingGroups = computed(() => {
               <span>权重 {{ b.weight }}</span>
             </div>
           </div>
-          <p v-if="poolBackends.length === 0" class="st-empty-inline">尚未配置后端节点</p>
+          <el-empty
+            v-if="poolBackends.length === 0"
+            :image-size="34"
+            description="尚未配置后端节点"
+            class="st-empty-inline"
+          >
+            <template #image>
+              <el-icon class="st-empty-icon"><Server /></el-icon>
+            </template>
+          </el-empty>
         </div>
       </section>
     </div>
@@ -255,12 +263,12 @@ const rankingGroups = computed(() => {
       <div class="st-card-head-main">
         <span class="st-head-icon st-head-icon--blue"><Activity class="h-3.5 w-3.5" /></span>
         <h2 class="st-card-title">开始使用 Subgate</h2>
-        <span class="st-pill">3 步完成</span>
+        <el-tag class="st-pill">3 步完成</el-tag>
       </div>
       <div class="mt-3 grid grid-cols-1 gap-2.5 md:grid-cols-3">
         <div class="rounded-card border border-line bg-soft p-3">
           <div class="flex items-center gap-2">
-            <span class="pill-index mono text-[11px] text-ink-3">1</span>
+            <el-tag class="st-pill pill-index mono">1</el-tag>
             <p class="text-xs font-medium text-ink">配置转换入口</p>
           </div>
           <p class="mt-1.5 text-[11px] leading-relaxed text-ink-3">
@@ -269,7 +277,7 @@ const rankingGroups = computed(() => {
         </div>
         <div class="rounded-card border border-line bg-soft p-3">
           <div class="flex items-center gap-2">
-            <span class="pill-index mono text-[11px] text-ink-3">2</span>
+            <el-tag class="st-pill pill-index mono">2</el-tag>
             <p class="text-xs font-medium text-ink">准备转换后端</p>
           </div>
           <p class="mt-1.5 text-[11px] leading-relaxed text-ink-3">
@@ -282,7 +290,7 @@ const rankingGroups = computed(() => {
         </div>
         <div class="rounded-card border border-line bg-soft p-3">
           <div class="flex items-center gap-2">
-            <span class="pill-index mono text-[11px] text-ink-3">3</span>
+            <el-tag class="st-pill pill-index mono">3</el-tag>
             <p class="text-xs font-medium text-ink">查看日志与防护</p>
           </div>
           <p class="mt-1.5 text-[11px] leading-relaxed text-ink-3">
@@ -314,8 +322,8 @@ const rankingGroups = computed(() => {
             class="st-rank-row group"
             :class="{ 'st-rank-row--geo': group.key === 'ips' }"
           >
-            <button
-              type="button"
+            <el-button
+              text
               class="st-rank-main"
               :title="`查看 ${item.value} 的请求日志`"
               @click="emit('jumpToLogs', group.filter(item.value))"
@@ -332,18 +340,21 @@ const rankingGroups = computed(() => {
                 </span>
               </span>
               <span class="mono st-rank-num">{{ item.count }}</span>
-            </button>
-            <button
-              type="button"
-              class="st-icon-btn st-icon-btn--danger st-rank-ban"
+            </el-button>
+            <el-button
+              class="st-el-icon-btn st-el-icon-btn--danger st-rank-ban"
               :title="`拉黑该${group.title.replace('高频', '').replace('客户端 ', '')}`"
               @click="emit('quickBan', { type: group.banType, pattern: item.value, reason: group.banReason })"
             >
               <ShieldBan class="h-3.5 w-3.5" />
-            </button>
+            </el-button>
           </div>
         </div>
-        <p v-else class="st-empty-inline">{{ group.empty }}</p>
+        <el-empty v-else :image-size="34" :description="group.empty" class="st-empty-inline">
+          <template #image>
+            <el-icon class="st-empty-icon"><component :is="group.icon" /></el-icon>
+          </template>
+        </el-empty>
       </div>
     </section>
   </div>

@@ -1,8 +1,6 @@
 <script setup lang="ts">
 import type { BackendView, BlacklistType, LogStorageStats, RequestLogRecord } from "@shared/types";
 import {
-  ChevronLeft,
-  ChevronRight,
   Download,
   Inbox,
   RefreshCw,
@@ -371,17 +369,15 @@ onBeforeUnmount(() => {
         <div class="flex w-full items-end gap-2 sm:contents">
           <label class="st-filter-field min-w-0 flex-1 sm:min-w-[240px]">
             <span class="st-filter-label">关键词</span>
-            <div class="relative">
-              <Search
-                class="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-ink-3"
-              />
-              <input
-                v-model="filters.q"
-                type="text"
-                placeholder="IP、订阅地址、订阅 ID、后端或错误信息"
-                class="field pl-9"
-              />
-            </div>
+            <el-input
+              v-model="filters.q"
+              placeholder="IP、订阅地址、订阅 ID、后端或错误信息"
+              clearable
+            >
+              <template #prefix>
+                <Search class="h-3.5 w-3.5" />
+              </template>
+            </el-input>
           </label>
           <UiButton :aria-expanded="showAdvanced" @click="showAdvanced = !showAdvanced" variant="quiet" size="sm" class="shrink-0 px-3 sm:hidden">
             <SlidersHorizontal class="h-3.5 w-3.5" />
@@ -403,39 +399,19 @@ onBeforeUnmount(() => {
         >
           <label class="st-filter-field w-[calc(50%-0.25rem)] sm:w-[142px]">
             <span class="st-filter-label">客户端 IP</span>
-            <input
-              v-model="filters.ip"
-              type="text"
-              placeholder="例如 1.1.1.1"
-              class="field mono"
-            />
+            <el-input v-model="filters.ip" placeholder="例如 1.1.1.1" class="mono" />
           </label>
           <label class="st-filter-field w-[calc(50%-0.25rem)] sm:w-[142px]">
             <span class="st-filter-label">订阅 ID</span>
-            <input
-              v-model="filters.subId"
-              type="text"
-              placeholder="订阅 ID"
-              class="field mono"
-            />
+            <el-input v-model="filters.subId" placeholder="订阅 ID" class="mono" />
           </label>
           <label class="st-filter-field w-[calc(50%-0.25rem)] sm:w-[152px]">
             <span class="st-filter-label">订阅域名</span>
-            <input
-              v-model="filters.domain"
-              type="text"
-              placeholder="sub.example.com"
-              class="field mono"
-            />
+            <el-input v-model="filters.domain" placeholder="sub.example.com" class="mono" />
           </label>
           <label class="st-filter-field w-[calc(50%-0.25rem)] sm:w-[118px]">
             <span class="st-filter-label">转换格式</span>
-            <input
-              v-model="filters.target"
-              type="text"
-              placeholder="clash"
-              class="field mono"
-            />
+            <el-input v-model="filters.target" placeholder="clash" class="mono" />
           </label>
           <div class="st-filter-field w-[calc(50%-0.25rem)] sm:w-[142px]">
             <span class="st-filter-label">后端</span>
@@ -548,7 +524,6 @@ onBeforeUnmount(() => {
         :empty="!loading && items.length === 0"
         clickable-rows
         row-class="group"
-        scroll-class="overflow-x-auto"
         @row-click="(row) => (selected = row)"
       >
         <template #cell-time="{ row }">
@@ -567,29 +542,30 @@ onBeforeUnmount(() => {
         </template>
         <template #cell-status="{ row }">
           <div class="flex flex-wrap items-center gap-1">
-            <span class="st-pill st-pill--dot" :class="ACTION_META[row.action].className">
+            <el-tag class="st-pill st-pill--dot" :class="ACTION_META[row.action].className">
               {{ ACTION_META[row.action].label }}
               <span class="mono hidden font-normal opacity-70 sm:inline">{{ row.statusCode }}</span>
-            </span>
+            </el-tag>
             <span
               v-if="row.failover"
-              class="st-pill st-pill--warn hidden px-1.5 text-[10px] sm:inline-flex"
+              class="hidden sm:inline-flex"
               :title="`自动切换：共尝试了 ${row.attemptCount} 个后端节点`"
             >
-              切换×{{ row.attemptCount }}
+              <el-tag class="st-pill st-pill--warn st-pill--compact">切换×{{ row.attemptCount }}</el-tag>
             </span>
-            <span
-              v-if="cacheMeta(row.cacheStatus)"
-              class="st-pill hidden px-1.5 text-[10px] xl:inline-flex"
-              :class="cacheMeta(row.cacheStatus)!.className"
-            >
-              {{ cacheMeta(row.cacheStatus)!.label }}
+            <span v-if="cacheMeta(row.cacheStatus)" class="hidden xl:inline-flex">
+              <el-tag
+                class="st-pill st-pill--compact"
+                :class="cacheMeta(row.cacheStatus)!.className"
+              >
+                {{ cacheMeta(row.cacheStatus)!.label }}
+              </el-tag>
             </span>
           </div>
         </template>
         <template #cell-subIds="{ row }">
           <div v-if="row.subIds.length > 0" class="flex flex-wrap items-center gap-1">
-            <span v-for="id in row.subIds.slice(0, 2)" :key="id" class="st-id-chip mono">{{ id }}</span>
+            <el-tag v-for="id in row.subIds.slice(0, 2)" :key="id" class="st-id-chip mono">{{ id }}</el-tag>
             <span v-if="row.subIds.length > 2" class="text-[10.5px] text-ink-3">
               +{{ row.subIds.length - 2 }}
             </span>
@@ -611,15 +587,14 @@ onBeforeUnmount(() => {
         <template #cell-target="{ row }">{{ row.target || "—" }}</template>
         <template #cell-latency="{ row }">{{ row.latencyMs }} ms</template>
         <template #cell-actions="{ row }">
-          <button
-            type="button"
+          <el-button
             title="拉黑该 IP"
             aria-label="拉黑该 IP"
-            class="st-icon-btn st-icon-btn--danger h-8 w-8 opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100 max-lg:opacity-100"
+            class="st-el-icon-btn st-el-icon-btn--danger h-8 w-8 opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100 max-lg:opacity-100"
             @click.stop="emit('quickBan', { type: 'ip', pattern: row.clientIp, reason: `来自日志 #${row.id}` })"
           >
             <ShieldBan class="h-3.5 w-3.5" />
-          </button>
+          </el-button>
         </template>
         <template #empty>
           <EmptyState :icon="Inbox" title="暂无匹配的请求日志" description="调整筛选条件，或等待新请求" />
@@ -631,27 +606,17 @@ onBeforeUnmount(() => {
         <span class="text-ink-3">
           共 <strong class="mono font-medium text-ink">{{ total }}</strong> 条记录
         </span>
-        <div class="flex items-center gap-1.5">
-          <button
-            type="button"
-            class="st-icon-btn h-8 w-8 border border-line"
-            aria-label="上一页"
-            :disabled="page <= 1"
-            @click="fetchLogs(page - 1)"
-          >
-            <ChevronLeft class="h-4 w-4" />
-          </button>
-          <span class="mono px-2 text-[11.5px] text-ink-2">{{ page }} / {{ totalPages }}</span>
-          <button
-            type="button"
-            class="st-icon-btn h-8 w-8 border border-line"
-            aria-label="下一页"
-            :disabled="page >= totalPages"
-            @click="fetchLogs(page + 1)"
-          >
-            <ChevronRight class="h-4 w-4" />
-          </button>
-        </div>
+        <el-pagination
+          class="st-pagination"
+          size="small"
+          background
+          layout="prev, pager, next"
+          :current-page="page"
+          :page-size="pageSize"
+          :pager-count="5"
+          :total="total"
+          @current-change="fetchLogs"
+        />
       </div>
     </div>
 

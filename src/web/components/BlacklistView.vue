@@ -179,12 +179,11 @@ onMounted(() => {
         :loading="loading && rules.length === 0"
         :skeleton-rows="4"
         :empty="!loading && filteredRules.length === 0"
-        scroll-class="overflow-x-auto"
       >
         <template #cell-rule="{ row: rule }">
           <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
-            <span class="st-pill shrink-0">{{ BLACKLIST_TYPE_META[rule.type].label }}</span>
-            <span v-if="rule.createdBy === 'auto'" class="st-pill st-pill--warn shrink-0">自动</span>
+            <el-tag class="st-pill shrink-0">{{ BLACKLIST_TYPE_META[rule.type].label }}</el-tag>
+            <el-tag v-if="rule.createdBy === 'auto'" class="st-pill st-pill--warn shrink-0">自动</el-tag>
             <span class="mono font-medium break-all text-ink">{{ rule.pattern }}</span>
           </div>
         </template>
@@ -208,15 +207,14 @@ onMounted(() => {
           </div>
         </template>
         <template #cell-actions="{ row: rule }">
-          <button
-            type="button"
-            class="st-icon-btn st-icon-btn--danger h-8 w-8"
+          <el-button
+            class="st-el-icon-btn st-el-icon-btn--danger h-8 w-8"
             title="删除规则"
             aria-label="删除规则"
             @click="requestRemove(rule)"
           >
             <Trash2 class="h-3.5 w-3.5" />
-          </button>
+          </el-button>
         </template>
         <template #empty>
           <EmptyState

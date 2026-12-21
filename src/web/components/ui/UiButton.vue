@@ -1,6 +1,4 @@
 <script setup lang="ts">
-import { Loader2 } from "lucide-vue-next";
-import { Primitive } from "reka-ui";
 import { computed } from "vue";
 
 type ButtonVariant = "primary" | "quiet" | "ghost" | "soft" | "danger" | "danger-quiet";
@@ -38,14 +36,13 @@ const classes = computed(() => [
 </script>
 
 <template>
-  <Primitive
-    as="button"
-    :type="type"
-    :disabled="disabled || loading"
-    :aria-busy="loading ? 'true' : undefined"
+  <el-button
     :class="classes"
+    :native-type="type"
+    :loading="loading"
+    :disabled="disabled"
+    :aria-busy="loading ? 'true' : undefined"
   >
-    <Loader2 v-if="loading" class="st-btn__spinner" aria-hidden="true" />
     <slot />
-  </Primitive>
+  </el-button>
 </template>

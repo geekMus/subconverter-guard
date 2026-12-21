@@ -3,7 +3,7 @@
 **Subgate** 是部署在 [tindy2013/subconverter](https://github.com/tindy2013/subconverter) 前面的订阅转换防护网关，提供请求日志、黑名单和多个后端节点管理。
 
 - **后端**：**Rust**（`axum` + `tokio` + `reqwest` + `rusqlite bundled` + `rust-embed`）
-- **前端**：**Vue 3 + TypeScript + Vite + Tailwind CSS v4**（使用 Bun 安装依赖与构建，**编译期直接嵌入单个 Rust 二进制**）
+- **前端**：**Vue 3 + TypeScript + Vite + Tailwind CSS v4 + Element Plus**（表格、表单、弹窗、导航等组件统一使用 Element Plus，使用 Bun 安装依赖与构建，**编译期直接嵌入单个 Rust 二进制**）
 - **运行形态**：单个静态二进制文件 + 极小 Alpine Docker 镜像，零 GC 开销，无外部数据库依赖
 - **镜像发布**：GitHub Actions 自动构建并发布 `linux/arm64` Docker 镜像到 `ghcr.io/geekmus/subgate`
 - **双端口隔离**：对外转换入口与内部管理后台分别监听不同端口；公网端口不暴露任何管理页面、管理 API 或指标

@@ -1,15 +1,13 @@
 <script setup lang="ts">
 import type { AuthState, BackendListResponse, BlacklistInput, BlacklistType, DashboardStats } from "@shared/types";
 import {
-  AlertCircle,
   Boxes,
-  CheckCircle2,
   FlaskConical,
   Gauge,
-  Info,
   LayoutDashboard,
   LogOut,
   Menu,
+  RefreshCw,
   ScrollText,
   Server,
   Settings,
@@ -17,7 +15,8 @@ import {
   Wrench,
   X,
 } from "lucide-vue-next";
-import { computed, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from "vue";
+import { ElButton, ElMessage } from "element-plus";
+import { computed, h, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from "vue";
 import { api } from "./api";
 import { formatVersionLabel } from "./project";
 import BackendsView from "./components/BackendsView.vue";
@@ -151,63 +150,56 @@ interface ToastAction {
   label: string;
   onClick: () => void;
 }
-interface ToastItem {
-  id: number;
-  message: string;
-  tone: "ok" | "err" | "info";
-  action?: ToastAction;
-}
 interface ActionToastPayload {
   message: string;
   actionLabel: string;
   duration?: number;
   onAction: () => void;
 }
-const toasts = ref<ToastItem[]>([]);
-let toastSeq = 0;
-let promptToastId: number | null = null;
-const toastTimers = new Map<number, ReturnType<typeof setTimeout>>();
-
-function dismissToast(id: number) {
-  const timer = toastTimers.get(id);
-  if (timer) clearTimeout(timer);
-  toastTimers.delete(id);
-  if (promptToastId === id) promptToastId = null;
-  toasts.value = toasts.value.filter((item) => item.id !== id);
-}
-
-function pushToast(item: ToastItem, duration: number): number {
-  toasts.value = [...toasts.value.slice(-3), item];
-  const timer = setTimeout(() => dismissToast(item.id), duration);
-  toastTimers.set(item.id, timer);
-  return item.id;
-}
+let promptToast: { close: () => void } | null = null;
 
 function notify(message: string, tone: "ok" | "err" = "ok") {
-  pushToast({ id: ++toastSeq, message, tone }, tone === "err" ? 5000 : 3200);
+  ElMessage({
+    message,
+    type: tone === "err" ? "error" : "success",
+    duration: tone === "err" ? 5000 : 3200,
+    showClose: true,
+    grouping: true,
+    customClass: "st-el-message",
+  });
 }
 
 function notifyAction(payload: ActionToastPayload) {
-  const id = pushToast(
-    {
-      id: ++toastSeq,
-      message: payload.message,
-      tone: "info",
-      action: { label: payload.actionLabel, onClick: payload.onAction },
-    },
-    payload.duration ?? 8000,
-  );
-  promptToastId = id;
+  let handler: { close: () => void } | null = null;
+  handler = ElMessage({
+    type: "info",
+    duration: payload.duration ?? 8000,
+    showClose: true,
+    customClass: "st-el-message",
+    message: h("div", { class: "st-toast-action-row" }, [
+      h("span", { class: "st-toast-action-text" }, payload.message),
+      h(
+        ElButton,
+        {
+          class: "st-link-btn",
+          link: true,
+          type: "primary",
+          size: "small",
+          onClick: () => {
+            handler?.close();
+            payload.onAction();
+          },
+        },
+        () => payload.actionLabel,
+      ),
+    ]),
+  });
+  promptToast = handler;
 }
 
 function dismissPromptToast() {
-  if (promptToastId !== null) dismissToast(promptToastId);
-}
-
-function runToastAction(item: ToastItem) {
-  const action = item.action;
-  dismissToast(item.id);
-  action?.onClick();
+  promptToast?.close();
+  promptToast = null;
 }
 
 // Unsaved-change guard: views with saveable drafts report their dirty state here.
@@ -258,6 +250,10 @@ function confirmLeave() {
 
 function refreshOnEnter(key: TabKey) {
   if (key === "overview" || key === "backends") void refreshOverview();
+}
+
+function handleNavSelect(key: string) {
+  selectTab(key as TabKey);
 }
 
 function selectTab(key: TabKey) {
@@ -429,8 +425,6 @@ onBeforeUnmount(() => {
   window.removeEventListener("beforeunload", handleBeforeUnload);
   document.removeEventListener("keydown", handleDocumentKeydown);
   document.removeEventListener("visibilitychange", handleVisibilityChange);
-  for (const timer of toastTimers.values()) clearTimeout(timer);
-  toastTimers.clear();
 });
 </script>
 
@@ -438,7 +432,7 @@ onBeforeUnmount(() => {
   <div v-if="checkingAuth" class="st-root st-boot">
     <div class="st-boot-inner">
       <BrandMark size="lg" />
-      <div class="st-boot-text"><span class="st-spinner" />正在加载后台...</div>
+      <div class="st-boot-text"><el-icon class="is-loading"><RefreshCw class="h-3.5 w-3.5" /></el-icon>正在加载后台...</div>
     </div>
   </div>
 
@@ -450,62 +444,56 @@ onBeforeUnmount(() => {
         <BrandMark size="sm" />
         <div class="st-sidebar-brand">
           <span class="st-sidebar-name">Subgate</span>
-          <span v-if="versionLabel" class="st-version-pill" :title="`当前版本 ${versionLabel}`">{{ versionLabel }}</span>
+          <el-tag v-if="versionLabel" class="st-version-pill" :title="`当前版本 ${versionLabel}`">{{ versionLabel }}</el-tag>
         </div>
       </div>
 
-      <nav class="st-sidebar-nav" aria-label="主导航">
-        <template v-for="group in NAV_GROUPS" :key="group.label">
-          <div class="st-nav-caption">{{ group.label }}</div>
-          <button
-            v-for="item in group.items"
-            :key="item.key"
-            type="button"
-            class="st-nav-item"
-            :class="{ 'st-nav-item--active': activeTab === item.key }"
-            @click="selectTab(item.key)"
-          >
+      <el-menu
+        class="st-sidebar-nav"
+        :default-active="activeTab"
+        aria-label="主导航"
+        @select="handleNavSelect"
+      >
+        <el-menu-item-group v-for="group in NAV_GROUPS" :key="group.label" :title="group.label">
+          <el-menu-item v-for="item in group.items" :key="item.key" :index="item.key">
             <component :is="item.icon" class="st-nav-ico" />
             <span class="st-nav-label">{{ item.label }}</span>
-          </button>
-        </template>
-      </nav>
+          </el-menu-item>
+        </el-menu-item-group>
+      </el-menu>
     </aside>
 
     <div class="st-workspace">
       <header class="st-topbar">
-        <button
-          type="button"
-          class="st-icon-btn st-burger"
+        <el-button
+          class="st-el-icon-btn st-burger"
           :aria-label="drawerOpen ? '关闭导航' : '打开导航'"
           @click="drawerOpen = !drawerOpen"
         >
           <Menu v-if="!drawerOpen" class="h-4 w-4" />
           <X v-else class="h-4 w-4" />
-        </button>
+        </el-button>
         <span class="st-topbar-group">{{ currentNav.group }}</span>
         <h1 class="st-topbar-title">{{ currentNav.title }}</h1>
         <div class="st-topbar-actions">
-          <button
-            type="button"
+          <el-button
             class="st-topbar-status"
             :title="backendPill.label + ' · 查看运行概览'"
             @click="selectTab('overview')"
           >
             <span class="st-dot" :class="backendPill.dotClass" />
             <span class="st-topbar-status-text">{{ backendPill.label }}</span>
-          </button>
+          </el-button>
           <ThemeToggle />
-          <button
+          <el-button
             v-if="authRequired"
-            type="button"
-            class="st-icon-btn st-topbar-logout"
+            class="st-el-icon-btn st-topbar-logout"
             title="退出登录"
             aria-label="退出登录"
             @click="handleLogout"
           >
             <LogOut class="h-4 w-4" />
-          </button>
+          </el-button>
         </div>
       </header>
 
@@ -603,28 +591,25 @@ onBeforeUnmount(() => {
             <BrandMark size="sm" />
             <div class="st-sidebar-brand">
               <span class="st-sidebar-name">Subgate</span>
-              <span v-if="versionLabel" class="st-version-pill">{{ versionLabel }}</span>
+              <el-tag v-if="versionLabel" class="st-version-pill">{{ versionLabel }}</el-tag>
             </div>
-            <button type="button" class="st-icon-btn" aria-label="关闭导航" @click="drawerOpen = false">
+            <el-button class="st-el-icon-btn" aria-label="关闭导航" @click="drawerOpen = false">
               <X class="h-4 w-4" />
-            </button>
+            </el-button>
           </div>
-          <nav class="st-sidebar-nav" aria-label="主导航">
-            <template v-for="group in NAV_GROUPS" :key="group.label">
-              <div class="st-nav-caption">{{ group.label }}</div>
-              <button
-                v-for="item in group.items"
-                :key="item.key"
-                type="button"
-                class="st-nav-item"
-                :class="{ 'st-nav-item--active': activeTab === item.key }"
-                @click="selectTab(item.key)"
-              >
+          <el-menu
+            class="st-sidebar-nav"
+            :default-active="activeTab"
+            aria-label="主导航"
+            @select="handleNavSelect"
+          >
+            <el-menu-item-group v-for="group in NAV_GROUPS" :key="group.label" :title="group.label">
+              <el-menu-item v-for="item in group.items" :key="item.key" :index="item.key">
                 <component :is="item.icon" class="st-nav-ico" />
                 <span class="st-nav-label">{{ item.label }}</span>
-              </button>
-            </template>
-          </nav>
+              </el-menu-item>
+            </el-menu-item-group>
+          </el-menu>
         </aside>
       </div>
     </Transition>
@@ -649,26 +634,5 @@ onBeforeUnmount(() => {
       @confirm="confirmLeave"
     />
 
-    <div class="st-toasts" aria-live="polite" aria-atomic="false">
-      <TransitionGroup name="st-toast">
-        <div v-for="item in toasts" :key="item.id" class="st-toast" :class="`st-toast--${item.tone}`" role="status">
-          <Info v-if="item.tone === 'info'" class="st-toast-icon text-brand-text" />
-          <CheckCircle2 v-else-if="item.tone !== 'err'" class="st-toast-icon text-ok" />
-          <AlertCircle v-else class="st-toast-icon text-danger" />
-          <span class="st-toast-message">{{ item.message }}</span>
-          <button
-            v-if="item.action"
-            type="button"
-            class="st-toast-action"
-            @click="runToastAction(item)"
-          >
-            {{ item.action.label }}
-          </button>
-          <button type="button" class="st-toast-close" aria-label="关闭提示" @click="dismissToast(item.id)">
-            <X class="h-3.5 w-3.5" />
-          </button>
-        </div>
-      </TransitionGroup>
-    </div>
   </div>
 </template>

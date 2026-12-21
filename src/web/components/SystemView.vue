@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { AlertSettingsInput, AlertSettingsView, AuditLogRecord } from "@shared/types";
+import type { UploadFile } from "element-plus";
 import { Bell, Download, FileJson, RefreshCw, ShieldAlert, ShieldCheck, Upload } from "lucide-vue-next";
 import { computed, onMounted, reactive, ref } from "vue";
 import { api } from "../api";
@@ -44,7 +45,6 @@ const ALERT_TYPE_OPTIONS = [
 const includeSecrets = ref(false);
 const exporting = ref(false);
 const importing = ref(false);
-const fileInput = ref<HTMLInputElement | null>(null);
 const pendingImport = ref<Record<string, unknown> | null>(null);
 const pendingImportName = ref("");
 
@@ -330,14 +330,8 @@ async function exportConfig() {
   }
 }
 
-function chooseImportFile() {
-  fileInput.value?.click();
-}
-
-async function importFile(event: Event) {
-  const input = event.target as HTMLInputElement;
-  const file = input.files?.[0];
-  input.value = "";
+async function handleImportChange(uploadFile: UploadFile) {
+  const file = uploadFile.raw;
   if (!file) return;
   try {
     const parsed = JSON.parse(await file.text()) as unknown;
@@ -468,13 +462,13 @@ onMounted(() => {
             <span class="st-head-icon st-head-icon--amber"><Bell class="h-3.5 w-3.5" /></span>
             <h3>告警通知</h3>
           </div>
-          <span
+          <el-tag
             v-if="alertSettings"
             class="st-pill"
             :class="alertSettings.configured ? 'st-pill--ok' : 'st-pill--warn'"
           >
             {{ alertSettings.configured ? "已启用" : "未配置" }}
-          </span>
+          </el-tag>
         </header>
         <div class="st-settings-section-body space-y-3">
           <template v-if="!alertEditing">
@@ -509,11 +503,10 @@ onMounted(() => {
           <form v-else class="space-y-3" @submit.prevent="saveAlertSettings">
             <div>
               <label class="st-label">Webhook 地址</label>
-              <input
+              <el-input
                 v-model="alertForm.webhookUrl"
-                type="text"
                 placeholder="https://example.com/webhook（留空关闭告警）"
-                class="field mono"
+                class="mono"
               />
               <p class="st-hint">支持 generic / feishu / wecom / telegram，保存后立即生效并持久化。</p>
             </div>
@@ -524,22 +517,21 @@ onMounted(() => {
               </div>
               <div>
                 <label class="st-label">相同告警冷却（秒）</label>
-                <input
-                  v-model.number="alertForm.cooldownSec"
-                  type="number"
-                  min="10"
-                  max="86400"
-                  class="field mono"
+                <el-input-number
+                  v-model="alertForm.cooldownSec"
+                  :min="10"
+                  :max="86400"
+                  controls-position="right"
+                  class="st-el-number mono"
                 />
               </div>
             </div>
             <div v-if="alertForm.webhookType === 'telegram'">
               <label class="st-label">Telegram Chat ID</label>
-              <input
+              <el-input
                 v-model="alertForm.telegramChatId"
-                type="text"
                 placeholder="例如 123456789"
-                class="field mono"
+                class="mono"
               />
             </div>
             <div class="flex flex-wrap justify-end gap-2">
@@ -575,17 +567,17 @@ onMounted(() => {
                 <Download class="h-3.5 w-3.5" />
                 {{ exporting ? "导出中..." : "导出配置" }}
               </UiButton>
-              <UiButton :disabled="importing" @click="chooseImportFile" variant="primary" size="sm">
-                <Upload class="h-3.5 w-3.5" />
-                {{ importing ? "导入中..." : "导入配置" }}
-              </UiButton>
-              <input
-                ref="fileInput"
-                type="file"
+              <el-upload
+                :auto-upload="false"
+                :show-file-list="false"
                 accept="application/json,.json"
-                class="hidden"
-                @change="importFile"
-              />
+                :on-change="handleImportChange"
+              >
+                <UiButton :disabled="importing" variant="primary" size="sm">
+                  <Upload class="h-3.5 w-3.5" />
+                  {{ importing ? "导入中..." : "导入配置" }}
+                </UiButton>
+              </el-upload>
             </div>
           </div>
         </div>
@@ -602,31 +594,34 @@ onMounted(() => {
           <div class="grid grid-cols-1 gap-4 sm:grid-cols-3">
             <div>
               <label class="st-label">当前密码</label>
-              <input
+              <el-input
                 v-model="currentPassword"
                 type="password"
+                show-password
                 autocomplete="current-password"
-                class="field mono"
+                class="mono"
                 placeholder="当前登录密码"
               />
             </div>
             <div>
               <label class="st-label">新密码</label>
-              <input
+              <el-input
                 v-model="newPassword"
                 type="password"
+                show-password
                 autocomplete="new-password"
-                class="field mono"
+                class="mono"
                 placeholder="至少 8 个字符"
               />
             </div>
             <div>
               <label class="st-label">确认新密码</label>
-              <input
+              <el-input
                 v-model="confirmPassword"
                 type="password"
+                show-password
                 autocomplete="new-password"
-                class="field mono"
+                class="mono"
                 placeholder="再次输入新密码"
               />
             </div>
@@ -650,10 +645,10 @@ onMounted(() => {
                 <span class="st-head-icon st-head-icon--green"><ShieldCheck class="h-3.5 w-3.5" /></span>
                 <h3>两步验证（TOTP）</h3>
               </div>
-              <span v-if="!totpLoaded" class="st-pill">检测中</span>
-              <span v-else class="st-pill" :class="totpEnabled ? 'st-pill--ok' : ''">
+              <el-tag v-if="!totpLoaded" class="st-pill">检测中</el-tag>
+              <el-tag v-else class="st-pill" :class="totpEnabled ? 'st-pill--ok' : ''">
                 {{ totpEnabled ? "已启用" : "未启用" }}
-              </span>
+              </el-tag>
             </div>
           </div>
         </header>
@@ -665,23 +660,23 @@ onMounted(() => {
             <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div>
                 <label class="st-label">当前管理密码</label>
-                <input
+                <el-input
                   v-model="totpDisablePassword"
                   type="password"
+                  show-password
                   autocomplete="current-password"
-                  class="field mono"
+                  class="mono"
                   placeholder="当前登录密码"
                 />
               </div>
               <div>
                 <label class="st-label">验证器 6 位验证码</label>
-                <input
+                <el-input
                   v-model="totpDisableCode"
-                  type="text"
                   inputmode="numeric"
                   maxlength="6"
                   autocomplete="one-time-code"
-                  class="field mono"
+                  class="mono"
                   placeholder="请输入 6 位验证码"
                 />
               </div>
@@ -717,13 +712,12 @@ onMounted(() => {
               <div class="flex flex-wrap items-end gap-2">
                 <div class="w-full max-w-[220px]">
                   <label class="st-label">验证器 6 位验证码</label>
-                  <input
+                  <el-input
                     v-model="totpCode"
-                    type="text"
                     inputmode="numeric"
                     maxlength="6"
                     autocomplete="one-time-code"
-                    class="field mono"
+                    class="mono"
                     placeholder="请输入 6 位验证码"
                   />
                 </div>
@@ -788,11 +782,11 @@ onMounted(() => {
           :loading="auditLoading && auditItems.length === 0"
           :skeleton-rows="3"
           :empty="!auditLoading && auditItems.length === 0"
-          scroll-class="max-h-[180px] overflow-auto"
+          :max-height="180"
         >
           <template #cell-time="{ row: item }">{{ formatTime(item.ts) }}</template>
           <template #cell-action="{ row: item }">
-            <span class="st-pill" :class="auditTone(item.action)">{{ auditLabel(item.action) }}</span>
+            <el-tag class="st-pill" :class="auditTone(item.action)">{{ auditLabel(item.action) }}</el-tag>
             <p class="mt-1 max-w-[120px] truncate text-[11px] text-ink-2 sm:hidden" :title="item.detail || item.target">
               {{ item.detail || item.target || "—" }}
             </p>

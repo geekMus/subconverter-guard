@@ -184,7 +184,7 @@ onMounted(() => {
       v-if="loadingSettings && !loaded"
       class="st-card flex items-center justify-center gap-2.5 px-5 py-16 text-xs text-ink-3"
     >
-      <span class="st-spinner" />
+      <el-icon class="is-loading"><RefreshCw class="h-3.5 w-3.5" /></el-icon>
       正在加载设置...
     </div>
 
@@ -222,24 +222,24 @@ onMounted(() => {
               <div v-if="form.rateLimitEnabled" class="mt-3 grid grid-cols-2 gap-3">
                 <div>
                   <label class="st-label">统计时间段（秒）</label>
-                  <input
-                    v-model.number="form.rateLimitWindowSec"
-                    type="number"
-                    min="1"
-                    max="3600"
+                  <el-input-number
+                    v-model="form.rateLimitWindowSec"
+                    :min="1"
+                    :max="3600"
+                    controls-position="right"
                     :disabled="!form.rateLimitEnabled"
-                    class="field mono"
+                    class="st-el-number mono"
                   />
                 </div>
                 <div>
                   <label class="st-label">单 IP 最大请求数</label>
-                  <input
-                    v-model.number="form.rateLimitMax"
-                    type="number"
-                    min="1"
-                    max="100000"
+                  <el-input-number
+                    v-model="form.rateLimitMax"
+                    :min="1"
+                    :max="100000"
+                    controls-position="right"
                     :disabled="!form.rateLimitEnabled"
-                    class="field mono"
+                    class="st-el-number mono"
                   />
                 </div>
               </div>
@@ -262,23 +262,23 @@ onMounted(() => {
               <div v-if="form.rateLimitEnabled && form.autoBanEnabled" class="mt-3 grid grid-cols-2 gap-3">
                 <div>
                   <label class="st-label">触发次数</label>
-                  <input
-                    v-model.number="form.autoBanThreshold"
-                    type="number"
-                    min="5"
-                    max="100000"
+                  <el-input-number
+                    v-model="form.autoBanThreshold"
+                    :min="5"
+                    :max="100000"
+                    controls-position="right"
                     :disabled="!form.rateLimitEnabled || !form.autoBanEnabled"
-                    class="field mono"
+                    class="st-el-number mono"
                   />
                 </div>
                 <div>
                   <label class="st-label">封禁时长（分钟）</label>
-                  <input
-                    v-model.number="form.autoBanDurationMin"
-                    type="number"
-                    min="1"
+                  <el-input-number
+                    v-model="form.autoBanDurationMin"
+                    :min="1"
+                    controls-position="right"
                     :disabled="!form.rateLimitEnabled || !form.autoBanEnabled"
-                    class="field mono"
+                    class="st-el-number mono"
                   />
                 </div>
               </div>
@@ -300,24 +300,24 @@ onMounted(() => {
               <div v-if="form.subIdRateLimitEnabled" class="mt-3 grid grid-cols-2 gap-3">
                 <div>
                   <label class="st-label">统计时间段（秒）</label>
-                  <input
-                    v-model.number="form.subIdRateLimitWindowSec"
-                    type="number"
-                    min="1"
-                    max="3600"
+                  <el-input-number
+                    v-model="form.subIdRateLimitWindowSec"
+                    :min="1"
+                    :max="3600"
+                    controls-position="right"
                     :disabled="!form.subIdRateLimitEnabled"
-                    class="field mono"
+                    class="st-el-number mono"
                   />
                 </div>
                 <div>
                   <label class="st-label">单订阅 ID 最大请求数</label>
-                  <input
-                    v-model.number="form.subIdRateLimitMax"
-                    type="number"
-                    min="1"
-                    max="100000"
+                  <el-input-number
+                    v-model="form.subIdRateLimitMax"
+                    :min="1"
+                    :max="100000"
+                    controls-position="right"
                     :disabled="!form.subIdRateLimitEnabled"
-                    class="field mono"
+                    class="st-el-number mono"
                   />
                 </div>
               </div>
@@ -335,11 +335,10 @@ onMounted(() => {
               </div>
               <div v-if="form.trustProxy" class="mt-3">
                 <label class="st-label">可信代理 IP / 网段</label>
-                <input
+                <el-input
                   v-model="form.trustedProxies"
-                  type="text"
                   placeholder="127.0.0.1,::1"
-                  class="field mono"
+                  class="mono"
                 />
                 <p class="st-hint">
                   仅信任列表内的代理转发头（X-Forwarded-For 等），支持 IP 或 CIDR，逗号分隔；公网直连请保持关闭。
@@ -360,12 +359,11 @@ onMounted(() => {
             <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div>
                 <label class="st-label">提供者名称</label>
-                <input
+                <el-input
                   v-model="form.versionProvider"
-                  type="text"
                   maxlength="64"
                   placeholder="例如 mus"
-                  class="field mono"
+                  class="mono"
                 />
                 <p class="st-hint">留空则不显示提供者</p>
               </div>
@@ -393,10 +391,9 @@ onMounted(() => {
               </div>
               <div>
                 <label class="st-label">本地 MMDB 数据库路径</label>
-                <input
+                <el-input
                   v-model="form.geoLocalDbPath"
-                  type="text"
-                  class="field mono"
+                  class="mono"
                   placeholder="/data/GeoLite2-City.mmdb"
                 />
                 <p class="st-hint">MaxMind .mmdb（IPv4/IPv6）；仅本地模式必填</p>
@@ -429,32 +426,32 @@ onMounted(() => {
             <div v-if="form.snapshotEnabled" class="mt-3 grid grid-cols-3 gap-3">
               <div>
                 <label class="st-label">保留天数</label>
-                <input
-                  v-model.number="form.snapshotRetentionDays"
-                  type="number"
-                  min="1"
-                  max="3650"
-                  class="field mono"
+                <el-input-number
+                  v-model="form.snapshotRetentionDays"
+                  :min="1"
+                  :max="3650"
+                  controls-position="right"
+                  class="st-el-number mono"
                 />
               </div>
               <div>
                 <label class="st-label">最多条数</label>
-                <input
-                  v-model.number="form.snapshotMaxCount"
-                  type="number"
-                  min="1"
-                  max="100000"
-                  class="field mono"
+                <el-input-number
+                  v-model="form.snapshotMaxCount"
+                  :min="1"
+                  :max="100000"
+                  controls-position="right"
+                  class="st-el-number mono"
                 />
               </div>
               <div>
                 <label class="st-label">容量上限 MB</label>
-                <input
-                  v-model.number="form.snapshotMaxTotalMb"
-                  type="number"
-                  min="1"
-                  max="10240"
-                  class="field mono"
+                <el-input-number
+                  v-model="form.snapshotMaxTotalMb"
+                  :min="1"
+                  :max="10240"
+                  controls-position="right"
+                  class="st-el-number mono"
                 />
               </div>
             </div>
@@ -475,23 +472,23 @@ onMounted(() => {
             <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div>
                 <label class="st-label">日志最长保留天数</label>
-                <input
-                  v-model.number="form.logRetentionDays"
-                  type="number"
-                  min="1"
-                  max="3650"
-                  class="field mono"
+                <el-input-number
+                  v-model="form.logRetentionDays"
+                  :min="1"
+                  :max="3650"
+                  controls-position="right"
+                  class="st-el-number mono"
                 />
 
               </div>
               <div>
                 <label class="st-label">日志最大保留条数</label>
-                <input
-                  v-model.number="form.logMaxRows"
-                  type="number"
-                  min="1000"
-                  max="10000000"
-                  class="field mono"
+                <el-input-number
+                  v-model="form.logMaxRows"
+                  :min="1000"
+                  :max="10000000"
+                  controls-position="right"
+                  class="st-el-number mono"
                 />
 
               </div>

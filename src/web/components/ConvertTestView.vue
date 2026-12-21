@@ -186,7 +186,7 @@ onBeforeUnmount(() => {
         @load="handleFrameLoad"
       />
       <div v-if="frameLoading" class="st-convert-loading" role="status">
-        <span class="st-spinner" />
+        <el-icon class="is-loading"><RefreshCw class="h-3.5 w-3.5" /></el-icon>
         <p class="st-convert-loading-title">正在加载转换测试页面...</p>
         <template v-if="frameSlow">
           <p class="st-convert-loading-hint">加载时间较长，请检查网络，或在新窗口打开 / 重试。</p>

@@ -56,43 +56,43 @@ async function copyText(text: string) {
   <div v-if="log" class="space-y-6 text-xs">
       <!-- Status row -->
       <div class="flex flex-wrap items-center gap-2">
-        <span class="st-pill st-pill--dot" :class="ACTION_META[log.action].className">
+        <el-tag class="st-pill st-pill--dot" :class="ACTION_META[log.action].className">
           {{ ACTION_META[log.action].label }}
           <span class="mono font-normal opacity-70">{{ log.statusCode }}</span>
-        </span>
-        <span class="st-pill">
+        </el-tag>
+        <el-tag class="st-pill">
           耗时 <span class="mono text-ink">{{ log.latencyMs }} ms</span>
-        </span>
-        <span class="st-pill">
+        </el-tag>
+        <el-tag class="st-pill">
           返回大小 <span class="mono text-ink">{{ formatBytes(log.responseBytes) }}</span>
-        </span>
-        <span v-if="log.backendName" class="st-pill">
+        </el-tag>
+        <el-tag v-if="log.backendName" class="st-pill">
           后端 <span class="text-ink">{{ log.backendName }}</span>
-        </span>
-        <span v-if="log.nodeCount != null" class="st-pill" title="仅统计可识别订阅格式；旧日志或未知格式为空">
+        </el-tag>
+        <el-tag v-if="log.nodeCount != null" class="st-pill" title="仅统计可识别订阅格式；旧日志或未知格式为空">
           节点 <span class="mono text-ink">{{ log.nodeCount }}</span>
-        </span>
-        <span
+        </el-tag>
+        <el-tag
           v-if="log.cacheStatus && cacheMeta(log.cacheStatus)"
           class="st-pill"
           :class="cacheMeta(log.cacheStatus)!.className"
         >
           {{ cacheMeta(log.cacheStatus)!.label }}
-        </span>
-        <span
+        </el-tag>
+        <el-tag
           v-if="log.responseKind === 'subscription'"
           class="st-pill st-pill--dot st-pill--ok"
           title="根据后端返回的状态码、响应头和内容识别为订阅配置"
         >
           订阅响应
-        </span>
-        <span
+        </el-tag>
+        <el-tag
           v-else-if="log.responseKind === 'other'"
           class="st-pill st-pill--dot"
           title="后端返回了响应，但不包含订阅流量头或可识别的订阅配置内容"
         >
           非订阅响应
-        </span>
+        </el-tag>
       </div>
 
       <!-- Attempt chain -->
@@ -106,9 +106,9 @@ async function copyText(text: string) {
           >
             <span class="mono text-[10px] text-ink-3">#{{ idx + 1 }}</span>
             <span class="font-medium text-ink">{{ attempt.backendName }}</span>
-            <span class="st-pill st-pill--dot" :class="outcomeTone(attempt.outcome)">
+            <el-tag class="st-pill st-pill--dot" :class="outcomeTone(attempt.outcome)">
               {{ outcomeLabel(attempt.outcome) }}
-            </span>
+            </el-tag>
             <span v-if="attempt.status" class="mono text-ink-2">{{ attempt.status }}</span>
             <span class="mono text-ink-3">{{ attempt.latencyMs }} ms</span>
             <span
@@ -186,18 +186,16 @@ async function copyText(text: string) {
           >
             <span class="mono min-w-0 break-all text-ink">{{ id }}</span>
             <div class="flex shrink-0 items-center gap-0.5">
-              <button
-                type="button"
-                class="st-icon-btn h-7 w-7"
+              <el-button
+                class="st-el-icon-btn h-7 w-7"
                 title="复制"
                 aria-label="复制订阅 ID"
                 @click="copyText(id)"
               >
                 <Copy class="h-3.5 w-3.5" />
-              </button>
-              <button
-                type="button"
-                class="st-icon-btn st-icon-btn--danger h-7 w-7"
+              </el-button>
+              <el-button
+                class="st-el-icon-btn st-el-icon-btn--danger h-7 w-7"
                 title="拉黑该订阅 ID"
                 aria-label="拉黑该订阅 ID"
                 @click="
@@ -205,7 +203,7 @@ async function copyText(text: string) {
                 "
               >
                 <ShieldBan class="h-3.5 w-3.5" />
-              </button>
+              </el-button>
             </div>
           </div>
         </div>
@@ -245,11 +243,10 @@ async function copyText(text: string) {
       <section v-if="log.subDomains.length > 0" class="space-y-2.5">
         <p class="st-rule-title">订阅域名</p>
         <div class="flex flex-wrap gap-1.5">
-          <button
+          <el-tag
             v-for="d in log.subDomains"
             :key="d"
-            type="button"
-            class="st-pill transition-colors hover:border-danger/35 hover:text-danger"
+            class="st-pill st-pill--action"
             title="点击拉黑该域名"
             @click="
               emit('quickBan', { type: 'domain', pattern: d, reason: `来自日志 #${log.id}` })
@@ -257,7 +254,7 @@ async function copyText(text: string) {
           >
             <span class="mono">{{ d }}</span>
             <ShieldBan class="h-3 w-3 opacity-70" />
-          </button>
+          </el-tag>
         </div>
       </section>
 
