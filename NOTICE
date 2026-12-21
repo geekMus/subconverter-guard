@@ -1,0 +1,15 @@
+Subgate
+Copyright (c) 2026 geekMus
+
+This project is licensed under the MIT License. See LICENSE.
+
+Subgate is an independent implementation and does not include source code
+from subconverter, sub2api, or any other management panel or subscription
+conversion gateway. The name "subconverter" refers only to the compatible
+protocol and the official engine image. subconverter and its upstream project
+belong to their respective authors.
+
+Third-party dependencies (Rust crates and npm packages, including Vue 3,
+Element Plus, Tailwind CSS, Vite, Lucide icons, and bundled fonts) remain
+under their own licenses. See Cargo.toml, package.json, and the lock files
+for details.

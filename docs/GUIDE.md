@@ -1,6 +1,12 @@
 # Subgate 使用与配置指南
 
-本文档描述项目的功能、配置项、后台页面、管理 API 与行为语义。不包含开发/验收过程记录。
+本文档描述项目的功能、配置项、后台页面、管理 API 与行为语义，不包含开发 / 验收过程记录。
+
+- 第一次接触项目：先读 [README](../README.md)。
+- 部署上线：见 [DEPLOY.md](DEPLOY.md)。
+- 开发、检查与发版：见 [development.md](development.md) 与 [operations.md](operations.md)。
+
+---
 
 ## 1. 项目定位
 
@@ -25,6 +31,8 @@
 ```
 
 一次请求只会交给一个健康后端完成，不会合并多个后端的转换结果；同一后端池中的 subconverter 应保持相同配置与规则集。
+
+---
 
 ## 2. 核心功能
 
@@ -71,17 +79,11 @@
 | `/readconf`、`/updateconf`、`/refreshrules`、`/flushcache` | 403；非 HTML 请求返回纯文本 `Forbidden`，浏览器访问返回同风格 403 说明页 | 404 |
 | 其他未知路径 | 404；非 HTML 请求返回纯文本 `Not Found`，浏览器访问返回同风格 404 说明页 | 404 |
 
-## 3. 快速开始
+---
 
-### Docker 镜像（推荐）
+## 3. 部署与运行概览
 
-项目通过 GitHub Actions 仅构建并发布 `linux/arm64` 镜像到 GitHub Container Registry：
-
-```bash
-docker pull ghcr.io/geekmus/subgate:latest
-```
-
-使用仓库中的 `docker-compose.yml`（默认直接拉取该镜像、挂载本机 Docker socket 并开箱即用托管转换器；首次启动后端列表为空，不会自动创建默认后端，可在「转换器」页安装托管转换器或到「后端」页手动添加节点）：
+生产部署推荐使用 GitHub Actions 发布到 GHCR 的 `linux/arm64` 镜像（`ghcr.io/geekmus/subgate`）。仓库的 `docker-compose.yml` 默认拉取 `latest`，发布 `${PUBLIC_BIND:-0.0.0.0}:${PORT:-27100}:${PORT:-27100}` 公网转换入口与仅宿主机回环可访问的管理后台 `127.0.0.1:${ADMIN_PORT:-27101}:${ADMIN_PORT:-27101}`，并挂载本机 Docker socket 使转换器托管开箱即用。
 
 ```bash
 # 可选：cp .env.example .env 后按需修改端口、时区等；ADMIN_PASSWORD 留空会自动生成随机密码并输出到日志
@@ -91,80 +93,15 @@ docker compose up -d
 docker compose logs subgate 2>&1 | grep "generated random admin password"
 ```
 
-基础 Compose 默认发布 `${PUBLIC_BIND:-0.0.0.0}:${PORT:-27100}:${PORT:-27100}`（公网转换入口）与 `127.0.0.1:${ADMIN_PORT:-27101}:${ADMIN_PORT:-27101}`（仅宿主机回环可访问的管理后台），并默认挂载本机 Docker socket（`${DOCKER_SOCKET_PATH:-/var/run/docker.sock}:/var/run/docker.sock`）；subgate 会自动检测为 `unix:///var/run/docker.sock`，无需设置 `DOCKER_API_URL` 即可在后台「转换器」安装/更新/回滚容器。如仅通过反向代理或 Docker 内网访问，可删除 Compose 中的 `ports` 段。
+启动后：
 
 - 订阅转换入口（公网）：`http://<host>:27100/sub?target=clash&url=...`
-- 管理后台（内部）：`http://127.0.0.1:27101/admin/`（默认仅本机可访问；首次登录使用日志中的随机初始密码，登录后在「系统」页修改管理密码）
-- Docker 连接：自动检测容器内挂载的 `/var/run/docker.sock`；也可通过 `.env` 的 `DOCKER_API_URL`（支持 `unix://`、`tcp://`、`http(s)://`，留空恢复自动检测）或 `DOCKER_SOCKET_PATH` 覆盖宿主机 socket 路径。
+- 管理后台（内部）：`http://127.0.0.1:27101/admin/`（默认仅本机可访问；远程管理推荐 `ssh -L 27101:127.0.0.1:27101 user@server` 后访问）
+- 首次启动后端列表为空，不会自动创建默认后端；请登录后台在「后端」页添加外部 subconverter 节点，或在「转换器」页安装托管转换器。
 
-> **安全提示**：默认挂载 `/var/run/docker.sock` 等同于授予容器宿主机 root 级 Docker 控制权限，仅应在可信环境使用；不需要托管转换器时删除该挂载行即可。如需保留托管能力但降低权限，可叠加受限 `docker-socket-proxy` 加固层（需要 Docker Compose v2.24+ 以支持 `!override` 移除默认 socket 挂载）：`docker compose -f docker-compose.yml -f docker-compose.managed.yml up -d`，加固层会注入 `DOCKER_API_URL=http://docker-socket-proxy:2375`。
+完整的 Docker Compose / `docker run` / DPanel 部署、镜像环境变量默认值、忘记管理员密码的重置方式、端口与反向代理安全边界见 [DEPLOY.md](DEPLOY.md)；从源码构建与热更新开发流程见 [development.md](development.md)。
 
-远程管理请使用 SSH 端口转发。镜像标签规则：仅在 `main` 分支发布；只有改动涉及会进入镜像的代码或构建输入时自动触发（文档、规则、Compose 配置与工作流本身变更不会触发），也可在 Actions 页面选择 `main` 手动运行 `publish-image.yml`。发布工作流按 `Asia/Shanghai` 当天日期自动生成版本（`YYYY.MM.DD` 或同日修订 `YYYY.MM.DD.N`），经 GHCR 版本标签比较和检查/测试通过后发布 `<version>` 与 `latest` 标签，并通过 `APP_VERSION`、`APP_COMMIT`、`APP_BRANCH` 注入镜像内的 `/version` 与构建信息。首次发布后请确认 GHCR 包可见性为 Public（私有镜像需先 `docker login ghcr.io`）。发布与运维细节见 [operations.md](operations.md)。
-
-不使用 Compose 时可直接运行。镜像已内置默认环境变量（含 `TZ=Asia/Shanghai`、`DOCKER_HOST=unix:///var/run/docker.sock`），不声明 `EXPOSE` / `VOLUME`；**推荐显式传入 `-p` 并按需使用宿主机路径挂载（bind mount）持久化 `/data`**：
-
-```bash
-mkdir -p /opt/subgate/data
-
-docker run -d --name subgate --restart unless-stopped \
-  -p 27100:27100 \
-  -p 127.0.0.1:27101:27101 \
-  -v /opt/subgate/data:/data \
-  -v /var/run/docker.sock:/var/run/docker.sock \
-  ghcr.io/geekmus/subgate:latest
-
-# 首次启动未设置 ADMIN_PASSWORD 时，从日志查看随机初始密码
-docker logs subgate 2>&1 | grep "generated random admin password"
-```
-
-- `ADMIN_PASSWORD` 可选：不传时自动生成随机初始密码并打印到日志，登录后可在后台「系统」页修改管理密码；如传入固定初始密码，在后台修改后仍以数据库中的密码为准。
-- 请用路径映射（如 `-v /opt/subgate/data:/data` 或 `-v "$PWD/data:/data"`）挂载到 `/data`；镜像未声明 `/data` 卷，未映射宿主机路径时数据保存在容器可写层，重建容器会丢失且不便于迁移备份。数据库与修改后的密码都保存在这个目录。
-- **忘记管理员密码时重置**：可在容器/服务端执行 `subgate set-admin-password '新密码'`（或省略参数从标准输入读取，例如 `printf '%s\n' '新密码' | docker compose exec -T subgate subgate set-admin-password`）。命令会更新数据库中的加盐哈希并撤销持久登录令牌，执行后重启 subgate 容器/进程使新密码生效；已登录时仍推荐在后台「系统 → 管理密码」修改。
-- 挂载 `/var/run/docker.sock` 后即可在后台托管转换器，程序会自动识别为 `unix:///var/run/docker.sock`，无需设置 `DOCKER_API_URL`；也可通过 `-e DOCKER_API_URL=...` 或 `-e DOCKER_HOST=...` 指定 `unix://`、`npipe:////./pipe/docker_engine`（Windows Docker Desktop）、`tcp://` 或 `http(s)://` 地址。如不需要托管转换器或不希望授予 Docker 控制权限，删除该 socket 挂载即可。
-- 镜像不声明 `EXPOSE` / `VOLUME` 元数据；Compose 已显式发布转换入口与管理后台回环端口（可删除 `ports` 段），`docker run` 需显式传入 `-p` 才会映射到宿主机。
-
-#### 镜像环境变量默认值与 DPanel 等面板部署
-
-镜像仅内置以下环境变量默认值：`HOST=0.0.0.0`、`PORT=27100`、`ADMIN_HOST=0.0.0.0`、`ADMIN_PORT=27101`、`DATA_DIR=/data`、`TZ=Asia/Shanghai`、`DOCKER_HOST=unix:///var/run/docker.sock`，可直接使用或按需覆盖。
-
-镜像不声明 `EXPOSE` / `VOLUME` 元数据，避免 DPanel、Portainer 等面板在只填写容器名称创建容器时自动生成随机宿主机端口映射与默认挂载目录。端口和挂载路径仅作如下声明，请在创建容器时按需自行添加映射：
-
-- 端口：`27100/tcp`（公网转换入口）、`27101/tcp`（管理后台，建议仅映射宿主机回环）
-- 挂载：`/var/run/docker.sock` ← `/var/run/docker.sock`（读写；转换器托管必需，DPanel 自身容器也手动挂载该路径）、`/data` ← `/opt/subgate/data`（推荐宿主机路径，持久化数据库与配置）
-
-若未填写 `/var/run/docker.sock` 的宿主机映射，容器仍可启动，但程序会提示 Docker socket 未以 Unix socket 形式挂载。单容器创建时 DPanel/Portainer 无法从镜像元数据读取固定宿主机端口建议，请在面板中手动填写固定映射（如 `27100 -> 27100`、`127.0.0.1:27101 -> 27101`）；如需自动预设固定端口与挂载，可使用 DPanel 的 Compose 功能部署仓库 `docker-compose.yml`（已显式配置端口、`docker.sock` 与 `./data` 映射，可在其中自行调整或删除）。
-
-### 从源码构建（开发）
-
-普通使用无需本地构建：
-
-```bash
-bun install
-bun run build:web
-cargo build --release
-cp .env.example .env
-# 按需编辑环境变量（如端口、时区）；首次启动后登录管理后台添加后端；管理端默认 127.0.0.1:27101
-./target/release/subgate
-```
-
-开发模式（热更新）：
-
-```bash
-bun run dev         # 同时启动 Vite 与 Rust 后端，自动设置 DEV_FRONTEND_URL=http://127.0.0.1:27102
-```
-
-也可以分两个终端启动：
-
-```bash
-bun run dev:web     # Vite 热更新：http://127.0.0.1:27102/admin/
-bun run dev:server  # 未设置 DEV_FRONTEND_URL 时默认跳转到上面的 Vite 地址
-```
-
-访问 `http://127.0.0.1:27101/admin/` 会被 302 跳转到 Vite；修改 `src/web` 下文件即时热更新。注意：直接运行 release 二进制且未设置 `DEV_FRONTEND_URL` 时会使用内嵌的 `dist/web`，前端改动必须重新 `bun run build:web` 并重新构建二进制才会出现。
-
-Vite 开发代理约定：`/api` 与 `/metrics` 代理到管理端口 `127.0.0.1:27101`；`/sub`、`/version`、`/convert`、`/getprofile` 等兼容公开路径代理到公网端口 `127.0.0.1:27100`。
-
-本地检查与分支流程：`bun run check`（工作流规则、类型检查、前端构建）与 `bun run test`（Rust 单元测试）；日常改动在 `dev` 分支进行并通过 Pull Request 合入 `main`，详见 [development.md](development.md) 与 [AGENTS.md](../AGENTS.md)。
+---
 
 ## 4. 环境变量
 
@@ -232,6 +169,8 @@ Vite 开发代理约定：`/api` 与 `/metrics` 代理到管理端口 `127.0.0.1
 
 触发事件：节点被自动暂停、连接检测失败、连接检测恢复、节点恢复、全部后端不可用、订阅节点发生变化（新快照对比上一版本出现新增 / 移除 / 变更，按订阅哈希去重并受冷却时间限制）、订阅即将到期（7 天内）/ 已过期、订阅流量达到 80% / 用尽。订阅相关告警按订阅哈希与状态档位去重，消息中的订阅标识会脱敏，不发送完整订阅 Token。后台「系统」页可发送测试告警。
 
+---
+
 ## 5. 分配与缓存设置
 
 可在后台「后端 → 分配与缓存设置」修改，保存在 SQLite 数据库的 `routing` 配置中。
@@ -272,6 +211,8 @@ Vite 开发代理约定：`/api` 与 `/metrics` 代理到管理端口 `127.0.0.1
 - 清空缓存的时机：调用 `flushcache`、新增/编辑/删除后端、修改分配与缓存设置、导入配置、后台“清除缓存”。
 - 响应头 `x-subgate-cache` 取值：`hit` / `miss` / `coalesced` / `stale`；`x-subgate-attempts` 为实际尝试次数。
 
+---
+
 ## 6. 管理后台
 
 管理后台仅在管理监听端口提供：`http://<admin-host>:<ADMIN_PORT>/admin/`（默认 `http://127.0.0.1:27101/admin/`）。首次打开会显示登录页，只需输入管理员密码（管理员账号固定，无需用户名）：未设置 `ADMIN_PASSWORD` 时，首次启动的随机初始密码会输出到服务日志；登录后可在「系统」页修改管理密码，修改后的密码以加盐哈希保存在数据库，重启后保持不变。登录成功后通过 HttpOnly Cookie（`sg_session`，`SameSite=Strict`）保持会话，顶栏右侧可退出登录。登录页支持“保持登录（30 天免登录）”（默认勾选）：勾选后服务端生成随机登录凭证，仅在 SQLite 中保存其 SHA-256 哈希，不保存明文密码；Cookie 有效期 30 天，服务重启后仍可自动登录。每次打开后台校验会话（`GET /api/admin/me`）会把数据库过期时间与 Cookie 同时顺延 30 天，实现滑动续期；未勾选时使用 `SESSION_TTL_HOURS` 会话且仅保存在进程内存，服务重启后需要重新登录。退出登录或修改管理密码会立即撤销相应的记住登录凭证（修改密码会撤销全部会话）。管理员密码使用 Argon2id 哈希存储（旧 SHA-256 哈希在成功登录时自动升级）；可在「系统」页启用 TOTP 两步验证，启用后登录需同时输入 6 位动态验证码；Bearer 认证失败与登录失败共用每 IP 5 次/分钟限速。
@@ -293,6 +234,8 @@ Vite 开发代理约定：`/api` 与 `/metrics` 代理到管理端口 `127.0.0.1
 - 接口不返回 Token 明文，只返回 `hasToken`。
 - 转发 `/sub` 等转换请求时，服务端会剔除客户端自带的顶层 `token` 参数并附加该节点配置的 Token（`?token=...`），以兼容上游 subconverter 开启 `api_mode` + `api_access_token` 的鉴权；管理操作 `/readconf`、`/refreshrules`、`/flushcache` 同样携带该 Token。
 - 配置 `SUBGATE_SECRET_KEY` 后使用 AES-256-GCM 加密存储；未配置时按明文存入 SQLite（沿用本地信任边界）。
+
+---
 
 ## 7. 管理 API
 
@@ -383,6 +326,8 @@ curl -X POST http://127.0.0.1:27101/api/admin/backends/2/action \
 curl "http://127.0.0.1:27100/sub?target=clash&url=https%3A%2F%2Fexample.com%2Fsub%3Ftoken%3Dabc"
 ```
 
+---
+
 ## 8. 指标与告警负载
 
 ### Prometheus 指标（管理端口 `/metrics`）
@@ -410,6 +355,8 @@ curl -H "Authorization: Bearer $ADMIN_PASSWORD" http://127.0.0.1:27101/metrics
 - `feishu`：`{"msg_type":"text","content":{"text":"[LEVEL] title\nmessage"}}`
 - `wecom`：`{"msgtype":"markdown","markdown":{"content":"**title**\n> message"}}`
 - `telegram`：`{"chat_id": "...","text":"[LEVEL] title\nmessage"}`
+
+---
 
 ## 9. 数据存储与兼容迁移
 
@@ -440,6 +387,8 @@ SQLite 表：
 - `settings` 表中的管理员密码哈希已升级为 `argon2id$<salt>$<hash>` 格式（旧 `salt:sha256hex` 仍可验证并在登录成功后自动重写）；两步验证密钥保存在 `adminTotpSecret`（设置 `SUBGATE_SECRET_KEY` 时加密存储），CLI 重置管理员密码会同时删除该设置。
 - 本地 IP 归属地数据库文件不写入 SQLite，由管理员自行放置（如 `/data/GeoLite2-City.mmdb`）；`ip_geo` 表仅保存查询缓存。
 - 配置导入时：后端按 URL 合并（未提供 Token 时保留原有 Token，未出现在导入中的后端会被删除）；策略与防护设置覆盖为导入值；黑名单按 `(type, pattern)` 合并。
+
+---
 
 ## 10. 转换器托管与 subconverter 接口适配
 
@@ -493,6 +442,8 @@ SQLite 表：
 - `GET /api/admin/converters/settings` 返回当前默认网络；`converter_instances` 表保存实例与 `docker_config_json` 容器高级配置（旧库启动时自动补列）
 - `GET /api/admin/backends/weight-suggestions`
 - 环境变量：`DOCKER_API_URL`（兼容标准 `DOCKER_HOST`；支持 `unix://`、`npipe://`、`tcp://`、`http(s)://`；留空自动检测 `/var/run/docker.sock`）、`DOCKER_NETWORK`、`CONVERTER_AUTO_UPDATE_CHECK_SEC`（后台设置优先于环境变量默认值，后台留空则回退环境变量并自动检测）；托管转换器仅使用 Docker 驱动，`CONVERTERS_DIR` 不再提供配置。数据库新增 `converter_instances` 表，`backends` 表新增 `source`（旧版 `engine` / `capabilities_json` 与 `request_logs.route_rule` / `route_reason` 列不再使用，旧库可保留忽略）。
+
+---
 
 ## 11. 注意事项与已知限制
 
