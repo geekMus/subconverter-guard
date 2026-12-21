@@ -6,6 +6,7 @@ import { api } from "../api";
 import { formatBytes } from "../format";
 import EmptyState from "./ui/EmptyState.vue";
 import UiButton from "./ui/UiButton.vue";
+import UiScrollArea from "./ui/UiScrollArea.vue";
 import UiSelect from "./ui/UiSelect.vue";
 
 const props = defineProps<{
@@ -272,7 +273,11 @@ async function runConvertTest() {
 
           <div>
             <h3 class="st-convert-subtitle">返回内容预览（前 2 KB）</h3>
-            <pre class="st-code-block max-h-64 overflow-auto whitespace-pre-wrap !bg-soft text-[11px] leading-relaxed">{{ testResult.preview || "(没有返回内容)" }}</pre>
+            <UiScrollArea
+              as="pre"
+              axis="both"
+              class="st-code-block max-h-64 whitespace-pre-wrap !bg-soft text-[11px] leading-relaxed"
+            >{{ testResult.preview || "(没有返回内容)" }}</UiScrollArea>
           </div>
         </div>
       </section>

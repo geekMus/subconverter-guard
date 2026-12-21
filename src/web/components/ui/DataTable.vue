@@ -273,6 +273,7 @@ function onRowClick(row: T) {
       :row-key="rowKeyOf"
       :height="tableHeight"
       :max-height="resolvedMaxHeight"
+      scrollbar-always-on
       :empty-text="emptyText"
       :row-class-name="rowClassFor"
       :class="['st-data-table__table', tableClass]"

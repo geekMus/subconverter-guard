@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { X } from "lucide-vue-next";
 import { computed } from "vue";
+import UiScrollArea from "./UiScrollArea.vue";
 
 const props = withDefaults(
   defineProps<{
@@ -54,9 +55,9 @@ const width = computed(() => {
         </el-button>
       </header>
     </template>
-    <div class="st-dialog-body">
+    <UiScrollArea class="st-dialog-body" axis="y">
       <slot />
-    </div>
+    </UiScrollArea>
     <template v-if="$slots.footer" #footer>
       <footer class="st-dialog-foot">
         <slot name="footer" />
