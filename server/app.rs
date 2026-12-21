@@ -1270,6 +1270,14 @@ pub fn build_admin_router(state: AppState) -> Router {
             post(crate::converters::auto_update_sweep_handler),
         )
         .route(
+            "/api/admin/converters/tasks",
+            get(crate::converters::list_tasks_handler),
+        )
+        .route(
+            "/api/admin/converters/tasks/{task_id}",
+            get(crate::converters::get_task_handler),
+        )
+        .route(
             "/api/admin/converters/{id}",
             get(crate::converters::get_instance_handler)
                 .patch(crate::converters::patch_instance_handler)
@@ -4682,6 +4690,33 @@ mod tests {
             .unwrap()
     }
 
+    async fn wait_converter_task<A>(
+        client: &reqwest::Client,
+        admin_base: &str,
+        task_id: u64,
+        auth: &A,
+    ) -> serde_json::Value
+    where
+        A: Fn(reqwest::RequestBuilder) -> reqwest::RequestBuilder,
+    {
+        for _ in 0..200 {
+            let detail: serde_json::Value = auth(client
+                .get(format!("{admin_base}/api/admin/converters/tasks/{task_id}")))
+                .send()
+                .await
+                .unwrap()
+                .json()
+                .await
+                .unwrap();
+            let task = detail["task"].clone();
+            if matches!(task["status"].as_str(), Some("success" | "error")) {
+                return task;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+        panic!("converter task {task_id} did not finish in time");
+    }
+
     fn mock_converter_router(state: MockConverterState) -> Router {
         Router::new()
             .route("/version", axum_get(mock_conv_version))
@@ -5494,6 +5529,21 @@ mod tests {
         assert_eq!(res.status(), StatusCode::OK);
         assert!(res.text().await.unwrap().contains("subgate-dock1"));
 
+        // Async operation tasks expose status and incremental logs.
+        let async_check = auth(client
+            .post(format!("{admin_base}/api/admin/converters/{dock_id}/check-update?async=1")))
+            .send().await.unwrap();
+        assert_eq!(async_check.status(), StatusCode::ACCEPTED);
+        let async_check_body: serde_json::Value = async_check.json().await.unwrap();
+        let check_task_id = async_check_body["task"]["id"].as_u64().unwrap();
+        let check_task = wait_converter_task(&client, &admin_base, check_task_id, &auth).await;
+        assert_eq!(check_task["status"], "success", "{check_task}");
+        assert_eq!(check_task["action"], "check-update");
+        assert!(check_task["logs"].as_array().unwrap().len() >= 3, "{check_task}");
+        let task_list: serde_json::Value = auth(client.get(format!("{admin_base}/api/admin/converters/tasks")))
+            .send().await.unwrap().json().await.unwrap();
+        assert!(task_list["tasks"].as_array().unwrap().iter().any(|t| t["id"] == check_task_id));
+
         // Uninstall removes containers and managed backends.
         let del_dock = auth(client.delete(format!("{admin_base}/api/admin/converters/{dock_id}")))
             .send().await.unwrap();
@@ -5503,6 +5553,54 @@ mod tests {
             .send().await.unwrap().json().await.unwrap();
         let items_final = backends_final["items"].as_array().unwrap();
         assert!(!items_final.iter().any(|item| item["id"] == dock_backend_id));
+
+        // Async install and async uninstall complete as tracked tasks with logs.
+        docker_state.local_images.lock().unwrap().clear();
+        docker_state.image_refs.lock().unwrap().clear();
+        let async_install = auth(client.post(format!("{admin_base}/api/admin/converters?async=1")))
+            .json(&json!({
+                "name": "dock2",
+                "engine": "subconverter",
+                "driver": "docker",
+                "image": "tindy2013/subconverter:latest",
+                "port": conv_port,
+                "dockerConfig": { "network": "bridge", "mounts": [], "ports": [], "dns": [], "extraHosts": [], "restartPolicy": "no" }
+            }))
+            .send().await.unwrap();
+        assert_eq!(async_install.status(), StatusCode::ACCEPTED);
+        let async_install_body: serde_json::Value = async_install.json().await.unwrap();
+        let install_task_id = async_install_body["task"]["id"].as_u64().unwrap();
+        let install_task = wait_converter_task(&client, &admin_base, install_task_id, &auth).await;
+        assert_eq!(install_task["status"], "success", "{install_task}");
+        assert_eq!(install_task["action"], "install");
+        let install_logs = install_task["logs"].as_array().unwrap();
+        assert!(
+            install_logs.iter().any(|line| line["text"].as_str().unwrap_or("").contains("健康检查通过")),
+            "{install_task}"
+        );
+        assert!(
+            install_logs.iter().any(|line| line["text"].as_str().unwrap_or("").contains("镜像拉取完成")),
+            "{install_task}"
+        );
+        let installed_async: serde_json::Value = auth(client.get(format!("{admin_base}/api/admin/converters")))
+            .send().await.unwrap().json().await.unwrap();
+        let dock2 = installed_async["items"].as_array().unwrap().iter()
+            .find(|item| item["name"] == "dock2").expect("dock2 installed");
+        assert_eq!(dock2["status"], "running");
+        let dock2_id = dock2["id"].as_i64().unwrap();
+        let async_delete = auth(client
+            .delete(format!("{admin_base}/api/admin/converters/{dock2_id}?async=1")))
+            .send().await.unwrap();
+        assert_eq!(async_delete.status(), StatusCode::ACCEPTED);
+        let async_delete_body: serde_json::Value = async_delete.json().await.unwrap();
+        let delete_task_id = async_delete_body["task"]["id"].as_u64().unwrap();
+        let delete_task = wait_converter_task(&client, &admin_base, delete_task_id, &auth).await;
+        assert_eq!(delete_task["status"], "success", "{delete_task}");
+        assert_eq!(delete_task["action"], "uninstall");
+        assert_eq!(mock_container_count(&docker_state), 0);
+        let after_async_delete: serde_json::Value = auth(client.get(format!("{admin_base}/api/admin/converters")))
+            .send().await.unwrap().json().await.unwrap();
+        assert!(!after_async_delete["items"].as_array().unwrap().iter().any(|item| item["name"] == "dock2"));
         let _ = std::fs::remove_dir_all(&state.config.converters_dir);
     }
 

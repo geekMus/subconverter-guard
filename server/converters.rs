@@ -1,7 +1,7 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::path::PathBuf;
 use std::process::Stdio;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex as StdMutex};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
@@ -135,15 +135,363 @@ impl ConverterRecord {
     }
 }
 
+const MAX_CONVERTER_TASKS: usize = 40;
+const MAX_TASK_LOG_LINES: usize = 500;
+
+#[derive(Debug, Clone)]
+struct ConverterTaskLog {
+    at: i64,
+    level: String,
+    text: String,
+}
+
+#[derive(Debug, Clone)]
+struct ConverterTask {
+    id: u64,
+    action: String,
+    instance_id: Option<i64>,
+    instance_name: String,
+    status: String,
+    stage: String,
+    stage_label: String,
+    message: String,
+    error: String,
+    created_at: i64,
+    started_at: Option<i64>,
+    finished_at: Option<i64>,
+    logs: Vec<ConverterTaskLog>,
+}
+
+impl ConverterTask {
+    fn is_active(&self) -> bool {
+        self.status == "queued" || self.status == "running"
+    }
+
+    fn summary_json(&self) -> Value {
+        json!({
+            "id": self.id,
+            "action": self.action,
+            "instanceId": self.instance_id,
+            "instanceName": self.instance_name,
+            "status": self.status,
+            "stage": self.stage,
+            "stageLabel": self.stage_label,
+            "message": self.message,
+            "error": if self.error.is_empty() { Value::Null } else { json!(self.error) },
+            "createdAt": self.created_at,
+            "startedAt": self.started_at,
+            "finishedAt": self.finished_at,
+            "logCount": self.logs.len(),
+        })
+    }
+
+    fn detail_json(&self) -> Value {
+        let mut value = self.summary_json();
+        let logs: Vec<Value> = self
+            .logs
+            .iter()
+            .map(|line| json!({ "at": line.at, "level": line.level, "text": line.text }))
+            .collect();
+        value["logs"] = json!(logs);
+        value
+    }
+}
+
+#[derive(Default)]
+struct ConverterTaskStore {
+    next_id: u64,
+    tasks: VecDeque<ConverterTask>,
+}
+
+impl ConverterTaskStore {
+    fn create(&mut self, action: &str, instance_id: Option<i64>, instance_name: &str) -> u64 {
+        let now = now_ms();
+        let floor = now as u64 * 1000;
+        if self.next_id < floor {
+            self.next_id = floor;
+        }
+        self.next_id += 1;
+        let id = self.next_id;
+        while self.tasks.len() >= MAX_CONVERTER_TASKS {
+            if let Some(pos) = self.tasks.iter().position(|task| !task.is_active()) {
+                self.tasks.remove(pos);
+            } else {
+                self.tasks.pop_front();
+            }
+        }
+        self.tasks.push_back(ConverterTask {
+            id,
+            action: action.to_string(),
+            instance_id,
+            instance_name: instance_name.to_string(),
+            status: "queued".into(),
+            stage: "queued".into(),
+            stage_label: "排队等待".into(),
+            message: "等待执行".into(),
+            error: String::new(),
+            created_at: now,
+            started_at: None,
+            finished_at: None,
+            logs: vec![ConverterTaskLog {
+                at: now,
+                level: "info".into(),
+                text: "任务已创建，等待执行".into(),
+            }],
+        });
+        id
+    }
+
+    fn task(&self, id: u64) -> Option<&ConverterTask> {
+        self.tasks.iter().find(|task| task.id == id)
+    }
+
+    fn task_mut(&mut self, id: u64) -> Option<&mut ConverterTask> {
+        self.tasks.iter_mut().find(|task| task.id == id)
+    }
+
+    fn list_json(&self) -> Vec<Value> {
+        self.tasks.iter().rev().map(ConverterTask::summary_json).collect()
+    }
+
+    fn active_count(&self) -> usize {
+        self.tasks.iter().filter(|task| task.is_active()).count()
+    }
+}
+
 #[derive(Clone, Default)]
 pub struct ConverterService {
     pub ops: Arc<AsyncMutex<()>>,
+    tasks: Arc<StdMutex<ConverterTaskStore>>,
 }
 
 impl ConverterService {
     pub fn new() -> Self {
         Self::default()
     }
+
+    fn tasks(&self) -> std::sync::MutexGuard<'_, ConverterTaskStore> {
+        self.tasks.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    fn create_task(&self, action: &str, instance_id: Option<i64>, instance_name: &str) -> u64 {
+        self.tasks().create(action, instance_id, instance_name)
+    }
+
+    fn update_task(&self, id: u64, apply: impl FnOnce(&mut ConverterTask)) {
+        if let Some(task) = self.tasks().task_mut(id) {
+            apply(task);
+        }
+    }
+
+    fn task_summary(&self, id: u64) -> Option<Value> {
+        self.tasks().task(id).map(ConverterTask::summary_json)
+    }
+
+    fn task_detail(&self, id: u64) -> Option<Value> {
+        self.tasks().task(id).map(ConverterTask::detail_json)
+    }
+
+    fn tasks_snapshot(&self) -> (Vec<Value>, usize) {
+        let store = self.tasks();
+        (store.list_json(), store.active_count())
+    }
+}
+
+#[derive(Clone, Default)]
+struct TaskReporter {
+    service: Option<Arc<ConverterService>>,
+    task_id: Option<u64>,
+}
+
+impl TaskReporter {
+    fn new(service: Arc<ConverterService>, task_id: u64) -> Self {
+        Self {
+            service: Some(service),
+            task_id: Some(task_id),
+        }
+    }
+
+    fn noop() -> Self {
+        Self::default()
+    }
+
+    fn log(&self, level: &str, text: impl Into<String>) {
+        let raw = text.into();
+        let trimmed = raw.trim();
+        if trimmed.is_empty() {
+            return;
+        }
+        let clipped: String = trimmed.chars().take(600).collect();
+        let at = now_ms();
+        let (Some(service), Some(task_id)) = (&self.service, self.task_id) else {
+            return;
+        };
+        service.update_task(task_id, |task| {
+            task.logs.push(ConverterTaskLog {
+                at,
+                level: level.to_string(),
+                text: clipped,
+            });
+            if task.logs.len() > MAX_TASK_LOG_LINES {
+                let overflow = task.logs.len() - MAX_TASK_LOG_LINES;
+                task.logs.drain(0..overflow);
+            }
+        });
+    }
+
+    fn info(&self, text: impl Into<String>) {
+        self.log("info", text);
+    }
+
+    fn success(&self, text: impl Into<String>) {
+        self.log("success", text);
+    }
+
+    fn warn(&self, text: impl Into<String>) {
+        self.log("warn", text);
+    }
+
+    fn error(&self, text: impl Into<String>) {
+        self.log("error", text);
+    }
+
+    fn stage(&self, stage: &str, label: &str, message: impl Into<String>) {
+        let message = message.into();
+        let (Some(service), Some(task_id)) = (&self.service, self.task_id) else {
+            return;
+        };
+        service.update_task(task_id, |task| {
+            task.stage = stage.to_string();
+            task.stage_label = label.to_string();
+            task.message = message;
+        });
+    }
+
+    fn set_instance_id(&self, instance_id: i64) {
+        let (Some(service), Some(task_id)) = (&self.service, self.task_id) else {
+            return;
+        };
+        service.update_task(task_id, |task| {
+            task.instance_id = Some(instance_id);
+        });
+    }
+
+    fn mark_running(&self, stage: &str, label: &str, message: &str) {
+        let now = now_ms();
+        let (Some(service), Some(task_id)) = (&self.service, self.task_id) else {
+            return;
+        };
+        service.update_task(task_id, |task| {
+            task.status = "running".into();
+            task.started_at = Some(now);
+            task.stage = stage.to_string();
+            task.stage_label = label.to_string();
+            task.message = message.to_string();
+        });
+    }
+
+    fn finish_ok(&self, message: &str) {
+        let now = now_ms();
+        let text = if message.trim().is_empty() { "操作已完成" } else { message.trim() };
+        let (Some(service), Some(task_id)) = (&self.service, self.task_id) else {
+            return;
+        };
+        service.update_task(task_id, |task| {
+            task.status = "success".into();
+            task.finished_at = Some(now);
+            task.stage = "done".into();
+            task.stage_label = "已完成".into();
+            task.message = text.to_string();
+            task.error.clear();
+            let repeated = task.logs.last().is_some_and(|line| line.text == text);
+            if !repeated {
+                task.logs.push(ConverterTaskLog {
+                    at: now,
+                    level: "success".into(),
+                    text: text.to_string(),
+                });
+            }
+        });
+    }
+
+    fn finish_err(&self, error: &str) {
+        let now = now_ms();
+        let text = if error.trim().is_empty() { "操作失败" } else { error.trim() };
+        let (Some(service), Some(task_id)) = (&self.service, self.task_id) else {
+            return;
+        };
+        service.update_task(task_id, |task| {
+            task.status = "error".into();
+            task.finished_at = Some(now);
+            task.stage = "failed".into();
+            task.stage_label = "执行失败".into();
+            task.message = text.to_string();
+            task.error = text.to_string();
+            let final_text = format!("执行失败：{text}");
+            let repeated = task.logs.last().is_some_and(|line| line.text == final_text);
+            if !repeated {
+                task.logs.push(ConverterTaskLog {
+                    at: now,
+                    level: "error".into(),
+                    text: final_text,
+                });
+            }
+        });
+    }
+}
+
+fn query_wants_async(query: &HashMap<String, String>) -> bool {
+    query
+        .get("async")
+        .is_some_and(|value| matches!(value.to_ascii_lowercase().as_str(), "1" | "true" | "yes"))
+}
+
+fn spawn_converter_task<F, Fut>(
+    state: &AppState,
+    action: &str,
+    instance_id: Option<i64>,
+    instance_name: &str,
+    initial_stage: &str,
+    initial_label: &str,
+    work: F,
+) -> Value
+where
+    F: FnOnce(AppState, TaskReporter) -> Fut + Send + 'static,
+    Fut: std::future::Future<Output = Result<String, String>> + Send + 'static,
+{
+    let service = state.converters.clone();
+    let task_id = service.create_task(action, instance_id, instance_name);
+    let reporter = TaskReporter::new(service.clone(), task_id);
+    let summary = service.task_summary(task_id).unwrap_or(Value::Null);
+    let st = state.clone();
+    let task_reporter = reporter.clone();
+    let stage = initial_stage.to_string();
+    let label = initial_label.to_string();
+    tokio::spawn(async move {
+        let guard = match st.converters.ops.try_lock() {
+            Ok(guard) => guard,
+            Err(_) => {
+                task_reporter.info("等待前一个转换器操作完成...");
+                st.converters.ops.lock().await
+            }
+        };
+        task_reporter.mark_running(&stage, &label, &format!("正在{label}..."));
+        task_reporter.info(format!("开始执行：{label}"));
+        match work(st.clone(), task_reporter.clone()).await {
+            Ok(message) => task_reporter.finish_ok(&message),
+            Err(error) => task_reporter.finish_err(&error),
+        }
+        drop(guard);
+    });
+    summary
+}
+
+fn accepted_task(task: Value) -> Response {
+    (
+        StatusCode::ACCEPTED,
+        Json(json!({ "ok": true, "async": true, "task": task })),
+    )
+        .into_response()
 }
 
 pub const DOCKER_DEFAULT_RESTART_POLICY: &str = "no";
@@ -1236,7 +1584,7 @@ impl DockerClient {
         ))
     }
 
-    async fn pull_image(&self, image: &str) -> Result<(), String> {
+    async fn pull_image(&self, image: &str, reporter: &TaskReporter) -> Result<(), String> {
         let (_, repo, tag) = parse_image_ref(image);
         let full_repo = {
             let (registry, _, _) = parse_image_ref(image);
@@ -1250,7 +1598,8 @@ impl DockerClient {
             "/images/create?{}",
             qs(&[("fromImage", &full_repo), ("tag", &tag)])
         ));
-        let response = self
+        reporter.info(format!("开始拉取镜像：{image}"));
+        let mut response = self
             .http
             .post(url)
             .timeout(Duration::from_secs(600))
@@ -1258,21 +1607,64 @@ impl DockerClient {
             .await
             .map_err(|err| format!("拉取镜像失败：{}", err.without_url()))?;
         let status = response.status();
-        let text = response.text().await.unwrap_or_default();
         if !status.is_success() {
+            let text = response.text().await.unwrap_or_default();
             return Err(format!(
                 "拉取镜像失败：HTTP {} {}",
                 status.as_u16(),
                 text.chars().take(200).collect::<String>()
             ));
         }
-        for line in text.lines() {
-            if let Ok(value) = serde_json::from_str::<Value>(line)
-                && let Some(error) = value.get("error").and_then(Value::as_str)
-            {
-                return Err(format!("拉取镜像失败：{error}"));
+        let mut buffer = String::new();
+        let mut last_progress: HashMap<String, (String, i64)> = HashMap::new();
+        let mut saw_event = false;
+        loop {
+            let chunk = response
+                .chunk()
+                .await
+                .map_err(|err| format!("读取镜像拉取进度失败：{}", err.without_url()))?;
+            let Some(chunk) = chunk else {
+                break;
+            };
+            buffer.push_str(&String::from_utf8_lossy(&chunk));
+            while let Some(pos) = buffer.find('\n') {
+                let line: String = buffer[..pos].chars().filter(|ch| *ch != '\r').collect();
+                buffer.drain(..=pos);
+                let trimmed = line.trim();
+                if trimmed.is_empty() {
+                    continue;
+                }
+                if let Ok(value) = serde_json::from_str::<Value>(trimmed) {
+                    saw_event = true;
+                    if let Some(error) = value.get("error").and_then(Value::as_str) {
+                        return Err(format!("拉取镜像失败：{error}"));
+                    }
+                    if let Some(text) = format_docker_pull_progress(&value, &mut last_progress) {
+                        reporter.info(text);
+                    }
+                } else {
+                    reporter.info(trimmed.to_string());
+                }
             }
         }
+        let tail = buffer.trim();
+        if !tail.is_empty() {
+            if let Ok(value) = serde_json::from_str::<Value>(tail) {
+                saw_event = true;
+                if let Some(error) = value.get("error").and_then(Value::as_str) {
+                    return Err(format!("拉取镜像失败：{error}"));
+                }
+                if let Some(text) = format_docker_pull_progress(&value, &mut last_progress) {
+                    reporter.info(text);
+                }
+            } else {
+                reporter.info(tail.to_string());
+            }
+        }
+        if !saw_event {
+            reporter.info("镜像仓库未返回逐层进度，拉取请求已完成");
+        }
+        reporter.success(format!("镜像拉取完成：{image}"));
         Ok(())
     }
 
@@ -1280,19 +1672,30 @@ impl DockerClient {
         self.get_json(&format!("/images/{image}/json")).await
     }
 
-    async fn ensure_image_id(&self, image: &str) -> Result<(String, bool), String> {
+    async fn ensure_image_id(
+        &self,
+        image: &str,
+        reporter: &TaskReporter,
+    ) -> Result<(String, bool), String> {
         if let Ok(info) = self.inspect_image(image).await {
             if let Some(id) = info.get("Id").and_then(Value::as_str).filter(|v| !v.is_empty()) {
+                reporter.info(format!(
+                    "本地已存在镜像：{image}（{}），跳过拉取",
+                    short_digest(id)
+                ));
                 return Ok((id.to_string(), false));
             }
         }
-        self.pull_image(image).await?;
+        reporter.info(format!("本地未找到镜像：{image}，准备从镜像仓库拉取"));
+        reporter.stage("pull", "拉取镜像", format!("正在拉取镜像：{image}"));
+        self.pull_image(image, reporter).await?;
         let info = self.inspect_image(image).await?;
         let id = info
             .get("Id")
             .and_then(Value::as_str)
             .filter(|v| !v.is_empty())
             .ok_or_else(|| "镜像拉取成功但无法获取镜像 ID".to_string())?;
+        reporter.info(format!("镜像就绪：{image}（{}）", short_digest(id)));
         Ok((id.to_string(), true))
     }
 
@@ -1525,12 +1928,19 @@ async fn wait_instance_healthy(
     http: &reqwest::Client,
     base_url: &str,
     timeout: Duration,
+    reporter: &TaskReporter,
 ) -> Result<String, String> {
     if base_url.trim().is_empty() {
         return Err("无法确定实例健康检查地址".into());
     }
     let started = Instant::now();
     let mut last_error = String::new();
+    let mut last_wait_log = Instant::now();
+    reporter.info(format!(
+        "等待实例健康检查：{}/version（超时 {} 秒）",
+        base_url.trim_end_matches('/'),
+        timeout.as_secs()
+    ));
     while started.elapsed() < timeout {
         let version_url = format!("{}/version", base_url.trim_end_matches('/'));
         match http
@@ -1542,11 +1952,13 @@ async fn wait_instance_healthy(
             Ok(response) if response.status().is_success() => {
                 let text = response.text().await.unwrap_or_default();
                 let trimmed = text.trim();
-                return Ok(if trimmed.is_empty() {
+                let version = if trimmed.is_empty() {
                     "unknown".into()
                 } else {
                     trimmed.chars().take(120).collect()
-                });
+                };
+                reporter.success(format!("健康检查通过：{version}"));
+                return Ok(version);
             }
             Ok(response) => {
                 last_error = format!("HTTP {}", response.status().as_u16());
@@ -1554,6 +1966,14 @@ async fn wait_instance_healthy(
             Err(err) => {
                 last_error = err.without_url().to_string();
             }
+        }
+        if last_wait_log.elapsed() >= Duration::from_secs(5) {
+            reporter.info(format!(
+                "仍在等待实例就绪（已等待 {} 秒）：{}",
+                started.elapsed().as_secs(),
+                last_error
+            ));
+            last_wait_log = Instant::now();
         }
         tokio::time::sleep(Duration::from_millis(400)).await;
     }
@@ -1766,12 +2186,21 @@ fn build_view(state: &AppState, inst: &ConverterRecord) -> Value {
 async fn start_container_instance(
     state: &AppState,
     inst: &mut ConverterRecord,
+    reporter: &TaskReporter,
 ) -> Result<String, String> {
+    reporter.stage("network", "准备容器网络", "正在解析 Docker 网络与实例配置");
     let (docker, settings) = docker_deps(state).await?;
     let network = resolve_instance_network(&docker, &inst, &settings).await;
+    reporter.info(format!("使用 Docker 网络：{network}"));
     if !inst.container_id.is_empty()
         && let Ok(info) = docker.inspect_container(&inst.container_id).await
     {
+        reporter.stage("starting", "启动容器", "复用已有容器并启动");
+        reporter.info(format!(
+            "复用已有容器：{}（{}）",
+            if inst.container_name.is_empty() { "-" } else { &inst.container_name },
+            short_digest(&inst.container_id)
+        ));
         docker.start_container(&inst.container_id).await?;
         let info2 = docker
             .inspect_container(&inst.container_id)
@@ -1781,24 +2210,40 @@ async fn start_container_instance(
         if ip.is_empty() {
             return Err("无法获取容器 IP 地址".into());
         }
+        reporter.info(format!("容器已启动，容器 IP：{ip}"));
         let url = container_url(&ip, inst.port);
-        wait_instance_healthy(&direct_http(), &url, HEALTH_TIMEOUT).await?;
+        reporter.stage("health", "等待实例就绪", "容器已启动，等待健康检查通过");
+        wait_instance_healthy(&direct_http(), &url, HEALTH_TIMEOUT, reporter).await?;
+        reporter.stage("backend", "登记托管后端", "同步托管后端并启用流量");
         sync_managed_backend(state, inst, &url, true).await?;
+        reporter.success("托管后端已登记并启用");
         inst.status = "running".into();
         inst.last_error = String::new();
+        reporter.success("容器实例已启动");
         return Ok("容器实例已启动".into());
     }
-    let (image_id, _) = docker.ensure_image_id(&inst.image).await?;
+    reporter.stage("image", "准备镜像", "检查本地镜像或从镜像仓库拉取");
+    let (image_id, _) = docker.ensure_image_id(&inst.image, reporter).await?;
+    reporter.stage("digest", "解析镜像摘要", "正在读取远端镜像摘要");
     let digest = resolve_remote_digest(&docker, &state.http, &inst.image)
         .await
         .unwrap_or_else(|_| image_id.clone());
+    reporter.info(format!("镜像摘要：{}", short_digest(&digest)));
+    reporter.stage("create", "创建容器", "正在创建并启动 Docker 容器");
     let (container_id, container_name, ip) =
         match create_container(&docker, inst, &image_id, &network).await {
             Ok(value) => value,
             Err(err) => return Err(err),
         };
+    reporter.info(format!(
+        "容器已创建并启动：{}（{}），容器 IP：{ip}",
+        container_name,
+        short_digest(&container_id)
+    ));
     let url = container_url(&ip, inst.port);
-    if let Err(err) = wait_instance_healthy(&direct_http(), &url, HEALTH_TIMEOUT).await {
+    reporter.stage("health", "等待实例就绪", "容器已启动，等待健康检查通过");
+    if let Err(err) = wait_instance_healthy(&direct_http(), &url, HEALTH_TIMEOUT, reporter).await {
+        reporter.warn("健康检查失败，正在清理临时容器");
         cleanup_container(&docker, &container_id).await;
         return Err(format!("容器启动后健康检查失败：{err}"));
     }
@@ -1806,12 +2251,16 @@ async fn start_container_instance(
     inst.container_name = container_name;
     inst.image_id = image_id;
     inst.current_digest = digest;
+    reporter.stage("backend", "登记托管后端", "同步托管后端并启用流量");
     if let Err(err) = sync_managed_backend(state, inst, &url, true).await {
+        reporter.warn("登记托管后端失败，正在清理临时容器");
         cleanup_container(&docker, &inst.container_id).await;
         return Err(err);
     }
+    reporter.success("托管后端已登记并启用");
     inst.status = "running".into();
     inst.last_error = String::new();
+    reporter.success("容器实例已创建并启动");
     Ok("容器实例已创建并启动".into())
 }
 
@@ -1826,6 +2275,7 @@ fn ensure_docker_instance(inst: &ConverterRecord) -> Result<(), String> {
 async fn start_instance_inner(
     state: &AppState,
     inst: &mut ConverterRecord,
+    reporter: &TaskReporter,
 ) -> Result<String, String> {
     if let Err(err) = ensure_docker_instance(inst) {
         inst.status = "error".into();
@@ -1833,7 +2283,7 @@ async fn start_instance_inner(
         let _ = save_instance(state, inst).await;
         return Err(err);
     }
-    let result = start_container_instance(state, inst).await;
+    let result = start_container_instance(state, inst, reporter).await;
     match &result {
         Ok(message) => inst.message = message.clone(),
         Err(err) => {
@@ -1848,15 +2298,22 @@ async fn start_instance_inner(
 async fn stop_instance_inner(
     state: &AppState,
     inst: &mut ConverterRecord,
+    reporter: &TaskReporter,
 ) -> Result<String, String> {
     ensure_docker_instance(inst)?;
-    let result = {
-        let (docker, _) = docker_deps(state).await?;
-        if !inst.container_id.is_empty() {
-            let _ = docker.stop_container(&inst.container_id).await;
-        }
-        Ok("容器实例已停止".to_string())
-    };
+    reporter.stage("stopping", "停止容器", "正在停止 Docker 容器并停用托管后端");
+    let (docker, _) = docker_deps(state).await?;
+    if inst.container_id.is_empty() {
+        reporter.info("实例未关联容器，直接更新实例状态");
+    } else {
+        reporter.info(format!(
+            "停止容器：{}（{}）",
+            if inst.container_name.is_empty() { "-" } else { &inst.container_name },
+            short_digest(&inst.container_id)
+        ));
+        let _ = docker.stop_container(&inst.container_id).await;
+        reporter.info("Docker 容器已停止");
+    }
     inst.status = "stopped".into();
     inst.message = "实例已停止".into();
     inst.last_error = String::new();
@@ -1867,9 +2324,11 @@ async fn stop_instance_inner(
         record.updated_at = now_ms();
         let _ = state.db.update_backend(&record);
         let _ = crate::admin::reload_pool_from_db(state);
+        reporter.info(format!("已停用托管后端：#{backend_id}"));
     }
     let _ = save_instance(state, inst).await;
-    result
+    reporter.success("实例已停止");
+    Ok("容器实例已停止".into())
 }
 
 struct UpdateOutcome {
@@ -1898,114 +2357,138 @@ async fn check_update_inner(
 async fn update_instance_inner(
     state: &AppState,
     mut inst: ConverterRecord,
+    reporter: &TaskReporter,
 ) -> Result<UpdateOutcome, String> {
     ensure_docker_instance(&inst)?;
     inst.last_checked_at = Some(now_ms());
+    reporter.stage("check", "检查远端镜像", format!("检查镜像更新：{}", inst.image));
+    let (docker, settings) = docker_deps(state).await?;
+    let network = resolve_instance_network(&docker, &inst, &settings).await;
+    reporter.info(format!("当前容器网络：{network}"));
+    let remote_digest = resolve_remote_digest(&docker, &state.http, &inst.image).await?;
+    let current = if inst.current_digest.is_empty() {
+        inst.image_id.clone()
+    } else {
+        inst.current_digest.clone()
+    };
+    reporter.info(format!("当前摘要：{}", short_digest(&current)));
+    reporter.info(format!("远端摘要：{}", short_digest(&remote_digest)));
+    if !inst.current_digest.is_empty() && remote_digest == current && remote_digest != inst.image_id
     {
-        let (docker, settings) = docker_deps(state).await?;
-        let network = resolve_instance_network(&docker, &inst, &settings).await;
-        let remote_digest = resolve_remote_digest(&docker, &state.http, &inst.image).await?;
-        let current = if inst.current_digest.is_empty() {
-            inst.image_id.clone()
-        } else {
-            inst.current_digest.clone()
-        };
-        if !inst.current_digest.is_empty() && remote_digest == current && remote_digest != inst.image_id
-        {
-            inst.message = "已是最新版本".into();
-            inst.last_error = String::new();
-            save_instance(state, &mut inst).await?;
-            return Ok(UpdateOutcome {
-                updated: false,
-                message: "已是最新版本".into(),
-                from: current.clone(),
-                to: current,
-            });
-        }
-        docker.pull_image(&inst.image).await?;
-        let image_info = docker.inspect_image(&inst.image).await?;
-        let new_image_id = image_info
-            .get("Id")
-            .and_then(Value::as_str)
-            .filter(|value| !value.is_empty())
-            .ok_or_else(|| "更新镜像后无法获取镜像 ID".to_string())?
-            .to_string();
-        if new_image_id == inst.image_id && remote_digest == current {
-            inst.message = "已是最新版本".into();
-            inst.last_error = String::new();
-            save_instance(state, &mut inst).await?;
-            return Ok(UpdateOutcome {
-                updated: false,
-                message: "已是最新版本".into(),
-                from: current.clone(),
-                to: current,
-            });
-        }
-        let old = inst.clone();
-        let mut old_stopped = false;
-        if needs_stop_before_recreate(&inst.docker_config()) && !old.container_id.is_empty() {
-            if let Ok(info) = docker.inspect_container(&old.container_id).await
-                && info
-                    .pointer("/State/Running")
-                    .and_then(Value::as_bool)
-                    .unwrap_or(false)
-            {
-                if let Err(err) = docker.stop_container(&old.container_id).await {
-                    return Err(format!("更新失败（停止旧容器失败）：{err}"));
-                }
-                old_stopped = true;
-            }
-        }
-        let (new_container_id, new_container_name, ip) =
-            match create_container(&docker, &inst, &new_image_id, &network).await {
-                Ok(value) => value,
-                Err(err) => {
-                    restore_stopped_old(&docker, &old, old_stopped).await;
-                    let mut failed = old.clone();
-                    failed.last_error = format!("更新失败：{err}");
-                    save_instance(state, &mut failed).await?;
-                    return Err(format!("更新失败：{err}"));
-                }
-            };
-        let new_url = container_url(&ip, inst.port);
-        if let Err(err) = wait_instance_healthy(&direct_http(), &new_url, HEALTH_TIMEOUT).await {
-            cleanup_container(&docker, &new_container_id).await;
-            restore_stopped_old(&docker, &old, old_stopped).await;
-            let mut failed = old.clone();
-            failed.last_error = format!("更新失败（新容器健康检查未通过）：{err}");
-            save_instance(state, &mut failed).await?;
-            return Err(format!("更新失败（新容器健康检查未通过）：{err}"));
-        }
-        inst.previous_image = old.image.clone();
-        inst.previous_digest = old.current_digest.clone();
-        inst.previous_image_id = old.image_id.clone();
-        inst.container_id = new_container_id;
-        inst.container_name = new_container_name;
-        inst.image_id = new_image_id;
-        inst.current_digest = remote_digest.clone();
-        inst.status = "running".into();
-        inst.last_update_at = Some(now_ms());
+        inst.message = "已是最新版本".into();
         inst.last_error = String::new();
-        inst.message = format!("已更新到 {}", short_digest(&remote_digest));
-        if let Err(err) = sync_managed_backend(state, &mut inst, &new_url, true).await {
-            cleanup_container(&docker, &inst.container_id).await;
-            restore_stopped_old(&docker, &old, old_stopped).await;
-            let mut failed = old.clone();
-            failed.last_error = format!("更新失败（切换后端失败）：{err}");
-            save_instance(state, &mut failed).await?;
-            return Err(err);
-        }
         save_instance(state, &mut inst).await?;
-        if !old.container_id.is_empty() {
-            cleanup_container(&docker, &old.container_id).await;
-        }
-        Ok(UpdateOutcome {
-            updated: true,
-            message: inst.message.clone(),
-            from: current,
-            to: remote_digest,
-        })
+        reporter.success("远端镜像与当前版本一致，无需更新");
+        return Ok(UpdateOutcome {
+            updated: false,
+            message: "已是最新版本".into(),
+            from: current.clone(),
+            to: current,
+        });
     }
+    reporter.stage("pull", "拉取镜像", "正在拉取最新镜像");
+    docker.pull_image(&inst.image, reporter).await?;
+    let image_info = docker.inspect_image(&inst.image).await?;
+    let new_image_id = image_info
+        .get("Id")
+        .and_then(Value::as_str)
+        .filter(|value| !value.is_empty())
+        .ok_or_else(|| "更新镜像后无法获取镜像 ID".to_string())?
+        .to_string();
+    if new_image_id == inst.image_id && remote_digest == current {
+        inst.message = "已是最新版本".into();
+        inst.last_error = String::new();
+        save_instance(state, &mut inst).await?;
+        reporter.success("镜像内容未变化，已是最新版本");
+        return Ok(UpdateOutcome {
+            updated: false,
+            message: "已是最新版本".into(),
+            from: current.clone(),
+            to: current,
+        });
+    }
+    let old = inst.clone();
+    let mut old_stopped = false;
+    if needs_stop_before_recreate(&inst.docker_config()) && !old.container_id.is_empty() {
+        if let Ok(info) = docker.inspect_container(&old.container_id).await
+            && info
+                .pointer("/State/Running")
+                .and_then(Value::as_bool)
+                .unwrap_or(false)
+        {
+            reporter.info("当前配置需要先停止旧容器");
+            if let Err(err) = docker.stop_container(&old.container_id).await {
+                return Err(format!("更新失败（停止旧容器失败）：{err}"));
+            }
+            old_stopped = true;
+        }
+    }
+    reporter.stage("create", "创建新容器", "使用新镜像创建并启动容器");
+    reporter.info(format!("创建新容器：网络 {network}"));
+    let (new_container_id, new_container_name, ip) =
+        match create_container(&docker, &inst, &new_image_id, &network).await {
+            Ok(value) => value,
+            Err(err) => {
+                restore_stopped_old(&docker, &old, old_stopped).await;
+                let mut failed = old.clone();
+                failed.last_error = format!("更新失败：{err}");
+                save_instance(state, &mut failed).await?;
+                return Err(format!("更新失败：{err}"));
+            }
+        };
+    reporter.info(format!(
+        "新容器已创建并启动：{}（{}），容器 IP：{ip}",
+        new_container_name,
+        short_digest(&new_container_id)
+    ));
+    let new_url = container_url(&ip, inst.port);
+    reporter.stage("health", "等待新容器就绪", "等待新容器健康检查通过");
+    if let Err(err) = wait_instance_healthy(&direct_http(), &new_url, HEALTH_TIMEOUT, reporter).await {
+        reporter.warn("新容器健康检查未通过，正在清理并恢复旧版本");
+        cleanup_container(&docker, &new_container_id).await;
+        restore_stopped_old(&docker, &old, old_stopped).await;
+        let mut failed = old.clone();
+        failed.last_error = format!("更新失败（新容器健康检查未通过）：{err}");
+        save_instance(state, &mut failed).await?;
+        return Err(format!("更新失败（新容器健康检查未通过）：{err}"));
+    }
+    inst.previous_image = old.image.clone();
+    inst.previous_digest = old.current_digest.clone();
+    inst.previous_image_id = old.image_id.clone();
+    inst.container_id = new_container_id;
+    inst.container_name = new_container_name;
+    inst.image_id = new_image_id;
+    inst.current_digest = remote_digest.clone();
+    inst.status = "running".into();
+    inst.last_update_at = Some(now_ms());
+    inst.last_error = String::new();
+    inst.message = format!("已更新到 {}", short_digest(&remote_digest));
+    reporter.stage("backend", "切换托管后端", "正在将托管后端指向新容器");
+    if let Err(err) = sync_managed_backend(state, &mut inst, &new_url, true).await {
+        cleanup_container(&docker, &inst.container_id).await;
+        restore_stopped_old(&docker, &old, old_stopped).await;
+        let mut failed = old.clone();
+        failed.last_error = format!("更新失败（切换后端失败）：{err}");
+        save_instance(state, &mut failed).await?;
+        return Err(err);
+    }
+    reporter.success("托管后端已切换到新容器");
+    save_instance(state, &mut inst).await?;
+    if !old.container_id.is_empty() {
+        reporter.info("清理旧容器与临时资源");
+        cleanup_container(&docker, &old.container_id).await;
+    }
+    reporter.success(format!(
+        "更新完成：{} → {}",
+        short_digest(&current),
+        short_digest(&remote_digest)
+    ));
+    Ok(UpdateOutcome {
+        updated: true,
+        message: inst.message.clone(),
+        from: current,
+        to: remote_digest,
+    })
 }
 
 fn short_digest(digest: &str) -> String {
@@ -2013,89 +2496,206 @@ fn short_digest(digest: &str) -> String {
     cleaned.chars().take(12).collect()
 }
 
+fn format_docker_pull_progress(
+    value: &Value,
+    last: &mut HashMap<String, (String, i64)>,
+) -> Option<String> {
+    let status = value.get("status").and_then(Value::as_str)?.trim();
+    if status.is_empty() {
+        return None;
+    }
+    let id = value.get("id").and_then(Value::as_str).unwrap_or("").trim();
+    let progress = value.get("progress").and_then(Value::as_str).unwrap_or("").trim();
+    let key = if id.is_empty() {
+        "__global__".to_string()
+    } else {
+        id.to_string()
+    };
+    if id.is_empty() {
+        if last
+            .get(&key)
+            .is_some_and(|(previous, _)| previous == status)
+        {
+            return None;
+        }
+        last.insert(key, (status.to_string(), -1));
+        return Some(if progress.is_empty() {
+            status.to_string()
+        } else {
+            format!("{status} {progress}")
+        });
+    }
+    let current = value
+        .pointer("/progressDetail/current")
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
+    let total = value
+        .pointer("/progressDetail/total")
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
+    let percent = if total > 0 {
+        ((current.min(total) * 100) / total) as i64
+    } else {
+        -1
+    };
+    let is_progress = matches!(status, "Downloading" | "Extracting" | "Waiting");
+    if is_progress && percent >= 0 {
+        let bucket = percent / 10;
+        if last
+            .get(&key)
+            .is_some_and(|(previous, previous_bucket)| previous == status && *previous_bucket == bucket)
+        {
+            return None;
+        }
+        last.insert(key, (status.to_string(), bucket));
+        let percent_text = format!("{percent}%");
+        let progress_text = if progress.is_empty() || progress.starts_with(&percent_text) {
+            if progress.is_empty() {
+                percent_text
+            } else {
+                progress.to_string()
+            }
+        } else {
+            format!("{percent_text} {progress}")
+        };
+        return Some(format!("{id}：{status} {progress_text}"));
+    }
+    if last
+        .get(&key)
+        .is_some_and(|(previous, _)| previous == status)
+    {
+        return None;
+    }
+    last.insert(key, (status.to_string(), -1));
+    Some(if progress.is_empty() {
+        format!("{id}：{status}")
+    } else {
+        format!("{id}：{status} {progress}")
+    })
+}
+
 async fn rollback_instance_inner(
     state: &AppState,
     mut inst: ConverterRecord,
+    reporter: &TaskReporter,
 ) -> Result<String, String> {
     ensure_docker_instance(&inst)?;
-    {
-        if inst.previous_image_id.is_empty() {
-            return Err("没有可回滚的历史镜像版本".into());
-        }
-        let (docker, settings) = docker_deps(state).await?;
-        let network = resolve_instance_network(&docker, &inst, &settings).await;
-        let target_image_id = inst.previous_image_id.clone();
-        docker
-            .inspect_image(&target_image_id)
-            .await
-            .map_err(|_| "历史镜像已不在本地，无法回滚，请先重新拉取对应镜像".to_string())?;
-        let old = inst.clone();
-        let mut old_stopped = false;
-        if needs_stop_before_recreate(&inst.docker_config()) && !old.container_id.is_empty() {
-            if let Ok(info) = docker.inspect_container(&old.container_id).await
-                && info
-                    .pointer("/State/Running")
-                    .and_then(Value::as_bool)
-                    .unwrap_or(false)
-            {
-                if let Err(err) = docker.stop_container(&old.container_id).await {
-                    return Err(format!("回滚失败（停止旧容器失败）：{err}"));
-                }
-                old_stopped = true;
-            }
-        }
-        let (new_container_id, new_container_name, ip) =
-            match create_container(&docker, &inst, &target_image_id, &network).await {
-                Ok(value) => value,
-                Err(err) => {
-                    restore_stopped_old(&docker, &old, old_stopped).await;
-                    return Err(format!("回滚失败：{err}"));
-                }
-            };
-        let new_url = container_url(&ip, inst.port);
-        if let Err(err) = wait_instance_healthy(&direct_http(), &new_url, HEALTH_TIMEOUT).await {
-            cleanup_container(&docker, &new_container_id).await;
-            restore_stopped_old(&docker, &old, old_stopped).await;
-            return Err(format!("回滚失败（旧版本健康检查未通过）：{err}"));
-        }
-        inst.previous_image = old.image.clone();
-        inst.previous_digest = old.current_digest.clone();
-        inst.previous_image_id = old.image_id.clone();
-        inst.container_id = new_container_id;
-        inst.container_name = new_container_name;
-        inst.image_id = target_image_id;
-        inst.current_digest = old.previous_digest.clone();
-        inst.status = "running".into();
-        inst.last_error = String::new();
-        inst.last_update_at = Some(now_ms());
-        inst.message = format!("已回滚到 {}", short_digest(&inst.current_digest));
-        if let Err(err) = sync_managed_backend(state, &mut inst, &new_url, true).await {
-            cleanup_container(&docker, &inst.container_id).await;
-            restore_stopped_old(&docker, &old, old_stopped).await;
-            let mut failed = old.clone();
-            failed.last_error = format!("回滚失败（切换后端失败）：{err}");
-            save_instance(state, &mut failed).await?;
-            return Err(err);
-        }
-        save_instance(state, &mut inst).await?;
-        if !old.container_id.is_empty() {
-            cleanup_container(&docker, &old.container_id).await;
-        }
-        Ok(inst.message.clone())
+    reporter.stage("check", "检查回滚目标", "确认上一版本镜像是否可用");
+    if inst.previous_image_id.is_empty() {
+        return Err("没有可回滚的历史镜像版本".into());
     }
+    let (docker, settings) = docker_deps(state).await?;
+    let network = resolve_instance_network(&docker, &inst, &settings).await;
+    let target_image_id = inst.previous_image_id.clone();
+    reporter.info(format!("回滚目标镜像 ID：{}", short_digest(&target_image_id)));
+    reporter.info(format!("目标摘要：{}", short_digest(&inst.previous_digest)));
+    docker
+        .inspect_image(&target_image_id)
+        .await
+        .map_err(|_| "历史镜像已不在本地，无法回滚，请先重新拉取对应镜像".to_string())?;
+    reporter.info("本地镜像存在，准备重建容器");
+    let old = inst.clone();
+    let mut old_stopped = false;
+    if needs_stop_before_recreate(&inst.docker_config()) && !old.container_id.is_empty() {
+        if let Ok(info) = docker.inspect_container(&old.container_id).await
+            && info
+                .pointer("/State/Running")
+                .and_then(Value::as_bool)
+                .unwrap_or(false)
+        {
+            reporter.info("当前配置需要先停止旧容器");
+            if let Err(err) = docker.stop_container(&old.container_id).await {
+                return Err(format!("回滚失败（停止旧容器失败）：{err}"));
+            }
+            old_stopped = true;
+        }
+    }
+    reporter.stage("create", "创建回滚容器", "正在使用历史镜像创建容器");
+    reporter.info(format!("创建回滚容器：网络 {network}"));
+    let (new_container_id, new_container_name, ip) =
+        match create_container(&docker, &inst, &target_image_id, &network).await {
+            Ok(value) => value,
+            Err(err) => {
+                restore_stopped_old(&docker, &old, old_stopped).await;
+                return Err(format!("回滚失败：{err}"));
+            }
+        };
+    reporter.info(format!(
+        "回滚容器已启动：{}（{}），容器 IP：{ip}",
+        new_container_name,
+        short_digest(&new_container_id)
+    ));
+    let new_url = container_url(&ip, inst.port);
+    reporter.stage("health", "等待回滚容器就绪", "等待历史版本健康检查通过");
+    if let Err(err) = wait_instance_healthy(&direct_http(), &new_url, HEALTH_TIMEOUT, reporter).await {
+        reporter.warn("历史版本健康检查未通过，正在清理并恢复原容器");
+        cleanup_container(&docker, &new_container_id).await;
+        restore_stopped_old(&docker, &old, old_stopped).await;
+        return Err(format!("回滚失败（旧版本健康检查未通过）：{err}"));
+    }
+    inst.previous_image = old.image.clone();
+    inst.previous_digest = old.current_digest.clone();
+    inst.previous_image_id = old.image_id.clone();
+    inst.container_id = new_container_id;
+    inst.container_name = new_container_name;
+    inst.image_id = target_image_id;
+    inst.current_digest = old.previous_digest.clone();
+    inst.status = "running".into();
+    inst.last_error = String::new();
+    inst.last_update_at = Some(now_ms());
+    inst.message = format!("已回滚到 {}", short_digest(&inst.current_digest));
+    reporter.stage("backend", "切换托管后端", "正在将托管后端指向回滚容器");
+    if let Err(err) = sync_managed_backend(state, &mut inst, &new_url, true).await {
+        cleanup_container(&docker, &inst.container_id).await;
+        restore_stopped_old(&docker, &old, old_stopped).await;
+        let mut failed = old.clone();
+        failed.last_error = format!("回滚失败（切换后端失败）：{err}");
+        save_instance(state, &mut failed).await?;
+        return Err(err);
+    }
+    reporter.success("托管后端已切换到回滚容器");
+    save_instance(state, &mut inst).await?;
+    if !old.container_id.is_empty() {
+        reporter.info("清理原容器");
+        cleanup_container(&docker, &old.container_id).await;
+    }
+    reporter.success(inst.message.clone());
+    Ok(inst.message.clone())
 }
 
-async fn uninstall_instance_inner(state: &AppState, inst: &ConverterRecord) -> Result<(), String> {
+async fn uninstall_instance_inner(
+    state: &AppState,
+    inst: &ConverterRecord,
+    reporter: &TaskReporter,
+) -> Result<(), String> {
+    reporter.stage("cleanup", "清理容器", "正在停止并移除转换器容器");
     if inst.driver == "docker" {
         if let Ok((docker, _)) = docker_deps(state).await && !inst.container_id.is_empty() {
+            reporter.info(format!(
+                "停止并移除容器：{}（{}）",
+                if inst.container_name.is_empty() { "-" } else { &inst.container_name },
+                short_digest(&inst.container_id)
+            ));
             cleanup_container(&docker, &inst.container_id).await;
+            reporter.info("容器清理请求已完成");
+        } else {
+            reporter.info("实例没有关联的 Docker 容器，跳过容器清理");
         }
+    } else {
+        reporter.info("受管进程模式已移除，仅清理记录");
+    }
+    reporter.stage("backend", "移除托管后端", "正在移除实例关联的托管后端");
+    if let Some(backend_id) = inst.backend_id {
+        reporter.info(format!("移除托管后端：#{backend_id}"));
     }
     remove_managed_backend(state, inst.backend_id);
+    reporter.stage("delete", "删除实例记录", "正在删除转换器实例记录");
     state
         .db
         .delete_converter(inst.id)
         .map_err(|err| format!("删除转换器实例失败：{err}"))?;
+    reporter.info(format!("实例记录已删除：#{}", inst.id));
+    reporter.success(format!("实例「{}」已卸载", inst.name));
     Ok(())
 }
 
@@ -2167,45 +2767,104 @@ async fn load_instance(state: &AppState, id: i64) -> Result<ConverterRecord, Str
 // Public lifecycle operations (serialized through ConverterService.ops)
 // ---------------------------------------------------------------------------
 
-pub async fn start_instance(state: &AppState, id: i64) -> Result<String, String> {
-    let _guard = state.converters.ops.lock().await;
+async fn start_instance_locked(
+    state: &AppState,
+    id: i64,
+    reporter: &TaskReporter,
+) -> Result<String, String> {
     let mut inst = load_instance(state, id).await?;
     ensure_docker_instance(&inst)?;
     if inst.status == "running" {
+        reporter.info("实例已处于运行状态，无需启动");
         return Ok("实例已在运行".into());
     }
-    start_instance_inner(state, &mut inst).await
+    reporter.info(format!(
+        "加载实例配置：{} | 镜像：{} | 端口：{}",
+        inst.name, inst.image, inst.port
+    ));
+    reporter.stage("image", "准备镜像", "检查本地镜像或从镜像仓库拉取");
+    start_instance_inner(state, &mut inst, reporter).await
+}
+
+pub async fn start_instance(state: &AppState, id: i64) -> Result<String, String> {
+    let _guard = state.converters.ops.lock().await;
+    start_instance_locked(state, id, &TaskReporter::noop()).await
+}
+
+async fn stop_instance_locked(
+    state: &AppState,
+    id: i64,
+    reporter: &TaskReporter,
+) -> Result<String, String> {
+    let mut inst = load_instance(state, id).await?;
+    ensure_docker_instance(&inst)?;
+    if inst.status == "stopped" {
+        reporter.info("实例已处于停止状态");
+        return Ok("实例已停止".into());
+    }
+    stop_instance_inner(state, &mut inst, reporter).await
 }
 
 pub async fn stop_instance(state: &AppState, id: i64) -> Result<String, String> {
     let _guard = state.converters.ops.lock().await;
+    stop_instance_locked(state, id, &TaskReporter::noop()).await
+}
+
+async fn restart_instance_locked(
+    state: &AppState,
+    id: i64,
+    reporter: &TaskReporter,
+) -> Result<String, String> {
     let mut inst = load_instance(state, id).await?;
     ensure_docker_instance(&inst)?;
-    if inst.status == "stopped" {
-        return Ok("实例已停止".into());
+    reporter.stage("restart", "重启实例", "正在重启容器实例");
+    if inst.status == "running" {
+        reporter.info("先停止当前运行中的容器");
+        if let Err(err) = stop_instance_inner(state, &mut inst, reporter).await {
+            reporter.warn(format!("停止旧容器时出现警告：{err}"));
+        }
     }
-    stop_instance_inner(state, &mut inst).await
+    inst = load_instance(state, id).await?;
+    reporter.stage("start", "启动容器", "正在重新启动容器");
+    start_instance_inner(state, &mut inst, reporter).await
 }
 
 pub async fn restart_instance(state: &AppState, id: i64) -> Result<String, String> {
     let _guard = state.converters.ops.lock().await;
+    restart_instance_locked(state, id, &TaskReporter::noop()).await
+}
+
+async fn check_update_instance_locked(
+    state: &AppState,
+    id: i64,
+    reporter: &TaskReporter,
+) -> Result<(bool, String, String), String> {
     let mut inst = load_instance(state, id).await?;
     ensure_docker_instance(&inst)?;
-    if inst.status == "running" {
-        let _ = stop_instance_inner(state, &mut inst).await;
+    reporter.stage("check", "检查远端更新", format!("检查镜像更新：{}", inst.image));
+    let (available, current, latest) = check_update_inner(state, &inst).await?;
+    reporter.info(format!("当前摘要：{}", short_digest(&current)));
+    reporter.info(format!("远端摘要：{}", short_digest(&latest)));
+    if available {
+        reporter.success(format!(
+            "发现新版本：{} → {}",
+            short_digest(&current),
+            short_digest(&latest)
+        ));
+    } else {
+        reporter.success("当前已是最新版本");
     }
-    inst = load_instance(state, id).await?;
-    start_instance_inner(state, &mut inst).await
+    inst.last_checked_at = Some(now_ms());
+    inst.last_error = String::new();
+    save_instance(state, &mut inst).await?;
+    Ok((available, current, latest))
 }
 
 pub async fn check_update_instance(state: &AppState, id: i64) -> Result<Value, String> {
     let _guard = state.converters.ops.lock().await;
-    let mut inst = load_instance(state, id).await?;
-    ensure_docker_instance(&inst)?;
-    let (available, current, latest) = check_update_inner(state, &inst).await?;
-    inst.last_checked_at = Some(now_ms());
-    inst.last_error = String::new();
-    save_instance(state, &mut inst).await?;
+    let (available, current, latest) =
+        check_update_instance_locked(state, id, &TaskReporter::noop()).await?;
+    let inst = load_instance(state, id).await?;
     Ok(json!({
         "updateAvailable": available,
         "current": current,
@@ -2214,11 +2873,19 @@ pub async fn check_update_instance(state: &AppState, id: i64) -> Result<Value, S
     }))
 }
 
-pub async fn update_instance(state: &AppState, id: i64) -> Result<Value, String> {
-    let _guard = state.converters.ops.lock().await;
+async fn update_instance_locked(
+    state: &AppState,
+    id: i64,
+    reporter: &TaskReporter,
+) -> Result<UpdateOutcome, String> {
     let inst = load_instance(state, id).await?;
     ensure_docker_instance(&inst)?;
-    let outcome = update_instance_inner(state, inst).await?;
+    update_instance_inner(state, inst, reporter).await
+}
+
+pub async fn update_instance(state: &AppState, id: i64) -> Result<Value, String> {
+    let _guard = state.converters.ops.lock().await;
+    let outcome = update_instance_locked(state, id, &TaskReporter::noop()).await?;
     let fresh = load_instance(state, id).await?;
     Ok(json!({
         "updated": outcome.updated,
@@ -2229,19 +2896,37 @@ pub async fn update_instance(state: &AppState, id: i64) -> Result<Value, String>
     }))
 }
 
-pub async fn rollback_instance_api(state: &AppState, id: i64) -> Result<Value, String> {
-    let _guard = state.converters.ops.lock().await;
+async fn rollback_instance_locked(
+    state: &AppState,
+    id: i64,
+    reporter: &TaskReporter,
+) -> Result<String, String> {
     let inst = load_instance(state, id).await?;
     ensure_docker_instance(&inst)?;
-    let message = rollback_instance_inner(state, inst).await?;
+    rollback_instance_inner(state, inst, reporter).await
+}
+
+pub async fn rollback_instance_api(state: &AppState, id: i64) -> Result<Value, String> {
+    let _guard = state.converters.ops.lock().await;
+    let message = rollback_instance_locked(state, id, &TaskReporter::noop()).await?;
     let fresh = load_instance(state, id).await?;
     Ok(json!({ "ok": true, "message": message, "instance": build_view(state, &fresh) }))
+}
+
+async fn uninstall_instance_locked(
+    state: &AppState,
+    id: i64,
+    reporter: &TaskReporter,
+) -> Result<String, String> {
+    let inst = load_instance(state, id).await?;
+    uninstall_instance_inner(state, &inst, reporter).await?;
+    Ok(format!("已卸载转换器实例：{}", inst.name))
 }
 
 pub async fn uninstall_instance(state: &AppState, id: i64) -> Result<String, String> {
     let _guard = state.converters.ops.lock().await;
     let inst = load_instance(state, id).await?;
-    uninstall_instance_inner(state, &inst).await?;
+    uninstall_instance_inner(state, &inst, &TaskReporter::noop()).await?;
     Ok("实例已卸载".into())
 }
 
@@ -2266,8 +2951,7 @@ pub struct AutoUpdateResult {
     pub message: String,
 }
 
-pub async fn auto_update_sweep(state: &AppState) -> Vec<AutoUpdateResult> {
-    let _guard = state.converters.ops.lock().await;
+async fn auto_update_sweep_locked(state: &AppState, reporter: &TaskReporter) -> Vec<AutoUpdateResult> {
     let instances = state.db.list_converters().unwrap_or_default();
     let now = now_ms();
     let mut results = Vec::new();
@@ -2279,18 +2963,25 @@ pub async fn auto_update_sweep(state: &AppState) -> Vec<AutoUpdateResult> {
         if let Some(last) = inst.last_checked_at
             && now - last < interval_ms
         {
+            reporter.info(format!("跳过实例「{}」：尚未到检查间隔", inst.name));
             continue;
         }
+        reporter.stage("update", "自动更新检查", format!("检查实例「{}」", inst.name));
+        reporter.info(format!("开始自动更新检查：{}", inst.name));
         inst.last_checked_at = Some(now);
         let _ = state.db.update_converter(&inst);
-        match update_instance_inner(state, inst.clone()).await {
-            Ok(outcome) => results.push(AutoUpdateResult {
-                instance_id: inst.id,
-                name: inst.name.clone(),
-                updated: outcome.updated,
-                message: outcome.message,
-            }),
+        match update_instance_inner(state, inst.clone(), reporter).await {
+            Ok(outcome) => {
+                reporter.info(format!("实例「{}」：{}", inst.name, outcome.message));
+                results.push(AutoUpdateResult {
+                    instance_id: inst.id,
+                    name: inst.name.clone(),
+                    updated: outcome.updated,
+                    message: outcome.message,
+                });
+            }
             Err(err) => {
+                reporter.error(format!("实例「{}」自动更新失败：{err}", inst.name));
                 if let Ok(Some(mut fresh)) = state.db.get_converter(inst.id) {
                     fresh.last_error = format!("自动更新失败：{err}");
                     let _ = state.db.update_converter(&fresh);
@@ -2307,6 +2998,11 @@ pub async fn auto_update_sweep(state: &AppState) -> Vec<AutoUpdateResult> {
     results
 }
 
+pub async fn auto_update_sweep(state: &AppState) -> Vec<AutoUpdateResult> {
+    let _guard = state.converters.ops.lock().await;
+    auto_update_sweep_locked(state, &TaskReporter::noop()).await
+}
+
 async fn restore_stopped_old(docker: &DockerClient, old: &ConverterRecord, was_stopped: bool) {
     if was_stopped && !old.container_id.is_empty() {
         let _ = docker.start_container(&old.container_id).await;
@@ -2317,13 +3013,16 @@ async fn reconfigure_docker_instance_locked(
     state: &AppState,
     mut inst: ConverterRecord,
     new_cfg: DockerConfig,
+    reporter: &TaskReporter,
 ) -> Result<String, String> {
     if inst.driver != "docker" {
         return Err("仅 Docker 驱动实例支持容器配置".into());
     }
+    reporter.stage("prepare", "检查容器配置", "对比新旧容器配置");
     if inst.docker_config() == new_cfg {
         inst.message = "容器配置未变化".into();
         save_instance(state, &mut inst).await?;
+        reporter.info("容器配置没有变化");
         return Ok(inst.message);
     }
     let old = inst.clone();
@@ -2333,12 +3032,15 @@ async fn reconfigure_docker_instance_locked(
     } else {
         new_cfg.network.as_str()
     };
+    reporter.info("读取 Docker 网络配置");
     let network = resolve_network(&docker, configured_network).await;
+    reporter.info(format!("应用容器网络：{network}"));
     if inst.container_id.is_empty() {
         inst.set_docker_config(&new_cfg);
         inst.message = "容器配置已保存，将在启动时生效".into();
         inst.last_error = String::new();
         save_instance(state, &mut inst).await?;
+        reporter.info("实例尚未创建容器，配置已保存，将在启动时生效");
         return Ok(inst.message);
     }
     let info = match docker.inspect_container(&inst.container_id).await {
@@ -2351,6 +3053,7 @@ async fn reconfigure_docker_instance_locked(
             inst.message = "原容器不存在，配置已保存，将在启动时生效".into();
             inst.last_error = String::new();
             save_instance(state, &mut inst).await?;
+            reporter.warn("原容器不存在，配置已保存，将在启动时生效");
             return Ok(inst.message);
         }
     };
@@ -2359,6 +3062,7 @@ async fn reconfigure_docker_instance_locked(
         .and_then(Value::as_bool)
         .unwrap_or(false);
     if !was_running {
+        reporter.info("容器未运行，清理旧容器并保存配置");
         cleanup_container(&docker, &inst.container_id).await;
         inst.container_id.clear();
         inst.container_name.clear();
@@ -2371,10 +3075,12 @@ async fn reconfigure_docker_instance_locked(
         save_instance(state, &mut inst).await?;
         return Ok(inst.message);
     }
+    reporter.stage("image", "准备镜像", "检查重建容器所需镜像");
     let image_id = if !inst.image_id.is_empty() {
+        reporter.info(format!("复用当前镜像 ID：{}", short_digest(&inst.image_id)));
         inst.image_id.clone()
     } else {
-        let (id, _) = docker.ensure_image_id(&inst.image).await?;
+        let (id, _) = docker.ensure_image_id(&inst.image, reporter).await?;
         id
     };
     let mut candidate = inst.clone();
@@ -2382,11 +3088,14 @@ async fn reconfigure_docker_instance_locked(
     candidate.image_id = image_id.clone();
     let mut old_stopped = false;
     if needs_stop_before_recreate(&new_cfg) {
+        reporter.info("当前端口映射需要先停止旧容器");
         if let Err(err) = docker.stop_container(&old.container_id).await {
             return Err(format!("停止旧容器失败，无法重建：{err}"));
         }
         old_stopped = true;
     }
+    reporter.stage("create", "重建容器", "正在使用新配置创建并启动容器");
+    reporter.info(format!("创建新容器：网络 {network}"));
     let (new_container_id, new_container_name, ip) =
         match create_container(&docker, &candidate, &image_id, &network).await {
             Ok(value) => value,
@@ -2398,8 +3107,15 @@ async fn reconfigure_docker_instance_locked(
                 return Err(failed.last_error);
             }
         };
+    reporter.info(format!(
+        "新容器已创建并启动：{}（{}），容器 IP：{ip}",
+        new_container_name,
+        short_digest(&new_container_id)
+    ));
     let new_url = container_url(&ip, candidate.port);
-    if let Err(err) = wait_instance_healthy(&direct_http(), &new_url, HEALTH_TIMEOUT).await {
+    reporter.stage("health", "等待新容器就绪", "等待重建后的容器健康检查通过");
+    if let Err(err) = wait_instance_healthy(&direct_http(), &new_url, HEALTH_TIMEOUT, reporter).await {
+        reporter.warn("新容器健康检查未通过，正在清理并恢复旧容器");
         cleanup_container(&docker, &new_container_id).await;
         restore_stopped_old(&docker, &old, old_stopped).await;
         let mut failed = old.clone();
@@ -2413,6 +3129,7 @@ async fn reconfigure_docker_instance_locked(
     candidate.status = "running".into();
     candidate.last_error = String::new();
     candidate.message = "容器配置已更新并重建容器".into();
+    reporter.stage("backend", "切换托管后端", "正在将托管后端指向新容器");
     if let Err(err) = sync_managed_backend(state, &mut candidate, &new_url, true).await {
         cleanup_container(&docker, &new_container_id).await;
         restore_stopped_old(&docker, &old, old_stopped).await;
@@ -2421,10 +3138,13 @@ async fn reconfigure_docker_instance_locked(
         let _ = save_instance(state, &mut failed).await;
         return Err(failed.last_error);
     }
+    reporter.success("托管后端已切换到新容器");
     save_instance(state, &mut candidate).await?;
     if !old.container_id.is_empty() {
+        reporter.info("清理旧容器");
         cleanup_container(&docker, &old.container_id).await;
     }
+    reporter.success(candidate.message.clone());
     Ok(candidate.message)
 }
 
@@ -2816,44 +3536,35 @@ pub struct InstallConverterBody {
     pub docker_config: Option<DockerConfig>,
 }
 
-pub async fn install_instance_handler(
-    State(state): State<AppState>,
-    headers: HeaderMap,
-    Json(body): Json<InstallConverterBody>,
-) -> Response {
-    if let Some(r) = crate::admin::require_auth(&headers, &state) {
-        return r;
-    }
-    let name = match sanitize_converter_name(&body.name) {
-        Ok(name) => name,
-        Err(err) => return api_error(StatusCode::BAD_REQUEST, &err),
-    };
+async fn prepare_install_record(
+    state: &AppState,
+    body: &InstallConverterBody,
+) -> Result<ConverterRecord, (StatusCode, String)> {
+    let name = sanitize_converter_name(&body.name).map_err(|err| (StatusCode::BAD_REQUEST, err))?;
     if state.db.get_converter_by_name(&name).ok().flatten().is_some() {
-        return api_error(StatusCode::CONFLICT, "同名转换器实例已存在");
+        return Err((StatusCode::CONFLICT, "同名转换器实例已存在".into()));
     }
     let requested_engine = body.engine.trim().to_ascii_lowercase();
     if !requested_engine.is_empty() && requested_engine != "subconverter" {
-        return api_error(
-            StatusCode::BAD_REQUEST,
-            "当前仅支持 subconverter 转换器引擎",
-        );
+        return Err((StatusCode::BAD_REQUEST, "当前仅支持 subconverter 转换器引擎".into()));
     }
     let engine = "subconverter".to_string();
     let catalog_item = catalog_entry(&engine).unwrap_or(Value::Null);
     let driver = body
         .driver
+        .clone()
         .unwrap_or_else(|| "docker".into())
         .trim()
         .to_ascii_lowercase();
     if driver != "docker" {
-        return api_error(
+        return Err((
             StatusCode::BAD_REQUEST,
-            "仅支持 Docker 安装方式；受管进程模式已移除",
-        );
+            "仅支持 Docker 安装方式；受管进程模式已移除".into(),
+        ));
     }
     let port = body.port.unwrap_or(25500).max(1);
     if port == 0 {
-        return api_error(StatusCode::BAD_REQUEST, "端口无效");
+        return Err((StatusCode::BAD_REQUEST, "端口无效".into()));
     }
     let auto_update = body.auto_update.unwrap_or(false);
     let update_interval_sec = body
@@ -2861,9 +3572,7 @@ pub async fn install_instance_handler(
         .unwrap_or(DEFAULT_UPDATE_INTERVAL_SEC)
         .clamp(60, 86_400);
     let env_map = body.env.clone().unwrap_or_default();
-    if let Err(err) = validate_env_map(&env_map) {
-        return api_error(StatusCode::BAD_REQUEST, &err);
-    }
+    validate_env_map(&env_map).map_err(|err| (StatusCode::BAD_REQUEST, err))?;
     let mut record = ConverterRecord::new(&name, &engine, &driver);
     record.port = port;
     record.auto_update = auto_update;
@@ -2873,43 +3582,96 @@ pub async fn install_instance_handler(
         &format!("conv-{}", hex::encode(rand::random::<[u8; 16]>())),
         state.config.secret_key.as_deref(),
     );
+    let default_image = catalog_item
+        .get("image")
+        .and_then(Value::as_str)
+        .unwrap_or("tindy2013/subconverter:latest");
+    let raw_image = body
+        .image
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .unwrap_or(default_image);
+    let image = normalize_converter_image(&engine, raw_image)
+        .map_err(|err| (StatusCode::BAD_REQUEST, err))?;
+    record.image = image;
+    let docker_config = normalize_docker_config(body.docker_config.clone().unwrap_or_default())
+        .map_err(|err| (StatusCode::BAD_REQUEST, err))?;
+    if !docker_config.ip_address.is_empty()
+        && let Ok((docker, settings)) = docker_deps(state).await
     {
-        let default_image = catalog_item
-            .get("image")
-            .and_then(Value::as_str)
-            .unwrap_or("tindy2013/subconverter:latest");
-        let raw_image = body
-            .image
-            .as_deref()
-            .map(str::trim)
-            .filter(|value| !value.is_empty())
-            .unwrap_or(default_image);
-        let image = match normalize_converter_image(&engine, raw_image) {
-            Ok(image) => image,
-            Err(err) => return api_error(StatusCode::BAD_REQUEST, &err),
+        let configured_network = if docker_config.network.is_empty() {
+            settings.docker_network.as_str()
+        } else {
+            docker_config.network.as_str()
         };
-        record.image = image;
-        let docker_config = match normalize_docker_config(body.docker_config.unwrap_or_default()) {
-            Ok(cfg) => cfg,
-            Err(err) => return api_error(StatusCode::BAD_REQUEST, &err),
-        };
-        if !docker_config.ip_address.is_empty()
-            && let Ok((docker, settings)) = docker_deps(&state).await
+        let resolved_network = resolve_network(&docker, configured_network).await;
+        let details = docker.list_network_details().await.unwrap_or_default();
+        if let Err(err) = validate_static_ip(&details, &resolved_network, &docker_config.ip_address)
         {
-            let configured_network = if docker_config.network.is_empty() {
-                settings.docker_network.as_str()
-            } else {
-                docker_config.network.as_str()
-            };
-            let resolved_network = resolve_network(&docker, configured_network).await;
-            let details = docker.list_network_details().await.unwrap_or_default();
-            if let Err(err) =
-                validate_static_ip(&details, &resolved_network, &docker_config.ip_address)
-            {
-                return api_error(StatusCode::BAD_REQUEST, &err);
-            }
+            return Err((StatusCode::BAD_REQUEST, err));
         }
-        record.set_docker_config(&docker_config);
+    }
+    record.set_docker_config(&docker_config);
+    Ok(record)
+}
+
+pub async fn install_instance_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(query): Query<HashMap<String, String>>,
+    Json(body): Json<InstallConverterBody>,
+) -> Response {
+    if let Some(r) = crate::admin::require_auth(&headers, &state) {
+        return r;
+    }
+    let record = match prepare_install_record(&state, &body).await {
+        Ok(record) => record,
+        Err((status, err)) => return api_error(status, &err),
+    };
+    if query_wants_async(&query) {
+        let headers_clone = headers.clone();
+        let instance_name = record.name.clone();
+        let task = spawn_converter_task(
+            &state,
+            "install",
+            None,
+            &instance_name,
+            "prepare",
+            "准备安装",
+            move |st, reporter| async move {
+                reporter.stage("prepare", "准备安装", "正在校验配置并写入实例记录");
+                reporter.info(format!(
+                    "实例名称：{} | 引擎：{} | 镜像：{} | 端口：{}",
+                    record.name, record.engine, record.image, record.port
+                ));
+                let cfg = record.docker_config();
+                if !cfg.network.is_empty() {
+                    reporter.info(format!("已指定 Docker 网络：{}", cfg.network));
+                }
+                let mut record = st
+                    .db
+                    .insert_converter(&record)
+                    .map_err(|err| format!("创建转换器实例失败：{err}"))?;
+                reporter.set_instance_id(record.id);
+                reporter.info(format!("已创建实例记录：#{}", record.id));
+                crate::admin::audit(
+                    &st,
+                    Some(&headers_clone),
+                    "",
+                    "converters.install",
+                    &format!("#{} {}", record.id, record.name),
+                    &format!(
+                        "engine={} driver={} image={}",
+                        record.engine, record.driver, record.image
+                    ),
+                );
+                reporter.stage("start", "创建并启动容器", "开始拉取镜像并启动容器");
+                start_instance_inner(&st, &mut record, &reporter).await?;
+                Ok(format!("已安装并启动转换器：{}", record.name))
+            },
+        );
+        return accepted_task(task);
     }
     let mut record = match state.db.insert_converter(&record) {
         Ok(record) => record,
@@ -2928,7 +3690,7 @@ pub async fn install_instance_handler(
         &format!("#{} {}", record.id, record.name),
         &format!("engine={} driver={} image={}", record.engine, record.driver, record.image),
     );
-    match start_instance_inner(&state, &mut record).await {
+    match start_instance_inner(&state, &mut record, &TaskReporter::noop()).await {
         Ok(_) => {
             let fresh = load_instance(&state, record.id).await.unwrap_or(record);
             Json(json!({
@@ -2977,6 +3739,7 @@ pub async fn patch_instance_handler(
     State(state): State<AppState>,
     headers: HeaderMap,
     Path(id): Path<i64>,
+    Query(query): Query<HashMap<String, String>>,
     Json(body): Json<PatchConverterBody>,
 ) -> Response {
     if let Some(r) = crate::admin::require_auth(&headers, &state) {
@@ -2989,6 +3752,41 @@ pub async fn patch_instance_handler(
         },
         None => None,
     };
+    if query_wants_async(&query)
+        && let Some(cfg) = docker_config.clone()
+    {
+        let inst = match load_instance(&state, id).await {
+            Ok(inst) => inst,
+            Err(err) => return api_error(StatusCode::NOT_FOUND, &err),
+        };
+        if let Err(err) = ensure_docker_instance(&inst) {
+            return api_error(StatusCode::BAD_REQUEST, &err);
+        }
+        let name = inst.name.clone();
+        let auto_update = body.auto_update;
+        let interval = body.update_interval_sec;
+        let task = spawn_converter_task(
+            &state,
+            "configure",
+            Some(id),
+            &name,
+            "prepare",
+            "应用容器配置",
+            move |st, reporter| async move {
+                let mut inst = load_instance(&st, id).await?;
+                ensure_docker_instance(&inst)?;
+                if let Some(value) = auto_update {
+                    inst.auto_update = value;
+                }
+                if let Some(value) = interval {
+                    inst.update_interval_sec = value.clamp(60, 86_400);
+                }
+                reporter.info(format!("开始应用实例「{}」的新容器配置", inst.name));
+                reconfigure_docker_instance_locked(&st, inst, cfg, &reporter).await
+            },
+        );
+        return accepted_task(task);
+    }
     let _guard = state.converters.ops.lock().await;
     let mut inst = match load_instance(&state, id).await {
         Ok(inst) => inst,
@@ -3004,7 +3802,7 @@ pub async fn patch_instance_handler(
         inst.update_interval_sec = interval.clamp(60, 86_400);
     }
     if let Some(cfg) = docker_config {
-        let message = match reconfigure_docker_instance_locked(&state, inst, cfg).await {
+        let message = match reconfigure_docker_instance_locked(&state, inst, cfg, &TaskReporter::noop()).await {
             Ok(message) => message,
             Err(err) => {
                 let fresh = state.db.get_converter(id).ok().flatten();
@@ -3035,13 +3833,65 @@ pub async fn patch_instance_handler(
     }
 }
 
+pub async fn list_tasks_handler(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    if let Some(r) = crate::admin::require_auth(&headers, &state) {
+        return r;
+    }
+    let (tasks, active_count) = state.converters.tasks_snapshot();
+    Json(json!({ "tasks": tasks, "activeCount": active_count })).into_response()
+}
+
+pub async fn get_task_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(task_id): Path<u64>,
+) -> Response {
+    if let Some(r) = crate::admin::require_auth(&headers, &state) {
+        return r;
+    }
+    match state.converters.task_detail(task_id) {
+        Some(task) => Json(json!({ "task": task })).into_response(),
+        None => api_error(StatusCode::NOT_FOUND, "操作记录不存在或已过期"),
+    }
+}
+
 pub async fn delete_instance_handler(
     State(state): State<AppState>,
     headers: HeaderMap,
     Path(id): Path<i64>,
+    Query(query): Query<HashMap<String, String>>,
 ) -> Response {
     if let Some(r) = crate::admin::require_auth(&headers, &state) {
         return r;
+    }
+    if query_wants_async(&query) {
+        let inst = match load_instance(&state, id).await {
+            Ok(inst) => inst,
+            Err(err) => return api_error(StatusCode::NOT_FOUND, &err),
+        };
+        let name = inst.name.clone();
+        let headers_clone = headers.clone();
+        let task = spawn_converter_task(
+            &state,
+            "uninstall",
+            Some(id),
+            &name,
+            "cleanup",
+            "卸载实例",
+            move |st, reporter| async move {
+                let message = uninstall_instance_locked(&st, id, &reporter).await?;
+                crate::admin::audit(
+                    &st,
+                    Some(&headers_clone),
+                    "",
+                    "converters.uninstall",
+                    &format!("#{id}"),
+                    &message,
+                );
+                Ok(message)
+            },
+        );
+        return accepted_task(task);
     }
     match uninstall_instance(&state, id).await {
         Ok(message) => {
@@ -3063,9 +3913,42 @@ pub async fn start_instance_handler(
     State(state): State<AppState>,
     headers: HeaderMap,
     Path(id): Path<i64>,
+    Query(query): Query<HashMap<String, String>>,
 ) -> Response {
     if let Some(r) = crate::admin::require_auth(&headers, &state) {
         return r;
+    }
+    if query_wants_async(&query) {
+        let inst = match load_instance(&state, id).await {
+            Ok(inst) => inst,
+            Err(err) => return api_error(StatusCode::NOT_FOUND, &err),
+        };
+        if let Err(err) = ensure_docker_instance(&inst) {
+            return api_error(StatusCode::BAD_REQUEST, &err);
+        }
+        let name = inst.name.clone();
+        let headers_clone = headers.clone();
+        let task = spawn_converter_task(
+            &state,
+            "start",
+            Some(id),
+            &name,
+            "start",
+            "启动实例",
+            move |st, reporter| async move {
+                let message = start_instance_locked(&st, id, &reporter).await?;
+                crate::admin::audit(
+                    &st,
+                    Some(&headers_clone),
+                    "",
+                    "converters.start",
+                    &format!("#{id}"),
+                    &message,
+                );
+                Ok(message)
+            },
+        );
+        return accepted_task(task);
     }
     match start_instance(&state, id).await {
         Ok(message) => {
@@ -3101,9 +3984,42 @@ pub async fn stop_instance_handler(
     State(state): State<AppState>,
     headers: HeaderMap,
     Path(id): Path<i64>,
+    Query(query): Query<HashMap<String, String>>,
 ) -> Response {
     if let Some(r) = crate::admin::require_auth(&headers, &state) {
         return r;
+    }
+    if query_wants_async(&query) {
+        let inst = match load_instance(&state, id).await {
+            Ok(inst) => inst,
+            Err(err) => return api_error(StatusCode::NOT_FOUND, &err),
+        };
+        if let Err(err) = ensure_docker_instance(&inst) {
+            return api_error(StatusCode::BAD_REQUEST, &err);
+        }
+        let name = inst.name.clone();
+        let headers_clone = headers.clone();
+        let task = spawn_converter_task(
+            &state,
+            "stop",
+            Some(id),
+            &name,
+            "stop",
+            "停止实例",
+            move |st, reporter| async move {
+                let message = stop_instance_locked(&st, id, &reporter).await?;
+                crate::admin::audit(
+                    &st,
+                    Some(&headers_clone),
+                    "",
+                    "converters.stop",
+                    &format!("#{id}"),
+                    &message,
+                );
+                Ok(message)
+            },
+        );
+        return accepted_task(task);
     }
     match stop_instance(&state, id).await {
         Ok(message) => {
@@ -3119,9 +4035,42 @@ pub async fn restart_instance_handler(
     State(state): State<AppState>,
     headers: HeaderMap,
     Path(id): Path<i64>,
+    Query(query): Query<HashMap<String, String>>,
 ) -> Response {
     if let Some(r) = crate::admin::require_auth(&headers, &state) {
         return r;
+    }
+    if query_wants_async(&query) {
+        let inst = match load_instance(&state, id).await {
+            Ok(inst) => inst,
+            Err(err) => return api_error(StatusCode::NOT_FOUND, &err),
+        };
+        if let Err(err) = ensure_docker_instance(&inst) {
+            return api_error(StatusCode::BAD_REQUEST, &err);
+        }
+        let name = inst.name.clone();
+        let headers_clone = headers.clone();
+        let task = spawn_converter_task(
+            &state,
+            "restart",
+            Some(id),
+            &name,
+            "restart",
+            "重启实例",
+            move |st, reporter| async move {
+                let message = restart_instance_locked(&st, id, &reporter).await?;
+                crate::admin::audit(
+                    &st,
+                    Some(&headers_clone),
+                    "",
+                    "converters.restart",
+                    &format!("#{id}"),
+                    &message,
+                );
+                Ok(message)
+            },
+        );
+        return accepted_task(task);
     }
     match restart_instance(&state, id).await {
         Ok(message) => {
@@ -3137,9 +4086,42 @@ pub async fn check_update_handler(
     State(state): State<AppState>,
     headers: HeaderMap,
     Path(id): Path<i64>,
+    Query(query): Query<HashMap<String, String>>,
 ) -> Response {
     if let Some(r) = crate::admin::require_auth(&headers, &state) {
         return r;
+    }
+    if query_wants_async(&query) {
+        let inst = match load_instance(&state, id).await {
+            Ok(inst) => inst,
+            Err(err) => return api_error(StatusCode::NOT_FOUND, &err),
+        };
+        if let Err(err) = ensure_docker_instance(&inst) {
+            return api_error(StatusCode::BAD_REQUEST, &err);
+        }
+        let name = inst.name.clone();
+        let task_name = name.clone();
+        let task = spawn_converter_task(
+            &state,
+            "check-update",
+            Some(id),
+            &task_name,
+            "check",
+            "检查更新",
+            move |st, reporter| async move {
+                let (available, _current, latest) =
+                    check_update_instance_locked(&st, id, &reporter).await?;
+                if available {
+                    Ok(format!(
+                        "实例「{name}」发现新版本：{}",
+                        short_digest(&latest)
+                    ))
+                } else {
+                    Ok(format!("实例「{name}」已是最新版本"))
+                }
+            },
+        );
+        return accepted_task(task);
     }
     match check_update_instance(&state, id).await {
         Ok(value) => Json(value).into_response(),
@@ -3151,9 +4133,42 @@ pub async fn update_instance_handler(
     State(state): State<AppState>,
     headers: HeaderMap,
     Path(id): Path<i64>,
+    Query(query): Query<HashMap<String, String>>,
 ) -> Response {
     if let Some(r) = crate::admin::require_auth(&headers, &state) {
         return r;
+    }
+    if query_wants_async(&query) {
+        let inst = match load_instance(&state, id).await {
+            Ok(inst) => inst,
+            Err(err) => return api_error(StatusCode::NOT_FOUND, &err),
+        };
+        if let Err(err) = ensure_docker_instance(&inst) {
+            return api_error(StatusCode::BAD_REQUEST, &err);
+        }
+        let name = inst.name.clone();
+        let headers_clone = headers.clone();
+        let task = spawn_converter_task(
+            &state,
+            "update",
+            Some(id),
+            &name,
+            "check",
+            "更新实例",
+            move |st, reporter| async move {
+                let outcome = update_instance_locked(&st, id, &reporter).await?;
+                crate::admin::audit(
+                    &st,
+                    Some(&headers_clone),
+                    "",
+                    "converters.update",
+                    &format!("#{id}"),
+                    &outcome.message,
+                );
+                Ok(outcome.message)
+            },
+        );
+        return accepted_task(task);
     }
     match update_instance(&state, id).await {
         Ok(value) => {
@@ -3179,9 +4194,42 @@ pub async fn rollback_instance_handler(
     State(state): State<AppState>,
     headers: HeaderMap,
     Path(id): Path<i64>,
+    Query(query): Query<HashMap<String, String>>,
 ) -> Response {
     if let Some(r) = crate::admin::require_auth(&headers, &state) {
         return r;
+    }
+    if query_wants_async(&query) {
+        let inst = match load_instance(&state, id).await {
+            Ok(inst) => inst,
+            Err(err) => return api_error(StatusCode::NOT_FOUND, &err),
+        };
+        if let Err(err) = ensure_docker_instance(&inst) {
+            return api_error(StatusCode::BAD_REQUEST, &err);
+        }
+        let name = inst.name.clone();
+        let headers_clone = headers.clone();
+        let task = spawn_converter_task(
+            &state,
+            "rollback",
+            Some(id),
+            &name,
+            "check",
+            "回滚实例",
+            move |st, reporter| async move {
+                let message = rollback_instance_locked(&st, id, &reporter).await?;
+                crate::admin::audit(
+                    &st,
+                    Some(&headers_clone),
+                    "",
+                    "converters.rollback",
+                    &format!("#{id}"),
+                    &message,
+                );
+                Ok(message)
+            },
+        );
+        return accepted_task(task);
     }
     match rollback_instance_api(&state, id).await {
         Ok(value) => {
@@ -3214,9 +4262,30 @@ pub async fn logs_instance_handler(
 pub async fn auto_update_sweep_handler(
     State(state): State<AppState>,
     headers: HeaderMap,
+    Query(query): Query<HashMap<String, String>>,
 ) -> Response {
     if let Some(r) = crate::admin::require_auth(&headers, &state) {
         return r;
+    }
+    if query_wants_async(&query) {
+        let task = spawn_converter_task(
+            &state,
+            "auto-update",
+            None,
+            "全部实例",
+            "update",
+            "自动更新扫描",
+            move |st, reporter| async move {
+                let results = auto_update_sweep_locked(&st, &reporter).await;
+                let updated = results.iter().filter(|item| item.updated).count();
+                Ok(format!(
+                    "自动更新检查完成：处理 {} 个实例，{} 个已更新",
+                    results.len(),
+                    updated
+                ))
+            },
+        );
+        return accepted_task(task);
     }
     let results = auto_update_sweep(&state).await;
     Json(json!({ "ok": true, "results": results })).into_response()

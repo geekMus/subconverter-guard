@@ -410,7 +410,8 @@ SQLite 表：
   - 若实例配置了固定宿主机端口映射或固定容器 IP，重建/更新/回滚时会先停止旧容器以避免端口/IP 占用冲突，因此会出现短暂中断；端口冲突或 IP 校验失败导致启动失败时自动恢复旧容器。
   - 为保持 Docker API 最小权限，不提供 privileged、capabilities、device/GPU、host PID、自定义 Docker socket 等宿主机特权选项；以上功能仅依赖 `containers` / `networks` 等容器管理与网络查询接口（直接连接本机 socket 或受限 `docker-socket-proxy` 均可，代理模式无需新增放行项）。
 - **仅 Docker 安装**：安装对话框固定为 Docker 容器方式，按编号分区展示「1 转换器与镜像 → 2 实例与端口 → 3 网络与容器 → 4 挂载目录（端口声明与映射仅在需要时显示）→ 5 DNS 与 Hosts → 6 环境变量与自动更新」；端口默认只声明容器端口，只有用户显式填写宿主机 IP 与端口时才映射，不自动分配随机端口；挂载只有用户显式填写源路径与容器内路径后才生效，不自动创建匿名卷或随机宿主机路径；未指定字段不预填默认值，并在界面声明 Docker 默认行为。`POST /api/admin/converters` 校验所选转换器的官方镜像仓库（纯标签自动补全）并对 `driver=process` 返回 400；静态 IP 在创建记录前按网络子网/网关预校验，无效时直接返回 400。升级前遗留的进程模式实例会在启动时标记为不可用并禁用其托管后端，仅允许在页面卸载后改用 Docker 重新安装（旧数据库列保留忽略）。
-- **生命周期**：安装后自动启动并探测健康（`GET /version`）；支持启动、停止、重启、删除（卸载同时删除托管后端）、查看最近日志。
+- **生命周期**：安装后自动启动并探测健康（`GET /version`）；支持启动、停止、重启、删除（卸载同时删除托管后端）、查看容器日志。
+- **操作状态与实时日志**：安装、卸载、启动/停止/重启、检查更新、更新、回滚、修改容器配置与自动更新扫描均作为操作任务执行；后台在请求参数带 `?async=1` 时立即返回 `202 { task }`，任务记录状态（queued / running / success / error）、当前阶段、耗时与带时间戳的日志（内存保留最近 40 条任务、每条最多 500 行，服务重启后清空）。拉取镜像时按 Docker 逐层进度流式解析（按 10% 进度节流避免刷屏），并记录镜像检查、容器创建与启动、健康检查、托管后端登记、旧容器清理等步骤。页面右上角「操作记录」打开任务控制台：左侧为最近操作列表，右侧显示阶段与实时日志，支持自动滚动和复制日志；安装或执行实例操作后自动打开控制台并聚焦新任务，关闭后任务仍在后台继续执行，页头活动横幅与实例卡片会显示当前阶段并提供「查看日志」入口。实例卡片的「容器日志」用于查看容器 stdout / stderr 最近 300 行。
 - **更新与回滚**：
   - 先解析远端镜像摘要（优先 Docker Engine `/distribution/{image}/json`，失败时回退镜像仓库匿名 v2 接口），需要时拉取新镜像；采用蓝绿流程创建并启动新容器 → 健康检查 → 切换托管后端地址并清空缓存 → 删除旧容器。任何一步失败都会清理新容器、保留旧实例继续运行。成功后保留上一版本镜像 ID，可一键回滚。
   - 自动更新：每个实例可开启 `autoUpdate` 与 `updateIntervalSec`（60–86400 秒）；后台任务按 `CONVERTER_AUTO_UPDATE_CHECK_SEC`（默认 60 秒）扫描到期实例执行更新。也可在页面点击「立即执行自动更新检查」或调用 `POST /api/admin/converters/auto-update/run`。
@@ -435,7 +436,8 @@ SQLite 表：
 - `GET /api/admin/converters/catalog`：转换器目录（仅 subconverter，驱动仅 `docker`；仅含最新版镜像选项与仓库限制）、默认配置与安全警告
 - `GET /api/admin/converters` / `POST /api/admin/converters`：实例列表 / 安装（仅支持 `engine=subconverter` 与 `driver=docker`，其他引擎或进程驱动返回 400）
 - `PATCH /api/admin/converters/{id}` / `DELETE /api/admin/converters/{id}`：修改自动更新配置或 Docker 容器配置（`dockerConfig`，运行中实例会重建容器）/ 卸载（遗留进程模式实例仅允许卸载）
-- `POST /api/admin/converters/{id}/start|stop|restart|check-update|update|rollback`；`GET /api/admin/converters/{id}/logs?tail=200`
+- `POST /api/admin/converters/{id}/start|stop|restart|check-update|update|rollback`；`GET /api/admin/converters/{id}/logs?tail=200`（容器日志）；上述操作以及 `POST /api/admin/converters`、`DELETE /api/admin/converters/{id}`、带 `dockerConfig` 的 `PATCH /api/admin/converters/{id}`、`POST /api/admin/converters/auto-update/run` 均支持 `?async=1` 返回任务并后台执行（不带参数时保持同步响应）
+- `GET /api/admin/converters/tasks` / `GET /api/admin/converters/tasks/{task_id}`：查询最近操作任务摘要/数量与单个任务的阶段、状态和日志
 - `POST /api/admin/converters/auto-update/run`：立即执行一次到期自动更新扫描
 - `POST /api/admin/converters/{id}/bind-backend`：将已部署转换器关联为托管后端（自动复用运行地址与 Token；已关联时幂等返回，可附带 `weight` / `enabled` / `drain` / `timeoutMs` / `tags` 覆盖项）
 - `GET /api/admin/converters/settings` / `PUT /api/admin/converters/settings` / `POST /api/admin/converters/settings/test`：Docker 连接信息（含 `dockerApiUrlSource` 来源与 `detectedDockerApiUrl` 自动检测结果）、兼容的手动设置接口与连通性测试
