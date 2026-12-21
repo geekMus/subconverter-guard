@@ -533,26 +533,74 @@ impl ConverterSettings {
     }
 }
 
-fn effective_settings(state: &AppState) -> ConverterSettings {
-    let stored = state
+fn stored_converter_settings(state: &AppState) -> Option<ConverterSettings> {
+    state
         .db
         .get_app_setting(CONVERTER_SETTINGS_KEY)
-        .and_then(|raw| serde_json::from_str::<ConverterSettings>(&raw).ok());
-    let raw_url = stored
-        .as_ref()
-        .map(|settings| settings.docker_api_url.as_str())
-        .filter(|value| !value.trim().is_empty())
-        .unwrap_or(state.config.docker_api_url.as_str());
+        .and_then(|raw| serde_json::from_str::<ConverterSettings>(&raw).ok())
+}
+
+/// 解析 Docker 连接地址及其来源：已挂载的本机 socket 优先，其次手动保存值，最后环境变量。
+fn resolve_docker_settings(
+    stored_url: Option<&str>,
+    env_url: &str,
+    detected: Option<String>,
+) -> (String, &'static str) {
+    if let Some(detected) = detected
+        .map(|value| value.trim().to_string())
+        .filter(|value| !value.is_empty())
+    {
+        return (detected, "detected");
+    }
+    if let Some(saved) = stored_url.map(str::trim).filter(|value| !value.is_empty()) {
+        return (resolve_docker_endpoint(saved), "saved");
+    }
+    let env_value = env_url.trim();
+    if !env_value.is_empty() {
+        return (resolve_docker_endpoint(env_value), "env");
+    }
+    (String::new(), "none")
+}
+
+fn effective_settings_with_meta(state: &AppState) -> (ConverterSettings, &'static str, String) {
+    let stored = stored_converter_settings(state);
+    let stored_url = stored.as_ref().map(|settings| settings.docker_api_url.as_str());
     let raw_network = stored
         .as_ref()
         .map(|settings| settings.docker_network.as_str())
         .filter(|value| !value.trim().is_empty())
         .unwrap_or(state.config.docker_network.as_str());
-    ConverterSettings {
-        docker_api_url: resolve_docker_endpoint(raw_url),
-        docker_network: raw_network.to_string(),
-    }
-    .normalized()
+    let detected = detected_local_docker_endpoint();
+    let detected_value = detected.clone().unwrap_or_default();
+    let (docker_api_url, source) =
+        resolve_docker_settings(stored_url, &state.config.docker_api_url, detected);
+    (
+        ConverterSettings {
+            docker_api_url,
+            docker_network: raw_network.to_string(),
+        }
+        .normalized(),
+        source,
+        detected_value,
+    )
+}
+
+fn effective_settings(state: &AppState) -> ConverterSettings {
+    effective_settings_with_meta(state).0
+}
+
+fn settings_payload(
+    settings: &ConverterSettings,
+    source: &str,
+    detected: &str,
+) -> Value {
+    json!({
+        "dockerApiUrl": settings.docker_api_url,
+        "dockerNetwork": settings.docker_network,
+        "dockerConfigured": !settings.docker_api_url.is_empty(),
+        "dockerApiUrlSource": source,
+        "detectedDockerApiUrl": detected,
+    })
 }
 
 pub fn catalog() -> Vec<Value> {
@@ -981,7 +1029,7 @@ fn parse_npipe_path(value: &str) -> Result<Option<String>, String> {
 }
 
 fn detected_local_docker_endpoint() -> Option<String> {
-    #[cfg(unix)]
+    #[cfg(all(unix, not(test)))]
     {
         use std::os::unix::fs::FileTypeExt;
         for path in [DEFAULT_DOCKER_SOCKET, "/run/docker.sock"] {
@@ -2593,12 +2641,13 @@ pub async fn get_settings_handler(State(state): State<AppState>, headers: Header
     if let Some(r) = crate::admin::require_auth(&headers, &state) {
         return r;
     }
-    let settings = effective_settings(&state);
-    let docker_configured = !settings.docker_api_url.is_empty();
+    let (settings, source, detected) = effective_settings_with_meta(&state);
     Json(json!({
         "dockerApiUrl": settings.docker_api_url,
         "dockerNetwork": settings.docker_network,
-        "dockerConfigured": docker_configured,
+        "dockerConfigured": !settings.docker_api_url.is_empty(),
+        "dockerApiUrlSource": source,
+        "detectedDockerApiUrl": detected,
         "autoUpdateCheckIntervalSec": state.config.converter_auto_update_check_sec,
     }))
     .into_response()
@@ -2679,14 +2728,12 @@ pub async fn save_settings_handler(
             }
         ),
     );
-    let effective = effective_settings(&state);
-    Json(json!({
-        "ok": true,
-        "dockerApiUrl": effective.docker_api_url,
-        "dockerNetwork": effective.docker_network,
-        "dockerConfigured": !effective.docker_api_url.is_empty(),
-    }))
-    .into_response()
+    let (effective, source, detected) = effective_settings_with_meta(&state);
+    let mut payload = settings_payload(&effective, source, &detected);
+    if let Some(obj) = payload.as_object_mut() {
+        obj.insert("ok".into(), json!(true));
+    }
+    Json(payload).into_response()
 }
 
 pub async fn test_settings_handler(
@@ -2700,7 +2747,7 @@ pub async fn test_settings_handler(
     let current = effective_settings(&state);
     let raw_url = body.docker_api_url.unwrap_or(current.docker_api_url);
     let url = if raw_url.trim().is_empty() {
-        resolve_docker_endpoint(&state.config.docker_api_url)
+        resolve_docker_settings(None, &state.config.docker_api_url, detected_local_docker_endpoint()).0
     } else {
         raw_url.trim().to_string()
     };
@@ -2760,14 +2807,10 @@ pub async fn list_instances_handler(State(state): State<AppState>, headers: Head
     }
     let instances = state.db.list_converters().unwrap_or_default();
     let items: Vec<Value> = instances.iter().map(|inst| build_view(&state, inst)).collect();
-    let settings = effective_settings(&state);
+    let (settings, source, detected) = effective_settings_with_meta(&state);
     Json(json!({
         "items": items,
-        "settings": {
-            "dockerApiUrl": settings.docker_api_url,
-            "dockerNetwork": settings.docker_network,
-            "dockerConfigured": !settings.docker_api_url.is_empty(),
-        },
+        "settings": settings_payload(&settings, source, &detected),
         "catalog": catalog(),
     }))
     .into_response()
@@ -3626,6 +3669,46 @@ mod tests {
             .unwrap_err()
             .contains("npipe"));
         assert_eq!(normalize_docker_endpoint("").unwrap(), "");
+    }
+
+    #[test]
+    fn settings_payload_reports_source_and_detected_socket() {
+        let settings = ConverterSettings {
+            docker_api_url: "unix:///var/run/docker.sock".into(),
+            docker_network: String::new(),
+        };
+        let payload = settings_payload(&settings, "detected", "unix:///var/run/docker.sock");
+        assert_eq!(payload["dockerApiUrl"], "unix:///var/run/docker.sock");
+        assert_eq!(payload["dockerConfigured"], true);
+        assert_eq!(payload["dockerApiUrlSource"], "detected");
+        assert_eq!(payload["detectedDockerApiUrl"], "unix:///var/run/docker.sock");
+    }
+
+    #[test]
+    fn docker_settings_resolution_prefers_mounted_socket_then_saved_then_env() {
+        let (url, source) = resolve_docker_settings(
+            Some("http://saved-proxy:2375"),
+            "http://env-proxy:2375",
+            Some("unix:///var/run/docker.sock".into()),
+        );
+        assert_eq!(url, "unix:///var/run/docker.sock");
+        assert_eq!(source, "detected");
+
+        let (url, source) = resolve_docker_settings(
+            Some("http://saved-proxy:2375"),
+            "http://env-proxy:2375",
+            None,
+        );
+        assert_eq!(url, "http://saved-proxy:2375");
+        assert_eq!(source, "saved");
+
+        let (url, source) = resolve_docker_settings(None, "http://env-proxy:2375", None);
+        assert_eq!(url, "http://env-proxy:2375");
+        assert_eq!(source, "env");
+
+        let (url, source) = resolve_docker_settings(Some("  "), "", None);
+        assert_eq!(url, "");
+        assert_eq!(source, "none");
     }
 
     use crate::config::ServerConfig;

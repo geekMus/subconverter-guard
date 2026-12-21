@@ -4,7 +4,6 @@ import type {
   ConverterActionResponse,
   ConverterInstanceView,
   ConverterSettingsView,
-  ConverterTestResult,
   DockerNetworkDetail,
   WeightSuggestionItem,
   WeightSuggestionsResponse,
@@ -13,7 +12,6 @@ import {
   Activity,
   ArrowRight,
   Boxes,
-  CheckCircle2,
   CircleX,
   Copy,
   Download,
@@ -71,6 +69,19 @@ const converterSettings = ref<ConverterSettingsView | null>(null);
 const dockerUsesLocalEndpoint = computed(() =>
   /^(unix:\/\/|npipe:)/i.test(converterSettings.value?.dockerApiUrl ?? ""),
 );
+const detectedDockerApiUrl = computed(() => converterSettings.value?.detectedDockerApiUrl ?? "");
+const dockerEndpointSourceLabel = computed(() => {
+  switch (converterSettings.value?.dockerApiUrlSource) {
+    case "detected":
+      return "自动检测（本机 socket）";
+    case "saved":
+      return "手动配置";
+    case "env":
+      return "环境变量";
+    default:
+      return converterSettings.value?.dockerConfigured ? "当前配置" : "未配置";
+  }
+});
 const weight = ref<WeightSuggestionsResponse | null>(null);
 const loadingWeight = ref(false);
 const dockerNetworks = ref<string[]>([]);
@@ -88,7 +99,8 @@ const dockerConnected = computed(
 );
 const dockerGateLabel = computed(() => {
   if (loadingDockerNetworks.value) return "正在检测 Docker 连接";
-  return converterSettings.value?.dockerConfigured ? "Docker 未连接" : "Docker 未配置";
+  if (converterSettings.value?.dockerConfigured) return "Docker 未连接";
+  return detectedDockerApiUrl.value ? "Docker 未连接" : "等待挂载 Docker socket";
 });
 const dockerGatePillClass = computed(() =>
   !loadingDockerNetworks.value && converterSettings.value?.dockerConfigured
@@ -192,14 +204,15 @@ async function loadAll() {
     const [catalogRes, listRes] = await Promise.all([api.converterCatalog(), api.converters()]);
     catalogEngines.value = catalogRes.engines;
     instances.value = listRes.items;
+    const settings = listRes.settings;
     converterSettings.value = {
-      dockerApiUrl: listRes.settings.dockerApiUrl,
-      dockerNetwork: listRes.settings.dockerNetwork,
-      dockerConfigured: listRes.settings.dockerConfigured,
+      dockerApiUrl: settings.dockerApiUrl,
+      dockerNetwork: settings.dockerNetwork,
+      dockerConfigured: settings.dockerConfigured,
       autoUpdateCheckIntervalSec: 0,
+      dockerApiUrlSource: settings.dockerApiUrlSource,
+      detectedDockerApiUrl: settings.detectedDockerApiUrl,
     };
-    dockerForm.dockerApiUrl = listRes.settings.dockerApiUrl;
-    dockerForm.dockerNetwork = listRes.settings.dockerNetwork;
     if (listRes.settings.dockerConfigured) {
       await loadDockerNetworks();
     } else {
@@ -237,22 +250,6 @@ async function reloadInstances() {
 // ---------------------------------------------------------------------------
 // Docker settings
 // ---------------------------------------------------------------------------
-const dockerForm = reactive({ dockerApiUrl: "", dockerNetwork: "" });
-const savingSettings = ref(false);
-const testingSettings = ref(false);
-const testResult = ref<ConverterTestResult | null>(null);
-
-const dockerNetworkOptions = computed(() => {
-  const names = new Set(
-    dockerNetworks.value.filter((name) => name && name !== "host" && name !== "none"),
-  );
-  const options = [{ value: "", label: "自动识别" }];
-  for (const name of names) options.push({ value: name, label: name });
-  const current = dockerForm.dockerNetwork.trim();
-  if (current && !names.has(current)) options.push({ value: current, label: current + "（当前）" });
-  return options;
-});
-
 async function loadDockerNetworks() {
   const seq = ++dockerNetworkRequestSeq;
   loadingDockerNetworks.value = true;
@@ -274,61 +271,6 @@ async function loadDockerNetworks() {
     dockerNetworksError.value = errMessage(err);
   } finally {
     if (seq === dockerNetworkRequestSeq) loadingDockerNetworks.value = false;
-  }
-}
-
-async function saveDockerSettings() {
-  if (savingSettings.value) return;
-  savingSettings.value = true;
-  try {
-    const res = await api.saveConverterSettings({
-      dockerApiUrl: dockerForm.dockerApiUrl.trim(),
-      dockerNetwork: dockerForm.dockerNetwork.trim(),
-    });
-    dockerForm.dockerApiUrl = res.dockerApiUrl;
-    dockerForm.dockerNetwork = res.dockerNetwork;
-    if (converterSettings.value) {
-      converterSettings.value = {
-        ...converterSettings.value,
-        dockerApiUrl: res.dockerApiUrl,
-        dockerNetwork: res.dockerNetwork,
-        dockerConfigured: res.dockerConfigured,
-      };
-    }
-    testResult.value = null;
-    void loadDockerNetworks();
-    emit("notify", "Docker 设置已保存", "ok");
-  } catch (err) {
-    emit("notify", "保存 Docker 设置失败：" + errMessage(err), "err");
-  } finally {
-    savingSettings.value = false;
-  }
-}
-
-async function testDockerSettings() {
-  if (testingSettings.value) return;
-  testingSettings.value = true;
-  testResult.value = null;
-  try {
-    const res = await api.testConverterSettings({
-      dockerApiUrl: dockerForm.dockerApiUrl.trim(),
-      dockerNetwork: dockerForm.dockerNetwork.trim(),
-    });
-    testResult.value = res;
-    if (res.ok) {
-      if (res.networks) dockerNetworks.value = res.networks;
-      if (res.details) dockerNetworkDetails.value = res.details;
-      if (res.resolvedNetwork) dockerResolvedNetwork.value = res.resolvedNetwork;
-      dockerNetworksError.value = "";
-      emit("notify", "Docker API 连接正常（API " + (res.apiVersion ?? "?") + "）", "ok");
-    } else {
-      emit("notify", "Docker API 连接失败：" + (res.error ?? "未知错误"), "err");
-    }
-  } catch (err) {
-    testResult.value = { ok: false, error: errMessage(err) };
-    emit("notify", "测试连接失败：" + errMessage(err), "err");
-  } finally {
-    testingSettings.value = false;
   }
 }
 
@@ -747,15 +689,15 @@ onMounted(() => {
                 class="st-docker-gate-refresh"
                 variant="quiet"
                 size="sm"
-                :disabled="loadingDockerNetworks"
-                @click="loadDockerNetworks"
+                :disabled="loading || loadingDockerNetworks"
+                @click="loadAll"
               >
-                <RefreshCw class="h-3.5 w-3.5" :class="{ 'animate-spin': loadingDockerNetworks }" />
+                <RefreshCw class="h-3.5 w-3.5" :class="{ 'animate-spin': loading || loadingDockerNetworks }" />
                 <span class="st-docker-gate-refresh-text">重新检测</span>
               </UiButton>
             </div>
             <p class="st-docker-gate-desc">
-              转换器托管依赖 Docker Engine。连接成功后才能查看托管实例、安装转换器和权重建议；请先完成下方 Docker 设置。
+              转换器托管依赖 Docker Engine。只需按下方说明把宿主机 Docker socket 以读写（rw）权限挂载到容器内，{{ branding.name }} 会自动检测并连接，默认容器网络也会自动识别，无需填写连接地址或网络。
             </p>
           </div>
         </div>
@@ -763,8 +705,8 @@ onMounted(() => {
           <div class="st-docker-gate-step">
             <span class="st-docker-gate-step-no">1</span>
             <div class="min-w-0 flex-1">
-              <p class="st-docker-gate-step-title">挂载 Docker socket</p>
-              <p class="st-docker-gate-step-desc">让容器内的 {{ branding.name }} 能访问宿主机的 Docker 服务</p>
+              <p class="st-docker-gate-step-title">挂载 Docker socket（读写 rw）</p>
+              <p class="st-docker-gate-step-desc">宿主机与容器内路径均为 /var/run/docker.sock；只需要完成这一步，其余自动处理</p>
               <DockerSocketGuide embedded />
             </div>
           </div>
@@ -772,9 +714,15 @@ onMounted(() => {
           <div class="st-docker-gate-step">
             <span class="st-docker-gate-step-no">2</span>
             <div class="min-w-0">
-              <p class="st-docker-gate-step-title">确认连接设置并保存</p>
+              <p class="st-docker-gate-step-title">自动检测并连接</p>
               <p class="st-docker-gate-step-desc">
-                保持默认即可连接本机 Docker；使用远程地址时，请在下方填写后保存并测试连接
+                挂载并重启容器后，系统自动检测并连接本机 Docker socket，默认容器网络自动选择
+              </p>
+              <p v-if="detectedDockerApiUrl" class="st-docker-gate-step-desc mt-1">
+                已检测到 <span class="mono text-ink">{{ detectedDockerApiUrl }}</span>
+              </p>
+              <p v-else-if="converterSettings?.dockerConfigured" class="st-docker-gate-step-desc mt-1">
+                当前连接：<span class="mono text-ink">{{ converterSettings.dockerApiUrl }}</span>（{{ dockerEndpointSourceLabel }}）
               </p>
             </div>
           </div>
@@ -1005,112 +953,72 @@ onMounted(() => {
           <span class="st-head-icon" :class="dockerConnected ? 'st-head-icon--teal' : 'st-head-icon--amber'">
             <Server class="h-3.5 w-3.5" />
           </span>
-          <h3 class="st-section-title">Docker 设置</h3>
+          <h3 class="st-section-title">Docker 连接</h3>
           <el-tag
             class="st-pill st-pill--dot"
-            :class="dockerConnected ? 'st-pill--ok' : 'st-pill--warn'"
+            :class="dockerConnected ? 'st-pill--ok' : converterSettings?.dockerConfigured ? 'st-pill--danger' : 'st-pill--warn'"
           >
             <span class="st-dot" />
             {{
               dockerConnected
                 ? dockerUsesLocalEndpoint
-                  ? "本机 Docker 已连接"
+                  ? "本机 Docker 已自动连接"
                   : "Docker 已连接"
                 : converterSettings?.dockerConfigured
                   ? "Docker 连接失败"
-                  : "Docker 未配置"
+                  : "等待挂载 Docker socket"
             }}
           </el-tag>
         </div>
         <p class="st-hint mt-2">
-          Docker 连接用于托管转换器容器，连接成功后才能安装与管理实例。
+          只需要把宿主机 /var/run/docker.sock 以<span class="font-medium text-ink">读写（rw）</span>权限挂载到容器内同一路径，{{ branding.name }} 会自动检测并连接；默认容器网络自动识别，无需填写连接地址或网络。
         </p>
-        <div class="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-2">
-          <div>
-            <label class="st-label">Docker 连接地址</label>
-            <el-input
-              v-model="dockerForm.dockerApiUrl"
-              placeholder="留空自动连接本机 Docker"
-              class="mono"
-            />
-            <p class="st-hint">
-              默认自动连接本机 Docker；若 {{ branding.name }} 运行在容器中，请把宿主机 Docker socket 映射进容器（映射关系见挂载参考）。也支持远程 Docker 地址或受限的 docker-socket-proxy。
+        <div class="mt-4 grid grid-cols-1 gap-3 lg:grid-cols-2">
+          <div class="rounded-field border border-line bg-soft px-3.5 py-3">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <span class="st-label !mb-0">当前连接地址</span>
+              <el-tag class="st-pill" :class="dockerConnected ? 'st-pill--ok' : ''">{{ dockerEndpointSourceLabel }}</el-tag>
+            </div>
+            <code class="mono mt-1 block break-all text-[12px] text-ink">{{ converterSettings?.dockerApiUrl || "未检测到 Docker socket" }}</code>
+            <p v-if="detectedDockerApiUrl" class="st-hint !mb-0">
+              已自动检测到本机挂载的 Docker socket，无需手动配置。
+            </p>
+            <p v-else class="st-hint !mb-0">
+              未检测到本机 /var/run/docker.sock；如使用 docker-socket-proxy 加固层或远程 Docker，请通过环境变量提供连接地址后点击「重新检测」。
             </p>
           </div>
-          <div>
-            <label class="st-label">默认容器网络（可选）</label>
-            <div class="flex items-center gap-2">
-              <div class="min-w-0 flex-1">
-                <UiSelect
-                  :model-value="dockerForm.dockerNetwork"
-                  :options="dockerNetworkOptions"
-                  placeholder="自动识别"
-                  aria-label="默认容器网络"
-                  @update:model-value="dockerForm.dockerNetwork = $event"
-                />
-              </div>
-              <UiButton
-                :disabled="loadingDockerNetworks"
-                variant="quiet"
-                size="sm"
-                title="刷新网络列表"
-                @click="loadDockerNetworks"
-              >
-                <RefreshCw class="h-3.5 w-3.5" :class="{ 'animate-spin': loadingDockerNetworks }" />
-                刷新
-              </UiButton>
+          <div class="rounded-field border border-line bg-soft px-3.5 py-3">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <span class="st-label !mb-0">默认容器网络</span>
+              <el-tag class="st-pill st-pill--ok">自动识别</el-tag>
             </div>
-            <p class="st-hint">转换器未单独指定网络时使用；留空自动识别当前网络。</p>
+            <p class="mt-1 text-[12px] text-ink">无需设置</p>
+            <p class="st-hint !mb-0">
+              转换器未单独指定网络时自动使用当前网络{{ dockerResolvedNetwork ? `（当前：${dockerResolvedNetwork}）` : "" }}。
+            </p>
           </div>
         </div>
         <div v-if="dockerConnected" class="st-docker-mount-ref">
           <div class="st-docker-mount-ref-head">
             <p class="st-docker-mount-ref-title">容器挂载参考</p>
-            <span class="st-docker-mount-ref-meta">重建或迁移 {{ branding.name }} 容器时使用</span>
+            <span class="st-docker-mount-ref-meta">首次部署或重建容器时使用；权限必须为读写（rw）</span>
           </div>
           <DockerSocketGuide compact />
         </div>
         <div class="st-docker-settings-foot">
           <div class="st-docker-actions">
-            <UiButton :loading="savingSettings" @click="saveDockerSettings" variant="primary" size="sm">
-              <Save v-if="!savingSettings" class="h-3.5 w-3.5" />
-              保存设置
+            <UiButton :loading="loading" :disabled="loading || loadingDockerNetworks" @click="loadAll" variant="quiet" size="sm">
+              <RefreshCw v-if="!loading" class="h-3.5 w-3.5" :class="{ 'animate-spin': loadingDockerNetworks }" />
+              重新检测
             </UiButton>
-            <UiButton :loading="testingSettings" @click="testDockerSettings" variant="quiet" size="sm">
-              <Play v-if="!testingSettings" class="h-3.5 w-3.5" />
-              测试连接
-            </UiButton>
-            <span class="st-docker-actions-note">保存后立即重新检测连接</span>
-          </div>
-          <div
-            v-if="testResult"
-            class="st-docker-result"
-            :class="testResult.ok ? 'st-docker-result--ok' : 'st-docker-result--error'"
-            role="status"
-          >
-            <CheckCircle2 v-if="testResult.ok" class="h-4 w-4 shrink-0" />
-            <CircleX v-else class="h-4 w-4 shrink-0" />
-            <div class="min-w-0">
-              <p class="st-docker-result-title">
-                {{ testResult.ok ? `连接成功 · Docker API ${testResult.apiVersion}` : "连接失败" }}
-              </p>
-              <p v-if="testResult.ok" class="st-docker-result-desc">
-                默认网络 {{ testResult.resolvedNetwork }}
-                <template v-if="testResult.networks && testResult.networks.length > 0">
-                  · 可用网络 {{ testResult.networks.join("、") }}
-                </template>
-              </p>
-              <p v-else class="st-docker-result-desc break-words">
-                {{ testResult.error || "请检查连接地址与挂载后重试" }}
-              </p>
-            </div>
+            <span class="st-docker-actions-note">挂载并重启容器后点击重新检测，其余连接参数全部自动处理</span>
           </div>
           <div class="st-docker-security-note">
             <span class="st-docker-security-icon"><ShieldAlert class="h-4 w-4" /></span>
             <div class="min-w-0">
               <p class="st-docker-security-title">权限说明</p>
               <p class="st-docker-security-desc">
-                Docker 连接可管理宿主机容器，本机 socket 等同宿主机最高权限。请勿将 Docker API 暴露到公网；需要降低权限时，可改用受限的 docker-socket-proxy。
+                直接挂载本机 socket 请使用读写（rw）权限；只读（ro）无法限制 Docker API 写入，且不存在只写模式。本机 socket 等同宿主机最高权限，请勿暴露 Docker API；需要降低权限时可改用受限的 docker-socket-proxy（由代理容器按官方方式只读挂载 socket 并限制 API 白名单）。
               </p>
             </div>
           </div>
@@ -1260,13 +1168,13 @@ onMounted(() => {
           :networks="dockerNetworks"
           :network-details="dockerNetworkDetails"
           :loading="loadingDockerNetworks"
-          :default-network="dockerForm.dockerNetwork || dockerResolvedNetwork"
+          :default-network="dockerResolvedNetwork"
           :show-ports="false"
           :numbered="true"
           @refresh="loadDockerNetworks"
         />
         <p v-if="dockerNetworksError" class="st-hint !mt-0 text-warn">
-          网络列表读取失败（{{ dockerNetworksError }}），仍可使用全局默认网络；容器 IP 可留空由 Docker 自动分配。
+          网络列表读取失败（{{ dockerNetworksError }}），仍可自动识别当前网络；容器 IP 可留空由 Docker 自动分配。
         </p>
 
         <section class="st-form-section st-form-section--green">
@@ -1301,7 +1209,7 @@ onMounted(() => {
               </label>
             </div>
             <p class="st-hint !mt-0">
-              镜像仅限所选转换器的官方仓库。网络留空时沿用全局默认网络；未填写端口映射时只通过容器 IP 访问，不会发布宿主机端口。安装完成后会自动检测版本并登记为托管后端。
+              镜像仅限所选转换器的官方仓库。网络留空时自动识别当前网络（默认）；未填写端口映射时只通过容器 IP 访问，不会发布宿主机端口。安装完成后会自动检测版本并登记为托管后端。
             </p>
           </div>
         </section>
@@ -1340,11 +1248,11 @@ onMounted(() => {
           :networks="dockerNetworks"
           :network-details="dockerNetworkDetails"
           :loading="loadingDockerNetworks"
-          :default-network="dockerForm.dockerNetwork || dockerResolvedNetwork"
+          :default-network="dockerResolvedNetwork"
           @refresh="loadDockerNetworks"
         />
         <p v-if="dockerNetworksError" class="st-hint !mt-0 text-warn">
-          网络列表读取失败（{{ dockerNetworksError }}），仍可使用全局默认网络。
+          网络列表读取失败（{{ dockerNetworksError }}），仍可自动识别当前网络。
         </p>
         <el-alert
           v-if="configModal.error"

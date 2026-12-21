@@ -122,10 +122,10 @@ docker compose logs subgate 2>&1 | grep "generated random admin password"
 | `REDIRECT_ROOT_TO_ADMIN` | `true` | 管理端口访问 `/` 是否重定向到 `/admin/`（公网端口返回公开入口页（含内置使用说明）） |
 | `DEV_FRONTEND_URL` | 空 | 开发模式：设置后管理端口的 `/admin` 返回 302 到 Vite 地址（如 `http://127.0.0.1:27102`），生产留空 |
 | `SUBGATE_SECRET_KEY` | 空 | 设置后，新保存的后端 Token 会加密存入数据库；丢失该密钥将无法解密旧 Token |
-| `DOCKER_API_URL` | 空（自动检测本机 socket） | Docker 连接地址，支持 `unix:///var/run/docker.sock`、`npipe:////./pipe/docker_engine`、`tcp://`、`http(s)://`；留空自动检测 `/var/run/docker.sock`，后台「转换器 → Docker 设置」保存后优先 |
-| `DOCKER_HOST` | `unix:///var/run/docker.sock`（镜像 ENV 默认；二进制直接运行留空时自动检测本机 socket） | `DOCKER_API_URL` 未设置时使用的标准 Docker 环境变量（格式相同） |
-| `DOCKER_SOCKET_PATH` | `/var/run/docker.sock` | 仅 `docker-compose.yml` 使用：挂载到容器内 `/var/run/docker.sock` 的宿主机 socket 路径（rootless/自定义路径时调整） |
-| `DOCKER_NETWORK` | 空 | 托管转换器默认 Docker 网络；留空自动识别 subgate 容器所在网络，无法识别时回退 `bridge` |
+| `DOCKER_API_URL` | 空（自动检测本机 socket） | Docker 连接回退地址（远程 Docker 或 `docker-socket-proxy` 加固层使用），支持 `unix:///var/run/docker.sock`、`npipe:////./pipe/docker_engine`、`tcp://`、`http(s)://`；已挂载本机 `/var/run/docker.sock` 时优先自动检测本机 socket，无需配置 |
+| `DOCKER_HOST` | `unix:///var/run/docker.sock`（镜像 ENV 默认；二进制直接运行留空时自动检测本机 socket） | `DOCKER_API_URL` 未设置时的标准 Docker 环境变量（格式相同）；仅在未检测到已挂载本机 socket 时作为回退 |
+| `DOCKER_SOCKET_PATH` | `/var/run/docker.sock` | 仅 `docker-compose.yml` 使用：以读写（rw）权限挂载到容器内 `/var/run/docker.sock` 的宿主机 socket 路径（rootless/自定义路径时调整） |
+| `DOCKER_NETWORK` | 空 | 托管转换器默认 Docker 网络（高级回退）；留空自动识别 subgate 容器所在网络，无法识别时回退 `bridge`；后台 Docker 设置不提供默认网络项，默认始终自动 |
 | `CONVERTER_AUTO_UPDATE_CHECK_SEC` | `60` | 自动更新后台扫描间隔（10–3600 秒） |
 
 ### 防护与频率限制
@@ -397,10 +397,10 @@ SQLite 表：
 后台「转换器」页提供统一入口，旧的「后端」页仍保留手动添加外部后端的能力（`source=manual`）。目前自部署转换器仅支持 `subconverter` 引擎和 Docker 安装方式，不再支持外部自定义适配器协议或本地受管进程 / 二进制模式。
 
 - **转换器目录**：仅内置 `subconverter` 引擎（容器端口 25500）与官方镜像仓库 `tindy2013/subconverter`；安装弹窗先选择转换器，再选择镜像预设（官方最新版 latest / 0.9.0 / 0.8.1）或自定义镜像/标签。自定义输入可填标签（如 `0.9.0`，自动补全为官方地址）或带镜像仓库前缀的官方镜像地址，其他镜像仓库会被前后端共同拒绝，避免把非 subconverter 镜像误当成所选转换器；不再提供单独的快速安装卡片。安装弹窗按编号分区展示（1 转换器与镜像、2 实例与端口、3 网络与容器、4 挂载目录、5 DNS 与 Hosts、6 环境变量与自动更新），字段标签与分区标题使用不同颜色层级；表单不预填挂载目录、端口映射、网络、容器 IP、重启策略、端口协议或示例环境变量等默认值，未指定项通过分区提示明确声明 Docker 默认行为。修改器会记录手动添加的外部后端，托管实例不会替换它们。
-- **Docker 驱动**：通过 Docker Engine API 创建并管理带 `subgate.managed=true` 标签的容器。支持直接连接本机 Docker socket（`unix:///var/run/docker.sock`，Windows 为 `npipe:////./pipe/docker_engine`）、`tcp://`、`http(s)://`（受限 `docker-socket-proxy`）。在容器内挂载 `/var/run/docker.sock` 后会自动检测并连接，无需任何配置；也可通过环境变量 `DOCKER_API_URL` / `DOCKER_HOST` 或后台「转换器 → Docker 设置」指定（后台保存后优先，留空恢复自动检测）。`DOCKER_NETWORK`/后台网络留空时，会尝试读取 subgate 自身容器网络（无法识别回退 `bridge`）；托管容器通过容器 IP 直连，内部探测使用绕过系统代理的直连客户端。网络列表接口会自动对每个网络补查详情，兼容 Docker 29+ 列表省略容器信息的行为，确保已占用 IP 信息完整返回。
-- **Docker 连接门禁**：尚未配置 Docker 或连接检测失败时，「转换器」页仅展示连接引导（当前状态、重新检测与挂载说明）和 Docker 设置区域，不展示托管实例列表、实例操作与权重建议；连接成功后展示完整页面。
+- **Docker 驱动**：通过 Docker Engine API 创建并管理带 `subgate.managed=true` 标签的容器。支持直接连接本机 Docker socket（`unix:///var/run/docker.sock`，Windows 为 `npipe:////./pipe/docker_engine`）、`tcp://`、`http(s)://`（受限 `docker-socket-proxy`）。**只需要把宿主机 `/var/run/docker.sock` 以读写（rw）权限挂载到容器内同一路径**，程序会自动检测并连接（优先于手动保存值与环境变量），默认容器网络自动识别，后台不再要求填写连接地址或默认网络。Docker 挂载只有读写（rw）和只读（ro），没有只写；直连必须使用读写，只读无法限制 Docker API 写入。仅当未挂载本机 socket（远程 Docker 或 `docker-socket-proxy` 加固层）时，才通过环境变量 `DOCKER_API_URL` / `DOCKER_HOST` 提供回退地址（兼容 API 仍支持 `PUT /api/admin/converters/settings` 保存手动地址，优先级低于已挂载的本机 socket）。`DOCKER_NETWORK` 仅作为高级回退，留空时尝试读取 subgate 自身容器网络（无法识别回退 `bridge`）；托管容器通过容器 IP 直连，内部探测使用绕过系统代理的直连客户端。网络列表接口会自动对每个网络补查详情，兼容 Docker 29+ 列表省略容器信息的行为，确保已占用 IP 信息完整返回。
+- **Docker 连接门禁**：尚未配置 Docker 或连接检测失败时，「转换器」页仅展示连接引导（当前状态、自动检测结果、重新检测与挂载说明）和 Docker 连接状态区域，不展示托管实例列表、实例操作与权重建议；连接成功后展示完整页面。挂载引导会明确标注宿主机与容器内路径均为 `/var/run/docker.sock`、权限选择读写（rw），并说明只读（ro）不能限制 Docker API 写入、只写模式不存在。
 - **Docker 容器自定义配置**（聚焦转换器托管场景）：安装时或实例卡片「容器配置」中可设置：
-  - `network`：从 Docker 网络列表选择实例挂载网络，留空沿用全局默认网络；不支持 `host` / `none`（实例需要容器 IP 直连健康检查与后端流量）。网络接口会额外返回 IPv4 子网、网关与已占用 IP（`details`），供安装弹窗选择与校验。
+  - `network`：从 Docker 网络列表选择实例挂载网络，留空自动识别当前容器网络（全局默认始终自动，不再提供默认网络设置项）；不支持 `host` / `none`（实例需要容器 IP 直连健康检查与后端流量）。网络接口会额外返回 IPv4 子网、网关与已占用 IP（`details`），供安装弹窗选择与校验。
   - `ipAddress`：可选的容器 IPv4 静态地址；安装弹窗不预设网络与容器 IP，也不提供随机生成，留空由 Docker 自动分配；如需静态地址请由用户自行填写。Docker 默认 `bridge` 网络不支持固定容器 IP，前端会提示留空。后端按网络子网、网络/广播地址与网关校验，并在容器创建请求中使用 `IPAMConfig.IPv4Address`。
   - `mounts`：最多 16 条 bind 挂载或 Docker 命名卷 `{source, target, readOnly}`；默认不添加任何挂载（未指定即不挂载），容器内路径必须为以 `/` 开头的绝对路径且不能重复。
   - `ports`：最多 32 条端口声明/映射 `{hostIp, hostPort, containerPort, protocol}`；每条都会写入 `ExposedPorts` 声明容器端口，只有用户明确填写 `hostPort` 时才生成 `PortBindings` 宿主机映射；`hostPort` 留空时不映射宿主机端口，也不会由 Docker 自动分配随机端口；`hostIp` 仅用于显式映射并同时支持 IPv4 与 IPv6（填写 `hostIp` 时必须同时填写 `hostPort`）；`protocol` 支持 `tcp`/`udp`，留空时按 `tcp` 处理（不保存默认协议值）；容器主端口始终声明暴露，安装弹窗隐藏端口区域，安装后可在「容器配置」自行声明或映射。
@@ -437,11 +437,11 @@ SQLite 表：
 - `POST /api/admin/converters/{id}/start|stop|restart|check-update|update|rollback`；`GET /api/admin/converters/{id}/logs?tail=200`
 - `POST /api/admin/converters/auto-update/run`：立即执行一次到期自动更新扫描
 - `POST /api/admin/converters/{id}/bind-backend`：将已部署转换器关联为托管后端（自动复用运行地址与 Token；已关联时幂等返回，可附带 `weight` / `enabled` / `drain` / `timeoutMs` / `tags` 覆盖项）
-- `GET /api/admin/converters/settings` / `PUT /api/admin/converters/settings` / `POST /api/admin/converters/settings/test`：Docker API 与默认网络设置/连通性测试
+- `GET /api/admin/converters/settings` / `PUT /api/admin/converters/settings` / `POST /api/admin/converters/settings/test`：Docker 连接信息（含 `dockerApiUrlSource` 来源与 `detectedDockerApiUrl` 自动检测结果）、兼容的手动设置接口与连通性测试
 - `GET /api/admin/converters/docker/networks`：列出 Docker 网络供实例挂载网络选择
-- `GET /api/admin/converters/settings` 返回当前默认网络；`converter_instances` 表保存实例与 `docker_config_json` 容器高级配置（旧库启动时自动补列）
+- `GET /api/admin/converters/settings` 返回当前连接地址、来源与自动检测结果（默认容器网络自动识别）；`converter_instances` 表保存实例与 `docker_config_json` 容器高级配置（旧库启动时自动补列）
 - `GET /api/admin/backends/weight-suggestions`
-- 环境变量：`DOCKER_API_URL`（兼容标准 `DOCKER_HOST`；支持 `unix://`、`npipe://`、`tcp://`、`http(s)://`；留空自动检测 `/var/run/docker.sock`）、`DOCKER_NETWORK`、`CONVERTER_AUTO_UPDATE_CHECK_SEC`（后台设置优先于环境变量默认值，后台留空则回退环境变量并自动检测）；托管转换器仅使用 Docker 驱动，`CONVERTERS_DIR` 不再提供配置。数据库新增 `converter_instances` 表，`backends` 表新增 `source`（旧版 `engine` / `capabilities_json` 与 `request_logs.route_rule` / `route_reason` 列不再使用，旧库可保留忽略）。
+- 环境变量：`DOCKER_API_URL`（兼容标准 `DOCKER_HOST`；支持 `unix://`、`npipe://`、`tcp://`、`http(s)://`；仅在未挂载本机 `/var/run/docker.sock` 时作为回退）、`DOCKER_NETWORK`、`CONVERTER_AUTO_UPDATE_CHECK_SEC`；连接地址优先级为已挂载的本机 socket > 手动保存值 > `DOCKER_API_URL` > `DOCKER_HOST`，默认容器网络自动识别。托管转换器仅使用 Docker 驱动，`CONVERTERS_DIR` 不再提供配置。数据库新增 `converter_instances` 表，`backends` 表新增 `source`（旧版 `engine` / `capabilities_json` 与 `request_logs.route_rule` / `route_reason` 列不再使用，旧库可保留忽略）。
 
 ---
 

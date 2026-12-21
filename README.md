@@ -99,7 +99,7 @@ docker compose logs subgate 2>&1 | grep "generated random admin password"
 - 管理后台：`http://127.0.0.1:27101/admin/`（默认仅宿主机回环可访问；远程管理推荐 `ssh -L 27101:127.0.0.1:27101 user@server`）
 - 首次启动后端列表为空：登录后台在「转换器」页安装托管转换器，或在「后端」页添加外部 subconverter 节点。
 
-`docker-compose.yml` 默认挂载本机 Docker socket 以开箱启用转换器托管；该权限等同宿主机 root，仅应在可信环境使用，不需要时删除该挂载或改用受限 `docker-socket-proxy` 加固层。完整的 `docker run`、DPanel 部署、环境变量默认值、忘记密码重置与升级方式见 [docs/DEPLOY.md](docs/DEPLOY.md)。
+`docker-compose.yml` 默认以读写（rw）权限挂载本机 Docker socket（`/var/run/docker.sock`），启动后会自动检测并连接，默认容器网络也自动识别；挂载 Docker socket 等同宿主机 root 权限，仅应在可信环境使用，不需要时删除该挂载或改用受限 `docker-socket-proxy` 加固层。完整的 `docker run`、DPanel 部署、环境变量默认值、忘记密码重置与升级方式见 [docs/DEPLOY.md](docs/DEPLOY.md)。
 
 ### 源码开发
 

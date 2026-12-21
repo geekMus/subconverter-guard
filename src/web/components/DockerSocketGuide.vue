@@ -30,9 +30,27 @@ withDefaults(
         <code class="st-socket-guide-path">/var/run/docker.sock</code>
       </div>
     </div>
-    <p v-if="showNote" class="st-socket-guide-note">
-      <strong>DPanel 等面板：</strong>创建 {{ branding.name }} 容器时，在「挂载目录」按左右两列分别填写；不要留空或使用匿名卷。
-    </p>
+    <div class="st-socket-guide-permission" role="note">
+      <span class="st-socket-guide-permission-label">挂载权限</span>
+      <span class="st-socket-guide-permission-value">读写（rw）</span>
+      <span class="st-socket-guide-permission-desc">
+        Docker 挂载只有读写（rw）和只读（ro），没有只写；直连本机 socket 必须使用读写（rw）。
+      </span>
+    </div>
+    <template v-if="showNote">
+      <p class="st-socket-guide-note">
+        <strong>DPanel / Portainer 等面板：</strong>创建 {{ branding.name }} 容器时，在「挂载目录」宿主机路径与容器内路径都填写
+        <code class="mono">/var/run/docker.sock</code>，权限选择<strong>读写</strong>；不要留空、选择只读或使用匿名卷。
+      </p>
+      <p class="st-socket-guide-note">
+        <strong>docker run / Compose：</strong><code class="mono">/var/run/docker.sock:/var/run/docker.sock:rw</code>
+        （省略权限后缀默认也是读写）。挂载并重启容器后会自动检测并连接，无需填写连接地址或容器网络。
+      </p>
+      <p class="st-socket-guide-note">
+        <strong>权限边界：</strong>只读（ro）不能阻止 Docker API 写入，只写模式不存在；挂载 docker.sock 等同宿主机 root 权限，请仅在可信环境使用。
+        若改用受限 docker-socket-proxy（docker-compose.managed.yml），仅代理容器按官方方式只读挂载 socket，由 API 白名单控制可执行的操作。
+      </p>
+    </template>
   </div>
 </template>
 
@@ -85,6 +103,32 @@ withDefaults(
   color: var(--st-zone-color, var(--st-brand));
   opacity: 0.7;
 }
+.st-socket-guide-permission {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  padding: 7px 9px;
+  border: 1px solid color-mix(in srgb, var(--st-warn) 35%, var(--st-line));
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--st-warn) 8%, var(--st-bg));
+  font-size: 11px;
+  line-height: 1.5;
+}
+.st-socket-guide-permission-label {
+  color: var(--st-ink-3);
+  font-weight: 600;
+}
+.st-socket-guide-permission-value {
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--st-warn) 18%, transparent);
+  color: var(--st-ink);
+  font-weight: 700;
+}
+.st-socket-guide-permission-desc {
+  color: var(--st-ink-2);
+}
 .st-socket-guide-note {
   margin: 0;
   color: var(--st-zone-muted, var(--st-ink-3));
@@ -94,6 +138,13 @@ withDefaults(
 .st-socket-guide-note strong {
   color: var(--st-zone-ink, var(--st-ink-2));
   font-weight: 600;
+}
+.st-socket-guide-note code {
+  color: var(--st-ink);
+  font-size: 10.5px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 .st-socket-guide--compact {
   margin-top: 0;

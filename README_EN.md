@@ -99,7 +99,7 @@ After startup:
 - Admin console: `http://127.0.0.1:27101/admin/` (loopback only by default; use `ssh -L 27101:127.0.0.1:27101 user@server` for remote access)
 - The backend list is empty on first startup: sign in and install a hosted converter on the Converters page, or add an external subconverter backend on the Backends page.
 
-`docker-compose.yml` mounts the host Docker socket by default so converter hosting works out of the box; that grants root-equivalent Docker control and should only be used in trusted environments. Remove that mount or use the restricted `docker-socket-proxy` overlay (`docker-compose.managed.yml`) when it is not needed. See [docs/DEPLOY.md](docs/DEPLOY.md) (Chinese) for `docker run`, DPanel deployment, image defaults, password reset and upgrades.
+`docker-compose.yml` mounts the host Docker socket read-write (`rw`) by default (`/var/run/docker.sock`), auto-detects and connects to it, and auto-selects the default container network; mounting the Docker socket grants root-equivalent control and should only be used in trusted environments. Remove that mount or use the restricted `docker-socket-proxy` overlay (`docker-compose.managed.yml`) when it is not needed. See [docs/DEPLOY.md](docs/DEPLOY.md) (Chinese) for `docker run`, DPanel deployment, image defaults, password reset and upgrades.
 
 ### Source development
 

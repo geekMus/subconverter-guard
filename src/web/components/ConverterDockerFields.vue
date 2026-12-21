@@ -32,8 +32,8 @@ const networkOptions = computed(() => {
     {
       value: "",
       label: props.defaultNetwork
-        ? `跟随全局默认（${props.defaultNetwork}）`
-        : "跟随全局默认（自动识别）",
+        ? `自动识别（${props.defaultNetwork}）`
+        : "自动识别（默认）",
     },
   ];
   for (const name of names) {
@@ -117,11 +117,11 @@ function addPort() {
             <UiSelect
               :model-value="form.network"
               :options="networkOptions"
-              :placeholder="defaultNetwork || '跟随全局默认'"
+              :placeholder="defaultNetwork ? `自动识别（${defaultNetwork}）` : '自动识别（默认）'"
               aria-label="挂载网络"
               @update:model-value="onNetworkChange"
             />
-            <p class="st-hint">留空沿用 Docker 设置中的默认网络或自动识别；实例通过所选网络内的容器 IP 直连。</p>
+            <p class="st-hint">留空自动识别当前容器网络（默认）；实例通过所选网络内的容器 IP 直连。</p>
           </div>
           <div>
             <div class="st-docker-field-head">
