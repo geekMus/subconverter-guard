@@ -135,28 +135,28 @@ docker compose logs subgate 2>&1 | grep "generated random admin password"
 如仅通过反向代理或 Docker 内网访问、不希望发布宿主机端口，可删除 `docker-compose.yml` 的 `ports` 段；端口可通过 `.env` 的 `PUBLIC_BIND` / `PORT` / `ADMIN_PORT` 调整。如管理后台必须由内网其他机器直接访问，请将管理端口绑定限制到具体内网网卡地址（如 `192.168.1.10:${ADMIN_PORT:-27101}:${ADMIN_PORT:-27101}`）并配置防火墙来源白名单，切勿发布为 `0.0.0.0:27101`。
 - 如果已在后台修改过密码，后续启动不会再生成随机密码；密码以 Argon2id 加盐哈希保存在数据库，重启后保持不变
 
-### 镜像默认值与 DPanel 等面板部署
+### 镜像环境变量默认值与 DPanel 等面板部署
 
-镜像已内置以下默认元数据，DPanel、Portainer 等面板在“创建容器”时会自动带入这些默认值：
+镜像仅内置以下环境变量默认值，可直接使用或按需覆盖：
 
 | 项目 | 镜像默认值 | 说明 |
 |---|---|---|
-| 容器端口 | `27100`（公网转换入口）、`27101`（管理后台） | `EXPOSE 27100 27101`，面板会预填容器端口 |
-| 挂载目录 | `/data`、`/var/run/docker.sock` | 已声明 `VOLUME`，面板会在“挂载目录”中预填这两个容器路径 |
 | 环境变量 | `HOST=0.0.0.0`、`PORT=27100`、`ADMIN_HOST=0.0.0.0`、`ADMIN_PORT=27101`、`DATA_DIR=/data`、`TZ=Asia/Shanghai`、`DOCKER_HOST=unix:///var/run/docker.sock` | 可直接使用或按需覆盖 |
 
-使用 DPanel 单容器创建时，请在“挂载目录”中确认以下两条宿主路径映射：
+镜像不声明 `EXPOSE` / `VOLUME` 元数据：DPanel、Portainer 等面板检测到这些元数据时，会在只填写容器名称创建容器的情况下自动生成随机宿主机端口映射与默认挂载目录。端口与挂载路径只在这里声明，请创建容器时按需自行添加映射，不需要时保持不映射即可：
 
-| 容器路径 | 宿主机路径 | 说明 |
+| 项目 | 容器内路径 / 端口 | 宿主机映射建议 |
 |---|---|---|
-| `/var/run/docker.sock` | `/var/run/docker.sock` | 转换器托管必需（读写）；DPanel 自身容器安装时也显式挂载该路径 |
-| `/data` | `/opt/subgate/data`（自定义路径） | 推荐 bind mount，持久化数据库、密码、快照与缓存；若不填写会使用匿名卷 |
+| 公网转换入口 | `27100/tcp` | 按需映射，例如 `0.0.0.0:27100 -> 27100` |
+| 管理后台 | `27101/tcp` | 建议仅回环映射，例如 `127.0.0.1:27101 -> 27101` |
+| 数据目录 | `/data` | 推荐 bind mount，例如 `/opt/subgate/data -> /data`；未映射时数据写入容器可写层，重建容器会丢失 |
+| Docker socket | `/var/run/docker.sock` | 转换器托管必需，例如 `/var/run/docker.sock -> /var/run/docker.sock`（读写；DPanel 自身容器安装时也显式挂载该路径） |
 
-> Docker 镜像无法在创建时自行把宿主机路径 bind 进容器，`VOLUME` 只声明容器内挂载点；DPanel 会自动带出这两个容器路径，但仍需确认宿主机路径映射。若漏挂 `/var/run/docker.sock`，容器仍可启动，但访问「转换器」页会提示 Docker socket 未挂载。使用 DPanel 的 Compose 功能直接部署仓库 `docker-compose.yml` 时，端口、`docker.sock` 与 `./data` 已默认配置好。
+> 若未填写 `/var/run/docker.sock` 的宿主机映射，容器仍可启动，但访问「转换器」页会提示 Docker socket 未挂载。单容器创建时 DPanel/Portainer 无法从镜像元数据读取固定宿主机端口建议，请在面板中手动填写固定映射（如 `27100 -> 27100`、`127.0.0.1:27101 -> 27101`）；如需自动预设固定端口与挂载，可使用 DPanel 的 Compose 功能部署仓库 `docker-compose.yml`（已显式配置端口、`docker.sock` 与 `./data` 映射，可在其中自行调整或删除）。
 
 ### 直接使用 docker run（推荐路径挂载）
 
-不使用 Compose 时（假设已有可访问的 subconverter 后端服务）。镜像已内置默认监听端口（公网 `27100`、管理 `27101`）、默认环境变量（含 `TZ=Asia/Shanghai`、`DOCKER_HOST=unix:///var/run/docker.sock`）、`EXPOSE 27100 27101` 以及 `VOLUME /data /var/run/docker.sock`，无需额外环境变量；**端口默认不发布到宿主机**（必须显式传入 `-p`）；**请务必使用宿主机路径挂载（bind mount）持久化数据到 `/data`，不要仅依赖匿名卷**。挂载 Docker socket 后即可在后台托管转换器，无需配置 `DOCKER_API_URL`：
+不使用 Compose 时（假设已有可访问的 subconverter 后端服务）。镜像已内置默认环境变量（含 `TZ=Asia/Shanghai`、`DOCKER_HOST=unix:///var/run/docker.sock`），不声明 `EXPOSE` / `VOLUME`；**端口需要显式传入 `-p` 才会映射到宿主机**；**请务必使用宿主机路径挂载（bind mount）持久化数据到 `/data`**。挂载 Docker socket 后即可在后台托管转换器，无需配置 `DOCKER_API_URL`：
 
 ```bash
 # 准备宿主机数据目录（使用绝对路径或 $PWD/data 这类明确路径）
@@ -176,7 +176,7 @@ docker logs subgate 2>&1 | grep "generated random admin password"
 - **Docker 自动连接**：挂载 `/var/run/docker.sock` 后会自动识别为 `unix:///var/run/docker.sock`；也可显式传入 `-e DOCKER_API_URL=...`（支持 `unix://`、`npipe:////./pipe/docker_engine`（Windows Docker Desktop）、`tcp://`、`http(s)://`）或 `-e DOCKER_HOST=...`。如不需要托管转换器或不希望授予 Docker 控制权限，删除 `-v /var/run/docker.sock:/var/run/docker.sock` 一行即可。
 - `ADMIN_PASSWORD` 完全可选：不设置时自动生成随机初始密码并打印到容器日志；也可在后台「系统」页修改管理密码，修改后持久化到数据库。
 - 如确实需要固定初始密码，可额外传入 `-e ADMIN_PASSWORD='<强密码>'`；后台修改密码后以数据库中的密码为准。
-- 数据持久化建议映射宿主机路径到 `/data`（例如 `-v /opt/subgate/data:/data` 或 `-v "$PWD/data:/data"`）；镜像默认声明了 `/data` 卷，未传 `-v` 时 Docker 会创建匿名卷，不便于迁移备份。删除或更换宿主机目录会丢失数据库、配置和已修改的密码。
+- 数据持久化建议映射宿主机路径到 `/data`（例如 `-v /opt/subgate/data:/data` 或 `-v "$PWD/data:/data"`）；镜像未声明 `/data` 卷，未传 `-v` 时数据保存在容器可写层，重建容器会丢失且不便于迁移备份。删除或更换宿主机目录会丢失数据库、配置和已修改的密码。
 - 安全提示：挂载 Docker socket 等同于授予容器宿主机 root 级 Docker 控制权限，请仅在可信环境使用；如需最小权限，改用 `docker run` 时不要挂载 socket，或使用 `docker-compose.managed.yml` 的受限 socket 代理方案。
 
 ### 镜像标签与版本发布
