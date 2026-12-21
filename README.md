@@ -1,6 +1,8 @@
 # Subgate
 
-**Subgate** 是部署在 [tindy2013/subconverter](https://github.com/tindy2013/subconverter) 前面的订阅转换防护网关，提供请求日志、黑名单和多个后端节点管理。
+**Subgate** 是一个独立设计并实现的订阅转换防护网关与运维控制台，提供请求审计、黑名单与访问控制、多后端池管理、订阅快照、告警和 Docker 转换器托管，并内置 Vue 3 管理后台。项目对外兼容 subconverter 协议的公开接口，可对接兼容的转换器后端（当前内置支持 subconverter 引擎的 Docker 托管）。
+
+> **项目定位**：Subgate 是从零独立设计并实现的完整项目，并非任何现有管理面板、订阅转换网关或前端模板的衍生版本；文档中提及 subconverter 仅指可对接的兼容转换器协议与引擎镜像，属于互操作说明。
 
 - **后端**：**Rust**（`axum` + `tokio` + `reqwest` + `rusqlite bundled` + `rust-embed`）
 - **前端**：**Vue 3 + TypeScript + Vite + Tailwind CSS v4 + Element Plus**（表格、表单、弹窗、导航等组件统一使用 Element Plus，使用 Bun 安装依赖与构建，**编译期直接嵌入单个 Rust 二进制**）
@@ -10,10 +12,10 @@
 
 ```text
 公网客户端 / 用户
-   │  原版公开接口（/sub、/version 等）与 /healthz
+   │  兼容公开接口（/sub、/version 等）与 /healthz
    ▼
 [ subgate public :27100 ]  (HOST:PORT)
-   ├─ 原版 subconverter 公开接口（/sub、/version、/getprofile、/convert 等，含 CORS 预检）
+   ├─ subconverter 兼容公开接口（/sub、/version、/getprofile、/convert 等，含 CORS 预检）
    ├─ 识别真实客户端 IP（支持可信代理与 IP 网段）
    ├─ 识别订阅地址、域名和订阅 ID
    ├─ 黑名单拦截与请求频率限制（IP、IP 网段、域名、订阅地址、订阅 ID、客户端标识）
@@ -63,7 +65,7 @@
   - 内置按时间段的请求频率限制（超出返回 `429`）与可选的自动封禁
 - **管理安全增强**：管理员密码使用 Argon2id 加盐哈希（旧 SHA-256 哈希在成功登录时自动升级）；支持可选 TOTP 两步验证（6 位动态码，登录需密码 + 动态码，后台可关闭，重置密码 CLI 同时关闭两步验证）；Bearer 认证失败同样纳入登录失败限速；可信代理默认仅 `127.0.0.1,::1`，避免整段私网伪造客户端 IP。
 - **双端口隔离与安全边界**
-  - 对外监听仅提供原版 subconverter 公开只读接口（`/sub`、`/convert` 等，仅允许 `GET`/`HEAD`）、`/version` 与 `/healthz`，响应带 `Access-Control-Allow-Origin: *` 并支持 `OPTIONS` 预检；其中 `/version` 由网关本地生成，不访问上游，版本号采用日期格式（如 `2026.12.19` / `2026.12.19+dev`），提供者名称可在后台「设置 → 公开 /version 标识」中配置；公网 `/` 提供公开入口页（顶部 header 仅含左侧图标与项目名、右侧主题切换；中间展示公开转换入口与复制按钮，并内置简洁使用说明：如何拼接 `/sub` URL、常用参数与可复制示例；不展示仓库地址、底部链接、构建信息、额外接口入口与管理入口），浏览器访问公网 403/404 时返回极简错误页；`/healthz` 仅返回 `{"ok":true}`，所有公网响应不暴露构建信息、内部地址或错误细节。管理页面、`/api/admin/*`、`/metrics`、`/get`、`/getlocal`、`/version.json`、`/humans.txt` 等返回 404
+  - 对外监听仅提供 subconverter 兼容公开只读接口（`/sub`、`/convert` 等，仅允许 `GET`/`HEAD`）、`/version` 与 `/healthz`，响应带 `Access-Control-Allow-Origin: *` 并支持 `OPTIONS` 预检；其中 `/version` 由网关本地生成，不访问上游，版本号采用日期格式（如 `2026.12.19` / `2026.12.19+dev`），提供者名称可在后台「设置 → 公开 /version 标识」中配置；公网 `/` 提供公开入口页（顶部 header 仅含左侧图标与项目名、右侧主题切换；中间展示公开转换入口与复制按钮，并内置简洁使用说明：如何拼接 `/sub` URL、常用参数与可复制示例；不展示仓库地址、底部链接、构建信息、额外接口入口与管理入口），浏览器访问公网 403/404 时返回极简错误页；`/healthz` 仅返回 `{"ok":true}`，所有公网响应不暴露构建信息、内部地址或错误细节。管理页面、`/api/admin/*`、`/metrics`、`/get`、`/getlocal`、`/version.json`、`/humans.txt` 等返回 404
   - `/readconf`、`/updateconf`、`/refreshrules`、`/flushcache` 在公网端口返回 403，仅管理员通过后台逐节点触发
   - 管理监听默认绑定 `127.0.0.1:27101`，管理后台、管理 API 与 `/metrics` 需要管理员密码登录（HttpOnly 会话 Cookie、登录与 Bearer 认证失败限速；密码使用 Argon2id 加盐哈希，支持可选 TOTP 两步验证）；登录页支持“保持登录（30 天免登录）”，仅持久化随机凭证哈希并支持每次访问自动续期 30 天；未设置 `ADMIN_PASSWORD` 时启动会自动生成随机初始密码并输出到日志，登录后可在后台「系统」页修改管理密码，修改后的密码以 Argon2id 加盐哈希保存在数据库并优先于环境变量；仍建议仅在内网访问
 - **多 subconverter 后端节点**
@@ -83,7 +85,7 @@
   - 后端页「添加节点」支持直接「关联已部署转换器」：自动带出实例的运行地址与 Token，已自动登记的转换器无需重复填写（可直接编辑该托管后端的权重/启停/超时/标签）；仅保留手动添加外部 subconverter 后端作为备用入口。
   - 托管实例自动登记为受保护的「托管后端」（`source=managed`），启停、更新、回滚、卸载都会同步后端池；Docker 更新采用蓝绿流程（新容器健康检查通过后再切换后端，失败保留旧版本并清理新容器），支持手动检查更新/更新/回滚/查看日志（弹窗支持刷新与一键复制），以及按实例开启自动更新与检查间隔（后台任务按 `CONVERTER_AUTO_UPDATE_CHECK_SEC` 定期扫描）。
   - 指标权重建议：基于各后端的请求数、成功率、EWMA 延迟与熔断状态计算建议权重，仅作为建议展示，不会自动修改后端权重。
-  - **对外接口与扩展方式**：公网监听仅透出原版 subconverter 兼容接口（`/sub`、`/convert` 等），不暴露自定义适配器协议或内部管理接口；适配逻辑内置在本项目内，后期如需支持其他转换引擎，将在项目内部新增内置适配层扩展，不再通过外部 Adapter 容器协议接入。
+  - **对外接口与扩展方式**：公网监听仅透出 subconverter 兼容接口（`/sub`、`/convert` 等），不暴露自定义适配器协议或内部管理接口；适配逻辑内置在本项目内，后期如需支持其他转换引擎，将在项目内部新增内置适配层扩展，不再通过外部 Adapter 容器协议接入。
   - Docker 驱动默认挂载并自动检测本机 Docker socket（`unix:///var/run/docker.sock`），无需配置即可托管转换器；也支持 `DOCKER_API_URL` / `DOCKER_HOST` 或后台「转换器 → Docker 设置」指定 `unix://`、`tcp://`、受限 `docker-socket-proxy` 的 HTTP(S) 地址（`docker-compose.managed.yml` 为可选加固层）。**Docker 连接具备宿主机容器管理权限（挂载本机 socket 等同宿主机 root 权限），请仅在可信环境使用，切勿暴露公网。**
 
 ## 文档
@@ -208,7 +210,7 @@ cp .env.example .env
 - **修改/重置管理密码**：已登录时可进入后台「系统 → 管理密码」修改（需校验当前密码，保存后其他会话失效）；忘记密码时可在服务端或容器内执行 `subgate set-admin-password '新密码'`（或省略参数从标准输入读取），命令会更新数据库中的 Argon2id 密码哈希、撤销持久登录令牌并关闭两步验证（TOTP），执行后重启服务或容器生效。
 - **数据安全与配置迁移**：`SUBGATE_SECRET_KEY` 用于加密后端 Token 与订阅快照原文；后台「系统」页支持导出或导入包含后端节点、分配与缓存设置、防护设置和黑名单规则的配置（不包含请求日志与订阅快照）；数据库文件位于挂载的 `data/` 目录，包含日志、订阅快照与节点凭据，可直接按需复制备份并注意访问权限；可在「系统 → 存储与数据」查看数据库/缓存占用并按类别清理日志、快照等运行数据。
 - **转换测试**：后台「转换测试」页已替换为内嵌外部转换测试页面（默认 `https://sub.geekmus.com/`）。iframe 地址在运行时从仓库根目录 `convert-test.json` 获取：优先 `https://cdn.jsdelivr.net/gh/geekMus/subgate@main/convert-test.json`，失败时回退 `https://raw.githubusercontent.com/geekMus/subgate/main/convert-test.json`，均失败或格式无效时使用内置默认地址；其他实例也可直接读取该 JSON。已获取过的地址缓存在浏览器 `localStorage`（`sg_convert_test_url`），再次进入先显示缓存地址并后台刷新清单；最新地址有变化时弹出带“切换”按钮的 toast：点击后立即切换，不点击则本次保持旧地址但缓存已更新，下次进入直接显示新地址。管理端 CSP 已允许 `sub.geekmus.com` / jsDelivr 的 iframe 与清单拉取；原 `POST /api/admin/convert-test` API 仍保留；清单返回的 iframe 地址仅允许 `https://sub.geekmus.com` 与 `https://cdn.jsdelivr.net`，其他域名会被拒绝并保留当前页面。
-- **版本号规则**：参考 Simple Theme，仅使用日期版本：发布为 `YYYY.MM.DD`（同一天再次发布自动递增 `.1`、`.2`…），开发构建为 `YYYY.MM.DD+dev`。镜像发布工作流按 `Asia/Shanghai` 当天日期自动计算版本，并通过构建参数 `APP_VERSION`、`APP_COMMIT`、`APP_BRANCH` 注入镜像；本地构建按 `APP_VERSION` 环境变量 → 仓库根目录 `VERSION` 文件 → 与当前提交精确匹配的日期 git tag（如 `v2026.12.19`）→ 当前日期 `+dev` 解析，提交号与分支优先取 `APP_COMMIT` / `APP_BRANCH`，其次取 git，缺失时显示 `unknown`。界面侧栏、`/api/admin/me` 与公网 `/version` 使用同一版本号。
+- **版本号规则**：采用纯日期版本：发布为 `YYYY.MM.DD`（同一天再次发布自动递增 `.1`、`.2`…），开发构建为 `YYYY.MM.DD+dev`。镜像发布工作流按 `Asia/Shanghai` 当天日期自动计算版本，并通过构建参数 `APP_VERSION`、`APP_COMMIT`、`APP_BRANCH` 注入镜像；本地构建按 `APP_VERSION` 环境变量 → 仓库根目录 `VERSION` 文件 → 与当前提交精确匹配的日期 git tag（如 `v2026.12.19`）→ 当前日期 `+dev` 解析，提交号与分支优先取 `APP_COMMIT` / `APP_BRANCH`，其次取 git，缺失时显示 `unknown`。界面侧栏、`/api/admin/me` 与公网 `/version` 使用同一版本号。
 - **对外版本标识**：公网 `/version` 由本服务直接生成，默认返回 `subgate v<版本号>`；在后台「设置 → 公开 /version 标识」填写提供者名称（如 `mus`）后返回 `subgate v<版本号> provided by mus`，保存后立即生效。环境变量 `VERSION_PROVIDER` 仅作为初始默认值，后台设置保存后优先使用数据库中的值。
 - **精简展示与信息边界**：公网 `27100` 的 `/` 保留 header（图标、项目名、主题切换）、转换入口与内置使用说明（拼 URL 步骤、常用参数、动态示例与复制按钮），不展示仓库地址、底部链接、构建号、控制台归属信息或管理入口；公网错误页只显示状态码、简短标题与返回首页按钮。管理登录页只保留品牌、主题切换图标（跟随系统 / 浅色 / 深色循环）与密码登录表单，不展示底部链接、版本或版权信息；登录后左侧边栏仅显示品牌、日期版本号与分组导航（监控 / 节点 / 系统），顶栏显示当前页面标题、后端状态胶囊、主题切换图标与退出登录入口，`/api/admin/me` 不返回提交号、分支或构建时间。
 

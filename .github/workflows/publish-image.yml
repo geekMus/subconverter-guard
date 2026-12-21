@@ -276,7 +276,7 @@ jobs:
             type=raw,value=latest
           labels: |
             org.opencontainers.image.title=subgate
-            org.opencontainers.image.description=Subgate：部署在 subconverter 前面的订阅转换防护网关，提供请求日志、黑名单和多个后端节点管理
+            org.opencontainers.image.description=Subgate：独立订阅转换防护网关与运维控制台，提供请求审计、访问控制、多后端池与内置转换器托管
             org.opencontainers.image.source=https://github.com/geekMus/subgate
             org.opencontainers.image.version=${{ needs.prepare.outputs.version }}
             org.opencontainers.image.revision=${{ github.sha }}
@@ -300,7 +300,7 @@ jobs:
           cache-to: type=gha,mode=max,scope=arm64
           # GHCR 包页面读取镜像 manifest 的 OCI annotation；仅设置 config labels 不足以保证页面显示简介。
           annotations: |
-            manifest:org.opencontainers.image.description=Subgate：部署在 subconverter 前面的订阅转换防护网关，提供请求日志、黑名单和多个后端节点管理
+            manifest:org.opencontainers.image.description=Subgate：独立订阅转换防护网关与运维控制台，提供请求审计、访问控制、多后端池与内置转换器托管
             manifest:org.opencontainers.image.source=https://github.com/geekMus/subgate
             manifest:org.opencontainers.image.version=${{ needs.prepare.outputs.version }}
             manifest:org.opencontainers.image.revision=${{ github.sha }}

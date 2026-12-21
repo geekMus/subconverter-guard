@@ -4,15 +4,15 @@
 
 ## 1. 项目定位
 
-**Subgate** 是部署在 [tindy2013/subconverter](https://github.com/tindy2013/subconverter) 前面的订阅转换防护网关，在同一进程内提供两个相互独立的监听面：
+**Subgate** 是从零独立设计并实现的订阅转换防护网关与运维控制台，并非现有管理面板或订阅转换网关项目的衍生版本（文中提及 subconverter 仅指可对接的兼容转换器协议与引擎镜像）；它在同一进程内提供两个相互独立的监听面：
 
-- **公网转换入口（`HOST:PORT`，默认 `0.0.0.0:27100`）**：仅提供原版 subconverter 的公开只读接口（`/sub`、`/convert` 等，仅允许 `GET`/`HEAD`）与 `/healthz`，响应带 `Access-Control-Allow-Origin: *` 并支持 `OPTIONS` 预检；`/version` 由本服务直接生成（不访问上游）并支持提供者名称配置；负责识别真实客户端 IP、订阅信息、黑名单、请求频率限制和请求日志。公网根路径 `/` 提供公开入口页（顶部 header 只含图标、项目名和主题切换；中间展示公开转换入口与复制按钮，并内置简洁使用说明：如何拼接 `/sub` URL、常用参数与可复制示例；不显示仓库地址、底部链接、构建信息、额外接口入口与管理入口），403/404 使用极简错误页；`/healthz` 仅返回 `{"ok":true}`，不暴露构建信息、内部地址或错误细节；管理页面、管理 API、指标以及原版非 API 模式的 `/get`、`/getlocal`、`/version.json`、`/humans.txt` 在此端口一律不提供。
+- **公网转换入口（`HOST:PORT`，默认 `0.0.0.0:27100`）**：仅提供 subconverter 兼容的公开只读接口（`/sub`、`/convert` 等，仅允许 `GET`/`HEAD`）与 `/healthz`，响应带 `Access-Control-Allow-Origin: *` 并支持 `OPTIONS` 预检；`/version` 由本服务直接生成（不访问上游）并支持提供者名称配置；负责识别真实客户端 IP、订阅信息、黑名单、请求频率限制和请求日志。公网根路径 `/` 提供公开入口页（顶部 header 只含图标、项目名和主题切换；中间展示公开转换入口与复制按钮，并内置简洁使用说明：如何拼接 `/sub` URL、常用参数与可复制示例；不显示仓库地址、底部链接、构建信息、额外接口入口与管理入口），403/404 使用极简错误页；`/healthz` 仅返回 `{"ok":true}`，不暴露构建信息、内部地址或错误细节；管理页面、管理 API、指标以及非 API 模式的 `/get`、`/getlocal`、`/version.json`、`/humans.txt` 在此端口一律不提供。
 - **内部管理后台（`ADMIN_HOST:ADMIN_PORT`，默认 `127.0.0.1:27101`）**：提供内嵌 Vue 3 管理后台（`/admin/`）、全部 `/api/admin/*`、Prometheus `/metrics` 与 `/healthz`。管理面通过管理员密码登录保护（登录页只需输入密码，管理员账号固定）；未配置 `ADMIN_PASSWORD` 时启动会生成随机初始密码并输出到日志，登录后可在后台「系统」页修改管理密码并持久化到数据库；默认仅监听本机回环。
 - 两个监听共享同一进程、SQLite 数据库、后端池、缓存、限流状态与告警配置；可管理多个 subconverter 后端节点，按设置分配请求、出错自动切换、恢复后自动重新启用，并提供告警通知与操作记录。
 
 ```text
 公网客户端 → subgate public :27100（HOST:PORT）
-               ├─ 原版公开接口（/sub、/convert 等，含 CORS 预检）+ 本地生成的 /version + /healthz
+               ├─ subconverter 兼容公开接口（/sub、/convert 等，含 CORS 预检）+ 本地生成的 /version + /healthz
                ├─ 防护：黑名单 / IP 频率限制 / 订阅 ID 频率限制 / 请求日志
                ├─ 分配：结果缓存 / 选择后端节点 / 自动切换 / 总等待上限
                ├─ 后端节点：subconverter A、B、C …（按权重轮流、优先最快或固定节点）
@@ -37,11 +37,11 @@
 - **结果缓存**：只在内存中缓存成功结果；相同请求同时到达时只发一次后端请求；全部后端出错时可返回旧缓存。
 - **运维功能**：逐节点或全部测试连接、重新加载配置、刷新规则、清除缓存；转换测试；配置导入导出；操作记录；Token 加密保存。
 - **监控与告警**：Prometheus `/metrics`（仅管理端口）、Webhook 告警（generic / feishu / wecom / telegram）、订阅统计。
-- **双端口隔离与安全边界**：公网端口仅原版 subconverter 公开接口与单屏项目门户可达（含 `/convert` 与 CORS 预检；`/version` 由本服务本地生成；`/` 展示顶部 header（图标、项目名、主题切换）、公开转换入口与内置使用说明（拼 URL 步骤、常用参数、可复制示例），不含底部链接、仓库地址、构建信息、额外接口入口与管理入口），浏览器访问公网 403/404 时返回同风格说明页；`/admin`、`/api/admin/*`、`/metrics`、`/get`、`/getlocal` 等返回 404；`/readconf`、`/updateconf`、`/refreshrules`、`/flushcache` 在公网端口返回 403，仅管理员通过后台逐节点触发。管理端口使用管理员密码登录保护（HttpOnly Cookie 会话、登录失败限速）；未设置 `ADMIN_PASSWORD` 时启动自动生成随机初始密码并输出到日志，可在后台「系统」页修改管理密码并以加盐哈希持久化，默认只监听 `127.0.0.1`。
+- **双端口隔离与安全边界**：公网端口仅 subconverter 兼容公开接口与单屏项目门户可达（含 `/convert` 与 CORS 预检；`/version` 由本服务本地生成；`/` 展示顶部 header（图标、项目名、主题切换）、公开转换入口与内置使用说明（拼 URL 步骤、常用参数、可复制示例），不含底部链接、仓库地址、构建信息、额外接口入口与管理入口），浏览器访问公网 403/404 时返回同风格说明页；`/admin`、`/api/admin/*`、`/metrics`、`/get`、`/getlocal` 等返回 404；`/readconf`、`/updateconf`、`/refreshrules`、`/flushcache` 在公网端口返回 403，仅管理员通过后台逐节点触发。管理端口使用管理员密码登录保护（HttpOnly Cookie 会话、登录失败限速）；未设置 `ADMIN_PASSWORD` 时启动自动生成随机初始密码并输出到日志，可在后台「系统」页修改管理密码并以加盐哈希持久化，默认只监听 `127.0.0.1`。
 
 ### 会被转发的路径
 
-对外按原版 subconverter 的行为转发以下公开接口：
+对外按 subconverter 兼容协议转发以下公开接口：
 
 `/sub`、`/sub2clashr`、`/surge2clash`、`/getprofile`、`/getruleset`、`/render`、`/convert`、`/qx-rewrite`、`/qx-script`。
 
@@ -54,13 +54,13 @@
   - 在后台「设置 → 公开 /version 标识」填写提供者名称（如 `mus`）后返回 `subgate v<版本号> provided by mus`，保存后立即生效。
   - 环境变量 `VERSION_PROVIDER` 仅作为尚未保存后台设置时的初始默认值，数据库中的设置优先。
 - 所有公网响应仅带 `Access-Control-Allow-Origin: *` 及通用安全响应头（`X-Content-Type-Options: nosniff`、`X-Frame-Options: DENY`、`Referrer-Policy: no-referrer`、`Permissions-Policy` 与严格 CSP），不暴露版本、提交、构建时间或源码归属响应头；首页与 403/404 页面不包含构建元数据、控制台归属日志或内部错误信息。`OPTIONS` 预检返回相应允许方法（`/sub` 为 `GET,HEAD`，其余为 `GET`）与固定允许请求头 `Accept, Content-Type, Authorization`；未知路径的预检返回 404，非允许方法返回 405。
-- `/get`、`/getlocal`（原版非 API 模式接口）不对外暴露；`/readconf`、`/updateconf`、`/refreshrules`、`/flushcache` 仍返回 403。
+- `/get`、`/getlocal`（非 API 模式接口）不对外暴露；`/readconf`、`/updateconf`、`/refreshrules`、`/flushcache` 仍返回 403。
 
 ### 两个端口的行为
 
 | 请求路径 | 公网端口（`HOST:PORT`） | 管理端口（`ADMIN_HOST:ADMIN_PORT`） |
 |---|---|---|
-| 原版公开接口（`/sub`、`/convert` 等与预检） | 正常守卫并转发；`OPTIONS` 返回 CORS 预检 | 404 |
+| subconverter 兼容公开接口（`/sub`、`/convert` 等与预检） | 正常守卫并转发；`OPTIONS` 返回 CORS 预检 | 404 |
 | `/version` | 200，本服务本地生成（不访问上游） | 404 |
 | `/healthz` | 200，JSON `{"ok":true}` | 200（同左） |
 | `/version.json`、`/humans.txt` | 404（已移除） | 404 |
@@ -152,7 +152,7 @@ bun run dev:server  # 未设置 DEV_FRONTEND_URL 时默认跳转到上面的 Vit
 
 访问 `http://127.0.0.1:27101/admin/` 会被 302 跳转到 Vite；修改 `src/web` 下文件即时热更新。注意：直接运行 release 二进制且未设置 `DEV_FRONTEND_URL` 时会使用内嵌的 `dist/web`，前端改动必须重新 `bun run build:web` 并重新构建二进制才会出现。
 
-Vite 开发代理约定：`/api` 与 `/metrics` 代理到管理端口 `127.0.0.1:27101`；`/sub`、`/version`、`/convert`、`/getprofile` 等原版公开路径代理到公网端口 `127.0.0.1:27100`。
+Vite 开发代理约定：`/api` 与 `/metrics` 代理到管理端口 `127.0.0.1:27101`；`/sub`、`/version`、`/convert`、`/getprofile` 等兼容公开路径代理到公网端口 `127.0.0.1:27100`。
 
 本地检查与分支流程：`bun run check`（工作流规则、类型检查、前端构建）与 `bun run test`（Rust 单元测试）；日常改动在 `dev` 分支进行并通过 Pull Request 合入 `main`，详见 [development.md](development.md) 与 [AGENTS.md](../AGENTS.md)。
 
@@ -442,7 +442,7 @@ SQLite 表：
 
 - **转换器目录**：仅内置 `subconverter` 引擎（容器端口 25500）与官方镜像仓库 `tindy2013/subconverter`；安装弹窗先选择转换器，再选择镜像预设（官方最新版 latest / 0.9.0 / 0.8.1）或自定义镜像/标签。自定义输入可填标签（如 `0.9.0`，自动补全为官方地址）或带镜像仓库前缀的官方镜像地址，其他镜像仓库会被前后端共同拒绝，避免把非 subconverter 镜像误当成所选转换器；不再提供单独的快速安装卡片。修改器会记录手动添加的外部后端，托管实例不会替换它们。
 - **Docker 驱动**：通过 Docker Engine API 创建并管理带 `subgate.managed=true` 标签的容器。支持直接连接本机 Docker socket（`unix:///var/run/docker.sock`，Windows 为 `npipe:////./pipe/docker_engine`）、`tcp://`、`http(s)://`（受限 `docker-socket-proxy`）。在容器内挂载 `/var/run/docker.sock` 后会自动检测并连接，无需任何配置；也可通过环境变量 `DOCKER_API_URL` / `DOCKER_HOST` 或后台「转换器 → Docker 设置」指定（后台保存后优先，留空恢复自动检测）。`DOCKER_NETWORK`/后台网络留空时，会尝试读取 subgate 自身容器网络（无法识别回退 `bridge`）；托管容器通过容器 IP 直连，内部探测使用绕过系统代理的直连客户端。网络列表接口会自动对每个网络补查详情，兼容 Docker 29+ 列表省略容器信息的行为，确保已占用 IP 用于随机 IP 生成与静态 IP 冲突校验。
-- **Docker 容器自定义配置**（参考 dPanel 的容器创建能力，聚焦转换器托管场景）：安装时或实例卡片「容器配置」中可设置：
+- **Docker 容器自定义配置**（聚焦转换器托管场景）：安装时或实例卡片「容器配置」中可设置：
   - `network`：从 Docker 网络列表选择实例挂载网络，留空沿用全局默认网络；不支持 `host` / `none`（实例需要容器 IP 直连健康检查与后端流量）。网络接口会额外返回 IPv4 子网、网关与已占用 IP（`details`），供安装弹窗预设与校验。
   - `ipAddress`：可选的容器 IPv4 静态地址；安装弹窗默认选中与 subgate 相同的自定义 Docker 网络，并随机预设该子网内未被占用、非网关的可用 IP（可修改或点击「随机生成」，也可留空由 Docker 自动分配）。Docker 默认 `bridge` 网络不支持固定容器 IP，前端会提示留空。后端按网络子网、网络/广播地址与网关校验，并在容器创建请求中使用 `IPAMConfig.IPv4Address`。
   - `mounts`：最多 16 条 bind 挂载或 Docker 命名卷 `{source, target, readOnly}`；容器内路径必须为以 `/` 开头的绝对路径且不能重复。
@@ -463,7 +463,7 @@ SQLite 表：
 
 ### 10.2 对外接口与内置适配
 
-- 对外监听仅透出原版 subconverter 兼容接口（`/sub`、`/convert` 等，仅允许 `GET`/`HEAD`）、`/version` 与 `/healthz`；不对外提供自定义适配器协议、路由规则/路由模拟或能力画像接口。
+- 对外监听仅透出 subconverter 兼容接口（`/sub`、`/convert` 等，仅允许 `GET`/`HEAD`）、`/version` 与 `/healthz`；不对外提供自定义适配器协议、路由规则/路由模拟或能力画像接口。
 - 适配逻辑内置于本项目（真实客户端 IP 与请求头处理、Token 注入、User-Agent 处理、空节点自动重试、订阅响应识别、后端选择与失败切换、结果缓存等）；后续如需支持其他转换引擎，将在项目内部新增对应内置适配层扩展，保持对外接口兼容。
 - 旧版配置或请求中的 `engine`、`capabilities`、`capabilityFilterEnabled`、`rules` 等字段会被忽略；`POST /api/admin/backends/{id}/capabilities/probe` 与 `POST /api/admin/routing/simulate` 已下线（返回 404），请求日志不再记录 `routeRule` / `routeReason`。
 

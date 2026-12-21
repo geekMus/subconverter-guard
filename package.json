@@ -2,7 +2,7 @@
   "name": "subgate",
   "private": true,
   "type": "module",
-  "description": "Subgate — ultra-lightweight Rust subscription conversion gateway with embedded Vue 3 admin WebUI.",
+  "description": "Subgate — independent Rust subscription conversion protection gateway with request audit, access control, multi-backend failover and embedded Vue 3 admin WebUI.",
   "repository": {
     "type": "git",
     "url": "https://github.com/geekMus/subgate"
