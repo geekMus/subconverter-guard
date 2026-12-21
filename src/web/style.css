@@ -779,6 +779,11 @@
     height: 58px;
     border-radius: 17px;
   }
+  .st-brand-mark--2xl {
+    width: 72px;
+    height: 72px;
+    border-radius: 20px;
+  }
 
   /* ---------------- 按钮 / 图标按钮 ---------------- */
   .st-btn {

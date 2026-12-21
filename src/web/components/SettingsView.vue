@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { LogStorageStats, RuntimeSettings } from "@shared/types";
-import { Database, Layers, MapPin, Palette, RefreshCw, Tag, Upload, Zap } from "lucide-vue-next";
+import { Camera, Database, Layers, MapPin, Palette, RefreshCw, RotateCcw, Tag, Zap } from "lucide-vue-next";
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { api } from "../api";
 import { applyBranding } from "../branding";
@@ -70,18 +70,20 @@ const saving = ref(false);
 
 const logStorage = ref<LogStorageStats | null>(null);
 const brandIconInput = ref<HTMLInputElement | null>(null);
+const brandIconProcessing = ref(false);
+const brandIconDragging = ref(false);
 const brandPreviewName = computed(() => form.brandName.trim() || "Subgate");
 
 function pickBrandIcon() {
   brandIconInput.value?.click();
 }
 
-function readFileAsDataUrl(file: File) {
+function readBlobAsDataUrl(blob: Blob) {
   return new Promise<string>((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve(String(reader.result || ""));
     reader.onerror = () => reject(new Error("读取图片失败"));
-    reader.readAsDataURL(file);
+    reader.readAsDataURL(blob);
   });
 }
 
@@ -94,37 +96,92 @@ function loadImageElement(src: string) {
   });
 }
 
-async function processBrandIcon(file: File) {
-  const allowedTypes = ["image/png", "image/jpeg", "image/webp", "image/svg+xml"];
-  if (!allowedTypes.includes(file.type)) {
-    emit("notify", "图标仅支持 PNG、JPG、WebP 或 SVG 图片", "err");
-    return;
+type BrandIconKind = "png" | "jpeg" | "webp" | "gif" | "avif" | "ico" | "svg" | "unknown";
+
+function detectBrandIconKind(bytes: Uint8Array, mime: string): BrandIconKind {
+  const startsWith = (sig: number[], offset = 0) =>
+    sig.every((value, index) => bytes[offset + index] === value);
+  if (startsWith([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])) return "png";
+  if (startsWith([0xff, 0xd8, 0xff])) return "jpeg";
+  if (startsWith([0x47, 0x49, 0x46, 0x38])) return "gif";
+  if (startsWith([0x52, 0x49, 0x46, 0x46]) && startsWith([0x57, 0x45, 0x42, 0x50], 8)) return "webp";
+  if (startsWith([0x00, 0x00, 0x01, 0x00])) return "ico";
+  if (bytes.length >= 12 && String.fromCharCode(...bytes.slice(4, 8)) === "ftyp") {
+    const brands = [String.fromCharCode(...bytes.slice(8, 12))];
+    for (let offset = 16; offset + 4 <= Math.min(bytes.length, 64); offset += 4) {
+      brands.push(String.fromCharCode(...bytes.slice(offset, offset + 4)));
+    }
+    if (brands.includes("avif") || brands.includes("avis")) return "avif";
   }
+  const head = new TextDecoder("utf-8", { fatal: false })
+    .decode(bytes.slice(0, 512))
+    .replace(/^\uFEFF/, "")
+    .trimStart();
+  if (
+    head.startsWith("<svg") ||
+    ((head.startsWith("<?xml") || head.startsWith("<!--") || mime === "image/svg+xml") &&
+      head.includes("<svg"))
+  ) {
+    return "svg";
+  }
+  return "unknown";
+}
+
+const BRAND_ICON_MIMES: Record<Exclude<BrandIconKind, "unknown" | "svg">, string> = {
+  png: "image/png",
+  jpeg: "image/jpeg",
+  webp: "image/webp",
+  gif: "image/gif",
+  avif: "image/avif",
+  ico: "image/x-icon",
+};
+
+const BRAND_ICON_FORMAT_HINT = "图标仅支持 PNG、JPG、WebP、SVG、ICO、GIF 或 AVIF 图片";
+
+function renderBrandIconPng(img: HTMLImageElement, size: number) {
+  if (!img.naturalWidth || !img.naturalHeight) throw new Error("无法解析图片尺寸");
+  const canvas = document.createElement("canvas");
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) throw new Error("浏览器不支持图片处理");
+  const scale = Math.max(size / img.naturalWidth, size / img.naturalHeight);
+  const width = img.naturalWidth * scale;
+  const height = img.naturalHeight * scale;
+  ctx.clearRect(0, 0, size, size);
+  ctx.drawImage(img, (size - width) / 2, (size - height) / 2, width, height);
+  return canvas.toDataURL("image/png");
+}
+
+async function processBrandIcon(file: File) {
   if (file.size > 2 * 1024 * 1024) {
     emit("notify", "图标文件不能超过 2 MB", "err");
     return;
   }
+  brandIconProcessing.value = true;
   try {
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    const kind = detectBrandIconKind(bytes, file.type);
     let dataUrl = "";
-    if (file.type === "image/svg+xml") {
-      dataUrl = await readFileAsDataUrl(file);
-    } else {
-      const raw = await readFileAsDataUrl(file);
+    if (kind === "svg") {
+      dataUrl = await readBlobAsDataUrl(new Blob([bytes], { type: "image/svg+xml" }));
+    } else if (kind === "ico") {
+      const raw = await readBlobAsDataUrl(new Blob([bytes], { type: "image/x-icon" }));
+      try {
+        const img = await loadImageElement(raw);
+        dataUrl = renderBrandIconPng(img, 128);
+      } catch {
+        dataUrl = raw;
+      }
+    } else if (kind !== "unknown") {
+      const raw = await readBlobAsDataUrl(new Blob([bytes], { type: BRAND_ICON_MIMES[kind] }));
       const img = await loadImageElement(raw);
-      const size = 128;
-      const canvas = document.createElement("canvas");
-      canvas.width = size;
-      canvas.height = size;
-      const ctx = canvas.getContext("2d");
-      if (!ctx) throw new Error("浏览器不支持图片处理");
-      const scale = Math.max(size / img.naturalWidth, size / img.naturalHeight);
-      const width = img.naturalWidth * scale;
-      const height = img.naturalHeight * scale;
-      ctx.clearRect(0, 0, size, size);
-      ctx.drawImage(img, (size - width) / 2, (size - height) / 2, width, height);
-      dataUrl = canvas.toDataURL("image/png");
+      dataUrl = renderBrandIconPng(img, 128);
+    } else {
+      emit("notify", BRAND_ICON_FORMAT_HINT, "err");
+      return;
     }
-    if (!/^data:image\/(png|jpeg|webp|svg\+xml);base64,/.test(dataUrl)) {
+    if (!/^data:image\/(png|svg\+xml|x-icon);base64,/.test(dataUrl)) {
       throw new Error("不支持的图片格式");
     }
     if (dataUrl.length > 280000) {
@@ -135,6 +192,8 @@ async function processBrandIcon(file: File) {
     emit("notify", "图标已更新，保存设置后生效", "ok");
   } catch (err) {
     emit("notify", "图标处理失败：" + (err instanceof Error ? err.message : "未知错误"), "err");
+  } finally {
+    brandIconProcessing.value = false;
   }
 }
 
@@ -143,6 +202,17 @@ async function onBrandIconChange(event: Event) {
   const file = input.files?.[0];
   input.value = "";
   if (file) await processBrandIcon(file);
+}
+
+async function onBrandIconDrop(event: DragEvent) {
+  brandIconDragging.value = false;
+  const file = event.dataTransfer?.files?.[0];
+  if (file) await processBrandIcon(file);
+}
+
+function resetBrandIcon() {
+  form.brandIcon = "";
+  emit("notify", "已恢复默认图标，保存设置后生效", "ok");
 }
 
 const geoModeValue = computed({
@@ -288,45 +358,57 @@ onMounted(() => {
           </header>
           <div class="st-settings-section-body">
             <div class="st-brand-editor">
-              <div class="st-brand-editor-preview">
-                <BrandMark size="lg" :icon="form.brandIcon" />
-                <div class="min-w-0">
-                  <p class="st-brand-editor-name">{{ brandPreviewName }}</p>
-                  <p class="st-hint !mt-0">品牌预览 · 保存后生效</p>
+              <div class="st-brand-editor-preview" :class="{ 'is-dragging': brandIconDragging }">
+                <div class="st-brand-profile">
+                  <button
+                    type="button"
+                    class="st-brand-avatar"
+                    :class="{ 'is-processing': brandIconProcessing }"
+                    :disabled="saving || brandIconProcessing"
+                    :aria-label="form.brandIcon ? '更换站点图标' : '上传站点图标'"
+                    title="点击或拖入图片更换图标"
+                    @click="pickBrandIcon"
+                    @dragover.prevent="brandIconDragging = true"
+                    @dragleave.prevent="brandIconDragging = false"
+                    @drop.prevent="onBrandIconDrop"
+                  >
+                    <BrandMark size="2xl" :icon="form.brandIcon" />
+                    <span class="st-brand-avatar-mask" aria-hidden="true">
+                      <Camera class="h-4 w-4" />
+                      <span>{{ brandIconProcessing ? "处理中..." : "更换图标" }}</span>
+                    </span>
+                  </button>
+                  <div class="min-w-0">
+                    <p class="st-brand-editor-name">{{ brandPreviewName }}</p>
+                    <p class="st-hint !mt-0">点击或拖入图片更换，保存后生效</p>
+                    <button
+                      v-if="form.brandIcon"
+                      type="button"
+                      class="st-brand-avatar-reset"
+                      :disabled="saving || brandIconProcessing"
+                      @click="resetBrandIcon"
+                    >
+                      <RotateCcw class="h-3 w-3" />
+                      恢复默认图标
+                    </button>
+                  </div>
                 </div>
+                <input
+                  ref="brandIconInput"
+                  type="file"
+                  class="hidden"
+                  accept="image/png,image/jpeg,image/webp,image/svg+xml,image/x-icon,image/vnd.microsoft.icon,image/gif,image/avif,.png,.jpg,.jpeg,.webp,.svg,.ico,.gif,.avif"
+                  @change="onBrandIconChange"
+                />
+                <p class="st-hint !mb-0">
+                  支持 PNG、JPG、WebP、SVG、ICO、GIF、AVIF，建议使用正方形图片且不超过 2 MB；位图会自动压缩为 128×128。
+                </p>
               </div>
               <div class="st-brand-editor-controls">
                 <div>
                   <label class="st-label">站点名称</label>
                   <el-input v-model="form.brandName" maxlength="32" placeholder="Subgate" />
                   <p class="st-hint">显示在侧栏、登录页与浏览器标题；留空使用默认名称 Subgate。</p>
-                </div>
-                <div>
-                  <label class="st-label">站点图标</label>
-                  <div class="st-brand-editor-actions">
-                    <UiButton type="button" variant="quiet" size="sm" :disabled="saving" @click="pickBrandIcon">
-                      <Upload class="h-3.5 w-3.5" />
-                      上传图标
-                    </UiButton>
-                    <UiButton
-                      v-if="form.brandIcon"
-                      type="button"
-                      variant="quiet"
-                      size="sm"
-                      :disabled="saving"
-                      @click="form.brandIcon = ''"
-                    >
-                      恢复默认图标
-                    </UiButton>
-                    <input
-                      ref="brandIconInput"
-                      type="file"
-                      class="hidden"
-                      accept="image/png,image/jpeg,image/webp,image/svg+xml"
-                      @change="onBrandIconChange"
-                    />
-                  </div>
-                  <p class="st-hint">支持 PNG、JPG、WebP 或 SVG，建议使用正方形图片；位图会自动压缩为 128×128。</p>
                 </div>
               </div>
             </div>
@@ -656,13 +738,115 @@ onMounted(() => {
 }
 .st-brand-editor-preview {
   display: flex;
-  align-items: center;
-  gap: 12px;
+  flex-direction: column;
+  gap: 10px;
   min-width: 0;
-  padding: 12px;
+  padding: 14px;
   border: 1px solid var(--st-line);
   border-radius: 10px;
   background: var(--st-bg-soft);
+  transition:
+    border-color var(--st-t-fast) var(--st-ease),
+    box-shadow var(--st-t-fast) var(--st-ease);
+}
+.st-brand-editor-preview.is-dragging {
+  border-color: var(--st-brand-line);
+  box-shadow: 0 0 0 2px var(--st-brand-soft);
+}
+.st-brand-profile {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+}
+.st-brand-avatar {
+  position: relative;
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 72px;
+  height: 72px;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: 20px;
+  background: var(--st-bg);
+  box-shadow:
+    0 0 0 1px var(--st-line),
+    var(--st-shadow-1);
+  cursor: pointer;
+  transition:
+    box-shadow var(--st-t-fast) var(--st-ease),
+    opacity var(--st-t-fast) var(--st-ease);
+}
+.st-brand-avatar:hover:not(:disabled) {
+  box-shadow:
+    0 0 0 1px var(--st-brand-line),
+    0 0 0 3px var(--st-brand-soft);
+}
+.st-brand-avatar:focus-visible {
+  outline: 2px solid var(--st-brand);
+  outline-offset: 2px;
+}
+.st-brand-avatar:disabled {
+  cursor: not-allowed;
+}
+.st-brand-avatar.is-processing {
+  cursor: progress;
+}
+.st-brand-avatar-mask {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  background: color-mix(in srgb, #000 60%, transparent);
+  color: #fff;
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1.2;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--st-t-fast) var(--st-ease);
+}
+.st-brand-avatar:hover:not(:disabled) .st-brand-avatar-mask,
+.st-brand-avatar:focus-visible .st-brand-avatar-mask,
+.st-brand-avatar.is-processing .st-brand-avatar-mask,
+.st-brand-editor-preview.is-dragging .st-brand-avatar-mask {
+  opacity: 1;
+}
+.st-brand-editor-preview.is-dragging .st-brand-avatar {
+  box-shadow:
+    0 0 0 2px var(--st-brand),
+    0 0 0 4px var(--st-brand-soft);
+}
+.st-brand-avatar-reset {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 5px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--st-ink-3);
+  font-size: 11.5px;
+  line-height: 1.4;
+  cursor: pointer;
+  transition: color var(--st-t-fast) var(--st-ease);
+}
+.st-brand-avatar-reset:hover:not(:disabled) {
+  color: var(--st-brand-text);
+}
+.st-brand-avatar-reset:focus-visible {
+  outline: 2px solid var(--st-brand);
+  outline-offset: 2px;
+}
+.st-brand-avatar-reset:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
 }
 .st-brand-editor-name {
   margin: 0;
@@ -680,11 +864,6 @@ onMounted(() => {
   flex-direction: column;
   gap: 12px;
   min-width: 0;
-}
-.st-brand-editor-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
 }
 @media (max-width: 1023px) {
   .st-brand-editor {

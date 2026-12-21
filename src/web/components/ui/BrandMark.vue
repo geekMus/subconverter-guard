@@ -4,7 +4,7 @@ import { branding, defaultBrandIcon } from "../../branding";
 
 const props = withDefaults(
   defineProps<{
-    size?: "sm" | "md" | "lg" | "xl";
+    size?: "sm" | "md" | "lg" | "xl" | "2xl";
     /** 传入时按草稿预览（空字符串回退默认图标）；不传时跟随全局品牌设置 */
     icon?: string;
   }>(),
