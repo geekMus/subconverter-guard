@@ -382,6 +382,7 @@ curl "http://127.0.0.1:27100/sub?target=clash&url=https%3A%2F%2Fexample.com%2Fsu
 curl -H "Authorization: Bearer $ADMIN_PASSWORD" http://127.0.0.1:27101/metrics
 ```
 
+- `subgate_build_info{version,commit,branch}`、`subgate_uptime_seconds`、`subgate_alert_configured`
 - `subgate_requests_total`、`subgate_requests_allowed_total`、`subgate_requests_blocked_total`、`subgate_requests_ratelimited_total`、`subgate_requests_errors_total`
 - `subgate_failover_requests_total`、`subgate_cache_hits_total`、`subgate_cache_misses_total`、`subgate_cache_coalesced_total`、`subgate_cache_stale_total`
 - `subgate_cache_enabled`、`subgate_cache_entries`

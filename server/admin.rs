@@ -2911,6 +2911,19 @@ pub async fn metrics(State(state): State<AppState>, headers: HeaderMap) -> Respo
     let cache = state.cache.stats(routing.cache_enabled, routing.cache_max_entries);
     let m = &state.metrics;
     let mut out = String::new();
+    let version = env!("SUBGATE_VERSION").replace('"', "\\\"");
+    let commit = env!("SUBGATE_BUILD_COMMIT").replace('"', "\\\"");
+    let branch = env!("SUBGATE_BUILD_BRANCH").replace('"', "\\\"");
+    let _ = writeln!(out, "# HELP subgate_build_info Build metadata.");
+    let _ = writeln!(out, "# TYPE subgate_build_info gauge");
+    let _ = writeln!(
+        out,
+        "subgate_build_info{{version=\"{version}\",commit=\"{commit}\",branch=\"{branch}\"}} 1"
+    );
+    let _ = writeln!(out, "# HELP subgate_uptime_seconds Process uptime in seconds.");
+    let _ = writeln!(out, "# TYPE subgate_uptime_seconds gauge");
+    let _ = writeln!(out, "subgate_uptime_seconds {}", state.started_at.elapsed().as_secs());
+    let _ = writeln!(out, "subgate_alert_configured {}", if state.alerts.is_configured() { 1 } else { 0 });
     let _ = writeln!(out, "# HELP subgate_requests_total Total guarded requests handled.");
     let _ = writeln!(out, "# TYPE subgate_requests_total counter");
     let _ = writeln!(out, "subgate_requests_total {}", m.requests_total.load(Ordering::Relaxed));

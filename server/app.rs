@@ -1,7 +1,7 @@
 use std::net::SocketAddr;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use axum::body::Body;
 use axum::extract::{ConnectInfo, State};
@@ -69,6 +69,7 @@ pub struct AppState {
     pub pool: Arc<BackendPool>,
     pub cache: Arc<ResponseCache>,
     pub alerts: Arc<AlertManager>,
+    pub started_at: Instant,
     pub metrics: Arc<Metrics>,
     pub sessions: Arc<SessionStore>,
     pub converters: Arc<crate::converters::ConverterService>,
@@ -151,6 +152,7 @@ impl AppState {
             pool,
             cache: Arc::new(ResponseCache::new()),
             alerts,
+            started_at: Instant::now(),
             metrics: Arc::new(Metrics::default()),
             sessions: Arc::new(SessionStore::new()),
             converters: Arc::new(crate::converters::ConverterService::new()),
@@ -2459,6 +2461,9 @@ mod tests {
             .text()
             .await
             .unwrap();
+        assert!(metrics.contains("subgate_build_info{version=\""), "{metrics}");
+        assert!(metrics.contains("subgate_uptime_seconds "), "{metrics}");
+        assert!(metrics.contains("subgate_alert_configured 0"), "{metrics}");
         assert!(metrics.contains("subgate_backends_total 2"));
         assert!(metrics.contains("subgate_converters_total 0"));
         assert!(metrics.contains("subgate_converters_running 0"));
