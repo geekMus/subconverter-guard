@@ -59,7 +59,7 @@ docker compose logs subgate 2>&1 | grep "generated random admin password"
 
 ## 3. 直接使用 docker run
 
-不使用 Compose 时（假设已有可访问的 subconverter 后端服务）。镜像已内置默认环境变量（含 `TZ=Asia/Shanghai`、`DOCKER_HOST=unix:///var/run/docker.sock`），不声明 `EXPOSE` / `VOLUME`；**端口需要显式传入 `-p` 才会映射到宿主机**；**请务必使用宿主机路径挂载（bind mount）持久化数据到 `/data`**。挂载 Docker socket 后即可在后台托管转换器，无需配置 `DOCKER_API_URL`：
+不使用 Compose 时（假设已有可访问的 subconverter 后端服务）。镜像已内置默认环境变量（含 `TZ=Asia/Shanghai`、`DOCKER_HOST=unix:///var/run/docker.sock`），声明 `EXPOSE 27100 27101` 但不声明 `VOLUME`；`EXPOSE` 仅用于容器与面板识别容器内端口（DPanel 列表会显示「内部:2」），**端口仍需显式传入 `-p` 才会映射到宿主机**；**请务必使用宿主机路径挂载（bind mount）持久化数据到 `/data`**。挂载 Docker socket 后即可在后台托管转换器，无需配置 `DOCKER_API_URL`：
 
 ```bash
 # 准备宿主机数据目录（使用绝对路径或 $PWD/data 这类明确路径）
@@ -92,7 +92,7 @@ docker logs subgate 2>&1 | grep "generated random admin password"
 | --- | --- | --- |
 | 环境变量 | `HOST=0.0.0.0`、`PORT=27100`、`ADMIN_HOST=0.0.0.0`、`ADMIN_PORT=27101`、`DATA_DIR=/data`、`TZ=Asia/Shanghai`、`DOCKER_HOST=unix:///var/run/docker.sock` | 可直接使用或按需覆盖 |
 
-镜像不声明 `EXPOSE` / `VOLUME` 元数据：DPanel、Portainer 等面板检测到这些元数据时，会在只填写容器名称创建容器的情况下自动生成随机宿主机端口映射与默认挂载目录。端口与挂载路径只在下表声明，请创建容器时按需自行添加映射，不需要时保持不映射即可：
+镜像声明 `EXPOSE 27100 27101` 以便 DPanel 等面板在容器列表显示「内部:2」，但**不声明 `VOLUME`**，避免面板在只填写容器名称时自动生成默认挂载目录。注意：DPanel 单容器创建选中镜像时会按 `EXPOSE` 自动预填两行端口且宿主机端口留空，直接创建会被 Docker 随机分配宿主机端口——请在创建时删除不需要的端口行，或手动填写固定宿主机端口；端口与挂载路径的推荐值见下表：
 
 | 项目 | 容器内路径 / 端口 | 宿主机映射建议 |
 | --- | --- | --- |
@@ -101,7 +101,7 @@ docker logs subgate 2>&1 | grep "generated random admin password"
 | 数据目录 | `/data` | 推荐 bind mount，例如 `/opt/subgate/data -> /data`；未映射时数据写入容器可写层，重建容器会丢失 |
 | Docker socket | `/var/run/docker.sock` | 转换器托管必需，例如 `/var/run/docker.sock -> /var/run/docker.sock`（读写；DPanel 自身容器安装时也显式挂载该路径） |
 
-> 若未填写 `/var/run/docker.sock` 的宿主机映射，容器仍可启动，但访问「转换器」页会提示 Docker socket 未挂载。单容器创建时 DPanel / Portainer 无法从镜像元数据读取固定宿主机端口建议，请在面板中手动填写固定映射（如 `27100 -> 27100`、`127.0.0.1:27101 -> 27101`）；如需自动预设固定端口与挂载，可使用 DPanel 的 Compose 功能部署仓库 `docker-compose.yml`（已显式配置端口、`docker.sock` 与 `./data` 映射，可在其中自行调整或删除）。
+> 若未填写 `/var/run/docker.sock` 的宿主机映射，容器仍可启动，但访问「转换器」页会提示 Docker socket 未挂载。单容器创建时 DPanel / Portainer 无法从镜像元数据读取固定宿主机端口建议，请删除预填的端口行或手动填写固定映射（如 `27100 -> 27100`、`127.0.0.1:27101 -> 27101`）；如需自动预设固定端口与挂载，可使用 DPanel 的 Compose 功能部署仓库 `docker-compose.yml`（已显式配置端口、`docker.sock` 与 `./data` 映射，可在其中自行调整或删除）。
 
 完整环境变量（防护、频率限制、IP 归属地、订阅快照、告警、Docker 托管等）与默认值见 [GUIDE.md](GUIDE.md) 第 4 节，示例文件见 [.env.example](../.env.example)。
 

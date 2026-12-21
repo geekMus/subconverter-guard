@@ -42,7 +42,7 @@ docker compose logs subgate 2>&1 | grep "generated random admin password"
 
 `docker-compose.yml` 默认已发布转换入口（`${PUBLIC_BIND:-0.0.0.0}:${PORT:-27100}`）与管理后台回环端口（`127.0.0.1:${ADMIN_PORT:-27101}`），并默认挂载 `/var/run/docker.sock` 使转换器托管开箱即用（自动识别为 `unix:///var/run/docker.sock`）。首次启动后端列表为空，不会自动创建默认后端；请登录后台在「后端」页添加节点，或在「转换器」页通过 Docker 安装托管转换器。
 
-直接使用 `docker run`（镜像内置 `ENV TZ=Asia/Shanghai`、`DOCKER_HOST=unix:///var/run/docker.sock`，不声明 `EXPOSE` / `VOLUME`；注意显式传入端口映射并保留原有数据目录与额外环境变量，**推荐使用宿主机路径映射到 `/data`**）：
+直接使用 `docker run`（镜像内置 `ENV TZ=Asia/Shanghai`、`DOCKER_HOST=unix:///var/run/docker.sock`，声明 `EXPOSE 27100 27101` 用于 DPanel 等面板显示内部端口、不声明 `VOLUME`；注意显式传入端口映射并保留原有数据目录与额外环境变量，**推荐使用宿主机路径映射到 `/data`**）：
 
 ```bash
 docker pull ghcr.io/geekmus/subgate:latest

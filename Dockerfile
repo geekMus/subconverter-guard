@@ -49,10 +49,11 @@ ENV DATA_DIR=/data
 ENV TZ=Asia/Shanghai
 ENV DOCKER_HOST=unix:///var/run/docker.sock
 
-# 不声明 EXPOSE / VOLUME 元数据：DPanel、Portainer 等面板在创建容器时会据此自动生成
-# 随机宿主机端口映射与默认挂载目录。端口与挂载路径仅在 README / docs 中声明，请按需自行映射：
-#   端口：27100（公网转换入口）、27101（管理后台）
-#   挂载：/data（持久化数据）、/var/run/docker.sock（转换器托管所需的 Docker socket）
+# 声明镜像内部端口，便于 DPanel 等面板在容器列表显示「内部」端口角标（公网转换入口 27100、管理后台 27101）。
+# 注意：DPanel 单容器创建时会按 EXPOSE 自动预填端口行且宿主机端口留空，直接创建会被 Docker 随机分配
+# 宿主机端口；不需要对外发布端口时请删除预填的端口行，或手动填写固定宿主机端口。
+# 不声明 VOLUME，避免 DPanel 等面板自动生成默认挂载目录；数据目录 /data 与 Docker socket 请按需手动挂载。
+EXPOSE 27100 27101
 
 # Zero-config defaults: no ADMIN_PASSWORD is required; release builds generate a random admin password
 # on startup and print it to container logs (change it later in Settings).
