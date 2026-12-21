@@ -123,6 +123,7 @@ const overviewHours = ref(24);
 const pool = ref<BackendListResponse | null>(null);
 const loadingOverview = ref(false);
 let overviewRefreshing = false;
+let overviewRefreshPending: boolean | null = null;
 let overviewTimer: ReturnType<typeof setInterval> | null = null;
 const BACKGROUND_REFRESH_MS = 15000;
 
@@ -292,7 +293,11 @@ function handleDocumentKeydown(event: KeyboardEvent) {
 }
 
 async function refreshOverview(silent = false) {
-  if (overviewRefreshing) return;
+  if (overviewRefreshing) {
+    overviewRefreshPending =
+      overviewRefreshPending === false || !silent ? false : overviewRefreshPending ?? true;
+    return;
+  }
   overviewRefreshing = true;
   if (!silent) loadingOverview.value = true;
   try {
@@ -306,6 +311,9 @@ async function refreshOverview(silent = false) {
   } finally {
     overviewRefreshing = false;
     if (!silent) loadingOverview.value = false;
+    const pending = overviewRefreshPending;
+    overviewRefreshPending = null;
+    if (pending !== null) void refreshOverview(pending);
   }
 }
 
