@@ -2818,19 +2818,5 @@
       border-left: 0;
     }
   }
-  @media (max-width: 767px), (max-height: 420px) {
-    .st-main {
-      overflow-y: auto;
-    }
-    .st-page--fill:not(.st-overview) {
-      flex: none;
-      overflow: visible;
-    }
-    .st-table-card {
-      flex: none;
-    }
-    .st-table-card .st-data-table__scroll {
-      max-height: 62vh;
-    }
-  }
+  /* 窄屏同样保持列表页填充视口，仅表格内容区滚动；其他页面仍由 .st-main 整页滚动 */
 }
