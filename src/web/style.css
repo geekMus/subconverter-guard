@@ -749,6 +749,8 @@
     flex: none;
     place-items: center;
     overflow: hidden;
+    border-radius: 28%;
+    corner-shape: squircle;
     background: #0b837a;
   }
   .st-brand-mark img {
@@ -783,6 +785,10 @@
     width: 72px;
     height: 72px;
     border-radius: 20px;
+  }
+  .st-brand-mark--default {
+    border-radius: 0;
+    background: transparent;
   }
 
   /* ---------------- 按钮 / 图标按钮 ---------------- */

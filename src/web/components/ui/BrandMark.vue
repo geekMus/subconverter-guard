@@ -14,10 +14,19 @@ const props = withDefaults(
 const src = computed(() =>
   props.icon !== undefined ? props.icon || defaultBrandIcon : branding.icon || defaultBrandIcon,
 );
+
+const usingDefault = computed(() => {
+  const value = props.icon !== undefined ? props.icon : branding.icon;
+  return !value || value === defaultBrandIcon;
+});
 </script>
 
 <template>
-  <span class="st-brand-mark" :class="`st-brand-mark--${size}`" aria-hidden="true">
+  <span
+    class="st-brand-mark"
+    :class="[`st-brand-mark--${size}`, { 'st-brand-mark--default': usingDefault }]"
+    aria-hidden="true"
+  >
     <img :src="src" alt="" draggable="false" />
   </span>
 </template>
