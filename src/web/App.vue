@@ -23,7 +23,7 @@ import {
   Wrench,
   X,
 } from "lucide-vue-next";
-import { ElMessage } from "element-plus";
+import { ElMessage } from "element-plus/es/components/message/index";
 import { computed, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from "vue";
 import { api } from "./api";
 import { applyBranding, branding } from "./branding";
@@ -69,8 +69,8 @@ const NAV_ITEMS: NavItem[] = [
   { key: "logs", label: "请求日志", title: "请求日志", group: "监控", icon: ScrollText },
   { key: "blacklist", label: "黑名单", title: "黑名单", group: "监控", icon: ShieldBan },
   { key: "subscriptions", label: "订阅", title: "订阅统计", group: "监控", icon: Gauge },
-  { key: "backends", label: "后端", title: "后端", group: "节点", icon: Server },
-  { key: "converters", label: "转换器", title: "转换器", group: "节点", icon: Boxes },
+  { key: "backends", label: "后端", title: "后端", group: "服务", icon: Server },
+  { key: "converters", label: "转换器", title: "转换器", group: "服务", icon: Boxes },
   { key: "settings", label: "设置", title: "设置", group: "系统", icon: Settings },
   { key: "notifications", label: "通知", title: "通知", group: "系统", icon: Bell },
   { key: "system", label: "系统", title: "系统", group: "系统", icon: Wrench },
@@ -417,7 +417,7 @@ async function submitBan(payload: BlacklistInput) {
   try {
     await api.addBlacklist(payload);
     banModal.value.open = false;
-    notify(`已加入黑名单：${payload.pattern}`, "ok");
+    notify(`已添加黑名单规则：${payload.pattern}`, "ok");
     refreshOverview();
     blacklistRef.value?.reload();
   } catch (err) {

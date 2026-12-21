@@ -2,6 +2,7 @@
 import type { BackendView, BlacklistType, LogStorageStats, RequestLogRecord } from "@shared/types";
 import {
   Download,
+  Eye,
   Inbox,
   RefreshCw,
   Search,
@@ -118,8 +119,8 @@ const logColumns: DataTableColumn<RequestLogRecord>[] = [
     tdClass: "mono text-[11px] whitespace-nowrap text-ink-3",
     mobileWidth: 82,
   },
-  { key: "ip", label: "请求 IP", tdClass: "whitespace-nowrap", mobileMinWidth: 96 },
-  { key: "status", label: "状态", tdClass: "whitespace-nowrap", mobileMinWidth: 92 },
+  { key: "ip", label: "请求 IP", tdClass: "whitespace-nowrap", mobileMinWidth: 84 },
+  { key: "status", label: "状态", tdClass: "whitespace-nowrap", mobileMinWidth: 96 },
   { key: "subIds", label: "订阅 ID", thClass: "hidden xl:table-cell", tdClass: "hidden max-w-[160px] xl:table-cell" },
   {
     key: "subUrl",
@@ -140,7 +141,7 @@ const logColumns: DataTableColumn<RequestLogRecord>[] = [
     thClass: "hidden xl:table-cell",
     tdClass: "mono hidden whitespace-nowrap text-ink-2 xl:table-cell",
   },
-  { key: "actions", label: "操作", align: "right", tdClass: "whitespace-nowrap", mobileWidth: 54 },
+  { key: "actions", label: "操作", align: "right", tdClass: "whitespace-nowrap", mobileWidth: 94 },
 ];
 
 const actionOptions = [
@@ -550,7 +551,7 @@ onBeforeUnmount(() => {
         <strong class="mono font-semibold text-ink">{{ storage.retentionDays }}</strong> 天 · 最多
         <strong class="mono font-semibold text-ink">{{ storage.maxRows.toLocaleString() }}</strong> 条
       </span>
-      <span>每 {{ formatInterval(storage.cleanupIntervalSec) }} 自动清理</span>
+      <span>每 {{ formatInterval(storage.cleanupIntervalSec) }}自动清理</span>
       <span>
         最早
         <span class="mono text-ink-2">{{ storage.oldestTs ? formatTime(storage.oldestTs) : "—" }}</span>
@@ -607,7 +608,7 @@ onBeforeUnmount(() => {
             <span
               v-if="row.failover"
               class="hidden sm:inline-flex"
-              :title="`自动切换：共尝试了 ${row.attemptCount} 个后端节点`"
+              :title="`自动切换：共尝试了 ${row.attemptCount} 个后端`"
             >
               <el-tag class="st-pill st-pill--warn st-pill--compact">切换×{{ row.attemptCount }}</el-tag>
             </span>
@@ -645,14 +646,24 @@ onBeforeUnmount(() => {
         <template #cell-target="{ row }">{{ row.target || "—" }}</template>
         <template #cell-latency="{ row }">{{ row.latencyMs }} ms</template>
         <template #cell-actions="{ row }">
-          <el-button
-            title="拉黑该 IP"
-            aria-label="拉黑该 IP"
-            class="st-el-icon-btn st-el-icon-btn--danger h-8 w-8 opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100 max-lg:opacity-100"
-            @click.stop="emit('quickBan', { type: 'ip', pattern: row.clientIp, reason: `来自日志 #${row.id}` })"
-          >
-            <ShieldBan class="h-3.5 w-3.5" />
-          </el-button>
+          <div class="flex items-center justify-end gap-1">
+            <el-button
+              title="查看详情"
+              aria-label="查看详情"
+              class="st-el-icon-btn h-8 w-8"
+              @click.stop="selected = row"
+            >
+              <Eye class="h-3.5 w-3.5" />
+            </el-button>
+            <el-button
+              title="拉黑该 IP"
+              aria-label="拉黑该 IP"
+              class="st-el-icon-btn st-el-icon-btn--danger h-8 w-8 opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100 max-lg:opacity-100"
+              @click.stop="emit('quickBan', { type: 'ip', pattern: row.clientIp, reason: `来自日志 #${row.id}` })"
+            >
+              <ShieldBan class="h-3.5 w-3.5" />
+            </el-button>
+          </div>
         </template>
         <template #empty>
           <EmptyState :icon="Inbox" title="暂无匹配的请求日志" description="调整筛选条件，或等待新请求" />

@@ -34,21 +34,20 @@ withDefaults(
       <span class="st-socket-guide-permission-label">挂载权限</span>
       <span class="st-socket-guide-permission-value">读写（rw）</span>
       <span class="st-socket-guide-permission-desc">
-        Docker 挂载只有读写（rw）和只读（ro），没有只写；直连本机 socket 必须使用读写（rw）。
+        直连本机 socket 必须使用读写；只读（ro）不能限制 Docker API 写入，也不存在只写模式。
       </span>
     </div>
     <template v-if="showNote">
       <p class="st-socket-guide-note">
-        <strong>DPanel / Portainer 等面板：</strong>创建 {{ branding.name }} 容器时，在「挂载目录」宿主机路径与容器内路径都填写
-        <code class="mono">/var/run/docker.sock</code>，权限选择<strong>读写</strong>；不要留空、选择只读或使用匿名卷。
+        <strong>DPanel / Portainer 等面板：</strong>在「挂载目录」中，宿主机路径和容器内路径都填
+        <code class="mono">/var/run/docker.sock</code>，权限选择<strong>读写</strong>。
       </p>
       <p class="st-socket-guide-note">
         <strong>docker run / Compose：</strong><code class="mono">/var/run/docker.sock:/var/run/docker.sock:rw</code>
-        （省略权限后缀默认也是读写）。挂载并重启容器后会自动检测并连接，无需填写连接地址或容器网络。
+        （省略权限后缀默认也是读写）。
       </p>
       <p class="st-socket-guide-note">
-        <strong>权限边界：</strong>只读（ro）不能阻止 Docker API 写入，只写模式不存在；挂载 docker.sock 等同宿主机 root 权限，请仅在可信环境使用。
-        若改用受限 docker-socket-proxy（docker-compose.managed.yml），仅代理容器按官方方式只读挂载 socket，由 API 白名单控制可执行的操作。
+        <strong>权限边界：</strong>挂载 docker.sock 等同宿主机 root 权限，请仅在可信环境使用。需要降低权限时可改用受限的 docker-socket-proxy（<code class="mono">docker-compose.managed.yml</code>），由 API 白名单控制可执行的操作。
       </p>
     </template>
   </div>

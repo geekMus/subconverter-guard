@@ -24,14 +24,14 @@
 ## 特性
 
 - **双端口隔离**：公网转换入口（`HOST:PORT`，默认 `27100`）只提供 subconverter 兼容公开只读接口、本地生成的 `/version`、`/healthz` 与极简公开入口页；管理后台、`/api/admin/*` 与 `/metrics` 仅监听 `127.0.0.1:27101`（可配置），在公网端口一律 404 / 403。
-- **兼容公开接口与上游适配**：转发 `/sub`、`/convert`、`/getprofile`、`/getruleset`、`/render` 等公开路径并支持 CORS 预检；浏览器 UA 自动替换为 Clash Verge Rev UA，上游返回 `400 No nodes were found!` 时自动重试最多 3 次；上游 Token 由服务端注入，`/readconf` 等管理路径仅管理员可在后台逐节点触发。
+- **兼容公开接口与上游适配**：转发 `/sub`、`/convert`、`/getprofile`、`/getruleset`、`/render` 等公开路径并支持 CORS 预检；浏览器 UA 自动替换为 Clash Verge Rev UA，上游返回 `400 No nodes were found!` 时自动重试最多 3 次；上游 Token 由服务端注入，`/readconf` 等管理路径仅管理员可在后台逐后端触发。
 - **请求审计与订阅识别**：记录真实客户端 IP 与归属地、User-Agent、`target`、实际后端、每次尝试、自动切换与缓存状态，实时推送到后台；仅当后端返回可识别订阅配置时提取订阅地址、域名、订阅 ID、节点数量、流量与到期时间。支持多条件筛选、详情弹窗、近 24 小时 / 7 天趋势以及按当前筛选条件全量流式导出 CSV / JSON。
-- **黑名单与访问控制**：支持 IP、IP 网段（CIDR）、域名（含子域）、订阅地址、订阅 ID、User-Agent 六类规则，永久或临时拉黑、自动封禁、按 IP 与订阅 ID 限流；可信反向代理 IP / CIDR 在后台配置，默认只信任 `127.0.0.1,::1`。
-- **多后端与自动切换**：按权重轮流、优先最快节点，或按订阅 ID / 订阅地址 / 客户端 IP 固定使用同一节点；支持灰度试用、按错误类型重试与总等待上限、健康探测、连续失败自动暂停与试探恢复、手动暂停接新请求以及指标权重建议。
+- **黑名单与访问控制**：支持 IP、IP 网段（CIDR）、域名（含子域）、订阅地址、订阅 ID、User-Agent 六类规则，永久或临时拉黑、自动封禁、按 IP 与订阅 ID 频率限制；可信反向代理 IP / CIDR 在后台配置，默认只信任 `127.0.0.1,::1`。
+- **多后端与自动切换**：按权重轮询、优先最快后端，或按订阅 ID / 订阅地址 / 客户端 IP 固定使用同一后端；支持灰度试用、按错误类型重试与总等待上限、健康探测、连续失败自动暂停与试探恢复、手动暂停接新请求以及指标权重建议。
 - **内存结果缓存**：只在内存中缓存成功转换结果，可配置有效期、最多条数、单条最大体积以及“全部后端出错时返回旧缓存”；相同请求并发合并，响应带 `x-subgate-cache` 与 `x-subgate-attempts` 响应头。
 - **订阅快照与变更对比**：自动保存被确认为订阅的原始响应（gzip 压缩，配置 `SUBGATE_SECRET_KEY` 时额外使用 AES-256-GCM 加密），解析节点列表并与上一版本对比新增 / 移除 / 变更节点，支持历史快照切换、下载、删除与 Webhook 告警。
 - **内置转换器托管（仅 Docker）**：自动连接本机 Docker socket，仅支持从官方 `tindy2013/subconverter` 镜像安装与托管；支持蓝绿更新与回滚、自动更新检查、运行日志，以及实例级网络、静态 IP、挂载、端口、DNS、Hosts、环境变量与重启策略配置，自动登记为受保护的托管后端。
-- **告警与运维**：独立「通知」页配置 generic / Feishu / WeCom / Telegram Webhook（节点熔断与恢复、全池不可用、订阅到期与流量、节点变更）并可发送测试告警；提供配置导入导出、管理员操作记录、存储占用查看与分类清理、Prometheus `/metrics`（仅管理端口，需登录）与 GHCR 版本检查。
+- **告警与运维**：独立「通知」页配置 generic / Feishu / WeCom / Telegram Webhook（后端熔断与恢复、全池不可用、订阅到期与流量、订阅节点变更）并可发送测试告警；提供配置导入导出、管理员操作记录、存储占用查看与分类清理、Prometheus `/metrics`（仅管理端口，需登录）与 GHCR 版本检查。
 - **管理后台**：Vue 3 + TypeScript + Tailwind CSS v4 + Element Plus，扁平化控制台布局；支持亮 / 暗主题与跟随系统、移动端适配、站点名称与图标自定义、版本信息弹窗与构建期静态资源内嵌。
 
 ---
@@ -101,7 +101,7 @@ docker compose logs subgate 2>&1 | grep "generated random admin password"
 
 - 订阅转换入口：`http://<host>:27100/sub?target=clash&url=...`
 - 管理后台：`http://127.0.0.1:27101/admin/`（默认仅宿主机回环可访问；远程管理推荐 `ssh -L 27101:127.0.0.1:27101 user@server`）
-- 首次启动后端列表为空：登录后台在「转换器」页安装托管转换器，或在「后端」页添加外部 subconverter 节点。
+- 首次启动后端列表为空：登录后台在「转换器」页安装托管转换器，或在「后端」页添加外部 subconverter 后端。
 
 `docker-compose.yml` 默认以读写（rw）权限挂载本机 Docker socket（`/var/run/docker.sock`），启动后会自动检测并连接，默认容器网络也自动识别；挂载 Docker socket 等同宿主机 root 权限，仅应在可信环境使用，不需要时删除该挂载或改用受限 `docker-socket-proxy` 加固层。完整的 `docker run`、DPanel 部署、环境变量默认值、忘记密码重置与升级方式见 [docs/DEPLOY.md](docs/DEPLOY.md)。
 

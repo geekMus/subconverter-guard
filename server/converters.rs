@@ -4344,7 +4344,7 @@ pub fn weight_suggestions(state: &AppState) -> Value {
                 "online": item.online,
                 "enabled": item.enabled,
                 "drain": item.drain,
-                "rationale": if !item.enabled { "后端已禁用，不参与权重建议" } else { "后端处于排空状态，不参与权重建议" },
+                "rationale": if !item.enabled { "后端已停用，不参与权重建议" } else { "后端已暂停接新请求，不参与权重建议" },
             }));
             continue;
         };
@@ -4365,7 +4365,7 @@ pub fn weight_suggestions(state: &AppState) -> Value {
                 "enabled": item.enabled,
                 "drain": item.drain,
                 "lowSample": true,
-                "rationale": "请求样本不足（< 5），保持当前权重",
+                "rationale": "请求不足 5 次，保持当前权重",
             }));
             continue;
         }
@@ -4399,8 +4399,7 @@ pub fn weight_suggestions(state: &AppState) -> Value {
         "generatedAt": now_ms(),
         "items": suggestions,
         "notes": [
-            "基于成功率、EWMA 延迟与熔断状态计算，仅供参考，不会自动修改后端权重。",
-            "请求少于 5 次的后端保持当前权重；应用后可在后端页继续微调。"
+            "基于成功率、EWMA 延迟与熔断状态计算，不会自动修改后端权重。"
         ],
     })
 }

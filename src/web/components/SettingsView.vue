@@ -272,7 +272,7 @@ function settingsProblem(): string | null {
   if (!inRange(f.rateLimitMax, 1, 100000)) return "单 IP 最大请求数需为 1–100000 的整数";
   if (!inRange(f.autoBanThreshold, 5, 100000)) return "自动封禁触发次数需为 5–100000 的整数";
   if (!inRange(f.autoBanDurationMin, 1, 31536000)) return "自动封禁时长需为 1–31536000 分钟";
-  if (!inRange(f.subIdRateLimitWindowSec, 1, 3600)) return "订阅 ID 限流统计时间段需为 1–3600 秒";
+  if (!inRange(f.subIdRateLimitWindowSec, 1, 3600)) return "订阅 ID 频率限制统计时间段需为 1–3600 秒";
   if (!inRange(f.subIdRateLimitMax, 1, 100000)) return "单订阅 ID 最大请求数需为 1–100000 的整数";
   if (!inRange(f.logRetentionDays, 1, 3650)) return "日志最长保留天数需为 1–3650 的整数";
   if (!inRange(f.logMaxRows, 1000, 10000000)) return "日志最大保留条数需为 1000–10000000 的整数";
@@ -380,7 +380,7 @@ onMounted(() => {
                   </button>
                   <div class="min-w-0">
                     <p class="st-brand-editor-name">{{ brandPreviewName }}</p>
-                    <p class="st-hint !mt-0">点击或拖入图片更换，保存后生效</p>
+                    <p class="st-hint !mt-0">点击或拖入更换，保存后生效</p>
                     <button
                       v-if="form.brandIcon"
                       type="button"
@@ -401,14 +401,14 @@ onMounted(() => {
                   @change="onBrandIconChange"
                 />
                 <p class="st-hint !mb-0">
-                  支持 PNG、JPG、WebP、SVG、ICO、GIF、AVIF，建议使用正方形图片且不超过 2 MB；位图会自动压缩为 128×128。
+                  支持 PNG、JPG、WebP、SVG、ICO、GIF、AVIF，建议使用不超过 2 MB 的正方形图片；位图自动压缩为 128×128。
                 </p>
               </div>
               <div class="st-brand-editor-controls">
                 <div>
                   <label class="st-label">站点名称</label>
                   <el-input v-model="form.brandName" maxlength="32" placeholder="Subgate" />
-                  <p class="st-hint">显示在侧栏、登录页与浏览器标题；留空使用默认名称 Subgate。</p>
+                  <p class="st-hint">显示在侧栏、登录页和浏览器标题，留空使用 Subgate。</p>
                 </div>
               </div>
             </div>
@@ -461,7 +461,7 @@ onMounted(() => {
               <div class="flex items-start justify-between gap-4">
                 <div>
                   <h4 class="st-settings-block-title">自动封禁</h4>
-                  <p class="st-settings-block-desc">频繁触发限流后自动临时拉黑 IP</p>
+                  <p class="st-settings-block-desc">频繁触发频率限制后自动临时拉黑 IP</p>
                 </div>
                 <div class="flex shrink-0 items-center gap-2.5">
                   <UiSwitch
@@ -497,7 +497,7 @@ onMounted(() => {
             <div class="st-settings-block rounded-card border border-line bg-soft p-3.5">
               <div class="flex items-start justify-between gap-4">
                 <div>
-                  <h4 class="st-settings-block-title">订阅 ID 限流</h4>
+                  <h4 class="st-settings-block-title">订阅 ID 频率限制</h4>
                   <p class="st-settings-block-desc">按订阅 ID 单独限制请求频率</p>
                 </div>
                 <div class="flex shrink-0 items-center gap-2.5">
@@ -595,7 +595,6 @@ onMounted(() => {
               <div>
                 <label class="st-label">查询模式</label>
                 <UiSelect v-model="geoModeValue" :options="GEO_MODE_OPTIONS" aria-label="IP 归属地查询模式" />
-                <p class="st-hint">本地与关闭模式不会发起外部请求</p>
               </div>
               <div>
                 <label class="st-label">本地 IP 数据库路径</label>
@@ -704,7 +703,7 @@ onMounted(() => {
               <span>最早 <span class="mono text-ink-2">{{ logStorage.oldestTs ? formatTime(logStorage.oldestTs) : "—" }}</span></span>
               <span>最新 <span class="mono text-ink-2">{{ logStorage.newestTs ? formatTime(logStorage.newestTs) : "—" }}</span></span>
               <span>数据库占用 <span class="mono text-ink-2">{{ formatBytes(logStorage.databaseBytes) }}</span></span>
-              <span>每 {{ formatInterval(logStorage.cleanupIntervalSec) }} 自动清理</span>
+              <span>每 {{ formatInterval(logStorage.cleanupIntervalSec) }}自动清理</span>
               <span v-if="logStorage.expiredLogs + logStorage.overLimitLogs > 0" class="font-medium text-warn">
                 待清理 {{ (logStorage.expiredLogs + logStorage.overLimitLogs).toLocaleString() }} 条
               </span>

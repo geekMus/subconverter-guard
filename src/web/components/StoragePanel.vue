@@ -46,7 +46,7 @@ const TABLE_META: Record<string, TableMeta> = {
     hint: "随订阅快照一起清理",
   },
   blacklist: { label: "黑名单规则", hint: "受保护，清理时不会删除" },
-  backends: { label: "后端节点", hint: "受保护，清理时不会删除" },
+  backends: { label: "后端", hint: "受保护，清理时不会删除" },
   settings: { label: "系统设置", hint: "受保护，清理时不会删除" },
   admin_remember_tokens: { label: "记住登录令牌", hint: "受保护，清理时不会删除" },
 };
@@ -56,7 +56,7 @@ const TARGET_LABELS: Record<StorageCleanupTarget, string> = {
   auditLogs: "操作记录",
   ipGeoCache: "IP 归属地缓存",
   subscriptionSnapshots: "订阅快照",
-  responseCache: "响应缓存",
+  responseCache: "结果缓存",
 };
 
 const ALL_TARGETS: StorageCleanupTarget[] = [
@@ -105,7 +105,7 @@ const storageRows = computed<StorageTableRow[]>(() => [
   })),
   {
     key: "response_cache",
-    meta: { label: "内存响应缓存", hint: "仅保存在进程内存中，重启后清空" },
+    meta: { label: "内存结果缓存", hint: "仅保存在进程内存中，重启后清空" },
     rows: overview.value?.cacheEntries ?? 0,
     bytes: null,
   },
@@ -146,9 +146,9 @@ const confirmMessage = computed(() => {
   }
   const dbTouched = targets.some((target) => target !== "responseCache");
   const suffix = dbTouched ? "，并执行 VACUUM 与 WAL 截断以释放磁盘空间" : "";
-  const list = allSelected ? "全部请求日志、操作记录、IP 归属地缓存、订阅快照与内存响应缓存" : names;
+  const list = allSelected ? "全部请求日志、操作记录、IP 归属地缓存、订阅快照与内存结果缓存" : names;
   const noteText = notes.length > 0 ? `（${notes.join("；")}）` : "";
-  return `确认清空${list}${noteText}${suffix}。后端节点、黑名单规则和系统设置不会被删除，此操作不可恢复。`;
+  return `确认清空${list}${noteText}${suffix}。后端、黑名单规则和系统设置不会被删除，此操作不可恢复。`;
 });
 
 async function loadOverview() {
@@ -197,7 +197,7 @@ function summarizeResult(result: StorageCleanupResult, targets: StorageCleanupTa
     parts.push(`订阅快照 ${result.clearedSnapshots.toLocaleString()} 条`);
   }
   if (targets.includes("responseCache")) {
-    parts.push(`响应缓存 ${result.purgedCacheEntries.toLocaleString()} 条`);
+    parts.push(`结果缓存 ${result.purgedCacheEntries.toLocaleString()} 条`);
   }
   const reclaimed =
     result.reclaimedBytes > 0 ? `，回收空间 ${formatBytes(result.reclaimedBytes)}` : "";
@@ -293,7 +293,7 @@ onMounted(() => {
           </div>
           <div class="rounded-field border border-line bg-soft px-3 py-2">
             <div class="flex items-baseline justify-between gap-2">
-              <span class="text-[10.5px] tracking-[0.06em] text-ink-3">内存响应缓存</span>
+              <span class="text-[10.5px] tracking-[0.06em] text-ink-3">内存结果缓存</span>
               <span class="mono text-[15px] font-semibold text-ink">
                 {{ overview.cacheEntries.toLocaleString() }}
                 <span class="text-[10.5px] font-normal text-ink-3">条</span>
@@ -312,7 +312,7 @@ onMounted(() => {
             日志保留 <strong class="mono text-ink">{{ overview.logStorage.retentionDays }}</strong> 天 · 最多
             <strong class="mono text-ink">{{ overview.logStorage.maxRows.toLocaleString() }}</strong> 条
           </span>
-          <span>每 {{ formatInterval(overview.logStorage.cleanupIntervalSec) }} 自动清理</span>
+          <span>每 {{ formatInterval(overview.logStorage.cleanupIntervalSec) }}自动清理</span>
           <span
             v-if="overview.logStorage.expiredLogs + overview.logStorage.overLimitLogs > 0"
             class="font-medium text-warn"
@@ -364,7 +364,7 @@ onMounted(() => {
 
         <div class="flex flex-wrap items-center justify-between gap-3">
           <p class="st-hint !mt-0">
-            清理后自动压缩数据库；黑名单、后端节点、系统设置和登录令牌不会被删除。
+            清理后自动压缩数据库；黑名单、后端、系统设置和登录令牌不会被删除。
           </p>
           <UiButton
             :disabled="cleaning || !hasClearableData"

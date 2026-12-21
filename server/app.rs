@@ -381,11 +381,11 @@ const PUBLIC_HOME_BODY: &str = r##"<main class="stage home">
       <article class="guide-card">
         <div class="guide-head">
           <span class="step-badge" aria-hidden="true">1</span>
-          <h2>怎么拼 URL</h2>
+          <h2>如何拼接 URL</h2>
         </div>
         <ol class="steps">
           <li>复制上方入口地址，在后面追加 <code class="k">?target=clash&amp;url=...</code>。</li>
-          <li><code class="k">target</code> 填输出格式，<code class="k">url</code> 填你的订阅地址。</li>
+          <li><code class="k">target</code> 填转换格式，<code class="k">url</code> 填你的订阅地址。</li>
           <li>把整个订阅地址做 URL 编码后作为 <code class="k">url</code> 的值；多个地址用 <code class="k">|</code> 分隔。</li>
         </ol>
         <div class="example">
@@ -405,7 +405,7 @@ const PUBLIC_HOME_BODY: &str = r##"<main class="stage home">
         <dl class="params">
           <div class="param">
             <dt><code class="k">target</code></dt>
-            <dd><span class="req">必填</span> · 输出格式：clash、clashr、surge、v2ray、singbox、quan、mixed</dd>
+            <dd><span class="req">必填</span> · 转换格式：clash、clashr、surge、v2ray、singbox、quan、mixed</dd>
           </div>
           <div class="param">
             <dt><code class="k">url</code></dt>
@@ -1531,7 +1531,8 @@ mod tests {
         assert!(info_html.contains("id=\"usage-guide\""));
         assert!(info_html.contains("id=\"example-url\""));
         assert!(info_html.contains("id=\"copy-example\""));
-        assert!(info_html.contains("怎么拼 URL"));
+        assert!(info_html.contains("如何拼接 URL"));
+        assert!(info_html.contains("转换格式"));
         assert!(info_html.contains("URL 编码"));
         assert!(!info_html.contains("<h1"));
         assert!(!info_html.contains("class=\"foot"));

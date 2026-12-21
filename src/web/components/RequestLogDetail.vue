@@ -70,7 +70,7 @@ async function copyText(text: string) {
           后端 <span class="text-ink">{{ log.backendName }}</span>
         </el-tag>
         <el-tag v-if="log.nodeCount != null" class="st-pill" title="仅统计可识别订阅格式；旧日志或未知格式为空">
-          节点 <span class="mono text-ink">{{ log.nodeCount }}</span>
+          节点数 <span class="mono text-ink">{{ log.nodeCount }}</span>
         </el-tag>
         <el-tag
           v-if="log.cacheStatus && cacheMeta(log.cacheStatus)"

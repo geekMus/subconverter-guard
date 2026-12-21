@@ -40,11 +40,11 @@ const CHANNELS = [
 
 const EVENTS = [
   {
-    title: "后端与节点",
+    title: "后端",
     items: [
-      "节点因连续失败被自动暂停",
-      "节点连接检测失败或恢复",
-      "节点恢复接收请求",
+      "后端因连续失败被自动暂停",
+      "后端连接检测失败或恢复",
+      "后端恢复接收请求",
       "全部后端不可用",
       "订阅节点发生变化（新增 / 移除 / 变更）",
     ],
@@ -204,14 +204,13 @@ onMounted(() => {
             </div>
             <div v-else class="rounded-field border border-line bg-soft px-3.5 py-3">
               <p class="text-xs leading-relaxed text-ink-2">
-                尚未配置告警通知。点击「编辑配置」填写 Webhook 地址后保存立即生效；Webhook 地址留空保存即关闭告警。
+                尚未配置告警通知。点击「编辑配置」填写 Webhook 地址并保存；留空保存即关闭告警。
               </p>
               <p class="st-hint !mb-0">
                 环境变量 <code class="st-code">ALERT_WEBHOOK_URL</code>、<code class="st-code">ALERT_WEBHOOK_TYPE</code> 仅作为初始默认值，后台保存后以数据库配置为准。
               </p>
             </div>
-            <div class="flex flex-wrap items-center justify-between gap-2">
-              <p class="st-hint !mb-0">支持通用 Webhook、飞书、企业微信与 Telegram；保存后立即生效。</p>
+            <div class="flex flex-wrap items-center justify-end gap-2">
               <div class="flex flex-wrap gap-2">
                 <UiButton @click="editAlertSettings" variant="quiet" size="sm">
                   <Settings2 class="h-3.5 w-3.5" />
@@ -238,7 +237,7 @@ onMounted(() => {
                 placeholder="https://example.com/webhook"
                 class="mono"
               />
-              <p class="st-hint">支持通用 Webhook、飞书、企业微信与 Telegram；保存后立即生效，留空表示关闭告警。</p>
+              <p class="st-hint">支持通用 Webhook、飞书、企业微信与 Telegram；留空保存即关闭告警。</p>
             </div>
             <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div>
@@ -327,7 +326,7 @@ onMounted(() => {
             <code class="st-code shrink-0">{{ channel.type }}</code>
           </div>
           <p class="st-hint !mb-0">
-            配置导入导出位于「系统」页，勾选敏感项时会同时迁移告警通知配置。
+            告警配置随「系统 → 配置导入导出」的敏感项一起迁移。
           </p>
         </div>
       </section>

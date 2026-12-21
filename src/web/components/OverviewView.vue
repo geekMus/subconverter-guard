@@ -3,7 +3,7 @@ import type { BackendListResponse, BackendView, DashboardStats } from "@shared/t
 import { Activity, Gauge, Globe, RefreshCw, Server, ShieldBan, Users } from "lucide-vue-next";
 import { computed, watch } from "vue";
 import { branding } from "../branding";
-import { formatLatencyMs } from "../format";
+import { formatLatencyMs, formatTimeWindow, routingStrategyLabel } from "../format";
 import { ensureIpGeo, ipGeoText } from "../ipGeo";
 import TimelineChart from "./TimelineChart.vue";
 import UiButton from "./ui/UiButton.vue";
@@ -45,18 +45,12 @@ const hoursValue = computed({
 });
 
 const poolBackends = computed(() => props.pool?.items ?? []);
-const poolStrategy = computed(() => {
-  const labels: Record<string, string> = {
-    weighted_rr: "按权重轮流",
-    least_latency: "优先最快节点",
-    sticky: "固定节点",
-  };
-  return labels[props.pool?.routing.strategy ?? "weighted_rr"] ?? "按权重轮流";
-});
+const poolStrategy = computed(() => routingStrategyLabel(props.pool?.routing.strategy));
+const rangeLabel = computed(() => formatTimeWindow(props.stats?.windowHours ?? props.hours ?? 24));
 
 function backendState(b: BackendView): { label: string; className: string } {
   if (!b.enabled) return { label: "已停用", className: "" };
-  if (b.drain) return { label: "暂停接新请求", className: "st-pill--warn" };
+  if (b.drain) return { label: "已暂停接新请求", className: "st-pill--warn" };
   if (b.circuit === "open") return { label: "已自动暂停", className: "st-pill--danger" };
   if (b.circuit === "half_open") return { label: "正在尝试恢复", className: "st-pill--warn" };
   if (!b.online) return { label: "离线", className: "st-pill--danger" };
@@ -72,7 +66,7 @@ const cards = computed(() => {
       tone: "blue",
       value: s ? s.todayRequests.toLocaleString() : "—",
       sub: s
-        ? `近 ${s.windowHours}\u00a0小时 ${s.totalRequests.toLocaleString()}\u00a0次 · 缓存 ${s.cacheHits}\u00a0次`
+        ? `${rangeLabel.value} ${s.totalRequests.toLocaleString()} 次，缓存命中 ${s.cacheHits} 次`
         : "等待数据",
     },
     {
@@ -87,7 +81,7 @@ const cards = computed(() => {
       icon: Users,
       tone: "cyan",
       value: s ? s.uniqueIps.toLocaleString() : "—",
-      sub: s ? `近 ${s.windowHours} 小时独立客户端` : "等待数据",
+      sub: s ? `${rangeLabel.value}独立客户端` : "等待数据",
     },
     {
       label: "平均耗时",
@@ -201,7 +195,7 @@ const rankingGroups = computed(() => {
             <span class="st-head-icon st-head-icon--teal"><Server class="h-3.5 w-3.5" /></span>
             <div class="min-w-0">
               <h2 class="st-card-title">后端池</h2>
-              <p class="st-card-meta">{{ poolStrategy }} · 最多 {{ pool?.routing.maxAttempts ?? 2 }} 次</p>
+              <p class="st-card-meta">{{ poolStrategy }} · 最多尝试 {{ pool?.routing.maxAttempts ?? 2 }} 次</p>
             </div>
           </div>
           <div class="st-card-head-actions">
@@ -249,7 +243,7 @@ const rankingGroups = computed(() => {
           <el-empty
             v-if="poolBackends.length === 0"
             :image-size="34"
-            description="尚未配置后端节点"
+            description="尚未配置后端"
             class="st-empty-inline"
           >
             <template #image>

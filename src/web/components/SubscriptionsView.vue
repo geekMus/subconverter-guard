@@ -9,11 +9,11 @@ import type {
   SubscriptionSnapshotDiff,
   SubscriptionSnapshotSummary,
 } from "@shared/types";
-import { Copy, Download, Gauge, RefreshCw, Search, ShieldBan, Trash2 } from "lucide-vue-next";
+import { ChevronRight, Copy, Download, Gauge, RefreshCw, Search, ShieldBan, Trash2 } from "lucide-vue-next";
 import { computed, onMounted, ref, watch } from "vue";
 import { api } from "../api";
 import { copyToClipboard } from "../clipboard";
-import { ACTION_META, formatBytes, formatClock, formatFullTime, formatTime } from "../format";
+import { ACTION_META, formatBytes, formatClock, formatFullTime, formatTime, formatTimeWindow } from "../format";
 import { ensureIpGeo } from "../ipGeo";
 import RequestLogDetail from "./RequestLogDetail.vue";
 import ConfirmDialog from "./ui/ConfirmDialog.vue";
@@ -59,7 +59,7 @@ const deletingSnapshot = ref(false);
 const deleteSnapshotMessage = computed(() => {
   const snapshot = pendingDeleteSnapshot.value;
   if (!snapshot) return "";
-  return `确认删除该订阅快照（${formatFullTime(snapshot.createdAt)} · ${snapshot.target || "未知格式"} · ${snapshot.nodeCount} 节点）吗？删除后不可恢复，已记录的请求日志与订阅统计不受影响。`;
+  return `确认删除该订阅快照（${formatFullTime(snapshot.createdAt)} · ${snapshot.target || "未知格式"} · ${snapshot.nodeCount} 个节点）吗？删除后不可恢复，已记录的请求日志与订阅统计不受影响。`;
 });
 const expandedNodeIndex = ref<number | null>(null);
 const subscriptionColumns: DataTableColumn<SubscriptionInsight>[] = [
@@ -68,7 +68,7 @@ const subscriptionColumns: DataTableColumn<SubscriptionInsight>[] = [
     label: "订阅 ID / 域名",
     tdClass: "min-w-0 align-middle",
     minWidth: 196,
-    mobileMinWidth: 132,
+    mobileMinWidth: 144,
     tabletMinWidth: 168,
   },
   {
@@ -99,10 +99,10 @@ const subscriptionColumns: DataTableColumn<SubscriptionInsight>[] = [
     label: "流量使用",
     tdClass: "st-sub-traffic min-w-[100px] sm:min-w-[150px]",
     width: 148,
-    mobileWidth: 104,
+    mobileWidth: 98,
     tabletWidth: 136,
   },
-  { key: "expire", label: "到期时间", tdClass: "whitespace-nowrap", width: 100, mobileWidth: 94, tabletWidth: 96 },
+  { key: "expire", label: "到期时间", tdClass: "whitespace-nowrap", width: 100, mobileWidth: 90, tabletWidth: 96 },
   {
     key: "lastSeen",
     label: "最近出现",
@@ -116,8 +116,8 @@ const subscriptionColumns: DataTableColumn<SubscriptionInsight>[] = [
     align: "right",
     thClass: "hidden sm:table-cell",
     tdClass: "hidden whitespace-nowrap sm:table-cell",
-    width: 172,
-    tabletWidth: 96,
+    width: 204,
+    tabletWidth: 144,
   },
 ];
 
@@ -156,12 +156,7 @@ const hoursValue = computed({
   },
 });
 
-const hoursLabel = computed(() => {
-  if (hours.value === 24) return "近 24 小时";
-  if (hours.value === 168) return "近 7 天";
-  if (hours.value === 720) return "近 30 天";
-  return `近 ${hours.value} 小时`;
-});
+const hoursLabel = computed(() => formatTimeWindow(hours.value));
 
 function trafficRatio(item: SubscriptionInsight): number {
   if (item.total == null || item.total <= 0) return -1;
@@ -328,7 +323,7 @@ function snapshotStorageLabel(snapshot: SubscriptionSnapshotSummary): string {
 
 function snapshotLabel(snapshot: SubscriptionSnapshotSummary): string {
   const seen = snapshot.seenCount > 1 ? ` · 出现 ${snapshot.seenCount} 次` : "";
-  return `${formatFullTime(snapshot.createdAt)} · ${snapshot.target || "未知格式"} · ${snapshot.nodeCount} 节点${seen}`;
+  return `${formatFullTime(snapshot.createdAt)} · ${snapshot.target || "未知格式"} · ${snapshot.nodeCount} 个节点${seen}`;
 }
 
 const snapshotNodeColumns: DataTableColumn<SubscriptionNode>[] = [
@@ -892,6 +887,16 @@ onMounted(() => {
               {{ d }}
             </span>
           </div>
+          <button
+            type="button"
+            class="st-sub-mobile-detail mt-1 inline-flex h-6 items-center gap-0.5 px-0 text-[11px] font-medium text-brand-text sm:hidden"
+            title="查看订阅详情"
+            aria-label="查看订阅详情"
+            @click.stop="openDetail(item)"
+          >
+            详情
+            <ChevronRight class="h-3 w-3" />
+          </button>
         </template>
         <template #cell-url="{ row: item }">
           <div v-if="item.subUrls.length > 0" class="flex min-w-0 items-center gap-1.5">
@@ -963,6 +968,16 @@ onMounted(() => {
         <template #cell-lastSeen="{ row: item }">{{ formatTime(item.lastSeen) }}</template>
         <template #cell-actions="{ row: item }">
           <div class="flex items-center justify-end gap-1">
+            <UiButton
+              @click.stop="openDetail(item)"
+              variant="quiet"
+              size="sm"
+              class="h-7 shrink-0 px-1.5 text-[0.72rem]"
+              title="查看订阅详情"
+              aria-label="查看订阅详情"
+            >
+              详情
+            </UiButton>
             <UiButton
               @click.stop="emit('quickBan', { type: 'sub_id', pattern: item.subId, reason: '来自订阅统计' })"
               variant="danger-quiet"
@@ -1050,7 +1065,7 @@ onMounted(() => {
             class="st-pill"
             title="最近一次可识别的订阅响应节点数量；旧日志或未知格式为空"
           >
-            节点 <span class="mono text-ink">{{ detailItem.nodeCount }}</span>
+            节点数 <span class="mono text-ink">{{ detailItem.nodeCount }}</span>
           </el-tag>
           <el-tag v-if="trafficInfo(detailItem)" class="st-pill">
             流量
@@ -1198,7 +1213,7 @@ onMounted(() => {
                 </el-tag>
                 <el-tag class="st-pill">{{ activeSnapshotSummary.parserFormat || "unknown" }}</el-tag>
                 <el-tag class="st-pill">
-                  节点 <span class="mono text-ink">{{ activeSnapshotSummary.nodeCount }}</span>
+                  节点数 <span class="mono text-ink">{{ activeSnapshotSummary.nodeCount }}</span>
                 </el-tag>
                 <el-tag class="st-pill">
                   原始 {{ formatBytes(activeSnapshotSummary.originalBytes) }} · 存储

@@ -25,7 +25,7 @@ import {
 import { computed, onBeforeUnmount, reactive, ref, watch } from "vue";
 import { api } from "../api";
 import { useDraft } from "../composables/useDraft";
-import { formatLatencyMs, formatTime } from "../format";
+import { formatLatencyMs, formatTime, routingStrategyLabel } from "../format";
 import ConfirmDialog from "./ui/ConfirmDialog.vue";
 import DraftSaveBar from "./ui/DraftSaveBar.vue";
 import EmptyState from "./ui/EmptyState.vue";
@@ -49,9 +49,9 @@ const emit = defineEmits<{
 }>();
 
 const STRATEGY_OPTIONS = [
-  { value: "weighted_rr", label: "按权重轮流分配（推荐）" },
-  { value: "least_latency", label: "优先最快的后端" },
-  { value: "sticky", label: "固定使用同一后端" },
+  { value: "weighted_rr", label: "按权重轮询（推荐）" },
+  { value: "least_latency", label: "优先最快后端" },
+  { value: "sticky", label: "固定后端" },
 ];
 const STICKY_KEY_OPTIONS = [
   { value: "sub_id", label: "订阅 ID" },
@@ -125,14 +125,7 @@ const strategyLabel = computed(
   () => STRATEGY_OPTIONS.find((o) => o.value === routingForm.strategy)?.label ?? routingForm.strategy,
 );
 
-const strategyShortLabel = computed(() => {
-  const labels: Record<string, string> = {
-    weighted_rr: "按权重轮流",
-    least_latency: "优先最快后端",
-    sticky: "固定后端",
-  };
-  return labels[routingForm.strategy] ?? "按权重轮流";
-});
+const strategyShortLabel = computed(() => routingStrategyLabel(routingForm.strategy));
 
 const timeoutSummary = computed(() => {
   const ms = routingForm.totalTimeoutMs;
@@ -152,7 +145,7 @@ const canaryValue = computed({
 
 function statusMeta(b: BackendView): { label: string; className: string } {
   if (!b.enabled) return { label: "已停用", className: "" };
-  if (b.drain) return { label: "暂停接新请求", className: "st-pill--warn" };
+  if (b.drain) return { label: "已暂停接新请求", className: "st-pill--warn" };
   if (b.circuit === "open") return { label: "已自动暂停", className: "st-pill--danger" };
   if (b.circuit === "half_open") return { label: "正在尝试恢复", className: "st-pill--warn" };
   if (!b.online) return { label: "离线", className: "st-pill--danger" };
@@ -255,10 +248,10 @@ function resetRouting() {
 async function purgeCache() {
   try {
     const res = await api.purgeCache();
-    emit("notify", `已清除缓存 ${res.purged} 条`, "ok");
+    emit("notify", `已清空结果缓存 ${res.purged} 条`, "ok");
     await loadCacheStats();
   } catch (err) {
-    emit("notify", `清除缓存失败：${err instanceof Error ? err.message : "未知错误"}`, "err");
+    emit("notify", `清空结果缓存失败：${err instanceof Error ? err.message : "未知错误"}`, "err");
   }
 }
 
@@ -292,7 +285,7 @@ async function probe(backend: BackendView) {
     }
     emit("refresh");
   } catch (err) {
-    emit("notify", `连接测试失败：${err instanceof Error ? err.message : "未知错误"}`, "err");
+    emit("notify", `连接检测失败：${err instanceof Error ? err.message : "未知错误"}`, "err");
   } finally {
     probingId.value = null;
   }
@@ -303,9 +296,9 @@ async function runAction(backend: BackendView, action: BackendAction, label: str
   try {
     const res = await api.backendActionOne(backend.id, action);
     if (res.ok) {
-      emit("notify", `${backend.name} ${label}成功：${res.body || "已完成"}`, "ok");
+      emit("notify", `${backend.name} · ${label}成功：${res.body || "已完成"}`, "ok");
     } else {
-      emit("notify", `${backend.name} ${label}失败（状态码 ${res.status}）：${res.body}`, "err");
+      emit("notify", `${backend.name} · ${label}失败（状态码 ${res.status}）：${res.body}`, "err");
     }
     emit("refresh");
     await loadCacheStats();
@@ -337,7 +330,7 @@ async function probeAll() {
       const names = failed.slice(0, 2).map((item) => item.backend.name).join("、");
       emit(
         "notify",
-        `测试完成：${results.length - failed.length} 正常，${failed.length} 异常（${names}${failed.length > 2 ? " 等" : ""}）`,
+        `检测完成：${results.length - failed.length} 正常，${failed.length} 异常（${names}${failed.length > 2 ? " 等" : ""}）`,
         "err",
       );
     }
@@ -354,9 +347,9 @@ async function runAllAction(action: BackendAction, label: string) {
     const okCount = res.results.filter((r) => r.ok).length;
     const failed = res.results.length - okCount;
     if (res.ok) {
-      emit("notify", `全部后端${label}成功（${okCount}/${res.results.length}）`, "ok");
+      emit("notify", `全部后端「${label}」完成（${okCount}/${res.results.length}）`, "ok");
     } else {
-      emit("notify", `${label}完成：${okCount} 成功，${failed} 失败`, "err");
+      emit("notify", `全部后端「${label}」完成：${okCount} 成功，${failed} 失败`, "err");
     }
     emit("refresh");
     await loadCacheStats();
@@ -655,7 +648,7 @@ async function confirmDelete() {
           <p class="st-stat-label">分配方式</p>
           <p class="st-stat-value st-stat-value--compact">{{ strategyShortLabel }}</p>
           <p class="st-stat-meta">
-            最多 {{ routingForm.maxAttempts }} 次 · 总超时 {{ timeoutSummary }}
+            最多尝试 {{ routingForm.maxAttempts }} 次，总超时 {{ timeoutSummary }}
           </p>
         </div>
         <div class="st-stat-cell">
@@ -685,30 +678,30 @@ async function confirmDelete() {
           @click="probeAll"
           variant="quiet"
           size="sm"
-          title="逐个测试全部后端的连接状态"
+          title="检测全部后端的连接状态"
         >
           <Play class="h-3.5 w-3.5" :class="{ 'animate-pulse': actionKey === 'all:probe' }" />
-          {{ actionKey === "all:probe" ? "测试中" : "全部测试" }}
+          {{ actionKey === "all:probe" ? "检测中" : "全部检测" }}
         </UiButton>
         <UiButton
           :disabled="actionKey !== null"
-          @click="runAllAction('readconf', '重新加载配置')"
+          @click="runAllAction('readconf', '重载配置')"
           variant="quiet"
           size="sm"
-          title="全部后端重新加载配置"
+          title="重载全部后端的配置"
         >
           <RefreshCw class="h-3.5 w-3.5" :class="{ 'animate-spin': actionKey === 'all:readconf' }" />
           全部重载
         </UiButton>
         <UiButton
           :disabled="actionKey !== null"
-          @click="runAllAction('flushcache', '清除缓存')"
+          @click="runAllAction('flushcache', '清除后端缓存')"
           variant="quiet"
           size="sm"
-          title="全部后端清除转换缓存"
+          title="清除全部后端的转换缓存"
         >
           <Eraser class="h-3.5 w-3.5" />
-          清除缓存
+          清除后端缓存
         </UiButton>
         <UiButton @click="openCreate" variant="primary" size="sm">
           <Plus class="h-3.5 w-3.5" />
@@ -726,7 +719,7 @@ async function confirmDelete() {
           <el-tag v-if="routingDirty" class="st-pill st-pill--warn">未保存</el-tag>
         </div>
         <div class="flex flex-wrap items-center gap-2">
-          <UiButton @click="purgeCache" variant="quiet" size="sm" title="仅清除网关内存中的转换结果缓存">
+          <UiButton @click="purgeCache" variant="quiet" size="sm" title="仅清空网关内存中的结果缓存">
             <Eraser class="h-3.5 w-3.5" />
             清空结果缓存
           </UiButton>
@@ -993,16 +986,16 @@ async function confirmDelete() {
         <div class="st-backend-card-actions mt-auto flex flex-wrap items-center gap-1.5 pt-4">
           <UiButton :disabled="probingId === b.id" @click="probe(b)" variant="quiet" size="sm" class="h-8 px-2.5">
             <Play class="h-3 w-3" />
-            {{ probingId === b.id ? "测试中" : "测试连接" }}
+            {{ probingId === b.id ? "检测中" : "检测连接" }}
           </UiButton>
-          <UiButton :disabled="actionKey !== null" @click="runAction(b, 'readconf', '重新加载配置')" variant="ghost" size="sm" class="h-8 px-2.5">
-            {{ actionKey === `${b.id}:readconf` ? "执行中" : "重新加载配置" }}
+          <UiButton :disabled="actionKey !== null" @click="runAction(b, 'readconf', '重载配置')" variant="ghost" size="sm" class="h-8 px-2.5">
+            {{ actionKey === `${b.id}:readconf` ? "执行中" : "重载配置" }}
           </UiButton>
           <UiButton :disabled="actionKey !== null" @click="runAction(b, 'refreshrules', '刷新规则')" variant="ghost" size="sm" class="h-8 px-2.5">
             {{ actionKey === `${b.id}:refreshrules` ? "执行中" : "刷新规则" }}
           </UiButton>
-          <UiButton :disabled="actionKey !== null" @click="runAction(b, 'flushcache', '清除缓存')" variant="ghost" size="sm" class="h-8 px-2.5">
-            {{ actionKey === `${b.id}:flushcache` ? "执行中" : "清除缓存" }}
+          <UiButton :disabled="actionKey !== null" @click="runAction(b, 'flushcache', '清除后端缓存')" variant="ghost" size="sm" class="h-8 px-2.5">
+            {{ actionKey === `${b.id}:flushcache` ? "执行中" : "清除后端缓存" }}
           </UiButton>
           <span class="ml-auto flex items-center gap-0.5">
             <el-button
@@ -1151,7 +1144,7 @@ async function confirmDelete() {
                     </label>
                     <label class="flex items-center gap-2.5 text-xs text-ink-2">
                       <UiSwitch v-model="modal.bindDrain" :disabled="!modal.bindEnabled" label="暂停接新请求" />
-                      暂停接新请求（不参与分流）
+                      暂停接新请求
                     </label>
                   </div>
                 </template>
@@ -1240,7 +1233,7 @@ async function confirmDelete() {
           </label>
           <label class="flex items-center gap-2.5 text-xs text-ink-2">
             <UiSwitch v-model="modal.drain" :disabled="!modal.enabled" label="暂停接新请求" />
-            暂停接新请求（不参与分流，保留后端配置）
+            暂停接新请求
           </label>
         </div>
         </template>
