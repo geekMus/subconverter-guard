@@ -16,6 +16,17 @@ export default defineConfig({
     outDir: "dist/web",
     emptyOutDir: true,
     target: "es2022",
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (!id.includes("node_modules")) return undefined;
+          if (id.includes("element-plus") || id.includes("@element-plus")) return "element-plus";
+          if (id.includes("lucide-vue-next")) return "icons";
+          if (/[\\/](@vue|vue)[\\/]/.test(id)) return "vue";
+          return "vendor";
+        },
+      },
+    },
   },
   server: {
     // 固定监听 IPv4 回环，与 DEV_FRONTEND_URL 默认值 http://127.0.0.1:27102 保持一致；

@@ -41,7 +41,8 @@ chrono = { version = "0.4", default-features = false, features = ["clock"] }
 
 [profile.release]
 opt-level = 3
-lto = "fat"
-codegen-units = 1
+# thin LTO + 并行 codegen 在保留发布性能的同时显著缩短链接时间。
+lto = "thin"
+codegen-units = 16
 strip = "symbols"
 panic = "abort"

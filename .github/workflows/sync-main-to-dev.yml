@@ -8,6 +8,12 @@ on:
     branches:
       - main
 
+env:
+  # 避免 actions/checkout 初始化仓库时输出默认分支名提示。
+  GIT_CONFIG_COUNT: "1"
+  GIT_CONFIG_KEY_0: init.defaultBranch
+  GIT_CONFIG_VALUE_0: main
+
 permissions:
   contents: read
 

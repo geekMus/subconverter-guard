@@ -530,7 +530,7 @@ fn build_geo(
     })
 }
 
-pub fn parse_geo_payload(ip: &str, value: &Value, provider: GeoProvider) -> Option<IpGeoInfo> {
+fn parse_geo_payload(ip: &str, value: &Value, provider: GeoProvider) -> Option<IpGeoInfo> {
     match provider {
         GeoProvider::IpWhoIs => {
             if value.get("success").and_then(Value::as_bool) == Some(false) {

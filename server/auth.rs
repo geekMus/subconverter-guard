@@ -129,6 +129,7 @@ fn totp_code_for_counter(secret: &[u8], counter: u64) -> Option<String> {
     Some(format!("{:0width$}", binary % 10u32.pow(TOTP_DIGITS), width = TOTP_DIGITS as usize))
 }
 
+#[cfg(test)]
 pub fn totp_code(secret_hex: &str, timestamp_secs: u64) -> Option<String> {
     let secret = hex::decode(secret_hex).ok()?;
     totp_code_for_counter(&secret, timestamp_secs / TOTP_STEP_SECS)
