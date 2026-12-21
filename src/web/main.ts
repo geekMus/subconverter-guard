@@ -9,6 +9,7 @@ import App from "./App.vue";
 import { initializeTheme } from "./theme";
 import "./style.css";
 import "./element.css";
+import "./responsive.css";
 
 initializeTheme();
 createApp(App).use(ElementPlus, { locale: zhCn }).mount("#app");

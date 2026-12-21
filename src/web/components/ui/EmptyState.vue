@@ -17,7 +17,7 @@ defineProps<{
       </el-icon>
     </template>
     <template #description>
-      <p>{{ title }}</p>
+      <p class="st-empty-title">{{ title }}</p>
       <p v-if="description" class="st-empty-desc">{{ description }}</p>
     </template>
     <div v-if="$slots.action" class="st-empty-action">

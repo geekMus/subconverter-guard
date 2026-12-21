@@ -305,4 +305,41 @@ async function submit() {
     border-radius: 12px;
   }
 }
+
+@media (max-width: 639px) {
+  .st-login-title {
+    font-size: 1.35rem;
+  }
+
+  .st-login-card {
+    gap: 16px;
+    padding: 24px 20px;
+    border-radius: 14px;
+  }
+
+  .st-login-input :deep(.el-input__wrapper) {
+    height: 46px;
+    padding: 0 13px;
+  }
+
+  .st-login-input :deep(.el-input__inner) {
+    height: 44px;
+    font-size: 16px;
+  }
+
+  .st-login-submit {
+    height: 46px;
+    font-size: 15px;
+  }
+
+  .st-login-error.el-alert {
+    padding: 10px 12px;
+    font-size: 13px;
+  }
+
+  .st-login-error.el-alert :deep(.el-alert__title),
+  .st-login-error.el-alert :deep(.el-alert__icon) {
+    font-size: 13px;
+  }
+}
 </style>

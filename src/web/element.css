@@ -317,6 +317,14 @@ html.dark {
   line-height: normal;
 }
 .st-data-table .el-table__cell.st-data-table__expand-col {
+  width: 1px !important;
+  min-width: 1px !important;
+  max-width: 1px !important;
+  padding: 0 !important;
+  border-right: 0 !important;
+  overflow: hidden;
+}
+.st-data-table .el-table__cell.st-data-table__expand-col .cell {
   display: none;
 }
 .st-data-table .el-table__expanded-cell {

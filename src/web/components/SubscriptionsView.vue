@@ -59,22 +59,41 @@ const deleteSnapshotMessage = computed(() => {
 });
 const expandedNodeIndex = ref<number | null>(null);
 const subscriptionColumns: DataTableColumn<SubscriptionInsight>[] = [
-  { key: "sub", label: "订阅 ID / 域名", tdClass: "min-w-0 align-top" },
-  { key: "url", label: "订阅地址", tdClass: "min-w-[240px] max-w-[420px] align-top" },
+  {
+    key: "sub",
+    label: "订阅 ID / 域名",
+    tdClass: "min-w-0 align-top",
+    mobileMinWidth: 132,
+    tabletMinWidth: 170,
+  },
+  {
+    key: "url",
+    label: "订阅地址",
+    thClass: "hidden lg:table-cell",
+    tdClass: "hidden min-w-[240px] max-w-[420px] align-top lg:table-cell",
+  },
   {
     key: "requests",
     label: "请求",
     thClass: "hidden md:table-cell",
     tdClass: "mono hidden whitespace-nowrap text-ink md:table-cell",
+    tabletWidth: 72,
   },
   {
     key: "nodes",
     label: "节点",
     thClass: "hidden md:table-cell",
     tdClass: "mono hidden whitespace-nowrap text-ink md:table-cell",
+    tabletWidth: 72,
   },
-  { key: "traffic", label: "流量使用", tdClass: "st-sub-traffic min-w-[100px] sm:min-w-[150px]" },
-  { key: "expire", label: "到期时间", tdClass: "whitespace-nowrap" },
+  {
+    key: "traffic",
+    label: "流量使用",
+    tdClass: "st-sub-traffic min-w-[100px] sm:min-w-[150px]",
+    mobileWidth: 104,
+    tabletMinWidth: 140,
+  },
+  { key: "expire", label: "到期时间", tdClass: "whitespace-nowrap", mobileWidth: 98, tabletWidth: 108 },
   {
     key: "lastSeen",
     label: "最近出现",
@@ -87,6 +106,7 @@ const subscriptionColumns: DataTableColumn<SubscriptionInsight>[] = [
     align: "right",
     thClass: "hidden sm:table-cell",
     tdClass: "hidden sm:table-cell",
+    tabletWidth: 56,
   },
 ];
 
@@ -280,17 +300,43 @@ function snapshotLabel(snapshot: SubscriptionSnapshotSummary): string {
 }
 
 const snapshotNodeColumns: DataTableColumn<SubscriptionNode>[] = [
-  { key: "index", label: "#", tdClass: "mono text-[11px] text-ink-3" },
+  {
+    key: "index",
+    label: "#",
+    thClass: "hidden md:table-cell",
+    tdClass: "mono hidden text-[11px] text-ink-3 md:table-cell",
+  },
   { key: "name", label: "节点名称", tdClass: "max-w-[220px] break-all" },
-  { key: "protocol", label: "协议" },
-  { key: "server", label: "服务器", tdClass: "mono max-w-[220px] break-all text-[11px] text-ink-2" },
-  { key: "port", label: "端口", align: "right", tdClass: "mono text-[11px]" },
-  { key: "actions", label: "详情", align: "right" },
+  {
+    key: "protocol",
+    label: "协议",
+    thClass: "hidden sm:table-cell",
+    tdClass: "hidden sm:table-cell",
+  },
+  {
+    key: "server",
+    label: "服务器",
+    thClass: "hidden md:table-cell",
+    tdClass: "mono hidden max-w-[220px] break-all text-[11px] text-ink-2 md:table-cell",
+  },
+  {
+    key: "port",
+    label: "端口",
+    align: "right",
+    thClass: "hidden md:table-cell",
+    tdClass: "mono hidden text-[11px] md:table-cell",
+  },
+  { key: "actions", label: "详情", align: "right", mobileWidth: 64 },
 ];
 
 const recentLogColumns: DataTableColumn<RequestLogRecord>[] = [
-  { key: "time", label: "时间", tdClass: "mono text-[11px] whitespace-nowrap text-ink-2" },
-  { key: "result", label: "结果", tdClass: "whitespace-nowrap" },
+  {
+    key: "time",
+    label: "时间",
+    tdClass: "mono text-[11px] whitespace-nowrap text-ink-2",
+    mobileMinWidth: 138,
+  },
+  { key: "result", label: "结果", tdClass: "whitespace-nowrap", mobileWidth: 82 },
   {
     key: "nodes",
     label: "节点",
@@ -298,7 +344,7 @@ const recentLogColumns: DataTableColumn<RequestLogRecord>[] = [
     thClass: "hidden sm:table-cell",
     tdClass: "mono hidden sm:table-cell",
   },
-  { key: "traffic", label: "流量", align: "right", tdClass: "mono text-[11px] text-ink-2" },
+  { key: "traffic", label: "流量", align: "right", tdClass: "mono text-[11px] text-ink-2", mobileWidth: 70 },
   {
     key: "latency",
     label: "耗时",
@@ -773,12 +819,15 @@ onMounted(() => {
         </template>
         <template #cell-sub="{ row: item }">
           <div class="st-sub-id-row flex items-center justify-between gap-2">
-            <div class="mono min-w-0 max-w-[96px] truncate font-medium text-ink sm:max-w-[260px]" :title="item.subId">
+            <div
+              class="st-sub-id-text mono min-w-0 max-w-[96px] truncate font-medium text-ink sm:max-w-[260px]"
+              :title="item.subId"
+            >
               {{ item.subId }}
             </div>
             <div class="flex shrink-0 items-center gap-0.5">
               <el-button
-                class="st-el-icon-btn h-8 w-8"
+                class="st-sub-copy st-el-icon-btn h-8 w-8"
                 title="复制订阅 ID"
                 aria-label="复制订阅 ID"
                 @click.stop="copyText(item.subId)"
@@ -797,7 +846,7 @@ onMounted(() => {
               </span>
             </div>
           </div>
-          <div v-if="item.domains.length > 0" class="mt-1 flex flex-wrap gap-1">
+          <div v-if="item.domains.length > 0" class="st-sub-domains mt-1 flex flex-wrap gap-1">
             <span v-for="d in item.domains.slice(0, 2)" :key="d" class="mono text-[10.5px] text-ink-3">
               {{ d }}
             </span>
@@ -840,8 +889,10 @@ onMounted(() => {
         </template>
         <template #cell-traffic="{ row: item }">
           <template v-if="trafficInfo(item)">
-            <div class="mono text-[10px] whitespace-nowrap text-ink-3">
-              {{ formatBytes(trafficInfo(item)!.used) }} / {{ formatBytes(trafficInfo(item)!.total) }}
+            <div class="st-sub-traffic-text mono text-[10px] whitespace-nowrap text-ink-3">
+              <span>{{ formatBytes(trafficInfo(item)!.used) }}</span>
+              <span class="st-sub-traffic-sep"> / </span>
+              <span class="st-sub-traffic-total">{{ formatBytes(trafficInfo(item)!.total) }}</span>
             </div>
             <div class="mt-1.5 flex items-center gap-1.5">
               <div class="h-1.5 min-w-0 flex-1 overflow-hidden rounded-full bg-sink">

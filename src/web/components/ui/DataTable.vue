@@ -78,6 +78,26 @@ const visibleColumns = computed(() =>
   props.columns.filter((column) => columnVisibleAt(column, viewportWidth.value)),
 );
 
+const displayColumns = computed<DataTableColumn<T>[]>(() =>
+  visibleColumns.value.map((column) => {
+    if (viewportWidth.value <= 639) {
+      return {
+        ...column,
+        width: column.mobileWidth ?? column.width,
+        minWidth: column.mobileMinWidth ?? column.minWidth,
+      };
+    }
+    if (viewportWidth.value <= 1023) {
+      return {
+        ...column,
+        width: column.tabletWidth ?? column.width,
+        minWidth: column.tabletMinWidth ?? column.minWidth,
+      };
+    }
+    return column;
+  }),
+);
+
 function rowKeyOf(row: T): string {
   const raw = typeof row === "object" && row !== null ? toRaw(row) : null;
   let index = props.rows.indexOf(row);
@@ -182,7 +202,7 @@ function onRowClick(row: T) {
         </template>
       </el-table-column>
       <el-table-column
-        v-for="column in visibleColumns"
+        v-for="column in displayColumns"
         :key="column.key"
         :prop="column.key"
         :label="column.label"

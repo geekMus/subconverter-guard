@@ -26,7 +26,7 @@ const deleting = ref(false);
 const togglingIds = reactive(new Set<number>());
 
 const ruleColumns: DataTableColumn<BlacklistEntry>[] = [
-  { key: "rule", label: "规则", tdClass: "min-w-0" },
+  { key: "rule", label: "规则", tdClass: "min-w-0", mobileMinWidth: 160 },
   {
     key: "reason",
     label: "备注",
@@ -45,8 +45,8 @@ const ruleColumns: DataTableColumn<BlacklistEntry>[] = [
     thClass: "hidden xl:table-cell",
     tdClass: "hidden whitespace-nowrap text-ink-2 xl:table-cell",
   },
-  { key: "status", label: "状态", tdClass: "whitespace-nowrap" },
-  { key: "actions", label: "操作", align: "right" },
+  { key: "status", label: "状态", tdClass: "whitespace-nowrap", mobileWidth: 96 },
+  { key: "actions", label: "操作", align: "right", mobileWidth: 54 },
 ];
 
 const FILTER_TABS: Array<{ key: string; label: string }> = [

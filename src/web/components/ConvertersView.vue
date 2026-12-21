@@ -732,7 +732,7 @@ onMounted(() => {
                   />
                   自动更新
                 </span>
-                <label class="flex items-center gap-1.5">
+                <label class="st-interval-field flex items-center gap-1.5 whitespace-nowrap">
                   间隔
                   <el-input-number
                     :model-value="inst.updateIntervalSec"

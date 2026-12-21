@@ -90,10 +90,10 @@ interface StorageTableRow {
 }
 
 const storageColumns: DataTableColumn<StorageTableRow>[] = [
-  { key: "item", label: "数据项", tdClass: "py-2" },
-  { key: "rows", label: "条数", align: "right", tdClass: "mono" },
-  { key: "bytes", label: "占用", align: "right", tdClass: "mono" },
-  { key: "actions", label: "操作", align: "right", tdClass: "whitespace-nowrap" },
+  { key: "item", label: "数据项", tdClass: "py-2", mobileMinWidth: 100 },
+  { key: "rows", label: "条数", align: "right", tdClass: "mono", mobileWidth: 52 },
+  { key: "bytes", label: "占用", align: "right", tdClass: "mono", mobileWidth: 72 },
+  { key: "actions", label: "操作", align: "right", tdClass: "whitespace-nowrap", mobileWidth: 68 },
 ];
 
 const storageRows = computed<StorageTableRow[]>(() => [
@@ -255,7 +255,7 @@ onMounted(() => {
       </div>
 
       <template v-if="overview">
-        <div class="grid grid-cols-2 gap-2.5 xl:grid-cols-4">
+        <div class="st-storage-kpi-grid grid grid-cols-2 gap-2.5 xl:grid-cols-4">
           <div class="rounded-field border border-line bg-soft px-3 py-2">
             <div class="flex items-baseline justify-between gap-2">
               <span class="text-[10.5px] tracking-[0.06em] text-ink-3">磁盘占用</span>
@@ -333,7 +333,7 @@ onMounted(() => {
           <template #cell-item="{ row: table }">
             <div class="flex flex-wrap items-baseline gap-x-2 text-[12px] text-ink">
               <span>{{ table.meta.label }}</span>
-              <span class="text-[10.5px] text-ink-3">{{ table.meta.hint }}</span>
+              <span class="st-storage-hint text-[10.5px] text-ink-3">{{ table.meta.hint }}</span>
             </div>
           </template>
           <template #cell-rows="{ row: table }">{{ table.rows.toLocaleString() }}</template>

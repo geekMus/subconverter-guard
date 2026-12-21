@@ -109,9 +109,14 @@ const hasUnappliedFilters = computed(() => {
 });
 
 const logColumns: DataTableColumn<RequestLogRecord>[] = [
-  { key: "time", label: "时间", tdClass: "mono text-[11px] whitespace-nowrap text-ink-3" },
-  { key: "ip", label: "请求 IP", tdClass: "whitespace-nowrap" },
-  { key: "status", label: "状态", tdClass: "whitespace-nowrap" },
+  {
+    key: "time",
+    label: "时间",
+    tdClass: "mono text-[11px] whitespace-nowrap text-ink-3",
+    mobileWidth: 82,
+  },
+  { key: "ip", label: "请求 IP", tdClass: "whitespace-nowrap", mobileMinWidth: 96 },
+  { key: "status", label: "状态", tdClass: "whitespace-nowrap", mobileMinWidth: 92 },
   { key: "subIds", label: "订阅 ID", thClass: "hidden xl:table-cell", tdClass: "hidden max-w-[160px] xl:table-cell" },
   {
     key: "subUrl",
@@ -132,7 +137,7 @@ const logColumns: DataTableColumn<RequestLogRecord>[] = [
     thClass: "hidden xl:table-cell",
     tdClass: "mono hidden whitespace-nowrap text-ink-2 xl:table-cell",
   },
-  { key: "actions", label: "操作", align: "right", tdClass: "whitespace-nowrap" },
+  { key: "actions", label: "操作", align: "right", tdClass: "whitespace-nowrap", mobileWidth: 54 },
 ];
 
 const actionOptions = [
@@ -608,7 +613,6 @@ onBeforeUnmount(() => {
         </span>
         <el-pagination
           class="st-pagination"
-          size="small"
           background
           layout="prev, pager, next"
           :current-page="page"

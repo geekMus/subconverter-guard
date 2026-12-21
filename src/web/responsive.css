@@ -1,0 +1,806 @@
+/* Responsive scale for Subgate admin: desktop compact, tablet comfortable, mobile readable. */
+
+@media (max-width: 1023px) {
+  .st-main {
+    font-size: 13.5px;
+  }
+  .st-topbar-title {
+    font-size: 16.5px;
+  }
+  .st-topbar-status {
+    height: 32px;
+    padding: 0 10px;
+    border-radius: 8px;
+    font-size: 12px;
+  }
+  .st-mobile-drawer .el-menu-item {
+    height: 40px;
+    line-height: 40px;
+    font-size: 13.5px;
+  }
+
+  .el-button.st-btn {
+    height: 36px;
+    padding: 0 12px;
+    font-size: 13.5px;
+  }
+  .el-button.st-btn.st-btn--sm {
+    height: 32px;
+    padding: 0 10px;
+    font-size: 12.5px;
+  }
+  .el-button.st-btn.st-btn--lg {
+    height: 42px;
+    padding: 0 16px;
+    font-size: 14px;
+  }
+  .el-button.st-btn.st-btn--icon {
+    width: 36px;
+  }
+  .el-button.st-link-btn {
+    font-size: 12.5px;
+  }
+  .el-button.st-el-icon-btn {
+    width: 34px;
+    height: 34px;
+  }
+  .el-button.st-el-icon-btn.st-el-icon-btn--sm {
+    width: 30px;
+    height: 30px;
+  }
+  .el-button.st-el-icon-btn.h-7,
+  .el-button.st-el-icon-btn.w-7 {
+    width: 30px;
+    height: 30px;
+  }
+  .el-button.st-el-icon-btn.h-8,
+  .el-button.st-el-icon-btn.w-8 {
+    width: 34px;
+    height: 34px;
+  }
+  .el-button.st-el-icon-btn.st-dialog-close {
+    width: 32px;
+    height: 32px;
+  }
+
+  .el-input {
+    --el-input-height: 36px;
+  }
+  .el-input__wrapper {
+    min-height: 36px;
+    padding: 0 10px;
+  }
+  .el-input__inner {
+    height: 34px;
+    font-size: 14px;
+  }
+  .el-input--small .el-input__inner {
+    height: 28px;
+    font-size: 13px;
+  }
+  .el-textarea__inner {
+    padding: 9px 11px;
+    font-size: 14px;
+  }
+  .st-el-select .el-select__wrapper {
+    min-height: 36px;
+    padding: 0 10px;
+  }
+  .st-el-select .el-select__selected-item,
+  .st-el-select .el-select__input,
+  .st-el-select .el-select__placeholder {
+    font-size: 13.5px;
+  }
+  .el-select-dropdown__item {
+    height: 36px;
+    line-height: 36px;
+    font-size: 13.5px;
+  }
+  .el-input-number.st-el-number .el-input__wrapper {
+    padding-right: 36px;
+  }
+  .el-input-number.st-el-number .el-input-number__increase,
+  .el-input-number.st-el-number .el-input-number__decrease {
+    width: 32px;
+  }
+
+  .el-tag.st-pill {
+    height: 22px;
+    padding: 0 8px;
+    font-size: 11.5px;
+  }
+  .el-tag.st-pill.st-pill--compact {
+    height: 21px;
+    padding: 0 7px;
+    font-size: 11px;
+  }
+  .el-tag.st-id-chip {
+    padding: 2px 7px;
+    font-size: 11.5px;
+  }
+  .el-segmented.st-el-segmented {
+    min-height: 34px;
+    font-size: 12.5px;
+  }
+  .el-segmented.st-el-segmented .el-segmented__item {
+    min-height: 30px;
+    padding: 0 10px;
+  }
+  .st-seg-count {
+    min-width: 17px;
+    height: 17px;
+    font-size: 10.5px;
+  }
+
+  [class*="text-[10"] {
+    font-size: 11.5px;
+  }
+  [class*="text-[11"] {
+    font-size: 12px;
+  }
+  [class*="text-[0.7"] {
+    font-size: 12.5px;
+  }
+
+  .st-card-title,
+  .st-section-title,
+  .st-settings-section-head h3 {
+    font-size: 14px;
+  }
+  .st-settings-block-title {
+    font-size: 13.5px;
+  }
+  .st-settings-block-desc,
+  .st-hint {
+    font-size: 12px;
+  }
+  .st-label,
+  .st-filter-label {
+    font-size: 12px;
+  }
+  .st-rule-title {
+    font-size: 12px;
+  }
+  .st-stat-label,
+  .st-metric-label {
+    font-size: 12px;
+  }
+  .st-stat-meta,
+  .st-metric-meta {
+    font-size: 11.5px;
+  }
+  .st-dialog-title {
+    font-size: 15px;
+  }
+  .st-dialog-heading-copy p {
+    font-size: 12px;
+  }
+
+  .st-data-table .el-table .cell {
+    padding: 0 10px;
+    font-size: 12.5px;
+  }
+  .st-data-table .el-table th.el-table__cell {
+    padding: 10px 0;
+    font-size: 12px;
+  }
+  .st-data-table .el-table td.el-table__cell {
+    padding: 10px 0;
+  }
+  .el-pagination.st-pagination {
+    --el-pagination-button-height: 30px;
+    --el-pagination-button-width: 30px;
+    --el-pagination-font-size: 12.5px;
+  }
+  .el-pagination.st-pagination .el-pager li {
+    font-size: 12.5px;
+  }
+}
+
+@media (max-width: 639px) {
+  body {
+    font-size: 14px;
+  }
+  .st-root {
+    font-size: 14px;
+  }
+  .st-main {
+    padding: 12px;
+    font-size: 14px;
+  }
+  .st-topbar {
+    gap: 8px;
+    padding: 0 12px;
+  }
+  .st-topbar-title {
+    font-size: 17px;
+  }
+  .st-topbar-status {
+    gap: 6px;
+    height: 32px;
+    padding: 0 9px;
+    font-size: 12px;
+  }
+  .st-topbar-status .st-dot {
+    width: 7px;
+    height: 7px;
+  }
+
+  /* Lift all tiny utility typography to readable mobile sizes. */
+  [class*="text-[10"] {
+    font-size: 12px;
+    line-height: 1.45;
+  }
+  [class*="text-[11"] {
+    font-size: 12.5px;
+  }
+  [class*="text-[12"] {
+    font-size: 13px;
+  }
+  [class*="text-[0.7"] {
+    font-size: 13px;
+  }
+  [class*="text-[0.8"] {
+    font-size: 14px;
+  }
+  .text-xs {
+    font-size: 13px;
+    line-height: 1.5;
+  }
+
+  .el-button.st-btn {
+    height: 40px;
+    padding: 0 14px;
+    gap: 6px;
+    font-size: 14px;
+  }
+  .el-button.st-btn > span {
+    gap: 6px;
+  }
+  .el-button.st-btn.st-btn--sm {
+    height: 36px;
+    padding: 0 12px;
+    font-size: 13px;
+  }
+  .el-button.st-btn.st-btn--lg {
+    height: 46px;
+    padding: 0 18px;
+    font-size: 15px;
+  }
+  .el-button.st-btn.st-btn--icon {
+    width: 40px;
+  }
+  .el-button.st-link-btn {
+    padding: 6px 2px;
+    font-size: 13px;
+  }
+  .el-button.st-el-icon-btn {
+    width: 36px;
+    height: 36px;
+  }
+  .el-button.st-el-icon-btn.st-el-icon-btn--sm {
+    width: 32px;
+    height: 32px;
+  }
+  .el-button.st-el-icon-btn.h-7,
+  .el-button.st-el-icon-btn.w-7 {
+    width: 32px;
+    height: 32px;
+  }
+  .el-button.st-el-icon-btn.h-8,
+  .el-button.st-el-icon-btn.w-8 {
+    width: 36px;
+    height: 36px;
+  }
+  .el-button.st-el-icon-btn.st-dialog-close {
+    width: 36px;
+    height: 36px;
+    margin: -4px -6px 0 0;
+  }
+  .el-button.st-el-icon-btn.st-sub-copy {
+    display: none;
+  }
+
+  .el-input {
+    --el-input-height: 40px;
+    font-size: 15px;
+  }
+  .el-input__wrapper {
+    min-height: 40px;
+    padding: 0 12px;
+    border-radius: 8px;
+  }
+  .el-input__inner {
+    height: 38px;
+    font-size: 16px;
+  }
+  .el-input--small .el-input__wrapper {
+    min-height: 34px;
+    padding: 0 10px;
+  }
+  .el-input--small .el-input__inner {
+    height: 32px;
+    font-size: 14px;
+  }
+  .el-input--large .el-input__wrapper {
+    height: 46px;
+    padding: 0 13px;
+  }
+  .el-input--large .el-input__inner {
+    height: 44px;
+    font-size: 16px;
+  }
+  .el-textarea__inner {
+    min-height: 96px;
+    padding: 10px 12px;
+    border-radius: 8px;
+    font-size: 16px;
+    line-height: 1.55;
+  }
+  .st-el-select .el-select__wrapper {
+    min-height: 40px;
+    padding: 0 12px;
+    border-radius: 8px;
+  }
+  .st-el-select .el-select__selected-item,
+  .st-el-select .el-select__input {
+    font-size: 15px;
+  }
+  .st-el-select .el-select__placeholder {
+    font-size: 15px;
+  }
+  .el-select-dropdown__item {
+    height: 40px;
+    line-height: 40px;
+    padding: 0 14px;
+    font-size: 14px;
+  }
+  .el-input-number.st-el-number .el-input__wrapper {
+    padding-left: 12px;
+    padding-right: 40px;
+  }
+  .el-input-number.st-el-number .el-input-number__increase,
+  .el-input-number.st-el-number .el-input-number__decrease {
+    width: 34px;
+    font-size: 14px;
+  }
+  .el-input-number.st-el-number--inline {
+    width: 104px;
+  }
+  .el-input__clear,
+  .el-select__clear,
+  .el-input__password {
+    font-size: 16px;
+  }
+
+  .el-tag.st-pill {
+    height: 24px;
+    padding: 0 9px;
+    gap: 5px;
+    font-size: 12px;
+  }
+  .el-tag.st-pill .el-tag__content {
+    gap: 5px;
+  }
+  .el-tag.st-pill.st-pill--compact {
+    height: 22px;
+    padding: 0 7px;
+    font-size: 11.5px;
+  }
+  .el-tag.st-id-chip {
+    padding: 2px 7px;
+    font-size: 12px;
+  }
+  .el-tag.st-version-pill {
+    height: 18px;
+    padding: 0 5px;
+    font-size: 11px;
+  }
+  .st-el-checkbox {
+    height: 36px;
+    font-size: 14px;
+  }
+  .st-el-checkbox .el-checkbox__label {
+    font-size: 14px;
+  }
+  .el-switch.st-el-switch {
+    height: 40px;
+  }
+  .el-segmented.st-el-segmented {
+    min-height: 40px;
+    border-radius: 10px;
+    font-size: 13px;
+  }
+  .el-segmented.st-el-segmented .el-segmented__item {
+    min-height: 36px;
+    padding: 0 12px;
+  }
+  .st-seg-count {
+    min-width: 18px;
+    height: 18px;
+    font-size: 11px;
+  }
+
+  .st-card-title,
+  .st-section-title,
+  .st-settings-section-head h3 {
+    font-size: 15px;
+  }
+  .st-card-head {
+    padding: 12px 14px;
+  }
+  .st-card-head-main {
+    gap: 10px;
+  }
+  .st-settings-section-head {
+    padding: 12px 14px;
+  }
+  .st-settings-section-body {
+    padding: 14px;
+  }
+  .st-settings-block-title {
+    font-size: 14px;
+  }
+  .st-settings-block-desc {
+    font-size: 12.5px;
+    line-height: 1.5;
+  }
+  .st-label {
+    margin-bottom: 6px;
+    font-size: 13px;
+    font-weight: 550;
+  }
+  .st-filter-label {
+    font-size: 12.5px;
+  }
+  .st-hint {
+    font-size: 12.5px;
+    line-height: 1.55;
+  }
+  .st-rule-title {
+    font-size: 12.5px;
+  }
+  .st-card-meta {
+    font-size: 12px;
+  }
+  .st-stat-label,
+  .st-metric-label {
+    font-size: 12.5px;
+  }
+  .st-stat-value {
+    font-size: 24px;
+  }
+  .st-metric-value {
+    font-size: 26px;
+  }
+  .st-stat-meta,
+  .st-metric-meta {
+    font-size: 12px;
+    line-height: 1.45;
+  }
+  .st-stat-value__unit {
+    font-size: 13px;
+  }
+  .st-code {
+    padding: 2px 5px;
+    font-size: 0.94em;
+  }
+  .st-log-meta {
+    padding: 10px 12px;
+    font-size: 12.5px;
+    line-height: 1.6;
+  }
+  .st-toolbar-card {
+    padding: 12px;
+  }
+
+  .st-overview-chart {
+    min-height: 240px;
+  }
+  .st-timeline {
+    min-height: 220px;
+  }
+  .st-timeline svg .chart-axis {
+    font-size: 12px;
+  }
+  .st-chart-legend {
+    gap: 8px;
+    font-size: 12px;
+  }
+  .st-backend-name {
+    font-size: 13.5px;
+  }
+  .st-backend-url {
+    font-size: 12px;
+  }
+  .st-backend-metrics {
+    gap: 8px;
+    font-size: 12px;
+  }
+  .st-rank-row {
+    height: 42px;
+    padding: 0 8px 0 10px;
+  }
+  .st-rank-index {
+    width: 20px;
+    font-size: 12px;
+  }
+  .st-rank-value {
+    font-size: 13px;
+  }
+  .st-rank-num {
+    font-size: 12.5px;
+  }
+  .el-button.st-el-icon-btn.st-rank-ban {
+    width: 32px;
+    height: 32px;
+  }
+
+  .st-data-table .el-table .cell {
+    padding: 0 8px;
+    font-size: 13px;
+    line-height: 1.5;
+  }
+  .st-data-table .el-table th.el-table__cell {
+    padding: 10px 0;
+    font-size: 12.5px;
+  }
+  .st-data-table .el-table td.el-table__cell {
+    padding: 10px 0;
+  }
+  .st-data-table .el-table .cell .el-tag.st-pill {
+    font-size: 12px;
+  }
+  .st-data-table .el-table__empty-block {
+    min-height: 160px;
+  }
+  .st-data-table .el-table__empty-text {
+    padding: 16px 8px;
+  }
+  .el-pagination.st-pagination {
+    --el-pagination-button-height: 34px;
+    --el-pagination-button-width: 34px;
+    --el-pagination-font-size: 13px;
+  }
+  .el-pagination.st-pagination .el-pager li {
+    font-size: 13px;
+  }
+
+  .st-sub-id-row {
+    flex-direction: row;
+    align-items: center;
+    gap: 6px;
+  }
+  .st-sub-id-text {
+    flex: 1 1 auto;
+    min-width: 0;
+    max-width: none;
+  }
+  .st-sub-domains {
+    flex-wrap: nowrap;
+    overflow: hidden;
+  }
+  .st-sub-domains > span {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .st-sub-traffic-text {
+    line-height: 1.45;
+  }
+  .st-sub-traffic-total {
+    display: block;
+  }
+  .st-sub-traffic-sep {
+    display: none;
+  }
+  .st-sub-traffic-total::before {
+    content: "总量 ";
+  }
+
+  .st-el-dialog.el-dialog {
+    max-width: calc(100vw - 20px);
+    max-height: 88dvh;
+    border-radius: 16px;
+  }
+  .st-el-dialog .st-dialog-head {
+    gap: 10px;
+    padding: 14px 16px;
+  }
+  .st-dialog-title {
+    font-size: 17px;
+  }
+  .st-dialog-heading-copy p {
+    margin-top: 3px;
+    font-size: 12.5px;
+    line-height: 1.5;
+  }
+  .st-el-dialog .st-dialog-body {
+    padding: 14px 16px;
+  }
+  .st-el-dialog .st-dialog-foot {
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 10px 14px;
+  }
+  .st-dialog-foot .el-button.st-btn {
+    height: 40px;
+    padding: 0 14px;
+    font-size: 14px;
+  }
+  .st-dialog-message {
+    font-size: 13.5px;
+    line-height: 1.6;
+  }
+
+  .el-empty.st-empty {
+    padding: 32px 16px;
+  }
+  .el-empty.st-empty .st-empty-icon {
+    width: 36px;
+    height: 36px;
+    font-size: 36px;
+  }
+  .el-empty.st-empty .el-empty__image .st-empty-icon svg {
+    width: 28px;
+    height: 28px;
+  }
+  .el-empty.st-empty .st-empty-title {
+    font-size: 14px;
+  }
+  .el-empty.st-empty .st-empty-desc {
+    margin-top: 6px;
+    font-size: 13px;
+    line-height: 1.55;
+  }
+  .el-empty.st-empty-inline .el-empty__image .st-empty-icon svg {
+    width: 24px;
+    height: 24px;
+  }
+
+  .el-alert.st-el-alert {
+    padding: 10px 12px;
+    font-size: 13px;
+    line-height: 1.5;
+  }
+  .el-alert.st-el-alert .el-alert__title {
+    font-size: 13px;
+    line-height: 1.45;
+  }
+  .el-alert.st-el-alert .el-alert__icon {
+    width: 18px;
+    margin-right: 8px;
+    font-size: 18px;
+  }
+  .el-message.st-el-message {
+    min-width: 0;
+    max-width: calc(100vw - 24px);
+    padding: 12px 14px;
+    border-radius: 12px;
+  }
+  .el-message.st-el-message .el-message__content {
+    font-size: 13.5px;
+    line-height: 1.5;
+  }
+  .el-message.st-el-message .el-message__icon {
+    font-size: 16px;
+  }
+
+  .st-mobile-drawer {
+    width: min(320px, 88vw);
+  }
+  .st-mobile-drawer .el-menu-item {
+    height: 44px;
+    line-height: 44px;
+    font-size: 14px;
+  }
+  .st-mobile-drawer .el-menu-item-group__title {
+    padding-top: 14px;
+    font-size: 11.5px;
+  }
+
+  .st-save-bar {
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 10px 12px;
+  }
+  .st-save-status {
+    flex: 1 1 180px;
+    min-width: 0;
+  }
+  .st-save-title {
+    font-size: 13.5px;
+  }
+  .st-save-hint {
+    overflow: visible;
+    font-size: 12px;
+    text-overflow: clip;
+    white-space: normal;
+  }
+  .st-save-actions {
+    margin-left: auto;
+  }
+}
+
+/* Mobile: allow metric/stat captions and overview trend toolbar to wrap instead of squeezing titles. */
+@media (max-width: 639px) {
+  .st-stat-meta,
+  .st-metric-meta {
+    overflow: visible;
+    line-height: 1.45;
+    text-overflow: clip;
+    white-space: normal;
+  }
+  .st-overview-trend .st-card-head {
+    flex-wrap: wrap;
+    row-gap: 8px;
+  }
+  .st-overview-trend .st-card-head-actions {
+    flex: 1 1 100%;
+    flex-wrap: wrap;
+    justify-content: flex-start;
+    gap: 8px;
+  }
+  .st-overview-trend .st-card-head-actions > div:first-child {
+    width: 128px;
+    flex: none;
+  }
+  .st-overview-trend .st-card-title {
+    white-space: nowrap;
+  }
+  .st-overview-trend .st-chart-legend {
+    flex-wrap: wrap;
+  }
+}
+
+@media (max-width: 639px) {
+  .st-storage-kpi-grid > div > div:first-child {
+    flex-wrap: wrap;
+    gap: 1px 6px;
+  }
+  .st-storage-hint {
+    flex: 1 1 100%;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+
+@media (max-width: 1023px) {
+  .st-stat-meta,
+  .st-metric-meta {
+    overflow: visible;
+    line-height: 1.45;
+    text-overflow: clip;
+    white-space: normal;
+  }
+}
+.st-rank-value {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+@media (max-width: 639px) {
+  .el-tag.st-pill {
+    padding: 0 8px;
+  }
+}
+
+@media (max-width: 380px) {
+  .st-el-dialog .st-dialog-head {
+    padding: 12px 14px;
+  }
+  .st-el-dialog .st-dialog-body {
+    padding: 12px;
+  }
+  .st-el-dialog .st-dialog-foot {
+    padding: 10px 12px;
+  }
+  .st-overview-trend .st-card-head-actions > div:first-child {
+    width: 118px;
+  }
+}
