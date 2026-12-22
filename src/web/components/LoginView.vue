@@ -168,6 +168,13 @@ async function submit() {
   border: 2px solid rgba(255, 255, 255, 0.72);
   box-shadow: 0 20px 44px -18px rgba(0, 0, 0, 0.5);
 }
+.st-login-mark.st-brand-mark--default {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  filter: drop-shadow(0 18px 28px rgba(0, 0, 0, 0.48));
+}
 
 .st-login-wordmark {
   color: #ffffff;

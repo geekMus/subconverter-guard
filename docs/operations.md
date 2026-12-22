@@ -40,7 +40,7 @@ docker compose up -d
 docker compose logs subgate 2>&1 | grep "generated random admin password"
 ```
 
-`docker-compose.yml` 默认已发布转换入口（`${PUBLIC_BIND:-0.0.0.0}:${PORT:-27100}`）与管理后台回环端口（`127.0.0.1:${ADMIN_PORT:-27101}`），并以读写（rw）权限挂载 `/var/run/docker.sock`，使转换器托管开箱即用（自动检测为 `unix:///var/run/docker.sock` 并连接，默认容器网络自动识别，无需填写地址或网络）。首次启动后端列表为空，不会自动创建默认后端；请登录后台在「后端」页添加节点，或在「转换器」页通过 Docker 安装托管转换器。
+`docker-compose.yml` 默认已发布转换入口（`${PUBLIC_BIND:-0.0.0.0}:${PORT:-27100}`）与管理后台回环端口（`127.0.0.1:${ADMIN_PORT:-27101}`），并以读写（rw）权限挂载 `/var/run/docker.sock`，使转换器托管开箱即用（自动检测为 `unix:///var/run/docker.sock` 并连接，默认容器网络自动识别，无需填写地址或网络）。首次启动后端列表为空，不会自动创建默认后端；请登录后台在「后端」页添加后端，或在「转换器」页通过 Docker 安装托管转换器。
 
 直接使用 `docker run`（镜像内置 `ENV TZ=Asia/Shanghai`、`DOCKER_HOST=unix:///var/run/docker.sock`，声明 `EXPOSE 27100 27101` 用于 DPanel 等面板显示内部端口、不声明 `VOLUME`；注意显式传入端口映射并保留原有数据目录与额外环境变量，**推荐使用宿主机路径映射到 `/data`**，Docker socket 必须以**读写（rw）**权限挂载）：
 
@@ -74,11 +74,11 @@ docker compose -f docker-compose.yml -f docker-compose.managed.yml up -d
 
 - 加固层会启动 `docker-socket-proxy`（仅内网 `expose` 2375，不发布宿主机端口），通过 `!override` 移除 `subgate` 直接挂载的 `docker.sock`，并向 `subgate` 注入 `DOCKER_API_URL=http://docker-socket-proxy:2375`、`DOCKER_NETWORK`、`CONVERTER_AUTO_UPDATE_CHECK_SEC`。代理容器按官方用法只读挂载宿主机 `docker.sock`，实际允许的写操作由代理的 API 白名单控制；Subgate 容器本身不再挂载 socket。
 - **安全提示**：默认挂载 `/var/run/docker.sock` 或使用 `docker-socket-proxy` 都具备创建/启动/停止/删除容器的权限（本机 socket 等同宿主机 root 权限）。仅在可信环境使用；不要将 Docker API / 代理端口映射到宿主机或公网；不需要后台托管转换器时删除基础 Compose 的 `docker.sock` 挂载行即可。代理模板已放行 `CONTAINERS`/`IMAGES`/`NETWORKS`/`DISTRIBUTION`/`POST` 以及容器启动/停止/重启所需的 `ALLOW_START`/`ALLOW_STOP`/`ALLOW_RESTARTS`/`VERSION`/`PING`，如需更严格隔离可逐项收紧并自行验证创建、启动、停止、删除与拉取流程。
-- Docker 连接地址优先级为：已挂载的本机 socket > 后台/API 保存的手动地址 > `DOCKER_API_URL` > `DOCKER_HOST`；挂载 `/var/run/docker.sock`（读写 rw）后自动检测并连接，默认容器网络自动识别，后台不再提供连接地址/默认网络输入项。`GET /api/admin/converters/settings` 仍返回连接地址、来源（`dockerApiUrlSource`）与自动检测结果（`detectedDockerApiUrl`），兼容 API 仍支持 `PUT /api/admin/converters/settings` 保存手动地址（优先级低于已挂载的本机 socket），并可执行连通性测试（列出网络与解析目标网络）；网络列表同时用于实例级挂载网络选择。尚未配置 Docker 或连接检测失败时，「转换器」页仅展示连接引导与 Docker 连接状态区域，挂载引导明确要求权限为读写（rw），不显示托管实例和权重建议，连接成功后才展示完整内容。
+- Docker 连接地址优先级为：已挂载的本机 socket > 后台/API 保存的手动地址 > `DOCKER_API_URL` > `DOCKER_HOST`；挂载 `/var/run/docker.sock`（读写 rw）后自动检测并连接，默认容器网络自动识别，后台不再提供连接地址/默认网络输入项。`GET /api/admin/converters/settings` 仍返回连接地址、来源（`dockerApiUrlSource`）与自动检测结果（`detectedDockerApiUrl`），兼容 API 仍支持 `PUT /api/admin/converters/settings` 保存手动地址（优先级低于已挂载的本机 socket），并可执行连通性测试（列出网络与解析目标网络）；网络列表同时用于实例级挂载网络选择。尚未配置 Docker 或连接检测失败时，「转换器」页仅展示连接引导（含连接状态、自动检测结果、重新检测与挂载说明），不显示单独的 Docker 连接卡片、托管实例和权重建议，连接成功后才展示完整内容。
 - 每个 Docker 转换器实例可单独配置挂载网络、bind / 命名卷挂载（只读 / 读写）、端口映射（宿主机 IP 支持 IPv4 与 IPv6，宿主机端口与协议可留空）、DNS、额外 Hosts、环境变量与重启策略（`no`/`on-failure`/`always`/`unless-stopped`），并可在实例卡片「容器配置」中修改后自动重建。表单未指定项不预填默认值：端口默认只声明容器端口，宿主机 IP 与端口均留空时不映射宿主机端口且不会自动分配随机端口，填写宿主机 IP 时必须同时填写宿主机端口；挂载目录仅在用户明确填写源路径与容器内路径后才生效，不会自动创建匿名卷或随机宿主机路径；协议留空按 tcp，重启策略留空按 Docker 默认 `no`（不自动重启）。上述能力只使用容器创建参数与既有的 `/networks` 查询，`docker-socket-proxy` 无需增加 `EXEC`、`VOLUMES`、`SYSTEM` 等额外放行项；不支持 `host`/`none` 网络模式，也不支持 privileged、device/GPU、capabilities 等宿主机特权配置。
 - 带固定宿主机端口的实例在更新、回滚或重配时会先停止旧容器再启动新容器以避免端口冲突，因此会短暂中断；启动失败会自动恢复旧容器。带挂载目录或端口映射时请自行确认宿主机路径、端口占用与防火墙范围；宿主机端口映射会绕过默认的「不发布任何端口」策略，仅在确有需要时配置并限制 `HostIp`。
 - 托管转换器仅支持 Docker 驱动，实例配置保存在本服务 SQLite 的 `converter_instances` 表（含 `docker_config_json` 实例级容器配置），备份 / 迁移时保留数据库即可。升级前遗留的进程模式实例会在启动时标记为不可用并禁用对应托管后端，可在「转换器」页卸载后改用 Docker 重新安装。
-- 托管后端（`source=managed`）由实例管理：后端页禁止修改其地址 / Token 与直接删除；请在「转换器」页卸载实例。卸载不会删除已拉取的镜像。后端页「添加节点」支持关联已部署转换器，自动展示并复用实例的地址与 Token；已自动登记的实例直接提供托管后端编辑（权重 / 启停 / 超时 / 标签），异常未登记时可通过 `POST /api/admin/converters/{id}/bind-backend` 重新绑定。
+- 托管后端（`source=managed`）由实例管理：后端页禁止修改其地址 / Token 与直接删除；请在「转换器」页卸载实例。卸载不会删除已拉取的镜像。后端页「添加后端」支持关联已部署转换器，自动展示并复用实例的地址与 Token；已自动登记的实例直接提供托管后端编辑（权重 / 启停 / 超时 / 标签），异常未登记时可通过 `POST /api/admin/converters/{id}/bind-backend` 重新绑定。
 - 自动更新由后台任务按 `CONVERTER_AUTO_UPDATE_CHECK_SEC` 扫描到期实例；Docker 更新采用蓝绿流程（失败保留旧版本并清理新容器），进程更新失败自动恢复旧进程。上游镜像不兼容时可使用「回滚」。
 - 镜像仓库检查更新时，Docker 驱动优先调用 Docker Engine `/distribution/{image}/json`，失败时回退镜像仓库匿名 v2 接口（支持 Docker Hub 与常见 Bearer 鉴权）；私有仓库可能需要直接执行「更新」拉取。
 
@@ -103,7 +103,7 @@ docker compose -f docker-compose.yml -f docker-compose.managed.yml up -d
 - [代码质量检查](../.github/workflows/quality-checks.yml)：仅在 `dev` 分支 push，以及目标分支为 `main` / `dev` 的 Pull Request 时启动；不配置手动触发。代码正确性检查（`bun run check`）与 Rust 单元测试并行执行（使用 Rust 构建缓存），由 `质量检查门槛` 汇总作为合并门禁。
 - [主分支包含性检查](../.github/workflows/main-inclusion.yml)：仅在目标分支为 `main` / `dev` 的 Pull Request 时启动；不响应 push，也不配置手动触发。单个任务完成检出、获取 `main` 与包含性检查，兼容 Squash Merge。
 - [合并后同步 main 到 dev](../.github/workflows/sync-main-to-dev.yml)：仅在目标为 `main` 的 PR 确实合并后，自动将最新 `main` 合并到 `dev`；不配置手动触发。若存在冲突会停止并提示人工处理。
-- [构建并发布 Docker 镜像](../.github/workflows/publish-image.yml)：在 `main` 上按 `Asia/Shanghai` 当天日期自动计算版本并与 GHCR 版本标签比较，运行检查与测试后发布 `linux/arm64` 镜像。镜像构建使用 GitHub 原生 `ubuntu-24.04-arm` Runner（不再经过 QEMU 模拟），并通过 Rust 缓存与 Docker 依赖层缓存缩短构建时间。
+- [构建并发布 Docker 镜像](../.github/workflows/publish-image.yml)：在 `main` 上按 `Asia/Shanghai` 当天日期自动计算版本并与 GHCR 版本标签比较，运行检查与测试后发布 `linux/arm64` 镜像。镜像构建使用 GitHub 原生 `ubuntu-24.04-arm` Runner（不再经过 QEMU 模拟），并通过 Rust 缓存与 Docker 依赖层缓存缩短构建时间；版本构建参数置于依赖编译层之后以避免缓存失效，发布配置使用 thin LTO 与并行 codegen，前端按需注册 Element Plus 组件并拆分 vendor 包，同时消除 Rust / Vite 编译告警与 git 初始化提示。
 - [清理废弃工作流记录](../.github/workflows/cleanup-obsolete-workflow-runs.yml)：只允许定时与手动触发，不设置分支限制；清理已从默认分支移除的工作流历史运行记录。
 - [Agent 项目级强制规则](../AGENTS.md)：分支操作、工作流触发限制、发布权限与并发策略，新增或修改工作流前必须阅读。
 - [贡献指南](../CONTRIBUTING.md) 与 [安全政策](../SECURITY.md)：提交规范、验证要求与漏洞报告方式。

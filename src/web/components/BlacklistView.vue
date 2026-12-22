@@ -133,7 +133,7 @@ async function toggleRule(rule: BlacklistEntry) {
     const updated = await api.updateBlacklist(rule.id, { enabled: !rule.enabled });
     const idx = rules.value.findIndex((r) => r.id === rule.id);
     if (idx !== -1) rules.value[idx] = updated;
-    emit("notify", updated.enabled ? "已启用规则" : "已暂停规则", "ok");
+    emit("notify", updated.enabled ? "已启用规则" : "已停用规则", "ok");
     emit("changed");
   } catch (err) {
     emit("notify", `操作失败：${err instanceof Error ? err.message : "未知错误"}`, "err");
@@ -228,7 +228,7 @@ onMounted(() => {
             <UiSwitch
               :model-value="rule.enabled"
               :disabled="togglingIds.has(rule.id)"
-              :label="rule.enabled ? '暂停规则' : '启用规则'"
+              :label="rule.enabled ? '停用规则' : '启用规则'"
               @update:model-value="toggleRule(rule)"
             />
             <span class="hidden text-[11px] text-ink-3 sm:inline">{{ rule.enabled ? "启用" : "停用" }}</span>

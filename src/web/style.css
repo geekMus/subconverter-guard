@@ -749,6 +749,8 @@
     flex: none;
     place-items: center;
     overflow: hidden;
+    border-radius: 28%;
+    corner-shape: squircle;
     background: #0b837a;
   }
   .st-brand-mark img {
@@ -778,6 +780,15 @@
     width: 58px;
     height: 58px;
     border-radius: 17px;
+  }
+  .st-brand-mark--2xl {
+    width: 72px;
+    height: 72px;
+    border-radius: 20px;
+  }
+  .st-brand-mark--default {
+    border-radius: 0;
+    background: transparent;
   }
 
   /* ---------------- 按钮 / 图标按钮 ---------------- */
@@ -3229,6 +3240,148 @@
     .st-docker-gate-arrow {
       display: none;
     }
+  }
+
+  /* 转换器操作任务：活动横幅与卡片内联进度 */
+  .st-conv-task-badge {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 18px;
+    height: 18px;
+    padding: 0 5px;
+    border-radius: 999px;
+    background: var(--st-brand);
+    color: var(--st-brand-ink);
+    font-family: var(--st-font-mono);
+    font-size: 10.5px;
+    font-weight: 600;
+    line-height: 1;
+  }
+  .st-conv-active-strip {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-top: 10px;
+    padding: 10px 12px;
+    border: 1px solid var(--st-brand-line);
+    border-radius: 10px;
+    background: color-mix(in srgb, var(--st-brand-soft) 52%, var(--st-bg));
+  }
+  .st-conv-active-icon {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    width: 28px;
+    height: 28px;
+    border: 1px solid var(--st-brand-line);
+    border-radius: 8px;
+    background: var(--st-brand-soft);
+    color: var(--st-brand-text);
+  }
+  .st-conv-active-title {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 2px 8px;
+    margin: 0;
+    color: var(--st-ink);
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 1.4;
+    word-break: break-word;
+  }
+  .st-conv-active-stage {
+    color: var(--st-brand-text);
+    font-size: 11px;
+    font-weight: 500;
+  }
+  .st-conv-active-stage.is-queued { color: var(--st-warn); }
+  .st-conv-active-stage.is-success { color: var(--st-ok); }
+  .st-conv-active-stage.is-error { color: var(--st-danger); }
+  .st-conv-active-desc {
+    margin: 2px 0 0;
+    color: var(--st-ink-2);
+    font-size: 11.5px;
+    line-height: 1.45;
+    word-break: break-word;
+  }
+  .st-conv-card-task {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    margin-top: 8px;
+    padding: 8px 9px;
+    border: 1px solid var(--st-brand-line);
+    border-radius: 8px;
+    background: color-mix(in srgb, var(--st-brand-soft) 42%, var(--st-bg));
+  }
+  .st-conv-card-task-icon {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    width: 22px;
+    height: 22px;
+    border: 1px solid var(--st-brand-line);
+    border-radius: 7px;
+    background: var(--st-brand-soft);
+    color: var(--st-brand-text);
+  }
+  .st-conv-card-task-icon.is-queued {
+    border-color: color-mix(in srgb, var(--st-warn) 32%, transparent);
+    background: var(--st-warn-soft);
+    color: var(--st-warn);
+  }
+  .st-conv-card-task-icon.is-error {
+    border-color: color-mix(in srgb, var(--st-danger) 32%, transparent);
+    background: var(--st-danger-soft);
+    color: var(--st-danger);
+  }
+  .st-conv-card-task-icon.is-success {
+    border-color: color-mix(in srgb, var(--st-ok) 32%, transparent);
+    background: var(--st-ok-soft);
+    color: var(--st-ok);
+  }
+  .st-conv-card-task-title {
+    margin: 0;
+    color: var(--st-ink);
+    font-size: 11.5px;
+    font-weight: 600;
+    line-height: 1.4;
+    word-break: break-word;
+  }
+  .st-conv-card-task-title span {
+    color: var(--st-ink-3);
+    font-weight: 500;
+  }
+  .st-conv-card-task-desc {
+    margin: 1px 0 0;
+    color: var(--st-ink-2);
+    font-size: 11px;
+    line-height: 1.45;
+    word-break: break-word;
+  }
+  .st-conv-card-task-link {
+    flex: none;
+    padding: 0;
+    border: 0;
+    border-radius: 4px;
+    background: transparent;
+    color: var(--st-brand-text);
+    font-size: 11px;
+    font-weight: 500;
+    line-height: 1.5;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+  .st-conv-card-task-link:hover {
+    text-decoration: underline;
+  }
+  .st-conv-card-task-link:focus-visible {
+    outline: 2px solid var(--st-brand);
+    outline-offset: 2px;
   }
 
   /* 窄屏同样保持列表页填充视口，仅表格内容区滚动；其他页面仍由 .st-main 整页滚动 */

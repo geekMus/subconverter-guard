@@ -104,7 +104,7 @@ function cancelTotpSetup() {
 async function enableTotp() {
   const code = totpCode.value.trim();
   if (!/^\d{6}$/.test(code)) {
-    emit("notify", "请输入 6 位数字验证码", "err");
+    emit("notify", "请输入 6 位验证码", "err");
     return;
   }
   totpEnabling.value = true;
@@ -130,7 +130,7 @@ async function disableTotp() {
     return;
   }
   if (!/^\d{6}$/.test(code)) {
-    emit("notify", "请输入 6 位数字验证码", "err");
+    emit("notify", "请输入 6 位验证码", "err");
     return;
   }
   totpDisabling.value = true;
@@ -173,8 +173,8 @@ const importMessage = computed(() => {
   const parts: string[] = [];
   const effects: string[] = [];
   if (Array.isArray(data.backends)) {
-    parts.push(`${data.backends.length} 个后端节点`);
-    effects.push("后端节点按地址合并（文件未包含的现有节点会删除，缺失 Token 保留）");
+    parts.push(`${data.backends.length} 个后端`);
+    effects.push("后端按地址合并（文件未包含的现有后端会删除，缺失 Token 保留）");
   }
   if (Array.isArray(data.blacklist)) {
     parts.push(`${data.blacklist.length} 条黑名单规则`);
@@ -204,11 +204,11 @@ function validatePasswordChange(): string | null {
   const current = currentPassword.value.trim();
   const next = newPassword.value.trim();
   const confirm = confirmPassword.value.trim();
-  if (!current) return "请输入当前密码";
+  if (!current) return "请输入当前管理密码";
   if (next.length < 8) return "新密码至少需要 8 个字符";
   if (next.length > 128) return "新密码不能超过 128 个字符";
   if (next !== confirm) return "两次输入的新密码不一致";
-  if (next === current) return "新密码不能与当前密码相同";
+  if (next === current) return "新密码不能与当前管理密码相同";
   return null;
 }
 
@@ -282,7 +282,7 @@ async function confirmImport() {
     pendingImport.value = null;
     emit(
       "notify",
-      `配置导入成功（${res.importedBackends} 个后端节点${res.alertsImported ? "，告警配置已更新" : ""}）`,
+      `配置导入成功（${res.importedBackends} 个后端${res.alertsImported ? "，告警配置已更新" : ""}）`,
       "ok",
     );
     emit("configImported");
@@ -342,7 +342,16 @@ const AUDIT_ACTION_LABELS: Record<string, string> = {
   "settings.update": "保存设置",
   "password.change": "修改管理密码",
   "password.change.failure": "修改管理密码失败",
-  "cache.purge": "清除缓存",
+  "cache.purge": "清空结果缓存",
+  "converters.bind_backend": "关联托管后端",
+  "converters.settings.save": "保存转换器设置",
+  "converters.install": "安装转换器",
+  "converters.uninstall": "卸载转换器",
+  "converters.start": "启动转换器",
+  "converters.stop": "停止转换器",
+  "converters.restart": "重启转换器",
+  "converters.update": "更新转换器",
+  "converters.rollback": "回滚转换器",
   "config.import": "导入配置",
   "alert.test": "测试告警",
   "login.success": "登录成功",
@@ -413,12 +422,12 @@ onMounted(() => {
         </header>
         <div class="st-settings-section-body space-y-4">
           <p class="st-hint !mt-0">
-            导入按后端地址合并，缺失的 Token 保留原值；请确认文件来源可信。
+            导入前会展示影响范围，请确认文件来源可信。
           </p>
           <div class="flex flex-wrap items-center gap-3">
             <label class="flex items-center gap-2.5 text-xs text-ink-2">
-              <UiSwitch v-model="includeSecrets" label="同时导出访问 Token 与告警配置" />
-              同时导出访问 Token 与告警配置（敏感）
+              <UiSwitch v-model="includeSecrets" label="同时导出后端 Token 与告警配置" />
+              同时导出后端 Token 与告警配置（敏感）
             </label>
             <div class="ml-auto flex flex-wrap items-center gap-2">
               <UiButton :disabled="exporting" @click="exportConfig" variant="quiet" size="sm">
@@ -451,14 +460,14 @@ onMounted(() => {
         <form class="st-settings-section-body space-y-4" @submit.prevent="changePassword">
           <div class="grid grid-cols-1 gap-4 sm:grid-cols-3">
             <div>
-              <label class="st-label">当前密码</label>
+              <label class="st-label">当前管理密码</label>
               <el-input
                 v-model="currentPassword"
                 type="password"
                 show-password
                 autocomplete="current-password"
                 class="mono"
-                placeholder="当前登录密码"
+                placeholder="请输入当前管理密码"
               />
             </div>
             <div>
@@ -513,7 +522,7 @@ onMounted(() => {
         <div class="st-settings-section-body space-y-4">
           <template v-if="totpEnabled">
             <p class="st-hint !mt-0">
-              登录时除管理密码外还需输入验证器 App 中的 6 位动态验证码。关闭前需验证当前密码与动态验证码。
+              登录时需同时输入管理密码与两步验证码；关闭前需再次验证两者。
             </p>
             <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div>
@@ -524,11 +533,11 @@ onMounted(() => {
                   show-password
                   autocomplete="current-password"
                   class="mono"
-                  placeholder="当前登录密码"
+                  placeholder="请输入当前管理密码"
                 />
               </div>
               <div>
-                <label class="st-label">验证器 6 位验证码</label>
+                <label class="st-label">两步验证码</label>
                 <el-input
                   v-model="totpDisableCode"
                   inputmode="numeric"
@@ -547,8 +556,8 @@ onMounted(() => {
           </template>
           <template v-else>
             <p class="st-hint !mt-0">
-              启用后登录需额外输入验证器中的 6 位动态码；丢失验证器时可在服务端执行
-              <code class="st-code">subgate reset-password</code> 重置密码并关闭两步验证。
+              启用后登录需额外输入 6 位两步验证码；丢失验证器时可在服务端执行
+              <code class="st-code">subgate reset-password</code> 重置管理密码并关闭两步验证。
             </p>
             <template v-if="totpSetup">
               <div class="space-y-2 rounded-field border border-line bg-soft p-3">
@@ -569,7 +578,7 @@ onMounted(() => {
               </div>
               <div class="flex flex-wrap items-end gap-2">
                 <div class="w-full max-w-[220px]">
-                  <label class="st-label">验证器 6 位验证码</label>
+                  <label class="st-label">两步验证码</label>
                   <el-input
                     v-model="totpCode"
                     inputmode="numeric"

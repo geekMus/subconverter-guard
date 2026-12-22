@@ -75,15 +75,19 @@ pub(crate) fn sanitize_brand_icon(raw: &str) -> Result<String, String> {
     if trimmed.len() > MAX_BRAND_ICON_LEN {
         return Err("站点图标数据过大（最多约 220 KB），请压缩后再上传".into());
     }
-    const PREFIXES: [&str; 5] = [
+    const PREFIXES: [&str; 9] = [
         "data:image/png;base64,",
         "data:image/jpeg;base64,",
         "data:image/jpg;base64,",
         "data:image/webp;base64,",
         "data:image/svg+xml;base64,",
+        "data:image/x-icon;base64,",
+        "data:image/vnd.microsoft.icon;base64,",
+        "data:image/gif;base64,",
+        "data:image/avif;base64,",
     ];
     if !PREFIXES.iter().any(|prefix| trimmed.starts_with(prefix)) {
-        return Err("站点图标格式无效，仅支持 PNG、JPG、WebP 或 SVG".into());
+        return Err("站点图标格式无效，仅支持 PNG、JPG、WebP、SVG、ICO、GIF 或 AVIF".into());
     }
     let Some((_, payload)) = trimmed.split_once(',') else {
         return Err("站点图标内容无效".into());
@@ -111,6 +115,22 @@ mod tests {
         assert_eq!(
             sanitize_brand_icon("data:image/png;base64,AAAA").unwrap(),
             "data:image/png;base64,AAAA"
+        );
+        assert_eq!(
+            sanitize_brand_icon("data:image/x-icon;base64,AAAA").unwrap(),
+            "data:image/x-icon;base64,AAAA"
+        );
+        assert_eq!(
+            sanitize_brand_icon("data:image/vnd.microsoft.icon;base64,AAAA").unwrap(),
+            "data:image/vnd.microsoft.icon;base64,AAAA"
+        );
+        assert_eq!(
+            sanitize_brand_icon("data:image/gif;base64,AAAA").unwrap(),
+            "data:image/gif;base64,AAAA"
+        );
+        assert_eq!(
+            sanitize_brand_icon("data:image/avif;base64,AAAA").unwrap(),
+            "data:image/avif;base64,AAAA"
         );
         assert!(sanitize_brand_icon("http://example.com/a.png").is_err());
         assert!(sanitize_brand_icon("data:image/png;base64,<script>").is_err());

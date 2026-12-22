@@ -108,7 +108,7 @@ function handleSubmit() {
       </div>
 
       <div>
-        <label class="st-label">拉黑时长</label>
+        <label class="st-label">有效期</label>
         <div class="grid grid-cols-3 gap-1.5 sm:grid-cols-5">
           <UiButton
             v-for="opt in DURATION_OPTIONS"
@@ -153,7 +153,7 @@ function handleSubmit() {
         :loading="submitting"
       >
         <ShieldBan v-if="!submitting" class="h-3.5 w-3.5" />
-        {{ submitting ? "提交中..." : "确认拉黑" }}
+        {{ submitting ? "提交中..." : "确认添加" }}
       </UiButton>
     </template>
   </UiDialog>

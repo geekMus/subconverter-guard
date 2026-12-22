@@ -109,3 +109,20 @@ export function formatExpireUnix(expireSec?: number): string {
   if (!expireSec || expireSec <= 0) return "未知";
   return new Date(expireSec * 1000).toLocaleDateString("zh-CN");
 }
+
+export function routingStrategyLabel(strategy: string | null | undefined): string {
+  const labels: Record<string, string> = {
+    weighted_rr: "按权重轮询",
+    least_latency: "优先最快后端",
+    sticky: "固定后端",
+  };
+  return labels[strategy ?? "weighted_rr"] ?? "按权重轮询";
+}
+
+export function formatTimeWindow(hours: number): string {
+  if (hours === 24) return "近 24 小时";
+  if (hours === 168) return "近 7 天";
+  if (hours === 720) return "近 30 天";
+  if (hours > 0 && hours % 24 === 0) return `近 ${hours / 24} 天`;
+  return `近 ${hours} 小时`;
+}

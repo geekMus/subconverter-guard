@@ -11,23 +11,31 @@ RUN bun run build:web
 
 # 2) Build Rust single binary with embedded dist/web
 FROM rust:alpine AS rust-builder
+RUN apk add --no-cache musl-dev gcc make pkgconfig
+
+WORKDIR /app
+COPY Cargo.toml Cargo.lock build.rs ./
+
+# 先编译依赖层：使用空壳入口并显式引用全部直接依赖，避免未使用依赖告警。
+# 版本相关的 ARG/ENV 必须放在该层之后，否则每次发布都会使依赖层缓存失效。
+RUN mkdir -p server && for dep in \
+      aes_gcm argon2 axum chrono flate2 hex hmac ipnet maxminddb \
+      mime_guess percent_encoding rand reqwest rusqlite rust_embed serde \
+      serde_json serde_yaml sha1 sha2 subtle tokio tokio_stream url; do \
+        printf 'use %s as _;\n' "$dep"; \
+      done > server/main.rs && printf 'fn main() {}\n' >> server/main.rs \
+    && cargo build --release --locked
+
+COPY server ./server
+COPY --from=web-builder /app/dist/web ./dist/web
+
 ARG APP_VERSION=""
 ARG APP_COMMIT=""
 ARG APP_BRANCH=""
 ENV APP_VERSION=${APP_VERSION}
 ENV APP_COMMIT=${APP_COMMIT}
 ENV APP_BRANCH=${APP_BRANCH}
-RUN apk add --no-cache musl-dev gcc make pkgconfig
 
-WORKDIR /app
-COPY Cargo.toml Cargo.lock* build.rs ./
-
-# 先编译依赖层：源码改动不会触发依赖重新编译，配合 BuildKit 缓存显著缩短镜像构建时间。
-RUN mkdir -p server && printf 'fn main() {}\n' > server/main.rs \
-    && cargo build --release --locked
-
-COPY server ./server
-COPY --from=web-builder /app/dist/web ./dist/web
 RUN cargo build --release --locked
 
 # 3) Minimal runtime image

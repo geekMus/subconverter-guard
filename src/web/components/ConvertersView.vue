@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import type {
   CatalogEngine,
-  ConverterActionResponse,
   ConverterInstanceView,
   ConverterSettingsView,
+  ConverterTaskDetail,
+  ConverterTaskSummary,
   DockerNetworkDetail,
   WeightSuggestionItem,
   WeightSuggestionsResponse,
@@ -24,11 +25,10 @@ import {
   Save,
   Server,
   Settings2,
-  ShieldAlert,
   Square,
   Trash2,
 } from "lucide-vue-next";
-import { computed, onMounted, reactive, ref } from "vue";
+import { computed, onBeforeUnmount, onMounted, reactive, ref } from "vue";
 import { api } from "../api";
 import { branding } from "../branding";
 import { copyToClipboard } from "../clipboard";
@@ -41,8 +41,15 @@ import {
   resolveEngineImage,
   type DockerFormState,
 } from "../converterDockerForm";
+import {
+  converterTaskActionLabel,
+  converterTaskStatusClass,
+  converterTaskStatusLabel,
+  isConverterTaskActive,
+} from "../converterTasks";
 import { formatTime } from "../format";
 import ConverterDockerFields from "./ConverterDockerFields.vue";
+import ConverterTaskCenter from "./ConverterTaskCenter.vue";
 import DockerSocketGuide from "./DockerSocketGuide.vue";
 import ConfirmDialog from "./ui/ConfirmDialog.vue";
 import EmptyState from "./ui/EmptyState.vue";
@@ -235,6 +242,194 @@ async function reloadInstances() {
 }
 
 // ---------------------------------------------------------------------------
+// Operation tasks & live log console
+// ---------------------------------------------------------------------------
+const taskCenter = reactive({
+  open: false,
+  selectedId: null as number | null,
+  tasks: [] as ConverterTaskSummary[],
+  activeCount: 0,
+  detail: null as ConverterTaskDetail | null,
+  detailLoading: false,
+});
+let taskPollTimer: number | null = null;
+let taskPolling = false;
+let tasksInitialized = false;
+
+const activeTaskList = computed(() => taskCenter.tasks.filter((task) => isConverterTaskActive(task)));
+const primaryActiveTask = computed(() => activeTaskList.value[0] ?? null);
+
+function activeTaskFor(instanceId: number | null | undefined): ConverterTaskSummary | null {
+  if (instanceId == null) return null;
+  return activeTaskList.value.find((task) => task.instanceId === instanceId) ?? null;
+}
+
+function isInstanceBusy(inst: ConverterInstanceView): boolean {
+  return busyKey.value !== null || activeTaskFor(inst.id) !== null;
+}
+
+function hasActiveTaskAction(action: string): boolean {
+  return activeTaskList.value.some((task) => task.action === action);
+}
+
+function rememberTask(task: ConverterTaskSummary) {
+  const index = taskCenter.tasks.findIndex((item) => item.id === task.id);
+  if (index >= 0) taskCenter.tasks.splice(index, 1, task);
+  else taskCenter.tasks.unshift(task);
+  taskCenter.activeCount = taskCenter.tasks.filter((item) => isConverterTaskActive(item)).length;
+  taskCenter.selectedId = task.id;
+}
+
+function handleFinishedTasks(finished: ConverterTaskSummary[]) {
+  let needsReload = false;
+  for (const task of finished) {
+    const ok = task.status === "success";
+    const label = converterTaskActionLabel(task.action);
+    emit(
+      "notify",
+      task.message || (ok ? label + "已完成" : label + "失败"),
+      ok ? "ok" : "err",
+    );
+    needsReload = true;
+  }
+  if (needsReload) {
+    void loadAll();
+    emit("refresh");
+  }
+}
+
+async function fetchTaskList(silent = false) {
+  try {
+    const res = await api.converterTasks();
+    const previous = new Map(taskCenter.tasks.map((task) => [task.id, task.status]));
+    const finished: ConverterTaskSummary[] = [];
+    if (tasksInitialized) {
+      for (const task of res.tasks) {
+        const before = previous.get(task.id);
+        if (
+          before &&
+          isConverterTaskActive({ status: before }) &&
+          !isConverterTaskActive(task)
+        ) {
+          finished.push(task);
+        }
+      }
+    }
+    taskCenter.tasks = res.tasks;
+    taskCenter.activeCount = res.activeCount;
+    if (!tasksInitialized) tasksInitialized = true;
+    if (taskCenter.selectedId != null && !res.tasks.some((task) => task.id === taskCenter.selectedId)) {
+      taskCenter.selectedId = res.tasks[0]?.id ?? null;
+      taskCenter.detail = null;
+    }
+    if (finished.length > 0) handleFinishedTasks(finished);
+  } catch {
+    if (!silent) {
+      // keep previous task list
+    }
+  }
+}
+
+async function fetchSelectedTask(showLoading = false) {
+  const id = taskCenter.selectedId;
+  if (id == null) {
+    taskCenter.detail = null;
+    taskCenter.detailLoading = false;
+    return;
+  }
+  if (showLoading) taskCenter.detailLoading = true;
+  try {
+    const res = await api.converterTask(id);
+    if (taskCenter.selectedId === id) taskCenter.detail = res.task;
+  } catch {
+    if (taskCenter.selectedId === id && showLoading) taskCenter.detail = null;
+  } finally {
+    if (taskCenter.selectedId === id) taskCenter.detailLoading = false;
+  }
+}
+
+function shouldPollTasks() {
+  return taskCenter.tasks.some((task) => isConverterTaskActive(task));
+}
+
+async function pollTasksTick() {
+  if (taskPolling) return;
+  taskPolling = true;
+  try {
+    await fetchTaskList(true);
+    await fetchSelectedTask(false);
+  } finally {
+    taskPolling = false;
+  }
+  if (shouldPollTasks()) scheduleTaskPolling(1200);
+}
+
+function scheduleTaskPolling(delay = 1200) {
+  if (taskPollTimer !== null || !shouldPollTasks()) return;
+  taskPollTimer = window.setTimeout(() => {
+    taskPollTimer = null;
+    void pollTasksTick();
+  }, delay);
+}
+
+async function refreshTaskCenter(manual = false) {
+  if (manual) taskCenter.detailLoading = true;
+  await fetchTaskList(false);
+  await fetchSelectedTask(manual);
+  if (manual) taskCenter.detailLoading = false;
+  scheduleTaskPolling();
+}
+
+function openTaskCenter(taskId?: number | null) {
+  if (taskId != null) {
+    if (taskCenter.selectedId !== taskId) taskCenter.detail = null;
+    taskCenter.selectedId = taskId;
+  }
+  taskCenter.open = true;
+  void (async () => {
+    await fetchTaskList(true);
+    if (taskCenter.selectedId == null && taskCenter.tasks.length > 0) {
+      taskCenter.selectedId = taskCenter.tasks[0]!.id;
+    }
+    await fetchSelectedTask(true);
+    scheduleTaskPolling();
+  })();
+}
+
+function onTaskCenterOpenChange(open: boolean) {
+  taskCenter.open = open;
+  if (open) {
+    void fetchTaskList(true);
+    void fetchSelectedTask(true);
+    scheduleTaskPolling();
+  }
+}
+
+async function selectTask(taskId: number) {
+  if (taskCenter.selectedId === taskId) return;
+  taskCenter.selectedId = taskId;
+  taskCenter.detail = null;
+  await fetchSelectedTask(true);
+}
+
+async function startTrackedTask(task: ConverterTaskSummary) {
+  rememberTask(task);
+  taskCenter.open = true;
+  taskCenter.detail = null;
+  taskCenter.detailLoading = true;
+  await fetchSelectedTask(true);
+  scheduleTaskPolling(350);
+}
+
+async function initializeTasks() {
+  await fetchTaskList(true);
+  if (taskCenter.selectedId == null && taskCenter.tasks.length > 0) {
+    taskCenter.selectedId = taskCenter.tasks[0]!.id;
+  }
+  scheduleTaskPolling();
+}
+
+// ---------------------------------------------------------------------------
 // Docker settings
 // ---------------------------------------------------------------------------
 async function loadDockerNetworks() {
@@ -390,11 +585,9 @@ async function submitInstall() {
   installModal.submitting = true;
   installModal.error = "";
   try {
-    const res = await api.installConverter(payload as never);
+    const res = await api.installConverterAsync(payload as never);
     installModal.open = false;
-    emit("notify", "已安装并启动转换器：" + res.instance.name, "ok");
-    await loadAll();
-    emit("refresh");
+    await startTrackedTask(res.task);
   } catch (err) {
     installModal.error = errMessage(err);
     await reloadInstances();
@@ -430,30 +623,20 @@ async function instanceAction(inst: ConverterInstanceView, action: string) {
     rollback: "回滚",
   };
   try {
-    let res: ConverterActionResponse;
-    if (action === "start") res = await api.startConverter(inst.id);
-    else if (action === "stop") res = await api.stopConverter(inst.id);
-    else if (action === "restart") res = await api.restartConverter(inst.id);
-    else if (action === "check") res = await api.checkConverterUpdate(inst.id);
-    else if (action === "update") res = await api.updateConverter(inst.id);
-    else res = await api.rollbackConverter(inst.id);
-    if (action === "check") {
-      if (res.updateAvailable) {
-        emit("notify", "实例「" + inst.name + "」发现新版本：" + shortDigest(res.latest ?? ""), "ok");
-      } else {
-        emit("notify", "实例「" + inst.name + "」已是最新版本", "ok");
-      }
-    } else if (action === "update") {
-      emit("notify", res.message ?? (res.updated ? "更新成功" : "已是最新版本"), "ok");
-    } else if (action === "rollback") {
-      emit("notify", res.message ?? "已回滚到上一个版本", "ok");
-    } else {
-      emit("notify", res.message ?? ("实例「" + inst.name + "」" + (labels[action] ?? "操作") + "成功"), "ok");
-    }
-    await loadAll();
-    emit("refresh");
+    let res;
+    if (action === "start") res = await api.startConverterAsync(inst.id);
+    else if (action === "stop") res = await api.stopConverterAsync(inst.id);
+    else if (action === "restart") res = await api.restartConverterAsync(inst.id);
+    else if (action === "check") res = await api.checkConverterUpdateAsync(inst.id);
+    else if (action === "update") res = await api.updateConverterAsync(inst.id);
+    else res = await api.rollbackConverterAsync(inst.id);
+    await startTrackedTask(res.task);
   } catch (err) {
-    emit("notify", "实例「" + inst.name + "」" + (labels[action] ?? "操作") + "失败：" + errMessage(err), "err");
+    emit(
+      "notify",
+      "实例「" + inst.name + "」" + (labels[action] ?? "操作") + "提交失败：" + errMessage(err),
+      "err",
+    );
     await reloadInstances();
   } finally {
     busyKey.value = null;
@@ -506,7 +689,7 @@ async function loadLogs(instanceId: number) {
 
 function viewLogs(inst: ConverterInstanceView) {
   logsDialog.open = true;
-  logsDialog.title = "实例日志 · " + inst.name;
+  logsDialog.title = "容器日志 · " + inst.name;
   logsDialog.instanceId = inst.id;
   logsDialog.text = "";
   void loadLogs(inst.id);
@@ -531,11 +714,9 @@ async function confirmDeleteInstance() {
   if (!target || deleting.value) return;
   deleting.value = true;
   try {
-    await api.deleteConverter(target.id);
+    const res = await api.deleteConverterAsync(target.id);
     pendingDelete.value = null;
-    emit("notify", "已卸载转换器实例：" + target.name, "ok");
-    await loadAll();
-    emit("refresh");
+    await startTrackedTask(res.task);
   } catch (err) {
     emit("notify", "卸载失败：" + errMessage(err), "err");
   } finally {
@@ -547,15 +728,8 @@ async function runAutoUpdate() {
   if (busyKey.value) return;
   busyKey.value = "auto-update";
   try {
-    const res = await api.runConverterAutoUpdate();
-    const updated = res.results.filter((item) => item.updated).length;
-    emit(
-      "notify",
-      "自动更新检查完成：处理 " + res.results.length + " 个实例，" + updated + " 个已更新",
-      "ok",
-    );
-    await loadAll();
-    emit("refresh");
+    const res = await api.runConverterAutoUpdateAsync();
+    await startTrackedTask(res.task);
   } catch (err) {
     emit("notify", "执行自动更新检查失败：" + errMessage(err), "err");
   } finally {
@@ -598,11 +772,9 @@ async function submitConfig() {
   configModal.submitting = true;
   configModal.error = "";
   try {
-    const res = await api.patchConverter(configModal.id, { dockerConfig: cfg });
+    const res = await api.patchConverterAsync(configModal.id, { dockerConfig: cfg });
     configModal.open = false;
-    emit("notify", res.message || "已更新实例「" + configModal.name + "」的容器配置", "ok");
-    await loadAll();
-    emit("refresh");
+    await startTrackedTask(res.task);
   } catch (err) {
     configModal.error = errMessage(err);
     await reloadInstances();
@@ -638,6 +810,14 @@ async function refreshWeight() {
 
 onMounted(() => {
   void loadAll();
+  void initializeTasks();
+});
+
+onBeforeUnmount(() => {
+  if (taskPollTimer !== null) {
+    window.clearTimeout(taskPollTimer);
+    taskPollTimer = null;
+  }
 });
 </script>
 
@@ -684,7 +864,7 @@ onMounted(() => {
               </UiButton>
             </div>
             <p class="st-docker-gate-desc">
-              转换器托管依赖 Docker Engine。只需按下方说明把宿主机 Docker socket 以读写（rw）权限挂载到容器内，{{ branding.name }} 会自动检测并连接，默认容器网络也会自动识别，无需填写连接地址或网络。
+              转换器托管依赖 Docker Engine。按下方步骤挂载 Docker socket 并重启容器，{{ branding.name }} 会自动检测并连接。
             </p>
           </div>
         </div>
@@ -692,8 +872,8 @@ onMounted(() => {
           <div class="st-docker-gate-step">
             <span class="st-docker-gate-step-no">1</span>
             <div class="min-w-0 flex-1">
-              <p class="st-docker-gate-step-title">挂载 Docker socket（读写 rw）</p>
-              <p class="st-docker-gate-step-desc">宿主机与容器内路径均为 /var/run/docker.sock；只需要完成这一步，其余自动处理</p>
+              <p class="st-docker-gate-step-title">挂载 Docker socket</p>
+              <p class="st-docker-gate-step-desc">宿主机与容器内路径均为 <span class="mono">/var/run/docker.sock</span></p>
               <DockerSocketGuide embedded />
             </div>
           </div>
@@ -701,9 +881,9 @@ onMounted(() => {
           <div class="st-docker-gate-step">
             <span class="st-docker-gate-step-no">2</span>
             <div class="min-w-0">
-              <p class="st-docker-gate-step-title">自动检测并连接</p>
+              <p class="st-docker-gate-step-title">重启并自动连接</p>
               <p class="st-docker-gate-step-desc">
-                挂载并重启容器后，系统自动检测并连接本机 Docker socket，默认容器网络自动选择
+                挂载后重启容器，会自动检测并连接本机 socket，默认容器网络也会自动识别。
               </p>
               <p v-if="detectedDockerApiUrl" class="st-docker-gate-step-desc mt-1">
                 已检测到 <span class="mono text-ink">{{ detectedDockerApiUrl }}</span>
@@ -718,7 +898,7 @@ onMounted(() => {
             <span class="st-docker-gate-step-no">3</span>
             <div class="min-w-0">
               <p class="st-docker-gate-step-title">开始使用转换器</p>
-              <p class="st-docker-gate-step-desc">连接通过后自动展示托管实例、安装转换器与权重建议</p>
+              <p class="st-docker-gate-step-desc">连接通过后可管理实例、安装转换器并查看权重建议</p>
             </div>
           </div>
         </div>
@@ -740,19 +920,25 @@ onMounted(() => {
             <el-tag class="st-pill">{{ instances.length }} 个实例</el-tag>
           </div>
           <div class="st-conv-header-actions flex flex-wrap items-center gap-2">
+            <UiButton variant="quiet" size="sm" @click="openTaskCenter()">
+              <RefreshCw v-if="activeTaskList.length > 0" class="h-3.5 w-3.5 animate-spin" />
+              <Activity v-else class="h-3.5 w-3.5" />
+              操作记录
+              <span v-if="activeTaskList.length > 0" class="st-conv-task-badge">{{ activeTaskList.length }}</span>
+            </UiButton>
             <UiButton :disabled="loading" @click="loadAll" variant="quiet" size="sm">
               <RefreshCw class="h-3.5 w-3.5" :class="{ 'animate-spin': loading }" />
               刷新
             </UiButton>
             <UiButton
-              :disabled="busyKey !== null"
+              :disabled="busyKey !== null || hasActiveTaskAction('auto-update')"
               @click="runAutoUpdate"
               variant="quiet"
               size="sm"
               title="立即执行一次到期自动更新扫描"
             >
               <Download class="h-3.5 w-3.5" />
-              {{ busyKey === "auto-update" ? "检查中" : "检查自动更新" }}
+              {{ busyKey === "auto-update" ? "提交中" : "检查自动更新" }}
             </UiButton>
             <UiButton @click="openInstall()" variant="primary" size="sm">
               <Plus class="h-3.5 w-3.5" />
@@ -760,7 +946,27 @@ onMounted(() => {
             </UiButton>
           </div>
         </div>
-        <p class="st-hint mt-2">自动登记为受保护的后端；地址与 Token 由实例自动维护。</p>
+        <p class="st-hint mt-2">自动登记为托管后端，地址与 Token 由实例自动维护。</p>
+
+        <div v-if="primaryActiveTask" class="st-conv-active-strip">
+          <span class="st-conv-active-icon"><RefreshCw class="h-3.5 w-3.5 animate-spin" /></span>
+          <div class="min-w-0 flex-1">
+            <p class="st-conv-active-title">
+              {{ converterTaskActionLabel(primaryActiveTask.action) }} · {{ primaryActiveTask.instanceName }}
+              <span class="st-conv-active-stage" :class="converterTaskStatusClass(primaryActiveTask.status)">
+                {{ converterTaskStatusLabel(primaryActiveTask.status) }} · {{ primaryActiveTask.stageLabel }}
+              </span>
+            </p>
+            <p class="st-conv-active-desc">
+              {{ primaryActiveTask.message }}
+              <span v-if="activeTaskList.length > 1"> · 另有 {{ activeTaskList.length - 1 }} 个任务</span>
+            </p>
+          </div>
+          <UiButton variant="quiet" size="sm" @click="openTaskCenter(primaryActiveTask.id)">
+            <FileText class="h-3.5 w-3.5" />
+            查看日志
+          </UiButton>
+        </div>
 
         <div v-if="instances.length > 0" class="st-auto-grid mt-4">
           <div v-for="inst in instances" :key="inst.id" class="st-card st-backend-card flex flex-col p-4">
@@ -809,6 +1015,26 @@ onMounted(() => {
               容器配置 · {{ dockerConfigSummary(inst) }}
             </p>
 
+            <div v-if="activeTaskFor(inst.id)" class="st-conv-card-task">
+              <span class="st-conv-card-task-icon" :class="converterTaskStatusClass(activeTaskFor(inst.id)?.status ?? '')">
+                <RefreshCw class="h-3 w-3 animate-spin" />
+              </span>
+              <div class="min-w-0 flex-1">
+                <p class="st-conv-card-task-title">
+                  {{ converterTaskActionLabel(activeTaskFor(inst.id)?.action ?? "") }}
+                  <span>· {{ activeTaskFor(inst.id)?.stageLabel }}</span>
+                </p>
+                <p class="st-conv-card-task-desc">{{ activeTaskFor(inst.id)?.message }}</p>
+              </div>
+              <button
+                type="button"
+                class="st-conv-card-task-link"
+                @click="openTaskCenter(activeTaskFor(inst.id)?.id)"
+              >
+                查看日志
+              </button>
+            </div>
+
             <p
               v-if="inst.lastError"
               class="mt-2 line-clamp-2 rounded-field bg-danger-soft px-2.5 py-1.5 text-[11px] leading-relaxed break-all text-danger"
@@ -832,7 +1058,7 @@ onMounted(() => {
                 <span class="flex items-center gap-2">
                   <UiSwitch
                     :model-value="inst.autoUpdate"
-                    :disabled="busyKey !== null"
+                    :disabled="isInstanceBusy(inst)"
                     :label="inst.autoUpdate ? '关闭自动更新' : '开启自动更新'"
                     @update:model-value="toggleAutoUpdate(inst)"
                   />
@@ -845,7 +1071,7 @@ onMounted(() => {
                     :min="60"
                     :max="86400"
                     class="st-el-number st-el-number--inline mono"
-                    :disabled="busyKey !== null"
+                    :disabled="isInstanceBusy(inst)"
                     @change="onIntervalChange(inst, $event)"
                   />
                   秒
@@ -857,7 +1083,7 @@ onMounted(() => {
               <template v-if="inst.driver === 'docker'">
               <UiButton
                 v-if="inst.status !== 'running'"
-                :disabled="busyKey !== null"
+                :disabled="isInstanceBusy(inst)"
                 variant="quiet"
                 size="sm"
                 class="h-8 px-2.5"
@@ -868,7 +1094,7 @@ onMounted(() => {
               </UiButton>
               <UiButton
                 v-else
-                :disabled="busyKey !== null"
+                :disabled="isInstanceBusy(inst)"
                 variant="quiet"
                 size="sm"
                 class="h-8 px-2.5"
@@ -877,19 +1103,19 @@ onMounted(() => {
                 <Square class="h-3 w-3" />
                 停止
               </UiButton>
-              <UiButton :disabled="busyKey !== null" variant="ghost" size="sm" class="h-8 px-2.5" @click="instanceAction(inst, 'restart')">
+              <UiButton :disabled="isInstanceBusy(inst)" variant="ghost" size="sm" class="h-8 px-2.5" @click="instanceAction(inst, 'restart')">
                 <RefreshCw class="h-3 w-3" />
                 重启
               </UiButton>
-              <UiButton :disabled="busyKey !== null" variant="ghost" size="sm" class="h-8 px-2.5" @click="instanceAction(inst, 'check')">
+              <UiButton :disabled="isInstanceBusy(inst)" variant="ghost" size="sm" class="h-8 px-2.5" @click="instanceAction(inst, 'check')">
                 检查更新
               </UiButton>
-              <UiButton :disabled="busyKey !== null" variant="ghost" size="sm" class="h-8 px-2.5" @click="instanceAction(inst, 'update')">
+              <UiButton :disabled="isInstanceBusy(inst)" variant="ghost" size="sm" class="h-8 px-2.5" @click="instanceAction(inst, 'update')">
                 <Download class="h-3 w-3" />
                 更新
               </UiButton>
               <UiButton
-                :disabled="busyKey !== null || !inst.hasPreviousVersion"
+                :disabled="isInstanceBusy(inst) || !inst.hasPreviousVersion"
                 variant="ghost"
                 size="sm"
                 class="h-8 px-2.5"
@@ -900,10 +1126,10 @@ onMounted(() => {
               </UiButton>
               <UiButton :disabled="busyKey !== null" variant="ghost" size="sm" class="h-8 px-2.5" @click="viewLogs(inst)">
                 <FileText class="h-3 w-3" />
-                日志
+                容器日志
               </UiButton>
               <UiButton
-                :disabled="busyKey !== null"
+                :disabled="isInstanceBusy(inst)"
                 variant="ghost"
                 size="sm"
                 class="h-8 px-2.5"
@@ -917,6 +1143,7 @@ onMounted(() => {
                 class="st-el-icon-btn st-el-icon-btn--danger ml-auto h-8 w-8"
                 title="卸载实例"
                 aria-label="卸载实例"
+                :disabled="isInstanceBusy(inst)"
                 @click="pendingDelete = inst"
               >
                 <Trash2 class="h-3.5 w-3.5" />
@@ -926,15 +1153,23 @@ onMounted(() => {
           </div>
         </div>
         <div v-else class="mt-4">
-          <EmptyState :icon="Boxes" title="尚未安装转换器" description="点击右上角「安装转换器」选择转换器、镜像与 Docker 网络后自动部署。" />
+          <EmptyState
+            :icon="Boxes"
+            :title="hasActiveTaskAction('install') ? '正在安装转换器' : '尚未安装转换器'"
+            :description="
+              hasActiveTaskAction('install')
+                ? '安装任务正在执行，可在上方活动横幅或「操作记录」查看实时进度与日志。'
+                : '点击右上角「安装转换器」选择转换器、镜像与 Docker 网络后自动部署。'
+            "
+          />
         </div>
       </section>
 
       <!-- Docker settings -->
       <section
+        v-if="dockerConnected"
         id="converters-docker"
-        class="st-card st-zone-card p-4"
-        :class="dockerConnected ? 'st-zone-card--teal' : 'st-zone-card--amber'"
+        class="st-card st-zone-card st-zone-card--teal p-4"
       >
         <div class="st-card-head-main">
           <span class="st-head-icon" :class="dockerConnected ? 'st-head-icon--teal' : 'st-head-icon--amber'">
@@ -957,9 +1192,6 @@ onMounted(() => {
             }}
           </el-tag>
         </div>
-        <p class="st-hint mt-2">
-          只需要把宿主机 /var/run/docker.sock 以<span class="font-medium text-ink">读写（rw）</span>权限挂载到容器内同一路径，{{ branding.name }} 会自动检测并连接；默认容器网络自动识别，无需填写连接地址或网络。
-        </p>
         <div class="mt-4 grid grid-cols-1 gap-3 lg:grid-cols-2">
           <div class="rounded-field border border-line bg-soft px-3.5 py-3">
             <div class="flex flex-wrap items-center justify-between gap-2">
@@ -967,28 +1199,20 @@ onMounted(() => {
               <el-tag class="st-pill" :class="dockerConnected ? 'st-pill--ok' : ''">{{ dockerEndpointSourceLabel }}</el-tag>
             </div>
             <code class="mono mt-1 block break-all text-[12px] text-ink">{{ converterSettings?.dockerApiUrl || "未检测到 Docker socket" }}</code>
-            <p v-if="detectedDockerApiUrl" class="st-hint !mb-0">
-              已自动检测到本机挂载的 Docker socket，无需手动配置。
-            </p>
-            <p v-else class="st-hint !mb-0">
-              未检测到本机 /var/run/docker.sock；如使用 docker-socket-proxy 加固层或远程 Docker，请通过环境变量提供连接地址后点击「重新检测」。
-            </p>
           </div>
           <div class="rounded-field border border-line bg-soft px-3.5 py-3">
             <div class="flex flex-wrap items-center justify-between gap-2">
               <span class="st-label !mb-0">默认容器网络</span>
               <el-tag class="st-pill st-pill--ok">自动识别</el-tag>
             </div>
-            <p class="mt-1 text-[12px] text-ink">无需设置</p>
-            <p class="st-hint !mb-0">
-              转换器未单独指定网络时自动使用当前网络{{ dockerResolvedNetwork ? `（当前：${dockerResolvedNetwork}）` : "" }}。
-            </p>
+            <p class="mono mt-1 text-[12px] text-ink">{{ dockerResolvedNetwork || "未检测到网络" }}</p>
+            <p class="st-hint !mb-0">转换器未单独指定网络时自动使用该网络。</p>
           </div>
         </div>
         <div v-if="dockerConnected" class="st-docker-mount-ref">
           <div class="st-docker-mount-ref-head">
             <p class="st-docker-mount-ref-title">容器挂载参考</p>
-            <span class="st-docker-mount-ref-meta">首次部署或重建容器时使用；权限必须为读写（rw）</span>
+            <span class="st-docker-mount-ref-meta">首次部署或重建容器时使用</span>
           </div>
           <DockerSocketGuide compact />
         </div>
@@ -998,16 +1222,7 @@ onMounted(() => {
               <RefreshCw v-if="!loading" class="h-3.5 w-3.5" :class="{ 'animate-spin': loadingDockerNetworks }" />
               重新检测
             </UiButton>
-            <span class="st-docker-actions-note">挂载并重启容器后点击重新检测，其余连接参数全部自动处理</span>
-          </div>
-          <div class="st-docker-security-note">
-            <span class="st-docker-security-icon"><ShieldAlert class="h-4 w-4" /></span>
-            <div class="min-w-0">
-              <p class="st-docker-security-title">权限说明</p>
-              <p class="st-docker-security-desc">
-                直接挂载本机 socket 请使用读写（rw）权限；只读（ro）无法限制 Docker API 写入，且不存在只写模式。本机 socket 等同宿主机最高权限，请勿暴露 Docker API；需要降低权限时可改用受限的 docker-socket-proxy（由代理容器按官方方式只读挂载 socket 并限制 API 白名单）。
-              </p>
-            </div>
+            <span class="st-docker-actions-note">挂载或重建容器后需重启，再点击重新检测</span>
           </div>
         </div>
       </section>
@@ -1022,7 +1237,7 @@ onMounted(() => {
           <div class="st-card-head-main">
             <span class="st-head-icon st-head-icon--amber"><Activity class="h-3.5 w-3.5" /></span>
             <h3 class="st-section-title">权重建议</h3>
-            <el-tag class="st-pill">仅供参考，不自动修改</el-tag>
+            <el-tag class="st-pill">仅供参考</el-tag>
           </div>
           <UiButton :disabled="loadingWeight" @click="refreshWeight" variant="quiet" size="sm">
             <RefreshCw class="h-3.5 w-3.5" :class="{ 'animate-spin': loadingWeight }" />
@@ -1039,7 +1254,7 @@ onMounted(() => {
               <span class="font-medium text-ink">{{ item.name }}</span>
               <el-tag v-if="item.lowSample" class="st-pill st-pill--warn">样本不足</el-tag>
               <el-tag v-if="!item.enabled" class="st-pill">已停用</el-tag>
-              <el-tag v-if="item.drain" class="st-pill">排空中</el-tag>
+              <el-tag v-if="item.drain" class="st-pill">暂停接新请求</el-tag>
               <el-tag class="st-pill" :class="item.online ? 'st-pill--ok' : 'st-pill--danger'">
                 {{ item.online ? "在线" : "离线" }}
               </el-tag>
@@ -1131,7 +1346,7 @@ onMounted(() => {
             <span class="st-form-section-icon"><Server class="h-3.5 w-3.5" /></span>
             <div class="st-form-section-copy">
               <h3 class="st-form-section-title">2. 实例与端口</h3>
-              <p class="st-form-section-desc">设置实例名称与容器内监听端口；容器端口仅用于容器内访问，不发布宿主机端口</p>
+              <p class="st-form-section-desc">设置实例名称与容器主端口</p>
             </div>
           </header>
           <div class="st-form-section-body">
@@ -1144,7 +1359,7 @@ onMounted(() => {
               <div>
                 <label class="st-label">容器端口</label>
                 <el-input-number v-model="installModal.port" :min="1" :max="65535" class="st-el-number mono" />
-                <p class="st-hint">容器内监听端口；不映射宿主机端口</p>
+                <p class="st-hint">容器内监听端口，不映射宿主机端口</p>
               </div>
             </div>
           </div>
@@ -1180,7 +1395,7 @@ onMounted(() => {
                 placeholder="例如 LOG_LEVEL=info"
                 aria-label="环境变量"
               />
-              <p class="st-hint">每行填写一项，格式为「名称=值」，最多 32 项；不填写则不注入额外环境变量。</p>
+              <p class="st-hint">每行一项，格式为「名称=值」，最多 32 项。</p>
             </div>
             <div class="st-install-auto-update">
               <label class="flex items-center gap-2.5 text-xs text-ink">
@@ -1194,7 +1409,7 @@ onMounted(() => {
               </label>
             </div>
             <p class="st-hint !mt-0">
-              镜像仅限所选转换器的官方仓库。网络留空时自动识别当前网络（默认）；未填写端口映射时只通过容器 IP 访问，不会发布宿主机端口。安装完成后会自动检测版本并登记为托管后端。
+              安装完成后会自动检测版本并登记为托管后端。
             </p>
           </div>
         </section>
@@ -1214,7 +1429,7 @@ onMounted(() => {
         </UiButton>
         <UiButton type="submit" form="converter-install-form" variant="primary" size="sm" :loading="installModal.submitting">
           <Download v-if="!installModal.submitting" class="h-3.5 w-3.5" />
-          {{ installModal.submitting ? "安装中..." : "安装并启动" }}
+          {{ installModal.submitting ? "提交安装任务..." : "安装并启动" }}
         </UiButton>
       </template>
     </UiDialog>
@@ -1259,11 +1474,24 @@ onMounted(() => {
       </template>
     </UiDialog>
 
-    <!-- Logs dialog -->
+    <ConverterTaskCenter
+      :open="taskCenter.open"
+      :tasks="taskCenter.tasks"
+      :active-count="taskCenter.activeCount"
+      :selected-id="taskCenter.selectedId"
+      :detail="taskCenter.detail"
+      :detail-loading="taskCenter.detailLoading"
+      @update:open="onTaskCenterOpenChange"
+      @select="selectTask"
+      @refresh="refreshTaskCenter(true)"
+      @notify="(msg, tone) => emit('notify', msg, tone)"
+    />
+
+    <!-- Container logs dialog -->
     <UiDialog
       :open="logsDialog.open"
       :title="logsDialog.title"
-      description="最近 300 行输出"
+      description="容器标准输出（stdout / stderr），最近 300 行；操作过程的步骤与进度请查看「操作记录」"
       size="lg"
       @update:open="(value) => !value && (logsDialog.open = false)"
     >

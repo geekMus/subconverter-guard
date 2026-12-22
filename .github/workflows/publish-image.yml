@@ -25,6 +25,10 @@ on:
 env:
   RELEASE_TIMEZONE: Asia/Shanghai
   IMAGE_NAME: ghcr.io/geekmus/subgate
+  # 避免 actions/checkout 初始化仓库时输出默认分支名提示。
+  GIT_CONFIG_COUNT: "1"
+  GIT_CONFIG_KEY_0: init.defaultBranch
+  GIT_CONFIG_VALUE_0: main
 
 # 同一工作流、同一 ref 只保留最新运行；不同工作流或不同 ref 互不取消。
 concurrency:

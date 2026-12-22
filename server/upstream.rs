@@ -34,7 +34,8 @@ pub fn encrypt_token(plain: &str, secret: Option<&str>) -> String {
     let cipher = Aes256Gcm::new_from_slice(&derive_key(secret)).expect("32-byte key");
     let mut nonce_bytes = [0u8; 12];
     rand::rng().fill_bytes(&mut nonce_bytes);
-    match cipher.encrypt(Nonce::from_slice(&nonce_bytes), plain.as_bytes()) {
+    let nonce = Nonce::try_from(&nonce_bytes[..]).expect("AES-GCM nonce must be 12 bytes");
+    match cipher.encrypt(&nonce, plain.as_bytes()) {
         Ok(ct) => format!(
             "{ENC_PREFIX}{}:{}",
             hex::encode(nonce_bytes),
@@ -66,7 +67,7 @@ pub fn decrypt_token(stored: &str, secret: Option<&str>) -> String {
     }
     let cipher = Aes256Gcm::new_from_slice(&derive_key(secret)).expect("32-byte key");
     cipher
-        .decrypt(Nonce::from_slice(&nonce_bytes), ct.as_slice())
+        .decrypt(&Nonce::try_from(nonce_bytes.as_slice()).expect("AES-GCM nonce must be 12 bytes"), ct.as_slice())
         .ok()
         .and_then(|bytes| String::from_utf8(bytes).ok())
         .unwrap_or_default()
@@ -80,7 +81,8 @@ pub fn encrypt_bytes(data: &[u8], secret: Option<&str>) -> (Vec<u8>, bool) {
     let cipher = Aes256Gcm::new_from_slice(&derive_key(secret)).expect("32-byte key");
     let mut nonce_bytes = [0u8; 12];
     rand::rng().fill_bytes(&mut nonce_bytes);
-    match cipher.encrypt(Nonce::from_slice(&nonce_bytes), data) {
+    let nonce = Nonce::try_from(&nonce_bytes[..]).expect("AES-GCM nonce must be 12 bytes");
+    match cipher.encrypt(&nonce, data) {
         Ok(ciphertext) => {
             let mut out = Vec::with_capacity(12 + ciphertext.len());
             out.extend_from_slice(&nonce_bytes);
@@ -100,7 +102,7 @@ pub fn decrypt_bytes(data: &[u8], secret: Option<&str>) -> Option<Vec<u8>> {
     let (nonce_bytes, ciphertext) = data.split_at(12);
     let cipher = Aes256Gcm::new_from_slice(&derive_key(secret)).expect("32-byte key");
     cipher
-        .decrypt(Nonce::from_slice(nonce_bytes), ciphertext)
+        .decrypt(&Nonce::try_from(nonce_bytes).expect("AES-GCM nonce must be 12 bytes"), ciphertext)
         .ok()
 }
 

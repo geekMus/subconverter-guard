@@ -68,7 +68,7 @@ const selectedNetworkDetail = computed(() => {
 const ipHint = computed(() => {
   const name = props.form.network || props.defaultNetwork;
   if (!name || name === "bridge") {
-    return "Docker 默认 bridge 网络不支持固定容器 IP，可留空由 Docker 自动分配。";
+    return "Docker 默认 bridge 网络不支持固定容器 IP，留空由 Docker 自动分配。";
   }
   const detail = selectedNetworkDetail.value;
   if (detail?.supportsStaticIp && detail.subnet) {
@@ -102,7 +102,7 @@ function addPort() {
         <span class="st-form-section-icon"><Network class="h-3.5 w-3.5" /></span>
         <div class="st-form-section-copy">
           <h3 class="st-form-section-title">{{ sectionTitle(3, "网络与容器") }}</h3>
-          <p class="st-form-section-desc">选择容器加入的 Docker 网络、分配同网段容器 IP，并设置重启策略</p>
+          <p class="st-form-section-desc">选择 Docker 网络、容器 IP 与重启策略</p>
         </div>
       </header>
       <div class="st-form-section-body">
@@ -122,7 +122,7 @@ function addPort() {
               aria-label="挂载网络"
               @update:model-value="onNetworkChange"
             />
-            <p class="st-hint">留空自动识别当前容器网络（默认）；实例通过所选网络内的容器 IP 直连。</p>
+            <p class="st-hint">留空自动识别当前容器网络；实例通过所选网络内的容器 IP 直连。</p>
           </div>
           <div>
             <div class="st-docker-field-head">
@@ -147,7 +147,7 @@ function addPort() {
 
         <div v-if="!showPorts" class="st-form-tip">
           <p class="st-hint !mt-0 !mb-0">
-            容器主端口仅作声明，不发布宿主机端口，也不会自动分配随机端口；如需对外访问，请在安装后到「容器配置」填写宿主机 IP 与端口映射。
+            容器主端口仅作声明，不发布宿主机端口，也不会自动分配随机端口；如需对外访问，请在安装后到「容器配置」添加端口映射。
           </p>
         </div>
       </div>
@@ -158,7 +158,7 @@ function addPort() {
         <span class="st-form-section-icon"><FolderOpen class="h-3.5 w-3.5" /></span>
         <div class="st-form-section-copy">
           <h3 class="st-form-section-title">{{ sectionTitle(4, "挂载目录") }}</h3>
-          <p class="st-form-section-desc">只在明确填写宿主机路径与容器内路径后挂载；留空不会创建匿名卷</p>
+          <p class="st-form-section-desc">填写宿主机路径与容器内路径后才挂载；留空不会创建匿名卷</p>
         </div>
       </header>
       <div class="st-form-section-body">
@@ -209,12 +209,10 @@ function addPort() {
             </UiButton>
           </div>
           <p class="st-hint !mt-0 !mb-0">
-            可填写宿主机目录（或 Docker 命名卷）与容器内绝对路径；两者都填写后才会生效。
+            宿主机路径支持目录或 Docker 命名卷，容器内路径需为绝对路径。
           </p>
         </div>
-        <p v-else class="st-hint !mt-0 !mb-0">
-          未配置挂载目录：不挂载宿主机目录或 Docker 命名卷，也不会自动创建匿名卷或随机宿主机路径。
-        </p>
+        <p v-else class="st-hint !mt-0 !mb-0">未配置挂载目录，也不会自动创建匿名卷。</p>
       </div>
     </section>
 
@@ -223,7 +221,7 @@ function addPort() {
         <span class="st-form-section-icon"><Plus class="h-3.5 w-3.5" /></span>
         <div class="st-form-section-copy">
           <h3 class="st-form-section-title">端口声明与映射</h3>
-          <p class="st-form-section-desc">默认只声明容器端口；填写宿主机 IP 与端口后才会映射，不会自动分配随机端口</p>
+          <p class="st-form-section-desc">填写宿主机 IP 与端口后才会映射，不自动分配随机端口</p>
         </div>
       </header>
       <div class="st-form-section-body">
@@ -285,12 +283,10 @@ function addPort() {
             </div>
           </div>
           <p class="st-hint !mt-0 !mb-0">
-            留空宿主机 IP 与端口时只声明容器端口，不映射到宿主机，也不会自动分配随机端口；协议留空默认 TCP。需要对外访问时请填写宿主机 IP 与端口，并注意限制来源。
+            留空宿主机 IP 与端口不建立映射；协议留空默认 TCP，映射到宿主机后请注意限制来源。
           </p>
         </div>
-        <p v-else class="st-hint !mt-0 !mb-0">
-          未配置端口映射：只声明容器端口，不发布宿主机端口，也不会随机分配。需要对外访问时请添加端口并填写宿主机 IP 与端口。
-        </p>
+        <p v-else class="st-hint !mt-0 !mb-0">未配置端口映射，仅声明容器端口。</p>
       </div>
     </section>
 
@@ -299,7 +295,7 @@ function addPort() {
         <span class="st-form-section-icon"><Globe class="h-3.5 w-3.5" /></span>
         <div class="st-form-section-copy">
           <h3 class="st-form-section-title">{{ sectionTitle(5, "DNS 与 Hosts") }}</h3>
-          <p class="st-form-section-desc">可选：自定义容器内 DNS 服务器与额外主机映射；不填写则使用 Docker 默认配置</p>
+          <p class="st-form-section-desc">自定义容器内 DNS 与额外主机映射</p>
         </div>
       </header>
       <div class="st-form-section-body">
@@ -320,7 +316,7 @@ function addPort() {
               placeholder="例如 api.local=192.168.1.10"
               aria-label="额外 Hosts"
             />
-            <p class="st-hint">每行填写一项，格式为「主机名=IP」（例如 api.local=192.168.1.10）；IP 支持 IPv4、IPv6，也可写 host-gateway 指向宿主机；留空则不添加。</p>
+            <p class="st-hint">每行一项，格式为「主机名=IP」；支持 IPv4、IPv6 或 host-gateway（指向宿主机）。</p>
           </div>
         </div>
       </div>

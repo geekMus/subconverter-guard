@@ -641,6 +641,45 @@ export interface ConverterLogsResponse {
   logs: string;
 }
 
+export type ConverterTaskStatus = "queued" | "running" | "success" | "error";
+
+export interface ConverterTaskLogLine {
+  at: number;
+  level: "info" | "success" | "warn" | "error" | string;
+  text: string;
+}
+
+export interface ConverterTaskSummary {
+  id: number;
+  action: string;
+  instanceId: number | null;
+  instanceName: string;
+  status: ConverterTaskStatus | string;
+  stage: string;
+  stageLabel: string;
+  message: string;
+  error: string | null;
+  createdAt: number;
+  startedAt: number | null;
+  finishedAt: number | null;
+  logCount: number;
+}
+
+export interface ConverterTaskDetail extends ConverterTaskSummary {
+  logs: ConverterTaskLogLine[];
+}
+
+export interface ConverterTaskListResponse {
+  tasks: ConverterTaskSummary[];
+  activeCount: number;
+}
+
+export interface ConverterTaskStartResponse {
+  ok: boolean;
+  async: boolean;
+  task: ConverterTaskSummary;
+}
+
 export interface AutoUpdateSweepResult {
   instanceId: number;
   name: string;

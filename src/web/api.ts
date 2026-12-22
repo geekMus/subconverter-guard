@@ -23,6 +23,9 @@ import type {
   ConverterLogsResponse,
   ConverterNetworksResponse,
   ConverterSettingsView,
+  ConverterTaskDetail,
+  ConverterTaskListResponse,
+  ConverterTaskStartResponse,
   DockerContainerConfig,
   ConverterTestResult,
   InstallConverterInput,
@@ -373,6 +376,54 @@ export const api = {
     request<ConverterLogsResponse>(`/api/admin/converters/${id}/logs?tail=${tail}`),
   runConverterAutoUpdate: () =>
     request<{ ok: boolean; results: AutoUpdateSweepResult[] }>("/api/admin/converters/auto-update/run", {
+      method: "POST",
+    }),
+  converterTasks: () => request<ConverterTaskListResponse>("/api/admin/converters/tasks"),
+  converterTask: (taskId: number) =>
+    request<{ task: ConverterTaskDetail }>(`/api/admin/converters/tasks/${taskId}`),
+  installConverterAsync: (payload: InstallConverterInput) =>
+    request<ConverterTaskStartResponse>("/api/admin/converters?async=1", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  patchConverterAsync: (
+    id: number,
+    patch: { autoUpdate?: boolean; updateIntervalSec?: number; dockerConfig?: DockerContainerConfig },
+  ) =>
+    request<ConverterTaskStartResponse>(`/api/admin/converters/${id}?async=1`, {
+      method: "PATCH",
+      body: JSON.stringify(patch),
+    }),
+  deleteConverterAsync: (id: number) =>
+    request<ConverterTaskStartResponse>(`/api/admin/converters/${id}?async=1`, {
+      method: "DELETE",
+    }),
+  startConverterAsync: (id: number) =>
+    request<ConverterTaskStartResponse>(`/api/admin/converters/${id}/start?async=1`, {
+      method: "POST",
+    }),
+  stopConverterAsync: (id: number) =>
+    request<ConverterTaskStartResponse>(`/api/admin/converters/${id}/stop?async=1`, {
+      method: "POST",
+    }),
+  restartConverterAsync: (id: number) =>
+    request<ConverterTaskStartResponse>(`/api/admin/converters/${id}/restart?async=1`, {
+      method: "POST",
+    }),
+  checkConverterUpdateAsync: (id: number) =>
+    request<ConverterTaskStartResponse>(`/api/admin/converters/${id}/check-update?async=1`, {
+      method: "POST",
+    }),
+  updateConverterAsync: (id: number) =>
+    request<ConverterTaskStartResponse>(`/api/admin/converters/${id}/update?async=1`, {
+      method: "POST",
+    }),
+  rollbackConverterAsync: (id: number) =>
+    request<ConverterTaskStartResponse>(`/api/admin/converters/${id}/rollback?async=1`, {
+      method: "POST",
+    }),
+  runConverterAutoUpdateAsync: () =>
+    request<ConverterTaskStartResponse>("/api/admin/converters/auto-update/run?async=1", {
       method: "POST",
     }),
 };
