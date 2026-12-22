@@ -139,7 +139,7 @@ async function copyValue(text: string, label: string) {
     await copyToClipboard(text);
     emit("notify", `${label}已复制`, "ok");
   } catch {
-    emit("notify", "复制失败，请手动选中复制", "err");
+    emit("notify", "复制失败，请手动复制", "err");
   }
 }
 
@@ -621,7 +621,7 @@ onBeforeUnmount(() => {
             </div>
           </template>
           <template #empty>
-            <EmptyState :icon="Link2" :title="emptyText" description="可在公开转换页生成短链，或点击「新建短链」手动创建。" />
+            <EmptyState :icon="Link2" :title="emptyText" description="可以在公开页生成短链接，也可以点击「新建短链」手动创建。" />
           </template>
         </DataTable>
         <UiPagination
@@ -652,7 +652,7 @@ onBeforeUnmount(() => {
               class="mono"
               placeholder="/sub?target=clash&url=https%3A%2F%2Fexample.com%2Fsub"
             />
-            <p class="st-hint">支持粘贴 /sub?... 或同路径完整转换链接，保存时会规范化并校验参数。</p>
+            <p class="st-hint">可以粘贴 /sub?... 或同域名的完整链接，保存时会自动整理并校验参数。</p>
           </div>
           <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
@@ -669,7 +669,7 @@ onBeforeUnmount(() => {
                 :max="3650"
                 class="st-el-number mono"
               />
-              <p class="st-hint">默认来自「公开页 → 短链」；后续有效访问按该天数顺延。</p>
+              <p class="st-hint">默认值来自「公开页 → 短链」；后续有效访问会按这个天数顺延。</p>
             </div>
           </div>
           <div>
@@ -715,7 +715,7 @@ onBeforeUnmount(() => {
               </el-button>
             </div>
             <p v-if="!publicBase" class="st-hint">
-              尚未配置公开访问地址，当前显示和复制相对路径；可在「公开页 → 短链」填写完整域名。
+              还没有配置公开访问地址，目前会显示和复制相对路径；可以到「公开页 → 短链」填写完整域名。
             </p>
           </section>
 
@@ -733,7 +733,7 @@ onBeforeUnmount(() => {
               </el-button>
             </div>
             <p class="st-hint">
-              访问 /d/{{ selected.code }} 时会直接按该 /sub 链接进入转换、防护、缓存与日志流程；请求日志中同时记录短码和该完整链接。
+              访问 /d/{{ selected.code }} 会直接走该 /sub 链接的转换、防护、缓存与日志流程；请求日志里会同时记录短码和完整链接。
             </p>
           </section>
 

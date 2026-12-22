@@ -101,7 +101,7 @@ export function validateConverterForm(form: ConverterForm): FormErrors {
   }
   const interval = form.interval.trim();
   if (interval && (!/^[1-9]\d*$/.test(interval) || Number(interval) > 3650)) {
-    errors.interval = "更新间隔请填写 1-3650 的整数天数";
+    errors.interval = "更新间隔需为 1–3650 的整数天数";
   }
   return errors;
 }
@@ -183,7 +183,7 @@ export function parseSubPath(raw: string): ConverterForm {
     throw new Error("链接格式不正确，请粘贴完整的 /sub?... 链接");
   }
   if (parsed.pathname.startsWith("/d/")) {
-    throw new Error("为保护订阅地址隐私，公开页面不会解析短链背后的原始链接；请粘贴完整的 /sub?... 链接。");
+    throw new Error("为保护订阅地址隐私，公开页不会解析短链背后的原始地址，请粘贴完整的 /sub?... 链接。");
   }
   if (parsed.pathname !== "/sub") {
     throw new Error("请输入 /sub?... 格式的转换链接");

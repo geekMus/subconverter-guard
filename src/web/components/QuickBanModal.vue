@@ -80,7 +80,7 @@ watch(
 async function handleSubmit() {
   if (props.submitting) return;
   if (!pattern.value.trim()) {
-    localError.value = "请输入要拦截的内容";
+    localError.value = "请填写要拦截的内容";
     await nextTick();
     patternRef.value?.focus();
     return;

@@ -292,7 +292,7 @@ const rankingGroups = computed(() => {
             <p class="text-xs font-medium text-ink">查看日志与防护</p>
           </div>
           <p class="mt-1.5 text-[11px] leading-relaxed text-ink-3">
-            请求产生后可查看请求日志与订阅统计，并按需配置黑名单或请求限流。
+            有请求后就可以查看请求日志和订阅统计，也可以按需配置黑名单和限流。
           </p>
           <div class="mt-2">
             <UiButton size="sm" variant="quiet" class="h-7 px-2.5" @click="emit('jumpToLogs', {})">打开请求日志</UiButton>

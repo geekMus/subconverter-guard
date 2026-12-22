@@ -54,7 +54,7 @@ async function copyText(text: string, label = "") {
     await copyToClipboard(text);
     emit("notify", label ? `已复制${label}` : "已复制到剪贴板", "ok");
   } catch {
-    emit("notify", "复制失败，请手动选中复制", "err");
+    emit("notify", "复制失败，请手动复制", "err");
   }
 }
 </script>
@@ -86,7 +86,7 @@ async function copyText(text: string, label = "") {
         <el-tag
           v-if="log.shortCode"
           class="st-pill st-pill--accent"
-          title="通过本站短链访问，详情包含对应完整转换链接"
+          title="通过本站短链访问，详情里会显示对应的完整转换链接"
         >
           <Link2 class="h-3 w-3" />
           短链 <span class="mono">{{ log.shortCode }}</span>
@@ -252,7 +252,7 @@ async function copyText(text: string, label = "") {
           </div>
         </div>
         <p v-else-if="log.responseKind === 'other'" class="text-ink-3">
-          未识别到订阅 ID（后端响应未被识别为订阅配置）
+          未识别到订阅 ID（后端响应不是可识别的订阅配置）
         </p>
         <p v-else class="text-ink-3">未识别到订阅 ID</p>
       </section>
@@ -278,7 +278,7 @@ async function copyText(text: string, label = "") {
           </div>
         </div>
         <p v-else-if="log.responseKind === 'other'" class="text-ink-3">
-          未识别到订阅地址（后端响应未被识别为订阅配置）
+          未识别到订阅地址（后端响应不是可识别的订阅配置）
         </p>
         <p v-else class="text-ink-3">未识别到订阅地址参数</p>
       </section>

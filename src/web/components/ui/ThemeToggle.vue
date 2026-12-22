@@ -18,7 +18,7 @@ const OPTIONS: Array<{ value: ThemePreference; label: string; icon: typeof Monit
 const currentOption = computed(
   () => OPTIONS.find((item) => item.value === themePreference.value) ?? OPTIONS[0]!,
 );
-const iconTitle = computed(() => `主题：${currentOption.value.label}（点击切换）`);
+const iconTitle = computed(() => `当前主题：${currentOption.value.label}，点击切换`);
 
 function cycle(event: MouseEvent) {
   const current = getRequestedThemePreference();

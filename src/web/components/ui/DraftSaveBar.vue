@@ -21,10 +21,10 @@ const props = withDefaults(
     dirtyCount: 0,
     savedAt: "",
     cleanText: "所有更改已保存",
-    hint: "修改后点击右侧按钮保存才会生效",
+    hint: "修改后点击「保存更改」才会生效",
     compactHint: "",
     saveLabel: "保存更改",
-    savingLabel: "保存中...",
+    savingLabel: "保存中…",
     resetLabel: "放弃更改",
   },
 );
@@ -36,8 +36,8 @@ const emit = defineEmits<{
 
 const title = computed(() => {
   if (!props.dirty) return props.cleanText;
-  if (props.dirtyCount > 0) return `有 ${props.dirtyCount} 项未保存更改`;
-  return "有未保存更改";
+  if (props.dirtyCount > 0) return `${props.dirtyCount} 项修改未保存`;
+  return "有未保存的修改";
 });
 
 const subtitle = computed(() => {

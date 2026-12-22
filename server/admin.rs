@@ -46,7 +46,7 @@ fn err_response(status: StatusCode, msg: &str) -> Response {
 fn normalize_trusted_proxies(raw: &str, trust_proxy: bool) -> Result<String, String> {
     let list = parse_trusted_proxies(raw)?;
     if trust_proxy && list.is_empty() {
-        return Err("开启信任反向代理时至少需要填写一个可信代理 IP 或网段".into());
+        return Err("启用信任反向代理时，至少填写一个可信代理 IP 或网段".into());
     }
     Ok(list.join(","))
 }
@@ -78,7 +78,7 @@ pub(crate) fn sanitize_brand_icon(raw: &str) -> Result<String, String> {
         return Ok(String::new());
     }
     if trimmed.len() > MAX_BRAND_ICON_LEN {
-        return Err("站点图标数据过大（最多约 220 KB），请压缩后再上传".into());
+        return Err("图标文件过大（最多约 220 KB），请压缩后再上传".into());
     }
     const PREFIXES: [&str; 9] = [
         "data:image/png;base64,",
@@ -92,17 +92,17 @@ pub(crate) fn sanitize_brand_icon(raw: &str) -> Result<String, String> {
         "data:image/avif;base64,",
     ];
     if !PREFIXES.iter().any(|prefix| trimmed.starts_with(prefix)) {
-        return Err("站点图标格式无效，仅支持 PNG、JPG、WebP、SVG、ICO、GIF 或 AVIF".into());
+        return Err("图标格式不支持，仅支持 PNG、JPG、WebP、SVG、ICO、GIF、AVIF".into());
     }
     let Some((_, payload)) = trimmed.split_once(',') else {
-        return Err("站点图标内容无效".into());
+        return Err("图标文件内容无效".into());
     };
     if payload.is_empty()
         || !payload
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'/' | b'='))
     {
-        return Err("站点图标内容无效".into());
+        return Err("图标文件内容无效".into());
     }
     Ok(trimmed.to_string())
 }
@@ -307,7 +307,7 @@ fn verify_bearer_with_limit(
     if let Some(retry_after) = state.sessions.login_retry_after_secs(&ip) {
         return Err(retry_after_response(
             retry_after,
-            &format!("认证失败次数过多，请 {retry_after} 秒后重试"),
+            &format!("认证失败次数过多，请 {retry_after} 秒后再试"),
         ));
     }
     if state.verify_admin_password(&token) {
@@ -461,7 +461,7 @@ pub async fn login(
         audit(&state, Some(&headers), &ip, "login.blocked", "", "too many failures");
         let mut res = err_response(
             StatusCode::TOO_MANY_REQUESTS,
-            &format!("登录失败次数过多，请 {retry_after} 秒后重试"),
+            &format!("登录失败次数过多，请 {retry_after} 秒后再试"),
         );
         if let Ok(value) = HeaderValue::from_str(&retry_after.to_string()) {
             res.headers_mut().insert(header::RETRY_AFTER, value);
@@ -1766,7 +1766,7 @@ pub async fn update_backend_handler(
     if record.source == "managed" && (body.url.is_some() || body.token.is_some()) {
         return err_response(
             StatusCode::BAD_REQUEST,
-            "该后端由转换器实例托管，地址与 Token 由转换器页管理",
+            "该后端由转换器实例托管，地址和 Token 请在转换器页管理",
         );
     }
     if let Some(name) = body.name {
@@ -1849,7 +1849,7 @@ pub async fn delete_backend_handler(
     if target_record.source == "managed" {
         return err_response(
             StatusCode::BAD_REQUEST,
-            "该后端由转换器实例托管，请先在转换器页卸载实例",
+            "该后端由转换器实例托管，请先到转换器页卸载实例",
         );
     }
     if state.db.backend_count().unwrap_or(0) <= 1 {
@@ -2591,7 +2591,7 @@ pub async fn export_config_handler(
 fn validate_alert_settings_input(settings: AlertSettings) -> Result<AlertSettings, String> {
     let settings = settings.normalized();
     if settings.webhook_url.len() > 2048 {
-        return Err("Webhook 地址过长（最多 2048 字符）".into());
+        return Err("Webhook 地址不能超过 2048 个字符".into());
     }
     if !settings.webhook_url.is_empty() {
         let valid = url::Url::parse(&settings.webhook_url)
@@ -2899,7 +2899,7 @@ pub async fn save_alert_settings_handler(
         .trim()
         .to_string();
     if webhook_url.len() > 2048 {
-        return err_response(StatusCode::BAD_REQUEST, "Webhook 地址过长（最多 2048 字符）");
+        return err_response(StatusCode::BAD_REQUEST, "Webhook 地址不能超过 2048 个字符");
     }
     if !webhook_url.is_empty() {
         let valid = url::Url::parse(&webhook_url)
@@ -2980,7 +2980,7 @@ pub async fn test_alert_handler(State(state): State<AppState>, headers: HeaderMa
     if !state.alerts.is_configured() {
         return err_response(
             StatusCode::BAD_REQUEST,
-            "未配置告警 Webhook，请先在「通知」页中配置并保存",
+            "还没有配置告警 Webhook，请先到「通知」页填写并保存",
         );
     }
     let event = AlertEvent {

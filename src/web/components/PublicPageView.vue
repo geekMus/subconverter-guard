@@ -107,7 +107,7 @@ function readBlobAsDataUrl(blob: Blob) {
   return new Promise<string>((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve(String(reader.result || ""));
-    reader.onerror = () => reject(new Error("读取图片失败"));
+    reader.onerror = () => reject(new Error("图片读取失败"));
     reader.readAsDataURL(blob);
   });
 }
@@ -116,7 +116,7 @@ function loadImageElement(src: string) {
   return new Promise<HTMLImageElement>((resolve, reject) => {
     const img = new Image();
     img.onload = () => resolve(img);
-    img.onerror = () => reject(new Error("无法解析图片"));
+    img.onerror = () => reject(new Error("图片解析失败"));
     img.src = src;
   });
 }
@@ -164,12 +164,12 @@ const BRAND_ICON_MIMES: Record<Exclude<BrandIconKind, "unknown" | "svg">, string
 const BRAND_ICON_FORMAT_HINT = "图标仅支持 PNG、JPG、WebP、SVG、ICO、GIF 或 AVIF 图片";
 
 function renderBrandIconPng(img: HTMLImageElement, size: number) {
-  if (!img.naturalWidth || !img.naturalHeight) throw new Error("无法解析图片尺寸");
+  if (!img.naturalWidth || !img.naturalHeight) throw new Error("无法读取图片尺寸");
   const canvas = document.createElement("canvas");
   canvas.width = size;
   canvas.height = size;
   const ctx = canvas.getContext("2d");
-  if (!ctx) throw new Error("浏览器不支持图片处理");
+  if (!ctx) throw new Error("当前浏览器不支持图片处理");
   const scale = Math.max(size / img.naturalWidth, size / img.naturalHeight);
   const width = img.naturalWidth * scale;
   const height = img.naturalHeight * scale;
@@ -210,11 +210,11 @@ async function processBrandIcon(file: File) {
       throw new Error("不支持的图片格式");
     }
     if (dataUrl.length > 280000) {
-      emit("notify", "图标处理后的体积仍然过大，请换一张更简洁的图片", "err");
+      emit("notify", "压缩后图标仍然过大，请换一张更简单的图片", "err");
       return;
     }
     form.brandIcon = dataUrl;
-    emit("notify", "图标已更新，保存配置后生效", "ok");
+    emit("notify", "图标已更新，保存后生效", "ok");
   } catch (err) {
     emit("notify", "图标处理失败：" + (err instanceof Error ? err.message : "未知错误"), "err");
   } finally {
@@ -236,7 +236,7 @@ async function onBrandIconDrop(event: DragEvent) {
 
 function resetBrandIcon() {
   form.brandIcon = "";
-  emit("notify", "已恢复默认图标，保存配置后生效", "ok");
+  emit("notify", "已恢复默认图标，保存后生效", "ok");
 }
 
 const versionPreview = computed(() => {
@@ -397,9 +397,9 @@ function setDefaultConfig(entry: RemoteConfigEntry) {
 
 function validateGroupName(raw: string): string {
   const group = raw.trim();
-  if (!group) return "分组不能为空";
-  if ([...group].length > 40) return "分组最多 40 个字符";
-  if (/[\u0000-\u001f\u007f]/.test(group)) return "分组不能包含控制字符";
+  if (!group) return "请填写分组名称";
+  if ([...group].length > 40) return "分组名称不能超过 40 个字符";
+  if (/[\u0000-\u001f\u007f]/.test(group)) return "分组配置名称不能包含控制字符";
   return "";
 }
 
@@ -418,13 +418,13 @@ function remoteItemError(item: RemoteConfigItem): string {
   const url = item.url.trim();
   const groupError = validateGroupName(group);
   if (groupError) return groupError;
-  if (!label) return "名称不能为空";
-  if ([...label].length > 120) return "名称最多 120 个字符";
-  if (/[\u0000-\u001f\u007f]/.test(label)) return "名称不能包含控制字符";
-  if (!url) return "配置地址不能为空";
-  if (url.length > 1024) return "配置地址最多 1024 个字符";
-  if (/\s/.test(url)) return "配置地址不能包含空白字符";
-  if (!isValidHttpUrl(url)) return "配置地址需为有效的 http(s) URL";
+  if (!label) return "请填写配置名称";
+  if ([...label].length > 120) return "配置名称不能超过 120 个字符";
+  if (/[\u0000-\u001f\u007f]/.test(label)) return "配置名称不能包含控制字符";
+  if (!url) return "请填写配置地址";
+  if (url.length > 1024) return "配置地址不能超过 1024 个字符";
+  if (/\s/.test(url)) return "配置地址中不能包含空格";
+  if (!isValidHttpUrl(url)) return "配置地址需为有效的 http(s) 链接";
   return "";
 }
 
@@ -440,9 +440,9 @@ const configDialogTitle = computed(() => {
   return "新增远程配置";
 });
 const configDialogDescription = computed(() => {
-  if (configDialogMode.value === "group") return "创建新分组并添加第一条配置；保存配置后在公开转换页生效。";
-  if (configDialogMode.value === "edit") return "可调整所属分组、显示名称和配置地址；保存配置后生效。";
-  return "填写所属分组、显示名称和配置地址；保存配置后在公开转换页生效。";
+  if (configDialogMode.value === "group") return "新建分组并添加第一条配置，保存后在公开页生效。";
+  if (configDialogMode.value === "edit") return "修改所属分组、名称或配置地址，保存后生效。";
+  return "填写所属分组、名称和配置地址，保存后在公开页生效。";
 });
 
 function openConfigCreate() {
@@ -480,7 +480,7 @@ function validateConfigForm(): string {
   const groupError = validateGroupName(group);
   if (groupError) return groupError;
   if (configDialogMode.value === "group" && allGroups.value.some((item) => item.name === group)) {
-    return "该分组已存在，请直接在该分组内新增配置";
+    return "这个分组已存在，请直接在该分组内新增配置";
   }
   if (configDialogMode.value !== "edit" && form.remoteConfigs.length >= 300) {
     return "远程配置最多 300 项";
@@ -510,7 +510,7 @@ function submitConfigEditor() {
       else groups.push({ name: next.group, items: [next] });
       writeGroupedItems(groups);
       activeGroupName.value = next.group;
-      emit("notify", `已更新远程配置「${next.label}」，保存配置后生效`, "ok");
+      emit("notify", `已更新远程配置「${next.label}」，保存后生效`, "ok");
     }
   } else {
     const groups = groupedItems();
@@ -522,8 +522,8 @@ function submitConfigEditor() {
     emit(
       "notify",
       configDialogMode.value === "group"
-        ? `已新增分组「${next.group}」，保存配置后生效`
-        : `已添加远程配置「${next.label}」，保存配置后生效`,
+        ? `已新增分组「${next.group}」，保存后生效`
+        : `已添加远程配置「${next.label}」，保存后生效`,
       "ok",
     );
   }
@@ -551,7 +551,7 @@ function submitRenameGroup() {
   }
   const original = renameForm.original;
   if (nextName !== original && allGroups.value.some((group) => group.name === nextName)) {
-    renameFormError.value = "分组名称已存在，请使用其他名称";
+    renameFormError.value = "分组名称已存在，请换一个名称";
     return;
   }
   if (nextName !== original) {
@@ -559,7 +559,7 @@ function submitRenameGroup() {
       item.group === original ? { ...item, group: nextName } : { ...item },
     );
     activeGroupName.value = nextName;
-    emit("notify", `已将分组「${original}」重命名为「${nextName}」，保存配置后生效`, "ok");
+    emit("notify", `已将分组「${original}」重命名为「${nextName}」，保存后生效`, "ok");
   }
   renameDialogOpen.value = false;
   renameFormError.value = "";
@@ -576,11 +576,11 @@ const pendingDeleteMessage = computed(() => {
   if (target.kind === "group") {
     const extra =
       target.hasDefault && form.remoteConfigs.length > target.count
-        ? "当前默认项位于该分组，删除后将自动使用剩余第一项作为默认。"
+        ? "默认配置位于这个分组，删除后会自动使用剩余的第一项作为默认。"
         : "";
-    return `确认删除分组「${target.name}」及其中的 ${target.count} 条配置吗？保存配置后公开转换页将不再显示该分组。${extra}`;
+    return `删除分组「${target.name}」及其中的 ${target.count} 条配置？保存后公开页将不再显示这个分组。${extra}`;
   }
-  return `确认删除远程配置「${target.label}」吗？保存配置后该选项将从公开转换页移除。`;
+  return `删除远程配置「${target.label}」？保存后公开页将不再显示这个选项。`;
 });
 
 function requestDeleteConfig(entry: RemoteConfigEntry) {
@@ -606,12 +606,12 @@ function confirmDelete() {
     form.remoteConfigs = form.remoteConfigs
       .filter((item) => item.group !== target.name)
       .map((item) => ({ ...item }));
-    emit("notify", `已删除分组「${target.name}」，保存配置后生效`, "ok");
+    emit("notify", `已删除分组「${target.name}」，保存后生效`, "ok");
   } else {
     form.remoteConfigs = form.remoteConfigs
       .filter((_, index) => index !== target.index)
       .map((item) => ({ ...item }));
-    emit("notify", "已删除远程配置，保存配置后生效", "ok");
+    emit("notify", "已删除远程配置，保存后生效", "ok");
   }
 }
 
@@ -647,13 +647,13 @@ function inRange(value: unknown, min: number, max: number): boolean {
 function collectSettingsErrors(): Record<string, string> {
   const f = form;
   const errors: Record<string, string> = {};
-  if ([...f.brandName.trim()].length > 32) errors.brandName = "站点名称最多 32 个字符";
-  if (f.brandIcon && f.brandIcon.length > 300000) errors.brandIcon = "站点图标数据过大，请压缩后再上传";
+  if ([...f.brandName.trim()].length > 32) errors.brandName = "站点名称不能超过 32 个字符";
+  if (f.brandIcon && f.brandIcon.length > 300000) errors.brandIcon = "图标数据过大，请压缩后再上传";
   if (!inRange(f.shortLinkDefaultTtlDays, 1, 3650)) {
     errors.shortLinkDefaultTtlDays = "默认有效期需为 1–3650 的整数天数";
   }
   if (!inRange(f.shortLinkCreatePerMinute, 1, 1000)) {
-    errors.shortLinkCreatePerMinute = "创建频率上限需为 1–1000 的整数";
+    errors.shortLinkCreatePerMinute = "创建频率需为 1–1000 的整数";
   }
   const publicBase = f.shortLinkPublicBaseUrl.trim();
   if (publicBase) {
@@ -675,7 +675,7 @@ function collectSettingsErrors(): Record<string, string> {
     }
     if (!valid) {
       errors.shortLinkPublicBaseUrl =
-        "公开访问地址需为 http(s)://域名[:端口]，不带路径、查询参数或账号密码（最多 512 字符）";
+        "请填写 http(s)://域名[:端口] 格式的地址，不要带路径、参数或账号密码（最多 512 个字符）";
     }
   }
   if (f.remoteConfigs.length > 300) {
@@ -783,7 +783,7 @@ onMounted(() => {
       :dirty="settingsDirty"
       :dirty-count="dirtyCount"
       :saving="saving"
-      hint="保存后立即生效 · 可按 Ctrl/⌘ + S 快速保存"
+      hint="保存后立即生效，支持 Ctrl/⌘ + S 快捷保存"
       compact-hint="保存后立即生效"
       save-label="保存配置"
       @save="save"
@@ -853,7 +853,7 @@ onMounted(() => {
                   </el-upload>
                   <div class="min-w-0">
                     <p class="st-brand-editor-name">{{ brandPreviewName }}</p>
-                    <p class="st-hint !mt-0">点击或拖入更换，保存后生效</p>
+                    <p class="st-hint !mt-0">点击或拖入图片替换，保存后生效</p>
                     <el-button
                       v-if="form.brandIcon"
                       link
@@ -868,7 +868,7 @@ onMounted(() => {
                   </div>
                 </div>
                 <p class="st-hint !mb-0">
-                  支持 PNG、JPG、WebP、SVG、ICO、GIF、AVIF，建议使用不超过 2 MB 的正方形图片；位图自动压缩为 128×128。
+                  支持 PNG、JPG、WebP、SVG、ICO、GIF、AVIF，建议上传 2 MB 以内的正方形图片，位图会自动压缩到 128×128。
                 </p>
                 <p v-if="fieldErrors.brandIcon" class="st-field-error" role="alert">{{ fieldErrors.brandIcon }}</p>
               </div>
@@ -916,7 +916,7 @@ onMounted(() => {
           </header>
           <div class="st-settings-section-body st-rc-body">
             <p class="st-hint !mt-0">
-              公开转换页「远程配置」下拉选项按分组展示，首项作为默认选中项；修改后保存配置生效。
+              公开页的远程配置按分组展示，每组第一条配置默认选中；修改后保存生效。
             </p>
             <p v-if="fieldErrors.remoteConfigs" class="st-field-error" role="alert">
               {{ fieldErrors.remoteConfigs }}
@@ -1072,7 +1072,7 @@ onMounted(() => {
                   </li>
                 </UiScrollArea>
                 <div v-else class="st-rc-panel-empty">
-                  <p>{{ searchQuery ? "当前分组没有匹配的配置" : "该分组暂无配置" }}</p>
+                  <p>{{ searchQuery ? "当前分组内没有匹配的配置" : "该分组暂无配置" }}</p>
                   <UiButton v-if="!searchQuery" type="button" variant="quiet" size="sm" @click="openConfigCreate">
                     <Plus class="h-3.5 w-3.5" />
                     新增配置
@@ -1094,7 +1094,7 @@ onMounted(() => {
               <span class="st-rc-empty-icon" aria-hidden="true"><Globe class="h-5 w-5" /></span>
               <p class="st-rc-empty-title">暂无远程配置分组</p>
               <p class="st-rc-empty-desc">
-                新增分组并添加第一条配置后，会出现在公开转换页的远程配置下拉列表中。
+                新建分组并添加配置后，公开页的远程配置下拉列表就会显示它。
               </p>
               <UiButton type="button" variant="primary" size="sm" @click="openGroupCreate">
                 <FolderPlus class="h-3.5 w-3.5" />
@@ -1116,7 +1116,7 @@ onMounted(() => {
               <div>
                 <h4 class="st-settings-block-title">启用本站短链</h4>
                 <p class="st-settings-block-desc">
-                  关闭后公开转换页不可生成短链，/d/&lt;code&gt; 访问返回 404，已有短链记录保留
+                  关闭后公开页不能生成短链，/d/&lt;code&gt; 会返回 404，已生成的短链记录仍会保留
                 </p>
               </div>
               <UiSwitch v-model="form.shortLinkEnabled" label="启用本站短链" />
@@ -1137,7 +1137,7 @@ onMounted(() => {
                   {{ fieldErrors.shortLinkDefaultTtlDays }}
                 </p>
                 <p v-else class="st-hint">
-                  默认 90 天（约 3 个月），仅作用于新建短链；每条短链可单独覆盖
+                  默认 90 天（约 3 个月），只对新建短链生效，单条短链可单独设置
                 </p>
               </div>
               <div>
@@ -1155,7 +1155,7 @@ onMounted(() => {
                   {{ fieldErrors.shortLinkCreatePerMinute }}
                 </p>
                 <p v-else class="st-hint">
-                  公开转换页生成短链的每 IP 每分钟次数上限；访问短链沿用访问防护限流
+                  每个 IP 每分钟在公开页生成短链的次数上限；访问短链仍受访问限流保护
                 </p>
               </div>
               <div class="sm:col-span-2">
@@ -1172,7 +1172,7 @@ onMounted(() => {
                   {{ fieldErrors.shortLinkPublicBaseUrl }}
                 </p>
                 <p v-else class="st-hint">
-                  用于后台复制完整短链，需填写协议、域名和可选端口且不带路径；留空时复制 /d/&lt;code&gt; 相对路径
+                  后台复制短链时使用，填写协议、域名和可选端口即可，不要带路径；留空则复制 /d/&lt;code&gt; 相对路径
                 </p>
               </div>
             </div>
@@ -1180,13 +1180,13 @@ onMounted(() => {
               <div>
                 <h4 class="st-settings-block-title">访问自动续期</h4>
                 <p class="st-settings-block-desc">
-                  有效访问自动把到期时间顺延为当前时间 + 该短链有效期，例如剩最后 1 天时访问会恢复为 90 天
+                  每次有效访问都会把过期时间顺延为当前时间加上短链有效天数，例如只剩 1 天时访问会重新变成 90 天
                 </p>
               </div>
               <UiSwitch v-model="form.shortLinkSlidingRenewal" label="访问自动续期" />
             </div>
             <p class="st-hint">
-              短链通过 /d/&lt;code&gt; 直接复用本站 /sub 转换、防护、缓存与日志流程，日志会同时记录短码和对应完整链接。
+              访问 /d/&lt;code&gt; 会直接走本站 /sub 的转换、防护、缓存和日志流程，日志里会同时记录短码与完整链接。
             </p>
           </div>
         </section>
@@ -1209,7 +1209,7 @@ onMounted(() => {
                   placeholder="例如 mus"
                   class="mono"
                 />
-                <p class="st-hint">留空则不显示提供者；保存后同步公开页页脚版权信息与 /version 返回。</p>
+                <p class="st-hint">留空则不显示提供者；保存后会同步更新公开页页脚和 /version 返回结果。</p>
               </div>
               <div class="rounded-field border border-line bg-soft px-3.5 py-3">
                 <p class="text-[11px] tracking-[0.06em] text-ink-3">当前 /version 返回</p>
@@ -1296,7 +1296,7 @@ onMounted(() => {
       :open="renameDialogOpen"
       size="sm"
       title="重命名分组"
-      description="重命名后该分组下的全部配置会同步更新；保存配置后生效。"
+      description="重命名后，该分组下的所有配置会一起更新，保存后生效。"
       @update:open="(value) => !value && (renameDialogOpen = false)"
     >
       <form id="remote-group-rename-form" class="space-y-3" @submit.prevent="submitRenameGroup">

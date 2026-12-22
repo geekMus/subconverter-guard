@@ -161,7 +161,7 @@ pub fn normalize_short_link_target(raw: &str) -> Result<String, String> {
         )
     } else if trimmed.starts_with('/') && !trimmed.starts_with("//") {
         let Some((path, query)) = trimmed.split_once('?') else {
-            return Err("转换链接缺少查询参数".into());
+            return Err("转换链接里没有查询参数".into());
         };
         (path.to_string(), query.to_string())
     } else {
@@ -172,7 +172,7 @@ pub fn normalize_short_link_target(raw: &str) -> Result<String, String> {
         return Err("仅支持保存本站 /sub 转换链接".into());
     }
     if query.is_empty() {
-        return Err("转换链接缺少查询参数".into());
+        return Err("转换链接里没有查询参数".into());
     }
 
     let mut has_target = false;
@@ -190,7 +190,7 @@ pub fn normalize_short_link_target(raw: &str) -> Result<String, String> {
         match lower_key.as_str() {
             "target" => {
                 if value.trim().is_empty() {
-                    return Err("转换链接缺少目标格式 target".into());
+                    return Err("转换链接缺少 target 参数".into());
                 }
                 if !value.trim().bytes().all(|b| {
                     b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'+')
@@ -201,7 +201,7 @@ pub fn normalize_short_link_target(raw: &str) -> Result<String, String> {
             }
             "url" => {
                 if !value.split('|').any(|part| !part.trim().is_empty()) {
-                    return Err("转换链接缺少订阅地址 url".into());
+                    return Err("转换链接缺少 url 参数".into());
                 }
                 has_url = true;
             }
@@ -288,7 +288,7 @@ pub fn create_short_link_record(
                 .map_err(|e| CreateShortLinkError::Database(e.to_string()))?
                 .is_some()
             {
-                return Err(CreateShortLinkError::Conflict("短码已存在，请更换".into()));
+                return Err(CreateShortLinkError::Conflict("这个短码已经被占用，请换一个".into()));
             }
             code
         }

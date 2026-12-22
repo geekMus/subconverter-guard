@@ -218,7 +218,7 @@ async function copyTotpText(text: string, label: string) {
     await copyToClipboard(text);
     emit("notify", `${label}已复制到剪贴板`, "ok");
   } catch {
-    emit("notify", "复制失败，请手动选中复制", "err");
+    emit("notify", "复制失败，请手动复制", "err");
   }
 }
 

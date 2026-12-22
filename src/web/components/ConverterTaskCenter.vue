@@ -122,7 +122,7 @@ async function copyLogs() {
     await copyToClipboard(text);
     emit("notify", "操作日志已复制到剪贴板", "ok");
   } catch {
-    emit("notify", "复制失败，请手动选中复制", "err");
+    emit("notify", "复制失败，请手动复制", "err");
   }
 }
 </script>

@@ -139,16 +139,16 @@ const confirmMessage = computed(() => {
     notes.push("本次清理操作本身会保留一条新的操作记录");
   }
   if (targets.includes("ipGeoCache")) {
-    notes.push("清理后查看 IP 归属地时会重新请求外部服务并写入缓存");
+    notes.push("清理后再次查询 IP 归属地时会重新请求外部服务并写入缓存");
   }
   if (targets.includes("subscriptionSnapshots")) {
     notes.push("已保存的订阅响应原文与节点解析结果不可恢复");
   }
   const dbTouched = targets.some((target) => target !== "responseCache");
-  const suffix = dbTouched ? "，并执行 VACUUM 与 WAL 截断以释放磁盘空间" : "";
+  const suffix = dbTouched ? "，并压缩数据库释放磁盘空间" : "";
   const list = allSelected ? "全部请求日志、操作记录、IP 归属地缓存、订阅快照与内存结果缓存" : names;
   const noteText = notes.length > 0 ? `（${notes.join("；")}）` : "";
-  return `确认清空${list}${noteText}${suffix}。后端、黑名单规则和系统设置不会被删除，此操作不可恢复。`;
+  return `确认清空${list}${noteText}${suffix}？删除后无法恢复，后端、黑名单规则和系统设置会保留。`;
 });
 
 async function loadOverview() {
@@ -397,7 +397,7 @@ onMounted(() => {
 
         <div class="flex flex-wrap items-center justify-between gap-3">
           <p class="st-hint !mt-0">
-            清理后自动压缩数据库；黑名单、后端、系统设置和登录令牌不会被删除。
+            清理后会自动压缩数据库；黑名单、后端、系统设置和登录令牌会保留。
           </p>
           <UiButton
             :disabled="cleaning || !hasClearableData"

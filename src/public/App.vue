@@ -112,7 +112,7 @@ const brandName = computed(() => config.brandName.trim() || "Subgate");
 const currentTheme = computed(
   () => THEME_OPTIONS.find((option) => option.value === themePreference.value) ?? THEME_OPTIONS[0]!,
 );
-const currentThemeTitle = computed(() => `主题：${currentTheme.value.label}（点击切换）`);
+const currentThemeTitle = computed(() => `当前主题：${currentTheme.value.label}，点击切换`);
 const remoteConfigValue = computed({
   get: () => form.remoteConfig ?? "",
   set: (value: string | undefined | null) => {
@@ -186,7 +186,7 @@ function resetForm() {
   next.remoteConfig = defaultRemoteConfig.value;
   applyForm(next);
   advancedOpen.value = false;
-  notify("已重置转换参数");
+  notify("已重置为默认参数");
 }
 
 function ensureValid(): boolean {
@@ -194,7 +194,7 @@ function ensureValid(): boolean {
   const next = validateConverterForm(form);
   Object.assign(errors, next);
   if (Object.keys(next).length > 0) {
-    notify("请先修正表单中的必填项", "err");
+    notify(Object.values(next)[0] ?? "请检查填写内容", "err");
     if (next.sourceSubUrl) {
       advancedOpen.value = false;
       void nextTick(() => sourceRef.value?.focus());
@@ -211,7 +211,7 @@ async function copyText(text: string, label: string) {
     await copyToClipboard(text);
     notify(`已复制${label}`);
   } catch {
-    notify("复制失败，请手动选中文本复制", "err");
+    notify("复制失败，请手动复制", "err");
   }
 }
 
@@ -231,7 +231,7 @@ async function generateLong() {
 
 async function generateShort() {
   if (!config.shortLink.enabled) {
-    notify("本站已关闭短链功能", "err");
+    notify("短链功能已关闭，无法生成", "err");
     return;
   }
   if (!ensureValid()) return;
@@ -253,10 +253,10 @@ async function generateShort() {
       error?: unknown;
     };
     if (!res.ok) {
-      throw new Error(typeof data.error === "string" ? data.error : `短链生成失败（${res.status}）`);
+      throw new Error(typeof data.error === "string" ? data.error : `短链接生成失败（${res.status}）`);
     }
     if (typeof data.path !== "string" || !data.path.startsWith("/d/")) {
-      throw new Error("短链生成失败：响应缺少短链地址");
+      throw new Error("短链接生成失败，请稍后重试");
     }
     const reused = data.reused === true;
     longPath.value = path;
@@ -270,10 +270,10 @@ async function generateShort() {
       await copyToClipboard(shortUrl.value);
       notify(reused ? "已复用现有短链接并复制" : "短链接已生成并复制");
     } catch {
-      notify(reused ? "已复用现有短链接，请手动点击复制" : "短链接已生成，请手动点击复制");
+      notify(reused ? "已复用现有短链接，请手动复制" : "短链接已生成，请手动复制");
     }
   } catch (error) {
-    shortError.value = error instanceof Error ? error.message : "短链生成失败，请稍后重试";
+    shortError.value = error instanceof Error ? error.message : "短链接生成失败，请稍后重试";
     notify(shortError.value, "err");
   } finally {
     creatingShort.value = false;
@@ -295,9 +295,9 @@ function confirmParse() {
     const next = parseSubPath(parseInput.value);
     applyForm(next);
     parseOpen.value = false;
-    notify("已解析并回填表单");
+    notify("已解析，参数已填入表单");
   } catch (error) {
-    parseError.value = error instanceof Error ? error.message : "链接解析失败";
+    parseError.value = error instanceof Error ? error.message : "解析失败，请检查链接";
   }
 }
 
@@ -445,7 +445,7 @@ onMounted(async () => {
             <div class="pub-field pub-field--source">
               <div class="pub-label-row">
                 <label class="pub-label" for="source-url">订阅链接</label>
-                <span class="pub-label-hint">每行一个，或使用 <code>|</code> 分隔</span>
+                <span class="pub-label-hint">每行一个链接，或用 <code>|</code> 分隔</span>
               </div>
               <PubTextarea
                 id="source-url"
@@ -539,7 +539,7 @@ onMounted(async () => {
                 </span>
                 <span class="pub-adv-toggle__copy">
                   <strong class="pub-adv-toggle__title">高级设置</strong>
-                  <small>节点筛选、连接与客户端选项，默认即可</small>
+                  <small>筛选节点、调整连接参数与客户端兼容选项</small>
                 </span>
                 <span class="pub-adv-toggle__action">
                   <span v-if="advancedActiveCount > 0" class="pub-adv-toggle__badge">
@@ -560,7 +560,7 @@ onMounted(async () => {
                     <section class="pub-adv-group" aria-labelledby="adv-group-nodes">
                       <header class="pub-adv-group__head">
                         <h2 id="adv-group-nodes">节点与命名</h2>
-                        <p>筛选、重命名节点（留空不处理）</p>
+                        <p>筛选或重命名节点，留空保持原样</p>
                       </header>
                       <div class="pub-adv-fields">
                         <div class="pub-field pub-field--compact">
@@ -568,7 +568,7 @@ onMounted(async () => {
                             <label for="include-remarks">包含节点</label>
                             <PubHelp
                               title="包含节点"
-                              desc="只保留名称匹配的节点，支持正则表达式；多个关键词用 | 分隔，留空不筛选。"
+                              desc="只保留名称匹配的节点，支持正则表达式；多个关键词用 | 分隔，留空则不过滤。"
                               example="香港|日本"
                             />
                           </div>
@@ -588,7 +588,7 @@ onMounted(async () => {
                             <label for="exclude-remarks">排除节点</label>
                             <PubHelp
                               title="排除节点"
-                              desc="排除名称匹配的节点，支持正则表达式；多个关键词用 | 分隔，留空不排除。"
+                              desc="排除名称匹配的节点，支持正则表达式；多个关键词用 | 分隔，留空则不排除。"
                               example="过期|剩余流量|官网"
                             />
                           </div>
@@ -608,7 +608,7 @@ onMounted(async () => {
                             <label for="rename">节点命名</label>
                             <PubHelp
                               title="节点命名"
-                              desc="按「原名称@新名称」重命名节点，多条规则用反引号 ` 分隔；留空不处理。"
+                              desc="按「原名称@新名称」重命名节点，多条规则用反引号 ` 分隔，留空则保持原名。"
                               example="香港@香港01`日本@JP"
                             />
                           </div>
@@ -628,7 +628,7 @@ onMounted(async () => {
                             <label for="filename">订阅命名</label>
                             <PubHelp
                               title="订阅命名"
-                              desc="自定义保存的订阅文件名（不含路径），留空使用默认文件名。"
+                              desc="自定义导出的订阅文件名，只填名称、不要带路径；留空使用默认文件名。"
                               example="my-sub"
                             />
                           </div>
@@ -649,7 +649,7 @@ onMounted(async () => {
                           <el-checkbox v-model="form.nodeList" class="pub-check">仅输出节点信息</el-checkbox>
                           <PubHelp
                             title="仅输出节点信息"
-                            desc="只输出节点列表，不包含策略组与分流规则；适合只需要节点文本导入或测速时使用。"
+                            desc="只生成节点列表，不包含策略组和分流规则，适合把节点导入其他客户端或测速。"
                             example="生成 Clash 节点列表 / 节点 JSON"
                           />
                         </div>
@@ -657,7 +657,7 @@ onMounted(async () => {
                           <el-checkbox v-model="form.insert" class="pub-check">插入默认节点</el-checkbox>
                           <PubHelp
                             title="插入默认节点"
-                            desc="在生成的订阅中插入服务端预设的默认节点（如官网、剩余流量提示）；需要保留这些节点时勾选。"
+                            desc="在订阅开头加入服务端预设的提示节点（如官网地址、剩余流量），需要保留这些提示时开启。"
                             example="保留剩余流量、到期时间提示节点"
                           />
                         </div>
@@ -665,7 +665,7 @@ onMounted(async () => {
                           <el-checkbox v-model="form.sort" class="pub-check">基础节点排序</el-checkbox>
                           <PubHelp
                             title="基础节点排序"
-                            desc="对输出的节点或策略组按名称再次排序；适合想让节点按名称或地区统一排列时勾选。"
+                            desc="按名称重新排序节点或策略组，方便按地区、字母顺序查找。"
                             example="节点按字母或地区顺序排列"
                           />
                         </div>
@@ -673,7 +673,7 @@ onMounted(async () => {
                           <el-checkbox v-model="form.fdn" class="pub-check">过滤不支持节点</el-checkbox>
                           <PubHelp
                             title="过滤不支持节点"
-                            desc="过滤当前目标客户端不支持的节点；如果转换后出现不兼容节点导致导入失败，可以勾选。"
+                            desc="剔除当前客户端不支持的节点，避免导入后因为节点不兼容而报错。"
                             example="Surge 转换时剔除不支持的协议节点"
                           />
                         </div>
@@ -683,14 +683,14 @@ onMounted(async () => {
                     <section class="pub-adv-group" aria-labelledby="adv-group-connection">
                       <header class="pub-adv-group__head">
                         <h2 id="adv-group-connection">连接与订阅</h2>
-                        <p>协议开关与更新、设备信息</p>
+                        <p>协议开关、更新间隔与设备信息</p>
                       </header>
                       <div class="pub-option-grid">
                         <div class="pub-option">
                           <el-checkbox v-model="form.udp" class="pub-check">启用 UDP</el-checkbox>
                           <PubHelp
                             title="启用 UDP"
-                            desc="允许节点转发 UDP 流量；客户端与服务端都支持时再勾选，常用于游戏或语音。"
+                            desc="允许节点转发 UDP 流量，游戏、语音通话等场景通常需要开启。"
                             example="香港节点开启 UDP 用于游戏"
                           />
                         </div>
@@ -698,7 +698,7 @@ onMounted(async () => {
                           <el-checkbox v-model="form.xudp" class="pub-check">启用 XUDP</el-checkbox>
                           <PubHelp
                             title="启用 XUDP"
-                            desc="为 VLESS / VMess 等协议启用 XUDP 复用；UDP 无法直连或丢包时可尝试勾选。"
+                            desc="为 VLESS / VMess 等节点启用 XUDP 复用，UDP 直连失败或丢包时可以开启试试。"
                             example="VLESS 节点 UDP 游戏 / 语音"
                           />
                         </div>
@@ -706,7 +706,7 @@ onMounted(async () => {
                           <el-checkbox v-model="form.tfo" class="pub-check">启用 TFO</el-checkbox>
                           <PubHelp
                             title="启用 TFO"
-                            desc="开启 TCP Fast Open 以降低建连延迟；需要服务端与网络同时支持，否则保持关闭。"
+                            desc="开启 TCP Fast Open 来缩短连接建立时间，需要服务端和网络同时支持。"
                             example="服务端支持 TFO 时勾选"
                           />
                         </div>
@@ -714,7 +714,7 @@ onMounted(async () => {
                           <el-checkbox v-model="form.tls13" class="pub-check">开启 TLS 1.3</el-checkbox>
                           <PubHelp
                             title="开启 TLS 1.3"
-                            desc="为支持的节点写入 TLS 1.3 参数；客户端与服务端都支持 TLS 1.3 时勾选。"
+                            desc="为支持 TLS 1.3 的节点启用 TLS 1.3，客户端和服务端都支持时再打开。"
                             example="节点支持 TLS 1.3 时勾选"
                           />
                         </div>
@@ -722,7 +722,7 @@ onMounted(async () => {
                           <el-checkbox v-model="form.scv" class="pub-check">跳过证书验证</el-checkbox>
                           <PubHelp
                             title="跳过证书验证"
-                            desc="跳过 TLS 证书校验；仅在节点使用自签名证书且无法连接时勾选，存在安全风险。"
+                            desc="忽略 TLS 证书校验，仅用于自签名证书导致无法连接的节点；会降低连接安全性。"
                             example="自签名证书节点连接失败时尝试"
                           />
                         </div>
@@ -733,7 +733,7 @@ onMounted(async () => {
                             <label for="interval">更新间隔 <span class="pub-label-hint">（天）</span></label>
                             <PubHelp
                               title="更新间隔（天）"
-                              desc="写入订阅的自动更新间隔天数，留空不写入；需填写 1–3650 的整数。"
+                              desc="订阅的自动更新间隔天数，留空则不写入；范围 1–3650 天。"
                               example="1（每天更新）"
                             />
                           </div>
@@ -759,7 +759,7 @@ onMounted(async () => {
                             <label for="devid">远程设备</label>
                             <PubHelp
                               title="远程设备"
-                              desc="仅 Quantumult X 远程资源使用：填写对应的设备 ID；其他客户端留空。"
+                              desc="仅 Quantumult X 远程资源需要填写设备 ID，其他客户端留空即可。"
                               example="A1B2C3D4E5F6"
                             />
                           </div>
@@ -780,14 +780,14 @@ onMounted(async () => {
                     <section class="pub-adv-group" aria-labelledby="adv-group-client">
                       <header class="pub-adv-group__head">
                         <h2 id="adv-group-client">客户端兼容</h2>
-                        <p>按所用客户端调整，默认即可</p>
+                        <p>按使用的客户端选择兼容选项</p>
                       </header>
                       <div class="pub-option-grid">
                         <div class="pub-option">
                           <el-checkbox v-model="form.emoji" class="pub-check">Emoji</el-checkbox>
                           <PubHelp
                             title="Emoji"
-                            desc="在节点名称前自动添加地区或国旗 Emoji，便于在客户端中快速辨认节点地区。"
+                            desc="在节点名称前加上地区或国旗 Emoji，方便在客户端里快速辨认地区。"
                             example="香港节点显示为 🇭🇰 香港"
                           />
                         </div>
@@ -795,7 +795,7 @@ onMounted(async () => {
                           <el-checkbox v-model="form.expand" class="pub-check">展开规则全文</el-checkbox>
                           <PubHelp
                             title="展开规则全文"
-                            desc="将远程规则集展开为规则全文写入订阅；如果配置过大，或客户端支持 rule-provider，可关闭。"
+                            desc="把远程规则集展开成完整规则写入订阅；配置太大或客户端支持 rule-provider 时可以关闭。"
                             example="Clash 使用 rule-provider 时可关闭"
                           />
                         </div>
@@ -803,7 +803,7 @@ onMounted(async () => {
                           <el-checkbox v-model="form.appendType" class="pub-check">插入节点类型</el-checkbox>
                           <PubHelp
                             title="插入节点类型"
-                            desc="在节点名称后附加协议类型标记，方便在客户端里区分不同协议的节点。"
+                            desc="在节点名称后加上协议标记，方便在客户端里区分不同协议的节点。"
                             example="香港节点显示为 香港 [SS]"
                           />
                         </div>
@@ -811,7 +811,7 @@ onMounted(async () => {
                           <el-checkbox v-model="form.newName" class="pub-check">Clash 新字段名</el-checkbox>
                           <PubHelp
                             title="Clash 新字段名"
-                            desc="使用新版 Clash 字段 / 组名（proxies、proxy-groups、rules）；Mihomo / Clash Verge 等新客户端保持开启，旧客户端不兼容时关闭。"
+                            desc="使用新版 Clash 字段名（proxies、proxy-groups、rules）。Mihomo、Clash Verge Rev 等新客户端保持开启，旧客户端不兼容时再关闭。"
                             example="Mihomo / Clash Verge Rev 保持开启"
                           />
                         </div>
@@ -819,7 +819,7 @@ onMounted(async () => {
                           <el-checkbox v-model="form.clashDoh" class="pub-check">Clash.DoH</el-checkbox>
                           <PubHelp
                             title="Clash.DoH"
-                            desc="为 Clash 配置写入 DoH DNS 设置；仅当目标为 Clash 且客户端支持 DoH 时勾选。"
+                            desc="为 Clash 配置写入 DoH DNS 设置，仅在目标为 Clash 且客户端支持 DoH 时需要开启。"
                             example="Clash 启用 DoH 解析时勾选"
                           />
                         </div>
@@ -827,7 +827,7 @@ onMounted(async () => {
                           <el-checkbox v-model="form.surgeDoh" class="pub-check">Surge.DoH</el-checkbox>
                           <PubHelp
                             title="Surge.DoH"
-                            desc="为 Surge 配置写入 DoH DNS 设置；仅当目标为 Surge 时生效。"
+                            desc="为 Surge 配置写入 DoH DNS 设置，仅在目标为 Surge 时生效。"
                             example="Surge 配置使用 DoH 时勾选"
                           />
                         </div>
@@ -835,7 +835,7 @@ onMounted(async () => {
                           <el-checkbox v-model="form.singboxIpv6" class="pub-check">Sing-Box IPv6</el-checkbox>
                           <PubHelp
                             title="Sing-Box IPv6"
-                            desc="允许 Sing-Box 使用 IPv6 解析并连接节点；仅当目标为 Sing-Box 且节点 / 网络支持 IPv6 时勾选。"
+                            desc="允许 Sing-Box 通过 IPv6 解析并连接节点，仅在目标为 Sing-Box 且节点支持 IPv6 时开启。"
                             example="Sing-Box 节点含 IPv6 地址时勾选"
                           />
                         </div>
@@ -857,10 +857,10 @@ onMounted(async () => {
                 :disabled="!config.shortLink.enabled"
                 @click="generateShort"
               >
-                {{ creatingShort ? "生成中..." : "生成短链接" }}
+                {{ creatingShort ? "生成中…" : "生成短链接" }}
               </el-button>
               <el-button class="pub-main-btn pub-main-btn--ghost" :icon="ClipboardPaste" @click="openParse">
-                从URL解析
+                解析链接
               </el-button>
             </div>
 
@@ -870,7 +870,7 @@ onMounted(async () => {
               type="warning"
               :closable="false"
               show-icon
-              title="本站已关闭短链功能"
+              title="短链功能已关闭"
             />
             <el-text v-if="shortError" type="danger" size="small" class="pub-error">{{ shortError }}</el-text>
           </form>
@@ -911,7 +911,7 @@ onMounted(async () => {
                   </el-button>
                 </div>
                 <el-text v-if="longStale" type="warning" size="small" class="pub-warn">
-                  表单已修改，请重新生成。
+                  参数已修改，请重新生成。
                 </el-text>
               </div>
 
@@ -943,7 +943,7 @@ onMounted(async () => {
                   {{ formatDateTime(shortExpiresAt) }} 到期 · {{ shortRenewalHint }}
                 </el-text>
                 <el-text v-if="shortStale" type="warning" size="small" class="pub-warn">
-                  表单已修改，短链仍指向生成时的参数。
+                  参数已修改，短链仍对应上次生成的内容。
                 </el-text>
               </div>
             </div>
@@ -963,13 +963,13 @@ onMounted(async () => {
       class="pub-dialog"
       width="560px"
       align-center
-      title="从URL解析"
+      title="解析链接"
       @opened="parseTextarea?.focus()"
     >
       <p class="pub-dialog-desc">
-        可以从生成的长链接中解析信息，填入页面中去。
+        粘贴完整的订阅转换长链接，自动把参数填回表单。
       </p>
-      <label class="pub-field-label" for="parse-input">转换链接</label>
+      <label class="pub-field-label" for="parse-input">长链接</label>
       <PubTextarea
         id="parse-input"
         ref="parseTextarea"
@@ -984,7 +984,7 @@ onMounted(async () => {
         {{ parseError }}
       </el-text>
       <el-text type="info" size="small" class="pub-hint">
-        不会解析 <code>/d/&lt;code&gt;</code> 短链，避免暴露原始订阅地址。
+        不支持解析 <code>/d/&lt;code&gt;</code> 短链，以免暴露原始订阅地址。
       </el-text>
       <template #footer>
         <el-button @click="closeParse()">取消</el-button>
@@ -994,7 +994,7 @@ onMounted(async () => {
           :disabled="!parseInput.trim()"
           @click="confirmParse"
         >
-          解析并回填
+          解析并填入
         </el-button>
       </template>
     </el-dialog>

@@ -179,7 +179,7 @@ function collectSettingsErrors(): Record<string, string> {
   if (!inRange(f.logRetentionDays, 1, 3650)) errors.logRetentionDays = "日志最长保留天数需为 1–3650 的整数";
   if (!inRange(f.logMaxRows, 1000, 10000000)) errors.logMaxRows = "日志最大保留条数需为 1000–10000000 的整数";
   if (f.trustProxy && !f.trustedProxies.trim()) {
-    errors.trustedProxies = "开启信任反向代理时至少填写一个可信代理 IP 或网段";
+    errors.trustedProxies = "启用信任反向代理时，至少填写一个可信代理 IP 或网段";
   }
   if (!["online", "local", "auto", "off"].includes(f.geoMode)) errors.geoMode = "归属地查询模式无效";
   if (f.geoMode === "local" && !f.geoLocalDbPath.trim()) {
@@ -277,7 +277,7 @@ onMounted(() => {
       :dirty="settingsDirty"
       :dirty-count="dirtyCount"
       :saving="saving"
-      hint="保存后立即生效 · 可按 Ctrl/⌘ + S 快速保存"
+      hint="保存后立即生效，支持 Ctrl/⌘ + S 快捷保存"
       compact-hint="保存后立即生效"
       save-label="保存设置"
       @save="save"
@@ -544,7 +544,7 @@ onMounted(() => {
             <div class="flex items-start justify-between gap-4">
               <div>
                 <h4 class="st-settings-block-title">保存订阅快照</h4>
-                <p class="st-settings-block-desc">保存可识别的订阅响应原文并解析节点，相同内容自动去重</p>
+                <p class="st-settings-block-desc">保存可识别的订阅响应原文并解析节点，相同内容会自动去重</p>
               </div>
               <div class="flex shrink-0 items-center gap-2.5">
                 <UiSwitch v-model="form.snapshotEnabled" label="启用订阅快照" />

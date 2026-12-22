@@ -764,7 +764,7 @@ async function submitConverterBind() {
   }
   if (selectedConverterLinkedBackend.value) {
     clearModalErrors();
-    modalErrors.converter = "该转换器已关联托管后端，请直接编辑该后端";
+    modalErrors.converter = "这个转换器已关联托管后端，请直接编辑对应的后端";
     await focusModalError();
     return;
   }
@@ -849,7 +849,7 @@ async function confirmDelete() {
       :dirty="routingDirty"
       :dirty-count="routingDirtyCount"
       :saving="savingRouting"
-      hint="保存后立即生效 · 可按 Ctrl/⌘ + S 快速保存"
+      hint="保存后立即生效，支持 Ctrl/⌘ + S 快捷保存"
       compact-hint="保存后立即生效"
       save-label="保存分配设置"
       @save="saveRouting"
@@ -1357,7 +1357,7 @@ async function confirmDelete() {
             >
               <p class="text-xs font-medium text-ink">尚未部署转换器</p>
               <p class="st-hint !mt-1">
-                在「转换器」页部署 subconverter 后会自动登记为托管后端，也可直接回到这里关联。
+                在「转换器」页部署 subconverter 后会自动登记为托管后端，也可以直接在这里关联。
               </p>
               <UiButton class="mt-3" variant="quiet" size="sm" @click="goManageConverters">
                 <Server class="h-3.5 w-3.5" />
@@ -1388,7 +1388,7 @@ async function confirmDelete() {
                   @update:model-value="selectConverter"
                 />
                 <p v-if="modalErrors.converter" class="st-field-error" role="alert">{{ modalErrors.converter }}</p>
-                <p v-else class="st-hint">自动复用实例的运行地址与访问 Token，无需手动填写。</p>
+                <p v-else class="st-hint">会自动复用实例的运行地址和访问 Token，不需要手动填写。</p>
                 <p v-if="convertersError" class="st-hint text-warn">{{ convertersError }}</p>
               </div>
 
@@ -1416,7 +1416,7 @@ async function confirmDelete() {
               <template v-if="selectedConverter">
                 <template v-if="selectedConverterLinkedBackend">
                   <div class="rounded-field bg-ok-soft px-3 py-2 text-[11px] leading-relaxed text-ok">
-                    该转换器的地址与 Token 已由实例自动同步到托管后端，无需重复添加。点击下方“编辑该托管后端”可调整权重、启停、超时与标签。
+                    这个转换器的地址和 Token 已经自动同步到托管后端，不用重复添加。需要调整权重、启停、超时或标签时，点击下方「编辑该托管后端」。
                   </div>
                   <div class="flex flex-wrap items-center gap-2">
                     <UiButton variant="quiet" size="sm" @click="goManageConverters">管理转换器实例</UiButton>
@@ -1427,8 +1427,8 @@ async function confirmDelete() {
                   <div class="rounded-field bg-warn-soft px-3 py-2 text-[11px] leading-relaxed text-warn">
                     {{
                       selectedConverter.status === "running"
-                        ? "保存时会自动使用该实例当前运行地址与 Token 创建托管后端，无需手动填写。"
-                        : "该实例当前未运行。请先在「转换器」页启动实例，再回来关联为托管后端。"
+                        ? "保存时会自动使用实例当前的运行地址和 Token 创建托管后端，不需要手动填写。"
+                        : "实例还没运行，请先到「转换器」页启动，再回来关联为托管后端。"
                     }}
                   </div>
                   <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -1524,7 +1524,7 @@ async function confirmDelete() {
             />
             <p v-if="modalErrors.url && !modal.isManaged" class="st-field-error" role="alert">{{ modalErrors.url }}</p>
             <p v-if="modal.isManaged" class="st-hint">
-              托管后端的地址与 Token 由转换器实例自动维护，这里只需调整权重、启停、超时与标签。
+              托管后端的地址和 Token 由转换器实例自动维护，这里只需要调整权重、启停、超时和标签。
             </p>
             <UiButton
               v-if="modal.isManaged"
@@ -1549,12 +1549,12 @@ async function confirmDelete() {
               :placeholder="
                 modal.mode === 'edit' && modal.hasToken && !modal.clearToken
                   ? '留空则保持现有 Token 不变'
-                  : '填写后端的访问 Token，无需鉴权可留空'
+                  : '填写后端访问 Token；不需要鉴权可留空'
               "
               class="mono"
             />
             <div v-if="modal.mode === 'edit' && modal.hasToken" class="mt-2 flex items-center justify-between gap-2">
-              <p class="st-hint !mt-0">Token 仅保存在服务端，不会明文显示</p>
+              <p class="st-hint !mt-0">Token 只保存在服务端，不会明文显示</p>
               <UiButton @click="modal.clearToken = !modal.clearToken" variant="ghost" size="sm" class="h-7 px-2 text-[0.72rem]">
                 {{ modal.clearToken ? "取消清除" : "清除已保存 Token" }}
               </UiButton>

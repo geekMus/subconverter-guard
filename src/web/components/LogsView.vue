@@ -806,7 +806,7 @@ onBeforeUnmount(() => {
     <ConfirmDialog
       :open="confirmClearOpen"
       title="清空全部请求日志"
-      message="确认清空全部请求日志吗？此操作不可恢复，且不影响订阅快照、黑名单、后端与系统设置。"
+      message="确认清空全部请求日志？日志删除后无法恢复，订阅快照、黑名单、后端和系统设置不受影响。"
       confirm-label="清空请求日志"
       :loading="clearing"
       @update:open="confirmClearOpen = $event"

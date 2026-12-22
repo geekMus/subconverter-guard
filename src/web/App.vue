@@ -596,7 +596,7 @@ onBeforeUnmount(() => {
       <div v-if="usingDefaultPassword" class="st-credential-banner" role="alert">
         <ShieldAlert class="h-4 w-4 shrink-0" aria-hidden="true" />
         <span class="st-credential-banner-text">
-          当前仍在使用默认管理密码，请立即前往「系统 → 管理密码」修改。
+          还在使用默认管理密码，请尽快到「系统 → 管理密码」修改。
         </span>
         <UiButton class="st-credential-banner-action" variant="primary" size="sm" @click="goChangePassword">
           去修改
@@ -777,7 +777,7 @@ onBeforeUnmount(() => {
     <ConfirmDialog
       :open="pendingLeave !== null"
       title="放弃未保存的修改？"
-      :message="`当前页面还有 ${activeDirtyCount} 项未保存的更改，离开后将丢失。`"
+      :message="`还有 ${activeDirtyCount} 项修改没有保存，离开后会丢失。`"
       confirm-label="放弃修改并离开"
       cancel-label="继续编辑"
       @update:open="(value) => !value && (pendingLeave = null)"

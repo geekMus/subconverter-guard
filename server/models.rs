@@ -475,38 +475,38 @@ pub fn normalize_remote_configs(
         let label = item.label.trim();
         let url = item.url.trim();
         if group.is_empty() {
-            return Err(format!("远程配置第 {number} 项：分组不能为空"));
+            return Err(format!("远程配置第 {number} 项：请填写分组名称"));
         }
         if group.chars().count() > MAX_REMOTE_CONFIG_GROUP_CHARS {
             return Err(format!(
-                "远程配置第 {number} 项：分组最多 {MAX_REMOTE_CONFIG_GROUP_CHARS} 个字符"
+                "远程配置第 {number} 项：分组名称不能超过 {MAX_REMOTE_CONFIG_GROUP_CHARS} 个字符"
             ));
         }
         if group.chars().any(char::is_control) {
-            return Err(format!("远程配置第 {number} 项：分组不能包含控制字符"));
+            return Err(format!("远程配置第 {number} 项：分组名称不能包含控制字符"));
         }
         if label.is_empty() {
-            return Err(format!("远程配置第 {number} 项：名称不能为空"));
+            return Err(format!("远程配置第 {number} 项：请填写配置名称"));
         }
         if label.chars().count() > MAX_REMOTE_CONFIG_LABEL_CHARS {
             return Err(format!(
-                "远程配置第 {number} 项：名称最多 {MAX_REMOTE_CONFIG_LABEL_CHARS} 个字符"
+                "远程配置第 {number} 项：配置名称不能超过 {MAX_REMOTE_CONFIG_LABEL_CHARS} 个字符"
             ));
         }
         if label.chars().any(char::is_control) {
-            return Err(format!("远程配置第 {number} 项：名称不能包含控制字符"));
+            return Err(format!("远程配置第 {number} 项：配置名称不能包含控制字符"));
         }
         if url.is_empty() {
-            return Err(format!("远程配置第 {number} 项：配置地址不能为空"));
+            return Err(format!("远程配置第 {number} 项：请填写配置地址"));
         }
         if url.chars().count() > MAX_REMOTE_CONFIG_URL_CHARS {
             return Err(format!(
-                "远程配置第 {number} 项：配置地址最多 {MAX_REMOTE_CONFIG_URL_CHARS} 个字符"
+                "远程配置第 {number} 项：配置地址不能超过 {MAX_REMOTE_CONFIG_URL_CHARS} 个字符"
             ));
         }
         if url.chars().any(|c| c.is_control() || c.is_whitespace()) {
             return Err(format!(
-                "远程配置第 {number} 项：配置地址不能包含空白或控制字符"
+                "远程配置第 {number} 项：配置地址中不能包含空格或控制字符"
             ));
         }
         let valid_url = url::Url::parse(url).is_ok_and(|parsed| {
@@ -514,7 +514,7 @@ pub fn normalize_remote_configs(
         });
         if !valid_url {
             return Err(format!(
-                "远程配置第 {number} 项：配置地址需为有效的 http(s) URL"
+                "远程配置第 {number} 项：配置地址需为有效的 http(s) 链接"
             ));
         }
         normalized.push(RemoteConfigItem {
