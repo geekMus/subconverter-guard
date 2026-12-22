@@ -883,7 +883,7 @@ onMounted(() => {
             </el-button>
           </div>
           <div v-if="item.domains.length > 0" class="st-sub-domains mt-1 flex flex-wrap gap-1">
-            <span v-for="d in item.domains.slice(0, 2)" :key="d" class="mono text-[10.5px] text-ink-3">
+            <span v-for="d in item.domains.slice(0, 2)" :key="d" class="mono text-[11px] text-ink-3">
               {{ d }}
             </span>
           </div>
@@ -936,7 +936,7 @@ onMounted(() => {
         </template>
         <template #cell-traffic="{ row: item }">
           <template v-if="trafficInfo(item)">
-            <div class="st-sub-traffic-text mono text-[10px] whitespace-nowrap text-ink-3">
+            <div class="st-sub-traffic-text mono text-[11px] whitespace-nowrap text-ink-3">
               <span>{{ formatBytes(trafficInfo(item)!.used) }}</span>
               <span class="st-sub-traffic-sep"> / </span>
               <span class="st-sub-traffic-total">{{ formatBytes(trafficInfo(item)!.total) }}</span>
@@ -955,7 +955,7 @@ onMounted(() => {
                   :style="{ width: trafficInfo(item)!.percent + '%' }"
                 />
               </div>
-              <span class="mono shrink-0 text-[10px] text-ink-3">{{ trafficInfo(item)!.percent }}%</span>
+              <span class="mono shrink-0 text-[11px] text-ink-3">{{ trafficInfo(item)!.percent }}%</span>
             </div>
           </template>
           <span v-else class="text-ink-3">—</span>
@@ -1163,7 +1163,7 @@ onMounted(() => {
         <section class="space-y-2.5">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <p class="st-rule-title">订阅快照（{{ snapshots.length }}）</p>
-            <span class="text-[10.5px] text-ink-3">自动保存可识别订阅响应；相同内容自动去重</span>
+            <span class="text-[11px] text-ink-3">自动保存可识别订阅响应；相同内容自动去重</span>
           </div>
           <p v-if="snapshotsLoading && snapshots.length === 0" class="text-ink-3">正在加载订阅快照...</p>
           <p v-else-if="snapshotsError" class="text-danger">加载订阅快照失败：{{ snapshotsError }}</p>
@@ -1223,7 +1223,7 @@ onMounted(() => {
                 <el-tag class="st-pill">出现 {{ activeSnapshotSummary.seenCount }} 次</el-tag>
                 <el-tag class="st-pill">格式 {{ activeSnapshotSummary.target || "—" }}</el-tag>
               </div>
-              <p class="mt-2 text-[10.5px] text-ink-3">
+              <p class="mt-2 text-[11px] text-ink-3">
                 首次保存 {{ formatFullTime(activeSnapshotSummary.createdAt) }} · 最近出现
                 {{ formatFullTime(activeSnapshotSummary.lastSeenAt) }}
                 <template v-if="activeSnapshotSummary.backendName"> · 后端 {{ activeSnapshotSummary.backendName }}</template>
@@ -1248,7 +1248,7 @@ onMounted(() => {
                   <el-tag class="st-pill st-pill--danger">移除 {{ snapshotDiff.summary.removed }}</el-tag>
                   <el-tag class="st-pill st-pill--warn">变更 {{ snapshotDiff.summary.changed }}</el-tag>
                   <el-tag class="st-pill">未变 {{ snapshotDiff.summary.unchanged }}</el-tag>
-                  <span class="ml-auto text-[10.5px] text-ink-3">
+                  <span class="ml-auto text-[11px] text-ink-3">
                     基准 {{ formatFullTime(snapshotDiff.base.createdAt)
                     }}{{ snapshotDiff.base.target ? " · " + snapshotDiff.base.target : "" }}
                   </span>
@@ -1260,7 +1260,7 @@ onMounted(() => {
                   节点列表与上一版本一致
                 </p>
                 <div v-if="snapshotDiff.changed.length > 0" class="mt-2.5 space-y-1">
-                  <p class="text-[10.5px] text-ink-3">节点变更（{{ snapshotDiff.changed.length }}）</p>
+                  <p class="text-[11px] text-ink-3">节点变更（{{ snapshotDiff.changed.length }}）</p>
                   <div class="max-h-40 space-y-1 overflow-auto pr-1">
                     <div
                       v-for="(change, index) in snapshotDiff.changed"
@@ -1269,12 +1269,12 @@ onMounted(() => {
                     >
                       <span class="font-medium text-ink">{{ change.after.name }}</span>
                       <span class="text-warn">{{ change.fields.join(" / ") }}</span>
-                      <span class="mono min-w-0 break-all text-[10.5px] text-ink-3">{{ changeDetailText(change) }}</span>
+                      <span class="mono min-w-0 break-all text-[11px] text-ink-3">{{ changeDetailText(change) }}</span>
                     </div>
                   </div>
                 </div>
                 <div v-if="snapshotDiff.added.length > 0" class="mt-2.5 space-y-1">
-                  <p class="text-[10.5px] text-ok">新增节点（{{ snapshotDiff.added.length }}）</p>
+                  <p class="text-[11px] text-ok">新增节点（{{ snapshotDiff.added.length }}）</p>
                   <div class="flex max-h-28 flex-wrap gap-1 overflow-auto pr-1">
                     <el-tag
                       v-for="(node, index) in snapshotDiff.added"
@@ -1283,12 +1283,12 @@ onMounted(() => {
                       :title="nodeChipTitle(node)"
                     >
                       <span class="font-medium text-ink">{{ node.name }}</span>
-                      <span class="mono text-[10px] text-ink-3">{{ node.protocol || "unknown" }} · {{ nodeEndpoint(node) }}</span>
+                      <span class="mono text-[11px] text-ink-3">{{ node.protocol || "unknown" }} · {{ nodeEndpoint(node) }}</span>
                     </el-tag>
                   </div>
                 </div>
                 <div v-if="snapshotDiff.removed.length > 0" class="mt-2.5 space-y-1">
-                  <p class="text-[10.5px] text-danger">移除节点（{{ snapshotDiff.removed.length }}）</p>
+                  <p class="text-[11px] text-danger">移除节点（{{ snapshotDiff.removed.length }}）</p>
                   <div class="flex max-h-28 flex-wrap gap-1 overflow-auto pr-1">
                     <el-tag
                       v-for="(node, index) in snapshotDiff.removed"
@@ -1297,7 +1297,7 @@ onMounted(() => {
                       :title="nodeChipTitle(node)"
                     >
                       <span class="font-medium text-ink line-through decoration-danger/60">{{ node.name }}</span>
-                      <span class="mono text-[10px] text-ink-3">{{ node.protocol || "unknown" }} · {{ nodeEndpoint(node) }}</span>
+                      <span class="mono text-[11px] text-ink-3">{{ node.protocol || "unknown" }} · {{ nodeEndpoint(node) }}</span>
                     </el-tag>
                   </div>
                 </div>
@@ -1348,7 +1348,7 @@ onMounted(() => {
                   </UiButton>
                 </template>
                 <template #expanded="{ row: node }">
-                  <UiScrollArea as="pre" axis="both" class="mono max-h-48 whitespace-pre-wrap break-all px-3 py-2 text-[10.5px] leading-relaxed text-ink-2">{{ formatNodeDetail(node) }}</UiScrollArea>
+                  <UiScrollArea as="pre" axis="both" class="mono max-h-48 whitespace-pre-wrap break-all px-3 py-2 text-[11px] leading-relaxed text-ink-2">{{ formatNodeDetail(node) }}</UiScrollArea>
                 </template>
               </DataTable>
             </template>
@@ -1358,7 +1358,7 @@ onMounted(() => {
         <section class="space-y-2.5">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <p class="st-rule-title">最近请求（{{ detailLogs.length }}）</p>
-            <span class="text-[10.5px] text-ink-3">点击切换下方详情，最多显示最近 50 条</span>
+            <span class="text-[11px] text-ink-3">点击切换下方详情，最多显示最近 50 条</span>
           </div>
           <p v-if="detailLogsLoading && detailLogs.length === 0" class="text-ink-3">正在加载最近请求...</p>
           <p v-else-if="detailLogsError" class="text-danger">加载最近请求失败：{{ detailLogsError }}</p>
@@ -1396,7 +1396,7 @@ onMounted(() => {
         <section class="space-y-2.5">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <p class="st-rule-title">请求详情</p>
-            <span v-if="detailLog" class="mono text-[10.5px] text-ink-3">
+            <span v-if="detailLog" class="mono text-[11px] text-ink-3">
               日志 #{{ detailLog.id }} · {{ formatFullTime(detailLog.ts) }}
             </span>
           </div>

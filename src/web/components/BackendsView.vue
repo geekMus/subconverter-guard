@@ -1210,21 +1210,21 @@ async function confirmDelete() {
 
         <div class="st-backend-stats mt-3 grid grid-cols-4 gap-2 p-2.5 text-center">
           <div>
-            <div class="text-[10px] text-ink-3">请求</div>
+            <div class="text-[11px] text-ink-3">请求</div>
             <div class="mono mt-0.5 text-sm font-medium text-ink">{{ b.requests }}</div>
           </div>
           <div>
-            <div class="text-[10px] text-ink-3">失败</div>
+            <div class="text-[11px] text-ink-3">失败</div>
             <div class="mono mt-0.5 text-sm font-medium" :class="b.failures > 0 ? 'text-danger' : 'text-ink'">
               {{ b.failures }}
             </div>
           </div>
           <div title="其他后端失败后，改由本后端处理的次数">
-            <div class="text-[10px] text-ink-3">接手</div>
+            <div class="text-[11px] text-ink-3">接手</div>
             <div class="mono mt-0.5 text-sm font-medium text-ink">{{ b.failoversIn }}</div>
           </div>
           <div>
-            <div class="text-[10px] text-ink-3">延迟</div>
+            <div class="text-[11px] text-ink-3">延迟</div>
             <div class="mono mt-0.5 text-sm font-medium text-ink">{{ formatLatency(b) }}</div>
           </div>
         </div>
@@ -1246,7 +1246,7 @@ async function confirmDelete() {
               :title="h.requests > 0 ? `${formatTime(h.ts)} · ${h.requests} 次请求 / ${h.failures} 次失败` : undefined"
             />
           </div>
-          <span class="shrink-0 text-[10.5px] text-ink-3" title="权重越高，分到的请求越多">
+          <span class="shrink-0 text-[11px] text-ink-3" title="权重越高，分到的请求越多">
             权重 {{ b.weight }}
             <template v-if="b.timeoutMs"> · 超时 {{ b.timeoutMs }} ms</template>
           </span>

@@ -254,7 +254,7 @@ html.dark {
   border-radius: 999px;
   background: color-mix(in srgb, var(--st-ink-3) 14%, transparent);
   color: var(--st-ink-3);
-  font-size: 10px;
+  font-size: 11px;
   line-height: 1;
 }
 
@@ -770,7 +770,7 @@ html.dark {
   background: var(--st-bg-soft);
   color: var(--st-ink-2);
   font-family: inherit;
-  font-size: 10.5px;
+  font-size: 11px;
   font-weight: 500;
   line-height: 1;
   white-space: nowrap;
@@ -898,7 +898,7 @@ html.dark {
 .el-menu.st-sidebar-nav .el-menu-item-group__title {
   padding: 16px 10px 5px;
   color: var(--st-ink-3);
-  font-size: 10.5px;
+  font-size: 11px;
   font-weight: 650;
   letter-spacing: 0.08em;
   line-height: 1.4;
@@ -1026,7 +1026,7 @@ html.dark {
 /* Tag variants */
 .el-tag.st-pill.st-pill--compact {
   padding: 0 6px;
-  font-size: 10px;
+  font-size: 11px;
 }
 .el-tag.st-pill.st-pill--action {
   cursor: pointer;
@@ -1049,7 +1049,7 @@ html.dark {
   background: var(--st-brand-soft);
   color: var(--st-brand-text);
   font-family: var(--st-font-mono);
-  font-size: 10.5px;
+  font-size: 11px;
   line-height: 1.5;
   text-overflow: ellipsis;
   vertical-align: middle;
@@ -1175,7 +1175,7 @@ html.dark {
   background: var(--st-bg-soft);
   color: var(--st-ink-3);
   font-family: var(--st-font-mono);
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 400;
   line-height: 1.45;
   text-overflow: ellipsis;
@@ -1193,7 +1193,7 @@ html.dark {
   border-radius: 50%;
   background: var(--st-bg-soft);
   color: var(--st-ink-3);
-  font-size: 10.5px;
+  font-size: 11px;
 }
 
 /* Dark-theme Element Plus color mapping (html.dark overrides the library dark vars). */

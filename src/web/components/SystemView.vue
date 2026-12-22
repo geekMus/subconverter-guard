@@ -791,7 +791,7 @@ onMounted(() => {
             <div class="mono whitespace-nowrap text-ink-3">{{ item.ip }}</div>
             <div
               v-if="ipGeoText(item.ip)"
-              class="mt-0.5 max-w-[220px] truncate text-[10px] text-ink-3"
+              class="mt-0.5 max-w-[220px] truncate text-[11px] text-ink-3"
               :title="ipGeoText(item.ip)"
             >
               {{ ipGeoText(item.ip) }}

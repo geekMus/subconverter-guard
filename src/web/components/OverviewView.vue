@@ -336,7 +336,7 @@ const rankingGroups = computed(() => {
                 <span class="mono st-rank-value">{{ item.value }}</span>
                 <span
                   v-if="group.key === 'ips' && ipGeoText(item.value)"
-                  class="mt-0.5 block truncate text-[10px] leading-tight text-ink-3"
+                  class="mt-0.5 block truncate text-[11px] leading-tight text-ink-3"
                   :title="ipGeoText(item.value)"
                 >
                   {{ ipGeoText(item.value) }}

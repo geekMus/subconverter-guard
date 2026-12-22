@@ -779,7 +779,7 @@ onMounted(() => {
                 <p class="st-hint">留空则不显示提供者</p>
               </div>
               <div class="rounded-field border border-line bg-soft px-3.5 py-3">
-                <p class="text-[10.5px] tracking-[0.06em] text-ink-3">当前 /version 返回</p>
+                <p class="text-[11px] tracking-[0.06em] text-ink-3">当前 /version 返回</p>
                 <code class="mono mt-1 block break-all text-[12px] text-ink">{{ versionPreview }}</code>
               </div>
             </div>
@@ -1047,7 +1047,7 @@ onMounted(() => {
   gap: 2px;
   background: color-mix(in srgb, #000 60%, transparent);
   color: #fff;
-  font-size: 10.5px;
+  font-size: 11px;
   font-weight: 600;
   line-height: 1.2;
   opacity: 0;
