@@ -2,7 +2,14 @@
 import type { BlacklistType, RequestLogRecord } from "@shared/types";
 import { Copy, ShieldBan } from "lucide-vue-next";
 import { copyToClipboard } from "../clipboard";
-import { ACTION_META, BLACKLIST_TYPE_META, formatBytes, formatExpireUnix } from "../format";
+import {
+  ACTION_META,
+  BLACKLIST_TYPE_META,
+  formatBytes,
+  formatExpireUnix,
+  formatLatencyMs,
+  requestUrlOf,
+} from "../format";
 import { ipGeoText } from "../ipGeo";
 import UiButton from "./ui/UiButton.vue";
 
@@ -18,12 +25,12 @@ const emit = defineEmits<{
 function outcomeLabel(outcome: string): string {
   const map: Record<string, string> = {
     success: "成功",
-    client_error: "请求有误",
-    http_5xx: "后端异常",
-    rate_limited: "后端请求过多",
+    client_error: "客户端错误",
+    http_5xx: "后端 5xx",
+    rate_limited: "后端限流",
     timeout: "超时",
     connect_error: "连接失败",
-    body_error: "返回内容读取失败",
+    body_error: "响应读取失败",
   };
   return map[outcome] ?? outcome;
 }
@@ -36,16 +43,16 @@ function outcomeTone(outcome: string): string {
 }
 
 function cacheMeta(status: string | null): { label: string; className: string } | null {
-  if (status === "hit") return { label: "使用缓存", className: "st-pill--ok" };
-  if (status === "coalesced") return { label: "同时请求合并", className: "st-pill--accent" };
-  if (status === "stale") return { label: "使用过期缓存", className: "st-pill--warn" };
+  if (status === "hit") return { label: "缓存命中", className: "st-pill--ok" };
+  if (status === "coalesced") return { label: "请求合并", className: "st-pill--accent" };
+  if (status === "stale") return { label: "过期缓存兜底", className: "st-pill--warn" };
   return null;
 }
 
-async function copyText(text: string) {
+async function copyText(text: string, label = "") {
   try {
     await copyToClipboard(text);
-    emit("notify", "已复制到剪贴板", "ok");
+    emit("notify", label ? `已复制${label}` : "已复制到剪贴板", "ok");
   } catch {
     emit("notify", "复制失败，请手动选中复制", "err");
   }
@@ -61,16 +68,20 @@ async function copyText(text: string) {
           <span class="mono font-normal opacity-70">{{ log.statusCode }}</span>
         </el-tag>
         <el-tag class="st-pill">
-          耗时 <span class="mono text-ink">{{ log.latencyMs }} ms</span>
+          耗时 <span class="mono text-ink">{{ formatLatencyMs(log.latencyMs) }}</span>
         </el-tag>
         <el-tag class="st-pill">
-          返回大小 <span class="mono text-ink">{{ formatBytes(log.responseBytes) }}</span>
+          响应大小 <span class="mono text-ink">{{ formatBytes(log.responseBytes) }}</span>
         </el-tag>
         <el-tag v-if="log.backendName" class="st-pill">
           后端 <span class="text-ink">{{ log.backendName }}</span>
         </el-tag>
-        <el-tag v-if="log.nodeCount != null" class="st-pill" title="仅统计可识别订阅格式；旧日志或未知格式为空">
-          节点数 <span class="mono text-ink">{{ log.nodeCount }}</span>
+        <el-tag
+          v-if="log.nodeCount != null"
+          class="st-pill"
+          title="订阅响应中可识别的节点数量；非订阅响应或旧日志为空"
+        >
+          订阅节点数 <span class="mono text-ink">{{ log.nodeCount }}</span>
         </el-tag>
         <el-tag
           v-if="log.cacheStatus && cacheMeta(log.cacheStatus)"
@@ -97,7 +108,7 @@ async function copyText(text: string) {
 
       <!-- Attempt chain -->
       <section v-if="log.attempts && log.attempts.length > 0" class="space-y-2.5">
-        <p class="st-rule-title">尝试过程（共 {{ log.attempts.length }} 次）</p>
+        <p class="st-rule-title">后端尝试记录（共 {{ log.attempts.length }} 次）</p>
         <div class="space-y-1.5">
           <div
             v-for="(attempt, idx) in log.attempts"
@@ -110,7 +121,7 @@ async function copyText(text: string) {
               {{ outcomeLabel(attempt.outcome) }}
             </el-tag>
             <span v-if="attempt.status" class="mono text-ink-2">{{ attempt.status }}</span>
-            <span class="mono text-ink-3">{{ attempt.latencyMs }} ms</span>
+            <span class="mono text-ink-3">{{ formatLatencyMs(attempt.latencyMs) }}</span>
             <span
               v-if="attempt.error"
               class="min-w-0 flex-1 truncate text-[11px] text-danger"
@@ -127,16 +138,16 @@ async function copyText(text: string) {
         v-if="log.matchedRuleValue"
         class="rounded-card border border-danger/25 bg-danger-soft p-4"
       >
-        <div class="font-medium text-danger">被黑名单规则 #{{ log.matchedRuleId }} 拦截</div>
+        <div class="font-medium text-danger">命中黑名单规则 #{{ log.matchedRuleId }}</div>
         <div class="st-code-block mt-2 !border-transparent !bg-transparent !px-0 !py-0 text-ink">
           [{{ log.matchedRuleType ? (BLACKLIST_TYPE_META[log.matchedRuleType]?.label ?? log.matchedRuleType) : "规则" }}]
           {{ log.matchedRuleValue }}
         </div>
       </div>
 
-      <!-- Basic info -->
+      <!-- Request info -->
       <section class="space-y-2.5">
-        <p class="st-rule-title">基本信息</p>
+        <p class="st-rule-title">请求信息</p>
         <dl class="space-y-2.5 rounded-card border border-line bg-soft p-4">
           <div class="flex items-start justify-between gap-4">
             <dt class="shrink-0 text-ink-3">客户端 IP</dt>
@@ -148,26 +159,29 @@ async function copyText(text: string) {
             </dd>
           </div>
           <div class="flex items-start justify-between gap-4">
-            <dt class="shrink-0 text-ink-3">请求路径</dt>
-            <dd class="mono min-w-0 text-right break-all text-ink">
-              {{ log.method }} {{ log.path }}
+            <dt class="shrink-0 text-ink-3">请求方法</dt>
+            <dd class="mono text-ink">{{ log.method }}</dd>
+          </div>
+          <div class="flex items-start justify-between gap-4">
+            <dt class="shrink-0 text-ink-3">请求地址</dt>
+            <dd class="flex min-w-0 items-start justify-end gap-1.5">
+              <div class="mono min-w-0 break-all text-right text-ink">{{ requestUrlOf(log) }}</div>
+              <el-button
+                class="st-el-icon-btn h-7 w-7 shrink-0"
+                title="复制完整请求地址"
+                aria-label="复制完整请求地址"
+                @click="copyText(requestUrlOf(log), '请求地址')"
+              >
+                <Copy class="h-3.5 w-3.5" />
+              </el-button>
             </dd>
           </div>
           <div class="flex items-start justify-between gap-4">
-            <dt class="shrink-0 text-ink-3">转换格式</dt>
+            <dt class="shrink-0 text-ink-3">目标格式</dt>
             <dd class="mono text-ink">{{ log.target || "—" }}</dd>
           </div>
-          <div
-            v-if="log.queryRaw && log.responseKind !== 'subscription'"
-            class="flex items-start justify-between gap-4"
-          >
-            <dt class="shrink-0 text-ink-3">请求查询</dt>
-            <dd class="mono min-w-0 text-right break-all text-ink-2">
-              {{ log.queryRaw }}
-            </dd>
-          </div>
           <div class="flex items-start justify-between gap-4">
-            <dt class="shrink-0 text-ink-3">客户端标识（User-Agent）</dt>
+            <dt class="shrink-0 text-ink-3">User-Agent</dt>
             <dd class="mono min-w-0 text-right break-all text-ink">
               {{ log.userAgent || "—" }}
             </dd>
@@ -188,16 +202,16 @@ async function copyText(text: string) {
             <div class="flex shrink-0 items-center gap-0.5">
               <el-button
                 class="st-el-icon-btn h-7 w-7"
-                title="复制"
+                title="复制订阅 ID"
                 aria-label="复制订阅 ID"
-                @click="copyText(id)"
+                @click="copyText(id, '订阅 ID')"
               >
                 <Copy class="h-3.5 w-3.5" />
               </el-button>
               <el-button
                 class="st-el-icon-btn st-el-icon-btn--danger h-7 w-7"
-                title="拉黑该订阅 ID"
-                aria-label="拉黑该订阅 ID"
+                title="将该订阅 ID 加入黑名单"
+                aria-label="将该订阅 ID 加入黑名单"
                 @click="
                   emit('quickBan', { type: 'sub_id', pattern: id, reason: `来自日志 #${log.id}` })
                 "
@@ -208,14 +222,14 @@ async function copyText(text: string) {
           </div>
         </div>
         <p v-else-if="log.responseKind === 'other'" class="text-ink-3">
-          没有识别到订阅 ID（后端返回未识别为订阅配置）
+          未识别到订阅 ID（后端响应未被识别为订阅配置）
         </p>
-        <p v-else class="text-ink-3">没有识别到订阅 ID</p>
+        <p v-else class="text-ink-3">未识别到订阅 ID</p>
       </section>
 
       <!-- Sub URLs -->
       <section class="space-y-2.5">
-        <p class="st-rule-title">订阅地址（{{ log.subUrls.length }}）</p>
+        <p class="st-rule-title">上游订阅地址（{{ log.subUrls.length }}）</p>
         <div v-if="log.subUrls.length > 0" class="space-y-2">
           <div
             v-for="u in log.subUrls"
@@ -224,30 +238,30 @@ async function copyText(text: string) {
           >
             <div class="mono break-all text-ink">{{ u }}</div>
             <div class="mt-2.5 flex flex-wrap items-center gap-1">
-              <UiButton @click="copyText(u)" variant="ghost" size="sm" class="h-7 px-2 text-[0.72rem]">
+              <UiButton @click="copyText(u, '订阅地址')" variant="ghost" size="sm" class="h-7 px-2 text-[0.72rem]">
                 <Copy class="h-3 w-3" /> 复制地址
               </UiButton>
               <UiButton @click=" emit('quickBan', { type: 'url', pattern: u, reason: `来自日志 #${log.id}` }) " variant="ghost" size="sm" class="h-7 px-2 text-[0.72rem] hover:text-danger">
-                <ShieldBan class="h-3 w-3" /> 拉黑该地址
+                <ShieldBan class="h-3 w-3" /> 加入黑名单
               </UiButton>
             </div>
           </div>
         </div>
         <p v-else-if="log.responseKind === 'other'" class="text-ink-3">
-          未记录订阅地址（后端返回未识别为订阅配置）
+          未识别到订阅地址（后端响应未被识别为订阅配置）
         </p>
-        <p v-else class="text-ink-3">没有订阅地址参数</p>
+        <p v-else class="text-ink-3">未识别到订阅地址参数</p>
       </section>
 
       <!-- Domains -->
       <section v-if="log.subDomains.length > 0" class="space-y-2.5">
-        <p class="st-rule-title">订阅域名</p>
+        <p class="st-rule-title">上游订阅域名</p>
         <div class="flex flex-wrap gap-1.5">
           <el-tag
             v-for="d in log.subDomains"
             :key="d"
             class="st-pill st-pill--action"
-            title="点击拉黑该域名"
+            title="点击将该域名加入黑名单"
             @click="
               emit('quickBan', { type: 'domain', pattern: d, reason: `来自日志 #${log.id}` })
             "
@@ -289,7 +303,7 @@ async function copyText(text: string) {
 
       <!-- Error -->
       <section v-if="log.errorMessage" class="space-y-2.5">
-        <p class="st-rule-title">响应 / 错误摘要</p>
+        <p class="st-rule-title">错误详情</p>
         <pre
           class="mono rounded-field bg-danger-soft p-3 text-[11px] leading-relaxed break-all whitespace-pre-wrap text-danger"
         >{{ log.errorMessage }}</pre>

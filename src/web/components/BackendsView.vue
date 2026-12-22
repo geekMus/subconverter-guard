@@ -959,9 +959,9 @@ async function confirmDelete() {
         class="mt-4 flex flex-wrap items-center gap-x-4 gap-y-1.5 rounded-field border border-line bg-soft px-3 py-2 text-[11px] text-ink-3"
       >
         <span>已缓存 <strong class="mono text-ink">{{ cacheStats.entries }}</strong> / {{ cacheStats.maxEntries }} 条</span>
-        <span>直接复用 <strong class="mono text-ok">{{ cacheStats.hits }}</strong></span>
-        <span>重新请求 <strong class="mono text-ink">{{ cacheStats.misses }}</strong></span>
-        <span>同时请求合并 <strong class="mono text-brand-text">{{ cacheStats.coalesced }}</strong></span>
+        <span>缓存命中 <strong class="mono text-ok">{{ cacheStats.hits }}</strong></span>
+        <span>缓存未命中 <strong class="mono text-ink">{{ cacheStats.misses }}</strong></span>
+        <span>请求合并 <strong class="mono text-brand-text">{{ cacheStats.coalesced }}</strong></span>
         <span>过期缓存兜底 <strong class="mono text-warn">{{ cacheStats.staleHits }}</strong></span>
         <span>超出容量清理 <strong class="mono text-ink">{{ cacheStats.evictions }}</strong></span>
       </div>

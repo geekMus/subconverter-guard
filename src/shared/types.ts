@@ -20,6 +20,7 @@ export interface RequestLogRecord {
   method: string;
   path: string;
   queryRaw: string;
+  requestUrl: string;
   target: string;
   configUrl: string;
   subUrls: string[];

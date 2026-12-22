@@ -1,4 +1,4 @@
-import type { BlacklistType, RequestAction } from "@shared/types";
+import type { BlacklistType, RequestAction, RequestLogRecord } from "@shared/types";
 
 export const BLACKLIST_TYPE_META: Record<BlacklistType, { label: string; placeholder: string; hint: string }> = {
   ip: {
@@ -43,7 +43,7 @@ export const ACTION_META: Record<RequestAction, { label: string; className: stri
     className: "st-pill--danger",
   },
   ratelimit: {
-    label: "频率限制",
+    label: "限流",
     className: "st-pill--warn",
   },
   error: {
@@ -51,6 +51,16 @@ export const ACTION_META: Record<RequestAction, { label: string; className: stri
     className: "st-pill--error",
   },
 };
+
+export function requestUrlOf(
+  log: Pick<RequestLogRecord, "requestUrl" | "path" | "queryRaw">,
+): string {
+  const stored = (log.requestUrl || "").trim();
+  if (stored) return stored;
+  const path = log.path || "";
+  const query = log.queryRaw || "";
+  return query ? `${path}?${query}` : path;
+}
 
 export function formatTime(ts: number): string {
   const d = new Date(ts);

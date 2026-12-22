@@ -350,16 +350,16 @@ function collectSettingsErrors(): Record<string, string> {
   const f = form;
   const errors: Record<string, string> = {};
   if (f.rateLimitEnabled) {
-    if (!inRange(f.rateLimitWindowSec, 1, 3600)) errors.rateLimitWindowSec = "统计时间段需为 1–3600 秒";
-    if (!inRange(f.rateLimitMax, 1, 100000)) errors.rateLimitMax = "单 IP 最大请求数需为 1–100000 的整数";
+    if (!inRange(f.rateLimitWindowSec, 1, 3600)) errors.rateLimitWindowSec = "统计窗口需为 1–3600 秒";
+    if (!inRange(f.rateLimitMax, 1, 100000)) errors.rateLimitMax = "单 IP 请求上限需为 1–100000 的整数";
     if (f.autoBanEnabled) {
-      if (!inRange(f.autoBanThreshold, 5, 100000)) errors.autoBanThreshold = "触发次数需为 5–100000 的整数";
+      if (!inRange(f.autoBanThreshold, 5, 100000)) errors.autoBanThreshold = "触发限流次数需为 5–100000 的整数";
       if (!inRange(f.autoBanDurationMin, 1, 31536000)) errors.autoBanDurationMin = "封禁时长需为 1–31536000 分钟";
     }
   }
   if (f.subIdRateLimitEnabled) {
-    if (!inRange(f.subIdRateLimitWindowSec, 1, 3600)) errors.subIdRateLimitWindowSec = "统计时间段需为 1–3600 秒";
-    if (!inRange(f.subIdRateLimitMax, 1, 100000)) errors.subIdRateLimitMax = "单订阅 ID 最大请求数需为 1–100000 的整数";
+    if (!inRange(f.subIdRateLimitWindowSec, 1, 3600)) errors.subIdRateLimitWindowSec = "统计窗口需为 1–3600 秒";
+    if (!inRange(f.subIdRateLimitMax, 1, 100000)) errors.subIdRateLimitMax = "单订阅 ID 请求上限需为 1–100000 的整数";
   }
   if (!inRange(f.logRetentionDays, 1, 3650)) errors.logRetentionDays = "日志最长保留天数需为 1–3650 的整数";
   if (!inRange(f.logMaxRows, 1000, 10000000)) errors.logMaxRows = "日志最大保留条数需为 1000–10000000 的整数";
@@ -585,16 +585,16 @@ onMounted(() => {
             <div class="st-settings-block rounded-card border border-line bg-soft p-3.5">
               <div class="flex items-start justify-between gap-4">
                 <div>
-                  <h4 class="st-settings-block-title">频率限制</h4>
-                  <p class="st-settings-block-desc">限制单个 IP 的请求频率，超出返回 429</p>
+                  <h4 class="st-settings-block-title">请求限流</h4>
+                  <p class="st-settings-block-desc">限制单个客户端 IP 的请求速率，超出返回 429</p>
                 </div>
                 <div class="flex shrink-0 items-center gap-2.5">
-                  <UiSwitch v-model="form.rateLimitEnabled" label="启用频率限制" />
+                  <UiSwitch v-model="form.rateLimitEnabled" label="启用请求限流" />
                 </div>
               </div>
               <div v-if="form.rateLimitEnabled" class="mt-3 grid grid-cols-2 gap-3">
                 <div>
-                  <label class="st-label st-label--required">统计时间段（秒）</label>
+                  <label class="st-label st-label--required">统计窗口（秒）</label>
                   <el-input-number
                     v-model="form.rateLimitWindowSec"
                     :min="1"
@@ -609,7 +609,7 @@ onMounted(() => {
                   </p>
                 </div>
                 <div>
-                  <label class="st-label st-label--required">单 IP 最大请求数</label>
+                  <label class="st-label st-label--required">单 IP 请求上限</label>
                   <el-input-number
                     v-model="form.rateLimitMax"
                     :min="1"
@@ -630,7 +630,7 @@ onMounted(() => {
               <div class="flex items-start justify-between gap-4">
                 <div>
                   <h4 class="st-settings-block-title">自动封禁</h4>
-                  <p class="st-settings-block-desc">频繁触发频率限制后自动临时拉黑 IP</p>
+                  <p class="st-settings-block-desc">频繁触发限流后自动临时封禁客户端 IP</p>
                 </div>
                 <div class="flex shrink-0 items-center gap-2.5">
                   <UiSwitch
@@ -642,7 +642,7 @@ onMounted(() => {
               </div>
               <div v-if="form.rateLimitEnabled && form.autoBanEnabled" class="mt-3 grid grid-cols-2 gap-3">
                 <div>
-                  <label class="st-label st-label--required">触发次数</label>
+                  <label class="st-label st-label--required">触发限流次数</label>
                   <el-input-number
                     v-model="form.autoBanThreshold"
                     :min="5"
@@ -676,19 +676,19 @@ onMounted(() => {
             <div class="st-settings-block rounded-card border border-line bg-soft p-3.5">
               <div class="flex items-start justify-between gap-4">
                 <div>
-                  <h4 class="st-settings-block-title">订阅 ID 频率限制</h4>
-                  <p class="st-settings-block-desc">按订阅 ID 单独限制请求频率</p>
+                  <h4 class="st-settings-block-title">订阅 ID 限流</h4>
+                  <p class="st-settings-block-desc">按订阅 ID 单独限制请求速率</p>
                 </div>
                 <div class="flex shrink-0 items-center gap-2.5">
                   <UiSwitch
                     v-model="form.subIdRateLimitEnabled"
-                    label="启用订阅 ID 频率限制"
+                    label="启用订阅 ID 限流"
                   />
                 </div>
               </div>
               <div v-if="form.subIdRateLimitEnabled" class="mt-3 grid grid-cols-2 gap-3">
                 <div>
-                  <label class="st-label st-label--required">统计时间段（秒）</label>
+                  <label class="st-label st-label--required">统计窗口（秒）</label>
                   <el-input-number
                     v-model="form.subIdRateLimitWindowSec"
                     :min="1"
@@ -703,7 +703,7 @@ onMounted(() => {
                   </p>
                 </div>
                 <div>
-                  <label class="st-label st-label--required">单订阅 ID 最大请求数</label>
+                  <label class="st-label st-label--required">单订阅 ID 请求上限</label>
                   <el-input-number
                     v-model="form.subIdRateLimitMax"
                     :min="1"
@@ -866,7 +866,7 @@ onMounted(() => {
                 </p>
               </div>
               <div>
-                <label class="st-label st-label--required">容量上限 MB</label>
+                <label class="st-label st-label--required">容量上限（MB）</label>
                 <el-input-number
                   v-model="form.snapshotMaxTotalMb"
                   :min="1"

@@ -77,6 +77,58 @@ fn upstream_user_agent(headers: &HeaderMap) -> Option<HeaderValue> {
     }
 }
 
+fn header_first_token(headers: &HeaderMap, name: &str) -> Option<String> {
+    headers
+        .get(name)
+        .and_then(|value| value.to_str().ok())
+        .map(|value| value.split(',').next().unwrap_or("").trim().to_string())
+        .filter(|value| !value.is_empty())
+}
+
+fn sanitize_request_host(raw: &str) -> Option<String> {
+    let host = raw.trim();
+    if host.is_empty() || host.len() > 255 {
+        return None;
+    }
+    if host
+        .chars()
+        .any(|c| c.is_control() || c.is_whitespace() || matches!(c, '/' | '?' | '#' | '@' | '\\'))
+    {
+        return None;
+    }
+    Some(host.to_string())
+}
+
+/// Reconstruct the client-facing request URL for audit logs. Forwarded headers
+/// are only trusted when reverse-proxy IP passthrough is enabled.
+fn build_request_url(headers: &HeaderMap, path: &str, query_raw: &str, trust_proxy: bool) -> String {
+    let host = if trust_proxy {
+        header_first_token(headers, "x-forwarded-host").or_else(|| header_first_token(headers, "host"))
+    } else {
+        header_first_token(headers, "host")
+    };
+    let scheme = if trust_proxy {
+        header_first_token(headers, "x-forwarded-proto")
+            .map(|value| value.to_ascii_lowercase())
+            .filter(|value| value == "http" || value == "https")
+            .unwrap_or_else(|| "http".into())
+    } else {
+        "http".into()
+    };
+    let mut url = String::new();
+    if let Some(host) = host.as_deref().and_then(sanitize_request_host) {
+        url.push_str(&scheme);
+        url.push_str("://");
+        url.push_str(&host);
+    }
+    url.push_str(path);
+    if !query_raw.is_empty() {
+        url.push('?');
+        url.push_str(query_raw);
+    }
+    url
+}
+
 fn cache_key_for(path: &str, query_raw: &str, headers: &HeaderMap) -> String {
     let user_agent = upstream_user_agent(headers)
         .map(|value| String::from_utf8_lossy(value.as_bytes()).into_owned())
@@ -141,6 +193,7 @@ struct RequestMeta<'a> {
     start: Instant,
     method: &'a Method,
     query_raw: &'a str,
+    request_url: &'a str,
     client_ip: &'a str,
     user_agent: &'a str,
     parsed: &'a ParsedSubRequest,
@@ -233,6 +286,7 @@ fn write_log(
         method: meta.method.to_string(),
         path: meta.parsed.path.clone(),
         query_raw: meta.parsed.query_raw.clone(),
+        request_url: meta.request_url.to_string(),
         target: meta.parsed.target.clone(),
         config_url: meta.parsed.config_url.clone(),
         sub_urls: confirmed.sub_urls,
@@ -779,6 +833,7 @@ pub async fn handle_guarded_proxy(
         .to_string();
 
     let settings = state.get_settings();
+    let request_url = build_request_url(headers, path, query_raw, settings.trust_proxy);
     let parsed = parse_subscription_request(path, query_raw);
 
     let meta = RequestMeta {
@@ -786,6 +841,7 @@ pub async fn handle_guarded_proxy(
         start,
         method: &method,
         query_raw,
+        request_url: &request_url,
         client_ip: &client_ip,
         user_agent: &user_agent,
         parsed: &parsed,
@@ -1158,6 +1214,35 @@ mod tests {
         assert_eq!(browser_key, super::cache_key_for("/sub", "target=auto&url=x", &clash));
         assert_ne!(browser_key, super::cache_key_for("/sub", "target=auto&url=x", &flclash));
         assert_eq!(browser_key, super::cache_key_for("/sub", "target=auto&url=x", &browser));
+    }
+
+    #[test]
+    fn request_url_uses_host_and_optional_forwarded_headers() {
+        let mut headers = HeaderMap::new();
+        headers.insert("host", HeaderValue::from_static("sub.example.com:27100"));
+        assert_eq!(
+            super::build_request_url(&headers, "/sub", "target=clash&url=x", false),
+            "http://sub.example.com:27100/sub?target=clash&url=x"
+        );
+        headers.insert("x-forwarded-proto", HeaderValue::from_static("https, http"));
+        headers.insert(
+            "x-forwarded-host",
+            HeaderValue::from_static("edge.example.com, internal"),
+        );
+        assert_eq!(
+            super::build_request_url(&headers, "/sub", "", false),
+            "http://sub.example.com:27100/sub"
+        );
+        assert_eq!(
+            super::build_request_url(&headers, "/sub", "target=clash", true),
+            "https://edge.example.com/sub?target=clash"
+        );
+        let mut bad = HeaderMap::new();
+        bad.insert("host", HeaderValue::from_static("bad host/path"));
+        assert_eq!(
+            super::build_request_url(&bad, "/sub", "a=1", false),
+            "/sub?a=1"
+        );
     }
 
     #[test]
