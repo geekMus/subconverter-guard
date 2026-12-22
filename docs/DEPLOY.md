@@ -103,7 +103,7 @@ docker logs subgate 2>&1 | grep "generated random admin password"
 
 > 完成 `/var/run/docker.sock` 的读写挂载并重启容器后，Subgate 会自动检测并连接，默认容器网络自动识别，无需再填写 Docker 连接地址或网络。若未填写该宿主机映射，容器仍可启动，但访问「转换器」页会提示 Docker socket 未挂载。单容器创建时 DPanel / Portainer 无法从镜像元数据读取固定宿主机端口建议，请删除预填的端口行或手动填写固定映射（如 `27100 -> 27100`、`127.0.0.1:27101 -> 27101`）；如需自动预设固定端口与挂载，可使用 DPanel 的 Compose 功能部署仓库 `docker-compose.yml`（已显式配置端口、读写 `docker.sock` 与 `./data` 映射，可在其中自行调整或删除）。
 
-完整环境变量（防护、频率限制、IP 归属地、订阅快照、告警、Docker 托管等）与默认值见 [GUIDE.md](GUIDE.md) 第 4 节，示例文件见 [.env.example](../.env.example)。
+完整环境变量（防护、请求限流、IP 归属地、订阅快照、告警、Docker 托管等）与默认值见 [GUIDE.md](GUIDE.md) 第 4 节，示例文件见 [.env.example](../.env.example)。
 
 ---
 

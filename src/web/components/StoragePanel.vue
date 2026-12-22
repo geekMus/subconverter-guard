@@ -258,10 +258,10 @@ onMounted(() => {
         <div class="st-storage-kpi-grid grid grid-cols-2 gap-2.5 xl:grid-cols-4">
           <div class="rounded-field border border-line bg-soft px-3 py-2">
             <div class="flex items-baseline justify-between gap-2">
-              <span class="text-[10.5px] tracking-[0.06em] text-ink-3">磁盘占用</span>
+              <span class="text-[11px] tracking-[0.06em] text-ink-3">磁盘占用</span>
               <span class="mono text-[15px] font-semibold text-ink">{{ formatBytes(overview.diskBytes) }}</span>
             </div>
-            <p class="mt-0.5 truncate text-[10.5px] leading-relaxed text-ink-3">
+            <p class="mt-0.5 truncate text-[11px] leading-relaxed text-ink-3">
               <template v-if="overview.inMemory">内存数据库，不占用磁盘</template>
               <template v-else>
                 主库 {{ formatBytes(overview.dbFileBytes) }} · WAL {{ formatBytes(overview.walBytes) }}
@@ -271,35 +271,35 @@ onMounted(() => {
           </div>
           <div class="rounded-field border border-line bg-soft px-3 py-2">
             <div class="flex items-baseline justify-between gap-2">
-              <span class="text-[10.5px] tracking-[0.06em] text-ink-3">数据库逻辑大小</span>
+              <span class="text-[11px] tracking-[0.06em] text-ink-3">数据库逻辑大小</span>
               <span class="mono text-[15px] font-semibold text-ink">{{ formatBytes(overview.logicalBytes) }}</span>
             </div>
-            <p class="mt-0.5 truncate text-[10.5px] leading-relaxed text-ink-3">
+            <p class="mt-0.5 truncate text-[11px] leading-relaxed text-ink-3">
               空闲 {{ formatBytes(overview.freeBytes) }} 可回收
             </p>
           </div>
           <div class="rounded-field border border-line bg-soft px-3 py-2">
             <div class="flex items-baseline justify-between gap-2">
-              <span class="text-[10.5px] tracking-[0.06em] text-ink-3">请求日志</span>
+              <span class="text-[11px] tracking-[0.06em] text-ink-3">请求日志</span>
               <span class="mono text-[15px] font-semibold text-ink">
                 {{ overview.logStorage.totalLogs.toLocaleString() }}
-                <span class="text-[10.5px] font-normal text-ink-3">条</span>
+                <span class="text-[11px] font-normal text-ink-3">条</span>
               </span>
             </div>
-            <p v-if="overview.logStorage.oldestTs" class="mono mt-0.5 truncate text-[10.5px] leading-relaxed text-ink-3">
+            <p v-if="overview.logStorage.oldestTs" class="mono mt-0.5 truncate text-[11px] leading-relaxed text-ink-3">
               {{ formatTime(overview.logStorage.oldestTs) }} ～ {{ overview.logStorage.newestTs ? formatTime(overview.logStorage.newestTs) : "—" }}
             </p>
-            <p v-else class="mt-0.5 text-[10.5px] leading-relaxed text-ink-3">暂无请求日志</p>
+            <p v-else class="mt-0.5 text-[11px] leading-relaxed text-ink-3">暂无请求日志</p>
           </div>
           <div class="rounded-field border border-line bg-soft px-3 py-2">
             <div class="flex items-baseline justify-between gap-2">
-              <span class="text-[10.5px] tracking-[0.06em] text-ink-3">内存结果缓存</span>
+              <span class="text-[11px] tracking-[0.06em] text-ink-3">内存结果缓存</span>
               <span class="mono text-[15px] font-semibold text-ink">
                 {{ overview.cacheEntries.toLocaleString() }}
-                <span class="text-[10.5px] font-normal text-ink-3">条</span>
+                <span class="text-[11px] font-normal text-ink-3">条</span>
               </span>
             </div>
-            <p class="mt-0.5 truncate text-[10.5px] leading-relaxed text-ink-3">
+            <p class="mt-0.5 truncate text-[11px] leading-relaxed text-ink-3">
               {{ overview.cacheEnabled ? `上限 ${overview.cacheMaxEntries.toLocaleString()} 条` : "当前未启用" }}
             </p>
           </div>
@@ -332,7 +332,7 @@ onMounted(() => {
           <template #cell-item="{ row: table }">
             <div class="flex flex-wrap items-baseline gap-x-2 text-[12px] text-ink">
               <span>{{ table.meta.label }}</span>
-              <span class="st-storage-hint text-[10.5px] text-ink-3">{{ table.meta.hint }}</span>
+              <span class="st-storage-hint text-[11px] text-ink-3">{{ table.meta.hint }}</span>
             </div>
           </template>
           <template #cell-rows="{ row: table }">{{ table.rows.toLocaleString() }}</template>

@@ -82,7 +82,7 @@ withDefaults(
 .st-socket-guide-label {
   display: block;
   color: var(--st-zone-muted, var(--st-ink-3));
-  font-size: 10.5px;
+  font-size: 11px;
   font-weight: 600;
   line-height: 1.3;
 }
@@ -140,7 +140,7 @@ withDefaults(
 }
 .st-socket-guide-note code {
   color: var(--st-ink);
-  font-size: 10.5px;
+  font-size: 11px;
   white-space: normal;
   overflow-wrap: anywhere;
   word-break: break-word;

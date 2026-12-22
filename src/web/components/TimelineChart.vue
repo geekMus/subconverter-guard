@@ -297,7 +297,7 @@ const tooltipStyle = computed(() => {
 .chart-axis {
   fill: var(--st-ink-3);
   font-family: var(--st-font-mono);
-  font-size: 10px;
+  font-size: 11px;
 }
 .chart-hover-col {
   fill: var(--st-bg-soft);

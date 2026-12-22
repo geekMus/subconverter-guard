@@ -115,7 +115,7 @@ async function copyText(text: string, label = "") {
             :key="idx"
             class="flex flex-wrap items-center gap-2 rounded-field border border-line bg-soft px-3 py-2"
           >
-            <span class="mono text-[10px] text-ink-3">#{{ idx + 1 }}</span>
+            <span class="mono text-[11px] text-ink-3">#{{ idx + 1 }}</span>
             <span class="font-medium text-ink">{{ attempt.backendName }}</span>
             <el-tag class="st-pill st-pill--dot" :class="outcomeTone(attempt.outcome)">
               {{ outcomeLabel(attempt.outcome) }}
@@ -283,19 +283,19 @@ async function copyText(text: string, label = "") {
         <p class="st-rule-title">订阅流量信息</p>
         <div class="grid grid-cols-2 gap-3 rounded-card border border-line bg-soft p-4">
           <div>
-            <div class="text-[10.5px] text-ink-3">上传</div>
+            <div class="text-[11px] text-ink-3">上传</div>
             <div class="mono mt-0.5 text-ink">{{ formatBytes(log.userinfo.upload ?? 0) }}</div>
           </div>
           <div>
-            <div class="text-[10.5px] text-ink-3">下载</div>
+            <div class="text-[11px] text-ink-3">下载</div>
             <div class="mono mt-0.5 text-ink">{{ formatBytes(log.userinfo.download ?? 0) }}</div>
           </div>
           <div>
-            <div class="text-[10.5px] text-ink-3">总量</div>
+            <div class="text-[11px] text-ink-3">总量</div>
             <div class="mono mt-0.5 text-ink">{{ formatBytes(log.userinfo.total ?? 0) }}</div>
           </div>
           <div>
-            <div class="text-[10.5px] text-ink-3">到期</div>
+            <div class="text-[11px] text-ink-3">到期</div>
             <div class="mono mt-0.5 text-ink">{{ formatExpireUnix(log.userinfo.expire) }}</div>
           </div>
         </div>

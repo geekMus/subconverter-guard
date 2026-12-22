@@ -351,7 +351,7 @@
     background: var(--st-bg-soft);
     color: var(--st-ink-3);
     font-family: var(--st-font-mono);
-    font-size: 10px;
+    font-size: 11px;
     font-weight: 500;
     line-height: 1;
     cursor: pointer;
@@ -426,7 +426,7 @@
   .st-nav-caption {
     padding: 14px 8px 4px;
     color: var(--st-ink-3);
-    font-size: 10.5px;
+    font-size: 11px;
     font-weight: 600;
     letter-spacing: 0.04em;
     line-height: 1.4;
@@ -689,7 +689,7 @@
     background: var(--st-bg-soft);
     color: var(--st-ink-2);
     font-family: var(--st-font-mono);
-    font-size: 0.92em;
+    font-size: 11px;
   }
   .st-code-block {
     padding: 10px 12px;
@@ -1102,7 +1102,7 @@
   .st-seg__count {
     color: var(--st-ink-3);
     font-family: var(--st-font-mono);
-    font-size: 10px;
+    font-size: 11px;
   }
 
   .st-switch {
@@ -1186,7 +1186,7 @@
     border-radius: 999px;
     background: var(--st-bg-soft);
     color: var(--st-ink-2);
-    font-size: 10.5px;
+    font-size: 11px;
     font-weight: 500;
     line-height: 1;
     white-space: nowrap;
@@ -1407,7 +1407,7 @@
     align-items: flex-end;
     gap: 2px;
     color: var(--st-ink-3);
-    font-size: 10.5px;
+    font-size: 11px;
   }
   .st-ranking-grid {
     display: grid;
@@ -1465,7 +1465,7 @@
     flex: none;
     width: 16px;
     color: var(--st-ink-3);
-    font-size: 10px;
+    font-size: 11px;
   }
   .st-rank-value {
     flex: 1;
@@ -1539,7 +1539,7 @@
     margin: 1px 0 0;
     overflow: hidden;
     color: var(--st-ink-3);
-    font-size: 10.5px;
+    font-size: 11px;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
@@ -2056,7 +2056,7 @@
   }
   .st-nav-caption {
     padding: 15px 10px 4px;
-    font-size: 10px;
+    font-size: 11px;
     letter-spacing: 0.08em;
   }
   .st-version-pill {
@@ -2153,7 +2153,7 @@
     border: 1px solid var(--st-line);
     border-radius: 6px;
     background: var(--st-bg-soft);
-    font-size: 9.5px;
+    font-size: 11px;
   }
   .st-rank-row:first-child .st-rank-index {
     border-color: var(--st-brand-line);
@@ -2227,7 +2227,7 @@
     background: var(--st-brand-soft);
     color: var(--st-brand-text);
     font-family: var(--st-font-mono);
-    font-size: 10.5px;
+    font-size: 11px;
     line-height: 1.5;
     text-overflow: ellipsis;
     vertical-align: middle;
@@ -2537,7 +2537,7 @@
     border-radius: 999px;
     background: var(--st-bg-soft);
     color: var(--st-ink-3);
-    font-size: 10.5px;
+    font-size: 11px;
     font-weight: 600;
     letter-spacing: 0.02em;
     white-space: nowrap;
@@ -2555,7 +2555,7 @@
   }
   .st-nav-caption {
     padding: 16px 10px 5px;
-    font-size: 10.5px;
+    font-size: 11px;
     font-weight: 650;
     letter-spacing: 0.08em;
   }
@@ -2722,7 +2722,7 @@
   }
   .st-filter-label {
     color: var(--st-ink-2);
-    font-size: 10.5px;
+    font-size: 11px;
     font-weight: 600;
     letter-spacing: 0.01em;
     line-height: 1.2;
@@ -3254,7 +3254,7 @@
     background: var(--st-brand);
     color: var(--st-brand-ink);
     font-family: var(--st-font-mono);
-    font-size: 10.5px;
+    font-size: 11px;
     font-weight: 600;
     line-height: 1;
   }

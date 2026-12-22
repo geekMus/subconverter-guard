@@ -60,7 +60,7 @@ Vite 代理约定：`/api` 与 `/metrics` 代理到管理端口 `27101`；`/sub`
 | `bun run check` | 工作流规则校验 + Vue 类型检查 + 前端构建（不运行 Rust 测试） |
 | `bun run test` | 运行 `cargo test`（后端单元 / 集成测试） |
 
-`bun run check` 是完整检查但不包含 Rust 测试；提交前必须同时完成 `bun run check` 与 `bun run test`。
+`bun run check` 是完整检查但不包含 Rust 静态检查与测试；提交前必须同时完成 `bun run check`、`bun run check:rust` 与 `bun run test`。
 
 生产模式构建后的手动启动示例：
 
@@ -77,10 +77,11 @@ cp .env.example .env
 
 ## 3. 提交前必须过闸门
 
-至少两条：
+提交前运行以下三项：
 
 ```bash
 bun run check
+bun run check:rust
 bun run test
 ```
 
@@ -91,6 +92,7 @@ bun run test
 | `bun run check:workflows` | 修改 `.github/workflows/**` 或工作流校验脚本 |
 | `bun run typecheck` | 只改前端 / 类型时可单独运行 |
 | `bun run build:web` | 只改前端产物时需要刷新 `dist/web` |
+| `bun run check:rust` | 只改后端时单独运行 Clippy 静态检查（需已有 `dist/web`） |
 | `cargo test` | 只改后端时可单独运行（需已有 `dist/web`） |
 
 - `bun run check` 执行三类检查：`scripts/check-workflows.ts` 工作流规则校验、`vue-tsc` 类型检查、`vite build` 前端构建；不运行单元测试。

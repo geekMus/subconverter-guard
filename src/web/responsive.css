@@ -129,7 +129,7 @@
   .st-seg-count {
     min-width: 17px;
     height: 17px;
-    font-size: 10.5px;
+    font-size: 11px;
   }
 
   [class*="text-[10"] {
@@ -838,7 +838,7 @@
   }
   .st-mobile-drawer .st-version-pill {
     padding: 0 7px;
-    font-size: 10.5px;
+    font-size: 11px;
   }
   .st-el-dialog .st-dialog-head {
     padding: 12px 14px;

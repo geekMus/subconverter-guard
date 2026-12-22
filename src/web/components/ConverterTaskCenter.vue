@@ -445,7 +445,7 @@ async function copyLogs() {
   flex: none;
   color: var(--st-ink-3);
   font-family: var(--st-font-mono);
-  font-size: 10.5px;
+  font-size: 11px;
 }
 .st-task-item-name {
   overflow: hidden;
@@ -457,7 +457,7 @@ async function copyLogs() {
 .st-task-item-meta {
   overflow: hidden;
   color: var(--st-ink-3);
-  font-size: 10.5px;
+  font-size: 11px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -598,7 +598,7 @@ async function copyLogs() {
 .st-task-log-count {
   color: #94a3b8;
   font-weight: 400;
-  font-size: 10.5px;
+  font-size: 11px;
 }
 .st-task-console-actions {
   display: inline-flex;
@@ -615,7 +615,7 @@ async function copyLogs() {
   border-radius: 6px;
   background: rgba(15, 23, 42, 0.65);
   color: #cbd5e1;
-  font-size: 10.5px;
+  font-size: 11px;
   cursor: pointer;
   transition:
     background-color var(--st-t-fast) var(--st-ease),
@@ -687,7 +687,7 @@ async function copyLogs() {
   align-items: center;
   gap: 6px 12px;
   color: var(--st-ink-3);
-  font-size: 10.5px;
+  font-size: 11px;
 }
 @media (max-width: 767px) {
   .st-task-center {

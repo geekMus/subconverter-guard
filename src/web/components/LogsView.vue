@@ -119,17 +119,17 @@ const logColumns: DataTableColumn<RequestLogRecord>[] = [
     key: "time",
     label: "时间",
     width: 150,
-    tabletWidth: 140,
+    tabletWidth: 128,
     tdClass: "mono text-[11px] whitespace-nowrap text-ink-3",
     mobileWidth: 82,
   },
-  { key: "ip", label: "客户端 IP", tdClass: "whitespace-nowrap", mobileMinWidth: 84 },
+  { key: "ip", label: "客户端 IP", tdClass: "whitespace-nowrap", tabletMinWidth: 106, mobileMinWidth: 84 },
   { key: "status", label: "处理结果", tdClass: "whitespace-nowrap", mobileMinWidth: 96 },
   {
     key: "requestUrl",
     label: "请求地址",
     minWidth: 220,
-    tabletMinWidth: 200,
+    tabletMinWidth: 160,
     thClass: "hidden md:table-cell",
     tdClass: "hidden max-w-[360px] md:table-cell",
   },
@@ -138,7 +138,7 @@ const logColumns: DataTableColumn<RequestLogRecord>[] = [
     key: "subUrl",
     label: "上游订阅地址",
     minWidth: 150,
-    tabletMinWidth: 140,
+    tabletMinWidth: 120,
     thClass: "hidden md:table-cell",
     tdClass: "hidden max-w-[260px] md:table-cell",
   },
@@ -432,7 +432,7 @@ onBeforeUnmount(() => {
             {{ showAdvanced ? "收起" : "更多筛选" }}
             <span
               v-if="extraFilterCount > 0"
-              class="rounded-full bg-brand-soft px-1.5 py-0.5 font-mono text-[10px] font-semibold text-brand-text"
+              class="rounded-full bg-brand-soft px-1.5 py-0.5 font-mono text-[11px] font-semibold text-brand-text"
             >
               {{ extraFilterCount }}
             </span>
@@ -609,7 +609,7 @@ onBeforeUnmount(() => {
           <div class="mono font-medium text-ink">{{ row.clientIp }}</div>
           <div
             v-if="ipGeoText(row.clientIp)"
-            class="mt-0.5 max-w-[220px] truncate text-[10.5px] text-ink-3"
+            class="mt-0.5 max-w-[220px] truncate text-[11px] text-ink-3"
             :title="ipGeoText(row.clientIp)"
           >
             {{ ipGeoText(row.clientIp) }}
@@ -640,14 +640,14 @@ onBeforeUnmount(() => {
         </template>
         <template #cell-requestUrl="{ row }">
           <div class="flex min-w-0 items-center gap-1.5">
-            <span class="mono shrink-0 text-[10px] text-ink-3">{{ row.method }}</span>
+            <span class="mono shrink-0 text-[11px] text-ink-3">{{ row.method }}</span>
             <span class="mono truncate text-ink" :title="requestUrlOf(row)">{{ requestUrlOf(row) }}</span>
           </div>
         </template>
         <template #cell-subIds="{ row }">
           <div v-if="row.subIds.length > 0" class="flex flex-wrap items-center gap-1">
             <el-tag v-for="id in row.subIds.slice(0, 2)" :key="id" class="st-id-chip mono">{{ id }}</el-tag>
-            <span v-if="row.subIds.length > 2" class="text-[10.5px] text-ink-3">
+            <span v-if="row.subIds.length > 2" class="text-[11px] text-ink-3">
               +{{ row.subIds.length - 2 }}
             </span>
           </div>
@@ -657,11 +657,11 @@ onBeforeUnmount(() => {
           <div v-if="row.subUrls.length > 0" class="min-w-0">
             <div class="truncate">
               <span class="mono text-ink">{{ row.subDomains[0] || row.subUrls[0] }}</span>
-              <span v-if="row.subUrls.length > 1" class="ml-1 text-[10.5px] text-ink-3">
+              <span v-if="row.subUrls.length > 1" class="ml-1 text-[11px] text-ink-3">
                 等 {{ row.subUrls.length }} 条
               </span>
             </div>
-            <div class="mono truncate text-[10.5px] text-ink-3">{{ row.subUrls[0] }}</div>
+            <div class="mono truncate text-[11px] text-ink-3">{{ row.subUrls[0] }}</div>
           </div>
           <span v-else class="text-ink-3">—</span>
         </template>

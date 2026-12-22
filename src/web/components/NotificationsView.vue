@@ -433,7 +433,7 @@ onMounted(() => {
           >
             <div class="min-w-0">
               <p class="text-[12px] font-medium text-ink">{{ channel.label }}</p>
-              <p class="mt-0.5 text-[10.5px] leading-relaxed text-ink-3">{{ channel.desc }}</p>
+              <p class="mt-0.5 text-[11px] leading-relaxed text-ink-3">{{ channel.desc }}</p>
             </div>
             <code class="st-code shrink-0">{{ channel.type }}</code>
           </div>

@@ -218,7 +218,7 @@ onMounted(() => {
         <template #cell-reason="{ row: rule }">{{ rule.reason || "—" }}</template>
         <template #cell-hits="{ row: rule }">
           <div class="mono text-ink">{{ rule.hitCount }}</div>
-          <div v-if="rule.lastHitAt" class="text-[10px] text-ink-3" title="最近一次拦截时间">
+          <div v-if="rule.lastHitAt" class="text-[11px] text-ink-3" title="最近一次拦截时间">
             {{ formatTime(rule.lastHitAt) }}
           </div>
         </template>
