@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { LogStorageStats, RuntimeSettings } from "@shared/types";
 import { Camera, Database, Layers, MapPin, Palette, RefreshCw, RotateCcw, Tag, Zap } from "lucide-vue-next";
-import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 import { api } from "../api";
 import { applyBranding } from "../branding";
 import { useDraft } from "../composables/useDraft";
@@ -67,6 +67,86 @@ const loadingSettings = ref(true);
 const loaded = ref(false);
 const loadError = ref("");
 const saving = ref(false);
+const fieldErrors = reactive<Record<string, string>>({});
+const saveError = ref("");
+
+const VALIDATED_FIELDS = [
+  "brandName",
+  "brandIcon",
+  "rateLimitWindowSec",
+  "rateLimitMax",
+  "autoBanThreshold",
+  "autoBanDurationMin",
+  "subIdRateLimitWindowSec",
+  "subIdRateLimitMax",
+  "trustedProxies",
+  "geoMode",
+  "geoLocalDbPath",
+  "snapshotRetentionDays",
+  "snapshotMaxCount",
+  "snapshotMaxTotalMb",
+  "logRetentionDays",
+  "logMaxRows",
+] as const;
+
+function clearFieldErrors() {
+  for (const key of Object.keys(fieldErrors)) delete fieldErrors[key];
+}
+
+for (const key of VALIDATED_FIELDS) {
+  watch(
+    () => form[key],
+    () => {
+      delete fieldErrors[key];
+      if (key === "geoMode") delete fieldErrors.geoLocalDbPath;
+      saveError.value = "";
+    },
+  );
+}
+watch(
+  () => [
+    form.trustProxy,
+    form.rateLimitEnabled,
+    form.autoBanEnabled,
+    form.subIdRateLimitEnabled,
+    form.snapshotEnabled,
+    form.geoMode,
+  ],
+  () => {
+    if (!form.trustProxy) delete fieldErrors.trustedProxies;
+    if (!form.rateLimitEnabled) {
+      delete fieldErrors.rateLimitWindowSec;
+      delete fieldErrors.rateLimitMax;
+    }
+    if (!form.rateLimitEnabled || !form.autoBanEnabled) {
+      delete fieldErrors.autoBanThreshold;
+      delete fieldErrors.autoBanDurationMin;
+    }
+    if (!form.subIdRateLimitEnabled) {
+      delete fieldErrors.subIdRateLimitWindowSec;
+      delete fieldErrors.subIdRateLimitMax;
+    }
+    if (!form.snapshotEnabled) {
+      delete fieldErrors.snapshotRetentionDays;
+      delete fieldErrors.snapshotMaxCount;
+      delete fieldErrors.snapshotMaxTotalMb;
+    }
+    if (form.geoMode !== "local") delete fieldErrors.geoLocalDbPath;
+    saveError.value = "";
+  },
+);
+
+async function focusFirstError() {
+  await nextTick();
+  const formEl = document.getElementById("settings-form");
+  const target = formEl?.querySelector<HTMLElement>(".st-field-invalid, .st-field-error");
+  if (!target) return;
+  target.scrollIntoView({ block: "center", behavior: "smooth" });
+  const focusable = target.matches("input, textarea, button")
+    ? target
+    : target.querySelector<HTMLElement>("input:not([type='hidden']), textarea, button");
+  focusable?.focus({ preventScroll: true });
+}
 
 const logStorage = ref<LogStorageStats | null>(null);
 const brandIconInput = ref<HTMLInputElement | null>(null);
@@ -266,32 +346,48 @@ function inRange(value: unknown, min: number, max: number): boolean {
   return typeof value === "number" && Number.isInteger(value) && value >= min && value <= max;
 }
 
-function settingsProblem(): string | null {
+function collectSettingsErrors(): Record<string, string> {
   const f = form;
-  if (!inRange(f.rateLimitWindowSec, 1, 3600)) return "IP 频率限制统计时间段需为 1–3600 秒";
-  if (!inRange(f.rateLimitMax, 1, 100000)) return "单 IP 最大请求数需为 1–100000 的整数";
-  if (!inRange(f.autoBanThreshold, 5, 100000)) return "自动封禁触发次数需为 5–100000 的整数";
-  if (!inRange(f.autoBanDurationMin, 1, 31536000)) return "自动封禁时长需为 1–31536000 分钟";
-  if (!inRange(f.subIdRateLimitWindowSec, 1, 3600)) return "订阅 ID 频率限制统计时间段需为 1–3600 秒";
-  if (!inRange(f.subIdRateLimitMax, 1, 100000)) return "单订阅 ID 最大请求数需为 1–100000 的整数";
-  if (!inRange(f.logRetentionDays, 1, 3650)) return "日志最长保留天数需为 1–3650 的整数";
-  if (!inRange(f.logMaxRows, 1000, 10000000)) return "日志最大保留条数需为 1000–10000000 的整数";
-  if (f.trustProxy && !f.trustedProxies.trim()) return "开启信任反向代理时至少填写一个可信代理 IP 或网段";
-  if ([...f.brandName.trim()].length > 32) return "站点名称最多 32 个字符";
-  if (f.brandIcon && f.brandIcon.length > 300000) return "站点图标数据过大，请压缩后再上传";
-  if (!["online", "local", "auto", "off"].includes(f.geoMode)) return "归属地查询模式无效";
-  if (f.geoMode === "local" && !f.geoLocalDbPath.trim()) return "「仅本地」模式需要填写本地 IP 数据库路径";
-  if (!inRange(f.snapshotRetentionDays, 1, 3650)) return "订阅快照最长保留天数需为 1–3650 的整数";
-  if (!inRange(f.snapshotMaxCount, 1, 100000)) return "订阅快照最大保留条数需为 1–100000 的整数";
-  if (!inRange(f.snapshotMaxTotalMb, 1, 10240)) return "订阅快照总容量上限需为 1–10240 的整数（MB）";
-  return null;
+  const errors: Record<string, string> = {};
+  if (f.rateLimitEnabled) {
+    if (!inRange(f.rateLimitWindowSec, 1, 3600)) errors.rateLimitWindowSec = "统计时间段需为 1–3600 秒";
+    if (!inRange(f.rateLimitMax, 1, 100000)) errors.rateLimitMax = "单 IP 最大请求数需为 1–100000 的整数";
+    if (f.autoBanEnabled) {
+      if (!inRange(f.autoBanThreshold, 5, 100000)) errors.autoBanThreshold = "触发次数需为 5–100000 的整数";
+      if (!inRange(f.autoBanDurationMin, 1, 31536000)) errors.autoBanDurationMin = "封禁时长需为 1–31536000 分钟";
+    }
+  }
+  if (f.subIdRateLimitEnabled) {
+    if (!inRange(f.subIdRateLimitWindowSec, 1, 3600)) errors.subIdRateLimitWindowSec = "统计时间段需为 1–3600 秒";
+    if (!inRange(f.subIdRateLimitMax, 1, 100000)) errors.subIdRateLimitMax = "单订阅 ID 最大请求数需为 1–100000 的整数";
+  }
+  if (!inRange(f.logRetentionDays, 1, 3650)) errors.logRetentionDays = "日志最长保留天数需为 1–3650 的整数";
+  if (!inRange(f.logMaxRows, 1000, 10000000)) errors.logMaxRows = "日志最大保留条数需为 1000–10000000 的整数";
+  if (f.trustProxy && !f.trustedProxies.trim()) {
+    errors.trustedProxies = "开启信任反向代理时至少填写一个可信代理 IP 或网段";
+  }
+  if ([...f.brandName.trim()].length > 32) errors.brandName = "站点名称最多 32 个字符";
+  if (f.brandIcon && f.brandIcon.length > 300000) errors.brandIcon = "站点图标数据过大，请压缩后再上传";
+  if (!["online", "local", "auto", "off"].includes(f.geoMode)) errors.geoMode = "归属地查询模式无效";
+  if (f.geoMode === "local" && !f.geoLocalDbPath.trim()) {
+    errors.geoLocalDbPath = "「仅本地」模式需要填写本地 IP 数据库路径";
+  }
+  if (f.snapshotEnabled) {
+    if (!inRange(f.snapshotRetentionDays, 1, 3650)) errors.snapshotRetentionDays = "保留天数需为 1–3650 的整数";
+    if (!inRange(f.snapshotMaxCount, 1, 100000)) errors.snapshotMaxCount = "最多条数需为 1–100000 的整数";
+    if (!inRange(f.snapshotMaxTotalMb, 1, 10240)) errors.snapshotMaxTotalMb = "容量上限需为 1–10240 的整数（MB）";
+  }
+  return errors;
 }
 
 async function save() {
   if (saving.value || !settingsDirty.value) return;
-  const problem = settingsProblem();
-  if (problem) {
-    emit("notify", problem, "err");
+  const errors = collectSettingsErrors();
+  clearFieldErrors();
+  Object.assign(fieldErrors, errors);
+  saveError.value = "";
+  if (Object.keys(errors).length > 0) {
+    await focusFirstError();
     return;
   }
   saving.value = true;
@@ -302,7 +398,25 @@ async function save() {
     emit("notify", "设置已保存并立即生效", "ok");
     void loadLogStorage();
   } catch (err) {
-    emit("notify", `保存失败：${err instanceof Error ? err.message : "未知错误"}`, "err");
+    const message = err instanceof Error ? err.message : "未知错误";
+    const field = /代理/.test(message)
+      ? "trustedProxies"
+      : /归属地|数据库路径|IP 数据库/.test(message)
+        ? "geoLocalDbPath"
+        : /图标/.test(message)
+          ? "brandIcon"
+          : /站点名称|品牌名称/.test(message)
+            ? "brandName"
+            : null;
+    if (field) {
+      clearFieldErrors();
+      fieldErrors[field] = message;
+      await focusFirstError();
+    } else {
+      saveError.value = message;
+      await nextTick();
+      document.getElementById("settings-form")?.scrollIntoView({ block: "start", behavior: "smooth" });
+    }
   } finally {
     saving.value = false;
   }
@@ -349,6 +463,14 @@ onMounted(() => {
 
     <template v-else>
       <form id="settings-form" class="st-settings-grid" @submit.prevent="save">
+        <el-alert
+          v-if="saveError"
+          :title="`保存设置失败：${saveError}`"
+          type="error"
+          :closable="false"
+          show-icon
+          class="st-el-alert lg:col-span-2"
+        />
         <section id="settings-brand" class="st-card st-settings-section lg:col-span-2">
           <header class="st-settings-section-head">
             <div class="st-settings-head-main">
@@ -403,12 +525,20 @@ onMounted(() => {
                 <p class="st-hint !mb-0">
                   支持 PNG、JPG、WebP、SVG、ICO、GIF、AVIF，建议使用不超过 2 MB 的正方形图片；位图自动压缩为 128×128。
                 </p>
+                <p v-if="fieldErrors.brandIcon" class="st-field-error" role="alert">{{ fieldErrors.brandIcon }}</p>
               </div>
               <div class="st-brand-editor-controls">
                 <div>
                   <label class="st-label">站点名称</label>
-                  <el-input v-model="form.brandName" maxlength="32" placeholder="Subgate" />
-                  <p class="st-hint">显示在侧栏、登录页和浏览器标题，留空使用 Subgate。</p>
+                  <el-input
+                    v-model="form.brandName"
+                    maxlength="32"
+                    placeholder="Subgate"
+                    :class="{ 'st-field-invalid': Boolean(fieldErrors.brandName) }"
+                    :aria-invalid="Boolean(fieldErrors.brandName)"
+                  />
+                  <p v-if="fieldErrors.brandName" class="st-field-error" role="alert">{{ fieldErrors.brandName }}</p>
+                  <p v-else class="st-hint">显示在侧栏、登录页和浏览器标题，留空使用 Subgate。</p>
                 </div>
               </div>
             </div>
@@ -435,24 +565,34 @@ onMounted(() => {
               </div>
               <div v-if="form.rateLimitEnabled" class="mt-3 grid grid-cols-2 gap-3">
                 <div>
-                  <label class="st-label">统计时间段（秒）</label>
+                  <label class="st-label st-label--required">统计时间段（秒）</label>
                   <el-input-number
                     v-model="form.rateLimitWindowSec"
                     :min="1"
                     :max="3600"
                     :disabled="!form.rateLimitEnabled"
                     class="st-el-number mono"
+                    :class="{ 'st-field-invalid': Boolean(fieldErrors.rateLimitWindowSec) }"
+                    :aria-invalid="Boolean(fieldErrors.rateLimitWindowSec)"
                   />
+                  <p v-if="fieldErrors.rateLimitWindowSec" class="st-field-error" role="alert">
+                    {{ fieldErrors.rateLimitWindowSec }}
+                  </p>
                 </div>
                 <div>
-                  <label class="st-label">单 IP 最大请求数</label>
+                  <label class="st-label st-label--required">单 IP 最大请求数</label>
                   <el-input-number
                     v-model="form.rateLimitMax"
                     :min="1"
                     :max="100000"
                     :disabled="!form.rateLimitEnabled"
                     class="st-el-number mono"
+                    :class="{ 'st-field-invalid': Boolean(fieldErrors.rateLimitMax) }"
+                    :aria-invalid="Boolean(fieldErrors.rateLimitMax)"
                   />
+                  <p v-if="fieldErrors.rateLimitMax" class="st-field-error" role="alert">
+                    {{ fieldErrors.rateLimitMax }}
+                  </p>
                 </div>
               </div>
             </div>
@@ -473,23 +613,33 @@ onMounted(() => {
               </div>
               <div v-if="form.rateLimitEnabled && form.autoBanEnabled" class="mt-3 grid grid-cols-2 gap-3">
                 <div>
-                  <label class="st-label">触发次数</label>
+                  <label class="st-label st-label--required">触发次数</label>
                   <el-input-number
                     v-model="form.autoBanThreshold"
                     :min="5"
                     :max="100000"
                     :disabled="!form.rateLimitEnabled || !form.autoBanEnabled"
                     class="st-el-number mono"
+                    :class="{ 'st-field-invalid': Boolean(fieldErrors.autoBanThreshold) }"
+                    :aria-invalid="Boolean(fieldErrors.autoBanThreshold)"
                   />
+                  <p v-if="fieldErrors.autoBanThreshold" class="st-field-error" role="alert">
+                    {{ fieldErrors.autoBanThreshold }}
+                  </p>
                 </div>
                 <div>
-                  <label class="st-label">封禁时长（分钟）</label>
+                  <label class="st-label st-label--required">封禁时长（分钟）</label>
                   <el-input-number
                     v-model="form.autoBanDurationMin"
                     :min="1"
                     :disabled="!form.rateLimitEnabled || !form.autoBanEnabled"
                     class="st-el-number mono"
+                    :class="{ 'st-field-invalid': Boolean(fieldErrors.autoBanDurationMin) }"
+                    :aria-invalid="Boolean(fieldErrors.autoBanDurationMin)"
                   />
+                  <p v-if="fieldErrors.autoBanDurationMin" class="st-field-error" role="alert">
+                    {{ fieldErrors.autoBanDurationMin }}
+                  </p>
                 </div>
               </div>
             </div>
@@ -509,24 +659,34 @@ onMounted(() => {
               </div>
               <div v-if="form.subIdRateLimitEnabled" class="mt-3 grid grid-cols-2 gap-3">
                 <div>
-                  <label class="st-label">统计时间段（秒）</label>
+                  <label class="st-label st-label--required">统计时间段（秒）</label>
                   <el-input-number
                     v-model="form.subIdRateLimitWindowSec"
                     :min="1"
                     :max="3600"
                     :disabled="!form.subIdRateLimitEnabled"
                     class="st-el-number mono"
+                    :class="{ 'st-field-invalid': Boolean(fieldErrors.subIdRateLimitWindowSec) }"
+                    :aria-invalid="Boolean(fieldErrors.subIdRateLimitWindowSec)"
                   />
+                  <p v-if="fieldErrors.subIdRateLimitWindowSec" class="st-field-error" role="alert">
+                    {{ fieldErrors.subIdRateLimitWindowSec }}
+                  </p>
                 </div>
                 <div>
-                  <label class="st-label">单订阅 ID 最大请求数</label>
+                  <label class="st-label st-label--required">单订阅 ID 最大请求数</label>
                   <el-input-number
                     v-model="form.subIdRateLimitMax"
                     :min="1"
                     :max="100000"
                     :disabled="!form.subIdRateLimitEnabled"
                     class="st-el-number mono"
+                    :class="{ 'st-field-invalid': Boolean(fieldErrors.subIdRateLimitMax) }"
+                    :aria-invalid="Boolean(fieldErrors.subIdRateLimitMax)"
                   />
+                  <p v-if="fieldErrors.subIdRateLimitMax" class="st-field-error" role="alert">
+                    {{ fieldErrors.subIdRateLimitMax }}
+                  </p>
                 </div>
               </div>
             </div>
@@ -542,13 +702,18 @@ onMounted(() => {
                 </div>
               </div>
               <div v-if="form.trustProxy" class="mt-3">
-                <label class="st-label">可信代理 IP / 网段</label>
+                <label class="st-label st-label--required">可信代理 IP / 网段</label>
                 <el-input
                   v-model="form.trustedProxies"
                   placeholder="例如 127.0.0.1, 192.168.1.0/24"
                   class="mono"
+                  :class="{ 'st-field-invalid': Boolean(fieldErrors.trustedProxies) }"
+                  :aria-invalid="Boolean(fieldErrors.trustedProxies)"
                 />
-                <p class="st-hint">
+                <p v-if="fieldErrors.trustedProxies" class="st-field-error" role="alert">
+                  {{ fieldErrors.trustedProxies }}
+                </p>
+                <p v-else class="st-hint">
                   只信任列表中的反向代理传来的客户端 IP 头，支持单个 IP 或网段（例如 192.168.1.0/24），多个用逗号分隔；没有反向代理时请保持关闭。
                 </p>
               </div>
@@ -594,16 +759,28 @@ onMounted(() => {
             <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div>
                 <label class="st-label">查询模式</label>
-                <UiSelect v-model="geoModeValue" :options="GEO_MODE_OPTIONS" aria-label="IP 归属地查询模式" />
+                <UiSelect
+                  v-model="geoModeValue"
+                  :options="GEO_MODE_OPTIONS"
+                  aria-label="IP 归属地查询模式"
+                  :class="{ 'st-field-invalid': Boolean(fieldErrors.geoMode) }"
+                  :aria-invalid="Boolean(fieldErrors.geoMode)"
+                />
+                <p v-if="fieldErrors.geoMode" class="st-field-error" role="alert">{{ fieldErrors.geoMode }}</p>
               </div>
               <div>
-                <label class="st-label">本地 IP 数据库路径</label>
+                <label class="st-label" :class="{ 'st-label--required': form.geoMode === 'local' }">本地 IP 数据库路径</label>
                 <el-input
                   v-model="form.geoLocalDbPath"
                   class="mono"
                   placeholder="/data/GeoLite2-City.mmdb"
+                  :class="{ 'st-field-invalid': Boolean(fieldErrors.geoLocalDbPath) }"
+                  :aria-invalid="Boolean(fieldErrors.geoLocalDbPath)"
                 />
-                <p class="st-hint">MaxMind GeoLite2 等 .mmdb 文件（支持 IPv4/IPv6）；仅「仅本地」模式必填</p>
+                <p v-if="fieldErrors.geoLocalDbPath" class="st-field-error" role="alert">
+                  {{ fieldErrors.geoLocalDbPath }}
+                </p>
+                <p v-else class="st-hint">MaxMind GeoLite2 等 .mmdb 文件（支持 IPv4/IPv6）；仅「仅本地」模式必填</p>
               </div>
             </div>
             <p class="st-hint">
@@ -632,31 +809,46 @@ onMounted(() => {
             </div>
             <div v-if="form.snapshotEnabled" class="mt-3 grid grid-cols-3 gap-3">
               <div>
-                <label class="st-label">保留天数</label>
+                <label class="st-label st-label--required">保留天数</label>
                 <el-input-number
                   v-model="form.snapshotRetentionDays"
                   :min="1"
                   :max="3650"
                   class="st-el-number mono"
+                  :class="{ 'st-field-invalid': Boolean(fieldErrors.snapshotRetentionDays) }"
+                  :aria-invalid="Boolean(fieldErrors.snapshotRetentionDays)"
                 />
+                <p v-if="fieldErrors.snapshotRetentionDays" class="st-field-error" role="alert">
+                  {{ fieldErrors.snapshotRetentionDays }}
+                </p>
               </div>
               <div>
-                <label class="st-label">最多条数</label>
+                <label class="st-label st-label--required">最多条数</label>
                 <el-input-number
                   v-model="form.snapshotMaxCount"
                   :min="1"
                   :max="100000"
                   class="st-el-number mono"
+                  :class="{ 'st-field-invalid': Boolean(fieldErrors.snapshotMaxCount) }"
+                  :aria-invalid="Boolean(fieldErrors.snapshotMaxCount)"
                 />
+                <p v-if="fieldErrors.snapshotMaxCount" class="st-field-error" role="alert">
+                  {{ fieldErrors.snapshotMaxCount }}
+                </p>
               </div>
               <div>
-                <label class="st-label">容量上限 MB</label>
+                <label class="st-label st-label--required">容量上限 MB</label>
                 <el-input-number
                   v-model="form.snapshotMaxTotalMb"
                   :min="1"
                   :max="10240"
                   class="st-el-number mono"
+                  :class="{ 'st-field-invalid': Boolean(fieldErrors.snapshotMaxTotalMb) }"
+                  :aria-invalid="Boolean(fieldErrors.snapshotMaxTotalMb)"
                 />
+                <p v-if="fieldErrors.snapshotMaxTotalMb" class="st-field-error" role="alert">
+                  {{ fieldErrors.snapshotMaxTotalMb }}
+                </p>
               </div>
             </div>
             <p class="st-hint">
@@ -675,24 +867,32 @@ onMounted(() => {
           <div class="st-settings-section-body">
             <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div>
-                <label class="st-label">日志最长保留天数</label>
+                <label class="st-label st-label--required">日志最长保留天数</label>
                 <el-input-number
                   v-model="form.logRetentionDays"
                   :min="1"
                   :max="3650"
                   class="st-el-number mono"
+                  :class="{ 'st-field-invalid': Boolean(fieldErrors.logRetentionDays) }"
+                  :aria-invalid="Boolean(fieldErrors.logRetentionDays)"
                 />
-
+                <p v-if="fieldErrors.logRetentionDays" class="st-field-error" role="alert">
+                  {{ fieldErrors.logRetentionDays }}
+                </p>
               </div>
               <div>
-                <label class="st-label">日志最大保留条数</label>
+                <label class="st-label st-label--required">日志最大保留条数</label>
                 <el-input-number
                   v-model="form.logMaxRows"
                   :min="1000"
                   :max="10000000"
                   class="st-el-number mono"
+                  :class="{ 'st-field-invalid': Boolean(fieldErrors.logMaxRows) }"
+                  :aria-invalid="Boolean(fieldErrors.logMaxRows)"
                 />
-
+                <p v-if="fieldErrors.logMaxRows" class="st-field-error" role="alert">
+                  {{ fieldErrors.logMaxRows }}
+                </p>
               </div>
             </div>
             <div

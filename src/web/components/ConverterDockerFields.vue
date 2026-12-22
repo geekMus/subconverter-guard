@@ -2,7 +2,7 @@
 import { FolderOpen, Globe, Network, Plus, RefreshCw, Trash2 } from "lucide-vue-next";
 import { computed } from "vue";
 import type { DockerNetworkDetail } from "@shared/types";
-import type { DockerFormState } from "../converterDockerForm";
+import type { DockerFormErrors, DockerFormState } from "../converterDockerForm";
 import UiButton from "./ui/UiButton.vue";
 import UiCheckbox from "./ui/UiCheckbox.vue";
 import UiSelect from "./ui/UiSelect.vue";
@@ -17,8 +17,9 @@ const props = withDefaults(
     defaultNetwork?: string;
     showPorts?: boolean;
     numbered?: boolean;
+    errors?: DockerFormErrors;
   }>(),
-  { loading: false, defaultNetwork: "", showPorts: true, numbered: false },
+  { loading: false, defaultNetwork: "", showPorts: true, numbered: false, errors: () => ({}) },
 );
 
 const emit = defineEmits<{
@@ -120,16 +121,26 @@ function addPort() {
               :options="networkOptions"
               :placeholder="defaultNetwork ? `自动识别（${defaultNetwork}）` : '自动识别（默认）'"
               aria-label="挂载网络"
+              :class="{ 'st-field-invalid': Boolean(errors.network) }"
+              :aria-invalid="Boolean(errors.network)"
               @update:model-value="onNetworkChange"
             />
-            <p class="st-hint">留空自动识别当前容器网络；实例通过所选网络内的容器 IP 直连。</p>
+            <p v-if="errors.network" class="st-field-error" role="alert">{{ errors.network }}</p>
+            <p v-else class="st-hint">留空自动识别当前容器网络；实例通过所选网络内的容器 IP 直连。</p>
           </div>
           <div>
             <div class="st-docker-field-head">
               <label class="st-label">容器 IP（IPv4）</label>
             </div>
-            <el-input v-model="form.ipAddress" class="mono" placeholder="留空由 Docker 自动分配" />
-            <p class="st-hint">{{ ipHint }}</p>
+            <el-input
+              v-model="form.ipAddress"
+              class="mono"
+              :class="{ 'st-field-invalid': Boolean(errors.ipAddress) }"
+              :aria-invalid="Boolean(errors.ipAddress)"
+              placeholder="留空由 Docker 自动分配"
+            />
+            <p v-if="errors.ipAddress" class="st-field-error" role="alert">{{ errors.ipAddress }}</p>
+            <p v-else class="st-hint">{{ ipHint }}</p>
           </div>
           <div>
             <div class="st-docker-field-head">
@@ -139,9 +150,12 @@ function addPort() {
               :model-value="form.restartPolicy"
               :options="restartOptions"
               aria-label="重启策略"
+              :class="{ 'st-field-invalid': Boolean(errors.restartPolicy) }"
+              :aria-invalid="Boolean(errors.restartPolicy)"
               @update:model-value="form.restartPolicy = $event"
             />
-            <p class="st-hint">留空时按 Docker 默认处理（不自动重启）；需要随宿主机自动启动时再手动选择。</p>
+            <p v-if="errors.restartPolicy" class="st-field-error" role="alert">{{ errors.restartPolicy }}</p>
+            <p v-else class="st-hint">留空时按 Docker 默认处理（不自动重启）；需要随宿主机自动启动时再手动选择。</p>
           </div>
         </div>
 
@@ -172,6 +186,7 @@ function addPort() {
             添加挂载
           </UiButton>
         </div>
+        <p v-if="errors.mounts" class="st-field-error" role="alert">{{ errors.mounts }}</p>
         <div v-if="form.mounts.length > 0" class="space-y-2">
           <div class="hidden gap-2 sm:grid sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto_auto]">
             <span class="st-label">宿主机路径或卷名</span>
@@ -182,22 +197,40 @@ function addPort() {
           <div
             v-for="(mount, index) in form.mounts"
             :key="index"
-            class="grid grid-cols-1 items-center gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto_auto]"
+            class="grid grid-cols-1 items-start gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto_auto]"
           >
             <div class="min-w-0">
               <label class="st-label mb-1 block text-[11px] sm:hidden">宿主机路径或卷名</label>
-              <el-input v-model="mount.source" class="mono" />
+              <el-input
+                v-model="mount.source"
+                class="mono"
+                :class="{ 'st-field-invalid': Boolean(errors[`mount.${index}.source`]) }"
+                :aria-invalid="Boolean(errors[`mount.${index}.source`])"
+              />
+              <p v-if="errors[`mount.${index}.source`]" class="st-field-error" role="alert">
+                {{ errors[`mount.${index}.source`] }}
+              </p>
             </div>
             <div class="min-w-0">
               <label class="st-label mb-1 block text-[11px] sm:hidden">容器内路径（绝对路径）</label>
-              <el-input v-model="mount.target" class="mono" />
+              <el-input
+                v-model="mount.target"
+                class="mono"
+                :class="{ 'st-field-invalid': Boolean(errors[`mount.${index}.target`]) }"
+                :aria-invalid="Boolean(errors[`mount.${index}.target`])"
+              />
+              <p v-if="errors[`mount.${index}.target`]" class="st-field-error" role="alert">
+                {{ errors[`mount.${index}.target`] }}
+              </p>
             </div>
             <UiCheckbox
+              class="sm:mt-1"
               :model-value="mount.readOnly"
               label="只读"
               @update:model-value="mount.readOnly = $event"
             />
             <UiButton
+              class="sm:mt-0.5"
               variant="ghost"
               size="sm"
               icon-only
@@ -235,6 +268,7 @@ function addPort() {
             添加端口
           </UiButton>
         </div>
+        <p v-if="errors.ports" class="st-field-error" role="alert">{{ errors.ports }}</p>
         <div v-if="form.ports.length > 0" class="space-y-2">
           <div class="hidden gap-2 sm:grid sm:grid-cols-[minmax(0,1fr)_92px_92px_150px_auto]">
             <span class="st-label">宿主机 IP（IPv4 / IPv6）</span>
@@ -246,19 +280,45 @@ function addPort() {
           <div
             v-for="(port, index) in form.ports"
             :key="index"
-            class="grid grid-cols-2 items-end gap-2 sm:grid-cols-[minmax(0,1fr)_92px_92px_150px_auto] sm:items-center"
+            class="grid grid-cols-2 items-start gap-2 sm:grid-cols-[minmax(0,1fr)_92px_92px_150px_auto]"
           >
             <div class="col-span-2 min-w-0 sm:col-span-1">
               <label class="st-label mb-1 block text-[11px] sm:hidden">宿主机 IP（IPv4 / IPv6）</label>
-              <el-input v-model="port.hostIp" class="mono" />
+              <el-input
+                v-model="port.hostIp"
+                class="mono"
+                :class="{ 'st-field-invalid': Boolean(errors[`port.${index}.hostIp`]) }"
+                :aria-invalid="Boolean(errors[`port.${index}.hostIp`])"
+              />
+              <p v-if="errors[`port.${index}.hostIp`]" class="st-field-error" role="alert">
+                {{ errors[`port.${index}.hostIp`] }}
+              </p>
             </div>
             <div class="min-w-0">
               <label class="st-label mb-1 block text-[11px] sm:hidden">宿主机端口</label>
-              <el-input v-model="port.hostPort" inputmode="numeric" class="mono" />
+              <el-input
+                v-model="port.hostPort"
+                inputmode="numeric"
+                class="mono"
+                :class="{ 'st-field-invalid': Boolean(errors[`port.${index}.hostPort`]) }"
+                :aria-invalid="Boolean(errors[`port.${index}.hostPort`])"
+              />
+              <p v-if="errors[`port.${index}.hostPort`]" class="st-field-error" role="alert">
+                {{ errors[`port.${index}.hostPort`] }}
+              </p>
             </div>
             <div class="min-w-0">
               <label class="st-label mb-1 block text-[11px] sm:hidden">容器端口</label>
-              <el-input v-model="port.containerPort" inputmode="numeric" class="mono" />
+              <el-input
+                v-model="port.containerPort"
+                inputmode="numeric"
+                class="mono"
+                :class="{ 'st-field-invalid': Boolean(errors[`port.${index}.containerPort`]) }"
+                :aria-invalid="Boolean(errors[`port.${index}.containerPort`])"
+              />
+              <p v-if="errors[`port.${index}.containerPort`]" class="st-field-error" role="alert">
+                {{ errors[`port.${index}.containerPort`] }}
+              </p>
             </div>
             <div class="min-w-0">
               <label class="st-label mb-1 block text-[11px] sm:hidden">协议</label>
@@ -266,10 +326,15 @@ function addPort() {
                 :model-value="port.protocol"
                 :options="protocolOptions"
                 aria-label="端口协议"
+                :class="{ 'st-field-invalid': Boolean(errors[`port.${index}.protocol`]) }"
+                :aria-invalid="Boolean(errors[`port.${index}.protocol`])"
                 @update:model-value="port.protocol = $event"
               />
+              <p v-if="errors[`port.${index}.protocol`]" class="st-field-error" role="alert">
+                {{ errors[`port.${index}.protocol`] }}
+              </p>
             </div>
-            <div class="flex justify-end">
+            <div class="col-span-2 flex justify-end sm:col-span-1">
               <UiButton
                 variant="ghost"
                 size="sm"
@@ -306,8 +371,11 @@ function addPort() {
               v-model="form.dnsText"
               placeholder="例如 1.1.1.1"
               aria-label="DNS 服务器"
+              :class="{ 'st-field-invalid': Boolean(errors.dns) }"
+              :aria-invalid="Boolean(errors.dns)"
             />
-            <p class="st-hint">每行或逗号分隔一个 IPv4 / IPv6 地址，最多 8 个；留空使用 Docker 默认 DNS。</p>
+            <p v-if="errors.dns" class="st-field-error" role="alert">{{ errors.dns }}</p>
+            <p v-else class="st-hint">每行或逗号分隔一个 IPv4 / IPv6 地址，最多 8 个；留空使用 Docker 默认 DNS。</p>
           </div>
           <div class="min-w-0">
             <label class="st-label">额外 Hosts（可选）</label>
@@ -315,8 +383,11 @@ function addPort() {
               v-model="form.extraHostsText"
               placeholder="例如 api.local=192.168.1.10"
               aria-label="额外 Hosts"
+              :class="{ 'st-field-invalid': Boolean(errors.extraHosts) }"
+              :aria-invalid="Boolean(errors.extraHosts)"
             />
-            <p class="st-hint">每行一项，格式为「主机名=IP」；支持 IPv4、IPv6 或 host-gateway（指向宿主机）。</p>
+            <p v-if="errors.extraHosts" class="st-field-error" role="alert">{{ errors.extraHosts }}</p>
+            <p v-else class="st-hint">每行一项，格式为「主机名=IP」；支持 IPv4、IPv6 或 host-gateway（指向宿主机）。</p>
           </div>
         </div>
       </div>

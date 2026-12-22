@@ -2,7 +2,7 @@
 import type { AuditLogRecord } from "@shared/types";
 import type { UploadFile } from "element-plus";
 import { Download, FileJson, RefreshCw, ShieldAlert, ShieldCheck, Upload } from "lucide-vue-next";
-import { computed, onMounted, ref } from "vue";
+import { computed, nextTick, onMounted, reactive, ref, watch } from "vue";
 import { api } from "../api";
 import { copyToClipboard } from "../clipboard";
 import { formatTime } from "../format";
@@ -27,6 +27,38 @@ const currentPassword = ref("");
 const newPassword = ref("");
 const confirmPassword = ref("");
 const changingPassword = ref(false);
+const passwordErrors = reactive<Record<string, string>>({});
+const passwordFormError = ref("");
+
+function clearErrors(target: Record<string, string>) {
+  for (const key of Object.keys(target)) delete target[key];
+}
+
+async function focusFirstError(scopeId: string) {
+  await nextTick();
+  const root = document.getElementById(scopeId);
+  const target = root?.querySelector<HTMLElement>(".st-field-invalid, .st-field-error");
+  if (!target) return;
+  target.scrollIntoView({ block: "center", behavior: "smooth" });
+  const focusable = target.matches("input, textarea, button")
+    ? target
+    : target.querySelector<HTMLElement>("input:not([type='hidden']), textarea, button");
+  focusable?.focus({ preventScroll: true });
+}
+
+watch(currentPassword, () => {
+  delete passwordErrors.currentPassword;
+  passwordFormError.value = "";
+});
+watch(newPassword, () => {
+  delete passwordErrors.newPassword;
+  delete passwordErrors.confirmPassword;
+  passwordFormError.value = "";
+});
+watch(confirmPassword, () => {
+  delete passwordErrors.confirmPassword;
+  passwordFormError.value = "";
+});
 
 const includeSecrets = ref(false);
 const exporting = ref(false);
@@ -73,6 +105,18 @@ const totpEnabling = ref(false);
 const totpDisablePassword = ref("");
 const totpDisableCode = ref("");
 const totpDisabling = ref(false);
+const totpDisableErrors = reactive<Record<string, string>>({});
+const totpCodeError = ref("");
+
+watch(totpCode, () => {
+  totpCodeError.value = "";
+});
+watch(totpDisablePassword, () => {
+  delete totpDisableErrors.currentPassword;
+});
+watch(totpDisableCode, () => {
+  delete totpDisableErrors.code;
+});
 
 async function loadTotp() {
   try {
@@ -103,8 +147,10 @@ function cancelTotpSetup() {
 
 async function enableTotp() {
   const code = totpCode.value.trim();
+  totpCodeError.value = "";
   if (!/^\d{6}$/.test(code)) {
-    emit("notify", "请输入 6 位验证码", "err");
+    totpCodeError.value = "请输入 6 位验证码";
+    await focusFirstError("totp-enable-form");
     return;
   }
   totpEnabling.value = true;
@@ -116,7 +162,13 @@ async function enableTotp() {
     emit("notify", "两步验证已启用", "ok");
     await loadAudit();
   } catch (err) {
-    emit("notify", `启用两步验证失败：${err instanceof Error ? err.message : "未知错误"}`, "err");
+    const message = err instanceof Error ? err.message : "未知错误";
+    if (/验证码/.test(message)) {
+      totpCodeError.value = message;
+      await focusFirstError("totp-enable-form");
+    } else {
+      emit("notify", `启用两步验证失败：${message}`, "err");
+    }
   } finally {
     totpEnabling.value = false;
   }
@@ -125,12 +177,14 @@ async function enableTotp() {
 async function disableTotp() {
   const current = totpDisablePassword.value.trim();
   const code = totpDisableCode.value.trim();
-  if (!current) {
-    emit("notify", "请输入当前管理密码", "err");
-    return;
-  }
-  if (!/^\d{6}$/.test(code)) {
-    emit("notify", "请输入 6 位验证码", "err");
+  const errors: Record<string, string> = {};
+  if (!current) errors.currentPassword = "请输入当前管理密码";
+  if (!code) errors.code = "请输入两步验证码";
+  else if (!/^\d{6}$/.test(code)) errors.code = "请输入 6 位验证码";
+  clearErrors(totpDisableErrors);
+  Object.assign(totpDisableErrors, errors);
+  if (Object.keys(errors).length > 0) {
+    await focusFirstError("totp-disable-form");
     return;
   }
   totpDisabling.value = true;
@@ -142,7 +196,17 @@ async function disableTotp() {
     emit("notify", "两步验证已关闭", "ok");
     await loadAudit();
   } catch (err) {
-    emit("notify", `关闭两步验证失败：${err instanceof Error ? err.message : "未知错误"}`, "err");
+    const message = err instanceof Error ? err.message : "未知错误";
+    clearErrors(totpDisableErrors);
+    if (/当前密码|管理密码/.test(message)) {
+      totpDisableErrors.currentPassword = message;
+      await focusFirstError("totp-disable-form");
+    } else if (/验证码/.test(message)) {
+      totpDisableErrors.code = message;
+      await focusFirstError("totp-disable-form");
+    } else {
+      emit("notify", `关闭两步验证失败：${message}`, "err");
+    }
   } finally {
     totpDisabling.value = false;
   }
@@ -200,23 +264,29 @@ const importMessage = computed(() => {
   return `文件「${pendingImportName.value}」包含 ${parts.join("、")}。导入后${effects.join("；")}。是否继续？`;
 });
 
-function validatePasswordChange(): string | null {
+function validatePasswordChange(): Record<string, string> {
   const current = currentPassword.value.trim();
   const next = newPassword.value.trim();
   const confirm = confirmPassword.value.trim();
-  if (!current) return "请输入当前管理密码";
-  if (next.length < 8) return "新密码至少需要 8 个字符";
-  if (next.length > 128) return "新密码不能超过 128 个字符";
-  if (next !== confirm) return "两次输入的新密码不一致";
-  if (next === current) return "新密码不能与当前管理密码相同";
-  return null;
+  const errors: Record<string, string> = {};
+  if (!current) errors.currentPassword = "请输入当前管理密码";
+  if (!next) errors.newPassword = "请输入新密码";
+  else if (next.length < 8) errors.newPassword = "新密码至少需要 8 个字符";
+  else if (next.length > 128) errors.newPassword = "新密码不能超过 128 个字符";
+  else if (current && next === current) errors.newPassword = "新密码不能与当前管理密码相同";
+  if (!confirm) errors.confirmPassword = "请再次输入新密码";
+  else if (next && next !== confirm) errors.confirmPassword = "两次输入的新密码不一致";
+  return errors;
 }
 
 async function changePassword() {
   if (changingPassword.value) return;
-  const problem = validatePasswordChange();
-  if (problem) {
-    emit("notify", problem, "err");
+  const errors = validatePasswordChange();
+  clearErrors(passwordErrors);
+  Object.assign(passwordErrors, errors);
+  passwordFormError.value = "";
+  if (Object.keys(errors).length > 0) {
+    await focusFirstError("password-form");
     return;
   }
   changingPassword.value = true;
@@ -228,7 +298,21 @@ async function changePassword() {
     emit("notify", "管理密码已修改，其他登录会话已失效", "ok");
     await loadAudit();
   } catch (err) {
-    emit("notify", `修改密码失败：${err instanceof Error ? err.message : "未知错误"}`, "err");
+    const message = err instanceof Error ? err.message : "未知错误";
+    const field = /当前密码/.test(message)
+      ? "currentPassword"
+      : /新密码/.test(message)
+        ? "newPassword"
+        : null;
+    if (field) {
+      clearErrors(passwordErrors);
+      passwordErrors[field] = message;
+      await focusFirstError("password-form");
+    } else {
+      passwordFormError.value = message;
+      await nextTick();
+      document.getElementById("password-form")?.scrollIntoView({ block: "start", behavior: "smooth" });
+    }
   } finally {
     changingPassword.value = false;
   }
@@ -457,47 +541,70 @@ onMounted(() => {
             <h3>管理密码</h3>
           </div>
         </header>
-        <form class="st-settings-section-body space-y-4" @submit.prevent="changePassword">
+        <form id="password-form" class="st-settings-section-body space-y-4" @submit.prevent="changePassword">
+          <el-alert
+            v-if="passwordFormError"
+            :title="`修改管理密码失败：${passwordFormError}`"
+            type="error"
+            :closable="false"
+            show-icon
+            class="st-el-alert"
+          />
           <div class="grid grid-cols-1 gap-4 sm:grid-cols-3">
             <div>
-              <label class="st-label">当前管理密码</label>
+              <label class="st-label st-label--required">当前管理密码</label>
               <el-input
                 v-model="currentPassword"
                 type="password"
                 show-password
                 autocomplete="current-password"
                 class="mono"
+                :class="{ 'st-field-invalid': Boolean(passwordErrors.currentPassword) }"
+                :aria-invalid="Boolean(passwordErrors.currentPassword)"
                 placeholder="请输入当前管理密码"
               />
+              <p v-if="passwordErrors.currentPassword" class="st-field-error" role="alert">
+                {{ passwordErrors.currentPassword }}
+              </p>
             </div>
             <div>
-              <label class="st-label">新密码</label>
+              <label class="st-label st-label--required">新密码</label>
               <el-input
                 v-model="newPassword"
                 type="password"
                 show-password
                 autocomplete="new-password"
                 class="mono"
+                :class="{ 'st-field-invalid': Boolean(passwordErrors.newPassword) }"
+                :aria-invalid="Boolean(passwordErrors.newPassword)"
                 placeholder="至少 8 个字符"
               />
+              <p v-if="passwordErrors.newPassword" class="st-field-error" role="alert">
+                {{ passwordErrors.newPassword }}
+              </p>
             </div>
             <div>
-              <label class="st-label">确认新密码</label>
+              <label class="st-label st-label--required">确认新密码</label>
               <el-input
                 v-model="confirmPassword"
                 type="password"
                 show-password
                 autocomplete="new-password"
                 class="mono"
+                :class="{ 'st-field-invalid': Boolean(passwordErrors.confirmPassword) }"
+                :aria-invalid="Boolean(passwordErrors.confirmPassword)"
                 placeholder="再次输入新密码"
               />
+              <p v-if="passwordErrors.confirmPassword" class="st-field-error" role="alert">
+                {{ passwordErrors.confirmPassword }}
+              </p>
             </div>
           </div>
           <div class="flex flex-wrap items-center justify-between gap-3">
             <p class="st-hint !mt-0 max-w-2xl">
               未设置 ADMIN_PASSWORD 时，初始随机密码会输出在容器日志中；忘记密码可执行 <code class="st-code">subgate set-admin-password</code> 重置。
             </p>
-            <UiButton type="submit" :disabled="changingPassword || !currentPassword || !newPassword || !confirmPassword" variant="primary" size="sm" class="shrink-0">
+            <UiButton type="submit" :disabled="changingPassword" variant="primary" size="sm" class="shrink-0">
               {{ changingPassword ? "修改中..." : "修改密码" }}
             </UiButton>
           </div>
@@ -524,28 +631,38 @@ onMounted(() => {
             <p class="st-hint !mt-0">
               登录时需同时输入管理密码与两步验证码；关闭前需再次验证两者。
             </p>
-            <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <div id="totp-disable-form" class="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div>
-                <label class="st-label">当前管理密码</label>
+                <label class="st-label st-label--required">当前管理密码</label>
                 <el-input
                   v-model="totpDisablePassword"
                   type="password"
                   show-password
                   autocomplete="current-password"
                   class="mono"
+                  :class="{ 'st-field-invalid': Boolean(totpDisableErrors.currentPassword) }"
+                  :aria-invalid="Boolean(totpDisableErrors.currentPassword)"
                   placeholder="请输入当前管理密码"
                 />
+                <p v-if="totpDisableErrors.currentPassword" class="st-field-error" role="alert">
+                  {{ totpDisableErrors.currentPassword }}
+                </p>
               </div>
               <div>
-                <label class="st-label">两步验证码</label>
+                <label class="st-label st-label--required">两步验证码</label>
                 <el-input
                   v-model="totpDisableCode"
                   inputmode="numeric"
                   maxlength="6"
                   autocomplete="one-time-code"
                   class="mono"
+                  :class="{ 'st-field-invalid': Boolean(totpDisableErrors.code) }"
+                  :aria-invalid="Boolean(totpDisableErrors.code)"
                   placeholder="请输入 6 位验证码"
                 />
+                <p v-if="totpDisableErrors.code" class="st-field-error" role="alert">
+                  {{ totpDisableErrors.code }}
+                </p>
               </div>
             </div>
             <div class="flex justify-end">
@@ -576,24 +693,29 @@ onMounted(() => {
                 </div>
                 <div class="mono text-[11px] break-all text-ink-2">{{ totpSetup.otpauthUri }}</div>
               </div>
-              <div class="flex flex-wrap items-end gap-2">
+              <div id="totp-enable-form" class="flex flex-wrap items-start gap-2">
                 <div class="w-full max-w-[220px]">
-                  <label class="st-label">两步验证码</label>
+                  <label class="st-label st-label--required">两步验证码</label>
                   <el-input
                     v-model="totpCode"
                     inputmode="numeric"
                     maxlength="6"
                     autocomplete="one-time-code"
                     class="mono"
+                    :class="{ 'st-field-invalid': Boolean(totpCodeError) }"
+                    :aria-invalid="Boolean(totpCodeError)"
                     placeholder="请输入 6 位验证码"
                   />
+                  <p v-if="totpCodeError" class="st-field-error" role="alert">{{ totpCodeError }}</p>
                 </div>
-                <UiButton :disabled="totpEnabling" @click="enableTotp" variant="primary" size="sm">
-                  {{ totpEnabling ? "启用中..." : "确认启用" }}
-                </UiButton>
-                <UiButton :disabled="totpEnabling" @click="cancelTotpSetup" variant="quiet" size="sm">
-                  取消
-                </UiButton>
+                <div class="flex items-center gap-2 pt-[21px]">
+                  <UiButton :disabled="totpEnabling" @click="enableTotp" variant="primary" size="sm">
+                    {{ totpEnabling ? "启用中..." : "确认启用" }}
+                  </UiButton>
+                  <UiButton :disabled="totpEnabling" @click="cancelTotpSetup" variant="quiet" size="sm">
+                    取消
+                  </UiButton>
+                </div>
               </div>
             </template>
             <div v-else class="flex justify-end">

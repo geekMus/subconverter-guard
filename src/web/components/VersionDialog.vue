@@ -49,8 +49,10 @@ const imageName = computed(() => props.info?.image || IMAGE_NAME);
         <span class="st-version-hero-label">当前版本</span>
         <span class="st-version-hero-value mono">{{ currentLabel || "—" }}</span>
       </div>
-      <el-tag class="st-pill st-pill--dot shrink-0" :class="status.className">
-        <span v-if="status.dot" class="st-dot" />
+      <el-tag
+        class="st-pill shrink-0"
+        :class="[status.className, { 'st-pill--dot': status.dot }]"
+      >
         {{ status.label }}
       </el-tag>
     </div>

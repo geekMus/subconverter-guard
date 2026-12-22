@@ -1376,7 +1376,7 @@ pub async fn backend_action(
         .filter(|b| b.enabled)
         .collect();
     if backends.is_empty() {
-        return err_response(StatusCode::BAD_GATEWAY, "没有可用的后端节点");
+        return err_response(StatusCode::BAD_GATEWAY, "没有可用的后端");
     }
     let mut ok_all = true;
     let mut last_status = 200u16;
@@ -1474,7 +1474,7 @@ pub async fn create_backend_handler(
     }
     let name = body.name.unwrap_or_default().trim().to_string();
     if name.is_empty() {
-        return err_response(StatusCode::BAD_REQUEST, "节点名称不能为空");
+        return err_response(StatusCode::BAD_REQUEST, "后端名称不能为空");
     }
     let Some(raw_url) = body.url else {
         return err_response(StatusCode::BAD_REQUEST, "后端地址不能为空");
@@ -1542,7 +1542,7 @@ pub async fn update_backend_handler(
     }
     let mut record = match state.db.get_backend(id) {
         Ok(Some(r)) => r,
-        Ok(None) => return err_response(StatusCode::NOT_FOUND, "后端节点不存在"),
+        Ok(None) => return err_response(StatusCode::NOT_FOUND, "后端不存在"),
         Err(e) => return err_response(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
     };
     if record.source == "managed" && (body.url.is_some() || body.token.is_some()) {
@@ -1554,7 +1554,7 @@ pub async fn update_backend_handler(
     if let Some(name) = body.name {
         let trimmed = name.trim().to_string();
         if trimmed.is_empty() {
-            return err_response(StatusCode::BAD_REQUEST, "节点名称不能为空");
+            return err_response(StatusCode::BAD_REQUEST, "后端名称不能为空");
         }
         record.name = trimmed;
     }
@@ -1625,7 +1625,7 @@ pub async fn delete_backend_handler(
     }
     let target_record = match state.db.get_backend(id) {
         Ok(Some(record)) => record,
-        Ok(None) => return err_response(StatusCode::NOT_FOUND, "后端节点不存在"),
+        Ok(None) => return err_response(StatusCode::NOT_FOUND, "后端不存在"),
         Err(e) => return err_response(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
     };
     if target_record.source == "managed" {
@@ -1635,7 +1635,7 @@ pub async fn delete_backend_handler(
         );
     }
     if state.db.backend_count().unwrap_or(0) <= 1 {
-        return err_response(StatusCode::BAD_REQUEST, "至少需要保留一个后端节点");
+        return err_response(StatusCode::BAD_REQUEST, "至少保留一个后端");
     }
     match state.db.delete_backend(id) {
         Ok(true) => {
@@ -1661,7 +1661,7 @@ pub async fn delete_backend_handler(
             );
             Json(json!({ "ok": true })).into_response()
         }
-        Ok(false) => err_response(StatusCode::NOT_FOUND, "后端节点不存在"),
+        Ok(false) => err_response(StatusCode::NOT_FOUND, "后端不存在"),
         Err(e) => err_response(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
     }
 }
@@ -1675,7 +1675,7 @@ pub async fn probe_backend_handler(
         return r;
     }
     let Some(backend) = state.pool.backend_by_id(id) else {
-        return err_response(StatusCode::NOT_FOUND, "后端节点不存在");
+        return err_response(StatusCode::NOT_FOUND, "后端不存在");
     };
     let outcome = probe_backend(&state.http, &backend).await;
     state.pool.record_probe(id, outcome.clone());
@@ -1707,7 +1707,7 @@ pub async fn backend_action_one_handler(
         return r;
     }
     let Some(backend) = state.pool.backend_by_id(id) else {
-        return err_response(StatusCode::NOT_FOUND, "后端节点不存在");
+        return err_response(StatusCode::NOT_FOUND, "后端不存在");
     };
     let (ok, status, resp_body) =
         execute_backend_action_for(&state.http, &backend, body.action).await;
@@ -1747,7 +1747,7 @@ pub async fn backend_action_all_handler(
         .filter(|b| b.enabled)
         .collect();
     if backends.is_empty() {
-        return err_response(StatusCode::BAD_REQUEST, "没有启用的后端节点");
+        return err_response(StatusCode::BAD_REQUEST, "没有启用的后端");
     }
     let mut results = Vec::new();
     let mut all_ok = true;
@@ -1798,12 +1798,12 @@ pub async fn save_routing_handler(
         && state.pool.backend_by_id(cid).is_none()
     {
         if routing.canary_percent > 0 {
-            return err_response(StatusCode::BAD_REQUEST, "试用节点不存在");
+            return err_response(StatusCode::BAD_REQUEST, "试用后端不存在");
         }
         routing.canary_backend_id = None;
     }
     if routing.canary_percent > 0 && routing.canary_backend_id.is_none() {
-        return err_response(StatusCode::BAD_REQUEST, "试用比例大于 0 时请选择试用节点");
+        return err_response(StatusCode::BAD_REQUEST, "试用比例大于 0 时请选择试用后端");
     }
     if let Err(e) = state.db.save_routing(&routing) {
         return err_response(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string());
@@ -2435,7 +2435,7 @@ pub async fn import_config_handler(
             return err_response(StatusCode::BAD_REQUEST, "backends 必须是数组");
         };
         if arr.is_empty() {
-            return err_response(StatusCode::BAD_REQUEST, "至少需要保留一个后端节点");
+            return err_response(StatusCode::BAD_REQUEST, "至少保留一个后端");
         }
         let mut list = Vec::with_capacity(arr.len());
         let mut seen_urls: HashSet<String> = HashSet::new();

@@ -22,7 +22,7 @@ import {
   SlidersHorizontal,
   Trash2,
 } from "lucide-vue-next";
-import { computed, onBeforeUnmount, reactive, ref, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from "vue";
 import { api } from "../api";
 import { useDraft } from "../composables/useDraft";
 import { formatLatencyMs, formatTime, routingStrategyLabel } from "../format";
@@ -395,6 +395,57 @@ const modal = reactive({
   submitting: false,
   error: "",
 });
+const modalErrors = reactive<Record<string, string>>({});
+
+function clearModalErrors() {
+  for (const key of Object.keys(modalErrors)) delete modalErrors[key];
+}
+
+async function focusModalError() {
+  await nextTick();
+  const form = document.getElementById("backend-modal-form");
+  const target = form?.querySelector<HTMLElement>(".st-field-invalid, .st-field-error");
+  if (!target) return;
+  target.scrollIntoView({ block: "center", behavior: "smooth" });
+  const focusable = target.matches("input, textarea, button")
+    ? target
+    : target.querySelector<HTMLElement>("input:not([type='hidden']), textarea, button");
+  focusable?.focus({ preventScroll: true });
+}
+
+async function scrollModalTop() {
+  await nextTick();
+  document.getElementById("backend-modal-form")?.closest<HTMLElement>(".st-dialog-body")?.scrollTo({ top: 0, behavior: "smooth" });
+}
+
+function validateBackendUrl(raw: string): string | null {
+  const value = raw.trim();
+  if (!value) return "请输入后端地址";
+  let parsed: URL;
+  try {
+    parsed = new URL(value);
+  } catch {
+    return "后端地址格式无效";
+  }
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return "后端地址仅支持 http / https";
+  if (!parsed.hostname) return "后端地址缺少主机名";
+  if (parsed.username || parsed.password) return "后端地址不能包含账号密码";
+  if (parsed.search || parsed.hash) return "后端地址不能包含查询参数或片段";
+  return null;
+}
+
+watch(() => modal.name, () => {
+  delete modalErrors.name;
+  modal.error = "";
+});
+watch([() => modal.url, () => modal.isManaged], () => {
+  delete modalErrors.url;
+  modal.error = "";
+});
+watch([() => modal.addMode, () => modal.converterId], () => {
+  delete modalErrors.converter;
+  modal.error = "";
+});
 
 const converterOptions = computed(() =>
   converterInstances.value.map((inst) => {
@@ -444,6 +495,7 @@ async function loadConverters() {
 function selectConverter(value: string) {
   const id = Number(value);
   modal.converterId = Number.isInteger(id) && id > 0 ? id : null;
+  delete modalErrors.converter;
   modal.error = "";
 }
 
@@ -484,6 +536,7 @@ function openCreate() {
     submitting: false,
     error: "",
   });
+  clearModalErrors();
   void loadConverters();
 }
 
@@ -506,15 +559,21 @@ function openEdit(backend: BackendView) {
     submitting: false,
     error: "",
   });
+  clearModalErrors();
 }
 
 async function submitModal() {
-  if (!modal.name.trim()) {
-    modal.error = "请输入后端名称";
-    return;
+  const errors: Record<string, string> = {};
+  if (!modal.name.trim()) errors.name = "请输入后端名称";
+  if (!modal.isManaged) {
+    const urlError = validateBackendUrl(modal.url);
+    if (urlError) errors.url = urlError;
   }
-  if (!modal.isManaged && !modal.url.trim()) {
-    modal.error = "请输入后端地址";
+  clearModalErrors();
+  Object.assign(modalErrors, errors);
+  if (Object.keys(errors).length > 0) {
+    modal.error = "";
+    await focusModalError();
     return;
   }
   modal.submitting = true;
@@ -550,7 +609,16 @@ async function submitModal() {
     modal.open = false;
     emit("refresh");
   } catch (err) {
-    modal.error = err instanceof Error ? err.message : "保存失败";
+    const message = err instanceof Error ? err.message : "保存失败";
+    const field = /地址/.test(message) ? "url" : /名称/.test(message) ? "name" : null;
+    if (field) {
+      clearModalErrors();
+      modalErrors[field] = message;
+      await focusModalError();
+    } else {
+      modal.error = message;
+      await scrollModalTop();
+    }
   } finally {
     modal.submitting = false;
   }
@@ -560,11 +628,15 @@ async function submitConverterBind() {
   if (modal.binding) return;
   const inst = selectedConverter.value;
   if (!inst) {
-    modal.error = "请选择已部署的转换器实例";
+    clearModalErrors();
+    modalErrors.converter = "请选择已部署的转换器实例";
+    await focusModalError();
     return;
   }
   if (selectedConverterLinkedBackend.value) {
-    modal.error = "该转换器已关联托管后端，请直接编辑该后端";
+    clearModalErrors();
+    modalErrors.converter = "该转换器已关联托管后端，请直接编辑该后端";
+    await focusModalError();
     return;
   }
   modal.binding = true;
@@ -584,7 +656,15 @@ async function submitConverterBind() {
     await loadConverters();
     emit("refresh");
   } catch (err) {
-    modal.error = err instanceof Error ? err.message : "关联转换器失败";
+    const message = err instanceof Error ? err.message : "关联转换器失败";
+    if (/转换器|实例|后端地址|关联/.test(message)) {
+      clearModalErrors();
+      modalErrors.converter = message;
+      await focusModalError();
+    } else {
+      modal.error = message;
+      await scrollModalTop();
+    }
   } finally {
     modal.binding = false;
   }
@@ -1029,6 +1109,14 @@ async function confirmDelete() {
       @update:open="(value) => !value && (modal.open = false)"
     >
       <form id="backend-modal-form" class="space-y-4" @submit.prevent="submitBackendForm">
+        <el-alert
+          v-if="modal.error"
+          :title="modal.error"
+          type="error"
+          :closable="false"
+          show-icon
+          class="st-el-alert"
+        />
         <div v-if="modal.mode === 'create'">
           <label class="st-label">添加方式</label>
           <UiSegmented v-model="modal.addMode" :options="ADD_MODE_OPTIONS" aria-label="添加方式" />
@@ -1059,7 +1147,7 @@ async function confirmDelete() {
             <template v-else>
               <div>
                 <div class="flex items-center justify-between gap-2">
-                  <label class="st-label">选择已部署转换器</label>
+                  <label class="st-label st-label--required">选择已部署转换器</label>
                   <el-button
                     link
                     class="st-link-btn"
@@ -1075,9 +1163,12 @@ async function confirmDelete() {
                   :options="converterOptions"
                   placeholder="选择转换器实例"
                   aria-label="选择已部署转换器"
+                  :class="{ 'st-field-invalid': Boolean(modalErrors.converter) }"
+                  :aria-invalid="Boolean(modalErrors.converter)"
                   @update:model-value="selectConverter"
                 />
-                <p class="st-hint">自动复用实例的运行地址与访问 Token，无需手动填写。</p>
+                <p v-if="modalErrors.converter" class="st-field-error" role="alert">{{ modalErrors.converter }}</p>
+                <p v-else class="st-hint">自动复用实例的运行地址与访问 Token，无需手动填写。</p>
                 <p v-if="convertersError" class="st-hint text-warn">{{ convertersError }}</p>
               </div>
 
@@ -1156,8 +1247,15 @@ async function confirmDelete() {
         <template v-else>
           <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <div>
-            <label class="st-label">后端名称</label>
-            <el-input v-model="modal.name" placeholder="例如 主力-东京" :disabled="modal.isManaged" />
+            <label class="st-label st-label--required">后端名称</label>
+            <el-input
+              v-model="modal.name"
+              placeholder="例如 主力-东京"
+              :disabled="modal.isManaged"
+              :class="{ 'st-field-invalid': Boolean(modalErrors.name) }"
+              :aria-invalid="Boolean(modalErrors.name)"
+            />
+            <p v-if="modalErrors.name" class="st-field-error" role="alert">{{ modalErrors.name }}</p>
           </div>
           <div>
             <label class="st-label">权重（1–100）</label>
@@ -1165,13 +1263,16 @@ async function confirmDelete() {
             <p class="st-hint">数值越大，分到的请求越多</p>
           </div>
           <div class="sm:col-span-2">
-            <label class="st-label">后端地址</label>
+            <label class="st-label" :class="{ 'st-label--required': !modal.isManaged }">后端地址</label>
             <el-input
               v-model="modal.url"
               :disabled="modal.isManaged"
               placeholder="http://127.0.0.1:25500"
               class="mono"
+              :class="{ 'st-field-invalid': Boolean(modalErrors.url) && !modal.isManaged }"
+              :aria-invalid="Boolean(modalErrors.url) && !modal.isManaged"
             />
+            <p v-if="modalErrors.url && !modal.isManaged" class="st-field-error" role="alert">{{ modalErrors.url }}</p>
             <p v-if="modal.isManaged" class="st-hint">
               托管后端的地址与 Token 由转换器实例自动维护，这里只需调整权重、启停、超时与标签。
             </p>
@@ -1237,15 +1338,6 @@ async function confirmDelete() {
           </label>
         </div>
         </template>
-
-        <el-alert
-          v-if="modal.error"
-          :title="modal.error"
-          type="error"
-          :closable="false"
-          show-icon
-          class="st-el-alert"
-        />
 
       </form>
       <template #footer>

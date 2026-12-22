@@ -1399,3 +1399,51 @@ html.dark {
   background: var(--st-danger-soft);
   color: var(--st-danger);
 }
+
+/* Field validation states */
+.st-label.st-label--required::after {
+  content: "";
+  display: inline-block;
+  width: 5px;
+  height: 5px;
+  margin-left: 4px;
+  border-radius: 50%;
+  background: var(--st-danger);
+  vertical-align: 0.1em;
+}
+.st-field-error {
+  margin: 4px 0 0;
+  color: var(--st-danger);
+  font-size: 11px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.st-el-select.st-field-invalid .el-select__wrapper,
+.st-el-select.st-field-invalid .el-select__wrapper:hover {
+  box-shadow: 0 0 0 1px var(--st-danger) inset;
+}
+.st-el-select.st-field-invalid .el-select__wrapper.is-focused {
+  box-shadow: 0 0 0 1px var(--st-danger) inset, 0 0 0 3px var(--st-danger-soft);
+}
+.el-input.st-field-invalid .el-input__wrapper,
+.el-input.st-field-invalid .el-input__wrapper:hover,
+.el-input-number.st-field-invalid .el-input__wrapper,
+.el-input-number.st-field-invalid .el-input__wrapper:hover {
+  box-shadow: 0 0 0 1px var(--st-danger) inset;
+}
+.el-input.st-field-invalid .el-input__wrapper.is-focus,
+.el-input.st-field-invalid .el-input__wrapper:focus-within,
+.el-input-number.st-field-invalid .el-input__wrapper.is-focus,
+.el-input-number.st-field-invalid .el-input__wrapper:focus-within {
+  box-shadow: 0 0 0 1px var(--st-danger) inset, 0 0 0 2px var(--st-danger-soft);
+}
+.el-textarea.st-field-invalid .el-textarea__inner,
+.st-textarea.st-field-invalid .el-textarea__inner,
+.el-textarea.st-field-invalid .el-textarea__inner:hover,
+.st-textarea.st-field-invalid .el-textarea__inner:hover {
+  box-shadow: 0 0 0 1px var(--st-danger) inset;
+}
+.el-textarea.st-field-invalid .el-textarea__inner:focus,
+.st-textarea.st-field-invalid .el-textarea__inner:focus {
+  box-shadow: 0 0 0 1px var(--st-danger) inset, 0 0 0 2px var(--st-danger-soft);
+}
