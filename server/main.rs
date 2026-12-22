@@ -62,7 +62,7 @@ async fn main() {
 
     let state = AppState::new(config).expect("failed to initialize database and state");
     let backend_count = state.pool.backends().len();
-    let generated_admin_password = state.generated_admin_password();
+    let using_default_admin_password = state.using_default_admin_password();
     let admin_is_dev_default = cfg!(debug_assertions)
         && state.config.admin_password.as_deref() == Some("pw")
         && std::env::var("ADMIN_PASSWORD")
@@ -86,12 +86,12 @@ async fn main() {
     } else {
         println!("[subgate] admin console listening on http://{admin_local}/admin/");
     }
-    if let Some(generated_password) = &generated_admin_password {
+    if using_default_admin_password {
         println!(
-            "[subgate] ADMIN_PASSWORD is not set; generated random admin password: {generated_password}"
+            "[subgate] default admin password is still in use; set ADMIN_PASSWORD or change it after signing in"
         );
         println!(
-            "[subgate] sign in at http://{admin_local}/admin/ and change it in Settings -> Admin password"
+            "[subgate] sign in at http://{admin_local}/admin/ and change it in System -> Admin password"
         );
     }
     if admin_is_dev_default {
@@ -292,6 +292,32 @@ mod tests {
         let command = format!("subgate {SET_ADMIN_PASSWORD_COMMAND}");
         assert!(include_str!("../docs/DEPLOY.md").contains(&command));
         assert!(include_str!("../src/web/components/SystemView.vue").contains(&command));
+    }
+
+    #[test]
+    fn default_admin_password_reminder_is_documented() {
+        let default_pw = crate::config::DEFAULT_ADMIN_PASSWORD;
+        for (name, text) in [
+            ("README.md", include_str!("../README.md")),
+            ("README_EN.md", include_str!("../README_EN.md")),
+            ("docs/DEPLOY.md", include_str!("../docs/DEPLOY.md")),
+            ("docs/GUIDE.md", include_str!("../docs/GUIDE.md")),
+            ("docs/operations.md", include_str!("../docs/operations.md")),
+            ("docs/development.md", include_str!("../docs/development.md")),
+            (".env.example", include_str!("../.env.example")),
+            ("docker-compose.yml", include_str!("../docker-compose.yml")),
+        ] {
+            assert!(text.contains(default_pw), "{name} should document the fixed default admin password");
+            assert!(!text.contains("generated random admin"), "{name} should not mention random admin password generation");
+            assert!(!text.contains("随机初始密码"), "{name} should not mention random initial password");
+        }
+        let app = include_str!("../src/web/App.vue");
+        assert!(app.contains("usingDefaultPassword"));
+        assert!(app.contains("st-credential-banner"));
+        assert!(app.contains("goChangePassword"));
+        let system = include_str!("../src/web/components/SystemView.vue");
+        assert!(system.contains(default_pw));
+        assert!(!system.contains("初始随机密码"));
     }
 
     #[test]

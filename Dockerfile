@@ -63,6 +63,6 @@ ENV DOCKER_HOST=unix:///var/run/docker.sock
 # 不声明 VOLUME，避免 DPanel 等面板自动生成默认挂载目录；数据目录 /data 与 Docker socket 请按需手动挂载。
 EXPOSE 27100 27101
 
-# Zero-config defaults: no ADMIN_PASSWORD is required; release builds generate a random admin password
-# on startup and print it to container logs (change it later in Settings).
+# Zero-config defaults: no ADMIN_PASSWORD is required; release builds use the fixed default admin password
+# `password` on startup. Change it immediately after first login in System -> Admin password.
 ENTRYPOINT ["/usr/local/bin/subgate"]

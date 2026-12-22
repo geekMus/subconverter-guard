@@ -93,14 +93,14 @@
 ```bash
 docker compose up -d
 
-# 未设置 ADMIN_PASSWORD 时，从容器日志查看随机初始密码
-docker compose logs subgate 2>&1 | grep "generated random admin password"
+# 未设置 ADMIN_PASSWORD 时默认管理密码为 `password`，首次登录后请立即修改
 ```
 
 启动后：
 
 - 订阅转换入口：`http://<host>:27100/sub?target=clash&url=...`
 - 管理后台：`http://127.0.0.1:27101/admin/`（默认仅宿主机回环可访问；远程管理推荐 `ssh -L 27101:127.0.0.1:27101 user@server`）
+- 管理密码：未设置 `ADMIN_PASSWORD` 时默认管理密码为 `password`，首次登录后请立即在「系统 → 管理密码」中修改（启动日志与后台会持续提醒）。
 - 首次启动后端列表为空：登录后台在「转换器」页安装托管转换器，或在「后端」页添加外部 subconverter 后端。
 
 `docker-compose.yml` 默认以读写（rw）权限挂载本机 Docker socket（`/var/run/docker.sock`），启动后会自动检测并连接，默认容器网络也自动识别；挂载 Docker socket 等同宿主机 root 权限，仅应在可信环境使用，不需要时删除该挂载或改用受限 `docker-socket-proxy` 加固层。完整的 `docker run`、DPanel 部署、环境变量默认值、忘记密码重置与升级方式见 [docs/DEPLOY.md](docs/DEPLOY.md)。

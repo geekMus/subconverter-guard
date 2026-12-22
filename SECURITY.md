@@ -55,6 +55,7 @@
 ## 已知的安全约定
 
 - 管理员密码使用 Argon2id 哈希存储（旧 SHA-256 哈希在成功登录时自动升级）；修改后的数据库密码优先于 `ADMIN_PASSWORD` 环境变量；支持可选 TOTP 两步验证。
+- release / Docker 未设置 `ADMIN_PASSWORD` 时默认管理密码为 `password`，仅用于初始登录；启动日志与后台会持续提醒修改，请在首次登录后立即更换为强密码。
 - 管理会话使用 HttpOnly、`SameSite=Strict` 的 `sg_session` Cookie；“保持登录”仅保存随机令牌的 SHA-256 哈希并支持 30 天滑动续期；登录失败与 Bearer 认证失败共用每 IP 5 次/分钟限速。
 - 公网端口仅提供 subconverter 兼容公开只读接口、本地生成的 `/version`、`/healthz` 与极简公开入口页；管理页面、`/api/admin/*`、`/metrics` 与 `/readconf` 等管理操作在该端口不可达（404 / 403）。
 - 后端 Token、订阅快照原文与 TOTP 密钥在配置 `SUBGATE_SECRET_KEY` 时使用 AES-256-GCM 加密落库；未配置密钥时沿用本地信任边界明文存储，丢失或更换密钥会导致旧数据无法解密。

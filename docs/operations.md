@@ -32,12 +32,12 @@
 
 ## 2. 更新已部署容器
 
-使用仓库的 Compose 配置时（`ADMIN_PASSWORD` 可留空；未设置时首次启动会生成随机密码并输出到日志）：
+使用仓库的 Compose 配置时（`ADMIN_PASSWORD` 可留空；未设置时默认管理密码为 `password`，首次登录后请立即修改）：
 
 ```bash
 # 可选：cp .env.example .env 后按需修改端口、时区等配置
 docker compose up -d
-docker compose logs subgate 2>&1 | grep "generated random admin password"
+# 未设置 ADMIN_PASSWORD 时默认管理密码为 `password`，首次登录后请立即在「系统 → 管理密码」修改
 ```
 
 `docker-compose.yml` 默认已发布转换入口（`${PUBLIC_BIND:-0.0.0.0}:${PORT:-27100}`）与管理后台回环端口（`127.0.0.1:${ADMIN_PORT:-27101}`），并以读写（rw）权限挂载 `/var/run/docker.sock`，使转换器托管开箱即用（自动检测为 `unix:///var/run/docker.sock` 并连接，默认容器网络自动识别，无需填写地址或网络）。首次启动后端列表为空，不会自动创建默认后端；请登录后台在「后端」页添加后端，或在「转换器」页通过 Docker 安装托管转换器。
@@ -58,7 +58,7 @@ docker run -d \
   ghcr.io/geekmus/subgate:latest
 ```
 
-不要为了升级而删除持久化数据；升级前建议先复制路径映射目录中的数据库文件。未设置 `ADMIN_PASSWORD` 时，首次启动日志会输出 `generated random admin password`；登录后可在「系统」页修改管理密码，修改后的密码以加盐哈希保存在数据库。管理后台默认仅建议监听本机回环 `127.0.0.1:27101`，远程管理优先使用 SSH 端口转发；更完整的部署、环境变量默认值与安全边界说明见 [DEPLOY.md](DEPLOY.md) 与 [GUIDE.md](GUIDE.md)。
+不要为了升级而删除持久化数据；升级前建议先复制路径映射目录中的数据库文件。未设置 `ADMIN_PASSWORD` 时默认管理密码为 `password`，启动日志与后台会提醒修改；首次登录后请在「系统 → 管理密码」中修改，修改后的密码以加盐哈希保存在数据库。管理后台默认仅建议监听本机回环 `127.0.0.1:27101`，远程管理优先使用 SSH 端口转发；更完整的部署、环境变量默认值与安全边界说明见 [DEPLOY.md](DEPLOY.md) 与 [GUIDE.md](GUIDE.md)。
 
 ---
 

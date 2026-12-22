@@ -31,13 +31,6 @@ pub fn verify_secret(candidate: &str, expected: &str) -> bool {
         .into()
 }
 
-/// Generate a random initial administrator password (24 hex characters, 96 bits).
-pub fn generate_admin_password() -> String {
-    let mut bytes = [0u8; 12];
-    rand::rng().fill_bytes(&mut bytes);
-    hex::encode(bytes)
-}
-
 /// Hash a persisted administrator password with Argon2id as "argon2id$salthex$hashhex".
 pub fn hash_secret(secret: &str) -> String {
     let mut salt = [0u8; 16];
@@ -400,17 +393,13 @@ mod tests {
     }
 
     #[test]
-    fn generated_admin_password_is_random_hex() {
-        let first = generate_admin_password();
-        let second = generate_admin_password();
-        assert_eq!(first.len(), 24);
-        assert!(first.chars().all(|c| c.is_ascii_hexdigit()));
-        assert_ne!(first, second);
-        assert!(AdminCredential::Plain(first.clone()).verify(&first));
-        assert!(!AdminCredential::Plain(first.clone()).verify(&second));
-        let hashed = AdminCredential::Hashed(hash_secret(&first));
-        assert!(hashed.verify(&first));
-        assert!(!hashed.verify(&second));
+    fn admin_credential_verifies_plain_and_hashed_secrets() {
+        let secret = "test-secret-123";
+        assert!(AdminCredential::Plain(secret.into()).verify(secret));
+        assert!(!AdminCredential::Plain(secret.into()).verify("wrong-secret"));
+        let hashed = AdminCredential::Hashed(hash_secret(secret));
+        assert!(hashed.verify(secret));
+        assert!(!hashed.verify("wrong-secret"));
     }
 
     #[test]

@@ -15,7 +15,7 @@ services:
       PORT: ${PORT:-27100}
       ADMIN_HOST: 0.0.0.0
       ADMIN_PORT: ${ADMIN_PORT:-27101}
-      # 管理后台登录密码（可选）：留空时首次启动会生成随机密码并输出到容器日志，登录后可在「系统」页修改管理密码
+      # 管理后台登录密码（可选）：留空时默认使用固定初始密码 `password`，首次登录后请立即在「系统 → 管理密码」中修改
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
       SESSION_TTL_HOURS: ${SESSION_TTL_HOURS:-168}
       VERSION_PROVIDER: ${VERSION_PROVIDER:-}

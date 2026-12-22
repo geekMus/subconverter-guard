@@ -401,6 +401,7 @@ pub async fn me(
     let mut res = Json(AuthState {
         authenticated: auth.is_some(),
         auth_required: true,
+        using_default_password: auth.is_some() && state.using_default_admin_password(),
         expires_at: auth.flatten(),
         version: env!("SUBGATE_VERSION").to_string(),
         brand_name: settings.brand_name,
@@ -515,6 +516,7 @@ pub async fn login(
     let mut res = Json(AuthState {
         authenticated: true,
         auth_required: true,
+        using_default_password: state.using_default_admin_password(),
         expires_at: Some(expires_at),
         version: env!("SUBGATE_VERSION").to_string(),
         brand_name: settings.brand_name.clone(),

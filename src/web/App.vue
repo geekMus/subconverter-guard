@@ -19,12 +19,13 @@ import {
   ScrollText,
   Server,
   Settings,
+  ShieldAlert,
   ShieldBan,
   Wrench,
   X,
 } from "lucide-vue-next";
 import { ElMessage } from "element-plus/es/components/message/index";
-import { computed, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from "vue";
 import { api } from "./api";
 import { applyBranding, branding } from "./branding";
 import { formatVersionLabel, installProjectAttribution } from "./project";
@@ -41,6 +42,7 @@ import SubscriptionsView from "./components/SubscriptionsView.vue";
 import SystemView from "./components/SystemView.vue";
 import BrandMark from "./components/ui/BrandMark.vue";
 import UiScrollArea from "./components/ui/UiScrollArea.vue";
+import UiButton from "./components/ui/UiButton.vue";
 import ConfirmDialog from "./components/ui/ConfirmDialog.vue";
 import ThemeToggle from "./components/ui/ThemeToggle.vue";
 import VersionDialog from "./components/VersionDialog.vue";
@@ -116,6 +118,7 @@ watch(activeTab, (tab) => {
 const checkingAuth = ref(true);
 const authenticated = ref(false);
 const authRequired = ref(false);
+const usingDefaultPassword = ref(false);
 const appVersion = ref("");
 const versionDialogOpen = ref(false);
 const versionCheckLoading = ref(false);
@@ -270,16 +273,35 @@ function handleNavSelect(key: string) {
   selectTab(key as TabKey);
 }
 
-function selectTab(key: TabKey) {
+function selectTab(key: TabKey, after?: () => void) {
   drawerOpen.value = false;
   if (key === activeTab.value) {
     refreshOnEnter(key);
+    after?.();
     return;
   }
   requestLeave(() => {
     activeTab.value = key;
     refreshOnEnter(key);
+    after?.();
   });
+}
+
+function scrollToPasswordSection() {
+  const deadline = Date.now() + 2000;
+  const attempt = () => {
+    const section = document.getElementById("system-account");
+    if (section) {
+      section.scrollIntoView({ block: "start", behavior: "smooth" });
+    } else if (Date.now() < deadline) {
+      window.setTimeout(attempt, 60);
+    }
+  };
+  void nextTick(attempt);
+}
+
+function goChangePassword() {
+  selectTab("system", scrollToPasswordSection);
 }
 
 function handleBeforeUnload(event: BeforeUnloadEvent) {
@@ -334,6 +356,7 @@ async function checkAuth() {
     const state = await api.me();
     authenticated.value = state.authenticated;
     authRequired.value = state.authRequired;
+    usingDefaultPassword.value = state.authenticated && Boolean(state.usingDefaultPassword);
     applyVersion(state.version);
     applyBranding(state);
     if (state.authenticated) {
@@ -343,6 +366,7 @@ async function checkAuth() {
     }
   } catch {
     authenticated.value = false;
+    usingDefaultPassword.value = false;
   } finally {
     checkingAuth.value = false;
   }
@@ -353,6 +377,7 @@ async function handleAuthenticated(state?: AuthState) {
     applyVersion(state.version);
     applyBranding(state);
   }
+  usingDefaultPassword.value = Boolean(state?.usingDefaultPassword);
   authenticated.value = true;
   authRequired.value = true;
   workspaceBooting.value = true;
@@ -369,6 +394,7 @@ async function performLogout() {
   stopBackgroundRefresh();
   await api.logout().catch(() => {});
   authenticated.value = false;
+  usingDefaultPassword.value = false;
   workspaceBooting.value = false;
   drawerOpen.value = false;
   activeTab.value = "overview";
@@ -391,6 +417,7 @@ function handleAuthExpired() {
   if (checkingAuth.value) return;
   stopBackgroundRefresh();
   authenticated.value = false;
+  usingDefaultPassword.value = false;
   workspaceBooting.value = false;
   authRequired.value = true;
   stats.value = null;
@@ -552,6 +579,16 @@ onBeforeUnmount(() => {
         </div>
       </header>
 
+      <div v-if="usingDefaultPassword" class="st-credential-banner" role="alert">
+        <ShieldAlert class="h-4 w-4 shrink-0" aria-hidden="true" />
+        <span class="st-credential-banner-text">
+          当前仍在使用默认管理密码，请立即前往「系统 → 管理密码」修改。
+        </span>
+        <UiButton class="st-credential-banner-action" variant="primary" size="sm" @click="goChangePassword">
+          去修改
+        </UiButton>
+      </div>
+
       <UiScrollArea ref="mainRef" as="main" class="st-main" axis="y">
           <OverviewView
             v-if="activeTab === 'overview'"
@@ -635,6 +672,7 @@ onBeforeUnmount(() => {
             key="system"
             @notify="notify"
             @config-imported="handleConfigImported"
+            @password-changed="usingDefaultPassword = false"
           />
       </UiScrollArea>
     </div>

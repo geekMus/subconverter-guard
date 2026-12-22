@@ -16,9 +16,9 @@ use tokio::sync::broadcast;
 use crate::admin;
 use crate::alert::{AlertManager, AlertSettings};
 use crate::assets::serve_admin_asset;
-use crate::auth::{AdminCredential, SessionStore, generate_admin_password, hash_secret};
+use crate::auth::{AdminCredential, SessionStore, hash_secret};
 use crate::cache::ResponseCache;
-use crate::config::ServerConfig;
+use crate::config::{DEFAULT_ADMIN_PASSWORD, ServerConfig};
 use crate::db::GuardDatabase;
 use crate::geo::IpGeoResolver;
 use crate::guard::GuardEngine;
@@ -74,7 +74,6 @@ pub struct AppState {
     pub sessions: Arc<SessionStore>,
     pub converters: Arc<crate::converters::ConverterService>,
     admin_auth: Arc<RwLock<AdminCredential>>,
-    generated_admin_password: Option<String>,
     settings: Arc<RwLock<RuntimeSettings>>,
     pending_totp: Arc<Mutex<Option<String>>>,
 }
@@ -82,18 +81,13 @@ pub struct AppState {
 impl AppState {
     pub fn new(config: ServerConfig) -> rusqlite::Result<Self> {
         let db = Arc::new(GuardDatabase::open(&config.db_path)?);
-        let (admin_auth, generated_admin_password) =
-            if let Some(hash) = db.load_admin_password_hash() {
-                (AdminCredential::Hashed(hash), None)
-            } else if let Some(plain) = config.admin_password.clone() {
-                (AdminCredential::Plain(plain), None)
-            } else {
-                let generated = generate_admin_password();
-                (
-                    AdminCredential::Plain(generated.clone()),
-                    Some(generated),
-                )
-            };
+        let admin_auth = if let Some(hash) = db.load_admin_password_hash() {
+            AdminCredential::Hashed(hash)
+        } else if let Some(plain) = config.admin_password.clone() {
+            AdminCredential::Plain(plain)
+        } else {
+            AdminCredential::Plain(DEFAULT_ADMIN_PASSWORD.to_string())
+        };
         let initial_settings = db.load_settings(&config.default_settings);
         let guard = Arc::new(GuardEngine::new(db.clone()));
         let http = Client::builder()
@@ -142,7 +136,6 @@ impl AppState {
             sessions: Arc::new(SessionStore::new()),
             converters: Arc::new(crate::converters::ConverterService::new()),
             admin_auth: Arc::new(RwLock::new(admin_auth)),
-            generated_admin_password,
             settings: Arc::new(RwLock::new(initial_settings)),
             pending_totp: Arc::new(Mutex::new(None)),
         })
@@ -165,8 +158,14 @@ impl AppState {
             .unwrap_or(false)
     }
 
-    pub fn generated_admin_password(&self) -> Option<String> {
-        self.generated_admin_password.clone()
+    pub fn using_default_admin_password(&self) -> bool {
+        self.admin_auth
+            .read()
+            .map(|credential| match &*credential {
+                AdminCredential::Plain(plain) => plain == DEFAULT_ADMIN_PASSWORD,
+                AdminCredential::Hashed(_) => false,
+            })
+            .unwrap_or(false)
     }
 
     pub fn admin_password_needs_rehash(&self) -> bool {
@@ -2985,7 +2984,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn admin_password_is_generated_when_not_configured_and_can_be_changed() {
+    async fn admin_password_uses_fixed_default_when_not_configured_and_can_be_changed() {
         let mut cfg = ServerConfig::from_env();
         cfg.host = "127.0.0.1".into();
         cfg.port = 0;
@@ -2999,16 +2998,23 @@ mod tests {
             ..RuntimeSettings::default()
         };
         let state = AppState::new(cfg).unwrap();
-        let initial_password = state
-            .generated_admin_password()
-            .expect("missing ADMIN_PASSWORD must generate a random admin password");
-        assert_eq!(initial_password.len(), 24);
-        assert!(initial_password.chars().all(|c| c.is_ascii_hexdigit()));
-        assert!(state.verify_admin_password(&initial_password));
+        let initial_password = DEFAULT_ADMIN_PASSWORD;
+        assert_eq!(initial_password, "password");
+        assert!(state.using_default_admin_password());
+        assert!(state.verify_admin_password(initial_password));
         assert!(!state.verify_admin_password("anything"));
 
         let (_public_base, admin_base) = spawn_dual(state).await;
         let client = Client::new();
+        let unauth_me: serde_json::Value = client
+            .get(format!("{admin_base}/api/admin/me"))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(unauth_me["usingDefaultPassword"], false);
         let denied = client
             .post(format!("{admin_base}/api/admin/login"))
             .json(&json!({ "password": "anything" }))
@@ -3034,6 +3040,8 @@ mod tests {
             .next()
             .unwrap()
             .to_string();
+        let login_json: serde_json::Value = login.json().await.unwrap();
+        assert_eq!(login_json["usingDefaultPassword"], true);
 
         let weak = client
             .put(format!("{admin_base}/api/admin/password"))
@@ -3113,6 +3121,8 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(new_login.status(), StatusCode::OK);
+        let new_login_json: serde_json::Value = new_login.json().await.unwrap();
+        assert_eq!(new_login_json["usingDefaultPassword"], false);
     }
 
     #[test]
@@ -3132,8 +3142,8 @@ mod tests {
             ..RuntimeSettings::default()
         };
         let state = AppState::new(cfg).unwrap();
-        let generated = state.generated_admin_password().unwrap();
-        assert!(state.verify_admin_password(&generated));
+        assert!(state.using_default_admin_password());
+        assert!(state.verify_admin_password(DEFAULT_ADMIN_PASSWORD));
         state.update_admin_password("persisted-secret-123").unwrap();
         drop(state);
 
@@ -3149,10 +3159,10 @@ mod tests {
             ..RuntimeSettings::default()
         };
         let state2 = AppState::new(cfg2).unwrap();
-        assert!(state2.generated_admin_password().is_none());
+        assert!(!state2.using_default_admin_password());
         assert!(state2.verify_admin_password("persisted-secret-123"));
         assert!(!state2.verify_admin_password("env-password-123"));
-        assert!(!state2.verify_admin_password(&generated));
+        assert!(!state2.verify_admin_password(DEFAULT_ADMIN_PASSWORD));
         drop(state2);
         let _ = std::fs::remove_file(&db_path);
     }

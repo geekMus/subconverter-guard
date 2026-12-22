@@ -213,6 +213,7 @@ export interface PaginatedResponse<T> {
 export interface AuthState {
   authenticated: boolean;
   authRequired: boolean;
+  usingDefaultPassword?: boolean;
   expiresAt: number | null;
   version?: string;
   brandName?: string;
