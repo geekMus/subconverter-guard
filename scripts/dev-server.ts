@@ -4,6 +4,9 @@ const env: Record<string, string | undefined> = { ...process.env };
 if (env.DEV_FRONTEND_URL === undefined) {
   env.DEV_FRONTEND_URL = "http://127.0.0.1:27102";
 }
+if (env.DEV_PUBLIC_URL === undefined) {
+  env.DEV_PUBLIC_URL = "http://127.0.0.1:27103";
+}
 // 本机开发默认让管理端口监听所有 IPv4 接口，局域网设备也能访问；
 // 需要仅本机回环访问时显式设置 ADMIN_HOST=127.0.0.1。
 if (env.ADMIN_HOST === undefined) {
@@ -13,6 +16,11 @@ console.log(
   env.DEV_FRONTEND_URL
     ? `[dev] Rust backend will redirect /admin to Vite: ${env.DEV_FRONTEND_URL}`
     : "[dev] DEV_FRONTEND_URL is empty; serving embedded dist/web (no hot reload)",
+);
+console.log(
+  env.DEV_PUBLIC_URL
+    ? `[dev] Rust backend will proxy the public page to Vite: ${env.DEV_PUBLIC_URL}/ui/`
+    : "[dev] DEV_PUBLIC_URL is empty; serving embedded dist/public (no hot reload)",
 );
 if (env.ADMIN_HOST === "0.0.0.0") {
   console.log(

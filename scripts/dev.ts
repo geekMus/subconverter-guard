@@ -1,11 +1,14 @@
-// 一条命令启动 Vite 开发服务器 + Rust 后端，并自动配置热更新跳转。
+// 一条命令启动管理后台 Vite + 公开页 Vite + Rust 后端，并自动配置热更新。
 import { createServer } from "vite";
 
 const env: Record<string, string | undefined> = { ...process.env };
 if (env.DEV_FRONTEND_URL === undefined) {
   env.DEV_FRONTEND_URL = "http://127.0.0.1:27102";
 }
-// 本机开发默认让管理端口监听所有 IPv4 接口，局域网设备也能访问；
+if (env.DEV_PUBLIC_URL === undefined) {
+  env.DEV_PUBLIC_URL = "http://127.0.0.1:27103";
+}
+// 本机开发默认让服务监听所有 IPv4 接口，局域网设备也能访问；
 // 需要仅本机回环访问时显式设置 ADMIN_HOST=127.0.0.1。
 if (env.ADMIN_HOST === undefined) {
   env.ADMIN_HOST = "0.0.0.0";
@@ -14,10 +17,18 @@ if (env.ADMIN_HOST === undefined) {
 const server = await createServer({ configFile: "vite.config.ts" });
 await server.listen();
 server.printUrls();
+const publicServer = await createServer({ configFile: "vite.public.config.ts" });
+await publicServer.listen();
+publicServer.printUrls();
 console.log(
   env.DEV_FRONTEND_URL
     ? `[dev] /admin (27101) -> ${env.DEV_FRONTEND_URL}/admin/ (hot reload enabled)`
     : "[dev] DEV_FRONTEND_URL is empty; serving embedded dist/web (no hot reload)",
+);
+console.log(
+  env.DEV_PUBLIC_URL
+    ? `[dev] / (27100) -> ${env.DEV_PUBLIC_URL}/ui/ (hot reload enabled)`
+    : "[dev] DEV_PUBLIC_URL is empty; serving embedded dist/public (no hot reload)",
 );
 if (env.ADMIN_HOST === "0.0.0.0") {
   console.log(
@@ -37,6 +48,11 @@ async function shutdown(code: number) {
     child.kill();
   } catch {
     // child already exited
+  }
+  try {
+    await publicServer.close();
+  } catch {
+    // server already closed
   }
   try {
     await server.close();

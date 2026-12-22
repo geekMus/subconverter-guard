@@ -19,14 +19,14 @@ bun install --frozen-lockfile
 bun run dev
 ```
 
-`bun run dev` 同时启动管理后台 Vite（`0.0.0.0:27102`，`strictPort`）与 Rust 后端（`cargo run`），并设置 `DEV_FRONTEND_URL=http://127.0.0.1:27102`；未显式设置时同时把 `ADMIN_HOST` 设为 `0.0.0.0`，公开页（`0.0.0.0:27100`）与管理后台（`0.0.0.0:27101`）默认对局域网开放。访问管理端口时，重定向会跟随请求的 Host 改写 Vite 地址，因此本机与局域网设备都能跳转到同一主机上的 `27102` 端口。开发模式默认管理密码为 `pw`：在共享局域网使用前请设置 `ADMIN_PASSWORD`，或设置 `ADMIN_HOST=127.0.0.1` 仅保留本机回环访问。公开转换页在公网端口由嵌入的 `dist/public` 提供，热更新开发可另运行 `bun run dev:public`（`0.0.0.0:27103`，代理到运行中的公网端口 `27100`）。
+`bun run dev` 同时启动管理后台 Vite（`0.0.0.0:27102`，`strictPort`）、公开页 Vite（`0.0.0.0:27103`，`strictPort`）与 Rust 后端（`cargo run`），默认设置 `DEV_FRONTEND_URL=http://127.0.0.1:27102` 与 `DEV_PUBLIC_URL=http://127.0.0.1:27103`；未显式设置时同时把 `ADMIN_HOST` 设为 `0.0.0.0`，公开页（`0.0.0.0:27100`）与管理后台（`0.0.0.0:27101`）默认对局域网开放。访问管理端口时，`/admin` 重定向会跟随请求 Host 改写 Vite 地址，因此本机与局域网设备都能跳转到同一主机上的 `27102` 端口；公开端口的 `/` 与 `/ui/*` 由后端反向代理到 `27103` 公开页 Vite，页面来源保持 `27100` 不变（生成的订阅链接仍是公网端口），HMR WebSocket 直接连接 `27103`。因此修改 `src/web/**` 或 `src/public/**` 后对应页面会实时热更新，无需重新构建或重启。显式将 `DEV_FRONTEND_URL` 或 `DEV_PUBLIC_URL` 设为空时，对应页面改用内嵌 `dist/web` / `dist/public`（不热更新）。开发模式默认管理密码为 `pw`：在共享局域网使用前请设置 `ADMIN_PASSWORD`，或设置 `ADMIN_HOST=127.0.0.1` 仅保留本机回环访问。
 
 | 服务 | 地址 | 说明 |
 | --- | --- | --- |
-| 公网转换入口 | `http://127.0.0.1:27100`（局域网：`http://<本机局域网 IP>:27100`） | 公开转换页（嵌入 `dist/public`）、`/d/<code>` 短链、公开辅助接口、兼容公开接口、`/version` 与 `/healthz` |
+| 公网转换入口 | `http://127.0.0.1:27100`（局域网：`http://<本机局域网 IP>:27100`） | 公开转换页（开发模式反向代理到公开页 Vite 热更新；关闭 `DEV_PUBLIC_URL` 时使用嵌入 `dist/public`）、`/d/<code>` 短链、公开辅助接口、兼容公开接口、`/version` 与 `/healthz` |
 | 管理后台 / API | `http://127.0.0.1:27101/admin/`（局域网：`http://<本机局域网 IP>:27101/admin/`） | 开发模式 302 跳转到 Vite（跟随访问 Host） |
 | Vite 开发服务器 | `http://127.0.0.1:27102`（监听 `0.0.0.0`） | 管理后台热更新，`bun run dev:web` 单独启动；局域网可用 `http://<本机局域网 IP>:27102` |
-| 公开页 Vite 开发服务器 | `http://127.0.0.1:27103`（监听 `0.0.0.0`） | 公开转换页热更新，`bun run dev:public` 单独启动，代理 `/sub`、`/d`、`/api/public` 到 `27100` |
+| 公开页 Vite 开发服务器 | `http://127.0.0.1:27103`（监听 `0.0.0.0`） | 公开转换页热更新（页面入口 `/ui/`），`bun run dev:public` 单独启动，代理 `/sub`、`/d`、`/api/public` 到 `27100`；`bun run dev` 默认通过 `27100` 反向代理页面并直连 `27103` 的 HMR |
 
 也可分终端运行 `bun run dev:web` / `bun run dev:public` / `bun run dev:server`；参考 [.env.example](../.env.example) 配置本地环境。开发模式（debug）未设置 `ADMIN_PASSWORD` 时默认密码为 `pw`；release / Docker 未设置时默认使用固定初始密码 `password`，启动日志与后台会提醒修改，首次登录后请在「系统 → 管理密码」修改（数据库加盐哈希优先）。
 

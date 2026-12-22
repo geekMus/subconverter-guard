@@ -7,6 +7,8 @@ const publicRoot = path.resolve(import.meta.dirname, "src/public");
 export default defineConfig({
   root: publicRoot,
   base: "/ui/",
+  // 与管理后台 Vite 分开依赖预构建缓存，避免两个开发服务器互相覆盖 node_modules/.vite。
+  cacheDir: path.resolve(import.meta.dirname, "node_modules/.vite-public"),
   plugins: [vue()],
   resolve: {
     alias: {
@@ -35,6 +37,10 @@ export default defineConfig({
     host: "0.0.0.0",
     port: 27103,
     strictPort: true,
+    hmr: {
+      // 开发时公开页由后端 27100 反向代理，浏览器直接连接 27103 的 HMR WebSocket。
+      clientPort: 27103,
+    },
     fs: {
       allow: [path.resolve(import.meta.dirname)],
     },

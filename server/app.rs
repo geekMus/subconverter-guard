@@ -410,6 +410,78 @@ fn dev_frontend_redirect(
     }
 }
 
+/// Target URL on the public-page Vite dev server for a "/" or "/ui/*" request.
+fn dev_public_target_url(dev_origin: &str, path: &str, query_raw: &str) -> String {
+    let base = dev_origin.trim_end_matches('/');
+    let mapped = if path == "/" { "/ui/" } else { path };
+    if query_raw.is_empty() {
+        format!("{base}{mapped}")
+    } else {
+        format!("{base}{mapped}?{query_raw}")
+    }
+}
+
+/// Proxy the public page shell and its dev assets from the public-page Vite
+/// dev server. The browser keeps the public listener origin, so generated
+/// subscription links still point at HOST:PORT while code edits hot-reload.
+async fn dev_public_proxy_response(
+    state: &AppState,
+    dev_origin: &str,
+    method: &Method,
+    path: &str,
+    query_raw: &str,
+) -> Response {
+    let target = dev_public_target_url(dev_origin, path, query_raw);
+    let upstream = state
+        .http
+        .request(
+            if *method == Method::HEAD {
+                reqwest::Method::HEAD
+            } else {
+                reqwest::Method::GET
+            },
+            &target,
+        )
+        .send()
+        .await;
+    let upstream = match upstream {
+        Ok(resp) => resp,
+        Err(err) => {
+            return Response::builder()
+                .status(StatusCode::BAD_GATEWAY)
+                .header(header::CONTENT_TYPE, "text/plain; charset=utf-8")
+                .header(header::CACHE_CONTROL, "no-store")
+                .body(Body::from(format!(
+                    "Public dev server unavailable at {dev_origin}: {err}"
+                )))
+                .unwrap();
+        }
+    };
+    let status =
+        StatusCode::from_u16(upstream.status().as_u16()).unwrap_or(StatusCode::BAD_GATEWAY);
+    let content_type = upstream.headers().get(header::CONTENT_TYPE).cloned();
+    let location = upstream.headers().get(header::LOCATION).cloned();
+    let body = if *method == Method::HEAD {
+        Body::empty()
+    } else {
+        Body::from(upstream.bytes().await.unwrap_or_default())
+    };
+    let mut builder = Response::builder()
+        .status(status)
+        .header(header::CACHE_CONTROL, "no-store")
+        .header(
+            header::CONTENT_SECURITY_POLICY,
+            HeaderValue::from_static(CSP_PUBLIC_DEV),
+        );
+    if let Some(value) = content_type {
+        builder = builder.header(header::CONTENT_TYPE, value);
+    }
+    if let Some(value) = location {
+        builder = builder.header(header::LOCATION, value);
+    }
+    builder.body(body).unwrap()
+}
+
 fn not_found() -> Response {
     Response::builder()
         .status(StatusCode::NOT_FOUND)
@@ -950,6 +1022,9 @@ fn public_allowed_methods(path: &str) -> Option<&'static str> {
 }
 
 const CSP_PUBLIC: &str = "default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'";
+/// Dev-only CSP for the Vite-proxied public page: allows the HMR WebSocket
+/// (direct connection to the Vite port) while keeping everything else strict.
+const CSP_PUBLIC_DEV: &str = "default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self' ws:; base-uri 'none'; frame-ancestors 'none'; form-action 'none'";
 const CSP_ADMIN: &str = "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self'; frame-src 'none'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'";
 
 fn apply_security_headers(headers: &mut HeaderMap, admin: bool) {
@@ -1157,6 +1232,9 @@ async fn public_fallback_handler(
     if path == "/" || path.starts_with("/ui/") {
         if method != Method::GET && method != Method::HEAD {
             return public_error_response(&req, StatusCode::NOT_FOUND, &state);
+        }
+        if let Some(dev_public) = state.config.dev_public_url.as_deref() {
+            return dev_public_proxy_response(&state, dev_public, &method, &path, &query_raw).await;
         }
         let gzip = accepts_gzip(&headers);
         let mut res = if path == "/" {
@@ -2475,6 +2553,105 @@ mod tests {
         assert_eq!(
             dev_redirect_origin("http://127.0.0.1:27102", Some("bad host")),
             "http://127.0.0.1:27102"
+        );
+    }
+
+    #[tokio::test]
+    async fn dev_public_url_proxies_public_page_to_vite() {
+        let vite_router = Router::new()
+            .route(
+                "/ui/",
+                axum_get(|| async {
+                    (
+                        [(header::CONTENT_TYPE, "text/html; charset=utf-8")],
+                        "<div id=\"app\"></div><script type=\"module\" src=\"/ui/@vite/client\"></script>",
+                    )
+                }),
+            )
+            .route(
+                "/ui/main.ts",
+                axum_get(|uri: axum::http::Uri| async move {
+                    (
+                        [(header::CONTENT_TYPE, "text/javascript")],
+                        format!("// {}", uri.path_and_query().map(|v| v.as_str()).unwrap_or("")),
+                    )
+                }),
+            );
+        let vite_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let vite_addr = vite_listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            axum::serve(vite_listener, vite_router).await.unwrap();
+        });
+
+        let mut cfg = ServerConfig::from_env();
+        cfg.host = "127.0.0.1".into();
+        cfg.port = 0;
+        cfg.db_path = ":memory:".into();
+        cfg.dev_frontend_url = None;
+        cfg.dev_public_url = Some(format!("http://{vite_addr}"));
+        cfg.default_settings.rate_limit_enabled = false;
+
+        let state = AppState::new(cfg).unwrap();
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            axum::serve(
+                listener,
+                build_public_router(state).into_make_service_with_connect_info::<SocketAddr>(),
+            )
+            .await
+            .unwrap();
+        });
+
+        let client = Client::new();
+        let base = format!("http://{addr}");
+
+        let page = client.get(format!("{base}/")).send().await.unwrap();
+        assert_eq!(page.status(), StatusCode::OK);
+        assert_eq!(
+            page.headers().get(header::CONTENT_TYPE).unwrap(),
+            "text/html; charset=utf-8"
+        );
+        assert_eq!(page.headers().get(header::CACHE_CONTROL).unwrap(), "no-store");
+        let csp = page
+            .headers()
+            .get(header::CONTENT_SECURITY_POLICY)
+            .unwrap()
+            .to_str()
+            .unwrap();
+        assert!(csp.contains("connect-src 'self' ws:"));
+        assert!(page.text().await.unwrap().contains("/ui/@vite/client"));
+
+        let module = client
+            .get(format!("{base}/ui/main.ts?import&t=123"))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(module.status(), StatusCode::OK);
+        assert_eq!(
+            module.headers().get(header::CONTENT_TYPE).unwrap(),
+            "text/javascript"
+        );
+        assert_eq!(
+            module.text().await.unwrap(),
+            "// /ui/main.ts?import&t=123"
+        );
+
+        // Other public endpoints never go through the Vite proxy.
+        let version = client.get(format!("{base}/version")).send().await.unwrap();
+        assert_eq!(version.status(), StatusCode::OK);
+        assert!(version.text().await.unwrap().starts_with("subgate v"));
+    }
+
+    #[test]
+    fn dev_public_target_url_maps_index_to_vite_base() {
+        assert_eq!(
+            dev_public_target_url("http://127.0.0.1:27103", "/", ""),
+            "http://127.0.0.1:27103/ui/"
+        );
+        assert_eq!(
+            dev_public_target_url("http://127.0.0.1:27103/", "/ui/main.ts", "import&t=1"),
+            "http://127.0.0.1:27103/ui/main.ts?import&t=1"
         );
     }
 
