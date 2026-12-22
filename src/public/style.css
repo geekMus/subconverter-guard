@@ -471,7 +471,7 @@ code {
   font-family: var(--pub-mono);
   font-size: 12.5px;
   line-height: 1.55;
-  resize: none;
+  resize: vertical;
   transition:
     background-color 0.18s var(--pub-ease),
     box-shadow 0.18s var(--pub-ease);
@@ -1209,6 +1209,7 @@ code {
   font-family: var(--pub-mono);
   font-size: 12px;
   line-height: 1.55;
+  resize: vertical;
 }
 
 .pub-dialog .el-textarea__inner:focus {
