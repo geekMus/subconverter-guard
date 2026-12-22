@@ -31,7 +31,7 @@ body:
     attributes:
       label: 版本
       description: 管理后台或 /version 显示的版本号，以及镜像标签或提交 SHA。
-      placeholder: "例如 v2026.12.19"
+      placeholder: "例如 2026.12.19"
     validations:
       required: true
   - type: dropdown
