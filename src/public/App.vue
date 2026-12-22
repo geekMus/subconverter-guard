@@ -10,7 +10,6 @@ import {
   Moon,
   RefreshCw,
   Scissors,
-  ShieldCheck,
   SlidersHorizontal,
   Sun,
   X,
@@ -55,7 +54,6 @@ const config = reactive<PublicConfig>({
   brandIcon: "",
   shortLink: { enabled: true, defaultTtlDays: 90, slidingRenewal: true },
 });
-const configLoaded = ref(false);
 const form = reactive<ConverterForm>(createDefaultForm());
 const errors = reactive<Record<string, string>>({});
 const advancedOpen = ref(false);
@@ -95,8 +93,15 @@ const shortStale = computed(
 const shortRenewalHint = computed(() => {
   const days = shortTtlDays.value ?? config.shortLink.defaultTtlDays;
   return config.shortLink.slidingRenewal
-    ? `有效访问会自动顺延为当前时间起 ${days} 天`
-    : `固定有效期 ${days} 天，不自动续期`;
+    ? `访问后自动顺延 ${days} 天`
+    : `固定 ${days} 天，不自动续期`;
+});
+const shortPolicyText = computed(() => {
+  if (!config.shortLink.enabled) return "短链功能已关闭";
+  const days = config.shortLink.defaultTtlDays;
+  return config.shortLink.slidingRenewal
+    ? `默认 ${days} 天，访问后自动顺延`
+    : `默认 ${days} 天，不自动续期`;
 });
 
 function notify(message: string, tone: ToastTone = "ok") {
@@ -309,7 +314,6 @@ onMounted(async () => {
   } catch {
     // Fall back to safe defaults when the bootstrap request fails.
   }
-  configLoaded.value = true;
   applyBrand();
 });
 
@@ -330,10 +334,7 @@ onBeforeUnmount(() => {
             <path d="M21 23h-8.5a4 4 0 0 1-4-4v-4" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" />
           </svg>
         </span>
-        <span class="pub-brand-copy">
-          <strong>{{ brandName }}</strong>
-          <span>订阅转换</span>
-        </span>
+        <span class="pub-brand-name">{{ brandName }}</span>
       </a>
       <button
         class="pub-theme-btn"
@@ -342,46 +343,34 @@ onBeforeUnmount(() => {
         :aria-label="currentThemeTitle"
         @click="cycleTheme"
       >
-        <component :is="currentTheme.icon" :size="17" :stroke-width="1.8" aria-hidden="true" />
-        <span>{{ currentTheme.label }}</span>
+        <component :is="currentTheme.icon" :size="16" :stroke-width="1.8" aria-hidden="true" />
+        <span class="pub-theme-label">{{ currentTheme.label }}</span>
       </button>
     </header>
 
     <main class="pub-main">
-      <section class="pub-hero">
-        <div class="pub-eyebrow">
-          <ShieldCheck :size="15" aria-hidden="true" />
-          <span>本站转换服务</span>
+      <div class="pub-page-head">
+        <div>
+          <h1>订阅转换</h1>
+          <p>固定使用本站后端，生成订阅链接或本站短链。</p>
         </div>
-        <h1>在线订阅转换</h1>
-        <p>
-          粘贴订阅链接并选择客户端生成类型，生成长链接或本站短链。请求固定使用本站
-          <code>/sub</code> 与 <code>/d/</code> 服务，不提供后端切换。
-        </p>
-        <div class="pub-hero-meta">
-          <span class="pub-chip">固定入口 <code>/sub</code></span>
-          <span class="pub-chip">本站短链 <code>/d/&lt;code&gt;</code></span>
-          <span class="pub-chip">{{ config.shortLink.slidingRenewal ? "访问自动续期" : "固定有效期" }}</span>
-        </div>
-      </section>
+      </div>
 
-      <div class="pub-grid">
+      <div class="pub-workspace">
         <section class="pub-card pub-form-card" aria-labelledby="form-title">
           <header class="pub-card-head">
-            <div class="pub-card-title">
-              <span class="pub-step">01</span>
-              <h2 id="form-title">配置转换参数</h2>
-            </div>
-            <button class="pub-text-btn" type="button" @click="resetForm">
-              <RefreshCw :size="14" aria-hidden="true" /> 重置
+            <h2 id="form-title">转换参数</h2>
+            <button class="pub-link-btn" type="button" @click="resetForm">
+              <RefreshCw :size="14" aria-hidden="true" />
+              重置
             </button>
           </header>
 
           <form class="pub-form" novalidate @submit.prevent="generateLong">
             <div class="pub-field">
               <div class="pub-label-row">
-                <label for="source-url">订阅链接 <span class="pub-required">必填</span></label>
-                <span class="pub-label-hint">多个链接每行一个，也支持 <code>|</code> 分隔</span>
+                <label for="source-url">订阅链接</label>
+                <span class="pub-label-hint">每行一个，或使用 <code>|</code> 分隔</span>
               </div>
               <textarea
                 id="source-url"
@@ -402,7 +391,7 @@ onBeforeUnmount(() => {
 
             <div class="pub-field-grid">
               <div class="pub-field">
-                <label for="target-type">生成类型 <span class="pub-required">必填</span></label>
+                <label for="target-type">生成类型</label>
                 <div class="pub-select-wrap">
                   <select
                     id="target-type"
@@ -433,7 +422,6 @@ onBeforeUnmount(() => {
                   autocomplete="off"
                   spellcheck="false"
                 />
-                <p class="pub-hint">仅填写你信任的配置地址，本站不内置第三方配置清单。</p>
               </div>
             </div>
 
@@ -445,32 +433,29 @@ onBeforeUnmount(() => {
                 aria-controls="advanced-panel"
                 @click="advancedOpen = !advancedOpen"
               >
-                <span class="pub-accordion-label">
-                  <SlidersHorizontal :size="16" aria-hidden="true" />
-                  高级设置
-                  <span class="pub-accordion-count">节点筛选 · 重命名 · 更新间隔 · 客户端选项</span>
+                <span>
+                  <SlidersHorizontal :size="15" aria-hidden="true" />
+                  高级选项
                 </span>
-                <span class="pub-accordion-icon" :class="{ 'is-open': advancedOpen }">
-                  <ChevronDown :size="16" aria-hidden="true" />
-                </span>
+                <ChevronDown :size="16" aria-hidden="true" :class="{ 'is-open': advancedOpen }" />
               </button>
               <div v-show="advancedOpen" id="advanced-panel" class="pub-accordion-panel">
                 <div class="pub-field-grid pub-field-grid--three">
                   <div class="pub-field">
                     <label for="include-remarks">包含节点</label>
-                    <input id="include-remarks" v-model="form.includeRemarks" type="text" placeholder="要保留的节点，支持正则" autocomplete="off" />
+                    <input id="include-remarks" v-model="form.includeRemarks" type="text" placeholder="支持正则" autocomplete="off" />
                   </div>
                   <div class="pub-field">
                     <label for="exclude-remarks">排除节点</label>
-                    <input id="exclude-remarks" v-model="form.excludeRemarks" type="text" placeholder="要排除的节点，支持正则" autocomplete="off" />
+                    <input id="exclude-remarks" v-model="form.excludeRemarks" type="text" placeholder="支持正则" autocomplete="off" />
                   </div>
                   <div class="pub-field">
                     <label for="rename">节点命名</label>
-                    <input id="rename" v-model="form.rename" type="text" placeholder="例如 a@b`1@2" autocomplete="off" />
+                    <input id="rename" v-model="form.rename" type="text" placeholder="a@b`1@2" autocomplete="off" />
                   </div>
                   <div class="pub-field">
                     <label for="devid">远程设备 ID</label>
-                    <input id="devid" v-model="form.devid" type="text" placeholder="Quantumult X 远程设备 ID" autocomplete="off" />
+                    <input id="devid" v-model="form.devid" type="text" placeholder="Quantumult X 设备 ID" autocomplete="off" />
                   </div>
                   <div class="pub-field">
                     <label for="interval">更新间隔 <span class="pub-label-hint">（天）</span></label>
@@ -492,8 +477,8 @@ onBeforeUnmount(() => {
                   </div>
                 </div>
 
-                <fieldset class="pub-checks">
-                  <legend>通用选项</legend>
+                <fieldset class="pub-check-group">
+                  <legend>通用</legend>
                   <div class="pub-check-grid">
                     <label class="pub-check"><input v-model="form.emoji" type="checkbox" /><span>Emoji</span></label>
                     <label class="pub-check"><input v-model="form.nodeList" type="checkbox" /><span>仅输出节点信息</span></label>
@@ -509,13 +494,13 @@ onBeforeUnmount(() => {
                   </div>
                 </fieldset>
 
-                <fieldset class="pub-checks">
-                  <legend>客户端专项</legend>
+                <fieldset class="pub-check-group">
+                  <legend>客户端</legend>
                   <div class="pub-check-grid">
                     <label class="pub-check"><input v-model="form.newName" type="checkbox" /><span>Clash 新字段名</span></label>
                     <label class="pub-check"><input v-model="form.clashDoh" type="checkbox" /><span>Clash.DoH</span></label>
                     <label class="pub-check"><input v-model="form.surgeDoh" type="checkbox" /><span>Surge.DoH</span></label>
-                    <label class="pub-check"><input v-model="form.singboxIpv6" type="checkbox" /><span>Sing-Box 支持 IPv6</span></label>
+                    <label class="pub-check"><input v-model="form.singboxIpv6" type="checkbox" /><span>Sing-Box IPv6</span></label>
                   </div>
                 </fieldset>
               </div>
@@ -534,44 +519,32 @@ onBeforeUnmount(() => {
               >
                 <LoaderCircle v-if="creatingShort" class="pub-spin" :size="17" aria-hidden="true" />
                 <Scissors v-else :size="17" aria-hidden="true" />
-                {{ creatingShort ? "生成中..." : "生成短链接" }}
+                {{ creatingShort ? "生成中..." : "生成短链" }}
               </button>
               <button type="button" class="pub-btn pub-btn--ghost" @click="openParse">
                 <ClipboardPaste :size="17" aria-hidden="true" />
-                解析已有链接
+                解析链接
               </button>
             </div>
-            <p v-if="!config.shortLink.enabled && configLoaded" class="pub-notice">
-              本站已关闭短链功能，仍可生成并复制订阅链接。
-            </p>
+            <p v-if="!config.shortLink.enabled" class="pub-note pub-note--warn">本站已关闭短链功能。</p>
             <p v-if="shortError" class="pub-error">{{ shortError }}</p>
-            <p class="pub-form-note">
-              <ShieldCheck :size="14" aria-hidden="true" />
-              <span>
-                长链接固定使用当前站点 <code>/sub</code>；短链由本站 <code>/d/&lt;code&gt;</code>
-                提供并复用现有防护、缓存与请求日志。
-              </span>
-            </p>
           </form>
         </section>
 
-        <aside class="pub-side">
+        <aside class="pub-aside">
           <section class="pub-card pub-result-card" aria-labelledby="result-title">
             <header class="pub-card-head">
-              <div class="pub-card-title">
-                <span class="pub-step">02</span>
-                <h2 id="result-title">转换结果</h2>
-              </div>
+              <h2 id="result-title">转换结果</h2>
               <span class="pub-status-pill" :class="{ 'is-ready': Boolean(longUrl || shortUrl) }">
-                {{ longUrl || shortUrl ? "已生成" : "等待生成" }}
+                {{ longUrl || shortUrl ? "已生成" : "未生成" }}
               </span>
             </header>
 
             <div v-if="!longUrl && !shortUrl" class="pub-empty">
               <div class="pub-empty-icon" aria-hidden="true">
-                <Link2 :size="22" />
+                <Link2 :size="19" />
               </div>
-              <p>填写订阅信息后点击「生成订阅链接」或「生成短链接」，结果会显示在这里。</p>
+              <p>生成后在此显示链接</p>
             </div>
 
             <template v-else>
@@ -580,15 +553,15 @@ onBeforeUnmount(() => {
                   <span>订阅链接</span>
                   <button
                     type="button"
-                    class="pub-text-btn"
+                    class="pub-copy-btn"
                     :disabled="!longUrl"
                     @click="copyText(longUrl, '订阅链接')"
                   >
                     <Copy :size="14" aria-hidden="true" /> 复制
                   </button>
                 </div>
-                <div class="pub-result-code">{{ longUrl || "尚未生成，请点击「生成订阅链接」" }}</div>
-                <p v-if="longStale" class="pub-warn">表单已变更，请重新生成订阅链接。</p>
+                <div class="pub-result-code">{{ longUrl || "尚未生成" }}</div>
+                <p v-if="longStale" class="pub-warn">表单已修改，请重新生成。</p>
               </div>
 
               <div class="pub-result-block pub-result-block--short">
@@ -596,7 +569,7 @@ onBeforeUnmount(() => {
                   <span>订阅短链</span>
                   <button
                     type="button"
-                    class="pub-text-btn"
+                    class="pub-copy-btn"
                     :disabled="!shortUrl"
                     @click="copyText(shortUrl, '短链接')"
                   >
@@ -604,64 +577,39 @@ onBeforeUnmount(() => {
                   </button>
                 </div>
                 <div v-if="shortUrl" class="pub-result-code pub-result-code--short">{{ shortUrl }}</div>
-                <div v-else-if="config.shortLink.enabled" class="pub-result-placeholder">
-                  点击「生成短链接」后显示，本站不调用任何外部短链服务。
-                </div>
-                <div v-else class="pub-result-placeholder">短链功能已由管理员关闭。</div>
+                <p v-else-if="config.shortLink.enabled" class="pub-placeholder">点击「生成短链」创建</p>
+                <p v-else class="pub-placeholder">短链功能已关闭</p>
                 <p v-if="shortUrl && shortExpiresAt" class="pub-hint">
-                  有效期至 {{ formatDateTime(shortExpiresAt) }} · {{ shortRenewalHint }}
+                  {{ formatDateTime(shortExpiresAt) }} 到期 · {{ shortRenewalHint }}
                 </p>
-                <p v-if="shortStale" class="pub-warn">
-                  表单已变更，当前短链仍指向生成时的参数；如需更新请重新生成。
-                </p>
+                <p v-if="shortStale" class="pub-warn">表单已修改，短链仍指向生成时的参数。</p>
               </div>
-
-              <button
-                v-if="shortUrl && config.shortLink.enabled"
-                type="button"
-                class="pub-btn pub-btn--secondary pub-btn--block"
-                :disabled="creatingShort"
-                @click="generateShort"
-              >
-                <RefreshCw :size="16" :class="{ 'pub-spin': creatingShort }" aria-hidden="true" />
-                为当前表单重新生成短链
-              </button>
             </template>
           </section>
 
-          <section class="pub-card pub-help-card" aria-labelledby="help-title">
+          <section class="pub-card pub-info-card" aria-labelledby="info-title">
             <header class="pub-card-head">
-              <div class="pub-card-title">
-                <span class="pub-step">03</span>
-                <h2 id="help-title">使用说明</h2>
-              </div>
+              <h2 id="info-title">说明</h2>
             </header>
-            <ol class="pub-help-list">
-              <li>填写订阅链接并选择客户端生成类型。</li>
-              <li>生成订阅链接后会显示并尝试复制，可直接粘贴到客户端使用。</li>
-              <li>
-                短链默认有效 <strong>{{ config.shortLink.defaultTtlDays }} 天</strong>
-                <template v-if="config.shortLink.slidingRenewal">
-                  ，每次有效访问会自动顺延为当前时间起 {{ config.shortLink.defaultTtlDays }} 天。
-                </template>
-                <template v-else>，不自动续期。</template>
-              </li>
-              <li>
-                访问短链 <code>/d/&lt;code&gt;</code> 会直接进入本站转换与防护流程，请求日志同时记录短码和对应完整链接。
-              </li>
-            </ol>
+            <dl class="pub-info-list">
+              <div>
+                <dt>后端</dt>
+                <dd>固定使用本站 <code>/sub</code></dd>
+              </div>
+              <div>
+                <dt>短链</dt>
+                <dd><code>/d/&lt;code&gt;</code> 直接返回转换结果并记入日志</dd>
+              </div>
+              <div>
+                <dt>有效期</dt>
+                <dd>{{ shortPolicyText }}</dd>
+              </div>
+            </dl>
             <details class="pub-details">
               <summary>手动拼接 /sub 接口</summary>
-              <p>也可以直接拼接订阅地址：</p>
               <code class="pub-inline-code">{{ origin }}/sub?target=clash&amp;url=https%3A%2F%2Fexample.com%2Fsub</code>
-              <p class="pub-hint">
-                <code>target</code> 为生成类型，<code>url</code> 为 URL 编码后的订阅地址，多个地址用
-                <code>|</code> 分隔。
-              </p>
             </details>
           </section>
-
-          <p class="pub-foot">{{ brandName }} · 本站订阅转换与短链服务</p>
         </aside>
       </div>
     </main>
@@ -682,31 +630,28 @@ onBeforeUnmount(() => {
     <div v-if="parseOpen" class="pub-modal-backdrop" @click.self="closeParse()">
       <section class="pub-modal" role="dialog" aria-modal="true" aria-labelledby="parse-title">
         <header class="pub-modal-head">
-          <div class="pub-card-title">
-            <span class="pub-step">URL</span>
-            <h2 id="parse-title">解析已有链接</h2>
-          </div>
+          <h2 id="parse-title">解析链接</h2>
           <button class="pub-icon-btn" type="button" aria-label="关闭解析弹窗" @click="closeParse()">
             <X :size="18" aria-hidden="true" />
           </button>
         </header>
         <p class="pub-modal-desc">
-          粘贴完整的 <code>/sub?...</code> 转换链接，解析后自动回填表单。解析在浏览器本地完成，不请求外部地址。
+          粘贴完整的 <code>/sub?...</code> 链接，自动回填表单。
         </p>
-        <label class="pub-label" for="parse-input">转换链接</label>
+        <label class="pub-field-label" for="parse-input">转换链接</label>
         <textarea
           id="parse-input"
           ref="parseTextarea"
           v-model="parseInput"
           class="pub-mono"
-          rows="7"
+          rows="6"
           placeholder="https://sub.example.com/sub?target=clash&url=..."
           spellcheck="false"
           autocomplete="off"
         ></textarea>
         <p v-if="parseError" class="pub-error" role="alert">{{ parseError }}</p>
         <p class="pub-hint">
-          为避免泄露原始订阅地址，公开页面不会解析 <code>/d/&lt;code&gt;</code> 短链；短链对应的完整链接仅在后台短链详情和请求日志中展示。
+          不会解析 <code>/d/&lt;code&gt;</code> 短链，避免暴露原始订阅地址。
         </p>
         <div class="pub-modal-actions">
           <button type="button" class="pub-btn pub-btn--ghost" @click="closeParse()">取消</button>

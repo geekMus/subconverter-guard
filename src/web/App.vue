@@ -625,6 +625,7 @@ onBeforeUnmount(() => {
             v-else-if="activeTab === 'shortlinks'"
             key="shortlinks"
             @notify="notify"
+            @open-settings="selectTab('settings')"
           />
 
           <BlacklistView

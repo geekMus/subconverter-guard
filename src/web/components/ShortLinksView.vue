@@ -9,6 +9,7 @@ import {
   RefreshCw,
   RotateCcw,
   Search,
+  Settings,
   Trash2,
 } from "lucide-vue-next";
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from "vue";
@@ -29,6 +30,7 @@ import type { DataTableColumn } from "./ui/dataTable";
 
 const emit = defineEmits<{
   notify: [msg: string, tone?: "ok" | "err"];
+  openSettings: [];
 }>();
 
 const STATUS_FILTERS = [
@@ -39,32 +41,32 @@ const STATUS_FILTERS = [
 ];
 
 const columns: DataTableColumn<ShortLinkRecord>[] = [
-  { key: "code", label: "短链", minWidth: 210, mobileMinWidth: 160 },
+  { key: "code", label: "短链", minWidth: 220, mobileMinWidth: 160 },
   {
     key: "target",
     label: "对应转换链接",
-    minWidth: 240,
-    tabletMinWidth: 170,
+    minWidth: 250,
+    tabletMinWidth: 180,
     thClass: "hidden md:table-cell",
-    tdClass: "hidden max-w-[340px] md:table-cell",
+    tdClass: "hidden max-w-[360px] md:table-cell",
   },
-  { key: "status", label: "状态", width: 156, tabletWidth: 140, mobileWidth: 96 },
+  { key: "status", label: "状态", width: 158, tabletWidth: 146, mobileWidth: 96 },
   {
     key: "expiry",
     label: "到期时间",
-    width: 176,
-    tabletWidth: 154,
+    width: 190,
+    tabletWidth: 164,
     thClass: "hidden lg:table-cell",
     tdClass: "hidden whitespace-nowrap lg:table-cell",
   },
   {
     key: "access",
     label: "访问",
-    width: 130,
+    width: 140,
     thClass: "hidden xl:table-cell",
     tdClass: "hidden whitespace-nowrap xl:table-cell",
   },
-  { key: "actions", label: "操作", align: "right", width: 120, mobileWidth: 86 },
+  { key: "actions", label: "操作", align: "right", width: 132, mobileWidth: 86 },
 ];
 
 const settings = ref<RuntimeSettings | null>(null);
@@ -409,7 +411,7 @@ onBeforeUnmount(() => {
   <div class="st-page st-page--fill st-page--list">
     <UiPageLoading v-if="!ready" label="正在加载短链..." />
     <template v-else>
-      <form class="st-card st-toolbar-card" @submit.prevent="applyFilters">
+      <form class="st-card st-toolbar-card st-shortlink-toolbar" @submit.prevent="applyFilters">
         <div class="flex flex-wrap items-end justify-between gap-2">
           <div class="flex w-full min-w-0 flex-wrap items-end gap-2 sm:contents">
             <label class="st-filter-field w-full min-w-0 sm:w-auto sm:min-w-[240px] sm:flex-1">
@@ -429,7 +431,7 @@ onBeforeUnmount(() => {
               <UiButton variant="ghost" size="sm" class="px-2.5" @click="resetFilters">重置</UiButton>
             </div>
           </div>
-          <div class="flex w-full shrink-0 items-center justify-end gap-2 sm:ml-auto sm:w-auto">
+          <div class="st-shortlink-actions flex w-full shrink-0 items-center justify-end gap-2 sm:ml-auto sm:w-auto">
             <UiButton :disabled="loading" variant="quiet" size="sm" @click="load">
               <RefreshCw class="h-3.5 w-3.5" :class="{ 'animate-spin': loading }" />
               <span class="hidden sm:inline">刷新</span>
@@ -442,27 +444,51 @@ onBeforeUnmount(() => {
         </div>
       </form>
 
-      <div class="st-shortlink-meta flex flex-wrap items-center gap-x-4 gap-y-1 text-[11.5px] text-ink-2">
-        <span>
-          短链服务
-          <strong :class="settings?.shortLinkEnabled ? 'text-ok' : 'text-danger'">
-            {{ settings ? (settings.shortLinkEnabled ? "已开启" : "已关闭") : "—" }}
-          </strong>
-        </span>
-        <span>
-          默认有效期
-          <strong class="mono font-semibold text-ink">{{ settings?.shortLinkDefaultTtlDays ?? "—" }}</strong> 天
-        </span>
-        <span>访问续期 {{ settings ? (settings.shortLinkSlidingRenewal ? "自动顺延" : "关闭") : "—" }}</span>
-        <span>
-          公开访问地址
-          <span class="mono text-ink-2">{{ publicBase || "未配置（复制相对路径）" }}</span>
-        </span>
-        <span v-if="settings" class="text-ink-3">
-          创建频率 {{ settings.shortLinkCreatePerMinute }} 次/分钟/IP
-        </span>
-        <span class="text-ink-3">可在「设置 → 短链」中调整</span>
-      </div>
+      <section class="st-card st-shortlink-summary" aria-label="短链概览">
+        <div class="st-shortlink-summary-head">
+          <h2 class="st-card-title">短链概览</h2>
+          <UiButton variant="quiet" size="sm" @click="emit('openSettings')">
+            <Settings class="h-3.5 w-3.5" />
+            短链设置
+          </UiButton>
+        </div>
+        <div class="st-shortlink-summary-grid">
+          <div class="st-shortlink-summary-item">
+            <span class="st-shortlink-summary-label">服务状态</span>
+            <span class="st-shortlink-summary-value">
+              <span
+                class="st-status-dot"
+                :class="settings ? (settings.shortLinkEnabled ? 'is-on' : 'is-off') : ''"
+              ></span>
+              {{ settings ? (settings.shortLinkEnabled ? "已开启" : "已关闭") : "—" }}
+            </span>
+          </div>
+          <div class="st-shortlink-summary-item">
+            <span class="st-shortlink-summary-label">默认有效期</span>
+            <span class="st-shortlink-summary-value">
+              {{ settings ? `${settings.shortLinkDefaultTtlDays} 天` : "—" }}
+            </span>
+          </div>
+          <div class="st-shortlink-summary-item">
+            <span class="st-shortlink-summary-label">访问续期</span>
+            <span class="st-shortlink-summary-value">
+              {{ settings ? (settings.shortLinkSlidingRenewal ? "自动顺延" : "关闭") : "—" }}
+            </span>
+          </div>
+          <div class="st-shortlink-summary-item">
+            <span class="st-shortlink-summary-label">创建限频</span>
+            <span class="st-shortlink-summary-value">
+              {{ settings ? `${settings.shortLinkCreatePerMinute} 次/分钟/IP` : "—" }}
+            </span>
+          </div>
+          <div class="st-shortlink-summary-item st-shortlink-summary-item--url">
+            <span class="st-shortlink-summary-label">公开访问地址</span>
+            <span class="st-shortlink-summary-value mono" :title="publicBase || '未配置'">
+              {{ publicBase || "未配置" }}
+            </span>
+          </div>
+        </div>
+      </section>
 
       <div class="st-card st-table-card overflow-hidden">
         <DataTable
@@ -480,20 +506,20 @@ onBeforeUnmount(() => {
           <template #cell-code="{ row }">
             <div class="min-w-0">
               <div class="flex items-center gap-1.5">
-                <code class="mono break-all text-[12px] font-medium text-ink">/d/{{ row.code }}</code>
+                <code class="mono break-all text-[13px] font-semibold text-ink">/d/{{ row.code }}</code>
               </div>
-              <div v-if="row.note" class="mt-1 truncate text-[11px] text-ink-3" :title="row.note">
+              <div v-if="row.note" class="mt-1 truncate text-[12px] text-ink-3" :title="row.note">
                 {{ row.note }}
               </div>
-              <div v-else class="mt-1 text-[11px] text-ink-3">未填写备注</div>
+              <div v-else class="mt-1 text-[12px] text-ink-3">未填写备注</div>
             </div>
           </template>
           <template #cell-target="{ row }">
-            <div class="mono truncate text-[11px] text-ink" :title="targetUrlOf(row)">
+            <div class="mono truncate text-[12px] text-ink" :title="targetUrlOf(row)">
               {{ targetUrlOf(row) }}
             </div>
-            <div class="mt-0.5 text-[11px] text-ink-3">
-              {{ row.ttlDays }} 天有效期 · {{ row.accessCount.toLocaleString() }} 次访问
+            <div class="mt-1 text-[12px] text-ink-3">
+              {{ row.ttlDays }} 天有效期
             </div>
           </template>
           <template #cell-status="{ row }">
@@ -508,12 +534,12 @@ onBeforeUnmount(() => {
             </div>
           </template>
           <template #cell-expiry="{ row }">
-            <div class="mono text-[11px] text-ink">{{ formatFullTime(row.expiresAt) }}</div>
-            <div class="mt-0.5 text-[11px]" :class="statusClass(row)">{{ remainingText(row) }}</div>
+            <div class="mono text-[12px] text-ink">{{ formatFullTime(row.expiresAt) }}</div>
+            <div class="mt-1 text-[12px]" :class="statusClass(row)">{{ remainingText(row) }}</div>
           </template>
           <template #cell-access="{ row }">
-            <div class="mono text-ink">{{ row.accessCount.toLocaleString() }} 次</div>
-            <div class="mt-0.5 text-[11px] text-ink-3">
+            <div class="mono text-[13px] font-medium text-ink">{{ row.accessCount.toLocaleString() }} 次</div>
+            <div class="mt-1 text-[12px] text-ink-3">
               {{ row.lastAccessedAt ? formatTime(row.lastAccessedAt) : "尚未访问" }}
             </div>
           </template>
@@ -551,16 +577,16 @@ onBeforeUnmount(() => {
                 <span class="flex items-start justify-between gap-2">
                   <span class="flex min-w-0 flex-wrap items-center gap-1.5">
                     <el-tag class="st-pill st-pill--dot" :class="statusClass(row)">{{ statusLabel(row) }}</el-tag>
-                    <code class="mono break-all text-[13px] font-medium text-ink">/d/{{ row.code }}</code>
+                    <code class="mono break-all text-[14px] font-semibold text-ink">/d/{{ row.code }}</code>
                   </span>
                   <ChevronRight class="mt-0.5 h-4 w-4 shrink-0 text-ink-3" aria-hidden="true" />
                 </span>
-                <span v-if="row.note" class="mt-1.5 block break-words text-[12px] text-ink-2">{{ row.note }}</span>
-                <span class="mono mt-2 block truncate text-[11px] text-ink-3" :title="targetUrlOf(row)">{{ targetUrlOf(row) }}</span>
-                <span class="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-ink-3">
+                <span v-if="row.note" class="mt-2 block break-words text-[12.5px] leading-relaxed text-ink-2">{{ row.note }}</span>
+                <span class="mono mt-2 block truncate text-[12px] text-ink-3" :title="targetUrlOf(row)">{{ targetUrlOf(row) }}</span>
+                <span class="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] text-ink-3">
                   <span>到期 <span class="mono">{{ formatFullTime(row.expiresAt) }}</span></span>
                   <span>{{ remainingText(row) }}</span>
-                  <span>访问 <strong class="mono text-ink-2">{{ row.accessCount }}</strong> 次</span>
+                  <span>访问 <strong class="mono text-[13px] text-ink-2">{{ row.accessCount }}</strong> 次</span>
                 </span>
               </button>
               <div class="mt-2.5 flex items-center justify-between gap-2 border-t border-line pt-2.5">
@@ -667,7 +693,7 @@ onBeforeUnmount(() => {
         :description="selected ? `创建于 ${formatFullTime(selected.createdAt)}` : undefined"
         @update:open="(value) => !value && closeDetail()"
       >
-        <div v-if="selected" class="space-y-5 text-xs">
+        <div v-if="selected" class="st-shortlink-detail space-y-6">
           <div class="flex flex-wrap items-center gap-2">
             <el-tag class="st-pill st-pill--dot" :class="statusClass(selected)">{{ statusLabel(selected) }}</el-tag>
             <el-tag class="st-pill">有效期 {{ selected.ttlDays }} 天</el-tag>
@@ -678,7 +704,7 @@ onBeforeUnmount(() => {
           <section class="space-y-2.5">
             <p class="st-rule-title">短链地址</p>
             <div class="flex items-start gap-2 rounded-field border border-line bg-soft px-3 py-2">
-              <code class="mono min-w-0 flex-1 break-all text-[11px] leading-relaxed text-ink">{{ shortUrlOf(selected) }}</code>
+              <code class="mono min-w-0 flex-1 break-all text-[12px] leading-relaxed text-ink">{{ shortUrlOf(selected) }}</code>
               <el-button
                 class="st-el-icon-btn h-7 w-7 shrink-0"
                 title="复制短链地址"
@@ -696,7 +722,7 @@ onBeforeUnmount(() => {
           <section class="space-y-2.5">
             <p class="st-rule-title">对应完整转换链接</p>
             <div class="flex items-start gap-2 rounded-field border border-line bg-soft px-3 py-2">
-              <code class="mono min-w-0 flex-1 break-all text-[11px] leading-relaxed text-ink">{{ targetUrlOf(selected) }}</code>
+              <code class="mono min-w-0 flex-1 break-all text-[12px] leading-relaxed text-ink">{{ targetUrlOf(selected) }}</code>
               <el-button
                 class="st-el-icon-btn h-7 w-7 shrink-0"
                 title="复制转换链接"
@@ -715,25 +741,25 @@ onBeforeUnmount(() => {
             <p class="st-rule-title">有效期与访问</p>
             <dl class="grid grid-cols-2 gap-3 rounded-card border border-line bg-soft p-4">
               <div>
-                <dt class="text-[11px] text-ink-3">到期时间</dt>
-                <dd class="mono mt-0.5 break-all text-ink">
+                <dt class="text-[12px] text-ink-3">到期时间</dt>
+                <dd class="mono mt-1 break-all text-[13px] text-ink">
                   {{ formatFullTime(selected.expiresAt) }}
                   <span class="text-ink-3">（{{ remainingText(selected) }}）</span>
                 </dd>
               </div>
               <div>
-                <dt class="text-[11px] text-ink-3">最近访问</dt>
-                <dd class="mono mt-0.5 text-ink">
+                <dt class="text-[12px] text-ink-3">最近访问</dt>
+                <dd class="mono mt-1 text-[13px] text-ink">
                   {{ selected.lastAccessedAt ? formatFullTime(selected.lastAccessedAt) : "尚未访问" }}
                 </dd>
               </div>
               <div>
-                <dt class="text-[11px] text-ink-3">创建时间</dt>
-                <dd class="mono mt-0.5 text-ink">{{ formatFullTime(selected.createdAt) }}</dd>
+                <dt class="text-[12px] text-ink-3">创建时间</dt>
+                <dd class="mono mt-1 text-[13px] text-ink">{{ formatFullTime(selected.createdAt) }}</dd>
               </div>
               <div>
-                <dt class="text-[11px] text-ink-3">最近更新</dt>
-                <dd class="mono mt-0.5 text-ink">{{ formatFullTime(selected.updatedAt) }}</dd>
+                <dt class="text-[12px] text-ink-3">最近更新</dt>
+                <dd class="mono mt-1 text-[13px] text-ink">{{ formatFullTime(selected.updatedAt) }}</dd>
               </div>
             </dl>
           </section>
@@ -803,3 +829,150 @@ onBeforeUnmount(() => {
     </template>
   </div>
 </template>
+
+<style scoped>
+.st-shortlink-summary {
+  overflow: hidden;
+}
+
+.st-shortlink-summary-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--st-line);
+}
+
+.st-shortlink-summary-head .st-card-title {
+  margin: 0;
+}
+
+.st-shortlink-summary-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr)) minmax(210px, 1.4fr);
+}
+
+.st-shortlink-summary-item {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  padding: 13px 16px;
+  border-right: 1px solid var(--st-line);
+}
+
+.st-shortlink-summary-item:last-child {
+  border-right: 0;
+}
+
+.st-shortlink-summary-label {
+  color: var(--st-ink-3);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.st-shortlink-summary-value {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  color: var(--st-ink);
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 1.45;
+}
+
+.st-shortlink-summary-item--url .st-shortlink-summary-value {
+  display: block;
+  overflow: hidden;
+  color: var(--st-ink-2);
+  font-size: 12.5px;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.st-status-dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--st-ink-3);
+}
+
+.st-status-dot.is-on {
+  background: var(--st-ok);
+}
+
+.st-status-dot.is-off {
+  background: var(--st-danger);
+}
+
+.st-shortlink-detail {
+  color: var(--st-ink);
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+@media (max-width: 1023px) {
+  .st-shortlink-summary-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .st-shortlink-summary-item {
+    border-right: 0;
+    border-bottom: 1px solid var(--st-line);
+  }
+
+  .st-shortlink-summary-item:nth-child(odd):not(:last-child) {
+    border-right: 1px solid var(--st-line);
+  }
+
+  .st-shortlink-summary-item--url {
+    grid-column: 1 / -1;
+    border-right: 0;
+    border-bottom: 0;
+  }
+}
+
+@media (max-width: 639px) {
+  .st-shortlink-toolbar :deep(.el-button.st-btn) {
+    height: 40px;
+  }
+
+  .st-shortlink-actions :deep(.el-button.st-btn:first-child) {
+    flex: 0 0 44px;
+    width: 44px;
+    padding: 0;
+  }
+
+  .st-shortlink-actions :deep(.el-button.st-btn:last-child) {
+    flex: 1;
+  }
+
+  .st-shortlink-summary-head {
+    padding: 11px 12px;
+  }
+
+  .st-shortlink-summary-head :deep(.el-button.st-btn) {
+    height: 34px;
+  }
+
+  .st-shortlink-summary-item {
+    padding: 11px 12px;
+  }
+
+  .st-shortlink-summary-label {
+    font-size: 11.5px;
+  }
+
+  .st-shortlink-summary-value {
+    font-size: 13px;
+  }
+
+  .st-shortlink-summary-item--url .st-shortlink-summary-value {
+    font-size: 12px;
+  }
+}
+</style>

@@ -28,6 +28,7 @@ import { initializeTheme } from "./theme";
 import "./style.css";
 import "./element.css";
 import "./responsive.css";
+import "./clarity.css";
 
 initializeTheme();
 
