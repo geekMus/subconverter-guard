@@ -975,10 +975,38 @@ fn json_error_response(status: StatusCode, msg: &str) -> Response {
     res
 }
 
-/// Public bootstrap config for the embedded converter page: branding and short
-/// link capability only. No admin metadata, upstream addresses or secrets.
+fn grouped_public_remote_configs(
+    items: &[crate::models::RemoteConfigItem],
+) -> Vec<serde_json::Value> {
+    let mut groups: Vec<(&str, Vec<serde_json::Value>)> = Vec::new();
+    for item in items {
+        let option = serde_json::json!({ "label": item.label, "value": item.url });
+        if let Some((_, options)) = groups
+            .iter_mut()
+            .find(|(label, _)| *label == item.group.as_str())
+        {
+            options.push(option);
+        } else {
+            groups.push((item.group.as_str(), vec![option]));
+        }
+    }
+    groups
+        .into_iter()
+        .map(|(label, options)| serde_json::json!({ "label": label, "options": options }))
+        .collect()
+}
+
+/// Public bootstrap config for the embedded converter page: branding, short
+/// link capability and public remote-config presets only. No admin metadata,
+/// upstream addresses or secrets.
 async fn public_converter_config(State(state): State<AppState>) -> Response {
     let settings = state.get_settings();
+    let remote_configs = grouped_public_remote_configs(&settings.remote_configs);
+    let default_remote_config = settings
+        .remote_configs
+        .first()
+        .map(|item| item.url.clone())
+        .unwrap_or_default();
     let mut res = Json(serde_json::json!({
         "brandName": settings.brand_name,
         "brandIcon": settings.brand_icon,
@@ -987,6 +1015,8 @@ async fn public_converter_config(State(state): State<AppState>) -> Response {
             "defaultTtlDays": settings.short_link_default_ttl_days,
             "slidingRenewal": settings.short_link_sliding_renewal,
         },
+        "remoteConfigs": remote_configs,
+        "defaultRemoteConfig": default_remote_config,
     }))
     .into_response();
     res.headers_mut()
@@ -5362,6 +5392,123 @@ mod tests {
             .unwrap();
         assert_eq!(rejected.status(), StatusCode::BAD_REQUEST);
         assert_eq!(state.get_settings().brand_name, "My Panel");
+    }
+
+    #[tokio::test]
+    async fn admin_remote_config_crud_and_public_config_exposure() {
+        let (state, public_base, admin_base, client) = test_admin_state().await;
+        let auth = |req: reqwest::RequestBuilder| req.bearer_auth("test-admin-secret");
+
+        let mut settings: serde_json::Value = auth(
+            client.get(format!("{admin_base}/api/admin/settings")),
+        )
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+        assert_eq!(settings["remoteConfigs"].as_array().unwrap().len(), 96);
+
+        let public_config: serde_json::Value = client
+            .get(format!("{public_base}/api/public/config"))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        let groups = public_config["remoteConfigs"].as_array().unwrap();
+        assert_eq!(groups.len(), 7);
+        assert_eq!(groups[0]["label"], "CM规则");
+        assert!(
+            groups[0]["options"][0]["value"]
+                .as_str()
+                .unwrap()
+                .contains("ACL4SSR_Online.ini")
+        );
+        assert!(
+            public_config["defaultRemoteConfig"]
+                .as_str()
+                .unwrap()
+                .contains("ACL4SSR_Online.ini")
+        );
+
+        settings["remoteConfigs"] = json!([
+            {"group": " 自定义 ", "label": " 我的配置 ", "url": " https://example.com/custom.ini "},
+            {"group": "自定义", "label": "第二个", "url": "https://example.com/second.ini"}
+        ]);
+        let saved: serde_json::Value = auth(
+            client.put(format!("{admin_base}/api/admin/settings")),
+        )
+        .json(&settings)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+        assert_eq!(saved["remoteConfigs"][0]["group"], "自定义");
+        assert_eq!(saved["remoteConfigs"][0]["label"], "我的配置");
+        assert_eq!(saved["remoteConfigs"][0]["url"], "https://example.com/custom.ini");
+        assert_eq!(state.get_settings().remote_configs.len(), 2);
+
+        let public_after: serde_json::Value = client
+            .get(format!("{public_base}/api/public/config"))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        let groups_after = public_after["remoteConfigs"].as_array().unwrap();
+        assert_eq!(groups_after.len(), 1);
+        assert_eq!(groups_after[0]["label"], "自定义");
+        assert_eq!(groups_after[0]["options"].as_array().unwrap().len(), 2);
+        assert_eq!(
+            public_after["defaultRemoteConfig"],
+            "https://example.com/custom.ini"
+        );
+
+        for bad in [
+            json!([{"group": "x", "label": "y", "url": "ftp://example.com/a.ini"}]),
+            json!([{"group": "", "label": "y", "url": "https://example.com/a.ini"}]),
+            json!([{"group": "x", "label": "", "url": "https://example.com/a.ini"}]),
+            json!([{"group": "x", "label": "y", "url": "https://example.com/a b.ini"}]),
+        ] {
+            let mut invalid = saved.clone();
+            invalid["remoteConfigs"] = bad;
+            let res = auth(client.put(format!("{admin_base}/api/admin/settings")))
+                .json(&invalid)
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(res.status(), StatusCode::BAD_REQUEST);
+            assert_eq!(state.get_settings().remote_configs.len(), 2);
+        }
+
+        settings["remoteConfigs"] = json!([]);
+        let cleared: serde_json::Value = auth(
+            client.put(format!("{admin_base}/api/admin/settings")),
+        )
+        .json(&settings)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+        assert!(cleared["remoteConfigs"].as_array().unwrap().is_empty());
+        let public_empty: serde_json::Value = client
+            .get(format!("{public_base}/api/public/config"))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert!(public_empty["remoteConfigs"].as_array().unwrap().is_empty());
+        assert_eq!(public_empty["defaultRemoteConfig"], "");
     }
 
     #[tokio::test]

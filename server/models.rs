@@ -441,6 +441,90 @@ pub struct SubscriptionSnapshotDiff {
 }
 
 pub const DEFAULT_TRUSTED_PROXIES: &str = "127.0.0.1,::1";
+pub const MAX_REMOTE_CONFIGS: usize = 300;
+pub const MAX_REMOTE_CONFIG_GROUP_CHARS: usize = 40;
+pub const MAX_REMOTE_CONFIG_LABEL_CHARS: usize = 120;
+pub const MAX_REMOTE_CONFIG_URL_CHARS: usize = 1024;
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct RemoteConfigItem {
+    pub group: String,
+    pub label: String,
+    pub url: String,
+}
+
+/// Built-in remote-config presets imported from sub-web-modify. Used when the
+/// settings store has no saved remoteConfigs entry yet.
+pub fn default_remote_configs() -> Vec<RemoteConfigItem> {
+    serde_json::from_str(include_str!("default_remote_configs.json")).unwrap_or_default()
+}
+
+/// Trim and validate administrator-managed remote-config entries while
+/// preserving their order (the first entry is the public page default).
+pub fn normalize_remote_configs(
+    items: Vec<RemoteConfigItem>,
+) -> Result<Vec<RemoteConfigItem>, String> {
+    if items.len() > MAX_REMOTE_CONFIGS {
+        return Err(format!("远程配置最多 {MAX_REMOTE_CONFIGS} 项"));
+    }
+    let mut normalized = Vec::with_capacity(items.len());
+    for (index, item) in items.into_iter().enumerate() {
+        let number = index + 1;
+        let group = item.group.trim();
+        let label = item.label.trim();
+        let url = item.url.trim();
+        if group.is_empty() {
+            return Err(format!("远程配置第 {number} 项：分组不能为空"));
+        }
+        if group.chars().count() > MAX_REMOTE_CONFIG_GROUP_CHARS {
+            return Err(format!(
+                "远程配置第 {number} 项：分组最多 {MAX_REMOTE_CONFIG_GROUP_CHARS} 个字符"
+            ));
+        }
+        if group.chars().any(char::is_control) {
+            return Err(format!("远程配置第 {number} 项：分组不能包含控制字符"));
+        }
+        if label.is_empty() {
+            return Err(format!("远程配置第 {number} 项：名称不能为空"));
+        }
+        if label.chars().count() > MAX_REMOTE_CONFIG_LABEL_CHARS {
+            return Err(format!(
+                "远程配置第 {number} 项：名称最多 {MAX_REMOTE_CONFIG_LABEL_CHARS} 个字符"
+            ));
+        }
+        if label.chars().any(char::is_control) {
+            return Err(format!("远程配置第 {number} 项：名称不能包含控制字符"));
+        }
+        if url.is_empty() {
+            return Err(format!("远程配置第 {number} 项：配置地址不能为空"));
+        }
+        if url.chars().count() > MAX_REMOTE_CONFIG_URL_CHARS {
+            return Err(format!(
+                "远程配置第 {number} 项：配置地址最多 {MAX_REMOTE_CONFIG_URL_CHARS} 个字符"
+            ));
+        }
+        if url.chars().any(|c| c.is_control() || c.is_whitespace()) {
+            return Err(format!(
+                "远程配置第 {number} 项：配置地址不能包含空白或控制字符"
+            ));
+        }
+        let valid_url = url::Url::parse(url).is_ok_and(|parsed| {
+            matches!(parsed.scheme(), "http" | "https") && parsed.host_str().is_some()
+        });
+        if !valid_url {
+            return Err(format!(
+                "远程配置第 {number} 项：配置地址需为有效的 http(s) URL"
+            ));
+        }
+        normalized.push(RemoteConfigItem {
+            group: group.to_owned(),
+            label: label.to_owned(),
+            url: url.to_owned(),
+        });
+    }
+    Ok(normalized)
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -485,6 +569,8 @@ pub struct RuntimeSettings {
     pub short_link_public_base_url: String,
     /// 公开创建短链接口的每 IP 每分钟次数上限
     pub short_link_create_per_minute: u32,
+    /// 公开转换页远程配置选项（分组、名称、地址；列表第一项为默认选中项）
+    pub remote_configs: Vec<RemoteConfigItem>,
 }
 
 impl Default for RuntimeSettings {
@@ -517,6 +603,7 @@ impl Default for RuntimeSettings {
             short_link_sliding_renewal: true,
             short_link_public_base_url: String::new(),
             short_link_create_per_minute: 10,
+            remote_configs: default_remote_configs(),
         }
     }
 }
@@ -793,7 +880,8 @@ pub struct SubscriptionInsight {
 
 #[cfg(test)]
 mod tests {
-    use super::RoutingSettings;
+    use super::*;
+    use std::collections::HashSet;
 
     #[test]
     fn routing_timeout_limits_allow_two_minutes_attempt_and_ten_minutes_total() {
@@ -814,6 +902,56 @@ mod tests {
         .normalized();
         assert_eq!(clamped.attempt_timeout_ms, 120_000);
         assert_eq!(clamped.total_timeout_ms, 600_000);
+    }
+
+    #[test]
+    fn default_remote_configs_cover_sub_web_modify_presets_and_validate_entries() {
+        let defaults = default_remote_configs();
+        assert_eq!(defaults.len(), 96);
+        let groups: HashSet<&str> = defaults.iter().map(|item| item.group.as_str()).collect();
+        assert_eq!(groups.len(), 7);
+        assert_eq!(defaults[0].group, "CM规则");
+        assert!(defaults[0].url.contains("ACL4SSR_Online.ini"));
+
+        let normalized = normalize_remote_configs(vec![RemoteConfigItem {
+            group: " 自定义 ".into(),
+            label: " 示例 ".into(),
+            url: " https://example.com/a.ini ".into(),
+        }])
+        .unwrap();
+        assert_eq!(normalized[0].group, "自定义");
+        assert_eq!(normalized[0].label, "示例");
+        assert_eq!(normalized[0].url, "https://example.com/a.ini");
+
+        for bad in [
+            RemoteConfigItem {
+                group: "".into(),
+                label: "x".into(),
+                url: "https://example.com/a.ini".into(),
+            },
+            RemoteConfigItem {
+                group: "g".into(),
+                label: "".into(),
+                url: "https://example.com/a.ini".into(),
+            },
+            RemoteConfigItem {
+                group: "g".into(),
+                label: "x".into(),
+                url: "ftp://example.com/a.ini".into(),
+            },
+            RemoteConfigItem {
+                group: "g".into(),
+                label: "x".into(),
+                url: "not-a-url".into(),
+            },
+            RemoteConfigItem {
+                group: "g".into(),
+                label: "x".into(),
+                url: "https://example.com/a b.ini".into(),
+            },
+        ] {
+            assert!(normalize_remote_configs(vec![bad]).is_err());
+        }
     }
 }
 

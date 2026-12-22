@@ -1,5 +1,3 @@
-import { DEFAULT_REMOTE_CONFIG } from "./remote-configs";
-
 export interface ConverterForm {
   sourceSubUrl: string;
   targetKey: string;
@@ -60,8 +58,8 @@ export const TARGET_OPTIONS: TargetOption[] = [
 export function createDefaultForm(): ConverterForm {
   return {
     sourceSubUrl: "",
-    targetKey: "clash",
-    remoteConfig: DEFAULT_REMOTE_CONFIG,
+    targetKey: "auto",
+    remoteConfig: "",
     includeRemarks: "",
     excludeRemarks: "",
     filename: "",

@@ -229,6 +229,10 @@ fn settings_pairs(settings: &RuntimeSettings) -> Vec<(&'static str, String)> {
             "shortLinkCreatePerMinute",
             serde_json::to_string(&settings.short_link_create_per_minute).unwrap(),
         ),
+        (
+            "remoteConfigs",
+            serde_json::to_string(&settings.remote_configs).unwrap(),
+        ),
     ]
 }
 
@@ -1946,6 +1950,11 @@ impl GuardDatabase {
                 "shortLinkCreatePerMinute",
                 defaults.short_link_create_per_minute,
             ),
+            remote_configs: parse_field(
+                &map,
+                "remoteConfigs",
+                defaults.remote_configs.clone(),
+            ),
         }
     }
 
@@ -3444,6 +3453,35 @@ mod tests {
         assert_eq!(loaded.short_link_public_base_url, "https://sub.example.com");
         assert_eq!(loaded.short_link_create_per_minute, 7);
         assert!(db.get_table_stats().iter().any(|t| t.key == "short_links"));
+    }
+
+    #[test]
+    fn settings_remote_configs_roundtrip_and_explicit_empty_list_persists() {
+        let db = GuardDatabase::open(":memory:").unwrap();
+        let mut settings = RuntimeSettings::default();
+        assert_eq!(settings.remote_configs.len(), 96);
+        assert_eq!(db.load_settings(&RuntimeSettings::default()).remote_configs.len(), 96);
+
+        settings.remote_configs = vec![
+            crate::models::RemoteConfigItem {
+                group: "自定义".into(),
+                label: "我的配置".into(),
+                url: "https://example.com/custom.ini".into(),
+            },
+            crate::models::RemoteConfigItem {
+                group: "自定义".into(),
+                label: "备用配置".into(),
+                url: "https://example.com/backup.ini".into(),
+            },
+        ];
+        db.save_settings(&settings).unwrap();
+        let loaded = db.load_settings(&RuntimeSettings::default());
+        assert_eq!(loaded.remote_configs, settings.remote_configs);
+
+        settings.remote_configs.clear();
+        db.save_settings(&settings).unwrap();
+        let cleared = db.load_settings(&RuntimeSettings::default());
+        assert!(cleared.remote_configs.is_empty());
     }
 
     #[test]

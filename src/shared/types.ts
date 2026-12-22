@@ -170,6 +170,22 @@ export interface StorageCleanupResult {
   storage: StorageOverview;
 }
 
+export interface RemoteConfigItem {
+  group: string;
+  label: string;
+  url: string;
+}
+
+export interface RemoteConfigOption {
+  label: string;
+  value: string;
+}
+
+export interface RemoteConfigGroup {
+  label: string;
+  options: RemoteConfigOption[];
+}
+
 export interface RuntimeSettings {
   rateLimitEnabled: boolean;
   rateLimitMax: number;
@@ -198,6 +214,7 @@ export interface RuntimeSettings {
   shortLinkSlidingRenewal: boolean;
   shortLinkPublicBaseUrl: string;
   shortLinkCreatePerMinute: number;
+  remoteConfigs: RemoteConfigItem[];
 }
 
 export interface ShortLinkRecord {

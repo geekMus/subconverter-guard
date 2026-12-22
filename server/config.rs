@@ -1,7 +1,7 @@
 use std::env;
 use std::path::PathBuf;
 
-use crate::models::{DEFAULT_TRUSTED_PROXIES, RuntimeSettings};
+use crate::models::{DEFAULT_TRUSTED_PROXIES, RuntimeSettings, default_remote_configs};
 
 /// Fixed fallback administrator password used when ADMIN_PASSWORD is unset in release/Docker builds.
 pub const DEFAULT_ADMIN_PASSWORD: &str = "password";
@@ -162,6 +162,7 @@ impl ServerConfig {
                 short_link_sliding_renewal: true,
                 short_link_public_base_url: String::new(),
                 short_link_create_per_minute: 10,
+                remote_configs: default_remote_configs(),
             },
         }
     }

@@ -30,6 +30,7 @@ use crate::models::{
     AuthState, BackendAction, BackendUpsert, BlacklistInput, BlacklistPatch,
     RequestLogRecord, RoutingSettings, RuntimeSettings, ShortLinkCreateInput, ShortLinkPatch,
     SnapshotDiffSummary, StorageCleanupResult, StorageOverview, SubscriptionSnapshotDiff,
+    normalize_remote_configs,
 };
 use crate::proxy::execute_backend_action;
 use crate::short_links::{
@@ -1537,6 +1538,10 @@ pub async fn save_settings(
         }
         Err(msg) => return err_response(StatusCode::BAD_REQUEST, &msg),
     }
+    body.remote_configs = match normalize_remote_configs(std::mem::take(&mut body.remote_configs)) {
+        Ok(items) => items,
+        Err(msg) => return err_response(StatusCode::BAD_REQUEST, &msg),
+    };
 
     if let Err(e) = state.db.save_settings(&body) {
         return err_response(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string());
@@ -1549,13 +1554,14 @@ pub async fn save_settings(
         "settings.update",
         "guard settings",
         &format!(
-            "rateLimit={} autoBan={} subIdRateLimit={} trustProxy={} shortLinks={} shortLinkTtlDays={}",
+            "rateLimit={} autoBan={} subIdRateLimit={} trustProxy={} shortLinks={} shortLinkTtlDays={} remoteConfigs={}",
             body.rate_limit_enabled,
             body.auto_ban_enabled,
             body.sub_id_rate_limit_enabled,
             body.trust_proxy,
             body.short_link_enabled,
-            body.short_link_default_ttl_days
+            body.short_link_default_ttl_days,
+            body.remote_configs.len()
         ),
     );
     Json(body).into_response()
@@ -2745,6 +2751,11 @@ pub async fn import_config_handler(
                     }
                     Err(msg) => return err_response(StatusCode::BAD_REQUEST, &msg),
                 }
+                settings.remote_configs =
+                    match normalize_remote_configs(std::mem::take(&mut settings.remote_configs)) {
+                        Ok(items) => items,
+                        Err(msg) => return err_response(StatusCode::BAD_REQUEST, &msg),
+                    };
                 Some(settings)
             }
             Err(e) => return err_response(StatusCode::BAD_REQUEST, &format!("settings 配置无效: {e}")),

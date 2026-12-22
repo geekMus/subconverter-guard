@@ -12,6 +12,7 @@ import {
 } from "lucide-vue-next";
 import { ElMessage } from "element-plus";
 import { computed, nextTick, onMounted, reactive, ref } from "vue";
+import type { RemoteConfigGroup } from "../shared/types";
 import { copyToClipboard } from "../web/clipboard";
 import { getRequestedThemePreference, setThemePreference, themePreference } from "../web/theme";
 import {
@@ -22,7 +23,6 @@ import {
   validateConverterForm,
   type ConverterForm,
 } from "./converter";
-import { REMOTE_CONFIG_GROUPS, isPresetRemoteConfig } from "./remote-configs";
 
 interface PublicConfig {
   brandName: string;
@@ -32,6 +32,8 @@ interface PublicConfig {
     defaultTtlDays: number;
     slidingRenewal: boolean;
   };
+  remoteConfigs?: RemoteConfigGroup[];
+  defaultRemoteConfig?: string;
 }
 
 type ToastTone = "ok" | "err";
@@ -47,14 +49,14 @@ const THEME_OPTIONS: ThemeOption[] = [
   { value: "dark", label: "深色", icon: Moon },
 ];
 
-const remoteConfigGroups = REMOTE_CONFIG_GROUPS;
-
 const config = reactive<PublicConfig>({
   brandName: "Subgate",
   brandIcon: "",
   shortLink: { enabled: true, defaultTtlDays: 90, slidingRenewal: true },
 });
 const form = reactive<ConverterForm>(createDefaultForm());
+const remoteConfigGroups = ref<RemoteConfigGroup[]>([]);
+const defaultRemoteConfig = ref("");
 const errors = reactive<Record<string, string>>({});
 const longUrl = ref("");
 const longPath = ref("");
@@ -83,8 +85,11 @@ const shortStatusText = computed(() => {
 });
 const remoteConfigCustom = computed(() => {
   const value = form.remoteConfig.trim();
-  if (!value || isPresetRemoteConfig(value)) return "";
-  return value;
+  if (!value) return "";
+  const preset = remoteConfigGroups.value.some((group) =>
+    group.options.some((option) => option.value === value),
+  );
+  return preset ? "" : value;
 });
 const longStale = computed(
   () => Boolean(longPath.value) && longPath.value !== buildSubPath(form),
@@ -130,7 +135,9 @@ function applyForm(next: ConverterForm) {
 }
 
 function resetForm() {
-  applyForm(createDefaultForm());
+  const next = createDefaultForm();
+  next.remoteConfig = defaultRemoteConfig.value;
+  applyForm(next);
   notify("已重置转换参数");
 }
 
@@ -293,6 +300,29 @@ onMounted(async () => {
           config.shortLink.slidingRenewal = data.shortLink.slidingRenewal;
         }
       }
+      if (Array.isArray(data.remoteConfigs)) {
+        remoteConfigGroups.value = data.remoteConfigs
+          .filter((group) => group && typeof group.label === "string" && Array.isArray(group.options))
+          .map((group) => ({
+            label: group.label,
+            options: group.options.filter(
+              (option) =>
+                option &&
+                typeof option.label === "string" &&
+                typeof option.value === "string" &&
+                option.label.trim().length > 0 &&
+                option.value.trim().length > 0,
+            ),
+          }))
+          .filter((group) => group.label.trim().length > 0 && group.options.length > 0);
+      }
+      defaultRemoteConfig.value =
+        typeof data.defaultRemoteConfig === "string"
+          ? data.defaultRemoteConfig
+          : (remoteConfigGroups.value[0]?.options[0]?.value ?? "");
+      if (!form.remoteConfig.trim() && defaultRemoteConfig.value) {
+        form.remoteConfig = defaultRemoteConfig.value;
+      }
     }
   } catch {
     // Fall back to safe defaults when the bootstrap request fails.
@@ -415,13 +445,13 @@ onMounted(async () => {
                       :value="remoteConfigCustom"
                     />
                     <el-option-group
-                      v-for="group in remoteConfigGroups"
-                      :key="group.label"
+                      v-for="(group, groupIndex) in remoteConfigGroups"
+                      :key="`${groupIndex}-${group.label}`"
                       :label="group.label"
                     >
                       <el-option
-                        v-for="item in group.options"
-                        :key="item.value"
+                        v-for="(item, optionIndex) in group.options"
+                        :key="`${optionIndex}-${item.value}`"
                         :label="item.label"
                         :value="item.value"
                       />

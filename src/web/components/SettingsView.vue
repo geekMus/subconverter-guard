@@ -1,14 +1,18 @@
 <script setup lang="ts">
-import type { LogStorageStats, RuntimeSettings } from "@shared/types";
+import type { LogStorageStats, RemoteConfigItem, RuntimeSettings } from "@shared/types";
 import type { UploadFile } from "element-plus";
-import { Camera, Database, Layers, Link2, MapPin, Palette, RefreshCw, RotateCcw, Tag, Zap } from "lucide-vue-next";
+import { Camera, Database, Globe, Layers, Link2, MapPin, Palette, Pencil, Plus, RefreshCw, RotateCcw, Tag, Trash2, Zap } from "lucide-vue-next";
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 import { api } from "../api";
 import { applyBranding } from "../branding";
 import { useDraft } from "../composables/useDraft";
 import { formatBytes, formatInterval, formatTime } from "../format";
+import type { DataTableColumn } from "./ui/dataTable";
 import BrandMark from "./ui/BrandMark.vue";
+import ConfirmDialog from "./ui/ConfirmDialog.vue";
+import DataTable from "./ui/DataTable.vue";
 import DraftSaveBar from "./ui/DraftSaveBar.vue";
+import UiDialog from "./ui/UiDialog.vue";
 import UiPageLoading from "./ui/UiPageLoading.vue";
 import UiSelect from "./ui/UiSelect.vue";
 import UiSwitch from "./ui/UiSwitch.vue";
@@ -52,6 +56,7 @@ const DEFAULT_SETTINGS: RuntimeSettings = {
   shortLinkSlidingRenewal: true,
   shortLinkPublicBaseUrl: "",
   shortLinkCreatePerMinute: 10,
+  remoteConfigs: [],
 };
 
 const GEO_MODE_OPTIONS = [
@@ -298,6 +303,128 @@ function resetBrandIcon() {
   emit("notify", "已恢复默认图标，保存设置后生效", "ok");
 }
 
+type RemoteConfigRow = RemoteConfigItem & { index: number };
+
+const remoteConfigSearch = ref("");
+const remoteConfigColumns: DataTableColumn<RemoteConfigRow>[] = [
+  { key: "group", label: "分组", width: 130 },
+  { key: "label", label: "名称", minWidth: 240 },
+  { key: "url", label: "配置地址", minWidth: 320 },
+  { key: "actions", label: "操作", width: 108, align: "right" },
+];
+const remoteConfigRows = computed<RemoteConfigRow[]>(() => {
+  const query = remoteConfigSearch.value.trim().toLowerCase();
+  return form.remoteConfigs
+    .map((item, index) => ({ group: item.group, label: item.label, url: item.url, index }))
+    .filter(
+      (row) =>
+        !query ||
+        row.group.toLowerCase().includes(query) ||
+        row.label.toLowerCase().includes(query) ||
+        row.url.toLowerCase().includes(query),
+    );
+});
+const remoteEditorOpen = ref(false);
+const remoteEditingIndex = ref<number | null>(null);
+const remoteForm = reactive({ group: "", label: "", url: "" });
+const remoteFormError = ref("");
+const pendingRemoteDelete = ref<number | null>(null);
+const pendingRemoteDeleteMessage = computed(() => {
+  const index = pendingRemoteDelete.value;
+  const item = index === null ? null : form.remoteConfigs[index];
+  if (!item) return "";
+  return `确认删除远程配置「${item.label}」吗？保存设置后该选项将从公开转换页移除。`;
+});
+
+watch(
+  () => form.remoteConfigs,
+  () => {
+    delete fieldErrors.remoteConfigs;
+    saveError.value = "";
+  },
+  { deep: true },
+);
+
+function openRemoteCreate() {
+  remoteEditingIndex.value = null;
+  remoteForm.group = form.remoteConfigs[0]?.group.trim() || "自定义";
+  remoteForm.label = "";
+  remoteForm.url = "";
+  remoteFormError.value = "";
+  remoteEditorOpen.value = true;
+}
+
+function openRemoteEdit(row: RemoteConfigRow) {
+  remoteEditingIndex.value = row.index;
+  remoteForm.group = row.group;
+  remoteForm.label = row.label;
+  remoteForm.url = row.url;
+  remoteFormError.value = "";
+  remoteEditorOpen.value = true;
+}
+
+function validateRemoteConfigDraft(): string {
+  const group = remoteForm.group.trim();
+  const label = remoteForm.label.trim();
+  const url = remoteForm.url.trim();
+  if (!group) return "分组不能为空";
+  if ([...group].length > 40) return "分组最多 40 个字符";
+  if (/[\u0000-\u001f\u007f]/.test(group)) return "分组不能包含控制字符";
+  if (!label) return "名称不能为空";
+  if ([...label].length > 120) return "名称最多 120 个字符";
+  if (/[\u0000-\u001f\u007f]/.test(label)) return "名称不能包含控制字符";
+  if (!url) return "配置地址不能为空";
+  if (url.length > 1024) return "配置地址最多 1024 个字符";
+  if (/\s/.test(url)) return "配置地址不能包含空白字符";
+  try {
+    const parsed = new URL(url);
+    if (!["http:", "https:"].includes(parsed.protocol) || !parsed.hostname) {
+      return "配置地址需为有效的 http(s) URL";
+    }
+  } catch {
+    return "配置地址需为有效的 http(s) URL";
+  }
+  return "";
+}
+
+function submitRemoteEditor() {
+  const error = validateRemoteConfigDraft();
+  if (error) {
+    remoteFormError.value = error;
+    return;
+  }
+  const next: RemoteConfigItem = {
+    group: remoteForm.group.trim(),
+    label: remoteForm.label.trim(),
+    url: remoteForm.url.trim(),
+  };
+  const index = remoteEditingIndex.value;
+  if (index === null) {
+    form.remoteConfigs.push(next);
+  } else {
+    form.remoteConfigs.splice(index, 1, next);
+  }
+  remoteEditorOpen.value = false;
+  remoteFormError.value = "";
+  emit(
+    "notify",
+    index === null ? "已添加远程配置，保存设置后生效" : "已更新远程配置，保存设置后生效",
+    "ok",
+  );
+}
+
+function requestRemoteDelete(row: RemoteConfigRow) {
+  pendingRemoteDelete.value = row.index;
+}
+
+function confirmRemoteDelete() {
+  const index = pendingRemoteDelete.value;
+  if (index === null) return;
+  const [removed] = form.remoteConfigs.splice(index, 1);
+  pendingRemoteDelete.value = null;
+  if (removed) emit("notify", "已删除远程配置，保存设置后生效", "ok");
+}
+
 const geoModeValue = computed({
   get: () => form.geoMode,
   set: (value: string) => {
@@ -443,6 +570,11 @@ function settingsPayload(): RuntimeSettings {
       ? f.shortLinkCreatePerMinute
       : d.shortLinkCreatePerMinute,
     shortLinkPublicBaseUrl: f.shortLinkPublicBaseUrl.trim(),
+    remoteConfigs: f.remoteConfigs.map((item) => ({
+      group: item.group.trim(),
+      label: item.label.trim(),
+      url: item.url.trim(),
+    })),
   };
 }
 
@@ -465,8 +597,10 @@ async function save() {
     void loadLogStorage();
   } catch (err) {
     const message = err instanceof Error ? err.message : "未知错误";
-    const field = /代理/.test(message)
-      ? "trustedProxies"
+    const field = /远程配置/.test(message)
+      ? "remoteConfigs"
+      : /代理/.test(message)
+        ? "trustedProxies"
       : /公开访问地址/.test(message)
         ? "shortLinkPublicBaseUrl"
         : /短链/.test(message)
@@ -497,6 +631,8 @@ function discardChanges() {
   resetSettings();
   clearFieldErrors();
   saveError.value = "";
+  remoteEditorOpen.value = false;
+  pendingRemoteDelete.value = null;
   emit("notify", "已放弃未保存的更改", "ok");
 }
 
@@ -704,6 +840,108 @@ onMounted(() => {
             <p class="st-hint">
               短链通过 /d/&lt;code&gt; 直接复用本站 /sub 转换、防护、缓存与日志流程，日志会同时记录短码和对应完整链接。
             </p>
+          </div>
+        </section>
+
+        <section id="settings-remote-configs" class="st-card st-settings-section lg:col-span-2">
+          <header class="st-settings-section-head st-remote-head">
+            <div class="st-settings-head-main">
+              <span class="st-head-icon st-head-icon--teal"><Globe class="h-3.5 w-3.5" /></span>
+              <h3>远程配置</h3>
+              <el-tag class="st-pill st-pill--compact">{{ form.remoteConfigs.length }} 项</el-tag>
+            </div>
+            <div class="st-remote-toolbar">
+              <el-input
+                v-model="remoteConfigSearch"
+                class="st-remote-search"
+                placeholder="搜索分组、名称或地址"
+                aria-label="搜索远程配置"
+                clearable
+                @keydown.enter.prevent
+              />
+              <UiButton type="button" variant="primary" size="sm" @click="openRemoteCreate">
+                <Plus class="h-3.5 w-3.5" />
+                新增配置
+              </UiButton>
+            </div>
+          </header>
+          <div class="st-settings-section-body">
+            <p class="st-hint !mt-0">
+              公开转换页「远程配置」下拉选项，按分组归并展示；列表第一项作为公开页默认选中项。增删改后点击保存设置生效。
+            </p>
+            <p v-if="fieldErrors.remoteConfigs" class="st-field-error" role="alert">
+              {{ fieldErrors.remoteConfigs }}
+            </p>
+            <div class="st-remote-table">
+              <DataTable
+                :columns="remoteConfigColumns"
+                :rows="remoteConfigRows"
+                :row-key="(row) => row.index"
+                label="远程配置列表"
+                :empty-text="remoteConfigSearch.trim() ? '没有匹配的远程配置' : '暂无远程配置'"
+                :min-rows="5"
+                :max-rows="10"
+              >
+                <template #cell-group="{ row }">
+                  <el-tag class="st-pill st-pill--compact">{{ row.group }}</el-tag>
+                </template>
+                <template #cell-label="{ row }">
+                  <div class="flex min-w-0 flex-wrap items-center gap-1.5">
+                    <span class="truncate text-[12.5px] font-medium text-ink" :title="row.label">
+                      {{ row.label }}
+                    </span>
+                    <el-tag v-if="row.index === 0" class="st-pill st-pill--compact st-remote-default-tag">
+                      默认
+                    </el-tag>
+                  </div>
+                </template>
+                <template #cell-url="{ row }">
+                  <span class="mono block truncate text-[12px] text-ink-2" :title="row.url">{{ row.url }}</span>
+                </template>
+                <template #cell-actions="{ row }">
+                  <div class="flex items-center justify-end gap-1">
+                    <el-button
+                      class="st-el-icon-btn h-8 w-8"
+                      title="编辑配置"
+                      aria-label="编辑配置"
+                      @click.stop="openRemoteEdit(row)"
+                    >
+                      <Pencil class="h-3.5 w-3.5" />
+                    </el-button>
+                    <el-button
+                      class="st-el-icon-btn st-el-icon-btn--danger h-8 w-8"
+                      title="删除配置"
+                      aria-label="删除配置"
+                      @click.stop="requestRemoteDelete(row)"
+                    >
+                      <Trash2 class="h-3.5 w-3.5" />
+                    </el-button>
+                  </div>
+                </template>
+                <template #mobile="{ row }">
+                  <div class="min-w-0">
+                    <div class="flex min-w-0 flex-wrap items-center gap-1.5">
+                      <el-tag class="st-pill st-pill--compact">{{ row.group }}</el-tag>
+                      <span class="break-words text-[13px] font-semibold text-ink">{{ row.label }}</span>
+                      <el-tag v-if="row.index === 0" class="st-pill st-pill--compact st-remote-default-tag">
+                        默认
+                      </el-tag>
+                    </div>
+                    <p class="mono mt-2 break-all text-[11.5px] leading-relaxed text-ink-3">{{ row.url }}</p>
+                    <div class="mt-2.5 flex items-center justify-end gap-2 border-t border-line pt-2.5">
+                      <UiButton type="button" variant="quiet" size="sm" @click="openRemoteEdit(row)">
+                        <Pencil class="h-3.5 w-3.5" />
+                        编辑
+                      </UiButton>
+                      <UiButton type="button" variant="danger-quiet" size="sm" @click="requestRemoteDelete(row)">
+                        <Trash2 class="h-3.5 w-3.5" />
+                        删除
+                      </UiButton>
+                    </div>
+                  </div>
+                </template>
+              </DataTable>
+            </div>
           </div>
         </section>
 
@@ -1101,6 +1339,64 @@ onMounted(() => {
         </section>
       </form>
     </template>
+
+    <UiDialog
+      :open="remoteEditorOpen"
+      size="sm"
+      :title="remoteEditingIndex === null ? '新增远程配置' : '编辑远程配置'"
+      description="填写分组、显示名称和配置地址；保存设置后在公开转换页生效。"
+      @update:open="(value) => !value && (remoteEditorOpen = false)"
+    >
+      <form id="remote-config-editor" class="space-y-3" @submit.prevent="submitRemoteEditor">
+        <div>
+          <label class="st-label st-label--required" for="remote-config-group">分组</label>
+          <el-input
+            id="remote-config-group"
+            v-model="remoteForm.group"
+            maxlength="40"
+            placeholder="例如 CM规则"
+            autocomplete="off"
+          />
+        </div>
+        <div>
+          <label class="st-label st-label--required" for="remote-config-label">名称</label>
+          <el-input
+            id="remote-config-label"
+            v-model="remoteForm.label"
+            maxlength="120"
+            placeholder="例如 CM_Online 默认版"
+            autocomplete="off"
+          />
+        </div>
+        <div>
+          <label class="st-label st-label--required" for="remote-config-url">配置地址</label>
+          <el-input
+            id="remote-config-url"
+            v-model="remoteForm.url"
+            maxlength="1024"
+            placeholder="https://example.com/config.ini"
+            autocomplete="off"
+            spellcheck="false"
+          />
+        </div>
+        <p v-if="remoteFormError" class="st-field-error" role="alert">{{ remoteFormError }}</p>
+      </form>
+      <template #footer>
+        <UiButton type="button" variant="quiet" size="sm" @click="remoteEditorOpen = false">取消</UiButton>
+        <UiButton type="button" variant="primary" size="sm" @click="submitRemoteEditor">
+          {{ remoteEditingIndex === null ? "添加配置" : "保存修改" }}
+        </UiButton>
+      </template>
+    </UiDialog>
+
+    <ConfirmDialog
+      :open="pendingRemoteDelete !== null"
+      title="删除远程配置"
+      :message="pendingRemoteDeleteMessage"
+      confirm-label="删除配置"
+      @update:open="(value) => !value && (pendingRemoteDelete = null)"
+      @confirm="confirmRemoteDelete"
+    />
   </div>
 </template>
 
@@ -1248,9 +1544,43 @@ onMounted(() => {
   gap: 12px;
   min-width: 0;
 }
+.st-remote-head {
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.st-remote-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.st-remote-search {
+  width: 240px;
+}
+.st-remote-table {
+  overflow: hidden;
+  border: 1px solid var(--st-line);
+  border-radius: 12px;
+  background: var(--st-bg);
+}
+.st-remote-default-tag {
+  border-color: var(--st-brand-line);
+  background: var(--st-brand-soft);
+  color: var(--st-brand-text);
+}
 @media (max-width: 1023px) {
   .st-brand-editor {
     grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 639px) {
+  .st-remote-toolbar {
+    width: 100%;
+  }
+  .st-remote-search {
+    flex: 1 1 150px;
+    width: auto;
+    min-width: 0;
   }
 }
 </style>
