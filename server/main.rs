@@ -18,6 +18,8 @@ mod snapshots;
 mod upstream;
 mod version_check;
 
+const SET_ADMIN_PASSWORD_COMMAND: &str = "set-admin-password";
+
 use std::io::Read;
 use std::net::SocketAddr;
 use std::path::Path;
@@ -33,12 +35,15 @@ use crate::db::GuardDatabase;
 #[tokio::main]
 async fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    if args.first().map(String::as_str) == Some("set-admin-password") {
+    if args.first().map(String::as_str) == Some(SET_ADMIN_PASSWORD_COMMAND) {
         std::process::exit(run_set_admin_password(&args[1..]));
     }
     if let Some(arg) = args.first() {
         eprintln!("[subgate] unknown argument: {arg}");
-        eprintln!("[subgate] usage: subgate [set-admin-password [<new-password>]]");
+        eprintln!(
+            "[subgate] usage: subgate [{} [<new-password>]]",
+            SET_ADMIN_PASSWORD_COMMAND
+        );
         std::process::exit(2);
     }
     let config = ServerConfig::from_env();
@@ -161,7 +166,10 @@ async fn shutdown_signal() {
 
 fn run_set_admin_password(args: &[String]) -> i32 {
     if args.len() > 1 {
-        eprintln!("[subgate] usage: subgate set-admin-password [<new-password>]");
+        eprintln!(
+            "[subgate] usage: subgate {} [<new-password>]",
+            SET_ADMIN_PASSWORD_COMMAND
+        );
         eprintln!("[subgate] omit the argument to read the new password from stdin");
         return 2;
     }
@@ -264,6 +272,13 @@ mod tests {
         assert!(crate::auth::verify_secret_hash("reset-secret-123", &loaded));
         assert!(db.validate_remember_token("remember-hash").is_none());
         let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn cli_set_admin_command_matches_docs_and_ui() {
+        let command = format!("subgate {SET_ADMIN_PASSWORD_COMMAND}");
+        assert!(include_str!("../docs/DEPLOY.md").contains(&command));
+        assert!(include_str!("../src/web/components/SystemView.vue").contains(&command));
     }
 
     #[test]

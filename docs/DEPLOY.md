@@ -79,7 +79,7 @@ docker logs subgate 2>&1 | grep "generated random admin password"
 - **Docker 自动连接**：以读写（rw）权限挂载 `/var/run/docker.sock` 后会自动检测为 `unix:///var/run/docker.sock` 并连接，默认容器网络自动识别，无需填写连接地址或网络；未挂载本机 socket 时，可显式传入 `-e DOCKER_API_URL=...`（支持 `unix://`、`npipe:////./pipe/docker_engine`（Windows Docker Desktop）、`tcp://`、`http(s)://`）或 `-e DOCKER_HOST=...`。如不需要托管转换器或不希望授予 Docker 控制权限，删除 `-v /var/run/docker.sock:/var/run/docker.sock:rw` 一行即可。
 - `ADMIN_PASSWORD` 完全可选：不设置时自动生成随机初始密码并打印到容器日志；也可在后台「系统」页修改管理密码，修改后持久化到数据库。如确实需要固定初始密码，可额外传入 `-e ADMIN_PASSWORD='<强密码>'`；后台修改密码后以数据库中的密码为准。
 - 数据持久化建议映射宿主机路径到 `/data`（例如 `-v /opt/subgate/data:/data` 或 `-v "$PWD/data:/data"`）；镜像未声明 `/data` 卷，未传 `-v` 时数据保存在容器可写层，重建容器会丢失且不便于迁移备份。删除或更换宿主机目录会丢失数据库、配置和已修改的密码。
-- 如忘记管理员密码，可在服务端或容器内执行 `subgate reset-admin-password '新密码'`（或省略参数从标准输入读取，例如 `printf '%s\n' '新密码' | docker compose exec -T subgate subgate reset-admin-password`）。命令会更新数据库中的密码哈希、撤销持久登录令牌并关闭两步验证（TOTP），执行后重启 subgate 进程或容器生效；已登录时仍推荐在后台「系统 → 管理密码」修改。
+- 如忘记管理员密码，可在服务端或容器内执行 `subgate set-admin-password '新密码'`（或省略参数从标准输入读取，例如 `printf '%s\n' '新密码' | docker compose exec -T subgate subgate set-admin-password`）。命令会更新数据库中的密码哈希、撤销持久登录令牌并关闭两步验证（TOTP），执行后重启 subgate 进程或容器生效；已登录时仍推荐在后台「系统 → 管理密码」修改。
 - 安全提示：挂载 Docker socket 等同于授予容器宿主机 root 级 Docker 控制权限，请仅在可信环境使用；如需最小权限，改用 `docker run` 时不要挂载 socket，或使用 `docker-compose.managed.yml` 的受限 socket 代理方案。
 
 ---

@@ -679,7 +679,7 @@ onMounted(() => {
           <template v-else>
             <p class="st-hint !mt-0">
               启用后登录需额外输入 6 位两步验证码；丢失验证器时可在服务端执行
-              <code class="st-code">subgate reset-password</code> 重置管理密码并关闭两步验证。
+              <code class="st-code">subgate set-admin-password</code> 重置管理密码并关闭两步验证。
             </p>
             <template v-if="totpSetup">
               <div class="space-y-2 rounded-field border border-line bg-soft p-3">
