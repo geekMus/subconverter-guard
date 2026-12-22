@@ -900,16 +900,13 @@ onMounted(async () => {
                   <label class="pub-output__label" for="custom-sub-url">订阅链接</label>
                 </div>
                 <div class="pub-output__control">
-                  <PubTextarea
+                  <output
                     id="custom-sub-url"
-                    class="pub-output__input"
-                    :rows="1"
-                    :model-value="longUrl"
-                    readonly
-                    placeholder="生成后显示"
+                    class="pub-output__value"
+                    :class="{ 'is-placeholder': !longUrl }"
                     aria-label="订阅链接"
                     spellcheck="false"
-                  />
+                  >{{ longUrl || "生成后显示" }}</output>
                   <el-button
                     class="pub-copy-btn"
                     :icon="Copy"
@@ -929,16 +926,13 @@ onMounted(async () => {
                   <label class="pub-output__label" for="custom-short-url">订阅短链</label>
                 </div>
                 <div class="pub-output__control">
-                  <PubTextarea
+                  <output
                     id="custom-short-url"
-                    class="pub-output__input"
-                    :rows="1"
-                    :model-value="shortUrl"
-                    readonly
-                    :placeholder="config.shortLink.enabled ? '生成后显示' : '短链功能已关闭'"
+                    class="pub-output__value"
+                    :class="{ 'is-placeholder': !shortUrl }"
                     aria-label="订阅短链"
                     spellcheck="false"
-                  />
+                  >{{ shortUrl || (config.shortLink.enabled ? "生成后显示" : "短链功能已关闭") }}</output>
                   <el-button
                     class="pub-copy-btn"
                     :icon="Copy"
