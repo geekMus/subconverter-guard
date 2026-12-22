@@ -36,7 +36,7 @@
 
 ## 2. 核心功能
 
-- **请求日志**：记录客户端 IP、User-Agent、目标格式、远程配置、完整请求地址（协议、主机、路径与原始查询参数；仅在开启反向代理 IP 透传时采信 X-Forwarded-Proto / X-Forwarded-Host）、状态码、耗时、响应大小、实际使用的后端、每次尝试、自动切换与缓存使用情况，并实时更新；列表与详情均可查看完整请求地址，详情支持一键复制，详情弹窗会标记后端响应是否识别为订阅配置。请求日志列表/详情、概览高频客户端 IP 与操作记录显示 IP 归属地（国家/地区/城市/运营商/ASN，支持 IPv4/IPv6；内网与回环地址本地标注；公网优先查询 ipwho.is 中文结果，失败依次回退 ip2location.io、ipinfo.io、ip.sb、geojs，结果缓存 30 天）。只有后端返回可识别的订阅配置时，才确认并记录订阅地址、域名、订阅 ID 与流量信息；非订阅响应、被拦截或失败的请求不写入这些订阅字段，订阅统计和概览排行也只统计已确认的订阅响应。可识别的订阅响应还会解析节点数量（支持 Clash / Surge / Quantumult X、sing-box / V2Ray JSON 与明文/Base64 节点链接，无法识别格式时为空）并写入日志与订阅汇总（取最近一次可识别值）。
+- **请求日志**：记录客户端 IP、User-Agent、目标格式、远程配置、完整请求地址（协议、主机、路径与原始查询参数；仅在开启反向代理 IP 透传时采信 X-Forwarded-Proto / X-Forwarded-Host）、状态码、耗时、响应大小、实际使用的后端、每次尝试、自动切换与缓存使用情况，并实时更新；列表与详情均可查看完整请求地址，详情支持一键复制，详情弹窗会标记后端响应是否识别为订阅配置。请求日志列表/详情、概览高频客户端 IP 与操作记录显示 IP 归属地（国家/地区/城市/运营商/ASN，支持 IPv4/IPv6；内网与回环地址本地标注；公网并发查询 ipinfo.io、ip2location.io、ipwho.is（中文）、ip.sb、geojs，按来源权重、国家与 ASN 一致性及经纬度聚类加权打分合并结果（离群来源降权，可信来源的中文地名优先保留），结果缓存 30 天；旧版单来源在线缓存首次查询时自动刷新，全部来源失败则沿用旧缓存）。只有后端返回可识别的订阅配置时，才确认并记录订阅地址、域名、订阅 ID 与流量信息；非订阅响应、被拦截或失败的请求不写入这些订阅字段，订阅统计和概览排行也只统计已确认的订阅响应。可识别的订阅响应还会解析节点数量（支持 Clash / Surge / Quantumult X、sing-box / V2Ray JSON 与明文/Base64 节点链接，无法识别格式时为空）并写入日志与订阅汇总（取最近一次可识别值）。
 - **黑名单**：IP、IP 网段（CIDR）、域名（含子域）、订阅地址、订阅 ID、客户端标识（UA）六类规则；支持永久/临时加入黑名单与自动封禁。
 - **请求限流**：按客户端 IP 统计窗口内的请求次数；也可按订阅 ID 单独限制。
 - **多后端**：后台增删改后端、权重、启用/停用、暂停接新请求、单独超时；旧环境变量自动迁移为默认后端。
@@ -152,7 +152,7 @@ docker compose logs subgate 2>&1 | grep "generated random admin password"
 
 订阅识别完全自动，无需配置参数名或正则：网关收到后端响应后，根据响应头（`Subscription-UserInfo`、`Profile-Update-Interval`）与内容特征（Clash YAML、Surge / Quantumult X 配置段、sing-box / V2Ray JSON、SSD、节点链接或 Base64 节点链接）判断该响应是否为订阅配置。只有确认是订阅配置时，才从请求的来源地址中提取订阅地址、域名、订阅 ID（自动匹配常见参数名 `id/sub_id/subid/token/sub/key/subscribe`、`/s/`、`/sub/`、`/subscribe/`、`/link/`、`/profile/` 短链路径、UUID、长十六进制串或长随机混合串，以及 `/getprofile?name=`）与流量信息并写入日志与订阅统计；被拦截、失败或非订阅响应不会写入这些订阅字段，也不会出现在订阅统计与概览排行中，原始查询参数仍保留在日志中用于排错。订阅页按订阅 ID 汇总请求次数、节点数量（最近一次可识别值）、流量、到期时间、域名及完整订阅地址，默认展示最新地址，更多历史地址通过加高弹窗查看；支持搜索地址、复制订阅 ID / 地址以及直接加入黑名单（订阅 ID 或订阅地址）。点击任意订阅行、操作列「详情」按钮或手机端行内「详情」链接会打开订阅详情弹窗，顶部显示请求次数、节点数、流量、到期与首次出现摘要，下方复用请求日志详情组件展示最近一次请求的完整数据（`latestLogId` 对应日志）；弹窗同时展示最近 50 条请求列表（点击切换详情）以及节点数、流量使用百分比趋势图。升级前已记录的历史订阅没有节点数量，显示为 `—`，且不会自动回填旧日志。
 
-以上防护项均可在后台「设置」页动态修改并立即生效（数据库值优先于环境变量）。反向代理 IP 透传（是否信任请求头及可信代理 IP/CIDR 列表）同样在后台「设置 → 访问防护 → 反向代理 IP 透传」配置并持久化到数据库，不再读取环境变量；默认可信代理仅 `127.0.0.1,::1`，建议只填写实际反向代理的精确 IP。IP 归属地查询模式与本地 MMDB 路径在后台「设置 → IP 归属地」配置并持久化到数据库（支持 `online` / `auto` / `local` / `off`；`local` 模式不发起任何外部请求，`off` 仅展示已缓存结果与本地特殊地址标注；本地库支持 MaxMind GeoIP2/GeoLite2 City `.mmdb` 与 IPv4/IPv6）。
+以上防护项均可在后台「设置」页动态修改并立即生效（数据库值优先于环境变量）。反向代理 IP 透传（是否信任请求头及可信代理 IP/CIDR 列表）同样在后台「设置 → 访问防护 → 反向代理 IP 透传」配置并持久化到数据库，不再读取环境变量；默认可信代理仅 `127.0.0.1,::1`，建议只填写实际反向代理的精确 IP。IP 归属地查询模式与本地 MMDB 路径在后台「设置 → IP 归属地」配置并持久化到数据库（支持 `online` / `auto` / `local` / `off`；`online` 并发查询 ipinfo.io、ip2location.io、ipwho.is、ip.sb、geojs 并加权投票，`auto` 本地未命中时同样走多源投票，`local` 模式不发起任何外部请求，`off` 仅展示已缓存结果与本地特殊地址标注；旧版单来源在线缓存在首次查询时自动刷新，全部来源失败时沿用旧缓存；本地库支持 MaxMind GeoIP2/GeoLite2 City `.mmdb` 与 IPv4/IPv6）。
 
 订阅快照：每次后端响应被确认为订阅配置（2xx 且识别为订阅）时，网关会把原始响应原文与解析出的节点列表异步保存到 `subscription_snapshots` / `subscription_nodes`（单个响应超过 4 MiB 时跳过；按订阅 + 响应 SHA-256 去重，并累计 `seenCount` 与 `lastSeenAt`）。原始响应默认 gzip 压缩，配置 `SUBGATE_SECRET_KEY` 时额外使用 AES-256-GCM 加密；更换或丢失密钥会导致已加密快照无法下载解密。默认保留 30 天 / 1000 条 / 200 MB，后台清理任务按 `SNAPSHOT_RETENTION_DAYS`、`SNAPSHOT_MAX_COUNT`、`SNAPSHOT_MAX_TOTAL_MB` 自动清理（至少保留最新一条），也可在「系统 → 存储与数据」按类别清空（`subscriptionSnapshots`）或通过 API 删除单条。可解析格式包括 Clash YAML `proxies`、sing-box / V2Ray JSON（`outbounds` / `proxies` / `servers`）、Surge `[Proxy]`、Quantumult X `[server_local]` 以及明文或 Base64 的 vmess / vless / trojan / ss / ssr / hysteria2 / tuic 等节点链接；无法识别、解析失败或仅包含 `proxy-providers` 外部提供者的配置会保留原始快照并记录解析状态与错误原因。仅保存经过 subgate 且被确认为订阅的响应，被拦截、失败或非订阅响应不保存；同一订阅的不同 `target` 若响应内容不同会作为不同快照保存。查看快照时可自动与同一订阅的上一版本（优先相同 `target`）对比节点差异，按新增 / 移除 / 变更 / 未变统计；变更会标出名称、协议、服务器、端口与配置参数变化。配置 `ALERT_WEBHOOK_URL` 后，新快照检测到节点变化会自动发送一条 `warn` 级别 Webhook 告警（去重键只包含订阅哈希，不暴露订阅凭据）。
 
@@ -286,7 +286,7 @@ docker compose logs subgate 2>&1 | grep "generated random admin password"
 | `GET` | `/api/admin/subscription-snapshots/{id}/diff?against={baseId}` | 对比快照与上一版本（或指定基准快照）的节点差异：新增、移除、变更字段与未变数量 |
 | `DELETE` | `/api/admin/subscription-snapshots/{id}` | 删除单条快照及其节点解析结果 |
 | `GET` | `/api/admin/subscription-snapshots/{id}/download` | 下载解密并解压后的原始订阅响应（记录操作审计；加密快照需 `SUBGATE_SECRET_KEY`） |
-| `GET` | `/api/admin/ip-geo?ips=1.1.1.1,2001:4860:4860::8888` | 批量查询 IP 归属地（IPv4/IPv6，最多 100 个，SQLite 缓存 30 天；支持在线/本地 MMDB/关闭模式） |
+| `GET` | `/api/admin/ip-geo?ips=1.1.1.1,2001:4860:4860::8888` | 批量查询 IP 归属地（IPv4/IPv6，最多 100 个，在线模式并发查询多个公共来源并加权投票，SQLite 缓存 30 天；支持在线/本地 MMDB/关闭模式） |
 | `GET` | `/api/admin/config/export?includeSecrets=false` | 导出配置 JSON（默认不含 Token 与告警配置；`includeSecrets=true` 时包含后端 Token 与告警通知配置） |
 | `POST` | `/api/admin/config/import` | 导入配置 JSON（按后端 URL 合并，支持分配与缓存设置、防护设置、黑名单及告警通知配置；先完成全部校验再在单个事务中应用） |
 | `GET` | `/api/admin/alerts/settings` | 读取当前告警配置（是否启用、地址、类型、Chat ID、冷却时间） |
@@ -374,7 +374,7 @@ SQLite 表：
 - `blacklist`：黑名单规则。
 - `settings`：防护设置 key-value 与 `routing` 分配/缓存策略 JSON（旧版 `capabilityFilterEnabled` / `rules` 字段会被忽略）。
 - `admin_audit`：管理员操作记录。
-- `ip_geo`：IP 归属地缓存（有效期 30 天，清理 `ipGeoCache` 会清空该表与内存失败缓存）。
+- `ip_geo`：IP 归属地缓存（有效期 30 天，在线结果以 `consensus:<支持来源>` 标识加权投票结果；旧版单来源在线缓存 `ipinfo` / `ip2location` / `ipwhois` / `ip.sb` / `geojs` 会在首次查询时自动刷新，全部来源失败时回退旧值；清理 `ipGeoCache` 会清空该表与内存失败缓存）。
 - `subscription_snapshots`：订阅响应快照（元数据、压缩/可选加密的原文 BLOB、解析状态与去重计数，`UNIQUE(sub_key, sha256)`）。
 - `subscription_nodes`：解析出的节点列表（外键关联 `subscription_snapshots(id)` 并级联删除）。
 - `admin_remember_tokens`：记住登录令牌哈希与过期时间（受保护，不在存储清理范围内）。
@@ -457,5 +457,5 @@ SQLite 表：
 5. **非幂等请求**：POST 等非 GET/HEAD 请求不会进行失败切换重试。
 6. **整包缓冲**：为支持自动切换，网关会先完整接收后端返回内容再发回；如遇超大响应，可在后端与网络层限制，缓存侧可设置 `cacheMaxBodyBytes`。
 7. **告警外部送达**：Webhook 需要目标平台可达且凭据正确；可在后台通过“发送测试告警”验证连通性。
-8. **多实例部署**：当前运行状态（限流计数、自动暂停、缓存、节点分配状态、待验证 TOTP 密钥）保存在单进程内存，数据库为单机文件；如需多实例部署，需要额外的共享状态和固定入口设计。日志导出为流式响应但会占用一次数据库连接读取；本地 MMDB 路径需在容器内可见并挂载到 `/data`；IP 归属地结果依赖本地库或第三方接口精度。
+8. **多实例部署**：当前运行状态（限流计数、自动暂停、缓存、节点分配状态、待验证 TOTP 密钥）保存在单进程内存，数据库为单机文件；如需多实例部署，需要额外的共享状态和固定入口设计。日志导出为流式响应但会占用一次数据库连接读取；本地 MMDB 路径需在容器内可见并挂载到 `/data`；IP 归属地结果依赖本地库或第三方接口精度与可达性（公网查询采用多来源加权投票以降低单一来源误差）。
 9. **订阅快照**：快照原文包含节点服务器、端口、UUID、密码等敏感配置，仅在管理端口登录后可查看和下载，下载操作会写入审计记录；建议配置 `SUBGATE_SECRET_KEY` 并限制数据库文件与备份的访问范围，更换或丢失密钥会导致旧加密快照无法解密。仅保存经过 subgate 的已确认订阅响应；解析覆盖常见订阅格式，少数自定义格式或外部 `proxy-providers` 可能无法解析出节点，但原始快照仍会保留并可下载。
