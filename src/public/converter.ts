@@ -1,3 +1,5 @@
+import { DEFAULT_REMOTE_CONFIG } from "./remote-configs";
+
 export interface ConverterForm {
   sourceSubUrl: string;
   targetKey: string;
@@ -9,6 +11,7 @@ export interface ConverterForm {
   devid: string;
   interval: string;
   emoji: boolean;
+  insert: boolean;
   nodeList: boolean;
   udp: boolean;
   xudp: boolean;
@@ -58,7 +61,7 @@ export function createDefaultForm(): ConverterForm {
   return {
     sourceSubUrl: "",
     targetKey: "clash",
-    remoteConfig: "",
+    remoteConfig: DEFAULT_REMOTE_CONFIG,
     includeRemarks: "",
     excludeRemarks: "",
     filename: "",
@@ -66,6 +69,7 @@ export function createDefaultForm(): ConverterForm {
     devid: "",
     interval: "",
     emoji: true,
+    insert: false,
     nodeList: false,
     udp: false,
     xudp: false,
@@ -130,6 +134,7 @@ export function buildSubPath(form: ConverterForm): string {
     params.push(["interval", String(Number(form.interval.trim()) * 86400)]);
   }
 
+  params.push(["insert", String(form.insert)]);
   params.push(["emoji", String(form.emoji)]);
   params.push(["list", String(form.nodeList)]);
   params.push(["xudp", String(form.xudp)]);
@@ -219,6 +224,7 @@ export function parseSubPath(raw: string): ConverterForm {
     form.interval = String(Math.ceil(intervalSec / 86400));
   }
   form.emoji = readBool(params, "emoji", form.emoji);
+  form.insert = readBool(params, "insert", form.insert);
   form.nodeList = readBool(params, "list", form.nodeList);
   form.xudp = readBool(params, "xudp", form.xudp);
   form.udp = readBool(params, "udp", form.udp);

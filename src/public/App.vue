@@ -22,6 +22,7 @@ import {
   validateConverterForm,
   type ConverterForm,
 } from "./converter";
+import { REMOTE_CONFIG_GROUPS, isPresetRemoteConfig } from "./remote-configs";
 
 interface PublicConfig {
   brandName: string;
@@ -46,6 +47,8 @@ const THEME_OPTIONS: ThemeOption[] = [
   { value: "dark", label: "深色", icon: Moon },
 ];
 
+const remoteConfigGroups = REMOTE_CONFIG_GROUPS;
+
 const config = reactive<PublicConfig>({
   brandName: "Subgate",
   brandIcon: "",
@@ -53,7 +56,6 @@ const config = reactive<PublicConfig>({
 });
 const form = reactive<ConverterForm>(createDefaultForm());
 const errors = reactive<Record<string, string>>({});
-const advancedActive = ref<string[]>([]);
 const longUrl = ref("");
 const longPath = ref("");
 const shortUrl = ref("");
@@ -74,6 +76,16 @@ const currentTheme = computed(
   () => THEME_OPTIONS.find((option) => option.value === themePreference.value) ?? THEME_OPTIONS[0]!,
 );
 const currentThemeTitle = computed(() => `主题：${currentTheme.value.label}（点击切换）`);
+const shortStatusText = computed(() => {
+  if (!config.shortLink.enabled) return "已关闭";
+  const days = config.shortLink.defaultTtlDays;
+  return config.shortLink.slidingRenewal ? `已开启 · ${days} 天自动顺延` : `已开启 · 固定 ${days} 天`;
+});
+const remoteConfigCustom = computed(() => {
+  const value = form.remoteConfig.trim();
+  if (!value || isPresetRemoteConfig(value)) return "";
+  return value;
+});
 const longStale = computed(
   () => Boolean(longPath.value) && longPath.value !== buildSubPath(form),
 );
@@ -119,7 +131,6 @@ function applyForm(next: ConverterForm) {
 
 function resetForm() {
   applyForm(createDefaultForm());
-  advancedActive.value = [];
   notify("已重置转换参数");
 }
 
@@ -291,163 +302,220 @@ onMounted(async () => {
 </script>
 
 <template>
-  <div class="pub-shell">
-    <header class="pub-header">
-      <a class="pub-brand" href="/" aria-label="返回订阅转换首页">
-        <span class="pub-brand-mark" aria-hidden="true">
-          <img v-if="config.brandIcon" :src="config.brandIcon" alt="" />
-          <svg v-else viewBox="0 0 32 32" fill="none">
-            <path d="M11 9h8.5a4 4 0 0 1 4 4v4" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" />
-            <path d="M21 23h-8.5a4 4 0 0 1-4-4v-4" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" />
-          </svg>
-        </span>
-        <span class="pub-brand-name">{{ brandName }}</span>
-      </a>
-      <el-button
-        class="pub-theme-btn"
-        :icon="currentTheme.icon"
-        :title="currentThemeTitle"
-        :aria-label="currentThemeTitle"
-        @click="cycleTheme"
-      >
-        <span class="pub-theme-label">{{ currentTheme.label }}</span>
-      </el-button>
-    </header>
+  <div class="pub-page">
+    <div class="pub-glow pub-glow--one" aria-hidden="true" />
+    <div class="pub-glow pub-glow--two" aria-hidden="true" />
+    <div class="pub-shell">
+      <header class="pub-topbar">
+        <a class="pub-brand" href="/" aria-label="返回订阅转换首页">
+          <span class="pub-brand-mark" aria-hidden="true">
+            <img v-if="config.brandIcon" :src="config.brandIcon" alt="" />
+            <svg v-else viewBox="0 0 32 32" fill="none">
+              <path d="M11 9h8.5a4 4 0 0 1 4 4v4" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" />
+              <path d="M21 23h-8.5a4 4 0 0 1-4-4v-4" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" />
+            </svg>
+          </span>
+          <span class="pub-brand-name">{{ brandName }}</span>
+        </a>
+        <el-button link class="pub-reset-btn" :icon="RefreshCw" @click="resetForm">重置</el-button>
+      </header>
 
-    <main class="pub-main">
-      <div class="pub-page-head">
-        <h1>订阅转换</h1>
-      </div>
-
-      <div class="pub-workspace">
-        <el-card shadow="never" class="pub-card pub-form-card">
-          <div class="pub-card-head">
-            <h2>转换参数</h2>
-            <el-button link class="pub-reset-btn" :icon="RefreshCw" @click="resetForm">重置</el-button>
-          </div>
-
-          <form class="pub-form" novalidate @submit.prevent="generateLong">
-            <div class="pub-field">
-              <div class="pub-label-row">
-                <label for="source-url">订阅链接</label>
-                <span class="pub-label-hint">每行一个，或使用 <code>|</code> 分隔</span>
-              </div>
-              <el-input
-                id="source-url"
-                ref="sourceRef"
-                v-model="form.sourceSubUrl"
-                type="textarea"
-                :rows="4"
-                resize="none"
-                :class="{ 'is-invalid': errors.sourceSubUrl }"
-                :aria-invalid="Boolean(errors.sourceSubUrl)"
-                aria-describedby="source-url-error"
-                placeholder="https://example.com/subscription"
-                spellcheck="false"
-                autocomplete="off"
-              />
-              <el-text v-if="errors.sourceSubUrl" id="source-url-error" type="danger" size="small" class="pub-error">
-                {{ errors.sourceSubUrl }}
-              </el-text>
-            </div>
-
-            <div class="pub-field-grid">
-              <div class="pub-field">
-                <label for="target-type">生成类型</label>
-                <el-select
-                  id="target-type"
-                  v-model="form.targetKey"
-                  class="pub-select"
-                  :class="{ 'is-invalid': errors.targetKey }"
-                  :aria-invalid="Boolean(errors.targetKey)"
-                  placeholder="选择生成类型"
-                >
-                  <el-option
-                    v-for="option in TARGET_OPTIONS"
-                    :key="option.key"
-                    :label="option.label"
-                    :value="option.key"
-                  />
-                </el-select>
-                <el-text v-if="errors.targetKey" type="danger" size="small" class="pub-error">
-                  {{ errors.targetKey }}
-                </el-text>
-              </div>
-
-              <div class="pub-field">
-                <div class="pub-label-row">
-                  <label for="remote-config">远程配置</label>
-                  <span class="pub-label-hint">可选</span>
-                </div>
-                <el-input
-                  id="remote-config"
-                  v-model="form.remoteConfig"
-                  placeholder="https://example.com/config.ini"
-                  autocomplete="off"
-                  spellcheck="false"
-                />
-              </div>
-            </div>
-
-            <el-collapse v-model="advancedActive" class="pub-accordion">
-              <el-collapse-item name="advanced">
-                <template #title>
-                  <span class="pub-collapse-title">
-                    <el-icon><SlidersHorizontal /></el-icon>
-                    高级选项
-                  </span>
-                </template>
-                <div id="advanced-panel" class="pub-accordion-panel">
-                  <div class="pub-field-grid pub-field-grid--three">
-                    <div class="pub-field">
-                      <label for="include-remarks">包含节点</label>
-                      <el-input id="include-remarks" v-model="form.includeRemarks" placeholder="支持正则" autocomplete="off" />
-                    </div>
-                    <div class="pub-field">
-                      <label for="exclude-remarks">排除节点</label>
-                      <el-input id="exclude-remarks" v-model="form.excludeRemarks" placeholder="支持正则" autocomplete="off" />
-                    </div>
-                    <div class="pub-field">
-                      <label for="rename">节点命名</label>
-                      <el-input id="rename" v-model="form.rename" placeholder="a@b`1@2" autocomplete="off" />
-                    </div>
-                    <div class="pub-field">
-                      <label for="devid">远程设备 ID</label>
-                      <el-input id="devid" v-model="form.devid" placeholder="Quantumult X 设备 ID" autocomplete="off" />
-                    </div>
-                    <div class="pub-field">
-                      <label for="interval">更新间隔 <span class="pub-label-hint">（天）</span></label>
-                      <el-input
-                        id="interval"
-                        v-model="form.interval"
-                        inputmode="numeric"
-                        :class="{ 'is-invalid': errors.interval }"
-                        :aria-invalid="Boolean(errors.interval)"
-                        placeholder="例如 24"
-                        autocomplete="off"
-                      />
-                      <el-text v-if="errors.interval" type="danger" size="small" class="pub-error">
-                        {{ errors.interval }}
-                      </el-text>
-                    </div>
-                    <div class="pub-field">
-                      <label for="filename">订阅命名</label>
-                      <el-input id="filename" v-model="form.filename" placeholder="客户端显示的文件名" autocomplete="off" />
+      <main class="pub-layout">
+        <el-card shadow="never" class="pub-card">
+          <template #header>
+            <div class="pub-hero">
+              <div class="pub-hero__copy">
+                <span class="pub-eyebrow">SUB CONVERT / NEXT</span>
+                <div class="pub-hero__topline">
+                  <h1 class="pub-hero__title">订阅转换</h1>
+                  <div class="pub-hero__stats">
+                    <div class="pub-stat">
+                      <span>短链服务</span>
+                      <strong>{{ shortStatusText }}</strong>
                     </div>
                   </div>
+                </div>
+                <p class="pub-hero__desc">
+                  在线订阅转换场景，适配 Clash、Surge、Sing-Box 等常见使用环境。
+                </p>
+              </div>
+            </div>
+          </template>
 
+          <form class="pub-form" novalidate @submit.prevent="generateLong">
+            <div class="pub-field pub-field--left pub-field--source">
+              <label class="pub-label" for="source-url">订阅链接:</label>
+              <div class="pub-control">
+                <el-input
+                  id="source-url"
+                  ref="sourceRef"
+                  v-model="form.sourceSubUrl"
+                  type="textarea"
+                  :rows="3"
+                  resize="none"
+                  class="pub-source-input"
+                  :class="{ 'is-invalid': errors.sourceSubUrl }"
+                  :aria-invalid="Boolean(errors.sourceSubUrl)"
+                  aria-describedby="source-url-error"
+                  placeholder="支持各种订阅链接或单节点链接，多个链接每行一个或用 | 分隔"
+                  spellcheck="false"
+                  autocomplete="off"
+                />
+                <el-text v-if="errors.sourceSubUrl" id="source-url-error" type="danger" size="small" class="pub-error">
+                  {{ errors.sourceSubUrl }}
+                </el-text>
+              </div>
+            </div>
+
+            <div class="pub-primary-grid">
+              <div class="pub-field pub-field--left">
+                <label class="pub-label" for="target-type">生成类型:</label>
+                <div class="pub-control">
+                  <el-select
+                    id="target-type"
+                    v-model="form.targetKey"
+                    class="pub-select"
+                    :class="{ 'is-invalid': errors.targetKey }"
+                    :aria-invalid="Boolean(errors.targetKey)"
+                    placeholder="选择生成类型"
+                    popper-class="pub-select-popper"
+                  >
+                    <el-option
+                      v-for="option in TARGET_OPTIONS"
+                      :key="option.key"
+                      :label="option.label"
+                      :value="option.key"
+                    />
+                  </el-select>
+                  <el-text v-if="errors.targetKey" type="danger" size="small" class="pub-error">
+                    {{ errors.targetKey }}
+                  </el-text>
+                </div>
+              </div>
+
+              <div class="pub-field pub-field--left">
+                <label class="pub-label" for="remote-config">远程配置:</label>
+                <div class="pub-control">
+                  <el-select
+                    id="remote-config"
+                    v-model="form.remoteConfig"
+                    class="pub-select"
+                    filterable
+                    allow-create
+                    default-first-option
+                    clearable
+                    popper-class="pub-select-popper"
+                    :class="{ 'is-invalid': errors.remoteConfig }"
+                    :aria-invalid="Boolean(errors.remoteConfig)"
+                    placeholder="请选择或输入远程配置地址"
+                  >
+                    <el-option
+                      v-if="remoteConfigCustom"
+                      :label="remoteConfigCustom"
+                      :value="remoteConfigCustom"
+                    />
+                    <el-option-group
+                      v-for="group in remoteConfigGroups"
+                      :key="group.label"
+                      :label="group.label"
+                    >
+                      <el-option
+                        v-for="item in group.options"
+                        :key="item.value"
+                        :label="item.label"
+                        :value="item.value"
+                      />
+                    </el-option-group>
+                  </el-select>
+                </div>
+              </div>
+            </div>
+
+            <section class="pub-advanced" aria-labelledby="advanced-title">
+              <div class="pub-advanced__head">
+                <span id="advanced-title" class="pub-advanced__title">
+                  <SlidersHorizontal class="pub-advanced__icon" aria-hidden="true" />
+                  高级选项
+                </span>
+              </div>
+              <div id="advanced-panel" class="pub-advanced__body">
+                <div class="pub-advanced__fields">
+                  <div class="pub-field pub-field--compact">
+                    <label for="include-remarks">包含节点:</label>
+                    <el-input
+                      id="include-remarks"
+                      v-model="form.includeRemarks"
+                      placeholder="要保留的节点，支持正则"
+                      autocomplete="off"
+                    />
+                  </div>
+                  <div class="pub-field pub-field--compact">
+                    <label for="exclude-remarks">排除节点:</label>
+                    <el-input
+                      id="exclude-remarks"
+                      v-model="form.excludeRemarks"
+                      placeholder="要排除的节点，支持正则"
+                      autocomplete="off"
+                    />
+                  </div>
+                  <div class="pub-field pub-field--compact">
+                    <label for="rename">节点命名:</label>
+                    <el-input
+                      id="rename"
+                      v-model="form.rename"
+                      placeholder="举例：`a@b``1@2`"
+                      autocomplete="off"
+                    />
+                  </div>
+                  <div class="pub-field pub-field--compact">
+                    <label for="devid">远程设备:</label>
+                    <el-input
+                      id="devid"
+                      v-model="form.devid"
+                      placeholder="用于设置 QuantumultX 的远程设备ID"
+                      autocomplete="off"
+                    />
+                  </div>
+                  <div class="pub-field pub-field--compact">
+                    <label for="interval">更新间隔 <span class="pub-label-hint">（天）</span></label>
+                    <el-input
+                      id="interval"
+                      v-model="form.interval"
+                      inputmode="numeric"
+                      :class="{ 'is-invalid': errors.interval }"
+                      :aria-invalid="Boolean(errors.interval)"
+                      placeholder="用于设置托管配置更新间隔，单位为天"
+                      autocomplete="off"
+                    />
+                    <el-text v-if="errors.interval" type="danger" size="small" class="pub-error">
+                      {{ errors.interval }}
+                    </el-text>
+                  </div>
+                  <div class="pub-field pub-field--compact">
+                    <label for="filename">订阅命名:</label>
+                    <el-input
+                      id="filename"
+                      v-model="form.filename"
+                      placeholder="返回的订阅文件名，可在支持文件名的客户端中显示"
+                      autocomplete="off"
+                    />
+                  </div>
+                </div>
+
+                <div class="pub-advanced__checks">
                   <fieldset class="pub-check-group">
                     <legend>通用</legend>
-                    <div class="pub-check-grid">
-                      <el-checkbox v-model="form.emoji" class="pub-check">Emoji</el-checkbox>
+                    <div class="pub-check-grid pub-check-grid--general">
                       <el-checkbox v-model="form.nodeList" class="pub-check">仅输出节点信息</el-checkbox>
+                      <el-checkbox v-model="form.emoji" class="pub-check">Emoji</el-checkbox>
+                      <el-checkbox v-model="form.insert" class="pub-check">插入默认节点</el-checkbox>
                       <el-checkbox v-model="form.udp" class="pub-check">启用 UDP</el-checkbox>
                       <el-checkbox v-model="form.xudp" class="pub-check">启用 XUDP</el-checkbox>
                       <el-checkbox v-model="form.tfo" class="pub-check">启用 TFO</el-checkbox>
                       <el-checkbox v-model="form.sort" class="pub-check">基础节点排序</el-checkbox>
-                      <el-checkbox v-model="form.expand" class="pub-check">展开规则全文</el-checkbox>
                       <el-checkbox v-model="form.appendType" class="pub-check">插入节点类型</el-checkbox>
                       <el-checkbox v-model="form.tls13" class="pub-check">开启 TLS 1.3</el-checkbox>
+                      <el-checkbox v-model="form.expand" class="pub-check">展开规则全文</el-checkbox>
                       <el-checkbox v-model="form.scv" class="pub-check">跳过证书验证</el-checkbox>
                       <el-checkbox v-model="form.fdn" class="pub-check">过滤不支持节点</el-checkbox>
                     </div>
@@ -455,7 +523,7 @@ onMounted(async () => {
 
                   <fieldset class="pub-check-group">
                     <legend>客户端</legend>
-                    <div class="pub-check-grid">
+                    <div class="pub-check-grid pub-check-grid--client">
                       <el-checkbox v-model="form.newName" class="pub-check">Clash 新字段名</el-checkbox>
                       <el-checkbox v-model="form.clashDoh" class="pub-check">Clash.DoH</el-checkbox>
                       <el-checkbox v-model="form.surgeDoh" class="pub-check">Surge.DoH</el-checkbox>
@@ -463,28 +531,92 @@ onMounted(async () => {
                     </div>
                   </fieldset>
                 </div>
-              </el-collapse-item>
-            </el-collapse>
+              </div>
+            </section>
+
+            <div class="pub-outputs">
+              <div class="pub-output">
+                <div class="pub-output__head">
+                  <label class="pub-output__label" for="custom-sub-url">定制订阅:</label>
+                </div>
+                <el-input
+                  id="custom-sub-url"
+                  class="pub-output__input"
+                  :model-value="longUrl"
+                  readonly
+                  placeholder="点击生成订阅链接后显示"
+                  aria-label="定制订阅链接"
+                >
+                  <template #append>
+                    <el-button
+                      class="pub-copy-btn"
+                      :icon="Copy"
+                      :disabled="!longUrl"
+                      @click="copyText(longUrl, '订阅链接')"
+                    >
+                      复制
+                    </el-button>
+                  </template>
+                </el-input>
+                <el-text v-if="longStale" type="warning" size="small" class="pub-warn">
+                  表单已修改，请重新生成。
+                </el-text>
+              </div>
+
+              <div class="pub-output">
+                <div class="pub-output__head">
+                  <label class="pub-output__label" for="custom-short-url">订阅短链:</label>
+                  <span
+                    v-if="shortUrl && shortExpiresAt"
+                    class="pub-output__meta"
+                    :title="`${formatDateTime(shortExpiresAt)} 到期 · ${shortRenewalHint}`"
+                  >
+                    {{ formatDateTime(shortExpiresAt) }} 到期 · {{ shortRenewalHint }}
+                  </span>
+                </div>
+                <el-input
+                  id="custom-short-url"
+                  class="pub-output__input"
+                  :model-value="shortUrl"
+                  readonly
+                  :placeholder="config.shortLink.enabled ? '点击生成短链接后显示' : '短链功能已关闭'"
+                  aria-label="订阅短链"
+                >
+                  <template #append>
+                    <el-button
+                      class="pub-copy-btn"
+                      :icon="Copy"
+                      :disabled="!shortUrl"
+                      @click="copyText(shortUrl, '短链接')"
+                    >
+                      复制
+                    </el-button>
+                  </template>
+                </el-input>
+                <el-text v-if="shortStale" type="warning" size="small" class="pub-warn">
+                  表单已修改，短链仍指向生成时的参数。
+                </el-text>
+              </div>
+            </div>
 
             <div class="pub-actions">
-              <el-button type="primary" native-type="submit" class="pub-action-primary" :icon="Link2">
+              <el-button type="primary" native-type="submit" class="pub-main-btn" :icon="Link2">
                 生成订阅链接
               </el-button>
               <el-button
-                type="primary"
-                plain
-                class="pub-action-secondary"
+                class="pub-main-btn pub-main-btn--alt"
                 :icon="Scissors"
                 :loading="creatingShort"
                 :disabled="!config.shortLink.enabled"
                 @click="generateShort"
               >
-                {{ creatingShort ? "生成中..." : "生成短链" }}
+                {{ creatingShort ? "生成中..." : "生成短链接" }}
               </el-button>
-              <el-button class="pub-action-ghost" :icon="ClipboardPaste" @click="openParse">
-                解析链接
+              <el-button class="pub-main-btn pub-main-btn--parse" :icon="ClipboardPaste" @click="openParse">
+                从URL解析
               </el-button>
             </div>
+
             <el-alert
               v-if="!config.shortLink.enabled"
               class="pub-note"
@@ -496,93 +628,29 @@ onMounted(async () => {
             <el-text v-if="shortError" type="danger" size="small" class="pub-error">{{ shortError }}</el-text>
           </form>
         </el-card>
+      </main>
+    </div>
 
-        <aside class="pub-aside">
-          <el-card shadow="never" class="pub-card pub-result-card">
-            <div class="pub-card-head">
-              <h2>转换结果</h2>
-              <el-tag
-                class="pub-status-pill"
-                round
-                effect="light"
-                :type="longUrl || shortUrl ? 'success' : 'info'"
-              >
-                {{ longUrl || shortUrl ? "已生成" : "未生成" }}
-              </el-tag>
-            </div>
-
-            <el-empty
-              v-if="!longUrl && !shortUrl"
-              class="pub-empty"
-              :image-size="44"
-              description="生成后在此显示链接"
-            />
-
-            <template v-else>
-              <div class="pub-result-block">
-                <div class="pub-result-head">
-                  <span>订阅链接</span>
-                  <el-button
-                    link
-                    type="primary"
-                    size="small"
-                    class="pub-copy-btn"
-                    :icon="Copy"
-                    :disabled="!longUrl"
-                    @click="copyText(longUrl, '订阅链接')"
-                  >
-                    复制
-                  </el-button>
-                </div>
-                <div class="pub-result-code">{{ longUrl || "尚未生成" }}</div>
-                <el-text v-if="longStale" type="warning" size="small" class="pub-warn">
-                  表单已修改，请重新生成。
-                </el-text>
-              </div>
-
-              <div class="pub-result-block pub-result-block--short">
-                <div class="pub-result-head">
-                  <span>订阅短链</span>
-                  <el-button
-                    link
-                    type="primary"
-                    size="small"
-                    class="pub-copy-btn"
-                    :icon="Copy"
-                    :disabled="!shortUrl"
-                    @click="copyText(shortUrl, '短链接')"
-                  >
-                    复制
-                  </el-button>
-                </div>
-                <div v-if="shortUrl" class="pub-result-code pub-result-code--short">{{ shortUrl }}</div>
-                <el-text v-else-if="config.shortLink.enabled" type="info" size="small" class="pub-placeholder">
-                  点击「生成短链」创建
-                </el-text>
-                <el-text v-else type="info" size="small" class="pub-placeholder">短链功能已关闭</el-text>
-                <el-text v-if="shortUrl && shortExpiresAt" type="info" size="small" class="pub-hint">
-                  {{ formatDateTime(shortExpiresAt) }} 到期 · {{ shortRenewalHint }}
-                </el-text>
-                <el-text v-if="shortStale" type="warning" size="small" class="pub-warn">
-                  表单已修改，短链仍指向生成时的参数。
-                </el-text>
-              </div>
-            </template>
-          </el-card>
-        </aside>
-      </div>
-    </main>
+    <div class="pub-dock" aria-label="外观设置">
+      <el-button
+        class="pub-dock-btn"
+        :icon="currentTheme.icon"
+        :title="currentThemeTitle"
+        :aria-label="currentThemeTitle"
+        @click="cycleTheme"
+      />
+    </div>
 
     <el-dialog
       v-model="parseOpen"
       class="pub-dialog"
-      width="520px"
+      width="560px"
       align-center
-      title="解析链接"
+      title="从URL解析"
       @opened="parseTextarea?.focus()"
     >
       <p class="pub-dialog-desc">
-        粘贴完整的 <code>/sub?...</code> 链接，自动回填表单。
+        可以从生成的长链接中解析信息，填入页面中去。
       </p>
       <label class="pub-field-label" for="parse-input">转换链接</label>
       <el-input
@@ -590,7 +658,7 @@ onMounted(async () => {
         ref="parseTextarea"
         v-model="parseInput"
         type="textarea"
-        :rows="6"
+        :rows="7"
         resize="none"
         class="pub-mono"
         placeholder="https://sub.example.com/sub?target=clash&url=..."

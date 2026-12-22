@@ -1,19 +1,16 @@
 import "@fontsource-variable/inter";
 import "@fontsource-variable/jetbrains-mono";
+import "@fontsource-variable/space-grotesk";
 import {
   ElAlert,
   ElButton,
   ElCard,
   ElCheckbox,
-  ElCollapse,
-  ElCollapseItem,
   ElDialog,
-  ElEmpty,
-  ElIcon,
   ElInput,
   ElOption,
+  ElOptionGroup,
   ElSelect,
-  ElTag,
   ElText,
 } from "element-plus";
 import "element-plus/dist/index.css";
@@ -31,15 +28,11 @@ for (const component of [
   ElButton,
   ElCard,
   ElCheckbox,
-  ElCollapse,
-  ElCollapseItem,
   ElDialog,
-  ElEmpty,
-  ElIcon,
   ElInput,
   ElOption,
+  ElOptionGroup,
   ElSelect,
-  ElTag,
   ElText,
 ]) {
   app.use(component);
