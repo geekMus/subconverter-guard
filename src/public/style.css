@@ -1045,6 +1045,31 @@ html.dark .pub-dock {
   box-shadow: 0 12px 28px rgba(15, 23, 42, 0.16);
 }
 
+/* Footer */
+.pub-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 4px 8px;
+  margin-top: 12px;
+  padding: 0 8px;
+  color: var(--pub-muted);
+  font-size: 11.5px;
+  line-height: 1.5;
+  text-align: center;
+}
+
+.pub-footer__version {
+  font-family: var(--pub-mono);
+  font-size: 11px;
+  letter-spacing: 0.01em;
+}
+
+.pub-footer__sep {
+  opacity: 0.55;
+}
+
 /* Dialog */
 .pub-dialog.el-dialog {
   max-width: calc(100vw - 32px);

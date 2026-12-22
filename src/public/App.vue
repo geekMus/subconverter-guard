@@ -58,6 +58,9 @@ const form = reactive<ConverterForm>(createDefaultForm());
 const remoteConfigGroups = ref<RemoteConfigGroup[]>([]);
 const defaultRemoteConfig = ref("");
 const errors = reactive<Record<string, string>>({});
+const serviceVersion = ref("");
+const versionProvider = ref("");
+const currentYear = new Date().getFullYear();
 const longUrl = ref("");
 const longPath = ref("");
 const shortUrl = ref("");
@@ -268,6 +271,30 @@ function cycleTheme(event: MouseEvent) {
   setThemePreference(next, event);
 }
 
+function parseVersionEndpoint(raw: string): { version: string; provider: string } {
+  const line = raw.trim().split(/\r?\n/)[0]?.trim() ?? "";
+  const match = /^subgate\s+(\S+)(?:\s+provided by\s+(.+))?$/i.exec(line);
+  if (match) {
+    return { version: match[1] ?? "", provider: (match[2] ?? "").trim() };
+  }
+  return { version: line, provider: "" };
+}
+
+async function loadServiceVersion() {
+  try {
+    const res = await fetch("/version", {
+      headers: { Accept: "text/plain" },
+      cache: "no-store",
+    });
+    if (!res.ok) return;
+    const parsed = parseVersionEndpoint(await res.text());
+    serviceVersion.value = parsed.version;
+    versionProvider.value = parsed.provider;
+  } catch {
+    // Hide footer metadata when the public version endpoint is unavailable.
+  }
+}
+
 function applyBrand() {
   const name = config.brandName.trim() || "Subgate";
   document.title = `${name} · 订阅转换`;
@@ -283,6 +310,7 @@ function applyBrand() {
 }
 
 onMounted(async () => {
+  void loadServiceVersion();
   try {
     const res = await fetch("/api/public/config", { headers: { Accept: "application/json" } });
     if (res.ok) {
@@ -659,6 +687,12 @@ onMounted(async () => {
           </form>
         </el-card>
       </main>
+
+      <footer v-if="versionProvider || serviceVersion" class="pub-footer" aria-label="站点信息">
+        <span v-if="versionProvider" class="pub-footer__copyright">© {{ currentYear }} {{ versionProvider }}</span>
+        <span v-if="versionProvider && serviceVersion" class="pub-footer__sep" aria-hidden="true">·</span>
+        <span v-if="serviceVersion" class="pub-footer__version">{{ serviceVersion }}</span>
+      </footer>
     </div>
 
     <div class="pub-dock" aria-label="外观设置">
