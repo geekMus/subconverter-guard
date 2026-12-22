@@ -59,13 +59,14 @@ export class ApiError extends Error {
 }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const headers = new Headers(init?.headers);
+  if (init?.body != null && !headers.has("content-type")) {
+    headers.set("content-type", "application/json");
+  }
   const res = await fetch(path, {
-    credentials: "same-origin",
-    headers: {
-      ...(init?.body ? { "content-type": "application/json" } : {}),
-      ...init?.headers,
-    },
     ...init,
+    credentials: "same-origin",
+    headers,
   });
 
   if (!res.ok) {

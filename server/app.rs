@@ -261,7 +261,10 @@ impl AppState {
                     db.reclaim_space_if_needed(8 * 1024 * 1024)
                 })
                 .await;
-                state.guard.prune_memory_buckets();
+                state.guard.prune_memory_buckets(
+                    settings.rate_limit_window_sec,
+                    settings.sub_id_rate_limit_window_sec,
+                );
                 state.sessions.cleanup();
                 let _ = state.db.cleanup_expired_remember_tokens();
             }
@@ -3415,6 +3418,32 @@ mod tests {
         assert!(locked.headers().contains_key(header::RETRY_AFTER));
 
         state.sessions.clear_all_login_failures();
+        for _ in 0..5 {
+            let res = client
+                .get(format!("{admin_base}/api/admin/me"))
+                .bearer_auth("wrong-token")
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(res.status(), StatusCode::OK);
+        }
+        let me_locked = client
+            .get(format!("{admin_base}/api/admin/me"))
+            .bearer_auth("test-admin-secret")
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(me_locked.status(), StatusCode::TOO_MANY_REQUESTS);
+        assert!(me_locked.headers().contains_key(header::RETRY_AFTER));
+        let stats_locked = client
+            .get(format!("{admin_base}/api/admin/stats"))
+            .bearer_auth("test-admin-secret")
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(stats_locked.status(), StatusCode::TOO_MANY_REQUESTS);
+
+        state.sessions.clear_all_login_failures();
         let login = client
             .post(format!("{admin_base}/api/admin/login"))
             .json(&json!({ "password": "test-admin-secret" }))
@@ -4376,6 +4405,10 @@ mod tests {
             .db
             .insert_audit("admin", "127.0.0.1", "demo.action", "target,x", "line1\nline2 \"quote\"")
             .unwrap();
+        state
+            .db
+            .insert_audit("admin", "127.0.0.1", "formula.action", "=cmd", "+SUM(1,2)")
+            .unwrap();
         for index in 0..205 {
             state
                 .db
@@ -4409,6 +4442,8 @@ mod tests {
         assert!(csv.starts_with("ts,actor,ip,action,target,detail\n"), "{}", csv.chars().take(120).collect::<String>());
         assert!(csv.contains("\"target,x\""), "{csv}");
         assert!(csv.contains("\"line1\nline2 \"\"quote\"\"\""), "{csv}");
+        assert!(csv.contains("'=cmd"), "{csv}");
+        assert!(csv.contains("\"'+SUM(1,2)\""), "{csv}");
         assert_eq!(csv.matches("bulk.action").count(), 205, "导出应覆盖全部分页记录");
         assert!(csv.contains("target-204"), "最后一页记录应出现在导出结果中");
 
@@ -4422,7 +4457,7 @@ mod tests {
         let json_body = json_res.text().await.unwrap();
         let parsed: serde_json::Value = serde_json::from_str(&json_body).unwrap();
         let items = parsed.as_array().unwrap();
-        assert_eq!(items.len(), 206);
+        assert_eq!(items.len(), 207);
         assert!(items.iter().any(|item| item["action"] == "demo.action"));
         assert!(items.iter().any(|item| item["target"] == "target-204"));
     }

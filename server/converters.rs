@@ -3510,6 +3510,13 @@ pub struct InstallConverterBody {
     pub docker_config: Option<DockerConfig>,
 }
 
+fn resolve_install_port(port: Option<u16>) -> Result<u16, &'static str> {
+    match port.unwrap_or(25500) {
+        0 => Err("端口无效"),
+        value => Ok(value),
+    }
+}
+
 async fn prepare_install_record(
     state: &AppState,
     body: &InstallConverterBody,
@@ -3536,10 +3543,8 @@ async fn prepare_install_record(
             "仅支持 Docker 安装方式；受管进程模式已移除".into(),
         ));
     }
-    let port = body.port.unwrap_or(25500).max(1);
-    if port == 0 {
-        return Err((StatusCode::BAD_REQUEST, "端口无效".into()));
-    }
+    let port = resolve_install_port(body.port)
+        .map_err(|err| (StatusCode::BAD_REQUEST, err.to_string()))?;
     let auto_update = body.auto_update.unwrap_or(false);
     let update_interval_sec = body
         .update_interval_sec
@@ -4392,6 +4397,13 @@ pub async fn weight_suggestions_handler(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn install_port_zero_is_rejected() {
+        assert_eq!(resolve_install_port(None), Ok(25500));
+        assert_eq!(resolve_install_port(Some(25501)), Ok(25501));
+        assert_eq!(resolve_install_port(Some(0)), Err("端口无效"));
+    }
 
     fn sample_config() -> DockerConfig {
         DockerConfig {

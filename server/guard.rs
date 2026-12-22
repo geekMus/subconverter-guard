@@ -35,6 +35,12 @@ pub fn validate_blacklist_pattern(rule_type: BlacklistType, pattern: &str) -> Op
     }
 }
 
+fn window_ms(secs: u64) -> i64 {
+    secs.max(1)
+        .saturating_mul(1000)
+        .min(i64::MAX as u64) as i64
+}
+
 pub struct GuardEngine {
     db: Arc<GuardDatabase>,
     rules: RwLock<Vec<BlacklistEntry>>,
@@ -100,8 +106,8 @@ impl GuardEngine {
 
         // 2. Sliding-window rate limiting
         if settings.rate_limit_enabled && !norm_ip.is_empty() && norm_ip != "unknown" {
-            let window_ms = (settings.rate_limit_window_sec.max(1) * 1000) as i64;
-            let cutoff = now - window_ms;
+            let window_ms = window_ms(settings.rate_limit_window_sec);
+            let cutoff = now.saturating_sub(window_ms);
             let over_limit = {
                 let mut map = self.rate_buckets.lock().expect("rate mutex poisoned");
                 let bucket = map.entry(norm_ip.clone()).or_default();
@@ -126,8 +132,8 @@ impl GuardEngine {
 
         // 3. Per-subscription-ID sliding-window rate limiting
         if settings.sub_id_rate_limit_enabled && !parsed.sub_ids.is_empty() {
-            let window_ms = (settings.sub_id_rate_limit_window_sec.max(1) * 1000) as i64;
-            let cutoff = now - window_ms;
+            let window_ms = window_ms(settings.sub_id_rate_limit_window_sec);
+            let cutoff = now.saturating_sub(window_ms);
             let mut over_limit = false;
             if let Ok(mut map) = self.sub_id_buckets.lock() {
                 for sub_id in &parsed.sub_ids {
@@ -166,7 +172,7 @@ impl GuardEngine {
         now: i64,
         settings: &RuntimeSettings,
     ) {
-        let cutoff = now - window_ms.max(600_000);
+        let cutoff = now.saturating_sub(window_ms.max(600_000));
         let should_ban = {
             let mut map = self.auto_ban_strikes.lock().expect("strike mutex poisoned");
             let strikes = map.entry(norm_ip.to_string()).or_default();
@@ -198,23 +204,26 @@ impl GuardEngine {
         }
     }
 
-    pub fn prune_memory_buckets(&self) {
-        let cutoff = now_ms() - 600_000;
+    pub fn prune_memory_buckets(&self, rate_window_sec: u64, sub_id_window_sec: u64) {
+        let now = now_ms();
+        let rate_cutoff = now.saturating_sub(window_ms(rate_window_sec));
         if let Ok(mut map) = self.rate_buckets.lock() {
             map.retain(|_, hits| {
-                hits.retain(|&t| t > cutoff);
+                hits.retain(|&t| t > rate_cutoff);
                 !hits.is_empty()
             });
         }
+        let sub_id_cutoff = now.saturating_sub(window_ms(sub_id_window_sec));
         if let Ok(mut map) = self.sub_id_buckets.lock() {
             map.retain(|_, hits| {
-                hits.retain(|&t| t > cutoff);
+                hits.retain(|&t| t > sub_id_cutoff);
                 !hits.is_empty()
             });
         }
+        let strike_cutoff = now.saturating_sub(window_ms(rate_window_sec).max(600_000));
         if let Ok(mut map) = self.auto_ban_strikes.lock() {
             map.retain(|_, strikes| {
-                strikes.retain(|&t| t > cutoff);
+                strikes.retain(|&t| t > strike_cutoff);
                 !strikes.is_empty()
             });
         }
@@ -385,6 +394,68 @@ mod tests {
         assert_eq!(guard.evaluate("2.2.2.2", "ua", &a, &s).action, RequestAction::Ratelimit);
         assert!(guard.evaluate("1.1.1.1", "ua", &b, &s).allowed);
         assert_eq!(guard.evaluate("3.3.3.3", "ua", &b, &s).action, RequestAction::Ratelimit);
+    }
+
+    #[test]
+    fn memory_prune_preserves_long_rate_limit_windows() {
+        let db = Arc::new(GuardDatabase::open(":memory:").unwrap());
+        let guard = GuardEngine::new(db);
+        let now = now_ms();
+        let old = now - 20 * 60 * 1000;
+        guard
+            .rate_buckets
+            .lock()
+            .unwrap()
+            .insert("203.0.113.9".into(), vec![old]);
+        guard
+            .sub_id_buckets
+            .lock()
+            .unwrap()
+            .insert("token_long_window".into(), vec![old]);
+        guard
+            .rate_buckets
+            .lock()
+            .unwrap()
+            .insert("203.0.113.11".into(), vec![old]);
+
+        guard.prune_memory_buckets(3600, 3600);
+        assert!(guard.rate_buckets.lock().unwrap().contains_key("203.0.113.9"));
+        assert!(
+            guard
+                .sub_id_buckets
+                .lock()
+                .unwrap()
+                .contains_key("token_long_window")
+        );
+
+        let s = RuntimeSettings {
+            rate_limit_enabled: true,
+            rate_limit_max: 1,
+            rate_limit_window_sec: 3600,
+            auto_ban_enabled: false,
+            sub_id_rate_limit_enabled: true,
+            sub_id_rate_limit_max: 1,
+            sub_id_rate_limit_window_sec: 3600,
+            ..RuntimeSettings::default()
+        };
+        let plain = parse_subscription_request("/sub", "target=clash");
+        assert_eq!(
+            guard.evaluate("203.0.113.9", "clash", &plain, &s).action,
+            RequestAction::Ratelimit
+        );
+        let with_sub_id = parse_subscription_request(
+            "/sub",
+            "target=clash&url=https%3A%2F%2Fa.example%2Fsub%3Ftoken%3Dtoken_long_window",
+        );
+        assert_eq!(
+            guard
+                .evaluate("203.0.113.10", "clash", &with_sub_id, &s)
+                .action,
+            RequestAction::Ratelimit
+        );
+
+        guard.prune_memory_buckets(60, 60);
+        assert!(!guard.rate_buckets.lock().unwrap().contains_key("203.0.113.11"));
     }
 
     #[test]
