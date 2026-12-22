@@ -47,10 +47,11 @@ chore(docker): 调整镜像构建参数
 
 ## 提交前
 
-跑完 [docs/development.md 第 3 节](docs/development.md#3-提交前必须过闸门) 里的两条必过闸门：
+跑完 [docs/development.md 第 3 节](docs/development.md#3-提交前必须过闸门) 里的三项必过闸门：
 
 ```bash
 bun run check
+bun run check:rust
 bun run test
 ```
 
