@@ -327,6 +327,7 @@ onMounted(() => {
               <label class="st-label">Webhook 地址</label>
               <el-input
                 v-model="alertForm.webhookUrl"
+                aria-label="Webhook 地址"
                 placeholder="https://example.com/webhook"
                 class="mono"
                 :class="{ 'st-field-invalid': Boolean(formErrors.webhookUrl) }"
@@ -351,6 +352,7 @@ onMounted(() => {
                 <label class="st-label st-label--required">同类告警冷却（秒）</label>
                 <el-input-number
                   v-model="alertForm.cooldownSec"
+                  aria-label="同类告警冷却（秒）"
                   :min="10"
                   :max="86400"
                   class="st-el-number mono"
@@ -365,6 +367,7 @@ onMounted(() => {
               <label class="st-label" :class="{ 'st-label--required': Boolean(alertForm.webhookUrl.trim()) }">Telegram Chat ID</label>
               <el-input
                 v-model="alertForm.telegramChatId"
+                aria-label="Telegram Chat ID"
                 placeholder="例如 123456789"
                 class="mono"
                 :class="{ 'st-field-invalid': Boolean(formErrors.telegramChatId) }"

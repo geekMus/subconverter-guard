@@ -4093,7 +4093,7 @@ mod tests {
                 .json()
                 .await
                 .unwrap();
-            if list.len() >= 1 {
+            if !list.is_empty() {
                 break;
             }
             tokio::time::sleep(std::time::Duration::from_millis(50)).await;
@@ -5272,7 +5272,7 @@ mod tests {
             "/srv/subgate/conf:/etc/subconverter:ro"
         );
         let port_key = format!("{conv_port}/tcp");
-        assert_eq!(body1["ExposedPorts"].get(&port_key).is_some(), true, "{body1}");
+        assert!(body1["ExposedPorts"].get(&port_key).is_some(), "{body1}");
         assert_eq!(
             body1["HostConfig"]["PortBindings"][&port_key][0]["HostIp"],
             "127.0.0.1"

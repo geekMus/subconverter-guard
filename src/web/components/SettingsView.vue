@@ -561,6 +561,7 @@ onMounted(() => {
                   <label class="st-label">站点名称</label>
                   <el-input
                     v-model="form.brandName"
+                    aria-label="站点名称"
                     maxlength="32"
                     placeholder="Subgate"
                     :class="{ 'st-field-invalid': Boolean(fieldErrors.brandName) }"
@@ -597,6 +598,7 @@ onMounted(() => {
                   <label class="st-label st-label--required">统计窗口（秒）</label>
                   <el-input-number
                     v-model="form.rateLimitWindowSec"
+                    aria-label="统计窗口（秒）"
                     :min="1"
                     :max="3600"
                     :disabled="!form.rateLimitEnabled"
@@ -612,6 +614,7 @@ onMounted(() => {
                   <label class="st-label st-label--required">单 IP 请求上限</label>
                   <el-input-number
                     v-model="form.rateLimitMax"
+                    aria-label="单 IP 请求上限"
                     :min="1"
                     :max="100000"
                     :disabled="!form.rateLimitEnabled"
@@ -645,6 +648,7 @@ onMounted(() => {
                   <label class="st-label st-label--required">触发限流次数</label>
                   <el-input-number
                     v-model="form.autoBanThreshold"
+                    aria-label="触发限流次数"
                     :min="5"
                     :max="100000"
                     :disabled="!form.rateLimitEnabled || !form.autoBanEnabled"
@@ -660,6 +664,7 @@ onMounted(() => {
                   <label class="st-label st-label--required">封禁时长（分钟）</label>
                   <el-input-number
                     v-model="form.autoBanDurationMin"
+                    aria-label="封禁时长（分钟）"
                     :min="1"
                     :disabled="!form.rateLimitEnabled || !form.autoBanEnabled"
                     class="st-el-number mono"
@@ -691,6 +696,7 @@ onMounted(() => {
                   <label class="st-label st-label--required">统计窗口（秒）</label>
                   <el-input-number
                     v-model="form.subIdRateLimitWindowSec"
+                    aria-label="订阅 ID 统计窗口（秒）"
                     :min="1"
                     :max="3600"
                     :disabled="!form.subIdRateLimitEnabled"
@@ -706,6 +712,7 @@ onMounted(() => {
                   <label class="st-label st-label--required">单订阅 ID 请求上限</label>
                   <el-input-number
                     v-model="form.subIdRateLimitMax"
+                    aria-label="单订阅 ID 请求上限"
                     :min="1"
                     :max="100000"
                     :disabled="!form.subIdRateLimitEnabled"
@@ -734,6 +741,7 @@ onMounted(() => {
                 <label class="st-label st-label--required">可信代理 IP / 网段</label>
                 <el-input
                   v-model="form.trustedProxies"
+                  aria-label="可信代理 IP / 网段"
                   placeholder="例如 127.0.0.1, 192.168.1.0/24"
                   class="mono"
                   :class="{ 'st-field-invalid': Boolean(fieldErrors.trustedProxies) }"
@@ -763,6 +771,7 @@ onMounted(() => {
                 <label class="st-label">提供者名称</label>
                 <el-input
                   v-model="form.versionProvider"
+                  aria-label="提供者名称"
                   maxlength="64"
                   placeholder="例如 mus"
                   class="mono"
@@ -801,6 +810,7 @@ onMounted(() => {
                 <label class="st-label" :class="{ 'st-label--required': form.geoMode === 'local' }">本地 IP 数据库路径</label>
                 <el-input
                   v-model="form.geoLocalDbPath"
+                  aria-label="本地 IP 数据库路径"
                   class="mono"
                   placeholder="/data/GeoLite2-City.mmdb"
                   :class="{ 'st-field-invalid': Boolean(fieldErrors.geoLocalDbPath) }"
@@ -841,6 +851,7 @@ onMounted(() => {
                 <label class="st-label st-label--required">保留天数</label>
                 <el-input-number
                   v-model="form.snapshotRetentionDays"
+                  aria-label="订阅快照保留天数"
                   :min="1"
                   :max="3650"
                   class="st-el-number mono"
@@ -855,6 +866,7 @@ onMounted(() => {
                 <label class="st-label st-label--required">最多条数</label>
                 <el-input-number
                   v-model="form.snapshotMaxCount"
+                  aria-label="订阅快照最多条数"
                   :min="1"
                   :max="100000"
                   class="st-el-number mono"
@@ -869,6 +881,7 @@ onMounted(() => {
                 <label class="st-label st-label--required">容量上限（MB）</label>
                 <el-input-number
                   v-model="form.snapshotMaxTotalMb"
+                  aria-label="订阅快照容量上限（MB）"
                   :min="1"
                   :max="10240"
                   class="st-el-number mono"
@@ -899,6 +912,7 @@ onMounted(() => {
                 <label class="st-label st-label--required">日志最长保留天数</label>
                 <el-input-number
                   v-model="form.logRetentionDays"
+                  aria-label="日志最长保留天数"
                   :min="1"
                   :max="3650"
                   class="st-el-number mono"
@@ -913,6 +927,7 @@ onMounted(() => {
                 <label class="st-label st-label--required">日志最大保留条数</label>
                 <el-input-number
                   v-model="form.logMaxRows"
+                  aria-label="日志最大保留条数"
                   :min="1000"
                   :max="10000000"
                   class="st-el-number mono"

@@ -20,7 +20,7 @@
 
   --st-ink: #0b1220;
   --st-ink-2: #3d4b60;
-  --st-ink-3: #6a798d;
+  --st-ink-3: #5f6e82;
   --st-ink-inv: #ffffff;
 
   --st-line: #d8e0ec;
@@ -34,22 +34,22 @@
   --st-chart-1: #2563eb;
   --st-chart-1-soft: rgba(37, 99, 235, 0.12);
 
-  --st-ok: #059669;
+  --st-ok: #047857;
   --st-ok-soft: rgba(5, 150, 105, 0.12);
-  --st-warn: #d97706;
+  --st-warn: #92400e;
   --st-warn-soft: rgba(217, 119, 6, 0.12);
-  --st-danger: #e11d48;
+  --st-danger: #be123c;
   --st-danger-soft: rgba(225, 29, 72, 0.1);
-  --st-error: #ea580c;
+  --st-error: #9a3412;
   --st-error-soft: rgba(234, 88, 12, 0.11);
 
-  --st-info: #0284c7;
+  --st-info: #0369a1;
   --st-info-soft: rgba(2, 132, 199, 0.11);
   --st-violet: #7c3aed;
   --st-violet-soft: rgba(124, 58, 237, 0.1);
-  --st-cyan: #0891b2;
+  --st-cyan: #0e7490;
   --st-cyan-soft: rgba(8, 145, 178, 0.11);
-  --st-orange: #ea580c;
+  --st-orange: #9a3412;
   --st-orange-soft: rgba(234, 88, 12, 0.11);
   --st-teal: #0f766e;
   --st-teal-soft: rgba(15, 118, 110, 0.1);

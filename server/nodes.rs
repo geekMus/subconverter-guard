@@ -335,19 +335,17 @@ fn parse_clash_yaml(text: &str) -> NodeParseOutcome {
 
 fn parse_host_port(raw: &str) -> (String, Option<u16>) {
     let cleaned = raw.trim().trim_matches(['"', '\'']);
-    if let Some(rest) = cleaned.strip_prefix('[') {
-        if let Some((host, tail)) = rest.split_once(']') {
+    if let Some(rest) = cleaned.strip_prefix('[')
+        && let Some((host, tail)) = rest.split_once(']') {
             let port = tail
                 .strip_prefix(':')
                 .and_then(parse_port_str);
             return (host.trim().to_string(), port);
         }
-    }
-    if let Some((host, port_raw)) = cleaned.rsplit_once(':') {
-        if let Some(port) = parse_port_str(port_raw) {
+    if let Some((host, port_raw)) = cleaned.rsplit_once(':')
+        && let Some(port) = parse_port_str(port_raw) {
             return (host.trim_matches(['[', ']']).trim().to_string(), Some(port));
         }
-    }
     (cleaned.trim_matches(['[', ']']).trim().to_string(), None)
 }
 
@@ -737,13 +735,11 @@ fn parse_uri_lines(text: &str, format: &str) -> NodeParseOutcome {
 }
 
 fn parse_content(trimmed: &str, depth: usize) -> NodeParseOutcome {
-    if trimmed.starts_with('{') || trimmed.starts_with('[') {
-        if let Ok(value) = serde_json::from_str::<Value>(trimmed) {
-            if let Some(outcome) = parse_json_document(&value) {
+    if (trimmed.starts_with('{') || trimmed.starts_with('['))
+        && let Ok(value) = serde_json::from_str::<Value>(trimmed)
+            && let Some(outcome) = parse_json_document(&value) {
                 return outcome;
             }
-        }
-    }
     if has_clash_markers(trimmed) {
         return parse_clash_yaml(trimmed);
     }
@@ -753,8 +749,8 @@ fn parse_content(trimmed: &str, depth: usize) -> NodeParseOutcome {
     if trimmed.lines().any(is_subscription_link_line) {
         return parse_uri_lines(trimmed, "uri-list");
     }
-    if depth == 0 && (16..=512 * 1024).contains(&trimmed.len()) {
-        if let Some(decoded) = decode_base64_loose(trimmed) {
+    if depth == 0 && (16..=512 * 1024).contains(&trimmed.len())
+        && let Some(decoded) = decode_base64_loose(trimmed) {
             let decoded_text = String::from_utf8_lossy(&decoded);
             let decoded_trimmed = decoded_text.trim();
             if !decoded_trimmed.is_empty() && decoded_trimmed != trimmed {
@@ -771,7 +767,6 @@ fn parse_content(trimmed: &str, depth: usize) -> NodeParseOutcome {
                 }
             }
         }
-    }
     NodeParseOutcome {
         format: "unknown".into(),
         status: "unsupported".into(),

@@ -1000,6 +1000,7 @@ async function confirmDelete() {
             <label class="st-label st-label--required">最多尝试次数</label>
             <el-input-number
               v-model="routingForm.maxAttempts"
+              aria-label="最多尝试次数"
               :min="1"
               :max="5"
               class="st-el-number mono"
@@ -1013,6 +1014,7 @@ async function confirmDelete() {
             <label class="st-label st-label--required">单次请求超时（毫秒）</label>
             <el-input-number
               v-model="routingForm.attemptTimeoutMs"
+              aria-label="单次请求超时（毫秒）"
               :min="500"
               :max="120000"
               class="st-el-number mono"
@@ -1027,6 +1029,7 @@ async function confirmDelete() {
             <label class="st-label st-label--required">总等待上限（毫秒）</label>
             <el-input-number
               v-model="routingForm.totalTimeoutMs"
+              aria-label="总等待上限（毫秒）"
               :min="500"
               :max="600000"
               class="st-el-number mono"
@@ -1042,6 +1045,7 @@ async function confirmDelete() {
             <label class="st-label st-label--required">自动检测间隔（秒）</label>
             <el-input-number
               v-model="routingForm.probeIntervalSec"
+              aria-label="自动检测间隔（秒）"
               :min="5"
               :max="3600"
               class="st-el-number mono"
@@ -1056,6 +1060,7 @@ async function confirmDelete() {
             <label class="st-label st-label--required">连续失败多少次后自动暂停</label>
             <el-input-number
               v-model="routingForm.failureThreshold"
+              aria-label="连续失败多少次后自动暂停"
               :min="1"
               :max="100"
               class="st-el-number mono"
@@ -1070,6 +1075,7 @@ async function confirmDelete() {
             <label class="st-label st-label--required">暂停后等待恢复（秒）</label>
             <el-input-number
               v-model="routingForm.cooldownSec"
+              aria-label="暂停后等待恢复（秒）"
               :min="1"
               :max="3600"
               class="st-el-number mono"
@@ -1095,6 +1101,7 @@ async function confirmDelete() {
             <label class="st-label st-label--required">试用比例（%）</label>
             <el-input-number
               v-model="routingForm.canaryPercent"
+              aria-label="试用比例（%）"
               :min="0"
               :max="100"
               class="st-el-number mono"
@@ -1120,6 +1127,7 @@ async function confirmDelete() {
             <label class="st-label" :class="{ 'st-label--required': routingForm.cacheEnabled }">缓存有效期（秒）</label>
             <el-input-number
               v-model="routingForm.cacheTtlSec"
+              aria-label="缓存有效期（秒）"
               :min="1"
               :max="86400"
               :disabled="!routingForm.cacheEnabled"
@@ -1133,6 +1141,7 @@ async function confirmDelete() {
             <label class="st-label" :class="{ 'st-label--required': routingForm.cacheEnabled }">最多缓存条数</label>
             <el-input-number
               v-model="routingForm.cacheMaxEntries"
+              aria-label="最多缓存条数"
               :min="1"
               :max="10000"
               :disabled="!routingForm.cacheEnabled"
@@ -1148,6 +1157,7 @@ async function confirmDelete() {
             <label class="st-label" :class="{ 'st-label--required': routingForm.cacheEnabled }">单条结果最大体积（字节）</label>
             <el-input-number
               v-model="routingForm.cacheMaxBodyBytes"
+              aria-label="单条结果最大体积（字节）"
               :min="1024"
               :max="67108864"
               :disabled="!routingForm.cacheEnabled"
@@ -1426,6 +1436,7 @@ async function confirmDelete() {
                       <label class="st-label st-label--required">权重（1–100）</label>
                       <el-input-number
                         v-model="modal.bindWeight"
+                        aria-label="权重（1–100）"
                         :min="1"
                         :max="100"
                         class="st-el-number mono"
@@ -1439,6 +1450,7 @@ async function confirmDelete() {
                       <label class="st-label st-label--required">请求超时（毫秒）</label>
                       <el-input-number
                         v-model="modal.bindTimeoutMs"
+                        aria-label="请求超时（毫秒）"
                         :min="0"
                         :max="120000"
                         class="st-el-number mono"
@@ -1450,7 +1462,8 @@ async function confirmDelete() {
                     </div>
                     <div class="sm:col-span-2">
                       <label class="st-label">标签</label>
-                      <el-input v-model="modal.bindTags" placeholder="例如 东京 / 高配 / 备用" />
+                      <el-input v-model="modal.bindTags"
+                        aria-label="标签" placeholder="例如 东京 / 高配 / 备用" />
                       <p class="st-hint">自定义标签会原样保留；系统会自动维护托管与转换器标记。</p>
                     </div>
                   </div>
@@ -1476,6 +1489,7 @@ async function confirmDelete() {
             <label class="st-label st-label--required">后端名称</label>
             <el-input
               v-model="modal.name"
+              aria-label="后端名称"
               placeholder="例如 主力-东京"
               :disabled="modal.isManaged"
               :class="{ 'st-field-invalid': Boolean(modalErrors.name) }"
@@ -1487,6 +1501,7 @@ async function confirmDelete() {
             <label class="st-label st-label--required">权重（1–100）</label>
             <el-input-number
               v-model="modal.weight"
+              aria-label="权重（1–100）"
               :min="1"
               :max="100"
               class="st-el-number mono"
@@ -1500,6 +1515,7 @@ async function confirmDelete() {
             <label class="st-label" :class="{ 'st-label--required': !modal.isManaged }">后端地址</label>
             <el-input
               v-model="modal.url"
+              aria-label="后端地址"
               :disabled="modal.isManaged"
               placeholder="http://127.0.0.1:25500"
               class="mono"
@@ -1525,6 +1541,7 @@ async function confirmDelete() {
             <label class="st-label">访问 Token</label>
             <el-input
               v-model="modal.token"
+              aria-label="访问 Token"
               type="password"
               show-password
               autocomplete="new-password"
@@ -1547,6 +1564,7 @@ async function confirmDelete() {
             <label class="st-label st-label--required">请求超时（毫秒）</label>
             <el-input-number
               v-model="modal.timeoutMs"
+              aria-label="请求超时（毫秒）"
               :min="0"
               :max="120000"
               class="st-el-number mono"
@@ -1558,7 +1576,8 @@ async function confirmDelete() {
           </div>
           <div>
             <label class="st-label">标签</label>
-            <el-input v-model="modal.tags" placeholder="例如 东京 / 高配 / 备用" />
+            <el-input v-model="modal.tags"
+              aria-label="标签" placeholder="例如 东京 / 高配 / 备用" />
           </div>
         </div>
 

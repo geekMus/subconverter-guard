@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { X } from "lucide-vue-next";
-import { computed } from "vue";
+import { computed, useId } from "vue";
 import UiScrollArea from "./UiScrollArea.vue";
 
 const props = withDefaults(
@@ -17,6 +17,7 @@ const emit = defineEmits<{
   (e: "update:open", open: boolean): void;
 }>();
 
+const titleId = useId();
 const width = computed(() => {
   const widths = { sm: 420, md: 560, lg: 720, xl: 860 };
   return `${widths[props.size]}px`;
@@ -33,6 +34,7 @@ const width = computed(() => {
     destroy-on-close
     role="dialog"
     aria-modal="true"
+    :aria-labelledby="titleId"
     class="st-el-dialog"
     modal-class="st-el-overlay"
     @update:model-value="emit('update:open', $event)"
@@ -42,7 +44,7 @@ const width = computed(() => {
         <div class="st-dialog-heading">
           <slot name="icon" />
           <div class="st-dialog-heading-copy">
-            <h2 class="st-dialog-title">{{ title }}</h2>
+            <h2 :id="titleId" class="st-dialog-title">{{ title }}</h2>
             <p v-if="description" class="st-dialog-description">{{ description }}</p>
           </div>
         </div>

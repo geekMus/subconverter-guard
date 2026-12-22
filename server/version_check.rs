@@ -132,12 +132,7 @@ pub async fn check_version_handler(State(state): State<AppState>, headers: Heade
         return r;
     }
     let payload = fetch_version_check(&state).await;
-    let status = if payload["ok"].as_bool().unwrap_or(false) {
-        StatusCode::OK
-    } else {
-        StatusCode::OK
-    };
-    (status, Json(payload)).into_response()
+    (StatusCode::OK, Json(payload)).into_response()
 }
 
 #[cfg(test)]

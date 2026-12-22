@@ -1181,6 +1181,7 @@ onBeforeUnmount(() => {
                   间隔
                   <el-input-number
                     :model-value="inst.updateIntervalSec"
+                    aria-label="自动更新检查间隔（秒）"
                     :min="60"
                     :max="86400"
                     class="st-el-number st-el-number--inline mono"
@@ -1460,6 +1461,7 @@ onBeforeUnmount(() => {
               <label class="st-label st-label--required">自定义镜像 / 标签</label>
               <el-input
                 v-model="installModal.customImage"
+                aria-label="自定义镜像或标签"
                 :placeholder="`输入官方标签或官方镜像地址`"
                 class="mono"
                 :class="{ 'st-field-invalid': Boolean(installErrors.image) }"
@@ -1487,6 +1489,7 @@ onBeforeUnmount(() => {
                 <label class="st-label st-label--required">实例名称</label>
                 <el-input
                   v-model="installModal.name"
+                  aria-label="实例名称"
                   class="mono"
                   :class="{ 'st-field-invalid': Boolean(installErrors.name) }"
                   :aria-invalid="Boolean(installErrors.name)"
@@ -1499,6 +1502,7 @@ onBeforeUnmount(() => {
                 <label class="st-label st-label--required">容器端口</label>
                 <el-input-number
                   v-model="installModal.port"
+                  aria-label="容器端口"
                   :min="1"
                   :max="65535"
                   class="st-el-number mono"
@@ -1557,6 +1561,7 @@ onBeforeUnmount(() => {
                 <span class="st-label st-label--required !mb-0">检查间隔</span>
                 <el-input-number
                   v-model="installModal.updateIntervalSec"
+                  aria-label="自动更新检查间隔（秒）"
                   :min="60"
                   :max="86400"
                   class="st-el-number !w-[100px] mono"

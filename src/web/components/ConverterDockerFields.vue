@@ -134,6 +134,7 @@ function addPort() {
             </div>
             <el-input
               v-model="form.ipAddress"
+              aria-label="容器 IP（IPv4）"
               class="mono"
               :class="{ 'st-field-invalid': Boolean(errors.ipAddress) }"
               :aria-invalid="Boolean(errors.ipAddress)"
@@ -203,6 +204,7 @@ function addPort() {
               <label class="st-label st-label--required mb-1 block text-[11px] sm:hidden">宿主机路径或卷名</label>
               <el-input
                 v-model="mount.source"
+                aria-label="宿主机路径或卷名"
                 class="mono"
                 :class="{ 'st-field-invalid': Boolean(errors[`mount.${index}.source`]) }"
                 :aria-invalid="Boolean(errors[`mount.${index}.source`])"
@@ -215,6 +217,7 @@ function addPort() {
               <label class="st-label st-label--required mb-1 block text-[11px] sm:hidden">容器内路径（绝对路径）</label>
               <el-input
                 v-model="mount.target"
+                aria-label="容器内路径（绝对路径）"
                 class="mono"
                 :class="{ 'st-field-invalid': Boolean(errors[`mount.${index}.target`]) }"
                 :aria-invalid="Boolean(errors[`mount.${index}.target`])"
@@ -286,6 +289,7 @@ function addPort() {
               <label class="st-label mb-1 block text-[11px] sm:hidden">宿主机 IP（IPv4 / IPv6）</label>
               <el-input
                 v-model="port.hostIp"
+                aria-label="宿主机 IP（IPv4 / IPv6）"
                 class="mono"
                 :class="{ 'st-field-invalid': Boolean(errors[`port.${index}.hostIp`]) }"
                 :aria-invalid="Boolean(errors[`port.${index}.hostIp`])"
@@ -298,6 +302,7 @@ function addPort() {
               <label class="st-label mb-1 block text-[11px] sm:hidden">宿主机端口</label>
               <el-input
                 v-model="port.hostPort"
+                aria-label="宿主机端口"
                 inputmode="numeric"
                 class="mono"
                 :class="{ 'st-field-invalid': Boolean(errors[`port.${index}.hostPort`]) }"
@@ -311,6 +316,7 @@ function addPort() {
               <label class="st-label st-label--required mb-1 block text-[11px] sm:hidden">容器端口</label>
               <el-input
                 v-model="port.containerPort"
+                aria-label="容器端口"
                 inputmode="numeric"
                 class="mono"
                 :class="{ 'st-field-invalid': Boolean(errors[`port.${index}.containerPort`]) }"

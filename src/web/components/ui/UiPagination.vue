@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, nextTick, onMounted, ref, watch } from "vue";
 import { TABLE_PAGE_SIZES } from "../../tablePageSize";
 
 const props = withDefaults(
@@ -23,6 +23,21 @@ const emit = defineEmits<{
 
 const pageCount = computed(() => Math.max(1, Math.ceil(props.total / Math.max(1, props.pageSize))));
 const safePage = computed(() => Math.min(Math.max(1, props.page), pageCount.value));
+const root = ref<HTMLElement | null>(null);
+
+function labelPageSizeSelect() {
+  root.value
+    ?.querySelectorAll<HTMLInputElement>(".el-pagination__sizes .el-select__input")
+    .forEach((input) => {
+      if (!input.getAttribute("aria-label")) input.setAttribute("aria-label", "每页条数");
+    });
+}
+
+onMounted(() => void nextTick(labelPageSizeSelect));
+watch(
+  [() => props.total, () => props.page, () => props.pageSize],
+  () => void nextTick(labelPageSizeSelect),
+);
 
 function onCurrentChange(value: number) {
   emit("update:page", value);
@@ -33,7 +48,7 @@ function onSizeChange(value: number) {
 </script>
 
 <template>
-  <div class="st-table-footer">
+  <div ref="root" class="st-table-footer">
     <span class="st-table-total">
       共 <strong class="mono">{{ total.toLocaleString() }}</strong> {{ unit }}
     </span>

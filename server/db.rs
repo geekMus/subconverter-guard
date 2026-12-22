@@ -753,7 +753,7 @@ impl GuardDatabase {
                 userinfo_json,
                 entry.backend_id,
                 entry.backend_name,
-                entry.attempt_count as i64,
+                { entry.attempt_count },
                 entry.failover as i64,
                 attempts_json,
                 entry.cache_status,
@@ -1071,6 +1071,16 @@ impl GuardDatabase {
         let window_start = now - safe_hours * 3_600_000;
         let today_start = start_of_today_ms();
 
+        type StatsRow = (
+            i64,
+            Option<i64>,
+            Option<i64>,
+            Option<i64>,
+            i64,
+            Option<f64>,
+            Option<i64>,
+            Option<i64>,
+        );
         let (
             total,
             blocked,
@@ -1080,16 +1090,7 @@ impl GuardDatabase {
             avg_latency,
             failover_requests,
             cache_hits,
-        ): (
-            i64,
-            Option<i64>,
-            Option<i64>,
-            Option<i64>,
-            i64,
-            Option<f64>,
-            Option<i64>,
-            Option<i64>,
-        ) = conn.query_row(
+        ): StatsRow = conn.query_row(
             "SELECT
                 COUNT(*),
                 SUM(CASE WHEN action = 'block' THEN 1 ELSE 0 END),
@@ -1759,7 +1760,6 @@ impl GuardDatabase {
         conn.query_row("SELECT COUNT(*) FROM backends", [], |r| r.get(0))
     }
 
-    #[allow(clippy::too_many_arguments)]
     #[allow(clippy::too_many_arguments)]
     pub fn insert_backend(
         &self,
@@ -2608,13 +2608,15 @@ mod tests {
     #[test]
     fn settings_roundtrip_includes_version_branding() {
         let db = GuardDatabase::open(":memory:").unwrap();
-        let mut settings = RuntimeSettings::default();
-        settings.version_provider = "my-provider".into();
-        settings.brand_name = "我的面板".into();
-        settings.brand_icon = "data:image/png;base64,AAAA".into();
-        settings.rate_limit_max = 42;
-        settings.trust_proxy = true;
-        settings.trusted_proxies = "127.0.0.1,10.0.0.0/8".into();
+        let settings = RuntimeSettings {
+            version_provider: "my-provider".into(),
+            brand_name: "我的面板".into(),
+            brand_icon: "data:image/png;base64,AAAA".into(),
+            rate_limit_max: 42,
+            trust_proxy: true,
+            trusted_proxies: "127.0.0.1,10.0.0.0/8".into(),
+            ..Default::default()
+        };
         db.save_settings(&settings).unwrap();
         let loaded = db.load_settings(&RuntimeSettings::default());
         assert_eq!(loaded.version_provider, "my-provider");
