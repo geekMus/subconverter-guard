@@ -108,7 +108,7 @@ async function handleSubmit() {
 
     <form id="quick-ban-form" class="space-y-4" @submit.prevent="handleSubmit">
       <div>
-        <label class="st-label">规则类型</label>
+        <label class="st-label st-label--required">规则类型</label>
         <UiSelect v-model="type" :options="typeOptions" aria-label="规则类型" />
         <p class="st-hint">{{ currentMeta.hint }}</p>
       </div>
@@ -129,7 +129,7 @@ async function handleSubmit() {
       </div>
 
       <div>
-        <label class="st-label">有效期</label>
+        <label class="st-label st-label--required">有效期</label>
         <div class="grid grid-cols-3 gap-1.5 sm:grid-cols-5">
           <UiButton
             v-for="opt in DURATION_OPTIONS"
@@ -145,7 +145,7 @@ async function handleSubmit() {
       </div>
 
       <div>
-        <label class="st-label">备注（可选）</label>
+        <label class="st-label">备注</label>
         <el-input
           v-model="reason"
           placeholder="例如 高频异常调用 / 未知订阅来源"

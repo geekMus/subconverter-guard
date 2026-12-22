@@ -145,12 +145,16 @@ async function loadAlertSettings() {
 }
 
 function editAlertSettings() {
+  clearFormErrors();
+  saveError.value = "";
   if (alertSettings.value) applyAlertSettings(alertSettings.value);
   editing.value = true;
 }
 
 function cancelAlertEdit() {
   if (saving.value) return;
+  clearFormErrors();
+  saveError.value = "";
   if (alertSettings.value) applyAlertSettings(alertSettings.value);
   editing.value = false;
 }

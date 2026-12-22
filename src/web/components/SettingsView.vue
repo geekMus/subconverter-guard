@@ -380,6 +380,33 @@ function collectSettingsErrors(): Record<string, string> {
   return errors;
 }
 
+function settingsPayload(): RuntimeSettings {
+  const f = form;
+  const d = DEFAULT_SETTINGS;
+  return {
+    ...f,
+    rateLimitWindowSec: inRange(f.rateLimitWindowSec, 1, 3600) ? f.rateLimitWindowSec : d.rateLimitWindowSec,
+    rateLimitMax: inRange(f.rateLimitMax, 1, 100000) ? f.rateLimitMax : d.rateLimitMax,
+    autoBanThreshold: inRange(f.autoBanThreshold, 5, 100000) ? f.autoBanThreshold : d.autoBanThreshold,
+    autoBanDurationMin: inRange(f.autoBanDurationMin, 1, 31536000)
+      ? f.autoBanDurationMin
+      : d.autoBanDurationMin,
+    subIdRateLimitWindowSec: inRange(f.subIdRateLimitWindowSec, 1, 3600)
+      ? f.subIdRateLimitWindowSec
+      : d.subIdRateLimitWindowSec,
+    subIdRateLimitMax: inRange(f.subIdRateLimitMax, 1, 100000)
+      ? f.subIdRateLimitMax
+      : d.subIdRateLimitMax,
+    snapshotRetentionDays: inRange(f.snapshotRetentionDays, 1, 3650)
+      ? f.snapshotRetentionDays
+      : d.snapshotRetentionDays,
+    snapshotMaxCount: inRange(f.snapshotMaxCount, 1, 100000) ? f.snapshotMaxCount : d.snapshotMaxCount,
+    snapshotMaxTotalMb: inRange(f.snapshotMaxTotalMb, 1, 10240)
+      ? f.snapshotMaxTotalMb
+      : d.snapshotMaxTotalMb,
+  };
+}
+
 async function save() {
   if (saving.value || !settingsDirty.value) return;
   const errors = collectSettingsErrors();
@@ -392,7 +419,7 @@ async function save() {
   }
   saving.value = true;
   try {
-    const saved = await api.saveSettings({ ...form });
+    const saved = await api.saveSettings(settingsPayload());
     commitSettings(saved);
     applyBranding(saved);
     emit("notify", "设置已保存并立即生效", "ok");
@@ -425,6 +452,8 @@ async function save() {
 function discardChanges() {
   if (saving.value || !settingsDirty.value) return;
   resetSettings();
+  clearFieldErrors();
+  saveError.value = "";
   emit("notify", "已放弃未保存的更改", "ok");
 }
 

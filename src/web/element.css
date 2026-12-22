@@ -1401,15 +1401,11 @@ html.dark {
 }
 
 /* Field validation states */
-.st-label.st-label--required::after {
-  content: "";
-  display: inline-block;
-  width: 5px;
-  height: 5px;
-  margin-left: 4px;
-  border-radius: 50%;
-  background: var(--st-danger);
-  vertical-align: 0.1em;
+.st-label.st-label--required::before {
+  content: "*";
+  margin-right: 3px;
+  color: var(--st-danger);
+  font-weight: 600;
 }
 .st-field-error {
   margin: 4px 0 0;
