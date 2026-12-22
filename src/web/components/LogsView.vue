@@ -19,7 +19,9 @@ import {
   formatClock,
   formatFullTime,
   formatInterval,
+  formatLatencyMs,
   formatTime,
+  requestUrlOf,
 } from "../format";
 import RequestLogDetail from "./RequestLogDetail.vue";
 import ConfirmDialog from "./ui/ConfirmDialog.vue";
@@ -116,21 +118,33 @@ const logColumns: DataTableColumn<RequestLogRecord>[] = [
   {
     key: "time",
     label: "时间",
+    width: 150,
+    tabletWidth: 140,
     tdClass: "mono text-[11px] whitespace-nowrap text-ink-3",
     mobileWidth: 82,
   },
-  { key: "ip", label: "请求 IP", tdClass: "whitespace-nowrap", mobileMinWidth: 84 },
-  { key: "status", label: "状态", tdClass: "whitespace-nowrap", mobileMinWidth: 96 },
+  { key: "ip", label: "客户端 IP", tdClass: "whitespace-nowrap", mobileMinWidth: 84 },
+  { key: "status", label: "处理结果", tdClass: "whitespace-nowrap", mobileMinWidth: 96 },
+  {
+    key: "requestUrl",
+    label: "请求地址",
+    minWidth: 220,
+    tabletMinWidth: 200,
+    thClass: "hidden md:table-cell",
+    tdClass: "hidden max-w-[360px] md:table-cell",
+  },
   { key: "subIds", label: "订阅 ID", thClass: "hidden xl:table-cell", tdClass: "hidden max-w-[160px] xl:table-cell" },
   {
     key: "subUrl",
-    label: "订阅地址 / 域名",
+    label: "上游订阅地址",
+    minWidth: 150,
+    tabletMinWidth: 140,
     thClass: "hidden md:table-cell",
-    tdClass: "hidden max-w-[300px] md:table-cell",
+    tdClass: "hidden max-w-[260px] md:table-cell",
   },
   {
     key: "target",
-    label: "转换格式",
+    label: "目标格式",
     thClass: "hidden xl:table-cell",
     tdClass: "mono hidden whitespace-nowrap text-ink-2 xl:table-cell",
   },
@@ -148,7 +162,7 @@ const actionOptions = [
   { value: "", label: "全部结果" },
   { value: "allow", label: "放行" },
   { value: "block", label: "黑名单拦截" },
-  { value: "ratelimit", label: "频率限制" },
+  { value: "ratelimit", label: "限流" },
   { value: "error", label: "后端异常" },
 ];
 
@@ -168,9 +182,9 @@ const showAdvanced = ref(false);
 let eventSource: EventSource | null = null;
 
 function cacheMeta(status: string | null): { label: string; className: string } | null {
-  if (status === "hit") return { label: "使用缓存", className: "st-pill--ok" };
-  if (status === "coalesced") return { label: "同时请求合并", className: "st-pill--accent" };
-  if (status === "stale") return { label: "使用过期缓存", className: "st-pill--warn" };
+  if (status === "hit") return { label: "缓存命中", className: "st-pill--ok" };
+  if (status === "coalesced") return { label: "请求合并", className: "st-pill--accent" };
+  if (status === "stale") return { label: "过期缓存兜底", className: "st-pill--warn" };
   return null;
 }
 
@@ -269,7 +283,9 @@ function matchesAppliedFilter(log: RequestLogRecord): boolean {
       ipGeoText(log.clientIp),
       log.userAgent,
       log.configUrl,
+      log.path,
       log.queryRaw,
+      requestUrlOf(log),
       ...log.subIds,
       ...log.subUrls,
       ...log.subDomains,
@@ -403,7 +419,7 @@ onBeforeUnmount(() => {
             <span class="st-filter-label">关键词</span>
             <el-input
               v-model="filters.q"
-              placeholder="IP、订阅或错误信息"
+              placeholder="IP、URL、订阅 ID 或错误信息"
               clearable
             >
               <template #prefix>
@@ -442,7 +458,7 @@ onBeforeUnmount(() => {
             <el-input v-model="filters.domain" placeholder="sub.example.com" class="mono" />
           </label>
           <label class="st-filter-field w-[calc(50%-0.25rem)] sm:w-[118px]">
-            <span class="st-filter-label">转换格式</span>
+            <span class="st-filter-label">目标格式</span>
             <el-input v-model="filters.target" placeholder="clash" class="mono" />
           </label>
           <div class="st-filter-field w-[calc(50%-0.25rem)] sm:w-[142px]">
@@ -456,7 +472,7 @@ onBeforeUnmount(() => {
         </div>
         <div class="flex w-full items-end gap-2 sm:contents">
           <div class="st-filter-field min-w-0 flex-1 sm:w-[136px] sm:flex-none">
-            <span class="st-filter-label">请求结果</span>
+            <span class="st-filter-label">处理结果</span>
             <UiSelect v-model="filters.action" :options="actionOptions" aria-label="按请求结果筛选" />
           </div>
           <div class="flex shrink-0 items-center gap-1.5 sm:gap-2">
@@ -487,7 +503,7 @@ onBeforeUnmount(() => {
             <span class="sm:hidden">{{ liveShortLabel }}</span>
           </UiButton>
           <UiButton
-            title="按当前筛选条件流式导出全部匹配日志"
+            title="按当前筛选条件导出全部匹配日志（CSV）"
             aria-label="导出 CSV"
             @click="downloadExport('csv')"
             variant="quiet"
@@ -499,7 +515,7 @@ onBeforeUnmount(() => {
             <span class="hidden sm:inline">导出 CSV</span>
           </UiButton>
           <UiButton
-            title="按当前筛选条件流式导出全部匹配日志"
+            title="按当前筛选条件导出全部匹配日志（JSON）"
             aria-label="导出 JSON"
             @click="downloadExport('json')"
             variant="quiet"
@@ -511,7 +527,7 @@ onBeforeUnmount(() => {
             <span class="hidden sm:inline">导出 JSON</span>
           </UiButton>
           <UiButton
-            title="清空全部历史请求日志"
+            title="清空全部请求日志"
             aria-label="清空日志"
             @click="requestClearLogs"
             variant="danger-quiet"
@@ -543,31 +559,31 @@ onBeforeUnmount(() => {
       class="st-log-meta flex flex-wrap items-center gap-x-4 gap-y-1 text-[11.5px] text-ink-2"
     >
       <span>
-        日志总数
+        请求日志
         <strong class="mono font-semibold text-ink">{{ storage.totalLogs.toLocaleString() }}</strong> 条
       </span>
       <span>
-        最长保留
+        保留策略
         <strong class="mono font-semibold text-ink">{{ storage.retentionDays }}</strong> 天 · 最多
         <strong class="mono font-semibold text-ink">{{ storage.maxRows.toLocaleString() }}</strong> 条
       </span>
-      <span>每 {{ formatInterval(storage.cleanupIntervalSec) }}自动清理</span>
+      <span>自动清理：每 {{ formatInterval(storage.cleanupIntervalSec) }}</span>
       <span>
-        最早
+        最早记录
         <span class="mono text-ink-2">{{ storage.oldestTs ? formatTime(storage.oldestTs) : "—" }}</span>
       </span>
       <span>
-        最新
+        最新记录
         <span class="mono text-ink-2">{{ storage.newestTs ? formatTime(storage.newestTs) : "—" }}</span>
       </span>
       <span>
         数据库占用 <span class="mono text-ink-2">{{ formatBytes(storage.databaseBytes) }}</span>
       </span>
       <span v-if="storage.expiredLogs > 0" class="font-medium text-warn">
-        过期待清理 {{ storage.expiredLogs.toLocaleString() }} 条
+        超过保留期待清理 {{ storage.expiredLogs.toLocaleString() }} 条
       </span>
       <span v-if="storage.overLimitLogs > 0" class="font-medium text-warn">
-        超出上限待清理 {{ storage.overLimitLogs.toLocaleString() }} 条
+        超出条数上限待清理 {{ storage.overLimitLogs.toLocaleString() }} 条
       </span>
     </div>
 
@@ -622,6 +638,12 @@ onBeforeUnmount(() => {
             </span>
           </div>
         </template>
+        <template #cell-requestUrl="{ row }">
+          <div class="flex min-w-0 items-center gap-1.5">
+            <span class="mono shrink-0 text-[10px] text-ink-3">{{ row.method }}</span>
+            <span class="mono truncate text-ink" :title="requestUrlOf(row)">{{ requestUrlOf(row) }}</span>
+          </div>
+        </template>
         <template #cell-subIds="{ row }">
           <div v-if="row.subIds.length > 0" class="flex flex-wrap items-center gap-1">
             <el-tag v-for="id in row.subIds.slice(0, 2)" :key="id" class="st-id-chip mono">{{ id }}</el-tag>
@@ -641,10 +663,10 @@ onBeforeUnmount(() => {
             </div>
             <div class="mono truncate text-[10.5px] text-ink-3">{{ row.subUrls[0] }}</div>
           </div>
-          <span v-else class="mono text-ink-3">{{ row.path }}</span>
+          <span v-else class="text-ink-3">—</span>
         </template>
         <template #cell-target="{ row }">{{ row.target || "—" }}</template>
-        <template #cell-latency="{ row }">{{ row.latencyMs }} ms</template>
+        <template #cell-latency="{ row }">{{ formatLatencyMs(row.latencyMs) }}</template>
         <template #cell-actions="{ row }">
           <div class="flex items-center justify-end gap-1">
             <el-button
@@ -656,8 +678,8 @@ onBeforeUnmount(() => {
               <Eye class="h-3.5 w-3.5" />
             </el-button>
             <el-button
-              title="拉黑该 IP"
-              aria-label="拉黑该 IP"
+              title="将该 IP 加入黑名单"
+              aria-label="将该 IP 加入黑名单"
               class="st-el-icon-btn st-el-icon-btn--danger h-8 w-8 opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100 max-lg:opacity-100"
               @click.stop="emit('quickBan', { type: 'ip', pattern: row.clientIp, reason: `来自日志 #${row.id}` })"
             >
@@ -711,7 +733,7 @@ onBeforeUnmount(() => {
             "
           >
             <ShieldBan class="h-3.5 w-3.5" />
-            拉黑 IP
+            加入黑名单
           </UiButton>
           <UiButton variant="quiet" size="sm" @click="selected = null">关闭</UiButton>
         </div>
@@ -720,9 +742,9 @@ onBeforeUnmount(() => {
 
     <ConfirmDialog
       :open="confirmClearOpen"
-      title="清空全部日志"
-      message="确认清空全部历史请求日志吗？此操作不可恢复。"
-      confirm-label="清空日志"
+      title="清空全部请求日志"
+      message="确认清空全部请求日志吗？此操作不可恢复，且不影响订阅快照、黑名单、后端与系统设置。"
+      confirm-label="清空请求日志"
       :loading="clearing"
       @update:open="confirmClearOpen = $event"
       @confirm="confirmClearLogs"

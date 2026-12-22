@@ -983,10 +983,10 @@ onMounted(() => {
               variant="danger-quiet"
               size="sm"
               class="h-7 shrink-0 px-1.5 text-[0.72rem]"
-              title="拉黑该订阅 ID"
-              aria-label="拉黑该订阅 ID"
+              title="将该订阅 ID 加入黑名单"
+              aria-label="将该订阅 ID 加入黑名单"
             >
-              拉黑订阅 ID
+              加入黑名单
             </UiButton>
             <UiButton
               v-if="item.subUrls.length > 0"
@@ -994,10 +994,10 @@ onMounted(() => {
               variant="danger-quiet"
               size="sm"
               class="h-7 shrink-0 px-1.5 text-[0.72rem] max-lg:hidden"
-              title="拉黑当前显示的订阅地址"
-              aria-label="拉黑当前显示的订阅地址"
+              title="将当前订阅地址加入黑名单"
+              aria-label="将当前订阅地址加入黑名单"
             >
-              拉黑地址
+              加入黑名单
             </UiButton>
           </div>
         </template>
@@ -1040,7 +1040,7 @@ onMounted(() => {
               size="sm"
               class="h-7 px-2 text-[0.72rem] hover:text-danger"
             >
-              <ShieldBan class="h-3 w-3" /> 拉黑地址
+              <ShieldBan class="h-3 w-3" /> 加入黑名单
             </UiButton>
           </div>
         </div>
@@ -1423,7 +1423,7 @@ onMounted(() => {
             @click="detailItem && banFromDetail({ type: 'sub_id', pattern: detailItem.subId, reason: '来自订阅统计' })"
           >
             <ShieldBan class="h-3.5 w-3.5" />
-            拉黑订阅 ID
+            加入黑名单
           </UiButton>
           <UiButton variant="quiet" size="sm" @click="closeDetail">关闭</UiButton>
         </div>

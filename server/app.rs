@@ -3546,6 +3546,7 @@ mod tests {
                     method: "GET".into(),
                     path: "/sub".into(),
                     query_raw: String::new(),
+                    request_url: "http://127.0.0.1/sub".into(),
                     target: "clash".into(),
                     config_url: String::new(),
                     sub_urls: Vec::new(),

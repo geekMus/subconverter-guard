@@ -356,6 +356,7 @@ fn map_log_row(row: &Row<'_>) -> rusqlite::Result<RequestLogRecord> {
         method: row.get("method")?,
         path: row.get("path")?,
         query_raw: row.get("query_raw")?,
+        request_url: row.get("request_url").unwrap_or_default(),
         target: row.get("target")?,
         config_url: row.get("config_url")?,
         sub_urls: parse_string_vec(sub_urls_json),
@@ -461,6 +462,7 @@ impl GuardDatabase {
               method TEXT NOT NULL,
               path TEXT NOT NULL,
               query_raw TEXT NOT NULL DEFAULT '',
+              request_url TEXT NOT NULL DEFAULT '',
               target TEXT NOT NULL DEFAULT '',
               config_url TEXT NOT NULL DEFAULT '',
               sub_urls_json TEXT NOT NULL DEFAULT '[]',
@@ -643,6 +645,12 @@ impl GuardDatabase {
         )?;
 
         // Online migrations for databases created by older versions.
+        ensure_column(
+            &conn,
+            "request_logs",
+            "request_url",
+            "TEXT NOT NULL DEFAULT ''",
+        )?;
         ensure_column(&conn, "request_logs", "backend_id", "INTEGER")?;
         ensure_column(&conn, "request_logs", "backend_name", "TEXT")?;
         ensure_column(
@@ -692,6 +700,7 @@ impl GuardDatabase {
         let conn = self.conn.lock().expect("db mutex poisoned");
         let ua = truncate_chars(&entry.user_agent, 512);
         let query = truncate_chars(&entry.query_raw, 4096);
+        let request_url = truncate_chars(&entry.request_url, 4096);
         let config_url = truncate_chars(&entry.config_url, 1024);
         let sub_urls_json = serde_json::to_string(&entry.sub_urls).unwrap_or_else(|_| "[]".into());
         let sub_domains_json =
@@ -706,18 +715,18 @@ impl GuardDatabase {
 
         conn.execute(
             "INSERT INTO request_logs (
-                ts, client_ip, user_agent, method, path, query_raw, target, config_url,
+                ts, client_ip, user_agent, method, path, query_raw, request_url, target, config_url,
                 sub_urls_json, sub_domains_json, sub_ids_json,
                 status_code, upstream_status, latency_ms, response_bytes, action,
                 matched_rule_id, matched_rule_type, matched_rule_value, error_message, userinfo_json,
                 backend_id, backend_name, attempt_count, failover, attempts_json, cache_status,
                 response_kind, node_count
             ) VALUES (
-                ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8,
-                ?9, ?10, ?11,
-                ?12, ?13, ?14, ?15, ?16,
-                ?17, ?18, ?19, ?20, ?21,
-                ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29
+                ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9,
+                ?10, ?11, ?12,
+                ?13, ?14, ?15, ?16, ?17,
+                ?18, ?19, ?20, ?21, ?22,
+                ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?30
             )",
             params![
                 entry.ts,
@@ -726,6 +735,7 @@ impl GuardDatabase {
                 entry.method,
                 entry.path,
                 query,
+                request_url,
                 entry.target,
                 config_url,
                 sub_urls_json,
@@ -761,6 +771,7 @@ impl GuardDatabase {
             method: entry.method,
             path: entry.path,
             query_raw: query,
+            request_url,
             target: entry.target,
             config_url,
             sub_urls: entry.sub_urls,
@@ -847,11 +858,11 @@ impl GuardDatabase {
         }
         if let Some(q) = filter.q.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
             clauses.push(
-                "(client_ip LIKE ? ESCAPE '\\' OR query_raw LIKE ? ESCAPE '\\' OR sub_ids_json LIKE ? ESCAPE '\\' OR sub_urls_json LIKE ? ESCAPE '\\' OR sub_domains_json LIKE ? ESCAPE '\\' OR user_agent LIKE ? ESCAPE '\\' OR config_url LIKE ? ESCAPE '\\' OR backend_name LIKE ? ESCAPE '\\' OR error_message LIKE ? ESCAPE '\\')"
+                "(client_ip LIKE ? ESCAPE '\\' OR path LIKE ? ESCAPE '\\' OR query_raw LIKE ? ESCAPE '\\' OR request_url LIKE ? ESCAPE '\\' OR sub_ids_json LIKE ? ESCAPE '\\' OR sub_urls_json LIKE ? ESCAPE '\\' OR sub_domains_json LIKE ? ESCAPE '\\' OR user_agent LIKE ? ESCAPE '\\' OR config_url LIKE ? ESCAPE '\\' OR backend_name LIKE ? ESCAPE '\\' OR error_message LIKE ? ESCAPE '\\')"
                     .into(),
             );
             let pat = like_pattern(q);
-            for _ in 0..9 {
+            for _ in 0..11 {
                 values.push(Box::new(pat.clone()));
             }
         }
@@ -2543,6 +2554,7 @@ mod tests {
             method: "GET".into(),
             path: "/sub".into(),
             query_raw: String::new(),
+            request_url: "http://127.0.0.1/sub".into(),
             target: "clash".into(),
             config_url: String::new(),
             sub_urls: Vec::new(),
@@ -2826,6 +2838,7 @@ mod tests {
         let mut first = sample_log(now);
         first.client_ip = "10.0.0.1".into();
         first.sub_ids = vec!["sub-a".into()];
+        first.request_url = "https://edge.example.com/sub?target=clash".into();
         first.backend_id = Some(11);
         first.backend_name = Some("后端甲".into());
         let first_id = db.insert_log(first).unwrap().id;
@@ -2874,6 +2887,13 @@ mod tests {
         let by_error = db.query_logs(&filter(None, Some("timeout marker"), None)).unwrap();
         assert_eq!(by_error.total, 1);
         assert_eq!(by_error.items[0].id, second_id);
+        let by_request_url = db.query_logs(&filter(None, Some("edge.example.com"), None)).unwrap();
+        assert_eq!(by_request_url.total, 1);
+        assert_eq!(by_request_url.items[0].id, first_id);
+        assert_eq!(
+            by_request_url.items[0].request_url,
+            "https://edge.example.com/sub?target=clash"
+        );
     }
 
     #[test]

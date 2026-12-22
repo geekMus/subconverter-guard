@@ -66,7 +66,7 @@ const cards = computed(() => {
       tone: "blue",
       value: s ? s.todayRequests.toLocaleString() : "—",
       sub: s
-        ? `${rangeLabel.value} ${s.totalRequests.toLocaleString()} 次，缓存命中 ${s.cacheHits} 次`
+        ? `${rangeLabel.value} · 共 ${s.totalRequests.toLocaleString()} 次 · 缓存命中 ${s.cacheHits.toLocaleString()} 次`
         : "等待数据",
     },
     {
@@ -74,21 +74,21 @@ const cards = computed(() => {
       icon: ShieldBan,
       tone: "rose",
       value: s ? (s.blockedRequests + s.ratelimitedRequests).toLocaleString() : "—",
-      sub: s ? `黑名单 ${s.blockedRequests} · 频率限制 ${s.ratelimitedRequests}` : "等待数据",
+      sub: s ? `黑名单 ${s.blockedRequests} · 限流 ${s.ratelimitedRequests}` : "等待数据",
     },
     {
       label: "活跃 IP",
       icon: Users,
       tone: "cyan",
       value: s ? s.uniqueIps.toLocaleString() : "—",
-      sub: s ? `${rangeLabel.value}独立客户端` : "等待数据",
+      sub: s ? `${rangeLabel.value} · 独立客户端` : "等待数据",
     },
     {
       label: "平均耗时",
       icon: Gauge,
       tone: "amber",
       value: s ? `${s.avgLatencyMs} ms` : "—",
-      sub: s ? `后端异常 ${s.errorRequests} · 自动切换 ${s.failoverRequests}` : "等待数据",
+      sub: s ? `后端异常 ${s.errorRequests} 次 · 自动切换 ${s.failoverRequests} 次` : "等待数据",
     },
   ];
 });
@@ -105,6 +105,7 @@ const rankingGroups = computed(() => {
       items: (s?.topIps ?? []).slice(0, 5),
       banType: "ip" as const,
       banReason: "来自概览：高频客户端 IP",
+      banTitle: "将该客户端 IP 加入黑名单",
       filter: (value: string) => ({ ip: value }),
     },
     {
@@ -116,6 +117,7 @@ const rankingGroups = computed(() => {
       items: (s?.topSubIds ?? []).slice(0, 5),
       banType: "sub_id" as const,
       banReason: "来自概览：高频订阅 ID",
+      banTitle: "将该订阅 ID 加入黑名单",
       filter: (value: string) => ({ subId: value }),
     },
     {
@@ -127,6 +129,7 @@ const rankingGroups = computed(() => {
       items: (s?.topDomains ?? []).slice(0, 5),
       banType: "domain" as const,
       banReason: "来自概览：高频域名",
+      banTitle: "将该域名加入黑名单",
       filter: (value: string) => ({ domain: value }),
     },
   ];
@@ -267,7 +270,7 @@ const rankingGroups = computed(() => {
             <p class="text-xs font-medium text-ink">配置转换入口</p>
           </div>
           <p class="mt-1.5 text-[11px] leading-relaxed text-ink-3">
-            客户端订阅地址使用「公网地址 <code class="st-code">/sub</code>」，并带上转换格式（<code class="st-code">target</code>）与原始订阅链接（<code class="st-code">url</code>）。
+            客户端使用公网地址的 <code class="st-code">/sub</code> 作为订阅入口，通过 <code class="st-code">target</code> 指定目标格式，并通过 <code class="st-code">url</code> 传入原始订阅链接。
           </p>
         </div>
         <div class="rounded-card border border-line bg-soft p-3">
@@ -289,7 +292,7 @@ const rankingGroups = computed(() => {
             <p class="text-xs font-medium text-ink">查看日志与防护</p>
           </div>
           <p class="mt-1.5 text-[11px] leading-relaxed text-ink-3">
-            请求产生后可查看日志、订阅统计，并按需添加黑名单或频率限制。
+            请求产生后可查看请求日志与订阅统计，并按需配置黑名单或请求限流。
           </p>
           <div class="mt-2">
             <UiButton size="sm" variant="quiet" class="h-7 px-2.5" @click="emit('jumpToLogs', {})">打开请求日志</UiButton>
@@ -343,7 +346,7 @@ const rankingGroups = computed(() => {
             </el-button>
             <el-button
               class="st-el-icon-btn st-el-icon-btn--danger st-rank-ban"
-              :title="`拉黑该${group.title.replace('高频', '').replace('客户端 ', '')}`"
+              :title="group.banTitle"
               @click="emit('quickBan', { type: group.banType, pattern: item.value, reason: group.banReason })"
             >
               <ShieldBan class="h-3.5 w-3.5" />

@@ -904,7 +904,7 @@ fn csv_cell(val: &str) -> String {
     }
 }
 
-const LOG_CSV_HEADER: &str = "id,time,client_ip,action,status_code,target,sub_ids,sub_domains,sub_urls,latency_ms,response_bytes,matched_rule_type,matched_rule_value,user_agent,response_kind,node_count,error_message\n";
+const LOG_CSV_HEADER: &str = "id,time,client_ip,action,status_code,target,sub_ids,sub_domains,sub_urls,latency_ms,response_bytes,matched_rule_type,matched_rule_value,user_agent,response_kind,node_count,error_message,request_url\n";
 
 fn append_log_csv(out: &mut String, item: &RequestLogRecord) {
     let iso = chrono::DateTime::from_timestamp_millis(item.ts)
@@ -930,6 +930,7 @@ fn append_log_csv(out: &mut String, item: &RequestLogRecord) {
         item.response_kind.clone().unwrap_or_default(),
         item.node_count.map(|v| v.to_string()).unwrap_or_default(),
         item.error_message.clone().unwrap_or_default(),
+        item.request_url.clone(),
     ];
     let line: Vec<String> = fields.iter().map(|s| csv_cell(s)).collect();
     out.push_str(&line.join(","));
