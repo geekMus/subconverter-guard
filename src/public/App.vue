@@ -14,6 +14,7 @@ import {
 import { ElMessage } from "element-plus";
 import { computed, nextTick, onMounted, reactive, ref } from "vue";
 import type { RemoteConfigGroup } from "../shared/types";
+import defaultBrandIcon from "../web/assets/brand-mark.svg";
 import { copyToClipboard } from "../web/clipboard";
 import { getRequestedThemePreference, setThemePreference, themePreference } from "../web/theme";
 import PubHelp from "./PubHelp.vue";
@@ -109,6 +110,8 @@ const parseTextarea = ref<{ focus: () => void } | null>(null);
 
 const origin = window.location.origin;
 const brandName = computed(() => config.brandName.trim() || "Subgate");
+const brandIconSrc = computed(() => config.brandIcon.trim() || defaultBrandIcon);
+const usingDefaultBrandIcon = computed(() => !config.brandIcon.trim());
 const currentTheme = computed(
   () => THEME_OPTIONS.find((option) => option.value === themePreference.value) ?? THEME_OPTIONS[0]!,
 );
@@ -347,15 +350,21 @@ async function loadServiceVersion() {
 function applyBrand() {
   const name = config.brandName.trim() || "Subgate";
   document.title = `${name} · 订阅转换`;
-  if (config.brandIcon) {
-    let link = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
-    if (!link) {
-      link = document.createElement("link");
-      link.rel = "icon";
-      document.head.appendChild(link);
-    }
-    link.href = config.brandIcon;
+  const href = config.brandIcon.trim() || defaultBrandIcon;
+  let link = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
+  if (!link) {
+    link = document.createElement("link");
+    link.rel = "icon";
+    document.head.appendChild(link);
   }
+  if (href.startsWith("data:")) {
+    link.removeAttribute("type");
+  } else if (/\.svg(?:[?#]|$)/i.test(href)) {
+    link.type = "image/svg+xml";
+  } else {
+    link.type = "image/png";
+  }
+  link.href = href;
 }
 
 onMounted(async () => {
@@ -413,12 +422,12 @@ onMounted(async () => {
     <div class="pub-shell">
       <header class="pub-topbar">
         <a class="pub-brand" href="/" aria-label="返回订阅转换首页">
-          <span class="pub-brand-mark" aria-hidden="true">
-            <img v-if="config.brandIcon" :src="config.brandIcon" alt="" />
-            <svg v-else viewBox="0 0 32 32" fill="none">
-              <path d="M11 9h8.5a4 4 0 0 1 4 4v4" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" />
-              <path d="M21 23h-8.5a4 4 0 0 1-4-4v-4" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" />
-            </svg>
+          <span
+            class="pub-brand-mark"
+            :class="{ 'is-default': usingDefaultBrandIcon }"
+            aria-hidden="true"
+          >
+            <img :src="brandIconSrc" alt="" />
           </span>
           <span class="pub-brand-name">{{ brandName }}</span>
         </a>

@@ -260,15 +260,16 @@ code {
   background: #0b837a;
 }
 
+.pub-brand-mark.is-default {
+  border-radius: 0;
+  background: transparent;
+}
+
 .pub-brand-mark img {
+  display: block;
   width: 100%;
   height: 100%;
   object-fit: cover;
-}
-
-.pub-brand-mark svg {
-  width: 22px;
-  height: 22px;
 }
 
 .pub-brand-name {
