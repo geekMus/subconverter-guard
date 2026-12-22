@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="robots" content="index,follow" />
+    <meta name="description" content="在线订阅转换与本站短链工具" />
+    <meta name="theme-color" media="(prefers-color-scheme: light)" content="#edf0f5" />
+    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#080808" />
+    <title>Subgate · 订阅转换</title>
+    <link
+      rel="icon"
+      href="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNTYgMjU2Ij4KICA8ZGVmcz4KICAgIDxsaW5lYXJHcmFkaWVudCBpZD0iYnJhbmRHcmFkaWVudCIgeDE9IjI4IiB5MT0iMTQiIHgyPSIyMjgiIHkyPSIyNDIiIGdyYWRpZW50VW5pdHM9InVzZXJTcGFjZU9uVXNlIj4KICAgICAgPHN0b3Agb2Zmc2V0PSIwIiBzdG9wLWNvbG9yPSIjMUFBNzlCIi8+CiAgICAgIDxzdG9wIG9mZnNldD0iMC41MiIgc3RvcC1jb2xvcj0iIzBCN0M3NiIvPgogICAgICA8c3RvcCBvZmZzZXQ9IjEiIHN0b3AtY29sb3I9IiMwNzUxNUMiLz4KICAgIDwvbGluZWFyR3JhZGllbnQ+CiAgPC9kZWZzPgogIDxyZWN0IHg9IjQiIHk9IjQiIHdpZHRoPSIyNDgiIGhlaWdodD0iMjQ4IiByeD0iNjIiIGZpbGw9InVybCgjYnJhbmRHcmFkaWVudCkiLz4KICA8cGF0aCBkPSJNODQgNzZIMTQyYTMyIDMyIDAgMCAxIDMyIDMydjMyIiBmaWxsPSJub25lIiBzdHJva2U9IiNGRkZGRkYiIHN0cm9rZS13aWR0aD0iMjciIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIvPgogIDxwYXRoIGQ9Ik0xNzIgMTgwSDExNGEzMiAzMiAwIDAgMS0zMi0zMlYxMTYiIGZpbGw9Im5vbmUiIHN0cm9rZT0iI0ZGRkZGRiIgc3Ryb2tlLXdpZHRoPSIyNyIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIi8+Cjwvc3ZnPgo="
+    />
+    <script>
+      (function () {
+        try {
+          var p = localStorage.getItem("sg_theme") || "system";
+          var m = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
+          if (p === "dark" || (p === "system" && m)) {
+            document.documentElement.classList.add("dark");
+          }
+        } catch (e) {}
+      })();
+    </script>
+  </head>
+  <body>
+    <div id="app"></div>
+    <script type="module" src="/main.ts"></script>
+  </body>
+</html>

@@ -34,6 +34,9 @@ import type {
   PaginatedResponse,
   RequestLogRecord,
   RoutingSettings,
+  ShortLinkCreateInput,
+  ShortLinkRecord,
+  ShortLinkUpdateInput,
   RuntimeSettings,
   StorageCleanupResult,
   TotpSetup,
@@ -186,6 +189,28 @@ export const api = {
     request<{ ok: boolean }>(`/api/admin/blacklist/${id}`, {
       method: "DELETE",
     }),
+
+  shortLinks: (params: { query?: string; status?: string; page?: number; pageSize?: number } = {}) => {
+    const search = new URLSearchParams();
+    if (params.query?.trim()) search.set("query", params.query.trim());
+    if (params.status) search.set("status", params.status);
+    if (params.page) search.set("page", String(params.page));
+    if (params.pageSize) search.set("pageSize", String(params.pageSize));
+    const qs = search.toString();
+    return request<PaginatedResponse<ShortLinkRecord>>(`/api/admin/short-links${qs ? `?${qs}` : ""}`);
+  },
+  createShortLink: (input: ShortLinkCreateInput) =>
+    request<ShortLinkRecord>("/api/admin/short-links", {
+      method: "POST",
+      body: JSON.stringify(input),
+    }),
+  updateShortLink: (id: number, patch: ShortLinkUpdateInput) =>
+    request<ShortLinkRecord>(`/api/admin/short-links/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify(patch),
+    }),
+  deleteShortLink: (id: number) =>
+    request<{ ok: boolean }>(`/api/admin/short-links/${id}`, { method: "DELETE" }),
 
   getSettings: () => request<RuntimeSettings>("/api/admin/settings"),
   saveSettings: (settings: RuntimeSettings) =>

@@ -29,7 +29,7 @@
 
 - Rust 后端位于 `server/`，前端位于 `src/web/`，前后端共享类型位于 `src/shared/`，工具脚本位于 `scripts/`，文档位于 `docs/`。
 - Rust 单元测试当前以内联 `#[cfg(test)]` 模块为主；新增集成测试时放在 `server/tests/`。前端当前未配置独立单元测试框架；如需引入，先与维护者确认并同步更新 `package.json`、文档和 CI。不要为了凑覆盖率阈值删除或跳过已有测试。
-- 前端构建产物 `dist/web` 是编译 Rust 的必需前置：`rust-embed` 会在编译期嵌入该目录。在干净检出中先执行 `bun install --frozen-lockfile && bun run build:web`，再执行 `cargo test` 或 `cargo build --release`。
+- 前端构建产物 `dist/web` 与 `dist/public` 是编译 Rust 的必需前置：`rust-embed` 会在编译期嵌入这两个目录。在干净检出中先执行 `bun install --frozen-lockfile && bun run build:web`，再执行 `cargo test` 或 `cargo build --release`。
 - `src/shared/types.ts` 与后端返回模型变更必须前后端同步；版本信息链路（`build.rs` → `server/app.rs` / `server/admin.rs` → `src/web/project.ts` / `App.vue` / `LoginView.vue`）修改时必须保持一致并更新相关测试。
 - 界面修改完成后，除类型检查与构建外，应尽量使用真实浏览器或现有验收脚本验证实际渲染、控制台输出与关键交互；只完成类型检查不等于界面验证通过。
 - 修改环境变量、配置项、API、数据库结构、Docker 部署或 GitHub Actions 时，必须同步更新 README、docs 与 `.env.example` 等相关文档。

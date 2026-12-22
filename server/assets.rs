@@ -13,6 +13,10 @@ use rust_embed::Embed;
 #[folder = "$CARGO_MANIFEST_DIR/dist/web"]
 struct WebAssets;
 
+#[derive(Embed)]
+#[folder = "$CARGO_MANIFEST_DIR/dist/public"]
+struct PublicAssets;
+
 static GZIP_CACHE: OnceLock<Mutex<HashMap<String, Vec<u8>>>> = OnceLock::new();
 
 fn is_compressible(rel: &str) -> bool {
@@ -28,10 +32,10 @@ fn gzip_bytes(raw: &[u8]) -> Option<Vec<u8>> {
     encoder.finish().ok()
 }
 
-fn compressed_asset(rel: &str, raw: &[u8]) -> Option<Vec<u8>> {
+fn compressed_asset_keyed(key: &str, raw: &[u8]) -> Option<Vec<u8>> {
     let cache = GZIP_CACHE.get_or_init(|| Mutex::new(HashMap::new()));
     if let Ok(guard) = cache.lock()
-        && let Some(bytes) = guard.get(rel)
+        && let Some(bytes) = guard.get(key)
     {
         return Some(bytes.clone());
     }
@@ -40,9 +44,17 @@ fn compressed_asset(rel: &str, raw: &[u8]) -> Option<Vec<u8>> {
         return None;
     }
     if let Ok(mut guard) = cache.lock() {
-        guard.insert(rel.to_string(), compressed.clone());
+        guard.insert(key.to_string(), compressed.clone());
     }
     Some(compressed)
+}
+
+fn compressed_asset(rel: &str, raw: &[u8]) -> Option<Vec<u8>> {
+    compressed_asset_keyed(&format!("admin:{rel}"), raw)
+}
+
+fn compressed_public_asset(rel: &str, raw: &[u8]) -> Option<Vec<u8>> {
+    compressed_asset_keyed(&format!("public:{rel}"), raw)
 }
 
 pub fn serve_admin_asset(path: &str, accept_gzip: bool) -> Response {
@@ -102,6 +114,92 @@ pub fn serve_admin_asset(path: &str, accept_gzip: bool) -> Response {
         .unwrap()
 }
 
+fn asset_response(
+    file: rust_embed::EmbeddedFile,
+    rel: &str,
+    cache_control: &str,
+    accept_gzip: bool,
+    public: bool,
+) -> Response {
+    let mime = if rel.ends_with(".html") {
+        "text/html; charset=utf-8".to_string()
+    } else {
+        mime_guess::from_path(rel).first_or_octet_stream().to_string()
+    };
+    let raw = file.data.into_owned();
+    let compressible = is_compressible(rel);
+    let gzip = accept_gzip && compressible;
+    let (body, encoding) = if gzip {
+        let compressed = if public {
+            compressed_public_asset(rel, &raw)
+        } else {
+            compressed_asset(rel, &raw)
+        };
+        match compressed {
+            Some(compressed) => (compressed, true),
+            None => (raw, false),
+        }
+    } else {
+        (raw, false)
+    };
+    let mut builder = Response::builder()
+        .status(StatusCode::OK)
+        .header(header::CONTENT_TYPE, mime)
+        .header(header::CACHE_CONTROL, cache_control);
+    if compressible {
+        builder = builder.header(header::VARY, HeaderValue::from_static("Accept-Encoding"));
+    }
+    if encoding {
+        builder = builder.header(header::CONTENT_ENCODING, HeaderValue::from_static("gzip"));
+    }
+    builder.body(Body::from(body)).unwrap()
+}
+
+/// Serve the embedded public converter SPA index at "/".
+pub fn serve_public_index(accept_gzip: bool) -> Response {
+    let Some(index) = PublicAssets::get("index.html") else {
+        return Response::builder()
+            .status(StatusCode::SERVICE_UNAVAILABLE)
+            .header(header::CONTENT_TYPE, "text/plain; charset=utf-8")
+            .body(Body::from("Public UI unavailable"))
+            .unwrap();
+    };
+    asset_response(index, "index.html", "no-cache", accept_gzip, true)
+}
+
+/// Serve hashed public converter assets under "/ui/". Only embedded build
+/// files are reachable; directory traversal and SPA fallbacks are not exposed.
+pub fn serve_public_asset(path: &str, accept_gzip: bool) -> Response {
+    let Some(rel) = path.strip_prefix("/ui/") else {
+        return Response::builder()
+            .status(StatusCode::NOT_FOUND)
+            .header(header::CONTENT_TYPE, "text/plain; charset=utf-8")
+            .body(Body::from("Asset not found"))
+            .unwrap();
+    };
+    if rel.is_empty() || rel.contains("..") || rel.starts_with('/') || rel.contains('\\') {
+        return Response::builder()
+            .status(StatusCode::NOT_FOUND)
+            .header(header::CONTENT_TYPE, "text/plain; charset=utf-8")
+            .body(Body::from("Asset not found"))
+            .unwrap();
+    }
+    match PublicAssets::get(rel) {
+        Some(file) => asset_response(
+            file,
+            rel,
+            "public, max-age=31536000, immutable",
+            accept_gzip,
+            true,
+        ),
+        None => Response::builder()
+            .status(StatusCode::NOT_FOUND)
+            .header(header::CONTENT_TYPE, "text/plain; charset=utf-8")
+            .body(Body::from("Asset not found"))
+            .unwrap(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -123,5 +221,22 @@ mod tests {
         assert_eq!(res.headers().get(header::VARY).unwrap(), "Accept-Encoding");
         let plain = serve_admin_asset("/admin/", false);
         assert!(plain.headers().get(header::CONTENT_ENCODING).is_none());
+
+        let public_index = serve_public_index(false);
+        assert_eq!(public_index.status(), StatusCode::OK);
+        assert_eq!(
+            public_index.headers().get(header::CONTENT_TYPE).unwrap(),
+            "text/html; charset=utf-8"
+        );
+        assert_eq!(
+            public_index.headers().get(header::CACHE_CONTROL).unwrap(),
+            "no-cache"
+        );
+        let missing = serve_public_asset("/ui/../admin/index.html", false);
+        assert_eq!(missing.status(), StatusCode::NOT_FOUND);
+        assert_eq!(
+            serve_public_asset("/ui/not-found.js", false).status(),
+            StatusCode::NOT_FOUND
+        );
     }
 }

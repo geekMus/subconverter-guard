@@ -193,7 +193,11 @@ struct RequestMeta<'a> {
     start: Instant,
     method: &'a Method,
     query_raw: &'a str,
+    origin_path: &'a str,
+    origin_query: &'a str,
     request_url: &'a str,
+    resolved_url: Option<&'a str>,
+    short_code: Option<&'a str>,
     client_ip: &'a str,
     user_agent: &'a str,
     parsed: &'a ParsedSubRequest,
@@ -284,8 +288,8 @@ fn write_log(
         client_ip: meta.client_ip.to_string(),
         user_agent: meta.user_agent.to_string(),
         method: meta.method.to_string(),
-        path: meta.parsed.path.clone(),
-        query_raw: meta.parsed.query_raw.clone(),
+        path: meta.origin_path.to_string(),
+        query_raw: meta.origin_query.to_string(),
         request_url: meta.request_url.to_string(),
         target: meta.parsed.target.clone(),
         config_url: meta.parsed.config_url.clone(),
@@ -310,6 +314,8 @@ fn write_log(
         failover,
         attempts: details.attempts,
         cache_status: details.cache_status,
+        short_code: meta.short_code.map(str::to_string),
+        resolved_url: meta.resolved_url.map(str::to_string),
     }) {
         if log.response_kind.as_deref() == Some("subscription")
             && (200..300).contains(&log.status_code)
@@ -825,6 +831,64 @@ pub async fn handle_guarded_proxy(
     body_bytes: Vec<u8>,
     client_ip: String,
 ) -> Response {
+    handle_guarded_request(
+        state,
+        method,
+        path,
+        query_raw,
+        path,
+        query_raw,
+        None,
+        headers,
+        body_bytes,
+        client_ip,
+    )
+    .await
+}
+
+/// Serve /d/<code> through the exact same guard/cache/upstream/log pipeline as
+/// /sub while keeping the public path and resolved long URL in the log.
+#[allow(clippy::too_many_arguments)]
+pub async fn handle_guarded_short_link(
+    state: &AppState,
+    method: Method,
+    original_path: &str,
+    original_query: &str,
+    target_path: &str,
+    target_query: &str,
+    code: &str,
+    headers: &HeaderMap,
+    body_bytes: Vec<u8>,
+    client_ip: String,
+) -> Response {
+    handle_guarded_request(
+        state,
+        method,
+        target_path,
+        target_query,
+        original_path,
+        original_query,
+        Some(code),
+        headers,
+        body_bytes,
+        client_ip,
+    )
+    .await
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn handle_guarded_request(
+    state: &AppState,
+    method: Method,
+    path: &str,
+    query_raw: &str,
+    origin_path: &str,
+    origin_query: &str,
+    short_code: Option<&str>,
+    headers: &HeaderMap,
+    body_bytes: Vec<u8>,
+    client_ip: String,
+) -> Response {
     let start = Instant::now();
     let ts = now_ms();
     state.metrics.requests_total.fetch_add(1, Ordering::Relaxed);
@@ -835,7 +899,9 @@ pub async fn handle_guarded_proxy(
         .to_string();
 
     let settings = state.get_settings();
-    let request_url = build_request_url(headers, path, query_raw, settings.trust_proxy);
+    let request_url = build_request_url(headers, origin_path, origin_query, settings.trust_proxy);
+    let resolved_url = short_code
+        .map(|_| build_request_url(headers, path, query_raw, settings.trust_proxy));
     let parsed = parse_subscription_request(path, query_raw);
 
     let meta = RequestMeta {
@@ -843,7 +909,11 @@ pub async fn handle_guarded_proxy(
         start,
         method: &method,
         query_raw,
+        origin_path,
+        origin_query,
         request_url: &request_url,
+        resolved_url: resolved_url.as_deref(),
+        short_code,
         client_ip: &client_ip,
         user_agent: &user_agent,
         parsed: &parsed,

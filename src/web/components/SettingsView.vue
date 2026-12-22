@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { LogStorageStats, RuntimeSettings } from "@shared/types";
-import { Camera, Database, Layers, MapPin, Palette, RefreshCw, RotateCcw, Tag, Zap } from "lucide-vue-next";
+import { Camera, Database, Layers, Link2, MapPin, Palette, RefreshCw, RotateCcw, Tag, Zap } from "lucide-vue-next";
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 import { api } from "../api";
 import { applyBranding } from "../branding";
@@ -46,6 +46,11 @@ const DEFAULT_SETTINGS: RuntimeSettings = {
   snapshotRetentionDays: 30,
   snapshotMaxCount: 1000,
   snapshotMaxTotalMb: 200,
+  shortLinkEnabled: true,
+  shortLinkDefaultTtlDays: 90,
+  shortLinkSlidingRenewal: true,
+  shortLinkPublicBaseUrl: "",
+  shortLinkCreatePerMinute: 10,
 };
 
 const GEO_MODE_OPTIONS = [
@@ -87,6 +92,9 @@ const VALIDATED_FIELDS = [
   "snapshotMaxTotalMb",
   "logRetentionDays",
   "logMaxRows",
+  "shortLinkDefaultTtlDays",
+  "shortLinkCreatePerMinute",
+  "shortLinkPublicBaseUrl",
 ] as const;
 
 function clearFieldErrors() {
@@ -377,6 +385,35 @@ function collectSettingsErrors(): Record<string, string> {
     if (!inRange(f.snapshotMaxCount, 1, 100000)) errors.snapshotMaxCount = "最多条数需为 1–100000 的整数";
     if (!inRange(f.snapshotMaxTotalMb, 1, 10240)) errors.snapshotMaxTotalMb = "容量上限需为 1–10240 的整数（MB）";
   }
+  if (!inRange(f.shortLinkDefaultTtlDays, 1, 3650)) {
+    errors.shortLinkDefaultTtlDays = "默认有效期需为 1–3650 的整数天数";
+  }
+  if (!inRange(f.shortLinkCreatePerMinute, 1, 1000)) {
+    errors.shortLinkCreatePerMinute = "创建频率上限需为 1–1000 的整数";
+  }
+  const publicBase = f.shortLinkPublicBaseUrl.trim();
+  if (publicBase) {
+    let valid = false;
+    if (publicBase.length <= 512) {
+      try {
+        const url = new URL(publicBase);
+        valid =
+          (url.protocol === "http:" || url.protocol === "https:") &&
+          Boolean(url.hostname) &&
+          !url.username &&
+          !url.password &&
+          !url.search &&
+          !url.hash &&
+          (url.pathname === "/" || url.pathname === "");
+      } catch {
+        valid = false;
+      }
+    }
+    if (!valid) {
+      errors.shortLinkPublicBaseUrl =
+        "公开访问地址需为 http(s)://域名[:端口]，不带路径、查询参数或账号密码（最多 512 字符）";
+    }
+  }
   return errors;
 }
 
@@ -404,6 +441,13 @@ function settingsPayload(): RuntimeSettings {
     snapshotMaxTotalMb: inRange(f.snapshotMaxTotalMb, 1, 10240)
       ? f.snapshotMaxTotalMb
       : d.snapshotMaxTotalMb,
+    shortLinkDefaultTtlDays: inRange(f.shortLinkDefaultTtlDays, 1, 3650)
+      ? f.shortLinkDefaultTtlDays
+      : d.shortLinkDefaultTtlDays,
+    shortLinkCreatePerMinute: inRange(f.shortLinkCreatePerMinute, 1, 1000)
+      ? f.shortLinkCreatePerMinute
+      : d.shortLinkCreatePerMinute,
+    shortLinkPublicBaseUrl: f.shortLinkPublicBaseUrl.trim(),
   };
 }
 
@@ -428,7 +472,11 @@ async function save() {
     const message = err instanceof Error ? err.message : "未知错误";
     const field = /代理/.test(message)
       ? "trustedProxies"
-      : /归属地|数据库路径|IP 数据库/.test(message)
+      : /公开访问地址/.test(message)
+        ? "shortLinkPublicBaseUrl"
+        : /短链/.test(message)
+          ? "shortLinkDefaultTtlDays"
+          : /归属地|数据库路径|IP 数据库/.test(message)
         ? "geoLocalDbPath"
         : /图标/.test(message)
           ? "brandIcon"
@@ -572,6 +620,93 @@ onMounted(() => {
                 </div>
               </div>
             </div>
+          </div>
+        </section>
+
+        <section id="settings-shortlink" class="st-card st-settings-section lg:col-span-2">
+          <header class="st-settings-section-head">
+            <div class="st-settings-head-main">
+              <span class="st-head-icon st-head-icon--blue"><Link2 class="h-3.5 w-3.5" /></span>
+              <h3>短链</h3>
+            </div>
+          </header>
+          <div class="st-settings-section-body">
+            <div class="st-settings-block flex items-start justify-between gap-4 rounded-card border border-line bg-soft p-3.5">
+              <div>
+                <h4 class="st-settings-block-title">启用本站短链</h4>
+                <p class="st-settings-block-desc">
+                  关闭后公开转换页不可生成短链，/d/&lt;code&gt; 访问返回 404，已有短链记录保留
+                </p>
+              </div>
+              <UiSwitch v-model="form.shortLinkEnabled" label="启用本站短链" />
+            </div>
+            <div class="mt-3 grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div>
+                <label class="st-label st-label--required">默认有效期（天）</label>
+                <el-input-number
+                  v-model="form.shortLinkDefaultTtlDays"
+                  aria-label="短链默认有效期（天）"
+                  :min="1"
+                  :max="3650"
+                  class="st-el-number mono"
+                  :class="{ 'st-field-invalid': Boolean(fieldErrors.shortLinkDefaultTtlDays) }"
+                  :aria-invalid="Boolean(fieldErrors.shortLinkDefaultTtlDays)"
+                />
+                <p v-if="fieldErrors.shortLinkDefaultTtlDays" class="st-field-error" role="alert">
+                  {{ fieldErrors.shortLinkDefaultTtlDays }}
+                </p>
+                <p v-else class="st-hint">
+                  默认 90 天（约 3 个月），仅作用于新建短链；每条短链可单独覆盖
+                </p>
+              </div>
+              <div>
+                <label class="st-label st-label--required">公开创建频率上限（次/分钟/IP）</label>
+                <el-input-number
+                  v-model="form.shortLinkCreatePerMinute"
+                  aria-label="公开创建短链频率上限（次/分钟/IP）"
+                  :min="1"
+                  :max="1000"
+                  class="st-el-number mono"
+                  :class="{ 'st-field-invalid': Boolean(fieldErrors.shortLinkCreatePerMinute) }"
+                  :aria-invalid="Boolean(fieldErrors.shortLinkCreatePerMinute)"
+                />
+                <p v-if="fieldErrors.shortLinkCreatePerMinute" class="st-field-error" role="alert">
+                  {{ fieldErrors.shortLinkCreatePerMinute }}
+                </p>
+                <p v-else class="st-hint">
+                  公开转换页生成短链的每 IP 每分钟次数上限；访问短链沿用访问防护限流
+                </p>
+              </div>
+              <div class="sm:col-span-2">
+                <label class="st-label">公开访问地址（可选）</label>
+                <el-input
+                  v-model="form.shortLinkPublicBaseUrl"
+                  aria-label="公开访问地址"
+                  class="mono"
+                  placeholder="https://sub.example.com"
+                  :class="{ 'st-field-invalid': Boolean(fieldErrors.shortLinkPublicBaseUrl) }"
+                  :aria-invalid="Boolean(fieldErrors.shortLinkPublicBaseUrl)"
+                />
+                <p v-if="fieldErrors.shortLinkPublicBaseUrl" class="st-field-error" role="alert">
+                  {{ fieldErrors.shortLinkPublicBaseUrl }}
+                </p>
+                <p v-else class="st-hint">
+                  用于后台复制完整短链，需填写协议、域名和可选端口且不带路径；留空时复制 /d/&lt;code&gt; 相对路径
+                </p>
+              </div>
+            </div>
+            <div class="st-settings-block mt-3 flex items-start justify-between gap-4 rounded-card border border-line bg-soft p-3.5">
+              <div>
+                <h4 class="st-settings-block-title">访问自动续期</h4>
+                <p class="st-settings-block-desc">
+                  有效访问自动把到期时间顺延为当前时间 + 该短链有效期，例如剩最后 1 天时访问会恢复为 90 天
+                </p>
+              </div>
+              <UiSwitch v-model="form.shortLinkSlidingRenewal" label="访问自动续期" />
+            </div>
+            <p class="st-hint">
+              短链通过 /d/&lt;code&gt; 直接复用本站 /sub 转换、防护、缓存与日志流程，日志会同时记录短码和对应完整链接。
+            </p>
           </div>
         </section>
 

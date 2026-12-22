@@ -27,7 +27,8 @@ Tech stack: Rust (Axum + Tokio + rusqlite) + Vue 3 + TypeScript + Vite 7 + Tailw
 
 ## Features
 
-- **Dual-port isolation**: the public entry (`HOST:PORT`, default `27100`) only serves subconverter-compatible read-only public APIs, a locally generated `/version`, `/healthz`, and a minimal public portal; the admin console, `/api/admin/*`, and `/metrics` listen only on `127.0.0.1:27101` (configurable) and return 404 / 403 on the public port.
+- **Dual-port isolation**: the public entry (`HOST:PORT`, default `27100`) only serves subconverter-compatible read-only public APIs, a locally generated `/version`, `/healthz`, a public subscription converter page (`/`, fixed to same-site `/sub`), and same-site short links (`/d/<code>`); the admin console, `/api/admin/*`, and `/metrics` listen only on `127.0.0.1:27101` (configurable) and return 404 / 403 on the public port.
+- **Public converter and same-site short links**: the public `/` page is a standalone lightweight Vue 3 subscription converter with common client targets, include/exclude/rename/interval and client-specific options, and no backend switching (always same-site `/sub`). It can generate long links, create `/d/<code>` short links, and parse `/sub?...` links back into the form. The console's Short Links page supports search/filter, create, enable/disable, renew, note/TTL editing, delete and copy; Settings → Short Links configures the global switch, default TTL (90 days), sliding renewal, public base URL and creation rate limit. `/d/<code>` reuses the existing guard/cache/log pipeline, and logs plus CSV/JSON exports record both the short code and the resolved full conversion link.
 - **Compatible public APIs with upstream adaptation**: proxies `/sub`, `/convert`, `/getprofile`, `/getruleset`, `/render`, etc. with CORS preflight; browser User-Agents are replaced with the Clash Verge Rev UA, `400 No nodes were found!` responses are retried up to 3 times, and upstream Tokens are injected server-side. Admin paths such as `/readconf` can only be triggered from the console per backend.
 - **Request audit & subscription recognition**: records real client IP with geolocation, User-Agent, `target`, complete request URL, actual backend, every attempt, failover and cache status in real time; subscription URL, domain, ID, node count, traffic and expiry are extracted only from recognizable subscription responses. Supports filters, detail dialogs, 24-hour / 7-day trends and streaming CSV / JSON export under the current filter.
 - **Access control**: IP, CIDR, domain, subscription URL, subscription ID and User-Agent blacklist rules (permanent / temporary, auto-ban), plus per-IP and per-subscription-ID rate limits; trusted reverse proxies are configurable and default to `127.0.0.1,::1` only.
@@ -72,7 +73,7 @@ The UI follows the system theme by default and can be switched between light and
 
 ### Mobile
 
-> Captured at a 390×844 viewport (2x), covering the public portal, main console pages and login.
+> Captured at a 390×844 viewport (2x), covering the public converter page, main console pages and login.
 
 | Public portal · Light | Public portal · Dark |
 | --- | --- |
@@ -102,6 +103,7 @@ docker compose up -d
 
 After startup:
 
+- Public subscription converter page: `http://<host>:27100/` (fixed to same-site `/sub`, with same-site `/d/<code>` short links)
 - Subscription conversion entry: `http://<host>:27100/sub?target=clash&url=...`
 - Admin console: `http://127.0.0.1:27101/admin/` (loopback only by default; use `ssh -L 27101:127.0.0.1:27101 user@server` for remote access)
 - Admin password: without `ADMIN_PASSWORD` the default admin password is `password`; change it under System → Admin password after first login (startup logs and the console keep reminding you).
@@ -122,7 +124,7 @@ See [docs/development.md](docs/development.md) (Chinese) for the full developmen
 
 ## Browser Support
 
-The admin console is built with Vite targeting `es2022`:
+The admin console and public converter page are built with Vite targeting `es2022`:
 
 | Browser | Minimum version |
 | --- | --- |

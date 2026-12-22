@@ -16,5 +16,13 @@
       "@web/*": ["./src/web/*"]
     }
   },
-  "include": ["src/web/**/*.ts", "src/web/**/*.vue", "src/shared/**/*.ts", "vite.config.ts"]
+  "include": [
+    "src/web/**/*.ts",
+    "src/web/**/*.vue",
+    "src/public/**/*.ts",
+    "src/public/**/*.vue",
+    "src/shared/**/*.ts",
+    "vite.config.ts",
+    "vite.public.config.ts"
+  ]
 }

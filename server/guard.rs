@@ -46,6 +46,7 @@ pub struct GuardEngine {
     rules: RwLock<Vec<BlacklistEntry>>,
     rate_buckets: Mutex<HashMap<String, Vec<i64>>>,
     sub_id_buckets: Mutex<HashMap<String, Vec<i64>>>,
+    short_link_buckets: Mutex<HashMap<String, Vec<i64>>>,
     auto_ban_strikes: Mutex<HashMap<String, Vec<i64>>>,
 }
 
@@ -57,6 +58,7 @@ impl GuardEngine {
             rules: RwLock::new(initial),
             rate_buckets: Mutex::new(HashMap::new()),
             sub_id_buckets: Mutex::new(HashMap::new()),
+            short_link_buckets: Mutex::new(HashMap::new()),
             auto_ban_strikes: Mutex::new(HashMap::new()),
         }
     }
@@ -165,6 +167,27 @@ impl GuardEngine {
         }
     }
 
+    /// Dedicated per-IP rate limit for public short link creation.
+    pub fn allow_short_link_create(&self, client_ip: &str, settings: &RuntimeSettings) -> bool {
+        let limit = settings.short_link_create_per_minute.max(1) as usize;
+        let norm_ip = normalize_ip(client_ip);
+        let key = if norm_ip.is_empty() || norm_ip == "unknown" {
+            "unknown".to_string()
+        } else {
+            norm_ip
+        };
+        let now = now_ms();
+        let cutoff = now.saturating_sub(60_000);
+        let mut map = self
+            .short_link_buckets
+            .lock()
+            .expect("short link rate mutex poisoned");
+        let bucket = map.entry(key).or_default();
+        bucket.retain(|&t| t > cutoff);
+        bucket.push(now);
+        bucket.len() <= limit
+    }
+
     fn record_auto_ban_strike(
         &self,
         norm_ip: &str,
@@ -217,6 +240,12 @@ impl GuardEngine {
         if let Ok(mut map) = self.sub_id_buckets.lock() {
             map.retain(|_, hits| {
                 hits.retain(|&t| t > sub_id_cutoff);
+                !hits.is_empty()
+            });
+        }
+        if let Ok(mut map) = self.short_link_buckets.lock() {
+            map.retain(|_, hits| {
+                hits.retain(|&t| t > now.saturating_sub(60_000));
                 !hits.is_empty()
             });
         }

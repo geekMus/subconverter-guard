@@ -14,6 +14,7 @@ mod models;
 mod nodes;
 mod parser;
 mod proxy;
+mod short_links;
 mod snapshots;
 mod upstream;
 mod version_check;

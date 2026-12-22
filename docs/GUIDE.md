@@ -8,7 +8,7 @@
 
 **Subgate** 是独立设计并实现的订阅转换防护网关与运维控制台（文中 subconverter 仅指兼容协议与引擎镜像）。同一进程提供两个独立监听面：
 
-- **公网转换入口（`HOST:PORT`，默认 `0.0.0.0:27100`）**：提供 subconverter 兼容公开只读接口、本地 `/version`、`/healthz` 与公开首页；负责客户端识别、黑名单、限流与请求日志。公开首页仅展示图标、项目名、主题切换、公开转换入口与内置使用说明，不包含仓库地址、底部链接、构建信息或管理入口。
+- **公网转换入口（`HOST:PORT`，默认 `0.0.0.0:27100`）**：提供公开订阅转换页（`/`，独立轻量 Vue 3 页面，固定使用本站 `/sub`、不切换后端）、本站短链（`/d/<code>`）、subconverter 兼容公开只读接口、本地 `/version` 与 `/healthz`；负责客户端识别、黑名单、限流与请求日志。公开页和错误页不包含仓库地址、底部链接、构建信息或管理入口。
 - **内部管理后台（`ADMIN_HOST:ADMIN_PORT`，默认 `127.0.0.1:27101`）**：提供内嵌 Vue 3 控制台（`/admin/`）、`/api/admin/*`、`/metrics` 与 `/healthz`，通过管理员密码登录保护；未设置 `ADMIN_PASSWORD` 时默认管理密码为 `password`，首次登录后请立即在「系统 → 管理密码」修改（启动日志与后台会持续提醒），修改后的密码以加盐哈希保存到数据库。
 
 两个监听共享 SQLite 数据库、后端池、缓存、限流状态与告警配置。每个请求只交给一个健康后端，不合并多个后端结果；同池 subconverter 应保持配置与规则集一致。
@@ -18,6 +18,7 @@
 ## 2. 核心功能与公开接口
 
 - **请求审计与订阅识别**：记录客户端 IP 与归属地、User-Agent、目标格式、远程配置、完整请求地址、状态码、耗时、响应大小、实际后端、每次尝试、自动切换与缓存状态，并实时推送。仅当后端响应可确认为订阅配置时，提取订阅地址、域名、订阅 ID、节点数量与流量 / 到期信息；被拦截、失败或非订阅响应不写入订阅字段。IP 归属地支持 IPv4/IPv6，内网与回环地址本地标注；在线模式并发查询多来源并加权合并，结果缓存 30 天。
+- **公开订阅转换页与本站短链**：公开页 `/` 支持常用客户端 `target`、远程配置 URL、节点包含 / 排除、命名、更新间隔与客户端专项选项，可生成长链接、短链并从 `/sub?...` 请求解析回填；固定使用当前站点 `/sub`，不支持切换后端、外部短链或配置 / JS 上传。公开创建短链 `POST /api/public/short-links` 仅接受本站 `/sub?...` 目标（参数白名单、要求 `target` 与 `url`、拒绝绝对 URL / 后台路径 / 片段），按每 IP 限制创建频率；`/d/<code>` 直接进入同一转换与防护管线而不做 302，有效访问累计次数、更新最近访问并按设置把到期时间顺延为当前时间 + 短链有效期（60 秒内合并写库）；禁用、过期、不存在或全局关闭均返回 404。后台支持搜索筛选、新建、查看、编辑、启停、续期、删除、复制与审计。
 - **黑名单与限流**：支持 IP、CIDR、域名（含子域）、订阅地址、订阅 ID、User-Agent 六类规则（永久 / 临时 / 自动封禁），以及按 IP 与订阅 ID 限流。
 - **多后端与自动切换**：支持权重轮询、优先最快、固定后端（按订阅 ID / 订阅地址 / 客户端 IP）、灰度试用、按错误类型重试、总等待上限、健康探测、连续失败暂停与试探恢复、手动暂停接新请求、逐后端运维与权重建议。
 - **内存缓存**：仅在内存中缓存成功结果；相同请求并发合并；全部后端失败时可返回旧缓存。
@@ -25,13 +26,14 @@
 
 ### 转发的公开路径
 
-`/sub`、`/sub2clashr`、`/surge2clash`、`/getprofile`、`/getruleset`、`/render`、`/convert`、`/qx-rewrite`、`/qx-script`（仅 `GET`/`HEAD`，支持 `OPTIONS` 预检）。
+`/sub`、`/sub2clashr`、`/surge2clash`、`/getprofile`、`/getruleset`、`/render`、`/convert`、`/qx-rewrite`、`/qx-script`（仅 `GET`/`HEAD`，支持 `OPTIONS` 预检）；以及本站短链 `/d/<code>`（仅 `GET`/`HEAD`，支持 `OPTIONS` 预检）。
 
 - 转发时过滤 Cookie、Authorization 等请求头；浏览器类 User-Agent（`Mozilla/...`）替换为 `clash-verge/v2.6.0`，避免 `target=auto` 空结果，其他 UA 原样透传。
 - 上游返回 `400 No nodes were found!` 时，GET/HEAD 请求自动重试最多 3 次，不计入后端失败，并在日志中记录 `empty_nodes` 尝试。
 - `/get`、`/getlocal` 不对外暴露；`/readconf`、`/refreshrules`、`/flushcache` 仅可在管理后台逐后端触发，`/readconf`、`/updateconf`、`/refreshrules`、`/flushcache` 在公网端口一律返回 403。
 - `/version` 由本服务直接生成（不访问上游，`text/plain`，`Cache-Control: no-store`）：默认 `subgate v<版本号>`；后台「设置 → 公开 /version 标识」保存提供者名称后返回 `subgate v<版本号> provided by <名称>`，环境变量 `VERSION_PROVIDER` 仅作初始默认值。
-- 公网响应统一带 `Access-Control-Allow-Origin: *` 与安全头（`X-Content-Type-Options: nosniff`、`X-Frame-Options: DENY`、`Referrer-Policy: no-referrer`、`Permissions-Policy`、严格 CSP），不暴露版本、提交、构建时间或源码归属响应头。`OPTIONS` 预检返回允许方法与固定请求头 `Accept, Content-Type, Authorization`（`/sub` 允许 `GET,HEAD`，其余 `GET`）；未知路径预检 404，非法方法 405。
+- 公网响应统一带 `Access-Control-Allow-Origin: *` 与安全头（`X-Content-Type-Options: nosniff`、`X-Frame-Options: DENY`、`Referrer-Policy: no-referrer`、`Permissions-Policy`、严格 CSP），不暴露版本、提交、构建时间或源码归属响应头。公开转换页使用独立构建产物 `dist/public`（嵌入后由 `/` 与 `/ui/*` 提供），脚本 / 样式 / 字体 / 接口仅允许本站，不引用外部 CDN；公开页 CSP 允许本站资源与内联主题样式，错误页仍可使用内联样式。`OPTIONS` 预检返回允许方法与固定请求头 `Accept, Content-Type, Authorization`（`/sub` 与 `/d/<code>` 允许 `GET,HEAD`，其余 `GET`）；未知路径预检 404，非法方法 405。
+- 公开页面辅助接口：`GET /api/public/config` 返回站点名称、图标与短链开关 / 默认有效期 / 自动续期状态（`Cache-Control: no-store`，不含管理信息或公开访问地址）；`POST /api/public/short-links`（JSON `{"targetPath":"/sub?..."}`）创建短链并返回 201 `{code,path,expiresAt,ttlDays}`。短链总开关关闭返回 403，非法目标返回 400，超出公开创建频率返回 429；公开页面不提供短链背后原始地址的解析接口，避免泄露订阅地址。
 
 ### 两个端口的行为
 
@@ -44,7 +46,9 @@
 | `/admin`、`/admin/*` | 404 | 内嵌控制台静态资源；开发模式重定向到 Vite |
 | `/api/admin/*` | 404 | 管理 API（`/api/admin/login`、`/api/admin/me`、`/api/admin/logout` 公开，其余需登录） |
 | `/metrics` | 404 | 登录后 Prometheus 指标 |
-| `/` | 200，公开首页 | 默认 307 重定向到 `/admin/`；关闭 `REDIRECT_ROOT_TO_ADMIN` 时返回纯文本提示 |
+| `/`、`/ui/*` | 200，公开订阅转换页与内嵌静态资源（`/ui/*` 不存在的文件 404） | 管理端口无 `/ui/*`；`/` 默认 307 重定向到 `/admin/`；关闭 `REDIRECT_ROOT_TO_ADMIN` 时返回纯文本提示 |
+| `/d/<code>` | 有效短链复用 `/sub` 转换与防护管线返回结果；无效 / 过期 / 禁用 / 全局关闭返回 404 | 404 |
+| `/api/public/config`、`/api/public/short-links` | 公开配置读取 / 创建短链（按方法与开关限制） | 404 |
 | `/readconf`、`/updateconf`、`/refreshrules`、`/flushcache` | 403（HTML 请求返回说明页，否则纯文本 `Forbidden`） | 404 |
 | 其他未知路径 | 404（HTML 请求返回说明页，否则纯文本 `Not Found`） | 404 |
 
@@ -167,14 +171,15 @@ docker compose up -d
 管理后台仅在管理监听端口提供：`http://<admin-host>:<ADMIN_PORT>/admin/`（默认 `http://127.0.0.1:27101/admin/`）。首次打开只需输入管理员密码（管理员账号固定）：未设置 `ADMIN_PASSWORD` 时默认管理密码为 `password`，首次登录后请在「系统 → 管理密码」修改。登录成功后通过 HttpOnly、`SameSite=Strict` 的 `sg_session` Cookie 保持会话；登录页“保持登录（30 天免登录）”默认勾选，勾选后服务端仅保存随机登录凭证的 SHA-256 哈希，Cookie 有效期 30 天，每次 `GET /api/admin/me` 校验时滑动续期；未勾选时使用 `SESSION_TTL_HOURS` 内存会话。退出登录或修改密码会撤销相应会话（修改密码撤销全部会话）。管理员密码使用 Argon2id 哈希存储（旧 SHA-256 哈希登录成功后自动升级）；可在「系统」页启用 TOTP 两步验证。Bearer 与登录失败共用每 IP 5 次/分钟限速（含 `GET /api/admin/me` 的 Bearer 校验）。
 
 - **概览**：关键指标、每小时趋势图（近 24 小时 / 近 7 天）、后端状态、高频客户端 IP / 订阅 ID / 订阅域名排行；无请求时显示快速开始引导，页面可见时每 15 秒静默刷新概览与后端状态。
-- **请求日志**：按客户端 IP、订阅 ID、域名、目标格式、后端、处理结果与时间范围筛选，关键词匹配请求地址、路径、查询参数、后端名称与错误信息；实时更新、按当前筛选条件流式导出 CSV / JSON（含 `request_url` 列，CSV 防公式注入）。列表可查看“切换×N”与缓存状态，操作列提供详情与加入黑名单；详情弹窗展示请求信息、完整地址与复制、匹配规则、后端尝试记录、订阅节点数、订阅 ID / 上游地址 / 域名、远程配置、流量与错误信息。
+- **请求日志**：按客户端 IP、订阅 ID、域名、目标格式、后端、处理结果与时间范围筛选，关键词匹配请求地址、路径、查询参数、后端名称、错误信息、短码与对应完整链接；实时更新、按当前筛选条件流式导出 CSV / JSON（含 `request_url`、`short_code`、`resolved_url` 列，CSV 防公式注入）。列表可查看“切换×N”、缓存状态与短链标记，操作列提供详情与加入黑名单；详情弹窗展示请求信息、完整地址与复制、短码与对应转换链接、匹配规则、后端尝试记录、订阅节点数、订阅 ID / 上游地址 / 域名、远程配置、流量与错误信息。
+- **短链**：工具栏提供关键词（短码 / 备注 / 目标链接）、状态筛选（全部 / 有效 / 已过期 / 已禁用）、刷新与新建；标题下方展示全局短链开关、默认有效期、访问续期、公开访问地址与创建频率。桌面端为表格，手机端（≤639px）为语义化列表并整行点击打开详情。列表展示短码、备注、目标链接、状态（启停开关）、到期时间与剩余时间、访问次数、最近访问；操作支持复制短链 / 目标链接、查看详情与删除确认。新建弹窗填写 `/sub?...` 目标、可选自定义短码（3–32 位小写字母 / 数字 / 短横线，留空生成 8 位随机短码）、备注与有效期；目标链接创建后不可修改。详情弹窗展示短链地址、对应完整转换链接、创建 / 到期 / 最近访问 / 更新时间和访问次数，可编辑备注、启用状态与单条有效期（修改有效期按新天数从当前时间重算），支持按当前有效期续期与删除。短链变更均写入管理员操作记录。
 - **黑名单**：按类型筛选并显示数量、启停开关、删除确认与临时有效期。
 - **订阅**：按订阅 ID 汇总请求次数、节点数量、流量使用进度、到期时间与关联域名；支持搜索、状态筛选（7 天内到期 / 已过期 / 流量紧张 ≥ 80%）、排序、加入黑名单与 CSV / JSON 导出（列表最多展示最近 500 条并标注范围）。详情弹窗展示摘要、节点与流量趋势、快照（历史切换、节点详情、版本对比、下载、删除）与最近 50 条请求；平板与桌面端使用表格，手机端（≤639px）改为可点击的卡片式列表，点击条目打开详情弹窗。
 - **后端**：显示汇总指标、分配与缓存设置、顶部工具（刷新、全部检测、全部重载、清除后端缓存）及后端卡片（状态、指标、12 小时柱状图、权重、超时、版本、检测与运维操作）；支持添加 / 编辑后端与暂停接新请求。
-- **设置**：按站点品牌、访问防护、公开 `/version` 标识、IP 归属地、订阅快照与日志保留分组；关闭的配置项自动折叠，仅在存在修改时显示保存栏（支持 Ctrl/⌘+S），离开未保存页面时二次确认。
+- **设置**：按站点品牌、短链、访问防护、公开 `/version` 标识、IP 归属地、订阅快照与日志保留分组；关闭的配置项自动折叠，仅在存在修改时显示保存栏（支持 Ctrl/⌘+S），离开未保存页面时二次确认。短链分组可配置总开关、默认有效期（天，默认 90）、公开创建频率上限（次/分钟/IP，默认 10）、公开访问地址（可选，仅协议 / 域名 / 端口，用于后台复制完整短链；留空时复制相对路径）与访问自动续期（默认开启，有效访问将到期时间顺延为当前时间 + 该短链有效期）。
 - **通知**：独立菜单页，配置 Webhook 地址、渠道类型、Telegram Chat ID 与告警冷却时间，保存立即生效并持久化，可发送测试告警。
 - **系统**：配置导入导出（可选包含后端 Token 与告警配置，导入前预览覆盖范围并在单事务应用）、管理密码修改、TOTP 两步验证、存储与数据占用查看 / 分类清理，以及最近 20 条操作记录（支持流式导出 CSV / JSON）。
-- **界面与品牌**：登录页只保留品牌、主题切换与密码表单；后台采用扁平化控制台布局，桌面端固定左侧边栏，`<1024px` 改为顶部抽屉导航；支持亮 / 暗 / 跟随系统主题（`localStorage` 的 `sg_theme`）、移动端适配、可访问表单与字段级校验，当前页面写入 URL hash。平板与桌面端列表以表格展示；手机端（≤639px）日志、订阅、黑名单、操作记录、存储明细以及弹窗内节点/最近请求表统一改为语义化列表，主记录整行点击进入详情或展开节点详情，避免表格列被挤压；表格默认最多展示 10 行、超过后滚动且不足 10 行至少保留 5 行高度；弹窗头部与底部固定、内容区滚动。站点名称与图标可在「设置 → 站点品牌」自定义（图标支持 PNG/JPG/WebP/SVG/ICO/GIF/AVIF，位图自动压缩为 128×128），留空使用内置居中的抽象 SVG 双门标记；保存后同步侧栏、登录页、公开首页与错误页、浏览器标题与 favicon。
+- **界面与品牌**：登录页只保留品牌、主题切换与密码表单；后台采用扁平化控制台布局，桌面端固定左侧边栏，`<1024px` 改为顶部抽屉导航；支持亮 / 暗 / 跟随系统主题（`localStorage` 的 `sg_theme`）、移动端适配、可访问表单与字段级校验，当前页面写入 URL hash。平板与桌面端列表以表格展示；手机端（≤639px）日志、短链、订阅、黑名单、操作记录、存储明细以及弹窗内节点/最近请求表统一改为语义化列表，主记录整行点击进入详情或展开节点详情，避免表格列被挤压；表格默认最多展示 10 行、超过后滚动且不足 10 行至少保留 5 行高度；弹窗头部与底部固定、内容区滚动。站点名称与图标可在「设置 → 站点品牌」自定义（图标支持 PNG/JPG/WebP/SVG/ICO/GIF/AVIF，位图自动压缩为 128×128），留空使用内置居中的抽象 SVG 双门标记；保存后同步侧栏、登录页、公开转换页、错误页、浏览器标题与 favicon。
 - **默认密码提醒与信息边界**：未修改默认管理密码时，顶栏下方持续显示修改提醒条，点击「去修改」定位到系统页管理密码区域；`/api/admin/me` 返回版本号、站点品牌信息与 `usingDefaultPassword`（未登录时恒为 `false`，不返回提交号、分支或构建时间）。管理端 SPA 另注入只读隐藏归属信息（DOM `meta`、JSON-LD `#project-jsonld`、`body[data-*]`、`#app-version-info`、`window.__SUBGATE_ATTRIBUTION__` 及控制台归属输出），不影响可见布局；公网页面不输出这些内容或构建元数据。
 
 ### 后端 Token 规则
@@ -207,14 +212,16 @@ docker compose up -d
 | `GET` | `/api/admin/stats?hours=24` | 概览统计（1–168 小时） |
 | `GET` | `/api/admin/events` | SSE 实时日志事件 |
 | `GET/DELETE` | `/api/admin/logs` | 日志分页查询 / 按 `olderThanDays` 清理或清空全部 |
-| `GET` | `/api/admin/logs/export?format=csv\|json` | 按筛选条件流式导出全部匹配日志（CSV 含 `node_count` 与 `request_url` 列） |
+| `GET` | `/api/admin/logs/export?format=csv\|json` | 按筛选条件流式导出全部匹配日志（CSV 含 `node_count`、`request_url`、`short_code` 与 `resolved_url` 列） |
 | `GET` | `/api/admin/logs/storage` | 日志存储统计 |
 | `GET` | `/api/admin/storage` | 存储占用总览（主库 / WAL / SHM、表条数与页占用、保留策略、缓存条数） |
 | `POST` | `/api/admin/storage/cleanup` | 分类清理（body `targets` 支持 `requestLogs` / `auditLogs` / `ipGeoCache` / `subscriptionSnapshots` / `responseCache`；执行 `VACUUM` 并截断 WAL） |
 | `GET` | `/api/admin/logs/{id}` | 日志详情 |
 | `GET/POST` | `/api/admin/blacklist` | 列表 / 新增规则 |
 | `PATCH/DELETE` | `/api/admin/blacklist/{id}` | 修改 / 删除规则 |
-| `GET/PUT` | `/api/admin/settings` | 读取 / 保存防护设置 |
+| `GET/PUT` | `/api/admin/settings` | 读取 / 保存防护设置（含短链开关、默认有效期、自动续期、公开访问地址与创建频率） |
+| `GET/POST` | `/api/admin/short-links` | 分页查询短链（`query`、`status=active\|expired\|disabled`、`page`、`pageSize`） / 新建短链（`targetPath`，可选 `code`、`note`、`ttlDays`） |
+| `PATCH/DELETE` | `/api/admin/short-links/{id}` | 修改备注 / 启停 / 有效期（传入 `ttlDays` 时按新值从当前时间重算到期时间） / 删除短链 |
 | `GET/POST` | `/api/admin/backends` | 后端列表 / 新增后端 |
 | `PATCH/DELETE` | `/api/admin/backends/{id}` | 编辑 / 删除后端 |
 | `POST` | `/api/admin/backends/{id}/probe` | 立即检测节点连接 |
@@ -307,15 +314,16 @@ curl -H "Authorization: Bearer $ADMIN_PASSWORD" http://127.0.0.1:27101/metrics
 ## 9. 数据存储与兼容迁移
 
 - **日志**：`request_logs` 同时受 `LOG_RETENTION_DAYS` 与 `LOG_MAX_ROWS` 约束；清理任务启动时执行一次，之后按 `CLEANUP_INTERVAL_SEC` 运行，先删过期日志再删超出条数的最旧日志。清空日志或清理存储后执行 `VACUUM` 并截断 WAL；清空 `auditLogs` 时本次操作仍会写入新审计记录。
-- **存储占用与清理**：`GET /api/admin/storage` 与后台「系统 → 存储与数据」展示主库 / WAL / SHM、逻辑大小、空闲页、各表条数与页占用、日志保留策略及缓存条数；`POST /api/admin/storage/cleanup` 支持 `requestLogs`、`auditLogs`、`ipGeoCache`、`subscriptionSnapshots`、`responseCache`，不会删除后端、黑名单与设置。
+- **存储占用与清理**：`GET /api/admin/storage` 与后台「系统 → 存储与数据」展示主库 / WAL / SHM、逻辑大小、空闲页、各表条数（含 `short_links`）与页占用、日志保留策略及缓存条数；`POST /api/admin/storage/cleanup` 支持 `requestLogs`、`auditLogs`、`ipGeoCache`、`subscriptionSnapshots`、`responseCache`，不会删除后端、黑名单、设置或短链（过期 / 禁用短链保留供审计，由管理员在「短链」页手动删除）。
 - **订阅快照**：`subscription_snapshots` / `subscription_nodes` 受天数、条数与总容量（按压缩后 `stored_bytes`）约束，至少保留最新一条。原文 gzip 压缩，配置密钥时 AES-256-GCM 加密；单响应上限 4 MiB。查看快照时可与上一版本（优先相同 `target`）或指定快照对比节点新增 / 移除 / 变更。
 
 SQLite 表：
 
-- `request_logs`：请求日志（含 `backend_id`、`backend_name`、`attempt_count`、`failover`、`attempts_json`、`cache_status`、`response_kind`、`node_count` 等列；旧 `route_rule` / `route_reason` 忽略）。
+- `request_logs`：请求日志（含 `backend_id`、`backend_name`、`attempt_count`、`failover`、`attempts_json`、`cache_status`、`response_kind`、`node_count`、`short_code`、`resolved_url` 等列；旧 `route_rule` / `route_reason` 忽略）。通过 `/d/<code>` 访问时 `path` 保持短链路径，转换字段由解析后的 `/sub?...` 生成，`short_code` 与 `resolved_url` 记录短码及对应的完整正常转换链接。
 - `backends`：后端配置（`url` 唯一；旧 `engine` / `capabilities_json` 忽略）。
 - `blacklist`：黑名单规则。
-- `settings`：防护设置与 `routing` 策略 JSON（旧 `capabilityFilterEnabled` / `rules` 忽略）。
+- `short_links`：本站短链（`code` 唯一、`target_path` 为规范化 `/sub?...`、`note`、`ttl_days`、`enabled`、`expires_at`、`last_accessed_at`、`access_count`、创建 / 更新时间；过期与禁用记录不会自动删除）。
+- `settings`：防护设置、短链设置（`shortLinkEnabled`、`shortLinkDefaultTtlDays`、`shortLinkSlidingRenewal`、`shortLinkPublicBaseUrl`、`shortLinkCreatePerMinute`）与 `routing` 策略 JSON（旧 `capabilityFilterEnabled` / `rules` 忽略）。
 - `admin_audit`：管理员操作记录。
 - `ip_geo`：IP 归属地缓存（有效期 30 天；旧单来源缓存首次查询自动刷新，清理 `ipGeoCache` 同时清空内存失败缓存）。
 - `subscription_snapshots` / `subscription_nodes`：订阅原文元数据、压缩 / 可选加密 BLOB 与节点列表（外键级联删除，`UNIQUE(sub_key, sha256)`）。
@@ -324,9 +332,9 @@ SQLite 表：
 兼容性说明：
 
 - 首次启动后端列表为空，不会从环境变量创建默认后端；请在后台添加后端或安装托管转换器。
-- 旧日志字段缺失时默认 `attempt_count=1`、`failover=false`、`attempts=[]`；旧版 `/api/admin/backend/status` 与 `/api/admin/backend/action` 返回兼容结构。
+- 旧日志字段缺失时默认 `attempt_count=1`、`failover=false`、`attempts=[]`，`short_code` 与 `resolved_url` 默认为空；旧数据库启动时自动创建 `short_links` 表并通过 `ensure_column` 补齐日志新列；旧版 `/api/admin/backend/status` 与 `/api/admin/backend/action` 返回兼容结构。
 - 旧 `admin_sessions` 表不再使用；管理员密码哈希为 `argon2id$<salt>$<hash>`（旧 `salt:sha256hex` 仍可验证并在登录后自动重写）；TOTP 密钥保存在 `adminTotpSecret`（配置密钥时加密），CLI 重置管理员密码会删除该设置。
-- 配置导入时后端按 URL 合并（未提供 Token 保留原值，未出现在导入中的后端会被删除），策略与防护设置覆盖为导入值，黑名单按 `(type, pattern)` 合并。
+- 配置导入时后端按 URL 合并（未提供 Token 保留原值，未出现在导入中的后端会被删除），策略与防护设置（含短链设置）覆盖为导入值，黑名单按 `(type, pattern)` 合并；短链记录不随配置导入导出。
 - 本地 MMDB 文件不写入 SQLite，由管理员自行放置（如 `/data/GeoLite2-City.mmdb`）。
 
 ---
@@ -358,7 +366,7 @@ SQLite 表：
 
 ### 10.2 对外接口与内置适配
 
-- 对外仅透出 subconverter 兼容接口（`/sub`、`/convert` 等，仅 `GET`/`HEAD`）、`/version` 与 `/healthz`；不提供自定义适配器协议、路由规则 / 模拟或能力画像接口。
+- 对外仅透出公开订阅转换页与 `/ui/*` 静态资源、本站短链 `/d/<code>`、公开辅助接口 `/api/public/config` 与 `/api/public/short-links`、subconverter 兼容接口（`/sub`、`/convert` 等，仅 `GET`/`HEAD`）、`/version` 与 `/healthz`；不提供自定义适配器协议、路由规则 / 模拟或能力画像接口。
 - 真实客户端 IP、Token 注入、UA 处理、空节点重试、订阅识别、后端选择、失败切换与缓存均内置于本项目；旧配置或请求中的 `engine`、`capabilities`、`capabilityFilterEnabled`、`rules` 字段会被忽略，`POST /api/admin/backends/{id}/capabilities/probe` 与 `POST /api/admin/routing/simulate` 已下线（404），日志不再记录 `routeRule` / `routeReason`。
 
 ### 10.3 指标权重建议

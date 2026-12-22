@@ -9,22 +9,31 @@ use axum::http::{header, HeaderMap, HeaderName, HeaderValue, Method, Request, St
 use axum::middleware::{Next, map_response};
 use axum::response::{IntoResponse, Redirect, Response};
 use axum::routing::{get, patch, post, put};
-use axum::Router;
+use axum::{Json, Router};
 use reqwest::Client;
 use tokio::sync::broadcast;
 
 use crate::admin;
 use crate::alert::{AlertManager, AlertSettings};
-use crate::assets::serve_admin_asset;
+use crate::assets::{serve_admin_asset, serve_public_asset, serve_public_index};
 use crate::auth::{AdminCredential, SessionStore, hash_secret};
 use crate::cache::ResponseCache;
 use crate::config::{DEFAULT_ADMIN_PASSWORD, ServerConfig};
-use crate::db::GuardDatabase;
+use crate::db::{GuardDatabase, now_ms};
 use crate::geo::IpGeoResolver;
 use crate::guard::GuardEngine;
 use crate::ip::{parse_trusted_proxies, resolve_client_ip};
-use crate::models::{RequestLogRecord, RoutingSettings, RuntimeSettings};
-use crate::proxy::{handle_guarded_proxy, is_blocked_public_admin_path, is_guarded_path};
+use crate::models::{
+    PublicShortLinkCreateInput, RequestLogRecord, RoutingSettings, RuntimeSettings,
+    ShortLinkCreated,
+};
+use crate::proxy::{
+    handle_guarded_proxy, handle_guarded_short_link, is_blocked_public_admin_path,
+    is_guarded_path,
+};
+use crate::short_links::{
+    CreateShortLinkError, create_short_link_record, normalize_lookup_code, split_target_path,
+};
 use crate::upstream::{BackendPool, build_pool_from_records, probe_backend};
 
 #[derive(Default)]
@@ -364,67 +373,7 @@ fn render_public_version(provider: &str) -> String {
     }
 }
 
-/// Public homepage content: entry endpoint plus a concise built-in usage guide.
-const PUBLIC_HOME_BODY: &str = r##"<main class="stage home">
-  <div class="content">
-    <section class="entry-panel anim">
-      <div class="entry-intro">
-        <h2 class="entry-title">订阅转换入口</h2>
-        <p class="entry-desc">复制入口地址，按下方说明拼接你的订阅链接即可使用。</p>
-      </div>
-      <div class="endpoint-row">
-        <code id="entry-url" class="endpoint" aria-label="订阅转换入口地址">/sub</code>
-        <button id="copy" type="button" aria-live="polite">
-          <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5.5" y="5.5" width="8" height="8" rx="1.6"/><path d="M10.5 5.5V4.2A1.7 1.7 0 0 0 8.8 2.5H4.2A1.7 1.7 0 0 0 2.5 4.2v4.6a1.7 1.7 0 0 0 1.7 1.7h1.3"/></svg>
-          <span id="copy-label">复制地址</span>
-        </button>
-      </div>
-    </section>
 
-    <section id="usage-guide" class="guide-grid anim" aria-label="使用说明">
-      <article class="guide-card">
-        <div class="guide-head">
-          <span class="step-badge" aria-hidden="true">1</span>
-          <h2>如何拼接 URL</h2>
-        </div>
-        <ol class="steps">
-          <li>复制上方入口地址，在后面追加 <code class="k">?target=clash&amp;url=...</code>。</li>
-          <li><code class="k">target</code> 填转换格式，<code class="k">url</code> 填你的订阅地址。</li>
-          <li>把整个订阅地址做 URL 编码后作为 <code class="k">url</code> 的值；多个地址用 <code class="k">|</code> 分隔。</li>
-        </ol>
-        <div class="example">
-          <div class="example-head">
-            <span>转换地址示例</span>
-            <button id="copy-example" type="button" class="copy-mini" aria-live="polite"><span id="copy-example-label">复制示例</span></button>
-          </div>
-          <code id="example-url" aria-label="转换地址示例">http://127.0.0.1:27100/sub?target=clash&amp;url=https%3A%2F%2Fexample.com%2Fsub</code>
-        </div>
-      </article>
-
-      <article class="guide-card">
-        <div class="guide-head">
-          <span class="step-badge" aria-hidden="true">2</span>
-          <h2>常用参数</h2>
-        </div>
-        <dl class="params">
-          <div class="param">
-            <dt><code class="k">target</code></dt>
-            <dd><span class="req">必填</span> · 转换格式：clash、clashr、surge、v2ray、singbox、quan、mixed</dd>
-          </div>
-          <div class="param">
-            <dt><code class="k">url</code></dt>
-            <dd><span class="req">必填</span> · 你的订阅地址，整体需要 URL 编码；多个地址用 <code class="k">|</code> 分隔</dd>
-          </div>
-          <div class="param">
-            <dt><code class="k">config</code></dt>
-            <dd><span class="opt">可选</span> · 远程规则或配置地址</dd>
-          </div>
-        </dl>
-        <p class="tip">提示：如果订阅地址自身带有 <code class="k">?</code> 或 <code class="k">&amp;</code>，整段做 URL 编码后再拼接，可避免参数被截断。</p>
-      </article>
-    </section>
-  </div>
-</main>"##;
 
 /// Shared shell for every browser-facing public page (home and error pages).
 /// All styling, icons and scripts are inline: zero external assets, zero CDN requests.
@@ -864,24 +813,6 @@ fn render_public_page(
     apply_public_brand(&html, brand_name, brand_icon)
 }
 
-fn render_public_info_page_with_brand(brand_name: &str, brand_icon: &str) -> String {
-    let name = brand_name.trim();
-    let name = if name.is_empty() { "Subgate" } else { name };
-    let title = format!("{} · 订阅转换防护", escape_html_text(name));
-    render_public_page(
-        "index,follow",
-        &title,
-        PUBLIC_HOME_BODY,
-        brand_name,
-        brand_icon,
-    )
-}
-
-#[cfg(test)]
-fn render_public_info_page() -> String {
-    render_public_info_page_with_brand("Subgate", "")
-}
-
 fn render_public_error_page_with_brand(
     status: StatusCode,
     brand_name: &str,
@@ -957,11 +888,12 @@ fn public_allowed_methods(path: &str) -> Option<&'static str> {
         "/sub" => Some("GET,HEAD"),
         "/sub2clashr" | "/surge2clash" | "/getruleset" | "/getprofile" | "/render" | "/convert"
         | "/qx-rewrite" | "/qx-script" | "/version" | "/healthz" => Some("GET"),
+        _ if path.starts_with("/d/") => Some("GET,HEAD"),
         _ => None,
     }
 }
 
-const CSP_PUBLIC: &str = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; frame-ancestors 'none'; form-action 'none'";
+const CSP_PUBLIC: &str = "default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'";
 const CSP_ADMIN: &str = "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self'; frame-src 'none'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'";
 
 fn apply_security_headers(headers: &mut HeaderMap, admin: bool) {
@@ -1014,37 +946,143 @@ async fn admin_security_headers(req: Request<Body>, next: Next) -> Response {
     res
 }
 
-/// Public listener fallback: original subconverter endpoints (including /version)
-/// are proxied through the backend pool. Admin routes, management APIs, metrics,
-/// the web console and sensitive upstream admin endpoints are not exposed here.
+fn public_client_ip(
+    settings: &RuntimeSettings,
+    headers: &HeaderMap,
+    addr: SocketAddr,
+) -> String {
+    let trusted_proxies = parse_trusted_proxies(&settings.trusted_proxies).unwrap_or_default();
+    resolve_client_ip(
+        headers,
+        Some(addr.ip()),
+        settings.trust_proxy,
+        &trusted_proxies,
+    )
+}
+
+fn accepts_gzip(headers: &HeaderMap) -> bool {
+    headers
+        .get(header::ACCEPT_ENCODING)
+        .and_then(|value| value.to_str().ok())
+        .is_some_and(|value| value.to_ascii_lowercase().contains("gzip"))
+}
+
+fn json_error_response(status: StatusCode, msg: &str) -> Response {
+    let mut res = (status, Json(serde_json::json!({ "error": msg }))).into_response();
+    res.headers_mut()
+        .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    res
+}
+
+/// Public bootstrap config for the embedded converter page: branding and short
+/// link capability only. No admin metadata, upstream addresses or secrets.
+async fn public_converter_config(State(state): State<AppState>) -> Response {
+    let settings = state.get_settings();
+    let mut res = Json(serde_json::json!({
+        "brandName": settings.brand_name,
+        "brandIcon": settings.brand_icon,
+        "shortLink": {
+            "enabled": settings.short_link_enabled,
+            "defaultTtlDays": settings.short_link_default_ttl_days,
+            "slidingRenewal": settings.short_link_sliding_renewal,
+        },
+    }))
+    .into_response();
+    res.headers_mut()
+        .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    res
+}
+
+/// Public short link creation. Targets are validated to /sub conversion links
+/// only, requests are rate limited per IP, and the created entry follows the
+/// admin-configured default TTL.
+async fn create_public_short_link(
+    State(state): State<AppState>,
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Json(input): Json<PublicShortLinkCreateInput>,
+) -> Response {
+    let settings = state.get_settings();
+    if !settings.short_link_enabled {
+        return json_error_response(StatusCode::FORBIDDEN, "本站已关闭短链功能");
+    }
+    let client_ip = public_client_ip(&settings, &headers, addr);
+    if !state
+        .guard
+        .allow_short_link_create(&client_ip, &settings)
+    {
+        return json_error_response(StatusCode::TOO_MANY_REQUESTS, "短链创建过于频繁，请稍后再试");
+    }
+    let now = now_ms();
+    match create_short_link_record(
+        &state.db,
+        &input.target_path,
+        None,
+        None,
+        None,
+        settings.short_link_default_ttl_days,
+        now,
+    ) {
+        Ok(link) => {
+            let mut res = (
+                StatusCode::CREATED,
+                Json(ShortLinkCreated {
+                    path: format!("/d/{}", link.code),
+                    code: link.code,
+                    expires_at: link.expires_at,
+                    ttl_days: link.ttl_days,
+                }),
+            )
+                .into_response();
+            res.headers_mut()
+                .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+            res
+        }
+        Err(CreateShortLinkError::Invalid(msg)) | Err(CreateShortLinkError::Conflict(msg)) => {
+            json_error_response(StatusCode::BAD_REQUEST, &msg)
+        }
+        Err(CreateShortLinkError::Database(_)) => {
+            json_error_response(StatusCode::INTERNAL_SERVER_ERROR, "短链创建失败，请稍后重试")
+        }
+    }
+}
+
+/// Public listener fallback: embedded converter page, /d short links, original
+/// subconverter endpoints (including /version), and /ui/ assets. Admin routes,
+/// management APIs, metrics, the web console and upstream admin endpoints are
+/// never exposed here.
 async fn public_fallback_handler(
     State(state): State<AppState>,
     ConnectInfo(addr): ConnectInfo<SocketAddr>,
     req: Request<Body>,
 ) -> Response {
+    let method = req.method().clone();
     let path = req.uri().path().trim().to_string();
     let query_raw = req.uri().query().unwrap_or("").trim().to_string();
+    let headers = req.headers().clone();
 
     if is_blocked_public_admin_path(&path) {
         return public_error_response(&req, StatusCode::FORBIDDEN, &state);
     }
 
-    if path == "/" {
-        if req.method() != Method::GET && req.method() != Method::HEAD {
+    if path == "/" || path.starts_with("/ui/") {
+        if method != Method::GET && method != Method::HEAD {
             return public_error_response(&req, StatusCode::NOT_FOUND, &state);
         }
-        let settings = state.get_settings();
-        return body_response(
-            StatusCode::OK,
-            "text/html; charset=utf-8",
-            render_public_info_page_with_brand(&settings.brand_name, &settings.brand_icon),
-            req.method() == Method::HEAD,
-            "no-cache",
-        );
+        let gzip = accepts_gzip(&headers);
+        let mut res = if path == "/" {
+            serve_public_index(gzip)
+        } else {
+            serve_public_asset(&path, gzip)
+        };
+        if method == Method::HEAD {
+            *res.body_mut() = Body::empty();
+        }
+        return res;
     }
 
     if path == "/version" {
-        if req.method() != Method::GET && req.method() != Method::HEAD {
+        if method != Method::GET && method != Method::HEAD {
             return public_error_response(&req, StatusCode::NOT_FOUND, &state);
         }
         let settings = state.get_settings();
@@ -1053,12 +1091,12 @@ async fn public_fallback_handler(
             StatusCode::OK,
             "text/plain; charset=utf-8",
             body,
-            req.method() == Method::HEAD,
+            method == Method::HEAD,
             "no-store",
         );
     }
 
-    if req.method() == Method::OPTIONS {
+    if method == Method::OPTIONS {
         let Some(methods) = public_allowed_methods(&path) else {
             return public_error_response(&req, StatusCode::NOT_FOUND, &state);
         };
@@ -1081,8 +1119,61 @@ async fn public_fallback_handler(
         return res;
     }
 
+    if let Some(raw_code) = path.strip_prefix("/d/") {
+        if raw_code.is_empty() || raw_code.contains('/') {
+            return public_error_response(&req, StatusCode::NOT_FOUND, &state);
+        }
+        if method != Method::GET && method != Method::HEAD {
+            let mut res = public_error_response(&req, StatusCode::METHOD_NOT_ALLOWED, &state);
+            res.headers_mut()
+                .insert(header::ALLOW, HeaderValue::from_static("GET,HEAD"));
+            return res;
+        }
+        let settings = state.get_settings();
+        if !settings.short_link_enabled {
+            return public_error_response(&req, StatusCode::NOT_FOUND, &state);
+        }
+        let Some(code) = normalize_lookup_code(raw_code) else {
+            return public_error_response(&req, StatusCode::NOT_FOUND, &state);
+        };
+        let now = now_ms();
+        let link = match state.db.touch_short_link_access(
+            &code,
+            now,
+            settings.short_link_sliding_renewal,
+        ) {
+            Ok(Some(link)) => link,
+            Ok(None) => return public_error_response(&req, StatusCode::NOT_FOUND, &state),
+            Err(_) => {
+                return public_error_response(
+                    &req,
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    &state,
+                );
+            }
+        };
+        let (target_path, target_query) = split_target_path(&link.target_path);
+        if target_path != "/sub" {
+            return public_error_response(&req, StatusCode::NOT_FOUND, &state);
+        }
+        let client_ip = public_client_ip(&settings, &headers, addr);
+        // /d aliases are read-only GET/HEAD; never buffer client bodies.
+        return handle_guarded_short_link(
+            &state,
+            method,
+            &path,
+            &query_raw,
+            target_path,
+            target_query,
+            &code,
+            &headers,
+            Vec::new(),
+            client_ip,
+        )
+        .await;
+    }
+
     if is_guarded_path(&path) {
-        let method = req.method().clone();
         let allowed = public_allowed_methods(&path).unwrap_or("");
         let method_allowed = match method {
             Method::GET => allowed.contains("GET"),
@@ -1096,15 +1187,8 @@ async fn public_fallback_handler(
             }
             return res;
         }
-        let headers = req.headers().clone();
         let settings = state.get_settings();
-        let trusted_proxies = parse_trusted_proxies(&settings.trusted_proxies).unwrap_or_default();
-        let client_ip = resolve_client_ip(
-            &headers,
-            Some(addr.ip()),
-            settings.trust_proxy,
-            &trusted_proxies,
-        );
+        let client_ip = public_client_ip(&settings, &headers, addr);
         // Guarded public endpoints are read-only (GET/HEAD); never buffer client bodies.
         return handle_guarded_proxy(
             &state,
@@ -1161,10 +1245,13 @@ async fn admin_fallback_handler(State(state): State<AppState>, req: Request<Body
     not_found()
 }
 
-/// Public entrypoint router: guarded conversion endpoints + /healthz only.
+/// Public entrypoint router: converter UI/assets, /d short links, guarded
+/// conversion endpoints, public bootstrap/short-link APIs and /healthz.
 pub fn build_public_router(state: AppState) -> Router {
     Router::new()
         .route("/healthz", get(healthz))
+        .route("/api/public/config", get(public_converter_config))
+        .route("/api/public/short-links", post(create_public_short_link))
         .fallback(public_fallback_handler)
         .layer(map_response(public_cors_headers))
         .with_state(state)
@@ -1197,6 +1284,14 @@ pub fn build_admin_router(state: AppState) -> Router {
         .route(
             "/api/admin/blacklist/{id}",
             patch(admin::update_blacklist).delete(admin::delete_blacklist),
+        )
+        .route(
+            "/api/admin/short-links",
+            get(admin::list_short_links_handler).post(admin::create_short_link_handler),
+        )
+        .route(
+            "/api/admin/short-links/{id}",
+            patch(admin::update_short_link_handler).delete(admin::delete_short_link_handler),
         )
         .route(
             "/api/admin/settings",
@@ -1532,36 +1627,50 @@ mod tests {
         assert_eq!(info_page.headers().get("x-frame-options").unwrap(), "DENY");
         assert!(info_page.headers().get("content-security-policy").is_some());
         let info_html = info_page.text().await.unwrap();
-        assert!(info_html.contains("<title>Subgate · 订阅转换防护</title>"));
-        assert!(info_html.contains("订阅转换防护"));
+        assert!(info_html.contains("<title>Subgate · 订阅转换</title>"));
+        assert!(info_html.contains("<div id=\"app\">"));
+        assert!(info_html.contains("/ui/assets/"));
         assert!(!info_html.contains("github.com/geekMus"));
-        assert!(!info_html.contains("class=\"repo\""));
-        assert!(info_html.contains("id=\"theme\""));
-        assert!(info_html.contains("id=\"entry-url\""));
-        assert!(info_html.contains("id=\"usage-guide\""));
-        assert!(info_html.contains("id=\"example-url\""));
-        assert!(info_html.contains("id=\"copy-example\""));
-        assert!(info_html.contains("如何拼接 URL"));
-        assert!(info_html.contains("转换格式"));
-        assert!(info_html.contains("URL 编码"));
-        assert!(!info_html.contains("<h1"));
-        assert!(!info_html.contains("class=\"foot"));
-        assert!(!info_html.contains("class=\"quick"));
+        assert!(!info_html.contains("id=\"entry-url\""));
         assert!(!info_html.contains("app-version-info"));
         assert!(!info_html.contains("build-commit"));
         assert!(!info_html.contains("build-time"));
         assert!(!info_html.contains("build-branch"));
-        assert!(!info_html.contains("data-page="));
-        assert!(!info_html.contains("__SUBCONVERTER_GUARD"));
         assert!(!info_html.contains(env!("SUBGATE_VERSION")));
         assert!(!info_html.contains(env!("SUBGATE_BUILD_COMMIT")));
         assert!(!info_html.contains("humans.txt"));
         assert!(!info_html.contains("version.json"));
-        assert!(!info_html.contains("console.log"));
         assert!(!info_html.contains("__VERSION__"));
         assert!(!info_html.contains("__PAGE_BODY__"));
-        assert!(!info_html.contains("__BRANCH__"));
         assert!(!info_html.contains("/api/admin"));
+        let public_config: serde_json::Value = client
+            .get(format!("{public_base}/api/public/config"))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(public_config["brandName"], "Subgate");
+        assert_eq!(public_config["shortLink"]["enabled"], true);
+        assert_eq!(public_config["shortLink"]["defaultTtlDays"], 90);
+        assert_eq!(public_config["shortLink"]["slidingRenewal"], true);
+        assert!(public_config.get("shortLinkPublicBaseUrl").is_none());
+        if let Some(rest) = info_html.split("/ui/assets/").nth(1) {
+            let file = rest.split('"').next().unwrap_or("");
+            if !file.is_empty() {
+                let asset_res = client
+                    .get(format!("{public_base}/ui/assets/{file}"))
+                    .send()
+                    .await
+                    .unwrap();
+                assert_eq!(asset_res.status(), StatusCode::OK);
+                assert_eq!(
+                    asset_res.headers().get(header::CACHE_CONTROL).unwrap(),
+                    "public, max-age=31536000, immutable"
+                );
+            }
+        }
         let browser_404 = client
             .get(format!("{public_base}/admin"))
             .header(header::ACCEPT, "text/html")
@@ -2632,7 +2741,8 @@ mod tests {
             .unwrap();
         assert_eq!(public_info.status(), StatusCode::OK);
         let public_html = public_info.text().await.unwrap();
-        assert!(public_html.contains("<title>Subgate · 订阅转换防护</title>"));
+        assert!(public_html.contains("<title>Subgate · 订阅转换</title>"));
+        assert!(public_html.contains("/ui/assets/"));
         assert!(!public_html.contains(env!("SUBGATE_VERSION")));
         for path in [
             "/admin",
@@ -2907,20 +3017,6 @@ mod tests {
             render_public_version("mus"),
             format!("subgate v{v} provided by mus\n")
         );
-        let home = render_public_info_page();
-        assert!(home.contains("<title>Subgate · 订阅转换防护</title>"));
-        assert!(home.contains("id=\"entry-url\""));
-        assert!(home.contains("id=\"usage-guide\""));
-        assert!(home.contains("id=\"example-url\""));
-        assert!(home.contains("id=\"copy-example\""));
-        assert!(!home.contains("class=\"repo\""));
-        assert!(!home.contains("github.com/geekMus"));
-        assert!(!home.contains("app-version-info"));
-        assert!(!home.contains("build-commit"));
-        assert!(!home.contains(env!("SUBGATE_VERSION")));
-        assert!(!home.contains("humans.txt"));
-        assert!(!home.contains("version.json"));
-        assert!(!home.contains("__PAGE_BODY__"));
         let not_found_page = render_public_error_page(StatusCode::NOT_FOUND);
         assert!(not_found_page.contains("404 · Subgate"));
         assert!(not_found_page.contains("页面不存在"));
@@ -3617,6 +3713,8 @@ mod tests {
                     failover: false,
                     attempts: Vec::new(),
                     cache_status: None,
+                    short_code: None,
+                    resolved_url: None,
                 })
                 .unwrap();
         }
@@ -5240,17 +5338,16 @@ mod tests {
         assert_eq!(me["brandName"], "My Panel");
         assert_eq!(me["brandIcon"], icon);
 
-        let public_home = client
-            .get(format!("{public_base}/"))
+        let public_config: serde_json::Value = client
+            .get(format!("{public_base}/api/public/config"))
             .send()
             .await
             .unwrap()
-            .text()
+            .json()
             .await
             .unwrap();
-        assert!(public_home.contains("<title>My Panel · 订阅转换防护</title>"));
-        assert!(public_home.contains("<span class=\"brand\">My Panel</span>"));
-        assert!(public_home.contains(icon));
+        assert_eq!(public_config["brandName"], "My Panel");
+        assert_eq!(public_config["brandIcon"], icon);
 
         let mut bad = saved;
         bad["brandIcon"] = json!("https://example.com/icon.png");
@@ -5883,5 +5980,346 @@ mod tests {
             .send().await.unwrap();
         assert!(deleted.status().is_success());
         assert!(state.db.get_converter(legacy.id).unwrap().is_none());
+    }
+
+    #[tokio::test]
+    async fn public_short_link_flow_admin_management_and_logs() {
+        let upstream_router = Router::new()
+            .route("/version", axum_get(|| async { "subconverter v0.9.0 mock" }))
+            .route(
+                "/sub",
+                axum_get(
+                    |axum::extract::Query(q): axum::extract::Query<
+                        std::collections::HashMap<String, String>,
+                    >| async move {
+                        let target = q.get("target").map(String::as_str).unwrap_or("unknown");
+                        Response::builder()
+                            .status(StatusCode::OK)
+                            .header("content-type", "text/plain; charset=utf-8")
+                            .header(
+                                "subscription-userinfo",
+                                "upload=1; download=2; total=10; expire=1893456000",
+                            )
+                            .body(Body::from(format!(
+                                "proxies:\n  - name: mock-node-{target}\n"
+                            )))
+                            .unwrap()
+                    },
+                ),
+            );
+        let up_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let up_addr = up_listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            axum::serve(up_listener, upstream_router).await.unwrap();
+        });
+
+        let mut cfg = ServerConfig::from_env();
+        cfg.host = "127.0.0.1".into();
+        cfg.port = 0;
+        cfg.admin_host = "127.0.0.1".into();
+        cfg.admin_port = 0;
+        cfg.admin_password = Some("shortlink-admin-secret".into());
+        cfg.db_path = ":memory:".into();
+        cfg.dev_frontend_url = None;
+        cfg.default_settings.rate_limit_enabled = false;
+        cfg.default_settings.sub_id_rate_limit_enabled = false;
+        cfg.default_settings.snapshot_enabled = false;
+        cfg.default_settings.short_link_enabled = true;
+        cfg.default_settings.short_link_default_ttl_days = 90;
+        cfg.default_settings.short_link_sliding_renewal = true;
+        cfg.default_settings.short_link_create_per_minute = 10;
+        let state = AppState::new(cfg).unwrap();
+        seed_test_backend(&state, "shortlink backend", &format!("http://{up_addr}"), "");
+        let (public_base, admin_base) = spawn_dual(state.clone()).await;
+        let client = Client::new();
+        let auth = |req: reqwest::RequestBuilder| req.bearer_auth("shortlink-admin-secret");
+        let day = 86_400_000_i64;
+
+        // Admin APIs reject anonymous access.
+        assert_eq!(
+            client
+                .get(format!("{admin_base}/api/admin/short-links"))
+                .send()
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::UNAUTHORIZED
+        );
+
+        // Public creation validates targets and returns a本站 /d path.
+        let target = "/sub?target=clash&url=https%3A%2F%2Fexample.com%2Fsub%3Ftoken%3Dshortlinktoken1234&emoji=true";
+        for bad in ["/admin?x=1", "https://evil.example/admin?x=1", "/sub?target=clash"] {
+            let res = client
+                .post(format!("{public_base}/api/public/short-links"))
+                .json(&json!({ "targetPath": bad }))
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(res.status(), StatusCode::BAD_REQUEST, "bad target {bad}");
+        }
+        let created_res = client
+            .post(format!("{public_base}/api/public/short-links"))
+            .json(&json!({ "targetPath": target }))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(created_res.status(), StatusCode::CREATED);
+        let created: serde_json::Value = created_res.json().await.unwrap();
+        let code = created["code"].as_str().unwrap().to_string();
+        assert_eq!(code.len(), 8);
+        assert_eq!(created["path"], format!("/d/{code}"));
+        assert_eq!(created["ttlDays"], 90);
+        let created_at = now_ms();
+        let created_expiry = created["expiresAt"].as_i64().unwrap();
+        assert!(created_expiry > created_at + 89 * day);
+        assert!(created_expiry <= created_at + 91 * day);
+
+        // /d/<code> reuses the conversion pipeline and produces one detailed log row.
+        let short_res = client
+            .get(format!("{public_base}/d/{code}"))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(short_res.status(), StatusCode::OK);
+        assert_eq!(short_res.headers().get("x-subgate-action").unwrap(), "allow");
+        let short_body = short_res.text().await.unwrap();
+        assert!(short_body.contains("mock-node-clash"), "{short_body}");
+        let logs = state
+            .db
+            .query_logs(&crate::db::LogQueryFilter {
+                q: Some(code.clone()),
+                page: 1,
+                page_size: 20,
+                ..Default::default()
+            })
+            .unwrap();
+        assert_eq!(logs.total, 1);
+        let log = &logs.items[0];
+        assert_eq!(log.path, format!("/d/{code}"));
+        assert_eq!(log.short_code.as_deref(), Some(code.as_str()));
+        assert_eq!(log.target, "clash");
+        assert!(log.resolved_url.as_deref().unwrap().contains("/sub?target=clash"));
+        assert!(log.request_url.ends_with(&format!("/d/{code}")));
+        assert!(log.sub_ids.iter().any(|id| id == "shortlinktoken1234"));
+        assert_eq!(log.response_kind.as_deref(), Some("subscription"));
+        assert!(log.node_count.is_some());
+
+        // Admin list and log detail expose the short code and resolved link.
+        let list: serde_json::Value = auth(
+            client.get(format!("{admin_base}/api/admin/short-links?page=1&pageSize=20")),
+        )
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+        assert_eq!(list["total"], 1);
+        assert_eq!(list["items"][0]["code"], code);
+        assert_eq!(list["items"][0]["targetPath"], target);
+        assert_eq!(list["items"][0]["accessCount"], 1);
+        let link_id = list["items"][0]["id"].as_i64().unwrap();
+        let detail: serde_json::Value = auth(
+            client.get(format!("{admin_base}/api/admin/logs/{}", log.id)),
+        )
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+        assert_eq!(detail["shortCode"], code);
+        assert!(detail["resolvedUrl"]
+            .as_str()
+            .unwrap()
+            .contains("/sub?target=clash"));
+        let csv = auth(
+            client.get(format!("{admin_base}/api/admin/logs/export?format=csv")),
+        )
+        .send()
+        .await
+        .unwrap()
+        .text()
+        .await
+        .unwrap();
+        assert!(csv.contains("short_code,resolved_url"));
+        assert!(csv.contains(&code));
+
+        // Remaining one day -> a valid hit renews expiry to ~90 days from now.
+        let renewal_now = now_ms();
+        state
+            .db
+            .insert_short_link(
+                "near2345",
+                "/sub?target=clash&url=https%3A%2F%2Fexample.com%2Fsub",
+                "near expiry",
+                90,
+                renewal_now + day,
+                renewal_now,
+            )
+            .unwrap();
+        let renewed_res = client
+            .get(format!("{public_base}/d/near2345"))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(renewed_res.status(), StatusCode::OK);
+        let renewed_row = state.db.get_short_link_by_code("near2345").unwrap().unwrap();
+        assert!(renewed_row.expires_at >= renewal_now + 89 * day);
+        assert_eq!(renewed_row.access_count, 1);
+
+        // Settings expose and validate short link fields.
+        let mut settings: serde_json::Value = auth(
+            client.get(format!("{admin_base}/api/admin/settings")),
+        )
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+        assert_eq!(settings["shortLinkEnabled"], true);
+        assert_eq!(settings["shortLinkDefaultTtlDays"], 90);
+        assert_eq!(settings["shortLinkSlidingRenewal"], true);
+        assert_eq!(settings["shortLinkPublicBaseUrl"], "");
+        assert_eq!(settings["shortLinkCreatePerMinute"], 10);
+        settings["shortLinkPublicBaseUrl"] = json!("https://sub.example.com/");
+        settings["shortLinkDefaultTtlDays"] = json!(45);
+        settings["shortLinkCreatePerMinute"] = json!(20);
+        let saved: serde_json::Value = auth(
+            client.put(format!("{admin_base}/api/admin/settings")),
+        )
+        .json(&settings)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+        assert_eq!(saved["shortLinkPublicBaseUrl"], "https://sub.example.com");
+        assert_eq!(saved["shortLinkDefaultTtlDays"], 45);
+        assert_eq!(saved["shortLinkCreatePerMinute"], 20);
+        let mut bad_settings = saved.clone();
+        bad_settings["shortLinkPublicBaseUrl"] = json!("https://sub.example.com/path");
+        let bad_res = auth(
+            client.put(format!("{admin_base}/api/admin/settings")),
+        )
+        .json(&bad_settings)
+        .send()
+        .await
+        .unwrap();
+        assert_eq!(bad_res.status(), StatusCode::BAD_REQUEST);
+
+        // Admin update/disable/renew/delete lifecycle.
+        let disabled: serde_json::Value = auth(
+            client.patch(format!("{admin_base}/api/admin/short-links/{link_id}")),
+        )
+        .json(&json!({ "note": "updated note", "enabled": false }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+        assert_eq!(disabled["enabled"], false);
+        assert_eq!(disabled["note"], "updated note");
+        assert_eq!(
+            client
+                .get(format!("{public_base}/d/{code}"))
+                .send()
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::NOT_FOUND
+        );
+        let reenabled: serde_json::Value = auth(
+            client.patch(format!("{admin_base}/api/admin/short-links/{link_id}")),
+        )
+        .json(&json!({ "enabled": true, "ttlDays": 7 }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+        assert_eq!(reenabled["enabled"], true);
+        assert_eq!(reenabled["ttlDays"], 7);
+        let reenabled_expiry = reenabled["expiresAt"].as_i64().unwrap();
+        assert!(reenabled_expiry > now_ms() + 6 * day);
+
+        // Duplicate custom code conflict.
+        let duplicate = auth(
+            client.post(format!("{admin_base}/api/admin/short-links")),
+        )
+        .json(&json!({
+            "targetPath": "/sub?target=clash&url=https%3A%2F%2Fexample.com%2Fsub",
+            "code": code
+        }))
+        .send()
+        .await
+        .unwrap();
+        assert_eq!(duplicate.status(), StatusCode::CONFLICT);
+
+        // Creation rate limit and global switch.
+        let mut live = state.get_settings();
+        live.short_link_create_per_minute = 1;
+        live.short_link_public_base_url = String::new();
+        state.set_settings(live.clone());
+        let limited = client
+            .post(format!("{public_base}/api/public/short-links"))
+            .json(&json!({ "targetPath": target }))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(limited.status(), StatusCode::TOO_MANY_REQUESTS);
+        live.short_link_enabled = false;
+        state.set_settings(live.clone());
+        assert_eq!(
+            client
+                .get(format!("{public_base}/d/{code}"))
+                .send()
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::NOT_FOUND
+        );
+        let disabled_create = client
+            .post(format!("{public_base}/api/public/short-links"))
+            .json(&json!({ "targetPath": target }))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(disabled_create.status(), StatusCode::FORBIDDEN);
+        live.short_link_enabled = true;
+        state.set_settings(live);
+
+        let deleted = auth(
+            client.delete(format!("{admin_base}/api/admin/short-links/{link_id}")),
+        )
+        .send()
+        .await
+        .unwrap();
+        assert_eq!(deleted.status(), StatusCode::OK);
+        assert_eq!(
+            client
+                .get(format!("{public_base}/d/{code}"))
+                .send()
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::NOT_FOUND
+        );
+        // Logs retain the short code and resolved URL even after deletion.
+        let retained = state
+            .db
+            .query_logs(&crate::db::LogQueryFilter {
+                q: Some(code.clone()),
+                page: 1,
+                page_size: 20,
+                ..Default::default()
+            })
+            .unwrap();
+        assert_eq!(retained.total, 1);
+        assert_eq!(retained.items[0].short_code.as_deref(), Some(code.as_str()));
     }
 }

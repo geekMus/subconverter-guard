@@ -5,11 +5,11 @@ WORKDIR /app
 COPY package.json bun.lock* ./
 RUN bun install --frozen-lockfile || bun install
 
-COPY index.html vite.config.ts tsconfig.json tsconfig.web.json ./
+COPY index.html vite.config.ts vite.public.config.ts tsconfig.json tsconfig.web.json ./
 COPY src ./src
 RUN bun run build:web
 
-# 2) Build Rust single binary with embedded dist/web
+# 2) Build Rust single binary with embedded dist/web and dist/public
 FROM rust:alpine AS rust-builder
 RUN apk add --no-cache musl-dev gcc make pkgconfig
 
@@ -28,6 +28,7 @@ RUN mkdir -p server && for dep in \
 
 COPY server ./server
 COPY --from=web-builder /app/dist/web ./dist/web
+COPY --from=web-builder /app/dist/public ./dist/public
 
 ARG APP_VERSION=""
 ARG APP_COMMIT=""

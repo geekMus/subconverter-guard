@@ -17,6 +17,7 @@ on:
       - 'build.rs'
       - 'Dockerfile'
       - 'vite.config.ts'
+      - 'vite.public.config.ts'
       - 'tsconfig*.json'
   # 手动触发只允许在 main 上执行，并使用同样的自动日期版本与 latest 校验。
   workflow_dispatch:

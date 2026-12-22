@@ -133,6 +133,10 @@ pub struct RequestLogRecord {
     pub failover: bool,
     pub attempts: Vec<AttemptRecord>,
     pub cache_status: Option<String>,
+    /// 请求经由本站短链时记录的短码
+    pub short_code: Option<String>,
+    /// 短链解析后的完整正常转换链接（仅在经由短链访问时记录）
+    pub resolved_url: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -169,6 +173,62 @@ pub struct NewRequestLog {
     pub failover: bool,
     pub attempts: Vec<AttemptRecord>,
     pub cache_status: Option<String>,
+    pub short_code: Option<String>,
+    pub resolved_url: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ShortLinkRecord {
+    pub id: i64,
+    pub code: String,
+    pub target_path: String,
+    pub note: String,
+    pub ttl_days: i64,
+    pub enabled: bool,
+    pub expires_at: i64,
+    pub created_at: i64,
+    pub updated_at: i64,
+    pub last_accessed_at: Option<i64>,
+    pub access_count: i64,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ShortLinkCreateInput {
+    pub target_path: String,
+    #[serde(default)]
+    pub code: Option<String>,
+    #[serde(default)]
+    pub note: Option<String>,
+    #[serde(default)]
+    pub ttl_days: Option<i64>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ShortLinkPatch {
+    #[serde(default)]
+    pub note: Option<String>,
+    #[serde(default)]
+    pub enabled: Option<bool>,
+    #[serde(default)]
+    pub ttl_days: Option<i64>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PublicShortLinkCreateInput {
+    pub target_path: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ShortLinkCreated {
+    pub code: String,
+    pub path: String,
+    pub expires_at: i64,
+    pub ttl_days: i64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -413,6 +473,16 @@ pub struct RuntimeSettings {
     pub snapshot_max_count: i64,
     /// 订阅快照压缩存储总容量上限（MB）
     pub snapshot_max_total_mb: i64,
+    /// 是否启用本站短链生成与 /d/<code> 访问
+    pub short_link_enabled: bool,
+    /// 新建短链的默认有效期（天）
+    pub short_link_default_ttl_days: i64,
+    /// 有效访问时是否自动顺延有效期
+    pub short_link_sliding_renewal: bool,
+    /// 公开页面/短链的对外基础地址（后台复制完整短链使用，留空则使用相对路径）
+    pub short_link_public_base_url: String,
+    /// 公开创建短链接口的每 IP 每分钟次数上限
+    pub short_link_create_per_minute: u32,
 }
 
 impl Default for RuntimeSettings {
@@ -440,6 +510,11 @@ impl Default for RuntimeSettings {
             snapshot_retention_days: 30,
             snapshot_max_count: 1000,
             snapshot_max_total_mb: 200,
+            short_link_enabled: true,
+            short_link_default_ttl_days: 90,
+            short_link_sliding_renewal: true,
+            short_link_public_base_url: String::new(),
+            short_link_create_per_minute: 10,
         }
     }
 }

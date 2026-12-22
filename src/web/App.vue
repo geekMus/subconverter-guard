@@ -13,6 +13,7 @@ import {
   Boxes,
   Gauge,
   LayoutDashboard,
+  Link2,
   LogOut,
   Menu,
   RefreshCw,
@@ -38,6 +39,7 @@ import NotificationsView from "./components/NotificationsView.vue";
 import OverviewView from "./components/OverviewView.vue";
 import QuickBanModal from "./components/QuickBanModal.vue";
 import SettingsView from "./components/SettingsView.vue";
+import ShortLinksView from "./components/ShortLinksView.vue";
 import SubscriptionsView from "./components/SubscriptionsView.vue";
 import SystemView from "./components/SystemView.vue";
 import BrandMark from "./components/ui/BrandMark.vue";
@@ -50,6 +52,7 @@ import VersionDialog from "./components/VersionDialog.vue";
 type TabKey =
   | "overview"
   | "logs"
+  | "shortlinks"
   | "blacklist"
   | "subscriptions"
   | "backends"
@@ -69,6 +72,7 @@ interface NavItem {
 const NAV_ITEMS: NavItem[] = [
   { key: "overview", label: "概览", title: "运行概览", group: "监控", icon: LayoutDashboard },
   { key: "logs", label: "请求日志", title: "请求日志", group: "监控", icon: ScrollText },
+  { key: "shortlinks", label: "短链", title: "短链管理", group: "监控", icon: Link2 },
   { key: "blacklist", label: "黑名单", title: "黑名单", group: "监控", icon: ShieldBan },
   { key: "subscriptions", label: "订阅", title: "订阅统计", group: "监控", icon: Gauge },
   { key: "backends", label: "后端", title: "后端", group: "服务", icon: Server },
@@ -91,6 +95,7 @@ const NAV_GROUPS = computed(() => {
 const TAB_KEYS: TabKey[] = [
   "overview",
   "logs",
+  "shortlinks",
   "blacklist",
   "subscriptions",
   "backends",
@@ -613,6 +618,12 @@ onBeforeUnmount(() => {
             :backends="pool?.items ?? []"
             @consume-preset="logPreset = null"
             @quick-ban="openQuickBan"
+            @notify="notify"
+          />
+
+          <ShortLinksView
+            v-else-if="activeTab === 'shortlinks'"
+            key="shortlinks"
             @notify="notify"
           />
 
