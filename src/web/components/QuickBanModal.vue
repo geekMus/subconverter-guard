@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { BlacklistInput, BlacklistType } from "@shared/types";
 import { ShieldBan } from "lucide-vue-next";
-import { computed, ref, watch } from "vue";
+import { computed, nextTick, ref, watch } from "vue";
 import { BLACKLIST_TYPE_META } from "../format";
 import UiButton from "./ui/UiButton.vue";
 import UiDialog from "./ui/UiDialog.vue";
@@ -14,20 +14,24 @@ const props = withDefaults(
     initialPattern?: string;
     initialReason?: string;
     submitting?: boolean;
+    serverError?: string;
   }>(),
-  { submitting: false },
+  { submitting: false, serverError: "" },
 );
 
 const emit = defineEmits<{
   close: [];
   submit: [payload: BlacklistInput];
+  clearError: [];
 }>();
 
 const type = ref<string>("ip");
 const pattern = ref("");
 const reason = ref("");
 const duration = ref<string>("permanent");
-const error = ref("");
+const localError = ref("");
+const displayError = computed(() => localError.value || props.serverError.trim());
+const patternRef = ref<{ focus: () => void } | null>(null);
 
 const DURATION_OPTIONS = [
   { label: "1 小时", value: "60" },
@@ -54,22 +58,34 @@ watch(
       pattern.value = props.initialPattern ?? "";
       reason.value = props.initialReason ?? "";
       duration.value = "permanent";
-      error.value = "";
+      localError.value = "";
     }
   },
 );
 
 watch([type, pattern], () => {
-  if (error.value) error.value = "";
+  if (localError.value) localError.value = "";
+  if (props.serverError) emit("clearError");
 });
 
-function handleSubmit() {
+watch(
+  () => props.serverError,
+  async (message) => {
+    if (!message) return;
+    await nextTick();
+    patternRef.value?.focus();
+  },
+);
+
+async function handleSubmit() {
   if (props.submitting) return;
   if (!pattern.value.trim()) {
-    error.value = "请输入要拦截的内容";
+    localError.value = "请输入要拦截的内容";
+    await nextTick();
+    patternRef.value?.focus();
     return;
   }
-  error.value = "";
+  localError.value = "";
   const expiresInMinutes = duration.value === "permanent" ? null : Number(duration.value);
   emit("submit", {
     type: type.value as BlacklistType,
@@ -98,13 +114,18 @@ function handleSubmit() {
       </div>
 
       <div>
-        <label class="st-label">要拦截的内容</label>
+        <label class="st-label st-label--required" for="quick-ban-pattern">要拦截的内容</label>
         <el-input
+          id="quick-ban-pattern"
+          ref="patternRef"
           v-model="pattern"
           :placeholder="currentMeta.placeholder"
           class="mono"
+          :class="{ 'st-field-invalid': Boolean(displayError) }"
+          :aria-invalid="Boolean(displayError)"
           autofocus
         />
+        <p v-if="displayError" class="st-field-error" role="alert">{{ displayError }}</p>
       </div>
 
       <div>
@@ -130,15 +151,6 @@ function handleSubmit() {
           placeholder="例如 高频异常调用 / 未知订阅来源"
         />
       </div>
-
-      <el-alert
-        v-if="error"
-        :title="error"
-        type="error"
-        :closable="false"
-        show-icon
-        class="st-el-alert"
-      />
 
     </form>
     <template #footer>

@@ -28,17 +28,19 @@ import {
   Square,
   Trash2,
 } from "lucide-vue-next";
-import { computed, onBeforeUnmount, onMounted, reactive, ref } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 import { api } from "../api";
 import { branding } from "../branding";
 import { copyToClipboard } from "../clipboard";
 import {
   dockerFormFromConfig,
-  dockerFormToConfig,
   emptyDockerForm,
   engineImageRepository,
   imageMatchesEngine,
+  parseEnvTextChecked,
   resolveEngineImage,
+  validateDockerForm,
+  type DockerFormErrors,
   type DockerFormState,
 } from "../converterDockerForm";
 import {
@@ -473,6 +475,60 @@ const installModal = reactive({
   error: "",
 });
 const installDockerForm = reactive<DockerFormState>(emptyDockerForm());
+const installErrors = reactive<DockerFormErrors>({});
+
+const DOCKER_ERROR_KEYS = new Set(["network", "ipAddress", "restartPolicy", "mounts", "ports", "dns", "extraHosts"]);
+
+function isDockerErrorKey(key: string): boolean {
+  return DOCKER_ERROR_KEYS.has(key) || /^(mount|port)\.\d+\./.test(key);
+}
+
+function replaceErrors(target: DockerFormErrors, next: DockerFormErrors) {
+  for (const key of Object.keys(target)) delete target[key];
+  Object.assign(target, next);
+}
+
+function clearDockerErrors(target: DockerFormErrors) {
+  for (const key of Object.keys(target)) {
+    if (isDockerErrorKey(key)) delete target[key];
+  }
+}
+
+async function focusFieldError(formId: string) {
+  await nextTick();
+  const form = document.getElementById(formId);
+  if (!form) return;
+  const target = form.querySelector<HTMLElement>(".st-field-invalid, .st-field-error");
+  if (!target) return;
+  target.scrollIntoView({ block: "center", behavior: "smooth" });
+  const focusable = target.matches("input, textarea, button")
+    ? target
+    : target.querySelector<HTMLElement>("input:not([type='hidden']), textarea, button");
+  focusable?.focus({ preventScroll: true });
+}
+
+async function scrollFormToTop(formId: string) {
+  await nextTick();
+  const form = document.getElementById(formId);
+  form?.closest<HTMLElement>(".st-dialog-body")?.scrollTo({ top: 0, behavior: "smooth" });
+}
+
+function serverFieldError(message: string, mode: "install" | "config"): string | null {
+  if (mode === "install") {
+    if (/实例名称|同名.*实例|实例.*已存在/.test(message)) return "name";
+    if (/镜像/.test(message)) return "image";
+    if (/环境变量/.test(message)) return "envText";
+    if (/容器端口|端口需在/.test(message)) return "port";
+  }
+  if (/容器 IP|固定容器 IP|bridge 网络|子网/.test(message)) return "ipAddress";
+  if (/DNS/.test(message)) return "dns";
+  if (/额外 Hosts/.test(message)) return "extraHosts";
+  if (/端口映射/.test(message)) return "ports";
+  if (/挂载/.test(message)) return "mounts";
+  if (/Docker 网络|网络名称|host 或 none/.test(message)) return "network";
+  if (/重启策略/.test(message)) return "restartPolicy";
+  return null;
+}
 
 const installEngines = computed(() =>
   catalogEngines.value.length > 0 ? catalogEngines.value : [FALLBACK_ENGINE],
@@ -509,6 +565,7 @@ function applyEngineDefaults(engineId = installModal.engine) {
 function onInstallEngineChange(value: string) {
   installModal.engine = value;
   applyEngineDefaults(value);
+  replaceErrors(installErrors, {});
   installModal.error = "";
 }
 
@@ -526,49 +583,81 @@ function openInstall() {
     submitting: false,
     error: "",
   });
+  replaceErrors(installErrors, {});
   Object.assign(installDockerForm, emptyDockerForm());
   applyEngineDefaults("subconverter");
   void loadDockerNetworks();
 }
 
-function parseEnvText(raw: string): Record<string, string> {
-  const env: Record<string, string> = {};
-  for (const line of raw.split("\n")) {
-    const trimmed = line.trim();
-    if (!trimmed || trimmed.startsWith("#")) continue;
-    const idx = trimmed.indexOf("=");
-    if (idx <= 0) continue;
-    env[trimmed.slice(0, idx).trim()] = trimmed.slice(idx + 1).trim();
-  }
-  return env;
-}
+watch(() => installModal.name, () => {
+  delete installErrors.name;
+  installModal.error = "";
+});
+watch(() => installModal.port, () => {
+  delete installErrors.port;
+  installModal.error = "";
+});
+watch([() => installModal.imagePreset, () => installModal.customImage], () => {
+  delete installErrors.image;
+  installModal.error = "";
+});
+watch(() => installModal.envText, () => {
+  delete installErrors.envText;
+  installModal.error = "";
+});
+watch([() => installModal.autoUpdate, () => installModal.updateIntervalSec], () => {
+  delete installErrors.updateIntervalSec;
+});
+watch(
+  installDockerForm,
+  () => {
+    clearDockerErrors(installErrors);
+    installModal.error = "";
+  },
+  { deep: true },
+);
 
 async function submitInstall() {
   if (installModal.submitting) return;
+  installModal.error = "";
+  const errors: DockerFormErrors = {};
   const name = installModal.name.trim();
-  if (name.length < 2) {
-    installModal.error = "请输入 2-40 个字符的实例名称（字母、数字、-、_）";
-    return;
+  if (!name) {
+    errors.name = "请输入实例名称";
+  } else if (name.length < 2 || name.length > 40) {
+    errors.name = "实例名称需为 2–40 个字符";
+  } else if (!/^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(name)) {
+    errors.name = "实例名称仅允许字母、数字、连字符和下划线，且需以字母或数字开头";
   }
-  const port = Number(installModal.port) || 0;
-  if (port < 1 || port > 65535) {
-    installModal.error = "端口需在 1–65535 之间";
-    return;
+  const port = Number(installModal.port);
+  if (!Number.isInteger(port) || port < 1 || port > 65535) {
+    errors.port = "容器端口需为 1–65535 的整数";
   }
   const resolvedImage = installResolvedImage.value.trim();
   if (!resolvedImage) {
-    installModal.error = "请选择镜像或填写自定义镜像 / 标签";
-    return;
+    errors.image = installModal.imagePreset === "custom" ? "请填写自定义镜像或标签" : "请选择镜像";
+  } else if (
+    resolvedImage.length > 255 ||
+    !/^[A-Za-z0-9._\-/@:]+$/.test(resolvedImage) ||
+    resolvedImage.includes("..")
+  ) {
+    errors.image = "镜像地址格式无效";
+  } else if (!imageMatchesEngine(selectedInstallEngine.value, resolvedImage)) {
+    errors.image = `仅允许使用官方镜像仓库 ${installImageRepository.value}`;
   }
-  if (!imageMatchesEngine(selectedInstallEngine.value, resolvedImage)) {
-    installModal.error = `所选转换器仅允许使用官方镜像仓库 ${installImageRepository.value}，请调整镜像地址`;
-    return;
+  const envResult = parseEnvTextChecked(installModal.envText);
+  if (envResult.error) errors.envText = envResult.error;
+  if (installModal.autoUpdate) {
+    const interval = Number(installModal.updateIntervalSec);
+    if (!Number.isInteger(interval) || interval < 60 || interval > 86400) {
+      errors.updateIntervalSec = "检查间隔需为 60–86400 秒";
+    }
   }
-  let dockerConfig;
-  try {
-    dockerConfig = dockerFormToConfig(installDockerForm);
-  } catch (err) {
-    installModal.error = errMessage(err);
+  const dockerResult = validateDockerForm(installDockerForm);
+  Object.assign(errors, dockerResult.errors);
+  replaceErrors(installErrors, errors);
+  if (Object.keys(errors).length > 0 || !dockerResult.config) {
+    await focusFieldError("converter-install-form");
     return;
   }
   const payload: Record<string, unknown> = {
@@ -577,21 +666,28 @@ async function submitInstall() {
     driver: "docker",
     image: resolvedImage,
     port,
-    env: parseEnvText(installModal.envText),
-    dockerConfig,
+    env: envResult.env,
+    dockerConfig: dockerResult.config,
     autoUpdate: installModal.autoUpdate,
-    updateIntervalSec: Math.min(86400, Math.max(60, Number(installModal.updateIntervalSec) || 3600)),
+    updateIntervalSec: installModal.autoUpdate ? Number(installModal.updateIntervalSec) : 3600,
   };
   installModal.submitting = true;
-  installModal.error = "";
   try {
     const res = await api.installConverterAsync(payload as never);
     installModal.open = false;
     await startTrackedTask(res.task);
   } catch (err) {
-    installModal.error = errMessage(err);
+    const message = errMessage(err);
     await reloadInstances();
     emit("refresh");
+    const field = serverFieldError(message, "install");
+    if (field) {
+      installErrors[field] = message;
+      await focusFieldError("converter-install-form");
+    } else {
+      installModal.error = message;
+      await scrollFormToTop("converter-install-form");
+    }
   } finally {
     installModal.submitting = false;
   }
@@ -748,6 +844,16 @@ const configModal = reactive({
   error: "",
 });
 const configDockerForm = reactive<DockerFormState>(emptyDockerForm());
+const configErrors = reactive<DockerFormErrors>({});
+
+watch(
+  configDockerForm,
+  () => {
+    clearDockerErrors(configErrors);
+    configModal.error = "";
+  },
+  { deep: true },
+);
 
 function openConfig(inst: ConverterInstanceView) {
   if (inst.driver !== "docker") return;
@@ -756,29 +862,37 @@ function openConfig(inst: ConverterInstanceView) {
   configModal.name = inst.name;
   configModal.submitting = false;
   configModal.error = "";
+  replaceErrors(configErrors, {});
   Object.assign(configDockerForm, dockerFormFromConfig(inst.dockerConfig));
   void loadDockerNetworks();
 }
 
 async function submitConfig() {
   if (configModal.submitting) return;
-  let cfg;
-  try {
-    cfg = dockerFormToConfig(configDockerForm);
-  } catch (err) {
-    configModal.error = errMessage(err);
+  configModal.error = "";
+  const result = validateDockerForm(configDockerForm);
+  replaceErrors(configErrors, result.errors);
+  if (!result.config) {
+    await focusFieldError("converter-config-form");
     return;
   }
   configModal.submitting = true;
-  configModal.error = "";
   try {
-    const res = await api.patchConverterAsync(configModal.id, { dockerConfig: cfg });
+    const res = await api.patchConverterAsync(configModal.id, { dockerConfig: result.config });
     configModal.open = false;
     await startTrackedTask(res.task);
   } catch (err) {
-    configModal.error = errMessage(err);
+    const message = errMessage(err);
     await reloadInstances();
     emit("refresh");
+    const field = serverFieldError(message, "config");
+    if (field) {
+      configErrors[field] = message;
+      await focusFieldError("converter-config-form");
+    } else {
+      configModal.error = message;
+      await scrollFormToTop("converter-config-form");
+    }
   } finally {
     configModal.submitting = false;
   }
@@ -849,7 +963,6 @@ onBeforeUnmount(() => {
             <div class="st-docker-gate-title-row">
               <h2 class="st-section-title">请先完成 Docker 连接</h2>
               <el-tag class="st-pill st-pill--dot" :class="dockerGatePillClass">
-                <span class="st-dot" />
                 {{ dockerGateLabel }}
               </el-tag>
               <UiButton
@@ -1180,7 +1293,6 @@ onBeforeUnmount(() => {
             class="st-pill st-pill--dot"
             :class="dockerConnected ? 'st-pill--ok' : converterSettings?.dockerConfigured ? 'st-pill--danger' : 'st-pill--warn'"
           >
-            <span class="st-dot" />
             {{
               dockerConnected
                 ? dockerUsesLocalEndpoint
@@ -1298,6 +1410,14 @@ onBeforeUnmount(() => {
       @update:open="(value) => !value && (installModal.open = false)"
     >
       <form id="converter-install-form" class="st-install-form" @submit.prevent="submitInstall">
+        <el-alert
+          v-if="installModal.error"
+          :title="installModal.error"
+          type="error"
+          :closable="false"
+          show-icon
+          class="st-el-alert"
+        />
         <section class="st-form-section st-form-section--blue">
           <header class="st-form-section-head">
             <span class="st-form-section-icon"><Boxes class="h-3.5 w-3.5" /></span>
@@ -1309,7 +1429,7 @@ onBeforeUnmount(() => {
           <div class="st-form-section-body">
             <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div>
-                <label class="st-label">转换器</label>
+                <label class="st-label st-label--required">转换器</label>
                 <UiSelect
                   :model-value="installModal.engine"
                   :options="installEngineOptions"
@@ -1319,22 +1439,34 @@ onBeforeUnmount(() => {
                 <p class="st-hint">{{ selectedInstallEngine.description }}</p>
               </div>
               <div>
-                <label class="st-label">镜像</label>
-                <UiSelect v-model="installModal.imagePreset" :options="installImageOptions" aria-label="镜像版本" />
-                <p class="st-hint">
+                <label class="st-label st-label--required">镜像</label>
+                <UiSelect
+                  v-model="installModal.imagePreset"
+                  :options="installImageOptions"
+                  aria-label="镜像版本"
+                  :class="{ 'st-field-invalid': installModal.imagePreset !== 'custom' && Boolean(installErrors.image) }"
+                  :aria-invalid="installModal.imagePreset !== 'custom' && Boolean(installErrors.image)"
+                />
+                <p v-if="installErrors.image && installModal.imagePreset !== 'custom'" class="st-field-error" role="alert">
+                  {{ installErrors.image }}
+                </p>
+                <p v-else class="st-hint">
                   实际镜像：<span class="mono break-words text-ink-2">{{ installResolvedImage || "—" }}</span>
                 </p>
               </div>
             </div>
 
             <div v-if="installModal.imagePreset === 'custom'">
-              <label class="st-label">自定义镜像 / 标签</label>
+              <label class="st-label st-label--required">自定义镜像 / 标签</label>
               <el-input
                 v-model="installModal.customImage"
                 :placeholder="`输入官方标签或官方镜像地址`"
                 class="mono"
+                :class="{ 'st-field-invalid': Boolean(installErrors.image) }"
+                :aria-invalid="Boolean(installErrors.image)"
               />
-              <p class="st-hint">
+              <p v-if="installErrors.image" class="st-field-error" role="alert">{{ installErrors.image }}</p>
+              <p v-else class="st-hint">
                 输入标签会自动补全为官方地址；仅允许所选转换器的官方镜像仓库 <span class="mono">{{ installImageRepository }}</span>（可带镜像仓库前缀），其他镜像会被拒绝。
               </p>
             </div>
@@ -1352,14 +1484,29 @@ onBeforeUnmount(() => {
           <div class="st-form-section-body">
             <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div>
-                <label class="st-label">实例名称</label>
-                <el-input v-model="installModal.name" class="mono" />
-                <p class="st-hint">字母、数字、-、_，2–40 个字符</p>
+                <label class="st-label st-label--required">实例名称</label>
+                <el-input
+                  v-model="installModal.name"
+                  class="mono"
+                  :class="{ 'st-field-invalid': Boolean(installErrors.name) }"
+                  :aria-invalid="Boolean(installErrors.name)"
+                  placeholder="例如 demo-jp"
+                />
+                <p v-if="installErrors.name" class="st-field-error" role="alert">{{ installErrors.name }}</p>
+                <p v-else class="st-hint">以字母或数字开头，仅允许字母、数字、-、_，2–40 个字符</p>
               </div>
               <div>
-                <label class="st-label">容器端口</label>
-                <el-input-number v-model="installModal.port" :min="1" :max="65535" class="st-el-number mono" />
-                <p class="st-hint">容器内监听端口，不映射宿主机端口</p>
+                <label class="st-label st-label--required">容器端口</label>
+                <el-input-number
+                  v-model="installModal.port"
+                  :min="1"
+                  :max="65535"
+                  class="st-el-number mono"
+                  :class="{ 'st-field-invalid': Boolean(installErrors.port) }"
+                  :aria-invalid="Boolean(installErrors.port)"
+                />
+                <p v-if="installErrors.port" class="st-field-error" role="alert">{{ installErrors.port }}</p>
+                <p v-else class="st-hint">容器内监听端口，不映射宿主机端口</p>
               </div>
             </div>
           </div>
@@ -1373,6 +1520,7 @@ onBeforeUnmount(() => {
           :default-network="dockerResolvedNetwork"
           :show-ports="false"
           :numbered="true"
+          :errors="installErrors"
           @refresh="loadDockerNetworks"
         />
         <p v-if="dockerNetworksError" class="st-hint !mt-0 text-warn">
@@ -1394,8 +1542,11 @@ onBeforeUnmount(() => {
                 v-model="installModal.envText"
                 placeholder="例如 LOG_LEVEL=info"
                 aria-label="环境变量"
+                :class="{ 'st-field-invalid': Boolean(installErrors.envText) }"
+                :aria-invalid="Boolean(installErrors.envText)"
               />
-              <p class="st-hint">每行一项，格式为「名称=值」，最多 32 项。</p>
+              <p v-if="installErrors.envText" class="st-field-error" role="alert">{{ installErrors.envText }}</p>
+              <p v-else class="st-hint">每行一项，格式为「名称=值」，最多 32 项。</p>
             </div>
             <div class="st-install-auto-update">
               <label class="flex items-center gap-2.5 text-xs text-ink">
@@ -1404,24 +1555,26 @@ onBeforeUnmount(() => {
               </label>
               <label v-if="installModal.autoUpdate" class="flex items-center gap-2 text-xs text-ink-2">
                 检查间隔
-                <el-input-number v-model="installModal.updateIntervalSec" :min="60" :max="86400" class="st-el-number !w-[100px] mono" />
+                <el-input-number
+                  v-model="installModal.updateIntervalSec"
+                  :min="60"
+                  :max="86400"
+                  class="st-el-number !w-[100px] mono"
+                  :class="{ 'st-field-invalid': Boolean(installErrors.updateIntervalSec) }"
+                  :aria-invalid="Boolean(installErrors.updateIntervalSec)"
+                />
                 秒
               </label>
             </div>
+            <p v-if="installErrors.updateIntervalSec" class="st-field-error" role="alert">
+              {{ installErrors.updateIntervalSec }}
+            </p>
             <p class="st-hint !mt-0">
               安装完成后会自动检测版本并登记为托管后端。
             </p>
           </div>
         </section>
 
-        <el-alert
-          v-if="installModal.error"
-          :title="installModal.error"
-          type="error"
-          :closable="false"
-          show-icon
-          class="st-el-alert"
-        />
       </form>
       <template #footer>
         <UiButton variant="quiet" size="sm" :disabled="installModal.submitting" @click="installModal.open = false">
@@ -1443,17 +1596,6 @@ onBeforeUnmount(() => {
       @update:open="(value) => !value && (configModal.open = false)"
     >
       <form id="converter-config-form" class="space-y-4" @submit.prevent="submitConfig">
-        <ConverterDockerFields
-          :form="configDockerForm"
-          :networks="dockerNetworks"
-          :network-details="dockerNetworkDetails"
-          :loading="loadingDockerNetworks"
-          :default-network="dockerResolvedNetwork"
-          @refresh="loadDockerNetworks"
-        />
-        <p v-if="dockerNetworksError" class="st-hint !mt-0 text-warn">
-          网络列表读取失败（{{ dockerNetworksError }}），仍可自动识别当前网络。
-        </p>
         <el-alert
           v-if="configModal.error"
           :title="configModal.error"
@@ -1462,6 +1604,18 @@ onBeforeUnmount(() => {
           show-icon
           class="st-el-alert"
         />
+        <ConverterDockerFields
+          :form="configDockerForm"
+          :networks="dockerNetworks"
+          :network-details="dockerNetworkDetails"
+          :loading="loadingDockerNetworks"
+          :default-network="dockerResolvedNetwork"
+          :errors="configErrors"
+          @refresh="loadDockerNetworks"
+        />
+        <p v-if="dockerNetworksError" class="st-hint !mt-0 text-warn">
+          网络列表读取失败（{{ dockerNetworksError }}），仍可自动识别当前网络。
+        </p>
       </form>
       <template #footer>
         <UiButton variant="quiet" size="sm" :disabled="configModal.submitting" @click="configModal.open = false">

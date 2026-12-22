@@ -213,7 +213,6 @@ async function copyLogs() {
               </div>
               <div class="st-task-detail-meta">
                 <el-tag class="st-pill st-pill--dot" :class="statusPillClass">
-                  <span class="st-dot" />
                   {{ converterTaskStatusLabel(detail.status) }}
                 </el-tag>
                 <span class="st-task-elapsed">耗时 {{ elapsedText }}</span>

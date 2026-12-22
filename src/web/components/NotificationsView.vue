@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { AlertSettingsInput, AlertSettingsView } from "@shared/types";
 import { Bell, CheckCircle2, RefreshCw, Save, Settings2, ShieldAlert } from "lucide-vue-next";
-import { computed, onMounted, reactive, ref } from "vue";
+import { computed, nextTick, onMounted, reactive, ref, watch } from "vue";
 import { api } from "../api";
 import UiButton from "./ui/UiButton.vue";
 import UiPageLoading from "./ui/UiPageLoading.vue";
@@ -23,6 +23,61 @@ const alertForm = reactive<AlertSettingsInput>({
   telegramChatId: "",
   cooldownSec: 300,
 });
+const formErrors = reactive<Record<string, string>>({});
+const saveError = ref("");
+const ALERT_FORM_FIELDS = ["webhookUrl", "webhookType", "telegramChatId", "cooldownSec"] as const;
+
+function clearFormErrors() {
+  for (const key of Object.keys(formErrors)) delete formErrors[key];
+}
+
+for (const key of ALERT_FORM_FIELDS) {
+  watch(
+    () => alertForm[key],
+    () => {
+      delete formErrors[key];
+      if (key === "webhookType") delete formErrors.telegramChatId;
+      saveError.value = "";
+    },
+  );
+}
+
+async function focusFormError() {
+  await nextTick();
+  const form = document.getElementById("notifications-form");
+  const target = form?.querySelector<HTMLElement>(".st-field-invalid, .st-field-error");
+  if (!target) return;
+  target.scrollIntoView({ block: "center", behavior: "smooth" });
+  const focusable = target.matches("input, textarea, button")
+    ? target
+    : target.querySelector<HTMLElement>("input:not([type='hidden']), textarea, button");
+  focusable?.focus({ preventScroll: true });
+}
+
+function validateAlertForm(): Record<string, string> {
+  const errors: Record<string, string> = {};
+  const url = alertForm.webhookUrl.trim();
+  if (url.length > 2048) {
+    errors.webhookUrl = "Webhook 地址过长（最多 2048 字符）";
+  } else if (url) {
+    let valid = false;
+    try {
+      const parsed = new URL(url);
+      valid = (parsed.protocol === "http:" || parsed.protocol === "https:") && Boolean(parsed.hostname);
+    } catch {
+      valid = false;
+    }
+    if (!valid) errors.webhookUrl = "Webhook 地址必须是有效的 http:// 或 https:// 地址";
+  }
+  if (alertForm.webhookType === "telegram" && url && !alertForm.telegramChatId.trim()) {
+    errors.telegramChatId = "Telegram 告警需要填写 Chat ID";
+  }
+  const cooldown = Number(alertForm.cooldownSec);
+  if (!Number.isInteger(cooldown) || cooldown < 10 || cooldown > 86400) {
+    errors.cooldownSec = "同类告警冷却需为 10–86400 秒";
+  }
+  return errors;
+}
 
 const ALERT_TYPE_OPTIONS = [
   { value: "generic", label: "通用 Webhook" },
@@ -102,20 +157,46 @@ function cancelAlertEdit() {
 
 async function saveAlertSettings() {
   if (saving.value) return;
+  const errors = validateAlertForm();
+  clearFormErrors();
+  Object.assign(formErrors, errors);
+  saveError.value = "";
+  if (Object.keys(errors).length > 0) {
+    await focusFormError();
+    return;
+  }
   saving.value = true;
   try {
     const res = await api.saveAlertSettings({
       ...alertForm,
       webhookUrl: alertForm.webhookUrl.trim(),
       telegramChatId: alertForm.telegramChatId.trim(),
-      cooldownSec: Number(alertForm.cooldownSec) || 300,
+      cooldownSec: Number(alertForm.cooldownSec),
     });
     alertSettings.value = res;
     applyAlertSettings(res);
     editing.value = false;
     emit("notify", res.configured ? "告警配置已保存并生效" : "已关闭告警通知", "ok");
   } catch (err) {
-    emit("notify", `保存告警配置失败：${err instanceof Error ? err.message : "未知错误"}`, "err");
+    const message = err instanceof Error ? err.message : "未知错误";
+    const field = /Webhook 地址/.test(message)
+      ? "webhookUrl"
+      : /Chat ID/.test(message)
+        ? "telegramChatId"
+        : /告警类型/.test(message)
+          ? "webhookType"
+          : /冷却/.test(message)
+            ? "cooldownSec"
+            : null;
+    if (field) {
+      clearFormErrors();
+      formErrors[field] = message;
+      await focusFormError();
+    } else {
+      saveError.value = message;
+      await nextTick();
+      document.getElementById("notifications-form")?.scrollIntoView({ block: "start", behavior: "smooth" });
+    }
   } finally {
     saving.value = false;
   }
@@ -229,40 +310,64 @@ onMounted(() => {
             </div>
           </template>
 
-          <form v-else class="space-y-4" @submit.prevent="saveAlertSettings">
+          <form v-else id="notifications-form" class="space-y-4" @submit.prevent="saveAlertSettings">
+            <el-alert
+              v-if="saveError"
+              :title="`保存告警配置失败：${saveError}`"
+              type="error"
+              :closable="false"
+              show-icon
+              class="st-el-alert"
+            />
             <div>
               <label class="st-label">Webhook 地址</label>
               <el-input
                 v-model="alertForm.webhookUrl"
                 placeholder="https://example.com/webhook"
                 class="mono"
+                :class="{ 'st-field-invalid': Boolean(formErrors.webhookUrl) }"
+                :aria-invalid="Boolean(formErrors.webhookUrl)"
               />
-              <p class="st-hint">支持通用 Webhook、飞书、企业微信与 Telegram；留空保存即关闭告警。</p>
+              <p v-if="formErrors.webhookUrl" class="st-field-error" role="alert">{{ formErrors.webhookUrl }}</p>
+              <p v-else class="st-hint">支持通用 Webhook、飞书、企业微信与 Telegram；留空保存即关闭告警。</p>
             </div>
             <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div>
-                <label class="st-label">告警类型</label>
-                <UiSelect v-model="alertForm.webhookType" :options="ALERT_TYPE_OPTIONS" aria-label="告警类型" />
+                <label class="st-label st-label--required">告警类型</label>
+                <UiSelect
+                  v-model="alertForm.webhookType"
+                  :options="ALERT_TYPE_OPTIONS"
+                  aria-label="告警类型"
+                  :class="{ 'st-field-invalid': Boolean(formErrors.webhookType) }"
+                  :aria-invalid="Boolean(formErrors.webhookType)"
+                />
+                <p v-if="formErrors.webhookType" class="st-field-error" role="alert">{{ formErrors.webhookType }}</p>
               </div>
               <div>
-                <label class="st-label">同类告警冷却（秒）</label>
+                <label class="st-label st-label--required">同类告警冷却（秒）</label>
                 <el-input-number
                   v-model="alertForm.cooldownSec"
                   :min="10"
                   :max="86400"
                   class="st-el-number mono"
+                  :class="{ 'st-field-invalid': Boolean(formErrors.cooldownSec) }"
+                  :aria-invalid="Boolean(formErrors.cooldownSec)"
                 />
-                <p class="st-hint">同一类告警在冷却时间内不会重复发送</p>
+                <p v-if="formErrors.cooldownSec" class="st-field-error" role="alert">{{ formErrors.cooldownSec }}</p>
+                <p v-else class="st-hint">同一类告警在冷却时间内不会重复发送</p>
               </div>
             </div>
             <div v-if="alertForm.webhookType === 'telegram'">
-              <label class="st-label">Telegram Chat ID</label>
+              <label class="st-label" :class="{ 'st-label--required': Boolean(alertForm.webhookUrl.trim()) }">Telegram Chat ID</label>
               <el-input
                 v-model="alertForm.telegramChatId"
                 placeholder="例如 123456789"
                 class="mono"
+                :class="{ 'st-field-invalid': Boolean(formErrors.telegramChatId) }"
+                :aria-invalid="Boolean(formErrors.telegramChatId)"
               />
-              <p class="st-hint">
+              <p v-if="formErrors.telegramChatId" class="st-field-error" role="alert">{{ formErrors.telegramChatId }}</p>
+              <p v-else class="st-hint">
                 Webhook 地址形如 <code class="st-code">https://api.telegram.org/bot&lt;token&gt;/sendMessage</code>
               </p>
             </div>

@@ -161,6 +161,7 @@ const banModal = ref<{
   reason: string;
 }>({ open: false, type: "ip", pattern: "", reason: "" });
 const banSubmitting = ref(false);
+const banError = ref("");
 
 function notify(message: string, tone: "ok" | "err" = "ok") {
   ElMessage({
@@ -404,10 +405,12 @@ function handleAuthExpired() {
 }
 
 function openQuickBan(payload: { type: BlacklistType; pattern: string; reason: string }) {
+  banError.value = "";
   banModal.value = { open: true, type: payload.type, pattern: payload.pattern, reason: payload.reason };
 }
 
 function openAddRule(type: BlacklistType = "ip") {
+  banError.value = "";
   banModal.value = { open: true, type, pattern: "", reason: "" };
 }
 
@@ -417,11 +420,12 @@ async function submitBan(payload: BlacklistInput) {
   try {
     await api.addBlacklist(payload);
     banModal.value.open = false;
+    banError.value = "";
     notify(`已添加黑名单规则：${payload.pattern}`, "ok");
     refreshOverview();
     blacklistRef.value?.reload();
   } catch (err) {
-    notify(`添加黑名单失败：${err instanceof Error ? err.message : "未知错误"}`, "err");
+    banError.value = err instanceof Error ? err.message : "添加黑名单失败";
   } finally {
     banSubmitting.value = false;
   }
@@ -691,7 +695,9 @@ onBeforeUnmount(() => {
       :initial-pattern="banModal.pattern"
       :initial-reason="banModal.reason"
       :submitting="banSubmitting"
+      :server-error="banError"
       @close="banModal.open = false"
+      @clear-error="banError = ''"
       @submit="submitBan"
     />
 

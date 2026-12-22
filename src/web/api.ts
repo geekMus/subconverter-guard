@@ -78,7 +78,8 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     } catch {
       // fallback to status code
     }
-    if (res.status === 401 && path !== "/api/admin/login" && typeof window !== "undefined") {
+    const credentialCheck = path === "/api/admin/login" || path === "/api/admin/password";
+    if (res.status === 401 && !credentialCheck && typeof window !== "undefined") {
       window.dispatchEvent(new Event("sg-auth-expired"));
     }
     throw new ApiError(res.status, message, totpRequired);

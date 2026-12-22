@@ -3205,7 +3205,7 @@ async fn apply_bind_backend_overrides(
         .get_backend(backend_id)
         .map_err(|err| format!("读取托管后端失败：{err}"))?
     else {
-        return Err("关联的后端节点不存在".into());
+        return Err("关联的后端不存在".into());
     };
     let mut changed = false;
     if let Some(weight) = body.weight {
@@ -3285,7 +3285,7 @@ pub async fn bind_backend_handler(
     {
         return api_error(
             StatusCode::CONFLICT,
-            "该转换器当前地址已存在手动添加的后端节点，请先移除或调整该节点",
+            "该转换器当前地址已存在手动添加的后端，请先移除或调整该后端",
         );
     }
     let enabled = body.enabled.unwrap_or(true);
