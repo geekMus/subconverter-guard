@@ -445,7 +445,7 @@ code {
   font-family: var(--pub-mono);
   font-size: 14px;
   line-height: 1.6;
-  resize: vertical;
+  resize: none;
   overflow-wrap: anywhere;
   transition:
     background-color 0.18s var(--pub-ease),
@@ -454,6 +454,89 @@ code {
 
 .pub-field--source .el-textarea__inner {
   min-height: 112px !important;
+}
+
+/* Resizable input component */
+.pub-textarea {
+  position: relative;
+  display: block;
+  width: 100%;
+  min-width: 0;
+}
+
+.pub-textarea > .el-textarea {
+  width: 100%;
+  min-width: 0;
+}
+
+.pub-field .pub-textarea .el-textarea__inner,
+.pub-output .pub-textarea .el-textarea__inner,
+.pub-dialog .pub-textarea .el-textarea__inner {
+  padding-right: 34px;
+}
+
+.pub-resize-handle {
+  position: absolute;
+  right: 4px;
+  bottom: 4px;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--pub-muted);
+  opacity: 0.52;
+  cursor: ns-resize;
+  touch-action: none;
+  -webkit-tap-highlight-color: transparent;
+  transition:
+    background-color 0.16s var(--pub-ease),
+    border-color 0.16s var(--pub-ease),
+    color 0.16s var(--pub-ease),
+    opacity 0.16s var(--pub-ease);
+}
+
+.pub-resize-handle svg {
+  width: 14px;
+  height: 16px;
+}
+
+.pub-textarea:hover .pub-resize-handle,
+.pub-textarea:focus-within .pub-resize-handle {
+  opacity: 0.92;
+}
+
+.pub-resize-handle:hover,
+.pub-resize-handle:focus-visible,
+.pub-textarea.is-resizing .pub-resize-handle {
+  border-color: var(--pub-line);
+  background: var(--pub-card-bg);
+  color: var(--pub-accent-strong);
+  opacity: 1;
+}
+
+.pub-resize-handle:focus-visible {
+  outline: 2px solid var(--pub-accent);
+  outline-offset: 1px;
+}
+
+.pub-textarea.is-resizing .pub-resize-handle {
+  background: var(--pub-accent-fog);
+  border-color: var(--pub-accent);
+}
+
+html.pub-textarea-resizing,
+html.pub-textarea-resizing body {
+  cursor: ns-resize;
+}
+
+html.pub-textarea-resizing body {
+  user-select: none;
 }
 
 .pub-field .el-input__inner::placeholder,
@@ -1116,7 +1199,7 @@ html.dark .pub-help-popper.el-popper {
   min-width: 0;
 }
 
-.pub-output__control .el-textarea {
+.pub-output__control .pub-textarea {
   flex: 1 1 auto;
   min-width: 0;
 }
@@ -1134,7 +1217,7 @@ html.dark .pub-help-popper.el-popper {
   font-family: var(--pub-mono);
   font-size: 13px;
   line-height: 21px;
-  resize: vertical;
+  resize: none;
   overflow-wrap: anywhere;
   transition:
     background-color 0.18s var(--pub-ease),
@@ -1389,7 +1472,7 @@ html.dark .pub-help-popper.el-popper {
   font-family: var(--pub-mono);
   font-size: 12.5px;
   line-height: 1.6;
-  resize: vertical;
+  resize: none;
 }
 
 .pub-dialog .el-textarea__inner:focus {

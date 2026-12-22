@@ -17,6 +17,7 @@ import type { RemoteConfigGroup } from "../shared/types";
 import { copyToClipboard } from "../web/clipboard";
 import { getRequestedThemePreference, setThemePreference, themePreference } from "../web/theme";
 import PubHelp from "./PubHelp.vue";
+import PubTextarea from "./PubTextarea.vue";
 import {
   TARGET_OPTIONS,
   buildSubPath,
@@ -446,13 +447,11 @@ onMounted(async () => {
                 <label class="pub-label" for="source-url">订阅链接</label>
                 <span class="pub-label-hint">每行一个，或使用 <code>|</code> 分隔</span>
               </div>
-              <el-input
+              <PubTextarea
                 id="source-url"
                 ref="sourceRef"
                 v-model="form.sourceSubUrl"
-                type="textarea"
                 :rows="3"
-                resize="vertical"
                 class="pub-source-input"
                 :class="{ 'is-invalid': errors.sourceSubUrl }"
                 :aria-invalid="Boolean(errors.sourceSubUrl)"
@@ -573,12 +572,10 @@ onMounted(async () => {
                               example="香港|日本"
                             />
                           </div>
-                          <el-input
+                          <PubTextarea
                             id="include-remarks"
                             v-model="form.includeRemarks"
-                            type="textarea"
                             :rows="1"
-                            resize="vertical"
                             class="pub-resizable-line"
                             placeholder="如 香港|日本"
                             autocomplete="off"
@@ -595,12 +592,10 @@ onMounted(async () => {
                               example="过期|剩余流量|官网"
                             />
                           </div>
-                          <el-input
+                          <PubTextarea
                             id="exclude-remarks"
                             v-model="form.excludeRemarks"
-                            type="textarea"
                             :rows="1"
-                            resize="vertical"
                             class="pub-resizable-line"
                             placeholder="如 过期|官网"
                             autocomplete="off"
@@ -617,12 +612,10 @@ onMounted(async () => {
                               example="香港@香港01`日本@JP"
                             />
                           </div>
-                          <el-input
+                          <PubTextarea
                             id="rename"
                             v-model="form.rename"
-                            type="textarea"
                             :rows="1"
-                            resize="vertical"
                             class="pub-resizable-line"
                             placeholder="如 香港@香港01"
                             autocomplete="off"
@@ -639,12 +632,10 @@ onMounted(async () => {
                               example="my-sub"
                             />
                           </div>
-                          <el-input
+                          <PubTextarea
                             id="filename"
                             v-model="form.filename"
-                            type="textarea"
                             :rows="1"
-                            resize="vertical"
                             class="pub-resizable-line"
                             placeholder="如 my-sub"
                             autocomplete="off"
@@ -746,12 +737,10 @@ onMounted(async () => {
                               example="1（每天更新）"
                             />
                           </div>
-                          <el-input
+                          <PubTextarea
                             id="interval"
                             v-model="form.interval"
-                            type="textarea"
                             :rows="1"
-                            resize="vertical"
                             class="pub-resizable-line"
                             inputmode="numeric"
                             :class="{ 'is-invalid': errors.interval }"
@@ -774,12 +763,10 @@ onMounted(async () => {
                               example="A1B2C3D4E5F6"
                             />
                           </div>
-                          <el-input
+                          <PubTextarea
                             id="devid"
                             v-model="form.devid"
-                            type="textarea"
                             :rows="1"
-                            resize="vertical"
                             class="pub-resizable-line"
                             placeholder="如 A1B2C3D4E5F6"
                             autocomplete="off"
@@ -904,12 +891,10 @@ onMounted(async () => {
                   <label class="pub-output__label" for="custom-sub-url">订阅链接</label>
                 </div>
                 <div class="pub-output__control">
-                  <el-input
+                  <PubTextarea
                     id="custom-sub-url"
                     class="pub-output__input"
-                    type="textarea"
                     :rows="1"
-                    resize="vertical"
                     :model-value="longUrl"
                     readonly
                     placeholder="生成后显示"
@@ -935,12 +920,10 @@ onMounted(async () => {
                   <label class="pub-output__label" for="custom-short-url">订阅短链</label>
                 </div>
                 <div class="pub-output__control">
-                  <el-input
+                  <PubTextarea
                     id="custom-short-url"
                     class="pub-output__input"
-                    type="textarea"
                     :rows="1"
-                    resize="vertical"
                     :model-value="shortUrl"
                     readonly
                     :placeholder="config.shortLink.enabled ? '生成后显示' : '短链功能已关闭'"
@@ -987,13 +970,11 @@ onMounted(async () => {
         可以从生成的长链接中解析信息，填入页面中去。
       </p>
       <label class="pub-field-label" for="parse-input">转换链接</label>
-      <el-input
+      <PubTextarea
         id="parse-input"
         ref="parseTextarea"
         v-model="parseInput"
-        type="textarea"
         :rows="7"
-        resize="vertical"
         class="pub-mono"
         placeholder="https://sub.example.com/sub?target=clash&url=..."
         spellcheck="false"

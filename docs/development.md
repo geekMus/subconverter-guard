@@ -88,7 +88,7 @@ Dockerfile / docker-compose*.yml  linux/arm64 镜像构建与双端口部署配�
 | 范围 | 路径 | 约定 |
 | --- | --- | --- |
 | 后端 | `server/` | 单元测试以内联 `#[cfg(test)]` 为主；新增集成测试放 `server/tests/` |
-| 前端 | `src/web/`、`src/public/` | 当前未配置独立单元测试框架；公开页样式独立于后台，不引入 Element Plus |
+| 前端 | `src/web/`、`src/public/` | 当前未配置独立单元测试框架；公开页样式独立于后台，按需引入 Element Plus 组件并自定义主题样式 |
 | 共享类型 | `src/shared/types.ts` | 与后端返回模型同步修改 |
 | 版本链路 | `build.rs` → `server/app.rs` / `server/admin.rs` → `src/web/project.ts` / `App.vue` / `LoginView.vue` | 修改时保持一致并更新相关测试 |
 | 构建产物 | `dist/web`、`dist/public`、`target/` | `dist/web` 与 `dist/public` 是编译 Rust 的必需前置，由 `bun run build:web` 生成；不提交构建产物 |
