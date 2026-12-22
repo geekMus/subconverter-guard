@@ -1096,7 +1096,7 @@
     gap: 6px;
   }
   .st-seg-scroll .el-segmented__item-selected {
-    display: none;
+    display: none !important;
   }
   .st-seg-scroll .el-segmented__item {
     flex: 0 0 auto;
