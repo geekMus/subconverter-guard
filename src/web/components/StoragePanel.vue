@@ -360,6 +360,39 @@ onMounted(() => {
             </UiButton>
             <span v-else class="text-[11px] text-ink-3">保留</span>
           </template>
+          <template #mobile="{ row: table }">
+            <div class="flex items-start justify-between gap-3">
+              <div class="min-w-0 flex-1">
+                <p class="text-[13px] font-medium text-ink">{{ table.meta.label }}</p>
+                <p class="mt-0.5 break-words text-[11px] leading-relaxed text-ink-3">{{ table.meta.hint }}</p>
+                <p class="mt-1.5 flex flex-wrap items-baseline gap-x-3 gap-y-0.5 text-[11px] text-ink-3">
+                  <span>条数 <strong class="mono font-semibold text-ink-2">{{ table.rows.toLocaleString() }}</strong></span>
+                  <span>占用 <strong class="mono font-semibold text-ink-2">{{ table.bytes != null ? formatBytes(table.bytes) : "—" }}</strong></span>
+                </p>
+              </div>
+              <UiButton
+                v-if="table.key === 'response_cache'"
+                :disabled="cleaning || (overview?.cacheEntries ?? 0) === 0"
+                @click="requestCleanup(['responseCache'])"
+                variant="danger-quiet"
+                size="sm"
+                class="shrink-0"
+              >
+                清空
+              </UiButton>
+              <UiButton
+                v-else-if="table.meta.target"
+                :disabled="cleaning || table.rows === 0"
+                @click="clearTable(table.meta.target)"
+                variant="danger-quiet"
+                size="sm"
+                class="shrink-0"
+              >
+                清空
+              </UiButton>
+              <span v-else class="shrink-0 text-[11px] text-ink-3">保留</span>
+            </div>
+          </template>
         </DataTable>
 
         <div class="flex flex-wrap items-center justify-between gap-3">

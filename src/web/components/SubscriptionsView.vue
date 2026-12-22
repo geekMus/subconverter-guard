@@ -97,12 +97,12 @@ const subscriptionColumns: DataTableColumn<SubscriptionInsight>[] = [
   {
     key: "traffic",
     label: "流量使用",
-    tdClass: "st-sub-traffic min-w-[100px] sm:min-w-[150px]",
+    tdClass: "st-sub-traffic min-w-[90px] sm:min-w-[150px]",
     width: 148,
-    mobileWidth: 98,
+    mobileWidth: 94,
     tabletWidth: 136,
   },
-  { key: "expire", label: "到期时间", tdClass: "whitespace-nowrap", width: 100, mobileWidth: 90, tabletWidth: 96 },
+  { key: "expire", label: "到期时间", tdClass: "whitespace-nowrap", width: 100, mobileWidth: 104, tabletWidth: 96 },
   {
     key: "lastSeen",
     label: "最近出现",
@@ -283,6 +283,11 @@ function trafficInfo(item: SubscriptionInsight) {
   return { used, total: item.total ?? 0, percent };
 }
 
+function trafficTone(item: SubscriptionInsight): string {
+  const percent = trafficInfo(item)?.percent ?? 0;
+  return percent >= 90 ? "bg-danger" : percent >= 70 ? "bg-warn" : "bg-brand-text";
+}
+
 function firstUrl(item: SubscriptionInsight): string {
   return item.subUrls[0] ?? "";
 }
@@ -333,7 +338,7 @@ const snapshotNodeColumns: DataTableColumn<SubscriptionNode>[] = [
     thClass: "hidden md:table-cell",
     tdClass: "mono hidden text-[11px] text-ink-3 md:table-cell",
   },
-  { key: "name", label: "节点名称", tdClass: "max-w-[220px] break-all" },
+  { key: "name", label: "节点名称", tdClass: "max-w-[220px] break-words" },
   {
     key: "protocol",
     label: "协议",
@@ -353,7 +358,7 @@ const snapshotNodeColumns: DataTableColumn<SubscriptionNode>[] = [
     thClass: "hidden md:table-cell",
     tdClass: "mono hidden text-[11px] md:table-cell",
   },
-  { key: "actions", label: "详情", align: "right", mobileWidth: 64 },
+  { key: "actions", label: "详情", align: "right", width: 80, mobileWidth: 80 },
 ];
 
 const recentLogColumns: DataTableColumn<RequestLogRecord>[] = [
@@ -363,7 +368,7 @@ const recentLogColumns: DataTableColumn<RequestLogRecord>[] = [
     tdClass: "mono text-[11px] whitespace-nowrap text-ink-2",
     mobileMinWidth: 84,
   },
-  { key: "result", label: "结果", tdClass: "whitespace-nowrap", mobileWidth: 78 },
+  { key: "result", label: "结果", tdClass: "whitespace-nowrap", mobileWidth: 108 },
   {
     key: "nodes",
     label: "节点",
@@ -887,16 +892,6 @@ onMounted(() => {
               {{ d }}
             </span>
           </div>
-          <button
-            type="button"
-            class="st-sub-mobile-detail mt-1 inline-flex h-6 items-center gap-0.5 px-0 text-[11px] font-medium text-brand-text sm:hidden"
-            title="查看订阅详情"
-            aria-label="查看订阅详情"
-            @click.stop="openDetail(item)"
-          >
-            详情
-            <ChevronRight class="h-3 w-3" />
-          </button>
         </template>
         <template #cell-url="{ row: item }">
           <div v-if="item.subUrls.length > 0" class="flex min-w-0 items-center gap-1.5">
@@ -945,13 +940,7 @@ onMounted(() => {
               <div class="h-1.5 min-w-0 flex-1 overflow-hidden rounded-full bg-sink">
                 <div
                   class="h-full rounded-full transition-[width]"
-                  :class="
-                    trafficInfo(item)!.percent >= 90
-                      ? 'bg-danger'
-                      : trafficInfo(item)!.percent >= 70
-                        ? 'bg-warn'
-                        : 'bg-brand-text'
-                  "
+                  :class="trafficTone(item)"
                   :style="{ width: trafficInfo(item)!.percent + '%' }"
                 />
               </div>
@@ -999,6 +988,53 @@ onMounted(() => {
             >
               加入黑名单
             </UiButton>
+          </div>
+        </template>
+        <template #mobile="{ row: item }">
+          <div class="flex items-start gap-2">
+            <button type="button" class="st-mobile-item-btn min-w-0 flex-1" @click="openDetail(item)">
+              <span class="flex min-w-0 items-center gap-2">
+                <span class="mono min-w-0 flex-1 truncate text-[13px] font-semibold text-ink">{{ item.subId }}</span>
+                <el-tag class="st-pill shrink-0" :class="expiryMeta(item.expire).className">
+                  {{ expiryMeta(item.expire).label }}
+                </el-tag>
+                <ChevronRight class="h-4 w-4 shrink-0 text-ink-3" aria-hidden="true" />
+              </span>
+              <span class="mt-1 block truncate text-[12px] text-ink-3">
+                {{ item.domains.join(" · ") || firstUrl(item) || "—" }}
+              </span>
+              <span class="mt-2 block">
+                <template v-if="trafficInfo(item)">
+                  <span class="flex items-baseline justify-between gap-2 text-[11px] text-ink-3">
+                    <span class="mono whitespace-nowrap text-ink-2">
+                      {{ formatBytes(trafficInfo(item)!.used) }} / {{ formatBytes(trafficInfo(item)!.total) }}
+                    </span>
+                    <span class="mono">{{ trafficInfo(item)!.percent }}%</span>
+                  </span>
+                  <span class="mt-1 block h-1.5 overflow-hidden rounded-full bg-sink">
+                    <span
+                      class="block h-full rounded-full"
+                      :class="trafficTone(item)"
+                      :style="{ width: trafficInfo(item)!.percent + '%' }"
+                    />
+                  </span>
+                </template>
+                <span v-else class="block text-[11px] text-ink-3">无流量数据</span>
+              </span>
+              <span class="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-ink-3">
+                <span>请求 <strong class="mono font-semibold text-ink-2">{{ item.requests.toLocaleString() }}</strong></span>
+                <span>节点 <strong class="mono font-semibold text-ink-2">{{ item.nodeCount ?? "—" }}</strong></span>
+                <span>最近 <span class="mono">{{ formatTime(item.lastSeen) }}</span></span>
+              </span>
+            </button>
+            <el-button
+              class="st-el-icon-btn -mt-2 shrink-0"
+              title="复制订阅 ID"
+              aria-label="复制订阅 ID"
+              @click.stop="copyText(item.subId)"
+            >
+              <Copy class="h-3.5 w-3.5" />
+            </el-button>
           </div>
         </template>
         <template #empty>
@@ -1248,7 +1284,7 @@ onMounted(() => {
                   <el-tag class="st-pill st-pill--danger">移除 {{ snapshotDiff.summary.removed }}</el-tag>
                   <el-tag class="st-pill st-pill--warn">变更 {{ snapshotDiff.summary.changed }}</el-tag>
                   <el-tag class="st-pill">未变 {{ snapshotDiff.summary.unchanged }}</el-tag>
-                  <span class="ml-auto text-[11px] text-ink-3">
+                  <span class="w-full break-words text-[11px] text-ink-3 sm:ml-auto sm:w-auto">
                     基准 {{ formatFullTime(snapshotDiff.base.createdAt)
                     }}{{ snapshotDiff.base.target ? " · " + snapshotDiff.base.target : "" }}
                   </span>
@@ -1275,30 +1311,30 @@ onMounted(() => {
                 </div>
                 <div v-if="snapshotDiff.added.length > 0" class="mt-2.5 space-y-1">
                   <p class="text-[11px] text-ok">新增节点（{{ snapshotDiff.added.length }}）</p>
-                  <div class="flex max-h-28 flex-wrap gap-1 overflow-auto pr-1">
-                    <el-tag
+                  <div class="st-diff-list max-h-40 space-y-1 overflow-y-auto pr-1">
+                    <div
                       v-for="(node, index) in snapshotDiff.added"
                       :key="'snapshot-added-' + index"
-                      class="st-pill max-w-full !whitespace-normal"
+                      class="st-diff-node min-w-0 rounded-field border border-line bg-surface px-2.5 py-1.5 text-[11px] leading-relaxed"
                       :title="nodeChipTitle(node)"
                     >
-                      <span class="font-medium text-ink">{{ node.name }}</span>
-                      <span class="mono text-[11px] text-ink-3">{{ node.protocol || "unknown" }} · {{ nodeEndpoint(node) }}</span>
-                    </el-tag>
+                      <div class="break-words font-medium text-ink">{{ node.name }}</div>
+                      <div class="mono mt-0.5 break-all text-[11px] text-ink-3">{{ node.protocol || "unknown" }} · {{ nodeEndpoint(node) }}</div>
+                    </div>
                   </div>
                 </div>
                 <div v-if="snapshotDiff.removed.length > 0" class="mt-2.5 space-y-1">
                   <p class="text-[11px] text-danger">移除节点（{{ snapshotDiff.removed.length }}）</p>
-                  <div class="flex max-h-28 flex-wrap gap-1 overflow-auto pr-1">
-                    <el-tag
+                  <div class="st-diff-list max-h-40 space-y-1 overflow-y-auto pr-1">
+                    <div
                       v-for="(node, index) in snapshotDiff.removed"
                       :key="'snapshot-removed-' + index"
-                      class="st-pill max-w-full !whitespace-normal"
+                      class="st-diff-node min-w-0 rounded-field border border-line bg-surface px-2.5 py-1.5 text-[11px] leading-relaxed"
                       :title="nodeChipTitle(node)"
                     >
-                      <span class="font-medium text-ink line-through decoration-danger/60">{{ node.name }}</span>
-                      <span class="mono text-[11px] text-ink-3">{{ node.protocol || "unknown" }} · {{ nodeEndpoint(node) }}</span>
-                    </el-tag>
+                      <div class="break-words font-medium text-ink line-through decoration-danger/60">{{ node.name }}</div>
+                      <div class="mono mt-0.5 break-all text-[11px] text-ink-3">{{ node.protocol || "unknown" }} · {{ nodeEndpoint(node) }}</div>
+                    </div>
                   </div>
                 </div>
               </template>
@@ -1350,6 +1386,38 @@ onMounted(() => {
                 <template #expanded="{ row: node }">
                   <UiScrollArea as="pre" axis="both" class="mono max-h-48 whitespace-pre-wrap break-all px-3 py-2 text-[11px] leading-relaxed text-ink-2">{{ formatNodeDetail(node) }}</UiScrollArea>
                 </template>
+                <template #mobile="{ row: node, index }">
+                  <div>
+                    <button
+                      type="button"
+                      class="st-mobile-node-toggle"
+                      :aria-expanded="expandedNodeIndex === index"
+                      @click="toggleNodeDetail(index)"
+                    >
+                      <span class="min-w-0 flex-1">
+                        <span class="block break-words font-medium text-ink">{{ node.name }}</span>
+                        <span class="mono mt-0.5 block break-all text-[11px] text-ink-3">
+                          {{ node.protocol || "unknown" }} · {{ nodeEndpoint(node) }}
+                        </span>
+                      </span>
+                      <span class="flex shrink-0 items-center gap-0.5 text-[11px] font-medium text-brand-text">
+                        {{ expandedNodeIndex === index ? "收起" : "详情" }}
+                        <ChevronRight
+                          class="h-4 w-4 transition-transform"
+                          :class="{ 'rotate-90': expandedNodeIndex === index }"
+                          aria-hidden="true"
+                        />
+                      </span>
+                    </button>
+                    <div v-if="expandedNodeIndex === index" class="st-mobile-node-detail">
+                      <UiScrollArea
+                        as="pre"
+                        axis="both"
+                        class="mono max-h-48 whitespace-pre-wrap break-all rounded-field border border-line bg-soft px-3 py-2 text-[11px] leading-relaxed text-ink-2"
+                      >{{ formatNodeDetail(node) }}</UiScrollArea>
+                    </div>
+                  </div>
+                </template>
               </DataTable>
             </template>
           </template>
@@ -1390,6 +1458,31 @@ onMounted(() => {
               <span class="sm:hidden">{{ logTrafficSummary(row, true) }}</span>
             </template>
             <template #cell-latency="{ row }">{{ row.latencyMs }} ms</template>
+            <template #mobile="{ row }">
+              <button
+                type="button"
+                class="st-mobile-item-btn"
+                :class="{ 'st-mobile-item-btn--active': detailActiveId === row.id }"
+                :aria-pressed="detailActiveId === row.id"
+                @click="selectDetailLog(row)"
+              >
+                <span class="flex items-center justify-between gap-2">
+                  <span class="mono text-[11px] text-ink-3">{{ formatTime(row.ts) }}</span>
+                  <el-tag class="st-pill st-pill--dot" :class="ACTION_META[row.action].className">
+                    {{ ACTION_META[row.action].label }}
+                    <span class="mono font-normal opacity-70">{{ row.statusCode }}</span>
+                  </el-tag>
+                </span>
+                <span class="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-ink-3">
+                  <span>节点 <strong class="mono font-semibold text-ink-2">{{ row.nodeCount != null ? row.nodeCount : "—" }}</strong></span>
+                  <span>流量 <span class="mono text-ink-2">{{ logTrafficSummary(row, true) }}</span></span>
+                  <span class="mono">{{ row.latencyMs }} ms</span>
+                </span>
+                <span v-if="detailActiveId === row.id" class="mt-1 block text-[11px] font-medium text-brand-text">
+                  当前正在查看
+                </span>
+              </button>
+            </template>
           </DataTable>
         </section>
 

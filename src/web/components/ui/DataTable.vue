@@ -49,10 +49,12 @@ const slots = defineSlots<{
   cell: (slotProps: { row: T; index: number; value: unknown }) => any;
   [key: `cell-${string}`]: (slotProps: { row: T; index: number; value: unknown }) => any;
   expanded: (slotProps: { row: T; index: number }) => any;
+  mobile: (slotProps: { row: T; index: number }) => any;
   empty: () => any;
 }>();
 
 const viewportWidth = ref(typeof window !== "undefined" ? window.innerWidth : 1440);
+const isMobileList = computed(() => viewportWidth.value <= 639 && Boolean(slots.mobile));
 const rootRef = ref<HTMLElement | null>(null);
 const measuredHeaderHeight = ref(40);
 const measuredBodyHeight = ref(0);
@@ -262,11 +264,30 @@ function onRowClick(row: T) {
     :class="{
       'st-data-table--clickable': clickableRows,
       'st-data-table--expanded': Boolean(slots.expanded),
+      'st-data-table--mobile': isMobileList,
     }"
     role="region"
     :aria-label="label"
   >
+    <div v-if="isMobileList" class="st-mobile-list">
+      <template v-if="showSkeleton">
+        <div v-for="n in skeletonRows" :key="'mobile-skeleton-' + n" class="st-mobile-list-skeleton" aria-hidden="true">
+          <span class="st-skeleton h-3.5 w-1/3"></span>
+          <span class="st-skeleton h-3 w-2/3"></span>
+          <span class="st-skeleton h-2.5 w-1/2"></span>
+        </div>
+      </template>
+      <div v-else-if="rows.length === 0" class="st-mobile-list-empty">
+        <slot name="empty">{{ emptyText }}</slot>
+      </div>
+      <ul v-else class="st-mobile-list-items">
+        <li v-for="(row, index) in rows" :key="rowKeyOf(row)" class="st-mobile-list-item">
+          <slot name="mobile" :row="row" :index="index" />
+        </li>
+      </ul>
+    </div>
     <el-table
+      v-else
       ref="tableRef"
       v-loading="showSkeleton"
       :data="rows"

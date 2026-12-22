@@ -3414,4 +3414,114 @@
   }
 
   /* 窄屏同样保持列表页填充视口，仅表格内容区滚动；其他页面仍由 .st-main 整页滚动 */
+
+  /* 移动端响应式列表：由 DataTable 在窄屏下替代传统表格 */
+  .st-mobile-list {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    background: var(--st-bg);
+  }
+  .st-mobile-list-items {
+    display: flex;
+    flex-direction: column;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .st-mobile-list-item {
+    min-width: 0;
+    padding: 14px;
+    border-bottom: 1px solid var(--st-line);
+  }
+  .st-mobile-list-item:last-child {
+    border-bottom: 0;
+  }
+  .st-mobile-list-empty {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    min-height: 200px;
+    padding: 24px 16px;
+    color: var(--st-ink-3);
+    font-size: 13px;
+  }
+  .st-mobile-list-skeleton {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 16px 14px;
+    border-bottom: 1px solid var(--st-line);
+  }
+  .st-mobile-list-skeleton:last-child {
+    border-bottom: 0;
+  }
+  .st-mobile-item-btn {
+    display: block;
+    width: 100%;
+    padding: 0;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+    transition: background-color var(--st-t-fast) var(--st-ease);
+  }
+  .st-mobile-item-btn:active {
+    background: var(--st-bg-soft);
+  }
+  .st-mobile-item-btn:focus-visible {
+    outline: 2px solid var(--st-brand);
+    outline-offset: -2px;
+  }
+  .st-mobile-item-btn--active {
+    padding: 8px;
+    margin: -8px;
+    background: var(--st-brand-soft);
+  }
+  .st-mobile-list .el-button.st-el-icon-btn {
+    flex: none;
+    width: 40px;
+    height: 40px;
+  }
+  .st-el-dialog .st-mobile-list {
+    max-height: min(52dvh, 360px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+  .st-mobile-node-toggle {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 10px;
+    width: 100%;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+  }
+  .st-mobile-node-toggle:focus-visible {
+    outline: 2px solid var(--st-brand);
+    outline-offset: 2px;
+    border-radius: 6px;
+  }
+  .st-mobile-node-detail {
+    margin-top: 10px;
+    padding-top: 10px;
+    border-top: 1px dashed var(--st-line);
+  }
+}
+
+/* 移动端列表内的操作按钮保持 40px 触控尺寸（覆盖响应式默认 36px） */
+.st-mobile-list .el-button.st-el-icon-btn {
+  flex: none;
+  width: 40px;
+  height: 40px;
 }

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { BackendView, BlacklistType, LogStorageStats, RequestLogRecord } from "@shared/types";
 import {
+  ChevronRight,
   Download,
   Eye,
   Inbox,
@@ -121,10 +122,10 @@ const logColumns: DataTableColumn<RequestLogRecord>[] = [
     width: 150,
     tabletWidth: 128,
     tdClass: "mono text-[11px] whitespace-nowrap text-ink-3",
-    mobileWidth: 82,
+    mobileWidth: 76,
   },
-  { key: "ip", label: "客户端 IP", tdClass: "whitespace-nowrap", tabletMinWidth: 106, mobileMinWidth: 84 },
-  { key: "status", label: "处理结果", tdClass: "whitespace-nowrap", mobileMinWidth: 96 },
+  { key: "ip", label: "客户端 IP", tdClass: "whitespace-nowrap", tabletMinWidth: 106, mobileWidth: 88 },
+  { key: "status", label: "处理结果", tdClass: "whitespace-nowrap", width: 128, tabletWidth: 112, mobileWidth: 104 },
   {
     key: "requestUrl",
     label: "请求地址",
@@ -155,7 +156,7 @@ const logColumns: DataTableColumn<RequestLogRecord>[] = [
     thClass: "hidden xl:table-cell",
     tdClass: "mono hidden whitespace-nowrap text-ink-2 xl:table-cell",
   },
-  { key: "actions", label: "操作", align: "right", tdClass: "whitespace-nowrap", mobileWidth: 94 },
+  { key: "actions", label: "操作", align: "right", tdClass: "whitespace-nowrap", mobileWidth: 88 },
 ];
 
 const actionOptions = [
@@ -606,7 +607,7 @@ onBeforeUnmount(() => {
           <span class="hidden sm:inline">{{ formatTime(row.ts) }}</span>
         </template>
         <template #cell-ip="{ row }">
-          <div class="mono font-medium text-ink">{{ row.clientIp }}</div>
+          <div class="mono whitespace-nowrap font-medium text-ink">{{ row.clientIp }}</div>
           <div
             v-if="ipGeoText(row.clientIp)"
             class="mt-0.5 max-w-[220px] truncate text-[11px] text-ink-3"
@@ -686,6 +687,53 @@ onBeforeUnmount(() => {
               <ShieldBan class="h-3.5 w-3.5" />
             </el-button>
           </div>
+        </template>
+        <template #mobile="{ row }">
+          <button type="button" class="st-mobile-item-btn" @click="selected = row">
+            <span class="flex items-start justify-between gap-2">
+              <span class="flex min-w-0 flex-wrap items-center gap-1.5">
+                <el-tag class="st-pill st-pill--dot" :class="ACTION_META[row.action].className">
+                  {{ ACTION_META[row.action].label }}
+                  <span class="mono font-normal opacity-70">{{ row.statusCode }}</span>
+                </el-tag>
+                <el-tag v-if="row.failover" class="st-pill st-pill--warn st-pill--compact">
+                  切换×{{ row.attemptCount }}
+                </el-tag>
+                <el-tag
+                  v-if="cacheMeta(row.cacheStatus)"
+                  class="st-pill st-pill--compact"
+                  :class="cacheMeta(row.cacheStatus)!.className"
+                >
+                  {{ cacheMeta(row.cacheStatus)!.label }}
+                </el-tag>
+              </span>
+              <span class="flex shrink-0 items-center gap-0.5 text-[11px] text-ink-3">
+                <span class="mono">{{ formatTime(row.ts) }}</span>
+                <ChevronRight class="h-4 w-4 shrink-0" aria-hidden="true" />
+              </span>
+            </span>
+            <span class="mt-2 flex items-start justify-between gap-2">
+              <span class="min-w-0">
+                <span class="block mono whitespace-nowrap text-[13px] font-medium text-ink">{{ row.clientIp }}</span>
+                <span v-if="ipGeoText(row.clientIp)" class="mt-0.5 block truncate text-[11px] text-ink-3">
+                  {{ ipGeoText(row.clientIp) }}
+                </span>
+              </span>
+              <span class="shrink-0 text-right text-[11px] text-ink-3">
+                <span class="block">{{ row.target || "—" }}</span>
+                <span class="mono mt-0.5 block">{{ formatLatencyMs(row.latencyMs) }}</span>
+              </span>
+            </span>
+            <span
+              v-if="row.subDomains.length || row.subIds.length"
+              class="mt-2 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-ink-3"
+            >
+              <span v-if="row.subDomains.length" class="min-w-0 max-w-full truncate text-ink-2">
+                {{ row.subDomains[0] }}
+              </span>
+              <el-tag v-if="row.subIds.length" class="st-id-chip mono">{{ row.subIds[0] }}</el-tag>
+            </span>
+          </button>
         </template>
         <template #empty>
           <EmptyState :icon="Inbox" title="暂无匹配的请求日志" description="调整筛选条件，或等待新请求" />

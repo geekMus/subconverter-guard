@@ -244,6 +244,43 @@ onMounted(() => {
             <Trash2 class="h-3.5 w-3.5" />
           </el-button>
         </template>
+        <template #mobile="{ row: rule }">
+          <div class="min-w-0">
+            <div class="flex items-start justify-between gap-2">
+              <div class="flex min-w-0 flex-wrap items-center gap-1.5">
+                <el-tag class="st-pill shrink-0">{{ BLACKLIST_TYPE_META[rule.type].label }}</el-tag>
+                <el-tag v-if="rule.createdBy === 'auto'" class="st-pill st-pill--warn shrink-0">自动</el-tag>
+                <span class="mono break-all text-[13px] font-medium text-ink">{{ rule.pattern }}</span>
+              </div>
+              <el-button
+                class="st-el-icon-btn st-el-icon-btn--danger shrink-0"
+                title="删除规则"
+                aria-label="删除规则"
+                @click="requestRemove(rule)"
+              >
+                <Trash2 class="h-3.5 w-3.5" />
+              </el-button>
+            </div>
+            <p v-if="rule.reason" class="mt-1.5 break-words text-[12px] text-ink-2">{{ rule.reason }}</p>
+            <div class="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-ink-3">
+              <span>拦截 <strong class="mono font-semibold text-ink-2">{{ rule.hitCount }}</strong> 次</span>
+              <span v-if="rule.lastHitAt">最近 <span class="mono">{{ formatTime(rule.lastHitAt) }}</span></span>
+              <span>有效期 {{ formatExpiry(rule.expiresAt) }}</span>
+            </div>
+            <div class="mt-2.5 flex items-center justify-between gap-2 border-t border-line pt-2.5">
+              <span class="flex items-center gap-2 text-[12px] text-ink-2">
+                <UiSwitch
+                  :model-value="rule.enabled"
+                  :disabled="togglingIds.has(rule.id)"
+                  :label="rule.enabled ? '停用规则' : '启用规则'"
+                  @update:model-value="toggleRule(rule)"
+                />
+                {{ rule.enabled ? "已启用" : "已停用" }}
+              </span>
+              <span v-if="rule.createdBy === 'auto'" class="text-[11px] text-warn">自动封禁</span>
+            </div>
+          </div>
+        </template>
         <template #empty>
           <EmptyState
             :icon="ShieldBan"

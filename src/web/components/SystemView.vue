@@ -799,6 +799,20 @@ onMounted(() => {
               {{ ipGeoText(item.ip) }}
             </div>
           </template>
+          <template #mobile="{ row: item }">
+            <div class="min-w-0">
+              <div class="flex items-center justify-between gap-2">
+                <el-tag class="st-pill" :class="auditTone(item.action)">{{ auditLabel(item.action) }}</el-tag>
+                <span class="mono shrink-0 text-[11px] text-ink-3">{{ formatTime(item.ts) }}</span>
+              </div>
+              <p class="mt-1.5 break-words text-[12.5px] leading-relaxed text-ink-2">{{ item.detail || item.target || "—" }}</p>
+              <p v-if="item.detail && item.target" class="mono mt-1 break-all text-[11px] text-ink-3">{{ item.target }}</p>
+              <p v-if="item.ip" class="mt-1.5 break-words text-[11px] text-ink-3">
+                来源 <span class="mono">{{ item.ip }}</span>
+                <span v-if="ipGeoText(item.ip)"> · {{ ipGeoText(item.ip) }}</span>
+              </p>
+            </div>
+          </template>
           <template #empty>
             <EmptyState
               :title="auditError ? '加载操作记录失败' : '暂无操作记录'"
