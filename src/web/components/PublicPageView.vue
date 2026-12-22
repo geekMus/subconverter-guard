@@ -29,6 +29,7 @@ import DraftSaveBar from "./ui/DraftSaveBar.vue";
 import UiButton from "./ui/UiButton.vue";
 import UiDialog from "./ui/UiDialog.vue";
 import UiPageLoading from "./ui/UiPageLoading.vue";
+import UiScrollArea from "./ui/UiScrollArea.vue";
 import UiSwitch from "./ui/UiSwitch.vue";
 
 const props = defineProps<{
@@ -928,7 +929,7 @@ onMounted(() => {
             </div>
 
             <div v-if="allGroups.length" class="st-rc-layout">
-              <nav class="st-rc-groups" aria-label="远程配置分组">
+              <UiScrollArea as="nav" class="st-rc-groups" axis="y" aria-label="远程配置分组">
                 <template v-if="visibleGroups.length">
                   <el-button
                     v-for="group in visibleGroups"
@@ -953,7 +954,7 @@ onMounted(() => {
                   </el-button>
                 </template>
                 <p v-else class="st-rc-groups-empty">没有匹配的分组</p>
-              </nav>
+              </UiScrollArea>
 
               <section v-if="activeGroup" class="st-rc-panel" :aria-label="`分组 ${activeGroup.name}`">
                 <header class="st-rc-panel-head">
@@ -1008,7 +1009,7 @@ onMounted(() => {
                   </div>
                 </header>
 
-                <ul v-if="activeGroup.entries.length" class="st-rc-items">
+                <UiScrollArea v-if="activeGroup.entries.length" :key="activeGroup.name" as="ul" class="st-rc-items" axis="y">
                   <li
                     v-for="entry in activeGroup.entries"
                     :key="entry.index"
@@ -1069,7 +1070,7 @@ onMounted(() => {
                       </UiButton>
                     </div>
                   </li>
-                </ul>
+                </UiScrollArea>
                 <div v-else class="st-rc-panel-empty">
                   <p>{{ searchQuery ? "当前分组没有匹配的配置" : "该分组暂无配置" }}</p>
                   <UiButton v-if="!searchQuery" type="button" variant="quiet" size="sm" @click="openConfigCreate">
@@ -1519,14 +1520,17 @@ onMounted(() => {
   display: grid;
   grid-template-columns: minmax(168px, 210px) minmax(0, 1fr);
   gap: 12px;
-  align-items: start;
+  align-items: stretch;
   min-width: 0;
+  height: 504px;
 }
 .st-rc-groups {
   display: flex;
   flex-direction: column;
   gap: 4px;
   min-width: 0;
+  min-height: 0;
+  height: 100%;
   padding: 6px;
   border: 1px solid var(--st-line);
   border-radius: 12px;
@@ -1534,6 +1538,7 @@ onMounted(() => {
 }
 .st-rc-groups .st-rc-group-btn.el-button {
   display: flex;
+  flex: none;
   width: 100%;
   height: auto;
   min-height: 36px;
@@ -1625,7 +1630,11 @@ onMounted(() => {
   text-align: center;
 }
 .st-rc-panel {
+  display: flex;
+  flex-direction: column;
   min-width: 0;
+  min-height: 0;
+  height: 100%;
   overflow: hidden;
   border: 1px solid var(--st-line);
   border-radius: 12px;
@@ -1633,6 +1642,7 @@ onMounted(() => {
 }
 .st-rc-panel-head {
   display: flex;
+  flex: none;
   flex-wrap: wrap;
   align-items: flex-start;
   justify-content: space-between;
@@ -1678,13 +1688,16 @@ onMounted(() => {
 }
 .st-rc-items {
   display: flex;
+  flex: 1 1 auto;
   flex-direction: column;
+  min-height: 0;
   margin: 0;
   padding: 0;
   list-style: none;
 }
 .st-rc-item {
   display: flex;
+  flex: none;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
@@ -1740,9 +1753,13 @@ onMounted(() => {
 }
 .st-rc-panel-empty {
   display: flex;
+  flex: 1 1 auto;
   flex-direction: column;
   align-items: center;
+  justify-content: center;
   gap: 8px;
+  min-height: 0;
+  overflow-y: auto;
   padding: 28px 16px;
   color: var(--st-ink-3);
   font-size: 12px;
@@ -1764,6 +1781,11 @@ onMounted(() => {
   border-radius: 12px;
   background: var(--st-bg-soft);
   text-align: center;
+}
+.st-rc-layout > .st-rc-empty {
+  height: 100%;
+  min-height: 0;
+  overflow-y: auto;
 }
 .st-rc-empty--global {
   padding: 34px 16px;
@@ -1800,16 +1822,26 @@ onMounted(() => {
 @media (max-width: 900px) {
   .st-rc-layout {
     grid-template-columns: minmax(0, 1fr);
+    height: auto;
   }
   .st-rc-groups {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-content: start;
+    align-items: start;
+    height: 188px;
+  }
+  .st-rc-panel {
+    height: 420px;
   }
   .st-rc-panel-actions {
     justify-content: flex-start;
   }
 }
 @media (max-width: 639px) {
+  .st-rc-panel {
+    height: 400px;
+  }
   .st-remote-toolbar {
     width: 100%;
   }
