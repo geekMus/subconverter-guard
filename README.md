@@ -86,7 +86,7 @@
 
 ## 快速开始
 
-需要 Docker Compose v2（生产部署，镜像仅支持 `linux/arm64`）；从源码开发另需 Bun 1.3+ 与 Rust stable（edition 2024）。
+需要 Docker Compose v2（生产部署，镜像仅支持 `linux/arm64`）；从源码开发另需 Bun 1.3+ 与 Rust stable（edition 2024）。如需支持其他操作系统平台或 CPU 架构（例如 `linux/amd64`、`linux/arm/v7` 等），欢迎通过 [GitHub Issues](https://github.com/geekMus/subgate/issues) 提交 issue 反馈需求。
 
 ### Docker Compose（推荐）
 

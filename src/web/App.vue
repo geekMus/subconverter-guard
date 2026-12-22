@@ -27,7 +27,7 @@ import { ElMessage } from "element-plus/es/components/message/index";
 import { computed, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from "vue";
 import { api } from "./api";
 import { applyBranding, branding } from "./branding";
-import { formatVersionLabel } from "./project";
+import { formatVersionLabel, installProjectAttribution } from "./project";
 import BackendsView from "./components/BackendsView.vue";
 import ConvertersView from "./components/ConvertersView.vue";
 import BlacklistView from "./components/BlacklistView.vue";
@@ -185,9 +185,15 @@ const drawerOpen = ref(false);
 const currentNav = computed(() => NAV_ITEMS.find((item) => item.key === activeTab.value) ?? NAV_ITEMS[0]!);
 const versionLabel = computed(() => formatVersionLabel(appVersion.value));
 
+let attributionVersion = "";
+
 function applyVersion(version: string | undefined) {
   const next = (version ?? "").trim();
   if (next) appVersion.value = next;
+  if (appVersion.value && appVersion.value !== attributionVersion) {
+    attributionVersion = appVersion.value;
+    installProjectAttribution(appVersion.value);
+  }
 }
 
 const hasVersionUpdate = computed(() => Boolean(versionCheckInfo.value?.updateAvailable));

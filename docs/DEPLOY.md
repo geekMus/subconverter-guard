@@ -1,6 +1,6 @@
 # 部署
 
-Subgate 以单个 Rust 二进制或 Docker 镜像运行，同一进程内提供两个相互隔离的监听面：对外转换入口与内部管理后台。普通部署推荐直接使用 GHCR 镜像（**仅构建 `linux/arm64`**，适用于 ARM64 服务器、ARM NAS、树莓派等）。
+Subgate 以单个 Rust 二进制或 Docker 镜像运行，同一进程内提供两个相互隔离的监听面：对外转换入口与内部管理后台。普通部署推荐直接使用 GHCR 镜像（**仅构建 `linux/arm64`**，适用于 ARM64 服务器、ARM NAS、树莓派等）。如需支持其他操作系统平台或 CPU 架构（例如 `linux/amd64`、`linux/arm/v7` 等），欢迎通过 [GitHub Issues](https://github.com/geekMus/subgate/issues) 提交 issue 反馈需求。
 
 ---
 

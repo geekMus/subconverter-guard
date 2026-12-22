@@ -275,6 +275,19 @@ mod tests {
     }
 
     #[test]
+    fn admin_frontend_keeps_hidden_project_attribution() {
+        let project = include_str!("../src/web/project.ts");
+        assert!(project.contains("installProjectAttribution"));
+        assert!(project.contains("__SUBGATE_ATTRIBUTION__"));
+        assert!(project.contains("__SUBCONVERTER_GUARD_ATTRIBUTION__"));
+        assert!(project.contains("console.log"));
+        assert!(project.contains("project-jsonld"));
+        assert!(project.contains("app-version-info"));
+        let app = include_str!("../src/web/App.vue");
+        assert!(app.contains("installProjectAttribution(appVersion.value)"));
+    }
+
+    #[test]
     fn cli_set_admin_command_matches_docs_and_ui() {
         let command = format!("subgate {SET_ADMIN_PASSWORD_COMMAND}");
         assert!(include_str!("../docs/DEPLOY.md").contains(&command));

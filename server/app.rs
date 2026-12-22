@@ -1494,7 +1494,13 @@ mod tests {
         // 1. Embedded Vue UI served under /admin/ on the admin listener.
         let ui_res = client.get(format!("{admin_base}/admin/")).send().await.unwrap();
         assert_eq!(ui_res.status(), 200);
-        assert!(ui_res.text().await.unwrap().contains("<title>Subgate · 订阅转换防护后台</title>"));
+        let ui_html = ui_res.text().await.unwrap();
+        assert!(ui_html.contains("<title>Subgate · 订阅转换防护后台</title>"));
+        assert!(ui_html.contains("name=\"copyright\" content=\"Copyright (c)"));
+        assert!(ui_html.contains("name=\"source\" content=\"https://github.com/geekMus/subgate\""));
+        assert!(ui_html.contains("application/ld+json"));
+        assert!(ui_html.contains("data-copyright=\"Copyright (c)"));
+        assert!(ui_html.contains("data-app=\"subgate\""));
 
         // 2. The public listener hides the entire admin surface.
         let raw_admin = client.get(format!("{public_base}/readconf")).send().await.unwrap();

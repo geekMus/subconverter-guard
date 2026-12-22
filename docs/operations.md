@@ -8,7 +8,7 @@
 
 - 镜像：`ghcr.io/geekmus/subgate`
 - 默认标签：`latest`
-- 架构：仅 `linux/arm64`
+- 架构：仅 `linux/arm64`；如需支持其他操作系统平台或 CPU 架构（例如 `linux/amd64`、`linux/arm/v7` 等），欢迎通过 [GitHub Issues](https://github.com/geekMus/subgate/issues) 提交 issue 反馈需求
 - 版本来源：由发布工作流自动计算，格式 `YYYY.MM.DD` 或同日修订 `YYYY.MM.DD.N`（例如 `2026.12.19`、`2026.12.19.1`），无需手动维护版本号（`package.json` 不再声明 `version`）。
 - 自动发布：合并到 `main` 且改动涉及会进入镜像的代码或构建输入（`server/**`、`src/**`、`index.html`、`package.json`、`bun.lock`、`Cargo.toml`、`Cargo.lock`、`build.rs`、`Dockerfile`、`vite.config.ts`、`tsconfig*.json`）时触发；仅文档、规则、Compose 配置或工作流本身变更不会触发镜像构建。也可在 GitHub Actions 页面选择 `main` 手动运行 `publish-image.yml`（非 `main` 引用不会执行任何 job）。
 - 发布时区：`Asia/Shanghai`。以当天日期作为基础版本；同一天已有发布时自动递增修订号（`.1`、`.2`…）。
