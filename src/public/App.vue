@@ -402,7 +402,6 @@ onMounted(async () => {
 
 <template>
   <div class="pub-page">
-    <div class="pub-backdrop" aria-hidden="true" />
     <div class="pub-shell">
       <header class="pub-topbar">
         <a class="pub-brand" href="/" aria-label="返回订阅转换首页">
