@@ -21,7 +21,6 @@ import {
   buildSubPath,
   createDefaultForm,
   parseSubPath,
-  targetOptionByKey,
   validateConverterForm,
   type ConverterForm,
 } from "./converter";
@@ -112,17 +111,6 @@ const currentTheme = computed(
   () => THEME_OPTIONS.find((option) => option.value === themePreference.value) ?? THEME_OPTIONS[0]!,
 );
 const currentThemeTitle = computed(() => `主题：${currentTheme.value.label}（点击切换）`);
-const currentTargetLabel = computed(() => targetOptionByKey(form.targetKey).label);
-const remotePresetSummary = computed(() => {
-  const groups = remoteConfigGroups.value;
-  const options = groups.reduce((sum, group) => sum + group.options.length, 0);
-  return options > 0 ? `${groups.length} 组 · ${options} 项` : "未配置";
-});
-const shortStatusText = computed(() => {
-  if (!config.shortLink.enabled) return "已关闭";
-  const days = config.shortLink.defaultTtlDays;
-  return config.shortLink.slidingRenewal ? `${days} 天 · 自动顺延` : `${days} 天 · 固定有效期`;
-});
 const remoteConfigCustom = computed(() => {
   const value = form.remoteConfig.trim();
   if (!value) return "";
@@ -441,36 +429,16 @@ onMounted(async () => {
         </div>
       </header>
 
-      <main class="pub-layout">
-        <el-card shadow="never" class="pub-card">
-          <template #header>
-            <div class="pub-hero">
-              <div class="pub-hero__copy">
-                <h1 class="pub-hero__title">订阅转换</h1>
-                <p class="pub-hero__desc">
-                  在线订阅转换场景，适配 Clash、Surge、Sing-Box 等常见使用环境。
-                </p>
-              </div>
-              <dl class="pub-telemetry" aria-label="当前配置状态">
-                <div class="pub-telemetry__cell">
-                  <dt>生成模式</dt>
-                  <dd :title="currentTargetLabel">{{ currentTargetLabel }}</dd>
-                </div>
-                <div class="pub-telemetry__cell">
-                  <dt>远程配置</dt>
-                  <dd :title="remotePresetSummary">{{ remotePresetSummary }}</dd>
-                </div>
-                <div class="pub-telemetry__cell" :class="{ 'is-off': !config.shortLink.enabled }">
-                  <dt>短链服务</dt>
-                  <dd :title="shortStatusText">
-                    <span class="pub-state-dot" aria-hidden="true" />
-                    {{ shortStatusText }}
-                  </dd>
-                </div>
-              </dl>
-            </div>
-          </template>
+      <div class="pub-page-head">
+        <h1 class="pub-page-title">订阅转换</h1>
+        <p class="pub-page-desc">适配 Clash、Surge、Sing-Box 等常见客户端。</p>
+      </div>
 
+      <main class="pub-workspace">
+        <el-card shadow="never" class="pub-card pub-form-card">
+          <div class="pub-card-head">
+            <h2>转换参数</h2>
+          </div>
           <form class="pub-form" novalidate @submit.prevent="generateLong">
             <div class="pub-field pub-field--source">
               <div class="pub-label-row">
@@ -488,7 +456,7 @@ onMounted(async () => {
                 :class="{ 'is-invalid': errors.sourceSubUrl }"
                 :aria-invalid="Boolean(errors.sourceSubUrl)"
                 aria-describedby="source-url-error"
-                placeholder="支持各种订阅链接或单节点链接，多个链接每行一个或用 | 分隔"
+                placeholder="粘贴订阅链接或单节点链接"
                 spellcheck="false"
                 autocomplete="off"
               />
@@ -534,7 +502,7 @@ onMounted(async () => {
                   popper-class="pub-select-popper"
                   :class="{ 'is-invalid': errors.remoteConfig }"
                   :aria-invalid="Boolean(errors.remoteConfig)"
-                  placeholder="请选择或输入远程配置地址"
+                  placeholder="选择或输入配置地址"
                 >
                   <el-option
                     v-if="remoteConfigCustom"
@@ -571,13 +539,12 @@ onMounted(async () => {
                 </span>
                 <span class="pub-adv-toggle__copy">
                   <strong class="pub-adv-toggle__title">高级设置</strong>
-                  <small>节点筛选、连接协议与客户端兼容选项，通常保持默认即可</small>
+                  <small>节点筛选、连接与客户端选项，默认即可</small>
                 </span>
                 <span class="pub-adv-toggle__action">
                   <span v-if="advancedActiveCount > 0" class="pub-adv-toggle__badge">
                     已调整 {{ advancedActiveCount }} 项
                   </span>
-                  <span v-else class="pub-adv-toggle__default">默认配置</span>
                   <span class="pub-adv-toggle__label">{{ advancedOpen ? "收起" : "展开" }}</span>
                   <ChevronDown
                     class="pub-adv-toggle__chevron"
@@ -593,7 +560,7 @@ onMounted(async () => {
                     <section class="pub-adv-group" aria-labelledby="adv-group-nodes">
                       <header class="pub-adv-group__head">
                         <h2 id="adv-group-nodes">节点与命名</h2>
-                        <p>筛选并重命名节点，留空表示不处理</p>
+                        <p>筛选、重命名节点（留空不处理）</p>
                       </header>
                       <div class="pub-adv-fields">
                         <div class="pub-field pub-field--compact">
@@ -601,7 +568,7 @@ onMounted(async () => {
                           <el-input
                             id="include-remarks"
                             v-model="form.includeRemarks"
-                            placeholder="要保留的节点，支持正则"
+                            placeholder="支持正则"
                             autocomplete="off"
                           />
                         </div>
@@ -610,7 +577,7 @@ onMounted(async () => {
                           <el-input
                             id="exclude-remarks"
                             v-model="form.excludeRemarks"
-                            placeholder="要排除的节点，支持正则"
+                            placeholder="支持正则"
                             autocomplete="off"
                           />
                         </div>
@@ -619,7 +586,7 @@ onMounted(async () => {
                           <el-input
                             id="rename"
                             v-model="form.rename"
-                            placeholder="举例：`a@b``1@2`"
+                            placeholder="如 a@b`1@2"
                             autocomplete="off"
                           />
                         </div>
@@ -628,7 +595,7 @@ onMounted(async () => {
                           <el-input
                             id="filename"
                             v-model="form.filename"
-                            placeholder="返回的订阅文件名"
+                            placeholder="输出文件名"
                             autocomplete="off"
                           />
                         </div>
@@ -644,7 +611,7 @@ onMounted(async () => {
                     <section class="pub-adv-group" aria-labelledby="adv-group-connection">
                       <header class="pub-adv-group__head">
                         <h2 id="adv-group-connection">连接与订阅</h2>
-                        <p>按客户端要求开启协议选项，更新与设备信息可选</p>
+                        <p>协议开关与更新、设备信息</p>
                       </header>
                       <div class="pub-check-grid pub-check-grid--two">
                         <el-checkbox v-model="form.udp" class="pub-check">启用 UDP</el-checkbox>
@@ -662,7 +629,7 @@ onMounted(async () => {
                             inputmode="numeric"
                             :class="{ 'is-invalid': errors.interval }"
                             :aria-invalid="Boolean(errors.interval)"
-                            placeholder="例如 24"
+                            placeholder="如 24"
                             autocomplete="off"
                           />
                           <el-text v-if="errors.interval" type="danger" size="small" class="pub-error">
@@ -684,7 +651,7 @@ onMounted(async () => {
                     <section class="pub-adv-group" aria-labelledby="adv-group-client">
                       <header class="pub-adv-group__head">
                         <h2 id="adv-group-client">客户端兼容</h2>
-                        <p>不同客户端的输出兼容开关，通常保持默认即可</p>
+                        <p>按所用客户端调整，默认即可</p>
                       </header>
                       <div class="pub-check-grid pub-check-grid--two">
                         <el-checkbox v-model="form.emoji" class="pub-check">Emoji</el-checkbox>
@@ -700,80 +667,6 @@ onMounted(async () => {
                 </div>
               </el-collapse-transition>
             </div>
-
-            <section class="pub-output" aria-label="转换输出">
-              <div class="pub-output__bar">
-                <h2 class="pub-output__title">输出结果</h2>
-                <span class="pub-output__state" :class="{ 'is-ready': outputReady }">
-                  <span class="pub-output__state-dot" aria-hidden="true" />
-                  {{ outputReady ? "已生成" : "等待生成" }}
-                </span>
-              </div>
-              <div class="pub-output__grid">
-                <div class="pub-output__item">
-                  <div class="pub-output__head">
-                    <label class="pub-output__label" for="custom-sub-url">定制订阅</label>
-                  </div>
-                  <el-input
-                    id="custom-sub-url"
-                    class="pub-output__input"
-                    :model-value="longUrl"
-                    readonly
-                    placeholder="生成订阅链接后在此显示"
-                    aria-label="定制订阅链接"
-                  >
-                    <template #append>
-                      <el-button
-                        class="pub-copy-btn"
-                        :icon="Copy"
-                        :disabled="!longUrl"
-                        @click="copyText(longUrl, '订阅链接')"
-                      >
-                        复制
-                      </el-button>
-                    </template>
-                  </el-input>
-                  <el-text v-if="longStale" type="warning" size="small" class="pub-warn">
-                    表单已修改，请重新生成。
-                  </el-text>
-                </div>
-
-                <div class="pub-output__item">
-                  <div class="pub-output__head">
-                    <label class="pub-output__label" for="custom-short-url">订阅短链</label>
-                    <span
-                      v-if="shortUrl && shortExpiresAt"
-                      class="pub-output__meta"
-                      :title="`${formatDateTime(shortExpiresAt)} 到期 · ${shortRenewalHint}`"
-                    >
-                      {{ formatDateTime(shortExpiresAt) }} 到期 · {{ shortRenewalHint }}
-                    </span>
-                  </div>
-                  <el-input
-                    id="custom-short-url"
-                    class="pub-output__input"
-                    :model-value="shortUrl"
-                    readonly
-                    :placeholder="config.shortLink.enabled ? '生成短链接后在此显示' : '短链功能已关闭'"
-                    aria-label="订阅短链"
-                  >
-                    <template #append>
-                      <el-button
-                        class="pub-copy-btn"
-                        :icon="Copy"
-                        :disabled="!shortUrl"
-                        @click="copyText(shortUrl, '短链接')"
-                      >
-                        复制
-                      </el-button>
-                    </template>
-                  </el-input>
-                  <el-text v-if="shortStale" type="warning" size="small" class="pub-warn">
-                    表单已修改，短链仍指向生成时的参数。
-                  </el-text>
-                </div>
-              </div>
-            </section>
 
             <div class="pub-actions">
               <el-button type="primary" native-type="submit" class="pub-main-btn pub-main-btn--primary" :icon="Link2">
@@ -804,6 +697,78 @@ onMounted(async () => {
             <el-text v-if="shortError" type="danger" size="small" class="pub-error">{{ shortError }}</el-text>
           </form>
         </el-card>
+
+        <aside class="pub-sidebar">
+          <el-card shadow="never" class="pub-card pub-result-card pub-output">
+            <div class="pub-card-head pub-result-head">
+              <h2>转换结果</h2>
+              <span class="pub-result-state" :class="{ 'is-ready': outputReady }">
+                <span class="pub-result-state__dot" aria-hidden="true" />
+                {{ outputReady ? "已生成" : "等待生成" }}
+              </span>
+            </div>
+            <div class="pub-output__grid">
+              <div class="pub-output__item">
+                <div class="pub-output__head">
+                  <label class="pub-output__label" for="custom-sub-url">订阅链接</label>
+                </div>
+                <el-input
+                  id="custom-sub-url"
+                  class="pub-output__input"
+                  :model-value="longUrl"
+                  readonly
+                  placeholder="生成后显示"
+                  aria-label="订阅链接"
+                >
+                  <template #append>
+                    <el-button
+                      class="pub-copy-btn"
+                      :icon="Copy"
+                      :disabled="!longUrl"
+                      @click="copyText(longUrl, '订阅链接')"
+                    >
+                      复制
+                    </el-button>
+                  </template>
+                </el-input>
+                <el-text v-if="longStale" type="warning" size="small" class="pub-warn">
+                  表单已修改，请重新生成。
+                </el-text>
+              </div>
+
+              <div class="pub-output__item">
+                <div class="pub-output__head">
+                  <label class="pub-output__label" for="custom-short-url">订阅短链</label>
+                </div>
+                <el-input
+                  id="custom-short-url"
+                  class="pub-output__input"
+                  :model-value="shortUrl"
+                  readonly
+                  :placeholder="config.shortLink.enabled ? '生成后显示' : '短链功能已关闭'"
+                  aria-label="订阅短链"
+                >
+                  <template #append>
+                    <el-button
+                      class="pub-copy-btn"
+                      :icon="Copy"
+                      :disabled="!shortUrl"
+                      @click="copyText(shortUrl, '短链接')"
+                    >
+                      复制
+                    </el-button>
+                  </template>
+                </el-input>
+                <el-text v-if="shortUrl && shortExpiresAt" type="info" size="small" class="pub-output__meta">
+                  {{ formatDateTime(shortExpiresAt) }} 到期 · {{ shortRenewalHint }}
+                </el-text>
+                <el-text v-if="shortStale" type="warning" size="small" class="pub-warn">
+                  表单已修改，短链仍指向生成时的参数。
+                </el-text>
+              </div>
+            </div>
+          </el-card>
+        </aside>
       </main>
 
       <footer v-if="versionProvider || serviceVersion" class="pub-footer" aria-label="站点信息">
