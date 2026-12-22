@@ -288,6 +288,21 @@ mod tests {
     }
 
     #[test]
+    fn default_brand_icon_uses_svg_across_admin_and_public_surfaces() {
+        let svg = include_str!("../src/web/assets/brand-mark.svg");
+        assert!(svg.contains("viewBox=\"0 0 256 256\""));
+        let branding = include_str!("../src/web/branding.ts");
+        assert!(branding.contains("brand-mark.svg"));
+        let index = include_str!("../index.html");
+        assert!(index.contains("data:image/svg+xml;base64,"));
+        assert!(!index.contains("data:image/png;base64,iVBOR"));
+        let app = include_str!("app.rs");
+        assert!(app.contains("<link rel=\"icon\" href=\"data:image/svg+xml;base64,"));
+        assert!(app.contains("<span class=\"mark\" aria-hidden=\"true\"><img src=\"data:image/svg+xml;base64,"));
+        assert!(!app.contains("data:image/png;base64,iVBOR"));
+    }
+
+    #[test]
     fn cli_set_admin_command_matches_docs_and_ui() {
         let command = format!("subgate {SET_ADMIN_PASSWORD_COMMAND}");
         assert!(include_str!("../docs/DEPLOY.md").contains(&command));
