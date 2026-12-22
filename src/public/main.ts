@@ -11,6 +11,7 @@ import {
   ElInput,
   ElOption,
   ElOptionGroup,
+  ElPopover,
   ElSelect,
   ElText,
 } from "element-plus";
@@ -34,6 +35,7 @@ for (const component of [
   ElInput,
   ElOption,
   ElOptionGroup,
+  ElPopover,
   ElSelect,
   ElText,
 ]) {

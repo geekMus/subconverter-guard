@@ -16,6 +16,7 @@ import { computed, nextTick, onMounted, reactive, ref } from "vue";
 import type { RemoteConfigGroup } from "../shared/types";
 import { copyToClipboard } from "../web/clipboard";
 import { getRequestedThemePreference, setThemePreference, themePreference } from "../web/theme";
+import PubHelp from "./PubHelp.vue";
 import {
   TARGET_OPTIONS,
   buildSubPath,
@@ -564,7 +565,14 @@ onMounted(async () => {
                       </header>
                       <div class="pub-adv-fields">
                         <div class="pub-field pub-field--compact">
-                          <label for="include-remarks">包含节点</label>
+                          <div class="pub-field-label-row">
+                            <label for="include-remarks">包含节点</label>
+                            <PubHelp
+                              title="包含节点"
+                              desc="只保留名称匹配的节点，支持正则表达式；多个关键词用 | 分隔，留空不筛选。"
+                              example="香港|日本"
+                            />
+                          </div>
                           <el-input
                             id="include-remarks"
                             v-model="form.includeRemarks"
@@ -572,14 +580,21 @@ onMounted(async () => {
                             :rows="1"
                             resize="vertical"
                             class="pub-resizable-line"
-                            placeholder="支持正则"
+                            placeholder="如 香港|日本"
                             autocomplete="off"
                             spellcheck="false"
                             @keydown.enter.prevent
                           />
                         </div>
                         <div class="pub-field pub-field--compact">
-                          <label for="exclude-remarks">排除节点</label>
+                          <div class="pub-field-label-row">
+                            <label for="exclude-remarks">排除节点</label>
+                            <PubHelp
+                              title="排除节点"
+                              desc="排除名称匹配的节点，支持正则表达式；多个关键词用 | 分隔，留空不排除。"
+                              example="过期|剩余流量|官网"
+                            />
+                          </div>
                           <el-input
                             id="exclude-remarks"
                             v-model="form.excludeRemarks"
@@ -587,14 +602,21 @@ onMounted(async () => {
                             :rows="1"
                             resize="vertical"
                             class="pub-resizable-line"
-                            placeholder="支持正则"
+                            placeholder="如 过期|官网"
                             autocomplete="off"
                             spellcheck="false"
                             @keydown.enter.prevent
                           />
                         </div>
                         <div class="pub-field pub-field--compact">
-                          <label for="rename">节点命名</label>
+                          <div class="pub-field-label-row">
+                            <label for="rename">节点命名</label>
+                            <PubHelp
+                              title="节点命名"
+                              desc="按「原名称@新名称」重命名节点，多条规则用反引号 ` 分隔；留空不处理。"
+                              example="香港@香港01`日本@JP"
+                            />
+                          </div>
                           <el-input
                             id="rename"
                             v-model="form.rename"
@@ -602,14 +624,21 @@ onMounted(async () => {
                             :rows="1"
                             resize="vertical"
                             class="pub-resizable-line"
-                            placeholder="如 a@b`1@2"
+                            placeholder="如 香港@香港01"
                             autocomplete="off"
                             spellcheck="false"
                             @keydown.enter.prevent
                           />
                         </div>
                         <div class="pub-field pub-field--compact">
-                          <label for="filename">订阅命名</label>
+                          <div class="pub-field-label-row">
+                            <label for="filename">订阅命名</label>
+                            <PubHelp
+                              title="订阅命名"
+                              desc="自定义保存的订阅文件名（不含路径），留空使用默认文件名。"
+                              example="my-sub"
+                            />
+                          </div>
                           <el-input
                             id="filename"
                             v-model="form.filename"
@@ -617,18 +646,46 @@ onMounted(async () => {
                             :rows="1"
                             resize="vertical"
                             class="pub-resizable-line"
-                            placeholder="输出文件名"
+                            placeholder="如 my-sub"
                             autocomplete="off"
                             spellcheck="false"
                             @keydown.enter.prevent
                           />
                         </div>
                       </div>
-                      <div class="pub-check-grid pub-check-grid--two">
-                        <el-checkbox v-model="form.nodeList" class="pub-check">仅输出节点信息</el-checkbox>
-                        <el-checkbox v-model="form.insert" class="pub-check">插入默认节点</el-checkbox>
-                        <el-checkbox v-model="form.sort" class="pub-check">基础节点排序</el-checkbox>
-                        <el-checkbox v-model="form.fdn" class="pub-check">过滤不支持节点</el-checkbox>
+                      <div class="pub-option-grid">
+                        <div class="pub-option">
+                          <el-checkbox v-model="form.nodeList" class="pub-check">仅输出节点信息</el-checkbox>
+                          <PubHelp
+                            title="仅输出节点信息"
+                            desc="只输出节点列表，不包含策略组与分流规则；适合只需要节点文本导入或测速时使用。"
+                            example="生成 Clash 节点列表 / 节点 JSON"
+                          />
+                        </div>
+                        <div class="pub-option">
+                          <el-checkbox v-model="form.insert" class="pub-check">插入默认节点</el-checkbox>
+                          <PubHelp
+                            title="插入默认节点"
+                            desc="在生成的订阅中插入服务端预设的默认节点（如官网、剩余流量提示）；需要保留这些节点时勾选。"
+                            example="保留剩余流量、到期时间提示节点"
+                          />
+                        </div>
+                        <div class="pub-option">
+                          <el-checkbox v-model="form.sort" class="pub-check">基础节点排序</el-checkbox>
+                          <PubHelp
+                            title="基础节点排序"
+                            desc="对输出的节点或策略组按名称再次排序；适合想让节点按名称或地区统一排列时勾选。"
+                            example="节点按字母或地区顺序排列"
+                          />
+                        </div>
+                        <div class="pub-option">
+                          <el-checkbox v-model="form.fdn" class="pub-check">过滤不支持节点</el-checkbox>
+                          <PubHelp
+                            title="过滤不支持节点"
+                            desc="过滤当前目标客户端不支持的节点；如果转换后出现不兼容节点导致导入失败，可以勾选。"
+                            example="Surge 转换时剔除不支持的协议节点"
+                          />
+                        </div>
                       </div>
                     </section>
 
@@ -637,16 +694,58 @@ onMounted(async () => {
                         <h2 id="adv-group-connection">连接与订阅</h2>
                         <p>协议开关与更新、设备信息</p>
                       </header>
-                      <div class="pub-check-grid pub-check-grid--two">
-                        <el-checkbox v-model="form.udp" class="pub-check">启用 UDP</el-checkbox>
-                        <el-checkbox v-model="form.xudp" class="pub-check">启用 XUDP</el-checkbox>
-                        <el-checkbox v-model="form.tfo" class="pub-check">启用 TFO</el-checkbox>
-                        <el-checkbox v-model="form.tls13" class="pub-check">开启 TLS 1.3</el-checkbox>
-                        <el-checkbox v-model="form.scv" class="pub-check">跳过证书验证</el-checkbox>
+                      <div class="pub-option-grid">
+                        <div class="pub-option">
+                          <el-checkbox v-model="form.udp" class="pub-check">启用 UDP</el-checkbox>
+                          <PubHelp
+                            title="启用 UDP"
+                            desc="允许节点转发 UDP 流量；客户端与服务端都支持时再勾选，常用于游戏或语音。"
+                            example="香港节点开启 UDP 用于游戏"
+                          />
+                        </div>
+                        <div class="pub-option">
+                          <el-checkbox v-model="form.xudp" class="pub-check">启用 XUDP</el-checkbox>
+                          <PubHelp
+                            title="启用 XUDP"
+                            desc="为 VLESS / VMess 等协议启用 XUDP 复用；UDP 无法直连或丢包时可尝试勾选。"
+                            example="VLESS 节点 UDP 游戏 / 语音"
+                          />
+                        </div>
+                        <div class="pub-option">
+                          <el-checkbox v-model="form.tfo" class="pub-check">启用 TFO</el-checkbox>
+                          <PubHelp
+                            title="启用 TFO"
+                            desc="开启 TCP Fast Open 以降低建连延迟；需要服务端与网络同时支持，否则保持关闭。"
+                            example="服务端支持 TFO 时勾选"
+                          />
+                        </div>
+                        <div class="pub-option">
+                          <el-checkbox v-model="form.tls13" class="pub-check">开启 TLS 1.3</el-checkbox>
+                          <PubHelp
+                            title="开启 TLS 1.3"
+                            desc="为支持的节点写入 TLS 1.3 参数；客户端与服务端都支持 TLS 1.3 时勾选。"
+                            example="节点支持 TLS 1.3 时勾选"
+                          />
+                        </div>
+                        <div class="pub-option">
+                          <el-checkbox v-model="form.scv" class="pub-check">跳过证书验证</el-checkbox>
+                          <PubHelp
+                            title="跳过证书验证"
+                            desc="跳过 TLS 证书校验；仅在节点使用自签名证书且无法连接时勾选，存在安全风险。"
+                            example="自签名证书节点连接失败时尝试"
+                          />
+                        </div>
                       </div>
                       <div class="pub-adv-fields">
                         <div class="pub-field pub-field--compact">
-                          <label for="interval">更新间隔 <span class="pub-label-hint">（天）</span></label>
+                          <div class="pub-field-label-row">
+                            <label for="interval">更新间隔 <span class="pub-label-hint">（天）</span></label>
+                            <PubHelp
+                              title="更新间隔（天）"
+                              desc="写入订阅的自动更新间隔天数，留空不写入；需填写 1–3650 的整数。"
+                              example="1（每天更新）"
+                            />
+                          </div>
                           <el-input
                             id="interval"
                             v-model="form.interval"
@@ -657,7 +756,7 @@ onMounted(async () => {
                             inputmode="numeric"
                             :class="{ 'is-invalid': errors.interval }"
                             :aria-invalid="Boolean(errors.interval)"
-                            placeholder="如 24"
+                            placeholder="如 1 或 7"
                             autocomplete="off"
                             spellcheck="false"
                             @keydown.enter.prevent
@@ -667,7 +766,14 @@ onMounted(async () => {
                           </el-text>
                         </div>
                         <div class="pub-field pub-field--compact">
-                          <label for="devid">远程设备</label>
+                          <div class="pub-field-label-row">
+                            <label for="devid">远程设备</label>
+                            <PubHelp
+                              title="远程设备"
+                              desc="仅 Quantumult X 远程资源使用：填写对应的设备 ID；其他客户端留空。"
+                              example="A1B2C3D4E5F6"
+                            />
+                          </div>
                           <el-input
                             id="devid"
                             v-model="form.devid"
@@ -675,7 +781,7 @@ onMounted(async () => {
                             :rows="1"
                             resize="vertical"
                             class="pub-resizable-line"
-                            placeholder="Quantumult X ID"
+                            placeholder="如 A1B2C3D4E5F6"
                             autocomplete="off"
                             spellcheck="false"
                             @keydown.enter.prevent
@@ -689,14 +795,63 @@ onMounted(async () => {
                         <h2 id="adv-group-client">客户端兼容</h2>
                         <p>按所用客户端调整，默认即可</p>
                       </header>
-                      <div class="pub-check-grid pub-check-grid--two">
-                        <el-checkbox v-model="form.emoji" class="pub-check">Emoji</el-checkbox>
-                        <el-checkbox v-model="form.expand" class="pub-check">展开规则全文</el-checkbox>
-                        <el-checkbox v-model="form.appendType" class="pub-check">插入节点类型</el-checkbox>
-                        <el-checkbox v-model="form.newName" class="pub-check">Clash 新字段名</el-checkbox>
-                        <el-checkbox v-model="form.clashDoh" class="pub-check">Clash.DoH</el-checkbox>
-                        <el-checkbox v-model="form.surgeDoh" class="pub-check">Surge.DoH</el-checkbox>
-                        <el-checkbox v-model="form.singboxIpv6" class="pub-check">Sing-Box IPv6</el-checkbox>
+                      <div class="pub-option-grid">
+                        <div class="pub-option">
+                          <el-checkbox v-model="form.emoji" class="pub-check">Emoji</el-checkbox>
+                          <PubHelp
+                            title="Emoji"
+                            desc="在节点名称前自动添加地区或国旗 Emoji，便于在客户端中快速辨认节点地区。"
+                            example="香港节点显示为 🇭🇰 香港"
+                          />
+                        </div>
+                        <div class="pub-option">
+                          <el-checkbox v-model="form.expand" class="pub-check">展开规则全文</el-checkbox>
+                          <PubHelp
+                            title="展开规则全文"
+                            desc="将远程规则集展开为规则全文写入订阅；如果配置过大，或客户端支持 rule-provider，可关闭。"
+                            example="Clash 使用 rule-provider 时可关闭"
+                          />
+                        </div>
+                        <div class="pub-option">
+                          <el-checkbox v-model="form.appendType" class="pub-check">插入节点类型</el-checkbox>
+                          <PubHelp
+                            title="插入节点类型"
+                            desc="在节点名称后附加协议类型标记，方便在客户端里区分不同协议的节点。"
+                            example="香港节点显示为 香港 [SS]"
+                          />
+                        </div>
+                        <div class="pub-option">
+                          <el-checkbox v-model="form.newName" class="pub-check">Clash 新字段名</el-checkbox>
+                          <PubHelp
+                            title="Clash 新字段名"
+                            desc="使用新版 Clash 字段 / 组名（proxies、proxy-groups、rules）；Mihomo / Clash Verge 等新客户端保持开启，旧客户端不兼容时关闭。"
+                            example="Mihomo / Clash Verge Rev 保持开启"
+                          />
+                        </div>
+                        <div class="pub-option">
+                          <el-checkbox v-model="form.clashDoh" class="pub-check">Clash.DoH</el-checkbox>
+                          <PubHelp
+                            title="Clash.DoH"
+                            desc="为 Clash 配置写入 DoH DNS 设置；仅当目标为 Clash 且客户端支持 DoH 时勾选。"
+                            example="Clash 启用 DoH 解析时勾选"
+                          />
+                        </div>
+                        <div class="pub-option">
+                          <el-checkbox v-model="form.surgeDoh" class="pub-check">Surge.DoH</el-checkbox>
+                          <PubHelp
+                            title="Surge.DoH"
+                            desc="为 Surge 配置写入 DoH DNS 设置；仅当目标为 Surge 时生效。"
+                            example="Surge 配置使用 DoH 时勾选"
+                          />
+                        </div>
+                        <div class="pub-option">
+                          <el-checkbox v-model="form.singboxIpv6" class="pub-check">Sing-Box IPv6</el-checkbox>
+                          <PubHelp
+                            title="Sing-Box IPv6"
+                            desc="允许 Sing-Box 使用 IPv6 解析并连接节点；仅当目标为 Sing-Box 且节点 / 网络支持 IPv6 时勾选。"
+                            example="Sing-Box 节点含 IPv6 地址时勾选"
+                          />
+                        </div>
                       </div>
                     </section>
                   </div>
