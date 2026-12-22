@@ -83,7 +83,7 @@
 
 ## 3. 部署与运行概览
 
-生产部署推荐使用 GitHub Actions 发布到 GHCR 的 `linux/arm64` 镜像（`ghcr.io/geekmus/subgate`）。仓库的 `docker-compose.yml` 默认拉取 `latest`，发布 `${PUBLIC_BIND:-0.0.0.0}:${PORT:-27100}:${PORT:-27100}` 公网转换入口与仅宿主机回环可访问的管理后台 `127.0.0.1:${ADMIN_PORT:-27101}:${ADMIN_PORT:-27101}`，并挂载本机 Docker socket 使转换器托管开箱即用。
+生产部署推荐使用 GitHub Actions 发布到 GHCR 的 `linux/arm64` 镜像（`ghcr.io/geekmus/subgate`）。当前仅提供 `linux/arm64` 镜像；如需支持其他操作系统平台或 CPU 架构（例如 `linux/amd64`、`linux/arm/v7` 等），欢迎通过 [GitHub Issues](https://github.com/geekMus/subgate/issues) 提交 issue 反馈需求。仓库的 `docker-compose.yml` 默认拉取 `latest`，发布 `${PUBLIC_BIND:-0.0.0.0}:${PORT:-27100}:${PORT:-27100}` 公网转换入口与仅宿主机回环可访问的管理后台 `127.0.0.1:${ADMIN_PORT:-27101}:${ADMIN_PORT:-27101}`，并挂载本机 Docker socket 使转换器托管开箱即用。
 
 ```bash
 # 可选：cp .env.example .env 后按需修改端口、时区等；ADMIN_PASSWORD 留空会自动生成随机密码并输出到日志

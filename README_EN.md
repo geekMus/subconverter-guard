@@ -86,7 +86,7 @@ The UI follows the system theme by default and can be switched between light and
 
 ## Quick Start
 
-Requirements: Docker Compose v2 (production, `linux/arm64` image only); source development additionally needs Bun 1.3+ and Rust stable (edition 2024).
+Requirements: Docker Compose v2 (production, `linux/arm64` image only); source development additionally needs Bun 1.3+ and Rust stable (edition 2024). If you need support for other operating systems/platforms or CPU architectures (for example `linux/amd64` or `linux/arm/v7`), please open a [GitHub Issue](https://github.com/geekMus/subgate/issues) to let us know.
 
 ### Docker Compose (recommended)
 
