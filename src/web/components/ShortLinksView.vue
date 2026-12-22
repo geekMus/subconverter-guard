@@ -30,7 +30,7 @@ import type { DataTableColumn } from "./ui/dataTable";
 
 const emit = defineEmits<{
   notify: [msg: string, tone?: "ok" | "err"];
-  openSettings: [];
+  openPublicSettings: [];
 }>();
 
 const STATUS_FILTERS = [
@@ -447,7 +447,7 @@ onBeforeUnmount(() => {
       <section class="st-card st-shortlink-summary" aria-label="短链概览">
         <div class="st-shortlink-summary-head">
           <h2 class="st-card-title">短链概览</h2>
-          <UiButton variant="quiet" size="sm" @click="emit('openSettings')">
+          <UiButton variant="quiet" size="sm" @click="emit('openPublicSettings')">
             <Settings class="h-3.5 w-3.5" />
             短链设置
           </UiButton>
@@ -669,7 +669,7 @@ onBeforeUnmount(() => {
                 :max="3650"
                 class="st-el-number mono"
               />
-              <p class="st-hint">默认来自全局设置；后续有效访问按该天数顺延。</p>
+              <p class="st-hint">默认来自「公开页 → 短链」；后续有效访问按该天数顺延。</p>
             </div>
           </div>
           <div>
@@ -715,7 +715,7 @@ onBeforeUnmount(() => {
               </el-button>
             </div>
             <p v-if="!publicBase" class="st-hint">
-              尚未配置公开访问地址，当前显示和复制相对路径；可在「设置 → 短链」填写完整域名。
+              尚未配置公开访问地址，当前显示和复制相对路径；可在「公开页 → 短链」填写完整域名。
             </p>
           </section>
 

@@ -12,6 +12,7 @@ import {
   Bell,
   Boxes,
   Gauge,
+  Globe,
   LayoutDashboard,
   Link2,
   LogOut,
@@ -37,6 +38,7 @@ import LoginView from "./components/LoginView.vue";
 import LogsView from "./components/LogsView.vue";
 import NotificationsView from "./components/NotificationsView.vue";
 import OverviewView from "./components/OverviewView.vue";
+import PublicPageView from "./components/PublicPageView.vue";
 import QuickBanModal from "./components/QuickBanModal.vue";
 import SettingsView from "./components/SettingsView.vue";
 import ShortLinksView from "./components/ShortLinksView.vue";
@@ -57,6 +59,7 @@ type TabKey =
   | "subscriptions"
   | "backends"
   | "converters"
+  | "public"
   | "settings"
   | "notifications"
   | "system";
@@ -77,6 +80,7 @@ const NAV_ITEMS: NavItem[] = [
   { key: "subscriptions", label: "订阅", title: "订阅统计", group: "监控", icon: Gauge },
   { key: "backends", label: "后端", title: "后端", group: "服务", icon: Server },
   { key: "converters", label: "转换器", title: "转换器", group: "服务", icon: Boxes },
+  { key: "public", label: "公开页", title: "公开页配置", group: "服务", icon: Globe },
   { key: "settings", label: "设置", title: "设置", group: "系统", icon: Settings },
   { key: "notifications", label: "通知", title: "通知", group: "系统", icon: Bell },
   { key: "system", label: "系统", title: "系统", group: "系统", icon: Wrench },
@@ -100,6 +104,7 @@ const TAB_KEYS: TabKey[] = [
   "subscriptions",
   "backends",
   "converters",
+  "public",
   "settings",
   "notifications",
   "system",
@@ -407,6 +412,7 @@ async function performLogout() {
   dirtyByTab.backends = false;
   dirtyByTab.settings = false;
   dirtyByTab.converters = false;
+  dirtyByTab.public = false;
   stats.value = null;
   pool.value = null;
   cacheStats.value = null;
@@ -436,10 +442,12 @@ function handleAuthExpired() {
   dirtyByTab.backends = false;
   dirtyByTab.settings = false;
   dirtyByTab.converters = false;
+  dirtyByTab.public = false;
   dirtyCountByTab.overview = 0;
   dirtyCountByTab.backends = 0;
   dirtyCountByTab.settings = 0;
   dirtyCountByTab.converters = 0;
+  dirtyCountByTab.public = 0;
 }
 
 function openQuickBan(payload: { type: BlacklistType; pattern: string; reason: string }) {
@@ -626,7 +634,7 @@ onBeforeUnmount(() => {
             v-else-if="activeTab === 'shortlinks'"
             key="shortlinks"
             @notify="notify"
-            @open-settings="selectTab('settings')"
+            @open-public-settings="selectTab('public')"
           />
 
           <BlacklistView
@@ -665,10 +673,17 @@ onBeforeUnmount(() => {
             @dirty-change="(dirty, count) => handleDirtyChange('converters', dirty, count)"
           />
 
+          <PublicPageView
+            v-else-if="activeTab === 'public'"
+            key="public"
+            :version="appVersion"
+            @notify="notify"
+            @dirty-change="(dirty, count) => handleDirtyChange('public', dirty, count)"
+          />
+
           <SettingsView
             v-else-if="activeTab === 'settings'"
             key="settings"
-            :version="appVersion"
             @notify="notify"
             @open-converters="selectTab('converters')"
             @dirty-change="(dirty, count) => handleDirtyChange('settings', dirty, count)"
