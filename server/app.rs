@@ -81,6 +81,7 @@ pub struct AppState {
 impl AppState {
     pub fn new(config: ServerConfig) -> rusqlite::Result<Self> {
         let db = Arc::new(GuardDatabase::open(&config.db_path)?);
+        crate::converters::migrate_managed_backend_names(&db);
         let admin_auth = if let Some(hash) = db.load_admin_password_hash() {
             AdminCredential::Hashed(hash)
         } else if let Some(plain) = config.admin_password.clone() {
@@ -275,6 +276,7 @@ impl AppState {
     pub fn spawn_converter_task(&self) -> tokio::task::JoinHandle<()> {
         let state = self.clone();
         tokio::spawn(async move {
+            crate::converters::migrate_managed_container_names(&state).await;
             loop {
                 let interval_sec = state.config.converter_auto_update_check_sec.max(10);
                 crate::converters::auto_update_sweep(&state).await;
@@ -4936,7 +4938,15 @@ mod tests {
                     .collect()
             })
             .unwrap_or_default();
-        st.containers.lock().unwrap().insert(
+        let mut containers = st.containers.lock().unwrap();
+        if containers.values().any(|container| container.name == name) {
+            return (
+                StatusCode::CONFLICT,
+                Json(json!({ "message": format!("Conflict. The container name \"/{name}\" is already in use") })),
+            )
+                .into_response();
+        }
+        containers.insert(
             id.clone(),
             MockContainer {
                 id: id.clone(),
@@ -4952,6 +4962,7 @@ mod tests {
                 server: None,
             },
         );
+        drop(containers);
         (StatusCode::CREATED, Json(json!({ "Id": id }))).into_response()
     }
 
@@ -5039,6 +5050,33 @@ mod tests {
         StatusCode::NO_CONTENT.into_response()
     }
 
+    async fn mock_docker_rename(
+        axum::extract::State(st): axum::extract::State<MockDockerState>,
+        axum::extract::Path(id): axum::extract::Path<String>,
+        axum::extract::Query(q): axum::extract::Query<HashMap<String, String>>,
+    ) -> Response {
+        let new_name = q.get("name").cloned().unwrap_or_default();
+        if new_name.trim().is_empty() {
+            return (StatusCode::BAD_REQUEST, Json(json!({ "message": "name is required" }))).into_response();
+        }
+        let mut containers = st.containers.lock().unwrap();
+        if containers
+            .values()
+            .any(|container| container.id != id && container.name == new_name)
+        {
+            return (
+                StatusCode::CONFLICT,
+                Json(json!({ "message": format!("Conflict. The container name \"/{new_name}\" is already in use") })),
+            )
+                .into_response();
+        }
+        let Some(container) = containers.get_mut(&id) else {
+            return (StatusCode::NOT_FOUND, Json(json!({ "message": "No such container" }))).into_response();
+        };
+        container.name = new_name;
+        StatusCode::NO_CONTENT.into_response()
+    }
+
     async fn mock_docker_inspect(
         axum::extract::State(st): axum::extract::State<MockDockerState>,
         axum::extract::Path(id): axum::extract::Path<String>,
@@ -5097,6 +5135,7 @@ mod tests {
             .route("/v1.41/containers/create", axum_post(mock_docker_create))
             .route("/v1.41/containers/{id}/start", axum_post(mock_docker_start))
             .route("/v1.41/containers/{id}/stop", axum_post(mock_docker_stop))
+            .route("/v1.41/containers/{id}/rename", axum_post(mock_docker_rename))
             .route("/v1.41/containers/{id}/logs", axum_get(mock_docker_logs))
             .route("/v1.41/containers/{id}/json", axum_get(mock_docker_inspect))
             .route("/v1.41/containers/{id}", axum_delete(mock_docker_delete))
@@ -5115,6 +5154,15 @@ mod tests {
             .next()
             .map(|container| container.body.clone())
             .unwrap_or(serde_json::Value::Null)
+    }
+
+    fn mock_single_container_name(st: &MockDockerState) -> String {
+        let guard = st.containers.lock().unwrap();
+        guard
+            .values()
+            .next()
+            .map(|container| container.name.clone())
+            .unwrap_or_default()
     }
 
     async fn test_admin_state() -> (AppState, String, String, reqwest::Client) {
@@ -5311,9 +5359,22 @@ mod tests {
         );
         assert!(converter_metrics.contains(&expected_metric), "{converter_metrics}");
         let dock_backend_id = installed["instance"]["backendId"].as_i64().unwrap();
+        let installed_backends: serde_json::Value = auth(client
+            .get(format!("{admin_base}/api/admin/backends")))
+            .send().await.unwrap().json().await.unwrap();
+        let managed_backend = installed_backends["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|item| item["id"] == dock_backend_id)
+            .expect("managed backend present");
+        assert_eq!(managed_backend["name"], "dock1");
+        assert_eq!(managed_backend["source"], "managed");
         let dock_url1 = installed["instance"]["url"].as_str().unwrap().to_string();
         assert!(dock_url1.starts_with("http://127.0.0."), "{dock_url1}");
         assert_eq!(mock_container_count(&docker_state), 1);
+        assert_eq!(installed["instance"]["containerName"], "dock1");
+        assert_eq!(mock_single_container_name(&docker_state), "dock1");
         assert_eq!(installed["instance"]["dockerConfig"]["network"], "DockerBridge");
         assert_eq!(installed["instance"]["dockerConfig"]["restartPolicy"], "on-failure");
         let body1 = mock_single_container_body(&docker_state);
@@ -5345,12 +5406,24 @@ mod tests {
                 .iter()
                 .any(|item| item == "SUBCONVERTER_FEATURE=1")
         );
-        assert!(
-            body1["NetworkingConfig"]["EndpointsConfig"]["DockerBridge"]["Aliases"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .any(|item| item.as_str().unwrap().starts_with("subgate-dock1-"))
+        assert_eq!(
+            body1["NetworkingConfig"]["EndpointsConfig"]["DockerBridge"]["Aliases"],
+            json!(["dock1"])
+        );
+
+        // Legacy generated container names are migrated to the user-defined name on startup.
+        {
+            let mut containers = docker_state.containers.lock().unwrap();
+            containers.values_mut().next().unwrap().name = "subgate-dock1-1-1".into();
+        }
+        let mut legacy_record = state.db.get_converter(dock_id).unwrap().unwrap();
+        legacy_record.container_name = "subgate-dock1-1-1".into();
+        state.db.update_converter(&legacy_record).unwrap();
+        crate::converters::migrate_managed_container_names(&state).await;
+        assert_eq!(mock_single_container_name(&docker_state), "dock1");
+        assert_eq!(
+            state.db.get_converter(dock_id).unwrap().unwrap().container_name,
+            "dock1"
         );
 
         // Container config validation and live reconfigure (rebuilds container, keeps traffic working).
@@ -5380,6 +5453,7 @@ mod tests {
         let dock_url_reconfigured = reconfigured["instance"]["url"].as_str().unwrap().to_string();
         assert_ne!(dock_url1, dock_url_reconfigured);
         assert_eq!(mock_container_count(&docker_state), 1);
+        assert_eq!(mock_single_container_name(&docker_state), "dock1");
         let body_re = mock_single_container_body(&docker_state);
         assert_eq!(
             body_re["HostConfig"]["Binds"][0],
@@ -5391,7 +5465,7 @@ mod tests {
             .get(format!("{public_base}/sub?target=clash&url=https%3A%2F%2Fexample.com%2Fsub&cb=afterreconfig"))
             .send().await.unwrap();
         assert_eq!(res.status(), StatusCode::OK);
-        assert!(res.text().await.unwrap().contains("subgate-dock1"));
+        assert!(res.text().await.unwrap().contains("dock1-sub"));
 
         // Managed backend is protected from direct mutation/deletion.
         let mutate_managed = auth(client.patch(format!("{admin_base}/api/admin/backends/{dock_backend_id}")))
@@ -5409,7 +5483,7 @@ mod tests {
                 .send().await.unwrap();
             assert_eq!(res.status(), StatusCode::OK);
             let body = res.text().await.unwrap();
-            assert!(body.contains("subgate-dock1"), "unexpected body: {body}");
+            assert!(body.contains("dock1-sub"), "unexpected body: {body}");
         }
 
         let suggestions: serde_json::Value = auth(client.get(format!("{admin_base}/api/admin/backends/weight-suggestions")))
@@ -5450,7 +5524,7 @@ mod tests {
             .get(format!("{public_base}/sub?target=clash&url=https%3A%2F%2Fexample.com%2Fsub&cb=afterupdate"))
             .send().await.unwrap();
         assert_eq!(res.status(), StatusCode::OK);
-        assert!(res.text().await.unwrap().contains("subgate-dock1"));
+        assert!(res.text().await.unwrap().contains("dock1-sub"));
 
         // Failed update (health check fails) keeps old version running and cleans up the new container.
         *docker_state.remote_digest.lock().unwrap() = "sha256:digestbad".into();
@@ -5470,7 +5544,7 @@ mod tests {
             .get(format!("{public_base}/sub?target=clash&url=https%3A%2F%2Fexample.com%2Fsub&cb=afterbad"))
             .send().await.unwrap();
         assert_eq!(res.status(), StatusCode::OK);
-        assert!(res.text().await.unwrap().contains("subgate-dock1"));
+        assert!(res.text().await.unwrap().contains("dock1-sub"));
 
         // Rollback restores previous image and a healthy container.
         let rolled: serde_json::Value = auth(client
@@ -5485,7 +5559,7 @@ mod tests {
             .get(format!("{public_base}/sub?target=clash&url=https%3A%2F%2Fexample.com%2Fsub&cb=afterrollback"))
             .send().await.unwrap();
         assert_eq!(res.status(), StatusCode::OK);
-        assert!(res.text().await.unwrap().contains("subgate-dock1"));
+        assert!(res.text().await.unwrap().contains("dock1-sub"));
 
         // Stop / start lifecycle with logs.
         let stopped: serde_json::Value = auth(client
@@ -5580,7 +5654,7 @@ mod tests {
             .get(format!("{public_base}/sub?target=clash&url=https%3A%2F%2Fexample.com%2Fsub&cb=aftersweep"))
             .send().await.unwrap();
         assert_eq!(res.status(), StatusCode::OK);
-        assert!(res.text().await.unwrap().contains("subgate-dock1"));
+        assert!(res.text().await.unwrap().contains("dock1-sub"));
 
         // Async operation tasks expose status and incremental logs.
         let async_check = auth(client
@@ -5695,7 +5769,7 @@ mod tests {
         // Managed backend can be adjusted without resending URL/token.
         let edit_res = auth(client.patch(format!("{admin_base}/api/admin/backends/{old_backend_id}")))
             .json(&json!({
-                "name": "转换器:bind1",
+                "name": "bind1",
                 "weight": 55,
                 "enabled": true,
                 "drain": false,
@@ -5712,6 +5786,7 @@ mod tests {
             .iter()
             .find(|item| item["id"] == old_backend_id)
             .expect("managed backend present");
+        assert_eq!(managed_edit["name"], "bind1");
         assert_eq!(managed_edit["weight"], 55);
         assert!(managed_edit["tags"].as_str().unwrap().contains("东京"));
         assert_eq!(managed_edit["source"], "managed");
@@ -5745,6 +5820,7 @@ mod tests {
         assert_ne!(new_backend_id, old_backend_id);
         assert_eq!(rebound["instance"]["backendId"], new_backend_id);
         assert_eq!(rebound["backend"]["source"], "managed");
+        assert_eq!(rebound["backend"]["name"], "bind1");
         assert_eq!(rebound["backend"]["weight"], 37);
         assert_eq!(rebound["backend"]["timeoutMs"], 8000);
         assert!(rebound["backend"]["url"].as_str().unwrap().starts_with("http://127.0.0."));
@@ -5755,7 +5831,7 @@ mod tests {
             .get(format!("{public_base}/sub?target=clash&url=https%3A%2F%2Fexample.com%2Fsub&cb=boundrebind"))
             .send().await.unwrap();
         assert_eq!(res.status(), StatusCode::OK);
-        assert!(res.text().await.unwrap().contains("subgate-bind1"));
+        assert!(res.text().await.unwrap().contains("bind1-sub"));
 
         // Binding a stopped/unbound converter returns a clear error instead of a broken backend.
         let stopped = auth(client.post(format!("{admin_base}/api/admin/converters/{conv_id}/stop")))

@@ -1069,8 +1069,23 @@ fn container_url(ip: &str, port: u16) -> String {
     }
 }
 
-fn managed_backend_name(instance_name: &str) -> String {
-    format!("转换器:{instance_name}")
+pub(crate) fn migrate_managed_backend_names(db: &crate::db::GuardDatabase) {
+    let Ok(instances) = db.list_converters() else {
+        return;
+    };
+    for inst in instances {
+        let Some(backend_id) = inst.backend_id else {
+            continue;
+        };
+        let Ok(Some(mut backend)) = db.get_backend(backend_id) else {
+            continue;
+        };
+        if backend.source == "managed" && backend.name != inst.name {
+            backend.name = inst.name;
+            backend.updated_at = now_ms();
+            let _ = db.update_backend(&backend);
+        }
+    }
 }
 
 fn unique_suffix() -> String {
@@ -1704,6 +1719,14 @@ impl DockerClient {
         self.post_empty(&format!("/containers/{id}/stop"), 30).await
     }
 
+    async fn rename_container(&self, id: &str, name: &str) -> Result<(), String> {
+        self.post_empty(
+            &format!("/containers/{id}/rename?{}", qs(&[("name", name)])),
+            30,
+        )
+        .await
+    }
+
     async fn remove_container(&self, id: &str) -> Result<(), String> {
         self.delete(&format!("/containers/{id}?force=true")).await
     }
@@ -1972,12 +1995,7 @@ async fn create_container(
         let details = docker.list_network_details().await.unwrap_or_default();
         validate_static_ip(&details, network, &cfg.ip_address)?;
     }
-    let container_name = format!(
-        "subgate-{}-{}-{}",
-        inst.name.chars().take(20).collect::<String>(),
-        inst.id,
-        unique_suffix()
-    );
+    let container_name = inst.name.clone();
     let body = build_container_create_body(inst, image_id, &container_name, network);
     let created = docker
         .post_json(
@@ -1985,7 +2003,8 @@ async fn create_container(
             &body,
             30,
         )
-        .await?;
+        .await
+        .map_err(|err| container_name_conflict(&container_name, err))?;
     let container_id = created
         .get("Id")
         .and_then(Value::as_str)
@@ -2004,6 +2023,102 @@ async fn create_container(
         return Err("无法从容器网络信息中获取实例 IP 地址".into());
     }
     Ok((container_id, container_name, ip))
+}
+
+fn container_name_conflict(name: &str, err: String) -> String {
+    if err.contains("Conflict") || err.contains("already in use") || err.contains("already exists") {
+        format!("容器名称「{name}」已被占用，请更换实例名称或先移除同名容器")
+    } else {
+        err
+    }
+}
+
+async fn release_container_name_for_recreate(
+    docker: &DockerClient,
+    old: &ConverterRecord,
+    desired_name: &str,
+    reporter: &TaskReporter,
+) -> Result<Option<String>, String> {
+    if old.container_id.is_empty() || desired_name.is_empty() {
+        return Ok(None);
+    }
+    let actual_name = match docker.inspect_container(&old.container_id).await {
+        Ok(info) => info
+            .get("Name")
+            .and_then(Value::as_str)
+            .map(|value| value.trim_start_matches('/').to_string())
+            .unwrap_or_default(),
+        Err(_) => return Ok(None),
+    };
+    if actual_name.is_empty() || actual_name != desired_name {
+        return Ok(None);
+    }
+    let temporary_name = format!("{desired_name}-previous-{}", unique_suffix());
+    docker
+        .rename_container(&old.container_id, &temporary_name)
+        .await
+        .map_err(|err| format!("释放容器名称「{desired_name}」失败：{err}"))?;
+    reporter.info(format!(
+        "旧容器已临时重命名为 {temporary_name}，准备使用名称 {desired_name} 创建新容器"
+    ));
+    Ok(Some(actual_name))
+}
+
+async fn restore_container_name(
+    docker: &DockerClient,
+    old_container_id: &str,
+    original_name: Option<&str>,
+) {
+    if let Some(name) = original_name
+        && !old_container_id.is_empty()
+    {
+        let _ = docker.rename_container(old_container_id, name).await;
+    }
+}
+
+pub async fn migrate_managed_container_names(state: &AppState) {
+    let Ok((docker, _)) = docker_deps(state).await else {
+        return;
+    };
+    let Ok(instances) = state.db.list_converters() else {
+        return;
+    };
+    let _guard = state.converters.ops.lock().await;
+    for inst in instances {
+        if inst.driver != "docker"
+            || inst.container_id.is_empty()
+            || inst.name.is_empty()
+            || inst.container_name == inst.name
+        {
+            continue;
+        }
+        let Ok(info) = docker.inspect_container(&inst.container_id).await else {
+            continue;
+        };
+        let actual_name = info
+            .get("Name")
+            .and_then(Value::as_str)
+            .map(|value| value.trim_start_matches('/').to_string())
+            .unwrap_or_default();
+        if actual_name == inst.name {
+            let mut updated = inst.clone();
+            updated.container_name = inst.name;
+            let _ = state.db.update_converter(&updated);
+            continue;
+        }
+        if actual_name.is_empty() {
+            continue;
+        }
+        if docker
+            .rename_container(&inst.container_id, &inst.name)
+            .await
+            .is_ok()
+        {
+            let mut updated = inst.clone();
+            updated.container_name = inst.name;
+            let _ = state.db.update_converter(&updated);
+        }
+    }
 }
 
 async fn find_backend_by_url(state: &AppState, url: &str) -> Option<crate::models::BackendRecord> {
@@ -2039,7 +2154,7 @@ async fn sync_managed_backend(
     url: &str,
     enabled: bool,
 ) -> Result<i64, String> {
-    let name = managed_backend_name(&inst.name);
+    let name = inst.name.clone();
     let tags = "managed,subconverter".to_string();
     if let Some(backend_id) = inst.backend_id
         && let Some(mut record) = state.db.get_backend(backend_id).map_err(|e| e.to_string())?
@@ -2171,6 +2286,25 @@ async fn start_container_instance(
     if !inst.container_id.is_empty()
         && let Ok(info) = docker.inspect_container(&inst.container_id).await
     {
+        let actual_name = info
+            .get("Name")
+            .and_then(Value::as_str)
+            .map(|value| value.trim_start_matches('/').to_string())
+            .unwrap_or_default();
+        if !inst.name.is_empty() && actual_name != inst.name {
+            docker
+                .rename_container(&inst.container_id, &inst.name)
+                .await
+                .map_err(|err| container_name_conflict(&inst.name, err))?;
+            reporter.info(format!(
+                "已将现有容器名称由 {} 调整为自定义名称 {}",
+                if actual_name.is_empty() { "-" } else { &actual_name },
+                inst.name
+            ));
+        }
+        if !inst.name.is_empty() {
+            inst.container_name = inst.name.clone();
+        }
         reporter.stage("starting", "启动容器", "复用已有容器并启动");
         reporter.info(format!(
             "复用已有容器：{}（{}）",
@@ -2398,12 +2532,23 @@ async fn update_instance_inner(
             }
             old_stopped = true;
         }
+    let released_name = match release_container_name_for_recreate(&docker, &old, &inst.name, reporter).await {
+        Ok(name) => name,
+        Err(err) => {
+            restore_stopped_old(&docker, &old, old_stopped).await;
+            let mut failed = old.clone();
+            failed.last_error = format!("更新失败：{err}");
+            save_instance(state, &mut failed).await?;
+            return Err(format!("更新失败：{err}"));
+        }
+    };
     reporter.stage("create", "创建新容器", "使用新镜像创建并启动容器");
     reporter.info(format!("创建新容器：网络 {network}"));
     let (new_container_id, new_container_name, ip) =
         match create_container(&docker, &inst, &new_image_id, &network).await {
             Ok(value) => value,
             Err(err) => {
+                restore_container_name(&docker, &old.container_id, released_name.as_deref()).await;
                 restore_stopped_old(&docker, &old, old_stopped).await;
                 let mut failed = old.clone();
                 failed.last_error = format!("更新失败：{err}");
@@ -2421,6 +2566,7 @@ async fn update_instance_inner(
     if let Err(err) = wait_instance_healthy(&direct_http(), &new_url, HEALTH_TIMEOUT, reporter).await {
         reporter.warn("新容器健康检查未通过，正在清理并恢复旧版本");
         cleanup_container(&docker, &new_container_id).await;
+        restore_container_name(&docker, &old.container_id, released_name.as_deref()).await;
         restore_stopped_old(&docker, &old, old_stopped).await;
         let mut failed = old.clone();
         failed.last_error = format!("更新失败（新容器健康检查未通过）：{err}");
@@ -2441,6 +2587,7 @@ async fn update_instance_inner(
     reporter.stage("backend", "切换托管后端", "正在将托管后端指向新容器");
     if let Err(err) = sync_managed_backend(state, &mut inst, &new_url, true).await {
         cleanup_container(&docker, &inst.container_id).await;
+        restore_container_name(&docker, &old.container_id, released_name.as_deref()).await;
         restore_stopped_old(&docker, &old, old_stopped).await;
         let mut failed = old.clone();
         failed.last_error = format!("更新失败（切换后端失败）：{err}");
@@ -2584,12 +2731,20 @@ async fn rollback_instance_inner(
             }
             old_stopped = true;
         }
+    let released_name = match release_container_name_for_recreate(&docker, &old, &inst.name, reporter).await {
+        Ok(name) => name,
+        Err(err) => {
+            restore_stopped_old(&docker, &old, old_stopped).await;
+            return Err(format!("回滚失败：{err}"));
+        }
+    };
     reporter.stage("create", "创建回滚容器", "正在使用历史镜像创建容器");
     reporter.info(format!("创建回滚容器：网络 {network}"));
     let (new_container_id, new_container_name, ip) =
         match create_container(&docker, &inst, &target_image_id, &network).await {
             Ok(value) => value,
             Err(err) => {
+                restore_container_name(&docker, &old.container_id, released_name.as_deref()).await;
                 restore_stopped_old(&docker, &old, old_stopped).await;
                 return Err(format!("回滚失败：{err}"));
             }
@@ -2604,6 +2759,7 @@ async fn rollback_instance_inner(
     if let Err(err) = wait_instance_healthy(&direct_http(), &new_url, HEALTH_TIMEOUT, reporter).await {
         reporter.warn("历史版本健康检查未通过，正在清理并恢复原容器");
         cleanup_container(&docker, &new_container_id).await;
+        restore_container_name(&docker, &old.container_id, released_name.as_deref()).await;
         restore_stopped_old(&docker, &old, old_stopped).await;
         return Err(format!("回滚失败（旧版本健康检查未通过）：{err}"));
     }
@@ -2621,6 +2777,7 @@ async fn rollback_instance_inner(
     reporter.stage("backend", "切换托管后端", "正在将托管后端指向回滚容器");
     if let Err(err) = sync_managed_backend(state, &mut inst, &new_url, true).await {
         cleanup_container(&docker, &inst.container_id).await;
+        restore_container_name(&docker, &old.container_id, released_name.as_deref()).await;
         restore_stopped_old(&docker, &old, old_stopped).await;
         let mut failed = old.clone();
         failed.last_error = format!("回滚失败（切换后端失败）：{err}");
@@ -3068,12 +3225,23 @@ async fn reconfigure_docker_instance_locked(
         }
         old_stopped = true;
     }
+    let released_name = match release_container_name_for_recreate(&docker, &old, &candidate.name, reporter).await {
+        Ok(name) => name,
+        Err(err) => {
+            restore_stopped_old(&docker, &old, old_stopped).await;
+            let mut failed = old.clone();
+            failed.last_error = format!("应用容器配置失败：{err}");
+            let _ = save_instance(state, &mut failed).await;
+            return Err(failed.last_error);
+        }
+    };
     reporter.stage("create", "重建容器", "正在使用新配置创建并启动容器");
     reporter.info(format!("创建新容器：网络 {network}"));
     let (new_container_id, new_container_name, ip) =
         match create_container(&docker, &candidate, &image_id, &network).await {
             Ok(value) => value,
             Err(err) => {
+                restore_container_name(&docker, &old.container_id, released_name.as_deref()).await;
                 restore_stopped_old(&docker, &old, old_stopped).await;
                 let mut failed = old.clone();
                 failed.last_error = format!("应用容器配置失败：{err}");
@@ -3091,6 +3259,7 @@ async fn reconfigure_docker_instance_locked(
     if let Err(err) = wait_instance_healthy(&direct_http(), &new_url, HEALTH_TIMEOUT, reporter).await {
         reporter.warn("新容器健康检查未通过，正在清理并恢复旧容器");
         cleanup_container(&docker, &new_container_id).await;
+        restore_container_name(&docker, &old.container_id, released_name.as_deref()).await;
         restore_stopped_old(&docker, &old, old_stopped).await;
         let mut failed = old.clone();
         failed.last_error = format!("应用容器配置失败（新容器健康检查未通过）：{err}");
@@ -3106,6 +3275,7 @@ async fn reconfigure_docker_instance_locked(
     reporter.stage("backend", "切换托管后端", "正在将托管后端指向新容器");
     if let Err(err) = sync_managed_backend(state, &mut candidate, &new_url, true).await {
         cleanup_container(&docker, &new_container_id).await;
+        restore_container_name(&docker, &old.container_id, released_name.as_deref()).await;
         restore_stopped_old(&docker, &old, old_stopped).await;
         let mut failed = old.clone();
         failed.last_error = format!("应用容器配置失败（切换后端失败）：{err}");
@@ -4660,6 +4830,43 @@ mod tests {
             managed_backend_tags("managed,adapter"),
             "managed,subconverter"
         );
+    }
+
+    #[test]
+    fn container_name_conflicts_are_reported_clearly() {
+        let mapped = container_name_conflict(
+            "abc",
+            "Docker API 返回 HTTP 409：Conflict. The container name \"/abc\" is already in use".into(),
+        );
+        assert!(mapped.contains("容器名称「abc」已被占用"), "{mapped}");
+        assert_eq!(
+            container_name_conflict("abc", "other error".into()),
+            "other error"
+        );
+    }
+
+    #[test]
+    fn managed_backend_names_migrate_to_instance_names() {
+        let db = crate::db::GuardDatabase::open(":memory:").unwrap();
+        let backend = db
+            .insert_backend(
+                "转换器:abc",
+                "http://127.0.0.1:9",
+                "",
+                1,
+                true,
+                false,
+                None,
+                "managed,subconverter",
+                "managed",
+            )
+            .unwrap();
+        let mut inst = ConverterRecord::new("abc", "subconverter", "docker");
+        inst.backend_id = Some(backend.id);
+        inst.port = 9;
+        db.insert_converter(&inst).unwrap();
+        migrate_managed_backend_names(&db);
+        assert_eq!(db.get_backend(backend.id).unwrap().unwrap().name, "abc");
     }
 
     #[test]
