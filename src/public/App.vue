@@ -107,6 +107,85 @@ const parseOpen = ref(false);
 const parseInput = ref("");
 const parseError = ref("");
 const parseTextarea = ref<{ focus: () => void } | null>(null);
+type PubSelectControl = {
+  toggleMenu?: (event?: Event) => void;
+  blur?: () => void;
+};
+const targetSelectRef = ref<PubSelectControl | null>(null);
+const remoteSelectRef = ref<PubSelectControl | null>(null);
+const targetMenuOpen = ref(false);
+const remoteMenuOpen = ref(false);
+let targetPointerStartedOnClear = false;
+let remotePointerStartedOnClear = false;
+let remotePointerIsTouch = false;
+
+function stopSelectTriggerEvent(event: Event) {
+  event.preventDefault();
+  event.stopPropagation();
+}
+
+function isClearIconClick(target: Element | null) {
+  return Boolean(target?.closest(".el-select__clear"));
+}
+
+// 触屏点击后清除触摸产生的悬停态，避免尾部箭头被替换成清除按钮。
+function clearTouchHoverState(host: EventTarget | null) {
+  const root = host instanceof Element ? host.querySelector(".el-select") : null;
+  root?.dispatchEvent(new MouseEvent("mouseleave"));
+}
+
+// 触屏设备首次点击只展开选项，不聚焦文本输入框；展开后再手动点击输入区域才允许弹出输入法。
+function remoteSelectAllowsInput(target: Element | null, isTouch: boolean) {
+  const onInput = Boolean(target?.closest(".el-select__input"));
+  return onInput && (!isTouch || remoteMenuOpen.value);
+}
+
+function handleTargetSelectPointerDown(event: PointerEvent) {
+  const target = event.target as Element | null;
+  targetPointerStartedOnClear = isClearIconClick(target);
+  if (targetPointerStartedOnClear) return;
+  // 阻止浏览器在按下时把焦点交给只读输入框/触发器，避免移动端弹出输入法与焦点闪烁。
+  event.preventDefault();
+}
+
+function handleRemoteSelectPointerDown(event: PointerEvent) {
+  const target = event.target as Element | null;
+  remotePointerIsTouch = event.pointerType === "touch";
+  remotePointerStartedOnClear = isClearIconClick(target);
+  if (remotePointerStartedOnClear) return;
+  if (remoteSelectAllowsInput(target, remotePointerIsTouch)) return;
+  event.preventDefault();
+}
+
+function handleTargetSelectClick(event: MouseEvent) {
+  const startedOnClear = targetPointerStartedOnClear;
+  targetPointerStartedOnClear = false;
+  if (startedOnClear) return;
+  stopSelectTriggerEvent(event);
+  const wasOpen = targetMenuOpen.value;
+  if (!wasOpen && remoteMenuOpen.value) remoteSelectRef.value?.blur?.();
+  targetSelectRef.value?.toggleMenu?.(event);
+  if (wasOpen) targetSelectRef.value?.blur?.();
+}
+
+function handleRemoteSelectClick(event: MouseEvent) {
+  const startedOnClear = remotePointerStartedOnClear;
+  const isTouch = remotePointerIsTouch;
+  remotePointerStartedOnClear = false;
+  if (startedOnClear) return;
+  const target = event.target as Element | null;
+  if (remoteSelectAllowsInput(target, isTouch)) return;
+  stopSelectTriggerEvent(event);
+  const wasOpen = remoteMenuOpen.value;
+  if (!wasOpen && targetMenuOpen.value) targetSelectRef.value?.blur?.();
+  remoteSelectRef.value?.toggleMenu?.(event);
+  if (wasOpen) remoteSelectRef.value?.blur?.();
+  if (isTouch) clearTouchHoverState(event.currentTarget);
+}
+
+function blurSelectAfterPick(select: PubSelectControl | null) {
+  void nextTick(() => select?.blur?.());
+}
 
 const origin = window.location.origin;
 const brandName = computed(() => config.brandName.trim() || "Subgate");
@@ -476,61 +555,81 @@ onMounted(async () => {
 
             <div class="pub-primary-grid">
               <div class="pub-field">
-                <label class="pub-label" for="target-type">生成类型</label>
-                <el-select
-                  id="target-type"
-                  v-model="form.targetKey"
-                  class="pub-select"
-                  :class="{ 'is-invalid': errors.targetKey }"
-                  :aria-invalid="Boolean(errors.targetKey)"
-                  placeholder="选择生成类型"
-                  popper-class="pub-select-popper pub-select-popper--target"
+                <label class="pub-label" for="target-type" @click.prevent>生成类型</label>
+                <div
+                  class="pub-select-host"
+                  @click.capture="handleTargetSelectClick"
+                  @pointerdown.capture="handleTargetSelectPointerDown"
                 >
-                  <el-option
-                    v-for="option in TARGET_OPTIONS"
-                    :key="option.key"
-                    :label="option.label"
-                    :value="option.key"
-                  />
-                </el-select>
+                  <el-select
+                    id="target-type"
+                    ref="targetSelectRef"
+                    v-model="form.targetKey"
+                    class="pub-select"
+                    :class="{ 'is-invalid': errors.targetKey, 'is-open': targetMenuOpen }"
+                    :aria-invalid="Boolean(errors.targetKey)"
+                    fit-input-width
+                    placeholder="选择生成类型"
+                    popper-class="pub-select-popper pub-select-popper--target"
+                    @visible-change="targetMenuOpen = $event"
+                    @change="blurSelectAfterPick(targetSelectRef)"
+                  >
+                    <el-option
+                      v-for="option in TARGET_OPTIONS"
+                      :key="option.key"
+                      :label="option.label"
+                      :value="option.key"
+                    />
+                  </el-select>
+                </div>
                 <el-text v-if="errors.targetKey" type="danger" size="small" class="pub-error">
                   {{ errors.targetKey }}
                 </el-text>
               </div>
 
               <div class="pub-field">
-                <label class="pub-label" for="remote-config">远程配置</label>
-                <el-select
-                  id="remote-config"
-                  v-model="remoteConfigValue"
-                  class="pub-select"
-                  filterable
-                  allow-create
-                  default-first-option
-                  clearable
-                  popper-class="pub-select-popper pub-select-popper--remote"
-                  :class="{ 'is-invalid': errors.remoteConfig }"
-                  :aria-invalid="Boolean(errors.remoteConfig)"
-                  placeholder="选择或输入配置地址"
+                <label class="pub-label" for="remote-config" @click.prevent>远程配置</label>
+                <div
+                  class="pub-select-host"
+                  @click.capture="handleRemoteSelectClick"
+                  @pointerdown.capture="handleRemoteSelectPointerDown"
                 >
-                  <el-option
-                    v-if="remoteConfigCustom"
-                    :label="remoteConfigCustom"
-                    :value="remoteConfigCustom"
-                  />
-                  <el-option-group
-                    v-for="(group, groupIndex) in remoteConfigGroups"
-                    :key="`${groupIndex}-${group.label}`"
-                    :label="group.label"
+                  <el-select
+                    id="remote-config"
+                    ref="remoteSelectRef"
+                    v-model="remoteConfigValue"
+                    class="pub-select"
+                    fit-input-width
+                    filterable
+                    allow-create
+                    default-first-option
+                    clearable
+                    popper-class="pub-select-popper pub-select-popper--remote"
+                    :class="{ 'is-invalid': errors.remoteConfig, 'is-open': remoteMenuOpen }"
+                    :aria-invalid="Boolean(errors.remoteConfig)"
+                    placeholder="选择或输入配置地址"
+                    @visible-change="remoteMenuOpen = $event"
+                    @change="blurSelectAfterPick(remoteSelectRef)"
                   >
                     <el-option
-                      v-for="(item, optionIndex) in group.options"
-                      :key="`${optionIndex}-${item.value}`"
-                      :label="item.label"
-                      :value="item.value"
+                      v-if="remoteConfigCustom"
+                      :label="remoteConfigCustom"
+                      :value="remoteConfigCustom"
                     />
-                  </el-option-group>
-                </el-select>
+                    <el-option-group
+                      v-for="(group, groupIndex) in remoteConfigGroups"
+                      :key="`${groupIndex}-${group.label}`"
+                      :label="group.label"
+                    >
+                      <el-option
+                        v-for="(item, optionIndex) in group.options"
+                        :key="`${optionIndex}-${item.value}`"
+                        :label="item.label"
+                        :value="item.value"
+                      />
+                    </el-option-group>
+                  </el-select>
+                </div>
               </div>
             </div>
 

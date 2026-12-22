@@ -431,6 +431,12 @@ code {
   min-width: 0;
 }
 
+.pub-select-host {
+  display: block;
+  width: 100%;
+  min-width: 0;
+}
+
 .pub-field .el-input,
 .pub-field .el-select,
 .pub-field .el-textarea {
@@ -591,6 +597,7 @@ html.pub-textarea-resizing body {
 
 .pub-field .el-input__wrapper.is-focus,
 .pub-field .el-select__wrapper.is-focused,
+.pub-field .el-select.is-open .el-select__wrapper,
 .pub-field .el-textarea__inner:focus {
   box-shadow:
     inset 0 0 0 1px var(--pub-accent),
@@ -605,6 +612,7 @@ html.pub-textarea-resizing body {
 
 .pub-field .is-invalid .el-input__wrapper.is-focus,
 .pub-field .is-invalid .el-select__wrapper.is-focused,
+.pub-field .is-invalid .el-select.is-open .el-select__wrapper,
 .pub-field .is-invalid .el-textarea__inner:focus {
   box-shadow:
     inset 0 0 0 1px var(--el-color-danger),
@@ -621,16 +629,8 @@ html.pub-textarea-resizing body {
   box-shadow: var(--pub-shadow);
 }
 
-.pub-select-popper--remote.el-popper {
-  width: min(480px, calc(100vw - 32px));
-}
-
-.pub-select-popper--target.el-popper {
-  width: min(320px, calc(100vw - 32px));
-}
-
+/* 下拉层宽度由 Element Plus 的 fit-input-width 跟随选择框宽度，弹层外边距与其保持一致 */
 .pub-select-popper .el-select-dropdown {
-  width: 100%;
   min-width: 0 !important;
   padding: 8px 0;
   background: transparent;
