@@ -3,6 +3,9 @@ use std::path::PathBuf;
 
 use crate::models::{DEFAULT_TRUSTED_PROXIES, RuntimeSettings};
 
+/// Fixed fallback administrator password used when ADMIN_PASSWORD is unset in release/Docker builds.
+pub const DEFAULT_ADMIN_PASSWORD: &str = "password";
+
 #[derive(Debug, Clone)]
 pub struct ServerConfig {
     /// Public listener: exposes vanilla subconverter public endpoints (+ /version, /healthz).
@@ -12,7 +15,7 @@ pub struct ServerConfig {
     pub admin_host: String,
     pub admin_port: u16,
     /// Optional initial admin console password (env: ADMIN_PASSWORD). When unset, AppState
-    /// uses the persisted DB hash, the debug default `pw`, or generates a random password.
+    /// uses the persisted DB hash, the debug default `pw`, or the fixed default `password`.
     pub admin_password: Option<String>,
     /// Admin session lifetime in hours (env: SESSION_TTL_HOURS).
     pub session_ttl_hours: u64,
@@ -45,7 +48,7 @@ fn env_var(key: &str) -> Option<String> {
 }
 
 /// Debug/dev builds fall back to the well-known password `pw` when ADMIN_PASSWORD
-/// is unset. Release builds (Docker/production) never use this fallback.
+/// is unset. Release builds (Docker/production) use `DEFAULT_ADMIN_PASSWORD` instead.
 fn dev_default_admin_password() -> Option<String> {
     if cfg!(debug_assertions) {
         Some("pw".to_string())
@@ -166,5 +169,11 @@ mod tests {
     #[test]
     fn debug_builds_use_pw_as_dev_admin_password() {
         assert_eq!(dev_default_admin_password(), Some("pw".into()));
+    }
+
+    #[test]
+    fn release_default_admin_password_is_fixed() {
+        assert_eq!(DEFAULT_ADMIN_PASSWORD, "password");
+        assert!(DEFAULT_ADMIN_PASSWORD.len() >= 8);
     }
 }

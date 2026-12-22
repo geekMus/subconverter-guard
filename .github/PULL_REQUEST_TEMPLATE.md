@@ -5,6 +5,7 @@
 ## 验证情况
 
 - [ ] 已运行 `bun run check`（工作流规则、Vue 类型检查、前端构建）
+- [ ] 已运行 `bun run check:rust`（Rust Clippy 静态检查）
 - [ ] 已运行 `bun run test`（Rust 单元测试）
 - [ ] 已补充或更新相关测试（如适用）
 - [ ] 已同步更新 README / docs / 环境变量示例 / 工作流说明（如适用）

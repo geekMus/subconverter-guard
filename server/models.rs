@@ -470,6 +470,7 @@ pub struct PaginatedResponse<T> {
 pub struct AuthState {
     pub authenticated: bool,
     pub auth_required: bool,
+    pub using_default_password: bool,
     pub expires_at: Option<i64>,
     pub version: String,
     pub brand_name: String,

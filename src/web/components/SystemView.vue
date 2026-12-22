@@ -21,6 +21,7 @@ import UiSwitch from "./ui/UiSwitch.vue";
 const emit = defineEmits<{
   notify: [msg: string, tone?: "ok" | "err"];
   configImported: [];
+  passwordChanged: [];
 }>();
 
 const currentPassword = ref("");
@@ -296,6 +297,7 @@ async function changePassword() {
     newPassword.value = "";
     confirmPassword.value = "";
     emit("notify", "管理密码已修改，其他登录会话已失效", "ok");
+    emit("passwordChanged");
     await loadAudit();
   } catch (err) {
     const message = err instanceof Error ? err.message : "未知错误";
@@ -605,7 +607,7 @@ onMounted(() => {
           </div>
           <div class="flex flex-wrap items-center justify-between gap-3">
             <p class="st-hint !mt-0 max-w-2xl">
-              未设置 ADMIN_PASSWORD 时，初始随机密码会输出在容器日志中；忘记密码可执行 <code class="st-code">subgate set-admin-password</code> 重置。
+              未设置 ADMIN_PASSWORD 时，默认管理密码为 <code class="st-code">password</code>，请登录后立即修改；忘记密码可执行 <code class="st-code">subgate set-admin-password</code> 重置。
             </p>
             <UiButton type="submit" :disabled="changingPassword" variant="primary" size="sm" class="shrink-0">
               {{ changingPassword ? "修改中..." : "修改密码" }}

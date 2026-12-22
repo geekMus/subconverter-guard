@@ -1,5 +1,5 @@
 import { reactive } from "vue";
-import defaultBrandIcon from "./assets/brand-mark.png";
+import defaultBrandIcon from "./assets/brand-mark.svg";
 
 export const DEFAULT_BRAND_NAME = "Subgate";
 export { defaultBrandIcon };
@@ -24,8 +24,10 @@ export function applyDocumentBranding() {
     link.rel = "icon";
     document.head.appendChild(link);
   }
-  if (branding.icon.startsWith("data:")) {
+  if (href.startsWith("data:")) {
     link.removeAttribute("type");
+  } else if (/\.svg(?:[?#]|$)/i.test(href)) {
+    link.type = "image/svg+xml";
   } else {
     link.type = "image/png";
   }

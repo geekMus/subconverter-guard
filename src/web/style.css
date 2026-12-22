@@ -2527,6 +2527,35 @@
     padding: 0 20px;
     gap: 10px;
   }
+  .st-credential-banner {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 20px;
+    border-bottom: 1px solid color-mix(in srgb, var(--st-warn) 30%, var(--st-line));
+    background: var(--st-warn-soft);
+    color: var(--st-warn);
+    font-size: 12px;
+    line-height: 1.45;
+  }
+  .st-credential-banner-text {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+  .st-credential-banner-action {
+    flex: none;
+  }
+  @media (max-width: 639px) {
+    .st-credential-banner {
+      flex-wrap: wrap;
+      gap: 6px;
+      padding: 8px 12px;
+    }
+    .st-credential-banner-action {
+      margin-left: 24px;
+    }
+  }
   .st-topbar-group {
     display: inline-flex;
     flex: none;
