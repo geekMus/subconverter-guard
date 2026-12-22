@@ -100,7 +100,7 @@ docker compose -f docker-compose.yml -f docker-compose.managed.yml up -d
 
 ### 工作流清单
 
-- [代码质量检查](../.github/workflows/quality-checks.yml)：仅在 `dev` 分支 push，以及目标分支为 `main` / `dev` 的 Pull Request 时启动；不配置手动触发。代码正确性检查（`bun run check`）与 Rust 单元测试并行执行（使用 Rust 构建缓存），由 `质量检查门槛` 汇总作为合并门禁。
+- [代码质量检查](../.github/workflows/quality-checks.yml)：仅在 `dev` 分支 push，以及目标分支为 `main` / `dev` 的 Pull Request 时启动；不配置手动触发。代码正确性检查（`bun run check`）与 Rust 静态检查及单元测试（`bun run check:rust`、`bun run test`，使用 Rust 构建缓存）并行执行，由 `质量检查门槛` 汇总作为合并门禁。
 - [主分支包含性检查](../.github/workflows/main-inclusion.yml)：仅在目标分支为 `main` / `dev` 的 Pull Request 时启动；不响应 push，也不配置手动触发。单个任务完成检出、获取 `main` 与包含性检查，兼容 Squash Merge。
 - [合并后同步 main 到 dev](../.github/workflows/sync-main-to-dev.yml)：仅在目标为 `main` 的 PR 确实合并后，自动将最新 `main` 合并到 `dev`；不配置手动触发。若存在冲突会停止并提示人工处理。
 - [构建并发布 Docker 镜像](../.github/workflows/publish-image.yml)：在 `main` 上按 `Asia/Shanghai` 当天日期自动计算版本并与 GHCR 版本标签比较，运行检查与测试后发布 `linux/arm64` 镜像。镜像构建使用 GitHub 原生 `ubuntu-24.04-arm` Runner（不再经过 QEMU 模拟），并通过 Rust 缓存与 Docker 依赖层缓存缩短构建时间；版本构建参数置于依赖编译层之后以避免缓存失效，发布配置使用 thin LTO 与并行 codegen，前端按需注册 Element Plus 组件并拆分 vendor 包，同时消除 Rust / Vite 编译告警与 git 初始化提示。

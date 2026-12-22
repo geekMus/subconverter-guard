@@ -56,6 +56,7 @@ Vite 代理约定：`/api` 与 `/metrics` 代理到管理端口 `27101`；`/sub`
 | `bun run build` | 等价于 `bun run build:web && bun run build:server` |
 | `bun run typecheck` | `vue-tsc -p tsconfig.web.json --noEmit` |
 | `bun run check:workflows` | 仅校验 GitHub Actions 工作流规则 |
+| `bun run check:rust` | Rust Clippy 静态检查（`-D warnings`，禁止告警） |
 | `bun run check` | 工作流规则校验 + Vue 类型检查 + 前端构建（不运行 Rust 测试） |
 | `bun run test` | 运行 `cargo test`（后端单元 / 集成测试） |
 
@@ -93,8 +94,9 @@ bun run test
 | `cargo test` | 只改后端时可单独运行（需已有 `dist/web`） |
 
 - `bun run check` 执行三类检查：`scripts/check-workflows.ts` 工作流规则校验、`vue-tsc` 类型检查、`vite build` 前端构建；不运行单元测试。
+- `bun run check:rust` 运行 `cargo clippy --all-targets -- -D warnings`，确保后端与测试代码零 Clippy 告警；需先构建 `dist/web`。
 - `bun run test` 当前运行 `cargo test`（覆盖后端单元 / 集成测试）。项目当前没有前端单元测试框架，也没有覆盖率阈值 / 报告上传；如需引入，先与维护者确认并同步更新 `package.json`、文档和 CI。
-- [`.github/workflows/quality-checks.yml`](../.github/workflows/quality-checks.yml) 在推送到 `dev` 以及目标分支为 `main` / `dev` 的 PR 时运行：代码正确性检查（`bun run check`）与 Rust 单元测试（先构建 `dist/web` 再运行 `cargo test`，带 Rust 构建缓存）并行执行，最后由 `质量检查门槛` 汇总结果并作为合并门禁。
+- [`.github/workflows/quality-checks.yml`](../.github/workflows/quality-checks.yml) 在推送到 `dev` 以及目标分支为 `main` / `dev` 的 PR 时运行：代码正确性检查（`bun run check`）与 Rust 静态检查及单元测试（先构建 `dist/web`，依次运行 `bun run check:rust` 与 `bun run test`，带 Rust 构建缓存）并行执行，最后由 `质量检查门槛` 汇总结果并作为合并门禁。
 - [`.github/workflows/publish-image.yml`](../.github/workflows/publish-image.yml) 在 `main` 上监听构建输入变更，按 `Asia/Shanghai` 当天日期自动计算版本（同一天递增修订号），先执行 `bun run check` 与 `bun run test`，通过后才构建 `linux/arm64` 镜像。
 - 本地与 CI 都不会自动验证 GitHub Actions 在 GitHub 上的实际运行结果；远端运行情况需在 Actions 页面确认。
 

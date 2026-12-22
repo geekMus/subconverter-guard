@@ -98,9 +98,15 @@ jobs:
       - name: 安装 Rust 工具链
         id: rust
         uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
 
       - name: 缓存 Rust 构建产物
         uses: Swatinem/rust-cache@v2
+
+      - name: Clippy 静态检查
+        id: clippy
+        run: bun run check:rust
 
       - name: 运行 Rust 单元测试
         id: tests
@@ -125,15 +131,17 @@ jobs:
           JOB_STATUS: ${{ job.status }}
           BUILD_WEB: ${{ steps.build-web.outcome }}
           RUST: ${{ steps.rust.outcome }}
+          CLIPPY: ${{ steps.clippy.outcome }}
           TESTS: ${{ steps.tests.outcome }}
         shell: bash
         run: |
           {
-            echo "## 阶段 2：Rust 单元测试"
+            echo "## 阶段 2：Rust 静态检查与单元测试"
             echo
             echo "- **整体结果：** ${JOB_STATUS}"
             echo "- **前端内嵌资源构建：** ${BUILD_WEB}"
             echo "- **Rust 工具链：** ${RUST}"
+            echo "- **Clippy 静态检查：** ${CLIPPY}"
             echo "- **单元测试：** ${TESTS}"
             if [[ "${TESTS}" == "success" ]]; then
               echo "- **结论：** Rust 单元测试命令执行成功。"

@@ -226,15 +226,14 @@ impl RuntimeState {
 
     fn record_bucket(&mut self, now: i64, failed: bool) {
         let hour = (now / 3_600_000) * 3_600_000;
-        if let Some(last) = self.hourly.back_mut() {
-            if last.ts == hour {
+        if let Some(last) = self.hourly.back_mut()
+            && last.ts == hour {
                 last.requests += 1;
                 if failed {
                     last.failures += 1;
                 }
                 return;
             }
-        }
         self.hourly.push_back(HourBucket {
             ts: hour,
             requests: 1,
@@ -247,12 +246,11 @@ impl RuntimeState {
 
     fn mark_bucket_failure(&mut self, now: i64) {
         let hour = (now / 3_600_000) * 3_600_000;
-        if let Some(last) = self.hourly.back_mut() {
-            if last.ts == hour {
+        if let Some(last) = self.hourly.back_mut()
+            && last.ts == hour {
                 last.failures += 1;
                 return;
             }
-        }
         self.hourly.push_back(HourBucket {
             ts: hour,
             requests: 1,
@@ -326,14 +324,13 @@ impl AttemptLease {
 
 impl Drop for AttemptLease {
     fn drop(&mut self) {
-        if let Ok(mut inner) = self.pool.inner.lock() {
-            if let Some(rt) = inner.runtime.get_mut(&self.backend.id) {
+        if let Ok(mut inner) = self.pool.inner.lock()
+            && let Some(rt) = inner.runtime.get_mut(&self.backend.id) {
                 rt.inflight = rt.inflight.saturating_sub(1);
                 if self.probe && !self.finished {
                     rt.half_open_probe = false;
                 }
             }
-        }
     }
 }
 
@@ -684,11 +681,10 @@ impl BackendPool {
     }
 
     pub fn mark_failover_out(&self, backend_id: i64) {
-        if let Ok(mut inner) = self.inner.lock() {
-            if let Some(rt) = inner.runtime.get_mut(&backend_id) {
+        if let Ok(mut inner) = self.inner.lock()
+            && let Some(rt) = inner.runtime.get_mut(&backend_id) {
                 rt.failovers_out += 1;
             }
-        }
     }
 
     fn record_success(&self, backend_id: i64, latency_ms: u64) {
@@ -882,8 +878,8 @@ impl BackendPool {
                             rt.half_open_probe = false;
                         }
                     }
-                    if let Some(b) = backend {
-                        if was_online || just_opened {
+                    if let Some(b) = backend
+                        && (was_online || just_opened) {
                             events.push(AlertEvent {
                                 key: format!("backend-probe-down-{}", b.id),
                                 level: "warn".into(),
@@ -891,7 +887,6 @@ impl BackendPool {
                                 message: format!("后端 {} ({}) 连接检测失败：{}", b.name, b.url, err),
                             });
                         }
-                    }
                 }
             }
         }
@@ -1200,7 +1195,7 @@ mod tests {
         assert!(pool.snapshot().items[0].last_error.is_some());
         pool.record_probe(1, Ok(("subconverter v1.0".into(), 1)));
         let snap = pool.snapshot();
-        assert_eq!(snap.items[0].online, true);
+        assert!(snap.items[0].online);
         assert_eq!(snap.items[0].circuit, "closed");
         assert_eq!(snap.items[0].version.as_deref(), Some("subconverter v1.0"));
         assert_eq!(snap.items[0].last_error, None);
@@ -1213,7 +1208,7 @@ mod tests {
         }
         pool.record_probe(1, Err("connection refused".into()));
         let snap = pool.snapshot();
-        assert_eq!(snap.items[0].online, false);
+        assert!(!snap.items[0].online);
         assert_eq!(snap.items[0].circuit, "open");
     }
 

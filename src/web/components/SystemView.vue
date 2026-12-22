@@ -555,6 +555,7 @@ onMounted(() => {
               <label class="st-label st-label--required">当前管理密码</label>
               <el-input
                 v-model="currentPassword"
+                aria-label="当前管理密码"
                 type="password"
                 show-password
                 autocomplete="current-password"
@@ -571,6 +572,7 @@ onMounted(() => {
               <label class="st-label st-label--required">新密码</label>
               <el-input
                 v-model="newPassword"
+                aria-label="新密码"
                 type="password"
                 show-password
                 autocomplete="new-password"
@@ -587,6 +589,7 @@ onMounted(() => {
               <label class="st-label st-label--required">确认新密码</label>
               <el-input
                 v-model="confirmPassword"
+                aria-label="确认新密码"
                 type="password"
                 show-password
                 autocomplete="new-password"
@@ -636,6 +639,7 @@ onMounted(() => {
                 <label class="st-label st-label--required">当前管理密码</label>
                 <el-input
                   v-model="totpDisablePassword"
+                  aria-label="当前管理密码"
                   type="password"
                   show-password
                   autocomplete="current-password"
@@ -652,6 +656,7 @@ onMounted(() => {
                 <label class="st-label st-label--required">两步验证码</label>
                 <el-input
                   v-model="totpDisableCode"
+                  aria-label="两步验证码"
                   inputmode="numeric"
                   maxlength="6"
                   autocomplete="one-time-code"
@@ -698,6 +703,7 @@ onMounted(() => {
                   <label class="st-label st-label--required">两步验证码</label>
                   <el-input
                     v-model="totpCode"
+                    aria-label="两步验证码"
                     inputmode="numeric"
                     maxlength="6"
                     autocomplete="one-time-code"

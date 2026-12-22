@@ -148,6 +148,7 @@ async function handleSubmit() {
         <label class="st-label">备注</label>
         <el-input
           v-model="reason"
+          aria-label="备注"
           placeholder="例如 高频异常调用 / 未知订阅来源"
         />
       </div>

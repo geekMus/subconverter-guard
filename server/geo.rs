@@ -493,6 +493,7 @@ fn split_asn_org(raw: &str) -> (Option<u32>, Option<String>) {
     (None, (!trimmed.is_empty()).then(|| trimmed.to_string()))
 }
 
+#[allow(clippy::too_many_arguments)]
 fn build_geo(
     ip: &str,
     source: &str,

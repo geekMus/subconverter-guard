@@ -254,6 +254,7 @@ fn capture_blocking(
 }
 
 /// 将订阅响应快照加入后台阻塞任务；失败不影响请求本身。
+#[allow(clippy::too_many_arguments)]
 pub fn enqueue_snapshot_capture(
     state: &AppState,
     parsed: &ParsedSubRequest,

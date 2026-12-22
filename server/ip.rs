@@ -56,7 +56,7 @@ pub fn parse_trusted_proxies(raw: &str) -> Result<Vec<String>, String> {
     let mut out: Vec<String> = Vec::new();
     let mut seen: HashSet<String> = HashSet::new();
     for token in raw
-        .split(|c: char| c == ',' || c == '\n' || c == '\r' || c == '\t' || c == ' ')
+        .split([',', '\n', '\r', '\t', ' '])
         .map(str::trim)
         .filter(|s| !s.is_empty())
     {

@@ -522,6 +522,7 @@ pub struct DockerExtraHost {
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase", default)]
+#[derive(Default)]
 pub struct DockerConfig {
     pub network: String,
     pub ip_address: String,
@@ -532,19 +533,6 @@ pub struct DockerConfig {
     pub restart_policy: String,
 }
 
-impl Default for DockerConfig {
-    fn default() -> Self {
-        Self {
-            network: String::new(),
-            ip_address: String::new(),
-            mounts: Vec::new(),
-            ports: Vec::new(),
-            dns: Vec::new(),
-            extra_hosts: Vec::new(),
-            restart_policy: String::new(),
-        }
-    }
-}
 
 impl DockerConfig {
     pub fn normalized(&self) -> Self {
@@ -858,19 +846,12 @@ fn build_container_create_body(
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
+#[derive(Default)]
 pub struct ConverterSettings {
     pub docker_api_url: String,
     pub docker_network: String,
 }
 
-impl Default for ConverterSettings {
-    fn default() -> Self {
-        Self {
-            docker_api_url: String::new(),
-            docker_network: String::new(),
-        }
-    }
-}
 
 impl ConverterSettings {
     fn normalized(self) -> Self {
@@ -1227,8 +1208,8 @@ async fn resolve_registry_digest(http: &reqwest::Client, image: &str) -> Result<
             .await
             .map_err(|err| format!("查询镜像仓库失败：{}", err.without_url()))?
     };
-    if response.status() == 401 && token.is_none() {
-        if let Some(challenge) = response
+    if response.status() == 401 && token.is_none()
+        && let Some(challenge) = response
             .headers()
             .get("www-authenticate")
             .and_then(|value| value.to_str().ok())
@@ -1265,7 +1246,6 @@ async fn resolve_registry_digest(http: &reqwest::Client, image: &str) -> Result<
                     .map_err(|err| format!("查询镜像仓库失败：{}", err.without_url()))?;
             }
         }
-    }
     if !response.status().is_success() {
         return Err(format!(
             "查询镜像仓库标签失败：HTTP {}（私有仓库请直接执行更新）",
@@ -1537,7 +1517,7 @@ impl DockerClient {
         if text.trim().is_empty() {
             Ok(Value::Null)
         } else {
-            Ok(serde_json::from_str(&text).unwrap_or_else(|_| Value::String(text)))
+            Ok(serde_json::from_str(&text).unwrap_or(Value::String(text)))
         }
     }
 
@@ -1677,15 +1657,14 @@ impl DockerClient {
         image: &str,
         reporter: &TaskReporter,
     ) -> Result<(String, bool), String> {
-        if let Ok(info) = self.inspect_image(image).await {
-            if let Some(id) = info.get("Id").and_then(Value::as_str).filter(|v| !v.is_empty()) {
+        if let Ok(info) = self.inspect_image(image).await
+            && let Some(id) = info.get("Id").and_then(Value::as_str).filter(|v| !v.is_empty()) {
                 reporter.info(format!(
                     "本地已存在镜像：{image}（{}），跳过拉取",
                     short_digest(id)
                 ));
                 return Ok((id.to_string(), false));
             }
-        }
         reporter.info(format!("本地未找到镜像：{image}，准备从镜像仓库拉取"));
         reporter.stage("pull", "拉取镜像", format!("正在拉取镜像：{image}"));
         self.pull_image(image, reporter).await?;
@@ -1851,14 +1830,12 @@ async fn resolve_network(docker: &DockerClient, configured: &str) -> String {
         && let Some(networks) = info
             .pointer("/NetworkSettings/Networks")
             .and_then(Value::as_object)
-        {
-            if let Some(name) = networks
+            && let Some(name) = networks
                 .keys()
                 .find(|name| name.as_str() != "host" && name.as_str() != "none")
             {
                 return name.clone();
             }
-        }
     "bridge".to_string()
 }
 
@@ -2064,8 +2041,8 @@ async fn sync_managed_backend(
 ) -> Result<i64, String> {
     let name = managed_backend_name(&inst.name);
     let tags = "managed,subconverter".to_string();
-    if let Some(backend_id) = inst.backend_id {
-        if let Some(mut record) = state.db.get_backend(backend_id).map_err(|e| e.to_string())?
+    if let Some(backend_id) = inst.backend_id
+        && let Some(mut record) = state.db.get_backend(backend_id).map_err(|e| e.to_string())?
             && record.source == "managed"
         {
             record.name = name;
@@ -2079,7 +2056,6 @@ async fn sync_managed_backend(
             crate::admin::reload_pool_from_db(state)?;
             return Ok(backend_id);
         }
-    }
     let existing = find_backend_by_url(state, url).await;
     if let Some(record) = existing
         && record.source == "managed"
@@ -2190,7 +2166,7 @@ async fn start_container_instance(
 ) -> Result<String, String> {
     reporter.stage("network", "准备容器网络", "正在解析 Docker 网络与实例配置");
     let (docker, settings) = docker_deps(state).await?;
-    let network = resolve_instance_network(&docker, &inst, &settings).await;
+    let network = resolve_instance_network(&docker, inst, &settings).await;
     reporter.info(format!("使用 Docker 网络：{network}"));
     if !inst.container_id.is_empty()
         && let Ok(info) = docker.inspect_container(&inst.container_id).await
@@ -2409,8 +2385,8 @@ async fn update_instance_inner(
     }
     let old = inst.clone();
     let mut old_stopped = false;
-    if needs_stop_before_recreate(&inst.docker_config()) && !old.container_id.is_empty() {
-        if let Ok(info) = docker.inspect_container(&old.container_id).await
+    if needs_stop_before_recreate(&inst.docker_config()) && !old.container_id.is_empty()
+        && let Ok(info) = docker.inspect_container(&old.container_id).await
             && info
                 .pointer("/State/Running")
                 .and_then(Value::as_bool)
@@ -2422,7 +2398,6 @@ async fn update_instance_inner(
             }
             old_stopped = true;
         }
-    }
     reporter.stage("create", "创建新容器", "使用新镜像创建并启动容器");
     reporter.info(format!("创建新容器：网络 {network}"));
     let (new_container_id, new_container_name, ip) =
@@ -2534,7 +2509,7 @@ fn format_docker_pull_progress(
         .and_then(Value::as_u64)
         .unwrap_or(0);
     let percent = if total > 0 {
-        ((current.min(total) * 100) / total) as i64
+        ((current.min(total) as u128 * 100) / total as u128) as i64
     } else {
         -1
     };
@@ -2596,8 +2571,8 @@ async fn rollback_instance_inner(
     reporter.info("本地镜像存在，准备重建容器");
     let old = inst.clone();
     let mut old_stopped = false;
-    if needs_stop_before_recreate(&inst.docker_config()) && !old.container_id.is_empty() {
-        if let Ok(info) = docker.inspect_container(&old.container_id).await
+    if needs_stop_before_recreate(&inst.docker_config()) && !old.container_id.is_empty()
+        && let Ok(info) = docker.inspect_container(&old.container_id).await
             && info
                 .pointer("/State/Running")
                 .and_then(Value::as_bool)
@@ -2609,7 +2584,6 @@ async fn rollback_instance_inner(
             }
             old_stopped = true;
         }
-    }
     reporter.stage("create", "创建回滚容器", "正在使用历史镜像创建容器");
     reporter.info(format!("创建回滚容器：网络 {network}"));
     let (new_container_id, new_container_name, ip) =
@@ -4178,11 +4152,10 @@ pub async fn update_instance_handler(
                 "",
                 "converters.update",
                 &format!("#{id}"),
-                &value
+                value
                     .get("message")
                     .and_then(Value::as_str)
-                    .unwrap_or("updated")
-                    .to_string(),
+                    .unwrap_or("updated"),
             );
             Json(value).into_response()
         }
@@ -4295,10 +4268,12 @@ pub async fn auto_update_sweep_handler(
 // Metrics-driven weight suggestions (advisory only; never auto-applied)
 // ---------------------------------------------------------------------------
 
+type WeightSuggestionScore = (i64, f64, f64, u64, u64, u64, Option<u64>);
+
 pub fn weight_suggestions(state: &AppState) -> Value {
     let snapshot = state.pool.snapshot();
     let items = snapshot.items;
-    let mut scored: Vec<(i64, f64, f64, u64, u64, u64, Option<u64>)> = Vec::new();
+    let mut scored: Vec<WeightSuggestionScore> = Vec::new();
     let mut total_weight: u32 = 0;
     for item in &items {
         if !item.enabled || item.drain {
@@ -4836,5 +4811,18 @@ mod tests {
         let after_docker = db.get_converter(docker_rec.id).unwrap().unwrap();
         assert_eq!(after_docker.status, "running");
         assert!(db.get_backend(d_backend.id).unwrap().unwrap().enabled);
+    }
+
+    #[test]
+    fn docker_pull_progress_handles_large_counters_without_overflow() {
+        let mut last = std::collections::HashMap::new();
+        let value = serde_json::json!({
+            "status": "Downloading",
+            "id": "layer-1",
+            "progress": "",
+            "progressDetail": { "current": u64::MAX, "total": u64::MAX }
+        });
+        let text = format_docker_pull_progress(&value, &mut last).expect("progress line");
+        assert!(text.contains("100%"), "unexpected progress text: {text}");
     }
 }

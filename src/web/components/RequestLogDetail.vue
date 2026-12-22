@@ -162,10 +162,10 @@ async function copyText(text: string, label = "") {
             <dt class="shrink-0 text-ink-3">请求方法</dt>
             <dd class="mono text-ink">{{ log.method }}</dd>
           </div>
-          <div class="flex items-start justify-between gap-4">
-            <dt class="shrink-0 text-ink-3">请求地址</dt>
-            <dd class="flex min-w-0 items-start justify-end gap-1.5">
-              <div class="mono min-w-0 break-all text-right text-ink">{{ requestUrlOf(log) }}</div>
+          <div class="space-y-1.5">
+            <dt class="text-ink-3">请求地址</dt>
+            <dd class="flex items-start gap-2 rounded-field border border-line bg-surface px-2.5 py-2">
+              <code class="mono min-w-0 flex-1 break-all text-[11px] leading-relaxed text-ink">{{ requestUrlOf(log) }}</code>
               <el-button
                 class="st-el-icon-btn h-7 w-7 shrink-0"
                 title="复制完整请求地址"

@@ -475,7 +475,9 @@ async fn dispatch_upstream(
             .max(100);
         let attempt_start = Instant::now();
         let can_retry = retryable_method && attempt_idx + 1 < max_attempts;
-        let send_result: Result<(u16, Vec<(String, String)>, Vec<u8>), (&'static str, String)> = {
+        type UpstreamSendResult =
+            Result<(u16, Vec<(String, String)>, Vec<u8>), (&'static str, String)>;
+        let send_result: UpstreamSendResult = {
             let upstream_url = build_upstream_url(&backend.url, path, query_raw, &backend.token);
                 let upstream_http = if backend.source == "managed" {
                     crate::converters::direct_http()

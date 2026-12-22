@@ -162,8 +162,8 @@ impl ResponseCache {
             return;
         };
         let max_entries = max_entries.max(1) as usize;
-        if !inner.entries.contains_key(&key) && inner.entries.len() >= max_entries {
-            if let Some(oldest_key) = inner
+        if !inner.entries.contains_key(&key) && inner.entries.len() >= max_entries
+            && let Some(oldest_key) = inner
                 .entries
                 .iter()
                 .min_by_key(|(_, e)| e.created_at)
@@ -172,7 +172,6 @@ impl ResponseCache {
                 inner.entries.remove(&oldest_key);
                 inner.evictions += 1;
             }
-        }
         inner.entries.insert(
             key,
             CacheEntry {
