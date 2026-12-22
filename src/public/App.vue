@@ -54,7 +54,6 @@ const config = reactive<PublicConfig>({
 const form = reactive<ConverterForm>(createDefaultForm());
 const errors = reactive<Record<string, string>>({});
 const advancedActive = ref<string[]>([]);
-const manualActive = ref<string[]>([]);
 const longUrl = ref("");
 const longPath = ref("");
 const shortUrl = ref("");
@@ -86,13 +85,6 @@ const shortRenewalHint = computed(() => {
   return config.shortLink.slidingRenewal
     ? `访问后自动顺延 ${days} 天`
     : `固定 ${days} 天，不自动续期`;
-});
-const shortPolicyText = computed(() => {
-  if (!config.shortLink.enabled) return "短链功能已关闭";
-  const days = config.shortLink.defaultTtlDays;
-  return config.shortLink.slidingRenewal
-    ? `默认 ${days} 天，访问后自动顺延`
-    : `默认 ${days} 天，不自动续期`;
 });
 
 function notify(message: string, tone: ToastTone = "ok") {
@@ -576,23 +568,6 @@ onMounted(async () => {
                 </el-text>
               </div>
             </template>
-          </el-card>
-
-          <el-card shadow="never" class="pub-card pub-info-card">
-            <div class="pub-card-head">
-              <h2>说明</h2>
-            </div>
-            <el-descriptions :column="1" class="pub-info-descriptions">
-              <el-descriptions-item label="短链">
-                <code>/d/&lt;code&gt;</code> 直接返回转换结果并记入日志
-              </el-descriptions-item>
-              <el-descriptions-item label="有效期">{{ shortPolicyText }}</el-descriptions-item>
-            </el-descriptions>
-            <el-collapse v-model="manualActive" class="pub-manual-collapse">
-              <el-collapse-item name="manual" title="手动拼接 /sub 接口">
-                <code class="pub-inline-code">{{ origin }}/sub?target=clash&amp;url=https%3A%2F%2Fexample.com%2Fsub</code>
-              </el-collapse-item>
-            </el-collapse>
           </el-card>
         </aside>
       </div>
