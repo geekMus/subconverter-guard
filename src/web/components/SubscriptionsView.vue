@@ -283,6 +283,11 @@ function trafficInfo(item: SubscriptionInsight) {
   return { used, total: item.total ?? 0, percent };
 }
 
+function trafficTone(item: SubscriptionInsight): string {
+  const percent = trafficInfo(item)?.percent ?? 0;
+  return percent >= 90 ? "bg-danger" : percent >= 70 ? "bg-warn" : "bg-brand-text";
+}
+
 function firstUrl(item: SubscriptionInsight): string {
   return item.subUrls[0] ?? "";
 }
@@ -887,16 +892,6 @@ onMounted(() => {
               {{ d }}
             </span>
           </div>
-          <button
-            type="button"
-            class="st-sub-mobile-detail mt-1 inline-flex h-6 items-center gap-0.5 px-0 text-[11px] font-medium text-brand-text sm:hidden"
-            title="查看订阅详情"
-            aria-label="查看订阅详情"
-            @click.stop="openDetail(item)"
-          >
-            详情
-            <ChevronRight class="h-3 w-3" />
-          </button>
         </template>
         <template #cell-url="{ row: item }">
           <div v-if="item.subUrls.length > 0" class="flex min-w-0 items-center gap-1.5">
@@ -945,13 +940,7 @@ onMounted(() => {
               <div class="h-1.5 min-w-0 flex-1 overflow-hidden rounded-full bg-sink">
                 <div
                   class="h-full rounded-full transition-[width]"
-                  :class="
-                    trafficInfo(item)!.percent >= 90
-                      ? 'bg-danger'
-                      : trafficInfo(item)!.percent >= 70
-                        ? 'bg-warn'
-                        : 'bg-brand-text'
-                  "
+                  :class="trafficTone(item)"
                   :style="{ width: trafficInfo(item)!.percent + '%' }"
                 />
               </div>
@@ -999,6 +988,53 @@ onMounted(() => {
             >
               加入黑名单
             </UiButton>
+          </div>
+        </template>
+        <template #mobile="{ row: item }">
+          <div class="flex items-start gap-2">
+            <button type="button" class="st-mobile-item-btn min-w-0 flex-1" @click="openDetail(item)">
+              <span class="flex min-w-0 items-center gap-2">
+                <span class="mono min-w-0 flex-1 truncate text-[13px] font-semibold text-ink">{{ item.subId }}</span>
+                <el-tag class="st-pill shrink-0" :class="expiryMeta(item.expire).className">
+                  {{ expiryMeta(item.expire).label }}
+                </el-tag>
+                <ChevronRight class="h-4 w-4 shrink-0 text-ink-3" aria-hidden="true" />
+              </span>
+              <span class="mt-1 block truncate text-[12px] text-ink-3">
+                {{ item.domains.join(" · ") || firstUrl(item) || "—" }}
+              </span>
+              <span class="mt-2 block">
+                <template v-if="trafficInfo(item)">
+                  <span class="flex items-baseline justify-between gap-2 text-[11px] text-ink-3">
+                    <span class="mono whitespace-nowrap text-ink-2">
+                      {{ formatBytes(trafficInfo(item)!.used) }} / {{ formatBytes(trafficInfo(item)!.total) }}
+                    </span>
+                    <span class="mono">{{ trafficInfo(item)!.percent }}%</span>
+                  </span>
+                  <span class="mt-1 block h-1.5 overflow-hidden rounded-full bg-sink">
+                    <span
+                      class="block h-full rounded-full"
+                      :class="trafficTone(item)"
+                      :style="{ width: trafficInfo(item)!.percent + '%' }"
+                    />
+                  </span>
+                </template>
+                <span v-else class="block text-[11px] text-ink-3">无流量数据</span>
+              </span>
+              <span class="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-ink-3">
+                <span>请求 <strong class="mono font-semibold text-ink-2">{{ item.requests.toLocaleString() }}</strong></span>
+                <span>节点 <strong class="mono font-semibold text-ink-2">{{ item.nodeCount ?? "—" }}</strong></span>
+                <span>最近 <span class="mono">{{ formatTime(item.lastSeen) }}</span></span>
+              </span>
+            </button>
+            <el-button
+              class="st-el-icon-btn -mt-2 shrink-0"
+              title="复制订阅 ID"
+              aria-label="复制订阅 ID"
+              @click.stop="copyText(item.subId)"
+            >
+              <Copy class="h-3.5 w-3.5" />
+            </el-button>
           </div>
         </template>
         <template #empty>
@@ -1350,6 +1386,38 @@ onMounted(() => {
                 <template #expanded="{ row: node }">
                   <UiScrollArea as="pre" axis="both" class="mono max-h-48 whitespace-pre-wrap break-all px-3 py-2 text-[11px] leading-relaxed text-ink-2">{{ formatNodeDetail(node) }}</UiScrollArea>
                 </template>
+                <template #mobile="{ row: node, index }">
+                  <div>
+                    <button
+                      type="button"
+                      class="st-mobile-node-toggle"
+                      :aria-expanded="expandedNodeIndex === index"
+                      @click="toggleNodeDetail(index)"
+                    >
+                      <span class="min-w-0 flex-1">
+                        <span class="block break-words font-medium text-ink">{{ node.name }}</span>
+                        <span class="mono mt-0.5 block break-all text-[11px] text-ink-3">
+                          {{ node.protocol || "unknown" }} · {{ nodeEndpoint(node) }}
+                        </span>
+                      </span>
+                      <span class="flex shrink-0 items-center gap-0.5 text-[11px] font-medium text-brand-text">
+                        {{ expandedNodeIndex === index ? "收起" : "详情" }}
+                        <ChevronRight
+                          class="h-4 w-4 transition-transform"
+                          :class="{ 'rotate-90': expandedNodeIndex === index }"
+                          aria-hidden="true"
+                        />
+                      </span>
+                    </button>
+                    <div v-if="expandedNodeIndex === index" class="st-mobile-node-detail">
+                      <UiScrollArea
+                        as="pre"
+                        axis="both"
+                        class="mono max-h-48 whitespace-pre-wrap break-all rounded-field border border-line bg-soft px-3 py-2 text-[11px] leading-relaxed text-ink-2"
+                      >{{ formatNodeDetail(node) }}</UiScrollArea>
+                    </div>
+                  </div>
+                </template>
               </DataTable>
             </template>
           </template>
@@ -1390,6 +1458,31 @@ onMounted(() => {
               <span class="sm:hidden">{{ logTrafficSummary(row, true) }}</span>
             </template>
             <template #cell-latency="{ row }">{{ row.latencyMs }} ms</template>
+            <template #mobile="{ row }">
+              <button
+                type="button"
+                class="st-mobile-item-btn"
+                :class="{ 'st-mobile-item-btn--active': detailActiveId === row.id }"
+                :aria-pressed="detailActiveId === row.id"
+                @click="selectDetailLog(row)"
+              >
+                <span class="flex items-center justify-between gap-2">
+                  <span class="mono text-[11px] text-ink-3">{{ formatTime(row.ts) }}</span>
+                  <el-tag class="st-pill st-pill--dot" :class="ACTION_META[row.action].className">
+                    {{ ACTION_META[row.action].label }}
+                    <span class="mono font-normal opacity-70">{{ row.statusCode }}</span>
+                  </el-tag>
+                </span>
+                <span class="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-ink-3">
+                  <span>节点 <strong class="mono font-semibold text-ink-2">{{ row.nodeCount != null ? row.nodeCount : "—" }}</strong></span>
+                  <span>流量 <span class="mono text-ink-2">{{ logTrafficSummary(row, true) }}</span></span>
+                  <span class="mono">{{ row.latencyMs }} ms</span>
+                </span>
+                <span v-if="detailActiveId === row.id" class="mt-1 block text-[11px] font-medium text-brand-text">
+                  当前正在查看
+                </span>
+              </button>
+            </template>
           </DataTable>
         </section>
 
