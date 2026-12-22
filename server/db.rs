@@ -881,7 +881,7 @@ impl GuardDatabase {
 
         let page = filter.page.max(1);
         let page_size = filter.page_size.clamp(1, 200);
-        let offset = (page - 1) * page_size;
+        let offset = (page - 1).saturating_mul(page_size);
 
         let mut list_values: Vec<Box<dyn ToSql>> = values;
         list_values.push(Box::new(page_size));
@@ -907,7 +907,7 @@ impl GuardDatabase {
 
     pub fn prune_logs_older_than_days(&self, days: i64) -> rusqlite::Result<usize> {
         let conn = self.conn.lock().expect("db mutex poisoned");
-        let cutoff = now_ms() - days.max(0) * 86_400_000;
+        let cutoff = now_ms().saturating_sub(days.clamp(0, 36_500).saturating_mul(86_400_000));
         conn.execute("DELETE FROM request_logs WHERE ts < ?1", [cutoff])
     }
 
@@ -1869,7 +1869,7 @@ impl GuardDatabase {
         let page = page.max(1);
         let page_size = page_size.clamp(1, 200);
         let total: i64 = conn.query_row("SELECT COUNT(*) FROM admin_audit", [], |r| r.get(0))?;
-        let offset = (page - 1) * page_size;
+        let offset = (page - 1).saturating_mul(page_size);
         let mut stmt = conn.prepare(
             "SELECT * FROM admin_audit ORDER BY ts DESC, id DESC LIMIT ?1 OFFSET ?2",
         )?;
@@ -2603,6 +2603,31 @@ mod tests {
 
         assert!(db.prune_logs_older_than_days(0).unwrap() >= 3);
         assert_eq!(db.get_log_storage(30, 3, 3_600).unwrap().total_logs, 0);
+    }
+
+    #[test]
+    fn extreme_pagination_and_retention_do_not_overflow() {
+        let db = GuardDatabase::open(":memory:").unwrap();
+        let now = now_ms();
+        db.insert_log(sample_log(now)).unwrap();
+        let page = db
+            .query_logs(&LogQueryFilter {
+                page: i64::MAX,
+                page_size: 200,
+                ..Default::default()
+            })
+            .unwrap();
+        assert_eq!(page.total, 1);
+        assert!(page.items.is_empty());
+
+        db.insert_audit("admin", "127.0.0.1", "demo.action", "target", "detail")
+            .unwrap();
+        let audit = db.list_audit(i64::MAX, 200).unwrap();
+        assert_eq!(audit.total, 1);
+        assert!(audit.items.is_empty());
+
+        assert_eq!(db.prune_logs_older_than_days(i64::MAX).unwrap(), 0);
+        assert_eq!(db.query_logs(&LogQueryFilter::default()).unwrap().total, 1);
     }
 
     #[test]

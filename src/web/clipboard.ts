@@ -1,7 +1,11 @@
 export async function copyToClipboard(text: string): Promise<void> {
   if (window.isSecureContext && navigator.clipboard?.writeText) {
-    await navigator.clipboard.writeText(text);
-    return;
+    try {
+      await navigator.clipboard.writeText(text);
+      return;
+    } catch {
+      // 权限被拒绝或浏览器限制时回退到 execCommand
+    }
   }
   const textarea = document.createElement("textarea");
   textarea.value = text;
@@ -16,10 +20,12 @@ export async function copyToClipboard(text: string): Promise<void> {
   textarea.style.outline = "none";
   textarea.style.opacity = "0";
   document.body.appendChild(textarea);
-  textarea.focus();
-  textarea.select();
-  textarea.setSelectionRange(0, textarea.value.length);
-  const copied = document.execCommand("copy");
-  document.body.removeChild(textarea);
-  if (!copied) throw new Error("copy failed");
+  try {
+    textarea.focus();
+    textarea.select();
+    textarea.setSelectionRange(0, textarea.value.length);
+    if (!document.execCommand("copy")) throw new Error("copy failed");
+  } finally {
+    textarea.remove();
+  }
 }

@@ -256,6 +256,7 @@ const taskCenter = reactive({
 });
 let taskPollTimer: number | null = null;
 let taskPolling = false;
+let taskPollingDisposed = false;
 let tasksInitialized = false;
 
 const activeTaskList = computed(() => taskCenter.tasks.filter((task) => isConverterTaskActive(task)));
@@ -363,11 +364,11 @@ async function pollTasksTick() {
   } finally {
     taskPolling = false;
   }
-  if (shouldPollTasks()) scheduleTaskPolling(1200);
+  if (!taskPollingDisposed && shouldPollTasks()) scheduleTaskPolling(1200);
 }
 
 function scheduleTaskPolling(delay = 1200) {
-  if (taskPollTimer !== null || !shouldPollTasks()) return;
+  if (taskPollingDisposed || taskPollTimer !== null || !shouldPollTasks()) return;
   taskPollTimer = window.setTimeout(() => {
     taskPollTimer = null;
     void pollTasksTick();
@@ -928,6 +929,7 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
+  taskPollingDisposed = true;
   if (taskPollTimer !== null) {
     window.clearTimeout(taskPollTimer);
     taskPollTimer = null;

@@ -104,7 +104,23 @@ pub(crate) fn sanitize_brand_icon(raw: &str) -> Result<String, String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{sanitize_brand_icon, sanitize_brand_name};
+    use super::{csv_cell, metrics_label, sanitize_brand_icon, sanitize_brand_name};
+
+    #[test]
+    fn csv_cells_guard_formulas_and_quotes() {
+        assert_eq!(csv_cell("=1+1"), "'=1+1");
+        assert_eq!(csv_cell("+SUM(1,2)"), "\"'+SUM(1,2)\"");
+        assert_eq!(csv_cell("\n=1"), "\"'\n=1\"");
+        assert_eq!(csv_cell("plain"), "plain");
+    }
+
+    #[test]
+    fn prometheus_labels_escape_special_characters() {
+        assert_eq!(
+            metrics_label("a\\b\n\"c\r"),
+            "a\\\\b\\n\\\"c\\r"
+        );
+    }
 
     #[test]
     fn brand_name_and_icon_are_sanitized() {
@@ -266,6 +282,37 @@ fn admin_request_ip(headers: &HeaderMap, peer: Option<SocketAddr>, state: &AppSt
     )
 }
 
+fn retry_after_response(retry_after: u64, message: &str) -> Response {
+    let mut res = err_response(StatusCode::TOO_MANY_REQUESTS, message);
+    if let Ok(value) = HeaderValue::from_str(&retry_after.to_string()) {
+        res.headers_mut().insert(header::RETRY_AFTER, value);
+    }
+    res
+}
+
+fn verify_bearer_with_limit(
+    headers: &HeaderMap,
+    peer: Option<SocketAddr>,
+    state: &AppState,
+) -> Result<bool, Response> {
+    let Some(token) = bearer_token(headers).map(str::to_owned) else {
+        return Ok(false);
+    };
+    let ip = admin_request_ip(headers, peer, state);
+    if let Some(retry_after) = state.sessions.login_retry_after_secs(&ip) {
+        return Err(retry_after_response(
+            retry_after,
+            &format!("认证失败次数过多，请 {retry_after} 秒后重试"),
+        ));
+    }
+    if state.verify_admin_password(&token) {
+        state.sessions.clear_login_failures(&ip);
+        return Ok(true);
+    }
+    state.sessions.record_login_failure(&ip);
+    Ok(false)
+}
+
 pub async fn require_admin_auth(
     State(state): State<AppState>,
     req: Request,
@@ -274,31 +321,15 @@ pub async fn require_admin_auth(
     if cookie_session(req.headers(), &state).is_some() {
         return next.run(req).await;
     }
-    let bearer = bearer_token(req.headers()).map(str::to_owned);
-    if let Some(token) = bearer {
-        let peer = req
-            .extensions()
-            .get::<ConnectInfo<SocketAddr>>()
-            .map(|info| info.0);
-        let ip = admin_request_ip(req.headers(), peer, &state);
-        if let Some(retry_after) = state.sessions.login_retry_after_secs(&ip) {
-            let mut res = err_response(
-                StatusCode::TOO_MANY_REQUESTS,
-                &format!("认证失败次数过多，请 {retry_after} 秒后重试"),
-            );
-            if let Ok(value) = HeaderValue::from_str(&retry_after.to_string()) {
-                res.headers_mut().insert(header::RETRY_AFTER, value);
-            }
-            return res;
-        }
-        if state.verify_admin_password(&token) {
-            state.sessions.clear_login_failures(&ip);
-            return next.run(req).await;
-        }
-        state.sessions.record_login_failure(&ip);
-        return err_response(StatusCode::UNAUTHORIZED, "未登录或会话已过期");
+    let peer = req
+        .extensions()
+        .get::<ConnectInfo<SocketAddr>>()
+        .map(|info| info.0);
+    match verify_bearer_with_limit(req.headers(), peer, &state) {
+        Ok(true) => next.run(req).await,
+        Ok(false) => err_response(StatusCode::UNAUTHORIZED, "未登录或会话已过期"),
+        Err(res) => res,
     }
-    err_response(StatusCode::UNAUTHORIZED, "未登录或会话已过期")
 }
 
 pub(crate) fn audit(
@@ -324,13 +355,25 @@ pub(crate) fn audit(
         .insert_audit("admin", &ip_value, action, target, detail);
 }
 
-pub async fn me(State(state): State<AppState>, headers: HeaderMap) -> Response {
-    let mut auth = authenticated_expiry(&headers, &state);
+pub async fn me(
+    State(state): State<AppState>,
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+) -> Response {
+    let session = cookie_session(&headers, &state);
+    let mut auth = match &session {
+        Some(session) => Some(Some(session.expires_at)),
+        None => match verify_bearer_with_limit(&headers, Some(addr), &state) {
+            Ok(true) => Some(None),
+            Ok(false) => None,
+            Err(res) => return res,
+        },
+    };
     let mut refreshed_cookie: Option<String> = None;
 
     // Sliding renewal: every visit within the 30-day window extends both the
     // persisted expiry and the browser cookie by another 30 days.
-    if let Some(session) = cookie_session(&headers, &state)
+    if let Some(session) = session
         && session.remember
     {
         let new_expires_at = now_ms() + REMEMBER_TTL_MS;
@@ -892,7 +935,7 @@ pub async fn delete_logs(
 
 fn csv_cell(val: &str) -> String {
     // Prevent spreadsheet formula injection from logged client-controlled fields.
-    let guarded = if val.starts_with(['=', '+', '-', '@', '\t', '\r']) {
+    let guarded = if val.starts_with(['=', '+', '-', '@', '\t', '\r', '\n']) {
         format!("'{val}")
     } else {
         val.to_string()
@@ -1850,14 +1893,6 @@ pub async fn purge_cache_handler(State(state): State<AppState>, headers: HeaderM
     Json(json!({ "ok": true, "purged": purged })).into_response()
 }
 
-fn audit_csv_escape(value: &str) -> String {
-    if value.contains(',') || value.contains('"') || value.contains('\n') || value.contains('\r') {
-        format!("\"{}\"", value.replace('"', "\"\""))
-    } else {
-        value.to_string()
-    }
-}
-
 pub async fn export_audit_logs_handler(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -1916,7 +1951,7 @@ pub async fn export_audit_logs_handler(
                         if index > 0 {
                             chunk.push(',');
                         }
-                        chunk.push_str(&audit_csv_escape(field));
+                        chunk.push_str(&csv_cell(field));
                     }
                     chunk.push('\n');
                 } else {
@@ -2027,7 +2062,7 @@ pub async fn export_subscriptions_handler(
                 if index > 0 {
                     out.push(',');
                 }
-                out.push_str(&audit_csv_escape(field));
+                out.push_str(&csv_cell(field));
             }
             out.push('\n');
         }
@@ -2790,6 +2825,14 @@ pub async fn test_alert_handler(State(state): State<AppState>, headers: HeaderMa
     }
 }
 
+fn metrics_label(value: &str) -> String {
+    value
+        .replace('\\', "\\\\")
+        .replace('\n', "\\n")
+        .replace('\r', "\\r")
+        .replace('"', "\\\"")
+}
+
 pub async fn metrics(State(state): State<AppState>, headers: HeaderMap) -> Response {
     if let Some(r) = require_auth(&headers, &state) {
         return r;
@@ -2890,7 +2933,7 @@ pub async fn metrics(State(state): State<AppState>, headers: HeaderMap) -> Respo
     }
     let _ = writeln!(out, "# TYPE subgate_backend_up gauge");
     for b in &snapshot.items {
-        let name = b.name.replace('\\', "\\\\").replace('"', "\\\"");
+        let name = metrics_label(&b.name);
         let labels = format!("backend=\"{name}\",id=\"{}\"", b.id);
         let up = if b.enabled && !b.drain && b.online && b.circuit == "closed" { 1 } else { 0 };
         let open = if b.circuit == "open" { 1 } else { 0 };
@@ -2913,9 +2956,9 @@ pub async fn metrics(State(state): State<AppState>, headers: HeaderMap) -> Respo
     let _ = writeln!(out, "subgate_converters_running {running_count}");
     let _ = writeln!(out, "# TYPE subgate_converter_up gauge");
     for converter in &converters {
-        let name = converter.name.replace('\\', "\\\\").replace('"', "\\\"");
-        let engine = converter.engine.replace('\\', "\\\\").replace('"', "\\\"");
-        let driver = converter.driver.replace('\\', "\\\\").replace('"', "\\\"");
+        let name = metrics_label(&converter.name);
+        let engine = metrics_label(&converter.engine);
+        let driver = metrics_label(&converter.driver);
         let labels = format!(
             "converter=\"{name}\",id=\"{}\",engine=\"{engine}\",driver=\"{driver}\"",
             converter.id
