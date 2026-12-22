@@ -189,8 +189,8 @@ function addPort() {
         <p v-if="errors.mounts" class="st-field-error" role="alert">{{ errors.mounts }}</p>
         <div v-if="form.mounts.length > 0" class="space-y-2">
           <div class="hidden gap-2 sm:grid sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto_auto]">
-            <span class="st-label">宿主机路径或卷名</span>
-            <span class="st-label">容器内路径（绝对路径）</span>
+            <span class="st-label st-label--required">宿主机路径或卷名</span>
+            <span class="st-label st-label--required">容器内路径（绝对路径）</span>
             <span class="st-label">只读</span>
             <span></span>
           </div>
@@ -200,7 +200,7 @@ function addPort() {
             class="grid grid-cols-1 items-start gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto_auto]"
           >
             <div class="min-w-0">
-              <label class="st-label mb-1 block text-[11px] sm:hidden">宿主机路径或卷名</label>
+              <label class="st-label st-label--required mb-1 block text-[11px] sm:hidden">宿主机路径或卷名</label>
               <el-input
                 v-model="mount.source"
                 class="mono"
@@ -212,7 +212,7 @@ function addPort() {
               </p>
             </div>
             <div class="min-w-0">
-              <label class="st-label mb-1 block text-[11px] sm:hidden">容器内路径（绝对路径）</label>
+              <label class="st-label st-label--required mb-1 block text-[11px] sm:hidden">容器内路径（绝对路径）</label>
               <el-input
                 v-model="mount.target"
                 class="mono"
@@ -273,7 +273,7 @@ function addPort() {
           <div class="hidden gap-2 sm:grid sm:grid-cols-[minmax(0,1fr)_92px_92px_150px_auto]">
             <span class="st-label">宿主机 IP（IPv4 / IPv6）</span>
             <span class="st-label">宿主机端口</span>
-            <span class="st-label">容器端口</span>
+            <span class="st-label st-label--required">容器端口</span>
             <span class="st-label">协议</span>
             <span></span>
           </div>
@@ -308,7 +308,7 @@ function addPort() {
               </p>
             </div>
             <div class="min-w-0">
-              <label class="st-label mb-1 block text-[11px] sm:hidden">容器端口</label>
+              <label class="st-label st-label--required mb-1 block text-[11px] sm:hidden">容器端口</label>
               <el-input
                 v-model="port.containerPort"
                 inputmode="numeric"
@@ -366,7 +366,7 @@ function addPort() {
       <div class="st-form-section-body">
         <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <div class="min-w-0">
-            <label class="st-label">DNS 服务器（可选）</label>
+            <label class="st-label">DNS 服务器</label>
             <UiTextarea
               v-model="form.dnsText"
               placeholder="例如 1.1.1.1"
@@ -378,7 +378,7 @@ function addPort() {
             <p v-else class="st-hint">每行或逗号分隔一个 IPv4 / IPv6 地址，最多 8 个；留空使用 Docker 默认 DNS。</p>
           </div>
           <div class="min-w-0">
-            <label class="st-label">额外 Hosts（可选）</label>
+            <label class="st-label">额外 Hosts</label>
             <UiTextarea
               v-model="form.extraHostsText"
               placeholder="例如 api.local=192.168.1.10"

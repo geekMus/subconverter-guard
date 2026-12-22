@@ -193,20 +193,106 @@ function inRange(value: unknown, min: number, max: number): boolean {
   return typeof value === "number" && Number.isInteger(value) && value >= min && value <= max;
 }
 
-function routingProblem(): string | null {
+const routingErrors = reactive<Record<string, string>>({});
+const routingError = ref("");
+const ROUTING_FIELDS = [
+  "maxAttempts",
+  "attemptTimeoutMs",
+  "totalTimeoutMs",
+  "probeIntervalSec",
+  "failureThreshold",
+  "cooldownSec",
+  "canaryPercent",
+  "canaryBackendId",
+  "cacheTtlSec",
+  "cacheMaxEntries",
+  "cacheMaxBodyBytes",
+] as const;
+
+function clearRoutingErrors() {
+  for (const key of Object.keys(routingErrors)) delete routingErrors[key];
+}
+
+async function focusRoutingError() {
+  await nextTick();
+  const form = document.getElementById("routing-form");
+  const target = form?.querySelector<HTMLElement>(".st-field-invalid, .st-field-error");
+  if (!target) return;
+  target.scrollIntoView({ block: "center", behavior: "smooth" });
+  const focusable = target.matches("input, textarea, button")
+    ? target
+    : target.querySelector<HTMLElement>("input:not([type='hidden']), textarea, button");
+  focusable?.focus({ preventScroll: true });
+}
+
+for (const key of ROUTING_FIELDS) {
+  watch(
+    () => routingForm[key],
+    () => {
+      delete routingErrors[key];
+      if (key === "canaryPercent") delete routingErrors.canaryBackendId;
+      routingError.value = "";
+    },
+  );
+}
+watch(
+  () => routingForm.cacheEnabled,
+  (enabled) => {
+    if (!enabled) {
+      delete routingErrors.cacheTtlSec;
+      delete routingErrors.cacheMaxEntries;
+      delete routingErrors.cacheMaxBodyBytes;
+    }
+    routingError.value = "";
+  },
+);
+
+function collectRoutingErrors(): Record<string, string> {
   const f = routingForm;
-  if (!inRange(f.maxAttempts, 1, 5)) return "最多尝试次数需为 1–5 的整数";
-  if (!inRange(f.attemptTimeoutMs, 500, 120000)) return "单次请求超时需为 500–120000 毫秒";
-  if (!inRange(f.totalTimeoutMs, 500, 600000)) return "总等待上限需为 500–600000 毫秒";
-  if (f.totalTimeoutMs < f.attemptTimeoutMs) return "总等待上限不能小于单次请求超时";
-  if (!inRange(f.probeIntervalSec, 5, 3600)) return "自动检测间隔需为 5–3600 秒";
-  if (!inRange(f.failureThreshold, 1, 100)) return "连续失败阈值需为 1–100 的整数";
-  if (!inRange(f.cooldownSec, 1, 3600)) return "暂停恢复等待需为 1–3600 秒";
-  if (!inRange(f.canaryPercent, 0, 100)) return "试用比例需为 0–100 的整数";
-  if (f.canaryPercent > 0 && f.canaryBackendId == null) return "试用比例大于 0 时请选择试用后端";
-  if (!inRange(f.cacheTtlSec, 1, 86400)) return "缓存有效期需为 1–86400 秒";
-  if (!inRange(f.cacheMaxEntries, 1, 10000)) return "最多缓存条数需为 1–10000 的整数";
-  if (!inRange(f.cacheMaxBodyBytes, 1024, 67108864)) return "单条结果最大体积需为 1024–67108864 字节";
+  const errors: Record<string, string> = {};
+  if (!inRange(f.maxAttempts, 1, 5)) errors.maxAttempts = "最多尝试次数需为 1–5 的整数";
+  if (!inRange(f.attemptTimeoutMs, 500, 120000)) {
+    errors.attemptTimeoutMs = "单次请求超时需为 500–120000 毫秒";
+  }
+  if (!inRange(f.totalTimeoutMs, 500, 600000)) {
+    errors.totalTimeoutMs = "总等待上限需为 500–600000 毫秒";
+  } else if (
+    !errors.attemptTimeoutMs &&
+    inRange(f.attemptTimeoutMs, 500, 120000) &&
+    f.totalTimeoutMs < f.attemptTimeoutMs
+  ) {
+    errors.totalTimeoutMs = "总等待上限不能小于单次请求超时";
+  }
+  if (!inRange(f.probeIntervalSec, 5, 3600)) errors.probeIntervalSec = "自动检测间隔需为 5–3600 秒";
+  if (!inRange(f.failureThreshold, 1, 100)) errors.failureThreshold = "连续失败阈值需为 1–100 的整数";
+  if (!inRange(f.cooldownSec, 1, 3600)) errors.cooldownSec = "暂停恢复等待需为 1–3600 秒";
+  if (!inRange(f.canaryPercent, 0, 100)) {
+    errors.canaryPercent = "试用比例需为 0–100 的整数";
+  } else if (f.canaryPercent > 0 && f.canaryBackendId == null) {
+    errors.canaryBackendId = "试用比例大于 0 时请选择试用后端";
+  }
+  if (f.cacheEnabled) {
+    if (!inRange(f.cacheTtlSec, 1, 86400)) errors.cacheTtlSec = "缓存有效期需为 1–86400 秒";
+    if (!inRange(f.cacheMaxEntries, 1, 10000)) errors.cacheMaxEntries = "最多缓存条数需为 1–10000 的整数";
+    if (!inRange(f.cacheMaxBodyBytes, 1024, 67108864)) {
+      errors.cacheMaxBodyBytes = "单条结果最大体积需为 1024–67108864 字节";
+    }
+  }
+  return errors;
+}
+
+function routingServerField(message: string): string | null {
+  if (/尝试次数/.test(message)) return "maxAttempts";
+  if (/单次请求超时/.test(message)) return "attemptTimeoutMs";
+  if (/总等待|总超时/.test(message)) return "totalTimeoutMs";
+  if (/检测间隔/.test(message)) return "probeIntervalSec";
+  if (/连续失败|失败阈值/.test(message)) return "failureThreshold";
+  if (/暂停.*恢复|恢复等待|冷却/.test(message)) return "cooldownSec";
+  if (/试用后端/.test(message)) return "canaryBackendId";
+  if (/试用比例/.test(message)) return "canaryPercent";
+  if (/缓存有效期/.test(message)) return "cacheTtlSec";
+  if (/缓存条数/.test(message)) return "cacheMaxEntries";
+  if (/结果.*体积|最大体积/.test(message)) return "cacheMaxBodyBytes";
   return null;
 }
 
@@ -220,20 +306,45 @@ async function loadCacheStats() {
 
 async function saveRouting() {
   if (savingRouting.value || !routingDirty.value) return;
-  const problem = routingProblem();
-  if (problem) {
-    emit("notify", problem, "err");
+  const errors = collectRoutingErrors();
+  clearRoutingErrors();
+  Object.assign(routingErrors, errors);
+  routingError.value = "";
+  if (Object.keys(errors).length > 0) {
+    await focusRoutingError();
     return;
   }
   savingRouting.value = true;
   try {
-    const saved = await api.saveRouting({ ...routingForm });
+    const payload: RoutingSettings = {
+      ...routingForm,
+      cacheTtlSec: inRange(routingForm.cacheTtlSec, 1, 86400)
+        ? routingForm.cacheTtlSec
+        : DEFAULT_ROUTING.cacheTtlSec,
+      cacheMaxEntries: inRange(routingForm.cacheMaxEntries, 1, 10000)
+        ? routingForm.cacheMaxEntries
+        : DEFAULT_ROUTING.cacheMaxEntries,
+      cacheMaxBodyBytes: inRange(routingForm.cacheMaxBodyBytes, 1024, 67108864)
+        ? routingForm.cacheMaxBodyBytes
+        : DEFAULT_ROUTING.cacheMaxBodyBytes,
+    };
+    const saved = await api.saveRouting(payload);
     commitRouting(saved);
     emit("notify", "分配与缓存设置已保存并生效", "ok");
     emit("refresh");
     await loadCacheStats();
   } catch (err) {
-    emit("notify", `保存设置失败：${err instanceof Error ? err.message : "未知错误"}`, "err");
+    const message = err instanceof Error ? err.message : "未知错误";
+    const field = routingServerField(message);
+    if (field) {
+      clearRoutingErrors();
+      routingErrors[field] = message;
+      await focusRoutingError();
+    } else {
+      routingError.value = message;
+      await nextTick();
+      document.getElementById("routing-form")?.scrollIntoView({ block: "start", behavior: "smooth" });
+    }
   } finally {
     savingRouting.value = false;
   }
@@ -242,6 +353,8 @@ async function saveRouting() {
 function resetRouting() {
   if (savingRouting.value || !routingDirty.value) return;
   resetRoutingForm();
+  clearRoutingErrors();
+  routingError.value = "";
   emit("notify", "已放弃未保存的分配与缓存修改", "ok");
 }
 
@@ -446,6 +559,16 @@ watch([() => modal.addMode, () => modal.converterId], () => {
   delete modalErrors.converter;
   modal.error = "";
 });
+watch([() => modal.weight, () => modal.timeoutMs], () => {
+  delete modalErrors.weight;
+  delete modalErrors.timeoutMs;
+  modal.error = "";
+});
+watch([() => modal.bindWeight, () => modal.bindTimeoutMs], () => {
+  delete modalErrors.bindWeight;
+  delete modalErrors.bindTimeoutMs;
+  modal.error = "";
+});
 
 const converterOptions = computed(() =>
   converterInstances.value.map((inst) => {
@@ -569,6 +692,14 @@ async function submitModal() {
     const urlError = validateBackendUrl(modal.url);
     if (urlError) errors.url = urlError;
   }
+  const weight = Number(modal.weight);
+  if (!Number.isInteger(weight) || weight < 1 || weight > 100) {
+    errors.weight = "权重需为 1–100 的整数";
+  }
+  const timeoutMs = Number(modal.timeoutMs);
+  if (!Number.isInteger(timeoutMs) || timeoutMs < 0 || timeoutMs > 120000) {
+    errors.timeoutMs = "请求超时需为 0–120000 毫秒";
+  }
   clearModalErrors();
   Object.assign(modalErrors, errors);
   if (Object.keys(errors).length > 0) {
@@ -579,8 +710,6 @@ async function submitModal() {
   modal.submitting = true;
   modal.error = "";
   try {
-    const weight = Math.min(100, Math.max(1, Math.round(Number(modal.weight) || 1)));
-    const timeoutMs = Math.min(120000, Math.max(0, Math.round(Number(modal.timeoutMs) || 0)));
     const payload: BackendUpsert = {
       name: modal.name.trim(),
       weight,
@@ -639,11 +768,25 @@ async function submitConverterBind() {
     await focusModalError();
     return;
   }
+  const weight = Number(modal.bindWeight);
+  const timeoutMs = Number(modal.bindTimeoutMs);
+  const errors: Record<string, string> = {};
+  if (!Number.isInteger(weight) || weight < 1 || weight > 100) {
+    errors.bindWeight = "权重需为 1–100 的整数";
+  }
+  if (!Number.isInteger(timeoutMs) || timeoutMs < 0 || timeoutMs > 120000) {
+    errors.bindTimeoutMs = "请求超时需为 0–120000 毫秒";
+  }
+  if (Object.keys(errors).length > 0) {
+    clearModalErrors();
+    Object.assign(modalErrors, errors);
+    modal.error = "";
+    await focusModalError();
+    return;
+  }
   modal.binding = true;
   modal.error = "";
   try {
-    const weight = Math.min(100, Math.max(1, Math.round(Number(modal.bindWeight) || 100)));
-    const timeoutMs = Math.min(120000, Math.max(0, Math.round(Number(modal.bindTimeoutMs) || 0)));
     const res = await api.bindConverterBackend(inst.id, {
       weight,
       enabled: modal.bindEnabled,
@@ -825,89 +968,143 @@ async function confirmDelete() {
 
       <form
         v-if="showRouting"
+        id="routing-form"
         class="mt-5 space-y-5 border-t border-line pt-5"
         @submit.prevent="saveRouting"
       >
+        <el-alert
+          v-if="routingError"
+          :title="'保存分配与缓存设置失败：' + routingError"
+          type="error"
+          :closable="false"
+          show-icon
+          class="st-el-alert"
+        />
         <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
           <div>
-            <label class="st-label">分配方式</label>
+            <label class="st-label st-label--required">分配方式</label>
             <UiSelect v-model="routingForm.strategy" :options="STRATEGY_OPTIONS" aria-label="分配方式" />
             <p class="st-hint">权重越高，分到的请求越多</p>
           </div>
           <div>
-            <label class="st-label">固定依据（固定后端时生效）</label>
-            <UiSelect v-model="routingForm.stickyKey" :options="STICKY_KEY_OPTIONS" aria-label="固定依据" />
+            <label class="st-label" :class="{ 'st-label--required': routingForm.strategy === 'sticky' }">固定依据（固定后端时生效）</label>
+            <UiSelect
+              v-model="routingForm.stickyKey"
+              :options="STICKY_KEY_OPTIONS"
+              aria-label="固定依据"
+              :disabled="routingForm.strategy !== 'sticky'"
+            />
             <p class="st-hint">同一来源固定使用同一后端</p>
           </div>
           <div>
-            <label class="st-label">最多尝试次数</label>
+            <label class="st-label st-label--required">最多尝试次数</label>
             <el-input-number
               v-model="routingForm.maxAttempts"
               :min="1"
               :max="5"
               class="st-el-number mono"
+              :class="{ 'st-field-invalid': Boolean(routingErrors.maxAttempts) }"
+              :aria-invalid="Boolean(routingErrors.maxAttempts)"
             />
-            <p class="st-hint">含首次请求，默认 2 次</p>
+            <p v-if="routingErrors.maxAttempts" class="st-field-error" role="alert">{{ routingErrors.maxAttempts }}</p>
+            <p v-else class="st-hint">含首次请求，默认 2 次</p>
           </div>
           <div>
-            <label class="st-label">单次请求超时（毫秒）</label>
+            <label class="st-label st-label--required">单次请求超时（毫秒）</label>
             <el-input-number
               v-model="routingForm.attemptTimeoutMs"
               :min="500"
               :max="120000"
               class="st-el-number mono"
+              :class="{ 'st-field-invalid': Boolean(routingErrors.attemptTimeoutMs) }"
+              :aria-invalid="Boolean(routingErrors.attemptTimeoutMs)"
             />
+            <p v-if="routingErrors.attemptTimeoutMs" class="st-field-error" role="alert">
+              {{ routingErrors.attemptTimeoutMs }}
+            </p>
           </div>
           <div>
-            <label class="st-label">总等待上限（毫秒）</label>
+            <label class="st-label st-label--required">总等待上限（毫秒）</label>
             <el-input-number
               v-model="routingForm.totalTimeoutMs"
               :min="500"
               :max="600000"
               class="st-el-number mono"
+              :class="{ 'st-field-invalid': Boolean(routingErrors.totalTimeoutMs) }"
+              :aria-invalid="Boolean(routingErrors.totalTimeoutMs)"
             />
-            <p class="st-hint">所有尝试共用该时间</p>
+            <p v-if="routingErrors.totalTimeoutMs" class="st-field-error" role="alert">
+              {{ routingErrors.totalTimeoutMs }}
+            </p>
+            <p v-else class="st-hint">所有尝试共用该时间</p>
           </div>
           <div>
-            <label class="st-label">自动检测间隔（秒）</label>
+            <label class="st-label st-label--required">自动检测间隔（秒）</label>
             <el-input-number
               v-model="routingForm.probeIntervalSec"
               :min="5"
               :max="3600"
               class="st-el-number mono"
+              :class="{ 'st-field-invalid': Boolean(routingErrors.probeIntervalSec) }"
+              :aria-invalid="Boolean(routingErrors.probeIntervalSec)"
             />
+            <p v-if="routingErrors.probeIntervalSec" class="st-field-error" role="alert">
+              {{ routingErrors.probeIntervalSec }}
+            </p>
           </div>
           <div>
-            <label class="st-label">连续失败多少次后自动暂停</label>
+            <label class="st-label st-label--required">连续失败多少次后自动暂停</label>
             <el-input-number
               v-model="routingForm.failureThreshold"
               :min="1"
               :max="100"
               class="st-el-number mono"
+              :class="{ 'st-field-invalid': Boolean(routingErrors.failureThreshold) }"
+              :aria-invalid="Boolean(routingErrors.failureThreshold)"
             />
+            <p v-if="routingErrors.failureThreshold" class="st-field-error" role="alert">
+              {{ routingErrors.failureThreshold }}
+            </p>
           </div>
           <div>
-            <label class="st-label">暂停后等待恢复（秒）</label>
+            <label class="st-label st-label--required">暂停后等待恢复（秒）</label>
             <el-input-number
               v-model="routingForm.cooldownSec"
               :min="1"
               :max="3600"
               class="st-el-number mono"
+              :class="{ 'st-field-invalid': Boolean(routingErrors.cooldownSec) }"
+              :aria-invalid="Boolean(routingErrors.cooldownSec)"
             />
+            <p v-if="routingErrors.cooldownSec" class="st-field-error" role="alert">{{ routingErrors.cooldownSec }}</p>
           </div>
           <div>
-            <label class="st-label">试用后端</label>
-            <UiSelect v-model="canaryValue" :options="canaryOptions" aria-label="试用后端" />
+            <label class="st-label" :class="{ 'st-label--required': routingForm.canaryPercent > 0 }">试用后端</label>
+            <UiSelect
+              v-model="canaryValue"
+              :options="canaryOptions"
+              aria-label="试用后端"
+              :class="{ 'st-field-invalid': Boolean(routingErrors.canaryBackendId) }"
+              :aria-invalid="Boolean(routingErrors.canaryBackendId)"
+            />
+            <p v-if="routingErrors.canaryBackendId" class="st-field-error" role="alert">
+              {{ routingErrors.canaryBackendId }}
+            </p>
           </div>
           <div>
-            <label class="st-label">试用比例（%）</label>
+            <label class="st-label st-label--required">试用比例（%）</label>
             <el-input-number
               v-model="routingForm.canaryPercent"
               :min="0"
               :max="100"
               class="st-el-number mono"
+              :class="{ 'st-field-invalid': Boolean(routingErrors.canaryPercent) }"
+              :aria-invalid="Boolean(routingErrors.canaryPercent)"
             />
-            <p class="st-hint">按订阅 ID 分配，比例内的订阅优先使用该后端</p>
+            <p v-if="routingErrors.canaryPercent" class="st-field-error" role="alert">
+              {{ routingErrors.canaryPercent }}
+            </p>
+            <p v-else class="st-hint">按订阅 ID 分配，比例内的订阅优先使用该后端</p>
           </div>
         </div>
 
@@ -920,34 +1117,47 @@ async function confirmDelete() {
             <UiSwitch v-model="routingForm.cacheEnabled" label="缓存转换结果" />
           </div>
           <div>
-            <label class="st-label">缓存有效期（秒）</label>
+            <label class="st-label" :class="{ 'st-label--required': routingForm.cacheEnabled }">缓存有效期（秒）</label>
             <el-input-number
               v-model="routingForm.cacheTtlSec"
               :min="1"
               :max="86400"
               :disabled="!routingForm.cacheEnabled"
               class="st-el-number mono"
+              :class="{ 'st-field-invalid': Boolean(routingErrors.cacheTtlSec) }"
+              :aria-invalid="Boolean(routingErrors.cacheTtlSec)"
             />
+            <p v-if="routingErrors.cacheTtlSec" class="st-field-error" role="alert">{{ routingErrors.cacheTtlSec }}</p>
           </div>
           <div>
-            <label class="st-label">最多缓存条数</label>
+            <label class="st-label" :class="{ 'st-label--required': routingForm.cacheEnabled }">最多缓存条数</label>
             <el-input-number
               v-model="routingForm.cacheMaxEntries"
               :min="1"
               :max="10000"
               :disabled="!routingForm.cacheEnabled"
               class="st-el-number mono"
+              :class="{ 'st-field-invalid': Boolean(routingErrors.cacheMaxEntries) }"
+              :aria-invalid="Boolean(routingErrors.cacheMaxEntries)"
             />
+            <p v-if="routingErrors.cacheMaxEntries" class="st-field-error" role="alert">
+              {{ routingErrors.cacheMaxEntries }}
+            </p>
           </div>
           <div>
-            <label class="st-label">单条结果最大体积（字节）</label>
+            <label class="st-label" :class="{ 'st-label--required': routingForm.cacheEnabled }">单条结果最大体积（字节）</label>
             <el-input-number
               v-model="routingForm.cacheMaxBodyBytes"
               :min="1024"
               :max="67108864"
               :disabled="!routingForm.cacheEnabled"
               class="st-el-number mono"
+              :class="{ 'st-field-invalid': Boolean(routingErrors.cacheMaxBodyBytes) }"
+              :aria-invalid="Boolean(routingErrors.cacheMaxBodyBytes)"
             />
+            <p v-if="routingErrors.cacheMaxBodyBytes" class="st-field-error" role="alert">
+              {{ routingErrors.cacheMaxBodyBytes }}
+            </p>
           </div>
           <div class="flex items-start justify-between gap-3 sm:col-span-2 lg:col-span-4">
             <div>
@@ -1213,17 +1423,33 @@ async function confirmDelete() {
                   </div>
                   <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
                     <div>
-                      <label class="st-label">权重（1–100）</label>
-                      <el-input-number v-model="modal.bindWeight" :min="1" :max="100" class="st-el-number mono" />
-                      <p class="st-hint">默认 100；数值越大分到的请求越多</p>
+                      <label class="st-label st-label--required">权重（1–100）</label>
+                      <el-input-number
+                        v-model="modal.bindWeight"
+                        :min="1"
+                        :max="100"
+                        class="st-el-number mono"
+                        :class="{ 'st-field-invalid': Boolean(modalErrors.bindWeight) }"
+                        :aria-invalid="Boolean(modalErrors.bindWeight)"
+                      />
+                      <p v-if="modalErrors.bindWeight" class="st-field-error" role="alert">{{ modalErrors.bindWeight }}</p>
+                      <p v-else class="st-hint">默认 100；数值越大分到的请求越多</p>
                     </div>
                     <div>
-                      <label class="st-label">请求超时（毫秒）</label>
-                      <el-input-number v-model="modal.bindTimeoutMs" :min="0" :max="120000" class="st-el-number mono" />
-                      <p class="st-hint">填 0 使用全局超时设置</p>
+                      <label class="st-label st-label--required">请求超时（毫秒）</label>
+                      <el-input-number
+                        v-model="modal.bindTimeoutMs"
+                        :min="0"
+                        :max="120000"
+                        class="st-el-number mono"
+                        :class="{ 'st-field-invalid': Boolean(modalErrors.bindTimeoutMs) }"
+                        :aria-invalid="Boolean(modalErrors.bindTimeoutMs)"
+                      />
+                      <p v-if="modalErrors.bindTimeoutMs" class="st-field-error" role="alert">{{ modalErrors.bindTimeoutMs }}</p>
+                      <p v-else class="st-hint">填 0 使用全局超时设置</p>
                     </div>
                     <div class="sm:col-span-2">
-                      <label class="st-label">标签（可选）</label>
+                      <label class="st-label">标签</label>
                       <el-input v-model="modal.bindTags" placeholder="例如 东京 / 高配 / 备用" />
                       <p class="st-hint">自定义标签会原样保留；系统会自动维护托管与转换器标记。</p>
                     </div>
@@ -1258,9 +1484,17 @@ async function confirmDelete() {
             <p v-if="modalErrors.name" class="st-field-error" role="alert">{{ modalErrors.name }}</p>
           </div>
           <div>
-            <label class="st-label">权重（1–100）</label>
-            <el-input-number v-model="modal.weight" :min="1" :max="100" class="st-el-number mono" />
-            <p class="st-hint">数值越大，分到的请求越多</p>
+            <label class="st-label st-label--required">权重（1–100）</label>
+            <el-input-number
+              v-model="modal.weight"
+              :min="1"
+              :max="100"
+              class="st-el-number mono"
+              :class="{ 'st-field-invalid': Boolean(modalErrors.weight) }"
+              :aria-invalid="Boolean(modalErrors.weight)"
+            />
+            <p v-if="modalErrors.weight" class="st-field-error" role="alert">{{ modalErrors.weight }}</p>
+            <p v-else class="st-hint">数值越大，分到的请求越多</p>
           </div>
           <div class="sm:col-span-2">
             <label class="st-label" :class="{ 'st-label--required': !modal.isManaged }">后端地址</label>
@@ -1288,9 +1522,7 @@ async function confirmDelete() {
             </UiButton>
           </div>
           <div class="sm:col-span-2">
-            <label class="st-label">
-              访问 Token（可选）
-            </label>
+            <label class="st-label">访问 Token</label>
             <el-input
               v-model="modal.token"
               type="password"
@@ -1312,17 +1544,20 @@ async function confirmDelete() {
             </div>
           </div>
           <div>
-            <label class="st-label">请求超时（毫秒）</label>
+            <label class="st-label st-label--required">请求超时（毫秒）</label>
             <el-input-number
               v-model="modal.timeoutMs"
               :min="0"
               :max="120000"
               class="st-el-number mono"
+              :class="{ 'st-field-invalid': Boolean(modalErrors.timeoutMs) }"
+              :aria-invalid="Boolean(modalErrors.timeoutMs)"
             />
-            <p class="st-hint">填 0 使用全局超时设置</p>
+            <p v-if="modalErrors.timeoutMs" class="st-field-error" role="alert">{{ modalErrors.timeoutMs }}</p>
+            <p v-else class="st-hint">填 0 使用全局超时设置</p>
           </div>
           <div>
-            <label class="st-label">标签（可选）</label>
+            <label class="st-label">标签</label>
             <el-input v-model="modal.tags" placeholder="例如 东京 / 高配 / 备用" />
           </div>
         </div>

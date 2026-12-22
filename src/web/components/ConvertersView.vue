@@ -1537,7 +1537,7 @@ onBeforeUnmount(() => {
           </header>
           <div class="st-form-section-body">
             <div>
-              <label class="st-label">环境变量（可选）</label>
+              <label class="st-label">环境变量</label>
               <UiTextarea
                 v-model="installModal.envText"
                 placeholder="例如 LOG_LEVEL=info"
@@ -1546,7 +1546,7 @@ onBeforeUnmount(() => {
                 :aria-invalid="Boolean(installErrors.envText)"
               />
               <p v-if="installErrors.envText" class="st-field-error" role="alert">{{ installErrors.envText }}</p>
-              <p v-else class="st-hint">每行一项，格式为「名称=值」，最多 32 项。</p>
+              <p v-else class="st-hint">每行一项，格式为「名称=值」，最多 32 项；留空不设置。</p>
             </div>
             <div class="st-install-auto-update">
               <label class="flex items-center gap-2.5 text-xs text-ink">
@@ -1554,7 +1554,7 @@ onBeforeUnmount(() => {
                 自动更新
               </label>
               <label v-if="installModal.autoUpdate" class="flex items-center gap-2 text-xs text-ink-2">
-                检查间隔
+                <span class="st-label st-label--required !mb-0">检查间隔</span>
                 <el-input-number
                   v-model="installModal.updateIntervalSec"
                   :min="60"

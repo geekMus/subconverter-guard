@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { AuthState } from "@shared/types";
-import { nextTick, ref } from "vue";
+import { nextTick, reactive, ref, watch } from "vue";
 import { api, ApiError } from "../api";
 import { branding } from "../branding";
 import BrandMark from "./ui/BrandMark.vue";
@@ -19,28 +19,62 @@ const error = ref("");
 const totp = ref("");
 const totpRequired = ref(false);
 const totpInput = ref<{ focus: () => void } | null>(null);
+const tokenInput = ref<{ focus: () => void } | null>(null);
+const fieldErrors = reactive<Record<string, string>>({});
+
+function clearFieldError(key: string) {
+  delete fieldErrors[key];
+}
+
+watch(token, () => {
+  clearFieldError("token");
+  error.value = "";
+});
+watch(totp, () => {
+  clearFieldError("totp");
+  error.value = "";
+});
+watch(totpRequired, (required) => {
+  if (!required) clearFieldError("totp");
+});
 
 async function submit() {
   if (!token.value.trim()) {
-    error.value = "请输入管理密码";
+    clearFieldError("totp");
+    fieldErrors.token = "请输入管理密码";
+    error.value = "";
+    await nextTick();
+    tokenInput.value?.focus();
     return;
   }
   if (totpRequired.value && !totp.value.trim()) {
-    error.value = "请输入两步验证码";
+    clearFieldError("token");
+    fieldErrors.totp = "请输入两步验证码";
+    error.value = "";
+    await nextTick();
+    totpInput.value?.focus();
     return;
   }
   loading.value = true;
   error.value = "";
+  clearFieldError("token");
+  clearFieldError("totp");
   try {
     const state = await api.login(token.value, remember.value, totp.value.trim() || undefined);
     emit("authenticated", state);
   } catch (err) {
     if (err instanceof ApiError) {
-      error.value = err.message;
       if (err.totpRequired) {
         totpRequired.value = true;
+        fieldErrors.totp = err.message;
         await nextTick();
         totpInput.value?.focus();
+      } else if (err.status === 401) {
+        fieldErrors.token = err.message;
+        await nextTick();
+        tokenInput.value?.focus();
+      } else {
+        error.value = err.message;
       }
     } else {
       error.value = "登录失败，请重试";
@@ -76,21 +110,25 @@ async function submit() {
 
           <form class="st-login-form" @submit.prevent="submit">
             <div>
-              <label for="admin-token" class="st-label">管理密码</label>
+              <label for="admin-token" class="st-label st-label--required">管理密码</label>
               <el-input
                 id="admin-token"
+                ref="tokenInput"
                 v-model="token"
                 type="password"
                 show-password
                 autocomplete="current-password"
                 placeholder="请输入管理密码"
                 class="st-login-input"
+                :class="{ 'st-field-invalid': Boolean(fieldErrors.token) }"
+                :aria-invalid="Boolean(fieldErrors.token)"
                 autofocus
               />
+              <p v-if="fieldErrors.token" class="st-field-error" role="alert">{{ fieldErrors.token }}</p>
             </div>
 
             <div v-if="totpRequired">
-              <label for="admin-totp" class="st-label">两步验证码</label>
+              <label for="admin-totp" class="st-label st-label--required">两步验证码</label>
               <el-input
                 id="admin-totp"
                 ref="totpInput"
@@ -101,7 +139,10 @@ async function submit() {
                 autocomplete="one-time-code"
                 placeholder="6 位验证码"
                 class="mono st-login-input"
+                :class="{ 'st-field-invalid': Boolean(fieldErrors.totp) }"
+                :aria-invalid="Boolean(fieldErrors.totp)"
               />
+              <p v-if="fieldErrors.totp" class="st-field-error" role="alert">{{ fieldErrors.totp }}</p>
             </div>
 
             <UiCheckbox v-model="remember" label="保持登录（30 天免登录）" />
