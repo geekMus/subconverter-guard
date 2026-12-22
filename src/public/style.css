@@ -611,11 +611,13 @@ html.pub-textarea-resizing body {
 .pub-select-popper .el-select-dropdown {
   width: 100%;
   min-width: 0 !important;
+  padding: 8px 0;
   background: transparent;
 }
 
 .pub-select-popper .el-select-dropdown__wrap {
-  max-height: min(350px, calc(100vh - 180px));
+  max-height: min(334px, calc(100vh - 196px));
+  overscroll-behavior: contain;
 }
 
 .pub-select-popper .el-scrollbar__bar.is-vertical {
@@ -624,7 +626,7 @@ html.pub-textarea-resizing body {
 }
 
 .pub-select-popper .el-select-dropdown__list {
-  padding: 8px;
+  padding: 0 8px;
 }
 
 .pub-select-popper .el-select-dropdown__item {
@@ -729,6 +731,17 @@ html.pub-textarea-resizing body {
   height: 12px;
   border-radius: 2px;
   background: var(--pub-accent);
+}
+
+.pub-select-popper .el-select-group__title::after {
+  content: "";
+  position: absolute;
+  top: 100%;
+  right: 0;
+  left: 0;
+  height: 4px;
+  background: var(--pub-popper-bg);
+  pointer-events: none;
 }
 
 /* Advanced settings */
