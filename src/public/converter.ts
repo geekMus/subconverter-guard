@@ -34,6 +34,7 @@ export interface TargetOption {
 }
 
 export const TARGET_OPTIONS: TargetOption[] = [
+  { key: "auto", label: "自动判断客户端", target: "auto" },
   { key: "clash", label: "Clash / Mihomo", target: "clash" },
   { key: "clashr", label: "ClashR", target: "clashr" },
   { key: "singbox", label: "Sing-Box", target: "singbox" },
@@ -52,7 +53,6 @@ export const TARGET_OPTIONS: TargetOption[] = [
   { key: "ss", label: "Shadowsocks (SIP002)", target: "ss" },
   { key: "sssub", label: "Shadowsocks Android (SIP008)", target: "sssub" },
   { key: "ssd", label: "ShadowsocksD", target: "ssd" },
-  { key: "auto", label: "自动判断客户端", target: "auto" },
 ];
 
 export function createDefaultForm(): ConverterForm {

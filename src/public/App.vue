@@ -476,7 +476,7 @@ onMounted(async () => {
                   :class="{ 'is-invalid': errors.targetKey }"
                   :aria-invalid="Boolean(errors.targetKey)"
                   placeholder="选择生成类型"
-                  popper-class="pub-select-popper"
+                  popper-class="pub-select-popper pub-select-popper--target"
                 >
                   <el-option
                     v-for="option in TARGET_OPTIONS"
@@ -500,7 +500,7 @@ onMounted(async () => {
                   allow-create
                   default-first-option
                   clearable
-                  popper-class="pub-select-popper"
+                  popper-class="pub-select-popper pub-select-popper--remote"
                   :class="{ 'is-invalid': errors.remoteConfig }"
                   :aria-invalid="Boolean(errors.remoteConfig)"
                   placeholder="选择或输入配置地址"
