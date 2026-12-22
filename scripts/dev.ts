@@ -5,6 +5,11 @@ const env: Record<string, string | undefined> = { ...process.env };
 if (env.DEV_FRONTEND_URL === undefined) {
   env.DEV_FRONTEND_URL = "http://127.0.0.1:27102";
 }
+// 本机开发默认让管理端口监听所有 IPv4 接口，局域网设备也能访问；
+// 需要仅本机回环访问时显式设置 ADMIN_HOST=127.0.0.1。
+if (env.ADMIN_HOST === undefined) {
+  env.ADMIN_HOST = "0.0.0.0";
+}
 
 const server = await createServer({ configFile: "vite.config.ts" });
 await server.listen();
@@ -14,6 +19,11 @@ console.log(
     ? `[dev] /admin (27101) -> ${env.DEV_FRONTEND_URL}/admin/ (hot reload enabled)`
     : "[dev] DEV_FRONTEND_URL is empty; serving embedded dist/web (no hot reload)",
 );
+if (env.ADMIN_HOST === "0.0.0.0") {
+  console.log(
+    "[dev] admin listens on 0.0.0.0 (LAN accessible); set ADMIN_HOST=127.0.0.1 to restrict to loopback",
+  );
+}
 
 const child = Bun.spawn(["cargo", "run"], {
   stdio: ["inherit", "inherit", "inherit"],

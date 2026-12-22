@@ -74,7 +74,7 @@ docker compose up -d
 |---|---|---|
 | `TZ` | `Asia/Shanghai`（镜像默认） | 容器时区；Compose 通过 `.env` 透传 |
 | `HOST` / `PORT` | `0.0.0.0` / `27100` | 对外转换入口监听地址与端口 |
-| `ADMIN_HOST` / `ADMIN_PORT` | `127.0.0.1` / `27101` | 内部管理监听地址与端口；建议仅限可信网络可达 |
+| `ADMIN_HOST` / `ADMIN_PORT` | `127.0.0.1` / `27101` | 内部管理监听地址与端口；建议仅限可信网络可达。本地开发脚本 `bun run dev` 未显式设置时默认 `ADMIN_HOST=0.0.0.0`（开发默认密码 `pw`，共享局域网请设强密码或改回 `127.0.0.1`） |
 | `ADMIN_PASSWORD` | 空（debug 默认 `pw`；release/Docker 默认 `password`） | 可选管理员初始密码；后台修改后的密码以加盐哈希保存在数据库并优先于环境变量与默认值 |
 | `SESSION_TTL_HOURS` | `168` | 未勾选“保持登录”时的管理会话有效期（1–2160 小时）；勾选后固定 30 天并滑动续期 |
 | `VERSION_PROVIDER` | 空 | `/version` 提供者名称初始默认值；后台保存后以数据库为准 |

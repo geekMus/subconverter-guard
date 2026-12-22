@@ -332,9 +332,64 @@ async fn healthz() -> Response {
     )
 }
 
+/// Split an authority (Host header or URL authority) into host and optional port.
+/// Bracketed IPv6 literals are kept intact, including their brackets.
+fn split_host_port(authority: &str) -> (&str, Option<&str>) {
+    if let Some(after_open) = authority.strip_prefix('[')
+        && let Some(end) = after_open.find(']')
+    {
+        let host_end = end + 2;
+        let host = &authority[..host_end];
+        let rest = &authority[host_end..];
+        return (host, rest.strip_prefix(':'));
+    }
+    match authority.rsplit_once(':') {
+        Some((host, port)) if !host.contains(':') && !port.contains(':') => (host, Some(port)),
+        _ => (authority, None),
+    }
+}
+
+/// Keep loopback DEV_FRONTEND_URL usable from LAN browsers: when the Vite dev
+/// origin points at loopback, rewrite its host to the host used to reach the
+/// admin listener so LAN clients are sent to the same LAN address (not their
+/// own loopback interface). Explicit non-loopback origins are left unchanged.
+fn dev_redirect_origin(dev_origin: &str, request_host: Option<&str>) -> String {
+    let dev_origin = dev_origin.trim_end_matches('/');
+    let Some((scheme, rest)) = dev_origin.split_once("://") else {
+        return dev_origin.to_string();
+    };
+    let authority = rest.split('/').next().unwrap_or(rest);
+    let (dev_host, dev_port) = split_host_port(authority);
+    let is_loopback = matches!(dev_host, "127.0.0.1" | "localhost" | "::1" | "[::1]");
+    if !is_loopback {
+        return dev_origin.to_string();
+    }
+    let Some(request_host) = request_host.map(str::trim).filter(|value| !value.is_empty()) else {
+        return dev_origin.to_string();
+    };
+    let (request_hostname, _) = split_host_port(request_host);
+    let valid = !request_hostname.is_empty()
+        && request_hostname.chars().all(|ch| {
+            ch.is_ascii_alphanumeric() || matches!(ch, '.' | '-' | '_' | '[' | ']' | ':')
+        });
+    if !valid {
+        return dev_origin.to_string();
+    }
+    match dev_port {
+        Some(port) => format!("{scheme}://{request_hostname}:{port}"),
+        None => format!("{scheme}://{request_hostname}"),
+    }
+}
+
 /// 302 redirect used in dev when DEV_FRONTEND_URL points at the Vite dev server.
-fn dev_frontend_redirect(dev_origin: &str, path: &str, query_raw: &str) -> Response {
-    let mut location = format!("{dev_origin}{path}");
+fn dev_frontend_redirect(
+    dev_origin: &str,
+    request_host: Option<&str>,
+    path: &str,
+    query_raw: &str,
+) -> Response {
+    let origin = dev_redirect_origin(dev_origin, request_host);
+    let mut location = format!("{origin}{path}");
     if !query_raw.is_empty() {
         location.push('?');
         location.push_str(query_raw);
@@ -1243,16 +1298,21 @@ async fn public_fallback_handler(
 async fn admin_fallback_handler(State(state): State<AppState>, req: Request<Body>) -> Response {
     let path = req.uri().path().to_string();
     let query_raw = req.uri().query().unwrap_or("").to_string();
+    let request_host = req
+        .headers()
+        .get(header::HOST)
+        .and_then(|value| value.to_str().ok())
+        .map(str::to_owned);
 
     if path == "/admin" {
         if let Some(dev) = state.config.dev_frontend_url.as_deref() {
-            return dev_frontend_redirect(dev, "/admin/", &query_raw);
+            return dev_frontend_redirect(dev, request_host.as_deref(), "/admin/", &query_raw);
         }
         return Redirect::temporary("/admin/").into_response();
     }
     if path.starts_with("/admin/") {
         if let Some(dev) = state.config.dev_frontend_url.as_deref() {
-            return dev_frontend_redirect(dev, &path, &query_raw);
+            return dev_frontend_redirect(dev, request_host.as_deref(), &path, &query_raw);
         }
         let accept_gzip = req
             .headers()
@@ -1265,7 +1325,7 @@ async fn admin_fallback_handler(State(state): State<AppState>, req: Request<Body
     if path == "/" {
         if state.config.redirect_root_to_admin {
             if let Some(dev) = state.config.dev_frontend_url.as_deref() {
-                return dev_frontend_redirect(dev, "/admin/", "");
+                return dev_frontend_redirect(dev, request_host.as_deref(), "/admin/", "");
             }
             return Redirect::temporary("/admin/").into_response();
         }
@@ -2345,9 +2405,77 @@ mod tests {
             "http://127.0.0.1:27102/admin/"
         );
 
+        // LAN clients are sent to the Vite dev port on the host they used,
+        // not to their own loopback interface.
+        let res = client
+            .get(format!("{base}/admin/logs?tab=2&q=abc"))
+            .header(header::HOST, "192.168.31.133:27101")
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::FOUND);
+        assert_eq!(
+            res.headers().get(header::LOCATION).unwrap().to_str().unwrap(),
+            "http://192.168.31.133:27102/admin/logs?tab=2&q=abc"
+        );
+
+        let res = client
+            .get(format!("{base}/admin"))
+            .header(header::HOST, "subgate.lan:27101")
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::FOUND);
+        assert_eq!(
+            res.headers().get(header::LOCATION).unwrap().to_str().unwrap(),
+            "http://subgate.lan:27102/admin/"
+        );
+
+        let res = client
+            .get(format!("{base}/"))
+            .header(header::HOST, "192.168.31.133:27101")
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::FOUND);
+        assert_eq!(
+            res.headers().get(header::LOCATION).unwrap().to_str().unwrap(),
+            "http://192.168.31.133:27102/admin/"
+        );
+
         // API endpoints are unaffected by the dev redirect.
         let res = client.get(format!("{base}/healthz")).send().await.unwrap();
         assert_eq!(res.status(), StatusCode::OK);
+    }
+
+    #[test]
+    fn dev_redirect_origin_rewrites_loopback_host_only() {
+        assert_eq!(
+            dev_redirect_origin("http://127.0.0.1:27102", Some("192.168.1.20:27101")),
+            "http://192.168.1.20:27102"
+        );
+        assert_eq!(
+            dev_redirect_origin("http://localhost:27102/", Some("subgate.lan:27101")),
+            "http://subgate.lan:27102"
+        );
+        assert_eq!(
+            dev_redirect_origin("http://127.0.0.1:27102", Some("[::1]:27101")),
+            "http://[::1]:27102"
+        );
+        assert_eq!(
+            dev_redirect_origin("http://127.0.0.1:27102", None),
+            "http://127.0.0.1:27102"
+        );
+        // Explicit non-loopback dev origins are respected verbatim.
+        assert_eq!(
+            dev_redirect_origin("https://dev.example.com:27102", Some("192.168.1.20:27101")),
+            "https://dev.example.com:27102"
+        );
+        // Malformed Host headers fall back to the configured origin.
+        assert_eq!(
+            dev_redirect_origin("http://127.0.0.1:27102", Some("bad host")),
+            "http://127.0.0.1:27102"
+        );
     }
 
     #[tokio::test]

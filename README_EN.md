@@ -126,6 +126,8 @@ bun install --frozen-lockfile
 bun run dev      # starts Vite and the Rust backend; default admin password in dev mode is pw
 ```
 
+After startup both local and LAN access work: public page `http://127.0.0.1:27100/` or `http://<LAN-IP>:27100/`, admin console `http://127.0.0.1:27101/admin/` or `http://<LAN-IP>:27101/admin/` (the admin port redirects to the Vite dev server on the host used in the request). The dev default admin password is `pw`; set `ADMIN_PASSWORD` before using it on a shared LAN, or set `ADMIN_HOST=127.0.0.1` to allow loopback access only.
+
 See [docs/development.md](docs/development.md) (Chinese) for the full development environment, commands and gates.
 
 ---

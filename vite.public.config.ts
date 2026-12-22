@@ -31,7 +31,8 @@ export default defineConfig({
     },
   },
   server: {
-    host: "127.0.0.1",
+    // 监听所有 IPv4 接口，方便局域网设备调试公开页热更新（本机用 127.0.0.1:27103）。
+    host: "0.0.0.0",
     port: 27103,
     strictPort: true,
     fs: {
