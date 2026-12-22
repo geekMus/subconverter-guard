@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import {
+  ChevronDown,
   ClipboardPaste,
   Copy,
   Link2,
@@ -7,6 +8,7 @@ import {
   Moon,
   RefreshCw,
   Scissors,
+  SlidersHorizontal,
   Sun,
 } from "lucide-vue-next";
 import { ElMessage } from "element-plus";
@@ -49,6 +51,34 @@ const THEME_OPTIONS: ThemeOption[] = [
   { value: "dark", label: "深色", icon: Moon },
 ];
 
+const ADVANCED_TEXT_FIELDS = [
+  "includeRemarks",
+  "excludeRemarks",
+  "rename",
+  "filename",
+  "devid",
+  "interval",
+] as const;
+const ADVANCED_FLAG_FIELDS = [
+  "nodeList",
+  "emoji",
+  "insert",
+  "udp",
+  "xudp",
+  "tfo",
+  "sort",
+  "appendType",
+  "tls13",
+  "expand",
+  "scv",
+  "fdn",
+  "newName",
+  "clashDoh",
+  "surgeDoh",
+  "singboxIpv6",
+] as const;
+const DEFAULT_FORM_VALUES = createDefaultForm();
+
 const config = reactive<PublicConfig>({
   brandName: "Subgate",
   brandIcon: "",
@@ -58,6 +88,7 @@ const form = reactive<ConverterForm>(createDefaultForm());
 const remoteConfigGroups = ref<RemoteConfigGroup[]>([]);
 const defaultRemoteConfig = ref("");
 const errors = reactive<Record<string, string>>({});
+const advancedOpen = ref(false);
 const serviceVersion = ref("");
 const versionProvider = ref("");
 const currentYear = new Date().getFullYear();
@@ -99,6 +130,16 @@ const remoteConfigCustom = computed(() => {
     group.options.some((option) => option.value === value),
   );
   return preset ? "" : value;
+});
+const advancedActiveCount = computed(() => {
+  let count = 0;
+  for (const key of ADVANCED_TEXT_FIELDS) {
+    if (form[key].trim()) count++;
+  }
+  for (const key of ADVANCED_FLAG_FIELDS) {
+    if (form[key] !== DEFAULT_FORM_VALUES[key]) count++;
+  }
+  return count;
 });
 const longStale = computed(
   () => Boolean(longPath.value) && longPath.value !== buildSubPath(form),
@@ -148,6 +189,7 @@ function resetForm() {
   const next = createDefaultForm();
   next.remoteConfig = defaultRemoteConfig.value;
   applyForm(next);
+  advancedOpen.value = false;
   notify("已重置转换参数");
 }
 
@@ -157,7 +199,11 @@ function ensureValid(): boolean {
   Object.assign(errors, next);
   if (Object.keys(next).length > 0) {
     notify("请先修正表单中的必填项", "err");
-    if (next.sourceSubUrl) void nextTick(() => sourceRef.value?.focus());
+    if (next.sourceSubUrl) {
+      advancedOpen.value = false;
+      void nextTick(() => sourceRef.value?.focus());
+    }
+    if (next.interval) advancedOpen.value = true;
     return false;
   }
   return true;
@@ -379,10 +425,7 @@ onMounted(async () => {
               <path d="M21 23h-8.5a4 4 0 0 1-4-4v-4" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" />
             </svg>
           </span>
-          <span class="pub-brand-copy">
-            <span class="pub-brand-name">{{ brandName }}</span>
-            <span class="pub-brand-sub">PUBLIC CONVERTER</span>
-          </span>
+          <span class="pub-brand-name">{{ brandName }}</span>
         </a>
         <div class="pub-topbar-actions">
           <el-button link class="pub-reset-btn" :icon="RefreshCw" @click="resetForm">重置</el-button>
@@ -403,11 +446,7 @@ onMounted(async () => {
           <template #header>
             <div class="pub-hero">
               <div class="pub-hero__copy">
-                <span class="pub-eyebrow">
-                  <span class="pub-eyebrow__mark" aria-hidden="true" />
-                  GATEWAY / CONVERT
-                </span>
-                <h1 class="pub-hero__title">订阅转换<span class="pub-hero__slash" aria-hidden="true">/</span></h1>
+                <h1 class="pub-hero__title">订阅转换</h1>
                 <p class="pub-hero__desc">
                   在线订阅转换场景，适配 Clash、Surge、Sing-Box 等常见使用环境。
                 </p>
@@ -435,10 +474,7 @@ onMounted(async () => {
           <form class="pub-form" novalidate @submit.prevent="generateLong">
             <div class="pub-field pub-field--source">
               <div class="pub-label-row">
-                <label class="pub-label" for="source-url">
-                  <span class="pub-step">01</span>
-                  订阅链接
-                </label>
+                <label class="pub-label" for="source-url">订阅链接</label>
                 <span class="pub-label-hint">每行一个，或使用 <code>|</code> 分隔</span>
               </div>
               <el-input
@@ -463,10 +499,7 @@ onMounted(async () => {
 
             <div class="pub-primary-grid">
               <div class="pub-field">
-                <label class="pub-label" for="target-type">
-                  <span class="pub-code">TYPE</span>
-                  生成类型
-                </label>
+                <label class="pub-label" for="target-type">生成类型</label>
                 <el-select
                   id="target-type"
                   v-model="form.targetKey"
@@ -489,10 +522,7 @@ onMounted(async () => {
               </div>
 
               <div class="pub-field">
-                <label class="pub-label" for="remote-config">
-                  <span class="pub-code">CONFIG</span>
-                  远程配置
-                </label>
+                <label class="pub-label" for="remote-config">远程配置</label>
                 <el-select
                   id="remote-config"
                   v-model="form.remoteConfig"
@@ -527,116 +557,153 @@ onMounted(async () => {
               </div>
             </div>
 
-            <section class="pub-advanced" aria-labelledby="advanced-title">
-              <div class="pub-section-head">
-                <span id="advanced-title" class="pub-section-title">
-                  <span class="pub-step">02</span>
-                  高级选项
+            <div class="pub-advanced-wrap">
+              <el-button
+                text
+                native-type="button"
+                class="pub-adv-toggle"
+                :aria-expanded="advancedOpen"
+                aria-controls="advanced-panel"
+                @click="advancedOpen = !advancedOpen"
+              >
+                <span class="pub-adv-toggle__icon" aria-hidden="true">
+                  <SlidersHorizontal />
                 </span>
-                <span class="pub-section-meta">无需折叠，全部参数直接可见</span>
-              </div>
-              <div id="advanced-panel" class="pub-advanced__body">
-                <div class="pub-advanced__fields">
-                  <div class="pub-field pub-field--compact">
-                    <label for="include-remarks">包含节点</label>
-                    <el-input
-                      id="include-remarks"
-                      v-model="form.includeRemarks"
-                      placeholder="要保留的节点，支持正则"
-                      autocomplete="off"
-                    />
-                  </div>
-                  <div class="pub-field pub-field--compact">
-                    <label for="exclude-remarks">排除节点</label>
-                    <el-input
-                      id="exclude-remarks"
-                      v-model="form.excludeRemarks"
-                      placeholder="要排除的节点，支持正则"
-                      autocomplete="off"
-                    />
-                  </div>
-                  <div class="pub-field pub-field--compact">
-                    <label for="rename">节点命名</label>
-                    <el-input
-                      id="rename"
-                      v-model="form.rename"
-                      placeholder="举例：`a@b``1@2`"
-                      autocomplete="off"
-                    />
-                  </div>
-                  <div class="pub-field pub-field--compact">
-                    <label for="devid">远程设备</label>
-                    <el-input
-                      id="devid"
-                      v-model="form.devid"
-                      placeholder="用于设置 QuantumultX 的远程设备ID"
-                      autocomplete="off"
-                    />
-                  </div>
-                  <div class="pub-field pub-field--compact">
-                    <label for="interval">更新间隔 <span class="pub-label-hint">（天）</span></label>
-                    <el-input
-                      id="interval"
-                      v-model="form.interval"
-                      inputmode="numeric"
-                      :class="{ 'is-invalid': errors.interval }"
-                      :aria-invalid="Boolean(errors.interval)"
-                      placeholder="用于设置托管配置更新间隔，单位为天"
-                      autocomplete="off"
-                    />
-                    <el-text v-if="errors.interval" type="danger" size="small" class="pub-error">
-                      {{ errors.interval }}
-                    </el-text>
-                  </div>
-                  <div class="pub-field pub-field--compact">
-                    <label for="filename">订阅命名</label>
-                    <el-input
-                      id="filename"
-                      v-model="form.filename"
-                      placeholder="返回的订阅文件名，可在支持文件名的客户端中显示"
-                      autocomplete="off"
-                    />
+                <span class="pub-adv-toggle__copy">
+                  <strong class="pub-adv-toggle__title">高级设置</strong>
+                  <small>节点筛选、连接协议与客户端兼容选项，通常保持默认即可</small>
+                </span>
+                <span class="pub-adv-toggle__action">
+                  <span v-if="advancedActiveCount > 0" class="pub-adv-toggle__badge">
+                    已调整 {{ advancedActiveCount }} 项
+                  </span>
+                  <span v-else class="pub-adv-toggle__default">默认配置</span>
+                  <span class="pub-adv-toggle__label">{{ advancedOpen ? "收起" : "展开" }}</span>
+                  <ChevronDown
+                    class="pub-adv-toggle__chevron"
+                    :class="{ 'is-open': advancedOpen }"
+                    aria-hidden="true"
+                  />
+                </span>
+              </el-button>
+
+              <el-collapse-transition>
+                <div v-show="advancedOpen" id="advanced-panel" class="pub-adv-panel">
+                  <div class="pub-adv-groups">
+                    <section class="pub-adv-group" aria-labelledby="adv-group-nodes">
+                      <header class="pub-adv-group__head">
+                        <h2 id="adv-group-nodes">节点与命名</h2>
+                        <p>筛选并重命名节点，留空表示不处理</p>
+                      </header>
+                      <div class="pub-adv-fields">
+                        <div class="pub-field pub-field--compact">
+                          <label for="include-remarks">包含节点</label>
+                          <el-input
+                            id="include-remarks"
+                            v-model="form.includeRemarks"
+                            placeholder="要保留的节点，支持正则"
+                            autocomplete="off"
+                          />
+                        </div>
+                        <div class="pub-field pub-field--compact">
+                          <label for="exclude-remarks">排除节点</label>
+                          <el-input
+                            id="exclude-remarks"
+                            v-model="form.excludeRemarks"
+                            placeholder="要排除的节点，支持正则"
+                            autocomplete="off"
+                          />
+                        </div>
+                        <div class="pub-field pub-field--compact">
+                          <label for="rename">节点命名</label>
+                          <el-input
+                            id="rename"
+                            v-model="form.rename"
+                            placeholder="举例：`a@b``1@2`"
+                            autocomplete="off"
+                          />
+                        </div>
+                        <div class="pub-field pub-field--compact">
+                          <label for="filename">订阅命名</label>
+                          <el-input
+                            id="filename"
+                            v-model="form.filename"
+                            placeholder="返回的订阅文件名"
+                            autocomplete="off"
+                          />
+                        </div>
+                      </div>
+                      <div class="pub-check-grid pub-check-grid--two">
+                        <el-checkbox v-model="form.nodeList" class="pub-check">仅输出节点信息</el-checkbox>
+                        <el-checkbox v-model="form.insert" class="pub-check">插入默认节点</el-checkbox>
+                        <el-checkbox v-model="form.sort" class="pub-check">基础节点排序</el-checkbox>
+                        <el-checkbox v-model="form.fdn" class="pub-check">过滤不支持节点</el-checkbox>
+                      </div>
+                    </section>
+
+                    <section class="pub-adv-group" aria-labelledby="adv-group-connection">
+                      <header class="pub-adv-group__head">
+                        <h2 id="adv-group-connection">连接与订阅</h2>
+                        <p>按客户端要求开启协议选项，更新与设备信息可选</p>
+                      </header>
+                      <div class="pub-check-grid pub-check-grid--two">
+                        <el-checkbox v-model="form.udp" class="pub-check">启用 UDP</el-checkbox>
+                        <el-checkbox v-model="form.xudp" class="pub-check">启用 XUDP</el-checkbox>
+                        <el-checkbox v-model="form.tfo" class="pub-check">启用 TFO</el-checkbox>
+                        <el-checkbox v-model="form.tls13" class="pub-check">开启 TLS 1.3</el-checkbox>
+                        <el-checkbox v-model="form.scv" class="pub-check">跳过证书验证</el-checkbox>
+                      </div>
+                      <div class="pub-adv-fields">
+                        <div class="pub-field pub-field--compact">
+                          <label for="interval">更新间隔 <span class="pub-label-hint">（天）</span></label>
+                          <el-input
+                            id="interval"
+                            v-model="form.interval"
+                            inputmode="numeric"
+                            :class="{ 'is-invalid': errors.interval }"
+                            :aria-invalid="Boolean(errors.interval)"
+                            placeholder="例如 24"
+                            autocomplete="off"
+                          />
+                          <el-text v-if="errors.interval" type="danger" size="small" class="pub-error">
+                            {{ errors.interval }}
+                          </el-text>
+                        </div>
+                        <div class="pub-field pub-field--compact">
+                          <label for="devid">远程设备</label>
+                          <el-input
+                            id="devid"
+                            v-model="form.devid"
+                            placeholder="Quantumult X ID"
+                            autocomplete="off"
+                          />
+                        </div>
+                      </div>
+                    </section>
+
+                    <section class="pub-adv-group" aria-labelledby="adv-group-client">
+                      <header class="pub-adv-group__head">
+                        <h2 id="adv-group-client">客户端兼容</h2>
+                        <p>不同客户端的输出兼容开关，通常保持默认即可</p>
+                      </header>
+                      <div class="pub-check-grid pub-check-grid--two">
+                        <el-checkbox v-model="form.emoji" class="pub-check">Emoji</el-checkbox>
+                        <el-checkbox v-model="form.expand" class="pub-check">展开规则全文</el-checkbox>
+                        <el-checkbox v-model="form.appendType" class="pub-check">插入节点类型</el-checkbox>
+                        <el-checkbox v-model="form.newName" class="pub-check">Clash 新字段名</el-checkbox>
+                        <el-checkbox v-model="form.clashDoh" class="pub-check">Clash.DoH</el-checkbox>
+                        <el-checkbox v-model="form.surgeDoh" class="pub-check">Surge.DoH</el-checkbox>
+                        <el-checkbox v-model="form.singboxIpv6" class="pub-check">Sing-Box IPv6</el-checkbox>
+                      </div>
+                    </section>
                   </div>
                 </div>
-
-                <div class="pub-advanced__checks">
-                  <fieldset class="pub-check-group">
-                    <legend>通用</legend>
-                    <div class="pub-check-grid pub-check-grid--general">
-                      <el-checkbox v-model="form.nodeList" class="pub-check">仅输出节点信息</el-checkbox>
-                      <el-checkbox v-model="form.emoji" class="pub-check">Emoji</el-checkbox>
-                      <el-checkbox v-model="form.insert" class="pub-check">插入默认节点</el-checkbox>
-                      <el-checkbox v-model="form.udp" class="pub-check">启用 UDP</el-checkbox>
-                      <el-checkbox v-model="form.xudp" class="pub-check">启用 XUDP</el-checkbox>
-                      <el-checkbox v-model="form.tfo" class="pub-check">启用 TFO</el-checkbox>
-                      <el-checkbox v-model="form.sort" class="pub-check">基础节点排序</el-checkbox>
-                      <el-checkbox v-model="form.appendType" class="pub-check">插入节点类型</el-checkbox>
-                      <el-checkbox v-model="form.tls13" class="pub-check">开启 TLS 1.3</el-checkbox>
-                      <el-checkbox v-model="form.expand" class="pub-check">展开规则全文</el-checkbox>
-                      <el-checkbox v-model="form.scv" class="pub-check">跳过证书验证</el-checkbox>
-                      <el-checkbox v-model="form.fdn" class="pub-check">过滤不支持节点</el-checkbox>
-                    </div>
-                  </fieldset>
-
-                  <fieldset class="pub-check-group">
-                    <legend>客户端</legend>
-                    <div class="pub-check-grid pub-check-grid--client">
-                      <el-checkbox v-model="form.newName" class="pub-check">Clash 新字段名</el-checkbox>
-                      <el-checkbox v-model="form.clashDoh" class="pub-check">Clash.DoH</el-checkbox>
-                      <el-checkbox v-model="form.surgeDoh" class="pub-check">Surge.DoH</el-checkbox>
-                      <el-checkbox v-model="form.singboxIpv6" class="pub-check">Sing-Box IPv6</el-checkbox>
-                    </div>
-                  </fieldset>
-                </div>
-              </div>
-            </section>
+              </el-collapse-transition>
+            </div>
 
             <section class="pub-output" aria-label="转换输出">
               <div class="pub-output__bar">
-                <span class="pub-output__title">
-                  <span class="pub-step pub-step--inverse">03</span>
-                  输出
-                </span>
+                <h2 class="pub-output__title">输出结果</h2>
                 <span class="pub-output__state" :class="{ 'is-ready': outputReady }">
                   <span class="pub-output__state-dot" aria-hidden="true" />
                   {{ outputReady ? "已生成" : "等待生成" }}
