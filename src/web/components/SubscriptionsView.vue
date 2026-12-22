@@ -992,7 +992,7 @@ onMounted(() => {
         </template>
         <template #mobile="{ row: item }">
           <div class="flex items-start gap-2">
-            <button type="button" class="st-mobile-item-btn min-w-0 flex-1" @click="openDetail(item)">
+            <el-button text class="st-mobile-item-btn min-w-0 flex-1" @click="openDetail(item)">
               <span class="flex min-w-0 items-center gap-2">
                 <span class="mono min-w-0 flex-1 truncate text-[13px] font-semibold text-ink">{{ item.subId }}</span>
                 <el-tag class="st-pill shrink-0" :class="expiryMeta(item.expire).className">
@@ -1026,7 +1026,7 @@ onMounted(() => {
                 <span>节点 <strong class="mono font-semibold text-ink-2">{{ item.nodeCount ?? "—" }}</strong></span>
                 <span>最近 <span class="mono">{{ formatTime(item.lastSeen) }}</span></span>
               </span>
-            </button>
+            </el-button>
             <el-button
               class="st-el-icon-btn -mt-2 shrink-0"
               title="复制订阅 ID"
@@ -1388,8 +1388,8 @@ onMounted(() => {
                 </template>
                 <template #mobile="{ row: node, index }">
                   <div>
-                    <button
-                      type="button"
+                    <el-button
+                      text
                       class="st-mobile-node-toggle"
                       :aria-expanded="expandedNodeIndex === index"
                       @click="toggleNodeDetail(index)"
@@ -1408,7 +1408,7 @@ onMounted(() => {
                           aria-hidden="true"
                         />
                       </span>
-                    </button>
+                    </el-button>
                     <div v-if="expandedNodeIndex === index" class="st-mobile-node-detail">
                       <UiScrollArea
                         as="pre"
@@ -1459,8 +1459,8 @@ onMounted(() => {
             </template>
             <template #cell-latency="{ row }">{{ row.latencyMs }} ms</template>
             <template #mobile="{ row }">
-              <button
-                type="button"
+              <el-button
+                text
                 class="st-mobile-item-btn"
                 :class="{ 'st-mobile-item-btn--active': detailActiveId === row.id }"
                 :aria-pressed="detailActiveId === row.id"
@@ -1481,7 +1481,7 @@ onMounted(() => {
                 <span v-if="detailActiveId === row.id" class="mt-1 block text-[11px] font-medium text-brand-text">
                   当前正在查看
                 </span>
-              </button>
+              </el-button>
             </template>
           </DataTable>
         </section>

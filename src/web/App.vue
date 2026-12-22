@@ -532,8 +532,9 @@ onBeforeUnmount(() => {
 
       <div v-if="versionLabel" class="st-sidebar-foot">
         <span class="st-sidebar-foot-label">版本</span>
-        <button
-          type="button"
+        <el-button
+          native-type="button"
+          text
           class="st-version-pill"
           :class="{ 'st-version-pill--update': hasVersionUpdate }"
           :title="
@@ -546,7 +547,7 @@ onBeforeUnmount(() => {
         >
           <span class="st-version-pill-text">{{ versionLabel }}</span>
           <span v-if="hasVersionUpdate" class="st-version-pill-dot" aria-hidden="true" />
-        </button>
+        </el-button>
       </div>
     </aside>
 
@@ -717,8 +718,9 @@ onBeforeUnmount(() => {
 
           <div v-if="versionLabel" class="st-sidebar-foot">
             <span class="st-sidebar-foot-label">版本</span>
-            <button
-              type="button"
+            <el-button
+              native-type="button"
+              text
               class="st-version-pill"
               :class="{ 'st-version-pill--update': hasVersionUpdate }"
               :title="
@@ -731,7 +733,7 @@ onBeforeUnmount(() => {
             >
               <span class="st-version-pill-text">{{ versionLabel }}</span>
               <span v-if="hasVersionUpdate" class="st-version-pill-dot" aria-hidden="true" />
-            </button>
+            </el-button>
           </div>
         </aside>
       </div>

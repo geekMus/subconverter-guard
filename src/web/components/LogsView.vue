@@ -701,7 +701,7 @@ onBeforeUnmount(() => {
           </div>
         </template>
         <template #mobile="{ row }">
-          <button type="button" class="st-mobile-item-btn" @click="selected = row">
+          <el-button text class="st-mobile-item-btn" @click="selected = row">
             <span class="flex items-start justify-between gap-2">
               <span class="flex min-w-0 flex-wrap items-center gap-1.5">
                 <el-tag class="st-pill st-pill--dot" :class="ACTION_META[row.action].className">
@@ -748,7 +748,7 @@ onBeforeUnmount(() => {
               </span>
               <el-tag v-if="row.subIds.length" class="st-id-chip mono">{{ row.subIds[0] }}</el-tag>
             </span>
-          </button>
+          </el-button>
         </template>
         <template #empty>
           <EmptyState :icon="Inbox" title="暂无匹配的请求日志" description="调整筛选条件，或等待新请求" />

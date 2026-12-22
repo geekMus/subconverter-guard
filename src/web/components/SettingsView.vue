@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { LogStorageStats, RuntimeSettings } from "@shared/types";
+import type { UploadFile } from "element-plus";
 import { Camera, Database, Layers, Link2, MapPin, Palette, RefreshCw, RotateCcw, Tag, Zap } from "lucide-vue-next";
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 import { api } from "../api";
@@ -157,14 +158,9 @@ async function focusFirstError() {
 }
 
 const logStorage = ref<LogStorageStats | null>(null);
-const brandIconInput = ref<HTMLInputElement | null>(null);
 const brandIconProcessing = ref(false);
 const brandIconDragging = ref(false);
 const brandPreviewName = computed(() => form.brandName.trim() || "Subgate");
-
-function pickBrandIcon() {
-  brandIconInput.value?.click();
-}
 
 function readBlobAsDataUrl(blob: Blob) {
   return new Promise<string>((resolve, reject) => {
@@ -285,10 +281,9 @@ async function processBrandIcon(file: File) {
   }
 }
 
-async function onBrandIconChange(event: Event) {
-  const input = event.target as HTMLInputElement;
-  const file = input.files?.[0];
-  input.value = "";
+async function onBrandIconUploadChange(uploadFile: UploadFile) {
+  if (saving.value || brandIconProcessing.value) return;
+  const file = uploadFile.raw;
   if (file) await processBrandIcon(file);
 }
 
@@ -559,46 +554,48 @@ onMounted(() => {
             <div class="st-brand-editor">
               <div class="st-brand-editor-preview" :class="{ 'is-dragging': brandIconDragging }">
                 <div class="st-brand-profile">
-                  <button
-                    type="button"
-                    class="st-brand-avatar"
-                    :class="{ 'is-processing': brandIconProcessing }"
+                  <el-upload
+                    class="st-brand-avatar-upload"
+                    :auto-upload="false"
+                    :show-file-list="false"
+                    accept="image/png,image/jpeg,image/webp,image/svg+xml,image/x-icon,image/vnd.microsoft.icon,image/gif,image/avif,.png,.jpg,.jpeg,.webp,.svg,.ico,.gif,.avif"
+                    :on-change="onBrandIconUploadChange"
                     :disabled="saving || brandIconProcessing"
-                    :aria-label="form.brandIcon ? '更换站点图标' : '上传站点图标'"
-                    title="点击或拖入图片更换图标"
-                    @click="pickBrandIcon"
-                    @dragover.prevent="brandIconDragging = true"
-                    @dragleave.prevent="brandIconDragging = false"
-                    @drop.prevent="onBrandIconDrop"
                   >
-                    <BrandMark size="2xl" :icon="form.brandIcon" />
-                    <span class="st-brand-avatar-mask" aria-hidden="true">
-                      <Camera class="h-4 w-4" />
-                      <span>{{ brandIconProcessing ? "处理中..." : "更换图标" }}</span>
-                    </span>
-                  </button>
+                    <el-button
+                      native-type="button"
+                      class="st-brand-avatar"
+                      :class="{ 'is-processing': brandIconProcessing }"
+                      :disabled="saving || brandIconProcessing"
+                      :aria-label="form.brandIcon ? '更换站点图标' : '上传站点图标'"
+                      title="点击或拖入图片更换图标"
+                      @dragover.prevent="brandIconDragging = true"
+                      @dragleave.prevent="brandIconDragging = false"
+                      @drop.prevent="onBrandIconDrop"
+                    >
+                      <BrandMark size="2xl" :icon="form.brandIcon" />
+                      <span class="st-brand-avatar-mask" aria-hidden="true">
+                        <Camera class="h-4 w-4" />
+                        <span>{{ brandIconProcessing ? "处理中..." : "更换图标" }}</span>
+                      </span>
+                    </el-button>
+                  </el-upload>
                   <div class="min-w-0">
                     <p class="st-brand-editor-name">{{ brandPreviewName }}</p>
                     <p class="st-hint !mt-0">点击或拖入更换，保存后生效</p>
-                    <button
+                    <el-button
                       v-if="form.brandIcon"
-                      type="button"
+                      link
+                      type="primary"
                       class="st-brand-avatar-reset"
                       :disabled="saving || brandIconProcessing"
                       @click="resetBrandIcon"
                     >
                       <RotateCcw class="h-3 w-3" />
                       恢复默认图标
-                    </button>
+                    </el-button>
                   </div>
                 </div>
-                <input
-                  ref="brandIconInput"
-                  type="file"
-                  class="hidden"
-                  accept="image/png,image/jpeg,image/webp,image/svg+xml,image/x-icon,image/vnd.microsoft.icon,image/gif,image/avif,.png,.jpg,.jpeg,.webp,.svg,.ico,.gif,.avif"
-                  @change="onBrandIconChange"
-                />
                 <p class="st-hint !mb-0">
                   支持 PNG、JPG、WebP、SVG、ICO、GIF、AVIF，建议使用不超过 2 MB 的正方形图片；位图自动压缩为 128×128。
                 </p>
@@ -1137,6 +1134,10 @@ onMounted(() => {
   gap: 14px;
   min-width: 0;
 }
+.st-brand-avatar-upload {
+  display: inline-flex;
+  flex: none;
+}
 .st-brand-avatar {
   position: relative;
   display: grid;
@@ -1204,9 +1205,13 @@ onMounted(() => {
   display: inline-flex;
   align-items: center;
   gap: 4px;
+  height: auto;
   margin-top: 5px;
+  margin-left: 0;
   padding: 0;
   border: 0;
+  font-weight: inherit;
+  white-space: normal;
   border-radius: 4px;
   background: transparent;
   color: var(--st-ink-3);

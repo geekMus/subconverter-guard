@@ -149,10 +149,11 @@ async function copyLogs() {
           <p>安装转换器或执行启动、更新、卸载等操作后，会在这里显示进度与日志。</p>
         </div>
         <div v-else class="st-task-list" role="listbox" aria-label="操作记录列表">
-          <button
+          <el-button
             v-for="task in tasks"
             :key="task.id"
-            type="button"
+            native-type="button"
+            text
             role="option"
             class="st-task-item"
             :class="{ 'is-active': task.id === selectedId }"
@@ -179,7 +180,7 @@ async function copyLogs() {
                 </template>
               </span>
             </span>
-          </button>
+          </el-button>
         </div>
       </aside>
 
@@ -232,24 +233,26 @@ async function copyLogs() {
                 <span class="st-task-log-count">{{ detail.logs.length }} 行</span>
               </span>
               <span class="st-task-console-actions">
-                <button
-                  type="button"
+                <el-button
+                  native-type="button"
+                  text
                   class="st-task-console-btn"
                   :class="{ 'is-on': autoScroll }"
                   :aria-pressed="autoScroll"
                   @click="toggleAutoScroll"
                 >
                   自动滚动
-                </button>
-                <button
-                  type="button"
+                </el-button>
+                <el-button
+                  native-type="button"
+                  text
                   class="st-task-console-btn"
                   :disabled="detail.logs.length === 0"
                   @click="copyLogs"
                 >
                   <Copy class="h-3 w-3" />
                   复制日志
-                </button>
+                </el-button>
               </span>
             </div>
             <div
@@ -351,9 +354,15 @@ async function copyLogs() {
 .st-task-item {
   display: flex;
   align-items: flex-start;
+  justify-content: flex-start;
   gap: 8px;
   width: 100%;
+  height: auto;
+  margin: 0;
   padding: 9px 9px;
+  font-weight: inherit;
+  line-height: inherit;
+  white-space: normal;
   border: 1px solid var(--st-line);
   border-radius: 9px;
   background: var(--st-bg);
@@ -610,6 +619,7 @@ async function copyLogs() {
   align-items: center;
   gap: 4px;
   height: 24px;
+  margin-left: 0;
   padding: 0 8px;
   border: 1px solid rgba(148, 163, 184, 0.24);
   border-radius: 6px;

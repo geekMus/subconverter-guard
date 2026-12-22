@@ -1141,13 +1141,14 @@ onBeforeUnmount(() => {
                 </p>
                 <p class="st-conv-card-task-desc">{{ activeTaskFor(inst.id)?.message }}</p>
               </div>
-              <button
-                type="button"
+              <el-button
+                link
+                type="primary"
                 class="st-conv-card-task-link"
                 @click="openTaskCenter(activeTaskFor(inst.id)?.id)"
               >
                 查看日志
-              </button>
+              </el-button>
             </div>
 
             <p

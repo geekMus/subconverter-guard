@@ -315,6 +315,32 @@ pub fn create_short_link_record(
         .map_err(|e| CreateShortLinkError::Database(e.to_string()))
 }
 
+/// Public short link generation: return the existing active short link for
+/// the same normalized /sub target when present, otherwise create one with a
+/// fresh random code and the configured default TTL.
+pub fn create_or_reuse_public_short_link(
+    db: &GuardDatabase,
+    target_path: &str,
+    default_ttl_days: i64,
+    now: i64,
+) -> Result<(ShortLinkRecord, bool), CreateShortLinkError> {
+    let target = normalize_short_link_target(target_path).map_err(CreateShortLinkError::Invalid)?;
+    let ttl = normalize_ttl_days(None, default_ttl_days).map_err(CreateShortLinkError::Invalid)?;
+    let expires_at = short_link_expiry(now, ttl);
+    for _ in 0..8 {
+        let code = generate_short_link_code();
+        if let Some(found) = db
+            .reuse_or_insert_public_short_link(&code, &target, ttl, expires_at, now)
+            .map_err(|e| CreateShortLinkError::Database(e.to_string()))?
+        {
+            return Ok(found);
+        }
+    }
+    Err(CreateShortLinkError::Conflict(
+        "短码生成冲突，请重试".into(),
+    ))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

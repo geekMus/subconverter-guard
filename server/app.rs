@@ -32,7 +32,8 @@ use crate::proxy::{
     is_guarded_path,
 };
 use crate::short_links::{
-    CreateShortLinkError, create_short_link_record, normalize_lookup_code, split_target_path,
+    CreateShortLinkError, create_or_reuse_public_short_link, normalize_lookup_code,
+    split_target_path,
 };
 use crate::upstream::{BackendPool, build_pool_from_records, probe_backend};
 
@@ -994,8 +995,9 @@ async fn public_converter_config(State(state): State<AppState>) -> Response {
 }
 
 /// Public short link creation. Targets are validated to /sub conversion links
-/// only, requests are rate limited per IP, and the created entry follows the
-/// admin-configured default TTL.
+/// only, requests are rate limited per IP. Repeating the same conversion reuses
+/// the active link (200 + reused=true); otherwise a new link is created (201 +
+/// reused=false) with the admin-configured default TTL.
 async fn create_public_short_link(
     State(state): State<AppState>,
     ConnectInfo(addr): ConnectInfo<SocketAddr>,
@@ -1014,23 +1016,25 @@ async fn create_public_short_link(
         return json_error_response(StatusCode::TOO_MANY_REQUESTS, "短链创建过于频繁，请稍后再试");
     }
     let now = now_ms();
-    match create_short_link_record(
+    match create_or_reuse_public_short_link(
         &state.db,
         &input.target_path,
-        None,
-        None,
-        None,
         settings.short_link_default_ttl_days,
         now,
     ) {
-        Ok(link) => {
+        Ok((link, reused)) => {
             let mut res = (
-                StatusCode::CREATED,
+                if reused {
+                    StatusCode::OK
+                } else {
+                    StatusCode::CREATED
+                },
                 Json(ShortLinkCreated {
                     path: format!("/d/{}", link.code),
                     code: link.code,
                     expires_at: link.expires_at,
                     ttl_days: link.ttl_days,
+                    reused,
                 }),
             )
                 .into_response();
@@ -6069,10 +6073,26 @@ mod tests {
         assert_eq!(code.len(), 8);
         assert_eq!(created["path"], format!("/d/{code}"));
         assert_eq!(created["ttlDays"], 90);
+        assert_eq!(created["reused"], false);
         let created_at = now_ms();
         let created_expiry = created["expiresAt"].as_i64().unwrap();
         assert!(created_expiry > created_at + 89 * day);
         assert!(created_expiry <= created_at + 91 * day);
+
+        // Repeating the same conversion reuses the active link instead of creating a duplicate.
+        let reused_res = client
+            .post(format!("{public_base}/api/public/short-links"))
+            .json(&json!({ "targetPath": target }))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(reused_res.status(), StatusCode::OK);
+        let reused: serde_json::Value = reused_res.json().await.unwrap();
+        assert_eq!(reused["code"], code);
+        assert_eq!(reused["path"], format!("/d/{code}"));
+        assert_eq!(reused["reused"], true);
+        assert_eq!(reused["ttlDays"], 90);
+        assert_eq!(reused["expiresAt"], created["expiresAt"]);
 
         // /d/<code> reuses the conversion pipeline and produces one detailed log row.
         let short_res = client
@@ -6232,6 +6252,18 @@ mod tests {
                 .status(),
             StatusCode::NOT_FOUND
         );
+        // A disabled short link is not reused: a fresh code is issued for the same target.
+        let disabled_replacement_res = client
+            .post(format!("{public_base}/api/public/short-links"))
+            .json(&json!({ "targetPath": target }))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(disabled_replacement_res.status(), StatusCode::CREATED);
+        let disabled_replacement: serde_json::Value =
+            disabled_replacement_res.json().await.unwrap();
+        assert_eq!(disabled_replacement["reused"], false);
+        assert_ne!(disabled_replacement["code"], code);
         let reenabled: serde_json::Value = auth(
             client.patch(format!("{admin_base}/api/admin/short-links/{link_id}")),
         )
@@ -6259,6 +6291,31 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(duplicate.status(), StatusCode::CONFLICT);
+
+        // Expired links are skipped and replaced with a fresh active code.
+        let expired_target = "/sub?target=clash&url=https%3A%2F%2Fexample.com%2Fexpired";
+        let expired_now = now_ms();
+        state
+            .db
+            .insert_short_link(
+                "expired2",
+                expired_target,
+                "",
+                30,
+                expired_now - 1,
+                expired_now - 30 * day,
+            )
+            .unwrap();
+        let expired_res = client
+            .post(format!("{public_base}/api/public/short-links"))
+            .json(&json!({ "targetPath": expired_target }))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(expired_res.status(), StatusCode::CREATED);
+        let expired_created: serde_json::Value = expired_res.json().await.unwrap();
+        assert_eq!(expired_created["reused"], false);
+        assert_ne!(expired_created["code"], "expired2");
 
         // Creation rate limit and global switch.
         let mut live = state.get_settings();

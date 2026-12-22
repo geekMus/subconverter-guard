@@ -229,6 +229,8 @@ pub struct ShortLinkCreated {
     pub path: String,
     pub expires_at: i64,
     pub ttl_days: i64,
+    /// true 表示复用了同一目标已存在的有效短链
+    pub reused: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

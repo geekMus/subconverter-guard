@@ -1156,6 +1156,66 @@ impl GuardDatabase {
         })
     }
 
+    /// Public short link generation is stable for an unchanged conversion:
+    /// reuse the oldest active link for the target when one exists, otherwise
+    /// insert a new record with the supplied candidate code. Returns Ok(None)
+    /// only when the candidate code already exists (caller retries with a new
+    /// random code). The lookup and insert share the DB mutex, so concurrent
+    /// requests cannot create duplicate active links for the same target.
+    pub fn reuse_or_insert_public_short_link(
+        &self,
+        code: &str,
+        target_path: &str,
+        ttl_days: i64,
+        expires_at: i64,
+        now: i64,
+    ) -> rusqlite::Result<Option<(ShortLinkRecord, bool)>> {
+        let conn = self.conn.lock().expect("db mutex poisoned");
+        let existing = conn
+            .query_row(
+                "SELECT * FROM short_links
+                 WHERE target_path = ?1 AND enabled = 1 AND expires_at > ?2
+                 ORDER BY created_at ASC, id ASC
+                 LIMIT 1",
+                params![target_path, now],
+                map_short_link_row,
+            )
+            .optional()?;
+        if let Some(record) = existing {
+            return Ok(Some((record, true)));
+        }
+        let code_used: i64 = conn.query_row(
+            "SELECT COUNT(*) FROM short_links WHERE code = ?1",
+            [code],
+            |row| row.get(0),
+        )?;
+        if code_used > 0 {
+            return Ok(None);
+        }
+        conn.execute(
+            "INSERT INTO short_links (code, target_path, note, ttl_days, enabled, expires_at, created_at, updated_at)
+             VALUES (?1, ?2, '', ?3, 1, ?4, ?5, ?5)",
+            params![code, target_path, ttl_days, expires_at, now],
+        )?;
+        let id = conn.last_insert_rowid();
+        Ok(Some((
+            ShortLinkRecord {
+                id,
+                code: code.to_string(),
+                target_path: target_path.to_string(),
+                note: String::new(),
+                ttl_days,
+                enabled: true,
+                expires_at,
+                created_at: now,
+                updated_at: now,
+                last_accessed_at: None,
+                access_count: 0,
+            },
+            false,
+        )))
+    }
+
     /// Record a valid public hit and, when sliding renewal is enabled, extend
     /// expiry to now + ttl. Expiry writes are throttled by 60 seconds so busy
     /// short links don't cause an extra write on every single request.
@@ -3384,6 +3444,64 @@ mod tests {
         assert_eq!(loaded.short_link_public_base_url, "https://sub.example.com");
         assert_eq!(loaded.short_link_create_per_minute, 7);
         assert!(db.get_table_stats().iter().any(|t| t.key == "short_links"));
+    }
+
+    #[test]
+    fn public_short_link_reuse_matches_active_target_and_skips_inactive() {
+        let db = GuardDatabase::open(":memory:").unwrap();
+        let day = 86_400_000_i64;
+        let t0 = 1_800_000_000_000_i64;
+        let target = "/sub?target=clash&url=https%3A%2F%2Fexample.com%2Fsub";
+
+        let created = db
+            .reuse_or_insert_public_short_link("fresh123", target, 90, t0 + 90 * day, t0)
+            .unwrap()
+            .unwrap();
+        assert!(!created.1);
+        assert_eq!(created.0.code, "fresh123");
+
+        // Same target returns the oldest active link and keeps its expiry untouched.
+        let reused = db
+            .reuse_or_insert_public_short_link("other789", target, 90, t0 + 120 * day, t0 + 5 * day)
+            .unwrap()
+            .unwrap();
+        assert!(reused.1);
+        assert_eq!(reused.0.code, "fresh123");
+        assert_eq!(reused.0.expires_at, t0 + 90 * day);
+
+        // A different target with a colliding candidate code asks the caller to retry.
+        let conflict = db
+            .reuse_or_insert_public_short_link(
+                "fresh123",
+                "/sub?target=clash&url=https%3A%2F%2Fexample.com%2Fother",
+                90,
+                t0 + 90 * day,
+                t0,
+            )
+            .unwrap();
+        assert!(conflict.is_none());
+
+        // Expired links are ignored and replaced with a new active record.
+        let expired_target = "/sub?target=clash&url=https%3A%2F%2Fexample.com%2Fexpired";
+        db.insert_short_link("oldcode1", expired_target, "", 30, t0 - 1, t0 - 30 * day)
+            .unwrap();
+        let after_expiry = db
+            .reuse_or_insert_public_short_link("newcode1", expired_target, 45, t0 + 45 * day, t0)
+            .unwrap()
+            .unwrap();
+        assert!(!after_expiry.1);
+        assert_eq!(after_expiry.0.code, "newcode1");
+
+        // Disabled links are ignored even while unexpired.
+        let active = db.get_short_link_by_code("fresh123").unwrap().unwrap();
+        db.update_short_link(active.id, "", false, 90, t0 + 90 * day, t0 + day)
+            .unwrap();
+        let after_disable = db
+            .reuse_or_insert_public_short_link("afterdis", target, 90, t0 + 90 * day, t0 + 2 * day)
+            .unwrap()
+            .unwrap();
+        assert!(!after_disable.1);
+        assert_eq!(after_disable.0.code, "afterdis");
     }
 
     #[test]

@@ -323,6 +323,186 @@
   border-radius: 8px;
 }
 
+.el-button.st-version-pill {
+  display: inline-flex;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: 5px;
+  align-self: center;
+  min-width: 0;
+  max-width: 100%;
+  height: 24px;
+  margin: 0;
+  padding: 0 8px;
+  overflow: hidden;
+  border: 1px solid var(--st-line);
+  border-radius: 999px;
+  background: var(--st-bg-soft);
+  color: var(--st-ink-3);
+  font-family: var(--st-font-mono);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1;
+}
+
+.el-button.st-version-pill > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.el-button.st-version-pill:hover {
+  border-color: color-mix(in srgb, var(--st-brand) 32%, var(--st-line));
+  background: var(--st-bg);
+  color: var(--st-ink-2);
+}
+
+.el-button.st-version-pill:focus-visible {
+  outline: 2px solid var(--st-brand);
+  outline-offset: 2px;
+}
+
+.el-button.st-version-pill--update {
+  border-color: color-mix(in srgb, var(--st-brand) 40%, var(--st-line));
+  background: var(--st-brand-soft);
+  color: var(--st-brand-text);
+}
+
+.el-button.st-version-pill--update:hover {
+  border-color: var(--st-brand);
+  background: var(--st-brand-soft);
+  color: var(--st-brand-text);
+}
+
+.el-button.st-conv-card-task-link {
+  flex: none;
+  height: auto;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--st-brand-text);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+
+.el-button.st-conv-card-task-link:hover {
+  background: transparent;
+  color: var(--st-brand-text);
+  text-decoration: underline;
+}
+
+.el-button.st-conv-card-task-link:focus-visible {
+  outline: 2px solid var(--st-brand);
+  outline-offset: 2px;
+}
+
+.el-button.st-task-item > span {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  width: 100%;
+}
+
+.el-button.st-task-console-btn > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.el-button.st-brand-avatar > span {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+}
+
+.el-button.st-brand-avatar-reset > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+/* Mobile semantic list buttons (Element Plus) */
+.st-mobile-list .el-button.st-mobile-item-btn {
+  display: block;
+  width: 100%;
+  height: auto;
+  min-height: 0;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-weight: inherit;
+  line-height: inherit;
+  text-align: left;
+  white-space: normal;
+  justify-content: flex-start;
+}
+
+.st-mobile-list .el-button.st-mobile-item-btn > span {
+  display: block;
+  width: 100%;
+  min-width: 0;
+}
+
+.st-mobile-list .el-button.st-mobile-item-btn:hover,
+.st-mobile-list .el-button.st-mobile-item-btn:focus {
+  background: transparent;
+  color: inherit;
+}
+
+.st-mobile-list .el-button.st-mobile-item-btn:active {
+  background: var(--st-bg-soft);
+}
+
+.st-mobile-list .el-button.st-mobile-item-btn.st-mobile-item-btn--active {
+  padding: 8px;
+  margin: -8px;
+  background: var(--st-brand-soft);
+}
+
+.st-mobile-list .el-button.st-mobile-node-toggle {
+  display: block;
+  width: 100%;
+  height: auto;
+  min-height: 0;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-weight: inherit;
+  line-height: inherit;
+  text-align: left;
+  white-space: normal;
+  justify-content: flex-start;
+}
+
+.st-mobile-list .el-button.st-mobile-node-toggle > span {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  min-width: 0;
+}
+
+.st-mobile-list .el-button.st-mobile-node-toggle:hover,
+.st-mobile-list .el-button.st-mobile-node-toggle:focus {
+  background: transparent;
+  color: inherit;
+}
+
 /* Dialogs */
 .st-el-dialog.el-dialog {
   max-height: min(94dvh, 860px);
@@ -548,5 +728,10 @@
 
   .st-dialog-title {
     font-size: 16.5px;
+  }
+
+  .el-button.st-version-pill {
+    height: 26px;
+    padding: 0 9px;
   }
 }

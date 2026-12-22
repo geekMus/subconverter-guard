@@ -573,7 +573,7 @@ onBeforeUnmount(() => {
           </template>
           <template #mobile="{ row }">
             <div class="min-w-0">
-              <button type="button" class="st-mobile-item-btn" @click="openDetail(row)">
+              <el-button text class="st-mobile-item-btn" @click="openDetail(row)">
                 <span class="flex items-start justify-between gap-2">
                   <span class="flex min-w-0 flex-wrap items-center gap-1.5">
                     <el-tag class="st-pill st-pill--dot" :class="statusClass(row)">{{ statusLabel(row) }}</el-tag>
@@ -588,7 +588,7 @@ onBeforeUnmount(() => {
                   <span>{{ remainingText(row) }}</span>
                   <span>访问 <strong class="mono text-[13px] text-ink-2">{{ row.accessCount }}</strong> 次</span>
                 </span>
-              </button>
+              </el-button>
               <div class="mt-2.5 flex items-center justify-between gap-2 border-t border-line pt-2.5">
                 <span class="flex items-center gap-2 text-[12px] text-ink-2" @click.stop>
                   <UiSwitch
