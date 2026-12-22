@@ -121,10 +121,10 @@ const logColumns: DataTableColumn<RequestLogRecord>[] = [
     width: 150,
     tabletWidth: 128,
     tdClass: "mono text-[11px] whitespace-nowrap text-ink-3",
-    mobileWidth: 82,
+    mobileWidth: 76,
   },
-  { key: "ip", label: "客户端 IP", tdClass: "whitespace-nowrap", tabletMinWidth: 106, mobileMinWidth: 84 },
-  { key: "status", label: "处理结果", tdClass: "whitespace-nowrap", mobileMinWidth: 96 },
+  { key: "ip", label: "客户端 IP", tdClass: "whitespace-nowrap", tabletMinWidth: 106, mobileWidth: 88 },
+  { key: "status", label: "处理结果", tdClass: "whitespace-nowrap", width: 128, tabletWidth: 112, mobileWidth: 104 },
   {
     key: "requestUrl",
     label: "请求地址",
@@ -155,7 +155,7 @@ const logColumns: DataTableColumn<RequestLogRecord>[] = [
     thClass: "hidden xl:table-cell",
     tdClass: "mono hidden whitespace-nowrap text-ink-2 xl:table-cell",
   },
-  { key: "actions", label: "操作", align: "right", tdClass: "whitespace-nowrap", mobileWidth: 94 },
+  { key: "actions", label: "操作", align: "right", tdClass: "whitespace-nowrap", mobileWidth: 88 },
 ];
 
 const actionOptions = [
@@ -606,7 +606,7 @@ onBeforeUnmount(() => {
           <span class="hidden sm:inline">{{ formatTime(row.ts) }}</span>
         </template>
         <template #cell-ip="{ row }">
-          <div class="mono font-medium text-ink">{{ row.clientIp }}</div>
+          <div class="mono whitespace-nowrap font-medium text-ink">{{ row.clientIp }}</div>
           <div
             v-if="ipGeoText(row.clientIp)"
             class="mt-0.5 max-w-[220px] truncate text-[11px] text-ink-3"

@@ -846,7 +846,7 @@ onMounted(() => {
                 <UiSwitch v-model="form.snapshotEnabled" label="启用订阅快照" />
               </div>
             </div>
-            <div v-if="form.snapshotEnabled" class="mt-3 grid grid-cols-3 gap-3">
+            <div v-if="form.snapshotEnabled" class="mt-3 grid grid-cols-3 gap-2 sm:gap-3">
               <div>
                 <label class="st-label st-label--required">保留天数</label>
                 <el-input-number
@@ -878,7 +878,7 @@ onMounted(() => {
                 </p>
               </div>
               <div>
-                <label class="st-label st-label--required">容量上限（MB）</label>
+                <label class="st-label st-label--required">容量（MB）</label>
                 <el-input-number
                   v-model="form.snapshotMaxTotalMb"
                   aria-label="订阅快照容量上限（MB）"

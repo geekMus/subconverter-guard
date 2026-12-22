@@ -97,12 +97,12 @@ const subscriptionColumns: DataTableColumn<SubscriptionInsight>[] = [
   {
     key: "traffic",
     label: "流量使用",
-    tdClass: "st-sub-traffic min-w-[100px] sm:min-w-[150px]",
+    tdClass: "st-sub-traffic min-w-[90px] sm:min-w-[150px]",
     width: 148,
-    mobileWidth: 98,
+    mobileWidth: 94,
     tabletWidth: 136,
   },
-  { key: "expire", label: "到期时间", tdClass: "whitespace-nowrap", width: 100, mobileWidth: 90, tabletWidth: 96 },
+  { key: "expire", label: "到期时间", tdClass: "whitespace-nowrap", width: 100, mobileWidth: 104, tabletWidth: 96 },
   {
     key: "lastSeen",
     label: "最近出现",
@@ -333,7 +333,7 @@ const snapshotNodeColumns: DataTableColumn<SubscriptionNode>[] = [
     thClass: "hidden md:table-cell",
     tdClass: "mono hidden text-[11px] text-ink-3 md:table-cell",
   },
-  { key: "name", label: "节点名称", tdClass: "max-w-[220px] break-all" },
+  { key: "name", label: "节点名称", tdClass: "max-w-[220px] break-words" },
   {
     key: "protocol",
     label: "协议",
@@ -353,7 +353,7 @@ const snapshotNodeColumns: DataTableColumn<SubscriptionNode>[] = [
     thClass: "hidden md:table-cell",
     tdClass: "mono hidden text-[11px] md:table-cell",
   },
-  { key: "actions", label: "详情", align: "right", mobileWidth: 64 },
+  { key: "actions", label: "详情", align: "right", width: 80, mobileWidth: 80 },
 ];
 
 const recentLogColumns: DataTableColumn<RequestLogRecord>[] = [
@@ -363,7 +363,7 @@ const recentLogColumns: DataTableColumn<RequestLogRecord>[] = [
     tdClass: "mono text-[11px] whitespace-nowrap text-ink-2",
     mobileMinWidth: 84,
   },
-  { key: "result", label: "结果", tdClass: "whitespace-nowrap", mobileWidth: 78 },
+  { key: "result", label: "结果", tdClass: "whitespace-nowrap", mobileWidth: 108 },
   {
     key: "nodes",
     label: "节点",
@@ -1248,7 +1248,7 @@ onMounted(() => {
                   <el-tag class="st-pill st-pill--danger">移除 {{ snapshotDiff.summary.removed }}</el-tag>
                   <el-tag class="st-pill st-pill--warn">变更 {{ snapshotDiff.summary.changed }}</el-tag>
                   <el-tag class="st-pill">未变 {{ snapshotDiff.summary.unchanged }}</el-tag>
-                  <span class="ml-auto text-[11px] text-ink-3">
+                  <span class="w-full break-words text-[11px] text-ink-3 sm:ml-auto sm:w-auto">
                     基准 {{ formatFullTime(snapshotDiff.base.createdAt)
                     }}{{ snapshotDiff.base.target ? " · " + snapshotDiff.base.target : "" }}
                   </span>
@@ -1275,30 +1275,30 @@ onMounted(() => {
                 </div>
                 <div v-if="snapshotDiff.added.length > 0" class="mt-2.5 space-y-1">
                   <p class="text-[11px] text-ok">新增节点（{{ snapshotDiff.added.length }}）</p>
-                  <div class="flex max-h-28 flex-wrap gap-1 overflow-auto pr-1">
-                    <el-tag
+                  <div class="st-diff-list max-h-40 space-y-1 overflow-y-auto pr-1">
+                    <div
                       v-for="(node, index) in snapshotDiff.added"
                       :key="'snapshot-added-' + index"
-                      class="st-pill max-w-full !whitespace-normal"
+                      class="st-diff-node min-w-0 rounded-field border border-line bg-surface px-2.5 py-1.5 text-[11px] leading-relaxed"
                       :title="nodeChipTitle(node)"
                     >
-                      <span class="font-medium text-ink">{{ node.name }}</span>
-                      <span class="mono text-[11px] text-ink-3">{{ node.protocol || "unknown" }} · {{ nodeEndpoint(node) }}</span>
-                    </el-tag>
+                      <div class="break-words font-medium text-ink">{{ node.name }}</div>
+                      <div class="mono mt-0.5 break-all text-[11px] text-ink-3">{{ node.protocol || "unknown" }} · {{ nodeEndpoint(node) }}</div>
+                    </div>
                   </div>
                 </div>
                 <div v-if="snapshotDiff.removed.length > 0" class="mt-2.5 space-y-1">
                   <p class="text-[11px] text-danger">移除节点（{{ snapshotDiff.removed.length }}）</p>
-                  <div class="flex max-h-28 flex-wrap gap-1 overflow-auto pr-1">
-                    <el-tag
+                  <div class="st-diff-list max-h-40 space-y-1 overflow-y-auto pr-1">
+                    <div
                       v-for="(node, index) in snapshotDiff.removed"
                       :key="'snapshot-removed-' + index"
-                      class="st-pill max-w-full !whitespace-normal"
+                      class="st-diff-node min-w-0 rounded-field border border-line bg-surface px-2.5 py-1.5 text-[11px] leading-relaxed"
                       :title="nodeChipTitle(node)"
                     >
-                      <span class="font-medium text-ink line-through decoration-danger/60">{{ node.name }}</span>
-                      <span class="mono text-[11px] text-ink-3">{{ node.protocol || "unknown" }} · {{ nodeEndpoint(node) }}</span>
-                    </el-tag>
+                      <div class="break-words font-medium text-ink line-through decoration-danger/60">{{ node.name }}</div>
+                      <div class="mono mt-0.5 break-all text-[11px] text-ink-3">{{ node.protocol || "unknown" }} · {{ nodeEndpoint(node) }}</div>
+                    </div>
                   </div>
                 </div>
               </template>
