@@ -429,11 +429,6 @@ onMounted(async () => {
         </div>
       </header>
 
-      <div class="pub-page-head">
-        <h1 class="pub-page-title">订阅转换</h1>
-        <p class="pub-page-desc">适配 Clash、Surge、Sing-Box 等常见客户端。</p>
-      </div>
-
       <main class="pub-workspace">
         <el-card shadow="never" class="pub-card pub-form-card">
           <div class="pub-card-head">
@@ -568,8 +563,14 @@ onMounted(async () => {
                           <el-input
                             id="include-remarks"
                             v-model="form.includeRemarks"
+                            type="textarea"
+                            :rows="1"
+                            resize="vertical"
+                            class="pub-resizable-line"
                             placeholder="支持正则"
                             autocomplete="off"
+                            spellcheck="false"
+                            @keydown.enter.prevent
                           />
                         </div>
                         <div class="pub-field pub-field--compact">
@@ -577,8 +578,14 @@ onMounted(async () => {
                           <el-input
                             id="exclude-remarks"
                             v-model="form.excludeRemarks"
+                            type="textarea"
+                            :rows="1"
+                            resize="vertical"
+                            class="pub-resizable-line"
                             placeholder="支持正则"
                             autocomplete="off"
+                            spellcheck="false"
+                            @keydown.enter.prevent
                           />
                         </div>
                         <div class="pub-field pub-field--compact">
@@ -586,8 +593,14 @@ onMounted(async () => {
                           <el-input
                             id="rename"
                             v-model="form.rename"
+                            type="textarea"
+                            :rows="1"
+                            resize="vertical"
+                            class="pub-resizable-line"
                             placeholder="如 a@b`1@2"
                             autocomplete="off"
+                            spellcheck="false"
+                            @keydown.enter.prevent
                           />
                         </div>
                         <div class="pub-field pub-field--compact">
@@ -595,8 +608,14 @@ onMounted(async () => {
                           <el-input
                             id="filename"
                             v-model="form.filename"
+                            type="textarea"
+                            :rows="1"
+                            resize="vertical"
+                            class="pub-resizable-line"
                             placeholder="输出文件名"
                             autocomplete="off"
+                            spellcheck="false"
+                            @keydown.enter.prevent
                           />
                         </div>
                       </div>
@@ -626,11 +645,17 @@ onMounted(async () => {
                           <el-input
                             id="interval"
                             v-model="form.interval"
+                            type="textarea"
+                            :rows="1"
+                            resize="vertical"
+                            class="pub-resizable-line"
                             inputmode="numeric"
                             :class="{ 'is-invalid': errors.interval }"
                             :aria-invalid="Boolean(errors.interval)"
                             placeholder="如 24"
                             autocomplete="off"
+                            spellcheck="false"
+                            @keydown.enter.prevent
                           />
                           <el-text v-if="errors.interval" type="danger" size="small" class="pub-error">
                             {{ errors.interval }}
@@ -641,8 +666,14 @@ onMounted(async () => {
                           <el-input
                             id="devid"
                             v-model="form.devid"
+                            type="textarea"
+                            :rows="1"
+                            resize="vertical"
+                            class="pub-resizable-line"
                             placeholder="Quantumult X ID"
                             autocomplete="off"
+                            spellcheck="false"
+                            @keydown.enter.prevent
                           />
                         </div>
                       </div>
@@ -712,25 +743,28 @@ onMounted(async () => {
                 <div class="pub-output__head">
                   <label class="pub-output__label" for="custom-sub-url">订阅链接</label>
                 </div>
-                <el-input
-                  id="custom-sub-url"
-                  class="pub-output__input"
-                  :model-value="longUrl"
-                  readonly
-                  placeholder="生成后显示"
-                  aria-label="订阅链接"
-                >
-                  <template #append>
-                    <el-button
-                      class="pub-copy-btn"
-                      :icon="Copy"
-                      :disabled="!longUrl"
-                      @click="copyText(longUrl, '订阅链接')"
-                    >
-                      复制
-                    </el-button>
-                  </template>
-                </el-input>
+                <div class="pub-output__control">
+                  <el-input
+                    id="custom-sub-url"
+                    class="pub-output__input"
+                    type="textarea"
+                    :rows="1"
+                    resize="vertical"
+                    :model-value="longUrl"
+                    readonly
+                    placeholder="生成后显示"
+                    aria-label="订阅链接"
+                    spellcheck="false"
+                  />
+                  <el-button
+                    class="pub-copy-btn"
+                    :icon="Copy"
+                    :disabled="!longUrl"
+                    @click="copyText(longUrl, '订阅链接')"
+                  >
+                    复制
+                  </el-button>
+                </div>
                 <el-text v-if="longStale" type="warning" size="small" class="pub-warn">
                   表单已修改，请重新生成。
                 </el-text>
@@ -740,25 +774,28 @@ onMounted(async () => {
                 <div class="pub-output__head">
                   <label class="pub-output__label" for="custom-short-url">订阅短链</label>
                 </div>
-                <el-input
-                  id="custom-short-url"
-                  class="pub-output__input"
-                  :model-value="shortUrl"
-                  readonly
-                  :placeholder="config.shortLink.enabled ? '生成后显示' : '短链功能已关闭'"
-                  aria-label="订阅短链"
-                >
-                  <template #append>
-                    <el-button
-                      class="pub-copy-btn"
-                      :icon="Copy"
-                      :disabled="!shortUrl"
-                      @click="copyText(shortUrl, '短链接')"
-                    >
-                      复制
-                    </el-button>
-                  </template>
-                </el-input>
+                <div class="pub-output__control">
+                  <el-input
+                    id="custom-short-url"
+                    class="pub-output__input"
+                    type="textarea"
+                    :rows="1"
+                    resize="vertical"
+                    :model-value="shortUrl"
+                    readonly
+                    :placeholder="config.shortLink.enabled ? '生成后显示' : '短链功能已关闭'"
+                    aria-label="订阅短链"
+                    spellcheck="false"
+                  />
+                  <el-button
+                    class="pub-copy-btn"
+                    :icon="Copy"
+                    :disabled="!shortUrl"
+                    @click="copyText(shortUrl, '短链接')"
+                  >
+                    复制
+                  </el-button>
+                </div>
                 <el-text v-if="shortUrl && shortExpiresAt" type="info" size="small" class="pub-output__meta">
                   {{ formatDateTime(shortExpiresAt) }} 到期 · {{ shortRenewalHint }}
                 </el-text>
@@ -773,7 +810,7 @@ onMounted(async () => {
 
       <footer v-if="versionProvider || serviceVersion" class="pub-footer" aria-label="站点信息">
         <span v-if="versionProvider" class="pub-footer__copyright">© {{ currentYear }} {{ versionProvider }}</span>
-        <span v-else class="pub-footer__spacer" aria-hidden="true" />
+        <span v-if="versionProvider && serviceVersion" class="pub-footer__sep" aria-hidden="true">·</span>
         <span v-if="serviceVersion" class="pub-footer__version">{{ serviceVersion }}</span>
       </footer>
     </div>
