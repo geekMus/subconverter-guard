@@ -111,8 +111,14 @@ const currentTheme = computed(
   () => THEME_OPTIONS.find((option) => option.value === themePreference.value) ?? THEME_OPTIONS[0]!,
 );
 const currentThemeTitle = computed(() => `主题：${currentTheme.value.label}（点击切换）`);
+const remoteConfigValue = computed({
+  get: () => form.remoteConfig ?? "",
+  set: (value: string | undefined | null) => {
+    form.remoteConfig = value ?? "";
+  },
+});
 const remoteConfigCustom = computed(() => {
-  const value = form.remoteConfig.trim();
+  const value = (form.remoteConfig ?? "").trim();
   if (!value) return "";
   const preset = remoteConfigGroups.value.some((group) =>
     group.options.some((option) => option.value === value),
@@ -487,7 +493,7 @@ onMounted(async () => {
                 <label class="pub-label" for="remote-config">远程配置</label>
                 <el-select
                   id="remote-config"
-                  v-model="form.remoteConfig"
+                  v-model="remoteConfigValue"
                   class="pub-select"
                   filterable
                   allow-create

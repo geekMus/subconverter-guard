@@ -121,7 +121,7 @@ export function buildSubPath(form: ConverterForm): string {
   if (option.ver) params.push(["ver", option.ver]);
   params.push(["url", sourceUrlsForForm(form.sourceSubUrl)]);
 
-  const config = form.remoteConfig.trim();
+  const config = (form.remoteConfig ?? "").trim();
   if (config) params.push(["config", config]);
   if (form.excludeRemarks.trim()) params.push(["exclude", form.excludeRemarks.trim()]);
   if (form.includeRemarks.trim()) params.push(["include", form.includeRemarks.trim()]);

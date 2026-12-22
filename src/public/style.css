@@ -357,6 +357,12 @@ code {
   display: grid;
   gap: 8px;
   min-width: 0;
+  align-content: start;
+}
+
+.pub-primary-grid,
+.pub-adv-fields {
+  align-items: start;
 }
 
 .pub-label-row {
