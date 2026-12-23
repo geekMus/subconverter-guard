@@ -1012,10 +1012,7 @@ onMounted(async () => {
                 :loading="creatingShort"
                 :disabled="!config.shortLink.enabled"
               >
-                <span class="pub-main-btn__content">
-                  {{ creatingShort ? "生成中…" : "生成短链接" }}
-                  <span v-if="!creatingShort" class="pub-recommend-badge">推荐</span>
-                </span>
+                {{ creatingShort ? "生成中…" : "生成短链接" }}
               </el-button>
               <el-button
                 native-type="button"

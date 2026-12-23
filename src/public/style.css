@@ -1426,19 +1426,6 @@ html.pub-textarea-resizing body {
   gap: 7px;
 }
 
-.pub-main-btn__content {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  min-width: 0;
-}
-
-.pub-main-btn--primary .pub-recommend-badge {
-  background: rgba(255, 255, 255, 0.2);
-  color: inherit;
-}
-
 .pub-main-btn.el-button:focus-visible {
   outline: 2px solid var(--pub-accent);
   outline-offset: 3px;
