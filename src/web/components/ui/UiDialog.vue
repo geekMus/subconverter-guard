@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@shared/i18n";
 import { X } from "lucide-vue-next";
 import { computed, ref, useId, watch } from "vue";
 import UiScrollArea from "./UiScrollArea.vue";
@@ -65,7 +66,7 @@ watch(
         </div>
         <el-button
           class="st-el-icon-btn st-dialog-close"
-          aria-label="关闭"
+          :aria-label="t('关闭')"
           @click="emit('update:open', false)"
         >
           <X class="h-4 w-4" />

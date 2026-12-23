@@ -1,9 +1,11 @@
 <script setup lang="ts">
+import { t } from "@shared/i18n";
 import type { AuthState } from "@shared/types";
 import { nextTick, reactive, ref, watch } from "vue";
 import { api, ApiError } from "../api";
 import { branding } from "../branding";
 import BrandMark from "./ui/BrandMark.vue";
+import LocaleToggle from "./ui/LocaleToggle.vue";
 import ThemeToggle from "./ui/ThemeToggle.vue";
 import UiButton from "./ui/UiButton.vue";
 import UiCheckbox from "./ui/UiCheckbox.vue";
@@ -41,7 +43,7 @@ watch(totpRequired, (required) => {
 async function submit() {
   if (!token.value.trim()) {
     clearFieldError("totp");
-    fieldErrors.token = "请输入管理密码";
+    fieldErrors.token = t("请输入管理密码");
     error.value = "";
     await nextTick();
     tokenInput.value?.focus();
@@ -49,7 +51,7 @@ async function submit() {
   }
   if (totpRequired.value && !totp.value.trim()) {
     clearFieldError("token");
-    fieldErrors.totp = "请输入两步验证码";
+    fieldErrors.totp = t("请输入两步验证码");
     error.value = "";
     await nextTick();
     totpInput.value?.focus();
@@ -77,7 +79,7 @@ async function submit() {
         error.value = err.message;
       }
     } else {
-      error.value = "登录失败，请检查密码后重试";
+      error.value = t("登录失败，请检查密码后重试");
     }
   } finally {
     loading.value = false;
@@ -91,7 +93,7 @@ async function submit() {
       <div class="st-login-aside-brand">
         <BrandMark size="xl" class="st-login-mark" />
         <div class="st-login-wordmark">{{ branding.name }}</div>
-        <div class="st-login-sub">订阅转换防护后台</div>
+        <div class="st-login-sub">{{ t("订阅转换防护后台") }}</div>
       </div>
     </aside>
 
@@ -101,16 +103,17 @@ async function submit() {
           <BrandMark size="sm" />
           <span class="st-login-mobile-name">{{ branding.name }}</span>
         </div>
+        <LocaleToggle />
         <ThemeToggle />
       </header>
 
       <main class="st-login-main">
         <div class="st-login-card">
-          <h1 class="st-login-title">登录</h1>
+          <h1 class="st-login-title">{{ t("登录") }}</h1>
 
           <form class="st-login-form" @submit.prevent="submit">
             <div>
-              <label for="admin-token" class="st-label st-label--required">管理密码</label>
+              <label for="admin-token" class="st-label st-label--required">{{ t("管理密码") }}</label>
               <el-input
                 id="admin-token"
                 ref="tokenInput"
@@ -118,7 +121,7 @@ async function submit() {
                 type="password"
                 show-password
                 autocomplete="current-password"
-                placeholder="请输入管理密码"
+                :placeholder="t('请输入管理密码')"
                 class="st-login-input"
                 :class="{ 'st-field-invalid': Boolean(fieldErrors.token) }"
                 :aria-invalid="Boolean(fieldErrors.token)"
@@ -128,7 +131,7 @@ async function submit() {
             </div>
 
             <div v-if="totpRequired">
-              <label for="admin-totp" class="st-label st-label--required">两步验证码</label>
+              <label for="admin-totp" class="st-label st-label--required">{{ t("两步验证码") }}</label>
               <el-input
                 id="admin-totp"
                 ref="totpInput"
@@ -137,7 +140,7 @@ async function submit() {
                 inputmode="numeric"
                 maxlength="6"
                 autocomplete="one-time-code"
-                placeholder="6 位验证码"
+                :placeholder="t('6 位验证码')"
                 class="mono st-login-input"
                 :class="{ 'st-field-invalid': Boolean(fieldErrors.totp) }"
                 :aria-invalid="Boolean(fieldErrors.totp)"
@@ -145,7 +148,7 @@ async function submit() {
               <p v-if="fieldErrors.totp" class="st-field-error" role="alert">{{ fieldErrors.totp }}</p>
             </div>
 
-            <UiCheckbox v-model="remember" label="保持登录" />
+            <UiCheckbox v-model="remember" :label="t('保持登录')" />
 
             <el-alert
               v-if="error"
@@ -157,7 +160,7 @@ async function submit() {
             />
 
             <UiButton type="submit" variant="primary" size="lg" block :loading="loading" class="st-login-submit">
-              {{ loading ? "登录中…" : "登录" }}
+              {{ loading ? t("登录中…") : t("登录") }}
             </UiButton>
           </form>
         </div>

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { locale, localeTag, t } from "@shared/i18n";
 import { computed, nextTick, onMounted, ref, watch } from "vue";
 import { TABLE_PAGE_SIZES } from "../../tablePageSize";
 
@@ -11,7 +12,7 @@ const props = withDefaults(
     disabled?: boolean;
   }>(),
   {
-    unit: "条记录",
+    unit: "",
     disabled: false,
   },
 );
@@ -24,18 +25,19 @@ const emit = defineEmits<{
 const pageCount = computed(() => Math.max(1, Math.ceil(props.total / Math.max(1, props.pageSize))));
 const safePage = computed(() => Math.min(Math.max(1, props.page), pageCount.value));
 const root = ref<HTMLElement | null>(null);
+const effectiveUnit = computed(() => props.unit.trim() || t("条记录"));
 
 function labelPageSizeSelect() {
   root.value
     ?.querySelectorAll<HTMLInputElement>(".el-pagination__sizes .el-select__input")
     .forEach((input) => {
-      if (!input.getAttribute("aria-label")) input.setAttribute("aria-label", "每页条数");
+      if (!input.getAttribute("aria-label")) input.setAttribute("aria-label", t("每页条数"));
     });
 }
 
 onMounted(() => void nextTick(labelPageSizeSelect));
 watch(
-  [() => props.total, () => props.page, () => props.pageSize],
+  [() => props.total, () => props.page, () => props.pageSize, locale],
   () => void nextTick(labelPageSizeSelect),
 );
 
@@ -50,7 +52,7 @@ function onSizeChange(value: number) {
 <template>
   <div ref="root" class="st-table-footer">
     <span class="st-table-total">
-      共 <strong class="mono">{{ total.toLocaleString() }}</strong> {{ unit }}
+      {{ t("共") }} <strong class="mono">{{ total.toLocaleString(localeTag()) }}</strong> {{ effectiveUnit }}
     </span>
     <el-pagination
       class="st-pagination st-table-pagination"

@@ -10,6 +10,7 @@ mod converters;
 mod db;
 mod geo;
 mod guard;
+mod i18n;
 mod ip;
 mod models;
 mod node_mask;

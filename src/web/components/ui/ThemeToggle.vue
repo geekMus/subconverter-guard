@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@shared/i18n";
 import { Monitor, Moon, Sun } from "lucide-vue-next";
 import { computed } from "vue";
 import {
@@ -9,16 +10,18 @@ import {
 } from "../../theme";
 
 const ORDER: ThemePreference[] = ["system", "light", "dark"];
-const OPTIONS: Array<{ value: ThemePreference; label: string; icon: typeof Monitor }> = [
-  { value: "system", label: "跟随系统", icon: Monitor },
-  { value: "light", label: "浅色", icon: Sun },
-  { value: "dark", label: "深色", icon: Moon },
-];
+const OPTIONS = computed<Array<{ value: ThemePreference; label: string; icon: typeof Monitor }>>(() => [
+  { value: "system", label: t("跟随系统"), icon: Monitor },
+  { value: "light", label: t("浅色"), icon: Sun },
+  { value: "dark", label: t("深色"), icon: Moon },
+]);
 
 const currentOption = computed(
-  () => OPTIONS.find((item) => item.value === themePreference.value) ?? OPTIONS[0]!,
+  () => OPTIONS.value.find((item) => item.value === themePreference.value) ?? OPTIONS.value[0]!,
 );
-const iconTitle = computed(() => `当前主题：${currentOption.value.label}，点击切换`);
+const iconTitle = computed(() =>
+  t("当前主题：{theme}，点击切换", { theme: currentOption.value.label }),
+);
 
 function cycle(event: MouseEvent) {
   const current = getRequestedThemePreference();

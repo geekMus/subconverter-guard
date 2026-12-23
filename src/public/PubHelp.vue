@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@shared/i18n";
 import { CircleQuestionMark } from "lucide-vue-next";
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 
@@ -56,7 +57,7 @@ onBeforeUnmount(() => {
         class="pub-help-btn"
         native-type="button"
         circle
-        :aria-label="`查看「${title}」说明`"
+        :aria-label="t('查看「{title}」说明', { title })"
       >
         <CircleQuestionMark aria-hidden="true" />
       </el-button>
@@ -64,7 +65,7 @@ onBeforeUnmount(() => {
     <div class="pub-help-card">
       <p class="pub-help-card__title">{{ title }}</p>
       <p class="pub-help-card__desc">{{ desc }}</p>
-      <p class="pub-help-card__example">示例：<code>{{ example }}</code></p>
+      <p class="pub-help-card__example">{{ t("示例：") }}<code>{{ example }}</code></p>
     </div>
   </el-popover>
 </template>

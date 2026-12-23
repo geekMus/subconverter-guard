@@ -17,6 +17,8 @@
 
 技术栈：Rust（Axum + Tokio + rusqlite）+ Vue 3 + TypeScript + Vite 7 + Tailwind CSS v4 + Element Plus + Bun ≥1.3.14
 
+界面与接口文案支持中文 / 英文双语，默认中文；公开页与后台顶栏可切换语言并本地持久化，服务端按 `Accept-Language` 返回对应语言的错误与提示字段。
+
 **中文** | [English](README_EN.md)
 
 </div>

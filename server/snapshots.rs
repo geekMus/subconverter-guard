@@ -269,11 +269,20 @@ fn capture_blocking(
         message.push_str(&format!("；移除示例：{}", node.name));
     }
     if let Some(change) = changed.first() {
-        message.push_str(&format!(
-            "；变更示例：{}（{}）",
-            change.name,
-            change.fields.join("/")
-        ));
+        let field_labels = change
+            .fields
+            .iter()
+            .map(|field| match field.as_str() {
+                "name" => "名称",
+                "protocol" => "协议",
+                "server" => "服务器",
+                "port" => "端口",
+                "config" => "配置",
+                other => other,
+            })
+            .collect::<Vec<_>>()
+            .join("/");
+        message.push_str(&format!("；变更示例：{}（{}）", change.name, field_labels));
     }
     Ok(Some(AlertEvent {
         key: alert_key,
@@ -377,19 +386,19 @@ fn find_changed_base(
 fn build_node_change(before: &SubscriptionNodeRecord, after: &SubscriptionNodeRecord) -> SnapshotNodeChange {
     let mut fields = Vec::new();
     if before.name != after.name {
-        fields.push("名称".to_string());
+        fields.push("name".to_string());
     }
     if before.protocol != after.protocol {
-        fields.push("协议".to_string());
+        fields.push("protocol".to_string());
     }
     if before.server != after.server {
-        fields.push("服务器".to_string());
+        fields.push("server".to_string());
     }
     if before.port != after.port {
-        fields.push("端口".to_string());
+        fields.push("port".to_string());
     }
     if before.detail != after.detail {
-        fields.push("配置".to_string());
+        fields.push("config".to_string());
     }
     SnapshotNodeChange {
         name: after.name.clone(),
@@ -694,9 +703,9 @@ mod tests {
         assert_eq!(changed.len(), 3);
         let by_name: std::collections::HashMap<_, _> =
             changed.iter().map(|change| (change.name.as_str(), change)).collect();
-        assert_eq!(by_name["B"].fields, vec!["端口"]);
-        assert_eq!(by_name["D-new"].fields, vec!["名称"]);
-        assert_eq!(by_name["E"].fields, vec!["配置"]);
+        assert_eq!(by_name["B"].fields, vec!["port"]);
+        assert_eq!(by_name["D-new"].fields, vec!["name"]);
+        assert_eq!(by_name["E"].fields, vec!["config"]);
         assert_eq!(by_name["D-new"].before.name, "D");
         assert!(diff_snapshot_nodes(&current, &current).2.is_empty());
     }
@@ -753,9 +762,9 @@ mod tests {
         assert_eq!(unchanged, 89);
         assert_eq!(changed.len(), 21);
         // 名称一致但配置变化优先归为“配置”变更
-        assert!(changed.iter().any(|change| change.fields == vec!["配置"]));
+        assert!(changed.iter().any(|change| change.fields == vec!["config"]));
         // 仍复用旧位置、仅改名的节点归为“名称”变更
-        assert!(changed.iter().any(|change| change.fields == vec!["名称"]));
+        assert!(changed.iter().any(|change| change.fields == vec!["name"]));
     }
 
     #[test]

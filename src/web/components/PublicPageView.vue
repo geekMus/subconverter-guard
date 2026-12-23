@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@shared/i18n";
 import {
   DEFAULT_REMOTE_CONFIG_TAG_PALETTE,
   REMOTE_CONFIG_MAX_TAGS,
@@ -128,7 +129,7 @@ function readBlobAsDataUrl(blob: Blob) {
   return new Promise<string>((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve(String(reader.result || ""));
-    reader.onerror = () => reject(new Error("图片读取失败"));
+    reader.onerror = () => reject(new Error(t("图片读取失败")));
     reader.readAsDataURL(blob);
   });
 }
@@ -137,7 +138,7 @@ function loadImageElement(src: string) {
   return new Promise<HTMLImageElement>((resolve, reject) => {
     const img = new Image();
     img.onload = () => resolve(img);
-    img.onerror = () => reject(new Error("图片解析失败"));
+    img.onerror = () => reject(new Error(t("图片解析失败")));
     img.src = src;
   });
 }
@@ -182,15 +183,15 @@ const BRAND_ICON_MIMES: Record<Exclude<BrandIconKind, "unknown" | "svg">, string
   ico: "image/x-icon",
 };
 
-const BRAND_ICON_FORMAT_HINT = "图标仅支持 PNG、JPG、WebP、SVG、ICO、GIF 或 AVIF 图片";
+const BRAND_ICON_FORMAT_HINT = computed(() => t("图标仅支持 PNG、JPG、WebP、SVG、ICO、GIF 或 AVIF 图片"));
 
 function renderBrandIconPng(img: HTMLImageElement, size: number) {
-  if (!img.naturalWidth || !img.naturalHeight) throw new Error("无法读取图片尺寸");
+  if (!img.naturalWidth || !img.naturalHeight) throw new Error(t("无法读取图片尺寸"));
   const canvas = document.createElement("canvas");
   canvas.width = size;
   canvas.height = size;
   const ctx = canvas.getContext("2d");
-  if (!ctx) throw new Error("当前浏览器不支持图片处理");
+  if (!ctx) throw new Error(t("当前浏览器不支持图片处理"));
   const scale = Math.max(size / img.naturalWidth, size / img.naturalHeight);
   const width = img.naturalWidth * scale;
   const height = img.naturalHeight * scale;
@@ -201,7 +202,7 @@ function renderBrandIconPng(img: HTMLImageElement, size: number) {
 
 async function processBrandIcon(file: File) {
   if (file.size > 2 * 1024 * 1024) {
-    emit("notify", "图标文件不能超过 2 MB", "err");
+    emit("notify", t("图标文件不能超过 2 MB"), "err");
     return;
   }
   brandIconProcessing.value = true;
@@ -224,20 +225,26 @@ async function processBrandIcon(file: File) {
       const img = await loadImageElement(raw);
       dataUrl = renderBrandIconPng(img, 128);
     } else {
-      emit("notify", BRAND_ICON_FORMAT_HINT, "err");
+      emit("notify", BRAND_ICON_FORMAT_HINT.value, "err");
       return;
     }
     if (!/^data:image\/(png|svg\+xml|x-icon);base64,/.test(dataUrl)) {
-      throw new Error("不支持的图片格式");
+      throw new Error(t("不支持的图片格式"));
     }
     if (dataUrl.length > 280000) {
-      emit("notify", "压缩后图标仍然过大，请换一张更简单的图片", "err");
+      emit("notify", t("压缩后图标仍然过大，请换一张更简单的图片"), "err");
       return;
     }
     form.brandIcon = dataUrl;
-    emit("notify", "图标已更新，保存后生效", "ok");
+    emit("notify", t("图标已更新，保存后生效"), "ok");
   } catch (err) {
-    emit("notify", "图标处理失败：" + (err instanceof Error ? err.message : "未知错误"), "err");
+    emit(
+      "notify",
+      t("图标处理失败：{reason}", {
+        reason: err instanceof Error ? err.message : t("未知错误"),
+      }),
+      "err",
+    );
   } finally {
     brandIconProcessing.value = false;
   }
@@ -257,7 +264,7 @@ async function onBrandIconDrop(event: DragEvent) {
 
 function resetBrandIcon() {
   form.brandIcon = "";
-  emit("notify", "已恢复默认图标，保存后生效", "ok");
+  emit("notify", t("已恢复默认图标，保存后生效"), "ok");
 }
 
 const versionPreview = computed(() => {
@@ -389,7 +396,7 @@ function moveGroup(name: string, direction: -1 | 1) {
   groups.splice(target, 0, moved);
   writeGroupedItems(groups);
   activeGroupName.value = name;
-  emit("notify", `已调整分组「${name}」顺序，保存后生效`, "ok");
+  emit("notify", t("已调整分组「{name}」顺序，保存后生效", { name }), "ok");
 }
 
 function moveConfig(entry: RemoteConfigEntry, direction: -1 | 1) {
@@ -406,7 +413,7 @@ function moveConfig(entry: RemoteConfigEntry, direction: -1 | 1) {
   group.items[index] = other;
   group.items[target] = current;
   writeGroupedItems(groups);
-  emit("notify", "已调整配置顺序，保存后生效", "ok");
+  emit("notify", t("已调整配置顺序，保存后生效"), "ok");
 }
 
 function setDefaultConfig(entry: RemoteConfigEntry) {
@@ -417,14 +424,14 @@ function setDefaultConfig(entry: RemoteConfigEntry) {
     ...item,
     isDefault: index === entry.index,
   }));
-  emit("notify", `已将「${target.label}」设为公开页默认配置，保存后生效`, "ok");
+  emit("notify", t("已将「{label}」设为公开页默认配置，保存后生效", { label: target.label }), "ok");
 }
 
 function validateGroupName(raw: string): string {
   const group = raw.trim();
-  if (!group) return "请填写分组名称";
-  if ([...group].length > 40) return "分组名称不能超过 40 个字符";
-  if (/[\u0000-\u001f\u007f]/.test(group)) return "分组配置名称不能包含控制字符";
+  if (!group) return t("请填写分组名称");
+  if ([...group].length > 40) return t("分组名称不能超过 40 个字符");
+  if (/[\u0000-\u001f\u007f]/.test(group)) return t("分组配置名称不能包含控制字符");
   return "";
 }
 
@@ -443,25 +450,27 @@ function remoteItemError(item: RemoteConfigItem): string {
   const url = item.url.trim();
   const groupError = validateGroupName(group);
   if (groupError) return groupError;
-  if (!label) return "请填写配置名称";
-  if ([...label].length > 120) return "配置名称不能超过 120 个字符";
-  if (/[\u0000-\u001f\u007f]/.test(label)) return "配置名称不能包含控制字符";
-  if (!url) return "请填写配置地址";
-  if (url.length > 1024) return "配置地址不能超过 1024 个字符";
-  if (/\s/.test(url)) return "配置地址中不能包含空格";
-  if (!isValidHttpUrl(url)) return "配置地址需为有效的 http(s) 链接";
+  if (!label) return t("请填写配置名称");
+  if ([...label].length > 120) return t("配置名称不能超过 120 个字符");
+  if (/[\u0000-\u001f\u007f]/.test(label)) return t("配置名称不能包含控制字符");
+  if (!url) return t("请填写配置地址");
+  if (url.length > 1024) return t("配置地址不能超过 1024 个字符");
+  if (/\s/.test(url)) return t("配置地址中不能包含空格");
+  if (!isValidHttpUrl(url)) return t("配置地址需为有效的 http(s) 链接");
   const tags = item.tags ?? [];
-  if (tags.length > REMOTE_CONFIG_MAX_TAGS) return `标签最多 ${REMOTE_CONFIG_MAX_TAGS} 个`;
+  if (tags.length > REMOTE_CONFIG_MAX_TAGS) {
+    return t("标签最多 {count} 个", { count: REMOTE_CONFIG_MAX_TAGS });
+  }
   const seen = new Set<string>();
   for (const tag of tags) {
     const text = tag.text.trim();
-    if (!text) return "标签文字不能为空";
+    if (!text) return t("标签文字不能为空");
     if ([...text].length > REMOTE_CONFIG_TAG_TEXT_MAX) {
-      return `标签文字不能超过 ${REMOTE_CONFIG_TAG_TEXT_MAX} 个字符`;
+      return t("标签文字不能超过 {count} 个字符", { count: REMOTE_CONFIG_TAG_TEXT_MAX });
     }
-    if (/[\u0000-\u001f\u007f]/.test(text)) return "标签文字不能包含控制字符";
-    if (!normalizeHexColor(tag.color)) return "标签颜色需为 #RRGGBB 格式";
-    if (seen.has(text)) return `标签「${text}」重复`;
+    if (/[\u0000-\u001f\u007f]/.test(text)) return t("标签文字不能包含控制字符");
+    if (!normalizeHexColor(tag.color)) return t("标签颜色需为 #RRGGBB 格式");
+    if (seen.has(text)) return t("标签「{text}」重复", { text });
     seen.add(text);
   }
   return "";
@@ -486,14 +495,14 @@ const presetTagColors = computed(() => {
 });
 const groupNameOptions = computed(() => allGroups.value.map((group) => group.name));
 const configDialogTitle = computed(() => {
-  if (configDialogMode.value === "group") return "新增分组";
-  if (configDialogMode.value === "edit") return "编辑远程配置";
-  return "新增远程配置";
+  if (configDialogMode.value === "group") return t("新增分组");
+  if (configDialogMode.value === "edit") return t("编辑远程配置");
+  return t("新增远程配置");
 });
 const configDialogDescription = computed(() => {
-  if (configDialogMode.value === "group") return "新建分组并添加第一条配置，保存后在公开页生效。";
-  if (configDialogMode.value === "edit") return "修改分组、名称、配置地址或标签，保存后生效。";
-  return "填写所属分组、名称、配置地址和可选标签，保存后在公开页生效。";
+  if (configDialogMode.value === "group") return t("新建分组并添加第一条配置，保存后在公开页生效。");
+  if (configDialogMode.value === "edit") return t("修改分组、名称、配置地址或标签，保存后生效。");
+  return t("填写所属分组、名称、配置地址和可选标签，保存后在公开页生效。");
 });
 
 const TAG_PALETTE_SUGGESTIONS = [
@@ -544,12 +553,12 @@ function handlePaletteColorInput(index: number, event: Event) {
   const fallback = normalizeHexColor(form.remoteConfigTagPalette[index] ?? "") ?? "#2563eb";
   const normalized = normalizeHexColor(input.value);
   if (!normalized) {
-    paletteError.value = "请选择有效的颜色";
+    paletteError.value = t("请选择有效的颜色");
     input.value = fallback;
     return;
   }
   if (form.remoteConfigTagPalette.some((color, i) => i !== index && normalizeHexColor(color) === normalized)) {
-    paletteError.value = "该颜色已在预设色板中";
+    paletteError.value = t("该颜色已在预设色板中");
     input.value = fallback;
     return;
   }
@@ -613,10 +622,10 @@ function validateConfigForm(): string {
   const groupError = validateGroupName(group);
   if (groupError) return groupError;
   if (configDialogMode.value === "group" && allGroups.value.some((item) => item.name === group)) {
-    return "这个分组已存在，请直接在该分组内新增配置";
+    return t("这个分组已存在，请直接在该分组内新增配置");
   }
   if (configDialogMode.value !== "edit" && form.remoteConfigs.length >= 300) {
-    return "远程配置最多 300 项";
+    return t("远程配置最多 300 项");
   }
   return remoteItemError({
     group,
@@ -663,7 +672,7 @@ function submitConfigEditor() {
       }
       writeGroupedItems(groups);
       activeGroupName.value = next.group;
-      emit("notify", `已更新远程配置「${next.label}」，保存后生效`, "ok");
+      emit("notify", t("已更新远程配置「{label}」，保存后生效", { label: next.label }), "ok");
     }
   } else {
     const groups = groupedItems();
@@ -675,8 +684,8 @@ function submitConfigEditor() {
     emit(
       "notify",
       configDialogMode.value === "group"
-        ? `已新增分组「${next.group}」，保存后生效`
-        : `已添加远程配置「${next.label}」，保存后生效`,
+        ? t("已新增分组「{group}」，保存后生效", { group: next.group })
+        : t("已添加远程配置「{label}」，保存后生效", { label: next.label }),
       "ok",
     );
   }
@@ -704,7 +713,7 @@ function submitRenameGroup() {
   }
   const original = renameForm.original;
   if (nextName !== original && allGroups.value.some((group) => group.name === nextName)) {
-    renameFormError.value = "分组名称已存在，请换一个名称";
+    renameFormError.value = t("分组名称已存在，请换一个名称");
     return;
   }
   if (nextName !== original) {
@@ -712,7 +721,14 @@ function submitRenameGroup() {
       item.group === original ? { ...item, group: nextName } : { ...item },
     );
     activeGroupName.value = nextName;
-    emit("notify", `已将分组「${original}」重命名为「${nextName}」，保存后生效`, "ok");
+    emit(
+      "notify",
+      t("已将分组「{original}」重命名为「{name}」，保存后生效", {
+        original,
+        name: nextName,
+      }),
+      "ok",
+    );
   }
   renameDialogOpen.value = false;
   renameFormError.value = "";
@@ -729,11 +745,17 @@ const pendingDeleteMessage = computed(() => {
   if (target.kind === "group") {
     const extra =
       target.hasDefault && form.remoteConfigs.length > target.count
-        ? "默认配置位于这个分组，删除后会自动使用剩余的第一项作为默认。"
+        ? t("默认配置位于这个分组，删除后会自动使用剩余的第一项作为默认。")
         : "";
-    return `删除分组「${target.name}」及其中的 ${target.count} 条配置？保存后公开页将不再显示这个分组。${extra}`;
+    return t("删除分组「{name}」及其中的 {count} 条配置？保存后公开页将不再显示这个分组。{extra}", {
+      name: target.name,
+      count: target.count,
+      extra,
+    });
   }
-  return `删除远程配置「${target.label}」？保存后公开页将不再显示这个选项。`;
+  return t("删除远程配置「{label}」？保存后公开页将不再显示这个选项。", {
+    label: target.label,
+  });
 });
 
 function requestDeleteConfig(entry: RemoteConfigEntry) {
@@ -759,12 +781,12 @@ function confirmDelete() {
     form.remoteConfigs = form.remoteConfigs
       .filter((item) => item.group !== target.name)
       .map((item) => ({ ...item }));
-    emit("notify", `已删除分组「${target.name}」，保存后生效`, "ok");
+    emit("notify", t("已删除分组「{name}」，保存后生效", { name: target.name }), "ok");
   } else {
     form.remoteConfigs = form.remoteConfigs
       .filter((_, index) => index !== target.index)
       .map((item) => ({ ...item }));
-    emit("notify", "已删除远程配置，保存后生效", "ok");
+    emit("notify", t("已删除远程配置，保存后生效"), "ok");
   }
 }
 
@@ -785,9 +807,9 @@ async function loadSettings() {
     applyBranding(settings);
     loaded.value = true;
   } catch (err) {
-    const message = err instanceof Error ? err.message : "未知错误";
+    const message = err instanceof Error ? err.message : t("未知错误");
     loadError.value = message;
-    emit("notify", `加载公开页配置失败：${message}`, "err");
+    emit("notify", t("加载公开页配置失败：{reason}", { reason: message }), "err");
   } finally {
     loadingSettings.value = false;
   }
@@ -800,13 +822,13 @@ function inRange(value: unknown, min: number, max: number): boolean {
 function collectSettingsErrors(): Record<string, string> {
   const f = form;
   const errors: Record<string, string> = {};
-  if ([...f.brandName.trim()].length > 32) errors.brandName = "站点名称不能超过 32 个字符";
-  if (f.brandIcon && f.brandIcon.length > 300000) errors.brandIcon = "图标数据过大，请压缩后再上传";
+  if ([...f.brandName.trim()].length > 32) errors.brandName = t("站点名称不能超过 32 个字符");
+  if (f.brandIcon && f.brandIcon.length > 300000) errors.brandIcon = t("图标数据过大，请压缩后再上传");
   if (!inRange(f.shortLinkDefaultTtlDays, 1, 3650)) {
-    errors.shortLinkDefaultTtlDays = "默认有效期需为 1–3650 的整数天数";
+    errors.shortLinkDefaultTtlDays = t("默认有效期需为 1–3650 的整数天数");
   }
   if (!inRange(f.shortLinkCreatePerMinute, 1, 1000)) {
-    errors.shortLinkCreatePerMinute = "创建频率需为 1–1000 的整数";
+    errors.shortLinkCreatePerMinute = t("创建频率需为 1–1000 的整数");
   }
   const publicBase = f.shortLinkPublicBaseUrl.trim();
   if (publicBase) {
@@ -828,27 +850,32 @@ function collectSettingsErrors(): Record<string, string> {
     }
     if (!valid) {
       errors.shortLinkPublicBaseUrl =
-        "请填写 http(s)://域名[:端口] 格式的地址，不要带路径、参数或账号密码（最多 512 个字符）";
+        t("请填写 http(s)://域名[:端口] 格式的地址，不要带路径、参数或账号密码（最多 512 个字符）");
     }
   }
   const palette = f.remoteConfigTagPalette ?? [];
   const normalizedPalette = palette.map((color) => normalizeHexColor(color));
   if (palette.length < 1 || palette.length > REMOTE_CONFIG_TAG_PALETTE_MAX) {
-    errors.remoteConfigTagPalette = `标签预设色板需保留 1–${REMOTE_CONFIG_TAG_PALETTE_MAX} 个颜色`;
+    errors.remoteConfigTagPalette = t("标签预设色板需保留 1–{max} 个颜色", {
+      max: REMOTE_CONFIG_TAG_PALETTE_MAX,
+    });
   } else if (normalizedPalette.some((color) => !color)) {
-    errors.remoteConfigTagPalette = "标签预设色板包含无效颜色，请使用 #RRGGBB 格式";
+    errors.remoteConfigTagPalette = t("标签预设色板包含无效颜色，请使用 #RRGGBB 格式");
   } else if (new Set(normalizedPalette).size !== normalizedPalette.length) {
-    errors.remoteConfigTagPalette = "标签预设色板颜色不能重复";
+    errors.remoteConfigTagPalette = t("标签预设色板颜色不能重复");
   }
   if (f.remoteConfigs.length > 300) {
-    errors.remoteConfigs = "远程配置最多 300 项";
+    errors.remoteConfigs = t("远程配置最多 300 项");
   } else {
     for (let index = 0; index < f.remoteConfigs.length; index += 1) {
       const item = f.remoteConfigs[index];
       if (!item) continue;
       const itemError = remoteItemError(item);
       if (itemError) {
-        errors.remoteConfigs = `远程配置第 ${index + 1} 项：${itemError}`;
+        errors.remoteConfigs = t("远程配置第 {index} 项：{error}", {
+          index: index + 1,
+          error: itemError,
+        });
         break;
       }
     }
@@ -902,9 +929,9 @@ async function save() {
     const saved = await api.saveSettings(settingsPayload());
     commitSettings(saved);
     applyBranding(saved);
-    emit("notify", "公开页配置已保存并立即生效", "ok");
+    emit("notify", t("公开页配置已保存并立即生效"), "ok");
   } catch (err) {
-    const message = err instanceof Error ? err.message : "未知错误";
+    const message = err instanceof Error ? err.message : t("未知错误");
     const field = /远程配置/.test(message)
       ? "remoteConfigs"
       : /色板/.test(message)
@@ -942,7 +969,7 @@ function discardChanges() {
   paletteError.value = "";
   renameDialogOpen.value = false;
   pendingDelete.value = null;
-  emit("notify", "已放弃未保存的更改", "ok");
+  emit("notify", t("已放弃未保存的更改"), "ok");
 }
 
 onMounted(() => {
@@ -957,23 +984,23 @@ onMounted(() => {
       :dirty="settingsDirty"
       :dirty-count="dirtyCount"
       :saving="saving"
-      hint="保存后立即生效，支持 Ctrl/⌘ + S 快捷保存"
-      compact-hint="保存后立即生效"
-      save-label="保存配置"
+      :hint="t('保存后立即生效，支持 Ctrl/⌘ + S 快捷保存')"
+      :compact-hint="t('保存后立即生效')"
+      :save-label="t('保存配置')"
       @save="save"
       @reset="discardChanges"
     />
 
-    <UiPageLoading v-if="loadingSettings && !loaded" label="正在加载公开页配置..." />
+    <UiPageLoading v-if="loadingSettings && !loaded" :label="t('正在加载公开页配置...')" />
 
     <div
       v-else-if="loadError && !loaded"
       class="st-card flex flex-col items-center gap-3 px-5 py-14 text-center"
     >
-      <p class="text-sm font-medium text-danger">加载公开页配置失败：{{ loadError }}</p>
+      <p class="text-sm font-medium text-danger">{{ t("加载公开页配置失败：{error}", { error: loadError }) }}</p>
       <UiButton @click="loadSettings" variant="quiet" size="sm">
         <RefreshCw class="h-3.5 w-3.5" />
-        重新加载
+        {{ t("重新加载") }}
       </UiButton>
     </div>
 
@@ -981,7 +1008,7 @@ onMounted(() => {
       <form id="public-page-form" class="st-settings-grid" @submit.prevent="save">
         <el-alert
           v-if="saveError"
-          :title="`保存公开页配置失败：${saveError}`"
+          :title="t('保存公开页配置失败：{error}', { error: saveError })"
           type="error"
           :closable="false"
           show-icon
@@ -992,7 +1019,7 @@ onMounted(() => {
           <header class="st-settings-section-head">
             <div class="st-settings-head-main">
               <span class="st-head-icon st-head-icon--teal"><Palette class="h-3.5 w-3.5" /></span>
-              <h3>站点品牌</h3>
+              <h3>{{ t("站点品牌") }}</h3>
             </div>
           </header>
           <div class="st-settings-section-body">
@@ -1012,8 +1039,8 @@ onMounted(() => {
                       class="st-brand-avatar"
                       :class="{ 'is-processing': brandIconProcessing }"
                       :disabled="saving || brandIconProcessing"
-                      :aria-label="form.brandIcon ? '更换站点图标' : '上传站点图标'"
-                      title="点击或拖入图片更换图标"
+                      :aria-label="form.brandIcon ? t('更换站点图标') : t('上传站点图标')"
+                      :title="t('点击或拖入图片更换图标')"
                       @dragover.prevent="brandIconDragging = true"
                       @dragleave.prevent="brandIconDragging = false"
                       @drop.prevent="onBrandIconDrop"
@@ -1021,13 +1048,13 @@ onMounted(() => {
                       <BrandMark size="2xl" :icon="form.brandIcon" />
                       <span class="st-brand-avatar-mask" aria-hidden="true">
                         <Camera class="h-4 w-4" />
-                        <span>{{ brandIconProcessing ? "处理中..." : "更换图标" }}</span>
+                        <span>{{ brandIconProcessing ? t("处理中...") : t("更换图标") }}</span>
                       </span>
                     </el-button>
                   </el-upload>
                   <div class="min-w-0">
                     <p class="st-brand-editor-name">{{ brandPreviewName }}</p>
-                    <p class="st-hint !mt-0">点击或拖入图片替换，保存后生效</p>
+                    <p class="st-hint !mt-0">{{ t("点击或拖入图片替换，保存后生效") }}</p>
                     <el-button
                       v-if="form.brandIcon"
                       link
@@ -1037,28 +1064,28 @@ onMounted(() => {
                       @click="resetBrandIcon"
                     >
                       <RotateCcw class="h-3 w-3" />
-                      恢复默认图标
+                      {{ t("恢复默认图标") }}
                     </el-button>
                   </div>
                 </div>
                 <p class="st-hint !mb-0">
-                  支持 PNG、JPG、WebP、SVG、ICO、GIF、AVIF，建议上传 2 MB 以内的正方形图片，位图会自动压缩到 128×128。
+                  {{ t("支持 PNG、JPG、WebP、SVG、ICO、GIF、AVIF，建议上传 2 MB 以内的正方形图片，位图会自动压缩到 128×128。") }}
                 </p>
                 <p v-if="fieldErrors.brandIcon" class="st-field-error" role="alert">{{ fieldErrors.brandIcon }}</p>
               </div>
               <div class="st-brand-editor-controls">
                 <div>
-                  <label class="st-label">站点名称</label>
+                  <label class="st-label">{{ t("站点名称") }}</label>
                   <el-input
                     v-model="form.brandName"
-                    aria-label="站点名称"
+                    :aria-label="t('站点名称')"
                     maxlength="32"
                     placeholder="Subgate"
                     :class="{ 'st-field-invalid': Boolean(fieldErrors.brandName) }"
                     :aria-invalid="Boolean(fieldErrors.brandName)"
                   />
                   <p v-if="fieldErrors.brandName" class="st-field-error" role="alert">{{ fieldErrors.brandName }}</p>
-                  <p v-else class="st-hint">显示在公开转换页、后台侧栏、登录页与浏览器标题，留空使用 Subgate。</p>
+                  <p v-else class="st-hint">{{ t("显示在公开转换页、后台侧栏、登录页与浏览器标题，留空使用 Subgate。") }}</p>
                 </div>
               </div>
             </div>
@@ -1069,28 +1096,28 @@ onMounted(() => {
           <header class="st-flat-section-head st-remote-head">
             <div class="st-card-head-main">
               <span class="st-head-icon st-head-icon--teal"><Globe class="h-3.5 w-3.5" /></span>
-              <h3 class="st-section-title">远程配置</h3>
-              <el-tag class="st-pill st-pill--compact">{{ allGroups.length }} 组 · {{ form.remoteConfigs.length }} 项</el-tag>
+              <h3 class="st-section-title">{{ t("远程配置") }}</h3>
+              <el-tag class="st-pill st-pill--compact">{{ t("{groups} 组 · {items} 项", { groups: allGroups.length, items: form.remoteConfigs.length }) }}</el-tag>
             </div>
             <div class="st-remote-toolbar">
               <el-input
                 v-model="remoteConfigSearch"
                 class="st-remote-search"
-                placeholder="搜索分组或名称"
-                aria-label="搜索远程配置"
+                :placeholder="t('搜索分组或名称')"
+                :aria-label="t('搜索远程配置')"
                 clearable
                 :prefix-icon="Search"
                 @keydown.enter.prevent
               />
               <UiButton type="button" variant="quiet" size="sm" @click="openGroupCreate">
                 <FolderPlus class="h-3.5 w-3.5" />
-                新增分组
+                {{ t("新增分组") }}
               </UiButton>
             </div>
           </header>
           <div class="st-rc-body">
             <p class="st-hint !mt-0">
-              公开页的远程配置按分组展示，默认项在公开页默认选中；可为子项设置「推荐」等标签，修改后保存生效。
+              {{ t("公开页的远程配置按分组展示，默认项在公开页默认选中；可为子项设置「推荐」等标签，修改后保存生效。") }}
             </p>
             <p v-if="fieldErrors.remoteConfigs" class="st-field-error" role="alert">
               {{ fieldErrors.remoteConfigs }}
@@ -1100,13 +1127,13 @@ onMounted(() => {
             </p>
             <div v-if="defaultItem" class="st-rc-default-banner">
               <Star class="h-3.5 w-3.5" aria-hidden="true" />
-              <span class="st-rc-default-caption">默认选中</span>
+              <span class="st-rc-default-caption">{{ t("默认选中") }}</span>
               <el-tag class="st-pill st-pill--compact" :title="defaultItem.group">{{ defaultItem.group }}</el-tag>
               <span class="st-rc-default-label" :title="defaultItem.label">{{ defaultItem.label }}</span>
             </div>
 
             <div v-if="allGroups.length" class="st-rc-layout">
-              <UiScrollArea as="nav" class="st-rc-groups" axis="y" aria-label="远程配置分组">
+              <UiScrollArea as="nav" class="st-rc-groups" axis="y" :aria-label="t('远程配置分组')">
                 <template v-if="visibleGroups.length">
                   <el-button
                     v-for="group in visibleGroups"
@@ -1122,7 +1149,7 @@ onMounted(() => {
                       <Star
                         v-if="isDefaultGroup(group.name)"
                         class="st-rc-default-star"
-                        aria-label="包含默认项"
+                        :aria-label="t('包含默认项')"
                       />
                       <span class="st-rc-count">
                         {{ group.matched < group.total ? `${group.matched}/${group.total}` : group.total }}
@@ -1130,28 +1157,31 @@ onMounted(() => {
                     </span>
                   </el-button>
                 </template>
-                <p v-else class="st-rc-groups-empty">没有匹配的分组</p>
+                <p v-else class="st-rc-groups-empty">{{ t("没有匹配的分组") }}</p>
               </UiScrollArea>
 
-              <section v-if="activeGroup" class="st-rc-panel" :aria-label="`分组 ${activeGroup.name}`">
+              <section v-if="activeGroup" class="st-rc-panel" :aria-label="t('分组 {name}', { name: activeGroup.name })">
                 <header class="st-rc-panel-head">
                   <div class="st-rc-panel-title">
                     <h4>{{ activeGroup.name }}</h4>
                     <p>
                       {{
                         activeGroup.matched < activeGroup.total
-                          ? `匹配 ${activeGroup.matched} / 共 ${activeGroup.total} 项`
-                          : `${activeGroup.total} 项配置`
+                          ? t("匹配 {matched} / 共 {total} 项", {
+                              matched: activeGroup.matched,
+                              total: activeGroup.total,
+                            })
+                          : t("{count} 项配置", { count: activeGroup.total })
                       }}
                     </p>
                   </div>
                   <div class="st-rc-panel-actions">
-                    <div class="st-rc-move-group" role="group" aria-label="调整分组顺序">
+                    <div class="st-rc-move-group" role="group" :aria-label="t('调整分组顺序')">
                       <el-button
                         class="st-el-icon-btn"
                         :disabled="!canMoveGroup(-1)"
-                        title="上移分组"
-                        aria-label="上移分组"
+                        :title="t('上移分组')"
+                        :aria-label="t('上移分组')"
                         @click="moveGroup(activeGroup.name, -1)"
                       >
                         <ArrowUp class="h-3.5 w-3.5" />
@@ -1159,8 +1189,8 @@ onMounted(() => {
                       <el-button
                         class="st-el-icon-btn"
                         :disabled="!canMoveGroup(1)"
-                        title="下移分组"
-                        aria-label="下移分组"
+                        :title="t('下移分组')"
+                        :aria-label="t('下移分组')"
                         @click="moveGroup(activeGroup.name, 1)"
                       >
                         <ArrowDown class="h-3.5 w-3.5" />
@@ -1171,28 +1201,28 @@ onMounted(() => {
                       variant="quiet"
                       size="sm"
                       class="st-rc-compact-btn"
-                      title="重命名分组"
-                      aria-label="重命名分组"
+                      :title="t('重命名分组')"
+                      :aria-label="t('重命名分组')"
                       @click="openRenameGroup(activeGroup.name)"
                     >
                       <Pencil class="h-3.5 w-3.5" />
-                      <span class="st-rc-btn-text">重命名</span>
+                      <span class="st-rc-btn-text">{{ t("重命名") }}</span>
                     </UiButton>
                     <UiButton
                       type="button"
                       variant="danger-quiet"
                       size="sm"
                       class="st-rc-compact-btn"
-                      title="删除分组"
-                      aria-label="删除分组"
+                      :title="t('删除分组')"
+                      :aria-label="t('删除分组')"
                       @click="requestDeleteGroup(activeGroup.name)"
                     >
                       <Trash2 class="h-3.5 w-3.5" />
-                      <span class="st-rc-btn-text">删除分组</span>
+                      <span class="st-rc-btn-text">{{ t("删除分组") }}</span>
                     </UiButton>
                     <UiButton type="button" variant="primary" size="sm" @click="openConfigCreate">
                       <Plus class="h-3.5 w-3.5" />
-                      新增配置
+                      {{ t("新增配置") }}
                     </UiButton>
                   </div>
                 </header>
@@ -1210,7 +1240,7 @@ onMounted(() => {
                           v-if="entry.index === defaultIndex"
                           class="st-pill st-pill--compact st-rc-default-tag"
                         >
-                          默认
+                          {{ t("默认") }}
                         </el-tag>
                         <span
                           v-for="(tag, tagIndex) in entry.item.tags ?? []"
@@ -1224,12 +1254,12 @@ onMounted(() => {
                       <p class="st-rc-item-url mono" :title="entry.item.url">{{ entry.item.url }}</p>
                     </div>
                     <div class="st-rc-item-actions">
-                      <div class="st-rc-move-item" role="group" aria-label="调整配置顺序">
+                      <div class="st-rc-move-item" role="group" :aria-label="t('调整配置顺序')">
                         <el-button
                           class="st-el-icon-btn"
                           :disabled="!canMoveConfig(entry, -1)"
-                          title="上移配置"
-                          aria-label="上移配置"
+                          :title="t('上移配置')"
+                          :aria-label="t('上移配置')"
                           @click="moveConfig(entry, -1)"
                         >
                           <ArrowUp class="h-3.5 w-3.5" />
@@ -1237,8 +1267,8 @@ onMounted(() => {
                         <el-button
                           class="st-el-icon-btn"
                           :disabled="!canMoveConfig(entry, 1)"
-                          title="下移配置"
-                          aria-label="下移配置"
+                          :title="t('下移配置')"
+                          :aria-label="t('下移配置')"
                           @click="moveConfig(entry, 1)"
                         >
                           <ArrowDown class="h-3.5 w-3.5" />
@@ -1249,67 +1279,67 @@ onMounted(() => {
                         type="button"
                         variant="quiet"
                         size="sm"
-                        title="设为默认"
-                        aria-label="设为默认"
+                        :title="t('设为默认')"
+                        :aria-label="t('设为默认')"
                         :disabled="Boolean(searchQuery)"
                         @click="setDefaultConfig(entry)"
                       >
                         <Star class="h-3.5 w-3.5" />
-                        <span class="st-rc-btn-text">设为默认</span>
+                        <span class="st-rc-btn-text">{{ t("设为默认") }}</span>
                       </UiButton>
                       <UiButton
                         type="button"
                         variant="quiet"
                         size="sm"
-                        title="编辑配置"
-                        aria-label="编辑配置"
+                        :title="t('编辑配置')"
+                        :aria-label="t('编辑配置')"
                         @click="openConfigEdit(entry)"
                       >
                         <Pencil class="h-3.5 w-3.5" />
-                        <span class="st-rc-btn-text">编辑</span>
+                        <span class="st-rc-btn-text">{{ t("编辑") }}</span>
                       </UiButton>
                       <UiButton
                         type="button"
                         variant="danger-quiet"
                         size="sm"
-                        title="删除配置"
-                        aria-label="删除配置"
+                        :title="t('删除配置')"
+                        :aria-label="t('删除配置')"
                         @click="requestDeleteConfig(entry)"
                       >
                         <Trash2 class="h-3.5 w-3.5" />
-                        <span class="st-rc-btn-text">删除</span>
+                        <span class="st-rc-btn-text">{{ t("删除") }}</span>
                       </UiButton>
                     </div>
                   </li>
                 </UiScrollArea>
                 <div v-else class="st-rc-panel-empty">
-                  <p>{{ searchQuery ? "当前分组内没有匹配的配置" : "该分组暂无配置" }}</p>
+                  <p>{{ searchQuery ? t("当前分组内没有匹配的配置") : t("该分组暂无配置") }}</p>
                   <UiButton v-if="!searchQuery" type="button" variant="quiet" size="sm" @click="openConfigCreate">
                     <Plus class="h-3.5 w-3.5" />
-                    新增配置
+                    {{ t("新增配置") }}
                   </UiButton>
                 </div>
               </section>
 
               <div v-else class="st-rc-empty">
                 <span class="st-rc-empty-icon" aria-hidden="true"><Search class="h-5 w-5" /></span>
-                <p class="st-rc-empty-title">没有匹配的远程配置</p>
-                <p class="st-rc-empty-desc">换一个关键词，或清空搜索查看全部分组。</p>
+                <p class="st-rc-empty-title">{{ t("没有匹配的远程配置") }}</p>
+                <p class="st-rc-empty-desc">{{ t("换一个关键词，或清空搜索查看全部分组。") }}</p>
                 <UiButton type="button" variant="quiet" size="sm" @click="remoteConfigSearch = ''">
-                  清空搜索
+                  {{ t("清空搜索") }}
                 </UiButton>
               </div>
             </div>
 
             <div v-else class="st-rc-empty st-rc-empty--global">
               <span class="st-rc-empty-icon" aria-hidden="true"><Globe class="h-5 w-5" /></span>
-              <p class="st-rc-empty-title">暂无远程配置分组</p>
+              <p class="st-rc-empty-title">{{ t("暂无远程配置分组") }}</p>
               <p class="st-rc-empty-desc">
-                新建分组并添加配置后，公开页的远程配置下拉列表就会显示它。
+                {{ t("新建分组并添加配置后，公开页的远程配置下拉列表就会显示它。") }}
               </p>
               <UiButton type="button" variant="primary" size="sm" @click="openGroupCreate">
                 <FolderPlus class="h-3.5 w-3.5" />
-                新增分组
+                {{ t("新增分组") }}
               </UiButton>
             </div>
           </div>
@@ -1319,25 +1349,25 @@ onMounted(() => {
           <header class="st-settings-section-head">
             <div class="st-settings-head-main">
               <span class="st-head-icon st-head-icon--blue"><Link2 class="h-3.5 w-3.5" /></span>
-              <h3>短链</h3>
+              <h3>{{ t("短链") }}</h3>
             </div>
           </header>
           <div class="st-settings-section-body">
             <div class="flex items-start justify-between gap-4">
               <div>
-                <h4 class="st-settings-block-title">启用本站短链</h4>
+                <h4 class="st-settings-block-title">{{ t("启用本站短链") }}</h4>
                 <p class="st-settings-block-desc">
-                  关闭后公开页不能生成短链，/d/&lt;code&gt; 会返回 404，已生成的短链记录仍会保留
+                  {{ t("关闭后公开页不能生成短链，/d/&lt;code&gt; 会返回 404，已生成的短链记录仍会保留") }}
                 </p>
               </div>
-              <UiSwitch v-model="form.shortLinkEnabled" label="启用本站短链" />
+              <UiSwitch v-model="form.shortLinkEnabled" :label="t('启用本站短链')" />
             </div>
             <div class="mt-3 grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div>
-                <label class="st-label st-label--required">默认有效期（天）</label>
+                <label class="st-label st-label--required">{{ t("默认有效期（天）") }}</label>
                 <el-input-number
                   v-model="form.shortLinkDefaultTtlDays"
-                  aria-label="短链默认有效期（天）"
+                  :aria-label="t('短链默认有效期（天）')"
                   :min="1"
                   :max="3650"
                   class="st-el-number mono"
@@ -1348,14 +1378,14 @@ onMounted(() => {
                   {{ fieldErrors.shortLinkDefaultTtlDays }}
                 </p>
                 <p v-else class="st-hint">
-                  默认 90 天（约 3 个月），只对新建短链生效，单条短链可单独设置
+                  {{ t("默认 90 天（约 3 个月），只对新建短链生效，单条短链可单独设置") }}
                 </p>
               </div>
               <div>
-                <label class="st-label st-label--required">公开创建频率上限（次/分钟/IP）</label>
+                <label class="st-label st-label--required">{{ t("公开创建频率上限（次/分钟/IP）") }}</label>
                 <el-input-number
                   v-model="form.shortLinkCreatePerMinute"
-                  aria-label="公开创建短链频率上限（次/分钟/IP）"
+                  :aria-label="t('公开创建短链频率上限（次/分钟/IP）')"
                   :min="1"
                   :max="1000"
                   class="st-el-number mono"
@@ -1366,14 +1396,14 @@ onMounted(() => {
                   {{ fieldErrors.shortLinkCreatePerMinute }}
                 </p>
                 <p v-else class="st-hint">
-                  每个 IP 每分钟在公开页生成短链的次数上限；访问短链仍受访问限流保护
+                  {{ t("每个 IP 每分钟在公开页生成短链的次数上限；访问短链仍受访问限流保护") }}
                 </p>
               </div>
               <div class="sm:col-span-2">
-                <label class="st-label">公开访问地址（可选）</label>
+                <label class="st-label">{{ t("公开访问地址（可选）") }}</label>
                 <el-input
                   v-model="form.shortLinkPublicBaseUrl"
-                  aria-label="公开访问地址"
+                  :aria-label="t('公开访问地址')"
                   class="mono"
                   placeholder="https://sub.example.com"
                   :class="{ 'st-field-invalid': Boolean(fieldErrors.shortLinkPublicBaseUrl) }"
@@ -1383,21 +1413,21 @@ onMounted(() => {
                   {{ fieldErrors.shortLinkPublicBaseUrl }}
                 </p>
                 <p v-else class="st-hint">
-                  后台复制短链时使用，填写协议、域名和可选端口即可，不要带路径；留空则复制 /d/&lt;code&gt; 相对路径
+                  {{ t("后台复制短链时使用，填写协议、域名和可选端口即可，不要带路径；留空则复制 /d/&lt;code&gt; 相对路径") }}
                 </p>
               </div>
             </div>
             <div class="flex items-start justify-between gap-4 border-t border-line pt-3.5">
               <div>
-                <h4 class="st-settings-block-title">访问自动续期</h4>
+                <h4 class="st-settings-block-title">{{ t("访问自动续期") }}</h4>
                 <p class="st-settings-block-desc">
-                  每次有效访问都会把过期时间顺延为当前时间加上短链有效天数，例如只剩 1 天时访问会重新变成 90 天
+                  {{ t("每次有效访问都会把过期时间顺延为当前时间加上短链有效天数，例如只剩 1 天时访问会重新变成 90 天") }}
                 </p>
               </div>
-              <UiSwitch v-model="form.shortLinkSlidingRenewal" label="访问自动续期" />
+              <UiSwitch v-model="form.shortLinkSlidingRenewal" :label="t('访问自动续期')" />
             </div>
             <p class="st-hint">
-              访问 /d/&lt;code&gt; 会直接走本站 /sub 的转换、防护、缓存和日志流程，日志里会同时记录短码与完整链接。
+              {{ t("访问 /d/&lt;code&gt; 会直接走本站 /sub 的转换、防护、缓存和日志流程，日志里会同时记录短码与完整链接。") }}
             </p>
           </div>
         </section>
@@ -1406,24 +1436,24 @@ onMounted(() => {
           <header class="st-settings-section-head">
             <div class="st-settings-head-main">
               <span class="st-head-icon st-head-icon--cyan"><Tag class="h-3.5 w-3.5" /></span>
-              <h3>页脚与版本标识</h3>
+              <h3>{{ t("页脚与版本标识") }}</h3>
             </div>
           </header>
           <div class="st-settings-section-body">
             <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div>
-                <label class="st-label">提供者名称</label>
+                <label class="st-label">{{ t("提供者名称") }}</label>
                 <el-input
                   v-model="form.versionProvider"
-                  aria-label="提供者名称"
+                  :aria-label="t('提供者名称')"
                   maxlength="64"
-                  placeholder="例如 mus"
+                  :placeholder="t('例如 mus')"
                   class="mono"
                 />
-                <p class="st-hint">留空则不显示提供者；保存后会同步更新公开页页脚和 /version 返回结果。</p>
+                <p class="st-hint">{{ t("留空则不显示提供者；保存后会同步更新公开页页脚和 /version 返回结果。") }}</p>
               </div>
               <div class="rounded-field border border-line bg-soft px-3.5 py-3">
-                <p class="text-[11px] tracking-[0.06em] text-ink-3">当前 /version 返回</p>
+                <p class="text-[11px] tracking-[0.06em] text-ink-3">{{ t("当前 /version 返回") }}</p>
                 <code class="mono mt-1 block break-all text-[12px] text-ink">{{ versionPreview }}</code>
               </div>
             </div>
@@ -1442,14 +1472,14 @@ onMounted(() => {
       <form id="remote-config-editor" class="space-y-3" @submit.prevent="submitConfigEditor">
         <div>
           <label class="st-label st-label--required" for="remote-config-group">
-            {{ configDialogMode === "group" ? "分组名称" : "分组" }}
+            {{ configDialogMode === "group" ? t("分组名称") : t("分组") }}
           </label>
           <el-input
             v-if="configDialogMode === 'group'"
             id="remote-config-group"
             v-model="configForm.group"
             maxlength="40"
-            placeholder="例如 我的规则"
+            :placeholder="t('例如 我的规则')"
             autocomplete="off"
           />
           <el-select
@@ -1460,24 +1490,24 @@ onMounted(() => {
             filterable
             allow-create
             default-first-option
-            aria-label="分组"
-            placeholder="选择或输入新分组名称"
+            :aria-label="t('分组')"
+            :placeholder="t('选择或输入新分组名称')"
           >
             <el-option v-for="name in groupNameOptions" :key="name" :label="name" :value="name" />
           </el-select>
         </div>
         <div>
-          <label class="st-label st-label--required" for="remote-config-label">名称</label>
+          <label class="st-label st-label--required" for="remote-config-label">{{ t("名称") }}</label>
           <el-input
             id="remote-config-label"
             v-model="configForm.label"
             maxlength="120"
-            placeholder="例如 CM_Online 默认版"
+            :placeholder="t('例如 CM_Online 默认版')"
             autocomplete="off"
           />
         </div>
         <div>
-          <label class="st-label st-label--required" for="remote-config-url">配置地址</label>
+          <label class="st-label st-label--required" for="remote-config-url">{{ t("配置地址") }}</label>
           <el-input
             id="remote-config-url"
             v-model="configForm.url"
@@ -1489,9 +1519,9 @@ onMounted(() => {
         </div>
         <div class="st-rc-tag-editor">
           <div class="st-rc-tag-editor-head">
-            <span class="st-label">标签（可选）</span>
+            <span class="st-label">{{ t("标签（可选）") }}</span>
             <span class="st-hint">
-              如「推荐」，最多 {{ REMOTE_CONFIG_MAX_TAGS }} 个；文字与颜色会同步显示在公开页选项和选中项中。
+              {{ t("如「推荐」，最多 {count} 个；文字与颜色会同步显示在公开页选项和选中项中。", { count: REMOTE_CONFIG_MAX_TAGS }) }}
             </span>
           </div>
           <div v-if="configForm.tags.length" class="st-rc-tag-rows">
@@ -1500,22 +1530,22 @@ onMounted(() => {
                 :model-value="tag.color"
                 :palette="presetTagColors"
                 :preview-text="tag.text"
-                :label="`标签 ${index + 1} 颜色`"
+                :label="t('标签 {index} 颜色', { index: index + 1 })"
                 @update:model-value="(color) => (tag.color = color)"
                 @edit-palette="openPaletteDialog"
               />
               <el-input
                 v-model="tag.text"
                 :maxlength="REMOTE_CONFIG_TAG_TEXT_MAX"
-                placeholder="标签文字，如 推荐"
-                :aria-label="`标签 ${index + 1} 文字`"
+                :placeholder="t('标签文字，如 推荐')"
+                :aria-label="t('标签 {index} 文字', { index: index + 1 })"
                 clearable
               />
               <button
                 type="button"
                 class="st-rc-tag-remove"
-                :aria-label="`移除标签 ${index + 1}`"
-                title="移除标签"
+                :aria-label="t('移除标签 {index}', { index: index + 1 })"
+                :title="t('移除标签')"
                 @click="removeConfigTag(index)"
               >
                 <Trash2 class="h-4 w-4" />
@@ -1530,20 +1560,20 @@ onMounted(() => {
             @click="addConfigTag"
           >
             <Plus class="h-3.5 w-3.5" />
-            添加标签
+            {{ t("添加标签") }}
           </UiButton>
         </div>
         <p v-if="configFormError" class="st-field-error" role="alert">{{ configFormError }}</p>
       </form>
       <template #footer>
-        <UiButton type="button" variant="quiet" size="sm" @click="configDialogOpen = false">取消</UiButton>
+        <UiButton type="button" variant="quiet" size="sm" @click="configDialogOpen = false">{{ t("取消") }}</UiButton>
         <UiButton type="button" variant="primary" size="sm" @click="submitConfigEditor">
           {{
             configDialogMode === "edit"
-              ? "保存修改"
+              ? t("保存修改")
               : configDialogMode === "group"
-                ? "创建分组"
-                : "添加配置"
+                ? t("创建分组")
+                : t("添加配置")
           }}
         </UiButton>
       </template>
@@ -1552,8 +1582,8 @@ onMounted(() => {
     <UiDialog
       :open="paletteDialogOpen"
       size="sm"
-      title="编辑预设色板"
-      description="这些颜色会显示在标签颜色弹层中，点击色块即可快速选用；修改在保存公开页配置后生效。"
+      :title="t('编辑预设色板')"
+      :description="t('这些颜色会显示在标签颜色弹层中，点击色块即可快速选用；修改在保存公开页配置后生效。')"
       @update:open="(value) => !value && closePaletteDialog()"
     >
       <div class="st-tag-palette-editor">
@@ -1562,13 +1592,13 @@ onMounted(() => {
             <label
               class="st-tag-palette-swatch"
               :style="{ '--swatch-color': normalizeHexColor(color) ?? '#2563eb' }"
-              title="点击修改颜色"
+              :title="t('点击修改颜色')"
             >
               <input
                 type="color"
                 class="st-tag-palette-color"
                 :value="normalizeHexColor(color) ?? '#2563eb'"
-                :aria-label="`预设颜色 ${index + 1}`"
+                :aria-label="t('预设颜色 {index}', { index: index + 1 })"
                 @input="handlePaletteColorInput(index, $event)"
               />
               <span class="st-tag-palette-dot" aria-hidden="true"></span>
@@ -1577,8 +1607,8 @@ onMounted(() => {
               type="button"
               class="st-tag-palette-remove"
               :disabled="form.remoteConfigTagPalette.length <= 1"
-              :aria-label="`移除预设颜色 ${index + 1}`"
-              :title="form.remoteConfigTagPalette.length <= 1 ? '至少保留一个预设颜色' : '移除颜色'"
+              :aria-label="t('移除预设颜色 {index}', { index: index + 1 })"
+              :title="form.remoteConfigTagPalette.length <= 1 ? t('至少保留一个预设颜色') : t('移除颜色')"
               @click="removePaletteColor(index)"
             >
               <X class="h-3 w-3" />
@@ -1588,15 +1618,15 @@ onMounted(() => {
             v-if="form.remoteConfigTagPalette.length < REMOTE_CONFIG_TAG_PALETTE_MAX"
             type="button"
             class="st-tag-palette-add"
-            aria-label="添加预设颜色"
-            title="添加颜色"
+            :aria-label="t('添加预设颜色')"
+            :title="t('添加颜色')"
             @click="addPaletteColor"
           >
             <Plus class="h-4 w-4" />
           </button>
         </div>
         <p class="st-tag-palette-meta">
-          {{ form.remoteConfigTagPalette.length }} / {{ REMOTE_CONFIG_TAG_PALETTE_MAX }} 个颜色 · 点击色块修改，右上角可移除
+          {{ t("{current} / {max} 个颜色 · 点击色块修改，右上角可移除", { current: form.remoteConfigTagPalette.length, max: REMOTE_CONFIG_TAG_PALETTE_MAX }) }}
         </p>
         <p v-if="paletteError" class="st-field-error" role="alert">{{ paletteError }}</p>
         <p v-if="fieldErrors.remoteConfigTagPalette" class="st-field-error" role="alert">
@@ -1606,43 +1636,43 @@ onMounted(() => {
       <template #footer>
         <UiButton type="button" variant="quiet" size="sm" @click="resetPalette">
           <RotateCcw class="h-3.5 w-3.5" />
-          恢复默认
+          {{ t("恢复默认") }}
         </UiButton>
-        <UiButton type="button" variant="primary" size="sm" @click="closePaletteDialog">完成</UiButton>
+        <UiButton type="button" variant="primary" size="sm" @click="closePaletteDialog">{{ t("完成") }}</UiButton>
       </template>
     </UiDialog>
 
     <UiDialog
       :open="renameDialogOpen"
       size="sm"
-      title="重命名分组"
-      description="重命名后，该分组下的所有配置会一起更新，保存后生效。"
+      :title="t('重命名分组')"
+      :description="t('重命名后，该分组下的所有配置会一起更新，保存后生效。')"
       @update:open="(value) => !value && (renameDialogOpen = false)"
     >
       <form id="remote-group-rename-form" class="space-y-3" @submit.prevent="submitRenameGroup">
         <div>
-          <label class="st-label st-label--required" for="remote-group-rename">分组名称</label>
+          <label class="st-label st-label--required" for="remote-group-rename">{{ t("分组名称") }}</label>
           <el-input
             id="remote-group-rename"
             v-model="renameForm.name"
             maxlength="40"
-            placeholder="输入新的分组名称"
+            :placeholder="t('输入新的分组名称')"
             autocomplete="off"
           />
         </div>
         <p v-if="renameFormError" class="st-field-error" role="alert">{{ renameFormError }}</p>
       </form>
       <template #footer>
-        <UiButton type="button" variant="quiet" size="sm" @click="renameDialogOpen = false">取消</UiButton>
-        <UiButton type="button" variant="primary" size="sm" @click="submitRenameGroup">保存名称</UiButton>
+        <UiButton type="button" variant="quiet" size="sm" @click="renameDialogOpen = false">{{ t("取消") }}</UiButton>
+        <UiButton type="button" variant="primary" size="sm" @click="submitRenameGroup">{{ t("保存名称") }}</UiButton>
       </template>
     </UiDialog>
 
     <ConfirmDialog
       :open="pendingDelete !== null"
-      :title="pendingDelete?.kind === 'group' ? '删除分组' : '删除远程配置'"
+      :title="pendingDelete?.kind === 'group' ? t('删除分组') : t('删除远程配置')"
       :message="pendingDeleteMessage"
-      :confirm-label="pendingDelete?.kind === 'group' ? '删除分组' : '删除配置'"
+      :confirm-label="pendingDelete?.kind === 'group' ? t('删除分组') : t('删除配置')"
       @update:open="(value) => !value && (pendingDelete = null)"
       @confirm="confirmDelete"
     />

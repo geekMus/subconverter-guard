@@ -57,6 +57,7 @@ import type {
   VersionCheckResponse,
   WeightSuggestionsResponse,
 } from "@shared/types";
+import { acceptLanguage, t } from "@shared/i18n";
 
 export class ApiError extends Error {
   constructor(
@@ -70,6 +71,7 @@ export class ApiError extends Error {
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const headers = new Headers(init?.headers);
+  if (!headers.has("accept-language")) headers.set("accept-language", acceptLanguage());
   if (init?.body != null && !headers.has("content-type")) {
     headers.set("content-type", "application/json");
   }
@@ -80,7 +82,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   });
 
   if (!res.ok) {
-    let message = `请求失败（状态码 ${res.status}）`;
+    let message = t("请求失败（状态码 {status}）", { status: res.status });
     let totpRequired = false;
     try {
       const data = (await res.json()) as { error?: string; totpRequired?: boolean };

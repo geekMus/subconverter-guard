@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@shared/i18n";
 import type { BlacklistInput, BlacklistType } from "@shared/types";
 import { ShieldBan } from "lucide-vue-next";
 import { computed, nextTick, ref, watch } from "vue";
@@ -33,13 +34,13 @@ const localError = ref("");
 const displayError = computed(() => localError.value || props.serverError.trim());
 const patternRef = ref<{ focus: () => void } | null>(null);
 
-const DURATION_OPTIONS = [
-  { label: "1 小时", value: "60" },
-  { label: "24 小时", value: "1440" },
-  { label: "7 天", value: "10080" },
-  { label: "30 天", value: "43200" },
-  { label: "永久", value: "permanent" },
-];
+const DURATION_OPTIONS = computed(() => [
+  { label: t("1 小时"), value: "60" },
+  { label: t("24 小时"), value: "1440" },
+  { label: t("7 天"), value: "10080" },
+  { label: t("30 天"), value: "43200" },
+  { label: t("永久"), value: "permanent" },
+]);
 
 const typeOptions = computed(() =>
   (Object.keys(BLACKLIST_TYPE_META) as BlacklistType[]).map((key) => ({
@@ -80,7 +81,7 @@ watch(
 async function handleSubmit() {
   if (props.submitting) return;
   if (!pattern.value.trim()) {
-    localError.value = "请填写要拦截的内容";
+    localError.value = t("请填写要拦截的内容");
     await nextTick();
     patternRef.value?.focus();
     return;
@@ -100,21 +101,21 @@ async function handleSubmit() {
 <template>
   <UiDialog
     :open="open"
-    title="添加黑名单规则"
-    description="保存后立即生效"
+    :title="t('添加黑名单规则')"
+    :description="t('保存后立即生效')"
     size="md"
     @update:open="(value) => !value && emit('close')"
   >
 
     <form id="quick-ban-form" class="space-y-4" @submit.prevent="handleSubmit">
       <div>
-        <label class="st-label st-label--required">规则类型</label>
-        <UiSelect v-model="type" :options="typeOptions" aria-label="规则类型" />
+        <label class="st-label st-label--required">{{ t("规则类型") }}</label>
+        <UiSelect v-model="type" :options="typeOptions" :aria-label="t('规则类型')" />
         <p class="st-hint">{{ currentMeta.hint }}</p>
       </div>
 
       <div>
-        <label class="st-label st-label--required" for="quick-ban-pattern">要拦截的内容</label>
+        <label class="st-label st-label--required" for="quick-ban-pattern">{{ t("要拦截的内容") }}</label>
         <el-input
           id="quick-ban-pattern"
           ref="patternRef"
@@ -129,7 +130,7 @@ async function handleSubmit() {
       </div>
 
       <div>
-        <label class="st-label st-label--required">有效期</label>
+        <label class="st-label st-label--required">{{ t("有效期") }}</label>
         <div class="grid grid-cols-3 gap-1.5 sm:grid-cols-5">
           <UiButton
             v-for="opt in DURATION_OPTIONS"
@@ -145,18 +146,18 @@ async function handleSubmit() {
       </div>
 
       <div>
-        <label class="st-label">备注</label>
+        <label class="st-label">{{ t("备注") }}</label>
         <el-input
           v-model="reason"
-          aria-label="备注"
-          placeholder="例如 高频异常调用 / 未知订阅来源"
+          :aria-label="t('备注')"
+          :placeholder="t('例如 高频异常调用 / 未知订阅来源')"
         />
       </div>
 
     </form>
     <template #footer>
       <UiButton variant="quiet" size="sm" :disabled="submitting" @click="emit('close')">
-        取消
+        {{ t("取消") }}
       </UiButton>
       <UiButton
         type="submit"
@@ -166,7 +167,7 @@ async function handleSubmit() {
         :loading="submitting"
       >
         <ShieldBan v-if="!submitting" class="h-3.5 w-3.5" />
-        {{ submitting ? "提交中..." : "确认添加" }}
+        {{ submitting ? t("提交中...") : t("确认添加") }}
       </UiButton>
     </template>
   </UiDialog>

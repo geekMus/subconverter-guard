@@ -1,20 +1,31 @@
+import { t } from "@shared/i18n";
 import type { ConverterTaskSummary } from "@shared/types";
 
-export const CONVERTER_TASK_ACTION_LABELS: Record<string, string> = {
-  install: "安装转换器",
-  uninstall: "卸载转换器",
-  start: "启动实例",
-  stop: "停止实例",
-  restart: "重启实例",
-  "check-update": "检查更新",
-  update: "更新实例",
-  rollback: "回滚实例",
-  configure: "修改容器配置",
-  "auto-update": "自动更新扫描",
-};
-
 export function converterTaskActionLabel(action: string): string {
-  return CONVERTER_TASK_ACTION_LABELS[action] ?? action;
+  switch (action) {
+    case "install":
+      return t("安装转换器");
+    case "uninstall":
+      return t("卸载转换器");
+    case "start":
+      return t("启动实例");
+    case "stop":
+      return t("停止实例");
+    case "restart":
+      return t("重启实例");
+    case "check-update":
+      return t("检查更新");
+    case "update":
+      return t("更新实例");
+    case "rollback":
+      return t("回滚实例");
+    case "configure":
+      return t("修改容器配置");
+    case "auto-update":
+      return t("自动更新扫描");
+    default:
+      return action;
+  }
 }
 
 export function isConverterTaskActive(
@@ -24,10 +35,10 @@ export function isConverterTaskActive(
 }
 
 export function converterTaskStatusLabel(status: string): string {
-  if (status === "queued") return "排队中";
-  if (status === "running") return "执行中";
-  if (status === "success") return "已完成";
-  if (status === "error") return "失败";
+  if (status === "queued") return t("排队中");
+  if (status === "running") return t("执行中");
+  if (status === "success") return t("已完成");
+  if (status === "error") return t("失败");
   return status;
 }
 
@@ -41,9 +52,12 @@ export function converterTaskStatusClass(status: string): string {
 
 export function formatTaskDuration(ms: number): string {
   const total = Math.max(0, Math.round(ms / 1000));
-  if (total < 60) return total + " 秒";
+  if (total < 60) return t("{seconds} 秒", { seconds: total });
   const minutes = Math.floor(total / 60);
   const seconds = total % 60;
-  if (minutes < 60) return minutes + " 分 " + seconds + " 秒";
-  return Math.floor(minutes / 60) + " 小时 " + (minutes % 60) + " 分";
+  if (minutes < 60) return t("{minutes} 分 {seconds} 秒", { minutes, seconds });
+  return t("{hours} 小时 {minutes} 分", {
+    hours: Math.floor(minutes / 60),
+    minutes: minutes % 60,
+  });
 }

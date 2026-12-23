@@ -41,6 +41,7 @@ use crate::short_links::{
 use crate::upstream::{Backend, encrypt_token, probe_backend};
 
 fn err_response(status: StatusCode, msg: &str) -> Response {
+    let msg = crate::i18n::localize(msg);
     (status, Json(json!({ "error": msg }))).into_response()
 }
 

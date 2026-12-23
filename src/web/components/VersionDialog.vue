@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@shared/i18n";
 import type { VersionCheckResponse } from "@shared/types";
 import { ExternalLink, RefreshCw, Server } from "lucide-vue-next";
 import { computed } from "vue";
@@ -25,11 +26,11 @@ const emit = defineEmits<{
 const currentLabel = computed(() => formatVersionLabel(props.info?.current ?? ""));
 const latestLabel = computed(() => (props.info?.latest ? formatVersionLabel(props.info.latest) : ""));
 const status = computed(() => {
-  if (props.loading && !props.info) return { label: "检查中", className: "", dot: false };
-  if (!props.info) return { label: "尚未检查", className: "", dot: false };
-  if (props.info.error) return { label: "检查失败", className: "st-pill--warn", dot: true };
-  if (props.info.updateAvailable) return { label: "发现新版本", className: "st-pill--accent", dot: true };
-  return { label: "已是最新", className: "st-pill--ok", dot: true };
+  if (props.loading && !props.info) return { label: t("检查中"), className: "", dot: false };
+  if (!props.info) return { label: t("尚未检查"), className: "", dot: false };
+  if (props.info.error) return { label: t("检查失败"), className: "st-pill--warn", dot: true };
+  if (props.info.updateAvailable) return { label: t("发现新版本"), className: "st-pill--accent", dot: true };
+  return { label: t("已是最新"), className: "st-pill--ok", dot: true };
 });
 const repoUrl = computed(() => props.info?.repoUrl || REPO_URL);
 const imageUrl = computed(() => props.info?.imageUrl || IMAGE_URL);
@@ -39,14 +40,14 @@ const imageName = computed(() => props.info?.image || IMAGE_NAME);
 <template>
   <UiDialog
     :open="open"
-    title="版本信息"
-    description="查看当前版本、检查更新与仓库地址"
+    :title="t('版本信息')"
+    :description="t('查看当前版本、检查更新与仓库地址')"
     size="sm"
     @update:open="emit('update:open', $event)"
   >
     <div class="st-version-hero">
       <div class="min-w-0">
-        <span class="st-version-hero-label">当前版本</span>
+        <span class="st-version-hero-label">{{ t("当前版本") }}</span>
         <span class="st-version-hero-value mono">{{ currentLabel || "—" }}</span>
       </div>
       <el-tag
@@ -59,47 +60,47 @@ const imageName = computed(() => props.info?.image || IMAGE_NAME);
 
     <div v-if="info?.updateAvailable" class="st-version-update">
       <p class="st-version-update-title">
-        发现新版本 <span class="mono">{{ latestLabel }}</span>
+        {{ t("发现新版本") }} <span class="mono">{{ latestLabel }}</span>
       </p>
       <p class="st-version-update-text">
-        当前版本落后于最新发布版本，可以拉取 {{ imageName }} 的最新镜像并重建容器。
+        {{ t("当前版本落后于最新发布版本，可以拉取 {image} 的最新镜像并重建容器。", { image: imageName }) }}
       </p>
     </div>
     <div v-else-if="info?.error" class="st-version-error">
-      无法检查更新：{{ info.error }}
+      {{ t("无法检查更新：{error}", { error: info.error }) }}
     </div>
 
     <dl class="st-version-rows">
       <div>
-        <dt>最新版本</dt>
-        <dd class="mono">{{ latestLabel || (loading ? "检查中..." : "—") }}</dd>
+        <dt>{{ t("最新版本") }}</dt>
+        <dd class="mono">{{ latestLabel || (loading ? t("检查中...") : "—") }}</dd>
       </div>
       <div>
-        <dt>镜像地址</dt>
+        <dt>{{ t("镜像地址") }}</dt>
         <dd class="mono">{{ imageName }}</dd>
       </div>
       <div>
-        <dt>上次检查</dt>
-        <dd>{{ info?.checkedAt ? formatTime(info.checkedAt) : "尚未检查" }}</dd>
+        <dt>{{ t("上次检查") }}</dt>
+        <dd>{{ info?.checkedAt ? formatTime(info.checkedAt) : t("尚未检查") }}</dd>
       </div>
     </dl>
 
     <div class="st-version-links">
       <a class="st-version-link" :href="repoUrl" target="_blank" rel="noopener noreferrer">
         <ExternalLink class="h-4 w-4 shrink-0" />
-        <span>GitHub 仓库</span>
+        <span>{{ t("GitHub 仓库") }}</span>
       </a>
       <a class="st-version-link" :href="imageUrl" target="_blank" rel="noopener noreferrer">
         <Server class="h-4 w-4 shrink-0" />
-        <span>镜像仓库</span>
+        <span>{{ t("镜像仓库") }}</span>
       </a>
     </div>
 
     <template #footer>
-      <UiButton variant="quiet" size="sm" @click="emit('update:open', false)">关闭</UiButton>
+      <UiButton variant="quiet" size="sm" @click="emit('update:open', false)">{{ t("关闭") }}</UiButton>
       <UiButton variant="primary" size="sm" :loading="loading" @click="emit('refresh')">
         <RefreshCw v-if="!loading" class="h-3.5 w-3.5" />
-        检查更新
+        {{ t("检查更新") }}
       </UiButton>
     </template>
   </UiDialog>

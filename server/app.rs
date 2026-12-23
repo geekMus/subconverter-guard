@@ -932,7 +932,7 @@ fn apply_public_brand(html: &str, brand_name: &str, brand_icon: &str) -> String 
     let mut out = html
         .replace(
             "aria-label=\"Subgate 首页\"",
-            &format!("aria-label=\"{} 首页\"", escaped),
+            &crate::i18n::localize(&format!("aria-label=\"{} 首页\"", escaped)),
         )
         .replace(
             "<span class=\"brand\">Subgate</span>",
@@ -976,9 +976,9 @@ fn render_public_error_page_with_brand(
         _ => ("请求失败", "Request Failed"),
     };
     let code = status.as_u16();
-    let body = format!(
+    let body = crate::i18n::localize(&format!(
         r##"<main class="stage"><section class="error-panel anim"><div class="err-code">{code}</div><h1>{heading}</h1><a class="back-btn" href="/">返回首页</a></section></main>"##
-    );
+    ));
     let name = brand_name.trim();
     let name = if name.is_empty() { "Subgate" } else { name };
     let title = format!("{code} · {}", escape_html_text(name));
@@ -1141,6 +1141,7 @@ fn accepts_gzip(headers: &HeaderMap) -> bool {
 }
 
 fn json_error_response(status: StatusCode, msg: &str) -> Response {
+    let msg = crate::i18n::localize(msg);
     let mut res = (status, Json(serde_json::json!({ "error": msg }))).into_response();
     res.headers_mut()
         .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
@@ -1553,6 +1554,7 @@ pub fn build_public_router(state: AppState) -> Router {
         .route("/api/public/short-links", post(create_public_short_link))
         .fallback(public_fallback_handler)
         .layer(map_response(public_cors_headers))
+        .layer(axum::middleware::from_fn(crate::i18n::locale_middleware))
         .with_state(state)
 }
 
@@ -1802,6 +1804,7 @@ pub fn build_admin_router(state: AppState) -> Router {
         .merge(protected_routes)
         .fallback(admin_fallback_handler)
         .layer(axum::middleware::from_fn(admin_security_headers))
+        .layer(axum::middleware::from_fn(crate::i18n::locale_middleware))
         .with_state(state)
 }
 
@@ -4567,7 +4570,7 @@ mod tests {
         assert_eq!(diff["added"][0]["name"], "D");
         assert_eq!(diff["removed"][0]["name"], "C");
         assert_eq!(diff["changed"][0]["name"], "B");
-        assert_eq!(diff["changed"][0]["fields"][0], "端口");
+        assert_eq!(diff["changed"][0]["fields"][0], "port");
         assert_eq!(diff["changed"][0]["before"]["port"], 443);
         assert_eq!(diff["changed"][0]["after"]["port"], 8443);
 

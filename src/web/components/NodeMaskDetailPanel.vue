@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@shared/i18n";
 import type { NodeMaskDetailSummary, NodeMaskTaskDetail } from "@shared/types";
 import {
   AlertTriangle,
@@ -31,11 +32,31 @@ const emit = defineEmits<{ retry: [] }>();
 
 const KIND_ORDER = ["host", "port", "path", "uuid", "credential"] as const;
 const KIND_META: Record<string, { label: string; tone: string }> = {
-  host: { label: "主机", tone: "blue" },
-  port: { label: "端口", tone: "amber" },
-  path: { label: "路径", tone: "violet" },
+  host: {
+    get label() {
+      return t("主机");
+    },
+    tone: "blue",
+  },
+  port: {
+    get label() {
+      return t("端口");
+    },
+    tone: "amber",
+  },
+  path: {
+    get label() {
+      return t("路径");
+    },
+    tone: "violet",
+  },
   uuid: { label: "UUID", tone: "cyan" },
-  credential: { label: "凭据", tone: "rose" },
+  credential: {
+    get label() {
+      return t("凭据");
+    },
+    tone: "rose",
+  },
 };
 const KNOWN_KINDS = new Set<string>(KIND_ORDER);
 
@@ -68,7 +89,7 @@ const kindCounts = computed(() => {
 });
 
 const kindTabs = computed(() => {
-  const tabs = [{ key: "all", label: "全部", count: details.value.length, tone: "all" }];
+  const tabs = [{ key: "all", label: t("全部"), count: details.value.length, tone: "all" }];
   for (const kind of KIND_ORDER) {
     const count = kindCounts.value[kind] ?? 0;
     if (count <= 0) continue;
@@ -127,7 +148,7 @@ const groupedDetails = computed(() => {
     .filter((key) => buckets.has(key))
     .map((key) => ({
       key,
-      label: key === "other" ? "其他" : kindLabel(key),
+      label: key === "other" ? t("其他") : kindLabel(key),
       tone: key === "other" ? "blue" : kindTone(key),
       items: buckets.get(key) ?? [],
     }));
@@ -139,37 +160,37 @@ const verify = computed(() => {
     return {
       tone: "pending",
       icon: Clock3,
-      title: "等待后端返回后还原",
-      desc: "后端返回后会自动还原真实值，并检查是否残留假数据。",
-      badge: "待还原",
+      title: t("等待后端返回后还原"),
+      desc: t("后端返回后会自动还原真实值，并检查是否残留假数据。"),
+      badge: t("待还原"),
     };
   }
   if (isFailed.value) {
     return {
       tone: s.verified ? "ok" : "danger",
       icon: s.verified ? ShieldCheck : AlertTriangle,
-      title: s.verified ? "还原校验通过" : "任务失败，未校验",
+      title: s.verified ? t("还原校验通过") : t("任务失败，未校验"),
       desc: s.verified
-        ? "返回结果中的假值已全部还原，未发现残留。"
-        : "请求已拒绝，临时假数据已清理，不会改用真实订阅。",
-      badge: s.verified ? "校验通过" : "未校验",
+        ? t("返回结果中的假值已全部还原，未发现残留。")
+        : t("请求已拒绝，临时假数据已清理，不会改用真实订阅。"),
+      badge: s.verified ? t("校验通过") : t("未校验"),
     };
   }
   if (s.verified) {
     return {
       tone: "ok",
       icon: ShieldCheck,
-      title: "还原校验通过",
-      desc: "返回结果中的假值已全部还原，未发现残留。",
-      badge: "校验通过",
+      title: t("还原校验通过"),
+      desc: t("返回结果中的假值已全部还原，未发现残留。"),
+      badge: t("校验通过"),
     };
   }
   return {
     tone: "warn",
     icon: AlertTriangle,
-    title: "还原校验未完成",
-    desc: "返回结果未通过校验，请结合处理记录排查。",
-    badge: "未校验",
+    title: t("还原校验未完成"),
+    desc: t("返回结果未通过校验，请结合处理记录排查。"),
+    badge: t("未校验"),
   };
 });
 
@@ -178,27 +199,27 @@ const statItems = computed(() => {
   const pending = isPending.value;
   return [
     {
-      label: "脱敏值",
+      label: t("脱敏值"),
       value: String(s.uniqueValues),
       hint:
         s.storedValues < s.uniqueValues
-          ? "已记录 " + String(s.storedValues) + " 项"
-          : "本次涉及的真实值",
+          ? t("已记录 {count} 项", { count: s.storedValues })
+          : t("本次涉及的真实值"),
     },
     {
-      label: "替换次数",
-      value: pending ? "—" : String(s.replacedTotal) + " 处",
-      hint: pending ? "等待后端返回" : "响应中还原的总次数",
+      label: t("替换次数"),
+      value: pending ? "—" : t("{count} 处", { count: s.replacedTotal }),
+      hint: pending ? t("等待后端返回") : t("响应中还原的总次数"),
     },
     {
-      label: "已还原",
-      value: pending ? "—" : String(s.usedValues) + " 个",
-      hint: pending ? "等待后端返回" : "已成功还原的值",
+      label: t("已还原"),
+      value: pending ? "—" : t("{count} 个", { count: s.usedValues }),
+      hint: pending ? t("等待后端返回") : t("已成功还原的值"),
     },
     {
-      label: "回调地址",
-      value: pending ? "—" : String(s.callbacks) + " 次",
-      hint: pending ? "等待后端返回" : "回调地址还原次数",
+      label: t("回调地址"),
+      value: pending ? "—" : t("{count} 次", { count: s.callbacks }),
+      hint: pending ? t("等待后端返回") : t("回调地址还原次数"),
     },
   ];
 });
@@ -222,8 +243,8 @@ function restoreTone(item: NodeMaskTaskDetail): string {
 }
 
 function restoreLabel(item: NodeMaskTaskDetail): string {
-  if (isPending.value) return "待还原";
-  return item.restored > 0 ? "还原 ×" + String(item.restored) : "未还原";
+  if (isPending.value) return t("待还原");
+  return item.restored > 0 ? t("还原 ×{count}", { count: item.restored }) : t("未还原");
 }
 
 function maskedValue(item: NodeMaskTaskDetail): string {
@@ -240,7 +261,7 @@ function maskedValue(item: NodeMaskTaskDetail): string {
 </script>
 
 <template>
-  <section class="nm-diff" aria-label="脱敏明细与还原校验">
+  <section class="nm-diff" :aria-label="t('脱敏明细与还原校验')">
     <div class="nm-diff-verify" :class="'is-' + verify.tone" role="status">
       <span class="nm-diff-verify-icon">
         <component :is="verify.icon" class="h-4 w-4" />
@@ -262,25 +283,25 @@ function maskedValue(item: NodeMaskTaskDetail): string {
 
     <div v-if="loading" class="nm-diff-state">
       <span class="st-spinner"></span>
-      <span>正在读取脱敏明细…</span>
+      <span>{{ t("正在读取脱敏明细…") }}</span>
     </div>
 
     <div v-else-if="error" class="nm-diff-state is-error" role="alert">
       <AlertTriangle class="h-4 w-4 shrink-0" />
       <div class="nm-diff-state-copy">
-        <p class="nm-diff-state-title">脱敏明细加载失败</p>
+        <p class="nm-diff-state-title">{{ t("脱敏明细加载失败") }}</p>
         <p class="nm-diff-state-desc">{{ error }}</p>
       </div>
       <UiButton variant="quiet" size="sm" @click="emit('retry')">
         <RefreshCw class="h-3.5 w-3.5" />
-        重试
+        {{ t("重试") }}
       </UiButton>
     </div>
 
     <template v-else-if="details.length > 0">
       <div class="nm-diff-toolbar">
         <div class="nm-diff-toolbar-main">
-          <div class="nm-diff-tabs" role="group" aria-label="按类别筛选脱敏明细">
+          <div class="nm-diff-tabs" role="group" :aria-label="t('按类别筛选脱敏明细')">
             <button
               v-for="tab in kindTabs"
               :key="tab.key"
@@ -303,31 +324,31 @@ function maskedValue(item: NodeMaskTaskDetail): string {
             :aria-pressed="onlyUnrestored"
             @click="toggleOnlyUnrestored"
           >
-            仅看未还原
+            {{ t("仅看未还原") }}
             <span class="nm-diff-tab-count">{{ unrestoredCount }}</span>
           </button>
         </div>
         <div class="nm-diff-legend" aria-hidden="true">
-          <span class="nm-diff-legend-item is-del"><b>-</b> 后端看到的假值</span>
-          <span class="nm-diff-legend-item is-add"><b>+</b> 还原后的真实值（已隐藏）</span>
+          <span class="nm-diff-legend-item is-del"><b>-</b> {{ t("后端看到的假值") }}</span>
+          <span class="nm-diff-legend-item is-add"><b>+</b> {{ t("还原后的真实值（已隐藏）") }}</span>
         </div>
       </div>
 
-      <div class="nm-diff-viewer" role="region" aria-label="脱敏对比明细" tabindex="0">
+      <div class="nm-diff-viewer" role="region" :aria-label="t('脱敏对比明细')" tabindex="0">
         <section v-for="group in groupedDetails" :key="group.key" class="nm-diff-group">
           <header class="nm-diff-hunk">
             <span class="nm-diff-hunk-mark" aria-hidden="true">@@</span>
             <span class="nm-diff-hunk-kind" :class="'nm-tone--' + group.tone">
               {{ group.label }}
             </span>
-            <span class="nm-diff-hunk-count">{{ group.items.length }} 项</span>
+            <span class="nm-diff-hunk-count">{{ t("{count} 项", { count: group.items.length }) }}</span>
           </header>
           <div v-for="item in group.items" :key="group.key + ':' + item.placeholder" class="nm-diff-entry">
             <div class="nm-diff-row nm-diff-row--del">
               <span class="nm-diff-gutter" aria-hidden="true">-</span>
               <code class="nm-diff-code">{{ item.placeholder }}</code>
               <span class="nm-diff-row-meta">
-                <span class="nm-diff-row-tag">假值</span>
+                <span class="nm-diff-row-tag">{{ t("假值") }}</span>
               </span>
             </div>
             <div class="nm-diff-row nm-diff-row--add" :class="restoreTone(item)">
@@ -335,7 +356,7 @@ function maskedValue(item: NodeMaskTaskDetail): string {
               <code class="nm-diff-code">{{ maskedValue(item) }}</code>
               <span class="nm-diff-row-meta">
                 <span class="nm-diff-meta-text">
-                  首字符 {{ item.hint || "—" }} · {{ item.length }} 位 · 出现 ×{{ item.occurrences }}
+                  {{ t("首字符 {hint} · {length} 位 · 出现 ×{count}", { hint: item.hint || "—", length: item.length, count: item.occurrences }) }}
                 </span>
                 <span class="nm-diff-restore" :class="restoreTone(item)">
                   {{ restoreLabel(item) }}
@@ -344,17 +365,17 @@ function maskedValue(item: NodeMaskTaskDetail): string {
             </div>
           </div>
         </section>
-        <p v-if="groupedDetails.length === 0" class="nm-diff-empty">当前筛选下没有明细项</p>
+        <p v-if="groupedDetails.length === 0" class="nm-diff-empty">{{ t("当前筛选下没有明细项") }}</p>
       </div>
 
       <p v-if="summary.truncated" class="nm-diff-trunc">
-        共 {{ summary.uniqueValues }} 个值，仅显示前 {{ summary.storedValues }} 条明细。
+        {{ t("共 {unique} 个值，仅显示前 {stored} 条明细。", { unique: summary.uniqueValues, stored: summary.storedValues }) }}
       </p>
     </template>
 
     <div v-else class="nm-diff-state">
       <Clock3 class="h-4 w-4 shrink-0" />
-      <span>该任务还没有脱敏明细。</span>
+      <span>{{ t("该任务还没有脱敏明细。") }}</span>
     </div>
   </section>
 </template>

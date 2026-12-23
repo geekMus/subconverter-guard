@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@shared/i18n";
 import type { ConverterTaskDetail, ConverterTaskSummary } from "@shared/types";
 import { Check, CheckCircle2, CircleX, Copy, FileText, RefreshCw } from "lucide-vue-next";
 import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
@@ -125,9 +126,9 @@ async function copyLogs() {
   try {
     await copyToClipboard(text);
     markCopied(logsCopyKey.value);
-    emit("notify", "操作日志已复制到剪贴板", "ok");
+    emit("notify", t("操作日志已复制到剪贴板"), "ok");
   } catch {
-    emit("notify", "复制失败，请手动复制", "err");
+    emit("notify", t("复制失败，请手动复制"), "err");
   }
 }
 </script>
@@ -135,25 +136,25 @@ async function copyLogs() {
 <template>
   <UiDialog
     :open="open"
-    title="操作记录"
-    description="查看转换器安装、卸载、更新等操作的实时进度与日志输出；关闭后任务仍会在后台继续执行"
+    :title="t('操作记录')"
+    :description="t('查看转换器安装、卸载、更新等操作的实时进度与日志输出；关闭后任务仍会在后台继续执行')"
     size="xl"
     @update:open="emit('update:open', $event)"
   >
     <div class="st-task-center">
       <aside class="st-task-sidebar">
         <div class="st-task-sidebar-head">
-          <span class="st-task-sidebar-title">最近操作</span>
+          <span class="st-task-sidebar-title">{{ t("最近操作") }}</span>
           <span class="st-task-sidebar-count">
-            {{ activeCount > 0 ? activeCount + " 个进行中" : tasks.length + " 条记录" }}
+            {{ activeCount > 0 ? t("{count} 个进行中", { count: activeCount }) : t("{count} 条记录", { count: tasks.length }) }}
           </span>
         </div>
         <div v-if="tasks.length === 0" class="st-task-list-empty">
           <FileText class="h-5 w-5" />
-          <p>暂无操作记录</p>
-          <p>安装转换器或执行启动、更新、卸载等操作后，会在这里显示进度与日志。</p>
+          <p>{{ t("暂无操作记录") }}</p>
+          <p>{{ t("安装转换器或执行启动、更新、卸载等操作后，会在这里显示进度与日志。") }}</p>
         </div>
-        <div v-else class="st-task-list" role="listbox" aria-label="操作记录列表">
+        <div v-else class="st-task-list" role="listbox" :aria-label="t('操作记录列表')">
           <el-button
             v-for="task in tasks"
             :key="task.id"
@@ -192,11 +193,11 @@ async function copyLogs() {
       <section class="st-task-detail">
         <div v-if="!detail && detailLoading" class="st-task-detail-empty">
           <RefreshCw class="h-4 w-4 animate-spin" />
-          <p>正在加载操作详情...</p>
+          <p>{{ t("正在加载操作详情...") }}</p>
         </div>
         <div v-else-if="!detail" class="st-task-detail-empty">
           <FileText class="h-5 w-5" />
-          <p>从左侧选择一条操作记录查看进度与日志</p>
+          <p>{{ t("从左侧选择一条操作记录查看进度与日志") }}</p>
         </div>
         <template v-else>
           <header class="st-task-detail-head">
@@ -221,7 +222,7 @@ async function copyLogs() {
                 <el-tag class="st-pill st-pill--dot" :class="statusPillClass">
                   {{ converterTaskStatusLabel(detail.status) }}
                 </el-tag>
-                <span class="st-task-elapsed">耗时 {{ elapsedText }}</span>
+                <span class="st-task-elapsed">{{ t("耗时 {duration}", { duration: elapsedText }) }}</span>
               </div>
             </div>
             <div v-if="detailActive" class="st-task-progress" aria-hidden="true">
@@ -234,8 +235,8 @@ async function copyLogs() {
             <div class="st-task-console-head">
               <span class="st-task-console-title">
                 <FileText class="h-3.5 w-3.5" />
-                实时日志
-                <span class="st-task-log-count">{{ detail.logs.length }} 行</span>
+                {{ t("实时日志") }}
+                <span class="st-task-log-count">{{ t("{count} 行", { count: detail.logs.length }) }}</span>
               </span>
               <span class="st-task-console-actions">
                 <el-button
@@ -246,21 +247,21 @@ async function copyLogs() {
                   :aria-pressed="autoScroll"
                   @click="toggleAutoScroll"
                 >
-                  自动滚动
+                  {{ t("自动滚动") }}
                 </el-button>
                 <el-button
                   native-type="button"
                   text
                   class="st-task-console-btn"
                   :class="{ 'is-copied': isCopied(logsCopyKey) }"
-                  :title="isCopied(logsCopyKey) ? '已复制日志' : '复制日志'"
-                  :aria-label="isCopied(logsCopyKey) ? '已复制日志' : '复制日志'"
+                  :title="isCopied(logsCopyKey) ? t('已复制日志') : t('复制日志')"
+                  :aria-label="isCopied(logsCopyKey) ? t('已复制日志') : t('复制日志')"
                   :disabled="detail.logs.length === 0"
                   @click="copyLogs"
                 >
                   <Check v-if="isCopied(logsCopyKey)" class="h-3 w-3" />
                   <Copy v-else class="h-3 w-3" />
-                  {{ isCopied(logsCopyKey) ? "已复制" : "复制日志" }}
+                  {{ isCopied(logsCopyKey) ? t("已复制") : t("复制日志") }}
                 </el-button>
               </span>
             </div>
@@ -271,7 +272,7 @@ async function copyLogs() {
               aria-live="polite"
               @scroll.passive="onLogScroll"
             >
-              <p v-if="detail.logs.length === 0" class="st-task-console-empty">等待日志输出...</p>
+              <p v-if="detail.logs.length === 0" class="st-task-console-empty">{{ t("等待日志输出...") }}</p>
               <div
                 v-for="(line, index) in detail.logs"
                 :key="index"
@@ -285,10 +286,10 @@ async function copyLogs() {
           </div>
 
           <footer class="st-task-detail-foot">
-            <span class="mono">任务 #{{ detail.id }}</span>
-            <span>创建 {{ formatTime(detail.createdAt) }}</span>
-            <span v-if="detail.finishedAt">结束 {{ formatTime(detail.finishedAt) }}</span>
-            <span v-else-if="detail.startedAt">开始 {{ formatTime(detail.startedAt) }}</span>
+            <span class="mono">{{ t("任务 #{id}", { id: detail.id }) }}</span>
+            <span>{{ t("创建于 {time}", { time: formatTime(detail.createdAt) }) }}</span>
+            <span v-if="detail.finishedAt">{{ t("结束于 {time}", { time: formatTime(detail.finishedAt) }) }}</span>
+            <span v-else-if="detail.startedAt">{{ t("开始于 {time}", { time: formatTime(detail.startedAt) }) }}</span>
           </footer>
         </template>
       </section>
@@ -296,9 +297,9 @@ async function copyLogs() {
     <template #footer>
       <UiButton variant="quiet" size="sm" :loading="detailLoading" @click="emit('refresh')">
         <RefreshCw v-if="!detailLoading" class="h-3.5 w-3.5" />
-        刷新
+        {{ t("刷新") }}
       </UiButton>
-      <UiButton variant="quiet" size="sm" @click="emit('update:open', false)">关闭</UiButton>
+      <UiButton variant="quiet" size="sm" @click="emit('update:open', false)">{{ t("关闭") }}</UiButton>
     </template>
   </UiDialog>
 </template>

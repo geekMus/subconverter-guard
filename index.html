@@ -18,6 +18,17 @@
     <meta name="generator" content="Vite" />
     <meta name="description" content="Subgate 是一个独立设计实现的订阅转换防护网关与运维控制台。" />
     <title>Subgate · 订阅转换防护后台</title>
+    <script>
+      (function () {
+        try {
+          if (localStorage.getItem("sg_locale") === "en") {
+            document.title = "Subgate · Subscription Conversion Admin";
+            var m = document.querySelector('meta[name="description"]');
+            if (m) m.content = "Subgate is an independently designed subscription conversion protection gateway and operations console.";
+          }
+        } catch (e) {}
+      })();
+    </script>
     <script type="application/ld+json" id="project-jsonld">
       {
         "@context": "https://schema.org",

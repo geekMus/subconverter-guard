@@ -44,8 +44,9 @@ Vite 代理约定：管理后台的 `/api` 与 `/metrics` 代理到管理端口 
 | `bun run build:server` / `bun run build` | `cargo build --release` / 前端构建后构建后端 |
 | `bun run typecheck` | `vue-tsc -p tsconfig.web.json --noEmit` |
 | `bun run check:workflows` | 校验 GitHub Actions 工作流规则与 action 版本 |
+| `bun run check:i18n` | 校验前端 / 后端国际化词库覆盖、占位符一致性与源码残留中文 |
 | `bun run check:rust` | `cargo clippy --all-targets -- -D warnings` |
-| `bun run check` | 工作流校验 + Vue 类型检查 + 前端构建（不运行 Rust 检查与测试） |
+| `bun run check` | 国际化校验 + 工作流校验 + Vue 类型检查 + 前端构建（不运行 Rust 检查与测试） |
 | `bun run test` | `cargo test`（后端单元 / 集成测试） |
 
 生产构建后的手动启动：导出所需环境变量后运行 `./target/release/subgate`（二进制不读取 `.env` 文件，`.env` 仅由 Compose 等工具加载）。
@@ -64,10 +65,19 @@ bun run test
 
 按改动类型追加：修改 `.github/workflows/**` 或校验脚本时运行 `bun run check:workflows`；只改前端可单独运行 `bun run typecheck` / `bun run build:web`；只改后端可在已有 `dist/web` 与 `dist/public` 时单独运行 `bun run check:rust` / `cargo test`。
 
-- `bun run check` 执行工作流校验、`vue-tsc` 类型检查与 `vite build`（后台与公开页），不运行单元测试。
+- `bun run check` 执行国际化词库校验、工作流校验、`vue-tsc` 类型检查与 `vite build`（后台与公开页），不运行单元测试。
 - `bun run check:rust` 需先有 `dist/web` 与 `dist/public`，确保后端与测试代码零 Clippy 告警。
 - `bun run test` 当前仅为 `cargo test`；项目尚未配置前端单元测试框架与覆盖率阈值，如需引入请先与维护者确认并同步 `package.json`、文档与 CI。
 - CI 中 `quality-checks.yml` 在推送 `dev` 与面向 `main` / `dev` 的 PR 时运行 `bun run check` 及 Rust 静态检查 / 单元测试，由 `质量检查门槛` 汇总。`publish-image.yml` 在 `main` 上先运行 `bun run check` 与 `bun run test` 再构建镜像。本地与 CI 都不会自动验证远端 Actions 运行结果，需在 Actions 页面确认。
+
+---
+
+### 国际化（i18n）约定
+
+- 支持中文（默认）与英文；用户语言保存在 `localStorage` 的 `sg_locale`，后台与公开页顶栏（登录页右上角）提供切换入口，`html lang`、标题与 Element Plus 语言同步更新。
+- 前端统一通过 `@shared/i18n` 的 `t("中文源文案", params)` 取文案：中文即源码键，英文词典位于 `src/shared/i18n.en.ts`、`src/web/i18n/parts/*.ts`（后台）与 `src/public/i18n/messages.ts`（公开页）。
+- 后端面向界面的错误与提示通过 `Accept-Language`（含 `en` 返回英文，缺省或 `zh` 返回中文）本地化，词库位于 `server/i18n_messages.json`，由 `server/i18n.rs` 的请求中间件统一处理 JSON 消息字段。
+- 新增或修改文案后运行 `bun run check:i18n`；`bun run check` 已包含该步骤。
 
 ---
 
@@ -78,7 +88,7 @@ server/          Rust 后端（Axum、SQLite、上游代理、管理 API、版�
 src/web/         Vue 3 管理后台与页面（含 src/web/assets/brand-mark.svg 默认品牌图标）
 src/public/      Vue 3 公开订阅转换页（独立轻量入口，构建到 dist/public，通过 /ui/ 提供资源）
 src/shared/      前后端共享类型
-scripts/         开发启动脚本（dev.ts / dev-server.ts）与工作流校验脚本（check-workflows.ts）
+scripts/         开发启动脚本（dev.ts / dev-server.ts）、工作流校验（check-workflows.ts）与国际化校验（check-i18n.ts）
 docs/            使用、部署、开发与运维文档（索引见 docs/README.md）
 .github/         GitHub Actions 工作流、Issue / PR 模板与 Release 分类配置
 build.rs         注入版本号、提交号、分支、构建时间与发布标记

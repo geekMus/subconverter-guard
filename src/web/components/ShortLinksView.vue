@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@shared/i18n";
 import type { RuntimeSettings, ShortLinkRecord, ShortLinkUpdateInput } from "@shared/types";
 import {
   Check,
@@ -46,27 +47,27 @@ function targetCopyKey(link: ShortLinkRecord): string {
   return `short-link:${link.id}:target`;
 }
 
-const STATUS_FILTERS = [
-  { value: "all", label: "全部状态" },
-  { value: "active", label: "有效" },
-  { value: "expired", label: "已过期" },
-  { value: "disabled", label: "已禁用" },
-];
+const STATUS_FILTERS = computed(() => [
+  { value: "all", label: t("全部状态") },
+  { value: "active", label: t("有效") },
+  { value: "expired", label: t("已过期") },
+  { value: "disabled", label: t("已禁用") },
+]);
 
-const columns: DataTableColumn<ShortLinkRecord>[] = [
-  { key: "code", label: "短链", minWidth: 190, tabletMinWidth: 160, mobileMinWidth: 160 },
+const columns = computed<DataTableColumn<ShortLinkRecord>[]>(() => [
+  { key: "code", label: t("短链"), minWidth: 190, tabletMinWidth: 160, mobileMinWidth: 160 },
   {
     key: "target",
-    label: "对应转换链接",
+    label: t("对应转换链接"),
     minWidth: 230,
     tabletMinWidth: 170,
     thClass: "hidden md:table-cell",
     tdClass: "hidden max-w-[340px] md:table-cell",
   },
-  { key: "status", label: "状态", width: 136, tabletWidth: 126, mobileWidth: 96 },
+  { key: "status", label: t("状态"), width: 136, tabletWidth: 126, mobileWidth: 96 },
   {
     key: "expiry",
-    label: "到期时间",
+    label: t("到期时间"),
     width: 172,
     tabletWidth: 150,
     thClass: "hidden lg:table-cell",
@@ -74,13 +75,13 @@ const columns: DataTableColumn<ShortLinkRecord>[] = [
   },
   {
     key: "access",
-    label: "访问",
+    label: t("访问"),
     width: 118,
     thClass: "hidden xl:table-cell",
     tdClass: "hidden whitespace-nowrap xl:table-cell",
   },
-  { key: "actions", label: "操作", align: "right", fixed: "right", width: 152, tabletWidth: 148, mobileWidth: 86 },
-];
+  { key: "actions", label: t("操作"), align: "right", fixed: "right", width: 152, tabletWidth: 148, mobileWidth: 86 },
+]);
 
 const settings = ref<RuntimeSettings | null>(null);
 const nowMs = ref(Date.now());
@@ -102,8 +103,8 @@ const publicBase = computed(() =>
 
 const emptyText = computed(() =>
   appliedFilters.query || appliedFilters.status !== "all"
-    ? "当前筛选条件下暂无短链"
-    : "暂无短链",
+    ? t("当前筛选条件下暂无短链")
+    : t("暂无短链"),
 );
 
 function statusOf(link: ShortLinkRecord): "active" | "expired" | "disabled" {
@@ -114,9 +115,9 @@ function statusOf(link: ShortLinkRecord): "active" | "expired" | "disabled" {
 
 function statusLabel(link: ShortLinkRecord): string {
   const status = statusOf(link);
-  if (status === "active") return "有效";
-  if (status === "expired") return "已过期";
-  return "已禁用";
+  if (status === "active") return t("有效");
+  if (status === "expired") return t("已过期");
+  return t("已禁用");
 }
 
 function statusClass(link: ShortLinkRecord): string {
@@ -135,15 +136,15 @@ function statusTextClass(link: ShortLinkRecord): string {
 
 function remainingText(link: ShortLinkRecord): string {
   const status = statusOf(link);
-  if (status === "disabled") return "已禁用";
+  if (status === "disabled") return t("已禁用");
   const diff = link.expiresAt - nowMs.value;
-  if (diff <= 0) return "已过期";
+  if (diff <= 0) return t("已过期");
   const days = Math.floor(diff / 86_400_000);
   const hours = Math.floor((diff % 86_400_000) / 3_600_000);
-  if (days > 0) return `剩余 ${days} 天`;
-  if (hours > 0) return `剩余 ${hours} 小时`;
+  if (days > 0) return t("剩余 {days} 天", { days });
+  if (hours > 0) return t("剩余 {hours} 小时", { hours });
   const minutes = Math.max(1, Math.floor(diff / 60_000));
-  return `剩余 ${minutes} 分钟`;
+  return t("剩余 {minutes} 分钟", { minutes });
 }
 
 function shortUrlOf(link: ShortLinkRecord): string {
@@ -158,18 +159,18 @@ async function copyValue(text: string, label: string, key: string) {
   try {
     await copyToClipboard(text);
     markCopied(key);
-    emit("notify", `${label}已复制`, "ok");
+    emit("notify", t("{label}已复制", { label }), "ok");
   } catch {
-    emit("notify", "复制失败，请手动复制", "err");
+    emit("notify", t("复制失败，请手动复制"), "err");
   }
 }
 
 function copyShortLink(link: ShortLinkRecord) {
-  void copyValue(shortUrlOf(link), "短链地址", shortCopyKey(link));
+  void copyValue(shortUrlOf(link), t("短链地址"), shortCopyKey(link));
 }
 
 function copyTargetLink(link: ShortLinkRecord) {
-  void copyValue(targetUrlOf(link), "转换链接", targetCopyKey(link));
+  void copyValue(targetUrlOf(link), t("转换链接"), targetCopyKey(link));
 }
 
 async function loadSettings() {
@@ -202,7 +203,13 @@ async function load() {
     pageSize.value = result.pageSize;
   } catch (err) {
     if (seq === loadSeq) {
-      emit("notify", `加载短链失败：${err instanceof Error ? err.message : "未知错误"}`, "err");
+      emit(
+        "notify",
+        t("加载短链失败：{reason}", {
+          reason: err instanceof Error ? err.message : t("未知错误"),
+        }),
+        "err",
+      );
     }
   } finally {
     if (seq === loadSeq) {
@@ -263,11 +270,11 @@ async function submitCreate() {
   if (creating.value) return;
   const targetPath = createForm.targetPath.trim();
   if (!targetPath) {
-    createError.value = "请填写目标转换链接";
+    createError.value = t("请填写目标转换链接");
     return;
   }
   if (!Number.isInteger(createForm.ttlDays) || createForm.ttlDays < 1 || createForm.ttlDays > 3650) {
-    createError.value = "有效期需为 1-3650 天的整数";
+    createError.value = t("有效期需为 1-3650 天的整数");
     return;
   }
   createError.value = "";
@@ -282,10 +289,10 @@ async function submitCreate() {
     createOpen.value = false;
     page.value = 1;
     await load();
-    emit("notify", `短链 /d/${link.code} 已创建`, "ok");
+    emit("notify", t("短链 /d/{code} 已创建", { code: link.code }), "ok");
   } catch (err) {
-    createError.value = err instanceof Error ? err.message : "短链创建失败";
-    emit("notify", `创建失败：${createError.value}`, "err");
+    createError.value = err instanceof Error ? err.message : t("短链创建失败");
+    emit("notify", t("创建失败：{reason}", { reason: createError.value }), "err");
   } finally {
     creating.value = false;
   }
@@ -345,9 +352,15 @@ async function toggleLink(link: ShortLinkRecord) {
   try {
     const updated = await api.updateShortLink(link.id, { enabled: !link.enabled });
     replaceLink(updated);
-    emit("notify", updated.enabled ? "短链已启用" : "短链已禁用", "ok");
+    emit("notify", updated.enabled ? t("短链已启用") : t("短链已禁用"), "ok");
   } catch (err) {
-    emit("notify", `操作失败：${err instanceof Error ? err.message : "未知错误"}`, "err");
+    emit(
+      "notify",
+      t("操作失败：{reason}", {
+        reason: err instanceof Error ? err.message : t("未知错误"),
+      }),
+      "err",
+    );
   } finally {
     togglingIds.delete(link.id);
   }
@@ -357,7 +370,7 @@ async function saveEdit() {
   const current = selected.value;
   if (!current || savingEdit.value) return;
   if (!Number.isInteger(editForm.ttlDays) || editForm.ttlDays < 1 || editForm.ttlDays > 3650) {
-    editError.value = "有效期需为 1-3650 天的整数";
+    editError.value = t("有效期需为 1-3650 天的整数");
     return;
   }
   const patch: ShortLinkUpdateInput = {};
@@ -366,7 +379,7 @@ async function saveEdit() {
   if (editForm.ttlDays !== current.ttlDays) patch.ttlDays = editForm.ttlDays;
   if (editForm.enabled !== current.enabled) patch.enabled = editForm.enabled;
   if (Object.keys(patch).length === 0) {
-    editError.value = "没有需要保存的更改";
+    editError.value = t("没有需要保存的更改");
     return;
   }
   savingEdit.value = true;
@@ -374,11 +387,11 @@ async function saveEdit() {
   try {
     const updated = await api.updateShortLink(current.id, patch);
     replaceLink(updated);
-    emit("notify", "短链已更新", "ok");
+    emit("notify", t("短链已更新"), "ok");
     void load();
   } catch (err) {
-    editError.value = err instanceof Error ? err.message : "短链更新失败";
-    emit("notify", `更新失败：${editError.value}`, "err");
+    editError.value = err instanceof Error ? err.message : t("短链更新失败");
+    emit("notify", t("更新失败：{reason}", { reason: editError.value }), "err");
   } finally {
     savingEdit.value = false;
   }
@@ -392,11 +405,11 @@ async function renewSelected() {
   try {
     const updated = await api.updateShortLink(current.id, { ttlDays: current.ttlDays });
     replaceLink(updated);
-    emit("notify", `已按 ${updated.ttlDays} 天续期`, "ok");
+    emit("notify", t("已按 {days} 天续期", { days: updated.ttlDays }), "ok");
     void load();
   } catch (err) {
-    editError.value = err instanceof Error ? err.message : "续期失败";
-    emit("notify", `续期失败：${editError.value}`, "err");
+    editError.value = err instanceof Error ? err.message : t("续期失败");
+    emit("notify", t("续期失败：{reason}", { reason: editError.value }), "err");
   } finally {
     renewing.value = false;
   }
@@ -421,11 +434,17 @@ async function confirmDelete() {
       else selected.value = null;
     }
     pendingDelete.value = null;
-    emit("notify", "短链已删除", "ok");
+    emit("notify", t("短链已删除"), "ok");
     if (items.value.length === 1 && page.value > 1) page.value -= 1;
     await load();
   } catch (err) {
-    emit("notify", `删除失败：${err instanceof Error ? err.message : "未知错误"}`, "err");
+    emit(
+      "notify",
+      t("删除失败：{reason}", {
+        reason: err instanceof Error ? err.message : t("未知错误"),
+      }),
+      "err",
+    );
   } finally {
     deleting.value = false;
   }
@@ -448,82 +467,82 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="st-page st-page--fill st-page--list">
-    <UiPageLoading v-if="!ready" label="正在加载短链..." />
+    <UiPageLoading v-if="!ready" :label="t('正在加载短链...')" />
     <template v-else>
       <form class="st-card st-toolbar-card st-shortlink-toolbar" @submit.prevent="applyFilters">
         <div class="flex flex-wrap items-end justify-between gap-2">
           <div class="flex w-full min-w-0 flex-wrap items-end gap-2 sm:contents">
             <label class="st-filter-field w-full min-w-0 sm:w-auto sm:min-w-[240px] sm:flex-1">
-              <span class="st-filter-label">关键词</span>
-              <el-input v-model="filters.query" placeholder="短码、备注或目标链接" clearable>
+              <span class="st-filter-label">{{ t("关键词") }}</span>
+              <el-input v-model="filters.query" :placeholder="t('短码、备注或目标链接')" clearable>
                 <template #prefix>
                   <Search class="h-3.5 w-3.5" />
                 </template>
               </el-input>
             </label>
             <div class="st-filter-field w-[132px]">
-              <span class="st-filter-label">状态</span>
-              <UiSelect v-model="filters.status" :options="STATUS_FILTERS" aria-label="按短链状态筛选" />
+              <span class="st-filter-label">{{ t("状态") }}</span>
+              <UiSelect v-model="filters.status" :options="STATUS_FILTERS" :aria-label="t('按短链状态筛选')" />
             </div>
             <div class="flex shrink-0 items-center gap-2">
-              <UiButton type="submit" variant="primary" size="sm" class="px-3">筛选</UiButton>
-              <UiButton variant="ghost" size="sm" class="px-2.5" @click="resetFilters">重置</UiButton>
+              <UiButton type="submit" variant="primary" size="sm" class="px-3">{{ t("筛选") }}</UiButton>
+              <UiButton variant="ghost" size="sm" class="px-2.5" @click="resetFilters">{{ t("重置") }}</UiButton>
             </div>
           </div>
           <div class="st-shortlink-actions flex w-full shrink-0 items-center justify-end gap-2 sm:ml-auto sm:w-auto">
             <UiButton :disabled="loading" variant="quiet" size="sm" @click="load">
               <RefreshCw class="h-3.5 w-3.5" :class="{ 'animate-spin': loading }" />
-              <span class="hidden sm:inline">刷新</span>
+              <span class="hidden sm:inline">{{ t("刷新") }}</span>
             </UiButton>
             <UiButton variant="primary" size="sm" @click="openCreate">
               <Plus class="h-3.5 w-3.5" />
-              新建短链
+              {{ t("新建短链") }}
             </UiButton>
           </div>
         </div>
       </form>
 
-      <section class="st-card st-shortlink-summary" aria-label="短链概览">
+      <section class="st-card st-shortlink-summary" :aria-label="t('短链概览')">
         <div class="st-shortlink-summary-head">
-          <h2 class="st-card-title">短链概览</h2>
+          <h2 class="st-card-title">{{ t("短链概览") }}</h2>
           <UiButton variant="quiet" size="sm" @click="emit('openPublicSettings')">
             <Settings class="h-3.5 w-3.5" />
-            短链设置
+            {{ t("短链设置") }}
           </UiButton>
         </div>
         <div class="st-shortlink-summary-grid">
           <div class="st-shortlink-summary-item">
-            <span class="st-shortlink-summary-label">服务状态</span>
+            <span class="st-shortlink-summary-label">{{ t("服务状态") }}</span>
             <span class="st-shortlink-summary-value">
               <span
                 class="st-status-dot"
                 :class="settings ? (settings.shortLinkEnabled ? 'is-on' : 'is-off') : ''"
               ></span>
-              {{ settings ? (settings.shortLinkEnabled ? "已开启" : "已关闭") : "—" }}
+              {{ settings ? (settings.shortLinkEnabled ? t("已开启") : t("已关闭")) : "—" }}
             </span>
           </div>
           <div class="st-shortlink-summary-item">
-            <span class="st-shortlink-summary-label">默认有效期</span>
+            <span class="st-shortlink-summary-label">{{ t("默认有效期") }}</span>
             <span class="st-shortlink-summary-value">
-              {{ settings ? `${settings.shortLinkDefaultTtlDays} 天` : "—" }}
+              {{ settings ? t("{count} 天", { count: settings.shortLinkDefaultTtlDays }) : "—" }}
             </span>
           </div>
           <div class="st-shortlink-summary-item">
-            <span class="st-shortlink-summary-label">访问续期</span>
+            <span class="st-shortlink-summary-label">{{ t("访问续期") }}</span>
             <span class="st-shortlink-summary-value">
-              {{ settings ? (settings.shortLinkSlidingRenewal ? "自动顺延" : "关闭") : "—" }}
+              {{ settings ? (settings.shortLinkSlidingRenewal ? t("自动顺延") : t("关闭")) : "—" }}
             </span>
           </div>
           <div class="st-shortlink-summary-item">
-            <span class="st-shortlink-summary-label">创建限频</span>
+            <span class="st-shortlink-summary-label">{{ t("创建限频") }}</span>
             <span class="st-shortlink-summary-value">
-              {{ settings ? `${settings.shortLinkCreatePerMinute} 次/分钟/IP` : "—" }}
+              {{ settings ? t("{count} 次/分钟/IP", { count: settings.shortLinkCreatePerMinute }) : "—" }}
             </span>
           </div>
           <div class="st-shortlink-summary-item st-shortlink-summary-item--url">
-            <span class="st-shortlink-summary-label">公开访问地址</span>
-            <span class="st-shortlink-summary-value mono" :title="publicBase || '未配置'">
-              {{ publicBase || "未配置" }}
+            <span class="st-shortlink-summary-label">{{ t("公开访问地址") }}</span>
+            <span class="st-shortlink-summary-value mono" :title="publicBase || t('未配置')">
+              {{ publicBase || t("未配置") }}
             </span>
           </div>
         </div>
@@ -534,7 +553,7 @@ onBeforeUnmount(() => {
           :columns="columns"
           :rows="items"
           :row-key="(row) => row.id"
-          label="短链列表"
+          :label="t('短链列表')"
           :loading="loading && items.length === 0"
           :skeleton-rows="4"
           :empty="!loading && items.length === 0"
@@ -551,7 +570,7 @@ onBeforeUnmount(() => {
               <div v-if="row.note" class="mt-1 truncate text-[12px] text-ink-3" :title="row.note">
                 {{ row.note }}
               </div>
-              <div v-else class="mt-1 text-[12px] text-ink-3">未填写备注</div>
+              <div v-else class="mt-1 text-[12px] text-ink-3">{{ t("未填写备注") }}</div>
             </div>
           </template>
           <template #cell-target="{ row }">
@@ -559,7 +578,7 @@ onBeforeUnmount(() => {
               {{ targetUrlOf(row) }}
             </div>
             <div class="mt-1 text-[12px] text-ink-3">
-              {{ row.ttlDays }} 天有效期
+              {{ t("{count} 天有效期", { count: row.ttlDays }) }}
             </div>
           </template>
           <template #cell-status="{ row }">
@@ -567,7 +586,7 @@ onBeforeUnmount(() => {
               <UiSwitch
                 :model-value="row.enabled"
                 :disabled="togglingIds.has(row.id)"
-                :label="row.enabled ? '禁用短链' : '启用短链'"
+                :label="row.enabled ? t('禁用短链') : t('启用短链')"
                 @update:model-value="toggleLink(row)"
               />
               <el-tag class="st-pill st-pill--dot" :class="statusClass(row)">{{ statusLabel(row) }}</el-tag>
@@ -578,9 +597,9 @@ onBeforeUnmount(() => {
             <div class="mt-1 text-[11.5px] font-medium" :class="statusTextClass(row)">{{ remainingText(row) }}</div>
           </template>
           <template #cell-access="{ row }">
-            <div class="mono text-[13px] font-medium text-ink">{{ row.accessCount.toLocaleString() }} 次</div>
+            <div class="mono text-[13px] font-medium text-ink">{{ t("{count} 次", { count: row.accessCount.toLocaleString() }) }}</div>
             <div class="mt-1 whitespace-nowrap text-[11.5px] text-ink-3">
-              {{ row.lastAccessedAt ? formatTime(row.lastAccessedAt) : "尚未访问" }}
+              {{ row.lastAccessedAt ? formatTime(row.lastAccessedAt) : t("尚未访问") }}
             </div>
           </template>
           <template #cell-actions="{ row }">
@@ -590,26 +609,26 @@ onBeforeUnmount(() => {
                 size="sm"
                 class="st-copy-compact"
                 :class="{ 'is-copied': isCopied(shortCopyKey(row)) }"
-                :title="isCopied(shortCopyKey(row)) ? '已复制短链' : '复制短链'"
-                :aria-label="isCopied(shortCopyKey(row)) ? '已复制短链' : '复制短链'"
+                :title="isCopied(shortCopyKey(row)) ? t('已复制短链') : t('复制短链')"
+                :aria-label="isCopied(shortCopyKey(row)) ? t('已复制短链') : t('复制短链')"
                 @click.stop="copyShortLink(row)"
               >
                 <Check v-if="isCopied(shortCopyKey(row))" class="h-3.5 w-3.5" />
                 <Copy v-else class="h-3.5 w-3.5" />
-                {{ isCopied(shortCopyKey(row)) ? "已复制" : "复制" }}
+                {{ isCopied(shortCopyKey(row)) ? t("已复制") : t("复制") }}
               </UiButton>
               <el-button
                 class="st-el-icon-btn"
-                title="查看详情"
-                aria-label="查看详情"
+                :title="t('查看详情')"
+                :aria-label="t('查看详情')"
                 @click.stop="openDetail(row)"
               >
                 <Eye class="h-3.5 w-3.5" />
               </el-button>
               <el-button
                 class="st-el-icon-btn st-el-icon-btn--danger"
-                title="删除短链"
-                aria-label="删除短链"
+                :title="t('删除短链')"
+                :aria-label="t('删除短链')"
                 @click.stop="requestDelete(row)"
               >
                 <Trash2 class="h-3.5 w-3.5" />
@@ -617,7 +636,7 @@ onBeforeUnmount(() => {
             </div>
           </template>
           <template #mobile="{ row }">
-            <MobileCard clickable aria-label="查看短链详情" @click="openDetail(row)">
+            <MobileCard clickable :aria-label="t('查看短链详情')" @click="openDetail(row)">
               <template #title>
                 <el-tag class="st-pill st-pill--dot" :class="statusClass(row)">{{ statusLabel(row) }}</el-tag>
                 <code class="st-mcard-primary">/d/{{ row.code }}</code>
@@ -626,19 +645,19 @@ onBeforeUnmount(() => {
                 <ChevronRight class="h-4 w-4 shrink-0" aria-hidden="true" />
               </template>
               <template #subtitle>
-                {{ row.note || "未填写备注" }}
+                {{ row.note || t("未填写备注") }}
               </template>
               <span class="st-mcard-url" :title="targetUrlOf(row)">{{ targetUrlOf(row) }}</span>
               <div class="st-mcard-facts">
                 <span class="st-mcard-facts__item">
-                  到期 <span class="mono">{{ formatFullTime(row.expiresAt) }}</span>
+                  {{ t("到期") }} <span class="mono">{{ formatFullTime(row.expiresAt) }}</span>
                 </span>
                 <span class="st-mcard-facts__item" :class="statusTextClass(row)">{{ remainingText(row) }}</span>
                 <span class="st-mcard-facts__item">
-                  访问 <span class="mono">{{ row.accessCount.toLocaleString() }} 次</span>
+                  {{ t("访问") }} <span class="mono">{{ t("{count} 次", { count: row.accessCount.toLocaleString() }) }}</span>
                 </span>
                 <span class="st-mcard-facts__item">
-                  最近 <span class="mono">{{ row.lastAccessedAt ? formatTime(row.lastAccessedAt) : "尚未访问" }}</span>
+                  {{ t("最近") }} <span class="mono">{{ row.lastAccessedAt ? formatTime(row.lastAccessedAt) : t("尚未访问") }}</span>
                 </span>
               </div>
               <template #footer>
@@ -646,10 +665,10 @@ onBeforeUnmount(() => {
                   <UiSwitch
                     :model-value="row.enabled"
                     :disabled="togglingIds.has(row.id)"
-                    :label="row.enabled ? '禁用短链' : '启用短链'"
+                    :label="row.enabled ? t('禁用短链') : t('启用短链')"
                     @update:model-value="toggleLink(row)"
                   />
-                  {{ row.enabled ? "已启用" : "已禁用" }}
+                  {{ row.enabled ? t("已启用") : t("已禁用") }}
                 </span>
                 <div class="st-mcard-actions">
                   <UiButton
@@ -657,18 +676,18 @@ onBeforeUnmount(() => {
                     size="sm"
                     class="st-copy-compact"
                     :class="{ 'is-copied': isCopied(shortCopyKey(row)) }"
-                    :title="isCopied(shortCopyKey(row)) ? '已复制短链' : '复制短链'"
-                    :aria-label="isCopied(shortCopyKey(row)) ? '已复制短链' : '复制短链'"
+                    :title="isCopied(shortCopyKey(row)) ? t('已复制短链') : t('复制短链')"
+                    :aria-label="isCopied(shortCopyKey(row)) ? t('已复制短链') : t('复制短链')"
                     @click.stop="copyShortLink(row)"
                   >
                     <Check v-if="isCopied(shortCopyKey(row))" class="h-3.5 w-3.5" />
                     <Copy v-else class="h-3.5 w-3.5" />
-                    {{ isCopied(shortCopyKey(row)) ? "已复制" : "复制" }}
+                    {{ isCopied(shortCopyKey(row)) ? t("已复制") : t("复制") }}
                   </UiButton>
                   <el-button
                     class="st-el-icon-btn st-el-icon-btn--danger"
-                    title="删除短链"
-                    aria-label="删除短链"
+                    :title="t('删除短链')"
+                    :aria-label="t('删除短链')"
                     @click="requestDelete(row)"
                   >
                     <Trash2 class="h-4 w-4" />
@@ -678,14 +697,14 @@ onBeforeUnmount(() => {
             </MobileCard>
           </template>
           <template #empty>
-            <EmptyState :icon="Link2" :title="emptyText" description="可以在公开页生成短链接，也可以点击「新建短链」手动创建。" />
+            <EmptyState :icon="Link2" :title="emptyText" :description="t('可以在公开页生成短链接，也可以点击「新建短链」手动创建。')" />
           </template>
         </DataTable>
         <UiPagination
           :total="total"
           :page="page"
           :page-size="pageSize"
-          unit="条短链"
+          :unit="t('条短链')"
           :disabled="loading"
           @update:page="onPageChange"
           @update:page-size="onPageSizeChange"
@@ -695,13 +714,13 @@ onBeforeUnmount(() => {
       <UiDialog
         :open="createOpen"
         size="md"
-        title="新建短链"
-        description="短链只指向本站 /sub 转换链接，访问时复用防护、缓存与请求日志。"
+        :title="t('新建短链')"
+        :description="t('短链只指向本站 /sub 转换链接，访问时复用防护、缓存与请求日志。')"
         @update:open="(value) => !value && !creating && (createOpen = false)"
       >
         <form id="shortlink-create-form" class="space-y-4" @submit.prevent="submitCreate">
           <div>
-            <label class="st-label st-label--required">目标转换链接</label>
+            <label class="st-label st-label--required">{{ t("目标转换链接") }}</label>
             <el-input
               v-model="createForm.targetPath"
               type="textarea"
@@ -709,36 +728,36 @@ onBeforeUnmount(() => {
               class="mono"
               placeholder="/sub?target=clash&url=https%3A%2F%2Fexample.com%2Fsub"
             />
-            <p class="st-hint">可以粘贴 /sub?... 或同域名的完整链接，保存时会自动整理并校验参数。</p>
+            <p class="st-hint">{{ t("可以粘贴 /sub?... 或同域名的完整链接，保存时会自动整理并校验参数。") }}</p>
           </div>
           <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
-              <label class="st-label">自定义短码（可选）</label>
-              <el-input v-model="createForm.code" placeholder="例如 my-link" maxlength="32" />
-              <p class="st-hint">小写字母、数字和短横线，3-32 位；留空则随机生成 8 位短码。</p>
+              <label class="st-label">{{ t("自定义短码（可选）") }}</label>
+              <el-input v-model="createForm.code" :placeholder="t('例如 my-link')" maxlength="32" />
+              <p class="st-hint">{{ t("小写字母、数字和短横线，3-32 位；留空则随机生成 8 位短码。") }}</p>
             </div>
             <div>
-              <label class="st-label st-label--required">有效期（天）</label>
+              <label class="st-label st-label--required">{{ t("有效期（天）") }}</label>
               <el-input-number
                 v-model="createForm.ttlDays"
-                aria-label="短链有效期（天）"
+                :aria-label="t('短链有效期（天）')"
                 :min="1"
                 :max="3650"
                 class="st-el-number mono"
               />
-              <p class="st-hint">默认值来自「公开页 → 短链」；后续有效访问会按这个天数顺延。</p>
+              <p class="st-hint">{{ t("默认值来自「公开页 → 短链」；后续有效访问会按这个天数顺延。") }}</p>
             </div>
           </div>
           <div>
-            <label class="st-label">备注（可选）</label>
-            <el-input v-model="createForm.note" maxlength="80" placeholder="例如：机场 A 的 Clash 订阅" />
+            <label class="st-label">{{ t("备注（可选）") }}</label>
+            <el-input v-model="createForm.note" maxlength="80" :placeholder="t('例如：机场 A 的 Clash 订阅')" />
           </div>
           <p v-if="createError" class="st-field-error" role="alert">{{ createError }}</p>
         </form>
         <template #footer>
-          <UiButton variant="quiet" size="sm" :disabled="creating" @click="createOpen = false">取消</UiButton>
+          <UiButton variant="quiet" size="sm" :disabled="creating" @click="createOpen = false">{{ t("取消") }}</UiButton>
           <UiButton variant="primary" size="sm" :loading="creating" @click="submitCreate">
-            {{ creating ? "创建中..." : "创建短链" }}
+            {{ creating ? t("创建中...") : t("创建短链") }}
           </UiButton>
         </template>
       </UiDialog>
@@ -746,21 +765,21 @@ onBeforeUnmount(() => {
       <UiDialog
         :open="detailOpen"
         size="lg"
-        :title="selected ? `短链详情 · /d/${selected.code}` : '短链详情'"
-        :description="selected ? `创建于 ${formatFullTime(selected.createdAt)}` : undefined"
+        :title="selected ? t('短链详情 · /d/{code}', { code: selected.code }) : t('短链详情')"
+        :description="selected ? t('创建于 {time}', { time: formatFullTime(selected.createdAt) }) : undefined"
         @update:open="onDetailOpenChange"
         @closed="onDetailClosed"
       >
         <div v-if="selected" class="st-shortlink-detail space-y-6">
           <div class="flex flex-wrap items-center gap-2">
             <el-tag class="st-pill st-pill--dot" :class="statusClass(selected)">{{ statusLabel(selected) }}</el-tag>
-            <el-tag class="st-pill">有效期 {{ selected.ttlDays }} 天</el-tag>
-            <el-tag class="st-pill">访问 {{ selected.accessCount.toLocaleString() }} 次</el-tag>
+            <el-tag class="st-pill">{{ t("有效期 {count} 天", { count: selected.ttlDays }) }}</el-tag>
+            <el-tag class="st-pill">{{ t("访问 {count} 次", { count: selected.accessCount.toLocaleString() }) }}</el-tag>
             <el-tag v-if="selected.note" class="st-pill">{{ selected.note }}</el-tag>
           </div>
 
           <section class="space-y-2.5">
-            <p class="st-rule-title">短链地址</p>
+            <p class="st-rule-title">{{ t("短链地址") }}</p>
             <div class="flex items-start gap-2 rounded-field border border-line bg-soft px-3 py-2">
               <code class="mono min-w-0 flex-1 break-all text-[12px] leading-relaxed text-ink">{{ shortUrlOf(selected) }}</code>
               <UiButton
@@ -768,22 +787,22 @@ onBeforeUnmount(() => {
                 size="sm"
                 class="st-copy-compact shrink-0"
                 :class="{ 'is-copied': isCopied(shortCopyKey(selected)) }"
-                :title="isCopied(shortCopyKey(selected)) ? '已复制短链地址' : '复制短链地址'"
-                :aria-label="isCopied(shortCopyKey(selected)) ? '已复制短链地址' : '复制短链地址'"
+                :title="isCopied(shortCopyKey(selected)) ? t('已复制短链地址') : t('复制短链地址')"
+                :aria-label="isCopied(shortCopyKey(selected)) ? t('已复制短链地址') : t('复制短链地址')"
                 @click="copyShortLink(selected)"
               >
                 <Check v-if="isCopied(shortCopyKey(selected))" class="h-3.5 w-3.5" />
                 <Copy v-else class="h-3.5 w-3.5" />
-                {{ isCopied(shortCopyKey(selected)) ? "已复制" : "复制" }}
+                {{ isCopied(shortCopyKey(selected)) ? t("已复制") : t("复制") }}
               </UiButton>
             </div>
             <p v-if="!publicBase" class="st-hint">
-              还没有配置公开访问地址，目前会显示和复制相对路径；可以到「公开页 → 短链」填写完整域名。
+              {{ t("还没有配置公开访问地址，目前会显示和复制相对路径；可以到「公开页 → 短链」填写完整域名。") }}
             </p>
           </section>
 
           <section class="space-y-2.5">
-            <p class="st-rule-title">对应完整转换链接</p>
+            <p class="st-rule-title">{{ t("对应完整转换链接") }}</p>
             <div class="flex items-start gap-2 rounded-field border border-line bg-soft px-3 py-2">
               <code class="mono min-w-0 flex-1 break-all text-[12px] leading-relaxed text-ink">{{ targetUrlOf(selected) }}</code>
               <UiButton
@@ -791,72 +810,72 @@ onBeforeUnmount(() => {
                 size="sm"
                 class="st-copy-compact shrink-0"
                 :class="{ 'is-copied': isCopied(targetCopyKey(selected)) }"
-                :title="isCopied(targetCopyKey(selected)) ? '已复制转换链接' : '复制转换链接'"
-                :aria-label="isCopied(targetCopyKey(selected)) ? '已复制转换链接' : '复制转换链接'"
+                :title="isCopied(targetCopyKey(selected)) ? t('已复制转换链接') : t('复制转换链接')"
+                :aria-label="isCopied(targetCopyKey(selected)) ? t('已复制转换链接') : t('复制转换链接')"
                 @click="copyTargetLink(selected)"
               >
                 <Check v-if="isCopied(targetCopyKey(selected))" class="h-3.5 w-3.5" />
                 <Copy v-else class="h-3.5 w-3.5" />
-                {{ isCopied(targetCopyKey(selected)) ? "已复制" : "复制" }}
+                {{ isCopied(targetCopyKey(selected)) ? t("已复制") : t("复制") }}
               </UiButton>
             </div>
             <p class="st-hint">
-              访问 /d/{{ selected.code }} 会直接走该 /sub 链接的转换、防护、缓存与日志流程；请求日志里会同时记录短码和完整链接。
+              {{ t("访问 /d/{code} 会直接走该 /sub 链接的转换、防护、缓存与日志流程；请求日志里会同时记录短码和完整链接。", { code: selected.code }) }}
             </p>
           </section>
 
           <section class="space-y-2.5">
-            <p class="st-rule-title">有效期与访问</p>
+            <p class="st-rule-title">{{ t("有效期与访问") }}</p>
             <dl class="grid grid-cols-2 gap-3 rounded-card border border-line bg-soft p-4">
               <div>
-                <dt class="text-[12px] text-ink-3">到期时间</dt>
+                <dt class="text-[12px] text-ink-3">{{ t("到期时间") }}</dt>
                 <dd class="mono mt-1 break-all text-[13px] text-ink">
                   {{ formatFullTime(selected.expiresAt) }}
-                  <span class="text-ink-3">（{{ remainingText(selected) }}）</span>
+                  <span class="text-ink-3">{{ t("（{text}）", { text: remainingText(selected) }) }}</span>
                 </dd>
               </div>
               <div>
-                <dt class="text-[12px] text-ink-3">最近访问</dt>
+                <dt class="text-[12px] text-ink-3">{{ t("最近访问") }}</dt>
                 <dd class="mono mt-1 text-[13px] text-ink">
-                  {{ selected.lastAccessedAt ? formatFullTime(selected.lastAccessedAt) : "尚未访问" }}
+                  {{ selected.lastAccessedAt ? formatFullTime(selected.lastAccessedAt) : t("尚未访问") }}
                 </dd>
               </div>
               <div>
-                <dt class="text-[12px] text-ink-3">创建时间</dt>
+                <dt class="text-[12px] text-ink-3">{{ t("创建时间") }}</dt>
                 <dd class="mono mt-1 text-[13px] text-ink">{{ formatFullTime(selected.createdAt) }}</dd>
               </div>
               <div>
-                <dt class="text-[12px] text-ink-3">最近更新</dt>
+                <dt class="text-[12px] text-ink-3">{{ t("最近更新") }}</dt>
                 <dd class="mono mt-1 text-[13px] text-ink">{{ formatFullTime(selected.updatedAt) }}</dd>
               </div>
             </dl>
           </section>
 
           <section class="space-y-3">
-            <p class="st-rule-title">编辑短链</p>
+            <p class="st-rule-title">{{ t("编辑短链") }}</p>
             <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div>
-                <label class="st-label">备注</label>
-                <el-input v-model="editForm.note" maxlength="80" placeholder="可选备注" />
+                <label class="st-label">{{ t("备注") }}</label>
+                <el-input v-model="editForm.note" maxlength="80" :placeholder="t('可选备注')" />
               </div>
               <div>
-                <label class="st-label">有效期（天）</label>
+                <label class="st-label">{{ t("有效期（天）") }}</label>
                 <el-input-number
                   v-model="editForm.ttlDays"
-                  aria-label="短链有效期（天）"
+                  :aria-label="t('短链有效期（天）')"
                   :min="1"
                   :max="3650"
                   class="st-el-number mono"
                 />
-                <p class="st-hint">修改有效期会从当前时间重新计算到期时间。</p>
+                <p class="st-hint">{{ t("修改有效期会从当前时间重新计算到期时间。") }}</p>
               </div>
             </div>
             <div class="flex items-start justify-between gap-4 rounded-card border border-line bg-soft p-3.5">
               <div>
-                <h4 class="st-settings-block-title">启用短链</h4>
-                <p class="st-settings-block-desc">禁用后 /d/{{ selected.code }} 返回 404，短链记录和统计保留</p>
+                <h4 class="st-settings-block-title">{{ t("启用短链") }}</h4>
+                <p class="st-settings-block-desc">{{ t("禁用后 /d/{code} 返回 404，短链记录和统计保留", { code: selected.code }) }}</p>
               </div>
-              <UiSwitch v-model="editForm.enabled" label="启用短链" />
+              <UiSwitch v-model="editForm.enabled" :label="t('启用短链')" />
             </div>
             <p v-if="editError" class="st-field-error" role="alert">{{ editError }}</p>
           </section>
@@ -869,16 +888,16 @@ onBeforeUnmount(() => {
               :disabled="!selected || savingEdit || renewing"
               @click="selected && requestDelete(selected)"
             >
-              <Trash2 class="h-3.5 w-3.5" /> 删除
+              <Trash2 class="h-3.5 w-3.5" /> {{ t("删除") }}
             </UiButton>
             <div class="flex flex-wrap items-center justify-end gap-2">
-              <UiButton variant="quiet" size="sm" :disabled="savingEdit || renewing" @click="closeDetail">关闭</UiButton>
+              <UiButton variant="quiet" size="sm" :disabled="savingEdit || renewing" @click="closeDetail">{{ t("关闭") }}</UiButton>
               <UiButton variant="quiet" size="sm" :disabled="!selected || renewing || savingEdit" @click="renewSelected">
                 <RotateCcw class="h-3.5 w-3.5" :class="{ 'animate-spin': renewing }" />
-                按 {{ selected?.ttlDays ?? 90 }} 天续期
+                {{ t("按 {days} 天续期", { days: selected?.ttlDays ?? 90 }) }}
               </UiButton>
               <UiButton variant="primary" size="sm" :loading="savingEdit" :disabled="renewing" @click="saveEdit">
-                保存修改
+                {{ t("保存修改") }}
               </UiButton>
             </div>
           </div>
@@ -887,9 +906,9 @@ onBeforeUnmount(() => {
 
       <ConfirmDialog
         :open="pendingDelete !== null"
-        title="删除短链"
-        :message="pendingDelete ? `确认删除短链 /d/${pendingDelete.code} 吗？删除后该短链立即失效且无法恢复，历史请求日志仍会保留。` : ''"
-        confirm-label="删除短链"
+        :title="t('删除短链')"
+        :message="pendingDelete ? t('确认删除短链 /d/{code} 吗？删除后该短链立即失效且无法恢复，历史请求日志仍会保留。', { code: pendingDelete.code }) : ''"
+        :confirm-label="t('删除短链')"
         :loading="deleting"
         @update:open="(value) => !value && !deleting && (pendingDelete = null)"
         @confirm="confirmDelete"

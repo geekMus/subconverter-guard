@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { localeTag, t } from "@shared/i18n";
 import type { BackendListResponse, BackendView, DashboardStats } from "@shared/types";
 import { Activity, Gauge, Globe, RefreshCw, Server, ShieldBan, Users } from "lucide-vue-next";
 import { computed, watch } from "vue";
@@ -35,10 +36,10 @@ watch(
   { immediate: true },
 );
 
-const OVERVIEW_RANGE_OPTIONS = [
-  { value: "24", label: "近 24 小时" },
-  { value: "168", label: "近 7 天" },
-];
+const OVERVIEW_RANGE_OPTIONS = computed(() => [
+  { value: "24", label: t("近 24 小时") },
+  { value: "168", label: t("近 7 天") },
+]);
 const hoursValue = computed({
   get: () => String(props.hours ?? 24),
   set: (value: string) => emit("changeHours", Number(value)),
@@ -49,46 +50,60 @@ const poolStrategy = computed(() => routingStrategyLabel(props.pool?.routing.str
 const rangeLabel = computed(() => formatTimeWindow(props.stats?.windowHours ?? props.hours ?? 24));
 
 function backendState(b: BackendView): { label: string; className: string } {
-  if (!b.enabled) return { label: "已停用", className: "" };
-  if (b.drain) return { label: "已暂停接新请求", className: "st-pill--warn" };
-  if (b.circuit === "open") return { label: "已自动暂停", className: "st-pill--danger" };
-  if (b.circuit === "half_open") return { label: "正在尝试恢复", className: "st-pill--warn" };
-  if (!b.online) return { label: "离线", className: "st-pill--danger" };
-  return { label: "在线", className: "st-pill--ok" };
+  if (!b.enabled) return { label: t("已停用"), className: "" };
+  if (b.drain) return { label: t("已暂停接新请求"), className: "st-pill--warn" };
+  if (b.circuit === "open") return { label: t("已自动暂停"), className: "st-pill--danger" };
+  if (b.circuit === "half_open") return { label: t("正在尝试恢复"), className: "st-pill--warn" };
+  if (!b.online) return { label: t("离线"), className: "st-pill--danger" };
+  return { label: t("在线"), className: "st-pill--ok" };
 }
 
 const cards = computed(() => {
   const s = props.stats;
   return [
     {
-      label: "今日请求",
+      label: t("今日请求"),
       icon: Activity,
       tone: "blue",
       value: s ? s.todayRequests.toLocaleString() : "—",
       sub: s
-        ? `${rangeLabel.value} · 共 ${s.totalRequests.toLocaleString()} 次 · 缓存命中 ${s.cacheHits.toLocaleString()} 次`
-        : "等待数据",
+        ? t("{range} · 共 {total} 次 · 缓存命中 {cacheHits} 次", {
+            range: rangeLabel.value,
+            total: s.totalRequests.toLocaleString(localeTag()),
+            cacheHits: s.cacheHits.toLocaleString(localeTag()),
+          })
+        : t("等待数据"),
     },
     {
-      label: "已拦截",
+      label: t("已拦截"),
       icon: ShieldBan,
       tone: "rose",
       value: s ? (s.blockedRequests + s.ratelimitedRequests).toLocaleString() : "—",
-      sub: s ? `黑名单 ${s.blockedRequests} · 限流 ${s.ratelimitedRequests}` : "等待数据",
+      sub: s
+        ? t("黑名单 {blocked} · 限流 {limited}", {
+            blocked: s.blockedRequests.toLocaleString(localeTag()),
+            limited: s.ratelimitedRequests.toLocaleString(localeTag()),
+          })
+        : t("等待数据"),
     },
     {
-      label: "活跃 IP",
+      label: t("活跃 IP"),
       icon: Users,
       tone: "cyan",
       value: s ? s.uniqueIps.toLocaleString() : "—",
-      sub: s ? `${rangeLabel.value} · 独立客户端` : "等待数据",
+      sub: s ? t("{range} · 独立客户端", { range: rangeLabel.value }) : t("等待数据"),
     },
     {
-      label: "平均耗时",
+      label: t("平均耗时"),
       icon: Gauge,
       tone: "amber",
       value: s ? `${s.avgLatencyMs} ms` : "—",
-      sub: s ? `后端异常 ${s.errorRequests} 次 · 自动切换 ${s.failoverRequests} 次` : "等待数据",
+      sub: s
+        ? t("后端异常 {errors} 次 · 自动切换 {failovers} 次", {
+            errors: s.errorRequests.toLocaleString(localeTag()),
+            failovers: s.failoverRequests.toLocaleString(localeTag()),
+          })
+        : t("等待数据"),
     },
   ];
 });
@@ -98,38 +113,38 @@ const rankingGroups = computed(() => {
   return [
     {
       key: "ips",
-      title: "高频客户端 IP",
+      title: t("高频客户端 IP"),
       icon: Users,
       tone: "cyan",
-      empty: "暂无客户端访问记录",
+      empty: t("暂无客户端访问记录"),
       items: (s?.topIps ?? []).slice(0, 5),
       banType: "ip" as const,
-      banReason: "来自概览：高频客户端 IP",
-      banTitle: "将该客户端 IP 加入黑名单",
+      banReason: t("来自概览：高频客户端 IP"),
+      banTitle: t("将该客户端 IP 加入黑名单"),
       filter: (value: string) => ({ ip: value }),
     },
     {
       key: "subids",
-      title: "高频订阅 ID",
+      title: t("高频订阅 ID"),
       icon: Activity,
       tone: "violet",
-      empty: "暂无识别到的订阅 ID",
+      empty: t("暂无识别到的订阅 ID"),
       items: (s?.topSubIds ?? []).slice(0, 5),
       banType: "sub_id" as const,
-      banReason: "来自概览：高频订阅 ID",
-      banTitle: "将该订阅 ID 加入黑名单",
+      banReason: t("来自概览：高频订阅 ID"),
+      banTitle: t("将该订阅 ID 加入黑名单"),
       filter: (value: string) => ({ subId: value }),
     },
     {
       key: "domains",
-      title: "高频订阅域名",
+      title: t("高频订阅域名"),
       icon: Globe,
       tone: "amber",
-      empty: "暂无订阅域名",
+      empty: t("暂无订阅域名"),
       items: (s?.topDomains ?? []).slice(0, 5),
       banType: "domain" as const,
-      banReason: "来自概览：高频域名",
-      banTitle: "将该域名加入黑名单",
+      banReason: t("来自概览：高频域名"),
+      banTitle: t("将该域名加入黑名单"),
       filter: (value: string) => ({ domain: value }),
     },
   ];
@@ -139,7 +154,7 @@ const rankingGroups = computed(() => {
 
 <template>
   <div class="st-page st-overview st-page--fill">
-    <section class="st-metric-grid" aria-label="运行概览指标">
+    <section class="st-metric-grid" :aria-label="t('运行概览指标')">
       <article
         v-for="card in cards"
         :key="card.label"
@@ -162,21 +177,21 @@ const rankingGroups = computed(() => {
         <header class="st-card-head">
           <div class="st-card-head-main">
             <span class="st-head-icon st-head-icon--blue"><Activity class="h-3.5 w-3.5" /></span>
-            <h2 class="st-card-title">请求与拦截趋势</h2>
+            <h2 class="st-card-title">{{ t("请求与拦截趋势") }}</h2>
           </div>
           <div class="st-card-head-actions">
             <div class="w-[112px] shrink-0">
-              <UiSelect v-model="hoursValue" :options="OVERVIEW_RANGE_OPTIONS" aria-label="概览统计时间范围" />
+              <UiSelect v-model="hoursValue" :options="OVERVIEW_RANGE_OPTIONS" :aria-label="t('概览统计时间范围')" />
             </div>
             <div class="st-chart-legend">
-              <span><i style="background: var(--st-chart-1)" />放行</span>
-              <span><i style="background: var(--st-danger)" />拦截</span>
-              <span><i style="background: var(--st-warn)" />异常</span>
+              <span><i style="background: var(--st-chart-1)" />{{ t("放行") }}</span>
+              <span><i style="background: var(--st-danger)" />{{ t("拦截") }}</span>
+              <span><i style="background: var(--st-warn)" />{{ t("异常") }}</span>
             </div>
             <el-button
               class="st-el-icon-btn st-el-icon-btn--sm"
-              title="刷新数据"
-              aria-label="刷新数据"
+              :title="t('刷新数据')"
+              :aria-label="t('刷新数据')"
               :disabled="loading"
               @click="emit('refresh')"
             >
@@ -197,8 +212,8 @@ const rankingGroups = computed(() => {
           <div class="st-card-head-main">
             <span class="st-head-icon st-head-icon--teal"><Server class="h-3.5 w-3.5" /></span>
             <div class="min-w-0">
-              <h2 class="st-card-title">后端池</h2>
-              <p class="st-card-meta">{{ poolStrategy }} · 最多尝试 {{ pool?.routing.maxAttempts ?? 2 }} 次</p>
+              <h2 class="st-card-title">{{ t("后端池") }}</h2>
+              <p class="st-card-meta">{{ t("{strategy} · 最多尝试 {count} 次", { strategy: poolStrategy, count: pool?.routing.maxAttempts ?? 2 }) }}</p>
             </div>
           </div>
           <div class="st-card-head-actions">
@@ -214,13 +229,13 @@ const rankingGroups = computed(() => {
             >
               {{
                 !pool
-                  ? "检测中"
+                  ? t("检测中")
                   : pool.summary.enabled === 0
-                    ? "未启用"
-                    : `${pool.summary.healthy}/${pool.summary.enabled} 在线`
+                    ? t("未启用")
+                    : t("{healthy}/{enabled} 在线", { healthy: pool.summary.healthy, enabled: pool.summary.enabled })
               }}
             </el-tag>
-            <el-button link class="st-link-btn" @click="emit('manageBackends')">管理</el-button>
+            <el-button link class="st-link-btn" @click="emit('manageBackends')">{{ t("管理") }}</el-button>
           </div>
         </header>
 
@@ -240,13 +255,13 @@ const rankingGroups = computed(() => {
               <span class="mono text-ink-2">
                 {{ formatLatencyMs(b.ewmaLatencyMs ?? b.probeLatencyMs) }}
               </span>
-              <span>权重 {{ b.weight }}</span>
+              <span>{{ t("权重 {weight}", { weight: b.weight }) }}</span>
             </div>
           </div>
           <el-empty
             v-if="poolBackends.length === 0"
             :image-size="34"
-            description="尚未配置后端"
+            :description="t('尚未配置后端')"
             class="st-empty-inline"
           >
             <template #image>
@@ -257,51 +272,51 @@ const rankingGroups = computed(() => {
       </section>
     </div>
 
-    <section v-if="stats && stats.totalRequests === 0" class="st-flat-section" aria-label="快速开始">
+    <section v-if="stats && stats.totalRequests === 0" class="st-flat-section" :aria-label="t('快速开始')">
       <div class="st-card-head-main">
         <span class="st-head-icon st-head-icon--blue"><Activity class="h-3.5 w-3.5" /></span>
-        <h2 class="st-card-title">开始使用 {{ branding.name }}</h2>
-        <el-tag class="st-pill">3 步完成</el-tag>
+        <h2 class="st-card-title">{{ t("开始使用 {name}", { name: branding.name }) }}</h2>
+        <el-tag class="st-pill">{{ t("3 步完成") }}</el-tag>
       </div>
       <div class="grid grid-cols-1 gap-2.5 md:grid-cols-3">
         <div class="rounded-card border border-line bg-surface p-3">
           <div class="flex items-center gap-2">
             <el-tag class="st-pill pill-index mono">1</el-tag>
-            <p class="text-xs font-medium text-ink">配置转换入口</p>
+            <p class="text-xs font-medium text-ink">{{ t("配置转换入口") }}</p>
           </div>
           <p class="mt-1.5 text-[11px] leading-relaxed text-ink-3">
-            客户端使用公网地址的 <code class="st-code">/sub</code> 作为订阅入口，通过 <code class="st-code">target</code> 指定目标格式，并通过 <code class="st-code">url</code> 传入原始订阅链接。
+            {{ t("客户端使用公网地址的") }} <code class="st-code">/sub</code> {{ t("作为订阅入口，通过") }} <code class="st-code">target</code> {{ t("指定目标格式，并通过") }} <code class="st-code">url</code> {{ t("传入原始订阅链接。") }}
           </p>
         </div>
         <div class="rounded-card border border-line bg-surface p-3">
           <div class="flex items-center gap-2">
             <el-tag class="st-pill pill-index mono">2</el-tag>
-            <p class="text-xs font-medium text-ink">准备转换后端</p>
+            <p class="text-xs font-medium text-ink">{{ t("准备转换后端") }}</p>
           </div>
           <p class="mt-1.5 text-[11px] leading-relaxed text-ink-3">
-            关联已部署的转换器，或安装内置 subconverter 实例。
+            {{ t("关联已部署的转换器，或安装内置 subconverter 实例。") }}
           </p>
           <div class="mt-2 flex flex-wrap gap-1.5">
-            <UiButton size="sm" variant="quiet" class="h-7 px-2.5" @click="emit('manageBackends')">前往后端</UiButton>
-            <UiButton size="sm" variant="quiet" class="h-7 px-2.5" @click="emit('manageConverters')">安装转换器</UiButton>
+            <UiButton size="sm" variant="quiet" class="h-7 px-2.5" @click="emit('manageBackends')">{{ t("前往后端") }}</UiButton>
+            <UiButton size="sm" variant="quiet" class="h-7 px-2.5" @click="emit('manageConverters')">{{ t("安装转换器") }}</UiButton>
           </div>
         </div>
         <div class="rounded-card border border-line bg-surface p-3">
           <div class="flex items-center gap-2">
             <el-tag class="st-pill pill-index mono">3</el-tag>
-            <p class="text-xs font-medium text-ink">查看日志与防护</p>
+            <p class="text-xs font-medium text-ink">{{ t("查看日志与防护") }}</p>
           </div>
           <p class="mt-1.5 text-[11px] leading-relaxed text-ink-3">
-            有请求后就可以查看请求日志和订阅统计，也可以按需配置黑名单和限流。
+            {{ t("有请求后就可以查看请求日志和订阅统计，也可以按需配置黑名单和限流。") }}
           </p>
           <div class="mt-2">
-            <UiButton size="sm" variant="quiet" class="h-7 px-2.5" @click="emit('jumpToLogs', {})">打开请求日志</UiButton>
+            <UiButton size="sm" variant="quiet" class="h-7 px-2.5" @click="emit('jumpToLogs', {})">{{ t("打开请求日志") }}</UiButton>
           </div>
         </div>
       </div>
     </section>
 
-    <section v-else class="st-ranking-grid" aria-label="高频排行">
+    <section v-else class="st-ranking-grid" :aria-label="t('高频排行')">
       <div
         v-for="group in rankingGroups"
         :key="group.key"
@@ -315,7 +330,7 @@ const rankingGroups = computed(() => {
             </span>
             <h2 class="st-card-title">{{ group.title }}</h2>
           </div>
-          <span class="st-card-meta">前 5</span>
+          <span class="st-card-meta">{{ t("前 5") }}</span>
         </header>
 
         <div v-if="group.items.length > 0" class="st-rank-list">
@@ -328,7 +343,7 @@ const rankingGroups = computed(() => {
             <el-button
               text
               class="st-rank-main"
-              :title="`查看 ${item.value} 的请求日志`"
+              :title="t('查看 {value} 的请求日志', { value: item.value })"
               @click="emit('jumpToLogs', group.filter(item.value))"
             >
               <span class="st-rank-index mono">{{ String(idx + 1).padStart(2, "0") }}</span>

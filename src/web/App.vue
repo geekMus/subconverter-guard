@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@shared/i18n";
 import type {
   AuthState,
   BackendListResponse,
@@ -44,6 +45,7 @@ import UiPageLoading from "./components/ui/UiPageLoading.vue";
 import UiScrollArea from "./components/ui/UiScrollArea.vue";
 import UiButton from "./components/ui/UiButton.vue";
 import ConfirmDialog from "./components/ui/ConfirmDialog.vue";
+import LocaleToggle from "./components/ui/LocaleToggle.vue";
 import ThemeToggle from "./components/ui/ThemeToggle.vue";
 import VersionDialog from "./components/VersionDialog.vue";
 
@@ -93,26 +95,26 @@ interface NavItem {
   icon: typeof LayoutDashboard;
 }
 
-const NAV_ITEMS: NavItem[] = [
-  { key: "overview", label: "概览", title: "运行概览", group: "监控", icon: LayoutDashboard },
-  { key: "logs", label: "请求日志", title: "请求日志", group: "监控", icon: ScrollText },
-  { key: "shortlinks", label: "短链", title: "短链管理", group: "监控", icon: Link2 },
-  { key: "nodemask", label: "脱敏", title: "节点脱敏", group: "监控", icon: ShieldCheck },
-  { key: "blacklist", label: "黑名单", title: "黑名单", group: "监控", icon: ShieldBan },
-  { key: "subscriptions", label: "订阅统计", title: "订阅统计", group: "订阅", icon: Gauge },
-  { key: "sources", label: "订阅源", title: "订阅源", group: "订阅", icon: Rss },
-  { key: "aggregates", label: "聚合分组", title: "订阅聚合", group: "订阅", icon: Layers },
-  { key: "backends", label: "后端", title: "后端", group: "转换", icon: Server },
-  { key: "converters", label: "转换器", title: "转换器", group: "转换", icon: Boxes },
-  { key: "public", label: "公开页", title: "公开页配置", group: "转换", icon: Globe },
-  { key: "settings", label: "设置", title: "设置", group: "系统", icon: Settings },
-  { key: "notifications", label: "通知", title: "通知", group: "系统", icon: Bell },
-  { key: "system", label: "系统", title: "系统", group: "系统", icon: Wrench },
-];
+const NAV_ITEMS = computed<NavItem[]>(() => [
+  { key: "overview", label: t("概览"), title: t("运行概览"), group: t("监控"), icon: LayoutDashboard },
+  { key: "logs", label: t("请求日志"), title: t("请求日志"), group: t("监控"), icon: ScrollText },
+  { key: "shortlinks", label: t("短链"), title: t("短链管理"), group: t("监控"), icon: Link2 },
+  { key: "nodemask", label: t("脱敏"), title: t("节点脱敏"), group: t("监控"), icon: ShieldCheck },
+  { key: "blacklist", label: t("黑名单"), title: t("黑名单"), group: t("监控"), icon: ShieldBan },
+  { key: "subscriptions", label: t("订阅统计"), title: t("订阅统计"), group: t("订阅"), icon: Gauge },
+  { key: "sources", label: t("订阅源"), title: t("订阅源"), group: t("订阅"), icon: Rss },
+  { key: "aggregates", label: t("聚合分组"), title: t("订阅聚合"), group: t("订阅"), icon: Layers },
+  { key: "backends", label: t("后端"), title: t("后端"), group: t("转换"), icon: Server },
+  { key: "converters", label: t("转换器"), title: t("转换器"), group: t("转换"), icon: Boxes },
+  { key: "public", label: t("公开页"), title: t("公开页配置"), group: t("转换"), icon: Globe },
+  { key: "settings", label: t("设置"), title: t("设置"), group: t("系统"), icon: Settings },
+  { key: "notifications", label: t("通知"), title: t("通知"), group: t("系统"), icon: Bell },
+  { key: "system", label: t("系统"), title: t("系统"), group: t("系统"), icon: Wrench },
+]);
 
 const NAV_GROUPS = computed(() => {
   const groups: Array<{ label: string; items: NavItem[] }> = [];
-  for (const item of NAV_ITEMS) {
+  for (const item of NAV_ITEMS.value) {
     const last = groups[groups.length - 1];
     if (last && last.label === item.group) last.items.push(item);
     else groups.push({ label: item.group, items: [item] });
@@ -230,7 +232,9 @@ const activeDirty = computed(() => Boolean(dirtyByTab[activeTab.value]));
 const activeDirtyCount = computed(() => dirtyCountByTab[activeTab.value] ?? 0);
 
 const drawerOpen = ref(false);
-const currentNav = computed(() => NAV_ITEMS.find((item) => item.key === activeTab.value) ?? NAV_ITEMS[0]!);
+const currentNav = computed(
+  () => NAV_ITEMS.value.find((item) => item.key === activeTab.value) ?? NAV_ITEMS.value[0]!,
+);
 const versionLabel = computed(() => formatVersionLabel(appVersion.value));
 
 let attributionVersion = "";
@@ -262,7 +266,7 @@ async function refreshVersionCheck() {
       image: "ghcr.io/geekmus/subgate",
       imageUrl: "https://github.com/geekMus/subgate/pkgs/container/subgate",
       source: "ghcr",
-      error: err instanceof Error ? err.message : "未知错误",
+      error: err instanceof Error ? err.message : t("未知错误"),
     };
   } finally {
     versionCheckLoading.value = false;
@@ -280,11 +284,16 @@ function openVersionDialog() {
 }
 
 const backendPill = computed(() => {
-  if (!pool.value) return { label: "检测中", dotClass: "bg-ink-3" };
+  if (!pool.value) return { label: t("检测中"), dotClass: "bg-ink-3" };
   const { healthy, enabled } = pool.value.summary;
-  if (enabled === 0) return { label: "后端未启用", dotClass: "bg-ink-3" };
-  if (healthy > 0) return { label: `${healthy}/${enabled} 在线`, dotClass: "bg-ok st-dot--pulse" };
-  return { label: "后端离线", dotClass: "bg-danger" };
+  if (enabled === 0) return { label: t("后端未启用"), dotClass: "bg-ink-3" };
+  if (healthy > 0) {
+    return {
+      label: t("{healthy}/{enabled} 在线", { healthy, enabled }),
+      dotClass: "bg-ok st-dot--pulse",
+    };
+  }
+  return { label: t("后端离线"), dotClass: "bg-danger" };
 });
 
 function handleDirtyChange(tab: TabKey, dirty: boolean, count = 0) {
@@ -391,7 +400,12 @@ async function refreshOverview(silent = false) {
     if (c) cacheStats.value = c;
   } catch (err) {
     if (!silent) {
-      notify(`加载概览失败：${err instanceof Error ? err.message : "未知错误"}`, "err");
+      notify(
+        t("加载概览失败：{reason}", {
+          reason: err instanceof Error ? err.message : t("未知错误"),
+        }),
+        "err",
+      );
     }
   } finally {
     overviewRefreshing = false;
@@ -515,11 +529,11 @@ async function submitBan(payload: BlacklistInput) {
     await api.addBlacklist(payload);
     banModal.value.open = false;
     banError.value = "";
-    notify(`已添加黑名单规则：${payload.pattern}`, "ok");
+    notify(t("已添加黑名单规则：{pattern}", { pattern: payload.pattern }), "ok");
     refreshOverview();
     blacklistRef.value?.reload();
   } catch (err) {
-    banError.value = err instanceof Error ? err.message : "添加黑名单失败";
+    banError.value = err instanceof Error ? err.message : t("添加黑名单失败");
   } finally {
     banSubmitting.value = false;
   }
@@ -557,7 +571,7 @@ onBeforeUnmount(() => {
   <div v-if="checkingAuth || workspaceBooting" class="st-root st-boot">
     <div class="st-boot-inner">
       <BrandMark size="lg" />
-      <div class="st-boot-text"><el-icon class="is-loading"><RefreshCw class="h-3.5 w-3.5" /></el-icon>正在加载后台...</div>
+      <div class="st-boot-text"><el-icon class="is-loading"><RefreshCw class="h-3.5 w-3.5" /></el-icon>{{ t("正在加载后台...") }}</div>
     </div>
   </div>
 
@@ -575,7 +589,7 @@ onBeforeUnmount(() => {
       <el-menu
         class="st-sidebar-nav"
         :default-active="activeTab"
-        aria-label="主导航"
+        :aria-label="t('主导航')"
         @select="handleNavSelect"
       >
         <el-menu-item-group v-for="group in NAV_GROUPS" :key="group.label" :title="group.label">
@@ -587,7 +601,7 @@ onBeforeUnmount(() => {
       </el-menu>
 
       <div v-if="versionLabel" class="st-sidebar-foot">
-        <span class="st-sidebar-foot-label">版本</span>
+        <span class="st-sidebar-foot-label">{{ t("版本") }}</span>
         <el-button
           native-type="button"
           text
@@ -595,10 +609,14 @@ onBeforeUnmount(() => {
           :class="{ 'st-version-pill--update': hasVersionUpdate }"
           :title="
             hasVersionUpdate
-              ? `发现新版本 ${formatVersionLabel(versionCheckInfo?.latest)} · 查看版本信息`
-              : `当前版本 ${versionLabel} · 查看版本信息`
+              ? t('发现新版本 {latest} · 查看版本信息', { latest: formatVersionLabel(versionCheckInfo?.latest) })
+              : t('当前版本 {version} · 查看版本信息', { version: versionLabel })
           "
-          :aria-label="hasVersionUpdate ? `当前版本 ${versionLabel}，发现新版本，查看版本信息` : `当前版本 ${versionLabel}，查看版本信息`"
+          :aria-label="
+            hasVersionUpdate
+              ? t('当前版本 {version}，发现新版本，查看版本信息', { version: versionLabel })
+              : t('当前版本 {version}，查看版本信息', { version: versionLabel })
+          "
           @click="openVersionDialog"
         >
           <span class="st-version-pill-text">{{ versionLabel }}</span>
@@ -611,7 +629,7 @@ onBeforeUnmount(() => {
       <header class="st-topbar">
         <el-button
           class="st-el-icon-btn st-burger"
-          :aria-label="drawerOpen ? '关闭导航' : '打开导航'"
+          :aria-label="drawerOpen ? t('关闭导航') : t('打开导航')"
           @click="drawerOpen = !drawerOpen"
         >
           <Menu v-if="!drawerOpen" class="h-4 w-4" />
@@ -622,18 +640,19 @@ onBeforeUnmount(() => {
         <div class="st-topbar-actions">
           <el-button
             class="st-topbar-status"
-            :title="backendPill.label + ' · 查看运行概览'"
+            :title="backendPill.label + t(' · 查看运行概览')"
             @click="selectTab('overview')"
           >
             <span class="st-dot" :class="backendPill.dotClass" />
             <span class="st-topbar-status-text">{{ backendPill.label }}</span>
           </el-button>
+          <LocaleToggle />
           <ThemeToggle />
           <el-button
             v-if="authRequired"
             class="st-el-icon-btn st-topbar-logout"
-            title="退出登录"
-            aria-label="退出登录"
+            :title="t('退出登录')"
+            :aria-label="t('退出登录')"
             @click="handleLogout"
           >
             <LogOut class="h-4 w-4" />
@@ -644,10 +663,10 @@ onBeforeUnmount(() => {
       <div v-if="usingDefaultPassword" class="st-credential-banner" role="alert">
         <ShieldAlert class="h-4 w-4 shrink-0" aria-hidden="true" />
         <span class="st-credential-banner-text">
-          还在使用默认管理密码，请尽快到「系统 → 管理密码」修改。
+          {{ t("还在使用默认管理密码，请尽快到「系统 → 管理密码」修改。") }}
         </span>
         <UiButton class="st-credential-banner-action" variant="primary" size="sm" @click="goChangePassword">
-          去修改
+          {{ t("去修改") }}
         </UiButton>
       </div>
 
@@ -773,20 +792,20 @@ onBeforeUnmount(() => {
 
     <Transition name="st-drawer">
       <div v-if="drawerOpen" class="st-drawer-backdrop" @click.self="drawerOpen = false">
-        <aside id="st-mobile-drawer" class="st-mobile-drawer" role="dialog" aria-label="导航菜单">
+        <aside id="st-mobile-drawer" class="st-mobile-drawer" role="dialog" :aria-label="t('导航菜单')">
           <div class="st-sidebar-head">
             <BrandMark size="sm" />
             <div class="st-sidebar-brand">
               <span class="st-sidebar-name">{{ branding.name }}</span>
             </div>
-            <el-button class="st-el-icon-btn" aria-label="关闭导航" @click="drawerOpen = false">
+            <el-button class="st-el-icon-btn" :aria-label="t('关闭导航')" @click="drawerOpen = false">
               <X class="h-4 w-4" />
             </el-button>
           </div>
           <el-menu
             class="st-sidebar-nav"
             :default-active="activeTab"
-            aria-label="主导航"
+            :aria-label="t('主导航')"
             @select="handleNavSelect"
           >
             <el-menu-item-group v-for="group in NAV_GROUPS" :key="group.label" :title="group.label">
@@ -798,7 +817,7 @@ onBeforeUnmount(() => {
           </el-menu>
 
           <div v-if="versionLabel" class="st-sidebar-foot">
-            <span class="st-sidebar-foot-label">版本</span>
+            <span class="st-sidebar-foot-label">{{ t("版本") }}</span>
             <el-button
               native-type="button"
               text
@@ -806,10 +825,14 @@ onBeforeUnmount(() => {
               :class="{ 'st-version-pill--update': hasVersionUpdate }"
               :title="
                 hasVersionUpdate
-                  ? `发现新版本 ${formatVersionLabel(versionCheckInfo?.latest)} · 查看版本信息`
-                  : `当前版本 ${versionLabel} · 查看版本信息`
+                  ? t('发现新版本 {latest} · 查看版本信息', { latest: formatVersionLabel(versionCheckInfo?.latest) })
+                  : t('当前版本 {version} · 查看版本信息', { version: versionLabel })
               "
-              :aria-label="hasVersionUpdate ? `当前版本 ${versionLabel}，发现新版本，查看版本信息` : `当前版本 ${versionLabel}，查看版本信息`"
+              :aria-label="
+                hasVersionUpdate
+                  ? t('当前版本 {version}，发现新版本，查看版本信息', { version: versionLabel })
+                  : t('当前版本 {version}，查看版本信息', { version: versionLabel })
+              "
               @click="openVersionDialog"
             >
               <span class="st-version-pill-text">{{ versionLabel }}</span>
@@ -842,10 +865,10 @@ onBeforeUnmount(() => {
 
     <ConfirmDialog
       :open="pendingLeave !== null"
-      title="放弃未保存的修改？"
-      :message="`还有 ${activeDirtyCount} 项修改没有保存，离开后会丢失。`"
-      confirm-label="放弃修改并离开"
-      cancel-label="继续编辑"
+      :title="t('放弃未保存的修改？')"
+      :message="t('还有 {count} 项修改没有保存，离开后会丢失。', { count: activeDirtyCount })"
+      :confirm-label="t('放弃修改并离开')"
+      :cancel-label="t('继续编辑')"
       @update:open="(value) => !value && (pendingLeave = null)"
       @confirm="confirmLeave"
     />

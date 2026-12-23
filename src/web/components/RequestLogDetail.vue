@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@shared/i18n";
 import type { BlacklistType, RequestLogRecord } from "@shared/types";
 import {
   ArrowDown,
@@ -52,13 +53,13 @@ function subUrlCopyKey(url: string): string {
 
 function outcomeLabel(outcome: string): string {
   const map: Record<string, string> = {
-    success: "成功",
-    client_error: "客户端错误",
-    http_5xx: "后端 5xx",
-    rate_limited: "后端限流",
-    timeout: "超时",
-    connect_error: "连接失败",
-    body_error: "响应读取失败",
+    success: t("成功"),
+    client_error: t("客户端错误"),
+    http_5xx: t("后端 5xx"),
+    rate_limited: t("后端限流"),
+    timeout: t("超时"),
+    connect_error: t("连接失败"),
+    body_error: t("响应读取失败"),
   };
   return map[outcome] ?? outcome;
 }
@@ -71,9 +72,9 @@ function outcomeTone(outcome: string): string {
 }
 
 function cacheMeta(status: string | null): { label: string; className: string } | null {
-  if (status === "hit") return { label: "缓存命中", className: "st-pill--ok" };
-  if (status === "coalesced") return { label: "请求合并", className: "st-pill--accent" };
-  if (status === "stale") return { label: "过期缓存兜底", className: "st-pill--warn" };
+  if (status === "hit") return { label: t("缓存命中"), className: "st-pill--ok" };
+  if (status === "coalesced") return { label: t("请求合并"), className: "st-pill--accent" };
+  if (status === "stale") return { label: t("过期缓存兜底"), className: "st-pill--warn" };
   return null;
 }
 
@@ -81,16 +82,16 @@ async function copyText(text: string, label = "", key = "") {
   try {
     await copyToClipboard(text);
     if (key) markCopied(key);
-    emit("notify", label ? `已复制${label}` : "已复制到剪贴板", "ok");
+    emit("notify", label ? t("已复制{label}", { label }) : t("已复制到剪贴板"), "ok");
   } catch {
-    emit("notify", "复制失败，请手动复制", "err");
+    emit("notify", t("复制失败，请手动复制"), "err");
   }
 }
 </script>
 
 <template>
   <div v-if="log" class="log-detail">
-    <section class="log-summary" aria-label="请求结果概览">
+    <section class="log-summary" :aria-label="t('请求结果概览')">
       <div class="log-summary-tags">
         <el-tag class="st-pill st-pill--dot" :class="ACTION_META[log.action].className">
           {{ ACTION_META[log.action].label }}
@@ -99,16 +100,16 @@ async function copyText(text: string, label = "", key = "") {
         <el-tag
           v-if="log.responseKind === 'subscription'"
           class="st-pill st-pill--dot st-pill--ok"
-          title="根据后端返回的状态码、响应头和内容识别为订阅配置"
+          :title="t('根据后端返回的状态码、响应头和内容识别为订阅配置')"
         >
-          订阅响应
+          {{ t("订阅响应") }}
         </el-tag>
         <el-tag
           v-else-if="log.responseKind === 'other'"
           class="st-pill st-pill--dot"
-          title="后端返回了响应，但不包含订阅流量头或可识别的订阅配置内容"
+          :title="t('后端返回了响应，但不包含订阅流量头或可识别的订阅配置内容')"
         >
-          非订阅响应
+          {{ t("非订阅响应") }}
         </el-tag>
         <el-tag
           v-if="log.cacheStatus && cacheMeta(log.cacheStatus)"
@@ -120,38 +121,38 @@ async function copyText(text: string, label = "", key = "") {
         <el-tag
           v-if="log.shortCode"
           class="st-pill st-pill--accent"
-          title="通过本站短链访问"
+          :title="t('通过本站短链访问')"
         >
           <Link2 class="h-3 w-3" />
-          短链 <span class="mono">{{ log.shortCode }}</span>
+          {{ t("短链") }} <span class="mono">{{ log.shortCode }}</span>
         </el-tag>
       </div>
       <div class="log-stat-grid">
         <div class="log-stat-cell log-tone--blue">
           <span class="log-stat-icon"><Timer class="h-3.5 w-3.5" /></span>
           <div class="log-stat-body">
-            <span class="log-stat-label">耗时</span>
+            <span class="log-stat-label">{{ t("耗时") }}</span>
             <span class="log-stat-value mono">{{ formatLatencyMs(log.latencyMs) }}</span>
           </div>
         </div>
         <div class="log-stat-cell log-tone--teal">
           <span class="log-stat-icon"><FileText class="h-3.5 w-3.5" /></span>
           <div class="log-stat-body">
-            <span class="log-stat-label">响应大小</span>
+            <span class="log-stat-label">{{ t("响应大小") }}</span>
             <span class="log-stat-value mono">{{ formatBytes(log.responseBytes) }}</span>
           </div>
         </div>
         <div class="log-stat-cell log-tone--violet">
           <span class="log-stat-icon"><Server class="h-3.5 w-3.5" /></span>
           <div class="log-stat-body">
-            <span class="log-stat-label">后端</span>
+            <span class="log-stat-label">{{ t("后端") }}</span>
             <span class="log-stat-value" :title="log.backendName || undefined">{{ log.backendName || "—" }}</span>
           </div>
         </div>
         <div class="log-stat-cell log-tone--amber">
           <span class="log-stat-icon"><Layers class="h-3.5 w-3.5" /></span>
           <div class="log-stat-body">
-            <span class="log-stat-label" title="订阅响应中可识别的节点数量；非订阅响应或旧日志为空">订阅节点</span>
+            <span class="log-stat-label" :title="t('订阅响应中可识别的节点数量；非订阅响应或旧日志为空')">{{ t("订阅节点") }}</span>
             <span class="log-stat-value mono">{{ log.nodeCount != null ? log.nodeCount : "—" }}</span>
           </div>
         </div>
@@ -161,10 +162,10 @@ async function copyText(text: string, label = "", key = "") {
     <section v-if="log.matchedRuleValue" class="log-matched" role="note">
       <span class="log-matched-icon"><ShieldBan class="h-4 w-4" /></span>
       <div class="log-matched-copy">
-        <p class="log-matched-title">命中黑名单规则 <span class="mono">#{{ log.matchedRuleId }}</span></p>
+        <p class="log-matched-title">{{ t("命中黑名单规则") }} <span class="mono">#{{ log.matchedRuleId }}</span></p>
         <p class="log-matched-rule">
           <span class="log-rule-type">
-            [{{ log.matchedRuleType ? (BLACKLIST_TYPE_META[log.matchedRuleType]?.label ?? log.matchedRuleType) : "规则" }}]
+            [{{ log.matchedRuleType ? (BLACKLIST_TYPE_META[log.matchedRuleType]?.label ?? log.matchedRuleType) : t("规则") }}]
           </span>
           <span>{{ log.matchedRuleValue }}</span>
         </p>
@@ -174,8 +175,8 @@ async function copyText(text: string, label = "", key = "") {
     <section v-if="log.attempts && log.attempts.length > 0" class="log-section">
       <header class="log-section-head">
         <span class="log-section-icon log-tone--blue"><Server class="h-3.5 w-3.5" /></span>
-        <h3 class="log-section-title">后端尝试</h3>
-        <span class="log-count">{{ log.attempts.length }} 次</span>
+        <h3 class="log-section-title">{{ t("后端尝试") }}</h3>
+        <span class="log-count">{{ t("{count} 次", { count: log.attempts.length }) }}</span>
       </header>
       <div class="log-card">
         <div v-for="(attempt, idx) in log.attempts" :key="idx" class="log-attempt-row">
@@ -198,67 +199,67 @@ async function copyText(text: string, label = "", key = "") {
     <section class="log-section">
       <header class="log-section-head">
         <span class="log-section-icon log-tone--teal"><FileText class="h-3.5 w-3.5" /></span>
-        <h3 class="log-section-title">请求信息</h3>
+        <h3 class="log-section-title">{{ t("请求信息") }}</h3>
       </header>
       <div class="log-card log-request-card">
         <div class="log-field-block">
-          <span class="log-field-label">请求地址</span>
+          <span class="log-field-label">{{ t("请求地址") }}</span>
           <div class="log-code-box log-code-box--primary log-code-box--action">
             <code class="log-url-code">{{ requestUrlOf(log) }}</code>
             <button
               type="button"
               class="log-copy-btn"
               :class="{ 'is-copied': isCopied('request-url') }"
-              :title="isCopied('request-url') ? '已复制请求地址' : '复制完整请求地址'"
-              :aria-label="isCopied('request-url') ? '已复制请求地址' : '复制完整请求地址'"
-              @click="copyText(requestUrlOf(log), '请求地址', 'request-url')"
+              :title="isCopied('request-url') ? t('已复制请求地址') : t('复制完整请求地址')"
+              :aria-label="isCopied('request-url') ? t('已复制请求地址') : t('复制完整请求地址')"
+              @click="copyText(requestUrlOf(log), t('请求地址'), 'request-url')"
             >
               <Check v-if="isCopied('request-url')" class="h-3.5 w-3.5" />
               <Copy v-else class="h-3.5 w-3.5" />
-              {{ isCopied("request-url") ? "已复制" : "复制" }}
+              {{ isCopied("request-url") ? t("已复制") : t("复制") }}
             </button>
           </div>
         </div>
 
         <div v-if="log.shortCode || log.resolvedUrl" class="log-field-block">
-          <span class="log-field-label">对应转换链接</span>
+          <span class="log-field-label">{{ t("对应转换链接") }}</span>
           <div v-if="log.resolvedUrl" class="log-code-box log-code-box--action">
             <code class="log-url-code">{{ log.resolvedUrl }}</code>
             <button
               type="button"
               class="log-copy-btn"
               :class="{ 'is-copied': isCopied('resolved-url') }"
-              :title="isCopied('resolved-url') ? '已复制转换链接' : '复制对应转换链接'"
-              :aria-label="isCopied('resolved-url') ? '已复制转换链接' : '复制对应转换链接'"
-              @click="copyText(log.resolvedUrl, '转换链接', 'resolved-url')"
+              :title="isCopied('resolved-url') ? t('已复制转换链接') : t('复制对应转换链接')"
+              :aria-label="isCopied('resolved-url') ? t('已复制转换链接') : t('复制对应转换链接')"
+              @click="copyText(log.resolvedUrl, t('转换链接'), 'resolved-url')"
             >
               <Check v-if="isCopied('resolved-url')" class="h-3.5 w-3.5" />
               <Copy v-else class="h-3.5 w-3.5" />
-              {{ isCopied("resolved-url") ? "已复制" : "复制" }}
+              {{ isCopied("resolved-url") ? t("已复制") : t("复制") }}
             </button>
           </div>
-          <p v-else class="log-inline-empty">未记录</p>
-          <p class="log-field-hint">通过短链访问时对应的完整转换链接。</p>
+          <p v-else class="log-inline-empty">{{ t("未记录") }}</p>
+          <p class="log-field-hint">{{ t("通过短链访问时对应的完整转换链接。") }}</p>
         </div>
 
         <dl class="log-info-grid">
           <div v-if="log.shortCode" class="log-info-item">
-            <dt>短链路径</dt>
+            <dt>{{ t("短链路径") }}</dt>
             <dd class="mono">/d/{{ log.shortCode }}</dd>
           </div>
           <div class="log-info-item">
-            <dt>客户端 IP</dt>
+            <dt>{{ t("客户端 IP") }}</dt>
             <dd>
               <span class="mono">{{ log.clientIp }}</span>
               <span v-if="ipGeoText(log.clientIp)" class="log-geo">{{ ipGeoText(log.clientIp) }}</span>
             </dd>
           </div>
           <div class="log-info-item">
-            <dt>请求方法</dt>
+            <dt>{{ t("请求方法") }}</dt>
             <dd class="mono">{{ log.method }}</dd>
           </div>
           <div class="log-info-item">
-            <dt>目标格式</dt>
+            <dt>{{ t("目标格式") }}</dt>
             <dd class="mono">{{ log.target || "—" }}</dd>
           </div>
           <div class="log-info-item log-info-item--wide">
@@ -272,7 +273,7 @@ async function copyText(text: string, label = "", key = "") {
     <section class="log-section">
       <header class="log-section-head">
         <span class="log-section-icon log-tone--violet"><Hash class="h-3.5 w-3.5" /></span>
-        <h3 class="log-section-title">订阅 ID</h3>
+        <h3 class="log-section-title">{{ t("订阅 ID") }}</h3>
         <span class="log-count">{{ log.subIds.length }}</span>
       </header>
       <div v-if="log.subIds.length > 0" class="log-card">
@@ -283,20 +284,20 @@ async function copyText(text: string, label = "", key = "") {
               type="button"
               class="log-text-btn"
               :class="{ 'is-copied': isCopied(subIdCopyKey(id)) }"
-              :title="isCopied(subIdCopyKey(id)) ? '已复制订阅 ID' : '复制订阅 ID'"
-              :aria-label="isCopied(subIdCopyKey(id)) ? '已复制订阅 ID' : '复制订阅 ID'"
-              @click="copyText(id, '订阅 ID', subIdCopyKey(id))"
+              :title="isCopied(subIdCopyKey(id)) ? t('已复制订阅 ID') : t('复制订阅 ID')"
+              :aria-label="isCopied(subIdCopyKey(id)) ? t('已复制订阅 ID') : t('复制订阅 ID')"
+              @click="copyText(id, t('订阅 ID'), subIdCopyKey(id))"
             >
               <Check v-if="isCopied(subIdCopyKey(id))" class="h-3.5 w-3.5" />
               <Copy v-else class="h-3.5 w-3.5" />
-              {{ isCopied(subIdCopyKey(id)) ? "已复制" : "复制" }}
+              {{ isCopied(subIdCopyKey(id)) ? t("已复制") : t("复制") }}
             </button>
             <button
               type="button"
               class="log-icon-btn log-icon-btn--danger"
-              title="将该订阅 ID 加入黑名单"
-              aria-label="将该订阅 ID 加入黑名单"
-              @click="emit('quickBan', { type: 'sub_id', pattern: id, reason: `来自日志 #${log.id}` })"
+              :title="t('将该订阅 ID 加入黑名单')"
+              :aria-label="t('将该订阅 ID 加入黑名单')"
+              @click="emit('quickBan', { type: 'sub_id', pattern: id, reason: t('来自日志 #{id}', { id: log.id }) })"
             >
               <ShieldBan class="h-3.5 w-3.5" />
             </button>
@@ -304,14 +305,14 @@ async function copyText(text: string, label = "", key = "") {
         </div>
       </div>
       <p v-else class="log-empty-card">
-        {{ log.responseKind === "other" ? "未识别到订阅 ID（后端响应不是可识别的订阅配置）" : "未识别到订阅 ID" }}
+        {{ log.responseKind === "other" ? t("未识别到订阅 ID（后端响应不是可识别的订阅配置）") : t("未识别到订阅 ID") }}
       </p>
     </section>
 
     <section class="log-section">
       <header class="log-section-head">
         <span class="log-section-icon log-tone--cyan"><Link2 class="h-3.5 w-3.5" /></span>
-        <h3 class="log-section-title">上游订阅地址</h3>
+        <h3 class="log-section-title">{{ t("上游订阅地址") }}</h3>
         <span class="log-count">{{ log.subUrls.length }}</span>
       </header>
       <div v-if="log.subUrls.length > 0" class="log-card">
@@ -322,37 +323,37 @@ async function copyText(text: string, label = "", key = "") {
               type="button"
               class="log-text-btn"
               :class="{ 'is-copied': isCopied(subUrlCopyKey(u)) }"
-              :title="isCopied(subUrlCopyKey(u)) ? '已复制订阅地址' : '复制订阅地址'"
-              :aria-label="isCopied(subUrlCopyKey(u)) ? '已复制订阅地址' : '复制订阅地址'"
-              @click="copyText(u, '订阅地址', subUrlCopyKey(u))"
+              :title="isCopied(subUrlCopyKey(u)) ? t('已复制订阅地址') : t('复制订阅地址')"
+              :aria-label="isCopied(subUrlCopyKey(u)) ? t('已复制订阅地址') : t('复制订阅地址')"
+              @click="copyText(u, t('订阅地址'), subUrlCopyKey(u))"
             >
               <Check v-if="isCopied(subUrlCopyKey(u))" class="h-3.5 w-3.5" />
               <Copy v-else class="h-3.5 w-3.5" />
-              {{ isCopied(subUrlCopyKey(u)) ? "已复制" : "复制" }}
+              {{ isCopied(subUrlCopyKey(u)) ? t("已复制") : t("复制") }}
             </button>
             <button
               type="button"
               class="log-text-btn log-text-btn--danger"
-              title="将该订阅地址加入黑名单"
-              @click="emit('quickBan', { type: 'url', pattern: u, reason: `来自日志 #${log.id}` })"
+              :title="t('将该订阅地址加入黑名单')"
+              @click="emit('quickBan', { type: 'url', pattern: u, reason: t('来自日志 #{id}', { id: log.id }) })"
             >
               <ShieldBan class="h-3.5 w-3.5" />
-              加入黑名单
+              {{ t("加入黑名单") }}
             </button>
           </div>
         </div>
       </div>
       <p v-else class="log-empty-card">
-        {{ log.responseKind === "other" ? "未识别到订阅地址（后端响应不是可识别的订阅配置）" : "未识别到订阅地址参数" }}
+        {{ log.responseKind === "other" ? t("未识别到订阅地址（后端响应不是可识别的订阅配置）") : t("未识别到订阅地址参数") }}
       </p>
     </section>
 
     <section v-if="log.subDomains.length > 0" class="log-section">
       <header class="log-section-head">
         <span class="log-section-icon log-tone--amber"><Globe class="h-3.5 w-3.5" /></span>
-        <h3 class="log-section-title">上游订阅域名</h3>
+        <h3 class="log-section-title">{{ t("上游订阅域名") }}</h3>
         <span class="log-count">{{ log.subDomains.length }}</span>
-        <span class="log-section-hint">点击域名加入黑名单</span>
+        <span class="log-section-hint">{{ t("点击域名加入黑名单") }}</span>
       </header>
       <div class="log-domain-list">
         <button
@@ -360,8 +361,8 @@ async function copyText(text: string, label = "", key = "") {
           :key="d"
           type="button"
           class="log-domain-chip"
-          title="点击将该域名加入黑名单"
-          @click="emit('quickBan', { type: 'domain', pattern: d, reason: `来自日志 #${log.id}` })"
+          :title="t('点击将该域名加入黑名单')"
+          @click="emit('quickBan', { type: 'domain', pattern: d, reason: t('来自日志 #{id}', { id: log.id }) })"
         >
           <span class="mono">{{ d }}</span>
           <ShieldBan class="h-3 w-3" />
@@ -372,7 +373,7 @@ async function copyText(text: string, label = "", key = "") {
     <section v-if="log.configUrl" class="log-section">
       <header class="log-section-head">
         <span class="log-section-icon log-tone--blue"><Settings2 class="h-3.5 w-3.5" /></span>
-        <h3 class="log-section-title">远程配置地址</h3>
+        <h3 class="log-section-title">{{ t("远程配置地址") }}</h3>
       </header>
       <div class="log-card log-code-card log-code-box--action">
         <code class="log-url-code">{{ log.configUrl }}</code>
@@ -380,13 +381,13 @@ async function copyText(text: string, label = "", key = "") {
           type="button"
           class="log-copy-btn"
           :class="{ 'is-copied': isCopied('config-url') }"
-          :title="isCopied('config-url') ? '已复制配置地址' : '复制配置地址'"
-          :aria-label="isCopied('config-url') ? '已复制配置地址' : '复制配置地址'"
-          @click="copyText(log.configUrl, '配置地址', 'config-url')"
+          :title="isCopied('config-url') ? t('已复制配置地址') : t('复制配置地址')"
+          :aria-label="isCopied('config-url') ? t('已复制配置地址') : t('复制配置地址')"
+          @click="copyText(log.configUrl, t('配置地址'), 'config-url')"
         >
           <Check v-if="isCopied('config-url')" class="h-3.5 w-3.5" />
           <Copy v-else class="h-3.5 w-3.5" />
-          {{ isCopied("config-url") ? "已复制" : "复制" }}
+          {{ isCopied("config-url") ? t("已复制") : t("复制") }}
         </button>
       </div>
     </section>
@@ -394,34 +395,34 @@ async function copyText(text: string, label = "", key = "") {
     <section v-if="log.userinfo" class="log-section">
       <header class="log-section-head">
         <span class="log-section-icon log-tone--green"><Gauge class="h-3.5 w-3.5" /></span>
-        <h3 class="log-section-title">订阅流量</h3>
+        <h3 class="log-section-title">{{ t("订阅流量") }}</h3>
       </header>
       <div class="log-stat-grid log-usage-grid">
         <div class="log-stat-cell log-tone--blue">
           <span class="log-stat-icon"><ArrowUp class="h-3.5 w-3.5" /></span>
           <div class="log-stat-body">
-            <span class="log-stat-label">上传</span>
+            <span class="log-stat-label">{{ t("上传") }}</span>
             <span class="log-stat-value mono">{{ formatBytes(log.userinfo.upload ?? 0) }}</span>
           </div>
         </div>
         <div class="log-stat-cell log-tone--teal">
           <span class="log-stat-icon"><ArrowDown class="h-3.5 w-3.5" /></span>
           <div class="log-stat-body">
-            <span class="log-stat-label">下载</span>
+            <span class="log-stat-label">{{ t("下载") }}</span>
             <span class="log-stat-value mono">{{ formatBytes(log.userinfo.download ?? 0) }}</span>
           </div>
         </div>
         <div class="log-stat-cell log-tone--violet">
           <span class="log-stat-icon"><Database class="h-3.5 w-3.5" /></span>
           <div class="log-stat-body">
-            <span class="log-stat-label">总量</span>
+            <span class="log-stat-label">{{ t("总量") }}</span>
             <span class="log-stat-value mono">{{ formatBytes(log.userinfo.total ?? 0) }}</span>
           </div>
         </div>
         <div class="log-stat-cell log-tone--amber">
           <span class="log-stat-icon"><CalendarClock class="h-3.5 w-3.5" /></span>
           <div class="log-stat-body">
-            <span class="log-stat-label">到期</span>
+            <span class="log-stat-label">{{ t("到期") }}</span>
             <span class="log-stat-value mono">{{ formatExpireUnix(log.userinfo.expire) }}</span>
           </div>
         </div>
@@ -431,7 +432,7 @@ async function copyText(text: string, label = "", key = "") {
     <section v-if="log.errorMessage" class="log-section">
       <header class="log-section-head">
         <span class="log-section-icon log-tone--rose"><CircleAlert class="h-3.5 w-3.5" /></span>
-        <h3 class="log-section-title">错误信息</h3>
+        <h3 class="log-section-title">{{ t("错误信息") }}</h3>
       </header>
       <pre class="log-error-text">{{ log.errorMessage }}</pre>
     </section>

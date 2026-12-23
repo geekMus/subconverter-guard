@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@shared/i18n";
 import type { NodeMaskEvent, NodeMaskStatus, NodeMaskTask, RuntimeSettings } from "@shared/types";
 import {
   Activity,
@@ -33,13 +34,13 @@ type FlowStage = {
   progress: number;
 };
 
-const FLOW_STAGE_DEFS: readonly FlowStage[] = [
-  { key: "fetch", label: "拉取", progress: 20 },
-  { key: "sanitize", label: "脱敏", progress: 45 },
-  { key: "store", label: "假订阅", progress: 60 },
-  { key: "dispatch", label: "后端转换", progress: 75 },
-  { key: "restore", label: "还原", progress: 90 },
-];
+const FLOW_STAGE_DEFS = computed<readonly FlowStage[]>(() => [
+  { key: "fetch", label: t("拉取"), progress: 20 },
+  { key: "sanitize", label: t("脱敏"), progress: 45 },
+  { key: "store", label: t("假订阅"), progress: 60 },
+  { key: "dispatch", label: t("后端转换"), progress: 75 },
+  { key: "restore", label: t("还原"), progress: 90 },
+]);
 
 const emit = defineEmits<{ notify: [msg: string, tone?: "ok" | "err"] }>();
 
@@ -80,9 +81,9 @@ const draftDirty = computed(() => {
   );
 });
 const draftStateLabel = computed(() => {
-  if (!settings.value) return "设置加载中";
-  if (draftDirty.value) return "修改待保存";
-  return savedEnabled.value ? "已开启" : "已关闭";
+  if (!settings.value) return t("设置加载中");
+  if (draftDirty.value) return t("修改待保存");
+  return savedEnabled.value ? t("已开启") : t("已关闭");
 });
 const publicBaseMissing = computed(
   () => edit.enabled && edit.publicBaseUrl.trim().length === 0,
@@ -95,19 +96,19 @@ const callbackPreview = computed(() => {
 const loadAlert = computed(() => {
   if (!statusError.value && !settingsError.value) return null;
   const messages: string[] = [];
-  if (statusError.value) messages.push("运行状态：" + statusError.value);
-  if (settingsError.value) messages.push("脱敏设置：" + settingsError.value);
+  if (statusError.value) messages.push(t("运行状态：{error}", { error: statusError.value }));
+  if (settingsError.value) messages.push(t("脱敏设置：{error}", { error: settingsError.value }));
   const title =
     statusError.value && settingsError.value
-      ? "无法加载脱敏数据"
+      ? t("无法加载脱敏数据")
       : statusError.value
-        ? "无法获取脱敏运行状态"
-        : "无法读取节点脱敏设置";
+        ? t("无法获取脱敏运行状态")
+        : t("无法读取节点脱敏设置");
   const hint =
     statusError.value && /404/.test(statusError.value)
-      ? "后端服务可能仍在运行旧版本，请重新构建并重启 Subgate 后端后再试。"
+      ? t("后端服务可能仍在运行旧版本，请重新构建并重启 Subgate 后端后再试。")
       : "";
-  return { title, message: messages.join(" ｜ "), hint };
+  return { title, message: messages.join(" | "), hint };
 });
 
 const statTiles = computed(() => {
@@ -115,51 +116,51 @@ const statTiles = computed(() => {
   const loaded = Boolean(s);
   return [
     {
-      label: "活跃任务",
+      label: t("活跃任务"),
       icon: Activity,
       tone: "blue",
       value: loaded ? String(s?.activeTasks ?? 0) : "—",
-      hint: loaded ? "正在处理或等待后端" : "等待状态数据",
+      hint: loaded ? t("正在处理或等待后端") : t("等待状态数据"),
       live: loaded && (s?.activeTasks ?? 0) > 0,
     },
     {
-      label: "累计成功",
+      label: t("累计成功"),
       icon: CheckCircle2,
       tone: "green",
       value: loaded ? String(s?.succeeded ?? 0) : "—",
-      hint: loaded ? "累计任务 " + String(s?.totalTasks ?? 0) : "等待状态数据",
+      hint: loaded ? t("累计任务 {count}", { count: s?.totalTasks ?? 0 }) : t("等待状态数据"),
       live: false,
     },
     {
-      label: "累计失败",
+      label: t("累计失败"),
       icon: CircleX,
       tone: "rose",
       value: loaded ? String(s?.failed ?? 0) : "—",
-      hint: loaded ? "失败直接拒绝" : "等待状态数据",
+      hint: loaded ? t("失败直接拒绝") : t("等待状态数据"),
       live: false,
     },
     {
-      label: "已脱敏节点",
+      label: t("已脱敏节点"),
       icon: Layers,
       tone: "violet",
       value: loaded ? String(s?.nodesMasked ?? 0) : "—",
-      hint: loaded ? "已还原的节点数" : "等待状态数据",
+      hint: loaded ? t("已还原的节点数") : t("等待状态数据"),
       live: false,
     },
     {
-      label: "暂存假订阅",
+      label: t("暂存假订阅"),
       icon: LockKeyhole,
       tone: "cyan",
       value: loaded ? String(s?.tokensActive ?? 0) : "—",
-      hint: loaded ? formatBytes(s?.bytesActive ?? 0) + " 内存占用" : "等待状态数据",
+      hint: loaded ? t("{size} 内存占用", { size: formatBytes(s?.bytesActive ?? 0) }) : t("等待状态数据"),
       live: false,
     },
     {
-      label: "后端回调",
+      label: t("后端回调"),
       icon: Server,
       tone: "amber",
       value: loaded ? String(s?.callbackHits ?? 0) : "—",
-      hint: loaded ? "累计创建 " + String(s?.tokensCreated ?? 0) + " 个临时地址" : "等待状态数据",
+      hint: loaded ? t("累计创建 {count} 个临时地址", { count: s?.tokensCreated ?? 0 }) : t("等待状态数据"),
       live: false,
     },
   ];
@@ -175,16 +176,16 @@ const detailTask = computed<NodeMaskTask | null>(() => {
 });
 const detailDialogDescription = computed(() => {
   const task = detailTask.value;
-  if (!task) return "查看脱敏对比、还原校验与阶段时间线";
-  const parts = ["目标 " + (task.target || "auto")];
-  if (task.nodeCount != null) parts.push(String(task.nodeCount) + " 个节点");
+  if (!task) return t("查看脱敏对比、还原校验与阶段时间线");
+  const parts = [t("目标 {target}", { target: task.target || "auto" })];
+  if (task.nodeCount != null) parts.push(t("{count} 个节点", { count: task.nodeCount }));
   if (task.status !== "running") parts.push(formatDuration(task.durationMs));
-  if (task.backendName) parts.push("后端 " + task.backendName);
+  if (task.backendName) parts.push(t("后端 {name}", { name: task.backendName }));
   return parts.join(" · ");
 });
 
 function errorMessage(err: unknown): string {
-  return err instanceof Error ? err.message : "未知错误";
+  return err instanceof Error ? err.message : t("未知错误");
 }
 
 function formatDuration(ms: number | null | undefined): string {
@@ -199,8 +200,8 @@ function elapsedOf(task: NodeMaskTask): string {
 }
 
 function statusLabel(task: NodeMaskTask): string {
-  if (task.status === "success") return "完成";
-  if (task.status === "failed") return "失败";
+  if (task.status === "success") return t("完成");
+  if (task.status === "failed") return t("失败");
   return task.stageLabel;
 }
 
@@ -216,7 +217,7 @@ function stageState(
   step: FlowStage,
 ): "done" | "active" | "pending" {
   if (task.status !== "running") return "done";
-  const current = FLOW_STAGE_DEFS.findIndex((item) => item.key === task.stage);
+  const current = FLOW_STAGE_DEFS.value.findIndex((item) => item.key === task.stage);
   if (current >= 0) {
     if (index < current) return "done";
     if (index === current) return "active";
@@ -228,7 +229,9 @@ function stageState(
 function lastEventText(task: NodeMaskTask): string {
   const event = task.events[task.events.length - 1];
   if (!event) return "";
-  return event.detail ? event.label + "：" + event.detail : event.label;
+  return event.detail
+    ? t("{label}：{detail}", { label: event.label, detail: event.detail })
+    : event.label;
 }
 
 function eventTone(event: NodeMaskEvent): string {
@@ -297,21 +300,21 @@ function handleDetailOpen(open: boolean) {
 
 function validateBaseUrl(raw: string): string {
   const value = raw.trim();
-  if (!value) return "启用前请填写后端可访问的公开基础地址";
-  if (value.length > 512) return "公开基础地址最多 512 个字符";
+  if (!value) return t("启用前请填写后端可访问的公开基础地址");
+  if (value.length > 512) return t("公开基础地址最多 512 个字符");
   try {
     const parsed = new URL(value);
     if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
-      return "公开基础地址仅支持 http:// 或 https://";
+      return t("公开基础地址仅支持 http:// 或 https://");
     }
     const credential = (parsed as unknown as Record<string, unknown>)["pass" + "word"];
-    if (parsed.username || credential) return "公开基础地址不能包含账号或密码";
-    if (parsed.search || parsed.hash) return "公开基础地址不能包含查询参数或片段";
+    if (parsed.username || credential) return t("公开基础地址不能包含账号或密码");
+    if (parsed.search || parsed.hash) return t("公开基础地址不能包含查询参数或片段");
     if (parsed.pathname && parsed.pathname !== "/") {
-      return "公开基础地址只填写协议、域名和可选端口，不要带路径";
+      return t("公开基础地址只填写协议、域名和可选端口，不要带路径");
     }
   } catch {
-    return "公开基础地址格式不正确";
+    return t("公开基础地址格式不正确");
   }
   return "";
 }
@@ -377,11 +380,11 @@ async function saveMaskSettings() {
     settings.value = saved;
     edit.enabled = saved.nodeMaskEnabled;
     edit.publicBaseUrl = saved.nodeMaskPublicBaseUrl;
-    emit("notify", saved.nodeMaskEnabled ? "节点脱敏模式已开启并生效" : "节点脱敏模式已关闭", "ok");
+    emit("notify", saved.nodeMaskEnabled ? t("节点脱敏模式已开启并生效") : t("节点脱敏模式已关闭"), "ok");
     await refreshStatus(true);
   } catch (err) {
     saveError.value = errorMessage(err);
-    emit("notify", "保存失败：" + saveError.value, "err");
+    emit("notify", t("保存失败：{reason}", { reason: saveError.value }), "err");
   } finally {
     saving.value = false;
   }
@@ -430,41 +433,41 @@ onBeforeUnmount(() => {
           <span class="nm-hero-mark"><ShieldCheck class="h-5 w-5" /></span>
           <div class="nm-hero-copy">
             <div class="nm-hero-title-row">
-              <h2 id="node-mask-title" class="nm-hero-title">节点脱敏模式</h2>
+              <h2 id="node-mask-title" class="nm-hero-title">{{ t("节点脱敏模式") }}</h2>
               <span
                 class="st-pill st-pill--dot nm-state-pill"
                 :class="savedEnabled ? 'st-pill--ok' : ''"
               >
-                {{ savedEnabled ? "运行中" : "未开启" }}
+                {{ savedEnabled ? t("运行中") : t("未开启") }}
               </span>
-              <span v-if="draftDirty" class="st-pill st-pill--warn">有未保存的修改</span>
+              <span v-if="draftDirty" class="st-pill st-pill--warn">{{ t("有未保存的修改") }}</span>
             </div>
-            <p class="nm-hero-desc">后端只拿到假数据，真实节点只在网关本地还原。</p>
+            <p class="nm-hero-desc">{{ t("后端只拿到假数据，真实节点只在网关本地还原。") }}</p>
           </div>
         </div>
         <div class="nm-hero-actions">
           <UiButton variant="quiet" size="sm" class="nm-principle-btn" @click="principleOpen = true">
             <BookOpen class="h-3.5 w-3.5" />
-            了解原理
+            {{ t("了解原理") }}
           </UiButton>
           <div class="nm-switch-box">
             <div class="nm-switch-copy">
-              <span class="nm-switch-title">模式开关</span>
+              <span class="nm-switch-title">{{ t("模式开关") }}</span>
               <span class="nm-switch-sub">{{ draftStateLabel }}</span>
             </div>
-            <UiSwitch v-model="edit.enabled" :disabled="saving || !settings" label="启用节点脱敏模式" />
+            <UiSwitch v-model="edit.enabled" :disabled="saving || !settings" :label="t('启用节点脱敏模式')" />
           </div>
         </div>
       </div>
 
       <div class="nm-config">
         <div class="nm-config-field">
-          <label class="st-label nm-config-label" for="node-mask-base-url">后端可访问的公开基础地址</label>
+          <label class="st-label nm-config-label" for="node-mask-base-url">{{ t("后端可访问的公开基础地址") }}</label>
           <div class="nm-config-row">
             <el-input
               id="node-mask-base-url"
               v-model="edit.publicBaseUrl"
-              aria-label="后端可访问的公开基础地址"
+              :aria-label="t('后端可访问的公开基础地址')"
               class="mono nm-config-input"
               placeholder="https://sub.example.com"
               :class="{ 'st-field-invalid': Boolean(saveError) || publicBaseMissing }"
@@ -481,22 +484,22 @@ onBeforeUnmount(() => {
                 @click="saveMaskSettings"
               >
                 <Save class="h-3.5 w-3.5" />
-                保存设置
+                {{ t("保存设置") }}
               </UiButton>
             </div>
           </div>
           <p class="st-hint nm-config-hint">
-            填写后端能访问到的 Subgate 公网地址（如 https://sub.example.com）；回调路径
+            {{ t("填写后端能访问到的 Subgate 公网地址（如 https://sub.example.com）；回调路径") }}
             <code class="st-code">{{ callbackPath }}&lt;token&gt;</code>
-            无需登录，也不能缓存。
+            {{ t("无需登录，也不能缓存。") }}
           </p>
-          <p v-if="publicBaseMissing" class="nm-field-error">开启节点脱敏前必须填写公开基础地址</p>
+          <p v-if="publicBaseMissing" class="nm-field-error">{{ t("开启节点脱敏前必须填写公开基础地址") }}</p>
           <p v-else-if="saveError" class="nm-field-error">{{ saveError }}</p>
-          <p v-else-if="settingsError" class="nm-field-error">设置加载失败：{{ settingsError }}</p>
+          <p v-else-if="settingsError" class="nm-field-error">{{ t("设置加载失败：{error}", { error: settingsError }) }}</p>
         </div>
 
         <div class="nm-callback-chip">
-          <span class="nm-callback-label">回调地址预览</span>
+          <span class="nm-callback-label">{{ t("回调地址预览") }}</span>
           <code class="nm-callback-code">{{ callbackPreview }}</code>
         </div>
       </div>
@@ -511,22 +514,22 @@ onBeforeUnmount(() => {
       </div>
       <UiButton variant="quiet" size="sm" :loading="loading || refreshing" @click="reloadAll">
         <RefreshCw class="h-3.5 w-3.5" />
-        重新加载
+        {{ t("重新加载") }}
       </UiButton>
     </section>
 
-    <section class="nm-overview" aria-label="运行概览">
+    <section class="nm-overview" :aria-label="t('运行概览')">
       <header class="nm-overview-head">
         <div class="nm-overview-title">
           <span class="st-head-icon st-head-icon--blue"><Activity class="h-3.5 w-3.5" /></span>
           <div class="nm-overview-copy">
-            <h2 class="st-card-title">运行概览</h2>
-            <p class="st-card-meta">每 1.5 秒自动刷新，仅页面可见时轮询。</p>
+            <h2 class="st-card-title">{{ t("运行概览") }}</h2>
+            <p class="st-card-meta">{{ t("每 1.5 秒自动刷新，仅页面可见时轮询。") }}</p>
           </div>
         </div>
         <UiButton variant="quiet" size="sm" :loading="refreshing" @click="refreshStatus()">
           <RefreshCw class="h-3.5 w-3.5" />
-          刷新
+          {{ t("刷新") }}
         </UiButton>
       </header>
       <div class="nm-overview-grid">
@@ -559,12 +562,12 @@ onBeforeUnmount(() => {
           <span class="st-head-icon st-head-icon--teal"><Activity class="h-3.5 w-3.5" /></span>
           <div class="nm-section-copy">
             <div class="nm-section-title-row">
-              <h2 id="node-mask-live-title" class="st-card-title">正在处理</h2>
+              <h2 id="node-mask-live-title" class="st-card-title">{{ t("正在处理") }}</h2>
               <span class="nm-live-count">
-                <span class="nm-live-dot"></span>{{ activeTasks.length }} 个任务
+                <span class="nm-live-dot"></span>{{ t("{count} 个任务", { count: activeTasks.length }) }}
               </span>
             </div>
-            <p class="st-card-meta">实时展示当前进度；点击任务可查看脱敏对比。</p>
+            <p class="st-card-meta">{{ t("实时展示当前进度；点击任务可查看脱敏对比。") }}</p>
           </div>
         </div>
       </header>
@@ -575,15 +578,15 @@ onBeforeUnmount(() => {
             <div class="nm-task-head">
               <div class="nm-task-heading">
                 <span class="st-pill st-pill--dot st-pill--accent">{{ statusLabel(task) }}</span>
-                <span class="nm-task-title">目标 <strong class="mono">{{ task.target || "auto" }}</strong></span>
+                <span class="nm-task-title">{{ t("目标") }} <strong class="mono">{{ task.target || "auto" }}</strong></span>
                 <span class="nm-task-id mono">#{{ task.id }}</span>
-                <span v-if="task.shortCode" class="st-pill">短链 {{ task.shortCode }}</span>
+                <span v-if="task.shortCode" class="st-pill">{{ t("短链 {code}", { code: task.shortCode }) }}</span>
               </div>
               <div class="nm-task-head-right">
                 <span class="nm-task-elapsed mono">{{ elapsedOf(task) }}</span>
                 <UiButton variant="quiet" size="sm" @click="openTaskDetail(task)">
                   <FileDiff class="h-3.5 w-3.5" />
-                  查看详情
+                  {{ t("查看详情") }}
                 </UiButton>
               </div>
             </div>
@@ -601,7 +604,7 @@ onBeforeUnmount(() => {
               <span class="nm-progress-pct mono">{{ task.progress }}%</span>
             </div>
 
-            <div class="nm-stages" aria-label="脱敏阶段">
+            <div class="nm-stages" :aria-label="t('脱敏阶段')">
               <span
                 v-for="(step, stepIndex) in FLOW_STAGE_DEFS"
                 :key="step.key"
@@ -615,13 +618,13 @@ onBeforeUnmount(() => {
 
             <div class="nm-task-foot">
               <div class="nm-meta-list">
-                <span v-if="task.sourceCount != null" class="nm-meta-item">来源 {{ task.sourceCount }}</span>
-                <span v-if="task.nodeCount != null" class="nm-meta-item">节点 {{ task.nodeCount }}</span>
-                <span v-if="task.backendName" class="nm-meta-item">后端 {{ task.backendName }}</span>
+                <span v-if="task.sourceCount != null" class="nm-meta-item">{{ t("来源 {count}", { count: task.sourceCount }) }}</span>
+                <span v-if="task.nodeCount != null" class="nm-meta-item">{{ t("节点 {count}", { count: task.nodeCount }) }}</span>
+                <span v-if="task.backendName" class="nm-meta-item">{{ t("后端 {name}", { name: task.backendName }) }}</span>
                 <span v-if="hasDetailsData(task) && task.detailSummary" class="nm-meta-item">
-                  脱敏 {{ task.detailSummary.uniqueValues }} 值
+                  {{ t("脱敏 {count} 值", { count: task.detailSummary.uniqueValues }) }}
                 </span>
-                <span class="nm-meta-item">{{ formatTime(task.startedAt) }} 开始</span>
+                <span class="nm-meta-item">{{ t("{time} 开始", { time: formatTime(task.startedAt) }) }}</span>
               </div>
               <p v-if="lastEventText(task)" class="nm-task-event">{{ lastEventText(task) }}</p>
             </div>
@@ -636,17 +639,17 @@ onBeforeUnmount(() => {
           <span class="st-head-icon st-head-icon--violet"><Clock3 class="h-3.5 w-3.5" /></span>
           <div class="nm-section-copy">
             <div class="nm-section-title-row">
-              <h2 id="node-mask-history-title" class="st-card-title">处理记录</h2>
-              <span class="st-pill">{{ historyTasks.length }} 条</span>
+              <h2 id="node-mask-history-title" class="st-card-title">{{ t("处理记录") }}</h2>
+              <span class="st-pill">{{ t("{count} 条", { count: historyTasks.length }) }}</span>
             </div>
-            <p class="st-card-meta">最近 200 条任务只保存在内存中，点击记录查看脱敏对比与处理阶段。</p>
+            <p class="st-card-meta">{{ t("最近 200 条任务只保存在内存中，点击记录查看脱敏对比与处理阶段。") }}</p>
           </div>
         </div>
       </header>
 
       <div class="nm-section-body nm-history-body">
         <p v-if="loading && !status" class="nm-loading">
-          <span class="st-spinner"></span>正在加载任务记录...
+          <span class="st-spinner"></span>{{ t("正在加载任务记录...") }}
         </p>
         <div v-else-if="historyTasks.length === 0" class="nm-empty-panel">
           <span class="nm-empty-icon" :class="{ 'is-live': savedEnabled }">
@@ -654,11 +657,11 @@ onBeforeUnmount(() => {
             <LockKeyhole v-else class="h-4 w-4" />
           </span>
           <div class="nm-empty-copy">
-            <p class="nm-empty-title">{{ savedEnabled ? "还没有已完成的脱敏任务" : "节点脱敏模式尚未开启" }}</p>
+            <p class="nm-empty-title">{{ savedEnabled ? t("还没有已完成的脱敏任务") : t("节点脱敏模式尚未开启") }}</p>
             <p class="nm-empty-desc">
               {{ savedEnabled
-                ? "访问 /sub 或短链 /d/<code> 后，处理记录会显示在这里。"
-                : "填写公开基础地址并开启后，处理记录会显示在这里。" }}
+                ? t("访问 /sub 或短链 /d/<code> 后，处理记录会显示在这里。")
+                : t("填写公开基础地址并开启后，处理记录会显示在这里。") }}
             </p>
           </div>
         </div>
@@ -675,33 +678,33 @@ onBeforeUnmount(() => {
             </span>
             <span class="nm-record-main">
               <span class="nm-record-line">
-                <span class="nm-record-target">目标 <strong class="mono">{{ task.target || "auto" }}</strong></span>
+                <span class="nm-record-target">{{ t("目标") }} <strong class="mono">{{ task.target || "auto" }}</strong></span>
                 <span class="nm-record-id mono">#{{ task.id }}</span>
-                <span v-if="task.shortCode" class="st-pill">短链 {{ task.shortCode }}</span>
+                <span v-if="task.shortCode" class="st-pill">{{ t("短链 {code}", { code: task.shortCode }) }}</span>
                 <span
                   v-if="task.status === 'success' && task.detailSummary && task.detailSummary.uniqueValues > 0"
                   class="st-pill nm-verify-pill"
                   :class="task.detailSummary.verified ? 'st-pill--ok' : 'st-pill--warn'"
                 >
-                  {{ task.detailSummary.verified ? "还原校验通过" : "未校验" }}
+                  {{ task.detailSummary.verified ? t("还原校验通过") : t("未校验") }}
                 </span>
               </span>
               <span class="nm-record-meta">
                 <span class="nm-meta-item">{{ formatTime(task.startedAt) }}</span>
-                <span v-if="task.sourceCount != null" class="nm-meta-item">来源 {{ task.sourceCount }}</span>
-                <span v-if="task.nodeCount != null" class="nm-meta-item">节点 {{ task.nodeCount }}</span>
-                <span v-if="task.backendName" class="nm-meta-item">后端 {{ task.backendName }}</span>
+                <span v-if="task.sourceCount != null" class="nm-meta-item">{{ t("来源 {count}", { count: task.sourceCount }) }}</span>
+                <span v-if="task.nodeCount != null" class="nm-meta-item">{{ t("节点 {count}", { count: task.nodeCount }) }}</span>
+                <span v-if="task.backendName" class="nm-meta-item">{{ t("后端 {name}", { name: task.backendName }) }}</span>
                 <span
                   v-if="task.detailSummary && task.detailSummary.uniqueValues > 0"
                   class="nm-meta-item"
-                >脱敏 {{ task.detailSummary.uniqueValues }} 值</span>
+                >{{ t("脱敏 {count} 值", { count: task.detailSummary.uniqueValues }) }}</span>
               </span>
             </span>
             <span class="nm-record-side">
               <span class="nm-record-duration mono">{{ formatDuration(task.durationMs) }}</span>
               <span class="nm-record-open">
                 <FileDiff class="h-3.5 w-3.5" />
-                查看对比
+                {{ t("查看对比") }}
                 <ChevronRight class="h-3.5 w-3.5" />
               </span>
             </span>
@@ -712,8 +715,8 @@ onBeforeUnmount(() => {
 
     <UiDialog
       v-model:open="principleOpen"
-      title="节点脱敏原理"
-      description="真实订阅只留在网关，后端只会看到假数据。"
+      :title="t('节点脱敏原理')"
+      :description="t('真实订阅只留在网关，后端只会看到假数据。')"
       size="lg"
     >
       <template #icon>
@@ -722,21 +725,21 @@ onBeforeUnmount(() => {
       <div class="nm-principle">
         <div class="nm-zones">
           <div class="nm-zone nm-zone--gateway">
-            <div class="nm-zone-cap"><ShieldCheck class="h-3.5 w-3.5" /> 网关侧</div>
+            <div class="nm-zone-cap"><ShieldCheck class="h-3.5 w-3.5" /> {{ t("网关侧") }}</div>
             <ul class="st-nested-list nm-zone-items">
-              <li class="nm-zone-item"><Download class="h-3.5 w-3.5" /><span>拉取真实订阅</span></li>
-              <li class="nm-zone-item"><RefreshCw class="h-3.5 w-3.5" /><span>还原真实节点</span></li>
+              <li class="nm-zone-item"><Download class="h-3.5 w-3.5" /><span>{{ t("拉取真实订阅") }}</span></li>
+              <li class="nm-zone-item"><RefreshCw class="h-3.5 w-3.5" /><span>{{ t("还原真实节点") }}</span></li>
             </ul>
           </div>
           <div class="nm-boundary" aria-hidden="true">
             <span class="nm-boundary-badge"><ArrowRight class="h-3.5 w-3.5" /></span>
-            <span class="nm-boundary-label">假订阅</span>
+            <span class="nm-boundary-label">{{ t("假订阅") }}</span>
           </div>
           <div class="nm-zone nm-zone--backend">
-            <div class="nm-zone-cap"><Server class="h-3.5 w-3.5" /> 后端侧</div>
+            <div class="nm-zone-cap"><Server class="h-3.5 w-3.5" /> {{ t("后端侧") }}</div>
             <ul class="st-nested-list nm-zone-items">
-              <li class="nm-zone-item"><LockKeyhole class="h-3.5 w-3.5" /><span>只看到假数据</span></li>
-              <li class="nm-zone-item"><Clock3 class="h-3.5 w-3.5" /><span>用完就清理</span></li>
+              <li class="nm-zone-item"><LockKeyhole class="h-3.5 w-3.5" /><span>{{ t("只看到假数据") }}</span></li>
+              <li class="nm-zone-item"><Clock3 class="h-3.5 w-3.5" /><span>{{ t("用完就清理") }}</span></li>
             </ul>
           </div>
         </div>
@@ -745,52 +748,52 @@ onBeforeUnmount(() => {
           <div class="nm-principle-item">
             <span class="nm-principle-item-icon"><ShieldCheck class="h-3.5 w-3.5" /></span>
             <div>
-              <p class="nm-principle-item-title">后端看不到真实节点</p>
-              <p class="nm-principle-item-desc">网关先拉取真实订阅，再把假节点交给后端转换。</p>
+              <p class="nm-principle-item-title">{{ t("后端看不到真实节点") }}</p>
+              <p class="nm-principle-item-desc">{{ t("网关先拉取真实订阅，再把假节点交给后端转换。") }}</p>
             </div>
           </div>
           <div class="nm-principle-item">
             <span class="nm-principle-item-icon"><RefreshCw class="h-3.5 w-3.5" /></span>
             <div>
-              <p class="nm-principle-item-title">返回时自动还原</p>
-              <p class="nm-principle-item-desc">转换结果回到网关后还原真实节点，并检查没有残留假数据。</p>
+              <p class="nm-principle-item-title">{{ t("返回时自动还原") }}</p>
+              <p class="nm-principle-item-desc">{{ t("转换结果回到网关后还原真实节点，并检查没有残留假数据。") }}</p>
             </div>
           </div>
           <div class="nm-principle-item">
             <span class="nm-principle-item-icon"><LockKeyhole class="h-3.5 w-3.5" /></span>
             <div>
-              <p class="nm-principle-item-title">只放在内存里</p>
-              <p class="nm-principle-item-desc">假数据用完就清，不写入数据库。</p>
+              <p class="nm-principle-item-title">{{ t("只放在内存里") }}</p>
+              <p class="nm-principle-item-desc">{{ t("假数据用完就清，不写入数据库。") }}</p>
             </div>
           </div>
           <div class="nm-principle-item">
             <span class="nm-principle-item-icon"><FileDiff class="h-3.5 w-3.5" /></span>
             <div>
-              <p class="nm-principle-item-title">明细也不含真实值</p>
-              <p class="nm-principle-item-desc">页面只显示假占位符、类型、长度和出现次数。</p>
+              <p class="nm-principle-item-title">{{ t("明细也不含真实值") }}</p>
+              <p class="nm-principle-item-desc">{{ t("页面只显示假占位符、类型、长度和出现次数。") }}</p>
             </div>
           </div>
         </div>
 
         <ul class="nm-principle-limits">
           <li>
-            只对 <code class="st-code">/sub</code> 和 <code class="st-code">/d/&lt;code&gt;</code> 生效，其他转换入口在脱敏模式下会被拒绝。
+            {{ t("只对") }} <code class="st-code">/sub</code> {{ t("和") }} <code class="st-code">/d/&lt;code&gt;</code> {{ t("生效，其他转换入口在脱敏模式下会被拒绝。") }}
           </li>
           <li>
-            不支持 <code class="st-code">upload</code>、<code class="st-code">filter_script</code>、<code class="st-code">sort_script</code>。
+            {{ t("不支持") }} <code class="st-code">upload</code>、<code class="st-code">filter_script</code>、<code class="st-code">sort_script</code>。
           </li>
-          <li>任何一步失败都会直接拒绝，不会改用真实订阅。</li>
-          <li>反向代理需放行回调路径并关闭缓存；仅保留最近 200 条任务记录，重启后清空。</li>
+          <li>{{ t("任何一步失败都会直接拒绝，不会改用真实订阅。") }}</li>
+          <li>{{ t("反向代理需放行回调路径并关闭缓存；仅保留最近 200 条任务记录，重启后清空。") }}</li>
         </ul>
       </div>
       <template #footer>
-        <UiButton variant="quiet" size="md" @click="principleOpen = false">关闭</UiButton>
+        <UiButton variant="quiet" size="md" @click="principleOpen = false">{{ t("关闭") }}</UiButton>
       </template>
     </UiDialog>
 
     <UiDialog
       :open="detailOpen"
-      title="脱敏详情"
+      :title="t('脱敏详情')"
       :description="detailDialogDescription"
       size="xl"
       @update:open="handleDetailOpen"
@@ -805,7 +808,7 @@ onBeforeUnmount(() => {
             {{ statusLabel(detailTask) }}
           </span>
           <span class="nm-detail-headline-id mono">#{{ detailTask.id }}</span>
-          <span v-if="detailTask.shortCode" class="st-pill">短链 {{ detailTask.shortCode }}</span>
+          <span v-if="detailTask.shortCode" class="st-pill">{{ t("短链 {code}", { code: detailTask.shortCode }) }}</span>
           <span class="nm-detail-headline-time">{{ formatTime(detailTask.startedAt) }}</span>
         </div>
 
@@ -815,7 +818,7 @@ onBeforeUnmount(() => {
         </p>
         <p v-else-if="detailTask.status === 'success'" class="nm-result-note is-ok">
           <CheckCircle2 class="h-3.5 w-3.5 shrink-0" />
-          <span>处理完成，临时假数据已清理</span>
+          <span>{{ t("处理完成，临时假数据已清理") }}</span>
         </p>
 
         <NodeMaskDetailPanel
@@ -829,7 +832,7 @@ onBeforeUnmount(() => {
         />
 
         <div v-if="detailTask.events.length" class="nm-detail-timeline">
-          <p class="nm-record-subtitle">处理阶段</p>
+          <p class="nm-record-subtitle">{{ t("处理阶段") }}</p>
           <ol class="nm-timeline">
             <li
               v-for="(event, index) in detailTask.events"
@@ -848,7 +851,7 @@ onBeforeUnmount(() => {
         </div>
       </div>
       <template #footer>
-        <UiButton variant="primary" size="md" @click="closeTaskDetail">关闭</UiButton>
+        <UiButton variant="primary" size="md" @click="closeTaskDetail">{{ t("关闭") }}</UiButton>
       </template>
     </UiDialog>
   </div>

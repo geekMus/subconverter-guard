@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@shared/i18n";
 import type { AggProfileInput, AggProfileView, AggSourceView } from "@shared/types";
 import {
   Check,
@@ -61,18 +62,22 @@ const summary = computed(() => ({
 }));
 
 const pendingTitle = computed(() =>
-  pendingAction.value?.kind === "reset" ? "重置订阅链接" : "删除聚合分组",
+  pendingAction.value?.kind === "reset" ? t("重置订阅链接") : t("删除聚合分组"),
 );
 const pendingMessage = computed(() => {
   const action = pendingAction.value;
   if (!action) return "";
   if (action.kind === "reset") {
-    return `重置后「${action.profile.name}」的旧订阅链接会立即失效，客户端需要重新填写新链接。`;
+    return t("重置后「{name}」的旧订阅链接会立即失效，客户端需要重新填写新链接。", {
+      name: action.profile.name,
+    });
   }
-  return `确认删除聚合分组「${action.profile.name}」吗？其订阅链接会立即失效，订阅源不会被删除。`;
+  return t("确认删除聚合分组「{name}」吗？其订阅链接会立即失效，订阅源不会被删除。", {
+    name: action.profile.name,
+  });
 });
 const pendingConfirmLabel = computed(() =>
-  pendingAction.value?.kind === "reset" ? "重置链接" : "删除分组",
+  pendingAction.value?.kind === "reset" ? t("重置链接") : t("删除分组"),
 );
 
 async function load() {
@@ -82,7 +87,13 @@ async function load() {
     profiles.value = profileRes.items;
     sources.value = sourceRes.items;
   } catch (err) {
-    emit("notify", `加载聚合分组失败：${err instanceof Error ? err.message : "未知错误"}`, "err");
+    emit(
+      "notify",
+      t("加载聚合分组失败：{reason}", {
+        reason: err instanceof Error ? err.message : t("未知错误"),
+      }),
+      "err",
+    );
   } finally {
     loading.value = false;
     ready.value = true;
@@ -156,7 +167,7 @@ async function submitForm() {
   if (saving.value) return;
   const name = form.name.trim();
   if (!name) {
-    formError.value = "请填写聚合分组名称";
+    formError.value = t("请填写聚合分组名称");
     return;
   }
   const payload: AggProfileInput = {
@@ -175,10 +186,16 @@ async function submitForm() {
       ? await api.updateAggProfile(editing.value.id, payload)
       : await api.createAggProfile(payload);
     formOpen.value = false;
-    emit("notify", editing.value ? `聚合分组「${saved.name}」已更新` : `聚合分组「${saved.name}」已创建`, "ok");
+    emit(
+      "notify",
+      editing.value
+        ? t("聚合分组「{name}」已更新", { name: saved.name })
+        : t("聚合分组「{name}」已创建", { name: saved.name }),
+      "ok",
+    );
     await load();
   } catch (err) {
-    formError.value = err instanceof Error ? err.message : "保存聚合分组失败";
+    formError.value = err instanceof Error ? err.message : t("保存聚合分组失败");
   } finally {
     saving.value = false;
   }
@@ -192,9 +209,9 @@ async function copyLink(profile: AggProfileView) {
   try {
     await copyToClipboard(profile.link);
     markCopied(copyKey(profile));
-    emit("notify", `已复制订阅路径 ${profile.link}`, "ok");
+    emit("notify", t("已复制订阅路径 {link}", { link: profile.link }), "ok");
   } catch {
-    emit("notify", "复制失败，请手动复制", "err");
+    emit("notify", t("复制失败，请手动复制"), "err");
   }
 }
 
@@ -206,15 +223,22 @@ async function runPendingAction() {
     if (action.kind === "reset") {
       const updated = await api.resetAggProfileToken(action.profile.id);
       profiles.value = profiles.value.map((item) => (item.id === updated.id ? updated : item));
-      emit("notify", `已重置「${updated.name}」的订阅链接`, "ok");
+      emit("notify", t("已重置「{name}」的订阅链接", { name: updated.name }), "ok");
     } else {
       await api.deleteAggProfile(action.profile.id);
-      emit("notify", `已删除聚合分组「${action.profile.name}」`, "ok");
+      emit("notify", t("已删除聚合分组「{name}」", { name: action.profile.name }), "ok");
       await load();
     }
     pendingAction.value = null;
   } catch (err) {
-    emit("notify", `${action.kind === "reset" ? "重置链接" : "删除分组"}失败：${err instanceof Error ? err.message : "未知错误"}`, "err");
+    emit(
+      "notify",
+      t("{action}失败：{reason}", {
+        action: action.kind === "reset" ? t("重置链接") : t("删除分组"),
+        reason: err instanceof Error ? err.message : t("未知错误"),
+      }),
+      "err",
+    );
   } finally {
     confirming.value = false;
   }
@@ -227,26 +251,26 @@ onMounted(() => {
 
 <template>
   <div class="st-page">
-    <UiPageLoading v-if="!ready" label="正在加载聚合分组..." />
+    <UiPageLoading v-if="!ready" :label="t('正在加载聚合分组...')" />
     <template v-else>
       <section class="st-card flex flex-wrap items-start justify-between gap-3 p-4">
         <div class="st-card-head-main items-start">
           <span class="st-head-icon st-head-icon--violet"><Layers class="h-3.5 w-3.5" /></span>
           <div class="min-w-0">
-            <h2 class="st-card-title">聚合分组</h2>
+            <h2 class="st-card-title">{{ t("聚合分组") }}</h2>
             <p class="st-card-meta">
-              把多个订阅源组合成分组，自动过滤、重名去重并按地区分组，生成只给维护者使用的 Clash / Mihomo 订阅链接（公开端口 <code class="st-code">/agg/&lt;token&gt;</code>），不会显示在公开页。
+              {{ t("把多个订阅源组合成分组，自动过滤、重名去重并按地区分组，生成只给维护者使用的 Clash / Mihomo 订阅链接（公开端口") }} <code class="st-code">/agg/&lt;token&gt;</code>{{ t("），不会显示在公开页。") }}
             </p>
           </div>
         </div>
         <div class="flex flex-wrap items-center gap-2">
           <UiButton :disabled="refreshing" variant="quiet" size="sm" @click="reload">
             <RefreshCw class="h-3.5 w-3.5" :class="{ 'animate-spin': refreshing }" />
-            刷新
+            {{ t("刷新") }}
           </UiButton>
           <UiButton variant="primary" size="sm" @click="openCreate">
             <Plus class="h-3.5 w-3.5" />
-            新建聚合分组
+            {{ t("新建聚合分组") }}
           </UiButton>
         </div>
       </section>
@@ -255,45 +279,45 @@ onMounted(() => {
         <div class="st-card flex items-center gap-3 p-3.5">
           <span class="st-head-icon st-head-icon--violet"><Layers class="h-3.5 w-3.5" /></span>
           <div class="min-w-0">
-            <p class="text-[11px] text-ink-3">聚合分组</p>
+            <p class="text-[11px] text-ink-3">{{ t("聚合分组") }}</p>
             <p class="mono text-[18px] font-semibold leading-tight text-ink">{{ summary.total }}</p>
           </div>
         </div>
         <div class="st-card flex items-center gap-3 p-3.5">
           <span class="st-head-icon st-head-icon--green"><CheckCircle2 class="h-3.5 w-3.5" /></span>
           <div class="min-w-0">
-            <p class="text-[11px] text-ink-3">已启用</p>
+            <p class="text-[11px] text-ink-3">{{ t("已启用") }}</p>
             <p class="mono text-[18px] font-semibold leading-tight text-ink">{{ summary.enabled }}</p>
           </div>
         </div>
         <div class="st-card flex items-center gap-3 p-3.5">
           <span class="st-head-icon st-head-icon--teal"><Link2 class="h-3.5 w-3.5" /></span>
           <div class="min-w-0">
-            <p class="text-[11px] text-ink-3">输出节点</p>
+            <p class="text-[11px] text-ink-3">{{ t("输出节点") }}</p>
             <p class="mono text-[18px] font-semibold leading-tight text-ink">{{ summary.nodes }}</p>
           </div>
         </div>
         <div class="st-card flex items-center gap-3 p-3.5">
           <span class="st-head-icon st-head-icon--blue"><RefreshCw class="h-3.5 w-3.5" /></span>
           <div class="min-w-0">
-            <p class="text-[11px] text-ink-3">累计拉取</p>
+            <p class="text-[11px] text-ink-3">{{ t("累计拉取") }}</p>
             <p class="mono text-[18px] font-semibold leading-tight text-ink">{{ summary.access }}</p>
           </div>
         </div>
       </div>
 
       <div v-if="loading && profiles.length === 0" class="st-card p-6 text-center text-xs text-ink-3">
-        正在读取聚合分组...
+        {{ t("正在读取聚合分组...") }}
       </div>
       <div v-else-if="profiles.length === 0" class="st-card">
         <EmptyState
           :icon="Layers"
-          title="还没有聚合分组"
-          description="在「订阅源」添加机场订阅后，新建分组并选择要合并的订阅源即可生成私有订阅链接。"
+          :title="t('还没有聚合分组')"
+          :description="t('在「订阅源」添加机场订阅后，新建分组并选择要合并的订阅源即可生成私有订阅链接。')"
         >
           <UiButton variant="primary" size="sm" @click="openCreate">
             <Plus class="h-3.5 w-3.5" />
-            新建聚合分组
+            {{ t("新建聚合分组") }}
           </UiButton>
         </EmptyState>
       </div>
@@ -315,22 +339,22 @@ onMounted(() => {
                 <p v-if="profile.description" class="mt-0.5 line-clamp-2 text-[11.5px] leading-relaxed text-ink-3">
                   {{ profile.description }}
                 </p>
-                <p v-else class="mt-0.5 text-[11.5px] text-ink-3">未填写说明</p>
+                <p v-else class="mt-0.5 text-[11.5px] text-ink-3">{{ t("未填写说明") }}</p>
               </div>
             </div>
             <el-tag class="st-pill st-pill--dot shrink-0" :class="profile.enabled ? 'st-pill--ok' : ''">
-              {{ profile.enabled ? "启用中" : "已停用" }}
+              {{ profile.enabled ? t("启用中") : t("已停用") }}
             </el-tag>
           </div>
 
           <div class="mt-2.5 flex flex-wrap items-center gap-1.5">
             <el-tag v-for="name in sourceNames(profile)" :key="name" class="st-pill">{{ name }}</el-tag>
-            <el-tag v-if="sourceMissingCount(profile) > 0" class="st-pill st-pill--warn">缺失 {{ sourceMissingCount(profile) }} 个源</el-tag>
-            <span v-if="profile.sourceIds.length === 0" class="text-[11px] text-warn">尚未选择订阅源</span>
+            <el-tag v-if="sourceMissingCount(profile) > 0" class="st-pill st-pill--warn">{{ t("缺失 {count} 个源", { count: sourceMissingCount(profile) }) }}</el-tag>
+            <span v-if="profile.sourceIds.length === 0" class="text-[11px] text-warn">{{ t("尚未选择订阅源") }}</span>
           </div>
 
           <div class="mt-3 flex flex-wrap items-center gap-1.5 rounded-field border border-line bg-soft px-3 py-2.5 text-[11.5px]">
-            <span class="font-medium text-ink">节点 {{ profile.nodeCount }}</span>
+            <span class="font-medium text-ink">{{ t("节点 {count}", { count: profile.nodeCount }) }}</span>
             <template v-if="profile.regionGroups">
               <span
                 v-for="group in profile.groups"
@@ -339,13 +363,13 @@ onMounted(() => {
               >
                 {{ group.name }} · {{ group.count }}
               </span>
-              <span v-if="profile.groups.length === 0" class="text-[11px] text-ink-3">暂无地区分组</span>
+              <span v-if="profile.groups.length === 0" class="text-[11px] text-ink-3">{{ t("暂无地区分组") }}</span>
             </template>
-            <span v-else class="text-[11px] text-ink-3">未启用地区分组</span>
+            <span v-else class="text-[11px] text-ink-3">{{ t("未启用地区分组") }}</span>
           </div>
 
           <div class="mt-2.5 min-w-0">
-            <p class="text-[11px] text-ink-3">订阅链接</p>
+            <p class="text-[11px] text-ink-3">{{ t("订阅链接") }}</p>
             <div class="mt-1 flex items-start gap-2 rounded-field border border-line bg-surface px-2.5 py-2">
               <code class="mono min-w-0 flex-1 break-all text-[11.5px] leading-relaxed text-ink">{{ profile.link }}</code>
               <UiButton
@@ -353,35 +377,35 @@ onMounted(() => {
                 size="sm"
                 class="st-copy-compact shrink-0"
                 :class="{ 'is-copied': isCopied(copyKey(profile)) }"
-                :title="isCopied(copyKey(profile)) ? '已复制订阅路径' : '复制订阅路径'"
-                :aria-label="isCopied(copyKey(profile)) ? '已复制订阅路径' : '复制订阅路径'"
+                :title="isCopied(copyKey(profile)) ? t('已复制订阅路径') : t('复制订阅路径')"
+                :aria-label="isCopied(copyKey(profile)) ? t('已复制订阅路径') : t('复制订阅路径')"
                 @click="copyLink(profile)"
               >
                 <Check v-if="isCopied(copyKey(profile))" class="h-3.5 w-3.5" />
                 <Copy v-else class="h-3.5 w-3.5" />
-                {{ isCopied(copyKey(profile)) ? "已复制" : "复制" }}
+                {{ isCopied(copyKey(profile)) ? t("已复制") : t("复制") }}
               </UiButton>
             </div>
             <p class="mt-1.5 text-[11px] leading-relaxed text-ink-3">
-              客户端订阅地址为：公开访问地址 + 上述路径；格式固定为 Clash / Mihomo YAML。
+              {{ t("客户端订阅地址为：公开访问地址 + 上述路径；格式固定为 Clash / Mihomo YAML。") }}
             </p>
           </div>
 
           <p class="mt-2 text-[11px] text-ink-3">
             <template v-if="profile.lastAccessAt">
-              已拉取 {{ profile.accessCount }} 次 · 最近 {{ formatFullTime(profile.lastAccessAt) }}
+              {{ t("已拉取 {count} 次 · 最近 {time}", { count: profile.accessCount, time: formatFullTime(profile.lastAccessAt) }) }}
             </template>
-            <template v-else>尚未被客户端拉取</template>
+            <template v-else>{{ t("尚未被客户端拉取") }}</template>
           </p>
 
           <div class="mt-auto flex flex-wrap items-center gap-1.5 pt-3">
             <UiButton variant="quiet" size="sm" @click="openEdit(profile)">
               <Pencil class="h-3 w-3" />
-              编辑
+              {{ t("编辑") }}
             </UiButton>
             <UiButton variant="ghost" size="sm" @click="pendingAction = { kind: 'reset', profile }">
               <RotateCcw class="h-3 w-3" />
-              重置链接
+              {{ t("重置链接") }}
             </UiButton>
             <UiButton
               variant="ghost"
@@ -390,7 +414,7 @@ onMounted(() => {
               @click="pendingAction = { kind: 'delete', profile }"
             >
               <Trash2 class="h-3 w-3" />
-              删除
+              {{ t("删除") }}
             </UiButton>
           </div>
         </article>
@@ -399,32 +423,32 @@ onMounted(() => {
 
     <UiDialog
       :open="formOpen"
-      :title="editing ? '编辑聚合分组' : '新建聚合分组'"
-      description="选择订阅源并设置过滤规则，生成私有 Clash / Mihomo 订阅链接"
+      :title="editing ? t('编辑聚合分组') : t('新建聚合分组')"
+      :description="t('选择订阅源并设置过滤规则，生成私有 Clash / Mihomo 订阅链接')"
       size="lg"
       @update:open="(value) => !value && closeForm()"
     >
       <form id="agg-profile-form" class="space-y-4" @submit.prevent="submitForm">
         <el-alert v-if="formError" :title="formError" type="error" :closable="false" show-icon class="st-el-alert" />
         <div>
-          <label class="st-label st-label--required">分组名称</label>
-          <el-input v-model="form.name" maxlength="60" placeholder="例如 主力日常 / 香港日本精选" />
+          <label class="st-label st-label--required">{{ t("分组名称") }}</label>
+          <el-input v-model="form.name" maxlength="60" :placeholder="t('例如 主力日常 / 香港日本精选')" />
         </div>
         <div>
-          <label class="st-label">说明（可选）</label>
-          <el-input v-model="form.description" maxlength="200" placeholder="记录这个分组给谁用、包含哪些机场" />
+          <label class="st-label">{{ t("说明（可选）") }}</label>
+          <el-input v-model="form.description" maxlength="200" :placeholder="t('记录这个分组给谁用、包含哪些机场')" />
         </div>
 
         <div>
           <div class="mb-1.5 flex flex-wrap items-center justify-between gap-2">
-            <span class="st-label !mb-0">订阅源</span>
+            <span class="st-label !mb-0">{{ t("订阅源") }}</span>
             <div class="flex items-center gap-1.5">
-              <UiButton type="button" variant="ghost" size="sm" class="h-7 px-2 text-[11px]" @click="selectAllSources">全选</UiButton>
-              <UiButton type="button" variant="ghost" size="sm" class="h-7 px-2 text-[11px]" @click="clearSources">清空</UiButton>
+              <UiButton type="button" variant="ghost" size="sm" class="h-7 px-2 text-[11px]" @click="selectAllSources">{{ t("全选") }}</UiButton>
+              <UiButton type="button" variant="ghost" size="sm" class="h-7 px-2 text-[11px]" @click="clearSources">{{ t("清空") }}</UiButton>
             </div>
           </div>
           <p v-if="sources.length === 0" class="rounded-field border border-line bg-soft px-3 py-2 text-xs text-ink-3">
-            还没有订阅源，请先到「订阅源」页添加。
+            {{ t("还没有订阅源，请先到「订阅源」页添加。") }}
           </p>
           <div v-else class="st-scroll-stable grid max-h-56 grid-cols-1 gap-2 overflow-y-auto pr-1 sm:grid-cols-2">
             <label
@@ -442,7 +466,7 @@ onMounted(() => {
               <span class="min-w-0 flex-1">
                 <span class="block truncate font-medium text-ink">{{ source.name }}</span>
                 <span class="mt-0.5 block text-[11px] text-ink-3">
-                  {{ source.nodeCount }} 节点 · {{ source.enabled ? source.format || "待抓取" : "已停用" }}
+                  {{ t("{count} 节点 · {status}", { count: source.nodeCount, status: source.enabled ? source.format || t("待抓取") : t("已停用") }) }}
                 </span>
               </span>
             </label>
@@ -451,50 +475,50 @@ onMounted(() => {
 
         <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div>
-            <label class="st-label">包含节点（可选）</label>
+            <label class="st-label">{{ t("包含节点（可选）") }}</label>
             <el-input
               v-model="form.includeKeywords"
               type="textarea"
               :rows="2"
-              placeholder="例如 香港|日本"
+              :placeholder="t('例如 香港|日本')"
               spellcheck="false"
             />
-            <p class="st-hint">按节点名称包含匹配，不区分大小写；多个关键词用 <code>|</code> 或换行分隔，留空保留全部。</p>
+            <p class="st-hint">{{ t("按节点名称包含匹配，不区分大小写；多个关键词用") }} <code>|</code> {{ t("或换行分隔，留空保留全部。") }}</p>
           </div>
           <div>
-            <label class="st-label">排除节点（可选）</label>
+            <label class="st-label">{{ t("排除节点（可选）") }}</label>
             <el-input
               v-model="form.excludeKeywords"
               type="textarea"
               :rows="2"
-              placeholder="例如 官网|测试|过期"
+              :placeholder="t('例如 官网|测试|过期')"
               spellcheck="false"
             />
-            <p class="st-hint">排除不需要的节点；会自动过滤剩余流量、到期时间等说明节点，重名节点自动追加序号。</p>
+            <p class="st-hint">{{ t("排除不需要的节点；会自动过滤剩余流量、到期时间等说明节点，重名节点自动追加序号。") }}</p>
           </div>
         </div>
 
         <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
           <div class="flex items-center justify-between gap-3 rounded-field border border-line bg-soft px-3 py-2.5">
             <div>
-              <p class="text-xs font-medium text-ink">自动地区分组</p>
-              <p class="st-hint !mb-0 !mt-0.5">按节点名称生成香港 / 日本 / 新加坡等 Clash 策略组。</p>
+              <p class="text-xs font-medium text-ink">{{ t("自动地区分组") }}</p>
+              <p class="st-hint !mb-0 !mt-0.5">{{ t("按节点名称生成香港 / 日本 / 新加坡等 Clash 策略组。") }}</p>
             </div>
-            <UiSwitch v-model="form.regionGroups" label="自动地区分组" />
+            <UiSwitch v-model="form.regionGroups" :label="t('自动地区分组')" />
           </div>
           <div class="flex items-center justify-between gap-3 rounded-field border border-line bg-soft px-3 py-2.5">
             <div>
-              <p class="text-xs font-medium text-ink">启用分组</p>
-              <p class="st-hint !mb-0 !mt-0.5">停用后订阅链接返回 404，订阅源不会被影响。</p>
+              <p class="text-xs font-medium text-ink">{{ t("启用分组") }}</p>
+              <p class="st-hint !mb-0 !mt-0.5">{{ t("停用后订阅链接返回 404，订阅源不会被影响。") }}</p>
             </div>
-            <UiSwitch v-model="form.enabled" label="启用分组" />
+            <UiSwitch v-model="form.enabled" :label="t('启用分组')" />
           </div>
         </div>
       </form>
       <template #footer>
-        <UiButton variant="quiet" size="sm" :disabled="saving" @click="closeForm">取消</UiButton>
+        <UiButton variant="quiet" size="sm" :disabled="saving" @click="closeForm">{{ t("取消") }}</UiButton>
         <UiButton type="submit" form="agg-profile-form" variant="primary" size="sm" :loading="saving">
-          {{ saving ? "保存中..." : editing ? "保存修改" : "创建分组" }}
+          {{ saving ? t("保存中...") : editing ? t("保存修改") : t("创建分组") }}
         </UiButton>
       </template>
     </UiDialog>

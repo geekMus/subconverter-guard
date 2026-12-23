@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@shared/i18n";
 import { ref, watch } from "vue";
 import UiButton from "./UiButton.vue";
 import UiDialog from "./UiDialog.vue";
@@ -13,7 +14,7 @@ const props = withDefaults(
     loading?: boolean;
     tone?: "danger" | "primary";
   }>(),
-  { confirmLabel: "确认", cancelLabel: "取消", loading: false, tone: "danger" },
+  { confirmLabel: "", cancelLabel: "", loading: false, tone: "danger" },
 );
 
 const emit = defineEmits<{
@@ -54,7 +55,7 @@ watch(
         :disabled="loading"
         @click="emit('update:open', false)"
       >
-        {{ displayCancelLabel }}
+        {{ displayCancelLabel || t("取消") }}
       </UiButton>
       <UiButton
         :variant="tone === 'danger' ? 'danger' : 'primary'"
@@ -62,7 +63,7 @@ watch(
         :loading="loading"
         @click="emit('confirm')"
       >
-        {{ loading ? "处理中..." : displayConfirmLabel }}
+        {{ loading ? t("处理中...") : displayConfirmLabel || t("确认") }}
       </UiButton>
     </template>
   </UiDialog>

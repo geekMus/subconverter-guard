@@ -17,6 +17,8 @@
 
 Tech stack: Rust (Axum + Tokio + rusqlite) + Vue 3 + TypeScript + Vite 7 + Tailwind CSS v4 + Element Plus + Bun ≥1.3.14
 
+UI and API copy is bilingual (Chinese and English, Chinese default); the public page and admin top bar provide a persisted language switch, and the server localizes error and message fields from `Accept-Language`.
+
 [中文](README.md) | **English**
 
 </div>

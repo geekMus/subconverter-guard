@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@shared/i18n";
 import type { BlacklistEntry, BlacklistType } from "@shared/types";
 import { Plus, RefreshCw, ShieldBan, Trash2 } from "lucide-vue-next";
 import { computed, onMounted, reactive, ref, watch } from "vue";
@@ -30,42 +31,42 @@ const pendingDelete = ref<BlacklistEntry | null>(null);
 const deleting = ref(false);
 const togglingIds = reactive(new Set<number>());
 
-const ruleColumns: DataTableColumn<BlacklistEntry>[] = [
-  { key: "rule", label: "规则", tdClass: "min-w-0", minWidth: 230, mobileMinWidth: 160 },
+const ruleColumns = computed<DataTableColumn<BlacklistEntry>[]>(() => [
+  { key: "rule", label: t("规则"), tdClass: "min-w-0", minWidth: 230, mobileMinWidth: 160 },
   {
     key: "reason",
-    label: "备注",
+    label: t("备注"),
     minWidth: 180,
     thClass: "hidden lg:table-cell",
     tdClass: "hidden max-w-[220px] truncate text-ink-2 lg:table-cell",
   },
   {
     key: "hits",
-    label: "拦截次数",
+    label: t("拦截次数"),
     width: 110,
     thClass: "hidden md:table-cell",
     tdClass: "hidden whitespace-nowrap md:table-cell",
   },
   {
     key: "expires",
-    label: "有效期",
+    label: t("有效期"),
     width: 120,
     thClass: "hidden xl:table-cell",
     tdClass: "hidden whitespace-nowrap text-ink-2 xl:table-cell",
   },
-  { key: "status", label: "状态", tdClass: "whitespace-nowrap", width: 118, mobileWidth: 96 },
-  { key: "actions", label: "操作", align: "right", fixed: "right", mobileWidth: 54 },
-];
+  { key: "status", label: t("状态"), tdClass: "whitespace-nowrap", width: 118, mobileWidth: 96 },
+  { key: "actions", label: t("操作"), align: "right", fixed: "right", mobileWidth: 54 },
+]);
 
-const FILTER_TABS: Array<{ key: string; label: string }> = [
-  { key: "all", label: "全部" },
+const FILTER_TABS = computed<Array<{ key: string; label: string }>>(() => [
+  { key: "all", label: t("全部") },
   { key: "ip", label: "IP" },
-  { key: "cidr", label: "IP 网段" },
-  { key: "domain", label: "域名" },
-  { key: "url", label: "订阅地址" },
-  { key: "sub_id", label: "订阅 ID" },
-  { key: "ua", label: "客户端 UA" },
-];
+  { key: "cidr", label: t("IP 网段") },
+  { key: "domain", label: t("域名") },
+  { key: "url", label: t("订阅地址") },
+  { key: "sub_id", label: t("订阅 ID") },
+  { key: "ua", label: t("客户端 UA") },
+]);
 
 const counts = computed<Record<string, number>>(() => {
   const result: Record<string, number> = { all: rules.value.length };
@@ -99,11 +100,11 @@ function onPageSizeChange(next: number) {
 }
 
 const emptyTitle = computed(() =>
-  filterType.value === "all" ? "暂无黑名单规则" : "当前分类暂无规则",
+  filterType.value === "all" ? t("暂无黑名单规则") : t("当前分类暂无规则"),
 );
 
 const filterTabOptions = computed(() =>
-  FILTER_TABS.map((tab) => ({
+  FILTER_TABS.value.map((tab) => ({
     value: tab.key,
     label: tab.label,
     count: counts.value[tab.key] ?? 0,
@@ -120,7 +121,13 @@ async function load() {
     if (seq === loadSeq) rules.value = result;
   } catch (err) {
     if (seq === loadSeq) {
-      emit("notify", `加载黑名单失败：${err instanceof Error ? err.message : "未知错误"}`, "err");
+      emit(
+        "notify",
+        t("加载黑名单失败：{reason}", {
+          reason: err instanceof Error ? err.message : t("未知错误"),
+        }),
+        "err",
+      );
     }
   } finally {
     if (seq === loadSeq) {
@@ -137,10 +144,16 @@ async function toggleRule(rule: BlacklistEntry) {
     const updated = await api.updateBlacklist(rule.id, { enabled: !rule.enabled });
     const idx = rules.value.findIndex((r) => r.id === rule.id);
     if (idx !== -1) rules.value[idx] = updated;
-    emit("notify", updated.enabled ? "已启用规则" : "已停用规则", "ok");
+    emit("notify", updated.enabled ? t("已启用规则") : t("已停用规则"), "ok");
     emit("changed");
   } catch (err) {
-    emit("notify", `操作失败：${err instanceof Error ? err.message : "未知错误"}`, "err");
+    emit(
+      "notify",
+      t("操作失败：{reason}", {
+        reason: err instanceof Error ? err.message : t("未知错误"),
+      }),
+      "err",
+    );
   } finally {
     togglingIds.delete(rule.id);
   }
@@ -158,10 +171,16 @@ async function confirmRemove() {
     await api.deleteBlacklist(target.id);
     rules.value = rules.value.filter((r) => r.id !== target.id);
     pendingDelete.value = null;
-    emit("notify", "规则已删除", "ok");
+    emit("notify", t("规则已删除"), "ok");
     emit("changed");
   } catch (err) {
-    emit("notify", `删除失败：${err instanceof Error ? err.message : "未知错误"}`, "err");
+    emit(
+      "notify",
+      t("删除失败：{reason}", {
+        reason: err instanceof Error ? err.message : t("未知错误"),
+      }),
+      "err",
+    );
   } finally {
     deleting.value = false;
   }
@@ -180,22 +199,22 @@ onMounted(() => {
 
 <template>
   <div class="st-page st-page--fill st-page--list">
-    <UiPageLoading v-if="!ready" label="正在加载黑名单规则..." />
+    <UiPageLoading v-if="!ready" :label="t('正在加载黑名单规则...')" />
     <template v-else>
     <!-- Toolbar: type filter + actions -->
     <div class="st-card st-toolbar-card">
       <div class="flex flex-wrap items-center justify-between gap-2">
         <div class="st-seg-scroll min-w-0 overflow-x-auto">
-          <UiSegmented v-model="filterType" :options="filterTabOptions" aria-label="黑名单类型筛选" />
+          <UiSegmented v-model="filterType" :options="filterTabOptions" :aria-label="t('黑名单类型筛选')" />
         </div>
         <div class="st-blacklist-actions flex shrink-0 items-center gap-2">
           <UiButton :disabled="loading" @click="load" variant="quiet" size="sm">
             <RefreshCw class="h-3.5 w-3.5" :class="{ 'animate-spin': loading }" />
-            刷新
+            {{ t("刷新") }}
           </UiButton>
           <UiButton @click="emit('openAdd', addType())" variant="primary" size="sm">
             <Plus class="h-3.5 w-3.5" />
-            添加规则
+            {{ t("添加规则") }}
           </UiButton>
         </div>
       </div>
@@ -207,7 +226,7 @@ onMounted(() => {
         :columns="ruleColumns"
         :rows="pagedRules"
         :row-key="(row) => row.id"
-        label="黑名单规则"
+        :label="t('黑名单规则')"
         :loading="loading && rules.length === 0"
         :skeleton-rows="4"
         :empty="!loading && filteredRules.length === 0"
@@ -216,14 +235,14 @@ onMounted(() => {
         <template #cell-rule="{ row: rule }">
           <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
             <el-tag class="st-pill shrink-0">{{ BLACKLIST_TYPE_META[rule.type].label }}</el-tag>
-            <el-tag v-if="rule.createdBy === 'auto'" class="st-pill st-pill--warn shrink-0">自动</el-tag>
+            <el-tag v-if="rule.createdBy === 'auto'" class="st-pill st-pill--warn shrink-0">{{ t("自动") }}</el-tag>
             <span class="mono font-medium break-all text-ink">{{ rule.pattern }}</span>
           </div>
         </template>
         <template #cell-reason="{ row: rule }">{{ rule.reason || "—" }}</template>
         <template #cell-hits="{ row: rule }">
           <div class="mono text-ink">{{ rule.hitCount }}</div>
-          <div v-if="rule.lastHitAt" class="text-[11px] text-ink-3" title="最近一次拦截时间">
+          <div v-if="rule.lastHitAt" class="text-[11px] text-ink-3" :title="t('最近一次拦截时间')">
             {{ formatTime(rule.lastHitAt) }}
           </div>
         </template>
@@ -233,18 +252,18 @@ onMounted(() => {
             <UiSwitch
               :model-value="rule.enabled"
               :disabled="togglingIds.has(rule.id)"
-              :label="rule.enabled ? '停用规则' : '启用规则'"
+              :label="rule.enabled ? t('停用规则') : t('启用规则')"
               @update:model-value="toggleRule(rule)"
             />
-            <span class="hidden text-[11px] text-ink-3 sm:inline">{{ rule.enabled ? "启用" : "停用" }}</span>
+            <span class="hidden text-[11px] text-ink-3 sm:inline">{{ rule.enabled ? t("启用") : t("停用") }}</span>
           </div>
         </template>
         <template #cell-actions="{ row: rule }">
           <div class="st-table-cell-actions">
             <el-button
               class="st-el-icon-btn st-el-icon-btn--danger"
-              title="删除规则"
-              aria-label="删除规则"
+              :title="t('删除规则')"
+              :aria-label="t('删除规则')"
               @click="requestRemove(rule)"
             >
               <Trash2 class="h-3.5 w-3.5" />
@@ -255,34 +274,34 @@ onMounted(() => {
           <MobileCard>
             <template #title>
               <el-tag class="st-pill shrink-0">{{ BLACKLIST_TYPE_META[rule.type].label }}</el-tag>
-              <el-tag v-if="rule.createdBy === 'auto'" class="st-pill st-pill--warn shrink-0">自动</el-tag>
+              <el-tag v-if="rule.createdBy === 'auto'" class="st-pill st-pill--warn shrink-0">{{ t("自动") }}</el-tag>
               <span class="st-mcard-primary break-all">{{ rule.pattern }}</span>
             </template>
             <template v-if="rule.reason" #subtitle>
               {{ rule.reason }}
             </template>
             <div class="st-mcard-facts">
-              <span class="st-mcard-facts__item">拦截 <span class="mono">{{ rule.hitCount }} 次</span></span>
+              <span class="st-mcard-facts__item">{{ t("拦截") }} <span class="mono">{{ t("{count} 次", { count: rule.hitCount }) }}</span></span>
               <span v-if="rule.lastHitAt" class="st-mcard-facts__item">
-                最近 <span class="mono">{{ formatTime(rule.lastHitAt) }}</span>
+                {{ t("最近") }} <span class="mono">{{ formatTime(rule.lastHitAt) }}</span>
               </span>
-              <span class="st-mcard-facts__item">有效期 {{ formatExpiry(rule.expiresAt) }}</span>
+              <span class="st-mcard-facts__item">{{ t("有效期 {expiry}", { expiry: formatExpiry(rule.expiresAt) }) }}</span>
             </div>
             <template #footer>
               <span class="st-mcard-foot-left">
                 <UiSwitch
                   :model-value="rule.enabled"
                   :disabled="togglingIds.has(rule.id)"
-                  :label="rule.enabled ? '停用规则' : '启用规则'"
+                  :label="rule.enabled ? t('停用规则') : t('启用规则')"
                   @update:model-value="toggleRule(rule)"
                 />
-                {{ rule.enabled ? "已启用" : "已停用" }}
+                {{ rule.enabled ? t("已启用") : t("已停用") }}
               </span>
               <div class="st-mcard-actions">
                 <el-button
                   class="st-el-icon-btn st-el-icon-btn--danger"
-                  title="删除规则"
-                  aria-label="删除规则"
+                  :title="t('删除规则')"
+                  :aria-label="t('删除规则')"
                   @click="requestRemove(rule)"
                 >
                   <Trash2 class="h-4 w-4" />
@@ -297,8 +316,8 @@ onMounted(() => {
             :title="emptyTitle"
             :description="
               filterType === 'all'
-                ? '可在请求日志、概览或订阅页快速加入黑名单，或点击「添加规则」。'
-                : '切换到其他分类，或点击「添加规则」。'
+                ? t('可在请求日志、概览或订阅页快速加入黑名单，或点击「添加规则」。')
+                : t('切换到其他分类，或点击「添加规则」。')
             "
           />
         </template>
@@ -307,7 +326,7 @@ onMounted(() => {
         :total="filteredRules.length"
         :page="page"
         :page-size="pageSize"
-        unit="条规则"
+        :unit="t('条规则')"
         :disabled="loading"
         @update:page="page = $event"
         @update:page-size="onPageSizeChange"
@@ -316,9 +335,9 @@ onMounted(() => {
 
     <ConfirmDialog
       :open="pendingDelete !== null"
-      title="删除黑名单规则"
-      :message="pendingDelete ? `确认删除规则「${pendingDelete.pattern}」吗？删除后不再拦截对应请求。` : ''"
-      confirm-label="删除规则"
+      :title="t('删除黑名单规则')"
+      :message="pendingDelete ? t('确认删除规则「{pattern}」吗？删除后不再拦截对应请求。', { pattern: pendingDelete.pattern }) : ''"
+      :confirm-label="t('删除规则')"
       :loading="deleting"
       @update:open="(value) => !value && (pendingDelete = null)"
       @confirm="confirmRemove"
