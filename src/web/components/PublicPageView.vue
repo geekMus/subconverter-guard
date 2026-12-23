@@ -1065,11 +1065,11 @@ onMounted(() => {
           </div>
         </section>
 
-        <section id="public-remote-configs" class="st-card st-settings-section lg:col-span-2">
-          <header class="st-settings-section-head st-remote-head">
-            <div class="st-settings-head-main">
+        <section id="public-remote-configs" class="st-flat-section lg:col-span-2">
+          <header class="st-flat-section-head st-remote-head">
+            <div class="st-card-head-main">
               <span class="st-head-icon st-head-icon--teal"><Globe class="h-3.5 w-3.5" /></span>
-              <h3>远程配置</h3>
+              <h3 class="st-section-title">远程配置</h3>
               <el-tag class="st-pill st-pill--compact">{{ allGroups.length }} 组 · {{ form.remoteConfigs.length }} 项</el-tag>
             </div>
             <div class="st-remote-toolbar">
@@ -1088,7 +1088,7 @@ onMounted(() => {
               </UiButton>
             </div>
           </header>
-          <div class="st-settings-section-body st-rc-body">
+          <div class="st-rc-body">
             <p class="st-hint !mt-0">
               公开页的远程配置按分组展示，默认项在公开页默认选中；可为子项设置「推荐」等标签，修改后保存生效。
             </p>
@@ -1323,7 +1323,7 @@ onMounted(() => {
             </div>
           </header>
           <div class="st-settings-section-body">
-            <div class="st-settings-block flex items-start justify-between gap-4 rounded-card border border-line bg-soft p-3.5">
+            <div class="flex items-start justify-between gap-4">
               <div>
                 <h4 class="st-settings-block-title">启用本站短链</h4>
                 <p class="st-settings-block-desc">
@@ -1387,7 +1387,7 @@ onMounted(() => {
                 </p>
               </div>
             </div>
-            <div class="st-settings-block mt-3 flex items-start justify-between gap-4 rounded-card border border-line bg-soft p-3.5">
+            <div class="flex items-start justify-between gap-4 border-t border-line pt-3.5">
               <div>
                 <h4 class="st-settings-block-title">访问自动续期</h4>
                 <p class="st-settings-block-desc">
@@ -1879,7 +1879,7 @@ onMounted(() => {
   padding: 5px;
   border: 1px solid var(--st-line);
   border-radius: 10px;
-  background: var(--st-bg-soft);
+  background: var(--st-bg);
 }
 .st-rc-groups .st-rc-group-btn.el-button {
   display: flex;

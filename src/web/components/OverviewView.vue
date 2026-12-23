@@ -257,14 +257,14 @@ const rankingGroups = computed(() => {
       </section>
     </div>
 
-    <section v-if="stats && stats.totalRequests === 0" class="st-card st-zone-card st-zone-card--blue p-4" aria-label="快速开始">
+    <section v-if="stats && stats.totalRequests === 0" class="st-flat-section" aria-label="快速开始">
       <div class="st-card-head-main">
         <span class="st-head-icon st-head-icon--blue"><Activity class="h-3.5 w-3.5" /></span>
         <h2 class="st-card-title">开始使用 {{ branding.name }}</h2>
         <el-tag class="st-pill">3 步完成</el-tag>
       </div>
-      <div class="mt-3 grid grid-cols-1 gap-2.5 md:grid-cols-3">
-        <div class="rounded-card border border-line bg-soft p-3">
+      <div class="grid grid-cols-1 gap-2.5 md:grid-cols-3">
+        <div class="rounded-card border border-line bg-surface p-3">
           <div class="flex items-center gap-2">
             <el-tag class="st-pill pill-index mono">1</el-tag>
             <p class="text-xs font-medium text-ink">配置转换入口</p>
@@ -273,7 +273,7 @@ const rankingGroups = computed(() => {
             客户端使用公网地址的 <code class="st-code">/sub</code> 作为订阅入口，通过 <code class="st-code">target</code> 指定目标格式，并通过 <code class="st-code">url</code> 传入原始订阅链接。
           </p>
         </div>
-        <div class="rounded-card border border-line bg-soft p-3">
+        <div class="rounded-card border border-line bg-surface p-3">
           <div class="flex items-center gap-2">
             <el-tag class="st-pill pill-index mono">2</el-tag>
             <p class="text-xs font-medium text-ink">准备转换后端</p>
@@ -286,7 +286,7 @@ const rankingGroups = computed(() => {
             <UiButton size="sm" variant="quiet" class="h-7 px-2.5" @click="emit('manageConverters')">安装转换器</UiButton>
           </div>
         </div>
-        <div class="rounded-card border border-line bg-soft p-3">
+        <div class="rounded-card border border-line bg-surface p-3">
           <div class="flex items-center gap-2">
             <el-tag class="st-pill pill-index mono">3</el-tag>
             <p class="text-xs font-medium text-ink">查看日志与防护</p>

@@ -68,21 +68,21 @@ onMounted(() => {
         </header>
         <div class="st-settings-section-body space-y-4">
           <template v-if="!editing">
-            <div
+            <dl
               v-if="configured"
               class="grid grid-cols-1 gap-3 sm:grid-cols-[minmax(0,1fr)_180px]"
             >
-              <div class="rounded-field border border-line bg-soft px-3.5 py-3">
-                <p class="st-label !mb-0">Webhook 地址</p>
-                <code class="mono mt-1 block break-all text-[12px] text-ink">
+              <div class="min-w-0">
+                <dt class="st-label">Webhook 地址</dt>
+                <dd class="mono m-0 break-all text-[12px] leading-relaxed text-ink">
                   {{ settings?.webhookUrl }}
-                </code>
+                </dd>
               </div>
-              <div class="rounded-field border border-line bg-soft px-3.5 py-3">
-                <p class="st-label !mb-0">同类告警冷却</p>
-                <p class="mt-1 text-[12px] text-ink">{{ settings?.cooldownSec }} 秒</p>
+              <div>
+                <dt class="st-label">同类告警冷却</dt>
+                <dd class="m-0 text-[12px] leading-relaxed text-ink">{{ settings?.cooldownSec }} 秒</dd>
               </div>
-            </div>
+            </dl>
             <p v-else class="text-xs leading-relaxed text-ink-2">尚未配置 Webhook，告警不会发送。</p>
             <div class="flex flex-wrap items-center justify-end gap-2">
               <UiButton variant="quiet" size="sm" @click="startEdit">

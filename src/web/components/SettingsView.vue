@@ -308,15 +308,15 @@ onMounted(() => {
           class="st-el-alert lg:col-span-2"
         />
 
-        <section id="settings-security" class="st-card st-settings-section lg:col-span-2">
-          <header class="st-settings-section-head">
-            <div class="st-settings-head-main">
+        <section id="settings-security" class="st-flat-section lg:col-span-2">
+          <header class="st-flat-section-head">
+            <div class="st-card-head-main">
               <span class="st-head-icon st-head-icon--blue"><Zap class="h-3.5 w-3.5" /></span>
-              <h3>访问防护</h3>
+              <h3 class="st-section-title">访问防护</h3>
             </div>
           </header>
-          <div class="st-settings-section-body grid grid-cols-1 gap-3 lg:grid-cols-2">
-            <div class="st-settings-block rounded-card border border-line bg-soft p-3.5">
+          <div class="grid grid-cols-1 gap-3 lg:grid-cols-2">
+            <div class="st-settings-block rounded-card border border-line bg-surface p-3.5">
               <div class="flex items-start justify-between gap-4">
                 <div>
                   <h4 class="st-settings-block-title">请求限流</h4>
@@ -362,7 +362,7 @@ onMounted(() => {
               </div>
             </div>
 
-            <div class="st-settings-block rounded-card border border-line bg-soft p-3.5">
+            <div class="st-settings-block rounded-card border border-line bg-surface p-3.5">
               <div class="flex items-start justify-between gap-4">
                 <div>
                   <h4 class="st-settings-block-title">自动封禁</h4>
@@ -411,7 +411,7 @@ onMounted(() => {
               </div>
             </div>
 
-            <div class="st-settings-block rounded-card border border-line bg-soft p-3.5">
+            <div class="st-settings-block rounded-card border border-line bg-surface p-3.5">
               <div class="flex items-start justify-between gap-4">
                 <div>
                   <h4 class="st-settings-block-title">订阅 ID 限流</h4>
@@ -460,7 +460,7 @@ onMounted(() => {
               </div>
             </div>
 
-            <div class="st-settings-block rounded-card border border-line bg-soft p-3.5">
+            <div class="st-settings-block rounded-card border border-line bg-surface p-3.5">
               <div class="flex items-start justify-between gap-4">
                 <div>
                   <h4 class="st-settings-block-title">反向代理 IP 透传</h4>

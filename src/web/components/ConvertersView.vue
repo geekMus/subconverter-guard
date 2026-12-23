@@ -1041,7 +1041,7 @@ onBeforeUnmount(() => {
       </section>
 
       <!-- Instances -->
-      <section v-if="dockerConnected" id="converters-instances" class="st-card st-zone-card st-zone-card--blue p-4">
+      <section v-if="dockerConnected" id="converters-instances" class="st-flat-section">
         <div class="st-conv-instances-head flex flex-wrap items-center justify-between gap-3">
           <div class="st-card-head-main">
             <span class="st-head-icon st-head-icon--blue"><Boxes class="h-3.5 w-3.5" /></span>
@@ -1075,7 +1075,7 @@ onBeforeUnmount(() => {
             </UiButton>
           </div>
         </div>
-        <p class="st-hint mt-2">自动登记为托管后端，地址与 Token 由实例自动维护。</p>
+        <p class="st-hint">自动登记为托管后端，地址与 Token 由实例自动维护。</p>
 
         <div v-if="primaryActiveTask" class="st-conv-active-strip">
           <span class="st-conv-active-icon"><RefreshCw class="h-3.5 w-3.5 animate-spin" /></span>
@@ -1097,7 +1097,7 @@ onBeforeUnmount(() => {
           </UiButton>
         </div>
 
-        <div v-if="instances.length > 0" class="st-auto-grid mt-4">
+        <div v-if="instances.length > 0" class="st-auto-grid">
           <div v-for="inst in instances" :key="inst.id" class="st-card st-backend-card flex flex-col p-4">
             <div class="flex items-start justify-between gap-3">
               <div class="flex min-w-0 items-center gap-2.5">
@@ -1300,7 +1300,7 @@ onBeforeUnmount(() => {
       <section
         v-if="dockerConnected"
         id="converters-docker"
-        class="st-card st-zone-card st-zone-card--teal p-4"
+        class="st-flat-section"
       >
         <div class="st-card-head-main">
           <span class="st-head-icon" :class="dockerConnected ? 'st-head-icon--teal' : 'st-head-icon--amber'">
@@ -1322,15 +1322,15 @@ onBeforeUnmount(() => {
             }}
           </el-tag>
         </div>
-        <div class="mt-4 grid grid-cols-1 gap-3 lg:grid-cols-2">
-          <div class="rounded-field border border-line bg-soft px-3.5 py-3">
+        <div class="grid grid-cols-1 gap-3 lg:grid-cols-2">
+          <div class="rounded-card border border-line bg-surface px-3.5 py-3">
             <div class="flex flex-wrap items-center justify-between gap-2">
               <span class="st-label !mb-0">当前连接地址</span>
               <el-tag class="st-pill" :class="dockerConnected ? 'st-pill--ok' : ''">{{ dockerEndpointSourceLabel }}</el-tag>
             </div>
             <code class="mono mt-1 block break-all text-[12px] text-ink">{{ converterSettings?.dockerApiUrl || "未检测到 Docker socket" }}</code>
           </div>
-          <div class="rounded-field border border-line bg-soft px-3.5 py-3">
+          <div class="rounded-card border border-line bg-surface px-3.5 py-3">
             <div class="flex flex-wrap items-center justify-between gap-2">
               <span class="st-label !mb-0">默认容器网络</span>
               <el-tag class="st-pill st-pill--ok">自动识别</el-tag>
@@ -1361,7 +1361,7 @@ onBeforeUnmount(() => {
       <section
         v-if="dockerConnected"
         id="converters-weights"
-        class="st-card st-zone-card st-zone-card--amber p-4"
+        class="st-flat-section"
       >
         <div class="flex flex-wrap items-center justify-between gap-3">
           <div class="st-card-head-main">
@@ -1374,11 +1374,11 @@ onBeforeUnmount(() => {
             刷新建议
           </UiButton>
         </div>
-        <div v-if="weight && weight.items.length > 0" class="mt-4 space-y-1.5">
+        <div v-if="weight && weight.items.length > 0" class="space-y-1.5">
           <div
             v-for="item in weight.items"
             :key="item.backendId"
-            class="rounded-field border border-line bg-soft px-3 py-2 text-xs"
+            class="rounded-card border border-line bg-surface px-3 py-2 text-xs"
           >
             <div class="flex flex-wrap items-center gap-1.5">
               <span class="font-medium text-ink">{{ item.name }}</span>
@@ -1410,10 +1410,10 @@ onBeforeUnmount(() => {
             </div>
           </div>
         </div>
-        <div v-else class="mt-4">
+        <div v-else>
           <EmptyState :icon="Activity" title="暂无权重建议" description="产生请求样本后按成功率、延迟与熔断状态计算。" />
         </div>
-        <ul v-if="weight && weight.notes.length > 0" class="mt-3 space-y-1 text-[11px] text-ink-3">
+        <ul v-if="weight && weight.notes.length > 0" class="space-y-1 text-[11px] text-ink-3">
           <li v-for="note in weight.notes" :key="note">· {{ note }}</li>
         </ul>
       </section>

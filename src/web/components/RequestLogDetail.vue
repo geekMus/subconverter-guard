@@ -189,41 +189,34 @@ async function copyText(text: string, label = "") {
       </header>
       <div class="log-card log-request-card">
         <div class="log-field-block">
-          <div class="log-field-head">
-            <span class="log-field-label">请求地址</span>
+          <span class="log-field-label">请求地址</span>
+          <div class="log-code-box log-code-box--primary log-code-box--action">
+            <code class="log-url-code">{{ requestUrlOf(log) }}</code>
             <button
               type="button"
-              class="log-copy-btn"
+              class="log-copy-btn log-copy-btn--inbox"
               title="复制完整请求地址"
               aria-label="复制完整请求地址"
               @click="copyText(requestUrlOf(log), '请求地址')"
             >
               <Copy class="h-3.5 w-3.5" />
-              <span>复制</span>
             </button>
-          </div>
-          <div class="log-code-box log-code-box--primary">
-            <code class="log-url-code">{{ requestUrlOf(log) }}</code>
           </div>
         </div>
 
         <div v-if="log.shortCode || log.resolvedUrl" class="log-field-block">
-          <div class="log-field-head">
-            <span class="log-field-label">对应转换链接</span>
+          <span class="log-field-label">对应转换链接</span>
+          <div v-if="log.resolvedUrl" class="log-code-box log-code-box--action">
+            <code class="log-url-code">{{ log.resolvedUrl }}</code>
             <button
-              v-if="log.resolvedUrl"
               type="button"
-              class="log-copy-btn"
+              class="log-copy-btn log-copy-btn--inbox"
               title="复制对应转换链接"
               aria-label="复制对应转换链接"
               @click="copyText(log.resolvedUrl, '转换链接')"
             >
               <Copy class="h-3.5 w-3.5" />
-              <span>复制</span>
             </button>
-          </div>
-          <div v-if="log.resolvedUrl" class="log-code-box">
-            <code class="log-url-code">{{ log.resolvedUrl }}</code>
           </div>
           <p v-else class="log-inline-empty">未记录</p>
           <p class="log-field-hint">通过短链访问时对应的完整转换链接。</p>
@@ -336,7 +329,7 @@ async function copyText(text: string, label = "") {
         <span class="log-count">{{ log.subDomains.length }}</span>
         <span class="log-section-hint">点击域名加入黑名单</span>
       </header>
-      <div class="log-card log-domain-list">
+      <div class="log-domain-list">
         <button
           v-for="d in log.subDomains"
           :key="d"
@@ -355,19 +348,18 @@ async function copyText(text: string, label = "") {
       <header class="log-section-head">
         <span class="log-section-icon log-tone--blue"><Settings2 class="h-3.5 w-3.5" /></span>
         <h3 class="log-section-title">远程配置地址</h3>
+      </header>
+      <div class="log-card log-code-card log-code-box--action">
+        <code class="log-url-code">{{ log.configUrl }}</code>
         <button
           type="button"
-          class="log-copy-btn log-copy-btn--right"
+          class="log-copy-btn log-copy-btn--inbox"
           title="复制配置地址"
           aria-label="复制配置地址"
           @click="copyText(log.configUrl, '配置地址')"
         >
           <Copy class="h-3.5 w-3.5" />
-          <span>复制</span>
         </button>
-      </header>
-      <div class="log-card log-code-card">
-        <code class="log-url-code">{{ log.configUrl }}</code>
       </div>
     </section>
 
@@ -376,7 +368,7 @@ async function copyText(text: string, label = "") {
         <span class="log-section-icon log-tone--green"><Gauge class="h-3.5 w-3.5" /></span>
         <h3 class="log-section-title">订阅流量</h3>
       </header>
-      <div class="log-card log-stat-grid log-usage-grid">
+      <div class="log-stat-grid log-usage-grid">
         <div class="log-stat-cell log-tone--blue">
           <span class="log-stat-icon"><ArrowUp class="h-3.5 w-3.5" /></span>
           <div class="log-stat-body">
@@ -433,10 +425,6 @@ async function copyText(text: string, label = "") {
   display: grid;
   gap: 10px;
   min-width: 0;
-  padding: 12px 14px;
-  border: 1px solid var(--st-line);
-  border-radius: 12px;
-  background: var(--st-bg-soft);
 }
 .log-summary-tags {
   display: flex;
@@ -524,10 +512,7 @@ async function copyText(text: string, label = "") {
   overflow-wrap: anywhere;
 }
 .log-usage-grid {
-  padding: 12px 14px;
-  border: 1px solid var(--st-line);
-  border-radius: 10px;
-  background: var(--st-bg-soft);
+  margin: 0;
 }
 
 .log-section {
@@ -692,13 +677,6 @@ async function copyText(text: string, label = "") {
 .log-field-block + .log-field-block {
   border-top: 1px solid var(--st-line);
 }
-.log-field-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  min-width: 0;
-}
 .log-field-label {
   color: var(--st-ink-3);
   font-size: 11px;
@@ -715,6 +693,16 @@ async function copyText(text: string, label = "") {
 .log-code-box--primary {
   border-color: color-mix(in srgb, var(--st-brand) 24%, var(--st-line));
   background: color-mix(in srgb, var(--st-brand-soft) 22%, var(--st-bg));
+}
+.log-code-box--action {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+}
+.log-code-box--action > .log-url-code {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding-top: 3px;
 }
 .log-url-code {
   display: block;
@@ -796,8 +784,11 @@ async function copyText(text: string, label = "") {
 .log-copy-btn svg {
   color: var(--st-brand);
 }
-.log-copy-btn--right {
-  margin-left: auto;
+.log-copy-btn--inbox {
+  width: 26px;
+  padding: 0;
+  justify-content: center;
+  margin: -3px -4px 0 0;
 }
 .log-copy-btn:focus-visible,
 .log-text-btn:focus-visible,
@@ -813,6 +804,9 @@ async function copyText(text: string, label = "") {
     border-color: var(--st-line);
     background: var(--st-bg);
     color: var(--st-ink);
+  }
+  .log-copy-btn--inbox:hover {
+    background: var(--st-bg-soft);
   }
   .log-text-btn--danger:hover,
   .log-icon-btn--danger:hover {
@@ -907,7 +901,7 @@ async function copyText(text: string, label = "") {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
-  padding: 11px 12px;
+  min-width: 0;
 }
 .log-domain-chip {
   display: inline-flex;
@@ -984,6 +978,9 @@ async function copyText(text: string, label = "") {
   .log-domain-chip,
   .log-icon-btn {
     min-height: 34px;
+  }
+  .log-copy-btn--inbox {
+    width: 34px;
   }
   .log-icon-btn {
     width: 34px;

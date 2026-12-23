@@ -228,22 +228,18 @@ onMounted(() => {
 </script>
 
 <template>
-  <section id="system-storage" class="st-card st-settings-section overflow-hidden lg:col-span-2">
-    <header class="st-settings-section-head">
-      <div class="min-w-0 flex-1">
-        <div class="flex items-center justify-between gap-3">
-          <div class="st-settings-head-main">
-            <span class="st-head-icon st-head-icon--amber"><Database class="h-3.5 w-3.5" /></span>
-            <h3>存储与数据</h3>
-          </div>
-          <UiButton :disabled="loading" @click="loadOverview" variant="quiet" size="sm" class="shrink-0">
-            <RefreshCw class="h-3.5 w-3.5" :class="{ 'animate-spin': loading }" />
-            刷新
-          </UiButton>
-        </div>
+  <section id="system-storage" class="st-flat-section lg:col-span-2">
+    <header class="st-flat-section-head">
+      <div class="st-card-head-main">
+        <span class="st-head-icon st-head-icon--amber"><Database class="h-3.5 w-3.5" /></span>
+        <h3 class="st-section-title">存储与数据</h3>
       </div>
+      <UiButton :disabled="loading" @click="loadOverview" variant="quiet" size="sm" class="shrink-0">
+        <RefreshCw class="h-3.5 w-3.5" :class="{ 'animate-spin': loading }" />
+        刷新
+      </UiButton>
     </header>
-    <div class="st-settings-section-body space-y-2.5">
+    <div class="space-y-2.5">
       <p v-if="loadError" class="text-xs text-danger">
         加载存储信息失败：{{ loadError }}（可点击右上角刷新重试）
       </p>
@@ -257,7 +253,7 @@ onMounted(() => {
 
       <template v-if="overview">
         <div class="st-storage-kpi-grid grid grid-cols-2 gap-2.5 xl:grid-cols-4">
-          <div class="rounded-field border border-line bg-soft px-3 py-2">
+          <div class="rounded-card border border-line bg-surface px-3 py-2">
             <div class="flex items-baseline justify-between gap-2">
               <span class="text-[11px] tracking-[0.06em] text-ink-3">磁盘占用</span>
               <span class="mono text-[15px] font-semibold text-ink">{{ formatBytes(overview.diskBytes) }}</span>
@@ -270,7 +266,7 @@ onMounted(() => {
               </template>
             </p>
           </div>
-          <div class="rounded-field border border-line bg-soft px-3 py-2">
+          <div class="rounded-card border border-line bg-surface px-3 py-2">
             <div class="flex items-baseline justify-between gap-2">
               <span class="text-[11px] tracking-[0.06em] text-ink-3">数据库逻辑大小</span>
               <span class="mono text-[15px] font-semibold text-ink">{{ formatBytes(overview.logicalBytes) }}</span>
@@ -279,7 +275,7 @@ onMounted(() => {
               空闲 {{ formatBytes(overview.freeBytes) }} 可回收
             </p>
           </div>
-          <div class="rounded-field border border-line bg-soft px-3 py-2">
+          <div class="rounded-card border border-line bg-surface px-3 py-2">
             <div class="flex items-baseline justify-between gap-2">
               <span class="text-[11px] tracking-[0.06em] text-ink-3">请求日志</span>
               <span class="mono text-[15px] font-semibold text-ink">
@@ -292,7 +288,7 @@ onMounted(() => {
             </p>
             <p v-else class="mt-0.5 text-[11px] leading-relaxed text-ink-3">暂无请求日志</p>
           </div>
-          <div class="rounded-field border border-line bg-soft px-3 py-2">
+          <div class="rounded-card border border-line bg-surface px-3 py-2">
             <div class="flex items-baseline justify-between gap-2">
               <span class="text-[11px] tracking-[0.06em] text-ink-3">内存结果缓存</span>
               <span class="mono text-[15px] font-semibold text-ink">
@@ -307,7 +303,7 @@ onMounted(() => {
         </div>
 
         <div
-          class="flex flex-wrap items-center gap-x-4 gap-y-1.5 rounded-field border border-line bg-soft px-3 py-2 text-[11px] text-ink-3"
+          class="flex flex-wrap items-center gap-x-4 gap-y-1.5 rounded-card border border-line bg-surface px-3 py-2 text-[11px] text-ink-3"
         >
           <span>
             日志保留 <strong class="mono text-ink">{{ overview.logStorage.retentionDays }}</strong> 天 · 最多
@@ -324,7 +320,7 @@ onMounted(() => {
         </div>
 
         <DataTable
-          class="rounded-field border border-line"
+          class="rounded-card border border-line bg-surface"
           :columns="storageColumns"
           :rows="storageRows"
           :row-key="(row) => row.key"

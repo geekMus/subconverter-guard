@@ -49,6 +49,31 @@
   line-height: 1.45;
 }
 
+/* 已由内部卡片/标签分块的分区：去掉外层卡片，只保留分区头与间距 */
+.st-flat-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.st-flat-section > * {
+  margin-top: 0;
+}
+
+.st-settings-grid > .st-flat-section {
+  padding-bottom: 4px;
+}
+
+.st-flat-section-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 10px;
+  min-width: 0;
+}
+
 .st-toolbar-card {
   padding: 14px 16px;
 }
@@ -197,13 +222,15 @@
   background: var(--st-bg-soft);
 }
 
-.st-settings-section .st-settings-block-title {
+.st-settings-section .st-settings-block-title,
+.st-flat-section .st-settings-block-title {
   color: var(--st-ink);
   font-size: 13.5px;
   font-weight: 600;
 }
 
-.st-settings-section .st-settings-block-desc {
+.st-settings-section .st-settings-block-desc,
+.st-flat-section .st-settings-block-desc {
   margin-top: 3px;
   color: var(--st-ink-3);
   font-size: 12px;

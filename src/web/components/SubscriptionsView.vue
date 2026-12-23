@@ -1274,7 +1274,7 @@ onMounted(() => {
             >
               版本对比失败：{{ snapshotDiffError }}
             </div>
-            <div v-else-if="snapshotDiff" class="rounded-card border border-line bg-soft p-3">
+            <div v-else-if="snapshotDiff" class="min-w-0">
               <template v-if="snapshotDiff.available && snapshotDiff.base">
                 <div class="flex flex-wrap items-center gap-2">
                   <span class="text-[11px] font-medium text-ink">版本对比</span>
@@ -1299,7 +1299,7 @@ onMounted(() => {
                     <div
                       v-for="(change, index) in snapshotDiff.changed"
                       :key="'snapshot-change-' + index"
-                      class="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 rounded-field bg-surface px-2.5 py-1.5 text-[11px]"
+                      class="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 rounded-field border border-line bg-soft px-2.5 py-1.5 text-[11px]"
                     >
                       <span class="font-medium text-ink">{{ change.after.name }}</span>
                       <span class="text-warn">{{ change.fields.join(" / ") }}</span>

@@ -491,7 +491,7 @@ onBeforeUnmount(() => {
       </UiButton>
     </section>
 
-    <section class="st-card nm-overview" aria-label="运行概览">
+    <section class="nm-overview" aria-label="运行概览">
       <header class="nm-overview-head">
         <div class="nm-overview-title">
           <span class="st-head-icon st-head-icon--blue"><Activity class="h-3.5 w-3.5" /></span>
@@ -527,10 +527,10 @@ onBeforeUnmount(() => {
 
     <section
       v-if="activeTasks.length > 0"
-      class="st-card nm-section nm-live"
+      class="nm-section nm-live"
       aria-labelledby="node-mask-live-title"
     >
-      <header class="st-card-head nm-section-head">
+      <header class="nm-section-head nm-live-head">
         <div class="st-card-head-main">
           <span class="st-head-icon st-head-icon--teal"><Activity class="h-3.5 w-3.5" /></span>
           <div class="nm-section-copy">
@@ -1063,15 +1063,17 @@ onBeforeUnmount(() => {
 
 /* 运行概览 */
 .nm-overview {
-  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
 }
 .nm-overview-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 10px 14px;
-  border-bottom: 1px solid var(--st-line);
+  min-width: 0;
 }
 .nm-overview-title {
   display: flex;
@@ -1086,7 +1088,6 @@ onBeforeUnmount(() => {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
-  padding: 12px;
 }
 .nm-stat {
   display: flex;
@@ -1096,7 +1097,7 @@ onBeforeUnmount(() => {
   padding: 9px 10px;
   border: 1px solid var(--st-line);
   border-radius: 10px;
-  background: var(--st-bg-soft);
+  background: var(--st-bg);
 }
 .nm-stat-icon {
   display: grid;
@@ -1186,6 +1187,22 @@ onBeforeUnmount(() => {
 }
 .nm-section-head {
   align-items: flex-start;
+}
+.nm-live {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  overflow: visible;
+}
+.nm-live-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  min-width: 0;
+}
+.nm-live > .nm-section-body {
+  padding: 0;
 }
 .nm-section-copy {
   min-width: 0;
@@ -1846,12 +1863,8 @@ onBeforeUnmount(() => {
   .nm-switch-box {
     padding: 5px 8px 5px 10px;
   }
-  .nm-overview-head {
-    padding: 9px 12px;
-  }
   .nm-overview-grid {
     gap: 6px;
-    padding: 10px;
   }
   .nm-stat {
     padding: 8px 9px;
