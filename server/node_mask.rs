@@ -3328,7 +3328,7 @@ impl MaskedRequest {
         );
         if (200..300).contains(&response.status) && !response.body.is_empty() {
             match restorer.restore_text_body(&response.body) {
-                Ok(restored) => response.body = restored,
+                Ok(restored) => response.body = restored.into(),
                 Err(err) => {
                     let report = restorer.report();
                     self.service.tracker.apply_restore_report(self.task_id, &report);

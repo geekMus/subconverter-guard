@@ -2517,6 +2517,31 @@ impl GuardDatabase {
         Ok(list)
     }
 
+    /// 相同订阅与内容哈希的快照已存在时，仅更新去重计数并返回 true，
+    /// 让调用方在解析节点、压缩和加密之前跳过重复的快照捕获。
+    pub fn touch_snapshot_by_hash(
+        &self,
+        sub_key: &str,
+        sha256: &str,
+        last_seen_at: i64,
+        log_id: Option<i64>,
+        backend_id: Option<i64>,
+        backend_name: Option<&str>,
+    ) -> rusqlite::Result<bool> {
+        let conn = self.conn.lock().expect("db mutex poisoned");
+        let touched = conn.execute(
+            "UPDATE subscription_snapshots
+             SET last_seen_at = MAX(last_seen_at, ?1),
+                 seen_count = seen_count + 1,
+                 log_id = COALESCE(?2, log_id),
+                 backend_id = COALESCE(?3, backend_id),
+                 backend_name = COALESCE(?4, backend_name)
+             WHERE sub_key = ?5 AND sha256 = ?6",
+            params![last_seen_at, log_id, backend_id, backend_name, sub_key, sha256],
+        )?;
+        Ok(touched > 0)
+    }
+
     pub fn insert_snapshot_or_touch(
         &self,
         snapshot: NewSubscriptionSnapshot,

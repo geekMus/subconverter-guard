@@ -1,13 +1,16 @@
+use std::borrow::Cow;
+use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
 use axum::body::Body;
 use axum::http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode};
 use axum::response::Response;
+use bytes::Bytes;
 use url::form_urlencoded;
 
 use crate::app::AppState;
-use crate::cache::{CachedResponse, FlightResult, FlightRole};
+use crate::cache::{CachedHit, CachedResponse, FlightResult, FlightRole, ResponseMeta};
 use crate::db::now_ms;
 use crate::models::{
     AttemptRecord, NewRequestLog, RequestAction, SubscriptionUserInfo,
@@ -38,19 +41,37 @@ pub fn is_blocked_public_admin_path(path: &str) -> bool {
 }
 
 fn is_hop_by_hop(name: &str) -> bool {
-    matches!(
-        name,
-        "connection"
-            | "keep-alive"
-            | "proxy-authenticate"
-            | "proxy-authorization"
-            | "te"
-            | "trailer"
-            | "transfer-encoding"
-            | "upgrade"
-            | "host"
-            | "content-length"
-    )
+    const HOP_BY_HOP: &[&str] = &[
+        "connection",
+        "keep-alive",
+        "proxy-authenticate",
+        "proxy-authorization",
+        "te",
+        "trailer",
+        "transfer-encoding",
+        "upgrade",
+        "host",
+        "content-length",
+    ];
+    HOP_BY_HOP
+        .iter()
+        .any(|candidate| name.eq_ignore_ascii_case(candidate))
+}
+
+fn is_blocked_forward_header(name: &str) -> bool {
+    const BLOCKED: &[&str] = &[
+        "cookie",
+        "authorization",
+        "x-forwarded-for",
+        "x-real-ip",
+        "forwarded",
+        "user-agent",
+        "x-subgate-hop",
+        "referer",
+    ];
+    BLOCKED
+        .iter()
+        .any(|candidate| name.eq_ignore_ascii_case(candidate))
 }
 
 const BROWSER_FALLBACK_USER_AGENT: &str = "clash-verge/v2.6.0";
@@ -65,7 +86,12 @@ pub(crate) fn upstream_user_agent(headers: &HeaderMap) -> Option<HeaderValue> {
     let value = headers.get("user-agent")?;
     let is_browser = value
         .to_str()
-        .map(|ua| ua.trim_start().to_ascii_lowercase().starts_with("mozilla/"))
+        .map(|ua| {
+            ua.trim_start()
+                .as_bytes()
+                .get(..8)
+                .is_some_and(|head| head.eq_ignore_ascii_case(b"mozilla/"))
+        })
         .unwrap_or(false);
     if is_browser {
         Some(HeaderValue::from_static(BROWSER_FALLBACK_USER_AGENT))
@@ -74,11 +100,11 @@ pub(crate) fn upstream_user_agent(headers: &HeaderMap) -> Option<HeaderValue> {
     }
 }
 
-fn header_first_token(headers: &HeaderMap, name: &str) -> Option<String> {
+fn header_first_token<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
     headers
         .get(name)
         .and_then(|value| value.to_str().ok())
-        .map(|value| value.split(',').next().unwrap_or("").trim().to_string())
+        .map(|value| value.split(',').next().unwrap_or("").trim())
         .filter(|value| !value.is_empty())
 }
 
@@ -88,8 +114,8 @@ fn sanitize_request_host(raw: &str) -> Option<String> {
         return None;
     }
     if host
-        .chars()
-        .any(|c| c.is_control() || c.is_whitespace() || matches!(c, '/' | '?' | '#' | '@' | '\\'))
+        .bytes()
+        .any(|c| c.is_ascii_control() || c.is_ascii_whitespace() || matches!(c, b'/' | b'?' | b'#' | b'@' | b'\\'))
     {
         return None;
     }
@@ -106,15 +132,15 @@ fn build_request_url(headers: &HeaderMap, path: &str, query_raw: &str, trust_pro
     };
     let scheme = if trust_proxy {
         header_first_token(headers, "x-forwarded-proto")
-            .map(|value| value.to_ascii_lowercase())
-            .filter(|value| value == "http" || value == "https")
-            .unwrap_or_else(|| "http".into())
+            .filter(|value| value.eq_ignore_ascii_case("http") || value.eq_ignore_ascii_case("https"))
+            .map(|value| if value.eq_ignore_ascii_case("https") { "https" } else { "http" })
+            .unwrap_or("http")
     } else {
-        "http".into()
+        "http"
     };
-    let mut url = String::new();
-    if let Some(host) = host.as_deref().and_then(sanitize_request_host) {
-        url.push_str(&scheme);
+    let mut url = String::with_capacity(path.len() + query_raw.len() + 32);
+    if let Some(host) = host.and_then(sanitize_request_host) {
+        url.push_str(scheme);
         url.push_str("://");
         url.push_str(&host);
     }
@@ -127,17 +153,37 @@ fn build_request_url(headers: &HeaderMap, path: &str, query_raw: &str, trust_pro
 }
 
 fn cache_key_for(path: &str, query_raw: &str, headers: &HeaderMap) -> String {
-    let user_agent = upstream_user_agent(headers)
-        .map(|value| String::from_utf8_lossy(value.as_bytes()).into_owned())
-        .unwrap_or_default();
-    format!("{path}?{query_raw}\nua={user_agent}")
+    let user_agent: Cow<'_, str> = match headers.get("user-agent") {
+        Some(value) => match value.to_str() {
+            Ok(ua) => {
+                let is_browser = ua
+                    .trim_start()
+                    .as_bytes()
+                    .get(..8)
+                    .is_some_and(|head| head.eq_ignore_ascii_case(b"mozilla/"));
+                if is_browser {
+                    Cow::Borrowed(BROWSER_FALLBACK_USER_AGENT)
+                } else {
+                    Cow::Borrowed(ua)
+                }
+            }
+            Err(_) => Cow::Owned(String::from_utf8_lossy(value.as_bytes()).into_owned()),
+        },
+        None => Cow::Borrowed(""),
+    };
+    let mut key = String::with_capacity(path.len() + query_raw.len() + user_agent.len() + 8);
+    key.push_str(path);
+    key.push('?');
+    key.push_str(query_raw);
+    key.push_str("\nua=");
+    key.push_str(&user_agent);
+    key
 }
 
 fn collect_response_headers(headers: &HeaderMap) -> Vec<(String, String)> {
-    let mut out = Vec::new();
+    let mut out = Vec::with_capacity(headers.len());
     for (name, value) in headers.iter() {
-        let lower = name.as_str().to_lowercase();
-        if is_hop_by_hop(&lower) {
+        if is_hop_by_hop(name.as_str()) {
             continue;
         }
         if let Ok(v) = value.to_str() {
@@ -160,7 +206,7 @@ fn sample_text(bytes: &[u8]) -> String {
 }
 
 fn response_from_cached(
-    cached: CachedResponse,
+    cached: &CachedResponse,
     action: &str,
     attempts: usize,
     cache_header: Option<&str>,
@@ -182,7 +228,7 @@ fn response_from_cached(
     if let Some(tag) = cache_header {
         builder = builder.header("x-subgate-cache", tag);
     }
-    builder.body(Body::from(cached.body)).unwrap()
+    builder.body(Body::from(cached.body.clone())).unwrap()
 }
 
 struct RequestMeta<'a> {
@@ -339,7 +385,7 @@ fn write_log(
                 log.backend_id,
                 log.backend_name.as_deref(),
                 content_type,
-                &response.body,
+                response.body.clone(),
                 meta.ts,
             );
         }
@@ -368,7 +414,7 @@ fn text_response(status: u16, body: String) -> CachedResponse {
     CachedResponse {
         status,
         headers: vec![("content-type".into(), "text/plain; charset=utf-8".into())],
-        body: body.into_bytes(),
+        body: Bytes::from(body.into_bytes()),
     }
 }
 
@@ -376,29 +422,67 @@ fn is_retryable_status(status: u16) -> bool {
     status == 429 || status >= 500
 }
 
+struct UpstreamUrlBuilder<'a> {
+    path: &'a str,
+    query_raw: &'a str,
+    token_less_query: Option<String>,
+}
+
+impl<'a> UpstreamUrlBuilder<'a> {
+    fn new(path: &'a str, query_raw: &'a str) -> Self {
+        Self {
+            path,
+            query_raw,
+            token_less_query: None,
+        }
+    }
+
+    fn build(&mut self, base: &str, token: &str) -> String {
+        let base = base.trim_end_matches('/');
+        let trimmed = self.query_raw.trim();
+        let mut url = String::with_capacity(
+            base.len() + self.path.len() + trimmed.len() + token.len() + 16,
+        );
+        url.push_str(base);
+        url.push_str(self.path);
+        if token.is_empty() {
+            if !trimmed.is_empty() {
+                url.push('?');
+                url.push_str(trimmed);
+            }
+            return url;
+        }
+        if self.token_less_query.is_none() {
+            let mut serializer =
+                form_urlencoded::Serializer::new(String::with_capacity(trimmed.len()));
+            for (key, value) in form_urlencoded::parse(trimmed.as_bytes()) {
+                if key.eq_ignore_ascii_case("token") {
+                    continue;
+                }
+                serializer.append_pair(&key, &value);
+            }
+            self.token_less_query = Some(serializer.finish());
+        }
+        let stripped = self.token_less_query.as_deref().unwrap_or("");
+        url.push('?');
+        if !stripped.is_empty() {
+            url.push_str(stripped);
+            url.push('&');
+        }
+        url.push_str("token=");
+        for part in form_urlencoded::byte_serialize(token.as_bytes()) {
+            url.push_str(part);
+        }
+        url
+    }
+}
+
 /// Build the upstream URL for one attempt. When a backend token is configured,
 /// forward it as subconverter's `token` query parameter (required in api_mode)
 /// and drop any client-supplied token so it cannot override the configured one.
+#[cfg(test)]
 fn build_upstream_url(base: &str, path: &str, query_raw: &str, token: &str) -> String {
-    let base = base.trim_end_matches('/');
-    let query = if token.is_empty() {
-        query_raw.trim().to_string()
-    } else {
-        let mut serializer = form_urlencoded::Serializer::new(String::new());
-        for (key, value) in form_urlencoded::parse(query_raw.as_bytes()) {
-            if key.eq_ignore_ascii_case("token") {
-                continue;
-            }
-            serializer.append_pair(&key, &value);
-        }
-        serializer.append_pair("token", token);
-        serializer.finish()
-    };
-    if query.is_empty() {
-        format!("{base}{path}")
-    } else {
-        format!("{base}{path}?{query}")
-    }
+    UpstreamUrlBuilder::new(path, query_raw).build(base, token)
 }
 
 /// Forward one guarded request through the backend pool with failover, circuit
@@ -433,15 +517,31 @@ async fn dispatch_upstream(
 
     let req_method =
         reqwest::Method::from_bytes(method.as_str().as_bytes()).unwrap_or(reqwest::Method::GET);
-    let sticky_url = if !parsed.sub_urls.is_empty() {
-        parsed.sub_urls.join("|")
-    } else {
-        parsed.config_url.clone()
-    };
     let mut ctx = ctx.clone();
     if ctx.sticky_url.is_empty() {
-        ctx.sticky_url = sticky_url;
+        ctx.sticky_url = if !parsed.sub_urls.is_empty() {
+            parsed.sub_urls.join("|")
+        } else {
+            parsed.config_url.clone()
+        };
     }
+
+    let forward_headers: Vec<(HeaderName, HeaderValue)> = headers
+        .iter()
+        .filter(|(name, _)| {
+            let name = name.as_str();
+            !is_hop_by_hop(name) && !is_blocked_forward_header(name)
+        })
+        .map(|(name, value)| (name.clone(), value.clone()))
+        .collect();
+    let user_agent_header = upstream_user_agent(headers);
+    let request_body: Option<Bytes> =
+        if *method != Method::GET && *method != Method::HEAD && !body_bytes.is_empty() {
+            Some(Bytes::copy_from_slice(body_bytes))
+        } else {
+            None
+        };
+    let mut url_builder = UpstreamUrlBuilder::new(path, query_raw);
 
     let mut attempts: Vec<AttemptRecord> = Vec::new();
     let mut tried: Vec<i64> = Vec::new();
@@ -479,166 +579,158 @@ async fn dispatch_upstream(
         let attempt_start = Instant::now();
         let can_retry = retryable_method && attempt_idx + 1 < max_attempts;
         type UpstreamSendResult =
-            Result<(u16, Vec<(String, String)>, Vec<u8>), (&'static str, String)>;
+            Result<(u16, Vec<(String, String)>, Bytes), (&'static str, String)>;
         let send_result: UpstreamSendResult = {
-            let upstream_url = build_upstream_url(&backend.url, path, query_raw, &backend.token);
-                let upstream_http = if backend.source == "managed" {
-                    crate::converters::direct_http()
-                } else {
-                    state.http.clone()
-                };
-                let mut req_builder = upstream_http
-                    .request(req_method.clone(), &upstream_url)
-                    .timeout(Duration::from_millis(attempt_timeout_ms));
-                for (name, value) in headers.iter() {
-                    let lower = name.as_str().to_lowercase();
-                    if is_hop_by_hop(&lower)
-                        || matches!(
-                            lower.as_str(),
-                            "cookie"
-                                | "authorization"
-                                | "x-forwarded-for"
-                                | "x-real-ip"
-                                | "forwarded"
-                                | "user-agent"
-                                | "x-subgate-hop"
-                                | "referer"
-                        )
-                    {
-                        continue;
-                    }
-                    req_builder = req_builder.header(name, value);
-                }
-                if let Some(user_agent) = upstream_user_agent(headers) {
-                    req_builder = req_builder.header("user-agent", user_agent);
-                }
-                req_builder = req_builder
-                    .header(crate::short_links::SUBGATE_HOP_HEADER, "1")
-                    .header("x-forwarded-for", client_ip)
-                    .header("x-real-ip", client_ip);
-                if *method != Method::GET && *method != Method::HEAD && !body_bytes.is_empty() {
-                    req_builder = req_builder.body(body_bytes.to_vec());
-                }
-                match req_builder.send().await {
-                    Ok(upstream_res) => {
-                        let status_code = upstream_res.status().as_u16();
-                        let resp_headers = collect_response_headers(upstream_res.headers());
-                        match upstream_res.bytes().await {
-                            Ok(bytes) => Ok((status_code, resp_headers, bytes.to_vec())),
-                            Err(err) => Err((
-                                "body_error",
-                                format!("response body error: {}", err.without_url()),
-                            )),
-                        }
-                    }
-                    Err(err) => {
-                        let outcome = if err.is_timeout() { "timeout" } else { "connect_error" };
-                        let message = if err.is_timeout() {
-                            format!("upstream timeout after {attempt_timeout_ms}ms")
-                        } else {
-                            // Never include the request URL in logs/API responses: it carries the upstream token.
-                            err.without_url().to_string()
-                        };
-                        Err((outcome, message))
-                    }
-                }
+            let upstream_url = url_builder.build(&backend.url, &backend.token);
+            let upstream_http = if backend.source == "managed" {
+                crate::converters::direct_http()
+            } else {
+                state.http.clone()
             };
+            let mut req_builder = upstream_http
+                .request(req_method.clone(), &upstream_url)
+                .timeout(Duration::from_millis(attempt_timeout_ms));
+            for (name, value) in &forward_headers {
+                req_builder = req_builder.header(name, value);
+            }
+            if let Some(user_agent) = &user_agent_header {
+                req_builder = req_builder.header("user-agent", user_agent);
+            }
+            req_builder = req_builder
+                .header(crate::short_links::SUBGATE_HOP_HEADER, "1")
+                .header("x-forwarded-for", client_ip)
+                .header("x-real-ip", client_ip);
+            if let Some(body) = &request_body {
+                req_builder = req_builder.body(body.clone());
+            }
+            match req_builder.send().await {
+                Ok(upstream_res) => {
+                    let status_code = upstream_res.status().as_u16();
+                    let resp_headers = collect_response_headers(upstream_res.headers());
+                    match upstream_res.bytes().await {
+                        Ok(bytes) => Ok((status_code, resp_headers, bytes)),
+                        Err(err) => Err((
+                            "body_error",
+                            format!("response body error: {}", err.without_url()),
+                        )),
+                    }
+                }
+                Err(err) => {
+                    let outcome = if err.is_timeout() {
+                        "timeout"
+                    } else {
+                        "connect_error"
+                    };
+                    let message = if err.is_timeout() {
+                        format!("upstream timeout after {attempt_timeout_ms}ms")
+                    } else {
+                        // Never include the request URL in logs/API responses: it carries the upstream token.
+                        err.without_url().to_string()
+                    };
+                    Err((outcome, message))
+                }
+            }
+        };
         match send_result {
-            Ok((status_code, resp_headers, body_vec)) => {
+            Ok((status_code, resp_headers, body_bytes)) => {
                 let latency_ms = attempt_start.elapsed().as_millis() as u64;
                 if is_retryable_status(status_code) {
-                            let sample = sample_text(&body_vec);
-                            let outcome = if status_code == 429 {
-                                "rate_limited"
-                            } else {
-                                "http_5xx"
-                            };
-                            attempts.push(AttemptRecord {
-                                backend_id: backend.id,
-                                backend_name: backend.name.clone(),
-                                status: Some(status_code),
-                                latency_ms,
-                                outcome: outcome.into(),
-                                error: if sample.is_empty() { None } else { Some(sample.clone()) },
-                            });
-                            lease.finish_failure(
-                                latency_ms,
-                                &format!("HTTP {status_code}: {sample}"),
-                            );
-                            last_error = Some(format!("HTTP {status_code}: {sample}"));
-                            last_response = Some((
-                                CachedResponse {
-                                    status: status_code,
-                                    headers: resp_headers,
-                                    body: body_vec,
-                                },
-                                Some(backend.id),
-                                Some(backend.name.clone()),
-                            ));
-                            if can_retry && !deadline.saturating_duration_since(Instant::now()).is_zero() {
-                                state.pool.mark_failover_out(backend.id);
-                                continue;
-                            }
-                            break;
-                        }
-                        let response = CachedResponse {
+                    let sample = sample_text(&body_bytes);
+                    let outcome = if status_code == 429 {
+                        "rate_limited"
+                    } else {
+                        "http_5xx"
+                    };
+                    attempts.push(AttemptRecord {
+                        backend_id: backend.id,
+                        backend_name: backend.name.clone(),
+                        status: Some(status_code),
+                        latency_ms,
+                        outcome: outcome.into(),
+                        error: if sample.is_empty() {
+                            None
+                        } else {
+                            Some(sample.clone())
+                        },
+                    });
+                    let failure_message = format!("HTTP {status_code}: {sample}");
+                    lease.finish_failure(latency_ms, &failure_message);
+                    last_error = Some(failure_message);
+                    last_response = Some((
+                        CachedResponse {
                             status: status_code,
                             headers: resp_headers,
-                            body: body_vec,
-                        };
-                        if is_empty_nodes_response(status_code, &response.body)
-                            && empty_retries_left > 0
-                            && !deadline.saturating_duration_since(Instant::now()).is_zero()
-                        {
-                            empty_retries_left -= 1;
-                            state
-                                .metrics
-                                .empty_nodes_retries_total
-                                .fetch_add(1, Ordering::Relaxed);
-                            attempts.push(AttemptRecord {
-                                backend_id: backend.id,
-                                backend_name: backend.name.clone(),
-                                status: Some(status_code),
-                                latency_ms,
-                                outcome: "empty_nodes".into(),
-                                error: Some(EMPTY_NODES_BODY.into()),
-                            });
-                            lease.finish_neutral(latency_ms);
-                            last_error = Some(EMPTY_NODES_BODY.into());
-                            last_response = Some((response, Some(backend.id), Some(backend.name.clone())));
-                            tried.retain(|id| *id != backend.id);
-                            continue;
-                        }
-                        if status_code >= 400 {
-                            attempts.push(AttemptRecord {
-                                backend_id: backend.id,
-                                backend_name: backend.name.clone(),
-                                status: Some(status_code),
-                                latency_ms,
-                                outcome: "client_error".into(),
-                                error: Some(sample_text(&response.body)),
-                            });
-                            lease.finish_neutral(latency_ms);
-                        } else {
-                            attempts.push(AttemptRecord {
-                                backend_id: backend.id,
-                                backend_name: backend.name.clone(),
-                                status: Some(status_code),
-                                latency_ms,
-                                outcome: "success".into(),
-                                error: None,
-                            });
-                            lease.finish_success(latency_ms);
-                        }
-                        return DispatchResult {
-                            response,
-                            attempts,
-                            backend_id: Some(backend.id),
-                            backend_name: Some(backend.name),
-                            from_upstream: true,
-                            upstream_status: Some(status_code),
-                            error_detail: None,
-                        };
+                            body: body_bytes,
+                        },
+                        Some(backend.id),
+                        Some(backend.name.clone()),
+                    ));
+                    if can_retry
+                        && !deadline.saturating_duration_since(Instant::now()).is_zero()
+                    {
+                        state.pool.mark_failover_out(backend.id);
+                        continue;
+                    }
+                    break;
+                }
+                let response = CachedResponse {
+                    status: status_code,
+                    headers: resp_headers,
+                    body: body_bytes,
+                };
+                if is_empty_nodes_response(status_code, &response.body)
+                    && empty_retries_left > 0
+                    && !deadline.saturating_duration_since(Instant::now()).is_zero()
+                {
+                    empty_retries_left -= 1;
+                    state
+                        .metrics
+                        .empty_nodes_retries_total
+                        .fetch_add(1, Ordering::Relaxed);
+                    attempts.push(AttemptRecord {
+                        backend_id: backend.id,
+                        backend_name: backend.name.clone(),
+                        status: Some(status_code),
+                        latency_ms,
+                        outcome: "empty_nodes".into(),
+                        error: Some(EMPTY_NODES_BODY.into()),
+                    });
+                    lease.finish_neutral(latency_ms);
+                    last_error = Some(EMPTY_NODES_BODY.into());
+                    last_response = Some((response, Some(backend.id), Some(backend.name.clone())));
+                    tried.retain(|id| *id != backend.id);
+                    continue;
+                }
+                if status_code >= 400 {
+                    attempts.push(AttemptRecord {
+                        backend_id: backend.id,
+                        backend_name: backend.name.clone(),
+                        status: Some(status_code),
+                        latency_ms,
+                        outcome: "client_error".into(),
+                        error: Some(sample_text(&response.body)),
+                    });
+                    lease.finish_neutral(latency_ms);
+                } else {
+                    attempts.push(AttemptRecord {
+                        backend_id: backend.id,
+                        backend_name: backend.name.clone(),
+                        status: Some(status_code),
+                        latency_ms,
+                        outcome: "success".into(),
+                        error: None,
+                    });
+                    lease.finish_success(latency_ms);
+                }
+                return DispatchResult {
+                    response,
+                    attempts,
+                    backend_id: Some(backend.id),
+                    backend_name: Some(backend.name),
+                    from_upstream: true,
+                    upstream_status: Some(status_code),
+                    error_detail: None,
+                };
             }
             Err((outcome, message)) => {
                 let latency_ms = attempt_start.elapsed().as_millis() as u64;
@@ -698,103 +790,141 @@ async fn dispatch_upstream(
     }
 }
 
-fn finish_dispatch_response(
+fn build_response_meta(response: &CachedResponse) -> ResponseMeta {
+    let status = response.status;
+    let userinfo = parse_subscription_userinfo(header_from_pairs(
+        &response.headers,
+        "subscription-userinfo",
+    ));
+    let response_kind =
+        classify_upstream_response(status, &response.headers, &response.body);
+    let node_count = if response_kind == ResponseKind::Subscription {
+        extract_node_count(&response.headers, &response.body)
+    } else {
+        None
+    };
+    let error_sample = if status >= 400 {
+        let sample = sample_text(&response.body);
+        (!sample.is_empty()).then_some(sample)
+    } else {
+        None
+    };
+    ResponseMeta {
+        response_kind,
+        node_count,
+        userinfo,
+        error_sample,
+    }
+}
+
+fn bump_response_metrics(state: &AppState, status: u16, failover: bool) {
+    if status >= 400 {
+        state.metrics.errors_total.fetch_add(1, Ordering::Relaxed);
+    } else {
+        state.metrics.allowed_total.fetch_add(1, Ordering::Relaxed);
+    }
+    if failover {
+        state.metrics.failover_requests.fetch_add(1, Ordering::Relaxed);
+    }
+}
+
+fn log_flight(
     state: &AppState,
     meta: &RequestMeta<'_>,
-    result: DispatchResult,
-    log_cache_status: Option<String>,
+    flight: &FlightResult,
+    cache_status: Option<&str>,
     header_cache_tag: Option<&str>,
 ) -> Response {
-    let status = result.response.status;
+    let response = flight.response.as_ref();
+    let status = response.status;
     let action = if status >= 400 {
         RequestAction::Error
     } else {
         RequestAction::Allow
     };
-    let userinfo = parse_subscription_userinfo(header_from_pairs(
-        &result.response.headers,
-        "subscription-userinfo",
-    ));
     let error_message = if status >= 400 {
-        result.error_detail.clone().or_else(|| {
-            let sample = sample_text(&result.response.body);
-            (!sample.is_empty()).then_some(sample)
-        })
+        flight
+            .error_message
+            .clone()
+            .or_else(|| flight.meta.error_sample.clone())
     } else {
         None
     };
-    let response_kind =
-        classify_upstream_response(status, &result.response.headers, &result.response.body);
-    let node_count = if response_kind == ResponseKind::Subscription {
-        extract_node_count(&result.response.headers, &result.response.body)
-    } else {
-        None
-    };
-    let attempt_count = result.attempts.len();
-    let failover = attempt_count > 1;
     write_log(
         state,
         meta,
         LogDetails {
             status_code: status,
-            upstream_status: result.upstream_status,
-            response_bytes: result.response.body.len() as u64,
+            upstream_status: flight.upstream_status,
+            response_bytes: response.body.len() as u64,
             action,
             error_message,
-            userinfo,
-            response_kind: Some(response_kind.as_str().into()),
-            node_count,
+            userinfo: flight.meta.userinfo.clone(),
+            response_kind: Some(flight.meta.response_kind.as_str().into()),
+            node_count: flight.meta.node_count,
             matched_rule_id: None,
             matched_rule_type: None,
             matched_rule_value: None,
-            backend_id: result.backend_id,
-            backend_name: result.backend_name.clone(),
-            attempts: result.attempts.clone(),
-            cache_status: log_cache_status,
+            backend_id: flight.backend_id,
+            backend_name: flight.backend_name.clone(),
+            attempts: flight.attempts.clone(),
+            cache_status: cache_status.map(str::to_string),
         },
-        Some(&result.response),
+        Some(response),
     );
-    if action == RequestAction::Allow {
-        state.metrics.allowed_total.fetch_add(1, Ordering::Relaxed);
-    } else {
-        state.metrics.errors_total.fetch_add(1, Ordering::Relaxed);
-    }
-    if failover {
-        state.metrics.failover_requests.fetch_add(1, Ordering::Relaxed);
-    }
+    bump_response_metrics(state, status, flight.failover());
     response_from_cached(
-        result.response,
+        response,
         action.as_str(),
-        attempt_count,
+        flight.attempt_count() as usize,
         header_cache_tag,
     )
+}
+
+fn finish_dispatch_response(
+    state: &AppState,
+    meta: &RequestMeta<'_>,
+    result: DispatchResult,
+) -> Response {
+    let DispatchResult {
+        response,
+        attempts,
+        backend_id,
+        backend_name,
+        upstream_status,
+        error_detail,
+        ..
+    } = result;
+    let response = Arc::new(response);
+    let response_meta = Arc::new(build_response_meta(&response));
+    let flight = FlightResult {
+        response,
+        meta: response_meta,
+        used_stale: false,
+        backend_id,
+        backend_name,
+        attempts,
+        upstream_status,
+        error_message: error_detail,
+    };
+    log_flight(state, meta, &flight, None, None)
 }
 
 fn log_cache_hit(
     state: &AppState,
     meta: &RequestMeta<'_>,
-    cached: &CachedResponse,
+    cached: &CachedHit,
     cache_status: &str,
 ) {
-    let status = cached.status;
+    let response = cached.response.as_ref();
+    let status = response.status;
     let action = if status >= 400 {
         RequestAction::Error
     } else {
         RequestAction::Allow
     };
-    let userinfo = parse_subscription_userinfo(header_from_pairs(
-        &cached.headers,
-        "subscription-userinfo",
-    ));
     let error_message = if status >= 400 {
-        let sample = sample_text(&cached.body);
-        (!sample.is_empty()).then_some(sample)
-    } else {
-        None
-    };
-    let response_kind = classify_upstream_response(status, &cached.headers, &cached.body);
-    let node_count = if response_kind == ResponseKind::Subscription {
-        extract_node_count(&cached.headers, &cached.body)
+        cached.meta.error_sample.clone()
     } else {
         None
     };
@@ -804,12 +934,12 @@ fn log_cache_hit(
         LogDetails {
             status_code: status,
             upstream_status: Some(status),
-            response_bytes: cached.body.len() as u64,
+            response_bytes: response.body.len() as u64,
             action,
             error_message,
-            userinfo,
-            response_kind: Some(response_kind.as_str().into()),
-            node_count,
+            userinfo: cached.meta.userinfo.clone(),
+            response_kind: Some(cached.meta.response_kind.as_str().into()),
+            node_count: cached.meta.node_count,
             matched_rule_id: None,
             matched_rule_type: None,
             matched_rule_value: None,
@@ -818,7 +948,7 @@ fn log_cache_hit(
             attempts: Vec::new(),
             cache_status: Some(cache_status.to_string()),
         },
-        Some(cached),
+        Some(response),
     );
 }
 
@@ -1022,8 +1152,7 @@ async fn handle_guarded_request(
     let user_agent = headers
         .get("user-agent")
         .and_then(|v| v.to_str().ok())
-        .unwrap_or("")
-        .to_string();
+        .unwrap_or("");
 
     let settings = state.get_settings();
     let request_url = build_request_url(headers, origin_path, origin_query, settings.trust_proxy);
@@ -1042,13 +1171,13 @@ async fn handle_guarded_request(
         resolved_url: resolved_url.as_deref(),
         short_code,
         client_ip: &client_ip,
-        user_agent: &user_agent,
+        user_agent,
         parsed: &parsed,
     };
 
     let decision = state
         .guard
-        .evaluate(&client_ip, &user_agent, &parsed, &settings);
+        .evaluate(&client_ip, user_agent, &parsed, &settings);
 
     if !decision.allowed {
         match decision.action {
@@ -1142,16 +1271,20 @@ async fn handle_guarded_request(
         routing.cache_enabled && method == Method::GET && body_bytes.is_empty();
     if cache_eligible {
         let cache_key = cache_key_for(path, query_raw, headers);
-        if let Some(fresh) = state.cache.get_fresh(&cache_key) {
+        if let Some(hit) = state.cache.get_fresh(&cache_key) {
             state.metrics.cache_hits.fetch_add(1, Ordering::Relaxed);
-            log_cache_hit(state, &meta, &fresh, "hit");
-            if fresh.status < 400 {
+            log_cache_hit(state, &meta, &hit, "hit");
+            if hit.response.status < 400 {
                 state.metrics.allowed_total.fetch_add(1, Ordering::Relaxed);
             } else {
                 state.metrics.errors_total.fetch_add(1, Ordering::Relaxed);
             }
-            let action = if fresh.status >= 400 { "error" } else { "allow" };
-            return response_from_cached(fresh, action, 0, Some("hit"));
+            let action = if hit.response.status >= 400 {
+                "error"
+            } else {
+                "allow"
+            };
+            return response_from_cached(&hit.response, action, 0, Some("hit"));
         }
 
         loop {
@@ -1159,7 +1292,7 @@ async fn handle_guarded_request(
                 FlightRole::Leader(leader) => {
                     state.cache.note_miss();
                     state.metrics.cache_misses.fetch_add(1, Ordering::Relaxed);
-                    let mut result = dispatch_with_optional_mask(
+                    let result = dispatch_with_optional_mask(
                         state,
                         &method,
                         path,
@@ -1174,53 +1307,85 @@ async fn handle_guarded_request(
                         short_code,
                     )
                     .await;
-                    let mut used_stale = false;
-                    if routing.cache_stale_if_error
+                    let cacheable = result.from_upstream
+                        && (200..300).contains(&result.response.status)
+                        && result.response.body.len() as u64 <= routing.cache_max_body_bytes;
+                    let stale = if routing.cache_stale_if_error
                         && (result.response.status >= 500 || !result.from_upstream)
                     {
-                        let max_age_ms = (routing.cache_ttl_sec as i64 * 1000 * 10).max(3_600_000);
-                        if let Some(stale) = state.cache.get_stale(&cache_key, max_age_ms) {
-                            result.response = stale;
-                            result.from_upstream = false;
-                            result.upstream_status = None;
-                            result.error_detail = None;
-                            used_stale = true;
+                        let max_age_ms =
+                            (routing.cache_ttl_sec as i64 * 1000 * 10).max(3_600_000);
+                        state.cache.get_stale(&cache_key, max_age_ms)
+                    } else {
+                        None
+                    };
+                    let DispatchResult {
+                        response,
+                        attempts,
+                        backend_id,
+                        backend_name,
+                        upstream_status,
+                        error_detail,
+                        ..
+                    } = result;
+                    let mut used_stale = false;
+                    let (response, response_meta, final_status, final_error) =
+                        if let Some(hit) = stale {
                             state.cache.note_stale_hit();
                             state.metrics.cache_stale.fetch_add(1, Ordering::Relaxed);
-                        }
-                    }
-                    let flight = std::sync::Arc::new(FlightResult {
-                        response: result.response.clone(),
-                        used_stale,
-                        backend_id: result.backend_id,
-                        backend_name: result.backend_name.clone(),
-                        attempts: result.attempts.clone(),
-                        upstream_status: result.upstream_status,
-                        error_message: result.error_detail.clone(),
-                    });
-                    if !used_stale
-                        && result.from_upstream
-                        && (200..300).contains(&result.response.status)
-                        && result.response.body.len() as u64 <= routing.cache_max_body_bytes
-                    {
-                        let mut to_cache = result.response.clone();
-                        to_cache
+                            used_stale = true;
+                            (hit.response, hit.meta, None, None)
+                        } else {
+                            let response = Arc::new(response);
+                            let meta = Arc::new(build_response_meta(&response));
+                            (response, meta, upstream_status, error_detail)
+                        };
+                    if cacheable && !used_stale {
+                        let to_cache = if response
                             .headers
-                            .retain(|(k, _)| !k.eq_ignore_ascii_case("set-cookie"));
+                            .iter()
+                            .any(|(key, _)| key.eq_ignore_ascii_case("set-cookie"))
+                        {
+                            Arc::new(CachedResponse {
+                                status: response.status,
+                                headers: response
+                                    .headers
+                                    .iter()
+                                    .filter(|(key, _)| {
+                                        !key.eq_ignore_ascii_case("set-cookie")
+                                    })
+                                    .cloned()
+                                    .collect(),
+                                body: response.body.clone(),
+                            })
+                        } else {
+                            Arc::clone(&response)
+                        };
                         state.cache.insert(
                             cache_key.clone(),
                             to_cache,
+                            Arc::clone(&response_meta),
                             routing.cache_ttl_sec,
                             routing.cache_max_entries,
                         );
                     }
-                    leader.complete(flight);
+                    let flight = Arc::new(FlightResult {
+                        response: Arc::clone(&response),
+                        meta: Arc::clone(&response_meta),
+                        used_stale,
+                        backend_id,
+                        backend_name,
+                        attempts,
+                        upstream_status: final_status,
+                        error_message: final_error,
+                    });
+                    leader.complete(Arc::clone(&flight));
                     let log_status = if used_stale { "stale" } else { "miss" };
-                    return finish_dispatch_response(
+                    return log_flight(
                         state,
                         &meta,
-                        result,
-                        Some(log_status.to_string()),
+                        flight.as_ref(),
+                        Some(log_status),
                         Some(log_status),
                     );
                 }
@@ -1236,79 +1401,35 @@ async fn handle_guarded_request(
                     };
                     let Some(flight) = flight else {
                         // Leader was cancelled; re-check cache / become leader.
-                        if let Some(fresh) = state.cache.get_fresh(&cache_key) {
+                        if let Some(hit) = state.cache.get_fresh(&cache_key) {
                             state.metrics.cache_hits.fetch_add(1, Ordering::Relaxed);
-                            log_cache_hit(state, &meta, &fresh, "hit");
-                            let action = if fresh.status >= 400 { "error" } else { "allow" };
-                            return response_from_cached(fresh, action, 0, Some("hit"));
+                            log_cache_hit(state, &meta, &hit, "hit");
+                            if hit.response.status < 400 {
+                                state.metrics.allowed_total.fetch_add(1, Ordering::Relaxed);
+                            } else {
+                                state.metrics.errors_total.fetch_add(1, Ordering::Relaxed);
+                            }
+                            let action = if hit.response.status >= 400 {
+                                "error"
+                            } else {
+                                "allow"
+                            };
+                            return response_from_cached(&hit.response, action, 0, Some("hit"));
                         }
                         continue;
                     };
                     state.cache.note_coalesced();
                     state.metrics.cache_coalesced.fetch_add(1, Ordering::Relaxed);
-                    let cache_tag = if flight.used_stale { "stale" } else { "coalesced" };
-                    let status = flight.response.status;
-                    let action = if status >= 400 {
-                        RequestAction::Error
+                    let cache_tag = if flight.used_stale {
+                        "stale"
                     } else {
-                        RequestAction::Allow
+                        "coalesced"
                     };
-                    let userinfo = parse_subscription_userinfo(header_from_pairs(
-                        &flight.response.headers,
-                        "subscription-userinfo",
-                    ));
-                    let error_message = if status >= 400 {
-                        flight.error_message.clone().or_else(|| {
-                            let sample = sample_text(&flight.response.body);
-                            (!sample.is_empty()).then_some(sample)
-                        })
-                    } else {
-                        None
-                    };
-                    let response_kind = classify_upstream_response(
-                        status,
-                        &flight.response.headers,
-                        &flight.response.body,
-                    );
-                    let node_count = if response_kind == ResponseKind::Subscription {
-                        extract_node_count(&flight.response.headers, &flight.response.body)
-                    } else {
-                        None
-                    };
-                    write_log(
+                    return log_flight(
                         state,
                         &meta,
-                        LogDetails {
-                            status_code: status,
-                            upstream_status: flight.upstream_status,
-                            response_bytes: flight.response.body.len() as u64,
-                            action,
-                            error_message,
-                            userinfo,
-                            response_kind: Some(response_kind.as_str().into()),
-                            node_count,
-                            matched_rule_id: None,
-                            matched_rule_type: None,
-                            matched_rule_value: None,
-                            backend_id: flight.backend_id,
-                            backend_name: flight.backend_name.clone(),
-                            attempts: flight.attempts.clone(),
-                            cache_status: Some(cache_tag.to_string()),
-                        },
-                        Some(&flight.response),
-                    );
-                    if action == RequestAction::Allow {
-                        state.metrics.allowed_total.fetch_add(1, Ordering::Relaxed);
-                    } else {
-                        state.metrics.errors_total.fetch_add(1, Ordering::Relaxed);
-                    }
-                    if flight.failover() {
-                        state.metrics.failover_requests.fetch_add(1, Ordering::Relaxed);
-                    }
-                    return response_from_cached(
-                        flight.response.clone(),
-                        action.as_str(),
-                        flight.attempt_count() as usize,
+                        flight.as_ref(),
+                        Some(cache_tag),
                         Some(cache_tag),
                     );
                 }
@@ -1331,7 +1452,7 @@ async fn handle_guarded_request(
         short_code,
     )
     .await;
-    finish_dispatch_response(state, &meta, result, None, None)
+    finish_dispatch_response(state, &meta, result)
 }
 
 #[cfg(test)]

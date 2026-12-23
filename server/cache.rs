@@ -1,21 +1,40 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
+use bytes::Bytes;
 use tokio::sync::watch;
 
 use crate::db::now_ms;
-use crate::models::{AttemptRecord, CacheStats};
+use crate::models::{AttemptRecord, CacheStats, SubscriptionUserInfo};
+use crate::parser::ResponseKind;
 
 #[derive(Debug, Clone)]
 pub struct CachedResponse {
     pub status: u16,
     pub headers: Vec<(String, String)>,
-    pub body: Vec<u8>,
+    pub body: Bytes,
+}
+
+/// 响应分类与展示元数据：在写入缓存或构造并发结果时计算一次，
+/// 后续缓存命中、等待者复用与日志记录直接共享，避免重复解析大响应体。
+#[derive(Debug, Clone)]
+pub struct ResponseMeta {
+    pub response_kind: ResponseKind,
+    pub node_count: Option<u32>,
+    pub userinfo: Option<SubscriptionUserInfo>,
+    pub error_sample: Option<String>,
+}
+
+#[derive(Debug, Clone)]
+pub struct CachedHit {
+    pub response: Arc<CachedResponse>,
+    pub meta: Arc<ResponseMeta>,
 }
 
 #[derive(Debug, Clone)]
 pub struct FlightResult {
-    pub response: CachedResponse,
+    pub response: Arc<CachedResponse>,
+    pub meta: Arc<ResponseMeta>,
     pub used_stale: bool,
     pub backend_id: Option<i64>,
     pub backend_name: Option<String>,
@@ -80,7 +99,8 @@ struct CacheInner {
 }
 
 struct CacheEntry {
-    response: CachedResponse,
+    response: Arc<CachedResponse>,
+    meta: Arc<ResponseMeta>,
     created_at: i64,
     expires_at: i64,
 }
@@ -111,28 +131,34 @@ impl ResponseCache {
         }
     }
 
-    pub fn get_fresh(&self, key: &str) -> Option<CachedResponse> {
+    pub fn get_fresh(&self, key: &str) -> Option<CachedHit> {
         let now = now_ms();
         let mut inner = self.inner.lock().ok()?;
-        let fresh = inner
+        let now_hit = inner
             .entries
             .get(key)
             .filter(|e| e.expires_at > now)
-            .map(|e| e.response.clone());
-        if fresh.is_some() {
+            .map(|e| CachedHit {
+                response: Arc::clone(&e.response),
+                meta: Arc::clone(&e.meta),
+            });
+        if now_hit.is_some() {
             inner.hits += 1;
         }
-        fresh
+        now_hit
     }
 
     /// Returns a previously cached response even if its TTL has expired, as long as
     /// it is not older than `max_age_ms`. Used for stale-if-error degradation.
-    pub fn get_stale(&self, key: &str, max_age_ms: i64) -> Option<CachedResponse> {
+    pub fn get_stale(&self, key: &str, max_age_ms: i64) -> Option<CachedHit> {
         let now = now_ms();
         let inner = self.inner.lock().ok()?;
         let entry = inner.entries.get(key)?;
         if now - entry.created_at <= max_age_ms {
-            Some(entry.response.clone())
+            Some(CachedHit {
+                response: Arc::clone(&entry.response),
+                meta: Arc::clone(&entry.meta),
+            })
         } else {
             None
         }
@@ -156,7 +182,14 @@ impl ResponseCache {
         }
     }
 
-    pub fn insert(&self, key: String, response: CachedResponse, ttl_sec: u64, max_entries: u32) {
+    pub fn insert(
+        &self,
+        key: String,
+        response: Arc<CachedResponse>,
+        meta: Arc<ResponseMeta>,
+        ttl_sec: u64,
+        max_entries: u32,
+    ) {
         let now = now_ms();
         let Ok(mut inner) = self.inner.lock() else {
             return;
@@ -176,6 +209,7 @@ impl ResponseCache {
             key,
             CacheEntry {
                 response,
+                meta,
                 created_at: now,
                 expires_at: now + (ttl_sec.max(1) as i64 * 1000),
             },

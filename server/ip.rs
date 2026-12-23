@@ -38,6 +38,7 @@ pub fn is_valid_cidr(raw: &str) -> bool {
     raw.trim().parse::<IpNet>().is_ok()
 }
 
+#[cfg_attr(not(test), allow(dead_code))]
 pub fn match_cidr(ip_raw: &str, cidr_raw: &str) -> bool {
     let Some(ip) = parse_ip(ip_raw) else {
         return false;
