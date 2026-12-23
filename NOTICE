@@ -6,8 +6,9 @@ This project is licensed under the MIT License. See LICENSE.
 Subgate is an independent implementation and does not include source code
 from subconverter, sub2api, or any other management panel or subscription
 conversion gateway. The name "subconverter" refers only to the compatible
-protocol and the official engine image. subconverter and its upstream project
-belong to their respective authors.
+protocol and the supported engine images (including community variants such as
+asdlokj1qpi23/subconverter). subconverter, its upstream project, and community
+image maintainers belong to their respective authors.
 
 Third-party dependencies (Rust crates and npm packages, including Vue 3,
 Element Plus, Tailwind CSS, Vite, Lucide icons, and bundled fonts) remain

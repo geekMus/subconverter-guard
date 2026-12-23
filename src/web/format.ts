@@ -1,53 +1,96 @@
+import { localeTag, t } from "@shared/i18n";
 import type { BlacklistType, RequestAction, RequestLogRecord } from "@shared/types";
 
 export const BLACKLIST_TYPE_META: Record<BlacklistType, { label: string; placeholder: string; hint: string }> = {
   ip: {
     label: "IP",
-    placeholder: "例如 1.2.3.4",
-    hint: "只拦截这一个 IP 地址（支持 IPv4 / IPv6）",
+    get placeholder() {
+      return t("例如 1.2.3.4");
+    },
+    get hint() {
+      return t("只拦截这一个 IP 地址（支持 IPv4 / IPv6）");
+    },
   },
   cidr: {
-    label: "IP 网段",
-    placeholder: "例如 203.0.113.0/24",
-    hint: "匹配整个网段内的所有 IP，例如 203.0.113.0/24",
+    get label() {
+      return t("IP 网段");
+    },
+    get placeholder() {
+      return t("例如 203.0.113.0/24");
+    },
+    get hint() {
+      return t("匹配整个网段内的所有 IP，例如 203.0.113.0/24");
+    },
   },
   domain: {
-    label: "域名",
-    placeholder: "例如 bad-provider.com",
-    hint: "匹配订阅地址或远程配置的域名，以及它的子域名",
+    get label() {
+      return t("域名");
+    },
+    get placeholder() {
+      return t("例如 bad-provider.com");
+    },
+    get hint() {
+      return t("匹配订阅地址或远程配置的域名，以及它的子域名");
+    },
   },
   url: {
-    label: "订阅地址",
-    placeholder: "例如 example.com/api/v1/subscribe?token=abc",
-    hint: "订阅地址或远程配置地址中包含这段内容时就会拦截",
+    get label() {
+      return t("订阅地址");
+    },
+    get placeholder() {
+      return t("例如 example.com/api/v1/subscribe?token=abc");
+    },
+    get hint() {
+      return t("订阅地址或远程配置地址中包含这段内容时就会拦截");
+    },
   },
   sub_id: {
-    label: "订阅 ID",
-    placeholder: "例如 abc123token",
-    hint: "只拦截识别出的这个订阅 ID",
+    get label() {
+      return t("订阅 ID");
+    },
+    get placeholder() {
+      return t("例如 abc123token");
+    },
+    get hint() {
+      return t("只拦截识别出的这个订阅 ID");
+    },
   },
   ua: {
-    label: "客户端标识（UA）",
-    placeholder: "例如 python-requests",
-    hint: "匹配请求里的客户端标识（不区分大小写）",
+    get label() {
+      return t("客户端标识（UA）");
+    },
+    get placeholder() {
+      return t("例如 python-requests");
+    },
+    get hint() {
+      return t("匹配请求里的客户端标识（不区分大小写）");
+    },
   },
 };
 
 export const ACTION_META: Record<RequestAction, { label: string; className: string }> = {
   allow: {
-    label: "放行",
+    get label() {
+      return t("放行");
+    },
     className: "st-pill--ok",
   },
   block: {
-    label: "黑名单拦截",
+    get label() {
+      return t("黑名单拦截");
+    },
     className: "st-pill--danger",
   },
   ratelimit: {
-    label: "限流",
+    get label() {
+      return t("限流");
+    },
     className: "st-pill--warn",
   },
   error: {
-    label: "后端异常",
+    get label() {
+      return t("后端异常");
+    },
     className: "st-pill--error",
   },
 };
@@ -75,7 +118,7 @@ export function formatClock(ts: number): string {
 }
 
 export function formatFullTime(ts: number): string {
-  return new Date(ts).toLocaleString("zh-CN", { hour12: false });
+  return new Date(ts).toLocaleString(localeTag(), { hour12: false });
 }
 
 export function formatBytes(bytes: number): string {
@@ -91,23 +134,28 @@ export function formatBytes(bytes: number): string {
 }
 
 export function formatExpiry(expiresAt: number | null): string {
-  if (expiresAt === null) return "永久";
+  if (expiresAt === null) return t("永久");
   const diff = expiresAt - Date.now();
-  if (diff <= 0) return "已过期";
+  if (diff <= 0) return t("已过期");
   const mins = Math.floor(diff / 60000);
-  if (mins < 1) return "不足 1 分钟";
-  if (mins < 60) return `${mins} 分钟后`;
+  if (mins < 1) return t("不足 1 分钟");
+  if (mins < 60) return t("{count} 分钟后", { count: mins });
   const hours = Math.floor(mins / 60);
-  if (hours < 48) return `${hours} 小时后`;
+  if (hours < 48) return t("{count} 小时后", { count: hours });
   const days = Math.floor(hours / 24);
-  return `${days} 天后`;
+  return t("{count} 天后", { count: days });
 }
 
 export function formatInterval(sec: number): string {
-  if (sec >= 3600 && sec % 3600 === 0) return `${sec / 3600} 小时`;
-  if (sec >= 60 && sec % 60 === 0) return `${sec / 60} 分钟`;
-  if (sec >= 60) return `${Math.floor(sec / 60)} 分 ${sec % 60} 秒`;
-  return `${sec} 秒`;
+  if (sec >= 3600 && sec % 3600 === 0) return t("{count} 小时", { count: sec / 3600 });
+  if (sec >= 60 && sec % 60 === 0) return t("{count} 分钟", { count: sec / 60 });
+  if (sec >= 60) {
+    return t("{minutes} 分 {seconds} 秒", {
+      minutes: Math.floor(sec / 60),
+      seconds: sec % 60,
+    });
+  }
+  return t("{count} 秒", { count: sec });
 }
 
 export function formatLatencyMs(value: number | null | undefined): string {
@@ -116,23 +164,23 @@ export function formatLatencyMs(value: number | null | undefined): string {
 }
 
 export function formatExpireUnix(expireSec?: number): string {
-  if (!expireSec || expireSec <= 0) return "未知";
-  return new Date(expireSec * 1000).toLocaleDateString("zh-CN");
+  if (!expireSec || expireSec <= 0) return t("未知");
+  return new Date(expireSec * 1000).toLocaleDateString(localeTag());
 }
 
 export function routingStrategyLabel(strategy: string | null | undefined): string {
   const labels: Record<string, string> = {
-    weighted_rr: "按权重轮询",
-    least_latency: "优先最快后端",
-    sticky: "固定后端",
+    weighted_rr: t("按权重轮询"),
+    least_latency: t("优先最快后端"),
+    sticky: t("固定后端"),
   };
-  return labels[strategy ?? "weighted_rr"] ?? "按权重轮询";
+  return labels[strategy ?? "weighted_rr"] ?? t("按权重轮询");
 }
 
 export function formatTimeWindow(hours: number): string {
-  if (hours === 24) return "近 24 小时";
-  if (hours === 168) return "近 7 天";
-  if (hours === 720) return "近 30 天";
-  if (hours > 0 && hours % 24 === 0) return `近 ${hours / 24} 天`;
-  return `近 ${hours} 小时`;
+  if (hours === 24) return t("近 24 小时");
+  if (hours === 168) return t("近 7 天");
+  if (hours === 720) return t("近 30 天");
+  if (hours > 0 && hours % 24 === 0) return t("近 {count} 天", { count: hours / 24 });
+  return t("近 {count} 小时", { count: hours });
 }

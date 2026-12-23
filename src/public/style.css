@@ -172,6 +172,21 @@ html {
   min-width: 320px;
   min-height: 100%;
   background: var(--pub-page-bg);
+  /* 始终预留滚动条槽位，内容高度变化导致滚动条出现/消失时页面不左右跳动 */
+  scrollbar-gutter: stable;
+}
+
+@supports not (scrollbar-gutter: stable) {
+  html {
+    overflow-y: scroll;
+  }
+}
+
+/* 根元素已预留滚动槽时，Element Plus 锁定滚动不再重复按滚动条宽度缩减 body，避免弹窗打开时页面横向跳动 */
+@supports (scrollbar-gutter: stable) {
+  body.el-popup-parent--hidden {
+    width: auto !important;
+  }
 }
 
 body {
@@ -837,8 +852,31 @@ html.pub-textarea-resizing body {
 /* Advanced settings */
 .pub-advanced-wrap {
   display: grid;
-  gap: 12px;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0;
   min-width: 0;
+}
+
+.pub-adv-reveal {
+  display: grid;
+  grid-template-rows: 0fr;
+  min-width: 0;
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    grid-template-rows 0.38s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.22s var(--pub-ease),
+    visibility 0s linear 0.38s;
+}
+
+.pub-adv-reveal.is-open {
+  grid-template-rows: 1fr;
+  opacity: 1;
+  visibility: visible;
+  transition:
+    grid-template-rows 0.38s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.28s var(--pub-ease) 0.04s,
+    visibility 0s linear 0s;
 }
 
 .pub-adv-toggle.el-button {
@@ -952,7 +990,7 @@ html.pub-textarea-resizing body {
 .pub-adv-toggle__chevron {
   width: 18px;
   height: 18px;
-  transition: transform 0.2s var(--pub-ease);
+  transition: transform 0.32s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .pub-adv-toggle__chevron.is-open {
@@ -961,6 +999,8 @@ html.pub-textarea-resizing body {
 
 .pub-adv-panel {
   min-width: 0;
+  min-height: 0;
+  overflow: hidden;
   container-type: inline-size;
   container-name: adv-panel;
 }
@@ -971,6 +1011,22 @@ html.pub-textarea-resizing body {
   gap: 12px;
   align-items: start;
   min-width: 0;
+  padding-top: 12px;
+  transform: translateY(-6px);
+  transition: transform 0.38s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.pub-adv-reveal.is-open .pub-adv-groups {
+  transform: translateY(0);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pub-adv-reveal,
+  .pub-adv-reveal.is-open,
+  .pub-adv-groups,
+  .pub-adv-toggle__chevron {
+    transition: none;
+  }
 }
 
 .pub-adv-group {
@@ -1386,6 +1442,13 @@ html.pub-textarea-resizing body {
   outline-offset: 2px;
 }
 
+.pub-output .pub-copy-btn.el-button.is-copied,
+.pub-output .pub-copy-btn.el-button.is-copied:hover,
+.pub-output .pub-copy-btn.el-button.is-copied:focus {
+  background: var(--pub-ok);
+  color: #ffffff;
+}
+
 .pub-output .pub-copy-btn.el-button.is-disabled {
   background: var(--pub-copy-bg);
   color: var(--pub-copy-ink);
@@ -1424,19 +1487,6 @@ html.pub-textarea-resizing body {
 
 .pub-main-btn.el-button > span {
   gap: 7px;
-}
-
-.pub-main-btn__content {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  min-width: 0;
-}
-
-.pub-main-btn--primary .pub-recommend-badge {
-  background: rgba(255, 255, 255, 0.2);
-  color: inherit;
 }
 
 .pub-main-btn.el-button:focus-visible {

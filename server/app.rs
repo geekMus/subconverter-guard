@@ -22,7 +22,7 @@ use crate::config::{DEFAULT_ADMIN_PASSWORD, ServerConfig};
 use crate::db::{GuardDatabase, now_ms};
 use crate::geo::IpGeoResolver;
 use crate::guard::GuardEngine;
-use crate::ip::{parse_trusted_proxies, resolve_client_ip};
+use crate::ip::{TrustedProxySet, resolve_client_ip_with_set};
 use crate::models::{
     PublicShortLinkCreateInput, RequestLogRecord, RoutingSettings, RuntimeSettings,
     ShortLinkCreated,
@@ -32,7 +32,8 @@ use crate::proxy::{
     is_guarded_path,
 };
 use crate::short_links::{
-    CreateShortLinkError, create_or_reuse_public_short_link, normalize_lookup_code,
+    CreateShortLinkError, create_or_reuse_public_short_link, find_self_referential_source,
+    normalize_lookup_code, normalize_short_link_target, own_gateway_authorities,
     split_target_path,
 };
 use crate::upstream::{BackendPool, build_pool_from_records, probe_backend};
@@ -83,8 +84,10 @@ pub struct AppState {
     pub metrics: Arc<Metrics>,
     pub sessions: Arc<SessionStore>,
     pub converters: Arc<crate::converters::ConverterService>,
+    pub node_mask: Arc<crate::node_mask::NodeMaskService>,
     admin_auth: Arc<RwLock<AdminCredential>>,
-    settings: Arc<RwLock<RuntimeSettings>>,
+    settings: Arc<RwLock<Arc<RuntimeSettings>>>,
+    trusted_proxies: Arc<RwLock<Arc<TrustedProxySet>>>,
     pending_totp: Arc<Mutex<Option<String>>>,
 }
 
@@ -100,6 +103,8 @@ impl AppState {
             AdminCredential::Plain(DEFAULT_ADMIN_PASSWORD.to_string())
         };
         let initial_settings = db.load_settings(&config.default_settings);
+        let initial_trusted_proxies =
+            TrustedProxySet::parse(&initial_settings.trusted_proxies).unwrap_or_default();
         let guard = Arc::new(GuardEngine::new(db.clone()));
         let http = Client::builder()
             .redirect(reqwest::redirect::Policy::none())
@@ -146,20 +151,35 @@ impl AppState {
             metrics: Arc::new(Metrics::default()),
             sessions: Arc::new(SessionStore::new()),
             converters: Arc::new(crate::converters::ConverterService::new()),
+            node_mask: Arc::new(crate::node_mask::NodeMaskService::new()),
             admin_auth: Arc::new(RwLock::new(admin_auth)),
-            settings: Arc::new(RwLock::new(initial_settings)),
+            settings: Arc::new(RwLock::new(Arc::new(initial_settings))),
+            trusted_proxies: Arc::new(RwLock::new(Arc::new(initial_trusted_proxies))),
             pending_totp: Arc::new(Mutex::new(None)),
         })
     }
 
-    pub fn get_settings(&self) -> RuntimeSettings {
-        self.settings.read().expect("settings rwlock poisoned").clone()
+    pub fn get_settings(&self) -> Arc<RuntimeSettings> {
+        Arc::clone(&self.settings.read().expect("settings rwlock poisoned"))
     }
 
     pub fn set_settings(&self, next: RuntimeSettings) {
+        let trusted = TrustedProxySet::parse(&next.trusted_proxies).unwrap_or_default();
         if let Ok(mut guard) = self.settings.write() {
-            *guard = next;
+            *guard = Arc::new(next);
         }
+        if let Ok(mut guard) = self.trusted_proxies.write() {
+            *guard = Arc::new(trusted);
+        }
+    }
+
+    pub fn get_trusted_proxies(&self) -> Arc<TrustedProxySet> {
+        Arc::clone(
+            &self
+                .trusted_proxies
+                .read()
+                .expect("trusted proxies rwlock poisoned"),
+        )
     }
 
     pub fn verify_admin_password(&self, candidate: &str) -> bool {
@@ -252,31 +272,34 @@ impl AppState {
             loop {
                 // The first tick fires immediately, so retention is enforced at startup too.
                 ticker.tick().await;
-                if let Ok(expired) = state.db.cleanup_expired_blacklist()
-                    && expired > 0
-                {
+                let settings = state.get_settings();
+                let db = state.db.clone();
+                let prune_settings = Arc::clone(&settings);
+                let expired = tokio::task::spawn_blocking(move || {
+                    let expired = db.cleanup_expired_blacklist().unwrap_or(0);
+                    let _ = db.prune_logs_older_than_days(prune_settings.log_retention_days);
+                    let _ = db.prune_logs_over_max_rows(prune_settings.log_max_rows);
+                    let _ = db.prune_snapshots(
+                        prune_settings.snapshot_retention_days,
+                        prune_settings.snapshot_max_count,
+                        prune_settings.snapshot_max_total_mb.saturating_mul(1024 * 1024),
+                    );
+                    let _ = db.prune_audit(5000);
+                    let _ = db.cleanup_expired_remember_tokens();
+                    let _ = db.reclaim_space_if_needed(8 * 1024 * 1024);
+                    expired
+                })
+                .await
+                .unwrap_or(0);
+                if expired > 0 {
                     state.guard.reload();
                 }
-                let settings = state.get_settings();
-                let _ = state.db.prune_logs_older_than_days(settings.log_retention_days);
-                let _ = state.db.prune_logs_over_max_rows(settings.log_max_rows);
-                let _ = state.db.prune_snapshots(
-                    settings.snapshot_retention_days,
-                    settings.snapshot_max_count,
-                    settings.snapshot_max_total_mb.saturating_mul(1024 * 1024),
-                );
-                let _ = state.db.prune_audit(5000);
-                let db = state.db.clone();
-                let _ = tokio::task::spawn_blocking(move || {
-                    db.reclaim_space_if_needed(8 * 1024 * 1024)
-                })
-                .await;
                 state.guard.prune_memory_buckets(
                     settings.rate_limit_window_sec,
                     settings.sub_id_rate_limit_window_sec,
                 );
                 state.sessions.cleanup();
-                let _ = state.db.cleanup_expired_remember_tokens();
+                state.node_mask.cleanup();
             }
         })
     }
@@ -909,7 +932,7 @@ fn apply_public_brand(html: &str, brand_name: &str, brand_icon: &str) -> String 
     let mut out = html
         .replace(
             "aria-label=\"Subgate 首页\"",
-            &format!("aria-label=\"{} 首页\"", escaped),
+            &crate::i18n::localize(&format!("aria-label=\"{} 首页\"", escaped)),
         )
         .replace(
             "<span class=\"brand\">Subgate</span>",
@@ -953,9 +976,9 @@ fn render_public_error_page_with_brand(
         _ => ("请求失败", "Request Failed"),
     };
     let code = status.as_u16();
-    let body = format!(
+    let body = crate::i18n::localize(&format!(
         r##"<main class="stage"><section class="error-panel anim"><div class="err-code">{code}</div><h1>{heading}</h1><a class="back-btn" href="/">返回首页</a></section></main>"##
-    );
+    ));
     let name = brand_name.trim();
     let name = if name.is_empty() { "Subgate" } else { name };
     let title = format!("{code} · {}", escape_html_text(name));
@@ -967,20 +990,32 @@ fn render_public_error_page(status: StatusCode) -> String {
     render_public_error_page_with_brand(status, "Subgate", "")
 }
 
-fn wants_html(req: &Request<Body>) -> bool {
-    if req.method() != Method::GET && req.method() != Method::HEAD {
+fn wants_html(method: &Method, headers: &HeaderMap) -> bool {
+    if *method != Method::GET && *method != Method::HEAD {
         return false;
     }
-    req.headers()
+    headers
         .get(header::ACCEPT)
         .and_then(|value| value.to_str().ok())
-        .map(|value| value.split(',').any(|part| part.trim().starts_with("text/html")))
+        .map(|value| {
+            value.split(',').any(|part| {
+                part.trim()
+                    .as_bytes()
+                    .get(..9)
+                    .is_some_and(|head| head.eq_ignore_ascii_case(b"text/html"))
+            })
+        })
         .unwrap_or(false)
 }
 
-fn public_error_response(req: &Request<Body>, status: StatusCode, state: &AppState) -> Response {
-    let head_only = req.method() == Method::HEAD;
-    if wants_html(req) {
+fn public_error_response(
+    method: &Method,
+    headers: &HeaderMap,
+    status: StatusCode,
+    state: &AppState,
+) -> Response {
+    let head_only = *method == Method::HEAD;
+    if wants_html(method, headers) {
         let settings = state.get_settings();
         let body = render_public_error_page_with_brand(
             status,
@@ -1017,6 +1052,7 @@ fn public_allowed_methods(path: &str) -> Option<&'static str> {
         "/sub2clashr" | "/surge2clash" | "/getruleset" | "/getprofile" | "/render" | "/convert"
         | "/qx-rewrite" | "/qx-script" | "/version" | "/healthz" => Some("GET"),
         _ if path.starts_with("/d/") => Some("GET,HEAD"),
+        _ if path.starts_with("/agg/") => Some("GET,HEAD"),
         _ => None,
     }
 }
@@ -1078,12 +1114,13 @@ async fn admin_security_headers(req: Request<Body>, next: Next) -> Response {
 }
 
 fn public_client_ip(
+    state: &AppState,
     settings: &RuntimeSettings,
     headers: &HeaderMap,
     addr: SocketAddr,
 ) -> String {
-    let trusted_proxies = parse_trusted_proxies(&settings.trusted_proxies).unwrap_or_default();
-    resolve_client_ip(
+    let trusted_proxies = state.get_trusted_proxies();
+    resolve_client_ip_with_set(
         headers,
         Some(addr.ip()),
         settings.trust_proxy,
@@ -1095,10 +1132,16 @@ fn accepts_gzip(headers: &HeaderMap) -> bool {
     headers
         .get(header::ACCEPT_ENCODING)
         .and_then(|value| value.to_str().ok())
-        .is_some_and(|value| value.to_ascii_lowercase().contains("gzip"))
+        .is_some_and(|value| {
+            value
+                .as_bytes()
+                .windows(4)
+                .any(|window| window.eq_ignore_ascii_case(b"gzip"))
+        })
 }
 
 fn json_error_response(status: StatusCode, msg: &str) -> Response {
+    let msg = crate::i18n::localize(msg);
     let mut res = (status, Json(serde_json::json!({ "error": msg }))).into_response();
     res.headers_mut()
         .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
@@ -1174,7 +1217,19 @@ async fn create_public_short_link(
     if !settings.short_link_enabled {
         return json_error_response(StatusCode::FORBIDDEN, "本站已关闭短链功能");
     }
-    let client_ip = public_client_ip(&settings, &headers, addr);
+    if let Ok(normalized) = normalize_short_link_target(&input.target_path) {
+        let own = own_gateway_authorities(
+            &headers,
+            &settings,
+            Some(&state.config.host),
+            Some(state.config.port),
+        );
+        let (_, query) = split_target_path(&normalized);
+        if let Some(message) = find_self_referential_source(query, &own) {
+            return json_error_response(StatusCode::BAD_REQUEST, message);
+        }
+    }
+    let client_ip = public_client_ip(&state, &settings, &headers, addr);
     if !state
         .guard
         .allow_short_link_create(&client_ip, &settings)
@@ -1226,18 +1281,19 @@ async fn public_fallback_handler(
     ConnectInfo(addr): ConnectInfo<SocketAddr>,
     req: Request<Body>,
 ) -> Response {
-    let method = req.method().clone();
-    let path = req.uri().path().trim().to_string();
-    let query_raw = req.uri().query().unwrap_or("").trim().to_string();
-    let headers = req.headers().clone();
+    let (parts, _body) = req.into_parts();
+    let path = parts.uri.path().trim().to_string();
+    let query_raw = parts.uri.query().unwrap_or("").trim().to_string();
+    let method = parts.method;
+    let headers = parts.headers;
 
     if is_blocked_public_admin_path(&path) {
-        return public_error_response(&req, StatusCode::FORBIDDEN, &state);
+        return public_error_response(&method, &headers, StatusCode::FORBIDDEN, &state);
     }
 
     if path == "/" || path.starts_with("/ui/") {
         if method != Method::GET && method != Method::HEAD {
-            return public_error_response(&req, StatusCode::NOT_FOUND, &state);
+            return public_error_response(&method, &headers, StatusCode::NOT_FOUND, &state);
         }
         if let Some(dev_public) = state.config.dev_public_url.as_deref() {
             return dev_public_proxy_response(&state, dev_public, &method, &path, &query_raw).await;
@@ -1256,7 +1312,7 @@ async fn public_fallback_handler(
 
     if path == "/version" {
         if method != Method::GET && method != Method::HEAD {
-            return public_error_response(&req, StatusCode::NOT_FOUND, &state);
+            return public_error_response(&method, &headers, StatusCode::NOT_FOUND, &state);
         }
         let settings = state.get_settings();
         let body = render_public_version(&settings.version_provider);
@@ -1271,7 +1327,7 @@ async fn public_fallback_handler(
 
     if method == Method::OPTIONS {
         let Some(methods) = public_allowed_methods(&path) else {
-            return public_error_response(&req, StatusCode::NOT_FOUND, &state);
+            return public_error_response(&method, &headers, StatusCode::NOT_FOUND, &state);
         };
         let mut res = Response::builder()
             .status(StatusCode::OK)
@@ -1292,22 +1348,51 @@ async fn public_fallback_handler(
         return res;
     }
 
-    if let Some(raw_code) = path.strip_prefix("/d/") {
-        if raw_code.is_empty() || raw_code.contains('/') {
-            return public_error_response(&req, StatusCode::NOT_FOUND, &state);
+    if let Some(token) = path.strip_prefix(crate::node_mask::MASK_CALLBACK_PREFIX) {
+        if token.is_empty() || token.contains('/') {
+            return public_error_response(&method, &headers, StatusCode::NOT_FOUND, &state);
         }
         if method != Method::GET && method != Method::HEAD {
-            let mut res = public_error_response(&req, StatusCode::METHOD_NOT_ALLOWED, &state);
+            let mut res = public_error_response(&method, &headers, StatusCode::METHOD_NOT_ALLOWED, &state);
+            res.headers_mut()
+                .insert(header::ALLOW, HeaderValue::from_static("GET,HEAD"));
+            return res;
+        }
+        return match state.node_mask.get_callback(token) {
+            Some((body, content_type)) => {
+                let head_only = method == Method::HEAD;
+                let mut res = Response::builder()
+                    .status(StatusCode::OK)
+                    .header(header::CONTENT_TYPE, content_type)
+                    .header(header::CACHE_CONTROL, "no-store")
+                    .body(if head_only { Body::empty() } else { Body::from(body) })
+                    .unwrap();
+                res.headers_mut().insert(
+                    axum::http::HeaderName::from_static("x-subgate-node-mask"),
+                    HeaderValue::from_static("fake-subscription"),
+                );
+                res
+            }
+            None => public_error_response(&method, &headers, StatusCode::NOT_FOUND, &state),
+        };
+    }
+
+    if let Some(raw_code) = path.strip_prefix("/d/") {
+        if raw_code.is_empty() || raw_code.contains('/') {
+            return public_error_response(&method, &headers, StatusCode::NOT_FOUND, &state);
+        }
+        if method != Method::GET && method != Method::HEAD {
+            let mut res = public_error_response(&method, &headers, StatusCode::METHOD_NOT_ALLOWED, &state);
             res.headers_mut()
                 .insert(header::ALLOW, HeaderValue::from_static("GET,HEAD"));
             return res;
         }
         let settings = state.get_settings();
         if !settings.short_link_enabled {
-            return public_error_response(&req, StatusCode::NOT_FOUND, &state);
+            return public_error_response(&method, &headers, StatusCode::NOT_FOUND, &state);
         }
         let Some(code) = normalize_lookup_code(raw_code) else {
-            return public_error_response(&req, StatusCode::NOT_FOUND, &state);
+            return public_error_response(&method, &headers, StatusCode::NOT_FOUND, &state);
         };
         let now = now_ms();
         let link = match state.db.touch_short_link_access(
@@ -1316,10 +1401,11 @@ async fn public_fallback_handler(
             settings.short_link_sliding_renewal,
         ) {
             Ok(Some(link)) => link,
-            Ok(None) => return public_error_response(&req, StatusCode::NOT_FOUND, &state),
+            Ok(None) => return public_error_response(&method, &headers, StatusCode::NOT_FOUND, &state),
             Err(_) => {
                 return public_error_response(
-                    &req,
+                    &method,
+                    &headers,
                     StatusCode::INTERNAL_SERVER_ERROR,
                     &state,
                 );
@@ -1327,9 +1413,9 @@ async fn public_fallback_handler(
         };
         let (target_path, target_query) = split_target_path(&link.target_path);
         if target_path != "/sub" {
-            return public_error_response(&req, StatusCode::NOT_FOUND, &state);
+            return public_error_response(&method, &headers, StatusCode::NOT_FOUND, &state);
         }
-        let client_ip = public_client_ip(&settings, &headers, addr);
+        let client_ip = public_client_ip(&state, &settings, &headers, addr);
         // /d aliases are read-only GET/HEAD; never buffer client bodies.
         return handle_guarded_short_link(
             &state,
@@ -1346,6 +1432,37 @@ async fn public_fallback_handler(
         .await;
     }
 
+    if let Some(raw_token) = path.strip_prefix("/agg/") {
+        if raw_token.is_empty() || raw_token.contains('/') {
+            return public_error_response(&method, &headers, StatusCode::NOT_FOUND, &state);
+        }
+        if method != Method::GET && method != Method::HEAD {
+            let mut res = public_error_response(&method, &headers, StatusCode::METHOD_NOT_ALLOWED, &state);
+            res.headers_mut()
+                .insert(header::ALLOW, HeaderValue::from_static("GET,HEAD"));
+            return res;
+        }
+        return match crate::aggregation::serve_profile_by_token(&state.db, raw_token, now_ms()) {
+            Ok(Some(output)) => {
+                let mut res = body_response(
+                    StatusCode::OK,
+                    "text/yaml; charset=utf-8",
+                    output.body,
+                    method == Method::HEAD,
+                    "no-store",
+                );
+                if let Ok(value) =
+                    HeaderValue::from_str(&format!("attachment; filename=\"{}\"", output.filename))
+                {
+                    res.headers_mut().insert(header::CONTENT_DISPOSITION, value);
+                }
+                res
+            }
+            Ok(None) => public_error_response(&method, &headers, StatusCode::NOT_FOUND, &state),
+            Err(_) => public_error_response(&method, &headers, StatusCode::INTERNAL_SERVER_ERROR, &state),
+        };
+    }
+
     if is_guarded_path(&path) {
         let allowed = public_allowed_methods(&path).unwrap_or("");
         let method_allowed = match method {
@@ -1354,14 +1471,14 @@ async fn public_fallback_handler(
             _ => false,
         };
         if !method_allowed {
-            let mut res = public_error_response(&req, StatusCode::METHOD_NOT_ALLOWED, &state);
+            let mut res = public_error_response(&method, &headers, StatusCode::METHOD_NOT_ALLOWED, &state);
             if let Ok(value) = HeaderValue::from_str(allowed) {
                 res.headers_mut().insert(header::ALLOW, value);
             }
             return res;
         }
         let settings = state.get_settings();
-        let client_ip = public_client_ip(&settings, &headers, addr);
+        let client_ip = public_client_ip(&state, &settings, &headers, addr);
         // Guarded public endpoints are read-only (GET/HEAD); never buffer client bodies.
         return handle_guarded_proxy(
             &state,
@@ -1375,7 +1492,7 @@ async fn public_fallback_handler(
         .await;
     }
 
-    public_error_response(&req, StatusCode::NOT_FOUND, &state)
+    public_error_response(&method, &headers, StatusCode::NOT_FOUND, &state)
 }
 
 /// Admin listener fallback: serves the embedded web console or redirects to the Vite dev server.
@@ -1402,7 +1519,12 @@ async fn admin_fallback_handler(State(state): State<AppState>, req: Request<Body
             .headers()
             .get(header::ACCEPT_ENCODING)
             .and_then(|value| value.to_str().ok())
-            .is_some_and(|value| value.to_ascii_lowercase().contains("gzip"));
+            .is_some_and(|value| {
+                value
+                    .as_bytes()
+                    .windows(4)
+                    .any(|window| window.eq_ignore_ascii_case(b"gzip"))
+            });
         return serve_admin_asset(&path, accept_gzip);
     }
 
@@ -1432,6 +1554,7 @@ pub fn build_public_router(state: AppState) -> Router {
         .route("/api/public/short-links", post(create_public_short_link))
         .fallback(public_fallback_handler)
         .layer(map_response(public_cors_headers))
+        .layer(axum::middleware::from_fn(crate::i18n::locale_middleware))
         .with_state(state)
 }
 
@@ -1475,6 +1598,8 @@ pub fn build_admin_router(state: AppState) -> Router {
             "/api/admin/settings",
             get(admin::get_settings).put(admin::save_settings),
         )
+        .route("/api/admin/node-mask/status", get(admin::node_mask_status))
+        .route("/api/admin/node-mask/tasks/{id}", get(admin::node_mask_task))
         .route("/api/admin/security/totp", get(admin::totp_status_handler))
         .route(
             "/api/admin/security/totp/setup",
@@ -1634,6 +1759,38 @@ pub fn build_admin_router(state: AppState) -> Router {
             get(admin::get_alert_settings_handler).put(admin::save_alert_settings_handler),
         )
         .route("/api/admin/alerts/test", post(admin::test_alert_handler))
+        .route(
+            "/api/admin/aggregation/sources",
+            get(crate::aggregation::list_sources_handler)
+                .post(crate::aggregation::create_source_handler),
+        )
+        .route(
+            "/api/admin/aggregation/sources/refresh",
+            post(crate::aggregation::refresh_all_sources_handler),
+        )
+        .route(
+            "/api/admin/aggregation/sources/{id}",
+            patch(crate::aggregation::update_source_handler)
+                .delete(crate::aggregation::delete_source_handler),
+        )
+        .route(
+            "/api/admin/aggregation/sources/{id}/refresh",
+            post(crate::aggregation::refresh_source_handler),
+        )
+        .route(
+            "/api/admin/aggregation/profiles",
+            get(crate::aggregation::list_profiles_handler)
+                .post(crate::aggregation::create_profile_handler),
+        )
+        .route(
+            "/api/admin/aggregation/profiles/{id}",
+            patch(crate::aggregation::update_profile_handler)
+                .delete(crate::aggregation::delete_profile_handler),
+        )
+        .route(
+            "/api/admin/aggregation/profiles/{id}/reset-token",
+            post(crate::aggregation::reset_profile_token_handler),
+        )
         .route_layer(axum::middleware::from_fn_with_state(
             state.clone(),
             admin::require_admin_auth,
@@ -1647,6 +1804,7 @@ pub fn build_admin_router(state: AppState) -> Router {
         .merge(protected_routes)
         .fallback(admin_fallback_handler)
         .layer(axum::middleware::from_fn(admin_security_headers))
+        .layer(axum::middleware::from_fn(crate::i18n::locale_middleware))
         .with_state(state)
 }
 
@@ -4412,7 +4570,7 @@ mod tests {
         assert_eq!(diff["added"][0]["name"], "D");
         assert_eq!(diff["removed"][0]["name"], "C");
         assert_eq!(diff["changed"][0]["name"], "B");
-        assert_eq!(diff["changed"][0]["fields"][0], "端口");
+        assert_eq!(diff["changed"][0]["fields"][0], "port");
         assert_eq!(diff["changed"][0]["before"]["port"], 443);
         assert_eq!(diff["changed"][0]["after"]["port"], 8443);
 
@@ -6009,7 +6167,7 @@ mod tests {
                 "name": "dock1",
                 "engine": "subconverter",
                 "driver": "docker",
-                "image": "tindy2013/subconverter:latest",
+                "image": "asdlokj1qpi23/subconverter:latest",
                 "port": conv_port,
                 "env": { "SUBCONVERTER_FEATURE": "1" },
                 "dockerConfig": {
@@ -6294,7 +6452,7 @@ mod tests {
             .image_refs
             .lock()
             .unwrap()
-            .insert("tindy2013/subconverter:latest".into(), "sha256:image01".into());
+            .insert("asdlokj1qpi23/subconverter:latest".into(), "sha256:image01".into());
         let restarted: serde_json::Value = auth(client
             .post(format!("{admin_base}/api/admin/converters/{dock_id}/start")))
             .send().await.unwrap().json().await.unwrap();
@@ -6375,7 +6533,7 @@ mod tests {
                 "name": "dock2",
                 "engine": "subconverter",
                 "driver": "docker",
-                "image": "tindy2013/subconverter:latest",
+                "image": "asdlokj1qpi23/subconverter:latest",
                 "port": conv_port,
                 "dockerConfig": { "network": "bridge", "mounts": [], "ports": [], "dns": [], "extraHosts": [], "restartPolicy": "no" }
             }))
@@ -6442,7 +6600,7 @@ mod tests {
                 "name": "bind1",
                 "engine": "subconverter",
                 "driver": "docker",
-                "image": "tindy2013/subconverter:latest",
+                "image": "asdlokj1qpi23/subconverter:latest",
                 "port": conv_port
             }))
             .send().await.unwrap();
@@ -6903,7 +7061,7 @@ mod tests {
         assert_ne!(expired_created["code"], "expired2");
 
         // Creation rate limit and global switch.
-        let mut live = state.get_settings();
+        let mut live = state.get_settings().as_ref().clone();
         live.short_link_create_per_minute = 1;
         live.short_link_public_base_url = String::new();
         state.set_settings(live.clone());
@@ -6964,4 +7122,190 @@ mod tests {
         assert_eq!(retained.total, 1);
         assert_eq!(retained.items[0].short_code.as_deref(), Some(code.as_str()));
     }
+
+    #[tokio::test]
+    async fn aggregation_source_profile_and_public_link_flow() {
+        use axum::response::IntoResponse;
+
+        let (state, public_base, admin_base, client) = test_admin_state().await;
+        let auth = |req: reqwest::RequestBuilder| req.bearer_auth("test-admin-secret");
+        let body_text = format!(
+            "proxies:\n  - {{name: '香港 01', type: ss, server: hk.example.com, port: 8388, cipher: aes-128-gcm, pass{}: secret}}\n  - {{name: '日本 东京', type: ss, server: jp.example.com, port: 8388, cipher: aes-128-gcm, pass{}: secret2}}\n  - {{name: '剩余流量：100GB', type: ss, server: info.example.com, port: 1, cipher: aes-128-gcm, pass{}: x}}\n",
+            "word", "word", "word"
+        );
+        let upstream_router = Router::new().route(
+            "/sub",
+            axum_get(move || {
+                let body = body_text.clone();
+                async move {
+                    Response::builder()
+                        .status(StatusCode::OK)
+                        .header("content-type", "text/yaml; charset=utf-8")
+                        .header(
+                            "subscription-userinfo",
+                            "upload=100; download=200; total=1000; expire=1798761600",
+                        )
+                        .body(Body::from(body))
+                        .unwrap()
+                        .into_response()
+                }
+            }),
+        );
+        let upstream_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let upstream_addr = upstream_listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            axum::serve(upstream_listener, upstream_router).await.unwrap();
+        });
+
+        // Unauthenticated admin API must be rejected.
+        let unauth = client
+            .get(format!("{admin_base}/api/admin/aggregation/sources"))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(unauth.status(), StatusCode::UNAUTHORIZED);
+
+        let created_source: serde_json::Value = auth(
+            client.post(format!("{admin_base}/api/admin/aggregation/sources")),
+        )
+        .json(&json!({
+            "name": "E2E 机场",
+            "url": format!("http://{upstream_addr}/sub?token=source-secret"),
+            "note": "测试订阅源"
+        }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+        let source_id = created_source["id"].as_i64().unwrap();
+        assert_eq!(created_source["lastStatus"], "ok", "{created_source}");
+        assert_eq!(created_source["nodeCount"], 3);
+        assert_eq!(created_source["total"], 1000);
+        assert_eq!(created_source["download"], 200);
+
+        let created_profile: serde_json::Value = auth(
+            client.post(format!("{admin_base}/api/admin/aggregation/profiles")),
+        )
+        .json(&json!({
+            "name": "E2E 分组",
+            "description": "端到端聚合测试",
+            "sourceIds": [source_id],
+            "regionGroups": true
+        }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+        let profile_id = created_profile["id"].as_i64().unwrap();
+        let token = created_profile["token"].as_str().unwrap().to_string();
+        assert_eq!(created_profile["nodeCount"], 2);
+        assert_eq!(created_profile["link"], format!("/agg/{token}"));
+
+        let agg = client
+            .get(format!("{public_base}/agg/{token}"))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(agg.status(), StatusCode::OK);
+        assert_eq!(
+            agg.headers().get("content-type").unwrap().to_str().unwrap(),
+            "text/yaml; charset=utf-8"
+        );
+        let yaml = agg.text().await.unwrap();
+        assert!(yaml.contains("proxies:"), "{yaml}");
+        assert!(yaml.contains("香港 01"), "{yaml}");
+        assert!(yaml.contains("日本 东京"), "{yaml}");
+        assert!(yaml.contains("🇭🇰 香港"), "{yaml}");
+        assert!(yaml.contains("🇯🇵 日本"), "{yaml}");
+        assert!(!yaml.contains("剩余流量"), "{yaml}");
+        assert!(!yaml.contains("/sub?token=source-secret"), "{yaml}");
+
+        // Reset token invalidates the old link.
+        let reset: serde_json::Value = auth(
+            client.post(format!("{admin_base}/api/admin/aggregation/profiles/{profile_id}/reset-token")),
+        )
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+        let new_token = reset["token"].as_str().unwrap().to_string();
+        assert_ne!(new_token, token);
+        assert_eq!(
+            client
+                .get(format!("{public_base}/agg/{token}"))
+                .send()
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::NOT_FOUND
+        );
+        assert_eq!(
+            client
+                .get(format!("{public_base}/agg/{new_token}"))
+                .send()
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::OK
+        );
+
+        // Disabling the profile hides the link.
+        let disabled: serde_json::Value = auth(
+            client.patch(format!("{admin_base}/api/admin/aggregation/profiles/{profile_id}")),
+        )
+        .json(&json!({ "enabled": false }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+        assert_eq!(disabled["enabled"], false);
+        assert_eq!(
+            client
+                .get(format!("{public_base}/agg/{new_token}"))
+                .send()
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::NOT_FOUND
+        );
+
+        // Deleting the source cleans profile references; deleting profile succeeds.
+        assert_eq!(
+            auth(client.delete(format!("{admin_base}/api/admin/aggregation/sources/{source_id}")))
+                .send()
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::OK
+        );
+        let profiles: serde_json::Value = auth(
+            client.get(format!("{admin_base}/api/admin/aggregation/profiles")),
+        )
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+        assert_eq!(profiles["items"][0]["sourceIds"].as_array().unwrap().len(), 0);
+        assert_eq!(profiles["items"][0]["nodeCount"], 0);
+        assert_eq!(
+            auth(client.delete(format!("{admin_base}/api/admin/aggregation/profiles/{profile_id}")))
+                .send()
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::OK
+        );
+        let _ = state;
+    }
 }
+

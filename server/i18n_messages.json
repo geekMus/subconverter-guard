@@ -1,0 +1,2794 @@
+[
+  {
+    "zh": "启用信任反向代理时，至少填写一个可信代理 IP 或网段",
+    "en": "When trusting a reverse proxy, provide at least one trusted proxy IP or CIDR"
+  },
+  {
+    "zh": "图标文件过大（最多约 220 KB），请压缩后再上传",
+    "en": "Icon file is too large (max about 220 KB); compress it before uploading"
+  },
+  {
+    "zh": "图标格式不支持，仅支持 PNG、JPG、WebP、SVG、ICO、GIF、AVIF",
+    "en": "Unsupported icon format; only PNG, JPG, WebP, SVG, ICO, GIF, and AVIF are supported"
+  },
+  {
+    "zh": "图标文件内容无效",
+    "en": "Invalid icon file content"
+  },
+  {
+    "zh": "未登录或会话已过期",
+    "en": "Not signed in or session expired"
+  },
+  {
+    "zh": "认证失败次数过多，请 {retry_after} 秒后再试",
+    "en": "Too many failed authentication attempts. Try again in {retry_after} seconds."
+  },
+  {
+    "zh": "登录失败次数过多，请 {retry_after} 秒后再试",
+    "en": "Too many failed sign-in attempts. Try again in {retry_after} seconds."
+  },
+  {
+    "zh": "密码错误",
+    "en": "Incorrect password"
+  },
+  {
+    "zh": "请输入两步验证码",
+    "en": "Enter the two-factor code"
+  },
+  {
+    "zh": "两步验证码不正确",
+    "en": "Incorrect two-factor code"
+  },
+  {
+    "zh": "保存登录状态失败：{error}",
+    "en": "Failed to save sign-in state: {error}"
+  },
+  {
+    "zh": "新密码至少需要 8 个字符",
+    "en": "New password must be at least 8 characters"
+  },
+  {
+    "zh": "新密码不能超过 128 个字符",
+    "en": "New password cannot exceed 128 characters"
+  },
+  {
+    "zh": "新密码不能与当前密码相同",
+    "en": "New password cannot be the same as the current password"
+  },
+  {
+    "zh": "当前密码不正确",
+    "en": "Current password is incorrect"
+  },
+  {
+    "zh": "保存新密码失败：{error}",
+    "en": "Failed to save new password: {error}"
+  },
+  {
+    "zh": "两步验证已启用",
+    "en": "Two-factor authentication is already enabled"
+  },
+  {
+    "zh": "请先获取两步验证密钥",
+    "en": "Request a two-factor secret first"
+  },
+  {
+    "zh": "验证码不正确或已过期",
+    "en": "Verification code is incorrect or expired"
+  },
+  {
+    "zh": "两步验证未启用",
+    "en": "Two-factor authentication is not enabled"
+  },
+  {
+    "zh": "统计查询失败",
+    "en": "Statistics query failed"
+  },
+  {
+    "zh": "脱敏任务不存在或已被清理",
+    "en": "Masking task does not exist or has been cleaned up"
+  },
+  {
+    "zh": "日志查询失败",
+    "en": "Log query failed"
+  },
+  {
+    "zh": "单次最多查询 100 个 IP 归属地",
+    "en": "At most 100 IP geolocation lookups per request"
+  },
+  {
+    "zh": "日志不存在",
+    "en": "Log not found"
+  },
+  {
+    "zh": "olderThanDays 参数无效",
+    "en": "Invalid olderThanDays parameter"
+  },
+  {
+    "zh": "存储统计查询失败",
+    "en": "Storage statistics query failed"
+  },
+  {
+    "zh": "存储概览查询失败",
+    "en": "Storage overview query failed"
+  },
+  {
+    "zh": "请至少选择一项要清理的数据",
+    "en": "Select at least one data type to clean up"
+  },
+  {
+    "zh": "不支持清理的数据类型",
+    "en": "Unsupported data type for cleanup"
+  },
+  {
+    "zh": "规则不存在",
+    "en": "Rule not found"
+  },
+  {
+    "zh": "没有需要更新的字段",
+    "en": "No fields need updating"
+  },
+  {
+    "zh": "短链不存在",
+    "en": "Short link does not exist"
+  },
+  {
+    "zh": "启用节点脱敏前请填写后端可访问的公开基础地址",
+    "en": "Enter a public base URL reachable by the backend before enabling node masking"
+  },
+  {
+    "zh": "后端地址不能为空",
+    "en": "Backend URL cannot be empty"
+  },
+  {
+    "zh": "后端地址格式无效",
+    "en": "Invalid backend URL format"
+  },
+  {
+    "zh": "后端地址仅支持 http / https",
+    "en": "Backend URL only supports http / https"
+  },
+  {
+    "zh": "后端地址缺少主机名",
+    "en": "Backend URL is missing a hostname"
+  },
+  {
+    "zh": "后端地址不能包含账号密码",
+    "en": "Backend URL cannot contain a username or password"
+  },
+  {
+    "zh": "后端地址不能包含查询参数或片段",
+    "en": "Backend URL cannot contain query parameters or fragments"
+  },
+  {
+    "zh": "后端名称不能为空",
+    "en": "Backend name cannot be empty"
+  },
+  {
+    "zh": "该后端地址已存在",
+    "en": "This backend URL already exists"
+  },
+  {
+    "zh": "后端不存在",
+    "en": "Backend not found"
+  },
+  {
+    "zh": "该后端由转换器实例托管，地址和 Token 请在转换器页管理",
+    "en": "This backend is managed by a converter instance; manage its URL and token on the Converters page"
+  },
+  {
+    "zh": "该后端由转换器实例托管，请先到转换器页卸载实例",
+    "en": "This backend is managed by a converter instance; uninstall the instance on the Converters page first"
+  },
+  {
+    "zh": "至少保留一个后端",
+    "en": "Keep at least one backend"
+  },
+  {
+    "zh": "试用后端不存在",
+    "en": "Canary backend not found"
+  },
+  {
+    "zh": "试用比例大于 0 时请选择试用后端",
+    "en": "Select a canary backend when the canary percentage is greater than 0"
+  },
+  {
+    "zh": "订阅统计查询失败",
+    "en": "Subscription insights query failed"
+  },
+  {
+    "zh": "订阅 ID 不能为空",
+    "en": "Subscription ID cannot be empty"
+  },
+  {
+    "zh": "订阅快照不存在",
+    "en": "Subscription snapshot not found"
+  },
+  {
+    "zh": "不能与当前快照自身对比",
+    "en": "Cannot compare a snapshot with itself"
+  },
+  {
+    "zh": "对比基准快照不存在",
+    "en": "Baseline snapshot not found"
+  },
+  {
+    "zh": "暂无更早的同订阅快照可对比",
+    "en": "No earlier snapshot of this subscription to compare"
+  },
+  {
+    "zh": "配置文件必须是 JSON 对象",
+    "en": "Configuration file must be a JSON object"
+  },
+  {
+    "zh": "配置文件中没有可导入的配置项",
+    "en": "Configuration file contains no importable items"
+  },
+  {
+    "zh": "backends 必须是数组",
+    "en": "backends must be an array"
+  },
+  {
+    "zh": "backends 元素格式无效",
+    "en": "Invalid backends element format"
+  },
+  {
+    "zh": "导入配置中存在重复的后端地址",
+    "en": "Import configuration contains duplicate backend URLs"
+  },
+  {
+    "zh": "routing 配置无效: {e}",
+    "en": "Invalid routing configuration: {e}"
+  },
+  {
+    "zh": "settings 配置无效: {e}",
+    "en": "Invalid settings configuration: {e}"
+  },
+  {
+    "zh": "blacklist 必须是数组",
+    "en": "blacklist must be an array"
+  },
+  {
+    "zh": "blacklist 条目无效",
+    "en": "Invalid blacklist entry"
+  },
+  {
+    "zh": "blacklist 条目无效：{msg}",
+    "en": "Invalid blacklist entry: {msg}"
+  },
+  {
+    "zh": "alerts 配置无效：{msg}",
+    "en": "Invalid alerts configuration: {msg}"
+  },
+  {
+    "zh": "alerts 配置无效: {e}",
+    "en": "Invalid alerts configuration: {e}"
+  },
+  {
+    "zh": "保存告警配置失败：{error}",
+    "en": "Failed to save alert settings: {error}"
+  },
+  {
+    "zh": "还没有配置告警 Webhook，请先到「通知」页填写并保存",
+    "en": "No alert Webhook configured. Fill it in on the Notifications page and save first."
+  },
+  {
+    "zh": "subgate 测试告警",
+    "en": "Subgate test alert"
+  },
+  {
+    "zh": "这是一条来自后台的测试告警，说明 Webhook 配置可用。",
+    "en": "This is a test alert from the admin console, confirming the Webhook configuration works."
+  },
+  {
+    "zh": "剩余流量",
+    "en": "Remaining traffic"
+  },
+  {
+    "zh": "过期时间",
+    "en": "Expiry time"
+  },
+  {
+    "zh": "到期时间",
+    "en": "Expiry date"
+  },
+  {
+    "zh": "流量重置",
+    "en": "Traffic reset"
+  },
+  {
+    "zh": "套餐到期",
+    "en": "Plan expiry"
+  },
+  {
+    "zh": "下次重置",
+    "en": "Next reset"
+  },
+  {
+    "zh": "官网地址",
+    "en": "Website"
+  },
+  {
+    "zh": "🇭🇰 香港",
+    "en": "🇭🇰 Hong Kong"
+  },
+  {
+    "zh": "香港",
+    "en": "Hong Kong"
+  },
+  {
+    "zh": "🇹🇼 台湾",
+    "en": "🇹🇼 Taiwan"
+  },
+  {
+    "zh": "台湾",
+    "en": "Taiwan"
+  },
+  {
+    "zh": "台灣",
+    "en": "Taiwan"
+  },
+  {
+    "zh": "🇯🇵 日本",
+    "en": "🇯🇵 Japan"
+  },
+  {
+    "zh": "日本",
+    "en": "Japan"
+  },
+  {
+    "zh": "东京",
+    "en": "Tokyo"
+  },
+  {
+    "zh": "大阪",
+    "en": "Osaka"
+  },
+  {
+    "zh": "🇸🇬 新加坡",
+    "en": "🇸🇬 Singapore"
+  },
+  {
+    "zh": "新加坡",
+    "en": "Singapore"
+  },
+  {
+    "zh": "狮城",
+    "en": "Lion City"
+  },
+  {
+    "zh": "🇺🇸 美国",
+    "en": "🇺🇸 United States"
+  },
+  {
+    "zh": "美国",
+    "en": "United States"
+  },
+  {
+    "zh": "美國",
+    "en": "United States"
+  },
+  {
+    "zh": "洛杉矶",
+    "en": "Los Angeles"
+  },
+  {
+    "zh": "圣何塞",
+    "en": "San Jose"
+  },
+  {
+    "zh": "纽约",
+    "en": "New York"
+  },
+  {
+    "zh": "西雅图",
+    "en": "Seattle"
+  },
+  {
+    "zh": "达拉斯",
+    "en": "Dallas"
+  },
+  {
+    "zh": "🇰🇷 韩国",
+    "en": "🇰🇷 South Korea"
+  },
+  {
+    "zh": "韩国",
+    "en": "South Korea"
+  },
+  {
+    "zh": "韓國",
+    "en": "South Korea"
+  },
+  {
+    "zh": "首尔",
+    "en": "Seoul"
+  },
+  {
+    "zh": "🇬🇧 英国",
+    "en": "🇬🇧 United Kingdom"
+  },
+  {
+    "zh": "英国",
+    "en": "United Kingdom"
+  },
+  {
+    "zh": "英國",
+    "en": "United Kingdom"
+  },
+  {
+    "zh": "伦敦",
+    "en": "London"
+  },
+  {
+    "zh": "🇩🇪 德国",
+    "en": "🇩🇪 Germany"
+  },
+  {
+    "zh": "德国",
+    "en": "Germany"
+  },
+  {
+    "zh": "德國",
+    "en": "Germany"
+  },
+  {
+    "zh": "法兰克福",
+    "en": "Frankfurt"
+  },
+  {
+    "zh": "请填写{label}",
+    "en": "Enter {label}"
+  },
+  {
+    "zh": "{label}最多 60 个字符",
+    "en": "{label} cannot exceed 60 characters"
+  },
+  {
+    "zh": "关键词规则最多 600 个字符",
+    "en": "Keyword rules cannot exceed 600 characters"
+  },
+  {
+    "zh": "关键词规则包含非法控制字符",
+    "en": "Keyword rules contain invalid control characters"
+  },
+  {
+    "zh": "请填写订阅地址",
+    "en": "Enter the subscription URL"
+  },
+  {
+    "zh": "订阅地址最多 2048 个字符",
+    "en": "Subscription URL cannot exceed 2048 characters"
+  },
+  {
+    "zh": "订阅地址不能包含空白或控制字符",
+    "en": "Subscription URL cannot contain whitespace or control characters"
+  },
+  {
+    "zh": "订阅地址格式不正确",
+    "en": "Invalid subscription URL format"
+  },
+  {
+    "zh": "订阅地址仅支持 http 或 https",
+    "en": "Subscription URL only supports http or https"
+  },
+  {
+    "zh": "订阅地址缺少主机名",
+    "en": "Subscription URL is missing a hostname"
+  },
+  {
+    "zh": "User-Agent 最多 256 个字符",
+    "en": "User-Agent cannot exceed 256 characters"
+  },
+  {
+    "zh": "User-Agent 不能包含控制字符",
+    "en": "User-Agent cannot contain control characters"
+  },
+  {
+    "zh": "单个聚合分组最多选择 64 个订阅源",
+    "en": "An aggregate group can select up to 64 sources"
+  },
+  {
+    "zh": "订阅源 ID 无效",
+    "en": "Invalid source ID"
+  },
+  {
+    "zh": "机场订阅",
+    "en": "Provider subscription"
+  },
+  {
+    "zh": "创建订阅请求客户端失败：{err}",
+    "en": "Failed to create the subscription request client: {err}"
+  },
+  {
+    "zh": "订阅请求超时",
+    "en": "Subscription request timed out"
+  },
+  {
+    "zh": "订阅请求失败：{err}",
+    "en": "Subscription request failed: {err}"
+  },
+  {
+    "zh": "订阅返回 HTTP {}",
+    "en": "Subscription returned HTTP {}"
+  },
+  {
+    "zh": "订阅内容过大（超过 8 MB）",
+    "en": "Subscription content is too large (over 8 MB)"
+  },
+  {
+    "zh": "读取订阅响应失败：{err}",
+    "en": "Failed to read subscription response: {err}"
+  },
+  {
+    "zh": "未能从订阅中解析出可用节点",
+    "en": "No usable nodes could be parsed from the subscription"
+  },
+  {
+    "zh": "保存订阅结果失败：{err}",
+    "en": "Failed to save subscription result: {err}"
+  },
+  {
+    "zh": "保存订阅状态失败：{err}",
+    "en": "Failed to save subscription status: {err}"
+  },
+  {
+    "zh": "🌐 其他节点",
+    "en": "🌐 Other Nodes"
+  },
+  {
+    "zh": "节点",
+    "en": "Nodes"
+  },
+  {
+    "zh": "{base} 节点",
+    "en": "{base} Nodes"
+  },
+  {
+    "zh": "⚡ 自动选择",
+    "en": "⚡ Auto Select"
+  },
+  {
+    "zh": "🚀 节点选择",
+    "en": "🚀 Node Select"
+  },
+  {
+    "zh": "MATCH,🚀 节点选择",
+    "en": "MATCH,🚀 Node Select"
+  },
+  {
+    "zh": "# Subgate 订阅聚合 · {}\n# 生成时间戳：{}\n{}",
+    "en": "# Subgate Subscription Aggregation · {}\n# Generated at: {}\n{}"
+  },
+  {
+    "zh": "聚合缓存锁异常",
+    "en": "Aggregation cache lock error"
+  },
+  {
+    "zh": "订阅源名称",
+    "en": "Source Name"
+  },
+  {
+    "zh": "创建订阅源失败：{err}",
+    "en": "Failed to create source: {err}"
+  },
+  {
+    "zh": "订阅源不存在",
+    "en": "Source not found"
+  },
+  {
+    "zh": "更新订阅源失败：{err}",
+    "en": "Failed to update source: {err}"
+  },
+  {
+    "zh": "聚合分组名称",
+    "en": "Aggregate Group Name"
+  },
+  {
+    "zh": "创建聚合分组失败：{err}",
+    "en": "Failed to create aggregate group: {err}"
+  },
+  {
+    "zh": "聚合分组不存在",
+    "en": "Aggregate group not found"
+  },
+  {
+    "zh": "更新聚合分组失败：{err}",
+    "en": "Failed to update aggregate group: {err}"
+  },
+  {
+    "zh": "未知订阅",
+    "en": "Unknown subscription"
+  },
+  {
+    "zh": "订阅已过期",
+    "en": "Subscription expired"
+  },
+  {
+    "zh": "订阅 {} 已于 {} 过期，请及时续费或检查上游订阅。",
+    "en": "Subscription {} expired at {}. Renew it or check the upstream subscription."
+  },
+  {
+    "zh": "订阅即将到期",
+    "en": "Subscription expiring soon"
+  },
+  {
+    "zh": "订阅 {} 将于 {} 天后到期（{}）。",
+    "en": "Subscription {} expires in {} days ({})."
+  },
+  {
+    "zh": "订阅流量已用尽",
+    "en": "Subscription traffic exhausted"
+  },
+  {
+    "zh": "订阅 {} 已使用 {} / {}（{}%），流量已用尽。",
+    "en": "Subscription {} has used {} / {} ({}%), and traffic is exhausted."
+  },
+  {
+    "zh": "订阅流量即将用尽",
+    "en": "Subscription traffic running low"
+  },
+  {
+    "zh": "订阅 {} 已使用 {} / {}（{}%），请留意剩余流量。",
+    "en": "Subscription {} has used {} / {} ({}%); watch the remaining traffic."
+  },
+  {
+    "zh": "Webhook 地址不能超过 {ALERT_WEBHOOK_URL_MAX_LEN} 个字符",
+    "en": "Webhook URL cannot exceed {ALERT_WEBHOOK_URL_MAX_LEN} characters"
+  },
+  {
+    "zh": "Webhook 地址必须是有效的 http:// 或 https:// 地址",
+    "en": "Webhook URL must be a valid http:// or https:// URL"
+  },
+  {
+    "zh": "未配置告警 Webhook",
+    "en": "Alert Webhook not configured"
+  },
+  {
+    "zh": "aria-label=\"Subgate 首页\"",
+    "en": "aria-label=\"Subgate Home\""
+  },
+  {
+    "zh": "aria-label=\"{} 首页\"",
+    "en": "aria-label=\"{} Home\""
+  },
+  {
+    "zh": "禁止访问",
+    "en": "Forbidden"
+  },
+  {
+    "zh": "页面不存在",
+    "en": "Page Not Found"
+  },
+  {
+    "zh": "请求不受支持",
+    "en": "Unsupported Request"
+  },
+  {
+    "zh": "请求失败",
+    "en": "Request Failed"
+  },
+  {
+    "zh": "<main class=\"stage\"><section class=\"error-panel anim\"><div class=\"err-code\">{code}</div><h1>{heading}</h1><a class=\"back-btn\" href=\"/\">返回首页</a></section></main>",
+    "en": "<main class=\"stage\"><section class=\"error-panel anim\"><div class=\"err-code\">{code}</div><h1>{heading}</h1><a class=\"back-btn\" href=\"/\">Back to Home</a></section></main>"
+  },
+  {
+    "zh": "本站已关闭短链功能",
+    "en": "Short link feature is disabled"
+  },
+  {
+    "zh": "短链创建过于频繁，请稍后再试",
+    "en": "Short link creation is too frequent. Try again later."
+  },
+  {
+    "zh": "短链创建失败，请稍后重试",
+    "en": "Failed to create short link. Try again later."
+  },
+  {
+    "zh": "仅支持 Docker 驱动的转换器；受管进程模式已移除，请卸载该实例并改用 Docker 重新安装",
+    "en": "Only Docker-driven converters are supported. Managed process mode has been removed; uninstall this instance and reinstall it with Docker."
+  },
+  {
+    "zh": "排队等待",
+    "en": "Queued"
+  },
+  {
+    "zh": "等待执行",
+    "en": "Waiting to run"
+  },
+  {
+    "zh": "任务已创建，等待执行",
+    "en": "Task created; waiting to run"
+  },
+  {
+    "zh": "操作已完成",
+    "en": "Operation completed"
+  },
+  {
+    "zh": "已完成",
+    "en": "Completed"
+  },
+  {
+    "zh": "操作失败",
+    "en": "Operation failed"
+  },
+  {
+    "zh": "执行失败",
+    "en": "Execution failed"
+  },
+  {
+    "zh": "执行失败：{text}",
+    "en": "Execution failed: {text}"
+  },
+  {
+    "zh": "等待前一个转换器操作完成...",
+    "en": "Waiting for the previous converter operation to finish..."
+  },
+  {
+    "zh": "正在{label}...",
+    "en": "{label}..."
+  },
+  {
+    "zh": "开始执行：{label}",
+    "en": "Starting: {label}"
+  },
+  {
+    "zh": "Docker 网络名称格式无效",
+    "en": "Invalid Docker network name"
+  },
+  {
+    "zh": "Docker 网络不支持 host 或 none 模式，请选择可分配容器 IP 的网络",
+    "en": "Docker network does not support host or none mode; choose a network that can assign container IPs"
+  },
+  {
+    "zh": "容器 IP 需为有效的 IPv4 地址（例如 172.20.0.23）",
+    "en": "Container IP must be a valid IPv4 address (e.g. 172.20.0.23)"
+  },
+  {
+    "zh": "挂载目录数量不能超过 16 个",
+    "en": "Mounts cannot exceed 16"
+  },
+  {
+    "zh": "挂载 #{}",
+    "en": "Mount #{}"
+  },
+  {
+    "zh": "{label} 的宿主机路径或卷名无效",
+    "en": "Invalid host path or volume name for {label}"
+  },
+  {
+    "zh": "{label} 的容器内路径需为以 / 开头的绝对路径",
+    "en": "Container path for {label} must be an absolute path starting with /"
+  },
+  {
+    "zh": "{label} 的容器内路径重复：{}",
+    "en": "Duplicate container path for {label}: {}"
+  },
+  {
+    "zh": "端口映射数量不能超过 32 个",
+    "en": "Port mappings cannot exceed 32"
+  },
+  {
+    "zh": "端口映射 #{} 的宿主机 IP 无效",
+    "en": "Invalid host IP for port mapping #{}"
+  },
+  {
+    "zh": "端口映射 #{} 的协议仅支持 tcp 或 udp",
+    "en": "Protocol for port mapping #{} supports only tcp or udp"
+  },
+  {
+    "zh": "端口映射 #{} 的容器端口无效",
+    "en": "Invalid container port for port mapping #{}"
+  },
+  {
+    "zh": "端口映射 #{} 填写宿主机 IP 时需同时填写宿主机端口",
+    "en": "Host port is required for port mapping #{} when host IP is set"
+  },
+  {
+    "zh": "DNS 地址无效：{value}",
+    "en": "Invalid DNS address: {value}"
+  },
+  {
+    "zh": "DNS 地址数量不能超过 8 个",
+    "en": "DNS servers cannot exceed 8"
+  },
+  {
+    "zh": "额外 Hosts 数量不能超过 16 个",
+    "en": "Extra hosts cannot exceed 16"
+  },
+  {
+    "zh": "额外 Hosts #{} 的主机名无效",
+    "en": "Invalid hostname for extra host #{}"
+  },
+  {
+    "zh": "额外 Hosts #{} 的 IP 无效（可使用 IP 或 host-gateway）",
+    "en": "Invalid IP for extra host #{} (use an IP or host-gateway)"
+  },
+  {
+    "zh": "重启策略仅支持 no、on-failure、always、unless-stopped",
+    "en": "Restart policy supports only no, on-failure, always, unless-stopped"
+  },
+  {
+    "zh": "Docker 默认 bridge 网络不支持固定容器 IP，请选择自定义网络，或留空容器 IP 由 Docker 自动分配",
+    "en": "Docker's default bridge network does not support a fixed container IP; choose a custom network or leave the container IP blank for Docker to assign one"
+  },
+  {
+    "zh": "未找到 Docker 网络：{network}",
+    "en": "Docker network not found: {network}"
+  },
+  {
+    "zh": "网络 {network} 未配置可用的 IPv4 子网，无法设置固定容器 IP",
+    "en": "Network {network} has no usable IPv4 subnet, so a fixed container IP cannot be set"
+  },
+  {
+    "zh": "网络 {network} 的子网 {} 过小，无法分配固定容器 IP",
+    "en": "Subnet {} on network {network} is too small to allocate a fixed container IP"
+  },
+  {
+    "zh": "IP {trimmed} 不在网络 {network} 的可用主机范围内（子网 {}）",
+    "en": "IP {trimmed} is outside the usable host range of network {network} (subnet {})"
+  },
+  {
+    "zh": "IP {trimmed} 是网络 {network} 的网关地址，请使用其他地址",
+    "en": "IP {trimmed} is the gateway address of network {network}; use a different address"
+  },
+  {
+    "zh": "订阅转换引擎，内置 asdlokj1qpi23 社区增强版镜像，支持 Clash / Sing-box / Surge / QuanX 等格式与 anytls、mieru、hysteria2、tuic 等新协议。",
+    "en": "Subscription conversion engine with the community-enhanced asdlokj1qpi23 image, supporting Clash / Sing-box / Surge / QuanX formats and protocols such as anytls, mieru, hysteria2, and tuic."
+  },
+  {
+    "zh": "社区增强版",
+    "en": "Community Enhanced"
+  },
+  {
+    "zh": "社区增强版（v0.9.9 系列），支持 Sing-box / Clash Meta 与 anytls、mieru、hysteria2、tuic 等新协议；自定义镜像可使用 docker.1ms.run 等镜像前缀。",
+    "en": "Community-enhanced (v0.9.9 series), supporting Sing-box / Clash Meta and protocols such as anytls, mieru, hysteria2, and tuic; custom images may use prefixes such as docker.1ms.run."
+  },
+  {
+    "zh": "内置推荐",
+    "en": "Built-in recommended"
+  },
+  {
+    "zh": "实例名称长度需为 2-40 个字符",
+    "en": "Instance name must be 2–40 characters"
+  },
+  {
+    "zh": "实例名称仅允许字母、数字、连字符和下划线，且需以字母或数字开头",
+    "en": "Instance names may contain only letters, digits, hyphens, and underscores, and must start with a letter or digit"
+  },
+  {
+    "zh": "镜像地址不能为空",
+    "en": "Image URL cannot be empty"
+  },
+  {
+    "zh": "镜像地址格式无效",
+    "en": "Invalid image URL format"
+  },
+  {
+    "zh": "请选择或填写镜像",
+    "en": "Select or enter an image"
+  },
+  {
+    "zh": "所选转换器仅允许使用受支持的镜像仓库（{}），不能使用其他镜像：{image}",
+    "en": "The selected converter only allows supported image repositories ({}); other images cannot be used: {image}"
+  },
+  {
+    "zh": "环境变量数量不能超过 32 个",
+    "en": "Environment variables cannot exceed 32"
+  },
+  {
+    "zh": "环境变量名称或值无效",
+    "en": "Invalid environment variable name or value"
+  },
+  {
+    "zh": "获取镜像仓库令牌失败：{}",
+    "en": "Failed to obtain registry token: {}"
+  },
+  {
+    "zh": "查询镜像仓库失败：{}",
+    "en": "Failed to query registry: {}"
+  },
+  {
+    "zh": "查询镜像仓库标签失败：HTTP {}（私有仓库请直接执行更新）",
+    "en": "Failed to query registry tags: HTTP {} (for private registries, run update directly)"
+  },
+  {
+    "zh": "Docker 连接地址格式无效",
+    "en": "Invalid Docker connection URL format"
+  },
+  {
+    "zh": "unix socket 地址格式应为 unix:///var/run/docker.sock",
+    "en": "Unix socket address should be unix:///var/run/docker.sock"
+  },
+  {
+    "zh": "unix:// 地址必须使用绝对路径，例如 unix:///var/run/docker.sock",
+    "en": "unix:// addresses must use an absolute path, e.g. unix:///var/run/docker.sock"
+  },
+  {
+    "zh": "tcp:// 地址缺少主机端口，例如 tcp://127.0.0.1:2375",
+    "en": "tcp:// address is missing host and port, e.g. tcp://127.0.0.1:2375"
+  },
+  {
+    "zh": "Docker 连接地址不是有效的 URL",
+    "en": "Docker connection URL is not a valid URL"
+  },
+  {
+    "zh": "Docker 连接地址缺少主机名",
+    "en": "Docker connection URL is missing a hostname"
+  },
+  {
+    "zh": "Docker 连接地址仅支持 unix://、npipe://、tcp://、http:// 或 https://",
+    "en": "Docker connection URL supports only unix://, npipe://, tcp://, http://, or https://"
+  },
+  {
+    "zh": "npipe 地址格式应为 npipe:////./pipe/docker_engine",
+    "en": "npipe address should be npipe:////./pipe/docker_engine"
+  },
+  {
+    "zh": "npipe 地址格式无效，应类似 npipe:////./pipe/docker_engine",
+    "en": "Invalid npipe address; expected something like npipe:////./pipe/docker_engine"
+  },
+  {
+    "zh": "无法访问 Docker socket（{path}）：{err}。请在创建 Subgate 容器时，把宿主机文件 {DEFAULT_DOCKER_SOCKET} 挂载到容器内同一路径 {DEFAULT_DOCKER_SOCKET}（DPanel 在「挂载目录」中分别填写宿主机路径与容器内路径），不要留空或使用匿名卷",
+    "en": "Cannot access Docker socket ({path}): {err}. When creating the Subgate container, mount the host file {DEFAULT_DOCKER_SOCKET} to the same container path {DEFAULT_DOCKER_SOCKET} (in DPanel, fill both host and container paths under Mounts); do not leave it blank or use an anonymous volume."
+  },
+  {
+    "zh": "Docker socket 路径不是宿主机的 Unix socket 文件：{path}。请删除该路径上的匿名卷或目录，并把宿主机文件 {DEFAULT_DOCKER_SOCKET} 重新挂载到容器内同一路径",
+    "en": "Docker socket path is not a host Unix socket file: {path}. Remove the anonymous volume or directory at that path and remount the host file {DEFAULT_DOCKER_SOCKET} to the same container path."
+  },
+  {
+    "zh": "初始化 Docker socket 连接失败：{err}",
+    "en": "Failed to initialize Docker socket connection: {err}"
+  },
+  {
+    "zh": "当前系统不支持 unix:// Docker socket，请改用 tcp:// 或 http:// Docker API 地址",
+    "en": "This system does not support unix:// Docker sockets; use a tcp:// or http:// Docker API URL instead"
+  },
+  {
+    "zh": "初始化 Docker named pipe 连接失败：{err}",
+    "en": "Failed to initialize Docker named pipe connection: {err}"
+  },
+  {
+    "zh": "当前系统不支持 npipe://（仅 Windows 可用），请使用 unix:// 或 http:// Docker API 地址",
+    "en": "This system does not support npipe:// (Windows only); use a unix:// or http:// Docker API URL instead"
+  },
+  {
+    "zh": "未检测到可用的 Docker 连接：请把宿主机 Docker socket {DEFAULT_DOCKER_SOCKET} 挂载到容器内同一路径，或在「转换器 → Docker 设置」或环境变量 DOCKER_API_URL、DOCKER_HOST 中配置连接地址",
+    "en": "No usable Docker connection detected. Mount the host Docker socket {DEFAULT_DOCKER_SOCKET} to the same container path, or configure the URL in \"Converters → Docker Settings\" or via the DOCKER_API_URL / DOCKER_HOST environment variables."
+  },
+  {
+    "zh": "npipe 地址格式无效",
+    "en": "Invalid npipe address"
+  },
+  {
+    "zh": "无法连接 Docker socket（{endpoint}）：{}。请确认 Subgate 容器已把宿主机文件 {DEFAULT_DOCKER_SOCKET} 挂载到容器内同一路径，且当前进程有读取权限",
+    "en": "Cannot connect to Docker socket ({endpoint}): {}. Make sure the Subgate container mounts host file {DEFAULT_DOCKER_SOCKET} to the same container path, and the current process has read permission."
+  },
+  {
+    "zh": "无法连接 Docker named pipe（{endpoint}）：{}",
+    "en": "Cannot connect to Docker named pipe ({endpoint}): {}"
+  },
+  {
+    "zh": "无法连接 Docker API（{base}）：{}",
+    "en": "Cannot connect to Docker API ({base}): {}"
+  },
+  {
+    "zh": "Docker API /version 响应无效：{err}",
+    "en": "Invalid Docker API /version response: {err}"
+  },
+  {
+    "zh": "Docker API 请求失败：{}",
+    "en": "Docker API request failed: {}"
+  },
+  {
+    "zh": "Docker API 返回 HTTP {}：{}",
+    "en": "Docker API returned HTTP {}: {}"
+  },
+  {
+    "zh": "Docker API 响应 JSON 无效：{err}",
+    "en": "Invalid Docker API response JSON: {err}"
+  },
+  {
+    "zh": "开始拉取镜像：{image}",
+    "en": "Pulling image: {image}"
+  },
+  {
+    "zh": "拉取镜像失败：{}",
+    "en": "Failed to pull image: {}"
+  },
+  {
+    "zh": "拉取镜像失败：HTTP {} {}",
+    "en": "Failed to pull image: HTTP {} {}"
+  },
+  {
+    "zh": "读取镜像拉取进度失败：{}",
+    "en": "Failed to read image pull progress: {}"
+  },
+  {
+    "zh": "拉取镜像失败：{error}",
+    "en": "Failed to pull image: {error}"
+  },
+  {
+    "zh": "镜像仓库未返回逐层进度，拉取请求已完成",
+    "en": "Registry did not return per-layer progress; pull request completed"
+  },
+  {
+    "zh": "镜像拉取完成：{image}",
+    "en": "Image pull completed: {image}"
+  },
+  {
+    "zh": "本地已存在镜像：{image}（{}），跳过拉取",
+    "en": "Image already exists locally: {image} ({}); skipping pull"
+  },
+  {
+    "zh": "本地未找到镜像：{image}，准备从镜像仓库拉取",
+    "en": "Image not found locally: {image}; pulling from registry"
+  },
+  {
+    "zh": "拉取镜像",
+    "en": "Pull Image"
+  },
+  {
+    "zh": "正在拉取镜像：{image}",
+    "en": "Pulling image: {image}"
+  },
+  {
+    "zh": "镜像拉取成功但无法获取镜像 ID",
+    "en": "Image pulled successfully, but image ID could not be obtained"
+  },
+  {
+    "zh": "镜像就绪：{image}（{}）",
+    "en": "Image ready: {image} ({})"
+  },
+  {
+    "zh": "获取容器日志失败：{}",
+    "en": "Failed to get container logs: {}"
+  },
+  {
+    "zh": "获取容器日志失败：HTTP {}",
+    "en": "Failed to get container logs: HTTP {}"
+  },
+  {
+    "zh": "无法确定实例健康检查地址",
+    "en": "Cannot determine instance health check URL"
+  },
+  {
+    "zh": "等待实例健康检查：{}/version（超时 {} 秒）",
+    "en": "Waiting for instance health check: {}/version (timeout {} seconds)"
+  },
+  {
+    "zh": "健康检查通过：{version}",
+    "en": "Health check passed: {version}"
+  },
+  {
+    "zh": "仍在等待实例就绪（已等待 {} 秒）：{}",
+    "en": "Still waiting for instance to be ready (waited {} seconds): {}"
+  },
+  {
+    "zh": "健康检查超时（{}ms）：{}",
+    "en": "Health check timed out ({} ms): {}"
+  },
+  {
+    "zh": "Docker 创建容器未返回容器 ID",
+    "en": "Docker container creation did not return a container ID"
+  },
+  {
+    "zh": "无法从容器网络信息中获取实例 IP 地址",
+    "en": "Cannot obtain instance IP address from container network info"
+  },
+  {
+    "zh": "容器名称「{name}」已被占用，请更换实例名称或先移除同名容器",
+    "en": "Container name \"{name}\" is already in use; choose another instance name or remove the existing container"
+  },
+  {
+    "zh": "释放容器名称「{desired_name}」失败：{err}",
+    "en": "Failed to free container name \"{desired_name}\": {err}"
+  },
+  {
+    "zh": "旧容器已临时重命名为 {temporary_name}，准备使用名称 {desired_name} 创建新容器",
+    "en": "Old container temporarily renamed to {temporary_name}; creating a new container with name {desired_name}"
+  },
+  {
+    "zh": "创建托管后端失败：{e}",
+    "en": "Failed to create managed backend: {e}"
+  },
+  {
+    "zh": "保存转换器实例失败：{err}",
+    "en": "Failed to save converter instance: {err}"
+  },
+  {
+    "zh": "准备容器网络",
+    "en": "Prepare Container Network"
+  },
+  {
+    "zh": "正在解析 Docker 网络与实例配置",
+    "en": "Resolving Docker network and instance configuration"
+  },
+  {
+    "zh": "使用 Docker 网络：{network}",
+    "en": "Using Docker network: {network}"
+  },
+  {
+    "zh": "已将现有容器名称由 {} 调整为自定义名称 {}",
+    "en": "Renamed existing container from {} to custom name {}"
+  },
+  {
+    "zh": "启动容器",
+    "en": "Start Container"
+  },
+  {
+    "zh": "复用已有容器并启动",
+    "en": "Reusing existing container and starting it"
+  },
+  {
+    "zh": "复用已有容器：{}（{}）",
+    "en": "Reusing existing container: {} ({})"
+  },
+  {
+    "zh": "无法获取容器 IP 地址",
+    "en": "Could not get container IP address"
+  },
+  {
+    "zh": "容器已启动，容器 IP：{ip}",
+    "en": "Container started; container IP: {ip}"
+  },
+  {
+    "zh": "等待实例就绪",
+    "en": "Wait for Instance"
+  },
+  {
+    "zh": "容器已启动，等待健康检查通过",
+    "en": "Container started; waiting for health check to pass"
+  },
+  {
+    "zh": "登记托管后端",
+    "en": "Register Managed Backend"
+  },
+  {
+    "zh": "同步托管后端并启用流量",
+    "en": "Syncing managed backend and enabling traffic"
+  },
+  {
+    "zh": "托管后端已登记并启用",
+    "en": "Managed backend registered and enabled"
+  },
+  {
+    "zh": "容器实例已启动",
+    "en": "Container instance started"
+  },
+  {
+    "zh": "准备镜像",
+    "en": "Prepare Image"
+  },
+  {
+    "zh": "检查本地镜像或从镜像仓库拉取",
+    "en": "Checking local image or pulling from registry"
+  },
+  {
+    "zh": "解析镜像摘要",
+    "en": "Resolve Image Digest"
+  },
+  {
+    "zh": "正在读取远端镜像摘要",
+    "en": "Reading remote image digest"
+  },
+  {
+    "zh": "镜像摘要：{}",
+    "en": "Image digest: {}"
+  },
+  {
+    "zh": "创建容器",
+    "en": "Create Container"
+  },
+  {
+    "zh": "正在创建并启动 Docker 容器",
+    "en": "Creating and starting Docker container"
+  },
+  {
+    "zh": "容器已创建并启动：{}（{}），容器 IP：{ip}",
+    "en": "Container created and started: {} ({}); container IP: {ip}"
+  },
+  {
+    "zh": "健康检查失败，正在清理临时容器",
+    "en": "Health check failed; cleaning up temporary container"
+  },
+  {
+    "zh": "容器启动后健康检查失败：{err}",
+    "en": "Health check failed after container started: {err}"
+  },
+  {
+    "zh": "登记托管后端失败，正在清理临时容器",
+    "en": "Failed to register managed backend; cleaning up temporary container"
+  },
+  {
+    "zh": "容器实例已创建并启动",
+    "en": "Container instance created and started"
+  },
+  {
+    "zh": "停止容器",
+    "en": "Stop Container"
+  },
+  {
+    "zh": "正在停止 Docker 容器并停用托管后端",
+    "en": "Stopping Docker container and disabling managed backend"
+  },
+  {
+    "zh": "实例未关联容器，直接更新实例状态",
+    "en": "Instance is not linked to a container; updating instance status directly"
+  },
+  {
+    "zh": "停止容器：{}（{}）",
+    "en": "Stopped container: {} ({})"
+  },
+  {
+    "zh": "Docker 容器已停止",
+    "en": "Docker container stopped"
+  },
+  {
+    "zh": "实例已停止",
+    "en": "Instance stopped"
+  },
+  {
+    "zh": "已停用托管后端：#{backend_id}",
+    "en": "Disabled managed backend: #{backend_id}"
+  },
+  {
+    "zh": "容器实例已停止",
+    "en": "Container instance stopped"
+  },
+  {
+    "zh": "检查远端镜像",
+    "en": "Check Remote Image"
+  },
+  {
+    "zh": "检查镜像更新：{}",
+    "en": "Checking image updates: {}"
+  },
+  {
+    "zh": "当前容器网络：{network}",
+    "en": "Current container network: {network}"
+  },
+  {
+    "zh": "当前摘要：{}",
+    "en": "Current digest: {}"
+  },
+  {
+    "zh": "远端摘要：{}",
+    "en": "Remote digest: {}"
+  },
+  {
+    "zh": "已是最新版本",
+    "en": "Already up to date"
+  },
+  {
+    "zh": "远端镜像与当前版本一致，无需更新",
+    "en": "Remote image matches the current version; no update needed"
+  },
+  {
+    "zh": "正在拉取最新镜像",
+    "en": "Pulling latest image"
+  },
+  {
+    "zh": "更新镜像后无法获取镜像 ID",
+    "en": "Could not obtain image ID after updating"
+  },
+  {
+    "zh": "镜像内容未变化，已是最新版本",
+    "en": "Image content unchanged; already up to date"
+  },
+  {
+    "zh": "当前配置需要先停止旧容器",
+    "en": "Current configuration requires stopping the old container first"
+  },
+  {
+    "zh": "更新失败（停止旧容器失败）：{err}",
+    "en": "Update failed (could not stop old container): {err}"
+  },
+  {
+    "zh": "更新失败：{err}",
+    "en": "Update failed: {err}"
+  },
+  {
+    "zh": "创建新容器",
+    "en": "Create New Container"
+  },
+  {
+    "zh": "使用新镜像创建并启动容器",
+    "en": "Creating and starting container with the new image"
+  },
+  {
+    "zh": "创建新容器：网络 {network}",
+    "en": "Creating new container on network {network}"
+  },
+  {
+    "zh": "新容器已创建并启动：{}（{}），容器 IP：{ip}",
+    "en": "New container created and started: {} ({}); container IP: {ip}"
+  },
+  {
+    "zh": "等待新容器就绪",
+    "en": "Wait for New Container"
+  },
+  {
+    "zh": "等待新容器健康检查通过",
+    "en": "Waiting for new container health check to pass"
+  },
+  {
+    "zh": "新容器健康检查未通过，正在清理并恢复旧版本",
+    "en": "New container health check failed; cleaning up and restoring the old version"
+  },
+  {
+    "zh": "更新失败（新容器健康检查未通过）：{err}",
+    "en": "Update failed (new container health check failed): {err}"
+  },
+  {
+    "zh": "已更新到 {}",
+    "en": "Updated to {}"
+  },
+  {
+    "zh": "切换托管后端",
+    "en": "Switch Managed Backend"
+  },
+  {
+    "zh": "正在将托管后端指向新容器",
+    "en": "Pointing managed backend to the new container"
+  },
+  {
+    "zh": "更新失败（切换后端失败）：{err}",
+    "en": "Update failed (backend switch failed): {err}"
+  },
+  {
+    "zh": "托管后端已切换到新容器",
+    "en": "Managed backend switched to the new container"
+  },
+  {
+    "zh": "清理旧容器与临时资源",
+    "en": "Clean Up Old Container and Temporary Resources"
+  },
+  {
+    "zh": "更新完成：{} → {}",
+    "en": "Update complete: {} → {}"
+  },
+  {
+    "zh": "检查回滚目标",
+    "en": "Check Rollback Target"
+  },
+  {
+    "zh": "确认上一版本镜像是否可用",
+    "en": "Verifying previous image availability"
+  },
+  {
+    "zh": "没有可回滚的历史镜像版本",
+    "en": "No previous image version available for rollback"
+  },
+  {
+    "zh": "回滚目标镜像 ID：{}",
+    "en": "Rollback target image ID: {}"
+  },
+  {
+    "zh": "目标摘要：{}",
+    "en": "Target digest: {}"
+  },
+  {
+    "zh": "历史镜像已不在本地，无法回滚，请先重新拉取对应镜像",
+    "en": "The previous image is no longer local and cannot be rolled back to; pull that image again first"
+  },
+  {
+    "zh": "本地镜像存在，准备重建容器",
+    "en": "Local image exists; ready to recreate container"
+  },
+  {
+    "zh": "回滚失败（停止旧容器失败）：{err}",
+    "en": "Rollback failed (could not stop old container): {err}"
+  },
+  {
+    "zh": "回滚失败：{err}",
+    "en": "Rollback failed: {err}"
+  },
+  {
+    "zh": "创建回滚容器",
+    "en": "Create Rollback Container"
+  },
+  {
+    "zh": "正在使用历史镜像创建容器",
+    "en": "Creating container from previous image"
+  },
+  {
+    "zh": "创建回滚容器：网络 {network}",
+    "en": "Creating rollback container on network {network}"
+  },
+  {
+    "zh": "回滚容器已启动：{}（{}），容器 IP：{ip}",
+    "en": "Rollback container started: {} ({}); container IP: {ip}"
+  },
+  {
+    "zh": "等待回滚容器就绪",
+    "en": "Wait for Rollback Container"
+  },
+  {
+    "zh": "等待历史版本健康检查通过",
+    "en": "Waiting for previous version health check to pass"
+  },
+  {
+    "zh": "历史版本健康检查未通过，正在清理并恢复原容器",
+    "en": "Previous version health check failed; cleaning up and restoring original container"
+  },
+  {
+    "zh": "回滚失败（旧版本健康检查未通过）：{err}",
+    "en": "Rollback failed (old version health check failed): {err}"
+  },
+  {
+    "zh": "已回滚到 {}",
+    "en": "Rolled back to {}"
+  },
+  {
+    "zh": "正在将托管后端指向回滚容器",
+    "en": "Pointing managed backend to rollback container"
+  },
+  {
+    "zh": "回滚失败（切换后端失败）：{err}",
+    "en": "Rollback failed (backend switch failed): {err}"
+  },
+  {
+    "zh": "托管后端已切换到回滚容器",
+    "en": "Managed backend switched to rollback container"
+  },
+  {
+    "zh": "清理原容器",
+    "en": "Clean Up Original Container"
+  },
+  {
+    "zh": "清理容器",
+    "en": "Clean Up Container"
+  },
+  {
+    "zh": "正在停止并移除转换器容器",
+    "en": "Stopping and removing converter container"
+  },
+  {
+    "zh": "停止并移除容器：{}（{}）",
+    "en": "Stopped and removed container: {} ({})"
+  },
+  {
+    "zh": "容器清理请求已完成",
+    "en": "Container cleanup request completed"
+  },
+  {
+    "zh": "实例没有关联的 Docker 容器，跳过容器清理",
+    "en": "Instance has no linked Docker container; skipping container cleanup"
+  },
+  {
+    "zh": "受管进程模式已移除，仅清理记录",
+    "en": "Managed process mode has been removed; cleaning up record only"
+  },
+  {
+    "zh": "移除托管后端",
+    "en": "Remove Managed Backend"
+  },
+  {
+    "zh": "正在移除实例关联的托管后端",
+    "en": "Removing managed backend linked to instance"
+  },
+  {
+    "zh": "移除托管后端：#{backend_id}",
+    "en": "Removed managed backend: #{backend_id}"
+  },
+  {
+    "zh": "删除实例记录",
+    "en": "Delete Instance Record"
+  },
+  {
+    "zh": "正在删除转换器实例记录",
+    "en": "Deleting converter instance record"
+  },
+  {
+    "zh": "删除转换器实例失败：{err}",
+    "en": "Failed to delete converter instance: {err}"
+  },
+  {
+    "zh": "实例记录已删除：#{}",
+    "en": "Instance record deleted: #{}"
+  },
+  {
+    "zh": "实例「{}」已卸载",
+    "en": "Instance \"{}\" uninstalled"
+  },
+  {
+    "zh": "受管进程模式已移除，请卸载该实例并改用 Docker 重新安装",
+    "en": "Managed process mode has been removed; uninstall this instance and reinstall it with Docker"
+  },
+  {
+    "zh": "读取转换器实例失败：{err}",
+    "en": "Failed to read converter instance: {err}"
+  },
+  {
+    "zh": "转换器实例不存在",
+    "en": "Converter instance not found"
+  },
+  {
+    "zh": "实例已处于运行状态，无需启动",
+    "en": "Instance is already running; no need to start"
+  },
+  {
+    "zh": "实例已在运行",
+    "en": "Instance already running"
+  },
+  {
+    "zh": "加载实例配置：{} | 镜像：{} | 端口：{}",
+    "en": "Loading instance config: {} | Image: {} | Port: {}"
+  },
+  {
+    "zh": "实例已处于停止状态",
+    "en": "Instance is already stopped"
+  },
+  {
+    "zh": "重启实例",
+    "en": "Restart Instance"
+  },
+  {
+    "zh": "正在重启容器实例",
+    "en": "Restarting container instance"
+  },
+  {
+    "zh": "先停止当前运行中的容器",
+    "en": "Stopping current running container first"
+  },
+  {
+    "zh": "停止旧容器时出现警告：{err}",
+    "en": "Warning while stopping old container: {err}"
+  },
+  {
+    "zh": "正在重新启动容器",
+    "en": "Restarting container"
+  },
+  {
+    "zh": "检查远端更新",
+    "en": "Check Remote Updates"
+  },
+  {
+    "zh": "发现新版本：{} → {}",
+    "en": "New version available: {} → {}"
+  },
+  {
+    "zh": "当前已是最新版本",
+    "en": "Already up to date"
+  },
+  {
+    "zh": "已卸载转换器实例：{}",
+    "en": "Uninstalled converter instance: {}"
+  },
+  {
+    "zh": "实例已卸载",
+    "en": "Instance uninstalled"
+  },
+  {
+    "zh": "跳过实例「{}」：尚未到检查间隔",
+    "en": "Skipped instance \"{}\": check interval not reached"
+  },
+  {
+    "zh": "自动更新检查",
+    "en": "Auto-update Check"
+  },
+  {
+    "zh": "检查实例「{}」",
+    "en": "Checking instance \"{}\""
+  },
+  {
+    "zh": "开始自动更新检查：{}",
+    "en": "Starting auto-update check: {}"
+  },
+  {
+    "zh": "实例「{}」：{}",
+    "en": "Instance \"{}\": {}"
+  },
+  {
+    "zh": "实例「{}」自动更新失败：{err}",
+    "en": "Auto-update failed for instance \"{}\": {err}"
+  },
+  {
+    "zh": "自动更新失败：{err}",
+    "en": "Auto-update failed: {err}"
+  },
+  {
+    "zh": "仅 Docker 驱动实例支持容器配置",
+    "en": "Only Docker-driven instances support container configuration"
+  },
+  {
+    "zh": "检查容器配置",
+    "en": "Check Container Configuration"
+  },
+  {
+    "zh": "对比新旧容器配置",
+    "en": "Comparing old and new container configuration"
+  },
+  {
+    "zh": "容器配置未变化",
+    "en": "Container configuration unchanged"
+  },
+  {
+    "zh": "容器配置没有变化",
+    "en": "Container configuration did not change"
+  },
+  {
+    "zh": "读取 Docker 网络配置",
+    "en": "Read Docker Network Configuration"
+  },
+  {
+    "zh": "应用容器网络：{network}",
+    "en": "Applying container network: {network}"
+  },
+  {
+    "zh": "容器配置已保存，将在启动时生效",
+    "en": "Container configuration saved; it will take effect on start"
+  },
+  {
+    "zh": "实例尚未创建容器，配置已保存，将在启动时生效",
+    "en": "Instance has no container yet; configuration saved and will take effect on start"
+  },
+  {
+    "zh": "原容器不存在，配置已保存，将在启动时生效",
+    "en": "Original container does not exist; configuration saved and will take effect on start"
+  },
+  {
+    "zh": "容器未运行，清理旧容器并保存配置",
+    "en": "Container is not running; cleaning up old container and saving configuration"
+  },
+  {
+    "zh": "容器配置已保存，将在下次启动时重建生效",
+    "en": "Container configuration saved; it will be rebuilt on next start"
+  },
+  {
+    "zh": "检查重建容器所需镜像",
+    "en": "Checking image required to rebuild container"
+  },
+  {
+    "zh": "复用当前镜像 ID：{}",
+    "en": "Reusing current image ID: {}"
+  },
+  {
+    "zh": "当前端口映射需要先停止旧容器",
+    "en": "Current port mappings require stopping the old container first"
+  },
+  {
+    "zh": "停止旧容器失败，无法重建：{err}",
+    "en": "Failed to stop old container; cannot rebuild: {err}"
+  },
+  {
+    "zh": "应用容器配置失败：{err}",
+    "en": "Failed to apply container configuration: {err}"
+  },
+  {
+    "zh": "重建容器",
+    "en": "Rebuild Container"
+  },
+  {
+    "zh": "正在使用新配置创建并启动容器",
+    "en": "Creating and starting container with new configuration"
+  },
+  {
+    "zh": "等待重建后的容器健康检查通过",
+    "en": "Waiting for rebuilt container health check to pass"
+  },
+  {
+    "zh": "新容器健康检查未通过，正在清理并恢复旧容器",
+    "en": "New container health check failed; cleaning up and restoring old container"
+  },
+  {
+    "zh": "应用容器配置失败（新容器健康检查未通过）：{err}",
+    "en": "Failed to apply container configuration (new container health check failed): {err}"
+  },
+  {
+    "zh": "容器配置已更新并重建容器",
+    "en": "Container configuration updated and container rebuilt"
+  },
+  {
+    "zh": "应用容器配置失败（切换后端失败）：{err}",
+    "en": "Failed to apply container configuration (backend switch failed): {err}"
+  },
+  {
+    "zh": "清理旧容器",
+    "en": "Clean Up Old Container"
+  },
+  {
+    "zh": "转换器实例尚未启动容器，请先在「转换器」页启动后再关联后端",
+    "en": "The converter instance has not started a container yet; start it on the Converters page before linking a backend"
+  },
+  {
+    "zh": "转换器容器不存在，请先在「转换器」页启动或重启实例",
+    "en": "Converter container does not exist; start or restart the instance on the Converters page first"
+  },
+  {
+    "zh": "转换器实例未运行，请先在「转换器」页启动后再关联后端",
+    "en": "Converter instance is not running; start it on the Converters page before linking a backend"
+  },
+  {
+    "zh": "无法获取转换器容器 IP，请检查实例网络配置",
+    "en": "Cannot get converter container IP; check the instance network configuration"
+  },
+  {
+    "zh": "读取托管后端失败：{err}",
+    "en": "Failed to read managed backend: {err}"
+  },
+  {
+    "zh": "关联的后端不存在",
+    "en": "Linked backend does not exist"
+  },
+  {
+    "zh": "更新托管后端失败：{err}",
+    "en": "Failed to update managed backend: {err}"
+  },
+  {
+    "zh": "转换器「{}」已关联为托管后端，无需重复添加",
+    "en": "Converter \"{}\" is already linked as a managed backend; no need to add it again"
+  },
+  {
+    "zh": "该转换器当前地址已存在手动添加的后端，请先移除或调整该后端",
+    "en": "A manually added backend already uses this converter's current URL; remove or adjust that backend first"
+  },
+  {
+    "zh": "已将转换器「{}」关联为托管后端",
+    "en": "Linked converter \"{}\" as a managed backend"
+  },
+  {
+    "zh": "Docker 连接拥有宿主机容器管理权限（挂载本机 docker.sock 等同于宿主机 root 权限）：请仅在可信环境使用，切勿将 Docker API 暴露到公网；如需降低权限可改用受限 docker-socket-proxy（docker-compose.managed.yml）。",
+    "en": "The Docker connection has host container management privileges (mounting docker.sock is equivalent to host root): use it only in trusted environments and never expose Docker API publicly; to reduce privileges, use a restricted docker-socket-proxy (docker-compose.managed.yml)."
+  },
+  {
+    "zh": "自动更新会替换运行中的转换器容器；如上游镜像出现不兼容变更，可使用回滚功能恢复上一版本。",
+    "en": "Auto-update replaces running converter containers; if an upstream image has incompatible changes, use rollback to restore the previous version."
+  },
+  {
+    "zh": "保存转换器设置失败：{err}",
+    "en": "Failed to save converter settings: {err}"
+  },
+  {
+    "zh": "端口无效",
+    "en": "Invalid port"
+  },
+  {
+    "zh": "同名转换器实例已存在",
+    "en": "A converter instance with this name already exists"
+  },
+  {
+    "zh": "当前仅支持 subconverter 转换器引擎",
+    "en": "Only the subconverter engine is supported currently"
+  },
+  {
+    "zh": "仅支持 Docker 安装方式；受管进程模式已移除",
+    "en": "Only Docker installation is supported; managed process mode has been removed"
+  },
+  {
+    "zh": "准备安装",
+    "en": "Prepare Installation"
+  },
+  {
+    "zh": "正在校验配置并写入实例记录",
+    "en": "Validating configuration and writing instance record"
+  },
+  {
+    "zh": "实例名称：{} | 引擎：{} | 镜像：{} | 端口：{}",
+    "en": "Instance name: {} | Engine: {} | Image: {} | Port: {}"
+  },
+  {
+    "zh": "已指定 Docker 网络：{}",
+    "en": "Docker network specified: {}"
+  },
+  {
+    "zh": "创建转换器实例失败：{err}",
+    "en": "Failed to create converter instance: {err}"
+  },
+  {
+    "zh": "已创建实例记录：#{}",
+    "en": "Instance record created: #{}"
+  },
+  {
+    "zh": "创建并启动容器",
+    "en": "Create and Start Container"
+  },
+  {
+    "zh": "开始拉取镜像并启动容器",
+    "en": "Pulling image and starting container"
+  },
+  {
+    "zh": "已安装并启动转换器：{}",
+    "en": "Installed and started converter: {}"
+  },
+  {
+    "zh": "应用容器配置",
+    "en": "Apply Container Configuration"
+  },
+  {
+    "zh": "开始应用实例「{}」的新容器配置",
+    "en": "Applying new container configuration for instance \"{}\""
+  },
+  {
+    "zh": "操作记录不存在或已过期",
+    "en": "Task record does not exist or has expired"
+  },
+  {
+    "zh": "卸载实例",
+    "en": "Uninstall Instance"
+  },
+  {
+    "zh": "启动实例",
+    "en": "Start Instance"
+  },
+  {
+    "zh": "停止实例",
+    "en": "Stop Instance"
+  },
+  {
+    "zh": "检查更新",
+    "en": "Check for Updates"
+  },
+  {
+    "zh": "实例「{name}」发现新版本：{}",
+    "en": "New version found for instance \"{name}\": {}"
+  },
+  {
+    "zh": "实例「{name}」已是最新版本",
+    "en": "Instance \"{name}\" is already up to date"
+  },
+  {
+    "zh": "更新实例",
+    "en": "Update Instance"
+  },
+  {
+    "zh": "回滚实例",
+    "en": "Rollback Instance"
+  },
+  {
+    "zh": "全部实例",
+    "en": "All Instances"
+  },
+  {
+    "zh": "自动更新扫描",
+    "en": "Auto-update Sweep"
+  },
+  {
+    "zh": "自动更新检查完成：处理 {} 个实例，{} 个已更新",
+    "en": "Auto-update check complete: processed {} instances, updated {}"
+  },
+  {
+    "zh": "后端已停用，不参与权重建议",
+    "en": "Backend is disabled and excluded from weight suggestions"
+  },
+  {
+    "zh": "后端已暂停接新请求，不参与权重建议",
+    "en": "Backend is draining new requests and excluded from weight suggestions"
+  },
+  {
+    "zh": "请求不足 5 次，保持当前权重",
+    "en": "Fewer than 5 requests; keeping current weight"
+  },
+  {
+    "zh": "成功率 {:.0}%，平均延迟 {}ms，建议权重 {}（当前 {}）",
+    "en": "Success rate {:.0}%, avg latency {} ms, suggested weight {} (current {})"
+  },
+  {
+    "zh": "基于成功率、EWMA 延迟与熔断状态计算，不会自动修改后端权重。",
+    "en": "Calculated from success rate, EWMA latency, and circuit state; backend weights are not changed automatically."
+  },
+  {
+    "zh": "本地 IP 数据库路径不能为空",
+    "en": "Local IP database path cannot be empty"
+  },
+  {
+    "zh": "本地 IP 数据库路径过长（最多 1024 个字符）",
+    "en": "Local IP database path is too long (max 1024 characters)"
+  },
+  {
+    "zh": "本地 IP 数据库文件不存在或无法读取",
+    "en": "Local IP database file does not exist or cannot be read"
+  },
+  {
+    "zh": "本地 IP 数据库路径必须指向文件",
+    "en": "Local IP database path must point to a file"
+  },
+  {
+    "zh": "无法读取本地 IP 数据库：{e}",
+    "en": "Failed to read local IP database: {e}"
+  },
+  {
+    "zh": "归属地查询模式无效（支持 online / local / auto / off）",
+    "en": "Invalid geolocation lookup mode (supports online / local / auto / off)"
+  },
+  {
+    "zh": "本地查询模式需要填写本地 MMDB 数据库路径",
+    "en": "Local lookup mode requires a local MMDB database path"
+  },
+  {
+    "zh": "未知地址",
+    "en": "Unknown address"
+  },
+  {
+    "zh": "特别行政区",
+    "en": "Special Administrative Region"
+  },
+  {
+    "zh": "自治区",
+    "en": "Autonomous Region"
+  },
+  {
+    "zh": "自治州",
+    "en": "Autonomous Prefecture"
+  },
+  {
+    "zh": "地区",
+    "en": "Prefecture"
+  },
+  {
+    "zh": "省",
+    "en": "Province"
+  },
+  {
+    "zh": "市",
+    "en": "City"
+  },
+  {
+    "zh": "县",
+    "en": "County"
+  },
+  {
+    "zh": "本机回环",
+    "en": "Loopback"
+  },
+  {
+    "zh": "局域网",
+    "en": "LAN"
+  },
+  {
+    "zh": "链路本地",
+    "en": "Link-local"
+  },
+  {
+    "zh": "组播地址",
+    "en": "Multicast"
+  },
+  {
+    "zh": "未指定地址",
+    "en": "Unspecified address"
+  },
+  {
+    "zh": "保留地址",
+    "en": "Reserved"
+  },
+  {
+    "zh": "运营商共享地址",
+    "en": "Carrier-grade NAT"
+  },
+  {
+    "zh": "规则内容不能为空",
+    "en": "Rule content cannot be empty"
+  },
+  {
+    "zh": "IP 地址格式不正确",
+    "en": "Invalid IP address format"
+  },
+  {
+    "zh": "CIDR 网段格式不正确（例如 1.2.3.0/24）",
+    "en": "Invalid CIDR format (e.g. 1.2.3.0/24)"
+  },
+  {
+    "zh": "域名不应包含协议或路径",
+    "en": "Domain should not include a scheme or path"
+  },
+  {
+    "zh": "规则长度不能超过 512 个字符",
+    "en": "Rule cannot exceed 512 characters"
+  },
+  {
+    "zh": "触发自动封禁（连续 {} 次触发频率限制）",
+    "en": "Triggered auto-ban ({} consecutive rate-limit violations)"
+  },
+  {
+    "zh": "可信代理列表过长（最多 2048 个字符）",
+    "en": "Trusted proxy list is too long (max 2048 characters)"
+  },
+  {
+    "zh": "可信代理列表最多 64 项",
+    "en": "Trusted proxy list can have at most 64 entries"
+  },
+  {
+    "zh": "可信代理网段格式不正确：{token}",
+    "en": "Invalid trusted proxy CIDR: {token}"
+  },
+  {
+    "zh": "可信代理 IP 格式不正确：{token}",
+    "en": "Invalid trusted proxy IP: {token}"
+  },
+  {
+    "zh": "标签预设色板最多 {MAX_REMOTE_CONFIG_TAG_PALETTE} 个颜色",
+    "en": "Tag palette can contain at most {MAX_REMOTE_CONFIG_TAG_PALETTE} colors"
+  },
+  {
+    "zh": "标签预设色板第 {} 个颜色无效，请使用 #RRGGBB 格式",
+    "en": "Invalid color #{} in tag palette; use #RRGGBB format"
+  },
+  {
+    "zh": "远程配置最多 {MAX_REMOTE_CONFIGS} 项",
+    "en": "At most {MAX_REMOTE_CONFIGS} remote configurations are allowed"
+  },
+  {
+    "zh": "远程配置第 {number} 项：请填写分组名称",
+    "en": "Remote configuration item {number}: enter a group name"
+  },
+  {
+    "zh": "远程配置第 {number} 项：分组名称不能超过 {MAX_REMOTE_CONFIG_GROUP_CHARS} 个字符",
+    "en": "Remote configuration item {number}: group name cannot exceed {MAX_REMOTE_CONFIG_GROUP_CHARS} characters"
+  },
+  {
+    "zh": "远程配置第 {number} 项：分组名称不能包含控制字符",
+    "en": "Remote configuration item {number}: group name cannot contain control characters"
+  },
+  {
+    "zh": "远程配置第 {number} 项：请填写配置名称",
+    "en": "Remote configuration item {number}: enter a configuration name"
+  },
+  {
+    "zh": "远程配置第 {number} 项：配置名称不能超过 {MAX_REMOTE_CONFIG_LABEL_CHARS} 个字符",
+    "en": "Remote configuration item {number}: configuration name cannot exceed {MAX_REMOTE_CONFIG_LABEL_CHARS} characters"
+  },
+  {
+    "zh": "远程配置第 {number} 项：配置名称不能包含控制字符",
+    "en": "Remote configuration item {number}: configuration name cannot contain control characters"
+  },
+  {
+    "zh": "远程配置第 {number} 项：请填写配置地址",
+    "en": "Remote configuration item {number}: enter a configuration URL"
+  },
+  {
+    "zh": "远程配置第 {number} 项：配置地址不能超过 {MAX_REMOTE_CONFIG_URL_CHARS} 个字符",
+    "en": "Remote configuration item {number}: configuration URL cannot exceed {MAX_REMOTE_CONFIG_URL_CHARS} characters"
+  },
+  {
+    "zh": "远程配置第 {number} 项：配置地址中不能包含空格或控制字符",
+    "en": "Remote configuration item {number}: configuration URL cannot contain spaces or control characters"
+  },
+  {
+    "zh": "远程配置第 {number} 项：配置地址需为有效的 http(s) 链接",
+    "en": "Remote configuration item {number}: configuration URL must be a valid http(s) link"
+  },
+  {
+    "zh": "远程配置第 {number} 项：标签最多 {MAX_REMOTE_CONFIG_TAGS} 个",
+    "en": "Remote configuration item {number}: at most {MAX_REMOTE_CONFIG_TAGS} tags"
+  },
+  {
+    "zh": "远程配置第 {number} 项：标签文字不能为空",
+    "en": "Remote configuration item {number}: tag text cannot be empty"
+  },
+  {
+    "zh": "远程配置第 {number} 项：标签文字不能超过 {MAX_REMOTE_CONFIG_TAG_TEXT_CHARS} 个字符",
+    "en": "Remote configuration item {number}: tag text cannot exceed {MAX_REMOTE_CONFIG_TAG_TEXT_CHARS} characters"
+  },
+  {
+    "zh": "远程配置第 {number} 项：标签文字不能包含控制字符",
+    "en": "Remote configuration item {number}: tag text cannot contain control characters"
+  },
+  {
+    "zh": "远程配置第 {number} 项：标签颜色需为 #RRGGBB 格式",
+    "en": "Remote configuration item {number}: tag color must be #RRGGBB"
+  },
+  {
+    "zh": "准备脱敏",
+    "en": "Prepare Masking"
+  },
+  {
+    "zh": "开始处理请求",
+    "en": "Start Processing Request"
+  },
+  {
+    "zh": "完成",
+    "en": "Done"
+  },
+  {
+    "zh": "已脱敏并还原 {node_count} 个节点，替换 {} 处",
+    "en": "Masked and restored {node_count} nodes, {} replacements"
+  },
+  {
+    "zh": "已脱敏并还原 {node_count} 个节点",
+    "en": "Masked and restored {node_count} nodes"
+  },
+  {
+    "zh": "失败",
+    "en": "Failed"
+  },
+  {
+    "zh": "假订阅内容为空",
+    "en": "Placeholder subscription is empty"
+  },
+  {
+    "zh": "假订阅内容过大",
+    "en": "Placeholder subscription is too large"
+  },
+  {
+    "zh": "假订阅暂存空间不足",
+    "en": "Not enough temporary space for placeholder subscriptions"
+  },
+  {
+    "zh": "无法生成回调凭证",
+    "en": "Failed to generate callback token"
+  },
+  {
+    "zh": "节点脱敏模式暂不支持 upload 参数",
+    "en": "Node masking mode does not support the upload parameter yet"
+  },
+  {
+    "zh": "节点脱敏模式暂不支持 filter_script / sort_script 参数",
+    "en": "Node masking mode does not support filter_script / sort_script parameters yet"
+  },
+  {
+    "zh": "节点脱敏模式要求显式提供 url 订阅地址",
+    "en": "Node masking mode requires an explicit url subscription address"
+  },
+  {
+    "zh": "节点数量超过脱敏上限",
+    "en": "Node count exceeds the masking limit"
+  },
+  {
+    "zh": "未解析到可脱敏的节点",
+    "en": "No maskable nodes parsed"
+  },
+  {
+    "zh": "未生成可脱敏的节点",
+    "en": "No maskable nodes generated"
+  },
+  {
+    "zh": "生成假订阅失败",
+    "en": "Failed to generate placeholder subscription"
+  },
+  {
+    "zh": "Clash YAML 解析失败",
+    "en": "Failed to parse Clash YAML"
+  },
+  {
+    "zh": "Clash 配置格式无效",
+    "en": "Invalid Clash configuration format"
+  },
+  {
+    "zh": "Clash 节点格式无效",
+    "en": "Invalid Clash node format"
+  },
+  {
+    "zh": "Clash 节点脱敏失败",
+    "en": "Failed to mask Clash node"
+  },
+  {
+    "zh": "Clash 配置中没有节点",
+    "en": "No nodes in Clash configuration"
+  },
+  {
+    "zh": "不是 data URI",
+    "en": "Not a data URI"
+  },
+  {
+    "zh": "data URI 格式无效",
+    "en": "Invalid data URI format"
+  },
+  {
+    "zh": "data URI Base64 解码失败",
+    "en": "Failed to decode data URI Base64"
+  },
+  {
+    "zh": "SS 插件名称无效",
+    "en": "Invalid SS plugin name"
+  },
+  {
+    "zh": "节点地址格式无效",
+    "en": "Invalid node address format"
+  },
+  {
+    "zh": "节点端口无效",
+    "en": "Invalid node port"
+  },
+  {
+    "zh": "节点地址缺少主机名",
+    "en": "Node address is missing a hostname"
+  },
+  {
+    "zh": "VMess 链接解码失败",
+    "en": "Failed to decode VMess link"
+  },
+  {
+    "zh": "VMess 节点 JSON 无效",
+    "en": "Invalid VMess node JSON"
+  },
+  {
+    "zh": "VMess 节点缺少服务器地址",
+    "en": "VMess node is missing a server address"
+  },
+  {
+    "zh": "VMess 端口无效",
+    "en": "Invalid VMess port"
+  },
+  {
+    "zh": "VMess 节点缺少凭据",
+    "en": "VMess node is missing credentials"
+  },
+  {
+    "zh": "SS 凭据解码失败",
+    "en": "Failed to decode SS credentials"
+  },
+  {
+    "zh": "SS 凭据格式无效",
+    "en": "Invalid SS credentials format"
+  },
+  {
+    "zh": "SS 链接解码失败",
+    "en": "Failed to decode SS link"
+  },
+  {
+    "zh": "SS 节点格式无效",
+    "en": "Invalid SS node format"
+  },
+  {
+    "zh": "SS 加密方式无效",
+    "en": "Invalid SS encryption method"
+  },
+  {
+    "zh": "SSR 链接解码失败",
+    "en": "Failed to decode SSR link"
+  },
+  {
+    "zh": "SSR 节点格式无效",
+    "en": "Invalid SSR node format"
+  },
+  {
+    "zh": "SSR 服务器地址无效",
+    "en": "Invalid SSR server address"
+  },
+  {
+    "zh": "SSR 端口无效",
+    "en": "Invalid SSR port"
+  },
+  {
+    "zh": "SSR 密码解码失败",
+    "en": "Failed to decode SSR password"
+  },
+  {
+    "zh": "VLESS 节点缺少凭据",
+    "en": "VLESS node is missing credentials"
+  },
+  {
+    "zh": "Trojan 节点缺少凭据",
+    "en": "Trojan node is missing credentials"
+  },
+  {
+    "zh": "Hysteria2 节点缺少认证信息",
+    "en": "Hysteria2 node is missing authentication info"
+  },
+  {
+    "zh": "TUIC 节点缺少凭据",
+    "en": "TUIC node is missing credentials"
+  },
+  {
+    "zh": "AnyTLS 节点缺少凭据",
+    "en": "AnyTLS node is missing credentials"
+  },
+  {
+    "zh": "Socks 节点格式无效",
+    "en": "Invalid Socks node format"
+  },
+  {
+    "zh": "Socks 链接解码失败",
+    "en": "Failed to decode Socks link"
+  },
+  {
+    "zh": "存在不支持的节点链接格式",
+    "en": "Unsupported node link format present"
+  },
+  {
+    "zh": "存在不支持的节点协议",
+    "en": "Unsupported node protocol present"
+  },
+  {
+    "zh": "订阅内容为空",
+    "en": "Subscription content is empty"
+  },
+  {
+    "zh": "暂不支持 SSD 订阅脱敏",
+    "en": "SSD subscription masking is not supported yet"
+  },
+  {
+    "zh": "暂不支持该订阅格式的脱敏",
+    "en": "Masking is not supported for this subscription format yet"
+  },
+  {
+    "zh": "无法识别订阅格式，已拒绝发送给后端",
+    "en": "Unrecognized subscription format; refused to send to the backend"
+  },
+  {
+    "zh": "订阅包含不支持的节点格式",
+    "en": "Subscription contains unsupported node formats"
+  },
+  {
+    "zh": "未能解析出可脱敏的节点链接",
+    "en": "Could not parse any maskable node links"
+  },
+  {
+    "zh": "仅支持 http/https 订阅来源",
+    "en": "Only http/https subscription sources are supported"
+  },
+  {
+    "zh": "订阅地址指向受保护的元数据地址",
+    "en": "Subscription URL points to a protected metadata address"
+  },
+  {
+    "zh": "后端响应不是有效的 UTF-8 文本",
+    "en": "Backend response is not valid UTF-8 text"
+  },
+  {
+    "zh": "还原后仍残留假回调凭证",
+    "en": "Placeholder callback token remains after restore"
+  },
+  {
+    "zh": "还原后仍残留假值标记",
+    "en": "Placeholder markers remain after restore"
+  },
+  {
+    "zh": "还原后仍残留假凭据",
+    "en": "Placeholder credentials remain after restore"
+  },
+  {
+    "zh": "还原 JSON 输出失败",
+    "en": "Failed to restore JSON output"
+  },
+  {
+    "zh": "还原 YAML 输出失败",
+    "en": "Failed to restore YAML output"
+  },
+  {
+    "zh": "等待后端转换",
+    "en": "Wait for Backend Conversion"
+  },
+  {
+    "zh": "假订阅已交给后端，等待转换结果",
+    "en": "Placeholder subscription sent to backend; waiting for conversion result"
+  },
+  {
+    "zh": "脱敏还原上下文缺失",
+    "en": "Masking restore context is missing"
+  },
+  {
+    "zh": "还原真实节点",
+    "en": "Restore Real Nodes"
+  },
+  {
+    "zh": "正在按目标格式还原响应",
+    "en": "Restoring response in target format"
+  },
+  {
+    "zh": "请求中断，假订阅已清理",
+    "en": "Request interrupted; placeholder subscription cleaned up"
+  },
+  {
+    "zh": "节点脱敏模式缺少可用的 url 订阅来源",
+    "en": "Node masking mode has no usable url subscription source"
+  },
+  {
+    "zh": "订阅地址格式无效",
+    "en": "Invalid subscription URL format"
+  },
+  {
+    "zh": "拉取原订阅失败（来源 {}）",
+    "en": "Failed to fetch original subscription (source {})"
+  },
+  {
+    "zh": "原订阅返回异常状态（来源 {}）",
+    "en": "Original subscription returned an error status (source {})"
+  },
+  {
+    "zh": "原订阅超过最大体积限制",
+    "en": "Original subscription exceeds the maximum size limit"
+  },
+  {
+    "zh": "读取原订阅失败（来源 {}）",
+    "en": "Failed to read original subscription (source {})"
+  },
+  {
+    "zh": "节点脱敏模式尚未配置后端可访问的公开基础地址",
+    "en": "Node masking mode has no public base URL reachable by the backend"
+  },
+  {
+    "zh": "节点脱敏公开基础地址格式无效",
+    "en": "Invalid node masking public base URL"
+  },
+  {
+    "zh": "拉取原订阅",
+    "en": "Fetch Original Subscription"
+  },
+  {
+    "zh": "共 {} 个订阅来源",
+    "en": "{} subscription sources in total"
+  },
+  {
+    "zh": "拉取原订阅任务失败",
+    "en": "Failed to fetch original subscription"
+  },
+  {
+    "zh": "拉取原订阅失败",
+    "en": "Failed to fetch original subscription"
+  },
+  {
+    "zh": "解析并脱敏节点",
+    "en": "Parse & Mask Nodes"
+  },
+  {
+    "zh": "正在处理来源 {}",
+    "en": "Processing source {}"
+  },
+  {
+    "zh": "来源未生成可脱敏的节点",
+    "en": "Source produced no maskable nodes"
+  },
+  {
+    "zh": "生成假订阅与回调",
+    "en": "Generate Placeholder Subscription and Callback"
+  },
+  {
+    "zh": "已生成 {node_count} 个假节点",
+    "en": "Generated {node_count} placeholder nodes"
+  },
+  {
+    "zh": "来源未生成假订阅内容",
+    "en": "Source produced no placeholder subscription content"
+  },
+  {
+    "zh": "订阅节点过多或体积过大",
+    "en": "Too many subscription nodes or content too large"
+  },
+  {
+    "zh": "{existing}；{failed} 个节点未能完整解析",
+    "en": "{existing}; {failed} nodes could not be fully parsed"
+  },
+  {
+    "zh": "{failed} 个节点未能完整解析",
+    "en": "{failed} nodes could not be fully parsed"
+  },
+  {
+    "zh": "节点 {}",
+    "en": "Node {}"
+  },
+  {
+    "zh": "Clash YAML 解析失败：{}",
+    "en": "Failed to parse Clash YAML: {}"
+  },
+  {
+    "zh": "Clash 配置格式无效（根节点不是映射）",
+    "en": "Invalid Clash configuration (root is not a mapping)"
+  },
+  {
+    "zh": "仅包含 proxy-providers 外部提供者，未内联节点",
+    "en": "Only external proxy-providers are included; no inline nodes"
+  },
+  {
+    "zh": "Clash 配置中未找到 proxies 节点列表",
+    "en": "No proxies node list found in Clash configuration"
+  },
+  {
+    "zh": "Clash proxies 字段不是节点列表",
+    "en": "Clash proxies field is not a node list"
+  },
+  {
+    "zh": "vmess Base64 解码失败",
+    "en": "Failed to decode vmess Base64"
+  },
+  {
+    "zh": "vmess 节点 JSON 无效：{}",
+    "en": "Invalid vmess node JSON: {}"
+  },
+  {
+    "zh": "vmess 节点内容不是对象",
+    "en": "vmess node content is not an object"
+  },
+  {
+    "zh": "vmess 节点缺少服务器地址",
+    "en": "vmess node is missing a server address"
+  },
+  {
+    "zh": "ssr Base64 解码失败",
+    "en": "Failed to decode ssr Base64"
+  },
+  {
+    "zh": "ssr 节点格式无效",
+    "en": "Invalid ssr node format"
+  },
+  {
+    "zh": "ssr 节点缺少服务器地址",
+    "en": "ssr node is missing a server address"
+  },
+  {
+    "zh": "ss 节点 Base64 解码失败",
+    "en": "Failed to decode ss node Base64"
+  },
+  {
+    "zh": "ss 节点缺少服务器地址",
+    "en": "ss node is missing a server address"
+  },
+  {
+    "zh": "节点链接解析失败：{}",
+    "en": "Failed to parse node link: {}"
+  },
+  {
+    "zh": "节点链接缺少服务器地址",
+    "en": "Node link is missing a server address"
+  },
+  {
+    "zh": "未能识别的订阅格式（原始响应仍已保存）",
+    "en": "Unrecognized subscription format (raw response was still saved)"
+  },
+  {
+    "zh": "响应内容为空",
+    "en": "Response content is empty"
+  },
+  {
+    "zh": "HTML 页面不是订阅配置",
+    "en": "HTML page is not a subscription configuration"
+  },
+  {
+    "zh": "节点脱敏响应还原失败：{message}",
+    "en": "Failed to restore node masking response: {message}"
+  },
+  {
+    "zh": "节点脱敏响应还原失败",
+    "en": "Failed to restore node masking response"
+  },
+  {
+    "zh": "后端返回 HTTP {}",
+    "en": "Backend returned HTTP {}"
+  },
+  {
+    "zh": "不支持嵌套调用本站转换接口，请直接填写原始订阅地址",
+    "en": "Nested calls to this site's conversion endpoint are not supported; enter the original subscription URL directly"
+  },
+  {
+    "zh": "节点脱敏模式开启时暂不支持该接口",
+    "en": "This endpoint is not supported while node masking mode is enabled"
+  },
+  {
+    "zh": "有效期需在 1-{SHORT_LINK_MAX_TTL_DAYS} 天之间",
+    "en": "TTL must be between 1 and {SHORT_LINK_MAX_TTL_DAYS} days"
+  },
+  {
+    "zh": "自定义短码长度需为 3-32 个字符",
+    "en": "Custom short code must be 3–32 characters"
+  },
+  {
+    "zh": "自定义短码只能包含小写字母、数字和短横线",
+    "en": "Custom short code may contain only lowercase letters, digits, and hyphens"
+  },
+  {
+    "zh": "自定义短码不能以短横线开头或结尾",
+    "en": "Custom short code cannot start or end with a hyphen"
+  },
+  {
+    "zh": "转换链接不能为空",
+    "en": "Conversion link cannot be empty"
+  },
+  {
+    "zh": "转换链接过长（最多 {SHORT_LINK_TARGET_MAX_LEN} 个字符）",
+    "en": "Conversion link is too long (max {SHORT_LINK_TARGET_MAX_LEN} characters)"
+  },
+  {
+    "zh": "转换链接包含不允许的空白或片段",
+    "en": "Conversion link contains disallowed whitespace or fragments"
+  },
+  {
+    "zh": "转换链接格式不正确",
+    "en": "Invalid conversion link format"
+  },
+  {
+    "zh": "转换链接不能包含 # 片段",
+    "en": "Conversion link cannot contain a # fragment"
+  },
+  {
+    "zh": "仅支持保存本站 /sub 转换链接",
+    "en": "Only this site's /sub conversion links can be saved"
+  },
+  {
+    "zh": "转换链接里没有查询参数",
+    "en": "Conversion link has no query parameters"
+  },
+  {
+    "zh": "请输入 /sub?... 格式的转换链接",
+    "en": "Enter a /sub?... conversion link"
+  },
+  {
+    "zh": "转换链接包含不支持的参数：{key}",
+    "en": "Conversion link contains an unsupported parameter: {key}"
+  },
+  {
+    "zh": "转换链接参数包含非法控制字符",
+    "en": "Conversion link parameters contain illegal control characters"
+  },
+  {
+    "zh": "转换链接缺少 target 参数",
+    "en": "Conversion link is missing the target parameter"
+  },
+  {
+    "zh": "目标格式 target 格式不正确",
+    "en": "Invalid target format"
+  },
+  {
+    "zh": "转换链接缺少 url 参数",
+    "en": "Conversion link is missing the url parameter"
+  },
+  {
+    "zh": "转换链接必须包含 target 和 url 参数",
+    "en": "Conversion link must include target and url parameters"
+  },
+  {
+    "zh": "转换链接过长",
+    "en": "Conversion link is too long"
+  },
+  {
+    "zh": "公开访问地址过长（最多 512 个字符）",
+    "en": "Public base URL is too long (max 512 characters)"
+  },
+  {
+    "zh": "公开访问地址必须以 http:// 或 https:// 开头",
+    "en": "Public base URL must start with http:// or https://"
+  },
+  {
+    "zh": "公开访问地址格式不正确",
+    "en": "Invalid public base URL format"
+  },
+  {
+    "zh": "公开访问地址仅支持 http/https",
+    "en": "Public base URL only supports http/https"
+  },
+  {
+    "zh": "公开访问地址缺少主机名",
+    "en": "Public base URL is missing a hostname"
+  },
+  {
+    "zh": "公开访问地址不能包含账号或密码",
+    "en": "Public base URL cannot contain a username or password"
+  },
+  {
+    "zh": "公开访问地址不能包含查询参数或片段",
+    "en": "Public base URL cannot contain query parameters or fragments"
+  },
+  {
+    "zh": "公开访问地址仅填写协议、域名和端口，不要带路径",
+    "en": "Enter only scheme, domain, and port for the public base URL; do not include a path"
+  },
+  {
+    "zh": "这个短码已经被占用，请换一个",
+    "en": "This short code is already taken; choose another"
+  },
+  {
+    "zh": "短码生成冲突，请重试",
+    "en": "Short code conflict; try again"
+  },
+  {
+    "zh": "订阅地址不能填写本站转换链接或短链，请直接填写原始订阅地址",
+    "en": "Do not enter this site's conversion link or short link as the subscription URL; enter the original subscription URL directly"
+  },
+  {
+    "zh": "快照解压失败：{error}",
+    "en": "Snapshot decompression failed: {error}"
+  },
+  {
+    "zh": "快照已使用 SUBGATE_SECRET_KEY 加密，当前未配置该密钥，无法解密",
+    "en": "Snapshot was encrypted with SUBGATE_SECRET_KEY, which is not configured; cannot decrypt"
+  },
+  {
+    "zh": "快照解密失败：SUBGATE_SECRET_KEY 可能已变更",
+    "en": "Snapshot decryption failed: SUBGATE_SECRET_KEY may have changed"
+  },
+  {
+    "zh": "订阅 {} 节点发生变化：新增 {}、移除 {}、变更 {}（当前 {} 个节点）",
+    "en": "Subscription {} nodes changed: {} added, {} removed, {} changed ({} nodes currently)"
+  },
+  {
+    "zh": "；新增示例：{}",
+    "en": "; added examples: {}"
+  },
+  {
+    "zh": "；移除示例：{}",
+    "en": "; removed examples: {}"
+  },
+  {
+    "zh": "；变更示例：{}（{}）",
+    "en": "; changed examples: {} ({})"
+  },
+  {
+    "zh": "订阅节点发生变化",
+    "en": "Subscription nodes changed"
+  },
+  {
+    "zh": "名称",
+    "en": "Name"
+  },
+  {
+    "zh": "协议",
+    "en": "Protocol"
+  },
+  {
+    "zh": "服务器",
+    "en": "Server"
+  },
+  {
+    "zh": "端口",
+    "en": "Port"
+  },
+  {
+    "zh": "配置",
+    "en": "Config"
+  },
+  {
+    "zh": "所有转换后端均不可用",
+    "en": "All conversion backends are unavailable"
+  },
+  {
+    "zh": "{} 个已启用的后端都处于自动暂停或检测中状态，请检查后端服务",
+    "en": "{} enabled backends are auto-paused or being checked; check the backend services"
+  },
+  {
+    "zh": "转换后端已恢复",
+    "en": "Conversion backend recovered"
+  },
+  {
+    "zh": "后端 {} ({}) 已恢复正常并重新加入调度",
+    "en": "Backend {} ({}) recovered and rejoined scheduling"
+  },
+  {
+    "zh": "后端 {} ({}) 已恢复响应",
+    "en": "Backend {} ({}) is responding again"
+  },
+  {
+    "zh": "转换后端已自动暂停",
+    "en": "Conversion backend auto-paused"
+  },
+  {
+    "zh": "后端 {} ({}) 连续失败 {} 次，已暂停分配请求 {} 秒：{}",
+    "en": "Backend {} ({}) failed {} consecutive times and is paused from requests for {} seconds: {}"
+  },
+  {
+    "zh": "转换后端连接检测恢复",
+    "en": "Conversion backend connection check recovered"
+  },
+  {
+    "zh": "后端 {} ({}) 连接检测恢复正常并重新加入调度",
+    "en": "Backend {} ({}) connection check recovered and rejoined scheduling"
+  },
+  {
+    "zh": "转换后端连接检测失败",
+    "en": "Conversion backend connection check failed"
+  },
+  {
+    "zh": "后端 {} ({}) 连接检测失败：{}",
+    "en": "Backend {} ({}) connection check failed: {}"
+  },
+  {
+    "zh": "无法连接更新服务：{}",
+    "en": "Cannot connect to update service: {}"
+  },
+  {
+    "zh": "无法获取镜像仓库凭据：HTTP {}",
+    "en": "Failed to obtain registry token: HTTP {}"
+  },
+  {
+    "zh": "镜像仓库凭据响应格式无效",
+    "en": "Invalid registry token response format"
+  },
+  {
+    "zh": "镜像仓库凭据为空",
+    "en": "Registry token is empty"
+  },
+  {
+    "zh": "无法读取版本标签：{}",
+    "en": "Failed to read version tags: {}"
+  },
+  {
+    "zh": "无法读取版本标签：HTTP {}",
+    "en": "Failed to read version tags: HTTP {}"
+  },
+  {
+    "zh": "版本标签响应格式无效",
+    "en": "Invalid version tags response format"
+  },
+  {
+    "zh": "镜像仓库中未找到日期版本标签",
+    "en": "No date-based version tags found in registry"
+  }
+]

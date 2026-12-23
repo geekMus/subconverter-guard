@@ -1,6 +1,7 @@
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
 
 use chrono::{Local, TimeZone};
@@ -237,6 +238,14 @@ fn settings_pairs(settings: &RuntimeSettings) -> Vec<(&'static str, String)> {
             "remoteConfigTagPalette",
             serde_json::to_string(&settings.remote_config_tag_palette).unwrap(),
         ),
+        (
+            "nodeMaskEnabled",
+            serde_json::to_string(&settings.node_mask_enabled).unwrap(),
+        ),
+        (
+            "nodeMaskPublicBaseUrl",
+            serde_json::to_string(&settings.node_mask_public_base_url).unwrap(),
+        ),
     ]
 }
 
@@ -297,6 +306,10 @@ fn file_size_bytes(path: &Path) -> i64 {
 }
 
 fn parse_string_vec(raw: String) -> Vec<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed == "[]" {
+        return Vec::new();
+    }
     serde_json::from_str::<Vec<String>>(&raw).unwrap_or_default()
 }
 
@@ -305,10 +318,19 @@ fn parse_userinfo(raw: Option<String>) -> Option<SubscriptionUserInfo> {
 }
 
 fn truncate_chars(s: &str, max_chars: usize) -> String {
-    if s.chars().count() <= max_chars {
+    if s.len() <= max_chars || s.chars().count() <= max_chars {
         s.to_string()
     } else {
         s.chars().take(max_chars).collect()
+    }
+}
+
+/// 仅在超出字符上限时返回截断后的新字符串，避免日志写入热路径的重复分配。
+fn truncate_opt(s: &str, max_chars: usize) -> Option<String> {
+    if s.len() <= max_chars || s.chars().count() <= max_chars {
+        None
+    } else {
+        Some(s.chars().take(max_chars).collect())
     }
 }
 
@@ -409,7 +431,13 @@ fn map_log_row(row: &Row<'_>) -> rusqlite::Result<RequestLogRecord> {
         attempt_count: row.get::<_, Option<i64>>("attempt_count").unwrap_or(None).unwrap_or(1),
         failover: row.get::<_, Option<i64>>("failover").unwrap_or(None).unwrap_or(0) == 1,
         attempts: attempts_json
-            .and_then(|s| serde_json::from_str(&s).ok())
+            .and_then(|s| {
+                if s.trim() == "[]" {
+                    None
+                } else {
+                    serde_json::from_str(&s).ok()
+                }
+            })
             .unwrap_or_default(),
         cache_status: row.get("cache_status").unwrap_or(None),
         short_code: row.get("short_code").unwrap_or(None),
@@ -474,9 +502,19 @@ fn start_of_today_ms() -> i64 {
         .unwrap_or_else(|| now_ms() - 86_400_000)
 }
 
+static NEXT_DB_INSTANCE_ID: AtomicU64 = AtomicU64::new(1);
+
 pub struct GuardDatabase {
     conn: Mutex<Connection>,
     path: Option<String>,
+    instance_id: u64,
+}
+
+impl GuardDatabase {
+    /// 进程内唯一实例标识，用于将内存缓存与具体数据库实例隔离。
+    pub fn instance_id(&self) -> u64 {
+        self.instance_id
+    }
 }
 
 impl GuardDatabase {
@@ -532,6 +570,7 @@ impl GuardDatabase {
             );
 
             CREATE INDEX IF NOT EXISTS idx_logs_ts ON request_logs (ts DESC);
+            CREATE INDEX IF NOT EXISTS idx_logs_ts_id ON request_logs (ts DESC, id DESC);
             CREATE INDEX IF NOT EXISTS idx_logs_client_ip ON request_logs (client_ip);
             CREATE INDEX IF NOT EXISTS idx_logs_action ON request_logs (action);
             CREATE INDEX IF NOT EXISTS idx_logs_target ON request_logs (target);
@@ -675,6 +714,7 @@ impl GuardDatabase {
             );
 
             CREATE INDEX IF NOT EXISTS idx_snapshots_sub_key ON subscription_snapshots(sub_key, created_at DESC);
+            CREATE INDEX IF NOT EXISTS idx_snapshots_target ON subscription_snapshots(sub_key, target, created_at DESC, id DESC);
             CREATE INDEX IF NOT EXISTS idx_snapshots_created ON subscription_snapshots(created_at DESC);
             CREATE INDEX IF NOT EXISTS idx_snapshots_last_seen ON subscription_snapshots(last_seen_at DESC);
 
@@ -707,6 +747,49 @@ impl GuardDatabase {
 
             CREATE INDEX IF NOT EXISTS idx_short_links_expires ON short_links (expires_at);
             CREATE INDEX IF NOT EXISTS idx_short_links_created ON short_links (created_at DESC);
+
+            CREATE TABLE IF NOT EXISTS agg_sources (
+              id INTEGER PRIMARY KEY AUTOINCREMENT,
+              name TEXT NOT NULL,
+              url TEXT NOT NULL,
+              user_agent TEXT NOT NULL DEFAULT '',
+              note TEXT NOT NULL DEFAULT '',
+              enabled INTEGER NOT NULL DEFAULT 1,
+              sort_order INTEGER NOT NULL DEFAULT 0,
+              last_fetch_at INTEGER,
+              last_status TEXT NOT NULL DEFAULT '',
+              last_error TEXT NOT NULL DEFAULT '',
+              format TEXT NOT NULL DEFAULT '',
+              node_count INTEGER NOT NULL DEFAULT 0,
+              upload INTEGER,
+              download INTEGER,
+              total INTEGER,
+              expire_at INTEGER,
+              nodes_json TEXT NOT NULL DEFAULT '[]',
+              created_at INTEGER NOT NULL,
+              updated_at INTEGER NOT NULL
+            );
+
+            CREATE INDEX IF NOT EXISTS idx_agg_sources_order ON agg_sources (sort_order, id);
+
+            CREATE TABLE IF NOT EXISTS agg_profiles (
+              id INTEGER PRIMARY KEY AUTOINCREMENT,
+              name TEXT NOT NULL,
+              description TEXT NOT NULL DEFAULT '',
+              token TEXT NOT NULL UNIQUE,
+              enabled INTEGER NOT NULL DEFAULT 1,
+              sort_order INTEGER NOT NULL DEFAULT 0,
+              source_ids_json TEXT NOT NULL DEFAULT '[]',
+              include_keywords TEXT NOT NULL DEFAULT '',
+              exclude_keywords TEXT NOT NULL DEFAULT '',
+              region_groups INTEGER NOT NULL DEFAULT 1,
+              last_access_at INTEGER,
+              access_count INTEGER NOT NULL DEFAULT 0,
+              created_at INTEGER NOT NULL,
+              updated_at INTEGER NOT NULL
+            );
+
+            CREATE INDEX IF NOT EXISTS idx_agg_profiles_order ON agg_profiles (sort_order, id);
             ",
         )?;
 
@@ -761,58 +844,102 @@ impl GuardDatabase {
         Ok(Self {
             conn: Mutex::new(conn),
             path: stored_path,
+            instance_id: NEXT_DB_INSTANCE_ID.fetch_add(1, Ordering::Relaxed),
         })
+    }
+
+    /// 允许同 crate 内业务模块复用同一把数据库锁执行自定义查询。
+    pub fn with_conn<T>(
+        &self,
+        f: impl FnOnce(&Connection) -> rusqlite::Result<T>,
+    ) -> rusqlite::Result<T> {
+        let conn = self.conn.lock().expect("db mutex poisoned");
+        f(&conn)
     }
 
     pub fn insert_log(&self, entry: NewRequestLog) -> rusqlite::Result<RequestLogRecord> {
         let conn = self.conn.lock().expect("db mutex poisoned");
-        let ua = truncate_chars(&entry.user_agent, 512);
-        let query = truncate_chars(&entry.query_raw, 4096);
-        let request_url = truncate_chars(&entry.request_url, 4096);
-        let config_url = truncate_chars(&entry.config_url, 1024);
-        let sub_urls_json = serde_json::to_string(&entry.sub_urls).unwrap_or_else(|_| "[]".into());
-        let sub_domains_json =
-            serde_json::to_string(&entry.sub_domains).unwrap_or_else(|_| "[]".into());
-        let sub_ids_json = serde_json::to_string(&entry.sub_ids).unwrap_or_else(|_| "[]".into());
+        let ua_truncated = truncate_opt(&entry.user_agent, 512);
+        let query_truncated = truncate_opt(&entry.query_raw, 4096);
+        let request_url_truncated = truncate_opt(&entry.request_url, 4096);
+        let config_url_truncated = truncate_opt(&entry.config_url, 1024);
+        let resolved_truncated = entry
+            .resolved_url
+            .as_deref()
+            .and_then(|value| truncate_opt(value, 8192));
+        let sub_urls_json = if entry.sub_urls.is_empty() {
+            None
+        } else {
+            Some(serde_json::to_string(&entry.sub_urls).unwrap_or_else(|_| "[]".into()))
+        };
+        let sub_domains_json = if entry.sub_domains.is_empty() {
+            None
+        } else {
+            Some(serde_json::to_string(&entry.sub_domains).unwrap_or_else(|_| "[]".into()))
+        };
+        let sub_ids_json = if entry.sub_ids.is_empty() {
+            None
+        } else {
+            Some(serde_json::to_string(&entry.sub_ids).unwrap_or_else(|_| "[]".into()))
+        };
         let userinfo_json = entry
             .userinfo
             .as_ref()
             .and_then(|u| serde_json::to_string(u).ok());
-        let attempts_json =
-            serde_json::to_string(&entry.attempts).unwrap_or_else(|_| "[]".into());
+        let attempts_json = if entry.attempts.is_empty() {
+            None
+        } else {
+            Some(serde_json::to_string(&entry.attempts).unwrap_or_else(|_| "[]".into()))
+        };
 
-        let resolved_url = entry
-            .resolved_url
+        let ua_param = ua_truncated.as_deref().unwrap_or(entry.user_agent.as_str());
+        let query_param = query_truncated
             .as_deref()
-            .map(|value| truncate_chars(value, 8192));
-        conn.execute(
-            "INSERT INTO request_logs (
-                ts, client_ip, user_agent, method, path, query_raw, request_url, target, config_url,
-                sub_urls_json, sub_domains_json, sub_ids_json,
-                status_code, upstream_status, latency_ms, response_bytes, action,
-                matched_rule_id, matched_rule_type, matched_rule_value, error_message, userinfo_json,
-                backend_id, backend_name, attempt_count, failover, attempts_json, cache_status,
-                response_kind, node_count, short_code, resolved_url
-            ) VALUES (
-                ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9,
-                ?10, ?11, ?12,
-                ?13, ?14, ?15, ?16, ?17,
-                ?18, ?19, ?20, ?21, ?22,
-                ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?30, ?31, ?32
-            )",
-            params![
+            .unwrap_or(entry.query_raw.as_str());
+        let request_url_param = request_url_truncated
+            .as_deref()
+            .unwrap_or(entry.request_url.as_str());
+        let config_url_param = config_url_truncated
+            .as_deref()
+            .unwrap_or(entry.config_url.as_str());
+        let resolved_url_param = resolved_truncated
+            .as_deref()
+            .or(entry.resolved_url.as_deref());
+        let sub_urls_json_param = sub_urls_json.as_deref().unwrap_or("[]");
+        let sub_domains_json_param = sub_domains_json.as_deref().unwrap_or("[]");
+        let sub_ids_json_param = sub_ids_json.as_deref().unwrap_or("[]");
+        let attempts_json_param = attempts_json.as_deref().unwrap_or("[]");
+
+        {
+            let mut stmt = conn.prepare_cached(
+                "INSERT INTO request_logs (
+                    ts, client_ip, user_agent, method, path, query_raw, request_url, target, config_url,
+                    sub_urls_json, sub_domains_json, sub_ids_json,
+                    status_code, upstream_status, latency_ms, response_bytes, action,
+                    matched_rule_id, matched_rule_type, matched_rule_value, error_message, userinfo_json,
+                    backend_id, backend_name, attempt_count, failover, attempts_json, cache_status,
+                    response_kind, node_count, short_code, resolved_url
+                ) VALUES (
+                    ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9,
+                    ?10, ?11, ?12,
+                    ?13, ?14, ?15, ?16, ?17,
+                    ?18, ?19, ?20, ?21, ?22,
+                    ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?30, ?31, ?32
+                )",
+            )?;
+            stmt.execute(params![
                 entry.ts,
-                entry.client_ip,
-                ua,
-                entry.method,
-                entry.path,
-                query,
-                request_url,
-                entry.target,
-                config_url,
-                sub_urls_json,
-                sub_domains_json,
-                sub_ids_json,
+                entry.client_ip.as_str(),
+                ua_param,
+                entry.method.as_str(),
+                entry.path.as_str(),
+                query_param,
+                request_url_param,
+                entry.target.as_str(),
+                config_url_param,
+                sub_urls_json_param,
+                sub_domains_json_param,
+                sub_ids_json_param,
                 entry.status_code as i64,
                 entry.upstream_status.map(|s| s as i64),
                 entry.latency_ms as i64,
@@ -820,34 +947,34 @@ impl GuardDatabase {
                 entry.action.as_str(),
                 entry.matched_rule_id,
                 entry.matched_rule_type.map(|t| t.as_str()),
-                entry.matched_rule_value,
-                entry.error_message,
-                userinfo_json,
+                entry.matched_rule_value.as_deref(),
+                entry.error_message.as_deref(),
+                userinfo_json.as_deref(),
                 entry.backend_id,
-                entry.backend_name,
-                { entry.attempt_count },
+                entry.backend_name.as_deref(),
+                entry.attempt_count,
                 entry.failover as i64,
-                attempts_json,
-                entry.cache_status,
-                entry.response_kind,
+                attempts_json_param,
+                entry.cache_status.as_deref(),
+                entry.response_kind.as_deref(),
                 entry.node_count.map(i64::from),
-                entry.short_code,
-                resolved_url,
-            ],
-        )?;
+                entry.short_code.as_deref(),
+                resolved_url_param,
+            ])?;
+        }
         let id = conn.last_insert_rowid();
 
         Ok(RequestLogRecord {
             id,
             ts: entry.ts,
             client_ip: entry.client_ip,
-            user_agent: ua,
+            user_agent: ua_truncated.unwrap_or(entry.user_agent),
             method: entry.method,
             path: entry.path,
-            query_raw: query,
-            request_url,
+            query_raw: query_truncated.unwrap_or(entry.query_raw),
+            request_url: request_url_truncated.unwrap_or(entry.request_url),
             target: entry.target,
-            config_url,
+            config_url: config_url_truncated.unwrap_or(entry.config_url),
             sub_urls: entry.sub_urls,
             sub_domains: entry.sub_domains,
             sub_ids: entry.sub_ids,
@@ -870,7 +997,7 @@ impl GuardDatabase {
             attempts: entry.attempts,
             cache_status: entry.cache_status,
             short_code: entry.short_code,
-            resolved_url: entry.resolved_url,
+            resolved_url: resolved_truncated.or(entry.resolved_url),
         })
     }
 
@@ -949,8 +1076,9 @@ impl GuardDatabase {
             format!("WHERE {}", clauses.join(" AND "))
         };
 
-        let total: i64 = conn.query_row(
-            &format!("SELECT COUNT(*) FROM request_logs {where_sql}"),
+        let count_sql = format!("SELECT COUNT(*) FROM request_logs {where_sql}");
+        let mut count_stmt = conn.prepare_cached(&count_sql)?;
+        let total: i64 = count_stmt.query_row(
             params_from_iter(values.iter().map(|v| v.as_ref())),
             |r| r.get(0),
         )?;
@@ -963,9 +1091,10 @@ impl GuardDatabase {
         list_values.push(Box::new(page_size));
         list_values.push(Box::new(offset));
 
-        let mut stmt = conn.prepare(&format!(
+        let list_sql = format!(
             "SELECT * FROM request_logs {where_sql} ORDER BY ts DESC, id DESC LIMIT ? OFFSET ?"
-        ))?;
+        );
+        let mut stmt = conn.prepare_cached(&list_sql)?;
         let items = stmt
             .query_map(
                 params_from_iter(list_values.iter().map(|v| v.as_ref())),
@@ -1235,11 +1364,8 @@ impl GuardDatabase {
     ) -> rusqlite::Result<Option<ShortLinkRecord>> {
         let conn = self.conn.lock().expect("db mutex poisoned");
         let Some(mut record) = conn
-            .query_row(
-                "SELECT * FROM short_links WHERE code = ?1",
-                [code],
-                map_short_link_row,
-            )
+            .prepare_cached("SELECT * FROM short_links WHERE code = ?1")?
+            .query_row([code], map_short_link_row)
             .optional()?
         else {
             return Ok(None);
@@ -1262,15 +1388,15 @@ impl GuardDatabase {
         } else {
             record.updated_at
         };
-        conn.execute(
+        conn.prepare_cached(
             "UPDATE short_links
              SET access_count = access_count + 1,
                  last_accessed_at = ?1,
                  expires_at = ?2,
                  updated_at = ?3
              WHERE id = ?4",
-            params![now, next_expiry, next_updated_at, record.id],
-        )?;
+        )?
+        .execute(params![now, next_expiry, next_updated_at, record.id])?;
         record.access_count = record.access_count.saturating_add(1);
         record.last_accessed_at = Some(now);
         record.expires_at = next_expiry;
@@ -1433,19 +1559,20 @@ impl GuardDatabase {
             avg_latency,
             failover_requests,
             cache_hits,
-        ): StatsRow = conn.query_row(
-            "SELECT
-                COUNT(*),
-                SUM(CASE WHEN action = 'block' THEN 1 ELSE 0 END),
-                SUM(CASE WHEN action = 'ratelimit' THEN 1 ELSE 0 END),
-                SUM(CASE WHEN action = 'error' THEN 1 ELSE 0 END),
-                COUNT(DISTINCT client_ip),
-                AVG(CASE WHEN action = 'allow' THEN latency_ms ELSE NULL END),
-                SUM(CASE WHEN failover = 1 THEN 1 ELSE 0 END),
-                SUM(CASE WHEN action = 'allow' AND cache_status IN ('hit', 'coalesced', 'stale') THEN 1 ELSE 0 END)
-             FROM request_logs WHERE ts >= ?1",
-            [window_start],
-            |r| {
+        ): StatsRow = {
+            let mut stmt = conn.prepare_cached(
+                "SELECT
+                    COUNT(*),
+                    SUM(CASE WHEN action = 'block' THEN 1 ELSE 0 END),
+                    SUM(CASE WHEN action = 'ratelimit' THEN 1 ELSE 0 END),
+                    SUM(CASE WHEN action = 'error' THEN 1 ELSE 0 END),
+                    COUNT(DISTINCT client_ip),
+                    AVG(CASE WHEN action = 'allow' THEN latency_ms ELSE NULL END),
+                    SUM(CASE WHEN failover = 1 THEN 1 ELSE 0 END),
+                    SUM(CASE WHEN action = 'allow' AND cache_status IN ('hit', 'coalesced', 'stale') THEN 1 ELSE 0 END)
+                 FROM request_logs WHERE ts >= ?1",
+            )?;
+            stmt.query_row([window_start], |r| {
                 Ok((
                     r.get(0)?,
                     r.get(1)?,
@@ -1456,30 +1583,30 @@ impl GuardDatabase {
                     r.get(6)?,
                     r.get(7)?,
                 ))
-            },
-        )?;
+            })?
+        };
 
-        let today_requests: i64 = conn.query_row(
-            "SELECT COUNT(*) FROM request_logs WHERE ts >= ?1",
-            [today_start],
-            |r| r.get(0),
-        )?;
+        let today_requests: i64 = {
+            let mut stmt = conn.prepare_cached(
+                "SELECT COUNT(*) FROM request_logs WHERE ts >= ?1",
+            )?;
+            stmt.query_row([today_start], |r| r.get(0))?
+        };
 
-        let active_rules: i64 = conn.query_row(
-            "SELECT COUNT(*) FROM blacklist WHERE enabled = 1 AND (expires_at IS NULL OR expires_at > ?1)",
-            [now],
-            |r| r.get(0),
-        )?;
+        let active_rules: i64 = {
+            let mut stmt = conn.prepare_cached(
+                "SELECT COUNT(*) FROM blacklist WHERE enabled = 1 AND (expires_at IS NULL OR expires_at > ?1)",
+            )?;
+            stmt.query_row([now], |r| r.get(0))?
+        };
 
         let hour_ms = 3_600_000_i64;
         let current_hour = (now / hour_ms) * hour_ms;
         let first_bucket = current_hour - (safe_hours - 1) * hour_ms;
 
         let mut timeline = Vec::with_capacity(safe_hours as usize);
-        let mut idx_map = HashMap::with_capacity(safe_hours as usize);
         for i in 0..safe_hours {
             let bucket_ts = first_bucket + i * hour_ms;
-            idx_map.insert(bucket_ts, i as usize);
             timeline.push(TimeBucket {
                 bucket_ts,
                 label: format_hour_label(bucket_ts, safe_hours),
@@ -1489,37 +1616,67 @@ impl GuardDatabase {
             });
         }
 
-        let mut bucket_stmt = conn.prepare(
-            "SELECT
-                CAST(ts / 3600000 AS INTEGER) * 3600000 AS bucket_ts,
-                COUNT(*),
-                SUM(CASE WHEN action IN ('block', 'ratelimit') THEN 1 ELSE 0 END),
-                SUM(CASE WHEN action = 'error' THEN 1 ELSE 0 END)
-             FROM request_logs
-             WHERE ts >= ?1
-             GROUP BY bucket_ts",
-        )?;
-        let bucket_rows = bucket_stmt.query_map([first_bucket], |r| {
-            Ok((
-                r.get::<_, i64>(0)?,
-                r.get::<_, i64>(1)?,
-                r.get::<_, Option<i64>>(2)?,
-                r.get::<_, Option<i64>>(3)?,
-            ))
-        })?;
-        for row in bucket_rows {
-            let (bts, btotal, bblocked, berrors) = row?;
-            if let Some(&idx) = idx_map.get(&bts) {
-                timeline[idx].total = btotal;
-                timeline[idx].blocked = bblocked.unwrap_or(0);
-                timeline[idx].errors = berrors.unwrap_or(0);
+        {
+            let mut bucket_stmt = conn.prepare_cached(
+                "SELECT
+                    CAST(ts / 3600000 AS INTEGER) * 3600000 AS bucket_ts,
+                    COUNT(*),
+                    SUM(CASE WHEN action IN ('block', 'ratelimit') THEN 1 ELSE 0 END),
+                    SUM(CASE WHEN action = 'error' THEN 1 ELSE 0 END)
+                 FROM request_logs
+                 WHERE ts >= ?1
+                 GROUP BY bucket_ts",
+            )?;
+            let bucket_rows = bucket_stmt.query_map([first_bucket], |r| {
+                Ok((
+                    r.get::<_, i64>(0)?,
+                    r.get::<_, i64>(1)?,
+                    r.get::<_, Option<i64>>(2)?,
+                    r.get::<_, Option<i64>>(3)?,
+                ))
+            })?;
+            for row in bucket_rows {
+                let (bts, btotal, bblocked, berrors) = row?;
+                if bts >= first_bucket {
+                    let offset = bts - first_bucket;
+                    if offset % hour_ms == 0 {
+                        let idx = (offset / hour_ms) as usize;
+                        if idx < timeline.len() {
+                            timeline[idx].total = btotal;
+                            timeline[idx].blocked = bblocked.unwrap_or(0);
+                            timeline[idx].errors = berrors.unwrap_or(0);
+                        }
+                    }
+                }
             }
         }
 
-        let mut ip_stmt = conn.prepare(
-            "SELECT client_ip, COUNT(*) as cnt FROM request_logs WHERE ts >= ?1 GROUP BY client_ip ORDER BY cnt DESC LIMIT 8",
+        let top_ips = {
+            let mut ip_stmt = conn.prepare_cached(
+                "SELECT client_ip, COUNT(*) as cnt FROM request_logs WHERE ts >= ?1 GROUP BY client_ip ORDER BY cnt DESC LIMIT 8",
+            )?;
+            ip_stmt
+                .query_map([window_start], |r| {
+                    Ok(TopItem {
+                        value: r.get(0)?,
+                        count: r.get(1)?,
+                    })
+                })?
+                .collect::<rusqlite::Result<Vec<_>>>()?
+        };
+
+        let mut domain_stmt = conn.prepare_cached(
+            "SELECT j.value, COUNT(*) AS cnt
+             FROM (
+               SELECT sub_domains_json AS raw FROM request_logs
+               WHERE ts >= ?1 AND response_kind = 'subscription'
+               ORDER BY ts DESC LIMIT 5000
+             ) recent, json_each(recent.raw) j
+             GROUP BY j.value
+             ORDER BY cnt DESC, j.value ASC
+             LIMIT 8",
         )?;
-        let top_ips = ip_stmt
+        let top_domains = domain_stmt
             .query_map([window_start], |r| {
                 Ok(TopItem {
                     value: r.get(0)?,
@@ -1527,36 +1684,25 @@ impl GuardDatabase {
                 })
             })?
             .collect::<rusqlite::Result<Vec<_>>>()?;
-
-        let mut json_stmt = conn.prepare(
-            "SELECT sub_domains_json, sub_ids_json FROM request_logs
-             WHERE ts >= ?1 AND response_kind = 'subscription'
-             ORDER BY ts DESC LIMIT 5000",
+        let mut id_stmt = conn.prepare_cached(
+            "SELECT j.value, COUNT(*) AS cnt
+             FROM (
+               SELECT sub_ids_json AS raw FROM request_logs
+               WHERE ts >= ?1 AND response_kind = 'subscription'
+               ORDER BY ts DESC LIMIT 5000
+             ) recent, json_each(recent.raw) j
+             GROUP BY j.value
+             ORDER BY cnt DESC, j.value ASC
+             LIMIT 8",
         )?;
-        let mut domain_counts: HashMap<String, i64> = HashMap::new();
-        let mut sub_id_counts: HashMap<String, i64> = HashMap::new();
-        let json_rows = json_stmt.query_map([window_start], |r| {
-            Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
-        })?;
-        for row in json_rows {
-            let (domains_raw, ids_raw) = row?;
-            for d in parse_string_vec(domains_raw) {
-                *domain_counts.entry(d).or_insert(0) += 1;
-            }
-            for id in parse_string_vec(ids_raw) {
-                *sub_id_counts.entry(id).or_insert(0) += 1;
-            }
-        }
-
-        let to_top = |map: HashMap<String, i64>| -> Vec<TopItem> {
-            let mut list: Vec<TopItem> = map
-                .into_iter()
-                .map(|(value, count)| TopItem { value, count })
-                .collect();
-            list.sort_by(|a, b| b.count.cmp(&a.count).then_with(|| a.value.cmp(&b.value)));
-            list.truncate(8);
-            list
-        };
+        let top_sub_ids = id_stmt
+            .query_map([window_start], |r| {
+                Ok(TopItem {
+                    value: r.get(0)?,
+                    count: r.get(1)?,
+                })
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
 
         Ok(DashboardStats {
             window_hours: safe_hours,
@@ -1571,8 +1717,8 @@ impl GuardDatabase {
             failover_requests: failover_requests.unwrap_or(0),
             cache_hits: cache_hits.unwrap_or(0),
             timeline,
-            top_domains: to_top(domain_counts),
-            top_sub_ids: to_top(sub_id_counts),
+            top_domains,
+            top_sub_ids,
             top_ips,
         })
     }
@@ -1679,10 +1825,11 @@ impl GuardDatabase {
 
     pub fn record_blacklist_hit(&self, id: i64) {
         let conn = self.conn.lock().expect("db mutex poisoned");
-        let _ = conn.execute(
+        if let Ok(mut stmt) = conn.prepare_cached(
             "UPDATE blacklist SET hit_count = hit_count + 1, last_hit_at = ?1 WHERE id = ?2",
-            params![now_ms(), id],
-        );
+        ) {
+            let _ = stmt.execute(params![now_ms(), id]);
+        }
     }
 
     pub fn cleanup_expired_blacklist(&self) -> rusqlite::Result<usize> {
@@ -1963,6 +2110,12 @@ impl GuardDatabase {
                 &map,
                 "remoteConfigTagPalette",
                 defaults.remote_config_tag_palette.clone(),
+            ),
+            node_mask_enabled: parse_field(&map, "nodeMaskEnabled", defaults.node_mask_enabled),
+            node_mask_public_base_url: parse_field(
+                &map,
+                "nodeMaskPublicBaseUrl",
+                defaults.node_mask_public_base_url.clone(),
             ),
         }
     }
@@ -2302,7 +2455,7 @@ impl GuardDatabase {
 
     pub fn save_ip_geo(&self, ip: &str, info: &IpGeoInfo, now: i64) -> rusqlite::Result<()> {
         let conn = self.conn.lock().expect("db mutex poisoned");
-        conn.execute(
+        conn.prepare_cached(
             "INSERT INTO ip_geo (
                 ip, country, country_code, region, city, isp, organization,
                 asn, timezone, postal_code, special, source, updated_at
@@ -2320,22 +2473,22 @@ impl GuardDatabase {
                 special = excluded.special,
                 source = excluded.source,
                 updated_at = excluded.updated_at",
-            params![
-                ip,
-                info.country.as_deref(),
-                info.country_code.as_deref(),
-                info.region.as_deref(),
-                info.city.as_deref(),
-                info.isp.as_deref(),
-                info.organization.as_deref(),
-                info.asn.map(i64::from),
-                info.timezone.as_deref(),
-                info.postal_code.as_deref(),
-                info.special.as_deref(),
-                info.source.as_deref(),
-                now,
-            ],
-        )?;
+        )?
+        .execute(params![
+            ip,
+            info.country.as_deref(),
+            info.country_code.as_deref(),
+            info.region.as_deref(),
+            info.city.as_deref(),
+            info.isp.as_deref(),
+            info.organization.as_deref(),
+            info.asn.map(i64::from),
+            info.timezone.as_deref(),
+            info.postal_code.as_deref(),
+            info.special.as_deref(),
+            info.source.as_deref(),
+            now,
+        ])?;
         Ok(())
     }
 
@@ -2360,7 +2513,7 @@ impl GuardDatabase {
         }
         let conn = self.conn.lock().expect("db mutex poisoned");
         let cutoff = now_ms() - hours.clamp(1, 24 * 365) * 3_600_000;
-        let mut stmt = conn.prepare(
+        let mut stmt = conn.prepare_cached(
             "SELECT id, ts, sub_ids_json, sub_domains_json, userinfo_json, sub_urls_json, node_count FROM request_logs
              WHERE ts >= ?1 AND sub_ids_json != '[]'
                AND response_kind = 'subscription'
@@ -2451,6 +2604,32 @@ impl GuardDatabase {
         Ok(list)
     }
 
+    /// 相同订阅与内容哈希的快照已存在时，仅更新去重计数并返回 true，
+    /// 让调用方在解析节点、压缩和加密之前跳过重复的快照捕获。
+    pub fn touch_snapshot_by_hash(
+        &self,
+        sub_key: &str,
+        sha256: &str,
+        last_seen_at: i64,
+        log_id: Option<i64>,
+        backend_id: Option<i64>,
+        backend_name: Option<&str>,
+    ) -> rusqlite::Result<bool> {
+        let conn = self.conn.lock().expect("db mutex poisoned");
+        let touched = conn
+            .prepare_cached(
+                "UPDATE subscription_snapshots
+                 SET last_seen_at = MAX(last_seen_at, ?1),
+                     seen_count = seen_count + 1,
+                     log_id = COALESCE(?2, log_id),
+                     backend_id = COALESCE(?3, backend_id),
+                     backend_name = COALESCE(?4, backend_name)
+                 WHERE sub_key = ?5 AND sha256 = ?6",
+            )?
+            .execute(params![last_seen_at, log_id, backend_id, backend_name, sub_key, sha256])?;
+        Ok(touched > 0)
+    }
+
     pub fn insert_snapshot_or_touch(
         &self,
         snapshot: NewSubscriptionSnapshot,
@@ -2465,22 +2644,24 @@ impl GuardDatabase {
             )
             .optional()?;
         if let Some(id) = existing {
-            tx.execute(
-                "UPDATE subscription_snapshots
-                 SET last_seen_at = MAX(last_seen_at, ?1),
-                     seen_count = seen_count + 1,
-                     log_id = COALESCE(?2, log_id),
-                     backend_id = COALESCE(?3, backend_id),
-                     backend_name = COALESCE(?4, backend_name)
-                 WHERE id = ?5",
-                params![
+            {
+                let mut stmt = tx.prepare_cached(
+                    "UPDATE subscription_snapshots
+                     SET last_seen_at = MAX(last_seen_at, ?1),
+                         seen_count = seen_count + 1,
+                         log_id = COALESCE(?2, log_id),
+                         backend_id = COALESCE(?3, backend_id),
+                         backend_name = COALESCE(?4, backend_name)
+                     WHERE id = ?5",
+                )?;
+                stmt.execute(params![
                     snapshot.last_seen_at,
                     snapshot.log_id,
                     snapshot.backend_id,
                     snapshot.backend_name,
                     id
-                ],
-            )?;
+                ])?;
+            }
             tx.commit()?;
             return Ok(false);
         }
@@ -2516,11 +2697,13 @@ impl GuardDatabase {
             ],
         )?;
         let snapshot_id = tx.last_insert_rowid();
-        for (position, node) in snapshot.nodes.iter().enumerate() {
-            tx.execute(
+        {
+            let mut node_stmt = tx.prepare_cached(
                 "INSERT INTO subscription_nodes (snapshot_id, position, name, protocol, server, port, detail_json)
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-                params![
+            )?;
+            for (position, node) in snapshot.nodes.iter().enumerate() {
+                node_stmt.execute(params![
                     snapshot_id,
                     position as i64,
                     node.name,
@@ -2528,8 +2711,8 @@ impl GuardDatabase {
                     node.server,
                     node.port.map(i64::from),
                     node.detail_json,
-                ],
-            )?;
+                ])?;
+            }
         }
         tx.commit()?;
         Ok(true)
@@ -3020,6 +3203,8 @@ mod tests {
             rate_limit_max: 42,
             trust_proxy: true,
             trusted_proxies: "127.0.0.1,10.0.0.0/8".into(),
+            node_mask_enabled: true,
+            node_mask_public_base_url: "https://sub.example.com".into(),
             ..Default::default()
         };
         db.save_settings(&settings).unwrap();
@@ -3030,6 +3215,8 @@ mod tests {
         assert_eq!(loaded.rate_limit_max, 42);
         assert!(loaded.trust_proxy);
         assert_eq!(loaded.trusted_proxies, "127.0.0.1,10.0.0.0/8");
+        assert!(loaded.node_mask_enabled);
+        assert_eq!(loaded.node_mask_public_base_url, "https://sub.example.com");
     }
 
     #[test]

@@ -1,0 +1,27 @@
+import { part01 } from "./parts/part01";
+import { part02 } from "./parts/part02";
+import { part03 } from "./parts/part03";
+import { part04 } from "./parts/part04";
+import { part05 } from "./parts/part05";
+import { part06 } from "./parts/part06";
+import { part07 } from "./parts/part07";
+import { part08 } from "./parts/part08";
+import { part09 } from "./parts/part09";
+import { part10 } from "./parts/part10";
+import { part11 } from "./parts/part11";
+import { part12 } from "./parts/part12";
+
+export const webEnglishMessages: Record<string, string> = {
+  ...part01,
+  ...part02,
+  ...part03,
+  ...part04,
+  ...part05,
+  ...part06,
+  ...part07,
+  ...part08,
+  ...part09,
+  ...part10,
+  ...part11,
+  ...part12,
+};

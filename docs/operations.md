@@ -56,7 +56,7 @@ docker run -d \
 
 ## 3. 内置转换器托管运维
 
-- **Docker 方式**：后台「转换器」页仅支持托管 `subconverter`（官方 `tindy2013/subconverter` 镜像）。基础 `docker-compose.yml` 以读写（rw）权限挂载 `/var/run/docker.sock`，启动后自动检测连接并识别容器网络，无需设置 `DOCKER_API_URL` 或填写连接地址。Docker 挂载只有 rw / ro，没有只写，只读不能限制 Docker API 写入；`ro` 不是降权方案。
+- **Docker 方式**：后台「转换器」页仅支持托管 `subconverter`，内置社区增强版 `asdlokj1qpi23/subconverter:latest` 镜像（v0.9.9 系列，支持 Sing-box / Clash Meta 与 anytls、mieru、hysteria2、tuic 等新协议；允许自定义标签与 `docker.1ms.run/` 等镜像前缀，其他仓库包括官方 `tindy2013/subconverter` 会被拒绝新安装）。基础 `docker-compose.yml` 以读写（rw）权限挂载 `/var/run/docker.sock`，启动后自动检测连接并识别容器网络，无需设置 `DOCKER_API_URL` 或填写连接地址。Docker 挂载只有 rw / ro，没有只写，只读不能限制 Docker API 写入；`ro` 不是降权方案。
 - **受限代理加固**：需要降低权限时使用 `docker-socket-proxy` 加固层（Compose v2.24+）：
 
   ```bash

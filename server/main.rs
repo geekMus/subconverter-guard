@@ -1,4 +1,5 @@
 mod admin;
+mod aggregation;
 mod alert;
 mod app;
 mod assets;
@@ -9,8 +10,10 @@ mod converters;
 mod db;
 mod geo;
 mod guard;
+mod i18n;
 mod ip;
 mod models;
+mod node_mask;
 mod nodes;
 mod parser;
 mod proxy;
@@ -73,6 +76,7 @@ async fn main() {
     let _cleanup_handle = state.spawn_cleanup_task();
     let _probe_handle = state.spawn_probe_task();
     let _converter_handle = state.spawn_converter_task();
+    let _aggregation_handle = crate::aggregation::spawn_refresh_task(state.clone());
 
     let public_app = build_public_router(state.clone());
     let admin_app = build_admin_router(state);

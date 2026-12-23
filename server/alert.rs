@@ -287,6 +287,13 @@ impl AlertManager {
         self.current_settings().is_enabled()
     }
 
+    pub fn is_enabled(&self) -> bool {
+        self.settings
+            .read()
+            .map(|guard| guard.is_enabled())
+            .unwrap_or(false)
+    }
+
     /// Fire-and-forget notification with per-key cooldown to avoid alert storms.
     pub fn emit(self: &Arc<Self>, event: AlertEvent) {
         let settings = self.current_settings();

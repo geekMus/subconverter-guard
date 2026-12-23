@@ -265,9 +265,11 @@ html.dark {
   min-width: 0;
   min-height: 0;
 }
+/* 所有纵向滚动区统一预留滚动槽，避免滚动条出现/消失导致内容宽度跳动 */
 .st-scroll-area[data-scroll-axis="y"] {
   overflow-x: hidden;
   overflow-y: auto;
+  scrollbar-gutter: stable;
 }
 .st-scroll-area[data-scroll-axis="x"] {
   overflow-x: auto;
@@ -275,6 +277,7 @@ html.dark {
 }
 .st-scroll-area[data-scroll-axis="both"] {
   overflow: auto;
+  scrollbar-gutter: stable;
 }
 
 /* Element Plus overlay scrollbars use the same project scrollbar tokens */
@@ -570,6 +573,23 @@ html.dark {
 }
 .el-button.st-btn [class*="el-icon"] + span {
   margin-left: 0;
+}
+
+/* Inline copy actions: compact icon+text layout with success feedback */
+.el-button.st-btn.st-copy-compact {
+  padding: 0 7px;
+  gap: 4px;
+  font-size: 11px;
+  white-space: nowrap;
+}
+.el-button.st-btn.st-copy-compact > span {
+  gap: 4px;
+}
+.el-button.st-btn.is-copied,
+.el-button.st-btn.is-copied:hover,
+.el-button.st-btn.is-copied:focus,
+.el-button.st-btn.is-copied svg {
+  color: var(--st-ok);
 }
 
 /* Icon-only buttons (replaces native .st-icon-btn) */

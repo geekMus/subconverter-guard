@@ -1,21 +1,45 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
+use bytes::Bytes;
 use tokio::sync::watch;
 
 use crate::db::now_ms;
-use crate::models::{AttemptRecord, CacheStats};
+use crate::models::{AttemptRecord, CacheStats, SubscriptionUserInfo};
+use crate::parser::ResponseKind;
+
+/// 响应缓存总内存硬上限，避免按条目数配置时缓存体量无限增长。
+const MAX_CACHE_TOTAL_BYTES: usize = 128 * 1024 * 1024;
 
 #[derive(Debug, Clone)]
 pub struct CachedResponse {
     pub status: u16,
     pub headers: Vec<(String, String)>,
-    pub body: Vec<u8>,
+    pub body: Bytes,
+}
+
+/// 响应分类与展示元数据：在写入缓存或构造并发结果时计算一次，
+/// 后续缓存命中、等待者复用与日志记录直接共享，避免重复解析大响应体。
+#[derive(Debug)]
+pub struct ResponseMeta {
+    pub response_kind: ResponseKind,
+    pub node_count: Option<u32>,
+    pub userinfo: Option<SubscriptionUserInfo>,
+    pub error_sample: Option<String>,
+    /// 快照内容哈希按需计算一次并在共享元数据中复用，避免缓存命中重复哈希大响应体。
+    pub sha256: std::sync::OnceLock<String>,
+}
+
+#[derive(Debug, Clone)]
+pub struct CachedHit {
+    pub response: Arc<CachedResponse>,
+    pub meta: Arc<ResponseMeta>,
 }
 
 #[derive(Debug, Clone)]
 pub struct FlightResult {
-    pub response: CachedResponse,
+    pub response: Arc<CachedResponse>,
+    pub meta: Arc<ResponseMeta>,
     pub used_stale: bool,
     pub backend_id: Option<i64>,
     pub backend_name: Option<String>,
@@ -72,6 +96,7 @@ pub enum FlightRole {
 
 struct CacheInner {
     entries: HashMap<String, CacheEntry>,
+    total_bytes: usize,
     hits: u64,
     misses: u64,
     coalesced: u64,
@@ -80,7 +105,8 @@ struct CacheInner {
 }
 
 struct CacheEntry {
-    response: CachedResponse,
+    response: Arc<CachedResponse>,
+    meta: Arc<ResponseMeta>,
     created_at: i64,
     expires_at: i64,
 }
@@ -101,6 +127,7 @@ impl ResponseCache {
         Self {
             inner: Mutex::new(CacheInner {
                 entries: HashMap::new(),
+                total_bytes: 0,
                 hits: 0,
                 misses: 0,
                 coalesced: 0,
@@ -111,28 +138,34 @@ impl ResponseCache {
         }
     }
 
-    pub fn get_fresh(&self, key: &str) -> Option<CachedResponse> {
+    pub fn get_fresh(&self, key: &str) -> Option<CachedHit> {
         let now = now_ms();
         let mut inner = self.inner.lock().ok()?;
-        let fresh = inner
+        let now_hit = inner
             .entries
             .get(key)
             .filter(|e| e.expires_at > now)
-            .map(|e| e.response.clone());
-        if fresh.is_some() {
+            .map(|e| CachedHit {
+                response: Arc::clone(&e.response),
+                meta: Arc::clone(&e.meta),
+            });
+        if now_hit.is_some() {
             inner.hits += 1;
         }
-        fresh
+        now_hit
     }
 
     /// Returns a previously cached response even if its TTL has expired, as long as
     /// it is not older than `max_age_ms`. Used for stale-if-error degradation.
-    pub fn get_stale(&self, key: &str, max_age_ms: i64) -> Option<CachedResponse> {
+    pub fn get_stale(&self, key: &str, max_age_ms: i64) -> Option<CachedHit> {
         let now = now_ms();
         let inner = self.inner.lock().ok()?;
         let entry = inner.entries.get(key)?;
         if now - entry.created_at <= max_age_ms {
-            Some(entry.response.clone())
+            Some(CachedHit {
+                response: Arc::clone(&entry.response),
+                meta: Arc::clone(&entry.meta),
+            })
         } else {
             None
         }
@@ -156,26 +189,50 @@ impl ResponseCache {
         }
     }
 
-    pub fn insert(&self, key: String, response: CachedResponse, ttl_sec: u64, max_entries: u32) {
+    pub fn insert(
+        &self,
+        key: String,
+        response: Arc<CachedResponse>,
+        meta: Arc<ResponseMeta>,
+        ttl_sec: u64,
+        max_entries: u32,
+    ) {
         let now = now_ms();
         let Ok(mut inner) = self.inner.lock() else {
             return;
         };
         let max_entries = max_entries.max(1) as usize;
-        if !inner.entries.contains_key(&key) && inner.entries.len() >= max_entries
+        let body_len = response.body.len();
+        if body_len > MAX_CACHE_TOTAL_BYTES {
+            return;
+        }
+        if let Some(existing) = inner.entries.remove(&key) {
+            inner.total_bytes = inner
+                .total_bytes
+                .saturating_sub(existing.response.body.len());
+        }
+        while !inner.entries.is_empty()
+            && (inner.entries.len() >= max_entries
+                || inner.total_bytes.saturating_add(body_len) > MAX_CACHE_TOTAL_BYTES)
             && let Some(oldest_key) = inner
                 .entries
                 .iter()
                 .min_by_key(|(_, e)| e.created_at)
                 .map(|(k, _)| k.clone())
-            {
-                inner.entries.remove(&oldest_key);
+        {
+            if let Some(removed) = inner.entries.remove(&oldest_key) {
+                inner.total_bytes = inner
+                    .total_bytes
+                    .saturating_sub(removed.response.body.len());
                 inner.evictions += 1;
             }
+        }
+        inner.total_bytes = inner.total_bytes.saturating_add(body_len);
         inner.entries.insert(
             key,
             CacheEntry {
                 response,
+                meta,
                 created_at: now,
                 expires_at: now + (ttl_sec.max(1) as i64 * 1000),
             },
@@ -187,6 +244,7 @@ impl ResponseCache {
             Ok(mut inner) => {
                 let n = inner.entries.len();
                 inner.entries.clear();
+                inner.total_bytes = 0;
                 n
             }
             Err(_) => 0,

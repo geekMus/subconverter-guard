@@ -1,10 +1,12 @@
 <script setup lang="ts">
+import { t } from "@shared/i18n";
 import type { AuditLogRecord } from "@shared/types";
 import type { UploadFile } from "element-plus";
-import { Download, FileJson, RefreshCw, ShieldAlert, ShieldCheck, Upload } from "lucide-vue-next";
+import { Check, Copy, Download, FileJson, RefreshCw, ShieldAlert, ShieldCheck, Upload } from "lucide-vue-next";
 import { computed, nextTick, onMounted, reactive, ref, watch } from "vue";
 import { api } from "../api";
 import { copyToClipboard } from "../clipboard";
+import { useCopyFeedback } from "../composables/useCopyFeedback";
 import { formatTime } from "../format";
 import { ensureIpGeo, ipGeoText } from "../ipGeo";
 import { useTablePageSize } from "../tablePageSize";
@@ -23,7 +25,9 @@ const emit = defineEmits<{
   notify: [msg: string, tone?: "ok" | "err"];
   configImported: [];
   passwordChanged: [];
-}>();
+}>()
+
+const { isCopied, markCopied } = useCopyFeedback();;
 
 const currentPassword = ref("");
 const newPassword = ref("");
@@ -68,31 +72,31 @@ const importing = ref(false);
 const pendingImport = ref<Record<string, unknown> | null>(null);
 const pendingImportName = ref("");
 
-const auditColumns: DataTableColumn<AuditLogRecord>[] = [
-  { key: "time", label: "时间", width: 148, tdClass: "mono text-[11.5px] whitespace-nowrap text-ink-3" },
-  { key: "action", label: "操作", width: 112, tdClass: "whitespace-nowrap" },
+const auditColumns = computed<DataTableColumn<AuditLogRecord>[]>(() => [
+  { key: "time", label: t("时间"), width: 148, tdClass: "mono text-[11.5px] whitespace-nowrap text-ink-3" },
+  { key: "action", label: t("操作"), width: 112, tdClass: "whitespace-nowrap" },
   {
     key: "target",
-    label: "操作对象",
+    label: t("操作对象"),
     minWidth: 150,
     thClass: "hidden md:table-cell",
     tdClass: "mono hidden max-w-[180px] truncate text-[11.5px] text-ink-2 md:table-cell",
   },
   {
     key: "detail",
-    label: "详情",
+    label: t("详情"),
     minWidth: 200,
     thClass: "hidden sm:table-cell",
     tdClass: "hidden max-w-[280px] truncate text-ink-2 sm:table-cell",
   },
   {
     key: "ip",
-    label: "来源 IP",
+    label: t("来源 IP"),
     minWidth: 140,
     thClass: "hidden xl:table-cell",
     tdClass: "hidden text-[11.5px] xl:table-cell",
   },
-];
+]);
 
 const auditItems = ref<AuditLogRecord[]>([]);
 const auditTotal = ref(0);
@@ -140,7 +144,13 @@ async function startTotpSetup() {
     totpSetup.value = await api.totpSetup();
     totpCode.value = "";
   } catch (err) {
-    emit("notify", `生成两步验证密钥失败：${err instanceof Error ? err.message : "未知错误"}`, "err");
+    emit(
+      "notify",
+      t("生成两步验证密钥失败：{reason}", {
+        reason: err instanceof Error ? err.message : t("未知错误"),
+      }),
+      "err",
+    );
   }
 }
 
@@ -154,7 +164,7 @@ async function enableTotp() {
   const code = totpCode.value.trim();
   totpCodeError.value = "";
   if (!/^\d{6}$/.test(code)) {
-    totpCodeError.value = "请输入 6 位验证码";
+    totpCodeError.value = t("请输入 6 位验证码");
     await focusFirstError("totp-enable-form");
     return;
   }
@@ -164,15 +174,15 @@ async function enableTotp() {
     totpEnabled.value = true;
     totpSetup.value = null;
     totpCode.value = "";
-    emit("notify", "两步验证已启用", "ok");
+    emit("notify", t("两步验证已启用"), "ok");
     await loadAudit();
   } catch (err) {
-    const message = err instanceof Error ? err.message : "未知错误";
-    if (/验证码/.test(message)) {
+    const message = err instanceof Error ? err.message : t("未知错误");
+    if (/验证码|verification code|totp/i.test(message)) {
       totpCodeError.value = message;
       await focusFirstError("totp-enable-form");
     } else {
-      emit("notify", `启用两步验证失败：${message}`, "err");
+      emit("notify", t("启用两步验证失败：{reason}", { reason: message }), "err");
     }
   } finally {
     totpEnabling.value = false;
@@ -183,9 +193,9 @@ async function disableTotp() {
   const current = totpDisablePassword.value.trim();
   const code = totpDisableCode.value.trim();
   const errors: Record<string, string> = {};
-  if (!current) errors.currentPassword = "请输入当前管理密码";
-  if (!code) errors.code = "请输入两步验证码";
-  else if (!/^\d{6}$/.test(code)) errors.code = "请输入 6 位验证码";
+  if (!current) errors.currentPassword = t("请输入当前管理密码");
+  if (!code) errors.code = t("请输入两步验证码");
+  else if (!/^\d{6}$/.test(code)) errors.code = t("请输入 6 位验证码");
   clearErrors(totpDisableErrors);
   Object.assign(totpDisableErrors, errors);
   if (Object.keys(errors).length > 0) {
@@ -198,31 +208,32 @@ async function disableTotp() {
     totpEnabled.value = false;
     totpDisablePassword.value = "";
     totpDisableCode.value = "";
-    emit("notify", "两步验证已关闭", "ok");
+    emit("notify", t("两步验证已关闭"), "ok");
     await loadAudit();
   } catch (err) {
-    const message = err instanceof Error ? err.message : "未知错误";
+    const message = err instanceof Error ? err.message : t("未知错误");
     clearErrors(totpDisableErrors);
-    if (/当前密码|管理密码/.test(message)) {
+    if (/当前密码|current password/i.test(message)) {
       totpDisableErrors.currentPassword = message;
       await focusFirstError("totp-disable-form");
-    } else if (/验证码/.test(message)) {
+    } else if (/验证码|verification code|totp/i.test(message)) {
       totpDisableErrors.code = message;
       await focusFirstError("totp-disable-form");
     } else {
-      emit("notify", `关闭两步验证失败：${message}`, "err");
+      emit("notify", t("关闭两步验证失败：{reason}", { reason: message }), "err");
     }
   } finally {
     totpDisabling.value = false;
   }
 }
 
-async function copyTotpText(text: string, label: string) {
+async function copyTotpText(text: string, label: string, key: string) {
   try {
     await copyToClipboard(text);
-    emit("notify", `${label}已复制到剪贴板`, "ok");
+    markCopied(key);
+    emit("notify", t("{label}已复制到剪贴板", { label }), "ok");
   } catch {
-    emit("notify", "复制失败，请手动复制", "err");
+    emit("notify", t("复制失败，请手动复制"), "err");
   }
 }
 
@@ -242,31 +253,37 @@ const importMessage = computed(() => {
   const parts: string[] = [];
   const effects: string[] = [];
   if (Array.isArray(data.backends)) {
-    parts.push(`${data.backends.length} 个后端`);
-    effects.push("后端按地址合并（文件未包含的现有后端会删除，缺失 Token 保留）");
+    parts.push(t("{count} 个后端", { count: data.backends.length }));
+    effects.push(t("后端按地址合并（文件未包含的现有后端会删除，缺失 Token 保留）"));
   }
   if (Array.isArray(data.blacklist)) {
-    parts.push(`${data.blacklist.length} 条黑名单规则`);
-    effects.push("黑名单按类型和内容合并（不会删除未列出的规则）");
+    parts.push(t("{count} 条黑名单规则", { count: data.blacklist.length }));
+    effects.push(t("黑名单按类型和内容合并（不会删除未列出的规则）"));
   }
   const hasRouting = data.routing !== undefined && data.routing !== null;
   const hasSettings = data.settings !== undefined && data.settings !== null;
   const hasAlerts = data.alerts !== undefined && data.alerts !== null;
   const overrides: string[] = [];
   if (hasRouting) {
-    parts.push("分配与缓存设置");
-    overrides.push("分配与缓存设置");
+    parts.push(t("分配与缓存设置"));
+    overrides.push(t("分配与缓存设置"));
   }
   if (hasSettings) {
-    parts.push("防护设置");
-    overrides.push("防护设置");
+    parts.push(t("防护设置"));
+    overrides.push(t("防护设置"));
   }
   if (hasAlerts) {
-    parts.push("告警通知配置");
-    overrides.push("告警通知配置");
+    parts.push(t("告警通知配置"));
+    overrides.push(t("告警通知配置"));
   }
-  if (overrides.length > 0) effects.push(`${overrides.join("、")}会覆盖当前值`);
-  return `文件「${pendingImportName.value}」包含 ${parts.join("、")}。导入后${effects.join("；")}。是否继续？`;
+  if (overrides.length > 0) {
+    effects.push(t("{items}会覆盖当前值", { items: overrides.join(t("、")) }));
+  }
+  return t("文件「{name}」包含 {parts}。导入后{effects}。是否继续？", {
+    name: pendingImportName.value,
+    parts: parts.join(t("、")),
+    effects: effects.join(t("；")),
+  });
 });
 
 function validatePasswordChange(): Record<string, string> {
@@ -274,13 +291,13 @@ function validatePasswordChange(): Record<string, string> {
   const next = newPassword.value.trim();
   const confirm = confirmPassword.value.trim();
   const errors: Record<string, string> = {};
-  if (!current) errors.currentPassword = "请输入当前管理密码";
-  if (!next) errors.newPassword = "请输入新密码";
-  else if (next.length < 8) errors.newPassword = "新密码至少需要 8 个字符";
-  else if (next.length > 128) errors.newPassword = "新密码不能超过 128 个字符";
-  else if (current && next === current) errors.newPassword = "新密码不能与当前管理密码相同";
-  if (!confirm) errors.confirmPassword = "请再次输入新密码";
-  else if (next && next !== confirm) errors.confirmPassword = "两次输入的新密码不一致";
+  if (!current) errors.currentPassword = t("请输入当前管理密码");
+  if (!next) errors.newPassword = t("请输入新密码");
+  else if (next.length < 8) errors.newPassword = t("新密码至少需要 8 个字符");
+  else if (next.length > 128) errors.newPassword = t("新密码不能超过 128 个字符");
+  else if (current && next === current) errors.newPassword = t("新密码不能与当前管理密码相同");
+  if (!confirm) errors.confirmPassword = t("请再次输入新密码");
+  else if (next && next !== confirm) errors.confirmPassword = t("两次输入的新密码不一致");
   return errors;
 }
 
@@ -300,14 +317,14 @@ async function changePassword() {
     currentPassword.value = "";
     newPassword.value = "";
     confirmPassword.value = "";
-    emit("notify", "管理密码已修改，其他登录会话已失效", "ok");
+    emit("notify", t("管理密码已修改，其他登录会话已失效"), "ok");
     emit("passwordChanged");
     await loadAudit();
   } catch (err) {
-    const message = err instanceof Error ? err.message : "未知错误";
-    const field = /当前密码/.test(message)
+    const message = err instanceof Error ? err.message : t("未知错误");
+    const field = /当前密码|current password/i.test(message)
       ? "currentPassword"
-      : /新密码/.test(message)
+      : /新密码|new password/i.test(message)
         ? "newPassword"
         : null;
     if (field) {
@@ -336,9 +353,15 @@ async function exportConfig() {
     link.download = "subgate-config.json";
     link.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
-    emit("notify", "配置已导出到文件", "ok");
+    emit("notify", t("配置已导出到文件"), "ok");
   } catch (err) {
-    emit("notify", `导出失败：${err instanceof Error ? err.message : "未知错误"}`, "err");
+    emit(
+      "notify",
+      t("导出失败：{reason}", {
+        reason: err instanceof Error ? err.message : t("未知错误"),
+      }),
+      "err",
+    );
   } finally {
     exporting.value = false;
   }
@@ -350,16 +373,22 @@ async function handleImportChange(uploadFile: UploadFile) {
   try {
     const parsed = JSON.parse(await file.text()) as unknown;
     if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
-      throw new Error("配置文件必须是 JSON 对象");
+      throw new Error(t("配置文件必须是 JSON 对象"));
     }
     const record = parsed as Record<string, unknown>;
     if (!hasImportableConfig(record)) {
-      throw new Error("配置文件中没有可导入的配置项");
+      throw new Error(t("配置文件中没有可导入的配置项"));
     }
     pendingImport.value = record;
     pendingImportName.value = file.name;
   } catch (err) {
-    emit("notify", `读取配置文件失败：${err instanceof Error ? err.message : "文件格式无效"}`, "err");
+    emit(
+      "notify",
+      t("读取配置文件失败：{reason}", {
+        reason: err instanceof Error ? err.message : t("文件格式无效"),
+      }),
+      "err",
+    );
   }
 }
 
@@ -372,13 +401,22 @@ async function confirmImport() {
     pendingImport.value = null;
     emit(
       "notify",
-      `配置导入成功（${res.importedBackends} 个后端${res.alertsImported ? "，告警配置已更新" : ""}）`,
+      t("配置导入成功（{count} 个后端{alerts}）", {
+        count: res.importedBackends,
+        alerts: res.alertsImported ? t("，告警配置已更新") : "",
+      }),
       "ok",
     );
     emit("configImported");
     await loadAudit();
   } catch (err) {
-    emit("notify", `导入失败：${err instanceof Error ? err.message : "未知错误"}`, "err");
+    emit(
+      "notify",
+      t("导入失败：{reason}", {
+        reason: err instanceof Error ? err.message : t("未知错误"),
+      }),
+      "err",
+    );
   } finally {
     importing.value = false;
   }
@@ -406,7 +444,7 @@ async function loadAudit(targetPage = auditPage.value) {
   } catch (err) {
     auditItems.value = [];
     auditTotal.value = 0;
-    auditError.value = err instanceof Error ? err.message : "未知错误";
+    auditError.value = err instanceof Error ? err.message : t("未知错误");
   } finally {
     auditLoading.value = false;
   }
@@ -424,36 +462,96 @@ function onAuditPageSizeChange(next: number) {
 }
 
 const AUDIT_ACTION_LABELS: Record<string, string> = {
-  "backend.create": "添加后端",
-  "backend.update": "编辑后端",
-  "backend.delete": "删除后端",
-  "backend.action": "后端操作",
-  "routing.update": "更新分配与缓存设置",
-  "settings.update": "保存设置",
-  "password.change": "修改管理密码",
-  "password.change.failure": "修改管理密码失败",
-  "cache.purge": "清空结果缓存",
-  "converters.bind_backend": "关联托管后端",
-  "converters.settings.save": "保存转换器设置",
-  "converters.install": "安装转换器",
-  "converters.uninstall": "卸载转换器",
-  "converters.start": "启动转换器",
-  "converters.stop": "停止转换器",
-  "converters.restart": "重启转换器",
-  "converters.update": "更新转换器",
-  "converters.rollback": "回滚转换器",
-  "config.import": "导入配置",
-  "alert.test": "测试告警",
-  "login.success": "登录成功",
-  "login.failure": "登录失败",
-  "login.blocked": "登录次数受限",
-  "logs.clear": "清空请求日志",
-  "logs.prune": "清理过期日志",
-  "storage.cleanup": "清理存储数据",
-  "security.totp.enable": "启用两步验证",
-  "security.totp.disable": "关闭两步验证",
-  "subscription.snapshot.download": "下载订阅快照",
-  "subscription.snapshot.delete": "删除订阅快照",
+  get "backend.create"() {
+    return t("添加后端");
+  },
+  get "backend.update"() {
+    return t("编辑后端");
+  },
+  get "backend.delete"() {
+    return t("删除后端");
+  },
+  get "backend.action"() {
+    return t("后端操作");
+  },
+  get "routing.update"() {
+    return t("更新分配与缓存设置");
+  },
+  get "settings.update"() {
+    return t("保存设置");
+  },
+  get "password.change"() {
+    return t("修改管理密码");
+  },
+  get "password.change.failure"() {
+    return t("修改管理密码失败");
+  },
+  get "cache.purge"() {
+    return t("清空结果缓存");
+  },
+  get "converters.bind_backend"() {
+    return t("关联托管后端");
+  },
+  get "converters.settings.save"() {
+    return t("保存转换器设置");
+  },
+  get "converters.install"() {
+    return t("安装转换器");
+  },
+  get "converters.uninstall"() {
+    return t("卸载转换器");
+  },
+  get "converters.start"() {
+    return t("启动转换器");
+  },
+  get "converters.stop"() {
+    return t("停止转换器");
+  },
+  get "converters.restart"() {
+    return t("重启转换器");
+  },
+  get "converters.update"() {
+    return t("更新转换器");
+  },
+  get "converters.rollback"() {
+    return t("回滚转换器");
+  },
+  get "config.import"() {
+    return t("导入配置");
+  },
+  get "alert.test"() {
+    return t("测试告警");
+  },
+  get "login.success"() {
+    return t("登录成功");
+  },
+  get "login.failure"() {
+    return t("登录失败");
+  },
+  get "login.blocked"() {
+    return t("登录次数受限");
+  },
+  get "logs.clear"() {
+    return t("清空请求日志");
+  },
+  get "logs.prune"() {
+    return t("清理过期日志");
+  },
+  get "storage.cleanup"() {
+    return t("清理存储数据");
+  },
+  get "security.totp.enable"() {
+    return t("启用两步验证");
+  },
+  get "security.totp.disable"() {
+    return t("关闭两步验证");
+  },
+  get "subscription.snapshot.download"() {
+    return t("下载订阅快照");
+  },
+  get "subscription.snapshot.delete"() {
+    return t("删除订阅快照");
+  },
 };
 
 function auditLabel(action: string): string {
@@ -500,29 +598,29 @@ onMounted(() => {
 
 <template>
   <div class="st-page">
-    <UiPageLoading v-if="!ready" label="正在加载系统信息..." />
+    <UiPageLoading v-if="!ready" :label="t('正在加载系统信息...')" />
     <template v-else>
     <div class="st-settings-grid">
       <section id="system-config" class="st-card st-settings-section lg:col-span-2">
         <header class="st-settings-section-head">
           <div class="st-settings-head-main">
             <span class="st-head-icon st-head-icon--green"><FileJson class="h-3.5 w-3.5" /></span>
-            <h3>配置导入导出</h3>
+            <h3>{{ t("配置导入导出") }}</h3>
           </div>
         </header>
         <div class="st-settings-section-body space-y-4">
           <p class="st-hint !mt-0">
-            导入前会展示影响范围，请确认文件来源可信。
+            {{ t("导入前会展示影响范围，请确认文件来源可信。") }}
           </p>
           <div class="flex flex-wrap items-center gap-3">
             <label class="flex items-center gap-2.5 text-xs text-ink-2">
-              <UiSwitch v-model="includeSecrets" label="同时导出后端 Token 与告警配置" />
-              同时导出后端 Token 与告警配置（敏感）
+              <UiSwitch v-model="includeSecrets" :label="t('同时导出后端 Token 与告警配置')" />
+              {{ t("同时导出后端 Token 与告警配置（敏感）") }}
             </label>
             <div class="ml-auto flex flex-wrap items-center gap-2">
               <UiButton :disabled="exporting" @click="exportConfig" variant="quiet" size="sm">
                 <Download class="h-3.5 w-3.5" />
-                {{ exporting ? "导出中..." : "导出配置" }}
+                {{ exporting ? t("导出中...") : t("导出配置") }}
               </UiButton>
               <el-upload
                 :auto-upload="false"
@@ -532,7 +630,7 @@ onMounted(() => {
               >
                 <UiButton :disabled="importing" variant="primary" size="sm">
                   <Upload class="h-3.5 w-3.5" />
-                  {{ importing ? "导入中..." : "导入配置" }}
+                  {{ importing ? t("导入中...") : t("导入配置") }}
                 </UiButton>
               </el-upload>
             </div>
@@ -544,13 +642,13 @@ onMounted(() => {
         <header class="st-settings-section-head">
           <div class="st-settings-head-main">
             <span class="st-head-icon st-head-icon--rose"><ShieldCheck class="h-3.5 w-3.5" /></span>
-            <h3>管理密码</h3>
+            <h3>{{ t("管理密码") }}</h3>
           </div>
         </header>
         <form id="password-form" class="st-settings-section-body space-y-4" @submit.prevent="changePassword">
           <el-alert
             v-if="passwordFormError"
-            :title="`修改管理密码失败：${passwordFormError}`"
+            :title="t('修改管理密码失败：{error}', { error: passwordFormError })"
             type="error"
             :closable="false"
             show-icon
@@ -558,51 +656,51 @@ onMounted(() => {
           />
           <div class="grid grid-cols-1 gap-4 sm:grid-cols-3">
             <div>
-              <label class="st-label st-label--required">当前管理密码</label>
+              <label class="st-label st-label--required">{{ t("当前管理密码") }}</label>
               <el-input
                 v-model="currentPassword"
-                aria-label="当前管理密码"
+                :aria-label="t('当前管理密码')"
                 type="password"
                 show-password
                 autocomplete="current-password"
                 class="mono"
                 :class="{ 'st-field-invalid': Boolean(passwordErrors.currentPassword) }"
                 :aria-invalid="Boolean(passwordErrors.currentPassword)"
-                placeholder="请输入当前管理密码"
+                :placeholder="t('请输入当前管理密码')"
               />
               <p v-if="passwordErrors.currentPassword" class="st-field-error" role="alert">
                 {{ passwordErrors.currentPassword }}
               </p>
             </div>
             <div>
-              <label class="st-label st-label--required">新密码</label>
+              <label class="st-label st-label--required">{{ t("新密码") }}</label>
               <el-input
                 v-model="newPassword"
-                aria-label="新密码"
+                :aria-label="t('新密码')"
                 type="password"
                 show-password
                 autocomplete="new-password"
                 class="mono"
                 :class="{ 'st-field-invalid': Boolean(passwordErrors.newPassword) }"
                 :aria-invalid="Boolean(passwordErrors.newPassword)"
-                placeholder="至少 8 个字符"
+                :placeholder="t('至少 8 个字符')"
               />
               <p v-if="passwordErrors.newPassword" class="st-field-error" role="alert">
                 {{ passwordErrors.newPassword }}
               </p>
             </div>
             <div>
-              <label class="st-label st-label--required">确认新密码</label>
+              <label class="st-label st-label--required">{{ t("确认新密码") }}</label>
               <el-input
                 v-model="confirmPassword"
-                aria-label="确认新密码"
+                :aria-label="t('确认新密码')"
                 type="password"
                 show-password
                 autocomplete="new-password"
                 class="mono"
                 :class="{ 'st-field-invalid': Boolean(passwordErrors.confirmPassword) }"
                 :aria-invalid="Boolean(passwordErrors.confirmPassword)"
-                placeholder="再次输入新密码"
+                :placeholder="t('再次输入新密码')"
               />
               <p v-if="passwordErrors.confirmPassword" class="st-field-error" role="alert">
                 {{ passwordErrors.confirmPassword }}
@@ -611,10 +709,10 @@ onMounted(() => {
           </div>
           <div class="flex flex-wrap items-center justify-between gap-3">
             <p class="st-hint !mt-0 max-w-2xl">
-              未设置 ADMIN_PASSWORD 时，默认管理密码为 <code class="st-code">password</code>，请登录后立即修改；忘记密码可执行 <code class="st-code">subgate set-admin-password</code> 重置。
+              {{ t("未设置 ADMIN_PASSWORD 时，默认管理密码为") }} <code class="st-code">password</code>{{ t("，请登录后立即修改；忘记密码可执行") }} <code class="st-code">subgate set-admin-password</code> {{ t("重置。") }}
             </p>
             <UiButton type="submit" :disabled="changingPassword" variant="primary" size="sm" class="shrink-0">
-              {{ changingPassword ? "修改中..." : "修改密码" }}
+              {{ changingPassword ? t("修改中...") : t("修改密码") }}
             </UiButton>
           </div>
         </form>
@@ -626,11 +724,11 @@ onMounted(() => {
             <div class="flex items-center justify-between gap-3">
               <div class="st-settings-head-main">
                 <span class="st-head-icon st-head-icon--green"><ShieldCheck class="h-3.5 w-3.5" /></span>
-                <h3>两步验证（TOTP）</h3>
+                <h3>{{ t("两步验证（TOTP）") }}</h3>
               </div>
-              <el-tag v-if="!totpLoaded" class="st-pill">检测中</el-tag>
+              <el-tag v-if="!totpLoaded" class="st-pill">{{ t("检测中") }}</el-tag>
               <el-tag v-else class="st-pill" :class="totpEnabled ? 'st-pill--ok' : ''">
-                {{ totpEnabled ? "已启用" : "未启用" }}
+                {{ totpEnabled ? t("已启用") : t("未启用") }}
               </el-tag>
             </div>
           </div>
@@ -638,38 +736,38 @@ onMounted(() => {
         <div class="st-settings-section-body space-y-4">
           <template v-if="totpEnabled">
             <p class="st-hint !mt-0">
-              登录时需同时输入管理密码与两步验证码；关闭前需再次验证两者。
+              {{ t("登录时需同时输入管理密码与两步验证码；关闭前需再次验证两者。") }}
             </p>
             <div id="totp-disable-form" class="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div>
-                <label class="st-label st-label--required">当前管理密码</label>
+                <label class="st-label st-label--required">{{ t("当前管理密码") }}</label>
                 <el-input
                   v-model="totpDisablePassword"
-                  aria-label="当前管理密码"
+                  :aria-label="t('当前管理密码')"
                   type="password"
                   show-password
                   autocomplete="current-password"
                   class="mono"
                   :class="{ 'st-field-invalid': Boolean(totpDisableErrors.currentPassword) }"
                   :aria-invalid="Boolean(totpDisableErrors.currentPassword)"
-                  placeholder="请输入当前管理密码"
+                  :placeholder="t('请输入当前管理密码')"
                 />
                 <p v-if="totpDisableErrors.currentPassword" class="st-field-error" role="alert">
                   {{ totpDisableErrors.currentPassword }}
                 </p>
               </div>
               <div>
-                <label class="st-label st-label--required">两步验证码</label>
+                <label class="st-label st-label--required">{{ t("两步验证码") }}</label>
                 <el-input
                   v-model="totpDisableCode"
-                  aria-label="两步验证码"
+                  :aria-label="t('两步验证码')"
                   inputmode="numeric"
                   maxlength="6"
                   autocomplete="one-time-code"
                   class="mono"
                   :class="{ 'st-field-invalid': Boolean(totpDisableErrors.code) }"
                   :aria-invalid="Boolean(totpDisableErrors.code)"
-                  placeholder="请输入 6 位验证码"
+                  :placeholder="t('请输入 6 位验证码')"
                 />
                 <p v-if="totpDisableErrors.code" class="st-field-error" role="alert">
                   {{ totpDisableErrors.code }}
@@ -678,60 +776,76 @@ onMounted(() => {
             </div>
             <div class="flex justify-end">
               <UiButton :disabled="totpDisabling" @click="disableTotp" variant="danger-quiet" size="sm">
-                {{ totpDisabling ? "处理中..." : "关闭两步验证" }}
+                {{ totpDisabling ? t("处理中...") : t("关闭两步验证") }}
               </UiButton>
             </div>
           </template>
           <template v-else>
             <p class="st-hint !mt-0">
-              启用后登录需额外输入 6 位两步验证码；丢失验证器时可在服务端执行
-              <code class="st-code">subgate set-admin-password</code> 重置管理密码并关闭两步验证。
+              {{ t("启用后登录需额外输入 6 位两步验证码；丢失验证器时可在服务端执行") }}
+              <code class="st-code">subgate set-admin-password</code> {{ t("重置管理密码并关闭两步验证。") }}
             </p>
             <template v-if="totpSetup">
               <div class="space-y-2 rounded-field border border-line bg-soft p-3">
                 <div class="flex flex-wrap items-center justify-between gap-2">
-                  <span class="text-[11px] text-ink-3">密钥（手动添加到验证器）</span>
-                  <UiButton @click="copyTotpText(totpSetup.secret, '密钥')" variant="ghost" size="sm">
-                    复制密钥
+                  <span class="text-[11px] text-ink-3">{{ t("密钥（手动添加到验证器）") }}</span>
+                  <UiButton
+                    @click="copyTotpText(totpSetup.secret, t('密钥'), 'totp-secret')"
+                    variant="ghost"
+                    size="sm"
+                    class="st-copy-compact"
+                    :class="{ 'is-copied': isCopied('totp-secret') }"
+                  >
+                    <Check v-if="isCopied('totp-secret')" class="h-3.5 w-3.5" />
+                    <Copy v-else class="h-3.5 w-3.5" />
+                    {{ isCopied("totp-secret") ? t("已复制") : t("复制密钥") }}
                   </UiButton>
                 </div>
                 <div class="mono text-ink break-all">{{ totpSetup.secret }}</div>
                 <div class="flex flex-wrap items-center justify-between gap-2 pt-2">
                   <span class="text-[11px] text-ink-3">otpauth URI</span>
-                  <UiButton @click="copyTotpText(totpSetup.otpauthUri, 'URI')" variant="ghost" size="sm">
-                    复制 URI
+                  <UiButton
+                    @click="copyTotpText(totpSetup.otpauthUri, 'URI', 'totp-uri')"
+                    variant="ghost"
+                    size="sm"
+                    class="st-copy-compact"
+                    :class="{ 'is-copied': isCopied('totp-uri') }"
+                  >
+                    <Check v-if="isCopied('totp-uri')" class="h-3.5 w-3.5" />
+                    <Copy v-else class="h-3.5 w-3.5" />
+                    {{ isCopied("totp-uri") ? t("已复制") : t("复制 URI") }}
                   </UiButton>
                 </div>
                 <div class="mono text-[11px] break-all text-ink-2">{{ totpSetup.otpauthUri }}</div>
               </div>
               <div id="totp-enable-form" class="flex flex-wrap items-start gap-2">
                 <div class="w-full max-w-[220px]">
-                  <label class="st-label st-label--required">两步验证码</label>
+                  <label class="st-label st-label--required">{{ t("两步验证码") }}</label>
                   <el-input
                     v-model="totpCode"
-                    aria-label="两步验证码"
+                    :aria-label="t('两步验证码')"
                     inputmode="numeric"
                     maxlength="6"
                     autocomplete="one-time-code"
                     class="mono"
                     :class="{ 'st-field-invalid': Boolean(totpCodeError) }"
                     :aria-invalid="Boolean(totpCodeError)"
-                    placeholder="请输入 6 位验证码"
+                    :placeholder="t('请输入 6 位验证码')"
                   />
                   <p v-if="totpCodeError" class="st-field-error" role="alert">{{ totpCodeError }}</p>
                 </div>
                 <div class="flex items-center gap-2 pt-[21px]">
                   <UiButton :disabled="totpEnabling" @click="enableTotp" variant="primary" size="sm">
-                    {{ totpEnabling ? "启用中..." : "确认启用" }}
+                    {{ totpEnabling ? t("启用中...") : t("确认启用") }}
                   </UiButton>
                   <UiButton :disabled="totpEnabling" @click="cancelTotpSetup" variant="quiet" size="sm">
-                    取消
+                    {{ t("取消") }}
                   </UiButton>
                 </div>
               </div>
             </template>
             <div v-else class="flex justify-end">
-              <UiButton @click="startTotpSetup" variant="quiet" size="sm">生成两步验证密钥</UiButton>
+              <UiButton @click="startTotpSetup" variant="quiet" size="sm">{{ t("生成两步验证密钥") }}</UiButton>
             </div>
           </template>
         </div>
@@ -745,30 +859,30 @@ onMounted(() => {
             <div class="st-settings-head-row flex items-center justify-between gap-3">
               <div class="st-settings-head-main">
                 <span class="st-head-icon st-head-icon--violet"><ShieldAlert class="h-3.5 w-3.5" /></span>
-                <h3>操作记录</h3>
+                <h3>{{ t("操作记录") }}</h3>
               </div>
               <div class="st-settings-head-actions flex min-w-0 flex-wrap items-center justify-end gap-1.5">
                 <UiButton
                   @click="exportAudit('csv')"
                   variant="quiet"
                   size="sm"
-                  title="按时间倒序流式导出全部操作记录 CSV"
+                  :title="t('按时间倒序流式导出全部操作记录 CSV')"
                 >
                   <Download class="h-3.5 w-3.5" />
-                  导出 CSV
+                  {{ t("导出 CSV") }}
                 </UiButton>
                 <UiButton
                   @click="exportAudit('json')"
                   variant="quiet"
                   size="sm"
-                  title="按时间倒序流式导出全部操作记录 JSON"
+                  :title="t('按时间倒序流式导出全部操作记录 JSON')"
                 >
                   <Download class="h-3.5 w-3.5" />
-                  导出 JSON
+                  {{ t("导出 JSON") }}
                 </UiButton>
                 <UiButton :disabled="auditLoading" @click="loadAudit()" variant="quiet" size="sm" class="shrink-0">
                   <RefreshCw class="h-3.5 w-3.5" :class="{ 'animate-spin': auditLoading }" />
-                  刷新
+                  {{ t("刷新") }}
                 </UiButton>
               </div>
             </div>
@@ -779,7 +893,7 @@ onMounted(() => {
           :columns="auditColumns"
           :rows="auditItems"
           :row-key="(row) => row.id"
-          label="操作记录"
+          :label="t('操作记录')"
           :loading="auditLoading && auditItems.length === 0"
           :skeleton-rows="3"
           :empty="!auditLoading && auditItems.length === 0"
@@ -815,14 +929,14 @@ onMounted(() => {
                 {{ item.target }}
               </p>
               <div v-if="item.ip" class="st-mcard-facts">
-                <span class="st-mcard-facts__item">来源 IP <span class="mono">{{ item.ip }}</span></span>
+                <span class="st-mcard-facts__item">{{ t("来源 IP") }} <span class="mono">{{ item.ip }}</span></span>
                 <span v-if="ipGeoText(item.ip)" class="st-mcard-facts__item">{{ ipGeoText(item.ip) }}</span>
               </div>
             </MobileCard>
           </template>
           <template #empty>
             <EmptyState
-              :title="auditError ? '加载操作记录失败' : '暂无操作记录'"
+              :title="auditError ? t('加载操作记录失败') : t('暂无操作记录')"
               :description="auditError || undefined"
             />
           </template>
@@ -831,7 +945,7 @@ onMounted(() => {
           :total="auditTotal"
           :page="auditPage"
           :page-size="auditPageSize"
-          unit="条记录"
+          :unit="t('条记录')"
           :disabled="auditLoading"
           @update:page="onAuditPageChange"
           @update:page-size="onAuditPageSizeChange"
@@ -842,9 +956,9 @@ onMounted(() => {
 
     <ConfirmDialog
       :open="pendingImport !== null"
-      title="导入配置"
+      :title="t('导入配置')"
       :message="importMessage"
-      confirm-label="确认导入"
+      :confirm-label="t('确认导入')"
       :loading="importing"
       tone="primary"
       @update:open="(value) => !value && (pendingImport = null)"

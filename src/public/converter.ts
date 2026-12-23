@@ -1,3 +1,4 @@
+import { t } from "@shared/i18n";
 export interface ConverterForm {
   sourceSubUrl: string;
   targetKey: string;
@@ -34,7 +35,13 @@ export interface TargetOption {
 }
 
 export const TARGET_OPTIONS: TargetOption[] = [
-  { key: "auto", label: "自动判断客户端", target: "auto" },
+  {
+    key: "auto",
+    get label() {
+      return t("自动判断客户端");
+    },
+    target: "auto",
+  },
   { key: "clash", label: "Clash / Mihomo", target: "clash" },
   { key: "clashr", label: "ClashR", target: "clashr" },
   { key: "singbox", label: "Sing-Box", target: "singbox" },
@@ -44,7 +51,13 @@ export const TARGET_OPTIONS: TargetOption[] = [
   { key: "surge3", label: "Surge 3", target: "surge", ver: "3" },
   { key: "trojan", label: "Trojan", target: "trojan" },
   { key: "ssr", label: "ShadowsocksR", target: "ssr" },
-  { key: "mixed", label: "混合订阅（mixed）", target: "mixed" },
+  {
+    key: "mixed",
+    get label() {
+      return t("混合订阅（mixed）");
+    },
+    target: "mixed",
+  },
   { key: "surfboard", label: "Surfboard", target: "surfboard" },
   { key: "quan", label: "Quantumult", target: "quan" },
   { key: "quanx", label: "Quantumult X", target: "quanx" },
@@ -94,14 +107,14 @@ export type FormErrors = Partial<Record<"sourceSubUrl" | "targetKey" | "interval
 export function validateConverterForm(form: ConverterForm): FormErrors {
   const errors: FormErrors = {};
   if (!form.sourceSubUrl.trim()) {
-    errors.sourceSubUrl = "请填写订阅链接或单节点链接";
+    errors.sourceSubUrl = t("请填写订阅链接或单节点链接");
   }
   if (!form.targetKey) {
-    errors.targetKey = "请选择生成类型";
+    errors.targetKey = t("请选择生成类型");
   }
   const interval = form.interval.trim();
   if (interval && (!/^[1-9]\d*$/.test(interval) || Number(interval) > 3650)) {
-    errors.interval = "更新间隔需为 1–3650 的整数天数";
+    errors.interval = t("更新间隔需为 1–3650 的整数天数");
   }
   return errors;
 }
@@ -175,26 +188,26 @@ function readBool(params: URLSearchParams, key: string, fallback: boolean): bool
 /** Parse a /sub?... long link client-side. Short links are intentionally not resolved. */
 export function parseSubPath(raw: string): ConverterForm {
   const trimmed = raw.trim();
-  if (!trimmed) throw new Error("请粘贴订阅转换链接");
+  if (!trimmed) throw new Error(t("请粘贴订阅转换链接"));
   let parsed: URL;
   try {
     parsed = new URL(trimmed, "http://subgate.local");
   } catch {
-    throw new Error("链接格式不正确，请粘贴完整的 /sub?... 链接");
+    throw new Error(t("链接格式不正确，请粘贴完整的 /sub?... 链接"));
   }
   if (parsed.pathname.startsWith("/d/")) {
-    throw new Error("为保护订阅地址隐私，公开页不会解析短链背后的原始地址，请粘贴完整的 /sub?... 链接。");
+    throw new Error(t("为保护订阅地址隐私，公开页不会解析短链背后的原始地址，请粘贴完整的 /sub?... 链接。"));
   }
   if (parsed.pathname !== "/sub") {
-    throw new Error("请输入 /sub?... 格式的转换链接");
+    throw new Error(t("请输入 /sub?... 格式的转换链接"));
   }
 
   const params = parsed.searchParams;
   const targetRaw = (params.get("target") ?? "").trim().toLowerCase();
-  if (!targetRaw) throw new Error("链接缺少 target 参数");
+  if (!targetRaw) throw new Error(t("链接缺少 target 参数"));
   const candidates = TARGET_OPTIONS.filter((option) => option.target === targetRaw);
   const first = candidates[0];
-  if (!first) throw new Error(`暂不支持解析该生成类型：${targetRaw}`);
+  if (!first) throw new Error(t("暂不支持解析该生成类型：{target}", { target: targetRaw }));
   const ver = (params.get("ver") ?? "").trim();
   const option =
     targetRaw === "surge" && ver
@@ -202,7 +215,7 @@ export function parseSubPath(raw: string): ConverterForm {
       : first;
 
   const urlValue = params.get("url");
-  if (!urlValue || !urlValue.trim()) throw new Error("链接缺少 url 参数");
+  if (!urlValue || !urlValue.trim()) throw new Error(t("链接缺少 url 参数"));
 
   const form = createDefaultForm();
   form.targetKey = option.key;

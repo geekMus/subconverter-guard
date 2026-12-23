@@ -689,6 +689,10 @@ pub struct RuntimeSettings {
     pub remote_configs: Vec<RemoteConfigItem>,
     /// 公开页远程配置标签颜色选择器的预设色板（#rrggbb）
     pub remote_config_tag_palette: Vec<String>,
+    /// 是否启用节点脱敏模式（网关代拉真订阅，后端只接触假订阅）
+    pub node_mask_enabled: bool,
+    /// 节点脱敏模式回调基础地址（必须是后端可访问的 http(s)://域名[:端口]）
+    pub node_mask_public_base_url: String,
 }
 
 impl Default for RuntimeSettings {
@@ -723,6 +727,8 @@ impl Default for RuntimeSettings {
             short_link_create_per_minute: 10,
             remote_configs: default_remote_configs(),
             remote_config_tag_palette: default_remote_config_tag_palette(),
+            node_mask_enabled: false,
+            node_mask_public_base_url: String::new(),
         }
     }
 }

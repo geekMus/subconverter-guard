@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { localeTag, t } from "@shared/i18n";
 import type { StorageCleanupResult, StorageCleanupTarget, StorageOverview } from "@shared/types";
 import { Database, RefreshCw, Trash2 } from "lucide-vue-next";
 import { computed, onMounted, ref } from "vue";
@@ -21,43 +22,112 @@ interface TableMeta {
   target?: StorageCleanupTarget;
 }
 
+function protectedMeta(): TableMeta {
+  return {
+    get label() {
+      return t("受保护数据");
+    },
+    get hint() {
+      return t("受保护，清理时不会删除");
+    },
+  };
+}
+
 const TABLE_META: Record<string, TableMeta> = {
   request_logs: {
-    label: "请求日志",
-    hint: "客户端请求、订阅识别与转换结果记录",
+    get label() {
+      return t("请求日志");
+    },
+    get hint() {
+      return t("客户端请求、订阅识别与转换结果记录");
+    },
     target: "requestLogs",
   },
   admin_audit: {
-    label: "操作记录",
-    hint: "管理员登录与后台操作审计",
+    get label() {
+      return t("操作记录");
+    },
+    get hint() {
+      return t("管理员登录与后台操作审计");
+    },
     target: "auditLogs",
   },
   ip_geo: {
-    label: "IP 归属地缓存",
-    hint: "公网 IP 归属地查询结果（缓存 30 天）",
+    get label() {
+      return t("IP 归属地缓存");
+    },
+    get hint() {
+      return t("公网 IP 归属地查询结果（缓存 30 天）");
+    },
     target: "ipGeoCache",
   },
   subscription_snapshots: {
-    label: "订阅快照",
-    hint: "订阅响应原文（压缩/可选加密）与去重记录",
+    get label() {
+      return t("订阅快照");
+    },
+    get hint() {
+      return t("订阅响应原文（压缩/可选加密）与去重记录");
+    },
     target: "subscriptionSnapshots",
   },
   subscription_nodes: {
-    label: "订阅节点解析",
-    hint: "随订阅快照一起清理",
+    get label() {
+      return t("订阅节点解析");
+    },
+    get hint() {
+      return t("随订阅快照一起清理");
+    },
   },
-  blacklist: { label: "黑名单规则", hint: "受保护，清理时不会删除" },
-  backends: { label: "后端", hint: "受保护，清理时不会删除" },
-  settings: { label: "系统设置", hint: "受保护，清理时不会删除" },
-  admin_remember_tokens: { label: "记住登录令牌", hint: "受保护，清理时不会删除" },
+  blacklist: {
+    get label() {
+      return t("黑名单规则");
+    },
+    get hint() {
+      return t("受保护，清理时不会删除");
+    },
+  },
+  backends: {
+    get label() {
+      return t("后端");
+    },
+    get hint() {
+      return t("受保护，清理时不会删除");
+    },
+  },
+  settings: {
+    get label() {
+      return t("系统设置");
+    },
+    get hint() {
+      return t("受保护，清理时不会删除");
+    },
+  },
+  admin_remember_tokens: {
+    get label() {
+      return t("记住登录令牌");
+    },
+    get hint() {
+      return t("受保护，清理时不会删除");
+    },
+  },
 };
 
 const TARGET_LABELS: Record<StorageCleanupTarget, string> = {
-  requestLogs: "请求日志",
-  auditLogs: "操作记录",
-  ipGeoCache: "IP 归属地缓存",
-  subscriptionSnapshots: "订阅快照",
-  responseCache: "结果缓存",
+  get requestLogs() {
+    return t("请求日志");
+  },
+  get auditLogs() {
+    return t("操作记录");
+  },
+  get ipGeoCache() {
+    return t("IP 归属地缓存");
+  },
+  get subscriptionSnapshots() {
+    return t("订阅快照");
+  },
+  get responseCache() {
+    return t("结果缓存");
+  },
 };
 
 const ALL_TARGETS: StorageCleanupTarget[] = [
@@ -90,12 +160,12 @@ interface StorageTableRow {
   bytes: number | null;
 }
 
-const storageColumns: DataTableColumn<StorageTableRow>[] = [
-  { key: "item", label: "数据项", tdClass: "py-2", minWidth: 220, mobileMinWidth: 100 },
-  { key: "rows", label: "条数", align: "right", tdClass: "mono", width: 80, mobileWidth: 52 },
-  { key: "bytes", label: "占用", align: "right", tdClass: "mono", width: 90, mobileWidth: 72 },
-  { key: "actions", label: "操作", align: "right", fixed: "right", tdClass: "whitespace-nowrap", width: 86, mobileWidth: 68 },
-];
+const storageColumns = computed<DataTableColumn<StorageTableRow>[]>(() => [
+  { key: "item", label: t("数据项"), tdClass: "py-2", minWidth: 220, mobileMinWidth: 100 },
+  { key: "rows", label: t("条数"), align: "right", tdClass: "mono", width: 80, mobileWidth: 52 },
+  { key: "bytes", label: t("占用"), align: "right", tdClass: "mono", width: 90, mobileWidth: 72 },
+  { key: "actions", label: t("操作"), align: "right", fixed: "right", tdClass: "whitespace-nowrap", width: 86, mobileWidth: 68 },
+]);
 
 const storageRows = computed<StorageTableRow[]>(() => [
   ...detailRows.value.map((table) => ({
@@ -106,7 +176,7 @@ const storageRows = computed<StorageTableRow[]>(() => [
   })),
   {
     key: "response_cache",
-    meta: { label: "内存结果缓存", hint: "仅保存在进程内存中，重启后清空" },
+    meta: { label: t("内存结果缓存"), hint: t("仅保存在进程内存中，重启后清空") },
     rows: overview.value?.cacheEntries ?? 0,
     bytes: null,
   },
@@ -127,29 +197,33 @@ const hasClearableData = computed(() => {
 
 const confirmTitle = computed(() => {
   const targets = pendingTargets.value ?? [];
-  return targets.length === ALL_TARGETS.length ? "清理全部日志、快照与缓存" : "确认清理数据";
+  return targets.length === ALL_TARGETS.length ? t("清理全部日志、快照与缓存") : t("确认清理数据");
 });
 
 const confirmMessage = computed(() => {
   const targets = pendingTargets.value ?? [];
   if (targets.length === 0) return "";
-  const names = targets.map((target) => TARGET_LABELS[target]).join("、");
+  const names = targets.map((target) => TARGET_LABELS[target]).join(t("、"));
   const allSelected = targets.length === ALL_TARGETS.length;
   const notes: string[] = [];
   if (targets.includes("auditLogs")) {
-    notes.push("本次清理操作本身会保留一条新的操作记录");
+    notes.push(t("本次清理操作本身会保留一条新的操作记录"));
   }
   if (targets.includes("ipGeoCache")) {
-    notes.push("清理后再次查询 IP 归属地时会重新请求外部服务并写入缓存");
+    notes.push(t("清理后再次查询 IP 归属地时会重新请求外部服务并写入缓存"));
   }
   if (targets.includes("subscriptionSnapshots")) {
-    notes.push("已保存的订阅响应原文与节点解析结果不可恢复");
+    notes.push(t("已保存的订阅响应原文与节点解析结果不可恢复"));
   }
   const dbTouched = targets.some((target) => target !== "responseCache");
-  const suffix = dbTouched ? "，并压缩数据库释放磁盘空间" : "";
-  const list = allSelected ? "全部请求日志、操作记录、IP 归属地缓存、订阅快照与内存结果缓存" : names;
-  const noteText = notes.length > 0 ? `（${notes.join("；")}）` : "";
-  return `确认清空${list}${noteText}${suffix}？删除后无法恢复，后端、黑名单规则和系统设置会保留。`;
+  const suffix = dbTouched ? t("，并压缩数据库释放磁盘空间") : "";
+  const list = allSelected ? t("全部请求日志、操作记录、IP 归属地缓存、订阅快照与内存结果缓存") : names;
+  const noteText = notes.length > 0 ? t("（{notes}）", { notes: notes.join(t("；")) }) : "";
+  return t("确认清空{list}{notes}{suffix}？删除后无法恢复，后端、黑名单规则和系统设置会保留。", {
+    list,
+    notes: noteText,
+    suffix,
+  });
 });
 
 async function loadOverview() {
@@ -158,7 +232,7 @@ async function loadOverview() {
   try {
     overview.value = await api.storageOverview();
   } catch (err) {
-    loadError.value = err instanceof Error ? err.message : "未知错误";
+    loadError.value = err instanceof Error ? err.message : t("未知错误");
   } finally {
     loading.value = false;
   }
@@ -186,23 +260,37 @@ function closeConfirm() {
 function summarizeResult(result: StorageCleanupResult, targets: StorageCleanupTarget[]): string {
   const parts: string[] = [];
   if (targets.includes("requestLogs")) {
-    parts.push(`请求日志 ${result.clearedRequestLogs.toLocaleString()} 条`);
+    parts.push(
+      t("请求日志 {count} 条", {
+        count: result.clearedRequestLogs.toLocaleString(localeTag()),
+      }),
+    );
   }
   if (targets.includes("auditLogs")) {
-    parts.push(`操作记录 ${result.clearedAuditLogs.toLocaleString()} 条`);
+    parts.push(
+      t("操作记录 {count} 条", { count: result.clearedAuditLogs.toLocaleString(localeTag()) }),
+    );
   }
   if (targets.includes("ipGeoCache")) {
-    parts.push(`IP 归属地缓存 ${result.clearedIpGeo.toLocaleString()} 条`);
+    parts.push(
+      t("IP 归属地缓存 {count} 条", { count: result.clearedIpGeo.toLocaleString(localeTag()) }),
+    );
   }
   if (targets.includes("subscriptionSnapshots")) {
-    parts.push(`订阅快照 ${result.clearedSnapshots.toLocaleString()} 条`);
+    parts.push(
+      t("订阅快照 {count} 条", { count: result.clearedSnapshots.toLocaleString(localeTag()) }),
+    );
   }
   if (targets.includes("responseCache")) {
-    parts.push(`结果缓存 ${result.purgedCacheEntries.toLocaleString()} 条`);
+    parts.push(
+      t("结果缓存 {count} 条", { count: result.purgedCacheEntries.toLocaleString(localeTag()) }),
+    );
   }
   const reclaimed =
-    result.reclaimedBytes > 0 ? `，回收空间 ${formatBytes(result.reclaimedBytes)}` : "";
-  return `已清理 ${parts.join("、")}${reclaimed}`;
+    result.reclaimedBytes > 0
+      ? t("，回收空间 {size}", { size: formatBytes(result.reclaimedBytes) })
+      : "";
+  return t("已清理 {parts}{reclaimed}", { parts: parts.join(t("、")), reclaimed });
 }
 
 async function confirmCleanup() {
@@ -216,7 +304,13 @@ async function confirmCleanup() {
     emit("notify", summarizeResult(result, targets), "ok");
     emit("cleaned");
   } catch (err) {
-    emit("notify", `清理失败：${err instanceof Error ? err.message : "未知错误"}`, "err");
+    emit(
+      "notify",
+      t("清理失败：{reason}", {
+        reason: err instanceof Error ? err.message : t("未知错误"),
+      }),
+      "err",
+    );
   } finally {
     cleaning.value = false;
   }
@@ -228,107 +322,103 @@ onMounted(() => {
 </script>
 
 <template>
-  <section id="system-storage" class="st-card st-settings-section overflow-hidden lg:col-span-2">
-    <header class="st-settings-section-head">
-      <div class="min-w-0 flex-1">
-        <div class="flex items-center justify-between gap-3">
-          <div class="st-settings-head-main">
-            <span class="st-head-icon st-head-icon--amber"><Database class="h-3.5 w-3.5" /></span>
-            <h3>存储与数据</h3>
-          </div>
-          <UiButton :disabled="loading" @click="loadOverview" variant="quiet" size="sm" class="shrink-0">
-            <RefreshCw class="h-3.5 w-3.5" :class="{ 'animate-spin': loading }" />
-            刷新
-          </UiButton>
-        </div>
+  <section id="system-storage" class="st-flat-section lg:col-span-2">
+    <header class="st-flat-section-head">
+      <div class="st-card-head-main">
+        <span class="st-head-icon st-head-icon--amber"><Database class="h-3.5 w-3.5" /></span>
+        <h3 class="st-section-title">{{ t("存储与数据") }}</h3>
       </div>
+      <UiButton :disabled="loading" @click="loadOverview" variant="quiet" size="sm" class="shrink-0">
+        <RefreshCw class="h-3.5 w-3.5" :class="{ 'animate-spin': loading }" />
+        {{ t("刷新") }}
+      </UiButton>
     </header>
-    <div class="st-settings-section-body space-y-2.5">
+    <div class="space-y-2.5">
       <p v-if="loadError" class="text-xs text-danger">
-        加载存储信息失败：{{ loadError }}（可点击右上角刷新重试）
+        {{ t("加载存储信息失败：{error}（可点击右上角刷新重试）", { error: loadError }) }}
       </p>
       <div
         v-if="!overview && loading"
         class="flex items-center justify-center gap-2 py-8 text-xs text-ink-3"
       >
         <el-icon class="is-loading"><RefreshCw class="h-3.5 w-3.5" /></el-icon>
-        正在读取存储占用信息...
+        {{ t("正在读取存储占用信息...") }}
       </div>
 
       <template v-if="overview">
         <div class="st-storage-kpi-grid grid grid-cols-2 gap-2.5 xl:grid-cols-4">
-          <div class="rounded-field border border-line bg-soft px-3 py-2">
+          <div class="rounded-card border border-line bg-surface px-3 py-2">
             <div class="flex items-baseline justify-between gap-2">
-              <span class="text-[11px] tracking-[0.06em] text-ink-3">磁盘占用</span>
+              <span class="text-[11px] tracking-[0.06em] text-ink-3">{{ t("磁盘占用") }}</span>
               <span class="mono text-[15px] font-semibold text-ink">{{ formatBytes(overview.diskBytes) }}</span>
             </div>
             <p class="mt-0.5 truncate text-[11px] leading-relaxed text-ink-3">
-              <template v-if="overview.inMemory">内存数据库，不占用磁盘</template>
+              <template v-if="overview.inMemory">{{ t("内存数据库，不占用磁盘") }}</template>
               <template v-else>
-                主库 {{ formatBytes(overview.dbFileBytes) }} · WAL {{ formatBytes(overview.walBytes) }}
-                <template v-if="overview.shmBytes > 0"> · SHM {{ formatBytes(overview.shmBytes) }}</template>
+                {{ t("主库 {db} · WAL {wal}", { db: formatBytes(overview.dbFileBytes), wal: formatBytes(overview.walBytes) }) }}
+                <template v-if="overview.shmBytes > 0">{{ t(" · SHM {shm}", { shm: formatBytes(overview.shmBytes) }) }}</template>
               </template>
             </p>
           </div>
-          <div class="rounded-field border border-line bg-soft px-3 py-2">
+          <div class="rounded-card border border-line bg-surface px-3 py-2">
             <div class="flex items-baseline justify-between gap-2">
-              <span class="text-[11px] tracking-[0.06em] text-ink-3">数据库逻辑大小</span>
+              <span class="text-[11px] tracking-[0.06em] text-ink-3">{{ t("数据库逻辑大小") }}</span>
               <span class="mono text-[15px] font-semibold text-ink">{{ formatBytes(overview.logicalBytes) }}</span>
             </div>
             <p class="mt-0.5 truncate text-[11px] leading-relaxed text-ink-3">
-              空闲 {{ formatBytes(overview.freeBytes) }} 可回收
+              {{ t("空闲 {size} 可回收", { size: formatBytes(overview.freeBytes) }) }}
             </p>
           </div>
-          <div class="rounded-field border border-line bg-soft px-3 py-2">
+          <div class="rounded-card border border-line bg-surface px-3 py-2">
             <div class="flex items-baseline justify-between gap-2">
-              <span class="text-[11px] tracking-[0.06em] text-ink-3">请求日志</span>
+              <span class="text-[11px] tracking-[0.06em] text-ink-3">{{ t("请求日志") }}</span>
               <span class="mono text-[15px] font-semibold text-ink">
                 {{ overview.logStorage.totalLogs.toLocaleString() }}
-                <span class="text-[11px] font-normal text-ink-3">条</span>
+                <span class="text-[11px] font-normal text-ink-3">{{ t("条") }}</span>
               </span>
             </div>
             <p v-if="overview.logStorage.oldestTs" class="mono mt-0.5 truncate text-[11px] leading-relaxed text-ink-3">
-              {{ formatTime(overview.logStorage.oldestTs) }} ～ {{ overview.logStorage.newestTs ? formatTime(overview.logStorage.newestTs) : "—" }}
+              {{ formatTime(overview.logStorage.oldestTs) }} – {{ overview.logStorage.newestTs ? formatTime(overview.logStorage.newestTs) : "—" }}
             </p>
-            <p v-else class="mt-0.5 text-[11px] leading-relaxed text-ink-3">暂无请求日志</p>
+            <p v-else class="mt-0.5 text-[11px] leading-relaxed text-ink-3">{{ t("暂无请求日志") }}</p>
           </div>
-          <div class="rounded-field border border-line bg-soft px-3 py-2">
+          <div class="rounded-card border border-line bg-surface px-3 py-2">
             <div class="flex items-baseline justify-between gap-2">
-              <span class="text-[11px] tracking-[0.06em] text-ink-3">内存结果缓存</span>
+              <span class="text-[11px] tracking-[0.06em] text-ink-3">{{ t("内存结果缓存") }}</span>
               <span class="mono text-[15px] font-semibold text-ink">
                 {{ overview.cacheEntries.toLocaleString() }}
-                <span class="text-[11px] font-normal text-ink-3">条</span>
+                <span class="text-[11px] font-normal text-ink-3">{{ t("条") }}</span>
               </span>
             </div>
             <p class="mt-0.5 truncate text-[11px] leading-relaxed text-ink-3">
-              {{ overview.cacheEnabled ? `上限 ${overview.cacheMaxEntries.toLocaleString()} 条` : "当前未启用" }}
+              {{ overview.cacheEnabled ? t("上限 {count} 条", { count: overview.cacheMaxEntries.toLocaleString(localeTag()) }) : t("当前未启用") }}
             </p>
           </div>
         </div>
 
         <div
-          class="flex flex-wrap items-center gap-x-4 gap-y-1.5 rounded-field border border-line bg-soft px-3 py-2 text-[11px] text-ink-3"
+          class="flex flex-wrap items-center gap-x-4 gap-y-1.5 rounded-card border border-line bg-surface px-3 py-2 text-[11px] text-ink-3"
         >
           <span>
-            日志保留 <strong class="mono text-ink">{{ overview.logStorage.retentionDays }}</strong> 天 · 最多
-            <strong class="mono text-ink">{{ overview.logStorage.maxRows.toLocaleString() }}</strong> 条
+            {{ t("日志保留") }} <strong class="mono text-ink">{{ overview.logStorage.retentionDays }}</strong> {{ t("天 · 最多") }}
+            <strong class="mono text-ink">{{ overview.logStorage.maxRows.toLocaleString() }}</strong> {{ t("条") }}
           </span>
-          <span>每 {{ formatInterval(overview.logStorage.cleanupIntervalSec) }}自动清理</span>
+          <span>{{ t("每 {interval}自动清理", { interval: formatInterval(overview.logStorage.cleanupIntervalSec) }) }}</span>
           <span
             v-if="overview.logStorage.expiredLogs + overview.logStorage.overLimitLogs > 0"
             class="font-medium text-warn"
           >
-            待清理 {{ (overview.logStorage.expiredLogs + overview.logStorage.overLimitLogs).toLocaleString() }} 条
+            {{ t("待清理 {count} 条", { count: (overview.logStorage.expiredLogs + overview.logStorage.overLimitLogs).toLocaleString(localeTag()) }) }}
           </span>
-          <span v-if="overview.inMemory" class="font-medium text-warn">当前为内存数据库</span>
+          <span v-if="overview.inMemory" class="font-medium text-warn">{{ t("当前为内存数据库") }}</span>
         </div>
 
         <DataTable
-          class="rounded-field border border-line"
+          class="rounded-card border border-line bg-surface"
           :columns="storageColumns"
           :rows="storageRows"
           :row-key="(row) => row.key"
-          label="存储明细"
+          :label="t('存储明细')"
         >
           <template #cell-item="{ row: table }">
             <div class="flex flex-wrap items-baseline gap-x-2 text-[12px] text-ink">
@@ -348,7 +438,7 @@ onMounted(() => {
               variant="danger-quiet"
               size="sm"
             >
-              清空
+              {{ t("清空") }}
             </UiButton>
             <UiButton
               v-else-if="table.meta.target"
@@ -357,9 +447,9 @@ onMounted(() => {
               variant="danger-quiet"
               size="sm"
             >
-              清空
+              {{ t("清空") }}
             </UiButton>
-            <span v-else class="text-[11px] text-ink-3">保留</span>
+            <span v-else class="text-[11px] text-ink-3">{{ t("保留") }}</span>
           </template>
           <template #mobile="{ row: table }">
             <MobileCard compact>
@@ -375,7 +465,7 @@ onMounted(() => {
                   size="sm"
                   class="shrink-0"
                 >
-                  清空
+                  {{ t("清空") }}
                 </UiButton>
                 <UiButton
                   v-else-if="table.meta.target"
@@ -385,15 +475,15 @@ onMounted(() => {
                   size="sm"
                   class="shrink-0"
                 >
-                  清空
+                  {{ t("清空") }}
                 </UiButton>
-                <span v-else class="text-[11.5px] text-ink-3">保留</span>
+                <span v-else class="text-[11.5px] text-ink-3">{{ t("保留") }}</span>
               </template>
               <template #subtitle>{{ table.meta.hint }}</template>
               <div class="st-mcard-facts">
-                <span class="st-mcard-facts__item">条数 <span class="mono">{{ table.rows.toLocaleString() }}</span></span>
+                <span class="st-mcard-facts__item">{{ t("条数") }} <span class="mono">{{ table.rows.toLocaleString() }}</span></span>
                 <span class="st-mcard-facts__item">
-                  占用 <span class="mono">{{ table.bytes != null ? formatBytes(table.bytes) : "—" }}</span>
+                  {{ t("占用") }} <span class="mono">{{ table.bytes != null ? formatBytes(table.bytes) : "—" }}</span>
                 </span>
               </div>
             </MobileCard>
@@ -402,7 +492,7 @@ onMounted(() => {
 
         <div class="flex flex-wrap items-center justify-between gap-3">
           <p class="st-hint !mt-0">
-            清理后会自动压缩数据库；黑名单、后端、系统设置和登录令牌会保留。
+            {{ t("清理后会自动压缩数据库；黑名单、后端、系统设置和登录令牌会保留。") }}
           </p>
           <UiButton
             :disabled="cleaning || !hasClearableData"
@@ -412,7 +502,7 @@ onMounted(() => {
             class="shrink-0"
           >
             <Trash2 class="h-3.5 w-3.5" />
-            清理全部日志、快照与缓存
+            {{ t("清理全部日志、快照与缓存") }}
           </UiButton>
         </div>
       </template>
@@ -423,7 +513,7 @@ onMounted(() => {
     :open="pendingTargets !== null"
     :title="confirmTitle"
     :message="confirmMessage"
-    confirm-label="确认清理"
+    :confirm-label="t('确认清理')"
     :loading="cleaning"
     tone="danger"
     @update:open="(value) => !value && closeConfirm()"

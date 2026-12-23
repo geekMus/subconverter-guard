@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@shared/i18n";
 import type { TimeBucket } from "@shared/types";
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 
@@ -145,7 +146,7 @@ const tooltipStyle = computed(() => {
       :style="{ height: height + 'px' }"
       class="w-full select-none overflow-visible"
       role="img"
-      aria-label="请求趋势图"
+      :aria-label="t('请求趋势图')"
     >
       <!-- 横向网格与 Y 轴刻度 -->
       <g v-for="(tick, i) in yTicks" :key="tick + '-' + i">
@@ -243,7 +244,7 @@ const tooltipStyle = computed(() => {
       v-else
       class="flex min-h-[260px] items-center justify-center text-xs text-ink-3"
     >
-      暂无趋势数据
+      {{ t("暂无趋势数据") }}
     </div>
 
     <!-- Tooltip -->
@@ -258,21 +259,21 @@ const tooltipStyle = computed(() => {
         <div class="flex items-center justify-between gap-4">
           <span class="flex items-center gap-1.5 text-ink-3">
             <span class="h-2 w-2 rounded-full" style="background: var(--st-chart-1)" />
-            总计
+            {{ t("总计") }}
           </span>
           <strong class="mono text-ink">{{ activeBucket.total }}</strong>
         </div>
         <div class="flex items-center justify-between gap-4">
           <span class="flex items-center gap-1.5 text-ink-3">
             <span class="h-2 w-2 rounded-full" style="background: var(--st-danger)" />
-            拦截
+            {{ t("拦截") }}
           </span>
           <strong class="mono text-ink">{{ activeBucket.blocked }}</strong>
         </div>
         <div v-if="activeBucket.errors > 0" class="flex items-center justify-between gap-4">
           <span class="flex items-center gap-1.5 text-ink-3">
             <span class="h-2 w-2 rounded-full" style="background: var(--st-warn)" />
-            异常
+            {{ t("异常") }}
           </span>
           <strong class="mono text-ink">{{ activeBucket.errors }}</strong>
         </div>

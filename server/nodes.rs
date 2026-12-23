@@ -22,6 +22,23 @@ pub struct NodeParseOutcome {
     pub nodes: Vec<ParsedNode>,
 }
 
+fn starts_with_ignore_ascii_case(haystack: &str, prefix: &str) -> bool {
+    haystack
+        .as_bytes()
+        .get(..prefix.len())
+        .is_some_and(|head| head.eq_ignore_ascii_case(prefix.as_bytes()))
+}
+
+fn contains_ignore_ascii_case(haystack: &str, needle: &str) -> bool {
+    let hay = haystack.as_bytes();
+    let needle = needle.as_bytes();
+    if needle.is_empty() {
+        return true;
+    }
+    hay.windows(needle.len())
+        .any(|window| window.eq_ignore_ascii_case(needle))
+}
+
 fn truncate_error(raw: &str) -> String {
     let mut out: String = raw.chars().take(200).collect();
     if raw.chars().count() > 200 {
@@ -104,27 +121,25 @@ fn json_path<'a>(mut value: &'a Value, path: &[&str]) -> Option<&'a Value> {
 }
 
 fn is_builtin_outbound(obj: &Map<String, Value>) -> bool {
-    let kind = obj
-        .get("type")
-        .and_then(Value::as_str)
-        .unwrap_or("")
-        .to_ascii_lowercase();
-    let tag = obj
-        .get("tag")
-        .and_then(Value::as_str)
-        .unwrap_or("")
-        .to_ascii_lowercase();
-    matches!(
-        kind.as_str(),
-        "direct"
-            | "block"
-            | "dns"
-            | "selector"
-            | "urltest"
-            | "freedom"
-            | "blackhole"
-            | "loopback"
-    ) || matches!(tag.as_str(), "direct" | "block" | "dns-out" | "dns")
+    let kind = obj.get("type").and_then(Value::as_str).unwrap_or("");
+    let tag = obj.get("tag").and_then(Value::as_str).unwrap_or("");
+    const BUILTIN_KINDS: &[&str] = &[
+        "direct",
+        "block",
+        "dns",
+        "selector",
+        "urltest",
+        "freedom",
+        "blackhole",
+        "loopback",
+    ];
+    const BUILTIN_TAGS: &[&str] = &["direct", "block", "dns-out", "dns"];
+    BUILTIN_KINDS
+        .iter()
+        .any(|candidate| kind.eq_ignore_ascii_case(candidate))
+        || BUILTIN_TAGS
+            .iter()
+            .any(|candidate| tag.eq_ignore_ascii_case(candidate))
 }
 
 fn json_object_node(value: &Value, index: usize) -> Option<ParsedNode> {
@@ -259,10 +274,10 @@ fn yaml_port(value: Option<&YamlValue>) -> Option<u16> {
 
 fn has_clash_markers(text: &str) -> bool {
     text.lines().any(|line| {
-        let lower = line.trim_start().to_ascii_lowercase();
-        lower.starts_with("proxies:")
-            || lower.starts_with("proxy-groups:")
-            || lower.starts_with("proxy-providers:")
+        let trimmed = line.trim_start();
+        starts_with_ignore_ascii_case(trimmed, "proxies:")
+            || starts_with_ignore_ascii_case(trimmed, "proxy-groups:")
+            || starts_with_ignore_ascii_case(trimmed, "proxy-providers:")
     })
 }
 
@@ -297,17 +312,34 @@ fn parse_clash_yaml(text: &str) -> NodeParseOutcome {
             failed += 1;
             continue;
         };
-        let name = yaml_get(entry, "name").and_then(yaml_scalar_string);
-        let protocol = yaml_get(entry, "type")
-            .or_else(|| yaml_get(entry, "protocol"))
+        let mut name_value: Option<&YamlValue> = None;
+        let mut type_value: Option<&YamlValue> = None;
+        let mut protocol_value: Option<&YamlValue> = None;
+        let mut server_value: Option<&YamlValue> = None;
+        let mut address_value: Option<&YamlValue> = None;
+        let mut port_value: Option<&YamlValue> = None;
+        for (key, value) in entry.iter() {
+            match key.as_str() {
+                Some("name") => name_value = Some(value),
+                Some("type") => type_value = Some(value),
+                Some("protocol") => protocol_value = Some(value),
+                Some("server") => server_value = Some(value),
+                Some("address") => address_value = Some(value),
+                Some("port") => port_value = Some(value),
+                _ => {}
+            }
+        }
+        let name = name_value.and_then(yaml_scalar_string);
+        let protocol = type_value
+            .or(protocol_value)
             .and_then(yaml_scalar_string)
             .unwrap_or_default()
             .to_ascii_lowercase();
-        let server = yaml_get(entry, "server")
-            .or_else(|| yaml_get(entry, "address"))
+        let server = server_value
+            .or(address_value)
             .and_then(yaml_scalar_string)
             .unwrap_or_default();
-        let port = yaml_port(yaml_get(entry, "port"));
+        let port = yaml_port(port_value);
         if server.is_empty() && protocol.is_empty() {
             failed += 1;
             continue;
@@ -350,10 +382,8 @@ fn parse_host_port(raw: &str) -> (String, Option<u16>) {
 }
 
 fn is_direct_marker(raw: &str) -> bool {
-    matches!(
-        raw.trim().trim_matches(['"', '\'']).to_ascii_lowercase().as_str(),
-        "direct" | "reject"
-    )
+    let value = raw.trim().trim_matches(['"', '\'']);
+    value.eq_ignore_ascii_case("direct") || value.eq_ignore_ascii_case("reject")
 }
 
 fn parse_ini_nodes(text: &str) -> Option<NodeParseOutcome> {
@@ -378,18 +408,16 @@ fn parse_ini_nodes(text: &str) -> Option<NodeParseOutcome> {
             continue;
         }
         if line.starts_with('[') && line.ends_with(']') {
-            match line.to_ascii_lowercase().as_str() {
-                "[proxy]" => {
-                    section = Some(Section::Surge);
-                    found = true;
-                    saw_surge = true;
-                }
-                "[server_local]" => {
-                    section = Some(Section::QuantumultX);
-                    found = true;
-                    saw_qx = true;
-                }
-                _ => section = None,
+            if line.eq_ignore_ascii_case("[proxy]") {
+                section = Some(Section::Surge);
+                found = true;
+                saw_surge = true;
+            } else if line.eq_ignore_ascii_case("[server_local]") {
+                section = Some(Section::QuantumultX);
+                found = true;
+                saw_qx = true;
+            } else {
+                section = None;
             }
             continue;
         }
@@ -780,11 +808,7 @@ pub fn parse_subscription_nodes(body: &[u8], content_type: Option<&str>) -> Node
     if body.is_empty() {
         return unsupported("unknown", "响应内容为空");
     }
-    if content_type
-        .unwrap_or("")
-        .to_ascii_lowercase()
-        .contains("text/html")
-    {
+    if content_type.is_some_and(|value| contains_ignore_ascii_case(value, "text/html")) {
         return unsupported("html", "HTML 页面不是订阅配置");
     }
     let text = String::from_utf8_lossy(body);
@@ -792,8 +816,9 @@ pub fn parse_subscription_nodes(body: &[u8], content_type: Option<&str>) -> Node
     if trimmed.is_empty() {
         return unsupported("unknown", "响应内容为空");
     }
-    let prefix: String = trimmed.chars().take(32).collect::<String>().to_ascii_lowercase();
-    if prefix.starts_with("<!doctype html") || prefix.starts_with("<html") {
+    if starts_with_ignore_ascii_case(trimmed, "<!doctype html")
+        || starts_with_ignore_ascii_case(trimmed, "<html")
+    {
         return unsupported("html", "HTML 页面不是订阅配置");
     }
     parse_content(trimmed, 0)

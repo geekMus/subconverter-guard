@@ -21,8 +21,9 @@
     "build": "bun run build:web && bun run build:server",
     "typecheck": "vue-tsc -p tsconfig.web.json --noEmit",
     "check:workflows": "bun run scripts/check-workflows.ts",
+    "check:i18n": "bun run scripts/check-i18n.ts",
     "check:rust": "cargo clippy --all-targets -- -D warnings",
-    "check": "bun run check:workflows && bun run typecheck && bun run build:web",
+    "check": "bun run check:i18n && bun run check:workflows && bun run typecheck && bun run build:web",
     "test": "cargo test"
   },
   "dependencies": {

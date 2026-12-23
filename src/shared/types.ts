@@ -223,6 +223,84 @@ export interface RuntimeSettings {
   shortLinkCreatePerMinute: number;
   remoteConfigs: RemoteConfigItem[];
   remoteConfigTagPalette: string[];
+  nodeMaskEnabled: boolean;
+  nodeMaskPublicBaseUrl: string;
+}
+
+export interface NodeMaskEvent {
+  at: number;
+  stage: string;
+  label: string;
+  detail?: string | null;
+}
+
+export interface NodeMaskTaskDetail {
+  placeholder: string;
+  kind: "host" | "port" | "path" | "uuid" | "credential" | string;
+  hint: string;
+  length: number;
+  occurrences: number;
+  restored: number;
+}
+
+export interface NodeMaskDetailSummary {
+  uniqueValues: number;
+  storedValues: number;
+  truncated: boolean;
+  hosts: number;
+  ports: number;
+  paths: number;
+  uuids: number;
+  credentials: number;
+  callbacks: number;
+  replacedTotal: number;
+  usedValues: number;
+  verified: boolean;
+}
+
+export interface NodeMaskTask {
+  id: number;
+  startedAt: number;
+  updatedAt: number;
+  finishedAt: number | null;
+  status: "running" | "success" | "failed" | string;
+  stage: string;
+  stageLabel: string;
+  progress: number;
+  target: string;
+  shortCode: string | null;
+  sourceCount: number | null;
+  nodeCount: number | null;
+  backendName: string | null;
+  durationMs: number | null;
+  error: string | null;
+  events: NodeMaskEvent[];
+  detailSummary?: NodeMaskDetailSummary;
+  details?: NodeMaskTaskDetail[];
+}
+
+export interface NodeMaskStats {
+  totalTasks: number;
+  succeeded: number;
+  failed: number;
+  nodesMasked: number;
+  activeTasks: number;
+  tokensActive: number;
+  bytesActive: number;
+  tokensCreated: number;
+  callbackHits: number;
+  tokensRemoved: number;
+  tokensExpired: number;
+}
+
+export interface NodeMaskStatus {
+  enabled: boolean;
+  publicBaseUrl: string;
+  callbackPathPrefix: string;
+  requiresReachableDomain: boolean;
+  active: NodeMaskTask[];
+  recent: NodeMaskTask[];
+  stats: NodeMaskStats;
 }
 
 export interface ShortLinkRecord {
@@ -502,6 +580,7 @@ export interface CatalogEngine {
   protocol: string;
   image: string;
   imageRepository?: string;
+  imageRepositories?: string[];
   images?: CatalogImagePreset[];
   defaultPort: number;
   containerPort: number;
@@ -750,3 +829,91 @@ export interface WeightSuggestionsResponse {
   items: WeightSuggestionItem[];
   notes: string[];
 }
+
+export interface AggSourceView {
+  id: number;
+  name: string;
+  url: string;
+  host: string;
+  userAgent: string;
+  note: string;
+  enabled: boolean;
+  sortOrder: number;
+  lastFetchAt: number | null;
+  lastStatus: string;
+  lastError: string;
+  format: string;
+  nodeCount: number;
+  upload: number | null;
+  download: number | null;
+  total: number | null;
+  expireAt: number | null;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface AggSourceListResponse {
+  items: AggSourceView[];
+}
+
+export interface AggSourceInput {
+  name?: string;
+  url?: string;
+  userAgent?: string;
+  note?: string;
+  enabled?: boolean;
+}
+
+export interface AggRefreshResult {
+  ok: boolean;
+  error: string;
+  source: AggSourceView;
+}
+
+export interface AggRefreshAllResponse {
+  ok: boolean;
+  refreshed: number;
+  failed: number;
+  items: AggSourceView[];
+}
+
+export interface AggProfileGroup {
+  name: string;
+  count: number;
+}
+
+export interface AggProfileView {
+  id: number;
+  name: string;
+  description: string;
+  token: string;
+  link: string;
+  enabled: boolean;
+  sortOrder: number;
+  sourceIds: number[];
+  sourceCount: number;
+  includeKeywords: string;
+  excludeKeywords: string;
+  regionGroups: boolean;
+  nodeCount: number;
+  groups: AggProfileGroup[];
+  lastAccessAt: number | null;
+  accessCount: number;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface AggProfileListResponse {
+  items: AggProfileView[];
+}
+
+export interface AggProfileInput {
+  name?: string;
+  description?: string;
+  sourceIds?: number[];
+  includeKeywords?: string;
+  excludeKeywords?: string;
+  regionGroups?: boolean;
+  enabled?: boolean;
+}
+

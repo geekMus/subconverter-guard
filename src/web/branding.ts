@@ -1,4 +1,5 @@
-import { reactive } from "vue";
+import { locale, t } from "@shared/i18n";
+import { reactive, watch } from "vue";
 import defaultBrandIcon from "./assets/brand-mark.svg";
 
 export const DEFAULT_BRAND_NAME = "Subgate";
@@ -16,7 +17,7 @@ export function normalizeBrandName(value?: string | null): string {
 
 export function applyDocumentBranding() {
   if (typeof document === "undefined") return;
-  document.title = `${branding.name} · 订阅转换防护后台`;
+  document.title = t("{name} · 订阅转换防护后台", { name: branding.name });
   const href = branding.icon || defaultBrandIcon;
   let link = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
   if (!link) {
@@ -40,3 +41,5 @@ export function applyBranding(input?: { brandName?: string | null; brandIcon?: s
   branding.icon = (input.brandIcon ?? "").trim();
   applyDocumentBranding();
 }
+
+watch(locale, () => applyDocumentBranding());

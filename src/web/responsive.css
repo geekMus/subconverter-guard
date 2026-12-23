@@ -297,7 +297,8 @@
     height: 36px;
     margin: -4px -6px 0 0;
   }
-  .el-button.st-el-icon-btn.st-sub-copy {
+  .el-button.st-el-icon-btn.st-sub-copy,
+  .el-button.st-btn.st-sub-copy {
     display: none;
   }
 

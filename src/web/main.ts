@@ -20,11 +20,35 @@ import { ElSwitch } from "element-plus/es/components/switch/index";
 import { ElTable, ElTableColumn } from "element-plus/es/components/table/index";
 import { ElTag } from "element-plus/es/components/tag/index";
 import { ElUpload } from "element-plus/es/components/upload/index";
+import en from "element-plus/es/locale/lang/en";
 import zhCn from "element-plus/es/locale/lang/zh-cn";
-import "element-plus/dist/index.css";
+import "element-plus/es/components/alert/style/css";
+import "element-plus/es/components/button/style/css";
+import "element-plus/es/components/checkbox/style/css";
+import "element-plus/es/components/dialog/style/css";
+import "element-plus/es/components/empty/style/css";
+import "element-plus/es/components/icon/style/css";
+import "element-plus/es/components/input/style/css";
+import "element-plus/es/components/input-number/style/css";
+import "element-plus/es/components/loading/style/css";
+import "element-plus/es/components/menu/style/css";
+import "element-plus/es/components/message/style/css";
+import "element-plus/es/components/pagination/style/css";
+import "element-plus/es/components/popover/style/css";
+import "element-plus/es/components/segmented/style/css";
+import "element-plus/es/components/select/style/css";
+import "element-plus/es/components/skeleton/style/css";
+import "element-plus/es/components/switch/style/css";
+import "element-plus/es/components/table/style/css";
+import "element-plus/es/components/tag/style/css";
+import "element-plus/es/components/upload/style/css";
 import "element-plus/theme-chalk/dark/css-vars.css";
 import { createApp, h } from "vue";
+import { initLocale, locale } from "@shared/i18n";
+import { sharedEnglishMessages } from "@shared/i18n.en";
 import App from "./App.vue";
+import { applyDocumentBranding } from "./branding";
+import { webEnglishMessages } from "./i18n/messages";
 import { installInputBlurScrollReset } from "./inputScroll";
 import { initializeTheme } from "./theme";
 import "./style.css";
@@ -32,11 +56,14 @@ import "./element.css";
 import "./responsive.css";
 import "./clarity.css";
 
+initLocale({ ...sharedEnglishMessages, ...webEnglishMessages });
 initializeTheme();
 installInputBlurScrollReset();
+applyDocumentBranding();
 
 const app = createApp({
-  render: () => h(ElConfigProvider, { locale: zhCn }, { default: () => h(App) }),
+  render: () =>
+    h(ElConfigProvider, { locale: locale.value === "en" ? en : zhCn }, { default: () => h(App) }),
 });
 for (const component of [
   ElAlert,

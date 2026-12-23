@@ -1,5 +1,7 @@
 <script setup lang="ts">
+import { acceptLanguage, locale, localeTag, t } from "@shared/i18n";
 import {
+  Check,
   ChevronDown,
   ClipboardPaste,
   Copy,
@@ -11,12 +13,14 @@ import {
   SlidersHorizontal,
   Sun,
 } from "lucide-vue-next";
-import { ElMessage } from "element-plus";
-import { computed, nextTick, onMounted, reactive, ref } from "vue";
+import { ElMessage } from "element-plus/es/components/message/index";
+import { computed, nextTick, onMounted, reactive, ref, watch } from "vue";
 import { tagStyle } from "../shared/remoteConfig";
 import type { RemoteConfigGroup, RemoteConfigTag } from "../shared/types";
 import defaultBrandIcon from "../web/assets/brand-mark.svg";
 import { copyToClipboard } from "../web/clipboard";
+import { useCopyFeedback } from "../web/composables/useCopyFeedback";
+import LocaleToggle from "../web/components/ui/LocaleToggle.vue";
 import { getRequestedThemePreference, setThemePreference, themePreference } from "../web/theme";
 import PubHelp from "./PubHelp.vue";
 import PubTextarea from "./PubTextarea.vue";
@@ -48,11 +52,11 @@ type ThemeOption = {
   icon: typeof Monitor;
 };
 
-const THEME_OPTIONS: ThemeOption[] = [
-  { value: "system", label: "跟随系统", icon: Monitor },
-  { value: "light", label: "浅色", icon: Sun },
-  { value: "dark", label: "深色", icon: Moon },
-];
+const THEME_OPTIONS = computed<ThemeOption[]>(() => [
+  { value: "system", label: t("跟随系统"), icon: Monitor },
+  { value: "light", label: t("浅色"), icon: Sun },
+  { value: "dark", label: t("深色"), icon: Moon },
+]);
 
 const ADVANCED_TEXT_FIELDS = [
   "includeRemarks",
@@ -103,6 +107,7 @@ const shortExpiresAt = ref<number | null>(null);
 const shortTtlDays = ref<number | null>(null);
 const shortError = ref("");
 const creatingShort = ref(false);
+const { isCopied, markCopied, clearCopyFeedback } = useCopyFeedback();
 const sourceRef = ref<{ focus: () => void } | null>(null);
 const parseOpen = ref(false);
 const parseInput = ref("");
@@ -193,9 +198,13 @@ const brandName = computed(() => config.brandName.trim() || "Subgate");
 const brandIconSrc = computed(() => config.brandIcon.trim() || defaultBrandIcon);
 const usingDefaultBrandIcon = computed(() => !config.brandIcon.trim());
 const currentTheme = computed(
-  () => THEME_OPTIONS.find((option) => option.value === themePreference.value) ?? THEME_OPTIONS[0]!,
+  () =>
+    THEME_OPTIONS.value.find((option) => option.value === themePreference.value) ??
+    THEME_OPTIONS.value[0]!,
 );
-const currentThemeTitle = computed(() => `当前主题：${currentTheme.value.label}，点击切换`);
+const currentThemeTitle = computed(() =>
+  t("当前主题：{theme}，点击切换", { theme: currentTheme.value.label }),
+);
 const remoteConfigValue = computed({
   get: () => form.remoteConfig ?? "",
   set: (value: string | undefined | null) => {
@@ -239,8 +248,8 @@ const shortStale = computed(
 const shortRenewalHint = computed(() => {
   const days = shortTtlDays.value ?? config.shortLink.defaultTtlDays;
   return config.shortLink.slidingRenewal
-    ? `访问后自动顺延 ${days} 天`
-    : `固定 ${days} 天，不自动续期`;
+    ? t("访问后自动顺延 {days} 天", { days })
+    : t("固定 {days} 天，不自动续期", { days });
 });
 const outputReady = computed(() => Boolean(longUrl.value || shortUrl.value));
 
@@ -266,6 +275,7 @@ function resetResult() {
   shortExpiresAt.value = null;
   shortTtlDays.value = null;
   shortError.value = "";
+  clearCopyFeedback();
 }
 
 function applyForm(next: ConverterForm) {
@@ -279,7 +289,7 @@ function resetForm() {
   next.remoteConfig = defaultRemoteConfig.value;
   applyForm(next);
   advancedOpen.value = false;
-  notify("已重置为默认参数");
+  notify(t("已重置为默认参数"));
 }
 
 function ensureValid(): boolean {
@@ -287,7 +297,7 @@ function ensureValid(): boolean {
   const next = validateConverterForm(form);
   Object.assign(errors, next);
   if (Object.keys(next).length > 0) {
-    notify(Object.values(next)[0] ?? "请检查填写内容", "err");
+    notify(Object.values(next)[0] ?? t("请检查填写内容"), "err");
     if (next.sourceSubUrl) {
       advancedOpen.value = false;
       void nextTick(() => sourceRef.value?.focus());
@@ -298,13 +308,14 @@ function ensureValid(): boolean {
   return true;
 }
 
-async function copyText(text: string, label: string) {
+async function copyText(text: string, label: string, key: string) {
   if (!text) return;
   try {
     await copyToClipboard(text);
-    notify(`已复制${label}`);
+    markCopied(key);
+    notify(t("已复制{label}", { label }));
   } catch {
-    notify("复制失败，请手动复制", "err");
+    notify(t("复制失败，请手动复制"), "err");
   }
 }
 
@@ -319,13 +330,13 @@ async function generateLong() {
     shortExpiresAt.value = null;
     shortTtlDays.value = null;
   }
-  await copyText(longUrl.value, "订阅链接");
+  await copyText(longUrl.value, t("订阅链接"), "long");
 }
 
 async function generateShort() {
   if (creatingShort.value) return;
   if (!config.shortLink.enabled) {
-    notify("短链功能已关闭，无法生成", "err");
+    notify(t("短链功能已关闭，无法生成"), "err");
     return;
   }
   if (!ensureValid()) return;
@@ -335,7 +346,11 @@ async function generateShort() {
     const path = buildSubPath(form);
     const res = await fetch("/api/public/short-links", {
       method: "POST",
-      headers: { "Content-Type": "application/json", Accept: "application/json" },
+      headers: {
+        "Content-Type": "application/json",
+        Accept: "application/json",
+        "Accept-Language": acceptLanguage(),
+      },
       body: JSON.stringify({ targetPath: path }),
     });
     const data = (await res.json().catch(() => ({}))) as {
@@ -347,10 +362,14 @@ async function generateShort() {
       error?: unknown;
     };
     if (!res.ok) {
-      throw new Error(typeof data.error === "string" ? data.error : `短链接生成失败（${res.status}）`);
+      throw new Error(
+        typeof data.error === "string"
+          ? data.error
+          : t("短链接生成失败（{status}）", { status: res.status }),
+      );
     }
     if (typeof data.path !== "string" || !data.path.startsWith("/d/")) {
-      throw new Error("短链接生成失败，请稍后重试");
+      throw new Error(t("短链接生成失败，请稍后重试"));
     }
     const reused = data.reused === true;
     longPath.value = path;
@@ -362,12 +381,13 @@ async function generateShort() {
       typeof data.ttlDays === "number" ? data.ttlDays : config.shortLink.defaultTtlDays;
     try {
       await copyToClipboard(shortUrl.value);
-      notify(reused ? "已复用现有短链接并复制" : "短链接已生成并复制");
+      markCopied("short");
+      notify(reused ? t("已复用现有短链接并复制") : t("短链接已生成并复制"));
     } catch {
-      notify(reused ? "已复用现有短链接，请手动复制" : "短链接已生成，请手动复制");
+      notify(reused ? t("已复用现有短链接，请手动复制") : t("短链接已生成，请手动复制"));
     }
   } catch (error) {
-    shortError.value = error instanceof Error ? error.message : "短链接生成失败，请稍后重试";
+    shortError.value = error instanceof Error ? error.message : t("短链接生成失败，请稍后重试");
     notify(shortError.value, "err");
   } finally {
     creatingShort.value = false;
@@ -397,15 +417,15 @@ function confirmParse() {
     const next = parseSubPath(parseInput.value);
     applyForm(next);
     parseOpen.value = false;
-    notify("已解析，参数已填入表单");
+    notify(t("已解析，参数已填入表单"));
   } catch (error) {
-    parseError.value = error instanceof Error ? error.message : "解析失败，请检查链接";
+    parseError.value = error instanceof Error ? error.message : t("解析失败，请检查链接");
   }
 }
 
 function formatDateTime(ms: number | null): string {
   if (ms === null) return "—";
-  return new Intl.DateTimeFormat("zh-CN", {
+  return new Intl.DateTimeFormat(localeTag(), {
     year: "numeric",
     month: "2-digit",
     day: "2-digit",
@@ -434,7 +454,7 @@ function parseVersionEndpoint(raw: string): { version: string; provider: string 
 async function loadServiceVersion() {
   try {
     const res = await fetch("/version", {
-      headers: { Accept: "text/plain" },
+      headers: { Accept: "text/plain", "Accept-Language": acceptLanguage() },
       cache: "no-store",
     });
     if (!res.ok) return;
@@ -448,7 +468,9 @@ async function loadServiceVersion() {
 
 function applyBrand() {
   const name = config.brandName.trim() || "Subgate";
-  document.title = `${name} · 订阅转换`;
+  document.title = t("{name} · 订阅转换", { name });
+  const description = document.head.querySelector<HTMLMetaElement>('meta[name="description"]');
+  if (description) description.content = t("在线订阅转换与本站短链工具");
   const href = config.brandIcon.trim() || defaultBrandIcon;
   let link = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
   if (!link) {
@@ -466,10 +488,14 @@ function applyBrand() {
   link.href = href;
 }
 
+watch(locale, () => applyBrand());
+
 onMounted(async () => {
   void loadServiceVersion();
   try {
-    const res = await fetch("/api/public/config", { headers: { Accept: "application/json" } });
+    const res = await fetch("/api/public/config", {
+      headers: { Accept: "application/json", "Accept-Language": acceptLanguage() },
+    });
     if (res.ok) {
       const data = (await res.json()) as Partial<PublicConfig>;
       if (typeof data.brandName === "string") config.brandName = data.brandName;
@@ -520,7 +546,7 @@ onMounted(async () => {
   <div class="pub-page">
     <div class="pub-shell">
       <header class="pub-topbar">
-        <a class="pub-brand" href="/" aria-label="返回订阅转换首页">
+        <a class="pub-brand" href="/" :aria-label="t('返回订阅转换首页')">
           <span
             class="pub-brand-mark"
             :class="{ 'is-default': usingDefaultBrandIcon }"
@@ -531,7 +557,8 @@ onMounted(async () => {
           <span class="pub-brand-name">{{ brandName }}</span>
         </a>
         <div class="pub-topbar-actions">
-          <el-button link class="pub-reset-btn" :icon="RefreshCw" @click="resetForm">重置</el-button>
+          <el-button link class="pub-reset-btn" :icon="RefreshCw" @click="resetForm">{{ t("重置") }}</el-button>
+          <LocaleToggle />
           <el-button
             class="pub-theme-btn"
             :icon="currentTheme.icon"
@@ -547,13 +574,13 @@ onMounted(async () => {
       <main class="pub-workspace">
         <el-card shadow="never" class="pub-card pub-form-card">
           <div class="pub-card-head">
-            <h2>转换参数</h2>
+            <h2>{{ t("转换参数") }}</h2>
           </div>
           <form class="pub-form" novalidate @submit.prevent="generateRecommended">
             <div class="pub-field pub-field--source">
               <div class="pub-label-row">
-                <label class="pub-label" for="source-url">订阅链接</label>
-                <span class="pub-label-hint">每行一个链接，或用 <code>|</code> 分隔</span>
+                <label class="pub-label" for="source-url">{{ t("订阅链接") }}</label>
+                <span class="pub-label-hint">{{ t("每行一个链接，或用") }} <code>|</code> {{ t("分隔") }}</span>
               </div>
               <PubTextarea
                 id="source-url"
@@ -564,7 +591,7 @@ onMounted(async () => {
                 :class="{ 'is-invalid': errors.sourceSubUrl }"
                 :aria-invalid="Boolean(errors.sourceSubUrl)"
                 aria-describedby="source-url-error"
-                placeholder="粘贴订阅链接或单节点链接"
+                :placeholder="t('粘贴订阅链接或单节点链接')"
                 spellcheck="false"
                 autocomplete="off"
               />
@@ -575,7 +602,7 @@ onMounted(async () => {
 
             <div class="pub-primary-grid">
               <div class="pub-field">
-                <label class="pub-label" for="target-type" @click.prevent>生成类型</label>
+                <label class="pub-label" for="target-type" @click.prevent>{{ t("生成类型") }}</label>
                 <div
                   class="pub-select-host"
                   @click.capture="handleTargetSelectClick"
@@ -589,7 +616,7 @@ onMounted(async () => {
                     :class="{ 'is-invalid': errors.targetKey, 'is-open': targetMenuOpen }"
                     :aria-invalid="Boolean(errors.targetKey)"
                     fit-input-width
-                    placeholder="选择生成类型"
+                    :placeholder="t('选择生成类型')"
                     popper-class="pub-select-popper pub-select-popper--target"
                     @visible-change="targetMenuOpen = $event"
                     @change="blurSelectAfterPick(targetSelectRef)"
@@ -608,7 +635,7 @@ onMounted(async () => {
               </div>
 
               <div class="pub-field">
-                <label class="pub-label" for="remote-config" @click.prevent>远程配置</label>
+                <label class="pub-label" for="remote-config" @click.prevent>{{ t("远程配置") }}</label>
                 <div
                   class="pub-select-host"
                   @click.capture="handleRemoteSelectClick"
@@ -627,7 +654,7 @@ onMounted(async () => {
                     popper-class="pub-select-popper pub-select-popper--remote"
                     :class="{ 'is-invalid': errors.remoteConfig, 'is-open': remoteMenuOpen }"
                     :aria-invalid="Boolean(errors.remoteConfig)"
-                    placeholder="选择或输入配置地址"
+                    :placeholder="t('选择或输入配置地址')"
                     @visible-change="remoteMenuOpen = $event"
                     @change="blurSelectAfterPick(remoteSelectRef)"
                   >
@@ -695,14 +722,14 @@ onMounted(async () => {
                   <SlidersHorizontal />
                 </span>
                 <span class="pub-adv-toggle__copy">
-                  <strong class="pub-adv-toggle__title">高级设置</strong>
-                  <small>筛选节点、调整连接参数与客户端兼容选项</small>
+                  <strong class="pub-adv-toggle__title">{{ t("高级设置") }}</strong>
+                  <small>{{ t("筛选节点、调整连接参数与客户端兼容选项") }}</small>
                 </span>
                 <span class="pub-adv-toggle__action">
                   <span v-if="advancedActiveCount > 0" class="pub-adv-toggle__badge">
-                    已调整 {{ advancedActiveCount }} 项
+                    {{ t("已调整 {count} 项", { count: advancedActiveCount }) }}
                   </span>
-                  <span class="pub-adv-toggle__label">{{ advancedOpen ? "收起" : "展开" }}</span>
+                  <span class="pub-adv-toggle__label">{{ advancedOpen ? t("收起") : t("展开") }}</span>
                   <ChevronDown
                     class="pub-adv-toggle__chevron"
                     :class="{ 'is-open': advancedOpen }"
@@ -711,22 +738,27 @@ onMounted(async () => {
                 </span>
               </el-button>
 
-              <el-collapse-transition>
-                <div v-show="advancedOpen" id="advanced-panel" class="pub-adv-panel">
+              <div
+                class="pub-adv-reveal"
+                :class="{ 'is-open': advancedOpen }"
+                :inert="!advancedOpen"
+                :aria-hidden="!advancedOpen"
+              >
+                <div id="advanced-panel" class="pub-adv-panel">
                   <div class="pub-adv-groups">
                     <section class="pub-adv-group" aria-labelledby="adv-group-nodes">
                       <header class="pub-adv-group__head">
-                        <h2 id="adv-group-nodes">节点与命名</h2>
-                        <p>筛选或重命名节点，留空保持原样</p>
+                        <h2 id="adv-group-nodes">{{ t("节点与命名") }}</h2>
+                        <p>{{ t("筛选或重命名节点，留空保持原样") }}</p>
                       </header>
                       <div class="pub-adv-fields">
                         <div class="pub-field pub-field--compact">
                           <div class="pub-field-label-row">
-                            <label for="include-remarks">包含节点</label>
+                            <label for="include-remarks">{{ t("包含节点") }}</label>
                             <PubHelp
-                              title="包含节点"
-                              desc="只保留名称匹配的节点，支持正则表达式；多个关键词用 | 分隔，留空则不过滤。"
-                              example="香港|日本"
+                              :title="t('包含节点')"
+                              :desc="t('只保留名称匹配的节点，支持正则表达式；多个关键词用 | 分隔，留空则不过滤。')"
+                              :example="t('香港|日本')"
                             />
                           </div>
                           <PubTextarea
@@ -734,7 +766,7 @@ onMounted(async () => {
                             v-model="form.includeRemarks"
                             :rows="1"
                             class="pub-resizable-line"
-                            placeholder="如 香港|日本"
+                            :placeholder="t('如 香港|日本')"
                             autocomplete="off"
                             spellcheck="false"
                             @keydown.enter.prevent
@@ -742,11 +774,11 @@ onMounted(async () => {
                         </div>
                         <div class="pub-field pub-field--compact">
                           <div class="pub-field-label-row">
-                            <label for="exclude-remarks">排除节点</label>
+                            <label for="exclude-remarks">{{ t("排除节点") }}</label>
                             <PubHelp
-                              title="排除节点"
-                              desc="排除名称匹配的节点，支持正则表达式；多个关键词用 | 分隔，留空则不排除。"
-                              example="过期|剩余流量|官网"
+                              :title="t('排除节点')"
+                              :desc="t('排除名称匹配的节点，支持正则表达式；多个关键词用 | 分隔，留空则不排除。')"
+                              :example="t('过期|剩余流量|官网')"
                             />
                           </div>
                           <PubTextarea
@@ -754,7 +786,7 @@ onMounted(async () => {
                             v-model="form.excludeRemarks"
                             :rows="1"
                             class="pub-resizable-line"
-                            placeholder="如 过期|官网"
+                            :placeholder="t('如 过期|官网')"
                             autocomplete="off"
                             spellcheck="false"
                             @keydown.enter.prevent
@@ -762,11 +794,11 @@ onMounted(async () => {
                         </div>
                         <div class="pub-field pub-field--compact">
                           <div class="pub-field-label-row">
-                            <label for="rename">节点命名</label>
+                            <label for="rename">{{ t("节点命名") }}</label>
                             <PubHelp
-                              title="节点命名"
-                              desc="按「原名称@新名称」重命名节点，多条规则用反引号 ` 分隔，留空则保持原名。"
-                              example="香港@香港01`日本@JP"
+                              :title="t('节点命名')"
+                              :desc="t('按「原名称@新名称」重命名节点，多条规则用反引号 ` 分隔，留空则保持原名。')"
+                              :example="t('香港@香港01`日本@JP')"
                             />
                           </div>
                           <PubTextarea
@@ -774,7 +806,7 @@ onMounted(async () => {
                             v-model="form.rename"
                             :rows="1"
                             class="pub-resizable-line"
-                            placeholder="如 香港@香港01"
+                            :placeholder="t('如 香港@香港01')"
                             autocomplete="off"
                             spellcheck="false"
                             @keydown.enter.prevent
@@ -782,10 +814,10 @@ onMounted(async () => {
                         </div>
                         <div class="pub-field pub-field--compact">
                           <div class="pub-field-label-row">
-                            <label for="filename">订阅命名</label>
+                            <label for="filename">{{ t("订阅命名") }}</label>
                             <PubHelp
-                              title="订阅命名"
-                              desc="自定义导出的订阅文件名，只填名称、不要带路径；留空使用默认文件名。"
+                              :title="t('订阅命名')"
+                              :desc="t('自定义导出的订阅文件名，只填名称、不要带路径；留空使用默认文件名。')"
                               example="my-sub"
                             />
                           </div>
@@ -794,7 +826,7 @@ onMounted(async () => {
                             v-model="form.filename"
                             :rows="1"
                             class="pub-resizable-line"
-                            placeholder="如 my-sub"
+                            :placeholder="t('如 my-sub')"
                             autocomplete="off"
                             spellcheck="false"
                             @keydown.enter.prevent
@@ -803,35 +835,35 @@ onMounted(async () => {
                       </div>
                       <div class="pub-option-grid">
                         <div class="pub-option">
-                          <el-checkbox v-model="form.nodeList" class="pub-check">仅输出节点信息</el-checkbox>
+                          <el-checkbox v-model="form.nodeList" class="pub-check">{{ t("仅输出节点信息") }}</el-checkbox>
                           <PubHelp
-                            title="仅输出节点信息"
-                            desc="只生成节点列表，不包含策略组和分流规则，适合把节点导入其他客户端或测速。"
-                            example="生成 Clash 节点列表 / 节点 JSON"
+                            :title="t('仅输出节点信息')"
+                            :desc="t('只生成节点列表，不包含策略组和分流规则，适合把节点导入其他客户端或测速。')"
+                            :example="t('生成 Clash 节点列表 / 节点 JSON')"
                           />
                         </div>
                         <div class="pub-option">
-                          <el-checkbox v-model="form.insert" class="pub-check">插入默认节点</el-checkbox>
+                          <el-checkbox v-model="form.insert" class="pub-check">{{ t("插入默认节点") }}</el-checkbox>
                           <PubHelp
-                            title="插入默认节点"
-                            desc="在订阅开头加入服务端预设的提示节点（如官网地址、剩余流量），需要保留这些提示时开启。"
-                            example="保留剩余流量、到期时间提示节点"
+                            :title="t('插入默认节点')"
+                            :desc="t('在订阅开头加入服务端预设的提示节点（如官网地址、剩余流量），需要保留这些提示时开启。')"
+                            :example="t('保留剩余流量、到期时间提示节点')"
                           />
                         </div>
                         <div class="pub-option">
-                          <el-checkbox v-model="form.sort" class="pub-check">基础节点排序</el-checkbox>
+                          <el-checkbox v-model="form.sort" class="pub-check">{{ t("基础节点排序") }}</el-checkbox>
                           <PubHelp
-                            title="基础节点排序"
-                            desc="按名称重新排序节点或策略组，方便按地区、字母顺序查找。"
-                            example="节点按字母或地区顺序排列"
+                            :title="t('基础节点排序')"
+                            :desc="t('按名称重新排序节点或策略组，方便按地区、字母顺序查找。')"
+                            :example="t('节点按字母或地区顺序排列')"
                           />
                         </div>
                         <div class="pub-option">
-                          <el-checkbox v-model="form.fdn" class="pub-check">过滤不支持节点</el-checkbox>
+                          <el-checkbox v-model="form.fdn" class="pub-check">{{ t("过滤不支持节点") }}</el-checkbox>
                           <PubHelp
-                            title="过滤不支持节点"
-                            desc="剔除当前客户端不支持的节点，避免导入后因为节点不兼容而报错。"
-                            example="Surge 转换时剔除不支持的协议节点"
+                            :title="t('过滤不支持节点')"
+                            :desc="t('剔除当前客户端不支持的节点，避免导入后因为节点不兼容而报错。')"
+                            :example="t('Surge 转换时剔除不支持的协议节点')"
                           />
                         </div>
                       </div>
@@ -839,59 +871,59 @@ onMounted(async () => {
 
                     <section class="pub-adv-group" aria-labelledby="adv-group-connection">
                       <header class="pub-adv-group__head">
-                        <h2 id="adv-group-connection">连接与订阅</h2>
-                        <p>协议开关、更新间隔与设备信息</p>
+                        <h2 id="adv-group-connection">{{ t("连接与订阅") }}</h2>
+                        <p>{{ t("协议开关、更新间隔与设备信息") }}</p>
                       </header>
                       <div class="pub-option-grid">
                         <div class="pub-option">
-                          <el-checkbox v-model="form.udp" class="pub-check">启用 UDP</el-checkbox>
+                          <el-checkbox v-model="form.udp" class="pub-check">{{ t("启用 UDP") }}</el-checkbox>
                           <PubHelp
-                            title="启用 UDP"
-                            desc="允许节点转发 UDP 流量，游戏、语音通话等场景通常需要开启。"
-                            example="香港节点开启 UDP 用于游戏"
+                            :title="t('启用 UDP')"
+                            :desc="t('允许节点转发 UDP 流量，游戏、语音通话等场景通常需要开启。')"
+                            :example="t('香港节点开启 UDP 用于游戏')"
                           />
                         </div>
                         <div class="pub-option">
-                          <el-checkbox v-model="form.xudp" class="pub-check">启用 XUDP</el-checkbox>
+                          <el-checkbox v-model="form.xudp" class="pub-check">{{ t("启用 XUDP") }}</el-checkbox>
                           <PubHelp
-                            title="启用 XUDP"
-                            desc="为 VLESS / VMess 等节点启用 XUDP 复用，UDP 直连失败或丢包时可以开启试试。"
-                            example="VLESS 节点 UDP 游戏 / 语音"
+                            :title="t('启用 XUDP')"
+                            :desc="t('为 VLESS / VMess 等节点启用 XUDP 复用，UDP 直连失败或丢包时可以开启试试。')"
+                            :example="t('VLESS 节点 UDP 游戏 / 语音')"
                           />
                         </div>
                         <div class="pub-option">
-                          <el-checkbox v-model="form.tfo" class="pub-check">启用 TFO</el-checkbox>
+                          <el-checkbox v-model="form.tfo" class="pub-check">{{ t("启用 TFO") }}</el-checkbox>
                           <PubHelp
-                            title="启用 TFO"
-                            desc="开启 TCP Fast Open 来缩短连接建立时间，需要服务端和网络同时支持。"
-                            example="服务端支持 TFO 时勾选"
+                            :title="t('启用 TFO')"
+                            :desc="t('开启 TCP Fast Open 来缩短连接建立时间，需要服务端和网络同时支持。')"
+                            :example="t('服务端支持 TFO 时勾选')"
                           />
                         </div>
                         <div class="pub-option">
-                          <el-checkbox v-model="form.tls13" class="pub-check">开启 TLS 1.3</el-checkbox>
+                          <el-checkbox v-model="form.tls13" class="pub-check">{{ t("开启 TLS 1.3") }}</el-checkbox>
                           <PubHelp
-                            title="开启 TLS 1.3"
-                            desc="为支持 TLS 1.3 的节点启用 TLS 1.3，客户端和服务端都支持时再打开。"
-                            example="节点支持 TLS 1.3 时勾选"
+                            :title="t('开启 TLS 1.3')"
+                            :desc="t('为支持 TLS 1.3 的节点启用 TLS 1.3，客户端和服务端都支持时再打开。')"
+                            :example="t('节点支持 TLS 1.3 时勾选')"
                           />
                         </div>
                         <div class="pub-option">
-                          <el-checkbox v-model="form.scv" class="pub-check">跳过证书验证</el-checkbox>
+                          <el-checkbox v-model="form.scv" class="pub-check">{{ t("跳过证书验证") }}</el-checkbox>
                           <PubHelp
-                            title="跳过证书验证"
-                            desc="忽略 TLS 证书校验，仅用于自签名证书导致无法连接的节点；会降低连接安全性。"
-                            example="自签名证书节点连接失败时尝试"
+                            :title="t('跳过证书验证')"
+                            :desc="t('忽略 TLS 证书校验，仅用于自签名证书导致无法连接的节点；会降低连接安全性。')"
+                            :example="t('自签名证书节点连接失败时尝试')"
                           />
                         </div>
                       </div>
                       <div class="pub-adv-fields">
                         <div class="pub-field pub-field--compact">
                           <div class="pub-field-label-row">
-                            <label for="interval">更新间隔 <span class="pub-label-hint">（天）</span></label>
+                            <label for="interval">{{ t("更新间隔") }} <span class="pub-label-hint">{{ t("（天）") }}</span></label>
                             <PubHelp
-                              title="更新间隔（天）"
-                              desc="订阅的自动更新间隔天数，留空则不写入；范围 1–3650 天。"
-                              example="1（每天更新）"
+                              :title="t('更新间隔（天）')"
+                              :desc="t('订阅的自动更新间隔天数，留空则不写入；范围 1–3650 天。')"
+                              :example="t('1（每天更新）')"
                             />
                           </div>
                           <PubTextarea
@@ -902,7 +934,7 @@ onMounted(async () => {
                             inputmode="numeric"
                             :class="{ 'is-invalid': errors.interval }"
                             :aria-invalid="Boolean(errors.interval)"
-                            placeholder="如 1 或 7"
+                            :placeholder="t('如 1 或 7')"
                             autocomplete="off"
                             spellcheck="false"
                             @keydown.enter.prevent
@@ -913,10 +945,10 @@ onMounted(async () => {
                         </div>
                         <div class="pub-field pub-field--compact">
                           <div class="pub-field-label-row">
-                            <label for="devid">远程设备</label>
+                            <label for="devid">{{ t("远程设备") }}</label>
                             <PubHelp
-                              title="远程设备"
-                              desc="仅 Quantumult X 远程资源需要填写设备 ID，其他客户端留空即可。"
+                              :title="t('远程设备')"
+                              :desc="t('仅 Quantumult X 远程资源需要填写设备 ID，其他客户端留空即可。')"
                               example="A1B2C3D4E5F6"
                             />
                           </div>
@@ -925,7 +957,7 @@ onMounted(async () => {
                             v-model="form.devid"
                             :rows="1"
                             class="pub-resizable-line"
-                            placeholder="如 A1B2C3D4E5F6"
+                            :placeholder="t('如 A1B2C3D4E5F6')"
                             autocomplete="off"
                             spellcheck="false"
                             @keydown.enter.prevent
@@ -936,71 +968,71 @@ onMounted(async () => {
 
                     <section class="pub-adv-group" aria-labelledby="adv-group-client">
                       <header class="pub-adv-group__head">
-                        <h2 id="adv-group-client">客户端兼容</h2>
-                        <p>按使用的客户端选择兼容选项</p>
+                        <h2 id="adv-group-client">{{ t("客户端兼容") }}</h2>
+                        <p>{{ t("按使用的客户端选择兼容选项") }}</p>
                       </header>
                       <div class="pub-option-grid">
                         <div class="pub-option">
                           <el-checkbox v-model="form.emoji" class="pub-check">Emoji</el-checkbox>
                           <PubHelp
                             title="Emoji"
-                            desc="在节点名称前加上地区或国旗 Emoji，方便在客户端里快速辨认地区。"
-                            example="香港节点显示为 🇭🇰 香港"
+                            :desc="t('在节点名称前加上地区或国旗 Emoji，方便在客户端里快速辨认地区。')"
+                            :example="t('香港节点显示为 🇭🇰 香港')"
                           />
                         </div>
                         <div class="pub-option">
-                          <el-checkbox v-model="form.expand" class="pub-check">展开规则全文</el-checkbox>
+                          <el-checkbox v-model="form.expand" class="pub-check">{{ t("展开规则全文") }}</el-checkbox>
                           <PubHelp
-                            title="展开规则全文"
-                            desc="把远程规则集展开成完整规则写入订阅；配置太大或客户端支持 rule-provider 时可以关闭。"
-                            example="Clash 使用 rule-provider 时可关闭"
+                            :title="t('展开规则全文')"
+                            :desc="t('把远程规则集展开成完整规则写入订阅；配置太大或客户端支持 rule-provider 时可以关闭。')"
+                            :example="t('Clash 使用 rule-provider 时可关闭')"
                           />
                         </div>
                         <div class="pub-option">
-                          <el-checkbox v-model="form.appendType" class="pub-check">插入节点类型</el-checkbox>
+                          <el-checkbox v-model="form.appendType" class="pub-check">{{ t("插入节点类型") }}</el-checkbox>
                           <PubHelp
-                            title="插入节点类型"
-                            desc="在节点名称后加上协议标记，方便在客户端里区分不同协议的节点。"
-                            example="香港节点显示为 香港 [SS]"
+                            :title="t('插入节点类型')"
+                            :desc="t('在节点名称后加上协议标记，方便在客户端里区分不同协议的节点。')"
+                            :example="t('香港节点显示为 香港 [SS]')"
                           />
                         </div>
                         <div class="pub-option">
-                          <el-checkbox v-model="form.newName" class="pub-check">Clash 新字段名</el-checkbox>
+                          <el-checkbox v-model="form.newName" class="pub-check">{{ t("Clash 新字段名") }}</el-checkbox>
                           <PubHelp
-                            title="Clash 新字段名"
-                            desc="使用新版 Clash 字段名（proxies、proxy-groups、rules）。Mihomo、Clash Verge Rev 等新客户端保持开启，旧客户端不兼容时再关闭。"
-                            example="Mihomo / Clash Verge Rev 保持开启"
+                            :title="t('Clash 新字段名')"
+                            :desc="t('使用新版 Clash 字段名（proxies、proxy-groups、rules）。Mihomo、Clash Verge Rev 等新客户端保持开启，旧客户端不兼容时再关闭。')"
+                            :example="t('Mihomo / Clash Verge Rev 保持开启')"
                           />
                         </div>
                         <div class="pub-option">
                           <el-checkbox v-model="form.clashDoh" class="pub-check">Clash.DoH</el-checkbox>
                           <PubHelp
                             title="Clash.DoH"
-                            desc="为 Clash 配置写入 DoH DNS 设置，仅在目标为 Clash 且客户端支持 DoH 时需要开启。"
-                            example="Clash 启用 DoH 解析时勾选"
+                            :desc="t('为 Clash 配置写入 DoH DNS 设置，仅在目标为 Clash 且客户端支持 DoH 时需要开启。')"
+                            :example="t('Clash 启用 DoH 解析时勾选')"
                           />
                         </div>
                         <div class="pub-option">
                           <el-checkbox v-model="form.surgeDoh" class="pub-check">Surge.DoH</el-checkbox>
                           <PubHelp
                             title="Surge.DoH"
-                            desc="为 Surge 配置写入 DoH DNS 设置，仅在目标为 Surge 时生效。"
-                            example="Surge 配置使用 DoH 时勾选"
+                            :desc="t('为 Surge 配置写入 DoH DNS 设置，仅在目标为 Surge 时生效。')"
+                            :example="t('Surge 配置使用 DoH 时勾选')"
                           />
                         </div>
                         <div class="pub-option">
                           <el-checkbox v-model="form.singboxIpv6" class="pub-check">Sing-Box IPv6</el-checkbox>
                           <PubHelp
                             title="Sing-Box IPv6"
-                            desc="允许 Sing-Box 通过 IPv6 解析并连接节点，仅在目标为 Sing-Box 且节点支持 IPv6 时开启。"
-                            example="Sing-Box 节点含 IPv6 地址时勾选"
+                            :desc="t('允许 Sing-Box 通过 IPv6 解析并连接节点，仅在目标为 Sing-Box 且节点支持 IPv6 时开启。')"
+                            :example="t('Sing-Box 节点含 IPv6 地址时勾选')"
                           />
                         </div>
                       </div>
                     </section>
                   </div>
                 </div>
-              </el-collapse-transition>
+              </div>
             </div>
 
             <div class="pub-actions">
@@ -1012,10 +1044,7 @@ onMounted(async () => {
                 :loading="creatingShort"
                 :disabled="!config.shortLink.enabled"
               >
-                <span class="pub-main-btn__content">
-                  {{ creatingShort ? "生成中…" : "生成短链接" }}
-                  <span v-if="!creatingShort" class="pub-recommend-badge">推荐</span>
-                </span>
+                {{ creatingShort ? t("生成中…") : t("生成短链接") }}
               </el-button>
               <el-button
                 native-type="button"
@@ -1023,7 +1052,7 @@ onMounted(async () => {
                 :icon="Link2"
                 @click="generateLong"
               >
-                生成订阅链接
+                {{ t("生成订阅链接") }}
               </el-button>
               <el-button
                 native-type="button"
@@ -1031,7 +1060,7 @@ onMounted(async () => {
                 :icon="ClipboardPaste"
                 @click="openParse"
               >
-                解析链接
+                {{ t("解析链接") }}
               </el-button>
             </div>
 
@@ -1041,7 +1070,7 @@ onMounted(async () => {
               type="warning"
               :closable="false"
               show-icon
-              title="短链功能已关闭"
+              :title="t('短链功能已关闭')"
             />
             <el-text v-if="shortError" type="danger" size="small" class="pub-error">{{ shortError }}</el-text>
           </form>
@@ -1050,69 +1079,73 @@ onMounted(async () => {
         <aside class="pub-sidebar">
           <el-card shadow="never" class="pub-card pub-result-card pub-output">
             <div class="pub-card-head pub-result-head">
-              <h2>转换结果</h2>
+              <h2>{{ t("转换结果") }}</h2>
               <span class="pub-result-state" :class="{ 'is-ready': outputReady }">
                 <span class="pub-result-state__dot" aria-hidden="true" />
-                {{ outputReady ? "已生成" : "等待生成" }}
+                {{ outputReady ? t("已生成") : t("等待生成") }}
               </span>
             </div>
             <div class="pub-output__grid">
               <div class="pub-output__item">
                 <div class="pub-output__head">
                   <label class="pub-output__label" for="custom-short-url">
-                    订阅短链
-                    <span class="pub-recommend-badge">推荐</span>
+                    {{ t("订阅短链") }}
+                    <span class="pub-recommend-badge">{{ t("推荐") }}</span>
                   </label>
-                  <span class="pub-output__note">隐藏原始订阅地址</span>
+                  <span class="pub-output__note">{{ t("隐藏原始订阅地址") }}</span>
                 </div>
                 <div class="pub-output__control">
                   <output
                     id="custom-short-url"
                     class="pub-output__value"
                     :class="{ 'is-placeholder': !shortUrl }"
-                    aria-label="订阅短链"
+                    :aria-label="t('订阅短链')"
                     spellcheck="false"
-                  >{{ shortUrl || (config.shortLink.enabled ? "生成后显示" : "短链功能已关闭") }}</output>
+                  >{{ shortUrl || (config.shortLink.enabled ? t("生成后显示") : t("短链功能已关闭")) }}</output>
                   <el-button
                     class="pub-copy-btn"
-                    :icon="Copy"
+                    :class="{ 'is-copied': isCopied('short') }"
+                    :icon="isCopied('short') ? Check : Copy"
                     :disabled="!shortUrl"
-                    @click="copyText(shortUrl, '短链接')"
+                    :aria-label="isCopied('short') ? t('已复制订阅短链') : t('复制订阅短链')"
+                    @click="copyText(shortUrl, t('短链接'), 'short')"
                   >
-                    复制
+                    {{ isCopied("short") ? t("已复制") : t("复制") }}
                   </el-button>
                 </div>
                 <el-text v-if="shortUrl && shortExpiresAt" type="info" size="small" class="pub-output__meta">
-                  {{ formatDateTime(shortExpiresAt) }} 到期 · {{ shortRenewalHint }}
+                  {{ t("{time} 到期", { time: formatDateTime(shortExpiresAt) }) }} · {{ shortRenewalHint }}
                 </el-text>
                 <el-text v-if="shortStale" type="warning" size="small" class="pub-warn">
-                  参数已修改，短链仍对应上次生成的内容。
+                  {{ t("参数已修改，短链仍对应上次生成的内容。") }}
                 </el-text>
               </div>
 
               <div class="pub-output__item">
                 <div class="pub-output__head">
-                  <label class="pub-output__label" for="custom-sub-url">订阅链接</label>
+                  <label class="pub-output__label" for="custom-sub-url">{{ t("订阅链接") }}</label>
                 </div>
                 <div class="pub-output__control">
                   <output
                     id="custom-sub-url"
                     class="pub-output__value"
                     :class="{ 'is-placeholder': !longUrl }"
-                    aria-label="订阅链接"
+                    :aria-label="t('订阅链接')"
                     spellcheck="false"
-                  >{{ longUrl || "生成后显示" }}</output>
+                  >{{ longUrl || t("生成后显示") }}</output>
                   <el-button
                     class="pub-copy-btn"
-                    :icon="Copy"
+                    :class="{ 'is-copied': isCopied('long') }"
+                    :icon="isCopied('long') ? Check : Copy"
                     :disabled="!longUrl"
-                    @click="copyText(longUrl, '订阅链接')"
+                    :aria-label="isCopied('long') ? t('已复制订阅链接') : t('复制订阅链接')"
+                    @click="copyText(longUrl, t('订阅链接'), 'long')"
                   >
-                    复制
+                    {{ isCopied("long") ? t("已复制") : t("复制") }}
                   </el-button>
                 </div>
                 <el-text v-if="longStale" type="warning" size="small" class="pub-warn">
-                  参数已修改，请重新生成。
+                  {{ t("参数已修改，请重新生成。") }}
                 </el-text>
               </div>
             </div>
@@ -1120,7 +1153,7 @@ onMounted(async () => {
         </aside>
       </main>
 
-      <footer v-if="versionProvider || serviceVersion" class="pub-footer" aria-label="站点信息">
+      <footer v-if="versionProvider || serviceVersion" class="pub-footer" :aria-label="t('站点信息')">
         <span v-if="versionProvider" class="pub-footer__copyright">© {{ currentYear }} {{ versionProvider }}</span>
         <span v-if="versionProvider && serviceVersion" class="pub-footer__sep" aria-hidden="true">·</span>
         <span v-if="serviceVersion" class="pub-footer__version">{{ serviceVersion }}</span>
@@ -1132,13 +1165,13 @@ onMounted(async () => {
       class="pub-dialog"
       width="560px"
       align-center
-      title="解析链接"
+      :title="t('解析链接')"
       @opened="parseTextarea?.focus()"
     >
       <p class="pub-dialog-desc">
-        粘贴完整的订阅转换长链接，自动把参数填回表单。
+        {{ t("粘贴完整的订阅转换长链接，自动把参数填回表单。") }}
       </p>
-      <label class="pub-field-label" for="parse-input">长链接</label>
+      <label class="pub-field-label" for="parse-input">{{ t("长链接") }}</label>
       <PubTextarea
         id="parse-input"
         ref="parseTextarea"
@@ -1153,17 +1186,17 @@ onMounted(async () => {
         {{ parseError }}
       </el-text>
       <el-text type="info" size="small" class="pub-hint">
-        不支持解析 <code>/d/&lt;code&gt;</code> 短链，以免暴露原始订阅地址。
+        {{ t("不支持解析") }} <code>/d/&lt;code&gt;</code> {{ t("短链，以免暴露原始订阅地址。") }}
       </el-text>
       <template #footer>
-        <el-button @click="closeParse()">取消</el-button>
+        <el-button @click="closeParse()">{{ t("取消") }}</el-button>
         <el-button
           type="primary"
           :icon="ClipboardPaste"
           :disabled="!parseInput.trim()"
           @click="confirmParse"
         >
-          解析并填入
+          {{ t("解析并填入") }}
         </el-button>
       </template>
     </el-dialog>

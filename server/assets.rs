@@ -1,6 +1,9 @@
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::io::Write;
 use std::sync::{Mutex, OnceLock};
+
+use bytes::Bytes;
 
 use axum::body::Body;
 use axum::http::{header, HeaderValue, StatusCode};
@@ -17,7 +20,14 @@ struct WebAssets;
 #[folder = "$CARGO_MANIFEST_DIR/dist/public"]
 struct PublicAssets;
 
-static GZIP_CACHE: OnceLock<Mutex<HashMap<String, Vec<u8>>>> = OnceLock::new();
+static GZIP_CACHE: OnceLock<Mutex<HashMap<String, Bytes>>> = OnceLock::new();
+
+fn embedded_bytes(file: rust_embed::EmbeddedFile) -> Bytes {
+    match file.data {
+        Cow::Borrowed(bytes) => Bytes::from_static(bytes),
+        Cow::Owned(bytes) => Bytes::from(bytes),
+    }
+}
 
 fn is_compressible(rel: &str) -> bool {
     matches!(
@@ -32,7 +42,7 @@ fn gzip_bytes(raw: &[u8]) -> Option<Vec<u8>> {
     encoder.finish().ok()
 }
 
-fn compressed_asset_keyed(key: &str, raw: &[u8]) -> Option<Vec<u8>> {
+fn compressed_asset_keyed(key: &str, raw: &[u8]) -> Option<Bytes> {
     let cache = GZIP_CACHE.get_or_init(|| Mutex::new(HashMap::new()));
     if let Ok(guard) = cache.lock()
         && let Some(bytes) = guard.get(key)
@@ -43,17 +53,18 @@ fn compressed_asset_keyed(key: &str, raw: &[u8]) -> Option<Vec<u8>> {
     if compressed.len() >= raw.len() {
         return None;
     }
+    let bytes = Bytes::from(compressed);
     if let Ok(mut guard) = cache.lock() {
-        guard.insert(key.to_string(), compressed.clone());
+        guard.insert(key.to_string(), bytes.clone());
     }
-    Some(compressed)
+    Some(bytes)
 }
 
-fn compressed_asset(rel: &str, raw: &[u8]) -> Option<Vec<u8>> {
+fn compressed_asset(rel: &str, raw: &[u8]) -> Option<Bytes> {
     compressed_asset_keyed(&format!("admin:{rel}"), raw)
 }
 
-fn compressed_public_asset(rel: &str, raw: &[u8]) -> Option<Vec<u8>> {
+fn compressed_public_asset(rel: &str, raw: &[u8]) -> Option<Bytes> {
     compressed_asset_keyed(&format!("public:{rel}"), raw)
 }
 
@@ -71,7 +82,7 @@ pub fn serve_admin_asset(path: &str, accept_gzip: bool) -> Response {
         } else {
             "public, max-age=31536000, immutable"
         };
-        let raw = file.data.into_owned();
+        let raw = embedded_bytes(file);
         let compressible = is_compressible(rel);
         let gzip = accept_gzip && compressible;
         let (body, encoding) = if gzip {
@@ -103,7 +114,7 @@ pub fn serve_admin_asset(path: &str, accept_gzip: bool) -> Response {
             .status(StatusCode::OK)
             .header(header::CONTENT_TYPE, "text/html; charset=utf-8")
             .header(header::CACHE_CONTROL, "no-cache")
-            .body(Body::from(index.data.into_owned()))
+            .body(Body::from(embedded_bytes(index)))
             .unwrap();
     }
 
@@ -126,7 +137,7 @@ fn asset_response(
     } else {
         mime_guess::from_path(rel).first_or_octet_stream().to_string()
     };
-    let raw = file.data.into_owned();
+    let raw = embedded_bytes(file);
     let compressible = is_compressible(rel);
     let gzip = accept_gzip && compressible;
     let (body, encoding) = if gzip {

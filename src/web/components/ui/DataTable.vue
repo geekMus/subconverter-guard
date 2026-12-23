@@ -1,4 +1,5 @@
 <script setup lang="ts" generic="T">
+import { t } from "@shared/i18n";
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, toRaw, watch } from "vue";
 import type { DataTableColumn } from "./dataTable";
 
@@ -24,7 +25,7 @@ const props = withDefaults(
     loading: false,
     skeletonRows: 4,
     empty: undefined,
-    emptyText: "暂无数据",
+    emptyText: "",
     clickableRows: false,
     rowClass: "",
     rowAttrs: undefined,
@@ -51,6 +52,7 @@ const slots = defineSlots<{
 
 const viewportWidth = ref(typeof window !== "undefined" ? window.innerWidth : 1440);
 const isMobileList = computed(() => viewportWidth.value <= 639 && Boolean(slots.mobile));
+const emptyLabel = computed(() => props.emptyText || t("暂无数据"));
 const rootRef = ref<HTMLElement | null>(null);
 const fillHeight = ref(0);
 let resizeObserver: ResizeObserver | null = null;
@@ -240,7 +242,7 @@ function onRowClick(row: T) {
         </div>
       </template>
       <div v-else-if="rows.length === 0" class="st-mobile-list-empty">
-        <slot name="empty">{{ emptyText }}</slot>
+        <slot name="empty">{{ emptyLabel }}</slot>
       </div>
       <ul v-else class="st-mobile-list-items">
         <li v-for="(row, index) in rows" :key="rowKeyOf(row)" class="st-mobile-list-item">
@@ -257,7 +259,7 @@ function onRowClick(row: T) {
       :height="tableHeight"
       :max-height="maxHeight"
       scrollbar-always-on
-      :empty-text="emptyText"
+      :empty-text="emptyLabel"
       :row-class-name="rowClassFor"
       :class="['st-data-table__table', tableClass]"
       @row-click="onRowClick"
@@ -310,7 +312,7 @@ function onRowClick(row: T) {
         </template>
       </el-table-column>
       <template #empty>
-        <slot name="empty">{{ emptyText }}</slot>
+        <slot name="empty">{{ emptyLabel }}</slot>
       </template>
     </el-table>
   </div>

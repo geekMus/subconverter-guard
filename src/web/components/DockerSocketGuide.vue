@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "@shared/i18n";
 import { ArrowRight } from "lucide-vue-next";
 import { branding } from "../branding";
 
@@ -17,37 +18,37 @@ withDefaults(
     class="st-socket-guide"
     :class="{ 'st-socket-guide--compact': compact, 'st-socket-guide--embedded': embedded }"
   >
-    <div class="st-socket-guide-flow" role="group" aria-label="Docker socket 挂载对应关系">
+    <div class="st-socket-guide-flow" role="group" :aria-label="t('Docker socket 挂载对应关系')">
       <div class="st-socket-guide-cell">
-        <span class="st-socket-guide-label">宿主机文件</span>
+        <span class="st-socket-guide-label">{{ t("宿主机文件") }}</span>
         <code class="st-socket-guide-path">/var/run/docker.sock</code>
       </div>
       <span class="st-socket-guide-arrow" aria-hidden="true">
         <ArrowRight class="h-4 w-4" />
       </span>
       <div class="st-socket-guide-cell">
-        <span class="st-socket-guide-label">容器内路径</span>
+        <span class="st-socket-guide-label">{{ t("容器内路径") }}</span>
         <code class="st-socket-guide-path">/var/run/docker.sock</code>
       </div>
     </div>
     <div class="st-socket-guide-permission" role="note">
-      <span class="st-socket-guide-permission-label">挂载权限</span>
-      <span class="st-socket-guide-permission-value">读写（rw）</span>
+      <span class="st-socket-guide-permission-label">{{ t("挂载权限") }}</span>
+      <span class="st-socket-guide-permission-value">{{ t("读写（rw）") }}</span>
       <span class="st-socket-guide-permission-desc">
-        直连本机 socket 必须使用读写权限；只读（ro）限制不了 Docker API 写入，也不存在只写模式。
+        {{ t("直连本机 socket 必须使用读写权限；只读（ro）限制不了 Docker API 写入，也不存在只写模式。") }}
       </span>
     </div>
     <template v-if="showNote">
       <p class="st-socket-guide-note">
-        <strong>DPanel / Portainer 等面板：</strong>在「挂载目录」中，宿主机路径和容器内路径都填
-        <code class="mono">/var/run/docker.sock</code>，权限选择<strong>读写</strong>。
+        <strong>{{ t("DPanel / Portainer 等面板：") }}</strong>{{ t("在「挂载目录」中，宿主机路径和容器内路径都填") }}
+        <code class="mono">/var/run/docker.sock</code>{{ t("，权限选择") }}<strong>{{ t("读写") }}</strong>{{ t("。") }}
       </p>
       <p class="st-socket-guide-note">
-        <strong>docker run / Compose：</strong><code class="mono">/var/run/docker.sock:/var/run/docker.sock:rw</code>
-        （省略权限后缀默认也是读写）。
+        <strong>docker run / Compose:</strong><code class="mono">/var/run/docker.sock:/var/run/docker.sock:rw</code>
+        {{ t("（省略权限后缀默认也是读写）。") }}
       </p>
       <p class="st-socket-guide-note">
-        <strong>权限边界：</strong>挂载 docker.sock 相当于给容器宿主机 root 权限，请只在可信环境使用。需要降低权限时，可以改用受限的 docker-socket-proxy（<code class="mono">docker-compose.managed.yml</code>），通过 API 白名单限制可执行的操作。
+        <strong>{{ t("权限边界：") }}</strong>{{ t("挂载 docker.sock 相当于给容器宿主机 root 权限，请只在可信环境使用。需要降低权限时，可以改用受限的 docker-socket-proxy（") }}<code class="mono">docker-compose.managed.yml</code>{{ t("），通过 API 白名单限制可执行的操作。") }}
       </p>
     </template>
   </div>

@@ -31,4 +31,6 @@ export const DEFAULT_SETTINGS: RuntimeSettings = {
   shortLinkCreatePerMinute: 10,
   remoteConfigs: [],
   remoteConfigTagPalette: [...DEFAULT_REMOTE_CONFIG_TAG_PALETTE],
+  nodeMaskEnabled: false,
+  nodeMaskPublicBaseUrl: "",
 };

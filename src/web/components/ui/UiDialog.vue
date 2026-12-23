@@ -1,6 +1,7 @@
 <script setup lang="ts">
+import { t } from "@shared/i18n";
 import { X } from "lucide-vue-next";
-import { computed, useId } from "vue";
+import { computed, ref, useId, watch } from "vue";
 import UiScrollArea from "./UiScrollArea.vue";
 
 const props = withDefaults(
@@ -15,6 +16,7 @@ const props = withDefaults(
 
 const emit = defineEmits<{
   (e: "update:open", open: boolean): void;
+  (e: "closed"): void;
 }>();
 
 const titleId = useId();
@@ -22,6 +24,19 @@ const width = computed(() => {
   const widths = { sm: 440, md: 600, lg: 760, xl: 920 };
   return `${widths[props.size]}px`;
 });
+
+// 关闭过渡期间保留最后一次打开时的标题与描述，避免数据先被清空导致弹窗头部坍缩
+const displayTitle = ref(props.title);
+const displayDescription = ref(props.description ?? "");
+watch(
+  () => [props.open, props.title, props.description] as const,
+  ([open, title, description]) => {
+    if (!open) return;
+    displayTitle.value = title;
+    displayDescription.value = description ?? "";
+  },
+  { immediate: true },
+);
 </script>
 
 <template>
@@ -38,19 +53,20 @@ const width = computed(() => {
     class="st-el-dialog"
     modal-class="st-el-overlay"
     @update:model-value="emit('update:open', $event)"
+    @closed="emit('closed')"
   >
     <template #header>
       <header class="st-dialog-head">
         <div class="st-dialog-heading">
           <slot name="icon" />
           <div class="st-dialog-heading-copy">
-            <h2 :id="titleId" class="st-dialog-title">{{ title }}</h2>
-            <p v-if="description" class="st-dialog-description">{{ description }}</p>
+            <h2 :id="titleId" class="st-dialog-title">{{ displayTitle }}</h2>
+            <p v-if="displayDescription" class="st-dialog-description">{{ displayDescription }}</p>
           </div>
         </div>
         <el-button
           class="st-el-icon-btn st-dialog-close"
-          aria-label="关闭"
+          :aria-label="t('关闭')"
           @click="emit('update:open', false)"
         >
           <X class="h-4 w-4" />

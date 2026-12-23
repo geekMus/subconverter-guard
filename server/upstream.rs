@@ -1,4 +1,4 @@
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -282,8 +282,8 @@ impl RuntimeState {
 }
 
 struct PoolInner {
-    backends: Vec<Backend>,
-    routing: RoutingSettings,
+    backends: Vec<Arc<Backend>>,
+    routing: Arc<RoutingSettings>,
     runtime: HashMap<i64, RuntimeState>,
 }
 
@@ -296,14 +296,19 @@ pub struct SelectionContext {
 
 pub struct AttemptLease {
     pool: Arc<BackendPool>,
-    backend: Backend,
+    backend: Arc<Backend>,
     probe: bool,
     finished: bool,
 }
 
 impl AttemptLease {
+    #[cfg_attr(not(test), allow(dead_code))]
     pub fn backend(&self) -> &Backend {
-        &self.backend
+        self.backend.as_ref()
+    }
+
+    pub fn backend_arc(&self) -> Arc<Backend> {
+        Arc::clone(&self.backend)
     }
 
     pub fn finish_success(mut self, latency_ms: u64) {
@@ -361,13 +366,15 @@ impl BackendPool {
         alerts: Option<Arc<AlertManager>>,
     ) -> Self {
         let mut runtime = HashMap::new();
-        for backend in &backends {
+        let mut shared = Vec::with_capacity(backends.len());
+        for backend in backends {
             runtime.insert(backend.id, RuntimeState::default());
+            shared.push(Arc::new(backend));
         }
         Self {
             inner: Mutex::new(PoolInner {
-                backends,
-                routing: routing.normalized(),
+                backends: shared,
+                routing: Arc::new(routing.normalized()),
                 runtime,
             }),
             alerts,
@@ -378,34 +385,36 @@ impl BackendPool {
         if let Ok(mut inner) = self.inner.lock() {
             let mut old_runtime = std::mem::take(&mut inner.runtime);
             let mut new_runtime = HashMap::new();
-            for backend in &backends {
+            let mut shared = Vec::with_capacity(backends.len());
+            for backend in backends {
                 let mut rt = old_runtime.remove(&backend.id).unwrap_or_default();
                 rt.current_weight = 0;
                 new_runtime.insert(backend.id, rt);
+                shared.push(Arc::new(backend));
             }
-            inner.backends = backends;
-            inner.routing = routing.normalized();
+            inner.backends = shared;
+            inner.routing = Arc::new(routing.normalized());
             inner.runtime = new_runtime;
         }
     }
 
     pub fn set_routing(&self, routing: RoutingSettings) {
         if let Ok(mut inner) = self.inner.lock() {
-            inner.routing = routing.normalized();
+            inner.routing = Arc::new(routing.normalized());
         }
     }
 
-    pub fn routing(&self) -> RoutingSettings {
+    pub fn routing(&self) -> Arc<RoutingSettings> {
         self.inner
             .lock()
-            .map(|inner| inner.routing.clone())
+            .map(|inner| Arc::clone(&inner.routing))
             .unwrap_or_default()
     }
 
     pub fn backends(&self) -> Vec<Backend> {
         self.inner
             .lock()
-            .map(|inner| inner.backends.clone())
+            .map(|inner| inner.backends.iter().map(|b| (**b).clone()).collect())
             .unwrap_or_default()
     }
 
@@ -413,7 +422,7 @@ impl BackendPool {
         self.inner
             .lock()
             .ok()
-            .and_then(|inner| inner.backends.iter().find(|b| b.id == id).cloned())
+            .and_then(|inner| inner.backends.iter().find(|b| b.id == id).map(|b| (**b).clone()))
     }
 
     fn emit_events(&self, events: Vec<AlertEvent>) {
@@ -448,7 +457,6 @@ impl BackendPool {
         tried: &[i64],
     ) -> Option<AttemptLease> {
         let now = now_ms();
-        let tried_set: HashSet<i64> = tried.iter().copied().collect();
         let mut all_down_alert: Option<AlertEvent> = None;
 
         let chosen = {
@@ -456,12 +464,12 @@ impl BackendPool {
                 Ok(g) => g,
                 Err(_) => return None,
             };
-            let routing = inner.routing.clone();
+            let routing = Arc::clone(&inner.routing);
             let candidate_indices: Vec<usize> = inner
                 .backends
                 .iter()
                 .enumerate()
-                .filter(|(_, b)| b.enabled && !b.drain && !tried_set.contains(&b.id))
+                .filter(|(_, b)| b.enabled && !b.drain && !tried.contains(&b.id))
                 .map(|(i, _)| i)
                 .collect();
             if candidate_indices.is_empty() {
@@ -520,7 +528,13 @@ impl BackendPool {
                     }
                     None
                 } else {
-                    let sticky_value = self.sticky_value(ctx, &routing);
+                    let need_sticky = routing.strategy == "sticky"
+                        || (routing.canary_percent > 0 && routing.canary_backend_id.is_some());
+                    let sticky_value = if need_sticky {
+                        self.sticky_value(ctx, &routing)
+                    } else {
+                        String::new()
+                    };
                     let canary_choice = if !fail_open
                         && routing.canary_percent > 0
                         && let Some(cid) = routing.canary_backend_id
@@ -542,18 +556,17 @@ impl BackendPool {
                             "least_latency" => {
                                 let mut best: Option<(usize, f64)> = None;
                                 for &i in &eligible {
-                                    let backend = &inner.backends[i];
-                                    let rt = inner
+                                    let backend = inner.backends[i].as_ref();
+                                    let (ewma, probe, inflight) = inner
                                         .runtime
                                         .get(&backend.id)
-                                        .cloned()
-                                        .unwrap_or_default();
-                                    let base = rt
-                                        .ewma_latency_ms
-                                        .or(rt.probe_latency_ms.map(|v| v as f64))
+                                        .map(|rt| (rt.ewma_latency_ms, rt.probe_latency_ms, rt.inflight))
+                                        .unwrap_or((None, None, 0));
+                                    let base = ewma
+                                        .or(probe.map(|v| v as f64))
                                         .unwrap_or(100.0)
                                         .max(1.0);
-                                    let score = base * (1.0 + rt.inflight as f64)
+                                    let score = base * (1.0 + inflight as f64)
                                         / backend.weight.max(1) as f64;
                                     let better = match best {
                                         None => true,
@@ -584,29 +597,24 @@ impl BackendPool {
                             }
                             _ => {
                                 // Smooth weighted round-robin (Nginx SWRR).
-                                let weighted: Vec<(usize, i64, i64)> = eligible
-                                    .iter()
-                                    .map(|&i| {
-                                        let b = &inner.backends[i];
-                                        (i, b.id, b.weight.max(1) as i64)
-                                    })
-                                    .collect();
-                                let total_weight: i64 =
-                                    weighted.iter().map(|(_, _, w)| *w).sum();
-                                let mut best_i = weighted[0].0;
+                                let mut total_weight: i64 = 0;
+                                for &i in &eligible {
+                                    total_weight += inner.backends[i].weight.max(1) as i64;
+                                }
+                                let mut best_i = eligible[0];
                                 let mut best_current = i64::MIN;
-                                for (idx, id, weight) in &weighted {
-                                    let rt = inner.runtime.entry(*id).or_default();
-                                    rt.current_weight += *weight;
+                                for &i in &eligible {
+                                    let id = inner.backends[i].id;
+                                    let weight = inner.backends[i].weight.max(1) as i64;
+                                    let rt = inner.runtime.entry(id).or_default();
+                                    rt.current_weight += weight;
                                     if rt.current_weight > best_current {
                                         best_current = rt.current_weight;
-                                        best_i = *idx;
+                                        best_i = i;
                                     }
                                 }
-                                if let Some((_, id, _)) =
-                                    weighted.iter().find(|(idx, _, _)| *idx == best_i)
-                                    && let Some(rt) = inner.runtime.get_mut(id)
-                                {
+                                let best_id = inner.backends[best_i].id;
+                                if let Some(rt) = inner.runtime.get_mut(&best_id) {
                                     rt.current_weight -= total_weight;
                                 }
                                 best_i
@@ -614,7 +622,7 @@ impl BackendPool {
                         }
                     };
 
-                    let backend = inner.backends[chosen_idx].clone();
+                    let backend = Arc::clone(&inner.backends[chosen_idx]);
                     let was_retry = !tried.is_empty();
                     let rt = inner.runtime.entry(backend.id).or_default();
                     let mut is_probe = false;
@@ -666,7 +674,7 @@ impl BackendPool {
     /// scheduling/circuit gating (useful to test a disabled or broken node).
     pub fn reserve_specific(self: &Arc<Self>, id: i64) -> Option<AttemptLease> {
         let mut inner = self.inner.lock().ok()?;
-        let backend = inner.backends.iter().find(|b| b.id == id).cloned()?;
+        let backend = Arc::clone(inner.backends.iter().find(|b| b.id == id)?);
         let rt = inner.runtime.entry(backend.id).or_default();
         rt.inflight += 1;
         rt.total_requests += 1;
@@ -973,7 +981,7 @@ impl BackendPool {
                 active_requests,
                 strategy: inner.routing.strategy.clone(),
             },
-            routing: inner.routing.clone(),
+            routing: inner.routing.as_ref().clone(),
         }
     }
 

@@ -25,7 +25,7 @@ use crate::auth::{
 use crate::db::{ConfigImportBackend, ConfigImportPlan, LogQueryFilter, SnapshotBodyRecord, now_ms};
 use crate::geo::normalize_geo_settings;
 use crate::guard::validate_blacklist_pattern;
-use crate::ip::{parse_trusted_proxies, resolve_client_ip};
+use crate::ip::{parse_trusted_proxies, resolve_client_ip_with_set};
 use crate::models::{
     AuthState, BackendUpsert, BlacklistInput, BlacklistPatch,
     RequestLogRecord, RoutingSettings, RuntimeSettings, ShortLinkCreateInput, ShortLinkPatch,
@@ -34,11 +34,14 @@ use crate::models::{
 };
 use crate::short_links::{
     CreateShortLinkError, SHORT_LINK_MAX_TTL_DAYS, create_short_link_record,
-    normalize_public_base_url, normalize_ttl_days, sanitize_short_link_note, short_link_expiry,
+    find_self_referential_source, normalize_public_base_url, normalize_short_link_target,
+    normalize_ttl_days, own_gateway_authorities, sanitize_short_link_note, short_link_expiry,
+    split_target_path,
 };
 use crate::upstream::{Backend, encrypt_token, probe_backend};
 
 fn err_response(status: StatusCode, msg: &str) -> Response {
+    let msg = crate::i18n::localize(msg);
     (status, Json(json!({ "error": msg }))).into_response()
 }
 
@@ -277,8 +280,8 @@ pub(crate) fn require_auth(headers: &HeaderMap, state: &AppState) -> Option<Resp
 /// instead of body-validation errors such as 422.
 fn admin_request_ip(headers: &HeaderMap, peer: Option<SocketAddr>, state: &AppState) -> String {
     let settings = state.get_settings();
-    let trusted_proxies = parse_trusted_proxies(&settings.trusted_proxies).unwrap_or_default();
-    resolve_client_ip(
+    let trusted_proxies = state.get_trusted_proxies();
+    resolve_client_ip_with_set(
         headers,
         peer.map(|addr| addr.ip()),
         settings.trust_proxy,
@@ -408,8 +411,8 @@ pub async fn me(
         using_default_password: auth.is_some() && state.using_default_admin_password(),
         expires_at: auth.flatten(),
         version: env!("SUBGATE_VERSION").to_string(),
-        brand_name: settings.brand_name,
-        brand_icon: settings.brand_icon,
+        brand_name: settings.brand_name.clone(),
+        brand_icon: settings.brand_icon.clone(),
     })
     .into_response();
     res.headers_mut()
@@ -449,8 +452,8 @@ pub async fn login(
     Json(body): Json<LoginBody>,
 ) -> Response {
     let settings = state.get_settings();
-    let trusted_proxies = parse_trusted_proxies(&settings.trusted_proxies).unwrap_or_default();
-    let ip = resolve_client_ip(
+    let trusted_proxies = state.get_trusted_proxies();
+    let ip = resolve_client_ip_with_set(
         &headers,
         Some(addr.ip()),
         settings.trust_proxy,
@@ -744,9 +747,34 @@ pub async fn stats(
     if let Some(r) = require_auth(&headers, &state) {
         return r;
     }
-    match state.db.get_stats(q.hours.unwrap_or(24)) {
-        Ok(data) => Json(data).into_response(),
-        Err(e) => err_response(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
+    let db = state.db.clone();
+    let hours = q.hours.unwrap_or(24);
+    match tokio::task::spawn_blocking(move || db.get_stats(hours)).await {
+        Ok(Ok(data)) => Json(data).into_response(),
+        Ok(Err(e)) => err_response(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
+        Err(_) => err_response(StatusCode::INTERNAL_SERVER_ERROR, "统计查询失败"),
+    }
+}
+
+pub async fn node_mask_status(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    if let Some(r) = require_auth(&headers, &state) {
+        return r;
+    }
+    let settings = state.get_settings();
+    Json(state.node_mask.status_json(&settings)).into_response()
+}
+
+pub async fn node_mask_task(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<u64>,
+) -> Response {
+    if let Some(r) = require_auth(&headers, &state) {
+        return r;
+    }
+    match state.node_mask.task_json(id) {
+        Some(task) => Json(task).into_response(),
+        None => err_response(StatusCode::NOT_FOUND, "脱敏任务不存在或已被清理"),
     }
 }
 
@@ -852,9 +880,12 @@ pub async fn list_logs(
     if let Some(r) = require_auth(&headers, &state) {
         return r;
     }
-    match state.db.query_logs(&q.into_filter(50)) {
-        Ok(res) => Json(res).into_response(),
-        Err(e) => err_response(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
+    let db = state.db.clone();
+    let filter = q.into_filter(50);
+    match tokio::task::spawn_blocking(move || db.query_logs(&filter)).await {
+        Ok(Ok(res)) => Json(res).into_response(),
+        Ok(Err(e)) => err_response(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
+        Err(_) => err_response(StatusCode::INTERNAL_SERVER_ERROR, "日志查询失败"),
     }
 }
 
@@ -993,13 +1024,18 @@ pub async fn log_storage(State(state): State<AppState>, headers: HeaderMap) -> R
         return r;
     }
     let settings = state.get_settings();
-    match state.db.get_log_storage(
-        settings.log_retention_days,
-        settings.log_max_rows,
-        state.config.cleanup_interval_sec,
-    ) {
-        Ok(stats) => Json(stats).into_response(),
-        Err(e) => err_response(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
+    let db = state.db.clone();
+    let retention_days = settings.log_retention_days;
+    let max_rows = settings.log_max_rows;
+    let cleanup_interval_sec = state.config.cleanup_interval_sec;
+    match tokio::task::spawn_blocking(move || {
+        db.get_log_storage(retention_days, max_rows, cleanup_interval_sec)
+    })
+    .await
+    {
+        Ok(Ok(stats)) => Json(stats).into_response(),
+        Ok(Err(e)) => err_response(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
+        Err(_) => err_response(StatusCode::INTERNAL_SERVER_ERROR, "存储统计查询失败"),
     }
 }
 
@@ -1035,9 +1071,11 @@ pub async fn storage_overview(State(state): State<AppState>, headers: HeaderMap)
     if let Some(r) = require_auth(&headers, &state) {
         return r;
     }
-    match build_storage_overview(&state) {
-        Ok(storage) => Json(storage).into_response(),
-        Err(e) => err_response(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
+    let blocking_state = state.clone();
+    match tokio::task::spawn_blocking(move || build_storage_overview(&blocking_state)).await {
+        Ok(Ok(storage)) => Json(storage).into_response(),
+        Ok(Err(e)) => err_response(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
+        Err(_) => err_response(StatusCode::INTERNAL_SERVER_ERROR, "存储概览查询失败"),
     }
 }
 
@@ -1376,6 +1414,18 @@ pub async fn create_short_link_handler(
         return r;
     }
     let settings = state.get_settings();
+    if let Ok(normalized) = normalize_short_link_target(&input.target_path) {
+        let own = own_gateway_authorities(
+            &headers,
+            &settings,
+            Some(&state.config.host),
+            Some(state.config.port),
+        );
+        let (_, query) = split_target_path(&normalized);
+        if let Some(message) = find_self_referential_source(query, &own) {
+            return err_response(StatusCode::BAD_REQUEST, message);
+        }
+    }
     let now = now_ms();
     match create_short_link_record(
         &state.db,
@@ -1490,7 +1540,8 @@ pub async fn get_settings(State(state): State<AppState>, headers: HeaderMap) -> 
     if let Some(r) = require_auth(&headers, &state) {
         return r;
     }
-    Json(state.get_settings()).into_response()
+    let settings = state.get_settings();
+    Json(settings.as_ref()).into_response()
 }
 
 pub async fn save_settings(
@@ -1519,6 +1570,16 @@ pub async fn save_settings(
     match normalize_public_base_url(&body.short_link_public_base_url) {
         Ok(url) => body.short_link_public_base_url = url,
         Err(msg) => return err_response(StatusCode::BAD_REQUEST, &msg),
+    }
+    match normalize_public_base_url(&body.node_mask_public_base_url) {
+        Ok(url) => body.node_mask_public_base_url = url,
+        Err(msg) => return err_response(StatusCode::BAD_REQUEST, &msg),
+    }
+    if body.node_mask_enabled && body.node_mask_public_base_url.trim().is_empty() {
+        return err_response(
+            StatusCode::BAD_REQUEST,
+            "启用节点脱敏前请填写后端可访问的公开基础地址",
+        );
     }
     body.version_provider = sanitize_version_provider(&body.version_provider);
     body.brand_name = sanitize_brand_name(&body.brand_name);
@@ -1559,14 +1620,16 @@ pub async fn save_settings(
         "settings.update",
         "guard settings",
         &format!(
-            "rateLimit={} autoBan={} subIdRateLimit={} trustProxy={} shortLinks={} shortLinkTtlDays={} remoteConfigs={}",
+            "rateLimit={} autoBan={} subIdRateLimit={} trustProxy={} shortLinks={} shortLinkTtlDays={} remoteConfigs={} nodeMask={} nodeMaskBase={}",
             body.rate_limit_enabled,
             body.auto_ban_enabled,
             body.sub_id_rate_limit_enabled,
             body.trust_proxy,
             body.short_link_enabled,
             body.short_link_default_ttl_days,
-            body.remote_configs.len()
+            body.remote_configs.len(),
+            body.node_mask_enabled,
+            !body.node_mask_public_base_url.is_empty()
         ),
     );
     Json(body).into_response()
@@ -1611,7 +1674,7 @@ pub(crate) fn reload_pool_from_db(state: &AppState) -> Result<(), String> {
         .map(|r| Backend::from_record(r, state.config.secret_key.as_deref()))
         .collect();
     let routing = state.pool.routing();
-    state.pool.reload(backends, routing);
+    state.pool.reload(backends, routing.as_ref().clone());
     state.cache.purge();
     Ok(())
 }
@@ -1812,7 +1875,7 @@ pub async fn delete_backend_handler(
             }
             let routing = state.pool.routing();
             if routing.canary_backend_id == Some(id) {
-                let mut next = routing;
+                let mut next = routing.as_ref().clone();
                 next.canary_backend_id = None;
                 if let Err(e) = state.db.save_routing(&next) {
                     return err_response(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string());
@@ -1869,7 +1932,8 @@ pub async fn get_routing_handler(State(state): State<AppState>, headers: HeaderM
     if let Some(r) = require_auth(&headers, &state) {
         return r;
     }
-    Json(state.pool.routing()).into_response()
+    let routing = state.pool.routing();
+    Json(routing.as_ref()).into_response()
 }
 
 pub async fn save_routing_handler(
@@ -2077,9 +2141,11 @@ pub async fn export_subscriptions_handler(
         .and_then(|value| value.parse::<i64>().ok())
         .unwrap_or(500)
         .clamp(1, 500);
-    let items = match state.db.list_subscriptions(hours, limit) {
-        Ok(items) => items,
-        Err(e) => return err_response(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
+    let db = state.db.clone();
+    let items = match tokio::task::spawn_blocking(move || db.list_subscriptions(hours, limit)).await {
+        Ok(Ok(items)) => items,
+        Ok(Err(e)) => return err_response(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
+        Err(_) => return err_response(StatusCode::INTERNAL_SERVER_ERROR, "订阅统计查询失败"),
     };
     if format == "csv" {
         let mut out = String::from(
@@ -2143,9 +2209,11 @@ pub async fn list_subscriptions_handler(
     }
     let hours = q.get("hours").and_then(|v| v.parse().ok()).unwrap_or(24 * 30);
     let limit = q.get("limit").and_then(|v| v.parse().ok()).unwrap_or(100);
-    match state.db.list_subscriptions(hours, limit) {
-        Ok(items) => Json(items).into_response(),
-        Err(e) => err_response(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
+    let db = state.db.clone();
+    match tokio::task::spawn_blocking(move || db.list_subscriptions(hours, limit)).await {
+        Ok(Ok(items)) => Json(items).into_response(),
+        Ok(Err(e)) => err_response(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
+        Err(_) => err_response(StatusCode::INTERNAL_SERVER_ERROR, "订阅统计查询失败"),
     }
 }
 
@@ -2443,8 +2511,8 @@ pub async fn export_config_handler(
         "exportedAt": now_ms(),
         "includeSecrets": include_secrets,
         "backends": backends,
-        "routing": state.pool.routing(),
-        "settings": state.get_settings(),
+        "routing": state.pool.routing().as_ref(),
+        "settings": state.get_settings().as_ref(),
         "blacklist": blacklist,
     });
     if include_secrets && let Some(obj) = payload.as_object_mut() {
@@ -2600,6 +2668,18 @@ pub async fn import_config_handler(
                     Ok(colors) => colors,
                     Err(msg) => return err_response(StatusCode::BAD_REQUEST, &msg),
                 };
+                settings.node_mask_public_base_url = match normalize_public_base_url(
+                    &settings.node_mask_public_base_url,
+                ) {
+                    Ok(url) => url,
+                    Err(msg) => return err_response(StatusCode::BAD_REQUEST, &msg),
+                };
+                if settings.node_mask_enabled && settings.node_mask_public_base_url.trim().is_empty() {
+                    return err_response(
+                        StatusCode::BAD_REQUEST,
+                        "启用节点脱敏前请填写后端可访问的公开基础地址",
+                    );
+                }
                 Some(settings)
             }
             Err(e) => return err_response(StatusCode::BAD_REQUEST, &format!("settings 配置无效: {e}")),

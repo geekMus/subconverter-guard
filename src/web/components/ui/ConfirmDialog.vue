@@ -1,8 +1,10 @@
 <script setup lang="ts">
+import { t } from "@shared/i18n";
+import { ref, watch } from "vue";
 import UiButton from "./UiButton.vue";
 import UiDialog from "./UiDialog.vue";
 
-withDefaults(
+const props = withDefaults(
   defineProps<{
     open: boolean;
     title: string;
@@ -12,18 +14,40 @@ withDefaults(
     loading?: boolean;
     tone?: "danger" | "primary";
   }>(),
-  { confirmLabel: "确认", cancelLabel: "取消", loading: false, tone: "danger" },
+  { confirmLabel: "", cancelLabel: "", loading: false, tone: "danger" },
 );
 
 const emit = defineEmits<{
   (e: "update:open", open: boolean): void;
   (e: "confirm"): void;
+  (e: "closed"): void;
 }>();
+
+// 关闭过渡期间保留最后一次的文案与按钮文字，避免父组件立即清空待删除对象导致内容坍缩
+const displayMessage = ref(props.message);
+const displayConfirmLabel = ref(props.confirmLabel);
+const displayCancelLabel = ref(props.cancelLabel);
+watch(
+  () => [props.open, props.message, props.confirmLabel, props.cancelLabel] as const,
+  ([open, message, confirmLabel, cancelLabel]) => {
+    if (!open) return;
+    displayMessage.value = message;
+    displayConfirmLabel.value = confirmLabel;
+    displayCancelLabel.value = cancelLabel;
+  },
+  { immediate: true },
+);
 </script>
 
 <template>
-  <UiDialog :open="open" :title="title" size="sm" @update:open="emit('update:open', $event)">
-    <p class="st-dialog-message">{{ message }}</p>
+  <UiDialog
+    :open="open"
+    :title="title"
+    size="sm"
+    @update:open="emit('update:open', $event)"
+    @closed="emit('closed')"
+  >
+    <p class="st-dialog-message">{{ displayMessage }}</p>
     <template #footer>
       <UiButton
         variant="quiet"
@@ -31,7 +55,7 @@ const emit = defineEmits<{
         :disabled="loading"
         @click="emit('update:open', false)"
       >
-        {{ cancelLabel }}
+        {{ displayCancelLabel || t("取消") }}
       </UiButton>
       <UiButton
         :variant="tone === 'danger' ? 'danger' : 'primary'"
@@ -39,7 +63,7 @@ const emit = defineEmits<{
         :loading="loading"
         @click="emit('confirm')"
       >
-        {{ loading ? "处理中..." : confirmLabel }}
+        {{ loading ? t("处理中...") : displayConfirmLabel || t("确认") }}
       </UiButton>
     </template>
   </UiDialog>

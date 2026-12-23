@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { ElInput } from "element-plus";
-import { onBeforeUnmount, ref } from "vue";
+import { t } from "@shared/i18n";
+import { ElInput } from "element-plus/es/components/input/index";
+import { computed, onBeforeUnmount, ref } from "vue";
 
 defineOptions({ inheritAttrs: false });
 
@@ -13,7 +14,7 @@ const props = withDefaults(
   {
     modelValue: "",
     rows: 1,
-    resizeLabel: "拖拽调整输入框高度",
+    resizeLabel: "",
   },
 );
 
@@ -22,6 +23,7 @@ const emit = defineEmits<{
 }>();
 
 const rootRef = ref<HTMLElement | null>(null);
+const resizeLabelText = computed(() => props.resizeLabel || t("拖拽调整输入框高度"));
 const inputRef = ref<InstanceType<typeof ElInput> | null>(null);
 const resizing = ref(false);
 
@@ -104,8 +106,8 @@ defineExpose({ focus });
       type="button"
       class="pub-resize-handle"
       tabindex="-1"
-      :aria-label="props.resizeLabel"
-      :title="props.resizeLabel"
+      :aria-label="resizeLabelText"
+      :title="resizeLabelText"
       @pointerdown="startResize"
     >
       <svg viewBox="0 0 14 16" fill="none" aria-hidden="true">

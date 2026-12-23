@@ -3,6 +3,9 @@
  * Source: https://github.com/geekMus/subgate
  */
 
+import { locale, t } from "@shared/i18n";
+import { watch } from "vue";
+
 export function copyrightText(year = new Date().getFullYear()): string {
   return `Copyright (c) ${year} geekMus`;
 }
@@ -10,7 +13,9 @@ export function copyrightText(year = new Date().getFullYear()): string {
 export const PROJECT = {
   name: "subgate",
   title: "Subgate",
-  description: "Subgate 是一个独立设计实现的订阅转换防护网关与运维控制台。",
+  get description() {
+    return t("Subgate 是一个独立设计实现的订阅转换防护网关与运维控制台。");
+  },
   author: "geekMus",
   license: "MIT",
   repository: "https://github.com/geekMus/subgate",
@@ -52,6 +57,7 @@ declare global {
 }
 
 let lastAttributionKey = "";
+let lastInstalledVersion = "";
 
 function upsertMeta(name: string, content: string): void {
   let el = document.head.querySelector<HTMLMetaElement>(`meta[name="${name}"]`);
@@ -81,15 +87,18 @@ function upsertJsonScript(id: string, type: string, value: unknown, pretty = fal
 export function installProjectAttribution(rawVersion: string): void {
   const version = (rawVersion || "").trim();
   if (!version) return;
+  lastInstalledVersion = version;
   const copyright = copyrightText();
+  const description = PROJECT.description;
   const info: ProjectAttribution = {
     ...PROJECT,
+    description,
     copyright,
     version,
     versionScheme: "date",
     release: !version.endsWith("+dev"),
   };
-  const attributionKey = `${version}|${copyright}`;
+  const attributionKey = `${version}|${copyright}|${locale.value}`;
   if (attributionKey === lastAttributionKey) return;
   lastAttributionKey = attributionKey;
 
@@ -97,7 +106,7 @@ export function installProjectAttribution(rawVersion: string): void {
     upsertMeta("application-name", PROJECT.name);
     upsertMeta("version", version);
     upsertMeta("source", PROJECT.repository);
-    upsertMeta("description", PROJECT.description);
+    upsertMeta("description", description);
     upsertMeta("author", PROJECT.author);
     upsertMeta("license", PROJECT.license);
     upsertMeta("copyright", copyright);
@@ -106,7 +115,7 @@ export function installProjectAttribution(rawVersion: string): void {
     document.body.dataset.source = PROJECT.repository;
     document.body.dataset.copyright = copyright;
     document.body.dataset.author = PROJECT.author;
-    document.body.dataset.description = PROJECT.description;
+    document.body.dataset.description = description;
     document.body.dataset.version = version;
     document.body.dataset.release = String(info.release);
 
@@ -118,7 +127,7 @@ export function installProjectAttribution(rawVersion: string): void {
         "@context": "https://schema.org",
         "@type": "SoftwareApplication",
         name: PROJECT.name,
-        description: PROJECT.description,
+        description,
         applicationCategory: "WebApplication",
         codeRepository: PROJECT.repository,
         softwareVersion: version,
@@ -153,15 +162,21 @@ export function installProjectAttribution(rawVersion: string): void {
     const label = "color:#9ca3af";
     const value = "color:#0961e8;text-decoration:underline";
     console.log(
-      `%c${PROJECT.title}%c ${formatVersionLabel(version)} · ${copyright} · ${PROJECT.description}`,
+      `%c${PROJECT.title}%c ${formatVersionLabel(version)} · ${copyright} · ${description}`,
       badge,
       plain,
     );
-    console.log(`%c源码仓库%c ${PROJECT.repository} · 文档 ${PROJECT.docs}`, label, value);
+    console.log(`%c${t("源码仓库")}%c ${PROJECT.repository} · ${t("文档")} ${PROJECT.docs}`, label, value);
     console.log(
-      `%c问题反馈%c ${PROJECT.issues} · 控制台输入 __SUBGATE_ATTRIBUTION__ 查看结构化项目信息。`,
+      `%c${t("问题反馈")}%c ${PROJECT.issues} · ${t("控制台输入 __SUBGATE_ATTRIBUTION__ 查看结构化项目信息。")}`,
       label,
       value,
     );
   }
 }
+
+watch(locale, () => {
+  if (!lastInstalledVersion) return;
+  lastAttributionKey = "";
+  installProjectAttribution(lastInstalledVersion);
+});

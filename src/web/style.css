@@ -208,6 +208,17 @@
     line-height: 1.5;
   }
 
+  /* 登录页等文档流页面：预留滚动条槽位，避免滚动条出现/消失时页面横向跳动；后台外壳固定高度不使用根滚动条 */
+  html:has(.st-login) {
+    scrollbar-gutter: stable;
+  }
+
+  @supports not (scrollbar-gutter: stable) {
+    html:has(.st-login) {
+      overflow-y: scroll;
+    }
+  }
+
   button,
   input,
   select,
@@ -3236,12 +3247,12 @@
   }
   .st-docker-mount-ref-title {
     margin: 0;
-    color: var(--st-zone-ink);
+    color: var(--st-zone-ink, var(--st-ink-2));
     font-size: 12px;
     font-weight: 600;
   }
   .st-docker-mount-ref-meta {
-    color: var(--st-zone-muted);
+    color: var(--st-zone-muted, var(--st-ink-3));
     font-size: 11px;
   }
   .st-docker-settings-foot {
@@ -3250,7 +3261,7 @@
     gap: 10px;
     margin-top: 16px;
     padding-top: 14px;
-    border-top: 1px dashed var(--st-zone-line);
+    border-top: 1px dashed var(--st-zone-line, var(--st-line));
   }
   .st-docker-actions {
     display: flex;

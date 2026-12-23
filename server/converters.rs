@@ -936,19 +936,22 @@ pub fn catalog() -> Vec<Value> {
     vec![json!({
         "id": "subconverter",
         "name": "subconverter",
-        "description": "官方订阅转换引擎，支持 Clash / Surge / V2Ray / Sing-box 等格式转换。",
+        "description": "订阅转换引擎，内置 asdlokj1qpi23 社区增强版镜像，支持 Clash / Sing-box / Surge / QuanX 等格式与 anytls、mieru、hysteria2、tuic 等新协议。",
         "driver": "docker",
         "engine": "subconverter",
         "protocol": "subconverter",
-        "image": "tindy2013/subconverter:latest",
-        "imageRepository": "tindy2013/subconverter",
+        "image": "asdlokj1qpi23/subconverter:latest",
+        "imageRepository": "asdlokj1qpi23/subconverter",
+        "imageRepositories": [
+            "asdlokj1qpi23/subconverter",
+        ],
         "images": [
             {
                 "id": "latest",
-                "label": "最新版",
+                "label": "社区增强版",
                 "tag": "latest",
-                "image": "tindy2013/subconverter:latest",
-                "description": "跟随官方 latest 标签，自动使用当前最新构建。",
+                "image": "asdlokj1qpi23/subconverter:latest",
+                "description": "社区增强版（v0.9.9 系列），支持 Sing-box / Clash Meta 与 anytls、mieru、hysteria2、tuic 等新协议；自定义镜像可使用 docker.1ms.run 等镜像前缀。",
             },
         ],
         "defaultPort": 25500,
@@ -956,7 +959,7 @@ pub fn catalog() -> Vec<Value> {
         "healthPath": "/version",
         "multiInstance": true,
         "requiresImage": true,
-        "docsUrl": "https://github.com/tindy2013/subconverter",
+        "docsUrl": "https://hub.docker.com/r/asdlokj1qpi23/subconverter",
         "tags": ["docker", "内置推荐", "subconverter"],
     })]
 }
@@ -1000,10 +1003,34 @@ fn sanitize_image(raw: &str) -> Result<String, String> {
     Ok(image.to_string())
 }
 
-fn engine_image_repository(engine: &str) -> String {
-    catalog_entry(engine)
-        .and_then(|item| item.get("imageRepository").and_then(Value::as_str).map(str::to_string))
-        .unwrap_or_else(|| "tindy2013/subconverter".into())
+fn engine_image_repositories(engine: &str) -> Vec<String> {
+    let mut repositories: Vec<String> = Vec::new();
+    if let Some(item) = catalog_entry(engine) {
+        if let Some(list) = item.get("imageRepositories").and_then(Value::as_array) {
+            for value in list {
+                let Some(repository) = value.as_str().map(str::trim).filter(|repo| !repo.is_empty())
+                else {
+                    continue;
+                };
+                if !repositories.iter().any(|existing| existing == repository) {
+                    repositories.push(repository.to_string());
+                }
+            }
+        }
+        if let Some(primary) = item
+            .get("imageRepository")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|repo| !repo.is_empty())
+            && !repositories.iter().any(|existing| existing == primary)
+        {
+            repositories.insert(0, primary.to_string());
+        }
+    }
+    if repositories.is_empty() {
+        repositories.push("asdlokj1qpi23/subconverter".into());
+    }
+    repositories
 }
 
 fn image_repository_path(image: &str) -> String {
@@ -1016,9 +1043,13 @@ fn image_repository_path(image: &str) -> String {
     }
 }
 
-/// 仅允许使用所选转换器对应的官方镜像仓库；自定义纯标签会自动补全为官方地址。
+/// 仅允许使用所选转换器受支持的镜像仓库；自定义纯标签会自动补全为默认仓库地址。
 fn normalize_converter_image(engine: &str, raw: &str) -> Result<String, String> {
-    let repository = engine_image_repository(engine);
+    let repositories = engine_image_repositories(engine);
+    let primary = repositories
+        .first()
+        .map(String::as_str)
+        .unwrap_or("asdlokj1qpi23/subconverter");
     let trimmed = raw.trim();
     if trimmed.is_empty() {
         return Err("请选择或填写镜像".into());
@@ -1026,13 +1057,20 @@ fn normalize_converter_image(engine: &str, raw: &str) -> Result<String, String> 
     let candidate = if trimmed.contains('/') {
         trimmed.to_string()
     } else {
-        format!("{repository}:{trimmed}")
+        format!("{primary}:{trimmed}")
     };
     let image = sanitize_image(&candidate)?;
     let path = image_repository_path(&image);
-    if path != repository && !path.ends_with(&format!("/{repository}")) {
+    let allowed = repositories.iter().any(|repository| {
+        path == *repository
+            || path
+                .strip_suffix(repository.as_str())
+                .is_some_and(|prefix| prefix.ends_with('/'))
+    });
+    if !allowed {
         return Err(format!(
-            "所选转换器仅允许使用官方镜像仓库 {repository}，不能使用其他镜像：{image}"
+            "所选转换器仅允许使用受支持的镜像仓库（{}），不能使用其他镜像：{image}",
+            repositories.join("、")
         ));
     }
     Ok(image)
@@ -3734,7 +3772,7 @@ async fn prepare_install_record(
     let default_image = catalog_item
         .get("image")
         .and_then(Value::as_str)
-        .unwrap_or("tindy2013/subconverter:latest");
+        .unwrap_or("asdlokj1qpi23/subconverter:latest");
     let raw_image = body
         .image
         .as_deref()
@@ -4712,26 +4750,54 @@ mod tests {
     }
 
     #[test]
-    fn converter_image_must_belong_to_selected_engine_repository() {
+    fn converter_image_must_belong_to_selected_engine_repositories() {
         assert_eq!(
             normalize_converter_image("subconverter", "0.9.0").unwrap(),
-            "tindy2013/subconverter:0.9.0"
+            "asdlokj1qpi23/subconverter:0.9.0"
         );
         assert_eq!(
-            normalize_converter_image("subconverter", "tindy2013/subconverter:latest").unwrap(),
-            "tindy2013/subconverter:latest"
+            normalize_converter_image("subconverter", "asdlokj1qpi23/subconverter:latest").unwrap(),
+            "asdlokj1qpi23/subconverter:latest"
         );
         assert_eq!(
-            normalize_converter_image("subconverter", "mirror.example.com/tindy2013/subconverter:0.8.1")
-                .unwrap(),
-            "mirror.example.com/tindy2013/subconverter:0.8.1"
+            normalize_converter_image(
+                "subconverter",
+                "mirror.example.com/asdlokj1qpi23/subconverter:v0.9.9"
+            )
+            .unwrap(),
+            "mirror.example.com/asdlokj1qpi23/subconverter:v0.9.9"
         );
-        assert!(normalize_converter_image("subconverter", "evil/subconverter:latest")
-            .unwrap_err()
-            .contains("官方镜像仓库"));
-        assert!(normalize_converter_image("subconverter", "tindy2013/subconverter2:latest")
-            .unwrap_err()
-            .contains("官方镜像仓库"));
+        assert_eq!(
+            normalize_converter_image(
+                "subconverter",
+                "docker.1ms.run/asdlokj1qpi23/subconverter:latest"
+            )
+            .unwrap(),
+            "docker.1ms.run/asdlokj1qpi23/subconverter:latest"
+        );
+        assert_eq!(
+            normalize_converter_image(
+                "subconverter",
+                "mirror.example.com/asdlokj1qpi23/subconverter@sha256:abc123"
+            )
+            .unwrap(),
+            "mirror.example.com/asdlokj1qpi23/subconverter@sha256:abc123"
+        );
+        for rejected in [
+            "evil/subconverter:latest",
+            "tindy2013/subconverter:latest",
+            "mirror.example.com/tindy2013/subconverter:0.8.1",
+            "tindy2013/subconverter2:latest",
+            "asdlokj1qpi23/subconverter2:latest",
+            "docker.1ms.run/evil/asdlokj1qpi23/other:latest",
+        ] {
+            assert!(
+                normalize_converter_image("subconverter", rejected)
+                    .unwrap_err()
+                    .contains("受支持的镜像仓库"),
+                "expected rejection for {rejected}"
+            );
+        }
     }
 
     #[test]
@@ -4933,16 +4999,25 @@ mod tests {
     }
 
     #[test]
-    fn converter_catalog_only_offers_latest_official_image() {
+    fn converter_catalog_only_bundles_asdlokj1qpi23_image() {
         let catalog = catalog();
         let engine = catalog
             .iter()
             .find(|item| item["id"] == "subconverter")
             .expect("subconverter engine");
+        assert_eq!(engine["image"], "asdlokj1qpi23/subconverter:latest");
+        assert_eq!(engine["imageRepository"], "asdlokj1qpi23/subconverter");
+        let repositories = engine["imageRepositories"].as_array().expect("repositories array");
+        assert_eq!(repositories.len(), 1);
+        assert_eq!(repositories[0], "asdlokj1qpi23/subconverter");
         let images = engine["images"].as_array().expect("images array");
         assert_eq!(images.len(), 1);
         assert_eq!(images[0]["id"], "latest");
-        assert_eq!(images[0]["image"], "tindy2013/subconverter:latest");
+        assert_eq!(images[0]["image"], "asdlokj1qpi23/subconverter:latest");
+        assert_eq!(
+            engine_image_repositories("subconverter"),
+            vec!["asdlokj1qpi23/subconverter"]
+        );
     }
 
     #[test]

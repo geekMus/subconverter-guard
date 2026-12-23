@@ -25,17 +25,14 @@ const AUTO_ID_QUERY_KEYS: &[&str] = &[
 ];
 
 fn extract_short_path_token(path: &str) -> Option<&str> {
-    let segments: Vec<&str> = path.split('/').filter(|segment| !segment.is_empty()).collect();
-    if segments.len() < 2 {
-        return None;
-    }
-    let last = *segments.last()?;
-    let parent = segments[segments.len() - 2].to_ascii_lowercase();
+    let mut segments = path.split('/').filter(|segment| !segment.is_empty()).rev();
+    let last = segments.next()?;
+    let parent = segments.next()?;
     let valid_len = (4..=64).contains(&last.len());
     let valid_chars = last
-        .chars()
-        .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-');
-    (matches!(parent.as_str(), "s" | "sub" | "subscribe" | "link" | "profile")
+        .bytes()
+        .all(|c| c.is_ascii_alphanumeric() || c == b'_' || c == b'-');
+    (matches!(parent, "s" | "sub" | "subscribe" | "link" | "profile")
         && valid_len
         && valid_chars)
         .then_some(last)
@@ -52,9 +49,21 @@ fn safe_decode(value: &str) -> String {
     current
 }
 
-fn extract_hostname(raw_url: &str) -> Option<String> {
-    let parsed = Url::parse(raw_url.trim()).ok()?;
-    parsed.host_str().map(|h| h.to_lowercase())
+fn starts_with_ignore_ascii_case(haystack: &str, prefix: &str) -> bool {
+    haystack
+        .as_bytes()
+        .get(..prefix.len())
+        .is_some_and(|head| head.eq_ignore_ascii_case(prefix.as_bytes()))
+}
+
+fn contains_ignore_ascii_case(haystack: &str, needle: &str) -> bool {
+    let hay = haystack.as_bytes();
+    let needle = needle.as_bytes();
+    if needle.is_empty() {
+        return true;
+    }
+    hay.windows(needle.len())
+        .any(|window| window.eq_ignore_ascii_case(needle))
 }
 
 const NON_ID_QUERY_KEYS: &[&str] = &[
@@ -133,22 +142,34 @@ const COMMON_ROUTE_SEGMENTS: &[&str] = &[
 ];
 
 fn is_route_like_segment(segment: &str) -> bool {
-    let lower = segment.to_ascii_lowercase();
-    if COMMON_ROUTE_SEGMENTS.contains(&lower.as_str()) {
+    if COMMON_ROUTE_SEGMENTS
+        .iter()
+        .any(|route| segment.eq_ignore_ascii_case(route))
+    {
         return true;
     }
-    let parts: Vec<&str> = lower
-        .split(['-', '_'])
-        .filter(|part| !part.is_empty())
-        .collect();
-    parts.len() > 1
-        && parts.iter().all(|part| {
-            COMMON_ROUTE_SEGMENTS.contains(part)
-                || part.chars().all(|c| c.is_ascii_digit())
-                || (part.len() > 1
-                    && part.starts_with('v')
-                    && part[1..].chars().all(|c| c.is_ascii_digit()))
-        })
+    let mut count = 0usize;
+    for part in segment.split(['-', '_']).filter(|part| !part.is_empty()) {
+        count += 1;
+        if COMMON_ROUTE_SEGMENTS
+            .iter()
+            .any(|route| part.eq_ignore_ascii_case(route))
+        {
+            continue;
+        }
+        let bytes = part.as_bytes();
+        if !bytes.is_empty() && bytes.iter().all(|b| b.is_ascii_digit()) {
+            continue;
+        }
+        if bytes.len() > 1
+            && bytes[0].eq_ignore_ascii_case(&b'v')
+            && bytes[1..].iter().all(|b| b.is_ascii_digit())
+        {
+            continue;
+        }
+        return false;
+    }
+    count > 1
 }
 
 fn has_uuid_shape(segment: &str) -> bool {
@@ -170,26 +191,44 @@ fn looks_like_token(value: &str) -> bool {
     if !(12..=128).contains(&len) {
         return false;
     }
-    if !trimmed
-        .chars()
-        .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
-    {
-        return false;
+    let mut has_lower = false;
+    let mut has_upper = false;
+    let mut has_digit = false;
+    let mut has_symbol = false;
+    let mut all_hex = true;
+    let mut seen: u128 = 0;
+    let mut unique = 0usize;
+    for byte in trimmed.bytes() {
+        if !(byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'-') {
+            return false;
+        }
+        let bit = 1u128 << byte;
+        if seen & bit == 0 {
+            seen |= bit;
+            unique += 1;
+        }
+        if byte.is_ascii_lowercase() {
+            has_lower = true;
+        } else if byte.is_ascii_uppercase() {
+            has_upper = true;
+        } else if byte.is_ascii_digit() {
+            has_digit = true;
+        } else {
+            has_symbol = true;
+        }
+        if all_hex && !byte.is_ascii_hexdigit() {
+            all_hex = false;
+        }
     }
     if is_route_like_segment(trimmed) {
         return false;
     }
-    if trimmed.bytes().all(|b| b.is_ascii_hexdigit()) {
+    if all_hex {
         return len >= 16;
     }
     if has_uuid_shape(trimmed) {
         return true;
     }
-    let has_lower = trimmed.chars().any(|c| c.is_ascii_lowercase());
-    let has_upper = trimmed.chars().any(|c| c.is_ascii_uppercase());
-    let has_digit = trimmed.chars().any(|c| c.is_ascii_digit());
-    let has_symbol = trimmed.contains(['_', '-']);
-    let unique = trimmed.chars().collect::<HashSet<_>>().len();
     if unique < 6 {
         return false;
     }
@@ -205,21 +244,37 @@ fn extract_auto_path_token(parsed: &Url) -> Option<String> {
         if raw.is_empty() {
             continue;
         }
-        let decoded = percent_decode_str(raw)
-            .decode_utf8()
-            .map(|value| value.into_owned())
-            .unwrap_or_else(|_| raw.to_string());
-        if looks_like_token(&decoded) {
-            candidate = Some(decoded);
+        match percent_decode_str(raw).decode_utf8() {
+            Ok(decoded) => {
+                if looks_like_token(&decoded) {
+                    candidate = Some(decoded.into_owned());
+                }
+            }
+            Err(_) => {
+                if looks_like_token(raw) {
+                    candidate = Some(raw.to_string());
+                }
+            }
         }
     }
     candidate
 }
 
+fn is_auto_id_key(key: &str) -> bool {
+    AUTO_ID_QUERY_KEYS
+        .iter()
+        .any(|candidate| key.eq_ignore_ascii_case(candidate))
+}
+
+fn is_non_id_query_key(key: &str) -> bool {
+    NON_ID_QUERY_KEYS
+        .iter()
+        .any(|candidate| key.eq_ignore_ascii_case(candidate))
+}
+
 fn extract_auto_query_token(parsed: &Url) -> Option<String> {
     parsed.query_pairs().find_map(|(key, value)| {
-        let lower = key.to_ascii_lowercase();
-        if NON_ID_QUERY_KEYS.contains(&lower.as_str()) {
+        if is_non_id_query_key(&key) {
             return None;
         }
         let val = value.trim();
@@ -227,33 +282,23 @@ fn extract_auto_query_token(parsed: &Url) -> Option<String> {
     })
 }
 
-fn extract_ids_from_url(raw_url: &str) -> Vec<String> {
+fn extract_ids_from_parsed(parsed: &Url) -> Vec<String> {
     let mut ids = Vec::new();
-    let trimmed = raw_url.trim();
-    if trimmed.is_empty() {
-        return ids;
-    }
-
-    let parsed = Url::parse(trimmed).ok();
-    if let Some(parsed) = &parsed {
-        for (k, v) in parsed.query_pairs() {
-            let key = k.to_ascii_lowercase();
-            if AUTO_ID_QUERY_KEYS.contains(&key.as_str()) {
-                let val = v.trim();
-                if !val.is_empty() {
-                    ids.push(val.to_string());
-                }
+    for (k, v) in parsed.query_pairs() {
+        if is_auto_id_key(&k) {
+            let val = v.trim();
+            if !val.is_empty() {
+                ids.push(val.to_string());
             }
         }
-        if let Some(token) = extract_short_path_token(parsed.path()) {
-            ids.push(token.to_string());
-        }
+    }
+    if let Some(token) = extract_short_path_token(parsed.path()) {
+        ids.push(token.to_string());
     }
 
     // 常见参数名与短链路径未命中时，自动分析路径或查询参数中的令牌，
     // 例如 UUID、长十六进制串、长随机混合串，无需任何人工规则。
     if ids.is_empty()
-        && let Some(parsed) = &parsed
         && let Some(id) =
             extract_auto_path_token(parsed).or_else(|| extract_auto_query_token(parsed))
     {
@@ -292,8 +337,7 @@ fn header_value<'a>(headers: &'a [(String, String)], key: &str) -> Option<&'a st
 }
 
 pub(crate) fn is_subscription_link_line(line: &str) -> bool {
-    let lower = line.trim_start().to_ascii_lowercase();
-    [
+    const PREFIXES: &[&str] = &[
         "vmess://",
         "vless://",
         "trojan://",
@@ -303,9 +347,11 @@ pub(crate) fn is_subscription_link_line(line: &str) -> bool {
         "hysteria2://",
         "hy2://",
         "tuic://",
-    ]
-    .iter()
-    .any(|prefix| lower.starts_with(prefix))
+    ];
+    let trimmed = line.trim_start();
+    PREFIXES
+        .iter()
+        .any(|prefix| starts_with_ignore_ascii_case(trimmed, prefix))
 }
 
 fn text_contains_subscription_link(text: &str) -> bool {
@@ -323,8 +369,9 @@ fn json_looks_like_subscription(value: &serde_json::Value) -> bool {
         || (obj.contains_key("server") && obj.contains_key("server_port"))
 }
 
-pub(crate) fn decode_base64_loose(input: &str) -> Option<Vec<u8>> {
-    let mut out = Vec::with_capacity(input.len() * 3 / 4);
+fn decode_base64_loose_limited(input: &str, max_bytes: usize) -> Option<Vec<u8>> {
+    let capacity = (input.len() * 3 / 4).min(max_bytes);
+    let mut out = Vec::with_capacity(capacity);
     let mut buffer = 0u32;
     let mut bits = 0u32;
     for byte in input.bytes() {
@@ -341,10 +388,16 @@ pub(crate) fn decode_base64_loose(input: &str) -> Option<Vec<u8>> {
         bits += 6;
         if bits >= 8 {
             bits -= 8;
-            out.push(((buffer >> bits) & 0xff) as u8);
+            if out.len() < max_bytes {
+                out.push(((buffer >> bits) & 0xff) as u8);
+            }
         }
     }
     Some(out)
+}
+
+pub(crate) fn decode_base64_loose(input: &str) -> Option<Vec<u8>> {
+    decode_base64_loose_limited(input, usize::MAX)
 }
 
 fn body_looks_like_subscription(body: &[u8]) -> bool {
@@ -357,22 +410,23 @@ fn body_looks_like_subscription(body: &[u8]) -> bool {
     if trimmed.is_empty() {
         return false;
     }
-    let lower = trimmed.to_ascii_lowercase();
-    if lower.starts_with("<!doctype html") || lower.starts_with("<html") {
+    if starts_with_ignore_ascii_case(trimmed, "<!doctype html")
+        || starts_with_ignore_ascii_case(trimmed, "<html")
+    {
         return false;
     }
     for line in trimmed.lines() {
-        let lower_line = line.trim_start().to_ascii_lowercase();
-        if lower_line.starts_with("proxies:")
-            || lower_line.starts_with("proxy-groups:")
-            || lower_line.starts_with("proxy-providers:")
-            || lower_line.starts_with("rule-providers:")
-            || lower_line.starts_with("[proxy]")
-            || lower_line.starts_with("[proxy group]")
-            || lower_line.starts_with("[server_local]")
-            || lower_line.starts_with("[policy]")
-            || lower_line.starts_with("#!managed-config")
-            || is_subscription_link_line(line)
+        let line_trimmed = line.trim_start();
+        if starts_with_ignore_ascii_case(line_trimmed, "proxies:")
+            || starts_with_ignore_ascii_case(line_trimmed, "proxy-groups:")
+            || starts_with_ignore_ascii_case(line_trimmed, "proxy-providers:")
+            || starts_with_ignore_ascii_case(line_trimmed, "rule-providers:")
+            || starts_with_ignore_ascii_case(line_trimmed, "[proxy]")
+            || starts_with_ignore_ascii_case(line_trimmed, "[proxy group]")
+            || starts_with_ignore_ascii_case(line_trimmed, "[server_local]")
+            || starts_with_ignore_ascii_case(line_trimmed, "[policy]")
+            || starts_with_ignore_ascii_case(line_trimmed, "#!managed-config")
+            || is_subscription_link_line(line_trimmed)
         {
             return true;
         }
@@ -385,10 +439,9 @@ fn body_looks_like_subscription(body: &[u8]) -> bool {
         return true;
     }
     if (16..=512 * 1024).contains(&trimmed.len())
-        && let Some(decoded) = decode_base64_loose(trimmed)
+        && let Some(decoded) = decode_base64_loose_limited(trimmed, 8192)
     {
-        let decoded_sample_len = decoded.len().min(8192);
-        let decoded_text = String::from_utf8_lossy(&decoded[..decoded_sample_len]);
+        let decoded_text = String::from_utf8_lossy(&decoded);
         if text_contains_subscription_link(&decoded_text) {
             return true;
         }
@@ -408,8 +461,7 @@ fn count_clash_proxies(text: &str) -> Option<usize> {
             if in_proxies {
                 break;
             }
-            let lower = trimmed.to_ascii_lowercase();
-            if lower.starts_with("proxies:") {
+            if starts_with_ignore_ascii_case(trimmed, "proxies:") {
                 let rest = trimmed["proxies:".len()..].trim();
                 if rest.is_empty() || rest.starts_with('#') {
                     in_proxies = true;
@@ -460,12 +512,16 @@ fn count_ini_proxy_lines(text: &str) -> Option<usize> {
     let mut count = 0usize;
     for raw in text.lines() {
         let line = raw.trim();
-        if line.is_empty() || line.starts_with('#') || line.starts_with(';') || line.starts_with("//") {
+        if line.is_empty()
+            || line.starts_with('#')
+            || line.starts_with(';')
+            || line.starts_with("//")
+        {
             continue;
         }
         if line.starts_with('[') && line.ends_with(']') {
-            let lower = line.to_ascii_lowercase();
-            in_proxy_section = matches!(lower.as_str(), "[proxy]" | "[server_local]");
+            in_proxy_section = line.eq_ignore_ascii_case("[proxy]")
+                || line.eq_ignore_ascii_case("[server_local]");
             if in_proxy_section {
                 found_section = true;
             }
@@ -477,12 +533,14 @@ fn count_ini_proxy_lines(text: &str) -> Option<usize> {
         let Some((name, value)) = line.split_once('=') else {
             continue;
         };
-        let name = name.trim().to_ascii_lowercase();
-        let value = value.trim().to_ascii_lowercase();
+        let name = name.trim();
+        let value = value.trim();
         if name.is_empty()
             || value.is_empty()
-            || matches!(name.as_str(), "direct" | "reject")
-            || matches!(value.as_str(), "direct" | "reject")
+            || name.eq_ignore_ascii_case("direct")
+            || name.eq_ignore_ascii_case("reject")
+            || value.eq_ignore_ascii_case("direct")
+            || value.eq_ignore_ascii_case("reject")
         {
             continue;
         }
@@ -505,7 +563,7 @@ fn json_node_count(value: &serde_json::Value) -> Option<u32> {
                 return clamp_count(proxies.len());
             }
             if let Some(outbounds) = obj.get("outbounds").and_then(|item| item.as_array()) {
-                let excluded = [
+                const EXCLUDED: &[&str] = &[
                     "direct",
                     "block",
                     "dns",
@@ -521,15 +579,14 @@ fn json_node_count(value: &serde_json::Value) -> Option<u32> {
                         let outbound_type = item
                             .get("type")
                             .and_then(|v| v.as_str())
-                            .unwrap_or("")
-                            .to_ascii_lowercase();
-                        let tag = item
-                            .get("tag")
-                            .and_then(|v| v.as_str())
-                            .unwrap_or("")
-                            .to_ascii_lowercase();
-                        !excluded.contains(&outbound_type.as_str())
-                            && !matches!(tag.as_str(), "direct" | "block" | "dns-out")
+                            .unwrap_or("");
+                        let tag = item.get("tag").and_then(|v| v.as_str()).unwrap_or("");
+                        !EXCLUDED
+                            .iter()
+                            .any(|entry| outbound_type.eq_ignore_ascii_case(entry))
+                            && !tag.eq_ignore_ascii_case("direct")
+                            && !tag.eq_ignore_ascii_case("block")
+                            && !tag.eq_ignore_ascii_case("dns-out")
                     })
                     .count();
                 return clamp_count(count);
@@ -550,9 +607,7 @@ pub fn extract_node_count(headers: &[(String, String)], body: &[u8]) -> Option<u
         return None;
     }
     if header_value(headers, "content-type")
-        .unwrap_or("")
-        .to_ascii_lowercase()
-        .contains("text/html")
+        .is_some_and(|value| contains_ignore_ascii_case(value, "text/html"))
     {
         return None;
     }
@@ -561,8 +616,9 @@ pub fn extract_node_count(headers: &[(String, String)], body: &[u8]) -> Option<u
     if trimmed.is_empty() {
         return None;
     }
-    let lower = trimmed.to_ascii_lowercase();
-    if lower.starts_with("<!doctype html") || lower.starts_with("<html") {
+    if starts_with_ignore_ascii_case(trimmed, "<!doctype html")
+        || starts_with_ignore_ascii_case(trimmed, "<html")
+    {
         return None;
     }
     if (trimmed.starts_with('{') || trimmed.starts_with('['))
@@ -636,49 +692,53 @@ pub fn parse_subscription_request(path: &str, query_raw: &str) -> ParsedSubReque
     let mut domain_seen = HashSet::new();
     let mut sub_ids = Vec::new();
     let mut id_seen = HashSet::new();
+    let mut fallback_id: Option<String> = None;
+    let is_getprofile = path == "/getprofile";
 
     for (key, value) in url::form_urlencoded::parse(query_raw.as_bytes()) {
-        let lower_key = key.to_lowercase();
         let val = value.trim();
-
-        match lower_key.as_str() {
-            "target" if target.is_empty() => target = val.to_lowercase(),
-            "config" if config_url.is_empty() => config_url = safe_decode(val),
-            "url" => {
-                let decoded = safe_decode(val);
-                for part in decoded.split('|').map(str::trim).filter(|s| !s.is_empty()) {
-                    sub_urls.push(part.to_string());
-                    if let Some(host) = extract_hostname(part) {
-                        push_unique(&mut sub_domains, &mut domain_seen, host);
+        if key.eq_ignore_ascii_case("target") && target.is_empty() {
+            target = val.to_lowercase();
+            continue;
+        }
+        if key.eq_ignore_ascii_case("config") && config_url.is_empty() {
+            config_url = safe_decode(val);
+            continue;
+        }
+        if key.eq_ignore_ascii_case("url") {
+            let decoded = safe_decode(val);
+            for part in decoded.split('|').map(str::trim).filter(|s| !s.is_empty()) {
+                sub_urls.push(part.to_string());
+                if let Ok(parsed_url) = Url::parse(part) {
+                    if let Some(host) = parsed_url.host_str() {
+                        push_unique(&mut sub_domains, &mut domain_seen, host.to_lowercase());
                     }
-                    for id in extract_ids_from_url(part) {
+                    for id in extract_ids_from_parsed(&parsed_url) {
                         push_unique(&mut sub_ids, &mut id_seen, id);
                     }
                 }
             }
-            _ => {
-                if path == "/getprofile" && lower_key == "name" && !val.is_empty() {
-                    push_unique(&mut sub_ids, &mut id_seen, val.to_string());
-                }
-                if AUTO_ID_QUERY_KEYS.contains(&lower_key.as_str()) && !val.is_empty() {
-                    push_unique(&mut sub_ids, &mut id_seen, val.to_string());
-                }
-            }
+            continue;
+        }
+        if is_getprofile && key.eq_ignore_ascii_case("name") && !val.is_empty() {
+            push_unique(&mut sub_ids, &mut id_seen, val.to_string());
+        }
+        if is_auto_id_key(&key) && !val.is_empty() {
+            push_unique(&mut sub_ids, &mut id_seen, val.to_string());
+        }
+        if fallback_id.is_none()
+            && !is_non_id_query_key(&key)
+            && !key.eq_ignore_ascii_case("name")
+            && looks_like_token(val)
+        {
+            fallback_id = Some(val.to_string());
         }
     }
 
-    if sub_ids.is_empty() {
-        for (key, value) in url::form_urlencoded::parse(query_raw.as_bytes()) {
-            let lower_key = key.to_lowercase();
-            if NON_ID_QUERY_KEYS.contains(&lower_key.as_str()) || lower_key == "name" {
-                continue;
-            }
-            let val = value.trim();
-            if looks_like_token(val) {
-                push_unique(&mut sub_ids, &mut id_seen, val.to_string());
-                break;
-            }
-        }
+    if sub_ids.is_empty()
+        && let Some(id) = fallback_id
+    {
+        push_unique(&mut sub_ids, &mut id_seen, id);
     }
 
     ParsedSubRequest {
@@ -712,24 +772,19 @@ pub fn parse_subscription_userinfo(header_value: Option<&str>) -> Option<Subscri
         let Ok(num) = v.trim().parse::<u64>() else {
             continue;
         };
-        match k.trim().to_lowercase().as_str() {
-            "upload" => {
-                info.upload = Some(num);
-                found = true;
-            }
-            "download" => {
-                info.download = Some(num);
-                found = true;
-            }
-            "total" => {
-                info.total = Some(num);
-                found = true;
-            }
-            "expire" => {
-                info.expire = Some(num);
-                found = true;
-            }
-            _ => {}
+        let key = k.trim();
+        if key.eq_ignore_ascii_case("upload") {
+            info.upload = Some(num);
+            found = true;
+        } else if key.eq_ignore_ascii_case("download") {
+            info.download = Some(num);
+            found = true;
+        } else if key.eq_ignore_ascii_case("total") {
+            info.total = Some(num);
+            found = true;
+        } else if key.eq_ignore_ascii_case("expire") {
+            info.expire = Some(num);
+            found = true;
         }
     }
 

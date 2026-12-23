@@ -1,11 +1,17 @@
+use std::collections::{HashMap, VecDeque};
 use std::io::{Read, Write};
+
+use bytes::Bytes;
 
 use flate2::read::GzDecoder;
 use flate2::write::GzEncoder;
 use flate2::Compression;
 use sha2::{Digest, Sha256};
 
+use std::sync::Arc;
+
 use crate::alert::AlertEvent;
+use crate::cache::ResponseMeta;
 use crate::app::AppState;
 use crate::db::{GuardDatabase, NewSnapshotNode, NewSubscriptionSnapshot};
 use crate::models::{SnapshotNodeChange, SubscriptionNodeRecord};
@@ -18,7 +24,8 @@ pub const MAX_SNAPSHOT_BODY_BYTES: usize = 4 * 1024 * 1024;
 
 #[derive(Clone)]
 struct SnapshotJob {
-    body: Vec<u8>,
+    body: Bytes,
+    response_meta: Option<Arc<ResponseMeta>>,
     content_type: String,
     status_code: u16,
     backend_id: Option<i64>,
@@ -129,7 +136,27 @@ fn capture_blocking(
     job: SnapshotJob,
 ) -> Result<Option<AlertEvent>, String> {
     let (sub_key, sub_id, sub_domain) = snapshot_identity(&job);
-    let sha256 = sha256_hex_bytes(&job.body);
+    let sha256 = match job.response_meta.as_deref() {
+        Some(meta) => meta
+            .sha256
+            .get_or_init(|| sha256_hex_bytes(&job.body))
+            .clone(),
+        None => sha256_hex_bytes(&job.body),
+    };
+    let created_at = job.ts.max(1);
+    if db
+        .touch_snapshot_by_hash(
+            &sub_key,
+            &sha256,
+            created_at,
+            job.log_id,
+            job.backend_id,
+            job.backend_name.as_deref(),
+        )
+        .map_err(|error| error.to_string())?
+    {
+        return Ok(None);
+    }
     let content_type = job
         .content_type
         .trim()
@@ -145,24 +172,28 @@ fn capture_blocking(
         },
     );
     let node_count = parsed.nodes.len() as i64;
-    let current_nodes: Vec<SubscriptionNodeRecord> = parsed
-        .nodes
-        .iter()
-        .map(|node| SubscriptionNodeRecord {
-            name: node.name.clone(),
-            protocol: node.protocol.clone(),
-            server: node.server.clone(),
-            port: node.port,
-            detail: serde_json::from_str(&node.detail_json)
-                .unwrap_or_else(|_| serde_json::Value::String(node.detail_json.clone())),
-        })
-        .collect();
     let target = job.target.trim().chars().take(64).collect::<String>();
     let previous_detail = db
         .latest_snapshot_for_target(&sub_key, &target)
         .ok()
         .flatten()
         .and_then(|summary| db.get_snapshot_detail(summary.id).ok().flatten());
+    let current_nodes: Vec<SubscriptionNodeRecord> = if previous_detail.is_some() {
+        parsed
+            .nodes
+            .iter()
+            .map(|node| SubscriptionNodeRecord {
+                name: node.name.clone(),
+                protocol: node.protocol.clone(),
+                server: node.server.clone(),
+                port: node.port,
+                detail: serde_json::from_str(&node.detail_json)
+                    .unwrap_or_else(|_| serde_json::Value::String(node.detail_json.clone())),
+            })
+            .collect()
+    } else {
+        Vec::new()
+    };
     let nodes: Vec<NewSnapshotNode> = parsed
         .nodes
         .into_iter()
@@ -177,7 +208,6 @@ fn capture_blocking(
     let (stored_body, encoding) = encode_snapshot_body(&job.body, secret);
     let original_bytes = job.body.len() as i64;
     let stored_bytes = stored_body.len() as i64;
-    let created_at = job.ts.max(1);
     let snapshot = NewSubscriptionSnapshot {
         sub_key,
         sub_id,
@@ -239,11 +269,20 @@ fn capture_blocking(
         message.push_str(&format!("；移除示例：{}", node.name));
     }
     if let Some(change) = changed.first() {
-        message.push_str(&format!(
-            "；变更示例：{}（{}）",
-            change.name,
-            change.fields.join("/")
-        ));
+        let field_labels = change
+            .fields
+            .iter()
+            .map(|field| match field.as_str() {
+                "name" => "名称",
+                "protocol" => "协议",
+                "server" => "服务器",
+                "port" => "端口",
+                "config" => "配置",
+                other => other,
+            })
+            .collect::<Vec<_>>()
+            .join("/");
+        message.push_str(&format!("；变更示例：{}（{}）", change.name, field_labels));
     }
     Ok(Some(AlertEvent {
         key: alert_key,
@@ -263,8 +302,9 @@ pub fn enqueue_snapshot_capture(
     backend_id: Option<i64>,
     backend_name: Option<&str>,
     content_type: Option<&str>,
-    body: &[u8],
+    body: Bytes,
     ts: i64,
+    response_meta: Option<Arc<ResponseMeta>>,
 ) {
     if !state.get_settings().snapshot_enabled {
         return;
@@ -273,7 +313,8 @@ pub fn enqueue_snapshot_capture(
         return;
     }
     let job = SnapshotJob {
-        body: body.to_vec(),
+        body,
+        response_meta,
         content_type: content_type.unwrap_or("").to_string(),
         status_code,
         backend_id,
@@ -345,19 +386,19 @@ fn find_changed_base(
 fn build_node_change(before: &SubscriptionNodeRecord, after: &SubscriptionNodeRecord) -> SnapshotNodeChange {
     let mut fields = Vec::new();
     if before.name != after.name {
-        fields.push("名称".to_string());
+        fields.push("name".to_string());
     }
     if before.protocol != after.protocol {
-        fields.push("协议".to_string());
+        fields.push("protocol".to_string());
     }
     if before.server != after.server {
-        fields.push("服务器".to_string());
+        fields.push("server".to_string());
     }
     if before.port != after.port {
-        fields.push("端口".to_string());
+        fields.push("port".to_string());
     }
     if before.detail != after.detail {
-        fields.push("配置".to_string());
+        fields.push("config".to_string());
     }
     SnapshotNodeChange {
         name: after.name.clone(),
@@ -365,6 +406,16 @@ fn build_node_change(before: &SubscriptionNodeRecord, after: &SubscriptionNodeRe
         before: before.clone(),
         after: after.clone(),
     }
+}
+
+fn take_available(deck: &mut VecDeque<usize>, used: &mut [bool]) -> Option<usize> {
+    while let Some(index) = deck.pop_front() {
+        if !used[index] {
+            used[index] = true;
+            return Some(index);
+        }
+    }
+    None
 }
 
 /// 对比两个快照的节点列表，返回 (新增, 移除, 变更, 未变化数量)。
@@ -378,14 +429,27 @@ pub fn diff_snapshot_nodes(
     usize,
 ) {
     let mut base_used = vec![false; base.len()];
+    let mut exact: HashMap<String, VecDeque<usize>> = HashMap::with_capacity(base.len());
+    for (index, node) in base.iter().enumerate() {
+        exact
+            .entry(node_exact_key(node))
+            .or_default()
+            .push_back(index);
+    }
     let mut unmatched_current = Vec::new();
     let mut unchanged = 0usize;
     for (current_index, node) in current.iter().enumerate() {
         let key = node_exact_key(node);
-        if let Some(index) = (0..base.len())
-            .find(|&index| !base_used[index] && node_exact_key(&base[index]) == key)
-        {
-            base_used[index] = true;
+        let matched = exact.get_mut(&key).is_some_and(|indices| {
+            while let Some(index) = indices.pop_front() {
+                if !base_used[index] {
+                    base_used[index] = true;
+                    return true;
+                }
+            }
+            false
+        });
+        if matched {
             unchanged += 1;
         } else {
             unmatched_current.push(current_index);
@@ -393,13 +457,82 @@ pub fn diff_snapshot_nodes(
     }
     let mut added = Vec::new();
     let mut changed = Vec::new();
-    for current_index in unmatched_current {
-        let node = &current[current_index];
-        if let Some(base_index) = find_changed_base(node, base, &base_used) {
-            base_used[base_index] = true;
-            changed.push(build_node_change(&base[base_index], node));
+    if !unmatched_current.is_empty() {
+        if unmatched_current.len().saturating_mul(base.len()) <= 4096 {
+            for current_index in unmatched_current {
+                let node = &current[current_index];
+                if let Some(base_index) = find_changed_base(node, base, &base_used) {
+                    base_used[base_index] = true;
+                    changed.push(build_node_change(&base[base_index], node));
+                } else {
+                    added.push(node.clone());
+                }
+            }
         } else {
-            added.push(node.clone());
+            type NodeKey = (String, String, String, Option<u16>);
+            type EndpointKey = (String, String, Option<u16>);
+            let mut by_identity: HashMap<NodeKey, VecDeque<usize>> =
+                HashMap::with_capacity(base.len());
+            let mut by_endpoint: HashMap<EndpointKey, VecDeque<usize>> =
+                HashMap::with_capacity(base.len());
+            let mut by_name: HashMap<String, VecDeque<usize>> =
+                HashMap::with_capacity(base.len());
+            for (index, node) in base.iter().enumerate() {
+                if base_used[index] {
+                    continue;
+                }
+                by_identity
+                    .entry((
+                        node.name.clone(),
+                        node.protocol.clone(),
+                        node.server.clone(),
+                        node.port,
+                    ))
+                    .or_default()
+                    .push_back(index);
+                by_endpoint
+                    .entry((node.protocol.clone(), node.server.clone(), node.port))
+                    .or_default()
+                    .push_back(index);
+                if !node.name.is_empty() {
+                    by_name
+                        .entry(node.name.clone())
+                        .or_default()
+                        .push_back(index);
+                }
+            }
+            for current_index in unmatched_current {
+                let node = &current[current_index];
+                let picked = by_identity
+                    .get_mut(&(
+                        node.name.clone(),
+                        node.protocol.clone(),
+                        node.server.clone(),
+                        node.port,
+                    ))
+                    .and_then(|deck| take_available(deck, &mut base_used))
+                    .or_else(|| {
+                        if node.server.is_empty() {
+                            return None;
+                        }
+                        by_endpoint
+                            .get_mut(&(node.protocol.clone(), node.server.clone(), node.port))
+                            .and_then(|deck| take_available(deck, &mut base_used))
+                    })
+                    .or_else(|| {
+                        if node.name.is_empty() {
+                            return None;
+                        }
+                        by_name
+                            .get_mut(&node.name)
+                            .and_then(|deck| take_available(deck, &mut base_used))
+                    });
+                if let Some(base_index) = picked {
+                    changed.push(build_node_change(&base[base_index], node));
+                } else {
+                    added.push(node.clone());
+                }
+            }
         }
     }
     let removed = base
@@ -432,7 +565,8 @@ mod tests {
             "target=clash&url=https%3A%2F%2Fsub.example.com%2Fapi%2Fv1%2Fclient%2Fsubscribe%3Ftoken%3Dtok_alpha123",
         );
         SnapshotJob {
-            body,
+            body: body.into(),
+            response_meta: None,
             content_type: "text/yaml".into(),
             status_code: 200,
             backend_id: Some(1),
@@ -569,11 +703,68 @@ mod tests {
         assert_eq!(changed.len(), 3);
         let by_name: std::collections::HashMap<_, _> =
             changed.iter().map(|change| (change.name.as_str(), change)).collect();
-        assert_eq!(by_name["B"].fields, vec!["端口"]);
-        assert_eq!(by_name["D-new"].fields, vec!["名称"]);
-        assert_eq!(by_name["E"].fields, vec!["配置"]);
+        assert_eq!(by_name["B"].fields, vec!["port"]);
+        assert_eq!(by_name["D-new"].fields, vec!["name"]);
+        assert_eq!(by_name["E"].fields, vec!["config"]);
         assert_eq!(by_name["D-new"].before.name, "D");
         assert!(diff_snapshot_nodes(&current, &current).2.is_empty());
+    }
+
+    #[test]
+    fn snapshot_diff_large_indexed_matching_keeps_priority_and_counts() {
+        let node = |name: &str, protocol: &str, server: &str, port: u16, detail: serde_json::Value| {
+            SubscriptionNodeRecord {
+                name: name.into(),
+                protocol: protocol.into(),
+                server: server.into(),
+                port: Some(port),
+                detail,
+            }
+        };
+        let base: Vec<_> = (0..120)
+            .map(|index| {
+                node(
+                    &format!("N{index}"),
+                    "vmess",
+                    &format!("s{index}.example"),
+                    443,
+                    serde_json::json!({"uuid": format!("u{index}")}),
+                )
+            })
+            .collect();
+        let mut current = Vec::new();
+        for index in 0..120 {
+            if index % 12 == 0 {
+                continue; // 10 removed
+            }
+            let mut detail = serde_json::json!({"uuid": format!("u{index}")});
+            let mut name = format!("N{index}");
+            if index % 10 == 1 {
+                name = format!("N{index}-renamed"); // 12 renamed
+            }
+            if index % 11 == 2 {
+                detail = serde_json::json!({"uuid": format!("changed-{index}")}); // changed detail
+            }
+            current.push(node(&name, "vmess", &format!("s{index}.example"), 443, detail));
+        }
+        for index in 0..15 {
+            current.push(node(
+                &format!("new-{index}"),
+                "trojan",
+                &format!("new{index}.example"),
+                8443,
+                serde_json::json!({"password": "x"}),
+            ));
+        }
+        let (added, removed, changed, unchanged) = diff_snapshot_nodes(&base, &current);
+        assert_eq!(removed.len(), 10);
+        assert_eq!(added.len(), 15);
+        assert_eq!(unchanged, 89);
+        assert_eq!(changed.len(), 21);
+        // 名称一致但配置变化优先归为“配置”变更
+        assert!(changed.iter().any(|change| change.fields == vec!["config"]));
+        // 仍复用旧位置、仅改名的节点归为“名称”变更
+        assert!(changed.iter().any(|change| change.fields == vec!["name"]));
     }
 
     #[test]

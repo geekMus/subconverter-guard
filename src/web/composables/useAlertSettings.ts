@@ -1,3 +1,4 @@
+import { t } from "@shared/i18n";
 import type { AlertSettingsInput, AlertSettingsView } from "@shared/types";
 import { computed, nextTick, reactive, ref, watch } from "vue";
 import { api } from "../api";
@@ -19,7 +20,7 @@ export function validateAlertForm(form: AlertSettingsInput): AlertFieldErrors {
   const errors: AlertFieldErrors = {};
   const url = form.webhookUrl.trim();
   if (url.length > ALERT_WEBHOOK_URL_MAX) {
-    errors.webhookUrl = `Webhook 地址不能超过 ${ALERT_WEBHOOK_URL_MAX} 个字符`;
+    errors.webhookUrl = t("Webhook 地址不能超过 {max} 个字符", { max: ALERT_WEBHOOK_URL_MAX });
   } else if (url) {
     let valid = false;
     try {
@@ -30,7 +31,7 @@ export function validateAlertForm(form: AlertSettingsInput): AlertFieldErrors {
     } catch {
       valid = false;
     }
-    if (!valid) errors.webhookUrl = "Webhook 地址必须是有效的 http:// 或 https:// 地址";
+    if (!valid) errors.webhookUrl = t("Webhook 地址必须是有效的 http:// 或 https:// 地址");
   }
   const cooldown = Number(form.cooldownSec);
   if (
@@ -38,13 +39,16 @@ export function validateAlertForm(form: AlertSettingsInput): AlertFieldErrors {
     cooldown < ALERT_COOLDOWN_MIN ||
     cooldown > ALERT_COOLDOWN_MAX
   ) {
-    errors.cooldownSec = `同类告警冷却需为 ${ALERT_COOLDOWN_MIN}–${ALERT_COOLDOWN_MAX} 秒`;
+    errors.cooldownSec = t("同类告警冷却需为 {min}–{max} 秒", {
+      min: ALERT_COOLDOWN_MIN,
+      max: ALERT_COOLDOWN_MAX,
+    });
   }
   return errors;
 }
 
 function errorMessage(err: unknown): string {
-  return err instanceof Error ? err.message : "未知错误";
+  return err instanceof Error ? err.message : t("未知错误");
 }
 
 /**
@@ -147,12 +151,12 @@ export function useAlertSettings(notify: AlertNotify) {
       settings.value = view;
       applySettings(view);
       editing.value = false;
-      notify(view.configured ? "Webhook 通知已启用" : "已关闭 Webhook 通知", "ok");
+      notify(view.configured ? t("Webhook 通知已启用") : t("已关闭 Webhook 通知"), "ok");
     } catch (err) {
       const message = errorMessage(err);
-      const field: AlertField | null = /Webhook 地址/.test(message)
+      const field: AlertField | null = /webhook|地址/i.test(message)
         ? "webhookUrl"
-        : /冷却/.test(message)
+        : /cooldown|冷却/i.test(message)
           ? "cooldownSec"
           : null;
       if (field) {
@@ -178,12 +182,12 @@ export function useAlertSettings(notify: AlertNotify) {
       const res = await api.testAlert();
       notify(
         res.ok
-          ? `测试告警已发送（状态码 ${res.status ?? 200}）`
-          : `测试告警失败：${res.error ?? "未知错误"}`,
+          ? t("测试告警已发送（状态码 {status}）", { status: res.status ?? 200 })
+          : t("测试告警失败：{reason}", { reason: res.error ?? t("未知错误") }),
         res.ok ? "ok" : "err",
       );
     } catch (err) {
-      notify(`测试告警失败：${errorMessage(err)}`, "err");
+      notify(t("测试告警失败：{reason}", { reason: errorMessage(err) }), "err");
     } finally {
       testing.value = false;
     }
