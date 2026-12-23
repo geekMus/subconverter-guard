@@ -1244,7 +1244,6 @@ onMounted(() => {
                         type="button"
                         variant="quiet"
                         size="sm"
-                        class="st-rc-compact-btn"
                         title="设为默认"
                         aria-label="设为默认"
                         :disabled="Boolean(searchQuery)"
@@ -1257,7 +1256,6 @@ onMounted(() => {
                         type="button"
                         variant="quiet"
                         size="sm"
-                        class="st-rc-compact-btn"
                         title="编辑配置"
                         aria-label="编辑配置"
                         @click="openConfigEdit(entry)"
@@ -1269,7 +1267,6 @@ onMounted(() => {
                         type="button"
                         variant="danger-quiet"
                         size="sm"
-                        class="st-rc-compact-btn"
                         title="删除配置"
                         aria-label="删除配置"
                         @click="requestDeleteConfig(entry)"
@@ -1903,7 +1900,7 @@ onMounted(() => {
     border-color var(--st-t-fast) var(--st-ease),
     color var(--st-t-fast) var(--st-ease);
 }
-.st-rc-groups .st-rc-group-btn.el-button > span {
+.st-rc-groups .st-rc-group-btn.el-button:deep(> span) {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -1941,6 +1938,7 @@ onMounted(() => {
   flex: none;
   align-items: center;
   gap: 4px;
+  margin-left: auto;
 }
 .st-rc-default-star {
   width: 12px;
@@ -2435,10 +2433,67 @@ onMounted(() => {
   .st-rc-panel-actions {
     justify-content: flex-start;
   }
+  .st-rc-default-banner {
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 6px;
+  }
+  .st-rc-default-banner .st-pill {
+    flex: 0 1 auto;
+    max-width: 100%;
+    height: auto;
+    min-height: 21px;
+    padding-top: 1px;
+    padding-bottom: 1px;
+    overflow: visible;
+  }
+  .st-rc-default-banner :deep(.el-tag__content) {
+    overflow: visible;
+    text-overflow: clip;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .st-rc-default-label {
+    flex: 1 1 100%;
+    overflow: visible;
+    padding-left: 20px;
+    font-size: 12px;
+    line-height: 1.45;
+    text-overflow: clip;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .st-rc-groups .st-rc-group-btn.el-button:deep(> span) {
+    align-items: flex-start;
+  }
+  .st-rc-group-btn__meta {
+    margin-top: 1px;
+  }
+  .st-rc-group-btn__name {
+    overflow: visible;
+    text-overflow: clip;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .st-rc-item-title {
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: 5px 6px;
+    overflow: visible;
+  }
+  .st-rc-item-name {
+    flex: 1 1 100%;
+    overflow: visible;
+    font-size: 13px;
+    line-height: 1.45;
+    text-overflow: clip;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
 }
 @media (max-width: 639px) {
   .st-rc-panel {
-    height: clamp(440px, 66dvh, 640px);
+    height: clamp(460px, 68dvh, 660px);
   }
   .st-remote-toolbar {
     width: 100%;
@@ -2460,26 +2515,64 @@ onMounted(() => {
     gap: 4px;
     justify-content: flex-start;
   }
-  .st-rc-btn-text {
+  .st-rc-panel-actions .st-rc-btn-text {
     display: none;
   }
-  .st-rc-panel-actions .st-rc-compact-btn.st-btn--sm,
-  .st-rc-item-actions .st-rc-compact-btn.st-btn--sm {
+  .st-rc-panel-actions .st-rc-compact-btn.st-btn--sm {
     width: 36px;
     padding: 0;
     gap: 0;
+    border-color: transparent;
+    background: transparent;
+  }
+  .st-rc-panel-actions .st-rc-compact-btn.st-btn--sm:active:not(:disabled),
+  .st-rc-item-actions .el-button.st-btn:active:not(:disabled) {
+    background: var(--st-bg-soft);
   }
   .st-rc-item {
-    gap: 4px 8px;
-    padding: 8px 10px;
+    align-items: flex-start;
+    gap: 6px;
+    padding: 12px 10px;
   }
   .st-rc-item-main {
     flex: 1 1 100%;
   }
+  .st-rc-item-name {
+    font-size: 13.5px;
+  }
+  .st-rc-item .st-pill {
+    height: 21px;
+    padding: 0 7px;
+    font-size: 11px;
+  }
+  .st-rc-item-url {
+    margin-top: 4px;
+  }
   .st-rc-item-actions {
     width: 100%;
-    gap: 3px;
+    gap: 2px;
     justify-content: flex-start;
+  }
+  .st-rc-move-item {
+    gap: 2px;
+    margin-right: 4px;
+    padding-right: 6px;
+    border-right: 1px solid var(--st-line);
+  }
+  .st-rc-item-actions .st-el-icon-btn {
+    width: 36px;
+    height: 36px;
+    border-color: transparent;
+    background: transparent;
+  }
+  .st-rc-item-actions .el-button.st-btn.st-btn--sm {
+    height: 36px;
+    width: auto;
+    padding: 0 8px;
+    gap: 4px;
+    border-color: transparent;
+    background: transparent;
+    font-size: 12.5px;
   }
   .st-tag-palette-meta {
     font-size: 13px;
@@ -2492,6 +2585,14 @@ onMounted(() => {
   .st-rc-tag-remove {
     width: 40px;
     height: 40px;
+  }
+}
+@media (max-width: 380px) {
+  .st-rc-move-item {
+    flex: 1 1 100%;
+    margin-right: 0;
+    padding-right: 0;
+    border-right: 0;
   }
 }
 </style>
