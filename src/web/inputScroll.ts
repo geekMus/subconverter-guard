@@ -23,9 +23,9 @@ export function installInputBlurScrollReset(): void {
       const target = event.target;
       if (!(target instanceof HTMLInputElement)) return;
       if (target.type && NON_TEXT_INPUT_TYPES.has(target.type)) return;
-      requestAnimationFrame(() => {
+      window.setTimeout(() => {
         if (document.activeElement !== target) target.scrollLeft = 0;
-      });
+      }, 0);
     },
     true,
   );

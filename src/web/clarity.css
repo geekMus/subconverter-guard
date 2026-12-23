@@ -990,8 +990,14 @@
     width: 40px;
   }
   .el-button.st-link-btn {
-    padding: 6px 6px;
+    min-height: 34px;
+    padding: 6px 8px;
     font-size: 13px;
+  }
+
+  .el-button.st-topbar-status {
+    height: 34px;
+    padding: 0 9px;
   }
   .el-button.st-el-icon-btn {
     width: 36px;
