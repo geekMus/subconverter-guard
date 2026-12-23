@@ -30,7 +30,7 @@
 
 - 转发时过滤 Cookie、Authorization 等请求头；浏览器类 User-Agent（`Mozilla/...`）替换为 `clash-verge/v2.6.0`，避免 `target=auto` 空结果，其他 UA 原样透传。
 - 上游返回 `400 No nodes were found!` 时，GET/HEAD 请求自动重试最多 3 次，不计入后端失败，并在日志中记录 `empty_nodes` 尝试。
-- `/get`、`/getlocal` 不对外暴露；`/readconf`、`/refreshrules`、`/flushcache` 仅可在管理后台逐后端触发，`/readconf`、`/updateconf`、`/refreshrules`、`/flushcache` 在公网端口一律返回 403。
+- `/get`、`/getlocal` 不对外暴露；`/readconf`、`/updateconf`、`/refreshrules`、`/flushcache` 在公网端口一律返回 403。
 - `/version` 由本服务直接生成（不访问上游，`text/plain`，`Cache-Control: no-store`）：默认 `subgate v<版本号>`；后台「公开页 → 页脚与版本标识」保存提供者名称后返回 `subgate v<版本号> provided by <名称>`，环境变量 `VERSION_PROVIDER` 仅作初始默认值。
 - 公网响应统一带 `Access-Control-Allow-Origin: *` 与安全头（`X-Content-Type-Options: nosniff`、`X-Frame-Options: DENY`、`Referrer-Policy: no-referrer`、`Permissions-Policy`、严格 CSP），不暴露版本、提交、构建时间或源码归属响应头。公开转换页使用独立构建产物 `dist/public`（嵌入后由 `/` 与 `/ui/*` 提供），脚本 / 样式 / 字体 / 接口仅允许本站，不引用外部 CDN；公开页 CSP 允许本站资源与内联主题样式，错误页仍可使用内联样式。`OPTIONS` 预检返回允许方法与固定请求头 `Accept, Content-Type, Authorization`（`/sub` 与 `/d/<code>` 允许 `GET,HEAD`，其余 `GET`）；未知路径预检 404，非法方法 405。
 - 公开页面辅助接口：`GET /api/public/config` 返回站点名称、图标、短链开关 / 默认有效期 / 自动续期状态、按分组归并的 `remoteConfigs`（`{label,options:[{label,value,tags:[{text,color}]}]}`）与默认远程配置地址 `defaultRemoteConfig`（优先取显式默认项，否则取首项；`Cache-Control: no-store`，不含管理信息或公开访问地址）；`POST /api/public/short-links`（JSON `{"targetPath":"/sub?..."}`）创建或复用短链并返回 `{code,path,expiresAt,ttlDays,reused}`：新建返回 201 且 `reused=false`，同一目标已有启用且未过期短链时返回 200、`reused=true` 及原短链（不延长原有效期）；不存在、过期或禁用时新建全新短码。短链总开关关闭返回 403，非法目标返回 400，超出公开创建频率返回 429；公开页面不提供短链背后原始地址的解析接口，避免泄露订阅地址。
@@ -162,7 +162,7 @@ docker compose up -d
 - 仅缓存 `GET`、无请求体、后端返回 2xx、大小不超限且无 `Set-Cookie` 的结果；缓存键为 `path + "?" + query_raw`（参数顺序不同视为不同键）。
 - 相同请求并发到达时只由第一个请求访问后端，其余等待并复用结果；第一个请求取消时由等待者接手。
 - 后端出错时旧缓存保留上限为 `max(有效期 × 10, 3600 秒)`；`x-subgate-cache` 取值 `hit` / `miss` / `coalesced` / `stale`，`x-subgate-attempts` 为实际尝试次数。
-- 清除后端缓存（`flushcache`）、新增 / 编辑 / 删除后端、修改分配与缓存设置、导入配置或点击「清空结果缓存」会清空结果缓存。
+- 新增 / 编辑 / 删除后端、修改分配与缓存设置、导入配置或点击「清空结果缓存」会清空结果缓存。
 
 ---
 
@@ -175,7 +175,7 @@ docker compose up -d
 - **短链**：工具栏提供关键词（短码 / 备注 / 目标链接）、状态筛选（全部 / 有效 / 已过期 / 已禁用）、刷新与新建；标题下方展示全局短链开关、默认有效期、访问续期、公开访问地址与创建频率。桌面端为表格，手机端（≤639px）为语义化列表并整行点击打开详情。列表展示短码、备注、目标链接、状态（启停开关）、到期时间与剩余时间、访问次数、最近访问；操作支持复制短链 / 目标链接、查看详情与删除确认。新建弹窗填写 `/sub?...` 目标、可选自定义短码（3–32 位小写字母 / 数字 / 短横线，留空生成 8 位随机短码）、备注与有效期；目标链接创建后不可修改。详情弹窗展示短链地址、对应完整转换链接、创建 / 到期 / 最近访问 / 更新时间和访问次数，可编辑备注、启用状态与单条有效期（修改有效期按新天数从当前时间重算），支持按当前有效期续期与删除。短链变更均写入管理员操作记录。
 - **黑名单**：按类型筛选并显示数量、启停开关、删除确认与临时有效期。
 - **订阅**：按订阅 ID 汇总请求次数、节点数量、流量使用进度、到期时间与关联域名；支持搜索、状态筛选（7 天内到期 / 已过期 / 流量紧张 ≥ 80%）、排序、加入黑名单与 CSV / JSON 导出（列表最多展示最近 500 条并标注范围）。详情弹窗展示摘要、节点与流量趋势、快照（历史切换、节点详情、版本对比、下载、删除）与最近 50 条请求；平板与桌面端使用表格，手机端（≤639px）改为可点击的卡片式列表，点击条目打开详情弹窗。
-- **后端**：显示汇总指标、分配与缓存设置、顶部工具（刷新、全部检测、全部重载、清除后端缓存）及后端卡片（状态、指标、12 小时柱状图、权重、超时、版本、检测与运维操作；版本与后端地址完整换行不截断，手机端操作按钮按 2×2 排列，编辑 / 删除图标位于标签行右侧）；支持添加 / 编辑后端与暂停接新请求。
+- **后端**：显示汇总指标、分配与缓存设置、顶部工具（刷新、全部检测）及后端卡片（状态、指标、12 小时柱状图、权重、超时、版本、检测连接；版本与后端地址完整换行不截断，编辑 / 删除图标位于标签行右侧）；支持添加 / 编辑后端与暂停接新请求。上游 subconverter 的 `/readconf`、`/refreshrules`、`/flushcache` 仅作用于其自身配置 / 缓存（且 `/flushcache` 要求请求 Token 与后端 `API_TOKEN` 一致，托管转换器无法满足），后台不再提供对应维护动作，网关结果缓存统一通过「清空结果缓存」清理。
 - **公开页**：独立菜单页管理公开转换页相关配置，按站点品牌、远程配置、短链与页脚版本标识分块；仅在存在修改时显示保存栏（支持 Ctrl/⌘+S），离开未保存页面时二次确认。站点品牌支持站点名称与图标自定义（图标支持 PNG/JPG/WebP/SVG/ICO/GIF/AVIF，位图自动压缩为 128×128），留空使用内置居中的抽象 SVG 双门标记，保存后同步侧栏、登录页、公开转换页、错误页、浏览器标题与 favicon。远程配置采用分组导航与配置列表（非表格），分组栏与配置列表按视口高度伸展并在各自区域内独立滚动（桌面约 `clamp(480px, calc(100dvh - 280px), 720px)`，平板/手机约 60–68dvh；分组过多时分组栏内部滚动、配置过多时配置列表内部滚动；移动端与平板单列布局下分组名称、规则名称及默认选中横幅完整换行显示（不截断），标签另起一行，配置操作区保留「设为默认 / 编辑 / 删除」文字按钮与上移 / 下移图标，分组计数与默认星标右对齐，桌面端保持单行紧凑列表）：左侧切换分组，右侧在组内新增 / 编辑 / 删除配置（校验分组、名称、http(s) URL、长度与必填项），支持新增分组、重命名 / 删除分组、上移 / 下移分组与组内配置、设为默认项（仅切换默认标记，不改变分组与配置的原有位置），并可按关键词搜索分组、名称、标签或地址；每个配置可添加最多 4 个自定义标签（文字最多 16 个字符 + `#RRGGBB` 颜色，默认内置首项「推荐」标签），公开页选中项与下拉选项同步展示；标签行使用紧凑色块按钮，点击后在弹层内选择预设色块、使用系统取色器或输入 `#RRGGBB` 自定义颜色，弹层底部可进入「编辑预设色板」弹窗维护 1–12 个快捷颜色（默认 8 个，支持点击色块修改、添加 / 移除与恢复默认），页面外侧不再展示独立色板卡片；默认内置 sub-web-modify 的 7 组 96 项配置；显式默认项作为公开页默认选中项（未显式指定时回退首项），列表行背景保持一致，仅通过「默认」标签与分组星标标识默认项，保存配置后即时同步公开转换页。短链可配置总开关、默认有效期（天，默认 90）、公开创建频率上限（次/分钟/IP，默认 10）、公开访问地址（可选，仅协议 / 域名 / 端口，用于后台复制完整短链；留空时复制相对路径）与访问自动续期（默认开启，有效访问将到期时间顺延为当前时间 + 该短链有效期）。页脚与版本标识可填写提供者名称，留空不显示，保存后同步公开页页脚版权信息与 `/version` 返回。
 - **设置**：按访问防护、IP 归属地、订阅快照与日志保留分组，底部提供前往转换器的快捷入口；关闭的配置项自动折叠，仅在存在修改时显示保存栏（支持 Ctrl/⌘+S），离开未保存页面时二次确认。
 - **通知**：独立菜单页，仅支持通用 Webhook；配置 Webhook 地址与同类告警冷却时间，保存立即生效并持久化，可发送测试告警。
@@ -186,7 +186,7 @@ docker compose up -d
 ### 后端 Token 规则
 
 - 新增后端时 Token 可留空；编辑时留空表示保持现有 Token，也可清除已保存 Token。接口不回显明文，只返回 `hasToken`。
-- 转发转换请求时剔除客户端顶层 `token` 参数并附加后端 Token，管理动作 `/readconf`、`/refreshrules`、`/flushcache` 同样携带。
+- 转发转换请求时剔除客户端顶层 `token` 参数并附加后端 Token；上游管理路径 `/readconf`、`/updateconf`、`/refreshrules`、`/flushcache` 不在后台提供入口，并在公网端口一律返回 403。
 - 配置 `SUBGATE_SECRET_KEY` 后以 AES-256-GCM 加密存储；未配置时按本地信任边界明文存入 SQLite。
 
 ---
@@ -226,8 +226,6 @@ docker compose up -d
 | `GET/POST` | `/api/admin/backends` | 后端列表 / 新增后端 |
 | `PATCH/DELETE` | `/api/admin/backends/{id}` | 编辑 / 删除后端 |
 | `POST` | `/api/admin/backends/{id}/probe` | 立即检测节点连接 |
-| `POST` | `/api/admin/backends/{id}/action` | 单后端执行 `readconf` / `refreshrules` / `flushcache` |
-| `POST` | `/api/admin/backends/action` | 全部启用节点执行运维动作 |
 | `GET/PUT` | `/api/admin/routing` | 读取 / 保存分配与缓存设置 |
 | `GET/DELETE` | `/api/admin/cache` | 缓存统计 / 清空缓存 |
 | `GET` | `/api/admin/audit?page=1&pageSize=20` | 操作记录分页 |
@@ -246,7 +244,7 @@ docker compose up -d
 | `POST` | `/api/admin/alerts/test` | 使用当前已保存配置发送测试告警 |
 | `GET` | `/healthz` | 存活检查（公网与管理端口均提供） |
 | `GET` | `/metrics` | Prometheus 指标（仅管理端口，需登录） |
-| 兼容保留 | `/api/admin/backend/status`、`/api/admin/backend/action` | 旧版单后端接口，返回池聚合结果 |
+| 兼容保留 | `/api/admin/backend/status` | 旧版单后端状态接口，返回池聚合结果 |
 
 转换器、版本检查、权重建议等专用接口见第 10 节。
 
@@ -271,11 +269,9 @@ curl -X PUT http://127.0.0.1:27101/api/admin/routing \
   -H "Content-Type: application/json" \
   -d '{"strategy":"weighted_rr","maxAttempts":2,"cacheEnabled":true,"cacheTtlSec":60}'
 
-# 单后端重载配置
-curl -X POST http://127.0.0.1:27101/api/admin/backends/2/action \
-  -H "Authorization: Bearer $ADMIN_PASSWORD" \
-  -H "Content-Type: application/json" \
-  -d '{"action":"readconf"}'
+# 检测单个后端连接
+curl -X POST http://127.0.0.1:27101/api/admin/backends/2/probe \
+  -H "Authorization: Bearer $ADMIN_PASSWORD"
 
 # 公网转换入口示例
 curl "http://127.0.0.1:27100/sub?target=clash&url=https%3A%2F%2Fexample.com%2Fsub%3Ftoken%3Dabc"
@@ -330,7 +326,7 @@ SQLite 表：
 兼容性说明：
 
 - 首次启动后端列表为空，不会从环境变量创建默认后端；请在后台添加后端或安装托管转换器。
-- 旧日志字段缺失时默认 `attempt_count=1`、`failover=false`、`attempts=[]`，`short_code` 与 `resolved_url` 默认为空；旧数据库启动时自动创建 `short_links` 表并通过 `ensure_column` 补齐日志新列；旧版 `/api/admin/backend/status` 与 `/api/admin/backend/action` 返回兼容结构。
+- 旧日志字段缺失时默认 `attempt_count=1`、`failover=false`、`attempts=[]`，`short_code` 与 `resolved_url` 默认为空；旧数据库启动时自动创建 `short_links` 表并通过 `ensure_column` 补齐日志新列；旧版 `/api/admin/backend/status` 返回兼容结构。
 - 旧 `admin_sessions` 表不再使用；管理员密码哈希为 `argon2id$<salt>$<hash>`（旧 `salt:sha256hex` 仍可验证并在登录后自动重写）；TOTP 密钥保存在 `adminTotpSecret`（配置密钥时加密），CLI 重置管理员密码会删除该设置。
 - 配置导入时后端按 URL 合并（未提供 Token 保留原值，未出现在导入中的后端会被删除），策略与防护设置（含短链设置）覆盖为导入值，黑名单按 `(type, pattern)` 合并；短链记录不随配置导入导出。
 - 本地 MMDB 文件不写入 SQLite，由管理员自行放置（如 `/data/GeoLite2-City.mmdb`）。

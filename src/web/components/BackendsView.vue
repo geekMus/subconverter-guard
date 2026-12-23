@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import type {
-  BackendAction,
   BackendHourBucket,
   BackendListResponse,
   BackendUpsert,
@@ -69,7 +68,7 @@ watch(
   { immediate: true },
 );
 const probingId = ref<number | null>(null);
-const actionKey = ref<string | null>(null);
+const probingAll = ref(false);
 const togglingFields = reactive(new Set<string>());
 
 const DEFAULT_ROUTING: RoutingSettings = {
@@ -404,27 +403,9 @@ async function probe(backend: BackendView) {
   }
 }
 
-async function runAction(backend: BackendView, action: BackendAction, label: string) {
-  actionKey.value = `${backend.id}:${action}`;
-  try {
-    const res = await api.backendActionOne(backend.id, action);
-    if (res.ok) {
-      emit("notify", `${backend.name} · ${label}成功：${res.body || "已完成"}`, "ok");
-    } else {
-      emit("notify", `${backend.name} · ${label}失败（状态码 ${res.status}）：${res.body}`, "err");
-    }
-    emit("refresh");
-    await loadCacheStats();
-  } catch (err) {
-    emit("notify", `${label}出错：${err instanceof Error ? err.message : "未知错误"}`, "err");
-  } finally {
-    actionKey.value = null;
-  }
-}
-
 async function probeAll() {
-  if (actionKey.value || backends.value.length === 0) return;
-  actionKey.value = "all:probe";
+  if (probingAll.value || backends.value.length === 0) return;
+  probingAll.value = true;
   try {
     const results = await Promise.all(
       backends.value.map(async (backend) => {
@@ -449,27 +430,7 @@ async function probeAll() {
     }
     emit("refresh");
   } finally {
-    actionKey.value = null;
-  }
-}
-
-async function runAllAction(action: BackendAction, label: string) {
-  actionKey.value = `all:${action}`;
-  try {
-    const res = await api.backendActionAll(action);
-    const okCount = res.results.filter((r) => r.ok).length;
-    const failed = res.results.length - okCount;
-    if (res.ok) {
-      emit("notify", `全部后端「${label}」完成（${okCount}/${res.results.length}）`, "ok");
-    } else {
-      emit("notify", `全部后端「${label}」完成：${okCount} 成功，${failed} 失败`, "err");
-    }
-    emit("refresh");
-    await loadCacheStats();
-  } catch (err) {
-    emit("notify", `${label}出错：${err instanceof Error ? err.message : "未知错误"}`, "err");
-  } finally {
-    actionKey.value = null;
+    probingAll.value = false;
   }
 }
 
@@ -897,34 +858,14 @@ async function confirmDelete() {
           刷新
         </UiButton>
         <UiButton
-          :disabled="actionKey !== null || backends.length === 0"
+          :disabled="probingAll || backends.length === 0"
           @click="probeAll"
           variant="quiet"
           size="sm"
           title="检测全部后端的连接状态"
         >
-          <Play class="h-3.5 w-3.5" :class="{ 'animate-pulse': actionKey === 'all:probe' }" />
-          {{ actionKey === "all:probe" ? "检测中" : "全部检测" }}
-        </UiButton>
-        <UiButton
-          :disabled="actionKey !== null"
-          @click="runAllAction('readconf', '重载配置')"
-          variant="quiet"
-          size="sm"
-          title="重载全部后端的配置"
-        >
-          <RefreshCw class="h-3.5 w-3.5" :class="{ 'animate-spin': actionKey === 'all:readconf' }" />
-          全部重载
-        </UiButton>
-        <UiButton
-          :disabled="actionKey !== null"
-          @click="runAllAction('flushcache', '清除后端缓存')"
-          variant="quiet"
-          size="sm"
-          title="清除全部后端的转换缓存"
-        >
-          <Eraser class="h-3.5 w-3.5" />
-          清除后端缓存
+          <Play class="h-3.5 w-3.5" :class="{ 'animate-pulse': probingAll }" />
+          {{ probingAll ? "检测中" : "全部检测" }}
         </UiButton>
         <UiButton @click="openCreate" variant="primary" size="sm">
           <Plus class="h-3.5 w-3.5" />
@@ -1320,18 +1261,9 @@ async function confirmDelete() {
         </p>
 
         <div class="st-backend-card-actions mt-auto flex flex-wrap items-center gap-1.5 pt-4">
-          <UiButton :disabled="probingId === b.id" @click="probe(b)" variant="quiet" size="sm" class="h-8 px-2.5">
+          <UiButton :disabled="probingId === b.id || probingAll" @click="probe(b)" variant="quiet" size="sm" class="h-8 px-2.5">
             <Play class="h-3 w-3" />
             {{ probingId === b.id ? "检测中" : "检测连接" }}
-          </UiButton>
-          <UiButton :disabled="actionKey !== null" @click="runAction(b, 'readconf', '重载配置')" variant="ghost" size="sm" class="h-8 px-2.5">
-            {{ actionKey === `${b.id}:readconf` ? "执行中" : "重载配置" }}
-          </UiButton>
-          <UiButton :disabled="actionKey !== null" @click="runAction(b, 'refreshrules', '刷新规则')" variant="ghost" size="sm" class="h-8 px-2.5">
-            {{ actionKey === `${b.id}:refreshrules` ? "执行中" : "刷新规则" }}
-          </UiButton>
-          <UiButton :disabled="actionKey !== null" @click="runAction(b, 'flushcache', '清除后端缓存')" variant="ghost" size="sm" class="h-8 px-2.5">
-            {{ actionKey === `${b.id}:flushcache` ? "执行中" : "清除后端缓存" }}
           </UiButton>
         </div>
       </div>

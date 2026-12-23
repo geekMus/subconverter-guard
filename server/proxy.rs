@@ -4,22 +4,19 @@ use std::time::{Duration, Instant};
 use axum::body::Body;
 use axum::http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode};
 use axum::response::Response;
-use reqwest::Client;
 use url::form_urlencoded;
 
 use crate::app::AppState;
 use crate::cache::{CachedResponse, FlightResult, FlightRole};
 use crate::db::now_ms;
 use crate::models::{
-    AttemptRecord, BackendAction, NewRequestLog, RequestAction, SubscriptionUserInfo,
+    AttemptRecord, NewRequestLog, RequestAction, SubscriptionUserInfo,
 };
 use crate::parser::{
     ParsedSubRequest, ResponseKind, classify_upstream_response, extract_node_count,
     parse_subscription_request, parse_subscription_userinfo,
 };
-use crate::upstream::{
-    Backend, SelectionContext, execute_backend_action_for,
-};
+use crate::upstream::{Backend, SelectionContext};
 
 pub fn is_guarded_path(path: &str) -> bool {
     matches!(
@@ -1164,15 +1161,6 @@ async fn handle_guarded_request(
     )
     .await;
     finish_dispatch_response(state, &meta, result, None, None)
-}
-
-/// Legacy helper retained for admin per-backend actions.
-pub async fn execute_backend_action(
-    http: &Client,
-    backend: &Backend,
-    action: BackendAction,
-) -> (bool, u16, String) {
-    execute_backend_action_for(http, backend, action).await
 }
 
 #[cfg(test)]

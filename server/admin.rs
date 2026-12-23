@@ -27,17 +27,16 @@ use crate::geo::normalize_geo_settings;
 use crate::guard::validate_blacklist_pattern;
 use crate::ip::{parse_trusted_proxies, resolve_client_ip};
 use crate::models::{
-    AuthState, BackendAction, BackendUpsert, BlacklistInput, BlacklistPatch,
+    AuthState, BackendUpsert, BlacklistInput, BlacklistPatch,
     RequestLogRecord, RoutingSettings, RuntimeSettings, ShortLinkCreateInput, ShortLinkPatch,
     SnapshotDiffSummary, StorageCleanupResult, StorageOverview, SubscriptionSnapshotDiff,
     normalize_remote_config_tag_palette, normalize_remote_configs,
 };
-use crate::proxy::execute_backend_action;
 use crate::short_links::{
     CreateShortLinkError, SHORT_LINK_MAX_TTL_DAYS, create_short_link_record,
     normalize_public_base_url, normalize_ttl_days, sanitize_short_link_note, short_link_expiry,
 };
-use crate::upstream::{Backend, encrypt_token, execute_backend_action_for, probe_backend};
+use crate::upstream::{Backend, encrypt_token, probe_backend};
 
 fn err_response(status: StatusCode, msg: &str) -> Response {
     (status, Json(json!({ "error": msg }))).into_response()
@@ -1580,61 +1579,6 @@ pub async fn backend_status(State(state): State<AppState>, headers: HeaderMap) -
     Json(state.pool.legacy_status()).into_response()
 }
 
-#[derive(Deserialize)]
-pub struct BackendActionBody {
-    pub action: BackendAction,
-}
-
-pub async fn backend_action(
-    State(state): State<AppState>,
-    headers: HeaderMap,
-    Json(body): Json<BackendActionBody>,
-) -> Response {
-    if let Some(r) = require_auth(&headers, &state) {
-        return r;
-    }
-    let backends: Vec<Backend> = state
-        .pool
-        .backends()
-        .into_iter()
-        .filter(|b| b.enabled)
-        .collect();
-    if backends.is_empty() {
-        return err_response(StatusCode::BAD_GATEWAY, "没有可用的后端");
-    }
-    let mut ok_all = true;
-    let mut last_status = 200u16;
-    let mut bodies = Vec::new();
-    for backend in &backends {
-        let (ok, status, resp_body) =
-            execute_backend_action(&state.http, backend, body.action).await;
-        ok_all &= ok;
-        last_status = status;
-        bodies.push(resp_body);
-    }
-    if matches!(body.action, BackendAction::Flushcache) {
-        state.cache.purge();
-    }
-    audit(
-        &state,
-        Some(&headers),
-        "",
-        "backend.action",
-        "all",
-        &format!("action={:?} ok={ok_all}", body.action),
-    );
-    let code = if ok_all {
-        StatusCode::OK
-    } else {
-        StatusCode::BAD_GATEWAY
-    };
-    (
-        code,
-        Json(json!({ "ok": ok_all, "status": last_status, "body": bodies.join("\n") })),
-    )
-        .into_response()
-}
-
 // ---------------------------------------------------------------------------
 // Multi-backend pool admin API
 // ---------------------------------------------------------------------------
@@ -1919,87 +1863,6 @@ pub async fn probe_backend_handler(
         }))
         .into_response(),
     }
-}
-
-pub async fn backend_action_one_handler(
-    State(state): State<AppState>,
-    headers: HeaderMap,
-    Path(id): Path<i64>,
-    Json(body): Json<BackendActionBody>,
-) -> Response {
-    if let Some(r) = require_auth(&headers, &state) {
-        return r;
-    }
-    let Some(backend) = state.pool.backend_by_id(id) else {
-        return err_response(StatusCode::NOT_FOUND, "后端不存在");
-    };
-    let (ok, status, resp_body) =
-        execute_backend_action_for(&state.http, &backend, body.action).await;
-    if matches!(body.action, BackendAction::Flushcache) {
-        state.cache.purge();
-    }
-    audit(
-        &state,
-        Some(&headers),
-        "",
-        "backend.action",
-        &format!("#{id} {}", backend.url),
-        &format!("action={:?} ok={ok} status={status}", body.action),
-    );
-    Json(json!({
-        "ok": ok,
-        "status": status,
-        "body": resp_body,
-        "backendId": backend.id,
-        "backendName": backend.name,
-    }))
-    .into_response()
-}
-
-pub async fn backend_action_all_handler(
-    State(state): State<AppState>,
-    headers: HeaderMap,
-    Json(body): Json<BackendActionBody>,
-) -> Response {
-    if let Some(r) = require_auth(&headers, &state) {
-        return r;
-    }
-    let backends: Vec<Backend> = state
-        .pool
-        .backends()
-        .into_iter()
-        .filter(|b| b.enabled)
-        .collect();
-    if backends.is_empty() {
-        return err_response(StatusCode::BAD_REQUEST, "没有启用的后端");
-    }
-    let mut results = Vec::new();
-    let mut all_ok = true;
-    for backend in &backends {
-        let (ok, status, resp_body) =
-            execute_backend_action_for(&state.http, backend, body.action).await;
-        all_ok &= ok;
-        results.push(json!({
-            "backendId": backend.id,
-            "backendName": backend.name,
-            "url": backend.url,
-            "ok": ok,
-            "status": status,
-            "body": resp_body,
-        }));
-    }
-    if matches!(body.action, BackendAction::Flushcache) {
-        state.cache.purge();
-    }
-    audit(
-        &state,
-        Some(&headers),
-        "",
-        "backend.action",
-        "all",
-        &format!("action={:?} ok={all_ok}", body.action),
-    );
-    Json(json!({ "ok": all_ok, "results": results })).into_response()
 }
 
 pub async fn get_routing_handler(State(state): State<AppState>, headers: HeaderMap) -> Response {

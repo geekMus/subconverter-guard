@@ -2,9 +2,6 @@ import type {
   AlertSettingsInput,
   AlertSettingsView,
   AuthState,
-  BackendAction,
-  BackendActionAllResult,
-  BackendActionOneResult,
   BackendListResponse,
   BackendStatus,
   BackendUpsert,
@@ -232,13 +229,8 @@ export const api = {
       body: JSON.stringify({ currentPassword, code }),
     }),
 
-  // Legacy single-backend endpoints (kept for backwards compatibility).
+  // Legacy single-backend status endpoint (kept for backwards compatibility).
   backendStatus: () => request<BackendStatus>("/api/admin/backend/status"),
-  backendAction: (action: BackendAction) =>
-    request<{ ok: boolean; status: number; body: string }>("/api/admin/backend/action", {
-      method: "POST",
-      body: JSON.stringify({ action }),
-    }),
 
   // Multi-backend pool management.
   backends: () => request<BackendListResponse>("/api/admin/backends"),
@@ -262,17 +254,6 @@ export const api = {
       error?: string;
       backend?: import("@shared/types").BackendView;
     }>(`/api/admin/backends/${id}/probe`, { method: "POST" }),
-  backendActionOne: (id: number, action: BackendAction) =>
-    request<BackendActionOneResult>(`/api/admin/backends/${id}/action`, {
-      method: "POST",
-      body: JSON.stringify({ action }),
-    }),
-  backendActionAll: (action: BackendAction) =>
-    request<{ ok: boolean; results: BackendActionAllResult[] }>("/api/admin/backends/action", {
-      method: "POST",
-      body: JSON.stringify({ action }),
-    }),
-
   getRouting: () => request<RoutingSettings>("/api/admin/routing"),
   saveRouting: (routing: RoutingSettings) =>
     request<RoutingSettings>("/api/admin/routing", {

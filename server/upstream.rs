@@ -11,7 +11,7 @@ use sha2::{Digest, Sha256};
 use crate::alert::{AlertEvent, AlertManager};
 use crate::db::now_ms;
 use crate::models::{
-    BackendAction, BackendHourBucket, BackendListResponse, BackendRecord, BackendStatus,
+    BackendHourBucket, BackendListResponse, BackendRecord, BackendStatus,
     BackendView, PoolSummary, RoutingSettings,
 };
 
@@ -1046,44 +1046,6 @@ pub async fn probe_backend(http: &Client, backend: &Backend) -> Result<(String, 
         },
         start.elapsed().as_millis() as u64,
     ))
-}
-
-pub async fn execute_backend_action_for(
-    http: &Client,
-    backend: &Backend,
-    action: BackendAction,
-) -> (bool, u16, String) {
-    let direct = if backend.source == "managed" {
-        Some(crate::converters::direct_http())
-    } else {
-        None
-    };
-    let http = direct.as_ref().unwrap_or(http);
-    let path = match action {
-        BackendAction::Readconf => "/readconf",
-        BackendAction::Refreshrules => "/refreshrules",
-        BackendAction::Flushcache => "/flushcache",
-    };
-    let Ok(mut url) = url::Url::parse(&format!("{}{}", backend.url, path)) else {
-        return (false, 502, "Invalid backend URL".into());
-    };
-    if !backend.token.is_empty() {
-        url.query_pairs_mut().append_pair("token", &backend.token);
-    }
-    match http
-        .get(url)
-        .timeout(Duration::from_secs(10))
-        .send()
-        .await
-    {
-        Ok(res) => {
-            let status = res.status().as_u16();
-            let ok = res.status().is_success();
-            let body = res.text().await.unwrap_or_default().trim().to_string();
-            (ok, status, body)
-        }
-        Err(err) => (false, 502, err.without_url().to_string()),
-    }
 }
 
 /// Build a backend pool handle from raw database records.

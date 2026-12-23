@@ -1489,14 +1489,9 @@ pub fn build_admin_router(state: AppState) -> Router {
             post(admin::totp_disable_handler),
         )
         .route("/api/admin/backend/status", get(admin::backend_status))
-        .route("/api/admin/backend/action", post(admin::backend_action))
         .route(
             "/api/admin/backends",
             get(admin::list_backends_handler).post(admin::create_backend_handler),
-        )
-        .route(
-            "/api/admin/backends/action",
-            post(admin::backend_action_all_handler),
         )
         .route(
             "/api/admin/backends/{id}",
@@ -1505,10 +1500,6 @@ pub fn build_admin_router(state: AppState) -> Router {
         .route(
             "/api/admin/backends/{id}/probe",
             post(admin::probe_backend_handler),
-        )
-        .route(
-            "/api/admin/backends/{id}/action",
-            post(admin::backend_action_one_handler),
         )
         .route(
             "/api/admin/routing",
@@ -2319,22 +2310,7 @@ mod tests {
         assert!(storage["maxRows"].as_i64().unwrap() >= 1_000);
         assert!(storage["cleanupIntervalSec"].as_u64().unwrap() >= 10);
 
-        // 9. Backend action injects the backend token server-side
-        let action_res = client
-            .post(format!("{admin_base}/api/admin/backend/action"))
-            .header(header::COOKIE, &cookie_pair)
-            .header("content-type", "application/json")
-            .body(serde_json::to_vec(&json!({ "action": "readconf" })).unwrap())
-            .send()
-            .await
-            .unwrap();
-        assert_eq!(action_res.status(), 200);
-        let action_json: serde_json::Value =
-            serde_json::from_str(&action_res.text().await.unwrap()).unwrap();
-        assert_eq!(action_json["ok"], true);
-        assert_eq!(action_json["body"], "done");
-
-        // 10. Storage overview and cleanup endpoints
+        // 9. Storage overview and cleanup endpoints
         let unauth_storage = client
             .get(format!("{admin_base}/api/admin/storage"))
             .send()
@@ -2671,7 +2647,6 @@ mod tests {
         let ok_h = Arc::clone(&healthy_ok);
         let healthy_router = Router::new()
             .route("/version", axum_get(|| async { "subconverter v1.0" }))
-            .route("/readconf", axum_get(|| async { "done" }))
             .route(
                 "/sub",
                 axum_get(move || {
@@ -2701,7 +2676,6 @@ mod tests {
             );
         let failing_router = Router::new()
             .route("/version", axum_get(|| async { "subconverter v0.9" }))
-            .route("/readconf", axum_get(|| async { "failed" }))
             .route(
                 "/sub",
                 axum_get(|| async { (StatusCode::INTERNAL_SERVER_ERROR, "boom") }),
@@ -2807,7 +2781,7 @@ mod tests {
         assert_eq!(latest["attempts"][0]["status"], 500);
         assert_eq!(latest["attempts"][1]["outcome"], "success");
 
-        // 2) Probe + per-backend action + routing update.
+        // 2) Probe + routing update.
         let probe: serde_json::Value =
             auth(client.post(format!("{base}/api/admin/backends/{healthy_id}/probe")))
                 .send()
@@ -2819,19 +2793,6 @@ mod tests {
         assert_eq!(probe["ok"], true);
         assert_eq!(probe["version"], "subconverter v1.0");
         assert_eq!(probe["backend"]["online"], true);
-
-        let action: serde_json::Value = auth(
-            client.post(format!("{base}/api/admin/backends/{healthy_id}/action")),
-        )
-        .json(&json!({ "action": "readconf" }))
-        .send()
-        .await
-        .unwrap()
-        .json()
-        .await
-        .unwrap();
-        assert_eq!(action["ok"], true);
-        assert_eq!(action["body"], "done");
 
         let routing: serde_json::Value = auth(client.put(format!("{base}/api/admin/routing")))
             .json(&json!({
@@ -5073,8 +5034,7 @@ mod tests {
                         }
                     }
                 }),
-            )
-            .route("/readconf", axum_get(|| async { "readconf-ok" }));
+            );
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
         tokio::spawn(async move {
@@ -5119,6 +5079,28 @@ mod tests {
             .json(&json!({ "target": "clash" }));
         let simulate_removed = auth(simulate_req).send().await.unwrap();
         assert_eq!(simulate_removed.status(), StatusCode::NOT_FOUND);
+        for path in [
+            "/api/admin/backends/1/action",
+            "/api/admin/backends/action",
+            "/api/admin/backend/action",
+        ] {
+            let removed = auth(
+                client
+                    .post(format!("{admin_base}{path}"))
+                    .json(&json!({ "action": "readconf" })),
+            )
+            .send()
+            .await
+            .unwrap();
+            assert!(
+                matches!(
+                    removed.status(),
+                    StatusCode::NOT_FOUND | StatusCode::METHOD_NOT_ALLOWED
+                ),
+                "{path} should be removed, got {}",
+                removed.status()
+            );
+        }
 
         // Legacy engine/capabilities fields are ignored; backends are plain subconverter nodes.
         let create_a = auth(client.post(format!("{admin_base}/api/admin/backends")))

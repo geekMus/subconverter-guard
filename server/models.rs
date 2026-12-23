@@ -65,14 +65,6 @@ impl RequestAction {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum BackendAction {
-    Readconf,
-    Refreshrules,
-    Flushcache,
-}
-
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SubscriptionUserInfo {
     #[serde(skip_serializing_if = "Option::is_none")]

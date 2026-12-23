@@ -2,8 +2,6 @@ export type BlacklistType = "ip" | "cidr" | "domain" | "url" | "sub_id" | "ua";
 
 export type RequestAction = "allow" | "block" | "ratelimit" | "error";
 
-export type BackendAction = "readconf" | "refreshrules" | "flushcache";
-
 export interface SubscriptionUserInfo {
   upload?: number;
   download?: number;
@@ -484,23 +482,6 @@ export interface IpGeoInfo {
   postalCode?: string;
   special?: string;
   source?: string;
-}
-
-export interface BackendActionAllResult {
-  backendId: number;
-  backendName: string;
-  url: string;
-  ok: boolean;
-  status: number;
-  body: string;
-}
-
-export interface BackendActionOneResult {
-  ok: boolean;
-  status: number;
-  body: string;
-  backendId: number;
-  backendName: string;
 }
 
 
