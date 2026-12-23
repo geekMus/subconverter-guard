@@ -715,6 +715,49 @@ impl GuardDatabase {
 
             CREATE INDEX IF NOT EXISTS idx_short_links_expires ON short_links (expires_at);
             CREATE INDEX IF NOT EXISTS idx_short_links_created ON short_links (created_at DESC);
+
+            CREATE TABLE IF NOT EXISTS agg_sources (
+              id INTEGER PRIMARY KEY AUTOINCREMENT,
+              name TEXT NOT NULL,
+              url TEXT NOT NULL,
+              user_agent TEXT NOT NULL DEFAULT '',
+              note TEXT NOT NULL DEFAULT '',
+              enabled INTEGER NOT NULL DEFAULT 1,
+              sort_order INTEGER NOT NULL DEFAULT 0,
+              last_fetch_at INTEGER,
+              last_status TEXT NOT NULL DEFAULT '',
+              last_error TEXT NOT NULL DEFAULT '',
+              format TEXT NOT NULL DEFAULT '',
+              node_count INTEGER NOT NULL DEFAULT 0,
+              upload INTEGER,
+              download INTEGER,
+              total INTEGER,
+              expire_at INTEGER,
+              nodes_json TEXT NOT NULL DEFAULT '[]',
+              created_at INTEGER NOT NULL,
+              updated_at INTEGER NOT NULL
+            );
+
+            CREATE INDEX IF NOT EXISTS idx_agg_sources_order ON agg_sources (sort_order, id);
+
+            CREATE TABLE IF NOT EXISTS agg_profiles (
+              id INTEGER PRIMARY KEY AUTOINCREMENT,
+              name TEXT NOT NULL,
+              description TEXT NOT NULL DEFAULT '',
+              token TEXT NOT NULL UNIQUE,
+              enabled INTEGER NOT NULL DEFAULT 1,
+              sort_order INTEGER NOT NULL DEFAULT 0,
+              source_ids_json TEXT NOT NULL DEFAULT '[]',
+              include_keywords TEXT NOT NULL DEFAULT '',
+              exclude_keywords TEXT NOT NULL DEFAULT '',
+              region_groups INTEGER NOT NULL DEFAULT 1,
+              last_access_at INTEGER,
+              access_count INTEGER NOT NULL DEFAULT 0,
+              created_at INTEGER NOT NULL,
+              updated_at INTEGER NOT NULL
+            );
+
+            CREATE INDEX IF NOT EXISTS idx_agg_profiles_order ON agg_profiles (sort_order, id);
             ",
         )?;
 
@@ -770,6 +813,15 @@ impl GuardDatabase {
             conn: Mutex::new(conn),
             path: stored_path,
         })
+    }
+
+    /// 允许同 crate 内业务模块复用同一把数据库锁执行自定义查询。
+    pub fn with_conn<T>(
+        &self,
+        f: impl FnOnce(&Connection) -> rusqlite::Result<T>,
+    ) -> rusqlite::Result<T> {
+        let conn = self.conn.lock().expect("db mutex poisoned");
+        f(&conn)
     }
 
     pub fn insert_log(&self, entry: NewRequestLog) -> rusqlite::Result<RequestLogRecord> {

@@ -27,13 +27,13 @@
 
 ### 转发的公开路径
 
-`/sub`、`/sub2clashr`、`/surge2clash`、`/getprofile`、`/getruleset`、`/render`、`/convert`、`/qx-rewrite`、`/qx-script`（仅 `GET`/`HEAD`，支持 `OPTIONS` 预检）；以及本站短链 `/d/<code>`（仅 `GET`/`HEAD`，支持 `OPTIONS` 预检）。
+`/sub`、`/sub2clashr`、`/surge2clash`、`/getprofile`、`/getruleset`、`/render`、`/convert`、`/qx-rewrite`、`/qx-script`（仅 `GET`/`HEAD`，支持 `OPTIONS` 预检）；以及本站短链 `/d/<code>`（仅 `GET`/`HEAD`，支持 `OPTIONS` 预检）；另外提供维护者自用的私有聚合订阅 `/agg/<token>`（仅 `GET`/`HEAD`，输出 Clash / Mihomo YAML，不出现在公开页与公开配置接口中）。
 
 - 转发时过滤 Cookie、Authorization 等请求头；浏览器类 User-Agent（`Mozilla/...`）替换为 `clash-verge/v2.6.0`，避免 `target=auto` 空结果，其他 UA 原样透传。
 - 上游返回 `400 No nodes were found!` 时，GET/HEAD 请求自动重试最多 3 次，不计入后端失败，并在日志中记录 `empty_nodes` 尝试。
 - `/get`、`/getlocal` 不对外暴露；`/readconf`、`/updateconf`、`/refreshrules`、`/flushcache` 在公网端口一律返回 403。
 - `/version` 由本服务直接生成（不访问上游，`text/plain`，`Cache-Control: no-store`）：默认 `subgate v<版本号>`；后台「公开页 → 页脚与版本标识」保存提供者名称后返回 `subgate v<版本号> provided by <名称>`，环境变量 `VERSION_PROVIDER` 仅作初始默认值。
-- 公网响应统一带 `Access-Control-Allow-Origin: *` 与安全头（`X-Content-Type-Options: nosniff`、`X-Frame-Options: DENY`、`Referrer-Policy: no-referrer`、`Permissions-Policy`、严格 CSP），不暴露版本、提交、构建时间或源码归属响应头。公开转换页使用独立构建产物 `dist/public`（嵌入后由 `/` 与 `/ui/*` 提供），脚本 / 样式 / 字体 / 接口仅允许本站，不引用外部 CDN；公开页 CSP 允许本站资源与内联主题样式，错误页仍可使用内联样式。`OPTIONS` 预检返回允许方法与固定请求头 `Accept, Content-Type, Authorization`（`/sub` 与 `/d/<code>` 允许 `GET,HEAD`，其余 `GET`）；未知路径预检 404，非法方法 405。
+- 公网响应统一带 `Access-Control-Allow-Origin: *` 与安全头（`X-Content-Type-Options: nosniff`、`X-Frame-Options: DENY`、`Referrer-Policy: no-referrer`、`Permissions-Policy`、严格 CSP），不暴露版本、提交、构建时间或源码归属响应头。公开转换页使用独立构建产物 `dist/public`（嵌入后由 `/` 与 `/ui/*` 提供），脚本 / 样式 / 字体 / 接口仅允许本站，不引用外部 CDN；公开页 CSP 允许本站资源与内联主题样式，错误页仍可使用内联样式。`OPTIONS` 预检返回允许方法与固定请求头 `Accept, Content-Type, Authorization`（`/sub`、`/d/<code>` 与 `/agg/<token>` 允许 `GET,HEAD`，其余 `GET`）；未知路径预检 404，非法方法 405。
 - 公开页面辅助接口：`GET /api/public/config` 返回站点名称、图标、短链开关 / 默认有效期 / 自动续期状态、按分组归并的 `remoteConfigs`（`{label,options:[{label,value,tags:[{text,color}]}]}`）与默认远程配置地址 `defaultRemoteConfig`（优先取显式默认项，否则取首项；`Cache-Control: no-store`，不含管理信息或公开访问地址）；`POST /api/public/short-links`（JSON `{"targetPath":"/sub?..."}`）创建或复用短链并返回 `{code,path,expiresAt,ttlDays,reused}`：新建返回 201 且 `reused=false`，同一目标已有启用且未过期短链时返回 200、`reused=true` 及原短链（不延长原有效期）；不存在、过期或禁用时新建全新短码。短链总开关关闭返回 403，非法目标返回 400，超出公开创建频率返回 429；公开页面不提供短链背后原始地址的解析接口，避免泄露订阅地址。
 
 ### 两个端口的行为
@@ -49,6 +49,7 @@
 | `/metrics` | 404 | 登录后 Prometheus 指标 |
 | `/`、`/ui/*` | 200，公开订阅转换页与内嵌静态资源（`/ui/*` 不存在的文件 404） | 管理端口无 `/ui/*`；`/` 默认 307 重定向到 `/admin/`；关闭 `REDIRECT_ROOT_TO_ADMIN` 时返回纯文本提示 |
 | `/d/<code>` | 有效短链复用 `/sub` 转换与防护管线返回结果；无效 / 过期 / 禁用 / 全局关闭返回 404 | 404 |
+| `/agg/<token>` | 返回对应聚合分组的 Clash / Mihomo YAML；未知、停用或非法 token 返回 404 | 404 |
 | `/__sg/f/<token>` | 节点脱敏模式请求级假订阅回调（仅 GET/HEAD、`Cache-Control: no-store`、无需登录、不写请求日志、不进入黑名单/限流）；token 无效 / 已销毁 / 过期返回 404 | 404 |
 | `/api/public/config`、`/api/public/short-links` | 公开配置读取 / 创建短链（按方法与开关限制） | 404 |
 | `/readconf`、`/updateconf`、`/refreshrules`、`/flushcache` | 403（HTML 请求返回说明页，否则纯文本 `Forbidden`） | 404 |
@@ -172,6 +173,8 @@ docker compose up -d
 
 ## 6. 管理后台
 
+导航按「监控 / 订阅 / 转换 / 系统」分组：监控包含概览、请求日志、短链、脱敏、黑名单；订阅包含订阅统计、订阅源、聚合分组；转换包含后端、转换器、公开页；系统包含设置、通知、系统。
+
 管理后台仅在管理监听端口提供：`http://<admin-host>:<ADMIN_PORT>/admin/`（默认 `http://127.0.0.1:27101/admin/`）。首次打开只需输入管理员密码（管理员账号固定）：未设置 `ADMIN_PASSWORD` 时默认管理密码为 `password`，首次登录后请在「系统 → 管理密码」修改。登录成功后通过 HttpOnly、`SameSite=Strict` 的 `sg_session` Cookie 保持会话；登录页“保持登录（30 天免登录）”默认勾选，勾选后服务端仅保存随机登录凭证的 SHA-256 哈希，Cookie 有效期 30 天，每次 `GET /api/admin/me` 校验时滑动续期；未勾选时使用 `SESSION_TTL_HOURS` 内存会话。退出登录或修改密码会撤销相应会话（修改密码撤销全部会话）。管理员密码使用 Argon2id 哈希存储（旧 SHA-256 哈希登录成功后自动升级）；可在「系统」页启用 TOTP 两步验证。Bearer 与登录失败共用每 IP 5 次/分钟限速（含 `GET /api/admin/me` 的 Bearer 校验）。
 
 - **概览**：关键指标、每小时趋势图（近 24 小时 / 近 7 天）、后端状态、高频客户端 IP / 订阅 ID / 订阅域名排行；无请求时显示快速开始引导，页面可见时每 15 秒静默刷新概览与后端状态。
@@ -180,6 +183,8 @@ docker compose up -d
 - **脱敏**：独立菜单页；顶部配置脱敏模式开关、后端可访问的公开基础地址（保存时校验启用必填、仅 http/https、无路径/参数/账号密码）与回调地址预览，隔离原理与模式限制收进「了解原理」弹窗按需查看；「运行概览」单卡展示活跃任务、累计成功/失败、已脱敏节点、暂存假订阅数量/字节与后端回调次数；「正在处理」仅在存在活跃任务时显示，实时展示每个任务的阶段（准备脱敏 → 拉取原订阅 → 解析并脱敏节点 → 生成假订阅与回调 → 等待后端转换 → 还原真实节点 → 完成/失败）、进度条、目标、来源数、节点数、后端名与耗时；「处理记录」保留内存中最近 200 条任务（按 1.5 秒轮询刷新，关闭页面停止），不写数据库、不包含真实订阅地址或节点信息，不再在原位撑开列表。点击处理中任务或历史记录会在弹窗中查看详情：顶部展示状态与任务信息，主体为 Git 风格脱敏对比（`@@` 分组 + 红色 `-` 后端假值 / 绿色 `+` 仅保留首字符与长度的隐去真实值），展示还原校验状态（通过 / 等待后端 / 未校验）、唯一脱敏值、还原替换、已还原值、回调还原次数，支持可分类筛选、仅看未还原、加载失败重试与截断提示（超过 120 条），下方按需展示处理阶段时间线；每条记录行同时显示还原校验徽标。
 - **黑名单**：按类型筛选并显示数量、启停开关、删除确认与临时有效期。
 - **订阅**：按订阅 ID 汇总请求次数、节点数量、流量使用进度、到期时间与关联域名；支持搜索、状态筛选（7 天内到期 / 已过期 / 流量紧张 ≥ 80%）、排序、加入黑名单与 CSV / JSON 导出（列表最多展示最近 500 条并标注范围）。详情弹窗展示摘要、节点与流量趋势、快照（历史切换、节点详情、版本对比、下载、删除）与最近 50 条请求；平板与桌面端使用表格，手机端（≤639px）改为可点击的卡片式列表，点击条目打开详情弹窗。
+- **订阅源**：面向单人部署维护机场订阅：添加 / 编辑 / 启停 / 删除订阅源，可设置名称、订阅地址（仅 http/https）、User-Agent（留空使用 `clash-verge/v2.6.0`）与备注；新增或修改地址 / UA 后自动抓取一次，卡片展示解析格式、节点数、流量进度与到期时间、最近刷新时间与失败原因；支持单个刷新、刷新全部，后台每 6 小时自动刷新过期的启用订阅源。
+- **聚合分组**：把多个订阅源组合成私有转发分组（MiSub 风格）：填写分组名称与说明，勾选订阅源（支持全选 / 清空），设置包含 / 排除节点名称关键词（不区分大小写，`|` 或换行分隔）、是否自动生成地区策略组与启用开关；卡片展示当前输出节点数、地区分组计数、订阅路径 `/agg/<token>`、累计 / 最近拉取时间，支持复制路径、编辑、重置 token 与删除。生成结果固定为 Clash / Mihomo YAML：自动跳过剩余流量 / 到期提示等说明节点，重名节点自动追加序号，地区分组覆盖香港 / 台湾 / 日本 / 新加坡 / 美国 / 韩国 / 英国 / 德国及其他，并生成「🚀 节点选择」「⚡ 自动选择」策略组与 `GEOIP,CN,DIRECT` / `MATCH` 基础规则。
 - **后端**：显示汇总指标、分配与缓存设置、顶部工具（刷新、全部检测）及后端卡片（状态、指标、12 小时柱状图、权重、超时、版本、检测连接；版本与后端地址完整换行不截断，编辑 / 删除图标位于标签行右侧）；支持添加 / 编辑后端与暂停接新请求。上游 subconverter 的 `/readconf`、`/refreshrules`、`/flushcache` 仅作用于其自身配置 / 缓存（且 `/flushcache` 要求请求 Token 与后端 `API_TOKEN` 一致，托管转换器无法满足），后台不再提供对应维护动作，网关结果缓存统一通过「清空结果缓存」清理。
 - **公开页**：独立菜单页管理公开转换页相关配置，按站点品牌、远程配置、短链与页脚版本标识分块；仅在存在修改时显示保存栏（支持 Ctrl/⌘+S），离开未保存页面时二次确认。站点品牌支持站点名称与图标自定义（图标支持 PNG/JPG/WebP/SVG/ICO/GIF/AVIF，位图自动压缩为 128×128），留空使用内置居中的抽象 SVG 双门标记，保存后同步侧栏、登录页、公开转换页、错误页、浏览器标题与 favicon。远程配置采用分组导航与配置列表（非表格），分组栏与配置列表按视口高度伸展并在各自区域内独立滚动（桌面约 `clamp(480px, calc(100dvh - 280px), 720px)`，平板/手机约 60–68dvh；分组过多时分组栏内部滚动、配置过多时配置列表内部滚动；移动端与平板单列布局下分组名称、规则名称及默认选中横幅完整换行显示（不截断），标签另起一行，配置操作区保留「设为默认 / 编辑 / 删除」文字按钮与上移 / 下移图标，分组计数与默认星标右对齐，桌面端保持单行紧凑列表）：左侧切换分组，右侧在组内新增 / 编辑 / 删除配置（校验分组、名称、http(s) URL、长度与必填项），支持新增分组、重命名 / 删除分组、上移 / 下移分组与组内配置、设为默认项（仅切换默认标记，不改变分组与配置的原有位置），并可按关键词搜索分组、名称、标签或地址；每个配置可添加最多 4 个自定义标签（文字最多 16 个字符 + `#RRGGBB` 颜色，默认内置首项「推荐」标签），公开页选中项与下拉选项同步展示；标签行使用紧凑色块按钮，点击后在弹层内选择预设色块、使用系统取色器或输入 `#RRGGBB` 自定义颜色，弹层底部可进入「编辑预设色板」弹窗维护 1–12 个快捷颜色（默认 8 个，支持点击色块修改、添加 / 移除与恢复默认），页面外侧不再展示独立色板卡片；默认内置 sub-web-modify 的 7 组 96 项配置；显式默认项作为公开页默认选中项（未显式指定时回退首项），列表行背景保持一致，仅通过「默认」标签与分组星标标识默认项，保存配置后即时同步公开转换页。短链可配置总开关、默认有效期（天，默认 90）、公开创建频率上限（次/分钟/IP，默认 10）、公开访问地址（可选，仅协议 / 域名 / 端口，用于后台复制完整短链；留空时复制相对路径）与访问自动续期（默认开启，有效访问将到期时间顺延为当前时间 + 该短链有效期）。页脚与版本标识可填写提供者名称，留空不显示，保存后同步公开页页脚版权信息与 `/version` 返回。
 - **设置**：按访问防护、IP 归属地、订阅快照与日志保留分组，底部提供前往转换器的快捷入口；关闭的配置项自动折叠，仅在存在修改时显示保存栏（支持 Ctrl/⌘+S），离开未保存页面时二次确认。
@@ -247,6 +252,13 @@ docker compose up -d
 | `GET` | `/api/admin/ip-geo?ips=1.1.1.1,2001:4860:4860::8888` | 批量查询 IP 归属地（最多 100 个） |
 | `GET` | `/api/admin/config/export?includeSecrets=false` | 导出配置 JSON（`includeSecrets=true` 时包含后端 Token 与告警配置） |
 | `POST` | `/api/admin/config/import` | 导入配置 JSON（先完整校验，再单事务应用） |
+| `GET/POST` | `/api/admin/aggregation/sources` | 订阅源列表 / 添加订阅源（添加后自动抓取一次） |
+| `POST` | `/api/admin/aggregation/sources/refresh` | 刷新全部启用订阅源 |
+| `PATCH/DELETE` | `/api/admin/aggregation/sources/{id}` | 编辑 / 删除订阅源（删除同时清理聚合分组中的引用） |
+| `POST` | `/api/admin/aggregation/sources/{id}/refresh` | 立即刷新单个订阅源 |
+| `GET/POST` | `/api/admin/aggregation/profiles` | 聚合分组列表（含节点数 / 地区分组统计）/ 新建分组 |
+| `PATCH/DELETE` | `/api/admin/aggregation/profiles/{id}` | 编辑 / 删除聚合分组 |
+| `POST` | `/api/admin/aggregation/profiles/{id}/reset-token` | 重置分组订阅链接 token（旧链接立即失效） |
 | `GET/PUT` | `/api/admin/alerts/settings` | 读取 / 保存告警配置（保存立即生效并持久化） |
 | `POST` | `/api/admin/alerts/test` | 使用当前已保存配置发送测试告警 |
 | `GET` | `/healthz` | 存活检查（公网与管理端口均提供） |
@@ -329,6 +341,8 @@ SQLite 表：
 - `ip_geo`：IP 归属地缓存（有效期 30 天；旧单来源缓存首次查询自动刷新，清理 `ipGeoCache` 同时清空内存失败缓存）。
 - `subscription_snapshots` / `subscription_nodes`：订阅原文元数据、压缩 / 可选加密 BLOB 与节点列表（外键级联删除，`UNIQUE(sub_key, sha256)`）。
 - `admin_remember_tokens`：记住登录令牌哈希与过期时间（不在清理范围内）。
+- `agg_sources`：订阅源配置、抓取状态（`last_fetch_at`、`last_status`、`last_error`、`format`、`node_count`、流量 / 到期）与已解析节点缓存 `nodes_json`。
+- `agg_profiles`：聚合分组配置（`token` 唯一、`source_ids_json`、包含 / 排除关键词、`region_groups`、启停、`last_access_at` / `access_count`）。
 
 兼容性说明：
 
@@ -367,7 +381,7 @@ SQLite 表：
 
 ### 10.2 对外接口与内置适配
 
-- 对外仅透出公开订阅转换页与 `/ui/*` 静态资源、本站短链 `/d/<code>`、公开辅助接口 `/api/public/config` 与 `/api/public/short-links`、subconverter 兼容接口（`/sub`、`/convert` 等，仅 `GET`/`HEAD`）、`/version` 与 `/healthz`；不提供自定义适配器协议、路由规则 / 模拟或能力画像接口。
+- 对外仅透出公开订阅转换页与 `/ui/*` 静态资源、本站短链 `/d/<code>`、订阅聚合私有链接 `/agg/<token>`、公开辅助接口 `/api/public/config` 与 `/api/public/short-links`、subconverter 兼容接口（`/sub`、`/convert` 等，仅 `GET`/`HEAD`）、`/version` 与 `/healthz`；不提供自定义适配器协议、路由规则 / 模拟或能力画像接口。公开页与 `/api/public/config` 不暴露聚合分组或订阅源信息。
 - 真实客户端 IP、Token 注入、UA 处理、空节点重试、订阅识别、后端选择、失败切换与缓存均内置于本项目；旧配置或请求中的 `engine`、`capabilities`、`capabilityFilterEnabled`、`rules` 字段会被忽略，`POST /api/admin/backends/{id}/capabilities/probe` 与 `POST /api/admin/routing/simulate` 已下线（404），日志不再记录 `routeRule` / `routeReason`。
 
 ### 10.3 指标权重建议
@@ -387,6 +401,15 @@ SQLite 表：
 - `GET/PUT /api/admin/converters/settings`、`POST /api/admin/converters/settings/test`：Docker 连接信息（含 `dockerApiUrlSource` 来源与 `detectedDockerApiUrl` 自动检测结果）、兼容手动设置接口与连通性测试。
 - `GET /api/admin/converters/docker/networks`：列出 Docker 网络（自动补查详情以兼容 Docker 29+ 列表省略容器信息的行为）。
 - 环境变量：`DOCKER_API_URL`、`DOCKER_HOST`、`DOCKER_NETWORK`、`CONVERTER_AUTO_UPDATE_CHECK_SEC`；`CONVERTERS_DIR` 不再提供配置。数据库新增 `converter_instances` 表（含 `docker_config_json`），`backends` 表新增 `source`。
+
+### 10.5 订阅聚合（私有分发）
+
+面向单人部署自用的 MiSub 风格能力：不提供多租户，公开页保持订阅转换入口不变，聚合分组与输出链接仅由维护者使用。
+
+- **抓取与解析**：订阅源由后台按设置的 User-Agent 抓取（重定向最多 5 次，超时 20 秒，响应上限 8 MB），复用现有节点解析器识别 Clash YAML、sing-box / V2Ray JSON、Surge、Quantumult X、明文 / Base64 节点链接；同时读取 `Subscription-UserInfo` 记录上传 / 下载 / 总量 / 到期。抓取失败保留上次成功节点并记录失败原因；每 6 小时后台自动刷新启用的订阅源，新增 / 修改地址或 UA 后立即刷新。
+- **分组输出**：按分组勾选的订阅源顺序合并节点，包含 / 排除关键词按节点名称匹配（不区分大小写）；自动过滤剩余流量 / 到期时间等说明节点；支持从 Clash YAML、VMess JSON 与常见节点 URI（SS / SSR / VMess / VLESS / Trojan / Hysteria2 / TUIC / AnyTLS / HTTP / SOCKS5）还原为 Clash 节点，重名自动追加序号。输出包含 `proxies`、`proxy-groups`（节点选择、自动选择及按需生成的地区选择组）与基础规则（`GEOIP,CN,DIRECT`、`MATCH`），固定使用 Clash / Mihomo YAML 格式。
+- **私有链接**：`GET /agg/<token>` 供客户端拉取当前启用分组（`token` 为 24 位随机小写字母数字，可在后台重置；停用、未知或非法 token 返回 404），响应不包含订阅源 URL 与管理信息，节点配置按 Clash 客户端订阅需要正常包含服务器与认证字段；停用或重置 token 后旧链接立即返回 404，后台记录累计拉取次数与最近拉取时间。公开页与 `/api/public/config` 不展示任何聚合入口。
+- **管理接口与数据**：见管理 API 表与 SQLite `agg_sources` / `agg_profiles`；相关操作写入管理员操作记录（`aggregation.source.*` / `aggregation.profile.*`）。
 
 ---
 

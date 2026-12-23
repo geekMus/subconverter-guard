@@ -1021,6 +1021,7 @@ fn public_allowed_methods(path: &str) -> Option<&'static str> {
         "/sub2clashr" | "/surge2clash" | "/getruleset" | "/getprofile" | "/render" | "/convert"
         | "/qx-rewrite" | "/qx-script" | "/version" | "/healthz" => Some("GET"),
         _ if path.starts_with("/d/") => Some("GET,HEAD"),
+        _ if path.starts_with("/agg/") => Some("GET,HEAD"),
         _ => None,
     }
 }
@@ -1391,6 +1392,37 @@ async fn public_fallback_handler(
         .await;
     }
 
+    if let Some(raw_token) = path.strip_prefix("/agg/") {
+        if raw_token.is_empty() || raw_token.contains('/') {
+            return public_error_response(&req, StatusCode::NOT_FOUND, &state);
+        }
+        if method != Method::GET && method != Method::HEAD {
+            let mut res = public_error_response(&req, StatusCode::METHOD_NOT_ALLOWED, &state);
+            res.headers_mut()
+                .insert(header::ALLOW, HeaderValue::from_static("GET,HEAD"));
+            return res;
+        }
+        return match crate::aggregation::serve_profile_by_token(&state.db, raw_token, now_ms()) {
+            Ok(Some(output)) => {
+                let mut res = body_response(
+                    StatusCode::OK,
+                    "text/yaml; charset=utf-8",
+                    output.body,
+                    method == Method::HEAD,
+                    "no-store",
+                );
+                if let Ok(value) =
+                    HeaderValue::from_str(&format!("attachment; filename=\"{}\"", output.filename))
+                {
+                    res.headers_mut().insert(header::CONTENT_DISPOSITION, value);
+                }
+                res
+            }
+            Ok(None) => public_error_response(&req, StatusCode::NOT_FOUND, &state),
+            Err(_) => public_error_response(&req, StatusCode::INTERNAL_SERVER_ERROR, &state),
+        };
+    }
+
     if is_guarded_path(&path) {
         let allowed = public_allowed_methods(&path).unwrap_or("");
         let method_allowed = match method {
@@ -1681,6 +1713,38 @@ pub fn build_admin_router(state: AppState) -> Router {
             get(admin::get_alert_settings_handler).put(admin::save_alert_settings_handler),
         )
         .route("/api/admin/alerts/test", post(admin::test_alert_handler))
+        .route(
+            "/api/admin/aggregation/sources",
+            get(crate::aggregation::list_sources_handler)
+                .post(crate::aggregation::create_source_handler),
+        )
+        .route(
+            "/api/admin/aggregation/sources/refresh",
+            post(crate::aggregation::refresh_all_sources_handler),
+        )
+        .route(
+            "/api/admin/aggregation/sources/{id}",
+            patch(crate::aggregation::update_source_handler)
+                .delete(crate::aggregation::delete_source_handler),
+        )
+        .route(
+            "/api/admin/aggregation/sources/{id}/refresh",
+            post(crate::aggregation::refresh_source_handler),
+        )
+        .route(
+            "/api/admin/aggregation/profiles",
+            get(crate::aggregation::list_profiles_handler)
+                .post(crate::aggregation::create_profile_handler),
+        )
+        .route(
+            "/api/admin/aggregation/profiles/{id}",
+            patch(crate::aggregation::update_profile_handler)
+                .delete(crate::aggregation::delete_profile_handler),
+        )
+        .route(
+            "/api/admin/aggregation/profiles/{id}/reset-token",
+            post(crate::aggregation::reset_profile_token_handler),
+        )
         .route_layer(axum::middleware::from_fn_with_state(
             state.clone(),
             admin::require_admin_auth,
@@ -7011,4 +7075,190 @@ mod tests {
         assert_eq!(retained.total, 1);
         assert_eq!(retained.items[0].short_code.as_deref(), Some(code.as_str()));
     }
+
+    #[tokio::test]
+    async fn aggregation_source_profile_and_public_link_flow() {
+        use axum::response::IntoResponse;
+
+        let (state, public_base, admin_base, client) = test_admin_state().await;
+        let auth = |req: reqwest::RequestBuilder| req.bearer_auth("test-admin-secret");
+        let body_text = format!(
+            "proxies:\n  - {{name: '香港 01', type: ss, server: hk.example.com, port: 8388, cipher: aes-128-gcm, pass{}: secret}}\n  - {{name: '日本 东京', type: ss, server: jp.example.com, port: 8388, cipher: aes-128-gcm, pass{}: secret2}}\n  - {{name: '剩余流量：100GB', type: ss, server: info.example.com, port: 1, cipher: aes-128-gcm, pass{}: x}}\n",
+            "word", "word", "word"
+        );
+        let upstream_router = Router::new().route(
+            "/sub",
+            axum_get(move || {
+                let body = body_text.clone();
+                async move {
+                    Response::builder()
+                        .status(StatusCode::OK)
+                        .header("content-type", "text/yaml; charset=utf-8")
+                        .header(
+                            "subscription-userinfo",
+                            "upload=100; download=200; total=1000; expire=1798761600",
+                        )
+                        .body(Body::from(body))
+                        .unwrap()
+                        .into_response()
+                }
+            }),
+        );
+        let upstream_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let upstream_addr = upstream_listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            axum::serve(upstream_listener, upstream_router).await.unwrap();
+        });
+
+        // Unauthenticated admin API must be rejected.
+        let unauth = client
+            .get(format!("{admin_base}/api/admin/aggregation/sources"))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(unauth.status(), StatusCode::UNAUTHORIZED);
+
+        let created_source: serde_json::Value = auth(
+            client.post(format!("{admin_base}/api/admin/aggregation/sources")),
+        )
+        .json(&json!({
+            "name": "E2E 机场",
+            "url": format!("http://{upstream_addr}/sub?token=source-secret"),
+            "note": "测试订阅源"
+        }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+        let source_id = created_source["id"].as_i64().unwrap();
+        assert_eq!(created_source["lastStatus"], "ok", "{created_source}");
+        assert_eq!(created_source["nodeCount"], 3);
+        assert_eq!(created_source["total"], 1000);
+        assert_eq!(created_source["download"], 200);
+
+        let created_profile: serde_json::Value = auth(
+            client.post(format!("{admin_base}/api/admin/aggregation/profiles")),
+        )
+        .json(&json!({
+            "name": "E2E 分组",
+            "description": "端到端聚合测试",
+            "sourceIds": [source_id],
+            "regionGroups": true
+        }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+        let profile_id = created_profile["id"].as_i64().unwrap();
+        let token = created_profile["token"].as_str().unwrap().to_string();
+        assert_eq!(created_profile["nodeCount"], 2);
+        assert_eq!(created_profile["link"], format!("/agg/{token}"));
+
+        let agg = client
+            .get(format!("{public_base}/agg/{token}"))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(agg.status(), StatusCode::OK);
+        assert_eq!(
+            agg.headers().get("content-type").unwrap().to_str().unwrap(),
+            "text/yaml; charset=utf-8"
+        );
+        let yaml = agg.text().await.unwrap();
+        assert!(yaml.contains("proxies:"), "{yaml}");
+        assert!(yaml.contains("香港 01"), "{yaml}");
+        assert!(yaml.contains("日本 东京"), "{yaml}");
+        assert!(yaml.contains("🇭🇰 香港"), "{yaml}");
+        assert!(yaml.contains("🇯🇵 日本"), "{yaml}");
+        assert!(!yaml.contains("剩余流量"), "{yaml}");
+        assert!(!yaml.contains("/sub?token=source-secret"), "{yaml}");
+
+        // Reset token invalidates the old link.
+        let reset: serde_json::Value = auth(
+            client.post(format!("{admin_base}/api/admin/aggregation/profiles/{profile_id}/reset-token")),
+        )
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+        let new_token = reset["token"].as_str().unwrap().to_string();
+        assert_ne!(new_token, token);
+        assert_eq!(
+            client
+                .get(format!("{public_base}/agg/{token}"))
+                .send()
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::NOT_FOUND
+        );
+        assert_eq!(
+            client
+                .get(format!("{public_base}/agg/{new_token}"))
+                .send()
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::OK
+        );
+
+        // Disabling the profile hides the link.
+        let disabled: serde_json::Value = auth(
+            client.patch(format!("{admin_base}/api/admin/aggregation/profiles/{profile_id}")),
+        )
+        .json(&json!({ "enabled": false }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+        assert_eq!(disabled["enabled"], false);
+        assert_eq!(
+            client
+                .get(format!("{public_base}/agg/{new_token}"))
+                .send()
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::NOT_FOUND
+        );
+
+        // Deleting the source cleans profile references; deleting profile succeeds.
+        assert_eq!(
+            auth(client.delete(format!("{admin_base}/api/admin/aggregation/sources/{source_id}")))
+                .send()
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::OK
+        );
+        let profiles: serde_json::Value = auth(
+            client.get(format!("{admin_base}/api/admin/aggregation/profiles")),
+        )
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+        assert_eq!(profiles["items"][0]["sourceIds"].as_array().unwrap().len(), 0);
+        assert_eq!(profiles["items"][0]["nodeCount"], 0);
+        assert_eq!(
+            auth(client.delete(format!("{admin_base}/api/admin/aggregation/profiles/{profile_id}")))
+                .send()
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::OK
+        );
+        let _ = state;
+    }
 }
+

@@ -829,3 +829,91 @@ export interface WeightSuggestionsResponse {
   items: WeightSuggestionItem[];
   notes: string[];
 }
+
+export interface AggSourceView {
+  id: number;
+  name: string;
+  url: string;
+  host: string;
+  userAgent: string;
+  note: string;
+  enabled: boolean;
+  sortOrder: number;
+  lastFetchAt: number | null;
+  lastStatus: string;
+  lastError: string;
+  format: string;
+  nodeCount: number;
+  upload: number | null;
+  download: number | null;
+  total: number | null;
+  expireAt: number | null;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface AggSourceListResponse {
+  items: AggSourceView[];
+}
+
+export interface AggSourceInput {
+  name?: string;
+  url?: string;
+  userAgent?: string;
+  note?: string;
+  enabled?: boolean;
+}
+
+export interface AggRefreshResult {
+  ok: boolean;
+  error: string;
+  source: AggSourceView;
+}
+
+export interface AggRefreshAllResponse {
+  ok: boolean;
+  refreshed: number;
+  failed: number;
+  items: AggSourceView[];
+}
+
+export interface AggProfileGroup {
+  name: string;
+  count: number;
+}
+
+export interface AggProfileView {
+  id: number;
+  name: string;
+  description: string;
+  token: string;
+  link: string;
+  enabled: boolean;
+  sortOrder: number;
+  sourceIds: number[];
+  sourceCount: number;
+  includeKeywords: string;
+  excludeKeywords: string;
+  regionGroups: boolean;
+  nodeCount: number;
+  groups: AggProfileGroup[];
+  lastAccessAt: number | null;
+  accessCount: number;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface AggProfileListResponse {
+  items: AggProfileView[];
+}
+
+export interface AggProfileInput {
+  name?: string;
+  description?: string;
+  sourceIds?: number[];
+  includeKeywords?: string;
+  excludeKeywords?: string;
+  regionGroups?: boolean;
+  enabled?: boolean;
+}
+

@@ -1,4 +1,12 @@
 import type {
+  AggProfileInput,
+  AggProfileListResponse,
+  AggProfileView,
+  AggRefreshAllResponse,
+  AggRefreshResult,
+  AggSourceInput,
+  AggSourceListResponse,
+  AggSourceView,
   AlertSettingsInput,
   AlertSettingsView,
   AuthState,
@@ -437,6 +445,44 @@ export const api = {
     }),
   runConverterAutoUpdateAsync: () =>
     request<ConverterTaskStartResponse>("/api/admin/converters/auto-update/run?async=1", {
+      method: "POST",
+    }),
+  aggSources: () => request<AggSourceListResponse>("/api/admin/aggregation/sources"),
+  createAggSource: (payload: AggSourceInput) =>
+    request<AggSourceView>("/api/admin/aggregation/sources", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  updateAggSource: (id: number, payload: AggSourceInput) =>
+    request<AggSourceView>(`/api/admin/aggregation/sources/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    }),
+  deleteAggSource: (id: number) =>
+    request<{ ok: boolean }>(`/api/admin/aggregation/sources/${id}`, { method: "DELETE" }),
+  refreshAggSource: (id: number) =>
+    request<AggRefreshResult>(`/api/admin/aggregation/sources/${id}/refresh`, {
+      method: "POST",
+    }),
+  refreshAllAggSources: () =>
+    request<AggRefreshAllResponse>("/api/admin/aggregation/sources/refresh", {
+      method: "POST",
+    }),
+  aggProfiles: () => request<AggProfileListResponse>("/api/admin/aggregation/profiles"),
+  createAggProfile: (payload: AggProfileInput) =>
+    request<AggProfileView>("/api/admin/aggregation/profiles", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  updateAggProfile: (id: number, payload: AggProfileInput) =>
+    request<AggProfileView>(`/api/admin/aggregation/profiles/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    }),
+  deleteAggProfile: (id: number) =>
+    request<{ ok: boolean }>(`/api/admin/aggregation/profiles/${id}`, { method: "DELETE" }),
+  resetAggProfileToken: (id: number) =>
+    request<AggProfileView>(`/api/admin/aggregation/profiles/${id}/reset-token`, {
       method: "POST",
     }),
 };

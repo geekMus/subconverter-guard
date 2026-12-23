@@ -13,11 +13,13 @@ import {
   Boxes,
   Gauge,
   Globe,
+  Layers,
   LayoutDashboard,
   Link2,
   LogOut,
   Menu,
   RefreshCw,
+  Rss,
   ScrollText,
   Server,
   Settings,
@@ -32,6 +34,8 @@ import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowR
 import { api } from "./api";
 import { applyBranding, branding } from "./branding";
 import { formatVersionLabel, installProjectAttribution } from "./project";
+import AggregateProfilesView from "./components/AggregateProfilesView.vue";
+import AggregateSourcesView from "./components/AggregateSourcesView.vue";
 import BackendsView from "./components/BackendsView.vue";
 import ConvertersView from "./components/ConvertersView.vue";
 import BlacklistView from "./components/BlacklistView.vue";
@@ -60,6 +64,8 @@ type TabKey =
   | "nodemask"
   | "blacklist"
   | "subscriptions"
+  | "sources"
+  | "aggregates"
   | "backends"
   | "converters"
   | "public"
@@ -81,10 +87,12 @@ const NAV_ITEMS: NavItem[] = [
   { key: "shortlinks", label: "短链", title: "短链管理", group: "监控", icon: Link2 },
   { key: "nodemask", label: "脱敏", title: "节点脱敏", group: "监控", icon: ShieldCheck },
   { key: "blacklist", label: "黑名单", title: "黑名单", group: "监控", icon: ShieldBan },
-  { key: "subscriptions", label: "订阅", title: "订阅统计", group: "监控", icon: Gauge },
-  { key: "backends", label: "后端", title: "后端", group: "服务", icon: Server },
-  { key: "converters", label: "转换器", title: "转换器", group: "服务", icon: Boxes },
-  { key: "public", label: "公开页", title: "公开页配置", group: "服务", icon: Globe },
+  { key: "subscriptions", label: "订阅统计", title: "订阅统计", group: "订阅", icon: Gauge },
+  { key: "sources", label: "订阅源", title: "订阅源", group: "订阅", icon: Rss },
+  { key: "aggregates", label: "聚合分组", title: "订阅聚合", group: "订阅", icon: Layers },
+  { key: "backends", label: "后端", title: "后端", group: "转换", icon: Server },
+  { key: "converters", label: "转换器", title: "转换器", group: "转换", icon: Boxes },
+  { key: "public", label: "公开页", title: "公开页配置", group: "转换", icon: Globe },
   { key: "settings", label: "设置", title: "设置", group: "系统", icon: Settings },
   { key: "notifications", label: "通知", title: "通知", group: "系统", icon: Bell },
   { key: "system", label: "系统", title: "系统", group: "系统", icon: Wrench },
@@ -107,6 +115,8 @@ const TAB_KEYS: TabKey[] = [
   "nodemask",
   "blacklist",
   "subscriptions",
+  "sources",
+  "aggregates",
   "backends",
   "converters",
   "public",
@@ -670,6 +680,18 @@ onBeforeUnmount(() => {
             v-else-if="activeTab === 'subscriptions'"
             key="subscriptions"
             @quick-ban="openQuickBan"
+            @notify="notify"
+          />
+
+          <AggregateSourcesView
+            v-else-if="activeTab === 'sources'"
+            key="sources"
+            @notify="notify"
+          />
+
+          <AggregateProfilesView
+            v-else-if="activeTab === 'aggregates'"
+            key="aggregates"
             @notify="notify"
           />
 
