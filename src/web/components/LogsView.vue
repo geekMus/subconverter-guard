@@ -812,6 +812,7 @@ onBeforeUnmount(() => {
           <UiButton
             variant="danger-quiet"
             size="sm"
+            title="将客户端 IP 加入黑名单"
             @click="
               selected &&
                 emit('quickBan', {
@@ -822,7 +823,7 @@ onBeforeUnmount(() => {
             "
           >
             <ShieldBan class="h-3.5 w-3.5" />
-            加入黑名单
+            封禁该 IP
           </UiButton>
           <UiButton variant="quiet" size="sm" @click="selected = null">关闭</UiButton>
         </div>

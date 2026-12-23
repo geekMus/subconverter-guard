@@ -1,6 +1,23 @@
 <script setup lang="ts">
 import type { BlacklistType, RequestLogRecord } from "@shared/types";
-import { Copy, Link2, ShieldBan } from "lucide-vue-next";
+import {
+  ArrowDown,
+  ArrowUp,
+  CalendarClock,
+  CircleAlert,
+  Copy,
+  Database,
+  FileText,
+  Gauge,
+  Globe,
+  Hash,
+  Layers,
+  Link2,
+  Server,
+  Settings2,
+  ShieldBan,
+  Timer,
+} from "lucide-vue-next";
 import { copyToClipboard } from "../clipboard";
 import {
   ACTION_META,
@@ -11,7 +28,6 @@ import {
   requestUrlOf,
 } from "../format";
 import { ipGeoText } from "../ipGeo";
-import UiButton from "./ui/UiButton.vue";
 
 defineProps<{
   log: RequestLogRecord;
@@ -60,43 +76,12 @@ async function copyText(text: string, label = "") {
 </script>
 
 <template>
-  <div v-if="log" class="space-y-6 text-xs">
-      <!-- Status row -->
-      <div class="flex flex-wrap items-center gap-2">
+  <div v-if="log" class="log-detail">
+    <section class="log-summary" aria-label="请求结果概览">
+      <div class="log-summary-tags">
         <el-tag class="st-pill st-pill--dot" :class="ACTION_META[log.action].className">
           {{ ACTION_META[log.action].label }}
-          <span class="mono font-normal opacity-70">{{ log.statusCode }}</span>
-        </el-tag>
-        <el-tag class="st-pill">
-          耗时 <span class="mono text-ink">{{ formatLatencyMs(log.latencyMs) }}</span>
-        </el-tag>
-        <el-tag class="st-pill">
-          响应大小 <span class="mono text-ink">{{ formatBytes(log.responseBytes) }}</span>
-        </el-tag>
-        <el-tag v-if="log.backendName" class="st-pill">
-          后端 <span class="text-ink">{{ log.backendName }}</span>
-        </el-tag>
-        <el-tag
-          v-if="log.nodeCount != null"
-          class="st-pill"
-          title="订阅响应中可识别的节点数量；非订阅响应或旧日志为空"
-        >
-          订阅节点数 <span class="mono text-ink">{{ log.nodeCount }}</span>
-        </el-tag>
-        <el-tag
-          v-if="log.shortCode"
-          class="st-pill st-pill--accent"
-          title="通过本站短链访问，详情里会显示对应的完整转换链接"
-        >
-          <Link2 class="h-3 w-3" />
-          短链 <span class="mono">{{ log.shortCode }}</span>
-        </el-tag>
-        <el-tag
-          v-if="log.cacheStatus && cacheMeta(log.cacheStatus)"
-          class="st-pill"
-          :class="cacheMeta(log.cacheStatus)!.className"
-        >
-          {{ cacheMeta(log.cacheStatus)!.label }}
+          <span class="mono log-status-code">{{ log.statusCode }}</span>
         </el-tag>
         <el-tag
           v-if="log.responseKind === 'subscription'"
@@ -112,231 +97,905 @@ async function copyText(text: string, label = "") {
         >
           非订阅响应
         </el-tag>
+        <el-tag
+          v-if="log.cacheStatus && cacheMeta(log.cacheStatus)"
+          class="st-pill"
+          :class="cacheMeta(log.cacheStatus)!.className"
+        >
+          {{ cacheMeta(log.cacheStatus)!.label }}
+        </el-tag>
+        <el-tag
+          v-if="log.shortCode"
+          class="st-pill st-pill--accent"
+          title="通过本站短链访问"
+        >
+          <Link2 class="h-3 w-3" />
+          短链 <span class="mono">{{ log.shortCode }}</span>
+        </el-tag>
       </div>
+      <div class="log-stat-grid">
+        <div class="log-stat-cell log-tone--blue">
+          <span class="log-stat-icon"><Timer class="h-3.5 w-3.5" /></span>
+          <div class="log-stat-body">
+            <span class="log-stat-label">耗时</span>
+            <span class="log-stat-value mono">{{ formatLatencyMs(log.latencyMs) }}</span>
+          </div>
+        </div>
+        <div class="log-stat-cell log-tone--teal">
+          <span class="log-stat-icon"><FileText class="h-3.5 w-3.5" /></span>
+          <div class="log-stat-body">
+            <span class="log-stat-label">响应大小</span>
+            <span class="log-stat-value mono">{{ formatBytes(log.responseBytes) }}</span>
+          </div>
+        </div>
+        <div class="log-stat-cell log-tone--violet">
+          <span class="log-stat-icon"><Server class="h-3.5 w-3.5" /></span>
+          <div class="log-stat-body">
+            <span class="log-stat-label">后端</span>
+            <span class="log-stat-value" :title="log.backendName || undefined">{{ log.backendName || "—" }}</span>
+          </div>
+        </div>
+        <div class="log-stat-cell log-tone--amber">
+          <span class="log-stat-icon"><Layers class="h-3.5 w-3.5" /></span>
+          <div class="log-stat-body">
+            <span class="log-stat-label" title="订阅响应中可识别的节点数量；非订阅响应或旧日志为空">订阅节点</span>
+            <span class="log-stat-value mono">{{ log.nodeCount != null ? log.nodeCount : "—" }}</span>
+          </div>
+        </div>
+      </div>
+    </section>
 
-      <!-- Attempt chain -->
-      <section v-if="log.attempts && log.attempts.length > 0" class="space-y-2.5">
-        <p class="st-rule-title">后端尝试记录（共 {{ log.attempts.length }} 次）</p>
-        <div class="space-y-1.5">
-          <div
-            v-for="(attempt, idx) in log.attempts"
-            :key="idx"
-            class="flex flex-wrap items-center gap-2 rounded-field border border-line bg-soft px-3 py-2"
-          >
-            <span class="mono text-[11px] text-ink-3">#{{ idx + 1 }}</span>
-            <span class="font-medium text-ink">{{ attempt.backendName }}</span>
-            <el-tag class="st-pill st-pill--dot" :class="outcomeTone(attempt.outcome)">
-              {{ outcomeLabel(attempt.outcome) }}
-            </el-tag>
-            <span v-if="attempt.status" class="mono text-ink-2">{{ attempt.status }}</span>
-            <span class="mono text-ink-3">{{ formatLatencyMs(attempt.latencyMs) }}</span>
-            <span
-              v-if="attempt.error"
-              class="min-w-0 flex-1 truncate text-[11px] text-danger"
-              :title="attempt.error"
+    <section v-if="log.matchedRuleValue" class="log-matched" role="note">
+      <span class="log-matched-icon"><ShieldBan class="h-4 w-4" /></span>
+      <div class="log-matched-copy">
+        <p class="log-matched-title">命中黑名单规则 <span class="mono">#{{ log.matchedRuleId }}</span></p>
+        <p class="log-matched-rule">
+          <span class="log-rule-type">
+            [{{ log.matchedRuleType ? (BLACKLIST_TYPE_META[log.matchedRuleType]?.label ?? log.matchedRuleType) : "规则" }}]
+          </span>
+          <span>{{ log.matchedRuleValue }}</span>
+        </p>
+      </div>
+    </section>
+
+    <section v-if="log.attempts && log.attempts.length > 0" class="log-section">
+      <header class="log-section-head">
+        <span class="log-section-icon log-tone--blue"><Server class="h-3.5 w-3.5" /></span>
+        <h3 class="log-section-title">后端尝试</h3>
+        <span class="log-count">{{ log.attempts.length }} 次</span>
+      </header>
+      <div class="log-card">
+        <div v-for="(attempt, idx) in log.attempts" :key="idx" class="log-attempt-row">
+          <span class="log-attempt-index mono">#{{ idx + 1 }}</span>
+          <span class="log-attempt-name">{{ attempt.backendName }}</span>
+          <el-tag class="st-pill st-pill--dot" :class="outcomeTone(attempt.outcome)">
+            {{ outcomeLabel(attempt.outcome) }}
+          </el-tag>
+          <span class="log-attempt-metrics mono">
+            <span v-if="attempt.status">{{ attempt.status }}</span>
+            <span>{{ formatLatencyMs(attempt.latencyMs) }}</span>
+          </span>
+          <span v-if="attempt.error" class="log-attempt-error" :title="attempt.error">
+            {{ attempt.error }}
+          </span>
+        </div>
+      </div>
+    </section>
+
+    <section class="log-section">
+      <header class="log-section-head">
+        <span class="log-section-icon log-tone--teal"><FileText class="h-3.5 w-3.5" /></span>
+        <h3 class="log-section-title">请求信息</h3>
+      </header>
+      <div class="log-card log-request-card">
+        <div class="log-field-block">
+          <div class="log-field-head">
+            <span class="log-field-label">请求地址</span>
+            <button
+              type="button"
+              class="log-copy-btn"
+              title="复制完整请求地址"
+              aria-label="复制完整请求地址"
+              @click="copyText(requestUrlOf(log), '请求地址')"
             >
-              {{ attempt.error }}
-            </span>
+              <Copy class="h-3.5 w-3.5" />
+              <span>复制</span>
+            </button>
+          </div>
+          <div class="log-code-box log-code-box--primary">
+            <code class="log-url-code">{{ requestUrlOf(log) }}</code>
           </div>
         </div>
-      </section>
 
-      <!-- Matched rule -->
-      <div
-        v-if="log.matchedRuleValue"
-        class="rounded-card border border-danger/25 bg-danger-soft p-4"
-      >
-        <div class="font-medium text-danger">命中黑名单规则 #{{ log.matchedRuleId }}</div>
-        <div class="st-code-block mt-2 !border-transparent !bg-transparent !px-0 !py-0 text-ink">
-          [{{ log.matchedRuleType ? (BLACKLIST_TYPE_META[log.matchedRuleType]?.label ?? log.matchedRuleType) : "规则" }}]
-          {{ log.matchedRuleValue }}
+        <div v-if="log.shortCode || log.resolvedUrl" class="log-field-block">
+          <div class="log-field-head">
+            <span class="log-field-label">对应转换链接</span>
+            <button
+              v-if="log.resolvedUrl"
+              type="button"
+              class="log-copy-btn"
+              title="复制对应转换链接"
+              aria-label="复制对应转换链接"
+              @click="copyText(log.resolvedUrl, '转换链接')"
+            >
+              <Copy class="h-3.5 w-3.5" />
+              <span>复制</span>
+            </button>
+          </div>
+          <div v-if="log.resolvedUrl" class="log-code-box">
+            <code class="log-url-code">{{ log.resolvedUrl }}</code>
+          </div>
+          <p v-else class="log-inline-empty">未记录</p>
+          <p class="log-field-hint">通过短链访问时对应的完整转换链接。</p>
         </div>
-      </div>
 
-      <!-- Request info -->
-      <section class="space-y-2.5">
-        <p class="st-rule-title">请求信息</p>
-        <dl class="space-y-2.5 rounded-card border border-line bg-soft p-4">
-          <div class="flex items-start justify-between gap-4">
-            <dt class="shrink-0 text-ink-3">客户端 IP</dt>
-            <dd class="min-w-0 text-right">
-              <div class="mono break-all text-ink">{{ log.clientIp }}</div>
-              <div v-if="ipGeoText(log.clientIp)" class="mt-0.5 break-all text-[11px] text-ink-3">
-                {{ ipGeoText(log.clientIp) }}
-              </div>
+        <dl class="log-info-grid">
+          <div v-if="log.shortCode" class="log-info-item">
+            <dt>短链路径</dt>
+            <dd class="mono">/d/{{ log.shortCode }}</dd>
+          </div>
+          <div class="log-info-item">
+            <dt>客户端 IP</dt>
+            <dd>
+              <span class="mono">{{ log.clientIp }}</span>
+              <span v-if="ipGeoText(log.clientIp)" class="log-geo">{{ ipGeoText(log.clientIp) }}</span>
             </dd>
           </div>
-          <div class="flex items-start justify-between gap-4">
-            <dt class="shrink-0 text-ink-3">请求方法</dt>
-            <dd class="mono text-ink">{{ log.method }}</dd>
+          <div class="log-info-item">
+            <dt>请求方法</dt>
+            <dd class="mono">{{ log.method }}</dd>
           </div>
-          <div class="space-y-1.5">
-            <dt class="text-ink-3">请求地址</dt>
-            <dd class="flex items-start gap-2 rounded-field border border-line bg-surface px-2.5 py-2">
-              <code class="mono min-w-0 flex-1 break-all text-[11px] leading-relaxed text-ink">{{ requestUrlOf(log) }}</code>
-              <el-button
-                class="st-el-icon-btn h-7 w-7 shrink-0"
-                title="复制完整请求地址"
-                aria-label="复制完整请求地址"
-                @click="copyText(requestUrlOf(log), '请求地址')"
-              >
-                <Copy class="h-3.5 w-3.5" />
-              </el-button>
-            </dd>
+          <div class="log-info-item">
+            <dt>目标格式</dt>
+            <dd class="mono">{{ log.target || "—" }}</dd>
           </div>
-          <div v-if="log.shortCode" class="flex items-start justify-between gap-4">
-            <dt class="shrink-0 text-ink-3">短链路径</dt>
-            <dd class="mono break-all text-ink">/d/{{ log.shortCode }}</dd>
-          </div>
-          <div v-if="log.shortCode || log.resolvedUrl" class="space-y-1.5">
-            <dt class="text-ink-3">对应转换链接</dt>
-            <dd v-if="log.resolvedUrl" class="flex items-start gap-2 rounded-field border border-line bg-surface px-2.5 py-2">
-              <code class="mono min-w-0 flex-1 break-all text-[11px] leading-relaxed text-ink">{{ log.resolvedUrl }}</code>
-              <el-button
-                class="st-el-icon-btn h-7 w-7 shrink-0"
-                title="复制对应转换链接"
-                aria-label="复制对应转换链接"
-                @click="copyText(log.resolvedUrl, '转换链接')"
-              >
-                <Copy class="h-3.5 w-3.5" />
-              </el-button>
-            </dd>
-            <dd v-else class="text-ink-3">未记录</dd>
-            <p class="text-[11px] leading-relaxed text-ink-3">
-              通过 /d/&lt;code&gt; 访问时解析到的完整 /sub?... 链接，短链访问与普通请求共用防护、缓存和统计。
-            </p>
-          </div>
-          <div class="flex items-start justify-between gap-4">
-            <dt class="shrink-0 text-ink-3">目标格式</dt>
-            <dd class="mono text-ink">{{ log.target || "—" }}</dd>
-          </div>
-          <div class="flex items-start justify-between gap-4">
-            <dt class="shrink-0 text-ink-3">User-Agent</dt>
-            <dd class="mono min-w-0 text-right break-all text-ink">
-              {{ log.userAgent || "—" }}
-            </dd>
+          <div class="log-info-item log-info-item--wide">
+            <dt>User-Agent</dt>
+            <dd class="mono">{{ log.userAgent || "—" }}</dd>
           </div>
         </dl>
-      </section>
+      </div>
+    </section>
 
-      <!-- Sub IDs -->
-      <section class="space-y-2.5">
-        <p class="st-rule-title">订阅 ID（{{ log.subIds.length }}）</p>
-        <div v-if="log.subIds.length > 0" class="space-y-1.5">
-          <div
-            v-for="id in log.subIds"
-            :key="id"
-            class="flex items-center justify-between gap-2 rounded-field border border-line bg-soft px-3 py-2"
-          >
-            <span class="mono min-w-0 break-all text-ink">{{ id }}</span>
-            <div class="flex shrink-0 items-center gap-0.5">
-              <el-button
-                class="st-el-icon-btn h-7 w-7"
-                title="复制订阅 ID"
-                aria-label="复制订阅 ID"
-                @click="copyText(id, '订阅 ID')"
-              >
-                <Copy class="h-3.5 w-3.5" />
-              </el-button>
-              <el-button
-                class="st-el-icon-btn st-el-icon-btn--danger h-7 w-7"
-                title="将该订阅 ID 加入黑名单"
-                aria-label="将该订阅 ID 加入黑名单"
-                @click="
-                  emit('quickBan', { type: 'sub_id', pattern: id, reason: `来自日志 #${log.id}` })
-                "
-              >
-                <ShieldBan class="h-3.5 w-3.5" />
-              </el-button>
-            </div>
+    <section class="log-section">
+      <header class="log-section-head">
+        <span class="log-section-icon log-tone--violet"><Hash class="h-3.5 w-3.5" /></span>
+        <h3 class="log-section-title">订阅 ID</h3>
+        <span class="log-count">{{ log.subIds.length }}</span>
+      </header>
+      <div v-if="log.subIds.length > 0" class="log-card">
+        <div v-for="id in log.subIds" :key="id" class="log-list-row">
+          <span class="log-list-main mono">{{ id }}</span>
+          <div class="log-row-actions">
+            <button
+              type="button"
+              class="log-icon-btn"
+              title="复制订阅 ID"
+              aria-label="复制订阅 ID"
+              @click="copyText(id, '订阅 ID')"
+            >
+              <Copy class="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              class="log-icon-btn log-icon-btn--danger"
+              title="将该订阅 ID 加入黑名单"
+              aria-label="将该订阅 ID 加入黑名单"
+              @click="emit('quickBan', { type: 'sub_id', pattern: id, reason: `来自日志 #${log.id}` })"
+            >
+              <ShieldBan class="h-3.5 w-3.5" />
+            </button>
           </div>
         </div>
-        <p v-else-if="log.responseKind === 'other'" class="text-ink-3">
-          未识别到订阅 ID（后端响应不是可识别的订阅配置）
-        </p>
-        <p v-else class="text-ink-3">未识别到订阅 ID</p>
-      </section>
+      </div>
+      <p v-else class="log-empty-card">
+        {{ log.responseKind === "other" ? "未识别到订阅 ID（后端响应不是可识别的订阅配置）" : "未识别到订阅 ID" }}
+      </p>
+    </section>
 
-      <!-- Sub URLs -->
-      <section class="space-y-2.5">
-        <p class="st-rule-title">上游订阅地址（{{ log.subUrls.length }}）</p>
-        <div v-if="log.subUrls.length > 0" class="space-y-2">
-          <div
-            v-for="u in log.subUrls"
-            :key="u"
-            class="rounded-field border border-line bg-soft p-3"
-          >
-            <div class="mono break-all text-ink">{{ u }}</div>
-            <div class="mt-2.5 flex flex-wrap items-center gap-1">
-              <UiButton @click="copyText(u, '订阅地址')" variant="ghost" size="sm" class="h-7 px-2 text-[0.72rem]">
-                <Copy class="h-3 w-3" /> 复制地址
-              </UiButton>
-              <UiButton @click=" emit('quickBan', { type: 'url', pattern: u, reason: `来自日志 #${log.id}` }) " variant="ghost" size="sm" class="h-7 px-2 text-[0.72rem] hover:text-danger">
-                <ShieldBan class="h-3 w-3" /> 加入黑名单
-              </UiButton>
-            </div>
+    <section class="log-section">
+      <header class="log-section-head">
+        <span class="log-section-icon log-tone--cyan"><Link2 class="h-3.5 w-3.5" /></span>
+        <h3 class="log-section-title">上游订阅地址</h3>
+        <span class="log-count">{{ log.subUrls.length }}</span>
+      </header>
+      <div v-if="log.subUrls.length > 0" class="log-card">
+        <div v-for="u in log.subUrls" :key="u" class="log-url-row">
+          <code class="log-url-code">{{ u }}</code>
+          <div class="log-row-actions">
+            <button
+              type="button"
+              class="log-text-btn"
+              title="复制订阅地址"
+              @click="copyText(u, '订阅地址')"
+            >
+              <Copy class="h-3.5 w-3.5" />
+              复制
+            </button>
+            <button
+              type="button"
+              class="log-text-btn log-text-btn--danger"
+              title="将该订阅地址加入黑名单"
+              @click="emit('quickBan', { type: 'url', pattern: u, reason: `来自日志 #${log.id}` })"
+            >
+              <ShieldBan class="h-3.5 w-3.5" />
+              加入黑名单
+            </button>
           </div>
         </div>
-        <p v-else-if="log.responseKind === 'other'" class="text-ink-3">
-          未识别到订阅地址（后端响应不是可识别的订阅配置）
-        </p>
-        <p v-else class="text-ink-3">未识别到订阅地址参数</p>
-      </section>
+      </div>
+      <p v-else class="log-empty-card">
+        {{ log.responseKind === "other" ? "未识别到订阅地址（后端响应不是可识别的订阅配置）" : "未识别到订阅地址参数" }}
+      </p>
+    </section>
 
-      <!-- Domains -->
-      <section v-if="log.subDomains.length > 0" class="space-y-2.5">
-        <p class="st-rule-title">上游订阅域名</p>
-        <div class="flex flex-wrap gap-1.5">
-          <el-tag
-            v-for="d in log.subDomains"
-            :key="d"
-            class="st-pill st-pill--action"
-            title="点击将该域名加入黑名单"
-            @click="
-              emit('quickBan', { type: 'domain', pattern: d, reason: `来自日志 #${log.id}` })
-            "
-          >
-            <span class="mono">{{ d }}</span>
-            <ShieldBan class="h-3 w-3 opacity-70" />
-          </el-tag>
+    <section v-if="log.subDomains.length > 0" class="log-section">
+      <header class="log-section-head">
+        <span class="log-section-icon log-tone--amber"><Globe class="h-3.5 w-3.5" /></span>
+        <h3 class="log-section-title">上游订阅域名</h3>
+        <span class="log-count">{{ log.subDomains.length }}</span>
+        <span class="log-section-hint">点击域名加入黑名单</span>
+      </header>
+      <div class="log-card log-domain-list">
+        <button
+          v-for="d in log.subDomains"
+          :key="d"
+          type="button"
+          class="log-domain-chip"
+          title="点击将该域名加入黑名单"
+          @click="emit('quickBan', { type: 'domain', pattern: d, reason: `来自日志 #${log.id}` })"
+        >
+          <span class="mono">{{ d }}</span>
+          <ShieldBan class="h-3 w-3" />
+        </button>
+      </div>
+    </section>
+
+    <section v-if="log.configUrl" class="log-section">
+      <header class="log-section-head">
+        <span class="log-section-icon log-tone--blue"><Settings2 class="h-3.5 w-3.5" /></span>
+        <h3 class="log-section-title">远程配置地址</h3>
+        <button
+          type="button"
+          class="log-copy-btn log-copy-btn--right"
+          title="复制配置地址"
+          aria-label="复制配置地址"
+          @click="copyText(log.configUrl, '配置地址')"
+        >
+          <Copy class="h-3.5 w-3.5" />
+          <span>复制</span>
+        </button>
+      </header>
+      <div class="log-card log-code-card">
+        <code class="log-url-code">{{ log.configUrl }}</code>
+      </div>
+    </section>
+
+    <section v-if="log.userinfo" class="log-section">
+      <header class="log-section-head">
+        <span class="log-section-icon log-tone--green"><Gauge class="h-3.5 w-3.5" /></span>
+        <h3 class="log-section-title">订阅流量</h3>
+      </header>
+      <div class="log-card log-stat-grid log-usage-grid">
+        <div class="log-stat-cell log-tone--blue">
+          <span class="log-stat-icon"><ArrowUp class="h-3.5 w-3.5" /></span>
+          <div class="log-stat-body">
+            <span class="log-stat-label">上传</span>
+            <span class="log-stat-value mono">{{ formatBytes(log.userinfo.upload ?? 0) }}</span>
+          </div>
         </div>
-      </section>
-
-      <!-- Remote config -->
-      <section v-if="log.configUrl" class="space-y-2.5">
-        <p class="st-rule-title">远程配置地址</p>
-        <div class="st-code-block bg-soft">{{ log.configUrl }}</div>
-      </section>
-
-      <!-- Subscription userinfo -->
-      <section v-if="log.userinfo" class="space-y-2.5">
-        <p class="st-rule-title">订阅流量信息</p>
-        <div class="grid grid-cols-2 gap-3 rounded-card border border-line bg-soft p-4">
-          <div>
-            <div class="text-[11px] text-ink-3">上传</div>
-            <div class="mono mt-0.5 text-ink">{{ formatBytes(log.userinfo.upload ?? 0) }}</div>
-          </div>
-          <div>
-            <div class="text-[11px] text-ink-3">下载</div>
-            <div class="mono mt-0.5 text-ink">{{ formatBytes(log.userinfo.download ?? 0) }}</div>
-          </div>
-          <div>
-            <div class="text-[11px] text-ink-3">总量</div>
-            <div class="mono mt-0.5 text-ink">{{ formatBytes(log.userinfo.total ?? 0) }}</div>
-          </div>
-          <div>
-            <div class="text-[11px] text-ink-3">到期</div>
-            <div class="mono mt-0.5 text-ink">{{ formatExpireUnix(log.userinfo.expire) }}</div>
+        <div class="log-stat-cell log-tone--teal">
+          <span class="log-stat-icon"><ArrowDown class="h-3.5 w-3.5" /></span>
+          <div class="log-stat-body">
+            <span class="log-stat-label">下载</span>
+            <span class="log-stat-value mono">{{ formatBytes(log.userinfo.download ?? 0) }}</span>
           </div>
         </div>
-      </section>
+        <div class="log-stat-cell log-tone--violet">
+          <span class="log-stat-icon"><Database class="h-3.5 w-3.5" /></span>
+          <div class="log-stat-body">
+            <span class="log-stat-label">总量</span>
+            <span class="log-stat-value mono">{{ formatBytes(log.userinfo.total ?? 0) }}</span>
+          </div>
+        </div>
+        <div class="log-stat-cell log-tone--amber">
+          <span class="log-stat-icon"><CalendarClock class="h-3.5 w-3.5" /></span>
+          <div class="log-stat-body">
+            <span class="log-stat-label">到期</span>
+            <span class="log-stat-value mono">{{ formatExpireUnix(log.userinfo.expire) }}</span>
+          </div>
+        </div>
+      </div>
+    </section>
 
-      <!-- Error -->
-      <section v-if="log.errorMessage" class="space-y-2.5">
-        <p class="st-rule-title">错误详情</p>
-        <pre
-          class="mono rounded-field bg-danger-soft p-3 text-[11px] leading-relaxed break-all whitespace-pre-wrap text-danger"
-        >{{ log.errorMessage }}</pre>
-      </section>
+    <section v-if="log.errorMessage" class="log-section">
+      <header class="log-section-head">
+        <span class="log-section-icon log-tone--rose"><CircleAlert class="h-3.5 w-3.5" /></span>
+        <h3 class="log-section-title">错误信息</h3>
+      </header>
+      <pre class="log-error-text">{{ log.errorMessage }}</pre>
+    </section>
   </div>
 </template>
+
+<style scoped>
+.log-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+  color: var(--st-ink);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.log-summary {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  padding: 12px 14px;
+  border: 1px solid var(--st-line);
+  border-radius: 12px;
+  background: var(--st-bg-soft);
+}
+.log-summary-tags {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.log-status-code {
+  margin-left: 2px;
+  font-weight: 500;
+  opacity: 0.72;
+}
+.log-stat-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  margin: 0;
+  min-width: 0;
+}
+.log-tone--blue {
+  --tone: var(--st-brand);
+  --tone-soft: var(--st-brand-soft);
+}
+.log-tone--teal {
+  --tone: var(--st-teal);
+  --tone-soft: var(--st-teal-soft);
+}
+.log-tone--violet {
+  --tone: var(--st-violet);
+  --tone-soft: var(--st-violet-soft);
+}
+.log-tone--cyan {
+  --tone: var(--st-cyan);
+  --tone-soft: var(--st-cyan-soft);
+}
+.log-tone--amber {
+  --tone: var(--st-warn);
+  --tone-soft: var(--st-warn-soft);
+}
+.log-tone--green {
+  --tone: var(--st-ok);
+  --tone-soft: var(--st-ok-soft);
+}
+.log-tone--rose {
+  --tone: var(--st-danger);
+  --tone-soft: var(--st-danger-soft);
+}
+.log-stat-cell {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+  padding: 9px 10px;
+  border: 1px solid var(--st-line);
+  border-radius: 9px;
+  background: var(--st-bg);
+}
+.log-stat-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border: 1px solid color-mix(in srgb, var(--tone) 26%, transparent);
+  border-radius: 7px;
+  background: var(--tone-soft);
+  color: var(--tone);
+}
+.log-stat-body {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+.log-stat-label {
+  color: var(--st-ink-3);
+  font-size: 10.5px;
+  line-height: 1.35;
+}
+.log-stat-value {
+  color: var(--st-ink);
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.log-usage-grid {
+  padding: 12px 14px;
+  border: 1px solid var(--st-line);
+  border-radius: 10px;
+  background: var(--st-bg-soft);
+}
+
+.log-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+.log-section-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  min-width: 0;
+}
+.log-section-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border: 1px solid color-mix(in srgb, var(--tone) 26%, transparent);
+  border-radius: 7px;
+  background: var(--tone-soft);
+  color: var(--tone);
+}
+.log-section-title {
+  display: inline-flex;
+  align-items: center;
+  margin: 0;
+  color: var(--st-ink-2);
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+.log-count {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--st-bg-sink);
+  color: var(--st-ink-2);
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
+}
+.log-section-hint {
+  margin-left: auto;
+  color: var(--st-ink-3);
+  font-size: 10.5px;
+  line-height: 1.4;
+}
+
+.log-card {
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid var(--st-line);
+  border-radius: 10px;
+  background: var(--st-bg-soft);
+}
+
+.log-matched {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  min-width: 0;
+  padding: 12px 14px;
+  border: 1px solid color-mix(in srgb, var(--st-danger) 28%, var(--st-line));
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--st-danger-soft) 68%, var(--st-bg));
+}
+.log-matched-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--st-danger-soft) 80%, var(--st-bg));
+  color: var(--st-danger);
+}
+.log-matched-copy {
+  min-width: 0;
+}
+.log-matched-title {
+  margin: 0;
+  color: var(--st-danger);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.45;
+}
+.log-matched-rule {
+  margin: 4px 0 0;
+  color: var(--st-ink);
+  font-family: var(--st-font-mono);
+  font-size: 11.5px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.log-rule-type {
+  display: inline-flex;
+  align-items: center;
+  margin-right: 5px;
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--st-danger-soft) 76%, var(--st-bg));
+  color: var(--st-danger);
+  font-family: var(--st-font-sans, inherit);
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1.5;
+}
+
+.log-attempt-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  min-width: 0;
+  padding: 9px 12px;
+}
+.log-attempt-row + .log-attempt-row {
+  border-top: 1px solid var(--st-line);
+}
+.log-attempt-index {
+  color: var(--st-ink-3);
+  font-size: 11px;
+}
+.log-attempt-name {
+  color: var(--st-ink);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.log-attempt-metrics {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--st-ink-3);
+  font-size: 11px;
+  white-space: nowrap;
+}
+.log-attempt-error {
+  flex: 1 1 100%;
+  color: var(--st-danger);
+  font-size: 11px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.log-request-card {
+  display: grid;
+}
+.log-field-block {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  padding: 12px 14px;
+}
+.log-field-block + .log-field-block {
+  border-top: 1px solid var(--st-line);
+}
+.log-field-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+.log-field-label {
+  color: var(--st-ink-3);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+.log-code-box {
+  min-width: 0;
+  padding: 9px 10px;
+  border: 1px solid var(--st-line);
+  border-radius: 8px;
+  background: var(--st-bg);
+}
+.log-code-box--primary {
+  border-color: color-mix(in srgb, var(--st-brand) 24%, var(--st-line));
+  background: color-mix(in srgb, var(--st-brand-soft) 22%, var(--st-bg));
+}
+.log-url-code {
+  display: block;
+  margin: 0;
+  color: var(--st-ink);
+  font-family: var(--st-font-mono);
+  font-size: 11.5px;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+.log-field-hint {
+  margin: 0;
+  color: var(--st-ink-3);
+  font-size: 11px;
+  line-height: 1.5;
+}
+.log-inline-empty {
+  margin: 0;
+  color: var(--st-ink-3);
+  font-size: 11.5px;
+}
+.log-info-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 16px;
+  margin: 0;
+  padding: 12px 14px;
+  border-top: 1px solid var(--st-line);
+}
+.log-info-item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.log-info-item dt {
+  margin: 0;
+  color: var(--st-ink-3);
+  font-size: 10.5px;
+  line-height: 1.4;
+}
+.log-info-item dd {
+  margin: 0;
+  color: var(--st-ink);
+  font-size: 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.log-info-item--wide {
+  grid-column: 1 / -1;
+}
+.log-geo {
+  margin-left: 6px;
+  color: var(--st-ink-3);
+  font-size: 11px;
+}
+
+.log-copy-btn {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  min-height: 26px;
+  padding: 0 6px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--st-ink-3);
+  font: inherit;
+  font-size: 11px;
+  line-height: 1;
+  cursor: pointer;
+  transition:
+    border-color var(--st-t-fast) var(--st-ease),
+    background-color var(--st-t-fast) var(--st-ease),
+    color var(--st-t-fast) var(--st-ease);
+}
+.log-copy-btn svg {
+  color: var(--st-brand);
+}
+.log-copy-btn--right {
+  margin-left: auto;
+}
+.log-copy-btn:focus-visible,
+.log-text-btn:focus-visible,
+.log-icon-btn:focus-visible,
+.log-domain-chip:focus-visible {
+  outline: 2px solid var(--st-brand);
+  outline-offset: 1px;
+}
+@media (hover: hover) and (pointer: fine) {
+  .log-copy-btn:hover,
+  .log-text-btn:hover,
+  .log-icon-btn:hover {
+    border-color: var(--st-line);
+    background: var(--st-bg);
+    color: var(--st-ink);
+  }
+  .log-text-btn--danger:hover,
+  .log-icon-btn--danger:hover {
+    border-color: color-mix(in srgb, var(--st-danger) 26%, var(--st-line));
+    background: var(--st-danger-soft);
+    color: var(--st-danger);
+  }
+  .log-domain-chip:hover {
+    border-color: color-mix(in srgb, var(--st-danger) 32%, var(--st-line));
+    background: var(--st-danger-soft);
+    color: var(--st-danger);
+  }
+}
+
+.log-list-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-width: 0;
+  padding: 9px 12px;
+}
+.log-list-row + .log-list-row,
+.log-url-row + .log-url-row {
+  border-top: 1px solid var(--st-line);
+}
+.log-list-main {
+  min-width: 0;
+  color: var(--st-ink);
+  font-size: 11.5px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.log-url-row {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  padding: 11px 12px;
+}
+.log-row-actions {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+.log-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--st-ink-3);
+  cursor: pointer;
+  transition:
+    border-color var(--st-t-fast) var(--st-ease),
+    background-color var(--st-t-fast) var(--st-ease),
+    color var(--st-t-fast) var(--st-ease);
+}
+.log-icon-btn--danger {
+  color: var(--st-ink-3);
+}
+.log-text-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 28px;
+  padding: 0 8px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--st-ink-2);
+  font: inherit;
+  font-size: 11px;
+  line-height: 1;
+  cursor: pointer;
+  transition:
+    border-color var(--st-t-fast) var(--st-ease),
+    background-color var(--st-t-fast) var(--st-ease),
+    color var(--st-t-fast) var(--st-ease);
+}
+.log-text-btn--danger:hover {
+  color: var(--st-danger);
+}
+
+.log-domain-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 11px 12px;
+}
+.log-domain-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 28px;
+  padding: 0 9px;
+  border: 1px solid var(--st-line);
+  border-radius: 999px;
+  background: var(--st-bg);
+  color: var(--st-ink-2);
+  font: inherit;
+  font-size: 11px;
+  line-height: 1;
+  cursor: pointer;
+  transition:
+    border-color var(--st-t-fast) var(--st-ease),
+    background-color var(--st-t-fast) var(--st-ease),
+    color var(--st-t-fast) var(--st-ease);
+}
+.log-domain-chip svg {
+  opacity: 0.7;
+}
+
+.log-code-card {
+  padding: 12px 14px;
+}
+.log-empty-card {
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px dashed var(--st-line);
+  border-radius: 9px;
+  background: var(--st-bg-soft);
+  color: var(--st-ink-3);
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+.log-error-text {
+  margin: 0;
+  padding: 12px 14px;
+  border: 1px solid color-mix(in srgb, var(--st-danger) 28%, var(--st-line));
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--st-danger-soft) 68%, var(--st-bg));
+  color: var(--st-danger);
+  font-family: var(--st-font-mono);
+  font-size: 11.5px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 720px) {
+  .log-stat-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 560px) {
+  .log-detail {
+    gap: 14px;
+  }
+  .log-info-grid {
+    grid-template-columns: 1fr;
+    gap: 10px;
+  }
+  .log-info-item--wide {
+    grid-column: auto;
+  }
+  .log-section-hint {
+    width: 100%;
+    margin-left: 0;
+  }
+  .log-copy-btn,
+  .log-text-btn,
+  .log-domain-chip,
+  .log-icon-btn {
+    min-height: 34px;
+  }
+  .log-icon-btn {
+    width: 34px;
+    height: 34px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .log-copy-btn,
+  .log-text-btn,
+  .log-icon-btn,
+  .log-domain-chip {
+    transition: none;
+  }
+}
+</style>
