@@ -49,6 +49,14 @@
   line-height: 1.45;
 }
 
+/* 嵌套子项列表：相对父级标题缩进，并用左侧引导线表达从属关系（类似 Markdown 嵌套列表） */
+.st-nested-list {
+  margin-left: 7px;
+  padding-left: 13px;
+  border-left: 1px solid var(--st-line);
+  list-style: none;
+}
+
 /* 根元素已预留滚动槽时，Element Plus 锁定滚动不再重复按滚动条宽度缩减 body，避免弹窗打开时页面横向跳动 */
 @supports (scrollbar-gutter: stable) {
   body.el-popup-parent--hidden {

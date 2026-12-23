@@ -606,7 +606,9 @@ async function copyText(text: string, label = "") {
   line-height: 1.45;
 }
 .log-matched-rule {
-  margin: 4px 0 0;
+  margin: 6px 0 0 3px;
+  padding-left: 10px;
+  border-left: 2px solid color-mix(in srgb, var(--st-danger) 32%, transparent);
   color: var(--st-ink);
   font-family: var(--st-font-mono);
   font-size: 11.5px;
@@ -639,6 +641,8 @@ async function copyText(text: string, label = "") {
   border-top: 1px solid var(--st-line);
 }
 .log-attempt-index {
+  flex: none;
+  min-width: 20px;
   color: var(--st-ink-3);
   font-size: 11px;
 }
@@ -658,7 +662,10 @@ async function copyText(text: string, label = "") {
   white-space: nowrap;
 }
 .log-attempt-error {
-  flex: 1 1 100%;
+  flex: 0 0 calc(100% - 30px);
+  margin-left: 30px;
+  padding-left: 10px;
+  border-left: 2px solid color-mix(in srgb, var(--st-danger) 30%, transparent);
   color: var(--st-danger);
   font-size: 11px;
   line-height: 1.5;

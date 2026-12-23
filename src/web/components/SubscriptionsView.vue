@@ -1326,7 +1326,7 @@ onMounted(() => {
                 </p>
                 <div v-if="snapshotDiff.changed.length > 0" class="mt-2.5 space-y-1">
                   <p class="text-[11px] text-ink-3">节点变更（{{ snapshotDiff.changed.length }}）</p>
-                  <div class="max-h-40 space-y-1 overflow-auto pr-1">
+                  <div class="st-nested-list max-h-40 space-y-1 overflow-auto pr-1">
                     <div
                       v-for="(change, index) in snapshotDiff.changed"
                       :key="'snapshot-change-' + index"
@@ -1340,7 +1340,7 @@ onMounted(() => {
                 </div>
                 <div v-if="snapshotDiff.added.length > 0" class="mt-2.5 space-y-1">
                   <p class="text-[11px] text-ok">新增节点（{{ snapshotDiff.added.length }}）</p>
-                  <div class="st-diff-list max-h-40 space-y-1 overflow-y-auto pr-1">
+                  <div class="st-nested-list st-diff-list max-h-40 space-y-1 overflow-y-auto pr-1">
                     <div
                       v-for="(node, index) in snapshotDiff.added"
                       :key="'snapshot-added-' + index"
@@ -1354,7 +1354,7 @@ onMounted(() => {
                 </div>
                 <div v-if="snapshotDiff.removed.length > 0" class="mt-2.5 space-y-1">
                   <p class="text-[11px] text-danger">移除节点（{{ snapshotDiff.removed.length }}）</p>
-                  <div class="st-diff-list max-h-40 space-y-1 overflow-y-auto pr-1">
+                  <div class="st-nested-list st-diff-list max-h-40 space-y-1 overflow-y-auto pr-1">
                     <div
                       v-for="(node, index) in snapshotDiff.removed"
                       :key="'snapshot-removed-' + index"

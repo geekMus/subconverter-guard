@@ -1414,7 +1414,10 @@ onBeforeUnmount(() => {
           <EmptyState :icon="Activity" title="暂无权重建议" description="产生请求样本后按成功率、延迟与熔断状态计算。" />
         </div>
         <ul v-if="weight && weight.notes.length > 0" class="space-y-1 text-[11px] text-ink-3">
-          <li v-for="note in weight.notes" :key="note">· {{ note }}</li>
+          <li v-for="note in weight.notes" :key="note" class="flex gap-1.5">
+            <span class="shrink-0" aria-hidden="true">·</span>
+            <span class="min-w-0">{{ note }}</span>
+          </li>
         </ul>
       </section>
     </template>

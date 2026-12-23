@@ -707,8 +707,10 @@ onBeforeUnmount(() => {
         <div class="nm-zones">
           <div class="nm-zone nm-zone--gateway">
             <div class="nm-zone-cap"><ShieldCheck class="h-3.5 w-3.5" /> 网关侧</div>
-            <div class="nm-zone-item"><Download class="h-3.5 w-3.5" /><span>拉取真实订阅</span></div>
-            <div class="nm-zone-item"><RefreshCw class="h-3.5 w-3.5" /><span>还原真实节点</span></div>
+            <ul class="st-nested-list nm-zone-items">
+              <li class="nm-zone-item"><Download class="h-3.5 w-3.5" /><span>拉取真实订阅</span></li>
+              <li class="nm-zone-item"><RefreshCw class="h-3.5 w-3.5" /><span>还原真实节点</span></li>
+            </ul>
           </div>
           <div class="nm-boundary" aria-hidden="true">
             <span class="nm-boundary-badge"><ArrowRight class="h-3.5 w-3.5" /></span>
@@ -716,8 +718,10 @@ onBeforeUnmount(() => {
           </div>
           <div class="nm-zone nm-zone--backend">
             <div class="nm-zone-cap"><Server class="h-3.5 w-3.5" /> 后端侧</div>
-            <div class="nm-zone-item"><LockKeyhole class="h-3.5 w-3.5" /><span>只看到假数据</span></div>
-            <div class="nm-zone-item"><Clock3 class="h-3.5 w-3.5" /><span>用完就清理</span></div>
+            <ul class="st-nested-list nm-zone-items">
+              <li class="nm-zone-item"><LockKeyhole class="h-3.5 w-3.5" /><span>只看到假数据</span></li>
+              <li class="nm-zone-item"><Clock3 class="h-3.5 w-3.5" /><span>用完就清理</span></li>
+            </ul>
           </div>
         </div>
 
@@ -1750,6 +1754,14 @@ onBeforeUnmount(() => {
 .nm-zone--backend .nm-zone-cap svg {
   color: var(--st-ink-3);
 }
+/* 子项相对分组标题缩进，并用左侧引导线表达从属关系 */
+.nm-zone-items {
+  display: grid;
+  gap: 6px;
+}
+.nm-zone--gateway .nm-zone-items {
+  border-left-color: color-mix(in srgb, var(--st-brand) 28%, var(--st-line));
+}
 .nm-zone-item {
   display: flex;
   align-items: center;
@@ -1829,13 +1841,29 @@ onBeforeUnmount(() => {
   display: grid;
   gap: 6px;
   margin: 0;
-  padding: 10px 12px 10px 26px;
+  padding: 10px 12px;
   border: 1px solid var(--st-line);
   border-radius: 9px;
   background: var(--st-bg-soft);
   color: var(--st-ink-2);
   font-size: 11.5px;
   line-height: 1.55;
+  list-style: none;
+}
+.nm-principle-limits li {
+  position: relative;
+  padding-left: 14px;
+}
+.nm-principle-limits li::before {
+  content: "";
+  position: absolute;
+  top: 0.62em;
+  left: 2px;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--st-ink-3);
+  opacity: 0.7;
 }
 @media (min-width: 640px) {
   .nm-overview-grid {
