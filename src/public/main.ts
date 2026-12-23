@@ -1,19 +1,15 @@
 import "@fontsource-variable/inter";
 import "@fontsource-variable/jetbrains-mono";
 import "@fontsource-variable/space-grotesk";
-import {
-  ElAlert,
-  ElButton,
-  ElCard,
-  ElCheckbox,
-  ElCollapseTransition,
-  ElDialog,
-  ElOption,
-  ElOptionGroup,
-  ElPopover,
-  ElSelect,
-  ElText,
-} from "element-plus";
+import { ElAlert } from "element-plus/es/components/alert/index";
+import { ElButton } from "element-plus/es/components/button/index";
+import { ElCard } from "element-plus/es/components/card/index";
+import { ElCheckbox } from "element-plus/es/components/checkbox/index";
+import { ElCollapseTransition } from "element-plus/es/components/collapse-transition/index";
+import { ElDialog } from "element-plus/es/components/dialog/index";
+import { ElOption, ElOptionGroup, ElSelect } from "element-plus/es/components/select/index";
+import { ElPopover } from "element-plus/es/components/popover/index";
+import { ElText } from "element-plus/es/components/text/index";
 import "element-plus/dist/index.css";
 import "element-plus/theme-chalk/dark/css-vars.css";
 import { createApp } from "vue";

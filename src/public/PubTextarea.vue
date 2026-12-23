@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ElInput } from "element-plus";
+import { ElInput } from "element-plus/es/components/input/index";
 import { onBeforeUnmount, ref } from "vue";
 
 defineOptions({ inheritAttrs: false });

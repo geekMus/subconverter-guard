@@ -58,7 +58,10 @@ const taskDetails = ref<Record<number, NodeMaskTask>>({});
 const detailLoading = ref<Record<number, boolean>>({});
 const detailError = ref<Record<number, string>>({});
 const edit = reactive({ enabled: false, publicBaseUrl: "" });
-let pollTimer: ReturnType<typeof setInterval> | null = null;
+let pollTimer: ReturnType<typeof setTimeout> | null = null;
+let pollDisposed = false;
+const ACTIVE_POLL_MS = 1500;
+const IDLE_POLL_MS = 5000;
 
 const activeTasks = computed(() => status.value?.active ?? []);
 const historyTasks = computed(() =>
@@ -394,15 +397,28 @@ watch(
   },
 );
 
+function schedulePoll() {
+  if (pollDisposed) return;
+  if (pollTimer) clearTimeout(pollTimer);
+  const delay = activeTasks.value.length > 0 ? ACTIVE_POLL_MS : IDLE_POLL_MS;
+  pollTimer = setTimeout(async () => {
+    pollTimer = null;
+    if (!document.hidden) await refreshStatus(true);
+    schedulePoll();
+  }, delay);
+}
+
 onMounted(() => {
   void loadAll();
-  pollTimer = setInterval(() => {
-    if (!document.hidden) void refreshStatus(true);
-  }, 1500);
+  schedulePoll();
 });
 
 onBeforeUnmount(() => {
-  if (pollTimer) clearInterval(pollTimer);
+  pollDisposed = true;
+  if (pollTimer) {
+    clearTimeout(pollTimer);
+    pollTimer = null;
+  }
 });
 </script>
 

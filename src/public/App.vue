@@ -11,7 +11,7 @@ import {
   SlidersHorizontal,
   Sun,
 } from "lucide-vue-next";
-import { ElMessage } from "element-plus";
+import { ElMessage } from "element-plus/es/components/message/index";
 import { computed, nextTick, onMounted, reactive, ref } from "vue";
 import { tagStyle } from "../shared/remoteConfig";
 import type { RemoteConfigGroup, RemoteConfigTag } from "../shared/types";

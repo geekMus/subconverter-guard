@@ -30,32 +30,44 @@ import {
   X,
 } from "lucide-vue-next";
 import { ElMessage } from "element-plus/es/components/message/index";
-import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from "vue";
+import type { Component } from "vue";
+import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from "vue";
 import { api } from "./api";
 import { applyBranding, branding } from "./branding";
 import { formatVersionLabel, installProjectAttribution } from "./project";
-import AggregateProfilesView from "./components/AggregateProfilesView.vue";
-import AggregateSourcesView from "./components/AggregateSourcesView.vue";
-import BackendsView from "./components/BackendsView.vue";
-import ConvertersView from "./components/ConvertersView.vue";
 import BlacklistView from "./components/BlacklistView.vue";
 import LoginView from "./components/LoginView.vue";
-import LogsView from "./components/LogsView.vue";
-import NodeMaskView from "./components/NodeMaskView.vue";
-import NotificationsView from "./components/NotificationsView.vue";
 import OverviewView from "./components/OverviewView.vue";
-import PublicPageView from "./components/PublicPageView.vue";
 import QuickBanModal from "./components/QuickBanModal.vue";
-import SettingsView from "./components/SettingsView.vue";
-import ShortLinksView from "./components/ShortLinksView.vue";
-import SubscriptionsView from "./components/SubscriptionsView.vue";
-import SystemView from "./components/SystemView.vue";
 import BrandMark from "./components/ui/BrandMark.vue";
+import UiPageLoading from "./components/ui/UiPageLoading.vue";
 import UiScrollArea from "./components/ui/UiScrollArea.vue";
 import UiButton from "./components/ui/UiButton.vue";
 import ConfirmDialog from "./components/ui/ConfirmDialog.vue";
 import ThemeToggle from "./components/ui/ThemeToggle.vue";
 import VersionDialog from "./components/VersionDialog.vue";
+
+// 非首屏页面按需加载，减小登录后首屏脚本与内存占用。
+function lazyView(loader: () => Promise<{ default: Component }>) {
+  return defineAsyncComponent({
+    loader,
+    loadingComponent: UiPageLoading,
+    delay: 120,
+  });
+}
+
+const LogsView = lazyView(() => import("./components/LogsView.vue"));
+const ShortLinksView = lazyView(() => import("./components/ShortLinksView.vue"));
+const NodeMaskView = lazyView(() => import("./components/NodeMaskView.vue"));
+const SubscriptionsView = lazyView(() => import("./components/SubscriptionsView.vue"));
+const AggregateSourcesView = lazyView(() => import("./components/AggregateSourcesView.vue"));
+const AggregateProfilesView = lazyView(() => import("./components/AggregateProfilesView.vue"));
+const BackendsView = lazyView(() => import("./components/BackendsView.vue"));
+const ConvertersView = lazyView(() => import("./components/ConvertersView.vue"));
+const PublicPageView = lazyView(() => import("./components/PublicPageView.vue"));
+const SettingsView = lazyView(() => import("./components/SettingsView.vue"));
+const NotificationsView = lazyView(() => import("./components/NotificationsView.vue"));
+const SystemView = lazyView(() => import("./components/SystemView.vue"));
 
 type TabKey =
   | "overview"
@@ -160,10 +172,18 @@ let overviewRefreshPending: boolean | null = null;
 let overviewTimer: ReturnType<typeof setInterval> | null = null;
 const BACKGROUND_REFRESH_MS = 15000;
 
+function autoRefreshAllowed() {
+  return (
+    authenticated.value &&
+    !document.hidden &&
+    (activeTab.value === "overview" || activeTab.value === "backends")
+  );
+}
+
 function startBackgroundRefresh() {
   stopBackgroundRefresh();
   overviewTimer = setInterval(() => {
-    if (!authenticated.value || document.hidden) return;
+    if (!autoRefreshAllowed()) return;
     void refreshOverview(true);
   }, BACKGROUND_REFRESH_MS);
 }
@@ -176,7 +196,7 @@ function stopBackgroundRefresh() {
 }
 
 function handleVisibilityChange() {
-  if (!document.hidden && authenticated.value) void refreshOverview(true);
+  if (!document.hidden && autoRefreshAllowed()) void refreshOverview(true);
 }
 
 const logPreset = ref<{ ip?: string; domain?: string; subId?: string; target?: string } | null>(null);
@@ -270,6 +290,10 @@ const backendPill = computed(() => {
 function handleDirtyChange(tab: TabKey, dirty: boolean, count = 0) {
   dirtyByTab[tab] = dirty;
   dirtyCountByTab[tab] = dirty ? count : 0;
+}
+
+function dirtyHandler(tab: TabKey) {
+  return (dirty: boolean, count = 0) => handleDirtyChange(tab, dirty, count);
 }
 
 function requestLeave(action: () => void) {
@@ -704,7 +728,7 @@ onBeforeUnmount(() => {
             @refresh="refreshOverview"
             @notify="notify"
             @manage-converters="selectTab('converters')"
-            @dirty-change="(dirty, count) => handleDirtyChange('backends', dirty, count)"
+            @dirty-change="dirtyHandler('backends')"
           />
 
           <ConvertersView
@@ -712,7 +736,7 @@ onBeforeUnmount(() => {
             key="converters"
             @notify="notify"
             @refresh="refreshOverview"
-            @dirty-change="(dirty, count) => handleDirtyChange('converters', dirty, count)"
+            @dirty-change="dirtyHandler('converters')"
           />
 
           <PublicPageView
@@ -720,7 +744,7 @@ onBeforeUnmount(() => {
             key="public"
             :version="appVersion"
             @notify="notify"
-            @dirty-change="(dirty, count) => handleDirtyChange('public', dirty, count)"
+            @dirty-change="dirtyHandler('public')"
           />
 
           <SettingsView
@@ -728,7 +752,7 @@ onBeforeUnmount(() => {
             key="settings"
             @notify="notify"
             @open-converters="selectTab('converters')"
-            @dirty-change="(dirty, count) => handleDirtyChange('settings', dirty, count)"
+            @dirty-change="dirtyHandler('settings')"
           />
 
           <NotificationsView
