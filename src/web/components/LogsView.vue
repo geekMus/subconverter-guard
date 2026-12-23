@@ -431,60 +431,71 @@ onBeforeUnmount(() => {
     <!-- Toolbar: filters + log actions -->
     <form class="st-card st-toolbar-card" @submit.prevent="applyFilters">
       <div class="flex flex-wrap items-end gap-2">
-        <div class="flex w-full items-end gap-2 sm:contents">
-          <label class="st-filter-field min-w-0 flex-1 sm:min-w-[240px]">
-            <span class="st-filter-label">关键词</span>
-            <el-input
-              v-model="filters.q"
-              placeholder="IP、URL、订阅 ID、短码或错误信息"
-              clearable
+        <div class="st-logs-filter-top">
+          <div class="flex w-full items-end gap-2 sm:contents">
+            <label class="st-filter-field min-w-0 flex-1 sm:min-w-[240px]">
+              <span class="st-filter-label">关键词</span>
+              <el-input
+                v-model="filters.q"
+                placeholder="IP、URL、订阅 ID、短码或错误信息"
+                clearable
+              >
+                <template #prefix>
+                  <Search class="h-3.5 w-3.5" />
+                </template>
+              </el-input>
+            </label>
+            <UiButton
+              :aria-expanded="showAdvanced"
+              aria-controls="log-advanced-filters"
+              @click="showAdvanced = !showAdvanced"
+              variant="quiet"
+              size="sm"
+              class="st-logs-adv-toggle shrink-0 px-3 sm:hidden"
             >
-              <template #prefix>
-                <Search class="h-3.5 w-3.5" />
-              </template>
-            </el-input>
-          </label>
-          <UiButton :aria-expanded="showAdvanced" @click="showAdvanced = !showAdvanced" variant="quiet" size="sm" class="shrink-0 px-3 sm:hidden">
-            <SlidersHorizontal class="h-3.5 w-3.5" />
-            {{ showAdvanced ? "收起" : "更多筛选" }}
-            <span
-              v-if="extraFilterCount > 0"
-              class="rounded-full bg-brand-soft px-1.5 py-0.5 font-mono text-[11px] font-semibold text-brand-text"
-            >
-              {{ extraFilterCount }}
-            </span>
-          </UiButton>
-        </div>
-        <div
-          :class="
-            showAdvanced
-              ? 'flex w-full flex-wrap items-end gap-2 sm:contents'
-              : 'hidden sm:contents'
-          "
-        >
-          <label class="st-filter-field w-[calc(50%-0.25rem)] sm:w-[142px]">
-            <span class="st-filter-label">客户端 IP</span>
-            <el-input v-model="filters.ip" placeholder="例如 1.1.1.1" class="mono" />
-          </label>
-          <label class="st-filter-field w-[calc(50%-0.25rem)] sm:w-[142px]">
-            <span class="st-filter-label">订阅 ID</span>
-            <el-input v-model="filters.subId" placeholder="订阅 ID" class="mono" />
-          </label>
-          <label class="st-filter-field w-[calc(50%-0.25rem)] sm:w-[152px]">
-            <span class="st-filter-label">订阅域名</span>
-            <el-input v-model="filters.domain" placeholder="sub.example.com" class="mono" />
-          </label>
-          <label class="st-filter-field w-[calc(50%-0.25rem)] sm:w-[118px]">
-            <span class="st-filter-label">目标格式</span>
-            <el-input v-model="filters.target" placeholder="clash" class="mono" />
-          </label>
-          <div class="st-filter-field w-[calc(50%-0.25rem)] sm:w-[142px]">
-            <span class="st-filter-label">后端</span>
-            <UiSelect v-model="filters.backendId" :options="backendOptions" aria-label="按后端筛选" />
+              <SlidersHorizontal class="h-3.5 w-3.5" />
+              {{ showAdvanced ? "收起" : "更多筛选" }}
+              <span
+                v-if="extraFilterCount > 0"
+                class="rounded-full bg-brand-soft px-1.5 py-0.5 font-mono text-[11px] font-semibold text-brand-text"
+              >
+                {{ extraFilterCount }}
+              </span>
+            </UiButton>
           </div>
-          <div class="st-filter-field w-[calc(50%-0.25rem)] sm:w-[128px]">
-            <span class="st-filter-label">时间范围</span>
-            <UiSelect v-model="filters.range" :options="RANGE_OPTIONS" aria-label="按时间范围筛选" />
+          <div
+            id="log-advanced-filters"
+            class="st-mobile-reveal"
+            :class="{ 'is-open': showAdvanced }"
+          >
+            <div class="st-mobile-reveal__inner">
+              <div class="st-mobile-reveal__content">
+                <label class="st-filter-field w-[calc(50%-0.25rem)] sm:w-[142px]">
+                  <span class="st-filter-label">客户端 IP</span>
+                  <el-input v-model="filters.ip" placeholder="例如 1.1.1.1" class="mono" />
+                </label>
+                <label class="st-filter-field w-[calc(50%-0.25rem)] sm:w-[142px]">
+                  <span class="st-filter-label">订阅 ID</span>
+                  <el-input v-model="filters.subId" placeholder="订阅 ID" class="mono" />
+                </label>
+                <label class="st-filter-field w-[calc(50%-0.25rem)] sm:w-[152px]">
+                  <span class="st-filter-label">订阅域名</span>
+                  <el-input v-model="filters.domain" placeholder="sub.example.com" class="mono" />
+                </label>
+                <label class="st-filter-field w-[calc(50%-0.25rem)] sm:w-[118px]">
+                  <span class="st-filter-label">目标格式</span>
+                  <el-input v-model="filters.target" placeholder="clash" class="mono" />
+                </label>
+                <div class="st-filter-field w-[calc(50%-0.25rem)] sm:w-[142px]">
+                  <span class="st-filter-label">后端</span>
+                  <UiSelect v-model="filters.backendId" :options="backendOptions" aria-label="按后端筛选" />
+                </div>
+                <div class="st-filter-field w-[calc(50%-0.25rem)] sm:w-[128px]">
+                  <span class="st-filter-label">时间范围</span>
+                  <UiSelect v-model="filters.range" :options="RANGE_OPTIONS" aria-label="按时间范围筛选" />
+                </div>
+              </div>
+            </div>
           </div>
         </div>
         <div class="flex w-full items-end gap-2 sm:contents">

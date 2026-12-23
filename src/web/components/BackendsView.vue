@@ -10,7 +10,6 @@ import type {
 } from "@shared/types";
 import {
   ChevronDown,
-  ChevronUp,
   Eraser,
   Pencil,
   Play,
@@ -887,10 +886,19 @@ async function confirmDelete() {
             <Eraser class="h-3.5 w-3.5" />
             清空结果缓存
           </UiButton>
-          <UiButton @click="showRouting = !showRouting" variant="quiet" size="sm">
+          <UiButton
+            :aria-expanded="showRouting"
+            aria-controls="routing-form"
+            @click="showRouting = !showRouting"
+            variant="quiet"
+            size="sm"
+          >
             {{ showRouting ? "收起设置" : "展开设置" }}
-            <ChevronUp v-if="showRouting" class="h-3.5 w-3.5" />
-            <ChevronDown v-else class="h-3.5 w-3.5" />
+            <ChevronDown
+              class="h-3.5 w-3.5 transition-transform duration-300 ease-out"
+              :class="{ 'rotate-180': showRouting }"
+              aria-hidden="true"
+            />
           </UiButton>
         </div>
       </div>
@@ -907,223 +915,231 @@ async function confirmDelete() {
         <span>超出容量清理 <strong class="mono text-ink">{{ cacheStats.evictions }}</strong></span>
       </div>
 
-      <form
-        v-if="showRouting"
-        id="routing-form"
-        class="mt-5 space-y-5 border-t border-line pt-5"
-        @submit.prevent="saveRouting"
+      <div
+        class="st-reveal"
+        :class="{ 'is-open': showRouting }"
+        :inert="!showRouting"
+        :aria-hidden="!showRouting"
       >
-        <el-alert
-          v-if="routingError"
-          :title="'保存分配与缓存设置失败：' + routingError"
-          type="error"
-          :closable="false"
-          show-icon
-          class="st-el-alert"
-        />
-        <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          <div>
-            <label class="st-label st-label--required">分配方式</label>
-            <UiSelect v-model="routingForm.strategy" :options="STRATEGY_OPTIONS" aria-label="分配方式" />
-            <p class="st-hint">权重越高，分到的请求越多</p>
-          </div>
-          <div>
-            <label class="st-label" :class="{ 'st-label--required': routingForm.strategy === 'sticky' }">固定依据（固定后端时生效）</label>
-            <UiSelect
-              v-model="routingForm.stickyKey"
-              :options="STICKY_KEY_OPTIONS"
-              aria-label="固定依据"
-              :disabled="routingForm.strategy !== 'sticky'"
+        <div class="st-reveal__inner">
+          <form
+            id="routing-form"
+            class="st-reveal__content mt-5 space-y-5 border-t border-line pt-5"
+            @submit.prevent="saveRouting"
+          >
+            <el-alert
+              v-if="routingError"
+              :title="'保存分配与缓存设置失败：' + routingError"
+              type="error"
+              :closable="false"
+              show-icon
+              class="st-el-alert"
             />
-            <p class="st-hint">同一来源固定使用同一后端</p>
-          </div>
-          <div>
-            <label class="st-label st-label--required">最多尝试次数</label>
-            <el-input-number
-              v-model="routingForm.maxAttempts"
-              aria-label="最多尝试次数"
-              :min="1"
-              :max="5"
-              class="st-el-number mono"
-              :class="{ 'st-field-invalid': Boolean(routingErrors.maxAttempts) }"
-              :aria-invalid="Boolean(routingErrors.maxAttempts)"
-            />
-            <p v-if="routingErrors.maxAttempts" class="st-field-error" role="alert">{{ routingErrors.maxAttempts }}</p>
-            <p v-else class="st-hint">含首次请求，默认 2 次</p>
-          </div>
-          <div>
-            <label class="st-label st-label--required">单次请求超时（毫秒）</label>
-            <el-input-number
-              v-model="routingForm.attemptTimeoutMs"
-              aria-label="单次请求超时（毫秒）"
-              :min="500"
-              :max="120000"
-              class="st-el-number mono"
-              :class="{ 'st-field-invalid': Boolean(routingErrors.attemptTimeoutMs) }"
-              :aria-invalid="Boolean(routingErrors.attemptTimeoutMs)"
-            />
-            <p v-if="routingErrors.attemptTimeoutMs" class="st-field-error" role="alert">
-              {{ routingErrors.attemptTimeoutMs }}
-            </p>
-          </div>
-          <div>
-            <label class="st-label st-label--required">总等待上限（毫秒）</label>
-            <el-input-number
-              v-model="routingForm.totalTimeoutMs"
-              aria-label="总等待上限（毫秒）"
-              :min="500"
-              :max="600000"
-              class="st-el-number mono"
-              :class="{ 'st-field-invalid': Boolean(routingErrors.totalTimeoutMs) }"
-              :aria-invalid="Boolean(routingErrors.totalTimeoutMs)"
-            />
-            <p v-if="routingErrors.totalTimeoutMs" class="st-field-error" role="alert">
-              {{ routingErrors.totalTimeoutMs }}
-            </p>
-            <p v-else class="st-hint">所有尝试共用该时间</p>
-          </div>
-          <div>
-            <label class="st-label st-label--required">自动检测间隔（秒）</label>
-            <el-input-number
-              v-model="routingForm.probeIntervalSec"
-              aria-label="自动检测间隔（秒）"
-              :min="5"
-              :max="3600"
-              class="st-el-number mono"
-              :class="{ 'st-field-invalid': Boolean(routingErrors.probeIntervalSec) }"
-              :aria-invalid="Boolean(routingErrors.probeIntervalSec)"
-            />
-            <p v-if="routingErrors.probeIntervalSec" class="st-field-error" role="alert">
-              {{ routingErrors.probeIntervalSec }}
-            </p>
-          </div>
-          <div>
-            <label class="st-label st-label--required">连续失败多少次后自动暂停</label>
-            <el-input-number
-              v-model="routingForm.failureThreshold"
-              aria-label="连续失败多少次后自动暂停"
-              :min="1"
-              :max="100"
-              class="st-el-number mono"
-              :class="{ 'st-field-invalid': Boolean(routingErrors.failureThreshold) }"
-              :aria-invalid="Boolean(routingErrors.failureThreshold)"
-            />
-            <p v-if="routingErrors.failureThreshold" class="st-field-error" role="alert">
-              {{ routingErrors.failureThreshold }}
-            </p>
-          </div>
-          <div>
-            <label class="st-label st-label--required">暂停后等待恢复（秒）</label>
-            <el-input-number
-              v-model="routingForm.cooldownSec"
-              aria-label="暂停后等待恢复（秒）"
-              :min="1"
-              :max="3600"
-              class="st-el-number mono"
-              :class="{ 'st-field-invalid': Boolean(routingErrors.cooldownSec) }"
-              :aria-invalid="Boolean(routingErrors.cooldownSec)"
-            />
-            <p v-if="routingErrors.cooldownSec" class="st-field-error" role="alert">{{ routingErrors.cooldownSec }}</p>
-          </div>
-          <div>
-            <label class="st-label" :class="{ 'st-label--required': routingForm.canaryPercent > 0 }">试用后端</label>
-            <UiSelect
-              v-model="canaryValue"
-              :options="canaryOptions"
-              aria-label="试用后端"
-              :class="{ 'st-field-invalid': Boolean(routingErrors.canaryBackendId) }"
-              :aria-invalid="Boolean(routingErrors.canaryBackendId)"
-            />
-            <p v-if="routingErrors.canaryBackendId" class="st-field-error" role="alert">
-              {{ routingErrors.canaryBackendId }}
-            </p>
-          </div>
-          <div>
-            <label class="st-label st-label--required">试用比例（%）</label>
-            <el-input-number
-              v-model="routingForm.canaryPercent"
-              aria-label="试用比例（%）"
-              :min="0"
-              :max="100"
-              class="st-el-number mono"
-              :class="{ 'st-field-invalid': Boolean(routingErrors.canaryPercent) }"
-              :aria-invalid="Boolean(routingErrors.canaryPercent)"
-            />
-            <p v-if="routingErrors.canaryPercent" class="st-field-error" role="alert">
-              {{ routingErrors.canaryPercent }}
-            </p>
-            <p v-else class="st-hint">按订阅 ID 分配，比例内的订阅优先使用该后端</p>
-          </div>
-        </div>
-
-        <div class="grid grid-cols-1 gap-4 border-t border-line pt-5 sm:grid-cols-2 lg:grid-cols-4">
-          <div class="flex items-start justify-between gap-3 sm:col-span-2 lg:col-span-1">
-            <div>
-              <div class="text-[0.82rem] font-medium text-ink">缓存转换结果</div>
-              <p class="st-hint mt-1">仅保存在内存中，重启后清空</p>
+            <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              <div>
+                <label class="st-label st-label--required">分配方式</label>
+                <UiSelect v-model="routingForm.strategy" :options="STRATEGY_OPTIONS" aria-label="分配方式" />
+                <p class="st-hint">权重越高，分到的请求越多</p>
+              </div>
+              <div>
+                <label class="st-label" :class="{ 'st-label--required': routingForm.strategy === 'sticky' }">固定依据（固定后端时生效）</label>
+                <UiSelect
+                  v-model="routingForm.stickyKey"
+                  :options="STICKY_KEY_OPTIONS"
+                  aria-label="固定依据"
+                  :disabled="routingForm.strategy !== 'sticky'"
+                />
+                <p class="st-hint">同一来源固定使用同一后端</p>
+              </div>
+              <div>
+                <label class="st-label st-label--required">最多尝试次数</label>
+                <el-input-number
+                  v-model="routingForm.maxAttempts"
+                  aria-label="最多尝试次数"
+                  :min="1"
+                  :max="5"
+                  class="st-el-number mono"
+                  :class="{ 'st-field-invalid': Boolean(routingErrors.maxAttempts) }"
+                  :aria-invalid="Boolean(routingErrors.maxAttempts)"
+                />
+                <p v-if="routingErrors.maxAttempts" class="st-field-error" role="alert">{{ routingErrors.maxAttempts }}</p>
+                <p v-else class="st-hint">含首次请求，默认 2 次</p>
+              </div>
+              <div>
+                <label class="st-label st-label--required">单次请求超时（毫秒）</label>
+                <el-input-number
+                  v-model="routingForm.attemptTimeoutMs"
+                  aria-label="单次请求超时（毫秒）"
+                  :min="500"
+                  :max="120000"
+                  class="st-el-number mono"
+                  :class="{ 'st-field-invalid': Boolean(routingErrors.attemptTimeoutMs) }"
+                  :aria-invalid="Boolean(routingErrors.attemptTimeoutMs)"
+                />
+                <p v-if="routingErrors.attemptTimeoutMs" class="st-field-error" role="alert">
+                  {{ routingErrors.attemptTimeoutMs }}
+                </p>
+              </div>
+              <div>
+                <label class="st-label st-label--required">总等待上限（毫秒）</label>
+                <el-input-number
+                  v-model="routingForm.totalTimeoutMs"
+                  aria-label="总等待上限（毫秒）"
+                  :min="500"
+                  :max="600000"
+                  class="st-el-number mono"
+                  :class="{ 'st-field-invalid': Boolean(routingErrors.totalTimeoutMs) }"
+                  :aria-invalid="Boolean(routingErrors.totalTimeoutMs)"
+                />
+                <p v-if="routingErrors.totalTimeoutMs" class="st-field-error" role="alert">
+                  {{ routingErrors.totalTimeoutMs }}
+                </p>
+                <p v-else class="st-hint">所有尝试共用该时间</p>
+              </div>
+              <div>
+                <label class="st-label st-label--required">自动检测间隔（秒）</label>
+                <el-input-number
+                  v-model="routingForm.probeIntervalSec"
+                  aria-label="自动检测间隔（秒）"
+                  :min="5"
+                  :max="3600"
+                  class="st-el-number mono"
+                  :class="{ 'st-field-invalid': Boolean(routingErrors.probeIntervalSec) }"
+                  :aria-invalid="Boolean(routingErrors.probeIntervalSec)"
+                />
+                <p v-if="routingErrors.probeIntervalSec" class="st-field-error" role="alert">
+                  {{ routingErrors.probeIntervalSec }}
+                </p>
+              </div>
+              <div>
+                <label class="st-label st-label--required">连续失败多少次后自动暂停</label>
+                <el-input-number
+                  v-model="routingForm.failureThreshold"
+                  aria-label="连续失败多少次后自动暂停"
+                  :min="1"
+                  :max="100"
+                  class="st-el-number mono"
+                  :class="{ 'st-field-invalid': Boolean(routingErrors.failureThreshold) }"
+                  :aria-invalid="Boolean(routingErrors.failureThreshold)"
+                />
+                <p v-if="routingErrors.failureThreshold" class="st-field-error" role="alert">
+                  {{ routingErrors.failureThreshold }}
+                </p>
+              </div>
+              <div>
+                <label class="st-label st-label--required">暂停后等待恢复（秒）</label>
+                <el-input-number
+                  v-model="routingForm.cooldownSec"
+                  aria-label="暂停后等待恢复（秒）"
+                  :min="1"
+                  :max="3600"
+                  class="st-el-number mono"
+                  :class="{ 'st-field-invalid': Boolean(routingErrors.cooldownSec) }"
+                  :aria-invalid="Boolean(routingErrors.cooldownSec)"
+                />
+                <p v-if="routingErrors.cooldownSec" class="st-field-error" role="alert">{{ routingErrors.cooldownSec }}</p>
+              </div>
+              <div>
+                <label class="st-label" :class="{ 'st-label--required': routingForm.canaryPercent > 0 }">试用后端</label>
+                <UiSelect
+                  v-model="canaryValue"
+                  :options="canaryOptions"
+                  aria-label="试用后端"
+                  :class="{ 'st-field-invalid': Boolean(routingErrors.canaryBackendId) }"
+                  :aria-invalid="Boolean(routingErrors.canaryBackendId)"
+                />
+                <p v-if="routingErrors.canaryBackendId" class="st-field-error" role="alert">
+                  {{ routingErrors.canaryBackendId }}
+                </p>
+              </div>
+              <div>
+                <label class="st-label st-label--required">试用比例（%）</label>
+                <el-input-number
+                  v-model="routingForm.canaryPercent"
+                  aria-label="试用比例（%）"
+                  :min="0"
+                  :max="100"
+                  class="st-el-number mono"
+                  :class="{ 'st-field-invalid': Boolean(routingErrors.canaryPercent) }"
+                  :aria-invalid="Boolean(routingErrors.canaryPercent)"
+                />
+                <p v-if="routingErrors.canaryPercent" class="st-field-error" role="alert">
+                  {{ routingErrors.canaryPercent }}
+                </p>
+                <p v-else class="st-hint">按订阅 ID 分配，比例内的订阅优先使用该后端</p>
+              </div>
             </div>
-            <UiSwitch v-model="routingForm.cacheEnabled" label="缓存转换结果" />
-          </div>
-          <div>
-            <label class="st-label" :class="{ 'st-label--required': routingForm.cacheEnabled }">缓存有效期（秒）</label>
-            <el-input-number
-              v-model="routingForm.cacheTtlSec"
-              aria-label="缓存有效期（秒）"
-              :min="1"
-              :max="86400"
-              :disabled="!routingForm.cacheEnabled"
-              class="st-el-number mono"
-              :class="{ 'st-field-invalid': Boolean(routingErrors.cacheTtlSec) }"
-              :aria-invalid="Boolean(routingErrors.cacheTtlSec)"
-            />
-            <p v-if="routingErrors.cacheTtlSec" class="st-field-error" role="alert">{{ routingErrors.cacheTtlSec }}</p>
-          </div>
-          <div>
-            <label class="st-label" :class="{ 'st-label--required': routingForm.cacheEnabled }">最多缓存条数</label>
-            <el-input-number
-              v-model="routingForm.cacheMaxEntries"
-              aria-label="最多缓存条数"
-              :min="1"
-              :max="10000"
-              :disabled="!routingForm.cacheEnabled"
-              class="st-el-number mono"
-              :class="{ 'st-field-invalid': Boolean(routingErrors.cacheMaxEntries) }"
-              :aria-invalid="Boolean(routingErrors.cacheMaxEntries)"
-            />
-            <p v-if="routingErrors.cacheMaxEntries" class="st-field-error" role="alert">
-              {{ routingErrors.cacheMaxEntries }}
-            </p>
-          </div>
-          <div>
-            <label class="st-label" :class="{ 'st-label--required': routingForm.cacheEnabled }">单条结果最大体积（字节）</label>
-            <el-input-number
-              v-model="routingForm.cacheMaxBodyBytes"
-              aria-label="单条结果最大体积（字节）"
-              :min="1024"
-              :max="67108864"
-              :disabled="!routingForm.cacheEnabled"
-              class="st-el-number mono"
-              :class="{ 'st-field-invalid': Boolean(routingErrors.cacheMaxBodyBytes) }"
-              :aria-invalid="Boolean(routingErrors.cacheMaxBodyBytes)"
-            />
-            <p v-if="routingErrors.cacheMaxBodyBytes" class="st-field-error" role="alert">
-              {{ routingErrors.cacheMaxBodyBytes }}
-            </p>
-          </div>
-          <div class="flex items-start justify-between gap-3 sm:col-span-2 lg:col-span-4">
-            <div>
-              <div class="text-[0.82rem] font-medium text-ink">全部后端故障时返回上次成功缓存</div>
-              <p class="st-hint mt-1">后端全部出错时返回旧缓存（最多保留 10 倍有效期，至少 1 小时）</p>
-            </div>
-            <UiSwitch
-              v-model="routingForm.cacheStaleIfError"
-              :disabled="!routingForm.cacheEnabled"
-              label="故障时返回旧缓存"
-            />
-          </div>
-        </div>
 
-      </form>
+            <div class="grid grid-cols-1 gap-4 border-t border-line pt-5 sm:grid-cols-2 lg:grid-cols-4">
+              <div class="flex items-start justify-between gap-3 sm:col-span-2 lg:col-span-1">
+                <div>
+                  <div class="text-[0.82rem] font-medium text-ink">缓存转换结果</div>
+                  <p class="st-hint mt-1">仅保存在内存中，重启后清空</p>
+                </div>
+                <UiSwitch v-model="routingForm.cacheEnabled" label="缓存转换结果" />
+              </div>
+              <div>
+                <label class="st-label" :class="{ 'st-label--required': routingForm.cacheEnabled }">缓存有效期（秒）</label>
+                <el-input-number
+                  v-model="routingForm.cacheTtlSec"
+                  aria-label="缓存有效期（秒）"
+                  :min="1"
+                  :max="86400"
+                  :disabled="!routingForm.cacheEnabled"
+                  class="st-el-number mono"
+                  :class="{ 'st-field-invalid': Boolean(routingErrors.cacheTtlSec) }"
+                  :aria-invalid="Boolean(routingErrors.cacheTtlSec)"
+                />
+                <p v-if="routingErrors.cacheTtlSec" class="st-field-error" role="alert">{{ routingErrors.cacheTtlSec }}</p>
+              </div>
+              <div>
+                <label class="st-label" :class="{ 'st-label--required': routingForm.cacheEnabled }">最多缓存条数</label>
+                <el-input-number
+                  v-model="routingForm.cacheMaxEntries"
+                  aria-label="最多缓存条数"
+                  :min="1"
+                  :max="10000"
+                  :disabled="!routingForm.cacheEnabled"
+                  class="st-el-number mono"
+                  :class="{ 'st-field-invalid': Boolean(routingErrors.cacheMaxEntries) }"
+                  :aria-invalid="Boolean(routingErrors.cacheMaxEntries)"
+                />
+                <p v-if="routingErrors.cacheMaxEntries" class="st-field-error" role="alert">
+                  {{ routingErrors.cacheMaxEntries }}
+                </p>
+              </div>
+              <div>
+                <label class="st-label" :class="{ 'st-label--required': routingForm.cacheEnabled }">单条结果最大体积（字节）</label>
+                <el-input-number
+                  v-model="routingForm.cacheMaxBodyBytes"
+                  aria-label="单条结果最大体积（字节）"
+                  :min="1024"
+                  :max="67108864"
+                  :disabled="!routingForm.cacheEnabled"
+                  class="st-el-number mono"
+                  :class="{ 'st-field-invalid': Boolean(routingErrors.cacheMaxBodyBytes) }"
+                  :aria-invalid="Boolean(routingErrors.cacheMaxBodyBytes)"
+                />
+                <p v-if="routingErrors.cacheMaxBodyBytes" class="st-field-error" role="alert">
+                  {{ routingErrors.cacheMaxBodyBytes }}
+                </p>
+              </div>
+              <div class="flex items-start justify-between gap-3 sm:col-span-2 lg:col-span-4">
+                <div>
+                  <div class="text-[0.82rem] font-medium text-ink">全部后端故障时返回上次成功缓存</div>
+                  <p class="st-hint mt-1">后端全部出错时返回旧缓存（最多保留 10 倍有效期，至少 1 小时）</p>
+                </div>
+                <UiSwitch
+                  v-model="routingForm.cacheStaleIfError"
+                  :disabled="!routingForm.cacheEnabled"
+                  label="故障时返回旧缓存"
+                />
+              </div>
+            </div>
+
+          </form>
+        </div>
+      </div>
     </section>
 
     <!-- Backend cards -->

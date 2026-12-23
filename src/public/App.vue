@@ -711,8 +711,13 @@ onMounted(async () => {
                 </span>
               </el-button>
 
-              <el-collapse-transition>
-                <div v-show="advancedOpen" id="advanced-panel" class="pub-adv-panel">
+              <div
+                class="pub-adv-reveal"
+                :class="{ 'is-open': advancedOpen }"
+                :inert="!advancedOpen"
+                :aria-hidden="!advancedOpen"
+              >
+                <div id="advanced-panel" class="pub-adv-panel">
                   <div class="pub-adv-groups">
                     <section class="pub-adv-group" aria-labelledby="adv-group-nodes">
                       <header class="pub-adv-group__head">
@@ -1000,7 +1005,7 @@ onMounted(async () => {
                     </section>
                   </div>
                 </div>
-              </el-collapse-transition>
+              </div>
             </div>
 
             <div class="pub-actions">

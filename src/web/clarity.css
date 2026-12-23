@@ -1225,3 +1225,108 @@
   }
 }
 
+
+/* Smooth reveal for expandable panels (routing settings, filters, etc.) */
+.st-reveal {
+  display: grid;
+  grid-template-rows: 0fr;
+  min-width: 0;
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    grid-template-rows 0.34s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.2s var(--st-ease),
+    visibility 0s linear 0.34s;
+}
+
+.st-reveal.is-open {
+  grid-template-rows: 1fr;
+  opacity: 1;
+  visibility: visible;
+  transition:
+    grid-template-rows 0.34s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.24s var(--st-ease) 0.03s,
+    visibility 0s linear 0s;
+}
+
+.st-reveal__inner {
+  min-height: 0;
+  overflow: hidden;
+}
+
+.st-reveal__content {
+  transform: translateY(-6px);
+  transition: transform 0.34s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.st-reveal.is-open > .st-reveal__inner > .st-reveal__content {
+  transform: translateY(0);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .st-reveal,
+  .st-reveal.is-open,
+  .st-reveal__content {
+    transition: none;
+  }
+}
+
+/* Mobile-only smooth reveal (logs advanced filters, etc.) */
+.st-mobile-reveal {
+  display: grid;
+  grid-template-rows: 0fr;
+  width: 100%;
+  min-width: 0;
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    grid-template-rows 0.34s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.2s var(--st-ease),
+    visibility 0s linear 0.34s;
+}
+.st-mobile-reveal.is-open {
+  grid-template-rows: 1fr;
+  opacity: 1;
+  visibility: visible;
+  transition:
+    grid-template-rows 0.34s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.24s var(--st-ease) 0.03s,
+    visibility 0s linear 0s;
+}
+.st-mobile-reveal__inner {
+  min-height: 0;
+  overflow: hidden;
+}
+.st-mobile-reveal__content {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px;
+  min-width: 0;
+  padding-top: 8px;
+}
+
+.st-logs-filter-top {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  min-width: 0;
+}
+@media (min-width: 640px) {
+  .st-logs-filter-top {
+    display: contents;
+  }
+  .st-logs-adv-toggle.el-button.st-btn {
+    display: none;
+  }
+  .st-mobile-reveal {
+    display: contents;
+    opacity: 1;
+    visibility: visible;
+    transition: none;
+  }
+  .st-mobile-reveal__inner,
+  .st-mobile-reveal__content {
+    display: contents;
+  }
+}
