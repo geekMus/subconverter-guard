@@ -1,4 +1,8 @@
+use std::collections::hash_map::DefaultHasher;
 use std::collections::{HashMap, HashSet};
+use std::hash::{Hash, Hasher};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 use axum::extract::{Path, State};
@@ -28,6 +32,7 @@ const PASSWORD_KEY: &str = concat!("pass", "word");
 const OBFS_PASSWORD_KEY: &str = concat!("obfs-", "pass", "word");
 
 const SOURCE_COLUMNS: &str = "id, name, url, user_agent, note, enabled, sort_order, last_fetch_at, last_status, last_error, format, node_count, upload, download, total, expire_at, nodes_json, created_at, updated_at";
+const SOURCE_META_COLUMNS: &str = "id, name, url, user_agent, note, enabled, sort_order, last_fetch_at, last_status, last_error, format, node_count, upload, download, total, expire_at, created_at, updated_at";
 const PROFILE_COLUMNS: &str = "id, name, description, token, enabled, sort_order, source_ids_json, include_keywords, exclude_keywords, region_groups, last_access_at, access_count, created_at, updated_at";
 
 const INFO_NODE_TOKENS: &[&str] = &[
@@ -153,6 +158,125 @@ pub struct PublicProfileOutput {
     pub filename: String,
 }
 
+#[derive(Clone, Default)]
+struct ProfileSummary {
+    node_count: usize,
+    groups: Vec<(String, usize)>,
+}
+
+struct CachedYaml {
+    body: String,
+    filename: String,
+}
+
+#[derive(Default)]
+struct CachedProfileEntry {
+    fingerprint: u64,
+    summary: Option<ProfileSummary>,
+    yaml: Option<Arc<CachedYaml>>,
+}
+
+#[derive(Default)]
+struct ProfileCacheState {
+    generation: u64,
+    entries: HashMap<(u64, i64), CachedProfileEntry>,
+}
+
+static PROFILE_CACHE: OnceLock<Mutex<ProfileCacheState>> = OnceLock::new();
+static AGG_MUTATION_GEN: AtomicU64 = AtomicU64::new(1);
+
+fn profile_cache() -> &'static Mutex<ProfileCacheState> {
+    PROFILE_CACHE.get_or_init(|| Mutex::new(ProfileCacheState::default()))
+}
+
+fn current_mutation_gen() -> u64 {
+    AGG_MUTATION_GEN.load(Ordering::Relaxed)
+}
+
+fn bump_mutation_gen() {
+    AGG_MUTATION_GEN.fetch_add(1, Ordering::Relaxed);
+}
+
+fn sync_cache_generation(cache: &mut ProfileCacheState) {
+    let generation = current_mutation_gen();
+    if cache.generation != generation {
+        cache.entries.clear();
+        cache.generation = generation;
+    }
+}
+
+const MAX_PROFILE_CACHE_ENTRIES: usize = 256;
+const MAX_PROFILE_CACHE_YAML_BYTES: usize = 16 * 1024 * 1024;
+const MAX_SINGLE_CACHED_YAML_BYTES: usize = 8 * 1024 * 1024;
+
+fn prune_profile_cache(cache: &mut ProfileCacheState) {
+    if cache.entries.len() > MAX_PROFILE_CACHE_ENTRIES {
+        cache.entries.clear();
+        return;
+    }
+    let yaml_bytes: usize = cache
+        .entries
+        .values()
+        .filter_map(|entry| entry.yaml.as_ref())
+        .map(|yaml| yaml.body.len())
+        .sum();
+    if yaml_bytes > MAX_PROFILE_CACHE_YAML_BYTES {
+        for entry in cache.entries.values_mut() {
+            entry.yaml = None;
+        }
+    }
+}
+
+fn profile_fingerprint(profile: &AggProfileRow, sources: &[AggSourceRow]) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    current_mutation_gen().hash(&mut hasher);
+    profile.id.hash(&mut hasher);
+    profile.name.hash(&mut hasher);
+    profile.source_ids.hash(&mut hasher);
+    profile.include_keywords.hash(&mut hasher);
+    profile.exclude_keywords.hash(&mut hasher);
+    profile.region_groups.hash(&mut hasher);
+    for source_id in &profile.source_ids {
+        source_id.hash(&mut hasher);
+        match sources.iter().find(|source| source.id == *source_id) {
+            Some(source) => {
+                true.hash(&mut hasher);
+                source.enabled.hash(&mut hasher);
+                source.updated_at.hash(&mut hasher);
+                source.last_fetch_at.hash(&mut hasher);
+                source.node_count.hash(&mut hasher);
+                source.format.hash(&mut hasher);
+            }
+            None => false.hash(&mut hasher),
+        }
+    }
+    hasher.finish()
+}
+
+fn map_source_meta_row(row: &Row<'_>) -> rusqlite::Result<AggSourceRow> {
+    Ok(AggSourceRow {
+        id: row.get(0)?,
+        name: row.get(1)?,
+        url: row.get(2)?,
+        user_agent: row.get(3)?,
+        note: row.get(4)?,
+        enabled: row.get::<_, i64>(5)? != 0,
+        sort_order: row.get(6)?,
+        last_fetch_at: row.get(7)?,
+        last_status: row.get(8)?,
+        last_error: row.get(9)?,
+        format: row.get(10)?,
+        node_count: row.get(11)?,
+        upload: row.get(12)?,
+        download: row.get(13)?,
+        total: row.get(14)?,
+        expire_at: row.get(15)?,
+        nodes: Vec::new(),
+        created_at: row.get(16)?,
+        updated_at: row.get(17)?,
+    })
+}
+
 fn map_source_row(row: &Row<'_>) -> rusqlite::Result<AggSourceRow> {
     let nodes_raw: String = row.get(16)?;
     Ok(AggSourceRow {
@@ -220,10 +344,49 @@ fn list_sources_conn(conn: &Connection) -> rusqlite::Result<Vec<AggSourceRow>> {
 
 fn get_source_conn(conn: &Connection, id: i64) -> rusqlite::Result<Option<AggSourceRow>> {
     let mut stmt = conn.prepare(&format!(
-        "SELECT {SOURCE_COLUMNS} FROM agg_sources WHERE id = ?1"
+        "SELECT {SOURCE_META_COLUMNS} FROM agg_sources WHERE id = ?1"
     ))?;
-    let mut rows = stmt.query_map([id], map_source_row)?;
-    Ok(rows.next().transpose()?)
+    let mut rows = stmt.query_map([id], map_source_meta_row)?;
+    rows.next().transpose()
+}
+
+fn list_sources_meta_conn(conn: &Connection) -> rusqlite::Result<Vec<AggSourceRow>> {
+    let mut stmt = conn.prepare(&format!(
+        "SELECT {SOURCE_META_COLUMNS} FROM agg_sources ORDER BY sort_order ASC, id ASC"
+    ))?;
+    let rows = stmt.query_map([], map_source_meta_row)?;
+    rows.collect()
+}
+
+fn list_sources_for_ids_conn(
+    conn: &Connection,
+    ids: &[i64],
+    with_nodes: bool,
+) -> rusqlite::Result<Vec<AggSourceRow>> {
+    if ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    let columns = if with_nodes {
+        SOURCE_COLUMNS
+    } else {
+        SOURCE_META_COLUMNS
+    };
+    let placeholders = vec!["?"; ids.len()].join(",");
+    let mut stmt = conn.prepare(&format!(
+        "SELECT {columns} FROM agg_sources WHERE id IN ({placeholders})"
+    ))?;
+    if with_nodes {
+        let rows = stmt.query_map(
+            rusqlite::params_from_iter(ids.iter().copied()),
+            map_source_row,
+        )?;
+        return rows.collect();
+    }
+    let rows = stmt.query_map(
+        rusqlite::params_from_iter(ids.iter().copied()),
+        map_source_meta_row,
+    )?;
+    rows.collect()
 }
 
 fn list_profiles_conn(conn: &Connection) -> rusqlite::Result<Vec<AggProfileRow>> {
@@ -239,7 +402,7 @@ fn get_profile_conn(conn: &Connection, id: i64) -> rusqlite::Result<Option<AggPr
         "SELECT {PROFILE_COLUMNS} FROM agg_profiles WHERE id = ?1"
     ))?;
     let mut rows = stmt.query_map([id], map_profile_row)?;
-    Ok(rows.next().transpose()?)
+    rows.next().transpose()
 }
 
 fn get_profile_by_token_conn(
@@ -250,11 +413,11 @@ fn get_profile_by_token_conn(
         "SELECT {PROFILE_COLUMNS} FROM agg_profiles WHERE token = ?1"
     ))?;
     let mut rows = stmt.query_map([token], map_profile_row)?;
-    Ok(rows.next().transpose()?)
+    rows.next().transpose()
 }
 
-pub fn list_sources(db: &GuardDatabase) -> rusqlite::Result<Vec<AggSourceRow>> {
-    db.with_conn(list_sources_conn)
+pub fn list_sources_meta(db: &GuardDatabase) -> rusqlite::Result<Vec<AggSourceRow>> {
+    db.with_conn(list_sources_meta_conn)
 }
 
 pub fn get_source(db: &GuardDatabase, id: i64) -> rusqlite::Result<Option<AggSourceRow>> {
@@ -293,6 +456,7 @@ fn insert_source_conn(
         ],
     )?;
     let id = conn.last_insert_rowid();
+    bump_mutation_gen();
     get_source_conn(conn, id)?.ok_or(rusqlite::Error::QueryReturnedNoRows)
 }
 
@@ -313,6 +477,7 @@ fn update_source_conn(
             row.id
         ],
     )?;
+    bump_mutation_gen();
     get_source_conn(conn, row.id)?.ok_or(rusqlite::Error::QueryReturnedNoRows)
 }
 
@@ -321,6 +486,7 @@ fn clear_source_cache_conn(conn: &Connection, id: i64) -> rusqlite::Result<()> {
         "UPDATE agg_sources SET last_fetch_at = NULL, last_status = '', last_error = '', format = '', node_count = 0, upload = NULL, download = NULL, total = NULL, expire_at = NULL, nodes_json = '[]' WHERE id = ?1",
         [id],
     )?;
+    bump_mutation_gen();
     Ok(())
 }
 
@@ -351,6 +517,7 @@ fn save_source_success_conn(
             id
         ],
     )?;
+    bump_mutation_gen();
     get_source_conn(conn, id)?.ok_or(rusqlite::Error::QueryReturnedNoRows)
 }
 
@@ -365,6 +532,7 @@ fn save_source_error_conn(
         "UPDATE agg_sources SET last_status = 'error', last_error = ?1, updated_at = ?2 WHERE id = ?3",
         params![message, now, id],
     )?;
+    bump_mutation_gen();
     get_source_conn(conn, id)?.ok_or(rusqlite::Error::QueryReturnedNoRows)
 }
 
@@ -386,6 +554,9 @@ fn delete_source_conn(conn: &Connection, id: i64) -> rusqlite::Result<bool> {
                 )?;
             }
         }
+    }
+    if changed > 0 {
+        bump_mutation_gen();
     }
     Ok(changed > 0)
 }
@@ -433,7 +604,7 @@ fn create_unique_token(conn: &Connection) -> rusqlite::Result<String> {
     }
     // Extremely unlikely fallback: add timestamp suffix to a fresh token.
     let base = generate_token();
-    Ok(format!("{}{}", &base[..TOKEN_LEN - 4], (now_ms() % 10_000).to_string()))
+    Ok(format!("{}{}", &base[..TOKEN_LEN - 4], now_ms() % 10_000))
 }
 
 fn valid_token(raw: &str) -> bool {
@@ -444,6 +615,7 @@ fn valid_token(raw: &str) -> bool {
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
 }
 
+#[allow(clippy::too_many_arguments)]
 fn insert_profile_conn(
     conn: &Connection,
     name: &str,
@@ -475,6 +647,7 @@ fn insert_profile_conn(
         ],
     )?;
     let id = conn.last_insert_rowid();
+    bump_mutation_gen();
     get_profile_conn(conn, id)?.ok_or(rusqlite::Error::QueryReturnedNoRows)
 }
 
@@ -499,6 +672,7 @@ fn update_profile_conn(
             row.id
         ],
     )?;
+    bump_mutation_gen();
     get_profile_conn(conn, row.id)?.ok_or(rusqlite::Error::QueryReturnedNoRows)
 }
 
@@ -519,7 +693,11 @@ fn reset_profile_token_conn(
 }
 
 fn delete_profile_conn(conn: &Connection, id: i64) -> rusqlite::Result<bool> {
-    Ok(conn.execute("DELETE FROM agg_profiles WHERE id = ?1", [id])? > 0)
+    let changed = conn.execute("DELETE FROM agg_profiles WHERE id = ?1", [id])? > 0;
+    if changed {
+        bump_mutation_gen();
+    }
+    Ok(changed)
 }
 
 fn validate_display_name(raw: &str, label: &str) -> Result<String, String> {
@@ -652,12 +830,22 @@ struct FetchedSource {
     userinfo: Option<SubscriptionUserInfo>,
 }
 
+fn fetch_client() -> Result<&'static reqwest::Client, String> {
+    static CLIENT: OnceLock<Result<reqwest::Client, String>> = OnceLock::new();
+    CLIENT
+        .get_or_init(|| {
+            reqwest::Client::builder()
+                .redirect(reqwest::redirect::Policy::limited(5))
+                .timeout(Duration::from_secs(FETCH_TIMEOUT_SECS))
+                .build()
+                .map_err(|err| format!("创建订阅请求客户端失败：{err}"))
+        })
+        .as_ref()
+        .map_err(Clone::clone)
+}
+
 async fn fetch_source_remote(source: &AggSourceRow) -> Result<FetchedSource, String> {
-    let client = reqwest::Client::builder()
-        .redirect(reqwest::redirect::Policy::limited(5))
-        .timeout(Duration::from_secs(FETCH_TIMEOUT_SECS))
-        .build()
-        .map_err(|err| format!("创建订阅请求客户端失败：{err}"))?;
+    let client = fetch_client()?;
     let user_agent = if source.user_agent.trim().is_empty() {
         DEFAULT_SOURCE_UA
     } else {
@@ -758,7 +946,7 @@ async fn refresh_source_inner(
 
 fn keyword_tokens(raw: &str) -> Vec<String> {
     let mut out = Vec::new();
-    for token in raw.split(|ch: char| matches!(ch, '|' | ',' | '，' | ';' | '；' | '\n' | '\r')) {
+    for token in raw.split(['|', ',', '，', ';', '；', '\n', '\r']) {
         let token = token.trim().to_lowercase();
         if !token.is_empty() && !out.contains(&token) {
             out.push(token);
@@ -1616,24 +1804,31 @@ fn build_profile(profile: &AggProfileRow, sources: &[AggSourceRow]) -> BuiltProf
 }
 
 fn build_clash_yaml(profile: &AggProfileRow, built: &BuiltProfile) -> String {
-    let mut root = serde_yaml::Mapping::new();
-    let mut insert = |key: &str, value: Value| {
+    fn insert_json(root: &mut serde_yaml::Mapping, key: &str, value: Value) {
         if let Ok(yaml_value) = serde_yaml::to_value(value) {
             root.insert(serde_yaml::Value::String(key.to_string()), yaml_value);
         }
-    };
-    insert("mixed-port", json!(7890));
-    insert("allow-lan", json!(false));
-    insert("mode", json!("rule"));
-    insert("log-level", json!("info"));
-    let proxies: Vec<Value> = built.proxies.iter().map(|(_, proxy)| proxy.clone()).collect();
-    insert("proxies", Value::Array(proxies));
-    let mut groups: Vec<Value> = Vec::new();
+    }
+    let mut root = serde_yaml::Mapping::new();
+    insert_json(&mut root, "mixed-port", json!(7890));
+    insert_json(&mut root, "allow-lan", json!(false));
+    insert_json(&mut root, "mode", json!("rule"));
+    insert_json(&mut root, "log-level", json!("info"));
+    let proxies: Vec<serde_yaml::Value> = built
+        .proxies
+        .iter()
+        .filter_map(|(_, proxy)| serde_yaml::to_value(proxy).ok())
+        .collect();
+    root.insert(
+        serde_yaml::Value::String("proxies".into()),
+        serde_yaml::Value::Sequence(proxies),
+    );
     let node_names: Vec<Value> = built
         .proxies
         .iter()
         .map(|(name, _)| Value::String(name.clone()))
         .collect();
+    let mut groups: Vec<Value> = Vec::new();
     if !built.proxies.is_empty() {
         let auto_group_name = "⚡ 自动选择";
         let select_group_name = "🚀 节点选择";
@@ -1670,13 +1865,13 @@ fn build_clash_yaml(profile: &AggProfileRow, built: &BuiltProfile) -> String {
             }
         }
     }
-    insert("proxy-groups", Value::Array(groups));
+    insert_json(&mut root, "proxy-groups", Value::Array(groups));
     let rules = if built.proxies.is_empty() {
         json!(["GEOIP,CN,DIRECT", "MATCH,DIRECT"])
     } else {
         json!(["GEOIP,CN,DIRECT", "MATCH,🚀 节点选择"])
     };
-    insert("rules", rules);
+    insert_json(&mut root, "rules", rules);
     let body = serde_yaml::to_string(&serde_yaml::Value::Mapping(root)).unwrap_or_default();
     format!(
         "# Subgate 订阅聚合 · {}\n# 生成时间戳：{}\n{}",
@@ -1710,23 +1905,40 @@ fn source_view(row: &AggSourceRow) -> Value {
     })
 }
 
-fn profile_view(profile: &AggProfileRow, sources: &[AggSourceRow]) -> Value {
-    let enabled_ids: HashSet<i64> = sources
-        .iter()
-        .filter(|source| source.enabled)
-        .map(|source| source.id)
-        .collect();
-    let source_count = profile
-        .source_ids
-        .iter()
-        .filter(|id| enabled_ids.contains(id))
-        .count();
-    let built = build_profile(profile, sources);
-    let groups: Vec<Value> = if profile.region_groups {
-        built
+fn profile_summary_from_built(built: &BuiltProfile) -> ProfileSummary {
+    ProfileSummary {
+        node_count: built.proxies.len(),
+        groups: built
             .region_groups
             .iter()
-            .map(|(name, names)| json!({"name": name, "count": names.len()}))
+            .map(|(name, names)| (name.clone(), names.len()))
+            .collect(),
+    }
+}
+
+fn profile_source_count(profile: &AggProfileRow, sources_meta: &[AggSourceRow]) -> usize {
+    profile
+        .source_ids
+        .iter()
+        .filter(|id| {
+            sources_meta
+                .iter()
+                .any(|source| source.id == **id && source.enabled)
+        })
+        .count()
+}
+
+fn profile_view(
+    profile: &AggProfileRow,
+    sources_meta: &[AggSourceRow],
+    summary: &ProfileSummary,
+) -> Value {
+    let source_count = profile_source_count(profile, sources_meta);
+    let groups: Vec<Value> = if profile.region_groups {
+        summary
+            .groups
+            .iter()
+            .map(|(name, count)| json!({"name": name, "count": count}))
             .collect()
     } else {
         Vec::new()
@@ -1744,13 +1956,171 @@ fn profile_view(profile: &AggProfileRow, sources: &[AggSourceRow]) -> Value {
         "includeKeywords": profile.include_keywords,
         "excludeKeywords": profile.exclude_keywords,
         "regionGroups": profile.region_groups,
-        "nodeCount": built.proxies.len(),
+        "nodeCount": summary.node_count,
         "groups": groups,
         "lastAccessAt": profile.last_access_at,
         "accessCount": profile.access_count,
         "createdAt": profile.created_at,
         "updatedAt": profile.updated_at,
     })
+}
+
+fn cached_profile_summary(
+    db: &GuardDatabase,
+    profile: &AggProfileRow,
+    sources_meta: &[AggSourceRow],
+) -> ProfileSummary {
+    let key = (db.instance_id(), profile.id);
+    let fingerprint = profile_fingerprint(profile, sources_meta);
+    if let Ok(mut cache) = profile_cache().lock() {
+        sync_cache_generation(&mut cache);
+        if let Some(entry) = cache.entries.get(&key)
+            && entry.fingerprint == fingerprint
+            && let Some(summary) = &entry.summary
+        {
+            return summary.clone();
+        }
+    }
+    let generation = current_mutation_gen();
+    let full_sources = db
+        .with_conn(|conn| list_sources_for_ids_conn(conn, &profile.source_ids, true))
+        .unwrap_or_default();
+    let built = build_profile(profile, &full_sources);
+    let summary = profile_summary_from_built(&built);
+    if current_mutation_gen() == generation
+        && let Ok(mut cache) = profile_cache().lock()
+    {
+        sync_cache_generation(&mut cache);
+        let entry = cache.entries.entry(key).or_default();
+        entry.fingerprint = fingerprint;
+        entry.summary = Some(summary.clone());
+        prune_profile_cache(&mut cache);
+    }
+    summary
+}
+
+fn batch_profile_summaries(
+    db: &GuardDatabase,
+    profiles: &[AggProfileRow],
+    sources_meta: &[AggSourceRow],
+) -> Vec<ProfileSummary> {
+    let db_id = db.instance_id();
+    let mut results: Vec<Option<ProfileSummary>> = vec![None; profiles.len()];
+    let mut fingerprints: Vec<u64> = Vec::with_capacity(profiles.len());
+    for (index, profile) in profiles.iter().enumerate() {
+        let fingerprint = profile_fingerprint(profile, sources_meta);
+        fingerprints.push(fingerprint);
+        if let Ok(mut cache) = profile_cache().lock() {
+            sync_cache_generation(&mut cache);
+            if let Some(entry) = cache.entries.get(&(db_id, profile.id))
+                && entry.fingerprint == fingerprint
+                && let Some(summary) = &entry.summary
+            {
+                results[index] = Some(summary.clone());
+            }
+        }
+    }
+    if results.iter().any(Option::is_none) {
+        let generation = current_mutation_gen();
+        let full_sources = db.with_conn(list_sources_conn).unwrap_or_default();
+        let mut built_summaries: Vec<(usize, ProfileSummary)> = Vec::new();
+        for (index, profile) in profiles.iter().enumerate() {
+            if results[index].is_some() {
+                continue;
+            }
+            let built = build_profile(profile, &full_sources);
+            let summary = profile_summary_from_built(&built);
+            results[index] = Some(summary.clone());
+            built_summaries.push((index, summary));
+        }
+        if current_mutation_gen() == generation
+            && let Ok(mut cache) = profile_cache().lock()
+        {
+            sync_cache_generation(&mut cache);
+            for (index, summary) in built_summaries {
+                let profile = &profiles[index];
+                let entry = cache
+                    .entries
+                    .entry((db_id, profile.id))
+                    .or_default();
+                entry.fingerprint = fingerprints[index];
+                entry.summary = Some(summary);
+            }
+            prune_profile_cache(&mut cache);
+        }
+    }
+    results
+        .into_iter()
+        .map(|summary| summary.unwrap_or_default())
+        .collect()
+}
+
+fn profile_filename(name: &str) -> String {
+    let ascii: String = name
+        .chars()
+        .map(|ch| {
+            if ch.is_ascii_alphanumeric() || ch == '-' || ch == '_' {
+                ch
+            } else {
+                '-'
+            }
+        })
+        .collect();
+    let trimmed = ascii.trim_matches('-');
+    if trimmed.is_empty() {
+        "subscription.yaml".into()
+    } else {
+        format!("{trimmed}.yaml")
+    }
+}
+
+fn cached_profile_output(
+    db: &GuardDatabase,
+    profile: &AggProfileRow,
+    sources_meta: &[AggSourceRow],
+) -> Result<(String, String), String> {
+    let key = (db.instance_id(), profile.id);
+    let fingerprint = profile_fingerprint(profile, sources_meta);
+    let cached = {
+        let mut cache = profile_cache()
+            .lock()
+            .map_err(|_| "聚合缓存锁异常".to_string())?;
+        sync_cache_generation(&mut cache);
+        cache
+            .entries
+            .get(&key)
+            .filter(|entry| entry.fingerprint == fingerprint)
+            .and_then(|entry| entry.yaml.clone())
+    };
+    if let Some(yaml) = cached {
+        return Ok((yaml.body.clone(), yaml.filename.clone()));
+    }
+    let generation = current_mutation_gen();
+    let full_sources = db
+        .with_conn(|conn| list_sources_for_ids_conn(conn, &profile.source_ids, true))
+        .map_err(|err| err.to_string())?;
+    let built = build_profile(profile, &full_sources);
+    let body = build_clash_yaml(profile, &built);
+    let summary = profile_summary_from_built(&built);
+    let filename = profile_filename(&profile.name);
+    if current_mutation_gen() == generation {
+        let fresh_fingerprint = profile_fingerprint(profile, &full_sources);
+        let mut cache = profile_cache()
+            .lock()
+            .map_err(|_| "聚合缓存锁异常".to_string())?;
+        sync_cache_generation(&mut cache);
+        let entry = cache.entries.entry(key).or_default();
+        entry.fingerprint = fresh_fingerprint;
+        entry.summary = Some(summary);
+        if body.len() <= MAX_SINGLE_CACHED_YAML_BYTES {
+            entry.yaml = Some(Arc::new(CachedYaml {
+                body: body.clone(),
+                filename: filename.clone(),
+            }));
+        }
+        prune_profile_cache(&mut cache);
+    }
+    Ok((body, filename))
 }
 
 fn api_error(status: StatusCode, message: &str) -> Response {
@@ -1783,7 +2153,7 @@ pub async fn list_sources_handler(State(state): State<AppState>, headers: Header
     if let Some(res) = crate::admin::require_auth(&headers, &state) {
         return res;
     }
-    match list_sources(&state.db) {
+    match list_sources_meta(&state.db) {
         Ok(items) => Json(json!({
             "items": items.iter().map(source_view).collect::<Vec<_>>(),
         }))
@@ -1996,7 +2366,7 @@ pub async fn refresh_all_sources_handler(
     if let Some(res) = crate::admin::require_auth(&headers, &state) {
         return res;
     }
-    let sources = match list_sources(&state.db) {
+    let sources = match list_sources_meta(&state.db) {
         Ok(items) => items,
         Err(err) => return api_error(StatusCode::INTERNAL_SERVER_ERROR, &err.to_string()),
     };
@@ -2022,7 +2392,7 @@ pub async fn refresh_all_sources_handler(
         "all",
         &format!("refreshed={refreshed} failed={failed}"),
     );
-    let items = list_sources(&state.db).unwrap_or_default();
+    let items = list_sources_meta(&state.db).unwrap_or_default();
     Json(json!({
         "ok": true,
         "refreshed": refreshed,
@@ -2036,12 +2406,18 @@ pub async fn list_profiles_handler(State(state): State<AppState>, headers: Heade
     if let Some(res) = crate::admin::require_auth(&headers, &state) {
         return res;
     }
-    let sources = list_sources(&state.db).unwrap_or_default();
-    match list_profiles(&state.db) {
-        Ok(profiles) => Json(json!({
-            "items": profiles.iter().map(|profile| profile_view(profile, &sources)).collect::<Vec<_>>(),
-        }))
-        .into_response(),
+    let db: &GuardDatabase = &state.db;
+    let sources = list_sources_meta(db).unwrap_or_default();
+    match list_profiles(db) {
+        Ok(profiles) => {
+            let summaries = batch_profile_summaries(db, &profiles, &sources);
+            let items: Vec<Value> = profiles
+                .iter()
+                .zip(summaries.iter())
+                .map(|(profile, summary)| profile_view(profile, &sources, summary))
+                .collect();
+            Json(json!({ "items": items })).into_response()
+        }
         Err(err) => api_error(StatusCode::INTERNAL_SERVER_ERROR, &err.to_string()),
     }
 }
@@ -2067,7 +2443,7 @@ pub async fn create_profile_handler(
         Ok(value) => value,
         Err(message) => return api_error(StatusCode::BAD_REQUEST, &message),
     };
-    let sources = list_sources(&state.db).unwrap_or_default();
+    let sources = list_sources_meta(&state.db).unwrap_or_default();
     let source_ids = match input.source_ids {
         Some(ids) => match sanitize_source_ids(&ids) {
             Ok(ids) => ids,
@@ -2104,7 +2480,8 @@ pub async fn create_profile_handler(
                 &format!("#{} {}", profile.id, profile.name),
                 &format!("sources={} regionGroups={}", profile.source_ids.len(), profile.region_groups),
             );
-            (StatusCode::CREATED, Json(profile_view(&profile, &sources))).into_response()
+            let summary = cached_profile_summary(&state.db, &profile, &sources);
+            (StatusCode::CREATED, Json(profile_view(&profile, &sources, &summary))).into_response()
         }
         Err(err) => api_error(
             StatusCode::INTERNAL_SERVER_ERROR,
@@ -2164,7 +2541,8 @@ pub async fn update_profile_handler(
     let now = now_ms();
     match state.db.with_conn(|conn| update_profile_conn(conn, &next, now)) {
         Ok(profile) => {
-            let sources = list_sources(&state.db).unwrap_or_default();
+            let sources = list_sources_meta(&state.db).unwrap_or_default();
+            let summary = cached_profile_summary(&state.db, &profile, &sources);
             crate::admin::audit(
                 &state,
                 Some(&headers),
@@ -2173,7 +2551,7 @@ pub async fn update_profile_handler(
                 &format!("#{} {}", profile.id, profile.name),
                 &format!("sources={} enabled={}", profile.source_ids.len(), profile.enabled),
             );
-            Json(profile_view(&profile, &sources)).into_response()
+            Json(profile_view(&profile, &sources, &summary)).into_response()
         }
         Err(err) => api_error(
             StatusCode::INTERNAL_SERVER_ERROR,
@@ -2218,7 +2596,8 @@ pub async fn reset_profile_token_handler(
     let now = now_ms();
     match state.db.with_conn(|conn| reset_profile_token_conn(conn, id, now)) {
         Ok(Some(profile)) => {
-            let sources = list_sources(&state.db).unwrap_or_default();
+            let sources = list_sources_meta(&state.db).unwrap_or_default();
+            let summary = cached_profile_summary(&state.db, &profile, &sources);
             crate::admin::audit(
                 &state,
                 Some(&headers),
@@ -2227,7 +2606,7 @@ pub async fn reset_profile_token_handler(
                 &format!("#{} {}", profile.id, profile.name),
                 "token reset",
             );
-            Json(profile_view(&profile, &sources)).into_response()
+            Json(profile_view(&profile, &sources, &summary)).into_response()
         }
         Ok(None) => api_error(StatusCode::NOT_FOUND, "聚合分组不存在"),
         Err(err) => api_error(StatusCode::INTERNAL_SERVER_ERROR, &err.to_string()),
@@ -2252,15 +2631,14 @@ pub fn serve_profile_by_token(
             if !profile.enabled {
                 return Ok(None);
             }
-            let sources = list_sources_conn(conn)?;
-            Ok(Some((profile, sources)))
+            let sources_meta = list_sources_for_ids_conn(conn, &profile.source_ids, false)?;
+            Ok(Some((profile, sources_meta)))
         })
         .map_err(|err| err.to_string())?;
-    let Some((profile, sources)) = loaded else {
+    let Some((profile, sources_meta)) = loaded else {
         return Ok(None);
     };
-    let built = build_profile(&profile, &sources);
-    let body = build_clash_yaml(&profile, &built);
+    let (body, filename) = cached_profile_output(db, &profile, &sources_meta)?;
     db.with_conn(|conn| {
         conn.execute(
             "UPDATE agg_profiles SET last_access_at = ?1, access_count = access_count + 1 WHERE id = ?2",
@@ -2269,18 +2647,6 @@ pub fn serve_profile_by_token(
         Ok(())
     })
     .map_err(|err| err.to_string())?;
-    let ascii: String = profile
-        .name
-        .chars()
-        .map(|ch| if ch.is_ascii_alphanumeric() || ch == '-' || ch == '_' { ch } else { '-' })
-        .collect::<String>()
-        .trim_matches('-')
-        .to_string();
-    let filename = if ascii.is_empty() {
-        "subscription.yaml".into()
-    } else {
-        format!("{ascii}.yaml")
-    };
     Ok(Some(PublicProfileOutput { body, filename }))
 }
 
@@ -2290,7 +2656,7 @@ pub fn spawn_refresh_task(state: AppState) -> tokio::task::JoinHandle<()> {
         loop {
             interval.tick().await;
             let now = now_ms();
-            let sources = match list_sources(&state.db) {
+            let sources = match list_sources_meta(&state.db) {
                 Ok(items) => items,
                 Err(_) => continue,
             };
@@ -2372,6 +2738,65 @@ mod tests {
     }
 
     #[test]
+    fn cached_profile_output_invalidates_after_source_and_profile_changes() {
+        let db = GuardDatabase::open(":memory:").unwrap();
+        let source = db
+            .with_conn(|conn| {
+                insert_source_conn(conn, "机场A", "https://example.com/sub", "", "", true, 1)
+            })
+            .unwrap();
+        let nodes = vec![clash_node("香港 01"), clash_node("日本 01")];
+        db.with_conn(|conn| {
+            save_source_success_conn(conn, source.id, 2, "clash", &nodes, None)
+        })
+        .unwrap();
+        let profile = db
+            .with_conn(|conn| {
+                insert_profile_conn(conn, "分组", "", &[source.id], "", "", true, true, 3)
+            })
+            .unwrap();
+        let first = serve_profile_by_token(&db, &profile.token, 10).unwrap().unwrap();
+        assert!(first.body.contains("香港 01"));
+        assert!(first.body.contains("日本 01"));
+        assert_eq!(first.filename, "subscription.yaml");
+
+        // 源刷新后输出必须更新（即使发生在同一毫秒内）。
+        let refreshed = vec![
+            clash_node("香港 01"),
+            clash_node("日本 01"),
+            clash_node("美国 01"),
+        ];
+        db.with_conn(|conn| {
+            save_source_success_conn(conn, source.id, 4, "clash", &refreshed, None)
+        })
+        .unwrap();
+        let second = serve_profile_by_token(&db, &profile.token, 20).unwrap().unwrap();
+        assert!(second.body.contains("美国 01"));
+
+        // 分组排除关键词更新后输出必须按新规则重建。
+        let updated = db
+            .with_conn(|conn| {
+                let mut current = get_profile_conn(conn, profile.id)?.unwrap();
+                current.exclude_keywords = "日本".into();
+                update_profile_conn(conn, &current, 30)
+            })
+            .unwrap();
+        let third = serve_profile_by_token(&db, &updated.token, 30).unwrap().unwrap();
+        assert!(!third.body.contains("日本 01"));
+        assert!(third.body.contains("美国 01"));
+
+        // 禁用分组后不再返回内容。
+        let disabled = db
+            .with_conn(|conn| {
+                let mut current = get_profile_conn(conn, profile.id)?.unwrap();
+                current.enabled = false;
+                update_profile_conn(conn, &current, 40)
+            })
+            .unwrap();
+        assert!(serve_profile_by_token(&db, &disabled.token, 40).unwrap().is_none());
+    }
+
+    #[test]
     fn filters_and_dedupes_nodes_with_region_groups() {
         let source = source_with_nodes(
             1,
@@ -2384,7 +2809,7 @@ mod tests {
             ],
         );
         let profile = profile_for(vec![1]);
-        let built = build_profile(&profile, &[source.clone()]);
+        let built = build_profile(&profile, std::slice::from_ref(&source));
         assert_eq!(built.proxies.len(), 3);
         assert_eq!(built.proxies[0].0, "香港 01");
         assert_eq!(built.proxies[1].0, "香港 01 2");

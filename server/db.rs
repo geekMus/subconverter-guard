@@ -1,6 +1,7 @@
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
 
 use chrono::{Local, TimeZone};
@@ -482,9 +483,19 @@ fn start_of_today_ms() -> i64 {
         .unwrap_or_else(|| now_ms() - 86_400_000)
 }
 
+static NEXT_DB_INSTANCE_ID: AtomicU64 = AtomicU64::new(1);
+
 pub struct GuardDatabase {
     conn: Mutex<Connection>,
     path: Option<String>,
+    instance_id: u64,
+}
+
+impl GuardDatabase {
+    /// 进程内唯一实例标识，用于将内存缓存与具体数据库实例隔离。
+    pub fn instance_id(&self) -> u64 {
+        self.instance_id
+    }
 }
 
 impl GuardDatabase {
@@ -812,6 +823,7 @@ impl GuardDatabase {
         Ok(Self {
             conn: Mutex::new(conn),
             path: stored_path,
+            instance_id: NEXT_DB_INSTANCE_ID.fetch_add(1, Ordering::Relaxed),
         })
     }
 
