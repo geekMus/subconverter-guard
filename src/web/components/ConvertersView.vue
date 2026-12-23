@@ -13,6 +13,7 @@ import {
   Activity,
   ArrowRight,
   Boxes,
+  Check,
   CircleX,
   Copy,
   Download,
@@ -32,6 +33,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } 
 import { api } from "../api";
 import { branding } from "../branding";
 import { copyToClipboard } from "../clipboard";
+import { useCopyFeedback } from "../composables/useCopyFeedback";
 import {
   dockerFormFromConfig,
   emptyDockerForm,
@@ -68,6 +70,9 @@ const emit = defineEmits<{
   refresh: [];
   dirtyChange: [dirty: boolean, count: number];
 }>();
+
+const { isCopied, markCopied, clearCopyFeedback } = useCopyFeedback();
+const LOGS_COPY_KEY = "converters-logs";
 
 const loading = ref(true);
 const ready = ref(false);
@@ -792,6 +797,7 @@ async function loadLogs(instanceId: number) {
 }
 
 function viewLogs(inst: ConverterInstanceView) {
+  clearCopyFeedback();
   logsDialog.open = true;
   logsDialog.title = "容器日志 · " + inst.name;
   logsDialog.instanceId = inst.id;
@@ -807,6 +813,7 @@ async function copyLogs() {
   if (!logsDialog.text) return;
   try {
     await copyToClipboard(logsDialog.text);
+    markCopied(LOGS_COPY_KEY);
     emit("notify", "日志已复制到剪贴板", "ok");
   } catch {
     emit("notify", "复制失败，请手动复制", "err");
@@ -1675,9 +1682,17 @@ onBeforeUnmount(() => {
       </div>
       <pre v-else class="st-code-block whitespace-pre-wrap break-all text-[11px]">{{ logsDialog.text }}</pre>
       <template #footer>
-        <UiButton :disabled="logsDialog.loading || !logsDialog.text" variant="quiet" size="sm" @click="copyLogs">
-          <Copy class="h-3.5 w-3.5" />
-          复制日志
+        <UiButton
+          :disabled="logsDialog.loading || !logsDialog.text"
+          variant="quiet"
+          size="sm"
+          class="st-copy-compact"
+          :class="{ 'is-copied': isCopied(LOGS_COPY_KEY) }"
+          @click="copyLogs"
+        >
+          <Check v-if="isCopied(LOGS_COPY_KEY)" class="h-3.5 w-3.5" />
+          <Copy v-else class="h-3.5 w-3.5" />
+          {{ isCopied(LOGS_COPY_KEY) ? "已复制" : "复制日志" }}
         </UiButton>
         <UiButton :loading="logsDialog.loading" variant="quiet" size="sm" @click="refreshLogs">
           <RefreshCw v-if="!logsDialog.loading" class="h-3.5 w-3.5" />

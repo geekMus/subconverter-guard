@@ -4,6 +4,7 @@ import {
   ArrowDown,
   ArrowUp,
   CalendarClock,
+  Check,
   CircleAlert,
   Copy,
   Database,
@@ -19,6 +20,7 @@ import {
   Timer,
 } from "lucide-vue-next";
 import { copyToClipboard } from "../clipboard";
+import { useCopyFeedback } from "../composables/useCopyFeedback";
 import {
   ACTION_META,
   BLACKLIST_TYPE_META,
@@ -37,6 +39,16 @@ const emit = defineEmits<{
   quickBan: [payload: { type: BlacklistType; pattern: string; reason: string }];
   notify: [msg: string, tone?: "ok" | "err"];
 }>();
+
+const { isCopied, markCopied } = useCopyFeedback();
+
+function subIdCopyKey(id: string): string {
+  return `sub-id:${id}`;
+}
+
+function subUrlCopyKey(url: string): string {
+  return `sub-url:${url}`;
+}
 
 function outcomeLabel(outcome: string): string {
   const map: Record<string, string> = {
@@ -65,9 +77,10 @@ function cacheMeta(status: string | null): { label: string; className: string } 
   return null;
 }
 
-async function copyText(text: string, label = "") {
+async function copyText(text: string, label = "", key = "") {
   try {
     await copyToClipboard(text);
+    if (key) markCopied(key);
     emit("notify", label ? `已复制${label}` : "已复制到剪贴板", "ok");
   } catch {
     emit("notify", "复制失败，请手动复制", "err");
@@ -194,12 +207,15 @@ async function copyText(text: string, label = "") {
             <code class="log-url-code">{{ requestUrlOf(log) }}</code>
             <button
               type="button"
-              class="log-copy-btn log-copy-btn--inbox"
-              title="复制完整请求地址"
-              aria-label="复制完整请求地址"
-              @click="copyText(requestUrlOf(log), '请求地址')"
+              class="log-copy-btn"
+              :class="{ 'is-copied': isCopied('request-url') }"
+              :title="isCopied('request-url') ? '已复制请求地址' : '复制完整请求地址'"
+              :aria-label="isCopied('request-url') ? '已复制请求地址' : '复制完整请求地址'"
+              @click="copyText(requestUrlOf(log), '请求地址', 'request-url')"
             >
-              <Copy class="h-3.5 w-3.5" />
+              <Check v-if="isCopied('request-url')" class="h-3.5 w-3.5" />
+              <Copy v-else class="h-3.5 w-3.5" />
+              {{ isCopied("request-url") ? "已复制" : "复制" }}
             </button>
           </div>
         </div>
@@ -210,12 +226,15 @@ async function copyText(text: string, label = "") {
             <code class="log-url-code">{{ log.resolvedUrl }}</code>
             <button
               type="button"
-              class="log-copy-btn log-copy-btn--inbox"
-              title="复制对应转换链接"
-              aria-label="复制对应转换链接"
-              @click="copyText(log.resolvedUrl, '转换链接')"
+              class="log-copy-btn"
+              :class="{ 'is-copied': isCopied('resolved-url') }"
+              :title="isCopied('resolved-url') ? '已复制转换链接' : '复制对应转换链接'"
+              :aria-label="isCopied('resolved-url') ? '已复制转换链接' : '复制对应转换链接'"
+              @click="copyText(log.resolvedUrl, '转换链接', 'resolved-url')"
             >
-              <Copy class="h-3.5 w-3.5" />
+              <Check v-if="isCopied('resolved-url')" class="h-3.5 w-3.5" />
+              <Copy v-else class="h-3.5 w-3.5" />
+              {{ isCopied("resolved-url") ? "已复制" : "复制" }}
             </button>
           </div>
           <p v-else class="log-inline-empty">未记录</p>
@@ -262,12 +281,15 @@ async function copyText(text: string, label = "") {
           <div class="log-row-actions">
             <button
               type="button"
-              class="log-icon-btn"
-              title="复制订阅 ID"
-              aria-label="复制订阅 ID"
-              @click="copyText(id, '订阅 ID')"
+              class="log-text-btn"
+              :class="{ 'is-copied': isCopied(subIdCopyKey(id)) }"
+              :title="isCopied(subIdCopyKey(id)) ? '已复制订阅 ID' : '复制订阅 ID'"
+              :aria-label="isCopied(subIdCopyKey(id)) ? '已复制订阅 ID' : '复制订阅 ID'"
+              @click="copyText(id, '订阅 ID', subIdCopyKey(id))"
             >
-              <Copy class="h-3.5 w-3.5" />
+              <Check v-if="isCopied(subIdCopyKey(id))" class="h-3.5 w-3.5" />
+              <Copy v-else class="h-3.5 w-3.5" />
+              {{ isCopied(subIdCopyKey(id)) ? "已复制" : "复制" }}
             </button>
             <button
               type="button"
@@ -299,11 +321,14 @@ async function copyText(text: string, label = "") {
             <button
               type="button"
               class="log-text-btn"
-              title="复制订阅地址"
-              @click="copyText(u, '订阅地址')"
+              :class="{ 'is-copied': isCopied(subUrlCopyKey(u)) }"
+              :title="isCopied(subUrlCopyKey(u)) ? '已复制订阅地址' : '复制订阅地址'"
+              :aria-label="isCopied(subUrlCopyKey(u)) ? '已复制订阅地址' : '复制订阅地址'"
+              @click="copyText(u, '订阅地址', subUrlCopyKey(u))"
             >
-              <Copy class="h-3.5 w-3.5" />
-              复制
+              <Check v-if="isCopied(subUrlCopyKey(u))" class="h-3.5 w-3.5" />
+              <Copy v-else class="h-3.5 w-3.5" />
+              {{ isCopied(subUrlCopyKey(u)) ? "已复制" : "复制" }}
             </button>
             <button
               type="button"
@@ -353,12 +378,15 @@ async function copyText(text: string, label = "") {
         <code class="log-url-code">{{ log.configUrl }}</code>
         <button
           type="button"
-          class="log-copy-btn log-copy-btn--inbox"
-          title="复制配置地址"
-          aria-label="复制配置地址"
-          @click="copyText(log.configUrl, '配置地址')"
+          class="log-copy-btn"
+          :class="{ 'is-copied': isCopied('config-url') }"
+          :title="isCopied('config-url') ? '已复制配置地址' : '复制配置地址'"
+          :aria-label="isCopied('config-url') ? '已复制配置地址' : '复制配置地址'"
+          @click="copyText(log.configUrl, '配置地址', 'config-url')"
         >
-          <Copy class="h-3.5 w-3.5" />
+          <Check v-if="isCopied('config-url')" class="h-3.5 w-3.5" />
+          <Copy v-else class="h-3.5 w-3.5" />
+          {{ isCopied("config-url") ? "已复制" : "复制" }}
         </button>
       </div>
     </section>
@@ -791,11 +819,11 @@ async function copyText(text: string, label = "") {
 .log-copy-btn svg {
   color: var(--st-brand);
 }
-.log-copy-btn--inbox {
-  width: 26px;
-  padding: 0;
-  justify-content: center;
-  margin: -3px -4px 0 0;
+.log-copy-btn.is-copied,
+.log-copy-btn.is-copied svg,
+.log-text-btn.is-copied,
+.log-text-btn.is-copied svg {
+  color: var(--st-ok);
 }
 .log-copy-btn:focus-visible,
 .log-text-btn:focus-visible,
@@ -811,9 +839,6 @@ async function copyText(text: string, label = "") {
     border-color: var(--st-line);
     background: var(--st-bg);
     color: var(--st-ink);
-  }
-  .log-copy-btn--inbox:hover {
-    background: var(--st-bg-soft);
   }
   .log-text-btn--danger:hover,
   .log-icon-btn--danger:hover {
@@ -985,9 +1010,6 @@ async function copyText(text: string, label = "") {
   .log-domain-chip,
   .log-icon-btn {
     min-height: 34px;
-  }
-  .log-copy-btn--inbox {
-    width: 34px;
   }
   .log-icon-btn {
     width: 34px;

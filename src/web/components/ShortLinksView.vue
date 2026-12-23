@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { RuntimeSettings, ShortLinkRecord, ShortLinkUpdateInput } from "@shared/types";
 import {
+  Check,
   ChevronRight,
   Copy,
   Eye,
@@ -15,6 +16,7 @@ import {
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from "vue";
 import { api } from "../api";
 import { copyToClipboard } from "../clipboard";
+import { useCopyFeedback } from "../composables/useCopyFeedback";
 import { formatFullTime, formatTime } from "../format";
 import { useTablePageSize } from "../tablePageSize";
 import ConfirmDialog from "./ui/ConfirmDialog.vue";
@@ -33,6 +35,16 @@ const emit = defineEmits<{
   notify: [msg: string, tone?: "ok" | "err"];
   openPublicSettings: [];
 }>();
+
+const { isCopied, markCopied } = useCopyFeedback();
+
+function shortCopyKey(link: ShortLinkRecord): string {
+  return `short-link:${link.id}:short`;
+}
+
+function targetCopyKey(link: ShortLinkRecord): string {
+  return `short-link:${link.id}:target`;
+}
 
 const STATUS_FILTERS = [
   { value: "all", label: "全部状态" },
@@ -67,7 +79,7 @@ const columns: DataTableColumn<ShortLinkRecord>[] = [
     thClass: "hidden xl:table-cell",
     tdClass: "hidden whitespace-nowrap xl:table-cell",
   },
-  { key: "actions", label: "操作", align: "right", fixed: "right", width: 124, mobileWidth: 86 },
+  { key: "actions", label: "操作", align: "right", fixed: "right", width: 152, tabletWidth: 148, mobileWidth: 86 },
 ];
 
 const settings = ref<RuntimeSettings | null>(null);
@@ -142,9 +154,10 @@ function targetUrlOf(link: ShortLinkRecord): string {
   return `${publicBase.value}${link.targetPath}`;
 }
 
-async function copyValue(text: string, label: string) {
+async function copyValue(text: string, label: string, key: string) {
   try {
     await copyToClipboard(text);
+    markCopied(key);
     emit("notify", `${label}已复制`, "ok");
   } catch {
     emit("notify", "复制失败，请手动复制", "err");
@@ -152,11 +165,11 @@ async function copyValue(text: string, label: string) {
 }
 
 function copyShortLink(link: ShortLinkRecord) {
-  void copyValue(shortUrlOf(link), "短链地址");
+  void copyValue(shortUrlOf(link), "短链地址", shortCopyKey(link));
 }
 
 function copyTargetLink(link: ShortLinkRecord) {
-  void copyValue(targetUrlOf(link), "转换链接");
+  void copyValue(targetUrlOf(link), "转换链接", targetCopyKey(link));
 }
 
 async function loadSettings() {
@@ -572,14 +585,19 @@ onBeforeUnmount(() => {
           </template>
           <template #cell-actions="{ row }">
             <div class="st-table-cell-actions">
-              <el-button
-                class="st-el-icon-btn"
-                title="复制短链"
-                aria-label="复制短链"
+              <UiButton
+                variant="ghost"
+                size="sm"
+                class="st-copy-compact"
+                :class="{ 'is-copied': isCopied(shortCopyKey(row)) }"
+                :title="isCopied(shortCopyKey(row)) ? '已复制短链' : '复制短链'"
+                :aria-label="isCopied(shortCopyKey(row)) ? '已复制短链' : '复制短链'"
                 @click.stop="copyShortLink(row)"
               >
-                <Copy class="h-3.5 w-3.5" />
-              </el-button>
+                <Check v-if="isCopied(shortCopyKey(row))" class="h-3.5 w-3.5" />
+                <Copy v-else class="h-3.5 w-3.5" />
+                {{ isCopied(shortCopyKey(row)) ? "已复制" : "复制" }}
+              </UiButton>
               <el-button
                 class="st-el-icon-btn"
                 title="查看详情"
@@ -634,14 +652,19 @@ onBeforeUnmount(() => {
                   {{ row.enabled ? "已启用" : "已禁用" }}
                 </span>
                 <div class="st-mcard-actions">
-                  <el-button
-                    class="st-el-icon-btn"
-                    title="复制短链"
-                    aria-label="复制短链"
-                    @click="copyShortLink(row)"
+                  <UiButton
+                    variant="ghost"
+                    size="sm"
+                    class="st-copy-compact"
+                    :class="{ 'is-copied': isCopied(shortCopyKey(row)) }"
+                    :title="isCopied(shortCopyKey(row)) ? '已复制短链' : '复制短链'"
+                    :aria-label="isCopied(shortCopyKey(row)) ? '已复制短链' : '复制短链'"
+                    @click.stop="copyShortLink(row)"
                   >
-                    <Copy class="h-4 w-4" />
-                  </el-button>
+                    <Check v-if="isCopied(shortCopyKey(row))" class="h-3.5 w-3.5" />
+                    <Copy v-else class="h-3.5 w-3.5" />
+                    {{ isCopied(shortCopyKey(row)) ? "已复制" : "复制" }}
+                  </UiButton>
                   <el-button
                     class="st-el-icon-btn st-el-icon-btn--danger"
                     title="删除短链"
@@ -740,14 +763,19 @@ onBeforeUnmount(() => {
             <p class="st-rule-title">短链地址</p>
             <div class="flex items-start gap-2 rounded-field border border-line bg-soft px-3 py-2">
               <code class="mono min-w-0 flex-1 break-all text-[12px] leading-relaxed text-ink">{{ shortUrlOf(selected) }}</code>
-              <el-button
-                class="st-el-icon-btn h-7 w-7 shrink-0"
-                title="复制短链地址"
-                aria-label="复制短链地址"
+              <UiButton
+                variant="ghost"
+                size="sm"
+                class="st-copy-compact shrink-0"
+                :class="{ 'is-copied': isCopied(shortCopyKey(selected)) }"
+                :title="isCopied(shortCopyKey(selected)) ? '已复制短链地址' : '复制短链地址'"
+                :aria-label="isCopied(shortCopyKey(selected)) ? '已复制短链地址' : '复制短链地址'"
                 @click="copyShortLink(selected)"
               >
-                <Copy class="h-3.5 w-3.5" />
-              </el-button>
+                <Check v-if="isCopied(shortCopyKey(selected))" class="h-3.5 w-3.5" />
+                <Copy v-else class="h-3.5 w-3.5" />
+                {{ isCopied(shortCopyKey(selected)) ? "已复制" : "复制" }}
+              </UiButton>
             </div>
             <p v-if="!publicBase" class="st-hint">
               还没有配置公开访问地址，目前会显示和复制相对路径；可以到「公开页 → 短链」填写完整域名。
@@ -758,14 +786,19 @@ onBeforeUnmount(() => {
             <p class="st-rule-title">对应完整转换链接</p>
             <div class="flex items-start gap-2 rounded-field border border-line bg-soft px-3 py-2">
               <code class="mono min-w-0 flex-1 break-all text-[12px] leading-relaxed text-ink">{{ targetUrlOf(selected) }}</code>
-              <el-button
-                class="st-el-icon-btn h-7 w-7 shrink-0"
-                title="复制转换链接"
-                aria-label="复制转换链接"
+              <UiButton
+                variant="ghost"
+                size="sm"
+                class="st-copy-compact shrink-0"
+                :class="{ 'is-copied': isCopied(targetCopyKey(selected)) }"
+                :title="isCopied(targetCopyKey(selected)) ? '已复制转换链接' : '复制转换链接'"
+                :aria-label="isCopied(targetCopyKey(selected)) ? '已复制转换链接' : '复制转换链接'"
                 @click="copyTargetLink(selected)"
               >
-                <Copy class="h-3.5 w-3.5" />
-              </el-button>
+                <Check v-if="isCopied(targetCopyKey(selected))" class="h-3.5 w-3.5" />
+                <Copy v-else class="h-3.5 w-3.5" />
+                {{ isCopied(targetCopyKey(selected)) ? "已复制" : "复制" }}
+              </UiButton>
             </div>
             <p class="st-hint">
               访问 /d/{{ selected.code }} 会直接走该 /sub 链接的转换、防护、缓存与日志流程；请求日志里会同时记录短码和完整链接。

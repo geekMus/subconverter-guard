@@ -1442,6 +1442,13 @@ html.pub-textarea-resizing body {
   outline-offset: 2px;
 }
 
+.pub-output .pub-copy-btn.el-button.is-copied,
+.pub-output .pub-copy-btn.el-button.is-copied:hover,
+.pub-output .pub-copy-btn.el-button.is-copied:focus {
+  background: var(--pub-ok);
+  color: #ffffff;
+}
+
 .pub-output .pub-copy-btn.el-button.is-disabled {
   background: var(--pub-copy-bg);
   color: var(--pub-copy-ink);

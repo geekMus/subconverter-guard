@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import type { AuditLogRecord } from "@shared/types";
 import type { UploadFile } from "element-plus";
-import { Download, FileJson, RefreshCw, ShieldAlert, ShieldCheck, Upload } from "lucide-vue-next";
+import { Check, Copy, Download, FileJson, RefreshCw, ShieldAlert, ShieldCheck, Upload } from "lucide-vue-next";
 import { computed, nextTick, onMounted, reactive, ref, watch } from "vue";
 import { api } from "../api";
 import { copyToClipboard } from "../clipboard";
+import { useCopyFeedback } from "../composables/useCopyFeedback";
 import { formatTime } from "../format";
 import { ensureIpGeo, ipGeoText } from "../ipGeo";
 import { useTablePageSize } from "../tablePageSize";
@@ -23,7 +24,9 @@ const emit = defineEmits<{
   notify: [msg: string, tone?: "ok" | "err"];
   configImported: [];
   passwordChanged: [];
-}>();
+}>()
+
+const { isCopied, markCopied } = useCopyFeedback();;
 
 const currentPassword = ref("");
 const newPassword = ref("");
@@ -217,9 +220,10 @@ async function disableTotp() {
   }
 }
 
-async function copyTotpText(text: string, label: string) {
+async function copyTotpText(text: string, label: string, key: string) {
   try {
     await copyToClipboard(text);
+    markCopied(key);
     emit("notify", `${label}已复制到剪贴板`, "ok");
   } catch {
     emit("notify", "复制失败，请手动复制", "err");
@@ -691,15 +695,31 @@ onMounted(() => {
               <div class="space-y-2 rounded-field border border-line bg-soft p-3">
                 <div class="flex flex-wrap items-center justify-between gap-2">
                   <span class="text-[11px] text-ink-3">密钥（手动添加到验证器）</span>
-                  <UiButton @click="copyTotpText(totpSetup.secret, '密钥')" variant="ghost" size="sm">
-                    复制密钥
+                  <UiButton
+                    @click="copyTotpText(totpSetup.secret, '密钥', 'totp-secret')"
+                    variant="ghost"
+                    size="sm"
+                    class="st-copy-compact"
+                    :class="{ 'is-copied': isCopied('totp-secret') }"
+                  >
+                    <Check v-if="isCopied('totp-secret')" class="h-3.5 w-3.5" />
+                    <Copy v-else class="h-3.5 w-3.5" />
+                    {{ isCopied("totp-secret") ? "已复制" : "复制密钥" }}
                   </UiButton>
                 </div>
                 <div class="mono text-ink break-all">{{ totpSetup.secret }}</div>
                 <div class="flex flex-wrap items-center justify-between gap-2 pt-2">
                   <span class="text-[11px] text-ink-3">otpauth URI</span>
-                  <UiButton @click="copyTotpText(totpSetup.otpauthUri, 'URI')" variant="ghost" size="sm">
-                    复制 URI
+                  <UiButton
+                    @click="copyTotpText(totpSetup.otpauthUri, 'URI', 'totp-uri')"
+                    variant="ghost"
+                    size="sm"
+                    class="st-copy-compact"
+                    :class="{ 'is-copied': isCopied('totp-uri') }"
+                  >
+                    <Check v-if="isCopied('totp-uri')" class="h-3.5 w-3.5" />
+                    <Copy v-else class="h-3.5 w-3.5" />
+                    {{ isCopied("totp-uri") ? "已复制" : "复制 URI" }}
                   </UiButton>
                 </div>
                 <div class="mono text-[11px] break-all text-ink-2">{{ totpSetup.otpauthUri }}</div>

@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import type { ConverterTaskDetail, ConverterTaskSummary } from "@shared/types";
-import { CheckCircle2, CircleX, Copy, FileText, RefreshCw } from "lucide-vue-next";
+import { Check, CheckCircle2, CircleX, Copy, FileText, RefreshCw } from "lucide-vue-next";
 import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
 import { copyToClipboard } from "../clipboard";
+import { useCopyFeedback } from "../composables/useCopyFeedback";
 import {
   converterTaskActionLabel,
   converterTaskStatusClass,
@@ -32,6 +33,9 @@ const emit = defineEmits<{
   refresh: [];
   notify: [msg: string, tone?: "ok" | "err"];
 }>();
+
+const { isCopied, markCopied } = useCopyFeedback();
+const logsCopyKey = computed(() => `converter-task:${props.detail?.id ?? "none"}:logs`);
 
 const now = ref(Date.now());
 const autoScroll = ref(true);
@@ -120,6 +124,7 @@ async function copyLogs() {
     .join("\n");
   try {
     await copyToClipboard(text);
+    markCopied(logsCopyKey.value);
     emit("notify", "操作日志已复制到剪贴板", "ok");
   } catch {
     emit("notify", "复制失败，请手动复制", "err");
@@ -247,11 +252,15 @@ async function copyLogs() {
                   native-type="button"
                   text
                   class="st-task-console-btn"
+                  :class="{ 'is-copied': isCopied(logsCopyKey) }"
+                  :title="isCopied(logsCopyKey) ? '已复制日志' : '复制日志'"
+                  :aria-label="isCopied(logsCopyKey) ? '已复制日志' : '复制日志'"
                   :disabled="detail.logs.length === 0"
                   @click="copyLogs"
                 >
-                  <Copy class="h-3 w-3" />
-                  复制日志
+                  <Check v-if="isCopied(logsCopyKey)" class="h-3 w-3" />
+                  <Copy v-else class="h-3 w-3" />
+                  {{ isCopied(logsCopyKey) ? "已复制" : "复制日志" }}
                 </el-button>
               </span>
             </div>
@@ -648,6 +657,10 @@ async function copyLogs() {
     background: rgba(30, 41, 59, 0.85);
     color: #f1f5f9;
   }
+}
+.st-task-console-btn.is-copied,
+.st-task-console-btn.is-copied svg {
+  color: var(--st-ok);
 }
 .st-task-console-btn.is-on {
   border-color: rgba(96, 165, 250, 0.55);

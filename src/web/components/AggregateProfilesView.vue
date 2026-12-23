@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { AggProfileInput, AggProfileView, AggSourceView } from "@shared/types";
 import {
+  Check,
   CheckCircle2,
   Copy,
   Layers,
@@ -14,6 +15,7 @@ import {
 import { computed, onMounted, reactive, ref } from "vue";
 import { api } from "../api";
 import { copyToClipboard } from "../clipboard";
+import { useCopyFeedback } from "../composables/useCopyFeedback";
 import { formatFullTime } from "../format";
 import ConfirmDialog from "./ui/ConfirmDialog.vue";
 import EmptyState from "./ui/EmptyState.vue";
@@ -25,6 +27,8 @@ import UiSwitch from "./ui/UiSwitch.vue";
 const emit = defineEmits<{
   notify: [msg: string, tone?: "ok" | "err"];
 }>();
+
+const { isCopied, markCopied } = useCopyFeedback();
 
 const profiles = ref<AggProfileView[]>([]);
 const sources = ref<AggSourceView[]>([]);
@@ -180,9 +184,14 @@ async function submitForm() {
   }
 }
 
+function copyKey(profile: AggProfileView): string {
+  return `agg-profile:${profile.id}`;
+}
+
 async function copyLink(profile: AggProfileView) {
   try {
     await copyToClipboard(profile.link);
+    markCopied(copyKey(profile));
     emit("notify", `已复制订阅路径 ${profile.link}`, "ok");
   } catch {
     emit("notify", "复制失败，请手动复制", "err");
@@ -339,15 +348,19 @@ onMounted(() => {
             <p class="text-[11px] text-ink-3">订阅链接</p>
             <div class="mt-1 flex items-start gap-2 rounded-field border border-line bg-surface px-2.5 py-2">
               <code class="mono min-w-0 flex-1 break-all text-[11.5px] leading-relaxed text-ink">{{ profile.link }}</code>
-              <button
-                type="button"
-                class="st-el-icon-btn h-7 w-7 shrink-0"
-                title="复制订阅路径"
-                aria-label="复制订阅路径"
+              <UiButton
+                variant="ghost"
+                size="sm"
+                class="st-copy-compact shrink-0"
+                :class="{ 'is-copied': isCopied(copyKey(profile)) }"
+                :title="isCopied(copyKey(profile)) ? '已复制订阅路径' : '复制订阅路径'"
+                :aria-label="isCopied(copyKey(profile)) ? '已复制订阅路径' : '复制订阅路径'"
                 @click="copyLink(profile)"
               >
-                <Copy class="h-3.5 w-3.5" />
-              </button>
+                <Check v-if="isCopied(copyKey(profile))" class="h-3.5 w-3.5" />
+                <Copy v-else class="h-3.5 w-3.5" />
+                {{ isCopied(copyKey(profile)) ? "已复制" : "复制" }}
+              </UiButton>
             </div>
             <p class="mt-1.5 text-[11px] leading-relaxed text-ink-3">
               客户端订阅地址为：公开访问地址 + 上述路径；格式固定为 Clash / Mihomo YAML。

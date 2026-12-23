@@ -575,6 +575,23 @@ html.dark {
   margin-left: 0;
 }
 
+/* Inline copy actions: compact icon+text layout with success feedback */
+.el-button.st-btn.st-copy-compact {
+  padding: 0 7px;
+  gap: 4px;
+  font-size: 11px;
+  white-space: nowrap;
+}
+.el-button.st-btn.st-copy-compact > span {
+  gap: 4px;
+}
+.el-button.st-btn.is-copied,
+.el-button.st-btn.is-copied:hover,
+.el-button.st-btn.is-copied:focus,
+.el-button.st-btn.is-copied svg {
+  color: var(--st-ok);
+}
+
 /* Icon-only buttons (replaces native .st-icon-btn) */
 .el-button.st-el-icon-btn {
   display: inline-flex;

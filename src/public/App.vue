@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import {
+  Check,
   ChevronDown,
   ClipboardPaste,
   Copy,
@@ -17,6 +18,7 @@ import { tagStyle } from "../shared/remoteConfig";
 import type { RemoteConfigGroup, RemoteConfigTag } from "../shared/types";
 import defaultBrandIcon from "../web/assets/brand-mark.svg";
 import { copyToClipboard } from "../web/clipboard";
+import { useCopyFeedback } from "../web/composables/useCopyFeedback";
 import { getRequestedThemePreference, setThemePreference, themePreference } from "../web/theme";
 import PubHelp from "./PubHelp.vue";
 import PubTextarea from "./PubTextarea.vue";
@@ -103,6 +105,7 @@ const shortExpiresAt = ref<number | null>(null);
 const shortTtlDays = ref<number | null>(null);
 const shortError = ref("");
 const creatingShort = ref(false);
+const { isCopied, markCopied, clearCopyFeedback } = useCopyFeedback();
 const sourceRef = ref<{ focus: () => void } | null>(null);
 const parseOpen = ref(false);
 const parseInput = ref("");
@@ -266,6 +269,7 @@ function resetResult() {
   shortExpiresAt.value = null;
   shortTtlDays.value = null;
   shortError.value = "";
+  clearCopyFeedback();
 }
 
 function applyForm(next: ConverterForm) {
@@ -298,10 +302,11 @@ function ensureValid(): boolean {
   return true;
 }
 
-async function copyText(text: string, label: string) {
+async function copyText(text: string, label: string, key: string) {
   if (!text) return;
   try {
     await copyToClipboard(text);
+    markCopied(key);
     notify(`已复制${label}`);
   } catch {
     notify("复制失败，请手动复制", "err");
@@ -319,7 +324,7 @@ async function generateLong() {
     shortExpiresAt.value = null;
     shortTtlDays.value = null;
   }
-  await copyText(longUrl.value, "订阅链接");
+  await copyText(longUrl.value, "订阅链接", "long");
 }
 
 async function generateShort() {
@@ -362,6 +367,7 @@ async function generateShort() {
       typeof data.ttlDays === "number" ? data.ttlDays : config.shortLink.defaultTtlDays;
     try {
       await copyToClipboard(shortUrl.value);
+      markCopied("short");
       notify(reused ? "已复用现有短链接并复制" : "短链接已生成并复制");
     } catch {
       notify(reused ? "已复用现有短链接，请手动复制" : "短链接已生成，请手动复制");
@@ -1077,11 +1083,13 @@ onMounted(async () => {
                   >{{ shortUrl || (config.shortLink.enabled ? "生成后显示" : "短链功能已关闭") }}</output>
                   <el-button
                     class="pub-copy-btn"
-                    :icon="Copy"
+                    :class="{ 'is-copied': isCopied('short') }"
+                    :icon="isCopied('short') ? Check : Copy"
                     :disabled="!shortUrl"
-                    @click="copyText(shortUrl, '短链接')"
+                    :aria-label="isCopied('short') ? '已复制订阅短链' : '复制订阅短链'"
+                    @click="copyText(shortUrl, '短链接', 'short')"
                   >
-                    复制
+                    {{ isCopied("short") ? "已复制" : "复制" }}
                   </el-button>
                 </div>
                 <el-text v-if="shortUrl && shortExpiresAt" type="info" size="small" class="pub-output__meta">
@@ -1106,11 +1114,13 @@ onMounted(async () => {
                   >{{ longUrl || "生成后显示" }}</output>
                   <el-button
                     class="pub-copy-btn"
-                    :icon="Copy"
+                    :class="{ 'is-copied': isCopied('long') }"
+                    :icon="isCopied('long') ? Check : Copy"
                     :disabled="!longUrl"
-                    @click="copyText(longUrl, '订阅链接')"
+                    :aria-label="isCopied('long') ? '已复制订阅链接' : '复制订阅链接'"
+                    @click="copyText(longUrl, '订阅链接', 'long')"
                   >
-                    复制
+                    {{ isCopied("long") ? "已复制" : "复制" }}
                   </el-button>
                 </div>
                 <el-text v-if="longStale" type="warning" size="small" class="pub-warn">

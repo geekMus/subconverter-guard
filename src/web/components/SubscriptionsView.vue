@@ -9,10 +9,11 @@ import type {
   SubscriptionSnapshotDiff,
   SubscriptionSnapshotSummary,
 } from "@shared/types";
-import { ChevronRight, Copy, Download, Eye, Gauge, RefreshCw, Search, ShieldBan, Trash2 } from "lucide-vue-next";
+import { Check, ChevronRight, Copy, Download, Eye, Gauge, RefreshCw, Search, ShieldBan, Trash2 } from "lucide-vue-next";
 import { computed, onMounted, ref, watch } from "vue";
 import { api } from "../api";
 import { copyToClipboard } from "../clipboard";
+import { useCopyFeedback } from "../composables/useCopyFeedback";
 import { ACTION_META, formatBytes, formatClock, formatFullTime, formatTime, formatTimeWindow } from "../format";
 import { ensureIpGeo } from "../ipGeo";
 import RequestLogDetail from "./RequestLogDetail.vue";
@@ -33,6 +34,16 @@ const emit = defineEmits<{
   quickBan: [payload: { type: BlacklistType; pattern: string; reason: string }];
   notify: [msg: string, tone?: "ok" | "err"];
 }>();
+
+const { isCopied, markCopied } = useCopyFeedback();
+
+function subIdCopyKey(id: string): string {
+  return `sub-id:${id}`;
+}
+
+function subUrlCopyKey(id: string, url: string): string {
+  return `sub-url:${id}:${url}`;
+}
 
 const items = ref<SubscriptionInsight[]>([]);
 const urlDialogItem = ref<SubscriptionInsight | null>(null);
@@ -752,9 +763,10 @@ function banUrlFromDialog(url: string) {
   emit("quickBan", { type: "url", pattern: url, reason: `来自订阅统计 ${subId}` });
 }
 
-async function copyText(text: string) {
+async function copyText(text: string, key = "") {
   try {
     await copyToClipboard(text);
+    if (key) markCopied(key);
     emit("notify", "已复制到剪贴板", "ok");
   } catch {
     emit("notify", "复制失败，请手动复制", "err");
@@ -909,14 +921,19 @@ onMounted(() => {
             <span class="st-table-primary mono min-w-0 flex-1 truncate" :title="item.subId">
               {{ item.subId }}
             </span>
-            <el-button
-              class="st-sub-copy st-el-icon-btn"
-              title="复制订阅 ID"
-              aria-label="复制订阅 ID"
-              @click.stop="copyText(item.subId)"
+            <UiButton
+              variant="ghost"
+              size="sm"
+              class="st-sub-copy st-copy-compact shrink-0"
+              :class="{ 'is-copied': isCopied(subIdCopyKey(item.subId)) }"
+              :title="isCopied(subIdCopyKey(item.subId)) ? '已复制订阅 ID' : '复制订阅 ID'"
+              :aria-label="isCopied(subIdCopyKey(item.subId)) ? '已复制订阅 ID' : '复制订阅 ID'"
+              @click.stop="copyText(item.subId, subIdCopyKey(item.subId))"
             >
-              <Copy class="h-3.5 w-3.5" />
-            </el-button>
+              <Check v-if="isCopied(subIdCopyKey(item.subId))" class="h-3.5 w-3.5" />
+              <Copy v-else class="h-3.5 w-3.5" />
+              {{ isCopied(subIdCopyKey(item.subId)) ? "已复制" : "复制" }}
+            </UiButton>
           </div>
           <div
             v-if="item.domains.length > 0"
@@ -935,14 +952,19 @@ onMounted(() => {
               >
                 {{ firstUrl(item) }}
               </span>
-              <el-button
-                class="st-el-icon-btn"
-                title="复制订阅地址"
-                aria-label="复制订阅地址"
-                @click.stop="copyText(firstUrl(item))"
+              <UiButton
+                variant="ghost"
+                size="sm"
+                class="st-copy-compact shrink-0"
+                :class="{ 'is-copied': isCopied(subUrlCopyKey(item.subId, firstUrl(item))) }"
+                :title="isCopied(subUrlCopyKey(item.subId, firstUrl(item))) ? '已复制订阅地址' : '复制订阅地址'"
+                :aria-label="isCopied(subUrlCopyKey(item.subId, firstUrl(item))) ? '已复制订阅地址' : '复制订阅地址'"
+                @click.stop="copyText(firstUrl(item), subUrlCopyKey(item.subId, firstUrl(item)))"
               >
-                <Copy class="h-3.5 w-3.5" />
-              </el-button>
+                <Check v-if="isCopied(subUrlCopyKey(item.subId, firstUrl(item)))" class="h-3.5 w-3.5" />
+                <Copy v-else class="h-3.5 w-3.5" />
+                {{ isCopied(subUrlCopyKey(item.subId, firstUrl(item))) ? "已复制" : "复制" }}
+              </UiButton>
             </div>
             <button
               v-if="item.subUrls.length > 1"
@@ -1048,9 +1070,15 @@ onMounted(() => {
             </div>
             <template #footer>
               <div class="st-mcard-actions st-mcard-actions--end">
-                <UiButton variant="quiet" size="sm" @click="copyText(item.subId)">
-                  <Copy class="h-3.5 w-3.5" />
-                  复制 ID
+                <UiButton
+                  variant="quiet"
+                  size="sm"
+                  :class="{ 'is-copied': isCopied(subIdCopyKey(item.subId)) }"
+                  @click="copyText(item.subId, subIdCopyKey(item.subId))"
+                >
+                  <Check v-if="isCopied(subIdCopyKey(item.subId))" class="h-3.5 w-3.5" />
+                  <Copy v-else class="h-3.5 w-3.5" />
+                  {{ isCopied(subIdCopyKey(item.subId)) ? "已复制" : "复制 ID" }}
                 </UiButton>
                 <UiButton
                   variant="danger-quiet"
@@ -1095,8 +1123,16 @@ onMounted(() => {
         >
           <div class="mono break-all text-[11px] leading-relaxed text-ink">{{ u }}</div>
           <div class="mt-2 flex flex-wrap items-center gap-1">
-            <UiButton @click="copyText(u)" variant="ghost" size="sm" class="h-7 px-2 text-[0.72rem]">
-              <Copy class="h-3 w-3" /> 复制地址
+            <UiButton
+              @click="copyText(u, `url:${u}`)"
+              variant="ghost"
+              size="sm"
+              class="h-7 px-2 text-[0.72rem]"
+              :class="{ 'is-copied': isCopied(`url:${u}`) }"
+            >
+              <Check v-if="isCopied(`url:${u}`)" class="h-3 w-3" />
+              <Copy v-else class="h-3 w-3" />
+              {{ isCopied(`url:${u}`) ? "已复制" : "复制地址" }}
             </UiButton>
             <UiButton
               @click="banUrlFromDialog(u)"
