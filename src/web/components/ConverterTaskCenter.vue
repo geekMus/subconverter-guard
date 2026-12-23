@@ -374,9 +374,11 @@ async function copyLogs() {
     background-color var(--st-t-fast) var(--st-ease),
     box-shadow var(--st-t-fast) var(--st-ease);
 }
-.st-task-item:hover {
-  border-color: var(--st-line-2);
-  background: var(--st-bg-soft);
+@media (hover: hover) and (pointer: fine) {
+  .st-task-item:hover {
+    border-color: var(--st-line-2);
+    background: var(--st-bg-soft);
+  }
 }
 .st-task-item:focus-visible {
   outline: 2px solid var(--st-brand);
@@ -632,10 +634,12 @@ async function copyLogs() {
     color var(--st-t-fast) var(--st-ease),
     border-color var(--st-t-fast) var(--st-ease);
 }
-.st-task-console-btn:hover:not(:disabled) {
-  border-color: rgba(148, 163, 184, 0.45);
-  background: rgba(30, 41, 59, 0.85);
-  color: #f1f5f9;
+@media (hover: hover) and (pointer: fine) {
+  .st-task-console-btn:hover:not(:disabled) {
+    border-color: rgba(148, 163, 184, 0.45);
+    background: rgba(30, 41, 59, 0.85);
+    color: #f1f5f9;
+  }
 }
 .st-task-console-btn.is-on {
   border-color: rgba(96, 165, 250, 0.55);

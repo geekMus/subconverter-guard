@@ -533,18 +533,29 @@ code {
   height: 16px;
 }
 
-.pub-textarea:hover .pub-resize-handle,
 .pub-textarea:focus-within .pub-resize-handle {
   opacity: 0.92;
 }
+@media (hover: hover) and (pointer: fine) {
+  .pub-textarea:hover .pub-resize-handle {
+    opacity: 0.92;
+  }
+}
 
-.pub-resize-handle:hover,
 .pub-resize-handle:focus-visible,
 .pub-textarea.is-resizing .pub-resize-handle {
   border-color: var(--pub-line);
   background: var(--pub-card-bg);
   color: var(--pub-accent-strong);
   opacity: 1;
+}
+@media (hover: hover) and (pointer: fine) {
+  .pub-resize-handle:hover {
+    border-color: var(--pub-line);
+    background: var(--pub-card-bg);
+    color: var(--pub-accent-strong);
+    opacity: 1;
+  }
 }
 
 .pub-resize-handle:focus-visible {
@@ -589,10 +600,12 @@ html.pub-textarea-resizing body {
   font-size: 14px;
 }
 
-.pub-field .el-input__wrapper:hover,
-.pub-field .el-select__wrapper:hover,
-.pub-field .el-textarea__inner:hover {
-  box-shadow: inset 0 0 0 1px var(--pub-line-strong);
+@media (hover: hover) and (pointer: fine) {
+  .pub-field .el-input__wrapper:hover,
+  .pub-field .el-select__wrapper:hover,
+  .pub-field .el-textarea__inner:hover {
+    box-shadow: inset 0 0 0 1px var(--pub-line-strong);
+  }
 }
 
 .pub-field .el-input__wrapper.is-focus,
@@ -848,11 +861,13 @@ html.pub-textarea-resizing body {
     background-color 0.18s var(--pub-ease);
 }
 
-.pub-adv-toggle.el-button:hover,
-.pub-adv-toggle.el-button:focus {
-  border-color: var(--pub-line-strong);
-  background: var(--pub-panel-bg);
-  color: var(--pub-ink);
+@media (hover: hover) and (pointer: fine) {
+  .pub-adv-toggle.el-button:hover,
+  .pub-adv-toggle.el-button:focus {
+    border-color: var(--pub-line-strong);
+    background: var(--pub-panel-bg);
+    color: var(--pub-ink);
+  }
 }
 
 .pub-adv-toggle.el-button:focus-visible {
@@ -1079,12 +1094,14 @@ html.pub-textarea-resizing body {
     opacity 0.16s var(--pub-ease);
 }
 
-.pub-help-btn.el-button:hover,
-.pub-help-btn.el-button:focus {
-  border-color: transparent;
-  background: var(--pub-accent-fog);
-  color: var(--pub-accent-strong);
-  opacity: 1;
+@media (hover: hover) and (pointer: fine) {
+  .pub-help-btn.el-button:hover,
+  .pub-help-btn.el-button:focus {
+    border-color: transparent;
+    background: var(--pub-accent-fog);
+    color: var(--pub-accent-strong);
+    opacity: 1;
+  }
 }
 
 .pub-help-btn.el-button:focus-visible {
@@ -1327,10 +1344,12 @@ html.pub-textarea-resizing body {
   transition: background-color 0.16s var(--pub-ease);
 }
 
-.pub-output .pub-copy-btn.el-button:hover,
-.pub-output .pub-copy-btn.el-button:focus {
-  background: var(--pub-copy-bg-hover);
-  color: var(--pub-copy-ink);
+@media (hover: hover) and (pointer: fine) {
+  .pub-output .pub-copy-btn.el-button:hover,
+  .pub-output .pub-copy-btn.el-button:focus {
+    background: var(--pub-copy-bg-hover);
+    color: var(--pub-copy-ink);
+  }
 }
 
 .pub-output .pub-copy-btn.el-button:focus-visible {
@@ -1387,16 +1406,24 @@ html.pub-textarea-resizing body {
   opacity: 0.48;
 }
 
-.pub-main-btn--primary.el-button,
-.pub-main-btn--primary.el-button:hover,
-.pub-main-btn--primary.el-button:focus {
+.pub-main-btn--primary.el-button {
   border-color: transparent;
   background: var(--pub-btn-primary-bg);
   color: var(--pub-btn-primary-ink);
 }
+@media (hover: hover) and (pointer: fine) {
+  .pub-main-btn--primary.el-button:hover,
+  .pub-main-btn--primary.el-button:focus {
+    border-color: transparent;
+    background: var(--pub-btn-primary-bg);
+    color: var(--pub-btn-primary-ink);
+  }
+}
 
-.pub-main-btn--primary.el-button:hover {
-  background: var(--pub-btn-primary-hover);
+@media (hover: hover) and (pointer: fine) {
+  .pub-main-btn--primary.el-button:hover {
+    background: var(--pub-btn-primary-hover);
+  }
 }
 
 .pub-main-btn--secondary.el-button,
@@ -1406,10 +1433,12 @@ html.pub-textarea-resizing body {
   color: var(--pub-btn-secondary-ink);
 }
 
-.pub-main-btn--secondary.el-button:hover {
-  border-color: var(--pub-accent);
-  background: var(--pub-btn-secondary-hover);
-  color: var(--pub-btn-secondary-ink);
+@media (hover: hover) and (pointer: fine) {
+  .pub-main-btn--secondary.el-button:hover {
+    border-color: var(--pub-accent);
+    background: var(--pub-btn-secondary-hover);
+    color: var(--pub-btn-secondary-ink);
+  }
 }
 
 .pub-main-btn--ghost.el-button,
@@ -1419,10 +1448,12 @@ html.pub-textarea-resizing body {
   color: var(--pub-btn-ghost-ink);
 }
 
-.pub-main-btn--ghost.el-button:hover {
-  border-color: var(--pub-line-strong);
-  background: var(--pub-btn-ghost-hover);
-  color: var(--pub-ink);
+@media (hover: hover) and (pointer: fine) {
+  .pub-main-btn--ghost.el-button:hover {
+    border-color: var(--pub-line-strong);
+    background: var(--pub-btn-ghost-hover);
+    color: var(--pub-ink);
+  }
 }
 
 /* Feedback */
@@ -1510,8 +1541,10 @@ html.pub-textarea-resizing body {
   font-size: 18px;
 }
 
-.pub-dialog .el-dialog__headerbtn:hover .el-dialog__close {
-  color: var(--pub-ink);
+@media (hover: hover) and (pointer: fine) {
+  .pub-dialog .el-dialog__headerbtn:hover .el-dialog__close {
+    color: var(--pub-ink);
+  }
 }
 
 .pub-dialog .el-dialog__body {
@@ -1805,3 +1838,46 @@ html.pub-textarea-resizing body {
     padding: 0;
   }
 }
+
+/* 触摸设备：去除系统点击高亮，避免粘滞 hover 形成色块背景 */
+*,
+*::before,
+*::after {
+  -webkit-tap-highlight-color: transparent;
+}
+
+@media (hover: none) {
+  :root {
+    --el-border-color-hover: var(--el-border-color) !important;
+  }
+
+  .el-button {
+    --el-button-hover-text-color: var(--el-button-text-color) !important;
+    --el-button-hover-bg-color: var(--el-button-bg-color) !important;
+    --el-button-hover-border-color: var(--el-button-border-color) !important;
+    --el-button-hover-link-text-color: var(--el-button-text-color) !important;
+  }
+
+  .el-button.is-text:not(.is-disabled):hover {
+    background-color: transparent;
+  }
+
+  .el-button.is-text:not(.is-disabled).is-has-bg:hover {
+    background-color: var(--el-fill-color-light);
+  }
+
+  .pub-adv-toggle.el-button.is-text:not(.is-disabled):hover {
+    background-color: var(--pub-panel-bg);
+  }
+
+  .el-input,
+  .el-textarea {
+    --el-input-hover-border-color: var(--el-input-border-color) !important;
+  }
+
+  .pub-select-popper .el-select-dropdown__item.is-hovering:not(.is-selected) {
+    background: transparent;
+    color: var(--pub-ink-2);
+  }
+}
+

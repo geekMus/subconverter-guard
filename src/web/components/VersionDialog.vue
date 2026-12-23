@@ -213,11 +213,17 @@ const imageName = computed(() => props.info?.image || IMAGE_NAME);
     color var(--st-t-fast) var(--st-ease),
     background-color var(--st-t-fast) var(--st-ease);
 }
-.st-version-link:hover,
 .st-version-link:focus-visible {
   border-color: color-mix(in srgb, var(--st-brand) 42%, var(--st-line));
   background: var(--st-bg-soft);
   color: var(--st-ink);
+}
+@media (hover: hover) and (pointer: fine) {
+  .st-version-link:hover {
+    border-color: color-mix(in srgb, var(--st-brand) 42%, var(--st-line));
+    background: var(--st-bg-soft);
+    color: var(--st-ink);
+  }
 }
 .st-version-link span {
   min-width: 0;

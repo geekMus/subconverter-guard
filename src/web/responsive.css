@@ -1051,10 +1051,12 @@
     border-color: var(--st-line);
     background: var(--st-bg);
   }
-  .st-backend-card-actions .el-button.st-btn--ghost:hover,
-  .st-backend-card-actions .el-button.st-btn--ghost:focus {
-    border-color: var(--st-line);
-    background: var(--st-bg-soft);
+  @media (hover: hover) and (pointer: fine) {
+    .st-backend-card-actions .el-button.st-btn--ghost:hover,
+    .st-backend-card-actions .el-button.st-btn--ghost:focus {
+      border-color: var(--st-line);
+      background: var(--st-bg-soft);
+    }
   }
 
   .st-settings-head-actions {
@@ -1143,10 +1145,12 @@
     border-color: var(--st-line);
     background: var(--st-bg);
   }
-  .st-conv-actions .el-button.st-btn.st-btn--ghost:hover,
-  .st-conv-actions .el-button.st-btn.st-btn--ghost:focus {
-    border-color: var(--st-line);
-    background: var(--st-bg-soft);
+  @media (hover: hover) and (pointer: fine) {
+    .st-conv-actions .el-button.st-btn.st-btn--ghost:hover,
+    .st-conv-actions .el-button.st-btn.st-btn--ghost:focus {
+      border-color: var(--st-line);
+      background: var(--st-bg-soft);
+    }
   }
   .st-conv-actions .el-button.st-el-icon-btn {
     margin-left: 0;

@@ -1602,10 +1602,12 @@ onMounted(() => {
     box-shadow var(--st-t-fast) var(--st-ease),
     opacity var(--st-t-fast) var(--st-ease);
 }
-.st-brand-avatar:hover:not(:disabled) {
-  box-shadow:
-    0 0 0 1px var(--st-brand-line),
-    0 0 0 3px var(--st-brand-soft);
+@media (hover: hover) and (pointer: fine) {
+  .st-brand-avatar:hover:not(:disabled) {
+    box-shadow:
+      0 0 0 1px var(--st-brand-line),
+      0 0 0 3px var(--st-brand-soft);
+  }
 }
 .st-brand-avatar:focus-visible {
   outline: 2px solid var(--st-brand);
@@ -1634,11 +1636,15 @@ onMounted(() => {
   pointer-events: none;
   transition: opacity var(--st-t-fast) var(--st-ease);
 }
-.st-brand-avatar:hover:not(:disabled) .st-brand-avatar-mask,
 .st-brand-avatar:focus-visible .st-brand-avatar-mask,
 .st-brand-avatar.is-processing .st-brand-avatar-mask,
 .st-brand-editor-preview.is-dragging .st-brand-avatar-mask {
   opacity: 1;
+}
+@media (hover: hover) and (pointer: fine) {
+  .st-brand-avatar:hover:not(:disabled) .st-brand-avatar-mask {
+    opacity: 1;
+  }
 }
 .st-brand-editor-preview.is-dragging .st-brand-avatar {
   box-shadow:
@@ -1664,8 +1670,10 @@ onMounted(() => {
   cursor: pointer;
   transition: color var(--st-t-fast) var(--st-ease);
 }
-.st-brand-avatar-reset:hover:not(:disabled) {
-  color: var(--st-brand-text);
+@media (hover: hover) and (pointer: fine) {
+  .st-brand-avatar-reset:hover:not(:disabled) {
+    color: var(--st-brand-text);
+  }
 }
 .st-brand-avatar-reset:focus-visible {
   outline: 2px solid var(--st-brand);
@@ -1787,10 +1795,12 @@ onMounted(() => {
   width: 100%;
   min-width: 0;
 }
-.st-rc-groups .st-rc-group-btn.el-button:hover {
-  border-color: var(--st-line);
-  background: var(--st-bg);
-  color: var(--st-ink);
+@media (hover: hover) and (pointer: fine) {
+  .st-rc-groups .st-rc-group-btn.el-button:hover {
+    border-color: var(--st-line);
+    background: var(--st-bg);
+    color: var(--st-ink);
+  }
 }
 .st-rc-groups .st-rc-group-btn.el-button.is-active {
   border-color: var(--st-brand-line);
@@ -2050,9 +2060,11 @@ onMounted(() => {
     background-color 120ms var(--st-ease),
     color 120ms var(--st-ease);
 }
-.st-rc-tag-remove:hover:not(:disabled) {
-  background: var(--st-danger-soft);
-  color: var(--st-danger);
+@media (hover: hover) and (pointer: fine) {
+  .st-rc-tag-remove:hover:not(:disabled) {
+    background: var(--st-danger-soft);
+    color: var(--st-danger);
+  }
 }
 .st-rc-tag-remove:disabled {
   opacity: 0.4;

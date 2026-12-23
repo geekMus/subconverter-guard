@@ -156,8 +156,10 @@ html.dark {
   box-shadow: 0 0 0 1px var(--st-line-2) inset;
   font-size: 12px;
 }
-.st-el-select .el-select__wrapper:hover {
-  box-shadow: 0 0 0 1px var(--st-ink-3) inset;
+@media (hover: hover) and (pointer: fine) {
+  .st-el-select .el-select__wrapper:hover {
+    box-shadow: 0 0 0 1px var(--st-ink-3) inset;
+  }
 }
 .st-el-select .el-select__wrapper.is-focused {
   box-shadow: 0 0 0 1px var(--st-brand) inset, 0 0 0 3px var(--st-brand-soft);
@@ -301,10 +303,15 @@ html.dark {
   pointer-events: auto;
   transition: background-color var(--st-t-fast) var(--st-ease);
 }
-.el-scrollbar__thumb:hover,
 .el-scrollbar__thumb:active {
   background: var(--st-scrollbar-thumb-hover);
   opacity: 1;
+}
+@media (hover: hover) and (pointer: fine) {
+  .el-scrollbar__thumb:hover {
+    background: var(--st-scrollbar-thumb-hover);
+    opacity: 1;
+  }
 }
 
 /* Element Plus table */
@@ -434,21 +441,28 @@ html.dark {
 .el-button.st-btn + .el-button.st-btn {
   margin-left: 0;
 }
-.el-button.st-btn:hover,
-.el-button.st-btn:focus {
-  background: var(--st-bg-soft);
-  color: var(--st-ink);
+@media (hover: hover) and (pointer: fine) {
+  .el-button.st-btn:hover,
+  .el-button.st-btn:focus {
+    background: var(--st-bg-soft);
+    color: var(--st-ink);
+  }
 }
 .el-button.st-btn:focus-visible {
   outline: 2px solid var(--st-brand);
   outline-offset: 1px;
 }
 .el-button.st-btn.is-disabled,
-.el-button.st-btn.is-disabled:hover,
-.el-button.st-btn:disabled,
-.el-button.st-btn:disabled:hover {
+.el-button.st-btn:disabled {
   opacity: 0.55;
   cursor: not-allowed;
+}
+@media (hover: hover) and (pointer: fine) {
+  .el-button.st-btn.is-disabled:hover,
+  .el-button.st-btn:disabled:hover {
+    opacity: 0.55;
+    cursor: not-allowed;
+  }
 }
 .el-button.st-btn.st-btn--sm {
   height: 28px;
@@ -472,66 +486,78 @@ html.dark {
   background: var(--st-brand);
   color: var(--st-brand-ink);
 }
-.el-button.st-btn.st-btn--primary:hover,
-.el-button.st-btn.st-btn--primary:focus {
-  border-color: transparent;
-  background: color-mix(in srgb, var(--st-brand) 88%, var(--st-ink));
-  color: var(--st-brand-ink);
+@media (hover: hover) and (pointer: fine) {
+  .el-button.st-btn.st-btn--primary:hover,
+  .el-button.st-btn.st-btn--primary:focus {
+    border-color: transparent;
+    background: color-mix(in srgb, var(--st-brand) 88%, var(--st-ink));
+    color: var(--st-brand-ink);
+  }
 }
 .el-button.st-btn.st-btn--quiet {
   border-color: var(--st-line);
   background: var(--st-bg);
   color: var(--st-ink-2);
 }
-.el-button.st-btn.st-btn--quiet:hover,
-.el-button.st-btn.st-btn--quiet:focus {
-  border-color: var(--st-line);
-  background: var(--st-bg-soft);
-  color: var(--st-ink);
+@media (hover: hover) and (pointer: fine) {
+  .el-button.st-btn.st-btn--quiet:hover,
+  .el-button.st-btn.st-btn--quiet:focus {
+    border-color: var(--st-line);
+    background: var(--st-bg-soft);
+    color: var(--st-ink);
+  }
 }
 .el-button.st-btn.st-btn--ghost {
   border-color: transparent;
   background: transparent;
   color: var(--st-ink-2);
 }
-.el-button.st-btn.st-btn--ghost:hover,
-.el-button.st-btn.st-btn--ghost:focus {
-  border-color: transparent;
-  background: var(--st-bg-soft);
-  color: var(--st-ink);
+@media (hover: hover) and (pointer: fine) {
+  .el-button.st-btn.st-btn--ghost:hover,
+  .el-button.st-btn.st-btn--ghost:focus {
+    border-color: transparent;
+    background: var(--st-bg-soft);
+    color: var(--st-ink);
+  }
 }
 .el-button.st-btn.st-btn--soft {
   border-color: transparent;
   background: var(--st-brand-soft);
   color: var(--st-brand-text);
 }
-.el-button.st-btn.st-btn--soft:hover,
-.el-button.st-btn.st-btn--soft:focus {
-  border-color: transparent;
-  background: color-mix(in srgb, var(--st-brand) 16%, transparent);
-  color: var(--st-brand-text);
+@media (hover: hover) and (pointer: fine) {
+  .el-button.st-btn.st-btn--soft:hover,
+  .el-button.st-btn.st-btn--soft:focus {
+    border-color: transparent;
+    background: color-mix(in srgb, var(--st-brand) 16%, transparent);
+    color: var(--st-brand-text);
+  }
 }
 .el-button.st-btn.st-btn--danger {
   border-color: transparent;
   background: var(--st-danger);
   color: #ffffff;
 }
-.el-button.st-btn.st-btn--danger:hover,
-.el-button.st-btn.st-btn--danger:focus {
-  border-color: transparent;
-  background: color-mix(in srgb, var(--st-danger) 88%, #000000);
-  color: #ffffff;
+@media (hover: hover) and (pointer: fine) {
+  .el-button.st-btn.st-btn--danger:hover,
+  .el-button.st-btn.st-btn--danger:focus {
+    border-color: transparent;
+    background: color-mix(in srgb, var(--st-danger) 88%, #000000);
+    color: #ffffff;
+  }
 }
 .el-button.st-btn.st-btn--danger-quiet {
   border-color: transparent;
   background: transparent;
   color: var(--st-danger);
 }
-.el-button.st-btn.st-btn--danger-quiet:hover,
-.el-button.st-btn.st-btn--danger-quiet:focus {
-  border-color: transparent;
-  background: var(--st-danger-soft);
-  color: var(--st-danger);
+@media (hover: hover) and (pointer: fine) {
+  .el-button.st-btn.st-btn--danger-quiet:hover,
+  .el-button.st-btn.st-btn--danger-quiet:focus {
+    border-color: transparent;
+    background: var(--st-danger-soft);
+    color: var(--st-danger);
+  }
 }
 .el-button.st-btn.is-loading {
   opacity: 0.55;
@@ -562,10 +588,12 @@ html.dark {
 .el-button.st-el-icon-btn + .el-button.st-el-icon-btn {
   margin-left: 0;
 }
-.el-button.st-el-icon-btn:hover,
-.el-button.st-el-icon-btn:focus {
-  background: var(--st-bg-soft);
-  color: var(--st-ink);
+@media (hover: hover) and (pointer: fine) {
+  .el-button.st-el-icon-btn:hover,
+  .el-button.st-el-icon-btn:focus {
+    background: var(--st-bg-soft);
+    color: var(--st-ink);
+  }
 }
 .el-button.st-el-icon-btn:focus-visible {
   outline: 2px solid var(--st-brand);
@@ -576,10 +604,12 @@ html.dark {
   opacity: 0.45;
   cursor: not-allowed;
 }
-.el-button.st-el-icon-btn.st-el-icon-btn--danger:hover,
-.el-button.st-el-icon-btn.st-el-icon-btn--danger:focus {
-  background: var(--st-danger-soft);
-  color: var(--st-danger);
+@media (hover: hover) and (pointer: fine) {
+  .el-button.st-el-icon-btn.st-el-icon-btn--danger:hover,
+  .el-button.st-el-icon-btn.st-el-icon-btn--danger:focus {
+    background: var(--st-danger-soft);
+    color: var(--st-danger);
+  }
 }
 .el-button.st-el-icon-btn.h-7,
 .el-button.st-el-icon-btn.w-7 {
@@ -607,10 +637,12 @@ html.dark {
     background-color var(--st-t-fast) var(--st-ease),
     color var(--st-t-fast) var(--st-ease);
 }
-.el-button.st-link-btn:hover {
-  background: var(--st-bg-soft);
-  color: var(--st-brand-text);
-  text-decoration: none;
+@media (hover: hover) and (pointer: fine) {
+  .el-button.st-link-btn:hover {
+    background: var(--st-bg-soft);
+    color: var(--st-brand-text);
+    text-decoration: none;
+  }
 }
 .el-button.st-link-btn:focus-visible {
   outline: 2px solid var(--st-brand);
@@ -639,8 +671,10 @@ html.dark {
   box-shadow: 0 0 0 1px var(--st-line) inset;
   transition: box-shadow var(--st-t-fast) var(--st-ease);
 }
-.el-input__wrapper:hover {
-  box-shadow: 0 0 0 1px var(--st-line-2) inset;
+@media (hover: hover) and (pointer: fine) {
+  .el-input__wrapper:hover {
+    box-shadow: 0 0 0 1px var(--st-line-2) inset;
+  }
 }
 .el-input__wrapper.is-focus,
 .el-input__wrapper:focus-within {
@@ -671,11 +705,17 @@ html.dark {
   color: var(--st-ink-3);
 }
 .el-input__inner:-webkit-autofill,
-.el-input__inner:-webkit-autofill:hover,
 .el-input__inner:-webkit-autofill:focus {
   -webkit-text-fill-color: var(--st-ink);
   caret-color: var(--st-ink);
   transition: background-color 9999s ease-out 0s;
+}
+@media (hover: hover) and (pointer: fine) {
+  .el-input__inner:-webkit-autofill:hover {
+    -webkit-text-fill-color: var(--st-ink);
+    caret-color: var(--st-ink);
+    transition: background-color 9999s ease-out 0s;
+  }
 }
 .el-input.mono .el-input__inner,
 .el-input.is-mono .el-input__inner {
@@ -726,8 +766,10 @@ html.dark {
   line-height: 1.55;
   resize: none;
 }
-.el-textarea__inner:hover {
-  box-shadow: 0 0 0 1px var(--st-line-2) inset;
+@media (hover: hover) and (pointer: fine) {
+  .el-textarea__inner:hover {
+    box-shadow: 0 0 0 1px var(--st-line-2) inset;
+  }
 }
 .el-textarea__inner:focus {
   box-shadow:
@@ -916,9 +958,11 @@ html.dark {
   font-size: 13px;
   font-weight: 500;
 }
-.el-menu.st-sidebar-nav .el-menu-item:hover {
-  background: var(--st-bg-soft);
-  color: var(--st-ink);
+@media (hover: hover) and (pointer: fine) {
+  .el-menu.st-sidebar-nav .el-menu-item:hover {
+    background: var(--st-bg-soft);
+    color: var(--st-ink);
+  }
 }
 .el-menu.st-sidebar-nav .el-menu-item.is-active {
   background: var(--st-brand-soft);
@@ -997,15 +1041,19 @@ html.dark {
   align-items: center;
   gap: 6px;
 }
-.el-button.st-topbar-status:hover,
-.el-button.st-topbar-status:focus {
-  background: var(--st-bg-soft);
-  color: var(--st-ink);
+@media (hover: hover) and (pointer: fine) {
+  .el-button.st-topbar-status:hover,
+  .el-button.st-topbar-status:focus {
+    background: var(--st-bg-soft);
+    color: var(--st-ink);
+  }
 }
-.el-button.st-el-icon-btn.st-topbar-logout:hover,
-.el-button.st-el-icon-btn.st-topbar-logout:focus {
-  background: var(--st-danger-soft);
-  color: var(--st-danger);
+@media (hover: hover) and (pointer: fine) {
+  .el-button.st-el-icon-btn.st-topbar-logout:hover,
+  .el-button.st-el-icon-btn.st-topbar-logout:focus {
+    background: var(--st-danger-soft);
+    color: var(--st-danger);
+  }
 }
 .el-button.st-el-icon-btn.st-dialog-close {
   width: 26px;
@@ -1034,9 +1082,11 @@ html.dark {
     border-color var(--st-t-fast) var(--st-ease),
     color var(--st-t-fast) var(--st-ease);
 }
-.el-tag.st-pill.st-pill--action:hover {
-  border-color: color-mix(in srgb, var(--st-danger) 35%, transparent);
-  color: var(--st-danger);
+@media (hover: hover) and (pointer: fine) {
+  .el-tag.st-pill.st-pill--action:hover {
+    border-color: color-mix(in srgb, var(--st-danger) 35%, transparent);
+    color: var(--st-danger);
+  }
 }
 .el-tag.st-id-chip {
   display: inline-block;
@@ -1109,8 +1159,10 @@ html.dark {
   font-size: 11.5px;
   font-weight: 500;
 }
-.el-pagination.st-pagination .el-pager li:hover {
-  color: var(--st-brand-text);
+@media (hover: hover) and (pointer: fine) {
+  .el-pagination.st-pagination .el-pager li:hover {
+    color: var(--st-brand-text);
+  }
 }
 .el-pagination.st-pagination .el-pager li.is-active {
   background: var(--st-brand);
@@ -1144,10 +1196,12 @@ html.dark {
 .el-button.st-rank-main > span {
   display: contents;
 }
-.el-button.st-rank-main:hover,
-.el-button.st-rank-main:focus {
-  background: transparent;
-  color: inherit;
+@media (hover: hover) and (pointer: fine) {
+  .el-button.st-rank-main:hover,
+  .el-button.st-rank-main:focus {
+    background: transparent;
+    color: inherit;
+  }
 }
 .el-button.st-rank-main:focus-visible {
   outline: 2px solid var(--st-brand);
@@ -1393,11 +1447,13 @@ html.dark {
   border-color: var(--st-line);
   background: var(--st-bg);
 }
-.el-button.st-btn.st-btn--danger-quiet.st-log-action:hover,
-.el-button.st-btn.st-btn--danger-quiet.st-log-action:focus {
-  border-color: var(--st-line);
-  background: var(--st-danger-soft);
-  color: var(--st-danger);
+@media (hover: hover) and (pointer: fine) {
+  .el-button.st-btn.st-btn--danger-quiet.st-log-action:hover,
+  .el-button.st-btn.st-btn--danger-quiet.st-log-action:focus {
+    border-color: var(--st-line);
+    background: var(--st-danger-soft);
+    color: var(--st-danger);
+  }
 }
 
 /* Field validation states */
@@ -1414,18 +1470,26 @@ html.dark {
   line-height: 1.5;
   overflow-wrap: anywhere;
 }
-.st-el-select.st-field-invalid .el-select__wrapper,
-.st-el-select.st-field-invalid .el-select__wrapper:hover {
+.st-el-select.st-field-invalid .el-select__wrapper {
   box-shadow: 0 0 0 1px var(--st-danger) inset;
+}
+@media (hover: hover) and (pointer: fine) {
+  .st-el-select.st-field-invalid .el-select__wrapper:hover {
+    box-shadow: 0 0 0 1px var(--st-danger) inset;
+  }
 }
 .st-el-select.st-field-invalid .el-select__wrapper.is-focused {
   box-shadow: 0 0 0 1px var(--st-danger) inset, 0 0 0 3px var(--st-danger-soft);
 }
 .el-input.st-field-invalid .el-input__wrapper,
-.el-input.st-field-invalid .el-input__wrapper:hover,
-.el-input-number.st-field-invalid .el-input__wrapper,
-.el-input-number.st-field-invalid .el-input__wrapper:hover {
+.el-input-number.st-field-invalid .el-input__wrapper {
   box-shadow: 0 0 0 1px var(--st-danger) inset;
+}
+@media (hover: hover) and (pointer: fine) {
+  .el-input.st-field-invalid .el-input__wrapper:hover,
+  .el-input-number.st-field-invalid .el-input__wrapper:hover {
+    box-shadow: 0 0 0 1px var(--st-danger) inset;
+  }
 }
 .el-input.st-field-invalid .el-input__wrapper.is-focus,
 .el-input.st-field-invalid .el-input__wrapper:focus-within,
@@ -1434,10 +1498,14 @@ html.dark {
   box-shadow: 0 0 0 1px var(--st-danger) inset, 0 0 0 2px var(--st-danger-soft);
 }
 .el-textarea.st-field-invalid .el-textarea__inner,
-.st-textarea.st-field-invalid .el-textarea__inner,
-.el-textarea.st-field-invalid .el-textarea__inner:hover,
-.st-textarea.st-field-invalid .el-textarea__inner:hover {
+.st-textarea.st-field-invalid .el-textarea__inner {
   box-shadow: 0 0 0 1px var(--st-danger) inset;
+}
+@media (hover: hover) and (pointer: fine) {
+  .el-textarea.st-field-invalid .el-textarea__inner:hover,
+  .st-textarea.st-field-invalid .el-textarea__inner:hover {
+    box-shadow: 0 0 0 1px var(--st-danger) inset;
+  }
 }
 .el-textarea.st-field-invalid .el-textarea__inner:focus,
 .st-textarea.st-field-invalid .el-textarea__inner:focus {

@@ -236,8 +236,10 @@
     border-radius: var(--st-scrollbar-radius);
     background: var(--st-scrollbar-thumb);
   }
-  ::-webkit-scrollbar-thumb:hover {
-    background: var(--st-scrollbar-thumb-hover);
+  @media (hover: hover) and (pointer: fine){
+    ::-webkit-scrollbar-thumb:hover {
+      background: var(--st-scrollbar-thumb-hover);
+    }
   }
   ::-webkit-scrollbar-corner {
     background: transparent;
@@ -360,10 +362,12 @@
       border-color var(--st-t-fast) var(--st-ease),
       color var(--st-t-fast) var(--st-ease);
   }
-  .st-version-pill:hover {
-    border-color: color-mix(in srgb, var(--st-brand) 32%, var(--st-line));
-    background: var(--st-bg);
-    color: var(--st-ink-2);
+  @media (hover: hover) and (pointer: fine){
+    .st-version-pill:hover {
+      border-color: color-mix(in srgb, var(--st-brand) 32%, var(--st-line));
+      background: var(--st-bg);
+      color: var(--st-ink-2);
+    }
   }
   .st-version-pill:focus-visible {
     outline: 2px solid var(--st-brand);
@@ -388,10 +392,12 @@
     background: var(--st-brand-soft);
     color: var(--st-brand-text);
   }
-  .st-version-pill--update:hover {
-    border-color: var(--st-brand);
-    background: var(--st-brand-soft);
-    color: var(--st-brand-text);
+  @media (hover: hover) and (pointer: fine){
+    .st-version-pill--update:hover {
+      border-color: var(--st-brand);
+      background: var(--st-brand-soft);
+      color: var(--st-brand-text);
+    }
   }
 
   .st-sidebar-nav {
@@ -453,15 +459,23 @@
       background-color var(--st-t-fast) var(--st-ease),
       color var(--st-t-fast) var(--st-ease);
   }
-  .st-nav-item:hover {
-    background: var(--st-bg-soft);
-    color: var(--st-ink);
+  @media (hover: hover) and (pointer: fine){
+    .st-nav-item:hover {
+      background: var(--st-bg-soft);
+      color: var(--st-ink);
+    }
   }
-  .st-nav-item--active,
-  .st-nav-item--active:hover {
+  .st-nav-item--active {
     background: var(--st-bg-soft);
     color: var(--st-ink);
     font-weight: 600;
+  }
+  @media (hover: hover) and (pointer: fine){
+    .st-nav-item--active:hover {
+      background: var(--st-bg-soft);
+      color: var(--st-ink);
+      font-weight: 600;
+    }
   }
   .st-nav-ico {
     flex: none;
@@ -533,16 +547,20 @@
       background-color var(--st-t-fast) var(--st-ease),
       color var(--st-t-fast) var(--st-ease);
   }
-  .st-topbar-status:hover {
-    background: var(--st-bg-soft);
-    color: var(--st-ink);
+  @media (hover: hover) and (pointer: fine){
+    .st-topbar-status:hover {
+      background: var(--st-bg-soft);
+      color: var(--st-ink);
+    }
   }
   .st-topbar-status-text {
     white-space: nowrap;
   }
-  .st-topbar-logout:hover {
-    background: var(--st-danger-soft);
-    color: var(--st-danger);
+  @media (hover: hover) and (pointer: fine){
+    .st-topbar-logout:hover {
+      background: var(--st-danger-soft);
+      color: var(--st-danger);
+    }
   }
   .st-topbar .st-burger {
     display: none;
@@ -663,8 +681,10 @@
     font-weight: 500;
     cursor: pointer;
   }
-  .st-link-btn:hover {
-    text-decoration: underline;
+  @media (hover: hover) and (pointer: fine){
+    .st-link-btn:hover {
+      text-decoration: underline;
+    }
   }
   .st-toolbar-card {
     padding: 10px 12px;
@@ -840,46 +860,58 @@
     background: var(--st-brand);
     color: var(--st-brand-ink);
   }
-  .st-btn--primary:hover {
-    background: color-mix(in srgb, var(--st-brand) 88%, var(--st-ink));
+  @media (hover: hover) and (pointer: fine){
+    .st-btn--primary:hover {
+      background: color-mix(in srgb, var(--st-brand) 88%, var(--st-ink));
+    }
   }
   .st-btn--quiet {
     border-color: var(--st-line);
     background: var(--st-bg);
     color: var(--st-ink-2);
   }
-  .st-btn--quiet:hover {
-    background: var(--st-bg-soft);
-    color: var(--st-ink);
+  @media (hover: hover) and (pointer: fine){
+    .st-btn--quiet:hover {
+      background: var(--st-bg-soft);
+      color: var(--st-ink);
+    }
   }
   .st-btn--ghost {
     background: transparent;
     color: var(--st-ink-2);
   }
-  .st-btn--ghost:hover {
-    background: var(--st-bg-soft);
-    color: var(--st-ink);
+  @media (hover: hover) and (pointer: fine){
+    .st-btn--ghost:hover {
+      background: var(--st-bg-soft);
+      color: var(--st-ink);
+    }
   }
   .st-btn--soft {
     background: var(--st-brand-soft);
     color: var(--st-brand-text);
   }
-  .st-btn--soft:hover {
-    background: color-mix(in srgb, var(--st-brand) 16%, transparent);
+  @media (hover: hover) and (pointer: fine){
+    .st-btn--soft:hover {
+      background: color-mix(in srgb, var(--st-brand) 16%, transparent);
+    }
   }
   .st-btn--danger {
     background: var(--st-danger);
     color: #ffffff;
   }
-  .st-btn--danger:hover {
-    background: color-mix(in srgb, var(--st-danger) 88%, #000000);
+  @media (hover: hover) and (pointer: fine){
+    .st-btn--danger:hover {
+      background: color-mix(in srgb, var(--st-danger) 88%, #000000);
+    }
   }
   .st-btn--danger-quiet {
     background: transparent;
     color: var(--st-danger);
   }
-  .st-btn--danger-quiet:hover {
-    background: var(--st-danger-soft);
+  @media (hover: hover) and (pointer: fine){
+    .st-btn--danger-quiet:hover {
+      background: var(--st-danger-soft);
+    }
   }
   .st-btn__spinner {
     width: 13px;
@@ -903,9 +935,11 @@
       background-color var(--st-t-fast) var(--st-ease),
       color var(--st-t-fast) var(--st-ease);
   }
-  .st-icon-btn:hover:not(:disabled) {
-    background: var(--st-bg-soft);
-    color: var(--st-ink);
+  @media (hover: hover) and (pointer: fine){
+    .st-icon-btn:hover:not(:disabled) {
+      background: var(--st-bg-soft);
+      color: var(--st-ink);
+    }
   }
   .st-icon-btn:disabled {
     opacity: 0.45;
@@ -915,9 +949,11 @@
     width: 26px;
     height: 26px;
   }
-  .st-icon-btn--danger:hover:not(:disabled) {
-    background: var(--st-danger-soft);
-    color: var(--st-danger);
+  @media (hover: hover) and (pointer: fine){
+    .st-icon-btn--danger:hover:not(:disabled) {
+      background: var(--st-danger-soft);
+      color: var(--st-danger);
+    }
   }
 
   /* ---------------- 表单控件 ---------------- */
@@ -938,8 +974,10 @@
   .field::placeholder {
     color: var(--st-ink-3);
   }
-  .field:hover {
-    border-color: var(--st-line-2);
+  @media (hover: hover) and (pointer: fine){
+    .field:hover {
+      border-color: var(--st-line-2);
+    }
   }
   .field:focus {
     outline: none;
@@ -986,8 +1024,10 @@
       border-color var(--st-t-fast) var(--st-ease),
       box-shadow var(--st-t-fast) var(--st-ease);
   }
-  .st-select-trigger:hover {
-    border-color: var(--st-line-2);
+  @media (hover: hover) and (pointer: fine){
+    .st-select-trigger:hover {
+      border-color: var(--st-line-2);
+    }
   }
   .st-select-trigger:focus-visible {
     outline: none;
@@ -1092,8 +1132,10 @@
     white-space: nowrap;
     cursor: pointer;
   }
-  .st-seg__item:hover {
-    color: var(--st-ink);
+  @media (hover: hover) and (pointer: fine){
+    .st-seg__item:hover {
+      color: var(--st-ink);
+    }
   }
   .st-seg__item--active {
     color: var(--st-seg-active-text);
@@ -1278,8 +1320,10 @@
   .st-table__row {
     transition: background-color var(--st-t-fast) var(--st-ease);
   }
-  .st-table__row:hover {
-    background: var(--st-bg-soft);
+  @media (hover: hover) and (pointer: fine){
+    .st-table__row:hover {
+      background: var(--st-bg-soft);
+    }
   }
   .st-table-card {
     display: flex;
@@ -1444,8 +1488,10 @@
     height: 30px;
     padding: 0 8px 0 12px;
   }
-  .st-rank-row:hover {
-    background: var(--st-bg-soft);
+  @media (hover: hover) and (pointer: fine){
+    .st-rank-row:hover {
+      background: var(--st-bg-soft);
+    }
   }
   .st-rank-main {
     display: flex;
@@ -1486,8 +1532,10 @@
     height: 24px;
     opacity: 0.55;
   }
-  .st-rank-row:hover .st-rank-ban {
-    opacity: 1;
+  @media (hover: hover) and (pointer: fine){
+    .st-rank-row:hover .st-rank-ban {
+      opacity: 1;
+    }
   }
 
   /* ---------------- 统计条 / 后端 ---------------- */
@@ -1830,9 +1878,11 @@
       background-color var(--st-t-fast) var(--st-ease),
       color var(--st-t-fast) var(--st-ease);
   }
-  .st-toast-action:hover {
-    background: var(--st-brand);
-    color: var(--st-brand-ink);
+  @media (hover: hover) and (pointer: fine){
+    .st-toast-action:hover {
+      background: var(--st-brand);
+      color: var(--st-brand-ink);
+    }
   }
   .st-toast-close {
     display: grid;
@@ -1847,9 +1897,11 @@
     color: var(--st-ink-3);
     cursor: pointer;
   }
-  .st-toast-close:hover {
-    background: var(--st-bg-soft);
-    color: var(--st-ink);
+  @media (hover: hover) and (pointer: fine){
+    .st-toast-close:hover {
+      background: var(--st-bg-soft);
+      color: var(--st-ink);
+    }
   }
   .st-toast-enter-active,
   .st-toast-leave-active {
@@ -2014,9 +2066,11 @@
     background: var(--st-bg-soft);
     font-weight: 500;
   }
-  .st-topbar-status:hover {
-    background: var(--st-bg);
-    border-color: var(--st-line-2);
+  @media (hover: hover) and (pointer: fine){
+    .st-topbar-status:hover {
+      background: var(--st-bg);
+      border-color: var(--st-line-2);
+    }
   }
   .st-main {
     padding: 18px;
@@ -2031,11 +2085,17 @@
     border-radius: 7px;
     font-size: 13px;
   }
-  .st-nav-item--active,
-  .st-nav-item--active:hover {
+  .st-nav-item--active {
     background: var(--st-brand-soft);
     box-shadow: inset 0 0 0 1px var(--st-brand-line);
     color: var(--st-brand-text);
+  }
+  @media (hover: hover) and (pointer: fine){
+    .st-nav-item--active:hover {
+      background: var(--st-brand-soft);
+      box-shadow: inset 0 0 0 1px var(--st-brand-line);
+      color: var(--st-brand-text);
+    }
   }
   .st-nav-item--active .st-nav-ico {
     color: var(--st-brand);
@@ -2128,8 +2188,10 @@
     padding: 9px 14px;
     transition: background-color var(--st-t-fast) var(--st-ease);
   }
-  .st-backend-row:hover {
-    background: color-mix(in srgb, var(--st-brand) 4%, var(--st-bg-soft));
+  @media (hover: hover) and (pointer: fine){
+    .st-backend-row:hover {
+      background: color-mix(in srgb, var(--st-brand) 4%, var(--st-bg-soft));
+    }
   }
   .st-backend-avatar {
     display: grid;
@@ -2188,8 +2250,10 @@
   .st-table tbody td {
     padding: 8px 12px;
   }
-  .st-table__row:hover {
-    background: color-mix(in srgb, var(--st-brand) 5%, var(--st-bg-soft));
+  @media (hover: hover) and (pointer: fine){
+    .st-table__row:hover {
+      background: color-mix(in srgb, var(--st-brand) 5%, var(--st-bg-soft));
+    }
   }
   .st-pill {
     height: 21px;
@@ -2315,9 +2379,11 @@
     border-color: var(--st-line-2);
     border-radius: 7px;
   }
-  .field:hover,
-  .st-select-trigger:hover {
-    border-color: var(--st-ink-3);
+  @media (hover: hover) and (pointer: fine){
+    .field:hover,
+    .st-select-trigger:hover {
+      border-color: var(--st-ink-3);
+    }
   }
   .field:focus,
   .st-select-trigger:focus-visible {
@@ -2335,9 +2401,11 @@
   .st-btn--quiet {
     border-color: var(--st-line-2);
   }
-  .st-btn--quiet:hover {
-    border-color: var(--st-ink-3);
-    background: var(--st-bg-soft);
+  @media (hover: hover) and (pointer: fine){
+    .st-btn--quiet:hover {
+      border-color: var(--st-ink-3);
+      background: var(--st-bg-soft);
+    }
   }
   .st-icon-btn {
     border-radius: 7px;
@@ -2429,11 +2497,17 @@
   }
 
   /* 暗色：中性底优先，彩色只保留在小面积图标与状态线 */
-  .dark .st-nav-item--active,
-  .dark .st-nav-item--active:hover {
+  .dark .st-nav-item--active {
     background: #1f1f1f;
     box-shadow: inset 0 0 0 1px var(--st-line);
     color: var(--st-ink);
+  }
+  @media (hover: hover) and (pointer: fine){
+    .dark .st-nav-item--active:hover {
+      background: #1f1f1f;
+      box-shadow: inset 0 0 0 1px var(--st-line);
+      color: var(--st-ink);
+    }
   }
   .dark .st-nav-item--active .st-nav-ico {
     color: var(--st-brand-text);
@@ -2451,9 +2525,11 @@
     border-color: var(--st-line);
     background: var(--st-bg-soft);
   }
-  .dark .st-backend-row:hover,
-  .dark .st-table__row:hover {
-    background: #1b1b1b;
+  @media (hover: hover) and (pointer: fine){
+    .dark .st-backend-row:hover,
+    .dark .st-table__row:hover {
+      background: #1b1b1b;
+    }
   }
   .dark .st-stat-label::before {
     box-shadow: none;
@@ -2599,15 +2675,24 @@
     border-radius: 8px;
     font-size: 13px;
   }
-  .st-nav-item:hover {
-    background: color-mix(in srgb, var(--st-ink) 5%, transparent);
+  @media (hover: hover) and (pointer: fine){
+    .st-nav-item:hover {
+      background: color-mix(in srgb, var(--st-ink) 5%, transparent);
+    }
   }
-  .st-nav-item--active,
-  .st-nav-item--active:hover {
+  .st-nav-item--active {
     background: var(--st-brand-soft);
     box-shadow: inset 0 0 0 1px var(--st-brand-line);
     color: var(--st-brand-text);
     font-weight: 600;
+  }
+  @media (hover: hover) and (pointer: fine){
+    .st-nav-item--active:hover {
+      background: var(--st-brand-soft);
+      box-shadow: inset 0 0 0 1px var(--st-brand-line);
+      color: var(--st-brand-text);
+      font-weight: 600;
+    }
   }
   .st-nav-item--active .st-nav-ico {
     color: var(--st-brand);
@@ -2618,14 +2703,22 @@
     left: -10px;
     width: 3px;
   }
-  .dark .st-nav-item:hover {
-    background: #1f1f1f;
+  @media (hover: hover) and (pointer: fine){
+    .dark .st-nav-item:hover {
+      background: #1f1f1f;
+    }
   }
-  .dark .st-nav-item--active,
-  .dark .st-nav-item--active:hover {
+  .dark .st-nav-item--active {
     background: #242424;
     box-shadow: inset 0 0 0 1px #3c3c3c;
     color: var(--st-ink);
+  }
+  @media (hover: hover) and (pointer: fine){
+    .dark .st-nav-item--active:hover {
+      background: #242424;
+      box-shadow: inset 0 0 0 1px #3c3c3c;
+      color: var(--st-ink);
+    }
   }
   .dark .st-nav-item--active .st-nav-ico {
     color: var(--st-brand-text);
@@ -2834,11 +2927,15 @@
     padding: 9px 12px;
     border-bottom: 1px solid var(--st-line);
   }
-  .st-table__row:hover {
-    background: color-mix(in srgb, var(--st-brand) 5%, var(--st-bg-soft));
+  @media (hover: hover) and (pointer: fine){
+    .st-table__row:hover {
+      background: color-mix(in srgb, var(--st-brand) 5%, var(--st-bg-soft));
+    }
   }
-  .dark .st-table__row:hover {
-    background: #1f1f1f;
+  @media (hover: hover) and (pointer: fine){
+    .dark .st-table__row:hover {
+      background: #1f1f1f;
+    }
   }
   .st-log-meta {
     padding: 9px 12px;
@@ -3405,8 +3502,10 @@
     white-space: nowrap;
     cursor: pointer;
   }
-  .st-conv-card-task-link:hover {
-    text-decoration: underline;
+  @media (hover: hover) and (pointer: fine){
+    .st-conv-card-task-link:hover {
+      text-decoration: underline;
+    }
   }
   .st-conv-card-task-link:focus-visible {
     outline: 2px solid var(--st-brand);

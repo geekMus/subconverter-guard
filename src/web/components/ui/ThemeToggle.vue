@@ -60,10 +60,12 @@ function cycle(event: MouseEvent) {
     transform var(--st-t-fast) var(--st-ease);
 }
 
-.st-theme-icon-btn:hover {
-  color: var(--st-ink);
-  background: var(--st-bg-soft);
-  border-color: var(--st-line);
+@media (hover: hover) and (pointer: fine) {
+  .st-theme-icon-btn:hover {
+    color: var(--st-ink);
+    background: var(--st-bg-soft);
+    border-color: var(--st-line);
+  }
 }
 
 .st-theme-icon-btn:active {

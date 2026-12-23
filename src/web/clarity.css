@@ -358,10 +358,12 @@
   overflow: hidden;
 }
 
-.el-button.st-version-pill:hover {
-  border-color: color-mix(in srgb, var(--st-brand) 32%, var(--st-line));
-  background: var(--st-bg);
-  color: var(--st-ink-2);
+@media (hover: hover) and (pointer: fine) {
+  .el-button.st-version-pill:hover {
+    border-color: color-mix(in srgb, var(--st-brand) 32%, var(--st-line));
+    background: var(--st-bg);
+    color: var(--st-ink-2);
+  }
 }
 
 .el-button.st-version-pill:focus-visible {
@@ -375,10 +377,12 @@
   color: var(--st-brand-text);
 }
 
-.el-button.st-version-pill--update:hover {
-  border-color: var(--st-brand);
-  background: var(--st-brand-soft);
-  color: var(--st-brand-text);
+@media (hover: hover) and (pointer: fine) {
+  .el-button.st-version-pill--update:hover {
+    border-color: var(--st-brand);
+    background: var(--st-brand-soft);
+    color: var(--st-brand-text);
+  }
 }
 
 .el-button.st-conv-card-task-link {
@@ -396,10 +400,12 @@
   white-space: nowrap;
 }
 
-.el-button.st-conv-card-task-link:hover {
-  background: transparent;
-  color: var(--st-brand-text);
-  text-decoration: underline;
+@media (hover: hover) and (pointer: fine) {
+  .el-button.st-conv-card-task-link:hover {
+    background: transparent;
+    color: var(--st-brand-text);
+    text-decoration: underline;
+  }
 }
 
 .el-button.st-conv-card-task-link:focus-visible {
@@ -459,10 +465,12 @@
   min-width: 0;
 }
 
-.st-mobile-list .el-button.st-mobile-item-btn:hover,
-.st-mobile-list .el-button.st-mobile-item-btn:focus {
-  background: transparent;
-  color: inherit;
+@media (hover: hover) and (pointer: fine) {
+  .st-mobile-list .el-button.st-mobile-item-btn:hover,
+  .st-mobile-list .el-button.st-mobile-item-btn:focus {
+    background: transparent;
+    color: inherit;
+  }
 }
 
 .st-mobile-list .el-button.st-mobile-item-btn:active {
@@ -502,10 +510,12 @@
   min-width: 0;
 }
 
-.st-mobile-list .el-button.st-mobile-node-toggle:hover,
-.st-mobile-list .el-button.st-mobile-node-toggle:focus {
-  background: transparent;
-  color: inherit;
+@media (hover: hover) and (pointer: fine) {
+  .st-mobile-list .el-button.st-mobile-node-toggle:hover,
+  .st-mobile-list .el-button.st-mobile-node-toggle:focus {
+    background: transparent;
+    color: inherit;
+  }
 }
 
 /* Dialogs */
@@ -550,9 +560,11 @@
   border-radius: 9px;
 }
 
-.el-button.st-el-icon-btn.st-dialog-close:hover {
-  border-color: var(--st-line);
-  background: var(--st-bg-soft);
+@media (hover: hover) and (pointer: fine) {
+  .el-button.st-el-icon-btn.st-dialog-close:hover {
+    border-color: var(--st-line);
+    background: var(--st-bg-soft);
+  }
 }
 
 .st-el-dialog .st-dialog-body {
@@ -740,3 +752,70 @@
     padding: 0 9px;
   }
 }
+
+/* 触摸设备：去除系统点击高亮，避免粘滞 hover 形成色块背景 */
+*,
+*::before,
+*::after {
+  -webkit-tap-highlight-color: transparent;
+}
+
+@media (hover: none) {
+  :root {
+    --el-border-color-hover: var(--el-border-color) !important;
+  }
+
+  .el-button {
+    --el-button-hover-text-color: var(--el-button-text-color) !important;
+    --el-button-hover-bg-color: var(--el-button-bg-color) !important;
+    --el-button-hover-border-color: var(--el-button-border-color) !important;
+    --el-button-hover-link-text-color: var(--el-button-text-color) !important;
+  }
+
+  .el-button.is-text:not(.is-disabled):hover {
+    background-color: transparent;
+  }
+
+  .el-button.is-text:not(.is-disabled).is-has-bg:hover {
+    background-color: var(--el-fill-color-light);
+  }
+
+  .el-input,
+  .el-textarea {
+    --el-input-hover-border-color: var(--st-line) !important;
+  }
+
+  .st-el-select {
+    --el-border-color-hover: var(--st-line-2) !important;
+  }
+
+  .el-menu {
+    --el-menu-hover-bg-color: transparent !important;
+  }
+
+  .el-table {
+    --el-table-row-hover-bg-color: transparent !important;
+  }
+
+  .el-select-dropdown__item.is-hovering:not(.is-selected) {
+    background: transparent;
+    color: var(--st-ink-2);
+  }
+
+  .st-el-segmented {
+    --el-segmented-item-hover-bg-color: transparent !important;
+    --el-segmented-item-hover-color: var(--el-segmented-color) !important;
+  }
+
+  .el-upload-list__item:hover {
+    background-color: transparent;
+  }
+}
+
+@media (hover: none) and (max-width: 639px) {
+  .st-seg-scroll .el-segmented__item:not(.is-selected):not(:active):hover {
+    background: var(--st-bg);
+    color: var(--st-ink-3);
+  }
+}
+
