@@ -208,6 +208,17 @@
     line-height: 1.5;
   }
 
+  /* 登录页等文档流页面：预留滚动条槽位，避免滚动条出现/消失时页面横向跳动；后台外壳固定高度不使用根滚动条 */
+  html:has(.st-login) {
+    scrollbar-gutter: stable;
+  }
+
+  @supports not (scrollbar-gutter: stable) {
+    html:has(.st-login) {
+      overflow-y: scroll;
+    }
+  }
+
   button,
   input,
   select,

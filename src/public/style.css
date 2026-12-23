@@ -172,6 +172,21 @@ html {
   min-width: 320px;
   min-height: 100%;
   background: var(--pub-page-bg);
+  /* 始终预留滚动条槽位，内容高度变化导致滚动条出现/消失时页面不左右跳动 */
+  scrollbar-gutter: stable;
+}
+
+@supports not (scrollbar-gutter: stable) {
+  html {
+    overflow-y: scroll;
+  }
+}
+
+/* 根元素已预留滚动槽时，Element Plus 锁定滚动不再重复按滚动条宽度缩减 body，避免弹窗打开时页面横向跳动 */
+@supports (scrollbar-gutter: stable) {
+  body.el-popup-parent--hidden {
+    width: auto !important;
+  }
 }
 
 body {

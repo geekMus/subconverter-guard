@@ -265,9 +265,11 @@ html.dark {
   min-width: 0;
   min-height: 0;
 }
+/* 所有纵向滚动区统一预留滚动槽，避免滚动条出现/消失导致内容宽度跳动 */
 .st-scroll-area[data-scroll-axis="y"] {
   overflow-x: hidden;
   overflow-y: auto;
+  scrollbar-gutter: stable;
 }
 .st-scroll-area[data-scroll-axis="x"] {
   overflow-x: auto;
@@ -275,6 +277,7 @@ html.dark {
 }
 .st-scroll-area[data-scroll-axis="both"] {
   overflow: auto;
+  scrollbar-gutter: stable;
 }
 
 /* Element Plus overlay scrollbars use the same project scrollbar tokens */

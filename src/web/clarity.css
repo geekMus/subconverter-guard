@@ -49,6 +49,31 @@
   line-height: 1.45;
 }
 
+/* 根元素已预留滚动槽时，Element Plus 锁定滚动不再重复按滚动条宽度缩减 body，避免弹窗打开时页面横向跳动 */
+@supports (scrollbar-gutter: stable) {
+  body.el-popup-parent--hidden {
+    width: auto !important;
+  }
+}
+
+/* 内层纵向滚动容器统一预留滚动槽，避免内容增减时出现/消失滚动条造成横向抖动 */
+.st-sidebar-nav,
+.st-select-viewport,
+.st-backend-list,
+.st-rank-list,
+.st-rc-panel-empty,
+.st-rc-layout > .st-rc-empty,
+.st-task-list,
+.st-task-console-body,
+.nm-diff-viewer,
+.st-diff-list,
+.st-el-dialog .st-mobile-list,
+[class~="overflow-y-auto"],
+[class~="overflow-auto"],
+[class~="overflow-y-scroll"] {
+  scrollbar-gutter: stable;
+}
+
 /* 已由内部卡片/标签分块的分区：去掉外层卡片，只保留分区头与间距 */
 .st-flat-section {
   display: flex;
