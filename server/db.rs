@@ -306,6 +306,10 @@ fn file_size_bytes(path: &Path) -> i64 {
 }
 
 fn parse_string_vec(raw: String) -> Vec<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed == "[]" {
+        return Vec::new();
+    }
     serde_json::from_str::<Vec<String>>(&raw).unwrap_or_default()
 }
 
@@ -427,7 +431,13 @@ fn map_log_row(row: &Row<'_>) -> rusqlite::Result<RequestLogRecord> {
         attempt_count: row.get::<_, Option<i64>>("attempt_count").unwrap_or(None).unwrap_or(1),
         failover: row.get::<_, Option<i64>>("failover").unwrap_or(None).unwrap_or(0) == 1,
         attempts: attempts_json
-            .and_then(|s| serde_json::from_str(&s).ok())
+            .and_then(|s| {
+                if s.trim() == "[]" {
+                    None
+                } else {
+                    serde_json::from_str(&s).ok()
+                }
+            })
             .unwrap_or_default(),
         cache_status: row.get("cache_status").unwrap_or(None),
         short_code: row.get("short_code").unwrap_or(None),
@@ -2503,7 +2513,7 @@ impl GuardDatabase {
         }
         let conn = self.conn.lock().expect("db mutex poisoned");
         let cutoff = now_ms() - hours.clamp(1, 24 * 365) * 3_600_000;
-        let mut stmt = conn.prepare(
+        let mut stmt = conn.prepare_cached(
             "SELECT id, ts, sub_ids_json, sub_domains_json, userinfo_json, sub_urls_json, node_count FROM request_logs
              WHERE ts >= ?1 AND sub_ids_json != '[]'
                AND response_kind = 'subscription'
