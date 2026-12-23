@@ -6056,7 +6056,7 @@ mod tests {
                 "name": "dock1",
                 "engine": "subconverter",
                 "driver": "docker",
-                "image": "tindy2013/subconverter:latest",
+                "image": "asdlokj1qpi23/subconverter:latest",
                 "port": conv_port,
                 "env": { "SUBCONVERTER_FEATURE": "1" },
                 "dockerConfig": {
@@ -6341,7 +6341,7 @@ mod tests {
             .image_refs
             .lock()
             .unwrap()
-            .insert("tindy2013/subconverter:latest".into(), "sha256:image01".into());
+            .insert("asdlokj1qpi23/subconverter:latest".into(), "sha256:image01".into());
         let restarted: serde_json::Value = auth(client
             .post(format!("{admin_base}/api/admin/converters/{dock_id}/start")))
             .send().await.unwrap().json().await.unwrap();
@@ -6422,7 +6422,7 @@ mod tests {
                 "name": "dock2",
                 "engine": "subconverter",
                 "driver": "docker",
-                "image": "tindy2013/subconverter:latest",
+                "image": "asdlokj1qpi23/subconverter:latest",
                 "port": conv_port,
                 "dockerConfig": { "network": "bridge", "mounts": [], "ports": [], "dns": [], "extraHosts": [], "restartPolicy": "no" }
             }))
@@ -6489,7 +6489,7 @@ mod tests {
                 "name": "bind1",
                 "engine": "subconverter",
                 "driver": "docker",
-                "image": "tindy2013/subconverter:latest",
+                "image": "asdlokj1qpi23/subconverter:latest",
                 "port": conv_port
             }))
             .send().await.unwrap();

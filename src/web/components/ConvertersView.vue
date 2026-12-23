@@ -123,28 +123,21 @@ const FALLBACK_ENGINE: CatalogEngine = {
   id: "subconverter",
   name: "subconverter",
   description:
-    "订阅转换引擎，支持 Clash / Surge / V2Ray / Sing-box 等格式转换，可选官方版或 asdlokj1qpi23 增强版镜像。",
+    "订阅转换引擎，内置 asdlokj1qpi23 社区增强版镜像，支持 Clash / Sing-box / Surge / QuanX 等格式与 anytls、mieru、hysteria2、tuic 等新协议。",
   driver: "docker",
   engine: "subconverter",
   protocol: "subconverter",
-  image: "tindy2013/subconverter:latest",
-  imageRepository: "tindy2013/subconverter",
-  imageRepositories: ["tindy2013/subconverter", "asdlokj1qpi23/subconverter"],
+  image: "asdlokj1qpi23/subconverter:latest",
+  imageRepository: "asdlokj1qpi23/subconverter",
+  imageRepositories: ["asdlokj1qpi23/subconverter"],
   images: [
     {
       id: "latest",
-      label: "官方最新版",
-      tag: "latest",
-      image: "tindy2013/subconverter:latest",
-      description: "跟随 tindy2013/subconverter 官方 latest 标签，自动使用最新版本。",
-    },
-    {
-      id: "asdlokj1qpi23",
-      label: "asdlokj1qpi23 增强版",
+      label: "社区增强版",
       tag: "latest",
       image: "asdlokj1qpi23/subconverter:latest",
       description:
-        "社区增强版（v0.9.9 系列），支持 anytls、mieru、hysteria2 等新协议与 Sing-box / Clash Meta；支持 docker.1ms.run 等镜像前缀。",
+        "社区增强版（v0.9.9 系列），支持 Sing-box / Clash Meta 与 anytls、mieru、hysteria2、tuic 等新协议；自定义镜像可使用 docker.1ms.run 等镜像前缀。",
     },
   ],
   defaultPort: 25500,
@@ -152,7 +145,7 @@ const FALLBACK_ENGINE: CatalogEngine = {
   healthPath: "/version",
   multiInstance: true,
   requiresImage: true,
-  docsUrl: "https://github.com/tindy2013/subconverter",
+  docsUrl: "https://hub.docker.com/r/asdlokj1qpi23/subconverter",
   tags: ["docker", "内置推荐", "subconverter"],
 };
 
@@ -1444,7 +1437,7 @@ onBeforeUnmount(() => {
             <span class="st-form-section-icon"><Boxes class="h-3.5 w-3.5" /></span>
             <div class="st-form-section-copy">
               <h3 class="st-form-section-title">1. 转换器与镜像</h3>
-              <p class="st-form-section-desc">先选转换器，再选官方最新版或 asdlokj1qpi23 增强版镜像，也可填写受支持仓库的标签 / 镜像地址</p>
+              <p class="st-form-section-desc">先选转换器，再选内置社区增强版镜像，也可填写受支持仓库的标签 / 镜像地址</p>
             </div>
           </header>
           <div class="st-form-section-body">
