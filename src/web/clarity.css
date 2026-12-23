@@ -230,6 +230,11 @@
   line-height: 1.5;
 }
 
+/* 表头保持单行，避免窄列中的中文表头被拆成竖排 */
+.st-data-table .el-table th.el-table__cell .cell {
+  white-space: nowrap;
+}
+
 .st-data-table .el-table__row {
   transition: background-color 120ms var(--st-ease);
 }

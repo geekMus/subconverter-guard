@@ -1632,8 +1632,19 @@ html.pub-textarea-resizing body {
   }
 
   .pub-theme-btn.el-button {
-    width: 36px;
+    justify-content: center;
+    gap: 0;
+    width: 38px;
+    height: 38px;
     padding: 0;
+  }
+
+  .pub-theme-btn.el-button > span {
+    display: none;
+  }
+
+  .pub-theme-btn.el-button .el-icon {
+    font-size: 16px;
   }
 
   .pub-adv-fields {
