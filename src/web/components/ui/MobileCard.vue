@@ -49,9 +49,8 @@ const emit = defineEmits<{
   min-width: 0;
   overflow: hidden;
   border: 1px solid var(--st-line);
-  border-radius: 14px;
+  border-radius: 12px;
   background: var(--st-bg);
-  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
   transition:
     border-color 140ms var(--st-ease),
     box-shadow 140ms var(--st-ease),
@@ -67,7 +66,7 @@ const emit = defineEmits<{
   display: block;
   width: 100%;
   min-width: 0;
-  padding: 12px 12px 10px;
+  padding: 12px;
   border: 0;
   background: transparent;
   color: inherit;
@@ -88,7 +87,7 @@ button.st-mcard__main:active {
 button.st-mcard__main:focus-visible {
   outline: 2px solid var(--st-brand);
   outline-offset: -2px;
-  border-radius: 13px;
+  border-radius: 11px;
 }
 
 .st-mcard__top {
@@ -108,7 +107,7 @@ button.st-mcard__main:focus-visible {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px 8px;
+  gap: 5px 6px;
   min-width: 0;
   color: var(--st-ink);
   font-size: 14px;
@@ -117,10 +116,10 @@ button.st-mcard__main:focus-visible {
 }
 
 .st-mcard__subtitle {
-  margin-top: 3px;
+  margin-top: 2px;
   color: var(--st-ink-3);
   font-size: 12px;
-  line-height: 1.5;
+  line-height: 1.45;
   overflow-wrap: anywhere;
 }
 
@@ -137,9 +136,9 @@ button.st-mcard__main:focus-visible {
 
 .st-mcard__body {
   display: grid;
-  gap: 6px;
+  gap: 5px;
   min-width: 0;
-  margin-top: 8px;
+  margin-top: 6px;
 }
 
 .st-mcard__footer {
@@ -148,9 +147,9 @@ button.st-mcard__main:focus-visible {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 6px 10px 6px 12px;
+  padding: 4px 10px;
   border-top: 1px solid var(--st-line);
-  background: color-mix(in srgb, var(--st-bg-soft) 62%, var(--st-bg));
+  background: transparent;
 }
 
 .st-mcard.is-compact .st-mcard__main {
@@ -158,16 +157,16 @@ button.st-mcard__main:focus-visible {
 }
 
 .st-mcard.is-compact .st-mcard__title {
-  font-size: 13px;
+  font-size: 13.5px;
 }
 
 .st-mcard.is-compact .st-mcard__body {
-  gap: 7px;
-  margin-top: 7px;
+  gap: 5px;
+  margin-top: 5px;
 }
 
 .st-mcard.is-compact .st-mcard__footer {
-  padding: 5px 8px 5px 10px;
+  padding: 4px 8px 4px 10px;
 }
 
 @media (hover: hover) and (pointer: fine) {
@@ -182,7 +181,7 @@ button.st-mcard__main:focus-visible {
   display: flex;
   flex: none;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
 }
 
 .st-mcard-actions--end {
@@ -193,7 +192,7 @@ button.st-mcard__main:focus-visible {
   display: flex;
   flex: 1 1 auto;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   min-width: 0;
   color: var(--st-ink-2);
   font-size: 12px;
@@ -204,11 +203,11 @@ button.st-mcard__main:focus-visible {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 4px 12px;
+  gap: 3px 10px;
   min-width: 0;
   color: var(--st-ink-3);
   font-size: 11.5px;
-  line-height: 1.45;
+  line-height: 1.4;
 }
 
 .st-mcard-facts__item {
@@ -232,7 +231,7 @@ button.st-mcard__main:focus-visible {
   color: var(--st-ink-3);
   font-family: var(--st-font-mono);
   font-size: 11.5px;
-  line-height: 1.5;
+  line-height: 1.45;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -259,15 +258,15 @@ button.st-mcard__main:focus-visible {
 .st-mcard-primary {
   color: var(--st-ink);
   font-family: var(--st-font-mono);
-  font-size: 13.5px;
+  font-size: 13px;
   font-weight: 650;
-  line-height: 1.45;
+  line-height: 1.4;
   overflow-wrap: anywhere;
 }
 
 .st-mcard-progress {
   display: grid;
-  gap: 6px;
+  gap: 5px;
   min-width: 0;
 }
 
@@ -282,7 +281,7 @@ button.st-mcard__main:focus-visible {
 }
 
 .st-mcard-progress__track {
-  height: 6px;
+  height: 5px;
   overflow: hidden;
   border-radius: 999px;
   background: var(--st-bg-sink);
@@ -292,5 +291,21 @@ button.st-mcard__main:focus-visible {
   display: block;
   height: 100%;
   border-radius: 999px;
+}
+
+.st-mcard .el-tag.st-pill {
+  height: 21px;
+  padding: 0 7px;
+  font-size: 11px;
+}
+
+.st-mcard .el-tag.st-pill.st-pill--compact {
+  height: 20px;
+  padding: 0 6px;
+  font-size: 10.5px;
+}
+
+.st-mcard__footer .el-switch.st-el-switch {
+  height: 36px;
 }
 </style>

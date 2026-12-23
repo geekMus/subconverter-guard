@@ -3523,7 +3523,7 @@
   .st-mobile-list-items {
     display: flex;
     flex-direction: column;
-    gap: 10px;
+    gap: 8px;
     margin: 0;
     padding: 0;
     list-style: none;
@@ -3539,10 +3539,11 @@
     flex-direction: column;
     align-items: center;
     justify-content: center;
-    min-height: 180px;
-    padding: 24px 16px;
+    gap: 6px;
+    min-height: 160px;
+    padding: 20px 16px;
     border: 1px dashed var(--st-line-2);
-    border-radius: 14px;
+    border-radius: 12px;
     background: var(--st-bg);
     color: var(--st-ink-3);
     font-size: 13px;
@@ -3551,9 +3552,9 @@
     display: flex;
     flex-direction: column;
     gap: 8px;
-    padding: 14px;
+    padding: 12px;
     border: 1px solid var(--st-line);
-    border-radius: 14px;
+    border-radius: 12px;
     background: var(--st-bg);
   }
   .st-mobile-list .el-button.st-el-icon-btn {

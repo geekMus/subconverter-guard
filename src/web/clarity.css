@@ -853,10 +853,6 @@
     padding: 10px 0;
   }
 
-  .st-mobile-list-item {
-    padding: 14px;
-  }
-
   .st-mobile-list .el-button.st-el-icon-btn {
     width: 40px;
     height: 40px;
@@ -1085,7 +1081,7 @@
     overflow: visible;
   }
   .st-table-card {
-    gap: 10px;
+    gap: 8px;
     border: 0;
     border-radius: 0;
     background: transparent;
@@ -1099,29 +1095,54 @@
     border-radius: 12px;
     background: var(--st-bg);
   }
-  .st-card:not(.st-table-card) .st-mobile-list {
-    padding: 12px;
-  }
+  /* 嵌入卡片或弹窗内的移动列表使用分隔行，不再嵌套独立卡片 */
+  .st-card:not(.st-table-card) .st-mobile-list,
   .st-el-dialog .st-mobile-list {
-    padding: 12px;
+    padding: 0;
+  }
+  .st-card:not(.st-table-card) .st-mobile-list-items,
+  .st-el-dialog .st-mobile-list-items {
+    gap: 0;
+  }
+  .st-card:not(.st-table-card) .st-mobile-list-item + .st-mobile-list-item,
+  .st-el-dialog .st-mobile-list-item + .st-mobile-list-item {
+    border-top: 1px solid var(--st-line);
   }
   .st-card:not(.st-table-card) .st-mobile-list-item .st-mcard,
   .st-el-dialog .st-mobile-list-item .st-mcard {
-    border-color: var(--st-line);
-    background: var(--st-bg-soft);
+    border: 0;
+    border-radius: 0;
+    background: transparent;
     box-shadow: none;
+  }
+  .st-card:not(.st-table-card) .st-mobile-list-item .st-mcard.is-active,
+  .st-el-dialog .st-mobile-list-item .st-mcard.is-active {
+    box-shadow: inset 0 0 0 2px var(--st-brand-soft);
+  }
+  .st-card:not(.st-table-card) .st-mobile-list-item .st-mcard__main {
+    padding: 10px 14px;
+  }
+  .st-el-dialog .st-mobile-list-item .st-mcard__main {
+    padding: 10px 12px;
   }
   .st-card:not(.st-table-card) .st-mobile-list-item .st-mcard__footer,
   .st-el-dialog .st-mobile-list-item .st-mcard__footer {
-    background: color-mix(in srgb, var(--st-bg) 55%, var(--st-bg-soft));
+    padding: 4px 8px 4px 14px;
+    background: transparent;
+  }
+  .st-el-dialog .st-mobile-list-item .st-mcard__footer {
+    padding: 4px 8px 4px 12px;
   }
   .st-card:not(.st-table-card) .st-mobile-list-empty,
   .st-el-dialog .st-mobile-list-empty {
-    border-style: solid;
-    background: var(--st-bg-soft);
+    min-height: 140px;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
   }
   .st-card:not(.st-table-card) .st-mobile-list-skeleton,
   .st-el-dialog .st-mobile-list-skeleton {
+    margin: 10px 12px;
     background: var(--st-bg-soft);
   }
 }
