@@ -320,7 +320,14 @@ const activeGroupIndex = computed(() => {
   const name = activeGroup.value?.name;
   return name ? allGroups.value.findIndex((group) => group.name === name) : -1;
 });
-const defaultItem = computed(() => form.remoteConfigs[0] ?? null);
+const defaultIndex = computed(() => {
+  const flagged = form.remoteConfigs.findIndex((item) => item.isDefault);
+  if (flagged >= 0) return flagged;
+  return form.remoteConfigs.length > 0 ? 0 : -1;
+});
+const defaultItem = computed(() =>
+  defaultIndex.value >= 0 ? (form.remoteConfigs[defaultIndex.value] ?? null) : null,
+);
 
 watch(
   visibleGroups,
@@ -333,7 +340,7 @@ watch(
 );
 
 function isDefaultGroup(name: string): boolean {
-  return form.remoteConfigs[0]?.group === name;
+  return Boolean(defaultItem.value && defaultItem.value.group === name);
 }
 
 function groupedItems(): Array<{ name: string; items: RemoteConfigItem[] }> {
@@ -403,18 +410,13 @@ function moveConfig(entry: RemoteConfigEntry, direction: -1 | 1) {
 }
 
 function setDefaultConfig(entry: RemoteConfigEntry) {
-  if (entry.index === 0) return;
+  if (entry.index === defaultIndex.value) return;
   const target = form.remoteConfigs[entry.index];
   if (!target) return;
-  const groups = groupedItems();
-  const groupIndex = groups.findIndex((group) => group.items.includes(target));
-  if (groupIndex < 0) return;
-  const [group] = groups.splice(groupIndex, 1);
-  if (!group) return;
-  group.items = [target, ...group.items.filter((item) => item !== target)];
-  groups.unshift(group);
-  writeGroupedItems(groups);
-  activeGroupName.value = target.group;
+  form.remoteConfigs = form.remoteConfigs.map((item, index) => ({
+    ...item,
+    isDefault: index === entry.index,
+  }));
   emit("notify", `已将「${target.label}」设为公开页默认配置，保存后生效`, "ok");
 }
 
@@ -630,14 +632,17 @@ function submitConfigEditor() {
     configFormError.value = error;
     return;
   }
+  const editingIndex = configDialogMode.value === "edit" ? editingConfigIndex.value : null;
+  const wasDefault = editingIndex !== null && editingIndex === defaultIndex.value;
   const next: RemoteConfigItem = {
     group: configForm.group.trim(),
     label: configForm.label.trim(),
     url: configForm.url.trim(),
     tags: normalizedConfigTags(),
+    ...(wasDefault ? { isDefault: true } : {}),
   };
   if (configDialogMode.value === "edit") {
-    const index = editingConfigIndex.value;
+    const index = editingIndex;
     const removed = index === null ? null : (form.remoteConfigs[index] ?? null);
     if (removed) {
       const groups = groupedItems();
@@ -742,7 +747,7 @@ function requestDeleteGroup(name: string) {
     kind: "group",
     name,
     count: group.total,
-    hasDefault: form.remoteConfigs[0]?.group === name,
+    hasDefault: defaultItem.value?.group === name,
   };
 }
 
@@ -874,6 +879,7 @@ function settingsPayload(): RuntimeSettings {
         text: tag.text.trim(),
         color: normalizeHexColor(tag.color) ?? tag.color.trim(),
       })),
+      isDefault: Boolean(item.isDefault),
     })),
     remoteConfigTagPalette: (f.remoteConfigTagPalette ?? d.remoteConfigTagPalette).map(
       (color) => normalizeHexColor(color) ?? color,
@@ -1084,7 +1090,7 @@ onMounted(() => {
           </header>
           <div class="st-settings-section-body st-rc-body">
             <p class="st-hint !mt-0">
-              公开页的远程配置按分组展示，每组第一条配置默认选中；可为子项设置「推荐」等标签，修改后保存生效。
+              公开页的远程配置按分组展示，默认项在公开页默认选中；可为子项设置「推荐」等标签，修改后保存生效。
             </p>
             <p v-if="fieldErrors.remoteConfigs" class="st-field-error" role="alert">
               {{ fieldErrors.remoteConfigs }}
@@ -1196,13 +1202,12 @@ onMounted(() => {
                     v-for="entry in activeGroup.entries"
                     :key="entry.index"
                     class="st-rc-item"
-                    :class="{ 'is-default': entry.index === 0 }"
                   >
                     <div class="st-rc-item-main">
                       <div class="st-rc-item-title">
                         <span class="st-rc-item-name" :title="entry.item.label">{{ entry.item.label }}</span>
                         <el-tag
-                          v-if="entry.index === 0"
+                          v-if="entry.index === defaultIndex"
                           class="st-pill st-pill--compact st-rc-default-tag"
                         >
                           默认
@@ -1240,7 +1245,7 @@ onMounted(() => {
                         </el-button>
                       </div>
                       <UiButton
-                        v-if="entry.index !== 0"
+                        v-if="entry.index !== defaultIndex"
                         type="button"
                         variant="quiet"
                         size="sm"
@@ -2049,9 +2054,6 @@ onMounted(() => {
 }
 .st-rc-item + .st-rc-item {
   border-top: 1px solid var(--st-line);
-}
-.st-rc-item.is-default {
-  background: color-mix(in srgb, var(--st-brand-soft) 48%, transparent);
 }
 .st-rc-item-main {
   flex: 1 1 240px;

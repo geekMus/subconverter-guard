@@ -3480,12 +3480,14 @@ mod tests {
                     text: "推荐".into(),
                     color: "#2563eb".into(),
                 }],
+                is_default: false,
             },
             crate::models::RemoteConfigItem {
                 group: "自定义".into(),
                 label: "备用配置".into(),
                 url: "https://example.com/backup.ini".into(),
                 tags: vec![],
+                is_default: true,
             },
         ];
         settings.remote_config_tag_palette = vec!["#112233".into(), "#445566".into()];

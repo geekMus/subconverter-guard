@@ -1138,7 +1138,9 @@ async fn public_converter_config(State(state): State<AppState>) -> Response {
     let remote_configs = grouped_public_remote_configs(&settings.remote_configs);
     let default_remote_config = settings
         .remote_configs
-        .first()
+        .iter()
+        .find(|item| item.is_default)
+        .or_else(|| settings.remote_configs.first())
         .map(|item| item.url.clone())
         .unwrap_or_default();
     let mut res = Json(serde_json::json!({
@@ -5861,6 +5863,91 @@ mod tests {
             .unwrap();
         assert!(public_empty["remoteConfigs"].as_array().unwrap().is_empty());
         assert_eq!(public_empty["defaultRemoteConfig"], "");
+    }
+
+    #[tokio::test]
+    async fn admin_remote_config_default_flag_preserves_order_and_updates_public_default() {
+        let (state, public_base, admin_base, client) = test_admin_state().await;
+        let auth = |req: reqwest::RequestBuilder| req.bearer_auth("test-admin-secret");
+        let mut settings: serde_json::Value = auth(
+            client.get(format!("{admin_base}/api/admin/settings")),
+        )
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+        settings["remoteConfigs"] = json!([
+            {"group": "分组 A", "label": "A1", "url": "https://example.com/a1.ini"},
+            {"group": "分组 B", "label": "B1", "url": "https://example.com/b1.ini"},
+            {"group": "分组 C", "label": "C1", "url": "https://example.com/c1.ini"},
+            {"group": "分组 B", "label": "B2", "url": "https://example.com/b2.ini", "isDefault": true}
+        ]);
+        let saved: serde_json::Value = auth(
+            client.put(format!("{admin_base}/api/admin/settings")),
+        )
+        .json(&settings)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+        assert_eq!(saved["remoteConfigs"][0]["isDefault"], false);
+        assert_eq!(saved["remoteConfigs"][3]["isDefault"], true);
+        assert_eq!(saved["remoteConfigs"][1]["group"], "分组 B");
+        assert_eq!(saved["remoteConfigs"][3]["group"], "分组 B");
+
+        let public_config: serde_json::Value = client
+            .get(format!("{public_base}/api/public/config"))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        let groups = public_config["remoteConfigs"].as_array().unwrap();
+        let labels: Vec<&str> = groups
+            .iter()
+            .map(|group| group["label"].as_str().unwrap())
+            .collect();
+        assert_eq!(labels, vec!["分组 A", "分组 B", "分组 C"]);
+        assert_eq!(
+            groups[1]["options"][0]["value"],
+            "https://example.com/b1.ini"
+        );
+        assert_eq!(
+            groups[1]["options"][1]["value"],
+            "https://example.com/b2.ini"
+        );
+        assert_eq!(
+            public_config["defaultRemoteConfig"],
+            "https://example.com/b2.ini"
+        );
+
+        settings["remoteConfigs"] = json!([
+            {"group": "分组 A", "label": "A1", "url": "https://example.com/a1.ini"},
+            {"group": "分组 B", "label": "B1", "url": "https://example.com/b1.ini"}
+        ]);
+        auth(client.put(format!("{admin_base}/api/admin/settings")))
+            .json(&settings)
+            .send()
+            .await
+            .unwrap();
+        let public_fallback: serde_json::Value = client
+            .get(format!("{public_base}/api/public/config"))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(
+            public_fallback["defaultRemoteConfig"],
+            "https://example.com/a1.ini"
+        );
+        assert_eq!(state.get_settings().remote_configs.len(), 2);
     }
 
     #[tokio::test]

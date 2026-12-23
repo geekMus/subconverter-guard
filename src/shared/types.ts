@@ -180,6 +180,8 @@ export interface RemoteConfigItem {
   label: string;
   url: string;
   tags?: RemoteConfigTag[];
+  /** Explicit public-page default; falls back to the first entry when none is flagged. */
+  isDefault?: boolean;
 }
 
 export interface RemoteConfigOption {
