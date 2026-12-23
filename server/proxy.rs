@@ -501,6 +501,7 @@ async fn dispatch_upstream(
                                 | "x-real-ip"
                                 | "forwarded"
                                 | "user-agent"
+                                | "x-subgate-hop"
                         )
                     {
                         continue;
@@ -511,6 +512,7 @@ async fn dispatch_upstream(
                     req_builder = req_builder.header("user-agent", user_agent);
                 }
                 req_builder = req_builder
+                    .header(crate::short_links::SUBGATE_HOP_HEADER, "1")
                     .header("x-forwarded-for", client_ip)
                     .header("x-real-ip", client_ip);
                 if *method != Method::GET && *method != Method::HEAD && !body_bytes.is_empty() {
@@ -1085,6 +1087,26 @@ async fn handle_guarded_request(
             .header("x-subgate-action", decision.action.as_str())
             .body(Body::from(decision.message))
             .unwrap();
+    }
+
+    if headers.contains_key(crate::short_links::SUBGATE_HOP_HEADER) {
+        return mask_block_response(
+            state,
+            &meta,
+            StatusCode::BAD_REQUEST,
+            "不支持嵌套调用本站转换接口，请直接填写原始订阅地址",
+        );
+    }
+    let own_authorities = crate::short_links::own_gateway_authorities(
+        headers,
+        &settings,
+        Some(&state.config.host),
+        Some(state.config.port),
+    );
+    if let Some(message) =
+        crate::short_links::find_self_referential_source(query_raw, &own_authorities)
+    {
+        return mask_block_response(state, &meta, StatusCode::BAD_REQUEST, message);
     }
 
     let mask_enabled = settings.node_mask_enabled;

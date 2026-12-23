@@ -32,7 +32,8 @@ use crate::proxy::{
     is_guarded_path,
 };
 use crate::short_links::{
-    CreateShortLinkError, create_or_reuse_public_short_link, normalize_lookup_code,
+    CreateShortLinkError, create_or_reuse_public_short_link, find_self_referential_source,
+    normalize_lookup_code, normalize_short_link_target, own_gateway_authorities,
     split_target_path,
 };
 use crate::upstream::{BackendPool, build_pool_from_records, probe_backend};
@@ -1176,6 +1177,18 @@ async fn create_public_short_link(
     let settings = state.get_settings();
     if !settings.short_link_enabled {
         return json_error_response(StatusCode::FORBIDDEN, "本站已关闭短链功能");
+    }
+    if let Ok(normalized) = normalize_short_link_target(&input.target_path) {
+        let own = own_gateway_authorities(
+            &headers,
+            &settings,
+            Some(&state.config.host),
+            Some(state.config.port),
+        );
+        let (_, query) = split_target_path(&normalized);
+        if let Some(message) = find_self_referential_source(query, &own) {
+            return json_error_response(StatusCode::BAD_REQUEST, message);
+        }
     }
     let client_ip = public_client_ip(&settings, &headers, addr);
     if !state

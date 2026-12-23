@@ -2277,7 +2277,9 @@ pub async fn prepare_masked_request(
             if let Some(ua) = upstream_user_agent(headers) {
                 req = req.header("user-agent", ua);
             }
-            req = req.header("accept", "*/*");
+            req = req
+                .header("accept", "*/*")
+                .header(crate::short_links::SUBGATE_HOP_HEADER, "1");
             let resp = req.send().await.map_err(|_| {
                 let msg = format!("拉取原订阅失败（来源 {}）", idx + 1);
                 let _ = service.tracker.finish_failure(task_id, &msg);
@@ -2573,6 +2575,7 @@ mod tests {
                     let callback_url = params.get("url").cloned().unwrap_or_default();
                     let fetched = fetch_client()
                         .get(&callback_url)
+                        .header(crate::short_links::SUBGATE_HOP_HEADER, "1")
                         .send()
                         .await
                         .unwrap()
@@ -2696,6 +2699,28 @@ mod tests {
         let events = recent[0]["events"].as_array().unwrap();
         assert!(events.iter().any(|event| event["stage"] == "restore"));
         assert!(events.iter().any(|event| event["stage"] == "done"));
+
+        let nested_url = format!("http://{public_addr}/d/abc12345");
+        let nested_query = url::form_urlencoded::Serializer::new(String::new())
+            .append_pair("target", "clash")
+            .append_pair("url", &nested_url)
+            .finish();
+        let nested = client
+            .get(format!("http://{public_addr}/sub?{nested_query}"))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(nested.status(), StatusCode::BAD_REQUEST);
+        assert!(nested.text().await.unwrap().contains("不能填写本站转换链接"));
+
+        let hop = client
+            .get(format!("http://{public_addr}/sub?{query}"))
+            .header("x-subgate-hop", "1")
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(hop.status(), StatusCode::BAD_REQUEST);
+        assert_eq!(sub_hits.load(Ordering::SeqCst), 1);
     }
 
 }

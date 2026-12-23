@@ -341,6 +341,195 @@ pub fn create_or_reuse_public_short_link(
     ))
 }
 
+/// 内部标记头：网关转发到后端或网关代拉订阅时附加，后端抓取订阅若指回本站
+/// 会把该请求头带回公网入口，入口据此拒绝嵌套调用。
+pub const SUBGATE_HOP_HEADER: &str = "x-subgate-hop";
+
+fn normalize_host(raw: &str) -> String {
+    raw.trim().trim_matches(['[', ']']).to_ascii_lowercase()
+}
+
+fn authority_with_port(host: &str, port: Option<u16>) -> Option<String> {
+    let host = normalize_host(host);
+    if host.is_empty() {
+        return None;
+    }
+    match port {
+        Some(80) | Some(443) | None => Some(host),
+        Some(p) => Some(format!("{host}:{p}")),
+    }
+}
+
+fn authority_from_url(raw: &str) -> Option<String> {
+    let parsed = Url::parse(raw.trim()).ok()?;
+    if !matches!(parsed.scheme(), "http" | "https") {
+        return None;
+    }
+    let host = parsed.host_str()?;
+    match parsed.port() {
+        Some(port) => authority_with_port(host, Some(port)),
+        None => Some(normalize_host(host)),
+    }
+}
+
+fn authority_from_host_header(raw: &str) -> Option<String> {
+    let value = raw.split(',').next()?.trim().to_ascii_lowercase();
+    if value.is_empty() {
+        return None;
+    }
+    let (host, port) = if let Some(rest) = value.strip_prefix('[') {
+        let (host, tail) = rest.split_once(']')?;
+        let port = tail.strip_prefix(':').and_then(|p| p.parse::<u16>().ok());
+        (host.to_string(), port)
+    } else if let Some((host, port_raw)) = value.rsplit_once(':')
+        && !host.is_empty()
+        && !port_raw.is_empty()
+        && port_raw.chars().all(|c| c.is_ascii_digit())
+    {
+        (host.to_string(), port_raw.parse::<u16>().ok())
+    } else {
+        (value, None)
+    };
+    let host = normalize_host(&host);
+    if host.is_empty() {
+        None
+    } else if matches!(port, Some(80) | Some(443) | None) {
+        Some(host)
+    } else {
+        Some(format!("{host}:{}", port.unwrap()))
+    }
+}
+
+/// 收集当前站点可能被用作“订阅源”的自身授权地址（host 或 host:port）。
+pub fn own_gateway_authorities(
+    headers: &axum::http::HeaderMap,
+    settings: &crate::models::RuntimeSettings,
+    bind_host: Option<&str>,
+    bind_port: Option<u16>,
+) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut push = |value: Option<String>| {
+        if let Some(value) = value
+            && !out.contains(&value)
+        {
+            out.push(value);
+        }
+    };
+    if let Some(host) = headers.get("host").and_then(|v| v.to_str().ok()) {
+        push(authority_from_host_header(host));
+    }
+    if settings.trust_proxy
+        && let Some(forwarded) = headers.get("x-forwarded-host").and_then(|v| v.to_str().ok())
+    {
+        push(authority_from_host_header(forwarded));
+    }
+    push(authority_from_url(&settings.short_link_public_base_url));
+    push(authority_from_url(&settings.node_mask_public_base_url));
+    if let Some(port) = bind_port {
+        push(authority_with_port("127.0.0.1", Some(port)));
+        push(authority_with_port("localhost", Some(port)));
+        push(authority_with_port("::1", Some(port)));
+        if let Some(host) = bind_host.map(str::trim).filter(|h| {
+            !h.is_empty() && !matches!(*h, "0.0.0.0" | "::" | "[::]")
+        }) {
+            push(authority_with_port(host, Some(port)));
+        }
+    }
+    out
+}
+
+fn is_self_referential_path(path: &str) -> bool {
+    let lower = path.trim().to_ascii_lowercase();
+    lower == "/sub"
+        || lower.starts_with("/d/")
+        || lower.starts_with("/__sg/f/")
+        || matches!(lower.as_str(), "/sub2clashr" | "/surge2clash" | "/convert")
+}
+
+fn decode_source_query_value(value: &str) -> String {
+    let direct = value.to_string();
+    if direct.contains("://") || direct.starts_with("data:") {
+        return direct;
+    }
+    let decoded = percent_encoding::percent_decode_str(&direct)
+        .decode_utf8_lossy()
+        .into_owned();
+    if decoded.contains("://") || decoded.starts_with("data:") {
+        decoded
+    } else {
+        direct
+    }
+}
+
+fn source_from_part(part: &str) -> String {
+    let trimmed = part.trim();
+    if let Some(rest) = trimmed.strip_prefix("tag:")
+        && let Some((_, link)) = rest.split_once(',')
+    {
+        link.trim().to_string()
+    } else {
+        trimmed.to_string()
+    }
+}
+
+/// 判断查询参数中的 url / config 是否指向本站转换入口（短链、/sub、脱敏回调等）。
+/// 返回 Some(错误提示) 表示应当拒绝。
+pub fn find_self_referential_source(
+    query_raw: &str,
+    own_authorities: &[String],
+) -> Option<&'static str> {
+    for (key, value) in url::form_urlencoded::parse(query_raw.as_bytes()) {
+        let lower = key.to_ascii_lowercase();
+        if lower != "url" && lower != "config" {
+            continue;
+        }
+        let decoded = decode_source_query_value(&value);
+        let sources: Vec<String> = if lower == "url" {
+            decoded
+                .split('|')
+                .map(str::trim)
+                .filter(|part| !part.is_empty())
+                .map(source_from_part)
+                .collect()
+        } else {
+            decoded
+                .split('|')
+                .map(str::trim)
+                .filter(|part| !part.is_empty())
+                .map(str::to_string)
+                .collect()
+        };
+        for source in sources {
+            if source.is_empty() || source.starts_with("data:") {
+                continue;
+            }
+            if source.starts_with("/d/")
+                || source == "/sub"
+                || source.starts_with("/sub?")
+                || source.starts_with("/__sg/f/")
+            {
+                return Some("订阅地址不能填写本站转换链接或短链，请直接填写原始订阅地址");
+            }
+            let Ok(parsed) = Url::parse(&source) else {
+                continue;
+            };
+            if !matches!(parsed.scheme(), "http" | "https") {
+                continue;
+            }
+            if !is_self_referential_path(parsed.path()) {
+                continue;
+            }
+            let Some(authority) = authority_from_url(&source) else {
+                continue;
+            };
+            if own_authorities.iter().any(|own| own == &authority) {
+                return Some("订阅地址不能填写本站转换链接或短链，请直接填写原始订阅地址");
+            }
+        }
+    }
+    None
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -413,5 +602,41 @@ mod tests {
         );
         assert!(normalize_public_base_url("https://example.com/app").is_err());
         assert!(normalize_public_base_url("ftp://example.com").is_err());
+    }
+
+    #[test]
+    fn self_referential_subscription_sources_are_rejected() {
+        let own = vec!["sub.example.com".to_string(), "127.0.0.1:27100".to_string()];
+        for bad in [
+            "target=clash&url=https%3A%2F%2Fsub.example.com%2Fd%2Fabc12345",
+            "target=clash&url=http%3A%2F%2F127.0.0.1%3A27100%2Fsub%3Ftarget%3Dclash%26url%3Dx",
+            "target=clash&url=https%3A%2F%2Fsub.example.com%2F__sg%2Ff%2Ftoken",
+            "target=clash&url=https%3A%2F%2Fprovider.example.com%2Fapi%7Ctag%3AHK%2Chttps%3A%2F%2Fsub.example.com%2Fd%2Fabc",
+            "target=clash&url=%2Fd%2Fabc12345",
+            "target=clash&url=https%3A%2F%2Fprovider.example.com%2Fsub&config=https%3A%2F%2Fsub.example.com%2Fsub%3Fx%3D1",
+        ] {
+            assert!(
+                find_self_referential_source(bad, &own).is_some(),
+                "should reject {bad}"
+            );
+        }
+        for ok in [
+            "target=clash&url=https%3A%2F%2Fprovider.example.com%2Fsub%3Ftoken%3Dabc",
+            "target=clash&url=https%3A%2F%2Fprovider.example.com%2Fd%2Fabc",
+            "target=clash&url=https%3A%2F%2Fsub.example.com%2Fapi%2Fv1%2Fsubscribe%3Ftoken%3Dabc",
+            "target=clash&url=https%3A%2F%2Fsub.example.com%3A8443%2Fd%2Fabc",
+            "target=clash&url=data%3Atext%2Fplain%3Bbase64%2CAAAA",
+        ] {
+            assert!(
+                find_self_referential_source(ok, &own).is_none(),
+                "should allow {ok}"
+            );
+        }
+        let mut headers = axum::http::HeaderMap::new();
+        headers.insert("host", axum::http::HeaderValue::from_static("Sub.Example.com"));
+        let settings = crate::models::RuntimeSettings::default();
+        let authorities = own_gateway_authorities(&headers, &settings, Some("0.0.0.0"), Some(27100));
+        assert!(authorities.contains(&"sub.example.com".to_string()));
+        assert!(authorities.contains(&"127.0.0.1:27100".to_string()));
     }
 }

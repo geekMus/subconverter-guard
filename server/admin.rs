@@ -34,7 +34,9 @@ use crate::models::{
 };
 use crate::short_links::{
     CreateShortLinkError, SHORT_LINK_MAX_TTL_DAYS, create_short_link_record,
-    normalize_public_base_url, normalize_ttl_days, sanitize_short_link_note, short_link_expiry,
+    find_self_referential_source, normalize_public_base_url, normalize_short_link_target,
+    normalize_ttl_days, own_gateway_authorities, sanitize_short_link_note, short_link_expiry,
+    split_target_path,
 };
 use crate::upstream::{Backend, encrypt_token, probe_backend};
 
@@ -1384,6 +1386,18 @@ pub async fn create_short_link_handler(
         return r;
     }
     let settings = state.get_settings();
+    if let Ok(normalized) = normalize_short_link_target(&input.target_path) {
+        let own = own_gateway_authorities(
+            &headers,
+            &settings,
+            Some(&state.config.host),
+            Some(state.config.port),
+        );
+        let (_, query) = split_target_path(&normalized);
+        if let Some(message) = find_self_referential_source(query, &own) {
+            return err_response(StatusCode::BAD_REQUEST, message);
+        }
+    }
     let now = now_ms();
     match create_short_link_record(
         &state.db,
