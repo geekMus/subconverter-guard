@@ -170,15 +170,22 @@ export interface StorageCleanupResult {
   storage: StorageOverview;
 }
 
+export interface RemoteConfigTag {
+  text: string;
+  color: string;
+}
+
 export interface RemoteConfigItem {
   group: string;
   label: string;
   url: string;
+  tags?: RemoteConfigTag[];
 }
 
 export interface RemoteConfigOption {
   label: string;
   value: string;
+  tags?: RemoteConfigTag[];
 }
 
 export interface RemoteConfigGroup {
@@ -215,6 +222,7 @@ export interface RuntimeSettings {
   shortLinkPublicBaseUrl: string;
   shortLinkCreatePerMinute: number;
   remoteConfigs: RemoteConfigItem[];
+  remoteConfigTagPalette: string[];
 }
 
 export interface ShortLinkRecord {

@@ -1,5 +1,14 @@
 <script setup lang="ts">
-import type { RemoteConfigItem, RuntimeSettings } from "@shared/types";
+import {
+  DEFAULT_REMOTE_CONFIG_TAG_PALETTE,
+  REMOTE_CONFIG_MAX_TAGS,
+  REMOTE_CONFIG_TAG_PALETTE_MAX,
+  REMOTE_CONFIG_TAG_TEXT_MAX,
+  copyRemoteConfigTags,
+  normalizeHexColor,
+  tagStyle,
+} from "@shared/remoteConfig";
+import type { RemoteConfigItem, RemoteConfigTag, RuntimeSettings } from "@shared/types";
 import type { UploadFile } from "element-plus";
 import {
   ArrowDown,
@@ -62,6 +71,7 @@ const VALIDATED_FIELDS = [
   "shortLinkDefaultTtlDays",
   "shortLinkCreatePerMinute",
   "shortLinkPublicBaseUrl",
+  "remoteConfigTagPalette",
 ] as const;
 
 function clearFieldErrors() {
@@ -82,6 +92,15 @@ watch(
   () => form.remoteConfigs,
   () => {
     delete fieldErrors.remoteConfigs;
+    saveError.value = "";
+  },
+  { deep: true },
+);
+
+watch(
+  () => form.remoteConfigTagPalette,
+  () => {
+    delete fieldErrors.remoteConfigTagPalette;
     saveError.value = "";
   },
   { deep: true },
@@ -283,7 +302,9 @@ const visibleGroups = computed<RemoteConfigGroupView[]>(() => {
     }
     const entries = group.entries.filter(
       (entry) =>
-        entry.item.label.toLowerCase().includes(query) || entry.item.url.toLowerCase().includes(query),
+        entry.item.label.toLowerCase().includes(query) ||
+        entry.item.url.toLowerCase().includes(query) ||
+        (entry.item.tags ?? []).some((tag) => tag.text.toLowerCase().includes(query)),
     );
     if (entries.length > 0) result.push({ ...group, entries, matched: entries.length });
   }
@@ -425,14 +446,40 @@ function remoteItemError(item: RemoteConfigItem): string {
   if (url.length > 1024) return "配置地址不能超过 1024 个字符";
   if (/\s/.test(url)) return "配置地址中不能包含空格";
   if (!isValidHttpUrl(url)) return "配置地址需为有效的 http(s) 链接";
+  const tags = item.tags ?? [];
+  if (tags.length > REMOTE_CONFIG_MAX_TAGS) return `标签最多 ${REMOTE_CONFIG_MAX_TAGS} 个`;
+  const seen = new Set<string>();
+  for (const tag of tags) {
+    const text = tag.text.trim();
+    if (!text) return "标签文字不能为空";
+    if ([...text].length > REMOTE_CONFIG_TAG_TEXT_MAX) {
+      return `标签文字不能超过 ${REMOTE_CONFIG_TAG_TEXT_MAX} 个字符`;
+    }
+    if (/[\u0000-\u001f\u007f]/.test(text)) return "标签文字不能包含控制字符";
+    if (!normalizeHexColor(tag.color)) return "标签颜色需为 #RRGGBB 格式";
+    if (seen.has(text)) return `标签「${text}」重复`;
+    seen.add(text);
+  }
   return "";
 }
 
 const configDialogOpen = ref(false);
 const configDialogMode = ref<"create" | "edit" | "group">("create");
 const editingConfigIndex = ref<number | null>(null);
-const configForm = reactive({ group: "", label: "", url: "" });
+const configForm = reactive({
+  group: "",
+  label: "",
+  url: "",
+  tags: [] as RemoteConfigTag[],
+});
 const configFormError = ref("");
+const defaultTagPalette = [...DEFAULT_REMOTE_CONFIG_TAG_PALETTE];
+const presetTagColors = computed(() => {
+  const colors = (form.remoteConfigTagPalette ?? [])
+    .map((color) => normalizeHexColor(color))
+    .filter((color): color is string => Boolean(color));
+  return colors.length ? colors : defaultTagPalette;
+});
 const groupNameOptions = computed(() => allGroups.value.map((group) => group.name));
 const configDialogTitle = computed(() => {
   if (configDialogMode.value === "group") return "新增分组";
@@ -441,9 +488,50 @@ const configDialogTitle = computed(() => {
 });
 const configDialogDescription = computed(() => {
   if (configDialogMode.value === "group") return "新建分组并添加第一条配置，保存后在公开页生效。";
-  if (configDialogMode.value === "edit") return "修改所属分组、名称或配置地址，保存后生效。";
-  return "填写所属分组、名称和配置地址，保存后在公开页生效。";
+  if (configDialogMode.value === "edit") return "修改所属分组、名称、配置地址或标签，保存后生效。";
+  return "填写所属分组、名称、配置地址和可选标签，保存后在公开页生效。";
 });
+
+const TAG_PALETTE_SUGGESTIONS = [
+  ...DEFAULT_REMOTE_CONFIG_TAG_PALETTE,
+  "#0ea5e9",
+  "#f97316",
+  "#84cc16",
+  "#8b5cf6",
+];
+
+function addPaletteColor() {
+  if (form.remoteConfigTagPalette.length >= REMOTE_CONFIG_TAG_PALETTE_MAX) return;
+  const used = new Set(form.remoteConfigTagPalette.map((color) => normalizeHexColor(color) ?? color));
+  const next =
+    TAG_PALETTE_SUGGESTIONS.find((color) => !used.has(color)) ??
+    DEFAULT_REMOTE_CONFIG_TAG_PALETTE[form.remoteConfigTagPalette.length % DEFAULT_REMOTE_CONFIG_TAG_PALETTE.length] ??
+    "#2563eb";
+  form.remoteConfigTagPalette.push(next);
+}
+
+function removePaletteColor(index: number) {
+  if (form.remoteConfigTagPalette.length <= 1) return;
+  form.remoteConfigTagPalette.splice(index, 1);
+}
+
+function addConfigTag() {
+  if (configForm.tags.length >= REMOTE_CONFIG_MAX_TAGS) return;
+  configForm.tags.push({ text: "", color: presetTagColors.value[0] ?? defaultTagPalette[0] ?? "#2563eb" });
+}
+
+function removeConfigTag(index: number) {
+  configForm.tags.splice(index, 1);
+}
+
+function normalizedConfigTags(): RemoteConfigTag[] {
+  return configForm.tags
+    .map((tag) => ({
+      text: tag.text.trim(),
+      color: normalizeHexColor(tag.color) ?? tag.color.trim(),
+    }))
+    .filter((tag) => tag.text.length > 0);
+}
 
 function openConfigCreate() {
   configDialogMode.value = "create";
@@ -451,6 +539,7 @@ function openConfigCreate() {
   configForm.group = activeGroup.value?.name ?? allGroups.value[0]?.name ?? "";
   configForm.label = "";
   configForm.url = "";
+  configForm.tags = [];
   configFormError.value = "";
   configDialogOpen.value = true;
 }
@@ -461,6 +550,7 @@ function openGroupCreate() {
   configForm.group = "";
   configForm.label = "";
   configForm.url = "";
+  configForm.tags = [];
   configFormError.value = "";
   configDialogOpen.value = true;
 }
@@ -471,6 +561,7 @@ function openConfigEdit(entry: RemoteConfigEntry) {
   configForm.group = entry.item.group;
   configForm.label = entry.item.label;
   configForm.url = entry.item.url;
+  configForm.tags = copyRemoteConfigTags(entry.item.tags);
   configFormError.value = "";
   configDialogOpen.value = true;
 }
@@ -485,7 +576,12 @@ function validateConfigForm(): string {
   if (configDialogMode.value !== "edit" && form.remoteConfigs.length >= 300) {
     return "远程配置最多 300 项";
   }
-  return remoteItemError({ group, label: configForm.label, url: configForm.url });
+  return remoteItemError({
+    group,
+    label: configForm.label,
+    url: configForm.url,
+    tags: normalizedConfigTags(),
+  });
 }
 
 function submitConfigEditor() {
@@ -498,16 +594,28 @@ function submitConfigEditor() {
     group: configForm.group.trim(),
     label: configForm.label.trim(),
     url: configForm.url.trim(),
+    tags: normalizedConfigTags(),
   };
   if (configDialogMode.value === "edit") {
     const index = editingConfigIndex.value;
     const removed = index === null ? null : (form.remoteConfigs[index] ?? null);
     if (removed) {
       const groups = groupedItems();
-      for (const group of groups) group.items = group.items.filter((item) => item !== removed);
-      const targetGroup = groups.find((group) => group.name === next.group);
-      if (targetGroup) targetGroup.items.push(next);
-      else groups.push({ name: next.group, items: [next] });
+      if (removed.group === next.group) {
+        // 同分组编辑保持原位置，避免编辑首项/默认项后默认配置被改变
+        for (const group of groups) {
+          const position = group.items.indexOf(removed);
+          if (position >= 0) {
+            group.items[position] = next;
+            break;
+          }
+        }
+      } else {
+        for (const group of groups) group.items = group.items.filter((item) => item !== removed);
+        const targetGroup = groups.find((group) => group.name === next.group);
+        if (targetGroup) targetGroup.items.push(next);
+        else groups.push({ name: next.group, items: [next] });
+      }
       writeGroupedItems(groups);
       activeGroupName.value = next.group;
       emit("notify", `已更新远程配置「${next.label}」，保存后生效`, "ok");
@@ -678,6 +786,15 @@ function collectSettingsErrors(): Record<string, string> {
         "请填写 http(s)://域名[:端口] 格式的地址，不要带路径、参数或账号密码（最多 512 个字符）";
     }
   }
+  const palette = f.remoteConfigTagPalette ?? [];
+  const normalizedPalette = palette.map((color) => normalizeHexColor(color));
+  if (palette.length < 1 || palette.length > REMOTE_CONFIG_TAG_PALETTE_MAX) {
+    errors.remoteConfigTagPalette = `标签预设色板需保留 1–${REMOTE_CONFIG_TAG_PALETTE_MAX} 个颜色`;
+  } else if (normalizedPalette.some((color) => !color)) {
+    errors.remoteConfigTagPalette = "标签预设色板包含无效颜色，请使用 #RRGGBB 格式";
+  } else if (new Set(normalizedPalette).size !== normalizedPalette.length) {
+    errors.remoteConfigTagPalette = "标签预设色板颜色不能重复";
+  }
   if (f.remoteConfigs.length > 300) {
     errors.remoteConfigs = "远程配置最多 300 项";
   } else {
@@ -713,7 +830,14 @@ function settingsPayload(): RuntimeSettings {
       group: item.group.trim(),
       label: item.label.trim(),
       url: item.url.trim(),
+      tags: (item.tags ?? []).map((tag) => ({
+        text: tag.text.trim(),
+        color: normalizeHexColor(tag.color) ?? tag.color.trim(),
+      })),
     })),
+    remoteConfigTagPalette: (f.remoteConfigTagPalette ?? d.remoteConfigTagPalette).map(
+      (color) => normalizeHexColor(color) ?? color,
+    ),
   };
 }
 
@@ -737,7 +861,9 @@ async function save() {
     const message = err instanceof Error ? err.message : "未知错误";
     const field = /远程配置/.test(message)
       ? "remoteConfigs"
-      : /公开访问地址/.test(message)
+      : /色板/.test(message)
+        ? "remoteConfigTagPalette"
+        : /公开访问地址/.test(message)
         ? "shortLinkPublicBaseUrl"
         : /短链/.test(message)
           ? "shortLinkDefaultTtlDays"
@@ -902,7 +1028,7 @@ onMounted(() => {
               <el-input
                 v-model="remoteConfigSearch"
                 class="st-remote-search"
-                placeholder="搜索分组、名称或地址"
+                placeholder="搜索分组、名称、标签或地址"
                 aria-label="搜索远程配置"
                 clearable
                 :prefix-icon="Search"
@@ -916,11 +1042,53 @@ onMounted(() => {
           </header>
           <div class="st-settings-section-body st-rc-body">
             <p class="st-hint !mt-0">
-              公开页的远程配置按分组展示，每组第一条配置默认选中；修改后保存生效。
+              公开页的远程配置按分组展示，每组第一条配置默认选中；可为子项设置「推荐」等标签，修改后保存生效。
             </p>
             <p v-if="fieldErrors.remoteConfigs" class="st-field-error" role="alert">
               {{ fieldErrors.remoteConfigs }}
             </p>
+            <div class="st-rc-palette-box rounded-card border border-line bg-soft p-3.5">
+              <div class="flex flex-wrap items-start justify-between gap-3">
+                <div class="min-w-0">
+                  <h4 class="st-settings-block-title">标签预设色板</h4>
+                  <p class="st-settings-block-desc">
+                    用于远程配置标签颜色选择器的快捷色板（1–{{ REMOTE_CONFIG_TAG_PALETTE_MAX }} 个颜色），可在标签编辑中直接选用或自定义颜色。
+                  </p>
+                </div>
+                <UiButton
+                  type="button"
+                  variant="quiet"
+                  size="sm"
+                  :disabled="form.remoteConfigTagPalette.length >= REMOTE_CONFIG_TAG_PALETTE_MAX"
+                  @click="addPaletteColor"
+                >
+                  <Plus class="h-3.5 w-3.5" />
+                  添加颜色
+                </UiButton>
+              </div>
+              <div class="st-rc-palette-list">
+                <div v-for="(color, index) in form.remoteConfigTagPalette" :key="index" class="st-rc-palette-item">
+                  <el-color-picker
+                    v-model="form.remoteConfigTagPalette[index]"
+                    :predefine="defaultTagPalette"
+                    :aria-label="`预设颜色 ${index + 1}`"
+                  />
+                  <button
+                    type="button"
+                    class="st-rc-tag-remove"
+                    :disabled="form.remoteConfigTagPalette.length <= 1"
+                    :aria-label="`移除预设颜色 ${index + 1}`"
+                    :title="form.remoteConfigTagPalette.length <= 1 ? '至少保留一个预设颜色' : '移除颜色'"
+                    @click="removePaletteColor(index)"
+                  >
+                    <Trash2 class="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              </div>
+              <p v-if="fieldErrors.remoteConfigTagPalette" class="st-field-error" role="alert">
+                {{ fieldErrors.remoteConfigTagPalette }}
+              </p>
+            </div>
             <div v-if="defaultItem" class="st-rc-default-banner">
               <Star class="h-3.5 w-3.5" aria-hidden="true" />
               <span>默认选中</span>
@@ -1025,6 +1193,14 @@ onMounted(() => {
                         >
                           默认
                         </el-tag>
+                        <span
+                          v-for="(tag, tagIndex) in entry.item.tags ?? []"
+                          :key="`${entry.index}-${tagIndex}`"
+                          class="st-rc-tag"
+                          :style="tagStyle(tag.color)"
+                        >
+                          {{ tag.text }}
+                        </span>
                       </div>
                       <p class="st-rc-item-url mono" :title="entry.item.url">{{ entry.item.url }}</p>
                     </div>
@@ -1275,6 +1451,49 @@ onMounted(() => {
             autocomplete="off"
             spellcheck="false"
           />
+        </div>
+        <div class="st-rc-tag-editor">
+          <div class="st-rc-tag-editor-head">
+            <span class="st-label">标签（可选）</span>
+            <span class="st-hint">
+              如「推荐」，最多 {{ REMOTE_CONFIG_MAX_TAGS }} 个，每个标签可设置文字与颜色，会显示在公开页下拉选项与选中项中。
+            </span>
+          </div>
+          <div v-if="configForm.tags.length" class="st-rc-tag-rows">
+            <div v-for="(tag, index) in configForm.tags" :key="index" class="st-rc-tag-row">
+              <el-input
+                v-model="tag.text"
+                :maxlength="REMOTE_CONFIG_TAG_TEXT_MAX"
+                placeholder="标签文字，如 推荐"
+                :aria-label="`标签 ${index + 1} 文字`"
+                clearable
+              />
+              <el-color-picker
+                v-model="tag.color"
+                :predefine="presetTagColors"
+                :aria-label="`标签 ${index + 1} 颜色`"
+              />
+              <button
+                type="button"
+                class="st-rc-tag-remove"
+                :aria-label="`移除标签 ${index + 1}`"
+                title="移除标签"
+                @click="removeConfigTag(index)"
+              >
+                <Trash2 class="h-3.5 w-3.5" />
+              </button>
+            </div>
+          </div>
+          <UiButton
+            type="button"
+            variant="quiet"
+            size="sm"
+            :disabled="configForm.tags.length >= REMOTE_CONFIG_MAX_TAGS"
+            @click="addConfigTag"
+          >
+            <Plus class="h-3.5 w-3.5" />
+            添加标签
+          </UiButton>
         </div>
         <p v-if="configFormError" class="st-field-error" role="alert">{{ configFormError }}</p>
       </form>
@@ -1750,6 +1969,94 @@ onMounted(() => {
   border-color: var(--st-brand-line);
   background: var(--st-brand-soft);
   color: var(--st-brand-text);
+}
+.st-rc-tag {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 7px;
+  border-radius: 999px;
+  font-family: var(--st-font-display);
+  font-size: 10.5px;
+  font-weight: 650;
+  line-height: 1;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+}
+.st-rc-palette-box {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+.st-rc-palette-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.st-rc-palette-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 6px 4px 4px;
+  border: 1px solid var(--st-line);
+  border-radius: 9px;
+  background: var(--st-bg);
+}
+.st-rc-tag-editor {
+  display: grid;
+  gap: 8px;
+  padding: 10px;
+  border: 1px solid var(--st-line);
+  border-radius: 10px;
+  background: var(--st-bg-soft);
+}
+.st-rc-tag-editor-head {
+  display: grid;
+  gap: 2px;
+}
+.st-rc-tag-editor-head .st-hint {
+  margin: 0;
+}
+.st-rc-tag-rows {
+  display: grid;
+  gap: 8px;
+}
+.st-rc-tag-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.st-rc-tag-row .el-input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.st-rc-tag-row .el-color-picker {
+  flex: none;
+}
+.st-rc-tag-remove {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--st-ink-3);
+  cursor: pointer;
+  transition:
+    background-color 120ms var(--st-ease),
+    color 120ms var(--st-ease);
+}
+.st-rc-tag-remove:hover:not(:disabled) {
+  background: var(--st-danger-soft);
+  color: var(--st-danger);
+}
+.st-rc-tag-remove:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
 }
 .st-rc-panel-empty {
   display: flex;

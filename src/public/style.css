@@ -677,6 +677,63 @@ html.pub-textarea-resizing body {
   min-width: 0;
 }
 
+.pub-select-popper .el-select-dropdown__item > .pub-remote-option {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  min-width: 0;
+}
+
+.pub-remote-option__label {
+  min-width: 0;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.pub-remote-tags {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  flex: 0 0 auto;
+}
+
+.pub-remote-tag {
+  display: inline-flex;
+  align-items: center;
+  height: 18px;
+  padding: 0 6px;
+  border-radius: 999px;
+  font-family: var(--pub-display);
+  font-size: 10.5px;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+}
+
+.pub-remote-selected {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  width: 100%;
+}
+
+.pub-remote-selected__label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pub-remote-selected .pub-remote-tag {
+  height: 16px;
+  padding: 0 5px;
+  font-size: 9.5px;
+}
+
 .pub-select-popper .el-select-dropdown__item.is-hovering {
   background: var(--pub-panel-bg);
   color: var(--pub-ink);

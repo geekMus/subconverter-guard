@@ -2,7 +2,13 @@
   {
     "group": "CM规则",
     "label": "CM_Online 默认版 识别港美地区(与Github同步)",
-    "url": "https://raw.githubusercontent.com/cmliu/ACL4SSR/main/Clash/config/ACL4SSR_Online.ini"
+    "url": "https://raw.githubusercontent.com/cmliu/ACL4SSR/main/Clash/config/ACL4SSR_Online.ini",
+    "tags": [
+      {
+        "text": "推荐",
+        "color": "#2563eb"
+      }
+    ]
   },
   {
     "group": "CM规则",

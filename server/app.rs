@@ -1110,7 +1110,11 @@ fn grouped_public_remote_configs(
 ) -> Vec<serde_json::Value> {
     let mut groups: Vec<(&str, Vec<serde_json::Value>)> = Vec::new();
     for item in items {
-        let option = serde_json::json!({ "label": item.label, "value": item.url });
+        let option = serde_json::json!({
+            "label": item.label,
+            "value": item.url,
+            "tags": item.tags,
+        });
         if let Some((_, options)) = groups
             .iter_mut()
             .find(|(label, _)| *label == item.group.as_str())
@@ -5714,6 +5718,8 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(settings["remoteConfigs"].as_array().unwrap().len(), 96);
+        assert_eq!(settings["remoteConfigs"][0]["tags"][0]["text"], "推荐");
+        assert_eq!(settings["remoteConfigTagPalette"].as_array().unwrap().len(), 8);
 
         let public_config: serde_json::Value = client
             .get(format!("{public_base}/api/public/config"))
@@ -5732,6 +5738,8 @@ mod tests {
                 .unwrap()
                 .contains("ACL4SSR_Online.ini")
         );
+        assert_eq!(groups[0]["options"][0]["tags"][0]["text"], "推荐");
+        assert_eq!(groups[0]["options"][0]["tags"][0]["color"], "#2563eb");
         assert!(
             public_config["defaultRemoteConfig"]
                 .as_str()
@@ -5740,9 +5748,15 @@ mod tests {
         );
 
         settings["remoteConfigs"] = json!([
-            {"group": " 自定义 ", "label": " 我的配置 ", "url": " https://example.com/custom.ini "},
+            {
+                "group": " 自定义 ",
+                "label": " 我的配置 ",
+                "url": " https://example.com/custom.ini ",
+                "tags": [{"text": " 推荐 ", "color": " #2F6BFF "}, {"text": "稳定", "color": "#16a34a"}]
+            },
             {"group": "自定义", "label": "第二个", "url": "https://example.com/second.ini"}
         ]);
+        settings["remoteConfigTagPalette"] = json!([" #2563eb ", "#ABC", "#2563eb"]);
         let saved: serde_json::Value = auth(
             client.put(format!("{admin_base}/api/admin/settings")),
         )
@@ -5756,6 +5770,13 @@ mod tests {
         assert_eq!(saved["remoteConfigs"][0]["group"], "自定义");
         assert_eq!(saved["remoteConfigs"][0]["label"], "我的配置");
         assert_eq!(saved["remoteConfigs"][0]["url"], "https://example.com/custom.ini");
+        assert_eq!(saved["remoteConfigs"][0]["tags"].as_array().unwrap().len(), 2);
+        assert_eq!(saved["remoteConfigs"][0]["tags"][0]["text"], "推荐");
+        assert_eq!(saved["remoteConfigs"][0]["tags"][0]["color"], "#2f6bff");
+        assert_eq!(
+            saved["remoteConfigTagPalette"],
+            json!(["#2563eb", "#aabbcc"])
+        );
         assert_eq!(state.get_settings().remote_configs.len(), 2);
 
         let public_after: serde_json::Value = client
@@ -5770,6 +5791,8 @@ mod tests {
         assert_eq!(groups_after.len(), 1);
         assert_eq!(groups_after[0]["label"], "自定义");
         assert_eq!(groups_after[0]["options"].as_array().unwrap().len(), 2);
+        assert_eq!(groups_after[0]["options"][0]["tags"][0]["text"], "推荐");
+        assert_eq!(groups_after[0]["options"][0]["tags"][1]["color"], "#16a34a");
         assert_eq!(
             public_after["defaultRemoteConfig"],
             "https://example.com/custom.ini"
@@ -5791,6 +5814,30 @@ mod tests {
             assert_eq!(res.status(), StatusCode::BAD_REQUEST);
             assert_eq!(state.get_settings().remote_configs.len(), 2);
         }
+
+        for bad_tag in [
+            json!([{"group": "x", "label": "y", "url": "https://example.com/a.ini", "tags": [{"text": "推荐", "color": "red"}]}]),
+            json!([{"group": "x", "label": "y", "url": "https://example.com/a.ini", "tags": [{"text": "", "color": "#2563eb"}]}]),
+        ] {
+            let mut invalid = saved.clone();
+            invalid["remoteConfigs"] = bad_tag;
+            let res = auth(client.put(format!("{admin_base}/api/admin/settings")))
+                .json(&invalid)
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(res.status(), StatusCode::BAD_REQUEST);
+            assert_eq!(state.get_settings().remote_configs.len(), 2);
+        }
+        let mut bad_palette = saved.clone();
+        bad_palette["remoteConfigTagPalette"] = json!(["not-a-color"]);
+        let res = auth(client.put(format!("{admin_base}/api/admin/settings")))
+            .json(&bad_palette)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::BAD_REQUEST);
+        assert_eq!(state.get_settings().remote_config_tag_palette.len(), 2);
 
         settings["remoteConfigs"] = json!([]);
         let cleared: serde_json::Value = auth(

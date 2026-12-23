@@ -30,7 +30,7 @@ use crate::models::{
     AuthState, BackendAction, BackendUpsert, BlacklistInput, BlacklistPatch,
     RequestLogRecord, RoutingSettings, RuntimeSettings, ShortLinkCreateInput, ShortLinkPatch,
     SnapshotDiffSummary, StorageCleanupResult, StorageOverview, SubscriptionSnapshotDiff,
-    normalize_remote_configs,
+    normalize_remote_config_tag_palette, normalize_remote_configs,
 };
 use crate::proxy::execute_backend_action;
 use crate::short_links::{
@@ -1542,6 +1542,12 @@ pub async fn save_settings(
         Ok(items) => items,
         Err(msg) => return err_response(StatusCode::BAD_REQUEST, &msg),
     };
+    body.remote_config_tag_palette = match normalize_remote_config_tag_palette(std::mem::take(
+        &mut body.remote_config_tag_palette,
+    )) {
+        Ok(colors) => colors,
+        Err(msg) => return err_response(StatusCode::BAD_REQUEST, &msg),
+    };
 
     if let Err(e) = state.db.save_settings(&body) {
         return err_response(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string());
@@ -2756,6 +2762,12 @@ pub async fn import_config_handler(
                         Ok(items) => items,
                         Err(msg) => return err_response(StatusCode::BAD_REQUEST, &msg),
                     };
+                settings.remote_config_tag_palette = match normalize_remote_config_tag_palette(
+                    std::mem::take(&mut settings.remote_config_tag_palette),
+                ) {
+                    Ok(colors) => colors,
+                    Err(msg) => return err_response(StatusCode::BAD_REQUEST, &msg),
+                };
                 Some(settings)
             }
             Err(e) => return err_response(StatusCode::BAD_REQUEST, &format!("settings 配置无效: {e}")),

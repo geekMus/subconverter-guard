@@ -1,4 +1,5 @@
 import type { RuntimeSettings } from "@shared/types";
+import { DEFAULT_REMOTE_CONFIG_TAG_PALETTE } from "@shared/remoteConfig";
 
 export const DEFAULT_SETTINGS: RuntimeSettings = {
   rateLimitEnabled: true,
@@ -29,4 +30,5 @@ export const DEFAULT_SETTINGS: RuntimeSettings = {
   shortLinkPublicBaseUrl: "",
   shortLinkCreatePerMinute: 10,
   remoteConfigs: [],
+  remoteConfigTagPalette: [...DEFAULT_REMOTE_CONFIG_TAG_PALETTE],
 };

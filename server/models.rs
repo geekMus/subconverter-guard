@@ -445,6 +445,26 @@ pub const MAX_REMOTE_CONFIGS: usize = 300;
 pub const MAX_REMOTE_CONFIG_GROUP_CHARS: usize = 40;
 pub const MAX_REMOTE_CONFIG_LABEL_CHARS: usize = 120;
 pub const MAX_REMOTE_CONFIG_URL_CHARS: usize = 1024;
+pub const MAX_REMOTE_CONFIG_TAGS: usize = 4;
+pub const MAX_REMOTE_CONFIG_TAG_TEXT_CHARS: usize = 16;
+pub const MAX_REMOTE_CONFIG_TAG_PALETTE: usize = 12;
+pub const DEFAULT_REMOTE_CONFIG_TAG_PALETTE: &[&str] = &[
+    "#2563eb",
+    "#0d9488",
+    "#16a34a",
+    "#d97706",
+    "#dc2626",
+    "#7c3aed",
+    "#db2777",
+    "#64748b",
+];
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct RemoteConfigTag {
+    pub text: String,
+    pub color: String,
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -452,6 +472,60 @@ pub struct RemoteConfigItem {
     pub group: String,
     pub label: String,
     pub url: String,
+    #[serde(default)]
+    pub tags: Vec<RemoteConfigTag>,
+}
+
+/// Default preset palette shown in remote-config tag color pickers.
+pub fn default_remote_config_tag_palette() -> Vec<String> {
+    DEFAULT_REMOTE_CONFIG_TAG_PALETTE
+        .iter()
+        .map(|color| (*color).to_string())
+        .collect()
+}
+
+/// Normalize a #RGB / #RRGGBB color to lowercase #rrggbb.
+pub fn normalize_hex_color(raw: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    let hex = trimmed.strip_prefix('#')?;
+    let expanded = match hex.len() {
+        3 => hex
+            .chars()
+            .flat_map(|ch| [ch.to_ascii_lowercase(), ch.to_ascii_lowercase()])
+            .collect::<String>(),
+        6 => hex.to_ascii_lowercase(),
+        _ => return None,
+    };
+    if !expanded.chars().all(|ch| ch.is_ascii_hexdigit()) {
+        return None;
+    }
+    Some(format!("#{expanded}"))
+}
+
+/// Trim, validate and de-duplicate the preset color palette for tag color pickers.
+pub fn normalize_remote_config_tag_palette(colors: Vec<String>) -> Result<Vec<String>, String> {
+    if colors.len() > MAX_REMOTE_CONFIG_TAG_PALETTE {
+        return Err(format!(
+            "标签预设色板最多 {MAX_REMOTE_CONFIG_TAG_PALETTE} 个颜色"
+        ));
+    }
+    let mut normalized = Vec::with_capacity(colors.len());
+    for (index, raw) in colors.into_iter().enumerate() {
+        let Some(color) = normalize_hex_color(&raw) else {
+            return Err(format!(
+                "标签预设色板第 {} 个颜色无效，请使用 #RRGGBB 格式",
+                index + 1
+            ));
+        };
+        if !normalized.contains(&color) {
+            normalized.push(color);
+        }
+    }
+    if normalized.is_empty() {
+        Ok(default_remote_config_tag_palette())
+    } else {
+        Ok(normalized)
+    }
 }
 
 /// Built-in remote-config presets imported from sub-web-modify. Used when the
@@ -517,10 +591,49 @@ pub fn normalize_remote_configs(
                 "远程配置第 {number} 项：配置地址需为有效的 http(s) 链接"
             ));
         }
+        let mut tags = Vec::new();
+        for tag in item.tags {
+            let text = tag.text.trim();
+            let color = tag.color.trim();
+            if text.is_empty() && color.is_empty() {
+                continue;
+            }
+            if tags.len() >= MAX_REMOTE_CONFIG_TAGS {
+                return Err(format!(
+                    "远程配置第 {number} 项：标签最多 {MAX_REMOTE_CONFIG_TAGS} 个"
+                ));
+            }
+            if text.is_empty() {
+                return Err(format!("远程配置第 {number} 项：标签文字不能为空"));
+            }
+            if text.chars().count() > MAX_REMOTE_CONFIG_TAG_TEXT_CHARS {
+                return Err(format!(
+                    "远程配置第 {number} 项：标签文字不能超过 {MAX_REMOTE_CONFIG_TAG_TEXT_CHARS} 个字符"
+                ));
+            }
+            if text.chars().any(char::is_control) {
+                return Err(format!(
+                    "远程配置第 {number} 项：标签文字不能包含控制字符"
+                ));
+            }
+            let Some(color) = normalize_hex_color(color) else {
+                return Err(format!(
+                    "远程配置第 {number} 项：标签颜色需为 #RRGGBB 格式"
+                ));
+            };
+            if tags.iter().any(|existing: &RemoteConfigTag| existing.text == text) {
+                continue;
+            }
+            tags.push(RemoteConfigTag {
+                text: text.to_owned(),
+                color,
+            });
+        }
         normalized.push(RemoteConfigItem {
             group: group.to_owned(),
             label: label.to_owned(),
             url: url.to_owned(),
+            tags,
         });
     }
     Ok(normalized)
@@ -569,8 +682,10 @@ pub struct RuntimeSettings {
     pub short_link_public_base_url: String,
     /// 公开创建短链接口的每 IP 每分钟次数上限
     pub short_link_create_per_minute: u32,
-    /// 公开转换页远程配置选项（分组、名称、地址；列表第一项为默认选中项）
+    /// 公开转换页远程配置选项（分组、名称、地址、标签；列表第一项为默认选中项）
     pub remote_configs: Vec<RemoteConfigItem>,
+    /// 公开页远程配置标签颜色选择器的预设色板（#rrggbb）
+    pub remote_config_tag_palette: Vec<String>,
 }
 
 impl Default for RuntimeSettings {
@@ -604,6 +719,7 @@ impl Default for RuntimeSettings {
             short_link_public_base_url: String::new(),
             short_link_create_per_minute: 10,
             remote_configs: default_remote_configs(),
+            remote_config_tag_palette: default_remote_config_tag_palette(),
         }
     }
 }
@@ -917,41 +1033,121 @@ mod tests {
             group: " 自定义 ".into(),
             label: " 示例 ".into(),
             url: " https://example.com/a.ini ".into(),
+            tags: vec![
+                RemoteConfigTag {
+                    text: " 推荐 ".into(),
+                    color: " #2F6BFF ".into(),
+                },
+                RemoteConfigTag {
+                    text: "".into(),
+                    color: "".into(),
+                },
+                RemoteConfigTag {
+                    text: "推荐".into(),
+                    color: "#000".into(),
+                },
+            ],
         }])
         .unwrap();
         assert_eq!(normalized[0].group, "自定义");
         assert_eq!(normalized[0].label, "示例");
         assert_eq!(normalized[0].url, "https://example.com/a.ini");
+        assert_eq!(normalized[0].tags.len(), 1);
+        assert_eq!(normalized[0].tags[0].text, "推荐");
+        assert_eq!(normalized[0].tags[0].color, "#2f6bff");
 
         for bad in [
             RemoteConfigItem {
                 group: "".into(),
                 label: "x".into(),
                 url: "https://example.com/a.ini".into(),
+                tags: vec![],
             },
             RemoteConfigItem {
                 group: "g".into(),
                 label: "".into(),
                 url: "https://example.com/a.ini".into(),
+                tags: vec![],
             },
             RemoteConfigItem {
                 group: "g".into(),
                 label: "x".into(),
                 url: "ftp://example.com/a.ini".into(),
+                tags: vec![],
             },
             RemoteConfigItem {
                 group: "g".into(),
                 label: "x".into(),
                 url: "not-a-url".into(),
+                tags: vec![],
             },
             RemoteConfigItem {
                 group: "g".into(),
                 label: "x".into(),
                 url: "https://example.com/a b.ini".into(),
+                tags: vec![],
+            },
+            RemoteConfigItem {
+                group: "g".into(),
+                label: "x".into(),
+                url: "https://example.com/a.ini".into(),
+                tags: vec![RemoteConfigTag {
+                    text: "推荐".into(),
+                    color: "red".into(),
+                }],
+            },
+            RemoteConfigItem {
+                group: "g".into(),
+                label: "x".into(),
+                url: "https://example.com/a.ini".into(),
+                tags: vec![RemoteConfigTag {
+                    text: "  ".into(),
+                    color: "#fff".into(),
+                }],
+            },
+            RemoteConfigItem {
+                group: "g".into(),
+                label: "x".into(),
+                url: "https://example.com/a.ini".into(),
+                tags: (0..MAX_REMOTE_CONFIG_TAGS + 1)
+                    .map(|index| RemoteConfigTag {
+                        text: format!("t{index}"),
+                        color: "#2563eb".into(),
+                    })
+                    .collect(),
             },
         ] {
             assert!(normalize_remote_configs(vec![bad]).is_err());
         }
+    }
+
+    #[test]
+    fn remote_config_tag_palette_normalizes_and_falls_back() {
+        assert_eq!(normalize_hex_color("#ABC"), Some("#aabbcc".into()));
+        assert_eq!(normalize_hex_color(" #2563EB "), Some("#2563eb".into()));
+        assert_eq!(normalize_hex_color("2563eb"), None);
+        assert_eq!(normalize_hex_color("#12345"), None);
+
+        let palette = normalize_remote_config_tag_palette(vec![
+            " #2563EB ".into(),
+            "#abc".into(),
+            "#2563eb".into(),
+        ])
+        .unwrap();
+        assert_eq!(palette, vec!["#2563eb".to_string(), "#aabbcc".to_string()]);
+        assert_eq!(
+            normalize_remote_config_tag_palette(vec![]).unwrap(),
+            default_remote_config_tag_palette()
+        );
+        assert!(normalize_remote_config_tag_palette(vec!["red".into()]).is_err());
+        assert!(
+            normalize_remote_config_tag_palette(
+                (0..MAX_REMOTE_CONFIG_TAG_PALETTE + 1)
+                    .map(|_| "#2563eb".to_string())
+                    .collect()
+            )
+            .is_err()
+        );
     }
 }
 

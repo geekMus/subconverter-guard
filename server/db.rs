@@ -233,6 +233,10 @@ fn settings_pairs(settings: &RuntimeSettings) -> Vec<(&'static str, String)> {
             "remoteConfigs",
             serde_json::to_string(&settings.remote_configs).unwrap(),
         ),
+        (
+            "remoteConfigTagPalette",
+            serde_json::to_string(&settings.remote_config_tag_palette).unwrap(),
+        ),
     ]
 }
 
@@ -1955,6 +1959,11 @@ impl GuardDatabase {
                 "remoteConfigs",
                 defaults.remote_configs.clone(),
             ),
+            remote_config_tag_palette: parse_field(
+                &map,
+                "remoteConfigTagPalette",
+                defaults.remote_config_tag_palette.clone(),
+            ),
         }
     }
 
@@ -3467,16 +3476,23 @@ mod tests {
                 group: "自定义".into(),
                 label: "我的配置".into(),
                 url: "https://example.com/custom.ini".into(),
+                tags: vec![crate::models::RemoteConfigTag {
+                    text: "推荐".into(),
+                    color: "#2563eb".into(),
+                }],
             },
             crate::models::RemoteConfigItem {
                 group: "自定义".into(),
                 label: "备用配置".into(),
                 url: "https://example.com/backup.ini".into(),
+                tags: vec![],
             },
         ];
+        settings.remote_config_tag_palette = vec!["#112233".into(), "#445566".into()];
         db.save_settings(&settings).unwrap();
         let loaded = db.load_settings(&RuntimeSettings::default());
         assert_eq!(loaded.remote_configs, settings.remote_configs);
+        assert_eq!(loaded.remote_config_tag_palette, settings.remote_config_tag_palette);
 
         settings.remote_configs.clear();
         db.save_settings(&settings).unwrap();

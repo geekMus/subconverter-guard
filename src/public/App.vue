@@ -13,7 +13,8 @@ import {
 } from "lucide-vue-next";
 import { ElMessage } from "element-plus";
 import { computed, nextTick, onMounted, reactive, ref } from "vue";
-import type { RemoteConfigGroup } from "../shared/types";
+import { tagStyle } from "../shared/remoteConfig";
+import type { RemoteConfigGroup, RemoteConfigTag } from "../shared/types";
 import defaultBrandIcon from "../web/assets/brand-mark.svg";
 import { copyToClipboard } from "../web/clipboard";
 import { getRequestedThemePreference, setThemePreference, themePreference } from "../web/theme";
@@ -209,6 +210,16 @@ const remoteConfigCustom = computed(() => {
   );
   return preset ? "" : value;
 });
+
+function remoteTagsForValue(value: unknown): RemoteConfigTag[] {
+  const target = String(value ?? "");
+  if (!target) return [];
+  for (const group of remoteConfigGroups.value) {
+    const option = group.options.find((item) => item.value === target);
+    if (option) return option.tags ?? [];
+  }
+  return [];
+}
 const advancedActiveCount = computed(() => {
   let count = 0;
   for (const key of ADVANCED_TEXT_FIELDS) {
@@ -611,6 +622,21 @@ onMounted(async () => {
                     @visible-change="remoteMenuOpen = $event"
                     @change="blurSelectAfterPick(remoteSelectRef)"
                   >
+                    <template #label="{ label, value }">
+                      <span class="pub-remote-selected">
+                        <span class="pub-remote-selected__label">{{ label }}</span>
+                        <span v-if="remoteTagsForValue(value).length" class="pub-remote-tags">
+                          <span
+                            v-for="(tag, tagIndex) in remoteTagsForValue(value)"
+                            :key="`${tagIndex}-${tag.text}`"
+                            class="pub-remote-tag"
+                            :style="tagStyle(tag.color)"
+                          >
+                            {{ tag.text }}
+                          </span>
+                        </span>
+                      </span>
+                    </template>
                     <el-option
                       v-if="remoteConfigCustom"
                       :label="remoteConfigCustom"
@@ -626,7 +652,21 @@ onMounted(async () => {
                         :key="`${optionIndex}-${item.value}`"
                         :label="item.label"
                         :value="item.value"
-                      />
+                      >
+                        <span class="pub-remote-option">
+                          <span class="pub-remote-option__label">{{ item.label }}</span>
+                          <span v-if="item.tags?.length" class="pub-remote-tags">
+                            <span
+                              v-for="(tag, tagIndex) in item.tags"
+                              :key="`${tagIndex}-${tag.text}`"
+                              class="pub-remote-tag"
+                              :style="tagStyle(tag.color)"
+                            >
+                              {{ tag.text }}
+                            </span>
+                          </span>
+                        </span>
+                      </el-option>
                     </el-option-group>
                   </el-select>
                 </div>

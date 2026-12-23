@@ -3,6 +3,7 @@ import "@fontsource-variable/jetbrains-mono";
 import { ElAlert } from "element-plus/es/components/alert/index";
 import { ElButton } from "element-plus/es/components/button/index";
 import { ElCheckbox } from "element-plus/es/components/checkbox/index";
+import { ElColorPicker } from "element-plus/es/components/color-picker/index";
 import { ElConfigProvider } from "element-plus/es/components/config-provider/index";
 import { ElDialog } from "element-plus/es/components/dialog/index";
 import { ElEmpty } from "element-plus/es/components/empty/index";
@@ -39,6 +40,7 @@ for (const component of [
   ElAlert,
   ElButton,
   ElCheckbox,
+  ElColorPicker,
   ElConfigProvider,
   ElDialog,
   ElEmpty,
