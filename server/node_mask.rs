@@ -3931,6 +3931,168 @@ mod tests {
         assert!(status["recent"].as_array().unwrap().iter().any(|t| t["status"] == "success"));
     }
 
+    #[test]
+    fn fork_protocol_fields_are_masked_and_restored() {
+        let real_yaml = concat!(
+            "proxies:\n",
+            "  - name: Fork vless reality\n",
+            "    type: vless\n",
+            "    server: vless-fork.origin-host.example\n",
+            "    port: 443\n",
+            "    uuid: 22222222-3333-4444-8555-666666666666\n",
+            "    network: tcp\n",
+            "    tls: true\n",
+            "    flow: xtls-rprx-vision\n",
+            "    servername: vless-sni.origin-host.example\n",
+            "    reality-opts:\n",
+            "      public-key: reality-pubkey-real-991\n",
+            "      short-id: ab12cd34ef56\n",
+            "    client-fingerprint: chrome\n",
+            "  - name: Fork hysteria2\n",
+            "    type: hysteria2\n",
+            "    server: hy2-fork.origin-host.example\n",
+            "    port: 8443\n",
+            "    password: hy2-cred-real-991\n",
+            "    sni: hy2-sni.origin-host.example\n",
+            "    obfs: salamander\n",
+            "    obfs-password: obfs-cred-real-991\n",
+            "  - name: Fork anytls\n",
+            "    type: anytls\n",
+            "    server: anytls-fork.origin-host.example\n",
+            "    port: 443\n",
+            "    password: anytls-cred-real-991\n",
+            "    sni: anytls-sni.origin-host.example\n",
+            "  - name: Fork tuic\n",
+            "    type: tuic\n",
+            "    server: tuic-fork.origin-host.example\n",
+            "    port: 10443\n",
+            "    uuid: 33333333-4444-5555-8666-777777777777\n",
+            "    password: tuic-cred-real-991\n",
+            "    sni: tuic-sni.origin-host.example\n",
+            "  - name: Fork mieru\n",
+            "    type: mieru\n",
+            "    server: mieru-fork.origin-host.example\n",
+            "    port: 9090\n",
+            "    username: mieru-user-real-991\n",
+            "    password: mieru-cred-real-991\n",
+            "    transport: TCP\n",
+            "    multiplexing: MULTIPLEXING_LOW\n",
+        );
+        let (fake_text, count, map) = canonical_yaml_from_content(real_yaml.as_bytes());
+        assert_eq!(count, 5);
+        assert!(fake_text.contains(".invalid"));
+        assert!(fake_text.contains("sgm"));
+        let secrets = [
+            "vless-fork.origin-host.example",
+            "vless-sni.origin-host.example",
+            "22222222-3333-4444-8555-666666666666",
+            "reality-pubkey-real-991",
+            "ab12cd34ef56",
+            "hy2-fork.origin-host.example",
+            "hy2-sni.origin-host.example",
+            "hy2-cred-real-991",
+            "obfs-cred-real-991",
+            "anytls-fork.origin-host.example",
+            "anytls-sni.origin-host.example",
+            "anytls-cred-real-991",
+            "tuic-fork.origin-host.example",
+            "tuic-sni.origin-host.example",
+            "33333333-4444-5555-8666-777777777777",
+            "tuic-cred-real-991",
+            "mieru-fork.origin-host.example",
+            "mieru-user-real-991",
+            "mieru-cred-real-991",
+        ];
+        for secret in secrets {
+            assert!(!fake_text.contains(secret), "leaked {secret} in fake YAML");
+        }
+        let restorer = ResponseRestorer {
+            map,
+            callback_replacements: Vec::new(),
+            userinfo: None,
+            stats: RefCell::new(RestoreStats::default()),
+        };
+        let restored = restorer.restore_text_body(fake_text.as_bytes()).unwrap();
+        let restored_text = String::from_utf8(restored).unwrap();
+        for secret in secrets {
+            assert!(restored_text.contains(secret), "missing restored {secret}");
+        }
+        assert!(!restored_text.contains(".invalid"));
+        assert!(!restored_text.contains("sgm"));
+        assert!(restorer.report().verified);
+    }
+
+    #[test]
+    fn singbox_json_response_restores_masked_fields() {
+        let real_host = "node.singbox.test";
+        let real_sni = "edge.singbox.test";
+        let real_uuid = "11111111-2222-3333-4444-555555555555";
+        let real_cred = "singbox-cred-real-991";
+        let real_path = "/ws-singbox";
+        let real_pub = "singbox-pubkey-real-991";
+        let real_short = "a1b2c3d4";
+        let mut sanitizer = Sanitizer::new();
+        let host = sanitizer.fake_host(real_host);
+        let sni = sanitizer.fake_host(real_sni);
+        let port = sanitizer.fake_port(8443);
+        let uuid = sanitizer.fake_uuid(real_uuid);
+        let cred = sanitizer.fake_generic(real_cred);
+        let path = sanitizer.fake_path(real_path);
+        let public_key = sanitizer.fake_generic(real_pub);
+        let short_id = sanitizer.fake_generic(real_short);
+        sanitizer.record_node(Some(&host), Some(port)).unwrap();
+        let (_, map) = sanitizer.finish_map().unwrap();
+        let restorer = ResponseRestorer {
+            map,
+            callback_replacements: Vec::new(),
+            userinfo: None,
+            stats: RefCell::new(RestoreStats::default()),
+        };
+        let fake_json = json!({
+            "outbounds": [{
+                "type": "vless",
+                "server": host,
+                "server_port": port,
+                "uuid": uuid,
+                "tls": {
+                    "enabled": true,
+                    "server_name": sni,
+                    "reality": {
+                        "enabled": true,
+                        "public_key": public_key,
+                        "short_id": short_id,
+                    },
+                },
+                "transport": { "type": "ws", "path": path },
+                "password": cred,
+                "tag": "proxy",
+            }],
+        })
+        .to_string();
+        assert!(!fake_json.contains(real_host));
+        assert!(!fake_json.contains(real_cred));
+        let restored = restorer.restore_text_body(fake_json.as_bytes()).unwrap();
+        let restored_text = String::from_utf8(restored).unwrap();
+        for expected in [
+            real_host, real_sni, real_uuid, real_cred, real_path, real_pub, real_short,
+        ] {
+            assert!(
+                restored_text.contains(expected),
+                "missing restored {expected}"
+            );
+        }
+        assert!(!restored_text.contains(".invalid"));
+        assert!(!restored_text.contains("sgm"));
+        let parsed: JsonValue = serde_json::from_str(&restored_text).unwrap();
+        assert_eq!(parsed["outbounds"][0]["server"], real_host);
+        assert_eq!(parsed["outbounds"][0]["server_port"], 8443);
+        assert_eq!(parsed["outbounds"][0]["uuid"], real_uuid);
+        assert_eq!(parsed["outbounds"][0]["transport"]["path"], real_path);
+        assert_eq!(parsed["outbounds"][0]["tls"]["reality"]["public_key"], real_pub);
+        assert_eq!(parsed["outbounds"][0]["tls"]["reality"]["short_id"], real_short);
+        assert!(restorer.report().verified);
+    }
+
     #[tokio::test]
     async fn masked_subscription_roundtrip_hides_real_nodes_from_backend() {
         use std::sync::atomic::{AtomicUsize, Ordering};

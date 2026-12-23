@@ -49,6 +49,7 @@
 以下问题不属于本仓库范围：
 
 - `subconverter` 上游引擎自身的问题 → 请报告给 [tindy2013/subconverter](https://github.com/tindy2013/subconverter)；
+- `asdlokj1qpi23/subconverter` 等社区增强版镜像自身的问题 → 请反馈给对应镜像或分支维护者；
 - 第三方依赖自身的漏洞 → 请同时给对应上游项目报告；
 - 未按 [docs/DEPLOY.md](docs/DEPLOY.md) 建议暴露管理端口、将 Docker socket 暴露到公网或使用弱密码导致的部署风险（欢迎反馈文档改进）。
 

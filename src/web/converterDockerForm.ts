@@ -109,8 +109,22 @@ function ipv4ToNumber(raw: string): number | null {
   return (((a << 24) >>> 0) + (b << 16) + (c << 8) + d) >>> 0;
 }
 
+const DEFAULT_IMAGE_REPOSITORIES = ["tindy2013/subconverter"] as const;
+
+export function engineImageRepositories(engine: CatalogEngine | null | undefined): string[] {
+  const repositories: string[] = [];
+  const add = (value: string | undefined) => {
+    const repository = value?.trim();
+    if (repository && !repositories.includes(repository)) repositories.push(repository);
+  };
+  for (const repository of engine?.imageRepositories ?? []) add(repository);
+  add(engine?.imageRepository);
+  if (repositories.length === 0) repositories.push(...DEFAULT_IMAGE_REPOSITORIES);
+  return repositories;
+}
+
 export function engineImageRepository(engine: CatalogEngine | null | undefined): string {
-  return engine?.imageRepository || "tindy2013/subconverter";
+  return engineImageRepositories(engine)[0] || "tindy2013/subconverter";
 }
 
 export function resolveEngineImage(
@@ -129,14 +143,16 @@ export function resolveEngineImage(
 }
 
 export function imageMatchesEngine(engine: CatalogEngine | null | undefined, image: string): boolean {
-  const repository = engineImageRepository(engine);
+  const repositories = engineImageRepositories(engine);
   const value = image.trim();
   if (!value) return false;
   const withoutDigest = value.split("@")[0] ?? value;
   const lastSlash = withoutDigest.lastIndexOf("/");
   const lastColon = withoutDigest.lastIndexOf(":");
   const path = lastColon > lastSlash ? withoutDigest.slice(0, lastColon) : withoutDigest;
-  return path === repository || path.endsWith(`/${repository}`);
+  return repositories.some(
+    (repository) => path === repository || path.endsWith(`/${repository}`),
+  );
 }
 
 function hasControlOrColon(value: string): boolean {

@@ -35,6 +35,7 @@ import { copyToClipboard } from "../clipboard";
 import {
   dockerFormFromConfig,
   emptyDockerForm,
+  engineImageRepositories,
   engineImageRepository,
   imageMatchesEngine,
   parseEnvTextChecked,
@@ -121,19 +122,29 @@ const dockerGatePillClass = computed(() =>
 const FALLBACK_ENGINE: CatalogEngine = {
   id: "subconverter",
   name: "subconverter",
-  description: "官方订阅转换引擎，支持 Clash / Surge / V2Ray / Sing-box 等格式转换。",
+  description:
+    "订阅转换引擎，支持 Clash / Surge / V2Ray / Sing-box 等格式转换，可选官方版或 asdlokj1qpi23 增强版镜像。",
   driver: "docker",
   engine: "subconverter",
   protocol: "subconverter",
   image: "tindy2013/subconverter:latest",
   imageRepository: "tindy2013/subconverter",
+  imageRepositories: ["tindy2013/subconverter", "asdlokj1qpi23/subconverter"],
   images: [
     {
       id: "latest",
-      label: "最新版",
+      label: "官方最新版",
       tag: "latest",
       image: "tindy2013/subconverter:latest",
-      description: "跟随官方 latest 标签，自动使用最新版本。",
+      description: "跟随 tindy2013/subconverter 官方 latest 标签，自动使用最新版本。",
+    },
+    {
+      id: "asdlokj1qpi23",
+      label: "asdlokj1qpi23 增强版",
+      tag: "latest",
+      image: "asdlokj1qpi23/subconverter:latest",
+      description:
+        "社区增强版（v0.9.9 系列），支持 anytls、mieru、hysteria2 等新协议与 Sing-box / Clash Meta；支持 docker.1ms.run 等镜像前缀。",
     },
   ],
   defaultPort: 25500,
@@ -548,6 +559,9 @@ const installImageOptions = computed(() => {
   ];
 });
 const installImageRepository = computed(() => engineImageRepository(selectedInstallEngine.value));
+const installImageRepositories = computed(() =>
+  engineImageRepositories(selectedInstallEngine.value),
+);
 const installResolvedImage = computed(() =>
   resolveEngineImage(selectedInstallEngine.value, installModal.imagePreset, installModal.customImage),
 );
@@ -644,7 +658,7 @@ async function submitInstall() {
   ) {
     errors.image = "镜像地址格式无效";
   } else if (!imageMatchesEngine(selectedInstallEngine.value, resolvedImage)) {
-    errors.image = `仅允许使用官方镜像仓库 ${installImageRepository.value}`;
+    errors.image = `仅允许使用受支持的镜像仓库：${installImageRepositories.value.join("、")}`;
   }
   const envResult = parseEnvTextChecked(installModal.envText);
   if (envResult.error) errors.envText = envResult.error;
@@ -1427,7 +1441,7 @@ onBeforeUnmount(() => {
             <span class="st-form-section-icon"><Boxes class="h-3.5 w-3.5" /></span>
             <div class="st-form-section-copy">
               <h3 class="st-form-section-title">1. 转换器与镜像</h3>
-              <p class="st-form-section-desc">先选转换器，再选最新版官方镜像，或填写官方镜像标签 / 地址</p>
+              <p class="st-form-section-desc">先选转换器，再选官方最新版或 asdlokj1qpi23 增强版镜像，也可填写受支持仓库的标签 / 镜像地址</p>
             </div>
           </header>
           <div class="st-form-section-body">
@@ -1465,14 +1479,16 @@ onBeforeUnmount(() => {
               <el-input
                 v-model="installModal.customImage"
                 aria-label="自定义镜像或标签"
-                :placeholder="`输入官方标签或官方镜像地址`"
+                placeholder="输入标签或镜像地址（如 docker.1ms.run/asdlokj1qpi23/subconverter:latest）"
                 class="mono"
                 :class="{ 'st-field-invalid': Boolean(installErrors.image) }"
                 :aria-invalid="Boolean(installErrors.image)"
               />
               <p v-if="installErrors.image" class="st-field-error" role="alert">{{ installErrors.image }}</p>
               <p v-else class="st-hint">
-                输入标签会自动补全为官方地址；只允许使用所选转换器的官方镜像仓库 <span class="mono">{{ installImageRepository }}</span>，其他镜像会被拒绝。
+                输入纯标签会自动补全为 <span class="mono">{{ installImageRepository }}</span>；仅允许使用受支持的镜像仓库
+                <span class="mono">{{ installImageRepositories.join("、") }}</span>（允许镜像前缀，如
+                <span class="mono">docker.1ms.run/...</span>），其他镜像会被拒绝。
               </p>
             </div>
           </div>

@@ -346,7 +346,7 @@ SQLite 表：
 
 后台「转换器」页仅支持 `subconverter` 引擎（容器端口 25500）与 Docker 驱动；不再支持本地受管进程或自定义适配器协议。「后端」页仍可手动添加外部 subconverter 后端（`source=manual`），托管实例不会替换它们。
 
-- **转换器目录**：仅内置 `subconverter` 与官方镜像仓库 `tindy2013/subconverter`；镜像可选「最新版（`latest`）」或自定义标签 / 官方镜像地址，其他镜像仓库会被拒绝。安装表单不预填挂载、端口、网络、静态 IP、重启策略或环境变量等默认值；未指定项采用 Docker 默认行为（不自动映射端口、不创建匿名卷、不分配随机宿主机路径）。
+- **转换器目录**：仅内置 `subconverter` 引擎，支持官方镜像仓库 `tindy2013/subconverter` 与社区增强版 `asdlokj1qpi23/subconverter`；镜像可选「官方最新版（`latest`）」「asdlokj1qpi23 增强版（`latest`）」或自定义标签 / 受支持镜像地址（纯标签补全为官方仓库，允许 `docker.1ms.run/` 等镜像前缀，如 `docker.1ms.run/asdlokj1qpi23/subconverter:latest`），其他镜像仓库会被拒绝。安装表单不预填挂载、端口、网络、静态 IP、重启策略或环境变量等默认值；未指定项采用 Docker 默认行为（不自动映射端口、不创建匿名卷、不分配随机宿主机路径）。
 - **实例命名**：实例名称由用户自定义并原样使用——例如填写 `abc`，Docker 容器名、网络别名与托管后端名均为 `abc`（不拼接前缀、ID 或后缀）。名称需以字母或数字开头，仅允许字母、数字、`-`、`_`，长度 2–40 个字符，且不能与宿主机已有容器重名。升级前的旧容器名与 `转换器:<名称>` 后端名会在启动及后续启动 / 重建时迁移；目标名称被占用时不会强行改名，并返回明确的名称冲突提示。
 - **Docker 连接**：通过 Docker Engine API 管理带 `subgate.managed=true` 标签的容器；Unix 下默认自动检测本机 `/var/run/docker.sock`，Windows 需显式提供 `npipe:////./pipe/docker_engine`。连接地址优先级为已挂载本机 socket > 后台 / API 保存的手动地址 > `DOCKER_API_URL` > `DOCKER_HOST`；未挂载本机 socket 时可使用 `unix://`、`tcp://`、`http(s)://`（受限 `docker-socket-proxy`）回退。`DOCKER_NETWORK` 仅作高级回退，留空时自动识别 subgate 所在网络，无法识别回退 `bridge`；托管容器通过容器 IP 直连，健康探测绕过系统代理。
 - **连接门禁**：尚未配置 Docker 或连接检测失败时，「转换器」页仅展示连接引导（状态、检测结果、错误、重新检测与挂载说明）；连接成功后展示完整实例管理与 Docker 连接信息。

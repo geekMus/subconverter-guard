@@ -580,6 +580,7 @@ export interface CatalogEngine {
   protocol: string;
   image: string;
   imageRepository?: string;
+  imageRepositories?: string[];
   images?: CatalogImagePreset[];
   defaultPort: number;
   containerPort: number;
