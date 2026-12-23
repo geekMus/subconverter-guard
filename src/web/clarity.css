@@ -607,7 +607,6 @@
 .st-el-dialog .st-dialog-body {
   padding: 20px 22px;
   background: var(--st-bg);
-  overscroll-behavior: contain;
 }
 
 .st-el-dialog .st-dialog-body .text-xs {

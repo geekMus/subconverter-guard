@@ -264,7 +264,6 @@ html.dark {
 .st-scroll-area {
   min-width: 0;
   min-height: 0;
-  overscroll-behavior: contain;
 }
 .st-scroll-area[data-scroll-axis="y"] {
   overflow-x: hidden;

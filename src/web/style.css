@@ -2955,7 +2955,6 @@
   }
   .st-dialog-body {
     padding: 16px;
-    overscroll-behavior: contain;
   }
 
   @media (max-width: 1023px) {
@@ -3565,7 +3564,6 @@
   .st-el-dialog .st-mobile-list {
     max-height: min(52dvh, 360px);
     overflow-y: auto;
-    overscroll-behavior: contain;
   }
 }
 

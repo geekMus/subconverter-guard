@@ -651,7 +651,6 @@ html.pub-textarea-resizing body {
 
 .pub-select-popper .el-select-dropdown__wrap {
   max-height: min(440px, calc(100dvh - 220px));
-  overscroll-behavior: contain;
 }
 
 .pub-select-popper .el-scrollbar__bar.is-vertical {
