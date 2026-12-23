@@ -1518,14 +1518,14 @@ fn sanitize_generic_uri(line: &str, ctx: &mut Sanitizer) -> Result<String, Strin
     Ok(url.to_string())
 }
 
-fn detect_and_sanitize_subscription(content: &[u8], ctx: &mut Sanitizer) -> Result<Vec<String>, String> {
+fn detect_and_sanitize_subscription(content: &[u8], ctx: &mut Sanitizer) -> Result<Vec<u8>, String> {
     let text = String::from_utf8_lossy(content);
     let trimmed = text.trim_start_matches('\u{feff}').trim();
     if trimmed.is_empty() {
         return Err("订阅内容为空".into());
     }
     if trimmed.contains("proxies:") || trimmed.starts_with("Proxy:") || trimmed.starts_with("proxies:") {
-        return sanitize_clash_yaml(trimmed, ctx);
+        return sanitize_clash_yaml(trimmed, ctx).map(|lines| lines.join("\n").into_bytes());
     }
     if trimmed.starts_with("ssd://") {
         return Err("暂不支持 SSD 订阅脱敏".into());
@@ -1572,7 +1572,10 @@ fn detect_and_sanitize_subscription(content: &[u8], ctx: &mut Sanitizer) -> Resu
     if failed > 0 && lines.is_empty() {
         return Err("订阅包含不支持的节点格式".into());
     }
-    Ok(lines)
+    // subconverter 只按 Base64 编码的链接列表解析订阅（explodeSub 会先做 Base64 解码），
+    // 因此链接列表类假订阅必须统一 Base64 编码后再存入回调，Clash YAML 保持明文。
+    let joined = lines.join("\n");
+    Ok(base64_encode_standard(joined.as_bytes()).into_bytes())
 }
 
 fn fetch_client() -> &'static Client {
@@ -2316,11 +2319,10 @@ pub async fn prepare_masked_request(
             bytes.to_vec()
         };
         service.tracker.stage(task_id, "sanitize", "解析并脱敏节点", 45, Some(format!("正在处理来源 {}", idx + 1)));
-        let fake_lines = detect_and_sanitize_subscription(&content, &mut sanitizer).map_err(|msg| {
+        let fake_body = detect_and_sanitize_subscription(&content, &mut sanitizer).map_err(|msg| {
             let _ = service.tracker.finish_failure(task_id, &msg);
             MaskedRequestError::bad_request(msg)
         })?;
-        let fake_body = fake_lines.join("\n").into_bytes();
         if fake_body.is_empty() {
             let msg = "来源未生成假订阅内容";
             let _ = service.tracker.finish_failure(task_id, msg);
@@ -2445,8 +2447,10 @@ mod tests {
         let trojan = "trojan://real-pass@jp.example.net:443?sni=sni.example.net&type=ws&path=%2Ftr#JP";
         let content = format!("{vmess}\n{trojan}");
         let mut sanitizer = Sanitizer::new();
-        let lines = detect_and_sanitize_subscription(content.as_bytes(), &mut sanitizer).unwrap();
-        let fake_text = lines.join("\n");
+        let fake_body = detect_and_sanitize_subscription(content.as_bytes(), &mut sanitizer).unwrap();
+        let fake_body_text = String::from_utf8(fake_body).unwrap();
+        let decoded = decode_base64_loose(&fake_body_text).unwrap();
+        let fake_text = String::from_utf8(decoded).unwrap();
         assert!(!fake_text.contains("jp.real.test"));
         assert!(!fake_text.contains("real-pass"));
         assert!(!fake_text.contains("jp.example.net"));
