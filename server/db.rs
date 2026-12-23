@@ -1354,11 +1354,8 @@ impl GuardDatabase {
     ) -> rusqlite::Result<Option<ShortLinkRecord>> {
         let conn = self.conn.lock().expect("db mutex poisoned");
         let Some(mut record) = conn
-            .query_row(
-                "SELECT * FROM short_links WHERE code = ?1",
-                [code],
-                map_short_link_row,
-            )
+            .prepare_cached("SELECT * FROM short_links WHERE code = ?1")?
+            .query_row([code], map_short_link_row)
             .optional()?
         else {
             return Ok(None);
@@ -1381,15 +1378,15 @@ impl GuardDatabase {
         } else {
             record.updated_at
         };
-        conn.execute(
+        conn.prepare_cached(
             "UPDATE short_links
              SET access_count = access_count + 1,
                  last_accessed_at = ?1,
                  expires_at = ?2,
                  updated_at = ?3
              WHERE id = ?4",
-            params![now, next_expiry, next_updated_at, record.id],
-        )?;
+        )?
+        .execute(params![now, next_expiry, next_updated_at, record.id])?;
         record.access_count = record.access_count.saturating_add(1);
         record.last_accessed_at = Some(now);
         record.expires_at = next_expiry;
@@ -2448,7 +2445,7 @@ impl GuardDatabase {
 
     pub fn save_ip_geo(&self, ip: &str, info: &IpGeoInfo, now: i64) -> rusqlite::Result<()> {
         let conn = self.conn.lock().expect("db mutex poisoned");
-        conn.execute(
+        conn.prepare_cached(
             "INSERT INTO ip_geo (
                 ip, country, country_code, region, city, isp, organization,
                 asn, timezone, postal_code, special, source, updated_at
@@ -2466,22 +2463,22 @@ impl GuardDatabase {
                 special = excluded.special,
                 source = excluded.source,
                 updated_at = excluded.updated_at",
-            params![
-                ip,
-                info.country.as_deref(),
-                info.country_code.as_deref(),
-                info.region.as_deref(),
-                info.city.as_deref(),
-                info.isp.as_deref(),
-                info.organization.as_deref(),
-                info.asn.map(i64::from),
-                info.timezone.as_deref(),
-                info.postal_code.as_deref(),
-                info.special.as_deref(),
-                info.source.as_deref(),
-                now,
-            ],
-        )?;
+        )?
+        .execute(params![
+            ip,
+            info.country.as_deref(),
+            info.country_code.as_deref(),
+            info.region.as_deref(),
+            info.city.as_deref(),
+            info.isp.as_deref(),
+            info.organization.as_deref(),
+            info.asn.map(i64::from),
+            info.timezone.as_deref(),
+            info.postal_code.as_deref(),
+            info.special.as_deref(),
+            info.source.as_deref(),
+            now,
+        ])?;
         Ok(())
     }
 
@@ -2609,16 +2606,17 @@ impl GuardDatabase {
         backend_name: Option<&str>,
     ) -> rusqlite::Result<bool> {
         let conn = self.conn.lock().expect("db mutex poisoned");
-        let touched = conn.execute(
-            "UPDATE subscription_snapshots
-             SET last_seen_at = MAX(last_seen_at, ?1),
-                 seen_count = seen_count + 1,
-                 log_id = COALESCE(?2, log_id),
-                 backend_id = COALESCE(?3, backend_id),
-                 backend_name = COALESCE(?4, backend_name)
-             WHERE sub_key = ?5 AND sha256 = ?6",
-            params![last_seen_at, log_id, backend_id, backend_name, sub_key, sha256],
-        )?;
+        let touched = conn
+            .prepare_cached(
+                "UPDATE subscription_snapshots
+                 SET last_seen_at = MAX(last_seen_at, ?1),
+                     seen_count = seen_count + 1,
+                     log_id = COALESCE(?2, log_id),
+                     backend_id = COALESCE(?3, backend_id),
+                     backend_name = COALESCE(?4, backend_name)
+                 WHERE sub_key = ?5 AND sha256 = ?6",
+            )?
+            .execute(params![last_seen_at, log_id, backend_id, backend_name, sub_key, sha256])?;
         Ok(touched > 0)
     }
 

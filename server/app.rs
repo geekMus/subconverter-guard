@@ -1364,7 +1364,7 @@ async fn public_fallback_handler(
                     .status(StatusCode::OK)
                     .header(header::CONTENT_TYPE, content_type)
                     .header(header::CACHE_CONTROL, "no-store")
-                    .body(if head_only { Body::empty() } else { Body::from(body.as_ref().clone()) })
+                    .body(if head_only { Body::empty() } else { Body::from(body) })
                     .unwrap();
                 res.headers_mut().insert(
                     axum::http::HeaderName::from_static("x-subgate-node-mask"),

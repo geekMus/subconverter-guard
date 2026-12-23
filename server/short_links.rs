@@ -468,11 +468,12 @@ fn decode_source_query_cow(value: &str) -> std::borrow::Cow<'_, str> {
 
 /// 判断查询参数中的 url / config 是否指向本站转换入口（短链、/sub、脱敏回调等）。
 /// 返回 Some(错误提示) 表示应当拒绝。
-pub fn find_self_referential_source(
+fn find_self_referential_with(
     query_raw: &str,
-    own_authorities: &[String],
+    mut build_authorities: impl FnMut() -> Vec<String>,
 ) -> Option<&'static str> {
     const MESSAGE: &str = "订阅地址不能填写本站转换链接或短链，请直接填写原始订阅地址";
+    let mut cached_authorities: Option<Vec<String>> = None;
     for (key, value) in url::form_urlencoded::parse(query_raw.as_bytes()) {
         let is_url_key = key.eq_ignore_ascii_case("url");
         if !is_url_key && !key.eq_ignore_ascii_case("config") {
@@ -520,14 +521,43 @@ pub fn find_self_referential_source(
                 continue;
             };
             let authority = authority_with_port(host, parsed.port());
-            if let Some(authority) = authority
-                && own_authorities.iter().any(|own| own == &authority)
-            {
-                return Some(MESSAGE);
+            if let Some(authority) = authority {
+                if cached_authorities.is_none() {
+                    cached_authorities = Some(build_authorities());
+                }
+                if cached_authorities
+                    .as_ref()
+                    .is_some_and(|own| own.iter().any(|item| item == &authority))
+                {
+                    return Some(MESSAGE);
+                }
             }
         }
     }
     None
+}
+
+pub fn find_self_referential_source(
+    query_raw: &str,
+    own_authorities: &[String],
+) -> Option<&'static str> {
+    let mut cached: Option<&[String]> = Some(own_authorities);
+    find_self_referential_with(query_raw, || {
+        cached.take().unwrap_or_default().to_vec()
+    })
+}
+
+/// 请求热路径版本：仅当查询参数中确实出现指向本站路径的绝对地址时才构建自身授权列表。
+pub fn find_self_referential_source_request(
+    query_raw: &str,
+    headers: &axum::http::HeaderMap,
+    settings: &crate::models::RuntimeSettings,
+    bind_host: Option<&str>,
+    bind_port: Option<u16>,
+) -> Option<&'static str> {
+    find_self_referential_with(query_raw, || {
+        own_gateway_authorities(headers, settings, bind_host, bind_port)
+    })
 }
 
 #[cfg(test)]

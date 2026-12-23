@@ -311,6 +311,7 @@ fn write_log(
     meta: &RequestMeta<'_>,
     details: LogDetails,
     snapshot_source: Option<&CachedResponse>,
+    snapshot_meta: Option<&Arc<ResponseMeta>>,
 ) {
     let latency_ms = meta.start.elapsed().as_millis() as u64;
     state.metrics.observe_latency(latency_ms);
@@ -388,6 +389,7 @@ fn write_log(
                 content_type,
                 response.body.clone(),
                 meta.ts,
+                snapshot_meta.cloned(),
             );
         }
         let _ = state.log_tx.send(log);
@@ -815,6 +817,7 @@ fn build_response_meta(response: &CachedResponse) -> ResponseMeta {
         node_count,
         userinfo,
         error_sample,
+        sha256: std::sync::OnceLock::new(),
     }
 }
 
@@ -872,6 +875,7 @@ fn log_flight(
             cache_status: cache_status.map(str::to_string),
         },
         Some(response),
+        Some(&flight.meta),
     );
     bump_response_metrics(state, status, flight.failover());
     response_from_cached(
@@ -950,6 +954,7 @@ fn log_cache_hit(
             cache_status: Some(cache_status.to_string()),
         },
         Some(response),
+        Some(&cached.meta),
     );
 }
 
@@ -981,6 +986,7 @@ fn mask_block_response(
             attempts: Vec::new(),
             cache_status: None,
         },
+        None,
         None,
     );
     Response::builder()
@@ -1211,6 +1217,7 @@ async fn handle_guarded_request(
                 cache_status: None,
             },
             None,
+            None,
         );
         return Response::builder()
             .status(StatusCode::from_u16(decision.status_code).unwrap_or(StatusCode::FORBIDDEN))
@@ -1228,15 +1235,13 @@ async fn handle_guarded_request(
             "不支持嵌套调用本站转换接口，请直接填写原始订阅地址",
         );
     }
-    let own_authorities = crate::short_links::own_gateway_authorities(
+    if let Some(message) = crate::short_links::find_self_referential_source_request(
+        query_raw,
         headers,
         &settings,
         Some(&state.config.host),
         Some(state.config.port),
-    );
-    if let Some(message) =
-        crate::short_links::find_self_referential_source(query_raw, &own_authorities)
-    {
+    ) {
         return mask_block_response(state, &meta, StatusCode::BAD_REQUEST, message);
     }
 

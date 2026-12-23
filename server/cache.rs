@@ -17,12 +17,14 @@ pub struct CachedResponse {
 
 /// 响应分类与展示元数据：在写入缓存或构造并发结果时计算一次，
 /// 后续缓存命中、等待者复用与日志记录直接共享，避免重复解析大响应体。
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 pub struct ResponseMeta {
     pub response_kind: ResponseKind,
     pub node_count: Option<u32>,
     pub userinfo: Option<SubscriptionUserInfo>,
     pub error_sample: Option<String>,
+    /// 快照内容哈希按需计算一次并在共享元数据中复用，避免缓存命中重复哈希大响应体。
+    pub sha256: std::sync::OnceLock<String>,
 }
 
 #[derive(Debug, Clone)]

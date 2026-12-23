@@ -4,6 +4,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 use axum::http::HeaderMap;
+use bytes::Bytes;
 use percent_encoding::percent_decode_str;
 use rand::Rng;
 use reqwest::Client;
@@ -410,7 +411,7 @@ impl MaskTracker {
 }
 
 struct MaskEntry {
-    body: Arc<Vec<u8>>,
+    body: Bytes,
     content_type: String,
     created_at: i64,
     expires_at: i64,
@@ -466,7 +467,7 @@ impl MaskStore {
         }
     }
 
-    fn create(&self, body: Vec<u8>, content_type: &str) -> Result<(String, Arc<Vec<u8>>), String> {
+    fn create(&self, body: Vec<u8>, content_type: &str) -> Result<(String, Bytes), String> {
         if body.is_empty() {
             return Err("假订阅内容为空".into());
         }
@@ -506,13 +507,13 @@ impl MaskStore {
         if token.is_empty() {
             return Err("无法生成回调凭证".into());
         }
-        let body = Arc::new(body);
+        let body = Bytes::from(body);
         inner.total_bytes = inner.total_bytes.saturating_add(body.len());
         inner.created = inner.created.saturating_add(1);
         inner.entries.insert(
             token.clone(),
             MaskEntry {
-                body: Arc::clone(&body),
+                body: body.clone(),
                 content_type: content_type.to_string(),
                 created_at: now,
                 expires_at: now.saturating_add(STORE_TTL_MS),
@@ -522,7 +523,7 @@ impl MaskStore {
         Ok((token, body))
     }
 
-    fn get(&self, token: &str) -> Option<(Arc<Vec<u8>>, String)> {
+    fn get(&self, token: &str) -> Option<(Bytes, String)> {
         let now = now_ms();
         let mut inner = self.lock();
         let expired = inner
@@ -539,7 +540,7 @@ impl MaskStore {
         inner.hits = inner.hits.saturating_add(1);
         let entry = inner.entries.get_mut(token)?;
         entry.hits = entry.hits.saturating_add(1);
-        Some((Arc::clone(&entry.body), entry.content_type.clone()))
+        Some((entry.body.clone(), entry.content_type.clone()))
     }
 
     fn remove_tokens(&self, tokens: &[String]) {
@@ -597,7 +598,7 @@ impl NodeMaskService {
         self.store.cleanup();
     }
 
-    pub fn get_callback(&self, token: &str) -> Option<(Arc<Vec<u8>>, String)> {
+    pub fn get_callback(&self, token: &str) -> Option<(Bytes, String)> {
         self.store.get(token)
     }
 
@@ -3922,7 +3923,7 @@ mod tests {
         let (token, _) = service.store.create(b"proxies: []".to_vec(), "text/plain").unwrap();
         let (first, _) = service.get_callback(&token).unwrap();
         let (second, _) = service.get_callback(&token).unwrap();
-        assert_eq!(first.as_slice(), second.as_slice());
+        assert_eq!(first.as_ref(), second.as_ref());
         service.store.remove_tokens(std::slice::from_ref(&token));
         assert!(service.get_callback(&token).is_none());
 

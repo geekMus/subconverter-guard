@@ -8,7 +8,10 @@ use flate2::write::GzEncoder;
 use flate2::Compression;
 use sha2::{Digest, Sha256};
 
+use std::sync::Arc;
+
 use crate::alert::AlertEvent;
+use crate::cache::ResponseMeta;
 use crate::app::AppState;
 use crate::db::{GuardDatabase, NewSnapshotNode, NewSubscriptionSnapshot};
 use crate::models::{SnapshotNodeChange, SubscriptionNodeRecord};
@@ -22,6 +25,7 @@ pub const MAX_SNAPSHOT_BODY_BYTES: usize = 4 * 1024 * 1024;
 #[derive(Clone)]
 struct SnapshotJob {
     body: Bytes,
+    response_meta: Option<Arc<ResponseMeta>>,
     content_type: String,
     status_code: u16,
     backend_id: Option<i64>,
@@ -132,7 +136,13 @@ fn capture_blocking(
     job: SnapshotJob,
 ) -> Result<Option<AlertEvent>, String> {
     let (sub_key, sub_id, sub_domain) = snapshot_identity(&job);
-    let sha256 = sha256_hex_bytes(&job.body);
+    let sha256 = match job.response_meta.as_deref() {
+        Some(meta) => meta
+            .sha256
+            .get_or_init(|| sha256_hex_bytes(&job.body))
+            .clone(),
+        None => sha256_hex_bytes(&job.body),
+    };
     let created_at = job.ts.max(1);
     if db
         .touch_snapshot_by_hash(
@@ -285,6 +295,7 @@ pub fn enqueue_snapshot_capture(
     content_type: Option<&str>,
     body: Bytes,
     ts: i64,
+    response_meta: Option<Arc<ResponseMeta>>,
 ) {
     if !state.get_settings().snapshot_enabled {
         return;
@@ -294,6 +305,7 @@ pub fn enqueue_snapshot_capture(
     }
     let job = SnapshotJob {
         body,
+        response_meta,
         content_type: content_type.unwrap_or("").to_string(),
         status_code,
         backend_id,
@@ -545,6 +557,7 @@ mod tests {
         );
         SnapshotJob {
             body: body.into(),
+            response_meta: None,
             content_type: "text/yaml".into(),
             status_code: 200,
             backend_id: Some(1),

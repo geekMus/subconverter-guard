@@ -2133,9 +2133,11 @@ pub async fn export_subscriptions_handler(
         .and_then(|value| value.parse::<i64>().ok())
         .unwrap_or(500)
         .clamp(1, 500);
-    let items = match state.db.list_subscriptions(hours, limit) {
-        Ok(items) => items,
-        Err(e) => return err_response(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
+    let db = state.db.clone();
+    let items = match tokio::task::spawn_blocking(move || db.list_subscriptions(hours, limit)).await {
+        Ok(Ok(items)) => items,
+        Ok(Err(e)) => return err_response(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
+        Err(_) => return err_response(StatusCode::INTERNAL_SERVER_ERROR, "订阅统计查询失败"),
     };
     if format == "csv" {
         let mut out = String::from(
@@ -2199,9 +2201,11 @@ pub async fn list_subscriptions_handler(
     }
     let hours = q.get("hours").and_then(|v| v.parse().ok()).unwrap_or(24 * 30);
     let limit = q.get("limit").and_then(|v| v.parse().ok()).unwrap_or(100);
-    match state.db.list_subscriptions(hours, limit) {
-        Ok(items) => Json(items).into_response(),
-        Err(e) => err_response(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
+    let db = state.db.clone();
+    match tokio::task::spawn_blocking(move || db.list_subscriptions(hours, limit)).await {
+        Ok(Ok(items)) => Json(items).into_response(),
+        Ok(Err(e)) => err_response(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
+        Err(_) => err_response(StatusCode::INTERNAL_SERVER_ERROR, "订阅统计查询失败"),
     }
 }
 
