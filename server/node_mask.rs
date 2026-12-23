@@ -2837,9 +2837,18 @@ impl ResponseRestorer {
         if restored.contains(&format!("sgm{}", self.map.nonce)) {
             return Err("还原后仍残留假值标记".into());
         }
-        for fake_uuid in self.map.uuids.keys() {
-            if restored.contains(fake_uuid.as_str()) {
-                return Err("还原后仍残留假凭据".into());
+        if !self.map.uuids.is_empty() && restored.contains(self.map.nonce.as_str()) {
+            let nonce = self.map.nonce.as_str();
+            let mut search_from = 0usize;
+            while let Some(rel) = restored[search_from..].find(nonce) {
+                let start = search_from + rel;
+                if start + 36 <= restored.len()
+                    && let Some(candidate) = restored.get(start..start + 36)
+                    && self.map.uuids.contains_key(candidate)
+                {
+                    return Err("还原后仍残留假凭据".into());
+                }
+                search_from = start + nonce.len().max(1);
             }
         }
         self.stats.borrow_mut().verified = true;
@@ -2881,11 +2890,8 @@ impl ResponseRestorer {
         }
         let mut out = Vec::new();
         let has_trailing_newline = trimmed.ends_with('\n');
-        let count = trimmed.lines().count();
-        for (idx, line) in trimmed.lines().enumerate() {
-            let restored = self.restore_line_any(line);
-            out.push(restored);
-            let _ = (idx, count);
+        for line in trimmed.lines() {
+            out.push(self.restore_line_any(line));
         }
         let mut joined = out.join("\n");
         if has_trailing_newline {
@@ -3112,6 +3118,9 @@ impl ResponseRestorer {
     }
 
     fn restore_line_text(&self, line: &str) -> String {
+        if !line.contains(self.map.nonce.as_str()) {
+            return line.to_string();
+        }
         let mut current = line.to_string();
         let mut stats_guard = self.stats.borrow_mut();
         let stats = &mut *stats_guard;
