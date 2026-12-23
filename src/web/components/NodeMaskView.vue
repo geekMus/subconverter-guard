@@ -115,7 +115,7 @@ const statTiles = computed(() => {
       icon: Activity,
       tone: "blue",
       value: loaded ? String(s?.activeTasks ?? 0) : "—",
-      hint: loaded ? "正在脱敏或等待后端" : "等待状态数据",
+      hint: loaded ? "正在处理或等待后端" : "等待状态数据",
       live: loaded && (s?.activeTasks ?? 0) > 0,
     },
     {
@@ -131,7 +131,7 @@ const statTiles = computed(() => {
       icon: CircleX,
       tone: "rose",
       value: loaded ? String(s?.failed ?? 0) : "—",
-      hint: loaded ? "失败即拒绝并清理" : "等待状态数据",
+      hint: loaded ? "失败直接拒绝" : "等待状态数据",
       live: false,
     },
     {
@@ -139,7 +139,7 @@ const statTiles = computed(() => {
       icon: Layers,
       tone: "violet",
       value: loaded ? String(s?.nodesMasked ?? 0) : "—",
-      hint: loaded ? "成功还原的节点总数" : "等待状态数据",
+      hint: loaded ? "已还原的节点数" : "等待状态数据",
       live: false,
     },
     {
@@ -155,7 +155,7 @@ const statTiles = computed(() => {
       icon: Server,
       tone: "amber",
       value: loaded ? String(s?.callbackHits ?? 0) : "—",
-      hint: loaded ? "累计创建 " + String(s?.tokensCreated ?? 0) + " 个凭证" : "等待状态数据",
+      hint: loaded ? "累计创建 " + String(s?.tokensCreated ?? 0) + " 个临时地址" : "等待状态数据",
       live: false,
     },
   ];
@@ -415,7 +415,7 @@ onBeforeUnmount(() => {
               </span>
               <span v-if="draftDirty" class="st-pill st-pill--warn">有未保存的修改</span>
             </div>
-            <p class="nm-hero-desc">后端只接触假订阅，真实节点由网关在本机还原。</p>
+            <p class="nm-hero-desc">后端只拿到假数据，真实节点只在网关本地还原。</p>
           </div>
         </div>
         <div class="nm-hero-actions">
@@ -462,9 +462,9 @@ onBeforeUnmount(() => {
             </div>
           </div>
           <p class="st-hint nm-config-hint">
-            填写后端 subconverter 能访问到的 Subgate 公网地址（协议 + 域名 + 可选端口，不带路径）；回调路径
+            填写后端能访问到的 Subgate 公网地址（如 https://sub.example.com）；回调路径
             <code class="st-code">{{ callbackPath }}&lt;token&gt;</code>
-            无需登录且禁止缓存。
+            无需登录，也不能缓存。
           </p>
           <p v-if="publicBaseMissing" class="nm-field-error">开启节点脱敏前必须填写公开基础地址</p>
           <p v-else-if="saveError" class="nm-field-error">{{ saveError }}</p>
@@ -540,7 +540,7 @@ onBeforeUnmount(() => {
                 <span class="nm-live-dot"></span>{{ activeTasks.length }} 个任务
               </span>
             </div>
-            <p class="st-card-meta">实时展示脱敏阶段与等待后端的进度，点击任务可查看脱敏对比。</p>
+            <p class="st-card-meta">实时展示当前进度；点击任务可查看脱敏对比。</p>
           </div>
         </div>
       </header>
@@ -615,7 +615,7 @@ onBeforeUnmount(() => {
               <h2 id="node-mask-history-title" class="st-card-title">处理记录</h2>
               <span class="st-pill">{{ historyTasks.length }} 条</span>
             </div>
-            <p class="st-card-meta">仅保留内存中的最近 200 条任务；点击记录在弹窗中查看脱敏对比与阶段时间线。</p>
+            <p class="st-card-meta">最近 200 条任务只保存在内存中，点击记录查看脱敏对比与处理阶段。</p>
           </div>
         </div>
       </header>
@@ -633,8 +633,8 @@ onBeforeUnmount(() => {
             <p class="nm-empty-title">{{ savedEnabled ? "还没有已完成的脱敏任务" : "节点脱敏模式尚未开启" }}</p>
             <p class="nm-empty-desc">
               {{ savedEnabled
-                ? "访问 /sub 或短链 /d/<code> 产生转换请求后，完成记录会出现在这里。"
-                : "填写公开基础地址并开启模式后，处理记录会出现在这里。" }}
+                ? "访问 /sub 或短链 /d/<code> 后，处理记录会显示在这里。"
+                : "填写公开基础地址并开启后，处理记录会显示在这里。" }}
             </p>
           </div>
         </div>
@@ -688,8 +688,8 @@ onBeforeUnmount(() => {
 
     <UiDialog
       v-model:open="principleOpen"
-      title="节点脱敏如何工作"
-      description="真实订阅只在网关侧出现，转换后端只接触请求级假订阅。"
+      title="节点脱敏原理"
+      description="真实订阅只留在网关，后端只会看到假数据。"
       size="lg"
     >
       <template #icon>
@@ -704,12 +704,12 @@ onBeforeUnmount(() => {
           </div>
           <div class="nm-boundary" aria-hidden="true">
             <span class="nm-boundary-badge"><ArrowRight class="h-3.5 w-3.5" /></span>
-            <span class="nm-boundary-label">假订阅 YAML</span>
+            <span class="nm-boundary-label">假订阅</span>
           </div>
           <div class="nm-zone nm-zone--backend">
             <div class="nm-zone-cap"><Server class="h-3.5 w-3.5" /> 后端侧</div>
-            <div class="nm-zone-item"><LockKeyhole class="h-3.5 w-3.5" /><span>只看到假值</span></div>
-            <div class="nm-zone-item"><Clock3 class="h-3.5 w-3.5" /><span>请求结束即销毁</span></div>
+            <div class="nm-zone-item"><LockKeyhole class="h-3.5 w-3.5" /><span>只看到假数据</span></div>
+            <div class="nm-zone-item"><Clock3 class="h-3.5 w-3.5" /><span>用完就清理</span></div>
           </div>
         </div>
 
@@ -717,53 +717,43 @@ onBeforeUnmount(() => {
           <div class="nm-principle-item">
             <span class="nm-principle-item-icon"><ShieldCheck class="h-3.5 w-3.5" /></span>
             <div>
-              <p class="nm-principle-item-title">真实订阅不进入后端</p>
-              <p class="nm-principle-item-desc">
-                网关代拉真实订阅并脱敏为只含假值的 Clash YAML；后端只拿到带一次性令牌的回调地址。
-              </p>
+              <p class="nm-principle-item-title">后端看不到真实节点</p>
+              <p class="nm-principle-item-desc">网关先拉取真实订阅，再把假节点交给后端转换。</p>
             </div>
           </div>
           <div class="nm-principle-item">
             <span class="nm-principle-item-icon"><RefreshCw class="h-3.5 w-3.5" /></span>
             <div>
-              <p class="nm-principle-item-title">返回前还原并校验</p>
-              <p class="nm-principle-item-desc">
-                响应回到网关后按映射还原真实节点，并检查是否残留假标记、假 UUID 或假回调凭据。
-              </p>
+              <p class="nm-principle-item-title">返回时自动还原</p>
+              <p class="nm-principle-item-desc">转换结果回到网关后还原真实节点，并检查没有残留假数据。</p>
             </div>
           </div>
           <div class="nm-principle-item">
             <span class="nm-principle-item-icon"><LockKeyhole class="h-3.5 w-3.5" /></span>
             <div>
-              <p class="nm-principle-item-title">只存内存，用完即毁</p>
-              <p class="nm-principle-item-desc">
-                假订阅仅暂存在内存中（默认 TTL 120 秒），请求结束即清理，不写入数据库。
-              </p>
+              <p class="nm-principle-item-title">只放在内存里</p>
+              <p class="nm-principle-item-desc">假数据用完就清，不写入数据库。</p>
             </div>
           </div>
           <div class="nm-principle-item">
             <span class="nm-principle-item-icon"><FileDiff class="h-3.5 w-3.5" /></span>
             <div>
-              <p class="nm-principle-item-title">页面只展示假值对比</p>
-              <p class="nm-principle-item-desc">
-                明细只展示假占位符、类别、首字符提示、长度和次数，不展示任何真实节点信息。
-              </p>
+              <p class="nm-principle-item-title">明细也不含真实值</p>
+              <p class="nm-principle-item-desc">页面只显示假占位符、类型、长度和出现次数。</p>
             </div>
           </div>
         </div>
 
         <ul class="nm-principle-limits">
           <li>
-            仅纯 <code class="st-code">/sub</code> 与短链 <code class="st-code">/d/&lt;code&gt;</code> 走脱敏链路；脱敏模式下其他转换入口会被拒绝。
+            只对 <code class="st-code">/sub</code> 和 <code class="st-code">/d/&lt;code&gt;</code> 生效，其他转换入口在脱敏模式下会被拒绝。
           </li>
           <li>
-            脱敏模式不支持 <code class="st-code">upload</code>、<code class="st-code">filter_script</code>、<code class="st-code">sort_script</code>。
+            不支持 <code class="st-code">upload</code>、<code class="st-code">filter_script</code>、<code class="st-code">sort_script</code>。
           </li>
-          <li>任一步骤失败即拒绝请求并清理假订阅，不会回退发送真实订阅；反向代理需放行回调路径并关闭缓存与拦截。</li>
-          <li>仅保留最近 200 条任务记录；重启后端后内存中的任务记录与假订阅都会清空。</li>
+          <li>任何一步失败都会直接拒绝，不会改用真实订阅。</li>
+          <li>反向代理需放行回调路径并关闭缓存；仅保留最近 200 条任务记录，重启后清空。</li>
         </ul>
-
-        <p class="nm-principle-foot">详细脱敏记录只在弹窗中按需展开，不想了解时页面保持简洁。</p>
       </div>
       <template #footer>
         <UiButton variant="quiet" size="md" @click="principleOpen = false">关闭</UiButton>
@@ -796,7 +786,7 @@ onBeforeUnmount(() => {
         </p>
         <p v-else-if="detailTask.status === 'success'" class="nm-result-note is-ok">
           <CheckCircle2 class="h-3.5 w-3.5 shrink-0" />
-          <span>处理完成，假订阅与回调地址已清理</span>
+          <span>处理完成，临时假数据已清理</span>
         </p>
 
         <NodeMaskDetailPanel
@@ -1821,13 +1811,6 @@ onBeforeUnmount(() => {
   font-size: 11.5px;
   line-height: 1.55;
 }
-.nm-principle-foot {
-  margin: 0;
-  color: var(--st-ink-3);
-  font-size: 11px;
-  line-height: 1.5;
-}
-
 @media (min-width: 640px) {
   .nm-overview-grid {
     grid-template-columns: repeat(3, minmax(0, 1fr));

@@ -139,8 +139,8 @@ const verify = computed(() => {
     return {
       tone: "pending",
       icon: Clock3,
-      title: "等待后端响应后执行还原校验",
-      desc: "假订阅已生成并交给后端；响应回来后逐个替换占位符，并检查是否残留假标记、假凭据或假回调地址。",
+      title: "等待后端返回后还原",
+      desc: "后端返回后会自动还原真实值，并检查是否残留假数据。",
       badge: "待还原",
     };
   }
@@ -148,10 +148,10 @@ const verify = computed(() => {
     return {
       tone: s.verified ? "ok" : "danger",
       icon: s.verified ? ShieldCheck : AlertTriangle,
-      title: s.verified ? "还原校验通过" : "任务失败，未完成还原校验",
+      title: s.verified ? "还原校验通过" : "任务失败，未校验",
       desc: s.verified
-        ? "已还原响应中的占位符且未发现残留假值。"
-        : "任务在脱敏或转换阶段失败，已拒绝请求并清理假订阅，不会回退真实订阅。",
+        ? "返回结果中的假值已全部还原，未发现残留。"
+        : "请求已拒绝，临时假数据已清理，不会改用真实订阅。",
       badge: s.verified ? "校验通过" : "未校验",
     };
   }
@@ -160,7 +160,7 @@ const verify = computed(() => {
       tone: "ok",
       icon: ShieldCheck,
       title: "还原校验通过",
-      desc: "响应中的假占位符已全部还原为真实值，未残留假标记、假 UUID 或假回调凭据。",
+      desc: "返回结果中的假值已全部还原，未发现残留。",
       badge: "校验通过",
     };
   }
@@ -168,7 +168,7 @@ const verify = computed(() => {
     tone: "warn",
     icon: AlertTriangle,
     title: "还原校验未完成",
-    desc: "后端响应未通过还原校验或未执行还原，请结合处理阶段排查。",
+    desc: "返回结果未通过校验，请结合处理记录排查。",
     badge: "未校验",
   };
 });
@@ -178,27 +178,27 @@ const statItems = computed(() => {
   const pending = isPending.value;
   return [
     {
-      label: "唯一脱敏值",
+      label: "脱敏值",
       value: String(s.uniqueValues),
       hint:
         s.storedValues < s.uniqueValues
-          ? "明细已记录 " + String(s.storedValues) + " 项"
+          ? "已记录 " + String(s.storedValues) + " 项"
           : "本次涉及的真实值",
     },
     {
-      label: "还原替换",
+      label: "替换次数",
       value: pending ? "—" : String(s.replacedTotal) + " 处",
-      hint: pending ? "等待后端返回" : "响应中替换的总次数",
+      hint: pending ? "等待后端返回" : "响应中还原的总次数",
     },
     {
-      label: "已还原值",
+      label: "已还原",
       value: pending ? "—" : String(s.usedValues) + " 个",
-      hint: pending ? "等待后端返回" : "至少还原一次的占位符",
+      hint: pending ? "等待后端返回" : "已成功还原的值",
     },
     {
-      label: "回调还原",
+      label: "回调地址",
       value: pending ? "—" : String(s.callbacks) + " 次",
-      hint: pending ? "等待后端返回" : "后端回调地址的还原",
+      hint: pending ? "等待后端返回" : "回调地址还原次数",
     },
   ];
 });
@@ -308,8 +308,8 @@ function maskedValue(item: NodeMaskTaskDetail): string {
           </button>
         </div>
         <div class="nm-diff-legend" aria-hidden="true">
-          <span class="nm-diff-legend-item is-del"><b>-</b> 后端看到</span>
-          <span class="nm-diff-legend-item is-add"><b>+</b> 还原后（已隐去）</span>
+          <span class="nm-diff-legend-item is-del"><b>-</b> 后端看到的假值</span>
+          <span class="nm-diff-legend-item is-add"><b>+</b> 还原后的真实值（已隐藏）</span>
         </div>
       </div>
 
@@ -348,13 +348,13 @@ function maskedValue(item: NodeMaskTaskDetail): string {
       </div>
 
       <p v-if="summary.truncated" class="nm-diff-trunc">
-        共 {{ summary.uniqueValues }} 个唯一值，仅保留前 {{ summary.storedValues }} 条明细用于展示。
+        共 {{ summary.uniqueValues }} 个值，仅显示前 {{ summary.storedValues }} 条明细。
       </p>
     </template>
 
     <div v-else class="nm-diff-state">
       <Clock3 class="h-4 w-4 shrink-0" />
-      <span>该任务尚未生成脱敏明细。</span>
+      <span>该任务还没有脱敏明细。</span>
     </div>
   </section>
 </template>
