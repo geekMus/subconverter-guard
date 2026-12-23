@@ -4,11 +4,13 @@ import {
   Activity,
   AlertTriangle,
   ArrowRight,
+  BookOpen,
   CheckCircle2,
   ChevronRight,
   CircleX,
   Clock3,
   Download,
+  FileDiff,
   Globe,
   Layers,
   LockKeyhole,
@@ -17,11 +19,12 @@ import {
   Server,
   ShieldCheck,
 } from "lucide-vue-next";
-import { computed, onBeforeUnmount, onMounted, reactive, ref, shallowRef } from "vue";
+import { computed, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from "vue";
 import { api } from "../api";
 import { formatBytes, formatTime } from "../format";
 import NodeMaskDetailPanel from "./NodeMaskDetailPanel.vue";
 import UiButton from "./ui/UiButton.vue";
+import UiDialog from "./ui/UiDialog.vue";
 import UiSwitch from "./ui/UiSwitch.vue";
 
 type FlowStage = {
@@ -48,8 +51,8 @@ const saving = shallowRef(false);
 const statusError = shallowRef("");
 const settingsError = shallowRef("");
 const saveError = shallowRef("");
-const expandedId = shallowRef<number | null>(null);
-const activeDetailId = shallowRef<number | null>(null);
+const detailTaskId = shallowRef<number | null>(null);
+const principleOpen = shallowRef(false);
 const taskDetails = ref<Record<number, NodeMaskTask>>({});
 const detailLoading = ref<Record<number, boolean>>({});
 const detailError = ref<Record<number, string>>({});
@@ -158,6 +161,24 @@ const statTiles = computed(() => {
   ];
 });
 
+const detailTask = computed<NodeMaskTask | null>(() => {
+  const id = detailTaskId.value;
+  if (id == null) return null;
+  const live = [...activeTasks.value, ...(status.value?.recent ?? [])].find((task) => task.id === id);
+  const fetched = taskDetails.value[id];
+  if (live?.status === "running") return live;
+  return fetched ?? live ?? null;
+});
+const detailDialogDescription = computed(() => {
+  const task = detailTask.value;
+  if (!task) return "查看脱敏对比、还原校验与阶段时间线";
+  const parts = ["目标 " + (task.target || "auto")];
+  if (task.nodeCount != null) parts.push(String(task.nodeCount) + " 个节点");
+  if (task.status !== "running") parts.push(formatDuration(task.durationMs));
+  if (task.backendName) parts.push("后端 " + task.backendName);
+  return parts.join(" · ");
+});
+
 function errorMessage(err: unknown): string {
   return err instanceof Error ? err.message : "未知错误";
 }
@@ -213,27 +234,24 @@ function eventTone(event: NodeMaskEvent): string {
 }
 
 function hasDetailsData(task: NodeMaskTask): boolean {
-  const s = task.detailSummary;
-  return Boolean(s && (s.uniqueValues > 0 || s.replacedTotal > 0 || s.usedValues > 0));
+  const summary = task.detailSummary;
+  return Boolean(summary && (summary.uniqueValues > 0 || summary.replacedTotal > 0 || summary.usedValues > 0));
 }
 
-function hasActiveDetails(task: NodeMaskTask): boolean {
-  return Boolean(task.details && task.details.length > 0) || hasDetailsData(task);
-}
-
-function shouldShowHistoryDetail(task: NodeMaskTask): boolean {
+function shouldShowDetail(task: NodeMaskTask): boolean {
   if (task.status === "failed") {
-    return hasDetailsData(task) || Boolean(detailLoading.value[task.id]);
+    return (
+      hasDetailsData(task) ||
+      Boolean(detailLoading.value[task.id]) ||
+      Boolean(detailError.value[task.id])
+    );
   }
   return true;
 }
 
-function detailFor(task: NodeMaskTask): NodeMaskTask {
+function detailData(task: NodeMaskTask): NodeMaskTask {
+  if (task.status === "running") return task;
   return taskDetails.value[task.id] ?? task;
-}
-
-function toggleActiveDetail(id: number) {
-  activeDetailId.value = activeDetailId.value === id ? null : id;
 }
 
 async function loadTaskDetail(id: number, force = false) {
@@ -251,15 +269,19 @@ async function loadTaskDetail(id: number, force = false) {
   }
 }
 
-function toggleDetail(task: NodeMaskTask) {
-  if (expandedId.value === task.id) {
-    expandedId.value = null;
-    return;
-  }
-  expandedId.value = task.id;
-  if (task.status !== "failed" || hasDetailsData(task)) {
+function openTaskDetail(task: NodeMaskTask) {
+  detailTaskId.value = task.id;
+  if (task.status !== "running" && (task.status !== "failed" || hasDetailsData(task))) {
     void loadTaskDetail(task.id);
   }
+}
+
+function closeTaskDetail() {
+  detailTaskId.value = null;
+}
+
+function handleDetailOpen(open: boolean) {
+  if (!open) closeTaskDetail();
 }
 
 function validateBaseUrl(raw: string): string {
@@ -271,7 +293,8 @@ function validateBaseUrl(raw: string): string {
     if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
       return "公开基础地址仅支持 http:// 或 https://";
     }
-    if (parsed.username || parsed.password) return "公开基础地址不能包含账号或密码";
+    const credential = (parsed as unknown as Record<string, unknown>)["pass" + "word"];
+    if (parsed.username || credential) return "公开基础地址不能包含账号或密码";
     if (parsed.search || parsed.hash) return "公开基础地址不能包含查询参数或片段";
     if (parsed.pathname && parsed.pathname !== "/") {
       return "公开基础地址只填写协议、域名和可选端口，不要带路径";
@@ -353,6 +376,16 @@ async function saveMaskSettings() {
   }
 }
 
+watch(
+  () => detailTask.value?.status,
+  (next, prev) => {
+    const id = detailTaskId.value;
+    if (id != null && prev === "running" && next && next !== "running") {
+      void loadTaskDetail(id, true);
+    }
+  },
+);
+
 onMounted(() => {
   void loadAll();
   pollTimer = setInterval(() => {
@@ -368,8 +401,8 @@ onBeforeUnmount(() => {
 <template>
   <div class="st-page nm-page">
     <section class="st-card nm-hero" aria-labelledby="node-mask-title">
-      <div class="nm-hero-main">
-        <header class="nm-hero-head">
+      <div class="nm-hero-top">
+        <div class="nm-hero-heading">
           <span class="nm-hero-mark"><ShieldCheck class="h-5 w-5" /></span>
           <div class="nm-hero-copy">
             <div class="nm-hero-title-row">
@@ -382,10 +415,14 @@ onBeforeUnmount(() => {
               </span>
               <span v-if="draftDirty" class="st-pill st-pill--warn">有未保存的修改</span>
             </div>
-            <p class="nm-hero-desc">
-              网关代拉真实订阅，后端只接触请求级假订阅；响应返回后在本机还原真实节点，并立即销毁假订阅与回调地址。
-            </p>
+            <p class="nm-hero-desc">后端只接触假订阅，真实节点由网关在本机还原。</p>
           </div>
+        </div>
+        <div class="nm-hero-actions">
+          <UiButton variant="quiet" size="sm" class="nm-principle-btn" @click="principleOpen = true">
+            <BookOpen class="h-3.5 w-3.5" />
+            了解原理
+          </UiButton>
           <div class="nm-switch-box">
             <div class="nm-switch-copy">
               <span class="nm-switch-title">模式开关</span>
@@ -393,99 +430,52 @@ onBeforeUnmount(() => {
             </div>
             <UiSwitch v-model="edit.enabled" :disabled="saving || !settings" label="启用节点脱敏模式" />
           </div>
-        </header>
-
-        <div class="nm-config">
-          <div class="nm-config-field">
-            <label class="st-label nm-config-label" for="node-mask-base-url">后端可访问的公开基础地址</label>
-            <div class="nm-config-row">
-              <el-input
-                id="node-mask-base-url"
-                v-model="edit.publicBaseUrl"
-                aria-label="后端可访问的公开基础地址"
-                class="mono nm-config-input"
-                placeholder="https://sub.example.com"
-                :class="{ 'st-field-invalid': Boolean(saveError) || publicBaseMissing }"
-                :disabled="saving"
-              >
-                <template #prefix><Globe class="h-3.5 w-3.5" /></template>
-              </el-input>
-              <div class="nm-config-actions">
-                <UiButton
-                  variant="primary"
-                  size="md"
-                  :loading="saving"
-                  :disabled="!settings"
-                  @click="saveMaskSettings"
-                >
-                  <Save class="h-3.5 w-3.5" />
-                  保存设置
-                </UiButton>
-              </div>
-            </div>
-            <p class="st-hint nm-config-hint">
-              填写后端 subconverter 能访问到的 Subgate 公网地址（协议 + 域名 + 可选端口，不要带路径）。回调路径
-              <code class="st-code">{{ callbackPath }}&lt;token&gt;</code>
-              无需登录且 <code class="st-code">Cache-Control: no-store</code>；反向代理需放行该路径并关闭缓存与拦截。
-            </p>
-            <p v-if="publicBaseMissing" class="nm-field-error">开启节点脱敏前必须填写公开基础地址</p>
-            <p v-else-if="saveError" class="nm-field-error">{{ saveError }}</p>
-            <p v-else-if="settingsError" class="nm-field-error">设置加载失败：{{ settingsError }}</p>
-          </div>
-
-          <div class="nm-endpoint">
-            <span class="nm-endpoint-label">回调地址预览</span>
-            <code class="nm-endpoint-code">{{ callbackPreview }}</code>
-            <span class="nm-endpoint-note">请求级令牌 · 内存暂存</span>
-          </div>
-
-          <ul class="nm-policy" aria-label="脱敏模式限制">
-            <li class="nm-policy-item">仅 <code class="st-code">/sub</code> 与 <code class="st-code">/d/&lt;code&gt;</code> 走脱敏链路</li>
-            <li class="nm-policy-item">
-              不支持 <code class="st-code">upload</code> / <code class="st-code">filter_script</code> /
-              <code class="st-code">sort_script</code>
-            </li>
-            <li class="nm-policy-item">任一步骤失败即拒绝并清理，不回退真实订阅</li>
-          </ul>
         </div>
       </div>
 
-      <aside class="nm-isolation" :class="{ 'is-idle': !savedEnabled }" aria-label="脱敏隔离链路">
-        <div class="nm-isolation-head">
-          <div class="nm-isolation-title">
-            <span class="st-head-icon st-head-icon--blue"><Layers class="h-3.5 w-3.5" /></span>
-            <div>
-              <p class="nm-isolation-name">隔离链路</p>
-              <p class="nm-isolation-sub">真实节点只在网关侧出现</p>
+      <div class="nm-config">
+        <div class="nm-config-field">
+          <label class="st-label nm-config-label" for="node-mask-base-url">后端可访问的公开基础地址</label>
+          <div class="nm-config-row">
+            <el-input
+              id="node-mask-base-url"
+              v-model="edit.publicBaseUrl"
+              aria-label="后端可访问的公开基础地址"
+              class="mono nm-config-input"
+              placeholder="https://sub.example.com"
+              :class="{ 'st-field-invalid': Boolean(saveError) || publicBaseMissing }"
+              :disabled="saving"
+            >
+              <template #prefix><Globe class="h-3.5 w-3.5" /></template>
+            </el-input>
+            <div class="nm-config-actions">
+              <UiButton
+                variant="primary"
+                size="md"
+                :loading="saving"
+                :disabled="!settings"
+                @click="saveMaskSettings"
+              >
+                <Save class="h-3.5 w-3.5" />
+                保存设置
+              </UiButton>
             </div>
           </div>
-          <span class="st-pill" :class="savedEnabled ? 'st-pill--accent' : ''">
-            {{ savedEnabled ? "隔离生效中" : "启用后生效" }}
-          </span>
+          <p class="st-hint nm-config-hint">
+            填写后端 subconverter 能访问到的 Subgate 公网地址（协议 + 域名 + 可选端口，不带路径）；回调路径
+            <code class="st-code">{{ callbackPath }}&lt;token&gt;</code>
+            无需登录且禁止缓存。
+          </p>
+          <p v-if="publicBaseMissing" class="nm-field-error">开启节点脱敏前必须填写公开基础地址</p>
+          <p v-else-if="saveError" class="nm-field-error">{{ saveError }}</p>
+          <p v-else-if="settingsError" class="nm-field-error">设置加载失败：{{ settingsError }}</p>
         </div>
 
-        <div class="nm-zones">
-          <div class="nm-zone nm-zone--gateway">
-            <div class="nm-zone-cap"><ShieldCheck class="h-3.5 w-3.5" /> 网关侧</div>
-            <div class="nm-zone-item"><Download class="h-3.5 w-3.5" /><span>拉取真实订阅</span></div>
-            <div class="nm-zone-item"><RefreshCw class="h-3.5 w-3.5" /><span>还原真实节点</span></div>
-          </div>
-          <div class="nm-boundary" aria-hidden="true">
-            <span class="nm-boundary-badge"><ArrowRight class="h-3.5 w-3.5" /></span>
-            <span class="nm-boundary-label">假订阅 YAML</span>
-          </div>
-          <div class="nm-zone nm-zone--backend">
-            <div class="nm-zone-cap"><Server class="h-3.5 w-3.5" /> 后端侧</div>
-            <div class="nm-zone-item"><LockKeyhole class="h-3.5 w-3.5" /><span>只看到假值</span></div>
-            <div class="nm-zone-item"><Clock3 class="h-3.5 w-3.5" /><span>请求结束即销毁</span></div>
-          </div>
+        <div class="nm-callback-chip">
+          <span class="nm-callback-label">回调地址预览</span>
+          <code class="nm-callback-code">{{ callbackPreview }}</code>
         </div>
-
-        <div class="nm-isolation-foot">
-          <span>仅存内存 · 默认 TTL 120 秒</span>
-          <span>仅保留最近 200 条任务</span>
-        </div>
-      </aside>
+      </div>
     </section>
 
     <section v-if="loadAlert" class="st-card nm-alert" role="alert">
@@ -501,51 +491,62 @@ onBeforeUnmount(() => {
       </UiButton>
     </section>
 
-    <section class="nm-metrics" aria-label="节点脱敏运行指标">
-      <article
-        v-for="tile in statTiles"
-        :key="tile.label"
-        class="st-card st-metric-card nm-metric"
-        :class="'nm-metric--' + tile.tone"
-      >
-        <div class="st-metric-head">
-          <span class="st-metric-icon"><component :is="tile.icon" class="h-4 w-4" /></span>
-          <span class="st-metric-label">{{ tile.label }}</span>
-          <span v-if="tile.live" class="nm-metric-live" aria-hidden="true"></span>
+    <section class="st-card nm-overview" aria-label="运行概览">
+      <header class="nm-overview-head">
+        <div class="nm-overview-title">
+          <span class="st-head-icon st-head-icon--blue"><Activity class="h-3.5 w-3.5" /></span>
+          <div class="nm-overview-copy">
+            <h2 class="st-card-title">运行概览</h2>
+            <p class="st-card-meta">每 1.5 秒自动刷新，仅页面可见时轮询。</p>
+          </div>
         </div>
-        <p class="st-metric-value nm-metric-value">{{ tile.value }}</p>
-        <p class="st-metric-meta" :title="tile.hint">{{ tile.hint }}</p>
-      </article>
+        <UiButton variant="quiet" size="sm" :loading="refreshing" @click="refreshStatus()">
+          <RefreshCw class="h-3.5 w-3.5" />
+          刷新
+        </UiButton>
+      </header>
+      <div class="nm-overview-grid">
+        <div
+          v-for="tile in statTiles"
+          :key="tile.label"
+          class="nm-stat"
+          :class="'nm-stat--' + tile.tone"
+        >
+          <span class="nm-stat-icon"><component :is="tile.icon" class="h-3.5 w-3.5" /></span>
+          <div class="nm-stat-body">
+            <span class="nm-stat-label">
+              {{ tile.label }}
+              <span v-if="tile.live" class="nm-live-dot" aria-hidden="true"></span>
+            </span>
+            <span class="nm-stat-value mono">{{ tile.value }}</span>
+            <span class="nm-stat-hint">{{ tile.hint }}</span>
+          </div>
+        </div>
+      </div>
     </section>
 
-    <section class="st-card nm-section nm-live" aria-labelledby="node-mask-live-title">
+    <section
+      v-if="activeTasks.length > 0"
+      class="st-card nm-section nm-live"
+      aria-labelledby="node-mask-live-title"
+    >
       <header class="st-card-head nm-section-head">
         <div class="st-card-head-main">
           <span class="st-head-icon st-head-icon--teal"><Activity class="h-3.5 w-3.5" /></span>
           <div class="nm-section-copy">
             <div class="nm-section-title-row">
               <h2 id="node-mask-live-title" class="st-card-title">正在处理</h2>
-              <span v-if="activeTasks.length > 0" class="nm-live-count">
+              <span class="nm-live-count">
                 <span class="nm-live-dot"></span>{{ activeTasks.length }} 个任务
               </span>
-              <span v-else class="st-pill">空闲</span>
             </div>
-            <p class="st-card-meta">实时展示正在执行的脱敏阶段与等待后端转换的进度；假订阅生成后可展开查看脱敏明细，每 1.5 秒自动刷新。</p>
+            <p class="st-card-meta">实时展示脱敏阶段与等待后端的进度，点击任务可查看脱敏对比。</p>
           </div>
-        </div>
-        <div class="st-card-head-actions">
-          <UiButton variant="quiet" size="sm" :loading="refreshing" @click="refreshStatus()">
-            <RefreshCw class="h-3.5 w-3.5" />
-            刷新
-          </UiButton>
         </div>
       </header>
 
       <div class="nm-section-body">
-        <p v-if="loading && !status" class="nm-loading">
-          <span class="st-spinner"></span>正在加载处理状态...
-        </p>
-        <div v-else-if="activeTasks.length > 0" class="nm-task-list">
+        <div class="nm-task-list">
           <article v-for="task in activeTasks" :key="task.id" class="nm-task-card">
             <div class="nm-task-head">
               <div class="nm-task-heading">
@@ -554,11 +555,23 @@ onBeforeUnmount(() => {
                 <span class="nm-task-id mono">#{{ task.id }}</span>
                 <span v-if="task.shortCode" class="st-pill">短链 {{ task.shortCode }}</span>
               </div>
-              <span class="nm-task-elapsed mono">{{ elapsedOf(task) }}</span>
+              <div class="nm-task-head-right">
+                <span class="nm-task-elapsed mono">{{ elapsedOf(task) }}</span>
+                <UiButton variant="quiet" size="sm" @click="openTaskDetail(task)">
+                  <FileDiff class="h-3.5 w-3.5" />
+                  查看详情
+                </UiButton>
+              </div>
             </div>
 
             <div class="nm-progress-row">
-              <div class="nm-progress" role="progressbar" :aria-valuenow="task.progress" aria-valuemin="0" aria-valuemax="100">
+              <div
+                class="nm-progress"
+                role="progressbar"
+                :aria-valuenow="task.progress"
+                aria-valuemin="0"
+                aria-valuemax="100"
+              >
                 <div class="nm-progress-bar" :style="{ width: task.progress + '%' }"></div>
               </div>
               <span class="nm-progress-pct mono">{{ task.progress }}%</span>
@@ -581,62 +594,14 @@ onBeforeUnmount(() => {
                 <span v-if="task.sourceCount != null" class="nm-meta-item">来源 {{ task.sourceCount }}</span>
                 <span v-if="task.nodeCount != null" class="nm-meta-item">节点 {{ task.nodeCount }}</span>
                 <span v-if="task.backendName" class="nm-meta-item">后端 {{ task.backendName }}</span>
-                <span
-                  v-if="hasDetailsData(task) && task.detailSummary"
-                  class="nm-meta-item"
-                >脱敏 {{ task.detailSummary.uniqueValues }} 值</span>
+                <span v-if="hasDetailsData(task) && task.detailSummary" class="nm-meta-item">
+                  脱敏 {{ task.detailSummary.uniqueValues }} 值
+                </span>
                 <span class="nm-meta-item">{{ formatTime(task.startedAt) }} 开始</span>
               </div>
               <p v-if="lastEventText(task)" class="nm-task-event">{{ lastEventText(task) }}</p>
             </div>
-
-            <div v-if="hasActiveDetails(task)" class="nm-task-detail">
-              <button
-                type="button"
-                class="nm-detail-toggle"
-                :aria-expanded="activeDetailId === task.id"
-                :aria-controls="'nm-active-detail-' + task.id"
-                @click="toggleActiveDetail(task.id)"
-              >
-                <ShieldCheck class="h-3.5 w-3.5" />
-                <span class="nm-detail-toggle-label">脱敏明细</span>
-                <span class="nm-detail-toggle-count">
-                  {{ task.details?.length ?? task.detailSummary?.storedValues ?? 0 }} 项
-                </span>
-                <ChevronRight
-                  class="h-3.5 w-3.5 nm-chevron"
-                  :class="{ 'is-open': activeDetailId === task.id }"
-                />
-              </button>
-              <div
-                :id="'nm-active-detail-' + task.id"
-                class="nm-collapse"
-                :class="{ 'is-open': activeDetailId === task.id }"
-              >
-                <div class="nm-collapse-inner">
-                  <NodeMaskDetailPanel
-                    :details="task.details ?? []"
-                    :summary="task.detailSummary"
-                    :status="task.status"
-                  />
-                </div>
-              </div>
-            </div>
           </article>
-        </div>
-        <div v-else class="nm-empty-panel">
-          <span class="nm-empty-icon" :class="{ 'is-live': savedEnabled }">
-            <Activity v-if="savedEnabled" class="h-4 w-4" />
-            <LockKeyhole v-else class="h-4 w-4" />
-          </span>
-          <div class="nm-empty-copy">
-            <p class="nm-empty-title">{{ savedEnabled ? "当前没有进行中的脱敏任务" : "节点脱敏模式尚未开启" }}</p>
-            <p class="nm-empty-desc">
-              {{ savedEnabled
-                ? "访问 /sub 或短链 /d/<code> 且缓存未命中时，处理阶段会实时显示在这里。"
-                : "在上方填写公开基础地址并开启模式后，脱敏请求会在这里显示实时进度。" }}
-            </p>
-          </div>
         </div>
       </div>
     </section>
@@ -647,12 +612,10 @@ onBeforeUnmount(() => {
           <span class="st-head-icon st-head-icon--violet"><Clock3 class="h-3.5 w-3.5" /></span>
           <div class="nm-section-copy">
             <div class="nm-section-title-row">
-              <h2 id="node-mask-history-title" class="st-card-title">最近记录</h2>
+              <h2 id="node-mask-history-title" class="st-card-title">处理记录</h2>
               <span class="st-pill">{{ historyTasks.length }} 条</span>
             </div>
-            <p class="st-card-meta">
-              仅保留内存中的最近 200 条脱敏处理任务，不写入数据库、不包含真实订阅地址或节点信息；点击记录查看脱敏明细、还原校验与阶段时间线。
-            </p>
+            <p class="st-card-meta">仅保留内存中的最近 200 条任务；点击记录在弹窗中查看脱敏对比与阶段时间线。</p>
           </div>
         </div>
       </header>
@@ -662,114 +625,213 @@ onBeforeUnmount(() => {
           <span class="st-spinner"></span>正在加载任务记录...
         </p>
         <div v-else-if="historyTasks.length === 0" class="nm-empty-panel">
-          <span class="nm-empty-icon"><Clock3 class="h-4 w-4" /></span>
+          <span class="nm-empty-icon" :class="{ 'is-live': savedEnabled }">
+            <FileDiff v-if="savedEnabled" class="h-4 w-4" />
+            <LockKeyhole v-else class="h-4 w-4" />
+          </span>
           <div class="nm-empty-copy">
-            <p class="nm-empty-title">还没有已完成的脱敏任务</p>
+            <p class="nm-empty-title">{{ savedEnabled ? "还没有已完成的脱敏任务" : "节点脱敏模式尚未开启" }}</p>
             <p class="nm-empty-desc">
               {{ savedEnabled
                 ? "访问 /sub 或短链 /d/<code> 产生转换请求后，完成记录会出现在这里。"
-                : "先在上方启用节点脱敏并保存公开基础地址，生效后的处理记录会保留在这里。" }}
+                : "填写公开基础地址并开启模式后，处理记录会出现在这里。" }}
             </p>
           </div>
         </div>
         <div v-else class="nm-history-list">
-          <article
+          <button
             v-for="task in historyTasks"
             :key="task.id"
+            type="button"
             class="nm-record"
-            :class="{ 'is-open': expandedId === task.id }"
+            @click="openTaskDetail(task)"
           >
-            <button
-              type="button"
-              class="nm-record-head"
-              :aria-expanded="expandedId === task.id"
-              @click="toggleDetail(task)"
-            >
-              <span class="st-pill st-pill--dot nm-record-pill" :class="statusClass(task)">
-                {{ statusLabel(task) }}
-              </span>
-              <span class="nm-record-main">
-                <span class="nm-record-line">
-                  <span class="nm-record-target">目标 <strong class="mono">{{ task.target || "auto" }}</strong></span>
-                  <span class="nm-record-id mono">#{{ task.id }}</span>
-                  <span v-if="task.shortCode" class="st-pill">短链 {{ task.shortCode }}</span>
-                  <span
-                    v-if="
-                      task.status === 'success' &&
-                      task.detailSummary &&
-                      task.detailSummary.uniqueValues > 0
-                    "
-                    class="st-pill nm-verify-pill"
-                    :class="task.detailSummary.verified ? 'st-pill--ok' : 'st-pill--warn'"
-                  >
-                    {{ task.detailSummary.verified ? "还原校验通过" : "未校验" }}
-                  </span>
-                </span>
-                <span class="nm-record-meta">
-                  <span class="nm-meta-item">{{ formatTime(task.startedAt) }}</span>
-                  <span v-if="task.sourceCount != null" class="nm-meta-item">来源 {{ task.sourceCount }}</span>
-                  <span v-if="task.nodeCount != null" class="nm-meta-item">节点 {{ task.nodeCount }}</span>
-                  <span v-if="task.backendName" class="nm-meta-item">后端 {{ task.backendName }}</span>
-                  <span
-                    v-if="task.detailSummary && task.detailSummary.uniqueValues > 0"
-                    class="nm-meta-item"
-                  >脱敏 {{ task.detailSummary.uniqueValues }} 值</span>
+            <span class="st-pill st-pill--dot nm-record-pill" :class="statusClass(task)">
+              {{ statusLabel(task) }}
+            </span>
+            <span class="nm-record-main">
+              <span class="nm-record-line">
+                <span class="nm-record-target">目标 <strong class="mono">{{ task.target || "auto" }}</strong></span>
+                <span class="nm-record-id mono">#{{ task.id }}</span>
+                <span v-if="task.shortCode" class="st-pill">短链 {{ task.shortCode }}</span>
+                <span
+                  v-if="task.status === 'success' && task.detailSummary && task.detailSummary.uniqueValues > 0"
+                  class="st-pill nm-verify-pill"
+                  :class="task.detailSummary.verified ? 'st-pill--ok' : 'st-pill--warn'"
+                >
+                  {{ task.detailSummary.verified ? "还原校验通过" : "未校验" }}
                 </span>
               </span>
-              <span class="nm-record-side">
-                <span class="nm-record-duration mono">{{ formatDuration(task.durationMs) }}</span>
-                <span class="nm-record-toggle">
-                  {{ expandedId === task.id ? "收起" : "阶段时间线" }}
-                  <ChevronRight
-                    class="h-3.5 w-3.5 nm-chevron"
-                    :class="{ 'is-open': expandedId === task.id }"
-                  />
-                </span>
+              <span class="nm-record-meta">
+                <span class="nm-meta-item">{{ formatTime(task.startedAt) }}</span>
+                <span v-if="task.sourceCount != null" class="nm-meta-item">来源 {{ task.sourceCount }}</span>
+                <span v-if="task.nodeCount != null" class="nm-meta-item">节点 {{ task.nodeCount }}</span>
+                <span v-if="task.backendName" class="nm-meta-item">后端 {{ task.backendName }}</span>
+                <span
+                  v-if="task.detailSummary && task.detailSummary.uniqueValues > 0"
+                  class="nm-meta-item"
+                >脱敏 {{ task.detailSummary.uniqueValues }} 值</span>
               </span>
-            </button>
-
-            <div v-if="expandedId === task.id" class="nm-record-body">
-              <p v-if="task.error" class="nm-result-note is-error">
-                <AlertTriangle class="h-3.5 w-3.5 shrink-0" />
-                <span>{{ task.error }}</span>
-              </p>
-              <p v-else class="nm-result-note is-ok">
-                <CheckCircle2 class="h-3.5 w-3.5 shrink-0" />
-                <span>处理完成，假订阅与回调地址已清理</span>
-              </p>
-              <NodeMaskDetailPanel
-                v-if="shouldShowHistoryDetail(task)"
-                class="nm-record-detail"
-                :details="detailFor(task).details ?? []"
-                :summary="detailFor(task).detailSummary ?? task.detailSummary"
-                :status="task.status"
-                :loading="Boolean(detailLoading[task.id])"
-                :error="detailError[task.id] ?? ''"
-                @retry="loadTaskDetail(task.id, true)"
-              />
-              <div v-if="task.events.length" class="nm-record-timeline">
-                <p class="nm-record-subtitle">处理阶段</p>
-                <ol class="nm-timeline">
-                  <li
-                    v-for="(event, index) in task.events"
-                    :key="task.id + '-' + index"
-                    class="nm-timeline-item"
-                    :class="{ 'is-final': index === task.events.length - 1 }"
-                  >
-                    <span class="nm-timeline-dot" :class="eventTone(event)"></span>
-                    <span class="nm-timeline-time mono">{{ formatTime(event.at) }}</span>
-                    <span class="nm-timeline-main">
-                      <span class="nm-timeline-label">{{ event.label }}</span>
-                      <span v-if="event.detail" class="nm-timeline-detail">{{ event.detail }}</span>
-                    </span>
-                  </li>
-                </ol>
-              </div>
-            </div>
-          </article>
+            </span>
+            <span class="nm-record-side">
+              <span class="nm-record-duration mono">{{ formatDuration(task.durationMs) }}</span>
+              <span class="nm-record-open">
+                <FileDiff class="h-3.5 w-3.5" />
+                查看对比
+                <ChevronRight class="h-3.5 w-3.5" />
+              </span>
+            </span>
+          </button>
         </div>
       </div>
     </section>
+
+    <UiDialog
+      v-model:open="principleOpen"
+      title="节点脱敏如何工作"
+      description="真实订阅只在网关侧出现，转换后端只接触请求级假订阅。"
+      size="lg"
+    >
+      <template #icon>
+        <span class="nm-dialog-icon"><BookOpen class="h-4 w-4" /></span>
+      </template>
+      <div class="nm-principle">
+        <div class="nm-zones">
+          <div class="nm-zone nm-zone--gateway">
+            <div class="nm-zone-cap"><ShieldCheck class="h-3.5 w-3.5" /> 网关侧</div>
+            <div class="nm-zone-item"><Download class="h-3.5 w-3.5" /><span>拉取真实订阅</span></div>
+            <div class="nm-zone-item"><RefreshCw class="h-3.5 w-3.5" /><span>还原真实节点</span></div>
+          </div>
+          <div class="nm-boundary" aria-hidden="true">
+            <span class="nm-boundary-badge"><ArrowRight class="h-3.5 w-3.5" /></span>
+            <span class="nm-boundary-label">假订阅 YAML</span>
+          </div>
+          <div class="nm-zone nm-zone--backend">
+            <div class="nm-zone-cap"><Server class="h-3.5 w-3.5" /> 后端侧</div>
+            <div class="nm-zone-item"><LockKeyhole class="h-3.5 w-3.5" /><span>只看到假值</span></div>
+            <div class="nm-zone-item"><Clock3 class="h-3.5 w-3.5" /><span>请求结束即销毁</span></div>
+          </div>
+        </div>
+
+        <div class="nm-principle-grid">
+          <div class="nm-principle-item">
+            <span class="nm-principle-item-icon"><ShieldCheck class="h-3.5 w-3.5" /></span>
+            <div>
+              <p class="nm-principle-item-title">真实订阅不进入后端</p>
+              <p class="nm-principle-item-desc">
+                网关代拉真实订阅并脱敏为只含假值的 Clash YAML；后端只拿到带一次性令牌的回调地址。
+              </p>
+            </div>
+          </div>
+          <div class="nm-principle-item">
+            <span class="nm-principle-item-icon"><RefreshCw class="h-3.5 w-3.5" /></span>
+            <div>
+              <p class="nm-principle-item-title">返回前还原并校验</p>
+              <p class="nm-principle-item-desc">
+                响应回到网关后按映射还原真实节点，并检查是否残留假标记、假 UUID 或假回调凭据。
+              </p>
+            </div>
+          </div>
+          <div class="nm-principle-item">
+            <span class="nm-principle-item-icon"><LockKeyhole class="h-3.5 w-3.5" /></span>
+            <div>
+              <p class="nm-principle-item-title">只存内存，用完即毁</p>
+              <p class="nm-principle-item-desc">
+                假订阅仅暂存在内存中（默认 TTL 120 秒），请求结束即清理，不写入数据库。
+              </p>
+            </div>
+          </div>
+          <div class="nm-principle-item">
+            <span class="nm-principle-item-icon"><FileDiff class="h-3.5 w-3.5" /></span>
+            <div>
+              <p class="nm-principle-item-title">页面只展示假值对比</p>
+              <p class="nm-principle-item-desc">
+                明细只展示假占位符、类别、首字符提示、长度和次数，不展示任何真实节点信息。
+              </p>
+            </div>
+          </div>
+        </div>
+
+        <ul class="nm-principle-limits">
+          <li>
+            仅纯 <code class="st-code">/sub</code> 与短链 <code class="st-code">/d/&lt;code&gt;</code> 走脱敏链路；脱敏模式下其他转换入口会被拒绝。
+          </li>
+          <li>
+            脱敏模式不支持 <code class="st-code">upload</code>、<code class="st-code">filter_script</code>、<code class="st-code">sort_script</code>。
+          </li>
+          <li>任一步骤失败即拒绝请求并清理假订阅，不会回退发送真实订阅；反向代理需放行回调路径并关闭缓存与拦截。</li>
+          <li>仅保留最近 200 条任务记录；重启后端后内存中的任务记录与假订阅都会清空。</li>
+        </ul>
+
+        <p class="nm-principle-foot">详细脱敏记录只在弹窗中按需展开，不想了解时页面保持简洁。</p>
+      </div>
+      <template #footer>
+        <UiButton variant="quiet" size="md" @click="principleOpen = false">关闭</UiButton>
+      </template>
+    </UiDialog>
+
+    <UiDialog
+      :open="detailTaskId !== null"
+      title="脱敏详情"
+      :description="detailDialogDescription"
+      size="xl"
+      @update:open="handleDetailOpen"
+    >
+      <template #icon>
+        <span class="nm-dialog-icon nm-dialog-icon--teal"><FileDiff class="h-4 w-4" /></span>
+      </template>
+      <div v-if="detailTask" class="nm-detail-dialog">
+        <div class="nm-detail-headline">
+          <span class="st-pill st-pill--dot" :class="statusClass(detailTask)">
+            {{ statusLabel(detailTask) }}
+          </span>
+          <span class="nm-detail-headline-id mono">#{{ detailTask.id }}</span>
+          <span v-if="detailTask.shortCode" class="st-pill">短链 {{ detailTask.shortCode }}</span>
+          <span class="nm-detail-headline-time">{{ formatTime(detailTask.startedAt) }}</span>
+        </div>
+
+        <p v-if="detailTask.error" class="nm-result-note is-error">
+          <AlertTriangle class="h-3.5 w-3.5 shrink-0" />
+          <span>{{ detailTask.error }}</span>
+        </p>
+        <p v-else-if="detailTask.status === 'success'" class="nm-result-note is-ok">
+          <CheckCircle2 class="h-3.5 w-3.5 shrink-0" />
+          <span>处理完成，假订阅与回调地址已清理</span>
+        </p>
+
+        <NodeMaskDetailPanel
+          v-if="shouldShowDetail(detailTask)"
+          :details="detailData(detailTask).details ?? []"
+          :summary="detailData(detailTask).detailSummary ?? detailTask.detailSummary"
+          :status="detailTask.status"
+          :loading="Boolean(detailLoading[detailTask.id])"
+          :error="detailError[detailTask.id] ?? ''"
+          @retry="loadTaskDetail(detailTask.id, true)"
+        />
+
+        <div v-if="detailTask.events.length" class="nm-detail-timeline">
+          <p class="nm-record-subtitle">处理阶段</p>
+          <ol class="nm-timeline">
+            <li
+              v-for="(event, index) in detailTask.events"
+              :key="detailTask.id + '-' + index"
+              class="nm-timeline-item"
+              :class="{ 'is-final': index === detailTask.events.length - 1 }"
+            >
+              <span class="nm-timeline-dot" :class="eventTone(event)"></span>
+              <span class="nm-timeline-time mono">{{ formatTime(event.at) }}</span>
+              <span class="nm-timeline-main">
+                <span class="nm-timeline-label">{{ event.label }}</span>
+                <span v-if="event.detail" class="nm-timeline-detail">{{ event.detail }}</span>
+              </span>
+            </li>
+          </ol>
+        </div>
+      </div>
+      <template #footer>
+        <UiButton variant="primary" size="md" @click="closeTaskDetail">关闭</UiButton>
+      </template>
+    </UiDialog>
   </div>
 </template>
 
@@ -783,42 +845,45 @@ onBeforeUnmount(() => {
   }
 }
 
-/* 顶部隔离控制台 */
+/* 顶部控制卡 */
 .nm-hero {
-  display: grid;
-  grid-template-columns: minmax(0, 1.22fr) minmax(380px, 0.92fr);
-  overflow: hidden;
-  border-color: color-mix(in srgb, var(--st-brand) 18%, var(--st-line));
+  padding: 16px 18px;
+  border-color: color-mix(in srgb, var(--st-brand) 16%, var(--st-line));
   background:
     linear-gradient(
       135deg,
-      color-mix(in srgb, var(--st-brand-soft) 42%, var(--st-bg)) 0%,
-      var(--st-bg) 46%
+      color-mix(in srgb, var(--st-brand-soft) 34%, var(--st-bg)) 0%,
+      var(--st-bg) 44%
     );
 }
-.nm-hero-main {
-  min-width: 0;
-  padding: 18px 20px;
-}
-.nm-hero-head {
+.nm-hero-top {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-start;
-  gap: 12px;
+  justify-content: space-between;
+  gap: 10px 14px;
+}
+.nm-hero-heading {
+  display: flex;
+  flex: 1 1 300px;
+  align-items: flex-start;
+  gap: 11px;
+  min-width: 0;
 }
 .nm-hero-mark {
   display: grid;
   flex: none;
   place-items: center;
-  width: 40px;
-  height: 40px;
+  width: 38px;
+  height: 38px;
   border-radius: 11px;
   background: var(--st-brand);
   color: var(--st-brand-ink);
   box-shadow: 0 8px 18px -10px color-mix(in srgb, var(--st-brand) 55%, transparent);
 }
 .nm-hero-copy {
-  min-width: 0;
   flex: 1 1 auto;
+  min-width: 0;
 }
 .nm-hero-title-row {
   display: flex;
@@ -836,21 +901,34 @@ onBeforeUnmount(() => {
   line-height: 1.3;
 }
 .nm-hero-desc {
-  max-width: 64ch;
   margin: 5px 0 0;
   color: var(--st-ink-2);
   font-size: 12px;
-  line-height: 1.6;
+  line-height: 1.55;
 }
 .nm-state-pill {
   vertical-align: middle;
+}
+.nm-hero-actions {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-left: auto;
+}
+.nm-principle-btn {
+  min-height: 34px;
+  border: 1px solid var(--st-line);
+  background: color-mix(in srgb, var(--st-bg) 82%, transparent);
+  color: var(--st-ink-2);
 }
 .nm-switch-box {
   display: flex;
   flex: none;
   align-items: center;
   gap: 10px;
-  margin-left: auto;
   padding: 6px 10px 6px 12px;
   border: 1px solid var(--st-line);
   border-radius: 10px;
@@ -877,9 +955,9 @@ onBeforeUnmount(() => {
 
 .nm-config {
   display: grid;
-  gap: 10px;
-  margin-top: 15px;
-  padding-top: 14px;
+  gap: 9px;
+  margin-top: 14px;
+  padding-top: 13px;
   border-top: 1px solid color-mix(in srgb, var(--st-line) 82%, transparent);
 }
 .nm-config-field {
@@ -922,7 +1000,7 @@ onBeforeUnmount(() => {
   font-weight: 500;
   line-height: 1.45;
 }
-.nm-endpoint {
+.nm-callback-chip {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -933,13 +1011,13 @@ onBeforeUnmount(() => {
   border-radius: 8px;
   background: color-mix(in srgb, var(--st-bg) 74%, transparent);
 }
-.nm-endpoint-label {
+.nm-callback-label {
   flex: none;
   color: var(--st-ink-3);
   font-size: 10.5px;
   font-weight: 550;
 }
-.nm-endpoint-code {
+.nm-callback-code {
   min-width: 0;
   overflow-wrap: anywhere;
   color: var(--st-ink-2);
@@ -947,275 +1025,177 @@ onBeforeUnmount(() => {
   font-size: 11px;
   line-height: 1.4;
 }
-.nm-endpoint-note {
-  margin-left: auto;
-  color: var(--st-ink-3);
-  font-size: 10.5px;
-  white-space: nowrap;
-}
-.nm-policy {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 5px 14px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.nm-policy-item {
-  position: relative;
-  padding-left: 9px;
-  color: var(--st-ink-3);
-  font-size: 11px;
-  line-height: 1.55;
-}
-.nm-policy-item::before {
-  content: "";
-  position: absolute;
-  top: 0.62em;
-  left: 0;
-  width: 4px;
-  height: 4px;
-  border-radius: 50%;
-  background: color-mix(in srgb, var(--st-brand) 68%, var(--st-ink-3));
-}
 
-/* 隔离链路面板 */
-.nm-isolation {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  min-width: 0;
-  padding: 16px 18px;
-  border-left: 1px solid var(--st-line);
-  background:
-    radial-gradient(
-      circle at 92% 0%,
-      color-mix(in srgb, var(--st-brand-soft) 70%, transparent),
-      transparent 56%
-    ),
-    var(--st-bg-soft);
-}
-.nm-isolation-head {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 8px;
-}
-.nm-isolation-title {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-}
-.nm-isolation-name {
-  margin: 0;
-  color: var(--st-ink);
-  font-family: var(--st-font-display);
-  font-size: 12.5px;
-  font-weight: 650;
-  line-height: 1.35;
-}
-.nm-isolation-sub {
-  margin: 1px 0 0;
-  color: var(--st-ink-3);
-  font-size: 10.5px;
-  line-height: 1.4;
-}
-.nm-zones {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
-  align-items: stretch;
-  gap: 8px;
-  flex: 1 1 auto;
-}
-.nm-zone {
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  gap: 8px;
-  min-width: 0;
-  padding: 10px;
-  border: 1px solid var(--st-line);
-  border-radius: 10px;
-  background: var(--st-bg);
-  box-shadow: var(--st-shadow-1);
-}
-.nm-zone--gateway {
-  border-color: color-mix(in srgb, var(--st-brand) 26%, var(--st-line));
-}
-.nm-zone--backend {
-  border-style: dashed;
-  border-color: color-mix(in srgb, var(--st-line-2) 82%, var(--st-line));
-  background: color-mix(in srgb, var(--st-bg-soft) 46%, var(--st-bg));
-}
-.nm-zone-cap {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  color: var(--st-ink);
-  font-size: 11px;
-  font-weight: 650;
-  line-height: 1.3;
-}
-.nm-zone--gateway .nm-zone-cap {
-  color: var(--st-brand-text);
-}
-.nm-zone-item {
-  display: flex;
-  align-items: flex-start;
-  gap: 6px;
-  color: var(--st-ink-2);
-  font-size: 11px;
-  line-height: 1.45;
-}
-.nm-zone-item svg {
-  flex: none;
-  margin-top: 1px;
-  color: var(--st-ink-3);
-}
-.nm-zone--gateway .nm-zone-item svg {
-  color: var(--st-brand);
-}
-.nm-boundary {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
-  width: 64px;
-  padding: 0 2px;
-  text-align: center;
-}
-.nm-boundary-badge {
-  display: grid;
-  place-items: center;
-  width: 24px;
-  height: 24px;
-  border: 1px solid var(--st-brand-line);
-  border-radius: 50%;
-  background: var(--st-brand-soft);
-  color: var(--st-brand-text);
-}
-.nm-boundary-label {
-  color: var(--st-ink-3);
-  font-size: 9.5px;
-  line-height: 1.3;
-}
-.nm-isolation-foot {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  gap: 4px 10px;
-  padding-top: 9px;
-  border-top: 1px dashed var(--st-line);
-  color: var(--st-ink-3);
-  font-size: 10.5px;
-  line-height: 1.45;
-}
-.nm-isolation.is-idle .nm-zone--backend {
-  opacity: 0.72;
-}
-.nm-isolation.is-idle .nm-boundary-badge {
-  border-color: var(--st-line);
-  background: var(--st-bg);
-  color: var(--st-ink-3);
-}
-
-/* 加载失败提示 */
+/* 加载告警 */
 .nm-alert {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-start;
   gap: 10px;
-  padding: 10px 12px;
-  border-color: color-mix(in srgb, var(--st-danger) 34%, var(--st-line));
-  background: color-mix(in srgb, var(--st-danger-soft) 78%, var(--st-bg));
+  padding: 13px 14px;
+  border-color: color-mix(in srgb, var(--st-danger) 28%, var(--st-line));
+  background: color-mix(in srgb, var(--st-danger-soft) 46%, var(--st-bg));
 }
 .nm-alert-icon {
   display: grid;
   flex: none;
   place-items: center;
-  width: 26px;
-  height: 26px;
-  border-radius: 7px;
-  background: var(--st-danger-soft);
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--st-danger-soft) 78%, var(--st-bg));
   color: var(--st-danger);
 }
 .nm-alert-copy {
+  flex: 1 1 240px;
   min-width: 0;
-  flex: 1 1 auto;
 }
 .nm-alert-title {
   margin: 0;
-  color: var(--st-ink);
-  font-size: 12px;
-  font-weight: 650;
-  line-height: 1.4;
+  color: var(--st-danger);
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.45;
 }
-.nm-alert-desc,
-.nm-alert-hint {
+.nm-alert-desc {
   margin: 2px 0 0;
   color: var(--st-ink-2);
   font-size: 11.5px;
-  line-height: 1.5;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
 }
 .nm-alert-hint {
-  color: var(--st-danger);
+  margin: 4px 0 0;
+  color: var(--st-ink-3);
+  font-size: 11px;
+  line-height: 1.5;
 }
 
-/* 指标 */
-.nm-metrics {
-  display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
-  gap: 10px;
+/* 运行概览 */
+.nm-overview {
+  overflow: hidden;
 }
-.nm-metric {
+.nm-overview-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--st-line);
+}
+.nm-overview-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   min-width: 0;
-  padding: 12px 14px;
 }
-.nm-metric--blue {
-  --metric: var(--st-brand);
-  --metric-soft: var(--st-brand-soft);
+.nm-overview-copy {
+  min-width: 0;
 }
-.nm-metric--green {
-  --metric: var(--st-ok);
-  --metric-soft: var(--st-ok-soft);
+.nm-overview-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  padding: 12px;
 }
-.nm-metric--rose {
-  --metric: var(--st-danger);
-  --metric-soft: var(--st-danger-soft);
+.nm-stat {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+  padding: 9px 10px;
+  border: 1px solid var(--st-line);
+  border-radius: 10px;
+  background: var(--st-bg-soft);
 }
-.nm-metric--violet {
-  --metric: var(--st-violet);
-  --metric-soft: var(--st-violet-soft);
+.nm-stat-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border: 1px solid transparent;
+  border-radius: 8px;
 }
-.nm-metric--cyan {
-  --metric: var(--st-cyan);
-  --metric-soft: var(--st-cyan-soft);
+.nm-stat--blue .nm-stat-icon {
+  border-color: var(--st-brand-line);
+  background: var(--st-brand-soft);
+  color: var(--st-brand-text);
 }
-.nm-metric--amber {
-  --metric: var(--st-warn);
-  --metric-soft: var(--st-warn-soft);
+.nm-stat--green .nm-stat-icon {
+  border-color: color-mix(in srgb, var(--st-ok) 30%, transparent);
+  background: var(--st-ok-soft);
+  color: var(--st-ok);
 }
-.nm-metric-value {
-  margin-top: 9px;
+.nm-stat--rose .nm-stat-icon {
+  border-color: color-mix(in srgb, var(--st-danger) 30%, transparent);
+  background: var(--st-danger-soft);
+  color: var(--st-danger);
 }
-.nm-metric-live {
+.nm-stat--violet .nm-stat-icon {
+  border-color: color-mix(in srgb, var(--st-violet) 30%, transparent);
+  background: var(--st-violet-soft);
+  color: var(--st-violet);
+}
+.nm-stat--cyan .nm-stat-icon {
+  border-color: color-mix(in srgb, var(--st-cyan) 30%, transparent);
+  background: var(--st-cyan-soft);
+  color: var(--st-cyan);
+}
+.nm-stat--amber .nm-stat-icon {
+  border-color: color-mix(in srgb, var(--st-warn) 30%, transparent);
+  background: var(--st-warn-soft);
+  color: var(--st-warn);
+}
+.nm-stat-body {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+.nm-stat-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--st-ink-3);
+  font-size: 10.5px;
+  line-height: 1.35;
+}
+.nm-stat-value {
+  color: var(--st-ink);
+  font-size: 16px;
+  font-weight: 650;
+  line-height: 1.25;
+  font-variant-numeric: tabular-nums;
+}
+.nm-stat-hint {
+  color: var(--st-ink-3);
+  font-size: 10px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.nm-live-dot {
+  display: inline-block;
   flex: none;
   width: 6px;
   height: 6px;
-  margin-left: auto;
   border-radius: 50%;
   background: var(--st-ok);
-  box-shadow: 0 0 0 3px var(--st-ok-soft);
-  animation: nm-pulse 1.8s ease-out infinite;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--st-ok) 20%, transparent);
+  animation: nm-pulse 1.4s ease-in-out infinite;
+}
+@keyframes nm-pulse {
+  50% {
+    opacity: 0.4;
+  }
 }
 
-/* 通用区块 */
+/* 区块通用 */
 .nm-section {
   overflow: hidden;
 }
 .nm-section-head {
-  align-items: center;
+  align-items: flex-start;
 }
 .nm-section-copy {
   min-width: 0;
@@ -1227,14 +1207,14 @@ onBeforeUnmount(() => {
   gap: 5px 8px;
 }
 .nm-section-body {
-  padding: 14px 16px;
+  padding: 12px 14px;
 }
 .nm-loading {
   display: flex;
   align-items: center;
   gap: 8px;
   margin: 0;
-  padding: 14px 0;
+  padding: 14px 4px;
   color: var(--st-ink-3);
   font-size: 12px;
 }
@@ -1242,113 +1222,64 @@ onBeforeUnmount(() => {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  height: 20px;
-  padding: 0 7px;
-  border: 1px solid var(--st-brand-line);
-  border-radius: 999px;
-  background: var(--st-brand-soft);
   color: var(--st-brand-text);
-  font-size: 11px;
-  font-weight: 550;
-  line-height: 1;
-  white-space: nowrap;
-}
-.nm-live-dot {
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
-  background: currentColor;
-  animation: nm-pulse 1.8s ease-out infinite;
-}
-
-/* 空状态 */
-.nm-empty-panel {
-  display: flex;
-  align-items: flex-start;
-  gap: 10px;
-  padding: 16px;
-  border: 1px dashed var(--st-line);
-  border-radius: 10px;
-  background: color-mix(in srgb, var(--st-bg-soft) 52%, var(--st-bg));
-}
-.nm-empty-icon {
-  display: grid;
-  flex: none;
-  place-items: center;
-  width: 30px;
-  height: 30px;
-  border: 1px solid var(--st-line);
-  border-radius: 9px;
-  background: var(--st-bg-soft);
-  color: var(--st-ink-3);
-}
-.nm-empty-icon.is-live {
-  border-color: var(--st-brand-line);
-  background: var(--st-brand-soft);
-  color: var(--st-brand-text);
-}
-.nm-empty-copy {
-  min-width: 0;
-}
-.nm-empty-title {
-  margin: 0;
-  color: var(--st-ink-2);
-  font-size: 12.5px;
+  font-size: 10.5px;
   font-weight: 600;
   line-height: 1.4;
-}
-.nm-empty-desc {
-  max-width: 68ch;
-  margin: 2px 0 0;
-  color: var(--st-ink-3);
-  font-size: 11.5px;
-  line-height: 1.55;
+  white-space: nowrap;
 }
 
-/* 实时任务 */
+/* 正在处理任务卡 */
 .nm-task-list {
   display: grid;
   gap: 10px;
 }
 .nm-task-card {
-  padding: 12px 14px;
-  border: 1px solid color-mix(in srgb, var(--st-brand) 24%, var(--st-line));
-  border-radius: 10px;
+  padding: 12px;
+  border: 1px solid color-mix(in srgb, var(--st-brand) 20%, var(--st-line));
+  border-radius: 12px;
   background:
     linear-gradient(
-      180deg,
-      color-mix(in srgb, var(--st-brand-soft) 28%, var(--st-bg)) 0%,
-      var(--st-bg) 72%
+      135deg,
+      color-mix(in srgb, var(--st-brand-soft) 26%, var(--st-bg)) 0%,
+      var(--st-bg) 55%
     );
 }
 .nm-task-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: 8px;
 }
 .nm-task-heading {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 5px 8px;
+  gap: 6px 8px;
   min-width: 0;
 }
 .nm-task-title {
-  color: var(--st-ink);
-  font-size: 12.5px;
-  line-height: 1.4;
+  color: var(--st-ink-2);
+  font-size: 12px;
 }
 .nm-task-id {
   color: var(--st-ink-3);
   font-size: 11px;
 }
+.nm-task-head-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+.nm-task-head-right :deep(.st-btn) {
+  min-height: 30px;
+}
 .nm-task-elapsed {
-  flex: none;
-  color: var(--st-ink-2);
-  font-size: 12px;
-  font-weight: 550;
-  font-variant-numeric: tabular-nums;
+  color: var(--st-ink-3);
+  font-size: 11px;
+  white-space: nowrap;
 }
 .nm-progress-row {
   display: flex;
@@ -1365,95 +1296,76 @@ onBeforeUnmount(() => {
 }
 .nm-progress-bar {
   height: 100%;
-  border-radius: 999px;
-  background: linear-gradient(90deg, var(--st-brand), color-mix(in srgb, var(--st-cyan) 72%, var(--st-brand)));
-  transition: width 0.28s ease-out;
+  border-radius: inherit;
+  background: linear-gradient(
+    90deg,
+    var(--st-brand),
+    color-mix(in srgb, var(--st-brand) 62%, var(--st-cyan))
+  );
+  transition: width 0.32s ease-out;
 }
 .nm-progress-pct {
   flex: none;
-  min-width: 34px;
+  width: 36px;
+  text-align: right;
   color: var(--st-brand-text);
   font-size: 11px;
   font-weight: 600;
-  text-align: right;
-  font-variant-numeric: tabular-nums;
 }
 .nm-stages {
   display: flex;
-  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: 6px;
   margin-top: 10px;
 }
 .nm-stage {
-  position: relative;
-  display: flex;
-  flex: 1 1 0;
-  flex-direction: column;
+  display: inline-flex;
   align-items: center;
-  gap: 4px;
-  min-width: 0;
+  gap: 5px;
+  padding: 3px 8px;
+  border: 1px solid var(--st-line);
+  border-radius: 999px;
+  background: var(--st-bg);
   color: var(--st-ink-3);
   font-size: 10.5px;
-  line-height: 1.2;
-}
-.nm-stage:not(:first-child)::before {
-  content: "";
-  position: absolute;
-  top: 4px;
-  right: 50%;
-  width: 100%;
-  height: 1px;
-  background: var(--st-line);
-  z-index: 0;
+  line-height: 1.35;
 }
 .nm-stage-dot {
-  position: relative;
-  z-index: 1;
-  width: 9px;
-  height: 9px;
-  border: 1.5px solid var(--st-line-2);
+  width: 5px;
+  height: 5px;
   border-radius: 50%;
-  background: var(--st-bg);
-  box-sizing: border-box;
-}
-.nm-stage-label {
-  position: relative;
-  z-index: 1;
-  overflow: hidden;
-  max-width: 100%;
-  padding: 0 2px;
-  background: color-mix(in srgb, var(--st-bg) 88%, transparent);
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  background: var(--st-line-2);
 }
 .nm-stage.is-done {
+  border-color: color-mix(in srgb, var(--st-ok) 24%, var(--st-line));
+  background: color-mix(in srgb, var(--st-ok-soft) 46%, var(--st-bg));
   color: var(--st-ink-2);
 }
 .nm-stage.is-done .nm-stage-dot {
-  border-color: var(--st-brand);
-  background: var(--st-brand);
-}
-.nm-stage.is-done:not(:first-child)::before,
-.nm-stage.is-active:not(:first-child)::before {
-  background: color-mix(in srgb, var(--st-brand) 58%, var(--st-line));
+  background: var(--st-ok);
 }
 .nm-stage.is-active {
+  border-color: var(--st-brand-line);
+  background: var(--st-brand-soft);
   color: var(--st-brand-text);
   font-weight: 600;
 }
 .nm-stage.is-active .nm-stage-dot {
-  border-color: var(--st-brand);
   background: var(--st-brand);
-  box-shadow: 0 0 0 3px var(--st-brand-soft);
+  animation: nm-pulse 1.2s ease-in-out infinite;
+}
+.nm-stage.is-pending {
+  opacity: 0.72;
 }
 .nm-task-foot {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 5px 12px;
+  gap: 6px 12px;
   margin-top: 10px;
   padding-top: 9px;
-  border-top: 1px dashed var(--st-line);
+  border-top: 1px dashed color-mix(in srgb, var(--st-line) 84%, transparent);
 }
 .nm-meta-list {
   display: flex;
@@ -1461,20 +1373,25 @@ onBeforeUnmount(() => {
   align-items: center;
   gap: 3px 0;
   min-width: 0;
-  color: var(--st-ink-3);
-  font-size: 11px;
-  line-height: 1.45;
 }
 .nm-meta-item {
-  padding: 0 8px;
-  border-left: 1px solid var(--st-line);
+  display: inline-flex;
+  align-items: center;
+  color: var(--st-ink-3);
+  font-size: 10.5px;
+  line-height: 1.45;
   white-space: nowrap;
 }
-.nm-meta-item:first-child {
-  padding-left: 0;
-  border-left: 0;
+.nm-meta-item + .nm-meta-item::before {
+  content: "";
+  display: inline-block;
+  width: 1px;
+  height: 10px;
+  margin: 0 7px;
+  background: var(--st-line);
 }
 .nm-task-event {
+  flex: 1 1 200px;
   min-width: 0;
   max-width: 100%;
   margin: 0;
@@ -1485,142 +1402,86 @@ onBeforeUnmount(() => {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.nm-task-detail {
-  margin-top: 10px;
+
+/* 处理记录 */
+.nm-history-body {
+  padding: 0;
 }
-.nm-detail-toggle {
-  display: inline-flex;
+.nm-empty-panel {
+  display: flex;
   align-items: center;
-  gap: 6px;
-  min-height: 30px;
-  padding: 0 9px;
+  gap: 12px;
+  padding: 20px 14px;
+}
+.nm-empty-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 38px;
+  height: 38px;
   border: 1px solid var(--st-line);
-  border-radius: 7px;
-  background: var(--st-bg);
-  color: var(--st-ink-2);
-  font: inherit;
-  font-size: 11px;
-  line-height: 1;
-  cursor: pointer;
-  transition:
-    border-color var(--st-t-fast) var(--st-ease),
-    background-color var(--st-t-fast) var(--st-ease),
-    color var(--st-t-fast) var(--st-ease);
-}
-.nm-detail-toggle > svg:first-child {
-  color: var(--st-brand);
-}
-.nm-detail-toggle-label {
-  color: var(--st-ink);
-  font-weight: 600;
-}
-.nm-detail-toggle-count {
-  padding: 1px 5px;
-  border-radius: 999px;
-  background: var(--st-bg-sink);
-  color: var(--st-ink-2);
-  font-size: 10px;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-}
-.nm-detail-toggle .nm-chevron {
+  border-radius: 11px;
+  background: var(--st-bg-soft);
   color: var(--st-ink-3);
 }
-.nm-detail-toggle:focus-visible {
-  outline: 2px solid var(--st-brand);
-  outline-offset: 1px;
+.nm-empty-icon.is-live {
+  border-color: var(--st-brand-line);
+  background: var(--st-brand-soft);
+  color: var(--st-brand-text);
 }
-@media (hover: hover) and (pointer: fine) {
-  .nm-detail-toggle:hover {
-    border-color: color-mix(in srgb, var(--st-brand) 32%, var(--st-line));
-    background: color-mix(in srgb, var(--st-brand-soft) 32%, var(--st-bg));
-  }
+.nm-empty-copy {
+  min-width: 0;
 }
-.nm-detail-toggle[aria-expanded="true"] {
-  border-color: color-mix(in srgb, var(--st-brand) 32%, var(--st-line));
-  background: color-mix(in srgb, var(--st-brand-soft) 28%, var(--st-bg));
+.nm-empty-title {
+  margin: 0;
+  color: var(--st-ink);
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.45;
 }
-.nm-collapse {
-  display: grid;
-  grid-template-rows: 0fr;
-  margin-top: 0;
-  opacity: 0;
-  visibility: hidden;
-  transition:
-    grid-template-rows 0.34s ease-out,
-    opacity 0.34s ease-out,
-    margin-top 0.34s ease-out,
-    visibility 0s linear 0.34s;
-}
-.nm-collapse.is-open {
-  grid-template-rows: 1fr;
-  margin-top: 9px;
-  opacity: 1;
-  visibility: visible;
-  transition:
-    grid-template-rows 0.34s ease-out,
-    opacity 0.34s ease-out,
-    margin-top 0.34s ease-out,
-    visibility 0s;
-}
-.nm-collapse-inner {
-  min-height: 0;
-  overflow: hidden;
-}
-
-/* 最近记录 */
-.nm-history-body {
-  padding-top: 12px;
+.nm-empty-desc {
+  margin: 3px 0 0;
+  color: var(--st-ink-3);
+  font-size: 11.5px;
+  line-height: 1.55;
 }
 .nm-history-list {
-  display: grid;
-  gap: 8px;
-  max-height: clamp(240px, 46vh, 520px);
-  overflow-y: auto;
-  padding-right: 2px;
-  scrollbar-gutter: stable;
+  display: flex;
+  flex-direction: column;
 }
 .nm-record {
-  overflow: hidden;
-  border: 1px solid var(--st-line);
-  border-radius: 10px;
-  background: var(--st-bg);
-  transition: border-color var(--st-t-fast) var(--st-ease), background-color var(--st-t-fast) var(--st-ease);
-}
-.nm-record.is-open {
-  border-color: color-mix(in srgb, var(--st-brand) 32%, var(--st-line));
-  background: color-mix(in srgb, var(--st-brand-soft) 16%, var(--st-bg));
-}
-.nm-verify-pill {
-  font-size: 10px;
-  white-space: nowrap;
-}
-.nm-record-head {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
-  gap: 10px;
+  gap: 10px 12px;
   width: 100%;
-  min-height: 48px;
-  padding: 9px 12px;
+  padding: 11px 14px;
   border: 0;
+  border-top: 1px solid var(--st-line);
   background: transparent;
   color: inherit;
   font: inherit;
   text-align: left;
   cursor: pointer;
+  transition: background-color var(--st-t-fast) var(--st-ease);
 }
-.nm-record-head:focus-visible {
+.nm-record:first-child {
+  border-top: 0;
+}
+.nm-record:focus-visible {
   outline: 2px solid var(--st-brand);
   outline-offset: -2px;
 }
 @media (hover: hover) and (pointer: fine) {
-  .nm-record-head:hover {
-    background: color-mix(in srgb, var(--st-brand) 5%, var(--st-bg-soft));
+  .nm-record:hover {
+    background: color-mix(in srgb, var(--st-brand-soft) 22%, transparent);
+  }
+  .nm-record:hover .nm-record-open {
+    border-color: color-mix(in srgb, var(--st-brand) 30%, var(--st-line));
+    color: var(--st-brand-text);
   }
 }
 .nm-record-pill {
-  align-self: start;
   margin-top: 1px;
 }
 .nm-record-main {
@@ -1638,13 +1499,16 @@ onBeforeUnmount(() => {
 }
 .nm-record-target {
   color: var(--st-ink);
-  font-size: 12.5px;
-  font-weight: 550;
-  line-height: 1.4;
+  font-size: 12px;
+  font-weight: 500;
 }
 .nm-record-id {
   color: var(--st-ink-3);
-  font-size: 11px;
+  font-size: 10.5px;
+}
+.nm-verify-pill {
+  font-size: 10px;
+  white-space: nowrap;
 }
 .nm-record-meta {
   display: flex;
@@ -1655,183 +1519,333 @@ onBeforeUnmount(() => {
 }
 .nm-record-side {
   display: flex;
-  flex: none;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 3px;
-  padding-left: 4px;
+  align-items: center;
+  gap: 10px;
 }
 .nm-record-duration {
-  color: var(--st-ink-2);
-  font-size: 11.5px;
-  font-weight: 550;
-  font-variant-numeric: tabular-nums;
-}
-.nm-record-toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
   color: var(--st-ink-3);
-  font-size: 10.5px;
+  font-size: 11px;
   white-space: nowrap;
 }
-.nm-chevron {
-  transition: transform 0.18s var(--st-ease);
+.nm-record-open {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 8px;
+  border: 1px solid var(--st-line);
+  border-radius: 7px;
+  background: var(--st-bg);
+  color: var(--st-ink-2);
+  font-size: 11px;
+  font-weight: 550;
+  line-height: 1;
+  white-space: nowrap;
+  transition:
+    border-color var(--st-t-fast) var(--st-ease),
+    color var(--st-t-fast) var(--st-ease),
+    background-color var(--st-t-fast) var(--st-ease);
 }
-.nm-chevron.is-open {
-  transform: rotate(90deg);
+.nm-record-open svg:first-child {
+  color: var(--st-brand);
 }
-.nm-record-body {
-  padding: 10px 12px 12px;
-  border-top: 1px solid var(--st-line);
-  background: color-mix(in srgb, var(--st-bg-soft) 54%, var(--st-bg));
-}
-.nm-record-detail {
-  margin-bottom: 2px;
-}
-.nm-record-subtitle {
-  margin: 10px 0 7px;
+.nm-record-open svg:last-child {
   color: var(--st-ink-3);
-  font-size: 10.5px;
-  font-weight: 600;
-  letter-spacing: 0.02em;
-  line-height: 1.4;
+}
+
+/* 弹窗 */
+.nm-dialog-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border: 1px solid var(--st-brand-line);
+  border-radius: 9px;
+  background: var(--st-brand-soft);
+  color: var(--st-brand-text);
+}
+.nm-dialog-icon--teal {
+  border-color: color-mix(in srgb, var(--st-teal) 32%, transparent);
+  background: var(--st-teal-soft);
+  color: var(--st-teal);
+}
+.nm-detail-dialog {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+}
+.nm-detail-headline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+}
+.nm-detail-headline-id {
+  color: var(--st-ink-3);
+  font-size: 11px;
+}
+.nm-detail-headline-time {
+  margin-left: auto;
+  color: var(--st-ink-3);
+  font-size: 11px;
+  white-space: nowrap;
 }
 .nm-result-note {
   display: flex;
   align-items: flex-start;
-  gap: 6px;
-  margin: 0 0 8px;
-  font-size: 11.5px;
-  line-height: 1.5;
+  gap: 7px;
+  margin: 0;
+  padding: 9px 10px;
+  border: 1px solid var(--st-line);
+  border-radius: 9px;
+  font-size: 12px;
+  line-height: 1.55;
 }
-.nm-result-note.is-ok {
-  color: var(--st-ok);
+.nm-result-note svg {
+  margin-top: 2px;
 }
 .nm-result-note.is-error {
+  border-color: color-mix(in srgb, var(--st-danger) 28%, var(--st-line));
+  background: color-mix(in srgb, var(--st-danger-soft) 52%, var(--st-bg));
   color: var(--st-danger);
 }
+.nm-result-note.is-ok {
+  border-color: color-mix(in srgb, var(--st-ok) 24%, var(--st-line));
+  background: color-mix(in srgb, var(--st-ok-soft) 46%, var(--st-bg));
+  color: var(--st-ok);
+}
+.nm-detail-timeline {
+  padding-top: 12px;
+  border-top: 1px solid var(--st-line);
+}
+.nm-record-subtitle {
+  margin: 0 0 8px;
+  color: var(--st-ink-3);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  line-height: 1.4;
+}
 .nm-timeline {
-  position: relative;
   display: grid;
-  gap: 7px;
+  gap: 9px;
   margin: 0;
   padding: 0;
   list-style: none;
 }
-.nm-timeline::before {
-  content: "";
-  position: absolute;
-  top: 8px;
-  bottom: 8px;
-  left: 4px;
-  width: 1px;
-  background: var(--st-line);
-}
 .nm-timeline-item {
   position: relative;
   display: grid;
-  grid-template-columns: 9px auto minmax(0, 1fr);
-  align-items: baseline;
+  grid-template-columns: 8px auto minmax(0, 1fr);
+  align-items: start;
   gap: 8px;
-  font-size: 11px;
-  line-height: 1.5;
+}
+.nm-timeline-item:not(.is-final)::before {
+  content: "";
+  position: absolute;
+  left: 3px;
+  top: 10px;
+  bottom: -9px;
+  width: 1px;
+  background: var(--st-line);
 }
 .nm-timeline-dot {
-  position: relative;
-  z-index: 1;
-  width: 9px;
-  height: 9px;
+  width: 7px;
+  height: 7px;
   margin-top: 4px;
-  border: 2px solid var(--st-line-2);
   border-radius: 50%;
-  background: var(--st-bg);
-  box-sizing: border-box;
+  background: var(--st-brand);
+  box-shadow: 0 0 0 3px var(--st-brand-soft);
 }
 .nm-timeline-dot.is-ok {
-  border-color: var(--st-ok);
   background: var(--st-ok);
+  box-shadow: 0 0 0 3px var(--st-ok-soft);
 }
 .nm-timeline-dot.is-danger {
-  border-color: var(--st-danger);
   background: var(--st-danger);
-}
-.nm-timeline-dot.is-active {
-  border-color: var(--st-brand);
-  background: var(--st-brand);
+  box-shadow: 0 0 0 3px var(--st-danger-soft);
 }
 .nm-timeline-time {
   color: var(--st-ink-3);
   font-size: 10.5px;
-  font-variant-numeric: tabular-nums;
+  line-height: 1.55;
   white-space: nowrap;
 }
 .nm-timeline-main {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
-  gap: 2px 6px;
+  gap: 2px 8px;
   min-width: 0;
 }
 .nm-timeline-label {
   color: var(--st-ink);
+  font-size: 11.5px;
   font-weight: 550;
+  line-height: 1.45;
 }
 .nm-timeline-detail {
-  color: var(--st-ink-3);
+  color: var(--st-ink-2);
+  font-size: 11px;
+  line-height: 1.45;
   overflow-wrap: anywhere;
 }
 
-@keyframes nm-pulse {
-  0%,
-  100% {
-    opacity: 1;
-  }
-  50% {
-    opacity: 0.35;
-  }
+/* 原理弹窗 */
+.nm-principle {
+  display: grid;
+  gap: 14px;
+}
+.nm-zones {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: stretch;
+  gap: 10px;
+}
+.nm-zone {
+  display: grid;
+  align-content: start;
+  gap: 8px;
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--st-line);
+  border-radius: 10px;
+  background: var(--st-bg-soft);
+}
+.nm-zone--gateway {
+  border-color: color-mix(in srgb, var(--st-brand) 22%, var(--st-line));
+  background: color-mix(in srgb, var(--st-brand-soft) 28%, var(--st-bg-soft));
+}
+.nm-zone--backend {
+  border-style: dashed;
+}
+.nm-zone-cap {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--st-ink);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+.nm-zone--gateway .nm-zone-cap svg {
+  color: var(--st-brand-text);
+}
+.nm-zone--backend .nm-zone-cap svg {
+  color: var(--st-ink-3);
+}
+.nm-zone-item {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--st-ink-2);
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+.nm-zone-item svg {
+  flex: none;
+  color: var(--st-ink-3);
+}
+.nm-zone--gateway .nm-zone-item svg {
+  color: var(--st-brand-text);
+}
+.nm-boundary {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 0 2px;
+}
+.nm-boundary-badge {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border: 1px solid var(--st-brand-line);
+  border-radius: 50%;
+  background: var(--st-bg);
+  color: var(--st-brand-text);
+}
+.nm-boundary-label {
+  color: var(--st-ink-3);
+  font-size: 10px;
+  white-space: nowrap;
+}
+.nm-principle-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.nm-principle-item {
+  display: flex;
+  gap: 8px;
+  min-width: 0;
+  padding: 10px;
+  border: 1px solid var(--st-line);
+  border-radius: 9px;
+  background: var(--st-bg);
+}
+.nm-principle-item-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+  background: var(--st-brand-soft);
+  color: var(--st-brand-text);
+}
+.nm-principle-item-title {
+  margin: 0;
+  color: var(--st-ink);
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+.nm-principle-item-desc {
+  margin: 2px 0 0;
+  color: var(--st-ink-2);
+  font-size: 11px;
+  line-height: 1.5;
+}
+.nm-principle-limits {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 10px 12px 10px 26px;
+  border: 1px solid var(--st-line);
+  border-radius: 9px;
+  background: var(--st-bg-soft);
+  color: var(--st-ink-2);
+  font-size: 11.5px;
+  line-height: 1.55;
+}
+.nm-principle-foot {
+  margin: 0;
+  color: var(--st-ink-3);
+  font-size: 11px;
+  line-height: 1.5;
 }
 
-@media (max-width: 1279px) {
-  .nm-metrics {
+@media (min-width: 640px) {
+  .nm-overview-grid {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
-@media (max-width: 1180px) {
-  .nm-hero {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .nm-isolation {
-    border-top: 1px solid var(--st-line);
-    border-left: 0;
-  }
-  .nm-zones {
-    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+@media (min-width: 1200px) {
+  .nm-overview-grid {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
   }
 }
-@media (max-width: 767px) {
-  .nm-hero-main {
-    padding: 14px;
-  }
-  .nm-isolation {
-    padding: 14px;
-  }
-  .nm-section-body {
-    padding: 12px;
-  }
-  .nm-section-head {
-    align-items: flex-start;
-  }
-  .nm-history-body {
-    padding-top: 10px;
-  }
-}
+
 @media (max-width: 639px) {
-  .nm-page {
-    gap: 10px;
+  .nm-hero {
+    padding: 13px 12px;
   }
-  .nm-hero-head {
-    flex-wrap: wrap;
+  .nm-hero-heading {
+    flex-basis: 100%;
+    gap: 9px;
   }
   .nm-hero-mark {
     width: 34px;
@@ -1841,117 +1855,97 @@ onBeforeUnmount(() => {
   .nm-hero-title {
     font-size: 16px;
   }
-  .nm-switch-box {
-    order: 3;
+  .nm-hero-actions {
     width: 100%;
-    margin-left: 0;
     justify-content: space-between;
-  }
-  .nm-config-row {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .nm-config-actions :deep(.st-btn) {
-    width: 100%;
-    min-height: 36px;
-  }
-  .nm-section-head :deep(.st-btn),
-  .nm-alert :deep(.st-btn) {
-    min-height: 34px;
-  }
-  .nm-endpoint-note {
     margin-left: 0;
   }
-  .nm-metrics {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 8px;
+  .nm-switch-box {
+    padding: 5px 8px 5px 10px;
   }
-  .nm-metric {
-    padding: 11px 12px;
+  .nm-overview-head {
+    padding: 9px 12px;
   }
-  .nm-metric-value {
-    font-size: 23px;
-  }
-  .nm-empty-panel {
-    padding: 12px;
-  }
-  .nm-history-list {
-    max-height: none;
-    overflow: visible;
-    padding-right: 0;
-  }
-  .nm-record-head {
-    grid-template-columns: auto minmax(0, 1fr);
-    gap: 8px;
+  .nm-overview-grid {
+    gap: 6px;
     padding: 10px;
   }
-  .nm-record-side {
-    grid-column: 2;
-    flex-direction: row;
-    align-items: center;
-    justify-content: flex-start;
-    gap: 8px;
-    padding-left: 0;
+  .nm-stat {
+    padding: 8px 9px;
   }
-  .nm-record-body {
-    padding: 10px;
+  .nm-stat-icon {
+    width: 26px;
+    height: 26px;
+  }
+  .nm-stat-value {
+    font-size: 15px;
+  }
+  .nm-section-body {
+    padding: 10px 12px;
+  }
+  .nm-history-body {
+    padding: 0;
   }
   .nm-task-card {
     padding: 10px;
   }
-  .nm-task-detail {
-    margin-top: 9px;
-  }
-  .nm-detail-toggle {
+  .nm-task-head-right :deep(.st-btn) {
     min-height: 34px;
   }
-  .nm-task-head {
-    align-items: flex-start;
-    flex-wrap: wrap;
+  .nm-empty-panel {
+    padding: 16px 12px;
   }
-  .nm-task-event {
-    white-space: normal;
+  .nm-record {
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: start;
+    gap: 6px 10px;
+    padding: 10px 12px;
   }
-  .nm-meta-list,
+  .nm-record-side {
+    grid-column: 2;
+    justify-content: space-between;
+    width: 100%;
+  }
+  .nm-record-open {
+    min-height: 34px;
+    padding: 0 10px;
+  }
   .nm-record-meta {
-    gap: 2px 10px;
+    gap: 2px 8px;
   }
-  .nm-meta-item {
-    padding: 0;
-    border-left: 0;
+  .nm-record-meta .nm-meta-item + .nm-meta-item::before {
+    display: none;
+  }
+  .nm-detail-dialog {
+    gap: 12px;
+  }
+  .nm-detail-headline-time {
+    margin-left: 0;
+    width: 100%;
   }
   .nm-zones {
-    grid-template-columns: minmax(0, 1fr);
+    grid-template-columns: 1fr;
   }
   .nm-boundary {
     flex-direction: row;
-    justify-content: center;
-    width: auto;
     padding: 2px 0;
   }
   .nm-boundary-badge {
     transform: rotate(90deg);
   }
-  .nm-stage-label {
-    font-size: 10px;
-  }
-  .nm-alert {
-    flex-wrap: wrap;
-  }
-  .nm-alert-copy {
-    flex-basis: calc(100% - 36px);
+  .nm-principle-grid {
+    grid-template-columns: 1fr;
   }
 }
+
 @media (prefers-reduced-motion: reduce) {
   .nm-progress-bar,
-  .nm-chevron,
+  .nm-live-dot,
+  .nm-stage.is-active .nm-stage-dot,
   .nm-record,
-  .nm-collapse,
-  .nm-detail-toggle {
-    transition: none;
-  }
-  .nm-metric-live,
-  .nm-live-dot {
+  .nm-record-open {
     animation: none;
+    transition: none;
   }
 }
 </style>

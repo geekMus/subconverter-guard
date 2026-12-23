@@ -37,6 +37,7 @@ const KIND_META: Record<string, { label: string; tone: string }> = {
   uuid: { label: "UUID", tone: "cyan" },
   credential: { label: "凭据", tone: "rose" },
 };
+const KNOWN_KINDS = new Set<string>(KIND_ORDER);
 
 const EMPTY_SUMMARY: NodeMaskDetailSummary = {
   uniqueValues: 0,
@@ -68,7 +69,6 @@ const kindCounts = computed(() => {
 
 const kindTabs = computed(() => {
   const tabs = [{ key: "all", label: "全部", count: details.value.length, tone: "all" }];
-  const known: readonly string[] = KIND_ORDER;
   for (const kind of KIND_ORDER) {
     const count = kindCounts.value[kind] ?? 0;
     if (count <= 0) continue;
@@ -81,7 +81,7 @@ const kindTabs = computed(() => {
     });
   }
   for (const [kind, count] of Object.entries(kindCounts.value)) {
-    if (known.includes(kind) || count <= 0) continue;
+    if (KNOWN_KINDS.has(kind) || count <= 0) continue;
     tabs.push({ key: kind, label: kind, count, tone: "blue" });
   }
   return tabs;
@@ -112,6 +112,25 @@ const filteredDetails = computed(() => {
     items = items.filter((item) => item.restored === 0);
   }
   return items;
+});
+
+const groupedDetails = computed(() => {
+  const buckets = new Map<string, NodeMaskTaskDetail[]>();
+  for (const item of filteredDetails.value) {
+    const key = KNOWN_KINDS.has(item.kind) ? item.kind : "other";
+    const bucket = buckets.get(key);
+    if (bucket) bucket.push(item);
+    else buckets.set(key, [item]);
+  }
+  const order: string[] = [...KIND_ORDER, "other"];
+  return order
+    .filter((key) => buckets.has(key))
+    .map((key) => ({
+      key,
+      label: key === "other" ? "其他" : kindLabel(key),
+      tone: key === "other" ? "blue" : kindTone(key),
+      items: buckets.get(key) ?? [],
+    }));
 });
 
 const verify = computed(() => {
@@ -149,7 +168,7 @@ const verify = computed(() => {
     tone: "warn",
     icon: AlertTriangle,
     title: "还原校验未完成",
-    desc: "后端响应未通过还原校验或未执行还原，请结合阶段记录排查。",
+    desc: "后端响应未通过还原校验或未执行还原，请结合处理阶段排查。",
     badge: "未校验",
   };
 });
@@ -196,47 +215,61 @@ function toggleOnlyUnrestored() {
   onlyUnrestored.value = !onlyUnrestored.value;
   if (onlyUnrestored.value) activeKind.value = "all";
 }
+
+function restoreTone(item: NodeMaskTaskDetail): string {
+  if (isPending.value) return "is-pending";
+  return item.restored > 0 ? "is-ok" : "is-warn";
+}
+
+function restoreLabel(item: NodeMaskTaskDetail): string {
+  if (isPending.value) return "待还原";
+  return item.restored > 0 ? "还原 ×" + String(item.restored) : "未还原";
+}
+
+function maskedValue(item: NodeMaskTaskDetail): string {
+  const hint = (item.hint || "").slice(0, 1);
+  const total = Math.max(1, Number(item.length) || 1);
+  const prefix = item.kind === "path" ? "/" : "";
+  const bodyLength = Math.max(0, total - prefix.length);
+  const shown = Math.min(bodyLength, 64);
+  const hintPart = hint.slice(0, shown);
+  const dots = Math.max(0, shown - hintPart.length);
+  const overflow = bodyLength > shown ? "…" : "";
+  return prefix + hintPart + "•".repeat(dots) + overflow;
+}
 </script>
 
 <template>
-  <section class="nm-dp" aria-label="脱敏明细与还原校验">
-    <header class="nm-dp-head">
-      <div class="nm-dp-title">
-        <ShieldCheck class="h-3.5 w-3.5" />
-        <span>脱敏明细与还原校验</span>
-      </div>
-      <span class="nm-dp-safe">仅含假占位符，不含真实值</span>
-    </header>
-
-    <div class="nm-dp-verify" :class="'is-' + verify.tone" role="status">
-      <span class="nm-dp-verify-icon">
+  <section class="nm-diff" aria-label="脱敏明细与还原校验">
+    <div class="nm-diff-verify" :class="'is-' + verify.tone" role="status">
+      <span class="nm-diff-verify-icon">
         <component :is="verify.icon" class="h-4 w-4" />
       </span>
-      <div class="nm-dp-verify-copy">
-        <p class="nm-dp-verify-title">{{ verify.title }}</p>
-        <p class="nm-dp-verify-desc">{{ verify.desc }}</p>
+      <div class="nm-diff-verify-copy">
+        <p class="nm-diff-verify-title">{{ verify.title }}</p>
+        <p class="nm-diff-verify-desc">{{ verify.desc }}</p>
       </div>
-      <span class="nm-dp-verify-badge">{{ verify.badge }}</span>
+      <span class="nm-diff-verify-badge">{{ verify.badge }}</span>
     </div>
 
-    <dl class="nm-dp-stats">
-      <div v-for="item in statItems" :key="item.label" class="nm-dp-stat">
-        <dt class="nm-dp-stat-label">{{ item.label }}</dt>
-        <dd class="nm-dp-stat-value mono">{{ item.value }}</dd>
-        <dd class="nm-dp-stat-hint">{{ item.hint }}</dd>
+    <dl class="nm-diff-stats">
+      <div v-for="item in statItems" :key="item.label" class="nm-diff-stat">
+        <dt class="nm-diff-stat-label">{{ item.label }}</dt>
+        <dd class="nm-diff-stat-value mono">{{ item.value }}</dd>
+        <dd class="nm-diff-stat-hint">{{ item.hint }}</dd>
       </div>
     </dl>
 
-    <div v-if="loading" class="nm-dp-state">
+    <div v-if="loading" class="nm-diff-state">
       <span class="st-spinner"></span>
       <span>正在读取脱敏明细…</span>
     </div>
 
-    <div v-else-if="error" class="nm-dp-state is-error" role="alert">
+    <div v-else-if="error" class="nm-diff-state is-error" role="alert">
       <AlertTriangle class="h-4 w-4 shrink-0" />
-      <div class="nm-dp-state-copy">
-        <p class="nm-dp-state-title">脱敏明细加载失败</p>
-        <p class="nm-dp-state-desc">{{ error }}</p>
+      <div class="nm-diff-state-copy">
+        <p class="nm-diff-state-title">脱敏明细加载失败</p>
+        <p class="nm-diff-state-desc">{{ error }}</p>
       </div>
       <UiButton variant="quiet" size="sm" @click="emit('retry')">
         <RefreshCw class="h-3.5 w-3.5" />
@@ -245,105 +278,81 @@ function toggleOnlyUnrestored() {
     </div>
 
     <template v-else-if="details.length > 0">
-      <div class="nm-dp-list-head">
-        <div class="nm-dp-tabs" role="group" aria-label="按类别筛选脱敏明细">
+      <div class="nm-diff-toolbar">
+        <div class="nm-diff-toolbar-main">
+          <div class="nm-diff-tabs" role="group" aria-label="按类别筛选脱敏明细">
+            <button
+              v-for="tab in kindTabs"
+              :key="tab.key"
+              type="button"
+              class="nm-diff-tab"
+              :class="['nm-tone--' + tab.tone, { 'is-active': activeKind === tab.key }]"
+              :aria-pressed="activeKind === tab.key"
+              @click="activeKind = tab.key"
+            >
+              <span class="nm-diff-dot"></span>
+              {{ tab.label }}
+              <span class="nm-diff-tab-count">{{ tab.count }}</span>
+            </button>
+          </div>
           <button
-            v-for="tab in kindTabs"
-            :key="tab.key"
+            v-if="canFilterUnrestored"
             type="button"
-            class="nm-dp-tab"
-            :class="['nm-tone--' + tab.tone, { 'is-active': activeKind === tab.key }]"
-            :aria-pressed="activeKind === tab.key"
-            @click="activeKind = tab.key"
+            class="nm-diff-unrestored"
+            :class="{ 'is-active': onlyUnrestored }"
+            :aria-pressed="onlyUnrestored"
+            @click="toggleOnlyUnrestored"
           >
-            <span class="nm-dp-dot"></span>
-            {{ tab.label }}
-            <span class="nm-dp-tab-count">{{ tab.count }}</span>
+            仅看未还原
+            <span class="nm-diff-tab-count">{{ unrestoredCount }}</span>
           </button>
         </div>
-        <button
-          v-if="canFilterUnrestored"
-          type="button"
-          class="nm-dp-unrestored"
-          :class="{ 'is-active': onlyUnrestored }"
-          :aria-pressed="onlyUnrestored"
-          @click="toggleOnlyUnrestored"
-        >
-          仅看未还原
-          <span class="nm-dp-tab-count">{{ unrestoredCount }}</span>
-        </button>
+        <div class="nm-diff-legend" aria-hidden="true">
+          <span class="nm-diff-legend-item is-del"><b>-</b> 后端看到</span>
+          <span class="nm-diff-legend-item is-add"><b>+</b> 还原后（已隐去）</span>
+        </div>
       </div>
 
-      <div class="nm-dp-table">
-        <div class="nm-dp-table-head" aria-hidden="true">
-          <span>假占位符</span>
-          <span>类别</span>
-          <span>首字符</span>
-          <span>长度</span>
-          <span>出现</span>
-          <span>还原</span>
-        </div>
-        <div class="nm-dp-scroll">
-          <div v-if="filteredDetails.length === 0" class="nm-dp-empty">
-            当前筛选下没有明细项
+      <div class="nm-diff-viewer" role="region" aria-label="脱敏对比明细" tabindex="0">
+        <section v-for="group in groupedDetails" :key="group.key" class="nm-diff-group">
+          <header class="nm-diff-hunk">
+            <span class="nm-diff-hunk-mark" aria-hidden="true">@@</span>
+            <span class="nm-diff-hunk-kind" :class="'nm-tone--' + group.tone">
+              {{ group.label }}
+            </span>
+            <span class="nm-diff-hunk-count">{{ group.items.length }} 项</span>
+          </header>
+          <div v-for="item in group.items" :key="group.key + ':' + item.placeholder" class="nm-diff-entry">
+            <div class="nm-diff-row nm-diff-row--del">
+              <span class="nm-diff-gutter" aria-hidden="true">-</span>
+              <code class="nm-diff-code">{{ item.placeholder }}</code>
+              <span class="nm-diff-row-meta">
+                <span class="nm-diff-row-tag">假值</span>
+              </span>
+            </div>
+            <div class="nm-diff-row nm-diff-row--add" :class="restoreTone(item)">
+              <span class="nm-diff-gutter" aria-hidden="true">+</span>
+              <code class="nm-diff-code">{{ maskedValue(item) }}</code>
+              <span class="nm-diff-row-meta">
+                <span class="nm-diff-meta-text">
+                  首字符 {{ item.hint || "—" }} · {{ item.length }} 位 · 出现 ×{{ item.occurrences }}
+                </span>
+                <span class="nm-diff-restore" :class="restoreTone(item)">
+                  {{ restoreLabel(item) }}
+                </span>
+              </span>
+            </div>
           </div>
-          <ul v-else class="nm-dp-rows">
-            <li v-for="item in filteredDetails" :key="item.placeholder" class="nm-dp-row">
-              <span class="nm-dp-ph mono" :title="item.placeholder">{{ item.placeholder }}</span>
-              <div class="nm-dp-meta">
-                <span class="nm-dp-kind" :class="'nm-tone--' + kindTone(item.kind)">
-                  {{ kindLabel(item.kind) }}
-                </span>
-                <span class="nm-dp-fact" :aria-label="'首字符 ' + (item.hint || '未知')">
-                  <em class="nm-dp-fact-label">首字符</em>
-                  <span class="nm-dp-hint mono">{{ item.hint || "—" }}</span>
-                </span>
-                <span class="nm-dp-fact" :aria-label="'长度 ' + item.length + ' 字符'">
-                  <em class="nm-dp-fact-label">长度</em>
-                  <span>{{ item.length }} 字符</span>
-                </span>
-                <span class="nm-dp-fact" :aria-label="'出现 ' + item.occurrences + ' 次'">
-                  <em class="nm-dp-fact-label">出现</em>
-                  <span class="mono">{{ item.occurrences }} 次</span>
-                </span>
-                <span
-                  class="nm-dp-fact nm-dp-fact--restore"
-                  :class="{
-                    'is-ok': item.restored > 0,
-                    'is-zero': item.restored === 0 && !isPending,
-                  }"
-                  :aria-label="
-                    isPending
-                      ? '还原 待还原'
-                      : item.restored > 0
-                        ? '还原 ' + item.restored + ' 次'
-                        : '未还原'
-                  "
-                >
-                  <em class="nm-dp-fact-label">还原</em>
-                  <template v-if="isPending">
-                    <span class="nm-dp-pending">待还原</span>
-                  </template>
-                  <template v-else-if="item.restored > 0">
-                    <CheckCircle2 class="h-3 w-3 shrink-0" />
-                    <span class="mono">{{ item.restored }} 次</span>
-                  </template>
-                  <template v-else>
-                    <span>未还原</span>
-                  </template>
-                </span>
-              </div>
-            </li>
-          </ul>
-        </div>
+        </section>
+        <p v-if="groupedDetails.length === 0" class="nm-diff-empty">当前筛选下没有明细项</p>
       </div>
 
-      <p v-if="summary.truncated" class="nm-dp-trunc">
+      <p v-if="summary.truncated" class="nm-diff-trunc">
         共 {{ summary.uniqueValues }} 个唯一值，仅保留前 {{ summary.storedValues }} 条明细用于展示。
       </p>
     </template>
 
-    <div v-else class="nm-dp-state">
+    <div v-else class="nm-diff-state">
       <Clock3 class="h-4 w-4 shrink-0" />
       <span>该任务尚未生成脱敏明细。</span>
     </div>
@@ -351,146 +360,125 @@ function toggleOnlyUnrestored() {
 </template>
 
 <style scoped>
-.nm-dp {
+.nm-diff {
   display: grid;
-  gap: 10px;
+  gap: 12px;
   min-width: 0;
-  padding: 11px 12px;
-  border: 1px solid var(--st-line);
-  border-radius: 10px;
-  background: color-mix(in srgb, var(--st-bg) 88%, var(--st-bg-soft));
-}
-.nm-dp-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 4px 10px;
-}
-.nm-dp-title {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  color: var(--st-ink);
-  font-size: 12px;
-  font-weight: 650;
-  line-height: 1.4;
-}
-.nm-dp-title svg {
-  color: var(--st-brand);
-}
-.nm-dp-safe {
-  color: var(--st-ink-3);
-  font-size: 10.5px;
-  line-height: 1.4;
 }
 
-.nm-dp-verify {
+.nm-diff-verify {
   --vcolor: var(--st-brand);
   --vsoft: var(--st-brand-soft);
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: start;
-  gap: 8px 9px;
-  padding: 9px 10px;
+  gap: 8px 10px;
+  padding: 10px 12px;
   border: 1px solid color-mix(in srgb, var(--vcolor) 26%, var(--st-line));
-  border-radius: 8px;
-  background: color-mix(in srgb, var(--vsoft) 60%, var(--st-bg));
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--vsoft) 58%, var(--st-bg));
 }
-.nm-dp-verify.is-ok {
+.nm-diff-verify.is-ok {
   --vcolor: var(--st-ok);
   --vsoft: var(--st-ok-soft);
 }
-.nm-dp-verify.is-warn {
+.nm-diff-verify.is-warn {
   --vcolor: var(--st-warn);
   --vsoft: var(--st-warn-soft);
 }
-.nm-dp-verify.is-danger {
+.nm-diff-verify.is-danger {
   --vcolor: var(--st-danger);
   --vsoft: var(--st-danger-soft);
 }
-.nm-dp-verify-icon {
+.nm-diff-verify-icon {
   display: grid;
   flex: none;
   place-items: center;
-  width: 26px;
-  height: 26px;
-  border-radius: 7px;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
   background: color-mix(in srgb, var(--vsoft) 82%, var(--st-bg));
   color: var(--vcolor);
 }
-.nm-dp-verify-copy {
+.nm-diff-verify-copy {
   min-width: 0;
 }
-.nm-dp-verify-title {
+.nm-diff-verify-title {
   margin: 0;
   color: var(--vcolor);
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 650;
   line-height: 1.45;
 }
-.nm-dp-verify-desc {
+.nm-diff-verify-desc {
   margin: 2px 0 0;
   color: var(--st-ink-2);
-  font-size: 11px;
-  line-height: 1.5;
+  font-size: 11.5px;
+  line-height: 1.55;
 }
-.nm-dp-verify-badge {
+.nm-diff-verify-badge {
   flex: none;
-  padding: 2px 7px;
+  padding: 2px 8px;
   border: 1px solid color-mix(in srgb, var(--vcolor) 30%, transparent);
   border-radius: 999px;
   background: color-mix(in srgb, var(--vsoft) 84%, var(--st-bg));
   color: var(--vcolor);
-  font-size: 10px;
+  font-size: 10.5px;
   font-weight: 600;
   line-height: 1.45;
   white-space: nowrap;
 }
 
-.nm-dp-stats {
+.nm-diff-stats {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 6px;
+  gap: 8px;
   margin: 0;
 }
-.nm-dp-stat {
+.nm-diff-stat {
   min-width: 0;
-  padding: 7px 8px;
+  padding: 8px 10px;
   border: 1px solid var(--st-line);
-  border-radius: 7px;
-  background: var(--st-bg);
+  border-radius: 9px;
+  background: var(--st-bg-soft);
 }
-.nm-dp-stat-label {
+.nm-diff-stat-label {
   margin: 0;
   color: var(--st-ink-3);
-  font-size: 10px;
+  font-size: 10.5px;
   line-height: 1.35;
 }
-.nm-dp-stat-value {
+.nm-diff-stat-value {
   margin: 3px 0 0;
   color: var(--st-ink);
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 650;
   line-height: 1.25;
   font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
 }
-.nm-dp-stat-hint {
+.nm-diff-stat-hint {
   margin: 2px 0 0;
   color: var(--st-ink-3);
-  font-size: 9.5px;
+  font-size: 10px;
   line-height: 1.4;
 }
 
-.nm-dp-list-head {
+.nm-diff-toolbar {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 6px;
+  gap: 8px 12px;
 }
-.nm-dp-tabs {
+.nm-diff-toolbar-main {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.nm-diff-tabs {
   display: flex;
   flex-wrap: wrap;
   gap: 4px;
@@ -520,19 +508,19 @@ function toggleOnlyUnrestored() {
   --tcolor: var(--st-danger);
   --tsoft: var(--st-danger-soft);
 }
-.nm-dp-tab,
-.nm-dp-unrestored {
+.nm-diff-tab,
+.nm-diff-unrestored {
   display: inline-flex;
   align-items: center;
   gap: 5px;
   min-height: 30px;
-  padding: 0 8px;
+  padding: 0 9px;
   border: 1px solid var(--st-line);
   border-radius: 999px;
   background: var(--st-bg);
   color: var(--st-ink-2);
   font: inherit;
-  font-size: 11px;
+  font-size: 11.5px;
   line-height: 1;
   white-space: nowrap;
   cursor: pointer;
@@ -541,32 +529,33 @@ function toggleOnlyUnrestored() {
     background-color var(--st-t-fast) var(--st-ease),
     color var(--st-t-fast) var(--st-ease);
 }
-.nm-dp-tab:focus-visible,
-.nm-dp-unrestored:focus-visible {
+.nm-diff-tab:focus-visible,
+.nm-diff-unrestored:focus-visible,
+.nm-diff-viewer:focus-visible {
   outline: 2px solid var(--st-brand);
   outline-offset: 1px;
 }
 @media (hover: hover) and (pointer: fine) {
-  .nm-dp-tab:hover,
-  .nm-dp-unrestored:hover {
+  .nm-diff-tab:hover,
+  .nm-diff-unrestored:hover {
     border-color: color-mix(in srgb, var(--tcolor, var(--st-brand)) 36%, var(--st-line));
     color: var(--tcolor, var(--st-ink));
   }
 }
-.nm-dp-tab.is-active {
+.nm-diff-tab.is-active {
   border-color: color-mix(in srgb, var(--tcolor) 40%, var(--st-line));
   background: color-mix(in srgb, var(--tsoft) 70%, var(--st-bg));
   color: var(--tcolor);
   font-weight: 600;
 }
-.nm-dp-dot {
+.nm-diff-dot {
   width: 5px;
   height: 5px;
   border-radius: 50%;
   background: var(--tcolor);
   opacity: 0.82;
 }
-.nm-dp-tab-count {
+.nm-diff-tab-count {
   padding: 1px 5px;
   border-radius: 999px;
   background: color-mix(in srgb, var(--st-bg-sink) 70%, transparent);
@@ -575,245 +564,323 @@ function toggleOnlyUnrestored() {
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
-.nm-dp-tab.is-active .nm-dp-tab-count {
+.nm-diff-tab.is-active .nm-diff-tab-count {
   background: color-mix(in srgb, var(--tcolor) 14%, transparent);
   color: var(--tcolor);
 }
-.nm-dp-unrestored {
+.nm-diff-unrestored {
   --tcolor: var(--st-warn);
   --tsoft: var(--st-warn-soft);
   border-style: dashed;
 }
-.nm-dp-unrestored.is-active {
+.nm-diff-unrestored.is-active {
   border-style: solid;
   border-color: color-mix(in srgb, var(--st-warn) 42%, var(--st-line));
   background: color-mix(in srgb, var(--st-warn-soft) 72%, var(--st-bg));
   color: var(--st-warn);
   font-weight: 600;
 }
-
-.nm-dp-table {
-  overflow: hidden;
-  border: 1px solid var(--st-line);
-  border-radius: 8px;
-  background: var(--st-bg);
-}
-.nm-dp-table-head,
-.nm-dp-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1.7fr) 56px 52px 68px 52px 72px;
+.nm-diff-legend {
+  display: inline-flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
-  padding: 6px 10px;
-}
-.nm-dp-table-head {
-  border-bottom: 1px solid var(--st-line);
-  background: color-mix(in srgb, var(--st-bg-soft) 74%, var(--st-bg));
+  gap: 4px 10px;
   color: var(--st-ink-3);
-  font-size: 10px;
-  font-weight: 600;
+  font-size: 10.5px;
   line-height: 1.4;
 }
-.nm-dp-scroll {
-  max-height: clamp(220px, 36vh, 400px);
-  overflow-y: auto;
-}
-.nm-dp-rows {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.nm-dp-row {
-  min-width: 0;
-  border-top: 1px solid color-mix(in srgb, var(--st-line) 68%, transparent);
-  font-size: 11px;
-  line-height: 1.45;
-}
-.nm-dp-row:first-child {
-  border-top: 0;
-}
-.nm-dp-row:nth-child(even) {
-  background: color-mix(in srgb, var(--st-bg-soft) 30%, var(--st-bg));
-}
-.nm-dp-ph {
-  min-width: 0;
-  color: var(--st-ink);
-  font-size: 10.5px;
-  overflow-wrap: anywhere;
-}
-.nm-dp-meta {
-  display: contents;
-}
-.nm-dp-kind {
+.nm-diff-legend-item {
   display: inline-flex;
   align-items: center;
-  justify-content: center;
-  width: fit-content;
-  padding: 1px 6px;
+  gap: 4px;
+  white-space: nowrap;
+}
+.nm-diff-legend-item b {
+  display: inline-grid;
+  place-items: center;
+  width: 15px;
+  height: 15px;
+  border-radius: 4px;
+  font-family: var(--st-font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+}
+.nm-diff-legend-item.is-del b {
+  background: var(--st-danger-soft);
+  color: var(--st-danger);
+}
+.nm-diff-legend-item.is-add b {
+  background: var(--st-ok-soft);
+  color: var(--st-ok);
+}
+
+.nm-diff-viewer {
+  max-height: clamp(240px, 46vh, 540px);
+  overflow-y: auto;
+  border: 1px solid var(--st-line);
+  border-radius: 10px;
+  background: var(--st-bg);
+  font-family: var(--st-font-mono);
+  font-size: 11.5px;
+  line-height: 1.55;
+}
+.nm-diff-group + .nm-diff-group .nm-diff-hunk {
+  border-top: 1px solid var(--st-line);
+}
+.nm-diff-hunk {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  padding: 6px 10px;
+  background: color-mix(in srgb, var(--st-bg-soft) 92%, var(--st-brand) 8%);
+  color: var(--st-ink-2);
+  font-size: 10.5px;
+  line-height: 1.45;
+}
+.nm-diff-hunk-mark {
+  color: var(--st-ink-3);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+.nm-diff-hunk-kind {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
   border: 1px solid color-mix(in srgb, var(--tcolor) 28%, transparent);
   border-radius: 999px;
   background: color-mix(in srgb, var(--tsoft) 68%, var(--st-bg));
   color: var(--tcolor);
-  font-size: 10px;
-  font-weight: 600;
-  line-height: 1.5;
-  white-space: nowrap;
-}
-.nm-dp-fact {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  min-width: 0;
-  color: var(--st-ink-2);
+  font-family: var(--st-font-sans, inherit);
   font-size: 10.5px;
-  white-space: nowrap;
+  font-weight: 650;
+  line-height: 1.5;
 }
-.nm-dp-fact-label {
-  display: none;
+.nm-diff-hunk-count {
   color: var(--st-ink-3);
-  font-size: 10px;
-  font-style: normal;
 }
-.nm-dp-hint {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 18px;
-  height: 18px;
-  padding: 0 4px;
-  border: 1px solid var(--st-line);
-  border-radius: 4px;
-  background: var(--st-bg-soft);
+.nm-diff-entry {
+  border-top: 1px solid color-mix(in srgb, var(--st-line) 55%, transparent);
+}
+.nm-diff-group .nm-diff-entry:first-of-type {
+  border-top: 0;
+}
+.nm-diff-row {
+  display: grid;
+  grid-template-columns: 22px minmax(120px, 1.05fr) minmax(0, 1fr);
+  align-items: start;
+  gap: 8px;
+  min-width: 0;
+  padding: 5px 10px 5px 4px;
+}
+.nm-diff-row--del {
+  background: color-mix(in srgb, var(--st-danger-soft) 56%, var(--st-bg));
+}
+.nm-diff-row--del + .nm-diff-row--add {
+  border-top: 1px solid color-mix(in srgb, var(--st-line) 32%, transparent);
+}
+.nm-diff-row--add {
+  background: color-mix(in srgb, var(--st-ok-soft) 52%, var(--st-bg));
+}
+.nm-diff-gutter {
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  padding-top: 1px;
+  font-family: var(--st-font-mono);
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1;
+  user-select: none;
+}
+.nm-diff-row--del .nm-diff-gutter {
+  color: var(--st-danger);
+}
+.nm-diff-row--add .nm-diff-gutter {
+  color: var(--st-ok);
+}
+.nm-diff-row--add.is-pending .nm-diff-gutter {
+  color: var(--st-brand-text, var(--st-brand));
+}
+.nm-diff-code {
+  min-width: 0;
+  padding-top: 1px;
   color: var(--st-ink);
+  font-family: var(--st-font-mono);
+  font-size: 11.5px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.nm-diff-row--del .nm-diff-code {
+  color: color-mix(in srgb, var(--st-ink) 86%, var(--st-danger));
+}
+.nm-diff-row--add .nm-diff-code {
+  color: color-mix(in srgb, var(--st-ink) 88%, var(--st-ok));
+}
+.nm-diff-row-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px 8px;
+  min-width: 0;
+  padding-top: 1px;
+  font-family: var(--st-font-sans, inherit);
+  font-size: 10.5px;
+  line-height: 1.5;
+}
+.nm-diff-row-tag {
+  padding: 1px 6px;
+  border: 1px solid color-mix(in srgb, var(--st-danger) 26%, transparent);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--st-danger-soft) 76%, var(--st-bg));
+  color: var(--st-danger);
   font-size: 10px;
   font-weight: 600;
-  line-height: 1;
+  line-height: 1.45;
+  white-space: nowrap;
 }
-.nm-dp-fact--restore {
+.nm-diff-meta-text {
   color: var(--st-ink-3);
+  overflow-wrap: anywhere;
 }
-.nm-dp-fact--restore.is-ok {
-  color: var(--st-ok);
-  font-weight: 550;
+.nm-diff-restore {
+  flex: none;
+  padding: 1px 7px;
+  border: 1px solid color-mix(in srgb, var(--rcolor, var(--st-ink-3)) 28%, transparent);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--rsoft, var(--st-bg-soft)) 78%, var(--st-bg));
+  color: var(--rcolor, var(--st-ink-2));
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1.45;
+  white-space: nowrap;
 }
-.nm-dp-fact--restore.is-zero {
+.nm-diff-restore.is-ok {
+  --rcolor: var(--st-ok);
+  --rsoft: var(--st-ok-soft);
+}
+.nm-diff-restore.is-warn {
+  --rcolor: var(--st-warn);
+  --rsoft: var(--st-warn-soft);
+}
+.nm-diff-restore.is-pending {
+  --rcolor: var(--st-brand-text, var(--st-brand));
+  --rsoft: var(--st-brand-soft);
+}
+.nm-diff-empty {
+  padding: 18px 12px;
   color: var(--st-ink-3);
-}
-.nm-dp-pending {
-  color: var(--st-brand-text);
-}
-.nm-dp-empty {
-  padding: 14px 10px;
-  color: var(--st-ink-3);
-  font-size: 11.5px;
+  font-family: var(--st-font-sans, inherit);
+  font-size: 12px;
   text-align: center;
 }
-.nm-dp-trunc {
+.nm-diff-trunc {
   margin: 0;
-  padding: 6px 9px;
+  padding: 7px 10px;
   border: 1px dashed color-mix(in srgb, var(--st-warn) 36%, var(--st-line));
-  border-radius: 7px;
+  border-radius: 8px;
   background: color-mix(in srgb, var(--st-warn-soft) 46%, var(--st-bg));
   color: var(--st-ink-2);
-  font-size: 10.5px;
+  font-size: 11px;
   line-height: 1.5;
 }
 
-.nm-dp-state {
+.nm-diff-state {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 10px;
+  padding: 11px;
   border: 1px dashed var(--st-line);
-  border-radius: 8px;
+  border-radius: 9px;
   color: var(--st-ink-3);
-  font-size: 11.5px;
+  font-size: 12px;
   line-height: 1.5;
 }
-.nm-dp-state.is-error {
+.nm-diff-state.is-error {
   border-style: solid;
   border-color: color-mix(in srgb, var(--st-danger) 32%, var(--st-line));
   background: color-mix(in srgb, var(--st-danger-soft) 50%, var(--st-bg));
   color: var(--st-danger);
 }
-.nm-dp-state-copy {
+.nm-diff-state-copy {
   flex: 1 1 auto;
   min-width: 0;
 }
-.nm-dp-state-title {
+.nm-diff-state-title {
   margin: 0;
   color: var(--st-danger);
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 600;
   line-height: 1.45;
 }
-.nm-dp-state-desc {
+.nm-diff-state-desc {
   margin: 1px 0 0;
   color: var(--st-ink-2);
-  font-size: 11px;
+  font-size: 11.5px;
   line-height: 1.5;
   overflow-wrap: anywhere;
 }
 
 @media (max-width: 767px) {
-  .nm-dp-table-head {
-    display: none;
+  .nm-diff-row {
+    grid-template-columns: 20px minmax(0, 1fr);
+    gap: 2px 6px;
+    padding: 6px 9px 6px 4px;
   }
-  .nm-dp-row {
-    display: flex;
-    flex-direction: column;
-    align-items: stretch;
-    gap: 5px;
-    padding: 8px 9px;
+  .nm-diff-row-meta {
+    grid-column: 2;
+    justify-content: flex-start;
+    padding-top: 0;
   }
-  .nm-dp-meta {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 4px 9px;
+  .nm-diff-gutter {
+    width: 20px;
   }
-  .nm-dp-fact-label {
-    display: inline;
-  }
-  .nm-dp-ph {
-    font-size: 11px;
+  .nm-diff-legend {
+    width: 100%;
   }
 }
 
 @media (max-width: 639px) {
-  .nm-dp {
-    gap: 9px;
-    padding: 10px;
+  .nm-diff {
+    gap: 10px;
   }
-  .nm-dp-verify {
+  .nm-diff-verify {
     grid-template-columns: auto minmax(0, 1fr);
+    padding: 9px 10px;
   }
-  .nm-dp-verify-badge {
+  .nm-diff-verify-badge {
     grid-column: 2;
     justify-self: start;
   }
-  .nm-dp-stats {
+  .nm-diff-stats {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
   }
-  .nm-dp-tab,
-  .nm-dp-unrestored {
+  .nm-diff-tab,
+  .nm-diff-unrestored {
     min-height: 34px;
     padding: 0 10px;
   }
-  .nm-dp-scroll {
-    max-height: min(46vh, 380px);
+  .nm-diff-viewer {
+    max-height: min(46vh, 420px);
   }
-  .nm-dp-state {
+  .nm-diff-state {
     flex-wrap: wrap;
   }
-  .nm-dp-state :deep(.st-btn) {
+  .nm-diff-state :deep(.st-btn) {
     min-height: 34px;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .nm-dp-tab,
-  .nm-dp-unrestored {
+  .nm-diff-tab,
+  .nm-diff-unrestored {
     transition: none;
   }
 }
