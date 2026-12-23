@@ -3519,30 +3519,32 @@
     display: flex;
     flex-direction: column;
     min-width: 0;
-    background: var(--st-bg);
+    background: transparent;
   }
   .st-mobile-list-items {
     display: flex;
     flex-direction: column;
+    gap: 10px;
     margin: 0;
     padding: 0;
     list-style: none;
   }
   .st-mobile-list-item {
     min-width: 0;
-    padding: 14px;
-    border-bottom: 1px solid var(--st-line);
-  }
-  .st-mobile-list-item:last-child {
-    border-bottom: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
   }
   .st-mobile-list-empty {
     display: flex;
     flex-direction: column;
     align-items: center;
     justify-content: center;
-    min-height: 200px;
+    min-height: 180px;
     padding: 24px 16px;
+    border: 1px dashed var(--st-line-2);
+    border-radius: 14px;
+    background: var(--st-bg);
     color: var(--st-ink-3);
     font-size: 13px;
   }
@@ -3550,37 +3552,10 @@
     display: flex;
     flex-direction: column;
     gap: 8px;
-    padding: 16px 14px;
-    border-bottom: 1px solid var(--st-line);
-  }
-  .st-mobile-list-skeleton:last-child {
-    border-bottom: 0;
-  }
-  .st-mobile-item-btn {
-    display: block;
-    width: 100%;
-    padding: 0;
-    border: 0;
-    border-radius: 8px;
-    background: transparent;
-    color: inherit;
-    font: inherit;
-    text-align: left;
-    cursor: pointer;
-    -webkit-tap-highlight-color: transparent;
-    transition: background-color var(--st-t-fast) var(--st-ease);
-  }
-  .st-mobile-item-btn:active {
-    background: var(--st-bg-soft);
-  }
-  .st-mobile-item-btn:focus-visible {
-    outline: 2px solid var(--st-brand);
-    outline-offset: -2px;
-  }
-  .st-mobile-item-btn--active {
-    padding: 8px;
-    margin: -8px;
-    background: var(--st-brand-soft);
+    padding: 14px;
+    border: 1px solid var(--st-line);
+    border-radius: 14px;
+    background: var(--st-bg);
   }
   .st-mobile-list .el-button.st-el-icon-btn {
     flex: none;
@@ -3591,30 +3566,6 @@
     max-height: min(52dvh, 360px);
     overflow-y: auto;
     overscroll-behavior: contain;
-  }
-  .st-mobile-node-toggle {
-    display: flex;
-    align-items: flex-start;
-    justify-content: space-between;
-    gap: 10px;
-    width: 100%;
-    padding: 0;
-    border: 0;
-    background: transparent;
-    color: inherit;
-    font: inherit;
-    text-align: left;
-    cursor: pointer;
-  }
-  .st-mobile-node-toggle:focus-visible {
-    outline: 2px solid var(--st-brand);
-    outline-offset: 2px;
-    border-radius: 6px;
-  }
-  .st-mobile-node-detail {
-    margin-top: 10px;
-    padding-top: 10px;
-    border-top: 1px dashed var(--st-line);
   }
 }
 

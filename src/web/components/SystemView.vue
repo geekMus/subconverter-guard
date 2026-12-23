@@ -12,6 +12,7 @@ import StoragePanel from "./StoragePanel.vue";
 import ConfirmDialog from "./ui/ConfirmDialog.vue";
 import DataTable from "./ui/DataTable.vue";
 import EmptyState from "./ui/EmptyState.vue";
+import MobileCard from "./ui/MobileCard.vue";
 import type { DataTableColumn } from "./ui/dataTable";
 import UiButton from "./ui/UiButton.vue";
 import UiPageLoading from "./ui/UiPageLoading.vue";
@@ -68,25 +69,28 @@ const pendingImport = ref<Record<string, unknown> | null>(null);
 const pendingImportName = ref("");
 
 const auditColumns: DataTableColumn<AuditLogRecord>[] = [
-  { key: "time", label: "时间", tdClass: "mono text-[11px] whitespace-nowrap text-ink-3" },
-  { key: "action", label: "操作", tdClass: "whitespace-nowrap" },
+  { key: "time", label: "时间", width: 148, tdClass: "mono text-[11.5px] whitespace-nowrap text-ink-3" },
+  { key: "action", label: "操作", width: 112, tdClass: "whitespace-nowrap" },
   {
     key: "target",
     label: "操作对象",
+    minWidth: 150,
     thClass: "hidden md:table-cell",
-    tdClass: "mono hidden max-w-[180px] truncate text-[11px] text-ink-2 md:table-cell",
+    tdClass: "mono hidden max-w-[180px] truncate text-[11.5px] text-ink-2 md:table-cell",
   },
   {
     key: "detail",
     label: "详情",
+    minWidth: 200,
     thClass: "hidden sm:table-cell",
-    tdClass: "hidden max-w-[260px] truncate text-ink-2 sm:table-cell",
+    tdClass: "hidden max-w-[280px] truncate text-ink-2 sm:table-cell",
   },
   {
     key: "ip",
     label: "来源 IP",
+    minWidth: 140,
     thClass: "hidden xl:table-cell",
-    tdClass: "hidden text-[11px] xl:table-cell",
+    tdClass: "hidden text-[11.5px] xl:table-cell",
   },
 ];
 
@@ -783,9 +787,6 @@ onMounted(() => {
           <template #cell-time="{ row: item }">{{ formatTime(item.ts) }}</template>
           <template #cell-action="{ row: item }">
             <el-tag class="st-pill" :class="auditTone(item.action)">{{ auditLabel(item.action) }}</el-tag>
-            <p class="mt-1 max-w-[120px] truncate text-[11px] text-ink-2 sm:hidden" :title="item.detail || item.target">
-              {{ item.detail || item.target || "—" }}
-            </p>
           </template>
           <template #cell-target="{ row: item }">{{ item.target || "—" }}</template>
           <template #cell-detail="{ row: item }">{{ item.detail || "—" }}</template>
@@ -800,18 +801,30 @@ onMounted(() => {
             </div>
           </template>
           <template #mobile="{ row: item }">
-            <div class="min-w-0">
-              <div class="flex items-center justify-between gap-2">
+            <MobileCard compact>
+              <template #title>
                 <el-tag class="st-pill" :class="auditTone(item.action)">{{ auditLabel(item.action) }}</el-tag>
-                <span class="mono shrink-0 text-[11px] text-ink-3">{{ formatTime(item.ts) }}</span>
-              </div>
-              <p class="mt-1.5 break-words text-[12.5px] leading-relaxed text-ink-2">{{ item.detail || item.target || "—" }}</p>
-              <p v-if="item.detail && item.target" class="mono mt-1 break-all text-[11px] text-ink-3">{{ item.target }}</p>
-              <p v-if="item.ip" class="mt-1.5 break-words text-[11px] text-ink-3">
-                来源 <span class="mono">{{ item.ip }}</span>
-                <span v-if="ipGeoText(item.ip)"> · {{ ipGeoText(item.ip) }}</span>
+              </template>
+              <template #aside>
+                <span class="mono">{{ formatTime(item.ts) }}</span>
+              </template>
+              <template v-if="item.detail || item.target" #subtitle>
+                {{ item.detail || item.target }}
+              </template>
+              <p v-if="item.detail && item.target" class="mono break-all text-[11.5px] leading-relaxed text-ink-3">
+                {{ item.target }}
               </p>
-            </div>
+              <div v-if="item.ip" class="st-mcard-meta">
+                <div class="st-mcard-meta__item">
+                  <span class="st-mcard-meta__label">来源 IP</span>
+                  <span class="st-mcard-meta__value mono">{{ item.ip }}</span>
+                </div>
+                <div v-if="ipGeoText(item.ip)" class="st-mcard-meta__item">
+                  <span class="st-mcard-meta__label">归属地</span>
+                  <span class="st-mcard-meta__value">{{ ipGeoText(item.ip) }}</span>
+                </div>
+              </div>
+            </MobileCard>
           </template>
           <template #empty>
             <EmptyState

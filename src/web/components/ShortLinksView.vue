@@ -20,6 +20,7 @@ import { useTablePageSize } from "../tablePageSize";
 import ConfirmDialog from "./ui/ConfirmDialog.vue";
 import DataTable from "./ui/DataTable.vue";
 import EmptyState from "./ui/EmptyState.vue";
+import MobileCard from "./ui/MobileCard.vue";
 import UiButton from "./ui/UiButton.vue";
 import UiDialog from "./ui/UiDialog.vue";
 import UiPageLoading from "./ui/UiPageLoading.vue";
@@ -41,32 +42,32 @@ const STATUS_FILTERS = [
 ];
 
 const columns: DataTableColumn<ShortLinkRecord>[] = [
-  { key: "code", label: "短链", minWidth: 220, mobileMinWidth: 160 },
+  { key: "code", label: "短链", minWidth: 190, tabletMinWidth: 160, mobileMinWidth: 160 },
   {
     key: "target",
     label: "对应转换链接",
-    minWidth: 250,
-    tabletMinWidth: 180,
+    minWidth: 230,
+    tabletMinWidth: 170,
     thClass: "hidden md:table-cell",
-    tdClass: "hidden max-w-[360px] md:table-cell",
+    tdClass: "hidden max-w-[340px] md:table-cell",
   },
-  { key: "status", label: "状态", width: 158, tabletWidth: 146, mobileWidth: 96 },
+  { key: "status", label: "状态", width: 136, tabletWidth: 126, mobileWidth: 96 },
   {
     key: "expiry",
     label: "到期时间",
-    width: 190,
-    tabletWidth: 164,
+    width: 172,
+    tabletWidth: 150,
     thClass: "hidden lg:table-cell",
     tdClass: "hidden whitespace-nowrap lg:table-cell",
   },
   {
     key: "access",
     label: "访问",
-    width: 140,
+    width: 118,
     thClass: "hidden xl:table-cell",
     tdClass: "hidden whitespace-nowrap xl:table-cell",
   },
-  { key: "actions", label: "操作", align: "right", width: 132, mobileWidth: 86 },
+  { key: "actions", label: "操作", align: "right", fixed: "right", width: 124, mobileWidth: 86 },
 ];
 
 const settings = ref<RuntimeSettings | null>(null);
@@ -111,6 +112,13 @@ function statusClass(link: ShortLinkRecord): string {
   if (status === "active") return "st-pill--ok";
   if (status === "expired") return "st-pill--warn";
   return "";
+}
+
+function statusTextClass(link: ShortLinkRecord): string {
+  const status = statusOf(link);
+  if (status === "active") return "text-ok";
+  if (status === "expired") return "text-warn";
+  return "text-ink-3";
 }
 
 function remainingText(link: ShortLinkRecord): string {
@@ -535,18 +543,18 @@ onBeforeUnmount(() => {
           </template>
           <template #cell-expiry="{ row }">
             <div class="mono text-[12px] text-ink">{{ formatFullTime(row.expiresAt) }}</div>
-            <div class="mt-1 text-[12px]" :class="statusClass(row)">{{ remainingText(row) }}</div>
+            <div class="mt-1 text-[11.5px] font-medium" :class="statusTextClass(row)">{{ remainingText(row) }}</div>
           </template>
           <template #cell-access="{ row }">
             <div class="mono text-[13px] font-medium text-ink">{{ row.accessCount.toLocaleString() }} 次</div>
-            <div class="mt-1 text-[12px] text-ink-3">
+            <div class="mt-1 whitespace-nowrap text-[11.5px] text-ink-3">
               {{ row.lastAccessedAt ? formatTime(row.lastAccessedAt) : "尚未访问" }}
             </div>
           </template>
           <template #cell-actions="{ row }">
-            <div class="flex items-center justify-end gap-1">
+            <div class="st-table-cell-actions">
               <el-button
-                class="st-el-icon-btn h-8 w-8"
+                class="st-el-icon-btn"
                 title="复制短链"
                 aria-label="复制短链"
                 @click.stop="copyShortLink(row)"
@@ -554,7 +562,7 @@ onBeforeUnmount(() => {
                 <Copy class="h-3.5 w-3.5" />
               </el-button>
               <el-button
-                class="st-el-icon-btn h-8 w-8"
+                class="st-el-icon-btn"
                 title="查看详情"
                 aria-label="查看详情"
                 @click.stop="openDetail(row)"
@@ -562,7 +570,7 @@ onBeforeUnmount(() => {
                 <Eye class="h-3.5 w-3.5" />
               </el-button>
               <el-button
-                class="st-el-icon-btn st-el-icon-btn--danger h-8 w-8"
+                class="st-el-icon-btn st-el-icon-btn--danger"
                 title="删除短链"
                 aria-label="删除短链"
                 @click.stop="requestDelete(row)"
@@ -572,25 +580,38 @@ onBeforeUnmount(() => {
             </div>
           </template>
           <template #mobile="{ row }">
-            <div class="min-w-0">
-              <el-button text class="st-mobile-item-btn" @click="openDetail(row)">
-                <span class="flex items-start justify-between gap-2">
-                  <span class="flex min-w-0 flex-wrap items-center gap-1.5">
-                    <el-tag class="st-pill st-pill--dot" :class="statusClass(row)">{{ statusLabel(row) }}</el-tag>
-                    <code class="mono break-all text-[14px] font-semibold text-ink">/d/{{ row.code }}</code>
-                  </span>
-                  <ChevronRight class="mt-0.5 h-4 w-4 shrink-0 text-ink-3" aria-hidden="true" />
-                </span>
-                <span v-if="row.note" class="mt-2 block break-words text-[12.5px] leading-relaxed text-ink-2">{{ row.note }}</span>
-                <span class="mono mt-2 block truncate text-[12px] text-ink-3" :title="targetUrlOf(row)">{{ targetUrlOf(row) }}</span>
-                <span class="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] text-ink-3">
-                  <span>到期 <span class="mono">{{ formatFullTime(row.expiresAt) }}</span></span>
-                  <span>{{ remainingText(row) }}</span>
-                  <span>访问 <strong class="mono text-[13px] text-ink-2">{{ row.accessCount }}</strong> 次</span>
-                </span>
-              </el-button>
-              <div class="mt-2.5 flex items-center justify-between gap-2 border-t border-line pt-2.5">
-                <span class="flex items-center gap-2 text-[12px] text-ink-2" @click.stop>
+            <MobileCard clickable aria-label="查看短链详情" @click="openDetail(row)">
+              <template #title>
+                <el-tag class="st-pill st-pill--dot" :class="statusClass(row)">{{ statusLabel(row) }}</el-tag>
+                <code class="st-mcard-primary">/d/{{ row.code }}</code>
+              </template>
+              <template #aside>
+                <ChevronRight class="h-4 w-4 shrink-0" aria-hidden="true" />
+              </template>
+              <template #subtitle>
+                {{ row.note || "未填写备注" }}
+              </template>
+              <span class="st-mcard-url" :title="targetUrlOf(row)">{{ targetUrlOf(row) }}</span>
+              <div class="st-mcard-meta">
+                <div class="st-mcard-meta__item">
+                  <span class="st-mcard-meta__label">到期时间</span>
+                  <span class="st-mcard-meta__value mono">{{ formatFullTime(row.expiresAt) }}</span>
+                </div>
+                <div class="st-mcard-meta__item">
+                  <span class="st-mcard-meta__label">状态</span>
+                  <span class="st-mcard-meta__value" :class="statusTextClass(row)">{{ remainingText(row) }}</span>
+                </div>
+                <div class="st-mcard-meta__item">
+                  <span class="st-mcard-meta__label">访问次数</span>
+                  <span class="st-mcard-meta__value mono">{{ row.accessCount.toLocaleString() }} 次</span>
+                </div>
+                <div class="st-mcard-meta__item">
+                  <span class="st-mcard-meta__label">最近访问</span>
+                  <span class="st-mcard-meta__value mono">{{ row.lastAccessedAt ? formatTime(row.lastAccessedAt) : "尚未访问" }}</span>
+                </div>
+              </div>
+              <template #footer>
+                <span class="st-mcard-foot-left">
                   <UiSwitch
                     :model-value="row.enabled"
                     :disabled="togglingIds.has(row.id)"
@@ -599,26 +620,26 @@ onBeforeUnmount(() => {
                   />
                   {{ row.enabled ? "已启用" : "已禁用" }}
                 </span>
-                <span class="flex items-center gap-1">
+                <div class="st-mcard-actions">
                   <el-button
-                    class="st-el-icon-btn h-8 w-8"
+                    class="st-el-icon-btn"
                     title="复制短链"
                     aria-label="复制短链"
-                    @click.stop="copyShortLink(row)"
+                    @click="copyShortLink(row)"
                   >
-                    <Copy class="h-3.5 w-3.5" />
+                    <Copy class="h-4 w-4" />
                   </el-button>
                   <el-button
-                    class="st-el-icon-btn st-el-icon-btn--danger h-8 w-8"
+                    class="st-el-icon-btn st-el-icon-btn--danger"
                     title="删除短链"
                     aria-label="删除短链"
-                    @click.stop="requestDelete(row)"
+                    @click="requestDelete(row)"
                   >
-                    <Trash2 class="h-3.5 w-3.5" />
+                    <Trash2 class="h-4 w-4" />
                   </el-button>
-                </span>
-              </div>
-            </div>
+                </div>
+              </template>
+            </MobileCard>
           </template>
           <template #empty>
             <EmptyState :icon="Link2" :title="emptyText" description="可以在公开页生成短链接，也可以点击「新建短链」手动创建。" />

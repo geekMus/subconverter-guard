@@ -319,6 +319,7 @@ function onRowClick(row: T) {
         :label="column.label"
         :align="alignValue(column.align)"
         :header-align="alignValue(column.align)"
+        :fixed="column.fixed"
         :width="column.width"
         :min-width="column.minWidth"
         :class-name="column.tdClass"

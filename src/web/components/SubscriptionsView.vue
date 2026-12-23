@@ -9,7 +9,7 @@ import type {
   SubscriptionSnapshotDiff,
   SubscriptionSnapshotSummary,
 } from "@shared/types";
-import { ChevronRight, Copy, Download, Gauge, RefreshCw, Search, ShieldBan, Trash2 } from "lucide-vue-next";
+import { ChevronRight, Copy, Download, Eye, Gauge, RefreshCw, Search, ShieldBan, Trash2 } from "lucide-vue-next";
 import { computed, onMounted, ref, watch } from "vue";
 import { api } from "../api";
 import { copyToClipboard } from "../clipboard";
@@ -19,6 +19,7 @@ import RequestLogDetail from "./RequestLogDetail.vue";
 import ConfirmDialog from "./ui/ConfirmDialog.vue";
 import DataTable from "./ui/DataTable.vue";
 import EmptyState from "./ui/EmptyState.vue";
+import MobileCard from "./ui/MobileCard.vue";
 import type { DataTableColumn } from "./ui/dataTable";
 import { useTablePageSize } from "../tablePageSize";
 import UiDialog from "./ui/UiDialog.vue";
@@ -62,62 +63,67 @@ const deleteSnapshotMessage = computed(() => {
   return `确认删除该订阅快照（${formatFullTime(snapshot.createdAt)} · ${snapshot.target || "未知格式"} · ${snapshot.nodeCount} 个节点）吗？删除后不可恢复，已记录的请求日志与订阅统计不受影响。`;
 });
 const expandedNodeIndex = ref<number | null>(null);
+function formatShortTime(ts: number): string {
+  return formatTime(ts).slice(0, 11);
+}
+
 const subscriptionColumns: DataTableColumn<SubscriptionInsight>[] = [
   {
     key: "sub",
     label: "订阅 ID / 域名",
     tdClass: "min-w-0 align-middle",
-    minWidth: 196,
+    minWidth: 184,
     mobileMinWidth: 144,
     tabletMinWidth: 168,
   },
   {
     key: "url",
     label: "订阅地址",
+    minWidth: 210,
     thClass: "hidden lg:table-cell",
     tdClass: "hidden align-middle lg:table-cell",
-    minWidth: 250,
   },
   {
     key: "requests",
     label: "请求",
     thClass: "hidden md:table-cell",
     tdClass: "mono hidden whitespace-nowrap text-ink md:table-cell",
-    width: 56,
-    tabletWidth: 56,
+    width: 58,
+    tabletWidth: 54,
   },
   {
     key: "nodes",
     label: "节点",
     thClass: "hidden md:table-cell",
     tdClass: "mono hidden whitespace-nowrap text-ink md:table-cell",
-    width: 56,
-    tabletWidth: 56,
+    width: 58,
+    tabletWidth: 54,
   },
   {
     key: "traffic",
     label: "流量使用",
-    tdClass: "st-sub-traffic min-w-[90px] sm:min-w-[150px]",
-    width: 148,
+    tdClass: "st-sub-traffic min-w-[90px] sm:min-w-[130px]",
+    width: 136,
     mobileWidth: 94,
-    tabletWidth: 136,
+    tabletWidth: 132,
   },
-  { key: "expire", label: "到期时间", tdClass: "whitespace-nowrap", width: 100, mobileWidth: 104, tabletWidth: 96 },
+  { key: "expire", label: "到期时间", tdClass: "whitespace-nowrap", width: 108, mobileWidth: 104, tabletWidth: 100 },
   {
     key: "lastSeen",
     label: "最近出现",
     thClass: "hidden xl:table-cell",
-    tdClass: "mono hidden whitespace-nowrap text-[11px] text-ink-3 xl:table-cell",
-    width: 110,
+    tdClass: "mono hidden whitespace-nowrap text-[11.5px] text-ink-3 xl:table-cell",
+    width: 120,
   },
   {
     key: "actions",
     label: "操作",
     align: "right",
+    fixed: "right",
     thClass: "hidden sm:table-cell",
     tdClass: "hidden whitespace-nowrap sm:table-cell",
-    width: 204,
-    tabletWidth: 144,
+    width: 92,
+    tabletWidth: 88,
   },
 ];
 
@@ -871,15 +877,12 @@ onMounted(() => {
           <span title="只统计能识别的订阅格式；旧日志或未知格式会显示 —">节点</span>
         </template>
         <template #cell-sub="{ row: item }">
-          <div class="st-sub-id-row flex items-center justify-between gap-2">
-            <div
-              class="st-sub-id-text mono min-w-0 max-w-[96px] truncate font-medium text-ink sm:max-w-[260px]"
-              :title="item.subId"
-            >
+          <div class="flex min-w-0 items-center gap-1">
+            <span class="st-table-primary mono min-w-0 flex-1 truncate" :title="item.subId">
               {{ item.subId }}
-            </div>
+            </span>
             <el-button
-              class="st-sub-copy st-el-icon-btn h-8 w-8"
+              class="st-sub-copy st-el-icon-btn"
               title="复制订阅 ID"
               aria-label="复制订阅 ID"
               @click.stop="copyText(item.subId)"
@@ -887,40 +890,41 @@ onMounted(() => {
               <Copy class="h-3.5 w-3.5" />
             </el-button>
           </div>
-          <div v-if="item.domains.length > 0" class="st-sub-domains mt-1 flex flex-wrap gap-1">
-            <span v-for="d in item.domains.slice(0, 2)" :key="d" class="mono text-[11px] text-ink-3">
-              {{ d }}
-            </span>
+          <div
+            v-if="item.domains.length > 0"
+            class="st-table-secondary mono truncate"
+            :title="item.domains.join(' · ')"
+          >
+            {{ item.domains.slice(0, 2).join(" · ") }}
           </div>
         </template>
         <template #cell-url="{ row: item }">
-          <div v-if="item.subUrls.length > 0" class="flex min-w-0 items-center gap-1.5">
-            <span
-              class="mono min-w-0 flex-1 truncate text-[11px] leading-relaxed text-ink"
-              :title="item.subUrls.join('\n')"
-            >
-              {{ firstUrl(item) }}
-            </span>
-            <UiButton
-              @click.stop="copyText(firstUrl(item))"
-              variant="ghost"
-              size="sm"
-              class="h-7 shrink-0 px-2 text-[0.72rem]"
-              title="复制订阅地址"
-              aria-label="复制订阅地址"
-            >
-              <Copy class="h-3 w-3" /> 复制地址
-            </UiButton>
-            <UiButton
+          <div v-if="item.subUrls.length > 0" class="min-w-0">
+            <div class="flex min-w-0 items-center gap-1">
+              <span
+                class="mono min-w-0 flex-1 truncate text-[11.5px] leading-relaxed text-ink"
+                :title="item.subUrls.join('\n')"
+              >
+                {{ firstUrl(item) }}
+              </span>
+              <el-button
+                class="st-el-icon-btn"
+                title="复制订阅地址"
+                aria-label="复制订阅地址"
+                @click.stop="copyText(firstUrl(item))"
+              >
+                <Copy class="h-3.5 w-3.5" />
+              </el-button>
+            </div>
+            <button
               v-if="item.subUrls.length > 1"
-              @click.stop="openUrlDialog(item)"
-              variant="ghost"
-              size="sm"
-              class="h-7 shrink-0 px-2 text-[0.72rem]"
+              type="button"
+              class="st-table-link mt-0.5"
               :title="`查看全部 ${item.subUrls.length} 个订阅地址`"
+              @click.stop="openUrlDialog(item)"
             >
-              全部 {{ item.subUrls.length }} 个
-            </UiButton>
+              查看全部 {{ item.subUrls.length }} 个地址
+            </button>
           </div>
           <span v-else class="text-ink-3">—</span>
         </template>
@@ -954,88 +958,92 @@ onMounted(() => {
             {{ expiryMeta(item.expire).label }}
           </el-tag>
         </template>
-        <template #cell-lastSeen="{ row: item }">{{ formatTime(item.lastSeen) }}</template>
+        <template #cell-lastSeen="{ row: item }">
+          <span class="mono whitespace-nowrap" :title="formatTime(item.lastSeen)">{{ formatShortTime(item.lastSeen) }}</span>
+        </template>
         <template #cell-actions="{ row: item }">
-          <div class="flex items-center justify-end gap-1">
-            <UiButton
-              @click.stop="openDetail(item)"
-              variant="quiet"
-              size="sm"
-              class="h-7 shrink-0 px-1.5 text-[0.72rem]"
+          <div class="st-table-cell-actions">
+            <el-button
+              class="st-el-icon-btn"
               title="查看订阅详情"
               aria-label="查看订阅详情"
+              @click.stop="openDetail(item)"
             >
-              详情
-            </UiButton>
-            <UiButton
-              @click.stop="emit('quickBan', { type: 'sub_id', pattern: item.subId, reason: '来自订阅统计' })"
-              variant="danger-quiet"
-              size="sm"
-              class="h-7 shrink-0 px-1.5 text-[0.72rem]"
+              <Eye class="h-3.5 w-3.5" />
+            </el-button>
+            <el-button
+              class="st-el-icon-btn st-el-icon-btn--danger"
               title="将该订阅 ID 加入黑名单"
               aria-label="将该订阅 ID 加入黑名单"
+              @click.stop="emit('quickBan', { type: 'sub_id', pattern: item.subId, reason: '来自订阅统计' })"
             >
-              加入黑名单
-            </UiButton>
-            <UiButton
-              v-if="item.subUrls.length > 0"
-              @click.stop="emit('quickBan', { type: 'url', pattern: firstUrl(item), reason: '来自订阅统计' })"
-              variant="danger-quiet"
-              size="sm"
-              class="h-7 shrink-0 px-1.5 text-[0.72rem] max-lg:hidden"
-              title="将当前订阅地址加入黑名单"
-              aria-label="将当前订阅地址加入黑名单"
-            >
-              加入黑名单
-            </UiButton>
+              <ShieldBan class="h-3.5 w-3.5" />
+            </el-button>
           </div>
         </template>
         <template #mobile="{ row: item }">
-          <div class="flex items-start gap-2">
-            <el-button text class="st-mobile-item-btn min-w-0 flex-1" @click="openDetail(item)">
-              <span class="flex min-w-0 items-center gap-2">
-                <span class="mono min-w-0 flex-1 truncate text-[13px] font-semibold text-ink">{{ item.subId }}</span>
-                <el-tag class="st-pill shrink-0" :class="expiryMeta(item.expire).className">
-                  {{ expiryMeta(item.expire).label }}
-                </el-tag>
-                <ChevronRight class="h-4 w-4 shrink-0 text-ink-3" aria-hidden="true" />
-              </span>
-              <span class="mt-1 block truncate text-[12px] text-ink-3">
+          <MobileCard clickable aria-label="查看订阅详情" @click="openDetail(item)">
+            <template #title>
+              <span class="st-mcard-primary break-all">{{ item.subId }}</span>
+              <el-tag class="st-pill shrink-0" :class="expiryMeta(item.expire).className">
+                {{ expiryMeta(item.expire).label }}
+              </el-tag>
+            </template>
+            <template #aside>
+              <ChevronRight class="h-4 w-4 shrink-0" aria-hidden="true" />
+            </template>
+            <template #subtitle>
+              <span class="block truncate" :title="item.domains.join(' · ') || firstUrl(item)">
                 {{ item.domains.join(" · ") || firstUrl(item) || "—" }}
               </span>
-              <span class="mt-2 block">
-                <template v-if="trafficInfo(item)">
-                  <span class="flex items-baseline justify-between gap-2 text-[11px] text-ink-3">
-                    <span class="mono whitespace-nowrap text-ink-2">
-                      {{ formatBytes(trafficInfo(item)!.used) }} / {{ formatBytes(trafficInfo(item)!.total) }}
-                    </span>
-                    <span class="mono">{{ trafficInfo(item)!.percent }}%</span>
-                  </span>
-                  <span class="mt-1 block h-1.5 overflow-hidden rounded-full bg-sink">
-                    <span
-                      class="block h-full rounded-full"
-                      :class="trafficTone(item)"
-                      :style="{ width: trafficInfo(item)!.percent + '%' }"
-                    />
-                  </span>
-                </template>
-                <span v-else class="block text-[11px] text-ink-3">无流量数据</span>
-              </span>
-              <span class="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-ink-3">
-                <span>请求 <strong class="mono font-semibold text-ink-2">{{ item.requests.toLocaleString() }}</strong></span>
-                <span>节点 <strong class="mono font-semibold text-ink-2">{{ item.nodeCount ?? "—" }}</strong></span>
-                <span>最近 <span class="mono">{{ formatTime(item.lastSeen) }}</span></span>
-              </span>
-            </el-button>
-            <el-button
-              class="st-el-icon-btn -mt-2 shrink-0"
-              title="复制订阅 ID"
-              aria-label="复制订阅 ID"
-              @click.stop="copyText(item.subId)"
-            >
-              <Copy class="h-3.5 w-3.5" />
-            </el-button>
-          </div>
+            </template>
+            <div v-if="trafficInfo(item)" class="st-mcard-progress">
+              <div class="st-mcard-progress__head">
+                <span class="mono text-ink-2">
+                  {{ formatBytes(trafficInfo(item)!.used) }} / {{ formatBytes(trafficInfo(item)!.total) }}
+                </span>
+                <span class="mono">{{ trafficInfo(item)!.percent }}%</span>
+              </div>
+              <div class="st-mcard-progress__track">
+                <span
+                  class="st-mcard-progress__bar"
+                  :class="trafficTone(item)"
+                  :style="{ width: trafficInfo(item)!.percent + '%' }"
+                />
+              </div>
+            </div>
+            <span v-else class="text-[12px] text-ink-3">无流量数据</span>
+            <div class="st-mcard-meta st-mcard-meta--3">
+              <div class="st-mcard-meta__item">
+                <span class="st-mcard-meta__label">请求</span>
+                <span class="st-mcard-meta__value mono">{{ item.requests.toLocaleString() }}</span>
+              </div>
+              <div class="st-mcard-meta__item">
+                <span class="st-mcard-meta__label">节点</span>
+                <span class="st-mcard-meta__value mono">{{ item.nodeCount ?? "—" }}</span>
+              </div>
+              <div class="st-mcard-meta__item">
+                <span class="st-mcard-meta__label">最近</span>
+                <span class="st-mcard-meta__value mono">{{ formatShortTime(item.lastSeen) }}</span>
+              </div>
+            </div>
+            <template #footer>
+              <div class="st-mcard-actions st-mcard-actions--end">
+                <UiButton variant="quiet" size="sm" @click="copyText(item.subId)">
+                  <Copy class="h-3.5 w-3.5" />
+                  复制 ID
+                </UiButton>
+                <UiButton
+                  variant="danger-quiet"
+                  size="sm"
+                  @click="emit('quickBan', { type: 'sub_id', pattern: item.subId, reason: '来自订阅统计' })"
+                >
+                  <ShieldBan class="h-3.5 w-3.5" />
+                  加入黑名单
+                </UiButton>
+              </div>
+            </template>
+          </MobileCard>
         </template>
         <template #empty>
           <EmptyState :icon="Gauge" :title="emptyTitle" :description="emptyDesc" />
@@ -1387,36 +1395,36 @@ onMounted(() => {
                   <UiScrollArea as="pre" axis="both" class="mono max-h-48 whitespace-pre-wrap break-all px-3 py-2 text-[11px] leading-relaxed text-ink-2">{{ formatNodeDetail(node) }}</UiScrollArea>
                 </template>
                 <template #mobile="{ row: node, index }">
-                  <div>
-                    <el-button
-                      text
-                      class="st-mobile-node-toggle"
-                      :aria-expanded="expandedNodeIndex === index"
-                      @click="toggleNodeDetail(index)"
-                    >
-                      <span class="min-w-0 flex-1">
-                        <span class="block break-words font-medium text-ink">{{ node.name }}</span>
-                        <span class="mono mt-0.5 block break-all text-[11px] text-ink-3">
-                          {{ node.protocol || "unknown" }} · {{ nodeEndpoint(node) }}
-                        </span>
-                      </span>
-                      <span class="flex shrink-0 items-center gap-0.5 text-[11px] font-medium text-brand-text">
+                  <MobileCard compact>
+                    <template #title>
+                      <span class="min-w-0 break-words">{{ node.name }}</span>
+                    </template>
+                    <template #subtitle>
+                      <span class="mono">{{ node.protocol || "unknown" }} · {{ nodeEndpoint(node) }}</span>
+                    </template>
+                    <template #aside>
+                      <UiButton
+                        variant="quiet"
+                        size="sm"
+                        class="shrink-0 px-2"
+                        :aria-expanded="expandedNodeIndex === index"
+                        @click="toggleNodeDetail(index)"
+                      >
                         {{ expandedNodeIndex === index ? "收起" : "详情" }}
                         <ChevronRight
-                          class="h-4 w-4 transition-transform"
+                          class="h-3.5 w-3.5 transition-transform"
                           :class="{ 'rotate-90': expandedNodeIndex === index }"
                           aria-hidden="true"
                         />
-                      </span>
-                    </el-button>
-                    <div v-if="expandedNodeIndex === index" class="st-mobile-node-detail">
-                      <UiScrollArea
-                        as="pre"
-                        axis="both"
-                        class="mono max-h-48 whitespace-pre-wrap break-all rounded-field border border-line bg-soft px-3 py-2 text-[11px] leading-relaxed text-ink-2"
-                      >{{ formatNodeDetail(node) }}</UiScrollArea>
-                    </div>
-                  </div>
+                      </UiButton>
+                    </template>
+                    <UiScrollArea
+                      v-if="expandedNodeIndex === index"
+                      as="pre"
+                      axis="both"
+                      class="mono max-h-48 whitespace-pre-wrap break-all rounded-field border border-line bg-soft px-3 py-2 text-[11px] leading-relaxed text-ink-2"
+                    >{{ formatNodeDetail(node) }}</UiScrollArea>
+                  </MobileCard>
                 </template>
               </DataTable>
             </template>
@@ -1459,29 +1467,39 @@ onMounted(() => {
             </template>
             <template #cell-latency="{ row }">{{ row.latencyMs }} ms</template>
             <template #mobile="{ row }">
-              <el-button
-                text
-                class="st-mobile-item-btn"
-                :class="{ 'st-mobile-item-btn--active': detailActiveId === row.id }"
-                :aria-pressed="detailActiveId === row.id"
+              <MobileCard
+                compact
+                clickable
+                :active="detailActiveId === row.id"
+                :aria-label="`查看请求日志 ${row.id}`"
                 @click="selectDetailLog(row)"
               >
-                <span class="flex items-center justify-between gap-2">
-                  <span class="mono text-[11px] text-ink-3">{{ formatTime(row.ts) }}</span>
+                <template #title>
+                  <span class="mono text-[12px] font-medium text-ink-3">{{ formatTime(row.ts) }}</span>
                   <el-tag class="st-pill st-pill--dot" :class="ACTION_META[row.action].className">
                     {{ ACTION_META[row.action].label }}
                     <span class="mono font-normal opacity-70">{{ row.statusCode }}</span>
                   </el-tag>
-                </span>
-                <span class="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-ink-3">
-                  <span>节点 <strong class="mono font-semibold text-ink-2">{{ row.nodeCount != null ? row.nodeCount : "—" }}</strong></span>
-                  <span>流量 <span class="mono text-ink-2">{{ logTrafficSummary(row, true) }}</span></span>
-                  <span class="mono">{{ row.latencyMs }} ms</span>
-                </span>
-                <span v-if="detailActiveId === row.id" class="mt-1 block text-[11px] font-medium text-brand-text">
-                  当前正在查看
-                </span>
-              </el-button>
+                </template>
+                <template #aside>
+                  <span v-if="detailActiveId === row.id" class="text-[11px] font-medium text-brand-text">查看中</span>
+                  <ChevronRight class="h-4 w-4 shrink-0" aria-hidden="true" />
+                </template>
+                <div class="st-mcard-meta st-mcard-meta--3">
+                  <div class="st-mcard-meta__item">
+                    <span class="st-mcard-meta__label">节点</span>
+                    <span class="st-mcard-meta__value mono">{{ row.nodeCount != null ? row.nodeCount : "—" }}</span>
+                  </div>
+                  <div class="st-mcard-meta__item">
+                    <span class="st-mcard-meta__label">流量</span>
+                    <span class="st-mcard-meta__value mono">{{ logTrafficSummary(row, true) }}</span>
+                  </div>
+                  <div class="st-mcard-meta__item">
+                    <span class="st-mcard-meta__label">耗时</span>
+                    <span class="st-mcard-meta__value mono">{{ row.latencyMs }} ms</span>
+                  </div>
+                </div>
+              </MobileCard>
             </template>
           </DataTable>
         </section>

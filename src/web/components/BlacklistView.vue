@@ -8,6 +8,7 @@ import { useTablePageSize } from "../tablePageSize";
 import ConfirmDialog from "./ui/ConfirmDialog.vue";
 import DataTable from "./ui/DataTable.vue";
 import EmptyState from "./ui/EmptyState.vue";
+import MobileCard from "./ui/MobileCard.vue";
 import type { DataTableColumn } from "./ui/dataTable";
 import UiPageLoading from "./ui/UiPageLoading.vue";
 import UiPagination from "./ui/UiPagination.vue";
@@ -30,27 +31,30 @@ const deleting = ref(false);
 const togglingIds = reactive(new Set<number>());
 
 const ruleColumns: DataTableColumn<BlacklistEntry>[] = [
-  { key: "rule", label: "规则", tdClass: "min-w-0", mobileMinWidth: 160 },
+  { key: "rule", label: "规则", tdClass: "min-w-0", minWidth: 230, mobileMinWidth: 160 },
   {
     key: "reason",
     label: "备注",
+    minWidth: 180,
     thClass: "hidden lg:table-cell",
     tdClass: "hidden max-w-[220px] truncate text-ink-2 lg:table-cell",
   },
   {
     key: "hits",
     label: "拦截次数",
+    width: 110,
     thClass: "hidden md:table-cell",
     tdClass: "hidden whitespace-nowrap md:table-cell",
   },
   {
     key: "expires",
     label: "有效期",
+    width: 120,
     thClass: "hidden xl:table-cell",
     tdClass: "hidden whitespace-nowrap text-ink-2 xl:table-cell",
   },
-  { key: "status", label: "状态", tdClass: "whitespace-nowrap", mobileWidth: 96 },
-  { key: "actions", label: "操作", align: "right", mobileWidth: 54 },
+  { key: "status", label: "状态", tdClass: "whitespace-nowrap", width: 118, mobileWidth: 96 },
+  { key: "actions", label: "操作", align: "right", fixed: "right", mobileWidth: 54 },
 ];
 
 const FILTER_TABS: Array<{ key: string; label: string }> = [
@@ -235,40 +239,47 @@ onMounted(() => {
           </div>
         </template>
         <template #cell-actions="{ row: rule }">
-          <el-button
-            class="st-el-icon-btn st-el-icon-btn--danger h-8 w-8"
-            title="删除规则"
-            aria-label="删除规则"
-            @click="requestRemove(rule)"
-          >
-            <Trash2 class="h-3.5 w-3.5" />
-          </el-button>
+          <div class="st-table-cell-actions">
+            <el-button
+              class="st-el-icon-btn st-el-icon-btn--danger"
+              title="删除规则"
+              aria-label="删除规则"
+              @click="requestRemove(rule)"
+            >
+              <Trash2 class="h-3.5 w-3.5" />
+            </el-button>
+          </div>
         </template>
         <template #mobile="{ row: rule }">
-          <div class="min-w-0">
-            <div class="flex items-start justify-between gap-2">
-              <div class="flex min-w-0 flex-wrap items-center gap-1.5">
-                <el-tag class="st-pill shrink-0">{{ BLACKLIST_TYPE_META[rule.type].label }}</el-tag>
-                <el-tag v-if="rule.createdBy === 'auto'" class="st-pill st-pill--warn shrink-0">自动</el-tag>
-                <span class="mono break-all text-[13px] font-medium text-ink">{{ rule.pattern }}</span>
+          <MobileCard>
+            <template #title>
+              <el-tag class="st-pill shrink-0">{{ BLACKLIST_TYPE_META[rule.type].label }}</el-tag>
+              <el-tag v-if="rule.createdBy === 'auto'" class="st-pill st-pill--warn shrink-0">自动</el-tag>
+              <span class="st-mcard-primary break-all">{{ rule.pattern }}</span>
+            </template>
+            <template v-if="rule.reason" #subtitle>
+              {{ rule.reason }}
+            </template>
+            <div class="st-mcard-meta">
+              <div class="st-mcard-meta__item">
+                <span class="st-mcard-meta__label">拦截次数</span>
+                <span class="st-mcard-meta__value mono">{{ rule.hitCount }} 次</span>
               </div>
-              <el-button
-                class="st-el-icon-btn st-el-icon-btn--danger shrink-0"
-                title="删除规则"
-                aria-label="删除规则"
-                @click="requestRemove(rule)"
-              >
-                <Trash2 class="h-3.5 w-3.5" />
-              </el-button>
+              <div class="st-mcard-meta__item">
+                <span class="st-mcard-meta__label">最近拦截</span>
+                <span class="st-mcard-meta__value mono">{{ rule.lastHitAt ? formatTime(rule.lastHitAt) : "—" }}</span>
+              </div>
+              <div class="st-mcard-meta__item">
+                <span class="st-mcard-meta__label">有效期</span>
+                <span class="st-mcard-meta__value">{{ formatExpiry(rule.expiresAt) }}</span>
+              </div>
+              <div class="st-mcard-meta__item">
+                <span class="st-mcard-meta__label">来源</span>
+                <span class="st-mcard-meta__value">{{ rule.createdBy === "auto" ? "自动封禁" : "手动添加" }}</span>
+              </div>
             </div>
-            <p v-if="rule.reason" class="mt-1.5 break-words text-[12px] text-ink-2">{{ rule.reason }}</p>
-            <div class="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-ink-3">
-              <span>拦截 <strong class="mono font-semibold text-ink-2">{{ rule.hitCount }}</strong> 次</span>
-              <span v-if="rule.lastHitAt">最近 <span class="mono">{{ formatTime(rule.lastHitAt) }}</span></span>
-              <span>有效期 {{ formatExpiry(rule.expiresAt) }}</span>
-            </div>
-            <div class="mt-2.5 flex items-center justify-between gap-2 border-t border-line pt-2.5">
-              <span class="flex items-center gap-2 text-[12px] text-ink-2">
+            <template #footer>
+              <span class="st-mcard-foot-left">
                 <UiSwitch
                   :model-value="rule.enabled"
                   :disabled="togglingIds.has(rule.id)"
@@ -277,9 +288,18 @@ onMounted(() => {
                 />
                 {{ rule.enabled ? "已启用" : "已停用" }}
               </span>
-              <span v-if="rule.createdBy === 'auto'" class="text-[11px] text-warn">自动封禁</span>
-            </div>
-          </div>
+              <div class="st-mcard-actions">
+                <el-button
+                  class="st-el-icon-btn st-el-icon-btn--danger"
+                  title="删除规则"
+                  aria-label="删除规则"
+                  @click="requestRemove(rule)"
+                >
+                  <Trash2 class="h-4 w-4" />
+                </el-button>
+              </div>
+            </template>
+          </MobileCard>
         </template>
         <template #empty>
           <EmptyState
