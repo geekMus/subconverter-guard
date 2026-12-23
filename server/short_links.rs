@@ -439,36 +439,30 @@ pub fn own_gateway_authorities(
 }
 
 fn is_self_referential_path(path: &str) -> bool {
-    let lower = path.trim().to_ascii_lowercase();
-    lower == "/sub"
-        || lower.starts_with("/d/")
-        || lower.starts_with("/__sg/f/")
-        || matches!(lower.as_str(), "/sub2clashr" | "/surge2clash" | "/convert")
+    let trimmed = path.trim();
+    let starts = |prefix: &str| {
+        trimmed
+            .as_bytes()
+            .get(..prefix.len())
+            .is_some_and(|head| head.eq_ignore_ascii_case(prefix.as_bytes()))
+    };
+    trimmed.eq_ignore_ascii_case("/sub")
+        || starts("/d/")
+        || starts("/__sg/f/")
+        || trimmed.eq_ignore_ascii_case("/sub2clashr")
+        || trimmed.eq_ignore_ascii_case("/surge2clash")
+        || trimmed.eq_ignore_ascii_case("/convert")
 }
 
-fn decode_source_query_value(value: &str) -> String {
-    let direct = value.to_string();
-    if direct.contains("://") || direct.starts_with("data:") {
-        return direct;
+fn decode_source_query_cow(value: &str) -> std::borrow::Cow<'_, str> {
+    if value.contains("://") || value.starts_with("data:") {
+        return std::borrow::Cow::Borrowed(value);
     }
-    let decoded = percent_encoding::percent_decode_str(&direct)
-        .decode_utf8_lossy()
-        .into_owned();
+    let decoded = percent_encoding::percent_decode_str(value).decode_utf8_lossy();
     if decoded.contains("://") || decoded.starts_with("data:") {
         decoded
     } else {
-        direct
-    }
-}
-
-fn source_from_part(part: &str) -> String {
-    let trimmed = part.trim();
-    if let Some(rest) = trimmed.strip_prefix("tag:")
-        && let Some((_, link)) = rest.split_once(',')
-    {
-        link.trim().to_string()
-    } else {
-        trimmed.to_string()
+        std::borrow::Cow::Borrowed(value)
     }
 }
 
@@ -478,28 +472,31 @@ pub fn find_self_referential_source(
     query_raw: &str,
     own_authorities: &[String],
 ) -> Option<&'static str> {
+    const MESSAGE: &str = "订阅地址不能填写本站转换链接或短链，请直接填写原始订阅地址";
     for (key, value) in url::form_urlencoded::parse(query_raw.as_bytes()) {
-        let lower = key.to_ascii_lowercase();
-        if lower != "url" && lower != "config" {
+        let is_url_key = key.eq_ignore_ascii_case("url");
+        if !is_url_key && !key.eq_ignore_ascii_case("config") {
             continue;
         }
-        let decoded = decode_source_query_value(&value);
-        let sources: Vec<String> = if lower == "url" {
-            decoded
-                .split('|')
-                .map(str::trim)
-                .filter(|part| !part.is_empty())
-                .map(source_from_part)
-                .collect()
-        } else {
-            decoded
-                .split('|')
-                .map(str::trim)
-                .filter(|part| !part.is_empty())
-                .map(str::to_string)
-                .collect()
-        };
-        for source in sources {
+        let decoded = decode_source_query_cow(&value);
+        for part in decoded.split('|') {
+            let part = part.trim();
+            if part.is_empty() {
+                continue;
+            }
+            let source = if is_url_key {
+                if let Some(rest) = part.strip_prefix("tag:") {
+                    if let Some((_, link)) = rest.split_once(',') {
+                        link.trim()
+                    } else {
+                        part
+                    }
+                } else {
+                    part
+                }
+            } else {
+                part
+            };
             if source.is_empty() || source.starts_with("data:") {
                 continue;
             }
@@ -508,9 +505,9 @@ pub fn find_self_referential_source(
                 || source.starts_with("/sub?")
                 || source.starts_with("/__sg/f/")
             {
-                return Some("订阅地址不能填写本站转换链接或短链，请直接填写原始订阅地址");
+                return Some(MESSAGE);
             }
-            let Ok(parsed) = Url::parse(&source) else {
+            let Ok(parsed) = Url::parse(source) else {
                 continue;
             };
             if !matches!(parsed.scheme(), "http" | "https") {
@@ -519,11 +516,14 @@ pub fn find_self_referential_source(
             if !is_self_referential_path(parsed.path()) {
                 continue;
             }
-            let Some(authority) = authority_from_url(&source) else {
+            let Some(host) = parsed.host_str() else {
                 continue;
             };
-            if own_authorities.iter().any(|own| own == &authority) {
-                return Some("订阅地址不能填写本站转换链接或短链，请直接填写原始订阅地址");
+            let authority = authority_with_port(host, parsed.port());
+            if let Some(authority) = authority
+                && own_authorities.iter().any(|own| own == &authority)
+            {
+                return Some(MESSAGE);
             }
         }
     }

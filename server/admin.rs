@@ -25,7 +25,7 @@ use crate::auth::{
 use crate::db::{ConfigImportBackend, ConfigImportPlan, LogQueryFilter, SnapshotBodyRecord, now_ms};
 use crate::geo::normalize_geo_settings;
 use crate::guard::validate_blacklist_pattern;
-use crate::ip::{parse_trusted_proxies, resolve_client_ip};
+use crate::ip::{parse_trusted_proxies, resolve_client_ip_with_set};
 use crate::models::{
     AuthState, BackendUpsert, BlacklistInput, BlacklistPatch,
     RequestLogRecord, RoutingSettings, RuntimeSettings, ShortLinkCreateInput, ShortLinkPatch,
@@ -279,8 +279,8 @@ pub(crate) fn require_auth(headers: &HeaderMap, state: &AppState) -> Option<Resp
 /// instead of body-validation errors such as 422.
 fn admin_request_ip(headers: &HeaderMap, peer: Option<SocketAddr>, state: &AppState) -> String {
     let settings = state.get_settings();
-    let trusted_proxies = parse_trusted_proxies(&settings.trusted_proxies).unwrap_or_default();
-    resolve_client_ip(
+    let trusted_proxies = state.get_trusted_proxies();
+    resolve_client_ip_with_set(
         headers,
         peer.map(|addr| addr.ip()),
         settings.trust_proxy,
@@ -410,8 +410,8 @@ pub async fn me(
         using_default_password: auth.is_some() && state.using_default_admin_password(),
         expires_at: auth.flatten(),
         version: env!("SUBGATE_VERSION").to_string(),
-        brand_name: settings.brand_name,
-        brand_icon: settings.brand_icon,
+        brand_name: settings.brand_name.clone(),
+        brand_icon: settings.brand_icon.clone(),
     })
     .into_response();
     res.headers_mut()
@@ -451,8 +451,8 @@ pub async fn login(
     Json(body): Json<LoginBody>,
 ) -> Response {
     let settings = state.get_settings();
-    let trusted_proxies = parse_trusted_proxies(&settings.trusted_proxies).unwrap_or_default();
-    let ip = resolve_client_ip(
+    let trusted_proxies = state.get_trusted_proxies();
+    let ip = resolve_client_ip_with_set(
         &headers,
         Some(addr.ip()),
         settings.trust_proxy,
@@ -746,9 +746,12 @@ pub async fn stats(
     if let Some(r) = require_auth(&headers, &state) {
         return r;
     }
-    match state.db.get_stats(q.hours.unwrap_or(24)) {
-        Ok(data) => Json(data).into_response(),
-        Err(e) => err_response(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
+    let db = state.db.clone();
+    let hours = q.hours.unwrap_or(24);
+    match tokio::task::spawn_blocking(move || db.get_stats(hours)).await {
+        Ok(Ok(data)) => Json(data).into_response(),
+        Ok(Err(e)) => err_response(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
+        Err(_) => err_response(StatusCode::INTERNAL_SERVER_ERROR, "统计查询失败"),
     }
 }
 
@@ -876,9 +879,12 @@ pub async fn list_logs(
     if let Some(r) = require_auth(&headers, &state) {
         return r;
     }
-    match state.db.query_logs(&q.into_filter(50)) {
-        Ok(res) => Json(res).into_response(),
-        Err(e) => err_response(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
+    let db = state.db.clone();
+    let filter = q.into_filter(50);
+    match tokio::task::spawn_blocking(move || db.query_logs(&filter)).await {
+        Ok(Ok(res)) => Json(res).into_response(),
+        Ok(Err(e)) => err_response(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
+        Err(_) => err_response(StatusCode::INTERNAL_SERVER_ERROR, "日志查询失败"),
     }
 }
 
@@ -1526,7 +1532,8 @@ pub async fn get_settings(State(state): State<AppState>, headers: HeaderMap) -> 
     if let Some(r) = require_auth(&headers, &state) {
         return r;
     }
-    Json(state.get_settings()).into_response()
+    let settings = state.get_settings();
+    Json(settings.as_ref()).into_response()
 }
 
 pub async fn save_settings(
@@ -1659,7 +1666,7 @@ pub(crate) fn reload_pool_from_db(state: &AppState) -> Result<(), String> {
         .map(|r| Backend::from_record(r, state.config.secret_key.as_deref()))
         .collect();
     let routing = state.pool.routing();
-    state.pool.reload(backends, routing);
+    state.pool.reload(backends, routing.as_ref().clone());
     state.cache.purge();
     Ok(())
 }
@@ -1860,7 +1867,7 @@ pub async fn delete_backend_handler(
             }
             let routing = state.pool.routing();
             if routing.canary_backend_id == Some(id) {
-                let mut next = routing;
+                let mut next = routing.as_ref().clone();
                 next.canary_backend_id = None;
                 if let Err(e) = state.db.save_routing(&next) {
                     return err_response(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string());
@@ -1917,7 +1924,8 @@ pub async fn get_routing_handler(State(state): State<AppState>, headers: HeaderM
     if let Some(r) = require_auth(&headers, &state) {
         return r;
     }
-    Json(state.pool.routing()).into_response()
+    let routing = state.pool.routing();
+    Json(routing.as_ref()).into_response()
 }
 
 pub async fn save_routing_handler(
@@ -2491,8 +2499,8 @@ pub async fn export_config_handler(
         "exportedAt": now_ms(),
         "includeSecrets": include_secrets,
         "backends": backends,
-        "routing": state.pool.routing(),
-        "settings": state.get_settings(),
+        "routing": state.pool.routing().as_ref(),
+        "settings": state.get_settings().as_ref(),
         "blacklist": blacklist,
     });
     if include_secrets && let Some(obj) = payload.as_object_mut() {

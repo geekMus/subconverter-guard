@@ -449,17 +449,20 @@ impl MaskStore {
     }
 
     fn sweep(inner: &mut StoreInner, now: i64) {
-        let expired_keys: Vec<String> = inner
-            .entries
-            .iter()
-            .filter(|(_, entry)| entry.expires_at <= now)
-            .map(|(key, _)| key.clone())
-            .collect();
-        for key in expired_keys {
-            if let Some(entry) = inner.entries.remove(&key) {
-                inner.total_bytes = inner.total_bytes.saturating_sub(entry.body.len());
-                inner.expired = inner.expired.saturating_add(1);
+        let mut freed = 0usize;
+        let mut expired = 0u64;
+        inner.entries.retain(|_, entry| {
+            if entry.expires_at <= now {
+                freed = freed.saturating_add(entry.body.len());
+                expired = expired.saturating_add(1);
+                false
+            } else {
+                true
             }
+        });
+        if expired > 0 {
+            inner.total_bytes = inner.total_bytes.saturating_sub(freed);
+            inner.expired = inner.expired.saturating_add(expired);
         }
     }
 
@@ -625,23 +628,21 @@ pub fn is_unsupported_path_in_mask_mode(path: &str) -> bool {
 pub fn validate_mask_request_query(query_raw: &str) -> Result<(), String> {
     let mut has_url = false;
     for (key, value) in url::form_urlencoded::parse(query_raw.as_bytes()) {
-        let lower = key.to_ascii_lowercase();
         let trimmed = value.trim();
-        match lower.as_str() {
-            "url" => {
-                if !trimmed.is_empty() {
-                    has_url = true;
-                }
+        if key.eq_ignore_ascii_case("url") {
+            if !trimmed.is_empty() {
+                has_url = true;
             }
-            "upload" => {
-                if matches!(trimmed.to_ascii_lowercase().as_str(), "true" | "1" | "yes") {
-                    return Err("节点脱敏模式暂不支持 upload 参数".into());
-                }
+        } else if key.eq_ignore_ascii_case("upload") {
+            if trimmed.eq_ignore_ascii_case("true") || trimmed == "1" || trimmed.eq_ignore_ascii_case("yes")
+            {
+                return Err("节点脱敏模式暂不支持 upload 参数".into());
             }
-            "filter_script" | "sort_script" if !trimmed.is_empty() => {
-                return Err("节点脱敏模式暂不支持 filter_script / sort_script 参数".into());
-            }
-            _ => {}
+        } else if (key.eq_ignore_ascii_case("filter_script")
+            || key.eq_ignore_ascii_case("sort_script"))
+            && !trimmed.is_empty()
+        {
+            return Err("节点脱敏模式暂不支持 filter_script / sort_script 参数".into());
         }
     }
     if !has_url {
@@ -2893,10 +2894,8 @@ impl ResponseRestorer {
                 }
             }
             YamlValue::Mapping(map) => {
-                let keys: Vec<YamlValue> = map.keys().cloned().collect();
-                for key in keys {
+                for (key, child) in map.iter_mut() {
                     let norm = key.as_str().map(normalized_key).unwrap_or_default();
-                    let Some(child) = map.get_mut(&key) else { continue; };
                     if is_port_key(&norm) {
                         match child {
                             YamlValue::Number(n) => {
@@ -2939,10 +2938,8 @@ impl ResponseRestorer {
                 }
             }
             JsonValue::Object(map) => {
-                let keys: Vec<String> = map.keys().cloned().collect();
-                for key in keys {
-                    let norm = normalized_key(&key);
-                    let Some(child) = map.get_mut(&key) else { continue; };
+                for (key, child) in map.iter_mut() {
+                    let norm = normalized_key(key);
                     if is_port_key(&norm) {
                         match child {
                             JsonValue::Number(n) => {
@@ -3253,36 +3250,37 @@ fn nonce_char_len(input: &str, idx: usize) -> usize {
     input[idx..].chars().next().map(char::len_utf8).unwrap_or(1)
 }
 
-fn base64_encode_standard(input: &[u8]) -> String {
-    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+fn base64_encode_with(input: &[u8], table: &[u8; 64], pad: bool) -> String {
     let mut out = String::with_capacity(input.len().div_ceil(3) * 4);
     for chunk in input.chunks(3) {
         let b0 = chunk[0] as u32;
         let b1 = *chunk.get(1).unwrap_or(&0) as u32;
         let b2 = *chunk.get(2).unwrap_or(&0) as u32;
         let n = (b0 << 16) | (b1 << 8) | b2;
-        out.push(TABLE[((n >> 18) & 63) as usize] as char);
-        out.push(TABLE[((n >> 12) & 63) as usize] as char);
+        out.push(table[((n >> 18) & 63) as usize] as char);
+        out.push(table[((n >> 12) & 63) as usize] as char);
         if chunk.len() > 1 {
-            out.push(TABLE[((n >> 6) & 63) as usize] as char);
-        } else {
+            out.push(table[((n >> 6) & 63) as usize] as char);
+        } else if pad {
             out.push('=');
         }
         if chunk.len() > 2 {
-            out.push(TABLE[(n & 63) as usize] as char);
-        } else {
+            out.push(table[(n & 63) as usize] as char);
+        } else if pad {
             out.push('=');
         }
     }
     out
 }
 
+fn base64_encode_standard(input: &[u8]) -> String {
+    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    base64_encode_with(input, TABLE, true)
+}
+
 fn base64_encode_url_safe(input: &[u8]) -> String {
-    base64_encode_standard(input)
-        .replace('+', "-")
-        .replace('/', "_")
-        .trim_end_matches('=')
-        .to_string()
+    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+    base64_encode_with(input, TABLE, false)
 }
 
 pub struct MaskedRequest {
@@ -3477,7 +3475,12 @@ pub async fn prepare_masked_request(
     for (idx, spec) in specs.iter().enumerate() {
         let content = if is_direct_link_scheme(&spec.source) {
             spec.source.as_bytes().to_vec()
-        } else if spec.source.to_ascii_lowercase().starts_with("data:") {
+        } else if spec
+            .source
+            .as_bytes()
+            .get(..5)
+            .is_some_and(|head| head.eq_ignore_ascii_case(b"data:"))
+        {
             decode_data_uri(&spec.source).map_err(|msg| {
                 let _ = service.tracker.finish_failure(task_id, &msg);
                 MaskedRequestError::bad_request(msg)
@@ -4201,7 +4204,7 @@ mod tests {
 
         let public_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let public_addr = public_listener.local_addr().unwrap();
-        let mut settings = state.get_settings();
+        let mut settings = state.get_settings().as_ref().clone();
         settings.node_mask_public_base_url = format!("http://{public_addr}");
         state.set_settings(settings);
         let serve_state = state.clone();

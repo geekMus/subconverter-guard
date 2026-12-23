@@ -22,7 +22,7 @@ use crate::config::{DEFAULT_ADMIN_PASSWORD, ServerConfig};
 use crate::db::{GuardDatabase, now_ms};
 use crate::geo::IpGeoResolver;
 use crate::guard::GuardEngine;
-use crate::ip::{parse_trusted_proxies, resolve_client_ip};
+use crate::ip::{TrustedProxySet, resolve_client_ip_with_set};
 use crate::models::{
     PublicShortLinkCreateInput, RequestLogRecord, RoutingSettings, RuntimeSettings,
     ShortLinkCreated,
@@ -86,7 +86,8 @@ pub struct AppState {
     pub converters: Arc<crate::converters::ConverterService>,
     pub node_mask: Arc<crate::node_mask::NodeMaskService>,
     admin_auth: Arc<RwLock<AdminCredential>>,
-    settings: Arc<RwLock<RuntimeSettings>>,
+    settings: Arc<RwLock<Arc<RuntimeSettings>>>,
+    trusted_proxies: Arc<RwLock<Arc<TrustedProxySet>>>,
     pending_totp: Arc<Mutex<Option<String>>>,
 }
 
@@ -102,6 +103,8 @@ impl AppState {
             AdminCredential::Plain(DEFAULT_ADMIN_PASSWORD.to_string())
         };
         let initial_settings = db.load_settings(&config.default_settings);
+        let initial_trusted_proxies =
+            TrustedProxySet::parse(&initial_settings.trusted_proxies).unwrap_or_default();
         let guard = Arc::new(GuardEngine::new(db.clone()));
         let http = Client::builder()
             .redirect(reqwest::redirect::Policy::none())
@@ -150,19 +153,33 @@ impl AppState {
             converters: Arc::new(crate::converters::ConverterService::new()),
             node_mask: Arc::new(crate::node_mask::NodeMaskService::new()),
             admin_auth: Arc::new(RwLock::new(admin_auth)),
-            settings: Arc::new(RwLock::new(initial_settings)),
+            settings: Arc::new(RwLock::new(Arc::new(initial_settings))),
+            trusted_proxies: Arc::new(RwLock::new(Arc::new(initial_trusted_proxies))),
             pending_totp: Arc::new(Mutex::new(None)),
         })
     }
 
-    pub fn get_settings(&self) -> RuntimeSettings {
-        self.settings.read().expect("settings rwlock poisoned").clone()
+    pub fn get_settings(&self) -> Arc<RuntimeSettings> {
+        Arc::clone(&self.settings.read().expect("settings rwlock poisoned"))
     }
 
     pub fn set_settings(&self, next: RuntimeSettings) {
+        let trusted = TrustedProxySet::parse(&next.trusted_proxies).unwrap_or_default();
         if let Ok(mut guard) = self.settings.write() {
-            *guard = next;
+            *guard = Arc::new(next);
         }
+        if let Ok(mut guard) = self.trusted_proxies.write() {
+            *guard = Arc::new(trusted);
+        }
+    }
+
+    pub fn get_trusted_proxies(&self) -> Arc<TrustedProxySet> {
+        Arc::clone(
+            &self
+                .trusted_proxies
+                .read()
+                .expect("trusted proxies rwlock poisoned"),
+        )
     }
 
     pub fn verify_admin_password(&self, candidate: &str) -> bool {
@@ -255,32 +272,34 @@ impl AppState {
             loop {
                 // The first tick fires immediately, so retention is enforced at startup too.
                 ticker.tick().await;
-                if let Ok(expired) = state.db.cleanup_expired_blacklist()
-                    && expired > 0
-                {
+                let settings = state.get_settings();
+                let db = state.db.clone();
+                let prune_settings = Arc::clone(&settings);
+                let expired = tokio::task::spawn_blocking(move || {
+                    let expired = db.cleanup_expired_blacklist().unwrap_or(0);
+                    let _ = db.prune_logs_older_than_days(prune_settings.log_retention_days);
+                    let _ = db.prune_logs_over_max_rows(prune_settings.log_max_rows);
+                    let _ = db.prune_snapshots(
+                        prune_settings.snapshot_retention_days,
+                        prune_settings.snapshot_max_count,
+                        prune_settings.snapshot_max_total_mb.saturating_mul(1024 * 1024),
+                    );
+                    let _ = db.prune_audit(5000);
+                    let _ = db.cleanup_expired_remember_tokens();
+                    let _ = db.reclaim_space_if_needed(8 * 1024 * 1024);
+                    expired
+                })
+                .await
+                .unwrap_or(0);
+                if expired > 0 {
                     state.guard.reload();
                 }
-                let settings = state.get_settings();
-                let _ = state.db.prune_logs_older_than_days(settings.log_retention_days);
-                let _ = state.db.prune_logs_over_max_rows(settings.log_max_rows);
-                let _ = state.db.prune_snapshots(
-                    settings.snapshot_retention_days,
-                    settings.snapshot_max_count,
-                    settings.snapshot_max_total_mb.saturating_mul(1024 * 1024),
-                );
-                let _ = state.db.prune_audit(5000);
-                let db = state.db.clone();
-                let _ = tokio::task::spawn_blocking(move || {
-                    db.reclaim_space_if_needed(8 * 1024 * 1024)
-                })
-                .await;
                 state.guard.prune_memory_buckets(
                     settings.rate_limit_window_sec,
                     settings.sub_id_rate_limit_window_sec,
                 );
                 state.sessions.cleanup();
                 state.node_mask.cleanup();
-                let _ = state.db.cleanup_expired_remember_tokens();
             }
         })
     }
@@ -971,20 +990,32 @@ fn render_public_error_page(status: StatusCode) -> String {
     render_public_error_page_with_brand(status, "Subgate", "")
 }
 
-fn wants_html(req: &Request<Body>) -> bool {
-    if req.method() != Method::GET && req.method() != Method::HEAD {
+fn wants_html(method: &Method, headers: &HeaderMap) -> bool {
+    if *method != Method::GET && *method != Method::HEAD {
         return false;
     }
-    req.headers()
+    headers
         .get(header::ACCEPT)
         .and_then(|value| value.to_str().ok())
-        .map(|value| value.split(',').any(|part| part.trim().starts_with("text/html")))
+        .map(|value| {
+            value.split(',').any(|part| {
+                part.trim()
+                    .as_bytes()
+                    .get(..9)
+                    .is_some_and(|head| head.eq_ignore_ascii_case(b"text/html"))
+            })
+        })
         .unwrap_or(false)
 }
 
-fn public_error_response(req: &Request<Body>, status: StatusCode, state: &AppState) -> Response {
-    let head_only = req.method() == Method::HEAD;
-    if wants_html(req) {
+fn public_error_response(
+    method: &Method,
+    headers: &HeaderMap,
+    status: StatusCode,
+    state: &AppState,
+) -> Response {
+    let head_only = *method == Method::HEAD;
+    if wants_html(method, headers) {
         let settings = state.get_settings();
         let body = render_public_error_page_with_brand(
             status,
@@ -1083,12 +1114,13 @@ async fn admin_security_headers(req: Request<Body>, next: Next) -> Response {
 }
 
 fn public_client_ip(
+    state: &AppState,
     settings: &RuntimeSettings,
     headers: &HeaderMap,
     addr: SocketAddr,
 ) -> String {
-    let trusted_proxies = parse_trusted_proxies(&settings.trusted_proxies).unwrap_or_default();
-    resolve_client_ip(
+    let trusted_proxies = state.get_trusted_proxies();
+    resolve_client_ip_with_set(
         headers,
         Some(addr.ip()),
         settings.trust_proxy,
@@ -1100,7 +1132,12 @@ fn accepts_gzip(headers: &HeaderMap) -> bool {
     headers
         .get(header::ACCEPT_ENCODING)
         .and_then(|value| value.to_str().ok())
-        .is_some_and(|value| value.to_ascii_lowercase().contains("gzip"))
+        .is_some_and(|value| {
+            value
+                .as_bytes()
+                .windows(4)
+                .any(|window| window.eq_ignore_ascii_case(b"gzip"))
+        })
 }
 
 fn json_error_response(status: StatusCode, msg: &str) -> Response {
@@ -1191,7 +1228,7 @@ async fn create_public_short_link(
             return json_error_response(StatusCode::BAD_REQUEST, message);
         }
     }
-    let client_ip = public_client_ip(&settings, &headers, addr);
+    let client_ip = public_client_ip(&state, &settings, &headers, addr);
     if !state
         .guard
         .allow_short_link_create(&client_ip, &settings)
@@ -1243,18 +1280,19 @@ async fn public_fallback_handler(
     ConnectInfo(addr): ConnectInfo<SocketAddr>,
     req: Request<Body>,
 ) -> Response {
-    let method = req.method().clone();
-    let path = req.uri().path().trim().to_string();
-    let query_raw = req.uri().query().unwrap_or("").trim().to_string();
-    let headers = req.headers().clone();
+    let (parts, _body) = req.into_parts();
+    let path = parts.uri.path().trim().to_string();
+    let query_raw = parts.uri.query().unwrap_or("").trim().to_string();
+    let method = parts.method;
+    let headers = parts.headers;
 
     if is_blocked_public_admin_path(&path) {
-        return public_error_response(&req, StatusCode::FORBIDDEN, &state);
+        return public_error_response(&method, &headers, StatusCode::FORBIDDEN, &state);
     }
 
     if path == "/" || path.starts_with("/ui/") {
         if method != Method::GET && method != Method::HEAD {
-            return public_error_response(&req, StatusCode::NOT_FOUND, &state);
+            return public_error_response(&method, &headers, StatusCode::NOT_FOUND, &state);
         }
         if let Some(dev_public) = state.config.dev_public_url.as_deref() {
             return dev_public_proxy_response(&state, dev_public, &method, &path, &query_raw).await;
@@ -1273,7 +1311,7 @@ async fn public_fallback_handler(
 
     if path == "/version" {
         if method != Method::GET && method != Method::HEAD {
-            return public_error_response(&req, StatusCode::NOT_FOUND, &state);
+            return public_error_response(&method, &headers, StatusCode::NOT_FOUND, &state);
         }
         let settings = state.get_settings();
         let body = render_public_version(&settings.version_provider);
@@ -1288,7 +1326,7 @@ async fn public_fallback_handler(
 
     if method == Method::OPTIONS {
         let Some(methods) = public_allowed_methods(&path) else {
-            return public_error_response(&req, StatusCode::NOT_FOUND, &state);
+            return public_error_response(&method, &headers, StatusCode::NOT_FOUND, &state);
         };
         let mut res = Response::builder()
             .status(StatusCode::OK)
@@ -1311,10 +1349,10 @@ async fn public_fallback_handler(
 
     if let Some(token) = path.strip_prefix(crate::node_mask::MASK_CALLBACK_PREFIX) {
         if token.is_empty() || token.contains('/') {
-            return public_error_response(&req, StatusCode::NOT_FOUND, &state);
+            return public_error_response(&method, &headers, StatusCode::NOT_FOUND, &state);
         }
         if method != Method::GET && method != Method::HEAD {
-            let mut res = public_error_response(&req, StatusCode::METHOD_NOT_ALLOWED, &state);
+            let mut res = public_error_response(&method, &headers, StatusCode::METHOD_NOT_ALLOWED, &state);
             res.headers_mut()
                 .insert(header::ALLOW, HeaderValue::from_static("GET,HEAD"));
             return res;
@@ -1334,26 +1372,26 @@ async fn public_fallback_handler(
                 );
                 res
             }
-            None => public_error_response(&req, StatusCode::NOT_FOUND, &state),
+            None => public_error_response(&method, &headers, StatusCode::NOT_FOUND, &state),
         };
     }
 
     if let Some(raw_code) = path.strip_prefix("/d/") {
         if raw_code.is_empty() || raw_code.contains('/') {
-            return public_error_response(&req, StatusCode::NOT_FOUND, &state);
+            return public_error_response(&method, &headers, StatusCode::NOT_FOUND, &state);
         }
         if method != Method::GET && method != Method::HEAD {
-            let mut res = public_error_response(&req, StatusCode::METHOD_NOT_ALLOWED, &state);
+            let mut res = public_error_response(&method, &headers, StatusCode::METHOD_NOT_ALLOWED, &state);
             res.headers_mut()
                 .insert(header::ALLOW, HeaderValue::from_static("GET,HEAD"));
             return res;
         }
         let settings = state.get_settings();
         if !settings.short_link_enabled {
-            return public_error_response(&req, StatusCode::NOT_FOUND, &state);
+            return public_error_response(&method, &headers, StatusCode::NOT_FOUND, &state);
         }
         let Some(code) = normalize_lookup_code(raw_code) else {
-            return public_error_response(&req, StatusCode::NOT_FOUND, &state);
+            return public_error_response(&method, &headers, StatusCode::NOT_FOUND, &state);
         };
         let now = now_ms();
         let link = match state.db.touch_short_link_access(
@@ -1362,10 +1400,11 @@ async fn public_fallback_handler(
             settings.short_link_sliding_renewal,
         ) {
             Ok(Some(link)) => link,
-            Ok(None) => return public_error_response(&req, StatusCode::NOT_FOUND, &state),
+            Ok(None) => return public_error_response(&method, &headers, StatusCode::NOT_FOUND, &state),
             Err(_) => {
                 return public_error_response(
-                    &req,
+                    &method,
+                    &headers,
                     StatusCode::INTERNAL_SERVER_ERROR,
                     &state,
                 );
@@ -1373,9 +1412,9 @@ async fn public_fallback_handler(
         };
         let (target_path, target_query) = split_target_path(&link.target_path);
         if target_path != "/sub" {
-            return public_error_response(&req, StatusCode::NOT_FOUND, &state);
+            return public_error_response(&method, &headers, StatusCode::NOT_FOUND, &state);
         }
-        let client_ip = public_client_ip(&settings, &headers, addr);
+        let client_ip = public_client_ip(&state, &settings, &headers, addr);
         // /d aliases are read-only GET/HEAD; never buffer client bodies.
         return handle_guarded_short_link(
             &state,
@@ -1394,10 +1433,10 @@ async fn public_fallback_handler(
 
     if let Some(raw_token) = path.strip_prefix("/agg/") {
         if raw_token.is_empty() || raw_token.contains('/') {
-            return public_error_response(&req, StatusCode::NOT_FOUND, &state);
+            return public_error_response(&method, &headers, StatusCode::NOT_FOUND, &state);
         }
         if method != Method::GET && method != Method::HEAD {
-            let mut res = public_error_response(&req, StatusCode::METHOD_NOT_ALLOWED, &state);
+            let mut res = public_error_response(&method, &headers, StatusCode::METHOD_NOT_ALLOWED, &state);
             res.headers_mut()
                 .insert(header::ALLOW, HeaderValue::from_static("GET,HEAD"));
             return res;
@@ -1418,8 +1457,8 @@ async fn public_fallback_handler(
                 }
                 res
             }
-            Ok(None) => public_error_response(&req, StatusCode::NOT_FOUND, &state),
-            Err(_) => public_error_response(&req, StatusCode::INTERNAL_SERVER_ERROR, &state),
+            Ok(None) => public_error_response(&method, &headers, StatusCode::NOT_FOUND, &state),
+            Err(_) => public_error_response(&method, &headers, StatusCode::INTERNAL_SERVER_ERROR, &state),
         };
     }
 
@@ -1431,14 +1470,14 @@ async fn public_fallback_handler(
             _ => false,
         };
         if !method_allowed {
-            let mut res = public_error_response(&req, StatusCode::METHOD_NOT_ALLOWED, &state);
+            let mut res = public_error_response(&method, &headers, StatusCode::METHOD_NOT_ALLOWED, &state);
             if let Ok(value) = HeaderValue::from_str(allowed) {
                 res.headers_mut().insert(header::ALLOW, value);
             }
             return res;
         }
         let settings = state.get_settings();
-        let client_ip = public_client_ip(&settings, &headers, addr);
+        let client_ip = public_client_ip(&state, &settings, &headers, addr);
         // Guarded public endpoints are read-only (GET/HEAD); never buffer client bodies.
         return handle_guarded_proxy(
             &state,
@@ -1452,7 +1491,7 @@ async fn public_fallback_handler(
         .await;
     }
 
-    public_error_response(&req, StatusCode::NOT_FOUND, &state)
+    public_error_response(&method, &headers, StatusCode::NOT_FOUND, &state)
 }
 
 /// Admin listener fallback: serves the embedded web console or redirects to the Vite dev server.
@@ -1479,7 +1518,12 @@ async fn admin_fallback_handler(State(state): State<AppState>, req: Request<Body
             .headers()
             .get(header::ACCEPT_ENCODING)
             .and_then(|value| value.to_str().ok())
-            .is_some_and(|value| value.to_ascii_lowercase().contains("gzip"));
+            .is_some_and(|value| {
+                value
+                    .as_bytes()
+                    .windows(4)
+                    .any(|window| window.eq_ignore_ascii_case(b"gzip"))
+            });
         return serve_admin_asset(&path, accept_gzip);
     }
 
@@ -7014,7 +7058,7 @@ mod tests {
         assert_ne!(expired_created["code"], "expired2");
 
         // Creation rate limit and global switch.
-        let mut live = state.get_settings();
+        let mut live = state.get_settings().as_ref().clone();
         live.short_link_create_per_minute = 1;
         live.short_link_public_base_url = String::new();
         state.set_settings(live.clone());

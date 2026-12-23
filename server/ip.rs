@@ -39,6 +39,68 @@ pub fn is_valid_cidr(raw: &str) -> bool {
 }
 
 #[cfg_attr(not(test), allow(dead_code))]
+fn canonical_ip_addr(ip: IpAddr) -> IpAddr {
+    match ip {
+        IpAddr::V6(v6) => v6.to_ipv4_mapped().map(IpAddr::V4).unwrap_or(IpAddr::V6(v6)),
+        v4 => v4,
+    }
+}
+
+fn parse_ip_candidate(raw: &str) -> Option<IpAddr> {
+    let trimmed = raw.trim().trim_start_matches('[').trim_end_matches(']');
+    IpAddr::from_str(trimmed).ok()
+}
+
+#[derive(Debug, Clone)]
+enum TrustedProxyEntry {
+    Ip(IpAddr),
+    Cidr(IpNet),
+}
+
+/// 预解析的可信代理列表：设置变更时解析一次，请求热路径只做数值比较。
+#[derive(Debug, Clone, Default)]
+pub struct TrustedProxySet {
+    entries: Vec<TrustedProxyEntry>,
+}
+
+impl TrustedProxySet {
+    pub fn from_strings(list: &[String]) -> Self {
+        let mut entries = Vec::with_capacity(list.len());
+        for raw in list {
+            let trimmed = raw.trim();
+            if trimmed.is_empty() {
+                continue;
+            }
+            if trimmed.contains('/') {
+                if let Ok(net) = trimmed.parse::<IpNet>() {
+                    entries.push(TrustedProxyEntry::Cidr(net));
+                }
+            } else if let Some(addr) = parse_ip_candidate(trimmed) {
+                entries.push(TrustedProxyEntry::Ip(canonical_ip_addr(addr)));
+            }
+        }
+        Self { entries }
+    }
+
+    pub fn parse(raw: &str) -> Result<Self, String> {
+        let list = parse_trusted_proxies(raw)?;
+        Ok(Self::from_strings(&list))
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.entries.is_empty()
+    }
+
+    pub fn contains(&self, ip: IpAddr) -> bool {
+        let ip = canonical_ip_addr(ip);
+        self.entries.iter().any(|entry| match entry {
+            TrustedProxyEntry::Ip(candidate) => *candidate == ip,
+            TrustedProxyEntry::Cidr(net) => net.contains(&ip),
+        })
+    }
+}
+
+#[cfg_attr(not(test), allow(dead_code))]
 pub fn match_cidr(ip_raw: &str, cidr_raw: &str) -> bool {
     let Some(ip) = parse_ip(ip_raw) else {
         return false;
@@ -82,80 +144,63 @@ pub fn parse_trusted_proxies(raw: &str) -> Result<Vec<String>, String> {
     Ok(out)
 }
 
-pub fn is_ip_in_list(ip_raw: &str, list: &[String]) -> bool {
-    let Some(ip) = parse_ip(ip_raw) else {
-        return false;
+
+pub fn resolve_client_ip_with_set(
+    headers: &HeaderMap,
+    peer_ip: Option<IpAddr>,
+    trust_proxy: bool,
+    trusted_proxies: &TrustedProxySet,
+) -> String {
+    let Some(peer) = peer_ip else {
+        return "unknown".to_string();
     };
-    for entry in list {
-        let trimmed = entry.trim();
-        if trimmed.is_empty() {
-            continue;
-        }
-        if trimmed.contains('/') {
-            if let Ok(net) = trimmed.parse::<IpNet>()
-                && net.contains(&ip)
-            {
-                return true;
+    let peer_canonical = canonical_ip_addr(peer);
+    let peer_str = peer_canonical.to_string();
+    if !trust_proxy || trusted_proxies.is_empty() || !trusted_proxies.contains(peer_canonical) {
+        return peer_str;
+    }
+
+    // Reverse proxies such as Nginx always overwrite X-Real-IP with $remote_addr
+    // (after real_ip restoration), so prefer it over client-forwardable headers.
+    if let Some(real_ip) = headers.get("x-real-ip").and_then(|v| v.to_str().ok())
+        && let Some(addr) = parse_ip_candidate(real_ip)
+    {
+        return canonical_ip_addr(addr).to_string();
+    }
+
+    if let Some(cf) = headers.get("cf-connecting-ip").and_then(|v| v.to_str().ok())
+        && let Some(addr) = parse_ip_candidate(cf)
+    {
+        return canonical_ip_addr(addr).to_string();
+    }
+
+    if let Some(xff) = headers.get("x-forwarded-for").and_then(|v| v.to_str().ok()) {
+        let chain: Vec<IpAddr> = xff
+            .split(',')
+            .filter_map(|part| parse_ip_candidate(part).map(canonical_ip_addr))
+            .collect();
+        for candidate in chain.iter().rev() {
+            if !trusted_proxies.contains(*candidate) {
+                return candidate.to_string();
             }
-        } else if let Some(other) = parse_ip(trimmed)
-            && other == ip
-        {
-            return true;
+        }
+        if let Some(first) = chain.first() {
+            return first.to_string();
         }
     }
-    false
+
+    peer_str
 }
 
+#[cfg_attr(not(test), allow(dead_code))]
 pub fn resolve_client_ip(
     headers: &HeaderMap,
     peer_ip: Option<IpAddr>,
     trust_proxy: bool,
     trusted_proxies: &[String],
 ) -> String {
-    let peer_str = peer_ip
-        .map(|a| normalize_ip(&a.to_string()))
-        .unwrap_or_else(|| "unknown".to_string());
-
-    if !trust_proxy || peer_str == "unknown" {
-        return peer_str;
-    }
-    if trusted_proxies.is_empty() || !is_ip_in_list(&peer_str, trusted_proxies) {
-        return peer_str;
-    }
-
-    // Reverse proxies such as Nginx always overwrite X-Real-IP with $remote_addr
-    // (after real_ip restoration), so prefer it over client-forwardable headers.
-    if let Some(real_ip) = headers.get("x-real-ip").and_then(|v| v.to_str().ok()) {
-        let norm = normalize_ip(real_ip);
-        if is_valid_ip(&norm) {
-            return norm;
-        }
-    }
-
-    if let Some(cf) = headers.get("cf-connecting-ip").and_then(|v| v.to_str().ok()) {
-        let norm = normalize_ip(cf);
-        if is_valid_ip(&norm) {
-            return norm;
-        }
-    }
-
-    if let Some(xff) = headers.get("x-forwarded-for").and_then(|v| v.to_str().ok()) {
-        let chain: Vec<String> = xff
-            .split(',')
-            .map(normalize_ip)
-            .filter(|s| is_valid_ip(s))
-            .collect();
-        for candidate in chain.iter().rev() {
-            if !is_ip_in_list(candidate, trusted_proxies) {
-                return candidate.clone();
-            }
-        }
-        if let Some(first) = chain.first() {
-            return first.clone();
-        }
-    }
-
-    peer_str
+    let set = TrustedProxySet::from_strings(trusted_proxies);
+    resolve_client_ip_with_set(headers, peer_ip, trust_proxy, &set)
 }
 
 #[cfg(test)]

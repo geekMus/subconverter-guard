@@ -19,7 +19,7 @@ use crate::parser::{
     ParsedSubRequest, ResponseKind, classify_upstream_response, extract_node_count,
     parse_subscription_request, parse_subscription_userinfo,
 };
-use crate::upstream::{Backend, SelectionContext};
+use crate::upstream::SelectionContext;
 
 pub fn is_guarded_path(path: &str) -> bool {
     matches!(
@@ -362,6 +362,7 @@ fn write_log(
     }) {
         if log.response_kind.as_deref() == Some("subscription")
             && (200..300).contains(&log.status_code)
+            && state.alerts.is_enabled()
         {
             for event in crate::alert::subscription_health_alerts(
                 &log.sub_ids,
@@ -568,7 +569,7 @@ async fn dispatch_upstream(
             }
             break;
         };
-        let backend: Backend = lease.backend().clone();
+        let backend = lease.backend_arc();
         tried.push(backend.id);
 
         let attempt_timeout_ms = backend
@@ -726,7 +727,7 @@ async fn dispatch_upstream(
                     response,
                     attempts,
                     backend_id: Some(backend.id),
-                    backend_name: Some(backend.name),
+                    backend_name: Some(backend.name.clone()),
                     from_upstream: true,
                     upstream_status: Some(status_code),
                     error_detail: None,
