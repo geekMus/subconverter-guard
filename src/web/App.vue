@@ -23,6 +23,7 @@ import {
   Settings,
   ShieldAlert,
   ShieldBan,
+  ShieldCheck,
   Wrench,
   X,
 } from "lucide-vue-next";
@@ -36,6 +37,7 @@ import ConvertersView from "./components/ConvertersView.vue";
 import BlacklistView from "./components/BlacklistView.vue";
 import LoginView from "./components/LoginView.vue";
 import LogsView from "./components/LogsView.vue";
+import NodeMaskView from "./components/NodeMaskView.vue";
 import NotificationsView from "./components/NotificationsView.vue";
 import OverviewView from "./components/OverviewView.vue";
 import PublicPageView from "./components/PublicPageView.vue";
@@ -55,6 +57,7 @@ type TabKey =
   | "overview"
   | "logs"
   | "shortlinks"
+  | "nodemask"
   | "blacklist"
   | "subscriptions"
   | "backends"
@@ -76,6 +79,7 @@ const NAV_ITEMS: NavItem[] = [
   { key: "overview", label: "概览", title: "运行概览", group: "监控", icon: LayoutDashboard },
   { key: "logs", label: "请求日志", title: "请求日志", group: "监控", icon: ScrollText },
   { key: "shortlinks", label: "短链", title: "短链管理", group: "监控", icon: Link2 },
+  { key: "nodemask", label: "脱敏", title: "节点脱敏", group: "监控", icon: ShieldCheck },
   { key: "blacklist", label: "黑名单", title: "黑名单", group: "监控", icon: ShieldBan },
   { key: "subscriptions", label: "订阅", title: "订阅统计", group: "监控", icon: Gauge },
   { key: "backends", label: "后端", title: "后端", group: "服务", icon: Server },
@@ -100,6 +104,7 @@ const TAB_KEYS: TabKey[] = [
   "overview",
   "logs",
   "shortlinks",
+  "nodemask",
   "blacklist",
   "subscriptions",
   "backends",
@@ -644,6 +649,12 @@ onBeforeUnmount(() => {
             key="shortlinks"
             @notify="notify"
             @open-public-settings="selectTab('public')"
+          />
+
+          <NodeMaskView
+            v-else-if="activeTab === 'nodemask'"
+            key="nodemask"
+            @notify="notify"
           />
 
           <BlacklistView

@@ -750,6 +750,14 @@ pub async fn stats(
     }
 }
 
+pub async fn node_mask_status(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    if let Some(r) = require_auth(&headers, &state) {
+        return r;
+    }
+    let settings = state.get_settings();
+    Json(state.node_mask.status_json(&settings)).into_response()
+}
+
 pub async fn events(State(state): State<AppState>, headers: HeaderMap) -> Response {
     if let Some(r) = require_auth(&headers, &state) {
         return r;
@@ -1520,6 +1528,16 @@ pub async fn save_settings(
         Ok(url) => body.short_link_public_base_url = url,
         Err(msg) => return err_response(StatusCode::BAD_REQUEST, &msg),
     }
+    match normalize_public_base_url(&body.node_mask_public_base_url) {
+        Ok(url) => body.node_mask_public_base_url = url,
+        Err(msg) => return err_response(StatusCode::BAD_REQUEST, &msg),
+    }
+    if body.node_mask_enabled && body.node_mask_public_base_url.trim().is_empty() {
+        return err_response(
+            StatusCode::BAD_REQUEST,
+            "启用节点脱敏前请填写后端可访问的公开基础地址",
+        );
+    }
     body.version_provider = sanitize_version_provider(&body.version_provider);
     body.brand_name = sanitize_brand_name(&body.brand_name);
     body.brand_icon = match sanitize_brand_icon(&body.brand_icon) {
@@ -1559,14 +1577,16 @@ pub async fn save_settings(
         "settings.update",
         "guard settings",
         &format!(
-            "rateLimit={} autoBan={} subIdRateLimit={} trustProxy={} shortLinks={} shortLinkTtlDays={} remoteConfigs={}",
+            "rateLimit={} autoBan={} subIdRateLimit={} trustProxy={} shortLinks={} shortLinkTtlDays={} remoteConfigs={} nodeMask={} nodeMaskBase={}",
             body.rate_limit_enabled,
             body.auto_ban_enabled,
             body.sub_id_rate_limit_enabled,
             body.trust_proxy,
             body.short_link_enabled,
             body.short_link_default_ttl_days,
-            body.remote_configs.len()
+            body.remote_configs.len(),
+            body.node_mask_enabled,
+            !body.node_mask_public_base_url.is_empty()
         ),
     );
     Json(body).into_response()
@@ -2600,6 +2620,18 @@ pub async fn import_config_handler(
                     Ok(colors) => colors,
                     Err(msg) => return err_response(StatusCode::BAD_REQUEST, &msg),
                 };
+                settings.node_mask_public_base_url = match normalize_public_base_url(
+                    &settings.node_mask_public_base_url,
+                ) {
+                    Ok(url) => url,
+                    Err(msg) => return err_response(StatusCode::BAD_REQUEST, &msg),
+                };
+                if settings.node_mask_enabled && settings.node_mask_public_base_url.trim().is_empty() {
+                    return err_response(
+                        StatusCode::BAD_REQUEST,
+                        "启用节点脱敏前请填写后端可访问的公开基础地址",
+                    );
+                }
                 Some(settings)
             }
             Err(e) => return err_response(StatusCode::BAD_REQUEST, &format!("settings 配置无效: {e}")),

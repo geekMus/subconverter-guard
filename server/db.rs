@@ -237,6 +237,14 @@ fn settings_pairs(settings: &RuntimeSettings) -> Vec<(&'static str, String)> {
             "remoteConfigTagPalette",
             serde_json::to_string(&settings.remote_config_tag_palette).unwrap(),
         ),
+        (
+            "nodeMaskEnabled",
+            serde_json::to_string(&settings.node_mask_enabled).unwrap(),
+        ),
+        (
+            "nodeMaskPublicBaseUrl",
+            serde_json::to_string(&settings.node_mask_public_base_url).unwrap(),
+        ),
     ]
 }
 
@@ -1964,6 +1972,12 @@ impl GuardDatabase {
                 "remoteConfigTagPalette",
                 defaults.remote_config_tag_palette.clone(),
             ),
+            node_mask_enabled: parse_field(&map, "nodeMaskEnabled", defaults.node_mask_enabled),
+            node_mask_public_base_url: parse_field(
+                &map,
+                "nodeMaskPublicBaseUrl",
+                defaults.node_mask_public_base_url.clone(),
+            ),
         }
     }
 
@@ -3020,6 +3034,8 @@ mod tests {
             rate_limit_max: 42,
             trust_proxy: true,
             trusted_proxies: "127.0.0.1,10.0.0.0/8".into(),
+            node_mask_enabled: true,
+            node_mask_public_base_url: "https://sub.example.com".into(),
             ..Default::default()
         };
         db.save_settings(&settings).unwrap();
@@ -3030,6 +3046,8 @@ mod tests {
         assert_eq!(loaded.rate_limit_max, 42);
         assert!(loaded.trust_proxy);
         assert_eq!(loaded.trusted_proxies, "127.0.0.1,10.0.0.0/8");
+        assert!(loaded.node_mask_enabled);
+        assert_eq!(loaded.node_mask_public_base_url, "https://sub.example.com");
     }
 
     #[test]

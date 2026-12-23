@@ -83,6 +83,7 @@ pub struct AppState {
     pub metrics: Arc<Metrics>,
     pub sessions: Arc<SessionStore>,
     pub converters: Arc<crate::converters::ConverterService>,
+    pub node_mask: Arc<crate::node_mask::NodeMaskService>,
     admin_auth: Arc<RwLock<AdminCredential>>,
     settings: Arc<RwLock<RuntimeSettings>>,
     pending_totp: Arc<Mutex<Option<String>>>,
@@ -146,6 +147,7 @@ impl AppState {
             metrics: Arc::new(Metrics::default()),
             sessions: Arc::new(SessionStore::new()),
             converters: Arc::new(crate::converters::ConverterService::new()),
+            node_mask: Arc::new(crate::node_mask::NodeMaskService::new()),
             admin_auth: Arc::new(RwLock::new(admin_auth)),
             settings: Arc::new(RwLock::new(initial_settings)),
             pending_totp: Arc::new(Mutex::new(None)),
@@ -276,6 +278,7 @@ impl AppState {
                     settings.sub_id_rate_limit_window_sec,
                 );
                 state.sessions.cleanup();
+                state.node_mask.cleanup();
                 let _ = state.db.cleanup_expired_remember_tokens();
             }
         })
@@ -1292,6 +1295,35 @@ async fn public_fallback_handler(
         return res;
     }
 
+    if let Some(token) = path.strip_prefix(crate::node_mask::MASK_CALLBACK_PREFIX) {
+        if token.is_empty() || token.contains('/') {
+            return public_error_response(&req, StatusCode::NOT_FOUND, &state);
+        }
+        if method != Method::GET && method != Method::HEAD {
+            let mut res = public_error_response(&req, StatusCode::METHOD_NOT_ALLOWED, &state);
+            res.headers_mut()
+                .insert(header::ALLOW, HeaderValue::from_static("GET,HEAD"));
+            return res;
+        }
+        return match state.node_mask.get_callback(token) {
+            Some((body, content_type)) => {
+                let head_only = method == Method::HEAD;
+                let mut res = Response::builder()
+                    .status(StatusCode::OK)
+                    .header(header::CONTENT_TYPE, content_type)
+                    .header(header::CACHE_CONTROL, "no-store")
+                    .body(if head_only { Body::empty() } else { Body::from(body.as_ref().clone()) })
+                    .unwrap();
+                res.headers_mut().insert(
+                    axum::http::HeaderName::from_static("x-subgate-node-mask"),
+                    HeaderValue::from_static("fake-subscription"),
+                );
+                res
+            }
+            None => public_error_response(&req, StatusCode::NOT_FOUND, &state),
+        };
+    }
+
     if let Some(raw_code) = path.strip_prefix("/d/") {
         if raw_code.is_empty() || raw_code.contains('/') {
             return public_error_response(&req, StatusCode::NOT_FOUND, &state);
@@ -1475,6 +1507,7 @@ pub fn build_admin_router(state: AppState) -> Router {
             "/api/admin/settings",
             get(admin::get_settings).put(admin::save_settings),
         )
+        .route("/api/admin/node-mask/status", get(admin::node_mask_status))
         .route("/api/admin/security/totp", get(admin::totp_status_handler))
         .route(
             "/api/admin/security/totp/setup",

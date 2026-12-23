@@ -61,7 +61,7 @@ fn is_empty_nodes_response(status: u16, body: &[u8]) -> bool {
     status == 400 && String::from_utf8_lossy(body).trim() == EMPTY_NODES_BODY
 }
 
-fn upstream_user_agent(headers: &HeaderMap) -> Option<HeaderValue> {
+pub(crate) fn upstream_user_agent(headers: &HeaderMap) -> Option<HeaderValue> {
     let value = headers.get("user-agent")?;
     let is_browser = value
         .to_str()
@@ -819,6 +819,133 @@ fn log_cache_hit(
     );
 }
 
+fn mask_block_response(
+    state: &AppState,
+    meta: &RequestMeta<'_>,
+    status: StatusCode,
+    message: &str,
+) -> Response {
+    let status_code = status.as_u16();
+    state.metrics.blocked_total.fetch_add(1, Ordering::Relaxed);
+    write_log(
+        state,
+        meta,
+        LogDetails {
+            status_code,
+            upstream_status: None,
+            response_bytes: message.len() as u64,
+            action: RequestAction::Block,
+            error_message: Some(message.to_string()),
+            userinfo: None,
+            response_kind: None,
+            node_count: None,
+            matched_rule_id: None,
+            matched_rule_type: None,
+            matched_rule_value: None,
+            backend_id: None,
+            backend_name: None,
+            attempts: Vec::new(),
+            cache_status: None,
+        },
+        None,
+    );
+    Response::builder()
+        .status(status)
+        .header("content-type", "text/plain; charset=utf-8")
+        .header("x-subgate-action", "block")
+        .body(Body::from(message.to_string()))
+        .unwrap()
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn dispatch_with_optional_mask(
+    state: &AppState,
+    method: &Method,
+    path: &str,
+    query_raw: &str,
+    headers: &HeaderMap,
+    body_bytes: &[u8],
+    client_ip: &str,
+    parsed: &ParsedSubRequest,
+    pinned_backend: Option<i64>,
+    sel_ctx: &SelectionContext,
+    mask_enabled: bool,
+    short_code: Option<&str>,
+) -> DispatchResult {
+    if mask_enabled && path == crate::node_mask::MASK_SUPPORTED_PATH {
+        let mut masked = match crate::node_mask::prepare_masked_request(
+            state,
+            query_raw,
+            headers,
+            short_code,
+        )
+        .await
+        {
+            Ok(masked) => masked,
+            Err(err) => {
+                return DispatchResult {
+                    response: text_response(err.status, err.message.clone()),
+                    attempts: Vec::new(),
+                    backend_id: None,
+                    backend_name: None,
+                    from_upstream: false,
+                    upstream_status: None,
+                    error_detail: Some(err.message),
+                };
+            }
+        };
+        masked.mark_dispatching();
+        let forward_query = masked.forward_query_raw().to_string();
+        let mut result = dispatch_upstream(
+            state,
+            method,
+            path,
+            &forward_query,
+            headers,
+            body_bytes,
+            client_ip,
+            parsed,
+            pinned_backend,
+            sel_ctx,
+        )
+        .await;
+        if let Some(name) = result.backend_name.as_deref() {
+            masked.mark_backend(name);
+        }
+        if result.from_upstream && (200..300).contains(&result.response.status) {
+            if let Err(message) = masked.restore_response(&mut result.response) {
+                let detail = format!("节点脱敏响应还原失败：{message}");
+                result.response = text_response(502, "节点脱敏响应还原失败".into());
+                result.from_upstream = false;
+                result.error_detail = Some(detail.clone());
+                masked.finish_failure(&detail);
+                return result;
+            }
+            masked.finish_success();
+        } else {
+            let reason = result
+                .error_detail
+                .clone()
+                .unwrap_or_else(|| format!("后端返回 HTTP {}", result.response.status));
+            masked.finish_failure(&reason);
+        }
+        return result;
+    }
+    dispatch_upstream(
+        state,
+        method,
+        path,
+        query_raw,
+        headers,
+        body_bytes,
+        client_ip,
+        parsed,
+        pinned_backend,
+        sel_ctx,
+    )
+    .await
+}
+
 pub async fn handle_guarded_proxy(
     state: &AppState,
     method: Method,
@@ -960,6 +1087,23 @@ async fn handle_guarded_request(
             .unwrap();
     }
 
+    let mask_enabled = settings.node_mask_enabled;
+    if mask_enabled {
+        if crate::node_mask::is_unsupported_path_in_mask_mode(path) {
+            return mask_block_response(
+                state,
+                &meta,
+                StatusCode::FORBIDDEN,
+                "节点脱敏模式开启时暂不支持该接口",
+            );
+        }
+        if path == crate::node_mask::MASK_SUPPORTED_PATH
+            && let Err(message) = crate::node_mask::validate_mask_request_query(query_raw)
+        {
+            return mask_block_response(state, &meta, StatusCode::BAD_REQUEST, &message);
+        }
+    }
+
     let routing = state.pool.routing();
     let sel_ctx = SelectionContext {
         client_ip: client_ip.clone(),
@@ -992,7 +1136,7 @@ async fn handle_guarded_request(
                 FlightRole::Leader(leader) => {
                     state.cache.note_miss();
                     state.metrics.cache_misses.fetch_add(1, Ordering::Relaxed);
-                    let mut result = dispatch_upstream(
+                    let mut result = dispatch_with_optional_mask(
                         state,
                         &method,
                         path,
@@ -1003,6 +1147,8 @@ async fn handle_guarded_request(
                         &parsed,
                         None,
                         &sel_ctx,
+                        mask_enabled,
+                        short_code,
                     )
                     .await;
                     let mut used_stale = false;
@@ -1147,7 +1293,7 @@ async fn handle_guarded_request(
         }
     }
 
-    let result = dispatch_upstream(
+    let result = dispatch_with_optional_mask(
         state,
         &method,
         path,
@@ -1158,6 +1304,8 @@ async fn handle_guarded_request(
         &parsed,
         None,
         &sel_ctx,
+        mask_enabled,
+        short_code,
     )
     .await;
     finish_dispatch_response(state, &meta, result, None, None)

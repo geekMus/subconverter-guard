@@ -11,6 +11,7 @@ mod geo;
 mod guard;
 mod ip;
 mod models;
+mod node_mask;
 mod nodes;
 mod parser;
 mod proxy;

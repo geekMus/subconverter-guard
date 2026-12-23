@@ -223,6 +223,58 @@ export interface RuntimeSettings {
   shortLinkCreatePerMinute: number;
   remoteConfigs: RemoteConfigItem[];
   remoteConfigTagPalette: string[];
+  nodeMaskEnabled: boolean;
+  nodeMaskPublicBaseUrl: string;
+}
+
+export interface NodeMaskEvent {
+  at: number;
+  stage: string;
+  label: string;
+  detail?: string | null;
+}
+
+export interface NodeMaskTask {
+  id: number;
+  startedAt: number;
+  updatedAt: number;
+  finishedAt: number | null;
+  status: "running" | "success" | "failed" | string;
+  stage: string;
+  stageLabel: string;
+  progress: number;
+  target: string;
+  shortCode: string | null;
+  sourceCount: number | null;
+  nodeCount: number | null;
+  backendName: string | null;
+  durationMs: number | null;
+  error: string | null;
+  events: NodeMaskEvent[];
+}
+
+export interface NodeMaskStats {
+  totalTasks: number;
+  succeeded: number;
+  failed: number;
+  nodesMasked: number;
+  activeTasks: number;
+  tokensActive: number;
+  bytesActive: number;
+  tokensCreated: number;
+  callbackHits: number;
+  tokensRemoved: number;
+  tokensExpired: number;
+}
+
+export interface NodeMaskStatus {
+  enabled: boolean;
+  publicBaseUrl: string;
+  callbackPathPrefix: string;
+  requiresReachableDomain: boolean;
+  active: NodeMaskTask[];
+  recent: NodeMaskTask[];
+  stats: NodeMaskStats;
 }
 
 export interface ShortLinkRecord {

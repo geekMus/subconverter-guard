@@ -28,6 +28,7 @@ import type {
   InstallConverterInput,
   IpGeoInfo,
   LogStorageStats,
+  NodeMaskStatus,
   PaginatedResponse,
   RequestLogRecord,
   RoutingSettings,
@@ -208,6 +209,8 @@ export const api = {
     }),
   deleteShortLink: (id: number) =>
     request<{ ok: boolean }>(`/api/admin/short-links/${id}`, { method: "DELETE" }),
+
+  nodeMaskStatus: () => request<NodeMaskStatus>("/api/admin/node-mask/status"),
 
   getSettings: () => request<RuntimeSettings>("/api/admin/settings"),
   saveSettings: (settings: RuntimeSettings) =>
