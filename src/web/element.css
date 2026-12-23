@@ -996,9 +996,10 @@ html.dark {
 
 /* Message toast */
 .el-message.st-el-message {
+  --el-message-bg-color: var(--st-bg);
   border-color: var(--st-line);
   border-radius: var(--st-r-md);
-  background: var(--st-bg);
+  background-color: var(--st-bg);
   box-shadow: var(--st-shadow-3);
 }
 .el-message.st-el-message .el-message__content {

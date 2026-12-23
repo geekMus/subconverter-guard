@@ -1601,11 +1601,20 @@ html.pub-textarea-resizing body {
   color: var(--pub-btn-primary-ink);
 }
 
-/* Element message */
+/* Element message：使用不透明实色背景，避免透出页面内容 */
 .el-message {
+  --el-message-bg-color: var(--pub-card-bg);
   min-width: 0;
+  border-color: var(--pub-line);
   border-radius: 10px;
+  background-color: var(--pub-card-bg);
+  background-color: color-mix(in srgb, var(--el-message-text-color, var(--pub-muted)) 8%, var(--pub-card-bg));
+  box-shadow: var(--pub-shadow);
   font-size: 13px;
+}
+
+.el-message .el-message__content {
+  color: var(--pub-ink);
 }
 
 /* Responsive */
