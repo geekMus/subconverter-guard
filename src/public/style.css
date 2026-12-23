@@ -650,7 +650,7 @@ html.pub-textarea-resizing body {
 }
 
 .pub-select-popper .el-select-dropdown__wrap {
-  max-height: min(334px, calc(100vh - 196px));
+  max-height: min(440px, calc(100dvh - 220px));
   overscroll-behavior: contain;
 }
 
@@ -1722,6 +1722,10 @@ html.pub-textarea-resizing body {
   .pub-footer {
     margin-top: 16px;
     padding: 0 4px;
+  }
+
+  .pub-select-popper .el-select-dropdown__wrap {
+    max-height: min(380px, 48dvh, calc(100dvh - 200px));
   }
 }
 

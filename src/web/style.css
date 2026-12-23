@@ -1379,7 +1379,7 @@
     grid-template-columns: minmax(0, 1.75fr) minmax(300px, 1fr);
     align-items: stretch;
     gap: 10px;
-    min-height: 290px;
+    min-height: 320px;
   }
   .st-overview-card {
     display: flex;
@@ -1391,7 +1391,7 @@
     display: flex;
     flex: 1 1 auto;
     flex-direction: column;
-    min-height: 220px;
+    min-height: 260px;
     padding: 4px 12px 10px;
   }
   .st-chart-legend {
@@ -1458,7 +1458,7 @@
     flex: 1 1 0;
     grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 10px;
-    min-height: 200px;
+    min-height: 220px;
   }
   .st-ranking-card {
     display: flex;

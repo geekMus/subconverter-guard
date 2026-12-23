@@ -520,9 +520,12 @@
   }
 
   .st-overview-chart {
-    min-height: 240px;
+    min-height: 300px;
   }
   .st-timeline {
+    min-height: 280px;
+  }
+  .st-overview-backend {
     min-height: 220px;
   }
   .st-timeline svg .chart-axis {
@@ -1173,5 +1176,14 @@
   .el-input-number.st-el-number.is-controls-right .el-input__wrapper {
     padding-left: 12px;
     padding-right: 12px;
+  }
+}
+
+@media (min-width: 640px) and (max-width: 1023px) {
+  .st-overview-chart {
+    min-height: 280px;
+  }
+  .st-overview-backend {
+    min-height: 220px;
   }
 }
