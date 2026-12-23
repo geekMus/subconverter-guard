@@ -52,6 +52,7 @@ const statusError = shallowRef("");
 const settingsError = shallowRef("");
 const saveError = shallowRef("");
 const detailTaskId = shallowRef<number | null>(null);
+const detailOpen = shallowRef(false);
 const principleOpen = shallowRef(false);
 const taskDetails = ref<Record<number, NodeMaskTask>>({});
 const detailLoading = ref<Record<number, boolean>>({});
@@ -271,17 +272,24 @@ async function loadTaskDetail(id: number, force = false) {
 
 function openTaskDetail(task: NodeMaskTask) {
   detailTaskId.value = task.id;
+  detailOpen.value = true;
   if (task.status !== "running" && (task.status !== "failed" || hasDetailsData(task))) {
     void loadTaskDetail(task.id);
   }
 }
 
 function closeTaskDetail() {
-  detailTaskId.value = null;
+  detailOpen.value = false;
+}
+
+// 等待关闭过渡结束再清空详情数据，避免关闭动画中内容提前消失
+function onDetailClosed() {
+  if (!detailOpen.value) detailTaskId.value = null;
 }
 
 function handleDetailOpen(open: boolean) {
-  if (!open) closeTaskDetail();
+  if (open) detailOpen.value = true;
+  else closeTaskDetail();
 }
 
 function validateBaseUrl(raw: string): string {
@@ -761,11 +769,12 @@ onBeforeUnmount(() => {
     </UiDialog>
 
     <UiDialog
-      :open="detailTaskId !== null"
+      :open="detailOpen"
       title="脱敏详情"
       :description="detailDialogDescription"
       size="xl"
       @update:open="handleDetailOpen"
+      @closed="onDetailClosed"
     >
       <template #icon>
         <span class="nm-dialog-icon nm-dialog-icon--teal"><FileDiff class="h-4 w-4" /></span>

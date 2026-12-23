@@ -36,7 +36,9 @@ const emit = defineEmits<{
 
 const items = ref<SubscriptionInsight[]>([]);
 const urlDialogItem = ref<SubscriptionInsight | null>(null);
+const urlDialogOpen = ref(false);
 const detailItem = ref<SubscriptionInsight | null>(null);
+const detailOpen = ref(false);
 const detailLog = ref<RequestLogRecord | null>(null);
 const detailLogs = ref<RequestLogRecord[]>([]);
 const detailActiveId = ref<number | null>(null);
@@ -300,6 +302,15 @@ function firstUrl(item: SubscriptionInsight): string {
 
 function openUrlDialog(item: SubscriptionInsight) {
   urlDialogItem.value = item;
+  urlDialogOpen.value = true;
+}
+
+function closeUrlDialog() {
+  urlDialogOpen.value = false;
+}
+
+function onUrlDialogClosed() {
+  if (!urlDialogOpen.value) urlDialogItem.value = null;
 }
 
 function selectDetailLog(log: RequestLogRecord) {
@@ -566,6 +577,7 @@ function resetSnapshotState() {
 
 function openDetail(item: SubscriptionInsight) {
   const seq = ++detailSeq;
+  detailOpen.value = true;
   detailItem.value = item;
   detailLog.value = null;
   detailLogs.value = [];
@@ -628,7 +640,11 @@ function openDetail(item: SubscriptionInsight) {
 }
 
 function closeDetail() {
+  detailOpen.value = false;
   detailSeq += 1;
+}
+
+function clearDetailData() {
   detailItem.value = null;
   detailLog.value = null;
   detailLogs.value = [];
@@ -638,6 +654,19 @@ function closeDetail() {
   detailLoading.value = false;
   detailLogsLoading.value = false;
   resetSnapshotState();
+}
+
+// 等待关闭过渡结束再清空详情数据，避免关闭动画中内容提前消失
+function onDetailClosed() {
+  if (!detailOpen.value) clearDetailData();
+}
+
+function onDetailOpenChange(open: boolean) {
+  if (open) {
+    detailOpen.value = true;
+  } else {
+    closeDetail();
+  }
 }
 
 function banFromDetail(payload: { type: BlacklistType; pattern: string; reason: string }) {
@@ -1051,11 +1080,12 @@ onMounted(() => {
     </div>
 
     <UiDialog
-      :open="Boolean(urlDialogItem)"
+      :open="urlDialogOpen"
       title="订阅地址"
       :description="urlDialogItem ? `订阅 ID：${urlDialogItem.subId} · 共 ${urlDialogItem.subUrls.length} 个地址` : undefined"
       size="xl"
-      @update:open="(open) => !open && (urlDialogItem = null)"
+      @update:open="(open) => (open ? (urlDialogOpen = true) : closeUrlDialog())"
+      @closed="onUrlDialogClosed"
     >
       <div v-if="urlDialogItem" class="space-y-2.5">
         <div
@@ -1082,11 +1112,12 @@ onMounted(() => {
     </UiDialog>
 
     <UiDialog
-      :open="detailItem !== null"
+      :open="detailOpen"
       title="订阅详情"
       :description="detailItem ? '订阅 ID：' + detailItem.subId + ' · 最近请求 ' + formatFullTime(detailItem.lastSeen) : undefined"
       size="xl"
-      @update:open="(open) => !open && closeDetail()"
+      @update:open="onDetailOpenChange"
+      @closed="onDetailClosed"
     >
       <div v-if="detailItem" class="space-y-6 text-xs">
         <div class="flex flex-wrap items-center gap-2">

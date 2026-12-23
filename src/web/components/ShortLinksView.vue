@@ -280,6 +280,7 @@ async function submitCreate() {
 
 // Detail / edit dialog
 const selected = ref<ShortLinkRecord | null>(null);
+const detailOpen = ref(false);
 const editError = ref("");
 const savingEdit = ref(false);
 const renewing = ref(false);
@@ -295,11 +296,25 @@ function syncEditForm(link: ShortLinkRecord) {
 function openDetail(link: ShortLinkRecord) {
   selected.value = link;
   syncEditForm(link);
+  detailOpen.value = true;
 }
 
 function closeDetail() {
   if (savingEdit.value || renewing.value) return;
-  selected.value = null;
+  detailOpen.value = false;
+}
+
+function onDetailOpenChange(open: boolean) {
+  if (open) {
+    detailOpen.value = true;
+  } else {
+    closeDetail();
+  }
+}
+
+// 等待关闭过渡结束再清空详情数据，避免关闭动画中内容提前消失
+function onDetailClosed() {
+  if (!detailOpen.value) selected.value = null;
 }
 
 function replaceLink(updated: ShortLinkRecord) {
@@ -388,7 +403,10 @@ async function confirmDelete() {
   deleting.value = true;
   try {
     await api.deleteShortLink(target.id);
-    if (selected.value?.id === target.id) selected.value = null;
+    if (selected.value?.id === target.id) {
+      if (detailOpen.value) detailOpen.value = false;
+      else selected.value = null;
+    }
     pendingDelete.value = null;
     emit("notify", "短链已删除", "ok");
     if (items.value.length === 1 && page.value > 1) page.value -= 1;
@@ -703,11 +721,12 @@ onBeforeUnmount(() => {
       </UiDialog>
 
       <UiDialog
-        :open="selected !== null"
+        :open="detailOpen"
         size="lg"
         :title="selected ? `短链详情 · /d/${selected.code}` : '短链详情'"
         :description="selected ? `创建于 ${formatFullTime(selected.createdAt)}` : undefined"
-        @update:open="(value) => !value && closeDetail()"
+        @update:open="onDetailOpenChange"
+        @closed="onDetailClosed"
       >
         <div v-if="selected" class="st-shortlink-detail space-y-6">
           <div class="flex flex-wrap items-center gap-2">

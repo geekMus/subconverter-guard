@@ -178,6 +178,7 @@ const pageSize = useTablePageSize();
 const loading = ref(true);
 const ready = ref(false);
 const selected = ref<RequestLogRecord | null>(null);
+const detailOpen = ref(false);
 const liveEnabled = ref(true);
 const sseConnected = ref(false);
 const confirmClearOpen = ref(false);
@@ -383,6 +384,20 @@ watch(
   },
 );
 
+function openDetail(log: RequestLogRecord) {
+  selected.value = log;
+  detailOpen.value = true;
+}
+
+function closeDetail() {
+  detailOpen.value = false;
+}
+
+// 等待关闭过渡结束再清空详情数据，避免关闭动画中内容提前消失
+function onDetailClosed() {
+  if (!detailOpen.value) selected.value = null;
+}
+
 function requestClearLogs() {
   confirmClearOpen.value = true;
 }
@@ -392,6 +407,7 @@ async function confirmClearLogs() {
   try {
     const res = await api.pruneLogs();
     emit("notify", `已清空 ${res.deleted} 条日志`, "ok");
+    detailOpen.value = false;
     selected.value = null;
     confirmClearOpen.value = false;
     fetchLogs(1);
@@ -628,7 +644,7 @@ onBeforeUnmount(() => {
         fill
         clickable-rows
         row-class="group"
-        @row-click="(row) => (selected = row)"
+        @row-click="openDetail"
       >
         <template #cell-time="{ row }">
           <span class="sm:hidden">{{ formatClock(row.ts) }}</span>
@@ -705,7 +721,7 @@ onBeforeUnmount(() => {
               title="查看详情"
               aria-label="查看详情"
               class="st-el-icon-btn"
-              @click.stop="selected = row"
+              @click.stop="openDetail(row)"
             >
               <Eye class="h-3.5 w-3.5" />
             </el-button>
@@ -724,7 +740,7 @@ onBeforeUnmount(() => {
             clickable
             :active="selected?.id === row.id"
             aria-label="查看请求详情"
-            @click="selected = row"
+            @click="openDetail(row)"
           >
             <template #title>
               <el-tag class="st-pill st-pill--dot" :class="ACTION_META[row.action].className">
@@ -761,7 +777,7 @@ onBeforeUnmount(() => {
               </span>
             </div>
             <template #footer>
-              <UiButton variant="quiet" size="sm" @click="selected = row">
+              <UiButton variant="quiet" size="sm" @click="openDetail(row)">
                 <Eye class="h-3.5 w-3.5" />
                 查看详情
               </UiButton>
@@ -795,11 +811,12 @@ onBeforeUnmount(() => {
 
     <!-- Detail modal -->
     <UiDialog
-      :open="selected !== null"
+      :open="detailOpen"
       size="xl"
       :title="selected ? '请求详情 #' + selected.id : '请求详情'"
       :description="selected ? formatFullTime(selected.ts) : undefined"
-      @update:open="(value) => !value && (selected = null)"
+      @update:open="detailOpen = $event"
+      @closed="onDetailClosed"
     >
       <RequestLogDetail
         v-if="selected"
@@ -825,7 +842,7 @@ onBeforeUnmount(() => {
             <ShieldBan class="h-3.5 w-3.5" />
             封禁该 IP
           </UiButton>
-          <UiButton variant="quiet" size="sm" @click="selected = null">关闭</UiButton>
+          <UiButton variant="quiet" size="sm" @click="closeDetail">关闭</UiButton>
         </div>
       </template>
     </UiDialog>
