@@ -45,7 +45,7 @@ bun run check:rust
 bun run test
 ```
 
-**未通过不要提交。** CI 会在推送 `dev` 与 PR 上重跑全部闸门，PR 必须全绿。因环境限制确实无法运行的项目，必须在 PR 中如实说明，不能声称已通过。工具链版本与构建前置（`dist/web` 等）见 [docs/development.md](docs/development.md)。
+**未通过不要提交。** CI 会在推送 `dev` 与 PR 上重跑全部闸门，PR 必须全绿。因环境限制确实无法运行的项目，必须在 PR 中如实说明，不能声称已通过。工具链版本与构建前置（`dist/web`、`dist/public`）见 [docs/development.md](docs/development.md)。
 
 ---
 

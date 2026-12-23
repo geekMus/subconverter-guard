@@ -14,8 +14,9 @@
   "scripts": {
     "dev": "bun scripts/dev.ts",
     "dev:web": "vite --config vite.config.ts",
+    "dev:public": "vite --config vite.public.config.ts",
     "dev:server": "bun scripts/dev-server.ts",
-    "build:web": "vite build --config vite.config.ts",
+    "build:web": "vite build --config vite.config.ts && vite build --config vite.public.config.ts",
     "build:server": "cargo build --release",
     "build": "bun run build:web && bun run build:server",
     "typecheck": "vue-tsc -p tsconfig.web.json --noEmit",

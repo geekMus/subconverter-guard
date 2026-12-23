@@ -1,0 +1,821 @@
+/* ---------------------------------------------------------------------------
+   Admin clarity layer (loaded after Element Plus / responsive rules)
+   Improves hierarchy, contrast, control sizes and spacing across cards,
+   tables, forms and dialogs without changing page logic.
+   --------------------------------------------------------------------------- */
+
+.st-main {
+  padding: 20px 22px;
+}
+
+.st-page,
+.st-settings-page,
+.st-page--fill.st-page--list {
+  gap: 16px;
+}
+
+/* Cards */
+.st-card {
+  border-color: var(--st-line);
+  border-radius: 14px;
+  background: var(--st-bg);
+  box-shadow: var(--st-shadow-2);
+}
+
+.st-card-head {
+  align-items: center;
+  gap: 12px;
+  padding: 14px 18px;
+  background: var(--st-bg);
+  border-bottom-color: var(--st-line);
+}
+
+.st-card-title,
+.st-section-title {
+  color: var(--st-ink);
+  font-size: 15px;
+  font-weight: 650;
+  letter-spacing: -0.015em;
+}
+
+.st-card-meta {
+  margin-top: 3px;
+  color: var(--st-ink-3);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.st-toolbar-card {
+  padding: 14px 16px;
+}
+
+.st-table-card {
+  border-radius: 14px;
+}
+
+.st-log-meta,
+.st-shortlink-meta {
+  padding: 11px 14px;
+  border: 1px solid var(--st-line);
+  border-radius: 10px;
+  background: var(--st-bg);
+  color: var(--st-ink-2);
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+.st-log-meta {
+  padding: 11px 14px;
+}
+
+.st-table-footer {
+  padding: 12px 16px;
+  border-top: 1px solid var(--st-line);
+}
+
+/* Typography helpers */
+.st-label {
+  margin-bottom: 5px;
+  color: var(--st-ink);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.st-hint {
+  color: var(--st-ink-3);
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+.st-field-error {
+  margin-top: 5px;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.st-filter-field {
+  gap: 6px;
+}
+
+.st-filter-label {
+  color: var(--st-ink-2);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0;
+}
+
+.st-toolbar-actions {
+  border-left-color: var(--st-line);
+}
+
+.st-rule-title {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0;
+  color: var(--st-ink-2);
+  font-size: 12px;
+  font-weight: 650;
+  letter-spacing: 0.01em;
+  line-height: 1.45;
+}
+
+.st-rule-title::before {
+  content: "";
+  flex: none;
+  width: 3px;
+  height: 12px;
+  border-radius: 999px;
+  background: var(--st-brand);
+  opacity: 0.82;
+}
+
+/* Slightly larger secondary text inside page and dialogs */
+.st-main [class*="text-[10"],
+.st-el-dialog [class*="text-[10"] {
+  font-size: 11.5px;
+}
+
+.st-main [class*="text-[11"],
+.st-el-dialog [class*="text-[11"] {
+  font-size: 12px;
+}
+
+/* Settings cards: neutral surfaces, color kept on icons */
+.st-settings-grid {
+  gap: 16px;
+}
+
+.st-settings-section {
+  border-color: var(--st-line);
+  border-radius: 14px;
+  background: var(--st-bg);
+}
+
+.st-settings-section-head {
+  padding: 14px 18px;
+  border-bottom-color: var(--st-line);
+  background: var(--st-bg);
+}
+
+.st-settings-section-head h3 {
+  color: var(--st-ink);
+  font-size: 14.5px;
+  font-weight: 650;
+}
+
+.st-settings-section-body {
+  padding: 18px;
+}
+
+.st-settings-section .st-settings-block {
+  padding: 14px;
+  border-color: var(--st-line);
+  border-radius: 10px;
+  background: var(--st-bg-soft);
+}
+
+.st-settings-section .st-settings-block-title {
+  color: var(--st-ink);
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.st-settings-section .st-settings-block-desc {
+  margin-top: 3px;
+  color: var(--st-ink-3);
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+/* Tags */
+.el-tag.st-pill {
+  height: 22px;
+  padding: 0 8px;
+  font-size: 11.5px;
+  font-weight: 550;
+}
+
+.el-tag.st-pill.st-pill--compact {
+  height: 21px;
+  padding: 0 7px;
+  font-size: 11px;
+}
+
+/* Tables */
+.st-data-table .el-table {
+  --el-table-header-bg-color: color-mix(in srgb, var(--st-bg-soft) 88%, var(--st-line));
+  --el-table-header-text-color: var(--st-ink-2);
+  --el-table-row-hover-bg-color: color-mix(in srgb, var(--st-brand) 6%, var(--st-bg-soft));
+}
+
+.st-data-table .el-table th.el-table__cell {
+  padding: 11px 0;
+  border-bottom: 1px solid var(--st-line-2);
+  background: color-mix(in srgb, var(--st-bg-soft) 88%, var(--st-line));
+  color: var(--st-ink-2);
+  font-size: 12px;
+  font-weight: 650;
+  letter-spacing: 0.01em;
+}
+
+.st-data-table .el-table td.el-table__cell {
+  padding: 11px 0;
+  border-bottom-color: var(--st-line);
+}
+
+.st-data-table .el-table .cell {
+  padding: 0 14px;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+/* 表头保持单行，避免窄列中的中文表头被拆成竖排 */
+.st-data-table .el-table th.el-table__cell .cell {
+  white-space: nowrap;
+}
+
+.st-data-table .el-table__row {
+  transition: background-color 120ms var(--st-ease);
+}
+
+.st-table thead th {
+  padding: 10px 14px;
+  color: var(--st-ink-2);
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.st-table tbody td {
+  padding: 11px 14px;
+  font-size: 13px;
+}
+
+/* Form controls and buttons */
+.el-input {
+  --el-input-height: 34px;
+  font-size: 13px;
+}
+
+.el-input__wrapper {
+  padding: 0 10px;
+  border-radius: 8px;
+  box-shadow: 0 0 0 1px var(--st-line-2) inset;
+}
+
+.el-input__inner {
+  height: 32px;
+  font-size: 13px;
+}
+
+.el-textarea {
+  font-size: 13px;
+}
+
+.el-textarea__inner {
+  padding: 9px 11px;
+  border-radius: 8px;
+  box-shadow: 0 0 0 1px var(--st-line-2) inset;
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.st-el-select .el-select__wrapper {
+  min-height: 34px;
+  padding: 0 10px;
+  border-radius: 8px;
+}
+
+.st-el-select .el-select__selected-item,
+.st-el-select .el-select__input,
+.st-el-select .el-select__placeholder {
+  font-size: 13px;
+}
+
+.el-input-number.st-el-number .el-input__wrapper {
+  padding-left: 10px;
+  padding-right: 10px;
+}
+
+.el-button.st-btn {
+  height: 34px;
+  padding: 0 12px;
+  border-radius: 8px;
+  font-size: 12.5px;
+  font-weight: 550;
+}
+
+.el-button.st-btn.st-btn--sm {
+  height: 30px;
+  padding: 0 10px;
+  font-size: 12px;
+}
+
+.el-button.st-btn.st-btn--lg {
+  height: 40px;
+  padding: 0 16px;
+  font-size: 13.5px;
+}
+
+.el-button.st-btn.st-btn--icon {
+  width: 34px;
+  padding: 0;
+}
+
+.el-button.st-el-icon-btn {
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+}
+
+.el-button.st-version-pill {
+  display: inline-flex;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: 5px;
+  align-self: center;
+  min-width: 0;
+  max-width: 100%;
+  height: 24px;
+  margin: 0;
+  padding: 0 8px;
+  overflow: hidden;
+  border: 1px solid var(--st-line);
+  border-radius: 999px;
+  background: var(--st-bg-soft);
+  color: var(--st-ink-3);
+  font-family: var(--st-font-mono);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1;
+}
+
+.el-button.st-version-pill > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  overflow: hidden;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .el-button.st-version-pill:hover {
+    border-color: color-mix(in srgb, var(--st-brand) 32%, var(--st-line));
+    background: var(--st-bg);
+    color: var(--st-ink-2);
+  }
+}
+
+.el-button.st-version-pill:focus-visible {
+  outline: 2px solid var(--st-brand);
+  outline-offset: 2px;
+}
+
+.el-button.st-version-pill--update {
+  border-color: color-mix(in srgb, var(--st-brand) 40%, var(--st-line));
+  background: var(--st-brand-soft);
+  color: var(--st-brand-text);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .el-button.st-version-pill--update:hover {
+    border-color: var(--st-brand);
+    background: var(--st-brand-soft);
+    color: var(--st-brand-text);
+  }
+}
+
+.el-button.st-conv-card-task-link {
+  flex: none;
+  height: auto;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--st-brand-text);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .el-button.st-conv-card-task-link:hover {
+    background: transparent;
+    color: var(--st-brand-text);
+    text-decoration: underline;
+  }
+}
+
+.el-button.st-conv-card-task-link:focus-visible {
+  outline: 2px solid var(--st-brand);
+  outline-offset: 2px;
+}
+
+.el-button.st-task-item > span {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  width: 100%;
+}
+
+.el-button.st-task-console-btn > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.el-button.st-brand-avatar > span {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+}
+
+.el-button.st-brand-avatar-reset > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+/* Mobile semantic list buttons (Element Plus) */
+.st-mobile-list .el-button.st-mobile-item-btn {
+  display: block;
+  width: 100%;
+  height: auto;
+  min-height: 0;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-weight: inherit;
+  line-height: inherit;
+  text-align: left;
+  white-space: normal;
+  justify-content: flex-start;
+}
+
+.st-mobile-list .el-button.st-mobile-item-btn > span {
+  display: block;
+  width: 100%;
+  min-width: 0;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .st-mobile-list .el-button.st-mobile-item-btn:hover,
+  .st-mobile-list .el-button.st-mobile-item-btn:focus {
+    background: transparent;
+    color: inherit;
+  }
+}
+
+.st-mobile-list .el-button.st-mobile-item-btn:active {
+  background: var(--st-bg-soft);
+}
+
+.st-mobile-list .el-button.st-mobile-item-btn.st-mobile-item-btn--active {
+  padding: 8px;
+  margin: -8px;
+  background: var(--st-brand-soft);
+}
+
+.st-mobile-list .el-button.st-mobile-node-toggle {
+  display: block;
+  width: 100%;
+  height: auto;
+  min-height: 0;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-weight: inherit;
+  line-height: inherit;
+  text-align: left;
+  white-space: normal;
+  justify-content: flex-start;
+}
+
+.st-mobile-list .el-button.st-mobile-node-toggle > span {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  min-width: 0;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .st-mobile-list .el-button.st-mobile-node-toggle:hover,
+  .st-mobile-list .el-button.st-mobile-node-toggle:focus {
+    background: transparent;
+    color: inherit;
+  }
+}
+
+/* Dialogs */
+.st-el-dialog.el-dialog {
+  max-height: min(94dvh, 860px);
+  border-color: var(--st-line);
+  border-radius: 16px;
+  box-shadow:
+    0 24px 72px -24px rgba(0, 0, 0, 0.48),
+    var(--st-shadow-2);
+}
+
+.st-el-dialog .st-dialog-head {
+  align-items: flex-start;
+  gap: 14px;
+  padding: 18px 22px 16px;
+  border-bottom: 1px solid var(--st-line);
+  background: var(--st-bg);
+}
+
+.st-dialog-title {
+  color: var(--st-ink);
+  font-size: 16px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+  line-height: 1.4;
+}
+
+.st-dialog-heading-copy p,
+.st-dialog-description {
+  margin-top: 3px;
+  color: var(--st-ink-3);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+.el-button.st-el-icon-btn.st-dialog-close {
+  width: 34px;
+  height: 34px;
+  margin: -4px -6px 0 0;
+  border: 1px solid transparent;
+  border-radius: 9px;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .el-button.st-el-icon-btn.st-dialog-close:hover {
+    border-color: var(--st-line);
+    background: var(--st-bg-soft);
+  }
+}
+
+.st-el-dialog .st-dialog-body {
+  padding: 20px 22px;
+  background: var(--st-bg);
+  overscroll-behavior: contain;
+}
+
+.st-el-dialog .st-dialog-body .text-xs {
+  font-size: 13px;
+}
+
+.st-el-dialog .st-dialog-body code.mono {
+  font-size: 12px;
+  line-height: 1.65;
+}
+
+.st-el-dialog .st-dialog-body pre {
+  font-size: 12px;
+  line-height: 1.65;
+}
+
+.st-el-dialog .st-dialog-body .st-settings-block {
+  padding: 14px;
+  border-color: var(--st-line);
+  border-radius: 10px;
+  background: var(--st-bg-soft);
+}
+
+.st-el-dialog .st-dialog-body .st-el-icon-btn.h-7.w-7 {
+  width: 32px;
+  height: 32px;
+}
+
+.st-el-dialog .st-dialog-message {
+  font-size: 13.5px;
+  line-height: 1.65;
+}
+
+.st-el-dialog .st-dialog-foot {
+  gap: 8px;
+  padding: 14px 22px;
+  border-top: 1px solid var(--st-line);
+  background: var(--st-bg-soft);
+}
+
+.st-el-dialog .st-dialog-foot .el-button.st-btn {
+  height: 36px;
+  padding: 0 14px;
+  font-size: 13px;
+}
+
+/* Mobile refinements */
+@media (max-width: 1023px) {
+  .st-main {
+    padding: 16px;
+  }
+
+  .st-card-head {
+    padding: 13px 16px;
+  }
+
+  .st-settings-section-head {
+    padding: 13px 16px;
+  }
+
+  .st-settings-section-body {
+    padding: 16px;
+  }
+
+  .st-data-table .el-table .cell {
+    padding: 0 10px;
+    font-size: 12.5px;
+  }
+
+  .st-data-table .el-table th.el-table__cell {
+    padding: 10px 0;
+    font-size: 12px;
+  }
+
+  .st-data-table .el-table td.el-table__cell {
+    padding: 10px 0;
+  }
+}
+
+@media (max-width: 639px) {
+  .st-main {
+    padding: 12px 12px 20px;
+  }
+
+  .st-page,
+  .st-settings-page,
+  .st-page--fill.st-page--list {
+    gap: 12px;
+  }
+
+  .st-card {
+    border-radius: 12px;
+  }
+
+  .st-card-head {
+    padding: 12px 14px;
+  }
+
+  .st-card-title,
+  .st-section-title,
+  .st-settings-section-head h3 {
+    font-size: 14.5px;
+  }
+
+  .st-toolbar-card {
+    padding: 12px;
+  }
+
+  .st-settings-section-body {
+    padding: 14px;
+  }
+
+  .st-log-meta {
+    padding: 10px 12px;
+    font-size: 12px;
+  }
+
+  .st-toolbar-card .el-button.st-btn {
+    height: 38px;
+  }
+
+  .st-data-table .el-table .cell {
+    padding: 0 6px;
+    font-size: 13px;
+    line-height: 1.5;
+  }
+
+  .st-data-table .el-table th.el-table__cell {
+    padding: 10px 0;
+    font-size: 12.5px;
+  }
+
+  .st-data-table .el-table td.el-table__cell {
+    padding: 10px 0;
+  }
+
+  .st-mobile-list-item {
+    padding: 14px;
+  }
+
+  .st-mobile-list .el-button.st-el-icon-btn {
+    width: 40px;
+    height: 40px;
+  }
+
+  .st-el-dialog.el-dialog {
+    max-height: 92dvh;
+  }
+
+  .st-el-dialog .st-dialog-head {
+    padding: 15px 16px 13px;
+  }
+
+  .st-el-dialog .st-dialog-body {
+    padding: 16px;
+  }
+
+  .st-el-dialog .st-dialog-foot {
+    padding: 12px 16px;
+  }
+
+  .st-el-dialog .st-dialog-foot .el-button.st-btn {
+    height: 40px;
+    padding: 0 14px;
+    font-size: 13.5px;
+  }
+
+  .st-el-dialog .st-dialog-body .st-el-icon-btn.h-7.w-7 {
+    width: 36px;
+    height: 36px;
+  }
+
+  .st-dialog-title {
+    font-size: 16.5px;
+  }
+
+  .el-button.st-version-pill {
+    height: 26px;
+    padding: 0 9px;
+  }
+}
+
+/* 触摸设备：去除系统点击高亮，避免粘滞 hover 形成色块背景 */
+*,
+*::before,
+*::after {
+  -webkit-tap-highlight-color: transparent;
+}
+
+@media (hover: none) {
+  :root {
+    --el-border-color-hover: var(--el-border-color) !important;
+  }
+
+  .el-button {
+    --el-button-hover-text-color: var(--el-button-text-color) !important;
+    --el-button-hover-bg-color: var(--el-button-bg-color) !important;
+    --el-button-hover-border-color: var(--el-button-border-color) !important;
+    --el-button-hover-link-text-color: var(--el-button-text-color) !important;
+  }
+
+  .el-button.is-text:not(.is-disabled):hover {
+    background-color: transparent;
+  }
+
+  .el-button.is-text:not(.is-disabled).is-has-bg:hover {
+    background-color: var(--el-fill-color-light);
+  }
+
+  .el-input,
+  .el-textarea {
+    --el-input-hover-border-color: var(--st-line) !important;
+  }
+
+  .st-el-select {
+    --el-border-color-hover: var(--st-line-2) !important;
+  }
+
+  .el-menu {
+    --el-menu-hover-bg-color: transparent !important;
+  }
+
+  .el-table {
+    --el-table-row-hover-bg-color: transparent !important;
+  }
+
+  .el-select-dropdown__item.is-hovering:not(.is-selected) {
+    background: transparent;
+    color: var(--st-ink-2);
+  }
+
+  .st-el-segmented {
+    --el-segmented-item-hover-bg-color: transparent !important;
+    --el-segmented-item-hover-color: var(--el-segmented-color) !important;
+  }
+
+  .el-upload-list__item:hover {
+    background-color: transparent;
+  }
+}
+
+@media (hover: none) and (max-width: 639px) {
+  .st-seg-scroll .el-segmented__item:not(.is-selected):not(:active):hover {
+    background: var(--st-bg);
+    color: var(--st-ink-3);
+  }
+}
+

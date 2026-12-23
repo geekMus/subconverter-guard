@@ -10,8 +10,9 @@ use crate::models::{
     AuditLogRecord, BackendRecord, BlacklistEntry, BlacklistInput,
     BlacklistPatch, BlacklistType, DashboardStats, IpGeoInfo, LogStorageStats, NewRequestLog,
     PaginatedResponse, RequestAction, RequestLogRecord, RoutingSettings, RuntimeSettings,
-    StorageTableStat, SubscriptionInsight, SubscriptionNodeRecord, SubscriptionSnapshotDetail,
-    SubscriptionSnapshotSummary, SubscriptionUserInfo, TimeBucket, TopItem,
+    ShortLinkRecord, StorageTableStat, SubscriptionInsight, SubscriptionNodeRecord,
+    SubscriptionSnapshotDetail, SubscriptionSnapshotSummary, SubscriptionUserInfo, TimeBucket,
+    TopItem,
 };
 
 #[derive(Debug, Default)]
@@ -46,7 +47,7 @@ pub struct DatabaseUsage {
     pub in_memory: bool,
 }
 
-const STORAGE_TABLES: [&str; 9] = [
+const STORAGE_TABLES: [&str; 10] = [
     "request_logs",
     "admin_audit",
     "ip_geo",
@@ -56,6 +57,7 @@ const STORAGE_TABLES: [&str; 9] = [
     "backends",
     "settings",
     "admin_remember_tokens",
+    "short_links",
 ];
 
 fn like_pattern(raw: &str) -> String {
@@ -206,6 +208,34 @@ fn settings_pairs(settings: &RuntimeSettings) -> Vec<(&'static str, String)> {
         (
             "snapshotMaxTotalMb",
             serde_json::to_string(&settings.snapshot_max_total_mb).unwrap(),
+        ),
+        (
+            "shortLinkEnabled",
+            serde_json::to_string(&settings.short_link_enabled).unwrap(),
+        ),
+        (
+            "shortLinkDefaultTtlDays",
+            serde_json::to_string(&settings.short_link_default_ttl_days).unwrap(),
+        ),
+        (
+            "shortLinkSlidingRenewal",
+            serde_json::to_string(&settings.short_link_sliding_renewal).unwrap(),
+        ),
+        (
+            "shortLinkPublicBaseUrl",
+            serde_json::to_string(&settings.short_link_public_base_url).unwrap(),
+        ),
+        (
+            "shortLinkCreatePerMinute",
+            serde_json::to_string(&settings.short_link_create_per_minute).unwrap(),
+        ),
+        (
+            "remoteConfigs",
+            serde_json::to_string(&settings.remote_configs).unwrap(),
+        ),
+        (
+            "remoteConfigTagPalette",
+            serde_json::to_string(&settings.remote_config_tag_palette).unwrap(),
         ),
     ]
 }
@@ -382,6 +412,25 @@ fn map_log_row(row: &Row<'_>) -> rusqlite::Result<RequestLogRecord> {
             .and_then(|s| serde_json::from_str(&s).ok())
             .unwrap_or_default(),
         cache_status: row.get("cache_status").unwrap_or(None),
+        short_code: row.get("short_code").unwrap_or(None),
+        resolved_url: row.get("resolved_url").unwrap_or(None),
+    })
+}
+
+fn map_short_link_row(row: &Row<'_>) -> rusqlite::Result<ShortLinkRecord> {
+    let enabled: i64 = row.get("enabled")?;
+    Ok(ShortLinkRecord {
+        id: row.get("id")?,
+        code: row.get("code")?,
+        target_path: row.get("target_path")?,
+        note: row.get("note")?,
+        ttl_days: row.get("ttl_days")?,
+        enabled: enabled == 1,
+        expires_at: row.get("expires_at")?,
+        created_at: row.get("created_at")?,
+        updated_at: row.get("updated_at")?,
+        last_accessed_at: row.get("last_accessed_at")?,
+        access_count: row.get("access_count")?,
     })
 }
 
@@ -641,6 +690,23 @@ impl GuardDatabase {
             );
 
             CREATE INDEX IF NOT EXISTS idx_nodes_snapshot ON subscription_nodes(snapshot_id, position);
+
+            CREATE TABLE IF NOT EXISTS short_links (
+              id INTEGER PRIMARY KEY AUTOINCREMENT,
+              code TEXT NOT NULL UNIQUE,
+              target_path TEXT NOT NULL,
+              note TEXT NOT NULL DEFAULT '',
+              ttl_days INTEGER NOT NULL,
+              enabled INTEGER NOT NULL DEFAULT 1,
+              expires_at INTEGER NOT NULL,
+              created_at INTEGER NOT NULL,
+              updated_at INTEGER NOT NULL,
+              last_accessed_at INTEGER,
+              access_count INTEGER NOT NULL DEFAULT 0
+            );
+
+            CREATE INDEX IF NOT EXISTS idx_short_links_expires ON short_links (expires_at);
+            CREATE INDEX IF NOT EXISTS idx_short_links_created ON short_links (created_at DESC);
             ",
         )?;
 
@@ -674,6 +740,8 @@ impl GuardDatabase {
         ensure_column(&conn, "request_logs", "cache_status", "TEXT")?;
         ensure_column(&conn, "request_logs", "response_kind", "TEXT")?;
         ensure_column(&conn, "request_logs", "node_count", "INTEGER")?;
+        ensure_column(&conn, "request_logs", "short_code", "TEXT")?;
+        ensure_column(&conn, "request_logs", "resolved_url", "TEXT")?;
         ensure_column(
             &conn,
             "backends",
@@ -713,6 +781,10 @@ impl GuardDatabase {
         let attempts_json =
             serde_json::to_string(&entry.attempts).unwrap_or_else(|_| "[]".into());
 
+        let resolved_url = entry
+            .resolved_url
+            .as_deref()
+            .map(|value| truncate_chars(value, 8192));
         conn.execute(
             "INSERT INTO request_logs (
                 ts, client_ip, user_agent, method, path, query_raw, request_url, target, config_url,
@@ -720,13 +792,13 @@ impl GuardDatabase {
                 status_code, upstream_status, latency_ms, response_bytes, action,
                 matched_rule_id, matched_rule_type, matched_rule_value, error_message, userinfo_json,
                 backend_id, backend_name, attempt_count, failover, attempts_json, cache_status,
-                response_kind, node_count
+                response_kind, node_count, short_code, resolved_url
             ) VALUES (
                 ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9,
                 ?10, ?11, ?12,
                 ?13, ?14, ?15, ?16, ?17,
                 ?18, ?19, ?20, ?21, ?22,
-                ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?30
+                ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?30, ?31, ?32
             )",
             params![
                 entry.ts,
@@ -759,6 +831,8 @@ impl GuardDatabase {
                 entry.cache_status,
                 entry.response_kind,
                 entry.node_count.map(i64::from),
+                entry.short_code,
+                resolved_url,
             ],
         )?;
         let id = conn.last_insert_rowid();
@@ -795,6 +869,8 @@ impl GuardDatabase {
             failover: entry.failover,
             attempts: entry.attempts,
             cache_status: entry.cache_status,
+            short_code: entry.short_code,
+            resolved_url: entry.resolved_url,
         })
     }
 
@@ -858,11 +934,11 @@ impl GuardDatabase {
         }
         if let Some(q) = filter.q.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
             clauses.push(
-                "(client_ip LIKE ? ESCAPE '\\' OR path LIKE ? ESCAPE '\\' OR query_raw LIKE ? ESCAPE '\\' OR request_url LIKE ? ESCAPE '\\' OR sub_ids_json LIKE ? ESCAPE '\\' OR sub_urls_json LIKE ? ESCAPE '\\' OR sub_domains_json LIKE ? ESCAPE '\\' OR user_agent LIKE ? ESCAPE '\\' OR config_url LIKE ? ESCAPE '\\' OR backend_name LIKE ? ESCAPE '\\' OR error_message LIKE ? ESCAPE '\\')"
+                "(client_ip LIKE ? ESCAPE '\\' OR path LIKE ? ESCAPE '\\' OR query_raw LIKE ? ESCAPE '\\' OR request_url LIKE ? ESCAPE '\\' OR sub_ids_json LIKE ? ESCAPE '\\' OR sub_urls_json LIKE ? ESCAPE '\\' OR sub_domains_json LIKE ? ESCAPE '\\' OR user_agent LIKE ? ESCAPE '\\' OR config_url LIKE ? ESCAPE '\\' OR backend_name LIKE ? ESCAPE '\\' OR error_message LIKE ? ESCAPE '\\' OR short_code LIKE ? ESCAPE '\\' OR resolved_url LIKE ? ESCAPE '\\')"
                     .into(),
             );
             let pat = like_pattern(q);
-            for _ in 0..11 {
+            for _ in 0..13 {
                 values.push(Box::new(pat.clone()));
             }
         }
@@ -965,6 +1041,273 @@ impl GuardDatabase {
     pub fn clear_all_logs(&self) -> rusqlite::Result<usize> {
         let conn = self.conn.lock().expect("db mutex poisoned");
         conn.execute("DELETE FROM request_logs", [])
+    }
+
+    pub fn list_short_links(
+        &self,
+        query: &str,
+        status: &str,
+        page: i64,
+        page_size: i64,
+        now: i64,
+    ) -> rusqlite::Result<PaginatedResponse<ShortLinkRecord>> {
+        let conn = self.conn.lock().expect("db mutex poisoned");
+        let page = page.max(1);
+        let page_size = page_size.clamp(1, 200);
+        let mut clauses: Vec<String> = Vec::new();
+        let mut values: Vec<Box<dyn ToSql>> = Vec::new();
+
+        let keyword = query.trim();
+        if !keyword.is_empty() {
+            clauses.push(
+                "(code LIKE ? ESCAPE '\\' OR target_path LIKE ? ESCAPE '\\' OR note LIKE ? ESCAPE '\\')"
+                    .into(),
+            );
+            let pat = like_pattern(keyword);
+            for _ in 0..3 {
+                values.push(Box::new(pat.clone()));
+            }
+        }
+        match status.trim().to_ascii_lowercase().as_str() {
+            "active" => {
+                clauses.push("enabled = 1 AND expires_at > ?".into());
+                values.push(Box::new(now));
+            }
+            "expired" => {
+                clauses.push("enabled = 1 AND expires_at <= ?".into());
+                values.push(Box::new(now));
+            }
+            "disabled" => {
+                clauses.push("enabled = 0".into());
+            }
+            _ => {}
+        }
+        let where_sql = if clauses.is_empty() {
+            String::new()
+        } else {
+            format!("WHERE {}", clauses.join(" AND "))
+        };
+        let total: i64 = conn.query_row(
+            &format!("SELECT COUNT(*) FROM short_links {where_sql}"),
+            params_from_iter(values.iter().map(|v| v.as_ref())),
+            |r| r.get(0),
+        )?;
+        let offset = (page - 1).saturating_mul(page_size);
+        values.push(Box::new(page_size));
+        values.push(Box::new(offset));
+        let sql = format!(
+            "SELECT * FROM short_links {where_sql} ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?"
+        );
+        let mut stmt = conn.prepare(&sql)?;
+        let items = stmt
+            .query_map(
+                params_from_iter(values.iter().map(|v| v.as_ref())),
+                map_short_link_row,
+            )?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok(PaginatedResponse {
+            items,
+            total,
+            page,
+            page_size,
+        })
+    }
+
+    pub fn get_short_link_by_id(&self, id: i64) -> rusqlite::Result<Option<ShortLinkRecord>> {
+        let conn = self.conn.lock().expect("db mutex poisoned");
+        conn.query_row(
+            "SELECT * FROM short_links WHERE id = ?1",
+            [id],
+            map_short_link_row,
+        )
+        .optional()
+    }
+
+    pub fn get_short_link_by_code(&self, code: &str) -> rusqlite::Result<Option<ShortLinkRecord>> {
+        let conn = self.conn.lock().expect("db mutex poisoned");
+        conn.query_row(
+            "SELECT * FROM short_links WHERE code = ?1",
+            [code],
+            map_short_link_row,
+        )
+        .optional()
+    }
+
+    pub fn insert_short_link(
+        &self,
+        code: &str,
+        target_path: &str,
+        note: &str,
+        ttl_days: i64,
+        expires_at: i64,
+        now: i64,
+    ) -> rusqlite::Result<ShortLinkRecord> {
+        let conn = self.conn.lock().expect("db mutex poisoned");
+        conn.execute(
+            "INSERT INTO short_links (code, target_path, note, ttl_days, enabled, expires_at, created_at, updated_at)
+             VALUES (?1, ?2, ?3, ?4, 1, ?5, ?6, ?6)",
+            params![code, target_path, note, ttl_days, expires_at, now],
+        )?;
+        let id = conn.last_insert_rowid();
+        Ok(ShortLinkRecord {
+            id,
+            code: code.to_string(),
+            target_path: target_path.to_string(),
+            note: note.to_string(),
+            ttl_days,
+            enabled: true,
+            expires_at,
+            created_at: now,
+            updated_at: now,
+            last_accessed_at: None,
+            access_count: 0,
+        })
+    }
+
+    /// Public short link generation is stable for an unchanged conversion:
+    /// reuse the oldest active link for the target when one exists, otherwise
+    /// insert a new record with the supplied candidate code. Returns Ok(None)
+    /// only when the candidate code already exists (caller retries with a new
+    /// random code). The lookup and insert share the DB mutex, so concurrent
+    /// requests cannot create duplicate active links for the same target.
+    pub fn reuse_or_insert_public_short_link(
+        &self,
+        code: &str,
+        target_path: &str,
+        ttl_days: i64,
+        expires_at: i64,
+        now: i64,
+    ) -> rusqlite::Result<Option<(ShortLinkRecord, bool)>> {
+        let conn = self.conn.lock().expect("db mutex poisoned");
+        let existing = conn
+            .query_row(
+                "SELECT * FROM short_links
+                 WHERE target_path = ?1 AND enabled = 1 AND expires_at > ?2
+                 ORDER BY created_at ASC, id ASC
+                 LIMIT 1",
+                params![target_path, now],
+                map_short_link_row,
+            )
+            .optional()?;
+        if let Some(record) = existing {
+            return Ok(Some((record, true)));
+        }
+        let code_used: i64 = conn.query_row(
+            "SELECT COUNT(*) FROM short_links WHERE code = ?1",
+            [code],
+            |row| row.get(0),
+        )?;
+        if code_used > 0 {
+            return Ok(None);
+        }
+        conn.execute(
+            "INSERT INTO short_links (code, target_path, note, ttl_days, enabled, expires_at, created_at, updated_at)
+             VALUES (?1, ?2, '', ?3, 1, ?4, ?5, ?5)",
+            params![code, target_path, ttl_days, expires_at, now],
+        )?;
+        let id = conn.last_insert_rowid();
+        Ok(Some((
+            ShortLinkRecord {
+                id,
+                code: code.to_string(),
+                target_path: target_path.to_string(),
+                note: String::new(),
+                ttl_days,
+                enabled: true,
+                expires_at,
+                created_at: now,
+                updated_at: now,
+                last_accessed_at: None,
+                access_count: 0,
+            },
+            false,
+        )))
+    }
+
+    /// Record a valid public hit and, when sliding renewal is enabled, extend
+    /// expiry to now + ttl. Expiry writes are throttled by 60 seconds so busy
+    /// short links don't cause an extra write on every single request.
+    pub fn touch_short_link_access(
+        &self,
+        code: &str,
+        now: i64,
+        renew: bool,
+    ) -> rusqlite::Result<Option<ShortLinkRecord>> {
+        let conn = self.conn.lock().expect("db mutex poisoned");
+        let Some(mut record) = conn
+            .query_row(
+                "SELECT * FROM short_links WHERE code = ?1",
+                [code],
+                map_short_link_row,
+            )
+            .optional()?
+        else {
+            return Ok(None);
+        };
+        if !record.enabled || record.expires_at <= now {
+            return Ok(None);
+        }
+
+        let ttl_days = record.ttl_days.clamp(1, 3650);
+        let candidate_expiry = now.saturating_add(ttl_days.saturating_mul(86_400_000));
+        let persist_expiry =
+            renew && candidate_expiry > record.expires_at.saturating_add(60_000);
+        let next_expiry = if persist_expiry {
+            candidate_expiry
+        } else {
+            record.expires_at
+        };
+        let next_updated_at = if persist_expiry {
+            now
+        } else {
+            record.updated_at
+        };
+        conn.execute(
+            "UPDATE short_links
+             SET access_count = access_count + 1,
+                 last_accessed_at = ?1,
+                 expires_at = ?2,
+                 updated_at = ?3
+             WHERE id = ?4",
+            params![now, next_expiry, next_updated_at, record.id],
+        )?;
+        record.access_count = record.access_count.saturating_add(1);
+        record.last_accessed_at = Some(now);
+        record.expires_at = next_expiry;
+        record.updated_at = next_updated_at;
+        Ok(Some(record))
+    }
+
+    pub fn update_short_link(
+        &self,
+        id: i64,
+        note: &str,
+        enabled: bool,
+        ttl_days: i64,
+        expires_at: i64,
+        now: i64,
+    ) -> rusqlite::Result<Option<ShortLinkRecord>> {
+        let conn = self.conn.lock().expect("db mutex poisoned");
+        let changed = conn.execute(
+            "UPDATE short_links
+             SET note = ?1, enabled = ?2, ttl_days = ?3, expires_at = ?4, updated_at = ?5
+             WHERE id = ?6",
+            params![note, enabled as i64, ttl_days, expires_at, now, id],
+        )?;
+        if changed == 0 {
+            return Ok(None);
+        }
+        conn.query_row(
+            "SELECT * FROM short_links WHERE id = ?1",
+            [id],
+            map_short_link_row,
+        )
+        .optional()
+    }
+
+    pub fn delete_short_link(&self, id: i64) -> rusqlite::Result<bool> {
+        let conn = self.conn.lock().expect("db mutex poisoned");
+        Ok(conn.execute("DELETE FROM short_links WHERE id = ?1", [id])? > 0)
     }
 
     pub fn clear_audit_logs(&self) -> rusqlite::Result<usize> {
@@ -1585,6 +1928,41 @@ impl GuardDatabase {
                 &map,
                 "snapshotMaxTotalMb",
                 defaults.snapshot_max_total_mb,
+            ),
+            short_link_enabled: parse_field(
+                &map,
+                "shortLinkEnabled",
+                defaults.short_link_enabled,
+            ),
+            short_link_default_ttl_days: parse_field(
+                &map,
+                "shortLinkDefaultTtlDays",
+                defaults.short_link_default_ttl_days,
+            ),
+            short_link_sliding_renewal: parse_field(
+                &map,
+                "shortLinkSlidingRenewal",
+                defaults.short_link_sliding_renewal,
+            ),
+            short_link_public_base_url: parse_field(
+                &map,
+                "shortLinkPublicBaseUrl",
+                defaults.short_link_public_base_url.clone(),
+            ),
+            short_link_create_per_minute: parse_field(
+                &map,
+                "shortLinkCreatePerMinute",
+                defaults.short_link_create_per_minute,
+            ),
+            remote_configs: parse_field(
+                &map,
+                "remoteConfigs",
+                defaults.remote_configs.clone(),
+            ),
+            remote_config_tag_palette: parse_field(
+                &map,
+                "remoteConfigTagPalette",
+                defaults.remote_config_tag_palette.clone(),
             ),
         }
     }
@@ -2578,6 +2956,8 @@ mod tests {
             failover: false,
             attempts: Vec::new(),
             cache_status: None,
+            short_code: None,
+            resolved_url: None,
         }
     }
 
@@ -2971,5 +3351,253 @@ mod tests {
             raw.push(suffix);
             let _ = std::fs::remove_file(std::path::PathBuf::from(raw));
         }
+    }
+
+    #[test]
+    fn short_links_crud_listing_renewal_and_settings_roundtrip() {
+        let db = GuardDatabase::open(":memory:").unwrap();
+        let day = 86_400_000_i64;
+        let t0 = 1_800_000_000_000_i64;
+
+        let active = db
+            .insert_short_link(
+                "abc23456",
+                "/sub?target=clash&url=https%3A%2F%2Fexample.com%2Fsub",
+                "main link",
+                90,
+                t0 + 90 * day,
+                t0,
+            )
+            .unwrap();
+        assert_eq!(active.access_count, 0);
+        let expired = db
+            .insert_short_link(
+                "expired2",
+                "/sub?target=singbox&url=https%3A%2F%2Fexample.com%2Fsub",
+                "",
+                30,
+                t0 - 1,
+                t0 - 30 * day,
+            )
+            .unwrap();
+        assert_eq!(expired.code, "expired2");
+
+        let all = db.list_short_links("", "", 1, 20, t0).unwrap();
+        assert_eq!(all.total, 2);
+        let only_active = db.list_short_links("", "active", 1, 20, t0).unwrap();
+        assert_eq!(only_active.total, 1);
+        assert_eq!(only_active.items[0].code, "abc23456");
+        let only_expired = db.list_short_links("", "expired", 1, 20, t0).unwrap();
+        assert_eq!(only_expired.total, 1);
+        assert_eq!(only_expired.items[0].code, "expired2");
+        let search = db.list_short_links("main", "", 1, 20, t0).unwrap();
+        assert_eq!(search.total, 1);
+
+        // Remaining one day -> a valid hit renews to the link's full 90 days.
+        let near_expiry = db
+            .insert_short_link(
+                "renew234",
+                "/sub?target=clash&url=https%3A%2F%2Fexample.com%2Fsub",
+                "",
+                90,
+                t0 + day,
+                t0,
+            )
+            .unwrap();
+        let touched = db
+            .touch_short_link_access("renew234", t0 + day / 2, true)
+            .unwrap()
+            .unwrap();
+        assert_eq!(touched.access_count, 1);
+        assert_eq!(touched.last_accessed_at, Some(t0 + day / 2));
+        assert_eq!(touched.expires_at, near_expiry.expires_at.max(t0 + day / 2 + 90 * day));
+        // Within 60 seconds the expiry write is throttled, but the hit is counted.
+        let touched_again = db
+            .touch_short_link_access("renew234", t0 + day / 2 + 1_000, true)
+            .unwrap()
+            .unwrap();
+        assert_eq!(touched_again.access_count, 2);
+        assert_eq!(touched_again.expires_at, touched.expires_at);
+        // Renewal disabled keeps expiry unchanged.
+        let no_renew = db
+            .touch_short_link_access("abc23456", t0 + day, false)
+            .unwrap()
+            .unwrap();
+        assert_eq!(no_renew.expires_at, active.expires_at);
+        assert_eq!(no_renew.access_count, 1);
+        // Expired links cannot be revived through public hits.
+        assert!(db.touch_short_link_access("expired2", t0, true).unwrap().is_none());
+
+        let updated = db
+            .update_short_link(active.id, "renamed", false, 45, t0 + 45 * day, t0 + 2 * day)
+            .unwrap()
+            .unwrap();
+        assert_eq!(updated.note, "renamed");
+        assert!(!updated.enabled);
+        assert_eq!(updated.ttl_days, 45);
+        assert_eq!(updated.expires_at, t0 + 45 * day);
+        assert!(db.touch_short_link_access("abc23456", t0 + 3 * day, true).unwrap().is_none());
+        let disabled = db.list_short_links("", "disabled", 1, 20, t0 + 3 * day).unwrap();
+        assert_eq!(disabled.total, 1);
+        assert_eq!(disabled.items[0].id, active.id);
+        assert!(db.delete_short_link(active.id).unwrap());
+        assert!(!db.delete_short_link(active.id).unwrap());
+        assert!(db.get_short_link_by_id(active.id).unwrap().is_none());
+
+        let mut settings = RuntimeSettings::default();
+        assert!(settings.short_link_enabled);
+        assert_eq!(settings.short_link_default_ttl_days, 90);
+        assert!(settings.short_link_sliding_renewal);
+        assert_eq!(settings.short_link_create_per_minute, 10);
+        settings.short_link_enabled = false;
+        settings.short_link_default_ttl_days = 45;
+        settings.short_link_sliding_renewal = false;
+        settings.short_link_public_base_url = "https://sub.example.com".into();
+        settings.short_link_create_per_minute = 7;
+        db.save_settings(&settings).unwrap();
+        let loaded = db.load_settings(&RuntimeSettings::default());
+        assert!(!loaded.short_link_enabled);
+        assert_eq!(loaded.short_link_default_ttl_days, 45);
+        assert!(!loaded.short_link_sliding_renewal);
+        assert_eq!(loaded.short_link_public_base_url, "https://sub.example.com");
+        assert_eq!(loaded.short_link_create_per_minute, 7);
+        assert!(db.get_table_stats().iter().any(|t| t.key == "short_links"));
+    }
+
+    #[test]
+    fn settings_remote_configs_roundtrip_and_explicit_empty_list_persists() {
+        let db = GuardDatabase::open(":memory:").unwrap();
+        let mut settings = RuntimeSettings::default();
+        assert_eq!(settings.remote_configs.len(), 96);
+        assert_eq!(db.load_settings(&RuntimeSettings::default()).remote_configs.len(), 96);
+
+        settings.remote_configs = vec![
+            crate::models::RemoteConfigItem {
+                group: "自定义".into(),
+                label: "我的配置".into(),
+                url: "https://example.com/custom.ini".into(),
+                tags: vec![crate::models::RemoteConfigTag {
+                    text: "推荐".into(),
+                    color: "#2563eb".into(),
+                }],
+            },
+            crate::models::RemoteConfigItem {
+                group: "自定义".into(),
+                label: "备用配置".into(),
+                url: "https://example.com/backup.ini".into(),
+                tags: vec![],
+            },
+        ];
+        settings.remote_config_tag_palette = vec!["#112233".into(), "#445566".into()];
+        db.save_settings(&settings).unwrap();
+        let loaded = db.load_settings(&RuntimeSettings::default());
+        assert_eq!(loaded.remote_configs, settings.remote_configs);
+        assert_eq!(loaded.remote_config_tag_palette, settings.remote_config_tag_palette);
+
+        settings.remote_configs.clear();
+        db.save_settings(&settings).unwrap();
+        let cleared = db.load_settings(&RuntimeSettings::default());
+        assert!(cleared.remote_configs.is_empty());
+    }
+
+    #[test]
+    fn public_short_link_reuse_matches_active_target_and_skips_inactive() {
+        let db = GuardDatabase::open(":memory:").unwrap();
+        let day = 86_400_000_i64;
+        let t0 = 1_800_000_000_000_i64;
+        let target = "/sub?target=clash&url=https%3A%2F%2Fexample.com%2Fsub";
+
+        let created = db
+            .reuse_or_insert_public_short_link("fresh123", target, 90, t0 + 90 * day, t0)
+            .unwrap()
+            .unwrap();
+        assert!(!created.1);
+        assert_eq!(created.0.code, "fresh123");
+
+        // Same target returns the oldest active link and keeps its expiry untouched.
+        let reused = db
+            .reuse_or_insert_public_short_link("other789", target, 90, t0 + 120 * day, t0 + 5 * day)
+            .unwrap()
+            .unwrap();
+        assert!(reused.1);
+        assert_eq!(reused.0.code, "fresh123");
+        assert_eq!(reused.0.expires_at, t0 + 90 * day);
+
+        // A different target with a colliding candidate code asks the caller to retry.
+        let conflict = db
+            .reuse_or_insert_public_short_link(
+                "fresh123",
+                "/sub?target=clash&url=https%3A%2F%2Fexample.com%2Fother",
+                90,
+                t0 + 90 * day,
+                t0,
+            )
+            .unwrap();
+        assert!(conflict.is_none());
+
+        // Expired links are ignored and replaced with a new active record.
+        let expired_target = "/sub?target=clash&url=https%3A%2F%2Fexample.com%2Fexpired";
+        db.insert_short_link("oldcode1", expired_target, "", 30, t0 - 1, t0 - 30 * day)
+            .unwrap();
+        let after_expiry = db
+            .reuse_or_insert_public_short_link("newcode1", expired_target, 45, t0 + 45 * day, t0)
+            .unwrap()
+            .unwrap();
+        assert!(!after_expiry.1);
+        assert_eq!(after_expiry.0.code, "newcode1");
+
+        // Disabled links are ignored even while unexpired.
+        let active = db.get_short_link_by_code("fresh123").unwrap().unwrap();
+        db.update_short_link(active.id, "", false, 90, t0 + 90 * day, t0 + day)
+            .unwrap();
+        let after_disable = db
+            .reuse_or_insert_public_short_link("afterdis", target, 90, t0 + 90 * day, t0 + 2 * day)
+            .unwrap()
+            .unwrap();
+        assert!(!after_disable.1);
+        assert_eq!(after_disable.0.code, "afterdis");
+    }
+
+    #[test]
+    fn request_log_short_link_fields_roundtrip_and_search() {
+        let db = GuardDatabase::open(":memory:").unwrap();
+        let now = now_ms();
+        let mut entry = sample_log(now);
+        entry.path = "/d/abc23456".into();
+        entry.query_raw = String::new();
+        entry.request_url = "http://127.0.0.1/d/abc23456".into();
+        entry.short_code = Some("abc23456".into());
+        entry.resolved_url = Some(
+            "http://127.0.0.1/sub?target=clash&url=https%3A%2F%2Fexample.com%2Fsub".into(),
+        );
+        let stored = db.insert_log(entry).unwrap();
+        assert_eq!(stored.short_code.as_deref(), Some("abc23456"));
+        assert!(stored
+            .resolved_url
+            .as_deref()
+            .unwrap()
+            .contains("/sub?target=clash"));
+        let detail = db.get_log_by_id(stored.id).unwrap().unwrap();
+        assert_eq!(detail.path, "/d/abc23456");
+        assert_eq!(detail.short_code.as_deref(), Some("abc23456"));
+        let found = db
+            .query_logs(&LogQueryFilter {
+                q: Some("abc23456".into()),
+                page: 1,
+                page_size: 20,
+                ..Default::default()
+            })
+            .unwrap();
+        assert_eq!(found.total, 1);
+        assert_eq!(found.items[0].id, stored.id);
+        let found_by_target = db
+            .query_logs(&LogQueryFilter {
+                q: Some("example.com".into()),
+                page: 1,
+                page_size: 20,
+                ..Default::default()
+            })
+            .unwrap();
+        assert_eq!(found_by_target.total, 1);
     }
 }

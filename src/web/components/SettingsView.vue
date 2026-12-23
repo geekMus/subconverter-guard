@@ -1,52 +1,22 @@
 <script setup lang="ts">
 import type { LogStorageStats, RuntimeSettings } from "@shared/types";
-import { Camera, Database, Layers, MapPin, Palette, RefreshCw, RotateCcw, Tag, Zap } from "lucide-vue-next";
+import { Database, Layers, MapPin, RefreshCw, Zap } from "lucide-vue-next";
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 import { api } from "../api";
-import { applyBranding } from "../branding";
 import { useDraft } from "../composables/useDraft";
 import { formatBytes, formatInterval, formatTime } from "../format";
-import BrandMark from "./ui/BrandMark.vue";
+import { DEFAULT_SETTINGS } from "../settingsDefaults";
 import DraftSaveBar from "./ui/DraftSaveBar.vue";
+import UiButton from "./ui/UiButton.vue";
 import UiPageLoading from "./ui/UiPageLoading.vue";
 import UiSelect from "./ui/UiSelect.vue";
 import UiSwitch from "./ui/UiSwitch.vue";
-import UiButton from "./ui/UiButton.vue";
-
-const props = defineProps<{
-  version?: string;
-}>();
 
 const emit = defineEmits<{
   notify: [msg: string, tone?: "ok" | "err"];
   dirtyChange: [dirty: boolean, count: number];
   openConverters: [];
 }>();
-
-const DEFAULT_SETTINGS: RuntimeSettings = {
-  rateLimitEnabled: true,
-  rateLimitMax: 60,
-  rateLimitWindowSec: 60,
-  autoBanEnabled: false,
-  autoBanThreshold: 120,
-  autoBanDurationMin: 60,
-  logRetentionDays: 30,
-  logMaxRows: 200000,
-  subIdRateLimitEnabled: false,
-  subIdRateLimitMax: 120,
-  subIdRateLimitWindowSec: 60,
-  trustProxy: false,
-  trustedProxies: "127.0.0.1,::1",
-  versionProvider: "",
-  brandName: "Subgate",
-  brandIcon: "",
-  geoMode: "online",
-  geoLocalDbPath: "",
-  snapshotEnabled: true,
-  snapshotRetentionDays: 30,
-  snapshotMaxCount: 1000,
-  snapshotMaxTotalMb: 200,
-};
 
 const GEO_MODE_OPTIONS = [
   { value: "online", label: "在线查询（默认）" },
@@ -71,8 +41,6 @@ const fieldErrors = reactive<Record<string, string>>({});
 const saveError = ref("");
 
 const VALIDATED_FIELDS = [
-  "brandName",
-  "brandIcon",
   "rateLimitWindowSec",
   "rateLimitMax",
   "autoBanThreshold",
@@ -149,164 +117,12 @@ async function focusFirstError() {
 }
 
 const logStorage = ref<LogStorageStats | null>(null);
-const brandIconInput = ref<HTMLInputElement | null>(null);
-const brandIconProcessing = ref(false);
-const brandIconDragging = ref(false);
-const brandPreviewName = computed(() => form.brandName.trim() || "Subgate");
-
-function pickBrandIcon() {
-  brandIconInput.value?.click();
-}
-
-function readBlobAsDataUrl(blob: Blob) {
-  return new Promise<string>((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result || ""));
-    reader.onerror = () => reject(new Error("读取图片失败"));
-    reader.readAsDataURL(blob);
-  });
-}
-
-function loadImageElement(src: string) {
-  return new Promise<HTMLImageElement>((resolve, reject) => {
-    const img = new Image();
-    img.onload = () => resolve(img);
-    img.onerror = () => reject(new Error("无法解析图片"));
-    img.src = src;
-  });
-}
-
-type BrandIconKind = "png" | "jpeg" | "webp" | "gif" | "avif" | "ico" | "svg" | "unknown";
-
-function detectBrandIconKind(bytes: Uint8Array, mime: string): BrandIconKind {
-  const startsWith = (sig: number[], offset = 0) =>
-    sig.every((value, index) => bytes[offset + index] === value);
-  if (startsWith([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])) return "png";
-  if (startsWith([0xff, 0xd8, 0xff])) return "jpeg";
-  if (startsWith([0x47, 0x49, 0x46, 0x38])) return "gif";
-  if (startsWith([0x52, 0x49, 0x46, 0x46]) && startsWith([0x57, 0x45, 0x42, 0x50], 8)) return "webp";
-  if (startsWith([0x00, 0x00, 0x01, 0x00])) return "ico";
-  if (bytes.length >= 12 && String.fromCharCode(...bytes.slice(4, 8)) === "ftyp") {
-    const brands = [String.fromCharCode(...bytes.slice(8, 12))];
-    for (let offset = 16; offset + 4 <= Math.min(bytes.length, 64); offset += 4) {
-      brands.push(String.fromCharCode(...bytes.slice(offset, offset + 4)));
-    }
-    if (brands.includes("avif") || brands.includes("avis")) return "avif";
-  }
-  const head = new TextDecoder("utf-8", { fatal: false })
-    .decode(bytes.slice(0, 512))
-    .replace(/^\uFEFF/, "")
-    .trimStart();
-  if (
-    head.startsWith("<svg") ||
-    ((head.startsWith("<?xml") || head.startsWith("<!--") || mime === "image/svg+xml") &&
-      head.includes("<svg"))
-  ) {
-    return "svg";
-  }
-  return "unknown";
-}
-
-const BRAND_ICON_MIMES: Record<Exclude<BrandIconKind, "unknown" | "svg">, string> = {
-  png: "image/png",
-  jpeg: "image/jpeg",
-  webp: "image/webp",
-  gif: "image/gif",
-  avif: "image/avif",
-  ico: "image/x-icon",
-};
-
-const BRAND_ICON_FORMAT_HINT = "图标仅支持 PNG、JPG、WebP、SVG、ICO、GIF 或 AVIF 图片";
-
-function renderBrandIconPng(img: HTMLImageElement, size: number) {
-  if (!img.naturalWidth || !img.naturalHeight) throw new Error("无法解析图片尺寸");
-  const canvas = document.createElement("canvas");
-  canvas.width = size;
-  canvas.height = size;
-  const ctx = canvas.getContext("2d");
-  if (!ctx) throw new Error("浏览器不支持图片处理");
-  const scale = Math.max(size / img.naturalWidth, size / img.naturalHeight);
-  const width = img.naturalWidth * scale;
-  const height = img.naturalHeight * scale;
-  ctx.clearRect(0, 0, size, size);
-  ctx.drawImage(img, (size - width) / 2, (size - height) / 2, width, height);
-  return canvas.toDataURL("image/png");
-}
-
-async function processBrandIcon(file: File) {
-  if (file.size > 2 * 1024 * 1024) {
-    emit("notify", "图标文件不能超过 2 MB", "err");
-    return;
-  }
-  brandIconProcessing.value = true;
-  try {
-    const bytes = new Uint8Array(await file.arrayBuffer());
-    const kind = detectBrandIconKind(bytes, file.type);
-    let dataUrl = "";
-    if (kind === "svg") {
-      dataUrl = await readBlobAsDataUrl(new Blob([bytes], { type: "image/svg+xml" }));
-    } else if (kind === "ico") {
-      const raw = await readBlobAsDataUrl(new Blob([bytes], { type: "image/x-icon" }));
-      try {
-        const img = await loadImageElement(raw);
-        dataUrl = renderBrandIconPng(img, 128);
-      } catch {
-        dataUrl = raw;
-      }
-    } else if (kind !== "unknown") {
-      const raw = await readBlobAsDataUrl(new Blob([bytes], { type: BRAND_ICON_MIMES[kind] }));
-      const img = await loadImageElement(raw);
-      dataUrl = renderBrandIconPng(img, 128);
-    } else {
-      emit("notify", BRAND_ICON_FORMAT_HINT, "err");
-      return;
-    }
-    if (!/^data:image\/(png|svg\+xml|x-icon);base64,/.test(dataUrl)) {
-      throw new Error("不支持的图片格式");
-    }
-    if (dataUrl.length > 280000) {
-      emit("notify", "图标处理后的体积仍然过大，请换一张更简洁的图片", "err");
-      return;
-    }
-    form.brandIcon = dataUrl;
-    emit("notify", "图标已更新，保存设置后生效", "ok");
-  } catch (err) {
-    emit("notify", "图标处理失败：" + (err instanceof Error ? err.message : "未知错误"), "err");
-  } finally {
-    brandIconProcessing.value = false;
-  }
-}
-
-async function onBrandIconChange(event: Event) {
-  const input = event.target as HTMLInputElement;
-  const file = input.files?.[0];
-  input.value = "";
-  if (file) await processBrandIcon(file);
-}
-
-async function onBrandIconDrop(event: DragEvent) {
-  brandIconDragging.value = false;
-  const file = event.dataTransfer?.files?.[0];
-  if (file) await processBrandIcon(file);
-}
-
-function resetBrandIcon() {
-  form.brandIcon = "";
-  emit("notify", "已恢复默认图标，保存设置后生效", "ok");
-}
 
 const geoModeValue = computed({
   get: () => form.geoMode,
   set: (value: string) => {
     form.geoMode = value as RuntimeSettings["geoMode"];
   },
-});
-
-const versionPreview = computed(() => {
-  const version = (props.version || "unknown").trim();
-  const provider = form.versionProvider.trim();
-  const core = `subgate v${version}`;
-  return provider ? `${core} provided by ${provider}` : core;
 });
 
 watch(
@@ -331,7 +147,6 @@ async function loadSettings() {
   try {
     const [settings] = await Promise.all([api.getSettings(), loadLogStorage()]);
     commitSettings(settings);
-    applyBranding(settings);
     loaded.value = true;
   } catch (err) {
     const message = err instanceof Error ? err.message : "未知错误";
@@ -364,10 +179,8 @@ function collectSettingsErrors(): Record<string, string> {
   if (!inRange(f.logRetentionDays, 1, 3650)) errors.logRetentionDays = "日志最长保留天数需为 1–3650 的整数";
   if (!inRange(f.logMaxRows, 1000, 10000000)) errors.logMaxRows = "日志最大保留条数需为 1000–10000000 的整数";
   if (f.trustProxy && !f.trustedProxies.trim()) {
-    errors.trustedProxies = "开启信任反向代理时至少填写一个可信代理 IP 或网段";
+    errors.trustedProxies = "启用信任反向代理时，至少填写一个可信代理 IP 或网段";
   }
-  if ([...f.brandName.trim()].length > 32) errors.brandName = "站点名称最多 32 个字符";
-  if (f.brandIcon && f.brandIcon.length > 300000) errors.brandIcon = "站点图标数据过大，请压缩后再上传";
   if (!["online", "local", "auto", "off"].includes(f.geoMode)) errors.geoMode = "归属地查询模式无效";
   if (f.geoMode === "local" && !f.geoLocalDbPath.trim()) {
     errors.geoLocalDbPath = "「仅本地」模式需要填写本地 IP 数据库路径";
@@ -421,7 +234,6 @@ async function save() {
   try {
     const saved = await api.saveSettings(settingsPayload());
     commitSettings(saved);
-    applyBranding(saved);
     emit("notify", "设置已保存并立即生效", "ok");
     void loadLogStorage();
   } catch (err) {
@@ -430,11 +242,7 @@ async function save() {
       ? "trustedProxies"
       : /归属地|数据库路径|IP 数据库/.test(message)
         ? "geoLocalDbPath"
-        : /图标/.test(message)
-          ? "brandIcon"
-          : /站点名称|品牌名称/.test(message)
-            ? "brandName"
-            : null;
+        : null;
     if (field) {
       clearFieldErrors();
       fieldErrors[field] = message;
@@ -469,13 +277,12 @@ onMounted(() => {
       :dirty="settingsDirty"
       :dirty-count="dirtyCount"
       :saving="saving"
-      hint="保存后立即生效 · 可按 Ctrl/⌘ + S 快速保存"
+      hint="保存后立即生效，支持 Ctrl/⌘ + S 快捷保存"
       compact-hint="保存后立即生效"
       save-label="保存设置"
       @save="save"
       @reset="discardChanges"
     />
-
 
     <UiPageLoading v-if="loadingSettings && !loaded" label="正在加载设置..." />
 
@@ -500,80 +307,6 @@ onMounted(() => {
           show-icon
           class="st-el-alert lg:col-span-2"
         />
-        <section id="settings-brand" class="st-card st-settings-section lg:col-span-2">
-          <header class="st-settings-section-head">
-            <div class="st-settings-head-main">
-              <span class="st-head-icon st-head-icon--teal"><Palette class="h-3.5 w-3.5" /></span>
-              <h3>站点品牌</h3>
-            </div>
-          </header>
-          <div class="st-settings-section-body">
-            <div class="st-brand-editor">
-              <div class="st-brand-editor-preview" :class="{ 'is-dragging': brandIconDragging }">
-                <div class="st-brand-profile">
-                  <button
-                    type="button"
-                    class="st-brand-avatar"
-                    :class="{ 'is-processing': brandIconProcessing }"
-                    :disabled="saving || brandIconProcessing"
-                    :aria-label="form.brandIcon ? '更换站点图标' : '上传站点图标'"
-                    title="点击或拖入图片更换图标"
-                    @click="pickBrandIcon"
-                    @dragover.prevent="brandIconDragging = true"
-                    @dragleave.prevent="brandIconDragging = false"
-                    @drop.prevent="onBrandIconDrop"
-                  >
-                    <BrandMark size="2xl" :icon="form.brandIcon" />
-                    <span class="st-brand-avatar-mask" aria-hidden="true">
-                      <Camera class="h-4 w-4" />
-                      <span>{{ brandIconProcessing ? "处理中..." : "更换图标" }}</span>
-                    </span>
-                  </button>
-                  <div class="min-w-0">
-                    <p class="st-brand-editor-name">{{ brandPreviewName }}</p>
-                    <p class="st-hint !mt-0">点击或拖入更换，保存后生效</p>
-                    <button
-                      v-if="form.brandIcon"
-                      type="button"
-                      class="st-brand-avatar-reset"
-                      :disabled="saving || brandIconProcessing"
-                      @click="resetBrandIcon"
-                    >
-                      <RotateCcw class="h-3 w-3" />
-                      恢复默认图标
-                    </button>
-                  </div>
-                </div>
-                <input
-                  ref="brandIconInput"
-                  type="file"
-                  class="hidden"
-                  accept="image/png,image/jpeg,image/webp,image/svg+xml,image/x-icon,image/vnd.microsoft.icon,image/gif,image/avif,.png,.jpg,.jpeg,.webp,.svg,.ico,.gif,.avif"
-                  @change="onBrandIconChange"
-                />
-                <p class="st-hint !mb-0">
-                  支持 PNG、JPG、WebP、SVG、ICO、GIF、AVIF，建议使用不超过 2 MB 的正方形图片；位图自动压缩为 128×128。
-                </p>
-                <p v-if="fieldErrors.brandIcon" class="st-field-error" role="alert">{{ fieldErrors.brandIcon }}</p>
-              </div>
-              <div class="st-brand-editor-controls">
-                <div>
-                  <label class="st-label">站点名称</label>
-                  <el-input
-                    v-model="form.brandName"
-                    aria-label="站点名称"
-                    maxlength="32"
-                    placeholder="Subgate"
-                    :class="{ 'st-field-invalid': Boolean(fieldErrors.brandName) }"
-                    :aria-invalid="Boolean(fieldErrors.brandName)"
-                  />
-                  <p v-if="fieldErrors.brandName" class="st-field-error" role="alert">{{ fieldErrors.brandName }}</p>
-                  <p v-else class="st-hint">显示在侧栏、登录页和浏览器标题，留空使用 Subgate。</p>
-                </div>
-              </div>
-            </div>
-          </div>
-        </section>
 
         <section id="settings-security" class="st-card st-settings-section lg:col-span-2">
           <header class="st-settings-section-head">
@@ -758,34 +491,6 @@ onMounted(() => {
           </div>
         </section>
 
-        <section id="settings-version" class="st-card st-settings-section">
-          <header class="st-settings-section-head">
-            <div class="st-settings-head-main">
-              <span class="st-head-icon st-head-icon--cyan"><Tag class="h-3.5 w-3.5" /></span>
-              <h3>公开 /version 标识</h3>
-            </div>
-          </header>
-          <div class="st-settings-section-body">
-            <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <div>
-                <label class="st-label">提供者名称</label>
-                <el-input
-                  v-model="form.versionProvider"
-                  aria-label="提供者名称"
-                  maxlength="64"
-                  placeholder="例如 mus"
-                  class="mono"
-                />
-                <p class="st-hint">留空则不显示提供者</p>
-              </div>
-              <div class="rounded-field border border-line bg-soft px-3.5 py-3">
-                <p class="text-[11px] tracking-[0.06em] text-ink-3">当前 /version 返回</p>
-                <code class="mono mt-1 block break-all text-[12px] text-ink">{{ versionPreview }}</code>
-              </div>
-            </div>
-          </div>
-        </section>
-
         <section id="settings-geo" class="st-card st-settings-section">
           <header class="st-settings-section-head">
             <div class="st-settings-head-main">
@@ -828,7 +533,6 @@ onMounted(() => {
           </div>
         </section>
 
-
         <section id="settings-snapshot" class="st-card st-settings-section">
           <header class="st-settings-section-head">
             <div class="st-settings-head-main">
@@ -840,7 +544,7 @@ onMounted(() => {
             <div class="flex items-start justify-between gap-4">
               <div>
                 <h4 class="st-settings-block-title">保存订阅快照</h4>
-                <p class="st-settings-block-desc">保存可识别的订阅响应原文并解析节点，相同内容自动去重</p>
+                <p class="st-settings-block-desc">保存可识别的订阅响应原文并解析节点，相同内容会自动去重</p>
               </div>
               <div class="flex shrink-0 items-center gap-2.5">
                 <UiSwitch v-model="form.snapshotEnabled" label="启用订阅快照" />
@@ -899,7 +603,7 @@ onMounted(() => {
           </div>
         </section>
 
-        <section id="settings-data" class="st-card st-settings-section">
+        <section id="settings-data" class="st-card st-settings-section lg:col-span-2">
           <header class="st-settings-section-head">
             <div class="st-settings-head-main">
               <span class="st-head-icon st-head-icon--amber"><Database class="h-3.5 w-3.5" /></span>
@@ -971,146 +675,3 @@ onMounted(() => {
     </template>
   </div>
 </template>
-
-<style scoped>
-.st-brand-editor {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
-  gap: 14px;
-  align-items: start;
-}
-.st-brand-editor-preview {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  min-width: 0;
-  padding: 14px;
-  border: 1px solid var(--st-line);
-  border-radius: 10px;
-  background: var(--st-bg-soft);
-  transition:
-    border-color var(--st-t-fast) var(--st-ease),
-    box-shadow var(--st-t-fast) var(--st-ease);
-}
-.st-brand-editor-preview.is-dragging {
-  border-color: var(--st-brand-line);
-  box-shadow: 0 0 0 2px var(--st-brand-soft);
-}
-.st-brand-profile {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  min-width: 0;
-}
-.st-brand-avatar {
-  position: relative;
-  display: grid;
-  flex: none;
-  place-items: center;
-  width: 72px;
-  height: 72px;
-  padding: 0;
-  overflow: hidden;
-  border: 0;
-  border-radius: 20px;
-  background: var(--st-bg);
-  box-shadow:
-    0 0 0 1px var(--st-line),
-    var(--st-shadow-1);
-  cursor: pointer;
-  transition:
-    box-shadow var(--st-t-fast) var(--st-ease),
-    opacity var(--st-t-fast) var(--st-ease);
-}
-.st-brand-avatar:hover:not(:disabled) {
-  box-shadow:
-    0 0 0 1px var(--st-brand-line),
-    0 0 0 3px var(--st-brand-soft);
-}
-.st-brand-avatar:focus-visible {
-  outline: 2px solid var(--st-brand);
-  outline-offset: 2px;
-}
-.st-brand-avatar:disabled {
-  cursor: not-allowed;
-}
-.st-brand-avatar.is-processing {
-  cursor: progress;
-}
-.st-brand-avatar-mask {
-  position: absolute;
-  inset: 0;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 2px;
-  background: color-mix(in srgb, #000 60%, transparent);
-  color: #fff;
-  font-size: 11px;
-  font-weight: 600;
-  line-height: 1.2;
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity var(--st-t-fast) var(--st-ease);
-}
-.st-brand-avatar:hover:not(:disabled) .st-brand-avatar-mask,
-.st-brand-avatar:focus-visible .st-brand-avatar-mask,
-.st-brand-avatar.is-processing .st-brand-avatar-mask,
-.st-brand-editor-preview.is-dragging .st-brand-avatar-mask {
-  opacity: 1;
-}
-.st-brand-editor-preview.is-dragging .st-brand-avatar {
-  box-shadow:
-    0 0 0 2px var(--st-brand),
-    0 0 0 4px var(--st-brand-soft);
-}
-.st-brand-avatar-reset {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  margin-top: 5px;
-  padding: 0;
-  border: 0;
-  border-radius: 4px;
-  background: transparent;
-  color: var(--st-ink-3);
-  font-size: 11.5px;
-  line-height: 1.4;
-  cursor: pointer;
-  transition: color var(--st-t-fast) var(--st-ease);
-}
-.st-brand-avatar-reset:hover:not(:disabled) {
-  color: var(--st-brand-text);
-}
-.st-brand-avatar-reset:focus-visible {
-  outline: 2px solid var(--st-brand);
-  outline-offset: 2px;
-}
-.st-brand-avatar-reset:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-.st-brand-editor-name {
-  margin: 0;
-  overflow: hidden;
-  color: var(--st-ink);
-  font-family: var(--st-font-display);
-  font-size: 14px;
-  font-weight: 650;
-  line-height: 1.35;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.st-brand-editor-controls {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  min-width: 0;
-}
-@media (max-width: 1023px) {
-  .st-brand-editor {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-</style>

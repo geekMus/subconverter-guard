@@ -14,6 +14,7 @@ mod models;
 mod nodes;
 mod parser;
 mod proxy;
+mod short_links;
 mod snapshots;
 mod upstream;
 mod version_check;
@@ -50,6 +51,7 @@ async fn main() {
     let public_addr = socket_addr(&config.host, config.port);
     let admin_addr = socket_addr(&config.admin_host, config.admin_port);
     let dev_frontend_url = config.dev_frontend_url.clone();
+    let dev_public_url = config.dev_public_url.clone();
     let admin_is_loopback = matches!(
         config.admin_host.as_str(),
         "127.0.0.1" | "localhost" | "::1" | "[::1]"
@@ -78,6 +80,11 @@ async fn main() {
     println!(
         "[subgate] public gateway listening on http://{public_local} (subconverter endpoints incl. /version + /healthz)"
     );
+    if let Some(dev) = &dev_public_url {
+        println!(
+            "[subgate] public converter page (dev proxy): {dev}/ui/ from http://{public_local}/"
+        );
+    }
     println!("[subgate] backend pool: {backend_count} backend(s) configured");
     if let Some(dev) = &dev_frontend_url {
         println!(

@@ -1,7 +1,10 @@
 use std::env;
 use std::path::PathBuf;
 
-use crate::models::{DEFAULT_TRUSTED_PROXIES, RuntimeSettings};
+use crate::models::{
+    DEFAULT_TRUSTED_PROXIES, RuntimeSettings, default_remote_config_tag_palette,
+    default_remote_configs,
+};
 
 /// Fixed fallback administrator password used when ADMIN_PASSWORD is unset in release/Docker builds.
 pub const DEFAULT_ADMIN_PASSWORD: &str = "password";
@@ -26,6 +29,9 @@ pub struct ServerConfig {
     /// Optional Vite dev server origin (e.g. http://127.0.0.1:27102).
     /// When set, /admin requests on the admin listener are 302-redirected there.
     pub dev_frontend_url: Option<String>,
+    /// Optional public-page Vite dev server origin (e.g. http://127.0.0.1:27103).
+    /// When set, "/" and "/ui/*" on the public listener are proxied there (hot reload).
+    pub dev_public_url: Option<String>,
     pub secret_key: Option<String>,
     pub alert_webhook_url: Option<String>,
     pub alert_webhook_type: String,
@@ -99,6 +105,9 @@ impl ServerConfig {
         let dev_frontend_url = env_var("DEV_FRONTEND_URL")
             .map(|v| v.trim_end_matches('/').to_string())
             .filter(|v| !v.is_empty());
+        let dev_public_url = env_var("DEV_PUBLIC_URL")
+            .map(|v| v.trim_end_matches('/').to_string())
+            .filter(|v| !v.is_empty());
         Self {
             host: env_var("HOST").unwrap_or_else(|| "0.0.0.0".to_string()),
             port: parse_u64("PORT", 27100, 0, 65535) as u16,
@@ -111,6 +120,7 @@ impl ServerConfig {
             cleanup_interval_sec: parse_u64("CLEANUP_INTERVAL_SEC", 3600, 10, 86_400),
             redirect_root_to_admin: parse_bool("REDIRECT_ROOT_TO_ADMIN", true),
             dev_frontend_url,
+            dev_public_url,
             secret_key: env_var("SUBGATE_SECRET_KEY"),
             alert_webhook_url: env_var("ALERT_WEBHOOK_URL"),
             alert_webhook_type: env_var("ALERT_WEBHOOK_TYPE")
@@ -157,6 +167,13 @@ impl ServerConfig {
                 snapshot_retention_days: parse_i64("SNAPSHOT_RETENTION_DAYS", 30, 1, 3650),
                 snapshot_max_count: parse_i64("SNAPSHOT_MAX_COUNT", 1000, 1, 100_000),
                 snapshot_max_total_mb: parse_i64("SNAPSHOT_MAX_TOTAL_MB", 200, 1, 10_240),
+                short_link_enabled: true,
+                short_link_default_ttl_days: 90,
+                short_link_sliding_renewal: true,
+                short_link_public_base_url: String::new(),
+                short_link_create_per_minute: 10,
+                remote_configs: default_remote_configs(),
+                remote_config_tag_palette: default_remote_config_tag_palette(),
             },
         }
     }

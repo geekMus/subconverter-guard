@@ -77,7 +77,7 @@ async function submit() {
         error.value = err.message;
       }
     } else {
-      error.value = "登录失败，请重试";
+      error.value = "登录失败，请检查密码后重试";
     }
   } finally {
     loading.value = false;
@@ -145,7 +145,7 @@ async function submit() {
               <p v-if="fieldErrors.totp" class="st-field-error" role="alert">{{ fieldErrors.totp }}</p>
             </div>
 
-            <UiCheckbox v-model="remember" label="保持登录（30 天免登录）" />
+            <UiCheckbox v-model="remember" label="保持登录" />
 
             <el-alert
               v-if="error"
@@ -157,7 +157,7 @@ async function submit() {
             />
 
             <UiButton type="submit" variant="primary" size="lg" block :loading="loading" class="st-login-submit">
-              {{ loading ? "登录中..." : "登录" }}
+              {{ loading ? "登录中…" : "登录" }}
             </UiButton>
           </form>
         </div>

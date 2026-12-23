@@ -69,7 +69,7 @@ const selectedNetworkDetail = computed(() => {
 const ipHint = computed(() => {
   const name = props.form.network || props.defaultNetwork;
   if (!name || name === "bridge") {
-    return "Docker 默认 bridge 网络不支持固定容器 IP，留空由 Docker 自动分配。";
+    return "Docker 默认的 bridge 网络不支持固定容器 IP，留空会由 Docker 自动分配。";
   }
   const detail = selectedNetworkDetail.value;
   if (detail?.supportsStaticIp && detail.subnet) {
@@ -156,13 +156,13 @@ function addPort() {
               @update:model-value="form.restartPolicy = $event"
             />
             <p v-if="errors.restartPolicy" class="st-field-error" role="alert">{{ errors.restartPolicy }}</p>
-            <p v-else class="st-hint">留空时按 Docker 默认处理（不自动重启）；需要随宿主机自动启动时再手动选择。</p>
+            <p v-else class="st-hint">留空时按 Docker 默认策略处理（不自动重启）；需要随宿主机自动启动时再选择。</p>
           </div>
         </div>
 
         <div v-if="!showPorts" class="st-form-tip">
           <p class="st-hint !mt-0 !mb-0">
-            容器主端口仅作声明，不发布宿主机端口，也不会自动分配随机端口；如需对外访问，请在安装后到「容器配置」添加端口映射。
+            容器端口只在容器内监听，不会映射到宿主机，也不会自动分配随机端口；需要对外访问时，请在安装后到「容器配置」添加端口映射。
           </p>
         </div>
       </div>
@@ -173,7 +173,7 @@ function addPort() {
         <span class="st-form-section-icon"><FolderOpen class="h-3.5 w-3.5" /></span>
         <div class="st-form-section-copy">
           <h3 class="st-form-section-title">{{ sectionTitle(4, "挂载目录") }}</h3>
-          <p class="st-form-section-desc">填写宿主机路径与容器内路径后才挂载；留空不会创建匿名卷</p>
+          <p class="st-form-section-desc">同时填写宿主机路径和容器内路径才会挂载；留空不会创建匿名卷</p>
         </div>
       </header>
       <div class="st-form-section-body">
@@ -257,7 +257,7 @@ function addPort() {
         <span class="st-form-section-icon"><Plus class="h-3.5 w-3.5" /></span>
         <div class="st-form-section-copy">
           <h3 class="st-form-section-title">端口声明与映射</h3>
-          <p class="st-form-section-desc">填写宿主机 IP 与端口后才会映射，不自动分配随机端口</p>
+          <p class="st-form-section-desc">需要同时填写宿主机 IP 和端口才会映射，不会自动分配随机端口</p>
         </div>
       </header>
       <div class="st-form-section-body">

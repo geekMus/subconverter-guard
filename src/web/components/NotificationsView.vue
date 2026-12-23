@@ -58,7 +58,7 @@ function validateAlertForm(): Record<string, string> {
   const errors: Record<string, string> = {};
   const url = alertForm.webhookUrl.trim();
   if (url.length > 2048) {
-    errors.webhookUrl = "Webhook 地址过长（最多 2048 字符）";
+    errors.webhookUrl = "Webhook 地址不能超过 2048 个字符";
   } else if (url) {
     let valid = false;
     try {
@@ -289,10 +289,10 @@ onMounted(() => {
             </div>
             <div v-else class="rounded-field border border-line bg-soft px-3.5 py-3">
               <p class="text-xs leading-relaxed text-ink-2">
-                尚未配置告警通知。点击「编辑配置」填写 Webhook 地址并保存；留空保存即关闭告警。
+                还没有配置告警通知。点击「编辑配置」填写 Webhook 地址并保存；留空保存会关闭告警。
               </p>
               <p class="st-hint !mb-0">
-                环境变量 <code class="st-code">ALERT_WEBHOOK_URL</code>、<code class="st-code">ALERT_WEBHOOK_TYPE</code> 仅作为初始默认值，后台保存后以数据库配置为准。
+                环境变量 <code class="st-code">ALERT_WEBHOOK_URL</code>、<code class="st-code">ALERT_WEBHOOK_TYPE</code> 只作为初始默认值，后台保存后会以这里的配置为准。
               </p>
             </div>
             <div class="flex flex-wrap items-center justify-end gap-2">
@@ -334,7 +334,7 @@ onMounted(() => {
                 :aria-invalid="Boolean(formErrors.webhookUrl)"
               />
               <p v-if="formErrors.webhookUrl" class="st-field-error" role="alert">{{ formErrors.webhookUrl }}</p>
-              <p v-else class="st-hint">支持通用 Webhook、飞书、企业微信与 Telegram；留空保存即关闭告警。</p>
+              <p v-else class="st-hint">支持通用 Webhook、飞书、企业微信和 Telegram；留空保存会关闭告警。</p>
             </div>
             <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div>
@@ -413,7 +413,7 @@ onMounted(() => {
             </ul>
           </div>
           <p class="st-hint !mb-0 border-t border-line pt-3">
-            订阅相关告警按订阅哈希与状态档位去重，消息中的订阅标识会脱敏，不发送完整订阅 Token。
+            订阅类告警会按订阅标识和状态去重，消息里的订阅信息会脱敏，不会发送完整订阅 Token。
           </p>
         </div>
       </section>
@@ -438,7 +438,7 @@ onMounted(() => {
             <code class="st-code shrink-0">{{ channel.type }}</code>
           </div>
           <p class="st-hint !mb-0">
-            告警配置随「系统 → 配置导入导出」的敏感项一起迁移。
+            告警配置会随「系统 → 配置导入导出」的敏感项一起导出和导入。
           </p>
         </div>
       </section>

@@ -27,7 +27,8 @@ Tech stack: Rust (Axum + Tokio + rusqlite) + Vue 3 + TypeScript + Vite 7 + Tailw
 
 ## Features
 
-- **Dual-port isolation**: the public entry (`HOST:PORT`, default `27100`) only serves subconverter-compatible read-only public APIs, a locally generated `/version`, `/healthz`, and a minimal public portal; the admin console, `/api/admin/*`, and `/metrics` listen only on `127.0.0.1:27101` (configurable) and return 404 / 403 on the public port.
+- **Dual-port isolation**: the public entry (`HOST:PORT`, default `27100`) only serves subconverter-compatible read-only public APIs, a locally generated `/version`, `/healthz`, a public subscription converter page (`/`, fixed to same-site `/sub`), and same-site short links (`/d/<code>`); the admin console, `/api/admin/*`, and `/metrics` listen only on `127.0.0.1:27101` (configurable) and return 404 / 403 on the public port.
+- **Public converter and same-site short links**: the public `/` page is a standalone lightweight Vue 3 subscription converter with its own clean Subgate card design (light/dark themes, top toolbar): a centered single-column layout stacks the "Conversion Parameters" and "Conversion Result" cards vertically with matching width; all text inputs (including advanced settings) can be drag-resized vertically, while the result card renders the subscription link and short link as read-only text blocks that wrap long URLs and cannot be drag-resized; advanced settings stay collapsed by default and expand into three grouped sections ("Nodes & Naming", "Connection & Subscription", "Client Compatibility") with each input on its own row and a “?” help button beside every field and toggle that shows a concrete description and example on hover (tap on mobile), showing an adjusted-count badge only when changed, and default to auto client detection, with common client targets, grouped remote-config presets (seeded from sub-web-modify and managed per group under Public Page in the admin console — including up to 4 custom colored text tags per option such as “Recommended”, shown in the public dropdown and selected value, with a tag color popover offering preset swatches, native custom color and hex input, and an inline shortcut to edit the 1–12 color preset palette — and custom URLs), include/exclude/rename/interval, insert-default-node and client-specific options, and no backend switching (always same-site `/sub`). The footer is pinned to the bottom of the viewport and groups the current service version from `/version` and copyright information together in a centered line when a version provider is configured. It can generate long links, create `/d/<code>` short links (repeating the same conversion reuses the existing active link and only creates a new one when missing, expired or disabled), and parse `/sub?...` links back into the form. The console's Short Links page supports search/filter, create, enable/disable, renew, note/TTL editing, delete and copy; Public Page → Short Links configures the global switch, default TTL (90 days), sliding renewal, public base URL and creation rate limit. `/d/<code>` reuses the existing guard/cache/log pipeline, and logs plus CSV/JSON exports record both the short code and the resolved full conversion link.
 - **Compatible public APIs with upstream adaptation**: proxies `/sub`, `/convert`, `/getprofile`, `/getruleset`, `/render`, etc. with CORS preflight; browser User-Agents are replaced with the Clash Verge Rev UA, `400 No nodes were found!` responses are retried up to 3 times, and upstream Tokens are injected server-side. Admin paths such as `/readconf` can only be triggered from the console per backend.
 - **Request audit & subscription recognition**: records real client IP with geolocation, User-Agent, `target`, complete request URL, actual backend, every attempt, failover and cache status in real time; subscription URL, domain, ID, node count, traffic and expiry are extracted only from recognizable subscription responses. Supports filters, detail dialogs, 24-hour / 7-day trends and streaming CSV / JSON export under the current filter.
 - **Access control**: IP, CIDR, domain, subscription URL, subscription ID and User-Agent blacklist rules (permanent / temporary, auto-ban), plus per-IP and per-subscription-ID rate limits; trusted reverse proxies are configurable and default to `127.0.0.1,::1` only.
@@ -70,9 +71,13 @@ The UI follows the system theme by default and can be switched between light and
 | --- | --- |
 | ![Login](docs/screenshots/zh/desktop/login.png) | ![Converters](docs/screenshots/zh/desktop/converters.png) |
 
+| Public Page Settings · Light | Public Page Settings · Dark |
+| --- | --- |
+| ![Public Page Settings · Light](docs/screenshots/zh/desktop/public-page-light.png) | ![Public Page Settings · Dark](docs/screenshots/zh/desktop/public-page-dark.png) |
+
 ### Mobile
 
-> Captured at a 390×844 viewport (2x), covering the public portal, main console pages and login.
+> Captured at a 390×844 viewport (2x), covering the public converter page, main console pages and login.
 
 | Public portal · Light | Public portal · Dark |
 | --- | --- |
@@ -85,6 +90,10 @@ The UI follows the system theme by default and can be switched between light and
 | Backends | Settings | Login |
 | --- | --- | --- |
 | ![Mobile backends](docs/screenshots/zh/mobile/backends.png) | ![Mobile settings](docs/screenshots/zh/mobile/settings.png) | ![Mobile login](docs/screenshots/zh/mobile/login.png) |
+
+| Mobile Public Page Settings · Light | Mobile Public Page Settings · Dark |
+| --- | --- |
+| ![Mobile Public Page Settings · Light](docs/screenshots/zh/mobile/public-page-light.png) | ![Mobile Public Page Settings · Dark](docs/screenshots/zh/mobile/public-page-dark.png) |
 
 ---
 
@@ -102,6 +111,7 @@ docker compose up -d
 
 After startup:
 
+- Public subscription converter page: `http://<host>:27100/` (fixed to same-site `/sub`, with same-site `/d/<code>` short links)
 - Subscription conversion entry: `http://<host>:27100/sub?target=clash&url=...`
 - Admin console: `http://127.0.0.1:27101/admin/` (loopback only by default; use `ssh -L 27101:127.0.0.1:27101 user@server` for remote access)
 - Admin password: without `ADMIN_PASSWORD` the default admin password is `password`; change it under System → Admin password after first login (startup logs and the console keep reminding you).
@@ -116,13 +126,15 @@ bun install --frozen-lockfile
 bun run dev      # starts Vite and the Rust backend; default admin password in dev mode is pw
 ```
 
+After startup both local and LAN access work: public page `http://127.0.0.1:27100/` or `http://<LAN-IP>:27100/`, admin console `http://127.0.0.1:27101/admin/` or `http://<LAN-IP>:27101/admin/` (the admin port redirects to the Vite dev server on the host used in the request, and the public page is reverse-proxied from port 27100 to the public Vite dev server for hot reload). Edits under `src/web/**` or `src/public/**` update the pages live without rebuilding or restarting. The dev default admin password is `pw`; set `ADMIN_PASSWORD` before using it on a shared LAN, or set `ADMIN_HOST=127.0.0.1` to allow loopback access only.
+
 See [docs/development.md](docs/development.md) (Chinese) for the full development environment, commands and gates.
 
 ---
 
 ## Browser Support
 
-The admin console is built with Vite targeting `es2022`:
+The admin console and public converter page are built with Vite targeting `es2022`:
 
 | Browser | Minimum version |
 | --- | --- |

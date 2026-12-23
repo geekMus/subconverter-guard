@@ -133,7 +133,7 @@ const FALLBACK_ENGINE: CatalogEngine = {
       label: "最新版",
       tag: "latest",
       image: "tindy2013/subconverter:latest",
-      description: "跟随官方 latest 标签，自动使用当前最新构建。",
+      description: "跟随官方 latest 标签，自动使用最新版本。",
     },
   ],
   defaultPort: 25500,
@@ -802,7 +802,7 @@ async function copyLogs() {
     await copyToClipboard(logsDialog.text);
     emit("notify", "日志已复制到剪贴板", "ok");
   } catch {
-    emit("notify", "复制失败，请手动选中复制", "err");
+    emit("notify", "复制失败，请手动复制", "err");
   }
 }
 
@@ -963,7 +963,7 @@ onBeforeUnmount(() => {
           <span class="st-docker-gate-icon"><PlugZap class="h-5 w-5" /></span>
           <div class="min-w-0 flex-1">
             <div class="st-docker-gate-title-row">
-              <h2 class="st-section-title">请先完成 Docker 连接</h2>
+              <h2 class="st-section-title">请先连接 Docker</h2>
               <el-tag class="st-pill st-pill--dot" :class="dockerGatePillClass">
                 {{ dockerGateLabel }}
               </el-tag>
@@ -979,7 +979,7 @@ onBeforeUnmount(() => {
               </UiButton>
             </div>
             <p class="st-docker-gate-desc">
-              转换器托管依赖 Docker Engine。按下方步骤挂载 Docker socket 并重启容器，{{ branding.name }} 会自动检测并连接。
+              转换器功能依赖 Docker Engine。按下面的步骤挂载 Docker socket 并重启容器，{{ branding.name }} 会自动检测并连接。
             </p>
           </div>
         </div>
@@ -1013,7 +1013,7 @@ onBeforeUnmount(() => {
             <span class="st-docker-gate-step-no">3</span>
             <div class="min-w-0">
               <p class="st-docker-gate-step-title">开始使用转换器</p>
-              <p class="st-docker-gate-step-desc">连接通过后可管理实例、安装转换器并查看权重建议</p>
+              <p class="st-docker-gate-step-desc">Docker 连接成功后，就可以管理实例、安装转换器并查看权重建议</p>
             </div>
           </div>
         </div>
@@ -1050,7 +1050,7 @@ onBeforeUnmount(() => {
               @click="runAutoUpdate"
               variant="quiet"
               size="sm"
-              title="立即执行一次到期自动更新扫描"
+              title="立即检查一次自动更新"
             >
               <Download class="h-3.5 w-3.5" />
               {{ busyKey === "auto-update" ? "提交中" : "检查自动更新" }}
@@ -1141,13 +1141,14 @@ onBeforeUnmount(() => {
                 </p>
                 <p class="st-conv-card-task-desc">{{ activeTaskFor(inst.id)?.message }}</p>
               </div>
-              <button
-                type="button"
+              <el-button
+                link
+                type="primary"
                 class="st-conv-card-task-link"
                 @click="openTaskCenter(activeTaskFor(inst.id)?.id)"
               >
                 查看日志
-              </button>
+              </el-button>
             </div>
 
             <p
@@ -1162,7 +1163,7 @@ onBeforeUnmount(() => {
               v-if="inst.driver !== 'docker'"
               class="mt-2 rounded-field bg-warn-soft px-2.5 py-1.5 text-[11px] leading-relaxed text-warn"
             >
-              受管进程模式已移除，请卸载该实例并改用 Docker 重新安装。
+              受管进程模式已停用，请卸载这个实例并改用 Docker 重新安装。
             </p>
 
             <div class="mt-auto pt-3">
@@ -1275,7 +1276,7 @@ onBeforeUnmount(() => {
             :description="
               hasActiveTaskAction('install')
                 ? '安装任务正在执行，可在上方活动横幅或「操作记录」查看实时进度与日志。'
-                : '点击右上角「安装转换器」选择转换器、镜像与 Docker 网络后自动部署。'
+                : '点击右上角「安装转换器」，选择转换器、镜像和 Docker 网络后会自动部署。'
             "
           />
         </div>
@@ -1337,7 +1338,7 @@ onBeforeUnmount(() => {
               <RefreshCw v-if="!loading" class="h-3.5 w-3.5" :class="{ 'animate-spin': loadingDockerNetworks }" />
               重新检测
             </UiButton>
-            <span class="st-docker-actions-note">挂载或重建容器后需重启，再点击重新检测</span>
+            <span class="st-docker-actions-note">挂载或重建容器后，请重启容器再点击「重新检测」</span>
           </div>
         </div>
       </section>
@@ -1408,7 +1409,7 @@ onBeforeUnmount(() => {
     <UiDialog
       :open="installModal.open"
       title="安装转换器"
-      description="先选择转换器与镜像，安装后自动启动并登记为托管后端"
+      description="先选择转换器和镜像，安装完成后会自动启动并登记为托管后端"
       size="lg"
       @update:open="(value) => !value && (installModal.open = false)"
     >
@@ -1426,7 +1427,7 @@ onBeforeUnmount(() => {
             <span class="st-form-section-icon"><Boxes class="h-3.5 w-3.5" /></span>
             <div class="st-form-section-copy">
               <h3 class="st-form-section-title">1. 转换器与镜像</h3>
-              <p class="st-form-section-desc">先选择转换器引擎，再选择最新版官方镜像或自定义官方镜像标签 / 地址</p>
+              <p class="st-form-section-desc">先选转换器，再选最新版官方镜像，或填写官方镜像标签 / 地址</p>
             </div>
           </header>
           <div class="st-form-section-body">
@@ -1471,7 +1472,7 @@ onBeforeUnmount(() => {
               />
               <p v-if="installErrors.image" class="st-field-error" role="alert">{{ installErrors.image }}</p>
               <p v-else class="st-hint">
-                输入标签会自动补全为官方地址；仅允许所选转换器的官方镜像仓库 <span class="mono">{{ installImageRepository }}</span>（可带镜像仓库前缀），其他镜像会被拒绝。
+                输入标签会自动补全为官方地址；只允许使用所选转换器的官方镜像仓库 <span class="mono">{{ installImageRepository }}</span>，其他镜像会被拒绝。
               </p>
             </div>
           </div>
@@ -1530,7 +1531,7 @@ onBeforeUnmount(() => {
           @refresh="loadDockerNetworks"
         />
         <p v-if="dockerNetworksError" class="st-hint !mt-0 text-warn">
-          网络列表读取失败（{{ dockerNetworksError }}），仍可自动识别当前网络；容器 IP 可留空由 Docker 自动分配。
+          读取网络列表失败（{{ dockerNetworksError }}），仍会自动识别当前网络；容器 IP 可以留空，由 Docker 自动分配。
         </p>
 
         <section class="st-form-section st-form-section--green">
@@ -1621,7 +1622,7 @@ onBeforeUnmount(() => {
           @refresh="loadDockerNetworks"
         />
         <p v-if="dockerNetworksError" class="st-hint !mt-0 text-warn">
-          网络列表读取失败（{{ dockerNetworksError }}），仍可自动识别当前网络。
+          读取网络列表失败（{{ dockerNetworksError }}），仍会自动识别当前网络。
         </p>
       </form>
       <template #footer>
@@ -1652,7 +1653,7 @@ onBeforeUnmount(() => {
     <UiDialog
       :open="logsDialog.open"
       :title="logsDialog.title"
-      description="容器标准输出（stdout / stderr），最近 300 行；操作过程的步骤与进度请查看「操作记录」"
+      description="容器标准输出（stdout / stderr），显示最近 300 行；操作步骤和进度可以查看「操作记录」"
       size="lg"
       @update:open="(value) => !value && (logsDialog.open = false)"
     >

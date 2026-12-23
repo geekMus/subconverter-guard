@@ -19,7 +19,7 @@ const emit = defineEmits<{
 
 const titleId = useId();
 const width = computed(() => {
-  const widths = { sm: 420, md: 560, lg: 720, xl: 860 };
+  const widths = { sm: 440, md: 600, lg: 760, xl: 920 };
   return `${widths[props.size]}px`;
 });
 </script>

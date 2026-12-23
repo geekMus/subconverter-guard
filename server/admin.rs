@@ -28,10 +28,15 @@ use crate::guard::validate_blacklist_pattern;
 use crate::ip::{parse_trusted_proxies, resolve_client_ip};
 use crate::models::{
     AuthState, BackendAction, BackendUpsert, BlacklistInput, BlacklistPatch,
-    RequestLogRecord, RoutingSettings, RuntimeSettings, SnapshotDiffSummary,
-    StorageCleanupResult, StorageOverview, SubscriptionSnapshotDiff,
+    RequestLogRecord, RoutingSettings, RuntimeSettings, ShortLinkCreateInput, ShortLinkPatch,
+    SnapshotDiffSummary, StorageCleanupResult, StorageOverview, SubscriptionSnapshotDiff,
+    normalize_remote_config_tag_palette, normalize_remote_configs,
 };
 use crate::proxy::execute_backend_action;
+use crate::short_links::{
+    CreateShortLinkError, SHORT_LINK_MAX_TTL_DAYS, create_short_link_record,
+    normalize_public_base_url, normalize_ttl_days, sanitize_short_link_note, short_link_expiry,
+};
 use crate::upstream::{Backend, encrypt_token, execute_backend_action_for, probe_backend};
 
 fn err_response(status: StatusCode, msg: &str) -> Response {
@@ -41,7 +46,7 @@ fn err_response(status: StatusCode, msg: &str) -> Response {
 fn normalize_trusted_proxies(raw: &str, trust_proxy: bool) -> Result<String, String> {
     let list = parse_trusted_proxies(raw)?;
     if trust_proxy && list.is_empty() {
-        return Err("开启信任反向代理时至少需要填写一个可信代理 IP 或网段".into());
+        return Err("启用信任反向代理时，至少填写一个可信代理 IP 或网段".into());
     }
     Ok(list.join(","))
 }
@@ -73,7 +78,7 @@ pub(crate) fn sanitize_brand_icon(raw: &str) -> Result<String, String> {
         return Ok(String::new());
     }
     if trimmed.len() > MAX_BRAND_ICON_LEN {
-        return Err("站点图标数据过大（最多约 220 KB），请压缩后再上传".into());
+        return Err("图标文件过大（最多约 220 KB），请压缩后再上传".into());
     }
     const PREFIXES: [&str; 9] = [
         "data:image/png;base64,",
@@ -87,17 +92,17 @@ pub(crate) fn sanitize_brand_icon(raw: &str) -> Result<String, String> {
         "data:image/avif;base64,",
     ];
     if !PREFIXES.iter().any(|prefix| trimmed.starts_with(prefix)) {
-        return Err("站点图标格式无效，仅支持 PNG、JPG、WebP、SVG、ICO、GIF 或 AVIF".into());
+        return Err("图标格式不支持，仅支持 PNG、JPG、WebP、SVG、ICO、GIF、AVIF".into());
     }
     let Some((_, payload)) = trimmed.split_once(',') else {
-        return Err("站点图标内容无效".into());
+        return Err("图标文件内容无效".into());
     };
     if payload.is_empty()
         || !payload
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'/' | b'='))
     {
-        return Err("站点图标内容无效".into());
+        return Err("图标文件内容无效".into());
     }
     Ok(trimmed.to_string())
 }
@@ -302,7 +307,7 @@ fn verify_bearer_with_limit(
     if let Some(retry_after) = state.sessions.login_retry_after_secs(&ip) {
         return Err(retry_after_response(
             retry_after,
-            &format!("认证失败次数过多，请 {retry_after} 秒后重试"),
+            &format!("认证失败次数过多，请 {retry_after} 秒后再试"),
         ));
     }
     if state.verify_admin_password(&token) {
@@ -456,7 +461,7 @@ pub async fn login(
         audit(&state, Some(&headers), &ip, "login.blocked", "", "too many failures");
         let mut res = err_response(
             StatusCode::TOO_MANY_REQUESTS,
-            &format!("登录失败次数过多，请 {retry_after} 秒后重试"),
+            &format!("登录失败次数过多，请 {retry_after} 秒后再试"),
         );
         if let Ok(value) = HeaderValue::from_str(&retry_after.to_string()) {
             res.headers_mut().insert(header::RETRY_AFTER, value);
@@ -949,7 +954,7 @@ fn csv_cell(val: &str) -> String {
     }
 }
 
-const LOG_CSV_HEADER: &str = "id,time,client_ip,action,status_code,target,sub_ids,sub_domains,sub_urls,latency_ms,response_bytes,matched_rule_type,matched_rule_value,user_agent,response_kind,node_count,error_message,request_url\n";
+const LOG_CSV_HEADER: &str = "id,time,client_ip,action,status_code,target,sub_ids,sub_domains,sub_urls,latency_ms,response_bytes,matched_rule_type,matched_rule_value,user_agent,response_kind,node_count,error_message,request_url,short_code,resolved_url\n";
 
 fn append_log_csv(out: &mut String, item: &RequestLogRecord) {
     let iso = chrono::DateTime::from_timestamp_millis(item.ts)
@@ -976,6 +981,8 @@ fn append_log_csv(out: &mut String, item: &RequestLogRecord) {
         item.node_count.map(|v| v.to_string()).unwrap_or_default(),
         item.error_message.clone().unwrap_or_default(),
         item.request_url.clone(),
+        item.short_code.clone().unwrap_or_default(),
+        item.resolved_url.clone().unwrap_or_default(),
     ];
     let line: Vec<String> = fields.iter().map(|s| csv_cell(s)).collect();
     out.push_str(&line.join(","));
@@ -1330,6 +1337,156 @@ pub async fn delete_blacklist(
     }
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ShortLinksQueryParams {
+    pub query: Option<String>,
+    pub status: Option<String>,
+    pub page: Option<i64>,
+    pub page_size: Option<i64>,
+}
+
+pub async fn list_short_links_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(q): Query<ShortLinksQueryParams>,
+) -> Response {
+    if let Some(r) = require_auth(&headers, &state) {
+        return r;
+    }
+    let page = q.page.unwrap_or(1).max(1);
+    let page_size = q.page_size.unwrap_or(20).clamp(1, 100);
+    match state.db.list_short_links(
+        q.query.as_deref().unwrap_or(""),
+        q.status.as_deref().unwrap_or(""),
+        page,
+        page_size,
+        now_ms(),
+    ) {
+        Ok(res) => Json(res).into_response(),
+        Err(e) => err_response(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
+    }
+}
+
+pub async fn create_short_link_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(input): Json<ShortLinkCreateInput>,
+) -> Response {
+    if let Some(r) = require_auth(&headers, &state) {
+        return r;
+    }
+    let settings = state.get_settings();
+    let now = now_ms();
+    match create_short_link_record(
+        &state.db,
+        &input.target_path,
+        input.code.as_deref(),
+        input.note.as_deref(),
+        input.ttl_days,
+        settings.short_link_default_ttl_days,
+        now,
+    ) {
+        Ok(link) => {
+            audit(
+                &state,
+                Some(&headers),
+                "",
+                "short_links.create",
+                &link.code,
+                &format!("ttlDays={} noteChars={}", link.ttl_days, link.note.chars().count()),
+            );
+            (StatusCode::CREATED, Json(link)).into_response()
+        }
+        Err(CreateShortLinkError::Invalid(msg)) => err_response(StatusCode::BAD_REQUEST, &msg),
+        Err(CreateShortLinkError::Conflict(msg)) => err_response(StatusCode::CONFLICT, &msg),
+        Err(CreateShortLinkError::Database(msg)) => {
+            err_response(StatusCode::INTERNAL_SERVER_ERROR, &msg)
+        }
+    }
+}
+
+pub async fn update_short_link_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<i64>,
+    Json(patch): Json<ShortLinkPatch>,
+) -> Response {
+    if let Some(r) = require_auth(&headers, &state) {
+        return r;
+    }
+    if patch.note.is_none() && patch.enabled.is_none() && patch.ttl_days.is_none() {
+        return err_response(StatusCode::BAD_REQUEST, "没有需要更新的字段");
+    }
+    let current = match state.db.get_short_link_by_id(id) {
+        Ok(Some(link)) => link,
+        Ok(None) => return err_response(StatusCode::NOT_FOUND, "短链不存在"),
+        Err(e) => return err_response(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
+    };
+    let note = patch
+        .note
+        .as_deref()
+        .map(|value| sanitize_short_link_note(Some(value)))
+        .unwrap_or(current.note);
+    let enabled = patch.enabled.unwrap_or(current.enabled);
+    let now = now_ms();
+    let (ttl_days, expires_at) = match patch.ttl_days {
+        Some(days) => match normalize_ttl_days(Some(days), current.ttl_days) {
+            Ok(days) => (days, short_link_expiry(now, days)),
+            Err(msg) => return err_response(StatusCode::BAD_REQUEST, &msg),
+        },
+        None => (current.ttl_days, current.expires_at),
+    };
+    match state
+        .db
+        .update_short_link(id, &note, enabled, ttl_days, expires_at, now)
+    {
+        Ok(Some(updated)) => {
+            audit(
+                &state,
+                Some(&headers),
+                "",
+                "short_links.update",
+                &updated.code,
+                &format!(
+                    "enabled={} ttlDays={} noteChars={}",
+                    updated.enabled,
+                    updated.ttl_days,
+                    updated.note.chars().count()
+                ),
+            );
+            Json(updated).into_response()
+        }
+        Ok(None) => err_response(StatusCode::NOT_FOUND, "短链不存在"),
+        Err(e) => err_response(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
+    }
+}
+
+pub async fn delete_short_link_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<i64>,
+) -> Response {
+    if let Some(r) = require_auth(&headers, &state) {
+        return r;
+    }
+    match state.db.delete_short_link(id) {
+        Ok(true) => {
+            audit(
+                &state,
+                Some(&headers),
+                "",
+                "short_links.delete",
+                &format!("id={id}"),
+                "deleted",
+            );
+            Json(json!({ "ok": true })).into_response()
+        }
+        Ok(false) => err_response(StatusCode::NOT_FOUND, "短链不存在"),
+        Err(e) => err_response(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
+    }
+}
+
 pub async fn get_settings(State(state): State<AppState>, headers: HeaderMap) -> Response {
     if let Some(r) = require_auth(&headers, &state) {
         return r;
@@ -1356,6 +1513,14 @@ pub async fn save_settings(
     body.snapshot_max_total_mb = body.snapshot_max_total_mb.clamp(1, 10_240);
     body.sub_id_rate_limit_max = body.sub_id_rate_limit_max.clamp(1, 100_000);
     body.sub_id_rate_limit_window_sec = body.sub_id_rate_limit_window_sec.clamp(1, 3600);
+    body.short_link_default_ttl_days = body
+        .short_link_default_ttl_days
+        .clamp(1, SHORT_LINK_MAX_TTL_DAYS);
+    body.short_link_create_per_minute = body.short_link_create_per_minute.clamp(1, 1_000);
+    match normalize_public_base_url(&body.short_link_public_base_url) {
+        Ok(url) => body.short_link_public_base_url = url,
+        Err(msg) => return err_response(StatusCode::BAD_REQUEST, &msg),
+    }
     body.version_provider = sanitize_version_provider(&body.version_provider);
     body.brand_name = sanitize_brand_name(&body.brand_name);
     body.brand_icon = match sanitize_brand_icon(&body.brand_icon) {
@@ -1373,6 +1538,16 @@ pub async fn save_settings(
         }
         Err(msg) => return err_response(StatusCode::BAD_REQUEST, &msg),
     }
+    body.remote_configs = match normalize_remote_configs(std::mem::take(&mut body.remote_configs)) {
+        Ok(items) => items,
+        Err(msg) => return err_response(StatusCode::BAD_REQUEST, &msg),
+    };
+    body.remote_config_tag_palette = match normalize_remote_config_tag_palette(std::mem::take(
+        &mut body.remote_config_tag_palette,
+    )) {
+        Ok(colors) => colors,
+        Err(msg) => return err_response(StatusCode::BAD_REQUEST, &msg),
+    };
 
     if let Err(e) = state.db.save_settings(&body) {
         return err_response(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string());
@@ -1385,11 +1560,14 @@ pub async fn save_settings(
         "settings.update",
         "guard settings",
         &format!(
-            "rateLimit={} autoBan={} subIdRateLimit={} trustProxy={}",
+            "rateLimit={} autoBan={} subIdRateLimit={} trustProxy={} shortLinks={} shortLinkTtlDays={} remoteConfigs={}",
             body.rate_limit_enabled,
             body.auto_ban_enabled,
             body.sub_id_rate_limit_enabled,
-            body.trust_proxy
+            body.trust_proxy,
+            body.short_link_enabled,
+            body.short_link_default_ttl_days,
+            body.remote_configs.len()
         ),
     );
     Json(body).into_response()
@@ -1594,7 +1772,7 @@ pub async fn update_backend_handler(
     if record.source == "managed" && (body.url.is_some() || body.token.is_some()) {
         return err_response(
             StatusCode::BAD_REQUEST,
-            "该后端由转换器实例托管，地址与 Token 由转换器页管理",
+            "该后端由转换器实例托管，地址和 Token 请在转换器页管理",
         );
     }
     if let Some(name) = body.name {
@@ -1677,7 +1855,7 @@ pub async fn delete_backend_handler(
     if target_record.source == "managed" {
         return err_response(
             StatusCode::BAD_REQUEST,
-            "该后端由转换器实例托管，请先在转换器页卸载实例",
+            "该后端由转换器实例托管，请先到转换器页卸载实例",
         );
     }
     if state.db.backend_count().unwrap_or(0) <= 1 {
@@ -2419,7 +2597,7 @@ pub async fn export_config_handler(
 fn validate_alert_settings_input(settings: AlertSettings) -> Result<AlertSettings, String> {
     let settings = settings.normalized();
     if settings.webhook_url.len() > 2048 {
-        return Err("Webhook 地址过长（最多 2048 字符）".into());
+        return Err("Webhook 地址不能超过 2048 个字符".into());
     }
     if !settings.webhook_url.is_empty() {
         let valid = url::Url::parse(&settings.webhook_url)
@@ -2579,6 +2757,17 @@ pub async fn import_config_handler(
                     }
                     Err(msg) => return err_response(StatusCode::BAD_REQUEST, &msg),
                 }
+                settings.remote_configs =
+                    match normalize_remote_configs(std::mem::take(&mut settings.remote_configs)) {
+                        Ok(items) => items,
+                        Err(msg) => return err_response(StatusCode::BAD_REQUEST, &msg),
+                    };
+                settings.remote_config_tag_palette = match normalize_remote_config_tag_palette(
+                    std::mem::take(&mut settings.remote_config_tag_palette),
+                ) {
+                    Ok(colors) => colors,
+                    Err(msg) => return err_response(StatusCode::BAD_REQUEST, &msg),
+                };
                 Some(settings)
             }
             Err(e) => return err_response(StatusCode::BAD_REQUEST, &format!("settings 配置无效: {e}")),
@@ -2722,7 +2911,7 @@ pub async fn save_alert_settings_handler(
         .trim()
         .to_string();
     if webhook_url.len() > 2048 {
-        return err_response(StatusCode::BAD_REQUEST, "Webhook 地址过长（最多 2048 字符）");
+        return err_response(StatusCode::BAD_REQUEST, "Webhook 地址不能超过 2048 个字符");
     }
     if !webhook_url.is_empty() {
         let valid = url::Url::parse(&webhook_url)
@@ -2803,7 +2992,7 @@ pub async fn test_alert_handler(State(state): State<AppState>, headers: HeaderMa
     if !state.alerts.is_configured() {
         return err_response(
             StatusCode::BAD_REQUEST,
-            "未配置告警 Webhook，请先在「通知」页中配置并保存",
+            "还没有配置告警 Webhook，请先到「通知」页填写并保存",
         );
     }
     let event = AlertEvent {

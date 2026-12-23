@@ -29,9 +29,9 @@ export default defineConfig({
     },
   },
   server: {
-    // 固定监听 IPv4 回环，与 DEV_FRONTEND_URL 默认值 http://127.0.0.1:27102 保持一致；
-    // 否则 Windows 上 Vite 可能只绑定 ::1，导致后端 302 跳转后无法打开页面。
-    host: "127.0.0.1",
+    // 监听所有 IPv4 接口：本机可用 127.0.0.1:27102，局域网设备可用本机局域网 IP 访问；
+    // 显式使用 0.0.0.0，避免 Windows 上 Vite 只绑定 ::1 导致 127.0.0.1 无法连接。
+    host: "0.0.0.0",
     port: 27102,
     strictPort: true,
     watch: {

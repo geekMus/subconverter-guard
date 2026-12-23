@@ -34,7 +34,7 @@ withDefaults(
       <span class="st-socket-guide-permission-label">挂载权限</span>
       <span class="st-socket-guide-permission-value">读写（rw）</span>
       <span class="st-socket-guide-permission-desc">
-        直连本机 socket 必须使用读写；只读（ro）不能限制 Docker API 写入，也不存在只写模式。
+        直连本机 socket 必须使用读写权限；只读（ro）限制不了 Docker API 写入，也不存在只写模式。
       </span>
     </div>
     <template v-if="showNote">
@@ -47,7 +47,7 @@ withDefaults(
         （省略权限后缀默认也是读写）。
       </p>
       <p class="st-socket-guide-note">
-        <strong>权限边界：</strong>挂载 docker.sock 等同宿主机 root 权限，请仅在可信环境使用。需要降低权限时可改用受限的 docker-socket-proxy（<code class="mono">docker-compose.managed.yml</code>），由 API 白名单控制可执行的操作。
+        <strong>权限边界：</strong>挂载 docker.sock 相当于给容器宿主机 root 权限，请只在可信环境使用。需要降低权限时，可以改用受限的 docker-socket-proxy（<code class="mono">docker-compose.managed.yml</code>），通过 API 白名单限制可执行的操作。
       </p>
     </template>
   </div>

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { BlacklistType, RequestLogRecord } from "@shared/types";
-import { Copy, ShieldBan } from "lucide-vue-next";
+import { Copy, Link2, ShieldBan } from "lucide-vue-next";
 import { copyToClipboard } from "../clipboard";
 import {
   ACTION_META,
@@ -54,7 +54,7 @@ async function copyText(text: string, label = "") {
     await copyToClipboard(text);
     emit("notify", label ? `已复制${label}` : "已复制到剪贴板", "ok");
   } catch {
-    emit("notify", "复制失败，请手动选中复制", "err");
+    emit("notify", "复制失败，请手动复制", "err");
   }
 }
 </script>
@@ -82,6 +82,14 @@ async function copyText(text: string, label = "") {
           title="订阅响应中可识别的节点数量；非订阅响应或旧日志为空"
         >
           订阅节点数 <span class="mono text-ink">{{ log.nodeCount }}</span>
+        </el-tag>
+        <el-tag
+          v-if="log.shortCode"
+          class="st-pill st-pill--accent"
+          title="通过本站短链访问，详情里会显示对应的完整转换链接"
+        >
+          <Link2 class="h-3 w-3" />
+          短链 <span class="mono">{{ log.shortCode }}</span>
         </el-tag>
         <el-tag
           v-if="log.cacheStatus && cacheMeta(log.cacheStatus)"
@@ -176,6 +184,28 @@ async function copyText(text: string, label = "") {
               </el-button>
             </dd>
           </div>
+          <div v-if="log.shortCode" class="flex items-start justify-between gap-4">
+            <dt class="shrink-0 text-ink-3">短链路径</dt>
+            <dd class="mono break-all text-ink">/d/{{ log.shortCode }}</dd>
+          </div>
+          <div v-if="log.shortCode || log.resolvedUrl" class="space-y-1.5">
+            <dt class="text-ink-3">对应转换链接</dt>
+            <dd v-if="log.resolvedUrl" class="flex items-start gap-2 rounded-field border border-line bg-surface px-2.5 py-2">
+              <code class="mono min-w-0 flex-1 break-all text-[11px] leading-relaxed text-ink">{{ log.resolvedUrl }}</code>
+              <el-button
+                class="st-el-icon-btn h-7 w-7 shrink-0"
+                title="复制对应转换链接"
+                aria-label="复制对应转换链接"
+                @click="copyText(log.resolvedUrl, '转换链接')"
+              >
+                <Copy class="h-3.5 w-3.5" />
+              </el-button>
+            </dd>
+            <dd v-else class="text-ink-3">未记录</dd>
+            <p class="text-[11px] leading-relaxed text-ink-3">
+              通过 /d/&lt;code&gt; 访问时解析到的完整 /sub?... 链接，短链访问与普通请求共用防护、缓存和统计。
+            </p>
+          </div>
           <div class="flex items-start justify-between gap-4">
             <dt class="shrink-0 text-ink-3">目标格式</dt>
             <dd class="mono text-ink">{{ log.target || "—" }}</dd>
@@ -222,7 +252,7 @@ async function copyText(text: string, label = "") {
           </div>
         </div>
         <p v-else-if="log.responseKind === 'other'" class="text-ink-3">
-          未识别到订阅 ID（后端响应未被识别为订阅配置）
+          未识别到订阅 ID（后端响应不是可识别的订阅配置）
         </p>
         <p v-else class="text-ink-3">未识别到订阅 ID</p>
       </section>
@@ -248,7 +278,7 @@ async function copyText(text: string, label = "") {
           </div>
         </div>
         <p v-else-if="log.responseKind === 'other'" class="text-ink-3">
-          未识别到订阅地址（后端响应未被识别为订阅配置）
+          未识别到订阅地址（后端响应不是可识别的订阅配置）
         </p>
         <p v-else class="text-ink-3">未识别到订阅地址参数</p>
       </section>

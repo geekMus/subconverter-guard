@@ -7,8 +7,6 @@ use crate::models::SubscriptionUserInfo;
 
 #[derive(Debug, Clone)]
 pub struct ParsedSubRequest {
-    pub path: String,
-    pub query_raw: String,
     pub target: String,
     pub config_url: String,
     pub sub_urls: Vec<String>,
@@ -684,8 +682,6 @@ pub fn parse_subscription_request(path: &str, query_raw: &str) -> ParsedSubReque
     }
 
     ParsedSubRequest {
-        path: path.to_string(),
-        query_raw: query_raw.to_string(),
         target,
         config_url,
         sub_urls,

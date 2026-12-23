@@ -9,7 +9,7 @@
 | 需要 | 版本 | 用途 |
 | --- | --- | --- |
 | Bun | **≥1.3.14** | 安装依赖、构建前端、运行开发与工具脚本 |
-| Rust | **stable（edition 2024）** | 构建并测试后端；`rust-embed` 将 `dist/web` 编译进单个二进制 |
+| Rust | **stable（edition 2024）** | 构建并测试后端；`rust-embed` 将 `dist/web` 与 `dist/public` 编译进单个二进制 |
 | Docker | 可选 | 验证镜像与内置转换器托管行为 |
 
 ```bash
@@ -19,17 +19,18 @@ bun install --frozen-lockfile
 bun run dev
 ```
 
-`bun run dev` 同时启动 Vite（`127.0.0.1:27102`，`strictPort`）与 Rust 后端（`cargo run`），并设置 `DEV_FRONTEND_URL=http://127.0.0.1:27102`。
+`bun run dev` 同时启动管理后台 Vite（`0.0.0.0:27102`，`strictPort`）、公开页 Vite（`0.0.0.0:27103`，`strictPort`）与 Rust 后端（`cargo run`），默认设置 `DEV_FRONTEND_URL=http://127.0.0.1:27102` 与 `DEV_PUBLIC_URL=http://127.0.0.1:27103`；未显式设置时同时把 `ADMIN_HOST` 设为 `0.0.0.0`，公开页（`0.0.0.0:27100`）与管理后台（`0.0.0.0:27101`）默认对局域网开放。访问管理端口时，`/admin` 重定向会跟随请求 Host 改写 Vite 地址，因此本机与局域网设备都能跳转到同一主机上的 `27102` 端口；公开端口的 `/` 与 `/ui/*` 由后端反向代理到 `27103` 公开页 Vite，页面来源保持 `27100` 不变（生成的订阅链接仍是公网端口），HMR WebSocket 直接连接 `27103`。因此修改 `src/web/**` 或 `src/public/**` 后对应页面会实时热更新，无需重新构建或重启。显式将 `DEV_FRONTEND_URL` 或 `DEV_PUBLIC_URL` 设为空时，对应页面改用内嵌 `dist/web` / `dist/public`（不热更新）。开发模式默认管理密码为 `pw`：在共享局域网使用前请设置 `ADMIN_PASSWORD`，或设置 `ADMIN_HOST=127.0.0.1` 仅保留本机回环访问。
 
 | 服务 | 地址 | 说明 |
 | --- | --- | --- |
-| 公网转换入口 | `http://127.0.0.1:27100` | 兼容公开接口、`/version`、`/healthz` 与公开首页 |
-| 管理后台 / API | `http://127.0.0.1:27101/admin/` | 开发模式 302 跳转到 Vite |
-| Vite 开发服务器 | `http://127.0.0.1:27102` | `bun run dev:web` 单独启动 |
+| 公网转换入口 | `http://127.0.0.1:27100`（局域网：`http://<本机局域网 IP>:27100`） | 公开转换页（开发模式反向代理到公开页 Vite 热更新；关闭 `DEV_PUBLIC_URL` 时使用嵌入 `dist/public`）、`/d/<code>` 短链、公开辅助接口、兼容公开接口、`/version` 与 `/healthz` |
+| 管理后台 / API | `http://127.0.0.1:27101/admin/`（局域网：`http://<本机局域网 IP>:27101/admin/`） | 开发模式 302 跳转到 Vite（跟随访问 Host） |
+| Vite 开发服务器 | `http://127.0.0.1:27102`（监听 `0.0.0.0`） | 管理后台热更新，`bun run dev:web` 单独启动；局域网可用 `http://<本机局域网 IP>:27102` |
+| 公开页 Vite 开发服务器 | `http://127.0.0.1:27103`（监听 `0.0.0.0`） | 公开转换页热更新（页面入口 `/ui/`），`bun run dev:public` 单独启动，代理 `/sub`、`/d`、`/api/public` 到 `27100`；`bun run dev` 默认通过 `27100` 反向代理页面并直连 `27103` 的 HMR |
 
-也可分终端运行 `bun run dev:web` / `bun run dev:server`；参考 [.env.example](../.env.example) 配置本地环境。开发模式（debug）未设置 `ADMIN_PASSWORD` 时默认密码为 `pw`；release / Docker 未设置时默认使用固定初始密码 `password`，启动日志与后台会提醒修改，首次登录后请在「系统 → 管理密码」修改（数据库加盐哈希优先）。
+也可分终端运行 `bun run dev:web` / `bun run dev:public` / `bun run dev:server`；参考 [.env.example](../.env.example) 配置本地环境。开发模式（debug）未设置 `ADMIN_PASSWORD` 时默认密码为 `pw`；release / Docker 未设置时默认使用固定初始密码 `password`，启动日志与后台会提醒修改，首次登录后请在「系统 → 管理密码」修改（数据库加盐哈希优先）。
 
-Vite 代理约定：`/api` 与 `/metrics` 代理到管理端口 `27101`；`/sub`、`/version`、`/convert`、`/getprofile` 等兼容公开路径代理到公网端口 `27100`。显式将 `DEV_FRONTEND_URL` 设为空时使用内嵌 `dist/web`。
+Vite 代理约定：管理后台的 `/api` 与 `/metrics` 代理到管理端口 `27101`；管理后台与公开页的 `/sub`、`/version`、`/convert`、`/getprofile` 等兼容公开路径以及公开页的 `/d`、`/api/public` 代理到公网端口 `27100`。显式将 `DEV_FRONTEND_URL` 设为空时使用内嵌 `dist/web`。
 
 ---
 
@@ -38,8 +39,8 @@ Vite 代理约定：`/api` 与 `/metrics` 代理到管理端口 `27101`；`/sub`
 | 命令 | 作用 |
 | --- | --- |
 | `bun run dev` | 同时启动 Vite 与 Rust 后端（热更新） |
-| `bun run dev:web` / `bun run dev:server` | 单独启动 Vite / Rust 后端 |
-| `bun run build:web` | 构建前端到 `dist/web` |
+| `bun run dev:web` / `bun run dev:public` / `bun run dev:server` | 单独启动管理后台 Vite / 公开页 Vite / Rust 后端 |
+| `bun run build:web` | 构建管理后台到 `dist/web`，并构建公开转换页到 `dist/public` |
 | `bun run build:server` / `bun run build` | `cargo build --release` / 前端构建后构建后端 |
 | `bun run typecheck` | `vue-tsc -p tsconfig.web.json --noEmit` |
 | `bun run check:workflows` | 校验 GitHub Actions 工作流规则与 action 版本 |
@@ -49,7 +50,7 @@ Vite 代理约定：`/api` 与 `/metrics` 代理到管理端口 `27101`；`/sub`
 
 生产构建后的手动启动：导出所需环境变量后运行 `./target/release/subgate`（二进制不读取 `.env` 文件，`.env` 仅由 Compose 等工具加载）。
 
-**构建前置**：`rust-embed` 在编译期嵌入 `dist/web`，干净检出后先执行 `bun run build:web`（或 `bun run check`）再执行 `cargo test` / `cargo build --release`。直接运行 release 二进制且未设置 `DEV_FRONTEND_URL` 时使用内嵌前端，不热更新。
+**构建前置**：`rust-embed` 在编译期嵌入 `dist/web` 与 `dist/public`，干净检出后先执行 `bun run build:web`（或 `bun run check`）再执行 `cargo test` / `cargo build --release`。直接运行 release 二进制且未设置 `DEV_FRONTEND_URL` 时使用内嵌管理台与公开页，不热更新。
 
 ---
 
@@ -61,10 +62,10 @@ bun run check:rust
 bun run test
 ```
 
-按改动类型追加：修改 `.github/workflows/**` 或校验脚本时运行 `bun run check:workflows`；只改前端可单独运行 `bun run typecheck` / `bun run build:web`；只改后端可在已有 `dist/web` 时单独运行 `bun run check:rust` / `cargo test`。
+按改动类型追加：修改 `.github/workflows/**` 或校验脚本时运行 `bun run check:workflows`；只改前端可单独运行 `bun run typecheck` / `bun run build:web`；只改后端可在已有 `dist/web` 与 `dist/public` 时单独运行 `bun run check:rust` / `cargo test`。
 
-- `bun run check` 执行工作流校验、`vue-tsc` 类型检查与 `vite build`，不运行单元测试。
-- `bun run check:rust` 需先有 `dist/web`，确保后端与测试代码零 Clippy 告警。
+- `bun run check` 执行工作流校验、`vue-tsc` 类型检查与 `vite build`（后台与公开页），不运行单元测试。
+- `bun run check:rust` 需先有 `dist/web` 与 `dist/public`，确保后端与测试代码零 Clippy 告警。
 - `bun run test` 当前仅为 `cargo test`；项目尚未配置前端单元测试框架与覆盖率阈值，如需引入请先与维护者确认并同步 `package.json`、文档与 CI。
 - CI 中 `quality-checks.yml` 在推送 `dev` 与面向 `main` / `dev` 的 PR 时运行 `bun run check` 及 Rust 静态检查 / 单元测试，由 `质量检查门槛` 汇总。`publish-image.yml` 在 `main` 上先运行 `bun run check` 与 `bun run test` 再构建镜像。本地与 CI 都不会自动验证远端 Actions 运行结果，需在 Actions 页面确认。
 
@@ -75,6 +76,7 @@ bun run test
 ```text
 server/          Rust 后端（Axum、SQLite、上游代理、管理 API、版本与静态资源嵌入）
 src/web/         Vue 3 管理后台与页面（含 src/web/assets/brand-mark.svg 默认品牌图标）
+src/public/      Vue 3 公开订阅转换页（独立轻量入口，构建到 dist/public，通过 /ui/ 提供资源）
 src/shared/      前后端共享类型
 scripts/         开发启动脚本（dev.ts / dev-server.ts）与工作流校验脚本（check-workflows.ts）
 docs/            使用、部署、开发与运维文档（索引见 docs/README.md）
@@ -86,10 +88,10 @@ Dockerfile / docker-compose*.yml  linux/arm64 镜像构建与双端口部署配�
 | 范围 | 路径 | 约定 |
 | --- | --- | --- |
 | 后端 | `server/` | 单元测试以内联 `#[cfg(test)]` 为主；新增集成测试放 `server/tests/` |
-| 前端 | `src/web/` | 当前未配置独立单元测试框架 |
+| 前端 | `src/web/`、`src/public/` | 当前未配置独立单元测试框架；公开页样式独立于后台，按需引入 Element Plus 组件并自定义主题样式 |
 | 共享类型 | `src/shared/types.ts` | 与后端返回模型同步修改 |
 | 版本链路 | `build.rs` → `server/app.rs` / `server/admin.rs` → `src/web/project.ts` / `App.vue` / `LoginView.vue` | 修改时保持一致并更新相关测试 |
-| 构建产物 | `dist/web`、`target/` | `dist/web` 是编译 Rust 的必需前置，由 `bun run build:web` 生成；不提交构建产物 |
+| 构建产物 | `dist/web`、`dist/public`、`target/` | `dist/web` 与 `dist/public` 是编译 Rust 的必需前置，由 `bun run build:web` 生成；不提交构建产物 |
 | 配置与文档 | `.env.example`、`docker-compose*.yml`、`Dockerfile`、`AGENTS.md`、`docs/`、`.github/workflows/` | 修改环境变量、配置、API、数据库结构、Docker 或工作流时同步更新文档 |
 
 不要将密码、Token、Cookie、真实订阅地址、生产数据或个人信息写入代码、测试快照、日志或提交记录。

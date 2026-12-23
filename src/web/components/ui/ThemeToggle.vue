@@ -18,7 +18,7 @@ const OPTIONS: Array<{ value: ThemePreference; label: string; icon: typeof Monit
 const currentOption = computed(
   () => OPTIONS.find((item) => item.value === themePreference.value) ?? OPTIONS[0]!,
 );
-const iconTitle = computed(() => `主题：${currentOption.value.label}（点击切换）`);
+const iconTitle = computed(() => `当前主题：${currentOption.value.label}，点击切换`);
 
 function cycle(event: MouseEvent) {
   const current = getRequestedThemePreference();
@@ -60,10 +60,12 @@ function cycle(event: MouseEvent) {
     transform var(--st-t-fast) var(--st-ease);
 }
 
-.st-theme-icon-btn:hover {
-  color: var(--st-ink);
-  background: var(--st-bg-soft);
-  border-color: var(--st-line);
+@media (hover: hover) and (pointer: fine) {
+  .st-theme-icon-btn:hover {
+    color: var(--st-ink);
+    background: var(--st-bg-soft);
+    border-color: var(--st-line);
+  }
 }
 
 .st-theme-icon-btn:active {

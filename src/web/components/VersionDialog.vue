@@ -62,7 +62,7 @@ const imageName = computed(() => props.info?.image || IMAGE_NAME);
         发现新版本 <span class="mono">{{ latestLabel }}</span>
       </p>
       <p class="st-version-update-text">
-        当前版本 {{ currentLabel }} 落后于最新发布版本，可拉取 {{ imageName }} 最新镜像并重建容器。
+        当前版本落后于最新发布版本，可以拉取 {{ imageName }} 的最新镜像并重建容器。
       </p>
     </div>
     <div v-else-if="info?.error" class="st-version-error">
@@ -213,11 +213,17 @@ const imageName = computed(() => props.info?.image || IMAGE_NAME);
     color var(--st-t-fast) var(--st-ease),
     background-color var(--st-t-fast) var(--st-ease);
 }
-.st-version-link:hover,
 .st-version-link:focus-visible {
   border-color: color-mix(in srgb, var(--st-brand) 42%, var(--st-line));
   background: var(--st-bg-soft);
   color: var(--st-ink);
+}
+@media (hover: hover) and (pointer: fine) {
+  .st-version-link:hover {
+    border-color: color-mix(in srgb, var(--st-brand) 42%, var(--st-line));
+    background: var(--st-bg-soft);
+    color: var(--st-ink);
+  }
 }
 .st-version-link span {
   min-width: 0;

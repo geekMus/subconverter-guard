@@ -44,6 +44,8 @@ export interface RequestLogRecord {
   failover: boolean;
   attempts: AttemptRecord[];
   cacheStatus: string | null;
+  shortCode: string | null;
+  resolvedUrl: string | null;
 }
 
 export interface AttemptRecord {
@@ -168,6 +170,29 @@ export interface StorageCleanupResult {
   storage: StorageOverview;
 }
 
+export interface RemoteConfigTag {
+  text: string;
+  color: string;
+}
+
+export interface RemoteConfigItem {
+  group: string;
+  label: string;
+  url: string;
+  tags?: RemoteConfigTag[];
+}
+
+export interface RemoteConfigOption {
+  label: string;
+  value: string;
+  tags?: RemoteConfigTag[];
+}
+
+export interface RemoteConfigGroup {
+  label: string;
+  options: RemoteConfigOption[];
+}
+
 export interface RuntimeSettings {
   rateLimitEnabled: boolean;
   rateLimitMax: number;
@@ -191,6 +216,40 @@ export interface RuntimeSettings {
   snapshotRetentionDays: number;
   snapshotMaxCount: number;
   snapshotMaxTotalMb: number;
+  shortLinkEnabled: boolean;
+  shortLinkDefaultTtlDays: number;
+  shortLinkSlidingRenewal: boolean;
+  shortLinkPublicBaseUrl: string;
+  shortLinkCreatePerMinute: number;
+  remoteConfigs: RemoteConfigItem[];
+  remoteConfigTagPalette: string[];
+}
+
+export interface ShortLinkRecord {
+  id: number;
+  code: string;
+  targetPath: string;
+  note: string;
+  ttlDays: number;
+  enabled: boolean;
+  expiresAt: number;
+  createdAt: number;
+  updatedAt: number;
+  lastAccessedAt: number | null;
+  accessCount: number;
+}
+
+export interface ShortLinkCreateInput {
+  targetPath: string;
+  code?: string;
+  note?: string;
+  ttlDays?: number;
+}
+
+export interface ShortLinkUpdateInput {
+  note?: string;
+  enabled?: boolean;
+  ttlDays?: number;
 }
 
 export interface BackendStatus {

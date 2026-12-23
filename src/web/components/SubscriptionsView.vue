@@ -271,7 +271,7 @@ const hasActiveFilter = computed(() => Boolean(query.value.trim()) || statusFilt
 const emptyTitle = computed(() => (hasActiveFilter.value ? "没有匹配的订阅" : "暂无订阅数据"));
 const emptyDesc = computed(() => {
   if (query.value.trim()) return "换个订阅 ID、订阅地址或域名关键词试试";
-  if (statusFilter.value !== "all") return "当前状态筛选无结果，切换到全部状态或调整时间范围试试";
+  if (statusFilter.value !== "all") return "当前筛选没有结果，换个状态或调整时间范围试试";
   return "只有后端确认是订阅配置的请求才会出现在这里";
 });
 
@@ -724,7 +724,7 @@ async function copyText(text: string) {
     await copyToClipboard(text);
     emit("notify", "已复制到剪贴板", "ok");
   } catch {
-    emit("notify", "复制失败，请手动选中复制", "err");
+    emit("notify", "复制失败，请手动复制", "err");
   }
 }
 
@@ -868,7 +868,7 @@ onMounted(() => {
         @row-click="openDetail"
       >
         <template #head-nodes>
-          <span title="仅统计可识别订阅格式；旧日志或未知格式显示 —">节点</span>
+          <span title="只统计能识别的订阅格式；旧日志或未知格式会显示 —">节点</span>
         </template>
         <template #cell-sub="{ row: item }">
           <div class="st-sub-id-row flex items-center justify-between gap-2">
@@ -992,7 +992,7 @@ onMounted(() => {
         </template>
         <template #mobile="{ row: item }">
           <div class="flex items-start gap-2">
-            <button type="button" class="st-mobile-item-btn min-w-0 flex-1" @click="openDetail(item)">
+            <el-button text class="st-mobile-item-btn min-w-0 flex-1" @click="openDetail(item)">
               <span class="flex min-w-0 items-center gap-2">
                 <span class="mono min-w-0 flex-1 truncate text-[13px] font-semibold text-ink">{{ item.subId }}</span>
                 <el-tag class="st-pill shrink-0" :class="expiryMeta(item.expire).className">
@@ -1026,7 +1026,7 @@ onMounted(() => {
                 <span>节点 <strong class="mono font-semibold text-ink-2">{{ item.nodeCount ?? "—" }}</strong></span>
                 <span>最近 <span class="mono">{{ formatTime(item.lastSeen) }}</span></span>
               </span>
-            </button>
+            </el-button>
             <el-button
               class="st-el-icon-btn -mt-2 shrink-0"
               title="复制订阅 ID"
@@ -1199,12 +1199,12 @@ onMounted(() => {
         <section class="space-y-2.5">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <p class="st-rule-title">订阅快照（{{ snapshots.length }}）</p>
-            <span class="text-[11px] text-ink-3">自动保存可识别订阅响应；相同内容自动去重</span>
+            <span class="text-[11px] text-ink-3">自动保存可识别的订阅响应，相同内容会去重</span>
           </div>
           <p v-if="snapshotsLoading && snapshots.length === 0" class="text-ink-3">正在加载订阅快照...</p>
           <p v-else-if="snapshotsError" class="text-danger">加载订阅快照失败：{{ snapshotsError }}</p>
           <p v-else-if="snapshots.length === 0" class="text-ink-3">
-            暂无订阅快照。确认「设置 → 订阅快照」已启用，且该订阅收到可识别的订阅响应。
+            暂无订阅快照。请先确认「设置 → 订阅快照」已开启，并且该订阅返回过可识别的响应。
           </p>
           <template v-else>
             <div class="flex flex-wrap items-end gap-2">
@@ -1355,7 +1355,7 @@ onMounted(() => {
                 v-if="snapshotDetail.nodes.length === 0"
                 class="rounded-field border border-line bg-soft px-3 py-2 text-ink-3"
               >
-                未能从该快照解析出节点列表{{ activeSnapshotSummary?.parserError ? "：" + activeSnapshotSummary.parserError : "" }}；仍可下载原始响应查看完整内容。
+                没能从这份快照里解析出节点列表{{ activeSnapshotSummary?.parserError ? "：" + activeSnapshotSummary.parserError : "" }}，仍可下载原始响应查看完整内容。
               </div>
               <DataTable
                 v-else
@@ -1388,8 +1388,8 @@ onMounted(() => {
                 </template>
                 <template #mobile="{ row: node, index }">
                   <div>
-                    <button
-                      type="button"
+                    <el-button
+                      text
                       class="st-mobile-node-toggle"
                       :aria-expanded="expandedNodeIndex === index"
                       @click="toggleNodeDetail(index)"
@@ -1408,7 +1408,7 @@ onMounted(() => {
                           aria-hidden="true"
                         />
                       </span>
-                    </button>
+                    </el-button>
                     <div v-if="expandedNodeIndex === index" class="st-mobile-node-detail">
                       <UiScrollArea
                         as="pre"
@@ -1459,8 +1459,8 @@ onMounted(() => {
             </template>
             <template #cell-latency="{ row }">{{ row.latencyMs }} ms</template>
             <template #mobile="{ row }">
-              <button
-                type="button"
+              <el-button
+                text
                 class="st-mobile-item-btn"
                 :class="{ 'st-mobile-item-btn--active': detailActiveId === row.id }"
                 :aria-pressed="detailActiveId === row.id"
@@ -1481,7 +1481,7 @@ onMounted(() => {
                 <span v-if="detailActiveId === row.id" class="mt-1 block text-[11px] font-medium text-brand-text">
                   当前正在查看
                 </span>
-              </button>
+              </el-button>
             </template>
           </DataTable>
         </section>

@@ -292,6 +292,8 @@ function matchesAppliedFilter(log: RequestLogRecord): boolean {
       ...log.subDomains,
       log.backendName ?? "",
       log.errorMessage ?? "",
+      log.shortCode ?? "",
+      log.resolvedUrl ?? "",
     ]
       .join(" ")
       .toLowerCase();
@@ -420,7 +422,7 @@ onBeforeUnmount(() => {
             <span class="st-filter-label">关键词</span>
             <el-input
               v-model="filters.q"
-              placeholder="IP、URL、订阅 ID 或错误信息"
+              placeholder="IP、URL、订阅 ID、短码或错误信息"
               clearable
             >
               <template #prefix>
@@ -640,9 +642,19 @@ onBeforeUnmount(() => {
           </div>
         </template>
         <template #cell-requestUrl="{ row }">
-          <div class="flex min-w-0 items-center gap-1.5">
-            <span class="mono shrink-0 text-[11px] text-ink-3">{{ row.method }}</span>
-            <span class="mono truncate text-ink" :title="requestUrlOf(row)">{{ requestUrlOf(row) }}</span>
+          <div class="min-w-0">
+            <div class="flex min-w-0 items-center gap-1.5">
+              <span class="mono shrink-0 text-[11px] text-ink-3">{{ row.method }}</span>
+              <el-tag v-if="row.shortCode" class="st-pill st-pill--accent st-pill--compact shrink-0">短链</el-tag>
+              <span class="mono truncate text-ink" :title="row.resolvedUrl || requestUrlOf(row)">{{ requestUrlOf(row) }}</span>
+            </div>
+            <div
+              v-if="row.resolvedUrl"
+              class="mono mt-0.5 truncate text-[11px] text-ink-3"
+              :title="row.resolvedUrl"
+            >
+              → {{ row.resolvedUrl }}
+            </div>
           </div>
         </template>
         <template #cell-subIds="{ row }">
@@ -689,12 +701,15 @@ onBeforeUnmount(() => {
           </div>
         </template>
         <template #mobile="{ row }">
-          <button type="button" class="st-mobile-item-btn" @click="selected = row">
+          <el-button text class="st-mobile-item-btn" @click="selected = row">
             <span class="flex items-start justify-between gap-2">
               <span class="flex min-w-0 flex-wrap items-center gap-1.5">
                 <el-tag class="st-pill st-pill--dot" :class="ACTION_META[row.action].className">
                   {{ ACTION_META[row.action].label }}
                   <span class="mono font-normal opacity-70">{{ row.statusCode }}</span>
+                </el-tag>
+                <el-tag v-if="row.shortCode" class="st-pill st-pill--accent st-pill--compact">
+                  短链 {{ row.shortCode }}
                 </el-tag>
                 <el-tag v-if="row.failover" class="st-pill st-pill--warn st-pill--compact">
                   切换×{{ row.attemptCount }}
@@ -733,7 +748,7 @@ onBeforeUnmount(() => {
               </span>
               <el-tag v-if="row.subIds.length" class="st-id-chip mono">{{ row.subIds[0] }}</el-tag>
             </span>
-          </button>
+          </el-button>
         </template>
         <template #empty>
           <EmptyState :icon="Inbox" title="暂无匹配的请求日志" description="调整筛选条件，或等待新请求" />
@@ -791,7 +806,7 @@ onBeforeUnmount(() => {
     <ConfirmDialog
       :open="confirmClearOpen"
       title="清空全部请求日志"
-      message="确认清空全部请求日志吗？此操作不可恢复，且不影响订阅快照、黑名单、后端与系统设置。"
+      message="确认清空全部请求日志？日志删除后无法恢复，订阅快照、黑名单、后端和系统设置不受影响。"
       confirm-label="清空请求日志"
       :loading="clearing"
       @update:open="confirmClearOpen = $event"
