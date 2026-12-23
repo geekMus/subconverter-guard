@@ -4,6 +4,15 @@ import { api } from "./api";
 
 const cache = reactive<Record<string, IpGeoInfo | null>>({});
 const inflight = new Set<string>();
+const MAX_CACHE_ENTRIES = 1000;
+
+function cacheIpGeo(ip: string, info: IpGeoInfo | null): void {
+  if (!(ip in cache) && Object.keys(cache).length >= MAX_CACHE_ENTRIES) {
+    const oldest = Object.keys(cache)[0];
+    if (oldest !== undefined) delete cache[oldest];
+  }
+  cache[ip] = info;
+}
 let regionNames: Intl.DisplayNames | null | undefined;
 
 function localizedCountry(code?: string, fallback?: string): string {
@@ -65,9 +74,9 @@ export async function ensureIpGeo(ips: string[]): Promise<void> {
     for (let offset = 0; offset < need.length; offset += 100) {
       const batch = need.slice(offset, offset + 100);
       const result = await api.ipGeo(batch);
-      for (const ip of batch) cache[ip] = null;
+      for (const ip of batch) cacheIpGeo(ip, null);
       for (const item of result.items ?? []) {
-        if (item.ip) cache[item.ip] = item;
+        if (item.ip) cacheIpGeo(item.ip, item);
       }
     }
   } catch {

@@ -287,6 +287,11 @@ impl IpGeoResolver {
         geo_mode: &str,
         local_db_path: &str,
     ) -> Vec<IpGeoInfo> {
+        if let Ok(mut guard) = self.failed.lock()
+            && guard.len() > 1024
+        {
+            guard.retain(|_, at| at.elapsed() < GEO_FAILURE_TTL);
+        }
         let mode = match geo_mode.trim().to_ascii_lowercase().as_str() {
             "local" => "local",
             "auto" => "auto",

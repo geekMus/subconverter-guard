@@ -1035,12 +1035,11 @@ async fn dispatch_with_optional_mask(
             }
         };
         masked.mark_dispatching();
-        let forward_query = masked.forward_query_raw().to_string();
         let mut result = dispatch_upstream(
             state,
             method,
             path,
-            &forward_query,
+            masked.forward_query_raw(),
             headers,
             body_bytes,
             client_ip,

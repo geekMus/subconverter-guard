@@ -1023,13 +1023,18 @@ pub async fn log_storage(State(state): State<AppState>, headers: HeaderMap) -> R
         return r;
     }
     let settings = state.get_settings();
-    match state.db.get_log_storage(
-        settings.log_retention_days,
-        settings.log_max_rows,
-        state.config.cleanup_interval_sec,
-    ) {
-        Ok(stats) => Json(stats).into_response(),
-        Err(e) => err_response(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
+    let db = state.db.clone();
+    let retention_days = settings.log_retention_days;
+    let max_rows = settings.log_max_rows;
+    let cleanup_interval_sec = state.config.cleanup_interval_sec;
+    match tokio::task::spawn_blocking(move || {
+        db.get_log_storage(retention_days, max_rows, cleanup_interval_sec)
+    })
+    .await
+    {
+        Ok(Ok(stats)) => Json(stats).into_response(),
+        Ok(Err(e)) => err_response(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
+        Err(_) => err_response(StatusCode::INTERNAL_SERVER_ERROR, "存储统计查询失败"),
     }
 }
 
@@ -1065,9 +1070,11 @@ pub async fn storage_overview(State(state): State<AppState>, headers: HeaderMap)
     if let Some(r) = require_auth(&headers, &state) {
         return r;
     }
-    match build_storage_overview(&state) {
-        Ok(storage) => Json(storage).into_response(),
-        Err(e) => err_response(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
+    let blocking_state = state.clone();
+    match tokio::task::spawn_blocking(move || build_storage_overview(&blocking_state)).await {
+        Ok(Ok(storage)) => Json(storage).into_response(),
+        Ok(Err(e)) => err_response(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
+        Err(_) => err_response(StatusCode::INTERNAL_SERVER_ERROR, "存储概览查询失败"),
     }
 }
 

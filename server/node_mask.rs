@@ -660,6 +660,8 @@ struct MaskMap {
     ports: HashMap<u16, u16>,
     port_scrubs: HashMap<u16, String>,
     host_ports: Vec<(String, u16)>,
+    host_port_map: HashMap<String, u16>,
+    host_prefix: String,
     scrub: Vec<(String, String)>,
     details: Vec<MaskTaskDetail>,
     candidate_placeholders: HashMap<String, String>,
@@ -708,6 +710,8 @@ impl Sanitizer {
                 ports: HashMap::new(),
                 port_scrubs: HashMap::new(),
                 host_ports: Vec::new(),
+                host_port_map: HashMap::new(),
+                host_prefix: String::new(),
                 scrub: Vec::new(),
                 details: Vec::new(),
                 candidate_placeholders: HashMap::new(),
@@ -888,6 +892,13 @@ impl Sanitizer {
         self.map.scrub.dedup_by(|a, b| a.0 == b.0);
         self.map.host_ports.sort_by_key(|a| std::cmp::Reverse(a.0.len()));
         self.map.host_ports.dedup_by(|a, b| a.0 == b.0);
+        self.map.host_prefix = format!("sgm{}-h", self.map.nonce);
+        self.map.host_port_map = self
+            .map
+            .host_ports
+            .iter()
+            .map(|(host, port)| (host.clone(), *port))
+            .collect();
         if self.node_count == 0 {
             return Err("未解析到可脱敏的节点".into());
         }
@@ -3104,15 +3115,41 @@ impl ResponseRestorer {
         let mut current = line.to_string();
         let mut stats_guard = self.stats.borrow_mut();
         let stats = &mut *stats_guard;
-        for (host, fake_port) in &self.map.host_ports {
-            if current.contains(host.as_str())
-                && let Some(real_port) = self.map.ports.get(fake_port)
-            {
-                let hits = boundary_count(&current, &fake_port.to_string(), true);
-                for _ in 0..hits {
-                    stats.record(&fake_port.to_string());
+        if !self.map.host_ports.is_empty()
+            && !self.map.host_prefix.is_empty()
+            && current.contains(self.map.host_prefix.as_str())
+        {
+            let prefix = self.map.host_prefix.as_str();
+            let bytes = current.as_bytes();
+            let mut matched_ports: Vec<u16> = Vec::new();
+            let mut search_from = 0usize;
+            while let Some(rel) = current[search_from..].find(prefix) {
+                let start = search_from + rel;
+                let mut end = start + prefix.len();
+                while end < bytes.len() {
+                    let byte = bytes[end];
+                    if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.') {
+                        end += 1;
+                    } else {
+                        break;
+                    }
                 }
-                current = replace_standalone_number(&current, *fake_port, *real_port);
+                if let Some(&fake_port) = self.map.host_port_map.get(&current[start..end])
+                    && !matched_ports.contains(&fake_port)
+                {
+                    matched_ports.push(fake_port);
+                }
+                search_from = end.max(start + prefix.len());
+            }
+            for fake_port in matched_ports {
+                if let Some(real_port) = self.map.ports.get(&fake_port) {
+                    let fake_port_text = fake_port.to_string();
+                    let hits = boundary_count(&current, &fake_port_text, true);
+                    for _ in 0..hits {
+                        stats.record(&fake_port_text);
+                    }
+                    current = replace_standalone_number(&current, fake_port, *real_port);
+                }
             }
         }
         let mut out = replace_marker_tokens(
@@ -3388,6 +3425,7 @@ impl Drop for MaskedRequest {
     }
 }
 
+#[derive(Clone)]
 struct SourceSpec {
     tag_prefix: String,
     source: String,
@@ -3439,6 +3477,67 @@ impl Drop for PrepareTaskGuard {
     }
 }
 
+type MaskSourceFetch = Result<(Vec<u8>, Option<String>), MaskedRequestError>;
+
+async fn fetch_mask_source(
+    idx: usize,
+    spec: &SourceSpec,
+    user_agent: Option<axum::http::HeaderValue>,
+) -> MaskSourceFetch {
+    if is_direct_link_scheme(&spec.source) {
+        return Ok((spec.source.as_bytes().to_vec(), None));
+    }
+    if spec
+        .source
+        .as_bytes()
+        .get(..5)
+        .is_some_and(|head| head.eq_ignore_ascii_case(b"data:"))
+    {
+        let decoded = decode_data_uri(&spec.source).map_err(MaskedRequestError::bad_request)?;
+        return Ok((decoded, None));
+    }
+    let url =
+        Url::parse(&spec.source).map_err(|_| MaskedRequestError::bad_request("订阅地址格式无效"))?;
+    validate_fetch_target(&url).map_err(MaskedRequestError::bad_request)?;
+    let mut req = fetch_client().get(url);
+    if let Some(ua) = user_agent {
+        req = req.header("user-agent", ua);
+    }
+    req = req
+        .header("accept", "*/*")
+        .header(crate::short_links::SUBGATE_HOP_HEADER, "1");
+    let resp = req
+        .send()
+        .await
+        .map_err(|_| MaskedRequestError::upstream(format!("拉取原订阅失败（来源 {}）", idx + 1)))?;
+    if !resp.status().is_success() {
+        return Err(MaskedRequestError::upstream(format!(
+            "原订阅返回异常状态（来源 {}）",
+            idx + 1
+        )));
+    }
+    if let Some(len) = resp.content_length()
+        && len as usize > MAX_SOURCE_BYTES
+    {
+        return Err(MaskedRequestError::upstream("原订阅超过最大体积限制"));
+    }
+    let userinfo = resp
+        .headers()
+        .get("subscription-userinfo")
+        .and_then(|v| v.to_str().ok())
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_string);
+    let bytes = resp
+        .bytes()
+        .await
+        .map_err(|_| MaskedRequestError::upstream(format!("读取原订阅失败（来源 {}）", idx + 1)))?;
+    if bytes.len() > MAX_SOURCE_BYTES {
+        return Err(MaskedRequestError::upstream("原订阅超过最大体积限制"));
+    }
+    Ok((bytes.to_vec(), userinfo))
+}
+
 pub async fn prepare_masked_request(
     state: &AppState,
     query_raw: &str,
@@ -3470,75 +3569,55 @@ pub async fn prepare_masked_request(
     service.tracker.stage(task_id, "fetch", "拉取原订阅", 20, Some(format!("共 {} 个订阅来源", specs.len())));
     service.tracker.set_source_count(task_id, specs.len());
 
+    let user_agent = upstream_user_agent(headers);
+    let fetched: Vec<MaskSourceFetch> = if specs.len() <= 1 {
+        let mut results = Vec::with_capacity(specs.len());
+        for (idx, spec) in specs.iter().enumerate() {
+            results.push(fetch_mask_source(idx, spec, user_agent.clone()).await);
+        }
+        results
+    } else {
+        let mut set = tokio::task::JoinSet::new();
+        for (idx, spec) in specs.iter().enumerate() {
+            let spec = spec.clone();
+            let ua = user_agent.clone();
+            set.spawn(async move { (idx, fetch_mask_source(idx, &spec, ua).await) });
+        }
+        let mut slots: Vec<Option<MaskSourceFetch>> =
+            (0..specs.len()).map(|_| None).collect();
+        while let Some(joined) = set.join_next().await {
+            match joined {
+                Ok((idx, result)) => slots[idx] = Some(result),
+                Err(_) => {
+                    let msg = "拉取原订阅任务失败";
+                    let _ = service.tracker.finish_failure(task_id, msg);
+                    return Err(MaskedRequestError::upstream(msg));
+                }
+            }
+        }
+        slots
+            .into_iter()
+            .map(|slot| slot.unwrap_or_else(|| Err(MaskedRequestError::upstream("拉取原订阅失败"))))
+            .collect()
+    };
+
     let mut sanitizer = Sanitizer::new();
     let mut fake_sources: Vec<Vec<YamlValue>> = Vec::new();
     let mut first_userinfo: Option<String> = None;
-    for (idx, spec) in specs.iter().enumerate() {
-        let content = if is_direct_link_scheme(&spec.source) {
-            spec.source.as_bytes().to_vec()
-        } else if spec
-            .source
-            .as_bytes()
-            .get(..5)
-            .is_some_and(|head| head.eq_ignore_ascii_case(b"data:"))
-        {
-            decode_data_uri(&spec.source).map_err(|msg| {
-                let _ = service.tracker.finish_failure(task_id, &msg);
-                MaskedRequestError::bad_request(msg)
-            })?
-        } else {
-            let url = Url::parse(&spec.source).map_err(|_| {
-                let msg = "订阅地址格式无效";
-                let _ = service.tracker.finish_failure(task_id, msg);
-                MaskedRequestError::bad_request(msg)
-            })?;
-            validate_fetch_target(&url).map_err(|msg| {
-                let _ = service.tracker.finish_failure(task_id, &msg);
-                MaskedRequestError::bad_request(msg)
-            })?;
-            let mut req = fetch_client().get(url);
-            if let Some(ua) = upstream_user_agent(headers) {
-                req = req.header("user-agent", ua);
+    for (idx, result) in fetched.into_iter().enumerate() {
+        let (content, userinfo) = match result {
+            Ok(value) => value,
+            Err(err) => {
+                let _ = service.tracker.finish_failure(task_id, &err.message);
+                return Err(err);
             }
-            req = req
-                .header("accept", "*/*")
-                .header(crate::short_links::SUBGATE_HOP_HEADER, "1");
-            let resp = req.send().await.map_err(|_| {
-                let msg = format!("拉取原订阅失败（来源 {}）", idx + 1);
-                let _ = service.tracker.finish_failure(task_id, &msg);
-                MaskedRequestError::upstream(msg)
-            })?;
-            if !resp.status().is_success() {
-                let msg = format!("原订阅返回异常状态（来源 {}）", idx + 1);
-                let _ = service.tracker.finish_failure(task_id, &msg);
-                return Err(MaskedRequestError::upstream(msg));
-            }
-            if let Some(len) = resp.content_length()
-                && len as usize > MAX_SOURCE_BYTES
-            {
-                let msg = "原订阅超过最大体积限制";
-                let _ = service.tracker.finish_failure(task_id, msg);
-                return Err(MaskedRequestError::upstream(msg));
-            }
-            if first_userinfo.is_none()
-                && let Some(value) = resp.headers().get("subscription-userinfo").and_then(|v| v.to_str().ok())
-                && !value.trim().is_empty()
-            {
-                first_userinfo = Some(value.trim().to_string());
-            }
-            let bytes = resp.bytes().await.map_err(|_| {
-                let msg = format!("读取原订阅失败（来源 {}）", idx + 1);
-                let _ = service.tracker.finish_failure(task_id, &msg);
-                MaskedRequestError::upstream(msg)
-            })?;
-            if bytes.len() > MAX_SOURCE_BYTES {
-                let msg = "原订阅超过最大体积限制";
-                let _ = service.tracker.finish_failure(task_id, msg);
-                return Err(MaskedRequestError::upstream(msg));
-            }
-            bytes.to_vec()
         };
-        service.tracker.stage(task_id, "sanitize", "解析并脱敏节点", 45, Some(format!("正在处理来源 {}", idx + 1)));
+        if first_userinfo.is_none() && userinfo.is_some() {
+            first_userinfo = userinfo;
+        }
+        service
+            .tracker
+            .stage(task_id, "sanitize", "解析并脱敏节点", 45, Some(format!("正在处理来源 {}", idx + 1)));
         let nodes = parse_canonical_nodes(&content, &mut sanitizer).map_err(|msg| {
             let _ = service.tracker.finish_failure(task_id, &msg);
             MaskedRequestError::bad_request(msg)
@@ -3603,7 +3682,7 @@ pub async fn prepare_masked_request(
         fake_parts.push(format!("{}{}", spec.tag_prefix, callback_url));
     }
     let rewritten_url_value = fake_parts.join("|");
-    let mut serializer = url::form_urlencoded::Serializer::new(String::new());
+    let mut serializer = url::form_urlencoded::Serializer::new(String::with_capacity(query_raw.len() + 64));
     let mut replaced = false;
     for (key, value) in url::form_urlencoded::parse(query_raw.as_bytes()) {
         if key.eq_ignore_ascii_case("url") {

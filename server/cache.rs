@@ -8,6 +8,9 @@ use crate::db::now_ms;
 use crate::models::{AttemptRecord, CacheStats, SubscriptionUserInfo};
 use crate::parser::ResponseKind;
 
+/// 响应缓存总内存硬上限，避免按条目数配置时缓存体量无限增长。
+const MAX_CACHE_TOTAL_BYTES: usize = 128 * 1024 * 1024;
+
 #[derive(Debug, Clone)]
 pub struct CachedResponse {
     pub status: u16,
@@ -93,6 +96,7 @@ pub enum FlightRole {
 
 struct CacheInner {
     entries: HashMap<String, CacheEntry>,
+    total_bytes: usize,
     hits: u64,
     misses: u64,
     coalesced: u64,
@@ -123,6 +127,7 @@ impl ResponseCache {
         Self {
             inner: Mutex::new(CacheInner {
                 entries: HashMap::new(),
+                total_bytes: 0,
                 hits: 0,
                 misses: 0,
                 coalesced: 0,
@@ -197,16 +202,32 @@ impl ResponseCache {
             return;
         };
         let max_entries = max_entries.max(1) as usize;
-        if !inner.entries.contains_key(&key) && inner.entries.len() >= max_entries
+        let body_len = response.body.len();
+        if body_len > MAX_CACHE_TOTAL_BYTES {
+            return;
+        }
+        if let Some(existing) = inner.entries.remove(&key) {
+            inner.total_bytes = inner
+                .total_bytes
+                .saturating_sub(existing.response.body.len());
+        }
+        while !inner.entries.is_empty()
+            && (inner.entries.len() >= max_entries
+                || inner.total_bytes.saturating_add(body_len) > MAX_CACHE_TOTAL_BYTES)
             && let Some(oldest_key) = inner
                 .entries
                 .iter()
                 .min_by_key(|(_, e)| e.created_at)
                 .map(|(k, _)| k.clone())
-            {
-                inner.entries.remove(&oldest_key);
+        {
+            if let Some(removed) = inner.entries.remove(&oldest_key) {
+                inner.total_bytes = inner
+                    .total_bytes
+                    .saturating_sub(removed.response.body.len());
                 inner.evictions += 1;
             }
+        }
+        inner.total_bytes = inner.total_bytes.saturating_add(body_len);
         inner.entries.insert(
             key,
             CacheEntry {
@@ -223,6 +244,7 @@ impl ResponseCache {
             Ok(mut inner) => {
                 let n = inner.entries.len();
                 inner.entries.clear();
+                inner.total_bytes = 0;
                 n
             }
             Err(_) => 0,

@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::collections::hash_map::DefaultHasher;
 use std::collections::{HashMap, HashSet};
 use std::hash::{Hash, Hasher};
@@ -955,14 +956,17 @@ fn keyword_tokens(raw: &str) -> Vec<String> {
     out
 }
 
-fn is_informational_node(name: &str) -> bool {
-    let lower = name.to_lowercase();
-    INFO_NODE_TOKENS.iter().any(|token| lower.contains(token))
+fn lower_if_needed(value: &str) -> Cow<'_, str> {
+    if value.bytes().any(|byte| byte.is_ascii_uppercase()) {
+        Cow::Owned(value.to_lowercase())
+    } else {
+        Cow::Borrowed(value)
+    }
 }
 
 fn node_passes_filters(name: &str, include: &[String], exclude: &[String]) -> bool {
-    let lower = name.to_lowercase();
-    if is_informational_node(name) {
+    let lower = lower_if_needed(name);
+    if INFO_NODE_TOKENS.iter().any(|token| lower.contains(token)) {
         return false;
     }
     if !include.is_empty() && !include.iter().any(|token| lower.contains(token)) {
@@ -1000,14 +1004,17 @@ fn name_has_ascii_token(haystack: &str, token: &str) -> bool {
     false
 }
 
-fn classify_region(name: &str) -> String {
-    let lower = name.to_lowercase();
+fn classify_region(name: &str) -> &'static str {
+    let lower = lower_if_needed(name);
     for (contact, tokens) in REGION_GROUPS {
-        if tokens.iter().any(|token| name_has_ascii_token(&lower, token)) {
-            return (*contact).to_string();
+        if tokens
+            .iter()
+            .any(|token| name_has_ascii_token(&lower, token))
+        {
+            return contact;
         }
     }
-    "🌐 其他节点".into()
+    "🌐 其他节点"
 }
 
 fn sanitize_node_name(raw: &str) -> String {
@@ -1026,14 +1033,17 @@ fn sanitize_node_name(raw: &str) -> String {
 fn unique_node_name(base: &str, used: &mut HashSet<String>) -> String {
     let base = sanitize_node_name(base);
     let reserved = ["direct", "reject", "global", "pass"];
-    let mut candidate = if reserved.contains(&base.to_lowercase().as_str()) {
+    let is_reserved = reserved
+        .iter()
+        .any(|entry| base.eq_ignore_ascii_case(entry));
+    let mut candidate = if is_reserved {
         format!("{base} 节点")
     } else {
         base.clone()
     };
     let mut index = 2usize;
     loop {
-        let key = candidate.to_lowercase();
+        let key = lower_if_needed(&candidate).into_owned();
         if !used.contains(&key) {
             used.insert(key);
             return candidate;
@@ -1783,7 +1793,7 @@ fn build_profile(profile: &AggProfileRow, sources: &[AggSourceRow]) -> BuiltProf
             proxies.push((name, proxy));
         }
     }
-    let mut region_map: HashMap<String, Vec<String>> = HashMap::new();
+    let mut region_map: HashMap<&'static str, Vec<String>> = HashMap::new();
     for (name, _) in &proxies {
         let region = classify_region(name);
         region_map.entry(region).or_default().push(name.clone());
