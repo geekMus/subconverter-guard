@@ -814,15 +814,9 @@ onMounted(() => {
               <p v-if="item.detail && item.target" class="mono break-all text-[11.5px] leading-relaxed text-ink-3">
                 {{ item.target }}
               </p>
-              <div v-if="item.ip" class="st-mcard-meta">
-                <div class="st-mcard-meta__item">
-                  <span class="st-mcard-meta__label">来源 IP</span>
-                  <span class="st-mcard-meta__value mono">{{ item.ip }}</span>
-                </div>
-                <div v-if="ipGeoText(item.ip)" class="st-mcard-meta__item">
-                  <span class="st-mcard-meta__label">归属地</span>
-                  <span class="st-mcard-meta__value">{{ ipGeoText(item.ip) }}</span>
-                </div>
+              <div v-if="item.ip" class="st-mcard-facts">
+                <span class="st-mcard-facts__item">来源 IP <span class="mono">{{ item.ip }}</span></span>
+                <span v-if="ipGeoText(item.ip)" class="st-mcard-facts__item">{{ ipGeoText(item.ip) }}</span>
               </div>
             </MobileCard>
           </template>

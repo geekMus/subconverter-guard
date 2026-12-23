@@ -15,12 +15,10 @@ const props = withDefaults(
     clickableRows?: boolean;
     rowClass?: string | ((row: T) => string);
     rowAttrs?: (row: T) => Record<string, unknown>;
-    scrollClass?: string;
     tableClass?: string;
     maxHeight?: string | number;
-    minRows?: number;
-    maxRows?: number;
     expandedRowKeys?: Array<string | number>;
+    fill?: boolean;
   }>(),
   {
     loading: false,
@@ -30,12 +28,10 @@ const props = withDefaults(
     clickableRows: false,
     rowClass: "",
     rowAttrs: undefined,
-    scrollClass: "",
     tableClass: "",
     maxHeight: undefined,
-    minRows: 5,
-    maxRows: 10,
     expandedRowKeys: undefined,
+    fill: false,
   },
 );
 
@@ -56,77 +52,51 @@ const slots = defineSlots<{
 const viewportWidth = ref(typeof window !== "undefined" ? window.innerWidth : 1440);
 const isMobileList = computed(() => viewportWidth.value <= 639 && Boolean(slots.mobile));
 const rootRef = ref<HTMLElement | null>(null);
-const measuredHeaderHeight = ref(40);
-const measuredBodyHeight = ref(0);
+const fillHeight = ref(0);
 let resizeObserver: ResizeObserver | null = null;
-let measureRaf: number | null = null;
+let fillRaf: number | null = null;
 
 function onResize() {
   viewportWidth.value = window.innerWidth;
+  scheduleFill();
 }
 
-const estimateRowHeight = computed(() =>
-  viewportWidth.value <= 639 ? 60 : viewportWidth.value <= 1023 ? 56 : 54,
-);
-
-function measureTable() {
+function updateFillHeight() {
+  if (!props.fill || isMobileList.value) return;
   const root = rootRef.value;
   if (!root) return;
-  const header = root.querySelector<HTMLElement>(".el-table__header-wrapper");
-  const headerHeight = header ? header.getBoundingClientRect().height : 0;
-  if (headerHeight > 0) {
-    const nextHeader = Math.ceil(headerHeight);
-    if (nextHeader !== measuredHeaderHeight.value) measuredHeaderHeight.value = nextHeader;
-  }
-  const rowEls = Array.from(root.querySelectorAll<HTMLElement>(".el-table__body tbody tr.el-table__row"));
-  const heights = rowEls.map((row) => row.getBoundingClientRect().height).filter((height) => height > 0);
-  const fallback = estimateRowHeight.value;
-  const minRows = Math.max(1, props.minRows);
-  const maxRows = Math.max(minRows, props.maxRows);
-  let nextBody: number;
-  if (heights.length === 0) {
-    nextBody = fallback * minRows;
-  } else if (heights.length > maxRows) {
-    nextBody = heights.slice(0, maxRows).reduce((sum, height) => sum + height, 0);
-  } else {
-    const total = heights.reduce((sum, height) => sum + height, 0);
-    const average = total / heights.length;
-    nextBody = Math.max(total, average * minRows);
-  }
-  nextBody = Math.ceil(nextBody);
-  if (Math.abs(nextBody - measuredBodyHeight.value) > 0.5) measuredBodyHeight.value = nextBody;
+  const next = Math.round(root.getBoundingClientRect().height);
+  if (next > 0 && next !== fillHeight.value) fillHeight.value = next;
 }
 
-function scheduleMeasure() {
-  if (typeof window === "undefined" || measureRaf !== null) return;
-  measureRaf = window.requestAnimationFrame(() => {
-    measureRaf = null;
-    measureTable();
+function scheduleFill() {
+  if (typeof window === "undefined" || fillRaf !== null) return;
+  fillRaf = window.requestAnimationFrame(() => {
+    fillRaf = null;
+    updateFillHeight();
   });
 }
 
-function observeTableElements() {
-  const root = rootRef.value;
-  if (!root || typeof ResizeObserver === "undefined") return;
-  if (!resizeObserver) resizeObserver = new ResizeObserver(() => scheduleMeasure());
-  resizeObserver.disconnect();
-  const body = root.querySelector<HTMLElement>(".el-table__body");
-  const header = root.querySelector<HTMLElement>(".el-table__header-wrapper");
-  if (body) resizeObserver.observe(body);
-  if (header) resizeObserver.observe(header);
+function observeFill() {
+  resizeObserver?.disconnect();
+  resizeObserver = null;
+  if (!props.fill || !rootRef.value || typeof ResizeObserver === "undefined") return;
+  resizeObserver = new ResizeObserver(() => scheduleFill());
+  resizeObserver.observe(rootRef.value);
 }
 
 onMounted(() => {
   window.addEventListener("resize", onResize, { passive: true });
   void nextTick(() => {
-    observeTableElements();
-    measureTable();
+    observeFill();
+    updateFillHeight();
   });
 });
+
 onBeforeUnmount(() => {
   window.removeEventListener("resize", onResize);
   resizeObserver?.disconnect();
-  if (measureRaf !== null) window.cancelAnimationFrame(measureRaf);
+  if (fillRaf !== null) window.cancelAnimationFrame(fillRaf);
 });
 
 const BREAKPOINTS: Array<[string, number]> = [
@@ -182,22 +152,9 @@ function rowKeyOf(row: T): string {
 }
 
 const showSkeleton = computed(() => props.loading && props.rows.length === 0);
-const resolvedMaxHeight = computed<string | number | undefined>(() => {
-  if (props.maxHeight !== undefined) return props.maxHeight;
-  const raw = props.scrollClass ?? "";
-  const px = raw.match(/max-h-\[(\d+)px\]/);
-  if (px) return Number(px[1]);
-  const scale = raw.match(/(?:^|\s)max-h-(\d+)(?:\s|$)/);
-  if (scale) return Number(scale[1]) * 4;
-  return undefined;
-});
-const tableHeight = computed<string | number | undefined>(() => {
-  if (resolvedMaxHeight.value !== undefined) return undefined;
-  const minRows = Math.max(1, props.minRows);
-  const minimumBody = estimateRowHeight.value * minRows;
-  const bodyHeight = Math.max(measuredBodyHeight.value, minimumBody);
-  return Math.ceil(measuredHeaderHeight.value + bodyHeight);
-});
+const tableHeight = computed<number | undefined>(() =>
+  props.fill && !isMobileList.value && fillHeight.value > 0 ? fillHeight.value : undefined,
+);
 const expandedKeys = computed<string[]>(() =>
   (props.expandedRowKeys ?? []).map((key) => String(key)),
 );
@@ -214,8 +171,6 @@ async function syncExpandedRows() {
   for (const row of props.rows) {
     table.toggleRowExpansion(row, keys.has(rowKeyOf(row)));
   }
-  await nextTick();
-  scheduleMeasure();
 }
 
 watch(
@@ -227,14 +182,20 @@ watch(
 );
 
 watch(
-  [() => props.rows, () => props.columns, viewportWidth, showSkeleton],
+  [() => props.rows, () => props.columns, viewportWidth, () => props.fill, showSkeleton],
   async () => {
     await nextTick();
-    observeTableElements();
-    scheduleMeasure();
+    observeFill();
+    scheduleFill();
   },
   { flush: "post" },
 );
+
+watch(isMobileList, async () => {
+  await nextTick();
+  observeFill();
+  scheduleFill();
+});
 
 function alignValue(align?: string): "left" | "center" | "right" {
   if (align === "right") return "right";
@@ -265,6 +226,7 @@ function onRowClick(row: T) {
       'st-data-table--clickable': clickableRows,
       'st-data-table--expanded': Boolean(slots.expanded),
       'st-data-table--mobile': isMobileList,
+      'st-data-table--fill': fill && !isMobileList,
     }"
     role="region"
     :aria-label="label"
@@ -293,7 +255,7 @@ function onRowClick(row: T) {
       :data="rows"
       :row-key="rowKeyOf"
       :height="tableHeight"
-      :max-height="resolvedMaxHeight"
+      :max-height="maxHeight"
       scrollbar-always-on
       :empty-text="emptyText"
       :row-class-name="rowClassFor"
@@ -362,6 +324,9 @@ function onRowClick(row: T) {
   min-width: 0;
   min-height: 0;
   overflow: hidden;
+}
+.st-data-table--fill {
+  flex: 1 1 0;
 }
 .st-data-table__table {
   flex: 1 1 auto;

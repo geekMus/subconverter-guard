@@ -211,6 +211,7 @@ onMounted(() => {
         :loading="loading && rules.length === 0"
         :skeleton-rows="4"
         :empty="!loading && filteredRules.length === 0"
+        fill
       >
         <template #cell-rule="{ row: rule }">
           <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
@@ -260,23 +261,12 @@ onMounted(() => {
             <template v-if="rule.reason" #subtitle>
               {{ rule.reason }}
             </template>
-            <div class="st-mcard-meta">
-              <div class="st-mcard-meta__item">
-                <span class="st-mcard-meta__label">拦截次数</span>
-                <span class="st-mcard-meta__value mono">{{ rule.hitCount }} 次</span>
-              </div>
-              <div class="st-mcard-meta__item">
-                <span class="st-mcard-meta__label">最近拦截</span>
-                <span class="st-mcard-meta__value mono">{{ rule.lastHitAt ? formatTime(rule.lastHitAt) : "—" }}</span>
-              </div>
-              <div class="st-mcard-meta__item">
-                <span class="st-mcard-meta__label">有效期</span>
-                <span class="st-mcard-meta__value">{{ formatExpiry(rule.expiresAt) }}</span>
-              </div>
-              <div class="st-mcard-meta__item">
-                <span class="st-mcard-meta__label">来源</span>
-                <span class="st-mcard-meta__value">{{ rule.createdBy === "auto" ? "自动封禁" : "手动添加" }}</span>
-              </div>
+            <div class="st-mcard-facts">
+              <span class="st-mcard-facts__item">拦截 <span class="mono">{{ rule.hitCount }} 次</span></span>
+              <span v-if="rule.lastHitAt" class="st-mcard-facts__item">
+                最近 <span class="mono">{{ formatTime(rule.lastHitAt) }}</span>
+              </span>
+              <span class="st-mcard-facts__item">有效期 {{ formatExpiry(rule.expiresAt) }}</span>
             </div>
             <template #footer>
               <span class="st-mcard-foot-left">

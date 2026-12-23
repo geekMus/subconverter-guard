@@ -614,6 +614,7 @@ onBeforeUnmount(() => {
         :loading="loading && items.length === 0"
         :skeleton-rows="6"
         :empty="!loading && items.length === 0"
+        fill
         clickable-rows
         row-class="group"
         @row-click="(row) => (selected = row)"
@@ -741,21 +742,12 @@ onBeforeUnmount(() => {
                 {{ requestUrlOf(row) }}
               </span>
             </div>
-            <div class="st-mcard-meta st-mcard-meta--3">
-              <div class="st-mcard-meta__item">
-                <span class="st-mcard-meta__label">目标格式</span>
-                <span class="st-mcard-meta__value mono">{{ row.target || "—" }}</span>
-              </div>
-              <div class="st-mcard-meta__item">
-                <span class="st-mcard-meta__label">耗时</span>
-                <span class="st-mcard-meta__value mono">{{ formatLatencyMs(row.latencyMs) }}</span>
-              </div>
-              <div class="st-mcard-meta__item">
-                <span class="st-mcard-meta__label">订阅</span>
-                <span class="st-mcard-meta__value mono truncate" :title="row.subUrls[0] || row.subIds[0] || ''">
-                  {{ row.subDomains[0] || row.subIds[0] || "—" }}
-                </span>
-              </div>
+            <div class="st-mcard-facts">
+              <span class="st-mcard-facts__item">格式 <span class="mono">{{ row.target || "—" }}</span></span>
+              <span class="st-mcard-facts__item">耗时 <span class="mono">{{ formatLatencyMs(row.latencyMs) }}</span></span>
+              <span class="st-mcard-facts__item">
+                订阅 <span class="mono">{{ row.subDomains[0] || row.subIds[0] || "—" }}</span>
+              </span>
             </div>
             <template #footer>
               <UiButton variant="quiet" size="sm" @click="selected = row">

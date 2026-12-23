@@ -870,6 +870,7 @@ onMounted(() => {
         :loading="loading && items.length === 0"
         :skeleton-rows="5"
         :empty="!loading && filtered.length === 0"
+        fill
         clickable-rows
         @row-click="openDetail"
       >
@@ -1013,19 +1014,10 @@ onMounted(() => {
               </div>
             </div>
             <span v-else class="text-[12px] text-ink-3">无流量数据</span>
-            <div class="st-mcard-meta st-mcard-meta--3">
-              <div class="st-mcard-meta__item">
-                <span class="st-mcard-meta__label">请求</span>
-                <span class="st-mcard-meta__value mono">{{ item.requests.toLocaleString() }}</span>
-              </div>
-              <div class="st-mcard-meta__item">
-                <span class="st-mcard-meta__label">节点</span>
-                <span class="st-mcard-meta__value mono">{{ item.nodeCount ?? "—" }}</span>
-              </div>
-              <div class="st-mcard-meta__item">
-                <span class="st-mcard-meta__label">最近</span>
-                <span class="st-mcard-meta__value mono">{{ formatShortTime(item.lastSeen) }}</span>
-              </div>
+            <div class="st-mcard-facts">
+              <span class="st-mcard-facts__item">请求 <span class="mono">{{ item.requests.toLocaleString() }}</span></span>
+              <span class="st-mcard-facts__item">节点 <span class="mono">{{ item.nodeCount ?? "—" }}</span></span>
+              <span class="st-mcard-facts__item">最近 <span class="mono">{{ formatShortTime(item.lastSeen) }}</span></span>
             </div>
             <template #footer>
               <div class="st-mcard-actions st-mcard-actions--end">
@@ -1485,19 +1477,10 @@ onMounted(() => {
                   <span v-if="detailActiveId === row.id" class="text-[11px] font-medium text-brand-text">查看中</span>
                   <ChevronRight class="h-4 w-4 shrink-0" aria-hidden="true" />
                 </template>
-                <div class="st-mcard-meta st-mcard-meta--3">
-                  <div class="st-mcard-meta__item">
-                    <span class="st-mcard-meta__label">节点</span>
-                    <span class="st-mcard-meta__value mono">{{ row.nodeCount != null ? row.nodeCount : "—" }}</span>
-                  </div>
-                  <div class="st-mcard-meta__item">
-                    <span class="st-mcard-meta__label">流量</span>
-                    <span class="st-mcard-meta__value mono">{{ logTrafficSummary(row, true) }}</span>
-                  </div>
-                  <div class="st-mcard-meta__item">
-                    <span class="st-mcard-meta__label">耗时</span>
-                    <span class="st-mcard-meta__value mono">{{ row.latencyMs }} ms</span>
-                  </div>
+                <div class="st-mcard-facts">
+                  <span class="st-mcard-facts__item">节点 <span class="mono">{{ row.nodeCount != null ? row.nodeCount : "—" }}</span></span>
+                  <span class="st-mcard-facts__item">流量 <span class="mono">{{ logTrafficSummary(row, true) }}</span></span>
+                  <span class="st-mcard-facts__item">耗时 <span class="mono">{{ row.latencyMs }} ms</span></span>
                 </div>
               </MobileCard>
             </template>

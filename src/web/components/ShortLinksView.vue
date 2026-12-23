@@ -507,6 +507,7 @@ onBeforeUnmount(() => {
           :loading="loading && items.length === 0"
           :skeleton-rows="4"
           :empty="!loading && items.length === 0"
+          fill
           clickable-rows
           row-class="group"
           @row-click="openDetail"
@@ -592,23 +593,17 @@ onBeforeUnmount(() => {
                 {{ row.note || "未填写备注" }}
               </template>
               <span class="st-mcard-url" :title="targetUrlOf(row)">{{ targetUrlOf(row) }}</span>
-              <div class="st-mcard-meta">
-                <div class="st-mcard-meta__item">
-                  <span class="st-mcard-meta__label">到期时间</span>
-                  <span class="st-mcard-meta__value mono">{{ formatFullTime(row.expiresAt) }}</span>
-                </div>
-                <div class="st-mcard-meta__item">
-                  <span class="st-mcard-meta__label">状态</span>
-                  <span class="st-mcard-meta__value" :class="statusTextClass(row)">{{ remainingText(row) }}</span>
-                </div>
-                <div class="st-mcard-meta__item">
-                  <span class="st-mcard-meta__label">访问次数</span>
-                  <span class="st-mcard-meta__value mono">{{ row.accessCount.toLocaleString() }} 次</span>
-                </div>
-                <div class="st-mcard-meta__item">
-                  <span class="st-mcard-meta__label">最近访问</span>
-                  <span class="st-mcard-meta__value mono">{{ row.lastAccessedAt ? formatTime(row.lastAccessedAt) : "尚未访问" }}</span>
-                </div>
+              <div class="st-mcard-facts">
+                <span class="st-mcard-facts__item">
+                  到期 <span class="mono">{{ formatFullTime(row.expiresAt) }}</span>
+                </span>
+                <span class="st-mcard-facts__item" :class="statusTextClass(row)">{{ remainingText(row) }}</span>
+                <span class="st-mcard-facts__item">
+                  访问 <span class="mono">{{ row.accessCount.toLocaleString() }} 次</span>
+                </span>
+                <span class="st-mcard-facts__item">
+                  最近 <span class="mono">{{ row.lastAccessedAt ? formatTime(row.lastAccessedAt) : "尚未访问" }}</span>
+                </span>
               </div>
               <template #footer>
                 <span class="st-mcard-foot-left">

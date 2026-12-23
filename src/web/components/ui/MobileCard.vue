@@ -67,7 +67,7 @@ const emit = defineEmits<{
   display: block;
   width: 100%;
   min-width: 0;
-  padding: 14px 14px 12px;
+  padding: 12px 12px 10px;
   border: 0;
   background: transparent;
   color: inherit;
@@ -117,7 +117,7 @@ button.st-mcard__main:focus-visible {
 }
 
 .st-mcard__subtitle {
-  margin-top: 4px;
+  margin-top: 3px;
   color: var(--st-ink-3);
   font-size: 12px;
   line-height: 1.5;
@@ -137,7 +137,7 @@ button.st-mcard__main:focus-visible {
 
 .st-mcard__body {
   display: grid;
-  gap: 8px;
+  gap: 6px;
   min-width: 0;
   margin-top: 8px;
 }
@@ -148,14 +148,13 @@ button.st-mcard__main:focus-visible {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  min-height: 50px;
-  padding: 6px 12px 6px 14px;
+  padding: 6px 10px 6px 12px;
   border-top: 1px solid var(--st-line);
   background: color-mix(in srgb, var(--st-bg-soft) 62%, var(--st-bg));
 }
 
 .st-mcard.is-compact .st-mcard__main {
-  padding: 12px;
+  padding: 10px 12px;
 }
 
 .st-mcard.is-compact .st-mcard__title {
@@ -168,8 +167,7 @@ button.st-mcard__main:focus-visible {
 }
 
 .st-mcard.is-compact .st-mcard__footer {
-  min-height: 46px;
-  padding: 6px 10px 6px 12px;
+  padding: 5px 8px 5px 10px;
 }
 
 @media (hover: hover) and (pointer: fine) {
@@ -202,53 +200,29 @@ button.st-mcard__main:focus-visible {
   line-height: 1.4;
 }
 
-.st-mcard-meta {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px 12px;
-  min-width: 0;
-}
-
-.st-mcard-meta--3 {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-}
-
-.st-mcard-meta__item {
+.st-mcard-facts {
   display: flex;
-  flex-direction: column;
-  gap: 2px;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
   min-width: 0;
-}
-
-.st-mcard-meta__label {
   color: var(--st-ink-3);
-  font-size: 11px;
-  line-height: 1.35;
+  font-size: 11.5px;
+  line-height: 1.45;
 }
 
-.st-mcard-meta__value {
+.st-mcard-facts__item {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   min-width: 0;
   overflow-wrap: anywhere;
+}
+
+.st-mcard-facts__item strong,
+.st-mcard-facts__item .mono {
   color: var(--st-ink-2);
-  font-size: 12.5px;
-  font-weight: 550;
-  line-height: 1.4;
-}
-
-.st-mcard-meta__value.text-ok {
-  color: var(--st-ok);
-}
-
-.st-mcard-meta__value.text-warn {
-  color: var(--st-warn);
-}
-
-.st-mcard-meta__value.text-danger {
-  color: var(--st-danger);
-}
-
-.st-mcard-meta__value.text-brand-text {
-  color: var(--st-brand-text);
+  font-weight: 600;
 }
 
 .st-mcard-url {

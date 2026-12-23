@@ -390,15 +390,11 @@ onMounted(() => {
                 <span v-else class="text-[11.5px] text-ink-3">保留</span>
               </template>
               <template #subtitle>{{ table.meta.hint }}</template>
-              <div class="st-mcard-meta">
-                <div class="st-mcard-meta__item">
-                  <span class="st-mcard-meta__label">条数</span>
-                  <span class="st-mcard-meta__value mono">{{ table.rows.toLocaleString() }}</span>
-                </div>
-                <div class="st-mcard-meta__item">
-                  <span class="st-mcard-meta__label">占用空间</span>
-                  <span class="st-mcard-meta__value mono">{{ table.bytes != null ? formatBytes(table.bytes) : "—" }}</span>
-                </div>
+              <div class="st-mcard-facts">
+                <span class="st-mcard-facts__item">条数 <span class="mono">{{ table.rows.toLocaleString() }}</span></span>
+                <span class="st-mcard-facts__item">
+                  占用 <span class="mono">{{ table.bytes != null ? formatBytes(table.bytes) : "—" }}</span>
+                </span>
               </div>
             </MobileCard>
           </template>

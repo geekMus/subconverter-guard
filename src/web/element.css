@@ -372,6 +372,10 @@ html.dark {
   width: 100%;
   line-height: normal;
 }
+
+.st-data-table--fill .el-table__empty-block {
+  min-height: 100%;
+}
 .st-data-table .el-table__cell.st-data-table__expand-col {
   width: 1px !important;
   min-width: 1px !important;

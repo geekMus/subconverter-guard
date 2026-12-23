@@ -53,6 +53,18 @@
   border-radius: 14px;
 }
 
+.st-page--fill.st-page--list {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow: visible;
+}
+
+.st-page--list .st-table-card {
+  flex: 1 1 0;
+  min-height: 240px;
+  overflow: hidden;
+}
+
 .st-log-meta,
 .st-shortlink-meta {
   padding: 11px 14px;
@@ -841,6 +853,10 @@
     width: 40px;
     height: 40px;
   }
+  .st-mobile-list .st-mcard .el-button.st-el-icon-btn {
+    width: 36px;
+    height: 36px;
+  }
 
   .st-el-dialog.el-dialog {
     max-height: 92dvh;
@@ -1050,6 +1066,16 @@
   }
 
   /* 列表面板在移动端退为透明画布，让每张数据卡片独立成块 */
+  .st-page--fill.st-page--list {
+    flex: none;
+    min-height: 0;
+    overflow: visible;
+  }
+  .st-page--list .st-table-card {
+    flex: none;
+    min-height: 0;
+    overflow: visible;
+  }
   .st-table-card {
     gap: 10px;
     border: 0;
