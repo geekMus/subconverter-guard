@@ -240,7 +240,6 @@ function ensureVersionCheck() {
 }
 
 function openVersionDialog() {
-  drawerOpen.value = false;
   versionDialogOpen.value = true;
   ensureVersionCheck();
 }
@@ -320,8 +319,18 @@ function handleBeforeUnload(event: BeforeUnloadEvent) {
   event.returnValue = "";
 }
 
+function hasOpenOverlay(): boolean {
+  return [...document.querySelectorAll<HTMLElement>(".el-overlay")].some((el) => {
+    const style = window.getComputedStyle(el);
+    const rect = el.getBoundingClientRect();
+    return style.display !== "none" && style.visibility !== "hidden" && rect.width > 0 && rect.height > 0;
+  });
+}
+
 function handleDocumentKeydown(event: KeyboardEvent) {
-  if (event.key === "Escape") drawerOpen.value = false;
+  if (event.key !== "Escape" || !drawerOpen.value) return;
+  if (hasOpenOverlay()) return;
+  drawerOpen.value = false;
 }
 
 async function refreshOverview(silent = false) {

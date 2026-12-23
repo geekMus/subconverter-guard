@@ -641,7 +641,6 @@ function closeDetail() {
 }
 
 function banFromDetail(payload: { type: BlacklistType; pattern: string; reason: string }) {
-  closeDetail();
   emit("quickBan", payload);
 }
 
@@ -721,7 +720,6 @@ const trafficTrend = computed(() => {
 function banUrlFromDialog(url: string) {
   if (!urlDialogItem.value) return;
   const subId = urlDialogItem.value.subId;
-  urlDialogItem.value = null;
   emit("quickBan", { type: "url", pattern: url, reason: `来自订阅统计 ${subId}` });
 }
 
