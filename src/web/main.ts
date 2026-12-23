@@ -25,6 +25,7 @@ import "element-plus/dist/index.css";
 import "element-plus/theme-chalk/dark/css-vars.css";
 import { createApp, h } from "vue";
 import App from "./App.vue";
+import { installInputBlurScrollReset } from "./inputScroll";
 import { initializeTheme } from "./theme";
 import "./style.css";
 import "./element.css";
@@ -32,6 +33,7 @@ import "./responsive.css";
 import "./clarity.css";
 
 initializeTheme();
+installInputBlurScrollReset();
 
 const app = createApp({
   render: () => h(ElConfigProvider, { locale: zhCn }, { default: () => h(App) }),
