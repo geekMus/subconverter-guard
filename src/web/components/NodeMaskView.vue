@@ -20,6 +20,7 @@ import {
 import { computed, onBeforeUnmount, onMounted, reactive, ref, shallowRef } from "vue";
 import { api } from "../api";
 import { formatBytes, formatTime } from "../format";
+import NodeMaskDetailPanel from "./NodeMaskDetailPanel.vue";
 import UiButton from "./ui/UiButton.vue";
 import UiSwitch from "./ui/UiSwitch.vue";
 
@@ -48,6 +49,10 @@ const statusError = shallowRef("");
 const settingsError = shallowRef("");
 const saveError = shallowRef("");
 const expandedId = shallowRef<number | null>(null);
+const activeDetailId = shallowRef<number | null>(null);
+const taskDetails = ref<Record<number, NodeMaskTask>>({});
+const detailLoading = ref<Record<number, boolean>>({});
+const detailError = ref<Record<number, string>>({});
 const edit = reactive({ enabled: false, publicBaseUrl: "" });
 let pollTimer: ReturnType<typeof setInterval> | null = null;
 
@@ -207,8 +212,54 @@ function eventTone(event: NodeMaskEvent): string {
   return "is-active";
 }
 
+function hasDetailsData(task: NodeMaskTask): boolean {
+  const s = task.detailSummary;
+  return Boolean(s && (s.uniqueValues > 0 || s.replacedTotal > 0 || s.usedValues > 0));
+}
+
+function hasActiveDetails(task: NodeMaskTask): boolean {
+  return Boolean(task.details && task.details.length > 0) || hasDetailsData(task);
+}
+
+function shouldShowHistoryDetail(task: NodeMaskTask): boolean {
+  if (task.status === "failed") {
+    return hasDetailsData(task) || Boolean(detailLoading.value[task.id]);
+  }
+  return true;
+}
+
+function detailFor(task: NodeMaskTask): NodeMaskTask {
+  return taskDetails.value[task.id] ?? task;
+}
+
+function toggleActiveDetail(id: number) {
+  activeDetailId.value = activeDetailId.value === id ? null : id;
+}
+
+async function loadTaskDetail(id: number, force = false) {
+  if (detailLoading.value[id]) return;
+  if (!force && taskDetails.value[id]?.details) return;
+  detailLoading.value = { ...detailLoading.value, [id]: true };
+  detailError.value = { ...detailError.value, [id]: "" };
+  try {
+    const full = await api.nodeMaskTask(id);
+    taskDetails.value = { ...taskDetails.value, [id]: full };
+  } catch (err) {
+    detailError.value = { ...detailError.value, [id]: errorMessage(err) };
+  } finally {
+    detailLoading.value = { ...detailLoading.value, [id]: false };
+  }
+}
+
 function toggleDetail(task: NodeMaskTask) {
-  expandedId.value = expandedId.value === task.id ? null : task.id;
+  if (expandedId.value === task.id) {
+    expandedId.value = null;
+    return;
+  }
+  expandedId.value = task.id;
+  if (task.status !== "failed" || hasDetailsData(task)) {
+    void loadTaskDetail(task.id);
+  }
 }
 
 function validateBaseUrl(raw: string): string {
@@ -479,7 +530,7 @@ onBeforeUnmount(() => {
               </span>
               <span v-else class="st-pill">空闲</span>
             </div>
-            <p class="st-card-meta">实时展示正在执行的脱敏阶段与等待后端转换的进度，每 1.5 秒自动刷新。</p>
+            <p class="st-card-meta">实时展示正在执行的脱敏阶段与等待后端转换的进度；假订阅生成后可展开查看脱敏明细，每 1.5 秒自动刷新。</p>
           </div>
         </div>
         <div class="st-card-head-actions">
@@ -530,9 +581,46 @@ onBeforeUnmount(() => {
                 <span v-if="task.sourceCount != null" class="nm-meta-item">来源 {{ task.sourceCount }}</span>
                 <span v-if="task.nodeCount != null" class="nm-meta-item">节点 {{ task.nodeCount }}</span>
                 <span v-if="task.backendName" class="nm-meta-item">后端 {{ task.backendName }}</span>
+                <span
+                  v-if="hasDetailsData(task) && task.detailSummary"
+                  class="nm-meta-item"
+                >脱敏 {{ task.detailSummary.uniqueValues }} 值</span>
                 <span class="nm-meta-item">{{ formatTime(task.startedAt) }} 开始</span>
               </div>
               <p v-if="lastEventText(task)" class="nm-task-event">{{ lastEventText(task) }}</p>
+            </div>
+
+            <div v-if="hasActiveDetails(task)" class="nm-task-detail">
+              <button
+                type="button"
+                class="nm-detail-toggle"
+                :aria-expanded="activeDetailId === task.id"
+                :aria-controls="'nm-active-detail-' + task.id"
+                @click="toggleActiveDetail(task.id)"
+              >
+                <ShieldCheck class="h-3.5 w-3.5" />
+                <span class="nm-detail-toggle-label">脱敏明细</span>
+                <span class="nm-detail-toggle-count">
+                  {{ task.details?.length ?? task.detailSummary?.storedValues ?? 0 }} 项
+                </span>
+                <ChevronRight
+                  class="h-3.5 w-3.5 nm-chevron"
+                  :class="{ 'is-open': activeDetailId === task.id }"
+                />
+              </button>
+              <div
+                :id="'nm-active-detail-' + task.id"
+                class="nm-collapse"
+                :class="{ 'is-open': activeDetailId === task.id }"
+              >
+                <div class="nm-collapse-inner">
+                  <NodeMaskDetailPanel
+                    :details="task.details ?? []"
+                    :summary="task.detailSummary"
+                    :status="task.status"
+                  />
+                </div>
+              </div>
             </div>
           </article>
         </div>
@@ -563,7 +651,7 @@ onBeforeUnmount(() => {
               <span class="st-pill">{{ historyTasks.length }} 条</span>
             </div>
             <p class="st-card-meta">
-              仅保留内存中的最近 200 条脱敏处理任务，不写入数据库、不包含真实订阅地址或节点信息；点击记录查看阶段时间线。
+              仅保留内存中的最近 200 条脱敏处理任务，不写入数据库、不包含真实订阅地址或节点信息；点击记录查看脱敏明细、还原校验与阶段时间线。
             </p>
           </div>
         </div>
@@ -605,12 +693,27 @@ onBeforeUnmount(() => {
                   <span class="nm-record-target">目标 <strong class="mono">{{ task.target || "auto" }}</strong></span>
                   <span class="nm-record-id mono">#{{ task.id }}</span>
                   <span v-if="task.shortCode" class="st-pill">短链 {{ task.shortCode }}</span>
+                  <span
+                    v-if="
+                      task.status === 'success' &&
+                      task.detailSummary &&
+                      task.detailSummary.uniqueValues > 0
+                    "
+                    class="st-pill nm-verify-pill"
+                    :class="task.detailSummary.verified ? 'st-pill--ok' : 'st-pill--warn'"
+                  >
+                    {{ task.detailSummary.verified ? "还原校验通过" : "未校验" }}
+                  </span>
                 </span>
                 <span class="nm-record-meta">
                   <span class="nm-meta-item">{{ formatTime(task.startedAt) }}</span>
                   <span v-if="task.sourceCount != null" class="nm-meta-item">来源 {{ task.sourceCount }}</span>
                   <span v-if="task.nodeCount != null" class="nm-meta-item">节点 {{ task.nodeCount }}</span>
                   <span v-if="task.backendName" class="nm-meta-item">后端 {{ task.backendName }}</span>
+                  <span
+                    v-if="task.detailSummary && task.detailSummary.uniqueValues > 0"
+                    class="nm-meta-item"
+                  >脱敏 {{ task.detailSummary.uniqueValues }} 值</span>
                 </span>
               </span>
               <span class="nm-record-side">
@@ -634,21 +737,34 @@ onBeforeUnmount(() => {
                 <CheckCircle2 class="h-3.5 w-3.5 shrink-0" />
                 <span>处理完成，假订阅与回调地址已清理</span>
               </p>
-              <ol v-if="task.events.length" class="nm-timeline">
-                <li
-                  v-for="(event, index) in task.events"
-                  :key="task.id + '-' + index"
-                  class="nm-timeline-item"
-                  :class="{ 'is-final': index === task.events.length - 1 }"
-                >
-                  <span class="nm-timeline-dot" :class="eventTone(event)"></span>
-                  <span class="nm-timeline-time mono">{{ formatTime(event.at) }}</span>
-                  <span class="nm-timeline-main">
-                    <span class="nm-timeline-label">{{ event.label }}</span>
-                    <span v-if="event.detail" class="nm-timeline-detail">{{ event.detail }}</span>
-                  </span>
-                </li>
-              </ol>
+              <NodeMaskDetailPanel
+                v-if="shouldShowHistoryDetail(task)"
+                class="nm-record-detail"
+                :details="detailFor(task).details ?? []"
+                :summary="detailFor(task).detailSummary ?? task.detailSummary"
+                :status="task.status"
+                :loading="Boolean(detailLoading[task.id])"
+                :error="detailError[task.id] ?? ''"
+                @retry="loadTaskDetail(task.id, true)"
+              />
+              <div v-if="task.events.length" class="nm-record-timeline">
+                <p class="nm-record-subtitle">处理阶段</p>
+                <ol class="nm-timeline">
+                  <li
+                    v-for="(event, index) in task.events"
+                    :key="task.id + '-' + index"
+                    class="nm-timeline-item"
+                    :class="{ 'is-final': index === task.events.length - 1 }"
+                  >
+                    <span class="nm-timeline-dot" :class="eventTone(event)"></span>
+                    <span class="nm-timeline-time mono">{{ formatTime(event.at) }}</span>
+                    <span class="nm-timeline-main">
+                      <span class="nm-timeline-label">{{ event.label }}</span>
+                      <span v-if="event.detail" class="nm-timeline-detail">{{ event.detail }}</span>
+                    </span>
+                  </li>
+                </ol>
+              </div>
             </div>
           </article>
         </div>
@@ -1369,6 +1485,88 @@ onBeforeUnmount(() => {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.nm-task-detail {
+  margin-top: 10px;
+}
+.nm-detail-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 30px;
+  padding: 0 9px;
+  border: 1px solid var(--st-line);
+  border-radius: 7px;
+  background: var(--st-bg);
+  color: var(--st-ink-2);
+  font: inherit;
+  font-size: 11px;
+  line-height: 1;
+  cursor: pointer;
+  transition:
+    border-color var(--st-t-fast) var(--st-ease),
+    background-color var(--st-t-fast) var(--st-ease),
+    color var(--st-t-fast) var(--st-ease);
+}
+.nm-detail-toggle > svg:first-child {
+  color: var(--st-brand);
+}
+.nm-detail-toggle-label {
+  color: var(--st-ink);
+  font-weight: 600;
+}
+.nm-detail-toggle-count {
+  padding: 1px 5px;
+  border-radius: 999px;
+  background: var(--st-bg-sink);
+  color: var(--st-ink-2);
+  font-size: 10px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.nm-detail-toggle .nm-chevron {
+  color: var(--st-ink-3);
+}
+.nm-detail-toggle:focus-visible {
+  outline: 2px solid var(--st-brand);
+  outline-offset: 1px;
+}
+@media (hover: hover) and (pointer: fine) {
+  .nm-detail-toggle:hover {
+    border-color: color-mix(in srgb, var(--st-brand) 32%, var(--st-line));
+    background: color-mix(in srgb, var(--st-brand-soft) 32%, var(--st-bg));
+  }
+}
+.nm-detail-toggle[aria-expanded="true"] {
+  border-color: color-mix(in srgb, var(--st-brand) 32%, var(--st-line));
+  background: color-mix(in srgb, var(--st-brand-soft) 28%, var(--st-bg));
+}
+.nm-collapse {
+  display: grid;
+  grid-template-rows: 0fr;
+  margin-top: 0;
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    grid-template-rows 0.34s ease-out,
+    opacity 0.34s ease-out,
+    margin-top 0.34s ease-out,
+    visibility 0s linear 0.34s;
+}
+.nm-collapse.is-open {
+  grid-template-rows: 1fr;
+  margin-top: 9px;
+  opacity: 1;
+  visibility: visible;
+  transition:
+    grid-template-rows 0.34s ease-out,
+    opacity 0.34s ease-out,
+    margin-top 0.34s ease-out,
+    visibility 0s;
+}
+.nm-collapse-inner {
+  min-height: 0;
+  overflow: hidden;
+}
 
 /* 最近记录 */
 .nm-history-body {
@@ -1392,6 +1590,10 @@ onBeforeUnmount(() => {
 .nm-record.is-open {
   border-color: color-mix(in srgb, var(--st-brand) 32%, var(--st-line));
   background: color-mix(in srgb, var(--st-brand-soft) 16%, var(--st-bg));
+}
+.nm-verify-pill {
+  font-size: 10px;
+  white-space: nowrap;
 }
 .nm-record-head {
   display: grid;
@@ -1483,6 +1685,17 @@ onBeforeUnmount(() => {
   padding: 10px 12px 12px;
   border-top: 1px solid var(--st-line);
   background: color-mix(in srgb, var(--st-bg-soft) 54%, var(--st-bg));
+}
+.nm-record-detail {
+  margin-bottom: 2px;
+}
+.nm-record-subtitle {
+  margin: 10px 0 7px;
+  color: var(--st-ink-3);
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  line-height: 1.4;
 }
 .nm-result-note {
   display: flex;
@@ -1685,6 +1898,12 @@ onBeforeUnmount(() => {
   .nm-task-card {
     padding: 10px;
   }
+  .nm-task-detail {
+    margin-top: 9px;
+  }
+  .nm-detail-toggle {
+    min-height: 34px;
+  }
   .nm-task-head {
     align-items: flex-start;
     flex-wrap: wrap;
@@ -1725,7 +1944,9 @@ onBeforeUnmount(() => {
 @media (prefers-reduced-motion: reduce) {
   .nm-progress-bar,
   .nm-chevron,
-  .nm-record {
+  .nm-record,
+  .nm-collapse,
+  .nm-detail-toggle {
     transition: none;
   }
   .nm-metric-live,

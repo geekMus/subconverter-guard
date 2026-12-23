@@ -1,3 +1,4 @@
+use std::cell::RefCell;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
@@ -31,6 +32,7 @@ const MAX_STORE_ENTRIES: usize = 256;
 const MAX_STORE_BYTES: usize = 32 * 1024 * 1024;
 const MAX_TASKS: usize = 200;
 const MAX_TASK_EVENTS: usize = 24;
+const MAX_TASK_DETAILS: usize = 120;
 const MAX_RECENT_TASKS: usize = 100;
 
 #[derive(Debug, Clone, Serialize)]
@@ -41,6 +43,62 @@ pub struct MaskTaskEvent {
     pub label: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub detail: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MaskTaskDetail {
+    pub placeholder: String,
+    pub kind: String,
+    pub hint: String,
+    pub length: u32,
+    pub occurrences: u32,
+    pub restored: u32,
+}
+
+#[derive(Debug, Clone, Default)]
+struct RestoreReport {
+    used: HashMap<String, u32>,
+    callbacks: u32,
+    replaced_total: u32,
+    verified: bool,
+}
+
+#[derive(Debug, Default)]
+struct RestoreStats {
+    used: HashMap<String, u32>,
+    callbacks: u32,
+    replaced_total: u32,
+    verified: bool,
+}
+
+impl RestoreStats {
+    fn record(&mut self, placeholder: &str) {
+        *self.used.entry(placeholder.to_string()).or_insert(0) += 1;
+        self.replaced_total = self.replaced_total.saturating_add(1);
+    }
+
+    fn record_callbacks(&mut self, count: u32) {
+        self.callbacks = self.callbacks.saturating_add(count);
+        self.replaced_total = self.replaced_total.saturating_add(count);
+    }
+}
+
+#[derive(Debug, Clone, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MaskDetailSummary {
+    pub unique_values: u32,
+    pub stored_values: u32,
+    pub truncated: bool,
+    pub hosts: u32,
+    pub ports: u32,
+    pub paths: u32,
+    pub uuids: u32,
+    pub credentials: u32,
+    pub callbacks: u32,
+    pub replaced_total: u32,
+    pub used_values: u32,
+    pub verified: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -60,11 +118,13 @@ struct MaskTask {
     backend_name: Option<String>,
     error: Option<String>,
     events: Vec<MaskTaskEvent>,
+    detail_summary: MaskDetailSummary,
+    details: Vec<MaskTaskDetail>,
 }
 
 impl MaskTask {
-    fn view(&self) -> serde_json::Value {
-        json!({
+    fn view(&self, include_details: bool) -> serde_json::Value {
+        let mut value = json!({
             "id": self.id,
             "startedAt": self.started_at,
             "updatedAt": self.updated_at,
@@ -81,7 +141,12 @@ impl MaskTask {
             "durationMs": self.finished_at.map(|end| (end - self.started_at).max(0)),
             "error": self.error,
             "events": self.events,
-        })
+            "detailSummary": self.detail_summary,
+        });
+        if include_details {
+            value["details"] = json!(self.details);
+        }
+        value
     }
 }
 
@@ -146,6 +211,8 @@ impl MaskTracker {
             backend_name: None,
             error: None,
             events: Vec::new(),
+            detail_summary: MaskDetailSummary::default(),
+            details: Vec::new(),
         };
         task.events.push(MaskTaskEvent {
             at: now,
@@ -203,6 +270,44 @@ impl MaskTracker {
         }
     }
 
+    fn set_details(&self, id: u64, details: Vec<MaskTaskDetail>, summary: MaskDetailSummary) {
+        let mut inner = self.lock();
+        if let Some(task) = inner.tasks.iter_mut().find(|task| task.id == id) {
+            task.details = details;
+            task.detail_summary = summary;
+            task.updated_at = now_ms();
+        }
+    }
+
+    fn apply_restore_report(&self, id: u64, report: &RestoreReport) {
+        let mut inner = self.lock();
+        let Some(task) = inner.tasks.iter_mut().find(|task| task.id == id) else {
+            return;
+        };
+        let mut used_values = 0u32;
+        for detail in task.details.iter_mut() {
+            let count = report.used.get(&detail.placeholder).copied().unwrap_or(0);
+            detail.restored = count;
+            if count > 0 {
+                used_values = used_values.saturating_add(1);
+            }
+        }
+        task.detail_summary.used_values = used_values;
+        task.detail_summary.replaced_total = report.replaced_total;
+        task.detail_summary.callbacks = report.callbacks;
+        task.detail_summary.verified = report.verified;
+        task.updated_at = now_ms();
+    }
+
+    fn task_json(&self, id: u64) -> Option<serde_json::Value> {
+        let inner = self.lock();
+        inner
+            .tasks
+            .iter()
+            .find(|task| task.id == id)
+            .map(|task| task.view(true))
+    }
+
     fn finish_success(&self, id: u64, node_count: usize) -> bool {
         let now = now_ms();
         let mut inner = self.lock();
@@ -219,11 +324,19 @@ impl MaskTracker {
         task.updated_at = now;
         task.finished_at = Some(now);
         task.node_count = Some(node_count.min(u32::MAX as usize) as u32);
+        let done_detail = if task.detail_summary.replaced_total > 0 {
+            format!(
+                "已脱敏并还原 {node_count} 个节点，替换 {} 处",
+                task.detail_summary.replaced_total
+            )
+        } else {
+            format!("已脱敏并还原 {node_count} 个节点")
+        };
         task.events.push(MaskTaskEvent {
             at: now,
             stage: "done".into(),
             label: "完成".into(),
-            detail: Some(format!("已脱敏并还原 {node_count} 个节点")),
+            detail: Some(done_detail),
         });
         if task.events.len() > MAX_TASK_EVENTS {
             let overflow = task.events.len() - MAX_TASK_EVENTS;
@@ -272,14 +385,14 @@ impl MaskTracker {
             .iter()
             .rev()
             .filter(|task| task.status == "running")
-            .map(MaskTask::view)
+            .map(|task| task.view(true))
             .collect();
         let recent: Vec<serde_json::Value> = inner
             .tasks
             .iter()
             .rev()
             .take(MAX_RECENT_TASKS)
-            .map(MaskTask::view)
+            .map(|task| task.view(false))
             .collect();
         json!({
             "active": active,
@@ -485,6 +598,10 @@ impl NodeMaskService {
         self.store.get(token)
     }
 
+    pub fn task_json(&self, id: u64) -> Option<serde_json::Value> {
+        self.tracker.task_json(id)
+    }
+
     pub fn status_json(&self, settings: &RuntimeSettings) -> serde_json::Value {
         let mut value = self.tracker.status_json();
         let store_stats = self.store.stats_json();
@@ -542,6 +659,13 @@ struct MaskMap {
     port_scrubs: HashMap<u16, String>,
     host_ports: Vec<(String, u16)>,
     scrub: Vec<(String, String)>,
+    details: Vec<MaskTaskDetail>,
+    candidate_placeholders: HashMap<String, String>,
+    generic_by_real: HashMap<String, String>,
+    host_by_real: HashMap<String, String>,
+    path_by_real: HashMap<String, String>,
+    uuid_by_real: HashMap<String, String>,
+    port_by_real: HashMap<u16, u16>,
 }
 
 #[derive(Debug, Clone)]
@@ -583,6 +707,13 @@ impl Sanitizer {
                 port_scrubs: HashMap::new(),
                 host_ports: Vec::new(),
                 scrub: Vec::new(),
+                details: Vec::new(),
+                candidate_placeholders: HashMap::new(),
+                generic_by_real: HashMap::new(),
+                host_by_real: HashMap::new(),
+                path_by_real: HashMap::new(),
+                uuid_by_real: HashMap::new(),
+                port_by_real: HashMap::new(),
             },
             next_id: 1,
             used_ports: HashSet::new(),
@@ -602,12 +733,31 @@ impl Sanitizer {
         }
     }
 
+    fn push_detail(&mut self, placeholder: String, kind: &str, real: &str) {
+        if self.map.details.len() >= MAX_TASK_DETAILS {
+            return;
+        }
+        self.map.details.push(MaskTaskDetail {
+            placeholder,
+            kind: kind.to_string(),
+            hint: first_char_hint(real),
+            length: real.chars().count().min(u32::MAX as usize) as u32,
+            occurrences: 0,
+            restored: 0,
+        });
+    }
+
     fn fake_generic(&mut self, real: &str) -> String {
         if real.is_empty() || real == "-" {
             return real.to_string();
         }
+        if let Some(existing) = self.map.generic_by_real.get(real) {
+            return existing.clone();
+        }
         let fake = self.next_token('s');
         self.map.strings.insert(fake.clone(), real.to_string());
+        self.map.generic_by_real.insert(real.to_string(), fake.clone());
+        self.push_detail(fake.clone(), "credential", real);
         self.remember_scrub(real, &fake);
         fake
     }
@@ -617,9 +767,14 @@ impl Sanitizer {
         if trimmed.is_empty() {
             return real.to_string();
         }
+        if let Some(existing) = self.map.host_by_real.get(trimmed) {
+            return existing.clone();
+        }
         let token = self.next_token('h');
         let fake = format!("{token}.invalid");
         self.map.strings.insert(fake.clone(), trimmed.to_string());
+        self.map.host_by_real.insert(trimmed.to_string(), fake.clone());
+        self.push_detail(fake.clone(), "host", trimmed);
         self.remember_scrub(trimmed, &fake);
         fake
     }
@@ -628,14 +783,22 @@ impl Sanitizer {
         if real.is_empty() {
             return String::new();
         }
+        if let Some(existing) = self.map.path_by_real.get(real) {
+            return existing.clone();
+        }
         let token = self.next_token('p');
         let fake = if let Some(rest) = real.strip_prefix('/') {
             self.map.strings.insert(token.clone(), rest.to_string());
+            self.map
+                .candidate_placeholders
+                .insert(token.clone(), format!("/{token}"));
             format!("/{token}")
         } else {
             self.map.strings.insert(token.clone(), real.to_string());
             token.clone()
         };
+        self.map.path_by_real.insert(real.to_string(), fake.clone());
+        self.push_detail(fake.clone(), "path", real);
         self.remember_scrub(real, &fake);
         if let Some(rest) = real.strip_prefix('/')
             && !rest.is_empty()
@@ -646,6 +809,13 @@ impl Sanitizer {
     }
 
     fn fake_uuid(&mut self, real: &str) -> String {
+        let trimmed = real.trim();
+        if trimmed.is_empty() {
+            return real.to_string();
+        }
+        if let Some(existing) = self.map.uuid_by_real.get(trimmed) {
+            return existing.clone();
+        }
         let id = self.next_id;
         self.next_id = self.next_id.saturating_add(1);
         let fake = format!(
@@ -656,12 +826,17 @@ impl Sanitizer {
             id & 0x0fff,
             id
         );
-        self.map.uuids.insert(fake.clone(), real.to_string());
-        self.remember_scrub(real, &fake);
+        self.map.uuids.insert(fake.clone(), trimmed.to_string());
+        self.map.uuid_by_real.insert(trimmed.to_string(), fake.clone());
+        self.push_detail(fake.clone(), "uuid", trimmed);
+        self.remember_scrub(trimmed, &fake);
         fake
     }
 
     fn fake_port(&mut self, real: u16) -> u16 {
+        if let Some(existing) = self.map.port_by_real.get(&real) {
+            return *existing;
+        }
         let seed = self
             .map
             .nonce
@@ -675,15 +850,21 @@ impl Sanitizer {
             );
             if self.used_ports.insert(candidate) {
                 self.map.ports.insert(candidate, real);
+                self.map.port_by_real.insert(real, candidate);
                 if !self.map.port_scrubs.contains_key(&real) {
                     let token = self.next_token('o');
                     self.map.strings.insert(token.clone(), real.to_string());
+                    self.map
+                        .candidate_placeholders
+                        .insert(token.clone(), candidate.to_string());
                     self.map.port_scrubs.insert(real, token);
                 }
+                self.push_detail(candidate.to_string(), "port", &real.to_string());
                 return candidate;
             }
         }
         self.map.ports.insert(real, real);
+        self.map.port_by_real.insert(real, real);
         real
     }
 
@@ -717,6 +898,86 @@ fn normalized_key(raw: &str) -> String {
         .filter(|c| c.is_ascii_alphanumeric())
         .flat_map(|c| c.to_lowercase())
         .collect()
+}
+
+fn first_char_hint(real: &str) -> String {
+    let trimmed = real.strip_prefix('/').unwrap_or(real);
+    trimmed.chars().next().map(|c| c.to_string()).unwrap_or_default()
+}
+
+fn boundary_count(haystack: &str, needle: &str, numeric: bool) -> u32 {
+    if needle.is_empty() {
+        return 0;
+    }
+    let bytes = haystack.as_bytes();
+    let mut count = 0u32;
+    let mut pos = 0usize;
+    while let Some(rel) = haystack[pos..].find(needle) {
+        let start = pos + rel;
+        let end = start + needle.len();
+        let ok = if numeric {
+            (start == 0 || !bytes[start - 1].is_ascii_digit())
+                && (end >= bytes.len() || !bytes[end].is_ascii_digit())
+        } else {
+            true
+        };
+        if ok {
+            count = count.saturating_add(1);
+        }
+        pos = end;
+    }
+    count
+}
+
+fn build_details(
+    map: &MaskMap,
+    fake_bodies: &[(usize, Vec<u8>)],
+) -> (Vec<MaskTaskDetail>, MaskDetailSummary) {
+    let joined = fake_bodies
+        .iter()
+        .map(|(_, body)| String::from_utf8_lossy(body))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let mut details = map.details.clone();
+    for detail in &mut details {
+        detail.occurrences = boundary_count(
+            &joined,
+            &detail.placeholder,
+            detail.kind == "port",
+        );
+    }
+    details.sort_by(|a, b| {
+        b.occurrences
+            .cmp(&a.occurrences)
+            .then_with(|| a.kind.cmp(&b.kind))
+            .then_with(|| a.placeholder.cmp(&b.placeholder))
+    });
+    let hosts = map.host_by_real.len() as u32;
+    let ports = map.port_by_real.len() as u32;
+    let paths = map.path_by_real.len() as u32;
+    let uuids = map.uuid_by_real.len() as u32;
+    let credentials = map.generic_by_real.len() as u32;
+    let unique_values = hosts
+        .saturating_add(ports)
+        .saturating_add(paths)
+        .saturating_add(uuids)
+        .saturating_add(credentials);
+    let stored_values = details.len() as u32;
+    let summary = MaskDetailSummary {
+        unique_values,
+        stored_values,
+        truncated: unique_values > stored_values,
+        hosts,
+        ports,
+        paths,
+        uuids,
+        credentials,
+        callbacks: 0,
+        replaced_total: 0,
+        used_values: 0,
+        verified: false,
+    };
+    (details, summary)
 }
 
 fn scrub_ports_with_map(text: &str, map: &MaskMap) -> String {
@@ -2503,13 +2764,25 @@ struct ResponseRestorer {
     map: MaskMap,
     callback_replacements: Vec<(String, String)>,
     userinfo: Option<String>,
+    stats: RefCell<RestoreStats>,
 }
 
 impl ResponseRestorer {
+    fn report(&self) -> RestoreReport {
+        let stats = self.stats.borrow();
+        RestoreReport {
+            used: stats.used.clone(),
+            callbacks: stats.callbacks,
+            replaced_total: stats.replaced_total,
+            verified: stats.verified,
+        }
+    }
+
     fn restore_text_body(&self, body: &[u8]) -> Result<Vec<u8>, String> {
         let text = std::str::from_utf8(body).map_err(|_| "后端响应不是有效的 UTF-8 文本".to_string())?;
         let trimmed = text.trim_start_matches('\u{feff}');
         if trimmed.trim().is_empty() {
+            self.stats.borrow_mut().verified = true;
             return Ok(body.to_vec());
         }
         let mut restored = self.restore_core(trimmed)?;
@@ -2518,12 +2791,25 @@ impl ResponseRestorer {
             .remove(b'_')
             .remove(b'.')
             .remove(b'~');
+        let mut callback_hits = 0u32;
         for (fake_url, real_url) in &self.callback_replacements {
             if !fake_url.is_empty() && restored.contains(fake_url.as_str()) {
+                callback_hits = callback_hits.saturating_add(
+                    restored
+                        .matches(fake_url.as_str())
+                        .count()
+                        .min(u32::MAX as usize) as u32,
+                );
                 restored = restored.replace(fake_url, real_url);
             }
             let encoded_fake = percent_encoding::utf8_percent_encode(fake_url, URL_ENCODE_SET).to_string();
             if restored.contains(encoded_fake.as_str()) {
+                callback_hits = callback_hits.saturating_add(
+                    restored
+                        .matches(encoded_fake.as_str())
+                        .count()
+                        .min(u32::MAX as usize) as u32,
+                );
                 let encoded_real = percent_encoding::utf8_percent_encode(real_url, URL_ENCODE_SET).to_string();
                 restored = restored.replace(&encoded_fake, &encoded_real);
             }
@@ -2531,6 +2817,9 @@ impl ResponseRestorer {
             if token.len() >= 16 && restored.contains(token) {
                 return Err("还原后仍残留假回调凭证".into());
             }
+        }
+        if callback_hits > 0 {
+            self.stats.borrow_mut().record_callbacks(callback_hits);
         }
         if restored.contains(&format!("sgm{}", self.map.nonce)) {
             return Err("还原后仍残留假值标记".into());
@@ -2540,6 +2829,7 @@ impl ResponseRestorer {
                 return Err("还原后仍残留假凭据".into());
             }
         }
+        self.stats.borrow_mut().verified = true;
         Ok(restored.into_bytes())
     }
 
@@ -2613,6 +2903,7 @@ impl ResponseRestorer {
                                 if let Some(port) = n.as_u64().and_then(|v| u16::try_from(v).ok())
                                     && let Some(real) = self.map.ports.get(&port)
                                 {
+                                    self.stats.borrow_mut().record(&port.to_string());
                                     *n = serde_yaml::Number::from(*real);
                                 }
                             }
@@ -2620,6 +2911,7 @@ impl ResponseRestorer {
                                 if let Ok(port) = s.trim().parse::<u16>()
                                     && let Some(real) = self.map.ports.get(&port)
                                 {
+                                    self.stats.borrow_mut().record(&port.to_string());
                                     *s = real.to_string();
                                 } else {
                                     *s = self.restore_line_text(s);
@@ -2657,6 +2949,7 @@ impl ResponseRestorer {
                                 if let Some(port) = n.as_u64().and_then(|v| u16::try_from(v).ok())
                                     && let Some(real) = self.map.ports.get(&port)
                                 {
+                                    self.stats.borrow_mut().record(&port.to_string());
                                     *n = (*real).into();
                                 }
                             }
@@ -2664,6 +2957,7 @@ impl ResponseRestorer {
                                 if let Ok(port) = s.trim().parse::<u16>()
                                     && let Some(real) = self.map.ports.get(&port)
                                 {
+                                    self.stats.borrow_mut().record(&port.to_string());
                                     *s = real.to_string();
                                 } else {
                                     *s = self.restore_line_text(s);
@@ -2810,15 +3104,27 @@ impl ResponseRestorer {
 
     fn restore_line_text(&self, line: &str) -> String {
         let mut current = line.to_string();
+        let mut stats_guard = self.stats.borrow_mut();
+        let stats = &mut *stats_guard;
         for (host, fake_port) in &self.map.host_ports {
             if current.contains(host.as_str())
                 && let Some(real_port) = self.map.ports.get(fake_port)
             {
+                let hits = boundary_count(&current, &fake_port.to_string(), true);
+                for _ in 0..hits {
+                    stats.record(&fake_port.to_string());
+                }
                 current = replace_standalone_number(&current, *fake_port, *real_port);
             }
         }
-        let mut out = replace_marker_tokens(&current, &self.map.strings, &self.map.nonce);
-        out = replace_uuid_tokens(&out, &self.map.uuids, &self.map.nonce);
+        let mut out = replace_marker_tokens(
+            &current,
+            &self.map.strings,
+            &self.map.candidate_placeholders,
+            &self.map.nonce,
+            stats,
+        );
+        out = replace_uuid_tokens(&out, &self.map.uuids, &self.map.nonce, stats);
         out
     }
 }
@@ -2847,7 +3153,13 @@ fn replace_standalone_number(input: &str, from: u16, to: u16) -> String {
     out
 }
 
-fn replace_marker_tokens(input: &str, map: &HashMap<String, String>, nonce: &str) -> String {
+fn replace_marker_tokens(
+    input: &str,
+    map: &HashMap<String, String>,
+    aliases: &HashMap<String, String>,
+    nonce: &str,
+    stats: &mut RestoreStats,
+) -> String {
     if map.is_empty() {
         return input.to_string();
     }
@@ -2872,6 +3184,11 @@ fn replace_marker_tokens(input: &str, map: &HashMap<String, String>, nonce: &str
             let candidate = &input[start..end];
             if let Some(real) = map.get(candidate) {
                 out.push_str(real);
+                let placeholder = aliases
+                    .get(candidate)
+                    .map(String::as_str)
+                    .unwrap_or(candidate);
+                stats.record(placeholder);
                 pos = end;
                 matched = true;
                 break;
@@ -2887,7 +3204,12 @@ fn replace_marker_tokens(input: &str, map: &HashMap<String, String>, nonce: &str
     out
 }
 
-fn replace_uuid_tokens(input: &str, map: &HashMap<String, String>, nonce: &str) -> String {
+fn replace_uuid_tokens(
+    input: &str,
+    map: &HashMap<String, String>,
+    nonce: &str,
+    stats: &mut RestoreStats,
+) -> String {
     if map.is_empty() {
         return input.to_string();
     }
@@ -2910,6 +3232,7 @@ fn replace_uuid_tokens(input: &str, map: &HashMap<String, String>, nonce: &str) 
                 && let Some(real) = map.get(candidate)
             {
                 out.push_str(real);
+                stats.record(candidate);
                 pos = start + 36;
                 continue;
             }
@@ -3004,9 +3327,17 @@ impl MaskedRequest {
             Some("正在按目标格式还原响应".into()),
         );
         if (200..300).contains(&response.status) && !response.body.is_empty() {
-            let restored = restorer.restore_text_body(&response.body)?;
-            response.body = restored;
+            match restorer.restore_text_body(&response.body) {
+                Ok(restored) => response.body = restored,
+                Err(err) => {
+                    let report = restorer.report();
+                    self.service.tracker.apply_restore_report(self.task_id, &report);
+                    return Err(err);
+                }
+            }
         }
+        let report = restorer.report();
+        self.service.tracker.apply_restore_report(self.task_id, &report);
         response
             .headers
             .retain(|(k, _)| !k.eq_ignore_ascii_case("subscription-userinfo"));
@@ -3244,6 +3575,8 @@ pub async fn prepare_masked_request(
         total_fake_bytes = total_fake_bytes.saturating_add(fake_body.len());
         fake_bodies.push((idx, fake_body));
     }
+    let (details, summary) = build_details(&map, &fake_bodies);
+    service.tracker.set_details(task_id, details, summary);
 
     let mut callback_replacements = Vec::new();
     let mut tokens = Vec::new();
@@ -3288,6 +3621,7 @@ pub async fn prepare_masked_request(
             map,
             callback_replacements,
             userinfo: first_userinfo,
+            stats: RefCell::new(RestoreStats::default()),
         }),
         tokens,
         node_count,
@@ -3337,6 +3671,7 @@ mod tests {
             map,
             callback_replacements: Vec::new(),
             userinfo: Some("upload=1; download=2; total=3".into()),
+            stats: RefCell::new(RestoreStats::default()),
         };
         let restored = restorer.restore_text_body(fake_text.as_bytes()).unwrap();
         let restored_text = String::from_utf8(restored).unwrap();
@@ -3375,6 +3710,7 @@ mod tests {
             map,
             callback_replacements: Vec::new(),
             userinfo: None,
+            stats: RefCell::new(RestoreStats::default()),
         };
         let restored = restorer.restore_text_body(fake_text.as_bytes()).unwrap();
         let restored_text = String::from_utf8(restored).unwrap();
@@ -3413,6 +3749,7 @@ mod tests {
             map,
             callback_replacements: Vec::new(),
             userinfo: None,
+            stats: RefCell::new(RestoreStats::default()),
         };
         let restored = restorer.restore_text_body(fake_text.as_bytes()).unwrap();
         let restored_text = String::from_utf8(restored).unwrap();
@@ -3447,6 +3784,7 @@ mod tests {
             map,
             callback_replacements: Vec::new(),
             userinfo: None,
+            stats: RefCell::new(RestoreStats::default()),
         };
         let restored = restorer.restore_text_body(fake_text.as_bytes()).unwrap();
         let restored_text = String::from_utf8(restored).unwrap();
@@ -3478,6 +3816,7 @@ mod tests {
             map,
             callback_replacements: Vec::new(),
             userinfo: None,
+            stats: RefCell::new(RestoreStats::default()),
         };
         let restored = restorer.restore_text_body(fake_text.as_bytes()).unwrap();
         let restored_text = String::from_utf8(restored).unwrap();
@@ -3530,6 +3869,7 @@ mod tests {
             map,
             callback_replacements: Vec::new(),
             userinfo: None,
+            stats: RefCell::new(RestoreStats::default()),
         };
         let restored = restorer.restore_text_body(fake_text.as_bytes()).unwrap();
         let restored_text = String::from_utf8(restored).unwrap();
@@ -3548,7 +3888,7 @@ mod tests {
         let uuid_fake = sanitizer.fake_uuid(uuid_real);
         sanitizer.record_node(Some(&host), Some(port)).unwrap();
         let (_, map) = sanitizer.finish_map().unwrap();
-        let restorer = ResponseRestorer { map, callback_replacements: Vec::new(), userinfo: None };
+        let restorer = ResponseRestorer { map, callback_replacements: Vec::new(), userinfo: None, stats: RefCell::new(RestoreStats::default()) };
         let line = format!("trojan://{pass}@{host}:{port}?sni={host}#SG");
         let restored = restorer.restore_line_text(&line);
         assert!(restored.contains("node.real.test"));
@@ -3559,6 +3899,18 @@ mod tests {
         assert!(restored_json.contains(uuid_real));
         assert!(restored_json.contains("443"));
         assert!(restored_json.contains("node.real.test"));
+        let report = restorer.report();
+        assert!(report.replaced_total >= 5);
+        assert_eq!(restorer.map.details.len(), 4);
+        for detail in &restorer.map.details {
+            let count = report.used.get(&detail.placeholder).copied().unwrap_or(0);
+            assert!(
+                count > 0,
+                "missing restore count for {} ({})",
+                detail.placeholder,
+                detail.kind
+            );
+        }
     }
 
     #[test]
@@ -3761,6 +4113,51 @@ mod tests {
         let events = recent[0]["events"].as_array().unwrap();
         assert!(events.iter().any(|event| event["stage"] == "restore"));
         assert!(events.iter().any(|event| event["stage"] == "done"));
+        let summary = &recent[0]["detailSummary"];
+        assert_eq!(summary["verified"], true);
+        assert!(summary["uniqueValues"].as_u64().unwrap() >= 4);
+        assert!(summary["usedValues"].as_u64().unwrap() >= 4);
+        assert!(summary["replacedTotal"].as_u64().unwrap() >= 1);
+        assert!(recent[0].get("details").is_none());
+        let task_id = recent[0]["id"].as_u64().unwrap();
+        let detail_json = state.node_mask.task_json(task_id).expect("task detail");
+        let details = detail_json["details"].as_array().unwrap();
+        assert!(!details.is_empty());
+        let host = details
+            .iter()
+            .find(|item| item["kind"] == "host")
+            .expect("host detail");
+        assert_eq!(host["hint"], "r");
+        assert_eq!(host["length"], "real-node.example.com".len() as u64);
+        assert!(host["occurrences"].as_u64().unwrap() >= 1);
+        assert!(host["restored"].as_u64().unwrap() >= 1);
+        let port = details
+            .iter()
+            .find(|item| item["kind"] == "port")
+            .expect("port detail");
+        assert_eq!(port["hint"], "4");
+        assert_eq!(port["length"], 3);
+        assert!(port["occurrences"].as_u64().unwrap() >= 1);
+        assert!(details.iter().all(|item| {
+            let placeholder = item["placeholder"].as_str().unwrap_or("");
+            let trimmed = placeholder.trim_start_matches('/');
+            trimmed.starts_with("sgm") || trimmed.chars().all(|c| c.is_ascii_digit())
+        }));
+        assert!(details
+            .iter()
+            .all(|item| !item.to_string().contains("real-node.example.com")));
+        let path = details
+            .iter()
+            .find(|item| item["kind"] == "path")
+            .expect("path detail");
+        assert_eq!(path["hint"], "s");
+        assert!(path["restored"].as_u64().unwrap() >= 1);
+        let credential = details
+            .iter()
+            .find(|item| item["kind"] == "credential")
+            .expect("credential detail");
+        assert!(credential["restored"].as_u64().unwrap() >= 1);
+        assert!(state.node_mask.task_json(u64::MAX).is_none());
 
         let nested_url = format!("http://{public_addr}/d/abc12345");
         let nested_query = url::form_urlencoded::Serializer::new(String::new())

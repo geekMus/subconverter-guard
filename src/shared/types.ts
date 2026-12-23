@@ -234,6 +234,30 @@ export interface NodeMaskEvent {
   detail?: string | null;
 }
 
+export interface NodeMaskTaskDetail {
+  placeholder: string;
+  kind: "host" | "port" | "path" | "uuid" | "credential" | string;
+  hint: string;
+  length: number;
+  occurrences: number;
+  restored: number;
+}
+
+export interface NodeMaskDetailSummary {
+  uniqueValues: number;
+  storedValues: number;
+  truncated: boolean;
+  hosts: number;
+  ports: number;
+  paths: number;
+  uuids: number;
+  credentials: number;
+  callbacks: number;
+  replacedTotal: number;
+  usedValues: number;
+  verified: boolean;
+}
+
 export interface NodeMaskTask {
   id: number;
   startedAt: number;
@@ -251,6 +275,8 @@ export interface NodeMaskTask {
   durationMs: number | null;
   error: string | null;
   events: NodeMaskEvent[];
+  detailSummary?: NodeMaskDetailSummary;
+  details?: NodeMaskTaskDetail[];
 }
 
 export interface NodeMaskStats {

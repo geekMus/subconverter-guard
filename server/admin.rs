@@ -760,6 +760,20 @@ pub async fn node_mask_status(State(state): State<AppState>, headers: HeaderMap)
     Json(state.node_mask.status_json(&settings)).into_response()
 }
 
+pub async fn node_mask_task(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<u64>,
+) -> Response {
+    if let Some(r) = require_auth(&headers, &state) {
+        return r;
+    }
+    match state.node_mask.task_json(id) {
+        Some(task) => Json(task).into_response(),
+        None => err_response(StatusCode::NOT_FOUND, "脱敏任务不存在或已被清理"),
+    }
+}
+
 pub async fn events(State(state): State<AppState>, headers: HeaderMap) -> Response {
     if let Some(r) = require_auth(&headers, &state) {
         return r;

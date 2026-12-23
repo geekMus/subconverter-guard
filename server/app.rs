@@ -1521,6 +1521,7 @@ pub fn build_admin_router(state: AppState) -> Router {
             get(admin::get_settings).put(admin::save_settings),
         )
         .route("/api/admin/node-mask/status", get(admin::node_mask_status))
+        .route("/api/admin/node-mask/tasks/{id}", get(admin::node_mask_task))
         .route("/api/admin/security/totp", get(admin::totp_status_handler))
         .route(
             "/api/admin/security/totp/setup",

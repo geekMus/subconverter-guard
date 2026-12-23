@@ -29,6 +29,7 @@ import type {
   IpGeoInfo,
   LogStorageStats,
   NodeMaskStatus,
+  NodeMaskTask,
   PaginatedResponse,
   RequestLogRecord,
   RoutingSettings,
@@ -211,6 +212,7 @@ export const api = {
     request<{ ok: boolean }>(`/api/admin/short-links/${id}`, { method: "DELETE" }),
 
   nodeMaskStatus: () => request<NodeMaskStatus>("/api/admin/node-mask/status"),
+  nodeMaskTask: (id: number) => request<NodeMaskTask>(`/api/admin/node-mask/tasks/${id}`),
 
   getSettings: () => request<RuntimeSettings>("/api/admin/settings"),
   saveSettings: (settings: RuntimeSettings) =>
