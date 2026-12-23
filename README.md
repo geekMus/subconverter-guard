@@ -8,10 +8,8 @@
 
 <div align="center">
 
-[![Quality Checks](https://img.shields.io/github/actions/workflow/status/geekMus/subgate/quality-checks.yml?branch=dev&style=flat-square&label=quality%20checks)](https://github.com/geekMus/subgate/actions/workflows/quality-checks.yml)
 [![Docker Image](https://img.shields.io/badge/ghcr.io-geekmus%2Fsubgate-2496ed?style=flat-square&logo=docker&logoColor=white)](https://github.com/geekMus/subgate/pkgs/container/subgate)
 [![License](https://img.shields.io/badge/license-MIT-blue?style=flat-square)](./LICENSE)
-[![Architecture](https://img.shields.io/badge/arch-linux%2Farm64-6b7280?style=flat-square&logo=linux&logoColor=white)](#docker-compose推荐)
 [![Rust](https://img.shields.io/badge/Rust-edition%202024-ce422b?style=flat-square&logo=rust&logoColor=white)](https://www.rust-lang.org)
 [![Vue](https://img.shields.io/badge/Vue-3-42b883?style=flat-square&logo=vue.js&logoColor=white)](https://vuejs.org)
 [![TypeScript](https://img.shields.io/badge/TypeScript-6-3178c6?style=flat-square&logo=typescript&logoColor=white)](https://www.typescriptlang.org)

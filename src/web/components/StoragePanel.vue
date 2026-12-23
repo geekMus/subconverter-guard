@@ -6,6 +6,7 @@ import { api } from "../api";
 import { formatBytes, formatInterval, formatTime } from "../format";
 import ConfirmDialog from "./ui/ConfirmDialog.vue";
 import DataTable from "./ui/DataTable.vue";
+import MobileCard from "./ui/MobileCard.vue";
 import type { DataTableColumn } from "./ui/dataTable";
 import UiButton from "./ui/UiButton.vue";
 
@@ -90,10 +91,10 @@ interface StorageTableRow {
 }
 
 const storageColumns: DataTableColumn<StorageTableRow>[] = [
-  { key: "item", label: "数据项", tdClass: "py-2", mobileMinWidth: 100 },
-  { key: "rows", label: "条数", align: "right", tdClass: "mono", mobileWidth: 52 },
-  { key: "bytes", label: "占用", align: "right", tdClass: "mono", mobileWidth: 72 },
-  { key: "actions", label: "操作", align: "right", tdClass: "whitespace-nowrap", mobileWidth: 68 },
+  { key: "item", label: "数据项", tdClass: "py-2", minWidth: 220, mobileMinWidth: 100 },
+  { key: "rows", label: "条数", align: "right", tdClass: "mono", width: 80, mobileWidth: 52 },
+  { key: "bytes", label: "占用", align: "right", tdClass: "mono", width: 90, mobileWidth: 72 },
+  { key: "actions", label: "操作", align: "right", fixed: "right", tdClass: "whitespace-nowrap", width: 86, mobileWidth: 68 },
 ];
 
 const storageRows = computed<StorageTableRow[]>(() => [
@@ -361,37 +362,41 @@ onMounted(() => {
             <span v-else class="text-[11px] text-ink-3">保留</span>
           </template>
           <template #mobile="{ row: table }">
-            <div class="flex items-start justify-between gap-3">
-              <div class="min-w-0 flex-1">
-                <p class="text-[13px] font-medium text-ink">{{ table.meta.label }}</p>
-                <p class="mt-0.5 break-words text-[11px] leading-relaxed text-ink-3">{{ table.meta.hint }}</p>
-                <p class="mt-1.5 flex flex-wrap items-baseline gap-x-3 gap-y-0.5 text-[11px] text-ink-3">
-                  <span>条数 <strong class="mono font-semibold text-ink-2">{{ table.rows.toLocaleString() }}</strong></span>
-                  <span>占用 <strong class="mono font-semibold text-ink-2">{{ table.bytes != null ? formatBytes(table.bytes) : "—" }}</strong></span>
-                </p>
+            <MobileCard compact>
+              <template #title>
+                <span class="min-w-0 break-words">{{ table.meta.label }}</span>
+              </template>
+              <template #aside>
+                <UiButton
+                  v-if="table.key === 'response_cache'"
+                  :disabled="cleaning || (overview?.cacheEntries ?? 0) === 0"
+                  @click="requestCleanup(['responseCache'])"
+                  variant="danger-quiet"
+                  size="sm"
+                  class="shrink-0"
+                >
+                  清空
+                </UiButton>
+                <UiButton
+                  v-else-if="table.meta.target"
+                  :disabled="cleaning || table.rows === 0"
+                  @click="clearTable(table.meta.target)"
+                  variant="danger-quiet"
+                  size="sm"
+                  class="shrink-0"
+                >
+                  清空
+                </UiButton>
+                <span v-else class="text-[11.5px] text-ink-3">保留</span>
+              </template>
+              <template #subtitle>{{ table.meta.hint }}</template>
+              <div class="st-mcard-facts">
+                <span class="st-mcard-facts__item">条数 <span class="mono">{{ table.rows.toLocaleString() }}</span></span>
+                <span class="st-mcard-facts__item">
+                  占用 <span class="mono">{{ table.bytes != null ? formatBytes(table.bytes) : "—" }}</span>
+                </span>
               </div>
-              <UiButton
-                v-if="table.key === 'response_cache'"
-                :disabled="cleaning || (overview?.cacheEntries ?? 0) === 0"
-                @click="requestCleanup(['responseCache'])"
-                variant="danger-quiet"
-                size="sm"
-                class="shrink-0"
-              >
-                清空
-              </UiButton>
-              <UiButton
-                v-else-if="table.meta.target"
-                :disabled="cleaning || table.rows === 0"
-                @click="clearTable(table.meta.target)"
-                variant="danger-quiet"
-                size="sm"
-                class="shrink-0"
-              >
-                清空
-              </UiButton>
-              <span v-else class="shrink-0 text-[11px] text-ink-3">保留</span>
-            </div>
+            </MobileCard>
           </template>
         </DataTable>
 

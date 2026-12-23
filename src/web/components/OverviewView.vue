@@ -187,7 +187,7 @@ const rankingGroups = computed(() => {
         <div v-if="stats" class="st-overview-chart">
           <TimelineChart :data="stats.timeline" />
         </div>
-        <div v-else class="flex min-h-[220px] flex-1 items-center justify-center">
+        <div v-else class="flex min-h-[260px] flex-1 items-center justify-center">
           <el-skeleton :rows="4" animated class="w-full" />
         </div>
       </section>

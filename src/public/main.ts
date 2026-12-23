@@ -18,10 +18,12 @@ import "element-plus/dist/index.css";
 import "element-plus/theme-chalk/dark/css-vars.css";
 import { createApp } from "vue";
 import App from "./App.vue";
+import { installInputBlurScrollReset } from "../web/inputScroll";
 import { initializeTheme } from "../web/theme";
 import "./style.css";
 
 initializeTheme();
+installInputBlurScrollReset();
 
 const app = createApp(App);
 for (const component of [

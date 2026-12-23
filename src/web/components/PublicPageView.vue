@@ -490,7 +490,7 @@ const configDialogTitle = computed(() => {
 });
 const configDialogDescription = computed(() => {
   if (configDialogMode.value === "group") return "新建分组并添加第一条配置，保存后在公开页生效。";
-  if (configDialogMode.value === "edit") return "修改所属分组、名称、配置地址或标签，保存后生效。";
+  if (configDialogMode.value === "edit") return "修改分组、名称、配置地址或标签，保存后生效。";
   return "填写所属分组、名称、配置地址和可选标签，保存后在公开页生效。";
 });
 
@@ -1070,7 +1070,7 @@ onMounted(() => {
               <el-input
                 v-model="remoteConfigSearch"
                 class="st-remote-search"
-                placeholder="搜索分组、名称、标签或地址"
+                placeholder="搜索分组或名称"
                 aria-label="搜索远程配置"
                 clearable
                 :prefix-icon="Search"
@@ -1094,9 +1094,9 @@ onMounted(() => {
             </p>
             <div v-if="defaultItem" class="st-rc-default-banner">
               <Star class="h-3.5 w-3.5" aria-hidden="true" />
-              <span>默认选中</span>
-              <el-tag class="st-pill st-pill--compact">{{ defaultItem.group }}</el-tag>
-              <span class="st-rc-default-label">{{ defaultItem.label }}</span>
+              <span class="st-rc-default-caption">默认选中</span>
+              <el-tag class="st-pill st-pill--compact" :title="defaultItem.group">{{ defaultItem.group }}</el-tag>
+              <span class="st-rc-default-label" :title="defaultItem.label">{{ defaultItem.label }}</span>
             </div>
 
             <div v-if="allGroups.length" class="st-rc-layout">
@@ -1160,18 +1160,29 @@ onMounted(() => {
                         <ArrowDown class="h-3.5 w-3.5" />
                       </el-button>
                     </div>
-                    <UiButton type="button" variant="quiet" size="sm" @click="openRenameGroup(activeGroup.name)">
+                    <UiButton
+                      type="button"
+                      variant="quiet"
+                      size="sm"
+                      class="st-rc-compact-btn"
+                      title="重命名分组"
+                      aria-label="重命名分组"
+                      @click="openRenameGroup(activeGroup.name)"
+                    >
                       <Pencil class="h-3.5 w-3.5" />
-                      重命名
+                      <span class="st-rc-btn-text">重命名</span>
                     </UiButton>
                     <UiButton
                       type="button"
                       variant="danger-quiet"
                       size="sm"
+                      class="st-rc-compact-btn"
+                      title="删除分组"
+                      aria-label="删除分组"
                       @click="requestDeleteGroup(activeGroup.name)"
                     >
                       <Trash2 class="h-3.5 w-3.5" />
-                      删除分组
+                      <span class="st-rc-btn-text">删除分组</span>
                     </UiButton>
                     <UiButton type="button" variant="primary" size="sm" @click="openConfigCreate">
                       <Plus class="h-3.5 w-3.5" />
@@ -1189,7 +1200,7 @@ onMounted(() => {
                   >
                     <div class="st-rc-item-main">
                       <div class="st-rc-item-title">
-                        <span class="st-rc-item-name">{{ entry.item.label }}</span>
+                        <span class="st-rc-item-name" :title="entry.item.label">{{ entry.item.label }}</span>
                         <el-tag
                           v-if="entry.index === 0"
                           class="st-pill st-pill--compact st-rc-default-tag"
@@ -1233,19 +1244,38 @@ onMounted(() => {
                         type="button"
                         variant="quiet"
                         size="sm"
+                        class="st-rc-compact-btn"
+                        title="设为默认"
+                        aria-label="设为默认"
                         :disabled="Boolean(searchQuery)"
                         @click="setDefaultConfig(entry)"
                       >
                         <Star class="h-3.5 w-3.5" />
-                        设为默认
+                        <span class="st-rc-btn-text">设为默认</span>
                       </UiButton>
-                      <UiButton type="button" variant="quiet" size="sm" @click="openConfigEdit(entry)">
+                      <UiButton
+                        type="button"
+                        variant="quiet"
+                        size="sm"
+                        class="st-rc-compact-btn"
+                        title="编辑配置"
+                        aria-label="编辑配置"
+                        @click="openConfigEdit(entry)"
+                      >
                         <Pencil class="h-3.5 w-3.5" />
-                        编辑
+                        <span class="st-rc-btn-text">编辑</span>
                       </UiButton>
-                      <UiButton type="button" variant="danger-quiet" size="sm" @click="requestDeleteConfig(entry)">
+                      <UiButton
+                        type="button"
+                        variant="danger-quiet"
+                        size="sm"
+                        class="st-rc-compact-btn"
+                        title="删除配置"
+                        aria-label="删除配置"
+                        @click="requestDeleteConfig(entry)"
+                      >
                         <Trash2 class="h-3.5 w-3.5" />
-                        删除
+                        <span class="st-rc-btn-text">删除</span>
                       </UiButton>
                     </div>
                   </li>
@@ -1459,7 +1489,7 @@ onMounted(() => {
           <div class="st-rc-tag-editor-head">
             <span class="st-label">标签（可选）</span>
             <span class="st-hint">
-              如「推荐」，最多 {{ REMOTE_CONFIG_MAX_TAGS }} 个，每个标签可设置文字与颜色，会显示在公开页下拉选项与选中项中。
+              如「推荐」，最多 {{ REMOTE_CONFIG_MAX_TAGS }} 个；文字与颜色会同步显示在公开页选项和选中项中。
             </span>
           </div>
           <div v-if="configForm.tags.length" class="st-rc-tag-rows">
@@ -1486,14 +1516,14 @@ onMounted(() => {
                 title="移除标签"
                 @click="removeConfigTag(index)"
               >
-                <Trash2 class="h-3.5 w-3.5" />
+                <Trash2 class="h-4 w-4" />
               </button>
             </div>
           </div>
           <UiButton
             type="button"
             variant="quiet"
-            size="sm"
+            class="st-rc-tag-add"
             :disabled="configForm.tags.length >= REMOTE_CONFIG_MAX_TAGS"
             @click="addConfigTag"
           >
@@ -1786,17 +1816,17 @@ onMounted(() => {
 .st-rc-body {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
 }
 .st-rc-default-banner {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
   gap: 6px;
   min-width: 0;
-  padding: 8px 10px;
+  padding: 6px 10px;
   border: 1px solid var(--st-line);
-  border-radius: 10px;
+  border-radius: 9px;
   background: var(--st-bg-soft);
   color: var(--st-ink-3);
   font-size: 11.5px;
@@ -1806,30 +1836,47 @@ onMounted(() => {
   flex: none;
   color: var(--st-brand-text);
 }
+.st-rc-default-caption {
+  flex: none;
+  white-space: nowrap;
+}
+.st-rc-default-banner .st-pill {
+  flex: 0 1 auto;
+  max-width: 140px;
+  overflow: hidden;
+}
+.st-rc-default-banner :deep(.el-tag__content) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .st-rc-default-label {
+  flex: 1 1 auto;
   min-width: 0;
+  overflow: hidden;
   color: var(--st-ink);
   font-weight: 600;
-  overflow-wrap: anywhere;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .st-rc-layout {
   display: grid;
-  grid-template-columns: minmax(168px, 210px) minmax(0, 1fr);
-  gap: 12px;
+  grid-template-columns: minmax(160px, 200px) minmax(0, 1fr);
+  gap: 10px;
   align-items: stretch;
   min-width: 0;
-  height: 504px;
+  height: clamp(480px, calc(100dvh - 280px), 720px);
 }
 .st-rc-groups {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 3px;
   min-width: 0;
   min-height: 0;
   height: 100%;
-  padding: 6px;
+  padding: 5px;
   border: 1px solid var(--st-line);
-  border-radius: 12px;
+  border-radius: 10px;
   background: var(--st-bg-soft);
 }
 .st-rc-groups .st-rc-group-btn.el-button {
@@ -1837,9 +1884,9 @@ onMounted(() => {
   flex: none;
   width: 100%;
   height: auto;
-  min-height: 36px;
+  min-height: 34px;
   margin: 0;
-  padding: 7px 9px;
+  padding: 6px 8px;
   justify-content: flex-start;
   border: 1px solid transparent;
   border-radius: 8px;
@@ -1935,17 +1982,17 @@ onMounted(() => {
   height: 100%;
   overflow: hidden;
   border: 1px solid var(--st-line);
-  border-radius: 12px;
+  border-radius: 10px;
   background: var(--st-bg);
 }
 .st-rc-panel-head {
   display: flex;
   flex: none;
   flex-wrap: wrap;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
-  gap: 10px;
-  padding: 10px 12px;
+  gap: 6px 10px;
+  padding: 8px 12px;
   border-bottom: 1px solid var(--st-line);
   background: color-mix(in srgb, var(--st-bg-soft) 62%, var(--st-bg));
 }
@@ -1962,7 +2009,7 @@ onMounted(() => {
   overflow-wrap: anywhere;
 }
 .st-rc-panel-title p {
-  margin: 2px 0 0;
+  margin: 1px 0 0;
   color: var(--st-ink-3);
   font-size: 11px;
   line-height: 1.4;
@@ -1972,7 +2019,7 @@ onMounted(() => {
   flex-wrap: wrap;
   align-items: center;
   justify-content: flex-end;
-  gap: 6px;
+  gap: 4px;
 }
 .st-rc-move-group,
 .st-rc-move-item {
@@ -1999,8 +2046,8 @@ onMounted(() => {
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 8px 12px;
-  padding: 10px 12px;
+  gap: 6px 10px;
+  padding: 8px 12px;
 }
 .st-rc-item + .st-rc-item {
   border-top: 1px solid var(--st-line);
@@ -2014,21 +2061,25 @@ onMounted(() => {
 }
 .st-rc-item-title {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
   min-width: 0;
+  overflow: hidden;
 }
 .st-rc-item-name {
+  flex: 0 1 auto;
   min-width: 0;
+  overflow: hidden;
   color: var(--st-ink);
   font-size: 12.5px;
   font-weight: 600;
   line-height: 1.4;
-  overflow-wrap: anywhere;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .st-rc-item-url {
-  margin: 3px 0 0;
+  margin: 2px 0 0;
   overflow: hidden;
   color: var(--st-ink-3);
   font-size: 11px;
@@ -2042,15 +2093,17 @@ onMounted(() => {
   flex-wrap: wrap;
   align-items: center;
   justify-content: flex-end;
-  gap: 4px;
+  gap: 3px;
 }
 .st-rc-default-tag {
+  flex: none;
   border-color: var(--st-brand-line);
   background: var(--st-brand-soft);
   color: var(--st-brand-text);
 }
 .st-rc-tag {
   display: inline-flex;
+  flex: none;
   align-items: center;
   height: 20px;
   padding: 0 7px;
@@ -2064,30 +2117,30 @@ onMounted(() => {
 }
 .st-tag-palette-editor {
   display: grid;
-  gap: 12px;
+  gap: 14px;
   min-width: 0;
 }
 .st-tag-palette-grid {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 14px 12px;
-  padding: 6px 4px 2px;
+  display: grid;
+  grid-template-columns: repeat(5, 46px);
+  justify-content: center;
+  gap: 16px;
+  padding: 8px 0 2px;
 }
 .st-tag-palette-chip {
   position: relative;
   flex: none;
-  width: 44px;
-  height: 44px;
+  width: 46px;
+  height: 46px;
 }
 .st-tag-palette-swatch {
   position: relative;
   display: grid;
   place-items: center;
-  width: 44px;
-  height: 44px;
+  width: 46px;
+  height: 46px;
   border: 1px solid var(--st-line);
-  border-radius: 12px;
+  border-radius: 13px;
   background: var(--st-bg-soft);
   cursor: pointer;
   transition: border-color 120ms var(--st-ease);
@@ -2108,16 +2161,16 @@ onMounted(() => {
 }
 .st-tag-palette-dot {
   display: block;
-  width: 28px;
-  height: 28px;
-  border-radius: 8px;
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
   background: var(--swatch-color);
   box-shadow: inset 0 0 0 1px rgba(15, 23, 42, 0.14);
 }
 .st-tag-palette-remove {
   position: absolute;
-  top: -7px;
-  right: -7px;
+  top: -6px;
+  right: -6px;
   display: grid;
   place-items: center;
   width: 24px;
@@ -2151,11 +2204,11 @@ onMounted(() => {
   display: grid;
   flex: none;
   place-items: center;
-  width: 44px;
-  height: 44px;
+  width: 46px;
+  height: 46px;
   padding: 0;
   border: 1px dashed var(--st-line-2);
-  border-radius: 12px;
+  border-radius: 13px;
   background: transparent;
   color: var(--st-ink-3);
   cursor: pointer;
@@ -2190,20 +2243,21 @@ onMounted(() => {
 .st-tag-palette-meta {
   margin: 0;
   color: var(--st-ink-3);
-  font-size: 11.5px;
+  font-size: 12.5px;
   line-height: 1.5;
+  text-align: center;
 }
 .st-rc-tag-editor {
   display: grid;
-  gap: 8px;
-  padding: 10px;
+  gap: 10px;
+  padding: 12px;
   border: 1px solid var(--st-line);
-  border-radius: 10px;
+  border-radius: 12px;
   background: var(--st-bg-soft);
 }
 .st-rc-tag-editor-head {
   display: grid;
-  gap: 2px;
+  gap: 4px;
 }
 .st-rc-tag-editor-head .st-hint {
   margin: 0;
@@ -2222,27 +2276,62 @@ onMounted(() => {
   flex: 1 1 auto;
   min-width: 0;
 }
+.st-rc-tag-add.el-button.st-btn {
+  width: 100%;
+  border-style: dashed;
+  border-color: var(--st-line-2);
+  background: transparent;
+  color: var(--st-ink-2);
+  font-weight: 550;
+}
+.st-rc-tag-add.el-button.st-btn:focus-visible {
+  outline: 2px solid var(--st-brand);
+  outline-offset: 2px;
+}
+.st-rc-tag-add.el-button.st-btn:active {
+  background: var(--st-bg-sink);
+}
 .st-rc-tag-remove {
   display: inline-grid;
   flex: none;
   place-items: center;
-  width: 26px;
-  height: 26px;
+  width: 34px;
+  height: 34px;
   padding: 0;
-  border: 0;
-  border-radius: 7px;
-  background: transparent;
+  border: 1px solid var(--st-line);
+  border-radius: 8px;
+  background: var(--st-bg);
   color: var(--st-ink-3);
   cursor: pointer;
   transition:
     background-color 120ms var(--st-ease),
+    border-color 120ms var(--st-ease),
     color 120ms var(--st-ease);
 }
 @media (hover: hover) and (pointer: fine) {
+  .st-rc-tag-add.el-button.st-btn:hover,
+  .st-rc-tag-add.el-button.st-btn:focus {
+    border-color: var(--st-brand-line);
+    background: var(--st-brand-soft);
+    color: var(--st-brand-text);
+  }
   .st-rc-tag-remove:hover:not(:disabled) {
+    border-color: transparent;
     background: var(--st-danger-soft);
     color: var(--st-danger);
   }
+}
+.st-rc-tag-add.el-button.st-btn:disabled {
+  opacity: 0.45;
+}
+.st-rc-tag-remove:focus-visible {
+  outline: 2px solid var(--st-brand);
+  outline-offset: 1px;
+}
+.st-rc-tag-remove:active:not(:disabled) {
+  border-color: transparent;
+  background: var(--st-danger-soft);
+  color: var(--st-danger);
 }
 .st-rc-tag-remove:disabled {
   opacity: 0.4;
@@ -2254,10 +2343,10 @@ onMounted(() => {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 8px;
+  gap: 6px;
   min-height: 0;
   overflow-y: auto;
-  padding: 28px 16px;
+  padding: 20px 16px;
   color: var(--st-ink-3);
   font-size: 12px;
   line-height: 1.5;
@@ -2315,10 +2404,15 @@ onMounted(() => {
   .st-brand-editor {
     grid-template-columns: minmax(0, 1fr);
   }
+  .st-rc-tag-remove {
+    width: 36px;
+    height: 36px;
+  }
 }
 @media (max-width: 900px) {
   .st-rc-layout {
     grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
     height: auto;
   }
   .st-rc-groups {
@@ -2326,10 +2420,17 @@ onMounted(() => {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     align-content: start;
     align-items: start;
-    height: 188px;
+    gap: 4px;
+    height: auto;
+    max-height: min(224px, 28dvh);
+    padding: 6px;
+  }
+  .st-rc-groups .st-rc-group-btn.el-button {
+    min-height: 38px;
+    padding: 6px 9px;
   }
   .st-rc-panel {
-    height: 420px;
+    height: clamp(440px, 60dvh, 640px);
   }
   .st-rc-panel-actions {
     justify-content: flex-start;
@@ -2337,7 +2438,7 @@ onMounted(() => {
 }
 @media (max-width: 639px) {
   .st-rc-panel {
-    height: 400px;
+    height: clamp(440px, 66dvh, 640px);
   }
   .st-remote-toolbar {
     width: 100%;
@@ -2347,26 +2448,50 @@ onMounted(() => {
     width: auto;
     min-width: 0;
   }
+  .st-rc-groups .st-rc-group-btn.el-button {
+    min-height: 40px;
+  }
   .st-rc-panel-head {
-    padding: 10px;
+    gap: 6px;
+    padding: 8px 10px;
   }
   .st-rc-panel-actions {
     width: 100%;
+    gap: 4px;
     justify-content: flex-start;
   }
+  .st-rc-btn-text {
+    display: none;
+  }
+  .st-rc-panel-actions .st-rc-compact-btn.st-btn--sm,
+  .st-rc-item-actions .st-rc-compact-btn.st-btn--sm {
+    width: 36px;
+    padding: 0;
+    gap: 0;
+  }
   .st-rc-item {
-    padding: 10px;
+    gap: 4px 8px;
+    padding: 8px 10px;
+  }
+  .st-rc-item-main {
+    flex: 1 1 100%;
   }
   .st-rc-item-actions {
     width: 100%;
+    gap: 3px;
     justify-content: flex-start;
-    padding-top: 8px;
-    border-top: 1px solid var(--st-line);
   }
-  .st-rc-item-url {
-    overflow: visible;
-    overflow-wrap: anywhere;
-    white-space: normal;
+  .st-tag-palette-meta {
+    font-size: 13px;
+  }
+  .st-rc-tag {
+    height: 22px;
+    padding: 0 8px;
+    font-size: 11.5px;
+  }
+  .st-rc-tag-remove {
+    width: 40px;
+    height: 40px;
   }
 }
 </style>

@@ -104,7 +104,7 @@ function editPalette() {
     v-model:visible="open"
     trigger="click"
     placement="bottom-start"
-    :width="212"
+    :width="240"
     :show-arrow="false"
     :offset="8"
     popper-class="st-tag-color-popper"
@@ -144,7 +144,7 @@ function editPalette() {
         >
           <Check
             v-if="color === currentColor"
-            class="st-tag-color-swatch__check h-3.5 w-3.5"
+            class="st-tag-color-swatch__check"
             aria-hidden="true"
           />
         </button>
@@ -197,7 +197,7 @@ function editPalette() {
   justify-content: center;
   gap: 2px;
   width: 34px;
-  height: 30px;
+  height: 34px;
   padding: 0;
   border: 1px solid var(--st-line);
   border-radius: 8px;
@@ -232,7 +232,7 @@ function editPalette() {
 
 .st-tag-color-pop {
   display: grid;
-  gap: 10px;
+  gap: 12px;
   min-width: 0;
 }
 
@@ -246,7 +246,7 @@ function editPalette() {
 
 .st-tag-color-pop__title {
   color: var(--st-ink-2);
-  font-size: 11.5px;
+  font-size: 12.5px;
   font-weight: 650;
   letter-spacing: 0.01em;
 }
@@ -254,13 +254,13 @@ function editPalette() {
 .st-tag-color-preview {
   display: inline-flex;
   align-items: center;
-  max-width: 112px;
-  height: 20px;
-  padding: 0 8px;
+  max-width: 120px;
+  height: 22px;
+  padding: 0 9px;
   overflow: hidden;
   border-radius: 999px;
   font-family: var(--st-font-display);
-  font-size: 10.5px;
+  font-size: 11.5px;
   font-weight: 650;
   line-height: 1;
   letter-spacing: 0.01em;
@@ -269,21 +269,20 @@ function editPalette() {
 }
 
 .st-tag-color-grid {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 9px;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
 }
 
 .st-tag-color-swatch {
   position: relative;
   display: grid;
-  flex: none;
   place-items: center;
-  width: 34px;
-  height: 34px;
+  width: 100%;
+  aspect-ratio: 1;
   padding: 0;
   border: 0;
-  border-radius: 9px;
+  border-radius: 11px;
   background: var(--swatch-color);
   color: var(--swatch-ink);
   cursor: pointer;
@@ -310,17 +309,17 @@ function editPalette() {
 }
 
 .st-tag-color-swatch__check {
-  width: 15px;
-  height: 15px;
+  width: 18px;
+  height: 18px;
   stroke-width: 3;
 }
 
 .st-tag-color-custom-row {
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: 8px;
   min-width: 0;
-  padding-top: 9px;
+  padding-top: 12px;
   border-top: 1px solid var(--st-line);
 }
 
@@ -329,11 +328,11 @@ function editPalette() {
   display: grid;
   flex: none;
   place-items: center;
-  width: 30px;
-  height: 30px;
+  width: 38px;
+  height: 38px;
   overflow: hidden;
   border: 1px solid var(--st-line);
-  border-radius: 8px;
+  border-radius: 10px;
   background: var(--st-bg-soft);
   cursor: pointer;
 }
@@ -356,9 +355,9 @@ function editPalette() {
 
 .st-tag-color-custom-pick__dot {
   display: block;
-  width: 18px;
-  height: 18px;
-  border-radius: 5px;
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
   background: var(--swatch-color);
   box-shadow: inset 0 0 0 1px rgba(15, 23, 42, 0.14);
 }
@@ -366,7 +365,7 @@ function editPalette() {
 .st-tag-color-custom-caption {
   flex: none;
   color: var(--st-ink-3);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 550;
 }
 
@@ -374,14 +373,14 @@ function editPalette() {
   flex: 1 1 auto;
   width: 100%;
   min-width: 0;
-  height: 30px;
-  padding: 0 7px;
+  height: 38px;
+  padding: 0 9px;
   border: 1px solid var(--st-line);
-  border-radius: 7px;
+  border-radius: 8px;
   background: var(--st-bg);
   color: var(--st-ink);
-  font-size: 11.5px;
-  line-height: 28px;
+  font-size: 12.5px;
+  line-height: 36px;
   text-transform: uppercase;
 }
 
@@ -396,13 +395,13 @@ function editPalette() {
   align-items: center;
   justify-content: center;
   gap: 6px;
-  height: 30px;
-  padding: 0 8px;
+  height: 40px;
+  padding: 0 10px;
   border: 1px solid transparent;
-  border-radius: 8px;
+  border-radius: 10px;
   background: var(--st-bg-soft);
   color: var(--st-ink-2);
-  font-size: 11.5px;
+  font-size: 12.5px;
   font-weight: 600;
   cursor: pointer;
   transition:
@@ -434,10 +433,37 @@ function editPalette() {
   }
 }
 
+.st-tag-color-manage svg {
+  width: 15px;
+  height: 15px;
+}
+
+@media (max-width: 1023px) {
+  .st-tag-color-trigger {
+    width: 36px;
+    height: 36px;
+  }
+}
+
+@media (max-width: 639px) {
+  .st-tag-color-trigger {
+    width: 40px;
+    height: 40px;
+  }
+  .st-tag-color-trigger__dot {
+    width: 18px;
+    height: 18px;
+  }
+  .st-tag-color-trigger__caret {
+    width: 12px;
+    height: 12px;
+  }
+}
+
 :global(.st-tag-color-popper.el-popper) {
-  padding: 12px;
+  padding: 14px;
   border: 1px solid var(--st-line);
-  border-radius: 12px;
+  border-radius: 14px;
   background: var(--st-bg);
   box-shadow: var(--st-shadow-3);
 }

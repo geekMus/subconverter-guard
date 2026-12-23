@@ -131,7 +131,7 @@ async function copyLogs() {
   <UiDialog
     :open="open"
     title="操作记录"
-    subtitle="查看转换器安装、卸载、更新等操作的实时进度与日志输出；关闭后任务仍会在后台继续执行"
+    description="查看转换器安装、卸载、更新等操作的实时进度与日志输出；关闭后任务仍会在后台继续执行"
     size="xl"
     @update:open="emit('update:open', $event)"
   >
@@ -297,14 +297,15 @@ async function copyLogs() {
 <style scoped>
 .st-task-center {
   display: grid;
-  grid-template-columns: 250px minmax(0, 1fr);
-  gap: 14px;
-  min-height: 430px;
+  grid-template-columns: 260px minmax(0, 1fr);
+  gap: 12px;
+  height: clamp(400px, calc(min(94dvh, 860px) - 188px), 720px);
+  min-height: 0;
 }
 .st-task-sidebar {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 6px;
   min-width: 0;
   min-height: 0;
 }
@@ -326,9 +327,11 @@ async function copyLogs() {
 }
 .st-task-list {
   display: flex;
+  flex: 1 1 auto;
   flex-direction: column;
-  gap: 6px;
-  max-height: 486px;
+  gap: 5px;
+  min-height: 0;
+  max-height: none;
   overflow-y: auto;
   padding-right: 2px;
 }
@@ -338,9 +341,9 @@ async function copyLogs() {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 6px;
-  min-height: 240px;
-  padding: 20px 14px;
+  gap: 5px;
+  min-height: 0;
+  padding: 16px 12px;
   border: 1px dashed var(--st-line);
   border-radius: 10px;
   color: var(--st-ink-3);
@@ -355,11 +358,11 @@ async function copyLogs() {
   display: flex;
   align-items: flex-start;
   justify-content: flex-start;
-  gap: 8px;
+  gap: 7px;
   width: 100%;
   height: auto;
   margin: 0;
-  padding: 9px 9px;
+  padding: 8px 9px;
   font-weight: inherit;
   line-height: inherit;
   white-space: normal;
@@ -479,8 +482,9 @@ async function copyLogs() {
 .st-task-detail {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
   min-width: 0;
+  min-height: 0;
 }
 .st-task-detail-empty {
   display: flex;
@@ -488,8 +492,8 @@ async function copyLogs() {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 8px;
-  min-height: 300px;
+  gap: 6px;
+  min-height: 0;
   border: 1px dashed var(--st-line);
   border-radius: 10px;
   color: var(--st-ink-3);
@@ -500,9 +504,10 @@ async function copyLogs() {
 }
 .st-task-detail-head {
   display: flex;
+  flex: none;
   flex-direction: column;
-  gap: 8px;
-  padding: 12px;
+  gap: 6px;
+  padding: 10px 12px;
   border: 1px solid var(--st-line);
   border-radius: 10px;
   background: var(--st-bg-soft);
@@ -512,12 +517,12 @@ async function copyLogs() {
   flex-wrap: wrap;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 8px 12px;
+  gap: 6px 10px;
 }
 .st-task-detail-main {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   min-width: 0;
 }
 .st-task-detail-title {
@@ -581,8 +586,10 @@ async function copyLogs() {
 }
 .st-task-console {
   display: flex;
+  flex: 1 1 auto;
   flex-direction: column;
   min-width: 0;
+  min-height: 0;
   overflow: hidden;
   border: 1px solid #1e293b;
   border-radius: 10px;
@@ -590,11 +597,12 @@ async function copyLogs() {
 }
 .st-task-console-head {
   display: flex;
+  flex: none;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 6px 10px;
-  padding: 8px 10px;
+  padding: 7px 10px;
   border-bottom: 1px solid rgba(148, 163, 184, 0.16);
   background: #111827;
   color: #cbd5e1;
@@ -655,10 +663,11 @@ async function copyLogs() {
   outline-offset: 1px;
 }
 .st-task-console-body {
-  height: min(40vh, 340px);
-  min-height: 220px;
+  flex: 1 1 0;
+  height: auto;
+  min-height: 0;
   overflow-y: auto;
-  padding: 10px 12px;
+  padding: 9px 12px;
   color: #dbe4f0;
   font-family: var(--st-font-mono);
   font-size: 11.5px;
@@ -697,6 +706,7 @@ async function copyLogs() {
 .st-task-log-error .st-task-log-text { color: #fb7185; }
 .st-task-detail-foot {
   display: flex;
+  flex: none;
   flex-wrap: wrap;
   align-items: center;
   gap: 6px 12px;
@@ -706,20 +716,27 @@ async function copyLogs() {
 @media (max-width: 767px) {
   .st-task-center {
     grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+    height: auto;
     min-height: 0;
   }
   .st-task-list {
-    max-height: 168px;
+    flex: none;
+    max-height: clamp(220px, 32dvh, 320px);
   }
   .st-task-list-empty {
-    min-height: 120px;
+    min-height: 160px;
+  }
+  .st-task-console {
+    flex: none;
   }
   .st-task-console-body {
-    height: 270px;
-    min-height: 200px;
+    flex: none;
+    height: clamp(320px, 46dvh, 460px);
+    min-height: 280px;
   }
   .st-task-detail-empty {
-    min-height: 180px;
+    min-height: 240px;
   }
 }
 </style>

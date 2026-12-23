@@ -241,7 +241,7 @@ const tooltipStyle = computed(() => {
 
     <div
       v-else
-      class="flex h-[220px] items-center justify-center text-xs text-ink-3"
+      class="flex min-h-[260px] items-center justify-center text-xs text-ink-3"
     >
       暂无趋势数据
     </div>
@@ -284,7 +284,12 @@ const tooltipStyle = computed(() => {
 <style scoped>
 .st-timeline {
   flex: 1 1 auto;
-  min-height: 200px;
+  min-height: 240px;
+}
+@media (max-width: 1023px) {
+  .st-timeline {
+    min-height: 260px;
+  }
 }
 .chart-grid {
   stroke: var(--st-line);

@@ -27,6 +27,7 @@ import {
 import RequestLogDetail from "./RequestLogDetail.vue";
 import ConfirmDialog from "./ui/ConfirmDialog.vue";
 import EmptyState from "./ui/EmptyState.vue";
+import MobileCard from "./ui/MobileCard.vue";
 import { useTablePageSize } from "../tablePageSize";
 import UiButton from "./ui/UiButton.vue";
 import UiDialog from "./ui/UiDialog.vue";
@@ -119,33 +120,34 @@ const logColumns: DataTableColumn<RequestLogRecord>[] = [
   {
     key: "time",
     label: "时间",
-    width: 150,
-    tabletWidth: 128,
-    tdClass: "mono text-[11px] whitespace-nowrap text-ink-3",
+    width: 144,
+    tabletWidth: 118,
+    tdClass: "mono text-[11.5px] whitespace-nowrap text-ink-3",
     mobileWidth: 76,
   },
-  { key: "ip", label: "客户端 IP", tdClass: "whitespace-nowrap", tabletMinWidth: 106, mobileWidth: 88 },
-  { key: "status", label: "处理结果", tdClass: "whitespace-nowrap", width: 128, tabletWidth: 112, mobileWidth: 104 },
+  { key: "ip", label: "客户端 IP", tdClass: "whitespace-nowrap", minWidth: 128, tabletMinWidth: 114, mobileWidth: 88 },
+  { key: "status", label: "处理结果", tdClass: "whitespace-nowrap", width: 122, tabletWidth: 108, mobileWidth: 104 },
   {
     key: "requestUrl",
     label: "请求地址",
-    minWidth: 220,
+    minWidth: 190,
     tabletMinWidth: 160,
     thClass: "hidden md:table-cell",
-    tdClass: "hidden max-w-[360px] md:table-cell",
+    tdClass: "hidden max-w-[380px] md:table-cell",
   },
-  { key: "subIds", label: "订阅 ID", thClass: "hidden xl:table-cell", tdClass: "hidden max-w-[160px] xl:table-cell" },
+  { key: "subIds", label: "订阅 ID", thClass: "hidden 2xl:table-cell", tdClass: "hidden max-w-[160px] 2xl:table-cell" },
   {
     key: "subUrl",
     label: "上游订阅地址",
-    minWidth: 150,
-    tabletMinWidth: 120,
-    thClass: "hidden md:table-cell",
-    tdClass: "hidden max-w-[260px] md:table-cell",
+    minWidth: 146,
+    tabletMinWidth: 126,
+    thClass: "hidden lg:table-cell",
+    tdClass: "hidden max-w-[240px] lg:table-cell",
   },
   {
     key: "target",
-    label: "目标格式",
+    label: "格式",
+    width: 84,
     thClass: "hidden xl:table-cell",
     tdClass: "mono hidden whitespace-nowrap text-ink-2 xl:table-cell",
   },
@@ -153,10 +155,11 @@ const logColumns: DataTableColumn<RequestLogRecord>[] = [
     key: "latency",
     label: "耗时",
     align: "right",
+    width: 78,
     thClass: "hidden xl:table-cell",
     tdClass: "mono hidden whitespace-nowrap text-ink-2 xl:table-cell",
   },
-  { key: "actions", label: "操作", align: "right", tdClass: "whitespace-nowrap", mobileWidth: 88 },
+  { key: "actions", label: "操作", align: "right", fixed: "right", tdClass: "whitespace-nowrap", width: 92 },
 ];
 
 const actionOptions = [
@@ -187,6 +190,17 @@ function cacheMeta(status: string | null): { label: string; className: string } 
   if (status === "coalesced") return { label: "请求合并", className: "st-pill--accent" };
   if (status === "stale") return { label: "过期缓存兜底", className: "st-pill--warn" };
   return null;
+}
+
+function cacheTone(status: string | null): string {
+  if (status === "hit") return "text-ok";
+  if (status === "coalesced") return "text-brand-text";
+  if (status === "stale") return "text-warn";
+  return "";
+}
+
+function formatShortTime(ts: number): string {
+  return formatTime(ts).slice(0, 11);
 }
 
 const extraFilterCount = computed(
@@ -600,6 +614,7 @@ onBeforeUnmount(() => {
         :loading="loading && items.length === 0"
         :skeleton-rows="6"
         :empty="!loading && items.length === 0"
+        fill
         clickable-rows
         row-class="group"
         @row-click="(row) => (selected = row)"
@@ -609,7 +624,7 @@ onBeforeUnmount(() => {
           <span class="hidden sm:inline">{{ formatTime(row.ts) }}</span>
         </template>
         <template #cell-ip="{ row }">
-          <div class="mono whitespace-nowrap font-medium text-ink">{{ row.clientIp }}</div>
+          <div class="mono whitespace-nowrap text-[12.5px] font-medium text-ink">{{ row.clientIp }}</div>
           <div
             v-if="ipGeoText(row.clientIp)"
             class="mt-0.5 max-w-[220px] truncate text-[11px] text-ink-3"
@@ -619,25 +634,18 @@ onBeforeUnmount(() => {
           </div>
         </template>
         <template #cell-status="{ row }">
-          <div class="flex flex-wrap items-center gap-1">
+          <div class="st-table-status">
             <el-tag class="st-pill st-pill--dot" :class="ACTION_META[row.action].className">
               {{ ACTION_META[row.action].label }}
-              <span class="mono hidden font-normal opacity-70 sm:inline">{{ row.statusCode }}</span>
+              <span class="mono font-normal opacity-70">{{ row.statusCode }}</span>
             </el-tag>
-            <span
-              v-if="row.failover"
-              class="hidden sm:inline-flex"
-              :title="`自动切换：共尝试了 ${row.attemptCount} 个后端`"
-            >
-              <el-tag class="st-pill st-pill--warn st-pill--compact">切换×{{ row.attemptCount }}</el-tag>
-            </span>
-            <span v-if="cacheMeta(row.cacheStatus)" class="hidden xl:inline-flex">
-              <el-tag
-                class="st-pill st-pill--compact"
-                :class="cacheMeta(row.cacheStatus)!.className"
-              >
+            <span v-if="row.failover || cacheMeta(row.cacheStatus)" class="st-table-status__sub">
+              <span v-if="row.failover" :title="`自动切换：共尝试了 ${row.attemptCount} 个后端`">
+                切换×{{ row.attemptCount }}
+              </span>
+              <span v-if="cacheMeta(row.cacheStatus)" :class="cacheTone(row.cacheStatus)">
                 {{ cacheMeta(row.cacheStatus)!.label }}
-              </el-tag>
+              </span>
             </span>
           </div>
         </template>
@@ -681,11 +689,11 @@ onBeforeUnmount(() => {
         <template #cell-target="{ row }">{{ row.target || "—" }}</template>
         <template #cell-latency="{ row }">{{ formatLatencyMs(row.latencyMs) }}</template>
         <template #cell-actions="{ row }">
-          <div class="flex items-center justify-end gap-1">
+          <div class="st-table-cell-actions">
             <el-button
               title="查看详情"
               aria-label="查看详情"
-              class="st-el-icon-btn h-8 w-8"
+              class="st-el-icon-btn"
               @click.stop="selected = row"
             >
               <Eye class="h-3.5 w-3.5" />
@@ -693,7 +701,7 @@ onBeforeUnmount(() => {
             <el-button
               title="将该 IP 加入黑名单"
               aria-label="将该 IP 加入黑名单"
-              class="st-el-icon-btn st-el-icon-btn--danger h-8 w-8 opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100 max-lg:opacity-100"
+              class="st-el-icon-btn st-el-icon-btn--danger"
               @click.stop="emit('quickBan', { type: 'ip', pattern: row.clientIp, reason: `来自日志 #${row.id}` })"
             >
               <ShieldBan class="h-3.5 w-3.5" />
@@ -701,54 +709,61 @@ onBeforeUnmount(() => {
           </div>
         </template>
         <template #mobile="{ row }">
-          <el-button text class="st-mobile-item-btn" @click="selected = row">
-            <span class="flex items-start justify-between gap-2">
-              <span class="flex min-w-0 flex-wrap items-center gap-1.5">
-                <el-tag class="st-pill st-pill--dot" :class="ACTION_META[row.action].className">
-                  {{ ACTION_META[row.action].label }}
-                  <span class="mono font-normal opacity-70">{{ row.statusCode }}</span>
-                </el-tag>
-                <el-tag v-if="row.shortCode" class="st-pill st-pill--accent st-pill--compact">
-                  短链 {{ row.shortCode }}
-                </el-tag>
-                <el-tag v-if="row.failover" class="st-pill st-pill--warn st-pill--compact">
-                  切换×{{ row.attemptCount }}
-                </el-tag>
-                <el-tag
-                  v-if="cacheMeta(row.cacheStatus)"
-                  class="st-pill st-pill--compact"
-                  :class="cacheMeta(row.cacheStatus)!.className"
-                >
-                  {{ cacheMeta(row.cacheStatus)!.label }}
-                </el-tag>
+          <MobileCard
+            clickable
+            :active="selected?.id === row.id"
+            aria-label="查看请求详情"
+            @click="selected = row"
+          >
+            <template #title>
+              <el-tag class="st-pill st-pill--dot" :class="ACTION_META[row.action].className">
+                {{ ACTION_META[row.action].label }}
+                <span class="mono font-normal opacity-70">{{ row.statusCode }}</span>
+              </el-tag>
+              <el-tag v-if="row.shortCode" class="st-pill st-pill--accent st-pill--compact">
+                短链 {{ row.shortCode }}
+              </el-tag>
+            </template>
+            <template #aside>
+              <span class="mono" :title="formatTime(row.ts)">{{ formatShortTime(row.ts) }}</span>
+              <ChevronRight class="h-4 w-4 shrink-0" aria-hidden="true" />
+            </template>
+            <template #subtitle>
+              <span class="block truncate">
+                <span class="mono font-semibold text-ink-2">{{ row.clientIp }}</span>
+                <span v-if="ipGeoText(row.clientIp)"> · {{ ipGeoText(row.clientIp) }}</span>
+                <span v-if="row.failover" class="font-medium text-warn"> · 切换×{{ row.attemptCount }}</span>
+                <span v-if="cacheMeta(row.cacheStatus)"> · {{ cacheMeta(row.cacheStatus)!.label }}</span>
               </span>
-              <span class="flex shrink-0 items-center gap-0.5 text-[11px] text-ink-3">
-                <span class="mono">{{ formatTime(row.ts) }}</span>
-                <ChevronRight class="h-4 w-4 shrink-0" aria-hidden="true" />
+            </template>
+            <div class="st-mcard-request">
+              <span class="st-mcard-method">{{ row.method }}</span>
+              <span class="st-mcard-url flex-1" :title="row.resolvedUrl || requestUrlOf(row)">
+                {{ requestUrlOf(row) }}
               </span>
-            </span>
-            <span class="mt-2 flex items-start justify-between gap-2">
-              <span class="min-w-0">
-                <span class="block mono whitespace-nowrap text-[13px] font-medium text-ink">{{ row.clientIp }}</span>
-                <span v-if="ipGeoText(row.clientIp)" class="mt-0.5 block truncate text-[11px] text-ink-3">
-                  {{ ipGeoText(row.clientIp) }}
-                </span>
+            </div>
+            <div class="st-mcard-facts">
+              <span class="st-mcard-facts__item">格式 <span class="mono">{{ row.target || "—" }}</span></span>
+              <span class="st-mcard-facts__item">耗时 <span class="mono">{{ formatLatencyMs(row.latencyMs) }}</span></span>
+              <span class="st-mcard-facts__item">
+                订阅 <span class="mono">{{ row.subDomains[0] || row.subIds[0] || "—" }}</span>
               </span>
-              <span class="shrink-0 text-right text-[11px] text-ink-3">
-                <span class="block">{{ row.target || "—" }}</span>
-                <span class="mono mt-0.5 block">{{ formatLatencyMs(row.latencyMs) }}</span>
-              </span>
-            </span>
-            <span
-              v-if="row.subDomains.length || row.subIds.length"
-              class="mt-2 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-ink-3"
-            >
-              <span v-if="row.subDomains.length" class="min-w-0 max-w-full truncate text-ink-2">
-                {{ row.subDomains[0] }}
-              </span>
-              <el-tag v-if="row.subIds.length" class="st-id-chip mono">{{ row.subIds[0] }}</el-tag>
-            </span>
-          </el-button>
+            </div>
+            <template #footer>
+              <UiButton variant="quiet" size="sm" @click="selected = row">
+                <Eye class="h-3.5 w-3.5" />
+                查看详情
+              </UiButton>
+              <UiButton
+                variant="danger-quiet"
+                size="sm"
+                @click="emit('quickBan', { type: 'ip', pattern: row.clientIp, reason: `来自日志 #${row.id}` })"
+              >
+                <ShieldBan class="h-3.5 w-3.5" />
+                加入黑名单
+              </UiButton>
+            </template>
+          </MobileCard>
         </template>
         <template #empty>
           <EmptyState :icon="Inbox" title="暂无匹配的请求日志" description="调整筛选条件，或等待新请求" />

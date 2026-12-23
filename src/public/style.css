@@ -650,8 +650,7 @@ html.pub-textarea-resizing body {
 }
 
 .pub-select-popper .el-select-dropdown__wrap {
-  max-height: min(334px, calc(100vh - 196px));
-  overscroll-behavior: contain;
+  max-height: min(440px, calc(100dvh - 220px));
 }
 
 .pub-select-popper .el-scrollbar__bar.is-vertical {
@@ -1601,11 +1600,20 @@ html.pub-textarea-resizing body {
   color: var(--pub-btn-primary-ink);
 }
 
-/* Element message */
+/* Element message：使用不透明实色背景，避免透出页面内容 */
 .el-message {
+  --el-message-bg-color: var(--pub-card-bg);
   min-width: 0;
+  border-color: var(--pub-line);
   border-radius: 10px;
+  background-color: var(--pub-card-bg);
+  background-color: color-mix(in srgb, var(--el-message-text-color, var(--pub-muted)) 8%, var(--pub-card-bg));
+  box-shadow: var(--pub-shadow);
   font-size: 13px;
+}
+
+.el-message .el-message__content {
+  color: var(--pub-ink);
 }
 
 /* Responsive */
@@ -1713,6 +1721,10 @@ html.pub-textarea-resizing body {
   .pub-footer {
     margin-top: 16px;
     padding: 0 4px;
+  }
+
+  .pub-select-popper .el-select-dropdown__wrap {
+    max-height: min(380px, 48dvh, calc(100dvh - 200px));
   }
 }
 
