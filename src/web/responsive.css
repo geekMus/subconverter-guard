@@ -1050,17 +1050,6 @@
     order: -1;
     grid-column: 1 / -1;
   }
-  .st-backend-card-actions .el-button.st-btn--ghost {
-    border-color: var(--st-line);
-    background: var(--st-bg);
-  }
-  @media (hover: hover) and (pointer: fine) {
-    .st-backend-card-actions .el-button.st-btn--ghost:hover,
-    .st-backend-card-actions .el-button.st-btn--ghost:focus {
-      border-color: var(--st-line);
-      background: var(--st-bg-soft);
-    }
-  }
 
   .st-settings-head-actions {
     width: 100%;

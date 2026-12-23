@@ -323,6 +323,7 @@ async function generateLong() {
 }
 
 async function generateShort() {
+  if (creatingShort.value) return;
   if (!config.shortLink.enabled) {
     notify("短链功能已关闭，无法生成", "err");
     return;
@@ -370,6 +371,14 @@ async function generateShort() {
     notify(shortError.value, "err");
   } finally {
     creatingShort.value = false;
+  }
+}
+
+async function generateRecommended() {
+  if (config.shortLink.enabled) {
+    await generateShort();
+  } else {
+    await generateLong();
   }
 }
 
@@ -540,7 +549,7 @@ onMounted(async () => {
           <div class="pub-card-head">
             <h2>转换参数</h2>
           </div>
-          <form class="pub-form" novalidate @submit.prevent="generateLong">
+          <form class="pub-form" novalidate @submit.prevent="generateRecommended">
             <div class="pub-field pub-field--source">
               <div class="pub-label-row">
                 <label class="pub-label" for="source-url">订阅链接</label>
@@ -995,19 +1004,33 @@ onMounted(async () => {
             </div>
 
             <div class="pub-actions">
-              <el-button type="primary" native-type="submit" class="pub-main-btn pub-main-btn--primary" :icon="Link2">
-                生成订阅链接
-              </el-button>
               <el-button
-                class="pub-main-btn pub-main-btn--secondary"
+                type="primary"
+                native-type="submit"
+                class="pub-main-btn pub-main-btn--primary"
                 :icon="Scissors"
                 :loading="creatingShort"
                 :disabled="!config.shortLink.enabled"
-                @click="generateShort"
               >
-                {{ creatingShort ? "生成中…" : "生成短链接" }}
+                <span class="pub-main-btn__content">
+                  {{ creatingShort ? "生成中…" : "生成短链接" }}
+                  <span v-if="!creatingShort" class="pub-recommend-badge">推荐</span>
+                </span>
               </el-button>
-              <el-button class="pub-main-btn pub-main-btn--ghost" :icon="ClipboardPaste" @click="openParse">
+              <el-button
+                native-type="button"
+                class="pub-main-btn pub-main-btn--secondary"
+                :icon="Link2"
+                @click="generateLong"
+              >
+                生成订阅链接
+              </el-button>
+              <el-button
+                native-type="button"
+                class="pub-main-btn pub-main-btn--ghost"
+                :icon="ClipboardPaste"
+                @click="openParse"
+              >
                 解析链接
               </el-button>
             </div>
@@ -1036,33 +1059,11 @@ onMounted(async () => {
             <div class="pub-output__grid">
               <div class="pub-output__item">
                 <div class="pub-output__head">
-                  <label class="pub-output__label" for="custom-sub-url">订阅链接</label>
-                </div>
-                <div class="pub-output__control">
-                  <output
-                    id="custom-sub-url"
-                    class="pub-output__value"
-                    :class="{ 'is-placeholder': !longUrl }"
-                    aria-label="订阅链接"
-                    spellcheck="false"
-                  >{{ longUrl || "生成后显示" }}</output>
-                  <el-button
-                    class="pub-copy-btn"
-                    :icon="Copy"
-                    :disabled="!longUrl"
-                    @click="copyText(longUrl, '订阅链接')"
-                  >
-                    复制
-                  </el-button>
-                </div>
-                <el-text v-if="longStale" type="warning" size="small" class="pub-warn">
-                  参数已修改，请重新生成。
-                </el-text>
-              </div>
-
-              <div class="pub-output__item">
-                <div class="pub-output__head">
-                  <label class="pub-output__label" for="custom-short-url">订阅短链</label>
+                  <label class="pub-output__label" for="custom-short-url">
+                    订阅短链
+                    <span class="pub-recommend-badge">推荐</span>
+                  </label>
+                  <span class="pub-output__note">隐藏原始订阅地址</span>
                 </div>
                 <div class="pub-output__control">
                   <output
@@ -1086,6 +1087,32 @@ onMounted(async () => {
                 </el-text>
                 <el-text v-if="shortStale" type="warning" size="small" class="pub-warn">
                   参数已修改，短链仍对应上次生成的内容。
+                </el-text>
+              </div>
+
+              <div class="pub-output__item">
+                <div class="pub-output__head">
+                  <label class="pub-output__label" for="custom-sub-url">订阅链接</label>
+                </div>
+                <div class="pub-output__control">
+                  <output
+                    id="custom-sub-url"
+                    class="pub-output__value"
+                    :class="{ 'is-placeholder': !longUrl }"
+                    aria-label="订阅链接"
+                    spellcheck="false"
+                  >{{ longUrl || "生成后显示" }}</output>
+                  <el-button
+                    class="pub-copy-btn"
+                    :icon="Copy"
+                    :disabled="!longUrl"
+                    @click="copyText(longUrl, '订阅链接')"
+                  >
+                    复制
+                  </el-button>
+                </div>
+                <el-text v-if="longStale" type="warning" size="small" class="pub-warn">
+                  参数已修改，请重新生成。
                 </el-text>
               </div>
             </div>

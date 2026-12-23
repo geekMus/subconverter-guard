@@ -320,7 +320,14 @@ const activeGroupIndex = computed(() => {
   const name = activeGroup.value?.name;
   return name ? allGroups.value.findIndex((group) => group.name === name) : -1;
 });
-const defaultItem = computed(() => form.remoteConfigs[0] ?? null);
+const defaultIndex = computed(() => {
+  const flagged = form.remoteConfigs.findIndex((item) => item.isDefault);
+  if (flagged >= 0) return flagged;
+  return form.remoteConfigs.length > 0 ? 0 : -1;
+});
+const defaultItem = computed(() =>
+  defaultIndex.value >= 0 ? (form.remoteConfigs[defaultIndex.value] ?? null) : null,
+);
 
 watch(
   visibleGroups,
@@ -333,7 +340,7 @@ watch(
 );
 
 function isDefaultGroup(name: string): boolean {
-  return form.remoteConfigs[0]?.group === name;
+  return Boolean(defaultItem.value && defaultItem.value.group === name);
 }
 
 function groupedItems(): Array<{ name: string; items: RemoteConfigItem[] }> {
@@ -403,18 +410,13 @@ function moveConfig(entry: RemoteConfigEntry, direction: -1 | 1) {
 }
 
 function setDefaultConfig(entry: RemoteConfigEntry) {
-  if (entry.index === 0) return;
+  if (entry.index === defaultIndex.value) return;
   const target = form.remoteConfigs[entry.index];
   if (!target) return;
-  const groups = groupedItems();
-  const groupIndex = groups.findIndex((group) => group.items.includes(target));
-  if (groupIndex < 0) return;
-  const [group] = groups.splice(groupIndex, 1);
-  if (!group) return;
-  group.items = [target, ...group.items.filter((item) => item !== target)];
-  groups.unshift(group);
-  writeGroupedItems(groups);
-  activeGroupName.value = target.group;
+  form.remoteConfigs = form.remoteConfigs.map((item, index) => ({
+    ...item,
+    isDefault: index === entry.index,
+  }));
   emit("notify", `已将「${target.label}」设为公开页默认配置，保存后生效`, "ok");
 }
 
@@ -630,14 +632,17 @@ function submitConfigEditor() {
     configFormError.value = error;
     return;
   }
+  const editingIndex = configDialogMode.value === "edit" ? editingConfigIndex.value : null;
+  const wasDefault = editingIndex !== null && editingIndex === defaultIndex.value;
   const next: RemoteConfigItem = {
     group: configForm.group.trim(),
     label: configForm.label.trim(),
     url: configForm.url.trim(),
     tags: normalizedConfigTags(),
+    ...(wasDefault ? { isDefault: true } : {}),
   };
   if (configDialogMode.value === "edit") {
-    const index = editingConfigIndex.value;
+    const index = editingIndex;
     const removed = index === null ? null : (form.remoteConfigs[index] ?? null);
     if (removed) {
       const groups = groupedItems();
@@ -742,7 +747,7 @@ function requestDeleteGroup(name: string) {
     kind: "group",
     name,
     count: group.total,
-    hasDefault: form.remoteConfigs[0]?.group === name,
+    hasDefault: defaultItem.value?.group === name,
   };
 }
 
@@ -874,6 +879,7 @@ function settingsPayload(): RuntimeSettings {
         text: tag.text.trim(),
         color: normalizeHexColor(tag.color) ?? tag.color.trim(),
       })),
+      isDefault: Boolean(item.isDefault),
     })),
     remoteConfigTagPalette: (f.remoteConfigTagPalette ?? d.remoteConfigTagPalette).map(
       (color) => normalizeHexColor(color) ?? color,
@@ -1084,7 +1090,7 @@ onMounted(() => {
           </header>
           <div class="st-settings-section-body st-rc-body">
             <p class="st-hint !mt-0">
-              公开页的远程配置按分组展示，每组第一条配置默认选中；可为子项设置「推荐」等标签，修改后保存生效。
+              公开页的远程配置按分组展示，默认项在公开页默认选中；可为子项设置「推荐」等标签，修改后保存生效。
             </p>
             <p v-if="fieldErrors.remoteConfigs" class="st-field-error" role="alert">
               {{ fieldErrors.remoteConfigs }}
@@ -1196,13 +1202,12 @@ onMounted(() => {
                     v-for="entry in activeGroup.entries"
                     :key="entry.index"
                     class="st-rc-item"
-                    :class="{ 'is-default': entry.index === 0 }"
                   >
                     <div class="st-rc-item-main">
                       <div class="st-rc-item-title">
                         <span class="st-rc-item-name" :title="entry.item.label">{{ entry.item.label }}</span>
                         <el-tag
-                          v-if="entry.index === 0"
+                          v-if="entry.index === defaultIndex"
                           class="st-pill st-pill--compact st-rc-default-tag"
                         >
                           默认
@@ -1240,11 +1245,10 @@ onMounted(() => {
                         </el-button>
                       </div>
                       <UiButton
-                        v-if="entry.index !== 0"
+                        v-if="entry.index !== defaultIndex"
                         type="button"
                         variant="quiet"
                         size="sm"
-                        class="st-rc-compact-btn"
                         title="设为默认"
                         aria-label="设为默认"
                         :disabled="Boolean(searchQuery)"
@@ -1257,7 +1261,6 @@ onMounted(() => {
                         type="button"
                         variant="quiet"
                         size="sm"
-                        class="st-rc-compact-btn"
                         title="编辑配置"
                         aria-label="编辑配置"
                         @click="openConfigEdit(entry)"
@@ -1269,7 +1272,6 @@ onMounted(() => {
                         type="button"
                         variant="danger-quiet"
                         size="sm"
-                        class="st-rc-compact-btn"
                         title="删除配置"
                         aria-label="删除配置"
                         @click="requestDeleteConfig(entry)"
@@ -1903,7 +1905,7 @@ onMounted(() => {
     border-color var(--st-t-fast) var(--st-ease),
     color var(--st-t-fast) var(--st-ease);
 }
-.st-rc-groups .st-rc-group-btn.el-button > span {
+.st-rc-groups .st-rc-group-btn.el-button:deep(> span) {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -1941,6 +1943,7 @@ onMounted(() => {
   flex: none;
   align-items: center;
   gap: 4px;
+  margin-left: auto;
 }
 .st-rc-default-star {
   width: 12px;
@@ -2051,9 +2054,6 @@ onMounted(() => {
 }
 .st-rc-item + .st-rc-item {
   border-top: 1px solid var(--st-line);
-}
-.st-rc-item.is-default {
-  background: color-mix(in srgb, var(--st-brand-soft) 48%, transparent);
 }
 .st-rc-item-main {
   flex: 1 1 240px;
@@ -2435,10 +2435,67 @@ onMounted(() => {
   .st-rc-panel-actions {
     justify-content: flex-start;
   }
+  .st-rc-default-banner {
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 6px;
+  }
+  .st-rc-default-banner .st-pill {
+    flex: 0 1 auto;
+    max-width: 100%;
+    height: auto;
+    min-height: 21px;
+    padding-top: 1px;
+    padding-bottom: 1px;
+    overflow: visible;
+  }
+  .st-rc-default-banner :deep(.el-tag__content) {
+    overflow: visible;
+    text-overflow: clip;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .st-rc-default-label {
+    flex: 1 1 100%;
+    overflow: visible;
+    padding-left: 20px;
+    font-size: 12px;
+    line-height: 1.45;
+    text-overflow: clip;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .st-rc-groups .st-rc-group-btn.el-button:deep(> span) {
+    align-items: flex-start;
+  }
+  .st-rc-group-btn__meta {
+    margin-top: 1px;
+  }
+  .st-rc-group-btn__name {
+    overflow: visible;
+    text-overflow: clip;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .st-rc-item-title {
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: 5px 6px;
+    overflow: visible;
+  }
+  .st-rc-item-name {
+    flex: 1 1 100%;
+    overflow: visible;
+    font-size: 13px;
+    line-height: 1.45;
+    text-overflow: clip;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
 }
 @media (max-width: 639px) {
   .st-rc-panel {
-    height: clamp(440px, 66dvh, 640px);
+    height: clamp(460px, 68dvh, 660px);
   }
   .st-remote-toolbar {
     width: 100%;
@@ -2460,26 +2517,64 @@ onMounted(() => {
     gap: 4px;
     justify-content: flex-start;
   }
-  .st-rc-btn-text {
+  .st-rc-panel-actions .st-rc-btn-text {
     display: none;
   }
-  .st-rc-panel-actions .st-rc-compact-btn.st-btn--sm,
-  .st-rc-item-actions .st-rc-compact-btn.st-btn--sm {
+  .st-rc-panel-actions .st-rc-compact-btn.st-btn--sm {
     width: 36px;
     padding: 0;
     gap: 0;
+    border-color: transparent;
+    background: transparent;
+  }
+  .st-rc-panel-actions .st-rc-compact-btn.st-btn--sm:active:not(:disabled),
+  .st-rc-item-actions .el-button.st-btn:active:not(:disabled) {
+    background: var(--st-bg-soft);
   }
   .st-rc-item {
-    gap: 4px 8px;
-    padding: 8px 10px;
+    align-items: flex-start;
+    gap: 6px;
+    padding: 12px 10px;
   }
   .st-rc-item-main {
     flex: 1 1 100%;
   }
+  .st-rc-item-name {
+    font-size: 13.5px;
+  }
+  .st-rc-item .st-pill {
+    height: 21px;
+    padding: 0 7px;
+    font-size: 11px;
+  }
+  .st-rc-item-url {
+    margin-top: 4px;
+  }
   .st-rc-item-actions {
     width: 100%;
-    gap: 3px;
+    gap: 2px;
     justify-content: flex-start;
+  }
+  .st-rc-move-item {
+    gap: 2px;
+    margin-right: 4px;
+    padding-right: 6px;
+    border-right: 1px solid var(--st-line);
+  }
+  .st-rc-item-actions .st-el-icon-btn {
+    width: 36px;
+    height: 36px;
+    border-color: transparent;
+    background: transparent;
+  }
+  .st-rc-item-actions .el-button.st-btn.st-btn--sm {
+    height: 36px;
+    width: auto;
+    padding: 0 8px;
+    gap: 4px;
+    border-color: transparent;
+    background: transparent;
+    font-size: 12.5px;
   }
   .st-tag-palette-meta {
     font-size: 13px;
@@ -2492,6 +2587,14 @@ onMounted(() => {
   .st-rc-tag-remove {
     width: 40px;
     height: 40px;
+  }
+}
+@media (max-width: 380px) {
+  .st-rc-move-item {
+    flex: 1 1 100%;
+    margin-right: 0;
+    padding-right: 0;
+    border-right: 0;
   }
 }
 </style>

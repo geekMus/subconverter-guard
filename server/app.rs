@@ -1138,7 +1138,9 @@ async fn public_converter_config(State(state): State<AppState>) -> Response {
     let remote_configs = grouped_public_remote_configs(&settings.remote_configs);
     let default_remote_config = settings
         .remote_configs
-        .first()
+        .iter()
+        .find(|item| item.is_default)
+        .or_else(|| settings.remote_configs.first())
         .map(|item| item.url.clone())
         .unwrap_or_default();
     let mut res = Json(serde_json::json!({
@@ -1487,14 +1489,9 @@ pub fn build_admin_router(state: AppState) -> Router {
             post(admin::totp_disable_handler),
         )
         .route("/api/admin/backend/status", get(admin::backend_status))
-        .route("/api/admin/backend/action", post(admin::backend_action))
         .route(
             "/api/admin/backends",
             get(admin::list_backends_handler).post(admin::create_backend_handler),
-        )
-        .route(
-            "/api/admin/backends/action",
-            post(admin::backend_action_all_handler),
         )
         .route(
             "/api/admin/backends/{id}",
@@ -1503,10 +1500,6 @@ pub fn build_admin_router(state: AppState) -> Router {
         .route(
             "/api/admin/backends/{id}/probe",
             post(admin::probe_backend_handler),
-        )
-        .route(
-            "/api/admin/backends/{id}/action",
-            post(admin::backend_action_one_handler),
         )
         .route(
             "/api/admin/routing",
@@ -2317,22 +2310,7 @@ mod tests {
         assert!(storage["maxRows"].as_i64().unwrap() >= 1_000);
         assert!(storage["cleanupIntervalSec"].as_u64().unwrap() >= 10);
 
-        // 9. Backend action injects the backend token server-side
-        let action_res = client
-            .post(format!("{admin_base}/api/admin/backend/action"))
-            .header(header::COOKIE, &cookie_pair)
-            .header("content-type", "application/json")
-            .body(serde_json::to_vec(&json!({ "action": "readconf" })).unwrap())
-            .send()
-            .await
-            .unwrap();
-        assert_eq!(action_res.status(), 200);
-        let action_json: serde_json::Value =
-            serde_json::from_str(&action_res.text().await.unwrap()).unwrap();
-        assert_eq!(action_json["ok"], true);
-        assert_eq!(action_json["body"], "done");
-
-        // 10. Storage overview and cleanup endpoints
+        // 9. Storage overview and cleanup endpoints
         let unauth_storage = client
             .get(format!("{admin_base}/api/admin/storage"))
             .send()
@@ -2669,7 +2647,6 @@ mod tests {
         let ok_h = Arc::clone(&healthy_ok);
         let healthy_router = Router::new()
             .route("/version", axum_get(|| async { "subconverter v1.0" }))
-            .route("/readconf", axum_get(|| async { "done" }))
             .route(
                 "/sub",
                 axum_get(move || {
@@ -2699,7 +2676,6 @@ mod tests {
             );
         let failing_router = Router::new()
             .route("/version", axum_get(|| async { "subconverter v0.9" }))
-            .route("/readconf", axum_get(|| async { "failed" }))
             .route(
                 "/sub",
                 axum_get(|| async { (StatusCode::INTERNAL_SERVER_ERROR, "boom") }),
@@ -2805,7 +2781,7 @@ mod tests {
         assert_eq!(latest["attempts"][0]["status"], 500);
         assert_eq!(latest["attempts"][1]["outcome"], "success");
 
-        // 2) Probe + per-backend action + routing update.
+        // 2) Probe + routing update.
         let probe: serde_json::Value =
             auth(client.post(format!("{base}/api/admin/backends/{healthy_id}/probe")))
                 .send()
@@ -2817,19 +2793,6 @@ mod tests {
         assert_eq!(probe["ok"], true);
         assert_eq!(probe["version"], "subconverter v1.0");
         assert_eq!(probe["backend"]["online"], true);
-
-        let action: serde_json::Value = auth(
-            client.post(format!("{base}/api/admin/backends/{healthy_id}/action")),
-        )
-        .json(&json!({ "action": "readconf" }))
-        .send()
-        .await
-        .unwrap()
-        .json()
-        .await
-        .unwrap();
-        assert_eq!(action["ok"], true);
-        assert_eq!(action["body"], "done");
 
         let routing: serde_json::Value = auth(client.put(format!("{base}/api/admin/routing")))
             .json(&json!({
@@ -4551,7 +4514,6 @@ mod tests {
         cfg.db_path = ":memory:".into();
         cfg.dev_frontend_url = None;
         cfg.alert_webhook_url = Some(format!("http://{hook_addr}/hook"));
-        cfg.alert_webhook_type = "generic".into();
         cfg.alert_cooldown_sec = 60;
         cfg.default_settings.rate_limit_enabled = false;
         cfg.default_settings.snapshot_enabled = true;
@@ -4674,7 +4636,6 @@ mod tests {
         cfg.db_path = ":memory:".into();
         cfg.dev_frontend_url = None;
         cfg.alert_webhook_url = Some(format!("http://{hook_addr}/hook"));
-        cfg.alert_webhook_type = "generic".into();
         cfg.alert_cooldown_sec = 60;
         cfg.default_settings.rate_limit_enabled = false;
         cfg.default_settings.snapshot_enabled = false;
@@ -4752,8 +4713,6 @@ mod tests {
             cfg.db_path = db_path.into();
             cfg.dev_frontend_url = None;
             cfg.alert_webhook_url = None;
-            cfg.alert_telegram_chat_id = None;
-            cfg.alert_webhook_type = "generic".into();
             cfg.alert_cooldown_sec = 300;
             cfg.default_settings.rate_limit_enabled = false;
             cfg.default_settings.snapshot_enabled = false;
@@ -4781,8 +4740,10 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(initial["configured"], false, "{initial}");
-        assert_eq!(initial["webhookType"], "generic");
+        assert_eq!(initial["webhookUrl"], "");
         assert_eq!(initial["cooldownSec"], 300);
+        assert!(initial.get("webhookType").is_none());
+        assert!(initial.get("telegramChatId").is_none());
 
         let unconfigured_test = auth(client.post(format!("{admin_base}/api/admin/alerts/test")))
             .send()
@@ -4791,9 +4752,8 @@ mod tests {
         assert_eq!(unconfigured_test.status(), StatusCode::BAD_REQUEST);
 
         for (body, expected) in [
-            (json!({"webhookUrl": "not-a-url"}), "Webhook"),
-            (json!({"webhookUrl": hook_url, "webhookType": "sms"}), "告警类型"),
-            (json!({"webhookUrl": hook_url, "webhookType": "telegram", "telegramChatId": ""}), "Chat ID"),
+            (json!({"webhookUrl": "not-a-url"}), "Webhook 地址"),
+            (json!({"webhookUrl": "ftp://example.com/hook"}), "Webhook 地址"),
         ] {
             let bad = auth(client.put(format!("{admin_base}/api/admin/alerts/settings")))
                 .json(&body)
@@ -4808,8 +4768,6 @@ mod tests {
         let saved: serde_json::Value = auth(client.put(format!("{admin_base}/api/admin/alerts/settings")))
             .json(&json!({
                 "webhookUrl": hook_url,
-                "webhookType": "generic",
-                "telegramChatId": "",
                 "cooldownSec": 45
             }))
             .send()
@@ -4820,8 +4778,9 @@ mod tests {
             .unwrap();
         assert_eq!(saved["configured"], true, "{saved}");
         assert_eq!(saved["webhookUrl"], hook_url);
-        assert_eq!(saved["webhookType"], "generic");
         assert_eq!(saved["cooldownSec"], 45);
+        assert!(saved.get("webhookType").is_none());
+        assert!(saved.get("telegramChatId").is_none());
 
         let test_res: serde_json::Value = auth(client.post(format!("{admin_base}/api/admin/alerts/test")))
             .send()
@@ -4848,6 +4807,23 @@ mod tests {
         let restored = restarted.alerts.current_settings();
         assert_eq!(restored.webhook_url, hook_url);
         assert_eq!(restored.cooldown_sec, 45);
+
+        // 旧版本数据库里的 webhookType / telegramChatId 字段在新版本中可安全忽略。
+        let legacy_raw = json!({
+            "webhookUrl": hook_url,
+            "webhookType": "feishu",
+            "telegramChatId": "chat-legacy",
+            "cooldownSec": 120
+        })
+        .to_string();
+        restarted
+            .db
+            .set_app_setting(crate::alert::ALERT_SETTINGS_KEY, &legacy_raw)
+            .unwrap();
+        let legacy_state = AppState::new(build_cfg(&db_path_str)).unwrap();
+        let legacy = legacy_state.alerts.current_settings();
+        assert_eq!(legacy.webhook_url, hook_url);
+        assert_eq!(legacy.cooldown_sec, 120);
 
         let _ = std::fs::remove_file(&db_path);
         for suffix in ["-wal", "-shm"] {
@@ -4930,8 +4906,6 @@ mod tests {
         let saved: serde_json::Value = auth(client.put(format!("{admin_base}/api/admin/alerts/settings")))
             .json(&json!({
                 "webhookUrl": hook,
-                "webhookType": "wecom",
-                "telegramChatId": "chat-123",
                 "cooldownSec": 60
             }))
             .send()
@@ -4963,15 +4937,13 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(secret_export["alerts"]["webhookUrl"], hook, "{secret_export}");
-        assert_eq!(secret_export["alerts"]["webhookType"], "wecom");
-        assert_eq!(secret_export["alerts"]["telegramChatId"], "chat-123");
         assert_eq!(secret_export["alerts"]["cooldownSec"], 60);
+        assert!(secret_export["alerts"].get("webhookType").is_none());
+        assert!(secret_export["alerts"].get("telegramChatId").is_none());
 
         let disabled: serde_json::Value = auth(client.put(format!("{admin_base}/api/admin/alerts/settings")))
             .json(&json!({
                 "webhookUrl": "",
-                "webhookType": "generic",
-                "telegramChatId": "",
                 "cooldownSec": 300
             }))
             .send()
@@ -4995,8 +4967,6 @@ mod tests {
         assert_eq!(imported["alertsImported"], true);
         let restored = state.alerts.current_settings();
         assert_eq!(restored.webhook_url, hook);
-        assert_eq!(restored.webhook_type, "wecom");
-        assert_eq!(restored.telegram_chat_id.as_deref(), Some("chat-123"));
         assert_eq!(restored.cooldown_sec, 60);
 
         let bad_url = auth(client.post(format!("{admin_base}/api/admin/config/import")))
@@ -5005,19 +4975,29 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(bad_url.status(), StatusCode::BAD_REQUEST);
-        let bad_telegram = auth(client.post(format!("{admin_base}/api/admin/config/import")))
+        assert_eq!(state.alerts.current_settings().webhook_url, hook, "非法导入不应改变当前告警配置");
+
+        // 旧版导出文件里的 webhookType / telegramChatId 应被忽略，仅按通用 Webhook 导入。
+        let legacy_import: serde_json::Value = auth(client.post(format!("{admin_base}/api/admin/config/import")))
             .json(&json!({
                 "alerts": {
-                    "webhookUrl": "https://example.com/tg",
-                    "webhookType": "telegram",
-                    "telegramChatId": ""
+                    "webhookUrl": hook,
+                    "webhookType": "wecom",
+                    "telegramChatId": "chat-123",
+                    "cooldownSec": 90
                 }
             }))
             .send()
             .await
+            .unwrap()
+            .json()
+            .await
             .unwrap();
-        assert_eq!(bad_telegram.status(), StatusCode::BAD_REQUEST);
-        assert_eq!(state.alerts.current_settings().webhook_url, hook, "非法导入不应改变当前告警配置");
+        assert_eq!(legacy_import["ok"], true, "{legacy_import}");
+        assert_eq!(legacy_import["alertsImported"], true);
+        let restored = state.alerts.current_settings();
+        assert_eq!(restored.webhook_url, hook);
+        assert_eq!(restored.cooldown_sec, 90);
     }
 
     // -----------------------------------------------------------------------
@@ -5054,8 +5034,7 @@ mod tests {
                         }
                     }
                 }),
-            )
-            .route("/readconf", axum_get(|| async { "readconf-ok" }));
+            );
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
         tokio::spawn(async move {
@@ -5100,6 +5079,28 @@ mod tests {
             .json(&json!({ "target": "clash" }));
         let simulate_removed = auth(simulate_req).send().await.unwrap();
         assert_eq!(simulate_removed.status(), StatusCode::NOT_FOUND);
+        for path in [
+            "/api/admin/backends/1/action",
+            "/api/admin/backends/action",
+            "/api/admin/backend/action",
+        ] {
+            let removed = auth(
+                client
+                    .post(format!("{admin_base}{path}"))
+                    .json(&json!({ "action": "readconf" })),
+            )
+            .send()
+            .await
+            .unwrap();
+            assert!(
+                matches!(
+                    removed.status(),
+                    StatusCode::NOT_FOUND | StatusCode::METHOD_NOT_ALLOWED
+                ),
+                "{path} should be removed, got {}",
+                removed.status()
+            );
+        }
 
         // Legacy engine/capabilities fields are ignored; backends are plain subconverter nodes.
         let create_a = auth(client.post(format!("{admin_base}/api/admin/backends")))
@@ -5861,6 +5862,91 @@ mod tests {
             .unwrap();
         assert!(public_empty["remoteConfigs"].as_array().unwrap().is_empty());
         assert_eq!(public_empty["defaultRemoteConfig"], "");
+    }
+
+    #[tokio::test]
+    async fn admin_remote_config_default_flag_preserves_order_and_updates_public_default() {
+        let (state, public_base, admin_base, client) = test_admin_state().await;
+        let auth = |req: reqwest::RequestBuilder| req.bearer_auth("test-admin-secret");
+        let mut settings: serde_json::Value = auth(
+            client.get(format!("{admin_base}/api/admin/settings")),
+        )
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+        settings["remoteConfigs"] = json!([
+            {"group": "分组 A", "label": "A1", "url": "https://example.com/a1.ini"},
+            {"group": "分组 B", "label": "B1", "url": "https://example.com/b1.ini"},
+            {"group": "分组 C", "label": "C1", "url": "https://example.com/c1.ini"},
+            {"group": "分组 B", "label": "B2", "url": "https://example.com/b2.ini", "isDefault": true}
+        ]);
+        let saved: serde_json::Value = auth(
+            client.put(format!("{admin_base}/api/admin/settings")),
+        )
+        .json(&settings)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+        assert_eq!(saved["remoteConfigs"][0]["isDefault"], false);
+        assert_eq!(saved["remoteConfigs"][3]["isDefault"], true);
+        assert_eq!(saved["remoteConfigs"][1]["group"], "分组 B");
+        assert_eq!(saved["remoteConfigs"][3]["group"], "分组 B");
+
+        let public_config: serde_json::Value = client
+            .get(format!("{public_base}/api/public/config"))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        let groups = public_config["remoteConfigs"].as_array().unwrap();
+        let labels: Vec<&str> = groups
+            .iter()
+            .map(|group| group["label"].as_str().unwrap())
+            .collect();
+        assert_eq!(labels, vec!["分组 A", "分组 B", "分组 C"]);
+        assert_eq!(
+            groups[1]["options"][0]["value"],
+            "https://example.com/b1.ini"
+        );
+        assert_eq!(
+            groups[1]["options"][1]["value"],
+            "https://example.com/b2.ini"
+        );
+        assert_eq!(
+            public_config["defaultRemoteConfig"],
+            "https://example.com/b2.ini"
+        );
+
+        settings["remoteConfigs"] = json!([
+            {"group": "分组 A", "label": "A1", "url": "https://example.com/a1.ini"},
+            {"group": "分组 B", "label": "B1", "url": "https://example.com/b1.ini"}
+        ]);
+        auth(client.put(format!("{admin_base}/api/admin/settings")))
+            .json(&settings)
+            .send()
+            .await
+            .unwrap();
+        let public_fallback: serde_json::Value = client
+            .get(format!("{public_base}/api/public/config"))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(
+            public_fallback["defaultRemoteConfig"],
+            "https://example.com/a1.ini"
+        );
+        assert_eq!(state.get_settings().remote_configs.len(), 2);
     }
 
     #[tokio::test]

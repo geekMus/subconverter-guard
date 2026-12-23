@@ -65,14 +65,6 @@ impl RequestAction {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum BackendAction {
-    Readconf,
-    Refreshrules,
-    Flushcache,
-}
-
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SubscriptionUserInfo {
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -474,6 +466,9 @@ pub struct RemoteConfigItem {
     pub url: String,
     #[serde(default)]
     pub tags: Vec<RemoteConfigTag>,
+    /// 显式标记公开页默认配置；未标记任何项时回退到列表首项
+    #[serde(default)]
+    pub is_default: bool,
 }
 
 /// Default preset palette shown in remote-config tag color pickers.
@@ -535,7 +530,9 @@ pub fn default_remote_configs() -> Vec<RemoteConfigItem> {
 }
 
 /// Trim and validate administrator-managed remote-config entries while
-/// preserving their order (the first entry is the public page default).
+/// preserving their order. An explicit default flag may appear on any entry
+/// (only the first flagged entry is kept); when none is flagged, the first
+/// entry remains the public page fallback default.
 pub fn normalize_remote_configs(
     items: Vec<RemoteConfigItem>,
 ) -> Result<Vec<RemoteConfigItem>, String> {
@@ -543,8 +540,13 @@ pub fn normalize_remote_configs(
         return Err(format!("远程配置最多 {MAX_REMOTE_CONFIGS} 项"));
     }
     let mut normalized = Vec::with_capacity(items.len());
+    let mut default_seen = false;
     for (index, item) in items.into_iter().enumerate() {
         let number = index + 1;
+        let is_default = item.is_default && !default_seen;
+        if is_default {
+            default_seen = true;
+        }
         let group = item.group.trim();
         let label = item.label.trim();
         let url = item.url.trim();
@@ -634,6 +636,7 @@ pub fn normalize_remote_configs(
             label: label.to_owned(),
             url: url.to_owned(),
             tags,
+            is_default,
         });
     }
     Ok(normalized)
@@ -1047,6 +1050,7 @@ mod tests {
                     color: "#000".into(),
                 },
             ],
+            is_default: true,
         }])
         .unwrap();
         assert_eq!(normalized[0].group, "自定义");
@@ -1055,6 +1059,39 @@ mod tests {
         assert_eq!(normalized[0].tags.len(), 1);
         assert_eq!(normalized[0].tags[0].text, "推荐");
         assert_eq!(normalized[0].tags[0].color, "#2f6bff");
+        assert!(normalized[0].is_default);
+
+        let multi_default = normalize_remote_configs(vec![
+            RemoteConfigItem {
+                group: "A".into(),
+                label: "a".into(),
+                url: "https://example.com/a.ini".into(),
+                tags: vec![],
+                is_default: false,
+            },
+            RemoteConfigItem {
+                group: "B".into(),
+                label: "b".into(),
+                url: "https://example.com/b.ini".into(),
+                tags: vec![],
+                is_default: true,
+            },
+            RemoteConfigItem {
+                group: "C".into(),
+                label: "c".into(),
+                url: "https://example.com/c.ini".into(),
+                tags: vec![],
+                is_default: true,
+            },
+        ])
+        .unwrap();
+        assert_eq!(multi_default.len(), 3);
+        assert_eq!(multi_default[0].group, "A");
+        assert_eq!(multi_default[1].group, "B");
+        assert_eq!(multi_default[2].group, "C");
+        assert!(!multi_default[0].is_default);
+        assert!(multi_default[1].is_default);
+        assert!(!multi_default[2].is_default);
 
         for bad in [
             RemoteConfigItem {
@@ -1062,30 +1099,35 @@ mod tests {
                 label: "x".into(),
                 url: "https://example.com/a.ini".into(),
                 tags: vec![],
+                is_default: false,
             },
             RemoteConfigItem {
                 group: "g".into(),
                 label: "".into(),
                 url: "https://example.com/a.ini".into(),
                 tags: vec![],
+                is_default: false,
             },
             RemoteConfigItem {
                 group: "g".into(),
                 label: "x".into(),
                 url: "ftp://example.com/a.ini".into(),
                 tags: vec![],
+                is_default: false,
             },
             RemoteConfigItem {
                 group: "g".into(),
                 label: "x".into(),
                 url: "not-a-url".into(),
                 tags: vec![],
+                is_default: false,
             },
             RemoteConfigItem {
                 group: "g".into(),
                 label: "x".into(),
                 url: "https://example.com/a b.ini".into(),
                 tags: vec![],
+                is_default: false,
             },
             RemoteConfigItem {
                 group: "g".into(),
@@ -1095,6 +1137,7 @@ mod tests {
                     text: "推荐".into(),
                     color: "red".into(),
                 }],
+                is_default: false,
             },
             RemoteConfigItem {
                 group: "g".into(),
@@ -1104,6 +1147,7 @@ mod tests {
                     text: "  ".into(),
                     color: "#fff".into(),
                 }],
+                is_default: false,
             },
             RemoteConfigItem {
                 group: "g".into(),
@@ -1115,6 +1159,7 @@ mod tests {
                         color: "#2563eb".into(),
                     })
                     .collect(),
+                is_default: false,
             },
         ] {
             assert!(normalize_remote_configs(vec![bad]).is_err());
