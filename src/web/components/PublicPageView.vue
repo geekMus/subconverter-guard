@@ -26,6 +26,7 @@ import {
   Star,
   Tag,
   Trash2,
+  X,
 } from "lucide-vue-next";
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 import { api } from "../api";
@@ -35,6 +36,7 @@ import { DEFAULT_SETTINGS } from "../settingsDefaults";
 import BrandMark from "./ui/BrandMark.vue";
 import ConfirmDialog from "./ui/ConfirmDialog.vue";
 import DraftSaveBar from "./ui/DraftSaveBar.vue";
+import TagColorPicker from "./ui/TagColorPicker.vue";
 import UiButton from "./ui/UiButton.vue";
 import UiDialog from "./ui/UiDialog.vue";
 import UiPageLoading from "./ui/UiPageLoading.vue";
@@ -500,8 +502,22 @@ const TAG_PALETTE_SUGGESTIONS = [
   "#8b5cf6",
 ];
 
+const paletteDialogOpen = ref(false);
+const paletteError = ref("");
+
+function openPaletteDialog() {
+  paletteError.value = "";
+  paletteDialogOpen.value = true;
+}
+
+function closePaletteDialog() {
+  paletteError.value = "";
+  paletteDialogOpen.value = false;
+}
+
 function addPaletteColor() {
   if (form.remoteConfigTagPalette.length >= REMOTE_CONFIG_TAG_PALETTE_MAX) return;
+  paletteError.value = "";
   const used = new Set(form.remoteConfigTagPalette.map((color) => normalizeHexColor(color) ?? color));
   const next =
     TAG_PALETTE_SUGGESTIONS.find((color) => !used.has(color)) ??
@@ -512,7 +528,31 @@ function addPaletteColor() {
 
 function removePaletteColor(index: number) {
   if (form.remoteConfigTagPalette.length <= 1) return;
+  paletteError.value = "";
   form.remoteConfigTagPalette.splice(index, 1);
+}
+
+function resetPalette() {
+  paletteError.value = "";
+  form.remoteConfigTagPalette.splice(0, form.remoteConfigTagPalette.length, ...DEFAULT_REMOTE_CONFIG_TAG_PALETTE);
+}
+
+function handlePaletteColorInput(index: number, event: Event) {
+  const input = event.target as HTMLInputElement;
+  const fallback = normalizeHexColor(form.remoteConfigTagPalette[index] ?? "") ?? "#2563eb";
+  const normalized = normalizeHexColor(input.value);
+  if (!normalized) {
+    paletteError.value = "请选择有效的颜色";
+    input.value = fallback;
+    return;
+  }
+  if (form.remoteConfigTagPalette.some((color, i) => i !== index && normalizeHexColor(color) === normalized)) {
+    paletteError.value = "该颜色已在预设色板中";
+    input.value = fallback;
+    return;
+  }
+  paletteError.value = "";
+  form.remoteConfigTagPalette[index] = normalized;
 }
 
 function addConfigTag() {
@@ -892,6 +932,8 @@ function discardChanges() {
   clearFieldErrors();
   saveError.value = "";
   configDialogOpen.value = false;
+  paletteDialogOpen.value = false;
+  paletteError.value = "";
   renameDialogOpen.value = false;
   pendingDelete.value = null;
   emit("notify", "已放弃未保存的更改", "ok");
@@ -1047,48 +1089,9 @@ onMounted(() => {
             <p v-if="fieldErrors.remoteConfigs" class="st-field-error" role="alert">
               {{ fieldErrors.remoteConfigs }}
             </p>
-            <div class="st-rc-palette-box rounded-card border border-line bg-soft p-3.5">
-              <div class="flex flex-wrap items-start justify-between gap-3">
-                <div class="min-w-0">
-                  <h4 class="st-settings-block-title">标签预设色板</h4>
-                  <p class="st-settings-block-desc">
-                    用于远程配置标签颜色选择器的快捷色板（1–{{ REMOTE_CONFIG_TAG_PALETTE_MAX }} 个颜色），可在标签编辑中直接选用或自定义颜色。
-                  </p>
-                </div>
-                <UiButton
-                  type="button"
-                  variant="quiet"
-                  size="sm"
-                  :disabled="form.remoteConfigTagPalette.length >= REMOTE_CONFIG_TAG_PALETTE_MAX"
-                  @click="addPaletteColor"
-                >
-                  <Plus class="h-3.5 w-3.5" />
-                  添加颜色
-                </UiButton>
-              </div>
-              <div class="st-rc-palette-list">
-                <div v-for="(color, index) in form.remoteConfigTagPalette" :key="index" class="st-rc-palette-item">
-                  <el-color-picker
-                    v-model="form.remoteConfigTagPalette[index]"
-                    :predefine="defaultTagPalette"
-                    :aria-label="`预设颜色 ${index + 1}`"
-                  />
-                  <button
-                    type="button"
-                    class="st-rc-tag-remove"
-                    :disabled="form.remoteConfigTagPalette.length <= 1"
-                    :aria-label="`移除预设颜色 ${index + 1}`"
-                    :title="form.remoteConfigTagPalette.length <= 1 ? '至少保留一个预设颜色' : '移除颜色'"
-                    @click="removePaletteColor(index)"
-                  >
-                    <Trash2 class="h-3.5 w-3.5" />
-                  </button>
-                </div>
-              </div>
-              <p v-if="fieldErrors.remoteConfigTagPalette" class="st-field-error" role="alert">
-                {{ fieldErrors.remoteConfigTagPalette }}
-              </p>
-            </div>
+            <p v-if="fieldErrors.remoteConfigTagPalette" class="st-field-error" role="alert">
+              {{ fieldErrors.remoteConfigTagPalette }}
+            </p>
             <div v-if="defaultItem" class="st-rc-default-banner">
               <Star class="h-3.5 w-3.5" aria-hidden="true" />
               <span>默认选中</span>
@@ -1461,17 +1464,20 @@ onMounted(() => {
           </div>
           <div v-if="configForm.tags.length" class="st-rc-tag-rows">
             <div v-for="(tag, index) in configForm.tags" :key="index" class="st-rc-tag-row">
+              <TagColorPicker
+                :model-value="tag.color"
+                :palette="presetTagColors"
+                :preview-text="tag.text"
+                :label="`标签 ${index + 1} 颜色`"
+                @update:model-value="(color) => (tag.color = color)"
+                @edit-palette="openPaletteDialog"
+              />
               <el-input
                 v-model="tag.text"
                 :maxlength="REMOTE_CONFIG_TAG_TEXT_MAX"
                 placeholder="标签文字，如 推荐"
                 :aria-label="`标签 ${index + 1} 文字`"
                 clearable
-              />
-              <el-color-picker
-                v-model="tag.color"
-                :predefine="presetTagColors"
-                :aria-label="`标签 ${index + 1} 颜色`"
               />
               <button
                 type="button"
@@ -1508,6 +1514,69 @@ onMounted(() => {
                 : "添加配置"
           }}
         </UiButton>
+      </template>
+    </UiDialog>
+
+    <UiDialog
+      :open="paletteDialogOpen"
+      size="sm"
+      title="编辑预设色板"
+      description="这些颜色会显示在标签颜色弹层中，点击色块即可快速选用；修改在保存公开页配置后生效。"
+      @update:open="(value) => !value && closePaletteDialog()"
+    >
+      <div class="st-tag-palette-editor">
+        <div class="st-tag-palette-grid">
+          <div v-for="(color, index) in form.remoteConfigTagPalette" :key="index" class="st-tag-palette-chip">
+            <label
+              class="st-tag-palette-swatch"
+              :style="{ '--swatch-color': normalizeHexColor(color) ?? '#2563eb' }"
+              title="点击修改颜色"
+            >
+              <input
+                type="color"
+                class="st-tag-palette-color"
+                :value="normalizeHexColor(color) ?? '#2563eb'"
+                :aria-label="`预设颜色 ${index + 1}`"
+                @input="handlePaletteColorInput(index, $event)"
+              />
+              <span class="st-tag-palette-dot" aria-hidden="true"></span>
+            </label>
+            <button
+              type="button"
+              class="st-tag-palette-remove"
+              :disabled="form.remoteConfigTagPalette.length <= 1"
+              :aria-label="`移除预设颜色 ${index + 1}`"
+              :title="form.remoteConfigTagPalette.length <= 1 ? '至少保留一个预设颜色' : '移除颜色'"
+              @click="removePaletteColor(index)"
+            >
+              <X class="h-3 w-3" />
+            </button>
+          </div>
+          <button
+            v-if="form.remoteConfigTagPalette.length < REMOTE_CONFIG_TAG_PALETTE_MAX"
+            type="button"
+            class="st-tag-palette-add"
+            aria-label="添加预设颜色"
+            title="添加颜色"
+            @click="addPaletteColor"
+          >
+            <Plus class="h-4 w-4" />
+          </button>
+        </div>
+        <p class="st-tag-palette-meta">
+          {{ form.remoteConfigTagPalette.length }} / {{ REMOTE_CONFIG_TAG_PALETTE_MAX }} 个颜色 · 点击色块修改，右上角可移除
+        </p>
+        <p v-if="paletteError" class="st-field-error" role="alert">{{ paletteError }}</p>
+        <p v-if="fieldErrors.remoteConfigTagPalette" class="st-field-error" role="alert">
+          {{ fieldErrors.remoteConfigTagPalette }}
+        </p>
+      </div>
+      <template #footer>
+        <UiButton type="button" variant="quiet" size="sm" @click="resetPalette">
+          <RotateCcw class="h-3.5 w-3.5" />
+          恢复默认
+        </UiButton>
+        <UiButton type="button" variant="primary" size="sm" @click="closePaletteDialog">完成</UiButton>
       </template>
     </UiDialog>
 
@@ -1993,24 +2062,136 @@ onMounted(() => {
   letter-spacing: 0.01em;
   white-space: nowrap;
 }
-.st-rc-palette-box {
+.st-tag-palette-editor {
   display: grid;
-  gap: 8px;
+  gap: 12px;
   min-width: 0;
 }
-.st-rc-palette-list {
+.st-tag-palette-grid {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
-}
-.st-rc-palette-item {
-  display: inline-flex;
   align-items: center;
-  gap: 4px;
-  padding: 4px 6px 4px 4px;
+  gap: 14px 12px;
+  padding: 6px 4px 2px;
+}
+.st-tag-palette-chip {
+  position: relative;
+  flex: none;
+  width: 44px;
+  height: 44px;
+}
+.st-tag-palette-swatch {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
   border: 1px solid var(--st-line);
-  border-radius: 9px;
+  border-radius: 12px;
+  background: var(--st-bg-soft);
+  cursor: pointer;
+  transition: border-color 120ms var(--st-ease);
+}
+.st-tag-palette-swatch:focus-within {
+  outline: 2px solid var(--st-brand);
+  outline-offset: 2px;
+}
+.st-tag-palette-color {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.st-tag-palette-dot {
+  display: block;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  background: var(--swatch-color);
+  box-shadow: inset 0 0 0 1px rgba(15, 23, 42, 0.14);
+}
+.st-tag-palette-remove {
+  position: absolute;
+  top: -7px;
+  right: -7px;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 1px solid var(--st-line);
+  border-radius: 999px;
   background: var(--st-bg);
+  color: var(--st-ink-3);
+  box-shadow: var(--st-shadow-1);
+  cursor: pointer;
+  transition:
+    background-color 120ms var(--st-ease),
+    border-color 120ms var(--st-ease),
+    color 120ms var(--st-ease);
+}
+.st-tag-palette-remove:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+.st-tag-palette-remove:focus-visible {
+  outline: 2px solid var(--st-brand);
+  outline-offset: 1px;
+}
+.st-tag-palette-remove:active:not(:disabled) {
+  border-color: transparent;
+  background: var(--st-danger-soft);
+  color: var(--st-danger);
+}
+.st-tag-palette-add {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 1px dashed var(--st-line-2);
+  border-radius: 12px;
+  background: transparent;
+  color: var(--st-ink-3);
+  cursor: pointer;
+  transition:
+    background-color 120ms var(--st-ease),
+    border-color 120ms var(--st-ease),
+    color 120ms var(--st-ease);
+}
+.st-tag-palette-add:focus-visible {
+  outline: 2px solid var(--st-brand);
+  outline-offset: 2px;
+}
+.st-tag-palette-add:active {
+  background: var(--st-bg-soft);
+  color: var(--st-ink-2);
+}
+@media (hover: hover) and (pointer: fine) {
+  .st-tag-palette-swatch:hover {
+    border-color: var(--st-line-2);
+  }
+  .st-tag-palette-remove:hover:not(:disabled) {
+    border-color: transparent;
+    background: var(--st-danger-soft);
+    color: var(--st-danger);
+  }
+  .st-tag-palette-add:hover {
+    border-color: var(--st-brand-line);
+    background: var(--st-brand-soft);
+    color: var(--st-brand-text);
+  }
+}
+.st-tag-palette-meta {
+  margin: 0;
+  color: var(--st-ink-3);
+  font-size: 11.5px;
+  line-height: 1.5;
 }
 .st-rc-tag-editor {
   display: grid;
@@ -2040,9 +2221,6 @@ onMounted(() => {
 .st-rc-tag-row .el-input {
   flex: 1 1 auto;
   min-width: 0;
-}
-.st-rc-tag-row .el-color-picker {
-  flex: none;
 }
 .st-rc-tag-remove {
   display: inline-grid;

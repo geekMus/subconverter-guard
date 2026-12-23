@@ -3,7 +3,6 @@ import "@fontsource-variable/jetbrains-mono";
 import { ElAlert } from "element-plus/es/components/alert/index";
 import { ElButton } from "element-plus/es/components/button/index";
 import { ElCheckbox } from "element-plus/es/components/checkbox/index";
-import { ElColorPicker } from "element-plus/es/components/color-picker/index";
 import { ElConfigProvider } from "element-plus/es/components/config-provider/index";
 import { ElDialog } from "element-plus/es/components/dialog/index";
 import { ElEmpty } from "element-plus/es/components/empty/index";
@@ -13,6 +12,7 @@ import { ElInputNumber } from "element-plus/es/components/input-number/index";
 import { ElLoading } from "element-plus/es/components/loading/index";
 import { ElMenu, ElMenuItem, ElMenuItemGroup } from "element-plus/es/components/menu/index";
 import { ElPagination } from "element-plus/es/components/pagination/index";
+import { ElPopover } from "element-plus/es/components/popover/index";
 import { ElSegmented } from "element-plus/es/components/segmented/index";
 import { ElOption, ElSelect } from "element-plus/es/components/select/index";
 import { ElSkeleton } from "element-plus/es/components/skeleton/index";
@@ -40,7 +40,7 @@ for (const component of [
   ElAlert,
   ElButton,
   ElCheckbox,
-  ElColorPicker,
+  ElPopover,
   ElConfigProvider,
   ElDialog,
   ElEmpty,
