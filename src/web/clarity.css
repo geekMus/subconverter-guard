@@ -63,6 +63,12 @@
   overflow: visible;
 }
 
+/* 概览页在高视口下填满剩余高度，内容超出时按内容撑开，避免覆盖主内容区底部留白 */
+.st-page--fill.st-overview {
+  flex: 1 0 auto;
+  min-height: 0;
+}
+
 .st-page--list .st-table-card {
   flex: 1 1 0;
   min-height: 240px;
