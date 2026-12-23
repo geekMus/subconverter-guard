@@ -258,6 +258,7 @@
 }
 
 .el-input__wrapper {
+  min-height: 34px;
   padding: 0 10px;
   border-radius: 8px;
   box-shadow: 0 0 0 1px var(--st-line-2) inset;
@@ -280,12 +281,16 @@
   line-height: 1.6;
 }
 
+.el-select__wrapper,
 .st-el-select .el-select__wrapper {
   min-height: 34px;
   padding: 0 10px;
   border-radius: 8px;
 }
 
+.el-select__selected-item,
+.el-select__input,
+.el-select__placeholder,
 .st-el-select .el-select__selected-item,
 .st-el-select .el-select__input,
 .st-el-select .el-select__placeholder {
@@ -648,6 +653,111 @@
   .st-data-table .el-table td.el-table__cell {
     padding: 10px 0;
   }
+
+  .el-input {
+    --el-input-height: 36px;
+    font-size: 13.5px;
+  }
+  .el-input__wrapper {
+    min-height: 36px;
+    padding: 0 10px;
+  }
+  .el-input__inner {
+    height: 34px;
+    font-size: 14px;
+  }
+  .el-input--small .el-input__inner {
+    height: 28px;
+    font-size: 13px;
+  }
+  .el-input--large .el-input__wrapper {
+    height: 42px;
+  }
+  .el-input--large .el-input__inner {
+    height: 40px;
+    font-size: 15px;
+  }
+  .el-textarea__inner {
+    padding: 9px 11px;
+    font-size: 14px;
+  }
+  .el-select__wrapper,
+  .st-el-select .el-select__wrapper {
+    min-height: 36px;
+    padding: 0 10px;
+    border-radius: 8px;
+  }
+  .el-select__selected-item,
+  .el-select__input,
+  .el-select__placeholder,
+  .st-el-select .el-select__selected-item,
+  .st-el-select .el-select__input,
+  .st-el-select .el-select__placeholder {
+    font-size: 14px;
+  }
+  .el-select-dropdown__item {
+    height: 36px;
+    line-height: 36px;
+    font-size: 13.5px;
+  }
+  .el-button.st-btn {
+    height: 36px;
+    padding: 0 12px;
+    font-size: 13.5px;
+  }
+  .el-button.st-btn.st-btn--sm {
+    height: 32px;
+    padding: 0 10px;
+    font-size: 12.5px;
+  }
+  .el-button.st-btn.st-btn--lg {
+    height: 42px;
+    padding: 0 16px;
+    font-size: 14px;
+  }
+  .el-button.st-btn.st-btn--icon {
+    width: 36px;
+  }
+  .el-button.st-link-btn {
+    font-size: 12.5px;
+  }
+  .el-button.st-el-icon-btn {
+    width: 34px;
+    height: 34px;
+  }
+  .el-button.st-el-icon-btn.st-el-icon-btn--sm {
+    width: 30px;
+    height: 30px;
+  }
+  .el-button.st-el-icon-btn.h-7,
+  .el-button.st-el-icon-btn.w-7 {
+    width: 30px;
+    height: 30px;
+  }
+  .el-button.st-el-icon-btn.h-8,
+  .el-button.st-el-icon-btn.w-8 {
+    width: 34px;
+    height: 34px;
+  }
+  .el-button.st-el-icon-btn.st-dialog-close {
+    width: 32px;
+    height: 32px;
+  }
+  .st-label {
+    font-size: 12.5px;
+  }
+  .st-hint,
+  .st-field-error,
+  .st-settings-block-desc {
+    font-size: 12.5px;
+  }
+  .st-dialog-title {
+    font-size: 16.5px;
+  }
+  .st-dialog-heading-copy p,
+  .st-dialog-description {
+    font-size: 13px;
+  }
 }
 
 @media (max-width: 639px) {
@@ -689,7 +799,7 @@
   }
 
   .st-toolbar-card .el-button.st-btn {
-    height: 38px;
+    height: 40px;
   }
 
   .st-data-table .el-table .cell {
@@ -750,6 +860,177 @@
   .el-button.st-version-pill {
     height: 26px;
     padding: 0 9px;
+  }
+
+  .el-input {
+    --el-input-height: 40px;
+    font-size: 15px;
+  }
+  .el-input__wrapper {
+    min-height: 40px;
+    padding: 0 12px;
+    border-radius: 8px;
+  }
+  .el-input__inner {
+    height: 38px;
+    font-size: 16px;
+  }
+  .el-input--small .el-input__wrapper {
+    min-height: 34px;
+    padding: 0 10px;
+  }
+  .el-input--small .el-input__inner {
+    height: 32px;
+    font-size: 14px;
+  }
+  .el-input--large .el-input__wrapper {
+    height: 46px;
+    padding: 0 13px;
+  }
+  .el-input--large .el-input__inner {
+    height: 44px;
+    font-size: 16px;
+  }
+  .el-textarea__inner {
+    min-height: 96px;
+    padding: 10px 12px;
+    border-radius: 8px;
+    font-size: 16px;
+    line-height: 1.55;
+  }
+  .el-select__wrapper,
+  .st-el-select .el-select__wrapper {
+    min-height: 40px;
+    padding: 0 12px;
+    border-radius: 8px;
+  }
+  .el-select__selected-item,
+  .el-select__input,
+  .el-select__placeholder,
+  .st-el-select .el-select__selected-item,
+  .st-el-select .el-select__input,
+  .st-el-select .el-select__placeholder {
+    font-size: 16px;
+  }
+  .el-select-dropdown__item {
+    height: 40px;
+    line-height: 40px;
+    padding: 0 14px;
+    font-size: 14px;
+  }
+  .el-input-number.st-el-number .el-input__wrapper {
+    padding-left: 12px;
+    padding-right: 40px;
+  }
+  .el-input-number.st-el-number .el-input-number__increase,
+  .el-input-number.st-el-number .el-input-number__decrease {
+    width: 34px;
+    font-size: 14px;
+  }
+  .el-input-number.st-el-number--inline {
+    width: 104px;
+  }
+
+  .el-button.st-btn {
+    height: 40px;
+    padding: 0 14px;
+    gap: 6px;
+    font-size: 14px;
+  }
+  .el-button.st-btn > span {
+    gap: 6px;
+  }
+  .el-button.st-btn.st-btn--sm {
+    height: 36px;
+    padding: 0 12px;
+    font-size: 13px;
+  }
+  .el-button.st-btn.st-btn--lg {
+    height: 46px;
+    padding: 0 18px;
+    font-size: 15px;
+  }
+  .el-button.st-btn.st-btn--icon {
+    width: 40px;
+  }
+  .el-button.st-link-btn {
+    padding: 6px 6px;
+    font-size: 13px;
+  }
+  .el-button.st-el-icon-btn {
+    width: 36px;
+    height: 36px;
+  }
+  .el-button.st-el-icon-btn.st-el-icon-btn--sm {
+    width: 32px;
+    height: 32px;
+  }
+  .el-button.st-el-icon-btn.h-7,
+  .el-button.st-el-icon-btn.w-7 {
+    width: 32px;
+    height: 32px;
+  }
+  .el-button.st-el-icon-btn.h-8,
+  .el-button.st-el-icon-btn.w-8 {
+    width: 36px;
+    height: 36px;
+  }
+  .el-button.st-el-icon-btn.st-dialog-close {
+    width: 36px;
+    height: 36px;
+    margin: -4px -6px 0 0;
+  }
+
+  .st-toolbar-card .el-button.st-btn,
+  .st-remote-toolbar .el-button.st-btn {
+    height: 40px;
+  }
+  .st-label {
+    margin-bottom: 6px;
+    font-size: 13px;
+  }
+  .st-hint {
+    font-size: 13px;
+    line-height: 1.55;
+  }
+  .st-field-error {
+    font-size: 13px;
+  }
+  .st-settings-block-title {
+    font-size: 14px;
+  }
+  .st-settings-block-desc {
+    font-size: 13px;
+    line-height: 1.55;
+  }
+
+  .st-el-dialog .st-dialog-head {
+    gap: 12px;
+    padding: 16px 16px 14px;
+  }
+  .st-el-dialog .st-dialog-body {
+    padding: 16px;
+  }
+  .st-el-dialog .st-dialog-foot {
+    flex-wrap: wrap;
+    gap: 10px;
+    padding: 12px 16px;
+  }
+  .st-el-dialog .st-dialog-foot .el-button.st-btn {
+    flex: 1 1 0;
+    min-width: fit-content;
+    height: 40px;
+    padding: 0 14px;
+    font-size: 14px;
+  }
+  .st-dialog-title {
+    font-size: 17px;
+  }
+  .st-dialog-heading-copy p,
+  .st-dialog-description {
+    margin-top: 4px;
+    font-size: 13px;
+    line-height: 1.55;
   }
 }
 

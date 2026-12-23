@@ -490,7 +490,7 @@ const configDialogTitle = computed(() => {
 });
 const configDialogDescription = computed(() => {
   if (configDialogMode.value === "group") return "新建分组并添加第一条配置，保存后在公开页生效。";
-  if (configDialogMode.value === "edit") return "修改所属分组、名称、配置地址或标签，保存后生效。";
+  if (configDialogMode.value === "edit") return "修改分组、名称、配置地址或标签，保存后生效。";
   return "填写所属分组、名称、配置地址和可选标签，保存后在公开页生效。";
 });
 
@@ -1070,7 +1070,7 @@ onMounted(() => {
               <el-input
                 v-model="remoteConfigSearch"
                 class="st-remote-search"
-                placeholder="搜索分组、名称、标签或地址"
+                placeholder="搜索分组或名称"
                 aria-label="搜索远程配置"
                 clearable
                 :prefix-icon="Search"
@@ -1459,7 +1459,7 @@ onMounted(() => {
           <div class="st-rc-tag-editor-head">
             <span class="st-label">标签（可选）</span>
             <span class="st-hint">
-              如「推荐」，最多 {{ REMOTE_CONFIG_MAX_TAGS }} 个，每个标签可设置文字与颜色，会显示在公开页下拉选项与选中项中。
+              如「推荐」，最多 {{ REMOTE_CONFIG_MAX_TAGS }} 个；文字与颜色会同步显示在公开页选项和选中项中。
             </span>
           </div>
           <div v-if="configForm.tags.length" class="st-rc-tag-rows">
@@ -1486,14 +1486,14 @@ onMounted(() => {
                 title="移除标签"
                 @click="removeConfigTag(index)"
               >
-                <Trash2 class="h-3.5 w-3.5" />
+                <Trash2 class="h-4 w-4" />
               </button>
             </div>
           </div>
           <UiButton
             type="button"
             variant="quiet"
-            size="sm"
+            class="st-rc-tag-add"
             :disabled="configForm.tags.length >= REMOTE_CONFIG_MAX_TAGS"
             @click="addConfigTag"
           >
@@ -2064,30 +2064,30 @@ onMounted(() => {
 }
 .st-tag-palette-editor {
   display: grid;
-  gap: 12px;
+  gap: 14px;
   min-width: 0;
 }
 .st-tag-palette-grid {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 14px 12px;
-  padding: 6px 4px 2px;
+  display: grid;
+  grid-template-columns: repeat(5, 46px);
+  justify-content: center;
+  gap: 16px;
+  padding: 8px 0 2px;
 }
 .st-tag-palette-chip {
   position: relative;
   flex: none;
-  width: 44px;
-  height: 44px;
+  width: 46px;
+  height: 46px;
 }
 .st-tag-palette-swatch {
   position: relative;
   display: grid;
   place-items: center;
-  width: 44px;
-  height: 44px;
+  width: 46px;
+  height: 46px;
   border: 1px solid var(--st-line);
-  border-radius: 12px;
+  border-radius: 13px;
   background: var(--st-bg-soft);
   cursor: pointer;
   transition: border-color 120ms var(--st-ease);
@@ -2108,16 +2108,16 @@ onMounted(() => {
 }
 .st-tag-palette-dot {
   display: block;
-  width: 28px;
-  height: 28px;
-  border-radius: 8px;
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
   background: var(--swatch-color);
   box-shadow: inset 0 0 0 1px rgba(15, 23, 42, 0.14);
 }
 .st-tag-palette-remove {
   position: absolute;
-  top: -7px;
-  right: -7px;
+  top: -6px;
+  right: -6px;
   display: grid;
   place-items: center;
   width: 24px;
@@ -2151,11 +2151,11 @@ onMounted(() => {
   display: grid;
   flex: none;
   place-items: center;
-  width: 44px;
-  height: 44px;
+  width: 46px;
+  height: 46px;
   padding: 0;
   border: 1px dashed var(--st-line-2);
-  border-radius: 12px;
+  border-radius: 13px;
   background: transparent;
   color: var(--st-ink-3);
   cursor: pointer;
@@ -2190,20 +2190,21 @@ onMounted(() => {
 .st-tag-palette-meta {
   margin: 0;
   color: var(--st-ink-3);
-  font-size: 11.5px;
+  font-size: 12.5px;
   line-height: 1.5;
+  text-align: center;
 }
 .st-rc-tag-editor {
   display: grid;
-  gap: 8px;
-  padding: 10px;
+  gap: 10px;
+  padding: 12px;
   border: 1px solid var(--st-line);
-  border-radius: 10px;
+  border-radius: 12px;
   background: var(--st-bg-soft);
 }
 .st-rc-tag-editor-head {
   display: grid;
-  gap: 2px;
+  gap: 4px;
 }
 .st-rc-tag-editor-head .st-hint {
   margin: 0;
@@ -2222,27 +2223,62 @@ onMounted(() => {
   flex: 1 1 auto;
   min-width: 0;
 }
+.st-rc-tag-add.el-button.st-btn {
+  width: 100%;
+  border-style: dashed;
+  border-color: var(--st-line-2);
+  background: transparent;
+  color: var(--st-ink-2);
+  font-weight: 550;
+}
+.st-rc-tag-add.el-button.st-btn:focus-visible {
+  outline: 2px solid var(--st-brand);
+  outline-offset: 2px;
+}
+.st-rc-tag-add.el-button.st-btn:active {
+  background: var(--st-bg-sink);
+}
 .st-rc-tag-remove {
   display: inline-grid;
   flex: none;
   place-items: center;
-  width: 26px;
-  height: 26px;
+  width: 34px;
+  height: 34px;
   padding: 0;
-  border: 0;
-  border-radius: 7px;
-  background: transparent;
+  border: 1px solid var(--st-line);
+  border-radius: 8px;
+  background: var(--st-bg);
   color: var(--st-ink-3);
   cursor: pointer;
   transition:
     background-color 120ms var(--st-ease),
+    border-color 120ms var(--st-ease),
     color 120ms var(--st-ease);
 }
 @media (hover: hover) and (pointer: fine) {
+  .st-rc-tag-add.el-button.st-btn:hover,
+  .st-rc-tag-add.el-button.st-btn:focus {
+    border-color: var(--st-brand-line);
+    background: var(--st-brand-soft);
+    color: var(--st-brand-text);
+  }
   .st-rc-tag-remove:hover:not(:disabled) {
+    border-color: transparent;
     background: var(--st-danger-soft);
     color: var(--st-danger);
   }
+}
+.st-rc-tag-add.el-button.st-btn:disabled {
+  opacity: 0.45;
+}
+.st-rc-tag-remove:focus-visible {
+  outline: 2px solid var(--st-brand);
+  outline-offset: 1px;
+}
+.st-rc-tag-remove:active:not(:disabled) {
+  border-color: transparent;
+  background: var(--st-danger-soft);
+  color: var(--st-danger);
 }
 .st-rc-tag-remove:disabled {
   opacity: 0.4;
@@ -2315,6 +2351,10 @@ onMounted(() => {
   .st-brand-editor {
     grid-template-columns: minmax(0, 1fr);
   }
+  .st-rc-tag-remove {
+    width: 36px;
+    height: 36px;
+  }
 }
 @media (max-width: 900px) {
   .st-rc-layout {
@@ -2367,6 +2407,18 @@ onMounted(() => {
     overflow: visible;
     overflow-wrap: anywhere;
     white-space: normal;
+  }
+  .st-tag-palette-meta {
+    font-size: 13px;
+  }
+  .st-rc-tag {
+    height: 22px;
+    padding: 0 8px;
+    font-size: 11.5px;
+  }
+  .st-rc-tag-remove {
+    width: 40px;
+    height: 40px;
   }
 }
 </style>
