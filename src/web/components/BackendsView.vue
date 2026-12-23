@@ -1188,24 +1188,49 @@ async function confirmDelete() {
     <!-- Backend cards -->
     <div v-if="backends.length > 0" class="st-auto-grid">
       <div v-for="b in backends" :key="b.id" class="st-card st-backend-card st-zone-card st-zone-card--teal flex flex-col p-4">
-        <div class="flex items-start justify-between gap-3">
-          <div class="flex min-w-0 items-center gap-2.5">
-            <span class="st-head-icon st-head-icon--teal"><Server class="h-3.5 w-3.5" /></span>
-            <div class="min-w-0">
-              <h3 class="truncate font-display text-[0.98rem] font-semibold text-ink">
+        <div class="flex items-start gap-2.5">
+          <span class="st-head-icon st-head-icon--teal mt-2"><Server class="h-3.5 w-3.5" /></span>
+          <div class="min-w-0 flex-1">
+            <div class="flex items-center justify-between gap-3">
+              <h3 class="min-w-0 break-words font-display text-[0.98rem] font-semibold text-ink">
                 {{ b.name }}
               </h3>
-              <p class="mono mt-0.5 truncate text-[11px] text-ink-3" :title="b.url">{{ b.url }}</p>
+              <el-tag class="st-pill st-pill--dot shrink-0" :class="statusMeta(b).className">
+                {{ statusMeta(b).label }}
+              </el-tag>
             </div>
+            <p
+              class="mono mt-0.5 line-clamp-2 break-all text-[11px] leading-relaxed text-ink-3"
+              :title="b.url"
+            >
+              {{ b.url }}
+            </p>
           </div>
-          <el-tag class="st-pill st-pill--dot shrink-0" :class="statusMeta(b).className">
-            {{ statusMeta(b).label }}
-          </el-tag>
         </div>
-        <div class="mt-2 flex flex-wrap items-center gap-1.5">
-          <el-tag class="st-pill">subconverter</el-tag>
-          <el-tag v-if="b.source === 'managed'" class="st-pill st-pill--accent">托管后端</el-tag>
-          <el-tag v-if="displayTags(b)" class="st-pill">{{ displayTags(b) }}</el-tag>
+        <div class="mt-2 flex items-center justify-between gap-2">
+          <div class="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
+            <el-tag class="st-pill">subconverter</el-tag>
+            <el-tag v-if="b.source === 'managed'" class="st-pill st-pill--accent">托管后端</el-tag>
+            <el-tag v-if="displayTags(b)" class="st-pill">{{ displayTags(b) }}</el-tag>
+          </div>
+          <span class="flex shrink-0 items-center gap-0.5">
+            <el-button
+              class="st-el-icon-btn h-8 w-8"
+              title="编辑后端"
+              aria-label="编辑后端"
+              @click="openEdit(b)"
+            >
+              <Pencil class="h-3.5 w-3.5" />
+            </el-button>
+            <el-button
+              class="st-el-icon-btn st-el-icon-btn--danger h-8 w-8"
+              title="删除后端"
+              aria-label="删除后端"
+              @click="pendingDelete = b"
+            >
+              <Trash2 class="h-3.5 w-3.5" />
+            </el-button>
+          </span>
         </div>
 
         <div class="st-backend-stats mt-3 grid grid-cols-4 gap-2 p-2.5 text-center">
@@ -1229,8 +1254,10 @@ async function confirmDelete() {
           </div>
         </div>
 
-        <div class="mt-3 flex items-end justify-between gap-3">
-          <div class="flex min-w-0 flex-1 items-end gap-[3px]" style="height: 26px">
+        <div class="mt-3 flex flex-wrap items-end gap-x-3 gap-y-2">
+          <div
+            class="flex h-[26px] min-w-[120px] max-w-[420px] flex-1 items-end justify-between gap-[3px]"
+          >
             <div
               v-for="(h, idx) in hourlySlots(b)"
               :key="h.ts || 'empty-' + idx"
@@ -1246,33 +1273,42 @@ async function confirmDelete() {
               :title="h.requests > 0 ? `${formatTime(h.ts)} · ${h.requests} 次请求 / ${h.failures} 次失败` : undefined"
             />
           </div>
-          <span class="shrink-0 text-[11px] text-ink-3" title="权重越高，分到的请求越多">
+          <span
+            class="shrink-0 whitespace-nowrap text-[11px] text-ink-3"
+            title="权重越高，分到的请求越多"
+          >
             权重 {{ b.weight }}
             <template v-if="b.timeoutMs"> · 超时 {{ b.timeoutMs }} ms</template>
           </span>
         </div>
 
-        <div class="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-line pt-3 text-[11px] text-ink-3">
-          <span class="flex items-center gap-2">
-            <UiSwitch
-              :model-value="b.enabled"
-              :disabled="togglingFields.has('enabled:' + b.id)"
-              :label="b.enabled ? '停用后端' : '启用后端'"
-              @update:model-value="toggleField(b, 'enabled')"
-            />
-            启用
-          </span>
-          <span class="flex items-center gap-2">
-            <UiSwitch
-              :model-value="b.drain"
-              :disabled="!b.enabled || togglingFields.has('drain:' + b.id)"
-              label="暂停接新请求"
-              @update:model-value="toggleField(b, 'drain')"
-            />
-            暂停接新请求
-          </span>
-          <span v-if="b.version" class="mono truncate">版本 {{ b.version }}</span>
-          <span v-if="b.checkedAt" class="shrink-0">最近检测 {{ formatTime(b.checkedAt) }}</span>
+        <div class="mt-3 space-y-2 border-t border-line pt-3 text-[11px] leading-relaxed text-ink-3">
+          <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
+            <span class="flex items-center gap-2">
+              <UiSwitch
+                :model-value="b.enabled"
+                :disabled="togglingFields.has('enabled:' + b.id)"
+                :label="b.enabled ? '停用后端' : '启用后端'"
+                @update:model-value="toggleField(b, 'enabled')"
+              />
+              启用
+            </span>
+            <span class="flex items-center gap-2">
+              <UiSwitch
+                :model-value="b.drain"
+                :disabled="!b.enabled || togglingFields.has('drain:' + b.id)"
+                label="暂停接新请求"
+                @update:model-value="toggleField(b, 'drain')"
+              />
+              暂停接新请求
+            </span>
+          </div>
+          <div v-if="b.version || b.checkedAt" class="flex flex-wrap items-start gap-x-4 gap-y-1">
+            <span v-if="b.version" class="min-w-0 break-words">
+              版本 <span class="mono break-words">{{ b.version }}</span>
+            </span>
+            <span v-if="b.checkedAt" class="shrink-0">最近检测 {{ formatTime(b.checkedAt) }}</span>
+          </div>
         </div>
 
         <p
@@ -1297,24 +1333,6 @@ async function confirmDelete() {
           <UiButton :disabled="actionKey !== null" @click="runAction(b, 'flushcache', '清除后端缓存')" variant="ghost" size="sm" class="h-8 px-2.5">
             {{ actionKey === `${b.id}:flushcache` ? "执行中" : "清除后端缓存" }}
           </UiButton>
-          <span class="ml-auto flex items-center gap-0.5">
-            <el-button
-              class="st-el-icon-btn h-8 w-8"
-              title="编辑后端"
-              aria-label="编辑后端"
-              @click="openEdit(b)"
-            >
-              <Pencil class="h-3.5 w-3.5" />
-            </el-button>
-            <el-button
-              class="st-el-icon-btn st-el-icon-btn--danger h-8 w-8"
-              title="删除后端"
-              aria-label="删除后端"
-              @click="pendingDelete = b"
-            >
-              <Trash2 class="h-3.5 w-3.5" />
-            </el-button>
-          </span>
         </div>
       </div>
     </div>
