@@ -34,8 +34,6 @@ pub struct ServerConfig {
     pub dev_public_url: Option<String>,
     pub secret_key: Option<String>,
     pub alert_webhook_url: Option<String>,
-    pub alert_webhook_type: String,
-    pub alert_telegram_chat_id: Option<String>,
     pub alert_cooldown_sec: u64,
     /// Docker Engine endpoint (env: DOCKER_API_URL, then DOCKER_HOST). Supports
     /// unix:///var/run/docker.sock, npipe:////./pipe/docker_engine, tcp://, http(s)://.
@@ -123,10 +121,6 @@ impl ServerConfig {
             dev_public_url,
             secret_key: env_var("SUBGATE_SECRET_KEY"),
             alert_webhook_url: env_var("ALERT_WEBHOOK_URL"),
-            alert_webhook_type: env_var("ALERT_WEBHOOK_TYPE")
-                .unwrap_or_else(|| "generic".to_string())
-                .to_lowercase(),
-            alert_telegram_chat_id: env_var("ALERT_TELEGRAM_CHAT_ID"),
             alert_cooldown_sec: parse_u64("ALERT_COOLDOWN_SEC", 300, 10, 86_400),
             docker_api_url: env_var("DOCKER_API_URL")
                 .or_else(|| env_var("DOCKER_HOST"))

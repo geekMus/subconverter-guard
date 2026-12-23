@@ -4553,7 +4553,6 @@ mod tests {
         cfg.db_path = ":memory:".into();
         cfg.dev_frontend_url = None;
         cfg.alert_webhook_url = Some(format!("http://{hook_addr}/hook"));
-        cfg.alert_webhook_type = "generic".into();
         cfg.alert_cooldown_sec = 60;
         cfg.default_settings.rate_limit_enabled = false;
         cfg.default_settings.snapshot_enabled = true;
@@ -4676,7 +4675,6 @@ mod tests {
         cfg.db_path = ":memory:".into();
         cfg.dev_frontend_url = None;
         cfg.alert_webhook_url = Some(format!("http://{hook_addr}/hook"));
-        cfg.alert_webhook_type = "generic".into();
         cfg.alert_cooldown_sec = 60;
         cfg.default_settings.rate_limit_enabled = false;
         cfg.default_settings.snapshot_enabled = false;
@@ -4754,8 +4752,6 @@ mod tests {
             cfg.db_path = db_path.into();
             cfg.dev_frontend_url = None;
             cfg.alert_webhook_url = None;
-            cfg.alert_telegram_chat_id = None;
-            cfg.alert_webhook_type = "generic".into();
             cfg.alert_cooldown_sec = 300;
             cfg.default_settings.rate_limit_enabled = false;
             cfg.default_settings.snapshot_enabled = false;
@@ -4783,8 +4779,10 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(initial["configured"], false, "{initial}");
-        assert_eq!(initial["webhookType"], "generic");
+        assert_eq!(initial["webhookUrl"], "");
         assert_eq!(initial["cooldownSec"], 300);
+        assert!(initial.get("webhookType").is_none());
+        assert!(initial.get("telegramChatId").is_none());
 
         let unconfigured_test = auth(client.post(format!("{admin_base}/api/admin/alerts/test")))
             .send()
@@ -4793,9 +4791,8 @@ mod tests {
         assert_eq!(unconfigured_test.status(), StatusCode::BAD_REQUEST);
 
         for (body, expected) in [
-            (json!({"webhookUrl": "not-a-url"}), "Webhook"),
-            (json!({"webhookUrl": hook_url, "webhookType": "sms"}), "告警类型"),
-            (json!({"webhookUrl": hook_url, "webhookType": "telegram", "telegramChatId": ""}), "Chat ID"),
+            (json!({"webhookUrl": "not-a-url"}), "Webhook 地址"),
+            (json!({"webhookUrl": "ftp://example.com/hook"}), "Webhook 地址"),
         ] {
             let bad = auth(client.put(format!("{admin_base}/api/admin/alerts/settings")))
                 .json(&body)
@@ -4810,8 +4807,6 @@ mod tests {
         let saved: serde_json::Value = auth(client.put(format!("{admin_base}/api/admin/alerts/settings")))
             .json(&json!({
                 "webhookUrl": hook_url,
-                "webhookType": "generic",
-                "telegramChatId": "",
                 "cooldownSec": 45
             }))
             .send()
@@ -4822,8 +4817,9 @@ mod tests {
             .unwrap();
         assert_eq!(saved["configured"], true, "{saved}");
         assert_eq!(saved["webhookUrl"], hook_url);
-        assert_eq!(saved["webhookType"], "generic");
         assert_eq!(saved["cooldownSec"], 45);
+        assert!(saved.get("webhookType").is_none());
+        assert!(saved.get("telegramChatId").is_none());
 
         let test_res: serde_json::Value = auth(client.post(format!("{admin_base}/api/admin/alerts/test")))
             .send()
@@ -4850,6 +4846,23 @@ mod tests {
         let restored = restarted.alerts.current_settings();
         assert_eq!(restored.webhook_url, hook_url);
         assert_eq!(restored.cooldown_sec, 45);
+
+        // 旧版本数据库里的 webhookType / telegramChatId 字段在新版本中可安全忽略。
+        let legacy_raw = json!({
+            "webhookUrl": hook_url,
+            "webhookType": "feishu",
+            "telegramChatId": "chat-legacy",
+            "cooldownSec": 120
+        })
+        .to_string();
+        restarted
+            .db
+            .set_app_setting(crate::alert::ALERT_SETTINGS_KEY, &legacy_raw)
+            .unwrap();
+        let legacy_state = AppState::new(build_cfg(&db_path_str)).unwrap();
+        let legacy = legacy_state.alerts.current_settings();
+        assert_eq!(legacy.webhook_url, hook_url);
+        assert_eq!(legacy.cooldown_sec, 120);
 
         let _ = std::fs::remove_file(&db_path);
         for suffix in ["-wal", "-shm"] {
@@ -4932,8 +4945,6 @@ mod tests {
         let saved: serde_json::Value = auth(client.put(format!("{admin_base}/api/admin/alerts/settings")))
             .json(&json!({
                 "webhookUrl": hook,
-                "webhookType": "wecom",
-                "telegramChatId": "chat-123",
                 "cooldownSec": 60
             }))
             .send()
@@ -4965,15 +4976,13 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(secret_export["alerts"]["webhookUrl"], hook, "{secret_export}");
-        assert_eq!(secret_export["alerts"]["webhookType"], "wecom");
-        assert_eq!(secret_export["alerts"]["telegramChatId"], "chat-123");
         assert_eq!(secret_export["alerts"]["cooldownSec"], 60);
+        assert!(secret_export["alerts"].get("webhookType").is_none());
+        assert!(secret_export["alerts"].get("telegramChatId").is_none());
 
         let disabled: serde_json::Value = auth(client.put(format!("{admin_base}/api/admin/alerts/settings")))
             .json(&json!({
                 "webhookUrl": "",
-                "webhookType": "generic",
-                "telegramChatId": "",
                 "cooldownSec": 300
             }))
             .send()
@@ -4997,8 +5006,6 @@ mod tests {
         assert_eq!(imported["alertsImported"], true);
         let restored = state.alerts.current_settings();
         assert_eq!(restored.webhook_url, hook);
-        assert_eq!(restored.webhook_type, "wecom");
-        assert_eq!(restored.telegram_chat_id.as_deref(), Some("chat-123"));
         assert_eq!(restored.cooldown_sec, 60);
 
         let bad_url = auth(client.post(format!("{admin_base}/api/admin/config/import")))
@@ -5007,19 +5014,29 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(bad_url.status(), StatusCode::BAD_REQUEST);
-        let bad_telegram = auth(client.post(format!("{admin_base}/api/admin/config/import")))
+        assert_eq!(state.alerts.current_settings().webhook_url, hook, "非法导入不应改变当前告警配置");
+
+        // 旧版导出文件里的 webhookType / telegramChatId 应被忽略，仅按通用 Webhook 导入。
+        let legacy_import: serde_json::Value = auth(client.post(format!("{admin_base}/api/admin/config/import")))
             .json(&json!({
                 "alerts": {
-                    "webhookUrl": "https://example.com/tg",
-                    "webhookType": "telegram",
-                    "telegramChatId": ""
+                    "webhookUrl": hook,
+                    "webhookType": "wecom",
+                    "telegramChatId": "chat-123",
+                    "cooldownSec": 90
                 }
             }))
             .send()
             .await
+            .unwrap()
+            .json()
+            .await
             .unwrap();
-        assert_eq!(bad_telegram.status(), StatusCode::BAD_REQUEST);
-        assert_eq!(state.alerts.current_settings().webhook_url, hook, "非法导入不应改变当前告警配置");
+        assert_eq!(legacy_import["ok"], true, "{legacy_import}");
+        assert_eq!(legacy_import["alertsImported"], true);
+        let restored = state.alerts.current_settings();
+        assert_eq!(restored.webhook_url, hook);
+        assert_eq!(restored.cooldown_sec, 90);
     }
 
     // -----------------------------------------------------------------------

@@ -2594,37 +2594,6 @@ pub async fn export_config_handler(
     Json(payload).into_response()
 }
 
-fn validate_alert_settings_input(settings: AlertSettings) -> Result<AlertSettings, String> {
-    let settings = settings.normalized();
-    if settings.webhook_url.len() > 2048 {
-        return Err("Webhook 地址不能超过 2048 个字符".into());
-    }
-    if !settings.webhook_url.is_empty() {
-        let valid = url::Url::parse(&settings.webhook_url)
-            .ok()
-            .is_some_and(|parsed| {
-                matches!(parsed.scheme(), "http" | "https") && parsed.host_str().is_some()
-            });
-        if !valid {
-            return Err("Webhook 地址必须是有效的 http:// 或 https:// 地址".into());
-        }
-    }
-    if !matches!(settings.webhook_type.as_str(), "generic" | "feishu" | "wecom" | "telegram") {
-        return Err("告警类型仅支持 generic、feishu、wecom 或 telegram".into());
-    }
-    if settings.webhook_type == "telegram"
-        && !settings.webhook_url.is_empty()
-        && settings
-            .telegram_chat_id
-            .as_deref()
-            .unwrap_or("")
-            .is_empty()
-    {
-        return Err("Telegram 告警需要填写 Chat ID".into());
-    }
-    Ok(settings)
-}
-
 pub async fn import_config_handler(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -2800,15 +2769,18 @@ pub async fn import_config_handler(
 
     let alerts = if let Some(value) = obj.get("alerts").filter(|v| !v.is_null()) {
         match serde_json::from_value::<AlertSettings>(value.clone()) {
-            Ok(settings) => match validate_alert_settings_input(settings) {
-                Ok(settings) => Some(settings),
-                Err(msg) => {
-                    return err_response(
-                        StatusCode::BAD_REQUEST,
-                        &format!("alerts 配置无效：{msg}"),
-                    );
+            Ok(settings) => {
+                let settings = settings.normalized();
+                match settings.validate() {
+                    Ok(()) => Some(settings),
+                    Err(msg) => {
+                        return err_response(
+                            StatusCode::BAD_REQUEST,
+                            &format!("alerts 配置无效：{msg}"),
+                        );
+                    }
                 }
-            },
+            }
             Err(e) => return err_response(StatusCode::BAD_REQUEST, &format!("alerts 配置无效: {e}")),
         }
     } else {
@@ -2871,8 +2843,6 @@ fn alert_settings_view(state: &AppState) -> serde_json::Value {
     json!({
         "configured": settings.is_enabled(),
         "webhookUrl": settings.webhook_url,
-        "webhookType": settings.webhook_type,
-        "telegramChatId": settings.telegram_chat_id.unwrap_or_default(),
         "cooldownSec": settings.cooldown_sec,
     })
 }
@@ -2891,8 +2861,6 @@ pub async fn get_alert_settings_handler(
 #[serde(rename_all = "camelCase", default)]
 pub struct AlertSettingsBody {
     pub webhook_url: Option<String>,
-    pub webhook_type: Option<String>,
-    pub telegram_chat_id: Option<String>,
     pub cooldown_sec: Option<u64>,
 }
 
@@ -2910,57 +2878,17 @@ pub async fn save_alert_settings_handler(
         .unwrap_or(current.webhook_url)
         .trim()
         .to_string();
-    if webhook_url.len() > 2048 {
-        return err_response(StatusCode::BAD_REQUEST, "Webhook 地址不能超过 2048 个字符");
-    }
-    if !webhook_url.is_empty() {
-        let valid = url::Url::parse(&webhook_url)
-            .ok()
-            .is_some_and(|parsed| {
-                matches!(parsed.scheme(), "http" | "https") && parsed.host_str().is_some()
-            });
-        if !valid {
-            return err_response(
-                StatusCode::BAD_REQUEST,
-                "Webhook 地址必须是有效的 http:// 或 https:// 地址",
-            );
-        }
-    }
-    let webhook_type = body
-        .webhook_type
-        .unwrap_or(current.webhook_type)
-        .trim()
-        .to_ascii_lowercase();
-    let webhook_type = if webhook_type.is_empty() {
-        "generic".to_string()
-    } else {
-        webhook_type
-    };
-    if !matches!(webhook_type.as_str(), "generic" | "feishu" | "wecom" | "telegram") {
-        return err_response(
-            StatusCode::BAD_REQUEST,
-            "告警类型仅支持 generic、feishu、wecom 或 telegram",
-        );
-    }
-    let telegram_chat_id = body
-        .telegram_chat_id
-        .unwrap_or_else(|| current.telegram_chat_id.unwrap_or_default())
-        .trim()
-        .to_string();
-    if webhook_type == "telegram" && !webhook_url.is_empty() && telegram_chat_id.is_empty() {
-        return err_response(StatusCode::BAD_REQUEST, "Telegram 告警需要填写 Chat ID");
-    }
-    let cooldown_sec = body
-        .cooldown_sec
-        .unwrap_or(current.cooldown_sec)
-        .clamp(10, 86_400);
+    let cooldown_sec = body.cooldown_sec.unwrap_or(current.cooldown_sec);
     let settings = AlertSettings {
         webhook_url,
-        webhook_type,
-        telegram_chat_id: (!telegram_chat_id.is_empty()).then_some(telegram_chat_id),
         cooldown_sec,
     }
     .normalized();
+    if let Err(message) = settings.validate() {
+        return err_response(StatusCode::BAD_REQUEST, &message);
+    }
+    let enabled = settings.is_enabled();
+    let cooldown_sec = settings.cooldown_sec;
     let raw = serde_json::to_string(&settings).unwrap_or_else(|_| "{}".into());
     if let Err(error) = state.db.set_app_setting(ALERT_SETTINGS_KEY, &raw) {
         return err_response(
@@ -2975,12 +2903,7 @@ pub async fn save_alert_settings_handler(
         "",
         "alert.settings.save",
         "webhook",
-        &format!(
-            "enabled={} type={} cooldownSec={}",
-            state.alerts.is_configured(),
-            state.alerts.current_settings().webhook_type,
-            state.alerts.current_settings().cooldown_sec
-        ),
+        &format!("enabled={enabled} cooldownSec={cooldown_sec}"),
     );
     Json(alert_settings_view(&state)).into_response()
 }

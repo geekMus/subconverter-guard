@@ -175,13 +175,16 @@ pub struct AlertEvent {
 }
 
 pub const ALERT_SETTINGS_KEY: &str = "alert_settings";
+pub const ALERT_WEBHOOK_URL_MAX_LEN: usize = 2048;
+pub const ALERT_COOLDOWN_MIN_SEC: u64 = 10;
+pub const ALERT_COOLDOWN_MAX_SEC: u64 = 86_400;
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+/// 通知设置。当前仅支持通用 Webhook；旧版本 JSON 中的 webhookType /
+/// telegramChatId 等字段会被 serde 忽略，保存时会按新结构写回。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct AlertSettings {
     pub webhook_url: String,
-    pub webhook_type: String,
-    pub telegram_chat_id: Option<String>,
     pub cooldown_sec: u64,
 }
 
@@ -189,8 +192,6 @@ impl Default for AlertSettings {
     fn default() -> Self {
         Self {
             webhook_url: String::new(),
-            webhook_type: "generic".into(),
-            telegram_chat_id: None,
             cooldown_sec: 300,
         }
     }
@@ -202,8 +203,6 @@ impl AlertSettings {
         Some(
             Self {
                 webhook_url,
-                webhook_type: config.alert_webhook_type.clone(),
-                telegram_chat_id: config.alert_telegram_chat_id.clone(),
                 cooldown_sec: config.alert_cooldown_sec,
             }
             .normalized(),
@@ -213,8 +212,6 @@ impl AlertSettings {
     pub fn disabled_default(config: &ServerConfig) -> Self {
         Self {
             webhook_url: String::new(),
-            webhook_type: "generic".into(),
-            telegram_chat_id: None,
             cooldown_sec: config.alert_cooldown_sec,
         }
         .normalized()
@@ -222,16 +219,31 @@ impl AlertSettings {
 
     pub fn normalized(mut self) -> Self {
         self.webhook_url = self.webhook_url.trim().to_string();
-        self.webhook_type = self.webhook_type.trim().to_ascii_lowercase();
-        if self.webhook_type.is_empty() {
-            self.webhook_type = "generic".into();
-        }
-        self.telegram_chat_id = self.telegram_chat_id.and_then(|value| {
-            let trimmed = value.trim().to_string();
-            (!trimmed.is_empty()).then_some(trimmed.to_string())
-        });
-        self.cooldown_sec = self.cooldown_sec.clamp(10, 86_400);
+        self.cooldown_sec = self
+            .cooldown_sec
+            .clamp(ALERT_COOLDOWN_MIN_SEC, ALERT_COOLDOWN_MAX_SEC);
         self
+    }
+
+    /// 当前仅支持通用 Webhook（HTTP/HTTPS POST JSON）；留空视为关闭通知。
+    pub fn validate(&self) -> Result<(), String> {
+        if self.webhook_url.len() > ALERT_WEBHOOK_URL_MAX_LEN {
+            return Err(format!(
+                "Webhook 地址不能超过 {ALERT_WEBHOOK_URL_MAX_LEN} 个字符"
+            ));
+        }
+        if self.webhook_url.is_empty() {
+            return Ok(());
+        }
+        let valid = url::Url::parse(&self.webhook_url)
+            .ok()
+            .is_some_and(|parsed| {
+                matches!(parsed.scheme(), "http" | "https") && parsed.host_str().is_some()
+            });
+        if !valid {
+            return Err("Webhook 地址必须是有效的 http:// 或 https:// 地址".into());
+        }
+        Ok(())
     }
 
     pub fn is_enabled(&self) -> bool {
@@ -258,12 +270,7 @@ impl AlertManager {
         self.settings
             .read()
             .map(|guard| guard.clone())
-            .unwrap_or_else(|_| AlertSettings {
-                webhook_url: String::new(),
-                webhook_type: "generic".into(),
-                telegram_chat_id: None,
-                cooldown_sec: 300,
-            })
+            .unwrap_or_default()
     }
 
     pub fn update_settings(&self, settings: AlertSettings) {
@@ -303,7 +310,7 @@ impl AlertManager {
         }
         let manager = Arc::clone(self);
         tokio::spawn(async move {
-            if let Err(err) = manager.send_with(&settings, &event).await {
+            if let Err(err) = manager.post_webhook(&settings, &event).await {
                 eprintln!("[subgate] alert webhook failed: {err}");
             }
         });
@@ -314,36 +321,22 @@ impl AlertManager {
         if !settings.is_enabled() {
             return Err("未配置告警 Webhook".into());
         }
-        self.send_with(&settings, event).await
+        self.post_webhook(&settings, event).await
     }
 
-    async fn send_with(
+    async fn post_webhook(
         &self,
         settings: &AlertSettings,
         event: &AlertEvent,
     ) -> Result<(u16, String), String> {
-        let payload = match settings.webhook_type.as_str() {
-            "feishu" => json!({
-                "msg_type": "text",
-                "content": { "text": format!("[{}] {}\n{}", event.level.to_uppercase(), event.title, event.message) }
-            }),
-            "wecom" => json!({
-                "msgtype": "markdown",
-                "markdown": { "content": format!("**{}**\n> {}", event.title, event.message) }
-            }),
-            "telegram" => json!({
-                "chat_id": settings.telegram_chat_id.clone().unwrap_or_default(),
-                "text": format!("[{}] {}\n{}", event.level.to_uppercase(), event.title, event.message),
-            }),
-            _ => json!({
-                "event": event.key,
-                "level": event.level,
-                "title": event.title,
-                "message": event.message,
-                "timestamp": now_ms(),
-                "service": "subgate",
-            }),
-        };
+        let payload = json!({
+            "event": event.key,
+            "level": event.level,
+            "title": event.title,
+            "message": event.message,
+            "timestamp": now_ms(),
+            "service": "subgate",
+        });
 
         let res = self
             .http
@@ -372,7 +365,7 @@ mod tests {
     use tokio::net::TcpListener;
 
     #[tokio::test]
-    async fn sends_generic_webhook_payload() {
+    async fn sends_webhook_payload() {
         let captured = Arc::new(Mutex::new(String::new()));
         let cap = Arc::clone(&captured);
         let app = Router::new().route(
@@ -394,8 +387,6 @@ mod tests {
             Client::new(),
             AlertSettings {
                 webhook_url: format!("http://{addr}/hook"),
-                webhook_type: "generic".into(),
-                telegram_chat_id: None,
                 cooldown_sec: 60,
             },
         );
@@ -412,6 +403,53 @@ mod tests {
         let body = captured.lock().unwrap().clone();
         assert!(body.contains("backend-down-1"));
         assert!(body.contains("后端熔断"));
+    }
+
+    #[test]
+    fn legacy_settings_json_is_read_as_webhook_only() {
+        let legacy = r#"{
+            "webhookUrl": "https://example.com/hook",
+            "webhookType": "telegram",
+            "telegramChatId": "chat-123",
+            "cooldownSec": 90
+        }"#;
+        let parsed: AlertSettings = serde_json::from_str(legacy).unwrap();
+        assert_eq!(parsed.webhook_url, "https://example.com/hook");
+        assert_eq!(parsed.cooldown_sec, 90);
+        assert!(parsed.validate().is_ok());
+        let saved = serde_json::to_string(&parsed).unwrap();
+        assert!(!saved.contains("webhookType"));
+        assert!(!saved.contains("telegramChatId"));
+    }
+
+    #[test]
+    fn alert_settings_normalize_and_validate_webhook_url() {
+        let mut settings = AlertSettings {
+            webhook_url: "  https://example.com/hook  ".into(),
+            cooldown_sec: 1,
+        }
+        .normalized();
+        assert_eq!(settings.webhook_url, "https://example.com/hook");
+        assert_eq!(settings.cooldown_sec, ALERT_COOLDOWN_MIN_SEC);
+        assert!(settings.validate().is_ok());
+
+        settings.webhook_url = String::new();
+        assert!(settings.validate().is_ok(), "留空表示关闭通知");
+
+        settings.webhook_url = "http://127.0.0.1:9000/hook".into();
+        assert!(settings.validate().is_ok());
+
+        settings.webhook_url = "ftp://example.com/hook".into();
+        assert_eq!(
+            settings.validate().unwrap_err(),
+            "Webhook 地址必须是有效的 http:// 或 https:// 地址"
+        );
+
+        settings.webhook_url = format!("https://example.com/{}", "a".repeat(ALERT_WEBHOOK_URL_MAX_LEN));
+        assert_eq!(
+            settings.validate().unwrap_err(),
+            "Webhook 地址不能超过 2048 个字符"
+        );
     }
 
     fn sample_userinfo(
