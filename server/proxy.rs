@@ -502,6 +502,7 @@ async fn dispatch_upstream(
                                 | "forwarded"
                                 | "user-agent"
                                 | "x-subgate-hop"
+                                | "referer"
                         )
                     {
                         continue;
