@@ -25,10 +25,11 @@ import { getRequestedThemePreference, setThemePreference, themePreference } from
 import PubHelp from "./PubHelp.vue";
 import PubTextarea from "./PubTextarea.vue";
 import {
-  TARGET_OPTIONS,
   buildSubPath,
   createDefaultForm,
   parseSubPath,
+  targetOptionGroups,
+  targetParamLabel,
   validateConverterForm,
   type ConverterForm,
 } from "./converter";
@@ -57,6 +58,8 @@ const THEME_OPTIONS = computed<ThemeOption[]>(() => [
   { value: "light", label: t("浅色"), icon: Sun },
   { value: "dark", label: t("深色"), icon: Moon },
 ]);
+
+const targetGroups = computed(() => targetOptionGroups());
 
 const ADVANCED_TEXT_FIELDS = [
   "includeRemarks",
@@ -621,12 +624,23 @@ onMounted(async () => {
                     @visible-change="targetMenuOpen = $event"
                     @change="blurSelectAfterPick(targetSelectRef)"
                   >
-                    <el-option
-                      v-for="option in TARGET_OPTIONS"
-                      :key="option.key"
-                      :label="option.label"
-                      :value="option.key"
-                    />
+                    <el-option-group
+                      v-for="group in targetGroups"
+                      :key="group.key"
+                      :label="group.label"
+                    >
+                      <el-option
+                        v-for="option in group.options"
+                        :key="option.key"
+                        :label="option.label"
+                        :value="option.key"
+                      >
+                        <span class="pub-target-option">
+                          <span class="pub-target-option__label">{{ option.label }}</span>
+                          <code class="pub-target-option__param">{{ targetParamLabel(option) }}</code>
+                        </span>
+                      </el-option>
+                    </el-option-group>
                   </el-select>
                 </div>
                 <el-text v-if="errors.targetKey" type="danger" size="small" class="pub-error">
@@ -1000,8 +1014,8 @@ onMounted(async () => {
                           <el-checkbox v-model="form.newName" class="pub-check">{{ t("Clash 新字段名") }}</el-checkbox>
                           <PubHelp
                             :title="t('Clash 新字段名')"
-                            :desc="t('使用新版 Clash 字段名（proxies、proxy-groups、rules）。Mihomo、Clash Verge Rev 等新客户端保持开启，旧客户端不兼容时再关闭。')"
-                            :example="t('Mihomo / Clash Verge Rev 保持开启')"
+                            :desc="t('使用新版 Clash 字段名（proxies、proxy-groups、rules）。Mihomo、Clash Verge Rev、Stash 等新客户端保持开启，旧客户端不兼容时再关闭。')"
+                            :example="t('Mihomo / Clash Verge Rev / Stash 保持开启')"
                           />
                         </div>
                         <div class="pub-option">

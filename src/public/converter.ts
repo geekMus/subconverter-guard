@@ -27,11 +27,16 @@ export interface ConverterForm {
   singboxIpv6: boolean;
 }
 
+export type TargetGroupKey = "auto" | "popular" | "legacy" | "format";
+
 export interface TargetOption {
   key: string;
   label: string;
   target: string;
   ver?: string;
+  /** 其他指向同一选项的 ver 值（如 Surge 6 沿用 ver=5 的输出格式）。 */
+  altVers?: string[];
+  group: TargetGroupKey;
 }
 
 export const TARGET_OPTIONS: TargetOption[] = [
@@ -41,32 +46,106 @@ export const TARGET_OPTIONS: TargetOption[] = [
       return t("自动判断客户端");
     },
     target: "auto",
+    group: "auto",
   },
-  { key: "clash", label: "Clash / Mihomo", target: "clash" },
-  { key: "clashr", label: "ClashR", target: "clashr" },
-  { key: "singbox", label: "Sing-Box", target: "singbox" },
-  { key: "v2ray", label: "V2Ray", target: "v2ray" },
-  { key: "surge5", label: "Surge 5", target: "surge", ver: "5" },
-  { key: "surge4", label: "Surge 4", target: "surge", ver: "4" },
-  { key: "surge3", label: "Surge 3", target: "surge", ver: "3" },
-  { key: "trojan", label: "Trojan", target: "trojan" },
-  { key: "ssr", label: "ShadowsocksR", target: "ssr" },
+  { key: "clash", label: "Clash / Mihomo / Verge / Stash", target: "clash", group: "popular" },
+  { key: "singbox", label: "Sing-Box / Hiddify / Karing", target: "singbox", group: "popular" },
   {
     key: "mixed",
     get label() {
-      return t("混合订阅（mixed）");
+      return t("Shadowrocket（小火箭）/ 混合订阅");
     },
     target: "mixed",
+    group: "popular",
   },
-  { key: "surfboard", label: "Surfboard", target: "surfboard" },
-  { key: "quan", label: "Quantumult", target: "quan" },
-  { key: "quanx", label: "Quantumult X", target: "quanx" },
-  { key: "loon", label: "Loon", target: "loon" },
-  { key: "mellow", label: "Mellow", target: "mellow" },
-  { key: "ss", label: "Shadowsocks (SIP002)", target: "ss" },
-  { key: "sssub", label: "Shadowsocks Android (SIP008)", target: "sssub" },
-  { key: "ssd", label: "ShadowsocksD", target: "ssd" },
+  { key: "v2ray", label: "V2Ray / v2rayN / v2rayNG", target: "v2ray", group: "popular" },
+  { key: "surge5", label: "Surge 5 / 6", target: "surge", ver: "5", altVers: ["6"], group: "popular" },
+  { key: "loon", label: "Loon", target: "loon", group: "popular" },
+  { key: "quanx", label: "Quantumult X", target: "quanx", group: "popular" },
+  { key: "surfboard", label: "Surfboard", target: "surfboard", group: "popular" },
+  {
+    key: "surge4",
+    get label() {
+      return t("Surge 4（旧版）");
+    },
+    target: "surge",
+    ver: "4",
+    group: "legacy",
+  },
+  {
+    key: "surge3",
+    get label() {
+      return t("Surge 3（旧版）");
+    },
+    target: "surge",
+    ver: "3",
+    group: "legacy",
+  },
+  {
+    key: "quan",
+    get label() {
+      return t("Quantumult（旧版）");
+    },
+    target: "quan",
+    group: "legacy",
+  },
+  {
+    key: "clashr",
+    get label() {
+      return t("ClashR（旧版）");
+    },
+    target: "clashr",
+    group: "legacy",
+  },
+  {
+    key: "mellow",
+    get label() {
+      return t("Mellow（旧版）");
+    },
+    target: "mellow",
+    group: "legacy",
+  },
+  {
+    key: "surge2",
+    get label() {
+      return t("Surge 2（旧版）");
+    },
+    target: "surge",
+    ver: "2",
+    group: "legacy",
+  },
+  { key: "ss", label: "Shadowsocks (SIP002)", target: "ss", group: "format" },
+  { key: "sssub", label: "Shadowsocks Android (SIP008)", target: "sssub", group: "format" },
+  { key: "ssr", label: "ShadowsocksR", target: "ssr", group: "format" },
+  { key: "ssd", label: "ShadowsocksD", target: "ssd", group: "format" },
+  { key: "trojan", label: "Trojan", target: "trojan", group: "format" },
 ];
+
+export interface TargetOptionGroup {
+  key: TargetGroupKey;
+  label: string;
+  options: TargetOption[];
+}
+
+/** 将生成类型按定位分组，供公开页下拉分组展示；同 target 的客户端已合并到同一项。 */
+export function targetOptionGroups(): TargetOptionGroup[] {
+  const groups: TargetOptionGroup[] = [
+    { key: "auto", label: t("自动判断"), options: [] },
+    { key: "popular", label: t("主流客户端"), options: [] },
+    { key: "legacy", label: t("其他客户端"), options: [] },
+    { key: "format", label: t("节点链接格式"), options: [] },
+  ];
+  for (const option of TARGET_OPTIONS) {
+    const group = groups.find((item) => item.key === option.group);
+    if (group) group.options.push(option);
+  }
+  return groups.filter((group) => group.options.length > 0);
+}
+
+/** 显示最终写入 /sub 的真实参数，便于核对客户端与 target 的对应关系。 */
+export function targetParamLabel(option: TargetOption): string {
+  return option.ver ? `target=${option.target}&ver=${option.ver}` : `target=${option.target}`;
+}
 
 export function createDefaultForm(): ConverterForm {
   return {
@@ -209,10 +288,13 @@ export function parseSubPath(raw: string): ConverterForm {
   const first = candidates[0];
   if (!first) throw new Error(t("暂不支持解析该生成类型：{target}", { target: targetRaw }));
   const ver = (params.get("ver") ?? "").trim();
-  const option =
-    targetRaw === "surge" && ver
-      ? candidates.find((item) => item.ver === ver) ?? first
-      : first;
+  let option = first;
+  if (targetRaw === "surge") {
+    const matched = ver
+      ? candidates.find((item) => item.ver === ver || item.altVers?.includes(ver))
+      : candidates.find((item) => item.ver === "3");
+    option = matched ?? first;
+  }
 
   const urlValue = params.get("url");
   if (!urlValue || !urlValue.trim()) throw new Error(t("链接缺少 url 参数"));
