@@ -1,4 +1,5 @@
 import type { IpGeoInfo } from "@shared/types";
+import { localeTag, t } from "@shared/i18n";
 import { reactive } from "vue";
 import { api } from "./api";
 
@@ -13,19 +14,23 @@ function cacheIpGeo(ip: string, info: IpGeoInfo | null): void {
   }
   cache[ip] = info;
 }
-let regionNames: Intl.DisplayNames | null | undefined;
+const regionNamesByLocale = new Map<string, Intl.DisplayNames | null>();
 
 function localizedCountry(code?: string, fallback?: string): string {
-  if (regionNames === undefined) {
+  const displayLocale = localeTag();
+  if (!regionNamesByLocale.has(displayLocale)) {
+    let names: Intl.DisplayNames | null = null;
     try {
-      regionNames =
+      names =
         typeof Intl !== "undefined" && "DisplayNames" in Intl
-          ? new Intl.DisplayNames(["zh-CN"], { type: "region" })
+          ? new Intl.DisplayNames([displayLocale], { type: "region" })
           : null;
     } catch {
-      regionNames = null;
+      names = null;
     }
+    regionNamesByLocale.set(displayLocale, names);
   }
+  const regionNames = regionNamesByLocale.get(displayLocale) ?? null;
   if (code && regionNames) {
     try {
       const name = regionNames.of(code.toUpperCase());
@@ -37,9 +42,44 @@ function localizedCountry(code?: string, fallback?: string): string {
   return fallback ?? code ?? "";
 }
 
+// 后端特殊地址标签在缓存或旧响应中可能保留中文；用码点匹配并通过 t() 输出当前语言。
+const SPECIAL_LABELS = {
+  unknown: String.fromCodePoint(0x672a, 0x77e5, 0x5730, 0x5740),
+  loopback: String.fromCodePoint(0x672c, 0x673a, 0x56de, 0x73af),
+  lan: String.fromCodePoint(0x5c40, 0x57df, 0x7f51),
+  linkLocal: String.fromCodePoint(0x94fe, 0x8def, 0x672c, 0x5730),
+  multicast: String.fromCodePoint(0x7ec4, 0x64ad, 0x5730, 0x5740),
+  unspecified: String.fromCodePoint(0x672a, 0x6307, 0x5b9a, 0x5730, 0x5740),
+  reserved: String.fromCodePoint(0x4fdd, 0x7559, 0x5730, 0x5740),
+  cgnat: String.fromCodePoint(0x8fd0, 0x8425, 0x5546, 0x5171, 0x4eab, 0x5730, 0x5740),
+} as const;
+
+function localizedSpecial(label: string): string {
+  switch (label) {
+    case SPECIAL_LABELS.unknown:
+      return t("未知地址");
+    case SPECIAL_LABELS.loopback:
+      return t("本机回环");
+    case SPECIAL_LABELS.lan:
+      return t("局域网");
+    case SPECIAL_LABELS.linkLocal:
+      return t("链路本地");
+    case SPECIAL_LABELS.multicast:
+      return t("组播地址");
+    case SPECIAL_LABELS.unspecified:
+      return t("未指定地址");
+    case SPECIAL_LABELS.reserved:
+      return t("保留地址");
+    case SPECIAL_LABELS.cgnat:
+      return t("运营商共享地址");
+    default:
+      return label;
+  }
+}
+
 export function formatIpGeo(geo: IpGeoInfo | null | undefined): string {
   if (!geo) return "";
-  if (geo.special) return geo.special;
+  if (geo.special) return localizedSpecial(geo.special);
   const country = localizedCountry(geo.countryCode, geo.country);
   const parts: string[] = [];
   const pushUnique = (value: string | undefined) => {

@@ -718,6 +718,33 @@ html.pub-textarea-resizing body {
   overflow-wrap: anywhere;
 }
 
+.pub-select-popper .el-select-dropdown__item > .pub-target-option {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 2px 8px;
+  min-width: 0;
+}
+
+.pub-target-option__label {
+  min-width: 0;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.pub-target-option__param {
+  flex: 0 0 auto;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--pub-accent-fog);
+  color: var(--pub-ink-2);
+  font-family: var(--pub-mono);
+  font-size: 10.5px;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+
 .pub-remote-tags {
   display: inline-flex;
   flex-wrap: wrap;

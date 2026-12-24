@@ -15,6 +15,7 @@ export const sharedEnglishMessages: Record<string, string> = {
   "关闭": "Close",
   "刷新": "Refresh",
   "删除": "Delete",
+  "拉黑": "Block",
   "编辑": "Edit",
   "复制": "Copy",
   "已复制": "Copied",

@@ -5,6 +5,8 @@ export interface DataTableColumn<T = Record<string, unknown>> {
   fixed?: "left" | "right";
   width?: string | number;
   minWidth?: string | number;
+  maxWidth?: number;
+  grow?: number;
   tabletWidth?: string | number;
   tabletMinWidth?: string | number;
   mobileWidth?: string | number;

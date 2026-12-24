@@ -7184,6 +7184,85 @@ mod tests {
         assert_eq!(created_source["nodeCount"], 3);
         assert_eq!(created_source["total"], 1000);
         assert_eq!(created_source["download"], 200);
+        assert_eq!(created_source["refreshIntervalMinutes"], 0);
+
+        // 订阅源列表返回默认刷新间隔；每源可单独设置分钟间隔并校验下限。
+        let listed_sources: serde_json::Value = auth(
+            client.get(format!("{admin_base}/api/admin/aggregation/sources")),
+        )
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+        assert_eq!(listed_sources["defaultRefreshIntervalMinutes"], 360);
+        assert_eq!(listed_sources["items"][0]["refreshIntervalMinutes"], 0);
+        let updated_source: serde_json::Value = auth(
+            client.patch(format!("{admin_base}/api/admin/aggregation/sources/{source_id}")),
+        )
+        .json(&json!({ "refreshIntervalMinutes": 1 }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+        assert_eq!(updated_source["refreshIntervalMinutes"], 1);
+        let bad_interval = auth(
+            client.patch(format!("{admin_base}/api/admin/aggregation/sources/{source_id}")),
+        )
+        .json(&json!({ "refreshIntervalMinutes": -1 }))
+        .send()
+        .await
+        .unwrap();
+        assert_eq!(bad_interval.status(), StatusCode::BAD_REQUEST);
+
+        // 全局默认刷新间隔可在设置中修改并即时反映到订阅源列表。
+        let mut settings: serde_json::Value = auth(
+            client.get(format!("{admin_base}/api/admin/settings")),
+        )
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+        assert_eq!(settings["aggDefaultRefreshMinutes"], 360);
+        settings["aggDefaultRefreshMinutes"] = json!(90);
+        let saved_settings: serde_json::Value = auth(
+            client.put(format!("{admin_base}/api/admin/settings")),
+        )
+        .json(&settings)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+        assert_eq!(saved_settings["aggDefaultRefreshMinutes"], 90);
+        let listed_after: serde_json::Value = auth(
+            client.get(format!("{admin_base}/api/admin/aggregation/sources")),
+        )
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+        assert_eq!(listed_after["defaultRefreshIntervalMinutes"], 90);
+        settings["aggDefaultRefreshMinutes"] = json!(0);
+        let clamped_settings: serde_json::Value = auth(
+            client.put(format!("{admin_base}/api/admin/settings")),
+        )
+        .json(&settings)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+        assert_eq!(clamped_settings["aggDefaultRefreshMinutes"], 1);
 
         let created_profile: serde_json::Value = auth(
             client.post(format!("{admin_base}/api/admin/aggregation/profiles")),

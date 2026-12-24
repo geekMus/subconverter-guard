@@ -10,7 +10,7 @@ import type {
   SubscriptionSnapshotDiff,
   SubscriptionSnapshotSummary,
 } from "@shared/types";
-import { Check, ChevronRight, Copy, Download, Eye, Gauge, RefreshCw, Search, ShieldBan, Trash2 } from "lucide-vue-next";
+import { Check, ChevronDown, ChevronRight, Copy, Download, Eye, Gauge, RefreshCw, Search, ShieldBan, Trash2 } from "lucide-vue-next";
 import { computed, onMounted, ref, watch } from "vue";
 import { api } from "../api";
 import { copyToClipboard } from "../clipboard";
@@ -37,14 +37,6 @@ const emit = defineEmits<{
 }>();
 
 const { isCopied, markCopied } = useCopyFeedback();
-
-function subIdCopyKey(id: string): string {
-  return `sub-id:${id}`;
-}
-
-function subUrlCopyKey(id: string, url: string): string {
-  return `sub-url:${id}:${url}`;
-}
 
 const items = ref<SubscriptionInsight[]>([]);
 const urlDialogItem = ref<SubscriptionInsight | null>(null);
@@ -93,32 +85,39 @@ const subscriptionColumns = computed<DataTableColumn<SubscriptionInsight>[]>(() 
     key: "sub",
     label: t("订阅 ID / 域名"),
     tdClass: "min-w-0 align-middle",
-    minWidth: 184,
+    minWidth: 200,
     mobileMinWidth: 144,
-    tabletMinWidth: 168,
+    tabletMinWidth: 176,
+    maxWidth: 310,
+    grow: 1.0,
   },
   {
     key: "url",
     label: t("订阅地址"),
-    minWidth: 210,
-    thClass: "hidden lg:table-cell",
-    tdClass: "hidden align-middle lg:table-cell",
+    minWidth: 216,
+    maxWidth: 620,
+    grow: 2.0,
+    thClass: "hidden min-[1440px]:table-cell",
+    tdClass: "hidden min-w-0 align-middle min-[1440px]:table-cell",
   },
   {
     key: "requests",
     label: t("请求"),
     thClass: "hidden md:table-cell",
     tdClass: "mono hidden whitespace-nowrap text-ink md:table-cell",
-    width: 58,
-    tabletWidth: 54,
+    width: 88,
+    tabletWidth: 88,
+    maxWidth: 108,
+    grow: 0.12,
   },
   {
     key: "nodes",
     label: t("节点"),
-    thClass: "hidden md:table-cell",
-    tdClass: "mono hidden whitespace-nowrap text-ink md:table-cell",
-    width: 58,
-    tabletWidth: 54,
+    thClass: "hidden min-[1440px]:table-cell",
+    tdClass: "mono hidden whitespace-nowrap text-ink min-[1440px]:table-cell",
+    width: 68,
+    maxWidth: 90,
+    grow: 0.12,
   },
   {
     key: "traffic",
@@ -126,15 +125,29 @@ const subscriptionColumns = computed<DataTableColumn<SubscriptionInsight>[]>(() 
     tdClass: "st-sub-traffic min-w-[90px] sm:min-w-[130px]",
     width: 136,
     mobileWidth: 94,
-    tabletWidth: 132,
+    tabletWidth: 128,
+    maxWidth: 250,
+    grow: 0.9,
   },
-  { key: "expire", label: t("到期时间"), tdClass: "whitespace-nowrap", width: 108, mobileWidth: 104, tabletWidth: 100 },
+  {
+    key: "expire",
+    label: t("到期时间"),
+    thClass: "hidden md:table-cell",
+    tdClass: "hidden whitespace-nowrap md:table-cell",
+    width: 140,
+    mobileWidth: 104,
+    tabletWidth: 136,
+    maxWidth: 184,
+    grow: 0.25,
+  },
   {
     key: "lastSeen",
     label: t("最近出现"),
-    thClass: "hidden xl:table-cell",
-    tdClass: "mono hidden whitespace-nowrap text-[11.5px] text-ink-3 xl:table-cell",
+    thClass: "hidden 2xl:table-cell",
+    tdClass: "mono hidden whitespace-nowrap text-[11.5px] text-ink-3 2xl:table-cell",
     width: 120,
+    maxWidth: 170,
+    grow: 0.35,
   },
   {
     key: "actions",
@@ -143,8 +156,10 @@ const subscriptionColumns = computed<DataTableColumn<SubscriptionInsight>[]>(() 
     fixed: "right",
     thClass: "hidden sm:table-cell",
     tdClass: "hidden whitespace-nowrap sm:table-cell",
-    width: 92,
-    tabletWidth: 88,
+    width: 172,
+    tabletWidth: 172,
+    maxWidth: 190,
+    grow: 0.06,
   },
 ]);
 
@@ -383,52 +398,83 @@ const snapshotNodeColumns = computed<DataTableColumn<SubscriptionNode>[]>(() => 
   {
     key: "index",
     label: "#",
+    width: 48,
     thClass: "hidden md:table-cell",
     tdClass: "mono hidden text-[11px] text-ink-3 md:table-cell",
   },
-  { key: "name", label: t("节点名称"), tdClass: "max-w-[220px] break-words" },
+  {
+    key: "name",
+    label: t("节点名称"),
+    minWidth: 180,
+    tdClass: "min-w-0 break-words",
+  },
   {
     key: "protocol",
     label: t("协议"),
+    width: 112,
     thClass: "hidden sm:table-cell",
     tdClass: "hidden sm:table-cell",
   },
   {
     key: "server",
     label: t("服务器"),
+    minWidth: 160,
     thClass: "hidden md:table-cell",
-    tdClass: "mono hidden max-w-[220px] break-all text-[11px] text-ink-2 md:table-cell",
+    tdClass: "mono hidden min-w-0 break-all text-[11px] text-ink-2 md:table-cell",
   },
   {
     key: "port",
     label: t("端口"),
     align: "right",
+    width: 76,
     thClass: "hidden md:table-cell",
     tdClass: "mono hidden text-[11px] md:table-cell",
   },
-  { key: "actions", label: t("详情"), align: "right", width: 80, mobileWidth: 80 },
+  {
+    key: "actions",
+    label: t("详情"),
+    align: "right",
+    width: 112,
+    mobileWidth: 80,
+  },
 ]);
 
 const recentLogColumns = computed<DataTableColumn<RequestLogRecord>[]>(() => [
   {
     key: "time",
     label: t("时间"),
+    width: 160,
     tdClass: "mono text-[11px] whitespace-nowrap text-ink-2",
     mobileMinWidth: 84,
   },
-  { key: "result", label: t("结果"), tdClass: "whitespace-nowrap", mobileWidth: 108 },
+  {
+    key: "result",
+    label: t("结果"),
+    width: 168,
+    tdClass: "whitespace-nowrap",
+    mobileWidth: 108,
+  },
   {
     key: "nodes",
     label: t("节点"),
     align: "right",
+    width: 72,
     thClass: "hidden sm:table-cell",
     tdClass: "mono hidden sm:table-cell",
   },
-  { key: "traffic", label: t("流量"), align: "right", tdClass: "mono text-[11px] text-ink-2", mobileMinWidth: 112 },
+  {
+    key: "traffic",
+    label: t("流量"),
+    align: "right",
+    minWidth: 130,
+    tdClass: "mono text-[11px] text-ink-2",
+    mobileMinWidth: 112,
+  },
   {
     key: "latency",
     label: t("耗时"),
     align: "right",
+    width: 84,
     thClass: "hidden md:table-cell",
     tdClass: "mono hidden md:table-cell",
   },
@@ -972,61 +1018,34 @@ onMounted(() => {
         :empty="!loading && filtered.length === 0"
         fill
         clickable-rows
+        column-resize-key="subscriptions"
         @row-click="openDetail"
       >
         <template #head-nodes>
           <span :title="t('只统计能识别的订阅格式；旧日志或未知格式会显示 —')">{{ t("节点") }}</span>
         </template>
         <template #cell-sub="{ row: item }">
-          <div class="flex min-w-0 items-center gap-1">
-            <span class="st-table-primary mono min-w-0 flex-1 truncate" :title="item.subId">
+          <div class="min-w-0">
+            <span class="st-table-primary mono block truncate" :title="item.subId">
               {{ item.subId }}
             </span>
-            <UiButton
-              variant="ghost"
-              size="sm"
-              class="st-sub-copy st-copy-compact shrink-0"
-              :class="{ 'is-copied': isCopied(subIdCopyKey(item.subId)) }"
-              :title="isCopied(subIdCopyKey(item.subId)) ? t('已复制订阅 ID') : t('复制订阅 ID')"
-              :aria-label="isCopied(subIdCopyKey(item.subId)) ? t('已复制订阅 ID') : t('复制订阅 ID')"
-              @click.stop="copyText(item.subId, subIdCopyKey(item.subId))"
+            <div
+              v-if="item.domains.length > 0"
+              class="st-table-secondary mono truncate"
+              :title="item.domains.join(' · ')"
             >
-              <Check v-if="isCopied(subIdCopyKey(item.subId))" class="h-3.5 w-3.5" />
-              <Copy v-else class="h-3.5 w-3.5" />
-              {{ isCopied(subIdCopyKey(item.subId)) ? t("已复制") : t("复制") }}
-            </UiButton>
-          </div>
-          <div
-            v-if="item.domains.length > 0"
-            class="st-table-secondary mono truncate"
-            :title="item.domains.join(' · ')"
-          >
-            {{ item.domains.slice(0, 2).join(" · ") }}
+              {{ item.domains.slice(0, 2).join(" · ") }}
+            </div>
           </div>
         </template>
         <template #cell-url="{ row: item }">
           <div v-if="item.subUrls.length > 0" class="min-w-0">
-            <div class="flex min-w-0 items-center gap-1">
-              <span
-                class="mono min-w-0 flex-1 truncate text-[11.5px] leading-relaxed text-ink"
-                :title="item.subUrls.join('\n')"
-              >
-                {{ firstUrl(item) }}
-              </span>
-              <UiButton
-                variant="ghost"
-                size="sm"
-                class="st-copy-compact shrink-0"
-                :class="{ 'is-copied': isCopied(subUrlCopyKey(item.subId, firstUrl(item))) }"
-                :title="isCopied(subUrlCopyKey(item.subId, firstUrl(item))) ? t('已复制订阅地址') : t('复制订阅地址')"
-                :aria-label="isCopied(subUrlCopyKey(item.subId, firstUrl(item))) ? t('已复制订阅地址') : t('复制订阅地址')"
-                @click.stop="copyText(firstUrl(item), subUrlCopyKey(item.subId, firstUrl(item)))"
-              >
-                <Check v-if="isCopied(subUrlCopyKey(item.subId, firstUrl(item)))" class="h-3.5 w-3.5" />
-                <Copy v-else class="h-3.5 w-3.5" />
-                {{ isCopied(subUrlCopyKey(item.subId, firstUrl(item))) ? t("已复制") : t("复制") }}
-              </UiButton>
-            </div>
+            <span
+              class="mono block truncate text-[11.5px] leading-relaxed text-ink"
+              :title="item.subUrls.join('\n')"
+            >
+              {{ firstUrl(item) }}
+            </span>
             <button
               v-if="item.subUrls.length > 1"
               type="button"
@@ -1035,6 +1054,7 @@ onMounted(() => {
               @click.stop="openUrlDialog(item)"
             >
               {{ t("查看全部 {count} 个地址", { count: item.subUrls.length }) }}
+              <ChevronRight class="h-3 w-3" aria-hidden="true" />
             </button>
           </div>
           <span v-else class="text-ink-3">—</span>
@@ -1065,7 +1085,11 @@ onMounted(() => {
           <span v-else class="text-ink-3">—</span>
         </template>
         <template #cell-expire="{ row: item }">
-          <el-tag class="st-pill" :class="expiryMeta(item.expire).className">
+          <el-tag
+            class="st-pill"
+            :class="expiryMeta(item.expire).className"
+            :title="expiryMeta(item.expire).label"
+          >
             {{ expiryMeta(item.expire).label }}
           </el-tag>
         </template>
@@ -1074,22 +1098,26 @@ onMounted(() => {
         </template>
         <template #cell-actions="{ row: item }">
           <div class="st-table-cell-actions">
-            <el-button
-              class="st-el-icon-btn"
+            <UiButton
+              variant="ghost"
+              size="sm"
               :title="t('查看订阅详情')"
               :aria-label="t('查看订阅详情')"
               @click.stop="openDetail(item)"
             >
               <Eye class="h-3.5 w-3.5" />
-            </el-button>
-            <el-button
-              class="st-el-icon-btn st-el-icon-btn--danger"
+              {{ t("详情") }}
+            </UiButton>
+            <UiButton
+              variant="danger-quiet"
+              size="sm"
               :title="t('将该订阅 ID 加入黑名单')"
               :aria-label="t('将该订阅 ID 加入黑名单')"
               @click.stop="emit('quickBan', { type: 'sub_id', pattern: item.subId, reason: t('来自订阅统计') })"
             >
               <ShieldBan class="h-3.5 w-3.5" />
-            </el-button>
+              {{ t("拉黑") }}
+            </UiButton>
           </div>
         </template>
         <template #mobile="{ row: item }">
@@ -1131,16 +1159,6 @@ onMounted(() => {
             </div>
             <template #footer>
               <div class="st-mcard-actions st-mcard-actions--end">
-                <UiButton
-                  variant="quiet"
-                  size="sm"
-                  :class="{ 'is-copied': isCopied(subIdCopyKey(item.subId)) }"
-                  @click="copyText(item.subId, subIdCopyKey(item.subId))"
-                >
-                  <Check v-if="isCopied(subIdCopyKey(item.subId))" class="h-3.5 w-3.5" />
-                  <Copy v-else class="h-3.5 w-3.5" />
-                  {{ isCopied(subIdCopyKey(item.subId)) ? t("已复制") : t("复制 ID") }}
-                </UiButton>
                 <UiButton
                   variant="danger-quiet"
                   size="sm"
@@ -1488,6 +1506,7 @@ onMounted(() => {
                 :row-key="(_row, index) => index"
                 :label="t('快照节点列表')"
                 :expanded-row-keys="expandedNodeIndex !== null ? [expandedNodeIndex] : []"
+                column-resize-key="subscription-snapshots"
               >
                 <template #cell-index="{ index }">{{ index + 1 }}</template>
                 <template #cell-name="{ row }">{{ row.name }}</template>
@@ -1503,6 +1522,8 @@ onMounted(() => {
                     class="h-7 px-2 text-[0.72rem]"
                     @click="toggleNodeDetail(index)"
                   >
+                    <ChevronDown v-if="expandedNodeIndex === index" class="h-3.5 w-3.5" />
+                    <Eye v-else class="h-3.5 w-3.5" />
                     {{ expandedNodeIndex === index ? t("收起") : t("查看") }}
                   </UiButton>
                 </template>
@@ -1562,6 +1583,7 @@ onMounted(() => {
             :row-key="(row) => row.id"
             :label="t('最近请求')"
             clickable-rows
+            column-resize-key="subscription-recent-logs"
             :row-class="(row) => (detailActiveId === row.id ? 'bg-soft' : '')"
             @row-click="selectDetailLog"
           >

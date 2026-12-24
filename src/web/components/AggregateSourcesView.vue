@@ -4,6 +4,7 @@ import type { AggSourceInput, AggSourceView } from "@shared/types";
 import {
   CheckCircle2,
   CircleAlert,
+  Clock,
   Database,
   Pencil,
   Plus,
@@ -31,6 +32,15 @@ const ready = ref(false);
 const refreshingId = ref<number | null>(null);
 const refreshingAll = ref(false);
 
+const REFRESH_MIN_MINUTES = 1;
+const REFRESH_MAX_MINUTES = 525_600;
+
+const defaultRefreshMinutes = ref(360);
+const defaultDialogOpen = ref(false);
+const defaultForm = reactive({ refreshInterval: "" });
+const defaultFormError = ref("");
+const savingDefault = ref(false);
+
 const formOpen = ref(false);
 const editing = ref<AggSourceView | null>(null);
 const form = reactive({
@@ -38,6 +48,7 @@ const form = reactive({
   url: "",
   userAgent: "",
   note: "",
+  refreshInterval: "",
   enabled: true,
 });
 const formError = ref("");
@@ -55,11 +66,46 @@ const summary = computed(() => {
   };
 });
 
+function formatIntervalDuration(minutes: number): string {
+  const safe = Number.isFinite(minutes) && minutes > 0 ? Math.round(minutes) : 360;
+  if (safe >= 60 && safe % 60 === 0) {
+    return t("{hours} 小时（{minutes} 分钟）", { hours: safe / 60, minutes: safe });
+  }
+  return t("{minutes} 分钟", { minutes: safe });
+}
+
+const defaultIntervalLabel = computed(() => formatIntervalDuration(defaultRefreshMinutes.value));
+
+function refreshIntervalText(item: AggSourceView): string {
+  if (item.refreshIntervalMinutes > 0) {
+    return t("刷新间隔：{interval} · 自定义", {
+      interval: formatIntervalDuration(item.refreshIntervalMinutes),
+    });
+  }
+  return t("刷新间隔：{interval} · 跟随默认", {
+    interval: formatIntervalDuration(defaultRefreshMinutes.value),
+  });
+}
+
+function parseRefreshMinutes(raw: string): { ok: true; minutes: number } | { ok: false; error: string } {
+  const trimmed = raw.trim();
+  if (trimmed === "") return { ok: true, minutes: 0 };
+  if (!/^\d+$/.test(trimmed)) {
+    return { ok: false, error: t("刷新间隔需为 1–525600 分钟的整数") };
+  }
+  const minutes = Number(trimmed);
+  if (!Number.isSafeInteger(minutes) || minutes < REFRESH_MIN_MINUTES || minutes > REFRESH_MAX_MINUTES) {
+    return { ok: false, error: t("刷新间隔需为 1–525600 分钟的整数") };
+  }
+  return { ok: true, minutes };
+}
+
 async function load() {
   loading.value = true;
   try {
     const res = await api.aggSources();
     items.value = res.items;
+    defaultRefreshMinutes.value = res.defaultRefreshIntervalMinutes || 360;
   } catch (err) {
     emit(
       "notify",
@@ -76,7 +122,7 @@ async function load() {
 
 function openCreate() {
   editing.value = null;
-  Object.assign(form, { name: "", url: "", userAgent: "", note: "", enabled: true });
+  Object.assign(form, { name: "", url: "", userAgent: "", note: "", refreshInterval: "", enabled: true });
   formError.value = "";
   formOpen.value = true;
 }
@@ -88,10 +134,55 @@ function openEdit(item: AggSourceView) {
     url: item.url,
     userAgent: item.userAgent,
     note: item.note,
+    refreshInterval: item.refreshIntervalMinutes > 0 ? String(item.refreshIntervalMinutes) : "",
     enabled: item.enabled,
   });
   formError.value = "";
   formOpen.value = true;
+}
+
+function openDefaultSettings() {
+  defaultForm.refreshInterval = String(defaultRefreshMinutes.value || 360);
+  defaultFormError.value = "";
+  defaultDialogOpen.value = true;
+}
+
+function closeDefaultSettings() {
+  if (savingDefault.value) return;
+  defaultDialogOpen.value = false;
+}
+
+async function saveDefaultSettings() {
+  if (savingDefault.value) return;
+  const parsed = parseRefreshMinutes(defaultForm.refreshInterval);
+  if (!parsed.ok || parsed.minutes < REFRESH_MIN_MINUTES) {
+    defaultFormError.value = parsed.ok ? t("刷新间隔需为 1–525600 分钟的整数") : parsed.error;
+    return;
+  }
+  savingDefault.value = true;
+  defaultFormError.value = "";
+  try {
+    const settings = await api.getSettings();
+    const saved = await api.saveSettings({
+      ...settings,
+      aggDefaultRefreshMinutes: parsed.minutes,
+    });
+    defaultRefreshMinutes.value = saved.aggDefaultRefreshMinutes || 360;
+    defaultDialogOpen.value = false;
+    emit(
+      "notify",
+      t("默认刷新间隔已更新为 {interval}", {
+        interval: formatIntervalDuration(defaultRefreshMinutes.value),
+      }),
+      "ok",
+    );
+  } catch (err) {
+    defaultFormError.value = t("保存默认刷新间隔失败：{reason}", {
+      reason: err instanceof Error ? err.message : t("未知错误"),
+    });
+  } finally {
+    savingDefault.value = false;
+  }
 }
 
 function closeForm() {
@@ -106,12 +197,18 @@ async function submitForm() {
     formError.value = t("请填写订阅地址");
     return;
   }
+  const interval = parseRefreshMinutes(form.refreshInterval);
+  if (!interval.ok) {
+    formError.value = interval.error;
+    return;
+  }
   const payload: AggSourceInput = {
     name: form.name.trim() || undefined,
     url,
     userAgent: form.userAgent.trim(),
     note: form.note.trim(),
     enabled: form.enabled,
+    refreshIntervalMinutes: interval.minutes,
   };
   saving.value = true;
   formError.value = "";
@@ -274,11 +371,15 @@ onMounted(() => {
           <div class="min-w-0">
             <h2 class="st-card-title">{{ t("订阅源") }}</h2>
             <p class="st-card-meta">
-              {{ t("添加机场订阅地址，后台会按设置的 User-Agent 抓取并解析节点，供聚合分组组合与转发。每 6 小时自动刷新，也可手动刷新。") }}
+              {{ t("添加机场订阅地址，后台会按设置的 User-Agent 抓取并解析节点，供聚合分组组合与转发。默认刷新间隔 {interval}，可为单个订阅源单独设置，也可手动刷新。", { interval: defaultIntervalLabel }) }}
             </p>
           </div>
         </div>
         <div class="flex flex-wrap items-center gap-2">
+          <UiButton variant="quiet" size="sm" @click="openDefaultSettings">
+            <Clock class="h-3.5 w-3.5" />
+            {{ t("默认刷新间隔") }}
+          </UiButton>
           <UiButton :disabled="refreshingAll || items.length === 0" variant="quiet" size="sm" @click="refreshAll">
             <RefreshCw class="h-3.5 w-3.5" :class="{ 'animate-spin': refreshingAll }" />
             {{ refreshingAll ? t("刷新中...") : t("刷新全部") }}
@@ -400,6 +501,7 @@ onMounted(() => {
               />
             </div>
             <p class="text-[11px] text-ink-3">{{ expireText(item) }}</p>
+            <p class="text-[11px] text-ink-3">{{ refreshIntervalText(item) }}</p>
           </div>
 
           <p v-if="item.lastError" class="mt-2.5 line-clamp-2 rounded-field bg-danger-soft px-2.5 py-1.5 text-[11px] leading-relaxed break-all text-danger" :title="item.lastError">
@@ -462,6 +564,18 @@ onMounted(() => {
           <label class="st-label">{{ t("备注") }}</label>
           <el-input v-model="form.note" maxlength="120" :placeholder="t('价格、到期提醒、官网等（可选）')" />
         </div>
+        <div>
+          <label class="st-label">{{ t("刷新间隔（分钟）") }}</label>
+          <el-input
+            v-model="form.refreshInterval"
+            inputmode="numeric"
+            autocomplete="off"
+            spellcheck="false"
+            class="mono"
+            :placeholder="t('留空跟随默认：{interval}', { interval: defaultIntervalLabel })"
+          />
+          <p class="st-hint">{{ t("最小 1 分钟，按整数分钟填写；留空跟随默认：{interval}。", { interval: defaultIntervalLabel }) }}</p>
+        </div>
         <div class="flex items-center justify-between gap-4 rounded-field border border-line bg-soft px-3 py-2.5">
           <div>
             <p class="text-xs font-medium text-ink">{{ t("启用订阅源") }}</p>
@@ -475,6 +589,37 @@ onMounted(() => {
         <UiButton type="submit" form="agg-source-form" variant="primary" size="sm" :loading="saving">
           <template v-if="!saving">{{ editing ? t("保存并刷新") : t("添加并抓取") }}</template>
           <template v-else>{{ editing ? t("保存中...") : t("抓取中...") }}</template>
+        </UiButton>
+      </template>
+    </UiDialog>
+
+    <UiDialog
+      :open="defaultDialogOpen"
+      :title="t('默认刷新间隔')"
+      :description="t('用于未单独设置刷新间隔的订阅源；修改后立即生效。')"
+      size="md"
+      @update:open="(value) => !value && closeDefaultSettings()"
+    >
+      <form id="agg-default-refresh-form" class="space-y-4" @submit.prevent="saveDefaultSettings">
+        <el-alert v-if="defaultFormError" :title="defaultFormError" type="error" :closable="false" show-icon class="st-el-alert" />
+        <div>
+          <label class="st-label st-label--required">{{ t("默认刷新间隔（分钟）") }}</label>
+          <el-input
+            v-model="defaultForm.refreshInterval"
+            inputmode="numeric"
+            autocomplete="off"
+            spellcheck="false"
+            class="mono"
+            :placeholder="t('例如 360')"
+          />
+          <p class="st-hint">{{ t("最小 1 分钟，按整数分钟设置，默认 360 分钟（6 小时）；当前为 {interval}。", { interval: defaultIntervalLabel }) }}</p>
+        </div>
+      </form>
+      <template #footer>
+        <UiButton variant="quiet" size="sm" :disabled="savingDefault" @click="closeDefaultSettings">{{ t("取消") }}</UiButton>
+        <UiButton type="submit" form="agg-default-refresh-form" variant="primary" size="sm" :loading="savingDefault">
+          <template v-if="!savingDefault">{{ t("保存") }}</template>
+          <template v-else>{{ t("保存中...") }}</template>
         </UiButton>
       </template>
     </UiDialog>

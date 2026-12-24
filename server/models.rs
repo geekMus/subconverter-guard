@@ -642,6 +642,10 @@ pub fn normalize_remote_configs(
     Ok(normalized)
 }
 
+pub const DEFAULT_AGG_REFRESH_MINUTES: i64 = 360;
+pub const MIN_AGG_REFRESH_MINUTES: i64 = 1;
+pub const MAX_AGG_REFRESH_MINUTES: i64 = 525_600;
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct RuntimeSettings {
@@ -693,6 +697,8 @@ pub struct RuntimeSettings {
     pub node_mask_enabled: bool,
     /// 节点脱敏模式回调基础地址（必须是后端可访问的 http(s)://域名[:端口]）
     pub node_mask_public_base_url: String,
+    /// 订阅源默认自动刷新间隔（分钟），默认 360（6 小时）
+    pub agg_default_refresh_minutes: i64,
 }
 
 impl Default for RuntimeSettings {
@@ -729,6 +735,7 @@ impl Default for RuntimeSettings {
             remote_config_tag_palette: default_remote_config_tag_palette(),
             node_mask_enabled: false,
             node_mask_public_base_url: String::new(),
+            agg_default_refresh_minutes: DEFAULT_AGG_REFRESH_MINUTES,
         }
     }
 }

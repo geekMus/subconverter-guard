@@ -33,4 +33,5 @@ export const DEFAULT_SETTINGS: RuntimeSettings = {
   remoteConfigTagPalette: [...DEFAULT_REMOTE_CONFIG_TAG_PALETTE],
   nodeMaskEnabled: false,
   nodeMaskPublicBaseUrl: "",
+  aggDefaultRefreshMinutes: 360,
 };

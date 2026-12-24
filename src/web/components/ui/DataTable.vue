@@ -20,6 +20,7 @@ const props = withDefaults(
     maxHeight?: string | number;
     expandedRowKeys?: Array<string | number>;
     fill?: boolean;
+    columnResizeKey?: string;
   }>(),
   {
     loading: false,
@@ -33,6 +34,7 @@ const props = withDefaults(
     maxHeight: undefined,
     expandedRowKeys: undefined,
     fill: false,
+    columnResizeKey: "",
   },
 );
 
@@ -55,6 +57,7 @@ const isMobileList = computed(() => viewportWidth.value <= 639 && Boolean(slots.
 const emptyLabel = computed(() => props.emptyText || t("暂无数据"));
 const rootRef = ref<HTMLElement | null>(null);
 const fillHeight = ref(0);
+const containerWidth = ref(0);
 let resizeObserver: ResizeObserver | null = null;
 let fillRaf: number | null = null;
 
@@ -63,11 +66,14 @@ function onResize() {
   scheduleFill();
 }
 
-function updateFillHeight() {
-  if (!props.fill || isMobileList.value) return;
+function updateLayoutMetrics() {
   const root = rootRef.value;
   if (!root) return;
-  const next = Math.round(root.getBoundingClientRect().height);
+  const rect = root.getBoundingClientRect();
+  const width = root.clientWidth;
+  if (width > 0 && width !== containerWidth.value) containerWidth.value = width;
+  if (!props.fill || isMobileList.value) return;
+  const next = Math.round(rect.height);
   if (next > 0 && next !== fillHeight.value) fillHeight.value = next;
 }
 
@@ -75,14 +81,14 @@ function scheduleFill() {
   if (typeof window === "undefined" || fillRaf !== null) return;
   fillRaf = window.requestAnimationFrame(() => {
     fillRaf = null;
-    updateFillHeight();
+    updateLayoutMetrics();
   });
 }
 
 function observeFill() {
   resizeObserver?.disconnect();
   resizeObserver = null;
-  if (!props.fill || !rootRef.value || typeof ResizeObserver === "undefined") return;
+  if (!rootRef.value || typeof ResizeObserver === "undefined") return;
   resizeObserver = new ResizeObserver(() => scheduleFill());
   resizeObserver.observe(rootRef.value);
 }
@@ -91,7 +97,7 @@ onMounted(() => {
   window.addEventListener("resize", onResize, { passive: true });
   void nextTick(() => {
     observeFill();
-    updateFillHeight();
+    updateLayoutMetrics();
   });
 });
 
@@ -117,6 +123,9 @@ function columnVisibleAt(column: DataTableColumn<T>, width: number): boolean {
       return true;
     }
   }
+  for (const match of classes.matchAll(/(?:^|\s)min-\[(\d+)px\]:table-cell(?=\s|$)/g)) {
+    if (width >= Number(match[1])) return true;
+  }
   return false;
 }
 
@@ -124,25 +133,185 @@ const visibleColumns = computed(() =>
   props.columns.filter((column) => columnVisibleAt(column, viewportWidth.value)),
 );
 
-const displayColumns = computed<DataTableColumn<T>[]>(() =>
-  visibleColumns.value.map((column) => {
+const resizeMode = computed<"desktop" | "tablet">(() => (viewportWidth.value <= 1279 ? "tablet" : "desktop"));
+const columnWidths = ref<Record<string, number>>({});
+
+function columnWidthStorageKey(): string {
+  return `sg_table_col_widths:${props.columnResizeKey}:${resizeMode.value}`;
+}
+
+function loadColumnWidths() {
+  if (typeof window === "undefined" || !props.columnResizeKey) {
+    columnWidths.value = {};
+    return;
+  }
+  try {
+    const raw = window.localStorage.getItem(columnWidthStorageKey());
+    if (!raw) {
+      columnWidths.value = {};
+      return;
+    }
+    const parsed: unknown = JSON.parse(raw);
+    const next: Record<string, number> = {};
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+      for (const [key, value] of Object.entries(parsed as Record<string, unknown>)) {
+        if (typeof value === "number" && Number.isFinite(value) && value >= 48) {
+          next[key] = Math.round(value);
+        }
+      }
+    }
+    columnWidths.value = next;
+  } catch {
+    columnWidths.value = {};
+  }
+}
+
+function persistColumnWidths(next: Record<string, number>) {
+  if (typeof window === "undefined" || !props.columnResizeKey) return;
+  try {
+    window.localStorage.setItem(columnWidthStorageKey(), JSON.stringify(next));
+  } catch {
+    // localStorage 不可用时仅本次生效
+  }
+}
+
+function onHeaderDragEnd(newWidth: number, _oldWidth: number, column: { property?: string | null }) {
+  const key = column.property;
+  if (!key || !Number.isFinite(newWidth)) return;
+  const width = Math.max(48, Math.round(newWidth));
+  if (columnWidths.value[key] === width) return;
+  const next = { ...columnWidths.value, [key]: width };
+  columnWidths.value = next;
+  persistColumnWidths(next);
+}
+
+function numericWidth(value: unknown, fallback = 80): number {
+  if (typeof value === "number" && Number.isFinite(value) && value > 0) return value;
+  if (typeof value === "string") {
+    const parsed = Number.parseFloat(value);
+    if (Number.isFinite(parsed) && parsed > 0) return parsed;
+  }
+  return fallback;
+}
+
+function allocateColumnWidths(
+  entries: Array<{ base: number; max: number | null; grow: number; locked: boolean }>,
+  available: number,
+): number[] {
+  const widths = entries.map((entry) => entry.base);
+  const totalBase = widths.reduce((sum, width) => sum + width, 0);
+  let remaining = available - totalBase;
+  if (remaining <= 0) return widths;
+  const caps = entries.map((entry) => {
+    if (entry.locked || entry.grow <= 0) return 0;
+    if (entry.max === null) return Number.POSITIVE_INFINITY;
+    return Math.max(0, entry.max - entry.base);
+  });
+  let guard = 0;
+  while (remaining > 0.5 && guard++ < 30) {
+    const active: number[] = [];
+    for (let index = 0; index < entries.length; index++) {
+      if ((caps[index] ?? 0) > 0.5) active.push(index);
+    }
+    if (active.length === 0) break;
+    let totalWeight = 0;
+    for (const index of active) totalWeight += entries[index]!.grow;
+    let used = 0;
+    for (const index of active) {
+      const entry = entries[index]!;
+      const cap = caps[index] ?? 0;
+      const share = remaining * (entry.grow / totalWeight);
+      const give = Math.min(share, cap);
+      widths[index] = (widths[index] ?? entry.base) + give;
+      if (Number.isFinite(cap)) caps[index] = cap - give;
+      used += give;
+    }
+    if (used <= 0.001) break;
+    remaining -= used;
+  }
+  if (remaining > 0.5) {
+    const growable: number[] = [];
+    for (let index = 0; index < entries.length; index++) {
+      const entry = entries[index]!;
+      if (!entry.locked && entry.grow > 0) growable.push(index);
+    }
+    const targets = growable.length > 0 ? growable : entries.map((_, index) => index);
+    let totalWeight = 0;
+    if (growable.length > 0) {
+      for (const index of growable) totalWeight += entries[index]!.grow;
+    } else {
+      totalWeight = targets.length;
+    }
+    for (const index of targets) {
+      const weight = growable.length > 0 ? entries[index]!.grow : 1;
+      widths[index] = (widths[index] ?? 0) + remaining * (weight / totalWeight);
+    }
+  }
+  return widths;
+}
+
+const displayColumns = computed<DataTableColumn<T>[]>(() => {
+  const savedWidths = columnWidths.value;
+  const mapped = visibleColumns.value.map((column) => {
+    let next = column;
     if (viewportWidth.value <= 639) {
-      return {
+      next = {
         ...column,
         width: column.mobileWidth ?? column.width,
         minWidth: column.mobileMinWidth ?? column.minWidth,
       };
-    }
-    if (viewportWidth.value <= 1023) {
-      return {
+    } else if (viewportWidth.value <= 1279) {
+      next = {
         ...column,
         width: column.tabletWidth ?? column.width,
         minWidth: column.tabletMinWidth ?? column.minWidth,
       };
     }
-    return column;
-  }),
-);
+    return next;
+  });
+  if (isMobileList.value || containerWidth.value <= 0) {
+    return mapped.map((column) => {
+      const saved = savedWidths[column.key];
+      if (saved) return { ...column, width: saved, minWidth: undefined };
+      return column;
+    });
+  }
+  const hasExpanded = typeof slots.expanded === "function";
+  const available = containerWidth.value - (hasExpanded ? 1 : 0);
+  if (available <= 64) return mapped;
+  const entries = mapped.map((column) => {
+    const saved = savedWidths[column.key];
+    const base = saved ?? numericWidth(column.width ?? column.minWidth);
+    const max = saved ? base : column.maxWidth !== undefined ? numericWidth(column.maxWidth, base) : null;
+    const grow = saved ? 0 : column.grow ?? 1;
+    return { base, max, grow, locked: Boolean(saved) };
+  });
+  const baseTotal = entries.reduce((sum, entry) => sum + entry.base, 0);
+  const resolved = allocateColumnWidths(entries, available);
+  const rounded = resolved.map((width) => Math.max(48, Math.round(width)));
+  let diff = baseTotal <= available + 0.5 ? Math.round(available) - rounded.reduce((sum, width) => sum + width, 0) : 0;
+  const adjustable: number[] = [];
+  for (let index = 0; index < entries.length; index++) {
+    if (!entries[index]!.locked) adjustable.push(index);
+  }
+  const pool = adjustable.length > 0 ? adjustable : entries.map((_, index) => index);
+  for (let step = 0; diff !== 0 && step < pool.length * 8; step++) {
+    const index = pool[step % pool.length]!;
+    const width = rounded[index] ?? 48;
+    if (diff > 0) {
+      rounded[index] = width + 1;
+      diff -= 1;
+    } else if (width > 48) {
+      rounded[index] = width - 1;
+      diff += 1;
+    }
+  }
+  return mapped.map((column, index) => ({
+    ...column,
+    width: rounded[index] ?? numericWidth(column.width ?? column.minWidth),
+    minWidth: undefined,
+  }));
+});
 
 function rowKeyOf(row: T): string {
   const raw = typeof row === "object" && row !== null ? toRaw(row) : null;
@@ -163,6 +332,7 @@ const expandedKeys = computed<string[]>(() =>
 
 const tableRef = ref<{
   toggleRowExpansion: (row: T, expanded?: boolean) => void;
+  doLayout?: () => void;
 } | null>(null);
 
 async function syncExpandedRows() {
@@ -181,6 +351,15 @@ watch(
     void syncExpandedRows();
   },
   { immediate: true, deep: true, flush: "post" },
+);
+
+watch(
+  [() => props.columnResizeKey, resizeMode],
+  () => {
+    loadColumnWidths();
+    void nextTick(() => tableRef.value?.doLayout?.());
+  },
+  { immediate: true, flush: "post" },
 );
 
 watch(
@@ -258,10 +437,13 @@ function onRowClick(row: T) {
       :row-key="rowKeyOf"
       :height="tableHeight"
       :max-height="maxHeight"
+      border
+      allow-drag-last-column
       scrollbar-always-on
       :empty-text="emptyLabel"
       :row-class-name="rowClassFor"
       :class="['st-data-table__table', tableClass]"
+      @header-dragend="onHeaderDragEnd"
       @row-click="onRowClick"
     >
       <el-table-column

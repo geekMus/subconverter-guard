@@ -225,6 +225,7 @@ export interface RuntimeSettings {
   remoteConfigTagPalette: string[];
   nodeMaskEnabled: boolean;
   nodeMaskPublicBaseUrl: string;
+  aggDefaultRefreshMinutes: number;
 }
 
 export interface NodeMaskEvent {
@@ -848,12 +849,14 @@ export interface AggSourceView {
   download: number | null;
   total: number | null;
   expireAt: number | null;
+  refreshIntervalMinutes: number;
   createdAt: number;
   updatedAt: number;
 }
 
 export interface AggSourceListResponse {
   items: AggSourceView[];
+  defaultRefreshIntervalMinutes: number;
 }
 
 export interface AggSourceInput {
@@ -862,6 +865,7 @@ export interface AggSourceInput {
   userAgent?: string;
   note?: string;
   enabled?: boolean;
+  refreshIntervalMinutes?: number;
 }
 
 export interface AggRefreshResult {
