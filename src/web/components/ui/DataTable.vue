@@ -248,22 +248,6 @@ const displayColumns = computed<DataTableColumn<T>[]>(() => {
   }));
 });
 
-const fixedColumnInsets = computed(() => {
-  let left = 0;
-  let right = 0;
-  for (const column of displayColumns.value) {
-    const width = numericWidth(column.width ?? column.minWidth, 0);
-    if (column.fixed === "left") left += width;
-    else if (column.fixed === "right") right += width;
-  }
-  return { left: Math.round(left), right: Math.round(right) };
-});
-
-const tableStyle = computed(() => ({
-  "--st-fixed-left-width": `${fixedColumnInsets.value.left}px`,
-  "--st-fixed-right-width": `${fixedColumnInsets.value.right}px`,
-}));
-
 function rowKeyOf(row: T): string {
   const raw = typeof row === "object" && row !== null ? toRaw(row) : null;
   let index = props.rows.indexOf(row);
@@ -351,8 +335,6 @@ function onRowClick(row: T) {
       'st-data-table--expanded': Boolean(slots.expanded),
       'st-data-table--mobile': isMobileList,
       'st-data-table--fill': fill && !isMobileList,
-      'st-data-table--fixed-left': fixedColumnInsets.left > 0,
-      'st-data-table--fixed-right': fixedColumnInsets.right > 0,
     }"
     role="region"
     :aria-label="label"
@@ -387,7 +369,6 @@ function onRowClick(row: T) {
       :empty-text="emptyLabel"
       :row-class-name="rowClassFor"
       :class="['st-data-table__table', tableClass]"
-      :style="tableStyle"
       @row-click="onRowClick"
     >
       <el-table-column
