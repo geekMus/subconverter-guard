@@ -89,27 +89,29 @@ onBeforeUnmount(() => {
         <ChevronDown class="st-locale-btn__chevron" aria-hidden="true" />
       </span>
     </el-button>
-    <div
-      v-if="menuOpen"
-      id="locale-options"
-      ref="menuRef"
-      class="st-locale-menu"
-      role="listbox"
-      :aria-label="t('选择语言')"
-    >
-      <button
-        v-for="option in options"
-        :key="option.value"
-        type="button"
-        class="st-locale-option"
-        role="option"
-        :aria-selected="locale === option.value"
-        @click="selectLanguage(option.value)"
+    <Transition name="el-zoom-in-top">
+      <div
+        v-if="menuOpen"
+        id="locale-options"
+        ref="menuRef"
+        class="st-locale-menu"
+        role="listbox"
+        :aria-label="t('选择语言')"
       >
-        <span class="st-locale-option__label" :lang="localeTag(option.value)">{{ option.label }}</span>
-        <Check v-if="locale === option.value" class="st-locale-option__check" aria-hidden="true" />
-      </button>
-    </div>
+        <button
+          v-for="option in options"
+          :key="option.value"
+          type="button"
+          class="st-locale-option"
+          role="option"
+          :aria-selected="locale === option.value"
+          @click="selectLanguage(option.value)"
+        >
+          <span class="st-locale-option__label" :lang="localeTag(option.value)">{{ option.label }}</span>
+          <Check v-if="locale === option.value" class="st-locale-option__check" aria-hidden="true" />
+        </button>
+      </div>
+    </Transition>
   </div>
 </template>
 

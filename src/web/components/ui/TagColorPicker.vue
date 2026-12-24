@@ -110,6 +110,7 @@ function editPalette() {
     :show-arrow="false"
     :offset="8"
     popper-class="st-tag-color-popper"
+    transition="el-zoom-in-top"
   >
     <template #reference>
       <button

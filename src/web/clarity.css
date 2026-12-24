@@ -324,7 +324,7 @@
 }
 
 .st-data-table .el-table__body tr:last-child > td.el-table__cell {
-  border-bottom: 0;
+  border-bottom: 1px solid var(--st-line);
 }
 
 .st-data-table .el-table__row {
@@ -343,14 +343,36 @@
   background: var(--el-table-header-bg-color);
 }
 
-.st-data-table .el-table td.el-table__cell.el-table-fixed-column--left,
 .st-data-table .el-table th.el-table__cell.el-table-fixed-column--left {
   box-shadow: inset -1px 0 0 var(--st-line);
 }
 
-.st-data-table .el-table td.el-table__cell.el-table-fixed-column--right,
 .st-data-table .el-table th.el-table__cell.el-table-fixed-column--right {
   box-shadow: inset 1px 0 0 var(--st-line);
+}
+
+.st-data-table .el-table__body-wrapper {
+  position: relative;
+}
+
+.st-data-table--fixed-left .el-table__body-wrapper::before,
+.st-data-table--fixed-right .el-table__body-wrapper::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  z-index: 4;
+  width: 1px;
+  background: var(--st-line);
+  pointer-events: none;
+}
+
+.st-data-table--fixed-left .el-table__body-wrapper::before {
+  left: var(--st-fixed-left-width);
+}
+
+.st-data-table--fixed-right .el-table__body-wrapper::after {
+  right: var(--st-fixed-right-width);
 }
 
 .st-data-table .el-table__body tr:hover > td.el-table__cell.el-table-fixed-column--left,

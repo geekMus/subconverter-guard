@@ -41,6 +41,7 @@ function fixedLabel(fixed: "left" | "right"): string {
     :show-arrow="false"
     :offset="8"
     popper-class="st-colset-popper"
+    transition="el-zoom-in-top"
   >
     <template #reference>
       <UiButton
