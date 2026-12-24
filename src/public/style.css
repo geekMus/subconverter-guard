@@ -225,13 +225,24 @@ code {
   min-height: 100dvh;
   overflow-x: clip;
   background-color: var(--pub-page-bg);
-  background-image:
-    radial-gradient(ellipse 72% 48% at 0% 0%, color-mix(in srgb, var(--pub-accent) 10%, transparent), transparent 72%),
-    radial-gradient(ellipse 58% 38% at 100% 92%, color-mix(in srgb, var(--pub-ok) 7%, transparent), transparent 74%);
   color: var(--pub-ink);
 }
 
+/* 固定视口背景层：页面内容增减或高级设置展开时，光晕不会随容器高度拉伸或位移 */
+.pub-page::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background-image:
+    radial-gradient(ellipse 72% 48% at 0% 0%, color-mix(in srgb, var(--pub-accent) 10%, transparent), transparent 72%),
+    radial-gradient(ellipse 58% 38% at 100% 92%, color-mix(in srgb, var(--pub-ok) 7%, transparent), transparent 74%);
+}
+
 .pub-shell {
+  position: relative;
+  z-index: 1;
   display: flex;
   flex: 1 0 auto;
   flex-direction: column;
@@ -358,7 +369,14 @@ code {
   overflow: hidden;
   border: 1px solid color-mix(in srgb, var(--pub-accent) 16%, var(--pub-line));
   border-radius: 16px;
-  background: linear-gradient(145deg, color-mix(in srgb, var(--pub-accent-fog) 48%, var(--pub-card-bg)), var(--pub-card-bg) 40%);
+  /* 使用固定像素半径的左上光晕，避免卡片高度变化时线性渐变被重新拉伸 */
+  background-color: var(--pub-card-bg);
+  background-image: radial-gradient(
+    ellipse 720px 520px at 0% 0%,
+    color-mix(in srgb, var(--pub-accent) 9%, var(--pub-card-bg)),
+    transparent 72%
+  );
+  background-repeat: no-repeat;
   color: var(--pub-ink);
   box-shadow: 0 12px 34px -28px color-mix(in srgb, var(--pub-ink) 36%, transparent);
 }
