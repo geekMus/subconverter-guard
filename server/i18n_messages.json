@@ -668,8 +668,28 @@
     "en": "Request Failed"
   },
   {
-    "zh": "<main class=\"stage\"><section class=\"error-panel anim\"><div class=\"err-code\">{code}</div><h1>{heading}</h1><a class=\"back-btn\" href=\"/\">返回首页</a></section></main>",
-    "en": "<main class=\"stage\"><section class=\"error-panel anim\"><div class=\"err-code\">{code}</div><h1>{heading}</h1><a class=\"back-btn\" href=\"/\">Back to Home</a></section></main>"
+    "zh": "返回首页",
+    "en": "Back to Home"
+  },
+  {
+    "zh": "返回上一页",
+    "en": "Go Back"
+  },
+  {
+    "zh": "你访问的地址不存在，可能已被移除、更名，或链接本身有误。",
+    "en": "The page you're looking for doesn't exist. It may have been moved, removed, or the link is incorrect."
+  },
+  {
+    "zh": "你没有权限访问此页面，如需访问请联系站点管理员。",
+    "en": "You don't have permission to view this page. Contact the site administrator if you need access."
+  },
+  {
+    "zh": "当前请求方式不受支持，请直接通过页面入口访问。",
+    "en": "This request method isn't supported. Please use the page entry directly."
+  },
+  {
+    "zh": "服务器暂时无法完成该请求，请稍后重试。",
+    "en": "The server couldn't complete this request. Please try again later."
   },
   {
     "zh": "本站已关闭短链功能",

@@ -579,6 +579,15 @@ const PUBLIC_PAGE_TEMPLATE: &str = r##"<!doctype html>
       --teal: #0e9384;
       --teal-soft: rgba(14, 147, 132, .10);
       --accent-soft: rgba(37, 99, 235, .08);
+      --cta-from: #0b7c76;
+      --cta-to: #1d4ed8;
+      --hero-from: #0e9384;
+      --hero-via: #2563eb;
+      --hero-to: #6366f1;
+      --hero-ring: rgba(14, 147, 132, .28);
+      --grid-dot: rgba(15, 23, 42, .12);
+      --glow-teal: rgba(14, 147, 132, .18);
+      --glow-blue: rgba(37, 99, 235, .14);
       --scroll-thumb: rgba(123, 137, 157, .36);
       --scroll-thumb-hover: rgba(123, 137, 157, .62);
     }
@@ -600,6 +609,13 @@ const PUBLIC_PAGE_TEMPLATE: &str = r##"<!doctype html>
         --teal: #4fb3a6;
         --teal-soft: rgba(79, 179, 166, .12);
         --accent-soft: rgba(74, 112, 192, .18);
+        --hero-from: #5eead4;
+        --hero-via: #60a5fa;
+        --hero-to: #a5b4fc;
+        --hero-ring: rgba(94, 234, 212, .22);
+        --grid-dot: rgba(255, 255, 255, .10);
+        --glow-teal: rgba(45, 212, 191, .16);
+        --glow-blue: rgba(96, 165, 250, .14);
         --scroll-thumb: rgba(128, 128, 128, .42);
         --scroll-thumb-hover: rgba(160, 160, 160, .70);
       }
@@ -621,6 +637,13 @@ const PUBLIC_PAGE_TEMPLATE: &str = r##"<!doctype html>
       --teal: #4fb3a6;
       --teal-soft: rgba(79, 179, 166, .12);
       --accent-soft: rgba(74, 112, 192, .18);
+      --hero-from: #5eead4;
+      --hero-via: #60a5fa;
+      --hero-to: #a5b4fc;
+      --hero-ring: rgba(94, 234, 212, .22);
+      --grid-dot: rgba(255, 255, 255, .10);
+      --glow-teal: rgba(45, 212, 191, .16);
+      --glow-blue: rgba(96, 165, 250, .14);
       --scroll-thumb: rgba(128, 128, 128, .42);
       --scroll-thumb-hover: rgba(160, 160, 160, .70);
     }
@@ -656,7 +679,7 @@ const PUBLIC_PAGE_TEMPLATE: &str = r##"<!doctype html>
       margin: 0 auto;
       padding: 0 clamp(16px, 4vw, 40px) 32px;
     }
-    .top { display: flex; align-items: center; gap: 10px; height: 56px; flex: 0 0 auto; }
+    .top { position: relative; z-index: 3; display: flex; align-items: center; gap: 10px; height: 56px; flex: 0 0 auto; }
     .home { display: inline-flex; align-items: center; gap: 8px; color: inherit; text-decoration: none; padding: 2px 4px; margin: -2px -4px; }
     .home:hover .brand { color: var(--accent); }
     .mark { width: 30px; height: 30px; flex: 0 0 auto; border-radius: 9px; overflow: hidden; background: transparent; display: block; }
@@ -764,19 +787,235 @@ const PUBLIC_PAGE_TEMPLATE: &str = r##"<!doctype html>
       margin: 12px 0 0; padding: 8px 10px; border-radius: 8px;
       background: var(--teal-soft); color: var(--ink-2); font-size: 11.5px; line-height: 1.6;
     }
-    .error-panel {
-      display: flex; flex-direction: column; align-items: center; gap: 8px;
-      width: min(420px, 100%); padding: 28px 24px; text-align: center;
-      border: 1px solid var(--line); border-radius: 10px; background: var(--card); box-shadow: var(--shadow);
+    /* ---- Public error page (404 / 403 / 405) ---- */
+    .error-stage {
+      position: relative;
+      padding: clamp(20px, 5vh, 56px) 0 clamp(36px, 7vh, 72px);
     }
-    .err-code { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 40px; font-weight: 700; letter-spacing: -.04em; line-height: 1; color: var(--ink); }
-    .error-panel h1 { margin: 0; font-size: 15px; font-weight: 600; color: var(--ink-2); }
-    .back-btn {
-      display: inline-flex; align-items: center; justify-content: center; height: 34px; padding: 0 14px; margin-top: 6px;
-      border-radius: 6px; background: var(--accent); color: var(--accent-ink); font-size: 12.5px; font-weight: 600;
-      text-decoration: none; transition: filter .15s ease;
+    .error-bg {
+      position: fixed;
+      inset: 0;
+      z-index: 0;
+      overflow: hidden;
+      pointer-events: none;
     }
-    .back-btn:hover { filter: brightness(1.06); text-decoration: none; }
+    .error-bg::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background-image: radial-gradient(circle, var(--grid-dot) 1px, transparent 1.3px);
+      background-size: 26px 26px;
+      -webkit-mask-image: radial-gradient(ellipse 68% 62% at 50% 42%, #000 8%, transparent 74%);
+      mask-image: radial-gradient(ellipse 68% 62% at 50% 42%, #000 8%, transparent 74%);
+    }
+    .error-glow {
+      position: absolute;
+      border-radius: 999px;
+      filter: blur(80px);
+    }
+    .error-glow-a {
+      top: -10%;
+      left: 0;
+      width: min(480px, 66vw);
+      height: min(480px, 66vw);
+      background: var(--glow-teal);
+      animation: errDrift 16s ease-in-out infinite alternate;
+    }
+    .error-glow-b {
+      right: 0;
+      bottom: -20%;
+      width: min(520px, 70vw);
+      height: min(520px, 70vw);
+      background: var(--glow-blue);
+      animation: errDrift 20s ease-in-out infinite alternate-reverse;
+    }
+    @keyframes errDrift {
+      from { transform: translate3d(-14px, -10px, 0) scale(.94); }
+      to { transform: translate3d(16px, 14px, 0) scale(1.08); }
+    }
+    .error-hero {
+      position: relative;
+      z-index: 1;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      width: min(720px, 100%);
+      text-align: center;
+    }
+    .error-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      margin: 0 0 clamp(16px, 4vh, 28px);
+      padding: 6px 13px 6px 11px;
+      border: 1px solid var(--line);
+      border-radius: 999px;
+      background: var(--card);
+      background: color-mix(in srgb, var(--card) 84%, transparent);
+      box-shadow: var(--card-shadow);
+      color: var(--ink-2);
+      font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: .09em;
+      line-height: 1.4;
+      text-transform: uppercase;
+      -webkit-backdrop-filter: blur(10px);
+      backdrop-filter: blur(10px);
+      animation: errRise .6s cubic-bezier(.22, 1, .36, 1) both;
+    }
+    .error-pulse {
+      position: relative;
+      flex: none;
+      width: 7px;
+      height: 7px;
+      border-radius: 999px;
+      background: var(--teal);
+    }
+    .error-pulse::after {
+      content: "";
+      position: absolute;
+      inset: -4px;
+      border: 1px solid var(--teal);
+      border-radius: inherit;
+      animation: errPulse 2.4s ease-out infinite;
+    }
+    @keyframes errPulse {
+      0% { opacity: .7; transform: scale(.45); }
+      70%, 100% { opacity: 0; transform: scale(1.5); }
+    }
+    .error-visual {
+      position: relative;
+      display: grid;
+      place-items: center;
+      width: 100%;
+      padding: 4px 0 clamp(24px, 4vh, 38px);
+      animation: errRise .68s cubic-bezier(.22, 1, .36, 1) .06s both;
+    }
+    .error-orbit {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      width: min(112%, 720px);
+      height: auto;
+      aspect-ratio: 640 / 300;
+      transform: translate(-50%, -50%);
+      overflow: visible;
+      pointer-events: none;
+    }
+    .orbit-base {
+      fill: none;
+      stroke: var(--line);
+      stroke-width: 1.4;
+    }
+    .orbit-trail {
+      fill: none;
+      stroke-width: 2.4;
+      stroke-linecap: round;
+      stroke-dasharray: 14 86;
+      animation: errOrbit 13s linear infinite;
+    }
+    .error-orbit .stop-a { stop-color: var(--hero-from); }
+    .error-orbit .stop-b { stop-color: var(--hero-via); }
+    .error-orbit .stop-c { stop-color: var(--hero-to); }
+    @keyframes errOrbit {
+      from { stroke-dashoffset: 0; }
+      to { stroke-dashoffset: -100; }
+    }
+    .error-code {
+      position: relative;
+      z-index: 1;
+      padding: 0 .05em 0 .07em;
+      font-family: "Segoe UI", -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, "PingFang SC", sans-serif;
+      font-size: clamp(112px, 23vw, 228px);
+      font-weight: 800;
+      font-variant-numeric: tabular-nums;
+      letter-spacing: -.065em;
+      line-height: .88;
+      background: linear-gradient(118deg, var(--hero-from) 2%, var(--hero-via) 54%, var(--hero-to) 98%);
+      -webkit-background-clip: text;
+      background-clip: text;
+      color: transparent;
+      -webkit-text-fill-color: transparent;
+      filter: drop-shadow(0 16px 36px var(--hero-ring));
+      user-select: none;
+      -webkit-user-select: none;
+    }
+    .error-hero h1 {
+      margin: 6px 0 10px;
+      color: var(--ink);
+      font-size: clamp(22px, 3vw, 30px);
+      font-weight: 700;
+      letter-spacing: -.02em;
+      line-height: 1.25;
+      text-wrap: balance;
+      animation: errRise .62s cubic-bezier(.22, 1, .36, 1) .14s both;
+    }
+    .error-desc {
+      max-width: 34em;
+      margin: 0;
+      color: var(--ink-2);
+      font-size: clamp(13px, 1.4vw, 14.5px);
+      line-height: 1.72;
+      text-wrap: balance;
+      animation: errRise .62s cubic-bezier(.22, 1, .36, 1) .2s both;
+    }
+    .error-actions {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 10px;
+      margin-top: clamp(20px, 4vh, 30px);
+      animation: errRise .62s cubic-bezier(.22, 1, .36, 1) .26s both;
+    }
+    .err-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      height: 44px;
+      padding: 0 20px;
+      border-radius: 10px;
+      font: inherit;
+      font-size: 13.5px;
+      font-weight: 600;
+      letter-spacing: .01em;
+      white-space: nowrap;
+      text-decoration: none;
+      cursor: pointer;
+      transition: transform .18s ease, box-shadow .18s ease, background-color .18s ease, border-color .18s ease, color .18s ease, filter .18s ease;
+    }
+    .err-btn svg { flex: none; width: 16px; height: 16px; }
+    .err-btn:hover { text-decoration: none; }
+    .err-btn-primary {
+      border: 1px solid transparent;
+      background: linear-gradient(135deg, var(--cta-from), var(--cta-to));
+      color: #fff;
+      box-shadow: 0 12px 26px -14px var(--cta-to), 0 2px 4px rgba(15, 23, 42, .12);
+    }
+    .err-btn-primary:hover {
+      transform: translateY(-1px);
+      filter: brightness(1.07);
+      box-shadow: 0 16px 30px -14px var(--cta-to), 0 3px 6px rgba(15, 23, 42, .14);
+    }
+    .err-btn-primary:active { transform: translateY(0); filter: brightness(.98); }
+    .err-btn-ghost {
+      border: 1px solid var(--line-strong);
+      background: var(--card);
+      color: var(--ink);
+      box-shadow: var(--card-shadow);
+    }
+    .err-btn-ghost:hover {
+      transform: translateY(-1px);
+      border-color: var(--teal);
+      background: var(--bg);
+      color: var(--teal);
+    }
+    .err-btn-ghost:active { transform: translateY(0); }
+    @keyframes errRise {
+      from { opacity: 0; transform: translateY(14px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
     a:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
     ::selection { background: var(--accent); color: var(--accent-ink); }
     @media (prefers-reduced-motion: reduce) {
@@ -793,7 +1032,12 @@ const PUBLIC_PAGE_TEMPLATE: &str = r##"<!doctype html>
       .entry-panel { padding: 12px; }
       .guide-card { padding: 14px; }
       .param { grid-template-columns: 60px minmax(0, 1fr); gap: 8px; }
-      .error-panel { padding: 24px 18px; }
+      .error-stage { padding: 12px 0 36px; }
+      .error-pill { margin-bottom: 14px; font-size: 10.5px; letter-spacing: .07em; }
+      .error-orbit { width: 108%; }
+      .error-hero h1 { font-size: 22px; }
+      .error-actions { width: 100%; max-width: 300px; flex-direction: column; gap: 8px; }
+      .err-btn { width: 100%; height: 44px; }
     }
     @media (max-width: 420px) {
       .shell { padding-left: 16px; padding-right: 16px; }
@@ -900,6 +1144,13 @@ const PUBLIC_PAGE_TEMPLATE: &str = r##"<!doctype html>
         } else {
           fallback();
         }
+      });
+    }
+    var back = document.getElementById("error-back");
+    if (back) {
+      back.addEventListener("click", function () {
+        if (window.history.length > 1) window.history.back();
+        else window.location.href = "/";
       });
     }
     var base = location.origin + "/sub";
@@ -1096,16 +1347,71 @@ fn render_public_error_page_with_brand(
     brand_name: &str,
     brand_icon: &str,
 ) -> String {
-    let (heading, _) = match status {
-        StatusCode::FORBIDDEN => ("禁止访问", "Forbidden"),
-        StatusCode::NOT_FOUND => ("页面不存在", "Not Found"),
-        StatusCode::METHOD_NOT_ALLOWED => ("请求不受支持", "Method Not Allowed"),
-        _ => ("请求失败", "Request Failed"),
+    let (heading, label, description) = match status {
+        StatusCode::FORBIDDEN => (
+            "禁止访问",
+            "Forbidden",
+            "你没有权限访问此页面，如需访问请联系站点管理员。",
+        ),
+        StatusCode::NOT_FOUND => (
+            "页面不存在",
+            "Not Found",
+            "你访问的地址不存在，可能已被移除、更名，或链接本身有误。",
+        ),
+        StatusCode::METHOD_NOT_ALLOWED => (
+            "请求不受支持",
+            "Method Not Allowed",
+            "当前请求方式不受支持，请直接通过页面入口访问。",
+        ),
+        _ => (
+            "请求失败",
+            "Request Failed",
+            "服务器暂时无法完成该请求，请稍后重试。",
+        ),
     };
     let code = status.as_u16();
-    let body = crate::i18n::localize(&format!(
-        r##"<main class="stage"><section class="error-panel anim"><div class="err-code">{code}</div><h1>{heading}</h1><a class="back-btn" href="/">返回首页</a></section></main>"##
-    ));
+    let heading = crate::i18n::localize(heading);
+    let label = label.to_ascii_uppercase();
+    let description = crate::i18n::localize(description);
+    let home_label = crate::i18n::localize("返回首页");
+    let back_label = crate::i18n::localize("返回上一页");
+    let body = format!(
+        r##"<main class="stage error-stage">
+  <div class="error-bg" aria-hidden="true">
+    <span class="error-glow error-glow-a"></span>
+    <span class="error-glow error-glow-b"></span>
+  </div>
+  <section class="error-hero">
+    <p class="error-pill"><span class="error-pulse" aria-hidden="true"></span>HTTP {code} · {label}</p>
+    <div class="error-visual">
+      <svg class="error-orbit" viewBox="0 0 640 300" fill="none" aria-hidden="true">
+        <defs>
+          <linearGradient id="errorOrbitGrad" x1="40" y1="40" x2="600" y2="260" gradientUnits="userSpaceOnUse">
+            <stop class="stop-a" offset="0"/>
+            <stop class="stop-b" offset=".55"/>
+            <stop class="stop-c" offset="1"/>
+          </linearGradient>
+        </defs>
+        <ellipse class="orbit-base" cx="320" cy="150" rx="292" ry="92"/>
+        <ellipse class="orbit-trail" cx="320" cy="150" rx="292" ry="92" pathLength="100" stroke="url(#errorOrbitGrad)"/>
+      </svg>
+      <div class="error-code" role="img" aria-label="{code}">{code}</div>
+    </div>
+    <h1>{heading}</h1>
+    <p class="error-desc">{description}</p>
+    <div class="error-actions">
+      <a class="err-btn err-btn-primary" href="/">
+        <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 9.7 10 3.5l6.5 6.2"/><path d="M5.4 8.5v7.6c0 .5.4.9.9.9h7.4c.5 0 .9-.4.9-.9V8.5"/></svg>
+        <span>{home_label}</span>
+      </a>
+      <button class="err-btn err-btn-ghost" id="error-back" type="button">
+        <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15.8 10H4.4"/><path d="m9.4 4.8-5 5.2 5 5.2"/></svg>
+        <span>{back_label}</span>
+      </button>
+    </div>
+  </section>
+</main>"##
+    );
     let name = brand_name.trim();
     let name = if name.is_empty() { "Subgate" } else { name };
     let title = format!("{code} · {}", escape_html_text(name));
@@ -1372,11 +1678,22 @@ async fn public_converter_config(
         .or_else(|| settings.remote_configs.first())
         .map(|item| item.url.clone())
         .unwrap_or_default();
+    let short_link_disabled_reason = if !settings.short_link_enabled {
+        "short_link_disabled"
+    } else if !settings.public_convert_enabled {
+        "convert_disabled"
+    } else {
+        ""
+    };
+    let short_link_effective = short_link_disabled_reason.is_empty();
     let mut res = Json(serde_json::json!({
         "brandName": settings.brand_name,
         "brandIcon": settings.brand_icon,
+        "convertEnabled": settings.public_convert_enabled,
         "shortLink": {
-            "enabled": settings.short_link_enabled && settings.public_convert_enabled,
+            "enabled": short_link_effective,
+            "serviceEnabled": settings.short_link_enabled,
+            "disabledReason": short_link_disabled_reason,
             "defaultTtlDays": settings.short_link_default_ttl_days,
             "slidingRenewal": settings.short_link_sliding_renewal,
         },
@@ -1400,7 +1717,8 @@ async fn create_public_short_link(
     Json(input): Json<PublicShortLinkCreateInput>,
 ) -> Response {
     let settings = state.get_settings();
-    if !settings.short_link_enabled || !settings.public_convert_enabled {
+    if !settings.public_page_enabled || !settings.short_link_enabled || !settings.public_convert_enabled
+    {
         return public_error_response(&Method::POST, &headers, StatusCode::NOT_FOUND, &state);
     }
     if let Ok(normalized) = normalize_short_link_target(&input.target_path) {
@@ -1573,7 +1891,7 @@ async fn public_fallback_handler(
             return res;
         }
         let settings = state.get_settings();
-        if !settings.short_link_enabled {
+        if !settings.short_link_enabled || !settings.public_convert_enabled {
             return public_error_response(&method, &headers, StatusCode::NOT_FOUND, &state);
         }
         let Some(code) = normalize_lookup_code(raw_code) else {
@@ -1770,7 +2088,12 @@ fn public_service_disabled(path: &str, settings: &RuntimeSettings) -> bool {
     if path == "/" || path.starts_with("/ui/") || path == "/api/public/config" {
         return !settings.public_page_enabled;
     }
-    if path == "/api/public/short-links" || path.starts_with("/d/") {
+    if path == "/api/public/short-links" {
+        return !settings.public_page_enabled
+            || !settings.short_link_enabled
+            || !settings.public_convert_enabled;
+    }
+    if path.starts_with("/d/") {
         return !settings.short_link_enabled || !settings.public_convert_enabled;
     }
     if is_guarded_path(path) {
@@ -3822,6 +4145,10 @@ mod tests {
         assert!(not_found_page.contains("404 · Subgate"));
         assert!(not_found_page.contains("页面不存在"));
         assert!(not_found_page.contains("noindex,nofollow"));
+        assert!(not_found_page.contains("error-hero"));
+        assert!(not_found_page.contains("id=\"error-back\""));
+        assert!(not_found_page.contains("返回首页"));
+        assert!(not_found_page.contains("返回上一页"));
         assert!(!not_found_page.contains("内部管理端口"));
         let forbidden_page = render_public_error_page(StatusCode::FORBIDDEN);
         assert!(forbidden_page.contains("禁止访问"));
@@ -7257,6 +7584,65 @@ mod tests {
             StatusCode::OK
         );
 
+        // Closing the public aggregation service makes every existing /agg link
+        // return 404 (including OPTIONS); re-enabling restores access.
+        let mut live_settings: serde_json::Value = auth(
+            client.get(format!("{admin_base}/api/admin/settings")),
+        )
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+        live_settings["publicAggregationEnabled"] = json!(false);
+        assert_eq!(
+            auth(client.put(format!("{admin_base}/api/admin/settings")))
+                .json(&live_settings)
+                .send()
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::OK
+        );
+        assert_eq!(
+            client
+                .get(format!("{public_base}/agg/{new_token}"))
+                .send()
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::NOT_FOUND
+        );
+        assert_eq!(
+            client
+                .request(reqwest::Method::OPTIONS, format!("{public_base}/agg/{new_token}"))
+                .send()
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::NOT_FOUND
+        );
+        live_settings["publicAggregationEnabled"] = json!(true);
+        assert_eq!(
+            auth(client.put(format!("{admin_base}/api/admin/settings")))
+                .json(&live_settings)
+                .send()
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::OK
+        );
+        assert_eq!(
+            client
+                .get(format!("{public_base}/agg/{new_token}"))
+                .send()
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::OK
+        );
+
         // Disabling the profile hides the link.
         let disabled: serde_json::Value = auth(
             client.patch(format!("{admin_base}/api/admin/aggregation/profiles/{profile_id}")),
@@ -7333,10 +7719,10 @@ mod tests {
         }
 
         settings.public_page_enabled = false;
-        for path in ["/", "/ui/assets/app.js", "/api/public/config"] {
+        for path in ["/", "/ui/assets/app.js", "/api/public/config", "/api/public/short-links"] {
             assert!(public_service_disabled(path, &settings), "{path}");
         }
-        for path in ["/sub", "/d/abc", "/api/public/short-links", "/agg/token", "/version", "/healthz"] {
+        for path in ["/sub", "/d/abc", "/agg/token", "/version", "/healthz"] {
             assert!(!public_service_disabled(path, &settings), "{path}");
         }
         settings.public_page_enabled = true;
@@ -7434,7 +7820,10 @@ mod tests {
             .json()
             .await
             .unwrap();
+        assert_eq!(public_config["convertEnabled"], true);
         assert_eq!(public_config["shortLink"]["enabled"], true);
+        assert_eq!(public_config["shortLink"]["serviceEnabled"], true);
+        assert_eq!(public_config["shortLink"]["disabledReason"], "");
         assert_eq!(client.get(&sub_url).send().await.unwrap().status(), StatusCode::OK);
         let created: serde_json::Value = client
             .post(format!("{public_base}/api/public/short-links"))
@@ -7451,7 +7840,8 @@ mod tests {
             StatusCode::OK
         );
 
-        // Closing only the public page hides /, /ui/* and /api/public/config while conversion keeps working.
+        // Closing only the public page hides /, /ui/*, /api/public/config and the public
+        // short-link creation API while conversion and existing short links keep working.
         settings["publicPageEnabled"] = json!(false);
         let saved = auth(client.put(format!("{admin_base}/api/admin/settings")))
             .json(&settings)
@@ -7477,6 +7867,19 @@ mod tests {
         assert_eq!(
             client.get(format!("{public_base}/api/public/config")).send().await.unwrap().status(),
             StatusCode::NOT_FOUND
+        );
+        assert_eq!(
+            client.post(format!("{public_base}/api/public/short-links"))
+                .json(&json!({ "targetPath": short_target }))
+                .send()
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::NOT_FOUND
+        );
+        assert_eq!(
+            client.get(format!("{public_base}/d/{code}")).send().await.unwrap().status(),
+            StatusCode::OK
         );
         assert_eq!(client.get(&sub_url).send().await.unwrap().status(), StatusCode::OK);
         assert_eq!(
@@ -7508,7 +7911,10 @@ mod tests {
             .json()
             .await
             .unwrap();
+        assert_eq!(public_config["convertEnabled"], false);
         assert_eq!(public_config["shortLink"]["enabled"], false);
+        assert_eq!(public_config["shortLink"]["serviceEnabled"], true);
+        assert_eq!(public_config["shortLink"]["disabledReason"], "convert_disabled");
         assert_eq!(client.get(&sub_url).send().await.unwrap().status(), StatusCode::NOT_FOUND);
         assert_eq!(
             client.get(format!("{public_base}/convert?target=clash&url=https%3A%2F%2Fexample.com%2Fsub")).send().await.unwrap().status(),
@@ -7570,7 +7976,10 @@ mod tests {
             .json()
             .await
             .unwrap();
+        assert_eq!(public_config["convertEnabled"], true);
         assert_eq!(public_config["shortLink"]["enabled"], false);
+        assert_eq!(public_config["shortLink"]["serviceEnabled"], false);
+        assert_eq!(public_config["shortLink"]["disabledReason"], "short_link_disabled");
 
         // 聚合订阅与规则发布各自受对应开关控制，关闭后仅隐藏自身入口。
         settings["shortLinkEnabled"] = json!(true);
@@ -7897,6 +8306,15 @@ mod tests {
             .unwrap();
         assert_eq!(hidden.status(), StatusCode::NOT_FOUND);
         assert!(hidden.headers().get("content-type").unwrap().to_str().unwrap().contains("text/html"));
+        assert_eq!(
+            client
+                .request(reqwest::Method::OPTIONS, format!("{public_base}/rules/{token}.ini"))
+                .send()
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::NOT_FOUND
+        );
         let config_hidden: serde_json::Value = client
             .get(format!("{public_base}/api/public/config"))
             .send()
