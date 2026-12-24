@@ -488,26 +488,25 @@ fn migrate_builtin_remote_configs(conn: &Connection) -> rusqlite::Result<()> {
         "SELECT value FROM settings WHERE key = 'remoteConfigs'",
         [],
         |row| row.get::<_, String>(0),
-    ) {
-        if let Ok(mut items) = serde_json::from_str::<Vec<crate::models::RemoteConfigItem>>(&raw) {
-            let has_builtin = items.iter().any(|item| {
-                item.builtin_id.as_deref()
-                    == Some(crate::builtin_rules::SUBGATE_ONLINE_FULL_CF_ID)
-            });
-            if !has_builtin
-                && let Some(rule) =
-                    crate::builtin_rules::rule_by_id(crate::builtin_rules::SUBGATE_ONLINE_FULL_CF_ID)
-            {
-                let item = crate::builtin_rules::builtin_remote_config_item(rule);
-                let insert_at = if items.is_empty() { 0 } else { 1.min(items.len()) };
-                items.insert(insert_at, item);
-                if let Ok(updated) = serde_json::to_string(&items) {
-                    conn.execute(
-                        "INSERT INTO settings (key, value, updated_at) VALUES ('remoteConfigs', ?1, ?2)
-                         ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
-                        rusqlite::params![updated, now],
-                    )?;
-                }
+    ) && let Ok(mut items) = serde_json::from_str::<Vec<crate::models::RemoteConfigItem>>(&raw)
+    {
+        let has_builtin = items.iter().any(|item| {
+            item.builtin_id.as_deref()
+                == Some(crate::builtin_rules::SUBGATE_ONLINE_FULL_CF_ID)
+        });
+        if !has_builtin
+            && let Some(rule) =
+                crate::builtin_rules::rule_by_id(crate::builtin_rules::SUBGATE_ONLINE_FULL_CF_ID)
+        {
+            let item = crate::builtin_rules::builtin_remote_config_item(rule);
+            let insert_at = if items.is_empty() { 0 } else { 1.min(items.len()) };
+            items.insert(insert_at, item);
+            if let Ok(updated) = serde_json::to_string(&items) {
+                conn.execute(
+                    "INSERT INTO settings (key, value, updated_at) VALUES ('remoteConfigs', ?1, ?2)
+                     ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
+                    rusqlite::params![updated, now],
+                )?;
             }
         }
     }

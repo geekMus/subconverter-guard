@@ -234,6 +234,34 @@ export interface RuntimeSettings {
   aggDefaultRefreshMinutes: number;
 }
 
+export interface RegionSourceCounts {
+  nameFlag: number;
+  nameStrong: number;
+  nameWeak: number;
+  serverGeo: number;
+  fallback: number;
+}
+
+export interface RegionPolicyReport {
+  ruleId?: string;
+  groupsCreated: string[];
+  groupsUpdated: number;
+  countryCounts: Record<string, number>;
+  sourceCounts: RegionSourceCounts;
+  conflicts: number;
+  unmatched: number;
+  geoLookups: number;
+  geoCacheHits: number;
+  geoDegraded: boolean;
+  fallbackReason?: string;
+  durationMs: number;
+}
+
+export interface RegionDiagnosticEntry {
+  ts: number;
+  report: RegionPolicyReport;
+}
+
 export interface NodeMaskEvent {
   at: number;
   stage: string;

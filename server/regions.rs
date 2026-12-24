@@ -8,9 +8,12 @@ use serde::Deserialize;
 #[derive(Debug, Clone, Deserialize)]
 pub struct RegionDef {
     pub iso2: String,
+    /// Kept for future exports/diagnostics; matching uses ISO2 plus aliases.
+    #[allow(dead_code)]
     pub iso3: String,
     pub flag: String,
     pub name_zh: String,
+    #[allow(dead_code)]
     pub name_en: String,
     #[serde(default)]
     pub priority: u32,
@@ -67,20 +70,10 @@ pub enum MatchStrength {
     Weak,
 }
 
-impl MatchStrength {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Strong => "strong",
-            Self::Weak => "weak",
-        }
-    }
-}
-
 #[derive(Debug, Clone)]
 pub struct NameRegionMatch {
     pub region: &'static RegionDef,
     pub strength: MatchStrength,
-    pub matched_token: String,
     pub via_flag: bool,
 }
 
@@ -147,7 +140,6 @@ fn token_region(
                 return Some(NameRegionMatch {
                     region,
                     strength,
-                    matched_token: token.clone(),
                     via_flag: false,
                 });
             }
@@ -167,7 +159,6 @@ pub fn classify_name(text: &str) -> Option<NameRegionMatch> {
         return Some(NameRegionMatch {
             region,
             strength: MatchStrength::Strong,
-            matched_token: flag,
             via_flag: true,
         });
     }

@@ -893,6 +893,16 @@ pub async fn ip_geo_handler(
     Json(json!({ "items": items })).into_response()
 }
 
+pub async fn region_diagnostics_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Response {
+    if let Some(r) = require_auth(&headers, &state) {
+        return r;
+    }
+    Json(json!({ "entries": state.region_diagnostics() })).into_response()
+}
+
 pub async fn get_log_detail(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -2350,6 +2360,46 @@ pub async fn metrics(State(state): State<AppState>, headers: HeaderMap) -> Respo
         out,
         "subgate_empty_nodes_retries_total {}",
         m.empty_nodes_retries_total.load(Ordering::Relaxed)
+    );
+    let _ = writeln!(
+        out,
+        "subgate_region_policy_applied_total {}",
+        m.region_policy_applied_total.load(Ordering::Relaxed)
+    );
+    let _ = writeln!(
+        out,
+        "subgate_region_policy_errors_total {}",
+        m.region_policy_errors_total.load(Ordering::Relaxed)
+    );
+    let _ = writeln!(
+        out,
+        "subgate_region_policy_groups_created_total {}",
+        m.region_policy_groups_created_total.load(Ordering::Relaxed)
+    );
+    let _ = writeln!(
+        out,
+        "subgate_region_policy_conflicts_total {}",
+        m.region_policy_conflicts_total.load(Ordering::Relaxed)
+    );
+    let _ = writeln!(
+        out,
+        "subgate_region_policy_unmatched_total {}",
+        m.region_policy_unmatched_total.load(Ordering::Relaxed)
+    );
+    let _ = writeln!(
+        out,
+        "subgate_region_geo_lookups_total {}",
+        m.region_geo_lookups_total.load(Ordering::Relaxed)
+    );
+    let _ = writeln!(
+        out,
+        "subgate_region_geo_cache_hits_total {}",
+        m.region_geo_cache_hits_total.load(Ordering::Relaxed)
+    );
+    let _ = writeln!(
+        out,
+        "subgate_region_geo_timeouts_total {}",
+        m.region_geo_timeouts_total.load(Ordering::Relaxed)
     );
     let _ = writeln!(out, "# HELP subgate_requests_latency_ms Guarded request latency in milliseconds.");
     let _ = writeln!(out, "# TYPE subgate_requests_latency_ms histogram");

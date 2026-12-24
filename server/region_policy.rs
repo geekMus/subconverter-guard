@@ -57,12 +57,6 @@ impl ConflictPolicy {
         }
     }
 
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::NameFirst => "name_first",
-            Self::GeoFirst => "geo_first",
-        }
-    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -80,6 +74,7 @@ pub struct GeoDecision {
 }
 
 impl GeoDecision {
+    #[cfg(test)]
     pub fn high(iso2: &str) -> Self {
         Self {
             iso2: Some(iso2.to_string()),
@@ -96,18 +91,6 @@ pub enum RegionSource {
     NameWeak,
     ServerGeo,
     Fallback,
-}
-
-impl RegionSource {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::NameFlag => "name_flag",
-            Self::NameStrong => "name_strong",
-            Self::NameWeak => "name_weak",
-            Self::ServerGeo => "server_geo",
-            Self::Fallback => "fallback",
-        }
-    }
 }
 
 #[derive(Debug, Clone)]
@@ -150,6 +133,7 @@ pub struct RegionPolicyReport {
     pub unmatched: u32,
     pub geo_lookups: u32,
     pub geo_cache_hits: u32,
+    pub geo_degraded: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub fallback_reason: Option<String>,
     pub duration_ms: u64,
@@ -251,7 +235,13 @@ fn priority_rank(priority: &[String]) -> HashMap<String, usize> {
             next += 1;
         }
     }
-    for region in regions::all_regions() {
+    let mut lexicon: Vec<&RegionDef> = regions::all_regions().iter().collect();
+    lexicon.sort_by(|left, right| {
+        left.priority
+            .cmp(&right.priority)
+            .then_with(|| left.iso2.cmp(&right.iso2))
+    });
+    for region in lexicon {
         rank.entry(region.iso2.clone()).or_insert_with(|| {
             let value = next;
             next += 1;
@@ -411,7 +401,7 @@ fn insert_members_after_region_refs(
             .is_some_and(|name| region_like_names.contains(name))
             .then_some(index)
     });
-    let mut insert_pos = match last_region {
+    let insert_pos = match last_region {
         Some(index) => index + 1,
         None => members
             .iter()
@@ -422,10 +412,8 @@ fn insert_members_after_region_refs(
             })
             .unwrap_or(members.len()),
     };
-    for name in missing {
-        members.insert(insert_pos, Value::String(name));
-        insert_pos += 1;
-    }
+    let values: Vec<Value> = missing.into_iter().map(Value::String).collect();
+    members.splice(insert_pos..insert_pos, values);
     true
 }
 
@@ -648,12 +636,11 @@ fn rewrite_document(
                 fallback_non_empty = !group_members(group).is_empty();
                 continue;
             }
-            if all_group_names.contains(name) && existing_region_names.contains(name)
-                || new_region_names.iter().any(|item| item == name)
+            if ((all_group_names.contains(name) && existing_region_names.contains(name))
+                || new_region_names.iter().any(|item| item == name))
+                && !group_members(group).is_empty()
             {
-                if !group_members(group).is_empty() {
-                    region_universe.push(name.to_string());
-                }
+                region_universe.push(name.to_string());
             }
         }
     }
@@ -705,6 +692,54 @@ fn rewrite_document(
         }
     }
     Ok(changed)
+}
+
+/// Collect unique node server hosts that may benefit from a geo lookup.
+/// Nodes without a strong name signal come first; strong-name nodes follow so
+/// conflict diagnostics stay possible within the per-request lookup budget.
+pub fn collect_geo_candidates(body: &[u8], _cfg: &RegionPolicyConfig) -> Vec<String> {
+    if body.len() > MAX_BODY_BYTES {
+        return Vec::new();
+    }
+    let Ok(text) = std::str::from_utf8(body) else {
+        return Vec::new();
+    };
+    let Ok(doc) = serde_yaml::from_str::<Value>(text) else {
+        return Vec::new();
+    };
+    let Some(root) = doc.as_mapping() else {
+        return Vec::new();
+    };
+    let proxy_key = if map_get(root, "proxy-groups").is_some() {
+        "proxies"
+    } else if map_get(root, "Proxy Group").is_some() {
+        "Proxy"
+    } else {
+        return Vec::new();
+    };
+    let Some(proxies) = parse_proxies(root, proxy_key) else {
+        return Vec::new();
+    };
+    let mut weak: Vec<String> = Vec::new();
+    let mut strong: Vec<String> = Vec::new();
+    let mut seen: HashSet<String> = HashSet::new();
+    for proxy in &proxies {
+        let Some(server) = proxy.server.as_deref() else {
+            continue;
+        };
+        if !seen.insert(server.to_string()) {
+            continue;
+        }
+        let is_strong = regions::classify_name(&proxy.name)
+            .is_some_and(|matched| matched.strength == regions::MatchStrength::Strong);
+        if is_strong {
+            strong.push(server.to_string());
+        } else {
+            weak.push(server.to_string());
+        }
+    }
+    weak.extend(strong);
+    weak
 }
 
 /// Parse a Clash-family YAML body and rewrite region groups/selector members.
@@ -1019,14 +1054,18 @@ proxy-groups:
         // Weak name (in) disagreed with geo TR and yields to high-confidence geo under name_first.
         assert_eq!(group_members(&doc, "🇹🇷 土耳其节点"), vec!["TR Istanbul", "node-in-01"]);
 
-        let mut cfg_geo = RegionPolicyConfig::default();
-        cfg_geo.conflict = ConflictPolicy::GeoFirst;
+        let cfg_geo = RegionPolicyConfig {
+            conflict: ConflictPolicy::GeoFirst,
+            ..RegionPolicyConfig::default()
+        };
         let (doc, _) = process(sample_yaml(), &geo, &cfg_geo);
         let doc = doc.expect("rewritten");
         assert_eq!(group_members(&doc, "🇮🇳 印度节点"), vec!["🇭🇰 HK 01"]);
 
-        let mut cfg_off = RegionPolicyConfig::default();
-        cfg_off.geo_fallback = false;
+        let cfg_off = RegionPolicyConfig {
+            geo_fallback: false,
+            ..RegionPolicyConfig::default()
+        };
         let (doc, report) = process(sample_yaml(), &geo, &cfg_off);
         let doc = doc.expect("rewritten");
         assert_eq!(report.source_counts.server_geo, 0);
@@ -1050,5 +1089,20 @@ proxy-groups:
         let custom = group_members(&doc, "自定义组");
         assert!(custom.contains(&"🇩🇪 德国节点".to_string()));
         assert_eq!(custom.last().map(String::as_str), Some("DIRECT"));
+    }
+
+    #[test]
+    fn custom_priority_controls_new_group_order() {
+        let cfg = RegionPolicyConfig {
+            priority: vec!["TR".into(), "IN".into(), "DE".into()],
+            ..RegionPolicyConfig::default()
+        };
+        let outcome = process_clash_yaml(sample_yaml().as_bytes(), &HashMap::new(), &cfg);
+        let doc: Value = serde_yaml::from_slice(outcome.body.as_deref().unwrap()).unwrap();
+        let names = group_names(&doc);
+        let tr = names.iter().position(|name| name == "🇹🇷 土耳其节点").unwrap();
+        let ind = names.iter().position(|name| name == "🇮🇳 印度节点").unwrap();
+        let de = names.iter().position(|name| name == "🇩🇪 德国节点").unwrap();
+        assert!(tr < ind && ind < de, "{names:?}");
     }
 }

@@ -39,6 +39,7 @@ import type {
   NodeMaskStatus,
   NodeMaskTask,
   PaginatedResponse,
+  RegionDiagnosticEntry,
   RequestLogRecord,
   RoutingSettings,
   ShortLinkCreateInput,
@@ -212,6 +213,8 @@ export const api = {
   nodeMaskTask: (id: number) => request<NodeMaskTask>(`/api/admin/node-mask/tasks/${id}`),
 
   getSettings: () => request<RuntimeSettings>("/api/admin/settings"),
+  regionDiagnostics: () =>
+    request<{ entries: RegionDiagnosticEntry[] }>("/api/admin/region-diagnostics"),
   saveSettings: (settings: RuntimeSettings) =>
     request<RuntimeSettings>("/api/admin/settings", {
       method: "PUT",

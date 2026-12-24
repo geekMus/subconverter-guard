@@ -1002,17 +1002,51 @@ async fn apply_builtin_region_policy(
         priority: settings.region_priority.clone(),
         geo_fallback: settings.region_policy_geo_fallback,
     };
-    let geo = std::collections::HashMap::new();
-    let mut outcome = crate::region_policy::process_clash_yaml(&response.body, &geo, &config);
-    outcome.report.rule_id = Some(rule.id.to_string());
-    if let Some(reason) = outcome.report.fallback_reason.as_deref() {
-        if matches!(reason, "parse_failed" | "serialize_failed" | "body_too_large" | "not_utf8") {
-            state
-                .metrics
-                .region_policy_errors_total
-                .fetch_add(1, Ordering::Relaxed);
+    let mut enrichment = crate::node_geo::GeoEnrichment::default();
+    if settings.region_policy_geo_fallback && !settings.geo_mode.trim().eq_ignore_ascii_case("off") {
+        let candidates = crate::region_policy::collect_geo_candidates(&response.body, &config);
+        if !candidates.is_empty() {
+            let budget = std::time::Duration::from_millis(crate::node_geo::ENRICH_TIMEOUT_MS);
+            match tokio::time::timeout(
+                budget,
+                state.node_geo.enrich(&candidates, &state.geo, &settings),
+            )
+            .await
+            {
+                Ok(result) => enrichment = result,
+                Err(_) => {
+                    enrichment.degraded = true;
+                    state
+                        .metrics
+                        .region_geo_timeouts_total
+                        .fetch_add(1, Ordering::Relaxed);
+                }
+            }
         }
     }
+    let mut outcome =
+        crate::region_policy::process_clash_yaml(&response.body, &enrichment.decisions, &config);
+    outcome.report.rule_id = Some(rule.id.to_string());
+    outcome.report.geo_lookups = enrichment.lookups;
+    outcome.report.geo_cache_hits = enrichment.cache_hits;
+    outcome.report.geo_degraded = enrichment.degraded;
+    state
+        .metrics
+        .region_geo_lookups_total
+        .fetch_add(enrichment.lookups as u64, Ordering::Relaxed);
+    state
+        .metrics
+        .region_geo_cache_hits_total
+        .fetch_add(enrichment.cache_hits as u64, Ordering::Relaxed);
+    if let Some(reason) = outcome.report.fallback_reason.as_deref()
+        && matches!(reason, "parse_failed" | "serialize_failed" | "body_too_large" | "not_utf8")
+    {
+        state
+            .metrics
+            .region_policy_errors_total
+            .fetch_add(1, Ordering::Relaxed);
+    }
+    state.record_region_diagnostic(outcome.report.clone());
     if let Some(rewritten) = outcome.body {
         response.body = Bytes::from(rewritten);
         response.headers.retain(|(key, _)| {

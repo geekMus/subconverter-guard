@@ -77,6 +77,7 @@ pub fn asset_hash(rule: &BuiltinRule) -> &'static str {
             .map(|rule| {
                 let mut hasher = Sha256::new();
                 hasher.update(rule.static_config.as_bytes());
+                hasher.update(rule.synced_at.as_bytes());
                 (rule.id, hex::encode(hasher.finalize()))
             })
             .collect()
@@ -105,9 +106,6 @@ pub fn rule_from_route_path(path: &str) -> Option<&'static BuiltinRule> {
     rule_from_config_url(path)
 }
 
-pub fn canonical_builtin_config_url(rule_id: &str) -> Option<String> {
-    rule_by_id(rule_id).map(BuiltinRule::canonical_config_url)
-}
 
 /// Default built-in remote-config entry injected on fresh installs and merged
 /// once into existing saved settings.
@@ -190,29 +188,45 @@ mod tests {
     #[test]
     fn fetch_mode_selects_self_or_mirror_predictably() {
         let rule = rule_by_id(SUBGATE_ONLINE_FULL_CF_ID).unwrap();
-        let mut settings = RuntimeSettings::default();
-        settings.public_base_url = String::new();
-        assert_eq!(upstream_fetch_url(rule, &settings), rule.upstream_source);
-        assert_eq!(public_config_url(rule, &settings), rule.canonical_config_url());
+        let defaults = RuntimeSettings::default();
+        assert_eq!(upstream_fetch_url(rule, &defaults), rule.upstream_source);
+        assert_eq!(public_config_url(rule, &defaults), rule.canonical_config_url());
 
-        settings.public_base_url = "https://sub.example.com/".into();
+        let hosted = RuntimeSettings {
+            public_base_url: "https://sub.example.com/".into(),
+            ..RuntimeSettings::default()
+        };
         assert_eq!(
-            upstream_fetch_url(rule, &settings),
+            upstream_fetch_url(rule, &hosted),
             format!("https://sub.example.com{}", rule.route_path())
         );
         assert_eq!(
-            public_config_url(rule, &settings),
+            public_config_url(rule, &hosted),
             format!("https://sub.example.com{}", rule.route_path())
         );
-        settings.builtin_fetch_mode = "mirror".into();
-        assert_eq!(upstream_fetch_url(rule, &settings), rule.upstream_source);
-        settings.builtin_fetch_mode = "self_hosted".into();
+        let mirror = RuntimeSettings {
+            public_base_url: "https://sub.example.com/".into(),
+            builtin_fetch_mode: "mirror".into(),
+            ..RuntimeSettings::default()
+        };
+        assert_eq!(upstream_fetch_url(rule, &mirror), rule.upstream_source);
+        let self_hosted = RuntimeSettings {
+            public_base_url: "https://sub.example.com/".into(),
+            builtin_fetch_mode: "self_hosted".into(),
+            ..RuntimeSettings::default()
+        };
         assert_eq!(
-            upstream_fetch_url(rule, &settings),
+            upstream_fetch_url(rule, &self_hosted),
             format!("https://sub.example.com{}", rule.route_path())
         );
-        settings.public_base_url = String::new();
-        assert_eq!(upstream_fetch_url(rule, &settings), rule.upstream_source);
+        let self_hosted_without_base = RuntimeSettings {
+            builtin_fetch_mode: "self_hosted".into(),
+            ..RuntimeSettings::default()
+        };
+        assert_eq!(
+            upstream_fetch_url(rule, &self_hosted_without_base),
+            rule.upstream_source
+        );
     }
 
     #[test]

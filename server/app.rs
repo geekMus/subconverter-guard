@@ -38,6 +38,13 @@ use crate::short_links::{
 };
 use crate::upstream::{BackendPool, build_pool_from_records, probe_backend};
 
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RegionDiagnosticEntry {
+    pub ts: i64,
+    pub report: crate::region_policy::RegionPolicyReport,
+}
+
 #[derive(Default)]
 pub struct Metrics {
     pub requests_total: AtomicU64,
@@ -58,6 +65,7 @@ pub struct Metrics {
     pub region_policy_unmatched_total: AtomicU64,
     pub region_geo_lookups_total: AtomicU64,
     pub region_geo_cache_hits_total: AtomicU64,
+    pub region_geo_timeouts_total: AtomicU64,
     pub latency_buckets: [AtomicU64; 9],
     pub latency_sum_ms: AtomicU64,
     pub latency_count: AtomicU64,
@@ -84,7 +92,9 @@ pub struct AppState {
     pub http: Client,
     pub outbound: crate::net_guard::OutboundClient,
     pub geo: Arc<IpGeoResolver>,
+    pub node_geo: Arc<crate::node_geo::NodeGeoResolver>,
     pub log_tx: broadcast::Sender<RequestLogRecord>,
+    region_diagnostics: Arc<Mutex<std::collections::VecDeque<RegionDiagnosticEntry>>>,
     pub pool: Arc<BackendPool>,
     pub cache: Arc<ResponseCache>,
     pub alerts: Arc<AlertManager>,
@@ -154,7 +164,9 @@ impl AppState {
             http,
             outbound,
             geo,
+            node_geo: Arc::new(crate::node_geo::NodeGeoResolver::new()),
             log_tx,
+            region_diagnostics: Arc::new(Mutex::new(std::collections::VecDeque::new())),
             pool,
             cache: Arc::new(ResponseCache::new()),
             alerts,
@@ -182,6 +194,25 @@ impl AppState {
         if let Ok(mut guard) = self.trusted_proxies.write() {
             *guard = Arc::new(trusted);
         }
+    }
+
+    pub fn record_region_diagnostic(&self, report: crate::region_policy::RegionPolicyReport) {
+        if let Ok(mut guard) = self.region_diagnostics.lock() {
+            guard.push_front(RegionDiagnosticEntry {
+                ts: now_ms(),
+                report,
+            });
+            while guard.len() > 24 {
+                guard.pop_back();
+            }
+        }
+    }
+
+    pub fn region_diagnostics(&self) -> Vec<RegionDiagnosticEntry> {
+        self.region_diagnostics
+            .lock()
+            .map(|guard| guard.iter().cloned().collect())
+            .unwrap_or_default()
     }
 
     pub fn get_trusted_proxies(&self) -> Arc<TrustedProxySet> {
@@ -2279,6 +2310,7 @@ pub fn build_admin_router(state: AppState) -> Router {
             get(admin::list_subscriptions_handler),
         )
         .route("/api/admin/ip-geo", get(admin::ip_geo_handler))
+        .route("/api/admin/region-diagnostics", get(admin::region_diagnostics_handler))
         .route(
             "/api/admin/config/export",
             get(admin::export_config_handler),
@@ -5875,7 +5907,7 @@ rules:
             axum::serve(upstream_listener, upstream_router).await.unwrap();
         });
 
-        let (state, public_base, _admin_base, client) = test_admin_state().await;
+        let (state, public_base, admin_base, client) = test_admin_state().await;
         seed_test_backend(&state, "mock", &format!("http://{upstream_addr}"), "");
 
         let config = "https://rules.subgate.invalid/__sg/rules/subgate-online-full-cf.ini";
@@ -5912,6 +5944,194 @@ rules:
 
         assert_eq!(state.metrics.region_policy_applied_total.load(Ordering::Relaxed), 1);
         assert_eq!(state.metrics.region_policy_groups_created_total.load(Ordering::Relaxed), 3);
+
+        let diagnostics: serde_json::Value = client
+            .get(format!("{admin_base}/api/admin/region-diagnostics"))
+            .bearer_auth("test-admin-secret")
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        let entries = diagnostics["entries"].as_array().unwrap();
+        assert_eq!(entries.len(), 1);
+        let report = &entries[0]["report"];
+        assert_eq!(report["ruleId"], "subgate-online-full-cf");
+        assert_eq!(report["countryCounts"]["DE"], 1);
+        assert_eq!(report["countryCounts"]["TR"], 1);
+        assert_eq!(report["countryCounts"]["IN"], 1);
+        assert_eq!(report["groupsCreated"].as_array().unwrap().len(), 3);
+        assert_eq!(report["sourceCounts"]["fallback"], 0);
+        let raw = diagnostics.to_string();
+        assert!(!raw.contains("🇩🇪 德国 01"));
+        assert!(!raw.contains("de.example.com"));
+    }
+
+    #[tokio::test]
+    async fn builtin_rule_region_policy_uses_local_geo_fallback() {
+        let fixture = r#"proxies:
+  - name: "专线 01"
+    type: vless
+    server: 81.2.69.142
+    port: 443
+proxy-groups:
+  - name: "🚀 节点选择"
+    type: select
+    proxies: ["🇭🇰 香港节点", "DIRECT"]
+  - name: "🇭🇰 香港节点"
+    type: url-test
+    proxies: []
+    url: http://www.gstatic.com/generate_204
+    interval: 300
+rules:
+  - MATCH,🚀 节点选择
+"#;
+        let upstream_router = Router::new()
+            .route("/version", axum_get(|| async { "subconverter v0.9.0 mock" }))
+            .route(
+                "/sub",
+                axum_get(move || async move {
+                    Response::builder()
+                        .status(StatusCode::OK)
+                        .header("content-type", "text/yaml; charset=utf-8")
+                        .body(Body::from(fixture))
+                        .unwrap()
+                }),
+            );
+        let upstream_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let upstream_addr = upstream_listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            axum::serve(upstream_listener, upstream_router).await.unwrap();
+        });
+        let (state, public_base, _admin_base, client) = test_admin_state().await;
+        seed_test_backend(&state, "mock", &format!("http://{upstream_addr}"), "");
+        let db_path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("server/tests/fixtures/GeoIP2-City-Test.mmdb")
+            .to_string_lossy()
+            .into_owned();
+        let mut settings = (*state.get_settings()).clone();
+        settings.geo_mode = "local".into();
+        settings.geo_local_db_path = db_path;
+        settings.region_policy_geo_fallback = true;
+        state.set_settings(settings);
+
+        let mut serializer = url::form_urlencoded::Serializer::new(String::new());
+        serializer.append_pair("target", "clash");
+        serializer.append_pair("url", "https://sub.example.com/sub");
+        serializer.append_pair(
+            "config",
+            "https://rules.subgate.invalid/__sg/rules/subgate-online-full-cf.ini",
+        );
+        let query = serializer.finish();
+        let res = client
+            .get(format!("{public_base}/sub?{query}"))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        let body = res.text().await.unwrap();
+        assert!(body.contains("🇬🇧 英国节点"), "{body}");
+        assert!(body.contains("专线 01"), "{body}");
+        assert_eq!(state.metrics.region_geo_lookups_total.load(Ordering::Relaxed), 1);
+        assert_eq!(
+            state.metrics.region_geo_cache_hits_total.load(Ordering::Relaxed),
+            0
+        );
+
+        let cached = client
+            .get(format!("{public_base}/sub?{query}"))
+            .send()
+            .await
+            .unwrap();
+        assert!(cached.text().await.unwrap().contains("🇬🇧 英国节点"));
+        assert_eq!(state.metrics.region_geo_lookups_total.load(Ordering::Relaxed), 1);
+        assert_eq!(
+            state.metrics.region_geo_cache_hits_total.load(Ordering::Relaxed),
+            1
+        );
+
+        let mut settings = (*state.get_settings()).clone();
+        settings.region_policy_geo_fallback = false;
+        state.set_settings(settings);
+        let disabled = client
+            .get(format!("{public_base}/sub?{query}"))
+            .send()
+            .await
+            .unwrap()
+            .text()
+            .await
+            .unwrap();
+        assert!(disabled.contains("🌐 其他节点"), "{disabled}");
+        assert!(!disabled.contains("🇬🇧 英国节点"), "{disabled}");
+    }
+
+    #[tokio::test]
+    async fn region_policy_settings_validate_and_persist() {
+        let (state, public_base, admin_base, client) = test_admin_state().await;
+        let auth = |req: reqwest::RequestBuilder| req.bearer_auth("test-admin-secret");
+        let mut settings: serde_json::Value = auth(
+            client.get(format!("{admin_base}/api/admin/settings")),
+        )
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+        settings["publicBaseUrl"] = json!("https://sub.example.com");
+        settings["builtinFetchMode"] = json!("mirror");
+        settings["regionPolicyGeoFallback"] = json!(false);
+        settings["regionPolicyConflict"] = json!("geo_first");
+        settings["regionPriority"] = json!(["tr", " IN ", "TR"]);
+        let saved: serde_json::Value = auth(
+            client.put(format!("{admin_base}/api/admin/settings")),
+        )
+        .json(&settings)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+        assert_eq!(saved["publicBaseUrl"], "https://sub.example.com");
+        assert_eq!(saved["builtinFetchMode"], "mirror");
+        assert_eq!(saved["regionPolicyGeoFallback"], false);
+        assert_eq!(saved["regionPolicyConflict"], "geo_first");
+        assert_eq!(saved["regionPriority"], json!(["TR", "IN"]));
+
+        let public_config: serde_json::Value = client
+            .get(format!("{public_base}/api/public/config"))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(
+            public_config["remoteConfigs"][0]["options"][0]["value"],
+            "https://sub.example.com/__sg/rules/subgate-online-full-cf.ini"
+        );
+
+        for (key, value) in [
+            ("regionPriority", json!(["ZZ"])),
+            ("builtinFetchMode", json!("invalid")),
+            ("regionPolicyConflict", json!("invalid")),
+            ("publicBaseUrl", json!("https://sub.example.com/path")),
+        ] {
+            let mut bad = saved.clone();
+            bad[key] = value;
+            let rejected = auth(client.put(format!("{admin_base}/api/admin/settings")))
+                .json(&bad)
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(rejected.status(), StatusCode::BAD_REQUEST, "{key}");
+        }
+        assert_eq!(
+            state.get_settings().region_priority,
+            vec!["TR".to_string(), "IN".to_string()]
+        );
     }
 
     #[tokio::test]
