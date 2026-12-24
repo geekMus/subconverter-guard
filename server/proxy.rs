@@ -66,7 +66,10 @@ fn is_blocked_forward_header(name: &str) -> bool {
         "x-real-ip",
         "forwarded",
         "user-agent",
+        // Strip the legacy anti-nesting marker and the internal depth marker
+        // supplied by clients; forwarding adds its own depth value.
         "x-subgate-hop",
+        "x-subgate-depth",
         "referer",
     ];
     BLOCKED
@@ -538,6 +541,8 @@ async fn dispatch_upstream(
         .map(|(name, value)| (name.clone(), value.clone()))
         .collect();
     let user_agent_header = upstream_user_agent(headers);
+    let forward_depth = crate::short_links::request_forward_depth(headers).saturating_add(1);
+    let forward_depth_header = forward_depth.to_string();
     let request_body: Option<Bytes> =
         if *method != Method::GET && *method != Method::HEAD && !body_bytes.is_empty() {
             Some(Bytes::copy_from_slice(body_bytes))
@@ -600,7 +605,10 @@ async fn dispatch_upstream(
                 req_builder = req_builder.header("user-agent", user_agent);
             }
             req_builder = req_builder
-                .header(crate::short_links::SUBGATE_HOP_HEADER, "1")
+                .header(
+                    crate::short_links::SUBGATE_DEPTH_HEADER,
+                    forward_depth_header.as_str(),
+                )
                 .header("x-forwarded-for", client_ip)
                 .header("x-real-ip", client_ip);
             if let Some(body) = &request_body {
@@ -1288,20 +1296,23 @@ async fn handle_guarded_request(
             .unwrap();
     }
 
-    if headers.contains_key(crate::short_links::SUBGATE_HOP_HEADER) {
+    let forward_depth = crate::short_links::request_forward_depth(headers);
+    if forward_depth > crate::short_links::MAX_SUBGATE_FORWARD_DEPTH {
         return mask_block_response(
             state,
             &meta,
             StatusCode::BAD_REQUEST,
-            "不支持嵌套调用本站转换接口，请直接填写原始订阅地址",
+            "转换请求嵌套层级过深，请检查后端配置是否形成循环",
         );
     }
-    if let Some(message) = crate::short_links::find_self_referential_source_request(
+    if let Some(message) = crate::short_links::find_source_cycle_request(
+        path,
         query_raw,
         headers,
         &settings,
         Some(&state.config.host),
         Some(state.config.port),
+        &state.db,
     ) {
         return mask_block_response(state, &meta, StatusCode::BAD_REQUEST, message);
     }

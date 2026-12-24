@@ -341,9 +341,25 @@ pub fn create_or_reuse_public_short_link(
     ))
 }
 
-/// 内部标记头：网关转发到后端或网关代拉订阅时附加，后端抓取订阅若指回本站
-/// 会把该请求头带回公网入口，入口据此拒绝嵌套调用。
-pub const SUBGATE_HOP_HEADER: &str = "x-subgate-hop";
+/// Internal forwarding depth header used between Subgate gateways to bound
+/// accidental backend loops without blocking legitimate subconverter chaining.
+pub const SUBGATE_DEPTH_HEADER: &str = "x-subgate-depth";
+/// Maximum number of Subgate -> Subgate forwarding hops accepted for one request.
+pub const MAX_SUBGATE_FORWARD_DEPTH: u32 = 16;
+/// Maximum recursive url / config resolution depth while checking for cycles.
+const MAX_SOURCE_NESTING_DEPTH: usize = 16;
+const SOURCE_CYCLE_MESSAGE: &str = "检测到 url / config 形成循环嵌套，请检查订阅地址是否指向自身";
+const SOURCE_NESTING_TOO_DEEP_MESSAGE: &str =
+    "订阅链接嵌套层级过深，请检查 url / config 是否形成循环引用";
+
+/// Parse the internal forwarding depth from an incoming request header.
+pub fn request_forward_depth(headers: &axum::http::HeaderMap) -> u32 {
+    headers
+        .get(SUBGATE_DEPTH_HEADER)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.trim().parse::<u32>().ok())
+        .unwrap_or(0)
+}
 
 fn normalize_host(raw: &str) -> String {
     raw.trim().trim_matches(['[', ']']).to_ascii_lowercase()
@@ -438,20 +454,14 @@ pub fn own_gateway_authorities(
     out
 }
 
-fn is_self_referential_path(path: &str) -> bool {
-    let trimmed = path.trim();
-    let starts = |prefix: &str| {
-        trimmed
-            .as_bytes()
-            .get(..prefix.len())
-            .is_some_and(|head| head.eq_ignore_ascii_case(prefix.as_bytes()))
-    };
-    trimmed.eq_ignore_ascii_case("/sub")
-        || starts("/d/")
-        || starts("/__sg/f/")
-        || trimmed.eq_ignore_ascii_case("/sub2clashr")
-        || trimmed.eq_ignore_ascii_case("/surge2clash")
-        || trimmed.eq_ignore_ascii_case("/convert")
+fn is_gateway_source_path(lower_path: &str) -> bool {
+    matches!(
+        lower_path,
+        "/sub" | "/convert" | "/sub2clashr" | "/surge2clash"
+    ) || lower_path == "/d"
+        || lower_path.starts_with("/d/")
+        || lower_path == "/__sg/f"
+        || lower_path.starts_with("/__sg/f/")
 }
 
 fn decode_source_query_cow(value: &str) -> std::borrow::Cow<'_, str> {
@@ -466,98 +476,243 @@ fn decode_source_query_cow(value: &str) -> std::borrow::Cow<'_, str> {
     }
 }
 
-/// 判断查询参数中的 url / config 是否指向本站转换入口（短链、/sub、脱敏回调等）。
-/// 返回 Some(错误提示) 表示应当拒绝。
-fn find_self_referential_with(
-    query_raw: &str,
-    mut build_authorities: impl FnMut() -> Vec<String>,
-) -> Option<&'static str> {
-    const MESSAGE: &str = "订阅地址不能填写本站转换链接或短链，请直接填写原始订阅地址";
-    let mut cached_authorities: Option<Vec<String>> = None;
-    for (key, value) in url::form_urlencoded::parse(query_raw.as_bytes()) {
-        let is_url_key = key.eq_ignore_ascii_case("url");
-        if !is_url_key && !key.eq_ignore_ascii_case("config") {
-            continue;
+enum OwnSourceRef {
+    Leaf,
+    ShortCode(String),
+    Conversion { path: String, query: String },
+}
+
+fn canonical_query_key(query: &str) -> String {
+    let mut pairs: Vec<(String, String)> = url::form_urlencoded::parse(query.as_bytes())
+        .map(|(key, value)| (key.to_ascii_lowercase(), value.into_owned()))
+        .collect();
+    pairs.sort();
+    pairs
+        .into_iter()
+        .map(|(key, value)| format!("{key}={value}"))
+        .collect::<Vec<_>>()
+        .join("&")
+}
+
+struct SourceCycleChecker<F, G>
+where
+    F: FnMut() -> Vec<String>,
+    G: FnMut(&str) -> Option<String>,
+{
+    build_authorities: F,
+    lookup_short_link: G,
+    own_authorities: Option<Vec<String>>,
+    active: std::collections::HashSet<String>,
+    safe: std::collections::HashSet<String>,
+}
+
+impl<F, G> SourceCycleChecker<F, G>
+where
+    F: FnMut() -> Vec<String>,
+    G: FnMut(&str) -> Option<String>,
+{
+    fn own_authorities(&mut self) -> &[String] {
+        if self.own_authorities.is_none() {
+            self.own_authorities = Some((self.build_authorities)());
         }
-        let decoded = decode_source_query_cow(&value);
-        for part in decoded.split('|') {
-            let part = part.trim();
-            if part.is_empty() {
+        self.own_authorities.as_deref().unwrap_or(&[])
+    }
+
+    fn classify(&mut self, raw: &str) -> Option<OwnSourceRef> {
+        let trimmed = raw.trim();
+        if trimmed.is_empty() {
+            return None;
+        }
+        let (lower_path, query) =
+            if trimmed.starts_with("http://") || trimmed.starts_with("https://") {
+                let parsed = Url::parse(trimmed).ok()?;
+                if !matches!(parsed.scheme(), "http" | "https") {
+                    return None;
+                }
+                let lower_path = parsed.path().to_ascii_lowercase();
+                if !is_gateway_source_path(&lower_path) {
+                    return None;
+                }
+                let host = parsed.host_str()?;
+                let authority = authority_with_port(host, parsed.port())?;
+                if !self
+                    .own_authorities()
+                    .iter()
+                    .any(|item| item == &authority)
+                {
+                    return None;
+                }
+                (lower_path, parsed.query().unwrap_or("").to_string())
+            } else if trimmed.starts_with('/') && !trimmed.starts_with("//") {
+                let (path, query) = match trimmed.split_once('?') {
+                    Some((path, query)) => (path, query.to_string()),
+                    None => (trimmed, String::new()),
+                };
+                let lower_path = path.to_ascii_lowercase();
+                if !is_gateway_source_path(&lower_path) {
+                    return None;
+                }
+                (lower_path, query)
+            } else {
+                return None;
+            };
+
+        if matches!(
+            lower_path.as_str(),
+            "/sub" | "/convert" | "/sub2clashr" | "/surge2clash"
+        ) {
+            Some(OwnSourceRef::Conversion {
+                path: lower_path,
+                query,
+            })
+        } else if let Some(rest) = lower_path.strip_prefix("/d/") {
+            let segment = rest.split('/').next().unwrap_or("");
+            match normalize_lookup_code(segment) {
+                Some(code) => Some(OwnSourceRef::ShortCode(code)),
+                None => Some(OwnSourceRef::Leaf),
+            }
+        } else {
+            Some(OwnSourceRef::Leaf)
+        }
+    }
+
+    fn visit_query(
+        &mut self,
+        path: &str,
+        query: &str,
+        depth: usize,
+    ) -> Result<(), &'static str> {
+        let id = format!("{}?{}", path.to_ascii_lowercase(), canonical_query_key(query));
+        if self.active.contains(&id) {
+            return Err(SOURCE_CYCLE_MESSAGE);
+        }
+        if self.safe.contains(&id) {
+            return Ok(());
+        }
+        if depth > MAX_SOURCE_NESTING_DEPTH {
+            return Err(SOURCE_NESTING_TOO_DEEP_MESSAGE);
+        }
+        self.active.insert(id.clone());
+        let mut outcome: Result<(), &'static str> = Ok(());
+        for (key, value) in url::form_urlencoded::parse(query.as_bytes()) {
+            let is_url_key = key.eq_ignore_ascii_case("url");
+            if !is_url_key && !key.eq_ignore_ascii_case("config") {
                 continue;
             }
-            let source = if is_url_key {
-                if let Some(rest) = part.strip_prefix("tag:") {
-                    if let Some((_, link)) = rest.split_once(',') {
-                        link.trim()
+            let decoded = decode_source_query_cow(&value);
+            for part in decoded.split('|') {
+                let part = part.trim();
+                if part.is_empty() {
+                    continue;
+                }
+                let source = if is_url_key {
+                    if let Some(rest) = part.strip_prefix("tag:") {
+                        if let Some((_, link)) = rest.split_once(',') {
+                            link.trim()
+                        } else {
+                            part
+                        }
                     } else {
                         part
                     }
                 } else {
                     part
+                };
+                if source.is_empty() || source.starts_with("data:") {
+                    continue;
                 }
-            } else {
-                part
-            };
-            if source.is_empty() || source.starts_with("data:") {
-                continue;
-            }
-            if source.starts_with("/d/")
-                || source == "/sub"
-                || source.starts_with("/sub?")
-                || source.starts_with("/__sg/f/")
-            {
-                return Some(MESSAGE);
-            }
-            let Ok(parsed) = Url::parse(source) else {
-                continue;
-            };
-            if !matches!(parsed.scheme(), "http" | "https") {
-                continue;
-            }
-            if !is_self_referential_path(parsed.path()) {
-                continue;
-            }
-            let Some(host) = parsed.host_str() else {
-                continue;
-            };
-            let authority = authority_with_port(host, parsed.port());
-            if let Some(authority) = authority {
-                if cached_authorities.is_none() {
-                    cached_authorities = Some(build_authorities());
+                match self.classify(source) {
+                    None | Some(OwnSourceRef::Leaf) => {}
+                    Some(OwnSourceRef::ShortCode(code)) => {
+                        if let Some(target) = (self.lookup_short_link)(&code) {
+                            let (target_path, target_query) = split_target_path(&target);
+                            if let Err(err) =
+                                self.visit_query(target_path, target_query, depth + 1)
+                            {
+                                outcome = Err(err);
+                                break;
+                            }
+                        }
+                    }
+                    Some(OwnSourceRef::Conversion { path, query }) => {
+                        if let Err(err) = self.visit_query(&path, &query, depth + 1) {
+                            outcome = Err(err);
+                            break;
+                        }
+                    }
                 }
-                if cached_authorities
-                    .as_ref()
-                    .is_some_and(|own| own.iter().any(|item| item == &authority))
-                {
-                    return Some(MESSAGE);
-                }
+            }
+            if outcome.is_err() {
+                break;
             }
         }
+        self.active.remove(&id);
+        if outcome.is_ok() {
+            self.safe.insert(id);
+        }
+        outcome
     }
-    None
 }
 
-pub fn find_self_referential_source(
-    query_raw: &str,
-    own_authorities: &[String],
+fn active_short_link_target(db: &GuardDatabase, code: &str) -> Option<String> {
+    let link = db.get_short_link_by_code(code).ok().flatten()?;
+    if !link.enabled || link.expires_at <= crate::db::now_ms() {
+        return None;
+    }
+    Some(link.target_path)
+}
+
+fn find_source_cycle_with(
+    root_path: &str,
+    root_query: &str,
+    build_authorities: impl FnMut() -> Vec<String>,
+    lookup_short_link: impl FnMut(&str) -> Option<String>,
 ) -> Option<&'static str> {
-    let mut cached: Option<&[String]> = Some(own_authorities);
-    find_self_referential_with(query_raw, || {
-        cached.take().unwrap_or_default().to_vec()
-    })
+    let mut checker = SourceCycleChecker {
+        build_authorities,
+        lookup_short_link,
+        own_authorities: None,
+        active: std::collections::HashSet::new(),
+        safe: std::collections::HashSet::new(),
+    };
+    checker.visit_query(root_path, root_query, 0).err()
 }
 
-/// 请求热路径版本：仅当查询参数中确实出现指向本站路径的绝对地址时才构建自身授权列表。
-pub fn find_self_referential_source_request(
+/// Check whether a short-link target's url / config references form a cycle.
+/// Finite nesting through this site's own short links or conversion endpoints is allowed.
+pub fn find_source_cycle_for_target(
+    target_path: &str,
+    own_authorities: &[String],
+    db: &GuardDatabase,
+) -> Option<&'static str> {
+    let (path, query) = split_target_path(target_path);
+    let mut cached: Option<&[String]> = Some(own_authorities);
+    find_source_cycle_with(
+        path,
+        query,
+        || cached.take().unwrap_or_default().to_vec(),
+        |code| active_short_link_target(db, code),
+    )
+}
+
+/// Request hot-path cycle check: builds own authorities only when a source
+/// URL points at a conversion-like path, and follows active local short links.
+#[allow(clippy::too_many_arguments)]
+pub fn find_source_cycle_request(
+    request_path: &str,
     query_raw: &str,
     headers: &axum::http::HeaderMap,
     settings: &crate::models::RuntimeSettings,
     bind_host: Option<&str>,
     bind_port: Option<u16>,
+    db: &GuardDatabase,
 ) -> Option<&'static str> {
-    find_self_referential_with(query_raw, || {
-        own_gateway_authorities(headers, settings, bind_host, bind_port)
-    })
+    find_source_cycle_with(
+        request_path,
+        query_raw,
+        || own_gateway_authorities(headers, settings, bind_host, bind_port),
+        |code| active_short_link_target(db, code),
+    )
 }
 
 #[cfg(test)]
@@ -635,38 +790,104 @@ mod tests {
     }
 
     #[test]
-    fn self_referential_subscription_sources_are_rejected() {
+    fn finite_source_nesting_is_allowed() {
         let own = vec!["sub.example.com".to_string(), "127.0.0.1:27100".to_string()];
-        for bad in [
-            "target=clash&url=https%3A%2F%2Fsub.example.com%2Fd%2Fabc12345",
-            "target=clash&url=http%3A%2F%2F127.0.0.1%3A27100%2Fsub%3Ftarget%3Dclash%26url%3Dx",
-            "target=clash&url=https%3A%2F%2Fsub.example.com%2F__sg%2Ff%2Ftoken",
-            "target=clash&url=https%3A%2F%2Fprovider.example.com%2Fapi%7Ctag%3AHK%2Chttps%3A%2F%2Fsub.example.com%2Fd%2Fabc",
-            "target=clash&url=%2Fd%2Fabc12345",
-            "target=clash&url=https%3A%2F%2Fprovider.example.com%2Fsub&config=https%3A%2F%2Fsub.example.com%2Fsub%3Fx%3D1",
-        ] {
-            assert!(
-                find_self_referential_source(bad, &own).is_some(),
-                "should reject {bad}"
-            );
-        }
+        let none = |_code: &str| None;
         for ok in [
             "target=clash&url=https%3A%2F%2Fprovider.example.com%2Fsub%3Ftoken%3Dabc",
             "target=clash&url=https%3A%2F%2Fprovider.example.com%2Fd%2Fabc",
+            "target=clash&url=data%3Atext%2Fplain%3Bbase64%2CAAAA",
             "target=clash&url=https%3A%2F%2Fsub.example.com%2Fapi%2Fv1%2Fsubscribe%3Ftoken%3Dabc",
             "target=clash&url=https%3A%2F%2Fsub.example.com%3A8443%2Fd%2Fabc",
-            "target=clash&url=data%3Atext%2Fplain%3Bbase64%2CAAAA",
+            "target=clash&url=%2Fd%2Fabc12345",
+            "target=clash&url=https%3A%2F%2Fsub.example.com%2F__sg%2Ff%2Ftoken",
+            "target=clash&url=https%3A%2F%2Fsub.example.com%2Fsub%3Ftarget%3Dclash%26url%3Dhttps%253A%252F%252Fprovider.example.com%252Fsub",
         ] {
-            assert!(
-                find_self_referential_source(ok, &own).is_none(),
+            assert_eq!(
+                find_source_cycle_with("/sub", ok, || own.clone(), none),
+                None,
                 "should allow {ok}"
             );
         }
+        let lookup = |code: &str| {
+            (code == "abc12345")
+                .then(|| "/sub?target=clash&url=https%3A%2F%2Fprovider.example.com%2Fsub".to_string())
+        };
+        let finite = "target=clash&url=https%3A%2F%2Fsub.example.com%2Fd%2Fabc12345";
+        assert_eq!(
+            find_source_cycle_with("/sub", finite, || own.clone(), lookup),
+            None
+        );
         let mut headers = axum::http::HeaderMap::new();
         headers.insert("host", axum::http::HeaderValue::from_static("Sub.Example.com"));
         let settings = crate::models::RuntimeSettings::default();
-        let authorities = own_gateway_authorities(&headers, &settings, Some("0.0.0.0"), Some(27100));
+        let authorities =
+            own_gateway_authorities(&headers, &settings, Some("0.0.0.0"), Some(27100));
         assert!(authorities.contains(&"sub.example.com".to_string()));
         assert!(authorities.contains(&"127.0.0.1:27100".to_string()));
+    }
+
+    #[test]
+    fn cyclic_source_nesting_is_rejected() {
+        let own = vec!["sub.example.com".to_string()];
+        let mut links = std::collections::HashMap::new();
+        links.insert(
+            "self1",
+            "/sub?target=clash&url=https%3A%2F%2Fsub.example.com%2Fd%2Fself1",
+        );
+        links.insert(
+            "c1",
+            "/sub?target=clash&url=https%3A%2F%2Fsub.example.com%2Fd%2Fc2",
+        );
+        links.insert(
+            "c2",
+            "/sub?target=clash&url=https%3A%2F%2Fsub.example.com%2Fd%2Fc1",
+        );
+        let lookup = |code: &str| links.get(code).map(|value| value.to_string());
+        for bad in [
+            "target=clash&url=https%3A%2F%2Fsub.example.com%2Fd%2Fself1",
+            "target=clash&url=%2Fd%2Fself1",
+            "target=clash&url=https%3A%2F%2Fprovider.example.com%2Fsub%7Ctag%3AHK%2Chttps%3A%2F%2Fsub.example.com%2Fd%2Fc1",
+        ] {
+            assert_eq!(
+                find_source_cycle_with("/sub", bad, || own.clone(), lookup),
+                Some(SOURCE_CYCLE_MESSAGE),
+                "should reject {bad}"
+            );
+        }
+
+        let mut chain = std::collections::HashMap::new();
+        let total = MAX_SOURCE_NESTING_DEPTH + 3;
+        for index in 0..total {
+            let next = if index + 1 == total {
+                "https%3A%2F%2Fprovider.example.com%2Fsub".to_string()
+            } else {
+                format!("https%3A%2F%2Fsub.example.com%2Fd%2Fd{}", index + 1)
+            };
+            chain.insert(
+                format!("d{index}"),
+                format!("/sub?target=clash&url={next}"),
+            );
+        }
+        let lookup_chain = |code: &str| chain.get(code).cloned();
+        assert_eq!(
+            find_source_cycle_with(
+                "/sub",
+                "target=clash&url=https%3A%2F%2Fsub.example.com%2Fd%2Fd0",
+                || own.clone(),
+                lookup_chain
+            ),
+            Some(SOURCE_NESTING_TOO_DEEP_MESSAGE)
+        );
+    }
+
+    #[test]
+    fn request_forward_depth_is_parsed() {
+        assert_eq!(request_forward_depth(&axum::http::HeaderMap::new()), 0);
+        let mut headers = axum::http::HeaderMap::new();
+        headers.insert(SUBGATE_DEPTH_HEADER, axum::http::HeaderValue::from_static(" 3 "));
+        assert_eq!(request_forward_depth(&headers), 3);
+        headers.insert(SUBGATE_DEPTH_HEADER, axum::http::HeaderValue::from_static("bad"));
+        assert_eq!(request_forward_depth(&headers), 0);
     }
 }

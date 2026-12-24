@@ -2536,8 +2536,12 @@
     "en": "Backend returned HTTP {}"
   },
   {
-    "zh": "不支持嵌套调用本站转换接口，请直接填写原始订阅地址",
-    "en": "Nested calls to this site's conversion endpoint are not supported; enter the original subscription URL directly"
+    "zh": "检测到 url / config 形成循环嵌套，请检查订阅地址是否指向自身",
+    "en": "Detected circular nesting in url / config; check whether the subscription URL points to itself"
+  },
+  {
+    "zh": "订阅链接嵌套层级过深，请检查 url / config 是否形成循环引用",
+    "en": "Subscription nesting is too deep; check whether url / config forms a circular reference"
   },
   {
     "zh": "节点脱敏模式开启时暂不支持该接口",
@@ -2660,8 +2664,8 @@
     "en": "Short code conflict; try again"
   },
   {
-    "zh": "订阅地址不能填写本站转换链接或短链，请直接填写原始订阅地址",
-    "en": "Do not enter this site's conversion link or short link as the subscription URL; enter the original subscription URL directly"
+    "zh": "转换请求嵌套层级过深，请检查后端配置是否形成循环",
+    "en": "Conversion request nesting is too deep; check whether backend configuration forms a loop"
   },
   {
     "zh": "快照解压失败：{error}",

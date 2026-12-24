@@ -3492,6 +3492,7 @@ async fn fetch_mask_source(
     idx: usize,
     spec: &SourceSpec,
     user_agent: Option<axum::http::HeaderValue>,
+    forward_depth: u32,
 ) -> MaskSourceFetch {
     if is_direct_link_scheme(&spec.source) {
         return Ok((spec.source.as_bytes().to_vec(), None));
@@ -3514,7 +3515,10 @@ async fn fetch_mask_source(
     }
     req = req
         .header("accept", "*/*")
-        .header(crate::short_links::SUBGATE_HOP_HEADER, "1");
+        .header(
+            crate::short_links::SUBGATE_DEPTH_HEADER,
+            forward_depth.to_string(),
+        );
     let resp = req
         .send()
         .await
@@ -3579,10 +3583,11 @@ pub async fn prepare_masked_request(
     service.tracker.set_source_count(task_id, specs.len());
 
     let user_agent = upstream_user_agent(headers);
+    let forward_depth = crate::short_links::request_forward_depth(headers).saturating_add(1);
     let fetched: Vec<MaskSourceFetch> = if specs.len() <= 1 {
         let mut results = Vec::with_capacity(specs.len());
         for (idx, spec) in specs.iter().enumerate() {
-            results.push(fetch_mask_source(idx, spec, user_agent.clone()).await);
+            results.push(fetch_mask_source(idx, spec, user_agent.clone(), forward_depth).await);
         }
         results
     } else {
@@ -3590,7 +3595,9 @@ pub async fn prepare_masked_request(
         for (idx, spec) in specs.iter().enumerate() {
             let spec = spec.clone();
             let ua = user_agent.clone();
-            set.spawn(async move { (idx, fetch_mask_source(idx, &spec, ua).await) });
+            set.spawn(async move {
+                (idx, fetch_mask_source(idx, &spec, ua, forward_depth).await)
+            });
         }
         let mut slots: Vec<Option<MaskSourceFetch>> =
             (0..specs.len()).map(|_| None).collect();
@@ -4239,7 +4246,6 @@ mod tests {
                         .to_string();
                     let fetched = fetch_client()
                         .get(&callback_url)
-                        .header(crate::short_links::SUBGATE_HOP_HEADER, "1")
                         .send()
                         .await
                         .unwrap()
@@ -4413,27 +4419,40 @@ mod tests {
         assert!(credential["restored"].as_u64().unwrap() >= 1);
         assert!(state.node_mask.task_json(u64::MAX).is_none());
 
-        let nested_url = format!("http://{public_addr}/d/abc12345");
+        let loop_url = format!("http://{public_addr}/d/loop12345");
         let nested_query = url::form_urlencoded::Serializer::new(String::new())
             .append_pair("target", "clash")
-            .append_pair("url", &nested_url)
+            .append_pair("url", &loop_url)
             .finish();
+        let loop_target = format!("/sub?{nested_query}");
+        let now = crate::db::now_ms();
+        state
+            .db
+            .insert_short_link(
+                "loop12345",
+                &loop_target,
+                "cycle",
+                90,
+                now + 86_400_000,
+                now,
+            )
+            .unwrap();
         let nested = client
             .get(format!("http://{public_addr}/sub?{nested_query}"))
             .send()
             .await
             .unwrap();
         assert_eq!(nested.status(), StatusCode::BAD_REQUEST);
-        assert!(nested.text().await.unwrap().contains("不能填写本站转换链接"));
+        assert!(nested.text().await.unwrap().contains("循环嵌套"));
 
-        let hop = client
+        let legacy_hop = client
             .get(format!("http://{public_addr}/sub?{query}"))
             .header("x-subgate-hop", "1")
             .send()
             .await
             .unwrap();
-        assert_eq!(hop.status(), StatusCode::BAD_REQUEST);
-        assert_eq!(sub_hits.load(Ordering::SeqCst), 1);
+        assert_eq!(legacy_hop.status(), StatusCode::OK);
+        assert_eq!(sub_hits.load(Ordering::SeqCst), 2);
     }
 
 }

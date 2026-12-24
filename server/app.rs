@@ -32,7 +32,7 @@ use crate::proxy::{
     is_guarded_path,
 };
 use crate::short_links::{
-    CreateShortLinkError, create_or_reuse_public_short_link, find_self_referential_source,
+    CreateShortLinkError, create_or_reuse_public_short_link, find_source_cycle_for_target,
     normalize_lookup_code, normalize_short_link_target, own_gateway_authorities,
     split_target_path,
 };
@@ -1224,8 +1224,7 @@ async fn create_public_short_link(
             Some(&state.config.host),
             Some(state.config.port),
         );
-        let (_, query) = split_target_path(&normalized);
-        if let Some(message) = find_self_referential_source(query, &own) {
+        if let Some(message) = find_source_cycle_for_target(&normalized, &own, &state.db) {
             return json_error_response(StatusCode::BAD_REQUEST, message);
         }
     }
@@ -5315,6 +5314,233 @@ mod tests {
         assert!(log.get("routeRule").is_none());
         assert!(log.get("routeReason").is_none());
         assert!(["backend-a", "backend-b"].contains(&log["backendName"].as_str().unwrap_or("")));
+    }
+
+    #[tokio::test]
+    async fn subgate_can_chain_as_backend_with_bounded_cycle_guard() {
+        use std::collections::HashMap;
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use axum::Router;
+        use axum::extract::Query;
+        use axum::http::HeaderMap;
+        use axum::routing::get as axum_get;
+        use tokio::net::TcpListener;
+
+        let mock_body = "proxies:\n  - name: chained-node\n    type: vless\n    server: chain.example.com\n    port: 443\n";
+        let calls = std::sync::Arc::new(AtomicUsize::new(0));
+        let seen = std::sync::Arc::new(std::sync::Mutex::new((
+            String::new(),
+            String::new(),
+            String::new(),
+        )));
+        let calls_route = std::sync::Arc::clone(&calls);
+        let seen_route = std::sync::Arc::clone(&seen);
+        let upstream_router = Router::new()
+            .route("/version", axum_get(|| async { "subconverter v0.9.0 mock" }))
+            .route(
+                "/sub",
+                axum_get(
+                    move |Query(query): Query<HashMap<String, String>>, headers: HeaderMap| {
+                        let calls = std::sync::Arc::clone(&calls_route);
+                        let seen = std::sync::Arc::clone(&seen_route);
+                        async move {
+                            calls.fetch_add(1, Ordering::SeqCst);
+                            *seen.lock().unwrap() = (
+                                query.get("target").cloned().unwrap_or_default(),
+                                headers
+                                    .get("x-subgate-hop")
+                                    .and_then(|value| value.to_str().ok())
+                                    .unwrap_or("")
+                                    .to_string(),
+                                headers
+                                    .get("x-subgate-depth")
+                                    .and_then(|value| value.to_str().ok())
+                                    .unwrap_or("")
+                                    .to_string(),
+                            );
+                            Response::builder()
+                                .status(StatusCode::OK)
+                                .header("content-type", "text/yaml; charset=utf-8")
+                                .header(
+                                    "subscription-userinfo",
+                                    "upload=1; download=2; total=3; expire=1893456000",
+                                )
+                                .body(Body::from(mock_body))
+                                .unwrap()
+                        }
+                    },
+                ),
+            );
+        let upstream_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let upstream_addr = upstream_listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            axum::serve(upstream_listener, upstream_router).await.unwrap();
+        });
+
+        let make_state = |backend_url: Option<&str>| {
+            let mut cfg = ServerConfig::from_env();
+            cfg.host = "127.0.0.1".into();
+            cfg.port = 0;
+            cfg.db_path = ":memory:".into();
+            cfg.dev_frontend_url = None;
+            cfg.dev_public_url = None;
+            cfg.default_settings.rate_limit_enabled = false;
+            cfg.default_settings.snapshot_enabled = false;
+            cfg.default_settings.geo_mode = "off".into();
+            cfg.default_settings.short_link_enabled = true;
+            cfg.default_settings.short_link_create_per_minute = 20;
+            let state = AppState::new(cfg).unwrap();
+            if let Some(url) = backend_url {
+                seed_test_backend(&state, "upstream", url, "");
+            }
+            state
+        };
+
+        let state_b = make_state(Some(&format!("http://{upstream_addr}")));
+        let (public_b, _admin_b) = spawn_dual(state_b.clone()).await;
+        let state_a = make_state(Some(&public_b));
+        let (public_a, _admin_a) = spawn_dual(state_a.clone()).await;
+        let client = Client::new();
+
+        // Subgate B's /version is accepted by the normal backend probe.
+        let backend = state_a.pool.backends().into_iter().next().expect("backend");
+        let probe = crate::upstream::probe_backend(&state_a.http, &backend)
+            .await
+            .expect("subgate backend probe should succeed");
+        assert!(
+            probe.0.to_ascii_lowercase().contains("subgate"),
+            "unexpected probe version: {}",
+            probe.0
+        );
+
+        let encode = |pairs: &[(&str, &str)]| {
+            let mut serializer = url::form_urlencoded::Serializer::new(String::new());
+            for (key, value) in pairs {
+                serializer.append_pair(key, value);
+            }
+            serializer.finish()
+        };
+        let source = "https://example.com/sub";
+        let query = encode(&[
+            ("target", "auto"),
+            ("url", source),
+            ("config", "https://example.com/config.ini"),
+        ]);
+        let chained = client
+            .get(format!("{public_a}/sub?{query}"))
+            .header("user-agent", "FlClash/0.8.80")
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(chained.status(), StatusCode::OK);
+        let body = chained.text().await.unwrap();
+        assert!(body.contains("chained-node"), "{body}");
+        let (seen_target, seen_hop, seen_depth) = seen.lock().unwrap().clone();
+        assert_eq!(seen_target, "clash");
+        assert!(seen_hop.is_empty(), "legacy hop header leaked: {seen_hop}");
+        assert_eq!(seen_depth, "2");
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
+
+        // The legacy x-subgate-hop marker no longer blocks an upstream Subgate.
+        let legacy = client
+            .get(format!(
+                "{public_b}/sub?{}",
+                encode(&[("target", "clash"), ("url", source)])
+            ))
+            .header("x-subgate-hop", "1")
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(legacy.status(), StatusCode::OK);
+        assert_eq!(calls.load(Ordering::SeqCst), 2);
+
+        // Forwarding depth is bounded before cache/singleflight work.
+        let too_deep = client
+            .get(format!(
+                "{public_a}/sub?{}",
+                encode(&[("target", "clash"), ("url", source)])
+            ))
+            .header("x-subgate-depth", "17")
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(too_deep.status(), StatusCode::BAD_REQUEST);
+        assert!(too_deep.text().await.unwrap().contains("嵌套层级过深"));
+
+        // Finite nesting through this site's own short link remains allowed.
+        let now = crate::db::now_ms();
+        let finite_url = format!("{public_a}/d/finite12");
+        state_a
+            .db
+            .insert_short_link(
+                "finite12",
+                "/sub?target=clash&url=https%3A%2F%2Fexample.com%2Fsub",
+                "finite",
+                90,
+                now + 86_400_000,
+                now,
+            )
+            .unwrap();
+        let finite = client
+            .get(format!(
+                "{public_a}/sub?{}",
+                encode(&[("target", "clash"), ("url", &finite_url)])
+            ))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(finite.status(), StatusCode::OK);
+        assert!(finite.text().await.unwrap().contains("chained-node"));
+        let create_finite = client
+            .post(format!("{public_a}/api/public/short-links"))
+            .json(&json!({
+                "targetPath": format!("/sub?{}", encode(&[("target", "clash"), ("url", &finite_url)]))
+            }))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(create_finite.status(), StatusCode::CREATED);
+
+        // A self-referencing short link is still rejected to avoid infinite recursion.
+        let loop_url = format!("{public_a}/d/loop1234");
+        let loop_query = encode(&[("target", "clash"), ("url", &loop_url)]);
+        state_a
+            .db
+            .insert_short_link(
+                "loop1234",
+                &format!("/sub?{loop_query}"),
+                "cycle",
+                90,
+                now + 86_400_000,
+                now,
+            )
+            .unwrap();
+        for (url, expected) in [
+            (format!("{public_a}/d/loop1234"), "循环嵌套"),
+            (
+                format!(
+                    "{public_a}/sub?{}",
+                    encode(&[("target", "clash"), ("url", &loop_url)])
+                ),
+                "循环嵌套",
+            ),
+        ] {
+            let cyclic = client.get(url).send().await.unwrap();
+            assert_eq!(cyclic.status(), StatusCode::BAD_REQUEST);
+            assert!(cyclic.text().await.unwrap().contains(expected));
+        }
+        let create_cycle = client
+            .post(format!("{public_a}/api/public/short-links"))
+            .json(&json!({
+                "targetPath": format!("/sub?{}", encode(&[("target", "clash"), ("url", &loop_url)]))
+            }))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(create_cycle.status(), StatusCode::BAD_REQUEST);
+        assert!(create_cycle.text().await.unwrap().contains("循环嵌套"));
+        // Rejected cyclic requests must not have reached any backend.
+        assert_eq!(calls.load(Ordering::SeqCst), 3);
     }
 
     #[derive(Clone)]
