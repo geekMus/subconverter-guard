@@ -277,7 +277,11 @@
   .st-root {
     min-height: 100vh;
     min-height: 100dvh;
-    background: var(--st-canvas);
+    background-color: var(--st-canvas);
+    background-image:
+      radial-gradient(ellipse 66% 48% at 0% 0%, color-mix(in srgb, var(--st-brand) 9%, transparent), transparent 72%),
+      radial-gradient(ellipse 56% 42% at 100% 100%, color-mix(in srgb, var(--st-teal) 6%, transparent), transparent 74%);
+    background-attachment: fixed;
     color: var(--st-ink);
     font-family: var(--st-font-body);
     font-size: 13px;
@@ -2022,13 +2026,17 @@
 @layer components {
   /* ---------------- 视觉层次增强 ---------------- */
   .st-card {
-    border-radius: 11px;
-    box-shadow: var(--st-shadow-1);
+    border-color: color-mix(in srgb, var(--st-brand-line) 28%, var(--st-line));
+    border-radius: 12px;
+    background:
+      linear-gradient(145deg, color-mix(in srgb, var(--st-brand-soft) 42%, var(--st-bg)), var(--st-bg) 46%);
+    box-shadow: var(--st-shadow-2);
   }
   .st-card-head {
     align-items: center;
     padding: 11px 14px;
-    background: color-mix(in srgb, var(--st-bg-soft) 62%, var(--st-bg));
+    border-bottom-color: color-mix(in srgb, var(--st-brand-line) 18%, var(--st-line));
+    background: color-mix(in srgb, var(--st-brand-soft) 20%, var(--st-bg-soft));
   }
   .st-card-head-main {
     display: flex;
@@ -2585,7 +2593,7 @@
   /* ---------------- 版式与可读性优化 ---------------- */
   .st-sidebar,
   .st-topbar {
-    background: var(--st-chrome);
+    background: linear-gradient(180deg, color-mix(in srgb, var(--st-brand-soft) 12%, var(--st-chrome)), var(--st-chrome) 42%);
   }
   .st-sidebar {
     width: 232px;
@@ -2797,10 +2805,10 @@
 
   /* 卡片、分组与标题层级 */
   .st-card {
-    border-color: var(--st-line);
+    border-color: color-mix(in srgb, var(--st-brand-line) 25%, var(--st-line));
     border-radius: 12px;
-    background: var(--st-bg);
-    box-shadow: var(--st-shadow-1);
+    background: linear-gradient(145deg, color-mix(in srgb, var(--st-brand-soft) 42%, var(--st-bg)), var(--st-bg) 48%);
+    box-shadow: var(--st-shadow-2);
   }
   .st-card-head {
     padding: 12px 16px;

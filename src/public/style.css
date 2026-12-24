@@ -224,7 +224,10 @@ code {
   min-height: 100vh;
   min-height: 100dvh;
   overflow-x: clip;
-  background: var(--pub-page-bg);
+  background-color: var(--pub-page-bg);
+  background-image:
+    radial-gradient(ellipse 72% 48% at 0% 0%, color-mix(in srgb, var(--pub-accent) 10%, transparent), transparent 72%),
+    radial-gradient(ellipse 58% 38% at 100% 92%, color-mix(in srgb, var(--pub-ok) 7%, transparent), transparent 74%);
   color: var(--pub-ink);
 }
 
@@ -353,11 +356,11 @@ code {
   --el-card-bg-color: transparent;
   min-width: 0;
   overflow: hidden;
-  border: 1px solid var(--pub-line);
+  border: 1px solid color-mix(in srgb, var(--pub-accent) 16%, var(--pub-line));
   border-radius: 16px;
-  background: var(--pub-card-bg);
+  background: linear-gradient(145deg, color-mix(in srgb, var(--pub-accent-fog) 48%, var(--pub-card-bg)), var(--pub-card-bg) 40%);
   color: var(--pub-ink);
-  box-shadow: none;
+  box-shadow: 0 12px 34px -28px color-mix(in srgb, var(--pub-ink) 36%, transparent);
 }
 
 .pub-card.el-card .el-card__body {
