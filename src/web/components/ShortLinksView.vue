@@ -788,7 +788,7 @@ onBeforeUnmount(() => {
             <el-tag class="st-pill st-pill--dot" :class="statusClass(selected)">{{ statusLabel(selected) }}</el-tag>
             <el-tag class="st-pill">{{ t("有效期 {count} 天", { count: selected.ttlDays }) }}</el-tag>
             <el-tag class="st-pill">{{ t("访问 {count} 次", { count: selected.accessCount.toLocaleString() }) }}</el-tag>
-            <el-tag v-if="selected.note" class="st-pill">{{ selected.note }}</el-tag>
+            <el-tag v-if="selected.note" class="st-pill st-shortlink-note-pill">{{ selected.note }}</el-tag>
           </div>
 
           <section class="space-y-2.5">
@@ -839,10 +839,10 @@ onBeforeUnmount(() => {
 
           <section class="space-y-2.5">
             <p class="st-rule-title">{{ t("有效期与访问") }}</p>
-            <dl class="grid grid-cols-2 gap-3 rounded-card border border-line bg-soft p-4">
+            <dl class="grid grid-cols-1 gap-3 rounded-card border border-line bg-soft p-4 sm:grid-cols-2">
               <div>
                 <dt class="text-[12px] text-ink-3">{{ t("到期时间") }}</dt>
-                <dd class="mono mt-1 break-all text-[13px] text-ink">
+                <dd class="mono mt-1 break-words text-[13px] text-ink">
                   {{ formatFullTime(selected.expiresAt) }}
                   <span class="text-ink-3">{{ t("（{text}）", { text: remainingText(selected) }) }}</span>
                 </dd>
@@ -894,7 +894,7 @@ onBeforeUnmount(() => {
           </section>
         </div>
         <template #footer>
-          <div class="flex w-full flex-wrap items-center justify-between gap-2">
+          <div class="st-dialog-foot-split">
             <UiButton
               variant="danger-quiet"
               size="sm"
@@ -903,7 +903,7 @@ onBeforeUnmount(() => {
             >
               <Trash2 class="h-3.5 w-3.5" /> {{ t("删除") }}
             </UiButton>
-            <div class="flex flex-wrap items-center justify-end gap-2">
+            <div class="st-dialog-foot-actions">
               <UiButton variant="quiet" size="sm" :disabled="savingEdit || renewing" @click="closeDetail">{{ t("关闭") }}</UiButton>
               <UiButton variant="quiet" size="sm" :disabled="!selected || renewing || savingEdit" @click="renewSelected">
                 <RotateCcw class="h-3.5 w-3.5" :class="{ 'animate-spin': renewing }" />
@@ -1013,6 +1013,26 @@ onBeforeUnmount(() => {
   color: var(--st-ink);
   font-size: 13px;
   line-height: 1.55;
+}
+
+.el-tag.st-pill.st-shortlink-note-pill {
+  max-width: 100%;
+  height: auto;
+  min-height: 22px;
+  padding-top: 3px;
+  padding-bottom: 3px;
+  line-height: 1.35;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.el-tag.st-pill.st-shortlink-note-pill :deep(.el-tag__content) {
+  display: block;
+  min-width: 0;
+  line-height: inherit;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 @media (max-width: 1023px) {

@@ -1160,7 +1160,7 @@ onMounted(() => {
         </section>
       </div>
       <template #footer>
-        <div class="flex w-full flex-wrap items-center justify-between gap-2">
+        <div class="st-dialog-foot-split">
           <UiButton
             v-if="detailItem && banPayloadFor(detailItem)"
             variant="danger-quiet"
