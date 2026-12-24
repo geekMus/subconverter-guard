@@ -511,17 +511,13 @@ function clearDockerErrors(target: DockerFormErrors) {
   }
 }
 
-async function focusFieldError(formId: string) {
+async function scrollToFieldError(formId: string) {
   await nextTick();
   const form = document.getElementById(formId);
   if (!form) return;
   const target = form.querySelector<HTMLElement>(".st-field-invalid, .st-field-error");
   if (!target) return;
   target.scrollIntoView({ block: "center", behavior: "smooth" });
-  const focusable = target.matches("input, textarea, button")
-    ? target
-    : target.querySelector<HTMLElement>("input:not([type='hidden']), textarea, button");
-  focusable?.focus({ preventScroll: true });
 }
 
 async function scrollFormToTop(formId: string) {
@@ -685,7 +681,7 @@ async function submitInstall() {
   Object.assign(errors, dockerResult.errors);
   replaceErrors(installErrors, errors);
   if (Object.keys(errors).length > 0 || !dockerResult.config) {
-    await focusFieldError("converter-install-form");
+    await scrollToFieldError("converter-install-form");
     return;
   }
   const payload: Record<string, unknown> = {
@@ -711,7 +707,7 @@ async function submitInstall() {
     const field = serverFieldError(message, "install");
     if (field) {
       installErrors[field] = message;
-      await focusFieldError("converter-install-form");
+      await scrollToFieldError("converter-install-form");
     } else {
       installModal.error = message;
       await scrollFormToTop("converter-install-form");
@@ -913,7 +909,7 @@ async function submitConfig() {
   const result = validateDockerForm(configDockerForm);
   replaceErrors(configErrors, result.errors);
   if (!result.config) {
-    await focusFieldError("converter-config-form");
+    await scrollToFieldError("converter-config-form");
     return;
   }
   configModal.submitting = true;
@@ -928,7 +924,7 @@ async function submitConfig() {
     const field = serverFieldError(message, "config");
     if (field) {
       configErrors[field] = message;
-      await focusFieldError("converter-config-form");
+      await scrollToFieldError("converter-config-form");
     } else {
       configModal.error = message;
       await scrollFormToTop("converter-config-form");

@@ -110,11 +110,9 @@ const shortTtlDays = ref<number | null>(null);
 const shortError = ref("");
 const creatingShort = ref(false);
 const { isCopied, markCopied, clearCopyFeedback } = useCopyFeedback();
-const sourceRef = ref<{ focus: () => void } | null>(null);
 const parseOpen = ref(false);
 const parseInput = ref("");
 const parseError = ref("");
-const parseTextarea = ref<{ focus: () => void } | null>(null);
 type PubSelectControl = {
   toggleMenu?: (event?: Event) => void;
   blur?: () => void;
@@ -302,7 +300,6 @@ function ensureValid(): boolean {
     notify(Object.values(next)[0] ?? t("请检查填写内容"), "err");
     if (next.sourceSubUrl) {
       advancedOpen.value = false;
-      void nextTick(() => sourceRef.value?.focus());
     }
     if (next.interval) advancedOpen.value = true;
     return false;
@@ -586,7 +583,6 @@ onMounted(async () => {
               </div>
               <PubTextarea
                 id="source-url"
-                ref="sourceRef"
                 v-model="form.sourceSubUrl"
                 :rows="3"
                 class="pub-source-input"
@@ -1176,7 +1172,6 @@ onMounted(async () => {
       width="560px"
       align-center
       :title="t('解析链接')"
-      @opened="parseTextarea?.focus()"
     >
       <p class="pub-dialog-desc">
         {{ t("粘贴完整的订阅转换长链接，自动把参数填回表单。") }}
@@ -1184,7 +1179,6 @@ onMounted(async () => {
       <label class="pub-field-label" for="parse-input">{{ t("长链接") }}</label>
       <PubTextarea
         id="parse-input"
-        ref="parseTextarea"
         v-model="parseInput"
         :rows="7"
         class="pub-mono"

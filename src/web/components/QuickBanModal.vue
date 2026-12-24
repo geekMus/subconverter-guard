@@ -2,7 +2,7 @@
 import { t } from "@shared/i18n";
 import type { BlacklistInput, BlacklistType } from "@shared/types";
 import { ShieldBan } from "lucide-vue-next";
-import { computed, nextTick, ref, watch } from "vue";
+import { computed, ref, watch } from "vue";
 import { BLACKLIST_TYPE_META } from "../format";
 import UiButton from "./ui/UiButton.vue";
 import UiDialog from "./ui/UiDialog.vue";
@@ -32,7 +32,6 @@ const reason = ref("");
 const duration = ref<string>("permanent");
 const localError = ref("");
 const displayError = computed(() => localError.value || props.serverError.trim());
-const patternRef = ref<{ focus: () => void } | null>(null);
 
 const DURATION_OPTIONS = computed(() => [
   { label: t("1 小时"), value: "60" },
@@ -69,21 +68,10 @@ watch([type, pattern], () => {
   if (props.serverError) emit("clearError");
 });
 
-watch(
-  () => props.serverError,
-  async (message) => {
-    if (!message) return;
-    await nextTick();
-    patternRef.value?.focus();
-  },
-);
-
-async function handleSubmit() {
+function handleSubmit() {
   if (props.submitting) return;
   if (!pattern.value.trim()) {
     localError.value = t("请填写要拦截的内容");
-    await nextTick();
-    patternRef.value?.focus();
     return;
   }
   localError.value = "";
@@ -118,13 +106,11 @@ async function handleSubmit() {
         <label class="st-label st-label--required" for="quick-ban-pattern">{{ t("要拦截的内容") }}</label>
         <el-input
           id="quick-ban-pattern"
-          ref="patternRef"
           v-model="pattern"
           :placeholder="currentMeta.placeholder"
           class="mono"
           :class="{ 'st-field-invalid': Boolean(displayError) }"
           :aria-invalid="Boolean(displayError)"
-          autofocus
         />
         <p v-if="displayError" class="st-field-error" role="alert">{{ displayError }}</p>
       </div>

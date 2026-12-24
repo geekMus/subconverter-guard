@@ -40,16 +40,12 @@ function clearErrors(target: Record<string, string>) {
   for (const key of Object.keys(target)) delete target[key];
 }
 
-async function focusFirstError(scopeId: string) {
+async function scrollToFirstError(scopeId: string) {
   await nextTick();
   const root = document.getElementById(scopeId);
   const target = root?.querySelector<HTMLElement>(".st-field-invalid, .st-field-error");
   if (!target) return;
   target.scrollIntoView({ block: "center", behavior: "smooth" });
-  const focusable = target.matches("input, textarea, button")
-    ? target
-    : target.querySelector<HTMLElement>("input:not([type='hidden']), textarea, button");
-  focusable?.focus({ preventScroll: true });
 }
 
 watch(currentPassword, () => {
@@ -186,7 +182,7 @@ async function enableTotp() {
   totpCodeError.value = "";
   if (!/^\d{6}$/.test(code)) {
     totpCodeError.value = t("请输入 6 位验证码");
-    await focusFirstError("totp-enable-form");
+    await scrollToFirstError("totp-enable-form");
     return;
   }
   totpEnabling.value = true;
@@ -201,7 +197,7 @@ async function enableTotp() {
     const message = err instanceof Error ? err.message : t("未知错误");
     if (/验证码|verification code|totp/i.test(message)) {
       totpCodeError.value = message;
-      await focusFirstError("totp-enable-form");
+      await scrollToFirstError("totp-enable-form");
     } else {
       emit("notify", t("启用两步验证失败：{reason}", { reason: message }), "err");
     }
@@ -220,7 +216,7 @@ async function disableTotp() {
   clearErrors(totpDisableErrors);
   Object.assign(totpDisableErrors, errors);
   if (Object.keys(errors).length > 0) {
-    await focusFirstError("totp-disable-form");
+    await scrollToFirstError("totp-disable-form");
     return;
   }
   totpDisabling.value = true;
@@ -236,10 +232,10 @@ async function disableTotp() {
     clearErrors(totpDisableErrors);
     if (/当前密码|current password/i.test(message)) {
       totpDisableErrors.currentPassword = message;
-      await focusFirstError("totp-disable-form");
+      await scrollToFirstError("totp-disable-form");
     } else if (/验证码|verification code|totp/i.test(message)) {
       totpDisableErrors.code = message;
-      await focusFirstError("totp-disable-form");
+      await scrollToFirstError("totp-disable-form");
     } else {
       emit("notify", t("关闭两步验证失败：{reason}", { reason: message }), "err");
     }
@@ -329,7 +325,7 @@ async function changePassword() {
   Object.assign(passwordErrors, errors);
   passwordFormError.value = "";
   if (Object.keys(errors).length > 0) {
-    await focusFirstError("password-form");
+    await scrollToFirstError("password-form");
     return;
   }
   changingPassword.value = true;
@@ -351,7 +347,7 @@ async function changePassword() {
     if (field) {
       clearErrors(passwordErrors);
       passwordErrors[field] = message;
-      await focusFirstError("password-form");
+      await scrollToFirstError("password-form");
     } else {
       passwordFormError.value = message;
       await nextTick();

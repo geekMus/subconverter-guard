@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { t } from "@shared/i18n";
 import type { AuthState } from "@shared/types";
-import { nextTick, reactive, ref, watch } from "vue";
+import { reactive, ref, watch } from "vue";
 import { api, ApiError } from "../api";
 import { branding } from "../branding";
 import BrandMark from "./ui/BrandMark.vue";
@@ -20,8 +20,6 @@ const loading = ref(false);
 const error = ref("");
 const totp = ref("");
 const totpRequired = ref(false);
-const totpInput = ref<{ focus: () => void } | null>(null);
-const tokenInput = ref<{ focus: () => void } | null>(null);
 const fieldErrors = reactive<Record<string, string>>({});
 
 function clearFieldError(key: string) {
@@ -45,16 +43,12 @@ async function submit() {
     clearFieldError("totp");
     fieldErrors.token = t("请输入管理密码");
     error.value = "";
-    await nextTick();
-    tokenInput.value?.focus();
     return;
   }
   if (totpRequired.value && !totp.value.trim()) {
     clearFieldError("token");
     fieldErrors.totp = t("请输入两步验证码");
     error.value = "";
-    await nextTick();
-    totpInput.value?.focus();
     return;
   }
   loading.value = true;
@@ -69,12 +63,8 @@ async function submit() {
       if (err.totpRequired) {
         totpRequired.value = true;
         fieldErrors.totp = err.message;
-        await nextTick();
-        totpInput.value?.focus();
       } else if (err.status === 401) {
         fieldErrors.token = err.message;
-        await nextTick();
-        tokenInput.value?.focus();
       } else {
         error.value = err.message;
       }
@@ -116,7 +106,6 @@ async function submit() {
               <label for="admin-token" class="st-label st-label--required">{{ t("管理密码") }}</label>
               <el-input
                 id="admin-token"
-                ref="tokenInput"
                 v-model="token"
                 type="password"
                 show-password
@@ -125,7 +114,6 @@ async function submit() {
                 class="st-login-input"
                 :class="{ 'st-field-invalid': Boolean(fieldErrors.token) }"
                 :aria-invalid="Boolean(fieldErrors.token)"
-                autofocus
               />
               <p v-if="fieldErrors.token" class="st-field-error" role="alert">{{ fieldErrors.token }}</p>
             </div>
@@ -134,7 +122,6 @@ async function submit() {
               <label for="admin-totp" class="st-label st-label--required">{{ t("两步验证码") }}</label>
               <el-input
                 id="admin-totp"
-                ref="totpInput"
                 v-model="totp"
                 type="text"
                 inputmode="numeric"
