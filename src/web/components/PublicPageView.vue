@@ -49,6 +49,7 @@ import {
   Star,
   Tag,
   Trash2,
+  TriangleAlert,
   Upload,
   X,
 } from "lucide-vue-next";
@@ -562,6 +563,145 @@ function remoteItemError(item: RemoteConfigItem): string {
     seen.add(text);
   }
   return "";
+}
+
+type RemoteConfigIssueSeverity = "warning" | "error";
+
+interface RemoteConfigIssue {
+  key: "duplicate-url" | "duplicate-label" | "invalid";
+  severity: RemoteConfigIssueSeverity;
+  badge: string;
+  message: string;
+}
+
+interface RemoteConfigIssueInfo {
+  issues: RemoteConfigIssue[];
+  severity: RemoteConfigIssueSeverity;
+}
+
+const remoteConfigEntryIssues = computed(() => {
+  const urlCounts = new Map<string, number>();
+  const labelCounts = new Map<string, number>();
+  const groupKey = (value: string) => value.trim();
+  for (const item of form.remoteConfigs) {
+    const group = groupKey(item.group);
+    const url = item.url.trim();
+    const label = item.label.trim().toLowerCase();
+    if (url) {
+      const key = `${group}\u0000${url}`;
+      urlCounts.set(key, (urlCounts.get(key) ?? 0) + 1);
+    }
+    if (label) {
+      const key = `${group}\u0000${label}`;
+      labelCounts.set(key, (labelCounts.get(key) ?? 0) + 1);
+    }
+  }
+  const map = new Map<number, RemoteConfigIssueInfo>();
+  form.remoteConfigs.forEach((item, index) => {
+    const issues: RemoteConfigIssue[] = [];
+    const error = remoteItemError(item);
+    if (error) {
+      issues.push({ key: "invalid", severity: "error", badge: t("配置异常"), message: error });
+    }
+    const group = groupKey(item.group);
+    const url = item.url.trim();
+    const label = item.label.trim().toLowerCase();
+    if (url) {
+      const count = urlCounts.get(`${group}\u0000${url}`) ?? 1;
+      if (count > 1) {
+        issues.push({
+          key: "duplicate-url",
+          severity: "warning",
+          badge: t("重复地址"),
+          message: t("同分组内存在 {count} 项相同地址，建议合并或删除其中一项。", { count }),
+        });
+      }
+    }
+    if (label) {
+      const count = labelCounts.get(`${group}\u0000${label}`) ?? 1;
+      if (count > 1) {
+        issues.push({
+          key: "duplicate-label",
+          severity: "warning",
+          badge: t("同名配置"),
+          message: t("同分组内存在 {count} 项相同名称，建议修改名称以便区分。", { count }),
+        });
+      }
+    }
+    if (issues.length > 0) {
+      map.set(index, {
+        issues,
+        severity: issues.some((issue) => issue.severity === "error") ? "error" : "warning",
+      });
+    }
+  });
+  return map;
+});
+
+const remoteConfigIssues = computed(() => {
+  const groups = new Map<string, { count: number; severity: RemoteConfigIssueSeverity }>();
+  let totalItems = 0;
+  let duplicateItems = 0;
+  let invalidItems = 0;
+  remoteConfigEntryIssues.value.forEach((info, index) => {
+    const item = form.remoteConfigs[index];
+    if (!item) return;
+    totalItems += 1;
+    if (info.issues.some((issue) => issue.key === "invalid")) invalidItems += 1;
+    if (info.issues.some((issue) => issue.key !== "invalid")) duplicateItems += 1;
+    const current = groups.get(item.group);
+    if (!current) {
+      groups.set(item.group, { count: 1, severity: info.severity });
+    } else {
+      current.count += 1;
+      if (info.severity === "error") current.severity = "error";
+    }
+  });
+  return { totalItems, duplicateItems, invalidItems, groups };
+});
+
+const remoteConfigIssueSummary = computed(() => {
+  const { duplicateItems, invalidItems } = remoteConfigIssues.value;
+  if (duplicateItems > 0 && invalidItems > 0) {
+    return t(
+      "包含 {duplicates} 项重复项与 {invalid} 项校验异常；重复项建议合并或删除，校验异常需修复后才能保存。",
+      { duplicates: duplicateItems, invalid: invalidItems },
+    );
+  }
+  if (duplicateItems > 0) {
+    return t("同分组内存在相同名称或相同地址的配置，建议合并或删除，避免公开页出现重复选项。");
+  }
+  return t("存在校验未通过的配置，修复后才能保存。");
+});
+
+const firstIssueGroup = computed(() => {
+  for (const group of allGroups.value) {
+    if (remoteConfigIssues.value.groups.has(group.name)) return group.name;
+  }
+  return "";
+});
+
+function entryIssues(entry: RemoteConfigEntry): RemoteConfigIssue[] {
+  return remoteConfigEntryIssues.value.get(entry.index)?.issues ?? [];
+}
+
+function entryIssueSeverity(entry: RemoteConfigEntry): RemoteConfigIssueSeverity | "" {
+  return remoteConfigEntryIssues.value.get(entry.index)?.severity ?? "";
+}
+
+function groupIssueCount(name: string): number {
+  return remoteConfigIssues.value.groups.get(name)?.count ?? 0;
+}
+
+function groupIssueSeverity(name: string): RemoteConfigIssueSeverity {
+  return remoteConfigIssues.value.groups.get(name)?.severity ?? "warning";
+}
+
+function focusFirstIssueGroup() {
+  const group = firstIssueGroup.value;
+  if (!group) return;
+  if (remoteConfigSearch.value) remoteConfigSearch.value = "";
+  activeGroupName.value = group;
 }
 
 const configDialogOpen = ref(false);
@@ -1782,6 +1922,14 @@ onMounted(() => {
                 <div class="st-public-section-title-row">
                   <h3>{{ t("远程配置") }}</h3>
                   <el-tag class="st-pill st-pill--compact">{{ t("{groups} 组 · {items} 项", { groups: allGroups.length, items: form.remoteConfigs.length }) }}</el-tag>
+                  <span
+                    v-if="remoteConfigIssues.totalItems > 0"
+                    class="st-rc-issue-pill"
+                    :class="{ 'is-error': remoteConfigIssues.invalidItems > 0 }"
+                  >
+                    <TriangleAlert class="h-3 w-3" aria-hidden="true" />
+                    {{ t("{count} 项需处理", { count: remoteConfigIssues.totalItems }) }}
+                  </span>
                 </div>
                 <p>{{ t("管理公开页可选的远程配置模板，按分组展示并默认选中指定项。") }}</p>
               </div>
@@ -1824,6 +1972,32 @@ onMounted(() => {
               <span class="st-rc-default-label" :title="defaultItem.label">{{ defaultItem.label }}</span>
             </div>
 
+            <div
+              v-if="remoteConfigIssues.totalItems > 0"
+              class="st-rc-issue-banner"
+              :class="{ 'is-error': remoteConfigIssues.invalidItems > 0 }"
+              :role="remoteConfigIssues.invalidItems > 0 ? 'alert' : 'status'"
+            >
+              <span class="st-rc-issue-banner-icon" aria-hidden="true">
+                <TriangleAlert class="h-4 w-4" />
+              </span>
+              <div class="st-rc-issue-banner-copy">
+                <p class="st-rc-issue-banner-title">
+                  {{ t("发现 {count} 项配置需要处理", { count: remoteConfigIssues.totalItems }) }}
+                </p>
+                <p class="st-rc-issue-banner-desc">{{ remoteConfigIssueSummary }}</p>
+              </div>
+              <UiButton
+                type="button"
+                variant="quiet"
+                size="sm"
+                class="st-rc-issue-banner-action"
+                @click="focusFirstIssueGroup"
+              >
+                {{ t("查看问题分组") }}
+              </UiButton>
+            </div>
+
             <div v-if="allGroups.length" class="st-rc-layout">
               <UiScrollArea as="nav" class="st-rc-groups" axis="y" :aria-label="t('远程配置分组')">
                 <template v-if="visibleGroups.length">
@@ -1838,6 +2012,16 @@ onMounted(() => {
                   >
                     <span class="st-rc-group-btn__name">{{ group.name }}</span>
                     <span class="st-rc-group-btn__meta">
+                      <span
+                        v-if="groupIssueCount(group.name) > 0"
+                        class="st-rc-group-issue"
+                        :class="{ 'is-error': groupIssueSeverity(group.name) === 'error' }"
+                        :title="t('{count} 项配置需要处理', { count: groupIssueCount(group.name) })"
+                        :aria-label="t('{count} 项配置需要处理', { count: groupIssueCount(group.name) })"
+                      >
+                        <TriangleAlert class="h-3 w-3" aria-hidden="true" />
+                        <span>{{ groupIssueCount(group.name) }}</span>
+                      </span>
                       <Star
                         v-if="isDefaultGroup(group.name)"
                         class="st-rc-default-star"
@@ -1855,7 +2039,17 @@ onMounted(() => {
               <section v-if="activeGroup" class="st-rc-panel" :aria-label="t('分组 {name}', { name: activeGroup.name })">
                 <header class="st-rc-panel-head">
                   <div class="st-rc-panel-title">
-                    <h4>{{ activeGroup.name }}</h4>
+                    <div class="st-rc-panel-title-row">
+                      <h4>{{ activeGroup.name }}</h4>
+                      <span
+                        v-if="groupIssueCount(activeGroup.name) > 0"
+                        class="st-rc-panel-issue"
+                        :class="{ 'is-error': groupIssueSeverity(activeGroup.name) === 'error' }"
+                      >
+                        <TriangleAlert class="h-3 w-3" aria-hidden="true" />
+                        {{ t("{count} 项需处理", { count: groupIssueCount(activeGroup.name) }) }}
+                      </span>
+                    </div>
                     <p>
                       {{
                         activeGroup.matched < activeGroup.total
@@ -1924,6 +2118,12 @@ onMounted(() => {
                     v-for="entry in activeGroup.entries"
                     :key="entry.index"
                     class="st-rc-item"
+                    :class="{
+                      'has-issue': entryIssues(entry).length > 0,
+                      'has-warning': entryIssueSeverity(entry) === 'warning',
+                      'has-error': entryIssueSeverity(entry) === 'error',
+                    }"
+                    :data-issue-index="entry.index"
                   >
                     <div class="st-rc-item-main">
                       <div class="st-rc-item-title">
@@ -1944,6 +2144,18 @@ onMounted(() => {
                         </span>
                       </div>
                       <p class="st-rc-item-url mono" :title="entry.item.url">{{ entry.item.url }}</p>
+                      <ul v-if="entryIssues(entry).length > 0" class="st-rc-item-issues">
+                        <li
+                          v-for="issue in entryIssues(entry)"
+                          :key="issue.key"
+                          class="st-rc-item-issue"
+                          :class="issue.severity === 'error' ? 'is-error' : 'is-warning'"
+                        >
+                          <TriangleAlert class="h-3 w-3 shrink-0" aria-hidden="true" />
+                          <span class="st-rc-item-issue-badge">{{ issue.badge }}</span>
+                          <span class="st-rc-item-issue-text">{{ issue.message }}</span>
+                        </li>
+                      </ul>
                     </div>
                     <div class="st-rc-item-actions">
                       <div class="st-rc-move-item" role="group" :aria-label="t('调整配置顺序')">
@@ -3596,6 +3808,124 @@ onMounted(() => {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.st-rc-issue-pill {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+  padding: 0 8px;
+  border: 1px solid color-mix(in srgb, var(--st-warn) 32%, var(--st-line));
+  border-radius: 999px;
+  background: var(--st-warn-soft);
+  color: var(--st-warn);
+  font-family: var(--st-font-display);
+  font-size: 10.5px;
+  font-weight: 650;
+  line-height: 1;
+  white-space: nowrap;
+}
+.st-rc-issue-pill.is-error {
+  border-color: color-mix(in srgb, var(--st-danger) 34%, var(--st-line));
+  background: var(--st-danger-soft);
+  color: var(--st-danger);
+}
+.st-rc-issue-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 12px;
+  padding: 10px 12px;
+  border: 1px solid color-mix(in srgb, var(--st-warn) 30%, var(--st-line));
+  border-radius: 11px;
+  background: linear-gradient(90deg, color-mix(in srgb, var(--st-warn-soft) 60%, var(--st-bg)) 0%, var(--st-bg-soft) 75%);
+}
+.st-rc-issue-banner.is-error {
+  border-color: color-mix(in srgb, var(--st-danger) 32%, var(--st-line));
+  background: linear-gradient(90deg, color-mix(in srgb, var(--st-danger-soft) 65%, var(--st-bg)) 0%, var(--st-bg-soft) 75%);
+}
+.st-rc-issue-banner-icon {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border: 1px solid color-mix(in srgb, var(--st-warn) 24%, transparent);
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--st-bg) 82%, var(--st-warn-soft));
+  color: var(--st-warn);
+}
+.st-rc-issue-banner.is-error .st-rc-issue-banner-icon {
+  border-color: color-mix(in srgb, var(--st-danger) 24%, transparent);
+  background: color-mix(in srgb, var(--st-bg) 82%, var(--st-danger-soft));
+  color: var(--st-danger);
+}
+.st-rc-issue-banner-copy {
+  flex: 1 1 260px;
+  min-width: 0;
+}
+.st-rc-issue-banner-title {
+  margin: 0;
+  color: var(--st-ink);
+  font-family: var(--st-font-display);
+  font-size: 12.5px;
+  font-weight: 650;
+  line-height: 1.4;
+}
+.st-rc-issue-banner-desc {
+  margin: 2px 0 0;
+  color: var(--st-ink-2);
+  font-size: 11.5px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.st-rc-issue-banner-action.el-button.st-btn {
+  flex: none;
+  min-height: 32px;
+  padding: 0 10px;
+  border-color: color-mix(in srgb, var(--st-warn) 30%, var(--st-line));
+  background: var(--st-bg);
+  color: var(--st-ink-2);
+  font-weight: 600;
+}
+.st-rc-issue-banner.is-error .st-rc-issue-banner-action.el-button.st-btn {
+  border-color: color-mix(in srgb, var(--st-danger) 30%, var(--st-line));
+  color: var(--st-danger);
+}
+@media (hover: hover) and (pointer: fine) {
+  .st-rc-issue-banner-action.el-button.st-btn:hover:not(:disabled) {
+    border-color: color-mix(in srgb, var(--st-warn) 48%, var(--st-line));
+    background: var(--st-bg);
+    color: var(--st-warn);
+  }
+  .st-rc-issue-banner.is-error .st-rc-issue-banner-action.el-button.st-btn:hover:not(:disabled) {
+    border-color: color-mix(in srgb, var(--st-danger) 48%, var(--st-line));
+    color: var(--st-danger);
+  }
+}
+.st-rc-group-issue {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--st-warn-soft);
+  color: var(--st-warn);
+  font-family: var(--st-font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1;
+}
+.st-rc-group-issue.is-error {
+  background: var(--st-danger-soft);
+  color: var(--st-danger);
+}
+.st-rc-group-issue svg {
+  width: 11px;
+  height: 11px;
+}
 .st-rc-layout {
   display: grid;
   grid-template-columns: minmax(160px, 200px) minmax(0, 1fr);
@@ -3737,6 +4067,34 @@ onMounted(() => {
 .st-rc-panel-title {
   min-width: 0;
 }
+.st-rc-panel-title-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px 8px;
+  min-width: 0;
+}
+.st-rc-panel-issue {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  height: 21px;
+  padding: 0 7px;
+  border: 1px solid color-mix(in srgb, var(--st-warn) 28%, var(--st-line));
+  border-radius: 999px;
+  background: var(--st-warn-soft);
+  color: var(--st-warn);
+  font-size: 10.5px;
+  font-weight: 650;
+  line-height: 1;
+  white-space: nowrap;
+}
+.st-rc-panel-issue.is-error {
+  border-color: color-mix(in srgb, var(--st-danger) 28%, var(--st-line));
+  background: var(--st-danger-soft);
+  color: var(--st-danger);
+}
 .st-rc-panel-title h4 {
   margin: 0;
   color: var(--st-ink);
@@ -3821,6 +4179,80 @@ onMounted(() => {
   line-height: 1.5;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.st-rc-item {
+  position: relative;
+}
+.st-rc-item.has-issue {
+  background: color-mix(in srgb, var(--st-warn-soft) 30%, transparent);
+}
+.st-rc-item.has-error {
+  background: color-mix(in srgb, var(--st-danger-soft) 45%, transparent);
+}
+.st-rc-item.has-issue::before {
+  content: "";
+  position: absolute;
+  top: 9px;
+  bottom: 9px;
+  left: 0;
+  width: 3px;
+  border-radius: 0 3px 3px 0;
+  background: var(--st-warn);
+}
+.st-rc-item.has-error::before {
+  background: var(--st-danger);
+}
+.st-rc-item-issues {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.st-rc-item-issue {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 4px 6px;
+  padding: 5px 8px;
+  border: 1px solid color-mix(in srgb, var(--st-warn) 24%, var(--st-line));
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--st-warn-soft) 48%, var(--st-bg));
+  color: var(--st-warn);
+  font-size: 11px;
+  line-height: 1.45;
+}
+.st-rc-item-issue.is-error {
+  border-color: color-mix(in srgb, var(--st-danger) 24%, var(--st-line));
+  background: color-mix(in srgb, var(--st-danger-soft) 52%, var(--st-bg));
+  color: var(--st-danger);
+}
+.st-rc-item-issue > svg {
+  margin-top: 2px;
+}
+.st-rc-item-issue-badge {
+  flex: none;
+  color: inherit;
+  font-family: var(--st-font-display);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  line-height: 1.55;
+}
+.st-rc-item-issue-badge::after {
+  content: "·";
+  margin-left: 4px;
+  opacity: 0.65;
+}
+.st-rc-item-issue-text {
+  flex: 1 1 220px;
+  min-width: 0;
+  color: var(--st-ink-2);
+  overflow-wrap: anywhere;
+}
+.st-rc-item-issue.is-error .st-rc-item-issue-text {
+  color: var(--st-ink);
 }
 .st-rc-item-actions {
   display: flex;
@@ -5254,6 +5686,28 @@ onMounted(() => {
   }
   .st-rc-body {
     gap: 8px;
+  }
+  .st-rc-issue-banner {
+    gap: 8px;
+    padding: 10px;
+  }
+  .st-rc-issue-banner-icon {
+    width: 28px;
+    height: 28px;
+    border-radius: 8px;
+  }
+  .st-rc-issue-banner-action.el-button.st-btn {
+    min-height: 36px;
+  }
+  .st-rc-issue-banner-copy {
+    flex-basis: 200px;
+  }
+  .st-rc-item-issue {
+    padding: 5px 7px;
+    font-size: 11.5px;
+  }
+  .st-rc-item-issue-text {
+    flex-basis: 180px;
   }
   .st-transfer-shell {
     gap: 10px;
