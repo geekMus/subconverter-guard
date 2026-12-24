@@ -6,17 +6,19 @@ import {
   AlertTriangle,
   CheckCircle2,
   ChevronRight,
+  CircleX,
   Clock3,
   FileDiff,
   Globe,
   LockKeyhole,
   RefreshCw,
   Save,
+  Server,
   ShieldCheck,
 } from "lucide-vue-next";
 import { computed, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from "vue";
 import { api } from "../api";
-import { formatTime } from "../format";
+import { formatBytes, formatTime } from "../format";
 import NodeMaskDetailPanel from "./NodeMaskDetailPanel.vue";
 import UiButton from "./ui/UiButton.vue";
 import UiDialog from "./ui/UiDialog.vue";
@@ -29,10 +31,10 @@ type FlowStage = {
 };
 
 const FLOW_STAGE_DEFS = computed<readonly FlowStage[]>(() => [
-  { key: "fetch", label: t("获取"), progress: 20 },
-  { key: "sanitize", label: t("处理"), progress: 45 },
-  { key: "store", label: t("准备"), progress: 60 },
-  { key: "dispatch", label: t("转换"), progress: 75 },
+  { key: "fetch", label: t("拉取"), progress: 20 },
+  { key: "sanitize", label: t("脱敏"), progress: 45 },
+  { key: "store", label: t("假订阅"), progress: 60 },
+  { key: "dispatch", label: t("后端转换"), progress: 75 },
   { key: "restore", label: t("还原"), progress: 90 },
 ]);
 
@@ -102,25 +104,31 @@ const overviewMetrics = computed(() => {
     {
       label: t("活跃任务"),
       value: valueOf(s?.activeTasks),
-      meta: t("当前进行中"),
+      meta: loaded ? t("正在处理或等待后端") : t("等待状态数据"),
       live: loaded && (s?.activeTasks ?? 0) > 0,
     },
     {
       label: t("累计成功"),
       value: valueOf(s?.succeeded),
-      meta: t("已完成处理"),
+      meta: loaded ? t("累计任务 {count}", { count: s?.totalTasks ?? 0 }) : t("等待状态数据"),
       live: false,
     },
     {
       label: t("累计失败"),
       value: valueOf(s?.failed),
-      meta: t("已拒绝请求"),
+      meta: loaded ? t("失败直接拒绝") : t("等待状态数据"),
       live: false,
     },
     {
-      label: t("累计任务"),
-      value: valueOf(s?.totalTasks),
-      meta: t("本次运行总计"),
+      label: t("暂存假订阅"),
+      value: valueOf(s?.tokensActive),
+      meta: loaded ? t("{size} 内存占用", { size: formatBytes(s?.bytesActive ?? 0) }) : t("等待状态数据"),
+      live: false,
+    },
+    {
+      label: t("后端回调"),
+      value: valueOf(s?.callbackHits),
+      meta: loaded ? t("累计创建 {count} 个临时地址", { count: s?.tokensCreated ?? 0 }) : t("等待状态数据"),
       live: false,
     },
   ];
@@ -136,7 +144,7 @@ const detailTask = computed<NodeMaskTask | null>(() => {
 });
 const detailDialogDescription = computed(() => {
   const task = detailTask.value;
-  if (!task) return t("查看处理明细、校验结果与阶段时间线");
+  if (!task) return t("查看脱敏对比、还原校验与阶段时间线");
   const parts = [t("目标 {target}", { target: task.target || "auto" })];
   if (task.status !== "running") parts.push(formatDuration(task.durationMs));
   if (task.backendName) parts.push(t("后端 {name}", { name: task.backendName }));
@@ -158,33 +166,18 @@ function elapsedOf(task: NodeMaskTask): string {
   return formatDuration(Math.max(0, Date.now() - task.startedAt));
 }
 
-function stageLabelFor(stage: string): string {
-  switch (stage) {
-    case "prepare":
-      return t("准备");
-    case "fetch":
-      return t("获取");
-    case "sanitize":
-      return t("处理");
-    case "store":
-      return t("准备");
-    case "dispatch":
-      return t("转换");
-    case "restore":
-      return t("还原");
-    case "done":
-      return t("完成");
-    case "failed":
-      return t("失败");
-    default:
-      return t("处理中");
-  }
-}
-
 function statusLabel(task: NodeMaskTask): string {
   if (task.status === "success") return t("完成");
   if (task.status === "failed") return t("失败");
-  return stageLabelFor(task.stage);
+  return task.stageLabel;
+}
+
+function lastEventText(task: NodeMaskTask): string {
+  const event = task.events[task.events.length - 1];
+  if (!event) return "";
+  return event.detail
+    ? t("{label}：{detail}", { label: event.label, detail: event.detail })
+    : event.label;
 }
 
 function statusClass(task: NodeMaskTask): string {
@@ -562,6 +555,7 @@ onBeforeUnmount(() => {
                 </span>
                 <span class="nm-meta-item">{{ t("{time} 开始", { time: formatTime(task.startedAt) }) }}</span>
               </div>
+              <p v-if="lastEventText(task)" class="nm-task-event">{{ lastEventText(task) }}</p>
             </div>
           </article>
         </div>
@@ -671,7 +665,7 @@ onBeforeUnmount(() => {
         </p>
         <p v-else-if="detailTask.status === 'success'" class="nm-result-note is-ok">
           <CheckCircle2 class="h-3.5 w-3.5 shrink-0" />
-          <span>{{ t("处理完成") }}</span>
+          <span>{{ t("处理完成，临时假数据已清理") }}</span>
         </p>
 
         <NodeMaskDetailPanel
@@ -696,7 +690,8 @@ onBeforeUnmount(() => {
               <span class="nm-timeline-dot" :class="eventTone(event)"></span>
               <span class="nm-timeline-time mono">{{ formatTime(event.at) }}</span>
               <span class="nm-timeline-main">
-                <span class="nm-timeline-label">{{ stageLabelFor(event.stage) }}</span>
+                <span class="nm-timeline-label">{{ event.label }}</span>
+                <span v-if="event.detail" class="nm-timeline-detail">{{ event.detail }}</span>
               </span>
             </li>
           </ol>
@@ -870,11 +865,38 @@ onBeforeUnmount(() => {
   gap: 8px;
   min-width: 0;
 }
-.nm-overview-grid .st-stat-cell {
-  padding: 10px 14px;
+.nm-overview .nm-overview-grid {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
 }
-.nm-overview-grid .st-stat-label {
+.nm-overview .nm-overview-grid .st-stat-cell {
+  padding: 10px 14px;
+  border-top: 0;
+  border-right: 1px solid var(--st-line);
+}
+.nm-overview .nm-overview-grid .st-stat-cell:last-child {
+  border-right: 0;
+}
+.nm-overview .nm-overview-grid .st-stat-label {
   gap: 5px;
+}
+@media (max-width: 767px) {
+  .nm-overview .nm-overview-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .nm-overview .nm-overview-grid .st-stat-cell {
+    padding: 9px 12px;
+    border-right: 1px solid var(--st-line);
+  }
+  .nm-overview .nm-overview-grid .st-stat-cell:nth-child(2n) {
+    border-right: 0;
+  }
+  .nm-overview .nm-overview-grid .st-stat-cell:nth-child(n + 3) {
+    border-top: 1px solid var(--st-line);
+  }
+  .nm-overview .nm-overview-grid .st-stat-cell:nth-child(5) {
+    grid-column: 1 / -1;
+    border-right: 0;
+  }
 }
 .nm-live-dot {
   display: inline-block;
@@ -1085,6 +1107,18 @@ onBeforeUnmount(() => {
   height: 10px;
   margin: 0 7px;
   background: var(--st-line);
+}
+.nm-task-event {
+  flex: 1 1 200px;
+  min-width: 0;
+  max-width: 100%;
+  margin: 0;
+  overflow: hidden;
+  color: var(--st-ink-2);
+  font-size: 11px;
+  line-height: 1.45;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* 处理记录 */
@@ -1367,6 +1401,12 @@ onBeforeUnmount(() => {
   font-size: 11.5px;
   font-weight: 550;
   line-height: 1.45;
+}
+.nm-timeline-detail {
+  color: var(--st-ink-2);
+  font-size: 11px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
 }
 
 @media (max-width: 639px) {

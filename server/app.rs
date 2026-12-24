@@ -2406,7 +2406,7 @@ mod tests {
         assert_eq!(sub_res.status(), 200);
         assert!(sub_res.text().await.unwrap().contains("mock-node"));
 
-        // 5. Logs contain only subscription identity and request metadata
+        // 5. Logs contain subscription identity, parsed node count and traffic metadata
         let logs_text = client
             .get(format!("{admin_base}/api/admin/logs?subId=user_token_99"))
             .header(header::COOKIE, &cookie_pair)
@@ -2421,6 +2421,15 @@ mod tests {
         assert!(logs.items[0].sub_ids.contains(&"user_token_99".into()));
         assert!(logs.items[0].sub_domains.contains(&"airport.example.com".into()));
         assert_eq!(logs.items[0].response_kind.as_deref(), Some("subscription"));
+        assert_eq!(logs.items[0].node_count, Some(1));
+        let userinfo = logs.items[0]
+            .userinfo
+            .as_ref()
+            .expect("subscription userinfo should be recorded");
+        assert_eq!(userinfo.upload, Some(100));
+        assert_eq!(userinfo.download, Some(200));
+        assert_eq!(userinfo.total, Some(10000));
+        assert_eq!(userinfo.expire, Some(1893456000));
         let log_detail_text = client
             .get(format!("{admin_base}/api/admin/logs/{}", logs.items[0].id))
             .header(header::COOKIE, &cookie_pair)
@@ -2432,8 +2441,13 @@ mod tests {
             .unwrap();
         let log_detail: RequestLogRecord = serde_json::from_str(&log_detail_text).unwrap();
         assert_eq!(log_detail.id, logs.items[0].id);
-        assert!(!log_detail_text.contains("nodeCount"));
-        assert!(!log_detail_text.contains("userinfo"));
+        assert_eq!(log_detail.node_count, Some(1));
+        assert_eq!(
+            log_detail.userinfo.as_ref().and_then(|info| info.total),
+            Some(10000)
+        );
+        assert!(log_detail_text.contains("nodeCount"));
+        assert!(log_detail_text.contains("userinfo"));
 
         let csv_export = client
             .get(format!(
@@ -2445,8 +2459,8 @@ mod tests {
             .unwrap();
         assert_eq!(csv_export.status(), 200);
         let csv_body = csv_export.text().await.unwrap();
-        assert!(!csv_body.lines().next().unwrap().contains("node_count"));
-        assert!(!csv_body.lines().next().unwrap().contains("userinfo"));
+        assert!(csv_body.lines().next().unwrap().contains("node_count"));
+        assert!(!csv_body.contains("userinfo"));
         assert!(csv_body.contains("user_token_99"));
         let json_export: Vec<RequestLogRecord> = client
             .get(format!(
@@ -2460,7 +2474,11 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(json_export.len(), 1);
-        assert!(!serde_json::to_string(&json_export[0]).unwrap().contains("nodeCount"));
+        assert_eq!(json_export[0].node_count, Some(1));
+        assert_eq!(
+            json_export[0].userinfo.as_ref().and_then(|info| info.total),
+            Some(10000)
+        );
 
         // 5b. Non-subscription responses never record subscription identity or analytics.
         let encoded_non_sub =
@@ -2488,6 +2506,8 @@ mod tests {
             serde_json::from_str(&non_sub_logs_text).unwrap();
         assert_eq!(non_sub_logs.total, 1);
         assert_eq!(non_sub_logs.items[0].response_kind.as_deref(), Some("other"));
+        assert_eq!(non_sub_logs.items[0].node_count, None);
+        assert!(non_sub_logs.items[0].userinfo.is_none());
         assert!(non_sub_logs.items[0].query_raw.contains("not_a_subscription_token"));
         assert!(non_sub_logs.items[0].sub_urls.is_empty());
         assert!(non_sub_logs.items[0].sub_domains.is_empty());
@@ -2506,9 +2526,11 @@ mod tests {
         assert_eq!(subs.len(), 1);
         assert_eq!(subs[0]["subId"], "user_token_99");
         assert_eq!(subs[0]["latestLogId"], logs.items[0].id);
-        assert!(subs[0].get("nodeCount").is_none());
-        assert!(subs[0].get("total").is_none());
-        assert!(subs[0].get("expire").is_none());
+        assert_eq!(subs[0]["nodeCount"], 1);
+        assert_eq!(subs[0]["upload"], 100);
+        assert_eq!(subs[0]["download"], 200);
+        assert_eq!(subs[0]["total"], 10000);
+        assert_eq!(subs[0]["expire"], 1893456000);
 
         // 6. Add blacklist rule by sub_id
         let ban_res = client
@@ -3142,13 +3164,14 @@ mod tests {
         );
         let subs_csv_body = subs_csv.text().await.unwrap();
         assert!(
-            subs_csv_body.starts_with("key,sub_id,sub_urls,domains,requests,first_seen,last_seen,latest_log_id\n"),
+            subs_csv_body.starts_with("key,sub_id,sub_urls,domains,requests,node_count,upload,download,total,expire,first_seen,last_seen,latest_log_id\n"),
             "{}",
             subs_csv_body.chars().take(160).collect::<String>()
         );
-        assert!(!subs_csv_body.contains("node_count"));
-        assert!(!subs_csv_body.contains("upload"));
+        assert!(subs_csv_body.contains("node_count"));
+        assert!(subs_csv_body.contains("upload"));
         assert!(subs_csv_body.contains("subtest1"), "{subs_csv_body}");
+        assert!(subs_csv_body.contains("100"), "{subs_csv_body}");
         let subs_json: Vec<serde_json::Value> = auth(client.get(format!(
             "{base}/api/admin/subscriptions/export?hours=24&limit=500&format=json"
         )))
@@ -3163,6 +3186,11 @@ mod tests {
             .find(|item| item["subId"] == "subtest1")
             .expect("exported subscription json should contain subtest1");
         assert!(exported_sub["subUrls"].as_array().is_some_and(|urls| !urls.is_empty()));
+        assert_eq!(exported_sub["nodeCount"], 1);
+        assert_eq!(exported_sub["upload"], 1);
+        assert_eq!(exported_sub["download"], 2);
+        assert_eq!(exported_sub["total"], 100);
+        assert_eq!(exported_sub["expire"], 1893456000);
         let unauth_subs_export = client
             .get(format!("{base}/api/admin/subscriptions/export?format=csv"))
             .send()
@@ -4277,7 +4305,9 @@ mod tests {
                     matched_rule_type: None,
                     matched_rule_value: None,
                     error_message: None,
+                    userinfo: None,
                     response_kind: Some("subscription".into()),
+                    node_count: Some(1),
                     backend_id: None,
                     backend_name: None,
                     attempt_count: 1,
@@ -4300,7 +4330,7 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(body.lines().count(), 5002);
-        assert!(!body.lines().next().unwrap().contains("node_count"));
+        assert!(body.lines().next().unwrap().contains("node_count"));
     }
 
     #[tokio::test]

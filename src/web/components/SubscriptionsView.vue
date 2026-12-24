@@ -10,7 +10,7 @@ import { computed, onMounted, ref, watch } from "vue";
 import { api } from "../api";
 import { copyToClipboard } from "../clipboard";
 import { useCopyFeedback } from "../composables/useCopyFeedback";
-import { ACTION_META, formatFullTime, formatLatencyMs, formatShortTime, formatTime, formatTimeWindow } from "../format";
+import { ACTION_META, formatBytes, formatClock, formatFullTime, formatLatencyMs, formatShortTime, formatTime, formatTimeWindow } from "../format";
 import { ensureIpGeo } from "../ipGeo";
 import RequestLogDetail from "./RequestLogDetail.vue";
 import DataTable from "./ui/DataTable.vue";
@@ -53,7 +53,7 @@ const subscriptionColumns = computed<DataTableColumn<SubscriptionInsight>[]>(() 
     key: "sub",
     label: t("订阅 / 域名"),
     tdClass: "min-w-0 align-middle",
-    minWidth: 190,
+    minWidth: 200,
     mobileMinWidth: 144,
     tabletMinWidth: 176,
     maxWidth: 310,
@@ -62,9 +62,9 @@ const subscriptionColumns = computed<DataTableColumn<SubscriptionInsight>[]>(() 
   {
     key: "url",
     label: t("订阅地址"),
-    minWidth: 230,
-    maxWidth: 640,
-    grow: 2.2,
+    minWidth: 216,
+    maxWidth: 620,
+    grow: 2.0,
     thClass: "hidden min-[1440px]:table-cell",
     tdClass: "hidden min-w-0 align-middle min-[1440px]:table-cell",
   },
@@ -79,12 +79,42 @@ const subscriptionColumns = computed<DataTableColumn<SubscriptionInsight>[]>(() 
     grow: 0.12,
   },
   {
+    key: "nodes",
+    label: t("节点"),
+    thClass: "hidden min-[1440px]:table-cell",
+    tdClass: "mono hidden whitespace-nowrap text-ink min-[1440px]:table-cell",
+    width: 68,
+    maxWidth: 90,
+    grow: 0.12,
+  },
+  {
+    key: "traffic",
+    label: t("流量使用"),
+    tdClass: "st-sub-traffic min-w-[90px] sm:min-w-[130px]",
+    width: 136,
+    mobileWidth: 94,
+    tabletWidth: 128,
+    maxWidth: 250,
+    grow: 0.9,
+  },
+  {
+    key: "expire",
+    label: t("到期时间"),
+    thClass: "hidden md:table-cell",
+    tdClass: "hidden whitespace-nowrap md:table-cell",
+    width: 140,
+    mobileWidth: 104,
+    tabletWidth: 136,
+    maxWidth: 184,
+    grow: 0.25,
+  },
+  {
     key: "lastSeen",
     label: t("最近出现"),
-    thClass: "hidden lg:table-cell",
-    tdClass: "mono hidden whitespace-nowrap text-[11.5px] text-ink-3 lg:table-cell",
-    width: 142,
-    maxWidth: 190,
+    thClass: "hidden 2xl:table-cell",
+    tdClass: "mono hidden whitespace-nowrap text-[11.5px] text-ink-3 2xl:table-cell",
+    width: 120,
+    maxWidth: 170,
     grow: 0.35,
   },
   {
@@ -105,12 +135,22 @@ let detailSeq = 0;
 const loading = ref(true);
 const ready = ref(false);
 const query = ref("");
+const statusFilter = ref("all");
 const sortBy = ref("recent");
+const STATUS_OPTIONS = computed(() => [
+  { value: "all", label: t("全部状态") },
+  { value: "expiring", label: t("7 天内到期") },
+  { value: "expired", label: t("已过期") },
+  { value: "lowTraffic", label: t("流量紧张") },
+]);
 const SORT_OPTIONS = computed(() => [
   { value: "recent", label: t("最近出现") },
+  { value: "expire", label: t("到期由近到远") },
+  { value: "traffic", label: t("流量使用最高") },
   { value: "requests", label: t("请求次数最多") },
 ]);
 const SUBSCRIPTION_LIMIT = 500;
+const DAY_MS = 86_400_000;
 const hours = ref(24 * 30);
 const HOURS_OPTIONS = computed(() => [
   { value: "24", label: t("近 24 小时") },
@@ -125,18 +165,52 @@ const hoursValue = computed({
 });
 const hoursLabel = computed(() => formatTimeWindow(hours.value));
 
+function trafficRatio(item: SubscriptionInsight): number {
+  if (item.total == null || item.total <= 0) return -1;
+  const used = (item.upload ?? 0) + (item.download ?? 0);
+  return used / item.total;
+}
+
 const filtered = computed(() => {
   const q = query.value.trim().toLowerCase();
+  const now = Date.now();
   const result = items.value.filter((item) => {
-    if (!q) return true;
-    return (
-      item.subId.toLowerCase().includes(q) ||
-      item.domains.some((d) => d.toLowerCase().includes(q)) ||
-      item.subUrls.some((u) => u.toLowerCase().includes(q))
-    );
+    if (
+      q &&
+      !item.subId.toLowerCase().includes(q) &&
+      !item.domains.some((d) => d.toLowerCase().includes(q)) &&
+      !item.subUrls.some((u) => u.toLowerCase().includes(q))
+    ) {
+      return false;
+    }
+    if (statusFilter.value === "expiring") {
+      if (item.expire == null || item.expire <= 0) return false;
+      const left = item.expire * 1000 - now;
+      return left > 0 && left <= 7 * DAY_MS;
+    }
+    if (statusFilter.value === "expired") {
+      return item.expire != null && item.expire > 0 && item.expire * 1000 <= now;
+    }
+    if (statusFilter.value === "lowTraffic") {
+      return trafficRatio(item) >= 0.8;
+    }
+    return true;
   });
   const sorted = [...result];
-  if (sortBy.value === "requests") {
+  if (sortBy.value === "expire") {
+    const expireKey = (item: SubscriptionInsight) =>
+      item.expire != null && item.expire > 0 ? item.expire : Number.MAX_SAFE_INTEGER;
+    sorted.sort((a, b) => expireKey(a) - expireKey(b) || b.lastSeen - a.lastSeen);
+  } else if (sortBy.value === "traffic") {
+    sorted.sort((a, b) => {
+      const ar = trafficRatio(a);
+      const br = trafficRatio(b);
+      if (ar < 0 && br < 0) return b.requests - a.requests || b.lastSeen - a.lastSeen;
+      if (ar < 0) return 1;
+      if (br < 0) return -1;
+      return br - ar || b.requests - a.requests;
+    });
+  } else if (sortBy.value === "requests") {
     sorted.sort((a, b) => b.requests - a.requests || b.lastSeen - a.lastSeen);
   } else {
     sorted.sort((a, b) => b.lastSeen - a.lastSeen);
@@ -153,7 +227,7 @@ const paged = computed(() => {
   return filtered.value.slice(start, start + pageSize.value);
 });
 
-watch([query, sortBy, hoursValue], () => {
+watch([query, statusFilter, sortBy, hoursValue], () => {
   page.value = 1;
 });
 watch(pageCount, (count) => {
@@ -165,31 +239,67 @@ function onPageSizeChange(next: number) {
 }
 
 const summary = computed(() => {
-  const domains = new Set<string>();
+  const now = Date.now();
+  let expiringSoon = 0;
+  let expired = 0;
   let requests = 0;
-  let withAddress = 0;
+  let withTraffic = 0;
   for (const item of items.value) {
     requests += item.requests;
-    if (item.subUrls.length > 0) withAddress += 1;
-    for (const domain of item.domains) {
-      if (domain) domains.add(domain.toLowerCase());
+    if (item.total != null && item.total > 0) withTraffic += 1;
+    if (item.expire != null && item.expire > 0) {
+      const ms = item.expire * 1000 - now;
+      if (ms <= 0) expired += 1;
+      else if (ms <= 7 * 86_400_000) expiringSoon += 1;
     }
   }
   return {
     total: items.value.length,
+    expiringSoon,
+    expired,
     requests,
-    withAddress,
-    domains: domains.size,
+    withTraffic,
     limited: items.value.length >= SUBSCRIPTION_LIMIT,
   };
 });
 
-const hasActiveFilter = computed(() => Boolean(query.value.trim()));
+function expiryMeta(expire: number | null): { label: string; className: string } {
+  if (!expire || expire <= 0) return { label: t("未知"), className: "" };
+  const diff = expire * 1000 - Date.now();
+  if (diff <= 0) return { label: t("已过期"), className: "st-pill--danger" };
+  if (diff < DAY_MS) return { label: t("不足 1 天"), className: "st-pill--warn" };
+  if (diff <= 7 * DAY_MS) {
+    return {
+      label: t("{count} 天后到期", { count: Math.ceil(diff / DAY_MS) }),
+      className: "st-pill--warn",
+    };
+  }
+  return {
+    label: new Date(expire * 1000).toLocaleDateString(localeTag()),
+    className: "st-pill--ok",
+  };
+}
+
+const hasActiveFilter = computed(() => Boolean(query.value.trim()) || statusFilter.value !== "all");
 const emptyTitle = computed(() => (hasActiveFilter.value ? t("没有匹配的订阅") : t("暂无订阅数据")));
 const emptyDesc = computed(() => {
   if (query.value.trim()) return t("换个订阅 ID、地址或域名关键词试试");
+  if (statusFilter.value !== "all") return t("当前筛选没有结果，换个状态或调整时间范围试试");
   return t("只有后端确认是订阅配置的请求才会出现在这里");
 });
+
+function trafficInfo(item: SubscriptionInsight) {
+  const has = item.total != null && item.total > 0;
+  if (!has) return null;
+  const used = (item.upload ?? 0) + (item.download ?? 0);
+  const percent = Math.max(0, Math.min(100, Math.round((used / (item.total ?? 1)) * 100)));
+  return { used, total: item.total ?? 0, percent };
+}
+
+function trafficTone(item: SubscriptionInsight): string {
+  const percent = trafficInfo(item)?.percent ?? 0;
+  return percent >= 90 ? "bg-danger" : percent >= 70 ? "bg-warn" : "bg-brand-text";
+}
 
 function firstUrl(item: SubscriptionInsight): string {
   return item.subUrls[0] ?? "";
@@ -230,6 +340,22 @@ const recentLogColumns = computed<DataTableColumn<RequestLogRecord>[]>(() => [
     mobileWidth: 108,
   },
   {
+    key: "nodes",
+    label: t("节点"),
+    align: "right",
+    width: 72,
+    thClass: "hidden sm:table-cell",
+    tdClass: "mono hidden sm:table-cell",
+  },
+  {
+    key: "traffic",
+    label: t("流量"),
+    align: "right",
+    minWidth: 130,
+    tdClass: "mono text-[11px] text-ink-2",
+    mobileMinWidth: 112,
+  },
+  {
     key: "latency",
     label: t("耗时"),
     align: "right",
@@ -238,6 +364,75 @@ const recentLogColumns = computed<DataTableColumn<RequestLogRecord>[]>(() => [
     tdClass: "mono hidden md:table-cell",
   },
 ]);
+
+function logTrafficSummary(log: RequestLogRecord, compact = false): string {
+  const info = log.userinfo;
+  if (!info || !info.total || info.total <= 0) return "—";
+  const used = (info.upload ?? 0) + (info.download ?? 0);
+  const usedText = formatBytes(used);
+  const totalText = formatBytes(info.total);
+  if (!compact) return usedText + " / " + totalText;
+  const [usedValue, usedUnit] = usedText.split(" ");
+  const [totalValue, totalUnit] = totalText.split(" ");
+  return usedUnit === totalUnit ? `${usedValue}/${totalValue} ${totalUnit}` : `${usedText}/${totalText}`;
+}
+
+interface TrendChart {
+  points: Array<{ ts: number; value: number; x: number; y: number }>;
+  min: number;
+  max: number;
+  latest: number;
+  polyline: string;
+}
+
+function buildTrend(points: Array<{ ts: number; value: number }>): TrendChart {
+  if (points.length === 0) {
+    return { points: [], min: 0, max: 0, latest: 0, polyline: "" };
+  }
+  const width = 320;
+  const height = 56;
+  const pad = 4;
+  const min = Math.min(...points.map((point) => point.value));
+  const max = Math.max(...points.map((point) => point.value));
+  const span = max - min || 1;
+  const coords = points.map((point, index) => {
+    const x =
+      points.length === 1 ? width / 2 : pad + (index / (points.length - 1)) * (width - pad * 2);
+    const y = height - pad - ((point.value - min) / span) * (height - pad * 2);
+    return {
+      ...point,
+      x: Math.round(x * 10) / 10,
+      y: Math.round(y * 10) / 10,
+    };
+  });
+  return {
+    points: coords,
+    min,
+    max,
+    latest: points[points.length - 1]!.value,
+    polyline: coords.map((point) => point.x + "," + point.y).join(" "),
+  };
+}
+
+const nodeTrend = computed(() => {
+  const points = [...detailLogs.value]
+    .reverse()
+    .filter((log) => log.nodeCount != null)
+    .map((log) => ({ ts: log.ts, value: log.nodeCount as number }));
+  return buildTrend(points);
+});
+
+const trafficTrend = computed(() => {
+  const points: Array<{ ts: number; value: number }> = [];
+  for (const log of [...detailLogs.value].reverse()) {
+    const info = log.userinfo;
+    if (!info?.total || info.total <= 0) continue;
+    const used = (info.upload ?? 0) + (info.download ?? 0);
+    const percent = Math.max(0, Math.min(100, Math.round((used / info.total) * 100)));
+    points.push({ ts: log.ts, value: percent });
+  }
+  return buildTrend(points);
+});
 
 function banPayloadFor(item: SubscriptionInsight): { type: BlacklistType; pattern: string } | null {
   if (item.subId) return { type: "sub_id", pattern: item.subId };
@@ -422,19 +617,25 @@ onMounted(() => {
           </p>
         </div>
         <div class="st-stat-cell">
+          <p class="st-stat-label">{{ t("到期提醒") }}</p>
+          <p class="st-stat-value">
+            {{ summary.expiringSoon }}
+            <span class="st-stat-value__unit">/ {{ summary.expired }}</span>
+          </p>
+          <p class="st-stat-meta">{{ t("7 天内到期 / 已过期") }}</p>
+        </div>
+        <div class="st-stat-cell">
           <p class="st-stat-label">{{ t("累计请求") }}</p>
           <p class="st-stat-value">{{ summary.requests.toLocaleString() }}</p>
           <p class="st-stat-meta">{{ t("已确认的订阅请求次数") }}</p>
         </div>
         <div class="st-stat-cell">
-          <p class="st-stat-label">{{ t("有订阅地址") }}</p>
-          <p class="st-stat-value">{{ summary.withAddress }}</p>
-          <p class="st-stat-meta">{{ t("记录了订阅地址的订阅") }}</p>
-        </div>
-        <div class="st-stat-cell">
-          <p class="st-stat-label">{{ t("关联域名") }}</p>
-          <p class="st-stat-value">{{ summary.domains }}</p>
-          <p class="st-stat-meta">{{ t("不同订阅来源域名") }}</p>
+          <p class="st-stat-label">
+            <span class="sm:hidden">{{ t("有流量") }}</span>
+            <span class="hidden sm:inline">{{ t("有流量数据") }}</span>
+          </p>
+          <p class="st-stat-value">{{ summary.withTraffic }}</p>
+          <p class="st-stat-meta">{{ t("能读取到流量用量的订阅") }}</p>
         </div>
       </div>
     </section>
@@ -449,6 +650,10 @@ onMounted(() => {
             </template>
           </el-input>
         </label>
+        <div class="st-filter-field w-full sm:w-[136px] sm:shrink-0">
+          <span class="st-filter-label">{{ t("状态") }}</span>
+          <UiSelect v-model="statusFilter" :options="STATUS_OPTIONS" :aria-label="t('订阅状态筛选')" />
+        </div>
         <div class="st-filter-field w-full sm:w-[164px] sm:shrink-0">
           <span class="st-filter-label">{{ t("排序") }}</span>
           <UiSelect v-model="sortBy" :options="SORT_OPTIONS" :aria-label="t('订阅排序')" />
@@ -541,7 +746,43 @@ onMounted(() => {
           </div>
           <span v-else class="text-ink-3">—</span>
         </template>
+        <template #head-nodes>
+          <span :title="t('只统计能识别的订阅格式；旧日志或未知格式会显示 —')">{{ t("节点") }}</span>
+        </template>
         <template #cell-requests="{ row: item }">{{ item.requests }}</template>
+        <template #cell-nodes="{ row: item }">
+          <span v-if="item.nodeCount != null" :title="t('最近一次可识别的订阅响应节点数量')">{{ item.nodeCount }}</span>
+          <span v-else class="text-ink-3">—</span>
+        </template>
+        <template #cell-traffic="{ row: item }">
+          <template v-if="trafficInfo(item)">
+            <div class="st-sub-traffic-text mono text-[11px] whitespace-nowrap text-ink-3">
+              <span>{{ formatBytes(trafficInfo(item)!.used) }}</span>
+              <span class="st-sub-traffic-sep"> / </span>
+              <span class="st-sub-traffic-total">{{ formatBytes(trafficInfo(item)!.total) }}</span>
+            </div>
+            <div class="mt-1.5 flex items-center gap-1.5">
+              <div class="h-1.5 min-w-0 flex-1 overflow-hidden rounded-full bg-sink">
+                <div
+                  class="h-full rounded-full transition-[width]"
+                  :class="trafficTone(item)"
+                  :style="{ width: trafficInfo(item)!.percent + '%' }"
+                />
+              </div>
+              <span class="mono shrink-0 text-[11px] text-ink-3">{{ trafficInfo(item)!.percent }}%</span>
+            </div>
+          </template>
+          <span v-else class="text-ink-3">—</span>
+        </template>
+        <template #cell-expire="{ row: item }">
+          <el-tag
+            class="st-pill"
+            :class="expiryMeta(item.expire).className"
+            :title="expiryMeta(item.expire).label"
+          >
+            {{ expiryMeta(item.expire).label }}
+          </el-tag>
+        </template>
         <template #cell-lastSeen="{ row: item }">
           <span class="mono whitespace-nowrap" :title="formatTime(item.lastSeen)">{{ formatShortTime(item.lastSeen) }}</span>
         </template>
@@ -574,6 +815,9 @@ onMounted(() => {
           <MobileCard clickable :aria-label="t('查看订阅详情')" @click="openDetail(item)">
             <template #title>
               <span class="st-mcard-primary break-all">{{ displayTitle(item) }}</span>
+              <el-tag class="st-pill shrink-0" :class="expiryMeta(item.expire).className">
+                {{ expiryMeta(item.expire).label }}
+              </el-tag>
             </template>
             <template #aside>
               <ChevronRight class="h-4 w-4 shrink-0" aria-hidden="true" />
@@ -583,8 +827,25 @@ onMounted(() => {
                 {{ item.domains.join(" · ") || firstUrl(item) || "—" }}
               </span>
             </template>
+            <div v-if="trafficInfo(item)" class="st-mcard-progress">
+              <div class="st-mcard-progress__head">
+                <span class="mono text-ink-2">
+                  {{ formatBytes(trafficInfo(item)!.used) }} / {{ formatBytes(trafficInfo(item)!.total) }}
+                </span>
+                <span class="mono">{{ trafficInfo(item)!.percent }}%</span>
+              </div>
+              <div class="st-mcard-progress__track">
+                <span
+                  class="st-mcard-progress__bar"
+                  :class="trafficTone(item)"
+                  :style="{ width: trafficInfo(item)!.percent + '%' }"
+                />
+              </div>
+            </div>
+            <span v-else class="text-[12px] text-ink-3">{{ t("无流量数据") }}</span>
             <div class="st-mcard-facts">
               <span class="st-mcard-facts__item">{{ t("请求") }} <span class="mono">{{ item.requests.toLocaleString() }}</span></span>
+              <span class="st-mcard-facts__item">{{ t("节点") }} <span class="mono">{{ item.nodeCount ?? "—" }}</span></span>
               <span class="st-mcard-facts__item">{{ t("最近") }} <span class="mono">{{ formatShortTime(item.lastSeen) }}</span></span>
             </div>
             <template #footer>
@@ -671,12 +932,107 @@ onMounted(() => {
           <el-tag class="st-pill">
             {{ t("请求") }} <span class="mono text-ink">{{ detailItem.requests.toLocaleString() }}</span> {{ t("次") }}
           </el-tag>
+          <el-tag
+            v-if="detailItem.nodeCount != null"
+            class="st-pill"
+            :title="t('最近一次可识别的订阅响应节点数量；旧日志或未知格式为空')"
+          >
+            {{ t("节点数") }} <span class="mono text-ink">{{ detailItem.nodeCount }}</span>
+          </el-tag>
+          <el-tag v-if="trafficInfo(detailItem)" class="st-pill">
+            {{ t("流量") }}
+            <span class="mono text-ink">
+              {{ formatBytes(trafficInfo(detailItem)!.used) }} / {{ formatBytes(trafficInfo(detailItem)!.total) }}
+            </span>
+          </el-tag>
+          <el-tag class="st-pill" :class="expiryMeta(detailItem.expire).className">
+            {{ t("到期 {label}", { label: expiryMeta(detailItem.expire).label }) }}
+          </el-tag>
           <el-tag class="st-pill">
             {{ t("首次") }} <span class="mono text-ink">{{ formatTime(detailItem.firstSeen) }}</span>
           </el-tag>
           <el-tag class="st-pill">
             {{ t("最近出现") }} <span class="mono text-ink">{{ formatTime(detailItem.lastSeen) }}</span>
           </el-tag>
+        </div>
+
+        <div class="grid grid-cols-1 gap-3 md:grid-cols-2">
+          <div class="rounded-card border border-line bg-soft p-3">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <span class="text-[11px] text-ink-3">{{ t("节点数趋势") }}</span>
+              <span v-if="nodeTrend.points.length" class="mono text-[11px] text-ink-2">
+                {{ t("最新 {latest} · 最低 {min} / 最高 {max}", { latest: nodeTrend.latest, min: nodeTrend.min, max: nodeTrend.max }) }}
+              </span>
+              <span v-else class="text-[11px] text-ink-3">{{ t("暂无数据") }}</span>
+            </div>
+            <svg
+              v-if="nodeTrend.points.length"
+              viewBox="0 0 320 56"
+              preserveAspectRatio="none"
+              class="mt-2 h-14 w-full text-brand-text"
+              role="img"
+              :aria-label="t('节点数趋势')"
+            >
+              <line x1="4" y1="52" x2="316" y2="52" stroke="currentColor" stroke-opacity="0.15" />
+              <polyline
+                v-if="nodeTrend.points.length > 1"
+                :points="nodeTrend.polyline"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                vector-effect="non-scaling-stroke"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              />
+              <circle
+                v-for="point in nodeTrend.points"
+                :key="point.ts"
+                :cx="point.x"
+                :cy="point.y"
+                r="2.4"
+                fill="currentColor"
+              />
+            </svg>
+            <p v-else class="mt-2 text-[11px] text-ink-3">{{ t("旧日志或无法识别的格式不记录节点数") }}</p>
+          </div>
+          <div class="rounded-card border border-line bg-soft p-3">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <span class="text-[11px] text-ink-3">{{ t("流量使用趋势") }}</span>
+              <span v-if="trafficTrend.points.length" class="mono text-[11px] text-ink-2">
+                {{ t("最新 {latest}% · 最低 {min}% / 最高 {max}%", { latest: trafficTrend.latest, min: trafficTrend.min, max: trafficTrend.max }) }}
+              </span>
+              <span v-else class="text-[11px] text-ink-3">{{ t("暂无数据") }}</span>
+            </div>
+            <svg
+              v-if="trafficTrend.points.length"
+              viewBox="0 0 320 56"
+              preserveAspectRatio="none"
+              class="mt-2 h-14 w-full text-brand-text"
+              role="img"
+              :aria-label="t('流量使用趋势')"
+            >
+              <line x1="4" y1="52" x2="316" y2="52" stroke="currentColor" stroke-opacity="0.15" />
+              <polyline
+                v-if="trafficTrend.points.length > 1"
+                :points="trafficTrend.polyline"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                vector-effect="non-scaling-stroke"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              />
+              <circle
+                v-for="point in trafficTrend.points"
+                :key="point.ts"
+                :cx="point.x"
+                :cy="point.y"
+                r="2.4"
+                fill="currentColor"
+              />
+            </svg>
+            <p v-else class="mt-2 text-[11px] text-ink-3">{{ t("上游返回 Subscription-UserInfo 后才记录流量") }}</p>
+          </div>
         </div>
 
         <section class="space-y-2.5">
@@ -737,7 +1093,7 @@ onMounted(() => {
             @row-click="selectDetailLog"
           >
             <template #cell-time="{ row }">
-              <span class="sm:hidden">{{ formatTime(row.ts) }}</span>
+              <span class="sm:hidden">{{ formatClock(row.ts) }}</span>
               <span class="hidden sm:inline">{{ formatFullTime(row.ts) }}</span>
             </template>
             <template #cell-result="{ row }">
@@ -745,6 +1101,11 @@ onMounted(() => {
                 {{ ACTION_META[row.action].label }}
                 <span class="mono font-normal opacity-70">{{ row.statusCode }}</span>
               </el-tag>
+            </template>
+            <template #cell-nodes="{ row }">{{ row.nodeCount != null ? row.nodeCount : "—" }}</template>
+            <template #cell-traffic="{ row }">
+              <span class="hidden sm:inline">{{ logTrafficSummary(row) }}</span>
+              <span class="sm:hidden">{{ logTrafficSummary(row, true) }}</span>
             </template>
             <template #cell-latency="{ row }">{{ formatLatencyMs(row.latencyMs) }}</template>
             <template #mobile="{ row }">
@@ -767,6 +1128,8 @@ onMounted(() => {
                   <ChevronRight class="h-4 w-4 shrink-0" aria-hidden="true" />
                 </template>
                 <div class="st-mcard-facts">
+                  <span class="st-mcard-facts__item">{{ t("节点") }} <span class="mono">{{ row.nodeCount != null ? row.nodeCount : "—" }}</span></span>
+                  <span class="st-mcard-facts__item">{{ t("流量") }} <span class="mono">{{ logTrafficSummary(row, true) }}</span></span>
                   <span class="st-mcard-facts__item">{{ t("耗时") }} <span class="mono">{{ formatLatencyMs(row.latencyMs) }}</span></span>
                 </div>
               </MobileCard>

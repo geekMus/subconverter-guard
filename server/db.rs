@@ -12,7 +12,7 @@ use crate::models::{
     BlacklistPatch, BlacklistType, DashboardStats, IpGeoInfo, LogStorageStats, NewRequestLog,
     MAX_AGG_REFRESH_MINUTES, MIN_AGG_REFRESH_MINUTES, PaginatedResponse, RequestAction,
     RequestLogRecord, RoutingSettings, RuntimeSettings, ShortLinkRecord, StorageTableStat,
-    SubscriptionInsight, TimeBucket, TopItem,
+    SubscriptionInsight, SubscriptionUserInfo, TimeBucket, TopItem,
 };
 
 #[derive(Debug, Default)]
@@ -241,6 +241,10 @@ fn truncate_opt(s: &str, max_chars: usize) -> Option<String> {
     }
 }
 
+fn parse_userinfo(raw: Option<String>) -> Option<SubscriptionUserInfo> {
+    raw.and_then(|s| serde_json::from_str::<SubscriptionUserInfo>(&s).ok())
+}
+
 fn ensure_column(
     conn: &Connection,
     table: &str,
@@ -299,11 +303,13 @@ fn map_log_row(row: &Row<'_>) -> rusqlite::Result<RequestLogRecord> {
     let sub_urls_json: String = row.get("sub_urls_json")?;
     let sub_domains_json: String = row.get("sub_domains_json")?;
     let sub_ids_json: String = row.get("sub_ids_json")?;
+    let userinfo_json: Option<String> = row.get("userinfo_json").unwrap_or(None);
     let status_code: i64 = row.get("status_code")?;
     let upstream_status: Option<i64> = row.get("upstream_status")?;
     let latency_ms: i64 = row.get("latency_ms")?;
     let response_bytes: i64 = row.get("response_bytes")?;
     let attempts_json: Option<String> = row.get("attempts_json").unwrap_or(None);
+    let node_count: Option<i64> = row.get("node_count").unwrap_or(None);
 
     Ok(RequestLogRecord {
         id: row.get("id")?,
@@ -328,7 +334,9 @@ fn map_log_row(row: &Row<'_>) -> rusqlite::Result<RequestLogRecord> {
         matched_rule_type: matched_type_str.as_deref().and_then(BlacklistType::parse),
         matched_rule_value: row.get("matched_rule_value")?,
         error_message: row.get("error_message")?,
+        userinfo: parse_userinfo(userinfo_json),
         response_kind: row.get("response_kind").unwrap_or(None),
+        node_count: node_count.and_then(|v| u32::try_from(v).ok()),
         backend_id: row.get("backend_id").unwrap_or(None),
         backend_name: row.get("backend_name").unwrap_or(None),
         attempt_count: row.get::<_, Option<i64>>("attempt_count").unwrap_or(None).unwrap_or(1),
@@ -467,7 +475,9 @@ impl GuardDatabase {
               matched_rule_type TEXT,
               matched_rule_value TEXT,
               error_message TEXT,
-              response_kind TEXT
+              userinfo_json TEXT,
+              response_kind TEXT,
+              node_count INTEGER
             );
 
             CREATE INDEX IF NOT EXISTS idx_logs_ts ON request_logs (ts DESC);
@@ -678,7 +688,9 @@ impl GuardDatabase {
             "TEXT NOT NULL DEFAULT '[]'",
         )?;
         ensure_column(&conn, "request_logs", "cache_status", "TEXT")?;
+        ensure_column(&conn, "request_logs", "userinfo_json", "TEXT")?;
         ensure_column(&conn, "request_logs", "response_kind", "TEXT")?;
+        ensure_column(&conn, "request_logs", "node_count", "INTEGER")?;
         ensure_column(&conn, "request_logs", "short_code", "TEXT")?;
         ensure_column(&conn, "request_logs", "resolved_url", "TEXT")?;
         ensure_column(
@@ -744,6 +756,10 @@ impl GuardDatabase {
         } else {
             Some(serde_json::to_string(&entry.sub_ids).unwrap_or_else(|_| "[]".into()))
         };
+        let userinfo_json = entry
+            .userinfo
+            .as_ref()
+            .and_then(|u| serde_json::to_string(u).ok());
         let attempts_json = if entry.attempts.is_empty() {
             None
         } else {
@@ -774,15 +790,15 @@ impl GuardDatabase {
                     ts, client_ip, user_agent, method, path, query_raw, request_url, target, config_url,
                     sub_urls_json, sub_domains_json, sub_ids_json,
                     status_code, upstream_status, latency_ms, response_bytes, action,
-                    matched_rule_id, matched_rule_type, matched_rule_value, error_message,
+                    matched_rule_id, matched_rule_type, matched_rule_value, error_message, userinfo_json,
                     backend_id, backend_name, attempt_count, failover, attempts_json, cache_status,
-                    response_kind, short_code, resolved_url
+                    response_kind, node_count, short_code, resolved_url
                 ) VALUES (
                     ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9,
                     ?10, ?11, ?12,
                     ?13, ?14, ?15, ?16, ?17,
-                    ?18, ?19, ?20, ?21,
-                    ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?30
+                    ?18, ?19, ?20, ?21, ?22,
+                    ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?30, ?31, ?32
                 )",
             )?;
             stmt.execute(params![
@@ -807,6 +823,7 @@ impl GuardDatabase {
                 entry.matched_rule_type.map(|t| t.as_str()),
                 entry.matched_rule_value.as_deref(),
                 entry.error_message.as_deref(),
+                userinfo_json.as_deref(),
                 entry.backend_id,
                 entry.backend_name.as_deref(),
                 entry.attempt_count,
@@ -814,6 +831,7 @@ impl GuardDatabase {
                 attempts_json_param,
                 entry.cache_status.as_deref(),
                 entry.response_kind.as_deref(),
+                entry.node_count.map(i64::from),
                 entry.short_code.as_deref(),
                 resolved_url_param,
             ])?;
@@ -843,7 +861,9 @@ impl GuardDatabase {
             matched_rule_type: entry.matched_rule_type,
             matched_rule_value: entry.matched_rule_value,
             error_message: entry.error_message,
+            userinfo: entry.userinfo,
             response_kind: entry.response_kind,
+            node_count: entry.node_count,
             backend_id: entry.backend_id,
             backend_name: entry.backend_name,
             attempt_count: entry.attempt_count,
@@ -2341,16 +2361,22 @@ impl GuardDatabase {
             key: String,
             sub_id: String,
             requests: i64,
+            node_count: Option<u32>,
             latest_log_id: i64,
             first_seen: i64,
             last_seen: i64,
+            upload: Option<u64>,
+            download: Option<u64>,
+            total: Option<u64>,
+            expire: Option<u64>,
             domains: Vec<String>,
             urls: Vec<String>,
+            seen_userinfo: bool,
         }
         let conn = self.conn.lock().expect("db mutex poisoned");
         let cutoff = now_ms() - hours.clamp(1, 24 * 365) * 3_600_000;
         let mut stmt = conn.prepare_cached(
-            "SELECT id, ts, sub_ids_json, sub_domains_json, sub_urls_json FROM request_logs
+            "SELECT id, ts, sub_ids_json, sub_domains_json, userinfo_json, sub_urls_json, node_count FROM request_logs
              WHERE ts >= ?1
                AND response_kind = 'subscription'
                AND (sub_ids_json != '[]' OR sub_urls_json != '[]' OR sub_domains_json != '[]')
@@ -2362,16 +2388,20 @@ impl GuardDatabase {
                 r.get::<_, i64>(1)?,
                 r.get::<_, String>(2)?,
                 r.get::<_, String>(3)?,
-                r.get::<_, String>(4)?,
+                r.get::<_, Option<String>>(4)?,
+                r.get::<_, String>(5)?,
+                r.get::<_, Option<i64>>(6)?,
             ))
         })?;
         let mut map: HashMap<String, Acc> = HashMap::new();
         let mut keys: Vec<String> = Vec::new();
         for row in rows {
-            let (log_id, ts, ids_raw, domains_raw, urls_raw) = row?;
+            let (log_id, ts, ids_raw, domains_raw, userinfo_raw, urls_raw, node_count_raw) = row?;
             let domains = parse_string_vec(domains_raw);
             let urls = parse_string_vec(urls_raw);
             let ids = parse_string_vec(ids_raw);
+            let userinfo = parse_userinfo(userinfo_raw);
+            let node_count = node_count_raw.and_then(|v| u32::try_from(v).ok());
             let mut targets: Vec<(String, String)> = Vec::new();
             for id in ids {
                 let id = id.trim().to_string();
@@ -2405,11 +2435,17 @@ impl GuardDatabase {
                             key: key.clone(),
                             sub_id,
                             requests: 0,
+                            node_count: None,
                             latest_log_id: log_id,
                             first_seen: ts,
                             last_seen: ts,
+                            upload: None,
+                            download: None,
+                            total: None,
+                            expire: None,
                             domains: Vec::new(),
                             urls: Vec::new(),
+                            seen_userinfo: false,
                         },
                     );
                 }
@@ -2421,6 +2457,18 @@ impl GuardDatabase {
                 entry.last_seen = entry.last_seen.max(ts);
                 if log_id > entry.latest_log_id {
                     entry.latest_log_id = log_id;
+                }
+                if entry.node_count.is_none() && let Some(count) = node_count {
+                    entry.node_count = Some(count);
+                }
+                if !entry.seen_userinfo
+                    && let Some(u) = &userinfo
+                {
+                    entry.upload = u.upload;
+                    entry.download = u.download;
+                    entry.total = u.total;
+                    entry.expire = u.expire;
+                    entry.seen_userinfo = true;
                 }
                 for d in &domains {
                     if entry.domains.len() < 5 && !entry.domains.contains(d) {
@@ -2442,9 +2490,14 @@ impl GuardDatabase {
                 sub_id: a.sub_id,
                 sub_urls: a.urls,
                 requests: a.requests,
+                node_count: a.node_count,
                 latest_log_id: a.latest_log_id,
                 first_seen: a.first_seen,
                 last_seen: a.last_seen,
+                upload: a.upload,
+                download: a.download,
+                total: a.total,
+                expire: a.expire,
                 domains: a.domains,
             })
             .collect();
@@ -2665,7 +2718,9 @@ mod tests {
             matched_rule_type: None,
             matched_rule_value: None,
             error_message: None,
+            userinfo: None,
             response_kind: None,
+            node_count: None,
             backend_id: None,
             backend_name: None,
             attempt_count: 1,
@@ -2786,6 +2841,14 @@ mod tests {
         confirmed.sub_ids = vec!["sub-a".into()];
         confirmed.sub_urls = vec!["https://a.example.com/api/v1/subscribe?token=token_a".into()];
         confirmed.response_kind = Some("subscription".into());
+        confirmed.node_count = Some(12);
+        confirmed.userinfo = Some(SubscriptionUserInfo {
+            upload: Some(100),
+            download: Some(200),
+            total: Some(1000),
+            expire: Some(1_800_000_000),
+            raw: "upload=100; download=200; total=1000; expire=1800000000".into(),
+        });
         let confirmed_id = db.insert_log(confirmed).unwrap().id;
         let mut legacy = sample_log(now - 2000);
         legacy.sub_ids = vec!["sub-a".into()];
@@ -2806,14 +2869,32 @@ mod tests {
         // 只有后端确认的订阅响应计入；无响应类型与明确非订阅响应均不计入
         assert_eq!(insights[0].requests, 1);
         assert_eq!(insights[0].key, "id:sub-a");
+        assert_eq!(insights[0].node_count, Some(12));
+        assert_eq!(insights[0].upload, Some(100));
+        assert_eq!(insights[0].download, Some(200));
+        assert_eq!(insights[0].total, Some(1000));
+        assert_eq!(insights[0].expire, Some(1_800_000_000));
         assert_eq!(insights[0].latest_log_id, confirmed_id);
 
         let mut newer = sample_log(now - 500);
         newer.sub_ids = vec!["sub-a".into()];
         newer.response_kind = Some("subscription".into());
+        newer.node_count = Some(24);
+        newer.userinfo = Some(SubscriptionUserInfo {
+            upload: Some(300),
+            download: Some(400),
+            total: Some(2000),
+            expire: Some(1_900_000_000),
+            raw: "upload=300; download=400; total=2000; expire=1900000000".into(),
+        });
         let newer_id = db.insert_log(newer).unwrap().id;
         let insights = db.list_subscriptions(24, 10).unwrap();
         assert_eq!(insights[0].requests, 2);
+        assert_eq!(insights[0].node_count, Some(24));
+        assert_eq!(insights[0].upload, Some(300));
+        assert_eq!(insights[0].download, Some(400));
+        assert_eq!(insights[0].total, Some(2000));
+        assert_eq!(insights[0].expire, Some(1_900_000_000));
         assert_eq!(insights[0].latest_log_id, newer_id);
 
         let mut address_only = sample_log(now - 200);

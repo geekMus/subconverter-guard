@@ -114,8 +114,11 @@ pub struct RequestLogRecord {
     pub matched_rule_type: Option<BlacklistType>,
     pub matched_rule_value: Option<String>,
     pub error_message: Option<String>,
+    pub userinfo: Option<SubscriptionUserInfo>,
     /// 后端响应是否为订阅配置："subscription" / "other"；无后端响应时为空
     pub response_kind: Option<String>,
+    /// 后端订阅响应中的节点数量；非订阅响应或无法识别格式时为空
+    pub node_count: Option<u32>,
     pub backend_id: Option<i64>,
     pub backend_name: Option<String>,
     pub attempt_count: i64,
@@ -151,8 +154,11 @@ pub struct NewRequestLog {
     pub matched_rule_type: Option<BlacklistType>,
     pub matched_rule_value: Option<String>,
     pub error_message: Option<String>,
+    pub userinfo: Option<SubscriptionUserInfo>,
     /// 后端响应是否为订阅配置："subscription" / "other"；无后端响应时为空
     pub response_kind: Option<String>,
+    /// 后端订阅响应中的节点数量；非订阅响应或无法识别格式时为空
+    pub node_count: Option<u32>,
     pub backend_id: Option<i64>,
     pub backend_name: Option<String>,
     pub attempt_count: i64,
@@ -907,9 +913,14 @@ pub struct SubscriptionInsight {
     pub sub_id: String,
     pub sub_urls: Vec<String>,
     pub requests: i64,
+    pub node_count: Option<u32>,
     pub latest_log_id: i64,
     pub first_seen: i64,
     pub last_seen: i64,
+    pub upload: Option<u64>,
+    pub download: Option<u64>,
+    pub total: Option<u64>,
+    pub expire: Option<u64>,
     pub domains: Vec<String>,
 }
 

@@ -2,6 +2,14 @@ export type BlacklistType = "ip" | "cidr" | "domain" | "url" | "sub_id" | "ua";
 
 export type RequestAction = "allow" | "block" | "ratelimit" | "error";
 
+export interface SubscriptionUserInfo {
+  upload?: number;
+  download?: number;
+  total?: number;
+  expire?: number;
+  raw: string;
+}
+
 export interface RequestLogRecord {
   id: number;
   ts: number;
@@ -25,7 +33,9 @@ export interface RequestLogRecord {
   matchedRuleType: BlacklistType | null;
   matchedRuleValue: string | null;
   errorMessage: string | null;
+  userinfo: SubscriptionUserInfo | null;
   responseKind: "subscription" | "other" | null;
+  nodeCount: number | null;
   backendId: number | null;
   backendName: string | null;
   attemptCount: number;
@@ -458,9 +468,14 @@ export interface SubscriptionInsight {
   subId: string;
   subUrls: string[];
   requests: number;
+  nodeCount: number | null;
   latestLogId: number;
   firstSeen: number;
   lastSeen: number;
+  upload: number | null;
+  download: number | null;
+  total: number | null;
+  expire: number | null;
   domains: string[];
 }
 

@@ -983,7 +983,7 @@ fn csv_cell(val: &str) -> String {
     }
 }
 
-const LOG_CSV_HEADER: &str = "id,time,client_ip,action,status_code,target,sub_ids,sub_domains,sub_urls,latency_ms,response_bytes,matched_rule_type,matched_rule_value,user_agent,response_kind,error_message,request_url,short_code,resolved_url\n";
+const LOG_CSV_HEADER: &str = "id,time,client_ip,action,status_code,target,sub_ids,sub_domains,sub_urls,latency_ms,response_bytes,matched_rule_type,matched_rule_value,user_agent,response_kind,node_count,error_message,request_url,short_code,resolved_url\n";
 
 fn append_log_csv(out: &mut String, item: &RequestLogRecord) {
     let iso = chrono::DateTime::from_timestamp_millis(item.ts)
@@ -1007,6 +1007,7 @@ fn append_log_csv(out: &mut String, item: &RequestLogRecord) {
         item.matched_rule_value.clone().unwrap_or_default(),
         item.user_agent.clone(),
         item.response_kind.clone().unwrap_or_default(),
+        item.node_count.map(|v| v.to_string()).unwrap_or_default(),
         item.error_message.clone().unwrap_or_default(),
         item.request_url.clone(),
         item.short_code.clone().unwrap_or_default(),
@@ -2134,8 +2135,9 @@ pub async fn export_subscriptions_handler(
     };
     if format == "csv" {
         let mut out = String::from(
-            "key,sub_id,sub_urls,domains,requests,first_seen,last_seen,latest_log_id\n",
+            "key,sub_id,sub_urls,domains,requests,node_count,upload,download,total,expire,first_seen,last_seen,latest_log_id\n",
         );
+        let number = |value: Option<u64>| value.map(|v| v.to_string()).unwrap_or_default();
         for item in &items {
             let fields = [
                 item.key.clone(),
@@ -2143,6 +2145,11 @@ pub async fn export_subscriptions_handler(
                 item.sub_urls.join(" | "),
                 item.domains.join(" | "),
                 item.requests.to_string(),
+                item.node_count.map(|v| v.to_string()).unwrap_or_default(),
+                number(item.upload),
+                number(item.download),
+                number(item.total),
+                number(item.expire),
                 item.first_seen.to_string(),
                 item.last_seen.to_string(),
                 item.latest_log_id.to_string(),

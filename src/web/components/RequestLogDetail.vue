@@ -2,12 +2,18 @@
 import { t } from "@shared/i18n";
 import type { BlacklistType, RequestLogRecord } from "@shared/types";
 import {
+  ArrowDown,
+  ArrowUp,
+  CalendarClock,
   Check,
   CircleAlert,
   Copy,
+  Database,
   FileText,
+  Gauge,
   Globe,
   Hash,
+  Layers,
   Link2,
   Server,
   Settings2,
@@ -20,6 +26,7 @@ import {
   ACTION_META,
   BLACKLIST_TYPE_META,
   formatBytes,
+  formatExpireUnix,
   formatLatencyMs,
   requestUrlOf,
 } from "../format";
@@ -100,7 +107,7 @@ async function copyText(text: string, label = "", key = "") {
         <el-tag
           v-else-if="log.responseKind === 'other'"
           class="st-pill st-pill--dot"
-          :title="t('后端返回了响应，但不包含可识别的订阅配置内容')"
+          :title="t('后端返回了响应，但不包含订阅流量头或可识别的订阅配置内容')"
         >
           {{ t("非订阅响应") }}
         </el-tag>
@@ -140,6 +147,13 @@ async function copyText(text: string, label = "", key = "") {
           <div class="log-stat-body">
             <span class="log-stat-label">{{ t("后端") }}</span>
             <span class="log-stat-value" :title="log.backendName || undefined">{{ log.backendName || "—" }}</span>
+          </div>
+        </div>
+        <div class="log-stat-cell log-tone--amber">
+          <span class="log-stat-icon"><Layers class="h-3.5 w-3.5" /></span>
+          <div class="log-stat-body">
+            <span class="log-stat-label" :title="t('订阅响应中可识别的节点数量；非订阅响应或旧日志为空')">{{ t("订阅节点") }}</span>
+            <span class="log-stat-value mono">{{ log.nodeCount != null ? log.nodeCount : "—" }}</span>
           </div>
         </div>
       </div>
@@ -378,6 +392,43 @@ async function copyText(text: string, label = "", key = "") {
       </div>
     </section>
 
+    <section v-if="log.userinfo" class="log-section">
+      <header class="log-section-head">
+        <span class="log-section-icon log-tone--green"><Gauge class="h-3.5 w-3.5" /></span>
+        <h3 class="log-section-title">{{ t("订阅流量") }}</h3>
+      </header>
+      <div class="log-stat-grid log-usage-grid">
+        <div class="log-stat-cell log-tone--blue">
+          <span class="log-stat-icon"><ArrowUp class="h-3.5 w-3.5" /></span>
+          <div class="log-stat-body">
+            <span class="log-stat-label">{{ t("上传") }}</span>
+            <span class="log-stat-value mono">{{ formatBytes(log.userinfo.upload ?? 0) }}</span>
+          </div>
+        </div>
+        <div class="log-stat-cell log-tone--teal">
+          <span class="log-stat-icon"><ArrowDown class="h-3.5 w-3.5" /></span>
+          <div class="log-stat-body">
+            <span class="log-stat-label">{{ t("下载") }}</span>
+            <span class="log-stat-value mono">{{ formatBytes(log.userinfo.download ?? 0) }}</span>
+          </div>
+        </div>
+        <div class="log-stat-cell log-tone--violet">
+          <span class="log-stat-icon"><Database class="h-3.5 w-3.5" /></span>
+          <div class="log-stat-body">
+            <span class="log-stat-label">{{ t("总量") }}</span>
+            <span class="log-stat-value mono">{{ formatBytes(log.userinfo.total ?? 0) }}</span>
+          </div>
+        </div>
+        <div class="log-stat-cell log-tone--amber">
+          <span class="log-stat-icon"><CalendarClock class="h-3.5 w-3.5" /></span>
+          <div class="log-stat-body">
+            <span class="log-stat-label">{{ t("到期") }}</span>
+            <span class="log-stat-value mono">{{ formatExpireUnix(log.userinfo.expire) }}</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
     <section v-if="log.errorMessage" class="log-section">
       <header class="log-section-head">
         <span class="log-section-icon log-tone--rose"><CircleAlert class="h-3.5 w-3.5" /></span>
@@ -417,7 +468,7 @@ async function copyText(text: string, label = "", key = "") {
 }
 .log-stat-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 8px;
   margin: 0;
   min-width: 0;
