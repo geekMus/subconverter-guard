@@ -28,16 +28,21 @@ import {
   ArrowUp,
   Camera,
   Check,
+  CheckCheck,
   ChevronDown,
   ChevronRight,
+  ChevronsDownUp,
+  ChevronsUpDown,
   ClipboardPaste,
   Download,
   FileJson,
   FolderInput,
   FolderPlus,
   Globe,
+  Info,
   Layers,
   Link2,
+  PackageOpen,
   Palette,
   Pencil,
   Plus,
@@ -1249,6 +1254,22 @@ const exportSelectedGroupCount = computed(() => {
   const selected = exportSelectedSet.value;
   return exportTree.value.filter((group) => group.entries.some((entry) => selected.has(entry.index))).length;
 });
+const exportSelectionState = computed<"none" | "partial" | "all">(() => {
+  const total = form.remoteConfigs.length;
+  const selected = exportSelected.value.length;
+  if (selected <= 0) return "none";
+  if (total > 0 && selected >= total) return "all";
+  return "partial";
+});
+const exportSelectionStateLabel = computed(() => {
+  if (exportSelectionState.value === "all") return t("全部已选");
+  if (exportSelectionState.value === "partial") return t("部分已选");
+  return t("未选择");
+});
+const exportSelectionPercent = computed(() => {
+  const total = form.remoteConfigs.length;
+  return total > 0 ? Math.min(100, Math.round((exportSelected.value.length / total) * 100)) : 0;
+});
 
 function openExportDialog() {
   if (form.remoteConfigs.length === 0) {
@@ -1272,6 +1293,21 @@ function isExportGroupAll(group: { entries: RemoteConfigEntry[] }) {
 function isExportGroupPartial(group: { entries: RemoteConfigEntry[] }) {
   const count = exportGroupSelectedCount(group);
   return count > 0 && count < group.entries.length;
+}
+
+function exportGroupStatusText(group: { entries: RemoteConfigEntry[] }) {
+  if (exportGroupSelectedCount(group) === 0) return t("未选择");
+  if (isExportGroupAll(group)) return t("全部已选");
+  return t("部分已选");
+}
+
+function exportGroupTone(index: number) {
+  return `tone-${index % 5}`;
+}
+
+function exportGroupInitial(name: string) {
+  const chars = Array.from(name.trim());
+  return chars[0]?.toUpperCase() ?? "·";
 }
 
 function toggleExportGroup(group: { entries: RemoteConfigEntry[] }, checked: boolean) {
@@ -2771,50 +2807,102 @@ onMounted(() => {
       <template #icon>
         <span class="st-transfer-dialog-icon st-transfer-dialog-icon--export"><Download class="h-4 w-4" /></span>
       </template>
-      <div class="st-transfer-shell st-transfer-shell--export">
-        <div class="st-transfer-summary">
-          <div class="st-transfer-summary-main">
-            <div class="st-transfer-stat">
-              <span class="st-transfer-stat-label">{{ t("待导出分组") }}</span>
-              <strong class="st-transfer-stat-value">{{ exportSelectedGroupCount }}</strong>
+      <div class="st-transfer-shell st-transfer-shell--export st-export-shell">
+        <section class="st-export-hero" aria-labelledby="export-hero-title">
+          <div class="st-export-hero-main">
+            <span class="st-export-hero-icon" aria-hidden="true"><PackageOpen class="h-5 w-5" /></span>
+            <div class="st-export-hero-copy">
+              <div class="st-export-hero-head">
+                <p id="export-hero-title" class="st-export-hero-eyebrow">{{ t("当前导出选择") }}</p>
+                <span class="st-export-state" :class="'is-' + exportSelectionState" aria-live="polite">
+                  {{ exportSelectionStateLabel }}
+                </span>
+              </div>
+              <div class="st-export-metrics">
+                <div class="st-export-metric">
+                  <span class="st-export-metric-label">{{ t("待导出分组") }}</span>
+                  <span class="st-export-metric-value">{{ exportSelectedGroupCount }}<small> / {{ exportTree.length }}</small></span>
+                </div>
+                <span class="st-export-metric-sep" aria-hidden="true"></span>
+                <div class="st-export-metric">
+                  <span class="st-export-metric-label">{{ t("配置项") }}</span>
+                  <span class="st-export-metric-value">{{ exportSelected.length }}<small> / {{ form.remoteConfigs.length }}</small></span>
+                </div>
+              </div>
+              <p class="st-export-hero-note">
+                <Info class="h-3 w-3" aria-hidden="true" />
+                {{ t("包含尚未保存的修改") }}
+              </p>
             </div>
-            <span class="st-transfer-stat-divider" aria-hidden="true"></span>
-            <div class="st-transfer-stat">
-              <span class="st-transfer-stat-label">{{ t("配置项") }}</span>
-              <strong class="st-transfer-stat-value">
-                {{ exportSelected.length }}<small> / {{ form.remoteConfigs.length }}</small>
-              </strong>
+            <div class="st-export-select-group" role="group" :aria-label="t('批量选择')">
+              <UiButton
+                type="button"
+                variant="quiet"
+                size="sm"
+                class="st-export-select-btn"
+                :disabled="exportSelected.length === form.remoteConfigs.length"
+                @click="selectAllExport"
+              >
+                <CheckCheck class="h-3.5 w-3.5" aria-hidden="true" />
+                {{ t("全选") }}
+              </UiButton>
+              <span class="st-export-select-divider" aria-hidden="true"></span>
+              <UiButton
+                type="button"
+                variant="ghost"
+                size="sm"
+                class="st-export-select-btn"
+                :disabled="exportSelected.length === 0"
+                @click="clearExportSelection"
+              >
+                <X class="h-3.5 w-3.5" aria-hidden="true" />
+                {{ t("清空选择") }}
+              </UiButton>
             </div>
-            <p class="st-transfer-summary-note">{{ t("包含尚未保存的修改") }}</p>
           </div>
-          <div class="st-transfer-summary-actions">
-            <UiButton type="button" variant="quiet" size="sm" :disabled="exportSelected.length === form.remoteConfigs.length" @click="selectAllExport">{{ t("全选") }}</UiButton>
-            <UiButton type="button" variant="ghost" size="sm" :disabled="exportSelected.length === 0" @click="clearExportSelection">{{ t("清空选择") }}</UiButton>
+          <div
+            class="st-export-progress"
+            role="progressbar"
+            :aria-label="t('选择进度')"
+            aria-valuemin="0"
+            aria-valuemax="100"
+            :aria-valuenow="exportSelectionPercent"
+          >
+            <span class="st-export-progress-fill" :style="{ width: exportSelectionPercent + '%' }"></span>
           </div>
+        </section>
+        <div v-if="exportTree.length === 0" class="st-export-empty">
+          <span class="st-export-empty-icon" aria-hidden="true"><PackageOpen class="h-5 w-5" /></span>
+          <p class="st-transfer-empty">{{ t("暂无可导出的远程配置") }}</p>
         </div>
-        <p v-if="exportTree.length === 0" class="st-transfer-empty">{{ t("暂无可导出的远程配置") }}</p>
         <template v-else>
-          <div class="st-transfer-listbar">
-            <div class="st-transfer-listbar-title">
+          <div class="st-transfer-listbar st-export-toolbar">
+            <div class="st-transfer-listbar-title st-export-toolbar-title">
               <span>{{ t("选择导出内容") }}</span>
               <span class="st-transfer-listbar-meta">{{ t("{groups} 个分组 · {items} 项配置", { groups: exportTree.length, items: form.remoteConfigs.length }) }}</span>
             </div>
-            <div class="st-transfer-listbar-actions">
-              <UiButton type="button" variant="ghost" size="sm" @click="expandAllExport">{{ t("展开全部") }}</UiButton>
-              <UiButton type="button" variant="ghost" size="sm" @click="collapseAllExport">{{ t("收起全部") }}</UiButton>
+            <div class="st-transfer-listbar-actions st-export-toolbar-actions">
+              <UiButton type="button" variant="ghost" size="sm" @click="expandAllExport">
+                <ChevronsUpDown class="h-3.5 w-3.5" aria-hidden="true" />
+                {{ t("展开全部") }}
+              </UiButton>
+              <UiButton type="button" variant="ghost" size="sm" @click="collapseAllExport">
+                <ChevronsDownUp class="h-3.5 w-3.5" aria-hidden="true" />
+                {{ t("收起全部") }}
+              </UiButton>
             </div>
           </div>
-          <div class="st-transfer-scroll">
+          <div class="st-transfer-scroll st-export-scroll">
             <article
-              v-for="group in exportTree"
+              v-for="(group, groupIndex) in exportTree"
               :key="group.name"
-              class="st-transfer-card"
+              class="st-transfer-card st-export-group"
               :class="{
                 'is-selected': exportGroupSelectedCount(group) > 0,
                 'is-expanded': exportExpanded.includes(group.name),
               }"
             >
-              <header class="st-transfer-card-head">
+              <header class="st-transfer-card-head st-export-group-head">
                 <el-checkbox
                   :model-value="isExportGroupAll(group)"
                   :indeterminate="isExportGroupPartial(group)"
@@ -2823,23 +2911,33 @@ onMounted(() => {
                 />
                 <button
                   type="button"
-                  class="st-transfer-card-toggle"
+                  class="st-transfer-card-toggle st-export-group-toggle"
                   :aria-expanded="exportExpanded.includes(group.name)"
                   @click="toggleExportExpanded(group.name)"
                 >
-                  <span class="st-transfer-folder" aria-hidden="true"><Layers class="h-3.5 w-3.5" /></span>
-                  <span class="st-transfer-card-name">{{ group.name }}</span>
-                  <span class="st-transfer-card-count" :class="{ 'is-selected': exportGroupSelectedCount(group) > 0 }">
+                  <span class="st-export-group-avatar" :class="exportGroupTone(groupIndex)" aria-hidden="true">
+                    {{ exportGroupInitial(group.name) }}
+                  </span>
+                  <span class="st-export-group-copy">
+                    <span class="st-transfer-card-name">{{ group.name }}</span>
+                    <span class="st-export-group-sub">{{ exportGroupStatusText(group) }}</span>
+                  </span>
+                  <span
+                    class="st-transfer-card-count st-export-group-count"
+                    :class="{ 'is-selected': isExportGroupAll(group), 'is-partial': isExportGroupPartial(group) }"
+                  >
                     {{ t("{selected} / {total} 项", { selected: exportGroupSelectedCount(group), total: group.entries.length }) }}
                   </span>
-                  <ChevronDown class="st-transfer-card-chevron" :class="{ 'is-open': exportExpanded.includes(group.name) }" aria-hidden="true" />
+                  <span class="st-export-expand" :class="{ 'is-open': exportExpanded.includes(group.name) }" aria-hidden="true">
+                    <ChevronDown class="h-4 w-4" />
+                  </span>
                 </button>
               </header>
-              <ul v-if="exportExpanded.includes(group.name)" class="st-transfer-items">
+              <ul v-if="exportExpanded.includes(group.name)" class="st-transfer-items st-export-items">
                 <li
                   v-for="entry in group.entries"
                   :key="entry.index"
-                  class="st-transfer-item"
+                  class="st-transfer-item st-export-item"
                   :class="{ 'is-unselected': !exportSelectedSet.has(entry.index) }"
                 >
                   <el-checkbox
@@ -2862,8 +2960,9 @@ onMounted(() => {
         </template>
       </div>
       <template #footer>
-        <span class="st-transfer-foot-summary">
-          {{ t("将导出 {groups} 组 {items} 项配置", { groups: exportSelectedGroupCount, items: exportSelected.length }) }}
+        <span class="st-transfer-foot-summary st-export-foot-summary">
+          <span class="st-export-foot-icon" aria-hidden="true"><Download class="h-3.5 w-3.5" /></span>
+          <span>{{ t("将导出 {groups} 组 {items} 项配置", { groups: exportSelectedGroupCount, items: exportSelected.length }) }}</span>
         </span>
         <UiButton type="button" variant="quiet" size="sm" @click="exportDialogOpen = false">{{ t("取消") }}</UiButton>
         <UiButton type="button" variant="primary" size="sm" :disabled="exportSelected.length === 0" @click="exportSelectedConfigs">
@@ -5491,6 +5590,445 @@ onMounted(() => {
   text-align: left;
 }
 
+/* ---------------- 批量导出弹窗 ---------------- */
+.st-export-shell {
+  gap: 12px;
+}
+.st-export-hero {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+  overflow: hidden;
+  padding: 14px 16px 12px;
+  border: 1px solid color-mix(in srgb, var(--st-brand-line) 55%, var(--st-line));
+  border-radius: 14px;
+  background:
+    radial-gradient(circle at 0% 0%, color-mix(in srgb, var(--st-brand-soft) 85%, transparent), transparent 56%),
+    radial-gradient(circle at 100% 100%, color-mix(in srgb, var(--st-teal-soft) 65%, transparent), transparent 52%),
+    var(--st-bg-soft);
+}
+.st-export-hero-main {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+.st-export-hero-icon {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border: 1px solid var(--st-brand-line);
+  border-radius: 13px;
+  background: linear-gradient(145deg, var(--st-bg), color-mix(in srgb, var(--st-brand-soft) 70%, var(--st-bg)));
+  color: var(--st-brand-text);
+  box-shadow: var(--st-shadow-1);
+}
+.st-export-hero-copy {
+  display: flex;
+  flex: 1 1 280px;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.st-export-hero-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px 8px;
+}
+.st-export-hero-eyebrow {
+  margin: 0;
+  color: var(--st-ink-2);
+  font-size: 11.5px;
+  font-weight: 650;
+  letter-spacing: 0.02em;
+  line-height: 1.35;
+}
+.st-export-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 21px;
+  padding: 0 8px;
+  border: 1px solid var(--st-line);
+  border-radius: 999px;
+  background: var(--st-bg);
+  color: var(--st-ink-3);
+  font-size: 10.5px;
+  font-weight: 650;
+  line-height: 1;
+  white-space: nowrap;
+}
+.st-export-state::before {
+  content: "";
+  width: 5px;
+  height: 5px;
+  border-radius: 999px;
+  background: currentColor;
+  opacity: 0.85;
+}
+.st-export-state.is-all {
+  border-color: color-mix(in srgb, var(--st-ok) 28%, var(--st-line));
+  background: var(--st-ok-soft);
+  color: var(--st-ok);
+}
+.st-export-state.is-partial {
+  border-color: color-mix(in srgb, var(--st-warn) 30%, var(--st-line));
+  background: var(--st-warn-soft);
+  color: var(--st-warn);
+}
+.st-export-state.is-none {
+  background: var(--st-bg-soft);
+  color: var(--st-ink-3);
+}
+.st-export-metrics {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px 14px;
+  min-width: 0;
+}
+.st-export-metric {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+}
+.st-export-metric-label {
+  color: var(--st-ink-3);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.3;
+  white-space: nowrap;
+}
+.st-export-metric-value {
+  color: var(--st-ink);
+  font-family: var(--st-font-display);
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+}
+.st-export-metric-value small {
+  color: var(--st-ink-3);
+  font-family: var(--st-font-mono);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0;
+}
+.st-export-metric-sep {
+  width: 1px;
+  height: 22px;
+  background: var(--st-line);
+}
+.st-export-hero-note {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin: 0;
+  color: var(--st-ink-3);
+  font-size: 11px;
+  line-height: 1.45;
+}
+.st-export-select-group {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  align-self: center;
+  padding: 3px;
+  border: 1px solid var(--st-line);
+  border-radius: 11px;
+  background: color-mix(in srgb, var(--st-bg) 86%, var(--st-bg-soft));
+  box-shadow: var(--st-shadow-1);
+}
+.st-export-select-btn.el-button.st-btn {
+  height: 32px;
+  min-height: 32px;
+  padding: 0 11px;
+  gap: 5px;
+  border-color: transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--st-ink-2);
+  font-size: 12px;
+  font-weight: 600;
+}
+.st-export-select-btn.el-button.st-btn:disabled {
+  opacity: 0.45;
+}
+@media (hover: hover) and (pointer: fine) {
+  .st-export-select-btn.el-button.st-btn:hover:not(:disabled) {
+    border-color: transparent;
+    background: var(--st-brand-soft);
+    color: var(--st-brand-text);
+  }
+}
+.st-export-select-divider {
+  width: 1px;
+  height: 18px;
+  margin: 0 2px;
+  background: var(--st-line);
+}
+.st-export-progress {
+  position: relative;
+  height: 6px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--st-ink-3) 12%, var(--st-bg));
+}
+.st-export-progress-fill {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, var(--st-brand), color-mix(in srgb, var(--st-teal) 70%, var(--st-brand)));
+  transition: width 220ms var(--st-ease);
+}
+@media (prefers-reduced-motion: reduce) {
+  .st-export-progress-fill {
+    transition: none;
+  }
+}
+.st-export-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 0 2px;
+}
+.st-export-empty-icon {
+  display: inline-grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border: 1px solid var(--st-line);
+  border-radius: 12px;
+  background: var(--st-bg-soft);
+  color: var(--st-ink-3);
+}
+.st-export-empty .st-transfer-empty {
+  width: 100%;
+}
+.st-export-shell .st-export-toolbar {
+  align-items: center;
+  padding: 1px 2px 0;
+}
+.st-export-shell .st-export-toolbar-title {
+  align-items: center;
+  gap: 6px 8px;
+}
+.st-export-shell .st-export-toolbar-title > span:first-child {
+  font-size: 13px;
+  font-weight: 650;
+}
+.st-export-shell .st-export-toolbar-actions {
+  gap: 6px;
+}
+.st-export-shell .st-export-toolbar-actions :deep(.st-btn) {
+  height: 30px;
+  min-height: 30px;
+  padding: 0 10px;
+  gap: 5px;
+  border: 1px solid var(--st-line);
+  border-radius: 999px;
+  background: var(--st-bg);
+  color: var(--st-ink-2);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+@media (hover: hover) and (pointer: fine) {
+  .st-export-shell .st-export-toolbar-actions :deep(.st-btn:hover:not(:disabled)) {
+    border-color: var(--st-brand-line);
+    background: var(--st-brand-soft);
+    color: var(--st-brand-text);
+  }
+}
+.st-export-shell .st-export-scroll {
+  gap: 8px;
+  max-height: clamp(280px, 50dvh, 520px);
+  padding-right: 4px;
+}
+.st-export-group {
+  border-radius: 13px;
+}
+.st-export-group.is-selected {
+  border-color: color-mix(in srgb, var(--st-brand-line) 60%, var(--st-line));
+}
+.st-export-group.is-expanded {
+  border-color: color-mix(in srgb, var(--st-brand-line) 78%, var(--st-line));
+  box-shadow: var(--st-shadow-1);
+}
+.st-export-group .st-export-group-head {
+  gap: 10px;
+  padding: 9px 12px 9px 14px;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--st-bg-soft) 72%, var(--st-bg)) 0%, var(--st-bg) 100%);
+}
+.st-export-group.is-expanded .st-export-group-head {
+  border-bottom-color: var(--st-line);
+}
+.st-export-group .st-export-group-head :deep(.el-checkbox) {
+  height: 34px;
+}
+.st-export-group .st-export-group-toggle {
+  gap: 11px;
+  min-height: 44px;
+}
+.st-export-group-avatar {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border: 1px solid var(--st-line);
+  border-radius: 11px;
+  font-family: var(--st-font-display);
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: -0.02em;
+}
+.st-export-group-avatar.tone-0 {
+  border-color: var(--st-brand-line);
+  background: color-mix(in srgb, var(--st-brand-soft) 78%, var(--st-bg));
+  color: var(--st-brand-text);
+}
+.st-export-group-avatar.tone-1 {
+  border-color: color-mix(in srgb, var(--st-teal) 30%, var(--st-line));
+  background: color-mix(in srgb, var(--st-teal-soft) 80%, var(--st-bg));
+  color: var(--st-teal);
+}
+.st-export-group-avatar.tone-2 {
+  border-color: color-mix(in srgb, var(--st-violet) 30%, var(--st-line));
+  background: color-mix(in srgb, var(--st-violet-soft) 80%, var(--st-bg));
+  color: var(--st-violet);
+}
+.st-export-group-avatar.tone-3 {
+  border-color: color-mix(in srgb, var(--st-warn) 30%, var(--st-line));
+  background: color-mix(in srgb, var(--st-warn-soft) 80%, var(--st-bg));
+  color: var(--st-warn);
+}
+.st-export-group-avatar.tone-4 {
+  border-color: color-mix(in srgb, var(--st-ok) 30%, var(--st-line));
+  background: color-mix(in srgb, var(--st-ok-soft) 80%, var(--st-bg));
+  color: var(--st-ok);
+}
+.st-export-group-copy {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+.st-export-group-copy .st-transfer-card-name {
+  flex: none;
+  font-size: 13.5px;
+  line-height: 1.35;
+}
+.st-export-group-sub {
+  overflow: hidden;
+  color: var(--st-ink-3);
+  font-size: 11px;
+  line-height: 1.4;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.st-export-group.is-selected .st-export-group-sub {
+  color: var(--st-ink-2);
+}
+.st-export-group .st-export-group-count {
+  min-width: 56px;
+  height: 25px;
+  padding: 0 9px;
+  border: 1px solid var(--st-line);
+  border-radius: 999px;
+  background: var(--st-bg);
+  color: var(--st-ink-3);
+  font-size: 10.5px;
+  font-weight: 650;
+}
+.st-export-group .st-export-group-count.is-selected {
+  border-color: var(--st-brand-line);
+  background: var(--st-brand-soft);
+  color: var(--st-brand-text);
+}
+.st-export-group .st-export-group-count.is-partial {
+  border-color: color-mix(in srgb, var(--st-warn) 30%, var(--st-line));
+  background: var(--st-warn-soft);
+  color: var(--st-warn);
+}
+.st-export-expand {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  color: var(--st-ink-3);
+  transition:
+    transform var(--st-t-fast) var(--st-ease),
+    background-color var(--st-t-fast) var(--st-ease),
+    border-color var(--st-t-fast) var(--st-ease),
+    color var(--st-t-fast) var(--st-ease);
+}
+.st-export-expand svg {
+  transition: transform 180ms var(--st-ease);
+}
+.st-export-expand.is-open {
+  border-color: var(--st-brand-line);
+  background: var(--st-brand-soft);
+  color: var(--st-brand-text);
+}
+.st-export-expand.is-open svg {
+  transform: rotate(180deg);
+}
+@media (hover: hover) and (pointer: fine) {
+  .st-export-group-toggle:hover .st-export-expand:not(.is-open) {
+    border-color: var(--st-line);
+    background: var(--st-bg);
+    color: var(--st-ink-2);
+  }
+}
+.st-export-group .st-export-items {
+  background: color-mix(in srgb, var(--st-bg-soft) 32%, var(--st-bg));
+}
+.st-export-group .st-export-item {
+  gap: 10px;
+  padding: 10px 14px 10px 16px;
+}
+@media (hover: hover) and (pointer: fine) {
+  .st-export-group .st-export-item:hover {
+    background: color-mix(in srgb, var(--st-bg-soft) 68%, var(--st-bg));
+  }
+  .st-export-group .st-export-item.is-unselected:hover {
+    background: color-mix(in srgb, var(--st-bg-soft) 45%, transparent);
+  }
+}
+.st-export-foot-summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  margin-right: auto;
+  color: var(--st-ink-2);
+  font-size: 12px;
+  font-weight: 550;
+  line-height: 1.45;
+}
+.st-export-foot-icon {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border: 1px solid var(--st-line);
+  border-radius: 7px;
+  background: var(--st-bg-soft);
+  color: var(--st-ink-3);
+}
+
 @media (max-width: 1023px) {
   .st-public-section > .st-public-section-head {
     padding: 12px 14px;
@@ -5766,7 +6304,73 @@ onMounted(() => {
     font-size: 13px;
   }
   .st-transfer-shell--export .st-transfer-scroll {
-    max-height: clamp(260px, 42dvh, 420px);
+    max-height: clamp(260px, 44dvh, 440px);
+  }
+  .st-export-hero {
+    gap: 9px;
+    padding: 12px;
+    border-radius: 12px;
+  }
+  .st-export-hero-main {
+    gap: 10px;
+  }
+  .st-export-hero-icon {
+    width: 38px;
+    height: 38px;
+    border-radius: 11px;
+  }
+  .st-export-hero-copy {
+    flex-basis: calc(100% - 48px);
+  }
+  .st-export-metric-value {
+    font-size: 18px;
+  }
+  .st-export-select-group {
+    width: 100%;
+    align-self: stretch;
+  }
+  .st-export-select-group .st-export-select-btn.el-button.st-btn {
+    flex: 1 1 0;
+    height: 38px;
+    min-height: 38px;
+    justify-content: center;
+  }
+  .st-export-shell .st-export-toolbar {
+    align-items: flex-start;
+  }
+  .st-export-shell .st-export-toolbar-actions :deep(.st-btn) {
+    height: 36px;
+    min-height: 36px;
+    padding: 0 10px;
+  }
+  .st-export-group .st-export-group-head {
+    gap: 8px;
+    padding: 7px 8px 7px 10px;
+  }
+  .st-export-group .st-export-group-toggle {
+    gap: 9px;
+    min-height: 42px;
+  }
+  .st-export-group-avatar {
+    width: 34px;
+    height: 34px;
+    border-radius: 10px;
+    font-size: 13px;
+  }
+  .st-export-group-copy .st-transfer-card-name {
+    font-size: 13px;
+  }
+  .st-export-group .st-export-group-count {
+    min-width: 48px;
+    height: 24px;
+    padding: 0 8px;
+  }
+  .st-export-expand {
+    width: 26px;
+    height: 26px;
+  }
+  .st-export-group .st-export-item {
+    padding: 10px;
   }
   .st-import-source-tabs {
     grid-template-columns: minmax(0, 1fr);

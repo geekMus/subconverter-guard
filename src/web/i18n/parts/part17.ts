@@ -46,4 +46,10 @@ export const part17: Record<string, string> = {
   "同名配置": "Duplicate name",
   "同分组内存在 {count} 项相同地址，建议合并或删除其中一项。": "This group has {count} items with the same URL; merge or delete all but one.",
   "同分组内存在 {count} 项相同名称，建议修改名称以便区分。": "This group has {count} items with the same name; rename them so they are easy to distinguish.",
+  "当前导出选择": "Current export selection",
+  "全部已选": "All selected",
+  "部分已选": "Partially selected",
+  "未选择": "None selected",
+  "批量选择": "Bulk selection",
+  "选择进度": "Selection progress",
 };
