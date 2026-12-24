@@ -3789,18 +3789,26 @@ onMounted(() => {
     align-items: start;
     gap: 4px;
     height: auto;
-    max-height: min(224px, 28dvh);
+    max-height: none;
     padding: 6px;
+  }
+  .st-rc-layout > .st-rc-groups[data-scroll-axis="y"] {
+    overflow: visible;
+    scrollbar-gutter: auto;
   }
   .st-rc-groups .st-rc-group-btn.el-button {
     min-height: 38px;
     padding: 6px 9px;
   }
   .st-rc-panel {
-    height: clamp(440px, 60dvh, 640px);
+    height: auto;
+    max-height: clamp(440px, 60dvh, 640px);
   }
   .st-rc-panel-actions {
     justify-content: flex-start;
+  }
+  .st-rc-panel-actions > .el-button.st-btn--primary {
+    margin-left: auto;
   }
   .st-rc-default-banner {
     flex-wrap: wrap;
@@ -3885,7 +3893,7 @@ onMounted(() => {
     padding: 12px 0;
   }
   .st-rc-panel {
-    height: clamp(460px, 68dvh, 660px);
+    max-height: clamp(460px, 68dvh, 660px);
   }
   .st-remote-toolbar {
     width: 100%;
@@ -3941,8 +3949,8 @@ onMounted(() => {
     min-height: 40px;
   }
   .st-rc-panel-head {
-    gap: 6px;
-    padding: 8px 10px;
+    gap: 8px 10px;
+    padding: 10px 12px;
   }
   .st-rc-panel-actions {
     width: 100%;
@@ -3989,8 +3997,8 @@ onMounted(() => {
   }
   .st-rc-move-item {
     gap: 2px;
-    margin-right: 4px;
-    padding-right: 6px;
+    margin-right: 2px;
+    padding-right: 4px;
     border-right: 1px solid var(--st-line);
   }
   .st-rc-item-actions .st-el-icon-btn {
@@ -4002,11 +4010,11 @@ onMounted(() => {
   .st-rc-item-actions .el-button.st-btn.st-btn--sm {
     height: 36px;
     width: auto;
-    padding: 0 8px;
-    gap: 4px;
+    padding: 0 6px;
+    gap: 3px;
     border-color: transparent;
     background: transparent;
-    font-size: 12.5px;
+    font-size: 12px;
   }
   .st-tag-palette-meta {
     font-size: 13px;
@@ -4022,11 +4030,33 @@ onMounted(() => {
   }
 }
 @media (max-width: 380px) {
+  .st-rc-item-actions .st-el-icon-btn {
+    width: 34px;
+    height: 34px;
+  }
   .st-rc-move-item {
-    flex: 1 1 100%;
+    gap: 0;
     margin-right: 0;
-    padding-right: 0;
-    border-right: 0;
+    padding-right: 2px;
+  }
+  .st-rc-item-actions .el-button.st-btn.st-btn--sm {
+    padding: 0 5px;
+    gap: 2px;
+  }
+}
+@media (max-width: 340px) {
+  .st-rc-default-label {
+    padding-left: 0;
+    font-size: 11.5px;
+  }
+  .st-rc-item-actions {
+    gap: 1px;
+  }
+  .st-rc-move-item {
+    padding-right: 1px;
+  }
+  .st-rc-item-actions .el-button.st-btn.st-btn--sm {
+    padding: 0 3px;
   }
 }
 </style>
