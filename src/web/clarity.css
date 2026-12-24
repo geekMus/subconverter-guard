@@ -1377,7 +1377,6 @@
 }
 
 .el-select__suffix > .el-select__clear:hover {
-  background: var(--st-bg-soft);
   color: var(--st-ink);
 }
 
@@ -1410,7 +1409,6 @@
 }
 
 .el-input__suffix-inner > .el-input__icon:not(.el-input__validateIcon):hover {
-  background: var(--st-bg-soft);
   color: var(--st-ink);
 }
 
