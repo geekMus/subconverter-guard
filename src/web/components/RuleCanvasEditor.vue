@@ -14,6 +14,8 @@ import {
   CheckCircle2,
   ChevronRight,
   CircleAlert,
+  ClipboardCopy,
+  ClipboardPaste,
   Copy,
   FileText,
   FlaskConical,
@@ -28,6 +30,7 @@ import {
   Pencil,
   Play,
   Plus,
+  Redo2,
   RotateCcw,
   Shield,
   ShieldAlert,
@@ -35,12 +38,14 @@ import {
   SquareCode,
   Target,
   Trash2,
+  Undo2,
   X,
   ZoomIn,
   ZoomOut,
 } from "lucide-vue-next";
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 import { api } from "../api";
+import { copyToClipboard } from "../clipboard";
 import UiButton from "./ui/UiButton.vue";
 import UiDialog from "./ui/UiDialog.vue";
 import UiSelect from "./ui/UiSelect.vue";
@@ -918,16 +923,35 @@ interface NodeDragState {
   originX: number;
   originY: number;
   moved: boolean;
+  fromTouch: boolean;
 }
 
 let nodeDrag: NodeDragState | null = null;
 let panState: { pointerId: number; startX: number; startY: number; originX: number; originY: number } | null = null;
 
+function stopNodeDrag() {
+  nodeDrag = null;
+  draggingNodeId.value = null;
+  window.removeEventListener("pointermove", onNodePointerMove);
+  window.removeEventListener("pointerup", onNodePointerUp);
+  window.removeEventListener("pointercancel", onNodePointerUp);
+}
+
+function stopCanvasPan() {
+  panState = null;
+  panning.value = false;
+  window.removeEventListener("pointermove", onCanvasPointerMove);
+  window.removeEventListener("pointerup", onCanvasPointerUp);
+  window.removeEventListener("pointercancel", onCanvasPointerUp);
+}
+
 function onNodePointerDown(id: string, event: PointerEvent) {
   if (event.button !== 0) return;
   const target = event.target as HTMLElement | null;
   if (target?.closest("button, a, input, textarea, select")) return;
-  selectRule(id);
+  const fromTouch = event.pointerType === "touch";
+  // 触摸端延迟到抬手且未触发长按时再选中，避免长按菜单弹出时连带打开属性面板。
+  if (!fromTouch) selectRule(id);
   const pos = positions[id] ?? defaultPosition(0);
   nodeDrag = {
     id,
@@ -937,15 +961,18 @@ function onNodePointerDown(id: string, event: PointerEvent) {
     originX: pos.x,
     originY: pos.y,
     moved: false,
+    fromTouch,
   };
   draggingNodeId.value = id;
   window.addEventListener("pointermove", onNodePointerMove);
   window.addEventListener("pointerup", onNodePointerUp);
   window.addEventListener("pointercancel", onNodePointerUp);
+  if (event.pointerType === "touch") startLongPress(event, "node", id);
 }
 
 function onNodePointerMove(event: PointerEvent) {
   if (!nodeDrag || event.pointerId !== nodeDrag.pointerId) return;
+  if (handleLongPressMove(event)) return;
   const dx = (event.clientX - nodeDrag.startX) / zoom.value;
   const dy = (event.clientY - nodeDrag.startY) / zoom.value;
   if (!nodeDrag.moved && Math.hypot(dx, dy) * zoom.value < 3) return;
@@ -959,11 +986,10 @@ function onNodePointerMove(event: PointerEvent) {
 
 function onNodePointerUp(event: PointerEvent) {
   if (!nodeDrag || event.pointerId !== nodeDrag.pointerId) return;
-  nodeDrag = null;
-  draggingNodeId.value = null;
-  window.removeEventListener("pointermove", onNodePointerMove);
-  window.removeEventListener("pointerup", onNodePointerUp);
-  window.removeEventListener("pointercancel", onNodePointerUp);
+  const { id, fromTouch } = nodeDrag;
+  cancelLongPress();
+  stopNodeDrag();
+  if (fromTouch) selectRule(id);
 }
 
 function onCanvasPointerDown(event: PointerEvent) {
@@ -977,6 +1003,7 @@ function onCanvasPointerDown(event: PointerEvent) {
   }
   if (event.button !== 0 && event.button !== 1) return;
   event.preventDefault();
+  cancelContextMenuIfOpen();
   panState = {
     pointerId: event.pointerId,
     startX: event.clientX,
@@ -988,27 +1015,27 @@ function onCanvasPointerDown(event: PointerEvent) {
   window.addEventListener("pointermove", onCanvasPointerMove);
   window.addEventListener("pointerup", onCanvasPointerUp);
   window.addEventListener("pointercancel", onCanvasPointerUp);
+  if (event.pointerType === "touch") startLongPress(event, "canvas");
 }
 
 function onCanvasPointerMove(event: PointerEvent) {
   if (!panState || event.pointerId !== panState.pointerId) return;
+  if (handleLongPressMove(event)) return;
   panX.value = panState.originX + (event.clientX - panState.startX);
   panY.value = panState.originY + (event.clientY - panState.startY);
 }
 
 function onCanvasPointerUp(event: PointerEvent) {
   if (!panState || event.pointerId !== panState.pointerId) return;
-  panState = null;
-  panning.value = false;
-  window.removeEventListener("pointermove", onCanvasPointerMove);
-  window.removeEventListener("pointerup", onCanvasPointerUp);
-  window.removeEventListener("pointercancel", onCanvasPointerUp);
+  cancelLongPress();
+  stopCanvasPan();
 }
 
 function onCanvasWheel(event: WheelEvent) {
   const target = event.target as HTMLElement | null;
   if (target?.closest(".st-source-editor, .st-rule-inspector, .st-canvas-issues")) return;
   event.preventDefault();
+  cancelContextMenuIfOpen();
   if (event.ctrlKey || event.metaKey) {
     const el = viewportRef.value;
     if (!el) return;
@@ -1019,6 +1046,443 @@ function onCanvasWheel(event: WheelEvent) {
     panY.value -= event.deltaY;
   }
 }
+
+// -----------------------------------------------------------------------------
+// 右键菜单与移动端长按快捷操作
+// -----------------------------------------------------------------------------
+
+const LONG_PRESS_DELAY = 520;
+const LONG_PRESS_MOVE_TOLERANCE = 9;
+
+interface ContextMenuItem {
+  key: string;
+  label: string;
+  icon: typeof Pencil;
+  danger?: boolean;
+  disabled?: boolean;
+  dividerBefore?: boolean;
+  action: () => void;
+}
+
+const contextMenu = reactive({
+  open: false,
+  x: 0,
+  y: 0,
+  originX: 0,
+  originY: 0,
+  kind: "canvas" as "canvas" | "rule",
+  ruleId: null as string | null,
+});
+const contextMenuRef = ref<HTMLElement | null>(null);
+let contextMenuDismissBound = false;
+
+let longPressTimer: number | null = null;
+let longPressOrigin: {
+  x: number;
+  y: number;
+  pointerId: number;
+  kind: "node" | "canvas";
+  ruleId: string | null;
+} | null = null;
+let lastTouchPointerAt = 0;
+
+function cancelLongPress() {
+  if (longPressTimer !== null) {
+    window.clearTimeout(longPressTimer);
+    longPressTimer = null;
+  }
+  longPressOrigin = null;
+}
+
+function startLongPress(event: PointerEvent, kind: "node" | "canvas", ruleId: string | null = null) {
+  cancelLongPress();
+  if (event.pointerType !== "touch") return;
+  lastTouchPointerAt = performance.now();
+  const pointerId = event.pointerId;
+  longPressOrigin = {
+    x: event.clientX,
+    y: event.clientY,
+    pointerId,
+    kind,
+    ruleId,
+  };
+  longPressTimer = window.setTimeout(() => {
+    longPressTimer = null;
+    const origin = longPressOrigin;
+    if (!origin || origin.pointerId !== pointerId) return;
+    longPressOrigin = null;
+    if (origin.kind === "node" && origin.ruleId) {
+      stopNodeDrag();
+      openContextMenu(origin.x, origin.y, "rule", origin.ruleId);
+    } else {
+      stopCanvasPan();
+      openContextMenu(origin.x, origin.y, "canvas", null);
+    }
+    if (typeof navigator !== "undefined" && typeof navigator.vibrate === "function") {
+      try {
+        navigator.vibrate(10);
+      } catch {
+        // 忽略不支持震动的环境
+      }
+    }
+  }, LONG_PRESS_DELAY);
+}
+
+function handleLongPressMove(event: PointerEvent): boolean {
+  if (!longPressOrigin || event.pointerId !== longPressOrigin.pointerId) return false;
+  const distance = Math.hypot(event.clientX - longPressOrigin.x, event.clientY - longPressOrigin.y);
+  if (distance > LONG_PRESS_MOVE_TOLERANCE) {
+    cancelLongPress();
+    return false;
+  }
+  return true;
+}
+
+function isEditableContextTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof Element)) return false;
+  return Boolean(
+    target.closest(
+      ".st-rule-inspector, .st-source-editor, .st-canvas-toolbar, .st-canvas-status, .st-canvas-issues, .st-canvas-context-menu, input, textarea, select, [contenteditable='true']",
+    ),
+  );
+}
+
+function onCanvasContextMenu(event: MouseEvent) {
+  const target = event.target as HTMLElement | null;
+  if (isEditableContextTarget(target)) return;
+  event.preventDefault();
+  const fromRecentTouch = performance.now() - lastTouchPointerAt < 1000;
+  if (fromRecentTouch && contextMenu.open) return;
+  cancelLongPress();
+  cancelContextMenuIfOpen();
+  const nodeEl = target?.closest<HTMLElement>("[data-node-id]");
+  const nodeId = nodeEl?.dataset.nodeId;
+  if (nodeId) {
+    openContextMenu(event.clientX, event.clientY, "rule", nodeId);
+  } else {
+    openContextMenu(event.clientX, event.clientY, "canvas", null);
+  }
+}
+
+function openContextMenu(
+  x: number,
+  y: number,
+  kind: "canvas" | "rule",
+  ruleId: string | null,
+) {
+  closeContextMenu();
+  contextMenu.kind = kind;
+  contextMenu.ruleId = ruleId;
+  contextMenu.originX = x;
+  contextMenu.originY = y;
+  contextMenu.x = x;
+  contextMenu.y = y;
+  contextMenu.open = true;
+  bindContextMenuDismiss();
+  void nextTick(() => {
+    clampContextMenu();
+    focusFirstContextMenuItem();
+  });
+}
+
+function clampContextMenu() {
+  const el = contextMenuRef.value;
+  if (!el) return;
+  const margin = 8;
+  const rect = el.getBoundingClientRect();
+  const maxX = Math.max(margin, window.innerWidth - rect.width - margin);
+  const maxY = Math.max(margin, window.innerHeight - rect.height - margin);
+  contextMenu.x = Math.round(Math.min(Math.max(margin, contextMenu.originX), maxX));
+  contextMenu.y = Math.round(Math.min(Math.max(margin, contextMenu.originY), maxY));
+}
+
+function focusFirstContextMenuItem() {
+  const first = contextMenuRef.value?.querySelector<HTMLButtonElement>(
+    '[role="menuitem"]:not(:disabled)',
+  );
+  first?.focus({ preventScroll: true });
+}
+
+function unbindContextMenuDismiss() {
+  if (!contextMenuDismissBound) return;
+  window.removeEventListener("pointerdown", onContextMenuOutsidePointer, true);
+  window.removeEventListener("keydown", onContextMenuWindowKeydown, true);
+  window.removeEventListener("resize", closeContextMenu);
+  window.removeEventListener("scroll", onContextMenuWindowScroll, true);
+  window.removeEventListener("blur", closeContextMenu);
+  contextMenuDismissBound = false;
+}
+
+function closeContextMenu() {
+  if (!contextMenu.open) return;
+  contextMenu.open = false;
+  contextMenu.ruleId = null;
+  unbindContextMenuDismiss();
+}
+
+function cancelContextMenuIfOpen() {
+  if (contextMenu.open) closeContextMenu();
+}
+
+function bindContextMenuDismiss() {
+  if (contextMenuDismissBound) return;
+  window.addEventListener("pointerdown", onContextMenuOutsidePointer, true);
+  window.addEventListener("keydown", onContextMenuWindowKeydown, true);
+  window.addEventListener("resize", closeContextMenu);
+  window.addEventListener("scroll", onContextMenuWindowScroll, true);
+  window.addEventListener("blur", closeContextMenu);
+  contextMenuDismissBound = true;
+}
+
+function onContextMenuOutsidePointer(event: PointerEvent) {
+  const target = event.target as Element | null;
+  if (target && target.closest(".st-canvas-context-menu")) return;
+  closeContextMenu();
+}
+
+function onContextMenuWindowKeydown(event: KeyboardEvent) {
+  if (event.key !== "Escape") return;
+  event.preventDefault();
+  event.stopPropagation();
+  closeContextMenu();
+}
+
+function onContextMenuWindowScroll(event: Event) {
+  const target = event.target as Node | null;
+  const menu = contextMenuRef.value;
+  if (menu && target && (target === menu || menu.contains(target))) return;
+  closeContextMenu();
+}
+
+function onContextMenuKeydown(event: KeyboardEvent) {
+  if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
+  event.preventDefault();
+  const items = Array.from(
+    contextMenuRef.value?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]:not(:disabled)') ??
+      [],
+  );
+  if (!items.length) return;
+  const index = items.indexOf(document.activeElement as HTMLButtonElement);
+  let nextIndex = 0;
+  if (event.key === "ArrowDown") nextIndex = index < 0 ? 0 : (index + 1) % items.length;
+  else if (event.key === "ArrowUp") nextIndex = index < 0 ? items.length - 1 : (index - 1 + items.length) % items.length;
+  else if (event.key === "End") nextIndex = items.length - 1;
+  items[nextIndex]?.focus();
+}
+
+function runContextMenuAction(item: ContextMenuItem) {
+  if (item.disabled) return;
+  closeContextMenu();
+  item.action();
+}
+
+async function copyRuleLineText(entry: Entry) {
+  try {
+    await copyToClipboard(entry.raw);
+    emit("notify", t("已复制规则文本"), "ok");
+  } catch {
+    emit("notify", t("复制失败，请手动复制"), "err");
+  }
+}
+
+function parseClipboardRuleLines(text: string): string[] {
+  const seen = new Set(ruleEntries.value.map((rule) => canonicalRuleKey(rule.entry.raw)));
+  const lines: string[] = [];
+  let fallbackTaken = hasFallbackRule.value;
+  for (const raw of normalizeNewlines(text).split("\n")) {
+    const line = raw.trim();
+    if (!line || !line.includes(",")) continue;
+    const parsed = parseRule(line);
+    if (!parsed.valid || !/^[A-Z][A-Z0-9-]*$/.test(parsed.type)) continue;
+    if (isFallbackType(parsed.type)) {
+      if (fallbackTaken) continue;
+      fallbackTaken = true;
+    }
+    const key = canonicalRuleKey(line);
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    lines.push(line);
+  }
+  return lines;
+}
+
+async function pasteRulesFromClipboard() {
+  if (!navigator.clipboard?.readText) {
+    emit("notify", t("无法读取剪贴板，请使用源码模式粘贴"), "err");
+    return;
+  }
+  let text = "";
+  try {
+    text = await navigator.clipboard.readText();
+  } catch {
+    emit("notify", t("无法读取剪贴板，请使用源码模式粘贴"), "err");
+    return;
+  }
+  const lines = parseClipboardRuleLines(text);
+  if (!lines.length) {
+    emit("notify", t("剪贴板中没有可识别的新规则"), "err");
+    return;
+  }
+  pushHistory();
+  const createdIds = insertRuleLines(lines);
+  commitEntries();
+  await nextTick();
+  if (!manualLayout.value) autoLayout();
+  else ensurePositions();
+  measureNodes();
+  emit("notify", t("已粘贴 {count} 条规则", { count: lines.length }), "ok");
+  const firstId = createdIds[0];
+  if (firstId) {
+    selectedRuleId.value = firstId;
+    loadRuleFormFrom(selectedRule.value);
+    focusNode(firstId);
+  }
+}
+
+const contextMenuRule = computed(() => {
+  if (!contextMenu.open || contextMenu.kind !== "rule" || !contextMenu.ruleId) return null;
+  return ruleEntries.value.find((rule) => rule.entry.id === contextMenu.ruleId) ?? null;
+});
+
+const contextMenuTargetGroupIndex = computed(() => {
+  const rule = contextMenuRule.value;
+  if (!rule) return -1;
+  return props.groups.findIndex((group) => group.name.trim() === rule.parsed.target);
+});
+
+const contextMenuItems = computed<ContextMenuItem[]>(() => {
+  if (!contextMenu.open) return [];
+  if (contextMenu.kind === "rule") {
+    const rule = contextMenuRule.value;
+    if (!rule) return [];
+    const fallback = isFallbackType(rule.parsed.type);
+    const items: ContextMenuItem[] = [
+      {
+        key: "edit",
+        label: t("编辑规则"),
+        icon: Pencil,
+        action: () => {
+          selectRule(rule.entry.id);
+          focusNode(rule.entry.id);
+        },
+      },
+      {
+        key: "move-up",
+        label: t("上移"),
+        icon: ArrowUp,
+        disabled: !canMoveRule(rule, -1),
+        action: () => moveRule(rule.entry.id, -1),
+      },
+      {
+        key: "move-down",
+        label: t("下移"),
+        icon: ArrowDown,
+        disabled: !canMoveRule(rule, 1),
+        action: () => moveRule(rule.entry.id, 1),
+      },
+      {
+        key: "duplicate",
+        label: t("复制规则"),
+        icon: Copy,
+        disabled: fallback,
+        action: () => {
+          if (selectedRuleId.value !== rule.entry.id) selectRule(rule.entry.id);
+          void duplicateSelectedRule();
+        },
+      },
+      {
+        key: "copy-line",
+        label: t("复制规则文本"),
+        icon: ClipboardCopy,
+        action: () => void copyRuleLineText(rule.entry),
+      },
+    ];
+    const groupIndex = contextMenuTargetGroupIndex.value;
+    if (groupIndex >= 0) {
+      items.push({
+        key: "edit-group",
+        label: t("编辑策略组「{target}」", { target: rule.parsed.target }),
+        icon: Layers,
+        dividerBefore: true,
+        action: () => {
+          sidebarTab.value = "groups";
+          selectGroup(groupIndex);
+        },
+      });
+    }
+    items.push({
+      key: "delete",
+      label: t("删除规则"),
+      icon: Trash2,
+      danger: true,
+      dividerBefore: true,
+      action: () => {
+        if (selectedRuleId.value !== rule.entry.id) selectRule(rule.entry.id);
+        void deleteSelectedRule();
+      },
+    });
+    return items;
+  }
+  const items: ContextMenuItem[] = [
+    {
+      key: "add",
+      label: t("添加规则"),
+      icon: Plus,
+      action: () => openAddRule("DOMAIN-SUFFIX"),
+    },
+  ];
+  if (!hasFallbackRule.value) {
+    items.push({
+      key: "add-fallback",
+      label: t("补齐兜底规则"),
+      icon: Target,
+      action: () => openAddRule("MATCH"),
+    });
+  }
+  items.push({
+    key: "paste",
+    label: t("粘贴规则"),
+    icon: ClipboardPaste,
+    action: () => void pasteRulesFromClipboard(),
+  });
+  items.push({
+    key: "undo",
+    label: t("撤销"),
+    icon: Undo2,
+    dividerBefore: true,
+    disabled: !canUndo.value,
+    action: () => void undo(),
+  });
+  items.push({
+    key: "redo",
+    label: t("重做"),
+    icon: Redo2,
+    disabled: !canRedo.value,
+    action: () => void redo(),
+  });
+  items.push({
+    key: "fit",
+    label: t("适应画布"),
+    icon: Maximize2,
+    dividerBefore: true,
+    action: () => fitView(),
+  });
+  items.push({
+    key: "arrange",
+    label: t("自动整理"),
+    icon: RotateCcw,
+    action: () => resetLayout(),
+  });
+  items.push({
+    key: "help",
+    label: t("规则语法速查"),
+    icon: Lightbulb,
+    action: () => {
+      helpOpen.value = true;
+    },
+  });
+  return items;
+});
 
 // -----------------------------------------------------------------------------
 // 左侧面板与模板
@@ -1786,6 +2250,8 @@ onMounted(async () => {
 });
 
 onBeforeUnmount(() => {
+  cancelLongPress();
+  closeContextMenu();
   viewportObserver?.disconnect();
   viewportObserver = null;
   window.removeEventListener("resize", scheduleMeasure);
@@ -1832,6 +2298,7 @@ onBeforeUnmount(() => {
                 <Plus class="h-3.5 w-3.5" />
                 {{ t("添加一条规则") }}
               </UiButton>
+              <p class="st-touch-tip">{{ t("长按画布或规则卡片可打开快捷菜单") }}</p>
             </section>
 
             <section class="st-sidebar-section">
@@ -2003,6 +2470,7 @@ onBeforeUnmount(() => {
         :style="canvasBackgroundStyle"
         @pointerdown="onCanvasPointerDown"
         @wheel="onCanvasWheel"
+        @contextmenu="onCanvasContextMenu"
       >
         <div ref="toolbarRef" class="st-canvas-toolbar" @pointerdown.stop @wheel.stop>
           <UiButton variant="primary" size="sm" @click="openAddRule('DOMAIN-SUFFIX')">
@@ -2084,6 +2552,8 @@ onBeforeUnmount(() => {
               `is-${ruleFamily(rule.parsed.type)}`,
               {
                 'is-selected': selectedRuleId === rule.entry.id,
+                'is-context-target':
+                  contextMenu.open && contextMenu.kind === 'rule' && contextMenu.ruleId === rule.entry.id,
                 'is-terminal': isFallbackType(rule.parsed.type),
                 'is-matched': matchedRuleId === rule.entry.id,
                 'has-error': rule.errors.length > 0 || !rule.parsed.valid,
@@ -2158,7 +2628,7 @@ onBeforeUnmount(() => {
         </div>
 
         <div v-if="!sourceMode" class="st-canvas-hint">
-          {{ t("拖动画布平移 · Ctrl 滚轮缩放 · 拖动卡片调整位置") }}
+          {{ t("拖动平移 · Ctrl 滚轮缩放 · 右键卡片快捷操作") }}
         </div>
 
         <div class="st-canvas-status" @pointerdown.stop @wheel.stop>
@@ -2445,6 +2915,34 @@ onBeforeUnmount(() => {
           </form>
         </aside>
       </section>
+    </div>
+
+    <div
+      v-if="contextMenu.open"
+      ref="contextMenuRef"
+      class="st-canvas-context-menu"
+      role="menu"
+      :aria-label="contextMenu.kind === 'rule' ? t('规则快捷菜单') : t('画布快捷菜单')"
+      :style="{ left: contextMenu.x + 'px', top: contextMenu.y + 'px' }"
+      @pointerdown.stop
+      @contextmenu.prevent
+      @keydown="onContextMenuKeydown"
+    >
+      <template v-for="item in contextMenuItems" :key="item.key">
+        <div v-if="item.dividerBefore" class="st-context-menu-divider" role="separator" />
+        <button
+          type="button"
+          class="st-context-menu-item"
+          :class="{ 'is-danger': item.danger }"
+          role="menuitem"
+          :disabled="item.disabled"
+          :title="item.label"
+          @click="runContextMenuAction(item)"
+        >
+          <component :is="item.icon" class="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+          <span class="st-context-menu-label">{{ item.label }}</span>
+        </button>
+      </template>
     </div>
 
     <UiDialog
@@ -3000,6 +3498,10 @@ onBeforeUnmount(() => {
   border-color: color-mix(in srgb, var(--st-brand) 45%, var(--st-line));
 }
 .st-canvas-node.is-selected {
+  border-color: var(--st-brand);
+  box-shadow: 0 0 0 3px var(--st-brand-soft), var(--st-shadow-2);
+}
+.st-canvas-node.is-context-target {
   border-color: var(--st-brand);
   box-shadow: 0 0 0 3px var(--st-brand-soft), var(--st-shadow-2);
 }
@@ -3808,6 +4310,125 @@ onBeforeUnmount(() => {
   .st-help-row {
     grid-template-columns: 1fr;
     gap: 4px;
+  }
+}
+
+/* 右键 / 长按快捷菜单 */
+.st-rule-canvas-shell,
+.st-canvas-node {
+  -webkit-touch-callout: none;
+}
+.st-canvas-node {
+  touch-action: none;
+}
+.st-touch-tip {
+  display: none;
+  margin: 0;
+  color: var(--st-ink-3);
+  font-size: 10.5px;
+  line-height: 1.5;
+}
+.st-canvas-context-menu {
+  position: fixed;
+  z-index: 1600;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 208px;
+  max-width: min(300px, calc(100vw - 16px));
+  max-height: calc(100dvh - 16px);
+  padding: 6px;
+  overflow-y: auto;
+  border: 1px solid var(--st-line);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--st-bg) 96%, transparent);
+  box-shadow: var(--st-shadow-3);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+  animation: st-context-menu-in 0.12s ease-out;
+}
+@keyframes st-context-menu-in {
+  from {
+    opacity: 0;
+    transform: translateY(-3px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.st-context-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 32px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--st-ink-2);
+  font-size: 12px;
+  font-weight: 550;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background var(--st-t-fast) var(--st-ease),
+    color var(--st-t-fast) var(--st-ease);
+}
+.st-context-menu-item:hover:not(:disabled),
+.st-context-menu-item:focus-visible {
+  outline: none;
+  background: var(--st-bg-soft);
+  color: var(--st-ink);
+}
+.st-context-menu-item:focus-visible {
+  box-shadow: inset 0 0 0 2px var(--st-brand);
+}
+.st-context-menu-item.is-danger {
+  color: var(--st-danger);
+}
+.st-context-menu-item.is-danger:hover:not(:disabled),
+.st-context-menu-item.is-danger:focus-visible {
+  background: color-mix(in srgb, var(--st-danger) 10%, transparent);
+  color: var(--st-danger);
+}
+.st-context-menu-item:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+.st-context-menu-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.st-context-menu-divider {
+  height: 1px;
+  margin: 4px 2px;
+  background: var(--st-line);
+}
+@media (hover: none) and (pointer: coarse) {
+  .st-touch-tip {
+    display: block;
+  }
+}
+@media (max-width: 639px), (hover: none) and (pointer: coarse) {
+  .st-canvas-context-menu {
+    min-width: 224px;
+    max-width: min(300px, calc(100vw - 16px));
+    padding: 7px;
+    border-radius: 14px;
+  }
+  .st-context-menu-item {
+    min-height: 40px;
+    padding: 0 10px;
+    font-size: 12.5px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .st-canvas-context-menu {
+    animation: none;
   }
 }
 
