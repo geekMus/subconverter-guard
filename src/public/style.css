@@ -666,15 +666,17 @@ html.pub-textarea-resizing body {
 
 .pub-select-popper .el-select-dropdown__wrap {
   max-height: min(440px, calc(100dvh - 220px));
+  /* 为 Element Plus 悬浮滚动条预留独立右侧槽位，避免压在分组头或选项内容上 */
+  padding-right: 12px;
 }
 
 .pub-select-popper .el-scrollbar__bar.is-vertical {
   width: 6px;
-  right: 3px;
+  right: 2px;
 }
 
 .pub-select-popper .el-select-dropdown__list {
-  padding: 0 8px;
+  padding: 0 0 0 8px;
 }
 
 .pub-select-popper .el-select-dropdown__item {
