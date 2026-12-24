@@ -35,10 +35,6 @@ export const sharedEnglishMessages: Record<string, string> = {
   "当前语言：{current}，点击切换为{target}": "Current language: {current}. Click to switch to {target}.",
   "当前语言：{current}": "Current language: {current}",
   "选择语言": "Choose language",
-  "中文": "Chinese",
-  "英文": "English",
-  "简体中文": "Simplified Chinese",
-  "English": "English",
   // 标签颜色选择器
   "标签颜色": "Tag color",
   "标签预览": "Tag preview",

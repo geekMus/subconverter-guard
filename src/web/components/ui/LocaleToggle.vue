@@ -1,27 +1,37 @@
 <script setup lang="ts">
 import { Languages, ChevronDown, Check } from "lucide-vue-next";
 import { computed, onBeforeUnmount, ref, watch } from "vue";
-import { locale, localeLanguageName, setLocale, t, type Locale } from "@shared/i18n";
+import { locale, localeLanguageName, localeNativeName, localeTag, setLocale, t, type Locale } from "@shared/i18n";
 
-const options = computed<Array<{ value: Locale; label: string; nativeLabel: string }>>(() => [
-  { value: "zh", label: t("中文"), nativeLabel: t("简体中文") },
-  { value: "en", label: t("英文"), nativeLabel: t("English") },
-]);
+const options: Array<{ value: Locale; label: string }> = [
+  { value: "zh", label: localeNativeName("zh") },
+  { value: "en", label: localeNativeName("en") },
+];
 const selectedLabel = computed(() => localeLanguageName(locale.value));
 const buttonTitle = computed(() => t("当前语言：{current}", { current: selectedLabel.value }));
 const menuOpen = ref(false);
 const menuRef = ref<HTMLElement | null>(null);
 const controlRef = ref<HTMLElement | null>(null);
-const triggerRef = ref<HTMLButtonElement | null>(null);
+const triggerRef = ref<{ focus?: () => void; $el?: unknown } | null>(null);
 
 function closeMenu() {
   menuOpen.value = false;
 }
 
+function focusTrigger() {
+  const trigger = triggerRef.value;
+  if (!trigger) return;
+  if (typeof trigger.focus === "function") {
+    trigger.focus();
+    return;
+  }
+  if (trigger.$el instanceof HTMLElement) trigger.$el.focus();
+}
+
 function selectLanguage(value: Locale) {
   setLocale(value);
   closeMenu();
-  triggerRef.value?.focus();
+  focusTrigger();
 }
 
 function onDocumentPointerDown(event: PointerEvent) {
@@ -36,7 +46,7 @@ function onKeydown(event: KeyboardEvent) {
   if (event.key === "Escape" && menuOpen.value) {
     event.preventDefault();
     closeMenu();
-    triggerRef.value?.focus();
+    focusTrigger();
   }
 }
 
@@ -94,8 +104,7 @@ onBeforeUnmount(() => {
         :aria-selected="locale === option.value"
         @click="selectLanguage(option.value)"
       >
-        <span class="st-locale-option__name">{{ option.label }}</span>
-        <span class="st-locale-option__native">{{ option.nativeLabel }}</span>
+        <span class="st-locale-option__label" :lang="localeTag(option.value)">{{ option.label }}</span>
         <Check v-if="locale === option.value" class="st-locale-option__check" aria-hidden="true" />
       </button>
     </div>
@@ -183,10 +192,10 @@ onBeforeUnmount(() => {
   top: calc(100% + 8px);
   right: 0;
   display: grid;
-  gap: 3px;
+  gap: 2px;
   width: max-content;
-  min-width: 168px;
-  max-width: min(224px, calc(100vw - 24px));
+  min-width: 136px;
+  max-width: min(200px, calc(100vw - 24px));
   padding: 5px;
   border: 1px solid var(--st-line, var(--pub-line));
   border-radius: 12px;
@@ -196,16 +205,16 @@ onBeforeUnmount(() => {
 
 .st-locale-option {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto 16px;
+  grid-template-columns: minmax(0, 1fr) 16px;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
   min-width: 0;
   min-height: 40px;
-  padding: 6px 9px;
+  padding: 6px 10px;
   border: 1px solid transparent;
   border-radius: 8px;
   background: transparent;
-  color: var(--st-ink-2, var(--pub-ink-2));
+  color: var(--st-ink, var(--pub-ink));
   font: inherit;
   text-align: left;
   cursor: pointer;
@@ -226,6 +235,12 @@ onBeforeUnmount(() => {
     background: var(--st-bg-soft, var(--pub-panel-bg));
     color: var(--st-ink, var(--pub-ink));
   }
+
+  .st-locale-option[aria-selected="true"]:hover {
+    border-color: var(--st-brand-line, var(--pub-line-strong));
+    background: var(--st-brand-soft, var(--pub-accent-fog));
+    color: var(--st-brand-text, var(--pub-accent-strong));
+  }
 }
 
 .st-locale-option:focus-visible {
@@ -233,18 +248,14 @@ onBeforeUnmount(() => {
   outline-offset: 1px;
 }
 
-.st-locale-option__name {
+.st-locale-option__label {
   min-width: 0;
-  color: var(--st-ink, var(--pub-ink));
-  font-size: 12px;
-  font-weight: 650;
+  overflow: hidden;
+  color: inherit;
+  font-size: 13px;
+  font-weight: 600;
   line-height: 1.35;
-}
-
-.st-locale-option__native {
-  color: var(--st-ink-3, var(--pub-muted));
-  font-size: 11px;
-  line-height: 1.35;
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
 
@@ -268,7 +279,7 @@ onBeforeUnmount(() => {
   }
 
   .st-locale-menu {
-    min-width: 156px;
+    min-width: 132px;
   }
 }
 </style>
