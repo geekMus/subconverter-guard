@@ -134,7 +134,7 @@ export const publicEnglishMessages: Record<string, string> = {
   "长链接": "long link",
   "只保留名称匹配的节点，支持正则表达式；多个关键词用 | 分隔，留空则不过滤。": "Keep only nodes whose names match, regex supported; separate multiple keywords with |; leave blank to keep all.",
   "只生成节点列表，不包含策略组和分流规则，适合把节点导入其他客户端或测速。": "Generate only the node list without proxy groups or routing rules; useful for importing nodes into other clients or speed tests.",
-  "转换参数": "Conversion Parameters",
+  "订阅转换工具": "Subscription Conversion Tool",
   "转换结果": "Conversion Result",
   "自定义导出的订阅文件名，只填名称、不要带路径；留空使用默认文件名。": "Custom exported subscription filename; enter only the name, no path; leave blank for the default.",
   "自动判断客户端": "Auto-detect client",

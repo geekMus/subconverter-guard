@@ -583,7 +583,7 @@ onMounted(async () => {
       <main class="pub-workspace">
         <el-card shadow="never" class="pub-card pub-form-card">
           <div class="pub-card-head">
-            <h2>{{ t("转换参数") }}</h2>
+            <h2>{{ t("订阅转换工具") }}</h2>
           </div>
           <form class="pub-form" novalidate @submit.prevent="generateRecommended">
             <div class="pub-field pub-field--source">
