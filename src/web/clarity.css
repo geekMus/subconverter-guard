@@ -518,63 +518,6 @@
   border-radius: 8px;
 }
 
-.el-button.st-version-pill {
-  display: inline-flex;
-  flex: 0 1 auto;
-  align-items: center;
-  gap: 5px;
-  align-self: center;
-  min-width: 0;
-  max-width: 100%;
-  height: 24px;
-  margin: 0;
-  padding: 0 8px;
-  overflow: hidden;
-  border: 1px solid var(--st-line);
-  border-radius: 999px;
-  background: var(--st-bg-soft);
-  color: var(--st-ink-3);
-  font-family: var(--st-font-mono);
-  font-size: 11px;
-  font-weight: 500;
-  line-height: 1;
-}
-
-.el-button.st-version-pill > span {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  min-width: 0;
-  overflow: hidden;
-}
-
-@media (hover: hover) and (pointer: fine) {
-  .el-button.st-version-pill:hover {
-    border-color: color-mix(in srgb, var(--st-brand) 32%, var(--st-line));
-    background: var(--st-bg);
-    color: var(--st-ink-2);
-  }
-}
-
-.el-button.st-version-pill:focus-visible {
-  outline: 2px solid var(--st-brand);
-  outline-offset: 2px;
-}
-
-.el-button.st-version-pill--update {
-  border-color: color-mix(in srgb, var(--st-brand) 40%, var(--st-line));
-  background: var(--st-brand-soft);
-  color: var(--st-brand-text);
-}
-
-@media (hover: hover) and (pointer: fine) {
-  .el-button.st-version-pill--update:hover {
-    border-color: var(--st-brand);
-    background: var(--st-brand-soft);
-    color: var(--st-brand-text);
-  }
-}
-
 .el-button.st-conv-card-task-link {
   flex: none;
   height: auto;
@@ -967,11 +910,6 @@
     font-size: 16.5px;
   }
 
-  .el-button.st-version-pill {
-    height: 26px;
-    padding: 0 9px;
-  }
-
   .el-input {
     --el-input-height: 40px;
     font-size: 15px;
@@ -1069,10 +1007,6 @@
     font-size: 13px;
   }
 
-  .el-button.st-topbar-status {
-    height: 34px;
-    padding: 0 9px;
-  }
   .el-button.st-el-icon-btn {
     width: 36px;
     height: 36px;

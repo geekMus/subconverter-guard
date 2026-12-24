@@ -44,6 +44,7 @@ export const part02: Record<string, string> = {
   "额外 Hosts": "Extra Hosts",
   "发现新版本": "Update Available",
   "发现新版本 {latest} · 查看版本信息": "New version {latest} available · View version info",
+  "可更新": "Update",
   "返回结果中的假值已全部还原，未发现残留。": "All placeholder values in the response were restored; no residual placeholders found.",
   "防护设置": "Protection Settings",
   "访问": "Visits",

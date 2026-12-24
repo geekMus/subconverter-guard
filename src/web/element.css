@@ -1081,37 +1081,6 @@ html.dark {
 }
 
 /* Topbar buttons */
-.el-button.st-topbar-status {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 28px;
-  padding: 0 8px;
-  margin-left: 0;
-  border: 1px solid var(--st-line);
-  border-radius: var(--st-r-sm);
-  background: transparent;
-  color: var(--st-ink-2);
-  box-shadow: none;
-  font-size: 11.5px;
-  font-weight: 500;
-  cursor: pointer;
-  transition:
-    background-color var(--st-t-fast) var(--st-ease),
-    color var(--st-t-fast) var(--st-ease);
-}
-.el-button.st-topbar-status > span {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
-@media (hover: hover) and (pointer: fine) {
-  .el-button.st-topbar-status:hover,
-  .el-button.st-topbar-status:focus {
-    background: var(--st-bg-soft);
-    color: var(--st-ink);
-  }
-}
 @media (hover: hover) and (pointer: fine) {
   .el-button.st-el-icon-btn.st-topbar-logout:hover,
   .el-button.st-el-icon-btn.st-topbar-logout:focus {
@@ -1280,29 +1249,7 @@ html.dark {
   box-shadow: var(--st-shadow-3);
 }
 
-/* Version badge and step index */
-.el-tag.st-version-pill {
-  align-self: center;
-  flex: 0 1 auto;
-  max-width: 100%;
-  height: 16px;
-  overflow: hidden;
-  padding: 0 4px;
-  border: 1px solid var(--st-line);
-  border-radius: 4px;
-  background: var(--st-bg-soft);
-  color: var(--st-ink-3);
-  font-family: var(--st-font-mono);
-  font-size: 11px;
-  font-weight: 400;
-  line-height: 1.45;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.el-tag.st-version-pill .el-tag__content {
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
+/* Step index */
 .el-tag.st-pill.pill-index {
   justify-content: center;
   width: 18px;

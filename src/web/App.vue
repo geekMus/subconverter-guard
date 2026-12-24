@@ -14,6 +14,7 @@ import {
   ArrowLeftRight,
   Bell,
   Boxes,
+  ChevronRight,
   Cog,
   Gauge,
   Globe,
@@ -303,19 +304,6 @@ function openVersionDialog() {
   versionDialogOpen.value = true;
   ensureVersionCheck();
 }
-
-const backendPill = computed(() => {
-  if (!pool.value) return { label: t("检测中"), dotClass: "bg-ink-3" };
-  const { healthy, enabled } = pool.value.summary;
-  if (enabled === 0) return { label: t("后端未启用"), dotClass: "bg-ink-3" };
-  if (healthy > 0) {
-    return {
-      label: t("{healthy}/{enabled} 在线", { healthy, enabled }),
-      dotClass: "bg-ok st-dot--pulse",
-    };
-  }
-  return { label: t("后端离线"), dotClass: "bg-danger" };
-});
 
 function handleDirtyChange(tab: TabKey, dirty: boolean, count = 0) {
   dirtyByTab[tab] = dirty;
@@ -639,12 +627,11 @@ onBeforeUnmount(() => {
       </nav>
 
       <div v-if="versionLabel" class="st-sidebar-foot">
-        <span class="st-sidebar-foot-label">{{ t("版本") }}</span>
-        <el-button
-          native-type="button"
-          text
-          class="st-version-pill"
-          :class="{ 'st-version-pill--update': hasVersionUpdate }"
+        <button
+          type="button"
+          class="st-version-entry"
+          :class="{ 'st-version-entry--update': hasVersionUpdate }"
+          aria-haspopup="dialog"
           :title="
             hasVersionUpdate
               ? t('发现新版本 {latest} · 查看版本信息', { latest: formatVersionLabel(versionCheckInfo?.latest) })
@@ -657,9 +644,10 @@ onBeforeUnmount(() => {
           "
           @click="openVersionDialog"
         >
-          <span class="st-version-pill-text">{{ versionLabel }}</span>
-          <span v-if="hasVersionUpdate" class="st-version-pill-dot" aria-hidden="true" />
-        </el-button>
+          <span class="st-version-entry-version">{{ versionLabel }}</span>
+          <span v-if="hasVersionUpdate" class="st-version-entry-badge">{{ t("可更新") }}</span>
+          <ChevronRight class="st-version-entry-chevron" aria-hidden="true" />
+        </button>
       </div>
     </aside>
 
@@ -675,14 +663,6 @@ onBeforeUnmount(() => {
         </el-button>
         <h1 class="st-topbar-title">{{ currentNav.label }}</h1>
         <div class="st-topbar-actions">
-          <el-button
-            class="st-topbar-status"
-            :title="backendPill.label + t(' · 查看运行概览')"
-            @click="selectTab('overview')"
-          >
-            <span class="st-dot" :class="backendPill.dotClass" />
-            <span class="st-topbar-status-text">{{ backendPill.label }}</span>
-          </el-button>
           <LocaleToggle />
           <ThemeToggle />
           <el-button
@@ -874,12 +854,11 @@ onBeforeUnmount(() => {
           </nav>
 
           <div v-if="versionLabel" class="st-sidebar-foot">
-            <span class="st-sidebar-foot-label">{{ t("版本") }}</span>
-            <el-button
-              native-type="button"
-              text
-              class="st-version-pill"
-              :class="{ 'st-version-pill--update': hasVersionUpdate }"
+            <button
+              type="button"
+              class="st-version-entry"
+              :class="{ 'st-version-entry--update': hasVersionUpdate }"
+              aria-haspopup="dialog"
               :title="
                 hasVersionUpdate
                   ? t('发现新版本 {latest} · 查看版本信息', { latest: formatVersionLabel(versionCheckInfo?.latest) })
@@ -892,9 +871,10 @@ onBeforeUnmount(() => {
               "
               @click="openVersionDialog"
             >
-              <span class="st-version-pill-text">{{ versionLabel }}</span>
-              <span v-if="hasVersionUpdate" class="st-version-pill-dot" aria-hidden="true" />
-            </el-button>
+              <span class="st-version-entry-version">{{ versionLabel }}</span>
+              <span v-if="hasVersionUpdate" class="st-version-entry-badge">{{ t("可更新") }}</span>
+              <ChevronRight class="st-version-entry-chevron" aria-hidden="true" />
+            </button>
           </div>
         </aside>
       </div>

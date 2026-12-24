@@ -352,67 +352,80 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  .st-version-pill {
-    display: inline-flex;
-    flex: 0 1 auto;
+  .st-version-entry {
+    display: flex;
     align-items: center;
-    gap: 5px;
-    align-self: center;
-    min-width: 0;
-    max-width: 100%;
-    height: 24px;
-    overflow: hidden;
+    gap: 8px;
+    width: 100%;
+    min-height: 36px;
     padding: 0 8px;
-    border: 1px solid var(--st-line);
-    border-radius: 999px;
-    background: var(--st-bg-soft);
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
     color: var(--st-ink-3);
     font-family: var(--st-font-mono);
-    font-size: 11px;
-    font-weight: 500;
-    line-height: 1;
+    font-size: 11.5px;
+    line-height: 1.2;
+    text-align: left;
     cursor: pointer;
     transition:
       background-color var(--st-t-fast) var(--st-ease),
-      border-color var(--st-t-fast) var(--st-ease),
       color var(--st-t-fast) var(--st-ease);
   }
-  @media (hover: hover) and (pointer: fine){
-    .st-version-pill:hover {
-      border-color: color-mix(in srgb, var(--st-brand) 32%, var(--st-line));
-      background: var(--st-bg);
+  @media (hover: hover) and (pointer: fine) {
+    .st-version-entry:hover {
+      background: var(--st-bg-soft);
       color: var(--st-ink-2);
     }
   }
-  .st-version-pill:focus-visible {
+  .st-version-entry:focus-visible {
     outline: 2px solid var(--st-brand);
-    outline-offset: 2px;
+    outline-offset: -2px;
   }
-  .st-version-pill-text {
+  .st-version-entry-version {
     min-width: 0;
     overflow: hidden;
+    font-variant-numeric: tabular-nums;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  .st-version-pill-dot {
+  .st-version-entry-badge {
+    display: inline-flex;
     flex: none;
-    width: 6px;
-    height: 6px;
-    border-radius: 50%;
-    background: var(--st-brand);
-    box-shadow: 0 0 0 2px var(--st-brand-soft);
-  }
-  .st-version-pill--update {
-    border-color: color-mix(in srgb, var(--st-brand) 40%, var(--st-line));
+    align-items: center;
+    height: 20px;
+    margin-left: auto;
+    padding: 0 6px;
+    border-radius: 999px;
     background: var(--st-brand-soft);
     color: var(--st-brand-text);
+    font-family: var(--st-font);
+    font-size: 10.5px;
+    font-weight: 600;
+    line-height: 1;
+    white-space: nowrap;
   }
-  @media (hover: hover) and (pointer: fine){
-    .st-version-pill--update:hover {
-      border-color: var(--st-brand);
-      background: var(--st-brand-soft);
-      color: var(--st-brand-text);
+  .st-version-entry-chevron {
+    flex: none;
+    width: 13px;
+    height: 13px;
+    margin-left: auto;
+    opacity: 0.55;
+    transition:
+      opacity var(--st-t-fast) var(--st-ease),
+      transform var(--st-t-fast) var(--st-ease);
+  }
+  .st-version-entry-badge + .st-version-entry-chevron {
+    margin-left: 0;
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .st-version-entry:hover .st-version-entry-chevron {
+      opacity: 0.9;
+      transform: translateX(1px);
     }
+  }
+  .st-version-entry--update .st-version-entry-version {
+    color: var(--st-ink-2);
   }
 
   .st-sidebar-nav {
@@ -428,21 +441,8 @@
     display: flex;
     flex: none;
     align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-    padding: 12px 14px;
+    padding: 8px;
     border-top: 1px solid var(--st-line);
-  }
-  .st-sidebar-foot-label {
-    color: var(--st-ink-3);
-    font-size: 11px;
-    font-weight: 600;
-    letter-spacing: 0.04em;
-  }
-  .st-sidebar-foot .st-version-pill {
-    align-self: center;
-    flex: 0 1 auto;
-    min-width: 0;
   }
   .st-nav-caption {
     padding: 14px 8px 4px;
@@ -545,31 +545,6 @@
     align-items: center;
     gap: 4px;
     margin-left: auto;
-  }
-  .st-topbar-status {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    height: 28px;
-    padding: 0 8px;
-    border: 1px solid var(--st-line);
-    border-radius: var(--st-r-sm);
-    background: transparent;
-    color: var(--st-ink-2);
-    font-size: 11.5px;
-    cursor: pointer;
-    transition:
-      background-color var(--st-t-fast) var(--st-ease),
-      color var(--st-t-fast) var(--st-ease);
-  }
-  @media (hover: hover) and (pointer: fine){
-    .st-topbar-status:hover {
-      background: var(--st-bg-soft);
-      color: var(--st-ink);
-    }
-  }
-  .st-topbar-status-text {
-    white-space: nowrap;
   }
   @media (hover: hover) and (pointer: fine){
     .st-topbar-logout:hover {
@@ -1984,12 +1959,6 @@
   }
 
   @media (max-width: 639px) {
-    .st-topbar-status-text {
-      display: none;
-    }
-    .st-topbar-status {
-      padding: 0 7px;
-    }
     .st-toasts {
       right: 12px;
       bottom: 12px;
@@ -2079,18 +2048,6 @@
     font-weight: 650;
     letter-spacing: -0.02em;
   }
-  .st-topbar-status {
-    height: 30px;
-    padding: 0 10px;
-    background: var(--st-bg-soft);
-    font-weight: 500;
-  }
-  @media (hover: hover) and (pointer: fine){
-    .st-topbar-status:hover {
-      background: var(--st-bg);
-      border-color: var(--st-line-2);
-    }
-  }
   .st-main {
     padding: 18px;
   }
@@ -2138,11 +2095,6 @@
     font-size: 11px;
     letter-spacing: 0.08em;
   }
-  .st-version-pill {
-    color: var(--st-ink-2);
-    font-weight: 500;
-  }
-
   /* 概览指标卡 */
   .st-metric-grid {
     gap: 12px;
@@ -2577,15 +2529,6 @@
       gap: 6px;
       padding: 0 12px;
     }
-    .st-topbar-status {
-      gap: 5px;
-      height: 28px;
-      padding: 0 8px;
-      font-size: 11px;
-    }
-    .st-topbar-status-text {
-      display: inline;
-    }
   }
 }
 
@@ -2611,11 +2554,6 @@
   }
   .st-sidebar-name {
     flex: none;
-  }
-  .st-version-pill {
-    align-self: flex-start;
-    flex: 0 1 auto;
-    min-width: 0;
   }
   .st-topbar {
     height: 56px;
