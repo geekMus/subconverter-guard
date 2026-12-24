@@ -7,6 +7,8 @@ import type {
   BlacklistType,
   CacheStats,
   DashboardStats,
+  RequestLogRecord,
+  SubscriptionInsight,
   VersionCheckResponse,
 } from "@shared/types";
 import {
@@ -44,7 +46,9 @@ import { api } from "./api";
 import { applyBranding, branding } from "./branding";
 import { formatVersionLabel, installProjectAttribution } from "./project";
 import BlacklistView from "./components/BlacklistView.vue";
+import LogDetailDialog from "./components/LogDetailDialog.vue";
 import LoginView from "./components/LoginView.vue";
+import SubscriptionDetailDialog from "./components/SubscriptionDetailDialog.vue";
 import OverviewView from "./components/OverviewView.vue";
 import QuickBanModal from "./components/QuickBanModal.vue";
 import BrandMark from "./components/ui/BrandMark.vue";
@@ -225,8 +229,16 @@ function handleVisibilityChange() {
 }
 
 const logPreset = ref<{ ip?: string; domain?: string; subId?: string; target?: string } | null>(null);
-const logTargetId = ref<number | null>(null);
-const subscriptionTargetKey = ref<string | null>(null);
+const logDetail = ref<{ open: boolean; log: RequestLogRecord | null; id: number | null }>({
+  open: false,
+  log: null,
+  id: null,
+});
+const subscriptionDetail = ref<{ open: boolean; item: SubscriptionInsight | null; key: string | null }>({
+  open: false,
+  item: null,
+  key: null,
+});
 const blacklistRef = ref<InstanceType<typeof BlacklistView> | null>(null);
 const publicFocusSection = ref<"" | "shortlink" | "services">("");
 
@@ -565,19 +577,38 @@ function jumpToLogs(filter: { ip?: string; domain?: string; subId?: string; targ
   });
 }
 
+function openLogDetail(log: RequestLogRecord) {
+  logDetail.value = { open: true, log, id: log.id };
+}
+
 function openLogReference(id: number) {
-  requestLeave(() => {
-    logPreset.value = null;
-    logTargetId.value = id;
-    activeTab.value = "logs";
-  });
+  logDetail.value = { open: true, log: null, id };
+}
+
+function openSubscriptionDetail(item: SubscriptionInsight) {
+  subscriptionDetail.value = { open: true, item, key: null };
 }
 
 function openSubscriptionReference(key: string) {
-  requestLeave(() => {
-    subscriptionTargetKey.value = key;
-    activeTab.value = "subscriptions";
-  });
+  subscriptionDetail.value = { open: true, item: null, key };
+}
+
+function setLogDetailOpen(open: boolean) {
+  logDetail.value.open = open;
+}
+
+function setSubscriptionDetailOpen(open: boolean) {
+  subscriptionDetail.value.open = open;
+}
+
+function resetLogDetail() {
+  if (logDetail.value.open) return;
+  logDetail.value = { open: false, log: null, id: null };
+}
+
+function resetSubscriptionDetail() {
+  if (subscriptionDetail.value.open) return;
+  subscriptionDetail.value = { open: false, item: null, key: null };
 }
 
 function handleConfigImported() {
@@ -728,10 +759,9 @@ onBeforeUnmount(() => {
             v-else-if="activeTab === 'logs'"
             key="logs"
             :preset-filter="logPreset"
-            :focus-log-id="logTargetId"
             :backends="pool?.items ?? []"
             @consume-preset="logPreset = null"
-            @consume-focus="logTargetId = null"
+            @open-detail="openLogDetail"
             @quick-ban="openQuickBan"
             @notify="notify"
           />
@@ -763,8 +793,7 @@ onBeforeUnmount(() => {
           <SubscriptionsView
             v-else-if="activeTab === 'subscriptions'"
             key="subscriptions"
-            :focus-subscription-id="subscriptionTargetKey"
-            @consume-focus="subscriptionTargetKey = null"
+            @open-detail="openSubscriptionDetail"
             @quick-ban="openQuickBan"
             @notify="notify"
           />
@@ -914,6 +943,26 @@ onBeforeUnmount(() => {
       :loading="versionCheckLoading"
       @update:open="versionDialogOpen = $event"
       @refresh="refreshVersionCheck"
+    />
+
+    <LogDetailDialog
+      :open="logDetail.open"
+      :log="logDetail.log"
+      :log-id="logDetail.id"
+      @update:open="setLogDetailOpen"
+      @closed="resetLogDetail"
+      @quick-ban="openQuickBan"
+      @notify="notify"
+    />
+
+    <SubscriptionDetailDialog
+      :open="subscriptionDetail.open"
+      :item="subscriptionDetail.item"
+      :subscription-key="subscriptionDetail.key"
+      @update:open="setSubscriptionDetailOpen"
+      @closed="resetSubscriptionDetail"
+      @quick-ban="openQuickBan"
+      @notify="notify"
     />
 
     <QuickBanModal

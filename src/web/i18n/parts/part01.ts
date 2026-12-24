@@ -14,7 +14,6 @@ export const part01: Record<string, string> = {
   "等待状态数据": "Waiting for status data",
   "后端": "Backends",
   "来自日志 #{id}": "From log #{id}",
-  "未找到请求日志 #{id}": "Request log #{id} not found",
   "未找到对应的订阅记录": "Matching subscription record not found",
   "清空": "Clear",
   "删除短链": "Delete Short Link",

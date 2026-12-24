@@ -18,14 +18,12 @@ import {
   ACTION_META,
   formatBytes,
   formatClock,
-  formatFullTime,
   formatInterval,
   formatLatencyMs,
   formatShortTime,
   formatTime,
   requestUrlOf,
 } from "../format";
-import RequestLogDetail from "./RequestLogDetail.vue";
 import ConfirmDialog from "./ui/ConfirmDialog.vue";
 import EmptyState from "./ui/EmptyState.vue";
 import MobileCard from "./ui/MobileCard.vue";
@@ -33,7 +31,6 @@ import { useTableColumns } from "../tableColumns";
 import TableColumnFilter from "./ui/TableColumnFilter.vue";
 import { useTablePageSize } from "../tablePageSize";
 import UiButton from "./ui/UiButton.vue";
-import UiDialog from "./ui/UiDialog.vue";
 import UiPageLoading from "./ui/UiPageLoading.vue";
 import DataTable from "./ui/DataTable.vue";
 import type { DataTableColumn } from "./ui/dataTable";
@@ -42,13 +39,12 @@ import UiSelect from "./ui/UiSelect.vue";
 
 const props = defineProps<{
   presetFilter?: { ip?: string; domain?: string; subId?: string; target?: string } | null;
-  focusLogId?: number | null;
   backends?: BackendView[];
 }>();
 
 const emit = defineEmits<{
   consumePreset: [];
-  consumeFocus: [];
+  openDetail: [log: RequestLogRecord];
   quickBan: [payload: { type: BlacklistType; pattern: string; reason: string }];
   notify: [msg: string, tone?: "ok" | "err"];
 }>();
@@ -234,8 +230,6 @@ const page = ref(1);
 const pageSize = useTablePageSize();
 const loading = ref(true);
 const ready = ref(false);
-const selected = ref<RequestLogRecord | null>(null);
-const detailOpen = ref(false);
 const liveEnabled = ref(true);
 const sseConnected = ref(false);
 const confirmClearOpen = ref(false);
@@ -444,44 +438,6 @@ watch(
   },
 );
 
-function openDetail(log: RequestLogRecord) {
-  selected.value = log;
-  detailOpen.value = true;
-}
-
-let focusLogSeq = 0;
-
-async function openFocusedLog(id: number) {
-  const seq = ++focusLogSeq;
-  try {
-    const log = await api.logDetail(id);
-    if (seq !== focusLogSeq) return;
-    openDetail(log);
-    void ensureIpGeo([log.clientIp]);
-  } catch {
-    if (seq !== focusLogSeq) return;
-    emit("notify", t("未找到请求日志 #{id}", { id }), "err");
-  } finally {
-    if (seq === focusLogSeq) emit("consumeFocus");
-  }
-}
-
-watch(
-  () => props.focusLogId,
-  (id) => {
-    if (id !== null && id !== undefined) void openFocusedLog(id);
-  },
-);
-
-function closeDetail() {
-  detailOpen.value = false;
-}
-
-// 等待关闭过渡结束再清空详情数据，避免关闭动画中内容提前消失
-function onDetailClosed() {
-  if (!detailOpen.value) selected.value = null;
-}
-
 function requestClearLogs() {
   confirmClearOpen.value = true;
 }
@@ -491,8 +447,6 @@ async function confirmClearLogs() {
   try {
     const res = await api.pruneLogs();
     emit("notify", t("已清空 {count} 条日志", { count: res.deleted }), "ok");
-    detailOpen.value = false;
-    selected.value = null;
     confirmClearOpen.value = false;
     fetchLogs(1);
     loadStorage();
@@ -511,11 +465,7 @@ async function confirmClearLogs() {
 
 async function initialize() {
   if (props.presetFilter) applyPresetFilter(props.presetFilter);
-  const tasks: Array<Promise<unknown>> = [fetchLogs(1), loadStorage()];
-  if (props.focusLogId !== null && props.focusLogId !== undefined) {
-    tasks.push(openFocusedLog(props.focusLogId));
-  }
-  await Promise.allSettled(tasks);
+  await Promise.allSettled([fetchLogs(1), loadStorage()]);
   if (liveEnabled.value) connectSse();
   ready.value = true;
 }
@@ -716,7 +666,7 @@ onBeforeUnmount(() => {
         fill
         clickable-rows
         row-class="group"
-        @row-click="openDetail"
+        @row-click="emit('openDetail', $event)"
       >
         <template #cell-time="{ row }">
           <span class="whitespace-nowrap sm:hidden">{{ formatClock(row.ts) }}</span>
@@ -798,7 +748,7 @@ onBeforeUnmount(() => {
               size="sm"
               :title="t('查看详情')"
               :aria-label="t('查看详情')"
-              @click.stop="openDetail(row)"
+              @click.stop="emit('openDetail', row)"
             >
               <Eye class="h-3.5 w-3.5" />
               {{ t("详情") }}
@@ -818,9 +768,8 @@ onBeforeUnmount(() => {
         <template #mobile="{ row }">
           <MobileCard
             clickable
-            :active="selected?.id === row.id"
             :aria-label="t('查看请求详情')"
-            @click="openDetail(row)"
+            @click="emit('openDetail', row)"
           >
             <template #title>
               <el-tag class="st-pill st-pill--dot" :class="ACTION_META[row.action].className">
@@ -857,7 +806,7 @@ onBeforeUnmount(() => {
               </span>
             </div>
             <template #footer>
-              <UiButton variant="quiet" size="sm" @click="openDetail(row)">
+              <UiButton variant="quiet" size="sm" @click="emit('openDetail', row)">
                 <Eye class="h-3.5 w-3.5" />
                 {{ t("查看详情") }}
               </UiButton>
@@ -889,42 +838,6 @@ onBeforeUnmount(() => {
       />
     </div>
 
-    <!-- Detail modal -->
-    <UiDialog
-      :open="detailOpen"
-      size="xl"
-      :title="selected ? t('请求详情 #{id}', { id: selected.id }) : t('请求详情')"
-      :description="selected ? formatFullTime(selected.ts) : undefined"
-      @update:open="detailOpen = $event"
-      @closed="onDetailClosed"
-    >
-      <RequestLogDetail
-        v-if="selected"
-        :log="selected"
-        @quick-ban="(payload) => emit('quickBan', payload)"
-        @notify="(msg, tone) => emit('notify', msg, tone)"
-      />
-      <template #footer>
-        <UiButton
-          variant="danger-quiet"
-          size="sm"
-          :title="t('将客户端 IP 加入黑名单')"
-          @click="
-            selected &&
-              emit('quickBan', {
-                type: 'ip',
-                pattern: selected.clientIp,
-                reason: t('来自日志 #{id}', { id: selected.id }),
-              })
-          "
-        >
-          <ShieldBan class="h-3.5 w-3.5" />
-          {{ t("封禁该 IP") }}
-        </UiButton>
-        <span class="st-dialog-foot-divider" aria-hidden="true"></span>
-        <UiButton variant="quiet" size="sm" @click="closeDetail">{{ t("关闭") }}</UiButton>
-      </template>
-    </UiDialog>
 
     <ConfirmDialog
       :open="confirmClearOpen"
