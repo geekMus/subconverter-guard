@@ -395,30 +395,44 @@ html.dark {
 .st-data-table .el-table.el-table--border th.el-table__cell {
   position: relative;
 }
-/* 可调宽列的边界手柄常驻显示；最后一列与显式禁用列不显示 */
+/* 可调宽列的边界手柄：2px 细线，悬停表头时显现；最后一列与显式禁用列不显示 */
+.st-data-table .el-table.el-table--border th.el-table__cell:not(.st-data-table__no-resize)::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  right: -4px;
+  bottom: 0;
+  z-index: 3;
+  width: 10px;
+  cursor: col-resize;
+}
 .st-data-table .el-table.el-table--border th.el-table__cell:not(.st-data-table__no-resize)::after {
   content: "";
   position: absolute;
-  top: 7px;
+  top: 9px;
   right: 1px;
-  bottom: 7px;
-  width: 3px;
+  bottom: 9px;
+  width: 2px;
   border-radius: 999px;
-  background: color-mix(in srgb, var(--st-ink-3) 38%, transparent);
+  background: var(--st-brand);
+  opacity: 0;
   pointer-events: none;
-  transition:
-    background var(--st-t-fast) var(--st-ease),
-    box-shadow var(--st-t-fast) var(--st-ease);
+  transition: opacity var(--st-t-fast) var(--st-ease);
 }
 .st-data-table .el-table.el-table--border th.el-table__cell:not(.st-data-table__no-resize):hover::after {
-  background: var(--st-brand);
-  box-shadow: 0 0 0 1px color-mix(in srgb, var(--st-brand) 22%, transparent);
+  opacity: 0.85;
 }
+.st-data-table .el-table.el-table--border th.el-table__cell.st-data-table__resizing-column::after {
+  opacity: 1;
+}
+.st-data-table .el-table.el-table--border th.el-table__cell.st-data-table__no-resize::before,
 .st-data-table .el-table.el-table--border th.el-table__cell.st-data-table__no-resize::after {
   display: none;
 }
-.st-data-table .el-table .el-table__column-resize-proxy {
-  border-left: 2px solid var(--st-brand);
+body.st-col-resizing,
+body.st-col-resizing * {
+  cursor: col-resize !important;
+  user-select: none !important;
 }
 .st-data-table .el-table .cell .el-tag.st-pill {
   flex: none;
@@ -1412,6 +1426,22 @@ html.dark {
   border-top: 1px solid var(--st-line);
   color: var(--st-ink-3);
   font-size: 12px;
+}
+.st-table-footer-main {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px 10px;
+  min-width: 0;
+  margin-left: auto;
+}
+.st-table-reset-widths {
+  flex: none;
+}
+.st-table-footer .el-button.st-btn.st-table-reset-widths {
+  box-sizing: border-box;
+  height: 28px;
 }
 .st-table-total {
   white-space: nowrap;

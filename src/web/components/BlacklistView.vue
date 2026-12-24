@@ -371,6 +371,7 @@ onMounted(() => {
         :page-size="pageSize"
         :unit="t('条规则')"
         :disabled="loading"
+        column-resize-key="blacklist"
         @update:page="page = $event"
         @update:page-size="onPageSizeChange"
       />

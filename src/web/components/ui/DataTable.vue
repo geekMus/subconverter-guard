@@ -1,6 +1,7 @@
 <script setup lang="ts" generic="T">
 import { t } from "@shared/i18n";
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, toRaw, watch } from "vue";
+import { registerColumnResize, unregisterColumnResize } from "../../tableColumnResize";
 import type { DataTableColumn } from "./dataTable";
 
 const props = withDefaults(
@@ -133,24 +134,21 @@ const visibleColumns = computed(() =>
   props.columns.filter((column) => columnVisibleAt(column, viewportWidth.value)),
 );
 
-const resizeMode = computed<"desktop" | "tablet">(() => (viewportWidth.value <= 1279 ? "tablet" : "desktop"));
-const columnWidths = ref<Record<string, number>>({});
+type ColumnResizeMode = "desktop" | "tablet";
 
-function columnWidthStorageKey(): string {
-  return `sg_table_col_widths:${props.columnResizeKey}:${resizeMode.value}`;
+const resizeMode = computed<ColumnResizeMode>(() => (viewportWidth.value <= 1279 ? "tablet" : "desktop"));
+const columnWidths = ref<Record<string, number>>({});
+const hasStoredColumnWidths = ref(false);
+
+function columnWidthStorageKey(mode: ColumnResizeMode = resizeMode.value): string {
+  return `sg_table_col_widths:${props.columnResizeKey}:${mode}`;
 }
 
-function loadColumnWidths() {
-  if (typeof window === "undefined" || !props.columnResizeKey) {
-    columnWidths.value = {};
-    return;
-  }
+function readColumnWidths(mode: ColumnResizeMode): Record<string, number> {
+  if (typeof window === "undefined" || !props.columnResizeKey) return {};
   try {
-    const raw = window.localStorage.getItem(columnWidthStorageKey());
-    if (!raw) {
-      columnWidths.value = {};
-      return;
-    }
+    const raw = window.localStorage.getItem(columnWidthStorageKey(mode));
+    if (!raw) return {};
     const parsed: unknown = JSON.parse(raw);
     const next: Record<string, number> = {};
     if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
@@ -160,10 +158,22 @@ function loadColumnWidths() {
         }
       }
     }
-    columnWidths.value = next;
+    return next;
   } catch {
-    columnWidths.value = {};
+    return {};
   }
+}
+
+function loadColumnWidths() {
+  if (typeof window === "undefined" || !props.columnResizeKey) {
+    columnWidths.value = {};
+    hasStoredColumnWidths.value = false;
+    return;
+  }
+  const desktop = readColumnWidths("desktop");
+  const tablet = readColumnWidths("tablet");
+  columnWidths.value = resizeMode.value === "desktop" ? desktop : tablet;
+  hasStoredColumnWidths.value = Object.keys(desktop).length > 0 || Object.keys(tablet).length > 0;
 }
 
 function persistColumnWidths(next: Record<string, number>) {
@@ -175,14 +185,129 @@ function persistColumnWidths(next: Record<string, number>) {
   }
 }
 
-function onHeaderDragEnd(newWidth: number, _oldWidth: number, column: { property?: string | null }) {
-  const key = column.property;
-  if (!key || !Number.isFinite(newWidth)) return;
-  const width = Math.max(48, Math.round(newWidth));
-  if (columnWidths.value[key] === width) return;
-  const next = { ...columnWidths.value, [key]: width };
+const MIN_COLUMN_WIDTH = 48;
+const COLUMN_RESIZE_HIT_LEFT = 6;
+const COLUMN_RESIZE_HIT_RIGHT = 4;
+
+interface ColumnResizeSession {
+  key: string;
+  startX: number;
+  startWidth: number;
+  baseWidths: Record<string, number>;
+  lastWidth: number;
+  moved: boolean;
+  headerCell: HTMLElement;
+}
+
+let resizeState: ColumnResizeSession | null = null;
+
+function headerColumnAt(th: HTMLElement): { column: DataTableColumn<T>; index: number } | null {
+  const row = th.parentElement;
+  if (!row) return null;
+  const cells = Array.from(row.children).filter((el) => el.classList.contains("el-table__cell")) as HTMLElement[];
+  const visualIndex = cells.indexOf(th);
+  if (visualIndex < 0) return null;
+  const expandOffset = cells.some((cell) => cell.classList.contains("st-data-table__expand-col")) ? 1 : 0;
+  const index = visualIndex - expandOffset;
+  const column = displayColumns.value[index];
+  if (!column || !isColumnResizable(column, index)) return null;
+  return { column, index };
+}
+
+function onColumnResizeMove(event: PointerEvent) {
+  if (!resizeState) return;
+  const delta = event.clientX - resizeState.startX;
+  const width = Math.max(MIN_COLUMN_WIDTH, Math.round(resizeState.startWidth + delta));
+  if (width === resizeState.lastWidth) return;
+  resizeState.moved = true;
+  resizeState.lastWidth = width;
+  columnWidths.value = { ...resizeState.baseWidths, [resizeState.key]: width };
+}
+
+function onColumnResizeKeyDown(event: KeyboardEvent) {
+  if (event.key === "Escape") stopColumnResize(false);
+}
+
+function onColumnResizeUp() {
+  stopColumnResize(true);
+}
+
+function onColumnResizeCancel() {
+  stopColumnResize(false);
+}
+
+function stopColumnResize(persist: boolean) {
+  const state = resizeState;
+  if (!state) return;
+  resizeState = null;
+  state.headerCell.classList.remove("st-data-table__resizing-column");
+  document.body.classList.remove("st-col-resizing");
+  window.removeEventListener("pointermove", onColumnResizeMove);
+  window.removeEventListener("pointerup", onColumnResizeUp);
+  window.removeEventListener("pointercancel", onColumnResizeCancel);
+  window.removeEventListener("blur", onColumnResizeCancel);
+  window.removeEventListener("keydown", onColumnResizeKeyDown);
+  if (!state.moved) return;
+  const startRounded = Math.round(state.startWidth);
+  if (!persist || state.lastWidth === startRounded) {
+    columnWidths.value = state.baseWidths;
+    return;
+  }
+  const next = { ...state.baseWidths, [state.key]: state.lastWidth };
   columnWidths.value = next;
+  hasStoredColumnWidths.value = true;
   persistColumnWidths(next);
+  void nextTick(() => tableRef.value?.doLayout?.());
+}
+
+function startColumnResize(event: PointerEvent, column: DataTableColumn<T>, headerCell: HTMLElement, startWidth: number) {
+  resizeState = {
+    key: column.key,
+    startX: event.clientX,
+    startWidth,
+    baseWidths: { ...columnWidths.value },
+    lastWidth: Math.round(startWidth),
+    moved: false,
+    headerCell,
+  };
+  headerCell.classList.add("st-data-table__resizing-column");
+  document.body.classList.add("st-col-resizing");
+  window.addEventListener("pointermove", onColumnResizeMove);
+  window.addEventListener("pointerup", onColumnResizeUp);
+  window.addEventListener("pointercancel", onColumnResizeCancel);
+  window.addEventListener("blur", onColumnResizeCancel);
+  window.addEventListener("keydown", onColumnResizeKeyDown);
+  event.preventDefault();
+  event.stopPropagation();
+}
+
+function onTablePointerDown(event: PointerEvent) {
+  if (isMobileList.value || resizeState || event.button !== 0 || event.pointerType === "touch") return;
+  const target = event.target;
+  if (!(target instanceof Element)) return;
+  const th = target.closest("th.el-table__cell");
+  if (!(th instanceof HTMLElement) || !rootRef.value?.contains(th)) return;
+  if (!th.closest(".el-table__header-wrapper") || th.classList.contains("st-data-table__no-resize")) return;
+  const rect = th.getBoundingClientRect();
+  if (event.clientX < rect.right - COLUMN_RESIZE_HIT_LEFT || event.clientX > rect.right + COLUMN_RESIZE_HIT_RIGHT) {
+    return;
+  }
+  const info = headerColumnAt(th);
+  if (!info) return;
+  startColumnResize(event, info.column, th, rect.width);
+}
+
+function resetColumnWidths() {
+  if (typeof window === "undefined" || !props.columnResizeKey) return;
+  try {
+    window.localStorage.removeItem(columnWidthStorageKey("desktop"));
+    window.localStorage.removeItem(columnWidthStorageKey("tablet"));
+  } catch {
+    // localStorage 不可用时仅重置当前状态
+  }
+  columnWidths.value = {};
+  hasStoredColumnWidths.value = false;
+  void nextTick(() => tableRef.value?.doLayout?.());
 }
 
 function numericWidth(value: unknown, fallback = 80): number {
@@ -362,6 +487,30 @@ watch(
   { immediate: true, flush: "post" },
 );
 
+let registeredResizeKey = "";
+
+watch(
+  [() => props.columnResizeKey, hasStoredColumnWidths, isMobileList],
+  ([key, hasCustom, mobileList]) => {
+    if (registeredResizeKey && registeredResizeKey !== key) {
+      unregisterColumnResize(registeredResizeKey);
+      registeredResizeKey = "";
+    }
+    if (!key) return;
+    registerColumnResize(key, { hasCustomWidths: hasCustom && !mobileList, reset: resetColumnWidths });
+    registeredResizeKey = key;
+  },
+  { immediate: true },
+);
+
+onBeforeUnmount(() => {
+  stopColumnResize(false);
+  if (registeredResizeKey) {
+    unregisterColumnResize(registeredResizeKey);
+    registeredResizeKey = "";
+  }
+});
+
 watch(
   [() => props.rows, () => props.columns, viewportWidth, () => props.fill, showSkeleton],
   async () => {
@@ -421,6 +570,7 @@ function onRowClick(row: T) {
     }"
     role="region"
     :aria-label="label"
+    @pointerdown="onTablePointerDown"
   >
     <div v-if="isMobileList" class="st-mobile-list">
       <template v-if="showSkeleton">
@@ -452,7 +602,6 @@ function onRowClick(row: T) {
       :empty-text="emptyLabel"
       :row-class-name="rowClassFor"
       :class="['st-data-table__table', tableClass]"
-      @header-dragend="onHeaderDragEnd"
       @row-click="onRowClick"
     >
       <el-table-column
@@ -477,7 +626,7 @@ function onRowClick(row: T) {
         :align="alignValue(column.align)"
         :header-align="alignValue(column.align)"
         :fixed="column.fixed"
-        :resizable="isColumnResizable(column, index)"
+        :resizable="false"
         :width="column.width"
         :min-width="column.minWidth"
         :class-name="column.tdClass"

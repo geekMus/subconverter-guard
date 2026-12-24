@@ -753,6 +753,7 @@ onBeforeUnmount(() => {
           :page-size="pageSize"
           :unit="t('条短链')"
           :disabled="loading"
+          column-resize-key="shortlinks"
           @update:page="onPageChange"
           @update:page-size="onPageSizeChange"
         />

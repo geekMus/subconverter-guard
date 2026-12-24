@@ -2,6 +2,7 @@
 import { locale, localeTag, t } from "@shared/i18n";
 import { computed, nextTick, onMounted, ref, watch } from "vue";
 import { TABLE_PAGE_SIZES } from "../../tablePageSize";
+import ColumnWidthResetButton from "./ColumnWidthResetButton.vue";
 
 const props = withDefaults(
   defineProps<{
@@ -10,10 +11,12 @@ const props = withDefaults(
     pageSize: number;
     unit?: string;
     disabled?: boolean;
+    columnResizeKey?: string;
   }>(),
   {
     unit: "",
     disabled: false,
+    columnResizeKey: "",
   },
 );
 
@@ -54,20 +57,23 @@ function onSizeChange(value: number) {
     <span class="st-table-total">
       {{ t("共") }} <strong class="mono">{{ total.toLocaleString(localeTag()) }}</strong> {{ effectiveUnit }}
     </span>
-    <el-pagination
-      class="st-pagination st-table-pagination"
-      background
-      layout="sizes, slot, prev, pager, next"
-      :current-page="safePage"
-      :page-size="pageSize"
-      :page-sizes="TABLE_PAGE_SIZES"
-      :pager-count="5"
-      :total="total"
-      :disabled="disabled"
-      @current-change="onCurrentChange"
-      @size-change="onSizeChange"
-    >
-      <span class="st-page-indicator">{{ safePage }} / {{ pageCount }}</span>
-    </el-pagination>
+    <div class="st-table-footer-main">
+      <ColumnWidthResetButton v-if="columnResizeKey" :column-resize-key="columnResizeKey" />
+      <el-pagination
+        class="st-pagination st-table-pagination"
+        background
+        layout="sizes, slot, prev, pager, next"
+        :current-page="safePage"
+        :page-size="pageSize"
+        :page-sizes="TABLE_PAGE_SIZES"
+        :pager-count="5"
+        :total="total"
+        :disabled="disabled"
+        @current-change="onCurrentChange"
+        @size-change="onSizeChange"
+      >
+        <span class="st-page-indicator">{{ safePage }} / {{ pageCount }}</span>
+      </el-pagination>
+    </div>
   </div>
 </template>

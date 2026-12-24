@@ -943,6 +943,7 @@ onMounted(() => {
           :page-size="auditPageSize"
           :unit="t('条记录')"
           :disabled="auditLoading"
+          column-resize-key="audit-logs"
           @update:page="onAuditPageChange"
           @update:page-size="onAuditPageSizeChange"
         />

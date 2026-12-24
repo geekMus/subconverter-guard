@@ -13,6 +13,7 @@ import { useCopyFeedback } from "../composables/useCopyFeedback";
 import { ACTION_META, formatBytes, formatClock, formatFullTime, formatLatencyMs, formatShortTime, formatTime, formatTimeWindow } from "../format";
 import { ensureIpGeo } from "../ipGeo";
 import RequestLogDetail from "./RequestLogDetail.vue";
+import ColumnWidthResetButton from "./ui/ColumnWidthResetButton.vue";
 import DataTable from "./ui/DataTable.vue";
 import EmptyState from "./ui/EmptyState.vue";
 import MobileCard from "./ui/MobileCard.vue";
@@ -847,6 +848,7 @@ onMounted(() => {
         :page-size="pageSize"
         :unit="t('个订阅')"
         :disabled="loading"
+        column-resize-key="subscriptions"
         @update:page="page = $event"
         @update:page-size="onPageSizeChange"
       />
@@ -1049,7 +1051,10 @@ onMounted(() => {
         <section class="space-y-2.5">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <p class="st-rule-title">{{ t("最近请求（{count}）", { count: detailLogs.length }) }}</p>
-            <span class="text-[11px] text-ink-3">{{ t("点击切换下方详情，最多显示最近 50 条") }}</span>
+            <div class="flex flex-wrap items-center justify-end gap-2">
+              <ColumnWidthResetButton column-resize-key="subscription-recent-logs" />
+              <span class="text-[11px] text-ink-3">{{ t("点击切换下方详情，最多显示最近 50 条") }}</span>
+            </div>
           </div>
           <p v-if="detailLogsLoading && detailLogs.length === 0" class="text-ink-3">{{ t("正在加载最近请求...") }}</p>
           <p v-else-if="detailLogsError" class="text-danger">{{ t("加载最近请求失败：{error}", { error: detailLogsError }) }}</p>
