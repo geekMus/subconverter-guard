@@ -17,7 +17,7 @@ use crate::models::{
 };
 use crate::parser::{
     ParsedSubRequest, ResponseKind, classify_upstream_response, extract_node_count,
-    parse_subscription_request, parse_subscription_userinfo,
+    parse_subscription_request, parse_subscription_userinfo, rewrite_auto_target_query,
 };
 use crate::upstream::SelectionContext;
 
@@ -1165,6 +1165,15 @@ async fn handle_guarded_request(
     let resolved_url = short_code
         .map(|_| build_request_url(headers, path, query_raw, settings.trust_proxy));
     let parsed = parse_subscription_request(path, query_raw);
+    let auto_target_query = if parsed.target == "auto" {
+        let effective_ua = upstream_user_agent(headers)
+            .and_then(|value| value.to_str().ok().map(str::to_owned))
+            .unwrap_or_default();
+        rewrite_auto_target_query(query_raw, &effective_ua)
+    } else {
+        None
+    };
+    let upstream_query = auto_target_query.as_deref().unwrap_or(query_raw);
 
     let meta = RequestMeta {
         ts,
@@ -1301,7 +1310,7 @@ async fn handle_guarded_request(
                         state,
                         &method,
                         path,
-                        query_raw,
+                        upstream_query,
                         headers,
                         &body_bytes,
                         &client_ip,
@@ -1446,7 +1455,7 @@ async fn handle_guarded_request(
         state,
         &method,
         path,
-        query_raw,
+        upstream_query,
         headers,
         &body_bytes,
         &client_ip,

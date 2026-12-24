@@ -29,7 +29,7 @@
 
 `/sub`、`/sub2clashr`、`/surge2clash`、`/getprofile`、`/getruleset`、`/render`、`/convert`、`/qx-rewrite`、`/qx-script`（仅 `GET`/`HEAD`，支持 `OPTIONS` 预检）；以及本站短链 `/d/<code>`（仅 `GET`/`HEAD`，支持 `OPTIONS` 预检）；另外提供维护者自用的私有聚合订阅 `/agg/<token>`（仅 `GET`/`HEAD`，输出 Clash / Mihomo YAML，不出现在公开页与公开配置接口中）。
 
-- 转发时过滤 Cookie、Authorization 等请求头；浏览器类 User-Agent（`Mozilla/...`）替换为 `clash-verge/v2.6.0`，避免 `target=auto` 空结果，其他 UA 原样透传。
+- 转发时过滤 Cookie、Authorization 等请求头；请求 `target=auto` 时由网关按客户端 User-Agent 解析为具体格式（Clash 兼容 / Mihomo / FlClash / Stash 等 → `clash`，Sing-Box / Hiddify / Karing → `singbox`，Shadowrocket → `mixed`，V2Ray / v2rayN / v2rayNG → `v2ray`，Surge 5/6 → `surge&ver=5`（旧主版本保留对应 `ver`），Loon → `loon`，Quantumult X → `quanx`，旧 Quantumult → `quan`，Surfboard → `surfboard`，无法识别或浏览器 UA 默认 `clash`），避免依赖 subconverter 有限的 UA 猜测返回 `Invalid target!`；浏览器类 User-Agent（`Mozilla/...`）转发时替换为 `clash-verge/v2.6.0`，其他 UA 原样透传。
 - 上游返回 `400 No nodes were found!` 时，GET/HEAD 请求自动重试最多 3 次，不计入后端失败，并在日志中记录 `empty_nodes` 尝试。
 - `/get`、`/getlocal` 不对外暴露；`/readconf`、`/updateconf`、`/refreshrules`、`/flushcache` 在公网端口一律返回 403。
 - `/version` 由本服务直接生成（不访问上游，`text/plain`，`Cache-Control: no-store`）：默认 `subgate v<版本号>`；后台「公开页 → 页脚与版本标识」保存提供者名称后返回 `subgate v<版本号> provided by <名称>`，环境变量 `VERSION_PROVIDER` 仅作初始默认值。

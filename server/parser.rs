@@ -14,6 +14,123 @@ pub struct ParsedSubRequest {
     pub sub_ids: Vec<String>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AutoTarget {
+    pub target: &'static str,
+    pub ver: Option<&'static str>,
+}
+
+fn surge_target_version(ua: &str) -> Option<&'static str> {
+    let major = ua
+        .split_once("surge")
+        .and_then(|(_, rest)| rest.find('/').map(|index| &rest[index + 1..]))
+        .map(|rest| rest.chars().take_while(|c| c.is_ascii_digit()).collect::<String>())
+        .and_then(|digits| digits.parse::<u32>().ok());
+    match major {
+        Some(2) => Some("2"),
+        Some(3) => Some("3"),
+        Some(4) => Some("4"),
+        _ => Some("5"),
+    }
+}
+
+/// 解析 `target=auto`：按客户端 User-Agent 选择具体输出格式，避免依赖后端
+/// subconverter 有限且偏旧的 UA 猜测（现代客户端可能收到 `Invalid target!`）。
+/// 无法识别或浏览器 UA 默认按 Clash 输出，保证自动模式始终返回可用配置。
+pub fn resolve_auto_target(user_agent: &str) -> AutoTarget {
+    let ua = user_agent.trim().to_ascii_lowercase();
+    if ua.contains("surge") {
+        return AutoTarget {
+            target: "surge",
+            ver: surge_target_version(&ua),
+        };
+    }
+    if ua.contains("shadowrocket") {
+        return AutoTarget {
+            target: "mixed",
+            ver: None,
+        };
+    }
+    if ua.contains("quantumult") {
+        let is_x = ua.contains("quantumult x")
+            || ua.contains("quantumultx")
+            || ua.contains("quantumult%20x");
+        return AutoTarget {
+            target: if is_x { "quanx" } else { "quan" },
+            ver: None,
+        };
+    }
+    if ua.contains("loon") {
+        return AutoTarget {
+            target: "loon",
+            ver: None,
+        };
+    }
+    if ua.contains("surfboard") {
+        return AutoTarget {
+            target: "surfboard",
+            ver: None,
+        };
+    }
+    if ua.contains("sing-box")
+        || ua.contains("singbox")
+        || ua.contains("hiddify")
+        || ua.contains("karing")
+        || ua.starts_with("sfa/")
+        || ua.starts_with("sfi/")
+        || ua.starts_with("sft/")
+    {
+        return AutoTarget {
+            target: "singbox",
+            ver: None,
+        };
+    }
+    if ua.contains("v2ray") {
+        return AutoTarget {
+            target: "v2ray",
+            ver: None,
+        };
+    }
+    AutoTarget {
+        target: "clash",
+        ver: None,
+    }
+}
+
+/// 将查询串中的 `target=auto` 改写为解析后的具体目标与可选版本参数；
+/// 非 auto 或没有 target 参数时返回 None。其余查询参数保持原有内容与顺序。
+pub fn rewrite_auto_target_query(query_raw: &str, user_agent: &str) -> Option<String> {
+    let pairs: Vec<(String, String)> = url::form_urlencoded::parse(query_raw.as_bytes())
+        .map(|(key, value)| (key.into_owned(), value.into_owned()))
+        .collect();
+    if !pairs.iter().any(|(key, value)| {
+        key.eq_ignore_ascii_case("target") && value.trim().eq_ignore_ascii_case("auto")
+    }) {
+        return None;
+    }
+    let resolved = resolve_auto_target(user_agent);
+    let mut serializer = url::form_urlencoded::Serializer::new(String::with_capacity(query_raw.len() + 16));
+    let mut wrote_target = false;
+    for (key, value) in pairs {
+        if key.eq_ignore_ascii_case("target") {
+            if wrote_target {
+                continue;
+            }
+            serializer.append_pair("target", resolved.target);
+            if let Some(ver) = resolved.ver {
+                serializer.append_pair("ver", ver);
+            }
+            wrote_target = true;
+            continue;
+        }
+        if resolved.ver.is_some() && key.eq_ignore_ascii_case("ver") {
+            continue;
+        }
+        serializer.append_pair(&key, &value);
+    }
+    wrote_target.then(|| serializer.finish())
+}
+
 const AUTO_ID_QUERY_KEYS: &[&str] = &[
     "id",
     "sub_id",
@@ -952,5 +1069,83 @@ mod tests {
             None
         );
         assert_eq!(extract_node_count(&[], b""), None);
+    }
+
+    #[test]
+    fn resolves_auto_target_from_client_user_agents() {
+        let cases: &[(&str, &str, Option<&str>)] = &[
+            ("clash-verge/v2.6.0", "clash", None),
+            ("ClashMetaForAndroid/2.11.1", "clash", None),
+            ("mihomo/1.19.0", "clash", None),
+            ("FlClash/0.8.80", "clash", None),
+            ("Stash/2.5.1", "clash", None),
+            ("SFA/1.11.0 (sing-box 1.11.0; android)", "singbox", None),
+            ("sing-box/1.11.0", "singbox", None),
+            ("Hiddify/2.5.7", "singbox", None),
+            ("Karing/1.0.0", "singbox", None),
+            ("Shadowrocket/2.2.0 (iPhone; iOS 17.0)", "mixed", None),
+            ("v2rayN/7.10.0", "v2ray", None),
+            ("v2rayNG/1.9.0", "v2ray", None),
+            ("Surge iOS/5.8.0", "surge", Some("5")),
+            ("Surge Mac/6.1.0", "surge", Some("5")),
+            ("Surge iOS/4.10.0", "surge", Some("4")),
+            ("Surge/3.2", "surge", Some("3")),
+            ("Loon/3.2.0", "loon", None),
+            ("Quantumult%20X/1.0.2", "quanx", None),
+            ("Quantumult X/1.0.2", "quanx", None),
+            ("Quantumult/1.0", "quan", None),
+            ("Surfboard/2.0.0", "surfboard", None),
+            ("Mozilla/5.0 (Windows NT 10.0; Win64; x64)", "clash", None),
+            ("UnknownClient/1.0", "clash", None),
+        ];
+        for &(ua, target, ver) in cases {
+            let resolved = resolve_auto_target(ua);
+            assert_eq!(resolved.target, target, "ua={ua}");
+            assert_eq!(resolved.ver, ver, "ua={ua}");
+        }
+    }
+
+    #[test]
+    fn rewrites_auto_target_query_and_preserves_other_params() {
+        let rewritten = rewrite_auto_target_query(
+            "target=auto&url=https%3A%2F%2Fexample.com%2Fsub&flag=meta&target=clash",
+            "SFA/1.11.0",
+        )
+        .expect("auto query should be rewritten");
+        let pairs: Vec<(String, String)> = url::form_urlencoded::parse(rewritten.as_bytes())
+            .map(|(key, value)| (key.into_owned(), value.into_owned()))
+            .collect();
+        assert_eq!(
+            pairs.iter().filter(|(key, _)| key == "target").count(),
+            1
+        );
+        assert!(pairs.contains(&("target".to_string(), "singbox".to_string())));
+        assert!(pairs.contains(&("url".to_string(), "https://example.com/sub".to_string())));
+        assert!(pairs.contains(&("flag".to_string(), "meta".to_string())));
+
+        let surge = rewrite_auto_target_query("target=auto&url=x&ver=4", "Surge iOS/6.0")
+            .expect("surge auto query should be rewritten");
+        let surge_pairs: Vec<(String, String)> = url::form_urlencoded::parse(surge.as_bytes())
+            .map(|(key, value)| (key.into_owned(), value.into_owned()))
+            .collect();
+        assert_eq!(
+            surge_pairs.iter().filter(|(key, _)| key == "target").count(),
+            1
+        );
+        assert!(surge_pairs.contains(&("target".to_string(), "surge".to_string())));
+        assert_eq!(
+            surge_pairs.iter().filter(|(key, _)| key == "ver").count(),
+            1
+        );
+        assert!(surge_pairs.contains(&("ver".to_string(), "5".to_string())));
+
+        assert_eq!(
+            rewrite_auto_target_query("target=clash&url=x", "FlClash/0.8.80"),
+            None
+        );
+        assert_eq!(
+            rewrite_auto_target_query("url=x", "FlClash/0.8.80"),
+            None
+        );
     }
 }
