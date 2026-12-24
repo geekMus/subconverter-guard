@@ -738,9 +738,8 @@ const configDialogTitle = computed(() => {
 const configDialogDescription = computed(() => {
   if (configDialogMode.value === "group") return t("新建分组并添加第一条配置，保存后在公开页生效。");
   if (configDialogMode.value === "edit") {
-    if (configForm.builtinId) return t("内置规则由系统托管，可调整分组、名称、标签、排序与默认标记。");
-    if (configForm.dynamicRuleId) {
-      return t("动态规则由规则管理托管，可调整分组、名称、标签、排序与默认标记；配置地址由系统生成。");
+    if (configForm.builtinId || configForm.dynamicRuleId) {
+      return t("该规则由规则管理托管，可调整分组、名称、标签、排序与默认标记；配置地址由系统生成。");
     }
     return t("修改分组、名称、配置地址或标签，保存后生效。");
   }
@@ -1022,7 +1021,7 @@ async function loadDynamicRulePickerData() {
     if (!dynamicRulePickerGroup.value) dynamicRulePickerGroup.value = dynamicRuleDefaultGroup.value;
   } catch (err) {
     const message = err instanceof Error ? err.message : t("未知错误");
-    dynamicRulePickerError.value = t("加载动态规则失败：{reason}", { reason: message });
+    dynamicRulePickerError.value = t("加载规则失败：{reason}", { reason: message });
   } finally {
     dynamicRulePickerLoading.value = false;
   }
@@ -1052,7 +1051,7 @@ function submitDynamicRulePick() {
     return;
   }
   if (!dynamicRulePickerSelected.value.length) {
-    dynamicRulePickerError.value = t("请至少选择一条已发布的动态规则");
+    dynamicRulePickerError.value = t("请至少选择一条已发布的规则");
     return;
   }
   const picked = dynamicRulePickerSelected.value
@@ -1061,7 +1060,7 @@ function submitDynamicRulePick() {
     )
     .filter((rule): rule is RuleSummary => Boolean(rule));
   if (!picked.length) {
-    dynamicRulePickerError.value = t("所选动态规则不存在或尚未发布");
+    dynamicRulePickerError.value = t("所选规则不存在或尚未发布");
     return;
   }
   const remaining = REMOTE_CONFIG_MAX_ITEMS - form.remoteConfigs.length;
@@ -1086,7 +1085,7 @@ function submitDynamicRulePick() {
     });
   }
   if (!additions.length) {
-    dynamicRulePickerError.value = t("所选动态规则已在公开配置中");
+    dynamicRulePickerError.value = t("所选规则已在公开配置中");
     return;
   }
   const groups = groupedItems();
@@ -1097,7 +1096,7 @@ function submitDynamicRulePick() {
   if (!searchQuery.value) activeGroupName.value = group;
   emit(
     "notify",
-    t("已添加 {count} 条动态规则到公开配置「{group}」，保存后生效", {
+    t("已添加 {count} 条规则到公开配置「{group}」，保存后生效", {
       count: additions.length,
       group,
     }),
@@ -1178,12 +1177,8 @@ function groupHasProtected(name: string): boolean {
 }
 
 function requestDeleteConfig(entry: RemoteConfigEntry) {
-  if (entry.item.builtinId) {
-    emit("notify", t("内置规则由系统托管，不能删除"), "err");
-    return;
-  }
-  if (entry.item.dynamicRuleId) {
-    emit("notify", t("动态规则由规则管理托管，请到规则管理中移出公开配置"), "err");
+  if (entry.item.builtinId || entry.item.dynamicRuleId) {
+    emit("notify", t("规则由规则管理托管，请到规则管理中移出公开配置"), "err");
     return;
   }
   pendingDelete.value = { kind: "item", index: entry.index, label: entry.item.label };
@@ -1191,7 +1186,7 @@ function requestDeleteConfig(entry: RemoteConfigEntry) {
 
 function requestDeleteGroup(name: string) {
   if (groupHasProtected(name)) {
-    emit("notify", t("分组内包含内置或动态规则，无法删除该分组"), "err");
+    emit("notify", t("分组内包含由规则管理托管的规则，无法删除该分组"), "err");
     return;
   }
   const group = allGroups.value.find((item) => item.name === name);
@@ -1790,14 +1785,9 @@ const importPlan = computed<ImportPlan>(() => {
   for (const group of importGroups.value) {
     const dest = effectiveImportDestination(group);
     for (const item of group.items) {
-      if (item.builtinId) {
+      if (item.builtinId || item.dynamicRuleId) {
         actions.set(item.key, "invalid");
-        errors.set(item.key, t("内置规则由系统托管，不能通过导入添加"));
-        continue;
-      }
-      if (item.dynamicRuleId) {
-        actions.set(item.key, "invalid");
-        errors.set(item.key, t("动态规则由规则管理托管，不能通过导入添加"));
+        errors.set(item.key, t("规则由规则管理托管，不能通过导入添加"));
         continue;
       }
       const error = remoteItemError({
@@ -2203,9 +2193,9 @@ onMounted(() => {
                 <Download class="h-3.5 w-3.5" />
                 {{ t("批量导出") }}
               </UiButton>
-              <UiButton type="button" variant="quiet" size="sm" :title="t('从动态规则添加')" :aria-label="t('从动态规则添加')" @click="openDynamicRulePicker">
+              <UiButton type="button" variant="quiet" size="sm" :title="t('从规则库添加')" :aria-label="t('从规则库添加')" @click="openDynamicRulePicker">
                 <Sparkles class="h-3.5 w-3.5" />
-                {{ t("从动态规则添加") }}
+                {{ t("从规则库添加") }}
               </UiButton>
               <UiButton type="button" variant="primary" size="sm" @click="openGroupCreate">
                 <FolderPlus class="h-3.5 w-3.5" />
@@ -2355,7 +2345,7 @@ onMounted(() => {
                       size="sm"
                       class="st-rc-compact-btn"
                       :disabled="groupHasProtected(activeGroup.name)"
-                      :title="groupHasProtected(activeGroup.name) ? t('分组内包含内置或动态规则，无法删除该分组') : t('删除分组')"
+                      :title="groupHasProtected(activeGroup.name) ? t('分组内包含由规则管理托管的规则，无法删除该分组') : t('删除分组')"
                       :aria-label="t('删除分组')"
                       @click="requestDeleteGroup(activeGroup.name)"
                     >
@@ -2385,16 +2375,10 @@ onMounted(() => {
                       <div class="st-rc-item-title">
                         <span class="st-rc-item-name" :title="entry.item.label">{{ entry.item.label }}</span>
                         <el-tag
-                          v-if="entry.item.builtinId"
+                          v-if="entry.item.builtinId || entry.item.dynamicRuleId"
                           class="st-pill st-pill--compact st-rc-default-tag"
                         >
-                          {{ t("内置") }}
-                        </el-tag>
-                        <el-tag
-                          v-if="entry.item.dynamicRuleId"
-                          class="st-pill st-pill--compact st-rc-default-tag"
-                        >
-                          {{ t("动态") }}
+                          {{ t("规则") }}
                         </el-tag>
                         <el-tag
                           v-if="entry.index === defaultIndex"
@@ -2881,11 +2865,8 @@ onMounted(() => {
             autocomplete="off"
             spellcheck="false"
           />
-          <p v-if="configForm.builtinId" class="st-hint mt-1">
-            {{ t("内置规则的配置地址由系统生成，仅可调整分组、名称、标签、顺序与默认标记。") }}
-          </p>
-          <p v-else-if="configForm.dynamicRuleId" class="st-hint mt-1">
-            {{ t("动态规则的配置地址由系统生成，可调整分组、名称、标签、顺序与默认标记。") }}
+          <p v-if="configForm.builtinId || configForm.dynamicRuleId" class="st-hint mt-1">
+            {{ t("规则的配置地址由系统生成，可调整分组、名称、标签、顺序与默认标记。") }}
           </p>
         </div>
         <div class="st-rc-tag-editor">
@@ -3217,8 +3198,8 @@ onMounted(() => {
     <UiDialog
       :open="dynamicRulePickerOpen"
       size="lg"
-      :title="t('从动态规则添加')"
-      :description="t('选择已发布的动态规则并指定公开页分组；动态规则的配置地址由规则管理生成，保存公开服务配置后生效。')"
+      :title="t('从规则库添加')"
+      :description="t('选择已发布的规则并指定公开页分组；规则地址由规则管理生成，保存公开服务配置后生效。')"
       @update:open="(value) => !value && closeDynamicRulePicker()"
     >
       <template #icon>
@@ -3254,7 +3235,7 @@ onMounted(() => {
             </p>
           </div>
           <div>
-            <label class="st-label" for="dynamic-rule-search">{{ t("搜索动态规则") }}</label>
+            <label class="st-label" for="dynamic-rule-search">{{ t("搜索规则") }}</label>
             <el-input
               id="dynamic-rule-search"
               v-model="dynamicRulePickerQuery"
@@ -3287,14 +3268,14 @@ onMounted(() => {
         </p>
 
         <div v-if="dynamicRulePickerLoading" class="st-hint py-6 text-center">
-          {{ t("正在加载动态规则…") }}
+          {{ t("正在加载规则…") }}
         </div>
         <div v-else-if="!publishedDynamicRules.length" class="st-rc-panel-empty py-6">
-          <p>{{ t("暂无已发布的动态规则") }}</p>
-          <p class="st-hint">{{ t("请先在「规则管理与编写」中创建并发布动态规则。") }}</p>
+          <p>{{ t("暂无已发布的规则") }}</p>
+          <p class="st-hint">{{ t("请先在「规则管理与编写」中创建并发布规则。") }}</p>
         </div>
         <div v-else-if="!filteredDynamicRules.length" class="st-rc-panel-empty py-6">
-          <p>{{ t("没有匹配的动态规则") }}</p>
+          <p>{{ t("没有匹配的规则") }}</p>
           <UiButton type="button" variant="quiet" size="sm" @click="dynamicRulePickerQuery = ''">
             {{ t("清空搜索") }}
           </UiButton>

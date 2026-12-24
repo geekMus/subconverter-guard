@@ -526,6 +526,83 @@ fn migrate_builtin_remote_configs(conn: &Connection) -> rusqlite::Result<()> {
     Ok(())
 }
 
+/// One-time migration: seed the project's default rule as a normal dynamic
+/// rule in the rule library and convert the legacy built-in public-config entry
+/// into a regular dynamic-rule entry. Once this migration has run, deleting the
+/// default rule stays deleted across restarts.
+fn migrate_default_dynamic_rule(conn: &Connection) -> rusqlite::Result<()> {
+    const FLAG_KEY: &str = "defaultDynamicRuleMigrationV1";
+    let done: Option<String> = conn
+        .query_row(
+            "SELECT value FROM settings WHERE key = ?1",
+            [FLAG_KEY],
+            |row| row.get(0),
+        )
+        .ok();
+    if done.as_deref() == Some("true") {
+        return Ok(());
+    }
+    let now = now_ms();
+    let rules_raw: Option<String> = conn
+        .query_row(
+            "SELECT value FROM settings WHERE key = 'dynamicRules'",
+            [],
+            |row| row.get(0),
+        )
+        .ok();
+    let mut rules: Vec<crate::rule_center::DynamicRule> = rules_raw
+        .as_deref()
+        .and_then(|raw| serde_json::from_str(raw).ok())
+        .unwrap_or_default();
+    if !rules
+        .iter()
+        .any(|rule| rule.id == crate::rule_center::DEFAULT_RULE_ID)
+    {
+        rules.insert(0, crate::rule_center::default_dynamic_rule());
+        if let Ok(updated) = serde_json::to_string(&rules) {
+            conn.execute(
+                "INSERT INTO settings (key, value, updated_at) VALUES ('dynamicRules', ?1, ?2)
+                 ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
+                rusqlite::params![updated, now],
+            )?;
+        }
+    }
+    if let Ok(raw) = conn.query_row(
+        "SELECT value FROM settings WHERE key = 'remoteConfigs'",
+        [],
+        |row| row.get::<_, String>(0),
+    ) && let Ok(mut items) =
+        serde_json::from_str::<Vec<crate::models::RemoteConfigItem>>(&raw)
+    {
+        let mut changed = false;
+        for item in &mut items {
+            if item.builtin_id.is_some() {
+                item.builtin_id = None;
+                item.dynamic_rule_id = Some(crate::rule_center::DEFAULT_RULE_ID.to_string());
+                item.url = crate::rule_center::dynamic_rule_canonical_url(
+                    crate::rule_center::DEFAULT_RULE_ID,
+                );
+                changed = true;
+            }
+        }
+        if changed
+            && let Ok(updated) = serde_json::to_string(&items)
+        {
+            conn.execute(
+                "INSERT INTO settings (key, value, updated_at) VALUES ('remoteConfigs', ?1, ?2)
+                 ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
+                rusqlite::params![updated, now],
+            )?;
+        }
+    }
+    conn.execute(
+        "INSERT INTO settings (key, value, updated_at) VALUES (?1, 'true', ?2)
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
+        rusqlite::params![FLAG_KEY, now],
+    )?;
+    Ok(())
+}
+
 impl GuardDatabase {
     pub fn open(db_path: &str) -> rusqlite::Result<Self> {
         let stored_path = if db_path == ":memory:" {
@@ -822,6 +899,7 @@ impl GuardDatabase {
             "CREATE INDEX IF NOT EXISTS idx_logs_backend ON request_logs (backend_id);",
         )?;
         migrate_builtin_remote_configs(&conn)?;
+        migrate_default_dynamic_rule(&conn)?;
 
         Ok(Self {
             conn: Mutex::new(conn),
@@ -3561,7 +3639,7 @@ mod tests {
     }
 
     #[test]
-    fn migration_injects_builtin_remote_config_into_existing_settings() {
+    fn migration_seeds_default_rule_and_converts_builtin_remote_config() {
         let db = GuardDatabase::open(":memory:").unwrap();
         let custom = crate::models::RemoteConfigItem {
             group: "自定义".into(),
@@ -3572,35 +3650,62 @@ mod tests {
             builtin_id: None,
             dynamic_rule_id: None,
         };
+        let builtin_rule =
+            crate::builtin_rules::rule_by_id(crate::builtin_rules::SUBGATE_ONLINE_FULL_CF_ID)
+                .unwrap();
+        let legacy = crate::builtin_rules::builtin_remote_config_item(builtin_rule);
         {
             let conn = db.conn.lock().unwrap();
             conn.execute(
-                "DELETE FROM settings WHERE key = 'builtinRuleRemoteConfigMigrationV1'",
+                "DELETE FROM settings WHERE key = 'defaultDynamicRuleMigrationV1'",
                 [],
             )
             .unwrap();
+            conn.execute("DELETE FROM settings WHERE key = 'dynamicRules'", [])
+                .unwrap();
             conn.execute(
                 "INSERT INTO settings (key, value, updated_at) VALUES ('remoteConfigs', ?1, 0)
                  ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-                rusqlite::params![serde_json::to_string(&vec![custom]).unwrap()],
+                rusqlite::params![serde_json::to_string(&vec![custom, legacy]).unwrap()],
             )
             .unwrap();
-            migrate_builtin_remote_configs(&conn).unwrap();
+            migrate_default_dynamic_rule(&conn).unwrap();
         }
-        let loaded = db.load_settings(&RuntimeSettings::default());
+        let mut loaded = db.load_settings(&RuntimeSettings::default());
         assert_eq!(loaded.remote_configs.len(), 2);
         assert_eq!(loaded.remote_configs[0].label, "旧配置");
         assert!(loaded.remote_configs[0].is_default);
+        assert_eq!(loaded.remote_configs[1].builtin_id, None);
         assert_eq!(
-            loaded.remote_configs[1].builtin_id.as_deref(),
-            Some(crate::builtin_rules::SUBGATE_ONLINE_FULL_CF_ID)
+            loaded.remote_configs[1].dynamic_rule_id.as_deref(),
+            Some(crate::rule_center::DEFAULT_RULE_ID)
         );
         assert_eq!(
             loaded.remote_configs[1].url,
-            crate::builtin_rules::rule_by_id(crate::builtin_rules::SUBGATE_ONLINE_FULL_CF_ID)
-                .unwrap()
-                .canonical_config_url()
+            crate::rule_center::dynamic_rule_canonical_url(crate::rule_center::DEFAULT_RULE_ID)
         );
+        assert!(loaded
+            .dynamic_rules
+            .iter()
+            .any(|rule| rule.id == crate::rule_center::DEFAULT_RULE_ID && rule.status == "published"));
+
+        // Deleting the default rule stays deleted after saving and reloading.
+        loaded
+            .dynamic_rules
+            .retain(|rule| rule.id != crate::rule_center::DEFAULT_RULE_ID);
+        loaded
+            .remote_configs
+            .retain(|item| item.dynamic_rule_id.as_deref() != Some(crate::rule_center::DEFAULT_RULE_ID));
+        db.save_settings(&loaded).unwrap();
+        let reloaded = db.load_settings(&RuntimeSettings::default());
+        assert!(!reloaded
+            .dynamic_rules
+            .iter()
+            .any(|rule| rule.id == crate::rule_center::DEFAULT_RULE_ID));
+        assert!(!reloaded
+            .remote_configs
+            .iter()
+            .any(|item| item.dynamic_rule_id.as_deref() == Some(crate::rule_center::DEFAULT_RULE_ID)));
     }
 
     #[test]

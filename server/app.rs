@@ -2386,6 +2386,10 @@ pub fn build_admin_router(state: AppState) -> Router {
             post(crate::rule_center::inspect_rule_handler),
         )
         .route(
+            "/api/admin/rules/inspect/sources",
+            get(crate::rule_center::list_inspect_sources_handler),
+        )
+        .route(
             "/api/admin/rules",
             get(crate::rule_center::list_rules_handler)
                 .post(crate::rule_center::create_rule_handler),
@@ -5934,8 +5938,9 @@ mod tests {
             .unwrap();
         assert_eq!(
             public_config["remoteConfigs"][0]["options"][0]["value"],
-            "https://sub.example.com/__sg/rules/subgate-online-full-cf.ini"
+            "https://sub.example.com/__sg/rules/subgate-default.ini"
         );
+        assert_eq!(public_config["remoteConfigs"][0]["options"][0]["dynamic"], true);
 
         let mut settings = (*state.get_settings()).clone();
         settings.builtin_rules_enabled = false;
@@ -5946,6 +5951,174 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(disabled.status(), StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn default_rule_library_inspection_sources_and_deletion_flow() {
+        let fixture = r#"[custom]
+ruleset=Proxy,[]DOMAIN-SUFFIX,example.org
+ruleset=Proxy,[]FINAL
+custom_proxy_group=Proxy`select`.*
+"#;
+        let rule_router = Router::new().route(
+            "/rules.ini",
+            axum_get(move || async move {
+                Response::builder()
+                    .status(StatusCode::OK)
+                    .header("content-type", "text/plain; charset=utf-8")
+                    .body(Body::from(fixture))
+                    .unwrap()
+            }),
+        );
+        let rule_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let rule_addr = rule_listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            axum::serve(rule_listener, rule_router).await.unwrap();
+        });
+
+        let (_state, public_base, admin_base, client) = test_admin_state().await;
+        let auth = |req: reqwest::RequestBuilder| req.bearer_auth("test-admin-secret");
+
+        let rules: serde_json::Value = auth(
+            client.get(format!("{admin_base}/api/admin/rules")),
+        )
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+        let default_rule = rules["rules"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|rule| rule["id"] == "subgate-default")
+            .expect("default rule seeded in library");
+        assert_eq!(default_rule["status"], "published");
+        assert_eq!(default_rule["publicGroups"], json!(["Subgate 规则"]));
+
+        let public_config: serde_json::Value = client
+            .get(format!("{public_base}/api/public/config"))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        let default_option = &public_config["remoteConfigs"][0]["options"][0];
+        assert_eq!(default_option["label"], "Subgate 通用规则");
+        assert_eq!(default_option["dynamic"], true);
+        assert!(default_option["value"]
+            .as_str()
+            .unwrap()
+            .ends_with("/__sg/rules/subgate-default.ini"));
+
+        let local_url = format!("http://{rule_addr}/rules.ini");
+        let mut settings: serde_json::Value = auth(
+            client.get(format!("{admin_base}/api/admin/settings")),
+        )
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+        settings["remoteConfigs"].as_array_mut().unwrap().push(json!({
+            "group": "自建规则",
+            "label": "本地测试规则",
+            "url": local_url,
+            "tags": []
+        }));
+        let saved = auth(client.put(format!("{admin_base}/api/admin/settings")))
+            .json(&settings)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(saved.status(), StatusCode::OK);
+
+        let inspect_sources: serde_json::Value = auth(
+            client.get(format!("{admin_base}/api/admin/rules/inspect/sources")),
+        )
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+        let targets = inspect_sources["targets"].as_array().unwrap();
+        assert!(targets
+            .iter()
+            .any(|target| target["kind"] == "rule" && target["ruleId"] == "subgate-default"));
+        assert!(targets.iter().any(|target| {
+            target["kind"] == "public"
+                && target["label"] == "本地测试规则"
+                && target["url"] == local_url
+        }));
+
+        let inspected_default: serde_json::Value = auth(
+            client
+                .post(format!("{admin_base}/api/admin/rules/inspect"))
+                .json(&json!({ "ruleId": "subgate-default" })),
+        )
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+        assert_eq!(inspected_default["targetKind"], "internal");
+        assert_eq!(inspected_default["name"], "Subgate 通用规则");
+
+        let inspected_public: serde_json::Value = auth(
+            client
+                .post(format!("{admin_base}/api/admin/rules/inspect"))
+                .json(&json!({ "url": local_url, "name": "本地测试规则" })),
+        )
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+        assert_eq!(inspected_public["name"], "本地测试规则");
+        assert_eq!(inspected_public["summary"]["format"], "ini");
+        assert_eq!(inspected_public["routing"]["finalTarget"], "Proxy");
+        assert!(inspected_public["entries"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|entry| entry["value"] == "DOMAIN-SUFFIX,example.org"));
+
+        let deleted: serde_json::Value = auth(
+            client.delete(format!("{admin_base}/api/admin/rules/subgate-default")),
+        )
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+        assert_eq!(deleted["ok"], true);
+        assert_eq!(deleted["removedPublicEntries"], 1);
+        let settings_after: serde_json::Value = auth(
+            client.get(format!("{admin_base}/api/admin/settings")),
+        )
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+        assert!(settings_after["dynamicRules"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|rule| rule["id"] != "subgate-default"));
+        assert!(settings_after["remoteConfigs"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|item| item["dynamicRuleId"] != "subgate-default"));
     }
 
     #[tokio::test]
@@ -6204,7 +6377,7 @@ rules:
             .unwrap();
         assert_eq!(
             public_config["remoteConfigs"][0]["options"][0]["value"],
-            "https://sub.example.com/__sg/rules/subgate-online-full-cf.ini"
+            "https://sub.example.com/__sg/rules/subgate-default.ini"
         );
 
         for (key, value) in [
@@ -6461,17 +6634,37 @@ rules:
         .json()
         .await
         .unwrap();
-        assert_eq!(sources["sources"][0]["kind"], "builtin");
-        assert_eq!(sources["sources"][0]["builtinId"], "subgate-online-full-cf");
+        assert!(sources["sources"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|source| source["kind"] == "remote" && source["builtinId"].is_null()));
+        assert_eq!(sources["defaultGroup"], "Subgate 规则");
+
+        let inspect_sources: serde_json::Value = auth(
+            client.get(format!("{admin_base}/api/admin/rules/inspect/sources")),
+        )
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+        let targets = inspect_sources["targets"].as_array().unwrap();
+        assert!(targets
+            .iter()
+            .any(|target| target["kind"] == "rule" && target["ruleId"] == "subgate-default"));
+        assert!(targets.iter().any(|target| target["kind"] == "public"
+            && target["url"].as_str().unwrap_or("").contains("ACL4SSR_Online.ini")));
 
         let parsed: serde_json::Value = auth(
             client
                 .post(format!("{admin_base}/api/admin/rules/parse"))
                 .json(&json!({
-                    "kind": "builtin",
-                    "builtinId": "subgate-online-full-cf",
+                    "kind": "content",
                     "label": "Subgate 通用规则",
-                    "group": "Subgate 规则"
+                    "group": "Subgate 规则",
+                    "content": crate::builtin_rules::all()[0].static_config
                 })),
         )
         .send()
@@ -6481,7 +6674,7 @@ rules:
         .await
         .unwrap();
         assert_eq!(parsed["validation"]["ok"], true, "{parsed}");
-        assert_eq!(parsed["source"]["kind"], "builtin");
+        assert_eq!(parsed["source"]["kind"], "manual");
         let mut spec = parsed["spec"].clone();
         let mut profile = parsed["profile"].clone();
         let entries = spec["entries"].as_array_mut().unwrap();
@@ -6829,7 +7022,9 @@ rules:
         .json()
         .await
         .unwrap();
-        assert_eq!(settings["dynamicRules"].as_array().unwrap().len(), 0);
+        let remaining_rules = settings["dynamicRules"].as_array().unwrap();
+        assert_eq!(remaining_rules.len(), 1);
+        assert_eq!(remaining_rules[0]["id"], "subgate-default");
         assert!(!settings["remoteConfigs"]
             .as_array()
             .unwrap()
@@ -6916,7 +7111,8 @@ rules:
         .unwrap();
         assert_eq!(settings["remoteConfigs"].as_array().unwrap().len(), 97);
         assert_eq!(settings["remoteConfigs"][0]["tags"][0]["text"], "推荐");
-        assert_eq!(settings["remoteConfigs"][0]["builtinId"], "subgate-online-full-cf");
+        assert_eq!(settings["remoteConfigs"][0]["builtinId"], serde_json::Value::Null);
+        assert_eq!(settings["remoteConfigs"][0]["dynamicRuleId"], "subgate-default");
         assert_eq!(settings["remoteConfigTagPalette"].as_array().unwrap().len(), 8);
 
         let public_config: serde_json::Value = client
@@ -6934,9 +7130,10 @@ rules:
             groups[0]["options"][0]["value"]
                 .as_str()
                 .unwrap()
-                .contains("/__sg/rules/subgate-online-full-cf.ini")
+                .contains("/__sg/rules/subgate-default.ini")
         );
-        assert_eq!(groups[0]["options"][0]["builtin"], true);
+        assert_eq!(groups[0]["options"][0]["builtin"], false);
+        assert_eq!(groups[0]["options"][0]["dynamic"], true);
         assert_eq!(groups[0]["options"][0]["tags"][0]["text"], "推荐");
         assert_eq!(groups[0]["options"][0]["tags"][0]["color"], "#2563eb");
         assert_eq!(groups[1]["label"], "CM规则");
@@ -6950,7 +7147,7 @@ rules:
             public_config["defaultRemoteConfig"]
                 .as_str()
                 .unwrap()
-                .contains("/__sg/rules/subgate-online-full-cf.ini")
+                .contains("/__sg/rules/subgate-default.ini")
         );
 
         settings["remoteConfigs"] = json!([

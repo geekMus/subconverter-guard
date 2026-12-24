@@ -49,7 +49,6 @@ import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue"
 import { api } from "../api";
 import { formatTime } from "../format";
 import RulePolicyEditor from "./RulePolicyEditor.vue";
-import RulePostprocessView from "./RulePostprocessView.vue";
 import ConfirmDialog from "./ui/ConfirmDialog.vue";
 import DraftSaveBar from "./ui/DraftSaveBar.vue";
 import UiButton from "./ui/UiButton.vue";
@@ -61,7 +60,6 @@ import {
   groupMemberLabel,
   ruleFieldLabel,
   ruleIssueText,
-  ruleSourceKindLabel,
   ruleStatusLabel,
 } from "../ruleCenterUi";
 
@@ -86,22 +84,9 @@ interface RuleDraft {
 }
 
 type WorkspaceTab = "content" | "policy" | "validate" | "preview";
-type ViewMode = "library" | "workspace" | "policy";
+type ViewMode = "library" | "workspace";
 
 const view = ref<ViewMode>("library");
-
-// Legacy global builtin-policy panel kept reachable as a secondary view.
-const policyDirty = ref(false);
-const policyDirtyCount = ref(0);
-
-function onPolicyDirty(dirty: boolean, count: number) {
-  policyDirty.value = dirty;
-  policyDirtyCount.value = count;
-}
-
-function onNotify(message: string, tone: "ok" | "err" = "ok") {
-  emit("notify", message, tone);
-}
 
 // ---------------------------------------------------------------------------
 // Library list
@@ -205,19 +190,18 @@ const sourcesLoading = ref(false);
 const sourcesError = ref("");
 const sourceError = ref("");
 const sourceSearch = ref("");
+const sourceUrlInput = ref("");
 const parsingKey = ref("");
 
 function sourceKey(source: RuleSourceOption): string {
-  return source.kind === "builtin" && source.builtinId
-    ? `builtin:${source.builtinId}`
-    : `remote:${source.url}`;
+  return `remote:${source.url}`;
 }
 
 const filteredSources = computed(() => {
   const query = sourceSearch.value.trim().toLowerCase();
   if (!query) return sources.value;
   return sources.value.filter((source) =>
-    [source.label, source.group, source.url, source.builtinId ?? ""]
+    [source.label, source.group, source.url]
       .join(" ")
       .toLowerCase()
       .includes(query),
@@ -242,6 +226,7 @@ function openSourcePicker() {
   sourceDialogOpen.value = true;
   sourceError.value = "";
   sourceSearch.value = "";
+  sourceUrlInput.value = "";
   void loadSources();
 }
 
@@ -255,10 +240,30 @@ async function startFromSource(source: RuleSourceOption) {
       label: source.label,
       group: source.group,
       url: source.url,
-      builtinId: source.builtinId,
     });
     enterNewDraft(response);
     sourceDialogOpen.value = false;
+  } catch (err) {
+    sourceError.value = err instanceof Error ? err.message : t("未知错误");
+  } finally {
+    parsingKey.value = "";
+  }
+}
+
+async function startFromUrl() {
+  if (parsingKey.value) return;
+  const url = sourceUrlInput.value.trim();
+  if (!url) {
+    sourceError.value = t("请填写来源规则地址");
+    return;
+  }
+  parsingKey.value = `url:${url}`;
+  sourceError.value = "";
+  try {
+    const response = await api.parseRuleSource({ kind: "remote", url });
+    enterNewDraft(response);
+    sourceDialogOpen.value = false;
+    sourceUrlInput.value = "";
   } catch (err) {
     sourceError.value = err instanceof Error ? err.message : t("未知错误");
   } finally {
@@ -1035,7 +1040,7 @@ async function removeFromPublicConfig() {
 
 function requestDeleteRule(rule: RuleSummary) {
   askConfirm(
-    t("删除动态规则？"),
+    t("删除规则？"),
     t("删除「{name}」后，关联的公开服务配置项也会一并移除，且无法恢复。", {
       name: rule.name,
     }),
@@ -1043,7 +1048,7 @@ function requestDeleteRule(rule: RuleSummary) {
     async () => {
       try {
         await api.deleteRule(rule.id);
-        emit("notify", t("已删除动态规则「{name}」", { name: rule.name }), "ok");
+        emit("notify", t("已删除规则「{name}」", { name: rule.name }), "ok");
         if (view.value === "workspace" && currentRuleId.value === rule.id) {
           view.value = "library";
           validation.value = null;
@@ -1099,26 +1104,14 @@ function inspectRule(rule: RuleSummary) {
   emit("openInspect", rule.id);
 }
 
-function openGlobalPolicy() {
-  view.value = "policy";
-}
-
-function backFromPolicy() {
-  policyDirty.value = false;
-  onPolicyDirty(false, 0);
-  view.value = "library";
-}
-
 // ---------------------------------------------------------------------------
 // Global window handlers
 // ---------------------------------------------------------------------------
 
 watch(
-  [view, workspaceDirty, policyDirty, policyDirtyCount],
+  [view, workspaceDirty],
   () => {
-    if (view.value === "policy") {
-      emit("dirtyChange", policyDirty.value, policyDirty.value ? policyDirtyCount.value : 0);
-    } else if (view.value === "workspace") {
+    if (view.value === "workspace") {
       emit("dirtyChange", workspaceDirty.value, workspaceDirty.value ? 1 : 0);
     } else {
       emit("dirtyChange", false, 0);
@@ -1148,18 +1141,7 @@ onBeforeUnmount(() => {
 });
 </script>
 <template>
-  <div v-if="view === 'policy'" class="st-page st-settings-page">
-    <div class="st-card flex flex-wrap items-center justify-between gap-2 p-3">
-      <UiButton type="button" variant="quiet" size="sm" @click="backFromPolicy">
-        <ArrowLeft class="h-3.5 w-3.5" />
-        {{ t("返回规则管理") }}
-      </UiButton>
-      <span class="st-hint">{{ t("内置规则与全局策略（规则基座、地区识别开关、共享方案与诊断）保留在此处") }}</span>
-    </div>
-    <RulePostprocessView @notify="onNotify" @dirty-change="onPolicyDirty" />
-  </div>
-
-  <div v-else class="st-page st-settings-page st-rule-page">
+  <div class="st-page st-settings-page st-rule-page">
     <template v-if="view === 'library'">
       <section class="st-card flex flex-wrap items-start justify-between gap-3 p-4">
         <div class="st-card-head-main items-start">
@@ -1171,17 +1153,13 @@ onBeforeUnmount(() => {
             <p class="st-card-meta">
               {{
                 t(
-                  "从公开服务配置中的静态规则解析出结构化草稿，编辑后校验并预览 Clash / FlClash 导入效果；发布为 Subgate 动态规则，可加入公开服务配置并与其他用户分享。",
+                  "从公开服务配置中的规则解析出结构化草稿，编辑后校验并预览 Clash / FlClash 导入效果；发布为 Subgate 规则，可加入公开服务配置并与其他用户分享。",
                 )
               }}
             </p>
           </div>
         </div>
         <div class="flex flex-wrap items-center gap-2">
-          <UiButton type="button" variant="quiet" size="sm" @click="openGlobalPolicy">
-            <ShieldCheck class="h-3.5 w-3.5" />
-            {{ t("内置规则与全局策略") }}
-          </UiButton>
           <UiButton type="button" variant="primary" size="sm" @click="openSourcePicker">
             <Plus class="h-3.5 w-3.5" />
             {{ t("新建规则") }}
@@ -1268,7 +1246,7 @@ onBeforeUnmount(() => {
           </UiButton>
         </div>
 
-        <UiPageLoading v-if="loadingRules && !rulesLoaded" :label="t('正在加载动态规则...')" />
+        <UiPageLoading v-if="loadingRules && !rulesLoaded" :label="t('正在加载规则...')" />
         <div
           v-else-if="rulesError && !rulesLoaded"
           class="flex flex-col items-center gap-3 py-12 text-center"
@@ -1282,9 +1260,9 @@ onBeforeUnmount(() => {
         >
           <span class="st-head-icon st-head-icon--blue"><FileText class="h-4 w-4" /></span>
           <div>
-            <p class="text-sm font-medium text-ink">{{ t("还没有动态规则") }}</p>
+            <p class="text-sm font-medium text-ink">{{ t("还没有规则") }}</p>
             <p class="mt-1 text-xs text-ink-3">
-              {{ t("从公开服务配置的内置规则或静态规则解析一个来源，编辑并发布属于你的 Subgate 动态规则。") }}
+              {{ t("从公开服务配置解析一个规则来源，或填写外部规则地址，编辑并发布属于你的 Subgate 规则。") }}
             </p>
           </div>
           <UiButton type="button" variant="primary" size="sm" @click="openSourcePicker">
@@ -1305,9 +1283,6 @@ onBeforeUnmount(() => {
                 <h3 class="st-rule-name">{{ rule.name }}</h3>
                 <span class="st-rule-badge" :class="statusBadgeClass(rule.status)">
                   {{ ruleStatusLabel(rule.status) }}
-                </span>
-                <span class="st-rule-badge st-rule-badge--source">
-                  {{ ruleSourceKindLabel(rule.source.kind) }}
                 </span>
                 <span v-if="rule.publicGroups.length" class="st-rule-badge st-rule-badge--public">
                   {{ t("已加入公开配置") }} · {{ rule.publicGroups.join(" / ") }}
@@ -1414,9 +1389,6 @@ onBeforeUnmount(() => {
               <h2 v-else class="st-rule-workspace-title">{{ draft.name }}</h2>
               <span class="st-rule-badge" :class="statusBadgeClass(draft.status)">
                 {{ ruleStatusLabel(draft.status) }}
-              </span>
-              <span class="st-rule-badge st-rule-badge--source">
-                {{ ruleSourceKindLabel(draft.source.kind) }}
               </span>
               <span v-if="workspaceDirty && !readOnlyMode" class="st-rule-badge st-rule-badge--warn">
                 {{ t("有未保存的修改") }}
@@ -2162,14 +2134,14 @@ onBeforeUnmount(() => {
       :open="sourceDialogOpen"
       size="lg"
       :title="t('新建规则：选择来源')"
-      :description="t('从公开服务配置中的静态规则解析出结构化草稿；解析后只会生成草稿，发布前不会影响公开配置')"
+      :description="t('从公开服务配置中的规则或外部规则地址解析出结构化草稿；解析后只会生成草稿，发布前不会影响公开配置')"
       @update:open="(value) => !value && !parsingKey && (sourceDialogOpen = false)"
     >
       <div class="space-y-3">
         <el-input
           v-model="sourceSearch"
           :aria-label="t('搜索来源规则')"
-          :placeholder="t('搜索名称、分组、地址或内置标识')"
+          :placeholder="t('搜索名称、分组或地址')"
           clearable
         />
         <p v-if="sourceError" class="st-field-error" role="alert">{{ sourceError }}</p>
@@ -2197,19 +2169,40 @@ onBeforeUnmount(() => {
             <div class="flex min-w-0 flex-1 flex-col gap-1 text-left">
               <div class="flex flex-wrap items-center gap-2">
                 <strong class="truncate text-sm text-ink">{{ source.label }}</strong>
-                <span class="st-rule-badge st-rule-badge--source">
-                  {{ ruleSourceKindLabel(source.kind) }}
-                </span>
                 <span v-if="source.group" class="st-rule-chip">{{ source.group }}</span>
               </div>
               <span class="truncate text-[11px] text-ink-3 mono">
-                {{ source.kind === "builtin" ? source.builtinId ?? source.url : source.url }}
+                {{ source.url }}
               </span>
             </div>
             <span class="shrink-0 text-xs text-ink-3">
               {{ parsingKey === sourceKey(source) ? t("正在解析...") : t("解析") }}
             </span>
           </button>
+        </div>
+        <div class="st-rule-source-url">
+          <label class="st-label">{{ t("外部规则地址") }}</label>
+          <div class="flex flex-col gap-2 sm:flex-row">
+            <el-input
+              v-model="sourceUrlInput"
+              class="mono min-w-0 flex-1"
+              :aria-label="t('外部规则地址')"
+              placeholder="https://example.com/rules.ini"
+              clearable
+              @keydown.enter.prevent
+            />
+            <UiButton
+              type="button"
+              variant="quiet"
+              size="sm"
+              :loading="Boolean(parsingKey) && parsingKey === 'url:' + sourceUrlInput.trim()"
+              :disabled="Boolean(parsingKey) || !sourceUrlInput.trim()"
+              @click="startFromUrl"
+            >
+              {{ t("解析地址") }}
+            </UiButton>
+          </div>
+          <p class="st-hint">{{ t("支持 Subconverter / ACL4SSR INI；服务端会在安全出站策略下读取该地址（超时 12 秒，上限 2 MB）") }}</p>
         </div>
       </div>
       <template #footer>
@@ -2228,7 +2221,7 @@ onBeforeUnmount(() => {
     <UiDialog
       :open="publishDialogOpen"
       size="md"
-      :title="t('发布动态规则')"
+      :title="t('发布规则')"
       :description="t('确认修改后为规则起一个新名称并发布到规则库；可选择同时加入公开服务配置（默认分组为 Subgate 规则）')"
       @update:open="(value) => !value && !publishing && (publishDialogOpen = false)"
     >
@@ -2302,7 +2295,7 @@ onBeforeUnmount(() => {
       :open="publicDialogOpen"
       size="md"
       :title="t('公开服务配置分组')"
-      :description="t('选择该动态规则在公开转换页中的配置分组；分组会同步到公开服务配置')"
+      :description="t('选择该规则在公开转换页中的配置分组；分组会同步到公开服务配置')"
       @update:open="(value) => !value && !publicSaving && (publicDialogOpen = false)"
     >
       <div class="space-y-3">
@@ -2776,6 +2769,13 @@ onBeforeUnmount(() => {
 .st-rule-source-option:hover:not(:disabled) {
   border-color: var(--st-brand-line);
   background: var(--st-brand-soft);
+}
+.st-rule-source-url {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 12px;
+  border-top: 1px solid var(--st-line);
 }
 .st-rule-source-option:disabled {
   opacity: 0.7;

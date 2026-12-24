@@ -13,6 +13,8 @@ use crate::regions;
 pub const RULE_ROUTE_PREFIX: &str = "/__sg/rules/";
 pub const RULE_CANONICAL_ORIGIN: &str = "https://rules.subgate.invalid";
 pub const DEFAULT_RULE_GROUP: &str = "Subgate 规则";
+/// 项目自带的默认规则 id；它只是规则库中的一条普通已发布规则，可编辑、可删除。
+pub const DEFAULT_RULE_ID: &str = "subgate-default";
 pub const MAX_DYNAMIC_RULES: usize = 100;
 pub const MAX_RULE_NAME_CHARS: usize = 60;
 pub const MAX_RULE_DESCRIPTION_CHARS: usize = 240;
@@ -305,6 +307,53 @@ pub fn dynamic_rule_id_from_config_url(config_url: &str) -> Option<String> {
 
 static RULE_ID_COUNTER: AtomicU64 = AtomicU64::new(0);
 
+/// 项目自带的默认规则（由内置静态基座生成），预置到规则库并默认加入公开配置。
+/// 它与其他规则完全一致：可编辑、重新发布或删除；删除后不会自动重建。
+pub fn default_dynamic_rule() -> DynamicRule {
+    static TEMPLATE: OnceLock<DynamicRule> = OnceLock::new();
+    let template = TEMPLATE.get_or_init(|| {
+        let static_ini = crate::builtin_rules::all()
+            .first()
+            .map(|rule| rule.static_config)
+            .unwrap_or("");
+        let spec = parse_ini_content(static_ini)
+            .and_then(normalize_rule_spec)
+            .unwrap_or_default();
+        let profile = crate::region_policy::normalize_rule_postprocess(
+            RulePostprocessProfile::default(),
+        )
+        .unwrap_or_default();
+        DynamicRule {
+            id: DEFAULT_RULE_ID.into(),
+            name: "Subgate 通用规则".into(),
+            description: "项目自带的默认规则，可自由修改或删除".into(),
+            status: "published".into(),
+            source: RuleSourceInfo {
+                kind: "default".into(),
+                label: "Subgate 通用规则".into(),
+                group: DEFAULT_RULE_GROUP.into(),
+                url: String::new(),
+                builtin_id: None,
+            },
+            spec,
+            profile,
+            created_at: 0,
+            updated_at: 0,
+            published_at: None,
+        }
+    });
+    let now = now_ms_u64();
+    let mut rule = template.clone();
+    rule.created_at = now;
+    rule.updated_at = now;
+    rule.published_at = Some(now);
+    rule
+}
+
+pub fn default_dynamic_rules() -> Vec<DynamicRule> {
+    vec![default_dynamic_rule()]
+}
+
 pub fn generate_rule_id(name: &str, existing: &HashSet<String>) -> String {
     for _ in 0..64 {
         let counter = RULE_ID_COUNTER.fetch_add(1, Ordering::Relaxed);
@@ -318,7 +367,10 @@ pub fn generate_rule_id(name: &str, existing: &HashSet<String>) -> String {
         hasher.update(counter.to_le_bytes());
         let digest = hex::encode(hasher.finalize());
         let id = format!("dyn-{}", &digest[..10]);
-        if !existing.contains(&id) && crate::builtin_rules::rule_by_id(&id).is_none() {
+        if !existing.contains(&id)
+            && id != DEFAULT_RULE_ID
+            && crate::builtin_rules::rule_by_id(&id).is_none()
+        {
             return id;
         }
     }
@@ -3245,7 +3297,7 @@ fn rule_summary(settings: &RuntimeSettings, rule: &DynamicRule) -> RuleSummary {
 
 fn normalize_source(mut source: RuleSourceInfo) -> RuleSourceInfo {
     source.kind = source.kind.trim().to_ascii_lowercase();
-    if !matches!(source.kind.as_str(), "builtin" | "remote" | "manual") {
+    if !matches!(source.kind.as_str(), "builtin" | "remote" | "manual" | "default") {
         source.kind = "manual".into();
     }
     source.label = source.label.trim().chars().take(120).collect();
@@ -3393,35 +3445,16 @@ pub async fn list_rule_sources_handler(
     }
     let settings = state.get_settings();
     let mut sources: Vec<RuleSourceOption> = Vec::new();
-    let mut builtin_ids = HashSet::new();
-    for rule in crate::builtin_rules::all() {
-        let existing = settings
-            .remote_configs
-            .iter()
-            .find(|item| item.builtin_id.as_deref() == Some(rule.id));
-        builtin_ids.insert(rule.id.to_string());
-        sources.push(RuleSourceOption {
-            kind: "builtin".into(),
-            label: existing
-                .map(|item| item.label.clone())
-                .unwrap_or_else(|| rule.label.to_string()),
-            group: existing
-                .map(|item| item.group.clone())
-                .unwrap_or_else(|| rule.group.to_string()),
-            url: crate::builtin_rules::public_config_url(rule, &settings),
-            builtin_id: Some(rule.id.to_string()),
-        });
-    }
     let mut seen_urls = HashSet::new();
     for item in &settings.remote_configs {
-        if item.dynamic_rule_id.is_some() {
+        if item.dynamic_rule_id.is_some() || item.builtin_id.is_some() {
             continue;
         }
         let url = item.url.trim().to_string();
         if !(url.starts_with("http://") || url.starts_with("https://")) {
             continue;
         }
-        if item.builtin_id.is_some() || !seen_urls.insert(url.clone()) {
+        if !seen_urls.insert(url.clone()) {
             continue;
         }
         sources.push(RuleSourceOption {
@@ -4069,8 +4102,93 @@ pub async fn delete_rule_handler(
 #[serde(rename_all = "camelCase", default)]
 pub struct InspectRuleRequest {
     pub rule_id: Option<String>,
+    pub url: Option<String>,
     pub content: Option<String>,
     pub name: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct RuleInspectTarget {
+    pub key: String,
+    /// rule：规则库中的规则（含默认规则与草稿）；public：公开服务配置中的静态规则地址
+    pub kind: String,
+    pub label: String,
+    pub group: String,
+    pub detail: String,
+    pub status: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rule_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
+}
+
+/// 汇总规则检验可选的规则来源：规则库中的全部规则 + 公开服务配置中的静态规则地址。
+pub fn collect_inspect_targets(settings: &RuntimeSettings) -> Vec<RuleInspectTarget> {
+    let mut targets: Vec<RuleInspectTarget> = Vec::new();
+    let mut rules: Vec<&DynamicRule> = settings.dynamic_rules.iter().collect();
+    rules.sort_by_key(|rule| std::cmp::Reverse(rule.updated_at));
+    for rule in rules {
+        let public_groups = rule_public_groups(settings, &rule.id);
+        let group = if !public_groups.is_empty() {
+            public_groups.join(" / ")
+        } else {
+            rule.source.group.trim().to_string()
+        };
+        let detail = if !rule.description.trim().is_empty() {
+            rule.description.trim().to_string()
+        } else if !rule.source.label.trim().is_empty() && rule.source.label.trim() != rule.name.trim()
+        {
+            rule.source.label.trim().to_string()
+        } else {
+            String::new()
+        };
+        targets.push(RuleInspectTarget {
+            key: format!("rule:{}", rule.id),
+            kind: "rule".into(),
+            label: rule.name.clone(),
+            group,
+            detail,
+            status: rule.status.clone(),
+            rule_id: Some(rule.id.clone()),
+            url: None,
+        });
+    }
+    let mut seen_urls = HashSet::new();
+    for (index, item) in settings.remote_configs.iter().enumerate() {
+        if item.builtin_id.is_some() || item.dynamic_rule_id.is_some() {
+            continue;
+        }
+        let url = item.url.trim();
+        if !(url.starts_with("http://") || url.starts_with("https://")) {
+            continue;
+        }
+        if !seen_urls.insert(url.to_string()) {
+            continue;
+        }
+        targets.push(RuleInspectTarget {
+            key: format!("public:{}", index),
+            kind: "public".into(),
+            label: item.label.clone(),
+            group: item.group.clone(),
+            detail: url.to_string(),
+            status: String::new(),
+            rule_id: None,
+            url: Some(url.to_string()),
+        });
+    }
+    targets
+}
+
+pub async fn list_inspect_sources_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Response {
+    if let Some(response) = crate::admin::require_auth(&headers, &state) {
+        return response;
+    }
+    let settings = state.get_settings();
+    Json(serde_json::json!({ "targets": collect_inspect_targets(&settings) })).into_response()
 }
 
 pub async fn inspect_rule_handler(
@@ -4089,9 +4207,30 @@ pub async fn inspect_rule_handler(
     {
         let settings = state.get_settings();
         let Some(rule) = settings.dynamic_rules.iter().find(|rule| rule.id == rule_id) else {
-            return err_response(StatusCode::NOT_FOUND, "动态规则不存在");
+            return err_response(StatusCode::NOT_FOUND, "规则不存在");
         };
         return Json(inspect_dynamic_rule(rule)).into_response();
+    }
+    if let Some(url) = body
+        .url
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+    {
+        let name = body
+            .name
+            .as_deref()
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(str::to_string)
+            .unwrap_or_else(|| source_label_for_url(url));
+        return match fetch_source_rule_text(&state, url).await {
+            Ok(text) => match inspect_external_content(&text, Some(&name)) {
+                Ok(report) => Json(report).into_response(),
+                Err(message) => err_response(StatusCode::BAD_REQUEST, &message),
+            },
+            Err(message) => err_response(StatusCode::BAD_REQUEST, &message),
+        };
     }
     if let Some(content) = body.content.as_deref().filter(|value| !value.trim().is_empty()) {
         return match inspect_external_content(content, body.name.as_deref()) {
@@ -4101,7 +4240,7 @@ pub async fn inspect_rule_handler(
     }
     err_response(
         StatusCode::BAD_REQUEST,
-        "请选择要检验的规则或提供规则内容",
+        "请选择要检验的规则或提供规则地址、规则内容",
     )
 }
 
@@ -4133,6 +4272,48 @@ mod tests {
     fn builtin_spec() -> RuleSpec {
         parse_ini_content(crate::builtin_rules::all()[0].static_config)
             .expect("builtin ini should parse")
+    }
+
+    #[test]
+    fn default_dynamic_rule_is_seeded_and_valid() {
+        let rule = default_dynamic_rule();
+        assert_eq!(rule.id, DEFAULT_RULE_ID);
+        assert_eq!(rule.name, "Subgate 通用规则");
+        assert_eq!(rule.status, "published");
+        assert!(rule.published_at.is_some());
+        assert_eq!(rule.source.kind, "default");
+        assert!(rule.spec.entries.len() > 10);
+        assert!(rule.spec.groups.iter().any(|group| group.name == "🚀 节点选择"));
+        let validation = validate_spec(&rule.spec, &rule.profile);
+        assert!(validation.ok, "{:?}", validation.issues);
+        let settings = crate::models::RuntimeSettings::default();
+        assert!(settings
+            .dynamic_rules
+            .iter()
+            .any(|item| item.id == DEFAULT_RULE_ID));
+    }
+
+    #[test]
+    fn inspect_targets_include_library_and_public_static_rules() {
+        let settings = crate::models::RuntimeSettings::default();
+        let targets = collect_inspect_targets(&settings);
+        assert!(targets
+            .iter()
+            .any(|target| target.kind == "rule" && target.rule_id.as_deref() == Some(DEFAULT_RULE_ID)));
+        assert!(targets.iter().any(|target| {
+            target.kind == "public"
+                && target
+                    .url
+                    .as_deref()
+                    .is_some_and(|url| url.contains("ACL4SSR_Online.ini"))
+        }));
+        // 动态规则已由规则库目标覆盖，不会在公开配置里重复列出。
+        assert_eq!(
+            targets.iter().filter(|target| target.kind == "rule").count(),
+            settings.dynamic_rules.len()
+        );
+        let keys: HashSet<&str> = targets.iter().map(|target| target.key.as_str()).collect();
+        assert_eq!(keys.len(), targets.len());
     }
 
     #[test]

@@ -3230,5 +3230,13 @@
   {
     "zh": "净化",
     "en": "Purify"
+  },
+  {
+    "zh": "项目自带的默认规则，可自由修改或删除",
+    "en": "Default rule bundled with Subgate; edit or delete it freely"
+  },
+  {
+    "zh": "请选择要检验的规则或提供规则地址、规则内容",
+    "en": "Select a rule to inspect or provide a rule URL or content"
   }
 ]

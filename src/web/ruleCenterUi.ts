@@ -123,19 +123,6 @@ export function ruleStatusLabel(status: string): string {
   }
 }
 
-export function ruleSourceKindLabel(kind: string): string {
-  switch (kind) {
-    case "builtin":
-      return t("内置规则");
-    case "remote":
-      return t("公开配置规则");
-    case "manual":
-      return t("手动内容");
-    default:
-      return kind;
-  }
-}
-
 export function roleLabel(role: string): string {
   switch (role) {
     case "direct":

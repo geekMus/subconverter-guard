@@ -747,7 +747,7 @@ impl Default for RuntimeSettings {
             region_policy_conflict: "name_first".into(),
             region_priority: Vec::new(),
             rule_postprocess: crate::region_policy::RulePostprocessProfile::default(),
-            dynamic_rules: Vec::new(),
+            dynamic_rules: crate::rule_center::default_dynamic_rules(),
             short_link_enabled: true,
             short_link_default_ttl_days: 90,
             short_link_sliding_renewal: true,
@@ -1073,8 +1073,12 @@ mod tests {
         let groups: HashSet<&str> = defaults.iter().map(|item| item.group.as_str()).collect();
         assert_eq!(groups.len(), 8);
         assert_eq!(defaults[0].group, "Subgate 规则");
-        assert_eq!(defaults[0].builtin_id.as_deref(), Some(crate::builtin_rules::SUBGATE_ONLINE_FULL_CF_ID));
-        assert!(defaults[0].url.contains("subgate-online-full-cf.ini"));
+        assert_eq!(defaults[0].builtin_id, None);
+        assert_eq!(
+            defaults[0].dynamic_rule_id.as_deref(),
+            Some(crate::rule_center::DEFAULT_RULE_ID)
+        );
+        assert!(defaults[0].url.contains("subgate-default.ini"));
         assert_eq!(defaults[1].group, "CM规则");
         assert!(defaults[1].url.contains("ACL4SSR_Online.ini"));
 

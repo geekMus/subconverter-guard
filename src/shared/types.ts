@@ -368,6 +368,17 @@ export interface RuleSourceOption {
   builtinId?: string;
 }
 
+export interface RuleInspectTarget {
+  key: string;
+  kind: "rule" | "public" | string;
+  label: string;
+  group: string;
+  detail: string;
+  status: string;
+  ruleId?: string;
+  url?: string;
+}
+
 export interface RuleParseResponse {
   source: RuleSourceInfo;
   spec: RuleSpec;

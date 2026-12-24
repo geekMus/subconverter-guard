@@ -3,8 +3,8 @@ import { t } from "@shared/i18n";
 import type {
   EvidenceItem,
   RegionSplit,
+  RuleInspectTarget,
   RuleInspection,
-  RuleSummary,
 } from "@shared/types";
 import {
   ArrowLeft,
@@ -22,10 +22,9 @@ import {
 } from "lucide-vue-next";
 import { computed, onMounted, ref, watch } from "vue";
 import { api } from "../api";
-import { formatTime } from "../format";
 import { capabilityLabel, dynamicFeatureLabel, evidenceText, formatLabel, groupMemberLabel, roleLabel, ruleStatusLabel } from "../ruleCenterUi";
 import UiButton from "./ui/UiButton.vue";
-import UiSelect from "./ui/UiSelect.vue";
+import UiScrollArea from "./ui/UiScrollArea.vue";
 
 const props = withDefaults(
   defineProps<{
@@ -39,17 +38,18 @@ const emit = defineEmits<{
   openRules: [];
 }>();
 
-const mode = ref<"internal" | "external">("internal");
-const rules = ref<RuleSummary[]>([]);
-const loadingRules = ref(true);
-const rulesLoaded = ref(false);
-const rulesError = ref("");
-const selectedRuleId = ref("");
-const analyzing = ref(false);
+const targets = ref<RuleInspectTarget[]>([]);
+const loadingTargets = ref(true);
+const targetsLoaded = ref(false);
+const targetsError = ref("");
+const targetQuery = ref("");
+const selectedTargetKey = ref("");
+const inspecting = ref(false);
 const analysisError = ref("");
 const report = ref<RuleInspection | null>(null);
 
 const externalName = ref("");
+const externalUrl = ref("");
 const externalContent = ref("");
 const externalError = ref("");
 const externalFileName = ref("");
@@ -60,83 +60,109 @@ const groupsOpen = ref(false);
 const entryQuery = ref("");
 const entryLimit = ref(150);
 
-const ruleOptions = computed(() =>
-  rules.value.map((rule) => ({
-    value: rule.id,
-    label: `${rule.name} · ${ruleStatusLabel(rule.status)}`,
-  })),
+const filteredTargets = computed(() => {
+  const query = targetQuery.value.trim().toLowerCase();
+  if (!query) return targets.value;
+  return targets.value.filter((target) =>
+    [target.label, target.group, target.detail, target.status, target.url ?? ""]
+      .join(" ")
+      .toLowerCase()
+      .includes(query),
+  );
+});
+
+const selectedTarget = computed(
+  () => targets.value.find((target) => target.key === selectedTargetKey.value) ?? null,
 );
 
-const selectedRule = computed(
-  () => rules.value.find((rule) => rule.id === selectedRuleId.value) ?? null,
-);
-
-async function loadRules() {
-  loadingRules.value = true;
-  rulesError.value = "";
+async function loadTargets() {
+  loadingTargets.value = true;
+  targetsError.value = "";
   try {
-    const result = await api.rules();
-    rules.value = Array.isArray(result.rules) ? result.rules : [];
-    rulesLoaded.value = true;
-    if (selectedRuleId.value && !rules.value.some((rule) => rule.id === selectedRuleId.value)) {
-      selectedRuleId.value = "";
+    const result = await api.inspectRuleSources();
+    targets.value = Array.isArray(result.targets) ? result.targets : [];
+    targetsLoaded.value = true;
+    if (
+      selectedTargetKey.value &&
+      !targets.value.some((target) => target.key === selectedTargetKey.value)
+    ) {
+      selectedTargetKey.value = "";
     }
-    if (!selectedRuleId.value && rules.value.length) {
-      selectedRuleId.value = rules.value[0]?.id ?? "";
+    if (!selectedTargetKey.value && targets.value.length) {
+      selectedTargetKey.value = targets.value[0]?.key ?? "";
     }
   } catch (err) {
-    rulesError.value = err instanceof Error ? err.message : t("未知错误");
+    targetsError.value = err instanceof Error ? err.message : t("未知错误");
   } finally {
-    loadingRules.value = false;
+    loadingTargets.value = false;
   }
 }
 
-async function analyzeInternal() {
-  const id = selectedRuleId.value;
-  if (!id || analyzing.value) return;
-  analyzing.value = true;
+function resetReportView() {
+  entriesOpen.value = false;
+  groupsOpen.value = false;
+  entryQuery.value = "";
+  entryLimit.value = 150;
+}
+
+async function runInspection(request: {
+  ruleId?: string;
+  url?: string;
+  content?: string;
+  name?: string;
+}) {
+  if (inspecting.value) return;
+  inspecting.value = true;
   analysisError.value = "";
   try {
-    report.value = await api.inspectRule({ ruleId: id });
-    entriesOpen.value = false;
-    groupsOpen.value = false;
-    entryQuery.value = "";
-    entryLimit.value = 150;
+    report.value = await api.inspectRule(request);
+    resetReportView();
   } catch (err) {
     const message = err instanceof Error ? err.message : t("未知错误");
     analysisError.value = message;
     emit("notify", t("规则检验失败：{error}", { error: message }), "err");
   } finally {
-    analyzing.value = false;
+    inspecting.value = false;
   }
 }
 
-async function analyzeExternal() {
-  if (analyzing.value) return;
+function selectTarget(target: RuleInspectTarget) {
+  selectedTargetKey.value = target.key;
+  analysisError.value = "";
+}
+
+async function analyzeSelected() {
+  const target = selectedTarget.value;
+  if (!target) return;
+  if (target.kind === "rule" && target.ruleId) {
+    await runInspection({ ruleId: target.ruleId });
+    return;
+  }
+  if (target.url) {
+    await runInspection({ url: target.url, name: target.label || undefined });
+  }
+}
+
+async function analyzeExternalUrl() {
+  if (inspecting.value) return;
+  const url = externalUrl.value.trim();
+  if (!url) {
+    externalError.value = t("请填写规则地址");
+    return;
+  }
+  externalError.value = "";
+  await runInspection({ url, name: externalName.value.trim() || undefined });
+}
+
+async function analyzeExternalContent() {
+  if (inspecting.value) return;
   const content = externalContent.value.trim();
   if (!content) {
     externalError.value = t("请粘贴或上传待检验的规则内容");
     return;
   }
   externalError.value = "";
-  analysisError.value = "";
-  analyzing.value = true;
-  try {
-    report.value = await api.inspectRule({
-      content,
-      name: externalName.value.trim() || undefined,
-    });
-    entriesOpen.value = false;
-    groupsOpen.value = false;
-    entryQuery.value = "";
-    entryLimit.value = 150;
-  } catch (err) {
-    const message = err instanceof Error ? err.message : t("未知错误");
-    analysisError.value = message;
-    emit("notify", t("规则检验失败：{error}", { error: message }), "err");
-  } finally {
-    analyzing.value = false;
-  }
+  await runInspection({ content, name: externalName.value.trim() || undefined });
 }
 
 function chooseExternalFile() {
@@ -166,20 +192,22 @@ async function onFileChange(event: Event) {
 
 function clearExternal() {
   externalContent.value = "";
+  externalUrl.value = "";
   externalName.value = "";
   externalFileName.value = "";
   externalError.value = "";
-  report.value = null;
 }
 
 async function applyFocus(id: string) {
   if (!id) return;
-  mode.value = "internal";
-  if (!rulesLoaded.value) await loadRules();
-  if (!rules.value.some((rule) => rule.id === id)) await loadRules();
-  if (rules.value.some((rule) => rule.id === id)) {
-    selectedRuleId.value = id;
-    await analyzeInternal();
+  if (!targetsLoaded.value) await loadTargets();
+  if (!targets.value.some((target) => target.ruleId === id)) await loadTargets();
+  const target = targets.value.find(
+    (item) => item.kind === "rule" && item.ruleId === id,
+  );
+  if (target) {
+    selectedTargetKey.value = target.key;
+    await analyzeSelected();
   }
 }
 
@@ -191,7 +219,7 @@ watch(
 );
 
 onMounted(async () => {
-  await loadRules();
+  await loadTargets();
   if (props.focusRuleId) {
     await applyFocus(props.focusRuleId);
   }
@@ -340,14 +368,14 @@ const dynamicFeatureNote = computed(() => {
   if (!value) return "";
   if (value.targetKind === "internal") {
     if (!value.summary.dynamicFeatures.length) {
-      return t("这是内部动态规则：当前未启用额外的网关动态能力，仅按静态规则内容执行");
+      return t("这是规则管理中的规则：当前未启用额外的网关动态能力，仅按静态规则内容执行");
     }
     const features = value.summary.dynamicFeatures.map((feature) => dynamicFeatureLabel(feature)).join("、");
-    return t("这是内部动态规则：转换时还会由 Subgate 网关动态应用：{features}；静态规则集 URL 的实际列表内容由转换链路展开。", {
+    return t("这是规则管理中的规则：转换时还会由 Subgate 网关动态应用：{features}；静态规则集 URL 的实际列表内容由转换链路展开。", {
       features,
     });
   }
-  return t("这是外部静态规则：分析基于导入内容本身，不包含 Subgate 网关运行时动态能力；规则集 URL 按引用名称与目标分组分析。");
+  return t("这是静态规则：分析基于实际规则内容本身，不包含 Subgate 网关运行时动态能力；规则集 URL 按引用名称与目标分组分析。");
 });
 
 const entriesSummary = computed(() => {
@@ -422,7 +450,7 @@ function evidenceListText(items: EvidenceItem[]): string {
           <p class="st-card-meta">
             {{
               t(
-                "深入解析规则条目与策略组，基于实际内容动态分析规则功能与分流策略；支持检验规则管理中编写的内部动态规则（已发布或草稿），也支持导入其他用户的静态规则。",
+                "深入解析规则条目与策略组，基于实际内容动态分析规则功能与分流策略；可选择规则库或公开服务配置中的规则，也可以填写外部规则地址或导入规则文件。",
               )
             }}
           </p>
@@ -441,105 +469,90 @@ function evidenceListText(items: EvidenceItem[]): string {
             <Search class="h-3.5 w-3.5" />
           </span>
           <div>
-            <h3>{{ t("选择检验对象") }}</h3>
+            <h3>{{ t("选择规则") }}</h3>
             <p class="st-settings-block-desc">
-              {{ t("内部规则来自 Subgate 规则管理，外部规则支持粘贴、上传或导入静态规则内容") }}
+              {{ t("可从规则库或公开服务配置中选择规则，也可以填写外部规则地址、导入规则文件或粘贴内容") }}
             </p>
           </div>
         </div>
       </header>
       <div class="st-settings-section-body space-y-3">
-        <div class="st-inspect-mode-tabs" role="tablist">
-          <button
-            type="button"
-            role="tab"
-            class="st-inspect-mode-btn"
-            :class="{ active: mode === 'internal' }"
-            :aria-selected="mode === 'internal'"
-            @click="mode = 'internal'"
-          >
-            <FileText class="h-4 w-4 shrink-0" />
-            <span class="flex min-w-0 flex-col items-start">
-              <strong>{{ t("内部规则检验") }}</strong>
-              <small>{{ t("Subgate 动态规则（草稿或已发布）") }}</small>
-            </span>
-          </button>
-          <button
-            type="button"
-            role="tab"
-            class="st-inspect-mode-btn"
-            :class="{ active: mode === 'external' }"
-            :aria-selected="mode === 'external'"
-            @click="mode = 'external'"
-          >
-            <Upload class="h-4 w-4 shrink-0" />
-            <span class="flex min-w-0 flex-col items-start">
-              <strong>{{ t("外部规则检验") }}</strong>
-              <small>{{ t("其他用户导入的静态规则") }}</small>
-            </span>
-          </button>
-        </div>
-
-        <template v-if="mode === 'internal'">
-          <div v-if="loadingRules && !rulesLoaded" class="py-8 text-center text-sm text-ink-3">
-            {{ t("正在加载规则列表...") }}
+        <div class="st-inspect-target-panel">
+          <div class="st-inspect-target-head">
+            <span class="st-label">{{ t("已有规则") }}</span>
+            <el-input
+              v-model="targetQuery"
+              class="st-inspect-target-search"
+              :aria-label="t('搜索规则')"
+              :placeholder="t('搜索规则名称、分组或地址')"
+              clearable
+              @keydown.enter.prevent
+            />
           </div>
-          <div v-else-if="rulesError" class="flex flex-wrap items-center justify-between gap-2">
-            <p class="text-sm text-danger">{{ t("加载规则失败：{error}", { error: rulesError }) }}</p>
-            <UiButton type="button" variant="quiet" size="sm" @click="loadRules">
+          <div v-if="loadingTargets && !targetsLoaded" class="py-6 text-center text-sm text-ink-3">
+            {{ t("正在加载规则来源...") }}
+          </div>
+          <div v-else-if="targetsError" class="flex flex-wrap items-center justify-between gap-2 py-2">
+            <p class="text-sm text-danger">{{ t("加载规则失败：{error}", { error: targetsError }) }}</p>
+            <UiButton type="button" variant="quiet" size="sm" @click="loadTargets">
               <RefreshCw class="h-3.5 w-3.5" />
               {{ t("重新加载") }}
             </UiButton>
           </div>
-          <div
-            v-else-if="!rules.length"
-            class="flex flex-col items-center gap-3 rounded-card border border-dashed border-line px-4 py-10 text-center"
-          >
-            <p class="text-sm text-ink-3">{{ t("规则库中还没有可检验的动态规则") }}</p>
-            <UiButton type="button" variant="primary" size="sm" @click="openRules">
+          <div v-else-if="!targets.length" class="st-inspect-target-empty">
+            <p>{{ t("暂无可检验的规则") }}</p>
+            <UiButton type="button" variant="quiet" size="sm" @click="openRules">
               {{ t("前往规则管理创建规则") }}
             </UiButton>
           </div>
-          <div v-else class="grid grid-cols-1 items-end gap-3 md:grid-cols-[minmax(0,1fr)_auto]">
-            <div>
-              <label class="st-label">{{ t("选择要检验的规则") }}</label>
-              <UiSelect
-                v-model="selectedRuleId"
-                :options="ruleOptions"
-                :aria-label="t('选择要检验的规则')"
-              />
-              <p v-if="selectedRule" class="st-hint">
-                {{
-                  t("来源：{source} · 状态：{status} · 更新于 {time}", {
-                    source: selectedRule.source.label || t("手动内容"),
-                    status: ruleStatusLabel(selectedRule.status),
-                    time: formatTime(selectedRule.updatedAt),
-                  })
-                }}
-              </p>
-            </div>
+          <p v-else-if="!filteredTargets.length" class="st-inspect-target-empty">
+            {{ t("没有匹配的规则") }}
+          </p>
+          <UiScrollArea v-else as="ul" class="st-inspect-targets" axis="y">
+            <li v-for="target in filteredTargets" :key="target.key">
+              <button
+                type="button"
+                class="st-inspect-target"
+                :class="{ 'is-selected': target.key === selectedTargetKey }"
+                :aria-pressed="target.key === selectedTargetKey"
+                @click="selectTarget(target)"
+              >
+                <span class="st-inspect-target-main">
+                  <span class="st-inspect-target-title">
+                    <strong>{{ target.label }}</strong>
+                    <span v-if="target.status" class="st-rule-chip">{{ ruleStatusLabel(target.status) }}</span>
+                  </span>
+                  <span v-if="target.group" class="st-inspect-target-group">{{ target.group }}</span>
+                  <span v-if="target.detail" class="st-inspect-target-detail mono">{{ target.detail }}</span>
+                </span>
+              </button>
+            </li>
+          </UiScrollArea>
+          <div class="st-inspect-target-actions">
+            <span class="st-hint min-w-0 truncate">
+              {{ selectedTarget ? selectedTarget.label : t("请选择要检验的规则") }}
+            </span>
             <UiButton
               type="button"
               variant="primary"
               size="sm"
-              :loading="analyzing"
-              :disabled="!selectedRuleId"
-              @click="analyzeInternal"
+              :loading="inspecting"
+              :disabled="!selectedTarget"
+              @click="analyzeSelected"
             >
               <ScanSearch class="h-3.5 w-3.5" />
-              {{ t("开始检验") }}
+              {{ t("检验所选规则") }}
             </UiButton>
           </div>
-        </template>
+        </div>
 
-        <template v-else>
-          <input
-            ref="fileInput"
-            type="file"
-            accept=".ini,.conf,.yaml,.yml,.txt,.list"
-            class="hidden"
-            @change="onFileChange"
-          />
+        <div class="st-inspect-external">
+          <div>
+            <h4 class="st-settings-block-title">{{ t("规则地址或文件") }}</h4>
+            <p class="st-hint">
+              {{ t("填写规则地址，或导入规则文件 / 粘贴规则内容；支持 Subconverter / ACL4SSR INI、Clash YAML（含 rules 与 proxy-groups）以及逐行规则列表，内容上限 1 MB") }}
+            </p>
+          </div>
           <div class="grid grid-cols-1 gap-3 md:grid-cols-2">
             <div>
               <label class="st-label">{{ t("规则名称（可选）") }}</label>
@@ -550,19 +563,53 @@ function evidenceListText(items: EvidenceItem[]): string {
                 maxlength="60"
               />
             </div>
-            <div class="flex flex-wrap items-end gap-2">
-              <UiButton type="button" variant="quiet" size="sm" @click="chooseExternalFile">
-                <Upload class="h-3.5 w-3.5" />
-                {{ t("选择文件") }}
-              </UiButton>
-              <UiButton v-if="externalContent" type="button" variant="quiet" size="sm" @click="clearExternal">
-                <X class="h-3.5 w-3.5" />
-                {{ t("清空") }}
-              </UiButton>
+            <div>
+              <label class="st-label">{{ t("规则文件") }}</label>
+              <div class="flex flex-wrap items-center gap-2">
+                <UiButton type="button" variant="quiet" size="sm" @click="chooseExternalFile">
+                  <Upload class="h-3.5 w-3.5" />
+                  {{ t("导入规则文件") }}
+                </UiButton>
+                <span v-if="externalFileName" class="st-hint min-w-0 break-all">
+                  {{ t("已读取文件：{name}", { name: externalFileName }) }}
+                </span>
+              </div>
+              <input
+                ref="fileInput"
+                type="file"
+                accept=".ini,.conf,.yaml,.yml,.txt,.list"
+                class="hidden"
+                @change="onFileChange"
+              />
             </div>
           </div>
           <div>
-            <label class="st-label st-label--required">{{ t("规则内容") }}</label>
+            <label class="st-label">{{ t("规则地址") }}</label>
+            <div class="flex flex-col gap-2 sm:flex-row">
+              <el-input
+                v-model="externalUrl"
+                class="mono min-w-0 flex-1"
+                :aria-label="t('规则地址')"
+                placeholder="https://example.com/rules.ini"
+                clearable
+                @keydown.enter.prevent
+              />
+              <UiButton
+                type="button"
+                variant="primary"
+                size="sm"
+                :loading="inspecting"
+                :disabled="!externalUrl.trim()"
+                @click="analyzeExternalUrl"
+              >
+                <ScanSearch class="h-3.5 w-3.5" />
+                {{ t("检验地址") }}
+              </UiButton>
+            </div>
+            <p class="st-hint">{{ t("由服务端安全拉取该地址的规则内容并分析（超时 12 秒，内容上限 2 MB）") }}</p>
+          </div>
+          <div>
+            <label class="st-label">{{ t("规则内容") }}</label>
             <el-input
               v-model="externalContent"
               type="textarea"
@@ -571,32 +618,32 @@ function evidenceListText(items: EvidenceItem[]): string {
               :aria-label="t('外部规则内容')"
               :placeholder="t('粘贴 INI、Clash YAML 或逐行规则，例如 DOMAIN-SUFFIX,example.com,Proxy')"
             />
-            <p class="st-hint">
-              {{
-                t(
-                  "支持 Subconverter / ACL4SSR INI、Clash YAML（含 rules 与 proxy-groups）以及逐行规则列表；内容上限 1 MB",
-                )
-              }}
-            </p>
             <p v-if="externalError" class="st-field-error" role="alert">{{ externalError }}</p>
+            <div class="mt-2 flex flex-wrap items-center justify-end gap-2">
+              <UiButton
+                v-if="externalContent || externalUrl || externalFileName"
+                type="button"
+                variant="quiet"
+                size="sm"
+                @click="clearExternal"
+              >
+                <X class="h-3.5 w-3.5" />
+                {{ t("清空") }}
+              </UiButton>
+              <UiButton
+                type="button"
+                variant="primary"
+                size="sm"
+                :loading="inspecting"
+                :disabled="!externalContent.trim()"
+                @click="analyzeExternalContent"
+              >
+                <ScanSearch class="h-3.5 w-3.5" />
+                {{ t("检验内容") }}
+              </UiButton>
+            </div>
           </div>
-          <div class="flex flex-wrap items-center justify-between gap-2">
-            <span class="st-hint">
-              {{ externalFileName ? t("已读取文件：{name}", { name: externalFileName }) : "" }}
-            </span>
-            <UiButton
-              type="button"
-              variant="primary"
-              size="sm"
-              :loading="analyzing"
-              :disabled="!externalContent.trim()"
-              @click="analyzeExternal"
-            >
-              <ScanSearch class="h-3.5 w-3.5" />
-              {{ t("开始检验") }}
-            </UiButton>
-          </div>
-        </template>
+        </div>
 
         <el-alert
           v-if="analysisError"
@@ -620,13 +667,11 @@ function evidenceListText(items: EvidenceItem[]): string {
               <p class="st-settings-block-desc">
                 {{
                   report.targetKind === "internal"
-                    ? t("检验对象：{kind} · 格式：{format} · 状态：{status}", {
-                        kind: t("内部动态规则"),
+                    ? t("格式：{format} · 状态：{status}", {
                         format: formatLabel(report.summary.format),
                         status: ruleStatusLabel(report.status),
                       })
-                    : t("检验对象：{kind} · 格式：{format}", {
-                        kind: t("外部静态规则"),
+                    : t("格式：{format}", {
                         format: formatLabel(report.summary.format),
                       })
                 }}
@@ -1059,9 +1104,132 @@ function evidenceListText(items: EvidenceItem[]): string {
   color: var(--st-ink);
   overflow-wrap: anywhere;
 }
+.st-inspect-target-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  border: 1px solid var(--st-line);
+  border-radius: 10px;
+  background: var(--st-bg);
+  padding: 12px;
+  min-width: 0;
+}
+.st-inspect-target-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.st-inspect-target-head .st-label {
+  margin: 0;
+}
+.st-inspect-target-search {
+  flex: 1 1 220px;
+  min-width: 0;
+}
+.st-inspect-targets {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: min(360px, 42dvh);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.st-inspect-targets > li {
+  margin: 0;
+}
+.st-inspect-target {
+  display: flex;
+  width: 100%;
+  gap: 8px;
+  border: 1px solid var(--st-line);
+  border-radius: 8px;
+  background: var(--st-bg);
+  padding: 8px 10px;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.st-inspect-target:hover {
+  border-color: var(--st-brand-line);
+}
+.st-inspect-target.is-selected {
+  border-color: var(--st-brand);
+  background: var(--st-brand-soft);
+}
+.st-inspect-target:focus-visible {
+  outline: 2px solid var(--st-brand);
+  outline-offset: 1px;
+}
+.st-inspect-target-main {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  gap: 3px;
+  min-width: 0;
+}
+.st-inspect-target-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  color: var(--st-ink);
+  font-size: 13px;
+}
+.st-inspect-target-group {
+  color: var(--st-ink-2);
+  font-size: 12px;
+}
+.st-inspect-target-detail {
+  color: var(--st-ink-3);
+  font-size: 11px;
+  word-break: break-all;
+  overflow-wrap: anywhere;
+}
+.st-inspect-target-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 20px 8px;
+  text-align: center;
+  color: var(--st-ink-3);
+  font-size: 12px;
+}
+.st-inspect-target-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  border-top: 1px solid var(--st-line);
+  padding-top: 10px;
+}
+.st-inspect-target-actions .st-hint {
+  flex: 1 1 160px;
+  min-width: 0;
+}
+.st-inspect-external {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  border: 1px solid var(--st-line);
+  border-radius: 10px;
+  background: var(--st-bg);
+  padding: 12px;
+  min-width: 0;
+}
+.st-inspect-external .st-settings-block-title {
+  margin: 0;
+}
 @media (max-width: 639px) {
-  .st-inspect-mode-tabs {
-    grid-template-columns: 1fr;
+  .st-inspect-target-panel,
+  .st-inspect-external {
+    padding: 10px;
+  }
+  .st-inspect-targets {
+    max-height: 320px;
   }
 }
 </style>

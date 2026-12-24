@@ -2,14 +2,14 @@
   {
     "group": "Subgate 规则",
     "label": "Subgate 通用规则",
-    "url": "https://rules.subgate.invalid/__sg/rules/subgate-online-full-cf.ini",
+    "url": "https://rules.subgate.invalid/__sg/rules/subgate-default.ini",
     "tags": [
       {
         "text": "推荐",
         "color": "#2563eb"
       }
     ],
-    "builtinId": "subgate-online-full-cf"
+    "dynamicRuleId": "subgate-default"
   },
   {
     "group": "CM规则",
