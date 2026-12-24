@@ -361,6 +361,10 @@ html.dark {
   line-height: 1.45;
   font-size: 12px;
 }
+/* 固定右侧操作列预留滚动条槽位，避免操作按钮与纵向滚动条贴边 */
+.st-data-table .el-table .el-table-fixed-column--right .cell {
+  padding-right: 22px;
+}
 .st-data-table .el-table__inner-wrapper::before {
   display: none;
 }

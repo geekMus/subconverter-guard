@@ -91,16 +91,12 @@ export function useAlertSettings(notify: AlertNotify) {
     form.cooldownSec = view.cooldownSec || defaultForm().cooldownSec;
   }
 
-  async function focusFormError() {
+  async function scrollToFormError() {
     await nextTick();
     const formEl = document.getElementById(ALERT_FORM_ID);
     const target = formEl?.querySelector<HTMLElement>(".st-field-invalid, .st-field-error");
     if (!target) return;
     target.scrollIntoView({ block: "center", behavior: "smooth" });
-    const focusable = target.matches("input, textarea, button")
-      ? target
-      : target.querySelector<HTMLElement>("input:not([type='hidden']), textarea, button");
-    focusable?.focus({ preventScroll: true });
   }
 
   async function load() {
@@ -139,7 +135,7 @@ export function useAlertSettings(notify: AlertNotify) {
     Object.assign(formErrors, errors);
     saveError.value = "";
     if (Object.keys(errors).length > 0) {
-      await focusFormError();
+      await scrollToFormError();
       return;
     }
     saving.value = true;
@@ -162,7 +158,7 @@ export function useAlertSettings(notify: AlertNotify) {
       if (field) {
         clearFormErrors();
         formErrors[field] = message;
-        await focusFormError();
+        await scrollToFormError();
       } else {
         saveError.value = message;
         await nextTick();

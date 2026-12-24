@@ -20,6 +20,7 @@ import type { RemoteConfigGroup, RemoteConfigTag } from "../shared/types";
 import defaultBrandIcon from "../web/assets/brand-mark.svg";
 import { copyToClipboard } from "../web/clipboard";
 import { useCopyFeedback } from "../web/composables/useCopyFeedback";
+import { installProjectAttribution } from "../web/project";
 import LocaleToggle from "../web/components/ui/LocaleToggle.vue";
 import { getRequestedThemePreference, setThemePreference, themePreference } from "../web/theme";
 import PubHelp from "./PubHelp.vue";
@@ -28,8 +29,8 @@ import {
   buildSubPath,
   createDefaultForm,
   parseSubPath,
+  TARGET_OPTIONS,
   targetOptionGroups,
-  targetParamLabel,
   validateConverterForm,
   type ConverterForm,
 } from "./converter";
@@ -111,11 +112,9 @@ const shortTtlDays = ref<number | null>(null);
 const shortError = ref("");
 const creatingShort = ref(false);
 const { isCopied, markCopied, clearCopyFeedback } = useCopyFeedback();
-const sourceRef = ref<{ focus: () => void } | null>(null);
 const parseOpen = ref(false);
 const parseInput = ref("");
 const parseError = ref("");
-const parseTextarea = ref<{ focus: () => void } | null>(null);
 type PubSelectControl = {
   toggleMenu?: (event?: Event) => void;
   blur?: () => void;
@@ -232,6 +231,12 @@ function remoteTagsForValue(value: unknown): RemoteConfigTag[] {
   }
   return [];
 }
+const targetTagsByKey = computed(
+  () => new Map(TARGET_OPTIONS.map((option) => [option.key, option.tags ?? []])),
+);
+function targetTagsForValue(value: unknown): RemoteConfigTag[] {
+  return targetTagsByKey.value.get(String(value ?? "")) ?? [];
+}
 const advancedActiveCount = computed(() => {
   let count = 0;
   for (const key of ADVANCED_TEXT_FIELDS) {
@@ -303,7 +308,6 @@ function ensureValid(): boolean {
     notify(Object.values(next)[0] ?? t("请检查填写内容"), "err");
     if (next.sourceSubUrl) {
       advancedOpen.value = false;
-      void nextTick(() => sourceRef.value?.focus());
     }
     if (next.interval) advancedOpen.value = true;
     return false;
@@ -333,7 +337,7 @@ async function generateLong() {
     shortExpiresAt.value = null;
     shortTtlDays.value = null;
   }
-  await copyText(longUrl.value, t("订阅链接"), "long");
+  notify(t("订阅链接已生成"));
 }
 
 async function generateShort() {
@@ -382,13 +386,7 @@ async function generateShort() {
     shortExpiresAt.value = typeof data.expiresAt === "number" ? data.expiresAt : null;
     shortTtlDays.value =
       typeof data.ttlDays === "number" ? data.ttlDays : config.shortLink.defaultTtlDays;
-    try {
-      await copyToClipboard(shortUrl.value);
-      markCopied("short");
-      notify(reused ? t("已复用现有短链接并复制") : t("短链接已生成并复制"));
-    } catch {
-      notify(reused ? t("已复用现有短链接，请手动复制") : t("短链接已生成，请手动复制"));
-    }
+    notify(reused ? t("已复用现有短链接") : t("短链接已生成"));
   } catch (error) {
     shortError.value = error instanceof Error ? error.message : t("短链接生成失败，请稍后重试");
     notify(shortError.value, "err");
@@ -464,6 +462,10 @@ async function loadServiceVersion() {
     const parsed = parseVersionEndpoint(await res.text());
     serviceVersion.value = parsed.version;
     versionProvider.value = parsed.provider;
+    const attributionVersion = parsed.version.replace(/^v/i, "");
+    installProjectAttribution(attributionVersion || parsed.version, {
+      metaDescription: () => t("在线订阅转换与本站短链工具"),
+    });
   } catch {
     // Hide footer metadata when the public version endpoint is unavailable.
   }
@@ -587,7 +589,6 @@ onMounted(async () => {
               </div>
               <PubTextarea
                 id="source-url"
-                ref="sourceRef"
                 v-model="form.sourceSubUrl"
                 :rows="3"
                 class="pub-source-input"
@@ -624,6 +625,21 @@ onMounted(async () => {
                     @visible-change="targetMenuOpen = $event"
                     @change="blurSelectAfterPick(targetSelectRef)"
                   >
+                    <template #label="{ label, value }">
+                      <span class="pub-target-selected">
+                        <span class="pub-target-selected__label">{{ label }}</span>
+                        <span v-if="targetTagsForValue(value).length" class="pub-remote-tags">
+                          <span
+                            v-for="(tag, tagIndex) in targetTagsForValue(value)"
+                            :key="`${tagIndex}-${tag.text}`"
+                            class="pub-remote-tag"
+                            :style="tagStyle(tag.color)"
+                          >
+                            {{ tag.text }}
+                          </span>
+                        </span>
+                      </span>
+                    </template>
                     <el-option-group
                       v-for="group in targetGroups"
                       :key="group.key"
@@ -637,7 +653,16 @@ onMounted(async () => {
                       >
                         <span class="pub-target-option">
                           <span class="pub-target-option__label">{{ option.label }}</span>
-                          <code class="pub-target-option__param">{{ targetParamLabel(option) }}</code>
+                          <span v-if="option.tags?.length" class="pub-remote-tags">
+                            <span
+                              v-for="(tag, tagIndex) in option.tags"
+                              :key="`${tagIndex}-${tag.text}`"
+                              class="pub-remote-tag"
+                              :style="tagStyle(tag.color)"
+                            >
+                              {{ tag.text }}
+                            </span>
+                          </span>
                         </span>
                       </el-option>
                     </el-option-group>
@@ -1180,7 +1205,6 @@ onMounted(async () => {
       width="560px"
       align-center
       :title="t('解析链接')"
-      @opened="parseTextarea?.focus()"
     >
       <p class="pub-dialog-desc">
         {{ t("粘贴完整的订阅转换长链接，自动把参数填回表单。") }}
@@ -1188,7 +1212,6 @@ onMounted(async () => {
       <label class="pub-field-label" for="parse-input">{{ t("长链接") }}</label>
       <PubTextarea
         id="parse-input"
-        ref="parseTextarea"
         v-model="parseInput"
         :rows="7"
         class="pub-mono"

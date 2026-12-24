@@ -21,6 +21,16 @@ export function localeLanguageName(value: Locale): string {
   return value === "en" ? "English" : "中文";
 }
 
+const NATIVE_LANGUAGE_NAMES: Record<Locale, string> = {
+  zh: "简体中文",
+  en: "English",
+};
+
+/** 语言原生名称，供语言菜单始终以该语言自身写法展示。 */
+export function localeNativeName(value: Locale): string {
+  return NATIVE_LANGUAGE_NAMES[value] ?? NATIVE_LANGUAGE_NAMES.zh;
+}
+
 export function acceptLanguage(value: Locale = localeRef.value): string {
   return value === "en" ? "en-US,en;q=0.9" : "zh-CN,zh;q=0.9";
 }

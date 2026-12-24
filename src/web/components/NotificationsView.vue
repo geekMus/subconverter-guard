@@ -187,7 +187,7 @@ onMounted(() => {
             </div>
           </div>
           <p class="st-hint !mb-0 border-t border-line pt-3">
-            {{ t("同类事件按冷却时间去重，订阅标识脱敏后发送。") }}
+            {{ t("同类事件按冷却时间去重。") }}
           </p>
         </div>
       </section>

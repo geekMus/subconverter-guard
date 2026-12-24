@@ -114,11 +114,8 @@ pub struct RequestLogRecord {
     pub matched_rule_type: Option<BlacklistType>,
     pub matched_rule_value: Option<String>,
     pub error_message: Option<String>,
-    pub userinfo: Option<SubscriptionUserInfo>,
     /// 后端响应是否为订阅配置："subscription" / "other"；无后端响应时为空
     pub response_kind: Option<String>,
-    /// 后端订阅响应中的节点数量；非订阅响应或无法识别格式时为空
-    pub node_count: Option<u32>,
     pub backend_id: Option<i64>,
     pub backend_name: Option<String>,
     pub attempt_count: i64,
@@ -154,11 +151,8 @@ pub struct NewRequestLog {
     pub matched_rule_type: Option<BlacklistType>,
     pub matched_rule_value: Option<String>,
     pub error_message: Option<String>,
-    pub userinfo: Option<SubscriptionUserInfo>,
     /// 后端响应是否为订阅配置："subscription" / "other"；无后端响应时为空
     pub response_kind: Option<String>,
-    /// 后端订阅响应中的节点数量；非订阅响应或无法识别格式时为空
-    pub node_count: Option<u32>,
     pub backend_id: Option<i64>,
     pub backend_name: Option<String>,
     pub attempt_count: i64,
@@ -351,85 +345,10 @@ pub struct StorageCleanupResult {
     pub cleared_request_logs: i64,
     pub cleared_audit_logs: i64,
     pub cleared_ip_geo: i64,
-    pub cleared_snapshots: i64,
     pub purged_cache_entries: i64,
     pub reclaimed_bytes: i64,
     pub vacuumed: bool,
     pub storage: StorageOverview,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct SubscriptionSnapshotSummary {
-    pub id: i64,
-    pub sub_key: String,
-    pub sub_id: String,
-    pub sub_ids: Vec<String>,
-    pub sub_domain: String,
-    pub target: String,
-    pub content_type: String,
-    pub status_code: u16,
-    pub backend_name: Option<String>,
-    pub log_id: Option<i64>,
-    pub sha256: String,
-    pub original_bytes: i64,
-    pub stored_bytes: i64,
-    pub encoding: String,
-    pub node_count: i64,
-    pub parse_status: String,
-    pub parser_error: Option<String>,
-    pub parser_format: String,
-    pub created_at: i64,
-    pub last_seen_at: i64,
-    pub seen_count: i64,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct SubscriptionNodeRecord {
-    pub name: String,
-    pub protocol: String,
-    pub server: String,
-    pub port: Option<u16>,
-    pub detail: serde_json::Value,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct SubscriptionSnapshotDetail {
-    pub snapshot: SubscriptionSnapshotSummary,
-    pub nodes: Vec<SubscriptionNodeRecord>,
-}
-
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct SnapshotDiffSummary {
-    pub added: usize,
-    pub removed: usize,
-    pub changed: usize,
-    pub unchanged: usize,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct SnapshotNodeChange {
-    pub name: String,
-    pub fields: Vec<String>,
-    pub before: SubscriptionNodeRecord,
-    pub after: SubscriptionNodeRecord,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct SubscriptionSnapshotDiff {
-    pub available: bool,
-    pub message: String,
-    pub current: SubscriptionSnapshotSummary,
-    pub base: Option<SubscriptionSnapshotSummary>,
-    pub summary: SnapshotDiffSummary,
-    pub added: Vec<SubscriptionNodeRecord>,
-    pub removed: Vec<SubscriptionNodeRecord>,
-    pub changed: Vec<SnapshotNodeChange>,
 }
 
 pub const DEFAULT_TRUSTED_PROXIES: &str = "127.0.0.1,::1";
@@ -671,14 +590,6 @@ pub struct RuntimeSettings {
     pub geo_mode: String,
     /// 本地 MaxMind MMDB 文件路径（GeoIP2 / GeoLite2 City 等）
     pub geo_local_db_path: String,
-    /// 是否自动保存可识别的订阅响应原文并解析节点
-    pub snapshot_enabled: bool,
-    /// 订阅快照最长保留天数
-    pub snapshot_retention_days: i64,
-    /// 订阅快照最大保留条数
-    pub snapshot_max_count: i64,
-    /// 订阅快照压缩存储总容量上限（MB）
-    pub snapshot_max_total_mb: i64,
     /// 是否启用本站短链生成与 /d/<code> 访问
     pub short_link_enabled: bool,
     /// 新建短链的默认有效期（天）
@@ -722,10 +633,6 @@ impl Default for RuntimeSettings {
             brand_icon: String::new(),
             geo_mode: "online".into(),
             geo_local_db_path: String::new(),
-            snapshot_enabled: true,
-            snapshot_retention_days: 30,
-            snapshot_max_count: 1000,
-            snapshot_max_total_mb: 200,
             short_link_enabled: true,
             short_link_default_ttl_days: 90,
             short_link_sliding_renewal: true,
@@ -996,17 +903,13 @@ pub struct AuditLogRecord {
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SubscriptionInsight {
+    pub key: String,
     pub sub_id: String,
     pub sub_urls: Vec<String>,
     pub requests: i64,
-    pub node_count: Option<u32>,
     pub latest_log_id: i64,
     pub first_seen: i64,
     pub last_seen: i64,
-    pub upload: Option<u64>,
-    pub download: Option<u64>,
-    pub total: Option<u64>,
-    pub expire: Option<u64>,
     pub domains: Vec<String>,
 }
 

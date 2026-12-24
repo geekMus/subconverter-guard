@@ -14,6 +14,123 @@ pub struct ParsedSubRequest {
     pub sub_ids: Vec<String>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AutoTarget {
+    pub target: &'static str,
+    pub ver: Option<&'static str>,
+}
+
+fn surge_target_version(ua: &str) -> Option<&'static str> {
+    let major = ua
+        .split_once("surge")
+        .and_then(|(_, rest)| rest.find('/').map(|index| &rest[index + 1..]))
+        .map(|rest| rest.chars().take_while(|c| c.is_ascii_digit()).collect::<String>())
+        .and_then(|digits| digits.parse::<u32>().ok());
+    match major {
+        Some(2) => Some("2"),
+        Some(3) => Some("3"),
+        Some(4) => Some("4"),
+        _ => Some("5"),
+    }
+}
+
+/// 解析 `target=auto`：按客户端 User-Agent 选择具体输出格式，避免依赖后端
+/// subconverter 有限且偏旧的 UA 猜测（现代客户端可能收到 `Invalid target!`）。
+/// 无法识别或浏览器 UA 默认按 Clash 输出，保证自动模式始终返回可用配置。
+pub fn resolve_auto_target(user_agent: &str) -> AutoTarget {
+    let ua = user_agent.trim().to_ascii_lowercase();
+    if ua.contains("surge") {
+        return AutoTarget {
+            target: "surge",
+            ver: surge_target_version(&ua),
+        };
+    }
+    if ua.contains("shadowrocket") {
+        return AutoTarget {
+            target: "mixed",
+            ver: None,
+        };
+    }
+    if ua.contains("quantumult") {
+        let is_x = ua.contains("quantumult x")
+            || ua.contains("quantumultx")
+            || ua.contains("quantumult%20x");
+        return AutoTarget {
+            target: if is_x { "quanx" } else { "quan" },
+            ver: None,
+        };
+    }
+    if ua.contains("loon") {
+        return AutoTarget {
+            target: "loon",
+            ver: None,
+        };
+    }
+    if ua.contains("surfboard") {
+        return AutoTarget {
+            target: "surfboard",
+            ver: None,
+        };
+    }
+    if ua.contains("sing-box")
+        || ua.contains("singbox")
+        || ua.contains("hiddify")
+        || ua.contains("karing")
+        || ua.starts_with("sfa/")
+        || ua.starts_with("sfi/")
+        || ua.starts_with("sft/")
+    {
+        return AutoTarget {
+            target: "singbox",
+            ver: None,
+        };
+    }
+    if ua.contains("v2ray") {
+        return AutoTarget {
+            target: "v2ray",
+            ver: None,
+        };
+    }
+    AutoTarget {
+        target: "clash",
+        ver: None,
+    }
+}
+
+/// 将查询串中的 `target=auto` 改写为解析后的具体目标与可选版本参数；
+/// 非 auto 或没有 target 参数时返回 None。其余查询参数保持原有内容与顺序。
+pub fn rewrite_auto_target_query(query_raw: &str, user_agent: &str) -> Option<String> {
+    let pairs: Vec<(String, String)> = url::form_urlencoded::parse(query_raw.as_bytes())
+        .map(|(key, value)| (key.into_owned(), value.into_owned()))
+        .collect();
+    if !pairs.iter().any(|(key, value)| {
+        key.eq_ignore_ascii_case("target") && value.trim().eq_ignore_ascii_case("auto")
+    }) {
+        return None;
+    }
+    let resolved = resolve_auto_target(user_agent);
+    let mut serializer = url::form_urlencoded::Serializer::new(String::with_capacity(query_raw.len() + 16));
+    let mut wrote_target = false;
+    for (key, value) in pairs {
+        if key.eq_ignore_ascii_case("target") {
+            if wrote_target {
+                continue;
+            }
+            serializer.append_pair("target", resolved.target);
+            if let Some(ver) = resolved.ver {
+                serializer.append_pair("ver", ver);
+            }
+            wrote_target = true;
+            continue;
+        }
+        if resolved.ver.is_some() && key.eq_ignore_ascii_case("ver") {
+            continue;
+        }
+        serializer.append_pair(&key, &value);
+    }
+    wrote_target.then(|| serializer.finish())
+}
+
 const AUTO_ID_QUERY_KEYS: &[&str] = &[
     "id",
     "sub_id",
@@ -54,16 +171,6 @@ fn starts_with_ignore_ascii_case(haystack: &str, prefix: &str) -> bool {
         .as_bytes()
         .get(..prefix.len())
         .is_some_and(|head| head.eq_ignore_ascii_case(prefix.as_bytes()))
-}
-
-fn contains_ignore_ascii_case(haystack: &str, needle: &str) -> bool {
-    let hay = haystack.as_bytes();
-    let needle = needle.as_bytes();
-    if needle.is_empty() {
-        return true;
-    }
-    hay.windows(needle.len())
-        .any(|window| window.eq_ignore_ascii_case(needle))
 }
 
 const NON_ID_QUERY_KEYS: &[&str] = &[
@@ -449,213 +556,6 @@ fn body_looks_like_subscription(body: &[u8]) -> bool {
     false
 }
 
-fn count_clash_proxies(text: &str) -> Option<usize> {
-    let mut in_proxies = false;
-    let mut count = 0usize;
-    for line in text.lines() {
-        let trimmed = line.trim();
-        if trimmed.is_empty() || trimmed.starts_with('#') {
-            continue;
-        }
-        if !line.starts_with([' ', '\t']) {
-            if in_proxies {
-                break;
-            }
-            if starts_with_ignore_ascii_case(trimmed, "proxies:") {
-                let rest = trimmed["proxies:".len()..].trim();
-                if rest.is_empty() || rest.starts_with('#') {
-                    in_proxies = true;
-                    continue;
-                }
-                if rest == "[]" {
-                    return Some(0);
-                }
-                if rest.starts_with('[') && rest.ends_with(']') {
-                    let inner = rest[1..rest.len() - 1].trim();
-                    if inner.is_empty() {
-                        return Some(0);
-                    }
-                    let mut depth = 0i32;
-                    let mut items = 1usize;
-                    let mut quote_char = '\0';
-                    for ch in inner.chars() {
-                        if quote_char != '\0' {
-                            if ch == quote_char {
-                                quote_char = '\0';
-                            }
-                            continue;
-                        }
-                        match ch {
-                            '"' | '\'' => quote_char = ch,
-                            '[' | '{' => depth += 1,
-                            ']' | '}' => depth -= 1,
-                            ',' if depth == 0 => items += 1,
-                            _ => {}
-                        }
-                    }
-                    return Some(items);
-                }
-                return None;
-            }
-            continue;
-        }
-        if in_proxies && (trimmed == "-" || trimmed.starts_with("- ")) {
-            count += 1;
-        }
-    }
-    in_proxies.then_some(count)
-}
-
-fn count_ini_proxy_lines(text: &str) -> Option<usize> {
-    let mut in_proxy_section = false;
-    let mut found_section = false;
-    let mut count = 0usize;
-    for raw in text.lines() {
-        let line = raw.trim();
-        if line.is_empty()
-            || line.starts_with('#')
-            || line.starts_with(';')
-            || line.starts_with("//")
-        {
-            continue;
-        }
-        if line.starts_with('[') && line.ends_with(']') {
-            in_proxy_section = line.eq_ignore_ascii_case("[proxy]")
-                || line.eq_ignore_ascii_case("[server_local]");
-            if in_proxy_section {
-                found_section = true;
-            }
-            continue;
-        }
-        if !in_proxy_section {
-            continue;
-        }
-        let Some((name, value)) = line.split_once('=') else {
-            continue;
-        };
-        let name = name.trim();
-        let value = value.trim();
-        if name.is_empty()
-            || value.is_empty()
-            || name.eq_ignore_ascii_case("direct")
-            || name.eq_ignore_ascii_case("reject")
-            || value.eq_ignore_ascii_case("direct")
-            || value.eq_ignore_ascii_case("reject")
-        {
-            continue;
-        }
-        count += 1;
-    }
-    found_section.then_some(count)
-}
-
-fn json_node_count(value: &serde_json::Value) -> Option<u32> {
-    let clamp_count = |count: usize| Some(count.min(u32::MAX as usize) as u32);
-    match value {
-        serde_json::Value::Array(items) => {
-            if items.is_empty() || !items.iter().all(|item| item.is_object()) {
-                return None;
-            }
-            clamp_count(items.len())
-        }
-        serde_json::Value::Object(obj) => {
-            if let Some(proxies) = obj.get("proxies").and_then(|item| item.as_array()) {
-                return clamp_count(proxies.len());
-            }
-            if let Some(outbounds) = obj.get("outbounds").and_then(|item| item.as_array()) {
-                const EXCLUDED: &[&str] = &[
-                    "direct",
-                    "block",
-                    "dns",
-                    "selector",
-                    "urltest",
-                    "freedom",
-                    "blackhole",
-                    "loopback",
-                ];
-                let count = outbounds
-                    .iter()
-                    .filter(|item| {
-                        let outbound_type = item
-                            .get("type")
-                            .and_then(|v| v.as_str())
-                            .unwrap_or("");
-                        let tag = item.get("tag").and_then(|v| v.as_str()).unwrap_or("");
-                        !EXCLUDED
-                            .iter()
-                            .any(|entry| outbound_type.eq_ignore_ascii_case(entry))
-                            && !tag.eq_ignore_ascii_case("direct")
-                            && !tag.eq_ignore_ascii_case("block")
-                            && !tag.eq_ignore_ascii_case("dns-out")
-                    })
-                    .count();
-                return clamp_count(count);
-            }
-            if let Some(servers) = obj.get("servers").and_then(|item| item.as_array()) {
-                return clamp_count(servers.len());
-            }
-            None
-        }
-        _ => None,
-    }
-}
-
-/// 从后端订阅响应体中提取节点数量，支持 Clash/Surge/Quantumult X、
-/// sing-box / V2Ray JSON、明文与 Base64 节点链接；无法识别的格式返回 None。
-pub fn extract_node_count(headers: &[(String, String)], body: &[u8]) -> Option<u32> {
-    if body.is_empty() {
-        return None;
-    }
-    if header_value(headers, "content-type")
-        .is_some_and(|value| contains_ignore_ascii_case(value, "text/html"))
-    {
-        return None;
-    }
-    let text = String::from_utf8_lossy(body);
-    let trimmed = text.trim_start_matches('\u{feff}').trim();
-    if trimmed.is_empty() {
-        return None;
-    }
-    if starts_with_ignore_ascii_case(trimmed, "<!doctype html")
-        || starts_with_ignore_ascii_case(trimmed, "<html")
-    {
-        return None;
-    }
-    if (trimmed.starts_with('{') || trimmed.starts_with('['))
-        && trimmed.len() <= 8 * 1024 * 1024
-        && let Ok(value) = serde_json::from_str::<serde_json::Value>(trimmed)
-        && let Some(count) = json_node_count(&value)
-    {
-        return Some(count);
-    }
-    if let Some(count) = count_clash_proxies(trimmed) {
-        return Some(count.min(u32::MAX as usize) as u32);
-    }
-    let link_count = trimmed
-        .lines()
-        .filter(|line| is_subscription_link_line(line))
-        .count();
-    if link_count > 0 {
-        return Some(link_count.min(u32::MAX as usize) as u32);
-    }
-    if (16..=512 * 1024).contains(&trimmed.len())
-        && let Some(decoded) = decode_base64_loose(trimmed)
-    {
-        let decoded_text = String::from_utf8_lossy(&decoded);
-        let count = decoded_text
-            .lines()
-            .filter(|line| is_subscription_link_line(line))
-            .count();
-        if count > 0 {
-            return Some(count.min(u32::MAX as usize) as u32);
-        }
-    }
-    if let Some(count) = count_ini_proxy_lines(trimmed) {
-        return Some(count.min(u32::MAX as usize) as u32);
-    }
-    None
-}
-
 /// 根据后端返回的状态码、响应头与内容判断它是否是订阅转换结果：
 /// 包含 `Subscription-UserInfo` / `Profile-Update-Interval` 头，或正文是
 /// Clash / Surge / Quantumult X / sing-box / V2Ray / SSD / 节点链接等订阅配置。
@@ -933,24 +833,80 @@ mod tests {
     }
 
     #[test]
-    fn extracts_node_counts_from_common_subscription_formats() {
-        let clash = b"port: 7890\nproxies:\n  - name: a\n    type: ss\n  - name: b\n    type: vmess\nproxy-groups:\n  - name: g\n";
-        assert_eq!(extract_node_count(&[], clash), Some(2));
-        assert_eq!(extract_node_count(&[], b"proxies: []\n"), Some(0));
+    fn resolves_auto_target_from_client_user_agents() {
+        let cases: &[(&str, &str, Option<&str>)] = &[
+            ("clash-verge/v2.6.0", "clash", None),
+            ("ClashMetaForAndroid/2.11.1", "clash", None),
+            ("mihomo/1.19.0", "clash", None),
+            ("FlClash/0.8.80", "clash", None),
+            ("Stash/2.5.1", "clash", None),
+            ("SFA/1.11.0 (sing-box 1.11.0; android)", "singbox", None),
+            ("sing-box/1.11.0", "singbox", None),
+            ("Hiddify/2.5.7", "singbox", None),
+            ("Karing/1.0.0", "singbox", None),
+            ("Shadowrocket/2.2.0 (iPhone; iOS 17.0)", "mixed", None),
+            ("v2rayN/7.10.0", "v2ray", None),
+            ("v2rayNG/1.9.0", "v2ray", None),
+            ("Surge iOS/5.8.0", "surge", Some("5")),
+            ("Surge Mac/6.1.0", "surge", Some("5")),
+            ("Surge iOS/4.10.0", "surge", Some("4")),
+            ("Surge/3.2", "surge", Some("3")),
+            ("Loon/3.2.0", "loon", None),
+            ("Quantumult%20X/1.0.2", "quanx", None),
+            ("Quantumult X/1.0.2", "quanx", None),
+            ("Quantumult/1.0", "quan", None),
+            ("Surfboard/2.0.0", "surfboard", None),
+            ("Mozilla/5.0 (Windows NT 10.0; Win64; x64)", "clash", None),
+            ("UnknownClient/1.0", "clash", None),
+        ];
+        for &(ua, target, ver) in cases {
+            let resolved = resolve_auto_target(ua);
+            assert_eq!(resolved.target, target, "ua={ua}");
+            assert_eq!(resolved.ver, ver, "ua={ua}");
+        }
+    }
 
-        let surge = b"[General]\nmode = rule\n[Proxy]\nA = ss, 1.2.3.4, 443\nB = trojan, 1.2.3.5, 443\n[Proxy Group]\nG = select, A, B\n";
-        assert_eq!(extract_node_count(&[], surge), Some(2));
-
-        let sing_box = br#"{"outbounds":[{"type":"vmess","tag":"a"},{"type":"vless","tag":"b"},{"type":"direct","tag":"direct"},{"type":"selector","tag":"select"}]}"#;
-        assert_eq!(extract_node_count(&[], sing_box), Some(2));
-
-        assert_eq!(extract_node_count(&[], b"ss://abc\ntrojan://def\n"), Some(2));
-        assert_eq!(extract_node_count(&[], b"dm1lc3M6Ly9hYmMxMjM="), Some(1));
-        assert_eq!(extract_node_count(&[], b"No nodes were found!"), None);
+    #[test]
+    fn rewrites_auto_target_query_and_preserves_other_params() {
+        let rewritten = rewrite_auto_target_query(
+            "target=auto&url=https%3A%2F%2Fexample.com%2Fsub&flag=meta&target=clash",
+            "SFA/1.11.0",
+        )
+        .expect("auto query should be rewritten");
+        let pairs: Vec<(String, String)> = url::form_urlencoded::parse(rewritten.as_bytes())
+            .map(|(key, value)| (key.into_owned(), value.into_owned()))
+            .collect();
         assert_eq!(
-            extract_node_count(&[], b"<!doctype html><html><body>Just a moment...</body></html>"),
+            pairs.iter().filter(|(key, _)| key == "target").count(),
+            1
+        );
+        assert!(pairs.contains(&("target".to_string(), "singbox".to_string())));
+        assert!(pairs.contains(&("url".to_string(), "https://example.com/sub".to_string())));
+        assert!(pairs.contains(&("flag".to_string(), "meta".to_string())));
+
+        let surge = rewrite_auto_target_query("target=auto&url=x&ver=4", "Surge iOS/6.0")
+            .expect("surge auto query should be rewritten");
+        let surge_pairs: Vec<(String, String)> = url::form_urlencoded::parse(surge.as_bytes())
+            .map(|(key, value)| (key.into_owned(), value.into_owned()))
+            .collect();
+        assert_eq!(
+            surge_pairs.iter().filter(|(key, _)| key == "target").count(),
+            1
+        );
+        assert!(surge_pairs.contains(&("target".to_string(), "surge".to_string())));
+        assert_eq!(
+            surge_pairs.iter().filter(|(key, _)| key == "ver").count(),
+            1
+        );
+        assert!(surge_pairs.contains(&("ver".to_string(), "5".to_string())));
+
+        assert_eq!(
+            rewrite_auto_target_query("target=clash&url=x", "FlClash/0.8.80"),
             None
         );
-        assert_eq!(extract_node_count(&[], b""), None);
+        assert_eq!(
+            rewrite_auto_target_query("url=x", "FlClash/0.8.80"),
+            None
+        );
     }
 }

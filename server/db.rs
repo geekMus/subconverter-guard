@@ -12,9 +12,7 @@ use crate::models::{
     BlacklistPatch, BlacklistType, DashboardStats, IpGeoInfo, LogStorageStats, NewRequestLog,
     MAX_AGG_REFRESH_MINUTES, MIN_AGG_REFRESH_MINUTES, PaginatedResponse, RequestAction,
     RequestLogRecord, RoutingSettings, RuntimeSettings, ShortLinkRecord, StorageTableStat,
-    SubscriptionInsight, SubscriptionNodeRecord,
-    SubscriptionSnapshotDetail, SubscriptionSnapshotSummary, SubscriptionUserInfo, TimeBucket,
-    TopItem,
+    SubscriptionInsight, TimeBucket, TopItem,
 };
 
 #[derive(Debug, Default)]
@@ -49,12 +47,10 @@ pub struct DatabaseUsage {
     pub in_memory: bool,
 }
 
-const STORAGE_TABLES: [&str; 10] = [
+const STORAGE_TABLES: [&str; 8] = [
     "request_logs",
     "admin_audit",
     "ip_geo",
-    "subscription_snapshots",
-    "subscription_nodes",
     "blacklist",
     "backends",
     "settings",
@@ -89,80 +85,6 @@ pub struct ConfigImportPlan {
     pub alerts_json: Option<String>,
 }
 
-pub struct NewSnapshotNode {
-    pub name: String,
-    pub protocol: String,
-    pub server: String,
-    pub port: Option<u16>,
-    pub detail_json: String,
-}
-
-pub struct NewSubscriptionSnapshot {
-    pub sub_key: String,
-    pub sub_id: String,
-    pub sub_ids: Vec<String>,
-    pub sub_domain: String,
-    pub target: String,
-    pub content_type: String,
-    pub status_code: u16,
-    pub backend_id: Option<i64>,
-    pub backend_name: Option<String>,
-    pub log_id: Option<i64>,
-    pub sha256: String,
-    pub original_bytes: i64,
-    pub stored_bytes: i64,
-    pub encoding: String,
-    pub body: Vec<u8>,
-    pub node_count: i64,
-    pub parse_status: String,
-    pub parser_error: Option<String>,
-    pub parser_format: String,
-    pub created_at: i64,
-    pub last_seen_at: i64,
-    pub nodes: Vec<NewSnapshotNode>,
-}
-
-pub struct SnapshotBodyRecord {
-    pub id: i64,
-    pub sub_id: String,
-    pub sub_key: String,
-    pub target: String,
-    pub content_type: String,
-    pub encoding: String,
-    pub original_bytes: i64,
-    pub body: Vec<u8>,
-}
-
-const SNAPSHOT_COLUMNS: &str = "id, sub_key, sub_id, sub_ids_json, sub_domain, target, content_type, status_code, backend_name, log_id, sha256, original_bytes, stored_bytes, encoding, node_count, parse_status, parser_error, parser_format, created_at, last_seen_at, seen_count";
-
-fn map_snapshot_row(row: &Row<'_>) -> rusqlite::Result<SubscriptionSnapshotSummary> {
-    let sub_ids_raw: String = row.get(3)?;
-    let status_code: i64 = row.get(7)?;
-    Ok(SubscriptionSnapshotSummary {
-        id: row.get(0)?,
-        sub_key: row.get(1)?,
-        sub_id: row.get(2)?,
-        sub_ids: parse_string_vec(sub_ids_raw),
-        sub_domain: row.get(4)?,
-        target: row.get(5)?,
-        content_type: row.get(6)?,
-        status_code: u16::try_from(status_code).unwrap_or(0),
-        backend_name: row.get(8)?,
-        log_id: row.get(9)?,
-        sha256: row.get(10)?,
-        original_bytes: row.get(11)?,
-        stored_bytes: row.get(12)?,
-        encoding: row.get(13)?,
-        node_count: row.get(14)?,
-        parse_status: row.get(15)?,
-        parser_error: row.get(16)?,
-        parser_format: row.get(17)?,
-        created_at: row.get(18)?,
-        last_seen_at: row.get(19)?,
-        seen_count: row.get(20)?,
-    })
-}
-
 fn settings_pairs(settings: &RuntimeSettings) -> Vec<(&'static str, String)> {
     vec![
         ("rateLimitEnabled", serde_json::to_string(&settings.rate_limit_enabled).unwrap()),
@@ -194,22 +116,6 @@ fn settings_pairs(settings: &RuntimeSettings) -> Vec<(&'static str, String)> {
         (
             "geoLocalDbPath",
             serde_json::to_string(&settings.geo_local_db_path).unwrap(),
-        ),
-        (
-            "snapshotEnabled",
-            serde_json::to_string(&settings.snapshot_enabled).unwrap(),
-        ),
-        (
-            "snapshotRetentionDays",
-            serde_json::to_string(&settings.snapshot_retention_days).unwrap(),
-        ),
-        (
-            "snapshotMaxCount",
-            serde_json::to_string(&settings.snapshot_max_count).unwrap(),
-        ),
-        (
-            "snapshotMaxTotalMb",
-            serde_json::to_string(&settings.snapshot_max_total_mb).unwrap(),
         ),
         (
             "shortLinkEnabled",
@@ -318,10 +224,6 @@ fn parse_string_vec(raw: String) -> Vec<String> {
     serde_json::from_str::<Vec<String>>(&raw).unwrap_or_default()
 }
 
-fn parse_userinfo(raw: Option<String>) -> Option<SubscriptionUserInfo> {
-    raw.and_then(|s| serde_json::from_str::<SubscriptionUserInfo>(&s).ok())
-}
-
 fn truncate_chars(s: &str, max_chars: usize) -> String {
     if s.len() <= max_chars || s.chars().count() <= max_chars {
         s.to_string()
@@ -397,13 +299,11 @@ fn map_log_row(row: &Row<'_>) -> rusqlite::Result<RequestLogRecord> {
     let sub_urls_json: String = row.get("sub_urls_json")?;
     let sub_domains_json: String = row.get("sub_domains_json")?;
     let sub_ids_json: String = row.get("sub_ids_json")?;
-    let userinfo_json: Option<String> = row.get("userinfo_json")?;
     let status_code: i64 = row.get("status_code")?;
     let upstream_status: Option<i64> = row.get("upstream_status")?;
     let latency_ms: i64 = row.get("latency_ms")?;
     let response_bytes: i64 = row.get("response_bytes")?;
     let attempts_json: Option<String> = row.get("attempts_json").unwrap_or(None);
-    let node_count: Option<i64> = row.get("node_count").unwrap_or(None);
 
     Ok(RequestLogRecord {
         id: row.get("id")?,
@@ -428,9 +328,7 @@ fn map_log_row(row: &Row<'_>) -> rusqlite::Result<RequestLogRecord> {
         matched_rule_type: matched_type_str.as_deref().and_then(BlacklistType::parse),
         matched_rule_value: row.get("matched_rule_value")?,
         error_message: row.get("error_message")?,
-        userinfo: parse_userinfo(userinfo_json),
         response_kind: row.get("response_kind").unwrap_or(None),
-        node_count: node_count.and_then(|v| u32::try_from(v).ok()),
         backend_id: row.get("backend_id").unwrap_or(None),
         backend_name: row.get("backend_name").unwrap_or(None),
         attempt_count: row.get::<_, Option<i64>>("attempt_count").unwrap_or(None).unwrap_or(1),
@@ -569,9 +467,7 @@ impl GuardDatabase {
               matched_rule_type TEXT,
               matched_rule_value TEXT,
               error_message TEXT,
-              userinfo_json TEXT,
-              response_kind TEXT,
-              node_count INTEGER
+              response_kind TEXT
             );
 
             CREATE INDEX IF NOT EXISTS idx_logs_ts ON request_logs (ts DESC);
@@ -691,51 +587,6 @@ impl GuardDatabase {
               updated_at INTEGER NOT NULL
             );
 
-            CREATE TABLE IF NOT EXISTS subscription_snapshots (
-              id INTEGER PRIMARY KEY AUTOINCREMENT,
-              sub_key TEXT NOT NULL,
-              sub_id TEXT NOT NULL DEFAULT '',
-              sub_ids_json TEXT NOT NULL DEFAULT '[]',
-              sub_domain TEXT NOT NULL DEFAULT '',
-              target TEXT NOT NULL DEFAULT '',
-              content_type TEXT NOT NULL DEFAULT '',
-              status_code INTEGER NOT NULL,
-              backend_id INTEGER,
-              backend_name TEXT,
-              log_id INTEGER,
-              sha256 TEXT NOT NULL,
-              original_bytes INTEGER NOT NULL,
-              stored_bytes INTEGER NOT NULL,
-              encoding TEXT NOT NULL,
-              body BLOB NOT NULL,
-              node_count INTEGER NOT NULL DEFAULT 0,
-              parse_status TEXT NOT NULL DEFAULT 'ok',
-              parser_error TEXT,
-              parser_format TEXT NOT NULL DEFAULT '',
-              created_at INTEGER NOT NULL,
-              last_seen_at INTEGER NOT NULL,
-              seen_count INTEGER NOT NULL DEFAULT 1,
-              UNIQUE(sub_key, sha256)
-            );
-
-            CREATE INDEX IF NOT EXISTS idx_snapshots_sub_key ON subscription_snapshots(sub_key, created_at DESC);
-            CREATE INDEX IF NOT EXISTS idx_snapshots_target ON subscription_snapshots(sub_key, target, created_at DESC, id DESC);
-            CREATE INDEX IF NOT EXISTS idx_snapshots_created ON subscription_snapshots(created_at DESC);
-            CREATE INDEX IF NOT EXISTS idx_snapshots_last_seen ON subscription_snapshots(last_seen_at DESC);
-
-            CREATE TABLE IF NOT EXISTS subscription_nodes (
-              id INTEGER PRIMARY KEY AUTOINCREMENT,
-              snapshot_id INTEGER NOT NULL REFERENCES subscription_snapshots(id) ON DELETE CASCADE,
-              position INTEGER NOT NULL,
-              name TEXT NOT NULL,
-              protocol TEXT NOT NULL,
-              server TEXT NOT NULL DEFAULT '',
-              port INTEGER,
-              detail_json TEXT NOT NULL DEFAULT '{}'
-            );
-
-            CREATE INDEX IF NOT EXISTS idx_nodes_snapshot ON subscription_nodes(snapshot_id, position);
-
             CREATE TABLE IF NOT EXISTS short_links (
               id INTEGER PRIMARY KEY AUTOINCREMENT,
               code TEXT NOT NULL UNIQUE,
@@ -828,7 +679,6 @@ impl GuardDatabase {
         )?;
         ensure_column(&conn, "request_logs", "cache_status", "TEXT")?;
         ensure_column(&conn, "request_logs", "response_kind", "TEXT")?;
-        ensure_column(&conn, "request_logs", "node_count", "INTEGER")?;
         ensure_column(&conn, "request_logs", "short_code", "TEXT")?;
         ensure_column(&conn, "request_logs", "resolved_url", "TEXT")?;
         ensure_column(
@@ -894,10 +744,6 @@ impl GuardDatabase {
         } else {
             Some(serde_json::to_string(&entry.sub_ids).unwrap_or_else(|_| "[]".into()))
         };
-        let userinfo_json = entry
-            .userinfo
-            .as_ref()
-            .and_then(|u| serde_json::to_string(u).ok());
         let attempts_json = if entry.attempts.is_empty() {
             None
         } else {
@@ -928,15 +774,15 @@ impl GuardDatabase {
                     ts, client_ip, user_agent, method, path, query_raw, request_url, target, config_url,
                     sub_urls_json, sub_domains_json, sub_ids_json,
                     status_code, upstream_status, latency_ms, response_bytes, action,
-                    matched_rule_id, matched_rule_type, matched_rule_value, error_message, userinfo_json,
+                    matched_rule_id, matched_rule_type, matched_rule_value, error_message,
                     backend_id, backend_name, attempt_count, failover, attempts_json, cache_status,
-                    response_kind, node_count, short_code, resolved_url
+                    response_kind, short_code, resolved_url
                 ) VALUES (
                     ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9,
                     ?10, ?11, ?12,
                     ?13, ?14, ?15, ?16, ?17,
-                    ?18, ?19, ?20, ?21, ?22,
-                    ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?30, ?31, ?32
+                    ?18, ?19, ?20, ?21,
+                    ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?30
                 )",
             )?;
             stmt.execute(params![
@@ -961,7 +807,6 @@ impl GuardDatabase {
                 entry.matched_rule_type.map(|t| t.as_str()),
                 entry.matched_rule_value.as_deref(),
                 entry.error_message.as_deref(),
-                userinfo_json.as_deref(),
                 entry.backend_id,
                 entry.backend_name.as_deref(),
                 entry.attempt_count,
@@ -969,7 +814,6 @@ impl GuardDatabase {
                 attempts_json_param,
                 entry.cache_status.as_deref(),
                 entry.response_kind.as_deref(),
-                entry.node_count.map(i64::from),
                 entry.short_code.as_deref(),
                 resolved_url_param,
             ])?;
@@ -999,9 +843,7 @@ impl GuardDatabase {
             matched_rule_type: entry.matched_rule_type,
             matched_rule_value: entry.matched_rule_value,
             error_message: entry.error_message,
-            userinfo: entry.userinfo,
             response_kind: entry.response_kind,
-            node_count: entry.node_count,
             backend_id: entry.backend_id,
             backend_name: entry.backend_name,
             attempt_count: entry.attempt_count,
@@ -2068,26 +1910,6 @@ impl GuardDatabase {
                 "geoLocalDbPath",
                 defaults.geo_local_db_path.clone(),
             ),
-            snapshot_enabled: parse_field(
-                &map,
-                "snapshotEnabled",
-                defaults.snapshot_enabled,
-            ),
-            snapshot_retention_days: parse_field(
-                &map,
-                "snapshotRetentionDays",
-                defaults.snapshot_retention_days,
-            ),
-            snapshot_max_count: parse_field(
-                &map,
-                "snapshotMaxCount",
-                defaults.snapshot_max_count,
-            ),
-            snapshot_max_total_mb: parse_field(
-                &map,
-                "snapshotMaxTotalMb",
-                defaults.snapshot_max_total_mb,
-            ),
             short_link_enabled: parse_field(
                 &map,
                 "shortLinkEnabled",
@@ -2516,25 +2338,22 @@ impl GuardDatabase {
         limit: i64,
     ) -> rusqlite::Result<Vec<SubscriptionInsight>> {
         struct Acc {
+            key: String,
+            sub_id: String,
             requests: i64,
-            node_count: Option<u32>,
             latest_log_id: i64,
             first_seen: i64,
             last_seen: i64,
-            upload: Option<u64>,
-            download: Option<u64>,
-            total: Option<u64>,
-            expire: Option<u64>,
             domains: Vec<String>,
             urls: Vec<String>,
-            seen_userinfo: bool,
         }
         let conn = self.conn.lock().expect("db mutex poisoned");
         let cutoff = now_ms() - hours.clamp(1, 24 * 365) * 3_600_000;
         let mut stmt = conn.prepare_cached(
-            "SELECT id, ts, sub_ids_json, sub_domains_json, userinfo_json, sub_urls_json, node_count FROM request_logs
-             WHERE ts >= ?1 AND sub_ids_json != '[]'
+            "SELECT id, ts, sub_ids_json, sub_domains_json, sub_urls_json FROM request_logs
+             WHERE ts >= ?1
                AND response_kind = 'subscription'
+               AND (sub_ids_json != '[]' OR sub_urls_json != '[]' OR sub_domains_json != '[]')
              ORDER BY ts DESC, id DESC",
         )?;
         let rows = stmt.query_map([cutoff], |r| {
@@ -2543,39 +2362,66 @@ impl GuardDatabase {
                 r.get::<_, i64>(1)?,
                 r.get::<_, String>(2)?,
                 r.get::<_, String>(3)?,
-                r.get::<_, Option<String>>(4)?,
-                r.get::<_, String>(5)?,
-                r.get::<_, Option<i64>>(6)?,
+                r.get::<_, String>(4)?,
             ))
         })?;
         let mut map: HashMap<String, Acc> = HashMap::new();
+        let mut keys: Vec<String> = Vec::new();
         for row in rows {
-            let (log_id, ts, ids_raw, domains_raw, userinfo_raw, urls_raw, node_count_raw) = row?;
+            let (log_id, ts, ids_raw, domains_raw, urls_raw) = row?;
             let domains = parse_string_vec(domains_raw);
             let urls = parse_string_vec(urls_raw);
-            let userinfo = parse_userinfo(userinfo_raw);
-            let node_count = node_count_raw.and_then(|v| u32::try_from(v).ok());
-            for id in parse_string_vec(ids_raw) {
-                if id.trim().is_empty() {
-                    continue;
+            let ids = parse_string_vec(ids_raw);
+            let mut targets: Vec<(String, String)> = Vec::new();
+            for id in ids {
+                let id = id.trim().to_string();
+                if !id.is_empty() {
+                    targets.push((format!("id:{id}"), id));
                 }
-                let entry = map.entry(id).or_insert_with(|| Acc {
-                    requests: 0,
-                    node_count: None,
-                    latest_log_id: log_id,
-                    first_seen: ts,
-                    last_seen: ts,
-                    upload: None,
-                    download: None,
-                    total: None,
-                    expire: None,
-                    domains: Vec::new(),
-                    urls: Vec::new(),
-                    seen_userinfo: false,
-                });
+            }
+            if targets.is_empty() {
+                let label = urls
+                    .iter()
+                    .map(|value| value.trim())
+                    .find(|value| !value.is_empty())
+                    .map(str::to_string)
+                    .or_else(|| {
+                        domains
+                            .iter()
+                            .map(|value| value.trim())
+                            .find(|value| !value.is_empty())
+                            .map(str::to_string)
+                    });
+                if let Some(label) = label {
+                    targets.push((format!("addr:{label}"), String::new()));
+                }
+            }
+            for (key, sub_id) in targets {
+                if !map.contains_key(&key) {
+                    keys.push(key.clone());
+                    map.insert(
+                        key.clone(),
+                        Acc {
+                            key: key.clone(),
+                            sub_id,
+                            requests: 0,
+                            latest_log_id: log_id,
+                            first_seen: ts,
+                            last_seen: ts,
+                            domains: Vec::new(),
+                            urls: Vec::new(),
+                        },
+                    );
+                }
+                let Some(entry) = map.get_mut(&key) else {
+                    continue;
+                };
                 entry.requests += 1;
                 entry.first_seen = entry.first_seen.min(ts);
                 entry.last_seen = entry.last_seen.max(ts);
+                if log_id > entry.latest_log_id {
+                    entry.latest_log_id = log_id;
+                }
                 for d in &domains {
                     if entry.domains.len() < 5 && !entry.domains.contains(d) {
                         entry.domains.push(d.clone());
@@ -2586,34 +2432,19 @@ impl GuardDatabase {
                         entry.urls.push(u.clone());
                     }
                 }
-                if !entry.seen_userinfo
-                    && let Some(u) = &userinfo
-                {
-                    entry.upload = u.upload;
-                    entry.download = u.download;
-                    entry.total = u.total;
-                    entry.expire = u.expire;
-                    entry.seen_userinfo = true;
-                }
-                if entry.node_count.is_none() && let Some(count) = node_count {
-                    entry.node_count = Some(count);
-                }
             }
         }
-        let mut list: Vec<SubscriptionInsight> = map
+        let mut list: Vec<SubscriptionInsight> = keys
             .into_iter()
-            .map(|(sub_id, a)| SubscriptionInsight {
-                sub_id,
+            .filter_map(|key| map.remove(&key))
+            .map(|a| SubscriptionInsight {
+                key: a.key,
+                sub_id: a.sub_id,
                 sub_urls: a.urls,
                 requests: a.requests,
-                node_count: a.node_count,
                 latest_log_id: a.latest_log_id,
                 first_seen: a.first_seen,
                 last_seen: a.last_seen,
-                upload: a.upload,
-                download: a.download,
-                total: a.total,
-                expire: a.expire,
                 domains: a.domains,
             })
             .collect();
@@ -2622,322 +2453,8 @@ impl GuardDatabase {
         Ok(list)
     }
 
-    /// 相同订阅与内容哈希的快照已存在时，仅更新去重计数并返回 true，
-    /// 让调用方在解析节点、压缩和加密之前跳过重复的快照捕获。
-    pub fn touch_snapshot_by_hash(
-        &self,
-        sub_key: &str,
-        sha256: &str,
-        last_seen_at: i64,
-        log_id: Option<i64>,
-        backend_id: Option<i64>,
-        backend_name: Option<&str>,
-    ) -> rusqlite::Result<bool> {
-        let conn = self.conn.lock().expect("db mutex poisoned");
-        let touched = conn
-            .prepare_cached(
-                "UPDATE subscription_snapshots
-                 SET last_seen_at = MAX(last_seen_at, ?1),
-                     seen_count = seen_count + 1,
-                     log_id = COALESCE(?2, log_id),
-                     backend_id = COALESCE(?3, backend_id),
-                     backend_name = COALESCE(?4, backend_name)
-                 WHERE sub_key = ?5 AND sha256 = ?6",
-            )?
-            .execute(params![last_seen_at, log_id, backend_id, backend_name, sub_key, sha256])?;
-        Ok(touched > 0)
-    }
-
-    pub fn insert_snapshot_or_touch(
-        &self,
-        snapshot: NewSubscriptionSnapshot,
-    ) -> rusqlite::Result<bool> {
-        let mut conn = self.conn.lock().expect("db mutex poisoned");
-        let tx = conn.transaction()?;
-        let existing: Option<i64> = tx
-            .query_row(
-                "SELECT id FROM subscription_snapshots WHERE sub_key = ?1 AND sha256 = ?2",
-                params![snapshot.sub_key, snapshot.sha256],
-                |row| row.get(0),
-            )
-            .optional()?;
-        if let Some(id) = existing {
-            {
-                let mut stmt = tx.prepare_cached(
-                    "UPDATE subscription_snapshots
-                     SET last_seen_at = MAX(last_seen_at, ?1),
-                         seen_count = seen_count + 1,
-                         log_id = COALESCE(?2, log_id),
-                         backend_id = COALESCE(?3, backend_id),
-                         backend_name = COALESCE(?4, backend_name)
-                     WHERE id = ?5",
-                )?;
-                stmt.execute(params![
-                    snapshot.last_seen_at,
-                    snapshot.log_id,
-                    snapshot.backend_id,
-                    snapshot.backend_name,
-                    id
-                ])?;
-            }
-            tx.commit()?;
-            return Ok(false);
-        }
-        let sub_ids_json = serde_json::to_string(&snapshot.sub_ids).unwrap_or_else(|_| "[]".into());
-        tx.execute(
-            "INSERT INTO subscription_snapshots (
-                sub_key, sub_id, sub_ids_json, sub_domain, target, content_type, status_code,
-                backend_id, backend_name, log_id, sha256, original_bytes, stored_bytes, encoding,
-                body, node_count, parse_status, parser_error, parser_format, created_at, last_seen_at, seen_count
-             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, 1)",
-            params![
-                snapshot.sub_key,
-                snapshot.sub_id,
-                sub_ids_json,
-                snapshot.sub_domain,
-                snapshot.target,
-                snapshot.content_type,
-                i64::from(snapshot.status_code),
-                snapshot.backend_id,
-                snapshot.backend_name,
-                snapshot.log_id,
-                snapshot.sha256,
-                snapshot.original_bytes,
-                snapshot.stored_bytes,
-                snapshot.encoding,
-                snapshot.body.as_slice(),
-                snapshot.node_count,
-                snapshot.parse_status,
-                snapshot.parser_error,
-                snapshot.parser_format,
-                snapshot.created_at,
-                snapshot.last_seen_at,
-            ],
-        )?;
-        let snapshot_id = tx.last_insert_rowid();
-        {
-            let mut node_stmt = tx.prepare_cached(
-                "INSERT INTO subscription_nodes (snapshot_id, position, name, protocol, server, port, detail_json)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-            )?;
-            for (position, node) in snapshot.nodes.iter().enumerate() {
-                node_stmt.execute(params![
-                    snapshot_id,
-                    position as i64,
-                    node.name,
-                    node.protocol,
-                    node.server,
-                    node.port.map(i64::from),
-                    node.detail_json,
-                ])?;
-            }
-        }
-        tx.commit()?;
-        Ok(true)
-    }
-
-    pub fn list_snapshots_for_sub_id(
-        &self,
-        sub_id: &str,
-        limit: i64,
-    ) -> rusqlite::Result<Vec<SubscriptionSnapshotSummary>> {
-        let conn = self.conn.lock().expect("db mutex poisoned");
-        let mut stmt = conn.prepare(&format!(
-            "SELECT {SNAPSHOT_COLUMNS} FROM subscription_snapshots
-             WHERE EXISTS (SELECT 1 FROM json_each(subscription_snapshots.sub_ids_json) WHERE value = ?1)
-                OR sub_key = ?1
-             ORDER BY created_at DESC, id DESC LIMIT ?2"
-        ))?;
-        let rows = stmt.query_map(params![sub_id, limit.clamp(1, 200)], map_snapshot_row)?;
-        rows.collect()
-    }
-
-    pub fn list_recent_snapshots(
-        &self,
-        limit: i64,
-    ) -> rusqlite::Result<Vec<SubscriptionSnapshotSummary>> {
-        let conn = self.conn.lock().expect("db mutex poisoned");
-        let mut stmt = conn.prepare(&format!(
-            "SELECT {SNAPSHOT_COLUMNS} FROM subscription_snapshots ORDER BY created_at DESC, id DESC LIMIT ?1"
-        ))?;
-        let rows = stmt.query_map(params![limit.clamp(1, 200)], map_snapshot_row)?;
-        rows.collect()
-    }
-
-    /// 查找同一订阅与目标格式最近保存的一版快照（用于插入新快照前判断节点变化）。
-    pub fn latest_snapshot_for_target(
-        &self,
-        sub_key: &str,
-        target: &str,
-    ) -> rusqlite::Result<Option<SubscriptionSnapshotSummary>> {
-        let conn = self.conn.lock().expect("db mutex poisoned");
-        conn.query_row(
-            &format!(
-                "SELECT {SNAPSHOT_COLUMNS} FROM subscription_snapshots
-                 WHERE sub_key = ?1 AND target = ?2
-                 ORDER BY created_at DESC, id DESC LIMIT 1"
-            ),
-            params![sub_key, target],
-            map_snapshot_row,
-        )
-        .optional()
-    }
-
-    /// 查找同一订阅（优先相同目标格式）在指定快照之前最近保存的一版。
-    pub fn previous_snapshot_summary(
-        &self,
-        current: &SubscriptionSnapshotSummary,
-    ) -> rusqlite::Result<Option<SubscriptionSnapshotSummary>> {
-        let conn = self.conn.lock().expect("db mutex poisoned");
-        if !current.target.trim().is_empty() {
-            let same_target = conn
-                .query_row(
-                    &format!(
-                        "SELECT {SNAPSHOT_COLUMNS} FROM subscription_snapshots
-                         WHERE sub_key = ?1 AND target = ?2 AND id != ?3
-                           AND (created_at < ?4 OR (created_at = ?4 AND id < ?3))
-                         ORDER BY created_at DESC, id DESC LIMIT 1"
-                    ),
-                    params![current.sub_key, current.target, current.id, current.created_at],
-                    map_snapshot_row,
-                )
-                .optional()?;
-            if same_target.is_some() {
-                return Ok(same_target);
-            }
-        }
-        conn.query_row(
-            &format!(
-                "SELECT {SNAPSHOT_COLUMNS} FROM subscription_snapshots
-                 WHERE sub_key = ?1 AND id != ?2
-                   AND (created_at < ?3 OR (created_at = ?3 AND id < ?2))
-                 ORDER BY created_at DESC, id DESC LIMIT 1"
-            ),
-            params![current.sub_key, current.id, current.created_at],
-            map_snapshot_row,
-        )
-        .optional()
-    }
-
-    pub fn get_snapshot_detail(
-        &self,
-        id: i64,
-    ) -> rusqlite::Result<Option<SubscriptionSnapshotDetail>> {
-        let conn = self.conn.lock().expect("db mutex poisoned");
-        let Some(snapshot) = conn
-            .query_row(
-                &format!("SELECT {SNAPSHOT_COLUMNS} FROM subscription_snapshots WHERE id = ?1"),
-                params![id],
-                map_snapshot_row,
-            )
-            .optional()?
-        else {
-            return Ok(None);
-        };
-        let mut stmt = conn.prepare(
-            "SELECT name, protocol, server, port, detail_json FROM subscription_nodes
-             WHERE snapshot_id = ?1 ORDER BY position ASC, id ASC",
-        )?;
-        let rows = stmt.query_map(params![id], |row| {
-            let port: Option<i64> = row.get(3)?;
-            let detail_raw: String = row.get(4)?;
-            let detail = serde_json::from_str(&detail_raw)
-                .unwrap_or(serde_json::Value::String(detail_raw));
-            Ok(SubscriptionNodeRecord {
-                name: row.get(0)?,
-                protocol: row.get(1)?,
-                server: row.get(2)?,
-                port: port.and_then(|value| u16::try_from(value).ok()),
-                detail,
-            })
-        })?;
-        let nodes = rows.collect::<rusqlite::Result<Vec<_>>>()?;
-        Ok(Some(SubscriptionSnapshotDetail { snapshot, nodes }))
-    }
-
-    pub fn get_snapshot_body(&self, id: i64) -> rusqlite::Result<Option<SnapshotBodyRecord>> {
-        let conn = self.conn.lock().expect("db mutex poisoned");
-        conn.query_row(
-            "SELECT id, sub_id, sub_key, target, content_type, encoding, original_bytes, body
-             FROM subscription_snapshots WHERE id = ?1",
-            params![id],
-            |row| {
-                Ok(SnapshotBodyRecord {
-                    id: row.get(0)?,
-                    sub_id: row.get(1)?,
-                    sub_key: row.get(2)?,
-                    target: row.get(3)?,
-                    content_type: row.get(4)?,
-                    encoding: row.get(5)?,
-                    original_bytes: row.get(6)?,
-                    body: row.get(7)?,
-                })
-            },
-        )
-        .optional()
-    }
-
-    pub fn delete_snapshot(&self, id: i64) -> rusqlite::Result<bool> {
-        let conn = self.conn.lock().expect("db mutex poisoned");
-        let affected = conn.execute(
-            "DELETE FROM subscription_snapshots WHERE id = ?1",
-            params![id],
-        )?;
-        Ok(affected > 0)
-    }
-
-    pub fn clear_all_snapshots(&self) -> rusqlite::Result<usize> {
-        let conn = self.conn.lock().expect("db mutex poisoned");
-        conn.execute("DELETE FROM subscription_snapshots", [])
-    }
-
-    pub fn prune_snapshots(
-        &self,
-        retention_days: i64,
-        max_count: i64,
-        max_total_bytes: i64,
-    ) -> rusqlite::Result<usize> {
-        let mut conn = self.conn.lock().expect("db mutex poisoned");
-        let tx = conn.transaction()?;
-        let cutoff = now_ms() - retention_days.max(0) * 86_400_000;
-        let mut deleted = tx.execute(
-            "DELETE FROM subscription_snapshots WHERE last_seen_at < ?1",
-            params![cutoff],
-        )?;
-        let max_count = max_count.max(1);
-        let max_total_bytes = max_total_bytes.max(0);
-        let rows: Vec<(i64, i64)> = {
-            let mut stmt = tx.prepare(
-                "SELECT id, stored_bytes FROM subscription_snapshots
-                 ORDER BY last_seen_at DESC, id DESC",
-            )?;
-            let mapped =
-                stmt.query_map([], |row| Ok((row.get::<_, i64>(0)?, row.get::<_, i64>(1)?)))?;
-            mapped.collect::<rusqlite::Result<Vec<_>>>()?
-        };
-        let mut kept_count = 0i64;
-        let mut kept_bytes = 0i64;
-        let mut to_delete = Vec::new();
-        for (id, bytes) in rows {
-            let next_count = kept_count + 1;
-            let next_bytes = kept_bytes.saturating_add(bytes.max(0));
-            if kept_count > 0 && (next_count > max_count || next_bytes > max_total_bytes) {
-                to_delete.push(id);
-            } else {
-                kept_count = next_count;
-                kept_bytes = next_bytes;
-            }
-        }
-        for id in to_delete {
-            deleted += tx.execute(
-                "DELETE FROM subscription_snapshots WHERE id = ?1",
-                params![id],
-            )?;
-        }
-        tx.commit()?;
-        Ok(deleted)
-    }
 }
+
 
 impl GuardDatabase {
     fn map_converter_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<crate::converters::ConverterRecord> {
@@ -3148,9 +2665,7 @@ mod tests {
             matched_rule_type: None,
             matched_rule_value: None,
             error_message: None,
-            userinfo: None,
             response_kind: None,
-            node_count: None,
             backend_id: None,
             backend_name: None,
             attempt_count: 1,
@@ -3271,7 +2786,6 @@ mod tests {
         confirmed.sub_ids = vec!["sub-a".into()];
         confirmed.sub_urls = vec!["https://a.example.com/api/v1/subscribe?token=token_a".into()];
         confirmed.response_kind = Some("subscription".into());
-        confirmed.node_count = Some(12);
         let confirmed_id = db.insert_log(confirmed).unwrap().id;
         let mut legacy = sample_log(now - 2000);
         legacy.sub_ids = vec!["sub-a".into()];
@@ -3291,18 +2805,30 @@ mod tests {
         );
         // 只有后端确认的订阅响应计入；无响应类型与明确非订阅响应均不计入
         assert_eq!(insights[0].requests, 1);
-        assert_eq!(insights[0].node_count, Some(12));
+        assert_eq!(insights[0].key, "id:sub-a");
         assert_eq!(insights[0].latest_log_id, confirmed_id);
 
         let mut newer = sample_log(now - 500);
         newer.sub_ids = vec!["sub-a".into()];
         newer.response_kind = Some("subscription".into());
-        newer.node_count = Some(24);
         let newer_id = db.insert_log(newer).unwrap().id;
         let insights = db.list_subscriptions(24, 10).unwrap();
         assert_eq!(insights[0].requests, 2);
-        assert_eq!(insights[0].node_count, Some(24));
         assert_eq!(insights[0].latest_log_id, newer_id);
+
+        let mut address_only = sample_log(now - 200);
+        address_only.sub_urls = vec!["https://feed.example.com/sub".into()];
+        address_only.sub_domains = vec!["feed.example.com".into()];
+        address_only.response_kind = Some("subscription".into());
+        db.insert_log(address_only).unwrap();
+        let insights = db.list_subscriptions(24, 10).unwrap();
+        let by_address = insights
+            .iter()
+            .find(|item| item.key == "addr:https://feed.example.com/sub")
+            .expect("subscription without an id should group by its address");
+        assert!(by_address.sub_id.is_empty());
+        assert_eq!(by_address.sub_urls, vec!["https://feed.example.com/sub"]);
+        assert_eq!(by_address.requests, 1);
     }
 
     #[test]
@@ -3517,18 +3043,10 @@ mod tests {
         assert_eq!(settings.trusted_proxies, "127.0.0.1,::1");
         settings.geo_mode = "local".into();
         settings.geo_local_db_path = "/data/GeoLite2-City.mmdb".into();
-        settings.snapshot_enabled = false;
-        settings.snapshot_retention_days = 45;
-        settings.snapshot_max_count = 321;
-        settings.snapshot_max_total_mb = 64;
         db.save_settings(&settings).unwrap();
         let loaded = db.load_settings(&RuntimeSettings::default());
         assert_eq!(loaded.geo_mode, "local");
         assert_eq!(loaded.geo_local_db_path, "/data/GeoLite2-City.mmdb");
-        assert!(!loaded.snapshot_enabled);
-        assert_eq!(loaded.snapshot_retention_days, 45);
-        assert_eq!(loaded.snapshot_max_count, 321);
-        assert_eq!(loaded.snapshot_max_total_mb, 64);
     }
 
     #[test]

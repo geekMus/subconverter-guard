@@ -12,12 +12,10 @@ use url::form_urlencoded;
 use crate::app::AppState;
 use crate::cache::{CachedHit, CachedResponse, FlightResult, FlightRole, ResponseMeta};
 use crate::db::now_ms;
-use crate::models::{
-    AttemptRecord, NewRequestLog, RequestAction, SubscriptionUserInfo,
-};
+use crate::models::{AttemptRecord, NewRequestLog, RequestAction};
 use crate::parser::{
-    ParsedSubRequest, ResponseKind, classify_upstream_response, extract_node_count,
-    parse_subscription_request, parse_subscription_userinfo,
+    ParsedSubRequest, classify_upstream_response, parse_subscription_request,
+    rewrite_auto_target_query,
 };
 use crate::upstream::SelectionContext;
 
@@ -66,7 +64,10 @@ fn is_blocked_forward_header(name: &str) -> bool {
         "x-real-ip",
         "forwarded",
         "user-agent",
+        // Strip the legacy anti-nesting marker and the internal depth marker
+        // supplied by clients; forwarding adds its own depth value.
         "x-subgate-hop",
+        "x-subgate-depth",
         "referer",
     ];
     BLOCKED
@@ -193,13 +194,6 @@ fn collect_response_headers(headers: &HeaderMap) -> Vec<(String, String)> {
     out
 }
 
-fn header_from_pairs<'a>(headers: &'a [(String, String)], key: &str) -> Option<&'a str> {
-    headers
-        .iter()
-        .find(|(k, _)| k.eq_ignore_ascii_case(key))
-        .map(|(_, v)| v.as_str())
-}
-
 fn sample_text(bytes: &[u8]) -> String {
     let sample = &bytes[..bytes.len().min(300)];
     String::from_utf8_lossy(sample).trim().to_string()
@@ -252,9 +246,7 @@ struct LogDetails {
     response_bytes: u64,
     action: RequestAction,
     error_message: Option<String>,
-    userinfo: Option<SubscriptionUserInfo>,
     response_kind: Option<String>,
-    node_count: Option<u32>,
     matched_rule_id: Option<i64>,
     matched_rule_type: Option<crate::models::BlacklistType>,
     matched_rule_value: Option<String>,
@@ -268,51 +260,30 @@ struct SubscriptionLogFields {
     sub_urls: Vec<String>,
     sub_domains: Vec<String>,
     sub_ids: Vec<String>,
-    userinfo: Option<SubscriptionUserInfo>,
-    node_count: Option<u32>,
 }
 
 /// 只有后端明确返回可识别的订阅配置时才确认订阅身份；
-/// 其余响应不记录订阅地址、域名、订阅 ID 与流量信息。
+/// 仅记录订阅地址、域名与订阅 ID，不记录节点内容、节点数量或流量信息。
 fn confirmed_subscription_fields(
     response_kind: Option<&str>,
     parsed: &ParsedSubRequest,
-    userinfo: Option<SubscriptionUserInfo>,
-    node_count: Option<u32>,
 ) -> SubscriptionLogFields {
     if response_kind == Some("subscription") {
         SubscriptionLogFields {
             sub_urls: parsed.sub_urls.clone(),
             sub_domains: parsed.sub_domains.clone(),
             sub_ids: parsed.sub_ids.clone(),
-            userinfo,
-            node_count,
         }
     } else {
         SubscriptionLogFields {
             sub_urls: Vec::new(),
             sub_domains: Vec::new(),
             sub_ids: Vec::new(),
-            userinfo: None,
-            node_count: None,
         }
     }
 }
 
-fn response_header_value<'a>(headers: &'a [(String, String)], name: &str) -> Option<&'a str> {
-    headers
-        .iter()
-        .find(|(key, _)| key.eq_ignore_ascii_case(name))
-        .map(|(_, value)| value.as_str())
-}
-
-fn write_log(
-    state: &AppState,
-    meta: &RequestMeta<'_>,
-    details: LogDetails,
-    snapshot_source: Option<&CachedResponse>,
-    snapshot_meta: Option<&Arc<ResponseMeta>>,
-) {
+fn write_log(state: &AppState, meta: &RequestMeta<'_>, details: LogDetails) {
     let latency_ms = meta.start.elapsed().as_millis() as u64;
     state.metrics.observe_latency(latency_ms);
     let failover = details.attempts.len() > 1;
@@ -321,12 +292,8 @@ fn write_log(
     } else {
         details.attempts.len() as i64
     };
-    let confirmed = confirmed_subscription_fields(
-        details.response_kind.as_deref(),
-        meta.parsed,
-        details.userinfo,
-        details.node_count,
-    );
+    let confirmed =
+        confirmed_subscription_fields(details.response_kind.as_deref(), meta.parsed);
     if let Ok(log) = state.db.insert_log(NewRequestLog {
         ts: meta.ts,
         client_ip: meta.client_ip.to_string(),
@@ -349,9 +316,7 @@ fn write_log(
         matched_rule_type: details.matched_rule_type,
         matched_rule_value: details.matched_rule_value,
         error_message: details.error_message,
-        userinfo: confirmed.userinfo,
         response_kind: details.response_kind,
-        node_count: confirmed.node_count,
         backend_id: details.backend_id,
         backend_name: details.backend_name,
         attempt_count,
@@ -361,37 +326,6 @@ fn write_log(
         short_code: meta.short_code.map(str::to_string),
         resolved_url: meta.resolved_url.map(str::to_string),
     }) {
-        if log.response_kind.as_deref() == Some("subscription")
-            && (200..300).contains(&log.status_code)
-            && state.alerts.is_enabled()
-        {
-            for event in crate::alert::subscription_health_alerts(
-                &log.sub_ids,
-                &log.sub_domains,
-                log.userinfo.as_ref(),
-                log.ts,
-            ) {
-                state.alerts.emit(event);
-            }
-        }
-        if log.response_kind.as_deref() == Some("subscription")
-            && (200..300).contains(&log.status_code)
-            && let Some(response) = snapshot_source
-        {
-            let content_type = response_header_value(&response.headers, "content-type");
-            crate::snapshots::enqueue_snapshot_capture(
-                state,
-                meta.parsed,
-                Some(log.id),
-                log.status_code,
-                log.backend_id,
-                log.backend_name.as_deref(),
-                content_type,
-                response.body.clone(),
-                meta.ts,
-                snapshot_meta.cloned(),
-            );
-        }
         let _ = state.log_tx.send(log);
     }
     let _ = meta.query_raw;
@@ -538,6 +472,8 @@ async fn dispatch_upstream(
         .map(|(name, value)| (name.clone(), value.clone()))
         .collect();
     let user_agent_header = upstream_user_agent(headers);
+    let forward_depth = crate::short_links::request_forward_depth(headers).saturating_add(1);
+    let forward_depth_header = forward_depth.to_string();
     let request_body: Option<Bytes> =
         if *method != Method::GET && *method != Method::HEAD && !body_bytes.is_empty() {
             Some(Bytes::copy_from_slice(body_bytes))
@@ -600,7 +536,10 @@ async fn dispatch_upstream(
                 req_builder = req_builder.header("user-agent", user_agent);
             }
             req_builder = req_builder
-                .header(crate::short_links::SUBGATE_HOP_HEADER, "1")
+                .header(
+                    crate::short_links::SUBGATE_DEPTH_HEADER,
+                    forward_depth_header.as_str(),
+                )
                 .header("x-forwarded-for", client_ip)
                 .header("x-real-ip", client_ip);
             if let Some(body) = &request_body {
@@ -795,17 +734,8 @@ async fn dispatch_upstream(
 
 fn build_response_meta(response: &CachedResponse) -> ResponseMeta {
     let status = response.status;
-    let userinfo = parse_subscription_userinfo(header_from_pairs(
-        &response.headers,
-        "subscription-userinfo",
-    ));
     let response_kind =
         classify_upstream_response(status, &response.headers, &response.body);
-    let node_count = if response_kind == ResponseKind::Subscription {
-        extract_node_count(&response.headers, &response.body)
-    } else {
-        None
-    };
     let error_sample = if status >= 400 {
         let sample = sample_text(&response.body);
         (!sample.is_empty()).then_some(sample)
@@ -814,10 +744,7 @@ fn build_response_meta(response: &CachedResponse) -> ResponseMeta {
     };
     ResponseMeta {
         response_kind,
-        node_count,
-        userinfo,
         error_sample,
-        sha256: std::sync::OnceLock::new(),
     }
 }
 
@@ -863,9 +790,7 @@ fn log_flight(
             response_bytes: response.body.len() as u64,
             action,
             error_message,
-            userinfo: flight.meta.userinfo.clone(),
             response_kind: Some(flight.meta.response_kind.as_str().into()),
-            node_count: flight.meta.node_count,
             matched_rule_id: None,
             matched_rule_type: None,
             matched_rule_value: None,
@@ -874,8 +799,6 @@ fn log_flight(
             attempts: flight.attempts.clone(),
             cache_status: cache_status.map(str::to_string),
         },
-        Some(response),
-        Some(&flight.meta),
     );
     bump_response_metrics(state, status, flight.failover());
     response_from_cached(
@@ -942,9 +865,7 @@ fn log_cache_hit(
             response_bytes: response.body.len() as u64,
             action,
             error_message,
-            userinfo: cached.meta.userinfo.clone(),
             response_kind: Some(cached.meta.response_kind.as_str().into()),
-            node_count: cached.meta.node_count,
             matched_rule_id: None,
             matched_rule_type: None,
             matched_rule_value: None,
@@ -953,8 +874,6 @@ fn log_cache_hit(
             attempts: Vec::new(),
             cache_status: Some(cache_status.to_string()),
         },
-        Some(response),
-        Some(&cached.meta),
     );
 }
 
@@ -975,9 +894,7 @@ fn mask_block_response(
             response_bytes: message.len() as u64,
             action: RequestAction::Block,
             error_message: Some(message.to_string()),
-            userinfo: None,
             response_kind: None,
-            node_count: None,
             matched_rule_id: None,
             matched_rule_type: None,
             matched_rule_value: None,
@@ -986,8 +903,6 @@ fn mask_block_response(
             attempts: Vec::new(),
             cache_status: None,
         },
-        None,
-        None,
     );
     Response::builder()
         .status(status)
@@ -997,6 +912,53 @@ fn mask_block_response(
         .unwrap()
 }
 
+fn query_target_lower(query_raw: &str) -> String {
+    form_urlencoded::parse(query_raw.as_bytes())
+        .find(|(key, _)| key.eq_ignore_ascii_case("target"))
+        .map(|(_, value)| value.trim().to_ascii_lowercase())
+        .unwrap_or_default()
+}
+
+fn is_default_remote_config(
+    requested: &str,
+    configs: &[crate::models::RemoteConfigItem],
+) -> bool {
+    let requested = requested.trim();
+    if requested.is_empty() {
+        return false;
+    }
+    configs
+        .iter()
+        .find(|item| item.is_default)
+        .or_else(|| configs.first())
+        .is_some_and(|item| item.url.trim() == requested)
+}
+
+fn allow_create_region_groups(state: &AppState, parsed: &ParsedSubRequest) -> bool {
+    let settings = state.get_settings();
+    is_default_remote_config(&parsed.config_url, &settings.remote_configs)
+}
+
+fn apply_region_group_repair(response: &mut CachedResponse, query_raw: &str, allow_create: bool) {
+    if !(200..300).contains(&response.status) || response.body.is_empty() {
+        return;
+    }
+    let target = query_target_lower(query_raw);
+    if !matches!(target.as_str(), "clash" | "clashr") {
+        return;
+    }
+    let Some(repaired) = crate::region_groups::repair_clash_yaml(&response.body, allow_create)
+    else {
+        return;
+    };
+    response.body = Bytes::from(repaired);
+    response.headers.retain(|(key, _)| {
+        !matches!(
+            key.to_ascii_lowercase().as_str(),
+            "content-encoding" | "content-md5" | "digest" | "etag" | "last-modified"
+        )
+    });
+}
 #[allow(clippy::too_many_arguments)]
 async fn dispatch_with_optional_mask(
     state: &AppState,
@@ -1012,6 +974,7 @@ async fn dispatch_with_optional_mask(
     mask_enabled: bool,
     short_code: Option<&str>,
 ) -> DispatchResult {
+    let allow_create = allow_create_region_groups(state, parsed);
     if mask_enabled && path == crate::node_mask::MASK_SUPPORTED_PATH {
         let mut masked = match crate::node_mask::prepare_masked_request(
             state,
@@ -1061,6 +1024,7 @@ async fn dispatch_with_optional_mask(
                 return result;
             }
             masked.finish_success();
+            apply_region_group_repair(&mut result.response, query_raw, allow_create);
         } else {
             let reason = result
                 .error_detail
@@ -1070,7 +1034,7 @@ async fn dispatch_with_optional_mask(
         }
         return result;
     }
-    dispatch_upstream(
+    let mut result = dispatch_upstream(
         state,
         method,
         path,
@@ -1082,7 +1046,11 @@ async fn dispatch_with_optional_mask(
         pinned_backend,
         sel_ctx,
     )
-    .await
+    .await;
+    if result.from_upstream && (200..300).contains(&result.response.status) {
+        apply_region_group_repair(&mut result.response, query_raw, allow_create);
+    }
+    result
 }
 
 pub async fn handle_guarded_proxy(
@@ -1165,6 +1133,15 @@ async fn handle_guarded_request(
     let resolved_url = short_code
         .map(|_| build_request_url(headers, path, query_raw, settings.trust_proxy));
     let parsed = parse_subscription_request(path, query_raw);
+    let auto_target_query = if parsed.target == "auto" {
+        let effective_ua = upstream_user_agent(headers)
+            .and_then(|value| value.to_str().ok().map(str::to_owned))
+            .unwrap_or_default();
+        rewrite_auto_target_query(query_raw, &effective_ua)
+    } else {
+        None
+    };
+    let upstream_query = auto_target_query.as_deref().unwrap_or(query_raw);
 
     let meta = RequestMeta {
         ts,
@@ -1204,9 +1181,7 @@ async fn handle_guarded_request(
                 response_bytes: 0,
                 action: decision.action,
                 error_message: Some(decision.message.to_string()),
-                userinfo: None,
                 response_kind: None,
-                node_count: None,
                 matched_rule_id: matched.as_ref().map(|r| r.id),
                 matched_rule_type: matched.as_ref().map(|r| r.rule_type),
                 matched_rule_value: matched.map(|r| r.pattern),
@@ -1215,8 +1190,6 @@ async fn handle_guarded_request(
                 attempts: Vec::new(),
                 cache_status: None,
             },
-            None,
-            None,
         );
         return Response::builder()
             .status(StatusCode::from_u16(decision.status_code).unwrap_or(StatusCode::FORBIDDEN))
@@ -1226,20 +1199,23 @@ async fn handle_guarded_request(
             .unwrap();
     }
 
-    if headers.contains_key(crate::short_links::SUBGATE_HOP_HEADER) {
+    let forward_depth = crate::short_links::request_forward_depth(headers);
+    if forward_depth > crate::short_links::MAX_SUBGATE_FORWARD_DEPTH {
         return mask_block_response(
             state,
             &meta,
             StatusCode::BAD_REQUEST,
-            "不支持嵌套调用本站转换接口，请直接填写原始订阅地址",
+            "转换请求嵌套层级过深，请检查后端配置是否形成循环",
         );
     }
-    if let Some(message) = crate::short_links::find_self_referential_source_request(
+    if let Some(message) = crate::short_links::find_source_cycle_request(
+        path,
         query_raw,
         headers,
         &settings,
         Some(&state.config.host),
         Some(state.config.port),
+        &state.db,
     ) {
         return mask_block_response(state, &meta, StatusCode::BAD_REQUEST, message);
     }
@@ -1301,7 +1277,7 @@ async fn handle_guarded_request(
                         state,
                         &method,
                         path,
-                        query_raw,
+                        upstream_query,
                         headers,
                         &body_bytes,
                         &client_ip,
@@ -1446,7 +1422,7 @@ async fn handle_guarded_request(
         state,
         &method,
         path,
-        query_raw,
+        upstream_query,
         headers,
         &body_bytes,
         &client_ip,
@@ -1463,10 +1439,8 @@ async fn handle_guarded_request(
 #[cfg(test)]
 mod tests {
     use super::{
-        build_upstream_url, confirmed_subscription_fields, is_empty_nodes_response,
-        upstream_user_agent,
+        build_upstream_url, is_empty_nodes_response, upstream_user_agent,
     };
-    use crate::models::SubscriptionUserInfo;
     use axum::http::{HeaderMap, HeaderValue};
     use crate::parser::parse_subscription_request;
 
@@ -1476,37 +1450,19 @@ mod tests {
             "/sub",
             "target=clash&url=https%3A%2F%2Fairport.example.com%2Fsub%3Ftoken%3Dtok_alpha123",
         );
-        let info = Some(SubscriptionUserInfo {
-            upload: Some(1),
-            download: Some(2),
-            total: Some(100),
-            expire: Some(1893456000),
-            raw: "upload=1; download=2; total=100; expire=1893456000".into(),
-        });
-
-        let confirmed = confirmed_subscription_fields(
-            Some("subscription"),
-            &parsed,
-            info.clone(),
-            Some(42),
-        );
+        let confirmed = super::confirmed_subscription_fields(Some("subscription"), &parsed);
         assert_eq!(
             confirmed.sub_urls,
             vec!["https://airport.example.com/sub?token=tok_alpha123"]
         );
         assert_eq!(confirmed.sub_domains, vec!["airport.example.com"]);
         assert_eq!(confirmed.sub_ids, vec!["tok_alpha123"]);
-        assert!(confirmed.userinfo.is_some());
-        assert_eq!(confirmed.node_count, Some(42));
 
         for response_kind in [Some("other"), None] {
-            let fields =
-                confirmed_subscription_fields(response_kind, &parsed, info.clone(), Some(42));
+            let fields = super::confirmed_subscription_fields(response_kind, &parsed);
             assert!(fields.sub_urls.is_empty());
             assert!(fields.sub_domains.is_empty());
             assert!(fields.sub_ids.is_empty());
-            assert!(fields.userinfo.is_none());
-            assert!(fields.node_count.is_none());
         }
     }
 
@@ -1600,6 +1556,85 @@ mod tests {
             super::build_request_url(&bad, "/sub", "a=1", false),
             "/sub?a=1"
         );
+    }
+
+    #[test]
+    fn create_missing_region_groups_only_for_default_remote_config() {
+        use crate::models::RemoteConfigItem;
+        let item = |url: &str, is_default: bool| RemoteConfigItem {
+            group: "g".into(),
+            label: url.into(),
+            url: url.into(),
+            tags: Vec::new(),
+            is_default,
+        };
+        let fallback = vec![item("https://cfg.example/a.ini", false), item("https://cfg.example/b.ini", false)];
+        assert!(super::is_default_remote_config(" https://cfg.example/a.ini ", &fallback));
+        assert!(!super::is_default_remote_config("https://cfg.example/b.ini", &fallback));
+        assert!(!super::is_default_remote_config("", &fallback));
+        assert!(!super::is_default_remote_config("https://cfg.example/a.ini", &[]));
+        let explicit = vec![item("https://cfg.example/a.ini", false), item("https://cfg.example/b.ini", true)];
+        assert!(super::is_default_remote_config("https://cfg.example/b.ini", &explicit));
+        assert!(!super::is_default_remote_config("https://cfg.example/a.ini", &explicit));
+    }
+    #[test]
+    fn region_group_repair_is_target_gated_and_refreshes_headers() {
+        let yaml = r#"proxies:
+  - name: "🇭🇰 net-hk-01"
+    type: vless
+proxy-groups:
+  - name: "🚀 节点选择"
+    type: select
+    proxies: ["🇭🇰 香港节点", "DIRECT"]
+  - name: "🇭🇰 香港节点"
+    type: url-test
+    proxies: ["DIRECT"]
+    url: http://www.gstatic.com/generate_204
+    interval: 300
+"#;
+        let make_response = || crate::cache::CachedResponse {
+            status: 200,
+            headers: vec![
+                ("content-type".into(), "text/yaml; charset=utf-8".into()),
+                ("etag".into(), "\"upstream\"".into()),
+            ],
+            body: bytes::Bytes::from(yaml),
+        };
+
+        let mut non_clash = make_response();
+        super::apply_region_group_repair(&mut non_clash, "target=singbox&url=x", false);
+        assert_eq!(non_clash.body.as_ref(), yaml.as_bytes());
+        assert!(non_clash.headers.iter().any(|(key, _)| key == "etag"));
+
+        let mut clash = make_response();
+        super::apply_region_group_repair(&mut clash, "target=clash&url=x", false);
+        let repaired = String::from_utf8(clash.body.to_vec()).unwrap();
+        let doc: serde_yaml::Value = serde_yaml::from_str(&repaired).unwrap();
+        let hk_members = doc
+            .get("proxy-groups")
+            .and_then(serde_yaml::Value::as_sequence)
+            .unwrap()
+            .iter()
+            .find(|group| {
+                group.get("name").and_then(serde_yaml::Value::as_str)
+                    == Some("🇭🇰 香港节点")
+            })
+            .and_then(|group| group.get("proxies"))
+            .and_then(serde_yaml::Value::as_sequence)
+            .unwrap()
+            .iter()
+            .filter_map(serde_yaml::Value::as_str)
+            .collect::<Vec<_>>();
+        assert_eq!(hk_members, vec!["🇭🇰 net-hk-01"]);
+        assert!(clash.headers.iter().all(|(key, _)| key != "etag"));
+
+        let mut malformed = crate::cache::CachedResponse {
+            status: 200,
+            headers: vec![("content-type".into(), "text/plain".into())],
+            body: bytes::Bytes::from_static(b"not: [valid"),
+        };
+        super::apply_region_group_repair(&mut malformed, "target=clash&url=x", false);
+        assert_eq!(malformed.body.as_ref(), b"not: [valid");
     }
 
     #[test]

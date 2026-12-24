@@ -89,7 +89,6 @@ export const part04: Record<string, string> = {
   "标签预设色板颜色不能重复": "Tag palette colors must be unique",
   "标签最多 {count} 个": "Up to {count} tags",
   "不启用": "Disabled",
-  "不支持": "Unsupported",
   "不支持的图片格式": "Unsupported image format",
   "不足 1 分钟": "Less than 1 minute",
   "不足 1 天": "Less than 1 day",

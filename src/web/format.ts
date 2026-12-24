@@ -111,6 +111,10 @@ export function formatTime(ts: number): string {
   return `${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
 }
 
+export function formatShortTime(ts: number): string {
+  return formatTime(ts).slice(0, 11);
+}
+
 export function formatClock(ts: number): string {
   const d = new Date(ts);
   const pad = (n: number) => String(n).padStart(2, "0");

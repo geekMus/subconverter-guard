@@ -24,7 +24,6 @@ const emit = defineEmits<{
 
 const rootRef = ref<HTMLElement | null>(null);
 const resizeLabelText = computed(() => props.resizeLabel || t("拖拽调整输入框高度"));
-const inputRef = ref<InstanceType<typeof ElInput> | null>(null);
 const resizing = ref(false);
 
 let activePointerId: number | null = null;
@@ -34,10 +33,6 @@ let minHeight = 40;
 
 function getTextarea(): HTMLTextAreaElement | null {
   return rootRef.value?.querySelector<HTMLTextAreaElement>("textarea") ?? null;
-}
-
-function focus() {
-  inputRef.value?.focus();
 }
 
 function onPointerMove(event: PointerEvent) {
@@ -87,14 +82,11 @@ function handleUpdate(value: string | number | undefined) {
 onBeforeUnmount(() => {
   stopResize();
 });
-
-defineExpose({ focus });
 </script>
 
 <template>
   <div ref="rootRef" class="pub-textarea" :class="{ 'is-resizing': resizing }">
     <ElInput
-      ref="inputRef"
       v-bind="$attrs"
       :model-value="props.modelValue"
       type="textarea"

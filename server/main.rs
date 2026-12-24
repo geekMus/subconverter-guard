@@ -17,8 +17,8 @@ mod node_mask;
 mod nodes;
 mod parser;
 mod proxy;
+mod region_groups;
 mod short_links;
-mod snapshots;
 mod upstream;
 mod version_check;
 
@@ -296,6 +296,21 @@ mod tests {
         assert!(project.contains("app-version-info"));
         let app = include_str!("../src/web/App.vue");
         assert!(app.contains("installProjectAttribution(appVersion.value)"));
+    }
+
+    #[test]
+    fn public_frontend_keeps_hidden_project_attribution() {
+        let index = include_str!("../src/public/index.html");
+        assert!(index.contains("Copyright (c)"));
+        assert!(index.contains("name=\"copyright\""));
+        assert!(index.contains("name=\"source\" content=\"https://github.com/geekMus/subgate\""));
+        assert!(index.contains("id=\"project-jsonld\""));
+        assert!(index.contains("data-app=\"subgate\""));
+        assert!(index.contains("data-copyright=\"Copyright (c)"));
+        let app = include_str!("../src/public/App.vue");
+        assert!(app.contains("installProjectAttribution"));
+        let project = include_str!("../src/web/project.ts");
+        assert!(project.contains("metaDescription"));
     }
 
     #[test]

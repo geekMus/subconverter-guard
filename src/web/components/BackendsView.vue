@@ -214,16 +214,12 @@ function clearRoutingErrors() {
   for (const key of Object.keys(routingErrors)) delete routingErrors[key];
 }
 
-async function focusRoutingError() {
+async function scrollToRoutingError() {
   await nextTick();
   const form = document.getElementById("routing-form");
   const target = form?.querySelector<HTMLElement>(".st-field-invalid, .st-field-error");
   if (!target) return;
   target.scrollIntoView({ block: "center", behavior: "smooth" });
-  const focusable = target.matches("input, textarea, button")
-    ? target
-    : target.querySelector<HTMLElement>("input:not([type='hidden']), textarea, button");
-  focusable?.focus({ preventScroll: true });
 }
 
 for (const key of ROUTING_FIELDS) {
@@ -314,7 +310,7 @@ async function saveRouting() {
   Object.assign(routingErrors, errors);
   routingError.value = "";
   if (Object.keys(errors).length > 0) {
-    await focusRoutingError();
+    await scrollToRoutingError();
     return;
   }
   savingRouting.value = true;
@@ -342,7 +338,7 @@ async function saveRouting() {
     if (field) {
       clearRoutingErrors();
       routingErrors[field] = message;
-      await focusRoutingError();
+      await scrollToRoutingError();
     } else {
       routingError.value = message;
       await nextTick();
@@ -516,16 +512,12 @@ function clearModalErrors() {
   for (const key of Object.keys(modalErrors)) delete modalErrors[key];
 }
 
-async function focusModalError() {
+async function scrollToModalError() {
   await nextTick();
   const form = document.getElementById("backend-modal-form");
   const target = form?.querySelector<HTMLElement>(".st-field-invalid, .st-field-error");
   if (!target) return;
   target.scrollIntoView({ block: "center", behavior: "smooth" });
-  const focusable = target.matches("input, textarea, button")
-    ? target
-    : target.querySelector<HTMLElement>("input:not([type='hidden']), textarea, button");
-  focusable?.focus({ preventScroll: true });
 }
 
 async function scrollModalTop() {
@@ -710,7 +702,7 @@ async function submitModal() {
   Object.assign(modalErrors, errors);
   if (Object.keys(errors).length > 0) {
     modal.error = "";
-    await focusModalError();
+    await scrollToModalError();
     return;
   }
   modal.submitting = true;
@@ -753,7 +745,7 @@ async function submitModal() {
     if (field) {
       clearModalErrors();
       modalErrors[field] = message;
-      await focusModalError();
+      await scrollToModalError();
     } else {
       modal.error = message;
       await scrollModalTop();
@@ -769,13 +761,13 @@ async function submitConverterBind() {
   if (!inst) {
     clearModalErrors();
     modalErrors.converter = t("请选择已部署的转换器实例");
-    await focusModalError();
+    await scrollToModalError();
     return;
   }
   if (selectedConverterLinkedBackend.value) {
     clearModalErrors();
     modalErrors.converter = t("这个转换器已关联托管后端，请直接编辑对应的后端");
-    await focusModalError();
+    await scrollToModalError();
     return;
   }
   const weight = Number(modal.bindWeight);
@@ -791,7 +783,7 @@ async function submitConverterBind() {
     clearModalErrors();
     Object.assign(modalErrors, errors);
     modal.error = "";
-    await focusModalError();
+    await scrollToModalError();
     return;
   }
   modal.binding = true;
@@ -813,7 +805,7 @@ async function submitConverterBind() {
     if (/转换器|实例|后端地址|关联|converter|instance|bind/i.test(message)) {
       clearModalErrors();
       modalErrors.converter = message;
-      await focusModalError();
+      await scrollToModalError();
     } else {
       modal.error = message;
       await scrollModalTop();

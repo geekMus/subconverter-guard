@@ -40,7 +40,6 @@ export const part08: Record<string, string> = {
   "密钥": "Secret",
   "密钥（手动添加到验证器）": "Secret (add manually to authenticator)",
   "名称 {before} → {after}": "Name {before} → {after}",
-  "明细也不含真实值": "Details never include real values",
   "命中黑名单规则": "Matched blacklist rule",
   "模式开关": "Mode Switch",
   "默认": "Default",

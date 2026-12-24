@@ -39,7 +39,7 @@ const TABLE_META: Record<string, TableMeta> = {
       return t("请求日志");
     },
     get hint() {
-      return t("客户端请求、订阅识别与转换结果记录");
+      return t("客户端请求、订阅地址与转换结果记录");
     },
     target: "requestLogs",
   },
@@ -60,23 +60,6 @@ const TABLE_META: Record<string, TableMeta> = {
       return t("公网 IP 归属地查询结果（缓存 30 天）");
     },
     target: "ipGeoCache",
-  },
-  subscription_snapshots: {
-    get label() {
-      return t("订阅快照");
-    },
-    get hint() {
-      return t("订阅响应原文（压缩/可选加密）与去重记录");
-    },
-    target: "subscriptionSnapshots",
-  },
-  subscription_nodes: {
-    get label() {
-      return t("订阅节点解析");
-    },
-    get hint() {
-      return t("随订阅快照一起清理");
-    },
   },
   blacklist: {
     get label() {
@@ -122,9 +105,6 @@ const TARGET_LABELS: Record<StorageCleanupTarget, string> = {
   get ipGeoCache() {
     return t("IP 归属地缓存");
   },
-  get subscriptionSnapshots() {
-    return t("订阅快照");
-  },
   get responseCache() {
     return t("结果缓存");
   },
@@ -134,7 +114,6 @@ const ALL_TARGETS: StorageCleanupTarget[] = [
   "requestLogs",
   "auditLogs",
   "ipGeoCache",
-  "subscriptionSnapshots",
   "responseCache",
 ];
 
@@ -230,14 +209,13 @@ const hasClearableData = computed(() => {
     (rows.get("request_logs") ?? 0) > 0 ||
     (rows.get("admin_audit") ?? 0) > 0 ||
     (rows.get("ip_geo") ?? 0) > 0 ||
-    (rows.get("subscription_snapshots") ?? 0) > 0 ||
     data.cacheEntries > 0
   );
 });
 
 const confirmTitle = computed(() => {
   const targets = pendingTargets.value ?? [];
-  return targets.length === ALL_TARGETS.length ? t("清理全部日志、快照与缓存") : t("确认清理数据");
+  return targets.length === ALL_TARGETS.length ? t("清理全部日志与缓存") : t("确认清理数据");
 });
 
 const confirmMessage = computed(() => {
@@ -252,12 +230,9 @@ const confirmMessage = computed(() => {
   if (targets.includes("ipGeoCache")) {
     notes.push(t("清理后再次查询 IP 归属地时会重新请求外部服务并写入缓存"));
   }
-  if (targets.includes("subscriptionSnapshots")) {
-    notes.push(t("已保存的订阅响应原文与节点解析结果不可恢复"));
-  }
   const dbTouched = targets.some((target) => target !== "responseCache");
   const suffix = dbTouched ? t("，并压缩数据库释放磁盘空间") : "";
-  const list = allSelected ? t("全部请求日志、操作记录、IP 归属地缓存、订阅快照与内存结果缓存") : names;
+  const list = allSelected ? t("全部请求日志、操作记录、IP 归属地缓存与内存结果缓存") : names;
   const noteText = notes.length > 0 ? t("（{notes}）", { notes: notes.join(t("；")) }) : "";
   return t("确认清空{list}{notes}{suffix}？删除后无法恢复，后端、黑名单规则和系统设置会保留。", {
     list,
@@ -314,11 +289,6 @@ function summarizeResult(result: StorageCleanupResult, targets: StorageCleanupTa
   if (targets.includes("ipGeoCache")) {
     parts.push(
       t("IP 归属地缓存 {count} 条", { count: result.clearedIpGeo.toLocaleString(localeTag()) }),
-    );
-  }
-  if (targets.includes("subscriptionSnapshots")) {
-    parts.push(
-      t("订阅快照 {count} 条", { count: result.clearedSnapshots.toLocaleString(localeTag()) }),
     );
   }
   if (targets.includes("responseCache")) {
@@ -547,7 +517,7 @@ onMounted(() => {
             class="shrink-0"
           >
             <Trash2 class="h-3.5 w-3.5" />
-            {{ t("清理全部日志、快照与缓存") }}
+            {{ t("清理全部日志与缓存") }}
           </UiButton>
         </div>
       </template>

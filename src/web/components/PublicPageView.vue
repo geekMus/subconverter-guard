@@ -109,16 +109,12 @@ watch(
   { deep: true },
 );
 
-async function focusFirstError() {
+async function scrollToFirstError() {
   await nextTick();
   const formEl = document.getElementById("public-page-form");
   const target = formEl?.querySelector<HTMLElement>(".st-field-invalid, .st-field-error");
   if (!target) return;
   target.scrollIntoView({ block: "center", behavior: "smooth" });
-  const focusable = target.matches("input, textarea, button")
-    ? target
-    : target.querySelector<HTMLElement>("input:not([type='hidden']), textarea, button");
-  focusable?.focus({ preventScroll: true });
 }
 
 const brandIconProcessing = ref(false);
@@ -921,7 +917,7 @@ async function save() {
   Object.assign(fieldErrors, errors);
   saveError.value = "";
   if (Object.keys(errors).length > 0) {
-    await focusFirstError();
+    await scrollToFirstError();
     return;
   }
   saving.value = true;
@@ -948,7 +944,7 @@ async function save() {
     if (field) {
       clearFieldErrors();
       fieldErrors[field] = message;
-      await focusFirstError();
+      await scrollToFirstError();
     } else {
       saveError.value = message;
       await nextTick();

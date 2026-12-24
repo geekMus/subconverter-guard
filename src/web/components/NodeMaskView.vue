@@ -4,16 +4,12 @@ import type { NodeMaskEvent, NodeMaskStatus, NodeMaskTask, RuntimeSettings } fro
 import {
   Activity,
   AlertTriangle,
-  ArrowRight,
-  BookOpen,
   CheckCircle2,
   ChevronRight,
   CircleX,
   Clock3,
-  Download,
   FileDiff,
   Globe,
-  Layers,
   LockKeyhole,
   RefreshCw,
   Save,
@@ -54,7 +50,6 @@ const settingsError = shallowRef("");
 const saveError = shallowRef("");
 const detailTaskId = shallowRef<number | null>(null);
 const detailOpen = shallowRef(false);
-const principleOpen = shallowRef(false);
 const taskDetails = ref<Record<number, NodeMaskTask>>({});
 const detailLoading = ref<Record<number, boolean>>({});
 const detailError = ref<Record<number, string>>({});
@@ -140,14 +135,6 @@ const statTiles = computed(() => {
       live: false,
     },
     {
-      label: t("已脱敏节点"),
-      icon: Layers,
-      tone: "violet",
-      value: loaded ? String(s?.nodesMasked ?? 0) : "—",
-      hint: loaded ? t("已还原的节点数") : t("等待状态数据"),
-      live: false,
-    },
-    {
       label: t("暂存假订阅"),
       icon: LockKeyhole,
       tone: "cyan",
@@ -178,7 +165,6 @@ const detailDialogDescription = computed(() => {
   const task = detailTask.value;
   if (!task) return t("查看脱敏对比、还原校验与阶段时间线");
   const parts = [t("目标 {target}", { target: task.target || "auto" })];
-  if (task.nodeCount != null) parts.push(t("{count} 个节点", { count: task.nodeCount }));
   if (task.status !== "running") parts.push(formatDuration(task.durationMs));
   if (task.backendName) parts.push(t("后端 {name}", { name: task.backendName }));
   return parts.join(" · ");
@@ -446,10 +432,6 @@ onBeforeUnmount(() => {
           </div>
         </div>
         <div class="nm-hero-actions">
-          <UiButton variant="quiet" size="sm" class="nm-principle-btn" @click="principleOpen = true">
-            <BookOpen class="h-3.5 w-3.5" />
-            {{ t("了解原理") }}
-          </UiButton>
           <div class="nm-switch-box">
             <div class="nm-switch-copy">
               <span class="nm-switch-title">{{ t("模式开关") }}</span>
@@ -619,7 +601,6 @@ onBeforeUnmount(() => {
             <div class="nm-task-foot">
               <div class="nm-meta-list">
                 <span v-if="task.sourceCount != null" class="nm-meta-item">{{ t("来源 {count}", { count: task.sourceCount }) }}</span>
-                <span v-if="task.nodeCount != null" class="nm-meta-item">{{ t("节点 {count}", { count: task.nodeCount }) }}</span>
                 <span v-if="task.backendName" class="nm-meta-item">{{ t("后端 {name}", { name: task.backendName }) }}</span>
                 <span v-if="hasDetailsData(task) && task.detailSummary" class="nm-meta-item">
                   {{ t("脱敏 {count} 值", { count: task.detailSummary.uniqueValues }) }}
@@ -692,7 +673,6 @@ onBeforeUnmount(() => {
               <span class="nm-record-meta">
                 <span class="nm-meta-item">{{ formatTime(task.startedAt) }}</span>
                 <span v-if="task.sourceCount != null" class="nm-meta-item">{{ t("来源 {count}", { count: task.sourceCount }) }}</span>
-                <span v-if="task.nodeCount != null" class="nm-meta-item">{{ t("节点 {count}", { count: task.nodeCount }) }}</span>
                 <span v-if="task.backendName" class="nm-meta-item">{{ t("后端 {name}", { name: task.backendName }) }}</span>
                 <span
                   v-if="task.detailSummary && task.detailSummary.uniqueValues > 0"
@@ -712,84 +692,6 @@ onBeforeUnmount(() => {
         </div>
       </div>
     </section>
-
-    <UiDialog
-      v-model:open="principleOpen"
-      :title="t('节点脱敏原理')"
-      :description="t('真实订阅只留在网关，后端只会看到假数据。')"
-      size="lg"
-    >
-      <template #icon>
-        <span class="nm-dialog-icon"><BookOpen class="h-4 w-4" /></span>
-      </template>
-      <div class="nm-principle">
-        <div class="nm-zones">
-          <div class="nm-zone nm-zone--gateway">
-            <div class="nm-zone-cap"><ShieldCheck class="h-3.5 w-3.5" /> {{ t("网关侧") }}</div>
-            <ul class="st-nested-list nm-zone-items">
-              <li class="nm-zone-item"><Download class="h-3.5 w-3.5" /><span>{{ t("拉取真实订阅") }}</span></li>
-              <li class="nm-zone-item"><RefreshCw class="h-3.5 w-3.5" /><span>{{ t("还原真实节点") }}</span></li>
-            </ul>
-          </div>
-          <div class="nm-boundary" aria-hidden="true">
-            <span class="nm-boundary-badge"><ArrowRight class="h-3.5 w-3.5" /></span>
-            <span class="nm-boundary-label">{{ t("假订阅") }}</span>
-          </div>
-          <div class="nm-zone nm-zone--backend">
-            <div class="nm-zone-cap"><Server class="h-3.5 w-3.5" /> {{ t("后端侧") }}</div>
-            <ul class="st-nested-list nm-zone-items">
-              <li class="nm-zone-item"><LockKeyhole class="h-3.5 w-3.5" /><span>{{ t("只看到假数据") }}</span></li>
-              <li class="nm-zone-item"><Clock3 class="h-3.5 w-3.5" /><span>{{ t("用完就清理") }}</span></li>
-            </ul>
-          </div>
-        </div>
-
-        <div class="nm-principle-grid">
-          <div class="nm-principle-item">
-            <span class="nm-principle-item-icon"><ShieldCheck class="h-3.5 w-3.5" /></span>
-            <div>
-              <p class="nm-principle-item-title">{{ t("后端看不到真实节点") }}</p>
-              <p class="nm-principle-item-desc">{{ t("网关先拉取真实订阅，再把假节点交给后端转换。") }}</p>
-            </div>
-          </div>
-          <div class="nm-principle-item">
-            <span class="nm-principle-item-icon"><RefreshCw class="h-3.5 w-3.5" /></span>
-            <div>
-              <p class="nm-principle-item-title">{{ t("返回时自动还原") }}</p>
-              <p class="nm-principle-item-desc">{{ t("转换结果回到网关后还原真实节点，并检查没有残留假数据。") }}</p>
-            </div>
-          </div>
-          <div class="nm-principle-item">
-            <span class="nm-principle-item-icon"><LockKeyhole class="h-3.5 w-3.5" /></span>
-            <div>
-              <p class="nm-principle-item-title">{{ t("只放在内存里") }}</p>
-              <p class="nm-principle-item-desc">{{ t("假数据用完就清，不写入数据库。") }}</p>
-            </div>
-          </div>
-          <div class="nm-principle-item">
-            <span class="nm-principle-item-icon"><FileDiff class="h-3.5 w-3.5" /></span>
-            <div>
-              <p class="nm-principle-item-title">{{ t("明细也不含真实值") }}</p>
-              <p class="nm-principle-item-desc">{{ t("页面只显示假占位符、类型、长度和出现次数。") }}</p>
-            </div>
-          </div>
-        </div>
-
-        <ul class="nm-principle-limits">
-          <li>
-            {{ t("只对") }} <code class="st-code">/sub</code> {{ t("和") }} <code class="st-code">/d/&lt;code&gt;</code> {{ t("生效，其他转换入口在脱敏模式下会被拒绝。") }}
-          </li>
-          <li>
-            {{ t("不支持") }} <code class="st-code">upload</code>、<code class="st-code">filter_script</code>、<code class="st-code">sort_script</code>。
-          </li>
-          <li>{{ t("任何一步失败都会直接拒绝，不会改用真实订阅。") }}</li>
-          <li>{{ t("反向代理需放行回调路径并关闭缓存；仅保留最近 200 条任务记录，重启后清空。") }}</li>
-        </ul>
-      </div>
-      <template #footer>
-        <UiButton variant="quiet" size="md" @click="principleOpen = false">{{ t("关闭") }}</UiButton>
-      </template>
-    </UiDialog>
 
     <UiDialog
       :open="detailOpen"
@@ -939,12 +841,6 @@ onBeforeUnmount(() => {
   justify-content: flex-end;
   gap: 8px;
   margin-left: auto;
-}
-.nm-principle-btn {
-  min-height: 34px;
-  border: 1px solid var(--st-line);
-  background: color-mix(in srgb, var(--st-bg) 82%, transparent);
-  color: var(--st-ink-2);
 }
 .nm-switch-box {
   display: flex;
@@ -1730,160 +1626,6 @@ onBeforeUnmount(() => {
   overflow-wrap: anywhere;
 }
 
-/* 原理弹窗 */
-.nm-principle {
-  display: grid;
-  gap: 14px;
-}
-.nm-zones {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
-  align-items: stretch;
-  gap: 10px;
-}
-.nm-zone {
-  display: grid;
-  align-content: start;
-  gap: 8px;
-  min-width: 0;
-  padding: 12px;
-  border: 1px solid var(--st-line);
-  border-radius: 10px;
-  background: var(--st-bg-soft);
-}
-.nm-zone--gateway {
-  border-color: color-mix(in srgb, var(--st-brand) 22%, var(--st-line));
-  background: color-mix(in srgb, var(--st-brand-soft) 28%, var(--st-bg-soft));
-}
-.nm-zone--backend {
-  border-style: dashed;
-}
-.nm-zone-cap {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  color: var(--st-ink);
-  font-size: 12px;
-  font-weight: 600;
-  line-height: 1.4;
-}
-.nm-zone--gateway .nm-zone-cap svg {
-  color: var(--st-brand-text);
-}
-.nm-zone--backend .nm-zone-cap svg {
-  color: var(--st-ink-3);
-}
-/* 子项相对分组标题缩进，并用左侧引导线表达从属关系 */
-.nm-zone-items {
-  display: grid;
-  gap: 6px;
-}
-.nm-zone--gateway .nm-zone-items {
-  border-left-color: color-mix(in srgb, var(--st-brand) 28%, var(--st-line));
-}
-.nm-zone-item {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  color: var(--st-ink-2);
-  font-size: 11.5px;
-  line-height: 1.5;
-}
-.nm-zone-item svg {
-  flex: none;
-  color: var(--st-ink-3);
-}
-.nm-zone--gateway .nm-zone-item svg {
-  color: var(--st-brand-text);
-}
-.nm-boundary {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
-  padding: 0 2px;
-}
-.nm-boundary-badge {
-  display: grid;
-  place-items: center;
-  width: 28px;
-  height: 28px;
-  border: 1px solid var(--st-brand-line);
-  border-radius: 50%;
-  background: var(--st-bg);
-  color: var(--st-brand-text);
-}
-.nm-boundary-label {
-  color: var(--st-ink-3);
-  font-size: 10px;
-  white-space: nowrap;
-}
-.nm-principle-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
-}
-.nm-principle-item {
-  display: flex;
-  gap: 8px;
-  min-width: 0;
-  padding: 10px;
-  border: 1px solid var(--st-line);
-  border-radius: 9px;
-  background: var(--st-bg);
-}
-.nm-principle-item-icon {
-  display: grid;
-  flex: none;
-  place-items: center;
-  width: 26px;
-  height: 26px;
-  border-radius: 7px;
-  background: var(--st-brand-soft);
-  color: var(--st-brand-text);
-}
-.nm-principle-item-title {
-  margin: 0;
-  color: var(--st-ink);
-  font-size: 11.5px;
-  font-weight: 600;
-  line-height: 1.4;
-}
-.nm-principle-item-desc {
-  margin: 2px 0 0;
-  color: var(--st-ink-2);
-  font-size: 11px;
-  line-height: 1.5;
-}
-.nm-principle-limits {
-  display: grid;
-  gap: 6px;
-  margin: 0;
-  padding: 10px 12px;
-  border: 1px solid var(--st-line);
-  border-radius: 9px;
-  background: var(--st-bg-soft);
-  color: var(--st-ink-2);
-  font-size: 11.5px;
-  line-height: 1.55;
-  list-style: none;
-}
-.nm-principle-limits li {
-  position: relative;
-  padding-left: 14px;
-}
-.nm-principle-limits li::before {
-  content: "";
-  position: absolute;
-  top: 0.62em;
-  left: 2px;
-  width: 4px;
-  height: 4px;
-  border-radius: 50%;
-  background: var(--st-ink-3);
-  opacity: 0.7;
-}
 @media (min-width: 640px) {
   .nm-overview-grid {
     grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -1891,7 +1633,7 @@ onBeforeUnmount(() => {
 }
 @media (min-width: 1200px) {
   .nm-overview-grid {
-    grid-template-columns: repeat(6, minmax(0, 1fr));
+    grid-template-columns: repeat(5, minmax(0, 1fr));
   }
 }
 
@@ -1913,7 +1655,7 @@ onBeforeUnmount(() => {
   }
   .nm-hero-actions {
     width: 100%;
-    justify-content: space-between;
+    justify-content: flex-end;
     margin-left: 0;
   }
   .nm-switch-box {
@@ -1974,19 +1716,6 @@ onBeforeUnmount(() => {
   .nm-detail-headline-time {
     margin-left: 0;
     width: 100%;
-  }
-  .nm-zones {
-    grid-template-columns: 1fr;
-  }
-  .nm-boundary {
-    flex-direction: row;
-    padding: 2px 0;
-  }
-  .nm-boundary-badge {
-    transform: rotate(90deg);
-  }
-  .nm-principle-grid {
-    grid-template-columns: 1fr;
   }
 }
 

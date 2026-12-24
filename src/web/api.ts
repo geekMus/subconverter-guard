@@ -51,9 +51,6 @@ import type {
   StorageCleanupTarget,
   StorageOverview,
   SubscriptionInsight,
-  SubscriptionSnapshotDetail,
-  SubscriptionSnapshotDiff,
-  SubscriptionSnapshotSummary,
   VersionCheckResponse,
   WeightSuggestionsResponse,
 } from "@shared/types";
@@ -284,19 +281,6 @@ export const api = {
 
   subscriptions: (hours = 24 * 30, limit = 100) =>
     request<SubscriptionInsight[]>(`/api/admin/subscriptions?hours=${hours}&limit=${limit}`),
-  subscriptionSnapshots: (subId: string, limit = 50) =>
-    request<SubscriptionSnapshotSummary[]>(
-      `/api/admin/subscriptions/${encodeURIComponent(subId)}/snapshots?limit=${limit}`,
-    ),
-  snapshotDetail: (id: number) =>
-    request<SubscriptionSnapshotDetail>(`/api/admin/subscription-snapshots/${id}`),
-  snapshotDiff: (id: number, against?: number) =>
-    request<SubscriptionSnapshotDiff>(
-      `/api/admin/subscription-snapshots/${id}/diff${against ? `?against=${against}` : ""}`,
-    ),
-  deleteSnapshot: (id: number) =>
-    request<{ ok: boolean }>(`/api/admin/subscription-snapshots/${id}`, { method: "DELETE" }),
-  snapshotDownloadUrl: (id: number) => `/api/admin/subscription-snapshots/${id}/download`,
 
   auditExportUrl: (format: "csv" | "json") => `/api/admin/audit/export?format=${format}`,
   subscriptionsExportUrl: (params: { hours: number; limit?: number; format: "csv" | "json" }) => {

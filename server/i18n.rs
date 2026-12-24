@@ -336,7 +336,7 @@ mod tests {
             let mut value = serde_json::json!({
                 "error": "密码错误",
                 "name": "未登录或会话已过期",
-                "events": [{ "label": "准备脱敏", "detail": "已脱敏并还原 2 个节点", "stage": "fetch" }],
+                "events": [{ "label": "准备脱敏", "detail": "已脱敏并还原节点", "stage": "fetch" }],
                 "logs": [{ "at": 1, "level": "info", "text": "已是最新版本" }],
                 "notes": ["基于成功率、EWMA 延迟与熔断状态计算，不会自动修改后端权重。"],
                 "groups": [{ "name": "香港", "count": 3 }],
@@ -346,7 +346,7 @@ mod tests {
             assert_eq!(value["error"], "Incorrect password");
             assert_eq!(value["name"], "未登录或会话已过期");
             assert_eq!(value["events"][0]["label"], "Prepare Masking");
-            assert_eq!(value["events"][0]["detail"], "Masked and restored 2 nodes");
+            assert_eq!(value["events"][0]["detail"], "Masked and restored nodes");
             assert_eq!(value["logs"][0]["text"], "Already up to date");
             assert_eq!(value["notes"][0], "Calculated from success rate, EWMA latency, and circuit state; backend weights are not changed automatically.");
             assert_eq!(value["groups"][0]["name"], "Hong Kong");

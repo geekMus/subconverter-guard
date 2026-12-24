@@ -5,7 +5,7 @@ use bytes::Bytes;
 use tokio::sync::watch;
 
 use crate::db::now_ms;
-use crate::models::{AttemptRecord, CacheStats, SubscriptionUserInfo};
+use crate::models::{AttemptRecord, CacheStats};
 use crate::parser::ResponseKind;
 
 /// 响应缓存总内存硬上限，避免按条目数配置时缓存体量无限增长。
@@ -23,11 +23,7 @@ pub struct CachedResponse {
 #[derive(Debug)]
 pub struct ResponseMeta {
     pub response_kind: ResponseKind,
-    pub node_count: Option<u32>,
-    pub userinfo: Option<SubscriptionUserInfo>,
     pub error_sample: Option<String>,
-    /// 快照内容哈希按需计算一次并在共享元数据中复用，避免缓存命中重复哈希大响应体。
-    pub sha256: std::sync::OnceLock<String>,
 }
 
 #[derive(Debug, Clone)]

@@ -224,11 +224,25 @@ code {
   min-height: 100vh;
   min-height: 100dvh;
   overflow-x: clip;
-  background: var(--pub-page-bg);
+  background-color: var(--pub-page-bg);
   color: var(--pub-ink);
 }
 
+/* 固定视口背景层：页面内容增减或高级设置展开时，光晕不会随容器高度拉伸或位移 */
+.pub-page::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background-image:
+    radial-gradient(ellipse 72% 48% at 0% 0%, color-mix(in srgb, var(--pub-accent) 10%, transparent), transparent 72%),
+    radial-gradient(ellipse 58% 38% at 100% 92%, color-mix(in srgb, var(--pub-ok) 7%, transparent), transparent 74%);
+}
+
 .pub-shell {
+  position: relative;
+  z-index: 1;
   display: flex;
   flex: 1 0 auto;
   flex-direction: column;
@@ -353,11 +367,18 @@ code {
   --el-card-bg-color: transparent;
   min-width: 0;
   overflow: hidden;
-  border: 1px solid var(--pub-line);
+  border: 1px solid color-mix(in srgb, var(--pub-accent) 16%, var(--pub-line));
   border-radius: 16px;
-  background: var(--pub-card-bg);
+  /* 使用固定像素半径的左上光晕，避免卡片高度变化时线性渐变被重新拉伸 */
+  background-color: var(--pub-card-bg);
+  background-image: radial-gradient(
+    ellipse 720px 520px at 0% 0%,
+    color-mix(in srgb, var(--pub-accent) 9%, var(--pub-card-bg)),
+    transparent 72%
+  );
+  background-repeat: no-repeat;
   color: var(--pub-ink);
-  box-shadow: none;
+  box-shadow: 0 12px 34px -28px color-mix(in srgb, var(--pub-ink) 36%, transparent);
 }
 
 .pub-card.el-card .el-card__body {
@@ -666,15 +687,17 @@ html.pub-textarea-resizing body {
 
 .pub-select-popper .el-select-dropdown__wrap {
   max-height: min(440px, calc(100dvh - 220px));
+  /* 为 Element Plus 悬浮滚动条预留独立右侧槽位，避免压在分组头或选项内容上 */
+  padding-right: 12px;
 }
 
 .pub-select-popper .el-scrollbar__bar.is-vertical {
   width: 6px;
-  right: 3px;
+  right: 2px;
 }
 
 .pub-select-popper .el-select-dropdown__list {
-  padding: 0 8px;
+  padding: 0 0 0 8px;
 }
 
 .pub-select-popper .el-select-dropdown__item {
@@ -704,7 +727,8 @@ html.pub-textarea-resizing body {
   min-width: 0;
 }
 
-.pub-select-popper .el-select-dropdown__item > .pub-remote-option {
+.pub-select-popper .el-select-dropdown__item > .pub-remote-option,
+.pub-select-popper .el-select-dropdown__item > .pub-target-option {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -712,37 +736,11 @@ html.pub-textarea-resizing body {
   min-width: 0;
 }
 
-.pub-remote-option__label {
-  min-width: 0;
-  line-height: 1.5;
-  overflow-wrap: anywhere;
-}
-
-.pub-select-popper .el-select-dropdown__item > .pub-target-option {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 2px 8px;
-  min-width: 0;
-}
-
+.pub-remote-option__label,
 .pub-target-option__label {
   min-width: 0;
   line-height: 1.5;
   overflow-wrap: anywhere;
-}
-
-.pub-target-option__param {
-  flex: 0 0 auto;
-  padding: 1px 5px;
-  border-radius: 4px;
-  background: var(--pub-accent-fog);
-  color: var(--pub-ink-2);
-  font-family: var(--pub-mono);
-  font-size: 10.5px;
-  line-height: 1.5;
-  white-space: nowrap;
 }
 
 .pub-remote-tags {
@@ -767,7 +765,8 @@ html.pub-textarea-resizing body {
   white-space: nowrap;
 }
 
-.pub-remote-selected {
+.pub-remote-selected,
+.pub-target-selected {
   display: flex;
   align-items: center;
   gap: 6px;
@@ -775,14 +774,16 @@ html.pub-textarea-resizing body {
   width: 100%;
 }
 
-.pub-remote-selected__label {
+.pub-remote-selected__label,
+.pub-target-selected__label {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.pub-remote-selected .pub-remote-tag {
+.pub-remote-selected .pub-remote-tag,
+.pub-target-selected .pub-remote-tag {
   height: 16px;
   padding: 0 5px;
   font-size: 9.5px;

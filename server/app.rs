@@ -32,7 +32,7 @@ use crate::proxy::{
     is_guarded_path,
 };
 use crate::short_links::{
-    CreateShortLinkError, create_or_reuse_public_short_link, find_self_referential_source,
+    CreateShortLinkError, create_or_reuse_public_short_link, find_source_cycle_for_target,
     normalize_lookup_code, normalize_short_link_target, own_gateway_authorities,
     split_target_path,
 };
@@ -279,11 +279,6 @@ impl AppState {
                     let expired = db.cleanup_expired_blacklist().unwrap_or(0);
                     let _ = db.prune_logs_older_than_days(prune_settings.log_retention_days);
                     let _ = db.prune_logs_over_max_rows(prune_settings.log_max_rows);
-                    let _ = db.prune_snapshots(
-                        prune_settings.snapshot_retention_days,
-                        prune_settings.snapshot_max_count,
-                        prune_settings.snapshot_max_total_mb.saturating_mul(1024 * 1024),
-                    );
                     let _ = db.prune_audit(5000);
                     let _ = db.cleanup_expired_remember_tokens();
                     let _ = db.reclaim_space_if_needed(8 * 1024 * 1024);
@@ -529,15 +524,29 @@ fn render_public_version(provider: &str) -> String {
 /// Shared shell for every browser-facing public page (home and error pages).
 /// All styling, icons and scripts are inline: zero external assets, zero CDN requests.
 const PUBLIC_PAGE_TEMPLATE: &str = r##"<!doctype html>
+<!--
+  Subgate · __COPYRIGHT__
+  Source: https://github.com/geekMus/subgate
+  __PROJECT_DESCRIPTION__
+-->
 <html lang="zh-CN" data-theme="auto">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <meta name="color-scheme" content="light dark" />
   <meta name="robots" content="__ROBOTS__" />
+  <meta name="application-name" content="subgate" />
+  <meta name="author" content="geekMus" />
+  <meta name="license" content="MIT" />
+  <meta name="copyright" content="__COPYRIGHT__" />
+  <meta name="source" content="https://github.com/geekMus/subgate" />
+  <meta name="version" content="__VERSION__" />
+  <meta name="description" content="__PROJECT_DESCRIPTION__" />
   <meta name="theme-color" media="(prefers-color-scheme: light)" content="#f1f3f8" />
   <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0a0a0a" />
   <title>__PAGE_TITLE__</title>
+  <script type="application/ld+json" id="project-jsonld">__PROJECT_JSONLD__</script>
+  <script type="application/json" id="app-version-info">__VERSION_INFO__</script>
   <link rel="icon" href="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNTYgMjU2Ij4KICA8ZGVmcz4KICAgIDxsaW5lYXJHcmFkaWVudCBpZD0iYnJhbmRHcmFkaWVudCIgeDE9IjI4IiB5MT0iMTQiIHgyPSIyMjgiIHkyPSIyNDIiIGdyYWRpZW50VW5pdHM9InVzZXJTcGFjZU9uVXNlIj4KICAgICAgPHN0b3Agb2Zmc2V0PSIwIiBzdG9wLWNvbG9yPSIjMUFBNzlCIi8+CiAgICAgIDxzdG9wIG9mZnNldD0iMC41MiIgc3RvcC1jb2xvcj0iIzBCN0M3NiIvPgogICAgICA8c3RvcCBvZmZzZXQ9IjEiIHN0b3AtY29sb3I9IiMwNzUxNUMiLz4KICAgIDwvbGluZWFyR3JhZGllbnQ+CiAgPC9kZWZzPgogIDxyZWN0IHg9IjQiIHk9IjQiIHdpZHRoPSIyNDgiIGhlaWdodD0iMjQ4IiByeD0iNjIiIGZpbGw9InVybCgjYnJhbmRHcmFkaWVudCkiLz4KICA8cGF0aCBkPSJNODQgNzZIMTQyYTMyIDMyIDAgMCAxIDMyIDMydjMyIiBmaWxsPSJub25lIiBzdHJva2U9IiNGRkZGRkYiIHN0cm9rZS13aWR0aD0iMjciIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIvPgogIDxwYXRoIGQ9Ik0xNzIgMTgwSDExNGEzMiAzMiAwIDAgMS0zMi0zMlYxMTYiIGZpbGw9Im5vbmUiIHN0cm9rZT0iI0ZGRkZGRiIgc3Ryb2tlLXdpZHRoPSIyNyIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIi8+Cjwvc3ZnPgo=" />
   <script>
     (function () {
@@ -774,7 +783,15 @@ const PUBLIC_PAGE_TEMPLATE: &str = r##"<!doctype html>
     }
   </style>
 </head>
-<body>
+<body
+  data-app="subgate"
+  data-source="https://github.com/geekMus/subgate"
+  data-copyright="__COPYRIGHT__"
+  data-author="geekMus"
+  data-license="MIT"
+  data-description="__PROJECT_DESCRIPTION__"
+  data-version="__VERSION__"
+>
 <div class="shell">
   <header class="top">
     <a class="home" href="/" title="回到首页" aria-label="Subgate 首页">
@@ -877,6 +894,37 @@ const PUBLIC_PAGE_TEMPLATE: &str = r##"<!doctype html>
     }
   })();
 </script>
+<script>
+  (function () {
+    var info = null;
+    try {
+      var el = document.getElementById("app-version-info");
+      info = el ? JSON.parse(el.textContent || "{}") : null;
+    } catch (e) {}
+    if (!info) return;
+    try { Object.freeze(info); } catch (e) {}
+    ["__SUBGATE_ATTRIBUTION__", "__SUBCONVERTER_GUARD_ATTRIBUTION__"].forEach(function (key) {
+      try {
+        Object.defineProperty(window, key, {
+          value: info,
+          writable: false,
+          configurable: false,
+          enumerable: false
+        });
+      } catch (e) {}
+    });
+    if (window.console && console.log) {
+      var badge = "background:#0961e8;color:#fff;font-weight:600;padding:2px 6px;border-radius:4px";
+      var plain = "color:#6b7280";
+      var label = "color:#9ca3af";
+      var value = "color:#0961e8;text-decoration:underline";
+      var versionLabel = /^\d/.test(info.version) ? "v" + info.version : info.version;
+      console.log("%c" + info.title + "%c " + versionLabel + " · " + info.copyright + " · " + info.description, badge, plain);
+      console.log("%c" + "源码仓库" + "%c " + info.repository + " · " + "文档" + " " + info.docs, label, value);
+      console.log("%c" + "问题反馈" + "%c " + info.issues + " · " + "控制台输入 __SUBGATE_ATTRIBUTION__ 查看结构化项目信息。", label, value);
+    }
+  })();
+</script>
 </body>
 </html>"##;
 
@@ -950,6 +998,50 @@ fn apply_public_brand(html: &str, brand_name: &str, brand_icon: &str) -> String 
     out
 }
 
+const PROJECT_SOURCE: &str = "https://github.com/geekMus/subgate";
+const PROJECT_DOCS: &str = "https://github.com/geekMus/subgate/blob/main/docs/GUIDE.md";
+const PROJECT_RELEASES: &str = "https://github.com/geekMus/subgate/releases";
+const PROJECT_ISSUES: &str = "https://github.com/geekMus/subgate/issues";
+const PROJECT_DESCRIPTION: &str = "Subgate 是一个独立设计实现的订阅转换防护网关与运维控制台。";
+
+fn project_copyright_text() -> String {
+    format!("Copyright (c) {} geekMus", chrono::Local::now().format("%Y"))
+}
+
+fn project_jsonld(version: &str, description: &str) -> serde_json::Value {
+    serde_json::json!({
+        "@context": "https://schema.org",
+        "@type": "SoftwareApplication",
+        "name": "subgate",
+        "description": description,
+        "applicationCategory": "WebApplication",
+        "codeRepository": PROJECT_SOURCE,
+        "softwareVersion": version,
+        "license": "https://opensource.org/licenses/MIT",
+        "copyrightHolder": { "@type": "Person", "name": "geekMus" },
+        "author": { "@type": "Person", "name": "geekMus" },
+        "sameAs": [PROJECT_DOCS, PROJECT_RELEASES, PROJECT_ISSUES],
+    })
+}
+
+fn project_attribution_info(copyright: &str, version: &str, description: &str) -> serde_json::Value {
+    serde_json::json!({
+        "name": "subgate",
+        "title": "Subgate",
+        "description": description,
+        "author": "geekMus",
+        "license": "MIT",
+        "copyright": copyright,
+        "version": version,
+        "versionScheme": "date",
+        "release": !version.ends_with("+dev"),
+        "repository": PROJECT_SOURCE,
+        "docs": PROJECT_DOCS,
+        "releases": PROJECT_RELEASES,
+        "issues": PROJECT_ISSUES,
+    })
+}
+
 fn render_public_page(
     robots: &str,
     title: &str,
@@ -957,9 +1049,23 @@ fn render_public_page(
     brand_name: &str,
     brand_icon: &str,
 ) -> String {
+    let version = env!("SUBGATE_VERSION");
+    let copyright = project_copyright_text();
+    let description = crate::i18n::localize(PROJECT_DESCRIPTION);
+    let escaped_description = escape_html_text(&description);
+    let jsonld = serde_json::to_string_pretty(&project_jsonld(version, &description))
+        .unwrap_or_else(|_| "{}".to_string());
+    let version_info =
+        serde_json::to_string(&project_attribution_info(&copyright, version, &description))
+            .unwrap_or_else(|_| "{}".to_string());
     let html = PUBLIC_PAGE_TEMPLATE
         .replace("__ROBOTS__", robots)
         .replace("__PAGE_TITLE__", title)
+        .replace("__COPYRIGHT__", &copyright)
+        .replace("__PROJECT_DESCRIPTION__", &escaped_description)
+        .replace("__VERSION__", version)
+        .replace("__PROJECT_JSONLD__", &jsonld)
+        .replace("__VERSION_INFO__", &version_info)
         .replace("__PAGE_BODY__", body);
     apply_public_brand(&html, brand_name, brand_icon)
 }
@@ -1224,8 +1330,7 @@ async fn create_public_short_link(
             Some(&state.config.host),
             Some(state.config.port),
         );
-        let (_, query) = split_target_path(&normalized);
-        if let Some(message) = find_self_referential_source(query, &own) {
+        if let Some(message) = find_source_cycle_for_target(&normalized, &own, &state.db) {
             return json_error_response(StatusCode::BAD_REQUEST, message);
         }
     }
@@ -1725,26 +1830,6 @@ pub fn build_admin_router(state: AppState) -> Router {
             "/api/admin/subscriptions",
             get(admin::list_subscriptions_handler),
         )
-        .route(
-            "/api/admin/subscriptions/{sub_id}/snapshots",
-            get(admin::list_subscription_snapshots_handler),
-        )
-        .route(
-            "/api/admin/subscription-snapshots",
-            get(admin::list_recent_snapshots_handler),
-        )
-        .route(
-            "/api/admin/subscription-snapshots/{id}",
-            get(admin::get_snapshot_detail_handler).delete(admin::delete_snapshot_handler),
-        )
-        .route(
-            "/api/admin/subscription-snapshots/{id}/download",
-            get(admin::download_snapshot_handler),
-        )
-        .route(
-            "/api/admin/subscription-snapshots/{id}/diff",
-            get(admin::snapshot_diff_handler),
-        )
         .route("/api/admin/ip-geo", get(admin::ip_geo_handler))
         .route(
             "/api/admin/config/export",
@@ -1957,7 +2042,13 @@ mod tests {
         assert!(info_html.contains("<title>Subgate · 订阅转换</title>"));
         assert!(info_html.contains("<div id=\"app\">"));
         assert!(info_html.contains("/ui/assets/"));
-        assert!(!info_html.contains("github.com/geekMus"));
+        assert!(info_html.contains("name=\"copyright\" content=\"Copyright (c)"));
+        assert!(info_html.contains("name=\"source\" content=\"https://github.com/geekMus/subgate\""));
+        assert!(info_html.contains("application/ld+json"));
+        assert!(info_html.contains("id=\"project-jsonld\""));
+        assert!(info_html.contains("data-copyright=\"Copyright (c)"));
+        assert!(info_html.contains("data-app=\"subgate\""));
+        assert!(info_html.contains("data-source=\"https://github.com/geekMus/subgate\""));
         assert!(!info_html.contains("id=\"entry-url\""));
         assert!(!info_html.contains("app-version-info"));
         assert!(!info_html.contains("build-commit"));
@@ -2013,10 +2104,17 @@ mod tests {
         assert!(not_found_html.contains("404 · Subgate"));
         assert!(not_found_html.contains("页面不存在"));
         assert!(not_found_html.contains("noindex,nofollow"));
-        assert!(!not_found_html.contains("app-version-info"));
-        assert!(!not_found_html.contains("__SUBCONVERTER_GUARD"));
+        assert!(not_found_html.contains("name=\"copyright\" content=\"Copyright (c)"));
+        assert!(not_found_html.contains("name=\"source\" content=\"https://github.com/geekMus/subgate\""));
+        assert!(not_found_html.contains("id=\"project-jsonld\""));
+        assert!(not_found_html.contains("id=\"app-version-info\""));
+        assert!(not_found_html.contains("__SUBGATE_ATTRIBUTION__"));
+        assert!(not_found_html.contains("__SUBCONVERTER_GUARD_ATTRIBUTION__"));
+        assert!(not_found_html.contains("data-copyright=\"Copyright (c)"));
+        assert!(not_found_html.contains("data-app=\"subgate\""));
         assert!(!not_found_html.contains("内部管理端口"));
         assert!(!not_found_html.contains("/api/admin"));
+        assert!(!not_found_html.contains(env!("SUBGATE_BUILD_COMMIT")));
         let browser_403 = client
             .get(format!("{public_base}/readconf"))
             .header(header::ACCEPT, "text/html")
@@ -2031,7 +2129,10 @@ mod tests {
         let forbidden_html = browser_403.text().await.unwrap();
         assert!(forbidden_html.contains("403 · Subgate"));
         assert!(forbidden_html.contains("禁止访问"));
-        assert!(!forbidden_html.contains("app-version-info"));
+        assert!(forbidden_html.contains("name=\"copyright\" content=\"Copyright (c)"));
+        assert!(forbidden_html.contains("id=\"project-jsonld\""));
+        assert!(forbidden_html.contains("data-copyright=\"Copyright (c)"));
+        assert!(forbidden_html.contains("__SUBGATE_ATTRIBUTION__"));
         let plain_404 = client
             .get(format!("{public_base}/missing-page"))
             .send()
@@ -2305,7 +2406,7 @@ mod tests {
         assert_eq!(sub_res.status(), 200);
         assert!(sub_res.text().await.unwrap().contains("mock-node"));
 
-        // 5. Logs contain extracted sub_id, domain, and userinfo
+        // 5. Logs contain only subscription identity and request metadata
         let logs_text = client
             .get(format!("{admin_base}/api/admin/logs?subId=user_token_99"))
             .header(header::COOKIE, &cookie_pair)
@@ -2319,9 +2420,7 @@ mod tests {
         assert_eq!(logs.total, 1);
         assert!(logs.items[0].sub_ids.contains(&"user_token_99".into()));
         assert!(logs.items[0].sub_domains.contains(&"airport.example.com".into()));
-        assert_eq!(logs.items[0].userinfo.as_ref().unwrap().total, Some(10000));
         assert_eq!(logs.items[0].response_kind.as_deref(), Some("subscription"));
-        assert_eq!(logs.items[0].node_count, Some(1));
         let log_detail_text = client
             .get(format!("{admin_base}/api/admin/logs/{}", logs.items[0].id))
             .header(header::COOKIE, &cookie_pair)
@@ -2332,7 +2431,9 @@ mod tests {
             .await
             .unwrap();
         let log_detail: RequestLogRecord = serde_json::from_str(&log_detail_text).unwrap();
-        assert_eq!(log_detail.node_count, Some(1));
+        assert_eq!(log_detail.id, logs.items[0].id);
+        assert!(!log_detail_text.contains("nodeCount"));
+        assert!(!log_detail_text.contains("userinfo"));
 
         let csv_export = client
             .get(format!(
@@ -2344,7 +2445,8 @@ mod tests {
             .unwrap();
         assert_eq!(csv_export.status(), 200);
         let csv_body = csv_export.text().await.unwrap();
-        assert!(csv_body.lines().next().unwrap().contains("node_count"));
+        assert!(!csv_body.lines().next().unwrap().contains("node_count"));
+        assert!(!csv_body.lines().next().unwrap().contains("userinfo"));
         assert!(csv_body.contains("user_token_99"));
         let json_export: Vec<RequestLogRecord> = client
             .get(format!(
@@ -2358,7 +2460,7 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(json_export.len(), 1);
-        assert_eq!(json_export[0].node_count, Some(1));
+        assert!(!serde_json::to_string(&json_export[0]).unwrap().contains("nodeCount"));
 
         // 5b. Non-subscription responses never record subscription identity or analytics.
         let encoded_non_sub =
@@ -2386,12 +2488,10 @@ mod tests {
             serde_json::from_str(&non_sub_logs_text).unwrap();
         assert_eq!(non_sub_logs.total, 1);
         assert_eq!(non_sub_logs.items[0].response_kind.as_deref(), Some("other"));
-        assert_eq!(non_sub_logs.items[0].node_count, None);
         assert!(non_sub_logs.items[0].query_raw.contains("not_a_subscription_token"));
         assert!(non_sub_logs.items[0].sub_urls.is_empty());
         assert!(non_sub_logs.items[0].sub_domains.is_empty());
         assert!(non_sub_logs.items[0].sub_ids.is_empty());
-        assert!(non_sub_logs.items[0].userinfo.is_none());
 
         let subs_text = client
             .get(format!("{admin_base}/api/admin/subscriptions?hours=24"))
@@ -2405,8 +2505,10 @@ mod tests {
         let subs: Vec<serde_json::Value> = serde_json::from_str(&subs_text).unwrap();
         assert_eq!(subs.len(), 1);
         assert_eq!(subs[0]["subId"], "user_token_99");
-        assert_eq!(subs[0]["nodeCount"], 1);
         assert_eq!(subs[0]["latestLogId"], logs.items[0].id);
+        assert!(subs[0].get("nodeCount").is_none());
+        assert!(subs[0].get("total").is_none());
+        assert!(subs[0].get("expire").is_none());
 
         // 6. Add blacklist rule by sub_id
         let ban_res = client
@@ -3040,10 +3142,12 @@ mod tests {
         );
         let subs_csv_body = subs_csv.text().await.unwrap();
         assert!(
-            subs_csv_body.starts_with("sub_id,sub_urls,domains,requests,node_count,upload,download,total,expire,first_seen,last_seen,latest_log_id\n"),
+            subs_csv_body.starts_with("key,sub_id,sub_urls,domains,requests,first_seen,last_seen,latest_log_id\n"),
             "{}",
             subs_csv_body.chars().take(160).collect::<String>()
         );
+        assert!(!subs_csv_body.contains("node_count"));
+        assert!(!subs_csv_body.contains("upload"));
         assert!(subs_csv_body.contains("subtest1"), "{subs_csv_body}");
         let subs_json: Vec<serde_json::Value> = auth(client.get(format!(
             "{base}/api/admin/subscriptions/export?hours=24&limit=500&format=json"
@@ -3207,6 +3311,11 @@ mod tests {
         let public_html = public_info.text().await.unwrap();
         assert!(public_html.contains("<title>Subgate · 订阅转换</title>"));
         assert!(public_html.contains("/ui/assets/"));
+        assert!(public_html.contains("name=\"copyright\" content=\"Copyright (c)"));
+        assert!(public_html.contains("name=\"source\" content=\"https://github.com/geekMus/subgate\""));
+        assert!(public_html.contains("id=\"project-jsonld\""));
+        assert!(public_html.contains("data-copyright=\"Copyright (c)"));
+        assert!(public_html.contains("data-app=\"subgate\""));
         assert!(!public_html.contains(env!("SUBGATE_VERSION")));
         for path in [
             "/admin",
@@ -4168,9 +4277,7 @@ mod tests {
                     matched_rule_type: None,
                     matched_rule_value: None,
                     error_message: None,
-                    userinfo: None,
                     response_kind: Some("subscription".into()),
-                    node_count: Some(1),
                     backend_id: None,
                     backend_name: None,
                     attempt_count: 1,
@@ -4193,646 +4300,7 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(body.lines().count(), 5002);
-        assert!(body.lines().next().unwrap().contains("node_count"));
-    }
-
-    #[tokio::test]
-    async fn subscription_snapshot_capture_download_dedupe_and_cleanup_flow() {
-        let yaml_body = "proxies:\n  - name: HK 01\n    type: vmess\n    server: hk.example.com\n    port: 443\n    uuid: test-uuid\n  - name: JP 02\n    type: trojan\n    server: jp.example.com\n    port: 8443\n";
-        let upstream_body = yaml_body.to_string();
-        let upstream_router = Router::new().route(
-            "/sub",
-            axum_get(move || {
-                let body = upstream_body.clone();
-                async move {
-                    Response::builder()
-                        .status(StatusCode::OK)
-                        .header("content-type", "text/yaml; charset=utf-8")
-                        .header(
-                            "subscription-userinfo",
-                            "upload=100; download=200; total=10000; expire=1893456000",
-                        )
-                        .body(Body::from(body))
-                        .unwrap()
-                }
-            }),
-        );
-        let up_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let up_addr = up_listener.local_addr().unwrap();
-        tokio::spawn(async move {
-            axum::serve(up_listener, upstream_router).await.unwrap();
-        });
-
-        let mut cfg = ServerConfig::from_env();
-        cfg.host = "127.0.0.1".into();
-        cfg.port = 0;
-        cfg.admin_host = "127.0.0.1".into();
-        cfg.admin_port = 0;
-        cfg.admin_password = Some("test-admin-secret".into());
-        cfg.secret_key = Some("snapshot-test-secret".into());
-        cfg.db_path = ":memory:".into();
-        cfg.dev_frontend_url = None;
-        cfg.default_settings.rate_limit_enabled = false;
-
-        let state = AppState::new(cfg).unwrap();
-        seed_test_backend(&state, "测试后端", &format!("http://{up_addr}"), "up-secret");
-        let (public_base, admin_base) = spawn_dual(state).await;
-        let client = Client::new();
-        let target_url = format!(
-            "{public_base}/sub?target=clash&url=https%3A%2F%2Fsub.example.com%2Fapi%2Fv1%2Fclient%2Fsubscribe%3Ftoken%3Dtok_alpha123"
-        );
-
-        let res = client
-            .get(&target_url)
-            .header("user-agent", "snapshot-test/1")
-            .send()
-            .await
-            .unwrap();
-        assert_eq!(res.status(), StatusCode::OK);
-        let returned = res.text().await.unwrap();
-        assert_eq!(returned, yaml_body);
-
-        let mut snapshots: Vec<serde_json::Value> = Vec::new();
-        for _ in 0..80 {
-            let list: Vec<serde_json::Value> = client
-                .get(format!("{admin_base}/api/admin/subscription-snapshots"))
-                .bearer_auth("test-admin-secret")
-                .send()
-                .await
-                .unwrap()
-                .json()
-                .await
-                .unwrap();
-            if !list.is_empty() {
-                snapshots = list;
-                break;
-            }
-            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
-        }
-        assert!(!snapshots.is_empty(), "subscription snapshot was not captured in time");
-        let snapshot = &snapshots[0];
-        let snapshot_id = snapshot["id"].as_i64().unwrap();
-        let sub_id = snapshot["subIds"][0].as_str().unwrap();
-        assert_eq!(sub_id, "tok_alpha123");
-        assert_eq!(snapshot["subKey"].as_str(), Some("tok_alpha123"));
-        assert_eq!(snapshot["nodeCount"].as_i64(), Some(2));
-        assert_eq!(snapshot["parseStatus"].as_str(), Some("ok"));
-        assert_eq!(snapshot["parserFormat"].as_str(), Some("clash"));
-        assert_eq!(snapshot["target"].as_str(), Some("clash"));
-        assert_eq!(snapshot["seenCount"].as_i64(), Some(1));
-        assert_eq!(snapshot["originalBytes"].as_i64(), Some(yaml_body.len() as i64));
-        assert!(
-            snapshot["encoding"].as_str().unwrap_or("").contains("aesgcm"),
-            "configured SUBGATE_SECRET_KEY must encrypt snapshots"
-        );
-
-        let by_sub_id: Vec<serde_json::Value> = client
-            .get(format!(
-                "{admin_base}/api/admin/subscriptions/{sub_id}/snapshots"
-            ))
-            .bearer_auth("test-admin-secret")
-            .send()
-            .await
-            .unwrap()
-            .json()
-            .await
-            .unwrap();
-        assert_eq!(by_sub_id.len(), 1);
-        assert_eq!(by_sub_id[0]["id"].as_i64(), Some(snapshot_id));
-
-        let detail: serde_json::Value = client
-            .get(format!(
-                "{admin_base}/api/admin/subscription-snapshots/{snapshot_id}"
-            ))
-            .bearer_auth("test-admin-secret")
-            .send()
-            .await
-            .unwrap()
-            .json()
-            .await
-            .unwrap();
-        let nodes = detail["nodes"].as_array().unwrap();
-        assert_eq!(nodes.len(), 2);
-        assert_eq!(nodes[0]["name"].as_str(), Some("HK 01"));
-        assert_eq!(nodes[0]["protocol"].as_str(), Some("vmess"));
-        assert_eq!(nodes[0]["server"].as_str(), Some("hk.example.com"));
-        assert_eq!(nodes[0]["port"].as_u64(), Some(443));
-        assert_eq!(nodes[0]["detail"]["uuid"].as_str(), Some("test-uuid"));
-        assert_eq!(nodes[1]["name"].as_str(), Some("JP 02"));
-        assert_eq!(nodes[1]["protocol"].as_str(), Some("trojan"));
-
-        let unauth = client
-            .get(format!(
-                "{admin_base}/api/admin/subscription-snapshots/{snapshot_id}/download"
-            ))
-            .send()
-            .await
-            .unwrap();
-        assert_eq!(unauth.status(), StatusCode::UNAUTHORIZED);
-
-        let download = client
-            .get(format!(
-                "{admin_base}/api/admin/subscription-snapshots/{snapshot_id}/download"
-            ))
-            .bearer_auth("test-admin-secret")
-            .send()
-            .await
-            .unwrap();
-        assert_eq!(download.status(), StatusCode::OK);
-        assert!(
-            download
-                .headers()
-                .get(header::CONTENT_TYPE)
-                .and_then(|value| value.to_str().ok())
-                .unwrap_or("")
-                .contains("yaml")
-        );
-        let disposition = download
-            .headers()
-            .get(header::CONTENT_DISPOSITION)
-            .and_then(|value| value.to_str().ok())
-            .unwrap_or("")
-            .to_string();
-        assert!(disposition.contains("attachment"));
-        assert!(disposition.contains(".yaml"));
-        assert_eq!(download.text().await.unwrap(), yaml_body);
-
-        // 相同内容再次进入：去重更新 seenCount/lastSeenAt，不新增快照。
-        let second = client
-            .get(&target_url)
-            .header("user-agent", "snapshot-test/2")
-            .send()
-            .await
-            .unwrap();
-        assert_eq!(second.status(), StatusCode::OK);
-        let _ = second.text().await.unwrap();
-        let mut updated: Vec<serde_json::Value> = Vec::new();
-        for _ in 0..80 {
-            let list: Vec<serde_json::Value> = client
-                .get(format!("{admin_base}/api/admin/subscription-snapshots"))
-                .bearer_auth("test-admin-secret")
-                .send()
-                .await
-                .unwrap()
-                .json()
-                .await
-                .unwrap();
-            if list
-                .first()
-                .and_then(|item| item["seenCount"].as_i64())
-                == Some(2)
-            {
-                updated = list;
-                break;
-            }
-            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
-        }
-        assert_eq!(updated.len(), 1);
-        assert_eq!(updated[0]["seenCount"].as_i64(), Some(2));
-
-        let cleanup: serde_json::Value = client
-            .post(format!("{admin_base}/api/admin/storage/cleanup"))
-            .bearer_auth("test-admin-secret")
-            .json(&json!({ "targets": ["subscriptionSnapshots"] }))
-            .send()
-            .await
-            .unwrap()
-            .json()
-            .await
-            .unwrap();
-        assert_eq!(cleanup["clearedSnapshots"].as_i64(), Some(1));
-        assert_eq!(cleanup["clearedRequestLogs"].as_i64(), Some(0));
-        let snapshot_table_rows = cleanup["storage"]["tables"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|table| table["key"].as_str() == Some("subscription_snapshots"))
-            .and_then(|table| table["rows"].as_i64());
-        assert_eq!(snapshot_table_rows, Some(0));
-        let nodes_table_rows = cleanup["storage"]["tables"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|table| table["key"].as_str() == Some("subscription_nodes"))
-            .and_then(|table| table["rows"].as_i64());
-        assert_eq!(nodes_table_rows, Some(0));
-        let gone = client
-            .get(format!(
-                "{admin_base}/api/admin/subscription-snapshots/{snapshot_id}"
-            ))
-            .bearer_auth("test-admin-secret")
-            .send()
-            .await
-            .unwrap();
-        assert_eq!(gone.status(), StatusCode::NOT_FOUND);
-
-        // 关闭快照开关后新的订阅响应不再保存。
-        let mut settings: serde_json::Value = client
-            .get(format!("{admin_base}/api/admin/settings"))
-            .bearer_auth("test-admin-secret")
-            .send()
-            .await
-            .unwrap()
-            .json()
-            .await
-            .unwrap();
-        settings["snapshotEnabled"] = json!(false);
-        settings["snapshotRetentionDays"] = json!(60);
-        let saved: serde_json::Value = client
-            .put(format!("{admin_base}/api/admin/settings"))
-            .bearer_auth("test-admin-secret")
-            .json(&settings)
-            .send()
-            .await
-            .unwrap()
-            .json()
-            .await
-            .unwrap();
-        assert_eq!(saved["snapshotEnabled"].as_bool(), Some(false));
-        assert_eq!(saved["snapshotRetentionDays"].as_i64(), Some(60));
-        let third = client
-            .get(&target_url)
-            .header("user-agent", "snapshot-test/3")
-            .send()
-            .await
-            .unwrap();
-        assert_eq!(third.status(), StatusCode::OK);
-        let _ = third.text().await.unwrap();
-        tokio::time::sleep(std::time::Duration::from_millis(250)).await;
-        let after_disable: Vec<serde_json::Value> = client
-            .get(format!("{admin_base}/api/admin/subscription-snapshots"))
-            .bearer_auth("test-admin-secret")
-            .send()
-            .await
-            .unwrap()
-            .json()
-            .await
-            .unwrap();
-        assert!(after_disable.is_empty());
-    }
-
-    #[tokio::test]
-    async fn subscription_snapshot_diff_reports_added_removed_and_changed_nodes() {
-        let (state, _public_base, admin_base, client) = test_admin_state().await;
-        let auth = |req: reqwest::RequestBuilder| req.bearer_auth("test-admin-secret");
-
-        let build_snapshot = |sha: &str, created_at: i64, nodes: Vec<(&str, &str, &str, u16, serde_json::Value)>| {
-            let parse_nodes = nodes
-                .iter()
-                .map(|(name, protocol, server, port, detail)| crate::db::NewSnapshotNode {
-                    name: (*name).into(),
-                    protocol: (*protocol).into(),
-                    server: (*server).into(),
-                    port: Some(*port),
-                    detail_json: detail.to_string(),
-                })
-                .collect::<Vec<_>>();
-            let node_count = parse_nodes.len() as i64;
-            crate::db::NewSubscriptionSnapshot {
-                sub_key: "sub-diff-001".into(),
-                sub_id: "sub-diff-001".into(),
-                sub_ids: vec!["sub-diff-001".into()],
-                sub_domain: "sub.example.com".into(),
-                target: "clash".into(),
-                content_type: "text/yaml".into(),
-                status_code: 200,
-                backend_id: None,
-                backend_name: Some("mock".into()),
-                log_id: None,
-                sha256: sha.into(),
-                original_bytes: 0,
-                stored_bytes: 0,
-                encoding: "raw".into(),
-                body: Vec::new(),
-                node_count,
-                parse_status: "ok".into(),
-                parser_error: None,
-                parser_format: "clash".into(),
-                created_at,
-                last_seen_at: created_at,
-                nodes: parse_nodes,
-            }
-        };
-
-        let created_at = 1_800_000_000_000i64;
-        state
-            .db
-            .insert_snapshot_or_touch(build_snapshot(
-                "sha-base",
-                created_at,
-                vec![
-                    ("A", "vmess", "a.example.com", 443, json!({"uuid": "a"})),
-                    ("B", "trojan", "b.example.com", 443, json!({"password": "b"})),
-                    ("C", "ss", "c.example.com", 8388, json!({"cipher": "c"})),
-                ],
-            ))
-            .unwrap();
-        let first_id = state.db.list_recent_snapshots(10).unwrap()[0].id;
-        state
-            .db
-            .insert_snapshot_or_touch(build_snapshot(
-                "sha-current",
-                created_at + 60_000,
-                vec![
-                    ("A", "vmess", "a.example.com", 443, json!({"uuid": "a"})),
-                    ("B", "trojan", "b.example.com", 8443, json!({"password": "b"})),
-                    ("D", "vless", "d.example.com", 443, json!({"uuid": "d"})),
-                ],
-            ))
-            .unwrap();
-        let snapshots = state.db.list_recent_snapshots(10).unwrap();
-        let second_id = snapshots[0].id;
-        assert_eq!(snapshots[1].id, first_id);
-
-        let unauth = client
-            .get(format!("{admin_base}/api/admin/subscription-snapshots/{second_id}/diff"))
-            .send()
-            .await
-            .unwrap();
-        assert_eq!(unauth.status(), StatusCode::UNAUTHORIZED);
-
-        let diff: serde_json::Value = auth(client.get(format!(
-            "{admin_base}/api/admin/subscription-snapshots/{second_id}/diff"
-        )))
-        .send()
-        .await
-        .unwrap()
-        .json()
-        .await
-        .unwrap();
-        assert_eq!(diff["available"], true, "{diff}");
-        assert_eq!(diff["current"]["id"], second_id);
-        assert_eq!(diff["base"]["id"], first_id);
-        assert_eq!(diff["summary"]["added"], 1);
-        assert_eq!(diff["summary"]["removed"], 1);
-        assert_eq!(diff["summary"]["changed"], 1);
-        assert_eq!(diff["summary"]["unchanged"], 1);
-        assert_eq!(diff["added"][0]["name"], "D");
-        assert_eq!(diff["removed"][0]["name"], "C");
-        assert_eq!(diff["changed"][0]["name"], "B");
-        assert_eq!(diff["changed"][0]["fields"][0], "port");
-        assert_eq!(diff["changed"][0]["before"]["port"], 443);
-        assert_eq!(diff["changed"][0]["after"]["port"], 8443);
-
-        let first_diff: serde_json::Value = auth(client.get(format!(
-            "{admin_base}/api/admin/subscription-snapshots/{first_id}/diff"
-        )))
-        .send()
-        .await
-        .unwrap()
-        .json()
-        .await
-        .unwrap();
-        assert_eq!(first_diff["available"], false);
-        assert!(first_diff["base"].is_null());
-        assert!(first_diff["message"].as_str().unwrap().contains("暂无"));
-        assert_eq!(first_diff["summary"]["added"], 0);
-
-        // 显式指定对比基准时允许反向对比两个版本。
-        let reversed: serde_json::Value = auth(client.get(format!(
-            "{admin_base}/api/admin/subscription-snapshots/{first_id}/diff?against={second_id}"
-        )))
-        .send()
-        .await
-        .unwrap()
-        .json()
-        .await
-        .unwrap();
-        assert_eq!(reversed["available"], true);
-        assert_eq!(reversed["base"]["id"], second_id);
-        assert_eq!(reversed["added"][0]["name"], "C");
-        assert_eq!(reversed["removed"][0]["name"], "D");
-
-        let self_diff = auth(client.get(format!(
-            "{admin_base}/api/admin/subscription-snapshots/{first_id}/diff?against={first_id}"
-        )))
-        .send()
-        .await
-        .unwrap();
-        assert_eq!(self_diff.status(), StatusCode::BAD_REQUEST);
-
-        let missing_base = auth(client.get(format!(
-            "{admin_base}/api/admin/subscription-snapshots/{first_id}/diff?against=999999"
-        )))
-        .send()
-        .await
-        .unwrap();
-        assert_eq!(missing_base.status(), StatusCode::NOT_FOUND);
-    }
-
-    #[tokio::test]
-    async fn subscription_snapshot_change_emits_webhook_alert() {
-        let upstream_body = std::sync::Arc::new(std::sync::Mutex::new(String::from(
-            "proxies:\n  - name: HK 01\n    type: vmess\n    server: hk.example.com\n    port: 443\n    uuid: test-uuid\n",
-        )));
-        let body_handle = std::sync::Arc::clone(&upstream_body);
-        let upstream_router = Router::new().route(
-            "/sub",
-            axum_get(move || {
-                let body = body_handle.lock().unwrap().clone();
-                async move {
-                    Response::builder()
-                        .status(StatusCode::OK)
-                        .header("content-type", "text/yaml; charset=utf-8")
-                        .body(Body::from(body))
-                        .unwrap()
-                }
-            }),
-        );
-        let up_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let up_addr = up_listener.local_addr().unwrap();
-        tokio::spawn(async move {
-            axum::serve(up_listener, upstream_router).await.unwrap();
-        });
-
-        let alerts = std::sync::Arc::new(std::sync::Mutex::new(Vec::<serde_json::Value>::new()));
-        let alert_sink = std::sync::Arc::clone(&alerts);
-        let hook_router = Router::new().route(
-            "/hook",
-            axum_post(move |Json(body): Json<serde_json::Value>| {
-                let sink = std::sync::Arc::clone(&alert_sink);
-                async move {
-                    sink.lock().unwrap().push(body);
-                    "ok"
-                }
-            }),
-        );
-        let hook_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let hook_addr = hook_listener.local_addr().unwrap();
-        tokio::spawn(async move {
-            axum::serve(hook_listener, hook_router).await.unwrap();
-        });
-
-        let mut cfg = ServerConfig::from_env();
-        cfg.host = "127.0.0.1".into();
-        cfg.port = 0;
-        cfg.admin_host = "127.0.0.1".into();
-        cfg.admin_port = 0;
-        cfg.admin_password = Some("test-admin-secret".into());
-        cfg.db_path = ":memory:".into();
-        cfg.dev_frontend_url = None;
-        cfg.alert_webhook_url = Some(format!("http://{hook_addr}/hook"));
-        cfg.alert_cooldown_sec = 60;
-        cfg.default_settings.rate_limit_enabled = false;
-        cfg.default_settings.snapshot_enabled = true;
-        let state = AppState::new(cfg).unwrap();
-        seed_test_backend(&state, "测试后端", &format!("http://{up_addr}"), "");
-        let (public_base, admin_base) = spawn_dual(state).await;
-        let client = Client::new();
-        let sub_url = format!(
-            "{public_base}/sub?target=clash&url=https%3A%2F%2Fsub.example.com%2Fsubscribe%3Ftoken%3Dtok_alert123"
-        );
-
-        let first = client
-            .get(&sub_url)
-            .header("user-agent", "snapshot-alert/1")
-            .send()
-            .await
-            .unwrap();
-        assert_eq!(first.status(), StatusCode::OK);
-        let _ = first.text().await.unwrap();
-        for _ in 0..80 {
-            let list: Vec<serde_json::Value> = client
-                .get(format!("{admin_base}/api/admin/subscription-snapshots"))
-                .bearer_auth("test-admin-secret")
-                .send()
-                .await
-                .unwrap()
-                .json()
-                .await
-                .unwrap();
-            if !list.is_empty() {
-                break;
-            }
-            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
-        }
-        assert!(alerts.lock().unwrap().is_empty(), "首次快照不应触发节点变化告警");
-
-        *upstream_body.lock().unwrap() = String::from(
-            "proxies:\n  - name: HK 01\n    type: vmess\n    server: hk.example.com\n    port: 443\n    uuid: test-uuid\n  - name: JP 02\n    type: trojan\n    server: jp.example.com\n    port: 8443\n    password: test-pass\n",
-        );
-        let second = client
-            .get(&sub_url)
-            .header("user-agent", "snapshot-alert/2")
-            .send()
-            .await
-            .unwrap();
-        assert_eq!(second.status(), StatusCode::OK);
-        let _ = second.text().await.unwrap();
-
-        let mut captured = Vec::new();
-        for _ in 0..100 {
-            captured = alerts.lock().unwrap().clone();
-            if !captured.is_empty() {
-                break;
-            }
-            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
-        }
-        assert_eq!(captured.len(), 1, "节点变化应发送一条 Webhook 告警：{captured:?}");
-        let payload = &captured[0];
-        assert!(payload["event"].as_str().unwrap().starts_with("snapshot-change-"));
-        assert!(!payload["event"].as_str().unwrap().contains("tok_alert123"));
-        assert_eq!(payload["level"], "warn");
-        assert!(payload["title"].as_str().unwrap().contains("订阅节点"));
-        let message = payload["message"].as_str().unwrap();
-        assert!(message.contains("新增 1"), "{message}");
-        assert!(message.contains("JP 02"), "{message}");
-    }
-
-    #[tokio::test]
-    async fn subscription_health_alert_is_emitted_once_per_state() {
-        let expire = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_secs()
-            + 3 * 86_400;
-        let userinfo = format!("upload=50; download=800; total=1000; expire={expire}");
-        let upstream_router = Router::new().route(
-            "/sub",
-            axum_get(move || {
-                let userinfo = userinfo.clone();
-                async move {
-                    Response::builder()
-                        .status(StatusCode::OK)
-                        .header("content-type", "text/yaml; charset=utf-8")
-                        .header("subscription-userinfo", userinfo)
-                        .body(Body::from("proxies:\n  - name: HK 01\n    type: vmess\n    server: hk.example.com\n    port: 443\n    uuid: test-uuid\n"))
-                        .unwrap()
-                }
-            }),
-        );
-        let up_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let up_addr = up_listener.local_addr().unwrap();
-        tokio::spawn(async move {
-            axum::serve(up_listener, upstream_router).await.unwrap();
-        });
-
-        let alerts = std::sync::Arc::new(std::sync::Mutex::new(Vec::<serde_json::Value>::new()));
-        let alert_sink = std::sync::Arc::clone(&alerts);
-        let hook_router = Router::new().route(
-            "/hook",
-            axum_post(move |Json(body): Json<serde_json::Value>| {
-                let sink = std::sync::Arc::clone(&alert_sink);
-                async move {
-                    sink.lock().unwrap().push(body);
-                    "ok"
-                }
-            }),
-        );
-        let hook_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let hook_addr = hook_listener.local_addr().unwrap();
-        tokio::spawn(async move {
-            axum::serve(hook_listener, hook_router).await.unwrap();
-        });
-
-        let mut cfg = ServerConfig::from_env();
-        cfg.host = "127.0.0.1".into();
-        cfg.port = 0;
-        cfg.admin_host = "127.0.0.1".into();
-        cfg.admin_port = 0;
-        cfg.admin_password = Some("test-admin-secret".into());
-        cfg.db_path = ":memory:".into();
-        cfg.dev_frontend_url = None;
-        cfg.alert_webhook_url = Some(format!("http://{hook_addr}/hook"));
-        cfg.alert_cooldown_sec = 60;
-        cfg.default_settings.rate_limit_enabled = false;
-        cfg.default_settings.snapshot_enabled = false;
-        let state = AppState::new(cfg).unwrap();
-        seed_test_backend(&state, "测试后端", &format!("http://{up_addr}"), "");
-        let (public_base, _admin_base) = spawn_dual(state).await;
-        let client = Client::new();
-        let sub_url = format!(
-            "{public_base}/sub?target=clash&url=https%3A%2F%2Fsub.example.com%2Fsubscribe%3Ftoken%3Dtok_health_alert"
-        );
-        for ua in ["health-alert/1", "health-alert/2"] {
-            let res = client
-                .get(&sub_url)
-                .header("user-agent", ua)
-                .send()
-                .await
-                .unwrap();
-            assert_eq!(res.status(), StatusCode::OK);
-            let _ = res.text().await.unwrap();
-        }
-        let mut captured = alerts.lock().unwrap().clone();
-        for _ in 0..100 {
-            if captured.len() >= 2 {
-                break;
-            }
-            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
-            captured = alerts.lock().unwrap().clone();
-        }
-        tokio::time::sleep(std::time::Duration::from_millis(150)).await;
-        captured = alerts.lock().unwrap().clone();
-        assert_eq!(captured.len(), 2, "同一订阅状态重复请求不应重复告警：{captured:?}");
-        let events: Vec<&str> = captured.iter().filter_map(|item| item["event"].as_str()).collect();
-        assert!(events.iter().any(|key| key.starts_with("sub-expiring-")), "{events:?}");
-        assert!(events.iter().any(|key| key.starts_with("sub-traffic-")), "{events:?}");
-        for item in &captured {
-            assert!(!item["event"].as_str().unwrap().contains("tok_health_alert"));
-            assert!(!item["message"].as_str().unwrap().contains("tok_health_alert"));
-            assert_eq!(item["level"], "warn");
-        }
+        assert!(!body.lines().next().unwrap().contains("node_count"));
     }
 
     #[tokio::test]
@@ -4873,7 +4341,6 @@ mod tests {
             cfg.alert_webhook_url = None;
             cfg.alert_cooldown_sec = 300;
             cfg.default_settings.rate_limit_enabled = false;
-            cfg.default_settings.snapshot_enabled = false;
             cfg
         };
         let state = AppState::new(build_cfg(&db_path_str)).unwrap();
@@ -5315,6 +4782,232 @@ mod tests {
         assert!(log.get("routeRule").is_none());
         assert!(log.get("routeReason").is_none());
         assert!(["backend-a", "backend-b"].contains(&log["backendName"].as_str().unwrap_or("")));
+    }
+
+    #[tokio::test]
+    async fn subgate_can_chain_as_backend_with_bounded_cycle_guard() {
+        use std::collections::HashMap;
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use axum::Router;
+        use axum::extract::Query;
+        use axum::http::HeaderMap;
+        use axum::routing::get as axum_get;
+        use tokio::net::TcpListener;
+
+        let mock_body = "proxies:\n  - name: chained-node\n    type: vless\n    server: chain.example.com\n    port: 443\n";
+        let calls = std::sync::Arc::new(AtomicUsize::new(0));
+        let seen = std::sync::Arc::new(std::sync::Mutex::new((
+            String::new(),
+            String::new(),
+            String::new(),
+        )));
+        let calls_route = std::sync::Arc::clone(&calls);
+        let seen_route = std::sync::Arc::clone(&seen);
+        let upstream_router = Router::new()
+            .route("/version", axum_get(|| async { "subconverter v0.9.0 mock" }))
+            .route(
+                "/sub",
+                axum_get(
+                    move |Query(query): Query<HashMap<String, String>>, headers: HeaderMap| {
+                        let calls = std::sync::Arc::clone(&calls_route);
+                        let seen = std::sync::Arc::clone(&seen_route);
+                        async move {
+                            calls.fetch_add(1, Ordering::SeqCst);
+                            *seen.lock().unwrap() = (
+                                query.get("target").cloned().unwrap_or_default(),
+                                headers
+                                    .get("x-subgate-hop")
+                                    .and_then(|value| value.to_str().ok())
+                                    .unwrap_or("")
+                                    .to_string(),
+                                headers
+                                    .get("x-subgate-depth")
+                                    .and_then(|value| value.to_str().ok())
+                                    .unwrap_or("")
+                                    .to_string(),
+                            );
+                            Response::builder()
+                                .status(StatusCode::OK)
+                                .header("content-type", "text/yaml; charset=utf-8")
+                                .header(
+                                    "subscription-userinfo",
+                                    "upload=1; download=2; total=3; expire=1893456000",
+                                )
+                                .body(Body::from(mock_body))
+                                .unwrap()
+                        }
+                    },
+                ),
+            );
+        let upstream_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let upstream_addr = upstream_listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            axum::serve(upstream_listener, upstream_router).await.unwrap();
+        });
+
+        let make_state = |backend_url: Option<&str>| {
+            let mut cfg = ServerConfig::from_env();
+            cfg.host = "127.0.0.1".into();
+            cfg.port = 0;
+            cfg.db_path = ":memory:".into();
+            cfg.dev_frontend_url = None;
+            cfg.dev_public_url = None;
+            cfg.default_settings.rate_limit_enabled = false;
+            cfg.default_settings.geo_mode = "off".into();
+            cfg.default_settings.short_link_enabled = true;
+            cfg.default_settings.short_link_create_per_minute = 20;
+            let state = AppState::new(cfg).unwrap();
+            if let Some(url) = backend_url {
+                seed_test_backend(&state, "upstream", url, "");
+            }
+            state
+        };
+
+        let state_b = make_state(Some(&format!("http://{upstream_addr}")));
+        let (public_b, _admin_b) = spawn_dual(state_b.clone()).await;
+        let state_a = make_state(Some(&public_b));
+        let (public_a, _admin_a) = spawn_dual(state_a.clone()).await;
+        let client = Client::new();
+
+        // Subgate B's /version is accepted by the normal backend probe.
+        let backend = state_a.pool.backends().into_iter().next().expect("backend");
+        let probe = crate::upstream::probe_backend(&state_a.http, &backend)
+            .await
+            .expect("subgate backend probe should succeed");
+        assert!(
+            probe.0.to_ascii_lowercase().contains("subgate"),
+            "unexpected probe version: {}",
+            probe.0
+        );
+
+        let encode = |pairs: &[(&str, &str)]| {
+            let mut serializer = url::form_urlencoded::Serializer::new(String::new());
+            for (key, value) in pairs {
+                serializer.append_pair(key, value);
+            }
+            serializer.finish()
+        };
+        let source = "https://example.com/sub";
+        let query = encode(&[
+            ("target", "auto"),
+            ("url", source),
+            ("config", "https://example.com/config.ini"),
+        ]);
+        let chained = client
+            .get(format!("{public_a}/sub?{query}"))
+            .header("user-agent", "FlClash/0.8.80")
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(chained.status(), StatusCode::OK);
+        let body = chained.text().await.unwrap();
+        assert!(body.contains("chained-node"), "{body}");
+        let (seen_target, seen_hop, seen_depth) = seen.lock().unwrap().clone();
+        assert_eq!(seen_target, "clash");
+        assert!(seen_hop.is_empty(), "legacy hop header leaked: {seen_hop}");
+        assert_eq!(seen_depth, "2");
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
+
+        // The legacy x-subgate-hop marker no longer blocks an upstream Subgate.
+        let legacy = client
+            .get(format!(
+                "{public_b}/sub?{}",
+                encode(&[("target", "clash"), ("url", source)])
+            ))
+            .header("x-subgate-hop", "1")
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(legacy.status(), StatusCode::OK);
+        assert_eq!(calls.load(Ordering::SeqCst), 2);
+
+        // Forwarding depth is bounded before cache/singleflight work.
+        let too_deep = client
+            .get(format!(
+                "{public_a}/sub?{}",
+                encode(&[("target", "clash"), ("url", source)])
+            ))
+            .header("x-subgate-depth", "17")
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(too_deep.status(), StatusCode::BAD_REQUEST);
+        assert!(too_deep.text().await.unwrap().contains("嵌套层级过深"));
+
+        // Finite nesting through this site's own short link remains allowed.
+        let now = crate::db::now_ms();
+        let finite_url = format!("{public_a}/d/finite12");
+        state_a
+            .db
+            .insert_short_link(
+                "finite12",
+                "/sub?target=clash&url=https%3A%2F%2Fexample.com%2Fsub",
+                "finite",
+                90,
+                now + 86_400_000,
+                now,
+            )
+            .unwrap();
+        let finite = client
+            .get(format!(
+                "{public_a}/sub?{}",
+                encode(&[("target", "clash"), ("url", &finite_url)])
+            ))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(finite.status(), StatusCode::OK);
+        assert!(finite.text().await.unwrap().contains("chained-node"));
+        let create_finite = client
+            .post(format!("{public_a}/api/public/short-links"))
+            .json(&json!({
+                "targetPath": format!("/sub?{}", encode(&[("target", "clash"), ("url", &finite_url)]))
+            }))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(create_finite.status(), StatusCode::CREATED);
+
+        // A self-referencing short link is still rejected to avoid infinite recursion.
+        let loop_url = format!("{public_a}/d/loop1234");
+        let loop_query = encode(&[("target", "clash"), ("url", &loop_url)]);
+        state_a
+            .db
+            .insert_short_link(
+                "loop1234",
+                &format!("/sub?{loop_query}"),
+                "cycle",
+                90,
+                now + 86_400_000,
+                now,
+            )
+            .unwrap();
+        for (url, expected) in [
+            (format!("{public_a}/d/loop1234"), "循环嵌套"),
+            (
+                format!(
+                    "{public_a}/sub?{}",
+                    encode(&[("target", "clash"), ("url", &loop_url)])
+                ),
+                "循环嵌套",
+            ),
+        ] {
+            let cyclic = client.get(url).send().await.unwrap();
+            assert_eq!(cyclic.status(), StatusCode::BAD_REQUEST);
+            assert!(cyclic.text().await.unwrap().contains(expected));
+        }
+        let create_cycle = client
+            .post(format!("{public_a}/api/public/short-links"))
+            .json(&json!({
+                "targetPath": format!("/sub?{}", encode(&[("target", "clash"), ("url", &loop_url)]))
+            }))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(create_cycle.status(), StatusCode::BAD_REQUEST);
+        assert!(create_cycle.text().await.unwrap().contains("循环嵌套"));
+        // Rejected cyclic requests must not have reached any backend.
+        assert_eq!(calls.load(Ordering::SeqCst), 3);
     }
 
     #[derive(Clone)]
@@ -5783,7 +5476,6 @@ mod tests {
         .to_string_lossy()
         .to_string();
         cfg.default_settings.rate_limit_enabled = false;
-        cfg.default_settings.snapshot_enabled = false;
         let state = AppState::new(cfg).unwrap();
         let (public_base, admin_base) = spawn_dual(state.clone()).await;
         (state, public_base, admin_base, Client::new())
@@ -6770,7 +6462,6 @@ mod tests {
         cfg.dev_frontend_url = None;
         cfg.default_settings.rate_limit_enabled = false;
         cfg.default_settings.sub_id_rate_limit_enabled = false;
-        cfg.default_settings.snapshot_enabled = false;
         cfg.default_settings.short_link_enabled = true;
         cfg.default_settings.short_link_default_ttl_days = 90;
         cfg.default_settings.short_link_sliding_renewal = true;
@@ -6865,7 +6556,6 @@ mod tests {
         assert!(log.request_url.ends_with(&format!("/d/{code}")));
         assert!(log.sub_ids.iter().any(|id| id == "shortlinktoken1234"));
         assert_eq!(log.response_kind.as_deref(), Some("subscription"));
-        assert!(log.node_count.is_some());
 
         // Admin list and log detail expose the short code and resolved link.
         let list: serde_json::Value = auth(
