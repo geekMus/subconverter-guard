@@ -344,13 +344,143 @@ code {
 
 .pub-reset-btn.el-button {
   --el-button-text-color: var(--pub-muted);
+  --el-button-bg-color: transparent;
+  --el-button-border-color: transparent;
   --el-button-hover-text-color: var(--pub-ink);
   --el-button-hover-bg-color: transparent;
+  --el-button-hover-border-color: transparent;
+  --el-button-active-text-color: var(--pub-ink);
+  --el-button-active-bg-color: transparent;
+  --el-button-active-border-color: transparent;
+  --el-button-disabled-text-color: var(--pub-muted);
+  --el-button-disabled-bg-color: transparent;
+  --el-button-disabled-border-color: transparent;
+  flex: 0 0 auto;
   height: 36px;
   margin: 0;
-  padding: 0 8px;
+  padding: 0 10px;
+  border-radius: 9px;
   font-size: 13px;
   font-weight: 600;
+  transition:
+    background-color 0.18s var(--pub-ease),
+    border-color 0.18s var(--pub-ease),
+    color 0.18s var(--pub-ease),
+    box-shadow 0.18s var(--pub-ease);
+}
+
+.pub-reset-btn.el-button.is-default-state {
+  --el-button-disabled-text-color: var(--pub-muted);
+  --el-button-disabled-bg-color: var(--pub-panel-bg);
+  --el-button-disabled-border-color: var(--pub-line);
+  cursor: default;
+}
+
+.pub-reset-btn.el-button.is-active {
+  --el-button-text-color: var(--pub-accent-strong);
+  --el-button-bg-color: var(--pub-accent-fog);
+  --el-button-border-color: color-mix(in srgb, var(--pub-accent) 26%, transparent);
+  --el-button-hover-text-color: var(--pub-accent-strong);
+  --el-button-hover-bg-color: color-mix(in srgb, var(--pub-accent) 15%, transparent);
+  --el-button-hover-border-color: color-mix(in srgb, var(--pub-accent) 42%, transparent);
+  --el-button-active-text-color: var(--pub-accent-strong);
+  --el-button-active-bg-color: color-mix(in srgb, var(--pub-accent) 20%, transparent);
+  --el-button-active-border-color: color-mix(in srgb, var(--pub-accent) 48%, transparent);
+}
+
+.pub-reset-btn.el-button:focus-visible {
+  outline: 2px solid var(--pub-accent);
+  outline-offset: 2px;
+}
+
+.el-popover.pub-reset-popper.el-popper {
+  max-width: calc(100vw - 20px);
+  padding: 14px 15px 13px;
+  border: 1px solid var(--pub-line);
+  border-radius: 12px;
+  background: var(--pub-popper-bg);
+  color: var(--pub-ink);
+  box-shadow: var(--pub-shadow);
+}
+
+.pub-reset-popper .el-popper__arrow::before {
+  border: 1px solid var(--pub-line);
+  background: var(--pub-popper-bg);
+}
+
+.pub-reset-popper .el-popover__title {
+  margin: 0 0 6px;
+  color: var(--pub-ink);
+  font-size: 13.5px;
+  font-weight: 700;
+  line-height: 1.4;
+}
+
+.pub-reset-confirm {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+
+.pub-reset-confirm__desc {
+  margin: 0;
+  color: var(--pub-ink-2);
+  font-size: 12.5px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.pub-reset-confirm__actions {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 2px;
+}
+
+.pub-reset-confirm__actions .el-button {
+  height: 34px;
+  margin: 0;
+  padding: 0 12px;
+  border-radius: 9px;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.pub-reset-confirm__cancel.el-button {
+  --el-button-bg-color: transparent;
+  --el-button-border-color: var(--pub-line);
+  --el-button-text-color: var(--pub-ink-2);
+  --el-button-hover-bg-color: var(--pub-panel-bg);
+  --el-button-hover-border-color: var(--pub-line-strong);
+  --el-button-hover-text-color: var(--pub-ink);
+  --el-button-active-bg-color: var(--pub-panel-bg);
+  --el-button-active-border-color: var(--pub-line-strong);
+  --el-button-active-text-color: var(--pub-ink);
+}
+
+.pub-reset-confirm__confirm.el-button {
+  --el-button-bg-color: var(--pub-btn-primary-bg);
+  --el-button-border-color: var(--pub-btn-primary-bg);
+  --el-button-text-color: var(--pub-btn-primary-ink);
+  --el-button-hover-bg-color: var(--pub-btn-primary-hover);
+  --el-button-hover-border-color: var(--pub-btn-primary-hover);
+  --el-button-hover-text-color: var(--pub-btn-primary-ink);
+  --el-button-active-bg-color: var(--pub-btn-primary-hover);
+  --el-button-active-border-color: var(--pub-btn-primary-hover);
+  --el-button-active-text-color: var(--pub-btn-primary-ink);
+  --el-button-outline-color: var(--pub-accent);
+}
+
+.pub-reset-confirm__actions .el-button:focus-visible {
+  outline: 2px solid var(--pub-accent);
+  outline-offset: 2px;
+}
+
+@media (max-width: 360px) {
+  .el-popover.pub-reset-popper.el-popper {
+    max-width: calc(100vw - 48px);
+  }
 }
 
 .pub-theme-btn.el-button {
@@ -1884,6 +2014,10 @@ html.pub-textarea-resizing body {
   .pub-help-btn.el-button svg {
     width: 16px;
     height: 16px;
+  }
+
+  .pub-reset-confirm__actions .el-button {
+    height: 36px;
   }
 
   .pub-check.el-checkbox {

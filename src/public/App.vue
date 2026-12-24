@@ -15,6 +15,7 @@ import {
 } from "lucide-vue-next";
 import { ElMessage } from "element-plus/es/components/message/index";
 import { computed, nextTick, onMounted, reactive, ref, watch } from "vue";
+import type { ComponentPublicInstance } from "vue";
 import { tagStyle } from "../shared/remoteConfig";
 import type { RemoteConfigGroup, RemoteConfigTag } from "../shared/types";
 import defaultBrandIcon from "../web/assets/brand-mark.svg";
@@ -100,6 +101,7 @@ const remoteConfigGroups = ref<RemoteConfigGroup[]>([]);
 const defaultRemoteConfig = ref("");
 const errors = reactive<Record<string, string>>({});
 const advancedOpen = ref(false);
+const resetConfirmOpen = ref(false);
 const serviceVersion = ref("");
 const versionProvider = ref("");
 const currentYear = new Date().getFullYear();
@@ -121,6 +123,8 @@ type PubSelectControl = {
 };
 const targetSelectRef = ref<PubSelectControl | null>(null);
 const remoteSelectRef = ref<PubSelectControl | null>(null);
+const resetTriggerRef = ref<ComponentPublicInstance | null>(null);
+const resetCancelRef = ref<ComponentPublicInstance | null>(null);
 const targetMenuOpen = ref(false);
 const remoteMenuOpen = ref(false);
 let targetPointerStartedOnClear = false;
@@ -247,6 +251,18 @@ const advancedActiveCount = computed(() => {
   }
   return count;
 });
+const isDefaultForm = computed(() => {
+  if (form.sourceSubUrl.trim()) return false;
+  if (form.targetKey !== DEFAULT_FORM_VALUES.targetKey) return false;
+  if ((form.remoteConfig ?? "").trim() !== defaultRemoteConfig.value.trim()) return false;
+  for (const key of ADVANCED_TEXT_FIELDS) {
+    if (form[key].trim()) return false;
+  }
+  for (const key of ADVANCED_FLAG_FIELDS) {
+    if (form[key] !== DEFAULT_FORM_VALUES[key]) return false;
+  }
+  return true;
+});
 const longStale = computed(
   () => Boolean(longPath.value) && longPath.value !== buildSubPath(form),
 );
@@ -260,6 +276,13 @@ const shortRenewalHint = computed(() => {
     : t("固定 {days} 天，不自动续期", { days });
 });
 const outputReady = computed(() => Boolean(longUrl.value || shortUrl.value));
+const canReset = computed(
+  () =>
+    !isDefaultForm.value ||
+    outputReady.value ||
+    Boolean(shortError.value) ||
+    Object.keys(errors).length > 0,
+);
 const longPlaceholder = computed(() =>
   shortUrl.value ? t("仅生成短链时不展示完整订阅链接") : t("生成后显示"),
 );
@@ -302,6 +325,29 @@ function resetForm() {
   advancedOpen.value = false;
   notify(t("已重置为默认参数"));
 }
+
+function focusResetControl(control: ComponentPublicInstance | null) {
+  const el = control?.$el;
+  if (el instanceof HTMLElement) el.focus({ preventScroll: true });
+}
+
+function focusResetCancel() {
+  focusResetControl(resetCancelRef.value);
+}
+
+function cancelResetConfirm() {
+  resetConfirmOpen.value = false;
+  void nextTick(() => focusResetControl(resetTriggerRef.value));
+}
+
+function confirmReset() {
+  resetConfirmOpen.value = false;
+  resetForm();
+}
+
+watch(canReset, (value) => {
+  if (!value) resetConfirmOpen.value = false;
+});
 
 function ensureValid(): boolean {
   clearErrors();
@@ -583,9 +629,56 @@ onMounted(async () => {
         <el-card shadow="never" class="pub-card pub-form-card">
           <div class="pub-card-head">
             <h2>{{ t("订阅转换工具") }}</h2>
-            <el-button link class="pub-reset-btn" :icon="RefreshCw" @click="resetForm">
-              {{ t("重置") }}
-            </el-button>
+            <el-popover
+              v-model:visible="resetConfirmOpen"
+              trigger="click"
+              placement="bottom-end"
+              :width="300"
+              :disabled="!canReset"
+              :hide-after="0"
+              :title="t('重置当前配置？')"
+              role="dialog"
+              popper-class="pub-reset-popper"
+              @after-enter="focusResetCancel"
+            >
+              <template #reference>
+                <el-button
+                  ref="resetTriggerRef"
+                  class="pub-reset-btn"
+                  :class="{ 'is-active': canReset, 'is-default-state': !canReset }"
+                  :icon="canReset ? RefreshCw : Check"
+                  :disabled="!canReset"
+                  :title="canReset ? t('重置为默认参数') : t('当前已是默认参数')"
+                  :aria-label="canReset ? t('重置为默认参数') : t('当前已是默认参数')"
+                  native-type="button"
+                  @keydown.esc.stop="cancelResetConfirm"
+                >
+                  {{ canReset ? t("重置") : t("默认参数") }}
+                </el-button>
+              </template>
+              <div class="pub-reset-confirm" @keydown.esc.stop.prevent="cancelResetConfirm">
+                <p class="pub-reset-confirm__desc">
+                  {{ t("将清空订阅链接，恢复默认生成类型与高级参数，并清除已生成的链接。") }}
+                </p>
+                <div class="pub-reset-confirm__actions">
+                  <el-button
+                    ref="resetCancelRef"
+                    class="pub-reset-confirm__cancel"
+                    native-type="button"
+                    @click="cancelResetConfirm"
+                  >
+                    {{ t("取消") }}
+                  </el-button>
+                  <el-button
+                    class="pub-reset-confirm__confirm"
+                    native-type="button"
+                    @click="confirmReset"
+                  >
+                    {{ t("确认重置") }}
+                  </el-button>
+                </div>
+              </div>
+            </el-popover>
           </div>
           <form class="pub-form" novalidate @submit.prevent="generateRecommended">
             <div class="pub-field pub-field--source">
