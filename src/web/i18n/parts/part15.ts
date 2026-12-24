@@ -181,4 +181,11 @@ export const part15: Record<string, string> = {
   "拖动平移 · Ctrl 滚轮缩放 · 右键卡片快捷操作": "Drag to pan · Ctrl + wheel to zoom · Right-click cards for actions",
   "规则快捷菜单": "Rule actions",
   "画布快捷菜单": "Canvas actions",
+  "已调整规则顺序": "Rule order updated",
+  "长按画布或卡片打开菜单，拖动连线可排序": "Long-press the canvas or cards for actions; drag lines to reorder",
+  "退出全屏": "Exit fullscreen",
+  "全屏": "Fullscreen",
+  "拖动连线调整第 {index} 条规则顺序": "Drag the line to reorder rule #{index}",
+  "拖动平移 · 滚轮缩放 · 拖线排序 · 右键菜单": "Drag to pan · Wheel to zoom · Drag lines to reorder · Right-click for actions",
+  "选择策略或策略组": "Choose a policy or policy group",
 };

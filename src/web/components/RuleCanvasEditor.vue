@@ -17,6 +17,7 @@ import {
   ClipboardCopy,
   ClipboardPaste,
   Copy,
+  Expand,
   FileText,
   FlaskConical,
   Globe,
@@ -34,6 +35,7 @@ import {
   RotateCcw,
   Shield,
   ShieldAlert,
+  Shrink,
   Sparkles,
   SquareCode,
   Target,
@@ -681,8 +683,11 @@ const toolbarRef = ref<HTMLElement | null>(null);
 const viewportSize = reactive({ w: 0, h: 0 });
 const positions = reactive<Record<string, { x: number; y: number }>>({});
 const nodeSizes = reactive<Record<string, { w: number; h: number }>>({});
+const nodeZ = reactive<Record<string, number>>({});
+let nodeZTop = 1;
 const manualLayout = ref(false);
 const draggingNodeId = ref<string | null>(null);
+const fullscreen = ref(false);
 const panning = ref(false);
 const easing = ref(false);
 const zoom = ref(0.95);
@@ -725,6 +730,9 @@ function assignDefaultPositions() {
   const active = new Set(rules.map((rule) => rule.entry.id));
   for (const key of Object.keys(positions)) {
     if (!active.has(key)) delete positions[key];
+  }
+  for (const key of Object.keys(nodeZ)) {
+    if (!active.has(key)) delete nodeZ[key];
   }
   rules.forEach((rule, index) => {
     if (!positions[rule.entry.id]) positions[rule.entry.id] = defaultPosition(index);
@@ -792,9 +800,15 @@ function scheduleMeasure() {
   });
 }
 
+function bringNodeToFront(id: string) {
+  nodeZTop += 1;
+  nodeZ[id] = nodeZTop;
+}
+
 function nodeStyle(id: string) {
   const pos = positions[id] ?? { x: 0, y: RULE_START_Y };
-  return { left: `${pos.x}px`, top: `${pos.y}px` };
+  const zIndex = draggingNodeId.value === id ? 100000 : (nodeZ[id] ?? 1);
+  return { left: `${pos.x}px`, top: `${pos.y}px`, zIndex };
 }
 
 function startEasing() {
@@ -852,9 +866,23 @@ const canvasNodes = computed<BoundsBox[]>(() => {
   return list;
 });
 
-const canvasEdges = computed(() => {
+interface CanvasEdge {
+  key: string;
+  d: string;
+  handleX: number;
+  handleY: number;
+  targetRuleId: string | null;
+  draggable: boolean;
+}
+
+const movableRuleEntries = computed(() =>
+  ruleEntries.value.filter((rule) => !isFallbackType(rule.parsed.type)),
+);
+
+const canvasEdges = computed<CanvasEdge[]>(() => {
   const nodes = canvasNodes.value;
-  const out: Array<{ key: string; d: string }> = [];
+  const movableCount = movableRuleEntries.value.length;
+  const out: CanvasEdge[] = [];
   for (let index = 0; index < nodes.length - 1; index += 1) {
     const a = nodes[index]!;
     const b = nodes[index + 1]!;
@@ -865,10 +893,165 @@ const canvasEdges = computed(() => {
     const direction = y2 >= y1 ? 1 : -1;
     const curve = Math.max(24, Math.min(84, Math.abs(y2 - y1) * 0.5));
     const d = `M ${x1} ${y1} C ${x1} ${Math.round(y1 + curve * direction)}, ${x2} ${Math.round(y2 - curve * direction)}, ${x2} ${y2}`;
-    out.push({ key: `${a.key}->${b.key}`, d });
+    const targetRule =
+      b.key === "__entry"
+        ? null
+        : (ruleEntries.value.find((rule) => rule.entry.id === b.key) ?? null);
+    const draggable = Boolean(
+      targetRule && !isFallbackType(targetRule.parsed.type) && movableCount > 1,
+    );
+    out.push({
+      key: `${a.key}->${b.key}`,
+      d,
+      handleX: Math.round((x1 + x2) / 2),
+      handleY: Math.round((y1 + y2) / 2),
+      targetRuleId: targetRule?.entry.id ?? null,
+      draggable,
+    });
   }
   return out;
 });
+
+const draggableEdges = computed(() => canvasEdges.value.filter((edge) => edge.draggable));
+
+const edgeDragState = reactive<{
+  active: boolean;
+  ruleId: string | null;
+  targetIndex: number;
+  indicator: { x: number; y: number; w: number } | null;
+}>({
+  active: false,
+  ruleId: null,
+  targetIndex: 0,
+  indicator: null,
+});
+
+let edgeDrag: {
+  ruleId: string;
+  pointerId: number;
+  originalIndex: number;
+  targetIndex: number;
+} | null = null;
+
+function edgeTargetNumber(edge: CanvasEdge): number {
+  return ruleEntries.value.find((rule) => rule.entry.id === edge.targetRuleId)?.ruleNumber ?? 0;
+}
+
+function clientYToWorldY(clientY: number): number {
+  const el = viewportRef.value;
+  if (!el) return 0;
+  return (clientY - el.getBoundingClientRect().top - panY.value) / zoom.value;
+}
+
+function updateEdgeDragIndicator(clientY: number) {
+  if (!edgeDrag) return;
+  const movable = movableRuleEntries.value;
+  const others = movable.filter((rule) => rule.entry.id !== edgeDrag!.ruleId);
+  const worldY = clientYToWorldY(clientY);
+  let insertAt = others.findIndex((rule) => {
+    const entryIndex = ruleEntries.value.findIndex((item) => item.entry.id === rule.entry.id);
+    const pos = positions[rule.entry.id] ?? defaultPosition(entryIndex);
+    const size = nodeSizes[rule.entry.id] ?? { w: NODE_W, h: 114 };
+    return worldY < pos.y + size.h / 2;
+  });
+  if (insertAt < 0) insertAt = others.length;
+  edgeDrag.targetIndex = insertAt;
+  edgeDragState.targetIndex = insertAt;
+  if (insertAt < others.length) {
+    const ref = others[insertAt]!;
+    const entryIndex = ruleEntries.value.findIndex((item) => item.entry.id === ref.entry.id);
+    const pos = positions[ref.entry.id] ?? defaultPosition(entryIndex);
+    const size = nodeSizes[ref.entry.id] ?? { w: NODE_W, h: 114 };
+    edgeDragState.indicator = {
+      x: Math.round(pos.x - 10),
+      y: Math.round(pos.y - NODE_GAP / 2),
+      w: Math.round(size.w + 20),
+    };
+  } else if (others.length) {
+    const ref = others[others.length - 1]!;
+    const entryIndex = ruleEntries.value.findIndex((item) => item.entry.id === ref.entry.id);
+    const pos = positions[ref.entry.id] ?? defaultPosition(entryIndex);
+    const size = nodeSizes[ref.entry.id] ?? { w: NODE_W, h: 114 };
+    edgeDragState.indicator = {
+      x: Math.round(pos.x - 10),
+      y: Math.round(pos.y + size.h + NODE_GAP / 2),
+      w: Math.round(size.w + 20),
+    };
+  } else {
+    edgeDragState.indicator = null;
+  }
+}
+
+function onEdgePointerDown(edge: CanvasEdge, event: PointerEvent) {
+  if (event.button !== 0 || !edge.draggable || !edge.targetRuleId) return;
+  event.preventDefault();
+  cancelContextMenuIfOpen();
+  cancelLongPress();
+  const movable = movableRuleEntries.value;
+  const originalIndex = movable.findIndex((rule) => rule.entry.id === edge.targetRuleId);
+  if (originalIndex < 0) return;
+  edgeDrag = {
+    ruleId: edge.targetRuleId,
+    pointerId: event.pointerId,
+    originalIndex,
+    targetIndex: originalIndex,
+  };
+  edgeDragState.active = true;
+  edgeDragState.ruleId = edge.targetRuleId;
+  edgeDragState.targetIndex = originalIndex;
+  updateEdgeDragIndicator(event.clientY);
+  window.addEventListener("pointermove", onEdgePointerMove);
+  window.addEventListener("pointerup", onEdgePointerUp);
+  window.addEventListener("pointercancel", onEdgePointerUp);
+}
+
+function onEdgePointerMove(event: PointerEvent) {
+  if (!edgeDrag || event.pointerId !== edgeDrag.pointerId) return;
+  event.preventDefault();
+  updateEdgeDragIndicator(event.clientY);
+}
+
+function stopEdgeDrag() {
+  edgeDrag = null;
+  edgeDragState.active = false;
+  edgeDragState.ruleId = null;
+  edgeDragState.indicator = null;
+  window.removeEventListener("pointermove", onEdgePointerMove);
+  window.removeEventListener("pointerup", onEdgePointerUp);
+  window.removeEventListener("pointercancel", onEdgePointerUp);
+}
+
+function reorderRuleByMovableIndex(ruleId: string, insertAt: number) {
+  const movable = movableRuleEntries.value;
+  const currentIndex = movable.findIndex((rule) => rule.entry.id === ruleId);
+  if (currentIndex < 0) return;
+  const others = movable.filter((rule) => rule.entry.id !== ruleId);
+  const clamped = Math.max(0, Math.min(insertAt, others.length));
+  if (clamped === currentIndex) return;
+  const ordered = [...others.slice(0, clamped), movable[currentIndex]!, ...others.slice(clamped)];
+  const slotIndices = movable.map((rule) =>
+    entries.value.findIndex((entry) => entry.id === rule.entry.id),
+  );
+  if (slotIndices.some((entryIndex) => entryIndex < 0)) return;
+  pushHistory();
+  slotIndices.forEach((entryIndex, index) => {
+    entries.value[entryIndex] = ordered[index]!.entry;
+  });
+  commitEntries();
+  void nextTick(() => {
+    if (!manualLayout.value) autoLayout();
+    else ensurePositions();
+    measureNodes();
+  });
+  emit("notify", t("已调整规则顺序"), "ok");
+}
+
+function onEdgePointerUp(event: PointerEvent) {
+  if (!edgeDrag || event.pointerId !== edgeDrag.pointerId) return;
+  const { ruleId, targetIndex } = edgeDrag;
+  stopEdgeDrag();
+  reorderRuleByMovableIndex(ruleId, targetIndex);
+}
 
 function fitView() {
   void nextTick(() => {
@@ -897,6 +1080,22 @@ function fitView() {
 function resetLayout() {
   autoLayout();
   void nextTick(() => fitView());
+}
+
+function toggleFullscreen() {
+  fullscreen.value = !fullscreen.value;
+  cancelContextMenuIfOpen();
+  void nextTick(() => {
+    updateViewportSize();
+    measureNodes();
+  });
+}
+
+function onFullscreenKeydown(event: KeyboardEvent) {
+  if (!fullscreen.value || event.key !== "Escape") return;
+  if (contextMenu.open || helpOpen.value) return;
+  event.preventDefault();
+  toggleFullscreen();
 }
 
 function focusNode(id: string) {
@@ -947,6 +1146,7 @@ function stopCanvasPan() {
 
 function onNodePointerDown(id: string, event: PointerEvent) {
   if (event.button !== 0) return;
+  bringNodeToFront(id);
   const target = event.target as HTMLElement | null;
   if (target?.closest("button, a, input, textarea, select")) return;
   const fromTouch = event.pointerType === "touch";
@@ -1158,6 +1358,7 @@ function onCanvasContextMenu(event: MouseEvent) {
   const nodeEl = target?.closest<HTMLElement>("[data-node-id]");
   const nodeId = nodeEl?.dataset.nodeId;
   if (nodeId) {
+    bringNodeToFront(nodeId);
     openContextMenu(event.clientX, event.clientY, "rule", nodeId);
   } else {
     openContextMenu(event.clientX, event.clientY, "canvas", null);
@@ -1644,6 +1845,12 @@ const ruleFormTargetDefined = computed(() => {
   const target = ruleForm.target.trim();
   return !target || builderTargets.value.includes(target);
 });
+const ruleFormTargetOptions = computed(() => {
+  const values = [...builderTargets.value];
+  const current = ruleForm.target.trim();
+  if (current && !values.includes(current)) values.push(current);
+  return values.map((value) => ({ value, label: value }));
+});
 const ruleFormTargetChips = computed(() => builderTargets.value.slice(0, 10));
 
 watch(
@@ -1688,6 +1895,7 @@ function loadRuleFormFrom(rule: { parsed: ParsedRule } | null) {
 }
 
 function selectRule(id: string) {
+  bringNodeToFront(id);
   selectedRuleId.value = id;
   selectedGroupIndex.value = null;
   selectedProviderIndex.value = null;
@@ -2247,11 +2455,14 @@ onMounted(async () => {
     viewportObserver.observe(viewportRef.value);
   }
   window.addEventListener("resize", scheduleMeasure, { passive: true });
+  window.addEventListener("keydown", onFullscreenKeydown);
 });
 
 onBeforeUnmount(() => {
   cancelLongPress();
   closeContextMenu();
+  stopEdgeDrag();
+  window.removeEventListener("keydown", onFullscreenKeydown);
   viewportObserver?.disconnect();
   viewportObserver = null;
   window.removeEventListener("resize", scheduleMeasure);
@@ -2267,7 +2478,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="st-rule-canvas-editor">
+  <div class="st-rule-canvas-editor" :class="{ 'is-fullscreen': fullscreen }">
     <div class="st-rule-workbench" :class="{ 'has-inspector': inspectorOpen }">
       <aside class="st-rule-sidebar">
         <div class="st-sidebar-tabs" role="tablist" :aria-label="t('规则编辑视图')">
@@ -2298,7 +2509,7 @@ onBeforeUnmount(() => {
                 <Plus class="h-3.5 w-3.5" />
                 {{ t("添加一条规则") }}
               </UiButton>
-              <p class="st-touch-tip">{{ t("长按画布或规则卡片可打开快捷菜单") }}</p>
+              <p class="st-touch-tip">{{ t("长按画布或卡片打开菜单，拖动连线可排序") }}</p>
             </section>
 
             <section class="st-sidebar-section">
@@ -2496,6 +2707,18 @@ onBeforeUnmount(() => {
             <RotateCcw class="h-3.5 w-3.5" />
             {{ t("自动整理") }}
           </UiButton>
+          <button
+            type="button"
+            class="st-canvas-tool-btn st-canvas-tool-fullscreen"
+            :class="{ 'is-active': fullscreen }"
+            :title="fullscreen ? t('退出全屏') : t('全屏')"
+            :aria-label="fullscreen ? t('退出全屏') : t('全屏')"
+            :aria-pressed="fullscreen"
+            @click="toggleFullscreen"
+          >
+            <Shrink v-if="fullscreen" class="h-4 w-4" />
+            <Expand v-else class="h-4 w-4" />
+          </button>
           <UiButton :variant="sourceMode ? 'primary' : 'quiet'" size="sm" @click="toggleSourceMode">
             <SquareCode class="h-3.5 w-3.5" />
             {{ sourceMode ? t("画布模式") : t("源码模式") }}
@@ -2531,8 +2754,43 @@ onBeforeUnmount(() => {
                 <path d="M0,0 L8,4 L0,8 z" fill="var(--st-line-2)" />
               </marker>
             </defs>
-            <path v-for="edge in canvasEdges" :key="edge.key" :d="edge.d" marker-end="url(#st-rule-canvas-arrow)" />
+            <template v-for="edge in canvasEdges" :key="edge.key">
+              <path
+                v-if="edge.draggable"
+                class="st-canvas-edge-hit"
+                :class="{ 'is-active': edgeDragState.active && edgeDragState.ruleId === edge.targetRuleId }"
+                :d="edge.d"
+                :stroke-width="24 / zoom"
+                @pointerdown.stop="onEdgePointerDown(edge, $event)"
+              />
+              <path
+                class="st-canvas-edge-line"
+                :class="{ 'is-active': edgeDragState.active && edgeDragState.ruleId === edge.targetRuleId }"
+                :d="edge.d"
+                marker-end="url(#st-rule-canvas-arrow)"
+              />
+            </template>
           </svg>
+
+          <button
+            v-for="edge in draggableEdges"
+            :key="`handle-${edge.key}`"
+            type="button"
+            class="st-canvas-edge-handle"
+            :class="{ 'is-active': edgeDragState.active && edgeDragState.ruleId === edge.targetRuleId }"
+            :style="{
+              left: edge.handleX + 'px',
+              top: edge.handleY + 'px',
+              transform: `translate(-50%, -50%) scale(${1 / zoom})`,
+            }"
+            :title="t('拖动连线调整第 {index} 条规则顺序', { index: edgeTargetNumber(edge) })"
+            :aria-label="t('拖动连线调整第 {index} 条规则顺序', { index: edgeTargetNumber(edge) })"
+            @pointerdown.stop="onEdgePointerDown(edge, $event)"
+            @click.prevent
+            @contextmenu.prevent
+          >
+            <GripVertical class="h-3.5 w-3.5" />
+          </button>
 
           <div class="st-canvas-entry-node" data-canvas-node>
             <span class="st-canvas-entry-icon" aria-hidden="true"><Target class="h-4 w-4" /></span>
@@ -2559,6 +2817,7 @@ onBeforeUnmount(() => {
                 'has-error': rule.errors.length > 0 || !rule.parsed.valid,
                 'has-warning': rule.warnings.length > 0 && rule.errors.length === 0 && rule.parsed.valid,
                 'is-dragging': draggingNodeId === rule.entry.id,
+                'is-edge-moving': edgeDragState.active && edgeDragState.ruleId === rule.entry.id,
               },
             ]"
             :style="nodeStyle(rule.entry.id)"
@@ -2625,10 +2884,21 @@ onBeforeUnmount(() => {
               <small>{{ t("最后一条规则必须是 MATCH 或 FINAL，点击添加") }}</small>
             </span>
           </button>
+
+          <div
+            v-if="edgeDragState.indicator"
+            class="st-canvas-drop-indicator"
+            :style="{
+              left: edgeDragState.indicator.x + 'px',
+              top: edgeDragState.indicator.y + 'px',
+              width: edgeDragState.indicator.w + 'px',
+            }"
+            aria-hidden="true"
+          />
         </div>
 
         <div v-if="!sourceMode" class="st-canvas-hint">
-          {{ t("拖动平移 · Ctrl 滚轮缩放 · 右键卡片快捷操作") }}
+          {{ t("拖动平移 · 滚轮缩放 · 拖线排序 · 右键菜单") }}
         </div>
 
         <div class="st-canvas-status" @pointerdown.stop @wheel.stop>
@@ -2752,17 +3022,12 @@ onBeforeUnmount(() => {
               </div>
               <div>
                 <label class="st-label st-label--required">{{ t("命中后交给") }}</label>
-                <el-select
+                <UiSelect
                   v-model="ruleForm.target"
-                  class="st-el-select w-full"
-                  filterable
-                  allow-create
-                  default-first-option
-                  :placeholder="t('选择或输入策略 / 策略组')"
+                  :options="ruleFormTargetOptions"
+                  :placeholder="t('选择策略或策略组')"
                   :aria-label="t('命中后交给')"
-                >
-                  <el-option v-for="target in builderTargets" :key="target" :label="target" :value="target" />
-                </el-select>
+                />
                 <div class="st-target-quick">
                   <button
                     v-for="target in ruleFormTargetChips"
@@ -2979,6 +3244,19 @@ onBeforeUnmount(() => {
 <style scoped>
 .st-rule-canvas-editor {
   min-width: 0;
+}
+@media (min-width: 1024px) {
+  .st-rule-canvas-editor {
+    display: flex;
+    flex: 1 1 0;
+    flex-direction: column;
+    min-height: 0;
+  }
+  .st-rule-workbench {
+    flex: 1 1 0;
+    height: auto;
+    min-height: 360px;
+  }
 }
 .st-rule-workbench {
   position: relative;
@@ -3351,12 +3629,87 @@ onBeforeUnmount(() => {
   overflow: visible;
   pointer-events: none;
 }
-.st-canvas-edges path {
+.st-canvas-edge-line {
   fill: none;
   stroke: var(--st-line-2);
   stroke-width: 2;
   stroke-linecap: round;
   opacity: 0.9;
+  transition:
+    stroke var(--st-t-fast) var(--st-ease),
+    opacity var(--st-t-fast) var(--st-ease);
+}
+.st-canvas-edge-hit {
+  fill: none;
+  stroke: transparent;
+  pointer-events: stroke;
+  cursor: grab;
+  touch-action: none;
+}
+.st-canvas-edge-hit:hover + .st-canvas-edge-line,
+.st-canvas-edge-line.is-active {
+  stroke: var(--st-brand);
+  stroke-width: 2.5;
+  opacity: 1;
+}
+.st-canvas-edge-hit.is-active {
+  cursor: grabbing;
+}
+.st-canvas-edge-handle {
+  position: absolute;
+  z-index: 4;
+  display: none;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid var(--st-line);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--st-bg) 94%, transparent);
+  color: var(--st-ink-2);
+  box-shadow: var(--st-shadow-1);
+  cursor: grab;
+  touch-action: none;
+}
+.st-canvas-edge-handle.is-active {
+  border-color: var(--st-brand);
+  color: var(--st-brand-text);
+  box-shadow: 0 0 0 3px var(--st-brand-soft);
+}
+.st-canvas-drop-indicator {
+  position: absolute;
+  z-index: 900;
+  height: 4px;
+  border-radius: 999px;
+  background: var(--st-brand);
+  box-shadow: 0 0 0 4px var(--st-brand-soft);
+  pointer-events: none;
+}
+.st-canvas-drop-indicator::before,
+.st-canvas-drop-indicator::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--st-brand);
+  transform: translateY(-50%);
+}
+.st-canvas-drop-indicator::before {
+  left: -1px;
+}
+.st-canvas-drop-indicator::after {
+  right: -1px;
+}
+.st-canvas-tool-btn.is-active {
+  background: var(--st-brand-soft);
+  color: var(--st-brand-text);
+}
+.st-canvas-node.is-edge-moving {
+  opacity: 0.55;
+  outline: 2px dashed var(--st-brand);
+  outline-offset: 2px;
 }
 .st-canvas-toolbar {
   position: absolute;
@@ -4429,6 +4782,61 @@ onBeforeUnmount(() => {
 @media (prefers-reduced-motion: reduce) {
   .st-canvas-context-menu {
     animation: none;
+  }
+}
+
+/* 桌面端画布填满主内容区剩余高度；全屏时占据整个视口 */
+@media (min-width: 1024px) {
+  .st-rule-workbench {
+    flex: 1 1 0;
+    height: auto;
+    min-height: 360px;
+  }
+}
+@media (hover: none) and (pointer: coarse) {
+  .st-canvas-edge-handle {
+    display: grid;
+  }
+}
+.st-rule-canvas-editor.is-fullscreen {
+  position: fixed;
+  inset: 0;
+  z-index: 1500;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
+  overflow: hidden;
+  background: var(--st-canvas);
+}
+.st-rule-canvas-editor.is-fullscreen .st-rule-workbench {
+  flex: 1 1 0;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+@media (max-width: 1023px) {
+  .st-rule-canvas-editor.is-fullscreen .st-rule-sidebar {
+    max-height: min(300px, 36dvh);
+  }
+  .st-rule-canvas-editor.is-fullscreen .st-sidebar-scroll {
+    max-height: min(236px, 28dvh);
+  }
+  .st-rule-canvas-editor.is-fullscreen .st-rule-canvas-shell {
+    flex: 1 1 0;
+    height: auto;
+    min-height: 0;
+  }
+}
+@media (max-width: 639px) {
+  .st-rule-canvas-editor.is-fullscreen .st-rule-sidebar {
+    max-height: min(262px, 34dvh);
+  }
+  .st-rule-canvas-editor.is-fullscreen .st-sidebar-scroll {
+    max-height: min(198px, 24dvh);
   }
 }
 

@@ -919,6 +919,22 @@ defineExpose({ isDirty });
   gap: 12px;
 }
 
+@media (min-width: 1024px) {
+  .st-rule-editor {
+    flex: 1 1 0;
+    min-height: 0;
+  }
+
+  .st-rule-editor-bar {
+    flex: none;
+  }
+
+  .st-rule-editor :deep(.st-rule-canvas-editor) {
+    flex: 1 1 0;
+    min-height: 0;
+  }
+}
+
 .st-rule-editor-bar {
   display: flex;
   flex-wrap: wrap;

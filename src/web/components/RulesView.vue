@@ -353,7 +353,10 @@ onMounted(() => {
 </script>
 
 <template>
-  <div class="st-page" :class="{ 'st-page--fill st-page--list': mode === 'list' }">
+  <div
+    class="st-page"
+    :class="{ 'st-page--fill st-page--list': mode === 'list', 'st-rule-editor-host': mode === 'editor' }"
+  >
     <UiPageLoading v-if="!ready" :label="t('正在加载转换规则...')" />
     <template v-else-if="mode === 'list'">
       <section v-if="!publicRulesEnabled" class="st-service-banner" role="status">
@@ -705,3 +708,12 @@ onMounted(() => {
     />
   </div>
 </template>
+
+<style scoped>
+@media (min-width: 1024px) {
+  .st-rule-editor-host {
+    flex: 1 1 0;
+    min-height: 0;
+  }
+}
+</style>
