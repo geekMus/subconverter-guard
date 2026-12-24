@@ -566,7 +566,6 @@ onMounted(async () => {
           <span class="pub-brand-name">{{ brandName }}</span>
         </a>
         <div class="pub-topbar-actions">
-          <el-button link class="pub-reset-btn" :icon="RefreshCw" @click="resetForm">{{ t("重置") }}</el-button>
           <LocaleToggle />
           <el-button
             class="pub-theme-btn"
@@ -584,6 +583,9 @@ onMounted(async () => {
         <el-card shadow="never" class="pub-card pub-form-card">
           <div class="pub-card-head">
             <h2>{{ t("订阅转换工具") }}</h2>
+            <el-button link class="pub-reset-btn" :icon="RefreshCw" @click="resetForm">
+              {{ t("重置") }}
+            </el-button>
           </div>
           <form class="pub-form" novalidate @submit.prevent="generateRecommended">
             <div class="pub-field pub-field--source">
