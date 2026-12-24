@@ -2316,16 +2316,16 @@
     "en": "Backend response is not valid UTF-8 text"
   },
   {
-    "zh": "还原后仍残留假回调凭证",
-    "en": "Placeholder callback token remains after restore"
+    "zh": "还原后仍残留假回调凭证 {token}（第 {line} 行第 {column} 列）",
+    "en": "Placeholder callback token {token} remains after restore (line {line}, column {column})"
   },
   {
-    "zh": "还原后仍残留假值标记",
-    "en": "Placeholder markers remain after restore"
+    "zh": "还原后仍残留假值标记 {token}（第 {line} 行第 {column} 列）",
+    "en": "Placeholder marker {token} remains after restore (line {line}, column {column})"
   },
   {
-    "zh": "还原后仍残留假凭据",
-    "en": "Placeholder credentials remain after restore"
+    "zh": "还原后仍残留假凭据 {token}（第 {line} 行第 {column} 列）",
+    "en": "Placeholder credential {token} remains after restore (line {line}, column {column})"
   },
   {
     "zh": "还原 JSON 输出失败",

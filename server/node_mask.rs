@@ -24,6 +24,10 @@ pub const MASK_CALLBACK_PREFIX: &str = "/__sg/f/";
 pub const MASK_SUPPORTED_PATH: &str = "/sub";
 const MASK_UNSUPPORTED_PATHS: &[&str] = &["/sub2clashr", "/surge2clash", "/convert"];
 
+/// 所有文本型脱敏占位符统一使用的前缀，便于在还原失败或后端日志中快速检索定位。
+const MASK_PLACEHOLDER_PREFIX: &str = "sgmask";
+/// `sgmask` 的十六进制表示（按 UUID 8-4 分组），让假 UUID 保持合法形态同时具有统一可检索前缀。
+const UUID_MARKER_PREFIX: &str = "73676d61-736b";
 const MAX_SOURCE_BYTES: usize = 4 * 1024 * 1024;
 const MAX_TOTAL_FAKE_BYTES: usize = 8 * 1024 * 1024;
 const MAX_NODES: usize = 3000;
@@ -715,7 +719,7 @@ impl Sanitizer {
     fn next_token(&mut self, kind: char) -> String {
         let id = self.next_id;
         self.next_id = self.next_id.saturating_add(1);
-        format!("sgm{}-{}{}", self.map.nonce, kind, id)
+        format!("{MASK_PLACEHOLDER_PREFIX}-{}-{}{}", self.map.nonce, kind, id)
     }
 
     fn remember_scrub(&mut self, real: &str, fake: &str) {
@@ -810,12 +814,11 @@ impl Sanitizer {
         let id = self.next_id;
         self.next_id = self.next_id.saturating_add(1);
         let fake = format!(
-            "{}-{:04x}-4{:03x}-8{:03x}-{:012x}",
+            "{UUID_MARKER_PREFIX}-4{:03x}-8{:03x}-{}{:04x}",
+            id & 0x0fff,
+            (id >> 12) & 0x0fff,
             self.map.nonce,
             id & 0xffff,
-            id & 0x0fff,
-            id & 0x0fff,
-            id
         );
         self.map.uuids.insert(fake.clone(), trimmed.to_string());
         self.map.uuid_by_real.insert(trimmed.to_string(), fake.clone());
@@ -877,7 +880,7 @@ impl Sanitizer {
         self.map.scrub.dedup_by(|a, b| a.0 == b.0);
         self.map.host_ports.sort_by_key(|a| std::cmp::Reverse(a.0.len()));
         self.map.host_ports.dedup_by(|a, b| a.0 == b.0);
-        self.map.host_prefix = format!("sgm{}-h", self.map.nonce);
+        self.map.host_prefix = format!("{MASK_PLACEHOLDER_PREFIX}-{}-h", self.map.nonce);
         self.map.host_port_map = self
             .map
             .host_ports
@@ -2812,29 +2815,32 @@ impl ResponseRestorer {
                 restored = restored.replace(&encoded_fake, &encoded_real);
             }
             let token = fake_url.rsplit('/').next().unwrap_or("");
-            if token.len() >= 16 && restored.contains(token) {
-                return Err("还原后仍残留假回调凭证".into());
+            if token.len() >= 16
+                && let Some(offset) = restored.find(token)
+            {
+                let (line, column) = line_col_of(&restored, offset);
+                return Err(format!(
+                    "还原后仍残留假回调凭证 {token}（第 {line} 行第 {column} 列）"
+                ));
             }
         }
         if callback_hits > 0 {
             self.stats.borrow_mut().record_callbacks(callback_hits);
         }
-        if restored.contains(&format!("sgm{}", self.map.nonce)) {
-            return Err("还原后仍残留假值标记".into());
+        let marker = format!("{MASK_PLACEHOLDER_PREFIX}-{}", self.map.nonce);
+        if let Some((token, offset)) = find_residual_marker(&restored, &marker) {
+            let (line, column) = line_col_of(&restored, offset);
+            return Err(format!(
+                "还原后仍残留假值标记 {token}（第 {line} 行第 {column} 列）"
+            ));
         }
-        if !self.map.uuids.is_empty() && restored.contains(self.map.nonce.as_str()) {
-            let nonce = self.map.nonce.as_str();
-            let mut search_from = 0usize;
-            while let Some(rel) = restored[search_from..].find(nonce) {
-                let start = search_from + rel;
-                if start + 36 <= restored.len()
-                    && let Some(candidate) = restored.get(start..start + 36)
-                    && self.map.uuids.contains_key(candidate)
-                {
-                    return Err("还原后仍残留假凭据".into());
-                }
-                search_from = start + nonce.len().max(1);
-            }
+        if !self.map.uuids.is_empty()
+            && let Some((token, offset)) = find_residual_uuid(&restored, &self.map.uuids)
+        {
+            let (line, column) = line_col_of(&restored, offset);
+            return Err(format!(
+                "还原后仍残留假凭据 {token}（第 {line} 行第 {column} 列）"
+            ));
         }
         self.stats.borrow_mut().verified = true;
         Ok(restored.into_bytes())
@@ -3035,7 +3041,11 @@ impl ResponseRestorer {
             let lower = k.to_ascii_lowercase();
             let decoded_val = decode_base64_loose(v).map(|b| String::from_utf8_lossy(&b).to_string());
             let new_v = match decoded_val {
-                Some(val) if !val.is_empty() && (val.contains(&format!("sgm{}", self.map.nonce)) || val.contains(&self.map.nonce)) => {
+                Some(val)
+                    if !val.is_empty()
+                        && (val.contains(&format!("{MASK_PLACEHOLDER_PREFIX}-{}", self.map.nonce))
+                            || val.contains(&self.map.nonce)) =>
+                {
                     let restored = self.restore_line_text(&val);
                     if matches!(lower.as_str(), "remarks" | "obfsparam" | "protoparam" | "group") {
                         base64_encode_url_safe(restored.as_bytes())
@@ -3153,7 +3163,7 @@ impl ResponseRestorer {
             &self.map.nonce,
             stats,
         );
-        out = replace_uuid_tokens(&out, &self.map.uuids, &self.map.nonce, stats);
+        out = replace_uuid_tokens(&out, &self.map.uuids, stats);
         out
     }
 }
@@ -3192,7 +3202,7 @@ fn replace_marker_tokens(
     if map.is_empty() {
         return input.to_string();
     }
-    let needle = format!("sgm{nonce}-");
+    let needle = format!("{MASK_PLACEHOLDER_PREFIX}-{nonce}-");
     let mut out = String::with_capacity(input.len());
     let mut pos = 0usize;
     while let Some(rel) = input[pos..].find(&needle) {
@@ -3236,16 +3246,14 @@ fn replace_marker_tokens(
 fn replace_uuid_tokens(
     input: &str,
     map: &HashMap<String, String>,
-    nonce: &str,
     stats: &mut RestoreStats,
 ) -> String {
     if map.is_empty() {
         return input.to_string();
     }
-    let bytes = input.as_bytes();
     let mut out = String::with_capacity(input.len());
     let mut pos = 0usize;
-    while let Some(rel) = input[pos..].find(nonce) {
+    while let Some(rel) = input[pos..].find(UUID_MARKER_PREFIX) {
         let start = pos + rel;
         out.push_str(&input[pos..start]);
         if start + 36 <= input.len() {
@@ -3266,20 +3274,60 @@ fn replace_uuid_tokens(
                 continue;
             }
         }
-        out.push(nonce_char(input, start));
-        pos = start + nonce_char_len(input, start);
-        let _ = bytes;
+        out.push_str(UUID_MARKER_PREFIX);
+        pos = start + UUID_MARKER_PREFIX.len();
     }
     out.push_str(&input[pos..]);
     out
 }
 
-fn nonce_char(input: &str, idx: usize) -> char {
-    input[idx..].chars().next().unwrap_or('\0')
+fn line_col_of(text: &str, byte_idx: usize) -> (usize, usize) {
+    let idx = byte_idx.min(text.len());
+    let before = &text[..idx];
+    let line = before.bytes().filter(|b| *b == b'\n').count() + 1;
+    let line_start = before.rfind('\n').map(|i| i + 1).unwrap_or(0);
+    let column = text[line_start..idx].chars().count() + 1;
+    (line, column)
 }
 
-fn nonce_char_len(input: &str, idx: usize) -> usize {
-    input[idx..].chars().next().map(char::len_utf8).unwrap_or(1)
+fn find_residual_marker(text: &str, needle: &str) -> Option<(String, usize)> {
+    if needle.is_empty() {
+        return None;
+    }
+    let start = text.find(needle)?;
+    let bytes = text.as_bytes();
+    let mut end = start + needle.len();
+    while end < bytes.len()
+        && (bytes[end].is_ascii_alphanumeric() || matches!(bytes[end], b'-' | b'_' | b'.'))
+    {
+        end += 1;
+    }
+    Some((text[start..end].to_string(), start))
+}
+
+fn find_residual_uuid(
+    text: &str,
+    uuids: &HashMap<String, String>,
+) -> Option<(String, usize)> {
+    let mut search_from = 0usize;
+    while let Some(rel) = text[search_from..].find(UUID_MARKER_PREFIX) {
+        let start = search_from + rel;
+        if start + 36 <= text.len() {
+            let candidate = &text[start..start + 36];
+            let shape_ok = candidate.as_bytes().iter().enumerate().all(|(i, b)| {
+                if matches!(i, 8 | 13 | 18 | 23) {
+                    *b == b'-'
+                } else {
+                    b.is_ascii_hexdigit()
+                }
+            });
+            if shape_ok && uuids.contains_key(candidate) {
+                return Some((candidate.to_string(), start));
+            }
+        }
+        search_from = start + UUID_MARKER_PREFIX.len();
+    }
+    None
 }
 
 fn base64_encode_with(input: &[u8], table: &[u8; 64], pad: bool) -> String {
@@ -4383,7 +4431,9 @@ mod tests {
         assert!(details.iter().all(|item| {
             let placeholder = item["placeholder"].as_str().unwrap_or("");
             let trimmed = placeholder.trim_start_matches('/');
-            trimmed.starts_with("sgm") || trimmed.chars().all(|c| c.is_ascii_digit())
+            trimmed.starts_with(&format!("{MASK_PLACEHOLDER_PREFIX}-"))
+                || trimmed.starts_with(UUID_MARKER_PREFIX)
+                || trimmed.chars().all(|c| c.is_ascii_digit())
         }));
         assert!(details
             .iter()
@@ -4435,6 +4485,81 @@ mod tests {
             .unwrap();
         assert_eq!(legacy_hop.status(), StatusCode::OK);
         assert_eq!(sub_hits.load(Ordering::SeqCst), 2);
+    }
+
+    #[test]
+    fn placeholders_use_unified_prefix_and_report_residual_location() {
+        let real_uuid = "11111111-2222-3333-4444-555555555555";
+        let mut sanitizer = Sanitizer::new();
+        let host = sanitizer.fake_host("real-node.example.com");
+        let port = sanitizer.fake_port(443);
+        let uuid = sanitizer.fake_uuid(real_uuid);
+        let secret = sanitizer.fake_generic("real-secret-pass");
+        let path = sanitizer.fake_path("/secret-ws");
+        sanitizer.record_node(Some(&host), Some(port)).unwrap();
+        let prefix = format!("{MASK_PLACEHOLDER_PREFIX}-");
+        assert!(host.starts_with(&prefix), "host {host}");
+        assert!(secret.starts_with(&prefix), "secret {secret}");
+        assert!(path.starts_with(&format!("/{prefix}")), "path {path}");
+        assert!(uuid.starts_with(UUID_MARKER_PREFIX), "uuid {uuid}");
+        assert_eq!(uuid.len(), 36);
+        assert_eq!(uuid.as_bytes()[8], b'-');
+        assert_eq!(uuid.as_bytes()[13], b'-');
+        assert_eq!(uuid.as_bytes()[18], b'-');
+        assert_eq!(uuid.as_bytes()[23], b'-');
+        let (_, map) = sanitizer.finish_map().unwrap();
+        let nonce = map.nonce.clone();
+        let restorer = ResponseRestorer {
+            map,
+            callback_replacements: Vec::new(),
+            userinfo: None,
+            stats: RefCell::new(RestoreStats::default()),
+        };
+        let fake_body = format!(
+            "proxies:\n  - name: A\n    server: {host}\n    port: {port}\n    uuid: {uuid}\n    auth: {secret}\n    path: {path}\n"
+        );
+        let restored = restorer.restore_text_body(fake_body.as_bytes()).unwrap();
+        let restored_text = String::from_utf8(restored).unwrap();
+        assert!(restored_text.contains("real-node.example.com"));
+        assert!(restored_text.contains(real_uuid));
+        assert!(restored_text.contains("real-secret-pass"));
+        assert!(restored_text.contains("/secret-ws"));
+        assert!(!restored_text.contains(&prefix));
+        assert!(!restored_text.contains(UUID_MARKER_PREFIX));
+
+        let leftover = format!("{prefix}{nonce}-unknown");
+        let residual_body = format!("first line\n  server: {leftover}\n");
+        let err = restorer
+            .restore_text_body(residual_body.as_bytes())
+            .expect_err("residual marker should fail closed");
+        assert!(err.contains(&leftover), "error should contain residual token: {err}");
+        assert!(err.contains("第 2 行"), "error should contain line: {err}");
+        assert!(err.contains("第 11 列"), "error should contain column: {err}");
+
+        let callback_token = ["callback", "token", "abc123"].concat();
+        let mut callback_sanitizer = Sanitizer::new();
+        let callback_host = callback_sanitizer.fake_host("callback.example.com");
+        let callback_port = callback_sanitizer.fake_port(8443);
+        callback_sanitizer
+            .record_node(Some(&callback_host), Some(callback_port))
+            .unwrap();
+        let (_, callback_map) = callback_sanitizer.finish_map().unwrap();
+        let callback_restorer = ResponseRestorer {
+            map: callback_map,
+            callback_replacements: vec![(
+                format!("http://node-mask.invalid/__sg/f/{callback_token}"),
+                "http://real.example.com/sub".into(),
+            )],
+            userinfo: None,
+            stats: RefCell::new(RestoreStats::default()),
+        };
+        let callback_body = format!("first line\n  url: http://real.example.com/api/{callback_token}\n");
+        let callback_err = callback_restorer
+            .restore_text_body(callback_body.as_bytes())
+            .expect_err("residual callback token should fail closed");
+        assert!(callback_err.contains(&callback_token), "{callback_err}");
+        assert!(callback_err.contains("第 2 行"), "{callback_err}");
+        assert!(callback_err.contains("第 36 列"), "{callback_err}");
     }
 
 }

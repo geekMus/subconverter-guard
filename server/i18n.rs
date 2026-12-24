@@ -319,6 +319,10 @@ mod tests {
                 localize("blacklist 条目无效：IP 地址格式不正确"),
                 "Invalid blacklist entry: Invalid IP address format"
             );
+            assert_eq!(
+                localize("还原后仍残留假值标记 sgm-abc123（第 2 行第 11 列）"),
+                "Placeholder marker sgm-abc123 remains after restore (line 2, column 11)"
+            );
             assert_eq!(localize("Untouched English text"), "Untouched English text");
         });
     }
