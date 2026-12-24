@@ -2654,6 +2654,8 @@ onMounted(() => {
             filterable
             allow-create
             default-first-option
+            :show-arrow="false"
+            :offset="8"
             :aria-label="t('分组')"
             :placeholder="t('选择或输入新分组名称')"
           >

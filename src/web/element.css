@@ -319,6 +319,11 @@ html.dark {
   }
 }
 
+/* 弹出层统一无箭头，所有下拉与气泡弹层保持圆角卡片样式 */
+.el-popper .el-popper__arrow {
+  display: none !important;
+}
+
 /* Element Plus table */
 .st-data-table {
   display: flex;

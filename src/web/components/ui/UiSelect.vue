@@ -43,6 +43,8 @@ function handleUpdate(value: string | number | boolean | undefined) {
     :model-value="internalValue"
     :placeholder="placeholder"
     :disabled="disabled"
+    :show-arrow="false"
+    :offset="8"
     :aria-label="ariaLabel || undefined"
     @update:model-value="handleUpdate"
   >
