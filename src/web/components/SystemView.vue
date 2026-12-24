@@ -886,7 +886,6 @@ onMounted(() => {
           :loading="auditLoading && auditItems.length === 0"
           :skeleton-rows="3"
           :empty="!auditLoading && auditItems.length === 0"
-          column-resize-key="audit-logs"
         >
           <template #cell-time="{ row: item }">{{ formatTime(item.ts) }}</template>
           <template #cell-action="{ row: item }">
@@ -943,7 +942,6 @@ onMounted(() => {
           :page-size="auditPageSize"
           :unit="t('条记录')"
           :disabled="auditLoading"
-          column-resize-key="audit-logs"
           @update:page="onAuditPageChange"
           @update:page-size="onAuditPageSizeChange"
         />

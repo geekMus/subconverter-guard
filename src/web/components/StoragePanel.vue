@@ -5,7 +5,6 @@ import { Database, RefreshCw, Trash2 } from "lucide-vue-next";
 import { computed, onMounted, ref } from "vue";
 import { api } from "../api";
 import { formatBytes, formatInterval, formatTime } from "../format";
-import ColumnWidthResetButton from "./ui/ColumnWidthResetButton.vue";
 import ConfirmDialog from "./ui/ConfirmDialog.vue";
 import DataTable from "./ui/DataTable.vue";
 import MobileCard from "./ui/MobileCard.vue";
@@ -339,13 +338,10 @@ onMounted(() => {
         <span class="st-head-icon st-head-icon--amber"><Database class="h-3.5 w-3.5" /></span>
         <h3 class="st-section-title">{{ t("存储与数据") }}</h3>
       </div>
-      <div class="flex shrink-0 flex-wrap items-center justify-end gap-2">
-        <ColumnWidthResetButton column-resize-key="storage" />
-        <UiButton :disabled="loading" @click="loadOverview" variant="quiet" size="sm" class="shrink-0">
-          <RefreshCw class="h-3.5 w-3.5" :class="{ 'animate-spin': loading }" />
-          {{ t("刷新") }}
-        </UiButton>
-      </div>
+      <UiButton :disabled="loading" @click="loadOverview" variant="quiet" size="sm" class="shrink-0">
+        <RefreshCw class="h-3.5 w-3.5" :class="{ 'animate-spin': loading }" />
+        {{ t("刷新") }}
+      </UiButton>
     </header>
     <div class="space-y-2.5">
       <p v-if="loadError" class="text-xs text-danger">
@@ -433,7 +429,6 @@ onMounted(() => {
           :rows="storageRows"
           :row-key="(row) => row.key"
           :label="t('存储明细')"
-          column-resize-key="storage"
         >
           <template #cell-item="{ row: table }">
             <div class="flex flex-wrap items-baseline gap-x-2 text-[12px] text-ink">

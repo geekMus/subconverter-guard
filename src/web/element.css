@@ -372,12 +372,6 @@ html.dark {
 .st-data-table .el-table__inner-wrapper::before {
   display: none;
 }
-.st-data-table .el-table__header-wrapper {
-  background: var(--el-table-header-bg-color);
-}
-.st-data-table .el-table .st-data-table__filler-col {
-  pointer-events: none;
-}
 .st-data-table .el-table__body-wrapper {
   min-height: 0;
 }
@@ -389,7 +383,7 @@ html.dark {
   line-height: normal;
 }
 
-/* 列宽拖拽：保留 Element Plus 拖拽逻辑，但隐藏纵向网格线 */
+/* 表格边框：隐藏纵向网格线 */
 .st-data-table .el-table.el-table--border::before,
 .st-data-table .el-table.el-table--border::after,
 .st-data-table .el-table.el-table--border .el-table__inner-wrapper::after {
@@ -397,48 +391,6 @@ html.dark {
 }
 .st-data-table .el-table.el-table--border .el-table__cell {
   border-right: 0;
-}
-.st-data-table .el-table.el-table--border th.el-table__cell {
-  position: relative;
-}
-/* 可调宽列的边界手柄：2px 细线，悬停表头时显现；最后一列与显式禁用列不显示 */
-.st-data-table .el-table.el-table--border th.el-table__cell:not(.st-data-table__no-resize)::before {
-  content: "";
-  position: absolute;
-  top: 0;
-  right: -4px;
-  bottom: 0;
-  z-index: 3;
-  width: 10px;
-  cursor: col-resize;
-}
-.st-data-table .el-table.el-table--border th.el-table__cell:not(.st-data-table__no-resize)::after {
-  content: "";
-  position: absolute;
-  top: 9px;
-  right: 1px;
-  bottom: 9px;
-  width: 2px;
-  border-radius: 999px;
-  background: var(--st-brand);
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity var(--st-t-fast) var(--st-ease);
-}
-.st-data-table .el-table.el-table--border th.el-table__cell:not(.st-data-table__no-resize):hover::after {
-  opacity: 0.85;
-}
-.st-data-table .el-table.el-table--border th.el-table__cell.st-data-table__resizing-column::after {
-  opacity: 1;
-}
-.st-data-table .el-table.el-table--border th.el-table__cell.st-data-table__no-resize::before,
-.st-data-table .el-table.el-table--border th.el-table__cell.st-data-table__no-resize::after {
-  display: none;
-}
-body.st-col-resizing,
-body.st-col-resizing * {
-  cursor: col-resize !important;
-  user-select: none !important;
 }
 .st-data-table .el-table .cell .el-tag.st-pill {
   flex: none;
@@ -1432,22 +1384,6 @@ html.dark {
   border-top: 1px solid var(--st-line);
   color: var(--st-ink-3);
   font-size: 12px;
-}
-.st-table-footer-main {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 6px 10px;
-  min-width: 0;
-  margin-left: auto;
-}
-.st-table-reset-widths {
-  flex: none;
-}
-.st-table-footer .el-button.st-btn.st-table-reset-widths {
-  box-sizing: border-box;
-  height: 28px;
 }
 .st-table-total {
   white-space: nowrap;

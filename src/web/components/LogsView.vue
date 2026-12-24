@@ -670,7 +670,6 @@ onBeforeUnmount(() => {
         fill
         clickable-rows
         row-class="group"
-        column-resize-key="logs"
         @row-click="openDetail"
       >
         <template #cell-time="{ row }">
@@ -839,7 +838,6 @@ onBeforeUnmount(() => {
         :page-size="pageSize"
         :unit="t('条记录')"
         :disabled="loading"
-        column-resize-key="logs"
         @update:page="onPageChange"
         @update:page-size="onPageSizeChange"
       />

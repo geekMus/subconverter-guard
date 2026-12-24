@@ -267,7 +267,6 @@ onMounted(() => {
         :skeleton-rows="4"
         :empty="!loading && filteredRules.length === 0"
         fill
-        column-resize-key="blacklist"
       >
         <template #cell-rule="{ row: rule }">
           <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
@@ -371,7 +370,6 @@ onMounted(() => {
         :page-size="pageSize"
         :unit="t('条规则')"
         :disabled="loading"
-        column-resize-key="blacklist"
         @update:page="page = $event"
         @update:page-size="onPageSizeChange"
       />

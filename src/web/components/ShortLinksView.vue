@@ -626,7 +626,6 @@ onBeforeUnmount(() => {
           fill
           clickable-rows
           row-class="group"
-          column-resize-key="shortlinks"
           @row-click="openDetail"
         >
           <template #cell-code="{ row }">
@@ -753,7 +752,6 @@ onBeforeUnmount(() => {
           :page-size="pageSize"
           :unit="t('条短链')"
           :disabled="loading"
-          column-resize-key="shortlinks"
           @update:page="onPageChange"
           @update:page-size="onPageSizeChange"
         />
