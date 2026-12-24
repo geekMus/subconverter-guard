@@ -151,5 +151,6 @@ export const part11: Record<string, string> = {
   "聚合订阅": "Aggregation Subscriptions",
   "控制 /agg/* 私有聚合订阅链接；关闭后聚合订阅入口返回 404，订阅源与分组配置仍会保留。": "Controls private /agg/* aggregation subscription links; when disabled aggregation entrypoints return 404 while sources and profile settings are retained.",
   "启用聚合订阅": "Enable aggregation subscriptions",
-  "短链服务总开关位于上方「公开服务」中；关闭后公开创建接口与短链访问均返回 404。": "The short link master switch is in Public Services above; when disabled, public creation and short-link access both return 404."
+  "短链服务总开关位于上方「公开服务」中；关闭后公开创建接口与短链访问均返回 404。": "The short link master switch is in Public Services above; when disabled, public creation and short-link access both return 404.",
+  "安全与维护": "Security & Maintenance"
 };

@@ -562,7 +562,7 @@ onMounted(() => {
                 {{ t("待清理 {count} 条", { count: (logStorage.expiredLogs + logStorage.overLimitLogs).toLocaleString(localeTag()) }) }}
               </span>
             </div>
-            <p class="st-hint">{{ t("详细占用与清理见「系统 → 存储与数据」。") }}</p>
+            <p class="st-hint">{{ t("详细占用与清理见「安全与维护 → 存储与数据」。") }}</p>
           </div>
         </section>
 

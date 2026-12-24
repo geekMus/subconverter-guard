@@ -28,7 +28,7 @@ bun run dev
 | Vite 开发服务器 | `http://127.0.0.1:27102`（监听 `0.0.0.0`） | 管理后台热更新，`bun run dev:web` 单独启动；局域网可用 `http://<本机局域网 IP>:27102` |
 | 公开页 Vite 开发服务器 | `http://127.0.0.1:27103`（监听 `0.0.0.0`） | 公开转换页热更新（页面入口 `/ui/`），`bun run dev:public` 单独启动，代理 `/sub`、`/d`、`/api/public` 到 `27100`；`bun run dev` 默认通过 `27100` 反向代理页面并直连 `27103` 的 HMR |
 
-也可分终端运行 `bun run dev:web` / `bun run dev:public` / `bun run dev:server`；参考 [.env.example](../.env.example) 配置本地环境。开发模式（debug）未设置 `ADMIN_PASSWORD` 时默认密码为 `pw`；release / Docker 未设置时默认使用固定初始密码 `password`，启动日志与后台会提醒修改，首次登录后请在「系统 → 管理密码」修改（数据库加盐哈希优先）。
+也可分终端运行 `bun run dev:web` / `bun run dev:public` / `bun run dev:server`；参考 [.env.example](../.env.example) 配置本地环境。开发模式（debug）未设置 `ADMIN_PASSWORD` 时默认密码为 `pw`；release / Docker 未设置时默认使用固定初始密码 `password`，启动日志与后台会提醒修改，首次登录后请在「安全与维护 → 管理密码」修改（数据库加盐哈希优先）。
 
 Vite 代理约定：管理后台的 `/api` 与 `/metrics` 代理到管理端口 `27101`；管理后台与公开页的 `/sub`、`/version`、`/convert`、`/getprofile` 等兼容公开路径以及公开页的 `/d`、`/api/public` 代理到公网端口 `27100`。显式将 `DEV_FRONTEND_URL` 设为空时使用内嵌 `dist/web`。
 
@@ -114,7 +114,7 @@ Dockerfile / docker-compose*.yml  linux/arm64 镜像构建与双端口部署配�
 2. **内存中生成假订阅**：网关把服务器、端口、凭据、SNI/Host、WS path、gRPC serviceName、REALITY 参数、SS 插件选项等敏感字段替换为形态合法的假值，原始映射仅暂存在内存 `MaskStore`（随机 128 位回调凭证、120 秒 TTL，默认最多同时 256 条 / 32 MiB）。所有来源统一输出仅含 `proxies:` 的 Clash YAML（链接输入先映射为 Clash 节点，VMess 查询/片段后缀不透传敏感值），节点名保留但会清洗其中出现的真实敏感子串（主机、路径、端口与凭据）。所有文本型假值统一使用 `sgmask-<随机前缀>-` 前缀（如 `sgmask-<nonce>-h1.invalid`、`sgmask-<nonce>-s1`、`/sgmask-<nonce>-p1`），假 UUID 使用 `sgmask` 的十六进制前缀 `73676d61-736b` 以保持形态合法；统一前缀便于在响应或后端日志中快速检索定位脱敏数据。
 3. **后端只接触假数据**：网关把 `url` 重写为 `/__sg/f/<token>` 回调地址后交给后端，转发前剥离 `Referer`；后端只看到假节点与假回调地址。反向代理需放行回调路径、关闭缓存与 WAF/验证码拦截。
 4. **返回后本地还原**：后端转换结果回到网关后，按 Clash YAML / JSON / Surge·QuanX INI / Base64 链接等格式还原真实值，并修复模板与 `MANAGED-CONFIG` 中回显的假 URL；若仍残留假值则返回 502 失败关闭，不会降级使用真实订阅；错误信息会包含残留假值标记及所在行 / 列位置，便于快速定位到后端输出中的对应位置。
-5. **用完即清**：请求结束后立即销毁假订阅、回调凭证与映射，不落库；后台「脱敏」页仅保留最近 200 条内存任务记录，用于观察阶段与 Git 风格安全对比（明细只含假占位符、类别、首字符提示、长度、出现次数与还原次数，不包含真实值）。
+5. **用完即清**：请求结束后立即销毁假订阅、回调凭证与映射，不落库；后台「节点脱敏」页仅保留最近 200 条内存任务记录，用于观察阶段与 Git 风格安全对比（明细只含假占位符、类别、首字符提示、长度、出现次数与还原次数，不包含真实值）。
 
 限制与边界：
 

@@ -103,7 +103,7 @@ export const part10: Record<string, string> = {
   "先选转换器，再选内置社区增强版镜像，也可填写受支持仓库的标签 / 镜像地址": "Select a converter, then a built-in community-enhanced image, or enter a tag / image URL from a supported repository",
   "显示在公开转换页、后台侧栏、登录页与浏览器标题，留空使用 Subgate。": "Shown on the public page, admin sidebar, login page, and browser title. Leave blank to use Subgate.",
   "限制单个客户端 IP 的请求速率，超出返回 429": "Limit request rate per client IP; excess requests return 429",
-  "详细占用与清理见「系统 → 存储与数据」。": "See \"System → Storage & Data\" for detailed usage and cleanup.",
+  "详细占用与清理见「安全与维护 → 存储与数据」。": "See \"Security & Maintenance → Storage & Data\" for detailed usage and cleanup.",
   "响应大小": "Response Size",
   "响应读取失败": "Failed to read response",
   "响应中还原的总次数": "Total restores in responses",

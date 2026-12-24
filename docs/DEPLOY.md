@@ -35,7 +35,7 @@ docker compose up -d
 
 - 订阅转换入口：`http://<host>:27100/sub?target=clash&url=...`（管理路径在此端口不可达）
 - 管理后台：`http://127.0.0.1:27101/admin/`（默认仅宿主机本机可访问；远程管理推荐 `ssh -L 27101:127.0.0.1:27101 user@server`）
-- 首次登录使用默认管理密码 `password`（或 `.env` 中设置的 `ADMIN_PASSWORD`）；请在首次登录后立即在「系统 → 管理密码」修改，修改后的密码以加盐哈希保存并优先于环境变量与默认值，启动日志和后台会持续提醒直到完成修改。
+- 首次登录使用默认管理密码 `password`（或 `.env` 中设置的 `ADMIN_PASSWORD`）；请在首次登录后立即在「安全与维护 → 管理密码」修改，修改后的密码以加盐哈希保存并优先于环境变量与默认值，启动日志和后台会持续提醒直到完成修改。
 - Docker 连接地址优先级为：**已挂载本机 socket > 后台 / API 保存的手动地址 > `DOCKER_API_URL` > `DOCKER_HOST`**；仅远程 Docker 或 `docker-socket-proxy` 加固层需要通过 `.env` 提供连接地址（支持 `unix://`、`tcp://`、`http(s)://`）。
 
 > **安全提示**：挂载 `/var/run/docker.sock` 使 Subgate 拥有与宿主机 root 等价的 Docker 控制权限，仅应在可信环境使用；不需要托管转换器时删除 `docker-compose.yml` 中的 socket 挂载行。Docker 挂载只有读写（rw）和只读（ro），没有只写，只读不能限制 Docker API 写入，直连必须使用 rw。如需保留托管但降低权限，可改用受限 `docker-socket-proxy` 加固层（需要 Docker Compose v2.24+ 支持 `!override`）：
@@ -68,7 +68,7 @@ docker run -d --name subgate --restart unless-stopped \
 ```
 
 - **Docker 自动连接**：rw 挂载 `/var/run/docker.sock` 后自动检测并连接，默认网络自动识别；未挂载本机 socket 时可显式传入 `-e DOCKER_API_URL=...`（支持 `unix://`、`npipe:////./pipe/docker_engine`（Windows Docker Desktop）、`tcp://`、`http(s)://`）或 `-e DOCKER_HOST=...`。不需要托管转换器时删除 socket 挂载行即可。
-- **管理密码**：`ADMIN_PASSWORD` 可选；未设置时使用固定初始密码 `password`，首次登录后请在「系统 → 管理密码」修改，修改后的密码以加盐哈希持久化并优先于环境变量 / 默认值。也可通过 `-e ADMIN_PASSWORD='<强密码>'` 设置初始密码。
+- **管理密码**：`ADMIN_PASSWORD` 可选；未设置时使用固定初始密码 `password`，首次登录后请在「安全与维护 → 管理密码」修改，修改后的密码以加盐哈希持久化并优先于环境变量 / 默认值。也可通过 `-e ADMIN_PASSWORD='<强密码>'` 设置初始密码。
 - **数据持久化**：建议将宿主机路径映射到 `/data`（如 `/opt/subgate/data` 或 `$PWD/data`）；未传 `-v` 时数据保存在容器可写层，重建容器会丢失，删除或更换宿主机目录同样会丢失数据库、配置与已修改的密码。
 - **重置管理员密码**：在服务端或容器内执行 `subgate set-admin-password '新密码'`（省略参数从标准输入读取，例如 `printf '%s\n' '新密码' | docker compose exec -T subgate subgate set-admin-password`）。命令会更新密码哈希、撤销持久登录令牌并关闭 TOTP 两步验证，执行后重启 subgate 进程或容器生效；已登录时仍推荐在后台修改。
 - **安全提示**：挂载 Docker socket 等同宿主机 root 级 Docker 控制权限；最小权限部署请勿挂载 socket，或使用受限 `docker-socket-proxy` 方案。

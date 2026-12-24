@@ -94,7 +94,6 @@ type TabKey =
 interface NavItem {
   key: TabKey;
   label: string;
-  title: string;
   group: string;
   icon: typeof LayoutDashboard;
 }
@@ -106,20 +105,20 @@ interface NavGroup {
 }
 
 const NAV_ITEMS = computed<NavItem[]>(() => [
-  { key: "overview", label: t("概览"), title: t("运行概览"), group: t("监控"), icon: LayoutDashboard },
-  { key: "logs", label: t("请求日志"), title: t("请求日志"), group: t("监控"), icon: ScrollText },
-  { key: "shortlinks", label: t("短链"), title: t("短链管理"), group: t("监控"), icon: Link2 },
-  { key: "nodemask", label: t("脱敏"), title: t("节点脱敏"), group: t("监控"), icon: ShieldCheck },
-  { key: "blacklist", label: t("黑名单"), title: t("黑名单"), group: t("监控"), icon: ShieldBan },
-  { key: "subscriptions", label: t("订阅统计"), title: t("订阅统计"), group: t("订阅"), icon: Gauge },
-  { key: "sources", label: t("订阅源"), title: t("订阅源"), group: t("订阅"), icon: Rss },
-  { key: "aggregates", label: t("聚合分组"), title: t("订阅聚合"), group: t("订阅"), icon: Layers },
-  { key: "backends", label: t("后端"), title: t("后端"), group: t("转换"), icon: Server },
-  { key: "converters", label: t("转换器"), title: t("转换器"), group: t("转换"), icon: Boxes },
-  { key: "public", label: t("公开页"), title: t("公开页配置"), group: t("转换"), icon: Globe },
-  { key: "settings", label: t("设置"), title: t("设置"), group: t("系统"), icon: Settings },
-  { key: "notifications", label: t("通知"), title: t("通知"), group: t("系统"), icon: Bell },
-  { key: "system", label: t("系统"), title: t("系统"), group: t("系统"), icon: Wrench },
+  { key: "overview", label: t("运行概览"), group: t("监控"), icon: LayoutDashboard },
+  { key: "logs", label: t("请求日志"), group: t("监控"), icon: ScrollText },
+  { key: "shortlinks", label: t("短链管理"), group: t("监控"), icon: Link2 },
+  { key: "nodemask", label: t("节点脱敏"), group: t("监控"), icon: ShieldCheck },
+  { key: "blacklist", label: t("黑名单"), group: t("监控"), icon: ShieldBan },
+  { key: "subscriptions", label: t("订阅统计"), group: t("订阅"), icon: Gauge },
+  { key: "sources", label: t("订阅源"), group: t("订阅"), icon: Rss },
+  { key: "aggregates", label: t("聚合分组"), group: t("订阅"), icon: Layers },
+  { key: "backends", label: t("后端"), group: t("转换"), icon: Server },
+  { key: "converters", label: t("转换器"), group: t("转换"), icon: Boxes },
+  { key: "public", label: t("公开页配置"), group: t("转换"), icon: Globe },
+  { key: "settings", label: t("设置"), group: t("系统"), icon: Settings },
+  { key: "notifications", label: t("通知"), group: t("系统"), icon: Bell },
+  { key: "system", label: t("安全与维护"), group: t("系统"), icon: Wrench },
 ]);
 
 const NAV_GROUPS = computed<NavGroup[]>(() => {
@@ -662,8 +661,7 @@ onBeforeUnmount(() => {
           <Menu v-if="!drawerOpen" class="h-4 w-4" />
           <X v-else class="h-4 w-4" />
         </el-button>
-        <span class="st-topbar-group">{{ currentNav.group }}</span>
-        <h1 class="st-topbar-title">{{ currentNav.title }}</h1>
+        <h1 class="st-topbar-title">{{ currentNav.label }}</h1>
         <div class="st-topbar-actions">
           <el-button
             class="st-topbar-status"
@@ -690,7 +688,7 @@ onBeforeUnmount(() => {
       <div v-if="usingDefaultPassword" class="st-credential-banner" role="alert">
         <ShieldAlert class="h-4 w-4 shrink-0" aria-hidden="true" />
         <span class="st-credential-banner-text">
-          {{ t("还在使用默认管理密码，请尽快到「系统 → 管理密码」修改。") }}
+          {{ t("还在使用默认管理密码，请尽快到「安全与维护 → 管理密码」修改。") }}
         </span>
         <UiButton class="st-credential-banner-action" variant="primary" size="sm" @click="goChangePassword">
           {{ t("去修改") }}

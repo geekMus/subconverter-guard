@@ -51,7 +51,7 @@ export const part08: Record<string, string> = {
   "默认有效期": "Default TTL",
   "默认有效期（天）": "Default TTL (days)",
   "默认有效期需为 1–3650 的整数天数": "Default TTL must be an integer from 1 to 3650 days",
-  "默认值来自「公开页 → 短链」；后续有效访问会按这个天数顺延。": "The default comes from \"Public Page → Short Links\"; subsequent valid visits extend expiry by this many days.",
+  "默认值来自「公开页配置 → 短链」；后续有效访问会按这个天数顺延。": "The default comes from \"Public Page Settings → Short Links\"; subsequent valid visits extend expiry by this many days.",
   "目标 {target}": "Target {target}",
   "目标转换链接": "Target Conversion Link",
   "内存数据库，不占用磁盘": "In-memory database; uses no disk space",
