@@ -717,6 +717,7 @@ const configForm = reactive({
   label: "",
   url: "",
   tags: [] as RemoteConfigTag[],
+  builtinId: "",
 });
 const configFormError = ref("");
 const defaultTagPalette = [...DEFAULT_REMOTE_CONFIG_TAG_PALETTE];
@@ -734,7 +735,10 @@ const configDialogTitle = computed(() => {
 });
 const configDialogDescription = computed(() => {
   if (configDialogMode.value === "group") return t("新建分组并添加第一条配置，保存后在公开页生效。");
-  if (configDialogMode.value === "edit") return t("修改分组、名称、配置地址或标签，保存后生效。");
+  if (configDialogMode.value === "edit") {
+    if (configForm.builtinId) return t("内置规则由系统托管，可调整分组、名称、标签、排序与默认标记。");
+    return t("修改分组、名称、配置地址或标签，保存后生效。");
+  }
   return t("填写所属分组、名称、配置地址和可选标签，保存后在公开页生效。");
 });
 
@@ -824,6 +828,7 @@ function openConfigCreate() {
   configForm.label = "";
   configForm.url = "";
   configForm.tags = [];
+  configForm.builtinId = "";
   configFormError.value = "";
   configDialogOpen.value = true;
 }
@@ -835,6 +840,7 @@ function openGroupCreate() {
   configForm.label = "";
   configForm.url = "";
   configForm.tags = [];
+  configForm.builtinId = "";
   configFormError.value = "";
   configDialogOpen.value = true;
 }
@@ -846,6 +852,7 @@ function openConfigEdit(entry: RemoteConfigEntry) {
   configForm.label = entry.item.label;
   configForm.url = entry.item.url;
   configForm.tags = copyRemoteConfigTags(entry.item.tags);
+  configForm.builtinId = entry.item.builtinId ?? "";
   configFormError.value = "";
   configDialogOpen.value = true;
 }
@@ -882,6 +889,7 @@ function submitConfigEditor() {
     url: configForm.url.trim(),
     tags: normalizedConfigTags(),
     ...(wasDefault ? { isDefault: true } : {}),
+    ...(configForm.builtinId ? { builtinId: configForm.builtinId } : {}),
   };
   if (configDialogMode.value === "edit") {
     const index = editingIndex;
@@ -991,11 +999,23 @@ const pendingDeleteMessage = computed(() => {
   });
 });
 
+function groupHasBuiltin(name: string): boolean {
+  return form.remoteConfigs.some((item) => item.group === name && Boolean(item.builtinId));
+}
+
 function requestDeleteConfig(entry: RemoteConfigEntry) {
+  if (entry.item.builtinId) {
+    emit("notify", t("内置规则由系统托管，不能删除"), "err");
+    return;
+  }
   pendingDelete.value = { kind: "item", index: entry.index, label: entry.item.label };
 }
 
 function requestDeleteGroup(name: string) {
+  if (groupHasBuiltin(name)) {
+    emit("notify", t("内置规则由系统托管，不能删除"), "err");
+    return;
+  }
   const group = allGroups.value.find((item) => item.name === name);
   if (!group) return;
   pendingDelete.value = {
@@ -1012,7 +1032,7 @@ function confirmDelete() {
   pendingDelete.value = null;
   if (target.kind === "group") {
     form.remoteConfigs = form.remoteConfigs
-      .filter((item) => item.group !== target.name)
+      .filter((item) => item.group !== target.name || Boolean(item.builtinId))
       .map((item) => ({ ...item }));
     emit("notify", t("已删除分组「{name}」，保存后生效", { name: target.name }), "ok");
   } else {
@@ -1143,6 +1163,7 @@ function settingsPayload(): RuntimeSettings {
         color: normalizeHexColor(tag.color) ?? tag.color.trim(),
       })),
       isDefault: Boolean(item.isDefault),
+      ...(item.builtinId ? { builtinId: item.builtinId } : {}),
     })),
     remoteConfigTagPalette: (f.remoteConfigTagPalette ?? d.remoteConfigTagPalette).map(
       (color) => normalizeHexColor(color) ?? color,
@@ -1431,6 +1452,7 @@ function buildImportDrafts(groups: RemoteConfigTransferGroup[]): ImportGroupDraf
       url: item.url,
       tags: copyRemoteConfigTags(item.tags),
       isDefault: item.isDefault,
+      ...(item.builtinId ? { builtinId: item.builtinId } : {}),
       selected: true,
     })),
   }));
@@ -1585,6 +1607,11 @@ const importPlan = computed<ImportPlan>(() => {
   for (const group of importGroups.value) {
     const dest = effectiveImportDestination(group);
     for (const item of group.items) {
+      if (item.builtinId) {
+        actions.set(item.key, "invalid");
+        errors.set(item.key, t("内置规则由系统托管，不能通过导入添加"));
+        continue;
+      }
       const error = remoteItemError({
         group: dest,
         label: item.label,
@@ -2135,7 +2162,8 @@ onMounted(() => {
                       variant="danger-quiet"
                       size="sm"
                       class="st-rc-compact-btn"
-                      :title="t('删除分组')"
+                      :disabled="groupHasBuiltin(activeGroup.name)"
+                      :title="groupHasBuiltin(activeGroup.name) ? t('内置规则由系统托管，不能删除') : t('删除分组')"
                       :aria-label="t('删除分组')"
                       @click="requestDeleteGroup(activeGroup.name)"
                     >
@@ -2164,6 +2192,12 @@ onMounted(() => {
                     <div class="st-rc-item-main">
                       <div class="st-rc-item-title">
                         <span class="st-rc-item-name" :title="entry.item.label">{{ entry.item.label }}</span>
+                        <el-tag
+                          v-if="entry.item.builtinId"
+                          class="st-pill st-pill--compact st-rc-default-tag"
+                        >
+                          {{ t("内置") }}
+                        </el-tag>
                         <el-tag
                           v-if="entry.index === defaultIndex"
                           class="st-pill st-pill--compact st-rc-default-tag"
@@ -2239,6 +2273,7 @@ onMounted(() => {
                         <span class="st-rc-btn-text">{{ t("编辑") }}</span>
                       </UiButton>
                       <UiButton
+                        v-if="!entry.item.builtinId"
                         type="button"
                         variant="danger-quiet"
                         size="sm"
@@ -2641,10 +2676,14 @@ onMounted(() => {
             id="remote-config-url"
             v-model="configForm.url"
             maxlength="1024"
+            :disabled="Boolean(configForm.builtinId)"
             placeholder="https://example.com/config.ini"
             autocomplete="off"
             spellcheck="false"
           />
+          <p v-if="configForm.builtinId" class="st-hint mt-1">
+            {{ t("内置规则的配置地址由系统生成，仅可调整分组、名称、标签、顺序与默认标记。") }}
+          </p>
         </div>
         <div class="st-rc-tag-editor">
           <div class="st-rc-tag-editor-head">

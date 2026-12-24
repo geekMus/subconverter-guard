@@ -2882,5 +2882,41 @@
   {
     "zh": "不支持的后端适配器类型",
     "en": "Unsupported backend adapter type"
+  },
+  {
+    "zh": "地区识别冲突策略无效（支持 name_first / geo_first）",
+    "en": "Invalid region conflict policy (supported: name_first / geo_first)"
+  },
+  {
+    "zh": "Subgate 规则",
+    "en": "Subgate Rules"
+  },
+  {
+    "zh": "Subgate 通用规则",
+    "en": "Subgate Universal Rule"
+  },
+  {
+    "zh": "推荐",
+    "en": "Recommended"
+  },
+  {
+    "zh": "内置规则拉取模式无效（支持 auto / self_hosted / mirror）",
+    "en": "Invalid built-in rule fetch mode (supported: auto / self_hosted / mirror)"
+  },
+  {
+    "zh": "远程配置第 {number} 项：内置规则不能重复添加",
+    "en": "Remote config item {number}: built-in rule cannot be added more than once"
+  },
+  {
+    "zh": "远程配置第 {number} 项：未知的内置规则",
+    "en": "Remote config item {number}: unknown built-in rule"
+  },
+  {
+    "zh": "地区优先级包含未知地区代码：{code}",
+    "en": "Region priority contains an unknown region code: {code}"
+  },
+  {
+    "zh": "{} {}节点",
+    "en": "{} {} Nodes"
   }
 ]

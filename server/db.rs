@@ -118,6 +118,30 @@ fn settings_pairs(settings: &RuntimeSettings) -> Vec<(&'static str, String)> {
             serde_json::to_string(&settings.geo_local_db_path).unwrap(),
         ),
         (
+            "publicBaseUrl",
+            serde_json::to_string(&settings.public_base_url).unwrap(),
+        ),
+        (
+            "builtinRulesEnabled",
+            serde_json::to_string(&settings.builtin_rules_enabled).unwrap(),
+        ),
+        (
+            "builtinFetchMode",
+            serde_json::to_string(&settings.builtin_fetch_mode).unwrap(),
+        ),
+        (
+            "regionPolicyGeoFallback",
+            serde_json::to_string(&settings.region_policy_geo_fallback).unwrap(),
+        ),
+        (
+            "regionPolicyConflict",
+            serde_json::to_string(&settings.region_policy_conflict).unwrap(),
+        ),
+        (
+            "regionPriority",
+            serde_json::to_string(&settings.region_priority).unwrap(),
+        ),
+        (
             "shortLinkEnabled",
             serde_json::to_string(&settings.short_link_enabled).unwrap(),
         ),
@@ -445,6 +469,56 @@ impl GuardDatabase {
     }
 }
 
+/// One-time migration: merge the built-in remote-config entry into existing
+/// saved settings while preserving the user's current order and default item.
+fn migrate_builtin_remote_configs(conn: &Connection) -> rusqlite::Result<()> {
+    const FLAG_KEY: &str = "builtinRuleRemoteConfigMigrationV1";
+    let done: Option<String> = conn
+        .query_row(
+            "SELECT value FROM settings WHERE key = ?1",
+            [FLAG_KEY],
+            |row| row.get(0),
+        )
+        .ok();
+    if done.as_deref() == Some("true") {
+        return Ok(());
+    }
+    let now = now_ms();
+    if let Ok(raw) = conn.query_row(
+        "SELECT value FROM settings WHERE key = 'remoteConfigs'",
+        [],
+        |row| row.get::<_, String>(0),
+    ) {
+        if let Ok(mut items) = serde_json::from_str::<Vec<crate::models::RemoteConfigItem>>(&raw) {
+            let has_builtin = items.iter().any(|item| {
+                item.builtin_id.as_deref()
+                    == Some(crate::builtin_rules::SUBGATE_ONLINE_FULL_CF_ID)
+            });
+            if !has_builtin
+                && let Some(rule) =
+                    crate::builtin_rules::rule_by_id(crate::builtin_rules::SUBGATE_ONLINE_FULL_CF_ID)
+            {
+                let item = crate::builtin_rules::builtin_remote_config_item(rule);
+                let insert_at = if items.is_empty() { 0 } else { 1.min(items.len()) };
+                items.insert(insert_at, item);
+                if let Ok(updated) = serde_json::to_string(&items) {
+                    conn.execute(
+                        "INSERT INTO settings (key, value, updated_at) VALUES ('remoteConfigs', ?1, ?2)
+                         ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
+                        rusqlite::params![updated, now],
+                    )?;
+                }
+            }
+        }
+    }
+    conn.execute(
+        "INSERT INTO settings (key, value, updated_at) VALUES (?1, 'true', ?2)
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
+        rusqlite::params![FLAG_KEY, now],
+    )?;
+    Ok(())
+}
+
 impl GuardDatabase {
     pub fn open(db_path: &str) -> rusqlite::Result<Self> {
         let stored_path = if db_path == ":memory:" {
@@ -740,6 +814,7 @@ impl GuardDatabase {
         conn.execute_batch(
             "CREATE INDEX IF NOT EXISTS idx_logs_backend ON request_logs (backend_id);",
         )?;
+        migrate_builtin_remote_configs(&conn)?;
 
         Ok(Self {
             conn: Mutex::new(conn),
@@ -1955,6 +2030,36 @@ impl GuardDatabase {
                 &map,
                 "geoLocalDbPath",
                 defaults.geo_local_db_path.clone(),
+            ),
+            public_base_url: parse_field(
+                &map,
+                "publicBaseUrl",
+                defaults.public_base_url.clone(),
+            ),
+            builtin_rules_enabled: parse_field(
+                &map,
+                "builtinRulesEnabled",
+                defaults.builtin_rules_enabled,
+            ),
+            builtin_fetch_mode: parse_field(
+                &map,
+                "builtinFetchMode",
+                defaults.builtin_fetch_mode.clone(),
+            ),
+            region_policy_geo_fallback: parse_field(
+                &map,
+                "regionPolicyGeoFallback",
+                defaults.region_policy_geo_fallback,
+            ),
+            region_policy_conflict: parse_field(
+                &map,
+                "regionPolicyConflict",
+                defaults.region_policy_conflict.clone(),
+            ),
+            region_priority: parse_field(
+                &map,
+                "regionPriority",
+                defaults.region_priority.clone(),
             ),
             short_link_enabled: parse_field(
                 &map,
@@ -3400,8 +3505,8 @@ mod tests {
     fn settings_remote_configs_roundtrip_and_explicit_empty_list_persists() {
         let db = GuardDatabase::open(":memory:").unwrap();
         let mut settings = RuntimeSettings::default();
-        assert_eq!(settings.remote_configs.len(), 96);
-        assert_eq!(db.load_settings(&RuntimeSettings::default()).remote_configs.len(), 96);
+        assert_eq!(settings.remote_configs.len(), 97);
+        assert_eq!(db.load_settings(&RuntimeSettings::default()).remote_configs.len(), 97);
 
         settings.remote_configs = vec![
             crate::models::RemoteConfigItem {
@@ -3413,6 +3518,7 @@ mod tests {
                     color: "#2563eb".into(),
                 }],
                 is_default: false,
+                builtin_id: None,
             },
             crate::models::RemoteConfigItem {
                 group: "自定义".into(),
@@ -3420,6 +3526,7 @@ mod tests {
                 url: "https://example.com/backup.ini".into(),
                 tags: vec![],
                 is_default: true,
+                builtin_id: None,
             },
         ];
         settings.remote_config_tag_palette = vec!["#112233".into(), "#445566".into()];
@@ -3432,6 +3539,48 @@ mod tests {
         db.save_settings(&settings).unwrap();
         let cleared = db.load_settings(&RuntimeSettings::default());
         assert!(cleared.remote_configs.is_empty());
+    }
+
+    #[test]
+    fn migration_injects_builtin_remote_config_into_existing_settings() {
+        let db = GuardDatabase::open(":memory:").unwrap();
+        let custom = crate::models::RemoteConfigItem {
+            group: "自定义".into(),
+            label: "旧配置".into(),
+            url: "https://example.com/custom.ini".into(),
+            tags: vec![],
+            is_default: true,
+            builtin_id: None,
+        };
+        {
+            let conn = db.conn.lock().unwrap();
+            conn.execute(
+                "DELETE FROM settings WHERE key = 'builtinRuleRemoteConfigMigrationV1'",
+                [],
+            )
+            .unwrap();
+            conn.execute(
+                "INSERT INTO settings (key, value, updated_at) VALUES ('remoteConfigs', ?1, 0)
+                 ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                rusqlite::params![serde_json::to_string(&vec![custom]).unwrap()],
+            )
+            .unwrap();
+            migrate_builtin_remote_configs(&conn).unwrap();
+        }
+        let loaded = db.load_settings(&RuntimeSettings::default());
+        assert_eq!(loaded.remote_configs.len(), 2);
+        assert_eq!(loaded.remote_configs[0].label, "旧配置");
+        assert!(loaded.remote_configs[0].is_default);
+        assert_eq!(
+            loaded.remote_configs[1].builtin_id.as_deref(),
+            Some(crate::builtin_rules::SUBGATE_ONLINE_FULL_CF_ID)
+        );
+        assert_eq!(
+            loaded.remote_configs[1].url,
+            crate::builtin_rules::rule_by_id(crate::builtin_rules::SUBGATE_ONLINE_FULL_CF_ID)
+                .unwrap()
+                .canonical_config_url()
+        );
     }
 
     #[test]

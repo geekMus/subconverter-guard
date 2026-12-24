@@ -16,6 +16,7 @@ use crate::models::{AttemptRecord, NewRequestLog, RequestAction, SubscriptionUse
 use crate::parser::{
     ParsedSubRequest, ResponseKind, classify_upstream_response, extract_node_count,
     parse_subscription_request, parse_subscription_userinfo, rewrite_auto_target_query,
+    rewrite_config_query,
 };
 use crate::upstream::SelectionContext;
 
@@ -148,7 +149,12 @@ fn build_request_url(headers: &HeaderMap, path: &str, query_raw: &str, trust_pro
     url
 }
 
-fn cache_key_for(path: &str, query_raw: &str, headers: &HeaderMap) -> String {
+fn cache_key_for(
+    path: &str,
+    query_raw: &str,
+    headers: &HeaderMap,
+    policy_fingerprint: Option<&str>,
+) -> String {
     let user_agent: Cow<'_, str> = match headers.get("user-agent") {
         Some(value) => match value.to_str() {
             Ok(ua) => {
@@ -173,7 +179,38 @@ fn cache_key_for(path: &str, query_raw: &str, headers: &HeaderMap) -> String {
     key.push_str(query_raw);
     key.push_str("\nua=");
     key.push_str(&user_agent);
+    if let Some(fingerprint) = policy_fingerprint {
+        key.push_str("\nregion-policy=");
+        key.push_str(fingerprint);
+    }
     key
+}
+
+fn builtin_region_policy_fingerprint(
+    rule: &crate::builtin_rules::BuiltinRule,
+    settings: &crate::models::RuntimeSettings,
+) -> String {
+    format!(
+        "{}:{}:{}:{}:{}:{}:{}",
+        rule.id,
+        crate::builtin_rules::asset_hash(rule),
+        settings.region_policy_geo_fallback,
+        settings.region_policy_conflict,
+        settings.region_priority.join(","),
+        settings.geo_mode,
+        settings.geo_local_db_path
+    )
+}
+
+fn policy_fingerprint_for(
+    parsed: &ParsedSubRequest,
+    settings: &crate::models::RuntimeSettings,
+) -> Option<String> {
+    if !settings.builtin_rules_enabled {
+        return None;
+    }
+    crate::builtin_rules::rule_from_config_url(&parsed.config_url)
+        .map(|rule| builtin_region_policy_fingerprint(rule, settings))
 }
 
 fn collect_response_headers(headers: &HeaderMap) -> Vec<(String, String)> {
@@ -946,6 +983,79 @@ fn apply_region_group_repair(response: &mut CachedResponse, query_raw: &str, all
         )
     });
 }
+
+async fn apply_builtin_region_policy(
+    state: &AppState,
+    response: &mut CachedResponse,
+    query_raw: &str,
+    rule: &'static crate::builtin_rules::BuiltinRule,
+) {
+    if !rule.has_region_policy() || !(200..300).contains(&response.status) || response.body.is_empty() {
+        return;
+    }
+    if !matches!(query_target_lower(query_raw).as_str(), "clash" | "clashr") {
+        return;
+    }
+    let settings = state.get_settings();
+    let config = crate::region_policy::RegionPolicyConfig {
+        conflict: crate::region_policy::ConflictPolicy::parse(&settings.region_policy_conflict),
+        priority: settings.region_priority.clone(),
+        geo_fallback: settings.region_policy_geo_fallback,
+    };
+    let geo = std::collections::HashMap::new();
+    let mut outcome = crate::region_policy::process_clash_yaml(&response.body, &geo, &config);
+    outcome.report.rule_id = Some(rule.id.to_string());
+    if let Some(reason) = outcome.report.fallback_reason.as_deref() {
+        if matches!(reason, "parse_failed" | "serialize_failed" | "body_too_large" | "not_utf8") {
+            state
+                .metrics
+                .region_policy_errors_total
+                .fetch_add(1, Ordering::Relaxed);
+        }
+    }
+    if let Some(rewritten) = outcome.body {
+        response.body = Bytes::from(rewritten);
+        response.headers.retain(|(key, _)| {
+            !matches!(
+                key.to_ascii_lowercase().as_str(),
+                "content-encoding" | "content-md5" | "digest" | "etag" | "last-modified"
+            )
+        });
+        state
+            .metrics
+            .region_policy_applied_total
+            .fetch_add(1, Ordering::Relaxed);
+        state.metrics.region_policy_groups_created_total.fetch_add(
+            outcome.report.groups_created.len() as u64,
+            Ordering::Relaxed,
+        );
+        state.metrics.region_policy_conflicts_total.fetch_add(
+            outcome.report.conflicts as u64,
+            Ordering::Relaxed,
+        );
+        state.metrics.region_policy_unmatched_total.fetch_add(
+            outcome.report.unmatched as u64,
+            Ordering::Relaxed,
+        );
+    }
+}
+
+async fn apply_response_region_policy(
+    state: &AppState,
+    response: &mut CachedResponse,
+    query_raw: &str,
+    builtin_rule: Option<&'static crate::builtin_rules::BuiltinRule>,
+    allow_create: bool,
+) {
+    if let Some(rule) = builtin_rule
+        && rule.has_region_policy()
+    {
+        apply_builtin_region_policy(state, response, query_raw, rule).await;
+        return;
+    }
+    apply_region_group_repair(response, query_raw, allow_create);
+}
+
 #[allow(clippy::too_many_arguments)]
 async fn dispatch_with_optional_mask(
     state: &AppState,
@@ -962,6 +1072,14 @@ async fn dispatch_with_optional_mask(
     short_code: Option<&str>,
 ) -> DispatchResult {
     let allow_create = allow_create_region_groups(state, parsed);
+    let builtin_rule = {
+        let settings = state.get_settings();
+        if settings.builtin_rules_enabled {
+            crate::builtin_rules::rule_from_config_url(&parsed.config_url)
+        } else {
+            None
+        }
+    };
     if mask_enabled && path == crate::node_mask::MASK_SUPPORTED_PATH {
         let mut masked = match crate::node_mask::prepare_masked_request(
             state,
@@ -1011,7 +1129,14 @@ async fn dispatch_with_optional_mask(
                 return result;
             }
             masked.finish_success();
-            apply_region_group_repair(&mut result.response, query_raw, allow_create);
+            apply_response_region_policy(
+                state,
+                &mut result.response,
+                query_raw,
+                builtin_rule,
+                allow_create,
+            )
+            .await;
         } else {
             let reason = result
                 .error_detail
@@ -1035,7 +1160,14 @@ async fn dispatch_with_optional_mask(
     )
     .await;
     if result.from_upstream && (200..300).contains(&result.response.status) {
-        apply_region_group_repair(&mut result.response, query_raw, allow_create);
+        apply_response_region_policy(
+            state,
+            &mut result.response,
+            query_raw,
+            builtin_rule,
+            allow_create,
+        )
+        .await;
     }
     result
 }
@@ -1128,7 +1260,16 @@ async fn handle_guarded_request(
     } else {
         None
     };
-    let upstream_query = auto_target_query.as_deref().unwrap_or(query_raw);
+    let mut upstream_query_owned = auto_target_query;
+    let builtin_config_rule = crate::builtin_rules::rule_from_config_url(&parsed.config_url);
+    if let Some(rule) = builtin_config_rule {
+        let fetch_url = crate::builtin_rules::upstream_fetch_url(rule, &settings);
+        let base_query = upstream_query_owned.as_deref().unwrap_or(query_raw);
+        if let Some(rewritten) = rewrite_config_query(base_query, &fetch_url) {
+            upstream_query_owned = Some(rewritten);
+        }
+    }
+    let upstream_query = upstream_query_owned.as_deref().unwrap_or(query_raw);
 
     let meta = RequestMeta {
         ts,
@@ -1188,9 +1329,14 @@ async fn handle_guarded_request(
             .unwrap();
     }
 
+    let config_for_validation = if builtin_config_rule.is_some() {
+        ""
+    } else {
+        parsed.config_url.as_str()
+    };
     if let Err(err) = crate::net_guard::validate_forward_targets(
         &parsed.sub_urls,
-        &parsed.config_url,
+        config_for_validation,
         state.outbound.policy(),
     ) {
         return mask_block_response(state, &meta, StatusCode::BAD_REQUEST, err.message());
@@ -1245,10 +1391,11 @@ async fn handle_guarded_request(
         },
     };
 
+    let policy_fingerprint = policy_fingerprint_for(&parsed, &settings);
     let cache_eligible =
         routing.cache_enabled && method == Method::GET && body_bytes.is_empty();
     if cache_eligible {
-        let cache_key = cache_key_for(path, query_raw, headers);
+        let cache_key = cache_key_for(path, query_raw, headers, policy_fingerprint.as_deref());
         if let Some(hit) = state.cache.get_fresh(&cache_key) {
             state.metrics.cache_hits.fetch_add(1, Ordering::Relaxed);
             log_cache_hit(state, &meta, &hit, "hit");
@@ -1507,10 +1654,10 @@ mod tests {
         let mut flclash = HeaderMap::new();
         flclash.insert("user-agent", HeaderValue::from_static("FlClash/0.8.80"));
 
-        let browser_key = super::cache_key_for("/sub", "target=auto&url=x", &browser);
-        assert_eq!(browser_key, super::cache_key_for("/sub", "target=auto&url=x", &clash));
-        assert_ne!(browser_key, super::cache_key_for("/sub", "target=auto&url=x", &flclash));
-        assert_eq!(browser_key, super::cache_key_for("/sub", "target=auto&url=x", &browser));
+        let browser_key = super::cache_key_for("/sub", "target=auto&url=x", &browser, None);
+        assert_eq!(browser_key, super::cache_key_for("/sub", "target=auto&url=x", &clash, None));
+        assert_ne!(browser_key, super::cache_key_for("/sub", "target=auto&url=x", &flclash, None));
+        assert_eq!(browser_key, super::cache_key_for("/sub", "target=auto&url=x", &browser, None));
     }
 
     #[test]
@@ -1551,6 +1698,7 @@ mod tests {
             url: url.into(),
             tags: Vec::new(),
             is_default,
+            builtin_id: None,
         };
         let fallback = vec![item("https://cfg.example/a.ini", false), item("https://cfg.example/b.ini", false)];
         assert!(super::is_default_remote_config(" https://cfg.example/a.ini ", &fallback));

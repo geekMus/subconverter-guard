@@ -131,6 +131,37 @@ pub fn rewrite_auto_target_query(query_raw: &str, user_agent: &str) -> Option<St
     wrote_target.then(|| serializer.finish())
 }
 
+/// Replace the first `config` query value while preserving all other query
+/// parameters, their order and encoding. Returns None when no `config` key
+/// exists or the value is unchanged.
+pub fn rewrite_config_query(query_raw: &str, new_config: &str) -> Option<String> {
+    let pairs: Vec<(String, String)> = url::form_urlencoded::parse(query_raw.as_bytes())
+        .map(|(key, value)| (key.into_owned(), value.into_owned()))
+        .collect();
+    if !pairs.iter().any(|(key, _)| key.eq_ignore_ascii_case("config")) {
+        return None;
+    }
+    let mut serializer =
+        url::form_urlencoded::Serializer::new(String::with_capacity(query_raw.len() + 32));
+    let mut wrote_config = false;
+    let mut changed = false;
+    for (key, value) in pairs {
+        if key.eq_ignore_ascii_case("config") {
+            if wrote_config {
+                continue;
+            }
+            if value.trim() != new_config.trim() {
+                changed = true;
+            }
+            serializer.append_pair("config", new_config);
+            wrote_config = true;
+            continue;
+        }
+        serializer.append_pair(&key, &value);
+    }
+    changed.then(|| serializer.finish())
+}
+
 const AUTO_ID_QUERY_KEYS: &[&str] = &[
     "id",
     "sub_id",
@@ -926,6 +957,19 @@ mod tests {
         assert_eq!(parsed.sub_urls.len(), 2);
         assert_eq!(parsed.sub_domains, vec!["sub-a.example.com", "sub-b.example.org"]);
         assert_eq!(parsed.sub_ids, vec!["tok_alpha123", "myShortId9"]);
+    }
+
+    #[test]
+    fn rewrite_config_query_replaces_only_config() {
+        let query = "target=clash&url=https%3A%2F%2Fexample.com%2Fsub&config=https%3A%2F%2Frules.subgate.invalid%2F__sg%2Frules%2Fsubgate-online-full-cf.ini&flag=1";
+        let rewritten = rewrite_config_query(query, "https://raw.githubusercontent.com/cmliu/ACL4SSR/main/Clash/config/ACL4SSR_Online_Full_CF.ini").unwrap();
+        let parsed = url::form_urlencoded::parse(rewritten.as_bytes()).collect::<std::collections::HashMap<_, _>>();
+        assert!(parsed.get("config").unwrap().ends_with("ACL4SSR_Online_Full_CF.ini"));
+        assert_eq!(parsed.get("target").map(|v| v.as_ref()), Some("clash"));
+        assert_eq!(parsed.get("url").map(|v| v.as_ref()), Some("https://example.com/sub"));
+        assert_eq!(parsed.get("flag").map(|v| v.as_ref()), Some("1"));
+        assert!(rewrite_config_query("target=clash&url=x", "https://example.com/a.ini").is_none());
+        assert!(rewrite_config_query("config=https://example.com/a.ini", "https://example.com/a.ini").is_none());
     }
 
     #[test]

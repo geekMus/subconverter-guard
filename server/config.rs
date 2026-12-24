@@ -165,6 +165,32 @@ impl ServerConfig {
                 }
                 .into(),
                 geo_local_db_path: env_var("GEO_LOCAL_DB_PATH").unwrap_or_default(),
+                public_base_url: env_var("PUBLIC_BASE_URL").unwrap_or_default(),
+                builtin_rules_enabled: parse_bool("BUILTIN_RULES_ENABLED", true),
+                builtin_fetch_mode: match env_var("BUILTIN_FETCH_MODE")
+                    .unwrap_or_default()
+                    .to_ascii_lowercase()
+                    .as_str()
+                {
+                    "self_hosted" => "self_hosted".into(),
+                    "mirror" => "mirror".into(),
+                    _ => "auto".into(),
+                },
+                region_policy_geo_fallback: parse_bool("REGION_POLICY_GEO_FALLBACK", true),
+                region_policy_conflict: match env_var("REGION_POLICY_CONFLICT")
+                    .unwrap_or_default()
+                    .to_ascii_lowercase()
+                    .as_str()
+                {
+                    "geo_first" => "geo_first".into(),
+                    _ => "name_first".into(),
+                },
+                region_priority: env_var("REGION_PRIORITY")
+                    .map(|raw| {
+                        crate::regions::normalize_priority_codes(raw.split(','))
+                            .unwrap_or_default()
+                    })
+                    .unwrap_or_default(),
                 short_link_enabled: true,
                 short_link_default_ttl_days: 90,
                 short_link_sliding_renewal: true,

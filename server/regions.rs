@@ -24,6 +24,8 @@ pub struct RegionDef {
 struct RegionData {
     #[serde(default)]
     regions: Vec<RegionDef>,
+    #[serde(default)]
+    non_region_group_hints: Vec<String>,
 }
 
 fn region_data() -> &'static RegionData {
@@ -36,6 +38,17 @@ fn region_data() -> &'static RegionData {
 
 pub fn all_regions() -> &'static [RegionDef] {
     &region_data().regions
+}
+
+pub fn is_non_region_group_hint(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    region_data().non_region_group_hints.iter().any(|hint| {
+        if hint.is_ascii() {
+            lower.contains(hint.as_str())
+        } else {
+            name.contains(hint.as_str())
+        }
+    })
 }
 
 pub fn region_by_iso2(iso2: &str) -> Option<&'static RegionDef> {
@@ -163,6 +176,28 @@ pub fn classify_name(text: &str) -> Option<NameRegionMatch> {
         return Some(found);
     }
     token_region(text, &lower, |region| region.weak.as_slice(), MatchStrength::Weak)
+}
+
+/// Validate and de-duplicate an administrator-supplied ISO2 priority list.
+pub fn normalize_priority_codes<I, S>(codes: I) -> Result<Vec<String>, String>
+where
+    I: IntoIterator<Item = S>,
+    S: AsRef<str>,
+{
+    let mut out = Vec::new();
+    for raw in codes {
+        let code = raw.as_ref().trim().to_ascii_uppercase();
+        if code.is_empty() {
+            continue;
+        }
+        if region_by_iso2(&code).is_none() {
+            return Err(format!("地区优先级包含未知地区代码：{code}"));
+        }
+        if !out.contains(&code) {
+            out.push(code);
+        }
+    }
+    Ok(out)
 }
 
 /// Format the conventional dynamic region group name.

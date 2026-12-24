@@ -178,12 +178,15 @@ export interface RemoteConfigItem {
   tags?: RemoteConfigTag[];
   /** Explicit public-page default; falls back to the first entry when none is flagged. */
   isDefault?: boolean;
+  /** Server-managed built-in rule id; locks the URL and prevents deletion. */
+  builtinId?: string;
 }
 
 export interface RemoteConfigOption {
   label: string;
   value: string;
   tags?: RemoteConfigTag[];
+  builtin?: boolean;
 }
 
 export interface RemoteConfigGroup {
@@ -210,6 +213,12 @@ export interface RuntimeSettings {
   brandIcon: string;
   geoMode: "online" | "local" | "auto" | "off";
   geoLocalDbPath: string;
+  publicBaseUrl: string;
+  builtinRulesEnabled: boolean;
+  builtinFetchMode: "auto" | "self_hosted" | "mirror";
+  regionPolicyGeoFallback: boolean;
+  regionPolicyConflict: "name_first" | "geo_first";
+  regionPriority: string[];
   shortLinkEnabled: boolean;
   shortLinkDefaultTtlDays: number;
   shortLinkSlidingRenewal: boolean;

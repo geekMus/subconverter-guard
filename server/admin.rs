@@ -1417,6 +1417,23 @@ pub async fn save_settings(
         }
         Err(msg) => return err_response(StatusCode::BAD_REQUEST, &msg),
     }
+    match normalize_public_base_url(&body.public_base_url) {
+        Ok(url) => body.public_base_url = url,
+        Err(msg) => return err_response(StatusCode::BAD_REQUEST, &msg),
+    }
+    body.builtin_fetch_mode = match crate::builtin_rules::normalize_fetch_mode(&body.builtin_fetch_mode) {
+        Ok(mode) => mode,
+        Err(msg) => return err_response(StatusCode::BAD_REQUEST, &msg),
+    };
+    body.region_policy_conflict = match body.region_policy_conflict.trim().to_ascii_lowercase().as_str() {
+        "geo_first" => "geo_first".into(),
+        "name_first" | "" => "name_first".into(),
+        _ => return err_response(StatusCode::BAD_REQUEST, "地区识别冲突策略无效（支持 name_first / geo_first）"),
+    };
+    body.region_priority = match crate::regions::normalize_priority_codes(std::mem::take(&mut body.region_priority)) {
+        Ok(codes) => codes,
+        Err(msg) => return err_response(StatusCode::BAD_REQUEST, &msg),
+    };
     body.remote_configs = match normalize_remote_configs(std::mem::take(&mut body.remote_configs)) {
         Ok(items) => items,
         Err(msg) => return err_response(StatusCode::BAD_REQUEST, &msg),

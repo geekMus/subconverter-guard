@@ -51,6 +51,13 @@ pub struct Metrics {
     pub cache_coalesced: AtomicU64,
     pub cache_misses: AtomicU64,
     pub empty_nodes_retries_total: AtomicU64,
+    pub region_policy_applied_total: AtomicU64,
+    pub region_policy_errors_total: AtomicU64,
+    pub region_policy_groups_created_total: AtomicU64,
+    pub region_policy_conflicts_total: AtomicU64,
+    pub region_policy_unmatched_total: AtomicU64,
+    pub region_geo_lookups_total: AtomicU64,
+    pub region_geo_cache_hits_total: AtomicU64,
     pub latency_buckets: [AtomicU64; 9],
     pub latency_sum_ms: AtomicU64,
     pub latency_count: AtomicU64,
@@ -1486,6 +1493,7 @@ fn public_allowed_methods(path: &str) -> Option<&'static str> {
         | "/qx-rewrite" | "/qx-script" | "/version" | "/healthz" => Some("GET"),
         _ if path.starts_with("/d/") => Some("GET,HEAD"),
         _ if path.starts_with("/agg/") => Some("GET,HEAD"),
+        _ if path.starts_with(crate::builtin_rules::BUILTIN_RULE_ROUTE_PREFIX) => Some("GET,HEAD"),
         _ => None,
     }
 }
@@ -1581,15 +1589,31 @@ fn json_error_response(status: StatusCode, msg: &str) -> Response {
     res
 }
 
+fn public_remote_config_value(
+    item: &crate::models::RemoteConfigItem,
+    settings: &RuntimeSettings,
+) -> String {
+    if let Some(rule) = item
+        .builtin_id
+        .as_deref()
+        .and_then(crate::builtin_rules::rule_by_id)
+    {
+        return crate::builtin_rules::public_config_url(rule, settings);
+    }
+    item.url.clone()
+}
+
 fn grouped_public_remote_configs(
     items: &[crate::models::RemoteConfigItem],
+    settings: &RuntimeSettings,
 ) -> Vec<serde_json::Value> {
     let mut groups: Vec<(&str, Vec<serde_json::Value>)> = Vec::new();
     for item in items {
         let option = serde_json::json!({
             "label": item.label,
-            "value": item.url,
+            "value": public_remote_config_value(item, settings),
             "tags": item.tags,
+            "builtin": item.builtin_id.is_some(),
         });
         if let Some((_, options)) = groups
             .iter_mut()
@@ -1611,13 +1635,13 @@ fn grouped_public_remote_configs(
 /// upstream addresses or secrets.
 async fn public_converter_config(State(state): State<AppState>) -> Response {
     let settings = state.get_settings();
-    let remote_configs = grouped_public_remote_configs(&settings.remote_configs);
+    let remote_configs = grouped_public_remote_configs(&settings.remote_configs, &settings);
     let default_remote_config = settings
         .remote_configs
         .iter()
         .find(|item| item.is_default)
         .or_else(|| settings.remote_configs.first())
-        .map(|item| item.url.clone())
+        .map(|item| public_remote_config_value(item, &settings))
         .unwrap_or_default();
     let short_link_disabled_reason = if !settings.short_link_enabled {
         "short_link_disabled"
@@ -1767,6 +1791,44 @@ async fn public_fallback_handler(
             method == Method::HEAD,
             "no-store",
         );
+    }
+
+    if let Some(rule) = crate::builtin_rules::rule_from_route_path(&path) {
+        if method != Method::GET && method != Method::HEAD {
+            let mut res = public_error_response(&method, &headers, StatusCode::METHOD_NOT_ALLOWED, &state);
+            res.headers_mut()
+                .insert(header::ALLOW, HeaderValue::from_static("GET,HEAD"));
+            return res;
+        }
+        let etag = format!("\"{}\"", crate::builtin_rules::asset_hash(rule));
+        let not_modified = headers
+            .get(header::IF_NONE_MATCH)
+            .and_then(|value| value.to_str().ok())
+            .is_some_and(|value| value.split(',').any(|part| part.trim() == etag || part.trim() == "*"));
+        if not_modified {
+            let mut res = Response::builder()
+                .status(StatusCode::NOT_MODIFIED)
+                .header(header::ETAG, etag)
+                .header(header::CACHE_CONTROL, "public, max-age=300")
+                .body(Body::empty())
+                .unwrap();
+            apply_security_headers(res.headers_mut(), false);
+            return res;
+        }
+        let head_only = method == Method::HEAD;
+        let mut res = Response::builder()
+            .status(StatusCode::OK)
+            .header(header::CONTENT_TYPE, "text/plain; charset=utf-8")
+            .header(header::CACHE_CONTROL, "public, max-age=300")
+            .header(header::ETAG, etag)
+            .body(if head_only {
+                Body::empty()
+            } else {
+                Body::from(rule.static_config)
+            })
+            .unwrap();
+        apply_security_headers(res.headers_mut(), false);
+        return res;
     }
 
     if method == Method::OPTIONS {
@@ -1997,6 +2059,9 @@ fn public_service_disabled(path: &str, settings: &RuntimeSettings) -> bool {
         || path.starts_with(crate::node_mask::MASK_CALLBACK_PREFIX)
     {
         return false;
+    }
+    if path.starts_with(crate::builtin_rules::BUILTIN_RULE_ROUTE_PREFIX) {
+        return !settings.public_convert_enabled || !settings.builtin_rules_enabled;
     }
     if path == "/" || path.starts_with("/ui/") || path == "/api/public/config" {
         return !settings.public_page_enabled;
@@ -5700,6 +5765,156 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn builtin_rule_ini_route_and_public_config_value() {
+        let (state, public_base, _admin_base, client) = test_admin_state().await;
+        let route = "/__sg/rules/subgate-online-full-cf.ini";
+        let res = client
+            .get(format!("{public_base}{route}"))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        let etag = res
+            .headers()
+            .get("etag")
+            .and_then(|value| value.to_str().ok())
+            .unwrap()
+            .to_string();
+        assert_eq!(
+            res.headers().get("content-type").and_then(|value| value.to_str().ok()),
+            Some("text/plain; charset=utf-8")
+        );
+        let body = res.text().await.unwrap();
+        assert!(body.contains("custom_proxy_group=🚀 节点选择"));
+        assert!(body.contains("ruleset=🎯 全球直连"));
+        let cached = client
+            .get(format!("{public_base}{route}"))
+            .header("if-none-match", &etag)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(cached.status(), StatusCode::NOT_MODIFIED);
+
+        let mut settings = (*state.get_settings()).clone();
+        settings.public_base_url = "https://sub.example.com".into();
+        state.set_settings(settings);
+        let public_config: serde_json::Value = client
+            .get(format!("{public_base}/api/public/config"))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(
+            public_config["remoteConfigs"][0]["options"][0]["value"],
+            "https://sub.example.com/__sg/rules/subgate-online-full-cf.ini"
+        );
+
+        let mut settings = (*state.get_settings()).clone();
+        settings.builtin_rules_enabled = false;
+        state.set_settings(settings);
+        let disabled = client
+            .get(format!("{public_base}{route}"))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(disabled.status(), StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn builtin_rule_request_rewrites_config_and_applies_policy() {
+        let fixture = r#"proxies:
+  - name: "🇩🇪 德国 01"
+    type: vless
+    server: de.example.com
+    port: 443
+  - name: "TR Istanbul"
+    type: vless
+    server: tr.example.com
+    port: 443
+  - name: "node-in-01"
+    type: vless
+    server: in.example.com
+    port: 443
+proxy-groups:
+  - name: "🚀 节点选择"
+    type: select
+    proxies: ["🇭🇰 香港节点", "DIRECT"]
+  - name: "🇭🇰 香港节点"
+    type: url-test
+    proxies: []
+    url: http://www.gstatic.com/generate_204
+    interval: 300
+rules:
+  - MATCH,🚀 节点选择
+"#;
+        let seen_config = Arc::new(Mutex::new(Vec::<String>::new()));
+        let seen_clone = Arc::clone(&seen_config);
+        let upstream_router = Router::new()
+            .route("/version", axum_get(|| async { "subconverter v0.9.0 mock" }))
+            .route(
+                "/sub",
+                axum_get(move |axum::extract::Query(q): axum::extract::Query<std::collections::HashMap<String, String>>| {
+                    let seen = Arc::clone(&seen_clone);
+                    async move {
+                        if let Some(config) = q.get("config") {
+                            seen.lock().unwrap().push(config.clone());
+                        }
+                        Response::builder()
+                            .status(StatusCode::OK)
+                            .header("content-type", "text/yaml; charset=utf-8")
+                            .body(Body::from(fixture))
+                            .unwrap()
+                    }
+                }),
+            );
+        let upstream_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let upstream_addr = upstream_listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            axum::serve(upstream_listener, upstream_router).await.unwrap();
+        });
+
+        let (state, public_base, _admin_base, client) = test_admin_state().await;
+        seed_test_backend(&state, "mock", &format!("http://{upstream_addr}"), "");
+
+        let config = "https://rules.subgate.invalid/__sg/rules/subgate-online-full-cf.ini";
+        let mut serializer = url::form_urlencoded::Serializer::new(String::new());
+        serializer.append_pair("target", "clash");
+        serializer.append_pair("url", "https://sub.example.com/sub");
+        serializer.append_pair("config", config);
+        let query = serializer.finish();
+        let res = client
+            .get(format!("{public_base}/sub?{query}"))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        let body = res.text().await.unwrap();
+        assert!(body.contains("🇩🇪 德国节点"), "{body}");
+        assert!(body.contains("🇹🇷 土耳其节点"), "{body}");
+        assert!(body.contains("🇮🇳 印度节点"), "{body}");
+        let doc: serde_yaml::Value = serde_yaml::from_str(&body).unwrap();
+        let groups = doc.get("proxy-groups").and_then(serde_yaml::Value::as_sequence).unwrap();
+        let main = groups
+            .iter()
+            .find(|group| group.get("name").and_then(serde_yaml::Value::as_str) == Some("🚀 节点选择"))
+            .and_then(|group| group.get("proxies"))
+            .and_then(serde_yaml::Value::as_sequence)
+            .unwrap();
+        let main_names: Vec<&str> = main.iter().filter_map(serde_yaml::Value::as_str).collect();
+        for expected in ["🇩🇪 德国节点", "🇹🇷 土耳其节点", "🇮🇳 印度节点"] {
+            assert!(main_names.contains(&expected), "{main_names:?}");
+        }
+        let configs = seen_config.lock().unwrap().clone();
+        assert_eq!(configs.len(), 1);
+        assert_eq!(configs[0], crate::builtin_rules::ACL4SSR_ONLINE_FULL_CF_SOURCE);
+
+        assert_eq!(state.metrics.region_policy_applied_total.load(Ordering::Relaxed), 1);
+        assert_eq!(state.metrics.region_policy_groups_created_total.load(Ordering::Relaxed), 3);
+    }
+
+    #[tokio::test]
     async fn brand_settings_persist_and_expose_in_auth_state() {
         let (state, public_base, admin_base, client) = test_admin_state().await;
         let auth = |req: reqwest::RequestBuilder| req.bearer_auth("test-admin-secret");
@@ -5776,8 +5991,9 @@ mod tests {
         .json()
         .await
         .unwrap();
-        assert_eq!(settings["remoteConfigs"].as_array().unwrap().len(), 96);
+        assert_eq!(settings["remoteConfigs"].as_array().unwrap().len(), 97);
         assert_eq!(settings["remoteConfigs"][0]["tags"][0]["text"], "推荐");
+        assert_eq!(settings["remoteConfigs"][0]["builtinId"], "subgate-online-full-cf");
         assert_eq!(settings["remoteConfigTagPalette"].as_array().unwrap().len(), 8);
 
         let public_config: serde_json::Value = client
@@ -5789,21 +6005,29 @@ mod tests {
             .await
             .unwrap();
         let groups = public_config["remoteConfigs"].as_array().unwrap();
-        assert_eq!(groups.len(), 7);
-        assert_eq!(groups[0]["label"], "CM规则");
+        assert_eq!(groups.len(), 8);
+        assert_eq!(groups[0]["label"], "Subgate 规则");
         assert!(
             groups[0]["options"][0]["value"]
                 .as_str()
                 .unwrap()
-                .contains("ACL4SSR_Online.ini")
+                .contains("/__sg/rules/subgate-online-full-cf.ini")
         );
+        assert_eq!(groups[0]["options"][0]["builtin"], true);
         assert_eq!(groups[0]["options"][0]["tags"][0]["text"], "推荐");
         assert_eq!(groups[0]["options"][0]["tags"][0]["color"], "#2563eb");
+        assert_eq!(groups[1]["label"], "CM规则");
+        assert!(
+            groups[1]["options"][0]["value"]
+                .as_str()
+                .unwrap()
+                .contains("ACL4SSR_Online.ini")
+        );
         assert!(
             public_config["defaultRemoteConfig"]
                 .as_str()
                 .unwrap()
-                .contains("ACL4SSR_Online.ini")
+                .contains("/__sg/rules/subgate-online-full-cf.ini")
         );
 
         settings["remoteConfigs"] = json!([

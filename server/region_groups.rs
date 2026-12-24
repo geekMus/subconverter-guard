@@ -11,34 +11,17 @@ const DYNAMIC_GROUP_KEYS: &[&str] = &[
     "include-all-providers",
 ];
 
-const NON_REGION_GROUP_HINTS: &[&str] = &[
-    "节点选择", "自动选择", "手动切换", "手动选择",
-    "全球直连", "直连",     "全球拦截", "拦截",
-    "应用净化", "净化",     "漏网之鱼", "广告",
-    "视频",     "媒体",     "流媒体",   "影视",
-    "音乐",     "奈飞",     "油管",     "电报",
-    "谷歌",     "微软",     "苹果",     "解锁",
-    "直播",     "游戏",     "迪士尼",   "哔哩",
-    "抖音",     "openai",   "youtube",  "netflix",
-    "disney",   "tiktok",   "emby",     "spotify",
-    "telegram", "google",   "apple",    "microsoft",
-    "paypal",   "github",   "claude",   "chatgpt",
-    "bilibili", "game",     "media",    "video",
-    "music",    "stream",   "unlock",   "adblock",
-    "direct",   "reject",   "其他节点", "兜底",
-];
-
-fn map_get<'a>(map: &'a Mapping, key: &str) -> Option<&'a Value> {
+pub(crate) fn map_get<'a>(map: &'a Mapping, key: &str) -> Option<&'a Value> {
     map.iter()
         .find_map(|(k, v)| (k.as_str() == Some(key)).then_some(v))
 }
 
-fn map_get_mut<'a>(map: &'a mut Mapping, key: &str) -> Option<&'a mut Value> {
+pub(crate) fn map_get_mut<'a>(map: &'a mut Mapping, key: &str) -> Option<&'a mut Value> {
     map.iter_mut()
         .find_map(|(k, v)| (k.as_str() == Some(key)).then_some(v))
 }
 
-fn map_remove(map: &mut Mapping, key: &str) {
+pub(crate) fn map_remove(map: &mut Mapping, key: &str) {
     let found: Vec<Value> = map
         .iter()
         .filter(|(k, _)| k.as_str() == Some(key))
@@ -49,7 +32,7 @@ fn map_remove(map: &mut Mapping, key: &str) {
     }
 }
 
-fn map_set(map: &mut Mapping, key: &str, value: Value) {
+pub(crate) fn map_set(map: &mut Mapping, key: &str, value: Value) {
     map_remove(map, key);
     map.insert(Value::String(key.to_string()), value);
 }
@@ -58,31 +41,24 @@ fn match_region(text: &str) -> Option<&'static RegionDef> {
     regions::classify_name(text).map(|matched| matched.region)
 }
 
-fn is_non_region_group_name(name: &str) -> bool {
-    let lower = name.to_ascii_lowercase();
-    NON_REGION_GROUP_HINTS.iter().any(|hint| {
-        if hint.is_ascii() {
-            lower.contains(hint)
-        } else {
-            name.contains(hint)
-        }
-    })
+pub(crate) fn is_non_region_group_name(name: &str) -> bool {
+    regions::is_non_region_group_hint(name)
 }
 
-fn region_for_group_name(name: &str) -> Option<&'static RegionDef> {
+pub(crate) fn region_for_group_name(name: &str) -> Option<&'static RegionDef> {
     if is_non_region_group_name(name) {
         return None;
     }
     match_region(name)
 }
 
-fn is_dynamic_group(group: &Mapping) -> bool {
+pub(crate) fn is_dynamic_group(group: &Mapping) -> bool {
     DYNAMIC_GROUP_KEYS
         .iter()
         .any(|key| map_get(group, key).is_some())
 }
 
-fn is_repairable_group_type(group: &Mapping) -> bool {
+pub(crate) fn is_repairable_group_type(group: &Mapping) -> bool {
     let kind = map_get(group, "type")
         .and_then(Value::as_str)
         .unwrap_or("")
