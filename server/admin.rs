@@ -27,10 +27,11 @@ use crate::geo::normalize_geo_settings;
 use crate::guard::validate_blacklist_pattern;
 use crate::ip::{parse_trusted_proxies, resolve_client_ip_with_set};
 use crate::models::{
-    AuthState, BackendUpsert, BlacklistInput, BlacklistPatch,
-    RequestLogRecord, RoutingSettings, RuntimeSettings, ShortLinkCreateInput, ShortLinkPatch,
-    SnapshotDiffSummary, StorageCleanupResult, StorageOverview, SubscriptionSnapshotDiff,
-    normalize_remote_config_tag_palette, normalize_remote_configs,
+    AuthState, BackendUpsert, BlacklistInput, BlacklistPatch, MAX_AGG_REFRESH_MINUTES,
+    MIN_AGG_REFRESH_MINUTES, RequestLogRecord, RoutingSettings, RuntimeSettings,
+    ShortLinkCreateInput, ShortLinkPatch, SnapshotDiffSummary, StorageCleanupResult,
+    StorageOverview, SubscriptionSnapshotDiff, normalize_remote_config_tag_palette,
+    normalize_remote_configs,
 };
 use crate::short_links::{
     CreateShortLinkError, SHORT_LINK_MAX_TTL_DAYS, create_short_link_record,
@@ -1567,6 +1568,9 @@ pub async fn save_settings(
         .short_link_default_ttl_days
         .clamp(1, SHORT_LINK_MAX_TTL_DAYS);
     body.short_link_create_per_minute = body.short_link_create_per_minute.clamp(1, 1_000);
+    body.agg_default_refresh_minutes = body
+        .agg_default_refresh_minutes
+        .clamp(MIN_AGG_REFRESH_MINUTES, MAX_AGG_REFRESH_MINUTES);
     match normalize_public_base_url(&body.short_link_public_base_url) {
         Ok(url) => body.short_link_public_base_url = url,
         Err(msg) => return err_response(StatusCode::BAD_REQUEST, &msg),
@@ -2640,6 +2644,9 @@ pub async fn import_config_handler(
                 settings.sub_id_rate_limit_max = settings.sub_id_rate_limit_max.clamp(1, 100_000);
                 settings.sub_id_rate_limit_window_sec =
                     settings.sub_id_rate_limit_window_sec.clamp(1, 3600);
+                settings.agg_default_refresh_minutes = settings
+                    .agg_default_refresh_minutes
+                    .clamp(MIN_AGG_REFRESH_MINUTES, MAX_AGG_REFRESH_MINUTES);
                 settings.version_provider = sanitize_version_provider(&settings.version_provider);
                 settings.brand_name = sanitize_brand_name(&settings.brand_name);
                 settings.brand_icon = match sanitize_brand_icon(&settings.brand_icon) {

@@ -126,5 +126,21 @@ export const part12: Record<string, string> = {
   "Webhook 地址必须是有效的 http:// 或 https:// 地址": "Webhook URL must be a valid http:// or https:// URL",
   "Webhook 地址不能超过 {max} 个字符": "Webhook URL cannot exceed {max} characters",
   "Webhook 通知": "Webhook Notifications",
-  "Webhook 通知已启用": "Webhook notifications enabled"
+  "Webhook 通知已启用": "Webhook notifications enabled",
+  "{hours} 小时（{minutes} 分钟）": "{hours} h ({minutes} min)",
+  "{minutes} 分钟": "{minutes} min",
+  "刷新间隔：{interval} · 自定义": "Refresh interval: {interval} · Custom",
+  "刷新间隔：{interval} · 跟随默认": "Refresh interval: {interval} · Use default",
+  "刷新间隔需为 1–525600 分钟的整数": "Refresh interval must be an integer between 1 and 525600 minutes",
+  "默认刷新间隔已更新为 {interval}": "Default refresh interval updated to {interval}",
+  "保存默认刷新间隔失败：{reason}": "Failed to save default refresh interval: {reason}",
+  "添加机场订阅地址，后台会按设置的 User-Agent 抓取并解析节点，供聚合分组组合与转发。默认刷新间隔 {interval}，可为单个订阅源单独设置，也可手动刷新。": "Add provider subscription URLs. The backend fetches and parses nodes with the configured User-Agent for aggregate groups. Default refresh interval: {interval}; set a custom interval per source or refresh manually.",
+  "默认刷新间隔": "Default Refresh Interval",
+  "刷新间隔（分钟）": "Refresh Interval (minutes)",
+  "留空跟随默认：{interval}": "Leave empty to use default: {interval}",
+  "最小 1 分钟，按整数分钟填写；留空跟随默认：{interval}。": "Minimum 1 minute, whole minutes only; leave empty to use the default: {interval}.",
+  "用于未单独设置刷新间隔的订阅源；修改后立即生效。": "Applies to sources without a custom refresh interval; takes effect immediately.",
+  "默认刷新间隔（分钟）": "Default Refresh Interval (minutes)",
+  "例如 360": "e.g. 360",
+  "最小 1 分钟，按整数分钟设置，默认 360 分钟（6 小时）；当前为 {interval}。": "Minimum 1 minute, whole minutes only; defaults to 360 minutes (6 hours); currently {interval}."
 };

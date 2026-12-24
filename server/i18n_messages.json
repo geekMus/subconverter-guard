@@ -2790,5 +2790,9 @@
   {
     "zh": "镜像仓库中未找到日期版本标签",
     "en": "No date-based version tags found in registry"
+  },
+  {
+    "zh": "刷新间隔需为 1–525600 分钟的整数",
+    "en": "Refresh interval must be an integer between 1 and 525600 minutes"
   }
 ]

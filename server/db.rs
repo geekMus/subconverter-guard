@@ -10,8 +10,9 @@ use rusqlite::{params, params_from_iter, Connection, OptionalExtension, Row, ToS
 use crate::models::{
     AuditLogRecord, BackendRecord, BlacklistEntry, BlacklistInput,
     BlacklistPatch, BlacklistType, DashboardStats, IpGeoInfo, LogStorageStats, NewRequestLog,
-    PaginatedResponse, RequestAction, RequestLogRecord, RoutingSettings, RuntimeSettings,
-    ShortLinkRecord, StorageTableStat, SubscriptionInsight, SubscriptionNodeRecord,
+    MAX_AGG_REFRESH_MINUTES, MIN_AGG_REFRESH_MINUTES, PaginatedResponse, RequestAction,
+    RequestLogRecord, RoutingSettings, RuntimeSettings, ShortLinkRecord, StorageTableStat,
+    SubscriptionInsight, SubscriptionNodeRecord,
     SubscriptionSnapshotDetail, SubscriptionSnapshotSummary, SubscriptionUserInfo, TimeBucket,
     TopItem,
 };
@@ -245,6 +246,10 @@ fn settings_pairs(settings: &RuntimeSettings) -> Vec<(&'static str, String)> {
         (
             "nodeMaskPublicBaseUrl",
             serde_json::to_string(&settings.node_mask_public_base_url).unwrap(),
+        ),
+        (
+            "aggDefaultRefreshMinutes",
+            serde_json::to_string(&settings.agg_default_refresh_minutes).unwrap(),
         ),
     ]
 }
@@ -756,6 +761,7 @@ impl GuardDatabase {
               note TEXT NOT NULL DEFAULT '',
               enabled INTEGER NOT NULL DEFAULT 1,
               sort_order INTEGER NOT NULL DEFAULT 0,
+              refresh_interval_minutes INTEGER NOT NULL DEFAULT 0,
               last_fetch_at INTEGER,
               last_status TEXT NOT NULL DEFAULT '',
               last_error TEXT NOT NULL DEFAULT '',
@@ -836,6 +842,12 @@ impl GuardDatabase {
             "converter_instances",
             "docker_config_json",
             "TEXT NOT NULL DEFAULT '{}'",
+        )?;
+        ensure_column(
+            &conn,
+            "agg_sources",
+            "refresh_interval_minutes",
+            "INTEGER NOT NULL DEFAULT 0",
         )?;
         conn.execute_batch(
             "CREATE INDEX IF NOT EXISTS idx_logs_backend ON request_logs (backend_id);",
@@ -2117,6 +2129,12 @@ impl GuardDatabase {
                 "nodeMaskPublicBaseUrl",
                 defaults.node_mask_public_base_url.clone(),
             ),
+            agg_default_refresh_minutes: parse_field(
+                &map,
+                "aggDefaultRefreshMinutes",
+                defaults.agg_default_refresh_minutes,
+            )
+            .clamp(MIN_AGG_REFRESH_MINUTES, MAX_AGG_REFRESH_MINUTES),
         }
     }
 
@@ -3205,6 +3223,7 @@ mod tests {
             trusted_proxies: "127.0.0.1,10.0.0.0/8".into(),
             node_mask_enabled: true,
             node_mask_public_base_url: "https://sub.example.com".into(),
+            agg_default_refresh_minutes: 120,
             ..Default::default()
         };
         db.save_settings(&settings).unwrap();
@@ -3217,6 +3236,7 @@ mod tests {
         assert_eq!(loaded.trusted_proxies, "127.0.0.1,10.0.0.0/8");
         assert!(loaded.node_mask_enabled);
         assert_eq!(loaded.node_mask_public_base_url, "https://sub.example.com");
+        assert_eq!(loaded.agg_default_refresh_minutes, 120);
     }
 
     #[test]
