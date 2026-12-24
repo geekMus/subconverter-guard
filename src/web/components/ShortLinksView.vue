@@ -19,6 +19,7 @@ import { api } from "../api";
 import { copyToClipboard } from "../clipboard";
 import { useCopyFeedback } from "../composables/useCopyFeedback";
 import { formatFullTime, formatTime } from "../format";
+import { DEFAULT_SETTINGS } from "../settingsDefaults";
 import { useTablePageSize } from "../tablePageSize";
 import ConfirmDialog from "./ui/ConfirmDialog.vue";
 import DataTable from "./ui/DataTable.vue";
@@ -116,6 +117,16 @@ const columns = computed<DataTableColumn<ShortLinkRecord>[]>(() => [
 ]);
 
 const settings = ref<RuntimeSettings | null>(null);
+const shortLinkActive = computed(() =>
+  Boolean(settings.value && settings.value.shortLinkEnabled && settings.value.publicConvertEnabled),
+);
+const shortLinkDisabledReason = computed(() => {
+  if (!settings.value) return "";
+  if (settings.value.shortLinkEnabled && !settings.value.publicConvertEnabled) {
+    return t("订阅转换接口已关闭，短链服务暂不可用");
+  }
+  return "";
+});
 const nowMs = ref(Date.now());
 const filters = reactive({ query: "", status: "all" });
 const appliedFilters = reactive({ query: "", status: "all" });
@@ -207,7 +218,7 @@ function copyTargetLink(link: ShortLinkRecord) {
 
 async function loadSettings() {
   try {
-    settings.value = await api.getSettings();
+    settings.value = { ...DEFAULT_SETTINGS, ...(await api.getSettings()) };
   } catch {
     settings.value = null;
   }
@@ -545,12 +556,12 @@ onBeforeUnmount(() => {
         <div class="st-shortlink-summary-grid">
           <div class="st-shortlink-summary-item">
             <span class="st-shortlink-summary-label">{{ t("服务状态") }}</span>
-            <span class="st-shortlink-summary-value">
+            <span class="st-shortlink-summary-value" :title="shortLinkDisabledReason || undefined">
               <span
                 class="st-status-dot"
-                :class="settings ? (settings.shortLinkEnabled ? 'is-on' : 'is-off') : ''"
+                :class="settings ? (shortLinkActive ? 'is-on' : 'is-off') : ''"
               ></span>
-              {{ settings ? (settings.shortLinkEnabled ? t("已开启") : t("已关闭")) : "—" }}
+              {{ settings ? (shortLinkActive ? t("已开启") : t("已关闭")) : "—" }}
             </span>
           </div>
           <div class="st-shortlink-summary-item">

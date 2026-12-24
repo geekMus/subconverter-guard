@@ -19,7 +19,7 @@ bun install --frozen-lockfile
 bun run dev
 ```
 
-`bun run dev` 同时启动管理后台 Vite（`0.0.0.0:27102`，`strictPort`）、公开页 Vite（`0.0.0.0:27103`，`strictPort`）与 Rust 后端（自动构建并守护 `target/debug/subgate`），默认设置 `DEV_FRONTEND_URL=http://127.0.0.1:27102` 与 `DEV_PUBLIC_URL=http://127.0.0.1:27103`；未显式设置时同时把 `ADMIN_HOST` 设为 `0.0.0.0`，公开页（`0.0.0.0:27100`）与管理后台（`0.0.0.0:27101`）默认对局域网开放。访问管理端口时，`/admin` 重定向会跟随请求 Host 改写 Vite 地址，因此本机与局域网设备都能跳转到同一主机上的 `27102` 端口；公开端口的 `/` 与 `/ui/*` 由后端反向代理到 `27103` 公开页 Vite，页面来源保持 `27100` 不变（生成的订阅链接仍是公网端口），HMR WebSocket 直接连接 `27103`。因此修改 `src/web/**` 或 `src/public/**` 后对应页面会实时热更新；修改 `server/**`、`build.rs`、`Cargo.toml` 或 `Cargo.lock` 后会自动重新 `cargo build` 并重启后端，均无需重新构建或手动重启开发进程。显式将 `DEV_FRONTEND_URL` 或 `DEV_PUBLIC_URL` 设为空时，对应页面改用内嵌 `dist/web` / `dist/public`（不热更新）。开发模式默认管理密码为 `pw`：在共享局域网使用前请设置 `ADMIN_PASSWORD`，或设置 `ADMIN_HOST=127.0.0.1` 仅保留本机回环访问。
+`bun run dev` 同时启动管理后台 Vite（`0.0.0.0:27102`，`strictPort`）、公开页 Vite（`0.0.0.0:27103`，`strictPort`）与 Rust 后端（自动构建并守护 `target/debug/subgate`），默认设置 `DEV_FRONTEND_URL=http://127.0.0.1:27102` 与 `DEV_PUBLIC_URL=http://127.0.0.1:27103`；未显式设置时同时把 `ADMIN_HOST` 设为 `0.0.0.0`，公开页（`0.0.0.0:27100`）与管理后台（`0.0.0.0:27101`）默认对局域网开放。访问管理端口时，`/admin` 重定向会跟随请求 Host 改写 Vite 地址，因此本机与局域网设备都能跳转到同一主机上的 `27102` 端口；公开端口的 `/` 与 `/ui/*` 由后端反向代理到 `27103` 公开页 Vite，页面来源保持 `27100` 不变（生成的订阅链接仍是公网端口），HMR WebSocket 直接连接 `27103`；开发模式直接访问公开页 Vite（`27103`）时也会校验后端「公开转换页」开关，关闭后页面请求同样返回 404。因此修改 `src/web/**` 或 `src/public/**` 后对应页面会实时热更新；修改 `server/**`、`build.rs`、`Cargo.toml` 或 `Cargo.lock` 后会自动重新 `cargo build` 并重启后端，均无需重新构建或手动重启开发进程。显式将 `DEV_FRONTEND_URL` 或 `DEV_PUBLIC_URL` 设为空时，对应页面改用内嵌 `dist/web` / `dist/public`（不热更新）。开发模式默认管理密码为 `pw`：在共享局域网使用前请设置 `ADMIN_PASSWORD`，或设置 `ADMIN_HOST=127.0.0.1` 仅保留本机回环访问。
 
 | 服务 | 地址 | 说明 |
 | --- | --- | --- |

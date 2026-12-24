@@ -99,6 +99,12 @@ const moreSettingsOpen = ref(false);
 const publicServiceEnabledCount = computed(
   () => PUBLIC_SERVICE_SWITCHES.filter((key) => Boolean(form[key])).length,
 );
+const publicServiceStatusClass = computed(() => {
+  const enabled = publicServiceEnabledCount.value;
+  if (enabled === PUBLIC_SERVICE_SWITCHES.length) return "st-pill--ok";
+  if (enabled === 0) return "st-pill--danger";
+  return "st-pill--warn";
+});
 let focusSectionTimer: number | null = null;
 
 const VALIDATED_FIELDS = [
@@ -876,7 +882,7 @@ async function loadSettings() {
   loadingSettings.value = true;
   loadError.value = "";
   try {
-    const settings = await api.getSettings();
+    const settings = { ...DEFAULT_SETTINGS, ...(await api.getSettings()) };
     commitSettings(settings);
     applyBranding(settings);
     loaded.value = true;
@@ -2001,8 +2007,8 @@ onMounted(() => {
                 </div>
               </div>
               <el-tag
-                v-if="publicServiceEnabledCount < PUBLIC_SERVICE_SWITCHES.length"
-                class="st-pill st-pill--compact st-pill--warn st-more-settings-status"
+                class="st-pill st-pill--compact st-more-settings-status"
+                :class="publicServiceStatusClass"
               >
                 {{
                   t("公开服务 {enabled}/{total} 已开启", {
@@ -2047,6 +2053,7 @@ onMounted(() => {
                       <h4>{{ t("公开服务") }}</h4>
                       <p class="st-more-block-desc">
                         {{ t("控制公网监听端口上的公开入口；关闭后对应入口统一返回 404 页面，不影响后台管理。") }}
+                        {{ t("健康检查、/version 与脱敏回调不受这些开关影响。") }}
                       </p>
                     </div>
                   </header>
@@ -2058,7 +2065,12 @@ onMounted(() => {
                           {{ t("控制公开首页、/ui/* 资源与公开配置接口；关闭后这些入口统一返回 404，订阅转换接口不受影响。") }}
                         </p>
                       </div>
-                      <UiSwitch v-model="form.publicPageEnabled" :label="t('启用公开转换页')" />
+                      <div class="st-more-switch-control">
+                        <span class="st-more-switch-state" :class="{ 'is-off': !form.publicPageEnabled }">
+                          {{ form.publicPageEnabled ? t("已开启") : t("已关闭") }}
+                        </span>
+                        <UiSwitch v-model="form.publicPageEnabled" :label="t('启用公开转换页')" />
+                      </div>
                     </div>
                     <div class="st-more-switch-row">
                       <div class="min-w-0">
@@ -2067,7 +2079,12 @@ onMounted(() => {
                           {{ t("控制 /sub、/convert 等公开转换接口；关闭后这些接口以及依赖转换的短链入口均返回 404。") }}
                         </p>
                       </div>
-                      <UiSwitch v-model="form.publicConvertEnabled" :label="t('启用订阅转换接口')" />
+                      <div class="st-more-switch-control">
+                        <span class="st-more-switch-state" :class="{ 'is-off': !form.publicConvertEnabled }">
+                          {{ form.publicConvertEnabled ? t("已开启") : t("已关闭") }}
+                        </span>
+                        <UiSwitch v-model="form.publicConvertEnabled" :label="t('启用订阅转换接口')" />
+                      </div>
                     </div>
                     <div class="st-more-switch-row">
                       <div class="min-w-0">
@@ -2075,8 +2092,16 @@ onMounted(() => {
                         <p class="st-settings-block-desc">
                           {{ t("控制短链访问与公开短链创建；关闭后相关入口返回 404，已生成的短链记录仍会保留。") }}
                         </p>
+                        <p v-if="form.shortLinkEnabled && !form.publicConvertEnabled" class="st-more-switch-warn" role="status">
+                          {{ t("订阅转换接口已关闭，短链服务暂不可用") }}
+                        </p>
                       </div>
-                      <UiSwitch v-model="form.shortLinkEnabled" :label="t('启用短链服务')" />
+                      <div class="st-more-switch-control">
+                        <span class="st-more-switch-state" :class="{ 'is-off': !form.shortLinkEnabled }">
+                          {{ form.shortLinkEnabled ? t("已开启") : t("已关闭") }}
+                        </span>
+                        <UiSwitch v-model="form.shortLinkEnabled" :label="t('启用短链服务')" />
+                      </div>
                     </div>
                     <div class="st-more-switch-row">
                       <div class="min-w-0">
@@ -2085,7 +2110,12 @@ onMounted(() => {
                           {{ t("控制 /agg/* 私有聚合订阅链接；关闭后聚合订阅入口返回 404，订阅源与分组配置仍会保留。") }}
                         </p>
                       </div>
-                      <UiSwitch v-model="form.publicAggregationEnabled" :label="t('启用聚合订阅')" />
+                      <div class="st-more-switch-control">
+                        <span class="st-more-switch-state" :class="{ 'is-off': !form.publicAggregationEnabled }">
+                          {{ form.publicAggregationEnabled ? t("已开启") : t("已关闭") }}
+                        </span>
+                        <UiSwitch v-model="form.publicAggregationEnabled" :label="t('启用聚合订阅')" />
+                      </div>
                     </div>
                     <div class="st-more-switch-row">
                       <div class="min-w-0">
@@ -2094,7 +2124,12 @@ onMounted(() => {
                           {{ t("控制 /rules/* 规则配置与规则集发布链接；关闭后这些入口返回 404，已发布规则内容仍会保留。") }}
                         </p>
                       </div>
-                      <UiSwitch v-model="form.publicRulesEnabled" :label="t('启用规则发布')" />
+                      <div class="st-more-switch-control">
+                        <span class="st-more-switch-state" :class="{ 'is-off': !form.publicRulesEnabled }">
+                          {{ form.publicRulesEnabled ? t("已开启") : t("已关闭") }}
+                        </span>
+                        <UiSwitch v-model="form.publicRulesEnabled" :label="t('启用规则发布')" />
+                      </div>
                     </div>
                   </div>
                 </section>
@@ -2785,6 +2820,28 @@ onMounted(() => {
 }
 .st-more-switch-row--divided {
   margin-top: 4px;
+}
+.st-more-switch-control {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  padding-top: 1px;
+}
+.st-more-switch-state {
+  color: var(--st-ok);
+  font-size: 11.5px;
+  font-weight: 550;
+  white-space: nowrap;
+}
+.st-more-switch-state.is-off {
+  color: var(--st-ink-3);
+}
+.st-more-switch-warn {
+  margin: 4px 0 0;
+  color: var(--st-warn);
+  font-size: 11.5px;
+  line-height: 1.45;
 }
 .st-brand-editor {
   display: grid;

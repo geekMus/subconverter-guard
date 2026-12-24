@@ -155,5 +155,7 @@ export const part11: Record<string, string> = {
   "更多设置": "More Settings",
   "公开服务、短链与页脚版本标识": "Public services, short links, and footer/version branding",
   "公开服务 {enabled}/{total} 已开启": "Public services: {enabled}/{total} enabled",
+  "健康检查、/version 与脱敏回调不受这些开关影响。": "Health checks, /version, and node-masking callbacks are not affected by these switches.",
+  "订阅转换接口已关闭，短链服务暂不可用": "Subscription conversion APIs are disabled, so the short link service is temporarily unavailable",
   "安全与维护": "Security & Maintenance"
 };

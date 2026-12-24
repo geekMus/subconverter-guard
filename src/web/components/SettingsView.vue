@@ -134,7 +134,7 @@ async function loadSettings() {
   loadError.value = "";
   try {
     const [settings] = await Promise.all([api.getSettings(), loadLogStorage()]);
-    commitSettings(settings);
+    commitSettings({ ...DEFAULT_SETTINGS, ...settings });
     loaded.value = true;
   } catch (err) {
     const message = err instanceof Error ? err.message : t("未知错误");

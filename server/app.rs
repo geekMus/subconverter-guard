@@ -1376,7 +1376,7 @@ async fn public_converter_config(
         "brandName": settings.brand_name,
         "brandIcon": settings.brand_icon,
         "shortLink": {
-            "enabled": settings.short_link_enabled,
+            "enabled": settings.short_link_enabled && settings.public_convert_enabled,
             "defaultTtlDays": settings.short_link_default_ttl_days,
             "slidingRenewal": settings.short_link_sliding_renewal,
         },
@@ -7316,6 +7316,7 @@ mod tests {
         assert!(settings.public_page_enabled);
         assert!(settings.public_convert_enabled);
         assert!(settings.public_aggregation_enabled);
+        assert!(settings.public_rules_enabled);
         assert!(settings.short_link_enabled);
 
         for path in ["/", "/ui/assets/app.js", "/api/public/config"] {
@@ -7324,7 +7325,7 @@ mod tests {
         for path in ["/sub", "/convert", "/getprofile", "/getruleset", "/render", "/qx-rewrite", "/qx-script", "/sub2clashr", "/surge2clash"] {
             assert!(!public_service_disabled(path, &settings), "{path}");
         }
-        for path in ["/d/abc", "/api/public/short-links", "/agg/token"] {
+        for path in ["/d/abc", "/api/public/short-links", "/agg/token", "/rules/token.ini"] {
             assert!(!public_service_disabled(path, &settings), "{path}");
         }
         for path in ["/healthz", "/version", "/__sg/f/token", "/unknown"] {
@@ -7358,6 +7359,13 @@ mod tests {
 
         settings.public_aggregation_enabled = false;
         assert!(public_service_disabled("/agg/token", &settings));
+        assert!(!public_service_disabled("/sub", &settings));
+        assert!(!public_service_disabled("/", &settings));
+        assert!(!public_service_disabled("/version", &settings));
+        settings.public_aggregation_enabled = true;
+
+        settings.public_rules_enabled = false;
+        assert!(public_service_disabled("/rules/token.ini", &settings));
         assert!(!public_service_disabled("/sub", &settings));
         assert!(!public_service_disabled("/", &settings));
         assert!(!public_service_disabled("/version", &settings));
@@ -7412,15 +7420,21 @@ mod tests {
         assert_eq!(settings["publicPageEnabled"], true);
         assert_eq!(settings["publicConvertEnabled"], true);
         assert_eq!(settings["publicAggregationEnabled"], true);
+        assert_eq!(settings["publicRulesEnabled"], true);
         assert_eq!(settings["shortLinkEnabled"], true);
         assert_eq!(
             client.get(format!("{public_base}/")).send().await.unwrap().status(),
             StatusCode::OK
         );
-        assert_eq!(
-            client.get(format!("{public_base}/api/public/config")).send().await.unwrap().status(),
-            StatusCode::OK
-        );
+        let public_config: serde_json::Value = client
+            .get(format!("{public_base}/api/public/config"))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(public_config["shortLink"]["enabled"], true);
         assert_eq!(client.get(&sub_url).send().await.unwrap().status(), StatusCode::OK);
         let created: serde_json::Value = client
             .post(format!("{public_base}/api/public/short-links"))
@@ -7486,6 +7500,15 @@ mod tests {
             client.get(format!("{public_base}/")).send().await.unwrap().status(),
             StatusCode::OK
         );
+        let public_config: serde_json::Value = client
+            .get(format!("{public_base}/api/public/config"))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(public_config["shortLink"]["enabled"], false);
         assert_eq!(client.get(&sub_url).send().await.unwrap().status(), StatusCode::NOT_FOUND);
         assert_eq!(
             client.get(format!("{public_base}/convert?target=clash&url=https%3A%2F%2Fexample.com%2Fsub")).send().await.unwrap().status(),
@@ -7539,10 +7562,34 @@ mod tests {
             client.get(format!("{public_base}/")).send().await.unwrap().status(),
             StatusCode::OK
         );
+        let public_config: serde_json::Value = client
+            .get(format!("{public_base}/api/public/config"))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(public_config["shortLink"]["enabled"], false);
+
+        // 聚合订阅与规则发布各自受对应开关控制，关闭后仅隐藏自身入口。
+        settings["shortLinkEnabled"] = json!(true);
+        settings["publicAggregationEnabled"] = json!(false);
+        settings["publicRulesEnabled"] = json!(false);
+        auth(client.put(format!("{admin_base}/api/admin/settings")))
+            .json(&settings)
+            .send()
+            .await
+            .unwrap();
         assert_eq!(
-            client.get(format!("{public_base}/api/public/config")).send().await.unwrap().status(),
-            StatusCode::OK
+            client.get(format!("{public_base}/agg/token")).send().await.unwrap().status(),
+            StatusCode::NOT_FOUND
         );
+        assert_eq!(
+            client.get(format!("{public_base}/rules/token.ini")).send().await.unwrap().status(),
+            StatusCode::NOT_FOUND
+        );
+        assert_eq!(client.get(&sub_url).send().await.unwrap().status(), StatusCode::OK);
     }
 
     #[tokio::test]
