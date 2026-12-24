@@ -403,7 +403,7 @@ async function submit() {
 
 .st-login-top {
   position: relative;
-  z-index: 1;
+  z-index: 5;
   display: flex;
   align-items: center;
   justify-content: flex-end;
