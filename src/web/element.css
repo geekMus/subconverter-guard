@@ -375,6 +375,9 @@ html.dark {
 .st-data-table .el-table__header-wrapper {
   background: var(--el-table-header-bg-color);
 }
+.st-data-table .el-table .st-data-table__filler-col {
+  pointer-events: none;
+}
 .st-data-table .el-table__body-wrapper {
   min-height: 0;
 }

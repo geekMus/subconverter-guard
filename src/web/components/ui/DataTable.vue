@@ -205,7 +205,9 @@ let resizeState: ColumnResizeSession | null = null;
 function headerColumnAt(th: HTMLElement): { column: DataTableColumn<T>; index: number } | null {
   const row = th.parentElement;
   if (!row) return null;
-  const cells = Array.from(row.children).filter((el) => el.classList.contains("el-table__cell")) as HTMLElement[];
+  const cells = Array.from(row.children).filter(
+    (el) => el.classList.contains("el-table__cell") && !el.classList.contains("st-data-table__filler-col"),
+  ) as HTMLElement[];
   const visualIndex = cells.indexOf(th);
   if (visualIndex < 0) return null;
   const expandOffset = cells.some((cell) => cell.classList.contains("st-data-table__expand-col")) ? 1 : 0;
@@ -465,6 +467,24 @@ const displayColumns = computed<DataTableColumn<T>[]>(() => {
   }));
 });
 
+const fillerColumnWidth = computed(() => {
+  if (isMobileList.value || containerWidth.value <= 0 || displayColumns.value.length === 0) return 0;
+  const hasExpanded = typeof slots.expanded === "function";
+  const available = containerWidth.value - (hasExpanded ? 1 : 0);
+  if (available <= 64) return 0;
+  const total = displayColumns.value.reduce(
+    (sum, column) => sum + numericWidth(column.width ?? column.minWidth, MIN_COLUMN_WIDTH),
+    0,
+  );
+  const leftover = Math.round(available - total);
+  return leftover > 1 ? leftover : 0;
+});
+
+const fillerColumnIndex = computed(() => {
+  const index = displayColumns.value.findIndex((column) => column.fixed === "right");
+  return index >= 0 ? index : displayColumns.value.length;
+});
+
 function rowKeyOf(row: T): string {
   const raw = typeof row === "object" && row !== null ? toRaw(row) : null;
   let index = props.rows.indexOf(row);
@@ -645,42 +665,56 @@ function onRowClick(row: T) {
           </template>
         </template>
       </el-table-column>
-      <el-table-column
-        v-for="(column, index) in displayColumns"
-        :key="column.key"
-        :prop="column.key"
-        :label="column.label"
-        :align="alignValue(column.align)"
-        :header-align="alignValue(column.align)"
-        :fixed="column.fixed"
-        :resizable="false"
-        :width="column.width"
-        :min-width="column.minWidth"
-        :class-name="column.tdClass"
-        :label-class-name="headerCellClass(column, index)"
-      >
-        <template #header="scope">
-          <slot
-            v-if="slots[`head-${column.key}`]"
-            :name="`head-${column.key}`"
-            v-bind="scope"
-            :column="column"
-          />
-          <template v-else>{{ column.label }}</template>
-        </template>
-        <template #default="scope">
-          <template v-if="scope.$index >= 0">
+      <template v-for="(column, index) in displayColumns" :key="column.key">
+        <el-table-column
+          v-if="fillerColumnWidth > 0 && index === fillerColumnIndex"
+          :width="fillerColumnWidth"
+          :resizable="false"
+          class-name="st-data-table__filler-col"
+          label-class-name="st-data-table__filler-col st-data-table__no-resize"
+        />
+        <el-table-column
+          :prop="column.key"
+          :label="column.label"
+          :align="alignValue(column.align)"
+          :header-align="alignValue(column.align)"
+          :fixed="column.fixed"
+          :resizable="false"
+          :width="column.width"
+          :min-width="column.minWidth"
+          :class-name="column.tdClass"
+          :label-class-name="headerCellClass(column, index)"
+        >
+          <template #header="scope">
             <slot
-              v-if="slots[`cell-${column.key}`]"
-              :name="`cell-${column.key}`"
-              :row="scope.row"
-              :index="scope.$index"
-              :value="cellValue(scope.row, column)"
+              v-if="slots[`head-${column.key}`]"
+              :name="`head-${column.key}`"
+              v-bind="scope"
+              :column="column"
             />
-            <template v-else>{{ cellValue(scope.row, column) }}</template>
+            <template v-else>{{ column.label }}</template>
           </template>
-        </template>
-      </el-table-column>
+          <template #default="scope">
+            <template v-if="scope.$index >= 0">
+              <slot
+                v-if="slots[`cell-${column.key}`]"
+                :name="`cell-${column.key}`"
+                :row="scope.row"
+                :index="scope.$index"
+                :value="cellValue(scope.row, column)"
+              />
+              <template v-else>{{ cellValue(scope.row, column) }}</template>
+            </template>
+          </template>
+        </el-table-column>
+      </template>
+      <el-table-column
+        v-if="fillerColumnWidth > 0 && fillerColumnIndex >= displayColumns.length"
+        :width="fillerColumnWidth"
+        :resizable="false"
+        class-name="st-data-table__filler-col"
+        label-class-name="st-data-table__filler-col st-data-table__no-resize"
+      />
       <template #empty>
         <slot name="empty">{{ emptyLabel }}</slot>
       </template>
