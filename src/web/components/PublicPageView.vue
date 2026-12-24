@@ -2628,12 +2628,12 @@ onMounted(() => {
 
     <UiDialog
       :open="configDialogOpen"
-      size="sm"
+      size="md"
       :title="configDialogTitle"
       :description="configDialogDescription"
       @update:open="(value) => !value && (configDialogOpen = false)"
     >
-      <form id="remote-config-editor" class="space-y-3" @submit.prevent="submitConfigEditor">
+      <form id="remote-config-editor" class="st-rc-editor space-y-3" @submit.prevent="submitConfigEditor">
         <div>
           <label class="st-label st-label--required" for="remote-config-group">
             {{ configDialogMode === "group" ? t("分组名称") : t("分组") }}
@@ -4444,11 +4444,14 @@ onMounted(() => {
   place-items: center;
   width: 46px;
   height: 46px;
-  border: 1px solid var(--st-line);
-  border-radius: 13px;
-  background: var(--st-bg-soft);
+  border: 0;
+  border-radius: 12px;
+  background: var(--swatch-color);
+  box-shadow: inset 0 0 0 1px rgba(15, 23, 42, 0.16);
   cursor: pointer;
-  transition: border-color 120ms var(--st-ease);
+  transition:
+    transform 120ms var(--st-ease),
+    box-shadow 120ms var(--st-ease);
 }
 .st-tag-palette-swatch:focus-within {
   outline: 2px solid var(--st-brand);
@@ -4465,12 +4468,7 @@ onMounted(() => {
   cursor: pointer;
 }
 .st-tag-palette-dot {
-  display: block;
-  width: 30px;
-  height: 30px;
-  border-radius: 9px;
-  background: var(--swatch-color);
-  box-shadow: inset 0 0 0 1px rgba(15, 23, 42, 0.14);
+  display: none;
 }
 .st-tag-palette-remove {
   position: absolute;
@@ -4513,8 +4511,8 @@ onMounted(() => {
   height: 46px;
   padding: 0;
   border: 1px dashed var(--st-line-2);
-  border-radius: 13px;
-  background: transparent;
+  border-radius: 12px;
+  background: var(--st-bg);
   color: var(--st-ink-3);
   cursor: pointer;
   transition:
@@ -4527,12 +4525,16 @@ onMounted(() => {
   outline-offset: 2px;
 }
 .st-tag-palette-add:active {
-  background: var(--st-bg-soft);
-  color: var(--st-ink-2);
+  border-color: var(--st-brand-line);
+  background: var(--st-brand-soft);
+  color: var(--st-brand-text);
 }
 @media (hover: hover) and (pointer: fine) {
   .st-tag-palette-swatch:hover {
-    border-color: var(--st-line-2);
+    transform: translateY(-1px);
+    box-shadow:
+      inset 0 0 0 1px rgba(15, 23, 42, 0.16),
+      0 4px 10px -4px rgba(15, 23, 42, 0.28);
   }
   .st-tag-palette-remove:hover:not(:disabled) {
     border-color: transparent;
@@ -4552,24 +4554,83 @@ onMounted(() => {
   line-height: 1.5;
   text-align: center;
 }
+/* Remote-config editor form controls: unified height, softer borders and one surface hierarchy */
+.st-rc-editor :deep(.el-input__wrapper),
+.st-rc-editor :deep(.el-select__wrapper) {
+  min-height: 36px;
+  border-radius: 9px;
+  background: var(--st-bg);
+  box-shadow: 0 0 0 1px var(--st-line) inset;
+  transition:
+    box-shadow 140ms var(--st-ease),
+    background-color 140ms var(--st-ease);
+}
+.st-rc-editor :deep(.el-select__wrapper) {
+  padding-right: 8px;
+}
+.st-rc-editor :deep(.el-input__inner) {
+  height: 34px;
+  font-size: 13px;
+}
+.st-rc-editor :deep(.el-select__selected-item),
+.st-rc-editor :deep(.el-select__placeholder) {
+  font-size: 13px;
+}
+.st-rc-editor :deep(.el-input__wrapper),
+.st-rc-editor :deep(.el-textarea__inner) {
+  padding-left: 11px;
+  padding-right: 11px;
+}
+.st-rc-editor :deep(.el-input--suffix .el-input__wrapper) {
+  padding-right: 6px;
+}
+@media (hover: hover) and (pointer: fine) {
+  .st-rc-editor :deep(.el-input__wrapper:hover),
+  .st-rc-editor :deep(.el-select__wrapper:hover) {
+    box-shadow: 0 0 0 1px var(--st-line-2) inset;
+  }
+}
+.st-rc-editor :deep(.el-input__wrapper.is-focus),
+.st-rc-editor :deep(.el-select__wrapper.is-focused) {
+  box-shadow:
+    0 0 0 1px var(--st-brand) inset,
+    0 0 0 3px var(--st-brand-soft);
+}
+.st-rc-editor :deep(.el-input.is-disabled .el-input__wrapper) {
+  background: var(--st-bg-soft);
+  box-shadow: 0 0 0 1px var(--st-line) inset;
+}
+.st-rc-editor :deep(.el-input.is-disabled .el-input__inner) {
+  color: var(--st-ink-2);
+  -webkit-text-fill-color: var(--st-ink-2);
+  cursor: default;
+}
 .st-rc-tag-editor {
   display: grid;
-  gap: 10px;
-  padding: 12px;
+  gap: 12px;
+  padding: 14px;
   border: 1px solid var(--st-line);
   border-radius: 12px;
   background: var(--st-bg-soft);
 }
 .st-rc-tag-editor-head {
   display: grid;
-  gap: 4px;
+  gap: 3px;
+}
+.st-rc-tag-editor-head .st-label {
+  color: var(--st-ink);
+  font-size: 13px;
+  font-weight: 650;
 }
 .st-rc-tag-editor-head .st-hint {
   margin: 0;
+  color: var(--st-ink-3);
+  font-size: 12px;
+  line-height: 1.55;
 }
 .st-rc-tag-rows {
   display: grid;
-  gap: 8px;
+  gap: 10px;
 }
 .st-rc-tag-row {
   display: flex;
@@ -4581,11 +4642,17 @@ onMounted(() => {
   flex: 1 1 auto;
   min-width: 0;
 }
+.st-rc-tag-row .el-input__wrapper {
+  padding-left: 10px;
+  padding-right: 6px;
+}
 .st-rc-tag-add.el-button.st-btn {
   width: 100%;
-  border-style: dashed;
-  border-color: var(--st-line-2);
-  background: transparent;
+  height: 36px;
+  gap: 6px;
+  border: 1px dashed var(--st-line-2);
+  border-radius: 9px;
+  background: var(--st-bg);
   color: var(--st-ink-2);
   font-weight: 550;
 }
@@ -4594,17 +4661,19 @@ onMounted(() => {
   outline-offset: 2px;
 }
 .st-rc-tag-add.el-button.st-btn:active {
-  background: var(--st-bg-sink);
+  border-color: var(--st-brand-line);
+  background: var(--st-brand-soft);
+  color: var(--st-brand-text);
 }
 .st-rc-tag-remove {
   display: inline-grid;
   flex: none;
   place-items: center;
-  width: 34px;
-  height: 34px;
+  width: 36px;
+  height: 36px;
   padding: 0;
   border: 1px solid var(--st-line);
-  border-radius: 8px;
+  border-radius: 9px;
   background: var(--st-bg);
   color: var(--st-ink-3);
   cursor: pointer;
@@ -4627,7 +4696,8 @@ onMounted(() => {
   }
 }
 .st-rc-tag-add.el-button.st-btn:disabled {
-  opacity: 0.45;
+  background: var(--st-bg);
+  opacity: 0.48;
 }
 .st-rc-tag-remove:focus-visible {
   outline: 2px solid var(--st-brand);
@@ -6663,6 +6733,34 @@ onMounted(() => {
   }
   .st-rc-item-actions .el-button.st-btn.st-btn--sm {
     padding: 0 3px;
+  }
+}
+
+@media (max-width: 639px) {
+  .st-rc-editor :deep(.el-input__wrapper),
+  .st-rc-editor :deep(.el-select__wrapper) {
+    min-height: 40px;
+    border-radius: 10px;
+  }
+  .st-rc-editor :deep(.el-input__inner) {
+    height: 38px;
+    font-size: 16px;
+  }
+  .st-rc-editor :deep(.el-select__selected-item),
+  .st-rc-editor :deep(.el-select__placeholder) {
+    font-size: 15px;
+  }
+  .st-rc-tag-editor {
+    padding: 12px;
+  }
+  .st-rc-tag-add.el-button.st-btn {
+    height: 40px;
+    border-radius: 10px;
+  }
+  .st-rc-tag-remove {
+    width: 40px;
+    height: 40px;
+    border-radius: 10px;
   }
 }
 </style>
