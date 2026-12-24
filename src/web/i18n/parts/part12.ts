@@ -142,5 +142,13 @@ export const part12: Record<string, string> = {
   "用于未单独设置刷新间隔的订阅源；修改后立即生效。": "Applies to sources without a custom refresh interval; takes effect immediately.",
   "默认刷新间隔（分钟）": "Default Refresh Interval (minutes)",
   "例如 360": "e.g. 360",
-  "最小 1 分钟，按整数分钟设置，默认 360 分钟（6 小时）；当前为 {interval}。": "Minimum 1 minute, whole minutes only; defaults to 360 minutes (6 hours); currently {interval}."
+  "最小 1 分钟，按整数分钟设置，默认 360 分钟（6 小时）；当前为 {interval}。": "Minimum 1 minute, whole minutes only; defaults to 360 minutes (6 hours); currently {interval}.",
+  "未知地址": "Unknown address",
+  "本机回环": "Loopback",
+  "局域网": "LAN",
+  "链路本地": "Link-local",
+  "组播地址": "Multicast",
+  "未指定地址": "Unspecified address",
+  "保留地址": "Reserved",
+  "运营商共享地址": "Carrier-grade NAT"
 };

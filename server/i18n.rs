@@ -193,6 +193,7 @@ const MESSAGE_KEYS: &[&str] = &[
     "parserError",
     "detail",
     "rationale",
+    "special",
 ];
 
 fn localize_json_value(
@@ -338,7 +339,8 @@ mod tests {
                 "events": [{ "label": "准备脱敏", "detail": "已脱敏并还原 2 个节点", "stage": "fetch" }],
                 "logs": [{ "at": 1, "level": "info", "text": "已是最新版本" }],
                 "notes": ["基于成功率、EWMA 延迟与熔断状态计算，不会自动修改后端权重。"],
-                "groups": [{ "name": "香港", "count": 3 }]
+                "groups": [{ "name": "香港", "count": 3 }],
+                "special": "本机回环"
             });
             localize_json_value(&mut value, None, None);
             assert_eq!(value["error"], "Incorrect password");
@@ -348,6 +350,7 @@ mod tests {
             assert_eq!(value["logs"][0]["text"], "Already up to date");
             assert_eq!(value["notes"][0], "Calculated from success rate, EWMA latency, and circuit state; backend weights are not changed automatically.");
             assert_eq!(value["groups"][0]["name"], "Hong Kong");
+            assert_eq!(value["special"], "Loopback");
         });
     }
     #[tokio::test]
