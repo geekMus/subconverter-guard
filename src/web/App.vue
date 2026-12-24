@@ -10,12 +10,16 @@ import type {
   VersionCheckResponse,
 } from "@shared/types";
 import {
+  Activity,
+  ArrowLeftRight,
   Bell,
   Boxes,
+  Cog,
   Gauge,
   Globe,
   Layers,
   LayoutDashboard,
+  LibraryBig,
   Link2,
   LogOut,
   Menu,
@@ -95,6 +99,12 @@ interface NavItem {
   icon: typeof LayoutDashboard;
 }
 
+interface NavGroup {
+  label: string;
+  icon: typeof LayoutDashboard;
+  items: NavItem[];
+}
+
 const NAV_ITEMS = computed<NavItem[]>(() => [
   { key: "overview", label: t("概览"), title: t("运行概览"), group: t("监控"), icon: LayoutDashboard },
   { key: "logs", label: t("请求日志"), title: t("请求日志"), group: t("监控"), icon: ScrollText },
@@ -112,12 +122,18 @@ const NAV_ITEMS = computed<NavItem[]>(() => [
   { key: "system", label: t("系统"), title: t("系统"), group: t("系统"), icon: Wrench },
 ]);
 
-const NAV_GROUPS = computed(() => {
-  const groups: Array<{ label: string; items: NavItem[] }> = [];
+const NAV_GROUPS = computed<NavGroup[]>(() => {
+  const icons: Record<string, typeof LayoutDashboard> = {
+    [t("监控")]: Activity,
+    [t("订阅")]: LibraryBig,
+    [t("转换")]: ArrowLeftRight,
+    [t("系统")]: Cog,
+  };
+  const groups: NavGroup[] = [];
   for (const item of NAV_ITEMS.value) {
     const last = groups[groups.length - 1];
     if (last && last.label === item.group) last.items.push(item);
-    else groups.push({ label: item.group, items: [item] });
+    else groups.push({ label: item.group, icon: icons[item.group] ?? LayoutDashboard, items: [item] });
   }
   return groups;
 });
@@ -586,19 +602,30 @@ onBeforeUnmount(() => {
         </div>
       </div>
 
-      <el-menu
-        class="st-sidebar-nav"
-        :default-active="activeTab"
-        :aria-label="t('主导航')"
-        @select="handleNavSelect"
-      >
-        <el-menu-item-group v-for="group in NAV_GROUPS" :key="group.label" :title="group.label">
-          <el-menu-item v-for="item in group.items" :key="item.key" :index="item.key">
-            <component :is="item.icon" class="st-nav-ico" />
-            <span class="st-nav-label">{{ item.label }}</span>
-          </el-menu-item>
-        </el-menu-item-group>
-      </el-menu>
+      <nav class="st-sidebar-nav" :aria-label="t('主导航')">
+        <section v-for="group in NAV_GROUPS" :key="group.label" class="st-nav-group">
+          <div class="st-nav-group-head">
+            <component :is="group.icon" class="st-nav-group-ico" aria-hidden="true" />
+            <span class="st-nav-group-label">{{ group.label }}</span>
+          </div>
+          <div class="st-nav-group-items">
+            <button
+              v-for="item in group.items"
+              :key="item.key"
+              type="button"
+              class="st-nav-item"
+              :class="{ 'st-nav-item--active': activeTab === item.key }"
+              :aria-current="activeTab === item.key ? 'page' : undefined"
+              @click="handleNavSelect(item.key)"
+            >
+              <span class="st-nav-item-icon" aria-hidden="true">
+                <component :is="item.icon" class="st-nav-ico" />
+              </span>
+              <span class="st-nav-label">{{ item.label }}</span>
+            </button>
+          </div>
+        </section>
+      </nav>
 
       <div v-if="versionLabel" class="st-sidebar-foot">
         <span class="st-sidebar-foot-label">{{ t("版本") }}</span>
@@ -802,19 +829,30 @@ onBeforeUnmount(() => {
               <X class="h-4 w-4" />
             </el-button>
           </div>
-          <el-menu
-            class="st-sidebar-nav"
-            :default-active="activeTab"
-            :aria-label="t('主导航')"
-            @select="handleNavSelect"
-          >
-            <el-menu-item-group v-for="group in NAV_GROUPS" :key="group.label" :title="group.label">
-              <el-menu-item v-for="item in group.items" :key="item.key" :index="item.key">
-                <component :is="item.icon" class="st-nav-ico" />
-                <span class="st-nav-label">{{ item.label }}</span>
-              </el-menu-item>
-            </el-menu-item-group>
-          </el-menu>
+          <nav class="st-sidebar-nav" :aria-label="t('主导航')">
+            <section v-for="group in NAV_GROUPS" :key="group.label" class="st-nav-group">
+              <div class="st-nav-group-head">
+                <component :is="group.icon" class="st-nav-group-ico" aria-hidden="true" />
+                <span class="st-nav-group-label">{{ group.label }}</span>
+              </div>
+              <div class="st-nav-group-items">
+                <button
+                  v-for="item in group.items"
+                  :key="item.key"
+                  type="button"
+                  class="st-nav-item"
+                  :class="{ 'st-nav-item--active': activeTab === item.key }"
+                  :aria-current="activeTab === item.key ? 'page' : undefined"
+                  @click="handleNavSelect(item.key)"
+                >
+                  <span class="st-nav-item-icon" aria-hidden="true">
+                    <component :is="item.icon" class="st-nav-ico" />
+                  </span>
+                  <span class="st-nav-label">{{ item.label }}</span>
+                </button>
+              </div>
+            </section>
+          </nav>
 
           <div v-if="versionLabel" class="st-sidebar-foot">
             <span class="st-sidebar-foot-label">{{ t("版本") }}</span>

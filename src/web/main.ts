@@ -10,7 +10,6 @@ import { ElIcon } from "element-plus/es/components/icon/index";
 import { ElInput } from "element-plus/es/components/input/index";
 import { ElInputNumber } from "element-plus/es/components/input-number/index";
 import { ElLoading } from "element-plus/es/components/loading/index";
-import { ElMenu, ElMenuItem, ElMenuItemGroup } from "element-plus/es/components/menu/index";
 import { ElPagination } from "element-plus/es/components/pagination/index";
 import { ElPopover } from "element-plus/es/components/popover/index";
 import { ElSegmented } from "element-plus/es/components/segmented/index";
@@ -31,7 +30,6 @@ import "element-plus/es/components/icon/style/css";
 import "element-plus/es/components/input/style/css";
 import "element-plus/es/components/input-number/style/css";
 import "element-plus/es/components/loading/style/css";
-import "element-plus/es/components/menu/style/css";
 import "element-plus/es/components/message/style/css";
 import "element-plus/es/components/pagination/style/css";
 import "element-plus/es/components/popover/style/css";
@@ -55,6 +53,7 @@ import "./style.css";
 import "./element.css";
 import "./responsive.css";
 import "./clarity.css";
+import "./nav.css";
 
 initLocale({ ...sharedEnglishMessages, ...webEnglishMessages });
 initializeTheme();
@@ -76,9 +75,6 @@ for (const component of [
   ElIcon,
   ElInput,
   ElInputNumber,
-  ElMenu,
-  ElMenuItem,
-  ElMenuItemGroup,
   ElOption,
   ElPagination,
   ElSegmented,
