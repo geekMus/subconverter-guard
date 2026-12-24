@@ -14,7 +14,7 @@ import {
   Sun,
 } from "lucide-vue-next";
 import { ElMessage } from "element-plus/es/components/message/index";
-import { computed, nextTick, onMounted, reactive, ref, watch } from "vue";
+import { computed, defineAsyncComponent, defineComponent, h, nextTick, onMounted, reactive, ref, watch } from "vue";
 import type { ComponentPublicInstance } from "vue";
 import { tagStyle } from "../shared/remoteConfig";
 import type { RemoteConfigGroup, RemoteConfigTag } from "../shared/types";
@@ -35,6 +35,20 @@ import {
   validateConverterForm,
   type ConverterForm,
 } from "./converter";
+
+const RuleInspectSection = defineAsyncComponent({
+  loader: () => import("./RuleInspectSection.vue"),
+  loadingComponent: defineComponent({
+    name: "PubRuleInspectLoading",
+    render() {
+      return h("div", { class: "pub-inspect-placeholder", role: "status" }, [
+        h("span", { class: "pub-inspect-placeholder__dot", "aria-hidden": "true" }),
+        h("span", t("正在加载规则检验...")),
+      ]);
+    },
+  }),
+  delay: 0,
+});
 
 interface PublicConfig {
   brandName: string;
@@ -682,7 +696,8 @@ onMounted(async () => {
         </div>
       </header>
 
-      <main class="pub-workspace">
+      <div class="pub-content">
+        <main class="pub-workspace">
         <el-card shadow="never" class="pub-card pub-form-card">
           <div class="pub-card-head">
             <h2>{{ t("订阅转换工具") }}</h2>
@@ -1347,7 +1362,10 @@ onMounted(async () => {
             </div>
           </el-card>
         </aside>
-      </main>
+        </main>
+
+        <RuleInspectSection @notify="notify" />
+      </div>
 
       <footer v-if="versionProvider || serviceVersion" class="pub-footer" :aria-label="t('站点信息')">
         <span v-if="versionProvider" class="pub-footer__copyright">© {{ currentYear }} {{ versionProvider }}</span>

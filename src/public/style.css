@@ -520,6 +520,19 @@ code {
   font-weight: 600;
 }
 
+/* Main content stack (converter workspace + rule inspection) */
+.pub-content {
+  display: flex;
+  flex: 1 0 auto;
+  flex-direction: column;
+  gap: 18px;
+  min-width: 0;
+}
+
+.pub-content > .pub-workspace {
+  flex: 0 0 auto;
+}
+
 /* Split workspace */
 .pub-workspace {
   display: grid;
@@ -1815,6 +1828,34 @@ html.pub-textarea-resizing body {
   line-height: 1.4;
 }
 
+/* Rule inspection section below the converter workspace */
+.pub-inspect-section {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+}
+
+.pub-inspect-placeholder {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 92px;
+  border: 1px dashed var(--pub-line);
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--pub-card-bg) 88%, transparent);
+  color: var(--pub-muted);
+  font-size: 12.5px;
+}
+
+.pub-inspect-placeholder__dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--pub-accent);
+  box-shadow: 0 0 0 4px var(--pub-accent-fog);
+}
+
 /* Footer */
 .pub-footer {
   display: flex;
@@ -1968,6 +2009,14 @@ html.pub-textarea-resizing body {
 @media (max-width: 920px) {
   .pub-workspace {
     gap: 14px;
+  }
+
+  .pub-content {
+    gap: 14px;
+  }
+
+  .pub-inspect-section {
+    gap: 12px;
   }
 
   .pub-card.el-card .el-card__body {

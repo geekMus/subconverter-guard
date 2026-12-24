@@ -2152,6 +2152,9 @@ fn public_service_disabled(path: &str, settings: &RuntimeSettings) -> bool {
             || !settings.short_link_enabled
             || !settings.public_convert_enabled;
     }
+    if path.starts_with("/api/public/rules/inspect") {
+        return !settings.public_page_enabled;
+    }
     if path.starts_with("/d/") {
         return !settings.short_link_enabled || !settings.public_convert_enabled;
     }
@@ -2190,6 +2193,14 @@ pub fn build_public_router(state: AppState) -> Router {
         .route("/healthz", get(healthz))
         .route("/api/public/config", get(public_converter_config))
         .route("/api/public/short-links", post(create_public_short_link))
+        .route(
+            "/api/public/rules/inspect/sources",
+            get(crate::rule_center::list_public_inspect_sources_handler),
+        )
+        .route(
+            "/api/public/rules/inspect",
+            post(crate::rule_center::inspect_public_rule_handler),
+        )
         .fallback(public_fallback_handler)
         .layer(axum::middleware::from_fn_with_state(
             state.clone(),
@@ -8684,7 +8695,13 @@ rules:
         assert!(settings.public_aggregation_enabled);
         assert!(settings.short_link_enabled);
 
-        for path in ["/", "/ui/assets/app.js", "/api/public/config"] {
+        for path in [
+            "/",
+            "/ui/assets/app.js",
+            "/api/public/config",
+            "/api/public/rules/inspect/sources",
+            "/api/public/rules/inspect",
+        ] {
             assert!(!public_service_disabled(path, &settings), "{path}");
         }
         for path in ["/sub", "/convert", "/getprofile", "/getruleset", "/render", "/qx-rewrite", "/qx-script", "/sub2clashr", "/surge2clash"] {
@@ -8698,7 +8715,14 @@ rules:
         }
 
         settings.public_page_enabled = false;
-        for path in ["/", "/ui/assets/app.js", "/api/public/config", "/api/public/short-links"] {
+        for path in [
+            "/",
+            "/ui/assets/app.js",
+            "/api/public/config",
+            "/api/public/short-links",
+            "/api/public/rules/inspect/sources",
+            "/api/public/rules/inspect",
+        ] {
             assert!(public_service_disabled(path, &settings), "{path}");
         }
         for path in ["/sub", "/d/abc", "/agg/token", "/version", "/healthz"] {
@@ -8710,7 +8734,16 @@ rules:
         for path in ["/sub", "/convert", "/getprofile", "/getruleset", "/render", "/qx-rewrite", "/qx-script", "/sub2clashr", "/surge2clash", "/d/abc", "/api/public/short-links"] {
             assert!(public_service_disabled(path, &settings), "{path}");
         }
-        for path in ["/", "/api/public/config", "/agg/token", "/version", "/healthz", "/__sg/f/token"] {
+        for path in [
+            "/",
+            "/api/public/config",
+            "/api/public/rules/inspect/sources",
+            "/api/public/rules/inspect",
+            "/agg/token",
+            "/version",
+            "/healthz",
+            "/__sg/f/token",
+        ] {
             assert!(!public_service_disabled(path, &settings), "{path}");
         }
         settings.public_convert_enabled = true;
@@ -8728,6 +8761,131 @@ rules:
         assert!(!public_service_disabled("/", &settings));
         assert!(!public_service_disabled("/version", &settings));
         settings.public_aggregation_enabled = true;
+    }
+
+    #[tokio::test]
+    async fn public_rule_inspection_exposes_only_public_config_and_reports() {
+        let fixture = r#"[custom]
+ruleset=Proxy,[]DOMAIN-SUFFIX,example.org
+ruleset=Proxy,[]FINAL
+custom_proxy_group=Proxy`select`.*
+"#;
+        let (state, public_base, _admin_base, client) = test_admin_state().await;
+        let mut settings = (*state.get_settings()).clone();
+        assert!(!settings.remote_configs.is_empty());
+        settings.remote_configs[0].label = "公开展示规则".into();
+        let default_rule = settings
+            .dynamic_rules
+            .iter()
+            .find(|rule| rule.id == "subgate-default")
+            .cloned()
+            .expect("default rule");
+        let mut private_rule = default_rule.clone();
+        private_rule.id = "dyn-private".into();
+        private_rule.name = "仅内部规则".into();
+        private_rule.status = "published".into();
+        private_rule.published_at = Some(default_rule.published_at.unwrap_or(1));
+        let mut draft_rule = default_rule.clone();
+        draft_rule.id = "dyn-draft".into();
+        draft_rule.name = "草稿规则".into();
+        draft_rule.status = "draft".into();
+        draft_rule.published_at = None;
+        settings.dynamic_rules.push(private_rule);
+        settings.dynamic_rules.push(draft_rule);
+        state.set_settings(settings);
+
+        let sources_res = client
+            .get(format!("{public_base}/api/public/rules/inspect/sources"))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(sources_res.status(), StatusCode::OK);
+        let sources: serde_json::Value = sources_res.json().await.unwrap();
+        let targets = sources["targets"].as_array().unwrap();
+        assert!(targets.iter().any(|target| {
+            target["kind"] == "rule"
+                && target["ruleId"] == "subgate-default"
+                && target["label"] == "公开展示规则"
+        }));
+        assert!(targets.iter().any(|target| {
+            target["kind"] == "public"
+                && target["url"]
+                    .as_str()
+                    .unwrap_or("")
+                    .contains("ACL4SSR_Online.ini")
+        }));
+        assert!(
+            !targets
+                .iter()
+                .any(|target| target["label"] == "仅内部规则" || target["label"] == "草稿规则")
+        );
+
+        let report_res = client
+            .post(format!("{public_base}/api/public/rules/inspect"))
+            .json(&json!({ "ruleId": "subgate-default" }))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(report_res.status(), StatusCode::OK);
+        let report: serde_json::Value = report_res.json().await.unwrap();
+        assert_eq!(report["targetKind"], "internal");
+        assert_eq!(report["name"], "公开展示规则");
+        assert_eq!(report["status"], "published");
+        assert!(!report["entries"].as_array().unwrap().is_empty());
+        assert!(report["capabilities"].as_array().unwrap().len() > 3);
+
+        for hidden_id in ["dyn-private", "dyn-draft"] {
+            let hidden = client
+                .post(format!("{public_base}/api/public/rules/inspect"))
+                .json(&json!({ "ruleId": hidden_id }))
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(hidden.status(), StatusCode::NOT_FOUND, "{hidden_id}");
+        }
+
+        let external_res = client
+            .post(format!("{public_base}/api/public/rules/inspect"))
+            .json(&json!({ "content": fixture, "name": "外部测试" }))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(external_res.status(), StatusCode::OK);
+        let external: serde_json::Value = external_res.json().await.unwrap();
+        assert_eq!(external["targetKind"], "external");
+        assert_eq!(external["name"], "外部测试");
+        assert_eq!(external["summary"]["format"], "ini");
+
+        let invalid = client
+            .post(format!("{public_base}/api/public/rules/inspect"))
+            .json(&json!({}))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(invalid.status(), StatusCode::BAD_REQUEST);
+
+        let mut disabled = (*state.get_settings()).clone();
+        disabled.public_page_enabled = false;
+        state.set_settings(disabled);
+        assert_eq!(
+            client
+                .get(format!("{public_base}/api/public/rules/inspect/sources"))
+                .send()
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::NOT_FOUND
+        );
+        assert_eq!(
+            client
+                .post(format!("{public_base}/api/public/rules/inspect"))
+                .json(&json!({ "ruleId": "subgate-default" }))
+                .send()
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::NOT_FOUND
+        );
     }
 
     #[tokio::test]

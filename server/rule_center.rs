@@ -4180,6 +4180,113 @@ pub fn collect_inspect_targets(settings: &RuntimeSettings) -> Vec<RuleInspectTar
     targets
 }
 
+/// 公开页可检验的规则来源：仅列出公开服务配置中已发布的规则与静态规则地址，
+/// 不暴露草稿或未公开到公开页的规则。
+pub fn collect_public_inspect_targets(settings: &RuntimeSettings) -> Vec<RuleInspectTarget> {
+    let mut targets: Vec<RuleInspectTarget> = Vec::new();
+    let mut seen_rules: HashSet<String> = HashSet::new();
+    let mut seen_urls: HashSet<String> = HashSet::new();
+    for (index, item) in settings.remote_configs.iter().enumerate() {
+        if let Some(id) = item
+            .dynamic_rule_id
+            .as_deref()
+            .map(str::trim)
+            .filter(|id| !id.is_empty())
+        {
+            let Some(rule) = settings
+                .dynamic_rules
+                .iter()
+                .find(|rule| rule.id == id && rule.status == "published")
+            else {
+                continue;
+            };
+            if !seen_rules.insert(id.to_string()) {
+                continue;
+            }
+            let label = if item.label.trim().is_empty() {
+                rule.name.clone()
+            } else {
+                item.label.trim().to_string()
+            };
+            let detail = if rule.description.trim().is_empty() {
+                rule.source.label.trim().to_string()
+            } else {
+                rule.description.trim().to_string()
+            };
+            targets.push(RuleInspectTarget {
+                key: format!("rule:{id}"),
+                kind: "rule".into(),
+                label,
+                group: item.group.clone(),
+                detail,
+                status: String::new(),
+                rule_id: Some(id.to_string()),
+                url: None,
+            });
+            continue;
+        }
+        if item.builtin_id.is_some() {
+            continue;
+        }
+        let url = item.url.trim();
+        if !(url.starts_with("http://") || url.starts_with("https://"))
+            || !seen_urls.insert(url.to_string())
+        {
+            continue;
+        }
+        let label = if item.label.trim().is_empty() {
+            url.to_string()
+        } else {
+            item.label.trim().to_string()
+        };
+        targets.push(RuleInspectTarget {
+            key: format!("public:{index}"),
+            kind: "public".into(),
+            label,
+            group: item.group.clone(),
+            detail: url.to_string(),
+            status: String::new(),
+            rule_id: None,
+            url: Some(url.to_string()),
+        });
+    }
+    targets
+}
+
+async fn inspect_external_request(state: &AppState, body: InspectRuleRequest) -> Response {
+    if let Some(url) = body
+        .url
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+    {
+        let name = body
+            .name
+            .as_deref()
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(str::to_string)
+            .unwrap_or_else(|| source_label_for_url(url));
+        return match fetch_source_rule_text(state, url).await {
+            Ok(text) => match inspect_external_content(&text, Some(&name)) {
+                Ok(report) => Json(report).into_response(),
+                Err(message) => err_response(StatusCode::BAD_REQUEST, &message),
+            },
+            Err(message) => err_response(StatusCode::BAD_REQUEST, &message),
+        };
+    }
+    if let Some(content) = body.content.as_deref().filter(|value| !value.trim().is_empty()) {
+        return match inspect_external_content(content, body.name.as_deref()) {
+            Ok(report) => Json(report).into_response(),
+            Err(message) => err_response(StatusCode::BAD_REQUEST, &message),
+        };
+    }
+    err_response(
+        StatusCode::BAD_REQUEST,
+        "请选择要检验的规则或提供规则地址、规则内容",
+    )
+}
+
 pub async fn list_inspect_sources_handler(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -4211,37 +4318,47 @@ pub async fn inspect_rule_handler(
         };
         return Json(inspect_dynamic_rule(rule)).into_response();
     }
-    if let Some(url) = body
-        .url
+    inspect_external_request(&state, body).await
+}
+
+pub async fn list_public_inspect_sources_handler(State(state): State<AppState>) -> Response {
+    let settings = state.get_settings();
+    Json(serde_json::json!({ "targets": collect_public_inspect_targets(&settings) }))
+        .into_response()
+}
+
+pub async fn inspect_public_rule_handler(
+    State(state): State<AppState>,
+    Json(body): Json<InspectRuleRequest>,
+) -> Response {
+    if let Some(rule_id) = body
+        .rule_id
         .as_deref()
         .map(str::trim)
-        .filter(|value| !value.is_empty())
+        .filter(|id| !id.is_empty())
     {
-        let name = body
-            .name
-            .as_deref()
-            .map(str::trim)
-            .filter(|value| !value.is_empty())
-            .map(str::to_string)
-            .unwrap_or_else(|| source_label_for_url(url));
-        return match fetch_source_rule_text(&state, url).await {
-            Ok(text) => match inspect_external_content(&text, Some(&name)) {
-                Ok(report) => Json(report).into_response(),
-                Err(message) => err_response(StatusCode::BAD_REQUEST, &message),
-            },
-            Err(message) => err_response(StatusCode::BAD_REQUEST, &message),
+        let settings = state.get_settings();
+        let Some(item) = settings
+            .remote_configs
+            .iter()
+            .find(|item| item.dynamic_rule_id.as_deref() == Some(rule_id))
+        else {
+            return err_response(StatusCode::NOT_FOUND, "规则不存在");
         };
-    }
-    if let Some(content) = body.content.as_deref().filter(|value| !value.trim().is_empty()) {
-        return match inspect_external_content(content, body.name.as_deref()) {
-            Ok(report) => Json(report).into_response(),
-            Err(message) => err_response(StatusCode::BAD_REQUEST, &message),
+        let Some(rule) = settings
+            .dynamic_rules
+            .iter()
+            .find(|rule| rule.id == rule_id && rule.status == "published")
+        else {
+            return err_response(StatusCode::NOT_FOUND, "规则不存在");
         };
+        let mut report = inspect_dynamic_rule(rule);
+        if !item.label.trim().is_empty() {
+            report.name = item.label.trim().to_string();
+        }
+        return Json(report).into_response();
     }
-    err_response(
-        StatusCode::BAD_REQUEST,
-        "请选择要检验的规则或提供规则地址、规则内容",
-    )
+    inspect_external_request(&state, body).await
 }
 
 /// Build a SHA-256 fingerprint for cache keys of conversions that use a
