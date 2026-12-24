@@ -343,30 +343,6 @@
   background: var(--el-table-header-bg-color);
 }
 
-/* 固定列分隔线由边界单元格自身绘制：随单元格高度覆盖表头与数据行，不延伸到末行下方空白区 */
-.st-data-table .el-table th.el-table__cell.el-table-fixed-column--left.is-last-column::after,
-.st-data-table .el-table td.el-table__cell.el-table-fixed-column--left.is-last-column::after,
-.st-data-table .el-table th.el-table__cell.el-table-fixed-column--right.is-first-column::after,
-.st-data-table .el-table td.el-table__cell.el-table-fixed-column--right.is-first-column::after {
-  content: "";
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  width: 1px;
-  background: var(--st-line);
-  pointer-events: none;
-}
-
-.st-data-table .el-table th.el-table__cell.el-table-fixed-column--left.is-last-column::after,
-.st-data-table .el-table td.el-table__cell.el-table-fixed-column--left.is-last-column::after {
-  right: 0;
-}
-
-.st-data-table .el-table th.el-table__cell.el-table-fixed-column--right.is-first-column::after,
-.st-data-table .el-table td.el-table__cell.el-table-fixed-column--right.is-first-column::after {
-  left: 0;
-}
-
 .st-data-table .el-table__body tr:hover > td.el-table__cell.el-table-fixed-column--left,
 .st-data-table .el-table__body tr:hover > td.el-table__cell.el-table-fixed-column--right {
   background: var(--el-table-row-hover-bg-color);

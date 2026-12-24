@@ -58,6 +58,8 @@ const fillHeight = ref(0);
 const containerWidth = ref(0);
 let resizeObserver: ResizeObserver | null = null;
 let fillRaf: number | null = null;
+const fixedLeftDivider = ref<number | null>(null);
+const fixedRightDivider = ref<number | null>(null);
 
 function onResize() {
   viewportWidth.value = window.innerWidth;
@@ -69,7 +71,11 @@ function updateLayoutMetrics() {
   if (!root) return;
   const rect = root.getBoundingClientRect();
   const width = root.clientWidth;
-  if (width > 0 && width !== containerWidth.value) containerWidth.value = width;
+  if (width > 0 && width !== containerWidth.value) {
+    containerWidth.value = width;
+    void nextTick(() => measureFixedDividerLines());
+  }
+  measureFixedDividerLines();
   if (!props.fill || isMobileList.value) return;
   const next = Math.round(rect.height);
   if (next > 0 && next !== fillHeight.value) fillHeight.value = next;
@@ -248,6 +254,32 @@ const displayColumns = computed<DataTableColumn<T>[]>(() => {
   }));
 });
 
+function measureFixedDividerLines() {
+  const root = rootRef.value;
+  if (!root || isMobileList.value || !root.querySelector(".el-table")) {
+    fixedLeftDivider.value = null;
+    fixedRightDivider.value = null;
+    return;
+  }
+  const rootRect = root.getBoundingClientRect();
+  const originLeft = rootRect.left + root.clientLeft;
+  const dpr = window.devicePixelRatio || 1;
+  const snapViewportX = (viewportX: number) => Math.round(viewportX * dpr) / dpr;
+  const positionOf = (viewportX: number): number | null => {
+    const relative = snapViewportX(viewportX) - originLeft;
+    if (!Number.isFinite(relative) || relative <= 0 || relative >= root.clientWidth) return null;
+    return Math.round(relative * 100) / 100;
+  };
+  const leftCell = root.querySelector<HTMLElement>(
+    ".el-table__header th.el-table__cell.el-table-fixed-column--left.is-last-column",
+  );
+  const rightCell = root.querySelector<HTMLElement>(
+    ".el-table__header th.el-table__cell.el-table-fixed-column--right.is-first-column",
+  );
+  fixedLeftDivider.value = leftCell ? positionOf(leftCell.getBoundingClientRect().right - 1) : null;
+  fixedRightDivider.value = rightCell ? positionOf(rightCell.getBoundingClientRect().left) : null;
+}
+
 function rowKeyOf(row: T): string {
   const raw = typeof row === "object" && row !== null ? toRaw(row) : null;
   let index = props.rows.indexOf(row);
@@ -293,6 +325,7 @@ watch(
   async () => {
     await nextTick();
     tableRef.value?.doLayout?.();
+    measureFixedDividerLines();
     observeFill();
     scheduleFill();
   },
@@ -424,17 +457,39 @@ function onRowClick(row: T) {
         <slot name="empty">{{ emptyLabel }}</slot>
       </template>
     </el-table>
+    <div
+      v-if="!isMobileList && fixedLeftDivider !== null"
+      class="st-data-table__fixed-divider"
+      :style="{ left: `${fixedLeftDivider}px` }"
+      aria-hidden="true"
+    />
+    <div
+      v-if="!isMobileList && fixedRightDivider !== null"
+      class="st-data-table__fixed-divider"
+      :style="{ left: `${fixedRightDivider}px` }"
+      aria-hidden="true"
+    />
   </div>
 </template>
 
 <style scoped>
 .st-data-table {
+  position: relative;
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;
   min-width: 0;
   min-height: 0;
   overflow: hidden;
+}
+.st-data-table__fixed-divider {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  z-index: 4;
+  width: 1px;
+  background: var(--st-line);
+  pointer-events: none;
 }
 .st-data-table--fill {
   flex: 1 1 0;
