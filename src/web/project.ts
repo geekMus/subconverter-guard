@@ -47,6 +47,11 @@ export interface ProjectAttribution {
   issues: string;
 }
 
+export interface ProjectAttributionOptions {
+  /** 页面自身的 description meta；传函数可按当前语言动态解析，缺省与项目描述一致。 */
+  metaDescription?: string | (() => string);
+}
+
 declare global {
   interface Window {
     /** 浏览器控制台可查的项目归属信息（只读）。 */
@@ -58,6 +63,16 @@ declare global {
 
 let lastAttributionKey = "";
 let lastInstalledVersion = "";
+let lastAttributionOptions: ProjectAttributionOptions = {};
+
+function resolveMetaDescription(options: ProjectAttributionOptions): string {
+  const raw =
+    typeof options.metaDescription === "function"
+      ? options.metaDescription()
+      : options.metaDescription;
+  const trimmed = (raw ?? "").trim();
+  return trimmed || PROJECT.description;
+}
 
 function upsertMeta(name: string, content: string): void {
   let el = document.head.querySelector<HTMLMetaElement>(`meta[name="${name}"]`);
@@ -84,12 +99,17 @@ function upsertJsonScript(id: string, type: string, value: unknown, pretty = fal
  * 参考 Simple Theme 的隐形归属信息：不占用界面，只透出到 DOM、window 对象与控制台。
  * 同时更新 meta、JSON-LD、body data-*、#app-version-info 与只读 window 归属对象。
  */
-export function installProjectAttribution(rawVersion: string): void {
+export function installProjectAttribution(
+  rawVersion: string,
+  options: ProjectAttributionOptions = {},
+): void {
   const version = (rawVersion || "").trim();
   if (!version) return;
   lastInstalledVersion = version;
+  lastAttributionOptions = options;
   const copyright = copyrightText();
   const description = PROJECT.description;
+  const metaDescription = resolveMetaDescription(options);
   const info: ProjectAttribution = {
     ...PROJECT,
     description,
@@ -98,7 +118,7 @@ export function installProjectAttribution(rawVersion: string): void {
     versionScheme: "date",
     release: !version.endsWith("+dev"),
   };
-  const attributionKey = `${version}|${copyright}|${locale.value}`;
+  const attributionKey = `${version}|${copyright}|${locale.value}|${metaDescription}`;
   if (attributionKey === lastAttributionKey) return;
   lastAttributionKey = attributionKey;
 
@@ -106,7 +126,7 @@ export function installProjectAttribution(rawVersion: string): void {
     upsertMeta("application-name", PROJECT.name);
     upsertMeta("version", version);
     upsertMeta("source", PROJECT.repository);
-    upsertMeta("description", description);
+    upsertMeta("description", metaDescription);
     upsertMeta("author", PROJECT.author);
     upsertMeta("license", PROJECT.license);
     upsertMeta("copyright", copyright);
@@ -178,5 +198,5 @@ export function installProjectAttribution(rawVersion: string): void {
 watch(locale, () => {
   if (!lastInstalledVersion) return;
   lastAttributionKey = "";
-  installProjectAttribution(lastInstalledVersion);
+  installProjectAttribution(lastInstalledVersion, lastAttributionOptions);
 });

@@ -524,15 +524,29 @@ fn render_public_version(provider: &str) -> String {
 /// Shared shell for every browser-facing public page (home and error pages).
 /// All styling, icons and scripts are inline: zero external assets, zero CDN requests.
 const PUBLIC_PAGE_TEMPLATE: &str = r##"<!doctype html>
+<!--
+  Subgate · __COPYRIGHT__
+  Source: https://github.com/geekMus/subgate
+  __PROJECT_DESCRIPTION__
+-->
 <html lang="zh-CN" data-theme="auto">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <meta name="color-scheme" content="light dark" />
   <meta name="robots" content="__ROBOTS__" />
+  <meta name="application-name" content="subgate" />
+  <meta name="author" content="geekMus" />
+  <meta name="license" content="MIT" />
+  <meta name="copyright" content="__COPYRIGHT__" />
+  <meta name="source" content="https://github.com/geekMus/subgate" />
+  <meta name="version" content="__VERSION__" />
+  <meta name="description" content="__PROJECT_DESCRIPTION__" />
   <meta name="theme-color" media="(prefers-color-scheme: light)" content="#f1f3f8" />
   <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0a0a0a" />
   <title>__PAGE_TITLE__</title>
+  <script type="application/ld+json" id="project-jsonld">__PROJECT_JSONLD__</script>
+  <script type="application/json" id="app-version-info">__VERSION_INFO__</script>
   <link rel="icon" href="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNTYgMjU2Ij4KICA8ZGVmcz4KICAgIDxsaW5lYXJHcmFkaWVudCBpZD0iYnJhbmRHcmFkaWVudCIgeDE9IjI4IiB5MT0iMTQiIHgyPSIyMjgiIHkyPSIyNDIiIGdyYWRpZW50VW5pdHM9InVzZXJTcGFjZU9uVXNlIj4KICAgICAgPHN0b3Agb2Zmc2V0PSIwIiBzdG9wLWNvbG9yPSIjMUFBNzlCIi8+CiAgICAgIDxzdG9wIG9mZnNldD0iMC41MiIgc3RvcC1jb2xvcj0iIzBCN0M3NiIvPgogICAgICA8c3RvcCBvZmZzZXQ9IjEiIHN0b3AtY29sb3I9IiMwNzUxNUMiLz4KICAgIDwvbGluZWFyR3JhZGllbnQ+CiAgPC9kZWZzPgogIDxyZWN0IHg9IjQiIHk9IjQiIHdpZHRoPSIyNDgiIGhlaWdodD0iMjQ4IiByeD0iNjIiIGZpbGw9InVybCgjYnJhbmRHcmFkaWVudCkiLz4KICA8cGF0aCBkPSJNODQgNzZIMTQyYTMyIDMyIDAgMCAxIDMyIDMydjMyIiBmaWxsPSJub25lIiBzdHJva2U9IiNGRkZGRkYiIHN0cm9rZS13aWR0aD0iMjciIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIvPgogIDxwYXRoIGQ9Ik0xNzIgMTgwSDExNGEzMiAzMiAwIDAgMS0zMi0zMlYxMTYiIGZpbGw9Im5vbmUiIHN0cm9rZT0iI0ZGRkZGRiIgc3Ryb2tlLXdpZHRoPSIyNyIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIi8+Cjwvc3ZnPgo=" />
   <script>
     (function () {
@@ -769,7 +783,15 @@ const PUBLIC_PAGE_TEMPLATE: &str = r##"<!doctype html>
     }
   </style>
 </head>
-<body>
+<body
+  data-app="subgate"
+  data-source="https://github.com/geekMus/subgate"
+  data-copyright="__COPYRIGHT__"
+  data-author="geekMus"
+  data-license="MIT"
+  data-description="__PROJECT_DESCRIPTION__"
+  data-version="__VERSION__"
+>
 <div class="shell">
   <header class="top">
     <a class="home" href="/" title="回到首页" aria-label="Subgate 首页">
@@ -872,6 +894,37 @@ const PUBLIC_PAGE_TEMPLATE: &str = r##"<!doctype html>
     }
   })();
 </script>
+<script>
+  (function () {
+    var info = null;
+    try {
+      var el = document.getElementById("app-version-info");
+      info = el ? JSON.parse(el.textContent || "{}") : null;
+    } catch (e) {}
+    if (!info) return;
+    try { Object.freeze(info); } catch (e) {}
+    ["__SUBGATE_ATTRIBUTION__", "__SUBCONVERTER_GUARD_ATTRIBUTION__"].forEach(function (key) {
+      try {
+        Object.defineProperty(window, key, {
+          value: info,
+          writable: false,
+          configurable: false,
+          enumerable: false
+        });
+      } catch (e) {}
+    });
+    if (window.console && console.log) {
+      var badge = "background:#0961e8;color:#fff;font-weight:600;padding:2px 6px;border-radius:4px";
+      var plain = "color:#6b7280";
+      var label = "color:#9ca3af";
+      var value = "color:#0961e8;text-decoration:underline";
+      var versionLabel = /^\d/.test(info.version) ? "v" + info.version : info.version;
+      console.log("%c" + info.title + "%c " + versionLabel + " · " + info.copyright + " · " + info.description, badge, plain);
+      console.log("%c" + "源码仓库" + "%c " + info.repository + " · " + "文档" + " " + info.docs, label, value);
+      console.log("%c" + "问题反馈" + "%c " + info.issues + " · " + "控制台输入 __SUBGATE_ATTRIBUTION__ 查看结构化项目信息。", label, value);
+    }
+  })();
+</script>
 </body>
 </html>"##;
 
@@ -945,6 +998,50 @@ fn apply_public_brand(html: &str, brand_name: &str, brand_icon: &str) -> String 
     out
 }
 
+const PROJECT_SOURCE: &str = "https://github.com/geekMus/subgate";
+const PROJECT_DOCS: &str = "https://github.com/geekMus/subgate/blob/main/docs/GUIDE.md";
+const PROJECT_RELEASES: &str = "https://github.com/geekMus/subgate/releases";
+const PROJECT_ISSUES: &str = "https://github.com/geekMus/subgate/issues";
+const PROJECT_DESCRIPTION: &str = "Subgate 是一个独立设计实现的订阅转换防护网关与运维控制台。";
+
+fn project_copyright_text() -> String {
+    format!("Copyright (c) {} geekMus", chrono::Local::now().format("%Y"))
+}
+
+fn project_jsonld(version: &str, description: &str) -> serde_json::Value {
+    serde_json::json!({
+        "@context": "https://schema.org",
+        "@type": "SoftwareApplication",
+        "name": "subgate",
+        "description": description,
+        "applicationCategory": "WebApplication",
+        "codeRepository": PROJECT_SOURCE,
+        "softwareVersion": version,
+        "license": "https://opensource.org/licenses/MIT",
+        "copyrightHolder": { "@type": "Person", "name": "geekMus" },
+        "author": { "@type": "Person", "name": "geekMus" },
+        "sameAs": [PROJECT_DOCS, PROJECT_RELEASES, PROJECT_ISSUES],
+    })
+}
+
+fn project_attribution_info(copyright: &str, version: &str, description: &str) -> serde_json::Value {
+    serde_json::json!({
+        "name": "subgate",
+        "title": "Subgate",
+        "description": description,
+        "author": "geekMus",
+        "license": "MIT",
+        "copyright": copyright,
+        "version": version,
+        "versionScheme": "date",
+        "release": !version.ends_with("+dev"),
+        "repository": PROJECT_SOURCE,
+        "docs": PROJECT_DOCS,
+        "releases": PROJECT_RELEASES,
+        "issues": PROJECT_ISSUES,
+    })
+}
+
 fn render_public_page(
     robots: &str,
     title: &str,
@@ -952,9 +1049,23 @@ fn render_public_page(
     brand_name: &str,
     brand_icon: &str,
 ) -> String {
+    let version = env!("SUBGATE_VERSION");
+    let copyright = project_copyright_text();
+    let description = crate::i18n::localize(PROJECT_DESCRIPTION);
+    let escaped_description = escape_html_text(&description);
+    let jsonld = serde_json::to_string_pretty(&project_jsonld(version, &description))
+        .unwrap_or_else(|_| "{}".to_string());
+    let version_info =
+        serde_json::to_string(&project_attribution_info(&copyright, version, &description))
+            .unwrap_or_else(|_| "{}".to_string());
     let html = PUBLIC_PAGE_TEMPLATE
         .replace("__ROBOTS__", robots)
         .replace("__PAGE_TITLE__", title)
+        .replace("__COPYRIGHT__", &copyright)
+        .replace("__PROJECT_DESCRIPTION__", &escaped_description)
+        .replace("__VERSION__", version)
+        .replace("__PROJECT_JSONLD__", &jsonld)
+        .replace("__VERSION_INFO__", &version_info)
         .replace("__PAGE_BODY__", body);
     apply_public_brand(&html, brand_name, brand_icon)
 }
@@ -1931,7 +2042,13 @@ mod tests {
         assert!(info_html.contains("<title>Subgate · 订阅转换</title>"));
         assert!(info_html.contains("<div id=\"app\">"));
         assert!(info_html.contains("/ui/assets/"));
-        assert!(!info_html.contains("github.com/geekMus"));
+        assert!(info_html.contains("name=\"copyright\" content=\"Copyright (c)"));
+        assert!(info_html.contains("name=\"source\" content=\"https://github.com/geekMus/subgate\""));
+        assert!(info_html.contains("application/ld+json"));
+        assert!(info_html.contains("id=\"project-jsonld\""));
+        assert!(info_html.contains("data-copyright=\"Copyright (c)"));
+        assert!(info_html.contains("data-app=\"subgate\""));
+        assert!(info_html.contains("data-source=\"https://github.com/geekMus/subgate\""));
         assert!(!info_html.contains("id=\"entry-url\""));
         assert!(!info_html.contains("app-version-info"));
         assert!(!info_html.contains("build-commit"));
@@ -1987,10 +2104,17 @@ mod tests {
         assert!(not_found_html.contains("404 · Subgate"));
         assert!(not_found_html.contains("页面不存在"));
         assert!(not_found_html.contains("noindex,nofollow"));
-        assert!(!not_found_html.contains("app-version-info"));
-        assert!(!not_found_html.contains("__SUBCONVERTER_GUARD"));
+        assert!(not_found_html.contains("name=\"copyright\" content=\"Copyright (c)"));
+        assert!(not_found_html.contains("name=\"source\" content=\"https://github.com/geekMus/subgate\""));
+        assert!(not_found_html.contains("id=\"project-jsonld\""));
+        assert!(not_found_html.contains("id=\"app-version-info\""));
+        assert!(not_found_html.contains("__SUBGATE_ATTRIBUTION__"));
+        assert!(not_found_html.contains("__SUBCONVERTER_GUARD_ATTRIBUTION__"));
+        assert!(not_found_html.contains("data-copyright=\"Copyright (c)"));
+        assert!(not_found_html.contains("data-app=\"subgate\""));
         assert!(!not_found_html.contains("内部管理端口"));
         assert!(!not_found_html.contains("/api/admin"));
+        assert!(!not_found_html.contains(env!("SUBGATE_BUILD_COMMIT")));
         let browser_403 = client
             .get(format!("{public_base}/readconf"))
             .header(header::ACCEPT, "text/html")
@@ -2005,7 +2129,10 @@ mod tests {
         let forbidden_html = browser_403.text().await.unwrap();
         assert!(forbidden_html.contains("403 · Subgate"));
         assert!(forbidden_html.contains("禁止访问"));
-        assert!(!forbidden_html.contains("app-version-info"));
+        assert!(forbidden_html.contains("name=\"copyright\" content=\"Copyright (c)"));
+        assert!(forbidden_html.contains("id=\"project-jsonld\""));
+        assert!(forbidden_html.contains("data-copyright=\"Copyright (c)"));
+        assert!(forbidden_html.contains("__SUBGATE_ATTRIBUTION__"));
         let plain_404 = client
             .get(format!("{public_base}/missing-page"))
             .send()
@@ -3184,6 +3311,11 @@ mod tests {
         let public_html = public_info.text().await.unwrap();
         assert!(public_html.contains("<title>Subgate · 订阅转换</title>"));
         assert!(public_html.contains("/ui/assets/"));
+        assert!(public_html.contains("name=\"copyright\" content=\"Copyright (c)"));
+        assert!(public_html.contains("name=\"source\" content=\"https://github.com/geekMus/subgate\""));
+        assert!(public_html.contains("id=\"project-jsonld\""));
+        assert!(public_html.contains("data-copyright=\"Copyright (c)"));
+        assert!(public_html.contains("data-app=\"subgate\""));
         assert!(!public_html.contains(env!("SUBGATE_VERSION")));
         for path in [
             "/admin",

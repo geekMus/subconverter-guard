@@ -20,6 +20,7 @@ import type { RemoteConfigGroup, RemoteConfigTag } from "../shared/types";
 import defaultBrandIcon from "../web/assets/brand-mark.svg";
 import { copyToClipboard } from "../web/clipboard";
 import { useCopyFeedback } from "../web/composables/useCopyFeedback";
+import { installProjectAttribution } from "../web/project";
 import LocaleToggle from "../web/components/ui/LocaleToggle.vue";
 import { getRequestedThemePreference, setThemePreference, themePreference } from "../web/theme";
 import PubHelp from "./PubHelp.vue";
@@ -461,6 +462,10 @@ async function loadServiceVersion() {
     const parsed = parseVersionEndpoint(await res.text());
     serviceVersion.value = parsed.version;
     versionProvider.value = parsed.provider;
+    const attributionVersion = parsed.version.replace(/^v/i, "");
+    installProjectAttribution(attributionVersion || parsed.version, {
+      metaDescription: () => t("在线订阅转换与本站短链工具"),
+    });
   } catch {
     // Hide footer metadata when the public version endpoint is unavailable.
   }

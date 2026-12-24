@@ -1,10 +1,21 @@
 <!doctype html>
+<!--
+  Subgate · Copyright (c) 2026 geekMus
+  Source: https://github.com/geekMus/subgate
+  独立设计实现的订阅转换防护网关与运维控制台。
+-->
 <html lang="zh-CN">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="color-scheme" content="light dark" />
     <meta name="robots" content="index,follow" />
+    <meta name="application-name" content="subgate" />
+    <meta name="author" content="geekMus" />
+    <meta name="license" content="MIT" />
+    <meta name="copyright" content="Copyright (c) 2026 geekMus" />
+    <meta name="source" content="https://github.com/geekMus/subgate" />
+    <meta name="generator" content="Vite" />
     <meta name="description" content="在线订阅转换与本站短链工具" />
     <meta name="theme-color" media="(prefers-color-scheme: light)" content="#edf0f5" />
     <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#080808" />
@@ -19,6 +30,25 @@
           }
         } catch (e) {}
       })();
+    </script>
+    <script type="application/ld+json" id="project-jsonld">
+      {
+        "@context": "https://schema.org",
+        "@type": "SoftwareApplication",
+        "name": "subgate",
+        "description": "Subgate 是一个独立设计实现的订阅转换防护网关与运维控制台。",
+        "applicationCategory": "WebApplication",
+        "codeRepository": "https://github.com/geekMus/subgate",
+        "softwareVersion": "dev",
+        "license": "https://opensource.org/licenses/MIT",
+        "copyrightHolder": { "@type": "Person", "name": "geekMus" },
+        "author": { "@type": "Person", "name": "geekMus" },
+        "sameAs": [
+          "https://github.com/geekMus/subgate/blob/main/docs/GUIDE.md",
+          "https://github.com/geekMus/subgate/releases",
+          "https://github.com/geekMus/subgate/issues"
+        ]
+      }
     </script>
     <link
       rel="icon"
@@ -36,7 +66,15 @@
       })();
     </script>
   </head>
-  <body>
+  <body
+    data-app="subgate"
+    data-source="https://github.com/geekMus/subgate"
+    data-copyright="Copyright (c) 2026 geekMus"
+    data-author="geekMus"
+    data-license="MIT"
+    data-description="Subgate — an independently designed subscription conversion protection gateway and operations console."
+    data-version="dev"
+  >
     <div id="app"></div>
     <script type="module" src="/main.ts"></script>
   </body>

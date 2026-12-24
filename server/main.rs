@@ -299,6 +299,21 @@ mod tests {
     }
 
     #[test]
+    fn public_frontend_keeps_hidden_project_attribution() {
+        let index = include_str!("../src/public/index.html");
+        assert!(index.contains("Copyright (c)"));
+        assert!(index.contains("name=\"copyright\""));
+        assert!(index.contains("name=\"source\" content=\"https://github.com/geekMus/subgate\""));
+        assert!(index.contains("id=\"project-jsonld\""));
+        assert!(index.contains("data-app=\"subgate\""));
+        assert!(index.contains("data-copyright=\"Copyright (c)"));
+        let app = include_str!("../src/public/App.vue");
+        assert!(app.contains("installProjectAttribution"));
+        let project = include_str!("../src/web/project.ts");
+        assert!(project.contains("metaDescription"));
+    }
+
+    #[test]
     fn default_brand_icon_uses_svg_across_admin_and_public_surfaces() {
         let svg = include_str!("../src/web/assets/brand-mark.svg");
         assert!(svg.contains("viewBox=\"0 0 256 256\""));
