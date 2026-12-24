@@ -2207,3 +2207,48 @@ html.pub-textarea-resizing body {
   }
 }
 
+
+
+/* ---------------------------------------------------------------------------
+   不可选中：交互控件与静态界面文字不参与文本选择；
+   输入框、结果文本与只读链接保持可选
+   --------------------------------------------------------------------------- */
+.el-button,
+.el-checkbox,
+.el-select__wrapper,
+.el-select-dropdown__item,
+.el-select-group__title,
+.el-dialog__headerbtn,
+.pub-page button,
+.pub-page [role="button"],
+.pub-page [role="switch"],
+.pub-page [role="checkbox"],
+.pub-page [role="tab"],
+.pub-page [role="option"],
+.pub-page [role="combobox"],
+.pub-page label,
+.pub-page .el-button,
+.pub-page .el-checkbox,
+.pub-page .pub-topbar,
+.pub-page .pub-brand,
+.pub-page .pub-card-head,
+.pub-page .pub-adv-toggle,
+.pub-page .pub-option,
+.pub-page .pub-option-grid,
+.pub-page .pub-result-head,
+.pub-page .pub-main-btn,
+.pub-page .pub-copy-btn,
+.pub-select-popper .el-select-dropdown__item,
+.pub-select-popper .el-select-group__title {
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.pub-page input,
+.pub-page textarea,
+.pub-page select,
+.el-input__inner,
+.el-textarea__inner {
+  -webkit-user-select: text;
+  user-select: text;
+}
