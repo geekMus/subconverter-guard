@@ -360,7 +360,7 @@ pub struct StorageCleanupResult {
 pub const DEFAULT_TRUSTED_PROXIES: &str = "127.0.0.1,::1";
 pub const MAX_REMOTE_CONFIGS: usize = 300;
 pub const MAX_REMOTE_CONFIG_GROUP_CHARS: usize = 40;
-pub const MAX_REMOTE_CONFIG_LABEL_CHARS: usize = 120;
+pub const MAX_REMOTE_CONFIG_LABEL_CHARS: usize = 200;
 pub const MAX_REMOTE_CONFIG_URL_CHARS: usize = 1024;
 pub const MAX_REMOTE_CONFIG_TAGS: usize = 4;
 pub const MAX_REMOTE_CONFIG_TAG_TEXT_CHARS: usize = 16;

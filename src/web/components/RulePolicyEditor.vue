@@ -254,7 +254,7 @@ function onSelectorTextInput(key: SelectorKey, value: string) {
 
 <template>
   <div class="space-y-3">
-    <div class="st-settings-block space-y-3 rounded-card border border-line bg-surface p-3.5">
+    <div class="st-policy-block st-settings-block space-y-3 rounded-card border border-line bg-surface p-3.5">
       <div>
         <h4 class="st-settings-block-title">{{ t("动态地区分组") }}</h4>
         <p class="st-settings-block-desc">
@@ -325,7 +325,7 @@ function onSelectorTextInput(key: SelectorKey, value: string) {
       </div>
     </div>
 
-    <div class="st-settings-block space-y-3 rounded-card border border-line bg-surface p-3.5">
+    <div class="st-policy-block st-settings-block space-y-3 rounded-card border border-line bg-surface p-3.5">
       <div class="flex items-start justify-between gap-3">
         <div>
           <h4 class="st-settings-block-title">{{ t("动态追加规则") }}</h4>
@@ -350,7 +350,7 @@ function onSelectorTextInput(key: SelectorKey, value: string) {
       </p>
     </div>
 
-    <div class="st-settings-block rounded-card border border-line bg-surface p-3.5">
+    <div class="st-policy-block st-settings-block rounded-card border border-line bg-surface p-3.5">
       <button type="button" class="st-collapse-head" :aria-expanded="templateOpen" @click="toggleTemplate">
         <div>
           <h4 class="st-settings-block-title">{{ t("地区组测速模板") }}</h4>
@@ -419,7 +419,7 @@ function onSelectorTextInput(key: SelectorKey, value: string) {
       </div>
     </div>
 
-    <div class="st-settings-block rounded-card border border-line bg-surface p-3.5">
+    <div class="st-policy-block st-settings-block rounded-card border border-line bg-surface p-3.5">
       <button type="button" class="st-collapse-head" :aria-expanded="advancedOpen" @click="toggleAdvanced">
         <div>
           <h4 class="st-settings-block-title">{{ t("高级动态设置") }}</h4>
@@ -595,6 +595,31 @@ function onSelectorTextInput(key: SelectorKey, value: string) {
 }
 .st-collapse-head .st-settings-block-desc {
   margin-top: 3px;
+}
+@media (max-width: 639px) {
+  .st-settings-section .st-policy-block.st-settings-block {
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    padding: 0;
+  }
+  .st-settings-section .st-policy-block.st-settings-block + .st-policy-block.st-settings-block {
+    padding-top: 14px;
+    border-top: 1px solid var(--st-line);
+  }
+  .st-settings-section .st-settings-block.rounded-card {
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    padding: 0;
+  }
+  .st-settings-section .st-settings-block .grid > .st-settings-block.rounded-card + .st-settings-block.rounded-card {
+    border-top: 1px dashed var(--st-line);
+    padding-top: 10px;
+  }
+  .st-collapse-head {
+    min-height: 36px;
+  }
 }
 @media (prefers-reduced-motion: no-preference) {
   .st-collapse-head :deep(.st-settings-block-title) {

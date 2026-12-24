@@ -16,7 +16,7 @@ pub const DEFAULT_RULE_GROUP: &str = "Subgate 规则";
 /// 项目自带的默认规则 id；它只是规则库中的一条普通已发布规则，可编辑、可删除。
 pub const DEFAULT_RULE_ID: &str = "subgate-default";
 pub const MAX_DYNAMIC_RULES: usize = 100;
-pub const MAX_RULE_NAME_CHARS: usize = 60;
+pub const MAX_RULE_NAME_CHARS: usize = 200;
 pub const MAX_RULE_DESCRIPTION_CHARS: usize = 240;
 pub const MAX_RULE_ENTRIES: usize = 500;
 pub const MAX_RULE_GROUPS: usize = 200;
@@ -4291,6 +4291,43 @@ mod tests {
             .dynamic_rules
             .iter()
             .any(|item| item.id == DEFAULT_RULE_ID));
+    }
+
+    #[test]
+    fn rule_name_allows_200_chars_and_validates_public_sync() {
+        let name = "规".repeat(MAX_RULE_NAME_CHARS);
+        assert_eq!(normalize_rule_name(&name).unwrap(), name);
+        let too_long = "规".repeat(MAX_RULE_NAME_CHARS + 1);
+        assert!(normalize_rule_name(&too_long)
+            .unwrap_err()
+            .contains(&MAX_RULE_NAME_CHARS.to_string()));
+        let validation = validation_with_name(
+            &default_dynamic_rule().spec,
+            &default_dynamic_rule().profile,
+            Some(&too_long),
+        );
+        assert!(validation.issues.iter().any(|issue| {
+            issue.code == "name.tooLong"
+                && issue.params.get("max").map(String::as_str) == Some("200")
+        }));
+
+        let mut settings = RuntimeSettings::default();
+        let mut rule = settings
+            .dynamic_rules
+            .iter()
+            .find(|rule| rule.id == DEFAULT_RULE_ID)
+            .cloned()
+            .expect("default rule");
+        rule.name = name.clone();
+        let normalized = normalize_dynamic_rule(rule, true).unwrap();
+        assert_eq!(normalized.name, name);
+        sync_public_entry(&mut settings, &normalized, None).unwrap();
+        let items = std::mem::take(&mut settings.remote_configs);
+        let normalized_items =
+            normalize_remote_configs_with_rules(items, &settings.dynamic_rules).unwrap();
+        assert!(normalized_items.iter().any(|item| {
+            item.dynamic_rule_id.as_deref() == Some(DEFAULT_RULE_ID) && item.label == name
+        }));
     }
 
     #[test]

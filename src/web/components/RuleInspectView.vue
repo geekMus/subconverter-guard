@@ -440,7 +440,7 @@ function evidenceListText(items: EvidenceItem[]): string {
 </script>
 <template>
   <div class="st-page st-settings-page st-inspect-page">
-    <section class="st-card flex flex-wrap items-start justify-between gap-3 p-4">
+    <section class="st-inspect-head st-card flex flex-wrap items-start justify-between gap-3 p-4">
       <div class="st-card-head-main items-start">
         <span class="st-head-icon st-head-icon--violet">
           <ScanSearch class="h-3.5 w-3.5" />
@@ -560,7 +560,7 @@ function evidenceListText(items: EvidenceItem[]): string {
                 v-model="externalName"
                 :aria-label="t('规则名称（可选）')"
                 :placeholder="t('例如：其他 Subgate 用户的规则')"
-                maxlength="60"
+                maxlength="200"
               />
             </div>
             <div>
@@ -619,7 +619,7 @@ function evidenceListText(items: EvidenceItem[]): string {
               :placeholder="t('粘贴 INI、Clash YAML 或逐行规则，例如 DOMAIN-SUFFIX,example.com,Proxy')"
             />
             <p v-if="externalError" class="st-field-error" role="alert">{{ externalError }}</p>
-            <div class="mt-2 flex flex-wrap items-center justify-end gap-2">
+            <div class="st-inspect-content-actions mt-2 flex flex-wrap items-center justify-end gap-2">
               <UiButton
                 v-if="externalContent || externalUrl || externalFileName"
                 type="button"
@@ -688,8 +688,8 @@ function evidenceListText(items: EvidenceItem[]): string {
           </div>
         </header>
         <div class="st-settings-section-body space-y-3">
-          <div class="grid grid-cols-2 gap-3 lg:grid-cols-4">
-            <div class="st-card flex items-center gap-3 p-3.5">
+          <div class="st-inspect-summary-grid grid grid-cols-2 gap-3 lg:grid-cols-4">
+            <div class="st-inspect-summary-card st-card flex items-center gap-3 p-3.5">
               <span class="st-head-icon st-head-icon--blue"><FileText class="h-3.5 w-3.5" /></span>
               <div class="min-w-0">
                 <p class="text-[11px] text-ink-3">{{ t("启用规则项") }}</p>
@@ -698,14 +698,14 @@ function evidenceListText(items: EvidenceItem[]): string {
                 </p>
               </div>
             </div>
-            <div class="st-card flex items-center gap-3 p-3.5">
+            <div class="st-inspect-summary-card st-card flex items-center gap-3 p-3.5">
               <span class="st-head-icon st-head-icon--teal"><BookOpenCheck class="h-3.5 w-3.5" /></span>
               <div class="min-w-0">
                 <p class="text-[11px] text-ink-3">{{ t("规则集引用") }}</p>
                 <p class="mono text-[18px] font-semibold leading-tight text-ink">{{ report.summary.rulesetCount }}</p>
               </div>
             </div>
-            <div class="st-card flex items-center gap-3 p-3.5">
+            <div class="st-inspect-summary-card st-card flex items-center gap-3 p-3.5">
               <span class="st-head-icon st-head-icon--amber"><Split class="h-3.5 w-3.5" /></span>
               <div class="min-w-0">
                 <p class="text-[11px] text-ink-3">{{ t("默认兜底") }}</p>
@@ -715,7 +715,7 @@ function evidenceListText(items: EvidenceItem[]): string {
                 <p class="text-[11px] text-ink-3">{{ roleLabel(report.summary.finalRole) }}</p>
               </div>
             </div>
-            <div class="st-card flex items-center gap-3 p-3.5">
+            <div class="st-inspect-summary-card st-card flex items-center gap-3 p-3.5">
               <span class="st-head-icon st-head-icon--green"><CheckCircle2 class="h-3.5 w-3.5" /></span>
               <div class="min-w-0">
                 <p class="text-[11px] text-ink-3">{{ t("动态追加规则") }}</p>
@@ -756,7 +756,7 @@ function evidenceListText(items: EvidenceItem[]): string {
           <p v-if="!report.capabilities.length" class="st-hint">
             {{ t("未识别到常见功能特征；可展开下方规则明细查看具体内容") }}
           </p>
-          <div v-else class="grid grid-cols-1 gap-2.5 md:grid-cols-2">
+          <div v-else class="st-inspect-cap-list grid grid-cols-1 gap-2.5 md:grid-cols-2">
             <div v-for="cap in report.capabilities" :key="cap.id" class="st-inspect-cap-card">
               <div class="flex flex-wrap items-center justify-between gap-2">
                 <h4 class="st-settings-block-title">{{ capabilityLabel(cap.id) }}</h4>
@@ -835,12 +835,12 @@ function evidenceListText(items: EvidenceItem[]): string {
             <p class="mt-1.5 text-sm text-ink">{{ regionSummary }}</p>
             <div
               v-if="report.routing.regionSplits.length"
-              class="mt-2 grid grid-cols-1 gap-2 md:grid-cols-2"
+              class="st-inspect-region-list mt-2 grid grid-cols-1 gap-2 md:grid-cols-2"
             >
               <div
                 v-for="split in report.routing.regionSplits"
                 :key="split.iso2"
-                class="rounded-field border border-line bg-surface p-2.5"
+                class="st-inspect-region-card rounded-field border border-line bg-surface p-2.5"
               >
                 <div class="flex flex-wrap items-center gap-2">
                   <strong class="text-sm text-ink">
@@ -945,7 +945,7 @@ function evidenceListText(items: EvidenceItem[]): string {
             </UiButton>
           </template>
           <template v-if="groupsOpen">
-            <div class="grid grid-cols-1 gap-2 md:grid-cols-2">
+            <div class="st-inspect-groups grid grid-cols-1 gap-2 md:grid-cols-2">
               <div v-for="group in report.groups" :key="group.name" class="st-rule-group">
                 <div class="flex flex-wrap items-center gap-2">
                   <strong class="st-rule-group-name">{{ group.name }}</strong>
@@ -1224,12 +1224,194 @@ function evidenceListText(items: EvidenceItem[]): string {
   margin: 0;
 }
 @media (max-width: 639px) {
+  .st-inspect-head {
+    padding: 12px !important;
+  }
+  .st-inspect-head .st-card-head-main {
+    flex: 1 1 100%;
+  }
   .st-inspect-target-panel,
   .st-inspect-external {
-    padding: 10px;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    padding: 0;
+  }
+  .st-inspect-external {
+    padding-top: 12px;
+    border-top: 1px solid var(--st-line);
+  }
+  .st-inspect-target-head {
+    align-items: stretch;
+  }
+  .st-inspect-target-head .st-label {
+    flex: 1 1 100%;
+  }
+  .st-inspect-target-search {
+    flex: 1 1 100%;
   }
   .st-inspect-targets {
-    max-height: 320px;
+    max-height: 300px;
+    gap: 0;
+    border: 1px solid var(--st-line);
+    border-radius: 10px;
+    background: var(--st-bg);
+    overflow-y: auto;
+  }
+  .st-inspect-targets > li + li {
+    border-top: 1px solid var(--st-line);
+  }
+  .st-inspect-target {
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    padding: 10px;
+  }
+  .st-inspect-target:hover {
+    border-color: transparent;
+  }
+  .st-inspect-target.is-selected {
+    background: var(--st-brand-soft);
+    box-shadow: inset 3px 0 0 var(--st-brand);
+  }
+  .st-inspect-target-actions {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .st-inspect-target-actions .st-hint {
+    flex: none;
+    white-space: normal;
+  }
+  .st-inspect-target-actions .el-button.st-btn {
+    width: 100%;
+    min-height: 38px;
+    margin: 0;
+  }
+  .st-inspect-content-actions .el-button.st-btn {
+    flex: 1 1 0;
+    min-height: 38px;
+    margin: 0;
+  }
+  .st-inspect-content-actions .el-button.st-btn:only-child {
+    flex: 1 1 100%;
+  }
+
+  .st-inspect-summary-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 0;
+    border: 1px solid var(--st-line);
+    border-radius: 10px;
+    background: var(--st-bg);
+    overflow: hidden;
+  }
+  .st-inspect-summary-card.st-card {
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    padding: 10px 8px;
+    gap: 8px;
+    min-width: 0;
+  }
+  .st-inspect-summary-card:nth-child(odd) {
+    border-right: 1px solid var(--st-line);
+  }
+  .st-inspect-summary-card:nth-child(-n + 2) {
+    border-bottom: 1px solid var(--st-line);
+  }
+  .st-inspect-summary-card .st-head-icon {
+    width: 28px;
+    height: 28px;
+    flex: none;
+  }
+  .st-inspect-summary-card p.truncate {
+    overflow: visible;
+    text-overflow: clip;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .st-inspect-cap-list {
+    gap: 0 !important;
+  }
+  .st-inspect-cap-card {
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    padding: 10px 0;
+    border-bottom: 1px solid var(--st-line);
+  }
+  .st-inspect-cap-card:first-child {
+    padding-top: 0;
+  }
+  .st-inspect-cap-card:last-child {
+    border-bottom: 0;
+    padding-bottom: 0;
+  }
+
+  .st-inspect-strategy-card {
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    padding: 0 0 12px;
+    border-bottom: 1px solid var(--st-line);
+  }
+  .st-inspect-strategy-card:last-child {
+    border-bottom: 0;
+    padding-bottom: 0;
+  }
+
+  .st-inspect-region-list {
+    gap: 0 !important;
+  }
+  .st-inspect-region-card {
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    padding: 8px 0;
+    border-top: 1px dashed var(--st-line);
+  }
+  .st-inspect-region-card:first-child {
+    border-top: 0;
+    padding-top: 4px;
+  }
+  .st-inspect-region-card:last-child {
+    padding-bottom: 0;
+  }
+
+  .st-inspect-entries {
+    gap: 0;
+    border: 1px solid var(--st-line);
+    border-radius: 10px;
+    background: var(--st-bg);
+    overflow: hidden;
+  }
+  .st-inspect-entry {
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    border-bottom: 1px solid var(--st-line);
+    padding: 10px;
+  }
+  .st-inspect-entry:last-child {
+    border-bottom: 0;
+  }
+
+  .st-inspect-groups {
+    gap: 0 !important;
+  }
+  .st-inspect-groups .st-rule-group {
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    padding: 10px 0;
+    border-bottom: 1px solid var(--st-line);
+  }
+  .st-inspect-groups .st-rule-group:first-child {
+    padding-top: 0;
+  }
+  .st-inspect-groups .st-rule-group:last-child {
+    border-bottom: 0;
+    padding-bottom: 0;
   }
 }
 </style>

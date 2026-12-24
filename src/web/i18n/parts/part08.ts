@@ -69,7 +69,7 @@ export const part08: Record<string, string> = {
   "配置地址需为有效的 http(s) 链接": "Config URL must be a valid http(s) link",
   "配置地址中不能包含空格": "Config URL cannot contain spaces",
   "配置名称不能包含控制字符": "Config name cannot contain control characters",
-  "配置名称不能超过 120 个字符": "Config name cannot exceed 120 characters",
+  "配置名称不能超过 200 个字符": "Config name cannot exceed 200 characters",
   "配置文件必须是 JSON 对象": "Configuration file must be a JSON object",
   "配置文件中没有可导入的配置项": "Configuration file contains no importable items",
   "配置已导出到文件": "Configuration exported to file",

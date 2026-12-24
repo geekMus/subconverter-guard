@@ -546,7 +546,7 @@ function remoteItemError(item: RemoteConfigItem): string {
   const groupError = validateGroupName(group);
   if (groupError) return groupError;
   if (!label) return t("请填写配置名称");
-  if ([...label].length > 120) return t("配置名称不能超过 120 个字符");
+  if ([...label].length > 200) return t("配置名称不能超过 200 个字符");
   if (/[\u0000-\u001f\u007f]/.test(label)) return t("配置名称不能包含控制字符");
   if (!url) return t("请填写配置地址");
   if (url.length > 1024) return t("配置地址不能超过 1024 个字符");
@@ -2849,7 +2849,7 @@ onMounted(() => {
           <el-input
             id="remote-config-label"
             v-model="configForm.label"
-            maxlength="120"
+            maxlength="200"
             :placeholder="t('例如 CM_Online 默认版')"
             autocomplete="off"
           />

@@ -1199,9 +1199,9 @@ onBeforeUnmount(() => {
       </div>
 
       <section class="st-card space-y-3 p-3.5">
-        <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="st-rule-library-toolbar flex flex-wrap items-center justify-between gap-2">
           <div class="flex min-w-0 flex-1 flex-wrap items-center gap-2">
-            <div class="min-w-[200px] flex-1">
+            <div class="st-rule-library-search min-w-[200px] flex-1">
               <el-input
                 v-model="ruleQuery"
                 :aria-label="t('搜索规则')"
@@ -1213,7 +1213,7 @@ onBeforeUnmount(() => {
                 </template>
               </el-input>
             </div>
-            <div class="flex flex-wrap items-center gap-1.5">
+            <div class="st-rule-library-filters flex flex-wrap items-center gap-1.5">
               <UiButton
                 type="button"
                 :variant="ruleFilter === 'all' ? 'primary' : 'quiet'"
@@ -1240,9 +1240,18 @@ onBeforeUnmount(() => {
               </UiButton>
             </div>
           </div>
-          <UiButton type="button" variant="quiet" size="sm" :loading="loadingRules" @click="loadRules">
+          <UiButton
+            type="button"
+            variant="quiet"
+            size="sm"
+            class="st-rule-refresh-btn"
+            :title="t('刷新')"
+            :aria-label="t('刷新')"
+            :loading="loadingRules"
+            @click="loadRules"
+          >
             <RefreshCw class="h-3.5 w-3.5" />
-            {{ t("刷新") }}
+            <span class="st-rule-refresh-label">{{ t("刷新") }}</span>
           </UiButton>
         </div>
 
@@ -1371,9 +1380,9 @@ onBeforeUnmount(() => {
       />
 
       <section class="st-card st-rule-workspace-head p-4">
-        <div class="flex flex-wrap items-start justify-between gap-3">
-          <div class="min-w-0 flex-1">
-            <div class="flex flex-wrap items-center gap-2">
+        <div class="st-rule-workspace-top flex flex-wrap items-start justify-between gap-3">
+          <div class="st-rule-workspace-info min-w-0 flex-1">
+            <div class="st-rule-workspace-id flex flex-wrap items-center gap-2">
               <UiButton type="button" variant="quiet" size="sm" @click="requestBackToLibrary">
                 <ArrowLeft class="h-3.5 w-3.5" />
                 {{ t("返回规则库") }}
@@ -1384,7 +1393,7 @@ onBeforeUnmount(() => {
                 class="st-rule-name-input"
                 :aria-label="t('规则名称')"
                 :placeholder="t('规则名称')"
-                maxlength="60"
+                maxlength="200"
               />
               <h2 v-else class="st-rule-workspace-title">{{ draft.name }}</h2>
               <span class="st-rule-badge" :class="statusBadgeClass(draft.status)">
@@ -1415,7 +1424,7 @@ onBeforeUnmount(() => {
             <p v-if="errorsName" class="st-field-error">{{ errorsName }}</p>
             <p v-if="savingError" class="st-field-error">{{ savingError }}</p>
           </div>
-          <div class="flex flex-wrap items-center gap-2">
+          <div class="st-rule-head-actions flex flex-wrap items-center gap-2">
             <div class="st-rule-mode-switch" role="group" :aria-label="t('查看或编辑模式')">
               <button
                 type="button"
@@ -1438,31 +1447,31 @@ onBeforeUnmount(() => {
                 {{ t("编辑") }}
               </button>
             </div>
-            <UiButton type="button" variant="quiet" size="sm" :loading="validating" @click="openValidateTab">
+            <UiButton type="button" variant="quiet" size="sm" class="st-rule-head-dup" :loading="validating" @click="openValidateTab">
               <CircleAlert class="h-3.5 w-3.5" />
               {{ t("校验") }}
               <span v-if="errorCount" class="st-rule-count-badge st-rule-count-badge--err">{{ errorCount }}</span>
               <span v-else-if="warningCount" class="st-rule-count-badge st-rule-count-badge--warn">{{ warningCount }}</span>
             </UiButton>
-            <UiButton type="button" variant="quiet" size="sm" @click="openPreviewTab">
+            <UiButton type="button" variant="quiet" size="sm" class="st-rule-head-dup" @click="openPreviewTab">
               <FlaskConical class="h-3.5 w-3.5" />
               {{ t("预览") }}
             </UiButton>
             <template v-if="!readOnlyMode">
-              <UiButton type="button" variant="quiet" size="sm" :loading="savingDraft" @click="saveDraft">
+              <UiButton type="button" variant="quiet" size="sm" class="st-rule-head-save" :loading="savingDraft" @click="saveDraft">
                 <Save class="h-3.5 w-3.5" />
                 {{ isPublished ? t("保存更改") : t("保存草稿") }}
               </UiButton>
-              <UiButton v-if="!isPublished" type="button" variant="primary" size="sm" @click="openPublishDialog">
+              <UiButton v-if="!isPublished" type="button" variant="primary" size="sm" class="st-rule-head-primary" @click="openPublishDialog">
                 <Send class="h-3.5 w-3.5" />
                 {{ t("发布") }}
               </UiButton>
-              <UiButton v-else type="button" variant="primary" size="sm" @click="openPublicDialog">
+              <UiButton v-else type="button" variant="primary" size="sm" class="st-rule-head-primary" @click="openPublicDialog">
                 <Globe class="h-3.5 w-3.5" />
                 {{ t("公开配置") }}
               </UiButton>
             </template>
-            <UiButton v-if="currentRuleId" type="button" variant="quiet" size="sm" @click="inspectCurrent">
+            <UiButton v-if="currentRuleId" type="button" variant="quiet" size="sm" class="st-rule-head-inspect" @click="inspectCurrent">
               <ScanSearch class="h-3.5 w-3.5" />
               {{ t("规则检验") }}
             </UiButton>
@@ -1471,6 +1480,7 @@ onBeforeUnmount(() => {
               type="button"
               variant="quiet"
               size="sm"
+              class="st-rule-head-delete"
               :title="t('删除规则')"
               :aria-label="t('删除规则')"
               @click="requestDeleteCurrent"
@@ -1481,22 +1491,27 @@ onBeforeUnmount(() => {
         </div>
         <div
           v-if="publicGroups.length"
-          class="mt-3 flex flex-wrap items-center gap-2 rounded-field border border-line bg-soft px-3 py-2 text-xs text-ink-3"
+          class="st-rule-public-info mt-3 rounded-field border border-line bg-soft px-3 py-2 text-xs text-ink-3"
         >
-          <Globe class="h-3.5 w-3.5" />
-          <span>{{ t("已加入公开服务配置") }}：</span>
-          <span v-for="group in publicGroups" :key="group" class="st-rule-public-chip">{{ group }}</span>
-          <span class="mono break-all">{{ publicUrl }}</span>
-          <UiButton
-            type="button"
-            variant="quiet"
-            size="sm"
-            :title="t('复制规则地址')"
-            :aria-label="t('复制规则地址')"
-            @click="copyCurrentUrl"
-          >
-            <Copy class="h-3.5 w-3.5" />
-          </UiButton>
+          <div class="st-rule-public-info-head">
+            <Globe class="h-3.5 w-3.5 shrink-0" />
+            <span>{{ t("已加入公开服务配置") }}：</span>
+            <span v-for="group in publicGroups" :key="group" class="st-rule-public-chip">{{ group }}</span>
+          </div>
+          <div class="st-rule-public-url-row">
+            <span class="mono break-all">{{ publicUrl }}</span>
+            <UiButton
+              type="button"
+              variant="quiet"
+              size="sm"
+              class="st-rule-public-copy"
+              :title="t('复制规则地址')"
+              :aria-label="t('复制规则地址')"
+              @click="copyCurrentUrl"
+            >
+              <Copy class="h-3.5 w-3.5" />
+            </UiButton>
+          </div>
         </div>
       </section>
 
@@ -1588,7 +1603,7 @@ onBeforeUnmount(() => {
             >
               {{ t("还没有规则条目，点击「添加规则」或「添加规则集」开始编写") }}
             </div>
-            <div v-else class="space-y-2">
+            <div v-else class="st-rule-entry-list">
               <div
                 v-for="(entry, index) in draft.spec.entries"
                 :key="entry.id"
@@ -1598,80 +1613,80 @@ onBeforeUnmount(() => {
                   'st-rule-entry--invalid': Boolean(firstEntryIssue(entry.id)),
                 }"
               >
-                <div class="st-rule-entry-order">
-                  <UiButton
-                    type="button"
-                    variant="quiet"
-                    size="sm"
-                    :disabled="readOnlyMode || index === 0"
-                    :aria-label="t('上移')"
-                    :title="t('上移')"
-                    @click="moveEntry(index, -1)"
-                  >
-                    <ArrowUp class="h-3.5 w-3.5" />
-                  </UiButton>
-                  <span class="st-rule-entry-index">{{ index + 1 }}</span>
-                  <UiButton
-                    type="button"
-                    variant="quiet"
-                    size="sm"
-                    :disabled="readOnlyMode || index === draft.spec.entries.length - 1"
-                    :aria-label="t('下移')"
-                    :title="t('下移')"
-                    @click="moveEntry(index, 1)"
-                  >
-                    <ArrowDown class="h-3.5 w-3.5" />
-                  </UiButton>
-                </div>
-                <div class="min-w-0 flex-1 space-y-1.5">
-                  <div class="flex flex-wrap items-center gap-2">
-                    <span
-                      class="st-rule-badge"
-                      :class="entry.kind === 'url' ? 'st-rule-badge--url' : 'st-rule-badge--inline'"
-                    >
-                      {{ entryKindLabel(entry.kind) }}
-                    </span>
-                    <el-input
-                      :model-value="entry.value"
-                      :disabled="readOnlyMode"
-                      class="mono min-w-[220px] flex-1"
-                      :aria-label="entry.kind === 'url' ? t('规则集地址') : t('规则匹配内容')"
-                      :placeholder="
-                        entry.kind === 'url'
-                          ? 'https://example.com/rules.list'
-                          : t('例如：DOMAIN-SUFFIX,example.com')
-                      "
-                      @update:model-value="onEntryValueInput(index, $event)"
-                    />
-                    <UiSelect
-                      :model-value="entry.target"
-                      :options="targetOptions"
-                      :disabled="readOnlyMode"
-                      class="st-rule-entry-target"
-                      :aria-label="t('目标分组')"
-                      @update:model-value="onEntryTargetChange(index, $event)"
-                    />
-                    <UiSwitch
-                      v-model="entry.enabled"
-                      :disabled="readOnlyMode"
-                      :label="t('启用该规则')"
-                    />
+                <div class="st-rule-entry-head">
+                  <div class="st-rule-entry-order">
                     <UiButton
-                      v-if="!readOnlyMode"
                       type="button"
                       variant="quiet"
                       size="sm"
-                      :aria-label="t('删除规则')"
-                      :title="t('删除规则')"
-                      @click="removeEntry(index)"
+                      :disabled="readOnlyMode || index === 0"
+                      :aria-label="t('上移')"
+                      :title="t('上移')"
+                      @click="moveEntry(index, -1)"
                     >
-                      <Trash2 class="h-3.5 w-3.5" />
+                      <ArrowUp class="h-3.5 w-3.5" />
+                    </UiButton>
+                    <span class="st-rule-entry-index">{{ index + 1 }}</span>
+                    <UiButton
+                      type="button"
+                      variant="quiet"
+                      size="sm"
+                      :disabled="readOnlyMode || index === draft.spec.entries.length - 1"
+                      :aria-label="t('下移')"
+                      :title="t('下移')"
+                      @click="moveEntry(index, 1)"
+                    >
+                      <ArrowDown class="h-3.5 w-3.5" />
                     </UiButton>
                   </div>
-                  <p v-if="firstEntryIssue(entry.id)" class="st-field-error">
-                    {{ firstEntryIssue(entry.id) }}
-                  </p>
+                  <span
+                    class="st-rule-entry-kind st-rule-badge"
+                    :class="entry.kind === 'url' ? 'st-rule-badge--url' : 'st-rule-badge--inline'"
+                  >
+                    {{ entryKindLabel(entry.kind) }}
+                  </span>
+                  <el-input
+                    :model-value="entry.value"
+                    :disabled="readOnlyMode"
+                    class="st-rule-entry-value mono flex-1"
+                    :aria-label="entry.kind === 'url' ? t('规则集地址') : t('规则匹配内容')"
+                    :placeholder="
+                      entry.kind === 'url'
+                        ? 'https://example.com/rules.list'
+                        : t('例如：DOMAIN-SUFFIX,example.com')
+                    "
+                    @update:model-value="onEntryValueInput(index, $event)"
+                  />
+                  <UiSelect
+                    :model-value="entry.target"
+                    :options="targetOptions"
+                    :disabled="readOnlyMode"
+                    class="st-rule-entry-target"
+                    :aria-label="t('目标分组')"
+                    @update:model-value="onEntryTargetChange(index, $event)"
+                  />
+                  <UiSwitch
+                    v-model="entry.enabled"
+                    :disabled="readOnlyMode"
+                    class="st-rule-entry-toggle"
+                    :label="t('启用该规则')"
+                  />
+                  <UiButton
+                    v-if="!readOnlyMode"
+                    type="button"
+                    variant="quiet"
+                    size="sm"
+                    class="st-rule-entry-delete"
+                    :aria-label="t('删除规则')"
+                    :title="t('删除规则')"
+                    @click="removeEntry(index)"
+                  >
+                    <Trash2 class="h-3.5 w-3.5" />
+                  </UiButton>
                 </div>
+                <p v-if="firstEntryIssue(entry.id)" class="st-field-error st-rule-entry-error">
+                  {{ firstEntryIssue(entry.id) }}
+                </p>
               </div>
             </div>
             <p class="st-hint">
@@ -1709,7 +1724,7 @@ onBeforeUnmount(() => {
             <div v-if="!draft.spec.groups.length" class="st-hint">
               {{ t("来源规则未定义策略组") }}
             </div>
-            <div v-else class="grid grid-cols-1 gap-2 md:grid-cols-2 xl:grid-cols-3">
+            <div v-else class="st-rule-group-grid grid grid-cols-1 gap-2 md:grid-cols-2 xl:grid-cols-3">
               <div v-for="group in draft.spec.groups" :key="group.name" class="st-rule-group">
                 <div class="flex flex-wrap items-center gap-2">
                   <h4 class="st-rule-group-name">{{ group.name }}</h4>
@@ -2232,7 +2247,7 @@ onBeforeUnmount(() => {
           <el-input
             v-model="publishForm.name"
             :aria-label="t('规则名称')"
-            maxlength="60"
+            maxlength="200"
             :placeholder="t('输入新的规则名称')"
           />
         </div>
@@ -2496,6 +2511,33 @@ onBeforeUnmount(() => {
   align-items: center;
   gap: 6px;
 }
+.st-rule-public-info {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.st-rule-public-info-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.st-rule-public-url-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1 1 220px;
+  min-width: 0;
+}
+.st-rule-public-url-row .mono {
+  flex: 1;
+  min-width: 0;
+}
+.st-rule-public-copy {
+  flex: none;
+}
 .st-rule-workspace-head {
   display: flex;
   flex-direction: column;
@@ -2607,10 +2649,12 @@ onBeforeUnmount(() => {
   border-color: color-mix(in srgb, var(--st-violet, #7c3aed) 32%, transparent);
   color: var(--st-violet, #7c3aed);
 }
-.st-rule-entry {
+.st-rule-entry-list {
   display: flex;
-  align-items: flex-start;
+  flex-direction: column;
   gap: 8px;
+}
+.st-rule-entry {
   border: 1px solid var(--st-line);
   border-radius: 10px;
   background: var(--st-bg);
@@ -2622,12 +2666,23 @@ onBeforeUnmount(() => {
 .st-rule-entry--invalid {
   border-color: color-mix(in srgb, var(--st-danger) 45%, var(--st-line));
 }
+.st-rule-entry-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+}
 .st-rule-entry-order {
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 2px;
   padding-top: 2px;
+  flex: none;
+}
+.st-rule-entry-kind {
+  flex: none;
+  margin-top: 4px;
 }
 .st-rule-entry-index {
   font-size: 11px;
@@ -2635,8 +2690,24 @@ onBeforeUnmount(() => {
   min-width: 18px;
   text-align: center;
 }
+.st-rule-entry-value {
+  flex: 1 1 220px;
+  min-width: 0;
+  max-width: 100%;
+}
 .st-rule-entry-target {
   width: min(190px, 100%);
+  flex: none;
+}
+.st-rule-entry-toggle {
+  flex: none;
+  margin-top: 2px;
+}
+.st-rule-entry-delete {
+  flex: none;
+}
+.st-rule-entry-error {
+  margin-top: 6px;
 }
 .st-rule-group {
   border: 1px solid var(--st-line);
@@ -2785,24 +2856,251 @@ onBeforeUnmount(() => {
   .st-rule-card {
     padding: 12px;
   }
-  .st-rule-entry {
-    flex-direction: column;
+  .st-rule-library-toolbar {
+    gap: 8px;
   }
-  .st-rule-entry-order {
-    flex-direction: row;
+  .st-rule-library-toolbar > div:first-child {
+    display: contents;
   }
-  .st-rule-entry-target {
+  .st-rule-library-search {
+    flex: 1 1 100%;
+    min-width: 0 !important;
+  }
+  .st-rule-library-filters {
+    flex: 1 1 auto;
+    flex-wrap: nowrap;
+    min-width: 0;
+  }
+  .st-rule-library-filters > * {
+    flex: 1 1 0;
+    min-width: 0;
+    margin: 0;
+    padding-left: 6px;
+    padding-right: 6px;
+  }
+  .st-rule-refresh-btn.el-button {
+    flex: none;
+    width: 36px;
+    min-width: 36px;
+    height: 36px;
+    padding: 0;
+    margin: 0;
+  }
+  .st-rule-refresh-label {
+    display: none;
+  }
+  .st-rule-actions {
     width: 100%;
   }
+  .st-rule-card .st-rule-actions .el-button.st-btn {
+    min-height: 36px;
+    margin: 0;
+  }
+
+  .st-rule-workspace-head {
+    padding: 12px !important;
+  }
+  .st-rule-workspace-top {
+    gap: 10px;
+  }
+  .st-rule-workspace-id {
+    gap: 6px;
+  }
+  .st-rule-name-input {
+    width: 100%;
+  }
+  .st-rule-head-actions {
+    width: 100%;
+    gap: 8px;
+    align-items: center;
+  }
+  .st-rule-head-actions .st-rule-head-dup {
+    display: none;
+  }
+  .st-rule-head-actions .st-rule-mode-switch {
+    flex: none;
+  }
+  .st-rule-head-actions .st-rule-mode-btn {
+    min-height: 34px;
+    padding: 6px 7px;
+  }
+  .st-rule-head-actions .st-rule-head-inspect {
+    flex: none;
+    min-height: 36px;
+    margin: 0;
+    padding: 0 8px;
+  }
+  .st-rule-head-actions .st-rule-head-delete {
+    flex: none;
+    width: 34px;
+    min-height: 36px;
+    padding: 0;
+    margin: 0 0 0 auto;
+  }
+  .st-rule-head-actions .st-rule-head-save,
+  .st-rule-head-actions .st-rule-head-primary {
+    flex: 1 1 calc(50% - 8px);
+    min-width: 0;
+    min-height: 40px;
+    margin: 0;
+    padding: 0 8px;
+  }
+  .st-rule-head-actions .st-rule-head-save {
+    order: 3;
+  }
+  .st-rule-head-actions .st-rule-head-primary {
+    order: 4;
+  }
+
+  .st-rule-public-info {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 6px;
+    padding: 8px 10px;
+  }
+  .st-rule-public-info-head {
+    gap: 6px;
+  }
+  .st-rule-public-url-row {
+    flex: none;
+    align-items: flex-start;
+  }
+  .st-rule-public-url-row .mono {
+    font-size: 11px;
+    line-height: 1.45;
+  }
+  .st-rule-public-copy.el-button {
+    flex: none;
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    margin: 0;
+  }
+
+  .st-rule-tabs {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+    border-bottom: 0;
+  }
+  .st-rule-tab {
+    justify-content: center;
+    padding: 8px;
+    min-height: 38px;
+    border: 1px solid var(--st-line);
+    border-radius: 8px;
+    background: var(--st-bg-soft);
+    color: var(--st-ink-2);
+    font-size: 12.5px;
+  }
+  .st-rule-tab:hover {
+    color: var(--st-ink);
+  }
+  .st-rule-tab.active {
+    border-color: var(--st-brand-line);
+    background: var(--st-brand-soft);
+    color: var(--st-brand-text);
+  }
+
+  .st-rule-entry-list {
+    gap: 0;
+    border: 1px solid var(--st-line);
+    border-radius: 10px;
+    background: var(--st-bg);
+    overflow: hidden;
+  }
+  .st-rule-entry {
+    border: 0;
+    border-radius: 0;
+    border-bottom: 1px solid var(--st-line);
+    padding: 10px;
+  }
+  .st-rule-entry:last-child {
+    border-bottom: 0;
+  }
+  .st-rule-entry--invalid {
+    box-shadow: inset 3px 0 0 var(--st-danger);
+  }
+  .st-rule-entry-head {
+    display: grid;
+    grid-template-columns: auto auto minmax(0, 1fr) auto auto;
+    grid-template-areas:
+      "order kind . toggle delete"
+      "value value value value value"
+      "target target target target target";
+    align-items: center;
+    gap: 5px;
+  }
+  .st-rule-entry-order {
+    grid-area: order;
+    flex-direction: row;
+    align-items: center;
+    padding-top: 0;
+    gap: 2px;
+  }
+  .st-rule-entry-order .el-button.st-btn {
+    width: 32px;
+    min-width: 32px;
+    height: 32px;
+    padding: 0;
+    margin: 0;
+  }
+  .st-rule-entry-kind {
+    grid-area: kind;
+    margin-top: 0;
+    padding: 1px 5px;
+  }
+  .st-rule-entry-value {
+    grid-area: value;
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+  }
+  .st-rule-entry-target {
+    grid-area: target;
+    width: 100%;
+    min-width: 0;
+  }
+  .st-rule-entry-toggle {
+    grid-area: toggle;
+    margin-top: 0;
+  }
+  .st-rule-entry-delete {
+    grid-area: delete;
+  }
+  .st-rule-entry-delete.el-button.st-btn {
+    width: 34px;
+    height: 34px;
+    padding: 0;
+    margin: 0;
+  }
+  .st-rule-entry-error {
+    margin-top: 6px;
+  }
+
+  .st-rule-group-grid {
+    gap: 0 !important;
+  }
+  .st-rule-group-grid .st-rule-group {
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    padding: 10px 0;
+    border-bottom: 1px solid var(--st-line);
+  }
+  .st-rule-group-grid .st-rule-group:first-child {
+    padding-top: 0;
+  }
+  .st-rule-group-grid .st-rule-group:last-child {
+    border-bottom: 0;
+    padding-bottom: 0;
+  }
+
   .st-rule-client-rule {
     flex-wrap: wrap;
   }
   .st-rule-client-target {
     max-width: 100%;
-  }
-  .st-rule-tab {
-    padding: 8px 9px;
-    font-size: 12px;
   }
 }
 </style>
