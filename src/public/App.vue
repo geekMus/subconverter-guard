@@ -336,7 +336,7 @@ async function generateLong() {
     shortExpiresAt.value = null;
     shortTtlDays.value = null;
   }
-  await copyText(longUrl.value, t("订阅链接"), "long");
+  notify(t("订阅链接已生成"));
 }
 
 async function generateShort() {
@@ -385,13 +385,7 @@ async function generateShort() {
     shortExpiresAt.value = typeof data.expiresAt === "number" ? data.expiresAt : null;
     shortTtlDays.value =
       typeof data.ttlDays === "number" ? data.ttlDays : config.shortLink.defaultTtlDays;
-    try {
-      await copyToClipboard(shortUrl.value);
-      markCopied("short");
-      notify(reused ? t("已复用现有短链接并复制") : t("短链接已生成并复制"));
-    } catch {
-      notify(reused ? t("已复用现有短链接，请手动复制") : t("短链接已生成，请手动复制"));
-    }
+    notify(reused ? t("已复用现有短链接") : t("短链接已生成"));
   } catch (error) {
     shortError.value = error instanceof Error ? error.message : t("短链接生成失败，请稍后重试");
     notify(shortError.value, "err");
