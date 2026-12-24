@@ -31,12 +31,14 @@ import { sharedEnglishMessages } from "@shared/i18n.en";
 import App from "./App.vue";
 import { publicEnglishMessages } from "./i18n/messages";
 import { installInputBlurScrollReset } from "../web/inputScroll";
+import { installTouchInputGuard } from "../web/touchInputGuard";
 import { initializeTheme } from "../web/theme";
 import "./style.css";
 
 initLocale({ ...sharedEnglishMessages, ...publicEnglishMessages });
 initializeTheme();
 installInputBlurScrollReset();
+installTouchInputGuard();
 
 const app = createApp({
   render: () =>

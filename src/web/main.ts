@@ -48,6 +48,7 @@ import App from "./App.vue";
 import { applyDocumentBranding } from "./branding";
 import { webEnglishMessages } from "./i18n/messages";
 import { installInputBlurScrollReset } from "./inputScroll";
+import { installTouchInputGuard } from "./touchInputGuard";
 import { initializeTheme } from "./theme";
 import "./style.css";
 import "./element.css";
@@ -58,6 +59,7 @@ import "./nav.css";
 initLocale({ ...sharedEnglishMessages, ...webEnglishMessages });
 initializeTheme();
 installInputBlurScrollReset();
+installTouchInputGuard();
 applyDocumentBranding();
 
 const app = createApp({

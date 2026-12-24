@@ -79,6 +79,13 @@ bun run test
 - 后端面向界面的错误与提示通过 `Accept-Language`（含 `en` 返回英文，缺省或 `zh` 返回中文）本地化，词库位于 `server/i18n_messages.json`，由 `server/i18n.rs` 的请求中间件统一处理 JSON 消息字段。
 - 新增或修改文案后运行 `bun run check:i18n`；`bun run check` 已包含该步骤。
 
+### 移动端输入法与自动聚焦约定（强制）
+
+- 任何非文本输入交互都不得自动弹出移动端软键盘：打开弹窗 / 抽屉 / 菜单 / 折叠区 / 标签页、点击按钮 / 开关 / 选择器 / 筛选 / 标签等，只能聚焦容器或按钮，不得把焦点交给可编辑 `input` / `textarea`。仅用户明确点击可编辑输入框（或在可筛选选择器选项已展开后再次点击其输入框）才允许聚焦。
+- 不要在弹窗打开、表单校验失败或定位错误时调用 `focus()`，也不要给输入框添加 `autofocus`；校验失败只滚动到错误位置。复制回退所需的只读隐藏文本域与语言按钮回焦不受此限制。
+- Element Plus 选择器统一由 `src/web/touchInputGuard.ts` 处理（`installTouchInputGuard()` 已在 `src/web/main.ts` 与 `src/public/main.ts` 安装）：触屏（touch / pen 指针）首次点击 `.el-select` 或只读输入框只展开选项不聚焦；可筛选 / 允许创建输入框仅在菜单已展开后再次点击输入区域才允许聚焦；点击下拉选项或清除按钮后若 Element Plus 调用 `focus()` 会立即失焦；绑定到选择器输入框的 `label[for]` 点击被阻止聚焦。新增自定义下拉 / 弹层时需保持同样行为或复用该守卫。
+- 验收方式：使用手机视口（≤639px）与触屏模拟打开各页面弹窗、选择器、筛选、折叠区与按钮，检查 `document.activeElement` 不为可编辑 `input` / `textarea`（显式输入测试除外），并检查下拉可选、清除、搜索及表单输入仍正常。
+
 ### 模糊测试（fuzz）
 
 - 项目当前为单二进制 crate，尚未接入依赖 nightly 的 `cargo-fuzz`；核心解析与安全校验入口通过 `server/fuzz_tests.rs` 提供零依赖的确定性变异模糊测试，随 `cargo test`（也可用 `cargo test fuzz_` 单独运行）执行。
