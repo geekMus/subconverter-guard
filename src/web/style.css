@@ -3573,3 +3573,17 @@
     min-height: 36px;
   }
 }
+
+/* 顶栏主题切换：窄屏隐藏文字标签，避免挤压页面标题（置于 layer 之外以覆盖组件作用域样式） */
+@media (max-width: 380px) {
+  .st-topbar .st-topbar-actions .st-theme-icon-btn--with-label {
+    width: 36px;
+    padding: 0;
+  }
+  .st-topbar .st-topbar-actions .st-theme-icon-btn--with-label .st-theme-icon-btn__inner {
+    gap: 0;
+  }
+  .st-topbar .st-topbar-actions .st-theme-icon-btn--with-label .st-theme-icon-btn__label {
+    display: none;
+  }
+}

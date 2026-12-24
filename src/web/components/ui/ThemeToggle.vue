@@ -9,6 +9,8 @@ import {
   type ThemePreference,
 } from "../../theme";
 
+withDefaults(defineProps<{ withLabel?: boolean }>(), { withLabel: false });
+
 const ORDER: ThemePreference[] = ["system", "light", "dark"];
 const OPTIONS = computed<Array<{ value: ThemePreference; label: string; icon: typeof Monitor }>>(() => [
   { value: "system", label: t("跟随系统"), icon: Monitor },
@@ -34,11 +36,15 @@ function cycle(event: MouseEvent) {
 <template>
   <el-button
     class="st-theme-icon-btn"
+    :class="{ 'st-theme-icon-btn--with-label': withLabel }"
     :title="iconTitle"
     :aria-label="iconTitle"
     @click="cycle"
   >
-    <component :is="currentOption.icon" class="st-theme-icon-btn__ico" :stroke-width="1.7" aria-hidden="true" />
+    <span class="st-theme-icon-btn__inner">
+      <component :is="currentOption.icon" class="st-theme-icon-btn__ico" :stroke-width="1.7" aria-hidden="true" />
+      <span v-if="withLabel" class="st-theme-icon-btn__label">{{ currentOption.label }}</span>
+    </span>
   </el-button>
 </template>
 
@@ -84,5 +90,34 @@ function cycle(event: MouseEvent) {
   display: block;
   width: 17px;
   height: 17px;
+}
+
+.st-theme-icon-btn__inner {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 0;
+  line-height: 1;
+}
+
+.st-theme-icon-btn--with-label {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: auto;
+  height: 36px;
+  padding: 0 10px;
+  border-radius: 10px;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.st-theme-icon-btn__label {
+  display: inline-block;
+  white-space: nowrap;
 }
 </style>

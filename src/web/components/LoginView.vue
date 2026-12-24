@@ -112,7 +112,7 @@ async function submit() {
         </div>
         <div class="st-login-controls">
           <LocaleToggle />
-          <ThemeToggle />
+          <ThemeToggle with-label />
         </div>
       </header>
 
@@ -414,15 +414,107 @@ async function submit() {
 
 .st-login-controls {
   display: inline-flex;
+  flex: none;
   align-items: center;
   gap: 2px;
+  height: 44px;
   padding: 3px;
   border: 1px solid var(--st-line);
   border-radius: 999px;
-  background: color-mix(in srgb, var(--st-bg) 74%, transparent);
+  background: color-mix(in srgb, var(--st-bg) 78%, transparent);
   box-shadow: var(--st-shadow-1);
   -webkit-backdrop-filter: blur(10px);
   backdrop-filter: blur(10px);
+}
+
+/* 语言与主题切换作为胶囊内等高、同圆角的分段控件，悬停与展开态也保持完整胶囊轮廓 */
+.st-login-controls :deep(.st-locale-btn.el-button),
+.st-login-controls :deep(.st-theme-icon-btn) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: auto;
+  min-width: 0;
+  height: 36px;
+  min-height: 36px;
+  margin: 0;
+  padding: 0 12px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: transparent;
+  box-shadow: none;
+  color: var(--st-ink-2);
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+  transition:
+    color 0.18s var(--st-ease),
+    background-color 0.18s var(--st-ease),
+    border-color 0.18s var(--st-ease),
+    box-shadow 0.18s var(--st-ease),
+    transform 0.18s var(--st-ease);
+}
+
+.st-login-controls :deep(.st-locale-btn__inner),
+.st-login-controls :deep(.st-theme-icon-btn__inner) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 0;
+  line-height: 1;
+}
+
+.st-login-controls :deep(.st-locale-btn__ico),
+.st-login-controls :deep(.st-theme-icon-btn__ico) {
+  flex: none;
+  width: 16px;
+  height: 16px;
+}
+
+.st-login-controls :deep(.st-locale-btn__chevron) {
+  flex: none;
+  width: 13px;
+  height: 13px;
+  margin-left: 3px;
+  opacity: 0.72;
+}
+
+.st-login-controls :deep(.st-theme-icon-btn__label) {
+  display: inline-block;
+  white-space: nowrap;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .st-login-controls :deep(.st-locale-btn.el-button:hover),
+  .st-login-controls :deep(.st-theme-icon-btn:hover) {
+    border-color: transparent;
+    background: color-mix(in srgb, var(--st-ink) 6%, transparent);
+    color: var(--st-ink);
+  }
+}
+
+.st-login-controls :deep(.st-locale-btn.el-button[aria-expanded="true"]) {
+  border-color: var(--st-line);
+  background: var(--st-bg);
+  color: var(--st-ink);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
+}
+
+.dark .st-login-controls :deep(.st-locale-btn.el-button[aria-expanded="true"]) {
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.45);
+}
+
+.st-login-controls :deep(.st-theme-icon-btn:active) {
+  transform: scale(0.96);
+}
+
+.st-login-controls :deep(.st-locale-btn.el-button:focus-visible),
+.st-login-controls :deep(.st-theme-icon-btn:focus-visible) {
+  outline: 2px solid var(--st-brand);
+  outline-offset: -2px;
 }
 
 .st-login-mobile-brand {
@@ -625,10 +717,6 @@ async function submit() {
     display: inline-flex;
   }
 
-  .st-login-controls {
-    padding: 2px;
-  }
-
   .st-login-card {
     gap: 20px;
     padding: 26px 22px 24px;
@@ -665,6 +753,22 @@ async function submit() {
     gap: 16px;
   }
 
+  .st-login-controls :deep(.st-locale-btn.el-button),
+  .st-login-controls :deep(.st-theme-icon-btn) {
+    gap: 4px;
+    padding: 0 9px;
+    font-size: 12px;
+  }
+
+  .st-login-controls :deep(.st-locale-btn__inner),
+  .st-login-controls :deep(.st-theme-icon-btn__inner) {
+    gap: 4px;
+  }
+
+  .st-login-controls :deep(.st-locale-btn__chevron) {
+    margin-left: 2px;
+  }
+
   .st-login-input :deep(.el-input__wrapper) {
     height: 48px;
     padding: 0 13px;
@@ -690,6 +794,17 @@ async function submit() {
   .st-login-error.el-alert :deep(.el-alert__title),
   .st-login-error.el-alert :deep(.el-alert__icon) {
     font-size: 13px;
+  }
+}
+
+@media (max-width: 359px) {
+  .st-login-controls :deep(.st-theme-icon-btn) {
+    width: 36px;
+    padding: 0;
+  }
+
+  .st-login-controls :deep(.st-theme-icon-btn__label) {
+    display: none;
   }
 }
 </style>

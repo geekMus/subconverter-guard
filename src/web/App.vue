@@ -664,7 +664,7 @@ onBeforeUnmount(() => {
         <h1 class="st-topbar-title">{{ currentNav.label }}</h1>
         <div class="st-topbar-actions">
           <LocaleToggle />
-          <ThemeToggle />
+          <ThemeToggle with-label />
           <el-button
             v-if="authRequired"
             class="st-el-icon-btn st-topbar-logout"

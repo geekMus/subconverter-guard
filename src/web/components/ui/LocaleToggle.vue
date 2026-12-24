@@ -83,9 +83,11 @@ onBeforeUnmount(() => {
       @keydown.enter.prevent="menuOpen = !menuOpen"
       @keydown.space.prevent="menuOpen = !menuOpen"
     >
-      <Languages class="st-locale-btn__ico" :stroke-width="1.8" aria-hidden="true" />
-      <span class="st-locale-btn__label">{{ selectedLabel }}</span>
-      <ChevronDown class="st-locale-btn__chevron" aria-hidden="true" />
+      <span class="st-locale-btn__inner">
+        <Languages class="st-locale-btn__ico" :stroke-width="1.8" aria-hidden="true" />
+        <span class="st-locale-btn__label">{{ selectedLabel }}</span>
+        <ChevronDown class="st-locale-btn__chevron" aria-hidden="true" />
+      </span>
     </el-button>
     <div
       v-if="menuOpen"
@@ -124,7 +126,7 @@ onBeforeUnmount(() => {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 5px;
+  gap: 6px;
   min-width: 0;
   min-height: 36px;
   height: 36px;
@@ -143,6 +145,15 @@ onBeforeUnmount(() => {
     color 0.18s ease,
     background-color 0.18s ease,
     border-color 0.18s ease;
+}
+
+.st-locale-btn__inner {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 0;
+  line-height: 1;
 }
 
 .st-locale-btn.el-button[aria-expanded="true"] {
@@ -178,6 +189,7 @@ onBeforeUnmount(() => {
 .st-locale-btn__chevron {
   width: 13px;
   height: 13px;
+  margin-left: 3px;
   opacity: 0.72;
 }
 
