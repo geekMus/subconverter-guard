@@ -168,6 +168,8 @@ const storageColumns = computed<DataTableColumn<StorageTableRow>[]>(() => [
     minWidth: 260,
     tabletMinWidth: 220,
     mobileMinWidth: 100,
+    maxWidth: 1250,
+    grow: 2.0,
   },
   {
     key: "rows",
@@ -176,6 +178,8 @@ const storageColumns = computed<DataTableColumn<StorageTableRow>[]>(() => [
     tdClass: "mono",
     width: 104,
     tabletWidth: 96,
+    maxWidth: 150,
+    grow: 0.25,
     mobileWidth: 52,
   },
   {
@@ -185,6 +189,8 @@ const storageColumns = computed<DataTableColumn<StorageTableRow>[]>(() => [
     tdClass: "mono",
     width: 108,
     tabletWidth: 100,
+    maxWidth: 158,
+    grow: 0.25,
     mobileWidth: 72,
   },
   {
@@ -195,6 +201,8 @@ const storageColumns = computed<DataTableColumn<StorageTableRow>[]>(() => [
     tdClass: "whitespace-nowrap",
     width: 104,
     tabletWidth: 100,
+    maxWidth: 140,
+    grow: 0.15,
     mobileWidth: 68,
   },
 ]);

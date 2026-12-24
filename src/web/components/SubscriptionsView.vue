@@ -88,11 +88,15 @@ const subscriptionColumns = computed<DataTableColumn<SubscriptionInsight>[]>(() 
     minWidth: 200,
     mobileMinWidth: 144,
     tabletMinWidth: 176,
+    maxWidth: 310,
+    grow: 1.0,
   },
   {
     key: "url",
     label: t("订阅地址"),
     minWidth: 216,
+    maxWidth: 620,
+    grow: 2.0,
     thClass: "hidden min-[1440px]:table-cell",
     tdClass: "hidden min-w-0 align-middle min-[1440px]:table-cell",
   },
@@ -103,6 +107,8 @@ const subscriptionColumns = computed<DataTableColumn<SubscriptionInsight>[]>(() 
     tdClass: "mono hidden whitespace-nowrap text-ink md:table-cell",
     width: 88,
     tabletWidth: 88,
+    maxWidth: 108,
+    grow: 0.12,
   },
   {
     key: "nodes",
@@ -110,6 +116,8 @@ const subscriptionColumns = computed<DataTableColumn<SubscriptionInsight>[]>(() 
     thClass: "hidden min-[1440px]:table-cell",
     tdClass: "mono hidden whitespace-nowrap text-ink min-[1440px]:table-cell",
     width: 68,
+    maxWidth: 90,
+    grow: 0.12,
   },
   {
     key: "traffic",
@@ -118,6 +126,8 @@ const subscriptionColumns = computed<DataTableColumn<SubscriptionInsight>[]>(() 
     width: 136,
     mobileWidth: 94,
     tabletWidth: 128,
+    maxWidth: 250,
+    grow: 0.9,
   },
   {
     key: "expire",
@@ -127,6 +137,8 @@ const subscriptionColumns = computed<DataTableColumn<SubscriptionInsight>[]>(() 
     width: 140,
     mobileWidth: 104,
     tabletWidth: 136,
+    maxWidth: 184,
+    grow: 0.25,
   },
   {
     key: "lastSeen",
@@ -134,6 +146,8 @@ const subscriptionColumns = computed<DataTableColumn<SubscriptionInsight>[]>(() 
     thClass: "hidden 2xl:table-cell",
     tdClass: "mono hidden whitespace-nowrap text-[11.5px] text-ink-3 2xl:table-cell",
     width: 120,
+    maxWidth: 170,
+    grow: 0.35,
   },
   {
     key: "actions",
@@ -144,6 +158,8 @@ const subscriptionColumns = computed<DataTableColumn<SubscriptionInsight>[]>(() 
     tdClass: "hidden whitespace-nowrap sm:table-cell",
     width: 172,
     tabletWidth: 172,
+    maxWidth: 190,
+    grow: 0.06,
   },
 ]);
 

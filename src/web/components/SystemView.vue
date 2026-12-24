@@ -73,18 +73,29 @@ const pendingImport = ref<Record<string, unknown> | null>(null);
 const pendingImportName = ref("");
 
 const auditColumns = computed<DataTableColumn<AuditLogRecord>[]>(() => [
-  { key: "time", label: t("时间"), width: 144, tdClass: "mono text-[11.5px] whitespace-nowrap text-ink-3" },
+  {
+    key: "time",
+    label: t("时间"),
+    width: 144,
+    maxWidth: 160,
+    grow: 0.1,
+    tdClass: "mono text-[11.5px] whitespace-nowrap text-ink-3",
+  },
   {
     key: "action",
     label: t("操作"),
     width: 240,
     tabletWidth: 240,
+    maxWidth: 264,
+    grow: 0.15,
     tdClass: "whitespace-nowrap",
   },
   {
     key: "target",
     label: t("操作对象"),
     minWidth: 140,
+    maxWidth: 290,
+    grow: 0.8,
     thClass: "hidden md:table-cell",
     tdClass: "mono hidden min-w-0 text-[11.5px] text-ink-2 md:table-cell",
   },
@@ -92,6 +103,8 @@ const auditColumns = computed<DataTableColumn<AuditLogRecord>[]>(() => [
     key: "detail",
     label: t("详情"),
     minWidth: 190,
+    maxWidth: 540,
+    grow: 2.0,
     thClass: "hidden sm:table-cell",
     tdClass: "hidden min-w-0 text-ink-2 sm:table-cell",
   },
@@ -99,6 +112,8 @@ const auditColumns = computed<DataTableColumn<AuditLogRecord>[]>(() => [
     key: "ip",
     label: t("来源 IP"),
     minWidth: 150,
+    maxWidth: 280,
+    grow: 0.8,
     thClass: "hidden xl:table-cell",
     tdClass: "hidden text-[11.5px] xl:table-cell",
   },
