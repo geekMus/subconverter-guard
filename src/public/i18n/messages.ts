@@ -114,8 +114,6 @@ export const publicEnglishMessages: Record<string, string> = {
   "已解析，参数已填入表单": "Parsed; parameters filled into the form",
   "已生成": "Generated",
   "已重置为默认参数": "Reset to default parameters",
-  "默认参数": "Defaults",
-  "当前已是默认参数": "Already using default parameters",
   "重置为默认参数": "Reset to default parameters",
   "重置当前配置？": "Reset the current configuration?",
   "将清空订阅链接，恢复默认生成类型与高级参数，并清除已生成的链接。": "Clears the subscription URLs, restores the default output type and advanced options, and removes generated links.",

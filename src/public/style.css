@@ -342,19 +342,20 @@ code {
   flex: 0 0 auto;
 }
 
+.pub-form-card .pub-card-head {
+  min-height: 36px;
+}
+
 .pub-reset-btn.el-button {
-  --el-button-text-color: var(--pub-muted);
-  --el-button-bg-color: transparent;
-  --el-button-border-color: transparent;
-  --el-button-hover-text-color: var(--pub-ink);
-  --el-button-hover-bg-color: transparent;
-  --el-button-hover-border-color: transparent;
-  --el-button-active-text-color: var(--pub-ink);
-  --el-button-active-bg-color: transparent;
-  --el-button-active-border-color: transparent;
-  --el-button-disabled-text-color: var(--pub-muted);
-  --el-button-disabled-bg-color: transparent;
-  --el-button-disabled-border-color: transparent;
+  --el-button-text-color: var(--pub-accent-strong);
+  --el-button-bg-color: var(--pub-accent-fog);
+  --el-button-border-color: color-mix(in srgb, var(--pub-accent) 26%, transparent);
+  --el-button-hover-text-color: var(--pub-accent-strong);
+  --el-button-hover-bg-color: color-mix(in srgb, var(--pub-accent) 15%, transparent);
+  --el-button-hover-border-color: color-mix(in srgb, var(--pub-accent) 42%, transparent);
+  --el-button-active-text-color: var(--pub-accent-strong);
+  --el-button-active-bg-color: color-mix(in srgb, var(--pub-accent) 20%, transparent);
+  --el-button-active-border-color: color-mix(in srgb, var(--pub-accent) 48%, transparent);
   flex: 0 0 auto;
   height: 36px;
   margin: 0;
@@ -367,25 +368,6 @@ code {
     border-color 0.18s var(--pub-ease),
     color 0.18s var(--pub-ease),
     box-shadow 0.18s var(--pub-ease);
-}
-
-.pub-reset-btn.el-button.is-default-state {
-  --el-button-disabled-text-color: var(--pub-muted);
-  --el-button-disabled-bg-color: var(--pub-panel-bg);
-  --el-button-disabled-border-color: var(--pub-line);
-  cursor: default;
-}
-
-.pub-reset-btn.el-button.is-active {
-  --el-button-text-color: var(--pub-accent-strong);
-  --el-button-bg-color: var(--pub-accent-fog);
-  --el-button-border-color: color-mix(in srgb, var(--pub-accent) 26%, transparent);
-  --el-button-hover-text-color: var(--pub-accent-strong);
-  --el-button-hover-bg-color: color-mix(in srgb, var(--pub-accent) 15%, transparent);
-  --el-button-hover-border-color: color-mix(in srgb, var(--pub-accent) 42%, transparent);
-  --el-button-active-text-color: var(--pub-accent-strong);
-  --el-button-active-bg-color: color-mix(in srgb, var(--pub-accent) 20%, transparent);
-  --el-button-active-border-color: color-mix(in srgb, var(--pub-accent) 48%, transparent);
 }
 
 .pub-reset-btn.el-button:focus-visible {

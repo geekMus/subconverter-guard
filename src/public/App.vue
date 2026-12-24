@@ -630,11 +630,11 @@ onMounted(async () => {
           <div class="pub-card-head">
             <h2>{{ t("订阅转换工具") }}</h2>
             <el-popover
+              v-if="canReset"
               v-model:visible="resetConfirmOpen"
               trigger="click"
               placement="bottom-end"
               :width="300"
-              :disabled="!canReset"
               :hide-after="0"
               :title="t('重置当前配置？')"
               role="dialog"
@@ -645,15 +645,13 @@ onMounted(async () => {
                 <el-button
                   ref="resetTriggerRef"
                   class="pub-reset-btn"
-                  :class="{ 'is-active': canReset, 'is-default-state': !canReset }"
-                  :icon="canReset ? RefreshCw : Check"
-                  :disabled="!canReset"
-                  :title="canReset ? t('重置为默认参数') : t('当前已是默认参数')"
-                  :aria-label="canReset ? t('重置为默认参数') : t('当前已是默认参数')"
+                  :icon="RefreshCw"
+                  :title="t('重置为默认参数')"
+                  :aria-label="t('重置为默认参数')"
                   native-type="button"
                   @keydown.esc.stop="cancelResetConfirm"
                 >
-                  {{ canReset ? t("重置") : t("默认参数") }}
+                  {{ t("重置") }}
                 </el-button>
               </template>
               <div class="pub-reset-confirm" @keydown.esc.stop.prevent="cancelResetConfirm">
