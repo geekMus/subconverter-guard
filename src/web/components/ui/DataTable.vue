@@ -384,6 +384,16 @@ function alignValue(align?: string): "left" | "center" | "right" {
   return "left";
 }
 
+function isColumnResizable(column: DataTableColumn<T>, index: number): boolean {
+  return column.resizable !== false && index < displayColumns.value.length - 1;
+}
+
+function headerCellClass(column: DataTableColumn<T>, index: number): string {
+  const classes = [column.thClass ?? ""];
+  if (!isColumnResizable(column, index)) classes.push("st-data-table__no-resize");
+  return classes.filter(Boolean).join(" ");
+}
+
 function rowClassFor({ row }: { row: T }): string {
   if (typeof props.rowClass === "function") return props.rowClass(row);
   return props.rowClass || "";
@@ -438,7 +448,6 @@ function onRowClick(row: T) {
       :height="tableHeight"
       :max-height="maxHeight"
       border
-      allow-drag-last-column
       scrollbar-always-on
       :empty-text="emptyLabel"
       :row-class-name="rowClassFor"
@@ -450,7 +459,9 @@ function onRowClick(row: T) {
         v-if="slots.expanded"
         type="expand"
         width="1"
+        :resizable="false"
         class-name="st-data-table__expand-col"
+        label-class-name="st-data-table__no-resize"
       >
         <template #default="scope">
           <template v-if="scope.$index >= 0">
@@ -459,17 +470,18 @@ function onRowClick(row: T) {
         </template>
       </el-table-column>
       <el-table-column
-        v-for="column in displayColumns"
+        v-for="(column, index) in displayColumns"
         :key="column.key"
         :prop="column.key"
         :label="column.label"
         :align="alignValue(column.align)"
         :header-align="alignValue(column.align)"
         :fixed="column.fixed"
+        :resizable="isColumnResizable(column, index)"
         :width="column.width"
         :min-width="column.minWidth"
         :class-name="column.tdClass"
-        :label-class-name="column.thClass"
+        :label-class-name="headerCellClass(column, index)"
       >
         <template #header="scope">
           <slot
