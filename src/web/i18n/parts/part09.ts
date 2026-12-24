@@ -172,6 +172,7 @@ export const part09: Record<string, string> = {
   "暂无诊断记录。使用公开页选择「Subgate 通用规则」并完成一次 Clash 转换后，这里会显示识别统计。": "No diagnostics yet. Select the Subgate Universal Rule on the public page and complete a Clash conversion to see recognition statistics here.",
   "新建分组": "New Groups",
   "更新分组": "Updated Groups",
+  "移除分组": "Removed Groups",
   "名称识别": "Matched by Name",
   "归属地补位": "Matched by Server Geo",
   "冲突": "Conflicts",

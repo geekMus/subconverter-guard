@@ -246,6 +246,7 @@ export interface RegionPolicyReport {
   ruleId?: string;
   groupsCreated: string[];
   groupsUpdated: number;
+  groupsRemoved: number;
   countryCounts: Record<string, number>;
   sourceCounts: RegionSourceCounts;
   conflicts: number;

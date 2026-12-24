@@ -826,6 +826,7 @@ onMounted(() => {
             <dl class="mt-2 grid grid-cols-2 gap-1 text-xs text-ink-3 sm:grid-cols-4">
               <div>{{ t("新建分组") }}: {{ entry.report.groupsCreated.length }}</div>
               <div>{{ t("更新分组") }}: {{ entry.report.groupsUpdated }}</div>
+              <div>{{ t("移除分组") }}: {{ entry.report.groupsRemoved }}</div>
               <div>{{ t("名称识别") }}: {{ nameMatchCount(entry.report) }}</div>
               <div>{{ t("归属地补位") }}: {{ entry.report.sourceCounts.serverGeo }}</div>
               <div>{{ t("冲突") }}: {{ entry.report.conflicts }}</div>
