@@ -267,6 +267,7 @@ const expandedKeys = computed<string[]>(() =>
 
 const tableRef = ref<{
   toggleRowExpansion: (row: T, expanded?: boolean) => void;
+  doLayout?: () => void;
 } | null>(null);
 
 async function syncExpandedRows() {
@@ -291,6 +292,7 @@ watch(
   [() => props.rows, () => props.columns, viewportWidth, () => props.fill, showSkeleton],
   async () => {
     await nextTick();
+    tableRef.value?.doLayout?.();
     observeFill();
     scheduleFill();
   },

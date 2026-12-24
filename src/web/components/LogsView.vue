@@ -29,6 +29,8 @@ import RequestLogDetail from "./RequestLogDetail.vue";
 import ConfirmDialog from "./ui/ConfirmDialog.vue";
 import EmptyState from "./ui/EmptyState.vue";
 import MobileCard from "./ui/MobileCard.vue";
+import { useTableColumns } from "../tableColumns";
+import TableColumnFilter from "./ui/TableColumnFilter.vue";
 import { useTablePageSize } from "../tablePageSize";
 import UiButton from "./ui/UiButton.vue";
 import UiDialog from "./ui/UiDialog.vue";
@@ -117,96 +119,103 @@ const hasUnappliedFilters = computed(() => {
   );
 });
 
-const logColumns = computed<DataTableColumn<RequestLogRecord>[]>(() => [
+const logColumnsAll = computed<DataTableColumn<RequestLogRecord>[]>(() => [
   {
     key: "time",
     label: t("时间"),
-    width: 128,
-    tabletWidth: 112,
-    maxWidth: 136,
+    fixed: "left",
+    width: 136,
+    tabletWidth: 136,
+    maxWidth: 144,
     grow: 0.04,
     tdClass: "mono text-[11.5px] whitespace-nowrap text-ink-3",
-    mobileWidth: 76,
-  },
-  {
-    key: "ip",
-    label: t("客户端 IP"),
-    tdClass: "min-w-0",
-    minWidth: 118,
-    tabletMinWidth: 110,
-    maxWidth: 142,
-    grow: 0.15,
-    mobileWidth: 88,
-  },
-  {
-    key: "status",
-    label: t("处理结果"),
-    tdClass: "whitespace-nowrap",
-    width: 176,
-    tabletWidth: 172,
-    maxWidth: 188,
-    grow: 0.08,
-    mobileWidth: 104,
   },
   {
     key: "requestUrl",
     label: t("请求地址"),
     minWidth: 180,
-    tabletMinWidth: 140,
-    maxWidth: 640,
+    tabletMinWidth: 120,
     grow: 3.2,
-    thClass: "hidden md:table-cell",
-    tdClass: "hidden min-w-0 md:table-cell",
+    tdClass: "min-w-0",
   },
   {
-    key: "subIds",
-    label: t("订阅 ID"),
-    minWidth: 150,
-    maxWidth: 196,
+    key: "status",
+    label: t("处理结果"),
+    width: 176,
+    tabletWidth: 150,
+    maxWidth: 188,
+    grow: 0.08,
+    tdClass: "whitespace-nowrap",
+  },
+  {
+    key: "ip",
+    label: t("客户端 IP"),
+    minWidth: 118,
+    tabletMinWidth: 100,
+    maxWidth: 142,
     grow: 0.15,
-    thClass: "hidden min-[1680px]:table-cell",
-    tdClass: "hidden min-w-0 min-[1680px]:table-cell",
-  },
-  {
-    key: "subUrl",
-    label: t("上游订阅地址"),
-    minWidth: 200,
-    maxWidth: 420,
-    grow: 1.8,
-    thClass: "hidden xl:table-cell",
-    tdClass: "hidden min-w-0 xl:table-cell",
-  },
-  {
-    key: "target",
-    label: t("格式"),
-    width: 82,
-    maxWidth: 90,
-    grow: 0.04,
-    thClass: "hidden min-[1440px]:table-cell",
-    tdClass: "mono hidden whitespace-nowrap text-ink-2 min-[1440px]:table-cell",
+    tdClass: "min-w-0",
   },
   {
     key: "latency",
     label: t("耗时"),
     align: "right",
     width: 86,
+    tabletWidth: 76,
     maxWidth: 94,
     grow: 0.04,
-    thClass: "hidden min-[1440px]:table-cell",
-    tdClass: "mono hidden whitespace-nowrap text-ink-2 min-[1440px]:table-cell",
+    tdClass: "mono whitespace-nowrap text-ink-2",
+  },
+  {
+    key: "subUrl",
+    label: t("上游订阅"),
+    minWidth: 200,
+    tabletMinWidth: 150,
+    maxWidth: 420,
+    grow: 1.4,
+    defaultHidden: true,
+    tdClass: "min-w-0",
+  },
+  {
+    key: "subIds",
+    label: t("订阅 ID"),
+    minWidth: 150,
+    tabletMinWidth: 130,
+    maxWidth: 196,
+    grow: 0.08,
+    defaultHidden: true,
+    tdClass: "min-w-0",
+  },
+  {
+    key: "target",
+    label: t("格式"),
+    width: 82,
+    tabletWidth: 78,
+    maxWidth: 90,
+    grow: 0.03,
+    defaultHidden: true,
+    tdClass: "mono whitespace-nowrap text-ink-2",
   },
   {
     key: "actions",
     label: t("操作"),
     align: "right",
     fixed: "right",
-    tdClass: "whitespace-nowrap",
     width: 172,
-    tabletWidth: 172,
+    tabletWidth: 150,
     maxWidth: 180,
     grow: 0.02,
+    tdClass: "whitespace-nowrap",
   },
 ]);
+
+const {
+  visibleColumns: logColumns,
+  hiddenColumns: logHiddenColumns,
+  toggleColumn: toggleLogColumn,
+  resetColumns: resetLogColumns,
+  isDefaultColumns: logColumnsDefault,
+} = useTableColumns("logs", logColumnsAll);
 
 const actionOptions = computed(() => [
   { value: "", label: t("全部结果") },
@@ -596,6 +605,13 @@ onBeforeUnmount(() => {
             <span class="hidden sm:inline">{{ liveLabel }}</span>
             <span class="sm:hidden">{{ liveShortLabel }}</span>
           </UiButton>
+          <TableColumnFilter
+            :columns="logColumnsAll"
+            :hidden="logHiddenColumns"
+            :is-default="logColumnsDefault"
+            @toggle="toggleLogColumn"
+            @reset="resetLogColumns"
+          />
           <UiButton
             :title="t('清空全部请求日志')"
             :aria-label="t('清空日志')"
@@ -673,8 +689,8 @@ onBeforeUnmount(() => {
         @row-click="openDetail"
       >
         <template #cell-time="{ row }">
-          <span class="sm:hidden">{{ formatClock(row.ts) }}</span>
-          <span class="hidden sm:inline">{{ formatTime(row.ts) }}</span>
+          <span class="whitespace-nowrap sm:hidden">{{ formatClock(row.ts) }}</span>
+          <span class="hidden whitespace-nowrap sm:inline">{{ formatTime(row.ts) }}</span>
         </template>
         <template #cell-ip="{ row }">
           <div class="mono break-all text-[12.5px] font-medium text-ink">{{ row.clientIp }}</div>

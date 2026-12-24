@@ -331,17 +331,36 @@
   transition: background-color 120ms var(--st-ease);
 }
 
+.st-data-table .el-table td.el-table__cell.el-table-fixed-column--left,
 .st-data-table .el-table td.el-table__cell.el-table-fixed-column--right,
+.st-data-table .el-table th.el-table__cell.el-table-fixed-column--left,
 .st-data-table .el-table th.el-table__cell.el-table-fixed-column--right {
   background: var(--st-bg);
 }
 
+.st-data-table .el-table th.el-table__cell.el-table-fixed-column--left,
 .st-data-table .el-table th.el-table__cell.el-table-fixed-column--right {
-  background: var(--st-bg-soft);
+  background: var(--el-table-header-bg-color);
 }
 
+.st-data-table .el-table td.el-table__cell.el-table-fixed-column--left,
+.st-data-table .el-table th.el-table__cell.el-table-fixed-column--left {
+  box-shadow: inset -1px 0 0 var(--st-line);
+}
+
+.st-data-table .el-table td.el-table__cell.el-table-fixed-column--right,
+.st-data-table .el-table th.el-table__cell.el-table-fixed-column--right {
+  box-shadow: inset 1px 0 0 var(--st-line);
+}
+
+.st-data-table .el-table__body tr:hover > td.el-table__cell.el-table-fixed-column--left,
 .st-data-table .el-table__body tr:hover > td.el-table__cell.el-table-fixed-column--right {
   background: var(--el-table-row-hover-bg-color);
+}
+
+.st-data-table .el-table__body tr.st-data-table__row--current > td.el-table__cell.el-table-fixed-column--left,
+.st-data-table .el-table__body tr.st-data-table__row--current > td.el-table__cell.el-table-fixed-column--right {
+  background: var(--st-bg-soft);
 }
 
 .st-table-primary {

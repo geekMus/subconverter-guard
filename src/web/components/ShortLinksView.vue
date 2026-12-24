@@ -21,11 +21,13 @@ import { copyToClipboard } from "../clipboard";
 import { useCopyFeedback } from "../composables/useCopyFeedback";
 import { formatFullTime, formatTime } from "../format";
 import { DEFAULT_SETTINGS } from "../settingsDefaults";
+import { useTableColumns } from "../tableColumns";
 import { useTablePageSize } from "../tablePageSize";
 import ConfirmDialog from "./ui/ConfirmDialog.vue";
 import DataTable from "./ui/DataTable.vue";
 import EmptyState from "./ui/EmptyState.vue";
 import MobileCard from "./ui/MobileCard.vue";
+import TableColumnFilter from "./ui/TableColumnFilter.vue";
 import UiButton from "./ui/UiButton.vue";
 import UiDialog from "./ui/UiDialog.vue";
 import UiPageLoading from "./ui/UiPageLoading.vue";
@@ -56,10 +58,11 @@ const STATUS_FILTERS = computed(() => [
   { value: "disabled", label: t("已禁用") },
 ]);
 
-const columns = computed<DataTableColumn<ShortLinkRecord>[]>(() => [
+const shortLinkColumnsAll = computed<DataTableColumn<ShortLinkRecord>[]>(() => [
   {
     key: "code",
     label: t("短链"),
+    fixed: "left",
     width: 152,
     tabletWidth: 140,
     mobileMinWidth: 132,
@@ -68,18 +71,17 @@ const columns = computed<DataTableColumn<ShortLinkRecord>[]>(() => [
   },
   {
     key: "target",
-    label: t("对应转换链接"),
+    label: t("转换链接"),
     minWidth: 240,
-    tabletMinWidth: 190,
+    tabletMinWidth: 170,
     grow: 4.0,
-    thClass: "hidden md:table-cell",
-    tdClass: "hidden min-w-0 md:table-cell",
+    tdClass: "min-w-0",
   },
   {
     key: "status",
     label: t("状态"),
     width: 140,
-    tabletWidth: 140,
+    tabletWidth: 136,
     maxWidth: 152,
     grow: 0.05,
     mobileWidth: 96,
@@ -88,11 +90,10 @@ const columns = computed<DataTableColumn<ShortLinkRecord>[]>(() => [
     key: "expiry",
     label: t("到期时间"),
     width: 172,
-    tabletWidth: 152,
+    tabletWidth: 148,
     maxWidth: 184,
     grow: 0.05,
-    thClass: "hidden xl:table-cell",
-    tdClass: "hidden whitespace-nowrap xl:table-cell",
+    tdClass: "whitespace-nowrap",
   },
   {
     key: "access",
@@ -101,8 +102,18 @@ const columns = computed<DataTableColumn<ShortLinkRecord>[]>(() => [
     tabletWidth: 120,
     maxWidth: 142,
     grow: 0.05,
-    thClass: "hidden min-[1440px]:table-cell",
-    tdClass: "hidden whitespace-nowrap min-[1440px]:table-cell",
+    defaultHidden: true,
+    tdClass: "whitespace-nowrap",
+  },
+  {
+    key: "createdAt",
+    label: t("创建时间"),
+    width: 168,
+    tabletWidth: 150,
+    maxWidth: 180,
+    grow: 0.04,
+    defaultHidden: true,
+    tdClass: "mono whitespace-nowrap text-[11.5px] text-ink-3",
   },
   {
     key: "actions",
@@ -110,12 +121,20 @@ const columns = computed<DataTableColumn<ShortLinkRecord>[]>(() => [
     align: "right",
     fixed: "right",
     width: 176,
-    tabletWidth: 168,
+    tabletWidth: 164,
     maxWidth: 184,
     grow: 0.03,
     mobileWidth: 86,
   },
 ]);
+
+const {
+  visibleColumns: columns,
+  hiddenColumns: shortLinkHiddenColumns,
+  toggleColumn: toggleShortLinkColumn,
+  resetColumns: resetShortLinkColumns,
+  isDefaultColumns: shortLinkColumnsDefault,
+} = useTableColumns("shortlinks", shortLinkColumnsAll);
 
 const settings = ref<RuntimeSettings | null>(null);
 const shortLinkActive = computed(() =>
@@ -547,6 +566,13 @@ onBeforeUnmount(() => {
             </div>
           </div>
           <div class="st-shortlink-actions flex w-full shrink-0 items-center justify-end gap-2 sm:ml-auto sm:w-auto">
+            <TableColumnFilter
+              :columns="shortLinkColumnsAll"
+              :hidden="shortLinkHiddenColumns"
+              :is-default="shortLinkColumnsDefault"
+              @toggle="toggleShortLinkColumn"
+              @reset="resetShortLinkColumns"
+            />
             <UiButton :disabled="loading" variant="quiet" size="sm" @click="load">
               <RefreshCw class="h-3.5 w-3.5" :class="{ 'animate-spin': loading }" />
               <span class="hidden sm:inline">{{ t("刷新") }}</span>
@@ -668,6 +694,7 @@ onBeforeUnmount(() => {
               {{ row.lastAccessedAt ? formatTime(row.lastAccessedAt) : t("尚未访问") }}
             </div>
           </template>
+          <template #cell-createdAt="{ row }">{{ formatFullTime(row.createdAt) }}</template>
           <template #cell-actions="{ row }">
             <div class="st-table-cell-actions">
               <UiButton

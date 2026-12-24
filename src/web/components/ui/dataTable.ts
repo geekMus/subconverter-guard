@@ -3,6 +3,8 @@ export interface DataTableColumn<T = Record<string, unknown>> {
   label: string;
   align?: "left" | "center" | "right";
   fixed?: "left" | "right";
+  /** 默认隐藏，可在「筛选字段」中勾选显示 */
+  defaultHidden?: boolean;
   width?: string | number;
   minWidth?: string | number;
   maxWidth?: number;

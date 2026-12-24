@@ -17,7 +17,9 @@ import DataTable from "./ui/DataTable.vue";
 import EmptyState from "./ui/EmptyState.vue";
 import MobileCard from "./ui/MobileCard.vue";
 import type { DataTableColumn } from "./ui/dataTable";
+import { useTableColumns } from "../tableColumns";
 import { useTablePageSize } from "../tablePageSize";
+import TableColumnFilter from "./ui/TableColumnFilter.vue";
 import UiDialog from "./ui/UiDialog.vue";
 import UiPageLoading from "./ui/UiPageLoading.vue";
 import UiPagination from "./ui/UiPagination.vue";
@@ -48,14 +50,15 @@ function displayTitle(item: SubscriptionInsight): string {
   return item.subId || item.subUrls[0] || item.domains[0] || t("未知订阅");
 }
 
-const subscriptionColumns = computed<DataTableColumn<SubscriptionInsight>[]>(() => [
+const subscriptionColumnsAll = computed<DataTableColumn<SubscriptionInsight>[]>(() => [
   {
     key: "sub",
     label: t("订阅 / 域名"),
+    fixed: "left",
     tdClass: "min-w-0 align-middle",
     minWidth: 200,
     mobileMinWidth: 144,
-    tabletMinWidth: 176,
+    tabletMinWidth: 168,
     maxWidth: 300,
     grow: 1.0,
   },
@@ -63,29 +66,9 @@ const subscriptionColumns = computed<DataTableColumn<SubscriptionInsight>[]>(() 
     key: "url",
     label: t("订阅地址"),
     minWidth: 216,
-    maxWidth: 640,
+    tabletMinWidth: 150,
     grow: 2.6,
-    thClass: "hidden min-[1440px]:table-cell",
-    tdClass: "hidden min-w-0 align-middle min-[1440px]:table-cell",
-  },
-  {
-    key: "requests",
-    label: t("请求"),
-    thClass: "hidden md:table-cell",
-    tdClass: "mono hidden whitespace-nowrap text-ink md:table-cell",
-    width: 86,
-    tabletWidth: 86,
-    maxWidth: 96,
-    grow: 0.05,
-  },
-  {
-    key: "nodes",
-    label: t("节点"),
-    thClass: "hidden min-[1440px]:table-cell",
-    tdClass: "mono hidden whitespace-nowrap text-ink min-[1440px]:table-cell",
-    width: 68,
-    maxWidth: 78,
-    grow: 0.05,
+    tdClass: "min-w-0 align-middle",
   },
   {
     key: "traffic",
@@ -100,8 +83,7 @@ const subscriptionColumns = computed<DataTableColumn<SubscriptionInsight>[]>(() 
   {
     key: "expire",
     label: t("到期时间"),
-    thClass: "hidden md:table-cell",
-    tdClass: "hidden whitespace-nowrap md:table-cell",
+    tdClass: "whitespace-nowrap",
     width: 144,
     mobileWidth: 104,
     tabletWidth: 132,
@@ -109,27 +91,54 @@ const subscriptionColumns = computed<DataTableColumn<SubscriptionInsight>[]>(() 
     grow: 0.12,
   },
   {
+    key: "requests",
+    label: t("请求"),
+    tdClass: "mono whitespace-nowrap text-ink",
+    width: 86,
+    tabletWidth: 80,
+    maxWidth: 96,
+    grow: 0.05,
+  },
+  {
+    key: "nodes",
+    label: t("节点"),
+    tdClass: "mono whitespace-nowrap text-ink",
+    width: 68,
+    tabletWidth: 64,
+    maxWidth: 78,
+    grow: 0.05,
+    defaultHidden: true,
+  },
+  {
     key: "lastSeen",
     label: t("最近出现"),
-    thClass: "hidden 2xl:table-cell",
-    tdClass: "mono hidden whitespace-nowrap text-[11.5px] text-ink-3 2xl:table-cell",
+    tdClass: "mono whitespace-nowrap text-[11.5px] text-ink-3",
     width: 124,
+    tabletWidth: 112,
     maxWidth: 142,
     grow: 0.1,
+    defaultHidden: true,
   },
   {
     key: "actions",
     label: t("操作"),
     align: "right",
     fixed: "right",
-    thClass: "hidden sm:table-cell",
-    tdClass: "hidden whitespace-nowrap sm:table-cell",
+    tdClass: "whitespace-nowrap",
     width: 172,
-    tabletWidth: 172,
+    tabletWidth: 160,
     maxWidth: 180,
     grow: 0.04,
   },
 ]);
+
+const {
+  visibleColumns: subscriptionColumns,
+  hiddenColumns: subscriptionHiddenColumns,
+  toggleColumn: toggleSubscriptionColumn,
+  resetColumns: resetSubscriptionColumns,
+  isDefaultColumns: subscriptionColumnsDefault,
+} = useTableColumns("subscriptions", subscriptionColumnsAll);
 
 let detailSeq = 0;
 const loading = ref(true);
@@ -324,42 +333,39 @@ function selectDetailLog(log: RequestLogRecord) {
   void ensureIpGeo([log.clientIp]);
 }
 
-const recentLogColumns = computed<DataTableColumn<RequestLogRecord>[]>(() => [
+const recentLogColumnsAll = computed<DataTableColumn<RequestLogRecord>[]>(() => [
   {
     key: "time",
     label: t("时间"),
-    width: 176,
+    width: 184,
     tdClass: "mono text-[11px] whitespace-nowrap text-ink-2",
     mobileMinWidth: 84,
-    maxWidth: 210,
-    grow: 0.35,
+    grow: 0.25,
   },
   {
     key: "result",
     label: t("结果"),
-    width: 168,
+    width: 176,
     tdClass: "whitespace-nowrap",
     mobileWidth: 108,
-    maxWidth: 205,
-    grow: 0.3,
+    grow: 0.25,
   },
   {
     key: "nodes",
     label: t("节点"),
     align: "right",
-    width: 72,
-    maxWidth: 86,
+    width: 76,
+    maxWidth: 92,
     grow: 0.05,
-    thClass: "hidden sm:table-cell",
-    tdClass: "mono hidden sm:table-cell",
+    defaultHidden: true,
+    tdClass: "mono",
   },
   {
     key: "traffic",
     label: t("流量"),
     align: "right",
-    minWidth: 140,
-    maxWidth: 240,
-    grow: 0.55,
+    minWidth: 150,
+    grow: 0.35,
     tdClass: "mono text-[11px] text-ink-2",
     mobileMinWidth: 112,
   },
@@ -367,13 +373,20 @@ const recentLogColumns = computed<DataTableColumn<RequestLogRecord>[]>(() => [
     key: "latency",
     label: t("耗时"),
     align: "right",
-    width: 86,
-    maxWidth: 112,
-    grow: 0.1,
-    thClass: "hidden md:table-cell",
-    tdClass: "mono hidden md:table-cell",
+    width: 90,
+    maxWidth: 120,
+    grow: 0.15,
+    tdClass: "mono",
   },
 ]);
+
+const {
+  visibleColumns: recentLogColumns,
+  hiddenColumns: recentLogHiddenColumns,
+  toggleColumn: toggleRecentLogColumn,
+  resetColumns: resetRecentLogColumns,
+  isDefaultColumns: recentLogColumnsDefault,
+} = useTableColumns("subscription-recent-logs", recentLogColumnsAll);
 
 function logTrafficSummary(log: RequestLogRecord, compact = false): string {
   const info = log.userinfo;
@@ -667,6 +680,13 @@ onMounted(() => {
           <UiSelect v-model="hoursValue" :options="HOURS_OPTIONS" :aria-label="t('时间范围')" />
         </div>
         <div class="st-subs-actions flex w-full items-center gap-2 sm:contents">
+          <TableColumnFilter
+            :columns="subscriptionColumnsAll"
+            :hidden="subscriptionHiddenColumns"
+            :is-default="subscriptionColumnsDefault"
+            @toggle="toggleSubscriptionColumn"
+            @reset="resetSubscriptionColumns"
+          />
           <UiButton
             :disabled="loading"
             @click="load"
@@ -1058,7 +1078,16 @@ onMounted(() => {
         <section class="space-y-2.5">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <p class="st-rule-title">{{ t("最近请求（{count}）", { count: detailLogs.length }) }}</p>
-            <span class="text-[11px] text-ink-3">{{ t("点击切换下方详情，最多显示最近 50 条") }}</span>
+            <div class="flex flex-wrap items-center justify-end gap-2">
+              <span class="text-[11px] text-ink-3">{{ t("点击切换下方详情，最多显示最近 50 条") }}</span>
+              <TableColumnFilter
+                :columns="recentLogColumnsAll"
+                :hidden="recentLogHiddenColumns"
+                :is-default="recentLogColumnsDefault"
+                @toggle="toggleRecentLogColumn"
+                @reset="resetRecentLogColumns"
+              />
+            </div>
           </div>
           <p v-if="detailLogsLoading && detailLogs.length === 0" class="text-ink-3">{{ t("正在加载最近请求...") }}</p>
           <p v-else-if="detailLogsError" class="text-danger">{{ t("加载最近请求失败：{error}", { error: detailLogsError }) }}</p>
@@ -1075,8 +1104,8 @@ onMounted(() => {
             @row-click="selectDetailLog"
           >
             <template #cell-time="{ row }">
-              <span class="sm:hidden">{{ formatClock(row.ts) }}</span>
-              <span class="hidden sm:inline">{{ formatFullTime(row.ts) }}</span>
+              <span class="whitespace-nowrap sm:hidden">{{ formatClock(row.ts) }}</span>
+              <span class="hidden whitespace-nowrap sm:inline">{{ formatFullTime(row.ts) }}</span>
             </template>
             <template #cell-result="{ row }">
               <el-tag class="st-pill st-pill--dot" :class="ACTION_META[row.action].className">

@@ -5,12 +5,14 @@ import { Plus, RefreshCw, ShieldBan, Trash2 } from "lucide-vue-next";
 import { computed, onMounted, reactive, ref, watch } from "vue";
 import { api } from "../api";
 import { BLACKLIST_TYPE_META, formatExpiry, formatTime } from "../format";
+import { useTableColumns } from "../tableColumns";
 import { useTablePageSize } from "../tablePageSize";
 import ConfirmDialog from "./ui/ConfirmDialog.vue";
 import DataTable from "./ui/DataTable.vue";
 import EmptyState from "./ui/EmptyState.vue";
 import MobileCard from "./ui/MobileCard.vue";
 import type { DataTableColumn } from "./ui/dataTable";
+import TableColumnFilter from "./ui/TableColumnFilter.vue";
 import UiPageLoading from "./ui/UiPageLoading.vue";
 import UiPagination from "./ui/UiPagination.vue";
 import UiSegmented from "./ui/UiSegmented.vue";
@@ -31,10 +33,11 @@ const pendingDelete = ref<BlacklistEntry | null>(null);
 const deleting = ref(false);
 const togglingIds = reactive(new Set<number>());
 
-const ruleColumns = computed<DataTableColumn<BlacklistEntry>[]>(() => [
+const ruleColumnsAll = computed<DataTableColumn<BlacklistEntry>[]>(() => [
   {
     key: "rule",
     label: t("规则"),
+    fixed: "left",
     tdClass: "min-w-0",
     minWidth: 210,
     tabletMinWidth: 190,
@@ -45,12 +48,11 @@ const ruleColumns = computed<DataTableColumn<BlacklistEntry>[]>(() => [
   {
     key: "reason",
     label: t("备注"),
+    tdClass: "min-w-0 text-ink-2",
     minWidth: 160,
     tabletMinWidth: 150,
     maxWidth: 520,
     grow: 1.5,
-    thClass: "hidden lg:table-cell",
-    tdClass: "hidden min-w-0 text-ink-2 lg:table-cell",
   },
   {
     key: "hits",
@@ -59,17 +61,7 @@ const ruleColumns = computed<DataTableColumn<BlacklistEntry>[]>(() => [
     tabletWidth: 122,
     maxWidth: 136,
     grow: 0.05,
-    thClass: "hidden md:table-cell",
-    tdClass: "hidden whitespace-nowrap md:table-cell",
-  },
-  {
-    key: "expires",
-    label: t("有效期"),
-    width: 128,
-    maxWidth: 140,
-    grow: 0.05,
-    thClass: "hidden xl:table-cell",
-    tdClass: "hidden whitespace-nowrap text-ink-2 xl:table-cell",
+    tdClass: "whitespace-nowrap",
   },
   {
     key: "status",
@@ -80,6 +72,25 @@ const ruleColumns = computed<DataTableColumn<BlacklistEntry>[]>(() => [
     maxWidth: 136,
     grow: 0.04,
     mobileWidth: 96,
+  },
+  {
+    key: "expires",
+    label: t("有效期"),
+    width: 128,
+    maxWidth: 140,
+    grow: 0.05,
+    defaultHidden: true,
+    tdClass: "whitespace-nowrap text-ink-2",
+  },
+  {
+    key: "createdAt",
+    label: t("创建时间"),
+    width: 150,
+    tabletWidth: 140,
+    maxWidth: 162,
+    grow: 0.03,
+    defaultHidden: true,
+    tdClass: "mono whitespace-nowrap text-[11.5px] text-ink-3",
   },
   {
     key: "actions",
@@ -93,6 +104,14 @@ const ruleColumns = computed<DataTableColumn<BlacklistEntry>[]>(() => [
     mobileWidth: 54,
   },
 ]);
+
+const {
+  visibleColumns: ruleColumns,
+  hiddenColumns: blacklistHiddenColumns,
+  toggleColumn: toggleBlacklistColumn,
+  resetColumns: resetBlacklistColumns,
+  isDefaultColumns: blacklistColumnsDefault,
+} = useTableColumns("blacklist", ruleColumnsAll);
 
 const FILTER_TABS = computed<Array<{ key: string; label: string }>>(() => [
   { key: "all", label: t("全部") },
@@ -244,6 +263,13 @@ onMounted(() => {
           <UiSegmented v-model="filterType" :options="filterTabOptions" :aria-label="t('黑名单类型筛选')" />
         </div>
         <div class="st-blacklist-actions flex shrink-0 items-center gap-2">
+          <TableColumnFilter
+            :columns="ruleColumnsAll"
+            :hidden="blacklistHiddenColumns"
+            :is-default="blacklistColumnsDefault"
+            @toggle="toggleBlacklistColumn"
+            @reset="resetBlacklistColumns"
+          />
           <UiButton :disabled="loading" @click="load" variant="quiet" size="sm">
             <RefreshCw class="h-3.5 w-3.5" :class="{ 'animate-spin': loading }" />
             {{ t("刷新") }}
@@ -285,6 +311,7 @@ onMounted(() => {
           </div>
         </template>
         <template #cell-expires="{ row: rule }">{{ formatExpiry(rule.expiresAt) }}</template>
+        <template #cell-createdAt="{ row: rule }">{{ formatTime(rule.createdAt) }}</template>
         <template #cell-status="{ row: rule }">
           <div class="flex items-center gap-2">
             <UiSwitch
