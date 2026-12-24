@@ -138,6 +138,18 @@ fn settings_pairs(settings: &RuntimeSettings) -> Vec<(&'static str, String)> {
             serde_json::to_string(&settings.short_link_create_per_minute).unwrap(),
         ),
         (
+            "publicPageEnabled",
+            serde_json::to_string(&settings.public_page_enabled).unwrap(),
+        ),
+        (
+            "publicConvertEnabled",
+            serde_json::to_string(&settings.public_convert_enabled).unwrap(),
+        ),
+        (
+            "publicAggregationEnabled",
+            serde_json::to_string(&settings.public_aggregation_enabled).unwrap(),
+        ),
+        (
             "remoteConfigs",
             serde_json::to_string(&settings.remote_configs).unwrap(),
         ),
@@ -1955,6 +1967,21 @@ impl GuardDatabase {
                 "shortLinkCreatePerMinute",
                 defaults.short_link_create_per_minute,
             ),
+            public_page_enabled: parse_field(
+                &map,
+                "publicPageEnabled",
+                defaults.public_page_enabled,
+            ),
+            public_convert_enabled: parse_field(
+                &map,
+                "publicConvertEnabled",
+                defaults.public_convert_enabled,
+            ),
+            public_aggregation_enabled: parse_field(
+                &map,
+                "publicAggregationEnabled",
+                defaults.public_aggregation_enabled,
+            ),
             remote_configs: parse_field(
                 &map,
                 "remoteConfigs",
@@ -3255,7 +3282,13 @@ mod tests {
         assert_eq!(settings.short_link_default_ttl_days, 90);
         assert!(settings.short_link_sliding_renewal);
         assert_eq!(settings.short_link_create_per_minute, 10);
+        assert!(settings.public_page_enabled);
+        assert!(settings.public_convert_enabled);
+        assert!(settings.public_aggregation_enabled);
         settings.short_link_enabled = false;
+        settings.public_page_enabled = false;
+        settings.public_convert_enabled = false;
+        settings.public_aggregation_enabled = false;
         settings.short_link_default_ttl_days = 45;
         settings.short_link_sliding_renewal = false;
         settings.short_link_public_base_url = "https://sub.example.com".into();
@@ -3267,6 +3300,9 @@ mod tests {
         assert!(!loaded.short_link_sliding_renewal);
         assert_eq!(loaded.short_link_public_base_url, "https://sub.example.com");
         assert_eq!(loaded.short_link_create_per_minute, 7);
+        assert!(!loaded.public_page_enabled);
+        assert!(!loaded.public_convert_enabled);
+        assert!(!loaded.public_aggregation_enabled);
         assert!(db.get_table_stats().iter().any(|t| t.key == "short_links"));
     }
 

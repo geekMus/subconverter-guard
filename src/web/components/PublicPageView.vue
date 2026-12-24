@@ -21,6 +21,7 @@ import {
   Palette,
   Pencil,
   Plus,
+  Power,
   RefreshCw,
   RotateCcw,
   Search,
@@ -1011,6 +1012,55 @@ onMounted(() => {
           class="st-el-alert lg:col-span-2"
         />
 
+        <section id="public-services" class="st-card st-settings-section lg:col-span-2">
+          <header class="st-settings-section-head">
+            <div class="st-settings-head-main">
+              <span class="st-head-icon st-head-icon--blue"><Power class="h-3.5 w-3.5" /></span>
+              <h3>{{ t("公开服务") }}</h3>
+            </div>
+          </header>
+          <div class="st-settings-section-body">
+            <p class="st-hint !mt-0">
+              {{ t("控制公网监听端口上的公开入口；关闭后对应入口统一返回 404 页面，不影响后台管理。") }}
+            </p>
+            <div class="mt-3 flex items-start justify-between gap-4">
+              <div class="min-w-0">
+                <h4 class="st-settings-block-title">{{ t("公开转换页") }}</h4>
+                <p class="st-settings-block-desc">
+                  {{ t("控制公开首页、/ui/* 资源与公开配置接口；关闭后这些入口统一返回 404，订阅转换接口不受影响。") }}
+                </p>
+              </div>
+              <UiSwitch v-model="form.publicPageEnabled" :label="t('启用公开转换页')" />
+            </div>
+            <div class="flex items-start justify-between gap-4 border-t border-line pt-3.5">
+              <div class="min-w-0">
+                <h4 class="st-settings-block-title">{{ t("订阅转换接口") }}</h4>
+                <p class="st-settings-block-desc">
+                  {{ t("控制 /sub、/convert 等公开转换接口；关闭后这些接口以及依赖转换的短链入口均返回 404。") }}
+                </p>
+              </div>
+              <UiSwitch v-model="form.publicConvertEnabled" :label="t('启用订阅转换接口')" />
+            </div>
+            <div class="flex items-start justify-between gap-4 border-t border-line pt-3.5">
+              <div class="min-w-0">
+                <h4 class="st-settings-block-title">{{ t("短链服务") }}</h4>
+                <p class="st-settings-block-desc">
+                  {{ t("控制短链访问与公开短链创建；关闭后相关入口返回 404，已生成的短链记录仍会保留。") }}
+                </p>
+              </div>
+              <UiSwitch v-model="form.shortLinkEnabled" :label="t('启用短链服务')" />
+            </div>
+            <div class="flex items-start justify-between gap-4 border-t border-line pt-3.5">
+              <div class="min-w-0">
+                <h4 class="st-settings-block-title">{{ t("聚合订阅") }}</h4>
+                <p class="st-settings-block-desc">
+                  {{ t("控制 /agg/* 私有聚合订阅链接；关闭后聚合订阅入口返回 404，订阅源与分组配置仍会保留。") }}
+                </p>
+              </div>
+              <UiSwitch v-model="form.publicAggregationEnabled" :label="t('启用聚合订阅')" />
+            </div>
+          </div>
+        </section>
         <section id="public-brand" class="st-card st-settings-section lg:col-span-2">
           <header class="st-settings-section-head">
             <div class="st-settings-head-main">
@@ -1349,16 +1399,10 @@ onMounted(() => {
             </div>
           </header>
           <div class="st-settings-section-body">
-            <div class="flex items-start justify-between gap-4">
-              <div>
-                <h4 class="st-settings-block-title">{{ t("启用本站短链") }}</h4>
-                <p class="st-settings-block-desc">
-                  {{ t("关闭后公开页不能生成短链，/d/&lt;code&gt; 会返回 404，已生成的短链记录仍会保留") }}
-                </p>
-              </div>
-              <UiSwitch v-model="form.shortLinkEnabled" :label="t('启用本站短链')" />
-            </div>
-            <div class="mt-3 grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <p class="st-hint !mt-0">
+              {{ t("短链服务总开关位于上方「公开服务」中；关闭后公开创建接口与短链访问均返回 404。") }}
+            </p>
+            <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div>
                 <label class="st-label st-label--required">{{ t("默认有效期（天）") }}</label>
                 <el-input-number

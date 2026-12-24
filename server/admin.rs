@@ -1606,13 +1606,16 @@ pub async fn save_settings(
         "settings.update",
         "guard settings",
         &format!(
-            "rateLimit={} autoBan={} subIdRateLimit={} trustProxy={} shortLinks={} shortLinkTtlDays={} remoteConfigs={} nodeMask={} nodeMaskBase={}",
+            "rateLimit={} autoBan={} subIdRateLimit={} trustProxy={} shortLinks={} shortLinkTtlDays={} publicPage={} publicConvert={} publicAgg={} remoteConfigs={} nodeMask={} nodeMaskBase={}",
             body.rate_limit_enabled,
             body.auto_ban_enabled,
             body.sub_id_rate_limit_enabled,
             body.trust_proxy,
             body.short_link_enabled,
             body.short_link_default_ttl_days,
+            body.public_page_enabled,
+            body.public_convert_enabled,
+            body.public_aggregation_enabled,
             body.remote_configs.len(),
             body.node_mask_enabled,
             !body.node_mask_public_base_url.is_empty()

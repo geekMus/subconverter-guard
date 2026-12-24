@@ -8,7 +8,7 @@
 
 **Subgate** 是独立设计并实现的订阅转换防护网关与运维控制台（文中 subconverter 仅指兼容协议与引擎镜像）。同一进程提供两个独立监听面：
 
-- **公网转换入口（`HOST:PORT`，默认 `0.0.0.0:27100`）**：提供公开订阅转换页（`/`，独立轻量 Vue 3 页面，固定使用本站 `/sub`、不切换后端）、本站短链（`/d/<code>`）、subconverter 兼容公开只读接口、本地 `/version` 与 `/healthz`；负责客户端识别、黑名单、限流与请求日志。公开页和错误页的可见界面不包含仓库地址、外部底部链接或管理入口；两者均在页面 DOM 中注入与后台一致的只读隐藏版权归属声明（`meta`、JSON-LD、`body[data-*]` 等，不影响可见布局），公开页页脚仍展示 `/version` 返回的当前服务版本，并在配置提供者时展示版权信息。
+- **公网转换入口（`HOST:PORT`，默认 `0.0.0.0:27100`）**：提供公开订阅转换页（`/`，独立轻量 Vue 3 页面，固定使用本站 `/sub`、不切换后端）、本站短链（`/d/<code>`）、subconverter 兼容公开只读接口、本地 `/version` 与 `/healthz`；负责客户端识别、黑名单、限流与请求日志。公开页和错误页的可见界面不包含仓库地址、外部底部链接或管理入口；两者均在页面 DOM 中注入与后台一致的只读隐藏版权归属声明（`meta`、JSON-LD、`body[data-*]` 等，不影响可见布局），公开页页脚仍展示 `/version` 返回的当前服务版本，并在配置提供者时展示版权信息。公开入口可在后台「公开页 → 公开服务」中按转换页、订阅转换接口、短链服务与聚合订阅分别启停，关闭的入口统一返回 404 页面（`/healthz`、`/version` 与节点脱敏回调保持可用）。
 - **内部管理后台（`ADMIN_HOST:ADMIN_PORT`，默认 `127.0.0.1:27101`）**：提供内嵌 Vue 3 控制台（`/admin/`）、`/api/admin/*`、`/metrics` 与 `/healthz`，通过管理员密码登录保护；未设置 `ADMIN_PASSWORD` 时默认管理密码为 `password`，首次登录后请立即在「系统 → 管理密码」修改（启动日志与后台会持续提醒），修改后的密码以加盐哈希保存到数据库。
 
 两个监听共享 SQLite 数据库、后端池、缓存、限流状态与告警配置。每个请求只交给一个健康后端，不合并多个后端结果；同池 subconverter 应保持配置与规则集一致。
@@ -27,7 +27,7 @@
 
 ### 转发的公开路径
 
-`/sub`、`/sub2clashr`、`/surge2clash`、`/getprofile`、`/getruleset`、`/render`、`/convert`、`/qx-rewrite`、`/qx-script`（仅 `GET`/`HEAD`，支持 `OPTIONS` 预检）；以及本站短链 `/d/<code>`（仅 `GET`/`HEAD`，支持 `OPTIONS` 预检）；另外提供维护者自用的私有聚合订阅 `/agg/<token>`（仅 `GET`/`HEAD`，输出 Clash / Mihomo YAML，不出现在公开页与公开配置接口中）。
+`/sub`、`/sub2clashr`、`/surge2clash`、`/getprofile`、`/getruleset`、`/render`、`/convert`、`/qx-rewrite`、`/qx-script`（仅 `GET`/`HEAD`，支持 `OPTIONS` 预检）；以及本站短链 `/d/<code>`（仅 `GET`/`HEAD`，支持 `OPTIONS` 预检）；另外提供维护者自用的私有聚合订阅 `/agg/<token>`（仅 `GET`/`HEAD`，输出 Clash / Mihomo YAML，不出现在公开页与公开配置接口中）。关闭对应公开服务开关后，相关入口及其预检在路由处理前统一返回 404 页面（HTML 请求返回带品牌的 404 页，其他请求返回 `Not Found` 纯文本）。
 
 - 转发时过滤 Cookie、Authorization 等请求头；请求 `target=auto` 时由网关按客户端 User-Agent 解析为具体格式（Clash 兼容 / Mihomo / FlClash / Stash 等 → `clash`，Sing-Box / Hiddify / Karing → `singbox`，Shadowrocket → `mixed`，V2Ray / v2rayN / v2rayNG → `v2ray`，Surge 5/6 → `surge&ver=5`（旧主版本保留对应 `ver`），Loon → `loon`，Quantumult X → `quanx`，旧 Quantumult → `quan`，Surfboard → `surfboard`，无法识别或浏览器 UA 默认 `clash`），避免依赖 subconverter 有限的 UA 猜测返回 `Invalid target!`；浏览器类 User-Agent（`Mozilla/...`）转发时替换为 `clash-verge/v2.6.0`，其他 UA 原样透传。
 - 为修复外部远程配置模板的地区分组正则与节点命名不一致（例如模板仅匹配大写 `US` 而节点名为小写 `us`、或模板注释掉日本分组）导致客户端节点已显示国旗但具体地区分组为空或仅含 `DIRECT` 的问题：转发成功且 `target` 为 `clash` / `clashr`（含 `target=auto` 解析结果）时，网关按节点名前导国旗 emoji 与大小写不敏感的地区词（带 ASCII 词边界）识别节点地区，对已有地区分组补全缺失成员，仅有 `DIRECT` 占位时替换为匹配节点，保留其余成员、顺序与 `use` / `filter` 等动态分组；当请求使用后台当前默认远程配置且模板已包含地区分组时，还会为已识别但模板未定义的地区补建地区分组（沿用现有地区分组的类型 / 测速参数，命名如 `🇯🇵 日本节点`）并加入引用多个地区组的主选择组，不修改仅引用单个地区组的专用选择组、规则目标与自定义模板的原有分组布局。
@@ -35,24 +35,24 @@
 - `/get`、`/getlocal` 不对外暴露；`/readconf`、`/updateconf`、`/refreshrules`、`/flushcache` 在公网端口一律返回 403。
 - `/version` 由本服务直接生成（不访问上游，`text/plain`，`Cache-Control: no-store`）：默认 `subgate v<版本号>`；后台「公开页 → 页脚与版本标识」保存提供者名称后返回 `subgate v<版本号> provided by <名称>`，环境变量 `VERSION_PROVIDER` 仅作初始默认值。
 - 公网响应统一带 `Access-Control-Allow-Origin: *` 与安全头（`X-Content-Type-Options: nosniff`、`X-Frame-Options: DENY`、`Referrer-Policy: no-referrer`、`Permissions-Policy`、严格 CSP），不暴露版本、提交、构建时间或源码归属响应头。公开转换页使用独立构建产物 `dist/public`（嵌入后由 `/` 与 `/ui/*` 提供），脚本 / 样式 / 字体 / 接口仅允许本站，不引用外部 CDN；公开页 CSP 允许本站资源与内联主题样式，错误页仍可使用内联样式。`OPTIONS` 预检返回允许方法与固定请求头 `Accept, Content-Type, Authorization`（`/sub`、`/d/<code>` 与 `/agg/<token>` 允许 `GET,HEAD`，其余 `GET`）；未知路径预检 404，非法方法 405。
-- 公开页面辅助接口：`GET /api/public/config` 返回站点名称、图标、短链开关 / 默认有效期 / 自动续期状态、按分组归并的 `remoteConfigs`（`{label,options:[{label,value,tags:[{text,color}]}]}`）与默认远程配置地址 `defaultRemoteConfig`（优先取显式默认项，否则取首项；`Cache-Control: no-store`，不含管理信息或公开访问地址）；`POST /api/public/short-links`（JSON `{"targetPath":"/sub?..."}`）创建或复用短链并返回 `{code,path,expiresAt,ttlDays,reused}`：新建返回 201 且 `reused=false`，同一目标已有启用且未过期短链时返回 200、`reused=true` 及原短链（不延长原有效期）；不存在、过期或禁用时新建全新短码。短链总开关关闭返回 403，非法目标返回 400，超出公开创建频率返回 429；公开页面不提供短链背后原始地址的解析接口，避免泄露订阅地址。
+- 公开页面辅助接口：`GET /api/public/config` 返回站点名称、图标、短链开关 / 默认有效期 / 自动续期状态、按分组归并的 `remoteConfigs`（`{label,options:[{label,value,tags:[{text,color}]}]}`）与默认远程配置地址 `defaultRemoteConfig`（优先取显式默认项，否则取首项；`Cache-Control: no-store`，不含管理信息或公开访问地址）；`POST /api/public/short-links`（JSON `{"targetPath":"/sub?..."}`）创建或复用短链并返回 `{code,path,expiresAt,ttlDays,reused}`：新建返回 201 且 `reused=false`，同一目标已有启用且未过期短链时返回 200、`reused=true` 及原短链（不延长原有效期）；不存在、过期或禁用时新建全新短码。公开转换页关闭时 `GET /api/public/config` 返回 404；短链服务或订阅转换接口关闭时 `POST /api/public/short-links` 返回 404；非法目标返回 400，超出公开创建频率返回 429；公开页面不提供短链背后原始地址的解析接口，避免泄露订阅地址。
 
 ### 两个端口的行为
 
 | 请求路径 | 公网端口（`HOST:PORT`） | 管理端口（`ADMIN_HOST:ADMIN_PORT`） |
 |---|---|---|
-| 兼容公开接口与预检 | 正常守卫并转发 | 404 |
+| 兼容公开接口与预检 | 正常守卫并转发；关闭「订阅转换接口」时统一返回 404（含 `OPTIONS` 预检） | 404 |
 | `/version` | 200，本服务本地生成 | 404 |
 | `/healthz` | 200，`{"ok":true}` | 200 |
 | `/version.json`、`/humans.txt` | 404 | 404 |
 | `/admin`、`/admin/*` | 404 | 内嵌控制台静态资源；开发模式重定向到 Vite |
 | `/api/admin/*` | 404 | 管理 API（`/api/admin/login`、`/api/admin/me`、`/api/admin/logout` 公开，其余需登录） |
 | `/metrics` | 404 | 登录后 Prometheus 指标 |
-| `/`、`/ui/*` | 200，公开订阅转换页与内嵌静态资源（`/ui/*` 不存在的文件 404） | 管理端口无 `/ui/*`；`/` 默认 307 重定向到 `/admin/`；关闭 `REDIRECT_ROOT_TO_ADMIN` 时返回纯文本提示 |
-| `/d/<code>` | 有效短链复用 `/sub` 转换与防护管线返回结果；无效 / 过期 / 禁用 / 全局关闭返回 404 | 404 |
-| `/agg/<token>` | 返回对应聚合分组的 Clash / Mihomo YAML；未知、停用或非法 token 返回 404 | 404 |
+| `/`、`/ui/*` | 200，公开订阅转换页与内嵌静态资源（`/ui/*` 不存在的文件 404）；关闭「公开转换页」时统一返回 404 | 管理端口无 `/ui/*`；`/` 默认 307 重定向到 `/admin/`；关闭 `REDIRECT_ROOT_TO_ADMIN` 时返回纯文本提示 |
+| `/d/<code>` | 有效短链复用 `/sub` 转换与防护管线返回结果；无效 / 过期 / 禁用 / 短链关闭 / 订阅转换接口关闭返回 404 | 404 |
+| `/agg/<token>` | 返回对应聚合分组的 Clash / Mihomo YAML；未知、停用、非法 token 或聚合订阅关闭返回 404 | 404 |
 | `/__sg/f/<token>` | 节点脱敏模式请求级假订阅回调（仅 GET/HEAD、`Cache-Control: no-store`、无需登录、不写请求日志、不进入黑名单/限流）；token 无效 / 已销毁 / 过期返回 404 | 404 |
-| `/api/public/config`、`/api/public/short-links` | 公开配置读取 / 创建短链（按方法与开关限制） | 404 |
+| `/api/public/config`、`/api/public/short-links` | 公开配置读取 / 创建短链（按方法与开关限制；公开转换页、短链服务或订阅转换接口关闭时返回 404） | 404 |
 | `/readconf`、`/updateconf`、`/refreshrules`、`/flushcache` | 403（HTML 请求返回说明页，否则纯文本 `Forbidden`） | 404 |
 | 其他未知路径 | 404（HTML 请求返回说明页，否则纯文本 `Not Found`） | 404 |
 
@@ -186,7 +186,7 @@ docker compose up -d
 - **订阅源**：面向单人部署维护机场订阅：添加 / 编辑 / 启停 / 删除订阅源，可设置名称、订阅地址（仅 http/https）、User-Agent（留空使用 `clash-verge/v2.6.0`）、备注与刷新间隔（分钟，留空跟随默认，最小 1 分钟）；新增或修改地址 / UA 后自动抓取一次，卡片展示解析格式、节点数、流量进度与到期时间、最近刷新时间、刷新间隔与失败原因；支持单个刷新、刷新全部，右上角「默认刷新间隔」可设置全局默认间隔（默认 360 分钟 / 6 小时，最小 1 分钟，修改后即时生效），后台按各启用订阅源的有效间隔（自定义优先，否则使用默认）自动刷新并在失败后按间隔重试。
 - **聚合分组**：把多个订阅源组合成私有转发分组（MiSub 风格）：填写分组名称与说明，勾选订阅源（支持全选 / 清空），设置包含 / 排除节点名称关键词（不区分大小写，`|` 或换行分隔）、是否自动生成地区策略组与启用开关；卡片展示当前输出节点数、地区分组计数、订阅路径 `/agg/<token>`、累计 / 最近拉取时间，支持复制路径、编辑、重置 token 与删除。生成结果固定为 Clash / Mihomo YAML：自动跳过剩余流量 / 到期提示等说明节点，重名节点自动追加序号，地区分组覆盖香港 / 台湾 / 日本 / 新加坡 / 美国 / 韩国 / 英国 / 德国及其他，并生成「🚀 节点选择」「⚡ 自动选择」策略组与 `GEOIP,CN,DIRECT` / `MATCH` 基础规则。
 - **后端**：显示汇总指标、分配与缓存设置、顶部工具（刷新、全部检测）及后端卡片（状态、指标、12 小时柱状图、权重、超时、版本、检测连接；版本与后端地址完整换行不截断，编辑 / 删除图标位于标签行右侧）；支持添加 / 编辑后端与暂停接新请求。上游 subconverter 的 `/readconf`、`/refreshrules`、`/flushcache` 仅作用于其自身配置 / 缓存（且 `/flushcache` 要求请求 Token 与后端 `API_TOKEN` 一致，托管转换器无法满足），后台不再提供对应维护动作，网关结果缓存统一通过「清空结果缓存」清理。
-- **公开页**：独立菜单页管理公开转换页相关配置，按站点品牌、远程配置、短链与页脚版本标识分块；仅在存在修改时显示保存栏（支持 Ctrl/⌘+S），离开未保存页面时二次确认。站点品牌支持站点名称与图标自定义（图标支持 PNG/JPG/WebP/SVG/ICO/GIF/AVIF，位图自动压缩为 128×128），留空使用内置居中的抽象 SVG 双门标记，保存后同步侧栏、登录页、公开转换页、错误页、浏览器标题与 favicon。远程配置采用分组导航与配置列表（非表格），分组栏与配置列表按视口高度伸展并在各自区域内独立滚动（桌面约 `clamp(480px, calc(100dvh - 280px), 720px)`，平板/手机约 60–68dvh；分组过多时分组栏内部滚动、配置过多时配置列表内部滚动；移动端与平板单列布局下分组名称、规则名称及默认选中横幅完整换行显示（不截断），标签另起一行，配置操作区保留「设为默认 / 编辑 / 删除」文字按钮与上移 / 下移图标，分组计数与默认星标右对齐，桌面端保持单行紧凑列表）：左侧切换分组，右侧在组内新增 / 编辑 / 删除配置（校验分组、名称、http(s) URL、长度与必填项），支持新增分组、重命名 / 删除分组、上移 / 下移分组与组内配置、设为默认项（仅切换默认标记，不改变分组与配置的原有位置），并可按关键词搜索分组、名称、标签或地址；每个配置可添加最多 4 个自定义标签（文字最多 16 个字符 + `#RRGGBB` 颜色，默认内置首项「推荐」标签），公开页选中项与下拉选项同步展示；标签行使用紧凑色块按钮，点击后在弹层内选择预设色块、使用系统取色器或输入 `#RRGGBB` 自定义颜色，弹层底部可进入「编辑预设色板」弹窗维护 1–12 个快捷颜色（默认 8 个，支持点击色块修改、添加 / 移除与恢复默认），页面外侧不再展示独立色板卡片；默认内置 sub-web-modify 的 7 组 96 项配置；显式默认项作为公开页默认选中项（未显式指定时回退首项），列表行背景保持一致，仅通过「默认」标签与分组星标标识默认项，保存配置后即时同步公开转换页。短链可配置总开关、默认有效期（天，默认 90）、公开创建频率上限（次/分钟/IP，默认 10）、公开访问地址（可选，仅协议 / 域名 / 端口，用于后台复制完整短链；留空时复制相对路径）与访问自动续期（默认开启，有效访问将到期时间顺延为当前时间 + 该短链有效期）。页脚与版本标识可填写提供者名称，留空不显示，保存后同步公开页页脚版权信息与 `/version` 返回。
+- **公开页**：独立菜单页管理公开转换页相关配置，按公开服务、站点品牌、远程配置、短链与页脚版本标识分块；仅在存在修改时显示保存栏（支持 Ctrl/⌘+S），离开未保存页面时二次确认。「公开服务」提供四个独立开关并默认开启：公开转换页（`/`、`/ui/*`、`/api/public/config`）、订阅转换接口（`/sub`、`/convert` 等及依赖转换的短链入口）、短链服务（`/d/<code>`、`/api/public/short-links`）与聚合订阅（`/agg/*`）；关闭后对应公网入口统一返回 404 页面，保存立即生效，不影响后台管理、`/healthz`、`/version` 与节点脱敏回调。站点品牌支持站点名称与图标自定义（图标支持 PNG/JPG/WebP/SVG/ICO/GIF/AVIF，位图自动压缩为 128×128），留空使用内置居中的抽象 SVG 双门标记，保存后同步侧栏、登录页、公开转换页、错误页、浏览器标题与 favicon。远程配置采用分组导航与配置列表（非表格），分组栏与配置列表按视口高度伸展并在各自区域内独立滚动（桌面约 `clamp(480px, calc(100dvh - 280px), 720px)`，平板/手机约 60–68dvh；分组过多时分组栏内部滚动、配置过多时配置列表内部滚动；移动端与平板单列布局下分组名称、规则名称及默认选中横幅完整换行显示（不截断），标签另起一行，配置操作区保留「设为默认 / 编辑 / 删除」文字按钮与上移 / 下移图标，分组计数与默认星标右对齐，桌面端保持单行紧凑列表）：左侧切换分组，右侧在组内新增 / 编辑 / 删除配置（校验分组、名称、http(s) URL、长度与必填项），支持新增分组、重命名 / 删除分组、上移 / 下移分组与组内配置、设为默认项（仅切换默认标记，不改变分组与配置的原有位置），并可按关键词搜索分组、名称、标签或地址；每个配置可添加最多 4 个自定义标签（文字最多 16 个字符 + `#RRGGBB` 颜色，默认内置首项「推荐」标签），公开页选中项与下拉选项同步展示；标签行使用紧凑色块按钮，点击后在弹层内选择预设色块、使用系统取色器或输入 `#RRGGBB` 自定义颜色，弹层底部可进入「编辑预设色板」弹窗维护 1–12 个快捷颜色（默认 8 个，支持点击色块修改、添加 / 移除与恢复默认），页面外侧不再展示独立色板卡片；默认内置 sub-web-modify 的 7 组 96 项配置；显式默认项作为公开页默认选中项（未显式指定时回退首项），列表行背景保持一致，仅通过「默认」标签与分组星标标识默认项，保存配置后即时同步公开转换页。短链服务总开关位于「公开服务」，短链分块可配置默认有效期（天，默认 90）、公开创建频率上限（次/分钟/IP，默认 10）、公开访问地址（可选，仅协议 / 域名 / 端口，用于后台复制完整短链；留空时复制相对路径）与访问自动续期（默认开启，有效访问将到期时间顺延为当前时间 + 该短链有效期）。页脚与版本标识可填写提供者名称，留空不显示，保存后同步公开页页脚版权信息与 `/version` 返回。
 - **设置**：按访问防护、IP 归属地与日志保留分组，底部提供前往转换器的快捷入口；关闭的配置项自动折叠，仅在存在修改时显示保存栏（支持 Ctrl/⌘+S），离开未保存页面时二次确认。
 - **通知**：独立菜单页，仅支持通用 Webhook；配置 Webhook 地址与同类告警冷却时间，保存立即生效并持久化，可发送测试告警。
 - **系统**：配置导入导出（可选包含后端 Token 与告警配置，导入前预览覆盖范围并在单事务应用）、管理密码修改、TOTP 两步验证、存储与数据占用查看 / 分类清理，以及最近 20 条操作记录（支持流式导出 CSV / JSON）。
@@ -231,7 +231,7 @@ docker compose up -d
 | `GET` | `/api/admin/logs/{id}` | 日志详情 |
 | `GET/POST` | `/api/admin/blacklist` | 列表 / 新增规则 |
 | `PATCH/DELETE` | `/api/admin/blacklist/{id}` | 修改 / 删除规则 |
-| `GET/PUT` | `/api/admin/settings` | 读取 / 保存全部运行时设置（防护、公开页品牌、短链、节点脱敏开关与公开基础地址、页脚版本标识、远程配置及标签预设色板） |
+| `GET/PUT` | `/api/admin/settings` | 读取 / 保存全部运行时设置（防护、公开服务开关 `publicPageEnabled`/`publicConvertEnabled`/`publicAggregationEnabled`、公开页品牌、短链、节点脱敏开关与公开基础地址、页脚版本标识、远程配置及标签预设色板） |
 | `GET` | `/api/admin/node-mask/status` | 节点脱敏模式实时状态：开关、公开基础地址、活跃 / 最近任务阶段时间线与统计（仅内存，不落库）；活跃任务附带 `details` 明细，最近任务仅带 `detailSummary` |
 | `GET` | `/api/admin/node-mask/tasks/{id}` | 按任务 ID 读取脱敏明细与汇总（仅含假占位符、类别、首字符提示、长度、出现次数、还原次数，不包含真实值）；任务不存在返回 404 |
 | `GET/POST` | `/api/admin/short-links` | 分页查询短链（`query`、`status=active\|expired\|disabled`、`page`、`pageSize`） / 新建短链（`targetPath`，可选 `code`、`note`、`ttlDays`） |
@@ -331,7 +331,7 @@ SQLite 表：
 - `backends`：后端配置（`url` 唯一；旧 `engine` / `capabilities_json` 忽略）。
 - `blacklist`：黑名单规则。
 - `short_links`：本站短链（`code` 唯一、`target_path` 为规范化 `/sub?...`、`note`、`ttl_days`、`enabled`、`expires_at`、`last_accessed_at`、`access_count`、创建 / 更新时间；过期与禁用记录不会自动删除）。
-- `settings`：防护设置、短链设置（`shortLinkEnabled`、`shortLinkDefaultTtlDays`、`shortLinkSlidingRenewal`、`shortLinkPublicBaseUrl`、`shortLinkCreatePerMinute`）、远程配置（`remoteConfigs`，JSON 数组 `{group,label,url,tags:[{text,color}],isDefault?:boolean}`，至多保留一项 `isDefault=true`，未标记时回退首项作为公开页默认；未保存时回退内置默认值）、标签预设色板（`remoteConfigTagPalette`，1–12 个 `#rrggbb` 颜色，空值回退默认 8 色）与 `routing` 策略 JSON（旧 `capabilityFilterEnabled` / `rules` 忽略）。
+- `settings`：防护设置、公开服务开关（`publicPageEnabled`、`publicConvertEnabled`、`publicAggregationEnabled`，旧库缺失时默认开启）、短链设置（`shortLinkEnabled`、`shortLinkDefaultTtlDays`、`shortLinkSlidingRenewal`、`shortLinkPublicBaseUrl`、`shortLinkCreatePerMinute`）、远程配置（`remoteConfigs`，JSON 数组 `{group,label,url,tags:[{text,color}],isDefault?:boolean}`，至多保留一项 `isDefault=true`，未标记时回退首项作为公开页默认；未保存时回退内置默认值）、标签预设色板（`remoteConfigTagPalette`，1–12 个 `#rrggbb` 颜色，空值回退默认 8 色）与 `routing` 策略 JSON（旧 `capabilityFilterEnabled` / `rules` 忽略）。
 - `admin_audit`：管理员操作记录。
 - `ip_geo`：IP 归属地缓存（有效期 30 天；旧单来源缓存首次查询自动刷新，清理 `ipGeoCache` 同时清空内存失败缓存）。
 - `admin_remember_tokens`：记住登录令牌哈希与过期时间（不在清理范围内）。
@@ -375,7 +375,7 @@ SQLite 表：
 
 ### 10.2 对外接口与内置适配
 
-- 对外仅透出公开订阅转换页与 `/ui/*` 静态资源、本站短链 `/d/<code>`、订阅聚合私有链接 `/agg/<token>`、公开辅助接口 `/api/public/config` 与 `/api/public/short-links`、subconverter 兼容接口（`/sub`、`/convert` 等，仅 `GET`/`HEAD`）、`/version` 与 `/healthz`；不提供自定义适配器协议、路由规则 / 模拟或能力画像接口。公开页与 `/api/public/config` 不暴露聚合分组或订阅源信息。
+- 对外仅透出公开订阅转换页与 `/ui/*` 静态资源、本站短链 `/d/<code>`、订阅聚合私有链接 `/agg/<token>`、公开辅助接口 `/api/public/config` 与 `/api/public/short-links`、subconverter 兼容接口（`/sub`、`/convert` 等，仅 `GET`/`HEAD`）、`/version` 与 `/healthz`；其中公开转换页、订阅转换接口、短链服务与聚合订阅可在后台「公开页 → 公开服务」中分别关闭，关闭后对应入口统一返回 404 页面。不提供自定义适配器协议、路由规则 / 模拟或能力画像接口。公开页与 `/api/public/config` 不暴露聚合分组或订阅源信息。
 - 真实客户端 IP、Token 注入、UA 处理、空节点重试、订阅识别、后端选择、失败切换与缓存均内置于本项目；旧配置或请求中的 `engine`、`capabilities`、`capabilityFilterEnabled`、`rules` 字段会被忽略，`POST /api/admin/backends/{id}/capabilities/probe` 与 `POST /api/admin/routing/simulate` 已下线（404），日志不再记录 `routeRule` / `routeReason`。
 
 ### 10.3 指标权重建议
@@ -402,7 +402,7 @@ SQLite 表：
 
 - **抓取与解析**：订阅源由后台按设置的 User-Agent 抓取（重定向最多 5 次，超时 20 秒，响应上限 8 MB），复用现有节点解析器识别 Clash YAML、sing-box / V2Ray JSON、Surge、Quantumult X、明文 / Base64 节点链接；同时读取 `Subscription-UserInfo` 记录上传 / 下载 / 总量 / 到期。抓取失败保留上次成功节点并记录失败原因；默认刷新间隔由运行时设置 `aggDefaultRefreshMinutes` 控制（默认 360 分钟 / 6 小时），单个订阅源可通过 `refresh_interval_minutes` 设置自定义分钟间隔（最小 1 分钟，0 表示跟随默认）；后台每 15 秒扫描一次，按有效间隔自动刷新启用的订阅源（失败后同样按间隔重试），新增 / 修改地址或 UA 后立即刷新。
 - **分组输出**：按分组勾选的订阅源顺序合并节点，包含 / 排除关键词按节点名称匹配（不区分大小写）；自动过滤剩余流量 / 到期时间等说明节点；支持从 Clash YAML、VMess JSON 与常见节点 URI（SS / SSR / VMess / VLESS / Trojan / Hysteria2 / TUIC / AnyTLS / HTTP / SOCKS5）还原为 Clash 节点，重名自动追加序号。输出包含 `proxies`、`proxy-groups`（节点选择、自动选择及按需生成的地区选择组）与基础规则（`GEOIP,CN,DIRECT`、`MATCH`），固定使用 Clash / Mihomo YAML 格式。
-- **私有链接**：`GET /agg/<token>` 供客户端拉取当前启用分组（`token` 为 24 位随机小写字母数字，可在后台重置；停用、未知或非法 token 返回 404），响应不包含订阅源 URL 与管理信息，节点配置按 Clash 客户端订阅需要正常包含服务器与认证字段；停用或重置 token 后旧链接立即返回 404，后台记录累计拉取次数与最近拉取时间。公开页与 `/api/public/config` 不展示任何聚合入口。
+- **私有链接**：`GET /agg/<token>` 供客户端拉取当前启用分组（`token` 为 24 位随机小写字母数字，可在后台重置；停用、未知或非法 token 返回 404），响应不包含订阅源 URL 与管理信息，节点配置按 Clash 客户端订阅需要正常包含服务器与认证字段；停用或重置 token 后旧链接立即返回 404，后台记录累计拉取次数与最近拉取时间；后台关闭「聚合订阅」公开服务开关后所有 `/agg/*` 统一返回 404，订阅源与分组配置保留。公开页与 `/api/public/config` 不展示任何聚合入口。
 - **管理接口与数据**：见管理 API 表与 SQLite `agg_sources` / `agg_profiles`；相关操作写入管理员操作记录（`aggregation.source.*` / `aggregation.profile.*`）。
 
 ---

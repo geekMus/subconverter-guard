@@ -215,6 +215,9 @@ export interface RuntimeSettings {
   shortLinkSlidingRenewal: boolean;
   shortLinkPublicBaseUrl: string;
   shortLinkCreatePerMinute: number;
+  publicPageEnabled: boolean;
+  publicConvertEnabled: boolean;
+  publicAggregationEnabled: boolean;
   remoteConfigs: RemoteConfigItem[];
   remoteConfigTagPalette: string[];
   nodeMaskEnabled: boolean;

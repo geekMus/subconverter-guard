@@ -1320,8 +1320,8 @@ async fn create_public_short_link(
     Json(input): Json<PublicShortLinkCreateInput>,
 ) -> Response {
     let settings = state.get_settings();
-    if !settings.short_link_enabled {
-        return json_error_response(StatusCode::FORBIDDEN, "本站已关闭短链功能");
+    if !settings.short_link_enabled || !settings.public_convert_enabled {
+        return public_error_response(&Method::POST, &headers, StatusCode::NOT_FOUND, &state);
     }
     if let Ok(normalized) = normalize_short_link_target(&input.target_path) {
         let own = own_gateway_authorities(
@@ -1650,6 +1650,49 @@ async fn admin_fallback_handler(State(state): State<AppState>, req: Request<Body
     not_found()
 }
 
+/// 判断公网路径是否因公开服务开关关闭而应统一返回 404。
+/// `/healthz`、`/version` 与节点脱敏回调保持可用，即使关闭其他公开服务也不影响内部链路。
+fn public_service_disabled(path: &str, settings: &RuntimeSettings) -> bool {
+    if path == "/healthz"
+        || path == "/version"
+        || path.starts_with(crate::node_mask::MASK_CALLBACK_PREFIX)
+    {
+        return false;
+    }
+    if path == "/" || path.starts_with("/ui/") || path == "/api/public/config" {
+        return !settings.public_page_enabled;
+    }
+    if path == "/api/public/short-links" || path.starts_with("/d/") {
+        return !settings.short_link_enabled || !settings.public_convert_enabled;
+    }
+    if is_guarded_path(path) {
+        return !settings.public_convert_enabled;
+    }
+    if path.starts_with("/agg/") {
+        return !settings.public_aggregation_enabled;
+    }
+    false
+}
+
+/// 公开服务总闸：关闭的公开入口在路由匹配、方法校验和请求解析之前统一返回 404。
+async fn public_service_gate(
+    State(state): State<AppState>,
+    req: Request<Body>,
+    next: Next,
+) -> Response {
+    let settings = state.get_settings();
+    let disabled = {
+        let path = req.uri().path().trim();
+        public_service_disabled(path, &settings)
+    };
+    if disabled {
+        let method = req.method().clone();
+        let headers = req.headers().clone();
+        return public_error_response(&method, &headers, StatusCode::NOT_FOUND, &state);
+    }
+    next.run(req).await
+}
+
 /// Public entrypoint router: converter UI/assets, /d short links, guarded
 /// conversion endpoints, public bootstrap/short-link APIs and /healthz.
 pub fn build_public_router(state: AppState) -> Router {
@@ -1658,6 +1701,10 @@ pub fn build_public_router(state: AppState) -> Router {
         .route("/api/public/config", get(public_converter_config))
         .route("/api/public/short-links", post(create_public_short_link))
         .fallback(public_fallback_handler)
+        .layer(axum::middleware::from_fn_with_state(
+            state.clone(),
+            public_service_gate,
+        ))
         .layer(map_response(public_cors_headers))
         .layer(axum::middleware::from_fn(crate::i18n::locale_middleware))
         .with_state(state)
@@ -6809,7 +6856,7 @@ mod tests {
             .send()
             .await
             .unwrap();
-        assert_eq!(disabled_create.status(), StatusCode::FORBIDDEN);
+        assert_eq!(disabled_create.status(), StatusCode::NOT_FOUND);
         live.short_link_enabled = true;
         state.set_settings(live);
 
@@ -7105,6 +7152,241 @@ mod tests {
             StatusCode::OK
         );
         let _ = state;
+    }
+
+    #[test]
+    fn public_service_disabled_maps_each_public_surface() {
+        let mut settings = RuntimeSettings::default();
+        assert!(settings.public_page_enabled);
+        assert!(settings.public_convert_enabled);
+        assert!(settings.public_aggregation_enabled);
+        assert!(settings.short_link_enabled);
+
+        for path in ["/", "/ui/assets/app.js", "/api/public/config"] {
+            assert!(!public_service_disabled(path, &settings), "{path}");
+        }
+        for path in ["/sub", "/convert", "/getprofile", "/getruleset", "/render", "/qx-rewrite", "/qx-script", "/sub2clashr", "/surge2clash"] {
+            assert!(!public_service_disabled(path, &settings), "{path}");
+        }
+        for path in ["/d/abc", "/api/public/short-links", "/agg/token"] {
+            assert!(!public_service_disabled(path, &settings), "{path}");
+        }
+        for path in ["/healthz", "/version", "/__sg/f/token", "/unknown"] {
+            assert!(!public_service_disabled(path, &settings), "{path}");
+        }
+
+        settings.public_page_enabled = false;
+        for path in ["/", "/ui/assets/app.js", "/api/public/config"] {
+            assert!(public_service_disabled(path, &settings), "{path}");
+        }
+        for path in ["/sub", "/d/abc", "/api/public/short-links", "/agg/token", "/version", "/healthz"] {
+            assert!(!public_service_disabled(path, &settings), "{path}");
+        }
+        settings.public_page_enabled = true;
+
+        settings.public_convert_enabled = false;
+        for path in ["/sub", "/convert", "/getprofile", "/getruleset", "/render", "/qx-rewrite", "/qx-script", "/sub2clashr", "/surge2clash", "/d/abc", "/api/public/short-links"] {
+            assert!(public_service_disabled(path, &settings), "{path}");
+        }
+        for path in ["/", "/api/public/config", "/agg/token", "/version", "/healthz", "/__sg/f/token"] {
+            assert!(!public_service_disabled(path, &settings), "{path}");
+        }
+        settings.public_convert_enabled = true;
+
+        settings.short_link_enabled = false;
+        assert!(public_service_disabled("/d/abc", &settings));
+        assert!(public_service_disabled("/api/public/short-links", &settings));
+        assert!(!public_service_disabled("/sub", &settings));
+        assert!(!public_service_disabled("/", &settings));
+        settings.short_link_enabled = true;
+
+        settings.public_aggregation_enabled = false;
+        assert!(public_service_disabled("/agg/token", &settings));
+        assert!(!public_service_disabled("/sub", &settings));
+        assert!(!public_service_disabled("/", &settings));
+        assert!(!public_service_disabled("/version", &settings));
+    }
+
+    #[tokio::test]
+    async fn public_service_switches_return_404_for_disabled_entrypoints() {
+        use axum::routing::get as axum_get;
+        let upstream_router = Router::new()
+            .route("/version", axum_get(|| async { "subconverter v0.9.0" }))
+            .route("/sub", axum_get(|| async { "proxies:\n  - name: ok\n" }));
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let upstream_addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            axum::serve(listener, upstream_router).await.unwrap();
+        });
+
+        let mut cfg = ServerConfig::from_env();
+        cfg.host = "127.0.0.1".into();
+        cfg.port = 0;
+        cfg.db_path = ":memory:".into();
+        cfg.admin_password = Some("test-admin-secret".into());
+        cfg.dev_public_url = None;
+        cfg.dev_frontend_url = None;
+        cfg.default_settings = RuntimeSettings {
+            rate_limit_enabled: false,
+            geo_mode: "off".into(),
+            ..RuntimeSettings::default()
+        };
+        let state = AppState::new(cfg).unwrap();
+        state
+            .db
+            .insert_backend("mock", &format!("http://{upstream_addr}"), "", 1, true, false, None, "", "")
+            .unwrap();
+        crate::admin::reload_pool_from_db(&state).unwrap();
+        let (public_base, admin_base) = spawn_dual(state).await;
+        let client = Client::new();
+        let auth = |req: reqwest::RequestBuilder| req.bearer_auth("test-admin-secret");
+        let sub_url = format!(
+            "{public_base}/sub?target=clash&url=https%3A%2F%2Fexample.com%2Fsub"
+        );
+        let short_target = "/sub?target=clash&url=https%3A%2F%2Fexample.com%2Fsub";
+
+        // Defaults: all public services are reachable and exposed in admin settings.
+        let mut settings: serde_json::Value = auth(client.get(format!("{admin_base}/api/admin/settings")))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(settings["publicPageEnabled"], true);
+        assert_eq!(settings["publicConvertEnabled"], true);
+        assert_eq!(settings["publicAggregationEnabled"], true);
+        assert_eq!(settings["shortLinkEnabled"], true);
+        assert_eq!(
+            client.get(format!("{public_base}/")).send().await.unwrap().status(),
+            StatusCode::OK
+        );
+        assert_eq!(
+            client.get(format!("{public_base}/api/public/config")).send().await.unwrap().status(),
+            StatusCode::OK
+        );
+        assert_eq!(client.get(&sub_url).send().await.unwrap().status(), StatusCode::OK);
+        let created: serde_json::Value = client
+            .post(format!("{public_base}/api/public/short-links"))
+            .json(&json!({ "targetPath": short_target }))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        let code = created["code"].as_str().unwrap().to_string();
+        assert_eq!(
+            client.get(format!("{public_base}/d/{code}")).send().await.unwrap().status(),
+            StatusCode::OK
+        );
+
+        // Closing only the public page hides /, /ui/* and /api/public/config while conversion keeps working.
+        settings["publicPageEnabled"] = json!(false);
+        let saved = auth(client.put(format!("{admin_base}/api/admin/settings")))
+            .json(&settings)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(saved.status(), StatusCode::OK);
+        let page = client
+            .get(format!("{public_base}/"))
+            .header("accept", "text/html")
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(page.status(), StatusCode::NOT_FOUND);
+        assert!(page.headers().get("content-type").unwrap().to_str().unwrap().contains("text/html"));
+        assert_eq!(page.headers().get("x-content-type-options").unwrap(), "nosniff");
+        assert_eq!(page.headers().get("access-control-allow-origin").unwrap(), "*");
+        assert!(page.text().await.unwrap().contains("404"));
+        assert_eq!(
+            client.get(format!("{public_base}/ui/missing.js")).send().await.unwrap().status(),
+            StatusCode::NOT_FOUND
+        );
+        assert_eq!(
+            client.get(format!("{public_base}/api/public/config")).send().await.unwrap().status(),
+            StatusCode::NOT_FOUND
+        );
+        assert_eq!(client.get(&sub_url).send().await.unwrap().status(), StatusCode::OK);
+        assert_eq!(
+            client.get(format!("{public_base}/version")).send().await.unwrap().status(),
+            StatusCode::OK
+        );
+        assert_eq!(
+            client.get(format!("{public_base}/healthz")).send().await.unwrap().status(),
+            StatusCode::OK
+        );
+
+        // Closing conversion APIs also hides short links and short-link creation.
+        settings["publicPageEnabled"] = json!(true);
+        settings["publicConvertEnabled"] = json!(false);
+        auth(client.put(format!("{admin_base}/api/admin/settings")))
+            .json(&settings)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(
+            client.get(format!("{public_base}/")).send().await.unwrap().status(),
+            StatusCode::OK
+        );
+        assert_eq!(client.get(&sub_url).send().await.unwrap().status(), StatusCode::NOT_FOUND);
+        assert_eq!(
+            client.get(format!("{public_base}/convert?target=clash&url=https%3A%2F%2Fexample.com%2Fsub")).send().await.unwrap().status(),
+            StatusCode::NOT_FOUND
+        );
+        assert_eq!(
+            client.request(reqwest::Method::OPTIONS, format!("{public_base}/sub")).send().await.unwrap().status(),
+            StatusCode::NOT_FOUND
+        );
+        assert_eq!(
+            client.get(format!("{public_base}/d/{code}")).send().await.unwrap().status(),
+            StatusCode::NOT_FOUND
+        );
+        assert_eq!(
+            client.post(format!("{public_base}/api/public/short-links"))
+                .json(&json!({ "targetPath": short_target }))
+                .send()
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::NOT_FOUND
+        );
+        assert_eq!(
+            client.get(format!("{public_base}/version")).send().await.unwrap().status(),
+            StatusCode::OK
+        );
+
+        // Closing only the short link service hides /d and public creation while /sub remains available.
+        settings["publicConvertEnabled"] = json!(true);
+        settings["shortLinkEnabled"] = json!(false);
+        auth(client.put(format!("{admin_base}/api/admin/settings")))
+            .json(&settings)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(client.get(&sub_url).send().await.unwrap().status(), StatusCode::OK);
+        assert_eq!(
+            client.get(format!("{public_base}/d/{code}")).send().await.unwrap().status(),
+            StatusCode::NOT_FOUND
+        );
+        assert_eq!(
+            client.post(format!("{public_base}/api/public/short-links"))
+                .json(&json!({ "targetPath": short_target }))
+                .send()
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::NOT_FOUND
+        );
+        assert_eq!(
+            client.get(format!("{public_base}/")).send().await.unwrap().status(),
+            StatusCode::OK
+        );
+        assert_eq!(
+            client.get(format!("{public_base}/api/public/config")).send().await.unwrap().status(),
+            StatusCode::OK
+        );
     }
 }
 

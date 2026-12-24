@@ -606,6 +606,12 @@ pub struct RuntimeSettings {
     pub short_link_public_base_url: String,
     /// 公开创建短链接口的每 IP 每分钟次数上限
     pub short_link_create_per_minute: u32,
+    /// 是否允许访问公开转换页（/、/ui/* 与 /api/public/config）
+    pub public_page_enabled: bool,
+    /// 是否允许访问公开订阅转换接口（/sub、/convert 等及依赖转换的短链入口）
+    pub public_convert_enabled: bool,
+    /// 是否允许访问公开聚合订阅（/agg/<token>）
+    pub public_aggregation_enabled: bool,
     /// 公开转换页远程配置选项（分组、名称、地址、标签；列表第一项为默认选中项）
     pub remote_configs: Vec<RemoteConfigItem>,
     /// 公开页远程配置标签颜色选择器的预设色板（#rrggbb）
@@ -644,6 +650,9 @@ impl Default for RuntimeSettings {
             short_link_sliding_renewal: true,
             short_link_public_base_url: String::new(),
             short_link_create_per_minute: 10,
+            public_page_enabled: true,
+            public_convert_enabled: true,
+            public_aggregation_enabled: true,
             remote_configs: default_remote_configs(),
             remote_config_tag_palette: default_remote_config_tag_palette(),
             node_mask_enabled: false,

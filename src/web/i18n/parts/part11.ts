@@ -136,5 +136,20 @@ export const part11: Record<string, string> = {
   "正在加载订阅源...": "Loading sources...",
   "正在加载短链...": "Loading short links...",
   "正在加载公开页配置...": "Loading public page settings...",
-  "正在加载黑名单规则...": "Loading blacklist rules..."
+  "正在加载黑名单规则...": "Loading blacklist rules...",
+  "公开服务": "Public Services",
+  "控制公网监听端口上的公开入口；关闭后对应入口统一返回 404 页面，不影响后台管理。": "Control public entrypoints on the public listener; disabled entries return a 404 page without affecting the admin console.",
+  "公开转换页": "Public Converter Page",
+  "控制公开首页、/ui/* 资源与公开配置接口；关闭后这些入口统一返回 404，订阅转换接口不受影响。": "Controls the public home page, /ui/* assets and public config API; when disabled these entries return 404 while subscription conversion APIs remain available.",
+  "启用公开转换页": "Enable public converter page",
+  "订阅转换接口": "Subscription Conversion APIs",
+  "控制 /sub、/convert 等公开转换接口；关闭后这些接口以及依赖转换的短链入口均返回 404。": "Controls public conversion APIs such as /sub and /convert; when disabled these APIs and short-link entrypoints that depend on conversion return 404.",
+  "启用订阅转换接口": "Enable subscription conversion APIs",
+  "短链服务": "Short Link Service",
+  "控制短链访问与公开短链创建；关闭后相关入口返回 404，已生成的短链记录仍会保留。": "Controls short-link access and public short-link creation; when disabled these entrypoints return 404 while existing short-link records are retained.",
+  "启用短链服务": "Enable short link service",
+  "聚合订阅": "Aggregation Subscriptions",
+  "控制 /agg/* 私有聚合订阅链接；关闭后聚合订阅入口返回 404，订阅源与分组配置仍会保留。": "Controls private /agg/* aggregation subscription links; when disabled aggregation entrypoints return 404 while sources and profile settings are retained.",
+  "启用聚合订阅": "Enable aggregation subscriptions",
+  "短链服务总开关位于上方「公开服务」中；关闭后公开创建接口与短链访问均返回 404。": "The short link master switch is in Public Services above; when disabled, public creation and short-link access both return 404."
 };
