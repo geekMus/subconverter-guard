@@ -224,7 +224,7 @@ function handleVisibilityChange() {
 
 const logPreset = ref<{ ip?: string; domain?: string; subId?: string; target?: string } | null>(null);
 const blacklistRef = ref<InstanceType<typeof BlacklistView> | null>(null);
-const publicFocusSection = ref<"" | "shortlink">("");
+const publicFocusSection = ref<"" | "shortlink" | "services">("");
 
 const banModal = ref<{
   open: boolean;
@@ -370,9 +370,9 @@ function goChangePassword() {
   selectTab("system", scrollToPasswordSection);
 }
 
-function openPublicShortLinkSettings() {
+function openPublicSettings(section: "services" | "shortlink" = "services") {
   selectTab("public", () => {
-    publicFocusSection.value = "shortlink";
+    publicFocusSection.value = section;
   });
 }
 
@@ -718,7 +718,7 @@ onBeforeUnmount(() => {
             v-else-if="activeTab === 'shortlinks'"
             key="shortlinks"
             @notify="notify"
-            @open-public-settings="openPublicShortLinkSettings"
+            @open-public-settings="openPublicSettings"
           />
 
           <NodeMaskView
@@ -753,6 +753,7 @@ onBeforeUnmount(() => {
             v-else-if="activeTab === 'aggregates'"
             key="aggregates"
             @notify="notify"
+            @open-public-settings="openPublicSettings"
           />
 
           <BackendsView
@@ -780,6 +781,7 @@ onBeforeUnmount(() => {
             key="rules"
             @notify="notify"
             @dirty-change="dirtyHandler('rules')"
+            @open-public-settings="openPublicSettings"
           />
 
           <PublicPageView

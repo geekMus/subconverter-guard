@@ -39,8 +39,11 @@ import {
 interface PublicConfig {
   brandName: string;
   brandIcon: string;
+  convertEnabled: boolean;
   shortLink: {
     enabled: boolean;
+    serviceEnabled: boolean;
+    disabledReason: "" | "short_link_disabled" | "convert_disabled";
     defaultTtlDays: number;
     slidingRenewal: boolean;
   };
@@ -94,7 +97,14 @@ const DEFAULT_FORM_VALUES = createDefaultForm();
 const config = reactive<PublicConfig>({
   brandName: "Subgate",
   brandIcon: "",
-  shortLink: { enabled: true, defaultTtlDays: 90, slidingRenewal: true },
+  convertEnabled: true,
+  shortLink: {
+    enabled: true,
+    serviceEnabled: true,
+    disabledReason: "",
+    defaultTtlDays: 90,
+    slidingRenewal: true,
+  },
 });
 const form = reactive<ConverterForm>(createDefaultForm());
 const remoteConfigGroups = ref<RemoteConfigGroup[]>([]);
@@ -283,9 +293,37 @@ const canReset = computed(
     Boolean(shortError.value) ||
     Object.keys(errors).length > 0,
 );
-const longPlaceholder = computed(() =>
-  shortUrl.value ? t("仅生成短链时不展示完整订阅链接") : t("生成后显示"),
+const shortLinkAvailable = computed(
+  () => config.convertEnabled && config.shortLink.enabled,
 );
+const convertBlockedReason = computed(() =>
+  config.convertEnabled ? "" : t("订阅转换接口已关闭，暂不可生成订阅链接"),
+);
+const shortLinkBlockedReason = computed(() => {
+  if (shortLinkAvailable.value) return "";
+  if (config.shortLink.disabledReason === "convert_disabled") {
+    return t("订阅转换接口已关闭，短链服务暂不可用");
+  }
+  return t("短链服务已关闭");
+});
+const serviceNotice = computed(() => {
+  if (!config.convertEnabled) {
+    return config.shortLink.serviceEnabled
+      ? t("订阅转换接口已关闭，暂时无法生成订阅链接与短链。")
+      : t("订阅转换接口与短链服务均已关闭，暂时无法生成订阅链接与短链。");
+  }
+  if (!config.shortLink.enabled) {
+    return t("短链服务已关闭，仅可生成订阅链接。");
+  }
+  return "";
+});
+const shortPlaceholder = computed(() =>
+  shortLinkAvailable.value ? t("生成后显示") : shortLinkBlockedReason.value,
+);
+const longPlaceholder = computed(() => {
+  if (!config.convertEnabled) return t("订阅转换接口已关闭");
+  return shortUrl.value ? t("仅生成短链时不展示完整订阅链接") : t("生成后显示");
+});
 
 function notify(message: string, tone: ToastTone = "ok") {
   ElMessage({
@@ -376,6 +414,10 @@ async function copyText(text: string, label: string, key: string) {
 }
 
 async function generateLong() {
+  if (!config.convertEnabled) {
+    notify(t("订阅转换接口已关闭，无法生成订阅链接"), "err");
+    return;
+  }
   if (!ensureValid()) return;
   const path = buildSubPath(form);
   longPath.value = path;
@@ -391,8 +433,8 @@ async function generateLong() {
 
 async function generateShort() {
   if (creatingShort.value) return;
-  if (!config.shortLink.enabled) {
-    notify(t("短链功能已关闭，无法生成"), "err");
+  if (!shortLinkAvailable.value) {
+    notify(shortLinkBlockedReason.value || t("短链功能已关闭，无法生成"), "err");
     return;
   }
   if (!ensureValid()) return;
@@ -446,7 +488,11 @@ async function generateShort() {
 }
 
 async function generateRecommended() {
-  if (config.shortLink.enabled) {
+  if (!config.convertEnabled) {
+    notify(t("订阅转换接口已关闭，无法生成订阅链接"), "err");
+    return;
+  }
+  if (shortLinkAvailable.value) {
     await generateShort();
   } else {
     await generateLong();
@@ -555,9 +601,20 @@ onMounted(async () => {
       const data = (await res.json()) as Partial<PublicConfig>;
       if (typeof data.brandName === "string") config.brandName = data.brandName;
       if (typeof data.brandIcon === "string") config.brandIcon = data.brandIcon;
+      if (typeof data.convertEnabled === "boolean") config.convertEnabled = data.convertEnabled;
       if (data.shortLink && typeof data.shortLink === "object") {
         if (typeof data.shortLink.enabled === "boolean") {
           config.shortLink.enabled = data.shortLink.enabled;
+        }
+        if (typeof data.shortLink.serviceEnabled === "boolean") {
+          config.shortLink.serviceEnabled = data.shortLink.serviceEnabled;
+        }
+        if (
+          data.shortLink.disabledReason === "" ||
+          data.shortLink.disabledReason === "short_link_disabled" ||
+          data.shortLink.disabledReason === "convert_disabled"
+        ) {
+          config.shortLink.disabledReason = data.shortLink.disabledReason;
         }
         if (typeof data.shortLink.defaultTtlDays === "number") {
           config.shortLink.defaultTtlDays = data.shortLink.defaultTtlDays;
@@ -1178,7 +1235,8 @@ onMounted(async () => {
                 class="pub-main-btn pub-main-btn--primary"
                 :icon="Scissors"
                 :loading="creatingShort"
-                :disabled="!config.shortLink.enabled"
+                :disabled="!shortLinkAvailable"
+                :title="shortLinkBlockedReason || undefined"
               >
                 {{ creatingShort ? t("生成中…") : t("生成短链接") }}
               </el-button>
@@ -1186,6 +1244,8 @@ onMounted(async () => {
                 native-type="button"
                 class="pub-main-btn pub-main-btn--secondary"
                 :icon="Link2"
+                :disabled="!config.convertEnabled"
+                :title="convertBlockedReason || undefined"
                 @click="generateLong"
               >
                 {{ t("生成订阅链接") }}
@@ -1201,12 +1261,12 @@ onMounted(async () => {
             </div>
 
             <el-alert
-              v-if="!config.shortLink.enabled"
+              v-if="serviceNotice"
               class="pub-note"
               type="warning"
               :closable="false"
               show-icon
-              :title="t('短链功能已关闭')"
+              :title="serviceNotice"
             />
             <el-text v-if="shortError" type="danger" size="small" class="pub-error">{{ shortError }}</el-text>
           </form>
@@ -1237,7 +1297,7 @@ onMounted(async () => {
                     :class="{ 'is-placeholder': !shortUrl }"
                     :aria-label="t('订阅短链')"
                     spellcheck="false"
-                  >{{ shortUrl || (config.shortLink.enabled ? t("生成后显示") : t("短链功能已关闭")) }}</output>
+                  >{{ shortUrl || shortPlaceholder }}</output>
                   <el-button
                     class="pub-copy-btn"
                     :class="{ 'is-copied': isCopied('short') }"

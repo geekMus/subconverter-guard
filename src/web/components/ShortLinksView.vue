@@ -4,6 +4,7 @@ import type { RuntimeSettings, ShortLinkRecord, ShortLinkUpdateInput } from "@sh
 import {
   Check,
   ChevronRight,
+  CircleAlert,
   Copy,
   Eye,
   Link2,
@@ -35,7 +36,7 @@ import type { DataTableColumn } from "./ui/dataTable";
 
 const emit = defineEmits<{
   notify: [msg: string, tone?: "ok" | "err"];
-  openPublicSettings: [];
+  openPublicSettings: [section?: "services" | "shortlink"];
 }>();
 
 const { isCopied, markCopied } = useCopyFeedback();
@@ -122,10 +123,23 @@ const shortLinkActive = computed(() =>
 );
 const shortLinkDisabledReason = computed(() => {
   if (!settings.value) return "";
-  if (settings.value.shortLinkEnabled && !settings.value.publicConvertEnabled) {
-    return t("订阅转换接口已关闭，短链服务暂不可用");
+  if (!settings.value.shortLinkEnabled) {
+    return t("短链服务已关闭：/d/* 与公开创建接口均返回 404，已有短链保留但暂不可访问");
+  }
+  if (!settings.value.publicConvertEnabled) {
+    return t("订阅转换接口已关闭：短链服务不可用，/d/* 与公开创建接口均返回 404");
+  }
+  if (!settings.value.publicPageEnabled) {
+    return t("公开转换页已关闭：公开创建接口返回 404，已有短链仍可访问");
   }
   return "";
+});
+const shortLinkStatusText = computed(() => {
+  if (!settings.value) return "—";
+  if (!shortLinkActive.value) {
+    return settings.value.shortLinkEnabled ? t("不可用") : t("已关闭");
+  }
+  return settings.value.publicPageEnabled ? t("已开启") : t("部分可用");
 });
 const nowMs = ref(Date.now());
 const filters = reactive({ query: "", status: "all" });
@@ -548,7 +562,7 @@ onBeforeUnmount(() => {
       <section class="st-card st-shortlink-summary" :aria-label="t('短链概览')">
         <div class="st-shortlink-summary-head">
           <h2 class="st-card-title">{{ t("短链概览") }}</h2>
-          <UiButton variant="quiet" size="sm" @click="emit('openPublicSettings')">
+          <UiButton variant="quiet" size="sm" @click="emit('openPublicSettings', 'shortlink')">
             <Settings class="h-3.5 w-3.5" />
             {{ t("短链设置") }}
           </UiButton>
@@ -561,7 +575,7 @@ onBeforeUnmount(() => {
                 class="st-status-dot"
                 :class="settings ? (shortLinkActive ? 'is-on' : 'is-off') : ''"
               ></span>
-              {{ settings ? (shortLinkActive ? t("已开启") : t("已关闭")) : "—" }}
+              {{ shortLinkStatusText }}
             </span>
           </div>
           <div class="st-shortlink-summary-item">
@@ -588,6 +602,15 @@ onBeforeUnmount(() => {
               {{ publicBase || t("未配置") }}
             </span>
           </div>
+        </div>
+        <div v-if="settings && shortLinkDisabledReason" class="st-shortlink-notice" role="status">
+          <span class="st-shortlink-notice-main">
+            <CircleAlert class="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            <span>{{ shortLinkDisabledReason }}</span>
+          </span>
+          <UiButton variant="quiet" size="sm" @click="emit('openPublicSettings', 'services')">
+            {{ t("查看公开服务配置") }}
+          </UiButton>
         </div>
       </section>
 
@@ -957,6 +980,38 @@ onBeforeUnmount(() => {
 
 .st-shortlink-summary-head .st-card-title {
   margin: 0;
+}
+
+.st-shortlink-notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  padding: 10px 16px;
+  border-top: 1px solid color-mix(in srgb, var(--st-warn) 35%, var(--st-line));
+  background: color-mix(in srgb, var(--st-warn) 8%, var(--st-bg));
+  color: var(--st-ink-2);
+  font-size: 11.5px;
+  line-height: 1.55;
+}
+
+.st-shortlink-notice-main {
+  display: flex;
+  flex: 1 1 260px;
+  align-items: flex-start;
+  gap: 7px;
+  min-width: 0;
+  color: var(--st-warn);
+}
+
+.st-shortlink-notice-main > svg {
+  margin-top: 1px;
+}
+
+.st-shortlink-notice > .st-btn {
+  flex: none;
+  min-height: 34px;
 }
 
 .st-shortlink-summary-grid {

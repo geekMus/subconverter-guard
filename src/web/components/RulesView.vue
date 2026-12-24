@@ -8,6 +8,7 @@ import type {
 import {
   Check,
   CheckCircle2,
+  CircleAlert,
   Copy,
   ListChecks,
   Pencil,
@@ -36,11 +37,13 @@ import RuleEditorView from "./RuleEditorView.vue";
 const emit = defineEmits<{
   notify: [msg: string, tone?: "ok" | "err"];
   dirtyChange: [dirty: boolean, count: number];
+  openPublicSettings: [section?: "services" | "shortlink"];
 }>();
 
 const { isCopied, markCopied } = useCopyFeedback();
 
 const profiles = ref<RuleProfileSummary[]>([]);
+const publicRulesEnabled = ref(true);
 const publicBase = ref("");
 const defaultContent = ref<RuleProfileContent | null>(null);
 const loading = ref(true);
@@ -200,10 +203,14 @@ function copyKey(profile: RuleProfileSummary) {
 async function loadProfiles(silent = false) {
   if (!silent) loading.value = true;
   try {
-    const res = await api.ruleProfiles();
+    const [res, settings] = await Promise.all([
+      api.ruleProfiles(),
+      api.getSettings().catch(() => null),
+    ]);
     profiles.value = res.items;
     publicBase.value = res.publicBaseUrl || "";
     defaultContent.value = res.defaultContent ?? null;
+    if (settings) publicRulesEnabled.value = settings.publicRulesEnabled !== false;
   } catch (err) {
     if (!silent) {
       emit("notify", t("加载转换规则失败：{reason}", { reason: errorMessage(err) }), "err");
@@ -349,6 +356,21 @@ onMounted(() => {
   <div class="st-page" :class="{ 'st-page--fill st-page--list': mode === 'list' }">
     <UiPageLoading v-if="!ready" :label="t('正在加载转换规则...')" />
     <template v-else-if="mode === 'list'">
+      <section v-if="!publicRulesEnabled" class="st-service-banner" role="status">
+        <div class="st-service-banner-main">
+          <span class="st-head-icon st-head-icon--amber"><CircleAlert class="h-3.5 w-3.5" /></span>
+          <div class="min-w-0">
+            <h3 class="st-service-banner-title">{{ t("规则发布已关闭") }}</h3>
+            <p class="st-service-banner-desc">
+              {{ t("所有 /rules/* 公开链接（包括已发布方案）均返回 404，公开页也不再展示「本站规则」分组；草稿与发布快照仍会保留。") }}
+            </p>
+          </div>
+        </div>
+        <UiButton variant="quiet" size="sm" @click="emit('openPublicSettings', 'services')">
+          {{ t("查看公开服务配置") }}
+        </UiButton>
+      </section>
+
       <section class="st-card flex flex-wrap items-start justify-between gap-3 p-4">
         <div class="st-card-head-main items-start">
           <span class="st-head-icon st-head-icon--blue"><ListChecks class="h-3.5 w-3.5" /></span>
@@ -624,6 +646,7 @@ onMounted(() => {
       :key="editorKey"
       :profile-id="editorProfileId"
       :default-content="defaultContent"
+      :public-rules-enabled="publicRulesEnabled"
       @back="backToList"
       @notify="(msg, tone) => emit('notify', msg, tone)"
       @dirty-change="forwardDirty"

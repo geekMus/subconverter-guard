@@ -160,5 +160,13 @@ export const publicEnglishMessages: Record<string, string> = {
   "Surge 2（旧版）": "Surge 2 (legacy)",
   "Quantumult（旧版）": "Quantumult (legacy)",
   "ClashR（旧版）": "ClashR (legacy)",
-  "Mellow（旧版）": "Mellow (legacy)"
+  "Mellow（旧版）": "Mellow (legacy)",
+  "订阅转换接口已关闭，短链服务暂不可用": "Subscription conversion APIs are disabled, so the short link service is temporarily unavailable",
+  "短链服务已关闭": "Short link service is disabled",
+  "订阅转换接口已关闭，暂不可生成订阅链接": "Conversion API is disabled; subscription URL generation is unavailable",
+  "订阅转换接口已关闭，暂时无法生成订阅链接与短链。": "Conversion API is disabled; subscription URLs and short links cannot be generated.",
+  "订阅转换接口与短链服务均已关闭，暂时无法生成订阅链接与短链。": "Conversion API and short link service are both disabled; subscription URLs and short links cannot be generated.",
+  "短链服务已关闭，仅可生成订阅链接。": "Short link service is disabled; only subscription URLs can be generated.",
+  "订阅转换接口已关闭": "Conversion API is disabled",
+  "订阅转换接口已关闭，无法生成订阅链接": "Conversion API is disabled; cannot generate subscription URLs"
 };

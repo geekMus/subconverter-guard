@@ -67,7 +67,7 @@ import UiStateSwitch from "./ui/UiStateSwitch.vue";
 
 const props = defineProps<{
   version?: string;
-  focusSection?: "" | "shortlink";
+  focusSection?: "" | "shortlink" | "services";
 }>();
 
 const emit = defineEmits<{
@@ -176,7 +176,13 @@ function clearFocusSectionTimer() {
 
 function focusRequestedSection() {
   if (!props.focusSection || !loaded.value) return;
-  if (props.focusSection === "shortlink") {
+  const targetId =
+    props.focusSection === "shortlink"
+      ? "public-shortlink"
+      : props.focusSection === "services"
+        ? "public-services"
+        : "";
+  if (targetId) {
     moreSettingsOpen.value = true;
     emit("focusConsumed");
     void nextTick(() => {
@@ -184,7 +190,7 @@ function focusRequestedSection() {
       focusSectionTimer = window.setTimeout(() => {
         focusSectionTimer = null;
         document
-          .getElementById("public-shortlink")
+          .getElementById(targetId)
           ?.scrollIntoView({ block: "center", behavior: "smooth" });
       }, revealDelayMs());
     });
@@ -2055,11 +2061,14 @@ onMounted(() => {
                     <div class="min-w-0">
                       <h4>{{ t("公开服务") }}</h4>
                       <p class="st-more-block-desc">
-                        {{ t("控制公网监听端口上的公开入口；关闭后对应入口统一返回 404 页面，不影响后台管理。") }}
+                        {{ t("控制公网监听端口上的公开入口；关闭后对应入口（包括已有短链、聚合订阅链接与已发布规则链接）统一返回 404 页面，数据与配置仍会保留，不影响后台管理。") }}
                         {{ t("健康检查、/version 与脱敏回调不受这些开关影响。") }}
                       </p>
                     </div>
                   </header>
+                  <p class="st-service-relation-note">
+                    {{ t("依赖关系：短链服务需要订阅转换接口可用，公开短链创建接口还依赖公开转换页；已生成短链的 /d/* 访问只依赖短链服务与订阅转换接口。订阅转换接口、聚合订阅与规则发布相互独立。") }}
+                  </p>
                   <div class="st-more-switches">
                     <article class="st-service-card st-service-card--page" :class="{ 'is-off': !form.publicPageEnabled }">
                       <div class="st-service-card-main">
@@ -2069,7 +2078,7 @@ onMounted(() => {
                         <div class="min-w-0">
                           <h5 class="st-service-card-title">{{ t("公开转换页") }}</h5>
                           <p class="st-service-card-desc">
-                            {{ t("控制公开首页、/ui/* 资源与公开配置接口；关闭后这些入口统一返回 404，订阅转换接口不受影响。") }}
+                            {{ t("控制公开首页、/ui/* 资源、公开配置接口与公开短链创建接口；关闭后这些入口统一返回 404，订阅转换接口与其他公开服务不受影响。") }}
                           </p>
                         </div>
                       </div>
@@ -2077,6 +2086,7 @@ onMounted(() => {
                         <div class="st-service-chips" aria-hidden="true">
                           <code class="st-service-chip">/</code>
                           <code class="st-service-chip">/ui/*</code>
+                          <code class="st-service-chip">/api/public/*</code>
                         </div>
                         <UiStateSwitch
                           v-model="form.publicPageEnabled"
@@ -2094,7 +2104,7 @@ onMounted(() => {
                         <div class="min-w-0">
                           <h5 class="st-service-card-title">{{ t("订阅转换接口") }}</h5>
                           <p class="st-service-card-desc">
-                            {{ t("控制 /sub、/convert 等公开转换接口；关闭后这些接口以及依赖转换的短链入口均返回 404。") }}
+                            {{ t("控制 /sub、/convert 等公开转换接口；关闭后这些接口统一返回 404，并导致短链 /d/* 与公开创建接口一并不可用。") }}
                           </p>
                         </div>
                       </div>
@@ -2119,10 +2129,17 @@ onMounted(() => {
                         <div class="min-w-0">
                           <h5 class="st-service-card-title">{{ t("短链服务") }}</h5>
                           <p class="st-service-card-desc">
-                            {{ t("控制短链访问与公开短链创建；关闭后相关入口返回 404，已生成的短链记录仍会保留。") }}
+                            {{ t("控制 /d/* 短链访问与公开短链创建接口；关闭后两者均返回 404，已生成的短链记录仍会保留但暂不可访问。") }}
                           </p>
                           <p v-if="form.shortLinkEnabled && !form.publicConvertEnabled" class="st-service-card-warn" role="status">
-                            {{ t("订阅转换接口已关闭，短链服务暂不可用") }}
+                            {{ t("订阅转换接口已关闭：短链 /d/* 与公开创建接口均返回 404") }}
+                          </p>
+                          <p
+                            v-else-if="form.shortLinkEnabled && form.publicConvertEnabled && !form.publicPageEnabled"
+                            class="st-service-card-note"
+                            role="status"
+                          >
+                            {{ t("公开转换页已关闭：公开创建接口返回 404，已有短链仍可访问") }}
                           </p>
                         </div>
                       </div>
@@ -2146,7 +2163,7 @@ onMounted(() => {
                         <div class="min-w-0">
                           <h5 class="st-service-card-title">{{ t("聚合订阅") }}</h5>
                           <p class="st-service-card-desc">
-                            {{ t("控制 /agg/* 私有聚合订阅链接；关闭后聚合订阅入口返回 404，订阅源与分组配置仍会保留。") }}
+                            {{ t("控制 /agg/* 私有聚合订阅链接；关闭后所有聚合订阅入口（包括已启用的分组）均返回 404，订阅源与分组配置仍会保留。") }}
                           </p>
                         </div>
                       </div>
@@ -2170,7 +2187,21 @@ onMounted(() => {
                         <div class="min-w-0">
                           <h5 class="st-service-card-title">{{ t("规则发布") }}</h5>
                           <p class="st-service-card-desc">
-                            {{ t("控制 /rules/* 规则配置与规则集发布链接；关闭后这些入口返回 404，已发布规则内容仍会保留。") }}
+                            {{ t("控制 /rules/* 规则配置与规则集发布链接；关闭后所有已发布链接统一返回 404，公开页不再展示「本站规则」分组，发布快照仍会保留。") }}
+                          </p>
+                          <p
+                            v-if="form.publicRulesEnabled && !form.publicPageEnabled"
+                            class="st-service-card-note"
+                            role="status"
+                          >
+                            {{ t("公开转换页已关闭：/rules/* 仍可访问，但公开页不再展示「本站规则」分组") }}
+                          </p>
+                          <p
+                            v-else-if="form.publicRulesEnabled && !form.publicConvertEnabled"
+                            class="st-service-card-note"
+                            role="status"
+                          >
+                            {{ t("订阅转换接口已关闭：/rules/* 仍可独立访问") }}
                           </p>
                         </div>
                       </div>
@@ -2197,7 +2228,7 @@ onMounted(() => {
                     <div class="min-w-0">
                       <h4>{{ t("短链") }}</h4>
                       <p class="st-more-block-desc">
-                        {{ t("短链服务总开关位于「更多设置 → 公开服务」中；关闭后公开创建接口与短链访问均返回 404。") }}
+                        {{ t("短链服务总开关位于「更多设置 → 公开服务」中；关闭后公开创建接口与短链访问均返回 404。短链依赖订阅转换接口，公开创建入口还依赖公开转换页。") }}
                       </p>
                     </div>
                   </header>
@@ -2955,6 +2986,22 @@ onMounted(() => {
   color: var(--st-warn);
   font-size: 11px;
   line-height: 1.45;
+}
+.st-service-card-note {
+  margin: 6px 0 0;
+  color: var(--st-brand-text);
+  font-size: 11px;
+  line-height: 1.45;
+}
+.st-service-relation-note {
+  margin: 0 0 10px;
+  padding: 9px 11px;
+  border: 1px dashed var(--st-line-2);
+  border-radius: 9px;
+  background: var(--st-bg-soft);
+  color: var(--st-ink-2);
+  font-size: 11.5px;
+  line-height: 1.6;
 }
 .st-service-card-foot {
   display: flex;

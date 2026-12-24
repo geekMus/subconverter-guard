@@ -3521,3 +3521,50 @@
   width: 40px;
   height: 40px;
 }
+
+/* 公开服务关闭提示横幅（规则发布 / 聚合订阅 / 短链等列表页共用） */
+.st-service-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid color-mix(in srgb, var(--st-warn) 42%, var(--st-line));
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--st-warn) 7%, var(--st-bg));
+}
+.st-service-banner-main {
+  display: flex;
+  flex: 1 1 320px;
+  align-items: flex-start;
+  gap: 10px;
+  min-width: 0;
+}
+.st-service-banner-title {
+  margin: 0;
+  color: var(--st-ink);
+  font-family: var(--st-font-display);
+  font-size: 12.5px;
+  font-weight: 650;
+  line-height: 1.45;
+}
+.st-service-banner-desc {
+  margin: 2px 0 0;
+  color: var(--st-ink-2);
+  font-size: 11.5px;
+  line-height: 1.6;
+}
+.st-service-banner > .st-btn {
+  flex: none;
+  min-height: 34px;
+}
+@media (max-width: 639px) {
+  .st-service-banner {
+    padding: 11px 12px;
+  }
+  .st-service-banner > .st-btn {
+    width: 100%;
+    justify-content: center;
+    min-height: 36px;
+  }
+}

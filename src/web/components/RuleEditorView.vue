@@ -38,6 +38,7 @@ import UiSwitch from "./ui/UiSwitch.vue";
 const props = defineProps<{
   profileId: number | null;
   defaultContent: RuleProfileContent | null;
+  publicRulesEnabled?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -726,6 +727,13 @@ defineExpose({ isDirty });
             </span>
           </div>
 
+          <div v-if="publicRulesEnabled === false" class="st-rule-service-warn" role="status">
+            <CircleAlert class="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            <span>
+              {{ t("规则发布服务当前已关闭：所有 /rules/* 公开链接（包括已发布内容）均返回 404，公开页也不会展示「本站规则」分组；发布快照仍会保留。") }}
+            </span>
+          </div>
+
           <div v-if="editor.links" class="space-y-2.5">
             <div
               v-for="link in publishedLinks"
@@ -980,6 +988,19 @@ defineExpose({ isDirty });
   margin: 2px 0 0;
   color: var(--st-ink-3);
   font-size: 11px;
+  line-height: 1.55;
+}
+
+.st-rule-service-warn {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  padding: 9px 11px;
+  border: 1px solid color-mix(in srgb, var(--st-warn) 38%, var(--st-line));
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--st-warn) 8%, var(--st-bg));
+  color: var(--st-warn);
+  font-size: 11.5px;
   line-height: 1.55;
 }
 

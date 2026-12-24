@@ -4,6 +4,7 @@ import type { AggProfileInput, AggProfileView, AggSourceView } from "@shared/typ
 import {
   Check,
   CheckCircle2,
+  CircleAlert,
   Copy,
   Layers,
   Link2,
@@ -27,12 +28,14 @@ import UiSwitch from "./ui/UiSwitch.vue";
 
 const emit = defineEmits<{
   notify: [msg: string, tone?: "ok" | "err"];
+  openPublicSettings: [section?: "services" | "shortlink"];
 }>();
 
 const { isCopied, markCopied } = useCopyFeedback();
 
 const profiles = ref<AggProfileView[]>([]);
 const sources = ref<AggSourceView[]>([]);
+const publicAggregationEnabled = ref(true);
 const loading = ref(true);
 const ready = ref(false);
 const refreshing = ref(false);
@@ -83,9 +86,14 @@ const pendingConfirmLabel = computed(() =>
 async function load() {
   loading.value = true;
   try {
-    const [profileRes, sourceRes] = await Promise.all([api.aggProfiles(), api.aggSources()]);
+    const [profileRes, sourceRes, settings] = await Promise.all([
+      api.aggProfiles(),
+      api.aggSources(),
+      api.getSettings().catch(() => null),
+    ]);
     profiles.value = profileRes.items;
     sources.value = sourceRes.items;
+    if (settings) publicAggregationEnabled.value = settings.publicAggregationEnabled !== false;
   } catch (err) {
     emit(
       "notify",
@@ -273,6 +281,21 @@ onMounted(() => {
             {{ t("新建聚合分组") }}
           </UiButton>
         </div>
+      </section>
+
+      <section v-if="!publicAggregationEnabled" class="st-service-banner" role="status">
+        <div class="st-service-banner-main">
+          <span class="st-head-icon st-head-icon--amber"><CircleAlert class="h-3.5 w-3.5" /></span>
+          <div class="min-w-0">
+            <h3 class="st-service-banner-title">{{ t("聚合订阅已关闭") }}</h3>
+            <p class="st-service-banner-desc">
+              {{ t("所有 /agg/<token> 公开链接（包括已启用的分组）均返回 404；订阅源、分组配置与访问统计仍会保留，后台可继续管理。") }}
+            </p>
+          </div>
+        </div>
+        <UiButton variant="quiet" size="sm" @click="emit('openPublicSettings', 'services')">
+          {{ t("查看公开服务配置") }}
+        </UiButton>
       </section>
 
       <div class="grid grid-cols-2 gap-3 lg:grid-cols-4">
