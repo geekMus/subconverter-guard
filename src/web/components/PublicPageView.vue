@@ -9,12 +9,25 @@ import {
   normalizeHexColor,
   tagStyle,
 } from "@shared/remoteConfig";
+import {
+  REMOTE_CONFIG_MAX_ITEMS,
+  REMOTE_CONFIG_TRANSFER_MAX_ITEMS,
+  buildRemoteConfigTransferBundle,
+  parseRemoteConfigTransferText,
+  remoteConfigTransferFilename,
+  type RemoteConfigImportParseErrorCode,
+  type RemoteConfigTransferGroup,
+  type RemoteConfigTransferItem,
+} from "@shared/remoteConfigTransfer";
 import type { RemoteConfigItem, RemoteConfigTag, RuntimeSettings } from "@shared/types";
 import type { UploadFile } from "element-plus";
 import {
   ArrowDown,
   ArrowUp,
   Camera,
+  ChevronRight,
+  Download,
+  FileJson,
   FolderPlus,
   Globe,
   Link2,
@@ -28,6 +41,7 @@ import {
   Star,
   Tag,
   Trash2,
+  Upload,
   X,
 } from "lucide-vue-next";
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
@@ -43,6 +57,7 @@ import UiButton from "./ui/UiButton.vue";
 import UiDialog from "./ui/UiDialog.vue";
 import UiPageLoading from "./ui/UiPageLoading.vue";
 import UiScrollArea from "./ui/UiScrollArea.vue";
+import UiSelect from "./ui/UiSelect.vue";
 import UiSwitch from "./ui/UiSwitch.vue";
 
 const props = defineProps<{
@@ -966,9 +981,567 @@ function discardChanges() {
   paletteError.value = "";
   renameDialogOpen.value = false;
   pendingDelete.value = null;
+  exportDialogOpen.value = false;
+  closeImportDialog();
   emit("notify", t("已放弃未保存的更改"), "ok");
 }
 
+type ImportConflictMode = "skip" | "overwrite" | "append";
+type ImportStep = "pick" | "preview";
+
+interface ImportItemDraft extends RemoteConfigTransferItem {
+  key: string;
+  selected: boolean;
+}
+
+interface ImportGroupDraft {
+  key: string;
+  sourceGroup: string;
+  items: ImportItemDraft[];
+  destinationMode: string;
+  customDestination: string;
+  expanded: boolean;
+}
+
+type ImportAction = "unselected" | "invalid" | "new" | "overwrite" | "skip" | "append";
+
+interface ImportPlan {
+  actions: Map<string, ImportAction>;
+  errors: Map<string, string>;
+  selectable: number;
+  selected: number;
+  imported: number;
+  newCount: number;
+  overwriteCount: number;
+  skipCount: number;
+  appendCount: number;
+  added: number;
+  projected: number;
+}
+
+const exportDialogOpen = ref(false);
+const exportSelected = ref<number[]>([]);
+const exportExpanded = ref<string[]>([]);
+const exportSelectedSet = computed(() => new Set(exportSelected.value));
+const exportTree = computed(() =>
+  allGroups.value.map((group) => ({ name: group.name, entries: group.entries })),
+);
+const exportSelectedGroupCount = computed(() => {
+  const selected = exportSelectedSet.value;
+  return exportTree.value.filter((group) => group.entries.some((entry) => selected.has(entry.index))).length;
+});
+
+function openExportDialog() {
+  if (form.remoteConfigs.length === 0) {
+    emit("notify", t("暂无可导出的远程配置"), "err");
+    return;
+  }
+  exportSelected.value = form.remoteConfigs.map((_, index) => index);
+  exportExpanded.value = [];
+  exportDialogOpen.value = true;
+}
+
+function exportGroupSelectedCount(group: { entries: RemoteConfigEntry[] }) {
+  const selected = exportSelectedSet.value;
+  return group.entries.filter((entry) => selected.has(entry.index)).length;
+}
+
+function isExportGroupAll(group: { entries: RemoteConfigEntry[] }) {
+  return group.entries.length > 0 && exportGroupSelectedCount(group) === group.entries.length;
+}
+
+function isExportGroupPartial(group: { entries: RemoteConfigEntry[] }) {
+  const count = exportGroupSelectedCount(group);
+  return count > 0 && count < group.entries.length;
+}
+
+function toggleExportGroup(group: { entries: RemoteConfigEntry[] }, checked: boolean) {
+  const next = new Set(exportSelected.value);
+  for (const entry of group.entries) {
+    if (checked) next.add(entry.index);
+    else next.delete(entry.index);
+  }
+  exportSelected.value = [...next].sort((a, b) => a - b);
+}
+
+function toggleExportItem(index: number, checked: boolean) {
+  const next = new Set(exportSelected.value);
+  if (checked) next.add(index);
+  else next.delete(index);
+  exportSelected.value = [...next].sort((a, b) => a - b);
+}
+
+function selectAllExport() {
+  exportSelected.value = form.remoteConfigs.map((_, index) => index);
+}
+
+function clearExportSelection() {
+  exportSelected.value = [];
+}
+
+function toggleExportExpanded(name: string) {
+  exportExpanded.value = exportExpanded.value.includes(name)
+    ? exportExpanded.value.filter((item) => item !== name)
+    : [...exportExpanded.value, name];
+}
+
+function expandAllExport() {
+  exportExpanded.value = exportTree.value.map((group) => group.name);
+}
+
+function collapseAllExport() {
+  exportExpanded.value = [];
+}
+
+function exportSelectedConfigs() {
+  const indexes = exportSelectedSet.value;
+  if (indexes.size === 0) return;
+  const chosen = form.remoteConfigs
+    .filter((_, index) => indexes.has(index))
+    .map((item) => ({ ...item, tags: copyRemoteConfigTags(item.tags) }));
+  const hasExplicitDefault = chosen.some((item) => item.isDefault);
+  if (!hasExplicitDefault && defaultIndex.value >= 0 && indexes.has(defaultIndex.value)) {
+    const target = form.remoteConfigs[defaultIndex.value];
+    const match = chosen.find(
+      (item) =>
+        item.group === target?.group && item.url === target?.url && item.label === target?.label,
+    );
+    if (match) match.isDefault = true;
+  }
+  const bundle = buildRemoteConfigTransferBundle(chosen);
+  const groupCount = bundle.groups.length;
+  const itemCount = bundle.groups.reduce((sum, group) => sum + group.items.length, 0);
+  if (itemCount === 0) {
+    emit("notify", t("请选择要导出的远程配置"), "err");
+    return;
+  }
+  const blob = new Blob([`${JSON.stringify(bundle, null, 2)}\n`], {
+    type: "application/json;charset=utf-8",
+  });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = remoteConfigTransferFilename();
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  exportDialogOpen.value = false;
+  emit("notify", t("已导出 {groups} 组 {items} 项远程配置", { groups: groupCount, items: itemCount }), "ok");
+}
+
+const importDialogOpen = ref(false);
+const importStep = ref<ImportStep>("pick");
+const importPasteText = ref("");
+const importError = ref("");
+const importDragging = ref(false);
+const importFileInput = ref<HTMLInputElement | null>(null);
+const importGroups = ref<ImportGroupDraft[]>([]);
+const importConflictMode = ref<ImportConflictMode>("skip");
+const importApplyDefault = ref(true);
+const IMPORT_FILE_MAX_BYTES = 4 * 1024 * 1024;
+
+const importDialogDescription = computed(() =>
+  importStep.value === "pick"
+    ? t("选择 JSON 文件或粘贴导出内容，解析后可勾选要导入的分组与配置项。")
+    : t("勾选要导入的分组与配置项，按需映射目标分组；导入会写入当前草稿，点击保存配置后生效。"),
+);
+
+function importParseErrorMessage(code: RemoteConfigImportParseErrorCode) {
+  switch (code) {
+    case "invalid_json":
+      return t("文件内容不是有效的 JSON");
+    case "invalid_format":
+      return t("导入文件格式不符合远程配置导出格式");
+    case "empty":
+      return t("导入文件中没有可导入的远程配置");
+    case "too_many":
+      return t("导入文件包含的配置项过多（最多 {count} 项）", {
+        count: REMOTE_CONFIG_TRANSFER_MAX_ITEMS,
+      });
+  }
+}
+
+function buildImportDrafts(groups: RemoteConfigTransferGroup[]): ImportGroupDraft[] {
+  return groups.map((group, groupIndex) => ({
+    key: `import-group-${groupIndex}`,
+    sourceGroup: group.name,
+    destinationMode: "original",
+    customDestination: "",
+    expanded: groupIndex === 0,
+    items: group.items.map((item, itemIndex) => ({
+      key: `import-item-${groupIndex}-${itemIndex}`,
+      label: item.label,
+      url: item.url,
+      tags: copyRemoteConfigTags(item.tags),
+      isDefault: item.isDefault,
+      selected: true,
+    })),
+  }));
+}
+
+function parseImportText() {
+  const text = importPasteText.value.trim();
+  if (!text) {
+    importError.value = t("请选择文件或粘贴 JSON 内容");
+    return;
+  }
+  const result = parseRemoteConfigTransferText(text);
+  if (!result.ok) {
+    importError.value = importParseErrorMessage(result.code);
+    return;
+  }
+  importGroups.value = buildImportDrafts(result.groups);
+  importConflictMode.value = "skip";
+  importApplyDefault.value = true;
+  importError.value = "";
+  importStep.value = "preview";
+}
+
+async function loadImportFile(file: File) {
+  importError.value = "";
+  if (file.size > IMPORT_FILE_MAX_BYTES) {
+    importError.value = t("导入文件不能超过 4 MB");
+    return;
+  }
+  try {
+    const text = await file.text();
+    importPasteText.value = text;
+    parseImportText();
+  } catch {
+    importError.value = t("读取导入文件失败");
+  }
+}
+
+function triggerImportFile() {
+  importFileInput.value?.click();
+}
+
+function onImportFileChange(event: Event) {
+  const input = event.target as HTMLInputElement | null;
+  const file = input?.files?.[0];
+  if (input) input.value = "";
+  if (file) void loadImportFile(file);
+}
+
+function onImportDragOver(event: DragEvent) {
+  if (event.dataTransfer?.types?.includes("Files")) importDragging.value = true;
+}
+
+function onImportDrop(event: DragEvent) {
+  importDragging.value = false;
+  const file = event.dataTransfer?.files?.[0];
+  if (file) void loadImportFile(file);
+}
+
+function resetImportState() {
+  importStep.value = "pick";
+  importPasteText.value = "";
+  importError.value = "";
+  importDragging.value = false;
+  importGroups.value = [];
+  importConflictMode.value = "skip";
+  importApplyDefault.value = true;
+}
+
+function openImportDialog() {
+  resetImportState();
+  importDialogOpen.value = true;
+  importFileInput.value = null;
+}
+
+function closeImportDialog() {
+  resetImportState();
+  importDialogOpen.value = false;
+}
+
+function backToImportPick() {
+  importStep.value = "pick";
+  importError.value = "";
+  importGroups.value = [];
+}
+
+function effectiveImportDestination(group: ImportGroupDraft) {
+  if (group.destinationMode === "original") return group.sourceGroup.trim();
+  if (group.destinationMode === "new") return group.customDestination.trim();
+  if (group.destinationMode.startsWith("existing:")) {
+    return group.destinationMode.slice("existing:".length);
+  }
+  return group.sourceGroup.trim();
+}
+
+function importDestinationOptions(group: ImportGroupDraft) {
+  const source = group.sourceGroup.trim();
+  const options = [
+    {
+      value: "original",
+      label: t("保留原分组「{name}」", { name: source || t("未命名分组") }),
+    },
+  ];
+  for (const existing of allGroups.value) {
+    if (existing.name === source) continue;
+    options.push({
+      value: `existing:${existing.name}`,
+      label: t("合并到已有分组「{name}」", { name: existing.name }),
+    });
+  }
+  options.push({ value: "new", label: t("新建或指定分组…") });
+  return options;
+}
+
+function importDestinationHint(group: ImportGroupDraft) {
+  const dest = effectiveImportDestination(group);
+  const groupError = validateGroupName(dest);
+  if (groupError) return groupError;
+  const exists = form.remoteConfigs.some((item) => item.group === dest);
+  return exists
+    ? t("将合并到已有分组「{name}」", { name: dest })
+    : t("将创建新分组「{name}」", { name: dest });
+}
+
+function importConflictIndex(dest: string, url: string, items: RemoteConfigItem[] = form.remoteConfigs) {
+  const trimmedUrl = url.trim();
+  return items.findIndex((item) => item.group === dest && item.url.trim() === trimmedUrl);
+}
+
+const importPlan = computed<ImportPlan>(() => {
+  const actions = new Map<string, ImportAction>();
+  const errors = new Map<string, string>();
+  let selectable = 0;
+  let selected = 0;
+  let imported = 0;
+  let newCount = 0;
+  let overwriteCount = 0;
+  let skipCount = 0;
+  let appendCount = 0;
+  let added = 0;
+  for (const group of importGroups.value) {
+    const dest = effectiveImportDestination(group);
+    for (const item of group.items) {
+      const error = remoteItemError({
+        group: dest,
+        label: item.label,
+        url: item.url,
+        tags: item.tags,
+        isDefault: item.isDefault,
+      });
+      if (error) {
+        actions.set(item.key, "invalid");
+        errors.set(item.key, error);
+        continue;
+      }
+      selectable += 1;
+      if (!item.selected) {
+        actions.set(item.key, "unselected");
+        continue;
+      }
+      selected += 1;
+      const conflict = importConflictIndex(dest, item.url);
+      if (conflict >= 0) {
+        if (importConflictMode.value === "skip") {
+          actions.set(item.key, "skip");
+          skipCount += 1;
+          continue;
+        }
+        if (importConflictMode.value === "overwrite") {
+          actions.set(item.key, "overwrite");
+          overwriteCount += 1;
+          imported += 1;
+          continue;
+        }
+        actions.set(item.key, "append");
+        appendCount += 1;
+        imported += 1;
+        added += 1;
+        continue;
+      }
+      actions.set(item.key, "new");
+      newCount += 1;
+      imported += 1;
+      added += 1;
+    }
+  }
+  return {
+    actions,
+    errors,
+    selectable,
+    selected,
+    imported,
+    newCount,
+    overwriteCount,
+    skipCount,
+    appendCount,
+    added,
+    projected: form.remoteConfigs.length + added,
+  };
+});
+
+function importItemError(item: ImportItemDraft) {
+  return importPlan.value.errors.get(item.key) ?? "";
+}
+
+function importItemAction(item: ImportItemDraft) {
+  return importPlan.value.actions.get(item.key) ?? "unselected";
+}
+
+function importGroupSelectableItems(group: ImportGroupDraft) {
+  return group.items.filter((item) => !importPlan.value.errors.has(item.key));
+}
+
+function importGroupSelectedCount(group: ImportGroupDraft) {
+  return importGroupSelectableItems(group).filter((item) => item.selected).length;
+}
+
+function isImportGroupAll(group: ImportGroupDraft) {
+  const items = importGroupSelectableItems(group);
+  return items.length > 0 && items.every((item) => item.selected);
+}
+
+function isImportGroupPartial(group: ImportGroupDraft) {
+  const items = importGroupSelectableItems(group);
+  const count = items.filter((item) => item.selected).length;
+  return count > 0 && count < items.length;
+}
+
+function toggleImportGroup(group: ImportGroupDraft, checked: boolean) {
+  for (const item of importGroupSelectableItems(group)) item.selected = checked;
+}
+
+function toggleImportItem(item: ImportItemDraft, checked: boolean) {
+  item.selected = checked;
+}
+
+function selectAllImport() {
+  for (const group of importGroups.value) {
+    for (const item of importGroupSelectableItems(group)) item.selected = true;
+  }
+}
+
+function clearImportSelection() {
+  for (const group of importGroups.value) {
+    for (const item of group.items) item.selected = false;
+  }
+}
+
+function expandAllImport() {
+  for (const group of importGroups.value) group.expanded = true;
+}
+
+function collapseAllImport() {
+  for (const group of importGroups.value) group.expanded = false;
+}
+
+function importActionLabel(action: ImportAction) {
+  switch (action) {
+    case "new":
+      return t("新增");
+    case "overwrite":
+      return t("覆盖已有项");
+    case "skip":
+      return t("跳过已有项");
+    case "append":
+      return t("追加重复项");
+    case "invalid":
+      return t("不可导入");
+    default:
+      return "";
+  }
+}
+
+function importActionClass(action: ImportAction) {
+  switch (action) {
+    case "new":
+      return "st-pill--ok";
+    case "overwrite":
+      return "st-pill--warn";
+    case "append":
+      return "st-pill--accent";
+    case "invalid":
+      return "st-pill--danger";
+    default:
+      return "";
+  }
+}
+
+function applyImport() {
+  const plan = importPlan.value;
+  if (plan.imported <= 0) {
+    emit("notify", t("请至少选择一个可导入的配置项"), "err");
+    return;
+  }
+  if (plan.projected > REMOTE_CONFIG_MAX_ITEMS) {
+    emit("notify", t("导入后将超过最多 {count} 项，请减少选中项或使用跳过/覆盖", {
+      count: REMOTE_CONFIG_MAX_ITEMS,
+    }), "err");
+    return;
+  }
+  let merged: RemoteConfigItem[] = form.remoteConfigs.map((item) => ({
+    ...item,
+    tags: copyRemoteConfigTags(item.tags),
+  }));
+  const importedTargets: RemoteConfigItem[] = [];
+  const touchedGroups: string[] = [];
+  let importedCount = 0;
+  for (const group of importGroups.value) {
+    const dest = effectiveImportDestination(group);
+    for (const item of group.items) {
+      const action = plan.actions.get(item.key);
+      if (action !== "new" && action !== "overwrite" && action !== "append") continue;
+      const tags = copyRemoteConfigTags(item.tags).map((tag) => ({
+        text: tag.text.trim(),
+        color: normalizeHexColor(tag.color) ?? tag.color.trim(),
+      }));
+      if (!touchedGroups.includes(dest)) touchedGroups.push(dest);
+      if (action === "overwrite") {
+        const index = importConflictIndex(dest, item.url, merged);
+        if (index >= 0) {
+          const existing = merged[index]!;
+          const next: RemoteConfigItem = {
+            group: dest,
+            label: item.label.trim(),
+            url: item.url.trim(),
+            tags,
+            isDefault: importApplyDefault.value ? item.isDefault : existing.isDefault,
+          };
+          merged[index] = next;
+          importedTargets.push(next);
+          importedCount += 1;
+          continue;
+        }
+      }
+      const next: RemoteConfigItem = {
+        group: dest,
+        label: item.label.trim(),
+        url: item.url.trim(),
+        tags,
+        isDefault: importApplyDefault.value ? item.isDefault : false,
+      };
+      merged.push(next);
+      importedTargets.push(next);
+      importedCount += 1;
+    }
+  }
+  if (importApplyDefault.value) {
+    const defaultTarget = importedTargets.find((item) => item.isDefault && merged.includes(item));
+    if (defaultTarget) {
+      merged = merged.map((item) => ({ ...item, isDefault: item === defaultTarget }));
+    }
+  }
+  form.remoteConfigs = merged;
+  if (touchedGroups.length > 0) activeGroupName.value = touchedGroups[0]!;
+  const skipped = plan.skipCount;
+  closeImportDialog();
+  emit(
+    "notify",
+    skipped > 0
+      ? t("已导入 {count} 项远程配置，跳过 {skipped} 项，保存后生效", {
+          count: importedCount,
+          skipped,
+        })
+      : t("已导入 {count} 项远程配置，保存后生效", { count: importedCount }),
+    "ok",
+  );
+}
 onMounted(() => {
   void loadSettings();
 });
@@ -1164,6 +1737,14 @@ onMounted(() => {
                 :prefix-icon="Search"
                 @keydown.enter.prevent
               />
+              <UiButton type="button" variant="quiet" size="sm" :title="t('批量导入远程配置')" :aria-label="t('批量导入远程配置')" @click="openImportDialog">
+                <Upload class="h-3.5 w-3.5" />
+                {{ t("批量导入") }}
+              </UiButton>
+              <UiButton type="button" variant="quiet" size="sm" :title="t('批量导出远程配置')" :aria-label="t('批量导出远程配置')" @click="openExportDialog">
+                <Download class="h-3.5 w-3.5" />
+                {{ t("批量导出") }}
+              </UiButton>
               <UiButton type="button" variant="quiet" size="sm" @click="openGroupCreate">
                 <FolderPlus class="h-3.5 w-3.5" />
                 {{ t("新增分组") }}
@@ -1714,6 +2295,268 @@ onMounted(() => {
       <template #footer>
         <UiButton type="button" variant="quiet" size="sm" @click="renameDialogOpen = false">{{ t("取消") }}</UiButton>
         <UiButton type="button" variant="primary" size="sm" @click="submitRenameGroup">{{ t("保存名称") }}</UiButton>
+      </template>
+    </UiDialog>
+
+    <UiDialog
+      :open="exportDialogOpen"
+      size="xl"
+      :title="t('批量导出远程配置')"
+      :description="t('勾选要导出的分组或配置项，导出为 JSON 备份，可在其他环境或本页批量导入。')"
+      @update:open="(value) => !value && (exportDialogOpen = false)"
+    >
+      <div class="st-rc-transfer">
+        <div class="st-rc-transfer-toolbar">
+          <div class="flex flex-wrap items-center gap-2">
+            <el-tag class="st-pill st-pill--compact">
+              {{ t("已选择 {groups} 组 · {items} 项", { groups: exportSelectedGroupCount, items: exportSelected.length }) }}
+            </el-tag>
+            <UiButton type="button" variant="quiet" size="sm" @click="selectAllExport">{{ t("全选") }}</UiButton>
+            <UiButton type="button" variant="ghost" size="sm" :disabled="exportSelected.length === 0" @click="clearExportSelection">{{ t("清空选择") }}</UiButton>
+            <UiButton type="button" variant="ghost" size="sm" @click="expandAllExport">{{ t("展开全部") }}</UiButton>
+            <UiButton type="button" variant="ghost" size="sm" @click="collapseAllExport">{{ t("收起全部") }}</UiButton>
+          </div>
+          <p class="st-hint !mb-0">{{ t("导出当前页面中的远程配置（包含尚未保存的修改）。") }}</p>
+        </div>
+        <p v-if="exportTree.length === 0" class="st-rc-transfer-empty">{{ t("暂无可导出的远程配置") }}</p>
+        <div v-else class="st-rc-transfer-list">
+          <article v-for="group in exportTree" :key="group.name" class="st-rc-transfer-group">
+            <header class="st-rc-transfer-group-head">
+              <el-checkbox
+                :model-value="isExportGroupAll(group)"
+                :indeterminate="isExportGroupPartial(group)"
+                :aria-label="t('选择分组 {name}', { name: group.name })"
+                @change="(value: unknown) => toggleExportGroup(group, Boolean(value))"
+              />
+              <button
+                type="button"
+                class="st-rc-transfer-group-toggle"
+                :aria-expanded="exportExpanded.includes(group.name)"
+                @click="toggleExportExpanded(group.name)"
+              >
+                <ChevronRight class="h-4 w-4 shrink-0 transition-transform" :class="{ 'rotate-90': exportExpanded.includes(group.name) }" aria-hidden="true" />
+                <span class="st-rc-transfer-group-name">{{ group.name }}</span>
+                <span class="st-rc-transfer-group-count">
+                  {{ t("{selected} / {total} 项", { selected: exportGroupSelectedCount(group), total: group.entries.length }) }}
+                </span>
+              </button>
+            </header>
+            <ul v-if="exportExpanded.includes(group.name)" class="st-rc-transfer-items">
+              <li v-for="entry in group.entries" :key="entry.index" class="st-rc-transfer-item">
+                <el-checkbox
+                  :model-value="exportSelectedSet.has(entry.index)"
+                  :aria-label="t('选择 {label}', { label: entry.item.label })"
+                  @change="(value: unknown) => toggleExportItem(entry.index, Boolean(value))"
+                />
+                <div class="st-rc-transfer-item-main">
+                  <div class="st-rc-transfer-item-title">
+                    <span class="st-rc-transfer-item-label">{{ entry.item.label }}</span>
+                    <el-tag v-if="entry.item.isDefault || entry.index === defaultIndex" class="st-pill st-pill--compact">{{ t("默认") }}</el-tag>
+                    <span v-for="(tag, tagIndex) in entry.item.tags ?? []" :key="tagIndex" class="st-rc-tag" :style="tagStyle(tag.color)">{{ tag.text }}</span>
+                  </div>
+                  <p class="st-rc-transfer-item-url mono">{{ entry.item.url }}</p>
+                </div>
+              </li>
+            </ul>
+          </article>
+        </div>
+      </div>
+      <template #footer>
+        <span class="st-rc-transfer-foot-summary">
+          {{ t("已选择 {groups} 组 · {items} 项", { groups: exportSelectedGroupCount, items: exportSelected.length }) }}
+        </span>
+        <UiButton type="button" variant="quiet" size="sm" @click="exportDialogOpen = false">{{ t("取消") }}</UiButton>
+        <UiButton type="button" variant="primary" size="sm" :disabled="exportSelected.length === 0" @click="exportSelectedConfigs">
+          <Download class="h-3.5 w-3.5" />
+          {{ t("导出选中项（{count}）", { count: exportSelected.length }) }}
+        </UiButton>
+      </template>
+    </UiDialog>
+
+    <UiDialog
+      :open="importDialogOpen"
+      size="xl"
+      :title="t('批量导入远程配置')"
+      :description="importDialogDescription"
+      @update:open="(value) => !value && closeImportDialog()"
+    >
+      <div v-if="importStep === 'pick'" class="st-rc-transfer">
+        <div
+          class="st-rc-transfer-drop"
+          :class="{ 'is-dragging': importDragging }"
+          @dragover.prevent="onImportDragOver"
+          @dragleave.prevent="importDragging = false"
+          @drop.prevent="onImportDrop"
+        >
+          <span class="st-head-icon st-head-icon--teal"><FileJson class="h-3.5 w-3.5" /></span>
+          <div class="min-w-0">
+            <p class="text-xs font-semibold text-ink">{{ t("拖入 JSON 文件，或点击选择文件") }}</p>
+            <p class="st-hint !mb-0 !mt-0.5">{{ t("支持本页「批量导出」生成的 JSON 备份（最多 4 MB）") }}</p>
+          </div>
+          <input ref="importFileInput" id="remote-config-import-file" class="hidden" type="file" accept=".json,application/json" @change="onImportFileChange" />
+          <UiButton type="button" variant="quiet" size="sm" @click="triggerImportFile">
+            <Upload class="h-3.5 w-3.5" />
+            {{ t("选择 JSON 文件") }}
+          </UiButton>
+        </div>
+        <div>
+          <label class="st-label" for="remote-config-import-paste">{{ t("或粘贴 JSON 内容") }}</label>
+          <el-input
+            id="remote-config-import-paste"
+            v-model="importPasteText"
+            type="textarea"
+            :rows="8"
+            class="mono"
+            spellcheck="false"
+            :placeholder="t('粘贴远程配置 JSON')"
+            :aria-label="t('远程配置 JSON')"
+          />
+        </div>
+        <p v-if="importError" class="st-field-error" role="alert">{{ importError }}</p>
+      </div>
+      <div v-else class="st-rc-transfer">
+        <div class="st-rc-transfer-toolbar">
+          <div class="flex flex-wrap items-center gap-2">
+            <el-tag class="st-pill st-pill--compact">
+              {{ t("已选 {selected} 项 · 将导入 {imported} 项", { selected: importPlan.selected, imported: importPlan.imported }) }}
+            </el-tag>
+            <el-tag v-if="importPlan.newCount > 0" class="st-pill st-pill--compact st-pill--ok">{{ t("新增 {count}", { count: importPlan.newCount }) }}</el-tag>
+            <el-tag v-if="importPlan.overwriteCount > 0" class="st-pill st-pill--compact st-pill--warn">{{ t("覆盖 {count}", { count: importPlan.overwriteCount }) }}</el-tag>
+            <el-tag v-if="importPlan.appendCount > 0" class="st-pill st-pill--compact st-pill--accent">{{ t("追加 {count}", { count: importPlan.appendCount }) }}</el-tag>
+            <el-tag v-if="importPlan.skipCount > 0" class="st-pill st-pill--compact">{{ t("跳过 {count}", { count: importPlan.skipCount }) }}</el-tag>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <UiButton type="button" variant="quiet" size="sm" :disabled="importPlan.selectable === 0" @click="selectAllImport">{{ t("全选可导入") }}</UiButton>
+            <UiButton type="button" variant="ghost" size="sm" :disabled="importPlan.selected === 0" @click="clearImportSelection">{{ t("取消全选") }}</UiButton>
+            <UiButton type="button" variant="ghost" size="sm" @click="expandAllImport">{{ t("展开全部") }}</UiButton>
+            <UiButton type="button" variant="ghost" size="sm" @click="collapseAllImport">{{ t("收起全部") }}</UiButton>
+            <UiButton type="button" variant="ghost" size="sm" @click="backToImportPick">{{ t("重新选择") }}</UiButton>
+          </div>
+        </div>
+        <p v-if="importGroups.length === 0" class="st-rc-transfer-empty">{{ t("导入文件中没有可导入的远程配置") }}</p>
+        <div v-else class="st-rc-transfer-list">
+          <article v-for="group in importGroups" :key="group.key" class="st-rc-transfer-group">
+            <header class="st-rc-transfer-group-head">
+              <el-checkbox
+                :model-value="isImportGroupAll(group)"
+                :indeterminate="isImportGroupPartial(group)"
+                :disabled="importGroupSelectableItems(group).length === 0"
+                :aria-label="t('选择分组 {name}', { name: group.sourceGroup || t('未命名分组') })"
+                @change="(value: unknown) => toggleImportGroup(group, Boolean(value))"
+              />
+              <button
+                type="button"
+                class="st-rc-transfer-group-toggle"
+                :aria-expanded="group.expanded"
+                @click="group.expanded = !group.expanded"
+              >
+                <ChevronRight class="h-4 w-4 shrink-0 transition-transform" :class="{ 'rotate-90': group.expanded }" aria-hidden="true" />
+                <span class="st-rc-transfer-group-name">{{ group.sourceGroup || t("未命名分组") }}</span>
+                <span class="st-rc-transfer-group-count">
+                  {{ t("{selected} / {total} 项", { selected: importGroupSelectedCount(group), total: group.items.length }) }}
+                </span>
+              </button>
+            </header>
+            <div class="st-rc-transfer-destination">
+              <div class="st-rc-transfer-destination-row">
+                <span class="st-label !mb-0">{{ t("导入到") }}</span>
+                <UiSelect
+                  :model-value="group.destinationMode"
+                  :options="importDestinationOptions(group)"
+                  :aria-label="t('目标分组')"
+                  @update:model-value="(value: string) => (group.destinationMode = value)"
+                />
+                <el-input
+                  v-if="group.destinationMode === 'new'"
+                  v-model="group.customDestination"
+                  maxlength="40"
+                  :placeholder="t('输入新分组名称')"
+                  :aria-label="t('新分组名称')"
+                />
+              </div>
+              <p class="st-hint !mb-0">{{ importDestinationHint(group) }}</p>
+            </div>
+            <ul v-if="group.expanded" class="st-rc-transfer-items">
+              <li v-for="item in group.items" :key="item.key" class="st-rc-transfer-item" :class="{ 'is-invalid': Boolean(importItemError(item)) }">
+                <el-checkbox
+                  :model-value="item.selected"
+                  :disabled="Boolean(importItemError(item))"
+                  :aria-label="t('选择 {label}', { label: item.label || t('未命名配置') })"
+                  @change="(value: unknown) => toggleImportItem(item, Boolean(value))"
+                />
+                <div class="st-rc-transfer-item-main">
+                  <div class="st-rc-transfer-item-title">
+                    <span class="st-rc-transfer-item-label">{{ item.label || t("未命名配置") }}</span>
+                    <el-tag v-if="item.isDefault" class="st-pill st-pill--compact">{{ t("默认") }}</el-tag>
+                    <span v-for="(tag, tagIndex) in item.tags" :key="tagIndex" class="st-rc-tag" :style="tagStyle(tag.color)">{{ tag.text }}</span>
+                    <el-tag
+                      v-if="importItemAction(item) !== 'unselected'"
+                      class="st-pill st-pill--compact"
+                      :class="importActionClass(importItemAction(item))"
+                    >
+                      {{ importActionLabel(importItemAction(item)) }}
+                    </el-tag>
+                  </div>
+                  <p class="st-rc-transfer-item-url mono">{{ item.url || t("未填写地址") }}</p>
+                  <p v-if="importItemError(item)" class="st-field-error st-rc-transfer-item-error" role="alert">{{ importItemError(item) }}</p>
+                </div>
+              </li>
+            </ul>
+          </article>
+        </div>
+        <div class="st-rc-transfer-options">
+          <div>
+            <p class="st-label">{{ t("重复项处理") }}</p>
+            <div class="st-rc-transfer-radio-group">
+              <label class="st-rc-transfer-radio">
+                <input v-model="importConflictMode" type="radio" value="skip" />
+                <span>{{ t("跳过已存在（同分组同地址）") }}</span>
+              </label>
+              <label class="st-rc-transfer-radio">
+                <input v-model="importConflictMode" type="radio" value="overwrite" />
+                <span>{{ t("覆盖已有项（更新名称、标签与默认标记）") }}</span>
+              </label>
+              <label class="st-rc-transfer-radio">
+                <input v-model="importConflictMode" type="radio" value="append" />
+                <span>{{ t("仍然追加为重复项") }}</span>
+              </label>
+            </div>
+          </div>
+          <label class="st-rc-transfer-apply-default">
+            <input v-model="importApplyDefault" type="checkbox" />
+            <span>
+              <span class="text-xs font-medium text-ink">{{ t("应用导入文件中的默认配置标记") }}</span>
+              <small class="st-hint !mb-0 !mt-0.5">{{ t("仅保留一个默认项；取消勾选时保留现有默认配置。") }}</small>
+            </span>
+          </label>
+        </div>
+        <p v-if="importPlan.projected > REMOTE_CONFIG_MAX_ITEMS" class="st-field-error" role="alert">
+          {{ t("导入后将超过最多 {count} 项（当前 {current} 项，预计 {projected} 项），请减少选中项或使用跳过/覆盖。", { count: REMOTE_CONFIG_MAX_ITEMS, current: form.remoteConfigs.length, projected: importPlan.projected }) }}
+        </p>
+      </div>
+      <template #footer>
+        <template v-if="importStep === 'pick'">
+          <span class="st-rc-transfer-foot-summary">{{ t("解析后将先进入预览，不会直接修改配置。") }}</span>
+          <UiButton type="button" variant="quiet" size="sm" @click="closeImportDialog">{{ t("取消") }}</UiButton>
+          <UiButton type="button" variant="primary" size="sm" :disabled="!importPasteText.trim()" @click="parseImportText">
+            {{ t("解析并预览") }}
+          </UiButton>
+        </template>
+        <template v-else>
+          <span class="st-rc-transfer-foot-summary">
+            {{ t("已选 {selected} 项 · 将导入 {imported} 项", { selected: importPlan.selected, imported: importPlan.imported }) }}
+          </span>
+          <UiButton type="button" variant="quiet" size="sm" @click="closeImportDialog">{{ t("取消") }}</UiButton>
+          <UiButton
+            type="button"
+            variant="primary"
+            size="sm"
+            :disabled="importPlan.imported <= 0 || importPlan.projected > REMOTE_CONFIG_MAX_ITEMS"
+            @click="applyImport"
+          >
+            {{ t("导入选中项（{count}）", { count: importPlan.imported }) }}
+          </UiButton>
+        </template>
       </template>
     </UiDialog>
 
@@ -2479,6 +3322,237 @@ onMounted(() => {
   line-height: 1.55;
 }
 
+.st-rc-transfer {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+.st-rc-transfer-toolbar {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+.st-rc-transfer-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+.st-rc-transfer-empty {
+  margin: 0;
+  padding: 24px 12px;
+  border: 1px dashed var(--st-line-2);
+  border-radius: 10px;
+  background: var(--st-bg-soft);
+  color: var(--st-ink-3);
+  font-size: 12px;
+  text-align: center;
+}
+.st-rc-transfer-group {
+  overflow: hidden;
+  border: 1px solid var(--st-line);
+  border-radius: 10px;
+  background: var(--st-bg-soft);
+}
+.st-rc-transfer-group-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 8px 10px;
+}
+.st-rc-transfer-group-head :deep(.el-checkbox) {
+  flex: none;
+  margin-right: 0;
+}
+.st-rc-transfer-group-toggle {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  min-height: 34px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--st-ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.st-rc-transfer-group-toggle:focus-visible {
+  outline: 2px solid var(--st-brand);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+.st-rc-transfer-group-name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--st-ink);
+  font-size: 13px;
+  font-weight: 650;
+}
+.st-rc-transfer-group-count {
+  flex: none;
+  margin-left: auto;
+  color: var(--st-ink-3);
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+.st-rc-transfer-destination {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px 10px;
+  border-top: 1px solid var(--st-line);
+  background: var(--st-bg);
+}
+.st-rc-transfer-destination-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.st-rc-transfer-destination-row .st-el-select {
+  flex: 1 1 220px;
+  min-width: 0;
+}
+.st-rc-transfer-destination-row .el-input {
+  flex: 1 1 180px;
+  min-width: 0;
+}
+.st-rc-transfer-items {
+  margin: 0;
+  padding: 0;
+  border-top: 1px solid var(--st-line);
+  background: var(--st-bg);
+  list-style: none;
+}
+.st-rc-transfer-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  min-width: 0;
+  padding: 9px 10px;
+  border-top: 1px solid var(--st-line);
+}
+.st-rc-transfer-item:first-child {
+  border-top: 0;
+}
+.st-rc-transfer-item.is-invalid {
+  background: color-mix(in srgb, var(--st-danger, #dc2626) 6%, transparent);
+}
+.st-rc-transfer-item > :deep(.el-checkbox) {
+  flex: none;
+  height: 24px;
+  margin-right: 0;
+}
+.st-rc-transfer-item-main {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.st-rc-transfer-item-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px 6px;
+  min-width: 0;
+}
+.st-rc-transfer-item-label {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--st-ink);
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+.st-rc-transfer-item-url {
+  margin: 0;
+  color: var(--st-ink-3);
+  font-size: 11px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.st-rc-transfer-item-error {
+  margin: 0;
+  font-size: 11px;
+}
+.st-rc-transfer-drop {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 20px 14px;
+  border: 1px dashed var(--st-line-2);
+  border-radius: 12px;
+  background: var(--st-bg-soft);
+  text-align: center;
+  transition:
+    border-color var(--st-t-fast) var(--st-ease),
+    background-color var(--st-t-fast) var(--st-ease);
+}
+.st-rc-transfer-drop.is-dragging {
+  border-color: var(--st-brand-line);
+  background: var(--st-brand-soft);
+}
+.st-rc-transfer-options {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--st-line);
+  border-radius: 10px;
+  background: var(--st-bg-soft);
+}
+.st-rc-transfer-radio-group {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.st-rc-transfer-radio,
+.st-rc-transfer-apply-default {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  min-height: 30px;
+  padding: 3px 0;
+  color: var(--st-ink-2);
+  font-size: 12px;
+  line-height: 1.5;
+  cursor: pointer;
+}
+.st-rc-transfer-radio input,
+.st-rc-transfer-apply-default input {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin-top: 2px;
+  accent-color: var(--st-brand);
+}
+.st-rc-transfer-apply-default small {
+  display: block;
+}
+.st-rc-transfer-foot-summary {
+  margin-right: auto;
+  color: var(--st-ink-3);
+  font-size: 11.5px;
+  line-height: 1.45;
+  text-align: left;
+}
+@media (min-width: 640px) {
+  .st-rc-transfer-drop {
+    flex-direction: row;
+    text-align: left;
+  }
+}
+
 @media (max-width: 1023px) {
   .st-brand-editor {
     grid-template-columns: minmax(0, 1fr);
@@ -2583,6 +3657,48 @@ onMounted(() => {
     flex: 1 1 150px;
     width: auto;
     min-width: 0;
+  }
+  .st-remote-toolbar .st-btn {
+    min-height: 36px;
+  }
+  .st-rc-transfer :deep(.st-btn) {
+    min-height: 36px;
+  }
+  .st-rc-transfer-group-head {
+    padding: 8px;
+  }
+  .st-rc-transfer-group-head :deep(.el-checkbox),
+  .st-rc-transfer-item > :deep(.el-checkbox) {
+    display: inline-flex;
+    align-items: center;
+    height: 36px;
+    min-width: 32px;
+  }
+  .st-rc-transfer-group-toggle {
+    min-height: 36px;
+  }
+  .st-rc-transfer-group-count {
+    font-size: 11px;
+  }
+  .st-rc-transfer-destination-row .st-label {
+    width: 100%;
+  }
+  .st-rc-transfer-destination-row .st-el-select,
+  .st-rc-transfer-destination-row .el-input {
+    flex-basis: 100%;
+  }
+  .st-rc-transfer-item {
+    padding: 10px 8px;
+  }
+  .st-rc-transfer-drop {
+    padding: 16px 12px;
+  }
+  .st-rc-transfer-radio,
+  .st-rc-transfer-apply-default {
+    min-height: 36px;
+  }
+  .st-rc-transfer-foot-summary {
+    display: none;
   }
   .st-rc-groups .st-rc-group-btn.el-button {
     min-height: 40px;
