@@ -25,6 +25,7 @@ import {
   ArrowDown,
   ArrowUp,
   Camera,
+  ChevronDown,
   ChevronRight,
   Download,
   FileJson,
@@ -38,6 +39,7 @@ import {
   RefreshCw,
   RotateCcw,
   Search,
+  SlidersHorizontal,
   Star,
   Tag,
   Trash2,
@@ -62,11 +64,13 @@ import UiSwitch from "./ui/UiSwitch.vue";
 
 const props = defineProps<{
   version?: string;
+  focusSection?: "" | "shortlink";
 }>();
 
 const emit = defineEmits<{
   notify: [msg: string, tone?: "ok" | "err"];
   dirtyChange: [dirty: boolean, count: number];
+  focusConsumed: [];
 }>();
 
 const {
@@ -83,6 +87,19 @@ const loadError = ref("");
 const saving = ref(false);
 const fieldErrors = reactive<Record<string, string>>({});
 const saveError = ref("");
+
+const PUBLIC_SERVICE_SWITCHES = [
+  "publicPageEnabled",
+  "publicConvertEnabled",
+  "shortLinkEnabled",
+  "publicAggregationEnabled",
+  "publicRulesEnabled",
+] as const;
+const moreSettingsOpen = ref(false);
+const publicServiceEnabledCount = computed(
+  () => PUBLIC_SERVICE_SWITCHES.filter((key) => Boolean(form[key])).length,
+);
+let focusSectionTimer: number | null = null;
 
 const VALIDATED_FIELDS = [
   "brandName",
@@ -125,13 +142,55 @@ watch(
   { deep: true },
 );
 
+function revealDelayMs() {
+  return window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? 0 : 360;
+}
+
 async function scrollToFirstError() {
   await nextTick();
   const formEl = document.getElementById("public-page-form");
   const target = formEl?.querySelector<HTMLElement>(".st-field-invalid, .st-field-error");
   if (!target) return;
+  if (!moreSettingsOpen.value && target.closest("#public-more-settings")) {
+    moreSettingsOpen.value = true;
+    await nextTick();
+    await new Promise<void>((resolve) => window.setTimeout(resolve, revealDelayMs()));
+  }
   target.scrollIntoView({ block: "center", behavior: "smooth" });
 }
+
+function clearFocusSectionTimer() {
+  if (focusSectionTimer === null) return;
+  window.clearTimeout(focusSectionTimer);
+  focusSectionTimer = null;
+}
+
+function focusRequestedSection() {
+  if (!props.focusSection || !loaded.value) return;
+  if (props.focusSection === "shortlink") {
+    moreSettingsOpen.value = true;
+    emit("focusConsumed");
+    void nextTick(() => {
+      clearFocusSectionTimer();
+      focusSectionTimer = window.setTimeout(() => {
+        focusSectionTimer = null;
+        document
+          .getElementById("public-shortlink")
+          ?.scrollIntoView({ block: "center", behavior: "smooth" });
+      }, revealDelayMs());
+    });
+    return;
+  }
+  emit("focusConsumed");
+}
+
+watch(
+  [() => props.focusSection, loaded],
+  ([section, isLoaded]) => {
+    if (section && isLoaded) focusRequestedSection();
+  },
+  { immediate: true },
+);
 
 const brandIconProcessing = ref(false);
 const brandIconDragging = ref(false);
@@ -808,7 +867,10 @@ watch(
   { immediate: true },
 );
 
-onBeforeUnmount(() => emit("dirtyChange", false, 0));
+onBeforeUnmount(() => {
+  clearFocusSectionTimer();
+  emit("dirtyChange", false, 0);
+});
 
 async function loadSettings() {
   loadingSettings.value = true;
@@ -1585,64 +1647,6 @@ onMounted(() => {
           class="st-el-alert lg:col-span-2"
         />
 
-        <section id="public-services" class="st-card st-settings-section lg:col-span-2">
-          <header class="st-settings-section-head">
-            <div class="st-settings-head-main">
-              <span class="st-head-icon st-head-icon--blue"><Power class="h-3.5 w-3.5" /></span>
-              <h3>{{ t("公开服务") }}</h3>
-            </div>
-          </header>
-          <div class="st-settings-section-body">
-            <p class="st-hint !mt-0">
-              {{ t("控制公网监听端口上的公开入口；关闭后对应入口统一返回 404 页面，不影响后台管理。") }}
-            </p>
-            <div class="mt-3 flex items-start justify-between gap-4">
-              <div class="min-w-0">
-                <h4 class="st-settings-block-title">{{ t("公开转换页") }}</h4>
-                <p class="st-settings-block-desc">
-                  {{ t("控制公开首页、/ui/* 资源与公开配置接口；关闭后这些入口统一返回 404，订阅转换接口不受影响。") }}
-                </p>
-              </div>
-              <UiSwitch v-model="form.publicPageEnabled" :label="t('启用公开转换页')" />
-            </div>
-            <div class="flex items-start justify-between gap-4 border-t border-line pt-3.5">
-              <div class="min-w-0">
-                <h4 class="st-settings-block-title">{{ t("订阅转换接口") }}</h4>
-                <p class="st-settings-block-desc">
-                  {{ t("控制 /sub、/convert 等公开转换接口；关闭后这些接口以及依赖转换的短链入口均返回 404。") }}
-                </p>
-              </div>
-              <UiSwitch v-model="form.publicConvertEnabled" :label="t('启用订阅转换接口')" />
-            </div>
-            <div class="flex items-start justify-between gap-4 border-t border-line pt-3.5">
-              <div class="min-w-0">
-                <h4 class="st-settings-block-title">{{ t("短链服务") }}</h4>
-                <p class="st-settings-block-desc">
-                  {{ t("控制短链访问与公开短链创建；关闭后相关入口返回 404，已生成的短链记录仍会保留。") }}
-                </p>
-              </div>
-              <UiSwitch v-model="form.shortLinkEnabled" :label="t('启用短链服务')" />
-            </div>
-            <div class="flex items-start justify-between gap-4 border-t border-line pt-3.5">
-              <div class="min-w-0">
-                <h4 class="st-settings-block-title">{{ t("聚合订阅") }}</h4>
-                <p class="st-settings-block-desc">
-                  {{ t("控制 /agg/* 私有聚合订阅链接；关闭后聚合订阅入口返回 404，订阅源与分组配置仍会保留。") }}
-                </p>
-              </div>
-              <UiSwitch v-model="form.publicAggregationEnabled" :label="t('启用聚合订阅')" />
-            </div>
-            <div class="flex items-start justify-between gap-4 border-t border-line pt-3.5">
-              <div class="min-w-0">
-                <h4 class="st-settings-block-title">{{ t("规则发布") }}</h4>
-                <p class="st-settings-block-desc">
-                  {{ t("控制 /rules/* 规则配置与规则集发布链接；关闭后这些入口返回 404，已发布规则内容仍会保留。") }}
-                </p>
-              </div>
-              <UiSwitch v-model="form.publicRulesEnabled" :label="t('启用规则发布')" />
-            </div>
-          </div>
-        </section>
         <section id="public-brand" class="st-card st-settings-section lg:col-span-2">
           <header class="st-settings-section-head">
             <div class="st-settings-head-main">
@@ -1981,110 +1985,232 @@ onMounted(() => {
           </div>
         </section>
 
-        <section id="public-shortlink" class="st-card st-settings-section lg:col-span-2">
-          <header class="st-settings-section-head">
-            <div class="st-settings-head-main">
-              <span class="st-head-icon st-head-icon--blue"><Link2 class="h-3.5 w-3.5" /></span>
-              <h3>{{ t("短链") }}</h3>
+        <section
+          id="public-more-settings"
+          class="st-card st-settings-section st-more-settings lg:col-span-2"
+        >
+          <header class="st-settings-section-head st-more-settings-head">
+            <div class="st-more-settings-title">
+              <div class="st-settings-head-main">
+                <span class="st-head-icon st-head-icon--blue">
+                  <SlidersHorizontal class="h-3.5 w-3.5" />
+                </span>
+                <div class="min-w-0">
+                  <h3>{{ t("更多设置") }}</h3>
+                  <p class="st-more-settings-desc">{{ t("公开服务、短链与页脚版本标识") }}</p>
+                </div>
+              </div>
+              <el-tag
+                v-if="publicServiceEnabledCount < PUBLIC_SERVICE_SWITCHES.length"
+                class="st-pill st-pill--compact st-pill--warn st-more-settings-status"
+              >
+                {{
+                  t("公开服务 {enabled}/{total} 已开启", {
+                    enabled: publicServiceEnabledCount,
+                    total: PUBLIC_SERVICE_SWITCHES.length,
+                  })
+                }}
+              </el-tag>
             </div>
+            <UiButton
+              type="button"
+              variant="quiet"
+              size="sm"
+              class="st-more-settings-toggle"
+              :aria-expanded="moreSettingsOpen"
+              aria-controls="public-more-settings-body"
+              @click="moreSettingsOpen = !moreSettingsOpen"
+            >
+              {{ moreSettingsOpen ? t("收起设置") : t("展开设置") }}
+              <ChevronDown
+                class="h-3.5 w-3.5 transition-transform duration-300 ease-out"
+                :class="{ 'rotate-180': moreSettingsOpen }"
+                aria-hidden="true"
+              />
+            </UiButton>
           </header>
-          <div class="st-settings-section-body">
-            <p class="st-hint !mt-0">
-              {{ t("短链服务总开关位于上方「公开服务」中；关闭后公开创建接口与短链访问均返回 404。") }}
-            </p>
-            <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <div>
-                <label class="st-label st-label--required">{{ t("默认有效期（天）") }}</label>
-                <el-input-number
-                  v-model="form.shortLinkDefaultTtlDays"
-                  :aria-label="t('短链默认有效期（天）')"
-                  :min="1"
-                  :max="3650"
-                  class="st-el-number mono"
-                  :class="{ 'st-field-invalid': Boolean(fieldErrors.shortLinkDefaultTtlDays) }"
-                  :aria-invalid="Boolean(fieldErrors.shortLinkDefaultTtlDays)"
-                />
-                <p v-if="fieldErrors.shortLinkDefaultTtlDays" class="st-field-error" role="alert">
-                  {{ fieldErrors.shortLinkDefaultTtlDays }}
-                </p>
-                <p v-else class="st-hint">
-                  {{ t("默认 90 天（约 3 个月），只对新建短链生效，单条短链可单独设置") }}
-                </p>
-              </div>
-              <div>
-                <label class="st-label st-label--required">{{ t("公开创建频率上限（次/分钟/IP）") }}</label>
-                <el-input-number
-                  v-model="form.shortLinkCreatePerMinute"
-                  :aria-label="t('公开创建短链频率上限（次/分钟/IP）')"
-                  :min="1"
-                  :max="1000"
-                  class="st-el-number mono"
-                  :class="{ 'st-field-invalid': Boolean(fieldErrors.shortLinkCreatePerMinute) }"
-                  :aria-invalid="Boolean(fieldErrors.shortLinkCreatePerMinute)"
-                />
-                <p v-if="fieldErrors.shortLinkCreatePerMinute" class="st-field-error" role="alert">
-                  {{ fieldErrors.shortLinkCreatePerMinute }}
-                </p>
-                <p v-else class="st-hint">
-                  {{ t("每个 IP 每分钟在公开页生成短链的次数上限；访问短链仍受访问限流保护") }}
-                </p>
-              </div>
-              <div class="sm:col-span-2">
-                <label class="st-label">{{ t("公开访问地址（可选）") }}</label>
-                <el-input
-                  v-model="form.shortLinkPublicBaseUrl"
-                  :aria-label="t('公开访问地址')"
-                  class="mono"
-                  placeholder="https://sub.example.com"
-                  :class="{ 'st-field-invalid': Boolean(fieldErrors.shortLinkPublicBaseUrl) }"
-                  :aria-invalid="Boolean(fieldErrors.shortLinkPublicBaseUrl)"
-                />
-                <p v-if="fieldErrors.shortLinkPublicBaseUrl" class="st-field-error" role="alert">
-                  {{ fieldErrors.shortLinkPublicBaseUrl }}
-                </p>
-                <p v-else class="st-hint">
-                  {{ t("后台复制短链与规则发布地址时使用，填写协议、域名和可选端口即可，不要带路径；留空则短链复制相对路径、规则发布按当前公开域名生成") }}
-                </p>
-              </div>
-            </div>
-            <div class="flex items-start justify-between gap-4 border-t border-line pt-3.5">
-              <div>
-                <h4 class="st-settings-block-title">{{ t("访问自动续期") }}</h4>
-                <p class="st-settings-block-desc">
-                  {{ t("每次有效访问都会把过期时间顺延为当前时间加上短链有效天数，例如只剩 1 天时访问会重新变成 90 天") }}
-                </p>
-              </div>
-              <UiSwitch v-model="form.shortLinkSlidingRenewal" :label="t('访问自动续期')" />
-            </div>
-            <p class="st-hint">
-              {{ t("访问 /d/&lt;code&gt; 会直接走本站 /sub 的转换、防护、缓存和日志流程，日志里会同时记录短码与完整链接。") }}
-            </p>
-          </div>
-        </section>
+          <div
+            id="public-more-settings-body"
+            class="st-reveal"
+            :class="{ 'is-open': moreSettingsOpen }"
+            :inert="!moreSettingsOpen"
+            :aria-hidden="!moreSettingsOpen"
+          >
+            <div class="st-reveal__inner">
+              <div class="st-reveal__content st-more-settings-body">
+                <section id="public-services" class="st-more-block">
+                  <header class="st-more-block-head">
+                    <span class="st-head-icon st-head-icon--blue">
+                      <Power class="h-3.5 w-3.5" />
+                    </span>
+                    <div class="min-w-0">
+                      <h4>{{ t("公开服务") }}</h4>
+                      <p class="st-more-block-desc">
+                        {{ t("控制公网监听端口上的公开入口；关闭后对应入口统一返回 404 页面，不影响后台管理。") }}
+                      </p>
+                    </div>
+                  </header>
+                  <div class="st-more-switches">
+                    <div class="st-more-switch-row">
+                      <div class="min-w-0">
+                        <h5 class="st-settings-block-title">{{ t("公开转换页") }}</h5>
+                        <p class="st-settings-block-desc">
+                          {{ t("控制公开首页、/ui/* 资源与公开配置接口；关闭后这些入口统一返回 404，订阅转换接口不受影响。") }}
+                        </p>
+                      </div>
+                      <UiSwitch v-model="form.publicPageEnabled" :label="t('启用公开转换页')" />
+                    </div>
+                    <div class="st-more-switch-row">
+                      <div class="min-w-0">
+                        <h5 class="st-settings-block-title">{{ t("订阅转换接口") }}</h5>
+                        <p class="st-settings-block-desc">
+                          {{ t("控制 /sub、/convert 等公开转换接口；关闭后这些接口以及依赖转换的短链入口均返回 404。") }}
+                        </p>
+                      </div>
+                      <UiSwitch v-model="form.publicConvertEnabled" :label="t('启用订阅转换接口')" />
+                    </div>
+                    <div class="st-more-switch-row">
+                      <div class="min-w-0">
+                        <h5 class="st-settings-block-title">{{ t("短链服务") }}</h5>
+                        <p class="st-settings-block-desc">
+                          {{ t("控制短链访问与公开短链创建；关闭后相关入口返回 404，已生成的短链记录仍会保留。") }}
+                        </p>
+                      </div>
+                      <UiSwitch v-model="form.shortLinkEnabled" :label="t('启用短链服务')" />
+                    </div>
+                    <div class="st-more-switch-row">
+                      <div class="min-w-0">
+                        <h5 class="st-settings-block-title">{{ t("聚合订阅") }}</h5>
+                        <p class="st-settings-block-desc">
+                          {{ t("控制 /agg/* 私有聚合订阅链接；关闭后聚合订阅入口返回 404，订阅源与分组配置仍会保留。") }}
+                        </p>
+                      </div>
+                      <UiSwitch v-model="form.publicAggregationEnabled" :label="t('启用聚合订阅')" />
+                    </div>
+                    <div class="st-more-switch-row">
+                      <div class="min-w-0">
+                        <h5 class="st-settings-block-title">{{ t("规则发布") }}</h5>
+                        <p class="st-settings-block-desc">
+                          {{ t("控制 /rules/* 规则配置与规则集发布链接；关闭后这些入口返回 404，已发布规则内容仍会保留。") }}
+                        </p>
+                      </div>
+                      <UiSwitch v-model="form.publicRulesEnabled" :label="t('启用规则发布')" />
+                    </div>
+                  </div>
+                </section>
 
-        <section id="public-version" class="st-card st-settings-section lg:col-span-2">
-          <header class="st-settings-section-head">
-            <div class="st-settings-head-main">
-              <span class="st-head-icon st-head-icon--cyan"><Tag class="h-3.5 w-3.5" /></span>
-              <h3>{{ t("页脚与版本标识") }}</h3>
-            </div>
-          </header>
-          <div class="st-settings-section-body">
-            <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <div>
-                <label class="st-label">{{ t("提供者名称") }}</label>
-                <el-input
-                  v-model="form.versionProvider"
-                  :aria-label="t('提供者名称')"
-                  maxlength="64"
-                  :placeholder="t('例如 mus')"
-                  class="mono"
-                />
-                <p class="st-hint">{{ t("留空则不显示提供者；保存后会同步更新公开页页脚和 /version 返回结果。") }}</p>
-              </div>
-              <div class="rounded-field border border-line bg-soft px-3.5 py-3">
-                <p class="text-[11px] tracking-[0.06em] text-ink-3">{{ t("当前 /version 返回") }}</p>
-                <code class="mono mt-1 block break-all text-[12px] text-ink">{{ versionPreview }}</code>
+                <section id="public-shortlink" class="st-more-block">
+                  <header class="st-more-block-head">
+                    <span class="st-head-icon st-head-icon--blue">
+                      <Link2 class="h-3.5 w-3.5" />
+                    </span>
+                    <div class="min-w-0">
+                      <h4>{{ t("短链") }}</h4>
+                      <p class="st-more-block-desc">
+                        {{ t("短链服务总开关位于「更多设置 → 公开服务」中；关闭后公开创建接口与短链访问均返回 404。") }}
+                      </p>
+                    </div>
+                  </header>
+                  <div class="st-more-block-body">
+                    <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                      <div>
+                        <label class="st-label st-label--required">{{ t("默认有效期（天）") }}</label>
+                        <el-input-number
+                          v-model="form.shortLinkDefaultTtlDays"
+                          :aria-label="t('短链默认有效期（天）')"
+                          :min="1"
+                          :max="3650"
+                          class="st-el-number mono"
+                          :class="{ 'st-field-invalid': Boolean(fieldErrors.shortLinkDefaultTtlDays) }"
+                          :aria-invalid="Boolean(fieldErrors.shortLinkDefaultTtlDays)"
+                        />
+                        <p v-if="fieldErrors.shortLinkDefaultTtlDays" class="st-field-error" role="alert">
+                          {{ fieldErrors.shortLinkDefaultTtlDays }}
+                        </p>
+                        <p v-else class="st-hint">
+                          {{ t("默认 90 天（约 3 个月），只对新建短链生效，单条短链可单独设置") }}
+                        </p>
+                      </div>
+                      <div>
+                        <label class="st-label st-label--required">{{ t("公开创建频率上限（次/分钟/IP）") }}</label>
+                        <el-input-number
+                          v-model="form.shortLinkCreatePerMinute"
+                          :aria-label="t('公开创建短链频率上限（次/分钟/IP）')"
+                          :min="1"
+                          :max="1000"
+                          class="st-el-number mono"
+                          :class="{ 'st-field-invalid': Boolean(fieldErrors.shortLinkCreatePerMinute) }"
+                          :aria-invalid="Boolean(fieldErrors.shortLinkCreatePerMinute)"
+                        />
+                        <p v-if="fieldErrors.shortLinkCreatePerMinute" class="st-field-error" role="alert">
+                          {{ fieldErrors.shortLinkCreatePerMinute }}
+                        </p>
+                        <p v-else class="st-hint">
+                          {{ t("每个 IP 每分钟在公开页生成短链的次数上限；访问短链仍受访问限流保护") }}
+                        </p>
+                      </div>
+                      <div class="sm:col-span-2">
+                        <label class="st-label">{{ t("公开访问地址（可选）") }}</label>
+                        <el-input
+                          v-model="form.shortLinkPublicBaseUrl"
+                          :aria-label="t('公开访问地址')"
+                          class="mono"
+                          placeholder="https://sub.example.com"
+                          :class="{ 'st-field-invalid': Boolean(fieldErrors.shortLinkPublicBaseUrl) }"
+                          :aria-invalid="Boolean(fieldErrors.shortLinkPublicBaseUrl)"
+                        />
+                        <p v-if="fieldErrors.shortLinkPublicBaseUrl" class="st-field-error" role="alert">
+                          {{ fieldErrors.shortLinkPublicBaseUrl }}
+                        </p>
+                        <p v-else class="st-hint">
+                          {{ t("后台复制短链与规则发布地址时使用，填写协议、域名和可选端口即可，不要带路径；留空则短链复制相对路径、规则发布按当前公开域名生成") }}
+                        </p>
+                      </div>
+                    </div>
+                    <div class="st-more-switch-row st-more-switch-row--divided">
+                      <div class="min-w-0">
+                        <h5 class="st-settings-block-title">{{ t("访问自动续期") }}</h5>
+                        <p class="st-settings-block-desc">
+                          {{ t("每次有效访问都会把过期时间顺延为当前时间加上短链有效天数，例如只剩 1 天时访问会重新变成 90 天") }}
+                        </p>
+                      </div>
+                      <UiSwitch v-model="form.shortLinkSlidingRenewal" :label="t('访问自动续期')" />
+                    </div>
+                    <p class="st-hint">
+                      {{ t("访问 /d/&lt;code&gt; 会直接走本站 /sub 的转换、防护、缓存和日志流程，日志里会同时记录短码与完整链接。") }}
+                    </p>
+                  </div>
+                </section>
+
+                <section id="public-version" class="st-more-block">
+                  <header class="st-more-block-head">
+                    <span class="st-head-icon st-head-icon--cyan">
+                      <Tag class="h-3.5 w-3.5" />
+                    </span>
+                    <div class="min-w-0">
+                      <h4>{{ t("页脚与版本标识") }}</h4>
+                    </div>
+                  </header>
+                  <div class="st-more-block-body">
+                    <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                      <div>
+                        <label class="st-label">{{ t("提供者名称") }}</label>
+                        <el-input
+                          v-model="form.versionProvider"
+                          :aria-label="t('提供者名称')"
+                          maxlength="64"
+                          :placeholder="t('例如 mus')"
+                          class="mono"
+                        />
+                        <p class="st-hint">{{ t("留空则不显示提供者；保存后会同步更新公开页页脚和 /version 返回结果。") }}</p>
+                      </div>
+                      <div class="rounded-field border border-line bg-soft px-3.5 py-3">
+                        <p class="text-[11px] tracking-[0.06em] text-ink-3">{{ t("当前 /version 返回") }}</p>
+                        <code class="mono mt-1 block break-all text-[12px] text-ink">{{ versionPreview }}</code>
+                      </div>
+                    </div>
+                  </div>
+                </section>
               </div>
             </div>
           </div>
@@ -2572,6 +2698,94 @@ onMounted(() => {
 </template>
 
 <style scoped>
+.st-more-settings-head {
+  flex-wrap: wrap;
+  gap: 10px;
+  border-bottom: 0;
+}
+.st-more-settings-title {
+  display: flex;
+  flex: 1 1 180px;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  min-width: 0;
+}
+.st-more-settings-desc {
+  margin: 1px 0 0;
+  color: var(--st-ink-3);
+  font-size: 11.5px;
+  line-height: 1.45;
+}
+.st-more-settings-status {
+  flex: none;
+}
+.st-more-settings-toggle.el-button.st-btn {
+  flex: none;
+  min-height: 32px;
+}
+.st-more-settings-body {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 16px;
+  border-top: 1px solid var(--st-line);
+}
+.st-more-block {
+  min-width: 0;
+}
+.st-more-block + .st-more-block {
+  padding-top: 16px;
+  border-top: 1px solid var(--st-line);
+}
+.st-more-block-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  min-width: 0;
+}
+.st-more-block-head .st-head-icon {
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
+}
+.st-more-block-head h4 {
+  margin: 0;
+  color: var(--st-ink);
+  font-family: var(--st-font-display);
+  font-size: 13.5px;
+  font-weight: 650;
+  line-height: 1.35;
+}
+.st-more-block-desc {
+  margin: 3px 0 0;
+  color: var(--st-ink-3);
+  font-size: 12px;
+  line-height: 1.55;
+}
+.st-more-block-body {
+  margin-top: 12px;
+}
+.st-more-switches {
+  margin-top: 6px;
+}
+.st-more-switch-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 12px 0;
+}
+.st-more-switch-row + .st-more-switch-row,
+.st-more-switch-row--divided {
+  border-top: 1px solid var(--st-line);
+}
+.st-more-switch-row:last-child {
+  padding-bottom: 0;
+}
+.st-more-switch-row--divided {
+  margin-top: 4px;
+}
 .st-brand-editor {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
@@ -3647,6 +3861,29 @@ onMounted(() => {
   }
 }
 @media (max-width: 639px) {
+  .st-more-settings-head {
+    row-gap: 8px;
+  }
+  .st-more-settings-toggle.el-button.st-btn {
+    min-height: 36px;
+  }
+  .st-more-settings-body {
+    gap: 12px;
+    padding: 12px;
+  }
+  .st-more-block + .st-more-block {
+    padding-top: 12px;
+  }
+  .st-more-block-head h4 {
+    font-size: 14px;
+  }
+  .st-more-block-body {
+    margin-top: 10px;
+  }
+  .st-more-switch-row {
+    gap: 12px;
+    padding: 12px 0;
+  }
   .st-rc-panel {
     height: clamp(460px, 68dvh, 660px);
   }

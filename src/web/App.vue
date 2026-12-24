@@ -223,6 +223,7 @@ function handleVisibilityChange() {
 
 const logPreset = ref<{ ip?: string; domain?: string; subId?: string; target?: string } | null>(null);
 const blacklistRef = ref<InstanceType<typeof BlacklistView> | null>(null);
+const publicFocusSection = ref<"" | "shortlink">("");
 
 const banModal = ref<{
   open: boolean;
@@ -379,6 +380,12 @@ function scrollToPasswordSection() {
 
 function goChangePassword() {
   selectTab("system", scrollToPasswordSection);
+}
+
+function openPublicShortLinkSettings() {
+  selectTab("public", () => {
+    publicFocusSection.value = "shortlink";
+  });
 }
 
 function handleBeforeUnload(event: BeforeUnloadEvent) {
@@ -731,7 +738,7 @@ onBeforeUnmount(() => {
             v-else-if="activeTab === 'shortlinks'"
             key="shortlinks"
             @notify="notify"
-            @open-public-settings="selectTab('public')"
+            @open-public-settings="openPublicShortLinkSettings"
           />
 
           <NodeMaskView
@@ -799,8 +806,10 @@ onBeforeUnmount(() => {
             v-else-if="activeTab === 'public'"
             key="public"
             :version="appVersion"
+            :focus-section="publicFocusSection"
             @notify="notify"
             @dirty-change="dirtyHandler('public')"
+            @focus-consumed="publicFocusSection = ''"
           />
 
           <SettingsView

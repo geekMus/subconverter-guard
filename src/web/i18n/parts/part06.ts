@@ -80,7 +80,7 @@ export const part06: Record<string, string> = {
   "还没有订阅源": "No sources yet",
   "还没有订阅源，请先到「订阅源」页添加。": "No sources yet. Add one on the Sources page first.",
   "还没有聚合分组": "No aggregate groups yet",
-  "还没有配置公开访问地址，目前会显示和复制相对路径；可以到「公开页配置 → 短链」填写完整域名。": "No public base URL is configured, so relative paths are displayed and copied. Set a full domain under \"Public Page Settings → Short Links\".",
+  "还没有配置公开访问地址，目前会显示和复制相对路径；可以到「公开页配置 → 更多设置 → 短链」填写完整域名。": "No public base URL is configured, so relative paths are displayed and copied. Set a full domain under \"Public Page Settings → More Settings → Short Links\".",
   "还没有已完成的脱敏任务": "No completed masking tasks yet",
   "还有 {count} 项修改没有保存，离开后会丢失。": "{count} unsaved change will be lost if you leave.|{count} unsaved changes will be lost if you leave.",
   "还原": "Restore",

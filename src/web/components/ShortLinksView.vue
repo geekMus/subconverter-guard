@@ -758,7 +758,7 @@ onBeforeUnmount(() => {
                 :max="3650"
                 class="st-el-number mono"
               />
-              <p class="st-hint">{{ t("默认值来自「公开页配置 → 短链」；后续有效访问会按这个天数顺延。") }}</p>
+              <p class="st-hint">{{ t("默认值来自「公开页配置 → 更多设置 → 短链」；后续有效访问会按这个天数顺延。") }}</p>
             </div>
           </div>
           <div>
@@ -810,7 +810,7 @@ onBeforeUnmount(() => {
               </UiButton>
             </div>
             <p v-if="!publicBase" class="st-hint">
-              {{ t("还没有配置公开访问地址，目前会显示和复制相对路径；可以到「公开页配置 → 短链」填写完整域名。") }}
+              {{ t("还没有配置公开访问地址，目前会显示和复制相对路径；可以到「公开页配置 → 更多设置 → 短链」填写完整域名。") }}
             </p>
           </section>
 
