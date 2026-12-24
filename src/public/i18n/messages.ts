@@ -18,6 +18,7 @@ export const publicEnglishMessages: Record<string, string> = {
   "启用 UDP": "Enable UDP",
   "启用 XUDP": "Enable XUDP",
   "生成后显示": "Generated",
+  "仅生成短链时不展示完整订阅链接": "Full subscription URL is hidden when only generating a short link",
   "跳过证书验证": "Skip Certificate Verification",
   "远程设备": "Remote Device",
   "展开规则全文": "Expand Full Rules",

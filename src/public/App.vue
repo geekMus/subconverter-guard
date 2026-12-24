@@ -260,6 +260,9 @@ const shortRenewalHint = computed(() => {
     : t("固定 {days} 天，不自动续期", { days });
 });
 const outputReady = computed(() => Boolean(longUrl.value || shortUrl.value));
+const longPlaceholder = computed(() =>
+  shortUrl.value ? t("仅生成短链时不展示完整订阅链接") : t("生成后显示"),
+);
 
 function notify(message: string, tone: ToastTone = "ok") {
   ElMessage({
@@ -379,8 +382,9 @@ async function generateShort() {
       throw new Error(t("短链接生成失败，请稍后重试"));
     }
     const reused = data.reused === true;
-    longPath.value = path;
-    longUrl.value = `${origin}${path}`;
+    longPath.value = "";
+    longUrl.value = "";
+    clearCopyFeedback();
     shortPath.value = path;
     shortUrl.value = `${origin}${data.path}`;
     shortExpiresAt.value = typeof data.expiresAt === "number" ? data.expiresAt : null;
@@ -1171,7 +1175,7 @@ onMounted(async () => {
                     :class="{ 'is-placeholder': !longUrl }"
                     :aria-label="t('订阅链接')"
                     spellcheck="false"
-                  >{{ longUrl || t("生成后显示") }}</output>
+                  >{{ longUrl || longPlaceholder }}</output>
                   <el-button
                     class="pub-copy-btn"
                     :class="{ 'is-copied': isCopied('long') }"
