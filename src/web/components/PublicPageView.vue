@@ -2933,26 +2933,26 @@ onMounted(() => {
                   </span>
                 </button>
               </header>
-              <ul v-if="exportExpanded.includes(group.name)" class="st-transfer-items st-export-items">
-                <li
-                  v-for="entry in group.entries"
-                  :key="entry.index"
-                  class="st-transfer-item st-export-item"
-                  :class="{ 'is-unselected': !exportSelectedSet.has(entry.index) }"
-                >
-                  <el-checkbox
-                    :model-value="exportSelectedSet.has(entry.index)"
+              <ul v-if="exportExpanded.includes(group.name)" class="st-export-items">
+                <li v-for="entry in group.entries" :key="entry.index" class="st-export-item-row">
+                  <button
+                    type="button"
+                    class="st-export-item"
+                    :class="exportSelectedSet.has(entry.index) ? 'is-selected' : 'is-unselected'"
+                    role="checkbox"
+                    :aria-checked="exportSelectedSet.has(entry.index)"
                     :aria-label="t('选择 {label}', { label: entry.item.label })"
-                    @change="(value: unknown) => toggleExportItem(entry.index, Boolean(value))"
-                  />
-                  <div class="st-transfer-item-main">
-                    <div class="st-transfer-item-title">
-                      <span class="st-transfer-item-label">{{ entry.item.label }}</span>
-                      <el-tag v-if="entry.item.isDefault || entry.index === defaultIndex" class="st-pill st-pill--compact">{{ t("默认") }}</el-tag>
-                      <span v-for="(tag, tagIndex) in entry.item.tags ?? []" :key="tagIndex" class="st-rc-tag" :style="tagStyle(tag.color)">{{ tag.text }}</span>
-                    </div>
-                    <p class="st-transfer-item-url mono">{{ entry.item.url }}</p>
-                  </div>
+                    @click="toggleExportItem(entry.index, !exportSelectedSet.has(entry.index))"
+                  >
+                    <span class="st-export-item-main">
+                      <span class="st-export-item-title">
+                        <span class="st-export-item-label">{{ entry.item.label }}</span>
+                        <el-tag v-if="entry.item.isDefault || entry.index === defaultIndex" class="st-pill st-pill--compact">{{ t("默认") }}</el-tag>
+                        <span v-for="(tag, tagIndex) in entry.item.tags ?? []" :key="tagIndex" class="st-rc-tag" :style="tagStyle(tag.color)">{{ tag.text }}</span>
+                      </span>
+                      <span class="st-export-item-url mono" :title="entry.item.url">{{ entry.item.url }}</span>
+                    </span>
+                  </button>
                 </li>
               </ul>
             </article>
@@ -5871,6 +5871,10 @@ onMounted(() => {
 }
 .st-export-group .st-export-group-head :deep(.el-checkbox) {
   height: 34px;
+  --el-checkbox-border-radius: 3px;
+}
+.st-export-shell :deep(.el-checkbox__inner) {
+  border-radius: 3px;
 }
 .st-export-group .st-export-group-toggle {
   gap: 11px;
@@ -5992,19 +5996,92 @@ onMounted(() => {
     color: var(--st-ink-2);
   }
 }
-.st-export-group .st-export-items {
-  background: color-mix(in srgb, var(--st-bg-soft) 32%, var(--st-bg));
+.st-export-items {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 5px 6px 6px;
+  background: color-mix(in srgb, var(--st-bg-soft) 30%, var(--st-bg));
+  list-style: none;
 }
-.st-export-group .st-export-item {
-  gap: 10px;
-  padding: 10px 14px 10px 16px;
+.st-export-item-row {
+  min-width: 0;
+}
+.st-export-item {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  min-height: 46px;
+  padding: 7px 10px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background-color var(--st-t-fast) var(--st-ease),
+    box-shadow var(--st-t-fast) var(--st-ease);
+}
+.st-export-item.is-selected {
+  background: color-mix(in srgb, var(--st-brand-soft) 30%, var(--st-bg));
+}
+.st-export-item-main {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  transition: opacity 160ms var(--st-ease);
+}
+.st-export-item.is-selected .st-export-item-main {
+  opacity: 1;
+}
+.st-export-item.is-unselected .st-export-item-main {
+  opacity: 0.38;
+}
+.st-export-item-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+  min-width: 0;
+}
+.st-export-item-label {
+  min-width: 0;
+  color: var(--st-ink);
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+.st-export-item-url {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--st-ink-3);
+  font-size: 10.5px;
+  line-height: 1.4;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.st-export-item:focus-visible {
+  outline: 2px solid var(--st-brand);
+  outline-offset: -2px;
 }
 @media (hover: hover) and (pointer: fine) {
-  .st-export-group .st-export-item:hover {
-    background: color-mix(in srgb, var(--st-bg-soft) 68%, var(--st-bg));
+  .st-export-item.is-selected:hover {
+    background: color-mix(in srgb, var(--st-brand-soft) 52%, var(--st-bg));
   }
-  .st-export-group .st-export-item.is-unselected:hover {
-    background: color-mix(in srgb, var(--st-bg-soft) 45%, transparent);
+  .st-export-item.is-unselected:hover {
+    background: color-mix(in srgb, var(--st-bg-soft) 62%, var(--st-bg));
+  }
+  .st-export-item.is-unselected:hover .st-export-item-main {
+    opacity: 0.58;
   }
 }
 .st-export-foot-summary {
@@ -6369,8 +6446,19 @@ onMounted(() => {
     width: 26px;
     height: 26px;
   }
-  .st-export-group .st-export-item {
-    padding: 10px;
+  .st-export-items {
+    gap: 2px;
+    padding: 4px 5px 5px;
+  }
+  .st-export-item {
+    min-height: 48px;
+    padding: 7px 9px;
+  }
+  .st-export-item-label {
+    font-size: 13px;
+  }
+  .st-export-item-url {
+    font-size: 10.5px;
   }
   .st-import-source-tabs {
     grid-template-columns: minmax(0, 1fr);
