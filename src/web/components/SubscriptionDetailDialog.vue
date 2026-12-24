@@ -81,10 +81,22 @@ function banPayloadFor(item: SubscriptionInsight): { type: BlacklistType; patter
   return null;
 }
 
-function banInsight(item: SubscriptionInsight, reason = t("来自订阅统计")) {
+function banInsight(
+  item: SubscriptionInsight,
+  reason = t("来自订阅统计 {id}", { id: displayTitle(item) }),
+) {
   const payload = banPayloadFor(item);
   if (!payload) return;
   emit("quickBan", { ...payload, reason });
+}
+
+function banDetailUrl(url: string) {
+  if (!detailItem.value) return;
+  banFromDetail({
+    type: "url",
+    pattern: url,
+    reason: t("来自订阅统计 {id}", { id: displayTitle(detailItem.value) }),
+  });
 }
 
 function banFromDetail(payload: { type: BlacklistType; pattern: string; reason: string }) {
@@ -510,7 +522,7 @@ function onClosed() {
                 {{ isCopied(`detail-url:${u}`) ? t("已复制") : t("复制地址") }}
               </UiButton>
               <UiButton
-                @click="banFromDetail({ type: 'url', pattern: u, reason: t('来自订阅统计') })"
+                @click="banDetailUrl(u)"
                 variant="ghost"
                 size="sm"
                 class="h-7 px-2 text-[0.72rem] hover:text-danger"

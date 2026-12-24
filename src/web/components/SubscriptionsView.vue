@@ -319,7 +319,10 @@ function banPayloadFor(item: SubscriptionInsight): { type: BlacklistType; patter
   return null;
 }
 
-function banInsight(item: SubscriptionInsight, reason = t("来自订阅统计")) {
+function banInsight(
+  item: SubscriptionInsight,
+  reason = t("来自订阅统计 {id}", { id: displayTitle(item) }),
+) {
   const payload = banPayloadFor(item);
   if (!payload) return;
   emit("quickBan", { ...payload, reason });
