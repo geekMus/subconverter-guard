@@ -748,7 +748,7 @@
     gap: 8px;
   }
   .st-overview-trend .st-card-head-actions > div:first-child {
-    width: 128px;
+    width: 140px;
     flex: none;
   }
   .st-overview-trend .st-card-title {
@@ -824,7 +824,7 @@
     padding: 10px 12px;
   }
   .st-overview-trend .st-card-head-actions > div:first-child {
-    width: 118px;
+    width: 140px;
   }
 }
 

@@ -1332,3 +1332,74 @@
     display: contents;
   }
 }
+
+/* 下拉框与输入框右侧控件：整块区域可点击，图标在区域内居中 */
+.el-select__suffix {
+  align-self: stretch;
+  align-items: stretch;
+  justify-content: center;
+  gap: 0;
+  min-width: 32px;
+}
+
+.el-select__suffix > .el-select__caret {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: auto;
+  margin: 0;
+  border-radius: 6px;
+}
+
+.el-select__suffix > .el-select__clear:hover {
+  background: var(--st-bg-soft);
+  color: var(--st-ink);
+}
+
+.st-el-select .el-select__wrapper,
+.el-pagination.st-table-pagination .el-pagination__sizes .el-select__wrapper {
+  padding-right: 2px;
+}
+
+.el-pagination.st-table-pagination .el-pagination__sizes .el-select__suffix {
+  min-width: 26px;
+}
+
+.el-input__suffix {
+  align-self: stretch;
+}
+
+.el-input__suffix-inner {
+  height: 100%;
+  gap: 2px;
+}
+
+.el-input__suffix-inner > .el-input__icon:not(.el-input__validateIcon) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 100%;
+  margin-left: 0;
+  border-radius: 6px;
+}
+
+.el-input__suffix-inner > .el-input__icon:not(.el-input__validateIcon):hover {
+  background: var(--st-bg-soft);
+  color: var(--st-ink);
+}
+
+.el-input__wrapper:has(.el-input__suffix-inner > .el-input__icon) {
+  padding-right: 2px;
+}
+
+@media (max-width: 639px) {
+  .st-el-select .el-select__suffix {
+    min-width: 36px;
+  }
+
+  .el-input__suffix-inner > .el-input__icon:not(.el-input__validateIcon) {
+    width: 34px;
+  }
+}

@@ -180,7 +180,7 @@ const rankingGroups = computed(() => {
             <h2 class="st-card-title">{{ t("请求与拦截趋势") }}</h2>
           </div>
           <div class="st-card-head-actions">
-            <div class="w-[112px] shrink-0">
+            <div class="w-[140px] shrink-0">
               <UiSelect v-model="hoursValue" :options="OVERVIEW_RANGE_OPTIONS" :aria-label="t('概览统计时间范围')" />
             </div>
             <div class="st-chart-legend">

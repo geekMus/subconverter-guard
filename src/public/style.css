@@ -654,9 +654,63 @@ html.pub-textarea-resizing body {
   font-size: 14px;
 }
 
+.pub-field .el-select__wrapper {
+  padding-right: 4px;
+}
+
 .pub-field .el-select__caret {
   color: var(--pub-muted);
   font-size: 14px;
+}
+
+.pub-field .el-select__suffix {
+  align-self: stretch;
+  align-items: stretch;
+  justify-content: center;
+  gap: 0;
+  min-width: 40px;
+}
+
+.pub-field .el-select__suffix > .el-select__caret {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: auto;
+  margin: 0;
+  border-radius: 8px;
+}
+
+.pub-field .el-select__suffix > .el-select__clear:hover {
+  background: var(--pub-accent-fog);
+  color: var(--pub-accent-strong);
+}
+
+.pub-field .el-input__suffix {
+  align-self: stretch;
+}
+
+.pub-field .el-input__suffix-inner {
+  height: 100%;
+  gap: 2px;
+}
+
+.pub-field .el-input__suffix-inner > .el-input__icon:not(.el-input__validateIcon) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 100%;
+  margin-left: 0;
+  border-radius: 8px;
+}
+
+.pub-field .el-input__suffix-inner > .el-input__icon:not(.el-input__validateIcon):hover {
+  background: var(--pub-accent-fog);
+}
+
+.pub-field .el-input__wrapper:has(.el-input__suffix-inner > .el-input__icon) {
+  padding-right: 4px;
 }
 
 @media (hover: hover) and (pointer: fine) {

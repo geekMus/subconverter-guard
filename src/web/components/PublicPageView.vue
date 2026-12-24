@@ -2242,7 +2242,7 @@ onMounted(() => {
             v-else
             id="remote-config-group"
             v-model="configForm.group"
-            class="w-full"
+            class="st-el-select w-full"
             filterable
             allow-create
             default-first-option
