@@ -657,7 +657,7 @@ const PUBLIC_PAGE_TEMPLATE: &str = r##"<!doctype html>
     ::-webkit-scrollbar-track { background: transparent; }
     ::-webkit-scrollbar-thumb { border: 2px solid transparent; border-radius: 999px; background: var(--scroll-thumb); background-clip: padding-box; }
     @media (hover: hover) and (pointer: fine) {
-      ::-webkit-scrollbar-thumb:hover { background: var(--scroll-thumb-hover); }
+      ::-webkit-scrollbar-thumb:hover { background-color: var(--scroll-thumb-hover); }
     }
     ::-webkit-scrollbar-corner { background: transparent; }
     body {

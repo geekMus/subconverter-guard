@@ -309,12 +309,12 @@ html.dark {
   transition: background-color var(--st-t-fast) var(--st-ease);
 }
 .el-scrollbar__thumb:active {
-  background: var(--st-scrollbar-thumb-hover);
+  background-color: var(--st-scrollbar-thumb-hover);
   opacity: 1;
 }
 @media (hover: hover) and (pointer: fine) {
   .el-scrollbar__thumb:hover {
-    background: var(--st-scrollbar-thumb-hover);
+    background-color: var(--st-scrollbar-thumb-hover);
     opacity: 1;
   }
 }

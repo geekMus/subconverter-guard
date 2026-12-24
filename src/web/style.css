@@ -254,7 +254,7 @@
   }
   @media (hover: hover) and (pointer: fine){
     ::-webkit-scrollbar-thumb:hover {
-      background: var(--st-scrollbar-thumb-hover);
+      background-color: var(--st-scrollbar-thumb-hover);
     }
   }
   ::-webkit-scrollbar-corner {

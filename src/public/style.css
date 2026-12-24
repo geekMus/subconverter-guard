@@ -245,7 +245,7 @@ code {
 }
 @media (hover: hover) and (pointer: fine) {
   ::-webkit-scrollbar-thumb:hover {
-    background: var(--pub-scrollbar-thumb-hover);
+    background-color: var(--pub-scrollbar-thumb-hover);
   }
 }
 ::-webkit-scrollbar-corner {
@@ -279,12 +279,12 @@ code {
   transition: background-color 0.14s var(--pub-ease);
 }
 .el-scrollbar__thumb:active {
-  background: var(--pub-scrollbar-thumb-hover);
+  background-color: var(--pub-scrollbar-thumb-hover);
   opacity: 1;
 }
 @media (hover: hover) and (pointer: fine) {
   .el-scrollbar__thumb:hover {
-    background: var(--pub-scrollbar-thumb-hover);
+    background-color: var(--pub-scrollbar-thumb-hover);
     opacity: 1;
   }
 }
