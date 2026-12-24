@@ -1607,6 +1607,10 @@
     gap: 12px;
     align-items: stretch;
   }
+  /* 后端卡片不使用 auto-fit 拉满整行：保持响应式卡片宽度，数量少时也不横向拉伸。 */
+  .st-backends-grid {
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr));
+  }
   .st-backend-card {
     min-width: 0;
   }

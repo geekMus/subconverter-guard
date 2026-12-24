@@ -1191,7 +1191,7 @@ async function confirmDelete() {
     </section>
 
     <!-- Backend cards -->
-    <div v-if="backends.length > 0" class="st-auto-grid">
+    <div v-if="backends.length > 0" class="st-auto-grid st-backends-grid">
       <div v-for="b in backends" :key="b.id" class="st-card st-backend-card st-zone-card st-zone-card--teal flex flex-col p-4">
         <div class="flex items-start gap-2.5">
           <span class="st-head-icon st-head-icon--teal mt-2"><Server class="h-3.5 w-3.5" /></span>
