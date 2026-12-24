@@ -30,6 +30,7 @@
 `/sub`、`/sub2clashr`、`/surge2clash`、`/getprofile`、`/getruleset`、`/render`、`/convert`、`/qx-rewrite`、`/qx-script`（仅 `GET`/`HEAD`，支持 `OPTIONS` 预检）；以及本站短链 `/d/<code>`（仅 `GET`/`HEAD`，支持 `OPTIONS` 预检）；另外提供维护者自用的私有聚合订阅 `/agg/<token>`（仅 `GET`/`HEAD`，输出 Clash / Mihomo YAML，不出现在公开页与公开配置接口中）。
 
 - 转发时过滤 Cookie、Authorization 等请求头；请求 `target=auto` 时由网关按客户端 User-Agent 解析为具体格式（Clash 兼容 / Mihomo / FlClash / Stash 等 → `clash`，Sing-Box / Hiddify / Karing → `singbox`，Shadowrocket → `mixed`，V2Ray / v2rayN / v2rayNG → `v2ray`，Surge 5/6 → `surge&ver=5`（旧主版本保留对应 `ver`），Loon → `loon`，Quantumult X → `quanx`，旧 Quantumult → `quan`，Surfboard → `surfboard`，无法识别或浏览器 UA 默认 `clash`），避免依赖 subconverter 有限的 UA 猜测返回 `Invalid target!`；浏览器类 User-Agent（`Mozilla/...`）转发时替换为 `clash-verge/v2.6.0`，其他 UA 原样透传。
+- 为修复外部远程配置模板的地区分组正则与节点命名不一致（例如模板仅匹配大写 `US` 而节点名为小写 `us`、或模板注释掉日本分组）导致客户端节点已显示国旗但具体地区分组为空或仅含 `DIRECT` 的问题：转发成功且 `target` 为 `clash` / `clashr`（含 `target=auto` 解析结果）时，网关按节点名前导国旗 emoji 与大小写不敏感的地区词（带 ASCII 词边界）识别节点地区，对已有地区分组补全缺失成员，仅有 `DIRECT` 占位时替换为匹配节点，保留其余成员、顺序与 `use` / `filter` 等动态分组；当请求使用后台当前默认远程配置且模板已包含地区分组时，还会为已识别但模板未定义的地区补建地区分组（沿用现有地区分组的类型 / 测速参数，命名如 `🇯🇵 日本节点`）并加入引用多个地区组的主选择组，不修改仅引用单个地区组的专用选择组、规则目标与自定义模板的原有分组布局。
 - 上游返回 `400 No nodes were found!` 时，GET/HEAD 请求自动重试最多 3 次，不计入后端失败，并在日志中记录 `empty_nodes` 尝试。
 - `/get`、`/getlocal` 不对外暴露；`/readconf`、`/updateconf`、`/refreshrules`、`/flushcache` 在公网端口一律返回 403。
 - `/version` 由本服务直接生成（不访问上游，`text/plain`，`Cache-Control: no-store`）：默认 `subgate v<版本号>`；后台「公开页 → 页脚与版本标识」保存提供者名称后返回 `subgate v<版本号> provided by <名称>`，环境变量 `VERSION_PROVIDER` 仅作初始默认值。

@@ -997,6 +997,53 @@ fn mask_block_response(
         .unwrap()
 }
 
+fn query_target_lower(query_raw: &str) -> String {
+    form_urlencoded::parse(query_raw.as_bytes())
+        .find(|(key, _)| key.eq_ignore_ascii_case("target"))
+        .map(|(_, value)| value.trim().to_ascii_lowercase())
+        .unwrap_or_default()
+}
+
+fn is_default_remote_config(
+    requested: &str,
+    configs: &[crate::models::RemoteConfigItem],
+) -> bool {
+    let requested = requested.trim();
+    if requested.is_empty() {
+        return false;
+    }
+    configs
+        .iter()
+        .find(|item| item.is_default)
+        .or_else(|| configs.first())
+        .is_some_and(|item| item.url.trim() == requested)
+}
+
+fn allow_create_region_groups(state: &AppState, parsed: &ParsedSubRequest) -> bool {
+    let settings = state.get_settings();
+    is_default_remote_config(&parsed.config_url, &settings.remote_configs)
+}
+
+fn apply_region_group_repair(response: &mut CachedResponse, query_raw: &str, allow_create: bool) {
+    if !(200..300).contains(&response.status) || response.body.is_empty() {
+        return;
+    }
+    let target = query_target_lower(query_raw);
+    if !matches!(target.as_str(), "clash" | "clashr") {
+        return;
+    }
+    let Some(repaired) = crate::region_groups::repair_clash_yaml(&response.body, allow_create)
+    else {
+        return;
+    };
+    response.body = Bytes::from(repaired);
+    response.headers.retain(|(key, _)| {
+        !matches!(
+            key.to_ascii_lowercase().as_str(),
+            "content-encoding" | "content-md5" | "digest" | "etag" | "last-modified"
+        )
+    });
+}
 #[allow(clippy::too_many_arguments)]
 async fn dispatch_with_optional_mask(
     state: &AppState,
@@ -1012,6 +1059,7 @@ async fn dispatch_with_optional_mask(
     mask_enabled: bool,
     short_code: Option<&str>,
 ) -> DispatchResult {
+    let allow_create = allow_create_region_groups(state, parsed);
     if mask_enabled && path == crate::node_mask::MASK_SUPPORTED_PATH {
         let mut masked = match crate::node_mask::prepare_masked_request(
             state,
@@ -1061,6 +1109,7 @@ async fn dispatch_with_optional_mask(
                 return result;
             }
             masked.finish_success();
+            apply_region_group_repair(&mut result.response, query_raw, allow_create);
         } else {
             let reason = result
                 .error_detail
@@ -1070,7 +1119,7 @@ async fn dispatch_with_optional_mask(
         }
         return result;
     }
-    dispatch_upstream(
+    let mut result = dispatch_upstream(
         state,
         method,
         path,
@@ -1082,7 +1131,11 @@ async fn dispatch_with_optional_mask(
         pinned_backend,
         sel_ctx,
     )
-    .await
+    .await;
+    if result.from_upstream && (200..300).contains(&result.response.status) {
+        apply_region_group_repair(&mut result.response, query_raw, allow_create);
+    }
+    result
 }
 
 pub async fn handle_guarded_proxy(
@@ -1609,6 +1662,85 @@ mod tests {
             super::build_request_url(&bad, "/sub", "a=1", false),
             "/sub?a=1"
         );
+    }
+
+    #[test]
+    fn create_missing_region_groups_only_for_default_remote_config() {
+        use crate::models::RemoteConfigItem;
+        let item = |url: &str, is_default: bool| RemoteConfigItem {
+            group: "g".into(),
+            label: url.into(),
+            url: url.into(),
+            tags: Vec::new(),
+            is_default,
+        };
+        let fallback = vec![item("https://cfg.example/a.ini", false), item("https://cfg.example/b.ini", false)];
+        assert!(super::is_default_remote_config(" https://cfg.example/a.ini ", &fallback));
+        assert!(!super::is_default_remote_config("https://cfg.example/b.ini", &fallback));
+        assert!(!super::is_default_remote_config("", &fallback));
+        assert!(!super::is_default_remote_config("https://cfg.example/a.ini", &[]));
+        let explicit = vec![item("https://cfg.example/a.ini", false), item("https://cfg.example/b.ini", true)];
+        assert!(super::is_default_remote_config("https://cfg.example/b.ini", &explicit));
+        assert!(!super::is_default_remote_config("https://cfg.example/a.ini", &explicit));
+    }
+    #[test]
+    fn region_group_repair_is_target_gated_and_refreshes_headers() {
+        let yaml = r#"proxies:
+  - name: "🇭🇰 net-hk-01"
+    type: vless
+proxy-groups:
+  - name: "🚀 节点选择"
+    type: select
+    proxies: ["🇭🇰 香港节点", "DIRECT"]
+  - name: "🇭🇰 香港节点"
+    type: url-test
+    proxies: ["DIRECT"]
+    url: http://www.gstatic.com/generate_204
+    interval: 300
+"#;
+        let make_response = || crate::cache::CachedResponse {
+            status: 200,
+            headers: vec![
+                ("content-type".into(), "text/yaml; charset=utf-8".into()),
+                ("etag".into(), "\"upstream\"".into()),
+            ],
+            body: bytes::Bytes::from(yaml),
+        };
+
+        let mut non_clash = make_response();
+        super::apply_region_group_repair(&mut non_clash, "target=singbox&url=x", false);
+        assert_eq!(non_clash.body.as_ref(), yaml.as_bytes());
+        assert!(non_clash.headers.iter().any(|(key, _)| key == "etag"));
+
+        let mut clash = make_response();
+        super::apply_region_group_repair(&mut clash, "target=clash&url=x", false);
+        let repaired = String::from_utf8(clash.body.to_vec()).unwrap();
+        let doc: serde_yaml::Value = serde_yaml::from_str(&repaired).unwrap();
+        let hk_members = doc
+            .get("proxy-groups")
+            .and_then(serde_yaml::Value::as_sequence)
+            .unwrap()
+            .iter()
+            .find(|group| {
+                group.get("name").and_then(serde_yaml::Value::as_str)
+                    == Some("🇭🇰 香港节点")
+            })
+            .and_then(|group| group.get("proxies"))
+            .and_then(serde_yaml::Value::as_sequence)
+            .unwrap()
+            .iter()
+            .filter_map(serde_yaml::Value::as_str)
+            .collect::<Vec<_>>();
+        assert_eq!(hk_members, vec!["🇭🇰 net-hk-01"]);
+        assert!(clash.headers.iter().all(|(key, _)| key != "etag"));
+
+        let mut malformed = crate::cache::CachedResponse {
+            status: 200,
+            headers: vec![("content-type".into(), "text/plain".into())],
+            body: bytes::Bytes::from_static(b"not: [valid"),
+        };
+        super::apply_region_group_repair(&mut malformed, "target=clash&url=x", false);
+        assert_eq!(malformed.body.as_ref(), b"not: [valid");
     }
 
     #[test]
