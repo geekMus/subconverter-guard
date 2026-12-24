@@ -3,6 +3,8 @@
  * Source: https://github.com/geekMus/subgate
  */
 
+import figlet from "figlet";
+import ansiShadowFont from "figlet/fonts/ANSI Shadow";
 import { locale, t } from "@shared/i18n";
 import { watch } from "vue";
 
@@ -63,7 +65,108 @@ declare global {
 
 let lastAttributionKey = "";
 let lastInstalledVersion = "";
+let lastBannerVersion = "";
+let bannerFontReady = false;
 let lastAttributionOptions: ProjectAttributionOptions = {};
+
+const CONSOLE_FONT_MONO = "ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace";
+const ANSI_SHADOW_FONT = "ANSI Shadow";
+const ATTRIBUTION_TOKEN = "__SUBGATE_ATTRIBUTION__";
+
+function renderProjectBanner(): string[] {
+  try {
+    if (!bannerFontReady) {
+      figlet.defaults({ fetchFontIfMissing: false });
+      figlet.parseFont(ANSI_SHADOW_FONT, ansiShadowFont);
+      bannerFontReady = true;
+    }
+    const art = figlet.textSync(PROJECT.title.toUpperCase(), { font: ANSI_SHADOW_FONT });
+    const lines = art.split(/\r?\n/).map((line) => line.replace(/\s+$/, ""));
+    while (lines.length > 0 && lines[lines.length - 1] === "") lines.pop();
+    if (lines.length > 0) return lines;
+  } catch {
+    // 字体渲染异常时退回单行标题，保证控制台项目信息仍然可读。
+  }
+  return [`  ${PROJECT.title.toUpperCase()}`];
+}
+
+function mixHexColor(
+  from: readonly [number, number, number],
+  to: readonly [number, number, number],
+  progress: number,
+): string {
+  const channel = (index: 0 | 1 | 2) =>
+    Math.round(from[index] + (to[index] - from[index]) * progress)
+      .toString(16)
+      .padStart(2, "0");
+  return `#${channel(0)}${channel(1)}${channel(2)}`;
+}
+
+function logProjectBanner(): void {
+  const lines = renderProjectBanner();
+  const message = lines.map((line) => `%c${line}`).join("\n");
+  const styles = lines.map((_, index) => {
+    const progress = lines.length <= 1 ? 0 : index / (lines.length - 1);
+    const color = mixHexColor([37, 99, 235], [20, 184, 166], progress);
+    return `color:${color};font-family:${CONSOLE_FONT_MONO};font-size:12px;font-weight:700;line-height:1.08;white-space:pre;`;
+  });
+  console.log(message, ...styles);
+}
+
+function logProjectAttribution(
+  versionLabel: string,
+  copyright: string,
+  description: string,
+): void {
+  const badgeStyle =
+    "background:#2563eb;color:#ffffff;font-weight:600;padding:2px 7px;border-radius:4px;";
+  const versionStyle = `font-family:${CONSOLE_FONT_MONO};font-size:11.5px;font-weight:600;`;
+  const mutedStyle = "font-size:11.5px;opacity:0.65;";
+  const descriptionStyle = "font-size:12px;line-height:1.55;";
+  const labelStyle = "font-size:11.5px;opacity:0.65;";
+  const linkStyle = "color:#3b82f6;font-size:11.5px;text-decoration:underline;";
+  const hintStyle = "font-size:11px;opacity:0.6;";
+  const codeStyle = `font-family:${CONSOLE_FONT_MONO};font-size:11px;font-weight:500;color:#3b82f6;background:rgba(59,130,246,0.14);padding:1px 5px;border-radius:4px;`;
+
+  console.log(
+    `%c${PROJECT.title}%c ${versionLabel}%c · ${copyright}`,
+    badgeStyle,
+    versionStyle,
+    mutedStyle,
+  );
+  console.log(`%c${description}`, descriptionStyle);
+  console.log(
+    `%c${t("源码仓库")}%c ${PROJECT.repository}%c · %c${t("文档")}%c ${PROJECT.docs}`,
+    labelStyle,
+    linkStyle,
+    mutedStyle,
+    labelStyle,
+    linkStyle,
+  );
+  const hint = t("控制台输入 __SUBGATE_ATTRIBUTION__ 查看结构化项目信息。");
+  const tokenAt = hint.indexOf(ATTRIBUTION_TOKEN);
+  if (tokenAt >= 0) {
+    const prefix = hint.slice(0, tokenAt);
+    const suffix = hint.slice(tokenAt + ATTRIBUTION_TOKEN.length);
+    console.log(
+      `%c${t("问题反馈")}%c ${PROJECT.issues}%c · %c${prefix}%c${ATTRIBUTION_TOKEN}%c${suffix}`,
+      labelStyle,
+      linkStyle,
+      mutedStyle,
+      hintStyle,
+      codeStyle,
+      hintStyle,
+    );
+  } else {
+    console.log(
+      `%c${t("问题反馈")}%c ${PROJECT.issues}%c · %c${hint}`,
+      labelStyle,
+      linkStyle,
+      mutedStyle,
+      hintStyle,
+    );
+  }
+}
 
 function resolveMetaDescription(options: ProjectAttributionOptions): string {
   const raw =
@@ -177,21 +280,11 @@ export function installProjectAttribution(
   }
 
   if (typeof console !== "undefined") {
-    const badge = "background:#0961e8;color:#fff;font-weight:600;padding:2px 6px;border-radius:4px";
-    const plain = "color:#6b7280";
-    const label = "color:#9ca3af";
-    const value = "color:#0961e8;text-decoration:underline";
-    console.log(
-      `%c${PROJECT.title}%c ${formatVersionLabel(version)} · ${copyright} · ${description}`,
-      badge,
-      plain,
-    );
-    console.log(`%c${t("源码仓库")}%c ${PROJECT.repository} · ${t("文档")} ${PROJECT.docs}`, label, value);
-    console.log(
-      `%c${t("问题反馈")}%c ${PROJECT.issues} · ${t("控制台输入 __SUBGATE_ATTRIBUTION__ 查看结构化项目信息。")}`,
-      label,
-      value,
-    );
+    if (lastBannerVersion !== version) {
+      lastBannerVersion = version;
+      logProjectBanner();
+    }
+    logProjectAttribution(formatVersionLabel(version), copyright, description);
   }
 }
 
