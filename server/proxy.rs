@@ -210,7 +210,13 @@ fn builtin_region_policy_fingerprint(
 fn policy_fingerprint_for(
     parsed: &ParsedSubRequest,
     settings: &crate::models::RuntimeSettings,
+    dynamic_rule: Option<&crate::rule_center::DynamicRule>,
 ) -> Option<String> {
+    if let Some(rule) = dynamic_rule {
+        return Some(crate::rule_center::dynamic_rule_cache_fingerprint(
+            rule, settings,
+        ));
+    }
     if !settings.builtin_rules_enabled {
         return None;
     }
@@ -989,20 +995,20 @@ fn apply_region_group_repair(response: &mut CachedResponse, query_raw: &str, all
     });
 }
 
-async fn apply_builtin_region_policy(
+async fn apply_region_policy_with_profile(
     state: &AppState,
     response: &mut CachedResponse,
     query_raw: &str,
-    rule: &'static crate::builtin_rules::BuiltinRule,
+    rule_id: &str,
+    profile: &crate::region_policy::RulePostprocessProfile,
 ) {
-    if !rule.has_region_policy() || !(200..300).contains(&response.status) || response.body.is_empty() {
+    if !(200..300).contains(&response.status) || response.body.is_empty() {
         return;
     }
     if !matches!(query_target_lower(query_raw).as_str(), "clash" | "clashr") {
         return;
     }
     let settings = state.get_settings();
-    let profile = &settings.rule_postprocess;
     let config = crate::region_policy::RegionPolicyConfig {
         conflict: crate::region_policy::ConflictPolicy::parse(&settings.region_policy_conflict),
         priority: settings.region_priority.clone(),
@@ -1040,7 +1046,7 @@ async fn apply_builtin_region_policy(
     }
     let mut outcome =
         crate::region_policy::process_clash_yaml(&response.body, &enrichment.decisions, &config);
-    outcome.report.rule_id = Some(rule.id.to_string());
+    outcome.report.rule_id = Some(rule_id.to_string());
     outcome.report.geo_lookups = enrichment.lookups;
     outcome.report.geo_cache_hits = enrichment.cache_hits;
     outcome.report.geo_degraded = enrichment.degraded;
@@ -1088,13 +1094,47 @@ async fn apply_builtin_region_policy(
     }
 }
 
+async fn apply_builtin_region_policy(
+    state: &AppState,
+    response: &mut CachedResponse,
+    query_raw: &str,
+    rule: &'static crate::builtin_rules::BuiltinRule,
+) {
+    if !rule.has_region_policy() {
+        return;
+    }
+    let settings = state.get_settings();
+    apply_region_policy_with_profile(
+        state,
+        response,
+        query_raw,
+        rule.id,
+        &settings.rule_postprocess,
+    )
+    .await;
+}
+
+async fn apply_dynamic_region_policy(
+    state: &AppState,
+    response: &mut CachedResponse,
+    query_raw: &str,
+    rule: &crate::rule_center::DynamicRule,
+) {
+    apply_region_policy_with_profile(state, response, query_raw, &rule.id, &rule.profile).await;
+}
+
 async fn apply_response_region_policy(
     state: &AppState,
     response: &mut CachedResponse,
     query_raw: &str,
     builtin_rule: Option<&'static crate::builtin_rules::BuiltinRule>,
+    dynamic_rule: Option<&crate::rule_center::DynamicRule>,
     allow_create: bool,
 ) {
+    if let Some(rule) = dynamic_rule {
+        apply_dynamic_region_policy(state, response, query_raw, rule).await;
+        return;
+    }
     if let Some(rule) = builtin_rule
         && rule.has_region_policy()
     {
@@ -1120,13 +1160,22 @@ async fn dispatch_with_optional_mask(
     short_code: Option<&str>,
 ) -> DispatchResult {
     let allow_create = allow_create_region_groups(state, parsed);
-    let builtin_rule = {
+    let (builtin_rule, dynamic_rule) = {
         let settings = state.get_settings();
-        if settings.builtin_rules_enabled {
+        let builtin = if settings.builtin_rules_enabled {
             crate::builtin_rules::rule_from_config_url(&parsed.config_url)
         } else {
             None
-        }
+        };
+        let dynamic = crate::rule_center::dynamic_rule_id_from_config_url(&parsed.config_url)
+            .and_then(|id| {
+                settings
+                    .dynamic_rules
+                    .iter()
+                    .find(|rule| rule.id == id && rule.status == "published")
+                    .cloned()
+            });
+        (builtin, dynamic)
     };
     if mask_enabled && path == crate::node_mask::MASK_SUPPORTED_PATH {
         let mut masked = match crate::node_mask::prepare_masked_request(
@@ -1182,6 +1231,7 @@ async fn dispatch_with_optional_mask(
                 &mut result.response,
                 query_raw,
                 builtin_rule,
+                dynamic_rule.as_ref(),
                 allow_create,
             )
             .await;
@@ -1213,6 +1263,7 @@ async fn dispatch_with_optional_mask(
             &mut result.response,
             query_raw,
             builtin_rule,
+            dynamic_rule.as_ref(),
             allow_create,
         )
         .await;
@@ -1310,7 +1361,22 @@ async fn handle_guarded_request(
     };
     let mut upstream_query_owned = auto_target_query;
     let builtin_config_rule = crate::builtin_rules::rule_from_config_url(&parsed.config_url);
-    if let Some(rule) = builtin_config_rule {
+    let dynamic_config_rule = crate::rule_center::dynamic_rule_id_from_config_url(&parsed.config_url)
+        .and_then(|id| {
+            settings
+                .dynamic_rules
+                .iter()
+                .find(|rule| rule.id == id && rule.status == "published")
+                .cloned()
+        });
+    if let Some(rule) = &dynamic_config_rule {
+        let fetch_url =
+            crate::rule_center::dynamic_rule_fetch_url(&rule.id, &settings, Some(&request_url));
+        let base_query = upstream_query_owned.as_deref().unwrap_or(query_raw);
+        if let Some(rewritten) = rewrite_config_query(base_query, &fetch_url) {
+            upstream_query_owned = Some(rewritten);
+        }
+    } else if let Some(rule) = builtin_config_rule {
         let fetch_url = crate::builtin_rules::upstream_fetch_url(rule, &settings);
         let base_query = upstream_query_owned.as_deref().unwrap_or(query_raw);
         if let Some(rewritten) = rewrite_config_query(base_query, &fetch_url) {
@@ -1377,7 +1443,7 @@ async fn handle_guarded_request(
             .unwrap();
     }
 
-    let config_for_validation = if builtin_config_rule.is_some() {
+    let config_for_validation = if builtin_config_rule.is_some() || dynamic_config_rule.is_some() {
         ""
     } else {
         parsed.config_url.as_str()
@@ -1439,7 +1505,7 @@ async fn handle_guarded_request(
         },
     };
 
-    let policy_fingerprint = policy_fingerprint_for(&parsed, &settings);
+    let policy_fingerprint = policy_fingerprint_for(&parsed, &settings, dynamic_config_rule.as_ref());
     let cache_eligible =
         routing.cache_enabled && method == Method::GET && body_bytes.is_empty();
     if cache_eligible {
@@ -1747,6 +1813,7 @@ mod tests {
             tags: Vec::new(),
             is_default,
             builtin_id: None,
+            dynamic_rule_id: None,
         };
         let fallback = vec![item("https://cfg.example/a.ini", false), item("https://cfg.example/b.ini", false)];
         assert!(super::is_default_remote_config(" https://cfg.example/a.ini ", &fallback));

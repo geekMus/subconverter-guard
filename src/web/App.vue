@@ -29,6 +29,7 @@ import {
   Menu,
   RefreshCw,
   Rss,
+  ScanSearch,
   ScrollText,
   Server,
   Settings,
@@ -79,7 +80,8 @@ const BackendsView = lazyView(() => import("./components/BackendsView.vue"));
 const ConvertersView = lazyView(() => import("./components/ConvertersView.vue"));
 const PublicPageView = lazyView(() => import("./components/PublicPageView.vue"));
 const SettingsView = lazyView(() => import("./components/SettingsView.vue"));
-const RulePostprocessView = lazyView(() => import("./components/RulePostprocessView.vue"));
+const RuleManagerView = lazyView(() => import("./components/RuleManagerView.vue"));
+const RuleInspectView = lazyView(() => import("./components/RuleInspectView.vue"));
 const NotificationsView = lazyView(() => import("./components/NotificationsView.vue"));
 const SystemView = lazyView(() => import("./components/SystemView.vue"));
 
@@ -95,6 +97,7 @@ type TabKey =
   | "backends"
   | "converters"
   | "rules"
+  | "inspect"
   | "public"
   | "settings"
   | "notifications"
@@ -121,7 +124,8 @@ const NAV_ITEMS = computed<NavItem[]>(() => [
   { key: "aggregates", label: t("聚合分组"), group: t("订阅"), icon: Layers },
   { key: "backends", label: t("后端池"), group: t("转换"), icon: Server },
   { key: "converters", label: t("托管转换器"), group: t("转换"), icon: Boxes },
-  { key: "rules", label: t("规则后处理"), group: t("转换"), icon: ListFilter },
+  { key: "rules", label: t("规则管理与编写"), group: t("转换"), icon: ListFilter },
+  { key: "inspect", label: t("规则检验"), group: t("转换"), icon: ScanSearch },
   { key: "settings", label: t("防护与日志"), group: t("安全"), icon: Settings },
   { key: "blacklist", label: t("黑名单"), group: t("安全"), icon: ShieldBan },
   { key: "nodemask", label: t("节点脱敏"), group: t("安全"), icon: ShieldCheck },
@@ -157,6 +161,7 @@ const TAB_KEYS: TabKey[] = [
   "backends",
   "converters",
   "rules",
+  "inspect",
   "settings",
   "blacklist",
   "nodemask",
@@ -172,6 +177,15 @@ function readTabFromHash(): TabKey {
 }
 
 const activeTab = ref<TabKey>(readTabFromHash());
+const inspectFocusRuleId = ref("");
+
+function openInspectTab(ruleId: string) {
+  inspectFocusRuleId.value = "";
+  selectTab("inspect");
+  void nextTick(() => {
+    inspectFocusRuleId.value = ruleId;
+  });
+}
 const mainRef = ref<InstanceType<typeof UiScrollArea> | null>(null);
 
 watch(activeTab, (tab) => {
@@ -831,11 +845,21 @@ onBeforeUnmount(() => {
             @dirty-change="dirtyHandler('converters')"
           />
 
-          <RulePostprocessView
+          <RuleManagerView
             v-else-if="activeTab === 'rules'"
             key="rules"
             @notify="notify"
             @dirty-change="dirtyHandler('rules')"
+            @open-inspect="openInspectTab"
+            @open-public="selectTab('public')"
+          />
+
+          <RuleInspectView
+            v-else-if="activeTab === 'inspect'"
+            key="inspect"
+            :focus-rule-id="inspectFocusRuleId"
+            @notify="notify"
+            @open-rules="selectTab('rules')"
           />
 
           <PublicPageView

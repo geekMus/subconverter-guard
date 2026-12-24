@@ -3006,5 +3006,229 @@
   {
     "zh": "追加规则不能超过 200 条",
     "en": "Too many extra rules (max 200)"
+  },
+  {
+    "zh": "远程配置第 {number} 项：内置规则与动态规则不能同时指定",
+    "en": "Remote configuration item {number}: a built-in rule and a dynamic rule cannot be specified together"
+  },
+  {
+    "zh": "远程配置第 {number} 项：动态规则标识无效",
+    "en": "Remote configuration item {number}: invalid dynamic rule ID"
+  },
+  {
+    "zh": "远程配置第 {number} 项：动态规则不能重复添加",
+    "en": "Remote configuration item {number}: a dynamic rule cannot be added more than once"
+  },
+  {
+    "zh": "远程配置第 {} 项：动态规则不存在或尚未发布",
+    "en": "Remote configuration item {}: the dynamic rule does not exist or is not published yet"
+  },
+  {
+    "zh": "规则内容为空",
+    "en": "Rule content is empty"
+  },
+  {
+    "zh": "来源内容不是有效的规则配置（未找到 ruleset 或 custom_proxy_group）",
+    "en": "Source content is not a valid rule configuration (no ruleset or custom_proxy_group found)"
+  },
+  {
+    "zh": "请填写规则名称",
+    "en": "Enter a rule name"
+  },
+  {
+    "zh": "规则名称不能超过 {MAX_RULE_NAME_CHARS} 个字符",
+    "en": "Rule name cannot exceed {MAX_RULE_NAME_CHARS} characters"
+  },
+  {
+    "zh": "规则名称不能包含控制字符",
+    "en": "Rule name cannot contain control characters"
+  },
+  {
+    "zh": "规则说明不能超过 {MAX_RULE_DESCRIPTION_CHARS} 个字符",
+    "en": "Rule description cannot exceed {MAX_RULE_DESCRIPTION_CHARS} characters"
+  },
+  {
+    "zh": "规则说明不能包含控制字符",
+    "en": "Rule description cannot contain control characters"
+  },
+  {
+    "zh": "动态规则条目不能超过 {MAX_RULE_ENTRIES} 条",
+    "en": "A dynamic rule cannot contain more than {MAX_RULE_ENTRIES} entries"
+  },
+  {
+    "zh": "动态规则策略组不能超过 {MAX_RULE_GROUPS} 个",
+    "en": "A dynamic rule cannot contain more than {MAX_RULE_GROUPS} proxy groups"
+  },
+  {
+    "zh": "规则目标分组不能超过 80 个字符",
+    "en": "Rule target group cannot exceed 80 characters"
+  },
+  {
+    "zh": "规则目标分组不能包含控制字符",
+    "en": "Rule target group cannot contain control characters"
+  },
+  {
+    "zh": "规则内容不能超过 2048 个字符",
+    "en": "Rule content cannot exceed 2048 characters"
+  },
+  {
+    "zh": "规则内容不能包含控制字符",
+    "en": "Rule content cannot contain control characters"
+  },
+  {
+    "zh": "策略组定义不能超过 2048 个字符",
+    "en": "Proxy group definition cannot exceed 2048 characters"
+  },
+  {
+    "zh": "策略组定义不能包含控制字符",
+    "en": "Proxy group definition cannot contain control characters"
+  },
+  {
+    "zh": "策略组名称不能超过 80 个字符",
+    "en": "Proxy group name cannot exceed 80 characters"
+  },
+  {
+    "zh": "策略组名称不能包含控制字符",
+    "en": "Proxy group name cannot contain control characters"
+  },
+  {
+    "zh": "clash_rule_base 不能超过 1024 个字符",
+    "en": "clash_rule_base cannot exceed 1024 characters"
+  },
+  {
+    "zh": "clash_rule_base 不能包含控制字符",
+    "en": "clash_rule_base cannot contain control characters"
+  },
+  {
+    "zh": "附加配置行不能超过 512 个字符",
+    "en": "Extra config line cannot exceed 512 characters"
+  },
+  {
+    "zh": "附加配置行不能包含控制字符",
+    "en": "Extra config line cannot contain control characters"
+  },
+  {
+    "zh": "附加配置行不能超过 {MAX_RULE_OPTIONS_EXTRA_LINES} 条",
+    "en": "Cannot have more than {MAX_RULE_OPTIONS_EXTRA_LINES} extra config lines"
+  },
+  {
+    "zh": "动态规则标识无效",
+    "en": "Invalid dynamic rule ID"
+  },
+  {
+    "zh": "动态规则状态无效",
+    "en": "Invalid dynamic rule status"
+  },
+  {
+    "zh": "动态规则「{}」校验未通过",
+    "en": "Dynamic rule \"{}\" failed validation"
+  },
+  {
+    "zh": "动态规则不能超过 {MAX_DYNAMIC_RULES} 条",
+    "en": "Cannot create more than {MAX_DYNAMIC_RULES} dynamic rules"
+  },
+  {
+    "zh": "动态规则标识重复：{}",
+    "en": "Duplicate dynamic rule ID: {}"
+  },
+  {
+    "zh": "外部规则内容不能超过 1 MB",
+    "en": "External rule content cannot exceed 1 MB"
+  },
+  {
+    "zh": "无法识别规则内容（支持 INI、Clash YAML 与逐行规则）",
+    "en": "Unrecognized rule content (supports INI, Clash YAML and line-by-line rules)"
+  },
+  {
+    "zh": "请填写公开配置分组",
+    "en": "Enter a public configuration group"
+  },
+  {
+    "zh": "公开配置分组不能超过 {} 个字符",
+    "en": "Public configuration group cannot exceed {} characters"
+  },
+  {
+    "zh": "公开配置分组不能包含控制字符",
+    "en": "Public configuration group cannot contain control characters"
+  },
+  {
+    "zh": "来源规则地址无效：{}",
+    "en": "Invalid source rule URL: {}"
+  },
+  {
+    "zh": "拉取来源规则失败：{err}",
+    "en": "Failed to fetch source rule: {err}"
+  },
+  {
+    "zh": "拉取来源规则失败：HTTP {}",
+    "en": "Failed to fetch source rule: HTTP {}"
+  },
+  {
+    "zh": "来源规则内容超过 2 MB 限制",
+    "en": "Source rule content exceeds the 2 MB limit"
+  },
+  {
+    "zh": "内置规则不存在",
+    "en": "Built-in rule not found"
+  },
+  {
+    "zh": "请填写来源规则地址",
+    "en": "Enter the source rule URL"
+  },
+  {
+    "zh": "来源类型无效",
+    "en": "Invalid source type"
+  },
+  {
+    "zh": "动态规则不存在",
+    "en": "Dynamic rule not found"
+  },
+  {
+    "zh": "动态规则数量已达上限",
+    "en": "Dynamic rule limit reached"
+  },
+  {
+    "zh": "规则校验未通过，请先修复错误",
+    "en": "Rule validation failed; fix the errors first"
+  },
+  {
+    "zh": "校验未通过",
+    "en": "Validation failed"
+  },
+  {
+    "zh": "请先发布规则，再加入公开服务配置",
+    "en": "Publish the rule before adding it to the public service configuration"
+  },
+  {
+    "zh": "公开配置名称过长",
+    "en": "Public configuration name is too long"
+  },
+  {
+    "zh": "公开配置名称不能包含控制字符",
+    "en": "Public configuration name cannot contain control characters"
+  },
+  {
+    "zh": "请选择要检验的规则或提供规则内容",
+    "en": "Select a rule to inspect or provide rule content"
+  },
+  {
+    "zh": "直连",
+    "en": "Direct"
+  },
+  {
+    "zh": "国内",
+    "en": "Domestic"
+  },
+  {
+    "zh": "拦截",
+    "en": "Reject"
+  },
+  {
+    "zh": "广告",
+    "en": "Ads"
+  },
+  {
+    "zh": "净化",
+    "en": "Purify"
   }
 ]

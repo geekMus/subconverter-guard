@@ -41,7 +41,16 @@ import type {
   PaginatedResponse,
   RegionDiagnosticEntry,
   RequestLogRecord,
+  RuleDetail,
+  RuleDraftInput,
+  RuleInspection,
+  RuleParseResponse,
   RulePostprocessProfile,
+  RulePreview,
+  RuleSourceOption,
+  RuleSpec,
+  RuleSummary,
+  RuleValidation,
   RoutingSettings,
   ShortLinkCreateInput,
   ShortLinkRecord,
@@ -218,6 +227,86 @@ export const api = {
     request<{ entries: RegionDiagnosticEntry[] }>("/api/admin/region-diagnostics"),
   rulePostprocessDefaults: () =>
     request<{ defaults: RulePostprocessProfile }>("/api/admin/rule-postprocess/defaults"),
+  ruleSources: () =>
+    request<{ sources: RuleSourceOption[]; defaultGroup?: string }>("/api/admin/rules/sources"),
+  parseRuleSource: (body: {
+    kind: string;
+    label?: string;
+    group?: string;
+    url?: string;
+    builtinId?: string;
+    content?: string;
+  }) =>
+    request<RuleParseResponse>("/api/admin/rules/parse", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  validateRule: (body: {
+    name?: string;
+    spec: RuleSpec;
+    profile: RulePostprocessProfile;
+    routeTest?: string;
+  }) =>
+    request<RuleValidation>("/api/admin/rules/validate", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  previewRule: (body: {
+    name?: string;
+    spec: RuleSpec;
+    profile: RulePostprocessProfile;
+    routeTest?: string;
+  }) =>
+    request<RulePreview>("/api/admin/rules/preview", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  rules: () => request<{ rules: RuleSummary[] }>("/api/admin/rules"),
+  ruleDetail: (id: string) =>
+    request<RuleDetail>(`/api/admin/rules/${encodeURIComponent(id)}`),
+  createRule: (input: RuleDraftInput) =>
+    request<RuleDetail>("/api/admin/rules", {
+      method: "POST",
+      body: JSON.stringify(input),
+    }),
+  updateRule: (id: string, input: RuleDraftInput) =>
+    request<RuleDetail>(`/api/admin/rules/${encodeURIComponent(id)}`, {
+      method: "PUT",
+      body: JSON.stringify(input),
+    }),
+  publishRule: (
+    id: string,
+    input: {
+      name?: string;
+      description?: string;
+      group?: string;
+      addToPublicConfig?: boolean;
+    },
+  ) =>
+    request<RuleDetail>(`/api/admin/rules/${encodeURIComponent(id)}/publish`, {
+      method: "POST",
+      body: JSON.stringify(input),
+    }),
+  addRulePublicConfig: (id: string, input: { group?: string; label?: string }) =>
+    request<RuleDetail>(`/api/admin/rules/${encodeURIComponent(id)}/public-config`, {
+      method: "POST",
+      body: JSON.stringify(input),
+    }),
+  removeRulePublicConfig: (id: string) =>
+    request<{ ok: boolean; removed: number }>(
+      `/api/admin/rules/${encodeURIComponent(id)}/public-config`,
+      { method: "DELETE" },
+    ),
+  deleteRule: (id: string) =>
+    request<{ ok: boolean; removedPublicEntries: number }>(
+      `/api/admin/rules/${encodeURIComponent(id)}`,
+      { method: "DELETE" },
+    ),
+  inspectRule: (input: { ruleId?: string; content?: string; name?: string }) =>
+    request<RuleInspection>("/api/admin/rules/inspect", {
+      method: "POST",
+      body: JSON.stringify(input),
+    }),
   saveSettings: (settings: RuntimeSettings) =>
     request<RuntimeSettings>("/api/admin/settings", {
       method: "PUT",

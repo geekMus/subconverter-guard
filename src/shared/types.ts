@@ -180,6 +180,8 @@ export interface RemoteConfigItem {
   isDefault?: boolean;
   /** Server-managed built-in rule id; locks the URL and prevents deletion. */
   builtinId?: string;
+  /** Server-managed dynamic rule id; URL is derived from the dynamic rule route. */
+  dynamicRuleId?: string;
 }
 
 export interface RemoteConfigOption {
@@ -187,6 +189,7 @@ export interface RemoteConfigOption {
   value: string;
   tags?: RemoteConfigTag[];
   builtin?: boolean;
+  dynamic?: boolean;
 }
 
 export interface RemoteConfigGroup {
@@ -229,6 +232,254 @@ export interface RulePostprocessProfile {
   extraRules: string[];
 }
 
+export interface RuleSourceInfo {
+  kind: "builtin" | "remote" | "manual" | string;
+  label: string;
+  group: string;
+  url: string;
+  builtinId?: string;
+}
+
+export interface RuleEntrySpec {
+  id: string;
+  target: string;
+  value: string;
+  kind: "url" | "inline" | string;
+  enabled: boolean;
+}
+
+export interface RuleGroupSpec {
+  name: string;
+  kind: string;
+  members: string[];
+  testUrl: string;
+  interval?: number | null;
+  timeout?: number | null;
+  tolerance?: number | null;
+  raw: string;
+}
+
+export interface RuleOptionsSpec {
+  enableRuleGenerator: boolean;
+  overwriteOriginalRules: boolean;
+  clashRuleBase: string;
+  extraLines: string[];
+}
+
+export interface RuleSpec {
+  entries: RuleEntrySpec[];
+  groups: RuleGroupSpec[];
+  options: RuleOptionsSpec;
+}
+
+export interface DynamicRule {
+  id: string;
+  name: string;
+  description: string;
+  status: "draft" | "published" | string;
+  source: RuleSourceInfo;
+  spec: RuleSpec;
+  profile: RulePostprocessProfile;
+  createdAt: number;
+  updatedAt: number;
+  publishedAt?: number | null;
+}
+
+export interface RuleStats {
+  entryCount: number;
+  enabledEntries: number;
+  urlEntries: number;
+  inlineEntries: number;
+  groupCount: number;
+  extraRules: number;
+}
+
+export interface RuleIssue {
+  severity: "error" | "warning" | "info" | string;
+  code: string;
+  params?: Record<string, string>;
+  entryId?: string;
+  field?: string;
+}
+
+export interface RuleValidation {
+  ok: boolean;
+  issues: RuleIssue[];
+  stats: RuleStats;
+}
+
+export interface PreviewEntry {
+  id: string;
+  order: number;
+  target: string;
+  value: string;
+  kind: string;
+  enabled: boolean;
+  ruleType?: string;
+  isFinal: boolean;
+}
+
+export interface RouteTestResult {
+  input: string;
+  matched: boolean;
+  target?: string | null;
+  rule?: string | null;
+  kind?: string | null;
+  entryId?: string | null;
+  skippedRulesets: number;
+  validInput: boolean;
+}
+
+export interface RulePreview {
+  renderedIni: string;
+  entries: PreviewEntry[];
+  groups: RuleGroupSpec[];
+  extraRules: string[];
+  finalEntry?: PreviewEntry | null;
+  totals: RuleStats;
+  dynamicGroupsHint: string[];
+  routeTest?: RouteTestResult | null;
+  validation: RuleValidation;
+}
+
+export interface RuleDetail extends DynamicRule {
+  publicGroups: string[];
+  publicUrl: string;
+}
+
+export interface RuleSummary {
+  id: string;
+  name: string;
+  description: string;
+  status: "draft" | "published" | string;
+  source: RuleSourceInfo;
+  stats: RuleStats;
+  updatedAt: number;
+  publishedAt?: number | null;
+  publicGroups: string[];
+  publicUrl: string;
+}
+
+export interface RuleSourceOption {
+  kind: string;
+  label: string;
+  group: string;
+  url: string;
+  builtinId?: string;
+}
+
+export interface RuleParseResponse {
+  source: RuleSourceInfo;
+  spec: RuleSpec;
+  profile: RulePostprocessProfile;
+  validation: RuleValidation;
+}
+
+export interface RuleDraftInput {
+  name: string;
+  description: string;
+  source: RuleSourceInfo;
+  spec: RuleSpec;
+  profile: RulePostprocessProfile;
+}
+
+export interface EvidenceItem {
+  kind: string;
+  label: string;
+  target: string;
+  detail?: string;
+}
+
+export interface CapabilityFinding {
+  id: string;
+  count: number;
+  evidence: EvidenceItem[];
+}
+
+export interface RegionSplit {
+  iso2: string;
+  nameZh: string;
+  nameEn: string;
+  flag: string;
+  kind: "routed" | "selectable" | "group_only" | string;
+  targets: string[];
+  selectors: string[];
+  evidence: EvidenceItem[];
+}
+
+export interface TargetRole {
+  target: string;
+  role: string;
+  count: number;
+  groupKind: string;
+}
+
+export interface TrafficSummary {
+  total: number;
+  proxy: number;
+  direct: number;
+  reject: number;
+  unknown: number;
+}
+
+export interface RoutingAnalysis {
+  finalTarget: string;
+  finalRole: string;
+  chinaMode: string;
+  chinaDirect: EvidenceItem[];
+  chinaProxy: EvidenceItem[];
+  regionSplits: RegionSplit[];
+  targets: TargetRole[];
+  traffic: TrafficSummary;
+}
+
+export interface InspectedEntry {
+  id: string;
+  kind: string;
+  target: string;
+  value: string;
+  ruleType: string;
+  payload: string;
+  sourceLabel: string;
+  enabled: boolean;
+  role: string;
+  tags?: string[];
+}
+
+export interface InspectedGroup {
+  name: string;
+  kind: string;
+  role: string;
+  members: string[];
+  testUrl: string;
+}
+
+export interface InspectionSummary {
+  format: string;
+  totalEntries: number;
+  enabledEntries: number;
+  rulesetCount: number;
+  inlineCount: number;
+  extraCount: number;
+  groupCount: number;
+  finalTarget: string;
+  finalRole: string;
+  dynamicFeatures: string[];
+  entriesTruncated: boolean;
+}
+
+export interface RuleInspection {
+  targetKind: "internal" | "external" | string;
+  name: string;
+  status: string;
+  ruleId: string;
+  summary: InspectionSummary;
+  capabilities: CapabilityFinding[];
+  routing: RoutingAnalysis;
+  groups: InspectedGroup[];
+  entries: InspectedEntry[];
+}
+
 export interface RuntimeSettings {
   rateLimitEnabled: boolean;
   rateLimitMax: number;
@@ -255,6 +506,7 @@ export interface RuntimeSettings {
   regionPolicyConflict: "name_first" | "geo_first";
   regionPriority: string[];
   rulePostprocess: RulePostprocessProfile;
+  dynamicRules: DynamicRule[];
   shortLinkEnabled: boolean;
   shortLinkDefaultTtlDays: number;
   shortLinkSlidingRenewal: boolean;

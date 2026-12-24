@@ -19,7 +19,7 @@ import {
   type RemoteConfigTransferGroup,
   type RemoteConfigTransferItem,
 } from "@shared/remoteConfigTransfer";
-import type { RemoteConfigItem, RemoteConfigTag, RuntimeSettings } from "@shared/types";
+import type { RemoteConfigItem, RemoteConfigTag, RuleSummary, RuntimeSettings } from "@shared/types";
 import type { UploadFile } from "element-plus";
 import {
   ArrowDown,
@@ -51,6 +51,7 @@ import {
   RotateCcw,
   Search,
   SlidersHorizontal,
+  Sparkles,
   Star,
   Tag,
   Trash2,
@@ -718,6 +719,7 @@ const configForm = reactive({
   url: "",
   tags: [] as RemoteConfigTag[],
   builtinId: "",
+  dynamicRuleId: "",
 });
 const configFormError = ref("");
 const defaultTagPalette = [...DEFAULT_REMOTE_CONFIG_TAG_PALETTE];
@@ -737,6 +739,9 @@ const configDialogDescription = computed(() => {
   if (configDialogMode.value === "group") return t("新建分组并添加第一条配置，保存后在公开页生效。");
   if (configDialogMode.value === "edit") {
     if (configForm.builtinId) return t("内置规则由系统托管，可调整分组、名称、标签、排序与默认标记。");
+    if (configForm.dynamicRuleId) {
+      return t("动态规则由规则管理托管，可调整分组、名称、标签、排序与默认标记；配置地址由系统生成。");
+    }
     return t("修改分组、名称、配置地址或标签，保存后生效。");
   }
   return t("填写所属分组、名称、配置地址和可选标签，保存后在公开页生效。");
@@ -829,6 +834,7 @@ function openConfigCreate() {
   configForm.url = "";
   configForm.tags = [];
   configForm.builtinId = "";
+  configForm.dynamicRuleId = "";
   configFormError.value = "";
   configDialogOpen.value = true;
 }
@@ -841,6 +847,7 @@ function openGroupCreate() {
   configForm.url = "";
   configForm.tags = [];
   configForm.builtinId = "";
+  configForm.dynamicRuleId = "";
   configFormError.value = "";
   configDialogOpen.value = true;
 }
@@ -853,6 +860,7 @@ function openConfigEdit(entry: RemoteConfigEntry) {
   configForm.url = entry.item.url;
   configForm.tags = copyRemoteConfigTags(entry.item.tags);
   configForm.builtinId = entry.item.builtinId ?? "";
+  configForm.dynamicRuleId = entry.item.dynamicRuleId ?? "";
   configFormError.value = "";
   configDialogOpen.value = true;
 }
@@ -890,6 +898,7 @@ function submitConfigEditor() {
     tags: normalizedConfigTags(),
     ...(wasDefault ? { isDefault: true } : {}),
     ...(configForm.builtinId ? { builtinId: configForm.builtinId } : {}),
+    ...(configForm.dynamicRuleId ? { dynamicRuleId: configForm.dynamicRuleId } : {}),
   };
   if (configDialogMode.value === "edit") {
     const index = editingIndex;
@@ -932,6 +941,169 @@ function submitConfigEditor() {
   }
   configDialogOpen.value = false;
   configFormError.value = "";
+}
+
+const dynamicRulePickerOpen = ref(false);
+const dynamicRulePickerLoading = ref(false);
+const dynamicRulePickerError = ref("");
+const dynamicRulePickerRules = ref<RuleSummary[]>([]);
+const dynamicRulePickerGroup = ref("");
+const dynamicRulePickerSelected = ref<string[]>([]);
+const dynamicRulePickerQuery = ref("");
+const dynamicRuleDefaultGroup = ref("");
+
+const existingDynamicRuleIds = computed(
+  () =>
+    new Set(
+      form.remoteConfigs
+        .map((item) => item.dynamicRuleId)
+        .filter((id): id is string => Boolean(id)),
+    ),
+);
+const publishedDynamicRules = computed(() =>
+  dynamicRulePickerRules.value.filter((rule) => rule.status === "published"),
+);
+const filteredDynamicRules = computed(() => {
+  const query = dynamicRulePickerQuery.value.trim().toLowerCase();
+  if (!query) return publishedDynamicRules.value;
+  return publishedDynamicRules.value.filter(
+    (rule) =>
+      rule.name.toLowerCase().includes(query) ||
+      rule.description.toLowerCase().includes(query) ||
+      rule.publicUrl.toLowerCase().includes(query),
+  );
+});
+const dynamicRuleGroupChoices = computed(() => {
+  const names = new Set<string>();
+  if (dynamicRuleDefaultGroup.value) names.add(dynamicRuleDefaultGroup.value);
+  for (const group of allGroups.value) names.add(group.name);
+  return [...names];
+});
+const pickableDynamicRules = computed(() =>
+  filteredDynamicRules.value.filter((rule) => !existingDynamicRuleIds.value.has(rule.id)),
+);
+const allPickableDynamicSelected = computed(
+  () =>
+    pickableDynamicRules.value.length > 0 &&
+    pickableDynamicRules.value.every((rule) => dynamicRulePickerSelected.value.includes(rule.id)),
+);
+
+function toggleDynamicRuleSelection(id: string) {
+  if (existingDynamicRuleIds.value.has(id)) return;
+  const next = new Set(dynamicRulePickerSelected.value);
+  if (next.has(id)) next.delete(id);
+  else next.add(id);
+  dynamicRulePickerSelected.value = [...next];
+}
+
+function toggleAllDynamicRules() {
+  if (allPickableDynamicSelected.value) {
+    const pickable = new Set(pickableDynamicRules.value.map((rule) => rule.id));
+    dynamicRulePickerSelected.value = dynamicRulePickerSelected.value.filter(
+      (id) => !pickable.has(id),
+    );
+    return;
+  }
+  dynamicRulePickerSelected.value = [
+    ...new Set([
+      ...dynamicRulePickerSelected.value,
+      ...pickableDynamicRules.value.map((rule) => rule.id),
+    ]),
+  ];
+}
+
+async function loadDynamicRulePickerData() {
+  dynamicRulePickerLoading.value = true;
+  dynamicRulePickerError.value = "";
+  try {
+    const [ruleRes, sourceRes] = await Promise.all([api.rules(), api.ruleSources()]);
+    dynamicRulePickerRules.value = ruleRes.rules ?? [];
+    if (sourceRes.defaultGroup) dynamicRuleDefaultGroup.value = sourceRes.defaultGroup;
+    if (!dynamicRulePickerGroup.value) dynamicRulePickerGroup.value = dynamicRuleDefaultGroup.value;
+  } catch (err) {
+    const message = err instanceof Error ? err.message : t("未知错误");
+    dynamicRulePickerError.value = t("加载动态规则失败：{reason}", { reason: message });
+  } finally {
+    dynamicRulePickerLoading.value = false;
+  }
+}
+
+function openDynamicRulePicker() {
+  dynamicRulePickerOpen.value = true;
+  dynamicRulePickerQuery.value = "";
+  dynamicRulePickerSelected.value = [];
+  dynamicRulePickerError.value = "";
+  dynamicRulePickerRules.value = [];
+  dynamicRulePickerGroup.value = activeGroup.value?.name ?? "";
+  void loadDynamicRulePickerData();
+}
+
+function closeDynamicRulePicker() {
+  dynamicRulePickerOpen.value = false;
+  dynamicRulePickerSelected.value = [];
+  dynamicRulePickerError.value = "";
+}
+
+function submitDynamicRulePick() {
+  const group = dynamicRulePickerGroup.value.trim();
+  const groupError = validateGroupName(group);
+  if (groupError) {
+    dynamicRulePickerError.value = groupError;
+    return;
+  }
+  if (!dynamicRulePickerSelected.value.length) {
+    dynamicRulePickerError.value = t("请至少选择一条已发布的动态规则");
+    return;
+  }
+  const picked = dynamicRulePickerSelected.value
+    .map((id) =>
+      dynamicRulePickerRules.value.find((rule) => rule.id === id && rule.status === "published"),
+    )
+    .filter((rule): rule is RuleSummary => Boolean(rule));
+  if (!picked.length) {
+    dynamicRulePickerError.value = t("所选动态规则不存在或尚未发布");
+    return;
+  }
+  const remaining = REMOTE_CONFIG_MAX_ITEMS - form.remoteConfigs.length;
+  if (picked.length > remaining) {
+    dynamicRulePickerError.value = t("远程配置最多 {max} 项，当前最多还能添加 {remaining} 项", {
+      max: REMOTE_CONFIG_MAX_ITEMS,
+      remaining: Math.max(remaining, 0),
+    });
+    return;
+  }
+  const existing = new Set(existingDynamicRuleIds.value);
+  const additions: RemoteConfigItem[] = [];
+  for (const rule of picked) {
+    if (existing.has(rule.id)) continue;
+    existing.add(rule.id);
+    additions.push({
+      group,
+      label: rule.name,
+      url: rule.publicUrl,
+      tags: [],
+      dynamicRuleId: rule.id,
+    });
+  }
+  if (!additions.length) {
+    dynamicRulePickerError.value = t("所选动态规则已在公开配置中");
+    return;
+  }
+  const groups = groupedItems();
+  const target = groups.find((item) => item.name === group);
+  if (target) target.items.push(...additions);
+  else groups.push({ name: group, items: additions });
+  writeGroupedItems(groups);
+  if (!searchQuery.value) activeGroupName.value = group;
+  emit(
+    "notify",
+    t("已添加 {count} 条动态规则到公开配置「{group}」，保存后生效", {
+      count: additions.length,
+      group,
+    }),
+    "ok",
+  );
+  closeDynamicRulePicker();
 }
 
 const renameDialogOpen = ref(false);
@@ -999,8 +1171,10 @@ const pendingDeleteMessage = computed(() => {
   });
 });
 
-function groupHasBuiltin(name: string): boolean {
-  return form.remoteConfigs.some((item) => item.group === name && Boolean(item.builtinId));
+function groupHasProtected(name: string): boolean {
+  return form.remoteConfigs.some(
+    (item) => item.group === name && (Boolean(item.builtinId) || Boolean(item.dynamicRuleId)),
+  );
 }
 
 function requestDeleteConfig(entry: RemoteConfigEntry) {
@@ -1008,12 +1182,16 @@ function requestDeleteConfig(entry: RemoteConfigEntry) {
     emit("notify", t("内置规则由系统托管，不能删除"), "err");
     return;
   }
+  if (entry.item.dynamicRuleId) {
+    emit("notify", t("动态规则由规则管理托管，请到规则管理中移出公开配置"), "err");
+    return;
+  }
   pendingDelete.value = { kind: "item", index: entry.index, label: entry.item.label };
 }
 
 function requestDeleteGroup(name: string) {
-  if (groupHasBuiltin(name)) {
-    emit("notify", t("内置规则由系统托管，不能删除"), "err");
+  if (groupHasProtected(name)) {
+    emit("notify", t("分组内包含内置或动态规则，无法删除该分组"), "err");
     return;
   }
   const group = allGroups.value.find((item) => item.name === name);
@@ -1032,7 +1210,10 @@ function confirmDelete() {
   pendingDelete.value = null;
   if (target.kind === "group") {
     form.remoteConfigs = form.remoteConfigs
-      .filter((item) => item.group !== target.name || Boolean(item.builtinId))
+      .filter(
+        (item) =>
+          item.group !== target.name || Boolean(item.builtinId) || Boolean(item.dynamicRuleId),
+      )
       .map((item) => ({ ...item }));
     emit("notify", t("已删除分组「{name}」，保存后生效", { name: target.name }), "ok");
   } else {
@@ -1164,6 +1345,7 @@ function settingsPayload(): RuntimeSettings {
       })),
       isDefault: Boolean(item.isDefault),
       ...(item.builtinId ? { builtinId: item.builtinId } : {}),
+      ...(item.dynamicRuleId ? { dynamicRuleId: item.dynamicRuleId } : {}),
     })),
     remoteConfigTagPalette: (f.remoteConfigTagPalette ?? d.remoteConfigTagPalette).map(
       (color) => normalizeHexColor(color) ?? color,
@@ -1453,6 +1635,7 @@ function buildImportDrafts(groups: RemoteConfigTransferGroup[]): ImportGroupDraf
       tags: copyRemoteConfigTags(item.tags),
       isDefault: item.isDefault,
       ...(item.builtinId ? { builtinId: item.builtinId } : {}),
+      ...(item.dynamicRuleId ? { dynamicRuleId: item.dynamicRuleId } : {}),
       selected: true,
     })),
   }));
@@ -1610,6 +1793,11 @@ const importPlan = computed<ImportPlan>(() => {
       if (item.builtinId) {
         actions.set(item.key, "invalid");
         errors.set(item.key, t("内置规则由系统托管，不能通过导入添加"));
+        continue;
+      }
+      if (item.dynamicRuleId) {
+        actions.set(item.key, "invalid");
+        errors.set(item.key, t("动态规则由规则管理托管，不能通过导入添加"));
         continue;
       }
       const error = remoteItemError({
@@ -2015,6 +2203,10 @@ onMounted(() => {
                 <Download class="h-3.5 w-3.5" />
                 {{ t("批量导出") }}
               </UiButton>
+              <UiButton type="button" variant="quiet" size="sm" :title="t('从动态规则添加')" :aria-label="t('从动态规则添加')" @click="openDynamicRulePicker">
+                <Sparkles class="h-3.5 w-3.5" />
+                {{ t("从动态规则添加") }}
+              </UiButton>
               <UiButton type="button" variant="primary" size="sm" @click="openGroupCreate">
                 <FolderPlus class="h-3.5 w-3.5" />
                 {{ t("新增分组") }}
@@ -2162,8 +2354,8 @@ onMounted(() => {
                       variant="danger-quiet"
                       size="sm"
                       class="st-rc-compact-btn"
-                      :disabled="groupHasBuiltin(activeGroup.name)"
-                      :title="groupHasBuiltin(activeGroup.name) ? t('内置规则由系统托管，不能删除') : t('删除分组')"
+                      :disabled="groupHasProtected(activeGroup.name)"
+                      :title="groupHasProtected(activeGroup.name) ? t('分组内包含内置或动态规则，无法删除该分组') : t('删除分组')"
                       :aria-label="t('删除分组')"
                       @click="requestDeleteGroup(activeGroup.name)"
                     >
@@ -2197,6 +2389,12 @@ onMounted(() => {
                           class="st-pill st-pill--compact st-rc-default-tag"
                         >
                           {{ t("内置") }}
+                        </el-tag>
+                        <el-tag
+                          v-if="entry.item.dynamicRuleId"
+                          class="st-pill st-pill--compact st-rc-default-tag"
+                        >
+                          {{ t("动态") }}
                         </el-tag>
                         <el-tag
                           v-if="entry.index === defaultIndex"
@@ -2273,7 +2471,7 @@ onMounted(() => {
                         <span class="st-rc-btn-text">{{ t("编辑") }}</span>
                       </UiButton>
                       <UiButton
-                        v-if="!entry.item.builtinId"
+                        v-if="!entry.item.builtinId && !entry.item.dynamicRuleId"
                         type="button"
                         variant="danger-quiet"
                         size="sm"
@@ -2678,13 +2876,16 @@ onMounted(() => {
             id="remote-config-url"
             v-model="configForm.url"
             maxlength="1024"
-            :disabled="Boolean(configForm.builtinId)"
+            :disabled="Boolean(configForm.builtinId) || Boolean(configForm.dynamicRuleId)"
             placeholder="https://example.com/config.ini"
             autocomplete="off"
             spellcheck="false"
           />
           <p v-if="configForm.builtinId" class="st-hint mt-1">
             {{ t("内置规则的配置地址由系统生成，仅可调整分组、名称、标签、顺序与默认标记。") }}
+          </p>
+          <p v-else-if="configForm.dynamicRuleId" class="st-hint mt-1">
+            {{ t("动态规则的配置地址由系统生成，可调整分组、名称、标签、顺序与默认标记。") }}
           </p>
         </div>
         <div class="st-rc-tag-editor">
@@ -3009,6 +3210,141 @@ onMounted(() => {
         <UiButton type="button" variant="primary" size="sm" :disabled="exportSelected.length === 0" @click="exportSelectedConfigs">
           <Download class="h-3.5 w-3.5" />
           {{ t("导出选中项（{count}）", { count: exportSelected.length }) }}
+        </UiButton>
+      </template>
+    </UiDialog>
+
+    <UiDialog
+      :open="dynamicRulePickerOpen"
+      size="lg"
+      :title="t('从动态规则添加')"
+      :description="t('选择已发布的动态规则并指定公开页分组；动态规则的配置地址由规则管理生成，保存公开服务配置后生效。')"
+      @update:open="(value) => !value && closeDynamicRulePicker()"
+    >
+      <template #icon>
+        <span class="st-transfer-dialog-icon st-transfer-dialog-icon--import"><Sparkles class="h-4 w-4" /></span>
+      </template>
+      <div class="space-y-3">
+        <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <div>
+            <label class="st-label st-label--required" for="dynamic-rule-target-group">
+              {{ t("加入分组") }}
+            </label>
+            <el-select
+              id="dynamic-rule-target-group"
+              v-model="dynamicRulePickerGroup"
+              class="st-el-select w-full"
+              filterable
+              allow-create
+              default-first-option
+              :show-arrow="false"
+              :offset="8"
+              :aria-label="t('加入分组')"
+              :placeholder="t('选择或输入新分组名称')"
+            >
+              <el-option
+                v-for="name in dynamicRuleGroupChoices"
+                :key="name"
+                :label="name === dynamicRuleDefaultGroup ? t('{name}（默认）', { name }) : name"
+                :value="name"
+              />
+            </el-select>
+            <p v-if="dynamicRuleDefaultGroup" class="st-hint mt-1">
+              {{ t("默认分组为「{group}」，也可选择已有分组或输入新名称。", { group: dynamicRuleDefaultGroup }) }}
+            </p>
+          </div>
+          <div>
+            <label class="st-label" for="dynamic-rule-search">{{ t("搜索动态规则") }}</label>
+            <el-input
+              id="dynamic-rule-search"
+              v-model="dynamicRulePickerQuery"
+              :placeholder="t('按名称、说明或地址搜索')"
+              clearable
+              :prefix-icon="Search"
+              @keydown.enter.prevent
+            />
+          </div>
+        </div>
+
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <span class="st-hint">
+            {{ t("已选择 {selected} 条，可添加 {available} 条", { selected: dynamicRulePickerSelected.length, available: pickableDynamicRules.length }) }}
+          </span>
+          <UiButton
+            v-if="pickableDynamicRules.length"
+            type="button"
+            variant="quiet"
+            size="sm"
+            @click="toggleAllDynamicRules"
+          >
+            <CheckCheck class="h-3.5 w-3.5" />
+            {{ allPickableDynamicSelected ? t("取消全选") : t("全选可添加") }}
+          </UiButton>
+        </div>
+
+        <p v-if="dynamicRulePickerError" class="st-field-error" role="alert">
+          {{ dynamicRulePickerError }}
+        </p>
+
+        <div v-if="dynamicRulePickerLoading" class="st-hint py-6 text-center">
+          {{ t("正在加载动态规则…") }}
+        </div>
+        <div v-else-if="!publishedDynamicRules.length" class="st-rc-panel-empty py-6">
+          <p>{{ t("暂无已发布的动态规则") }}</p>
+          <p class="st-hint">{{ t("请先在「规则管理与编写」中创建并发布动态规则。") }}</p>
+        </div>
+        <div v-else-if="!filteredDynamicRules.length" class="st-rc-panel-empty py-6">
+          <p>{{ t("没有匹配的动态规则") }}</p>
+          <UiButton type="button" variant="quiet" size="sm" @click="dynamicRulePickerQuery = ''">
+            {{ t("清空搜索") }}
+          </UiButton>
+        </div>
+        <ul v-else class="st-dyn-picker-list">
+          <li
+            v-for="rule in filteredDynamicRules"
+            :key="rule.id"
+            class="st-dyn-picker-item"
+            :class="{
+              'is-selected': dynamicRulePickerSelected.includes(rule.id),
+              'is-existing': existingDynamicRuleIds.has(rule.id),
+            }"
+          >
+            <button
+              type="button"
+              class="st-dyn-picker-row"
+              :disabled="existingDynamicRuleIds.has(rule.id)"
+              :aria-pressed="dynamicRulePickerSelected.includes(rule.id)"
+              @click="toggleDynamicRuleSelection(rule.id)"
+            >
+              <span class="st-dyn-picker-check" aria-hidden="true">
+                <Check v-if="existingDynamicRuleIds.has(rule.id) || dynamicRulePickerSelected.includes(rule.id)" class="h-3.5 w-3.5" />
+              </span>
+              <span class="st-dyn-picker-copy">
+                <span class="st-dyn-picker-title">
+                  <strong>{{ rule.name }}</strong>
+                  <el-tag v-if="existingDynamicRuleIds.has(rule.id)" class="st-pill st-pill--compact">
+                    {{ t("已添加") }}
+                  </el-tag>
+                </span>
+                <span v-if="rule.description" class="st-dyn-picker-desc">{{ rule.description }}</span>
+                <span class="st-dyn-picker-url mono">{{ rule.publicUrl }}</span>
+              </span>
+            </button>
+          </li>
+        </ul>
+      </div>
+      <template #footer>
+        <UiButton type="button" variant="quiet" size="sm" @click="closeDynamicRulePicker">
+          {{ t("取消") }}
+        </UiButton>
+        <UiButton
+          type="button"
+          variant="primary"
+          size="sm"
+          :disabled="dynamicRulePickerLoading || !dynamicRulePickerSelected.length"
+          @click="submitDynamicRulePick"
+        >
+          {{ t("添加所选（{count}）", { count: dynamicRulePickerSelected.length }) }}
         </UiButton>
       </template>
     </UiDialog>
@@ -6764,5 +7100,93 @@ onMounted(() => {
     height: 40px;
     border-radius: 10px;
   }
+}
+.st-dyn-picker-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.st-dyn-picker-item {
+  border: 1px solid var(--st-line);
+  border-radius: 10px;
+  background: var(--st-bg);
+  transition:
+    border-color var(--st-t-fast, 0.16s) var(--st-ease, ease),
+    background var(--st-t-fast, 0.16s) var(--st-ease, ease);
+}
+.st-dyn-picker-item.is-selected {
+  border-color: var(--st-brand-line);
+  background: var(--st-brand-soft);
+}
+.st-dyn-picker-item.is-existing {
+  opacity: 0.62;
+}
+.st-dyn-picker-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  width: 100%;
+  padding: 10px 12px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.st-dyn-picker-row:disabled {
+  cursor: default;
+}
+.st-dyn-picker-row:focus-visible {
+  outline: 2px solid var(--st-brand);
+  outline-offset: -2px;
+}
+.st-dyn-picker-check {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  margin-top: 1px;
+  border: 1.5px solid var(--st-line-2);
+  border-radius: 6px;
+  background: var(--st-bg);
+  color: var(--st-brand-ink);
+}
+.st-dyn-picker-item.is-selected .st-dyn-picker-check,
+.st-dyn-picker-item.is-existing .st-dyn-picker-check {
+  border-color: var(--st-brand);
+  background: var(--st-brand);
+}
+.st-dyn-picker-copy {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+.st-dyn-picker-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  color: var(--st-ink);
+  font-size: 13px;
+}
+.st-dyn-picker-desc {
+  color: var(--st-ink-2);
+  font-size: 12px;
+  line-height: 1.5;
+  word-break: break-word;
+}
+.st-dyn-picker-url {
+  color: var(--st-ink-3);
+  font-family: var(--st-font-mono);
+  font-size: 11px;
+  word-break: break-all;
 }
 </style>

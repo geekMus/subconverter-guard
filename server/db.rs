@@ -146,6 +146,10 @@ fn settings_pairs(settings: &RuntimeSettings) -> Vec<(&'static str, String)> {
             serde_json::to_string(&settings.rule_postprocess).unwrap(),
         ),
         (
+            "dynamicRules",
+            serde_json::to_string(&settings.dynamic_rules).unwrap(),
+        ),
+        (
             "shortLinkEnabled",
             serde_json::to_string(&settings.short_link_enabled).unwrap(),
         ),
@@ -2069,6 +2073,11 @@ impl GuardDatabase {
                 "rulePostprocess",
                 defaults.rule_postprocess.clone(),
             ),
+            dynamic_rules: parse_field(
+                &map,
+                "dynamicRules",
+                defaults.dynamic_rules.clone(),
+            ),
             short_link_enabled: parse_field(
                 &map,
                 "shortLinkEnabled",
@@ -3527,6 +3536,7 @@ mod tests {
                 }],
                 is_default: false,
                 builtin_id: None,
+                dynamic_rule_id: None,
             },
             crate::models::RemoteConfigItem {
                 group: "自定义".into(),
@@ -3535,6 +3545,7 @@ mod tests {
                 tags: vec![],
                 is_default: true,
                 builtin_id: None,
+                dynamic_rule_id: None,
             },
         ];
         settings.remote_config_tag_palette = vec!["#112233".into(), "#445566".into()];
@@ -3559,6 +3570,7 @@ mod tests {
             tags: vec![],
             is_default: true,
             builtin_id: None,
+            dynamic_rule_id: None,
         };
         {
             let conn = db.conn.lock().unwrap();

@@ -15,6 +15,7 @@ export interface RemoteConfigTransferItem {
   tags: RemoteConfigTag[];
   isDefault: boolean;
   builtinId?: string;
+  dynamicRuleId?: string;
 }
 
 export interface RemoteConfigTransferGroup {
@@ -81,6 +82,9 @@ function parseFlatItems(
       ...(typeof raw.builtinId === "string" && raw.builtinId.trim()
         ? { builtinId: raw.builtinId.trim() }
         : {}),
+      ...(typeof raw.dynamicRuleId === "string" && raw.dynamicRuleId.trim()
+        ? { dynamicRuleId: raw.dynamicRuleId.trim() }
+        : {}),
     });
   }
   return { ok: true, groups };
@@ -108,6 +112,9 @@ function parseGroupsArray(
         isDefault: rawItem.isDefault === true,
         ...(typeof rawItem.builtinId === "string" && rawItem.builtinId.trim()
           ? { builtinId: rawItem.builtinId.trim() }
+          : {}),
+        ...(typeof rawItem.dynamicRuleId === "string" && rawItem.dynamicRuleId.trim()
+          ? { dynamicRuleId: rawItem.dynamicRuleId.trim() }
           : {}),
       });
     }
@@ -176,6 +183,7 @@ export function buildRemoteConfigTransferBundle(
       })),
       isDefault: Boolean(item.isDefault),
       ...(item.builtinId ? { builtinId: item.builtinId } : {}),
+      ...(item.dynamicRuleId ? { dynamicRuleId: item.dynamicRuleId } : {}),
     });
   });
   return {

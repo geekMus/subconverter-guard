@@ -192,6 +192,7 @@ impl ServerConfig {
                     })
                     .unwrap_or_default(),
                 rule_postprocess: crate::region_policy::RulePostprocessProfile::default(),
+                dynamic_rules: Vec::new(),
                 short_link_enabled: true,
                 short_link_default_ttl_days: 90,
                 short_link_sliding_renewal: true,

@@ -45,8 +45,11 @@ pub fn all_regions() -> &'static [RegionDef] {
 
 pub fn is_non_region_group_hint(name: &str) -> bool {
     let lower = name.to_ascii_lowercase();
+    let trimmed = lower.trim();
     region_data().non_region_group_hints.iter().any(|hint| {
-        if hint.is_ascii() {
+        if let Some(exact) = hint.strip_prefix('=') {
+            trimmed == exact
+        } else if hint.is_ascii() {
             lower.contains(hint.as_str())
         } else {
             name.contains(hint.as_str())
@@ -253,6 +256,15 @@ mod tests {
         assert_eq!(iso_of("net-prussia-01"), None);
         assert_eq!(iso_of("net-austrian-01"), None);
         assert_eq!(iso_of("net-unknown-01"), None);
+    }
+
+    #[test]
+    fn exact_hints_exclude_ambiguous_service_codes() {
+        assert!(is_non_region_group_hint("AI"));
+        assert!(is_non_region_group_hint("ai"));
+        assert!(is_non_region_group_hint("AI 服务"));
+        assert!(!is_non_region_group_hint("Taipei"));
+        assert!(!is_non_region_group_hint("🇦🇮 安圭拉节点"));
     }
 
     #[test]

@@ -30,7 +30,7 @@ use crate::models::{
     AuthState, BackendUpsert, BlacklistInput, BlacklistPatch, MAX_AGG_REFRESH_MINUTES,
     MIN_AGG_REFRESH_MINUTES, RoutingSettings, RuntimeSettings,
     ShortLinkCreateInput, ShortLinkPatch, StorageCleanupResult, StorageOverview,
-    normalize_remote_config_tag_palette, normalize_remote_configs,
+    normalize_remote_config_tag_palette,
 };
 use crate::short_links::{
     CreateShortLinkError, SHORT_LINK_MAX_TTL_DAYS, create_short_link_record,
@@ -1455,7 +1455,14 @@ pub async fn save_settings(
         Ok(profile) => profile,
         Err(msg) => return err_response(StatusCode::BAD_REQUEST, &msg),
     };
-    body.remote_configs = match normalize_remote_configs(std::mem::take(&mut body.remote_configs)) {
+    body.dynamic_rules = match crate::rule_center::normalize_dynamic_rules(std::mem::take(&mut body.dynamic_rules)) {
+        Ok(rules) => rules,
+        Err(msg) => return err_response(StatusCode::BAD_REQUEST, &msg),
+    };
+    body.remote_configs = match crate::models::normalize_remote_configs_with_rules(
+        std::mem::take(&mut body.remote_configs),
+        &body.dynamic_rules,
+    ) {
         Ok(items) => items,
         Err(msg) => return err_response(StatusCode::BAD_REQUEST, &msg),
     };
@@ -2097,11 +2104,20 @@ pub async fn import_config_handler(
                     }
                     Err(msg) => return err_response(StatusCode::BAD_REQUEST, &msg),
                 }
-                settings.remote_configs =
-                    match normalize_remote_configs(std::mem::take(&mut settings.remote_configs)) {
-                        Ok(items) => items,
+                settings.dynamic_rules =
+                    match crate::rule_center::normalize_dynamic_rules(std::mem::take(
+                        &mut settings.dynamic_rules,
+                    )) {
+                        Ok(rules) => rules,
                         Err(msg) => return err_response(StatusCode::BAD_REQUEST, &msg),
                     };
+                settings.remote_configs = match crate::models::normalize_remote_configs_with_rules(
+                    std::mem::take(&mut settings.remote_configs),
+                    &settings.dynamic_rules,
+                ) {
+                    Ok(items) => items,
+                    Err(msg) => return err_response(StatusCode::BAD_REQUEST, &msg),
+                };
                 settings.remote_config_tag_palette = match normalize_remote_config_tag_palette(
                     std::mem::take(&mut settings.remote_config_tag_palette),
                 ) {

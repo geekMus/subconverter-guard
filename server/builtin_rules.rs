@@ -120,6 +120,7 @@ pub fn builtin_remote_config_item(rule: &BuiltinRule) -> crate::models::RemoteCo
         }],
         is_default: false,
         builtin_id: Some(rule.id.to_string()),
+        dynamic_rule_id: None,
     }
 }
 

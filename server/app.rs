@@ -1631,6 +1631,9 @@ fn public_remote_config_value(
     {
         return crate::builtin_rules::public_config_url(rule, settings);
     }
+    if let Some(id) = item.dynamic_rule_id.as_deref() {
+        return crate::rule_center::dynamic_rule_public_url(id, settings);
+    }
     item.url.clone()
 }
 
@@ -1645,6 +1648,7 @@ fn grouped_public_remote_configs(
             "value": public_remote_config_value(item, settings),
             "tags": item.tags,
             "builtin": item.builtin_id.is_some(),
+            "dynamic": item.dynamic_rule_id.is_some(),
         });
         if let Some((_, options)) = groups
             .iter_mut()
@@ -1824,42 +1828,88 @@ async fn public_fallback_handler(
         );
     }
 
-    if let Some(rule) = crate::builtin_rules::rule_from_route_path(&path) {
+    if path.starts_with(crate::rule_center::RULE_ROUTE_PREFIX) {
         if method != Method::GET && method != Method::HEAD {
             let mut res = public_error_response(&method, &headers, StatusCode::METHOD_NOT_ALLOWED, &state);
             res.headers_mut()
                 .insert(header::ALLOW, HeaderValue::from_static("GET,HEAD"));
             return res;
         }
-        let etag = format!("\"{}\"", crate::builtin_rules::asset_hash(rule));
-        let not_modified = headers
-            .get(header::IF_NONE_MATCH)
-            .and_then(|value| value.to_str().ok())
-            .is_some_and(|value| value.split(',').any(|part| part.trim() == etag || part.trim() == "*"));
-        if not_modified {
+        if let Some(rule) = crate::builtin_rules::rule_from_route_path(&path) {
+            let settings = state.get_settings();
+            if !settings.builtin_rules_enabled {
+                return public_error_response(&method, &headers, StatusCode::NOT_FOUND, &state);
+            }
+            let etag = format!("\"{}\"", crate::builtin_rules::asset_hash(rule));
+            let not_modified = headers
+                .get(header::IF_NONE_MATCH)
+                .and_then(|value| value.to_str().ok())
+                .is_some_and(|value| value.split(',').any(|part| part.trim() == etag || part.trim() == "*"));
+            if not_modified {
+                let mut res = Response::builder()
+                    .status(StatusCode::NOT_MODIFIED)
+                    .header(header::ETAG, etag)
+                    .header(header::CACHE_CONTROL, "public, max-age=300")
+                    .body(Body::empty())
+                    .unwrap();
+                apply_security_headers(res.headers_mut(), false);
+                return res;
+            }
+            let head_only = method == Method::HEAD;
             let mut res = Response::builder()
-                .status(StatusCode::NOT_MODIFIED)
-                .header(header::ETAG, etag)
+                .status(StatusCode::OK)
+                .header(header::CONTENT_TYPE, "text/plain; charset=utf-8")
                 .header(header::CACHE_CONTROL, "public, max-age=300")
-                .body(Body::empty())
+                .header(header::ETAG, etag)
+                .body(if head_only {
+                    Body::empty()
+                } else {
+                    Body::from(rule.static_config)
+                })
                 .unwrap();
             apply_security_headers(res.headers_mut(), false);
             return res;
         }
-        let head_only = method == Method::HEAD;
-        let mut res = Response::builder()
-            .status(StatusCode::OK)
-            .header(header::CONTENT_TYPE, "text/plain; charset=utf-8")
-            .header(header::CACHE_CONTROL, "public, max-age=300")
-            .header(header::ETAG, etag)
-            .body(if head_only {
-                Body::empty()
-            } else {
-                Body::from(rule.static_config)
-            })
-            .unwrap();
-        apply_security_headers(res.headers_mut(), false);
-        return res;
+        if let Some(id) = crate::rule_center::dynamic_rule_id_from_route_path(&path) {
+            let settings = state.get_settings();
+            if let Some(rule) = settings
+                .dynamic_rules
+                .iter()
+                .find(|rule| rule.id == id && rule.status == "published")
+            {
+                let etag = crate::rule_center::rule_ini_etag(rule);
+                let not_modified = headers
+                    .get(header::IF_NONE_MATCH)
+                    .and_then(|value| value.to_str().ok())
+                    .is_some_and(|value| value.split(',').any(|part| part.trim() == etag || part.trim() == "*"));
+                if not_modified {
+                    let mut res = Response::builder()
+                        .status(StatusCode::NOT_MODIFIED)
+                        .header(header::ETAG, etag)
+                        .header(header::CACHE_CONTROL, "public, max-age=60")
+                        .body(Body::empty())
+                        .unwrap();
+                    apply_security_headers(res.headers_mut(), false);
+                    return res;
+                }
+                let content = crate::rule_center::render_ini(rule);
+                let head_only = method == Method::HEAD;
+                let mut res = Response::builder()
+                    .status(StatusCode::OK)
+                    .header(header::CONTENT_TYPE, "text/plain; charset=utf-8")
+                    .header(header::CACHE_CONTROL, "public, max-age=60")
+                    .header(header::ETAG, etag)
+                    .body(if head_only {
+                        Body::empty()
+                    } else {
+                        Body::from(content)
+                    })
+                    .unwrap();
+                apply_security_headers(res.headers_mut(), false);
+                return res;
+            }
+        }
+        return public_error_response(&method, &headers, StatusCode::NOT_FOUND, &state);
     }
 
     if method == Method::OPTIONS {
@@ -2092,7 +2142,7 @@ fn public_service_disabled(path: &str, settings: &RuntimeSettings) -> bool {
         return false;
     }
     if path.starts_with(crate::builtin_rules::BUILTIN_RULE_ROUTE_PREFIX) {
-        return !settings.public_convert_enabled || !settings.builtin_rules_enabled;
+        return !settings.public_convert_enabled;
     }
     if path == "/" || path.starts_with("/ui/") || path == "/api/public/config" {
         return !settings.public_page_enabled;
@@ -2314,6 +2364,46 @@ pub fn build_admin_router(state: AppState) -> Router {
         .route(
             "/api/admin/rule-postprocess/defaults",
             get(admin::rule_postprocess_defaults_handler),
+        )
+        .route(
+            "/api/admin/rules/sources",
+            get(crate::rule_center::list_rule_sources_handler),
+        )
+        .route(
+            "/api/admin/rules/parse",
+            post(crate::rule_center::parse_rule_source_handler),
+        )
+        .route(
+            "/api/admin/rules/validate",
+            post(crate::rule_center::validate_rule_handler),
+        )
+        .route(
+            "/api/admin/rules/preview",
+            post(crate::rule_center::preview_rule_handler),
+        )
+        .route(
+            "/api/admin/rules/inspect",
+            post(crate::rule_center::inspect_rule_handler),
+        )
+        .route(
+            "/api/admin/rules",
+            get(crate::rule_center::list_rules_handler)
+                .post(crate::rule_center::create_rule_handler),
+        )
+        .route(
+            "/api/admin/rules/{id}",
+            get(crate::rule_center::get_rule_handler)
+                .put(crate::rule_center::update_rule_handler)
+                .delete(crate::rule_center::delete_rule_handler),
+        )
+        .route(
+            "/api/admin/rules/{id}/publish",
+            post(crate::rule_center::publish_rule_handler),
+        )
+        .route(
+            "/api/admin/rules/{id}/public-config",
+            post(crate::rule_center::add_rule_public_handler)
+                .delete(crate::rule_center::remove_rule_public_handler),
         )
         .route(
             "/api/admin/config/export",
@@ -6297,6 +6387,454 @@ rules:
             state.get_settings().rule_postprocess.upstream_url,
             "https://rules.example.com/custom.ini"
         );
+    }
+
+    #[tokio::test]
+    async fn dynamic_rule_authoring_publish_public_route_and_conversion_flow() {
+        use std::sync::Mutex;
+
+        let fixture = r#"proxies:
+  - name: "🇩🇪 德国 01"
+    type: vless
+    server: de.example.com
+    port: 443
+  - name: "TR Istanbul"
+    type: vless
+    server: tr.example.com
+    port: 443
+  - name: "node-in-01"
+    type: vless
+    server: in.example.com
+    port: 443
+proxy-groups:
+  - name: "🚀 节点选择"
+    type: select
+    proxies: ["🇭🇰 香港节点", "DIRECT"]
+  - name: "🇭🇰 香港节点"
+    type: url-test
+    proxies: []
+    url: http://www.gstatic.com/generate_204
+    interval: 300
+rules:
+  - MATCH,🚀 节点选择
+"#;
+        let seen_config = Arc::new(Mutex::new(Vec::<String>::new()));
+        let seen_clone = Arc::clone(&seen_config);
+        let upstream_router = Router::new()
+            .route("/version", axum_get(|| async { "subconverter v0.9.0 mock" }))
+            .route(
+                "/sub",
+                axum_get(
+                    move |axum::extract::Query(q): axum::extract::Query<
+                        std::collections::HashMap<String, String>,
+                    >| {
+                        let seen = Arc::clone(&seen_clone);
+                        async move {
+                            if let Some(config) = q.get("config") {
+                                seen.lock().unwrap().push(config.clone());
+                            }
+                            Response::builder()
+                                .status(StatusCode::OK)
+                                .header("content-type", "text/yaml; charset=utf-8")
+                                .body(Body::from(fixture))
+                                .unwrap()
+                        }
+                    },
+                ),
+            );
+        let upstream_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let upstream_addr = upstream_listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            axum::serve(upstream_listener, upstream_router).await.unwrap();
+        });
+
+        let (state, public_base, admin_base, client) = test_admin_state().await;
+        seed_test_backend(&state, "mock", &format!("http://{upstream_addr}"), "");
+        let auth = |req: reqwest::RequestBuilder| req.bearer_auth("test-admin-secret");
+
+        let sources: serde_json::Value = auth(
+            client.get(format!("{admin_base}/api/admin/rules/sources")),
+        )
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+        assert_eq!(sources["sources"][0]["kind"], "builtin");
+        assert_eq!(sources["sources"][0]["builtinId"], "subgate-online-full-cf");
+
+        let parsed: serde_json::Value = auth(
+            client
+                .post(format!("{admin_base}/api/admin/rules/parse"))
+                .json(&json!({
+                    "kind": "builtin",
+                    "builtinId": "subgate-online-full-cf",
+                    "label": "Subgate 通用规则",
+                    "group": "Subgate 规则"
+                })),
+        )
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+        assert_eq!(parsed["validation"]["ok"], true, "{parsed}");
+        assert_eq!(parsed["source"]["kind"], "builtin");
+        let mut spec = parsed["spec"].clone();
+        let mut profile = parsed["profile"].clone();
+        let entries = spec["entries"].as_array_mut().unwrap();
+        let final_index = entries
+            .iter()
+            .position(|entry| entry["kind"] == "inline" && entry["value"] == "FINAL")
+            .expect("final entry");
+        entries.insert(
+            final_index,
+            json!({
+                "id": "custom1",
+                "target": "🚀 节点选择",
+                "value": "DOMAIN-SUFFIX,dyn-test.example",
+                "kind": "inline",
+                "enabled": true
+            }),
+        );
+        profile["extraRules"] = json!(["DOMAIN-SUFFIX,extra-test.example,DIRECT"]);
+
+        let validation: serde_json::Value = auth(
+            client
+                .post(format!("{admin_base}/api/admin/rules/validate"))
+                .json(&json!({
+                    "name": "My Dynamic Rule",
+                    "spec": spec.clone(),
+                    "profile": profile.clone()
+                })),
+        )
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+        assert_eq!(validation["ok"], true, "{validation}");
+
+        let preview: serde_json::Value = auth(
+            client
+                .post(format!("{admin_base}/api/admin/rules/preview"))
+                .json(&json!({
+                    "name": "My Dynamic Rule",
+                    "spec": spec.clone(),
+                    "profile": profile.clone(),
+                    "routeTest": "www.google.com"
+                })),
+        )
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+        assert_eq!(preview["validation"]["ok"], true, "{preview}");
+        assert!(preview["renderedIni"]
+            .as_str()
+            .unwrap()
+            .contains("ruleset=🚀 节点选择,[]DOMAIN-SUFFIX,dyn-test.example"));
+        assert_eq!(preview["routeTest"]["kind"], "final");
+        assert_eq!(preview["routeTest"]["target"], "🐟 漏网之鱼");
+
+        let created: serde_json::Value = auth(
+            client
+                .post(format!("{admin_base}/api/admin/rules"))
+                .json(&json!({
+                    "name": "我的动态规则",
+                    "description": "integration",
+                    "source": parsed["source"].clone(),
+                    "spec": spec.clone(),
+                    "profile": profile.clone()
+                })),
+        )
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+        let rule_id = created["id"].as_str().unwrap().to_string();
+        assert!(rule_id.starts_with("dyn-"), "{rule_id}");
+        assert_eq!(created["status"], "draft");
+        assert_eq!(created["publicGroups"], json!([]));
+        assert!(created["publicUrl"]
+            .as_str()
+            .unwrap()
+            .ends_with(&format!("/__sg/rules/{rule_id}.ini")));
+
+        let list: serde_json::Value = auth(
+            client.get(format!("{admin_base}/api/admin/rules")),
+        )
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+        assert!(list["rules"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|rule| rule["id"] == rule_id && rule["status"] == "draft"));
+
+        let published: serde_json::Value = auth(
+            client
+                .post(format!("{admin_base}/api/admin/rules/{rule_id}/publish"))
+                .json(&json!({
+                    "name": "我的发布规则",
+                    "group": "我的分组",
+                    "addToPublicConfig": true
+                })),
+        )
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+        assert_eq!(published["status"], "published");
+        assert_eq!(published["name"], "我的发布规则");
+        assert_eq!(published["publicGroups"], json!(["我的分组"]));
+
+        let public_config: serde_json::Value = client
+            .get(format!("{public_base}/api/public/config"))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        let groups = public_config["remoteConfigs"].as_array().unwrap();
+        let custom_group = groups
+            .iter()
+            .find(|group| group["label"] == "我的分组")
+            .expect("custom public group");
+        assert_eq!(custom_group["options"][0]["label"], "我的发布规则");
+        assert_eq!(custom_group["options"][0]["dynamic"], true);
+        assert_eq!(
+            custom_group["options"][0]["value"],
+            format!("https://rules.subgate.invalid/__sg/rules/{rule_id}.ini")
+        );
+
+        let route = format!("/__sg/rules/{rule_id}.ini");
+        let res = client
+            .get(format!("{public_base}{route}"))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        let etag = res
+            .headers()
+            .get("etag")
+            .and_then(|value| value.to_str().ok())
+            .unwrap()
+            .to_string();
+        let body = res.text().await.unwrap();
+        assert!(body.contains("ruleset=🚀 节点选择,[]DOMAIN-SUFFIX,dyn-test.example"));
+        assert!(body.contains("custom_proxy_group=🚀 节点选择"));
+        let cached = client
+            .get(format!("{public_base}{route}"))
+            .header("if-none-match", etag)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(cached.status(), StatusCode::NOT_MODIFIED);
+
+        let config = format!("https://rules.subgate.invalid{route}");
+        let mut serializer = url::form_urlencoded::Serializer::new(String::new());
+        serializer.append_pair("target", "clash");
+        serializer.append_pair("url", "https://sub.example.com/sub");
+        serializer.append_pair("config", &config);
+        let query = serializer.finish();
+        let res = client
+            .get(format!("{public_base}/sub?{query}"))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        let body = res.text().await.unwrap();
+        assert!(body.contains("🇩🇪 德国节点"), "{body}");
+        assert!(body.contains("DOMAIN-SUFFIX,extra-test.example,DIRECT"), "{body}");
+        let seen = seen_config.lock().unwrap().clone();
+        assert_eq!(seen.len(), 1);
+        assert!(seen[0].starts_with("http://127.0.0.1:"), "{}", seen[0]);
+        assert!(seen[0].ends_with(&route), "{}", seen[0]);
+
+        let mut updated_profile = profile.clone();
+        updated_profile["extraRules"] = json!(["DOMAIN-SUFFIX,new-test.example,DIRECT"]);
+        let updated: serde_json::Value = auth(
+            client
+                .put(format!("{admin_base}/api/admin/rules/{rule_id}"))
+                .json(&json!({
+                    "name": "我的发布规则",
+                    "description": "updated",
+                    "source": published["source"].clone(),
+                    "spec": spec.clone(),
+                    "profile": updated_profile.clone()
+                })),
+        )
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+        assert_eq!(updated["status"], "published");
+        assert_eq!(updated["publicGroups"], json!(["我的分组"]));
+
+        let res = client
+            .get(format!("{public_base}/sub?{query}"))
+            .send()
+            .await
+            .unwrap();
+        let body = res.text().await.unwrap();
+        assert!(body.contains("DOMAIN-SUFFIX,new-test.example,DIRECT"), "{body}");
+        assert!(
+            !body.contains("DOMAIN-SUFFIX,extra-test.example,DIRECT"),
+            "updated rule should not reuse stale cached response: {body}"
+        );
+
+        let inspection: serde_json::Value = auth(
+            client
+                .post(format!("{admin_base}/api/admin/rules/inspect"))
+                .json(&json!({ "ruleId": rule_id })),
+        )
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+        assert_eq!(inspection["targetKind"], "internal");
+        assert_eq!(inspection["ruleId"], rule_id);
+        assert_eq!(inspection["routing"]["finalRole"], "proxy");
+        let caps: Vec<&str> = inspection["capabilities"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|item| item["id"].as_str().unwrap())
+            .collect();
+        assert!(caps.contains(&"adblock"), "{caps:?}");
+        assert!(caps.contains(&"china"), "{caps:?}");
+        assert!(caps.contains(&"extraRules"), "{caps:?}");
+
+        let external: serde_json::Value = auth(
+            client
+                .post(format!("{admin_base}/api/admin/rules/inspect"))
+                .json(&json!({
+                    "name": "外部规则",
+                    "content": "DOMAIN-SUFFIX,doubleclick.net,REJECT\nDOMAIN-SUFFIX,openai.com,AI\nGEOIP,CN,DIRECT\nMATCH,Proxy\n"
+                })),
+        )
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+        assert_eq!(external["targetKind"], "external");
+        assert_eq!(external["routing"]["chinaMode"], "china_direct_proxy_split");
+        assert!(external["capabilities"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|item| item["id"] == "adblock"));
+
+        let mut settings: serde_json::Value = auth(
+            client.get(format!("{admin_base}/api/admin/settings")),
+        )
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+        let mut dangling = settings.clone();
+        dangling["remoteConfigs"] = json!([{
+            "group": "test",
+            "label": "bad",
+            "url": "https://rules.subgate.invalid/__sg/rules/dyn-missing.ini",
+            "dynamicRuleId": "dyn-missing"
+        }]);
+        let rejected = auth(
+            client
+                .put(format!("{admin_base}/api/admin/settings"))
+                .json(&dangling),
+        )
+        .send()
+        .await
+        .unwrap();
+        assert_eq!(rejected.status(), StatusCode::BAD_REQUEST);
+
+        let removed: serde_json::Value = auth(
+            client.delete(format!("{admin_base}/api/admin/rules/{rule_id}/public-config")),
+        )
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+        assert_eq!(removed["removed"], 1);
+        let readded: serde_json::Value = auth(
+            client
+                .post(format!("{admin_base}/api/admin/rules/{rule_id}/public-config"))
+                .json(&json!({ "group": "Subgate 规则" })),
+        )
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+        assert_eq!(readded["publicGroups"], json!(["Subgate 规则"]));
+
+        let deleted: serde_json::Value = auth(
+            client.delete(format!("{admin_base}/api/admin/rules/{rule_id}")),
+        )
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+        assert_eq!(deleted["ok"], true);
+        assert_eq!(deleted["removedPublicEntries"], 1);
+        let missing = auth(
+            client.get(format!("{admin_base}/api/admin/rules/{rule_id}")),
+        )
+        .send()
+        .await
+        .unwrap();
+        assert_eq!(missing.status(), StatusCode::NOT_FOUND);
+        let gone = client
+            .get(format!("{public_base}{route}"))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(gone.status(), StatusCode::NOT_FOUND);
+
+        settings = auth(
+            client.get(format!("{admin_base}/api/admin/settings")),
+        )
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+        assert_eq!(settings["dynamicRules"].as_array().unwrap().len(), 0);
+        assert!(!settings["remoteConfigs"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|item| item["dynamicRuleId"] == rule_id));
     }
 
     #[tokio::test]

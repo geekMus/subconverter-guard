@@ -26,6 +26,7 @@ mod proxy;
 mod region_groups;
 mod region_policy;
 mod regions;
+mod rule_center;
 mod short_links;
 mod upstream;
 mod version_check;

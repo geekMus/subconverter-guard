@@ -397,6 +397,9 @@ pub struct RemoteConfigItem {
     /// 内置规则标识；存在时 URL 由服务端生成且不可手动修改或删除
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub builtin_id: Option<String>,
+    /// 动态规则标识；存在时 URL 由服务端生成并指向动态规则路由
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dynamic_rule_id: Option<String>,
 }
 
 /// Default preset palette shown in remote-config tag color pickers.
@@ -470,6 +473,7 @@ pub fn normalize_remote_configs(
     let mut normalized = Vec::with_capacity(items.len());
     let mut default_seen = false;
     let mut builtin_seen: std::collections::HashSet<String> = std::collections::HashSet::new();
+    let mut dynamic_seen: std::collections::HashSet<String> = std::collections::HashSet::new();
     for (index, item) in items.into_iter().enumerate() {
         let number = index + 1;
         let is_default = item.is_default && !default_seen;
@@ -483,6 +487,16 @@ pub fn normalize_remote_configs(
             .as_deref()
             .map(str::trim)
             .filter(|id| !id.is_empty());
+        let dynamic_raw = item
+            .dynamic_rule_id
+            .as_deref()
+            .map(str::trim)
+            .filter(|id| !id.is_empty());
+        if builtin_id.is_some() && dynamic_raw.is_some() {
+            return Err(format!(
+                "远程配置第 {number} 项：内置规则与动态规则不能同时指定"
+            ));
+        }
         let builtin_rule = match builtin_id {
             Some(id) => match crate::builtin_rules::rule_by_id(id) {
                 Some(rule) => {
@@ -497,9 +511,22 @@ pub fn normalize_remote_configs(
             },
             None => None,
         };
-        let url = match builtin_rule {
-            Some(rule) => rule.canonical_config_url(),
-            None => item.url.trim().to_string(),
+        let dynamic_rule_id = match dynamic_raw {
+            Some(id) => {
+                if !crate::rule_center::is_valid_rule_id(id) {
+                    return Err(format!("远程配置第 {number} 项：动态规则标识无效"));
+                }
+                if !dynamic_seen.insert(id.to_string()) {
+                    return Err(format!("远程配置第 {number} 项：动态规则不能重复添加"));
+                }
+                Some(id.to_string())
+            }
+            None => None,
+        };
+        let url = match (builtin_rule, dynamic_rule_id.as_deref()) {
+            (Some(rule), _) => rule.canonical_config_url(),
+            (None, Some(id)) => crate::rule_center::dynamic_rule_canonical_url(id),
+            _ => item.url.trim().to_string(),
         };
         let url = url.trim();
         if group.is_empty() {
@@ -590,9 +617,33 @@ pub fn normalize_remote_configs(
             tags,
             is_default,
             builtin_id: builtin_rule.map(|rule| rule.id.to_string()),
+            dynamic_rule_id,
         });
     }
     Ok(normalized)
+}
+
+/// Normalize remote-config entries and verify that any referenced dynamic rule
+/// exists and is currently published.
+pub fn normalize_remote_configs_with_rules(
+    items: Vec<RemoteConfigItem>,
+    dynamic_rules: &[crate::rule_center::DynamicRule],
+) -> Result<Vec<RemoteConfigItem>, String> {
+    let items = normalize_remote_configs(items)?;
+    for (index, item) in items.iter().enumerate() {
+        if let Some(id) = item.dynamic_rule_id.as_deref() {
+            let exists = dynamic_rules
+                .iter()
+                .any(|rule| rule.id == id && rule.status == "published");
+            if !exists {
+                return Err(format!(
+                    "远程配置第 {} 项：动态规则不存在或尚未发布",
+                    index + 1
+                ));
+            }
+        }
+    }
+    Ok(items)
 }
 
 pub const DEFAULT_AGG_REFRESH_MINUTES: i64 = 360;
@@ -638,6 +689,8 @@ pub struct RuntimeSettings {
     pub region_priority: Vec<String>,
     /// 项目级规则后处理方案（基座来源、命名、选择器策略、自定义识别词、追加规则等）
     pub rule_postprocess: crate::region_policy::RulePostprocessProfile,
+    /// 规则管理中创建与发布的动态规则
+    pub dynamic_rules: Vec<crate::rule_center::DynamicRule>,
     /// 是否启用本站短链生成与 /d/<code> 访问
     pub short_link_enabled: bool,
     /// 新建短链的默认有效期（天）
@@ -694,6 +747,7 @@ impl Default for RuntimeSettings {
             region_policy_conflict: "name_first".into(),
             region_priority: Vec::new(),
             rule_postprocess: crate::region_policy::RulePostprocessProfile::default(),
+            dynamic_rules: Vec::new(),
             short_link_enabled: true,
             short_link_default_ttl_days: 90,
             short_link_sliding_renewal: true,
@@ -1044,6 +1098,7 @@ mod tests {
             ],
             is_default: true,
             builtin_id: None,
+            dynamic_rule_id: None,
         }])
         .unwrap();
         assert_eq!(normalized[0].group, "自定义");
@@ -1062,6 +1117,7 @@ mod tests {
                 tags: vec![],
                 is_default: false,
                 builtin_id: None,
+                dynamic_rule_id: None,
             },
             RemoteConfigItem {
                 group: "B".into(),
@@ -1070,6 +1126,7 @@ mod tests {
                 tags: vec![],
                 is_default: true,
                 builtin_id: None,
+                dynamic_rule_id: None,
             },
             RemoteConfigItem {
                 group: "C".into(),
@@ -1078,6 +1135,7 @@ mod tests {
                 tags: vec![],
                 is_default: true,
                 builtin_id: None,
+                dynamic_rule_id: None,
             },
         ])
         .unwrap();
@@ -1097,6 +1155,7 @@ mod tests {
                 tags: vec![],
                 is_default: false,
                 builtin_id: None,
+                dynamic_rule_id: None,
             },
             RemoteConfigItem {
                 group: "g".into(),
@@ -1105,6 +1164,7 @@ mod tests {
                 tags: vec![],
                 is_default: false,
                 builtin_id: None,
+                dynamic_rule_id: None,
             },
             RemoteConfigItem {
                 group: "g".into(),
@@ -1113,6 +1173,7 @@ mod tests {
                 tags: vec![],
                 is_default: false,
                 builtin_id: None,
+                dynamic_rule_id: None,
             },
             RemoteConfigItem {
                 group: "g".into(),
@@ -1121,6 +1182,7 @@ mod tests {
                 tags: vec![],
                 is_default: false,
                 builtin_id: None,
+                dynamic_rule_id: None,
             },
             RemoteConfigItem {
                 group: "g".into(),
@@ -1129,6 +1191,7 @@ mod tests {
                 tags: vec![],
                 is_default: false,
                 builtin_id: None,
+                dynamic_rule_id: None,
             },
             RemoteConfigItem {
                 group: "g".into(),
@@ -1140,6 +1203,7 @@ mod tests {
                 }],
                 is_default: false,
                 builtin_id: None,
+                dynamic_rule_id: None,
             },
             RemoteConfigItem {
                 group: "g".into(),
@@ -1151,6 +1215,7 @@ mod tests {
                 }],
                 is_default: false,
                 builtin_id: None,
+                dynamic_rule_id: None,
             },
             RemoteConfigItem {
                 group: "g".into(),
@@ -1164,6 +1229,7 @@ mod tests {
                     .collect(),
                 is_default: false,
                 builtin_id: None,
+                dynamic_rule_id: None,
             },
         ] {
             assert!(normalize_remote_configs(vec![bad]).is_err());
