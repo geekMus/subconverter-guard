@@ -636,6 +636,8 @@ pub struct RuntimeSettings {
     pub region_policy_conflict: String,
     /// 动态地区分组输出优先级（ISO2 代码列表，空表示使用内置顺序）
     pub region_priority: Vec<String>,
+    /// 项目级规则后处理方案（基座来源、命名、选择器策略、自定义识别词、追加规则等）
+    pub rule_postprocess: crate::region_policy::RulePostprocessProfile,
     /// 是否启用本站短链生成与 /d/<code> 访问
     pub short_link_enabled: bool,
     /// 新建短链的默认有效期（天）
@@ -691,6 +693,7 @@ impl Default for RuntimeSettings {
             region_policy_geo_fallback: true,
             region_policy_conflict: "name_first".into(),
             region_priority: Vec::new(),
+            rule_postprocess: crate::region_policy::RulePostprocessProfile::default(),
             short_link_enabled: true,
             short_link_default_ttl_days: 90,
             short_link_sliding_renewal: true,

@@ -22,6 +22,7 @@ import {
   LayoutDashboard,
   LibraryBig,
   Link2,
+  ListFilter,
   LogOut,
   Menu,
   RefreshCw,
@@ -74,6 +75,7 @@ const BackendsView = lazyView(() => import("./components/BackendsView.vue"));
 const ConvertersView = lazyView(() => import("./components/ConvertersView.vue"));
 const PublicPageView = lazyView(() => import("./components/PublicPageView.vue"));
 const SettingsView = lazyView(() => import("./components/SettingsView.vue"));
+const RulePostprocessView = lazyView(() => import("./components/RulePostprocessView.vue"));
 const NotificationsView = lazyView(() => import("./components/NotificationsView.vue"));
 const SystemView = lazyView(() => import("./components/SystemView.vue"));
 
@@ -88,6 +90,7 @@ type TabKey =
   | "aggregates"
   | "backends"
   | "converters"
+  | "rules"
   | "public"
   | "settings"
   | "notifications"
@@ -114,6 +117,7 @@ const NAV_ITEMS = computed<NavItem[]>(() => [
   { key: "aggregates", label: t("聚合分组"), group: t("订阅"), icon: Layers },
   { key: "backends", label: t("后端池"), group: t("转换"), icon: Server },
   { key: "converters", label: t("托管转换器"), group: t("转换"), icon: Boxes },
+  { key: "rules", label: t("规则后处理"), group: t("转换"), icon: ListFilter },
   { key: "settings", label: t("防护与日志"), group: t("安全"), icon: Settings },
   { key: "blacklist", label: t("黑名单"), group: t("安全"), icon: ShieldBan },
   { key: "nodemask", label: t("节点脱敏"), group: t("安全"), icon: ShieldCheck },
@@ -148,6 +152,7 @@ const TAB_KEYS: TabKey[] = [
   "aggregates",
   "backends",
   "converters",
+  "rules",
   "settings",
   "blacklist",
   "nodemask",
@@ -772,6 +777,13 @@ onBeforeUnmount(() => {
             @notify="notify"
             @refresh="refreshOverview"
             @dirty-change="dirtyHandler('converters')"
+          />
+
+          <RulePostprocessView
+            v-else-if="activeTab === 'rules'"
+            key="rules"
+            @notify="notify"
+            @dirty-change="dirtyHandler('rules')"
           />
 
           <PublicPageView

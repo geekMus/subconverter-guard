@@ -893,6 +893,13 @@ pub async fn ip_geo_handler(
     Json(json!({ "items": items })).into_response()
 }
 
+pub async fn rule_postprocess_defaults_handler() -> Response {
+    Json(json!({
+        "defaults": crate::region_policy::default_rule_postprocess_profile()
+    }))
+    .into_response()
+}
+
 pub async fn region_diagnostics_handler(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -1442,6 +1449,10 @@ pub async fn save_settings(
     };
     body.region_priority = match crate::regions::normalize_priority_codes(std::mem::take(&mut body.region_priority)) {
         Ok(codes) => codes,
+        Err(msg) => return err_response(StatusCode::BAD_REQUEST, &msg),
+    };
+    body.rule_postprocess = match crate::region_policy::normalize_rule_postprocess(std::mem::take(&mut body.rule_postprocess)) {
+        Ok(profile) => profile,
         Err(msg) => return err_response(StatusCode::BAD_REQUEST, &msg),
     };
     body.remote_configs = match normalize_remote_configs(std::mem::take(&mut body.remote_configs)) {

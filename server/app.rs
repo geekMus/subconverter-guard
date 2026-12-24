@@ -2312,6 +2312,10 @@ pub fn build_admin_router(state: AppState) -> Router {
         .route("/api/admin/ip-geo", get(admin::ip_geo_handler))
         .route("/api/admin/region-diagnostics", get(admin::region_diagnostics_handler))
         .route(
+            "/api/admin/rule-postprocess/defaults",
+            get(admin::rule_postprocess_defaults_handler),
+        )
+        .route(
             "/api/admin/config/export",
             get(admin::export_config_handler),
         )
@@ -6131,6 +6135,167 @@ rules:
         assert_eq!(
             state.get_settings().region_priority,
             vec!["TR".to_string(), "IN".to_string()]
+        );
+    }
+
+    #[tokio::test]
+    async fn rule_postprocess_defaults_and_settings_validation_persist() {
+        let (state, _public_base, admin_base, client) = test_admin_state().await;
+        let auth = |req: reqwest::RequestBuilder| req.bearer_auth("test-admin-secret");
+
+        let unauthorized = client
+            .get(format!("{admin_base}/api/admin/rule-postprocess/defaults"))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(unauthorized.status(), StatusCode::UNAUTHORIZED);
+
+        let defaults: serde_json::Value = auth(
+            client.get(format!("{admin_base}/api/admin/rule-postprocess/defaults")),
+        )
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+        let profile = &defaults["defaults"];
+        assert_eq!(profile["baseSource"], "builtin");
+        assert!(profile["regionNamingFormat"]
+            .as_str()
+            .unwrap()
+            .contains("{flag}"));
+        assert_eq!(profile["regionFallbackEnabled"], true);
+        assert_eq!(profile["regionPruneUnused"], true);
+        assert_eq!(profile["regionGroupTemplate"]["type"], "url-test");
+        assert!(!profile["regionSelectors"]["all"].as_array().unwrap().is_empty());
+        assert_eq!(
+            profile["regionSelectors"]["preferred"]["📺 巴哈姆特"],
+            json!(["TW"])
+        );
+
+        let mut settings: serde_json::Value = auth(
+            client.get(format!("{admin_base}/api/admin/settings")),
+        )
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+        settings["rulePostprocess"]["baseSource"] = json!("upstream");
+        settings["rulePostprocess"]["upstreamUrl"] =
+            json!(" https://rules.example.com/custom.ini ");
+        settings["rulePostprocess"]["regionNamingFormat"] = json!(" [{iso}] {name_en} ");
+        settings["rulePostprocess"]["regionFallbackName"] = json!(" Other ");
+        settings["rulePostprocess"]["regionFallbackEnabled"] = json!(false);
+        settings["rulePostprocess"]["regionPruneUnused"] = json!(false);
+        settings["rulePostprocess"]["regionGroupTemplate"] = json!({
+            "type": "fallback",
+            "url": "https://example.com/204",
+            "interval": 120,
+            "timeout": 10,
+            "tolerance": 100
+        });
+        settings["rulePostprocess"]["regionSelectors"]["preferred"] =
+            json!({"🚀 节点选择": ["hk", " jp "]});
+        settings["rulePostprocess"]["regionAliases"] =
+            json!([{"token": " Hinet ", "iso2": "tw"}]);
+        settings["rulePostprocess"]["extraRules"] = json!([
+            " DOMAIN-SUFFIX,example.com,🚀 节点选择 ",
+            "DOMAIN-SUFFIX,example.com,🚀 节点选择",
+            ""
+        ]);
+        let saved: serde_json::Value = auth(
+            client.put(format!("{admin_base}/api/admin/settings")),
+        )
+        .json(&settings)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+        assert_eq!(saved["rulePostprocess"]["baseSource"], "upstream");
+        assert_eq!(
+            saved["rulePostprocess"]["upstreamUrl"],
+            "https://rules.example.com/custom.ini"
+        );
+        assert_eq!(
+            saved["rulePostprocess"]["regionNamingFormat"],
+            "[{iso}] {name_en}"
+        );
+        assert_eq!(saved["rulePostprocess"]["regionFallbackName"], "Other");
+        assert_eq!(saved["rulePostprocess"]["regionFallbackEnabled"], false);
+        assert_eq!(saved["rulePostprocess"]["regionPruneUnused"], false);
+        assert_eq!(
+            saved["rulePostprocess"]["regionGroupTemplate"]["type"],
+            "fallback"
+        );
+        assert_eq!(
+            saved["rulePostprocess"]["regionSelectors"]["preferred"]["🚀 节点选择"],
+            json!(["HK", "JP"])
+        );
+        assert_eq!(
+            saved["rulePostprocess"]["regionAliases"],
+            json!([{"token": "Hinet", "iso2": "TW"}])
+        );
+        assert_eq!(
+            saved["rulePostprocess"]["extraRules"],
+            json!(["DOMAIN-SUFFIX,example.com,🚀 节点选择"])
+        );
+
+        let live = state.get_settings();
+        assert_eq!(live.rule_postprocess.base_source, "upstream");
+        assert_eq!(
+            live.rule_postprocess.region_selectors.preferred["🚀 节点选择"],
+            vec!["HK".to_string(), "JP".to_string()]
+        );
+        let reloaded = state
+            .db
+            .load_settings(&crate::models::RuntimeSettings::default());
+        assert_eq!(reloaded.rule_postprocess, live.rule_postprocess);
+
+        for (key, value) in [
+            ("baseSource", json!("invalid")),
+            ("upstreamUrl", json!("ftp://rules.example.com/custom.ini")),
+            ("regionNamingFormat", json!("no-placeholder")),
+            ("regionNamingFormat", json!("{unknown}")),
+            (
+                "regionGroupTemplate",
+                json!({"type":"invalid","url":"https://example.com/204","interval":300,"tolerance":50}),
+            ),
+            (
+                "regionGroupTemplate",
+                json!({"type":"url-test","url":"not-a-url","interval":300,"tolerance":50}),
+            ),
+            (
+                "regionSelectors",
+                json!({"all":[],"regions":[],"append":[],"keep":[],"none":[],"preferred":{"🚀 节点选择":["ZZ"]}}),
+            ),
+            ("regionAliases", json!([{"token":"Hinet","iso2":"ZZ"}])),
+            ("extraRules", json!(["BADRULE"])),
+        ] {
+            let mut bad = saved.clone();
+            bad["rulePostprocess"][key] = value;
+            let rejected = auth(client.put(format!("{admin_base}/api/admin/settings")))
+                .json(&bad)
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(rejected.status(), StatusCode::BAD_REQUEST, "{key}");
+        }
+        let mut missing_upstream = saved.clone();
+        missing_upstream["rulePostprocess"]["upstreamUrl"] = json!(" ");
+        let rejected = auth(client.put(format!("{admin_base}/api/admin/settings")))
+            .json(&missing_upstream)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(rejected.status(), StatusCode::BAD_REQUEST);
+        assert_eq!(
+            state.get_settings().rule_postprocess.upstream_url,
+            "https://rules.example.com/custom.ini"
         );
     }
 

@@ -2918,5 +2918,93 @@
   {
     "zh": "{} {}节点",
     "en": "{} {} Nodes"
+  },
+  {
+    "zh": "规则基座来源无效（支持 builtin / upstream）",
+    "en": "Invalid rule base source (supported: builtin / upstream)"
+  },
+  {
+    "zh": "自定义上游规则地址需为有效的 http(s) 链接（最多 1024 个字符）",
+    "en": "Custom upstream rule URL must be a valid http(s) link (max 1024 characters)"
+  },
+  {
+    "zh": "地区组命名格式不能超过 64 个字符",
+    "en": "Region group naming format cannot exceed 64 characters"
+  },
+  {
+    "zh": "地区组命名格式不能包含控制字符",
+    "en": "Region group naming format cannot contain control characters"
+  },
+  {
+    "zh": "地区组命名格式至少需要包含 {flag}、{name}、{name_en}、{iso} 之一",
+    "en": "Region group naming format must include at least one of {flag}, {name}, {name_en} or {iso}"
+  },
+  {
+    "zh": "地区组命名格式包含不支持的占位符（支持 {flag}、{name}、{name_en}、{iso}）",
+    "en": "Region group naming format contains unsupported placeholders (supported: {flag}, {name}, {name_en}, {iso})"
+  },
+  {
+    "zh": "兜底分组名称不能超过 40 个字符",
+    "en": "Fallback group name cannot exceed 40 characters"
+  },
+  {
+    "zh": "兜底分组名称不能包含控制字符",
+    "en": "Fallback group name cannot contain control characters"
+  },
+  {
+    "zh": "地区组类型无效（支持 select / url-test / fallback / load-balance）",
+    "en": "Invalid region group type (supported: select / url-test / fallback / load-balance)"
+  },
+  {
+    "zh": "地区组测试地址需为有效的 http(s) 链接（最多 1024 个字符）",
+    "en": "Region group test URL must be a valid http(s) link (max 1024 characters)"
+  },
+  {
+    "zh": "选择器名称不能超过 80 个字符",
+    "en": "Selector name cannot exceed 80 characters"
+  },
+  {
+    "zh": "选择器名称不能包含控制字符",
+    "en": "Selector name cannot contain control characters"
+  },
+  {
+    "zh": "选择器策略条目过多（最多 200 个）",
+    "en": "Too many selector policy entries (max 200)"
+  },
+  {
+    "zh": "偏好地区代码无效：{code}",
+    "en": "Invalid preferred region code: {code}"
+  },
+  {
+    "zh": "自定义识别词长度不能超过 40 个字符",
+    "en": "Custom alias token cannot exceed 40 characters"
+  },
+  {
+    "zh": "自定义识别词不能包含控制字符",
+    "en": "Custom alias token cannot contain control characters"
+  },
+  {
+    "zh": "自定义识别词「{token}」的地区代码无效",
+    "en": "Invalid region code for custom alias {token}"
+  },
+  {
+    "zh": "自定义识别词数量不能超过 256 个",
+    "en": "Too many custom aliases (max 256)"
+  },
+  {
+    "zh": "追加规则不能超过 512 个字符",
+    "en": "Extra rule cannot exceed 512 characters"
+  },
+  {
+    "zh": "追加规则不能包含控制字符",
+    "en": "Extra rule cannot contain control characters"
+  },
+  {
+    "zh": "追加规则格式无效：{rule}",
+    "en": "Invalid extra rule format: {rule}"
+  },
+  {
+    "zh": "追加规则不能超过 200 条",
+    "en": "Too many extra rules (max 200)"
   }
 ]

@@ -133,9 +133,10 @@ Dockerfile / docker-compose*.yml  linux/arm64 镜像构建与双端口部署配�
 
 - 规则资产与注册表：`server/builtin_rules.rs` 与 `server/builtin_rules/online_full_cf.ini`（内嵌静态基座，记录上游来源与同步日期），公开路由 `/__sg/rules/<id>.ini` 返回内嵌 INI（ETag 取资产 SHA-256）；请求中的内置配置地址由网关识别并在转发前替换为可拉取的基座地址（`auto` / `self_hosted` / `mirror`）。
 - 统一词表：`server/regions.json` + `server/regions.rs`，覆盖 ISO 3166-1（250 条目，中英文名、国旗、强/弱别名与优先级），转换链路地区策略与订阅聚合分组共用分类器；维护词表时需保持 `cargo test regions::` 通过。
-- 动态地区策略：`server/region_policy.rs` 读取 `server/region_policy.json`（地区组默认测速模板、选择器模式 all / regions / append / keep / none、preferred 偏好地区与 tail_markers），按节点名称与可选归属地决策重建地区组、裁剪无节点地区组及其引用、生成兜底组和选择器成员；`server/node_geo.rs` 负责节点服务器 DNS 解析、复用 `geo.rs` 归属地解析与缓存、CDN/Anycast 低置信度判定与 2 秒请求级预算。`server/proxy.rs` 在响应进入内存缓存前执行后处理，并将策略指纹加入缓存键；诊断仅保存在 `AppState` 内存队列（最多 24 条，不含节点名称或地址）。
+- 动态地区策略：`server/region_policy.rs` 读取 `server/region_policy.json`（地区组默认测速模板、选择器模式 all / regions / append / keep / none、preferred 偏好地区、分组命名格式与 tail_markers），按节点名称与可选归属地决策重建地区组、裁剪无节点地区组及其引用、生成兜底组和选择器成员；`server/node_geo.rs` 负责节点服务器 DNS 解析、复用 `geo.rs` 归属地解析与缓存、CDN/Anycast 低置信度判定与 2 秒请求级预算。运行时设置 `RuntimeSettings.rule_postprocess` 保存可版本化的 `RulePostprocessProfile`（规则基座来源与自定义上游地址、命名格式、兜底开关与名称、空组裁剪、测速模板、选择器策略、自定义别名与追加规则），写入前由 `normalize_rule_postprocess` 校验并归一化；`GET /api/admin/rule-postprocess/defaults` 返回内置默认方案。`server/proxy.rs` 在响应进入内存缓存前据此执行后处理，并将策略指纹与方案 SHA-256 加入缓存键；诊断仅保存在 `AppState` 内存队列（最多 24 条，不含节点名称或地址）。
+- 规则后处理页面位于 `src/web/components/RulePostprocessView.vue`（导航「转换 → 规则后处理」），保存时提交完整 `RuntimeSettings`；方案分享格式与合并逻辑位于 `src/shared/rulePostprocess.ts`（`format: "subgate.rule-postprocess"`、`version: 1`、`exportedAt`、`profile`、`options`，`options` 仅含节点归属地补位、冲突策略与地区优先级，不含实例私有配置），导入仅合并到草稿、保存时仍由后端完整校验。
 - 远程配置中的内置项由 `builtinId` 标识，服务端强制使用规范 URL、禁止重复；旧库通过 `db.rs` 的一次性迁移合入内置项并保留原默认项。新增内置规则时在注册表登记静态资产与后处理器，并同步后台类型、远程配置界面与文档。
-- 相关测试：`cargo test regions::`（词表与分类）、`region_policy::`（分组重写、选择器策略、幂等、冲突与优先级）、`node_geo::`（归属地补位与缓存）、`builtin_rules::` 以及 `app::tests` 中的内置规则路由 / 转换 / 诊断 / 设置集成测试；界面变更按项目约定进行桌面、平板、手机与亮暗主题浏览器验证。
+- 相关测试：`cargo test regions::`（词表与分类）、`region_policy::`（分组重写、选择器策略、幂等、冲突与优先级、后处理方案配置与归一化）、`node_geo::`（归属地补位与缓存）、`builtin_rules::` 以及 `app::tests` 中的内置规则路由 / 转换 / 诊断 / 设置 / 规则后处理默认值与校验持久化集成测试；界面变更按项目约定进行桌面、平板、手机与亮暗主题浏览器验证。
 
 ---
 

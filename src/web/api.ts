@@ -41,6 +41,7 @@ import type {
   PaginatedResponse,
   RegionDiagnosticEntry,
   RequestLogRecord,
+  RulePostprocessProfile,
   RoutingSettings,
   ShortLinkCreateInput,
   ShortLinkRecord,
@@ -215,6 +216,8 @@ export const api = {
   getSettings: () => request<RuntimeSettings>("/api/admin/settings"),
   regionDiagnostics: () =>
     request<{ entries: RegionDiagnosticEntry[] }>("/api/admin/region-diagnostics"),
+  rulePostprocessDefaults: () =>
+    request<{ defaults: RulePostprocessProfile }>("/api/admin/rule-postprocess/defaults"),
   saveSettings: (settings: RuntimeSettings) =>
     request<RuntimeSettings>("/api/admin/settings", {
       method: "PUT",

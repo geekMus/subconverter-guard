@@ -15,6 +15,7 @@ import { part16 } from "./parts/part16";
 import { part17 } from "./parts/part17";
 import { part18 } from "./parts/part18";
 import { part19 } from "./parts/part19";
+import { part20 } from "./parts/part20";
 
 export const webEnglishMessages: Record<string, string> = {
   ...part01,
@@ -34,4 +35,5 @@ export const webEnglishMessages: Record<string, string> = {
   ...part17,
   ...part18,
   ...part19,
+  ...part20,
 };

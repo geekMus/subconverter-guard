@@ -194,6 +194,41 @@ export interface RemoteConfigGroup {
   options: RemoteConfigOption[];
 }
 
+export interface SelectorPolicyProfile {
+  all: string[];
+  regions: string[];
+  append: string[];
+  keep: string[];
+  none: string[];
+  preferred: Record<string, string[]>;
+}
+
+export interface RegionGroupTemplateProfile {
+  type: "select" | "url-test" | "fallback" | "load-balance" | string;
+  url: string;
+  interval: number;
+  timeout?: number | null;
+  tolerance: number;
+}
+
+export interface RegionAliasRule {
+  token: string;
+  iso2: string;
+}
+
+export interface RulePostprocessProfile {
+  baseSource: "builtin" | "upstream" | string;
+  upstreamUrl: string;
+  regionNamingFormat: string;
+  regionFallbackName: string;
+  regionFallbackEnabled: boolean;
+  regionPruneUnused: boolean;
+  regionGroupTemplate: RegionGroupTemplateProfile;
+  regionSelectors: SelectorPolicyProfile;
+  regionAliases: RegionAliasRule[];
+  extraRules: string[];
+}
+
 export interface RuntimeSettings {
   rateLimitEnabled: boolean;
   rateLimitMax: number;
@@ -219,6 +254,7 @@ export interface RuntimeSettings {
   regionPolicyGeoFallback: boolean;
   regionPolicyConflict: "name_first" | "geo_first";
   regionPriority: string[];
+  rulePostprocess: RulePostprocessProfile;
   shortLinkEnabled: boolean;
   shortLinkDefaultTtlDays: number;
   shortLinkSlidingRenewal: boolean;

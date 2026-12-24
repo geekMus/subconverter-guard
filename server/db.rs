@@ -142,6 +142,10 @@ fn settings_pairs(settings: &RuntimeSettings) -> Vec<(&'static str, String)> {
             serde_json::to_string(&settings.region_priority).unwrap(),
         ),
         (
+            "rulePostprocess",
+            serde_json::to_string(&settings.rule_postprocess).unwrap(),
+        ),
+        (
             "shortLinkEnabled",
             serde_json::to_string(&settings.short_link_enabled).unwrap(),
         ),
@@ -2059,6 +2063,11 @@ impl GuardDatabase {
                 &map,
                 "regionPriority",
                 defaults.region_priority.clone(),
+            ),
+            rule_postprocess: parse_field(
+                &map,
+                "rulePostprocess",
+                defaults.rule_postprocess.clone(),
             ),
             short_link_enabled: parse_field(
                 &map,

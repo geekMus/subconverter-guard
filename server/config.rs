@@ -191,6 +191,7 @@ impl ServerConfig {
                             .unwrap_or_default()
                     })
                     .unwrap_or_default(),
+                rule_postprocess: crate::region_policy::RulePostprocessProfile::default(),
                 short_link_enabled: true,
                 short_link_default_ttl_days: 90,
                 short_link_sliding_renewal: true,

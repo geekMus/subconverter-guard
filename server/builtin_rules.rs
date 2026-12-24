@@ -136,6 +136,16 @@ fn self_hosted_url(rule: &BuiltinRule, settings: &RuntimeSettings) -> Option<Str
 /// public route when a public base URL exists and otherwise mirrors the
 /// upstream ACL4SSR preset so conversion never depends on inbound reachability.
 pub fn upstream_fetch_url(rule: &BuiltinRule, settings: &RuntimeSettings) -> String {
+    if settings
+        .rule_postprocess
+        .base_source
+        .eq_ignore_ascii_case("upstream")
+    {
+        let custom = settings.rule_postprocess.upstream_url.trim();
+        if !custom.is_empty() {
+            return custom.to_string();
+        }
+    }
     match settings.builtin_fetch_mode.trim().to_ascii_lowercase().as_str() {
         "mirror" => rule.upstream_source.to_string(),
         "self_hosted" => self_hosted_url(rule, settings)
@@ -226,6 +236,13 @@ mod tests {
         assert_eq!(
             upstream_fetch_url(rule, &self_hosted_without_base),
             rule.upstream_source
+        );
+        let mut custom = RuntimeSettings::default();
+        custom.rule_postprocess.base_source = "upstream".into();
+        custom.rule_postprocess.upstream_url = "https://example.com/custom.ini".into();
+        assert_eq!(
+            upstream_fetch_url(rule, &custom),
+            "https://example.com/custom.ini"
         );
     }
 

@@ -1,12 +1,7 @@
 <script setup lang="ts">
 import { localeTag, t } from "@shared/i18n";
-import type {
-  LogStorageStats,
-  RegionDiagnosticEntry,
-  RegionPolicyReport,
-  RuntimeSettings,
-} from "@shared/types";
-import { Database, Globe2, Layers, MapPin, RefreshCw, Zap } from "lucide-vue-next";
+import type { LogStorageStats, RuntimeSettings } from "@shared/types";
+import { Database, Layers, MapPin, RefreshCw, Zap } from "lucide-vue-next";
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 import { api } from "../api";
 import { useDraft } from "../composables/useDraft";
@@ -14,9 +9,7 @@ import { formatBytes, formatInterval, formatTime } from "../format";
 import { DEFAULT_SETTINGS } from "../settingsDefaults";
 import DraftSaveBar from "./ui/DraftSaveBar.vue";
 import UiButton from "./ui/UiButton.vue";
-import UiDialog from "./ui/UiDialog.vue";
 import UiPageLoading from "./ui/UiPageLoading.vue";
-import UiScrollArea from "./ui/UiScrollArea.vue";
 import UiSelect from "./ui/UiSelect.vue";
 import UiSwitch from "./ui/UiSwitch.vue";
 
@@ -32,82 +25,6 @@ const GEO_MODE_OPTIONS = computed(() => [
   { value: "local", label: t("仅本地数据库") },
   { value: "off", label: t("关闭（仅显示缓存）") },
 ]);
-
-const BUILTIN_FETCH_MODE_OPTIONS = computed(() => [
-  { value: "auto", label: t("自动（配置公开基址则自托管，否则镜像上游）") },
-  { value: "self_hosted", label: t("自托管（Subgate 公开路由）") },
-  { value: "mirror", label: t("镜像上游 ACL4SSR") },
-]);
-
-const CONFLICT_POLICY_OPTIONS = computed(() => [
-  { value: "name_first", label: t("名称优先（推荐）") },
-  { value: "geo_first", label: t("服务器归属地优先") },
-]);
-
-const regionPriorityText = ref("");
-
-function parseRegionPriority(raw: string): string[] {
-  const seen = new Set<string>();
-  const out: string[] = [];
-  for (const token of raw.split(/[\s,，|;；]+/)) {
-    const code = token.trim().toUpperCase();
-    if (!code || seen.has(code)) continue;
-    seen.add(code);
-    out.push(code);
-  }
-  return out;
-}
-
-function onPriorityInput(value: string) {
-  regionPriorityText.value = value;
-  form.regionPriority = parseRegionPriority(value);
-  delete fieldErrors.regionPriority;
-  saveError.value = "";
-}
-
-function syncPriorityText() {
-  regionPriorityText.value = (form.regionPriority ?? []).join(", ");
-}
-
-const diagnosticsOpen = ref(false);
-const diagnosticsLoading = ref(false);
-const diagnosticsError = ref("");
-const diagnosticsEntries = ref<RegionDiagnosticEntry[]>([]);
-
-async function loadDiagnostics() {
-  diagnosticsLoading.value = true;
-  diagnosticsError.value = "";
-  try {
-    const result = await api.regionDiagnostics();
-    diagnosticsEntries.value = Array.isArray(result.entries) ? result.entries : [];
-  } catch (err) {
-    diagnosticsError.value = err instanceof Error ? err.message : t("未知错误");
-  } finally {
-    diagnosticsLoading.value = false;
-  }
-}
-
-function openDiagnostics() {
-  diagnosticsOpen.value = true;
-  void loadDiagnostics();
-}
-
-function countryEntries(report: RegionPolicyReport): Array<{ code: string; count: number }> {
-  return Object.entries(report.countryCounts ?? {})
-    .map(([code, count]) => ({ code, count: Number(count) }))
-    .sort((left, right) => right.count - left.count || left.code.localeCompare(right.code));
-}
-
-function countryFlag(code: string): string {
-  return [...code.toUpperCase()]
-    .map((ch) => String.fromCodePoint(0x1f1e6 + ch.charCodeAt(0) - 65))
-    .join("");
-}
-
-function nameMatchCount(report: RegionPolicyReport): number {
-  const counts = report.sourceCounts;
-  return counts.nameFlag + counts.nameStrong + counts.nameWeak;
-}
 
 const {
   draft: form,
@@ -134,8 +51,6 @@ const VALIDATED_FIELDS = [
   "trustedProxies",
   "geoMode",
   "geoLocalDbPath",
-  "publicBaseUrl",
-  "regionPriority",
   "logRetentionDays",
   "logMaxRows",
 ] as const;
@@ -198,20 +113,6 @@ const geoModeValue = computed({
   },
 });
 
-const builtinFetchModeValue = computed({
-  get: () => form.builtinFetchMode,
-  set: (value: string) => {
-    form.builtinFetchMode = value as RuntimeSettings["builtinFetchMode"];
-  },
-});
-
-const regionConflictValue = computed({
-  get: () => form.regionPolicyConflict,
-  set: (value: string) => {
-    form.regionPolicyConflict = value as RuntimeSettings["regionPolicyConflict"];
-  },
-});
-
 watch(
   [settingsDirty, dirtyCount],
   ([isDirty, count]) => emit("dirtyChange", isDirty, isDirty ? count : 0),
@@ -234,7 +135,6 @@ async function loadSettings() {
   try {
     const [settings] = await Promise.all([api.getSettings(), loadLogStorage()]);
     commitSettings({ ...DEFAULT_SETTINGS, ...settings });
-    syncPriorityText();
     loaded.value = true;
   } catch (err) {
     const message = err instanceof Error ? err.message : t("未知错误");
@@ -269,32 +169,6 @@ function collectSettingsErrors(): Record<string, string> {
   if (f.trustProxy && !f.trustedProxies.trim()) {
     errors.trustedProxies = t("启用信任反向代理时，至少填写一个可信代理 IP 或网段");
   }
-  const publicBase = f.publicBaseUrl.trim();
-  if (publicBase) {
-    let valid = false;
-    if (publicBase.length <= 512) {
-      try {
-        const url = new URL(publicBase);
-        valid =
-          (url.protocol === "http:" || url.protocol === "https:") &&
-          Boolean(url.hostname) &&
-          !url.username &&
-          !url.password &&
-          !url.search &&
-          !url.hash &&
-          (url.pathname === "/" || url.pathname === "");
-      } catch {
-        valid = false;
-      }
-    }
-    if (!valid) {
-      errors.publicBaseUrl = t("公开访问基址需为 http(s)://域名[:端口] 格式，不要带路径或参数（最多 512 个字符）");
-    }
-  }
-  const priorityCodes = parseRegionPriority(regionPriorityText.value);
-  if (priorityCodes.some((code) => !/^[A-Z]{2}$/.test(code))) {
-    errors.regionPriority = t("地区优先级需为以逗号分隔的两位 ISO 地区代码（如 HK, US, DE）");
-  }
   if (!["online", "local", "auto", "off"].includes(f.geoMode)) errors.geoMode = t("归属地查询模式无效");
   if (f.geoMode === "local" && !f.geoLocalDbPath.trim()) {
     errors.geoLocalDbPath = t("「仅本地」模式需要填写本地 IP 数据库路径");
@@ -319,8 +193,6 @@ function settingsPayload(): RuntimeSettings {
     subIdRateLimitMax: inRange(f.subIdRateLimitMax, 1, 100000)
       ? f.subIdRateLimitMax
       : d.subIdRateLimitMax,
-    publicBaseUrl: f.publicBaseUrl.trim(),
-    regionPriority: parseRegionPriority(regionPriorityText.value),
   };
 }
 
@@ -338,20 +210,15 @@ async function save() {
   try {
     const saved = await api.saveSettings(settingsPayload());
     commitSettings(saved);
-    syncPriorityText();
     emit("notify", t("设置已保存并立即生效"), "ok");
     void loadLogStorage();
   } catch (err) {
     const message = err instanceof Error ? err.message : t("未知错误");
     const field = /代理/.test(message)
       ? "trustedProxies"
-      : /公开.*基址|公开访问基址/.test(message)
-        ? "publicBaseUrl"
-        : /地区优先级|地区代码/.test(message)
-          ? "regionPriority"
-          : /归属地|数据库路径|IP 数据库/.test(message)
-            ? "geoLocalDbPath"
-            : null;
+      : /归属地|数据库路径|IP 数据库/.test(message)
+        ? "geoLocalDbPath"
+        : null;
     if (field) {
       clearFieldErrors();
       fieldErrors[field] = message;
@@ -369,7 +236,6 @@ async function save() {
 function discardChanges() {
   if (saving.value || !settingsDirty.value) return;
   resetSettings();
-  syncPriorityText();
   clearFieldErrors();
   saveError.value = "";
   emit("notify", t("已放弃未保存的更改"), "ok");
@@ -643,84 +509,6 @@ onMounted(() => {
           </div>
         </section>
 
-        <section id="settings-regions" class="st-card st-settings-section lg:col-span-2">
-          <header class="st-settings-section-head">
-            <div class="st-settings-head-main">
-              <span class="st-head-icon st-head-icon--blue"><Globe2 class="h-3.5 w-3.5" /></span>
-              <h3>{{ t("内置规则与地区识别") }}</h3>
-            </div>
-            <UiButton type="button" variant="quiet" size="sm" @click="openDiagnostics">
-              <RefreshCw class="h-3.5 w-3.5" />
-              {{ t("查看最近诊断") }}
-            </UiButton>
-          </header>
-          <div class="st-settings-section-body space-y-3">
-            <div class="grid grid-cols-1 gap-3 lg:grid-cols-2">
-              <div class="st-settings-block rounded-card border border-line bg-surface p-3.5">
-                <div class="flex items-start justify-between gap-4">
-                  <div>
-                    <h4 class="st-settings-block-title">{{ t("启用内置规则") }}</h4>
-                    <p class="st-settings-block-desc">{{ t("允许公开页使用内置的 Subgate 通用规则及网关侧动态地区分组") }}</p>
-                  </div>
-                  <div class="flex shrink-0 items-center gap-2.5">
-                    <UiSwitch v-model="form.builtinRulesEnabled" :label="t('启用内置规则')" />
-                  </div>
-                </div>
-              </div>
-              <div class="st-settings-block rounded-card border border-line bg-surface p-3.5">
-                <div class="flex items-start justify-between gap-4">
-                  <div>
-                    <h4 class="st-settings-block-title">{{ t("节点归属地补位") }}</h4>
-                    <p class="st-settings-block-desc">{{ t("节点名称无法判断地区时，按节点服务器 IP 归属地补位；沿用上方 IP 归属地查询模式") }}</p>
-                  </div>
-                  <div class="flex shrink-0 items-center gap-2.5">
-                    <UiSwitch v-model="form.regionPolicyGeoFallback" :label="t('启用节点归属地补位')" />
-                  </div>
-                </div>
-              </div>
-            </div>
-            <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <div>
-                <label class="st-label">{{ t("内置规则拉取方式") }}</label>
-                <UiSelect v-model="builtinFetchModeValue" :options="BUILTIN_FETCH_MODE_OPTIONS" :aria-label="t('内置规则拉取方式')" />
-                <p class="st-hint">{{ t("自动模式：填写公开访问基址时由本站提供静态基座，否则镜像上游 ACL4SSR 地址") }}</p>
-              </div>
-              <div>
-                <label class="st-label">{{ t("名称与归属地冲突策略") }}</label>
-                <UiSelect v-model="regionConflictValue" :options="CONFLICT_POLICY_OPTIONS" :aria-label="t('名称与归属地冲突策略')" />
-                <p class="st-hint">{{ t("名称优先：旗帜或完整国名优先，仅弱信号或无信号时采用服务器归属地；归属地优先：服务器所在国覆盖名称") }}</p>
-              </div>
-              <div>
-                <label class="st-label">{{ t("公开访问基址") }}</label>
-                <el-input
-                  v-model="form.publicBaseUrl"
-                  :aria-label="t('公开访问基址')"
-                  class="mono"
-                  placeholder="https://sub.example.com"
-                  :class="{ 'st-field-invalid': Boolean(fieldErrors.publicBaseUrl) }"
-                  :aria-invalid="Boolean(fieldErrors.publicBaseUrl)"
-                />
-                <p v-if="fieldErrors.publicBaseUrl" class="st-field-error" role="alert">{{ fieldErrors.publicBaseUrl }}</p>
-                <p v-else class="st-hint">{{ t("用于生成内置规则配置地址；留空时使用内置标识地址并镜像到上游") }}</p>
-              </div>
-              <div>
-                <label class="st-label">{{ t("地区分组优先级") }}</label>
-                <el-input
-                  :model-value="regionPriorityText"
-                  :aria-label="t('地区分组优先级')"
-                  class="mono"
-                  placeholder="HK, TW, JP, SG, US, DE"
-                  :class="{ 'st-field-invalid': Boolean(fieldErrors.regionPriority) }"
-                  :aria-invalid="Boolean(fieldErrors.regionPriority)"
-                  @update:model-value="onPriorityInput"
-                />
-                <p v-if="fieldErrors.regionPriority" class="st-field-error" role="alert">{{ fieldErrors.regionPriority }}</p>
-                <p v-else class="st-hint">{{ t("以逗号分隔的两位 ISO 地区代码，仅调整新建地区组的顺序；留空使用内置顺序") }}</p>
-              </div>
-            </div>
-          </div>
-        </section>
-
         <section id="settings-data" class="st-card st-settings-section lg:col-span-2">
           <header class="st-settings-section-head">
             <div class="st-settings-head-main">
@@ -792,62 +580,6 @@ onMounted(() => {
       </form>
     </template>
 
-    <UiDialog
-      :open="diagnosticsOpen"
-      size="lg"
-      :title="t('地区识别诊断')"
-      :description="t('仅保留最近 24 次内置规则转换的聚合统计，数据仅存于内存，不包含节点名称或服务器地址。')"
-      @update:open="(value) => !value && (diagnosticsOpen = false)"
-    >
-      <div v-if="diagnosticsLoading" class="py-8 text-center text-sm text-ink-3">{{ t("正在加载诊断...") }}</div>
-      <div v-else-if="diagnosticsError" class="flex flex-col items-center gap-3 py-8 text-center">
-        <p class="text-sm text-danger">{{ t("加载诊断失败：{error}", { error: diagnosticsError }) }}</p>
-        <UiButton type="button" variant="quiet" size="sm" @click="loadDiagnostics">{{ t("重试") }}</UiButton>
-      </div>
-      <div v-else-if="!diagnosticsEntries.length" class="py-8 text-center text-sm text-ink-3">
-        {{ t("暂无诊断记录。使用公开页选择「Subgate 通用规则」并完成一次 Clash 转换后，这里会显示识别统计。") }}
-      </div>
-      <UiScrollArea v-else class="max-h-[60vh]" axis="y">
-        <ul class="space-y-2.5 p-0.5">
-          <li
-            v-for="(entry, index) in diagnosticsEntries"
-            :key="entry.ts + '-' + index"
-            class="rounded-field border border-line bg-surface p-3"
-          >
-            <div class="flex flex-wrap items-center justify-between gap-2">
-              <strong class="text-sm text-ink">{{ formatTime(entry.ts) }}</strong>
-              <span class="mono text-[11px] text-ink-3">{{ entry.report.ruleId ?? "" }} · {{ entry.report.durationMs }} ms</span>
-            </div>
-            <div v-if="countryEntries(entry.report).length" class="mt-2 flex flex-wrap gap-1.5">
-              <el-tag v-for="item in countryEntries(entry.report)" :key="item.code" class="st-pill st-pill--compact">
-                {{ countryFlag(item.code) }} {{ item.code }} × {{ item.count }}
-              </el-tag>
-            </div>
-            <dl class="mt-2 grid grid-cols-2 gap-1 text-xs text-ink-3 sm:grid-cols-4">
-              <div>{{ t("新建分组") }}: {{ entry.report.groupsCreated.length }}</div>
-              <div>{{ t("更新分组") }}: {{ entry.report.groupsUpdated }}</div>
-              <div>{{ t("移除分组") }}: {{ entry.report.groupsRemoved }}</div>
-              <div>{{ t("名称识别") }}: {{ nameMatchCount(entry.report) }}</div>
-              <div>{{ t("归属地补位") }}: {{ entry.report.sourceCounts.serverGeo }}</div>
-              <div>{{ t("冲突") }}: {{ entry.report.conflicts }}</div>
-              <div>{{ t("未识别") }}: {{ entry.report.unmatched }}</div>
-              <div>{{ t("归属地查询") }}: {{ entry.report.geoLookups }}</div>
-              <div>{{ t("缓存命中") }}: {{ entry.report.geoCacheHits }}</div>
-              <div>{{ t("降级") }}: {{ entry.report.geoDegraded ? t("是") : t("否") }}</div>
-            </dl>
-            <p v-if="entry.report.groupsCreated.length" class="mt-1.5 break-words text-xs text-ink-2">
-              {{ t("新建分组：{groups}", { groups: entry.report.groupsCreated.join(", ") }) }}
-            </p>
-            <p v-if="entry.report.fallbackReason" class="mt-1 text-xs text-ink-3">
-              {{ t("回退原因：{reason}", { reason: entry.report.fallbackReason }) }}
-            </p>
-          </li>
-        </ul>
-      </UiScrollArea>
-      <template #footer>
-        <UiButton type="button" variant="quiet" size="sm" :loading="diagnosticsLoading" @click="loadDiagnostics">{{ t("刷新") }}</UiButton>
-        <UiButton type="button" variant="primary" size="sm" @click="diagnosticsOpen = false">{{ t("关闭") }}</UiButton>
-      </template>
-    </UiDialog>
+
   </div>
 </template>

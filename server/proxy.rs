@@ -190,15 +190,20 @@ fn builtin_region_policy_fingerprint(
     rule: &crate::builtin_rules::BuiltinRule,
     settings: &crate::models::RuntimeSettings,
 ) -> String {
+    let profile_json = serde_json::to_string(&settings.rule_postprocess).unwrap_or_default();
+    let mut hasher = <sha2::Sha256 as sha2::Digest>::new();
+    sha2::Digest::update(&mut hasher, profile_json.as_bytes());
+    let profile_hash = hex::encode(sha2::Digest::finalize(hasher));
     format!(
-        "{}:{}:{}:{}:{}:{}:{}",
+        "{}:{}:{}:{}:{}:{}:{}:{}",
         rule.id,
         crate::builtin_rules::asset_hash(rule),
         settings.region_policy_geo_fallback,
         settings.region_policy_conflict,
         settings.region_priority.join(","),
         settings.geo_mode,
-        settings.geo_local_db_path
+        settings.geo_local_db_path,
+        profile_hash
     )
 }
 
@@ -997,10 +1002,19 @@ async fn apply_builtin_region_policy(
         return;
     }
     let settings = state.get_settings();
+    let profile = &settings.rule_postprocess;
     let config = crate::region_policy::RegionPolicyConfig {
         conflict: crate::region_policy::ConflictPolicy::parse(&settings.region_policy_conflict),
         priority: settings.region_priority.clone(),
         geo_fallback: settings.region_policy_geo_fallback,
+        naming_format: profile.region_naming_format.clone(),
+        fallback_name: profile.region_fallback_name.clone(),
+        fallback_enabled: profile.region_fallback_enabled,
+        prune_unused: profile.region_prune_unused,
+        group_template: Some(profile.region_group_template.clone()),
+        selectors: Some(profile.region_selectors.clone()),
+        aliases: profile.region_aliases.clone(),
+        extra_rules: profile.extra_rules.clone(),
     };
     let mut enrichment = crate::node_geo::GeoEnrichment::default();
     if settings.region_policy_geo_fallback && !settings.geo_mode.trim().eq_ignore_ascii_case("off") {

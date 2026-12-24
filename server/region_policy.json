@@ -53,5 +53,6 @@
     "☑️ 手动切换",
     "REJECT",
     "PASS"
-  ]
+  ],
+  "group_name_format": "{flag} {name}节点"
 }

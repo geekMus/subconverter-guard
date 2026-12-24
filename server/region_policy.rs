@@ -10,32 +10,86 @@ use crate::region_groups::{
 };
 use crate::regions::{self, RegionDef};
 
-#[derive(Debug, Default, Deserialize)]
-struct SelectorModesData {
-    #[serde(default)]
-    all: Vec<String>,
-    #[serde(default)]
-    regions: Vec<String>,
-    #[serde(default)]
-    append: Vec<String>,
-    #[serde(default)]
-    keep: Vec<String>,
-    #[serde(default)]
-    none: Vec<String>,
-    #[serde(default)]
-    preferred: HashMap<String, Vec<String>>,
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct SelectorPolicyProfile {
+    pub all: Vec<String>,
+    pub regions: Vec<String>,
+    pub append: Vec<String>,
+    pub keep: Vec<String>,
+    pub none: Vec<String>,
+    pub preferred: BTreeMap<String, Vec<String>>,
 }
 
-#[derive(Debug, Default, Deserialize)]
-struct RegionGroupTemplateData {
-    #[serde(rename = "type", default)]
-    kind: String,
-    #[serde(default)]
-    url: String,
-    #[serde(default)]
-    interval: u64,
-    #[serde(default)]
-    tolerance: Option<u64>,
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct RegionGroupTemplateProfile {
+    #[serde(rename = "type", alias = "kind")]
+    pub kind: String,
+    pub url: String,
+    pub interval: u64,
+    pub timeout: Option<u64>,
+    pub tolerance: u64,
+}
+
+impl Default for RegionGroupTemplateProfile {
+    fn default() -> Self {
+        Self {
+            kind: "url-test".into(),
+            url: "http://www.gstatic.com/generate_204".into(),
+            interval: 300,
+            timeout: None,
+            tolerance: 50,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct RegionAliasRule {
+    pub token: String,
+    pub iso2: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct RulePostprocessProfile {
+    pub base_source: String,
+    pub upstream_url: String,
+    pub region_naming_format: String,
+    pub region_fallback_name: String,
+    pub region_fallback_enabled: bool,
+    pub region_prune_unused: bool,
+    pub region_group_template: RegionGroupTemplateProfile,
+    pub region_selectors: SelectorPolicyProfile,
+    pub region_aliases: Vec<RegionAliasRule>,
+    pub extra_rules: Vec<String>,
+}
+
+impl Default for RulePostprocessProfile {
+    fn default() -> Self {
+        let data = policy_data();
+        Self {
+            base_source: "builtin".into(),
+            upstream_url: String::new(),
+            region_naming_format: if data.group_name_format.trim().is_empty() {
+                "{flag} {name}".into()
+            } else {
+                data.group_name_format.clone()
+            },
+            region_fallback_name: data.fallback_group_name.clone(),
+            region_fallback_enabled: true,
+            region_prune_unused: true,
+            region_group_template: data.region_group_template.clone(),
+            region_selectors: data.selector_modes.clone(),
+            region_aliases: Vec::new(),
+            extra_rules: Vec::new(),
+        }
+    }
+}
+
+pub fn default_rule_postprocess_profile() -> RulePostprocessProfile {
+    RulePostprocessProfile::default()
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -43,9 +97,11 @@ struct RegionPolicyData {
     #[serde(default)]
     fallback_group_name: String,
     #[serde(default)]
-    selector_modes: SelectorModesData,
+    group_name_format: String,
     #[serde(default)]
-    region_group_template: RegionGroupTemplateData,
+    selector_modes: SelectorPolicyProfile,
+    #[serde(default)]
+    region_group_template: RegionGroupTemplateProfile,
     #[serde(default)]
     tail_markers: Vec<String>,
 }
@@ -57,39 +113,92 @@ fn policy_data() -> &'static RegionPolicyData {
     })
 }
 
+#[cfg(test)]
 pub fn default_fallback_group_name() -> &'static str {
     policy_data().fallback_group_name.as_str()
 }
 
-/// Base parameters for dynamically generated region groups when the upstream
-/// template defines no region group to inherit from.
-fn default_region_template() -> Mapping {
-    let data = &policy_data().region_group_template;
+fn template_mapping_from_profile(profile: &RegionGroupTemplateProfile) -> Mapping {
     let mut map = Mapping::new();
-    let kind = if data.kind.trim().is_empty() {
+    let kind = if profile.kind.trim().is_empty() {
         "url-test"
     } else {
-        data.kind.trim()
+        profile.kind.trim()
     };
-    let url = if data.url.trim().is_empty() {
+    let url = if profile.url.trim().is_empty() {
         "http://www.gstatic.com/generate_204"
     } else {
-        data.url.trim()
+        profile.url.trim()
     };
     map_set(&mut map, "type", Value::String(kind.to_string()));
-    map_set(&mut map, "url", Value::String(url.to_string()));
-    map_set(
-        &mut map,
-        "interval",
-        Value::Number(serde_yaml::Number::from(if data.interval == 0 { 300 } else { data.interval })),
-    );
-    map_set(
-        &mut map,
-        "tolerance",
-        Value::Number(serde_yaml::Number::from(data.tolerance.unwrap_or(50))),
-    );
+    if !kind.eq_ignore_ascii_case("select") {
+        map_set(&mut map, "url", Value::String(url.to_string()));
+        map_set(
+            &mut map,
+            "interval",
+            Value::Number(serde_yaml::Number::from(if profile.interval == 0 {
+                300
+            } else {
+                profile.interval
+            })),
+        );
+        if let Some(timeout) = profile.timeout {
+            map_set(
+                &mut map,
+                "timeout",
+                Value::Number(serde_yaml::Number::from(timeout)),
+            );
+        }
+        map_set(
+            &mut map,
+            "tolerance",
+            Value::Number(serde_yaml::Number::from(profile.tolerance)),
+        );
+    }
     map
 }
+
+/// Base parameters for dynamically generated region groups.
+fn default_region_template() -> Mapping {
+    template_mapping_from_profile(&policy_data().region_group_template)
+}
+
+fn effective_fallback_name(cfg: &RegionPolicyConfig) -> String {
+    let name = cfg.fallback_name.trim();
+    if name.is_empty() {
+        policy_data().fallback_group_name.clone()
+    } else {
+        name.to_string()
+    }
+}
+
+fn effective_naming_format(cfg: &RegionPolicyConfig) -> String {
+    let custom = cfg.naming_format.trim();
+    if !custom.is_empty() {
+        return custom.to_string();
+    }
+    let default = policy_data().group_name_format.trim();
+    if default.is_empty() {
+        "{flag} {name}".to_string()
+    } else {
+        default.to_string()
+    }
+}
+
+fn effective_selector_policy(cfg: &RegionPolicyConfig) -> SelectorPolicyProfile {
+    cfg.selectors
+        .clone()
+        .unwrap_or_else(|| policy_data().selector_modes.clone())
+}
+
+fn format_region_group_name(region: &RegionDef, format: &str) -> String {
+    format
+        .replace("{flag}", &region.flag)
+        .replace("{name_en}", &region.name_en)
+        .replace("{name}", &region.name_zh)
+        .replace("{iso}", &region.iso2)
+}
+
 const MAX_BODY_BYTES: usize = 8 * 1024 * 1024;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -148,6 +257,14 @@ pub struct RegionPolicyConfig {
     pub conflict: ConflictPolicy,
     pub priority: Vec<String>,
     pub geo_fallback: bool,
+    pub naming_format: String,
+    pub fallback_name: String,
+    pub fallback_enabled: bool,
+    pub prune_unused: bool,
+    pub group_template: Option<RegionGroupTemplateProfile>,
+    pub selectors: Option<SelectorPolicyProfile>,
+    pub aliases: Vec<RegionAliasRule>,
+    pub extra_rules: Vec<String>,
 }
 
 impl Default for RegionPolicyConfig {
@@ -156,6 +273,14 @@ impl Default for RegionPolicyConfig {
             conflict: ConflictPolicy::NameFirst,
             priority: Vec::new(),
             geo_fallback: true,
+            naming_format: String::new(),
+            fallback_name: String::new(),
+            fallback_enabled: true,
+            prune_unused: true,
+            group_template: None,
+            selectors: None,
+            aliases: Vec::new(),
+            extra_rules: Vec::new(),
         }
     }
 }
@@ -240,9 +365,8 @@ fn table_has(table: &[String], key: &str) -> bool {
         .any(|item| canonical_selector_key(item) == key)
 }
 
-fn explicit_selector_mode(name: &str) -> Option<SelectorMode> {
+fn explicit_selector_mode(name: &str, modes: &SelectorPolicyProfile) -> Option<SelectorMode> {
     let key = canonical_selector_key(name);
-    let modes = &policy_data().selector_modes;
     if table_has(&modes.all, &key) {
         Some(SelectorMode::All)
     } else if table_has(&modes.regions, &key) {
@@ -258,10 +382,9 @@ fn explicit_selector_mode(name: &str) -> Option<SelectorMode> {
     }
 }
 
-fn preferred_iso_list(name: &str) -> Vec<String> {
+fn preferred_iso_list(name: &str, modes: &SelectorPolicyProfile) -> Vec<String> {
     let key = canonical_selector_key(name);
-    policy_data()
-        .selector_modes
+    modes
         .preferred
         .iter()
         .find(|(selector, _)| canonical_selector_key(selector) == key)
@@ -275,8 +398,13 @@ fn preferred_iso_list(name: &str) -> Vec<String> {
         .unwrap_or_default()
 }
 
-fn selector_mode(name: &str, group: &Mapping, original_region_names: &HashSet<String>) -> SelectorMode {
-    if let Some(mode) = explicit_selector_mode(name) {
+fn selector_mode(
+    name: &str,
+    group: &Mapping,
+    original_region_names: &HashSet<String>,
+    modes: &SelectorPolicyProfile,
+) -> SelectorMode {
+    if let Some(mode) = explicit_selector_mode(name, modes) {
         return mode;
     }
     let refs = map_get(group, "proxies")
@@ -340,17 +468,72 @@ fn parse_proxies(root: &Mapping, key: &str) -> Option<Vec<ProxyEntry>> {
     Some(out)
 }
 
+fn matches_name_token(original: &str, lower_ascii: &str, token: &str) -> bool {
+    if token.is_ascii() {
+        let needle = token.to_ascii_lowercase();
+        if needle.is_empty() {
+            return false;
+        }
+        let bytes = lower_ascii.as_bytes();
+        let mut start = 0usize;
+        while let Some(found) = lower_ascii[start..].find(&needle) {
+            let index = start + found;
+            let end = index + needle.len();
+            let before_ok = index == 0 || !bytes[index - 1].is_ascii_alphabetic();
+            let after_ok = end >= bytes.len() || !bytes[end].is_ascii_alphabetic();
+            if before_ok && after_ok {
+                return true;
+            }
+            start = index + 1;
+            if start >= lower_ascii.len() {
+                break;
+            }
+        }
+        false
+    } else {
+        original.contains(token)
+    }
+}
+
+fn custom_alias_region(name: &str, aliases: &[RegionAliasRule]) -> Option<&'static RegionDef> {
+    let lower = name.to_ascii_lowercase();
+    for rule in aliases {
+        let token = rule.token.trim();
+        if token.is_empty() || !matches_name_token(name, &lower, token) {
+            continue;
+        }
+        if let Some(region) = regions::region_by_iso2(&rule.iso2) {
+            return Some(region);
+        }
+    }
+    None
+}
+
 fn decide_node(
     proxy: &ProxyEntry,
     geo_by_server: &HashMap<String, GeoDecision>,
     cfg: &RegionPolicyConfig,
 ) -> NodeDecision {
-    let name_match = regions::classify_name(&proxy.name);
-    let name_region = name_match.as_ref().map(|matched| matched.region);
-    let name_source = match &name_match {
-        Some(matched) if matched.via_flag => RegionSource::NameFlag,
-        Some(matched) if matched.strength == regions::MatchStrength::Strong => RegionSource::NameStrong,
-        Some(_) => RegionSource::NameWeak,
+    let builtin_match = regions::classify_name(&proxy.name);
+    let custom_region = custom_alias_region(&proxy.name, &cfg.aliases);
+    let via_flag = builtin_match.as_ref().is_some_and(|matched| matched.via_flag);
+    let (name_region, name_strength) = if via_flag {
+        (
+            builtin_match.as_ref().map(|matched| matched.region),
+            Some(regions::MatchStrength::Strong),
+        )
+    } else if let Some(region) = custom_region {
+        (Some(region), Some(regions::MatchStrength::Strong))
+    } else {
+        (
+            builtin_match.as_ref().map(|matched| matched.region),
+            builtin_match.as_ref().map(|matched| matched.strength),
+        )
+    };
+    let name_source = match name_strength {
+        Some(_) if via_flag => RegionSource::NameFlag,
+        Some(regions::MatchStrength::Strong) => RegionSource::NameStrong,
+        Some(regions::MatchStrength::Weak) => RegionSource::NameWeak,
         None => RegionSource::Fallback,
     };
     let geo_region = if cfg.geo_fallback {
@@ -369,7 +552,7 @@ fn decide_node(
             if name.iso2 == geo.iso2 {
                 (Some(name), name_source, false)
             } else if cfg.conflict == ConflictPolicy::GeoFirst
-                || name_match.as_ref().is_some_and(|m| m.strength != regions::MatchStrength::Strong)
+                || name_strength != Some(regions::MatchStrength::Strong)
             {
                 (Some(geo), RegionSource::ServerGeo, true)
             } else {
@@ -600,7 +783,15 @@ fn rewrite_document(
             repairable,
         }));
     }
-    let template_group = template_group.unwrap_or_else(default_region_template);
+    let template_group = cfg
+        .group_template
+        .as_ref()
+        .map(template_mapping_from_profile)
+        .or(template_group)
+        .unwrap_or_else(default_region_template);
+    let naming_format = effective_naming_format(cfg);
+    let fallback_display_name = effective_fallback_name(cfg);
+    let selector_policy = effective_selector_policy(cfg);
 
     let mut existing_region_groups: HashMap<&'static str, Vec<usize>> = HashMap::new();
     let mut kept_existing_region_names: HashSet<String> = HashSet::new();
@@ -619,11 +810,13 @@ fn rewrite_document(
             if nodes_by_iso.get(iso2).is_some_and(|nodes| !nodes.is_empty()) {
                 existing_region_groups.entry(iso2).or_default().push(index);
                 kept_existing_region_names.insert(meta.name.clone());
-            } else {
+            } else if cfg.prune_unused {
                 pruned_region_names.insert(meta.name.clone());
+            } else {
+                kept_existing_region_names.insert(meta.name.clone());
             }
         }
-        if meta.name == default_fallback_group_name()
+        if meta.name == fallback_display_name
             && !meta.dynamic
             && meta.repairable
             && existing_fallback.is_none()
@@ -635,7 +828,7 @@ fn rewrite_document(
     let mut fallback_existing_index: Option<usize> = None;
     let mut pruned_fallback_index: Option<usize> = None;
     let mut fallback_group_name: Option<String> = None;
-    if !fallback_nodes.is_empty() {
+    if cfg.fallback_enabled && !fallback_nodes.is_empty() {
         if let Some((index, name)) = &existing_fallback {
             fallback_existing_index = Some(*index);
             fallback_group_name = Some(name.clone());
@@ -676,7 +869,7 @@ fn rewrite_document(
     let mut new_groups: Vec<(String, Mapping)> = Vec::new();
     let mut new_region_names: HashSet<String> = HashSet::new();
     for (region, members) in new_regions {
-        let base = regions::group_name(region);
+        let base = format_region_group_name(region, &naming_format);
         let name = unique_group_name(&base, &used_names);
         used_names.insert(name.clone());
         new_region_names.insert(name.clone());
@@ -685,8 +878,8 @@ fn rewrite_document(
             build_group_from_template(&template_group, &name, &members),
         ));
     }
-    if !fallback_nodes.is_empty() && fallback_group_name.is_none() {
-        let name = unique_group_name(default_fallback_group_name(), &used_names);
+    if cfg.fallback_enabled && !fallback_nodes.is_empty() && fallback_group_name.is_none() {
+        let name = unique_group_name(&fallback_display_name, &used_names);
         used_names.insert(name.clone());
         fallback_group_name = Some(name.clone());
         new_groups.push((
@@ -826,7 +1019,7 @@ fn rewrite_document(
         if is_dynamic_group(group) || !is_repairable_group_type(group) {
             continue;
         }
-        let preferred_isos = preferred_iso_list(&name);
+        let preferred_isos = preferred_iso_list(&name, &selector_policy);
         if !preferred_isos.is_empty() {
             let preferred: Vec<String> = preferred_isos
                 .iter()
@@ -840,7 +1033,7 @@ fn rewrite_document(
             }
             continue;
         }
-        let mode = selector_mode(&name, group, &region_like_names);
+        let mode = selector_mode(&name, group, &region_like_names, &selector_policy);
         match mode {
             SelectorMode::All | SelectorMode::Append => {
                 let additions: &[String] = if mode == SelectorMode::All {
@@ -877,7 +1070,51 @@ fn rewrite_document(
     if let Some(seq) = map_get_mut(root, group_key).and_then(Value::as_sequence_mut) {
         *seq = output;
     }
+    if apply_extra_rules(root, &cfg.extra_rules) {
+        changed = true;
+    }
     Ok(changed)
+}
+
+fn apply_extra_rules(root: &mut Mapping, extra_rules: &[String]) -> bool {
+    let extras: Vec<&str> = extra_rules
+        .iter()
+        .map(|rule| rule.trim())
+        .filter(|rule| !rule.is_empty())
+        .collect();
+    if extras.is_empty() {
+        return false;
+    }
+    if map_get(root, "rules").is_none() {
+        let values: Vec<Value> = extras
+            .into_iter()
+            .map(|rule| Value::String(rule.to_string()))
+            .collect();
+        map_set(root, "rules", Value::Sequence(values));
+        return true;
+    }
+    let Some(seq) = map_get_mut(root, "rules").and_then(Value::as_sequence_mut) else {
+        return false;
+    };
+    let missing: Vec<Value> = extras
+        .into_iter()
+        .filter(|rule| !seq.iter().any(|item| item.as_str() == Some(*rule)))
+        .map(|rule| Value::String(rule.to_string()))
+        .collect();
+    if missing.is_empty() {
+        return false;
+    }
+    let insert_at = seq
+        .iter()
+        .position(|item| {
+            item.as_str().is_some_and(|rule| {
+                let upper = rule.trim_start().to_ascii_uppercase();
+                upper.starts_with("MATCH,") || upper.starts_with("FINAL,")
+            })
+        })
+        .unwrap_or(seq.len());
+    seq.splice(insert_at..insert_at, missing);
+    true
 }
 
 /// Collect unique node server hosts that may benefit from a geo lookup.
@@ -976,6 +1213,233 @@ pub fn process_clash_yaml(
             finish(None, report)
         }
     }
+}
+
+fn valid_http_url(raw: &str) -> bool {
+    !raw.chars().any(|ch| ch.is_control() || ch.is_whitespace())
+        && url::Url::parse(raw).is_ok_and(|parsed| {
+            matches!(parsed.scheme(), "http" | "https") && parsed.host_str().is_some()
+        })
+}
+
+fn normalize_selector_list(list: Vec<String>) -> Result<Vec<String>, String> {
+    let mut out: Vec<String> = Vec::new();
+    for raw in list {
+        let name = raw.trim();
+        if name.is_empty() {
+            continue;
+        }
+        if name.chars().count() > 80 {
+            return Err("选择器名称不能超过 80 个字符".into());
+        }
+        if name.chars().any(char::is_control) {
+            return Err("选择器名称不能包含控制字符".into());
+        }
+        let key = canonical_selector_key(name);
+        if out.iter().any(|item| canonical_selector_key(item) == key) {
+            continue;
+        }
+        out.push(name.to_string());
+        if out.len() > 200 {
+            return Err("选择器策略条目过多（最多 200 个）".into());
+        }
+    }
+    Ok(out)
+}
+
+fn normalize_selector_profile(
+    profile: SelectorPolicyProfile,
+) -> Result<SelectorPolicyProfile, String> {
+    let mut preferred: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    for (raw_selector, raw_regions) in profile.preferred {
+        let selector = raw_selector.trim();
+        if selector.is_empty() {
+            continue;
+        }
+        if selector.chars().count() > 80 {
+            return Err("选择器名称不能超过 80 个字符".into());
+        }
+        if selector.chars().any(char::is_control) {
+            return Err("选择器名称不能包含控制字符".into());
+        }
+        let mut regions: Vec<String> = Vec::new();
+        for raw_code in raw_regions {
+            let code = raw_code.trim().to_ascii_uppercase();
+            if code.is_empty() {
+                continue;
+            }
+            if regions::region_by_iso2(&code).is_none() {
+                return Err(format!("偏好地区代码无效：{code}"));
+            }
+            if !regions.contains(&code) {
+                regions.push(code);
+            }
+        }
+        if regions.is_empty() {
+            continue;
+        }
+        let key = canonical_selector_key(selector);
+        preferred.retain(|existing, _| canonical_selector_key(existing) != key);
+        preferred.insert(selector.to_string(), regions);
+        if preferred.len() > 200 {
+            return Err("选择器策略条目过多（最多 200 个）".into());
+        }
+    }
+    Ok(SelectorPolicyProfile {
+        all: normalize_selector_list(profile.all)?,
+        regions: normalize_selector_list(profile.regions)?,
+        append: normalize_selector_list(profile.append)?,
+        keep: normalize_selector_list(profile.keep)?,
+        none: normalize_selector_list(profile.none)?,
+        preferred,
+    })
+}
+
+fn normalize_group_template(
+    mut profile: RegionGroupTemplateProfile,
+) -> Result<RegionGroupTemplateProfile, String> {
+    let kind = profile.kind.trim().to_ascii_lowercase();
+    let kind = if kind.is_empty() {
+        "url-test".to_string()
+    } else {
+        kind
+    };
+    if !matches!(kind.as_str(), "select" | "url-test" | "fallback" | "load-balance") {
+        return Err("地区组类型无效（支持 select / url-test / fallback / load-balance）".into());
+    }
+    let url = profile.url.trim().to_string();
+    if kind != "select" {
+        if url.is_empty() || url.chars().count() > 1024 || !valid_http_url(&url) {
+            return Err("地区组测试地址需为有效的 http(s) 链接（最多 1024 个字符）".into());
+        }
+    } else if !url.is_empty() && (url.chars().count() > 1024 || !valid_http_url(&url)) {
+        return Err("地区组测试地址需为有效的 http(s) 链接（最多 1024 个字符）".into());
+    }
+    let interval = if profile.interval == 0 { 300 } else { profile.interval.clamp(10, 86_400) };
+    let tolerance = profile.tolerance.min(5_000);
+    let timeout = profile.timeout.and_then(|value| (value > 0).then(|| value.clamp(1, 120)));
+    profile.kind = kind;
+    profile.url = url;
+    profile.interval = interval;
+    profile.timeout = timeout;
+    profile.tolerance = tolerance;
+    Ok(profile)
+}
+
+/// Validate and normalize a shared rule post-processing profile before saving.
+pub fn normalize_rule_postprocess(
+    mut profile: RulePostprocessProfile,
+) -> Result<RulePostprocessProfile, String> {
+    let base_source = profile.base_source.trim().to_ascii_lowercase();
+    let base_source = if base_source.is_empty() {
+        "builtin".to_string()
+    } else {
+        base_source
+    };
+    if !matches!(base_source.as_str(), "builtin" | "upstream") {
+        return Err("规则基座来源无效（支持 builtin / upstream）".into());
+    }
+    let upstream_url = profile.upstream_url.trim().to_string();
+    if base_source == "upstream"
+        && (upstream_url.is_empty()
+            || upstream_url.chars().count() > 1024
+            || !valid_http_url(&upstream_url))
+    {
+        return Err("自定义上游规则地址需为有效的 http(s) 链接（最多 1024 个字符）".into());
+    }
+    let mut naming = profile.region_naming_format.trim().to_string();
+    if naming.is_empty() {
+        naming = RulePostprocessProfile::default().region_naming_format;
+    }
+    if naming.chars().count() > 64 {
+        return Err("地区组命名格式不能超过 64 个字符".into());
+    }
+    if naming.chars().any(char::is_control) {
+        return Err("地区组命名格式不能包含控制字符".into());
+    }
+    let allowed_placeholders = ["{flag}", "{name}", "{name_en}", "{iso}"];
+    if !allowed_placeholders.iter().any(|token| naming.contains(token)) {
+        return Err("地区组命名格式至少需要包含 {flag}、{name}、{name_en}、{iso} 之一".into());
+    }
+    let mut leftover = naming.clone();
+    for token in allowed_placeholders {
+        leftover = leftover.replace(token, "");
+    }
+    if leftover.contains('{') || leftover.contains('}') {
+        return Err("地区组命名格式包含不支持的占位符（支持 {flag}、{name}、{name_en}、{iso}）".into());
+    }
+    let mut fallback_name = profile.region_fallback_name.trim().to_string();
+    if fallback_name.is_empty() {
+        fallback_name = RulePostprocessProfile::default().region_fallback_name;
+    }
+    if fallback_name.chars().count() > 40 {
+        return Err("兜底分组名称不能超过 40 个字符".into());
+    }
+    if fallback_name.chars().any(char::is_control) {
+        return Err("兜底分组名称不能包含控制字符".into());
+    }
+    let template = normalize_group_template(profile.region_group_template)?;
+    let selectors = normalize_selector_profile(profile.region_selectors)?;
+    let mut aliases: Vec<RegionAliasRule> = Vec::new();
+    for item in profile.region_aliases {
+        let token = item.token.trim().to_string();
+        if token.is_empty() {
+            continue;
+        }
+        if token.chars().count() > 40 {
+            return Err("自定义识别词长度不能超过 40 个字符".into());
+        }
+        if token.chars().any(char::is_control) {
+            return Err("自定义识别词不能包含控制字符".into());
+        }
+        let code = item.iso2.trim().to_ascii_uppercase();
+        if regions::region_by_iso2(&code).is_none() {
+            return Err(format!("自定义识别词「{token}」的地区代码无效"));
+        }
+        if aliases
+            .iter()
+            .any(|existing| existing.token.to_lowercase() == token.to_lowercase())
+        {
+            continue;
+        }
+        if aliases.len() >= 256 {
+            return Err("自定义识别词数量不能超过 256 个".into());
+        }
+        aliases.push(RegionAliasRule { token, iso2: code });
+    }
+    let mut extra_rules: Vec<String> = Vec::new();
+    for raw in profile.extra_rules {
+        let rule = raw.trim().to_string();
+        if rule.is_empty() {
+            continue;
+        }
+        if rule.chars().count() > 512 {
+            return Err("追加规则不能超过 512 个字符".into());
+        }
+        if rule.chars().any(char::is_control) {
+            return Err("追加规则不能包含控制字符".into());
+        }
+        let parts: Vec<&str> = rule.split(',').map(str::trim).collect();
+        if parts.len() < 2 || parts.iter().any(|part| part.is_empty()) {
+            return Err(format!("追加规则格式无效：{rule}"));
+        }
+        if extra_rules.iter().any(|existing| existing == &rule) {
+            continue;
+        }
+        if extra_rules.len() >= 200 {
+            return Err("追加规则不能超过 200 条".into());
+        }
+        extra_rules.push(rule);
+    }
+    profile.base_source = base_source;
+    profile.upstream_url = upstream_url;
+    profile.region_naming_format = naming;
+    profile.region_fallback_name = fallback_name;
+    profile.region_group_template = template;
+    profile.region_selectors = selectors;
+    profile.region_aliases = aliases;
+    profile.extra_rules = extra_rules;
+    Ok(profile)
 }
 
 #[cfg(test)]
@@ -1765,5 +2229,203 @@ rules:
         let ind = names.iter().position(|name| name == "🇮🇳 印度节点").unwrap();
         let de = names.iter().position(|name| name == "🇩🇪 德国节点").unwrap();
         assert!(tr < ind && ind < de, "{names:?}");
+    }
+
+    #[test]
+    fn profile_controls_naming_fallback_template_and_prune() {
+        let cfg = RegionPolicyConfig {
+            naming_format: "{flag}{iso}".into(),
+            fallback_name: "🧩 兜底".into(),
+            fallback_enabled: true,
+            prune_unused: false,
+            group_template: Some(RegionGroupTemplateProfile {
+                kind: "fallback".into(),
+                url: "https://example.com/204".into(),
+                interval: 120,
+                timeout: Some(5),
+                tolerance: 10,
+            }),
+            ..RegionPolicyConfig::default()
+        };
+        let (doc, _) = process(sample_yaml(), &HashMap::new(), &cfg);
+        let doc = doc.expect("rewritten");
+        let names = group_names(&doc);
+        assert!(names.iter().any(|name| name == "🇺🇲 美国节点"), "prune disabled keeps empty template group: {names:?}");
+        assert_eq!(group_members(&doc, "🇩🇪DE"), vec!["🇩🇪 德国 01"]);
+        assert_eq!(group_members(&doc, "🇮🇳IN"), vec!["node-in-01"]);
+        assert_eq!(group_members(&doc, "🇹🇷TR"), vec!["TR Istanbul"]);
+        assert_eq!(group_members(&doc, "🧩 兜底"), vec!["专线 01"]);
+        let de = doc
+            .get("proxy-groups")
+            .and_then(Value::as_sequence)
+            .unwrap()
+            .iter()
+            .find(|group| group.get("name").and_then(Value::as_str) == Some("🇩🇪DE"))
+            .unwrap();
+        assert_eq!(de.get("type").and_then(Value::as_str), Some("fallback"));
+        assert_eq!(de.get("url").and_then(Value::as_str), Some("https://example.com/204"));
+        assert_eq!(de.get("interval").and_then(Value::as_u64), Some(120));
+        assert_eq!(de.get("timeout").and_then(Value::as_u64), Some(5));
+        assert_eq!(de.get("tolerance").and_then(Value::as_u64), Some(10));
+        let main = group_members(&doc, "🚀 节点选择");
+        for expected in ["🇩🇪DE", "🇮🇳IN", "🇹🇷TR", "🧩 兜底"] {
+            assert!(main.contains(&expected.to_string()), "{main:?}");
+        }
+        assert!(main.contains(&"🇺🇲 美国节点".to_string()));
+
+        let cfg_off = RegionPolicyConfig {
+            fallback_enabled: false,
+            ..RegionPolicyConfig::default()
+        };
+        let (doc, report) = process(sample_yaml(), &HashMap::new(), &cfg_off);
+        let doc = doc.expect("rewritten");
+        assert_eq!(report.unmatched, 1);
+        assert!(!group_names(&doc).iter().any(|name| name == default_fallback_group_name()));
+        let main = group_members(&doc, "🚀 节点选择");
+        assert!(!main.iter().any(|name| name == default_fallback_group_name()));
+        assert!(group_members(&doc, "☑️ 手动切换").contains(&"专线 01".to_string()));
+    }
+
+    #[test]
+    fn profile_custom_aliases_and_extra_rules() {
+        let cfg = RegionPolicyConfig {
+            aliases: vec![
+                RegionAliasRule { token: "iplc".into(), iso2: "GB".into() },
+                RegionAliasRule { token: "transit".into(), iso2: "JP".into() },
+            ],
+            extra_rules: vec![
+                "DOMAIN-SUFFIX,example.com,🚀 节点选择".into(),
+                "DOMAIN-SUFFIX,example.org,🚀 节点选择".into(),
+            ],
+            ..RegionPolicyConfig::default()
+        };
+        let yaml = r#"
+proxies:
+  - name: "iplc-01"
+    type: vless
+    server: 10.0.0.1
+  - name: "transit-02"
+    type: vless
+    server: 10.0.0.2
+proxy-groups:
+  - name: "🚀 节点选择"
+    type: select
+    proxies: ["DIRECT"]
+  - name: "☑️ 手动切换"
+    type: select
+    proxies: ["iplc-01", "transit-02"]
+rules:
+  - DOMAIN-SUFFIX,keep.example,DIRECT
+  - MATCH,🚀 节点选择
+"#;
+        let outcome = process_clash_yaml(yaml.as_bytes(), &HashMap::new(), &cfg);
+        let doc: Value = serde_yaml::from_slice(outcome.body.as_deref().unwrap()).unwrap();
+        assert_eq!(group_members(&doc, "🇬🇧 英国节点"), vec!["iplc-01"]);
+        assert_eq!(group_members(&doc, "🇯🇵 日本节点"), vec!["transit-02"]);
+        let rules: Vec<&str> = doc
+            .get("rules")
+            .and_then(Value::as_sequence)
+            .unwrap()
+            .iter()
+            .filter_map(Value::as_str)
+            .collect();
+        assert_eq!(
+            rules,
+            vec![
+                "DOMAIN-SUFFIX,keep.example,DIRECT",
+                "DOMAIN-SUFFIX,example.com,🚀 节点选择",
+                "DOMAIN-SUFFIX,example.org,🚀 节点选择",
+                "MATCH,🚀 节点选择",
+            ]
+        );
+        let second = process_clash_yaml(outcome.body.as_deref().unwrap(), &HashMap::new(), &cfg);
+        assert!(second.body.is_none(), "extra rules and aliases must be idempotent");
+    }
+
+    #[test]
+    fn profile_selector_policy_overrides_default_modes() {
+        let cfg = RegionPolicyConfig {
+            selectors: Some(SelectorPolicyProfile {
+                all: vec!["🚀 节点选择".into()],
+                ..SelectorPolicyProfile::default()
+            }),
+            ..RegionPolicyConfig::default()
+        };
+        let (doc, _) = process(sample_yaml(), &HashMap::new(), &cfg);
+        let doc = doc.expect("rewritten");
+        let main = group_members(&doc, "🚀 节点选择");
+        assert!(main.contains(&"🇩🇪 德国节点".to_string()));
+        let openai = group_members(&doc, "🤖 OpenAi");
+        assert!(!openai.contains(&"🇩🇪 德国节点".to_string()), "{openai:?}");
+        assert_eq!(group_members(&doc, "♻️ 自动选择"), vec!["🇭🇰 香港节点"]);
+    }
+
+    #[test]
+    fn normalize_rule_postprocess_validates_and_normalizes() {
+        let defaults = RulePostprocessProfile::default();
+        assert_eq!(normalize_rule_postprocess(defaults.clone()).unwrap(), defaults);
+
+        let mut valid = defaults.clone();
+        valid.base_source = "upstream".into();
+        valid.upstream_url = " https://example.com/custom.ini ".into();
+        valid.region_naming_format = " {flag}-{iso} ".into();
+        valid.region_fallback_name = " 兜底组 ".into();
+        valid.region_group_template = RegionGroupTemplateProfile {
+            kind: " URL-TEST ".into(),
+            url: " https://example.com/204 ".into(),
+            interval: 5,
+            timeout: Some(0),
+            tolerance: 99_999,
+        };
+        valid.region_aliases = vec![
+            RegionAliasRule { token: " 法兰 ".into(), iso2: "de".into() },
+            RegionAliasRule { token: "法兰".into(), iso2: "DE".into() },
+        ];
+        valid.region_selectors.all = vec![" 🚀 节点选择 ".into(), "🚀 节点选择".into()];
+        valid.region_selectors.preferred = BTreeMap::from([(" 📺 巴哈姆特 ".into(), vec!["tw".into(), "TW".into()])]);
+        valid.extra_rules = vec![
+            " DOMAIN-SUFFIX,a.example,🚀 节点选择 ".into(),
+            "DOMAIN-SUFFIX,a.example,🚀 节点选择".into(),
+        ];
+        let normalized = normalize_rule_postprocess(valid).unwrap();
+        assert_eq!(normalized.upstream_url, "https://example.com/custom.ini");
+        assert_eq!(normalized.region_naming_format, "{flag}-{iso}");
+        assert_eq!(normalized.region_fallback_name, "兜底组");
+        assert_eq!(normalized.region_group_template.kind, "url-test");
+        assert_eq!(normalized.region_group_template.url, "https://example.com/204");
+        assert_eq!(normalized.region_group_template.interval, 10);
+        assert_eq!(normalized.region_group_template.timeout, None);
+        assert_eq!(normalized.region_group_template.tolerance, 5000);
+        assert_eq!(normalized.region_aliases.len(), 1);
+        assert_eq!(normalized.region_aliases[0].iso2, "DE");
+        assert_eq!(normalized.region_selectors.all, vec!["🚀 节点选择"]);
+        assert_eq!(
+            normalized.region_selectors.preferred.get("📺 巴哈姆特"),
+            Some(&vec!["TW".to_string()])
+        );
+        assert_eq!(normalized.extra_rules.len(), 1);
+
+        let mut bad = defaults.clone();
+        bad.base_source = "other".into();
+        assert!(normalize_rule_postprocess(bad).is_err());
+        let mut bad = defaults.clone();
+        bad.base_source = "upstream".into();
+        bad.upstream_url = "ftp://example.com/a.ini".into();
+        assert!(normalize_rule_postprocess(bad).is_err());
+        let mut bad = defaults.clone();
+        bad.region_naming_format = "{flag} {unknown}".into();
+        assert!(normalize_rule_postprocess(bad).is_err());
+        let mut bad = defaults.clone();
+        bad.region_naming_format = "固定名字".into();
+        assert!(normalize_rule_postprocess(bad).is_err());
+        let mut bad = defaults.clone();
+        bad.region_group_template.kind = "relay".into();
+        assert!(normalize_rule_postprocess(bad).is_err());
+        let mut bad = defaults.clone();
+        bad.region_aliases = vec![RegionAliasRule { token: "x".into(), iso2: "ZZ".into() }];
+        assert!(normalize_rule_postprocess(bad).is_err());
+        let mut bad = defaults.clone();
+        bad.extra_rules = vec!["INVALID_RULE".into()];
+        assert!(normalize_rule_postprocess(bad).is_err());
     }
 }
