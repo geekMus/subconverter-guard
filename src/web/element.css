@@ -372,6 +372,9 @@ html.dark {
 .st-data-table .el-table__inner-wrapper::before {
   display: none;
 }
+.st-data-table .el-table__header-wrapper {
+  background: var(--el-table-header-bg-color);
+}
 .st-data-table .el-table__body-wrapper {
   min-height: 0;
 }

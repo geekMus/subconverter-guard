@@ -136,6 +136,7 @@ const visibleColumns = computed(() =>
 
 type ColumnResizeMode = "desktop" | "tablet";
 
+const MIN_COLUMN_WIDTH = 80;
 const resizeMode = computed<ColumnResizeMode>(() => (viewportWidth.value <= 1279 ? "tablet" : "desktop"));
 const columnWidths = ref<Record<string, number>>({});
 const hasStoredColumnWidths = ref(false);
@@ -153,8 +154,8 @@ function readColumnWidths(mode: ColumnResizeMode): Record<string, number> {
     const next: Record<string, number> = {};
     if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
       for (const [key, value] of Object.entries(parsed as Record<string, unknown>)) {
-        if (typeof value === "number" && Number.isFinite(value) && value >= 48) {
-          next[key] = Math.round(value);
+        if (typeof value === "number" && Number.isFinite(value) && value > 0) {
+          next[key] = Math.max(MIN_COLUMN_WIDTH, Math.round(value));
         }
       }
     }
@@ -185,7 +186,6 @@ function persistColumnWidths(next: Record<string, number>) {
   }
 }
 
-const MIN_COLUMN_WIDTH = 48;
 const COLUMN_RESIZE_HIT_LEFT = 6;
 const COLUMN_RESIZE_HIT_RIGHT = 4;
 
@@ -193,7 +193,8 @@ interface ColumnResizeSession {
   key: string;
   startX: number;
   startWidth: number;
-  baseWidths: Record<string, number>;
+  restoreWidths: Record<string, number>;
+  frozenWidths: Record<string, number>;
   lastWidth: number;
   moved: boolean;
   headerCell: HTMLElement;
@@ -221,7 +222,7 @@ function onColumnResizeMove(event: PointerEvent) {
   if (width === resizeState.lastWidth) return;
   resizeState.moved = true;
   resizeState.lastWidth = width;
-  columnWidths.value = { ...resizeState.baseWidths, [resizeState.key]: width };
+  columnWidths.value = { ...resizeState.frozenWidths, [resizeState.key]: width };
 }
 
 function onColumnResizeKeyDown(event: KeyboardEvent) {
@@ -248,25 +249,41 @@ function stopColumnResize(persist: boolean) {
   window.removeEventListener("blur", onColumnResizeCancel);
   window.removeEventListener("keydown", onColumnResizeKeyDown);
   if (!state.moved) return;
-  const startRounded = Math.round(state.startWidth);
+  const startRounded = Math.max(MIN_COLUMN_WIDTH, Math.round(state.startWidth));
   if (!persist || state.lastWidth === startRounded) {
-    columnWidths.value = state.baseWidths;
+    columnWidths.value = state.restoreWidths;
     return;
   }
-  const next = { ...state.baseWidths, [state.key]: state.lastWidth };
+  const next = { ...state.frozenWidths, [state.key]: state.lastWidth };
   columnWidths.value = next;
   hasStoredColumnWidths.value = true;
   persistColumnWidths(next);
   void nextTick(() => tableRef.value?.doLayout?.());
 }
 
+function snapshotColumnWidths(): Record<string, number> {
+  const snapshot: Record<string, number> = {};
+  for (const column of displayColumns.value) {
+    snapshot[column.key] = Math.max(
+      MIN_COLUMN_WIDTH,
+      Math.round(numericWidth(column.width ?? column.minWidth, MIN_COLUMN_WIDTH)),
+    );
+  }
+  return snapshot;
+}
+
 function startColumnResize(event: PointerEvent, column: DataTableColumn<T>, headerCell: HTMLElement, startWidth: number) {
+  const restoreWidths = { ...columnWidths.value };
+  const frozenWidths = { ...restoreWidths, ...snapshotColumnWidths() };
+  const startRounded = Math.max(MIN_COLUMN_WIDTH, Math.round(startWidth));
+  frozenWidths[column.key] = startRounded;
   resizeState = {
     key: column.key,
     startX: event.clientX,
     startWidth,
-    baseWidths: { ...columnWidths.value },
-    lastWidth: Math.round(startWidth),
+    restoreWidths,
+    frozenWidths,
+    lastWidth: startRounded,
     moved: false,
     headerCell,
   };
@@ -356,11 +373,15 @@ function allocateColumnWidths(
   }
   if (remaining > 0.5) {
     const growable: number[] = [];
+    const unlocked: number[] = [];
     for (let index = 0; index < entries.length; index++) {
       const entry = entries[index]!;
-      if (!entry.locked && entry.grow > 0) growable.push(index);
+      if (entry.locked) continue;
+      unlocked.push(index);
+      if (entry.grow > 0) growable.push(index);
     }
-    const targets = growable.length > 0 ? growable : entries.map((_, index) => index);
+    const targets = growable.length > 0 ? growable : unlocked;
+    if (targets.length === 0) return widths;
     let totalWeight = 0;
     if (growable.length > 0) {
       for (const index of growable) totalWeight += entries[index]!.grow;
@@ -406,27 +427,33 @@ const displayColumns = computed<DataTableColumn<T>[]>(() => {
   if (available <= 64) return mapped;
   const entries = mapped.map((column) => {
     const saved = savedWidths[column.key];
-    const base = saved ?? numericWidth(column.width ?? column.minWidth);
-    const max = saved ? base : column.maxWidth !== undefined ? numericWidth(column.maxWidth, base) : null;
+    const base = saved ?? Math.max(MIN_COLUMN_WIDTH, numericWidth(column.width ?? column.minWidth, MIN_COLUMN_WIDTH));
+    const max = saved
+      ? base
+      : column.maxWidth !== undefined
+        ? Math.max(base, numericWidth(column.maxWidth, base))
+        : null;
     const grow = saved ? 0 : column.grow ?? 1;
     return { base, max, grow, locked: Boolean(saved) };
   });
   const baseTotal = entries.reduce((sum, entry) => sum + entry.base, 0);
   const resolved = allocateColumnWidths(entries, available);
-  const rounded = resolved.map((width) => Math.max(48, Math.round(width)));
-  let diff = baseTotal <= available + 0.5 ? Math.round(available) - rounded.reduce((sum, width) => sum + width, 0) : 0;
+  const rounded = resolved.map((width) => Math.max(MIN_COLUMN_WIDTH, Math.round(width)));
   const adjustable: number[] = [];
   for (let index = 0; index < entries.length; index++) {
     if (!entries[index]!.locked) adjustable.push(index);
   }
-  const pool = adjustable.length > 0 ? adjustable : entries.map((_, index) => index);
-  for (let step = 0; diff !== 0 && step < pool.length * 8; step++) {
-    const index = pool[step % pool.length]!;
-    const width = rounded[index] ?? 48;
+  let diff =
+    adjustable.length > 0 && baseTotal <= available + 0.5
+      ? Math.round(available) - rounded.reduce((sum, width) => sum + width, 0)
+      : 0;
+  for (let step = 0; diff !== 0 && step < adjustable.length * 8; step++) {
+    const index = adjustable[step % adjustable.length]!;
+    const width = rounded[index] ?? MIN_COLUMN_WIDTH;
     if (diff > 0) {
       rounded[index] = width + 1;
       diff -= 1;
-    } else if (width > 48) {
+    } else if (width > MIN_COLUMN_WIDTH) {
       rounded[index] = width - 1;
       diff += 1;
     }
