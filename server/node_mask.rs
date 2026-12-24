@@ -115,7 +115,6 @@ struct MaskTask {
     target: String,
     short_code: Option<String>,
     source_count: Option<u32>,
-    node_count: Option<u32>,
     backend_name: Option<String>,
     error: Option<String>,
     events: Vec<MaskTaskEvent>,
@@ -137,7 +136,6 @@ impl MaskTask {
             "target": self.target,
             "shortCode": self.short_code,
             "sourceCount": self.source_count,
-            "nodeCount": self.node_count,
             "backendName": self.backend_name,
             "durationMs": self.finished_at.map(|end| (end - self.started_at).max(0)),
             "error": self.error,
@@ -157,7 +155,6 @@ struct TrackerInner {
     total: u64,
     succeeded: u64,
     failed: u64,
-    nodes_masked: u64,
 }
 
 struct MaskTracker {
@@ -173,7 +170,6 @@ impl MaskTracker {
                 total: 0,
                 succeeded: 0,
                 failed: 0,
-                nodes_masked: 0,
             }),
         }
     }
@@ -208,7 +204,6 @@ impl MaskTracker {
             target: target_label.chars().take(64).collect(),
             short_code: short_code.map(|s| s.to_string()),
             source_count: None,
-            node_count: None,
             backend_name: None,
             error: None,
             events: Vec::new(),
@@ -257,13 +252,6 @@ impl MaskTracker {
         }
     }
 
-    fn set_node_count(&self, id: u64, count: usize) {
-        let mut inner = self.lock();
-        if let Some(task) = inner.tasks.iter_mut().find(|task| task.id == id) {
-            task.node_count = Some(count.min(u32::MAX as usize) as u32);
-        }
-    }
-
     fn set_backend(&self, id: u64, backend_name: &str) {
         let mut inner = self.lock();
         if let Some(task) = inner.tasks.iter_mut().find(|task| task.id == id) {
@@ -309,7 +297,7 @@ impl MaskTracker {
             .map(|task| task.view(true))
     }
 
-    fn finish_success(&self, id: u64, node_count: usize) -> bool {
+    fn finish_success(&self, id: u64) -> bool {
         let now = now_ms();
         let mut inner = self.lock();
         let Some(task) = inner.tasks.iter_mut().find(|task| task.id == id) else {
@@ -324,14 +312,13 @@ impl MaskTracker {
         task.progress = 100;
         task.updated_at = now;
         task.finished_at = Some(now);
-        task.node_count = Some(node_count.min(u32::MAX as usize) as u32);
         let done_detail = if task.detail_summary.replaced_total > 0 {
             format!(
-                "已脱敏并还原 {node_count} 个节点，替换 {} 处",
+                "已脱敏并还原节点，替换 {} 处",
                 task.detail_summary.replaced_total
             )
         } else {
-            format!("已脱敏并还原 {node_count} 个节点")
+            "已脱敏并还原节点".to_string()
         };
         task.events.push(MaskTaskEvent {
             at: now,
@@ -344,7 +331,6 @@ impl MaskTracker {
             task.events.drain(0..overflow);
         }
         inner.succeeded = inner.succeeded.saturating_add(1);
-        inner.nodes_masked = inner.nodes_masked.saturating_add(node_count as u64);
         true
     }
 
@@ -402,7 +388,6 @@ impl MaskTracker {
                 "totalTasks": inner.total,
                 "succeeded": inner.succeeded,
                 "failed": inner.failed,
-                "nodesMasked": inner.nodes_masked,
                 "activeTasks": active.len(),
             }
         })
@@ -3336,7 +3321,6 @@ pub struct MaskedRequest {
     forward_query_raw: String,
     restorer: Option<ResponseRestorer>,
     tokens: Vec<String>,
-    node_count: usize,
     finished: bool,
 }
 
@@ -3405,7 +3389,7 @@ impl MaskedRequest {
         let _ = self
             .service
             .tracker
-            .finish_success(self.task_id, self.node_count);
+            .finish_success(self.task_id);
         self.finished = true;
     }
 
@@ -3645,12 +3629,11 @@ pub async fn prepare_masked_request(
         }
         fake_sources.push(nodes);
     }
-    let (node_count, map) = sanitizer.finish_map().map_err(|msg| {
+    let (_node_count, map) = sanitizer.finish_map().map_err(|msg| {
         let _ = service.tracker.finish_failure(task_id, &msg);
         MaskedRequestError::bad_request(msg)
     })?;
-    service.tracker.set_node_count(task_id, node_count);
-    service.tracker.stage(task_id, "store", "生成假订阅与回调", 60, Some(format!("已生成 {node_count} 个假节点")));
+    service.tracker.stage(task_id, "store", "生成假订阅与回调", 60, Some("已生成假订阅与回调".into()));
 
     let mut fake_bodies: Vec<(usize, Vec<u8>)> = Vec::new();
     let mut total_fake_bytes = 0usize;
@@ -3723,7 +3706,6 @@ pub async fn prepare_masked_request(
             stats: RefCell::new(RestoreStats::default()),
         }),
         tokens,
-        node_count,
         finished: false,
     })
 }
@@ -4024,9 +4006,9 @@ mod tests {
 
         let task_id = service.tracker.begin("clash", Some("abc"));
         service.tracker.stage(task_id, "fetch", "拉取原订阅", 20, None);
-        assert!(service.tracker.finish_success(task_id, 12));
+        assert!(service.tracker.finish_success(task_id));
         let status = service.status_json(&RuntimeSettings::default());
-        assert_eq!(status["stats"]["nodesMasked"], 12);
+        assert!(status["stats"].get("nodesMasked").is_none());
         assert!(status["recent"].as_array().unwrap().iter().any(|t| t["status"] == "success"));
     }
 
@@ -4364,12 +4346,12 @@ mod tests {
         let status = state.node_mask.status_json(&state.get_settings());
         assert_eq!(status["stats"]["succeeded"], 1);
         assert_eq!(status["stats"]["failed"], 0);
-        assert_eq!(status["stats"]["nodesMasked"], 1);
+        assert!(status["stats"].get("nodesMasked").is_none());
         assert_eq!(status["stats"]["tokensActive"], 0);
         assert!(status["stats"]["callbackHits"].as_u64().unwrap() >= 1);
         let recent = status["recent"].as_array().unwrap();
         assert_eq!(recent[0]["status"], "success");
-        assert_eq!(recent[0]["nodeCount"], 1);
+        assert!(recent[0].get("nodeCount").is_none());
         let events = recent[0]["events"].as_array().unwrap();
         assert!(events.iter().any(|event| event["stage"] == "restore"));
         assert!(events.iter().any(|event| event["stage"] == "done"));

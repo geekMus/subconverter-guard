@@ -563,12 +563,6 @@ const AUDIT_ACTION_LABELS: Record<string, string> = {
   get "security.totp.disable"() {
     return t("关闭两步验证");
   },
-  get "subscription.snapshot.download"() {
-    return t("下载订阅快照");
-  },
-  get "subscription.snapshot.delete"() {
-    return t("删除订阅快照");
-  },
 };
 
 function auditLabel(action: string): string {

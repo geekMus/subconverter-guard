@@ -51,9 +51,6 @@ const VALIDATED_FIELDS = [
   "trustedProxies",
   "geoMode",
   "geoLocalDbPath",
-  "snapshotRetentionDays",
-  "snapshotMaxCount",
-  "snapshotMaxTotalMb",
   "logRetentionDays",
   "logMaxRows",
 ] as const;
@@ -78,7 +75,6 @@ watch(
     form.rateLimitEnabled,
     form.autoBanEnabled,
     form.subIdRateLimitEnabled,
-    form.snapshotEnabled,
     form.geoMode,
   ],
   () => {
@@ -94,11 +90,6 @@ watch(
     if (!form.subIdRateLimitEnabled) {
       delete fieldErrors.subIdRateLimitWindowSec;
       delete fieldErrors.subIdRateLimitMax;
-    }
-    if (!form.snapshotEnabled) {
-      delete fieldErrors.snapshotRetentionDays;
-      delete fieldErrors.snapshotMaxCount;
-      delete fieldErrors.snapshotMaxTotalMb;
     }
     if (form.geoMode !== "local") delete fieldErrors.geoLocalDbPath;
     saveError.value = "";
@@ -182,11 +173,6 @@ function collectSettingsErrors(): Record<string, string> {
   if (f.geoMode === "local" && !f.geoLocalDbPath.trim()) {
     errors.geoLocalDbPath = t("「仅本地」模式需要填写本地 IP 数据库路径");
   }
-  if (f.snapshotEnabled) {
-    if (!inRange(f.snapshotRetentionDays, 1, 3650)) errors.snapshotRetentionDays = t("保留天数需为 1–3650 的整数");
-    if (!inRange(f.snapshotMaxCount, 1, 100000)) errors.snapshotMaxCount = t("最多条数需为 1–100000 的整数");
-    if (!inRange(f.snapshotMaxTotalMb, 1, 10240)) errors.snapshotMaxTotalMb = t("容量上限需为 1–10240 的整数（MB）");
-  }
   return errors;
 }
 
@@ -207,13 +193,6 @@ function settingsPayload(): RuntimeSettings {
     subIdRateLimitMax: inRange(f.subIdRateLimitMax, 1, 100000)
       ? f.subIdRateLimitMax
       : d.subIdRateLimitMax,
-    snapshotRetentionDays: inRange(f.snapshotRetentionDays, 1, 3650)
-      ? f.snapshotRetentionDays
-      : d.snapshotRetentionDays,
-    snapshotMaxCount: inRange(f.snapshotMaxCount, 1, 100000) ? f.snapshotMaxCount : d.snapshotMaxCount,
-    snapshotMaxTotalMb: inRange(f.snapshotMaxTotalMb, 1, 10240)
-      ? f.snapshotMaxTotalMb
-      : d.snapshotMaxTotalMb,
   };
 }
 
@@ -526,76 +505,6 @@ onMounted(() => {
             </div>
             <p class="st-hint">
               {{ t("在线：优先查外部接口；本地优先：先查本地库，未命中再请求外部；仅本地：完全不请求外部；关闭：只显示已有缓存与内网标注。") }}
-            </p>
-          </div>
-        </section>
-
-        <section id="settings-snapshot" class="st-card st-settings-section">
-          <header class="st-settings-section-head">
-            <div class="st-settings-head-main">
-              <span class="st-head-icon st-head-icon--green"><Layers class="h-3.5 w-3.5" /></span>
-              <h3>{{ t("订阅快照") }}</h3>
-            </div>
-          </header>
-          <div class="st-settings-section-body">
-            <div class="flex items-start justify-between gap-4">
-              <div>
-                <h4 class="st-settings-block-title">{{ t("保存订阅快照") }}</h4>
-                <p class="st-settings-block-desc">{{ t("保存可识别的订阅响应原文并解析节点，相同内容会自动去重") }}</p>
-              </div>
-              <div class="flex shrink-0 items-center gap-2.5">
-                <UiSwitch v-model="form.snapshotEnabled" :label="t('启用订阅快照')" />
-              </div>
-            </div>
-            <div v-if="form.snapshotEnabled" class="mt-3 grid grid-cols-3 gap-2 sm:gap-3">
-              <div>
-                <label class="st-label st-label--required">{{ t("保留天数") }}</label>
-                <el-input-number
-                  v-model="form.snapshotRetentionDays"
-                  :aria-label="t('订阅快照保留天数')"
-                  :min="1"
-                  :max="3650"
-                  class="st-el-number mono"
-                  :class="{ 'st-field-invalid': Boolean(fieldErrors.snapshotRetentionDays) }"
-                  :aria-invalid="Boolean(fieldErrors.snapshotRetentionDays)"
-                />
-                <p v-if="fieldErrors.snapshotRetentionDays" class="st-field-error" role="alert">
-                  {{ fieldErrors.snapshotRetentionDays }}
-                </p>
-              </div>
-              <div>
-                <label class="st-label st-label--required">{{ t("最多条数") }}</label>
-                <el-input-number
-                  v-model="form.snapshotMaxCount"
-                  :aria-label="t('订阅快照最多条数')"
-                  :min="1"
-                  :max="100000"
-                  class="st-el-number mono"
-                  :class="{ 'st-field-invalid': Boolean(fieldErrors.snapshotMaxCount) }"
-                  :aria-invalid="Boolean(fieldErrors.snapshotMaxCount)"
-                />
-                <p v-if="fieldErrors.snapshotMaxCount" class="st-field-error" role="alert">
-                  {{ fieldErrors.snapshotMaxCount }}
-                </p>
-              </div>
-              <div>
-                <label class="st-label st-label--required">{{ t("容量（MB）") }}</label>
-                <el-input-number
-                  v-model="form.snapshotMaxTotalMb"
-                  :aria-label="t('订阅快照容量上限（MB）')"
-                  :min="1"
-                  :max="10240"
-                  class="st-el-number mono"
-                  :class="{ 'st-field-invalid': Boolean(fieldErrors.snapshotMaxTotalMb) }"
-                  :aria-invalid="Boolean(fieldErrors.snapshotMaxTotalMb)"
-                />
-                <p v-if="fieldErrors.snapshotMaxTotalMb" class="st-field-error" role="alert">
-                  {{ fieldErrors.snapshotMaxTotalMb }}
-                </p>
-              </div>
-            </div>
-            <p class="st-hint">
-              {{ t("压缩存储，配置加密密钥后额外加密；单条超过 4 MiB 跳过。可在「订阅」详情中查看和下载。") }}
             </p>
           </div>
         </section>

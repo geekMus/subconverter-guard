@@ -2,14 +2,6 @@ export type BlacklistType = "ip" | "cidr" | "domain" | "url" | "sub_id" | "ua";
 
 export type RequestAction = "allow" | "block" | "ratelimit" | "error";
 
-export interface SubscriptionUserInfo {
-  upload?: number;
-  download?: number;
-  total?: number;
-  expire?: number;
-  raw: string;
-}
-
 export interface RequestLogRecord {
   id: number;
   ts: number;
@@ -33,9 +25,7 @@ export interface RequestLogRecord {
   matchedRuleType: BlacklistType | null;
   matchedRuleValue: string | null;
   errorMessage: string | null;
-  userinfo: SubscriptionUserInfo | null;
   responseKind: "subscription" | "other" | null;
-  nodeCount: number | null;
   backendId: number | null;
   backendName: string | null;
   attemptCount: number;
@@ -145,7 +135,6 @@ export type StorageCleanupTarget =
   | "requestLogs"
   | "auditLogs"
   | "ipGeoCache"
-  | "subscriptionSnapshots"
   | "responseCache";
 
 export interface TotpStatus {
@@ -161,7 +150,6 @@ export interface StorageCleanupResult {
   clearedRequestLogs: number;
   clearedAuditLogs: number;
   clearedIpGeo: number;
-  clearedSnapshots: number;
   purgedCacheEntries: number;
   reclaimedBytes: number;
   vacuumed: boolean;
@@ -212,10 +200,6 @@ export interface RuntimeSettings {
   brandIcon: string;
   geoMode: "online" | "local" | "auto" | "off";
   geoLocalDbPath: string;
-  snapshotEnabled: boolean;
-  snapshotRetentionDays: number;
-  snapshotMaxCount: number;
-  snapshotMaxTotalMb: number;
   shortLinkEnabled: boolean;
   shortLinkDefaultTtlDays: number;
   shortLinkSlidingRenewal: boolean;
@@ -271,7 +255,6 @@ export interface NodeMaskTask {
   target: string;
   shortCode: string | null;
   sourceCount: number | null;
-  nodeCount: number | null;
   backendName: string | null;
   durationMs: number | null;
   error: string | null;
@@ -284,7 +267,6 @@ export interface NodeMaskStats {
   totalTasks: number;
   succeeded: number;
   failed: number;
-  nodesMasked: number;
   activeTasks: number;
   tokensActive: number;
   bytesActive: number;
@@ -471,80 +453,14 @@ export interface AuditLogRecord {
   detail: string;
 }
 
-export interface SubscriptionSnapshotSummary {
-  id: number;
-  subKey: string;
-  subId: string;
-  subIds: string[];
-  subDomain: string;
-  target: string;
-  contentType: string;
-  statusCode: number;
-  backendName: string | null;
-  logId: number | null;
-  sha256: string;
-  originalBytes: number;
-  storedBytes: number;
-  encoding: string;
-  nodeCount: number;
-  parseStatus: "ok" | "partial" | "unsupported" | "error" | string;
-  parserError: string | null;
-  parserFormat: string;
-  createdAt: number;
-  lastSeenAt: number;
-  seenCount: number;
-}
-
-export interface SubscriptionNode {
-  name: string;
-  protocol: string;
-  server: string;
-  port: number | null;
-  detail: unknown;
-}
-
-export interface SubscriptionSnapshotDetail {
-  snapshot: SubscriptionSnapshotSummary;
-  nodes: SubscriptionNode[];
-}
-
-export interface SnapshotDiffSummary {
-  added: number;
-  removed: number;
-  changed: number;
-  unchanged: number;
-}
-
-export interface SnapshotNodeChange {
-  name: string;
-  fields: string[];
-  before: SubscriptionNode;
-  after: SubscriptionNode;
-}
-
-export interface SubscriptionSnapshotDiff {
-  available: boolean;
-  message: string;
-  current: SubscriptionSnapshotSummary;
-  base: SubscriptionSnapshotSummary | null;
-  summary: SnapshotDiffSummary;
-  added: SubscriptionNode[];
-  removed: SubscriptionNode[];
-  changed: SnapshotNodeChange[];
-}
-
 export interface SubscriptionInsight {
+  key: string;
   subId: string;
   subUrls: string[];
   requests: number;
-  nodeCount: number | null;
   latestLogId: number;
   firstSeen: number;
   lastSeen: number;
-  upload: number | null;
-  download: number | null;
-  total: number | null;
-  expire: number | null;
   domains: string[];
 }
 

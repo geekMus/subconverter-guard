@@ -157,10 +157,6 @@ impl ServerConfig {
                 }
                 .into(),
                 geo_local_db_path: env_var("GEO_LOCAL_DB_PATH").unwrap_or_default(),
-                snapshot_enabled: parse_bool("SNAPSHOT_ENABLED", true),
-                snapshot_retention_days: parse_i64("SNAPSHOT_RETENTION_DAYS", 30, 1, 3650),
-                snapshot_max_count: parse_i64("SNAPSHOT_MAX_COUNT", 1000, 1, 100_000),
-                snapshot_max_total_mb: parse_i64("SNAPSHOT_MAX_TOTAL_MB", 200, 1, 10_240),
                 short_link_enabled: true,
                 short_link_default_ttl_days: 90,
                 short_link_sliding_renewal: true,

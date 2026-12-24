@@ -12,12 +12,10 @@ use url::form_urlencoded;
 use crate::app::AppState;
 use crate::cache::{CachedHit, CachedResponse, FlightResult, FlightRole, ResponseMeta};
 use crate::db::now_ms;
-use crate::models::{
-    AttemptRecord, NewRequestLog, RequestAction, SubscriptionUserInfo,
-};
+use crate::models::{AttemptRecord, NewRequestLog, RequestAction};
 use crate::parser::{
-    ParsedSubRequest, ResponseKind, classify_upstream_response, extract_node_count,
-    parse_subscription_request, parse_subscription_userinfo, rewrite_auto_target_query,
+    ParsedSubRequest, classify_upstream_response, parse_subscription_request,
+    rewrite_auto_target_query,
 };
 use crate::upstream::SelectionContext;
 
@@ -196,13 +194,6 @@ fn collect_response_headers(headers: &HeaderMap) -> Vec<(String, String)> {
     out
 }
 
-fn header_from_pairs<'a>(headers: &'a [(String, String)], key: &str) -> Option<&'a str> {
-    headers
-        .iter()
-        .find(|(k, _)| k.eq_ignore_ascii_case(key))
-        .map(|(_, v)| v.as_str())
-}
-
 fn sample_text(bytes: &[u8]) -> String {
     let sample = &bytes[..bytes.len().min(300)];
     String::from_utf8_lossy(sample).trim().to_string()
@@ -255,9 +246,7 @@ struct LogDetails {
     response_bytes: u64,
     action: RequestAction,
     error_message: Option<String>,
-    userinfo: Option<SubscriptionUserInfo>,
     response_kind: Option<String>,
-    node_count: Option<u32>,
     matched_rule_id: Option<i64>,
     matched_rule_type: Option<crate::models::BlacklistType>,
     matched_rule_value: Option<String>,
@@ -271,51 +260,30 @@ struct SubscriptionLogFields {
     sub_urls: Vec<String>,
     sub_domains: Vec<String>,
     sub_ids: Vec<String>,
-    userinfo: Option<SubscriptionUserInfo>,
-    node_count: Option<u32>,
 }
 
 /// 只有后端明确返回可识别的订阅配置时才确认订阅身份；
-/// 其余响应不记录订阅地址、域名、订阅 ID 与流量信息。
+/// 仅记录订阅地址、域名与订阅 ID，不记录节点内容、节点数量或流量信息。
 fn confirmed_subscription_fields(
     response_kind: Option<&str>,
     parsed: &ParsedSubRequest,
-    userinfo: Option<SubscriptionUserInfo>,
-    node_count: Option<u32>,
 ) -> SubscriptionLogFields {
     if response_kind == Some("subscription") {
         SubscriptionLogFields {
             sub_urls: parsed.sub_urls.clone(),
             sub_domains: parsed.sub_domains.clone(),
             sub_ids: parsed.sub_ids.clone(),
-            userinfo,
-            node_count,
         }
     } else {
         SubscriptionLogFields {
             sub_urls: Vec::new(),
             sub_domains: Vec::new(),
             sub_ids: Vec::new(),
-            userinfo: None,
-            node_count: None,
         }
     }
 }
 
-fn response_header_value<'a>(headers: &'a [(String, String)], name: &str) -> Option<&'a str> {
-    headers
-        .iter()
-        .find(|(key, _)| key.eq_ignore_ascii_case(name))
-        .map(|(_, value)| value.as_str())
-}
-
-fn write_log(
-    state: &AppState,
-    meta: &RequestMeta<'_>,
-    details: LogDetails,
-    snapshot_source: Option<&CachedResponse>,
-    snapshot_meta: Option<&Arc<ResponseMeta>>,
-) {
+fn write_log(state: &AppState, meta: &RequestMeta<'_>, details: LogDetails) {
     let latency_ms = meta.start.elapsed().as_millis() as u64;
     state.metrics.observe_latency(latency_ms);
     let failover = details.attempts.len() > 1;
@@ -324,12 +292,8 @@ fn write_log(
     } else {
         details.attempts.len() as i64
     };
-    let confirmed = confirmed_subscription_fields(
-        details.response_kind.as_deref(),
-        meta.parsed,
-        details.userinfo,
-        details.node_count,
-    );
+    let confirmed =
+        confirmed_subscription_fields(details.response_kind.as_deref(), meta.parsed);
     if let Ok(log) = state.db.insert_log(NewRequestLog {
         ts: meta.ts,
         client_ip: meta.client_ip.to_string(),
@@ -352,9 +316,7 @@ fn write_log(
         matched_rule_type: details.matched_rule_type,
         matched_rule_value: details.matched_rule_value,
         error_message: details.error_message,
-        userinfo: confirmed.userinfo,
         response_kind: details.response_kind,
-        node_count: confirmed.node_count,
         backend_id: details.backend_id,
         backend_name: details.backend_name,
         attempt_count,
@@ -364,37 +326,6 @@ fn write_log(
         short_code: meta.short_code.map(str::to_string),
         resolved_url: meta.resolved_url.map(str::to_string),
     }) {
-        if log.response_kind.as_deref() == Some("subscription")
-            && (200..300).contains(&log.status_code)
-            && state.alerts.is_enabled()
-        {
-            for event in crate::alert::subscription_health_alerts(
-                &log.sub_ids,
-                &log.sub_domains,
-                log.userinfo.as_ref(),
-                log.ts,
-            ) {
-                state.alerts.emit(event);
-            }
-        }
-        if log.response_kind.as_deref() == Some("subscription")
-            && (200..300).contains(&log.status_code)
-            && let Some(response) = snapshot_source
-        {
-            let content_type = response_header_value(&response.headers, "content-type");
-            crate::snapshots::enqueue_snapshot_capture(
-                state,
-                meta.parsed,
-                Some(log.id),
-                log.status_code,
-                log.backend_id,
-                log.backend_name.as_deref(),
-                content_type,
-                response.body.clone(),
-                meta.ts,
-                snapshot_meta.cloned(),
-            );
-        }
         let _ = state.log_tx.send(log);
     }
     let _ = meta.query_raw;
@@ -803,17 +734,8 @@ async fn dispatch_upstream(
 
 fn build_response_meta(response: &CachedResponse) -> ResponseMeta {
     let status = response.status;
-    let userinfo = parse_subscription_userinfo(header_from_pairs(
-        &response.headers,
-        "subscription-userinfo",
-    ));
     let response_kind =
         classify_upstream_response(status, &response.headers, &response.body);
-    let node_count = if response_kind == ResponseKind::Subscription {
-        extract_node_count(&response.headers, &response.body)
-    } else {
-        None
-    };
     let error_sample = if status >= 400 {
         let sample = sample_text(&response.body);
         (!sample.is_empty()).then_some(sample)
@@ -822,10 +744,7 @@ fn build_response_meta(response: &CachedResponse) -> ResponseMeta {
     };
     ResponseMeta {
         response_kind,
-        node_count,
-        userinfo,
         error_sample,
-        sha256: std::sync::OnceLock::new(),
     }
 }
 
@@ -871,9 +790,7 @@ fn log_flight(
             response_bytes: response.body.len() as u64,
             action,
             error_message,
-            userinfo: flight.meta.userinfo.clone(),
             response_kind: Some(flight.meta.response_kind.as_str().into()),
-            node_count: flight.meta.node_count,
             matched_rule_id: None,
             matched_rule_type: None,
             matched_rule_value: None,
@@ -882,8 +799,6 @@ fn log_flight(
             attempts: flight.attempts.clone(),
             cache_status: cache_status.map(str::to_string),
         },
-        Some(response),
-        Some(&flight.meta),
     );
     bump_response_metrics(state, status, flight.failover());
     response_from_cached(
@@ -950,9 +865,7 @@ fn log_cache_hit(
             response_bytes: response.body.len() as u64,
             action,
             error_message,
-            userinfo: cached.meta.userinfo.clone(),
             response_kind: Some(cached.meta.response_kind.as_str().into()),
-            node_count: cached.meta.node_count,
             matched_rule_id: None,
             matched_rule_type: None,
             matched_rule_value: None,
@@ -961,8 +874,6 @@ fn log_cache_hit(
             attempts: Vec::new(),
             cache_status: Some(cache_status.to_string()),
         },
-        Some(response),
-        Some(&cached.meta),
     );
 }
 
@@ -983,9 +894,7 @@ fn mask_block_response(
             response_bytes: message.len() as u64,
             action: RequestAction::Block,
             error_message: Some(message.to_string()),
-            userinfo: None,
             response_kind: None,
-            node_count: None,
             matched_rule_id: None,
             matched_rule_type: None,
             matched_rule_value: None,
@@ -994,8 +903,6 @@ fn mask_block_response(
             attempts: Vec::new(),
             cache_status: None,
         },
-        None,
-        None,
     );
     Response::builder()
         .status(status)
@@ -1274,9 +1181,7 @@ async fn handle_guarded_request(
                 response_bytes: 0,
                 action: decision.action,
                 error_message: Some(decision.message.to_string()),
-                userinfo: None,
                 response_kind: None,
-                node_count: None,
                 matched_rule_id: matched.as_ref().map(|r| r.id),
                 matched_rule_type: matched.as_ref().map(|r| r.rule_type),
                 matched_rule_value: matched.map(|r| r.pattern),
@@ -1285,8 +1190,6 @@ async fn handle_guarded_request(
                 attempts: Vec::new(),
                 cache_status: None,
             },
-            None,
-            None,
         );
         return Response::builder()
             .status(StatusCode::from_u16(decision.status_code).unwrap_or(StatusCode::FORBIDDEN))
@@ -1536,10 +1439,8 @@ async fn handle_guarded_request(
 #[cfg(test)]
 mod tests {
     use super::{
-        build_upstream_url, confirmed_subscription_fields, is_empty_nodes_response,
-        upstream_user_agent,
+        build_upstream_url, is_empty_nodes_response, upstream_user_agent,
     };
-    use crate::models::SubscriptionUserInfo;
     use axum::http::{HeaderMap, HeaderValue};
     use crate::parser::parse_subscription_request;
 
@@ -1549,37 +1450,19 @@ mod tests {
             "/sub",
             "target=clash&url=https%3A%2F%2Fairport.example.com%2Fsub%3Ftoken%3Dtok_alpha123",
         );
-        let info = Some(SubscriptionUserInfo {
-            upload: Some(1),
-            download: Some(2),
-            total: Some(100),
-            expire: Some(1893456000),
-            raw: "upload=1; download=2; total=100; expire=1893456000".into(),
-        });
-
-        let confirmed = confirmed_subscription_fields(
-            Some("subscription"),
-            &parsed,
-            info.clone(),
-            Some(42),
-        );
+        let confirmed = super::confirmed_subscription_fields(Some("subscription"), &parsed);
         assert_eq!(
             confirmed.sub_urls,
             vec!["https://airport.example.com/sub?token=tok_alpha123"]
         );
         assert_eq!(confirmed.sub_domains, vec!["airport.example.com"]);
         assert_eq!(confirmed.sub_ids, vec!["tok_alpha123"]);
-        assert!(confirmed.userinfo.is_some());
-        assert_eq!(confirmed.node_count, Some(42));
 
         for response_kind in [Some("other"), None] {
-            let fields =
-                confirmed_subscription_fields(response_kind, &parsed, info.clone(), Some(42));
+            let fields = super::confirmed_subscription_fields(response_kind, &parsed);
             assert!(fields.sub_urls.is_empty());
             assert!(fields.sub_domains.is_empty());
             assert!(fields.sub_ids.is_empty());
-            assert!(fields.userinfo.is_none());
-            assert!(fields.node_count.is_none());
         }
     }
 

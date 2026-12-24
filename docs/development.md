@@ -119,7 +119,7 @@ Dockerfile / docker-compose*.yml  linux/arm64 镜像构建与双端口部署配�
 限制与边界：
 
 - 仅支持 `/sub` 与 `/d/<code>`；`/sub2clashr`、`/surge2clash`、`/convert` 以及 `upload`、`filter_script`、`sort_script` 在脱敏模式下会被拒绝。
-- 不隐藏节点数量、协议分布、节点名（除敏感子串外）、客户端 IP 与 UA；请求日志与订阅快照仍按原设计保存真实地址与节点，后端自身日志 / 缓存 / 反向代理日志只能留下失效的假数据。
+- 不隐藏节点数量、协议分布、节点名（除敏感子串外）、客户端 IP 与 UA；请求日志仅保存订阅地址、域名与订阅 ID（不保存节点内容、节点数量或流量 / 到期信息），也不再保存订阅快照；后端自身日志 / 缓存 / 反向代理日志只能留下失效的假数据。
 - `/__sg/f/<token>` 仅支持 GET/HEAD、`Cache-Control: no-store`、无需登录、不写请求日志，也不进入黑名单/限流；token 无效、已销毁或过期返回 404。
 - 实现位于 `server/node_mask.rs`，受保护转发与还原入口位于 `server/proxy.rs`，管理界面位于 `src/web/components/NodeMaskView.vue` 与 `NodeMaskDetailPanel.vue`。
 

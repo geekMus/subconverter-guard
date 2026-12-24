@@ -2080,12 +2080,12 @@
     "en": "Done"
   },
   {
-    "zh": "已脱敏并还原 {node_count} 个节点，替换 {} 处",
-    "en": "Masked and restored {node_count} nodes, {} replacements"
+    "zh": "已脱敏并还原节点，替换 {} 处",
+    "en": "Masked and restored nodes, {} replacements"
   },
   {
-    "zh": "已脱敏并还原 {node_count} 个节点",
-    "en": "Masked and restored {node_count} nodes"
+    "zh": "已脱敏并还原节点",
+    "en": "Masked and restored nodes"
   },
   {
     "zh": "失败",
@@ -2424,8 +2424,8 @@
     "en": "Generate Placeholder Subscription and Callback"
   },
   {
-    "zh": "已生成 {node_count} 个假节点",
-    "en": "Generated {node_count} placeholder nodes"
+    "zh": "已生成假订阅与回调",
+    "en": "Generated placeholder subscription and callback"
   },
   {
     "zh": "来源未生成假订阅内容",

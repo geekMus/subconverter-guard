@@ -94,7 +94,7 @@ docker run -d --name subgate --restart unless-stopped \
 
 > 完成 `/var/run/docker.sock` 读写挂载并重启容器后，Subgate 自动检测连接并识别容器网络；未填写该映射时仍可启动，但「转换器」页会提示 socket 未挂载。单容器创建时面板无法读取固定宿主机端口建议，请手动填写或改用 Compose 部署仓库 `docker-compose.yml`。
 
-完整环境变量（防护、限流、归属地、订阅快照、告警、Docker 托管等）与默认值见 [GUIDE.md](GUIDE.md) 第 4 节，示例见 [.env.example](../.env.example)。
+完整环境变量（防护、限流、归属地、告警、Docker 托管等）与默认值见 [GUIDE.md](GUIDE.md) 第 4 节，示例见 [.env.example](../.env.example)。
 
 ---
 
@@ -105,7 +105,7 @@ docker run -d --name subgate --restart unless-stopped \
 - **真实客户端 IP**：前方有 Nginx / Cloudflare / Caddy 时，在后台「设置 → 访问防护 → 反向代理 IP 透传」开启信任并用精确 IP / CIDR 填写实际代理（默认 `127.0.0.1,::1`）；同时确保代理层清理或覆盖客户端传入的转发头。
 - **上游隔离**：`subconverter` 的 `25500` 端口应仅监听内网 / 本机，防止绕过网关直接访问。
 - **节点脱敏回调**：开启节点脱敏模式后，后端 subconverter 必须能访问到后台配置的公开基础地址下的 `/__sg/f/<token>` 路径；该路径只返回请求级假订阅，无需登录且响应 `Cache-Control: no-store`。若前置 Nginx / Caddy / Cloudflare 等反向代理，请放行该路径、关闭缓存与 WAF/验证码拦截；不要把它限制为仅浏览器可访问。托管 Docker 转换器通常无法访问 `127.0.0.1`，请配置容器可达的宿主机网关地址或公网域名。
-- **数据与 Docker 权限**：请求日志记录明文订阅地址，订阅快照包含节点凭据；请合理设置保留天数并建议配置 `SUBGATE_SECRET_KEY` 加密落库（丢失密钥会导致旧数据无法解密），同时限制数据库与备份访问范围。默认挂载 Docker socket 或使用 socket 代理均具备创建 / 启动 / 停止 / 删除容器权限，仅应在可信环境使用且不要暴露管理端口或代理端口。
+- **数据与 Docker 权限**：请求日志记录明文订阅地址（以及从地址提取的域名与订阅 ID），不保存节点内容、节点数量或流量 / 到期信息；请合理设置日志保留天数、备份访问范围，并建议配置 `SUBGATE_SECRET_KEY` 加密后端 Token 与 TOTP 密钥（丢失密钥会导致旧数据无法解密）。旧版本遗留的订阅快照表与日志旧字段不再被读取或写入，如无需保留请先备份再清理。默认挂载 Docker socket 或使用 socket 代理均具备创建 / 启动 / 停止 / 删除容器权限，仅应在可信环境使用且不要暴露管理端口或代理端口。
 
 ---
 
@@ -118,4 +118,4 @@ docker compose pull
 docker compose up -d
 ```
 
-使用 `docker run` 时保留原有 `-p`、`-v` 与环境变量并重新运行新镜像；完整更新步骤见 [operations.md](operations.md)。回滚时将镜像标签改回先前的日期版本（如 `ghcr.io/geekmus/subgate:2026.12.19`）重新创建容器即可；数据库结构升级通常向前兼容，跨较大版本回滚前建议保留对应备份。`SUBGATE_SECRET_KEY` 必须保持不变，否则已加密的 Token、订阅快照与 TOTP 密钥无法解密。
+使用 `docker run` 时保留原有 `-p`、`-v` 与环境变量并重新运行新镜像；完整更新步骤见 [operations.md](operations.md)。回滚时将镜像标签改回先前的日期版本（如 `ghcr.io/geekmus/subgate:2026.12.19`）重新创建容器即可；数据库结构升级通常向前兼容，跨较大版本回滚前建议保留对应备份。`SUBGATE_SECRET_KEY` 必须保持不变，否则已加密的 Token 与 TOTP 密钥无法解密。

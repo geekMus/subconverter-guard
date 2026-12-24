@@ -10,7 +10,6 @@ import {
   Clock3,
   FileDiff,
   Globe,
-  Layers,
   LockKeyhole,
   RefreshCw,
   Save,
@@ -136,14 +135,6 @@ const statTiles = computed(() => {
       live: false,
     },
     {
-      label: t("已脱敏节点"),
-      icon: Layers,
-      tone: "violet",
-      value: loaded ? String(s?.nodesMasked ?? 0) : "—",
-      hint: loaded ? t("已还原的节点数") : t("等待状态数据"),
-      live: false,
-    },
-    {
       label: t("暂存假订阅"),
       icon: LockKeyhole,
       tone: "cyan",
@@ -174,7 +165,6 @@ const detailDialogDescription = computed(() => {
   const task = detailTask.value;
   if (!task) return t("查看脱敏对比、还原校验与阶段时间线");
   const parts = [t("目标 {target}", { target: task.target || "auto" })];
-  if (task.nodeCount != null) parts.push(t("{count} 个节点", { count: task.nodeCount }));
   if (task.status !== "running") parts.push(formatDuration(task.durationMs));
   if (task.backendName) parts.push(t("后端 {name}", { name: task.backendName }));
   return parts.join(" · ");
@@ -611,7 +601,6 @@ onBeforeUnmount(() => {
             <div class="nm-task-foot">
               <div class="nm-meta-list">
                 <span v-if="task.sourceCount != null" class="nm-meta-item">{{ t("来源 {count}", { count: task.sourceCount }) }}</span>
-                <span v-if="task.nodeCount != null" class="nm-meta-item">{{ t("节点 {count}", { count: task.nodeCount }) }}</span>
                 <span v-if="task.backendName" class="nm-meta-item">{{ t("后端 {name}", { name: task.backendName }) }}</span>
                 <span v-if="hasDetailsData(task) && task.detailSummary" class="nm-meta-item">
                   {{ t("脱敏 {count} 值", { count: task.detailSummary.uniqueValues }) }}
@@ -684,7 +673,6 @@ onBeforeUnmount(() => {
               <span class="nm-record-meta">
                 <span class="nm-meta-item">{{ formatTime(task.startedAt) }}</span>
                 <span v-if="task.sourceCount != null" class="nm-meta-item">{{ t("来源 {count}", { count: task.sourceCount }) }}</span>
-                <span v-if="task.nodeCount != null" class="nm-meta-item">{{ t("节点 {count}", { count: task.nodeCount }) }}</span>
                 <span v-if="task.backendName" class="nm-meta-item">{{ t("后端 {name}", { name: task.backendName }) }}</span>
                 <span
                   v-if="task.detailSummary && task.detailSummary.uniqueValues > 0"
@@ -1645,7 +1633,7 @@ onBeforeUnmount(() => {
 }
 @media (min-width: 1200px) {
   .nm-overview-grid {
-    grid-template-columns: repeat(6, minmax(0, 1fr));
+    grid-template-columns: repeat(5, minmax(0, 1fr));
   }
 }
 

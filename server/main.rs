@@ -19,7 +19,6 @@ mod parser;
 mod proxy;
 mod region_groups;
 mod short_links;
-mod snapshots;
 mod upstream;
 mod version_check;
 

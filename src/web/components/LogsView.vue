@@ -22,6 +22,7 @@ import {
   formatFullTime,
   formatInterval,
   formatLatencyMs,
+  formatShortTime,
   formatTime,
   requestUrlOf,
 } from "../format";
@@ -246,9 +247,6 @@ function cacheTone(status: string | null): string {
   return "";
 }
 
-function formatShortTime(ts: number): string {
-  return formatTime(ts).slice(0, 11);
-}
 
 const extraFilterCount = computed(
   () =>
@@ -917,7 +915,7 @@ onBeforeUnmount(() => {
     <ConfirmDialog
       :open="confirmClearOpen"
       :title="t('清空全部请求日志')"
-      :message="t('确认清空全部请求日志？日志删除后无法恢复，订阅快照、黑名单、后端和系统设置不受影响。')"
+      :message="t('确认清空全部请求日志？日志删除后无法恢复，黑名单、后端和系统设置不受影响。')"
       :confirm-label="t('清空请求日志')"
       :loading="clearing"
       @update:open="confirmClearOpen = $event"
