@@ -252,6 +252,43 @@ code {
   background: transparent;
 }
 
+/* Element Plus 浮层滚动条统一使用与页面原生滚动条一致的轻量胶囊样式 */
+.el-scrollbar__bar {
+  z-index: 6;
+  border-radius: var(--pub-scrollbar-radius);
+}
+.el-scrollbar__bar.is-vertical {
+  width: var(--pub-scrollbar-size);
+  top: 0;
+  right: 0;
+  bottom: 0;
+}
+.el-scrollbar__bar.is-horizontal {
+  height: var(--pub-scrollbar-size);
+  right: 0;
+  bottom: 0;
+  left: 0;
+}
+.el-scrollbar__thumb {
+  box-sizing: border-box;
+  border: 2px solid transparent;
+  border-radius: var(--pub-scrollbar-radius);
+  background: var(--pub-scrollbar-thumb);
+  background-clip: padding-box;
+  opacity: 1;
+  transition: background-color 0.14s var(--pub-ease);
+}
+.el-scrollbar__thumb:active {
+  background: var(--pub-scrollbar-thumb-hover);
+  opacity: 1;
+}
+@media (hover: hover) and (pointer: fine) {
+  .el-scrollbar__thumb:hover {
+    background: var(--pub-scrollbar-thumb-hover);
+    opacity: 1;
+  }
+}
+
 .pub-page {
   position: relative;
   display: flex;
@@ -878,11 +915,6 @@ html.pub-textarea-resizing body {
   max-height: min(440px, calc(100dvh - 220px));
   /* 为 Element Plus 悬浮滚动条预留独立右侧槽位，避免压在分组头或选项内容上 */
   padding-right: 12px;
-}
-
-.pub-select-popper .el-scrollbar__bar.is-vertical {
-  width: 6px;
-  right: 2px;
 }
 
 .pub-select-popper .el-select-dropdown__list {

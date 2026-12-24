@@ -288,19 +288,22 @@ html.dark {
 }
 .el-scrollbar__bar.is-vertical {
   width: var(--st-scrollbar-size);
-  top: 2px;
-  right: 2px;
-  bottom: 2px;
+  top: 0;
+  right: 0;
+  bottom: 0;
 }
 .el-scrollbar__bar.is-horizontal {
   height: var(--st-scrollbar-size);
-  right: 2px;
-  bottom: 2px;
-  left: 2px;
+  right: 0;
+  bottom: 0;
+  left: 0;
 }
 .el-scrollbar__thumb {
+  box-sizing: border-box;
+  border: 2px solid transparent;
   border-radius: var(--st-scrollbar-radius);
   background: var(--st-scrollbar-thumb);
+  background-clip: padding-box;
   opacity: 1;
   pointer-events: auto;
   transition: background-color var(--st-t-fast) var(--st-ease);

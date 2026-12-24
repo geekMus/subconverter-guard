@@ -588,8 +588,8 @@ const PUBLIC_PAGE_TEMPLATE: &str = r##"<!doctype html>
       --grid-dot: rgba(15, 23, 42, .12);
       --glow-teal: rgba(14, 147, 132, .18);
       --glow-blue: rgba(37, 99, 235, .14);
-      --scroll-thumb: rgba(123, 137, 157, .36);
-      --scroll-thumb-hover: rgba(123, 137, 157, .62);
+      --scroll-thumb: rgba(95, 110, 130, .36);
+      --scroll-thumb-hover: rgba(95, 110, 130, .62);
     }
     @media (prefers-color-scheme: dark) {
       :root:not([data-theme="light"]) {
@@ -616,8 +616,8 @@ const PUBLIC_PAGE_TEMPLATE: &str = r##"<!doctype html>
         --grid-dot: rgba(255, 255, 255, .10);
         --glow-teal: rgba(45, 212, 191, .16);
         --glow-blue: rgba(96, 165, 250, .14);
-        --scroll-thumb: rgba(128, 128, 128, .42);
-        --scroll-thumb-hover: rgba(160, 160, 160, .70);
+        --scroll-thumb: rgba(139, 139, 139, .40);
+        --scroll-thumb-hover: rgba(139, 139, 139, .70);
       }
     }
     :root[data-theme="dark"] {
@@ -644,8 +644,8 @@ const PUBLIC_PAGE_TEMPLATE: &str = r##"<!doctype html>
       --grid-dot: rgba(255, 255, 255, .10);
       --glow-teal: rgba(45, 212, 191, .16);
       --glow-blue: rgba(96, 165, 250, .14);
-      --scroll-thumb: rgba(128, 128, 128, .42);
-      --scroll-thumb-hover: rgba(160, 160, 160, .70);
+      --scroll-thumb: rgba(139, 139, 139, .40);
+      --scroll-thumb-hover: rgba(139, 139, 139, .70);
     }
     :root[data-theme="light"] { color-scheme: light; }
     html {

@@ -79,8 +79,8 @@
 
   --st-scrollbar-size: 8px;
   --st-scrollbar-radius: 999px;
-  --st-scrollbar-thumb: color-mix(in srgb, var(--st-ink-3) 35%, transparent);
-  --st-scrollbar-thumb-hover: color-mix(in srgb, var(--st-ink-3) 60%, transparent);
+  --st-scrollbar-thumb: color-mix(in srgb, var(--st-ink-3) 36%, transparent);
+  --st-scrollbar-thumb-hover: color-mix(in srgb, var(--st-ink-3) 62%, transparent);
 
   --st-seg-active-bg: #ffffff;
   --st-seg-active-text: var(--st-ink);
@@ -140,6 +140,9 @@
 
   --st-seg-active-bg: #2a2a2a;
   --st-seg-active-text: var(--st-ink);
+
+  --st-scrollbar-thumb: color-mix(in srgb, var(--st-ink-3) 40%, transparent);
+  --st-scrollbar-thumb-hover: color-mix(in srgb, var(--st-ink-3) 70%, transparent);
 }
 
 @theme inline {
@@ -244,8 +247,10 @@
     background: transparent;
   }
   ::-webkit-scrollbar-thumb {
+    border: 2px solid transparent;
     border-radius: var(--st-scrollbar-radius);
     background: var(--st-scrollbar-thumb);
+    background-clip: padding-box;
   }
   @media (hover: hover) and (pointer: fine){
     ::-webkit-scrollbar-thumb:hover {
