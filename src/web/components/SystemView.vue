@@ -439,10 +439,6 @@ async function confirmImport() {
   }
 }
 
-function exportAudit(format: "csv" | "json") {
-  window.location.assign(api.auditExportUrl(format));
-}
-
 async function loadAudit(targetPage = auditPage.value) {
   const requestedPage = Math.max(1, targetPage);
   auditLoading.value = true;
@@ -873,24 +869,6 @@ onMounted(() => {
                 <h3>{{ t("操作记录") }}</h3>
               </div>
               <div class="st-settings-head-actions flex min-w-0 flex-wrap items-center justify-end gap-1.5">
-                <UiButton
-                  @click="exportAudit('csv')"
-                  variant="quiet"
-                  size="sm"
-                  :title="t('按时间倒序流式导出全部操作记录 CSV')"
-                >
-                  <Download class="h-3.5 w-3.5" />
-                  {{ t("导出 CSV") }}
-                </UiButton>
-                <UiButton
-                  @click="exportAudit('json')"
-                  variant="quiet"
-                  size="sm"
-                  :title="t('按时间倒序流式导出全部操作记录 JSON')"
-                >
-                  <Download class="h-3.5 w-3.5" />
-                  {{ t("导出 JSON") }}
-                </UiButton>
                 <UiButton :disabled="auditLoading" @click="loadAudit()" variant="quiet" size="sm" class="shrink-0">
                   <RefreshCw class="h-3.5 w-3.5" :class="{ 'animate-spin': auditLoading }" />
                   {{ t("刷新") }}

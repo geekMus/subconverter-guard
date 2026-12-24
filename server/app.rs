@@ -2069,7 +2069,7 @@ pub fn build_admin_router(state: AppState) -> Router {
             "/api/admin/logs",
             get(admin::list_logs).delete(admin::delete_logs),
         )
-        .route("/api/admin/logs/export", get(admin::export_logs))
+        .route("/api/admin/logs/export", get(|| async { StatusCode::NOT_FOUND }))
         .route("/api/admin/logs/storage", get(admin::log_storage))
         .route("/api/admin/storage", get(admin::storage_overview))
         .route("/api/admin/storage/cleanup", post(admin::cleanup_storage))
@@ -2208,15 +2208,7 @@ pub fn build_admin_router(state: AppState) -> Router {
             "/api/admin/cache",
             get(admin::get_cache_handler).delete(admin::purge_cache_handler),
         )
-        .route(
-            "/api/admin/audit/export",
-            get(admin::export_audit_logs_handler),
-        )
         .route("/api/admin/audit", get(admin::list_audit_handler))
-        .route(
-            "/api/admin/subscriptions/export",
-            get(admin::export_subscriptions_handler),
-        )
         .route(
             "/api/admin/subscriptions",
             get(admin::list_subscriptions_handler),
@@ -2839,37 +2831,6 @@ mod tests {
         );
         assert!(log_detail_text.contains("nodeCount"));
         assert!(log_detail_text.contains("userinfo"));
-
-        let csv_export = client
-            .get(format!(
-                "{admin_base}/api/admin/logs/export?format=csv&subId=user_token_99"
-            ))
-            .header(header::COOKIE, &cookie_pair)
-            .send()
-            .await
-            .unwrap();
-        assert_eq!(csv_export.status(), 200);
-        let csv_body = csv_export.text().await.unwrap();
-        assert!(csv_body.lines().next().unwrap().contains("node_count"));
-        assert!(!csv_body.contains("userinfo"));
-        assert!(csv_body.contains("user_token_99"));
-        let json_export: Vec<RequestLogRecord> = client
-            .get(format!(
-                "{admin_base}/api/admin/logs/export?format=json&subId=user_token_99"
-            ))
-            .header(header::COOKIE, &cookie_pair)
-            .send()
-            .await
-            .unwrap()
-            .json()
-            .await
-            .unwrap();
-        assert_eq!(json_export.len(), 1);
-        assert_eq!(json_export[0].node_count, Some(1));
-        assert_eq!(
-            json_export[0].userinfo.as_ref().and_then(|info| info.total),
-            Some(10000)
-        );
 
         // 5b. Non-subscription responses never record subscription identity or analytics.
         let encoded_non_sub =
@@ -3527,7 +3488,7 @@ mod tests {
         assert!(stale.text().await.unwrap().contains("proxies"));
         healthy_ok.store(true, AtomicOrdering::SeqCst);
 
-        // 5) Subscriptions insight, audit, metrics, export/import.
+        // 5) Subscriptions insight, audit, metrics, config export/import.
         let subs: serde_json::Value =
             auth(client.get(format!("{base}/api/admin/subscriptions?hours=24")))
                 .send()
@@ -3537,57 +3498,6 @@ mod tests {
                 .await
                 .unwrap();
         assert!(subs.as_array().unwrap().iter().any(|s| s["subId"] == "subtest1"));
-
-        let subs_csv = auth(client.get(format!(
-            "{base}/api/admin/subscriptions/export?hours=24&limit=500&format=csv"
-        )))
-        .send()
-        .await
-        .unwrap();
-        assert_eq!(subs_csv.status(), StatusCode::OK);
-        assert!(
-            subs_csv
-                .headers()
-                .get("content-type")
-                .and_then(|value| value.to_str().ok())
-                .unwrap_or("")
-                .contains("text/csv")
-        );
-        let subs_csv_body = subs_csv.text().await.unwrap();
-        assert!(
-            subs_csv_body.starts_with("key,sub_id,sub_urls,domains,requests,node_count,upload,download,total,expire,first_seen,last_seen,latest_log_id\n"),
-            "{}",
-            subs_csv_body.chars().take(160).collect::<String>()
-        );
-        assert!(subs_csv_body.contains("node_count"));
-        assert!(subs_csv_body.contains("upload"));
-        assert!(subs_csv_body.contains("subtest1"), "{subs_csv_body}");
-        assert!(subs_csv_body.contains("100"), "{subs_csv_body}");
-        let subs_json: Vec<serde_json::Value> = auth(client.get(format!(
-            "{base}/api/admin/subscriptions/export?hours=24&limit=500&format=json"
-        )))
-        .send()
-        .await
-        .unwrap()
-        .json()
-        .await
-        .unwrap();
-        let exported_sub = subs_json
-            .iter()
-            .find(|item| item["subId"] == "subtest1")
-            .expect("exported subscription json should contain subtest1");
-        assert!(exported_sub["subUrls"].as_array().is_some_and(|urls| !urls.is_empty()));
-        assert_eq!(exported_sub["nodeCount"], 1);
-        assert_eq!(exported_sub["upload"], 1);
-        assert_eq!(exported_sub["download"], 2);
-        assert_eq!(exported_sub["total"], 100);
-        assert_eq!(exported_sub["expire"], 1893456000);
-        let unauth_subs_export = client
-            .get(format!("{base}/api/admin/subscriptions/export?format=csv"))
-            .send()
-            .await
-            .unwrap();
-        assert_eq!(unauth_subs_export.status(), StatusCode::UNAUTHORIZED);
 
         let audit: serde_json::Value =
             auth(client.get(format!("{base}/api/admin/audit?pageSize=50")))
@@ -4663,72 +4573,6 @@ mod tests {
         assert_eq!(login_without_totp.status(), StatusCode::OK);
     }
     #[tokio::test]
-    async fn logs_export_streams_all_rows_beyond_5000() {
-        use crate::models::{NewRequestLog, RequestAction};
-        let mut cfg = ServerConfig::from_env();
-        cfg.host = "127.0.0.1".into();
-        cfg.port = 0;
-        cfg.admin_host = "127.0.0.1".into();
-        cfg.admin_port = 0;
-        cfg.db_path = ":memory:".into();
-        cfg.admin_password = Some("test-admin-secret".into());
-        cfg.default_settings.rate_limit_enabled = false;
-        let state = AppState::new(cfg).unwrap();
-        let now = crate::db::now_ms();
-        for i in 0..5001_i64 {
-            state
-                .db
-                .insert_log(NewRequestLog {
-                    ts: now - i,
-                    client_ip: "127.0.0.1".into(),
-                    user_agent: "export-test".into(),
-                    method: "GET".into(),
-                    path: "/sub".into(),
-                    query_raw: String::new(),
-                    request_url: "http://127.0.0.1/sub".into(),
-                    target: "clash".into(),
-                    config_url: String::new(),
-                    sub_urls: Vec::new(),
-                    sub_domains: Vec::new(),
-                    sub_ids: Vec::new(),
-                    status_code: 200,
-                    upstream_status: Some(200),
-                    latency_ms: 1,
-                    response_bytes: 1,
-                    action: RequestAction::Allow,
-                    matched_rule_id: None,
-                    matched_rule_type: None,
-                    matched_rule_value: None,
-                    error_message: None,
-                    userinfo: None,
-                    response_kind: Some("subscription".into()),
-                    node_count: Some(1),
-                    backend_id: None,
-                    backend_name: None,
-                    attempt_count: 1,
-                    failover: false,
-                    attempts: Vec::new(),
-                    cache_status: None,
-                    short_code: None,
-                    resolved_url: None,
-                })
-                .unwrap();
-        }
-        let (_public_base, admin_base) = spawn_dual(state).await;
-        let body = Client::new()
-            .get(format!("{admin_base}/api/admin/logs/export?format=csv"))
-            .bearer_auth("test-admin-secret")
-            .send()
-            .await
-            .unwrap()
-            .text()
-            .await
-            .unwrap();
-        assert_eq!(body.lines().count(), 5002);
-        assert!(body.lines().next().unwrap().contains("node_count"));
-    }
-
-    #[tokio::test]
     async fn alert_settings_api_persists_and_test_alert_uses_saved_config() {
         let captured = std::sync::Arc::new(std::sync::Mutex::new(Vec::<serde_json::Value>::new()));
         let sink = std::sync::Arc::clone(&captured);
@@ -4882,70 +4726,6 @@ mod tests {
             raw.push(suffix);
             let _ = std::fs::remove_file(std::path::PathBuf::from(raw));
         }
-    }
-
-    #[tokio::test]
-    async fn audit_log_export_streams_csv_and_json_across_pages() {
-        let (state, _public_base, admin_base, client) = test_admin_state().await;
-        state
-            .db
-            .insert_audit("admin", "127.0.0.1", "demo.action", "target,x", "line1\nline2 \"quote\"")
-            .unwrap();
-        state
-            .db
-            .insert_audit("admin", "127.0.0.1", "formula.action", "=cmd", "+SUM(1,2)")
-            .unwrap();
-        for index in 0..205 {
-            state
-                .db
-                .insert_audit("admin", "127.0.0.1", "bulk.action", &format!("target-{index}"), "detail")
-                .unwrap();
-        }
-
-        let unauth = client
-            .get(format!("{admin_base}/api/admin/audit/export?format=csv"))
-            .send()
-            .await
-            .unwrap();
-        assert_eq!(unauth.status(), StatusCode::UNAUTHORIZED);
-
-        let csv_res = client
-            .get(format!("{admin_base}/api/admin/audit/export?format=csv"))
-            .bearer_auth("test-admin-secret")
-            .send()
-            .await
-            .unwrap();
-        assert_eq!(csv_res.status(), StatusCode::OK);
-        assert!(
-            csv_res
-                .headers()
-                .get("content-type")
-                .and_then(|value| value.to_str().ok())
-                .unwrap_or("")
-                .contains("text/csv")
-        );
-        let csv = csv_res.text().await.unwrap();
-        assert!(csv.starts_with("ts,actor,ip,action,target,detail\n"), "{}", csv.chars().take(120).collect::<String>());
-        assert!(csv.contains("\"target,x\""), "{csv}");
-        assert!(csv.contains("\"line1\nline2 \"\"quote\"\"\""), "{csv}");
-        assert!(csv.contains("'=cmd"), "{csv}");
-        assert!(csv.contains("\"'+SUM(1,2)\""), "{csv}");
-        assert_eq!(csv.matches("bulk.action").count(), 205, "导出应覆盖全部分页记录");
-        assert!(csv.contains("target-204"), "最后一页记录应出现在导出结果中");
-
-        let json_res = client
-            .get(format!("{admin_base}/api/admin/audit/export?format=json"))
-            .bearer_auth("test-admin-secret")
-            .send()
-            .await
-            .unwrap();
-        assert_eq!(json_res.status(), StatusCode::OK);
-        let json_body = json_res.text().await.unwrap();
-        let parsed: serde_json::Value = serde_json::from_str(&json_body).unwrap();
-        let items = parsed.as_array().unwrap();
-        assert_eq!(items.len(), 207);
-        assert!(items.iter().any(|item| item["action"] == "demo.action"));
-        assert!(items.iter().any(|item| item["target"] == "target-204"));
     }
 
     #[tokio::test]
@@ -7014,18 +6794,6 @@ mod tests {
             .as_str()
             .unwrap()
             .contains("/sub?target=clash"));
-        let csv = auth(
-            client.get(format!("{admin_base}/api/admin/logs/export?format=csv")),
-        )
-        .send()
-        .await
-        .unwrap()
-        .text()
-        .await
-        .unwrap();
-        assert!(csv.contains("short_code,resolved_url"));
-        assert!(csv.contains(&code));
-
         // Remaining one day -> a valid hit renews expiry to ~90 days from now.
         let renewal_now = now_ms();
         state

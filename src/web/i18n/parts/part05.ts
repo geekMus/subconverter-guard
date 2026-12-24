@@ -24,8 +24,6 @@ export const part05: Record<string, string> = {
   "当前网络未提供可用的 IPv4 子网，可留空由 Docker 自动分配。": "The current network has no usable IPv4 subnet; leave blank to let Docker assign one automatically.",
   "当前为内存数据库": "Currently using the in-memory database",
   "当前未启用": "Not enabled",
-  "导出当前时间范围内的订阅汇总 CSV": "Export subscription summary for the current time range as CSV",
-  "导出当前时间范围内的订阅汇总 JSON": "Export subscription summary for the current time range as JSON",
   "导出配置": "Export Configuration",
   "导出失败：{reason}": "Export failed: {reason}",
   "导出中...": "Exporting...",

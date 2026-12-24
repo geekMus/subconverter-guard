@@ -77,8 +77,6 @@ export const part01: Record<string, string> = {
   "编辑后端": "Edit Backend",
   "编辑配置": "Edit Configuration",
   "查看订阅详情": "View Subscription Details",
-  "导出 CSV": "Export CSV",
-  "导出 JSON": "Export JSON",
   "导入配置": "Import Configuration",
   "到期时间": "Expiry Time",
   "等待后端返回": "Waiting for backend response",

@@ -151,16 +151,6 @@ export const api = {
     request<PaginatedResponse<RequestLogRecord>>(`/api/admin/logs${buildLogQuery(params)}`),
   logDetail: (id: number) => request<RequestLogRecord>(`/api/admin/logs/${id}`),
   logStorage: () => request<LogStorageStats>("/api/admin/logs/storage"),
-  exportLogsUrl: (params: LogQueryParams, format: "csv" | "json") => {
-    const search = new URLSearchParams();
-    for (const [k, v] of Object.entries(params)) {
-      if (v !== undefined && v !== null && String(v).trim() !== "") {
-        search.set(k, String(v).trim());
-      }
-    }
-    search.set("format", format);
-    return `/api/admin/logs/export?${search.toString()}`;
-  },
   pruneLogs: (olderThanDays?: number) =>
     request<{ deleted: number }>(
       olderThanDays !== undefined ? `/api/admin/logs?olderThanDays=${olderThanDays}` : "/api/admin/logs",
@@ -281,15 +271,6 @@ export const api = {
 
   subscriptions: (hours = 24 * 30, limit = 100) =>
     request<SubscriptionInsight[]>(`/api/admin/subscriptions?hours=${hours}&limit=${limit}`),
-
-  auditExportUrl: (format: "csv" | "json") => `/api/admin/audit/export?format=${format}`,
-  subscriptionsExportUrl: (params: { hours: number; limit?: number; format: "csv" | "json" }) => {
-    const search = new URLSearchParams();
-    search.set("hours", String(params.hours));
-    search.set("limit", String(params.limit ?? 500));
-    search.set("format", params.format);
-    return `/api/admin/subscriptions/export?${search.toString()}`;
-  },
 
   ipGeo: (ips: string[]) =>
     request<{ items: IpGeoInfo[] }>(

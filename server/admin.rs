@@ -4,7 +4,6 @@ use std::net::SocketAddr;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
-use axum::body::{Body, Bytes};
 use axum::extract::{ConnectInfo, Path, Query, Request, State};
 use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
 use axum::middleware::Next;
@@ -13,7 +12,7 @@ use axum::response::{IntoResponse, Response};
 use axum::Json;
 use serde::Deserialize;
 use serde_json::json;
-use tokio_stream::wrappers::{BroadcastStream, ReceiverStream};
+use tokio_stream::wrappers::BroadcastStream;
 use tokio_stream::StreamExt;
 
 use crate::alert::{ALERT_SETTINGS_KEY, AlertEvent, AlertSettings};
@@ -29,7 +28,7 @@ use crate::guard::validate_blacklist_pattern;
 use crate::ip::{parse_trusted_proxies, resolve_client_ip_with_set};
 use crate::models::{
     AuthState, BackendUpsert, BlacklistInput, BlacklistPatch, MAX_AGG_REFRESH_MINUTES,
-    MIN_AGG_REFRESH_MINUTES, RequestLogRecord, RoutingSettings, RuntimeSettings,
+    MIN_AGG_REFRESH_MINUTES, RoutingSettings, RuntimeSettings,
     ShortLinkCreateInput, ShortLinkPatch, StorageCleanupResult, StorageOverview,
     normalize_remote_config_tag_palette, normalize_remote_configs,
 };
@@ -111,15 +110,7 @@ pub(crate) fn sanitize_brand_icon(raw: &str) -> Result<String, String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{csv_cell, metrics_label, sanitize_brand_icon, sanitize_brand_name};
-
-    #[test]
-    fn csv_cells_guard_formulas_and_quotes() {
-        assert_eq!(csv_cell("=1+1"), "'=1+1");
-        assert_eq!(csv_cell("+SUM(1,2)"), "\"'+SUM(1,2)\"");
-        assert_eq!(csv_cell("\n=1"), "\"'\n=1\"");
-        assert_eq!(csv_cell("plain"), "plain");
-    }
+    use super::{metrics_label, sanitize_brand_icon, sanitize_brand_name};
 
     #[test]
     fn prometheus_labels_escape_special_characters() {
@@ -830,7 +821,6 @@ pub struct LogsQueryParams {
     pub q: Option<String>,
     pub page: Option<i64>,
     pub page_size: Option<i64>,
-    pub format: Option<String>,
     pub older_than_days: Option<i64>,
 }
 
@@ -851,24 +841,6 @@ impl LogsQueryParams {
             page: self.page.unwrap_or(1),
             page_size: self.page_size.unwrap_or(default_page_size),
         }
-    }
-}
-
-fn clone_filter(f: &LogQueryFilter, page: i64, page_size: i64) -> LogQueryFilter {
-    LogQueryFilter {
-        ip: f.ip.clone(),
-        sub_id: f.sub_id.clone(),
-        url: f.url.clone(),
-        domain: f.domain.clone(),
-        target: f.target.clone(),
-        action: f.action.clone(),
-        backend_id: f.backend_id,
-        status: f.status,
-        from: f.from,
-        to: f.to,
-        q: f.q.clone(),
-        page,
-        page_size,
     }
 }
 
@@ -968,55 +940,6 @@ pub async fn delete_logs(
         }
         Err(e) => err_response(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
     }
-}
-
-fn csv_cell(val: &str) -> String {
-    // Prevent spreadsheet formula injection from logged client-controlled fields.
-    let guarded = if val.starts_with(['=', '+', '-', '@', '\t', '\r', '\n']) {
-        format!("'{val}")
-    } else {
-        val.to_string()
-    };
-    if guarded.contains([',', '"', '\n', '\r']) {
-        format!("\"{}\"", guarded.replace('"', "\"\""))
-    } else {
-        guarded
-    }
-}
-
-const LOG_CSV_HEADER: &str = "id,time,client_ip,action,status_code,target,sub_ids,sub_domains,sub_urls,latency_ms,response_bytes,matched_rule_type,matched_rule_value,user_agent,response_kind,node_count,error_message,request_url,short_code,resolved_url\n";
-
-fn append_log_csv(out: &mut String, item: &RequestLogRecord) {
-    let iso = chrono::DateTime::from_timestamp_millis(item.ts)
-        .map(|dt| dt.to_rfc3339())
-        .unwrap_or_default();
-    let fields = [
-        item.id.to_string(),
-        iso,
-        item.client_ip.clone(),
-        item.action.as_str().to_string(),
-        item.status_code.to_string(),
-        item.target.clone(),
-        item.sub_ids.join(" | "),
-        item.sub_domains.join(" | "),
-        item.sub_urls.join(" | "),
-        item.latency_ms.to_string(),
-        item.response_bytes.to_string(),
-        item.matched_rule_type
-            .map(|t| t.as_str().to_string())
-            .unwrap_or_default(),
-        item.matched_rule_value.clone().unwrap_or_default(),
-        item.user_agent.clone(),
-        item.response_kind.clone().unwrap_or_default(),
-        item.node_count.map(|v| v.to_string()).unwrap_or_default(),
-        item.error_message.clone().unwrap_or_default(),
-        item.request_url.clone(),
-        item.short_code.clone().unwrap_or_default(),
-        item.resolved_url.clone().unwrap_or_default(),
-    ];
-    let line: Vec<String> = fields.iter().map(|s| csv_cell(s)).collect();
-    out.push_str(&line.join(","));
-    out.push('\n');
 }
 
 pub async fn log_storage(State(state): State<AppState>, headers: HeaderMap) -> Response {
@@ -1182,97 +1105,6 @@ pub async fn cleanup_storage(
         storage,
     })
     .into_response()
-}
-
-pub async fn export_logs(
-    State(state): State<AppState>,
-    headers: HeaderMap,
-    Query(q): Query<LogsQueryParams>,
-) -> Response {
-    if let Some(r) = require_auth(&headers, &state) {
-        return r;
-    }
-    let format = q
-        .format
-        .clone()
-        .unwrap_or_else(|| "json".into())
-        .to_lowercase();
-    let is_csv = format == "csv";
-    let mut base_filter = q.into_filter(200);
-    if base_filter.to.is_none() {
-        base_filter.to = Some(now_ms());
-    }
-    let db = state.db.clone();
-    let (tx, rx) = tokio::sync::mpsc::channel::<Result<Bytes, std::convert::Infallible>>(8);
-    tokio::task::spawn_blocking(move || {
-        let send = |data: String| tx.blocking_send(Ok(Bytes::from(data))).is_ok();
-        if is_csv {
-            if !send(String::from(LOG_CSV_HEADER)) {
-                return;
-            }
-        } else if !send(String::from("[\n")) {
-            return;
-        }
-        let mut page = 1_i64;
-        let mut sent = 0_i64;
-        let mut emitted = 0_i64;
-        let mut total = 0_i64;
-        loop {
-            let res = match db.query_logs(&clone_filter(&base_filter, page, 200)) {
-                Ok(res) => res,
-                Err(_) => break,
-            };
-            if page == 1 {
-                total = res.total;
-            }
-            let fetched = res.items.len();
-            if fetched == 0 {
-                break;
-            }
-            let mut chunk = String::new();
-            for item in &res.items {
-                if is_csv {
-                    append_log_csv(&mut chunk, item);
-                } else {
-                    if emitted > 0 {
-                        chunk.push(',');
-                    }
-                    if let Ok(encoded) = serde_json::to_string(item) {
-                        chunk.push_str(&encoded);
-                    }
-                    chunk.push('\n');
-                    emitted += 1;
-                }
-            }
-            if !chunk.is_empty() && !send(chunk) {
-                return;
-            }
-            sent += fetched as i64;
-            if fetched < 200 || sent >= total {
-                break;
-            }
-            page += 1;
-        }
-        if !is_csv {
-            let _ = send(String::from("\n]\n"));
-        }
-    });
-    let stream = ReceiverStream::new(rx);
-    let (content_type, disposition) = if is_csv {
-        ("text/csv; charset=utf-8", "attachment; filename=\"subgate-logs.csv\"")
-    } else {
-        (
-            "application/json; charset=utf-8",
-            "attachment; filename=\"subgate-logs.json\"",
-        )
-    };
-    Response::builder()
-        .status(StatusCode::OK)
-        .header(header::CONTENT_TYPE, content_type)
-        .header(header::CONTENT_DISPOSITION, disposition)
-        .header(header::CACHE_CONTROL, "no-store")
-        .body(Body::from_stream(stream))
-        .unwrap()
 }
 
 #[derive(Deserialize)]
@@ -2009,109 +1841,6 @@ pub async fn purge_cache_handler(State(state): State<AppState>, headers: HeaderM
     Json(json!({ "ok": true, "purged": purged })).into_response()
 }
 
-pub async fn export_audit_logs_handler(
-    State(state): State<AppState>,
-    headers: HeaderMap,
-    Query(q): Query<HashMap<String, String>>,
-) -> Response {
-    if let Some(r) = require_auth(&headers, &state) {
-        return r;
-    }
-    let format = q
-        .get("format")
-        .map(|value| value.trim().to_lowercase())
-        .unwrap_or_else(|| "json".into());
-    let is_csv = format == "csv";
-    let db = state.db.clone();
-    let (tx, rx) = tokio::sync::mpsc::channel::<Result<Bytes, std::convert::Infallible>>(8);
-    tokio::task::spawn_blocking(move || {
-        let send = |data: String| tx.blocking_send(Ok(Bytes::from(data))).is_ok();
-        if is_csv {
-            if !send(String::from("ts,actor,ip,action,target,detail\n")) {
-                return;
-            }
-        } else if !send(String::from("[\n")) {
-            return;
-        }
-        let mut page = 1_i64;
-        let mut sent = 0_i64;
-        let mut emitted = 0_i64;
-        let mut total = 0_i64;
-        loop {
-            let res = match db.list_audit(page, 200) {
-                Ok(res) => res,
-                Err(_) => break,
-            };
-            if page == 1 {
-                total = res.total;
-            }
-            let fetched = res.items.len();
-            if fetched == 0 {
-                break;
-            }
-            let mut chunk = String::new();
-            for item in &res.items {
-                if is_csv {
-                    chunk.push_str(&item.ts.to_string());
-                    chunk.push(',');
-                    for (index, field) in [
-                        item.actor.as_str(),
-                        item.ip.as_str(),
-                        item.action.as_str(),
-                        item.target.as_str(),
-                        item.detail.as_str(),
-                    ]
-                    .iter()
-                    .enumerate()
-                    {
-                        if index > 0 {
-                            chunk.push(',');
-                        }
-                        chunk.push_str(&csv_cell(field));
-                    }
-                    chunk.push('\n');
-                } else {
-                    if emitted > 0 {
-                        chunk.push(',');
-                    }
-                    if let Ok(encoded) = serde_json::to_string(item) {
-                        chunk.push_str(&encoded);
-                    }
-                    chunk.push('\n');
-                    emitted += 1;
-                }
-            }
-            if !chunk.is_empty() && !send(chunk) {
-                return;
-            }
-            sent += fetched as i64;
-            if fetched < 200 || sent >= total {
-                break;
-            }
-            page += 1;
-        }
-        if !is_csv {
-            let _ = send(String::from("\n]\n"));
-        }
-    });
-    let stream = ReceiverStream::new(rx);
-    let (content_type, disposition) = if is_csv {
-        ("text/csv; charset=utf-8", "attachment; filename=\"subgate-audit.csv\"")
-    } else {
-        (
-            "application/json; charset=utf-8",
-            "attachment; filename=\"subgate-audit.json\"",
-        )
-    };
-    Response::builder()
-        .status(StatusCode::OK)
-        .header(header::CONTENT_TYPE, content_type)
-        .header(header::CONTENT_DISPOSITION, disposition)
-        .header(header::CACHE_CONTROL, "no-store")
-        .body(Body::from_stream(stream))
-        .unwrap()
-}
-
 pub async fn list_audit_handler(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -2126,87 +1855,6 @@ pub async fn list_audit_handler(
         Ok(res) => Json(res).into_response(),
         Err(e) => err_response(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
     }
-}
-
-pub async fn export_subscriptions_handler(
-    State(state): State<AppState>,
-    headers: HeaderMap,
-    Query(q): Query<HashMap<String, String>>,
-) -> Response {
-    if let Some(r) = require_auth(&headers, &state) {
-        return r;
-    }
-    let format = q
-        .get("format")
-        .map(|value| value.trim().to_lowercase())
-        .unwrap_or_else(|| "json".into());
-    let hours = q
-        .get("hours")
-        .and_then(|value| value.parse::<i64>().ok())
-        .unwrap_or(24 * 30)
-        .clamp(1, 24 * 365);
-    let limit = q
-        .get("limit")
-        .and_then(|value| value.parse::<i64>().ok())
-        .unwrap_or(500)
-        .clamp(1, 500);
-    let db = state.db.clone();
-    let items = match tokio::task::spawn_blocking(move || db.list_subscriptions(hours, limit)).await {
-        Ok(Ok(items)) => items,
-        Ok(Err(e)) => return err_response(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
-        Err(_) => return err_response(StatusCode::INTERNAL_SERVER_ERROR, "订阅统计查询失败"),
-    };
-    if format == "csv" {
-        let mut out = String::from(
-            "key,sub_id,sub_urls,domains,requests,node_count,upload,download,total,expire,first_seen,last_seen,latest_log_id\n",
-        );
-        let number = |value: Option<u64>| value.map(|v| v.to_string()).unwrap_or_default();
-        for item in &items {
-            let fields = [
-                item.key.clone(),
-                item.sub_id.clone(),
-                item.sub_urls.join(" | "),
-                item.domains.join(" | "),
-                item.requests.to_string(),
-                item.node_count.map(|v| v.to_string()).unwrap_or_default(),
-                number(item.upload),
-                number(item.download),
-                number(item.total),
-                number(item.expire),
-                item.first_seen.to_string(),
-                item.last_seen.to_string(),
-                item.latest_log_id.to_string(),
-            ];
-            for (index, field) in fields.iter().enumerate() {
-                if index > 0 {
-                    out.push(',');
-                }
-                out.push_str(&csv_cell(field));
-            }
-            out.push('\n');
-        }
-        return Response::builder()
-            .status(StatusCode::OK)
-            .header(header::CONTENT_TYPE, "text/csv; charset=utf-8")
-            .header(
-                header::CONTENT_DISPOSITION,
-                "attachment; filename=\"subgate-subscriptions.csv\"",
-            )
-            .header(header::CACHE_CONTROL, "no-store")
-            .body(Body::from(out))
-            .unwrap();
-    }
-    let body = serde_json::to_vec(&items).unwrap_or_else(|_| b"[]".to_vec());
-    Response::builder()
-        .status(StatusCode::OK)
-        .header(header::CONTENT_TYPE, "application/json; charset=utf-8")
-        .header(
-            header::CONTENT_DISPOSITION,
-            "attachment; filename=\"subgate-subscriptions.json\"",
-        )
-        .header(header::CACHE_CONTROL, "no-store")
-        .body(Body::from(body))
-        .unwrap()
 }
 
 pub async fn list_subscriptions_handler(

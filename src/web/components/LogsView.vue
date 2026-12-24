@@ -3,7 +3,6 @@ import { t } from "@shared/i18n";
 import type { BackendView, BlacklistType, LogStorageStats, RequestLogRecord } from "@shared/types";
 import {
   ChevronRight,
-  Download,
   Eye,
   Inbox,
   RefreshCw,
@@ -475,11 +474,6 @@ async function confirmClearLogs() {
   }
 }
 
-function downloadExport(format: "csv" | "json") {
-  const href = api.exportLogsUrl(appliedApiParams(), format);
-  window.open(href, "_blank");
-}
-
 async function initialize() {
   if (props.presetFilter) applyPresetFilter(props.presetFilter);
   await Promise.allSettled([fetchLogs(1), loadStorage()]);
@@ -601,30 +595,6 @@ onBeforeUnmount(() => {
             <span class="st-dot" :class="liveDotClass" />
             <span class="hidden sm:inline">{{ liveLabel }}</span>
             <span class="sm:hidden">{{ liveShortLabel }}</span>
-          </UiButton>
-          <UiButton
-            :title="t('按当前筛选条件导出全部匹配日志（CSV）')"
-            :aria-label="t('导出 CSV')"
-            @click="downloadExport('csv')"
-            variant="quiet"
-            size="sm"
-            class="st-log-action st-log-action--label px-2.5 sm:px-3"
-          >
-            <Download class="hidden h-3.5 w-3.5 sm:block" />
-            <span class="sm:hidden">CSV</span>
-            <span class="hidden sm:inline">{{ t("导出 CSV") }}</span>
-          </UiButton>
-          <UiButton
-            :title="t('按当前筛选条件导出全部匹配日志（JSON）')"
-            :aria-label="t('导出 JSON')"
-            @click="downloadExport('json')"
-            variant="quiet"
-            size="sm"
-            class="st-log-action st-log-action--label px-2.5 sm:px-3"
-          >
-            <Download class="hidden h-3.5 w-3.5 sm:block" />
-            <span class="sm:hidden">JSON</span>
-            <span class="hidden sm:inline">{{ t("导出 JSON") }}</span>
           </UiButton>
           <UiButton
             :title="t('清空全部请求日志')"

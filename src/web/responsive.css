@@ -910,10 +910,6 @@
     width: 36px;
     padding: 0;
   }
-  .st-log-actions .el-button.st-btn.st-log-action--label {
-    flex: none;
-    padding: 0 8px;
-  }
   .st-log-actions .el-button.st-btn.st-log-live {
     flex: none;
     gap: 5px;
@@ -941,9 +937,6 @@
   }
   .st-log-actions .el-button.st-btn.st-log-live {
     padding: 0 8px;
-  }
-  .st-log-actions .el-button.st-btn.st-log-action--label {
-    padding: 0 6px;
   }
 }
 

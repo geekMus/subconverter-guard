@@ -5,7 +5,7 @@ import type {
   RequestLogRecord,
   SubscriptionInsight,
 } from "@shared/types";
-import { Check, ChevronRight, Copy, Download, Eye, Gauge, RefreshCw, Search, ShieldBan } from "lucide-vue-next";
+import { Check, ChevronRight, Copy, Eye, Gauge, RefreshCw, Search, ShieldBan } from "lucide-vue-next";
 import { computed, onMounted, ref, watch } from "vue";
 import { api } from "../api";
 import { copyToClipboard } from "../clipboard";
@@ -447,12 +447,6 @@ function banInsight(item: SubscriptionInsight, reason = t("来自订阅统计"))
   emit("quickBan", { ...payload, reason });
 }
 
-function exportSubscriptions(format: "csv" | "json") {
-  window.location.assign(
-    api.subscriptionsExportUrl({ hours: hours.value, limit: SUBSCRIPTION_LIMIT, format }),
-  );
-}
-
 function openDetail(item: SubscriptionInsight) {
   const seq = ++detailSeq;
   detailOpen.value = true;
@@ -663,26 +657,6 @@ onMounted(() => {
           <UiSelect v-model="hoursValue" :options="HOURS_OPTIONS" :aria-label="t('时间范围')" />
         </div>
         <div class="st-subs-actions flex w-full items-center gap-2 sm:contents">
-          <UiButton
-            @click="exportSubscriptions('csv')"
-            variant="quiet"
-            size="sm"
-            class="min-w-0 flex-1 px-2.5 sm:flex-none sm:shrink-0"
-            :title="t('导出当前时间范围内的订阅汇总 CSV')"
-          >
-            <Download class="h-3.5 w-3.5" />
-            CSV
-          </UiButton>
-          <UiButton
-            @click="exportSubscriptions('json')"
-            variant="quiet"
-            size="sm"
-            class="min-w-0 flex-1 px-2.5 sm:flex-none sm:shrink-0"
-            :title="t('导出当前时间范围内的订阅汇总 JSON')"
-          >
-            <Download class="h-3.5 w-3.5" />
-            JSON
-          </UiButton>
           <UiButton
             :disabled="loading"
             @click="load"
