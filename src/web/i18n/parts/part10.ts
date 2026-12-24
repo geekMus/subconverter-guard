@@ -54,7 +54,6 @@ export const part10: Record<string, string> = {
   "脱敏详情": "Masking Details",
   "脱敏值": "Masked Values",
   "网关侧": "Gateway side",
-  "网关先拉取真实订阅，再把假节点交给后端转换。": "The gateway fetches the real subscription first, then sends placeholder nodes to the backend for conversion.",
   "网络 {network}": "Network {network}",
   "网络与容器": "Network & Container",
   "未保存": "Unsaved",
