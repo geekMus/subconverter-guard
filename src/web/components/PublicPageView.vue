@@ -1059,6 +1059,15 @@ onMounted(() => {
               </div>
               <UiSwitch v-model="form.publicAggregationEnabled" :label="t('启用聚合订阅')" />
             </div>
+            <div class="flex items-start justify-between gap-4 border-t border-line pt-3.5">
+              <div class="min-w-0">
+                <h4 class="st-settings-block-title">{{ t("规则发布") }}</h4>
+                <p class="st-settings-block-desc">
+                  {{ t("控制 /rules/* 规则配置与规则集发布链接；关闭后这些入口返回 404，已发布规则内容仍会保留。") }}
+                </p>
+              </div>
+              <UiSwitch v-model="form.publicRulesEnabled" :label="t('启用规则发布')" />
+            </div>
           </div>
         </section>
         <section id="public-brand" class="st-card st-settings-section lg:col-span-2">
@@ -1453,7 +1462,7 @@ onMounted(() => {
                   {{ fieldErrors.shortLinkPublicBaseUrl }}
                 </p>
                 <p v-else class="st-hint">
-                  {{ t("后台复制短链时使用，填写协议、域名和可选端口即可，不要带路径；留空则复制 /d/&lt;code&gt; 相对路径") }}
+                  {{ t("后台复制短链与规则发布地址时使用，填写协议、域名和可选端口即可，不要带路径；留空则短链复制相对路径、规则发布按当前公开域名生成") }}
                 </p>
               </div>
             </div>

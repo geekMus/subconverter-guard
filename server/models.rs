@@ -612,6 +612,8 @@ pub struct RuntimeSettings {
     pub public_convert_enabled: bool,
     /// 是否允许访问公开聚合订阅（/agg/<token>）
     pub public_aggregation_enabled: bool,
+    /// 是否允许访问公开转换规则发布链接（/rules/<token>.*）
+    pub public_rules_enabled: bool,
     /// 公开转换页远程配置选项（分组、名称、地址、标签；列表第一项为默认选中项）
     pub remote_configs: Vec<RemoteConfigItem>,
     /// 公开页远程配置标签颜色选择器的预设色板（#rrggbb）
@@ -653,6 +655,7 @@ impl Default for RuntimeSettings {
             public_page_enabled: true,
             public_convert_enabled: true,
             public_aggregation_enabled: true,
+            public_rules_enabled: true,
             remote_configs: default_remote_configs(),
             remote_config_tag_palette: default_remote_config_tag_palette(),
             node_mask_enabled: false,

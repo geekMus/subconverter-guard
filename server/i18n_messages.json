@@ -2802,5 +2802,381 @@
   {
     "zh": "Subgate 是一个独立设计实现的订阅转换防护网关与运维控制台。",
     "en": "Subgate is an independently designed subscription conversion protection gateway and operations console."
+  },
+  {
+    "zh": "请填写规则方案名称",
+    "en": "Enter a rule profile name"
+  },
+  {
+    "zh": "规则方案名称不能超过 {max} 个字符",
+    "en": "Rule profile name cannot exceed {max} characters"
+  },
+  {
+    "zh": "规则说明不能超过 {max} 个字符",
+    "en": "Rule description cannot exceed {max} characters"
+  },
+  {
+    "zh": "策略组最多 {max} 个",
+    "en": "At most {max} proxy groups are allowed"
+  },
+  {
+    "zh": "规则集引用最多 {max} 个",
+    "en": "At most {max} rule-provider references are allowed"
+  },
+  {
+    "zh": "策略组名称不能超过 {max} 个字符",
+    "en": "Proxy group name cannot exceed {max} characters"
+  },
+  {
+    "zh": "策略组成员最多 {max} 个",
+    "en": "A proxy group can contain at most {max} members"
+  },
+  {
+    "zh": "策略组成员内容过长",
+    "en": "Proxy group member is too long"
+  },
+  {
+    "zh": "策略组测试地址过长",
+    "en": "Proxy group test URL is too long"
+  },
+  {
+    "zh": "规则集名称不能超过 {max} 个字符",
+    "en": "Rule provider name cannot exceed {max} characters"
+  },
+  {
+    "zh": "规则集地址过长",
+    "en": "Rule provider URL is too long"
+  },
+  {
+    "zh": "单条规则不能超过 {max} 个字符",
+    "en": "A single rule cannot exceed {max} characters"
+  },
+  {
+    "zh": "规则最多 {max} 条",
+    "en": "At most {max} rules are allowed"
+  },
+  {
+    "zh": "规则方案内容过大",
+    "en": "Rule profile content is too large"
+  },
+  {
+    "zh": "第 {line} 行：规则格式无效，至少需要「类型,内容」",
+    "en": "Line {line}: invalid rule format; expected \"type,payload\""
+  },
+  {
+    "zh": "第 {line} 行：规则类型不能为空",
+    "en": "Line {line}: rule type cannot be empty"
+  },
+  {
+    "zh": "第 {line} 行：兜底规则只能包含类型与策略",
+    "en": "Line {line}: a catch-all rule can only contain a type and policy"
+  },
+  {
+    "zh": "第 {line} 行：规则格式无效，需要「类型,内容,策略」",
+    "en": "Line {line}: invalid rule format; expected \"type,payload,policy\""
+  },
+  {
+    "zh": "第 {line} 行：匹配内容不能为空",
+    "en": "Line {line}: match payload cannot be empty"
+  },
+  {
+    "zh": "第 {line} 行：请填写策略或策略组",
+    "en": "Line {line}: enter a policy or proxy group"
+  },
+  {
+    "zh": "第 {line} 行：IP 网段格式无效",
+    "en": "Line {line}: invalid IP network"
+  },
+  {
+    "zh": "第 {line} 行：IP-CIDR 需要使用 IPv4 网段",
+    "en": "Line {line}: IP-CIDR requires an IPv4 network"
+  },
+  {
+    "zh": "第 {line} 行：IP-CIDR6 需要使用 IPv6 网段",
+    "en": "Line {line}: IP-CIDR6 requires an IPv6 network"
+  },
+  {
+    "zh": "第 {line} 行：IP-ASN 需为正整数",
+    "en": "Line {line}: IP-ASN must be a positive integer"
+  },
+  {
+    "zh": "第 {line} 行：端口需为 1–65535 的整数或范围",
+    "en": "Line {line}: port must be an integer or range within 1–65535"
+  },
+  {
+    "zh": "第 {line} 行：地理规则内容格式无效",
+    "en": "Line {line}: invalid geographic rule payload"
+  },
+  {
+    "zh": "第 {line} 行：逻辑规则需要完整的括号",
+    "en": "Line {line}: logical rule requires balanced parentheses"
+  },
+  {
+    "zh": "第 {line} 行：RULE-SET 不支持附加选项",
+    "en": "Line {line}: RULE-SET does not support extra options"
+  },
+  {
+    "zh": "第 {number} 个策略组：名称不能为空",
+    "en": "Proxy group {number}: name is required"
+  },
+  {
+    "zh": "策略组名称「{name}」重复",
+    "en": "Duplicate proxy group name \"{name}\""
+  },
+  {
+    "zh": "第 {number} 个策略组：类型无效",
+    "en": "Proxy group {number}: invalid type"
+  },
+  {
+    "zh": "第 {number} 个策略组：至少需要一个成员或匹配规则",
+    "en": "Proxy group {number}: at least one member or match pattern is required"
+  },
+  {
+    "zh": "第 {number} 个策略组：测试地址需为有效的 http(s) 链接",
+    "en": "Proxy group {number}: test URL must be a valid http(s) link"
+  },
+  {
+    "zh": "第 {number} 个规则集：名称不能为空",
+    "en": "Rule provider {number}: name is required"
+  },
+  {
+    "zh": "规则集名称「{name}」重复",
+    "en": "Duplicate rule provider name \"{name}\""
+  },
+  {
+    "zh": "第 {number} 个规则集：行为仅支持 classical、domain 或 ipcidr",
+    "en": "Rule provider {number}: behavior only supports classical, domain, or ipcidr"
+  },
+  {
+    "zh": "第 {number} 个规则集：格式仅支持 yaml 或 text",
+    "en": "Rule provider {number}: format only supports yaml or text"
+  },
+  {
+    "zh": "第 {number} 个规则集：地址需为有效的 http(s) 链接",
+    "en": "Rule provider {number}: URL must be a valid http(s) link"
+  },
+  {
+    "zh": "第 {line} 行：策略「{target}」未在策略组中定义",
+    "en": "Line {line}: policy \"{target}\" is not defined in any proxy group"
+  },
+  {
+    "zh": "第 {line} 行：规则引用的规则集「{name}」未定义",
+    "en": "Line {line}: rule references undefined rule provider \"{name}\""
+  },
+  {
+    "zh": "第 {line} 行：规则集「{name}」为 YAML 格式，subconverter 外部配置通常需使用文本规则列表",
+    "en": "Line {line}: rule provider \"{name}\" uses YAML format; subconverter external configs usually require text rule lists"
+  },
+  {
+    "zh": "第 {line} 行：MATCH 或 FINAL 必须是最后一条规则",
+    "en": "Line {line}: MATCH or FINAL must be the last rule"
+  },
+  {
+    "zh": "第 {line} 行：规则类型「{type}」未内置校验，将按原样输出",
+    "en": "Line {line}: rule type \"{type}\" has no built-in validation and will be emitted as-is"
+  },
+  {
+    "zh": "第 {line} 行：规则重复",
+    "en": "Line {line}: duplicate rule"
+  },
+  {
+    "zh": "规则方案至少需要一条分流规则",
+    "en": "A rule profile needs at least one routing rule"
+  },
+  {
+    "zh": "最后一条规则需为 MATCH 或 FINAL 兜底规则",
+    "en": "The last rule must be a MATCH or FINAL catch-all"
+  },
+  {
+    "zh": "DOMAIN-REGEX 仅原样输出，未校验表达式",
+    "en": "DOMAIN-REGEX is emitted as-is without expression validation"
+  },
+  {
+    "zh": "逻辑规则可能不被旧版 subconverter 或客户端支持",
+    "en": "Logical rules may not be supported by older subconverter versions or clients"
+  },
+  {
+    "zh": "导出为 Clash 规则集时会跳过 RULE-SET 与逻辑规则",
+    "en": "RULE-SET and logical rules are skipped when exporting a Clash rule set"
+  },
+  {
+    "zh": "规则校验未通过，无法生成配置",
+    "en": "Rule validation failed; unable to generate content"
+  },
+  {
+    "zh": "规则引用的规则集未定义",
+    "en": "The rule references an undefined rule provider"
+  },
+  {
+    "zh": "不支持的导出格式",
+    "en": "Unsupported export format"
+  },
+  {
+    "zh": "请输入要测试的域名或 IP",
+    "en": "Enter a domain or IP to test"
+  },
+  {
+    "zh": "规则方案操作失败：{error}",
+    "en": "Rule profile operation failed: {error}"
+  },
+  {
+    "zh": "规则方案操作失败",
+    "en": "Rule profile operation failed"
+  },
+  {
+    "zh": "规则方案不存在",
+    "en": "Rule profile not found"
+  },
+  {
+    "zh": "规则校验未通过，请修复错误后发布",
+    "en": "Rule validation failed; fix the errors before publishing"
+  },
+  {
+    "zh": "不支持的预览格式",
+    "en": "Unsupported preview format"
+  },
+  {
+    "zh": "规则尚未发布",
+    "en": "Rule profile has not been published"
+  },
+  {
+    "zh": "规则校验未通过，请修复错误后导出",
+    "en": "Rule validation failed; fix the errors before exporting"
+  },
+  {
+    "zh": "导入文件格式无效",
+    "en": "Invalid import file format"
+  },
+  {
+    "zh": "导入文件缺少规则方案名称",
+    "en": "Imported file is missing a rule profile name"
+  },
+  {
+    "zh": "导入文件缺少规则内容",
+    "en": "Imported file is missing rule content"
+  },
+  {
+    "zh": "本站规则",
+    "en": "Site Rules"
+  },
+  {
+    "zh": "规则方案名称不能超过 {MAX_NAME_CHARS} 个字符",
+    "en": "Rule profile name cannot exceed {MAX_NAME_CHARS} characters"
+  },
+  {
+    "zh": "规则说明不能超过 {MAX_DESCRIPTION_CHARS} 个字符",
+    "en": "Rule description cannot exceed {MAX_DESCRIPTION_CHARS} characters"
+  },
+  {
+    "zh": "策略组最多 {MAX_PROXY_GROUPS} 个",
+    "en": "At most {MAX_PROXY_GROUPS} proxy groups are allowed"
+  },
+  {
+    "zh": "规则集引用最多 {MAX_RULE_PROVIDERS} 个",
+    "en": "At most {MAX_RULE_PROVIDERS} rule-provider references are allowed"
+  },
+  {
+    "zh": "策略组名称不能超过 {MAX_NAME_CHARS} 个字符",
+    "en": "Proxy group name cannot exceed {MAX_NAME_CHARS} characters"
+  },
+  {
+    "zh": "策略组成员最多 {MAX_GROUP_ENTRIES} 个",
+    "en": "A proxy group can contain at most {MAX_GROUP_ENTRIES} members"
+  },
+  {
+    "zh": "规则集名称不能超过 {MAX_NAME_CHARS} 个字符",
+    "en": "Rule provider name cannot exceed {MAX_NAME_CHARS} characters"
+  },
+  {
+    "zh": "单条规则不能超过 {MAX_RULE_LINE_CHARS} 个字符",
+    "en": "A single rule cannot exceed {MAX_RULE_LINE_CHARS} characters"
+  },
+  {
+    "zh": "规则最多 {MAX_RULES} 条",
+    "en": "At most {MAX_RULES} rules are allowed"
+  },
+  {
+    "zh": "第 {line_number} 行：规则格式无效，至少需要「类型,内容」",
+    "en": "Line {line_number}: invalid rule format; expected \"type,payload\""
+  },
+  {
+    "zh": "第 {line_number} 行：规则类型不能为空",
+    "en": "Line {line_number}: rule type cannot be empty"
+  },
+  {
+    "zh": "第 {line_number} 行：兜底规则只能包含类型与策略",
+    "en": "Line {line_number}: a catch-all rule can only contain a type and policy"
+  },
+  {
+    "zh": "第 {line_number} 行：请填写策略或策略组",
+    "en": "Line {line_number}: enter a policy or proxy group"
+  },
+  {
+    "zh": "第 {line_number} 行：规则格式无效，需要「类型,内容,策略」",
+    "en": "Line {line_number}: invalid rule format; expected \"type,payload,policy\""
+  },
+  {
+    "zh": "第 {line_number} 行：匹配内容不能为空",
+    "en": "Line {line_number}: match payload cannot be empty"
+  },
+  {
+    "zh": "第 {line_number} 行：IP 网段格式无效",
+    "en": "Line {line_number}: invalid IP network"
+  },
+  {
+    "zh": "第 {line_number} 行：IP-CIDR 需要使用 IPv4 网段",
+    "en": "Line {line_number}: IP-CIDR requires an IPv4 network"
+  },
+  {
+    "zh": "第 {line_number} 行：IP-CIDR6 需要使用 IPv6 网段",
+    "en": "Line {line_number}: IP-CIDR6 requires an IPv6 network"
+  },
+  {
+    "zh": "第 {line_number} 行：IP-ASN 需为正整数",
+    "en": "Line {line_number}: IP-ASN must be a positive integer"
+  },
+  {
+    "zh": "第 {line_number} 行：端口需为 1–65535 的整数或范围",
+    "en": "Line {line_number}: port must be an integer or range within 1–65535"
+  },
+  {
+    "zh": "第 {line_number} 行：地理规则内容格式无效",
+    "en": "Line {line_number}: invalid geographic rule payload"
+  },
+  {
+    "zh": "第 {line_number} 行：逻辑规则需要完整的括号",
+    "en": "Line {line_number}: logical rule requires balanced parentheses"
+  },
+  {
+    "zh": "第 {line_number} 行：RULE-SET 不支持附加选项",
+    "en": "Line {line_number}: RULE-SET does not support extra options"
+  },
+  {
+    "zh": "第 {line_number} 行：策略「{}」未在策略组中定义",
+    "en": "Line {line_number}: policy \"{}\" is not defined in any proxy group"
+  },
+  {
+    "zh": "第 {line_number} 行：规则引用的规则集「{}」未定义",
+    "en": "Line {line_number}: rule references undefined rule provider \"{}\""
+  },
+  {
+    "zh": "第 {line_number} 行：规则集「{}」为 YAML 格式，subconverter 外部配置通常需使用文本规则列表",
+    "en": "Line {line_number}: rule provider \"{}\" uses YAML format; subconverter external configs usually require text rule lists"
+  },
+  {
+    "zh": "第 {line_number} 行：MATCH 或 FINAL 必须是最后一条规则",
+    "en": "Line {line_number}: MATCH or FINAL must be the last rule"
+  },
+  {
+    "zh": "第 {line_number} 行：规则类型「{}」未内置校验，将按原样输出",
+    "en": "Line {line_number}: rule type \"{}\" has no built-in validation and will be emitted as-is"
+  },
+  {
+    "zh": "第 {line_number} 行：规则重复",
+    "en": "Line {line_number}: duplicate rule"
+  },
+  {
+    "zh": "规则方案操作失败：{err}",
+    "en": "Rule profile operation failed: {err}"
   }
 ]

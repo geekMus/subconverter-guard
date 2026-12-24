@@ -47,7 +47,7 @@ pub struct DatabaseUsage {
     pub in_memory: bool,
 }
 
-const STORAGE_TABLES: [&str; 8] = [
+const STORAGE_TABLES: [&str; 9] = [
     "request_logs",
     "admin_audit",
     "ip_geo",
@@ -56,6 +56,7 @@ const STORAGE_TABLES: [&str; 8] = [
     "settings",
     "admin_remember_tokens",
     "short_links",
+    "rule_profiles",
 ];
 
 fn like_pattern(raw: &str) -> String {
@@ -148,6 +149,10 @@ fn settings_pairs(settings: &RuntimeSettings) -> Vec<(&'static str, String)> {
         (
             "publicAggregationEnabled",
             serde_json::to_string(&settings.public_aggregation_enabled).unwrap(),
+        ),
+        (
+            "publicRulesEnabled",
+            serde_json::to_string(&settings.public_rules_enabled).unwrap(),
         ),
         (
             "remoteConfigs",
@@ -669,6 +674,26 @@ impl GuardDatabase {
             );
 
             CREATE INDEX IF NOT EXISTS idx_agg_profiles_order ON agg_profiles (sort_order, id);
+
+            CREATE TABLE IF NOT EXISTS rule_profiles (
+              id INTEGER PRIMARY KEY AUTOINCREMENT,
+              name TEXT NOT NULL,
+              description TEXT NOT NULL DEFAULT '',
+              token TEXT NOT NULL UNIQUE,
+              enabled INTEGER NOT NULL DEFAULT 1,
+              listed_public INTEGER NOT NULL DEFAULT 1,
+              sort_order INTEGER NOT NULL DEFAULT 0,
+              content_json TEXT NOT NULL,
+              published_json TEXT,
+              revision INTEGER NOT NULL DEFAULT 0,
+              published_at INTEGER,
+              last_access_at INTEGER,
+              access_count INTEGER NOT NULL DEFAULT 0,
+              created_at INTEGER NOT NULL,
+              updated_at INTEGER NOT NULL
+            );
+
+            CREATE INDEX IF NOT EXISTS idx_rule_profiles_order ON rule_profiles (sort_order, id);
             ",
         )?;
 
@@ -1981,6 +2006,11 @@ impl GuardDatabase {
                 &map,
                 "publicAggregationEnabled",
                 defaults.public_aggregation_enabled,
+            ),
+            public_rules_enabled: parse_field(
+                &map,
+                "publicRulesEnabled",
+                defaults.public_rules_enabled,
             ),
             remote_configs: parse_field(
                 &map,

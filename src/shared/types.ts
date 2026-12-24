@@ -218,6 +218,7 @@ export interface RuntimeSettings {
   publicPageEnabled: boolean;
   publicConvertEnabled: boolean;
   publicAggregationEnabled: boolean;
+  publicRulesEnabled: boolean;
   remoteConfigs: RemoteConfigItem[];
   remoteConfigTagPalette: string[];
   nodeMaskEnabled: boolean;
@@ -853,5 +854,129 @@ export interface AggProfileInput {
   excludeKeywords?: string;
   regionGroups?: boolean;
   enabled?: boolean;
+}
+
+export type RuleProfileStatus = "draft" | "published" | "offline" | "disabled";
+
+export interface RuleProxyGroup {
+  name: string;
+  kind: "select" | "url-test" | "fallback" | "load-balance" | string;
+  entries: string[];
+  url: string;
+  interval: number;
+  timeout: number;
+  tolerance: number;
+}
+
+export interface RuleProvider {
+  name: string;
+  behavior: "classical" | "domain" | "ipcidr" | string;
+  format: "yaml" | "text" | string;
+  url: string;
+  interval: number;
+}
+
+export interface RuleProfileContent {
+  proxyGroups: RuleProxyGroup[];
+  ruleProviders: RuleProvider[];
+  rules: string[];
+}
+
+export interface RuleIssue {
+  severity: "error" | "warning" | string;
+  field: string;
+  line: number | null;
+  message: string;
+}
+
+export interface RuleValidation {
+  valid: boolean;
+  errors: RuleIssue[];
+  warnings: RuleIssue[];
+  ruleCount: number;
+  proxyGroupCount: number;
+  ruleProviderCount: number;
+  matchPolicy: string | null;
+}
+
+export interface RuleProfileLinks {
+  ini: string;
+  yaml: string;
+  list: string;
+}
+
+export interface RuleProfileSummary {
+  id: number;
+  name: string;
+  description: string;
+  token: string;
+  enabled: boolean;
+  listedOnPublicPage: boolean;
+  status: RuleProfileStatus;
+  hasUnpublishedChanges: boolean;
+  revision: number;
+  publishedAt: number | null;
+  publishedName: string | null;
+  publishedRevision: number | null;
+  lastAccessAt: number | null;
+  accessCount: number;
+  createdAt: number;
+  updatedAt: number;
+  ruleCount: number;
+  proxyGroupCount: number;
+  ruleProviderCount: number;
+  valid: boolean;
+  errorCount: number;
+  warningCount: number;
+  links: RuleProfileLinks;
+}
+
+export interface RuleProfileDetail extends RuleProfileSummary {
+  content: RuleProfileContent;
+  validation: RuleValidation;
+  publicBaseUrl: string;
+}
+
+export interface RuleProfileListResponse {
+  items: RuleProfileSummary[];
+  publicBaseUrl: string;
+  defaultContent: RuleProfileContent;
+}
+
+export interface RuleProfileInput {
+  name?: string;
+  description?: string;
+  enabled?: boolean;
+  listedOnPublicPage?: boolean;
+  content?: RuleProfileContent;
+}
+
+export interface RuleValidateResponse {
+  validation: RuleValidation;
+}
+
+export interface RulePreviewResponse {
+  format: "ini" | "yaml" | "list";
+  content: string;
+  validation: RuleValidation;
+}
+
+export interface RuleTestMatch {
+  lineNumber: number;
+  line: string;
+  ruleType: string;
+  payload: string;
+  target: string;
+}
+
+export interface RuleTestResult {
+  value: string;
+  matched: RuleTestMatch | null;
+  checked: number;
+  skipped: number;
+}
+
+export interface RuleTestResponse {
+  result: RuleTestResult;
 }
 
