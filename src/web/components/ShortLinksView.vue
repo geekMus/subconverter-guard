@@ -954,26 +954,23 @@ onBeforeUnmount(() => {
           </section>
         </div>
         <template #footer>
-          <div class="st-dialog-foot-split">
-            <UiButton
-              variant="danger-quiet"
-              size="sm"
-              :disabled="!selected || savingEdit || renewing"
-              @click="selected && requestDelete(selected)"
-            >
-              <Trash2 class="h-3.5 w-3.5" /> {{ t("删除") }}
-            </UiButton>
-            <div class="st-dialog-foot-actions">
-              <UiButton variant="quiet" size="sm" :disabled="savingEdit || renewing" @click="closeDetail">{{ t("关闭") }}</UiButton>
-              <UiButton variant="quiet" size="sm" :disabled="!selected || renewing || savingEdit" @click="renewSelected">
-                <RotateCcw class="h-3.5 w-3.5" :class="{ 'animate-spin': renewing }" />
-                {{ t("按 {days} 天续期", { days: selected?.ttlDays ?? 90 }) }}
-              </UiButton>
-              <UiButton variant="primary" size="sm" :loading="savingEdit" :disabled="renewing" @click="saveEdit">
-                {{ t("保存修改") }}
-              </UiButton>
-            </div>
-          </div>
+          <UiButton
+            variant="danger-quiet"
+            size="sm"
+            :disabled="!selected || savingEdit || renewing"
+            @click="selected && requestDelete(selected)"
+          >
+            <Trash2 class="h-3.5 w-3.5" /> {{ t("删除") }}
+          </UiButton>
+          <span class="st-dialog-foot-divider" aria-hidden="true"></span>
+          <UiButton variant="quiet" size="sm" :disabled="savingEdit || renewing" @click="closeDetail">{{ t("关闭") }}</UiButton>
+          <UiButton variant="quiet" size="sm" :disabled="!selected || renewing || savingEdit" @click="renewSelected">
+            <RotateCcw class="h-3.5 w-3.5" :class="{ 'animate-spin': renewing }" />
+            {{ t("按 {days} 天续期", { days: selected?.ttlDays ?? 90 }) }}
+          </UiButton>
+          <UiButton variant="primary" size="sm" :loading="savingEdit" :disabled="renewing" @click="saveEdit">
+            {{ t("保存修改") }}
+          </UiButton>
         </template>
       </UiDialog>
 

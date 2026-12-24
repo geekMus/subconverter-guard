@@ -875,25 +875,24 @@ onBeforeUnmount(() => {
         @notify="(msg, tone) => emit('notify', msg, tone)"
       />
       <template #footer>
-        <div class="st-dialog-foot-split">
-          <UiButton
-            variant="danger-quiet"
-            size="sm"
-            :title="t('将客户端 IP 加入黑名单')"
-            @click="
-              selected &&
-                emit('quickBan', {
-                  type: 'ip',
-                  pattern: selected.clientIp,
-                  reason: t('来自日志 #{id}', { id: selected.id }),
-                })
-            "
-          >
-            <ShieldBan class="h-3.5 w-3.5" />
-            {{ t("封禁该 IP") }}
-          </UiButton>
-          <UiButton variant="quiet" size="sm" @click="closeDetail">{{ t("关闭") }}</UiButton>
-        </div>
+        <UiButton
+          variant="danger-quiet"
+          size="sm"
+          :title="t('将客户端 IP 加入黑名单')"
+          @click="
+            selected &&
+              emit('quickBan', {
+                type: 'ip',
+                pattern: selected.clientIp,
+                reason: t('来自日志 #{id}', { id: selected.id }),
+              })
+          "
+        >
+          <ShieldBan class="h-3.5 w-3.5" />
+          {{ t("封禁该 IP") }}
+        </UiButton>
+        <span class="st-dialog-foot-divider" aria-hidden="true"></span>
+        <UiButton variant="quiet" size="sm" @click="closeDetail">{{ t("关闭") }}</UiButton>
       </template>
     </UiDialog>
 

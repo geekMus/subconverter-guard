@@ -1171,18 +1171,22 @@ onMounted(() => {
         </section>
       </div>
       <template #footer>
-        <div class="st-dialog-foot-split">
-          <UiButton
-            v-if="detailItem && banPayloadFor(detailItem)"
-            variant="danger-quiet"
-            size="sm"
-            @click="banInsight(detailItem)"
-          >
-            <ShieldBan class="h-3.5 w-3.5" />
-            {{ t("加入黑名单") }}
-          </UiButton>
-          <UiButton variant="quiet" size="sm" @click="closeDetail">{{ t("关闭") }}</UiButton>
-        </div>
+        <UiButton
+          v-if="detailItem && banPayloadFor(detailItem)"
+          variant="danger-quiet"
+          size="sm"
+          :title="t('将该订阅加入黑名单')"
+          @click="banInsight(detailItem)"
+        >
+          <ShieldBan class="h-3.5 w-3.5" />
+          {{ t("加入黑名单") }}
+        </UiButton>
+        <span
+          v-if="detailItem && banPayloadFor(detailItem)"
+          class="st-dialog-foot-divider"
+          aria-hidden="true"
+        ></span>
+        <UiButton variant="quiet" size="sm" @click="closeDetail">{{ t("关闭") }}</UiButton>
       </template>
     </UiDialog>
     </template>

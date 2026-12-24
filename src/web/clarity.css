@@ -703,23 +703,13 @@
   font-size: 13px;
 }
 
-.st-dialog-foot-split {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  width: 100%;
-  min-width: 0;
-}
-
-.st-dialog-foot-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 8px;
-  min-width: 0;
+.st-dialog-foot-divider {
+  flex: none;
+  width: 1px;
+  height: 20px;
+  margin: 0 2px;
+  background: var(--st-line);
+  pointer-events: none;
 }
 
 /* Mobile refinements */
@@ -1123,16 +1113,11 @@
     padding: 0 14px;
     font-size: 14px;
   }
-  .st-el-dialog .st-dialog-foot > .el-button.st-btn,
-  .st-el-dialog .st-dialog-foot .st-dialog-foot-split > .el-button.st-btn,
-  .st-el-dialog .st-dialog-foot .st-dialog-foot-actions > .el-button.st-btn {
+  .st-el-dialog .st-dialog-foot > .el-button.st-btn {
     flex: 1 1 0;
     min-width: fit-content;
   }
-  .st-el-dialog .st-dialog-foot .st-dialog-foot-actions {
-    flex: 1 1 100%;
-  }
-  .st-el-dialog .st-dialog-foot .st-dialog-foot-split > .el-button.st-btn--danger-quiet {
+  .st-el-dialog .st-dialog-foot > .el-button.st-btn--danger-quiet {
     border-color: color-mix(in srgb, var(--st-danger) 24%, var(--st-line));
     background: color-mix(in srgb, var(--st-danger) 6%, var(--st-bg));
   }

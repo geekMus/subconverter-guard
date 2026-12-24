@@ -698,7 +698,7 @@ onBeforeUnmount(() => {
         </div>
       </div>
       <template #footer>
-        <UiButton variant="primary" size="md" @click="closeTaskDetail">{{ t("关闭") }}</UiButton>
+        <UiButton variant="quiet" size="sm" @click="closeTaskDetail">{{ t("关闭") }}</UiButton>
       </template>
     </UiDialog>
   </div>
