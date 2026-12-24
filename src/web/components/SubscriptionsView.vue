@@ -26,7 +26,12 @@ import UiPagination from "./ui/UiPagination.vue";
 import UiSelect from "./ui/UiSelect.vue";
 import UiButton from "./ui/UiButton.vue";
 
+const props = defineProps<{
+  focusSubscriptionId?: string | null;
+}>();
+
 const emit = defineEmits<{
+  consumeFocus: [];
   quickBan: [payload: { type: BlacklistType; pattern: string; reason: string }];
   notify: [msg: string, tone?: "ok" | "err"];
 }>();
@@ -528,6 +533,36 @@ function closeDetail() {
   detailSeq += 1;
 }
 
+function matchesSubscriptionFocus(item: SubscriptionInsight, key: string): boolean {
+  const target = key.trim();
+  if (!target) return false;
+  return (
+    item.key === target ||
+    item.subId === target ||
+    item.subUrls.includes(target) ||
+    item.domains.includes(target) ||
+    displayTitle(item) === target
+  );
+}
+
+function focusSubscriptionByKey(key: string) {
+  const target = key.trim();
+  if (!target) return;
+  if (query.value.trim() || statusFilter.value !== "all") {
+    query.value = "";
+    statusFilter.value = "all";
+  }
+  const found = items.value.find((item) => matchesSubscriptionFocus(item, target));
+  if (!found) {
+    emit("notify", t("未找到对应的订阅记录"), "err");
+  } else {
+    const index = filtered.value.findIndex((item) => item === found);
+    if (index >= 0) page.value = Math.floor(index / Math.max(1, pageSize.value)) + 1;
+    openDetail(found);
+  }
+  emit("consumeFocus");
+}
+
 function clearDetailData() {
   detailItem.value = null;
   detailLog.value = null;
@@ -600,9 +635,17 @@ async function load() {
     if (seq === loadSeq) {
       loading.value = false;
       ready.value = true;
+      if (props.focusSubscriptionId) focusSubscriptionByKey(props.focusSubscriptionId);
     }
   }
 }
+
+watch(
+  () => props.focusSubscriptionId,
+  (key) => {
+    if (key && ready.value) focusSubscriptionByKey(key);
+  },
+);
 
 watch(hours, () => {
   void load();

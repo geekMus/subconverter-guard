@@ -7,6 +7,7 @@ import { api } from "../api";
 import { BLACKLIST_TYPE_META, formatExpiry, formatTime } from "../format";
 import { useTableColumns } from "../tableColumns";
 import { useTablePageSize } from "../tablePageSize";
+import BlacklistReason from "./BlacklistReason.vue";
 import ConfirmDialog from "./ui/ConfirmDialog.vue";
 import DataTable from "./ui/DataTable.vue";
 import EmptyState from "./ui/EmptyState.vue";
@@ -21,6 +22,8 @@ import UiButton from "./ui/UiButton.vue";
 
 const emit = defineEmits<{
   openAdd: [type?: BlacklistType];
+  openLog: [id: number];
+  openSubscription: [id: string];
   notify: [msg: string, tone?: "ok" | "err"];
   changed: [];
 }>();
@@ -302,7 +305,14 @@ onMounted(() => {
           </div>
         </template>
         <template #cell-reason="{ row: rule }">
-          <span class="block truncate" :title="rule.reason || ''">{{ rule.reason || "—" }}</span>
+          <span v-if="rule.reason" class="st-rule-reason" :title="rule.reason">
+            <BlacklistReason
+              :reason="rule.reason"
+              @open-log="emit('openLog', $event)"
+              @open-subscription="emit('openSubscription', $event)"
+            />
+          </span>
+          <span v-else>—</span>
         </template>
         <template #cell-hits="{ row: rule }">
           <div class="mono text-ink">{{ rule.hitCount }}</div>
@@ -345,7 +355,11 @@ onMounted(() => {
               <span class="st-mcard-primary break-all">{{ rule.pattern }}</span>
             </template>
             <template v-if="rule.reason" #subtitle>
-              {{ rule.reason }}
+              <BlacklistReason
+                :reason="rule.reason"
+                @open-log="emit('openLog', $event)"
+                @open-subscription="emit('openSubscription', $event)"
+              />
             </template>
             <div class="st-mcard-facts">
               <span class="st-mcard-facts__item">{{ t("拦截") }} <span class="mono">{{ t("{count} 次", { count: rule.hitCount }) }}</span></span>

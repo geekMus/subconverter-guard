@@ -42,11 +42,13 @@ import UiSelect from "./ui/UiSelect.vue";
 
 const props = defineProps<{
   presetFilter?: { ip?: string; domain?: string; subId?: string; target?: string } | null;
+  focusLogId?: number | null;
   backends?: BackendView[];
 }>();
 
 const emit = defineEmits<{
   consumePreset: [];
+  consumeFocus: [];
   quickBan: [payload: { type: BlacklistType; pattern: string; reason: string }];
   notify: [msg: string, tone?: "ok" | "err"];
 }>();
@@ -447,6 +449,30 @@ function openDetail(log: RequestLogRecord) {
   detailOpen.value = true;
 }
 
+let focusLogSeq = 0;
+
+async function openFocusedLog(id: number) {
+  const seq = ++focusLogSeq;
+  try {
+    const log = await api.logDetail(id);
+    if (seq !== focusLogSeq) return;
+    openDetail(log);
+    void ensureIpGeo([log.clientIp]);
+  } catch {
+    if (seq !== focusLogSeq) return;
+    emit("notify", t("未找到请求日志 #{id}", { id }), "err");
+  } finally {
+    if (seq === focusLogSeq) emit("consumeFocus");
+  }
+}
+
+watch(
+  () => props.focusLogId,
+  (id) => {
+    if (id !== null && id !== undefined) void openFocusedLog(id);
+  },
+);
+
 function closeDetail() {
   detailOpen.value = false;
 }
@@ -485,7 +511,11 @@ async function confirmClearLogs() {
 
 async function initialize() {
   if (props.presetFilter) applyPresetFilter(props.presetFilter);
-  await Promise.allSettled([fetchLogs(1), loadStorage()]);
+  const tasks: Array<Promise<unknown>> = [fetchLogs(1), loadStorage()];
+  if (props.focusLogId !== null && props.focusLogId !== undefined) {
+    tasks.push(openFocusedLog(props.focusLogId));
+  }
+  await Promise.allSettled(tasks);
   if (liveEnabled.value) connectSse();
   ready.value = true;
 }

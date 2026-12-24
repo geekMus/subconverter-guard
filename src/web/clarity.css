@@ -433,6 +433,48 @@
   }
 }
 
+.st-rule-reason {
+  display: block;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+.st-ref-link {
+  display: inline;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--st-brand-text);
+  font: inherit;
+  font-weight: 600;
+  line-height: inherit;
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 2px;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+  transition: color var(--st-t-fast) var(--st-ease);
+}
+
+.st-ref-link:focus-visible {
+  outline: 2px solid var(--st-brand);
+  outline-offset: 1px;
+  border-radius: 3px;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .st-ref-link:hover {
+    color: var(--st-brand);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .st-ref-link {
+    transition: none;
+  }
+}
+
 .st-table thead th {
   padding: 10px 14px;
   color: var(--st-ink-2);

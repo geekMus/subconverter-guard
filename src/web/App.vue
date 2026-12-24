@@ -225,6 +225,8 @@ function handleVisibilityChange() {
 }
 
 const logPreset = ref<{ ip?: string; domain?: string; subId?: string; target?: string } | null>(null);
+const logTargetId = ref<number | null>(null);
+const subscriptionTargetKey = ref<string | null>(null);
 const blacklistRef = ref<InstanceType<typeof BlacklistView> | null>(null);
 const publicFocusSection = ref<"" | "shortlink" | "services">("");
 
@@ -563,6 +565,21 @@ function jumpToLogs(filter: { ip?: string; domain?: string; subId?: string; targ
   });
 }
 
+function openLogReference(id: number) {
+  requestLeave(() => {
+    logPreset.value = null;
+    logTargetId.value = id;
+    activeTab.value = "logs";
+  });
+}
+
+function openSubscriptionReference(key: string) {
+  requestLeave(() => {
+    subscriptionTargetKey.value = key;
+    activeTab.value = "subscriptions";
+  });
+}
+
 function handleConfigImported() {
   refreshOverview();
 }
@@ -711,8 +728,10 @@ onBeforeUnmount(() => {
             v-else-if="activeTab === 'logs'"
             key="logs"
             :preset-filter="logPreset"
+            :focus-log-id="logTargetId"
             :backends="pool?.items ?? []"
             @consume-preset="logPreset = null"
+            @consume-focus="logTargetId = null"
             @quick-ban="openQuickBan"
             @notify="notify"
           />
@@ -735,6 +754,8 @@ onBeforeUnmount(() => {
             key="blacklist"
             ref="blacklistRef"
             @open-add="openAddRule"
+            @open-log="openLogReference"
+            @open-subscription="openSubscriptionReference"
             @changed="refreshOverview"
             @notify="notify"
           />
@@ -742,6 +763,8 @@ onBeforeUnmount(() => {
           <SubscriptionsView
             v-else-if="activeTab === 'subscriptions'"
             key="subscriptions"
+            :focus-subscription-id="subscriptionTargetKey"
+            @consume-focus="subscriptionTargetKey = null"
             @quick-ban="openQuickBan"
             @notify="notify"
           />
