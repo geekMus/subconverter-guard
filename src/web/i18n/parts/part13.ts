@@ -144,7 +144,7 @@ export const part13: Record<string, string> = {
   "已发布名称：{name}": "Published name: {name}",
   "累计拉取 {count} 次 · 最近 {time}": "Fetched {count} times · last {time}",
   "已复制{format}地址": "Copied {format} address",
-  "当前未配置公开访问地址，显示相对路径；可在「公开页配置 → 更多设置 → 短链」中设置公开访问地址以拼接完整链接。": "No public base URL is configured, so relative paths are shown; set the public base URL in Public Page Settings → More Settings → Short Links to build full links.",
+  "当前未配置公开访问地址，显示相对路径；可在「公开服务配置 → 更多设置 → 短链」中设置公开访问地址以拼接完整链接。": "No public base URL is configured, so relative paths are shown; set the public base URL in Public Service Settings → More Settings → Short Links to build full links.",
   "使用 INI 地址作为 /sub 的 config 参数即可应用这些规则；发布并勾选「展示在公开页」后会出现在公开页远程配置的本站规则分组。": "Use the INI URL as the /sub config parameter to apply these rules; when published with Show on public page enabled, it appears in the Site Rules group of the public-page remote configuration.",
   "尚未保存草稿；保存并发布后会在这里生成 INI / YAML / LIST 地址。": "No saved draft yet; INI / YAML / LIST URLs will appear here after saving and publishing.",
   "预览生成结果": "Preview generated output",

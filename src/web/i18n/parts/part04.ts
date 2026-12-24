@@ -51,7 +51,7 @@ export const part04: Record<string, string> = {
   "保存分配设置": "Save Routing Settings",
   "保存分配与缓存设置失败：{error}": "Failed to save routing and cache settings: {error}",
   "保存告警配置失败：{error}": "Failed to save alert settings: {error}",
-  "保存公开页配置失败：{error}": "Failed to save public page settings: {error}",
+  "保存公开服务配置失败：{error}": "Failed to save public service settings: {error}",
   "保存聚合分组失败": "Failed to save aggregate group",
   "保存可识别的订阅响应原文并解析节点，相同内容会自动去重": "Store raw responses of recognized subscriptions and parse nodes; identical responses are deduplicated automatically",
   "保存名称": "Save Name",

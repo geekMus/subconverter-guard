@@ -120,8 +120,8 @@ const NAV_ITEMS = computed<NavItem[]>(() => [
   { key: "backends", label: t("后端"), group: t("转换"), icon: Server },
   { key: "converters", label: t("转换器"), group: t("转换"), icon: Boxes },
   { key: "rules", label: t("转换规则"), group: t("转换"), icon: ListChecks },
-  { key: "public", label: t("公开页配置"), group: t("转换"), icon: Globe },
   { key: "settings", label: t("设置"), group: t("系统"), icon: Settings },
+  { key: "public", label: t("公开服务配置"), group: t("系统"), icon: Globe },
   { key: "notifications", label: t("通知"), group: t("系统"), icon: Bell },
   { key: "system", label: t("安全与维护"), group: t("系统"), icon: Wrench },
 ]);

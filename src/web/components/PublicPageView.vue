@@ -23,6 +23,7 @@ import type { RemoteConfigItem, RemoteConfigTag, RuntimeSettings } from "@shared
 import type { UploadFile } from "element-plus";
 import {
   ArrowDown,
+  ArrowLeftRight,
   ArrowUp,
   Camera,
   ChevronDown,
@@ -31,7 +32,9 @@ import {
   FileJson,
   FolderPlus,
   Globe,
+  Layers,
   Link2,
+  ListChecks,
   Palette,
   Pencil,
   Plus,
@@ -60,7 +63,7 @@ import UiDialog from "./ui/UiDialog.vue";
 import UiPageLoading from "./ui/UiPageLoading.vue";
 import UiScrollArea from "./ui/UiScrollArea.vue";
 import UiSelect from "./ui/UiSelect.vue";
-import UiSwitch from "./ui/UiSwitch.vue";
+import UiStateSwitch from "./ui/UiStateSwitch.vue";
 
 const props = defineProps<{
   version?: string;
@@ -889,7 +892,7 @@ async function loadSettings() {
   } catch (err) {
     const message = err instanceof Error ? err.message : t("未知错误");
     loadError.value = message;
-    emit("notify", t("加载公开页配置失败：{reason}", { reason: message }), "err");
+    emit("notify", t("加载公开服务配置失败：{reason}", { reason: message }), "err");
   } finally {
     loadingSettings.value = false;
   }
@@ -1009,7 +1012,7 @@ async function save() {
     const saved = await api.saveSettings(settingsPayload());
     commitSettings(saved);
     applyBranding(saved);
-    emit("notify", t("公开页配置已保存并立即生效"), "ok");
+    emit("notify", t("公开服务配置已保存并立即生效"), "ok");
   } catch (err) {
     const message = err instanceof Error ? err.message : t("未知错误");
     const field = /远程配置/.test(message)
@@ -1629,13 +1632,13 @@ onMounted(() => {
       @reset="discardChanges"
     />
 
-    <UiPageLoading v-if="loadingSettings && !loaded" :label="t('正在加载公开页配置...')" />
+    <UiPageLoading v-if="loadingSettings && !loaded" :label="t('正在加载公开服务配置...')" />
 
     <div
       v-else-if="loadError && !loaded"
       class="st-card flex flex-col items-center gap-3 px-5 py-14 text-center"
     >
-      <p class="text-sm font-medium text-danger">{{ t("加载公开页配置失败：{error}", { error: loadError }) }}</p>
+      <p class="text-sm font-medium text-danger">{{ t("加载公开服务配置失败：{error}", { error: loadError }) }}</p>
       <UiButton @click="loadSettings" variant="quiet" size="sm">
         <RefreshCw class="h-3.5 w-3.5" />
         {{ t("重新加载") }}
@@ -1646,7 +1649,7 @@ onMounted(() => {
       <form id="public-page-form" class="st-settings-grid" @submit.prevent="save">
         <el-alert
           v-if="saveError"
-          :title="t('保存公开页配置失败：{error}', { error: saveError })"
+          :title="t('保存公开服务配置失败：{error}', { error: saveError })"
           type="error"
           :closable="false"
           show-icon
@@ -2058,79 +2061,131 @@ onMounted(() => {
                     </div>
                   </header>
                   <div class="st-more-switches">
-                    <div class="st-more-switch-row">
-                      <div class="min-w-0">
-                        <h5 class="st-settings-block-title">{{ t("公开转换页") }}</h5>
-                        <p class="st-settings-block-desc">
-                          {{ t("控制公开首页、/ui/* 资源与公开配置接口；关闭后这些入口统一返回 404，订阅转换接口不受影响。") }}
-                        </p>
-                      </div>
-                      <div class="st-more-switch-control">
-                        <span class="st-more-switch-state" :class="{ 'is-off': !form.publicPageEnabled }">
-                          {{ form.publicPageEnabled ? t("已开启") : t("已关闭") }}
+                    <article class="st-service-card st-service-card--page" :class="{ 'is-off': !form.publicPageEnabled }">
+                      <div class="st-service-card-main">
+                        <span class="st-service-card-icon" aria-hidden="true">
+                          <Globe class="h-4 w-4" />
                         </span>
-                        <UiSwitch v-model="form.publicPageEnabled" :label="t('启用公开转换页')" />
+                        <div class="min-w-0">
+                          <h5 class="st-service-card-title">{{ t("公开转换页") }}</h5>
+                          <p class="st-service-card-desc">
+                            {{ t("控制公开首页、/ui/* 资源与公开配置接口；关闭后这些入口统一返回 404，订阅转换接口不受影响。") }}
+                          </p>
+                        </div>
                       </div>
-                    </div>
-                    <div class="st-more-switch-row">
-                      <div class="min-w-0">
-                        <h5 class="st-settings-block-title">{{ t("订阅转换接口") }}</h5>
-                        <p class="st-settings-block-desc">
-                          {{ t("控制 /sub、/convert 等公开转换接口；关闭后这些接口以及依赖转换的短链入口均返回 404。") }}
-                        </p>
+                      <div class="st-service-card-foot">
+                        <div class="st-service-chips" aria-hidden="true">
+                          <code class="st-service-chip">/</code>
+                          <code class="st-service-chip">/ui/*</code>
+                        </div>
+                        <UiStateSwitch
+                          v-model="form.publicPageEnabled"
+                          :label="t('启用公开转换页')"
+                          :on-text="t('已开启')"
+                          :off-text="t('已关闭')"
+                        />
                       </div>
-                      <div class="st-more-switch-control">
-                        <span class="st-more-switch-state" :class="{ 'is-off': !form.publicConvertEnabled }">
-                          {{ form.publicConvertEnabled ? t("已开启") : t("已关闭") }}
+                    </article>
+                    <article class="st-service-card st-service-card--convert" :class="{ 'is-off': !form.publicConvertEnabled }">
+                      <div class="st-service-card-main">
+                        <span class="st-service-card-icon" aria-hidden="true">
+                          <ArrowLeftRight class="h-4 w-4" />
                         </span>
-                        <UiSwitch v-model="form.publicConvertEnabled" :label="t('启用订阅转换接口')" />
+                        <div class="min-w-0">
+                          <h5 class="st-service-card-title">{{ t("订阅转换接口") }}</h5>
+                          <p class="st-service-card-desc">
+                            {{ t("控制 /sub、/convert 等公开转换接口；关闭后这些接口以及依赖转换的短链入口均返回 404。") }}
+                          </p>
+                        </div>
                       </div>
-                    </div>
-                    <div class="st-more-switch-row">
-                      <div class="min-w-0">
-                        <h5 class="st-settings-block-title">{{ t("短链服务") }}</h5>
-                        <p class="st-settings-block-desc">
-                          {{ t("控制短链访问与公开短链创建；关闭后相关入口返回 404，已生成的短链记录仍会保留。") }}
-                        </p>
-                        <p v-if="form.shortLinkEnabled && !form.publicConvertEnabled" class="st-more-switch-warn" role="status">
-                          {{ t("订阅转换接口已关闭，短链服务暂不可用") }}
-                        </p>
+                      <div class="st-service-card-foot">
+                        <div class="st-service-chips" aria-hidden="true">
+                          <code class="st-service-chip">/sub</code>
+                          <code class="st-service-chip">/convert</code>
+                        </div>
+                        <UiStateSwitch
+                          v-model="form.publicConvertEnabled"
+                          :label="t('启用订阅转换接口')"
+                          :on-text="t('已开启')"
+                          :off-text="t('已关闭')"
+                        />
                       </div>
-                      <div class="st-more-switch-control">
-                        <span class="st-more-switch-state" :class="{ 'is-off': !form.shortLinkEnabled }">
-                          {{ form.shortLinkEnabled ? t("已开启") : t("已关闭") }}
+                    </article>
+                    <article class="st-service-card st-service-card--short" :class="{ 'is-off': !form.shortLinkEnabled, 'has-warning': form.shortLinkEnabled && !form.publicConvertEnabled }">
+                      <div class="st-service-card-main">
+                        <span class="st-service-card-icon" aria-hidden="true">
+                          <Link2 class="h-4 w-4" />
                         </span>
-                        <UiSwitch v-model="form.shortLinkEnabled" :label="t('启用短链服务')" />
+                        <div class="min-w-0">
+                          <h5 class="st-service-card-title">{{ t("短链服务") }}</h5>
+                          <p class="st-service-card-desc">
+                            {{ t("控制短链访问与公开短链创建；关闭后相关入口返回 404，已生成的短链记录仍会保留。") }}
+                          </p>
+                          <p v-if="form.shortLinkEnabled && !form.publicConvertEnabled" class="st-service-card-warn" role="status">
+                            {{ t("订阅转换接口已关闭，短链服务暂不可用") }}
+                          </p>
+                        </div>
                       </div>
-                    </div>
-                    <div class="st-more-switch-row">
-                      <div class="min-w-0">
-                        <h5 class="st-settings-block-title">{{ t("聚合订阅") }}</h5>
-                        <p class="st-settings-block-desc">
-                          {{ t("控制 /agg/* 私有聚合订阅链接；关闭后聚合订阅入口返回 404，订阅源与分组配置仍会保留。") }}
-                        </p>
+                      <div class="st-service-card-foot">
+                        <div class="st-service-chips" aria-hidden="true">
+                          <code class="st-service-chip">/d/*</code>
+                        </div>
+                        <UiStateSwitch
+                          v-model="form.shortLinkEnabled"
+                          :label="t('启用短链服务')"
+                          :on-text="t('已开启')"
+                          :off-text="t('已关闭')"
+                        />
                       </div>
-                      <div class="st-more-switch-control">
-                        <span class="st-more-switch-state" :class="{ 'is-off': !form.publicAggregationEnabled }">
-                          {{ form.publicAggregationEnabled ? t("已开启") : t("已关闭") }}
+                    </article>
+                    <article class="st-service-card st-service-card--agg" :class="{ 'is-off': !form.publicAggregationEnabled }">
+                      <div class="st-service-card-main">
+                        <span class="st-service-card-icon" aria-hidden="true">
+                          <Layers class="h-4 w-4" />
                         </span>
-                        <UiSwitch v-model="form.publicAggregationEnabled" :label="t('启用聚合订阅')" />
+                        <div class="min-w-0">
+                          <h5 class="st-service-card-title">{{ t("聚合订阅") }}</h5>
+                          <p class="st-service-card-desc">
+                            {{ t("控制 /agg/* 私有聚合订阅链接；关闭后聚合订阅入口返回 404，订阅源与分组配置仍会保留。") }}
+                          </p>
+                        </div>
                       </div>
-                    </div>
-                    <div class="st-more-switch-row">
-                      <div class="min-w-0">
-                        <h5 class="st-settings-block-title">{{ t("规则发布") }}</h5>
-                        <p class="st-settings-block-desc">
-                          {{ t("控制 /rules/* 规则配置与规则集发布链接；关闭后这些入口返回 404，已发布规则内容仍会保留。") }}
-                        </p>
+                      <div class="st-service-card-foot">
+                        <div class="st-service-chips" aria-hidden="true">
+                          <code class="st-service-chip">/agg/*</code>
+                        </div>
+                        <UiStateSwitch
+                          v-model="form.publicAggregationEnabled"
+                          :label="t('启用聚合订阅')"
+                          :on-text="t('已开启')"
+                          :off-text="t('已关闭')"
+                        />
                       </div>
-                      <div class="st-more-switch-control">
-                        <span class="st-more-switch-state" :class="{ 'is-off': !form.publicRulesEnabled }">
-                          {{ form.publicRulesEnabled ? t("已开启") : t("已关闭") }}
+                    </article>
+                    <article class="st-service-card st-service-card--rules" :class="{ 'is-off': !form.publicRulesEnabled }">
+                      <div class="st-service-card-main">
+                        <span class="st-service-card-icon" aria-hidden="true">
+                          <ListChecks class="h-4 w-4" />
                         </span>
-                        <UiSwitch v-model="form.publicRulesEnabled" :label="t('启用规则发布')" />
+                        <div class="min-w-0">
+                          <h5 class="st-service-card-title">{{ t("规则发布") }}</h5>
+                          <p class="st-service-card-desc">
+                            {{ t("控制 /rules/* 规则配置与规则集发布链接；关闭后这些入口返回 404，已发布规则内容仍会保留。") }}
+                          </p>
+                        </div>
                       </div>
-                    </div>
+                      <div class="st-service-card-foot">
+                        <div class="st-service-chips" aria-hidden="true">
+                          <code class="st-service-chip">/rules/*</code>
+                        </div>
+                        <UiStateSwitch
+                          v-model="form.publicRulesEnabled"
+                          :label="t('启用规则发布')"
+                          :on-text="t('已开启')"
+                          :off-text="t('已关闭')"
+                        />
+                      </div>
+                    </article>
                   </div>
                 </section>
 
@@ -2202,14 +2257,19 @@ onMounted(() => {
                         </p>
                       </div>
                     </div>
-                    <div class="st-more-switch-row st-more-switch-row--divided">
+                    <div class="st-inline-switch-row">
                       <div class="min-w-0">
                         <h5 class="st-settings-block-title">{{ t("访问自动续期") }}</h5>
                         <p class="st-settings-block-desc">
                           {{ t("每次有效访问都会把过期时间顺延为当前时间加上短链有效天数，例如只剩 1 天时访问会重新变成 90 天") }}
                         </p>
                       </div>
-                      <UiSwitch v-model="form.shortLinkSlidingRenewal" :label="t('访问自动续期')" />
+                      <UiStateSwitch
+                        v-model="form.shortLinkSlidingRenewal"
+                        :label="t('访问自动续期')"
+                        :on-text="t('已开启')"
+                        :off-text="t('已关闭')"
+                      />
                     </div>
                     <p class="st-hint">
                       {{ t("访问 /d/&lt;code&gt; 会直接走本站 /sub 的转换、防护、缓存和日志流程，日志里会同时记录短码与完整链接。") }}
@@ -2374,7 +2434,7 @@ onMounted(() => {
       :open="paletteDialogOpen"
       size="sm"
       :title="t('编辑预设色板')"
-      :description="t('这些颜色会显示在标签颜色弹层中，点击色块即可快速选用；修改在保存公开页配置后生效。')"
+      :description="t('这些颜色会显示在标签颜色弹层中，点击色块即可快速选用；修改在保存公开服务配置后生效。')"
       @update:open="(value) => !value && closePaletteDialog()"
     >
       <div class="st-tag-palette-editor">
@@ -2733,62 +2793,76 @@ onMounted(() => {
 </template>
 
 <style scoped>
+.st-more-settings {
+  overflow: hidden;
+}
 .st-more-settings-head {
   flex-wrap: wrap;
-  gap: 10px;
+  gap: 12px;
+  padding: 16px 18px;
   border-bottom: 0;
+  background: linear-gradient(135deg, color-mix(in srgb, var(--st-brand) 8%, var(--st-bg)) 0%, var(--st-bg) 55%);
+}
+.st-more-settings-head .st-head-icon {
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
 }
 .st-more-settings-title {
   display: flex;
-  flex: 1 1 180px;
+  flex: 1 1 220px;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px 10px;
+  gap: 8px 12px;
   min-width: 0;
 }
 .st-more-settings-desc {
-  margin: 1px 0 0;
+  margin: 2px 0 0;
   color: var(--st-ink-3);
-  font-size: 11.5px;
+  font-size: 12px;
   line-height: 1.45;
 }
 .st-more-settings-status {
   flex: none;
+  font-weight: 600;
 }
 .st-more-settings-toggle.el-button.st-btn {
   flex: none;
-  min-height: 32px;
+  min-height: 34px;
+  padding: 0 14px;
+  border-radius: 999px;
 }
 .st-more-settings-body {
   display: flex;
   flex-direction: column;
-  gap: 16px;
-  padding: 16px;
+  gap: 12px;
+  padding: 12px;
   border-top: 1px solid var(--st-line);
+  background: var(--st-bg-soft);
 }
 .st-more-block {
   min-width: 0;
-}
-.st-more-block + .st-more-block {
-  padding-top: 16px;
-  border-top: 1px solid var(--st-line);
+  padding: 14px;
+  border: 1px solid var(--st-line);
+  border-radius: 12px;
+  background: var(--st-bg);
 }
 .st-more-block-head {
   display: flex;
   align-items: flex-start;
-  gap: 9px;
+  gap: 10px;
   min-width: 0;
 }
 .st-more-block-head .st-head-icon {
-  width: 24px;
-  height: 24px;
-  border-radius: 7px;
+  width: 26px;
+  height: 26px;
+  border-radius: 8px;
 }
 .st-more-block-head h4 {
   margin: 0;
   color: var(--st-ink);
   font-family: var(--st-font-display);
-  font-size: 13.5px;
+  font-size: 14px;
   font-weight: 650;
   line-height: 1.35;
 }
@@ -2802,48 +2876,130 @@ onMounted(() => {
   margin-top: 12px;
 }
 .st-more-switches {
-  margin-top: 6px;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr));
+  gap: 10px;
+  margin-top: 14px;
 }
-.st-more-switch-row {
+.st-service-card {
+  --service-accent: var(--st-brand);
   display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: 14px;
+  border: 1px solid var(--st-line);
+  border-radius: 12px;
+  background: var(--st-bg-soft);
+  transition:
+    border-color var(--st-t-fast) var(--st-ease),
+    background var(--st-t-fast) var(--st-ease);
+}
+.st-service-card--convert { --service-accent: var(--st-ok); }
+.st-service-card--short { --service-accent: var(--st-warn); }
+.st-service-card--agg { --service-accent: var(--st-violet); }
+.st-service-card--rules { --service-accent: var(--st-cyan); }
+@media (hover: hover) and (pointer: fine) {
+  .st-service-card:hover {
+    border-color: color-mix(in srgb, var(--service-accent) 35%, var(--st-line));
+  }
+}
+.st-service-card.is-off {
+  background: var(--st-bg);
+}
+.st-service-card.has-warning {
+  border-color: color-mix(in srgb, var(--st-warn) 42%, var(--st-line));
+}
+.st-service-card-main {
+  display: flex;
+  flex: 1 1 auto;
   align-items: flex-start;
-  justify-content: space-between;
-  gap: 16px;
-  padding: 12px 0;
+  gap: 10px;
+  min-width: 0;
 }
-.st-more-switch-row + .st-more-switch-row,
-.st-more-switch-row--divided {
-  border-top: 1px solid var(--st-line);
-}
-.st-more-switch-row:last-child {
-  padding-bottom: 0;
-}
-.st-more-switch-row--divided {
-  margin-top: 4px;
-}
-.st-more-switch-control {
-  display: flex;
+.st-service-card-icon {
+  display: grid;
   flex: none;
-  align-items: center;
-  gap: 8px;
-  padding-top: 1px;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--service-accent) 13%, var(--st-bg-soft));
+  color: var(--service-accent);
+  transition:
+    background var(--st-t-fast) var(--st-ease),
+    color var(--st-t-fast) var(--st-ease);
 }
-.st-more-switch-state {
-  color: var(--st-ok);
-  font-size: 11.5px;
-  font-weight: 550;
-  white-space: nowrap;
-}
-.st-more-switch-state.is-off {
+.st-service-card.is-off .st-service-card-icon {
+  background: var(--st-bg-soft);
   color: var(--st-ink-3);
 }
-.st-more-switch-warn {
+.st-service-card-title {
+  margin: 0;
+  color: var(--st-ink);
+  font-family: var(--st-font-display);
+  font-size: 13px;
+  font-weight: 650;
+  line-height: 1.4;
+}
+.st-service-card.is-off .st-service-card-title {
+  color: var(--st-ink-2);
+}
+.st-service-card-desc {
   margin: 4px 0 0;
-  color: var(--st-warn);
+  color: var(--st-ink-3);
   font-size: 11.5px;
+  line-height: 1.55;
+}
+.st-service-card-warn {
+  margin: 6px 0 0;
+  color: var(--st-warn);
+  font-size: 11px;
   line-height: 1.45;
 }
-.st-brand-editor {
+.st-service-card-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: auto;
+  padding-top: 12px;
+  border-top: 1px dashed var(--st-line);
+}
+.st-service-chips {
+  display: flex;
+  flex: 1 1 auto;
+  flex-wrap: wrap;
+  gap: 4px;
+  min-width: 0;
+}
+.st-service-chip {
+  padding: 1px 6px;
+  border: 1px solid var(--st-line);
+  border-radius: 5px;
+  background: var(--st-bg);
+  color: var(--st-ink-3);
+  font-family: var(--st-font-mono);
+  font-size: 10.5px;
+  line-height: 1.55;
+}
+.st-service-card.is-off .st-service-chip {
+  background: var(--st-bg-soft);
+  opacity: 0.8;
+}
+.st-inline-switch-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-top: 14px;
+  padding: 12px 14px;
+  border: 1px solid var(--st-line);
+  border-radius: 10px;
+  background: var(--st-bg-soft);
+}
+.st-inline-switch-row + .st-hint {
+  margin-top: 10px;
+}.st-brand-editor {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
   gap: 14px;
@@ -3928,16 +4084,18 @@ onMounted(() => {
 @media (max-width: 639px) {
   .st-more-settings-head {
     row-gap: 8px;
+    padding: 14px 12px;
   }
   .st-more-settings-toggle.el-button.st-btn {
     min-height: 36px;
   }
   .st-more-settings-body {
-    gap: 12px;
-    padding: 12px;
+    gap: 10px;
+    padding: 8px;
   }
-  .st-more-block + .st-more-block {
-    padding-top: 12px;
+  .st-more-block {
+    padding: 12px;
+    border-radius: 10px;
   }
   .st-more-block-head h4 {
     font-size: 14px;
@@ -3945,9 +4103,16 @@ onMounted(() => {
   .st-more-block-body {
     margin-top: 10px;
   }
-  .st-more-switch-row {
+  .st-more-switches {
+    grid-template-columns: 1fr;
+    gap: 8px;
+  }
+  .st-service-card {
+    padding: 12px;
+  }
+  .st-inline-switch-row {
     gap: 12px;
-    padding: 12px 0;
+    padding: 10px 12px;
   }
   .st-rc-panel {
     max-height: clamp(460px, 68dvh, 660px);
