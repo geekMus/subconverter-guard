@@ -142,11 +142,6 @@ export function targetOptionGroups(): TargetOptionGroup[] {
   return groups.filter((group) => group.options.length > 0);
 }
 
-/** 显示最终写入 /sub 的真实参数，便于核对客户端与 target 的对应关系。 */
-export function targetParamLabel(option: TargetOption): string {
-  return option.ver ? `target=${option.target}&ver=${option.ver}` : `target=${option.target}`;
-}
-
 export function createDefaultForm(): ConverterForm {
   return {
     sourceSubUrl: "",

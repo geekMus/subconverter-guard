@@ -29,7 +29,6 @@ import {
   createDefaultForm,
   parseSubPath,
   targetOptionGroups,
-  targetParamLabel,
   validateConverterForm,
   type ConverterForm,
 } from "./converter";
@@ -635,10 +634,7 @@ onMounted(async () => {
                         :label="option.label"
                         :value="option.key"
                       >
-                        <span class="pub-target-option">
-                          <span class="pub-target-option__label">{{ option.label }}</span>
-                          <code class="pub-target-option__param">{{ targetParamLabel(option) }}</code>
-                        </span>
+                        <span class="pub-target-option__label">{{ option.label }}</span>
                       </el-option>
                     </el-option-group>
                   </el-select>
