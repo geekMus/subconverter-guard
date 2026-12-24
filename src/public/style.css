@@ -727,7 +727,8 @@ html.pub-textarea-resizing body {
   min-width: 0;
 }
 
-.pub-select-popper .el-select-dropdown__item > .pub-remote-option {
+.pub-select-popper .el-select-dropdown__item > .pub-remote-option,
+.pub-select-popper .el-select-dropdown__item > .pub-target-option {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -735,12 +736,7 @@ html.pub-textarea-resizing body {
   min-width: 0;
 }
 
-.pub-remote-option__label {
-  min-width: 0;
-  line-height: 1.5;
-  overflow-wrap: anywhere;
-}
-
+.pub-remote-option__label,
 .pub-target-option__label {
   min-width: 0;
   line-height: 1.5;
@@ -769,7 +765,8 @@ html.pub-textarea-resizing body {
   white-space: nowrap;
 }
 
-.pub-remote-selected {
+.pub-remote-selected,
+.pub-target-selected {
   display: flex;
   align-items: center;
   gap: 6px;
@@ -777,14 +774,16 @@ html.pub-textarea-resizing body {
   width: 100%;
 }
 
-.pub-remote-selected__label {
+.pub-remote-selected__label,
+.pub-target-selected__label {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.pub-remote-selected .pub-remote-tag {
+.pub-remote-selected .pub-remote-tag,
+.pub-target-selected .pub-remote-tag {
   height: 16px;
   padding: 0 5px;
   font-size: 9.5px;

@@ -142,7 +142,6 @@ export const publicEnglishMessages: Record<string, string> = {
   "Surge 转换时剔除不支持的协议节点": "Drop unsupported protocol nodes for Surge conversion",
   "VLESS 节点 UDP 游戏 / 语音": "VLESS nodes for UDP gaming / voice",
   "排除名称匹配的节点，支持正则表达式；多个关键词用 | 分隔，留空则不排除。": "Exclude nodes whose names match, regex supported; separate multiple keywords with |; leave blank to exclude none.",
-  "自动判断": "Auto-detect",
   "主流客户端": "Popular clients",
   "其他客户端": "Other clients",
   "节点链接格式": "Node link formats",

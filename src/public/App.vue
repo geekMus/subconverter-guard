@@ -28,6 +28,7 @@ import {
   buildSubPath,
   createDefaultForm,
   parseSubPath,
+  TARGET_OPTIONS,
   targetOptionGroups,
   validateConverterForm,
   type ConverterForm,
@@ -228,6 +229,12 @@ function remoteTagsForValue(value: unknown): RemoteConfigTag[] {
     if (option) return option.tags ?? [];
   }
   return [];
+}
+const targetTagsByKey = computed(
+  () => new Map(TARGET_OPTIONS.map((option) => [option.key, option.tags ?? []])),
+);
+function targetTagsForValue(value: unknown): RemoteConfigTag[] {
+  return targetTagsByKey.value.get(String(value ?? "")) ?? [];
 }
 const advancedActiveCount = computed(() => {
   let count = 0;
@@ -619,6 +626,21 @@ onMounted(async () => {
                     @visible-change="targetMenuOpen = $event"
                     @change="blurSelectAfterPick(targetSelectRef)"
                   >
+                    <template #label="{ label, value }">
+                      <span class="pub-target-selected">
+                        <span class="pub-target-selected__label">{{ label }}</span>
+                        <span v-if="targetTagsForValue(value).length" class="pub-remote-tags">
+                          <span
+                            v-for="(tag, tagIndex) in targetTagsForValue(value)"
+                            :key="`${tagIndex}-${tag.text}`"
+                            class="pub-remote-tag"
+                            :style="tagStyle(tag.color)"
+                          >
+                            {{ tag.text }}
+                          </span>
+                        </span>
+                      </span>
+                    </template>
                     <el-option-group
                       v-for="group in targetGroups"
                       :key="group.key"
@@ -630,7 +652,19 @@ onMounted(async () => {
                         :label="option.label"
                         :value="option.key"
                       >
-                        <span class="pub-target-option__label">{{ option.label }}</span>
+                        <span class="pub-target-option">
+                          <span class="pub-target-option__label">{{ option.label }}</span>
+                          <span v-if="option.tags?.length" class="pub-remote-tags">
+                            <span
+                              v-for="(tag, tagIndex) in option.tags"
+                              :key="`${tagIndex}-${tag.text}`"
+                              class="pub-remote-tag"
+                              :style="tagStyle(tag.color)"
+                            >
+                              {{ tag.text }}
+                            </span>
+                          </span>
+                        </span>
                       </el-option>
                     </el-option-group>
                   </el-select>

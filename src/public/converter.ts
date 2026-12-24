@@ -1,4 +1,5 @@
 import { t } from "@shared/i18n";
+import type { RemoteConfigTag } from "@shared/types";
 export interface ConverterForm {
   sourceSubUrl: string;
   targetKey: string;
@@ -27,7 +28,7 @@ export interface ConverterForm {
   singboxIpv6: boolean;
 }
 
-export type TargetGroupKey = "auto" | "popular" | "legacy" | "format";
+export type TargetGroupKey = "popular" | "legacy" | "format";
 
 export interface TargetOption {
   key: string;
@@ -37,6 +38,8 @@ export interface TargetOption {
   /** 其他指向同一选项的 ver 值（如 Surge 6 沿用 ver=5 的输出格式）。 */
   altVers?: string[];
   group: TargetGroupKey;
+  /** 可选彩色标签，样式与远程配置标签一致。 */
+  tags?: RemoteConfigTag[];
 }
 
 export const TARGET_OPTIONS: TargetOption[] = [
@@ -45,8 +48,11 @@ export const TARGET_OPTIONS: TargetOption[] = [
     get label() {
       return t("自动判断客户端");
     },
+    get tags() {
+      return [{ text: t("推荐"), color: "#2563eb" }];
+    },
     target: "auto",
-    group: "auto",
+    group: "popular",
   },
   { key: "clash", label: "Clash / Mihomo / Verge / Stash", target: "clash", group: "popular" },
   { key: "singbox", label: "Sing-Box / Hiddify / Karing", target: "singbox", group: "popular" },
@@ -127,10 +133,9 @@ export interface TargetOptionGroup {
   options: TargetOption[];
 }
 
-/** 将生成类型按定位分组，供公开页下拉分组展示；同 target 的客户端已合并到同一项。 */
+/** 将生成类型按定位分组，供公开页下拉分组展示；自动判断客户端位于主流客户端分组首位，同 target 的客户端已合并到同一项。 */
 export function targetOptionGroups(): TargetOptionGroup[] {
   const groups: TargetOptionGroup[] = [
-    { key: "auto", label: t("自动判断"), options: [] },
     { key: "popular", label: t("主流客户端"), options: [] },
     { key: "legacy", label: t("其他客户端"), options: [] },
     { key: "format", label: t("节点链接格式"), options: [] },
