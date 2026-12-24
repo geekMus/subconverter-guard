@@ -136,5 +136,6 @@ export const part05: Record<string, string> = {
   "访问 /sub 或短链 /d/<code> 后，处理记录会显示在这里。": "After accessing /sub or a short link /d/<code>, processing records will appear here.",
   "访问防护": "Access Protection",
   "访问续期": "Renew on Access",
-  "放弃未保存的修改？": "Discard unsaved changes?"
+  "放弃未保存的修改？": "Discard unsaved changes?",
+  "输入管理密码以进入控制台": "Enter the admin password to continue"
 };
