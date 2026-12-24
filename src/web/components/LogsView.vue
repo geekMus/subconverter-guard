@@ -121,46 +121,73 @@ const logColumns = computed<DataTableColumn<RequestLogRecord>[]>(() => [
   {
     key: "time",
     label: t("时间"),
-    width: 144,
-    tabletWidth: 118,
+    width: 128,
+    tabletWidth: 112,
     tdClass: "mono text-[11.5px] whitespace-nowrap text-ink-3",
     mobileWidth: 76,
   },
-  { key: "ip", label: t("客户端 IP"), tdClass: "whitespace-nowrap", minWidth: 128, tabletMinWidth: 114, mobileWidth: 88 },
-  { key: "status", label: t("处理结果"), tdClass: "whitespace-nowrap", width: 122, tabletWidth: 108, mobileWidth: 104 },
+  {
+    key: "ip",
+    label: t("客户端 IP"),
+    tdClass: "min-w-0",
+    minWidth: 120,
+    tabletMinWidth: 112,
+    mobileWidth: 88,
+  },
+  {
+    key: "status",
+    label: t("处理结果"),
+    tdClass: "whitespace-nowrap",
+    width: 188,
+    tabletWidth: 188,
+    mobileWidth: 104,
+  },
   {
     key: "requestUrl",
     label: t("请求地址"),
-    minWidth: 190,
-    tabletMinWidth: 160,
+    minWidth: 156,
+    tabletMinWidth: 136,
     thClass: "hidden md:table-cell",
-    tdClass: "hidden max-w-[380px] md:table-cell",
+    tdClass: "hidden min-w-0 md:table-cell",
   },
-  { key: "subIds", label: t("订阅 ID"), thClass: "hidden 2xl:table-cell", tdClass: "hidden max-w-[160px] 2xl:table-cell" },
+  {
+    key: "subIds",
+    label: t("订阅 ID"),
+    minWidth: 150,
+    thClass: "hidden min-[1680px]:table-cell",
+    tdClass: "hidden min-w-0 min-[1680px]:table-cell",
+  },
   {
     key: "subUrl",
     label: t("上游订阅地址"),
-    minWidth: 146,
-    tabletMinWidth: 126,
-    thClass: "hidden lg:table-cell",
-    tdClass: "hidden max-w-[240px] lg:table-cell",
+    minWidth: 208,
+    thClass: "hidden xl:table-cell",
+    tdClass: "hidden min-w-0 xl:table-cell",
   },
   {
     key: "target",
     label: t("格式"),
-    width: 84,
-    thClass: "hidden xl:table-cell",
-    tdClass: "mono hidden whitespace-nowrap text-ink-2 xl:table-cell",
+    width: 80,
+    thClass: "hidden min-[1440px]:table-cell",
+    tdClass: "mono hidden whitespace-nowrap text-ink-2 min-[1440px]:table-cell",
   },
   {
     key: "latency",
     label: t("耗时"),
     align: "right",
-    width: 78,
-    thClass: "hidden xl:table-cell",
-    tdClass: "mono hidden whitespace-nowrap text-ink-2 xl:table-cell",
+    width: 88,
+    thClass: "hidden min-[1440px]:table-cell",
+    tdClass: "mono hidden whitespace-nowrap text-ink-2 min-[1440px]:table-cell",
   },
-  { key: "actions", label: t("操作"), align: "right", fixed: "right", tdClass: "whitespace-nowrap", width: 92 },
+  {
+    key: "actions",
+    label: t("操作"),
+    align: "right",
+    fixed: "right",
+    tdClass: "whitespace-nowrap",
+    width: 172,
+    tabletWidth: 172,
+  },
 ]);
 
 const actionOptions = computed(() => [
@@ -657,6 +684,7 @@ onBeforeUnmount(() => {
         fill
         clickable-rows
         row-class="group"
+        column-resize-key="logs"
         @row-click="openDetail"
       >
         <template #cell-time="{ row }">
@@ -664,10 +692,10 @@ onBeforeUnmount(() => {
           <span class="hidden sm:inline">{{ formatTime(row.ts) }}</span>
         </template>
         <template #cell-ip="{ row }">
-          <div class="mono whitespace-nowrap text-[12.5px] font-medium text-ink">{{ row.clientIp }}</div>
+          <div class="mono break-all text-[12.5px] font-medium text-ink">{{ row.clientIp }}</div>
           <div
             v-if="ipGeoText(row.clientIp)"
-            class="mt-0.5 max-w-[220px] truncate text-[11px] text-ink-3"
+            class="mt-0.5 truncate text-[11px] text-ink-3"
             :title="ipGeoText(row.clientIp)"
           >
             {{ ipGeoText(row.clientIp) }}
@@ -675,7 +703,11 @@ onBeforeUnmount(() => {
         </template>
         <template #cell-status="{ row }">
           <div class="st-table-status">
-            <el-tag class="st-pill st-pill--dot" :class="ACTION_META[row.action].className">
+            <el-tag
+              class="st-pill st-pill--dot"
+              :class="ACTION_META[row.action].className"
+              :title="ACTION_META[row.action].label + ' ' + row.statusCode"
+            >
               {{ ACTION_META[row.action].label }}
               <span class="mono font-normal opacity-70">{{ row.statusCode }}</span>
             </el-tag>
@@ -730,22 +762,26 @@ onBeforeUnmount(() => {
         <template #cell-latency="{ row }">{{ formatLatencyMs(row.latencyMs) }}</template>
         <template #cell-actions="{ row }">
           <div class="st-table-cell-actions">
-            <el-button
+            <UiButton
+              variant="ghost"
+              size="sm"
               :title="t('查看详情')"
               :aria-label="t('查看详情')"
-              class="st-el-icon-btn"
               @click.stop="openDetail(row)"
             >
               <Eye class="h-3.5 w-3.5" />
-            </el-button>
-            <el-button
+              {{ t("详情") }}
+            </UiButton>
+            <UiButton
+              variant="danger-quiet"
+              size="sm"
               :title="t('将该 IP 加入黑名单')"
               :aria-label="t('将该 IP 加入黑名单')"
-              class="st-el-icon-btn st-el-icon-btn--danger"
               @click.stop="emit('quickBan', { type: 'ip', pattern: row.clientIp, reason: t('来自日志 #{id}', { id: row.id }) })"
             >
               <ShieldBan class="h-3.5 w-3.5" />
-            </el-button>
+              {{ t("拉黑") }}
+            </UiButton>
           </div>
         </template>
         <template #mobile="{ row }">

@@ -20,6 +20,7 @@ const props = withDefaults(
     maxHeight?: string | number;
     expandedRowKeys?: Array<string | number>;
     fill?: boolean;
+    columnResizeKey?: string;
   }>(),
   {
     loading: false,
@@ -33,6 +34,7 @@ const props = withDefaults(
     maxHeight: undefined,
     expandedRowKeys: undefined,
     fill: false,
+    columnResizeKey: "",
   },
 );
 
@@ -117,6 +119,9 @@ function columnVisibleAt(column: DataTableColumn<T>, width: number): boolean {
       return true;
     }
   }
+  for (const match of classes.matchAll(/(?:^|\s)min-\[(\d+)px\]:table-cell(?=\s|$)/g)) {
+    if (width >= Number(match[1])) return true;
+  }
   return false;
 }
 
@@ -124,25 +129,80 @@ const visibleColumns = computed(() =>
   props.columns.filter((column) => columnVisibleAt(column, viewportWidth.value)),
 );
 
-const displayColumns = computed<DataTableColumn<T>[]>(() =>
-  visibleColumns.value.map((column) => {
+const resizeMode = computed<"desktop" | "tablet">(() => (viewportWidth.value <= 1279 ? "tablet" : "desktop"));
+const columnWidths = ref<Record<string, number>>({});
+
+function columnWidthStorageKey(): string {
+  return `sg_table_col_widths:${props.columnResizeKey}:${resizeMode.value}`;
+}
+
+function loadColumnWidths() {
+  if (typeof window === "undefined" || !props.columnResizeKey) {
+    columnWidths.value = {};
+    return;
+  }
+  try {
+    const raw = window.localStorage.getItem(columnWidthStorageKey());
+    if (!raw) {
+      columnWidths.value = {};
+      return;
+    }
+    const parsed: unknown = JSON.parse(raw);
+    const next: Record<string, number> = {};
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+      for (const [key, value] of Object.entries(parsed as Record<string, unknown>)) {
+        if (typeof value === "number" && Number.isFinite(value) && value >= 48) {
+          next[key] = Math.round(value);
+        }
+      }
+    }
+    columnWidths.value = next;
+  } catch {
+    columnWidths.value = {};
+  }
+}
+
+function persistColumnWidths(next: Record<string, number>) {
+  if (typeof window === "undefined" || !props.columnResizeKey) return;
+  try {
+    window.localStorage.setItem(columnWidthStorageKey(), JSON.stringify(next));
+  } catch {
+    // localStorage 不可用时仅本次生效
+  }
+}
+
+function onHeaderDragEnd(newWidth: number, _oldWidth: number, column: { property?: string | null }) {
+  const key = column.property;
+  if (!key || !Number.isFinite(newWidth)) return;
+  const width = Math.max(48, Math.round(newWidth));
+  if (columnWidths.value[key] === width) return;
+  const next = { ...columnWidths.value, [key]: width };
+  columnWidths.value = next;
+  persistColumnWidths(next);
+}
+
+const displayColumns = computed<DataTableColumn<T>[]>(() => {
+  const savedWidths = columnWidths.value;
+  return visibleColumns.value.map((column) => {
+    let next = column;
     if (viewportWidth.value <= 639) {
-      return {
+      next = {
         ...column,
         width: column.mobileWidth ?? column.width,
         minWidth: column.mobileMinWidth ?? column.minWidth,
       };
-    }
-    if (viewportWidth.value <= 1023) {
-      return {
+    } else if (viewportWidth.value <= 1279) {
+      next = {
         ...column,
         width: column.tabletWidth ?? column.width,
         minWidth: column.tabletMinWidth ?? column.minWidth,
       };
     }
-    return column;
-  }),
-);
+    const saved = savedWidths[column.key];
+    if (saved) return { ...next, width: saved, minWidth: undefined };
+    return next;
+  });
+});
 
 function rowKeyOf(row: T): string {
   const raw = typeof row === "object" && row !== null ? toRaw(row) : null;
@@ -163,6 +223,7 @@ const expandedKeys = computed<string[]>(() =>
 
 const tableRef = ref<{
   toggleRowExpansion: (row: T, expanded?: boolean) => void;
+  doLayout?: () => void;
 } | null>(null);
 
 async function syncExpandedRows() {
@@ -181,6 +242,15 @@ watch(
     void syncExpandedRows();
   },
   { immediate: true, deep: true, flush: "post" },
+);
+
+watch(
+  [() => props.columnResizeKey, resizeMode],
+  () => {
+    loadColumnWidths();
+    void nextTick(() => tableRef.value?.doLayout?.());
+  },
+  { immediate: true, flush: "post" },
 );
 
 watch(
@@ -258,10 +328,13 @@ function onRowClick(row: T) {
       :row-key="rowKeyOf"
       :height="tableHeight"
       :max-height="maxHeight"
+      border
+      allow-drag-last-column
       scrollbar-always-on
       :empty-text="emptyLabel"
       :row-class-name="rowClassFor"
       :class="['st-data-table__table', tableClass]"
+      @header-dragend="onHeaderDragEnd"
       @row-click="onRowClick"
     >
       <el-table-column

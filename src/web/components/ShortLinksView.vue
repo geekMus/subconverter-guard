@@ -55,32 +55,52 @@ const STATUS_FILTERS = computed(() => [
 ]);
 
 const columns = computed<DataTableColumn<ShortLinkRecord>[]>(() => [
-  { key: "code", label: t("短链"), minWidth: 190, tabletMinWidth: 160, mobileMinWidth: 160 },
+  {
+    key: "code",
+    label: t("短链"),
+    minWidth: 200,
+    tabletMinWidth: 176,
+    mobileMinWidth: 160,
+  },
   {
     key: "target",
     label: t("对应转换链接"),
-    minWidth: 230,
-    tabletMinWidth: 170,
+    minWidth: 240,
+    tabletMinWidth: 180,
     thClass: "hidden md:table-cell",
-    tdClass: "hidden max-w-[340px] md:table-cell",
+    tdClass: "hidden min-w-0 md:table-cell",
   },
-  { key: "status", label: t("状态"), width: 136, tabletWidth: 126, mobileWidth: 96 },
+  {
+    key: "status",
+    label: t("状态"),
+    width: 152,
+    tabletWidth: 152,
+    mobileWidth: 96,
+  },
   {
     key: "expiry",
     label: t("到期时间"),
-    width: 172,
-    tabletWidth: 150,
-    thClass: "hidden lg:table-cell",
-    tdClass: "hidden whitespace-nowrap lg:table-cell",
+    width: 176,
+    tabletWidth: 160,
+    thClass: "hidden xl:table-cell",
+    tdClass: "hidden whitespace-nowrap xl:table-cell",
   },
   {
     key: "access",
     label: t("访问"),
-    width: 118,
-    thClass: "hidden xl:table-cell",
-    tdClass: "hidden whitespace-nowrap xl:table-cell",
+    width: 144,
+    thClass: "hidden min-[1440px]:table-cell",
+    tdClass: "hidden whitespace-nowrap min-[1440px]:table-cell",
   },
-  { key: "actions", label: t("操作"), align: "right", fixed: "right", width: 152, tabletWidth: 148, mobileWidth: 86 },
+  {
+    key: "actions",
+    label: t("操作"),
+    align: "right",
+    fixed: "right",
+    width: 178,
+    tabletWidth: 176,
+    mobileWidth: 86,
+  },
 ]);
 
 const settings = ref<RuntimeSettings | null>(null);
@@ -560,6 +580,7 @@ onBeforeUnmount(() => {
           fill
           clickable-rows
           row-class="group"
+          column-resize-key="shortlinks"
           @row-click="openDetail"
         >
           <template #cell-code="{ row }">
@@ -589,7 +610,7 @@ onBeforeUnmount(() => {
                 :label="row.enabled ? t('禁用短链') : t('启用短链')"
                 @update:model-value="toggleLink(row)"
               />
-              <el-tag class="st-pill st-pill--dot" :class="statusClass(row)">{{ statusLabel(row) }}</el-tag>
+              <el-tag class="st-pill st-pill--dot" :class="statusClass(row)" :title="statusLabel(row)">{{ statusLabel(row) }}</el-tag>
             </div>
           </template>
           <template #cell-expiry="{ row }">
@@ -607,32 +628,23 @@ onBeforeUnmount(() => {
               <UiButton
                 variant="ghost"
                 size="sm"
-                class="st-copy-compact"
-                :class="{ 'is-copied': isCopied(shortCopyKey(row)) }"
-                :title="isCopied(shortCopyKey(row)) ? t('已复制短链') : t('复制短链')"
-                :aria-label="isCopied(shortCopyKey(row)) ? t('已复制短链') : t('复制短链')"
-                @click.stop="copyShortLink(row)"
-              >
-                <Check v-if="isCopied(shortCopyKey(row))" class="h-3.5 w-3.5" />
-                <Copy v-else class="h-3.5 w-3.5" />
-                {{ isCopied(shortCopyKey(row)) ? t("已复制") : t("复制") }}
-              </UiButton>
-              <el-button
-                class="st-el-icon-btn"
                 :title="t('查看详情')"
                 :aria-label="t('查看详情')"
                 @click.stop="openDetail(row)"
               >
                 <Eye class="h-3.5 w-3.5" />
-              </el-button>
-              <el-button
-                class="st-el-icon-btn st-el-icon-btn--danger"
+                {{ t("详情") }}
+              </UiButton>
+              <UiButton
+                variant="danger-quiet"
+                size="sm"
                 :title="t('删除短链')"
                 :aria-label="t('删除短链')"
                 @click.stop="requestDelete(row)"
               >
                 <Trash2 class="h-3.5 w-3.5" />
-              </el-button>
+                {{ t("删除") }}
+              </UiButton>
             </div>
           </template>
           <template #mobile="{ row }">
@@ -672,26 +684,15 @@ onBeforeUnmount(() => {
                 </span>
                 <div class="st-mcard-actions">
                   <UiButton
-                    variant="ghost"
+                    variant="danger-quiet"
                     size="sm"
-                    class="st-copy-compact"
-                    :class="{ 'is-copied': isCopied(shortCopyKey(row)) }"
-                    :title="isCopied(shortCopyKey(row)) ? t('已复制短链') : t('复制短链')"
-                    :aria-label="isCopied(shortCopyKey(row)) ? t('已复制短链') : t('复制短链')"
-                    @click.stop="copyShortLink(row)"
-                  >
-                    <Check v-if="isCopied(shortCopyKey(row))" class="h-3.5 w-3.5" />
-                    <Copy v-else class="h-3.5 w-3.5" />
-                    {{ isCopied(shortCopyKey(row)) ? t("已复制") : t("复制") }}
-                  </UiButton>
-                  <el-button
-                    class="st-el-icon-btn st-el-icon-btn--danger"
                     :title="t('删除短链')"
                     :aria-label="t('删除短链')"
                     @click="requestDelete(row)"
                   >
-                    <Trash2 class="h-4 w-4" />
-                  </el-button>
+                    <Trash2 class="h-3.5 w-3.5" />
+                    {{ t("删除") }}
+                  </UiButton>
                 </div>
               </template>
             </MobileCard>

@@ -32,30 +32,54 @@ const deleting = ref(false);
 const togglingIds = reactive(new Set<number>());
 
 const ruleColumns = computed<DataTableColumn<BlacklistEntry>[]>(() => [
-  { key: "rule", label: t("规则"), tdClass: "min-w-0", minWidth: 230, mobileMinWidth: 160 },
+  {
+    key: "rule",
+    label: t("规则"),
+    tdClass: "min-w-0",
+    minWidth: 210,
+    tabletMinWidth: 190,
+    mobileMinWidth: 160,
+  },
   {
     key: "reason",
     label: t("备注"),
-    minWidth: 180,
+    minWidth: 160,
+    tabletMinWidth: 150,
     thClass: "hidden lg:table-cell",
-    tdClass: "hidden max-w-[220px] truncate text-ink-2 lg:table-cell",
+    tdClass: "hidden min-w-0 text-ink-2 lg:table-cell",
   },
   {
     key: "hits",
     label: t("拦截次数"),
-    width: 110,
+    width: 108,
+    tabletWidth: 104,
     thClass: "hidden md:table-cell",
     tdClass: "hidden whitespace-nowrap md:table-cell",
   },
   {
     key: "expires",
     label: t("有效期"),
-    width: 120,
+    width: 124,
     thClass: "hidden xl:table-cell",
     tdClass: "hidden whitespace-nowrap text-ink-2 xl:table-cell",
   },
-  { key: "status", label: t("状态"), tdClass: "whitespace-nowrap", width: 118, mobileWidth: 96 },
-  { key: "actions", label: t("操作"), align: "right", fixed: "right", mobileWidth: 54 },
+  {
+    key: "status",
+    label: t("状态"),
+    tdClass: "whitespace-nowrap",
+    width: 120,
+    tabletWidth: 114,
+    mobileWidth: 96,
+  },
+  {
+    key: "actions",
+    label: t("操作"),
+    align: "right",
+    fixed: "right",
+    width: 136,
+    tabletWidth: 132,
+    mobileWidth: 54,
+  },
 ]);
 
 const FILTER_TABS = computed<Array<{ key: string; label: string }>>(() => [
@@ -231,6 +255,7 @@ onMounted(() => {
         :skeleton-rows="4"
         :empty="!loading && filteredRules.length === 0"
         fill
+        column-resize-key="blacklist"
       >
         <template #cell-rule="{ row: rule }">
           <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
@@ -239,7 +264,9 @@ onMounted(() => {
             <span class="mono font-medium break-all text-ink">{{ rule.pattern }}</span>
           </div>
         </template>
-        <template #cell-reason="{ row: rule }">{{ rule.reason || "—" }}</template>
+        <template #cell-reason="{ row: rule }">
+          <span class="block truncate" :title="rule.reason || ''">{{ rule.reason || "—" }}</span>
+        </template>
         <template #cell-hits="{ row: rule }">
           <div class="mono text-ink">{{ rule.hitCount }}</div>
           <div v-if="rule.lastHitAt" class="text-[11px] text-ink-3" :title="t('最近一次拦截时间')">
@@ -260,14 +287,16 @@ onMounted(() => {
         </template>
         <template #cell-actions="{ row: rule }">
           <div class="st-table-cell-actions">
-            <el-button
-              class="st-el-icon-btn st-el-icon-btn--danger"
+            <UiButton
+              variant="danger-quiet"
+              size="sm"
               :title="t('删除规则')"
               :aria-label="t('删除规则')"
               @click="requestRemove(rule)"
             >
               <Trash2 class="h-3.5 w-3.5" />
-            </el-button>
+              {{ t("删除规则") }}
+            </UiButton>
           </div>
         </template>
         <template #mobile="{ row: rule }">
@@ -298,14 +327,16 @@ onMounted(() => {
                 {{ rule.enabled ? t("已启用") : t("已停用") }}
               </span>
               <div class="st-mcard-actions">
-                <el-button
-                  class="st-el-icon-btn st-el-icon-btn--danger"
+                <UiButton
+                  variant="danger-quiet"
+                  size="sm"
                   :title="t('删除规则')"
                   :aria-label="t('删除规则')"
                   @click="requestRemove(rule)"
                 >
-                  <Trash2 class="h-4 w-4" />
-                </el-button>
+                  <Trash2 class="h-3.5 w-3.5" />
+                  {{ t("删除") }}
+                </UiButton>
               </div>
             </template>
           </MobileCard>

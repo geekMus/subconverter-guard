@@ -73,26 +73,32 @@ const pendingImport = ref<Record<string, unknown> | null>(null);
 const pendingImportName = ref("");
 
 const auditColumns = computed<DataTableColumn<AuditLogRecord>[]>(() => [
-  { key: "time", label: t("时间"), width: 148, tdClass: "mono text-[11.5px] whitespace-nowrap text-ink-3" },
-  { key: "action", label: t("操作"), width: 112, tdClass: "whitespace-nowrap" },
+  { key: "time", label: t("时间"), width: 144, tdClass: "mono text-[11.5px] whitespace-nowrap text-ink-3" },
+  {
+    key: "action",
+    label: t("操作"),
+    width: 240,
+    tabletWidth: 240,
+    tdClass: "whitespace-nowrap",
+  },
   {
     key: "target",
     label: t("操作对象"),
-    minWidth: 150,
+    minWidth: 140,
     thClass: "hidden md:table-cell",
-    tdClass: "mono hidden max-w-[180px] truncate text-[11.5px] text-ink-2 md:table-cell",
+    tdClass: "mono hidden min-w-0 text-[11.5px] text-ink-2 md:table-cell",
   },
   {
     key: "detail",
     label: t("详情"),
-    minWidth: 200,
+    minWidth: 190,
     thClass: "hidden sm:table-cell",
-    tdClass: "hidden max-w-[280px] truncate text-ink-2 sm:table-cell",
+    tdClass: "hidden min-w-0 text-ink-2 sm:table-cell",
   },
   {
     key: "ip",
     label: t("来源 IP"),
-    minWidth: 140,
+    minWidth: 150,
     thClass: "hidden xl:table-cell",
     tdClass: "hidden text-[11.5px] xl:table-cell",
   },
@@ -897,18 +903,25 @@ onMounted(() => {
           :loading="auditLoading && auditItems.length === 0"
           :skeleton-rows="3"
           :empty="!auditLoading && auditItems.length === 0"
+          column-resize-key="audit-logs"
         >
           <template #cell-time="{ row: item }">{{ formatTime(item.ts) }}</template>
           <template #cell-action="{ row: item }">
-            <el-tag class="st-pill" :class="auditTone(item.action)">{{ auditLabel(item.action) }}</el-tag>
+            <el-tag class="st-pill" :class="auditTone(item.action)" :title="auditLabel(item.action)">
+              {{ auditLabel(item.action) }}
+            </el-tag>
           </template>
-          <template #cell-target="{ row: item }">{{ item.target || "—" }}</template>
-          <template #cell-detail="{ row: item }">{{ item.detail || "—" }}</template>
+          <template #cell-target="{ row: item }">
+            <span class="block truncate" :title="item.target || ''">{{ item.target || "—" }}</span>
+          </template>
+          <template #cell-detail="{ row: item }">
+            <span class="block truncate" :title="item.detail || ''">{{ item.detail || "—" }}</span>
+          </template>
           <template #cell-ip="{ row: item }">
-            <div class="mono whitespace-nowrap text-ink-3">{{ item.ip }}</div>
+            <div class="mono break-all text-ink-3">{{ item.ip }}</div>
             <div
               v-if="ipGeoText(item.ip)"
-              class="mt-0.5 max-w-[220px] truncate text-[11px] text-ink-3"
+              class="mt-0.5 truncate text-[11px] text-ink-3"
               :title="ipGeoText(item.ip)"
             >
               {{ ipGeoText(item.ip) }}

@@ -375,6 +375,40 @@ html.dark {
   line-height: normal;
 }
 
+/* 列宽拖拽：保留 Element Plus 拖拽逻辑，但隐藏纵向网格线 */
+.st-data-table .el-table.el-table--border::before,
+.st-data-table .el-table.el-table--border::after,
+.st-data-table .el-table.el-table--border .el-table__inner-wrapper::after {
+  display: none;
+}
+.st-data-table .el-table.el-table--border .el-table__cell {
+  border-right: 0;
+}
+.st-data-table .el-table.el-table--border th.el-table__cell {
+  position: relative;
+}
+.st-data-table .el-table.el-table--border th.el-table__cell::after {
+  content: "";
+  position: absolute;
+  top: 9px;
+  right: 0;
+  bottom: 9px;
+  width: 2px;
+  border-radius: 999px;
+  background: var(--st-line-2);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--st-t-fast) var(--st-ease);
+}
+.st-data-table .el-table.el-table--border th.el-table__cell:hover::after {
+  opacity: 0.9;
+}
+.st-data-table .el-table .cell .el-tag.st-pill {
+  flex: none;
+  max-width: 100%;
+  overflow: hidden;
+}
+
 .st-data-table--fill .el-table__empty-block {
   min-height: 100%;
 }

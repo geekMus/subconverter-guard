@@ -317,9 +317,10 @@
   line-height: 1.45;
 }
 
-/* 表头保持单行，避免窄列中的中文表头被拆成竖排 */
+/* 表头保持单行并继承表头字号，避免窄列被拆成竖排或英文表头被截断 */
 .st-data-table .el-table th.el-table__cell .cell {
   white-space: nowrap;
+  font-size: inherit;
 }
 
 .st-data-table .el-table__body tr:last-child > td.el-table__cell {
@@ -383,7 +384,7 @@
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  gap: 2px;
+  gap: 4px;
 }
 
 .st-table-cell-actions .el-button.st-el-icon-btn {
@@ -391,7 +392,14 @@
   height: 30px;
 }
 
+.st-table-cell-actions .el-button.st-btn.st-btn--sm {
+  padding: 0 7px;
+}
+
 .st-table-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
   padding: 0;
   border: 0;
   background: transparent;

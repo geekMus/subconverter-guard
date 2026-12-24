@@ -161,10 +161,42 @@ interface StorageTableRow {
 }
 
 const storageColumns = computed<DataTableColumn<StorageTableRow>[]>(() => [
-  { key: "item", label: t("数据项"), tdClass: "py-2", minWidth: 220, mobileMinWidth: 100 },
-  { key: "rows", label: t("条数"), align: "right", tdClass: "mono", width: 80, mobileWidth: 52 },
-  { key: "bytes", label: t("占用"), align: "right", tdClass: "mono", width: 90, mobileWidth: 72 },
-  { key: "actions", label: t("操作"), align: "right", fixed: "right", tdClass: "whitespace-nowrap", width: 86, mobileWidth: 68 },
+  {
+    key: "item",
+    label: t("数据项"),
+    tdClass: "py-2",
+    minWidth: 260,
+    tabletMinWidth: 220,
+    mobileMinWidth: 100,
+  },
+  {
+    key: "rows",
+    label: t("条数"),
+    align: "right",
+    tdClass: "mono",
+    width: 104,
+    tabletWidth: 96,
+    mobileWidth: 52,
+  },
+  {
+    key: "bytes",
+    label: t("占用"),
+    align: "right",
+    tdClass: "mono",
+    width: 108,
+    tabletWidth: 100,
+    mobileWidth: 72,
+  },
+  {
+    key: "actions",
+    label: t("操作"),
+    align: "right",
+    fixed: "right",
+    tdClass: "whitespace-nowrap",
+    width: 104,
+    tabletWidth: 100,
+    mobileWidth: 68,
+  },
 ]);
 
 const storageRows = computed<StorageTableRow[]>(() => [
@@ -419,6 +451,7 @@ onMounted(() => {
           :rows="storageRows"
           :row-key="(row) => row.key"
           :label="t('存储明细')"
+          column-resize-key="storage"
         >
           <template #cell-item="{ row: table }">
             <div class="flex flex-wrap items-baseline gap-x-2 text-[12px] text-ink">
@@ -438,6 +471,7 @@ onMounted(() => {
               variant="danger-quiet"
               size="sm"
             >
+              <Trash2 class="h-3.5 w-3.5" />
               {{ t("清空") }}
             </UiButton>
             <UiButton
@@ -447,6 +481,7 @@ onMounted(() => {
               variant="danger-quiet"
               size="sm"
             >
+              <Trash2 class="h-3.5 w-3.5" />
               {{ t("清空") }}
             </UiButton>
             <span v-else class="text-[11px] text-ink-3">{{ t("保留") }}</span>
@@ -465,6 +500,7 @@ onMounted(() => {
                   size="sm"
                   class="shrink-0"
                 >
+                  <Trash2 class="h-3.5 w-3.5" />
                   {{ t("清空") }}
                 </UiButton>
                 <UiButton
@@ -475,6 +511,7 @@ onMounted(() => {
                   size="sm"
                   class="shrink-0"
                 >
+                  <Trash2 class="h-3.5 w-3.5" />
                   {{ t("清空") }}
                 </UiButton>
                 <span v-else class="text-[11.5px] text-ink-3">{{ t("保留") }}</span>
