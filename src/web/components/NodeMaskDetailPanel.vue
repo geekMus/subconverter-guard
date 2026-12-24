@@ -7,6 +7,7 @@ import {
   Clock3,
   RefreshCw,
   ShieldCheck,
+  LockKeyhole,
 } from "lucide-vue-next";
 import { computed, ref, watch } from "vue";
 import UiButton from "./ui/UiButton.vue";
@@ -328,13 +329,17 @@ function maskedValue(item: NodeMaskTaskDetail): string {
             <span class="nm-diff-tab-count">{{ unrestoredCount }}</span>
           </button>
         </div>
-        <div class="nm-diff-legend" aria-hidden="true">
+        <div class="nm-diff-legend" :aria-label="t('对比说明')">
           <span class="nm-diff-legend-item is-del"><b>-</b> {{ t("后端看到的假值") }}</span>
-          <span class="nm-diff-legend-item is-add"><b>+</b> {{ t("还原后的真实值（已隐藏）") }}</span>
+          <span class="nm-diff-legend-item is-add"><b>+</b> {{ t("网关返回的脱敏预览") }}</span>
         </div>
       </div>
 
       <div class="nm-diff-viewer" role="region" :aria-label="t('脱敏对比明细')" tabindex="0">
+        <div class="nm-diff-columns" :aria-label="t('对比列')">
+          <div class="nm-diff-column nm-diff-column--fake"><span class="nm-diff-column-mark">−</span><span>{{ t("转换后端看到") }}</span></div>
+          <div class="nm-diff-column nm-diff-column--safe"><span class="nm-diff-column-mark">+</span><span>{{ t("网关本地还原") }}</span></div>
+        </div>
         <section v-for="group in groupedDetails" :key="group.key" class="nm-diff-group">
           <header class="nm-diff-hunk">
             <span class="nm-diff-hunk-mark" aria-hidden="true">@@</span>
@@ -344,24 +349,25 @@ function maskedValue(item: NodeMaskTaskDetail): string {
             <span class="nm-diff-hunk-count">{{ t("{count} 项", { count: group.items.length }) }}</span>
           </header>
           <div v-for="item in group.items" :key="group.key + ':' + item.placeholder" class="nm-diff-entry">
-            <div class="nm-diff-row nm-diff-row--del">
-              <span class="nm-diff-gutter" aria-hidden="true">-</span>
-              <code class="nm-diff-code">{{ item.placeholder }}</code>
-              <span class="nm-diff-row-meta">
-                <span class="nm-diff-row-tag">{{ t("假值") }}</span>
-              </span>
-            </div>
-            <div class="nm-diff-row nm-diff-row--add" :class="restoreTone(item)">
-              <span class="nm-diff-gutter" aria-hidden="true">+</span>
-              <code class="nm-diff-code">{{ maskedValue(item) }}</code>
-              <span class="nm-diff-row-meta">
-                <span class="nm-diff-meta-text">
-                  {{ t("首字符 {hint} · {length} 位 · 出现 ×{count}", { hint: item.hint || "—", length: item.length, count: item.occurrences }) }}
-                </span>
-                <span class="nm-diff-restore" :class="restoreTone(item)">
-                  {{ restoreLabel(item) }}
-                </span>
-              </span>
+            <div class="nm-diff-pair">
+              <section class="nm-diff-pane nm-diff-pane--fake" :aria-label="t('后端看到的假值')">
+                <div class="nm-diff-pane-value">
+                  <span class="nm-diff-gutter" aria-hidden="true">−</span>
+                  <code class="nm-diff-code">{{ item.placeholder }}</code>
+                </div>
+                <footer class="nm-diff-pane-meta"><span class="nm-diff-row-tag">{{ t("假值") }}</span></footer>
+              </section>
+              <section class="nm-diff-pane nm-diff-pane--safe" :class="restoreTone(item)" :aria-label="t('网关返回的脱敏预览')">
+                <div class="nm-diff-pane-value">
+                  <span class="nm-diff-gutter" aria-hidden="true">+</span>
+                  <code class="nm-diff-code">{{ maskedValue(item) }}</code>
+                </div>
+                <footer class="nm-diff-pane-meta">
+                  <span>{{ t("首字符 {hint} · {length} 位 · 出现 ×{count}", { hint: item.hint || "—", length: item.length, count: item.occurrences }) }}</span>
+                  <span class="nm-diff-restore" :class="restoreTone(item)">{{ restoreLabel(item) }}</span>
+                  <span class="nm-diff-safe-lock"><LockKeyhole class="h-3 w-3" /> {{ t("完整值不展示") }}</span>
+                </footer>
+              </section>
             </div>
           </div>
         </section>
@@ -646,6 +652,39 @@ function maskedValue(item: NodeMaskTaskDetail): string {
   font-size: 11.5px;
   line-height: 1.55;
 }
+.nm-diff-columns {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  border-bottom: 1px solid var(--st-line);
+  background: var(--st-bg-soft);
+  color: var(--st-ink-2);
+  font-family: var(--st-font-sans, inherit);
+  font-size: 10.5px;
+  font-weight: 650;
+}
+.nm-diff-column {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 6px 10px;
+}
+.nm-diff-column + .nm-diff-column { border-left: 1px solid var(--st-line); }
+.nm-diff-column-mark {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 4px;
+  font-family: var(--st-font-mono);
+  font-size: 11px;
+}
+.nm-diff-column--fake .nm-diff-column-mark { background: var(--st-danger-soft); color: var(--st-danger); }
+.nm-diff-column--safe .nm-diff-column-mark { background: var(--st-ok-soft); color: var(--st-ok); }
 .nm-diff-group + .nm-diff-group .nm-diff-hunk {
   border-top: 1px solid var(--st-line);
 }
@@ -690,6 +729,115 @@ function maskedValue(item: NodeMaskTaskDetail): string {
 .nm-diff-group .nm-diff-entry:first-of-type {
   border-top: 0;
 }
+.nm-diff-pair {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  min-width: 0;
+}
+.nm-diff-pane {
+  display: grid;
+  align-content: start;
+  gap: 5px;
+  min-width: 0;
+  padding: 8px 10px;
+}
+.nm-diff-pane + .nm-diff-pane {
+  border-left: 1px solid var(--st-line);
+}
+.nm-diff-pane--fake {
+  background: color-mix(in srgb, var(--st-danger-soft) 42%, var(--st-bg));
+}
+.nm-diff-pane--safe {
+  background: color-mix(in srgb, var(--st-ok-soft) 34%, var(--st-bg));
+}
+.nm-diff-pane--safe.is-warn,
+.nm-diff-pane--safe.is-pending {
+  background: color-mix(in srgb, var(--st-warn-soft) 38%, var(--st-bg));
+}
+.nm-diff-pane-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.nm-diff-pane-sign {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 5px;
+  font-family: var(--st-font-mono);
+  font-size: 12px;
+  font-weight: 750;
+}
+.nm-diff-pane-sign.is-del {
+  background: var(--st-danger-soft);
+  color: var(--st-danger);
+}
+.nm-diff-pane-sign.is-add {
+  background: var(--st-ok-soft);
+  color: var(--st-ok);
+}
+.nm-diff-pane-heading {
+  display: grid;
+  flex: 1 1 auto;
+  gap: 1px;
+  min-width: 0;
+}
+.nm-diff-pane-heading strong {
+  color: var(--st-ink);
+  font-family: var(--st-font-sans, inherit);
+  font-size: 10.5px;
+  font-weight: 650;
+  line-height: 1.35;
+}
+.nm-diff-pane-heading span {
+  color: var(--st-ink-3);
+  font-family: var(--st-font-sans, inherit);
+  font-size: 9.5px;
+  line-height: 1.35;
+}
+.nm-diff-pane-value {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr);
+  align-items: start;
+  gap: 6px;
+  min-width: 0;
+  padding: 5px 7px 5px 3px;
+  border: 1px solid color-mix(in srgb, var(--st-line) 72%, transparent);
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--st-bg) 82%, transparent);
+}
+.nm-diff-pane-value .nm-diff-gutter {
+  width: 18px;
+  height: 18px;
+}
+.nm-diff-pane--fake .nm-diff-code {
+  color: color-mix(in srgb, var(--st-ink) 86%, var(--st-danger));
+}
+.nm-diff-pane--safe .nm-diff-code {
+  color: color-mix(in srgb, var(--st-ink) 88%, var(--st-ok));
+}
+.nm-diff-pane-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 3px 8px;
+  padding-left: 24px;
+  color: var(--st-ink-3);
+  font-family: var(--st-font-sans, inherit);
+  font-size: 9.5px;
+  line-height: 1.45;
+}
+.nm-diff-safe-lock {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  color: var(--st-teal);
+  font-weight: 550;
+}
+.nm-diff-safe-lock svg { flex: none; }
 .nm-diff-row {
   display: grid;
   grid-template-columns: 22px minmax(120px, 1.05fr) minmax(0, 1fr);
@@ -849,6 +997,26 @@ function maskedValue(item: NodeMaskTaskDetail): string {
 }
 
 @media (max-width: 767px) {
+  .nm-diff-columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .nm-diff-column + .nm-diff-column { border-top: 1px solid var(--st-line); border-left: 0; }
+  .nm-diff-pair {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .nm-diff-pane {
+    padding: 8px;
+  }
+  .nm-diff-pane + .nm-diff-pane {
+    border-top: 1px solid var(--st-line);
+    border-left: 0;
+  }
+  .nm-diff-pane-heading span {
+    font-size: 10px;
+  }
+  .nm-diff-pane-meta {
+    padding-left: 22px;
+  }
   .nm-diff-row {
     grid-template-columns: 20px minmax(0, 1fr);
     gap: 2px 6px;

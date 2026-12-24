@@ -4,13 +4,11 @@ import type { NodeMaskEvent, NodeMaskStatus, NodeMaskTask, RuntimeSettings } fro
 import {
   Activity,
   AlertTriangle,
-  ArrowRight,
   BookOpen,
   CheckCircle2,
   ChevronRight,
   CircleX,
   Clock3,
-  Download,
   FileDiff,
   Globe,
   Layers,
@@ -24,6 +22,7 @@ import { computed, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch 
 import { api } from "../api";
 import { formatBytes, formatTime } from "../format";
 import NodeMaskDetailPanel from "./NodeMaskDetailPanel.vue";
+import NodeMaskFlowDemo from "./NodeMaskFlowDemo.vue";
 import UiButton from "./ui/UiButton.vue";
 import UiDialog from "./ui/UiDialog.vue";
 import UiSwitch from "./ui/UiSwitch.vue";
@@ -723,26 +722,7 @@ onBeforeUnmount(() => {
         <span class="nm-dialog-icon"><BookOpen class="h-4 w-4" /></span>
       </template>
       <div class="nm-principle">
-        <div class="nm-zones">
-          <div class="nm-zone nm-zone--gateway">
-            <div class="nm-zone-cap"><ShieldCheck class="h-3.5 w-3.5" /> {{ t("网关侧") }}</div>
-            <ul class="st-nested-list nm-zone-items">
-              <li class="nm-zone-item"><Download class="h-3.5 w-3.5" /><span>{{ t("拉取真实订阅") }}</span></li>
-              <li class="nm-zone-item"><RefreshCw class="h-3.5 w-3.5" /><span>{{ t("还原真实节点") }}</span></li>
-            </ul>
-          </div>
-          <div class="nm-boundary" aria-hidden="true">
-            <span class="nm-boundary-badge"><ArrowRight class="h-3.5 w-3.5" /></span>
-            <span class="nm-boundary-label">{{ t("假订阅") }}</span>
-          </div>
-          <div class="nm-zone nm-zone--backend">
-            <div class="nm-zone-cap"><Server class="h-3.5 w-3.5" /> {{ t("后端侧") }}</div>
-            <ul class="st-nested-list nm-zone-items">
-              <li class="nm-zone-item"><LockKeyhole class="h-3.5 w-3.5" /><span>{{ t("只看到假数据") }}</span></li>
-              <li class="nm-zone-item"><Clock3 class="h-3.5 w-3.5" /><span>{{ t("用完就清理") }}</span></li>
-            </ul>
-          </div>
-        </div>
+        <NodeMaskFlowDemo />
 
         <div class="nm-principle-grid">
           <div class="nm-principle-item">
@@ -1735,90 +1715,6 @@ onBeforeUnmount(() => {
   display: grid;
   gap: 14px;
 }
-.nm-zones {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
-  align-items: stretch;
-  gap: 10px;
-}
-.nm-zone {
-  display: grid;
-  align-content: start;
-  gap: 8px;
-  min-width: 0;
-  padding: 12px;
-  border: 1px solid var(--st-line);
-  border-radius: 10px;
-  background: var(--st-bg-soft);
-}
-.nm-zone--gateway {
-  border-color: color-mix(in srgb, var(--st-brand) 22%, var(--st-line));
-  background: color-mix(in srgb, var(--st-brand-soft) 28%, var(--st-bg-soft));
-}
-.nm-zone--backend {
-  border-style: dashed;
-}
-.nm-zone-cap {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  color: var(--st-ink);
-  font-size: 12px;
-  font-weight: 600;
-  line-height: 1.4;
-}
-.nm-zone--gateway .nm-zone-cap svg {
-  color: var(--st-brand-text);
-}
-.nm-zone--backend .nm-zone-cap svg {
-  color: var(--st-ink-3);
-}
-/* 子项相对分组标题缩进，并用左侧引导线表达从属关系 */
-.nm-zone-items {
-  display: grid;
-  gap: 6px;
-}
-.nm-zone--gateway .nm-zone-items {
-  border-left-color: color-mix(in srgb, var(--st-brand) 28%, var(--st-line));
-}
-.nm-zone-item {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  color: var(--st-ink-2);
-  font-size: 11.5px;
-  line-height: 1.5;
-}
-.nm-zone-item svg {
-  flex: none;
-  color: var(--st-ink-3);
-}
-.nm-zone--gateway .nm-zone-item svg {
-  color: var(--st-brand-text);
-}
-.nm-boundary {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
-  padding: 0 2px;
-}
-.nm-boundary-badge {
-  display: grid;
-  place-items: center;
-  width: 28px;
-  height: 28px;
-  border: 1px solid var(--st-brand-line);
-  border-radius: 50%;
-  background: var(--st-bg);
-  color: var(--st-brand-text);
-}
-.nm-boundary-label {
-  color: var(--st-ink-3);
-  font-size: 10px;
-  white-space: nowrap;
-}
 .nm-principle-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1974,16 +1870,6 @@ onBeforeUnmount(() => {
   .nm-detail-headline-time {
     margin-left: 0;
     width: 100%;
-  }
-  .nm-zones {
-    grid-template-columns: 1fr;
-  }
-  .nm-boundary {
-    flex-direction: row;
-    padding: 2px 0;
-  }
-  .nm-boundary-badge {
-    transform: rotate(90deg);
   }
   .nm-principle-grid {
     grid-template-columns: 1fr;
