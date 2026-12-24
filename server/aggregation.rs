@@ -48,61 +48,17 @@ const INFO_NODE_TOKENS: &[&str] = &[
     "官网地址",
 ];
 
-const REGION_GROUPS: &[(&str, &[&str])] = &[
-    (
-        "🇭🇰 香港",
-        &["香港", "🇭🇰", "hong kong", "hongkong", "hk"],
-    ),
-    (
-        "🇹🇼 台湾",
-        &["台湾", "台灣", "🇹🇼", "taiwan", "tw"],
-    ),
-    (
-        "🇯🇵 日本",
-        &["日本", "🇯🇵", "japan", "东京", "大阪", "tokyo", "osaka", "jp"],
-    ),
-    (
-        "🇸🇬 新加坡",
-        &["新加坡", "狮城", "🇸🇬", "singapore", "sg"],
-    ),
-    (
-        "🇺🇸 美国",
-        &[
-            "美国",
-            "美國",
-            "🇺🇸",
-            "united states",
-            "usa",
-            "洛杉矶",
-            "圣何塞",
-            "纽约",
-            "西雅图",
-            "达拉斯",
-            "us",
-        ],
-    ),
-    (
-        "🇰🇷 韩国",
-        &["韩国", "韓國", "🇰🇷", "korea", "seoul", "首尔", "kr"],
-    ),
-    (
-        "🇬🇧 英国",
-        &[
-            "英国",
-            "英國",
-            "🇬🇧",
-            "united kingdom",
-            "britain",
-            "london",
-            "伦敦",
-            "uk",
-            "gb",
-        ],
-    ),
-    (
-        "🇩🇪 德国",
-        &["德国", "德國", "🇩🇪", "germany", "frankfurt", "法兰克福", "de"],
-    ),
+/// Aggregation keeps its compact legacy group layout; the shared lexicon in
+/// `crate::regions` performs the actual country recognition.
+const AGG_REGION_GROUPS: &[(&str, &str)] = &[
+    ("HK", "🇭🇰 香港"),
+    ("TW", "🇹🇼 台湾"),
+    ("JP", "🇯🇵 日本"),
+    ("SG", "🇸🇬 新加坡"),
+    ("US", "🇺🇸 美国"),
+    ("KR", "🇰🇷 韩国"),
+    ("GB", "🇬🇧 英国"),
+    ("DE", "🇩🇪 德国"),
 ];
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -986,43 +942,15 @@ fn node_passes_filters(name: &str, include: &[String], exclude: &[String]) -> bo
     true
 }
 
-fn name_has_ascii_token(haystack: &str, token: &str) -> bool {
-    if token.is_empty() {
-        return false;
-    }
-    if !token.is_ascii() {
-        return haystack.contains(token);
-    }
-    let bytes = haystack.as_bytes();
-    let token_bytes = token.as_bytes();
-    let mut start = 0usize;
-    while let Some(found) = haystack[start..].find(token) {
-        let index = start + found;
-        let end = index + token_bytes.len();
-        let before_ok = index == 0 || !bytes[index - 1].is_ascii_alphabetic();
-        let after_ok = end >= bytes.len() || !bytes[end].is_ascii_alphabetic();
-        if before_ok && after_ok {
-            return true;
-        }
-        start = index + 1;
-        if start >= haystack.len() {
-            break;
-        }
-    }
-    false
-}
-
 fn classify_region(name: &str) -> &'static str {
-    let lower = lower_if_needed(name);
-    for (contact, tokens) in REGION_GROUPS {
-        if tokens
-            .iter()
-            .any(|token| name_has_ascii_token(&lower, token))
-        {
-            return contact;
-        }
-    }
-    "🌐 其他节点"
+    crate::regions::classify_name(name)
+        .and_then(|matched| {
+            AGG_REGION_GROUPS
+                .iter()
+                .find(|(iso2, _)| *iso2 == matched.region.iso2)
+                .map(|(_, label)| *label)
+        })
+        .unwrap_or("🌐 其他节点")
 }
 
 fn sanitize_node_name(raw: &str) -> String {
@@ -1807,7 +1735,7 @@ fn build_profile(profile: &AggProfileRow, sources: &[AggSourceRow]) -> BuiltProf
         region_map.entry(region).or_default().push(name.clone());
     }
     let mut region_groups = Vec::new();
-    for (region, _) in REGION_GROUPS {
+    for (_, region) in AGG_REGION_GROUPS {
         if let Some(names) = region_map.remove(*region) {
             region_groups.push(((*region).to_string(), names));
         }
