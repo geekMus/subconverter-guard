@@ -3210,5 +3210,137 @@
   {
     "zh": "不支持的后端适配器类型",
     "en": "Unsupported backend adapter type"
+  },
+  {
+    "zh": "不支持的导入格式",
+    "en": "Unsupported import format"
+  },
+  {
+    "zh": "无法识别导入格式，请提供 JSON 备份、subconverter INI、Clash YAML 或 http(s) 配置地址",
+    "en": "Unable to recognize the import format. Provide a JSON backup, subconverter INI, Clash YAML, or an http(s) config URL"
+  },
+  {
+    "zh": "导入的规则方案",
+    "en": "Imported rule profile"
+  },
+  {
+    "zh": "读取远程配置超时",
+    "en": "Timed out while fetching the remote config"
+  },
+  {
+    "zh": "读取远程配置失败：{err}",
+    "en": "Failed to fetch the remote config: {err}"
+  },
+  {
+    "zh": "远程配置返回 HTTP {status}",
+    "en": "Remote config returned HTTP {status}"
+  },
+  {
+    "zh": "远程配置内容过大",
+    "en": "Remote config content is too large"
+  },
+  {
+    "zh": "远程配置不是有效的 UTF-8 文本",
+    "en": "Remote config is not valid UTF-8 text"
+  },
+  {
+    "zh": "导入片段嵌套层数超过上限，已跳过",
+    "en": "Import snippet nesting limit exceeded; skipped"
+  },
+  {
+    "zh": "导入片段数量超过上限，已跳过",
+    "en": "Import snippet count limit exceeded; skipped"
+  },
+  {
+    "zh": "无法解析导入片段地址：{import_raw}",
+    "en": "Unable to resolve import snippet URL: {import_raw}"
+  },
+  {
+    "zh": "导入片段失败：{err}",
+    "en": "Failed to import snippet: {err}"
+  },
+  {
+    "zh": "无法解析策略组：{value_display}",
+    "en": "Unable to parse proxy group: {value_display}"
+  },
+  {
+    "zh": "策略组名称「{name}」重复，已跳过",
+    "en": "Duplicate proxy group name \"{name}\"; skipped"
+  },
+  {
+    "zh": "策略组「{name}」类型「{raw_kind}」不受支持，已按 select 导入",
+    "en": "Proxy group \"{name}\" has unsupported type \"{raw_kind}\"; imported as select"
+  },
+  {
+    "zh": "策略组「{name}」缺少测速地址，已使用默认测速地址",
+    "en": "Proxy group \"{name}\" is missing a test URL; using the default test URL"
+  },
+  {
+    "zh": "无法解析规则集条目：{value_display}",
+    "en": "Unable to parse ruleset entry: {value_display}"
+  },
+  {
+    "zh": "无法解析内联规则：{value_display}",
+    "en": "Unable to parse inline rule: {value_display}"
+  },
+  {
+    "zh": "规则集前缀「surge」已按 classical 文本规则集导入",
+    "en": "Ruleset prefix \"surge\" was imported as a classical text ruleset"
+  },
+  {
+    "zh": "规则集类型「quanx」暂不支持，已跳过",
+    "en": "Ruleset type \"quanx\" is not supported; skipped"
+  },
+  {
+    "zh": "无法解析规则集地址：{url_display}",
+    "en": "Unable to resolve ruleset URL: {url_display}"
+  },
+  {
+    "zh": "subconverter INI 未包含可导入的策略组或规则",
+    "en": "The subconverter INI contains no importable proxy groups or rules"
+  },
+  {
+    "zh": "Clash YAML 解析失败：{err}",
+    "en": "Failed to parse Clash YAML: {err}"
+  },
+  {
+    "zh": "Clash YAML 未包含可导入的策略组或规则",
+    "en": "The Clash YAML contains no importable proxy groups or rules"
+  },
+  {
+    "zh": "Clash YAML 策略组「{name}」类型「{raw_kind}」不受支持，已按 select 导入",
+    "en": "Clash YAML proxy group \"{name}\" has unsupported type \"{raw_kind}\"; imported as select"
+  },
+  {
+    "zh": "Clash YAML 策略组「{name}」缺少测速地址，已使用默认测速地址",
+    "en": "Clash YAML proxy group \"{name}\" is missing a test URL; using the default test URL"
+  },
+  {
+    "zh": "Clash YAML 规则集「{original_name}」缺少地址，已跳过",
+    "en": "Clash YAML rule provider \"{original_name}\" is missing a URL; skipped"
+  },
+  {
+    "zh": "Clash YAML 规则集行为「{raw_behavior}」不受支持，已按 classical 导入",
+    "en": "Clash YAML rule provider has unsupported behavior \"{raw_behavior}\"; imported as classical"
+  },
+  {
+    "zh": "Clash YAML 规则集格式「{other}」不受支持，已按 yaml 导入",
+    "en": "Clash YAML rule provider has unsupported format \"{other}\"; imported as yaml"
+  },
+  {
+    "zh": "导入内容为空",
+    "en": "Import content is empty"
+  },
+  {
+    "zh": "导入文件不是有效的 JSON",
+    "en": "Import file is not valid JSON"
+  },
+  {
+    "zh": "规则策略「{target}」已匹配到策略组「{mapped}」",
+    "en": "Rule target \"{target}\" was matched to proxy group \"{mapped}\""
+  },
+  {
+    "zh": "未检测到 MATCH/FINAL 兜底规则，已自动补充「{target}」",
+    "en": "No MATCH/FINAL fallback rule was found; added \"{target}\" as the fallback"
   }
 ]

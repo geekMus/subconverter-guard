@@ -119,7 +119,15 @@ const RULE_TYPES = [
   "PROCESS-NAME",
   "PROCESS-PATH",
   "RULE-SET",
+  "AND",
+  "OR",
+  "NOT",
+  "NETWORK",
+  "UID",
+  "SUB-RULE",
+  "INNER",
   "MATCH",
+  "FINAL",
 ];
 const BUILTIN_TARGETS = ["DIRECT", "REJECT", "REJECT-DROP", "PASS"];
 

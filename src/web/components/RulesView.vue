@@ -55,6 +55,7 @@ const filters = reactive({ query: "", status: "all" });
 
 const importOpen = ref(false);
 const importText = ref("");
+const importFilename = ref("");
 const importError = ref("");
 const importing = ref(false);
 const importFileInput = ref<HTMLInputElement | null>(null);
@@ -281,6 +282,7 @@ async function confirmDelete() {
 
 function openImport() {
   importText.value = "";
+  importFilename.value = "";
   importError.value = "";
   importOpen.value = true;
 }
@@ -300,6 +302,7 @@ async function onImportFileChange(event: Event) {
   }
   try {
     importText.value = await file.text();
+    importFilename.value = file.name;
     importError.value = "";
   } catch {
     importError.value = t("读取导入文件失败");
@@ -309,20 +312,17 @@ async function onImportFileChange(event: Event) {
 async function submitImport() {
   if (importing.value) return;
   importError.value = "";
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(importText.value);
-  } catch {
-    importError.value = t("导入文件不是有效的 JSON");
-    return;
-  }
-  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-    importError.value = t("导入文件格式无效");
+  const raw = importText.value.trim();
+  if (!raw) {
+    importError.value = t("导入内容为空");
     return;
   }
   importing.value = true;
   try {
-    const detail = await api.importRuleProfile(parsed);
+    const detail = await api.importRuleProfile({
+      content: raw,
+      filename: importFilename.value.trim() || undefined,
+    });
     importOpen.value = false;
     editorProfileId.value = detail.id;
     editorKey.value += 1;
@@ -632,7 +632,7 @@ onMounted(() => {
     <UiDialog
       :open="importOpen"
       :title="t('导入规则方案')"
-      :description="t('导入由本页导出的 JSON 备份，导入后保存为未发布草稿。')"
+      :description="t('支持本页导出的 JSON 备份、subconverter INI（如 CM / ACL4SSR 配置）、Clash YAML 配置，或直接粘贴远程配置 URL；导入后保存为未发布草稿。')"
       size="lg"
       @update:open="(value) => !value && (importOpen = false)"
     >
@@ -640,16 +640,16 @@ onMounted(() => {
         <div class="flex flex-wrap items-center gap-2">
           <UiButton variant="quiet" size="sm" :disabled="importing" @click="triggerImportFile">
             <Upload class="h-3.5 w-3.5" />
-            {{ t("选择 JSON 文件") }}
+            {{ t("选择规则文件") }}
           </UiButton>
           <input
             ref="importFileInput"
             class="hidden"
             type="file"
-            accept=".json,application/json"
+            accept=".json,.ini,.yaml,.yml,.txt,.conf,.list,application/json,text/plain,text/yaml,application/yaml"
             @change="onImportFileChange"
           />
-          <span class="text-[11.5px] text-ink-3">{{ t("也可以直接粘贴导出的 JSON 内容") }}</span>
+          <span class="text-[11.5px] text-ink-3">{{ t("也可以直接粘贴 JSON、INI、YAML 内容或远程配置 URL") }}</span>
         </div>
         <el-input
           v-model="importText"
@@ -657,8 +657,9 @@ onMounted(() => {
           :rows="12"
           class="mono"
           spellcheck="false"
-          :placeholder="t('粘贴规则方案 JSON')"
-          :aria-label="t('规则方案 JSON')"
+          :placeholder="t('粘贴 JSON、subconverter INI、Clash YAML 或配置 URL')"
+          :aria-label="t('规则方案导入内容')"
+          @input="importFilename = ''"
         />
         <el-alert v-if="importError" :title="importError" type="error" :closable="false" show-icon class="st-el-alert" />
       </div>

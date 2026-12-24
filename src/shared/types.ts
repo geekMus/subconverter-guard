@@ -933,10 +933,17 @@ export interface RuleProfileSummary {
   links: RuleProfileLinks;
 }
 
+export interface RuleImportSummary {
+  format: string;
+  source: string | null;
+  warnings: string[];
+}
+
 export interface RuleProfileDetail extends RuleProfileSummary {
   content: RuleProfileContent;
   validation: RuleValidation;
   publicBaseUrl: string;
+  importSummary?: RuleImportSummary;
 }
 
 export interface RuleProfileListResponse {

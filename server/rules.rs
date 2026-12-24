@@ -1,5 +1,8 @@
 use std::collections::{HashMap, HashSet};
+use std::future::Future;
 use std::net::IpAddr;
+use std::pin::Pin;
+use std::time::Duration;
 
 use axum::body::Body;
 use axum::extract::{Path, Query, State};
@@ -10,22 +13,30 @@ use ipnet::IpNet;
 use rand::Rng;
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde::{Deserialize, Serialize};
+use percent_encoding::percent_decode_str;
 use serde_json::{Value, json};
 
 use crate::app::AppState;
 use crate::db::{GuardDatabase, now_ms};
+use crate::net_guard::OutboundClient;
 
 const TOKEN_LEN: usize = 24;
 const TOKEN_ALPHABET: &[u8] = b"23456789abcdefghjkmnpqrstuvwxyz";
 const MAX_NAME_CHARS: usize = 80;
 const MAX_DESCRIPTION_CHARS: usize = 500;
-const MAX_RULES: usize = 5000;
+const MAX_RULES: usize = 10_000;
 const MAX_RULE_LINE_CHARS: usize = 1024;
-const MAX_PROXY_GROUPS: usize = 64;
-const MAX_GROUP_ENTRIES: usize = 64;
-const MAX_RULE_PROVIDERS: usize = 64;
+const MAX_GROUP_ENTRY_CHARS: usize = 1024;
+const MAX_PROXY_GROUPS: usize = 128;
+const MAX_GROUP_ENTRIES: usize = 128;
+const MAX_RULE_PROVIDERS: usize = 256;
 const MAX_PROVIDER_URL_CHARS: usize = 1024;
 const MAX_CONTENT_BYTES: usize = 2 * 1024 * 1024;
+const IMPORT_MAX_BYTES: usize = 4 * 1024 * 1024;
+const IMPORT_SNIPPET_MAX_BYTES: usize = 512 * 1024;
+const IMPORT_FETCH_TIMEOUT_SECS: u64 = 15;
+const IMPORT_MAX_EXPANSIONS: usize = 64;
+const IMPORT_USER_AGENT: &str = "SubgateRulesImport/1.0";
 const RULE_PROFILE_COLUMNS: &str = "id, name, description, token, enabled, listed_public, sort_order, content_json, published_json, revision, published_at, last_access_at, access_count, created_at, updated_at";
 const BUILTIN_TARGETS: [&str; 5] = ["DIRECT", "REJECT", "REJECT-DROP", "PASS", "COMPATIBLE"];
 const KNOWN_RULE_TYPES: [&str; 26] = [
@@ -419,7 +430,7 @@ fn normalize_content(mut content: RuleProfileContent) -> Result<RuleProfileConte
             if entry.is_empty() {
                 continue;
             }
-            if entry.chars().count() > 200 {
+            if entry.chars().count() > MAX_GROUP_ENTRY_CHARS {
                 return Err("策略组成员内容过长".into());
             }
             if !entries.contains(&entry) {
@@ -2074,6 +2085,1298 @@ pub async fn export_profile_handler(
         .unwrap_or_else(|_| api_error(StatusCode::INTERNAL_SERVER_ERROR, "规则方案操作失败"))
 }
 
+#[derive(Debug, Clone)]
+struct ImportedProfileData {
+    name: String,
+    description: String,
+    content: RuleProfileContent,
+    enabled: bool,
+    listed_public: bool,
+    format: &'static str,
+    source: Option<String>,
+    warnings: Vec<String>,
+}
+
+struct ParsedBackupProfile {
+    name: String,
+    description: String,
+    content: RuleProfileContent,
+    enabled: bool,
+    listed_public: bool,
+}
+
+fn truncate_import_fragment(raw: &str) -> String {
+    let trimmed = raw.trim();
+    let mut out: String = trimmed.chars().take(120).collect();
+    if trimmed.chars().count() > 120 {
+        out.push('…');
+    }
+    out
+}
+
+fn detect_import_format(text: &str) -> &'static str {
+    let trimmed = text.trim_start_matches('\u{feff}').trim();
+    if trimmed.is_empty() {
+        return "unknown";
+    }
+    if trimmed.starts_with('{')
+        && serde_json::from_str::<Value>(trimmed).is_ok_and(|value| value.is_object())
+    {
+        return "json";
+    }
+    for line in trimmed.lines() {
+        let line = line.trim();
+        if line.is_empty()
+            || line.starts_with(';')
+            || line.starts_with('#')
+            || line.starts_with("//")
+        {
+            continue;
+        }
+        if line.eq_ignore_ascii_case("[custom]") {
+            return "ini";
+        }
+        if let Some((key, _)) = line.split_once('=') {
+            let key = key.trim().to_ascii_lowercase();
+            if matches!(
+                key.as_str(),
+                "ruleset"
+                    | "surge_ruleset"
+                    | "custom_proxy_group"
+                    | "enable_rule_generator"
+                    | "overwrite_original_rules"
+                    | "clash_rule_base"
+            ) {
+                return "ini";
+            }
+        }
+    }
+    if serde_yaml::from_str::<serde_yaml::Value>(trimmed)
+        .is_ok_and(|value| value.as_mapping().is_some())
+    {
+        return "yaml";
+    }
+    "unknown"
+}
+
+fn resolve_import_format(hint: &str, text: &str) -> Result<&'static str, String> {
+    let normalized = hint.trim().to_ascii_lowercase();
+    let format = match normalized.as_str() {
+        "json" | "backup" | "subgate-rule-profile" => "json",
+        "ini" | "subconverter" | "subconverter-ini" => "ini",
+        "yaml" | "yml" | "clash" | "clash-yaml" | "mihomo" => "yaml",
+        "" | "auto" | "url" => detect_import_format(text),
+        _ => return Err("不支持的导入格式".into()),
+    };
+    if format == "unknown" {
+        return Err(
+            "无法识别导入格式，请提供 JSON 备份、subconverter INI、Clash YAML 或 http(s) 配置地址"
+                .into(),
+        );
+    }
+    Ok(format)
+}
+
+fn file_stem_from_label(label: &str) -> Option<String> {
+    let trimmed = label.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let last = if let Ok(parsed) = url::Url::parse(trimmed) {
+        let mut segments = parsed.path_segments()?;
+        segments.next_back()?.to_string()
+    } else {
+        trimmed
+            .rsplit(['/', '\\'])
+            .next()
+            .unwrap_or(trimmed)
+            .to_string()
+    };
+    let decoded = percent_decode_str(&last).decode_utf8_lossy();
+    let stem = decoded
+        .rsplit_once('.')
+        .map(|(name, _)| name)
+        .unwrap_or(decoded.as_ref());
+    let cleaned = sanitize_import_label(stem, 80);
+    if cleaned.is_empty() { None } else { Some(cleaned) }
+}
+
+fn sanitize_import_label(raw: &str, max_chars: usize) -> String {
+    raw.trim()
+        .chars()
+        .take(max_chars)
+        .collect::<String>()
+        .trim()
+        .to_string()
+}
+
+fn default_import_name(filename: Option<&str>, source: Option<&str>) -> String {
+    filename
+        .and_then(file_stem_from_label)
+        .or_else(|| source.and_then(file_stem_from_label))
+        .unwrap_or_else(|| crate::i18n::localize("导入的规则方案"))
+}
+
+async fn fetch_import_text(
+    outbound: &OutboundClient,
+    raw_url: &str,
+    max_bytes: usize,
+) -> Result<(String, url::Url), String> {
+    let url = outbound
+        .validate_target(raw_url)
+        .map_err(|err| err.message().to_string())?;
+    outbound
+        .check_resolved(&url)
+        .await
+        .map_err(|err| err.message().to_string())?;
+    let response = outbound
+        .get(&url)
+        .map_err(|err| err.message().to_string())?
+        .timeout(Duration::from_secs(IMPORT_FETCH_TIMEOUT_SECS))
+        .header(reqwest::header::USER_AGENT, IMPORT_USER_AGENT)
+        .header(reqwest::header::ACCEPT, "*/*")
+        .send()
+        .await
+        .map_err(|err| {
+            if err.is_timeout() {
+                "读取远程配置超时".to_string()
+            } else {
+                format!("读取远程配置失败：{err}", err = err.without_url())
+            }
+        })?;
+    let final_url = response.url().clone();
+    let status = response.status();
+    if !status.is_success() {
+        return Err(format!(
+            "远程配置返回 HTTP {status}",
+            status = status.as_u16()
+        ));
+    }
+    if let Some(length) = response.content_length()
+        && length as usize > max_bytes
+    {
+        return Err("远程配置内容过大".into());
+    }
+    let body = response.bytes().await.map_err(|err| {
+        format!("读取远程配置失败：{err}", err = err.without_url())
+    })?;
+    if body.len() > max_bytes {
+        return Err("远程配置内容过大".into());
+    }
+    let text = String::from_utf8(body.to_vec())
+        .map_err(|_| "远程配置不是有效的 UTF-8 文本".to_string())?;
+    Ok((text, final_url))
+}
+
+fn resolve_import_reference(raw: &str, base: Option<&url::Url>) -> Option<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let parsed = if let Ok(url) = url::Url::parse(trimmed) {
+        url
+    } else {
+        base?.join(trimmed).ok()?
+    };
+    if matches!(parsed.scheme(), "http" | "https") && parsed.host_str().is_some() {
+        Some(parsed.to_string())
+    } else {
+        None
+    }
+}
+
+fn expand_subconverter_import_lines<'a>(
+    lines: Vec<String>,
+    source_url: Option<url::Url>,
+    outbound: &'a OutboundClient,
+    cache: &'a mut HashMap<String, (String, url::Url)>,
+    warnings: &'a mut Vec<String>,
+    remaining: &'a mut usize,
+    depth: usize,
+) -> Pin<Box<dyn Future<Output = Vec<String>> + Send + 'a>> {
+    Box::pin(async move {
+        let mut output = Vec::with_capacity(lines.len());
+        for line in lines {
+            let trimmed = line.trim();
+            if trimmed.is_empty()
+                || trimmed.starts_with(';')
+                || trimmed.starts_with('#')
+                || trimmed.starts_with("//")
+            {
+                output.push(line);
+                continue;
+            }
+            let Some((key, value)) = trimmed.split_once('=') else {
+                output.push(line);
+                continue;
+            };
+            let key_lower = key.trim().to_ascii_lowercase();
+            if !matches!(
+                key_lower.as_str(),
+                "ruleset" | "surge_ruleset" | "custom_proxy_group"
+            ) {
+                output.push(line);
+                continue;
+            }
+            let value_trim = value.trim();
+            let Some(import_raw) = value_trim.strip_prefix("!!import:") else {
+                output.push(line);
+                continue;
+            };
+            let import_raw = import_raw.trim();
+            if depth >= 2 {
+                warnings.push("导入片段嵌套层数超过上限，已跳过".to_string());
+                continue;
+            }
+            if *remaining == 0 {
+                warnings.push("导入片段数量超过上限，已跳过".to_string());
+                continue;
+            }
+            let Some(resolved) = resolve_import_reference(import_raw, source_url.as_ref()) else {
+                warnings.push(format!("无法解析导入片段地址：{import_raw}"));
+                continue;
+            };
+            let (snippet, snippet_url) =
+                if let Some((cached_text, cached_url)) = cache.get(&resolved) {
+                    (cached_text.clone(), cached_url.clone())
+                } else {
+                    *remaining -= 1;
+                    match fetch_import_text(outbound, &resolved, IMPORT_SNIPPET_MAX_BYTES).await {
+                        Ok((text, final_url)) => {
+                            cache.insert(resolved.clone(), (text.clone(), final_url.clone()));
+                            (text, final_url)
+                        }
+                        Err(err) => {
+                            warnings.push(format!("导入片段失败：{err}"));
+                            continue;
+                        }
+                    }
+                };
+            let mut prefixed: Vec<String> = Vec::new();
+            for raw in snippet.lines() {
+                let raw = raw.trim();
+                if raw.is_empty()
+                    || raw.starts_with(';')
+                    || raw.starts_with('#')
+                    || raw.starts_with("//")
+                {
+                    continue;
+                }
+                let content_line = if let Some((snippet_key, snippet_value)) = raw.split_once('=') {
+                    let snippet_key = snippet_key.trim().to_ascii_lowercase();
+                    if matches!(
+                        snippet_key.as_str(),
+                        "ruleset" | "surge_ruleset" | "custom_proxy_group"
+                    ) {
+                        snippet_value.trim().to_string()
+                    } else {
+                        raw.to_string()
+                    }
+                } else {
+                    raw.to_string()
+                };
+                prefixed.push(format!("{}={}", key.trim(), content_line));
+            }
+            let expanded = expand_subconverter_import_lines(
+                prefixed,
+                Some(snippet_url),
+                outbound,
+                cache,
+                warnings,
+                remaining,
+                depth + 1,
+            )
+            .await;
+            output.extend(expanded);
+        }
+        output
+    })
+}
+
+fn normalize_import_group_entry(raw: &str, group_names: &HashSet<String>) -> Option<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    if let Some(inner) = trimmed.strip_prefix("[]") {
+        let inner = inner.trim();
+        if inner.is_empty() {
+            return None;
+        }
+        if let Some(builtin) = target_builtin(inner) {
+            return Some(builtin.to_string());
+        }
+        if group_names.contains(inner) {
+            return Some(inner.to_string());
+        }
+        return Some(trimmed.to_string());
+    }
+    Some(trimmed.to_string())
+}
+
+fn parse_custom_proxy_group_value(
+    value: &str,
+    group_names: &mut HashSet<String>,
+    warnings: &mut Vec<String>,
+) -> Option<RuleProxyGroup> {
+    let fields: Vec<&str> = value.split('`').map(str::trim).collect();
+    let value_display = truncate_import_fragment(value);
+    if fields.len() < 2 {
+        warnings.push(format!("无法解析策略组：{value_display}"));
+        return None;
+    }
+    let name = sanitize_inline(fields[0]);
+    let raw_kind = fields[1].trim().to_ascii_lowercase();
+    if name.is_empty() || raw_kind.is_empty() {
+        warnings.push(format!("无法解析策略组：{value_display}"));
+        return None;
+    }
+    if !group_names.insert(name.clone()) {
+        warnings.push(format!("策略组名称「{name}」重复，已跳过"));
+        return None;
+    }
+    let kind = match raw_kind.as_str() {
+        "select" | "url-test" | "fallback" | "load-balance" => raw_kind.clone(),
+        _ => {
+            warnings.push(format!(
+                "策略组「{name}」类型「{raw_kind}」不受支持，已按 select 导入"
+            ));
+            "select".to_string()
+        }
+    };
+    let entries: Vec<String>;
+    let mut url = String::new();
+    let mut interval = 300i64;
+    let mut timeout = 0i64;
+    let mut tolerance = 0i64;
+    if kind == "select" || raw_kind != kind {
+        entries = fields[2..].iter().map(|item| (*item).to_string()).collect();
+    } else {
+        let mut entry_end = fields.len();
+        if fields.len() >= 4 {
+            let last = fields[fields.len() - 1].trim();
+            if last.is_empty()
+                || last
+                    .chars()
+                    .all(|ch| ch.is_ascii_digit() || ch == ',' || ch == ' ')
+            {
+                url = fields[fields.len() - 2].trim().to_string();
+                entry_end = fields.len() - 2;
+                let mut parts = last.split(',');
+                interval = parts
+                    .next()
+                    .and_then(|part| part.trim().parse::<i64>().ok())
+                    .unwrap_or(300);
+                timeout = parts
+                    .next()
+                    .and_then(|part| part.trim().parse::<i64>().ok())
+                    .unwrap_or(0);
+                tolerance = parts
+                    .next()
+                    .and_then(|part| part.trim().parse::<i64>().ok())
+                    .unwrap_or(0);
+            } else if last.starts_with("http://") || last.starts_with("https://") {
+                url = last.to_string();
+                entry_end = fields.len() - 1;
+            } else {
+                url = fields[fields.len() - 2].trim().to_string();
+                entry_end = fields.len() - 2;
+            }
+        }
+        entries = fields[2..entry_end.max(2)]
+            .iter()
+            .map(|item| (*item).to_string())
+            .collect();
+        if url.is_empty() {
+            url = "http://www.gstatic.com/generate_204".to_string();
+            warnings.push(format!("策略组「{name}」缺少测速地址，已使用默认测速地址"));
+        }
+    }
+    Some(RuleProxyGroup {
+        name,
+        kind,
+        entries,
+        url,
+        interval,
+        timeout,
+        tolerance,
+    })
+}
+
+fn split_import_prefix(rest: &str) -> Option<(&'static str, &str)> {
+    let (prefix, remainder) = rest.split_once(':')?;
+    let mapped: &'static str = match prefix.trim().to_ascii_lowercase().as_str() {
+        "clash-classic" => "clash-classic",
+        "clash-domain" => "clash-domain",
+        "clash-ipcidr" => "clash-ipcidr",
+        "surge" => "surge",
+        "quanx" => "quanx",
+        _ => return None,
+    };
+    Some((mapped, remainder.trim()))
+}
+
+fn split_trailing_interval(raw: &str) -> (String, i64) {
+    if let Some((url, tail)) = raw.rsplit_once(',') {
+        let tail = tail.trim();
+        if !tail.is_empty()
+            && tail.len() <= 10
+            && tail.chars().all(|ch| ch.is_ascii_digit())
+            && let Ok(value) = tail.parse::<i64>()
+        {
+            return (url.trim().to_string(), value);
+        }
+    }
+    (raw.trim().to_string(), 86_400)
+}
+
+fn resolve_rule_url(raw: &str, source_url: Option<&url::Url>) -> Option<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let parsed = if trimmed.starts_with("http://") || trimmed.starts_with("https://") {
+        url::Url::parse(trimmed).ok()?
+    } else {
+        source_url?.join(trimmed).ok()?
+    };
+    if matches!(parsed.scheme(), "http" | "https") && parsed.host_str().is_some() {
+        Some(parsed.to_string())
+    } else {
+        None
+    }
+}
+
+fn provider_format_from_url(url: &str) -> &'static str {
+    let path = url::Url::parse(url)
+        .map(|parsed| parsed.path().to_ascii_lowercase())
+        .unwrap_or_default();
+    if path.ends_with(".yaml") || path.ends_with(".yml") {
+        "yaml"
+    } else {
+        "text"
+    }
+}
+
+fn sanitize_import_provider_name(raw: &str) -> String {
+    raw.trim()
+        .chars()
+        .take(80)
+        .map(|ch| {
+            if ch.is_control() || matches!(ch, ',' | '`') {
+                '-'
+            } else {
+                ch
+            }
+        })
+        .collect::<String>()
+        .trim()
+        .to_string()
+}
+
+fn provider_base_name(url: &str) -> String {
+    let parsed = url::Url::parse(url).ok();
+    let mut base = parsed
+        .as_ref()
+        .and_then(|parsed| {
+            let mut segments = parsed.path_segments()?;
+            let last = segments.next_back()?;
+            let decoded = percent_decode_str(last).decode_utf8_lossy();
+            Some(
+                decoded
+                    .rsplit_once('.')
+                    .map(|(name, _)| name.to_string())
+                    .unwrap_or_else(|| decoded.as_ref().to_string()),
+            )
+        })
+        .unwrap_or_default();
+    if base.trim().is_empty() {
+        base = parsed
+            .as_ref()
+            .and_then(|parsed| parsed.host_str())
+            .unwrap_or("ruleset")
+            .to_string();
+    }
+    let base = sanitize_import_provider_name(&base);
+    if base.is_empty() {
+        "ruleset".to_string()
+    } else {
+        base
+    }
+}
+
+fn unique_provider_name(base: &str, used: &mut HashSet<String>) -> String {
+    if used.insert(base.to_string()) {
+        return base.to_string();
+    }
+    for index in 2u32.. {
+        let suffix = format!("-{index}");
+        let keep = 80usize.saturating_sub(suffix.len());
+        let prefix: String = base.chars().take(keep).collect();
+        let candidate = format!("{prefix}{suffix}");
+        if used.insert(candidate.clone()) {
+            return candidate;
+        }
+    }
+    "ruleset".to_string()
+}
+
+fn parse_ruleset_rule_value(
+    value: &str,
+    source_url: Option<&url::Url>,
+    providers: &mut Vec<RuleProvider>,
+    provider_keys: &mut HashMap<(String, String, String), String>,
+    used_names: &mut HashSet<String>,
+    rules: &mut Vec<String>,
+    warnings: &mut Vec<String>,
+) {
+    let trimmed = value.trim();
+    let value_display = truncate_import_fragment(trimmed);
+    let Some((target_raw, rest_raw)) = trimmed.split_once(',') else {
+        warnings.push(format!("无法解析规则集条目：{value_display}"));
+        return;
+    };
+    let target = target_raw.trim();
+    let rest = rest_raw.trim();
+    if target.is_empty() || rest.is_empty() {
+        warnings.push(format!("无法解析规则集条目：{value_display}"));
+        return;
+    }
+    if let Some(body) = rest.strip_prefix("[]") {
+        let fields = split_rule_fields(body);
+        let Some(rule_type) = fields
+            .first()
+            .map(|item| item.trim().to_ascii_uppercase())
+            .filter(|item| !item.is_empty())
+        else {
+            warnings.push(format!("无法解析内联规则：{value_display}"));
+            return;
+        };
+        if matches!(rule_type.as_str(), "FINAL" | "MATCH") {
+            rules.push(format!("FINAL,{target}"));
+            return;
+        }
+        let Some(payload) = fields
+            .get(1)
+            .map(|item| item.trim())
+            .filter(|item| !item.is_empty())
+        else {
+            warnings.push(format!("无法解析内联规则：{value_display}"));
+            return;
+        };
+        let mut rule = format!("{rule_type},{payload},{target}");
+        for option in fields.iter().skip(2) {
+            let option = option.trim();
+            if !option.is_empty() {
+                rule.push(',');
+                rule.push_str(option);
+            }
+        }
+        rules.push(rule);
+        return;
+    }
+    let (prefix, after_prefix) = match split_import_prefix(rest) {
+        Some((prefix, remainder)) => (Some(prefix), remainder),
+        None => (None, rest),
+    };
+    let behavior = match prefix {
+        Some("clash-domain") => "domain",
+        Some("clash-ipcidr") => "ipcidr",
+        Some("surge") => {
+            warnings.push("规则集前缀「surge」已按 classical 文本规则集导入".to_string());
+            "classical"
+        }
+        Some("quanx") => {
+            warnings.push("规则集类型「quanx」暂不支持，已跳过".to_string());
+            return;
+        }
+        _ => "classical",
+    };
+    let (url_part, interval) = split_trailing_interval(after_prefix);
+    let Some(url) = resolve_rule_url(&url_part, source_url) else {
+        let url_display = truncate_import_fragment(&url_part);
+        warnings.push(format!("无法解析规则集地址：{url_display}"));
+        return;
+    };
+    let format = provider_format_from_url(&url);
+    let key = (url.clone(), behavior.to_string(), format.to_string());
+    let name = if let Some(existing) = provider_keys.get(&key) {
+        existing.clone()
+    } else {
+        let base = provider_base_name(&url);
+        let unique = unique_provider_name(&base, used_names);
+        provider_keys.insert(key, unique.clone());
+        providers.push(RuleProvider {
+            name: unique.clone(),
+            behavior: behavior.to_string(),
+            format: format.to_string(),
+            url,
+            interval: if interval > 0 { interval } else { 86_400 },
+        });
+        unique
+    };
+    rules.push(format!("RULE-SET,{name},{target}"));
+}
+
+fn parse_subconverter_ini_text(
+    text: &str,
+    source_url: Option<&url::Url>,
+    warnings: &mut Vec<String>,
+) -> Result<RuleProfileContent, String> {
+    let mut group_values: Vec<String> = Vec::new();
+    let mut clash_rule_values: Vec<String> = Vec::new();
+    let mut surge_rule_values: Vec<String> = Vec::new();
+    for raw_line in text.lines() {
+        let line = raw_line.trim().trim_start_matches('\u{feff}');
+        if line.is_empty()
+            || line.starts_with(';')
+            || line.starts_with('#')
+            || line.starts_with("//")
+        {
+            continue;
+        }
+        if line.starts_with('[') && line.ends_with(']') {
+            continue;
+        }
+        let Some((key, value)) = line.split_once('=') else {
+            continue;
+        };
+        let key = key.trim().to_ascii_lowercase();
+        let value = value.trim();
+        if value.is_empty() {
+            continue;
+        }
+        match key.as_str() {
+            "custom_proxy_group" => group_values.push(value.to_string()),
+            "ruleset" => clash_rule_values.push(value.to_string()),
+            "surge_ruleset" => surge_rule_values.push(value.to_string()),
+            _ => {}
+        }
+    }
+    let rule_values = if clash_rule_values.is_empty() {
+        surge_rule_values
+    } else {
+        clash_rule_values
+    };
+    if group_values.is_empty() && rule_values.is_empty() {
+        return Err("subconverter INI 未包含可导入的策略组或规则".into());
+    }
+    let mut groups: Vec<RuleProxyGroup> = Vec::new();
+    let mut group_names: HashSet<String> = HashSet::new();
+    for value in group_values {
+        if let Some(group) = parse_custom_proxy_group_value(&value, &mut group_names, warnings) {
+            groups.push(group);
+        }
+    }
+    for group in &mut groups {
+        let mut seen = HashSet::new();
+        let mut entries = Vec::new();
+        for raw in &group.entries {
+            if let Some(value) = normalize_import_group_entry(raw, &group_names)
+                && seen.insert(value.clone())
+            {
+                entries.push(value);
+            }
+        }
+        group.entries = entries;
+    }
+    let mut providers: Vec<RuleProvider> = Vec::new();
+    let mut provider_keys: HashMap<(String, String, String), String> = HashMap::new();
+    let mut used_names: HashSet<String> = HashSet::new();
+    let mut rules: Vec<String> = Vec::new();
+    for value in rule_values {
+        parse_ruleset_rule_value(
+            &value,
+            source_url,
+            &mut providers,
+            &mut provider_keys,
+            &mut used_names,
+            &mut rules,
+            warnings,
+        );
+    }
+    if groups.is_empty() && rules.is_empty() {
+        return Err("subconverter INI 未包含可导入的策略组或规则".into());
+    }
+    let mut content = RuleProfileContent {
+        proxy_groups: groups,
+        rule_providers: providers,
+        rules,
+    };
+    finalize_imported_content(&mut content, warnings);
+    Ok(content)
+}
+
+fn normalize_group_alias(name: &str) -> String {
+    name.chars()
+        .filter(|ch| !ch.is_whitespace())
+        .flat_map(|ch| ch.to_lowercase())
+        .collect()
+}
+
+fn remap_import_rule_targets(content: &mut RuleProfileContent, warnings: &mut Vec<String>) {
+    if content.proxy_groups.is_empty() {
+        return;
+    }
+    let group_names: HashSet<String> = content
+        .proxy_groups
+        .iter()
+        .map(|group| group.name.clone())
+        .collect();
+    let mut aliases: HashMap<String, Option<String>> = HashMap::new();
+    for group in &content.proxy_groups {
+        let key = normalize_group_alias(&group.name);
+        aliases
+            .entry(key)
+            .and_modify(|entry| *entry = None)
+            .or_insert_with(|| Some(group.name.clone()));
+    }
+    let mut warned: HashSet<(String, String)> = HashSet::new();
+    for rule in &mut content.rules {
+        let mut fields = split_rule_fields(rule);
+        if fields.is_empty() {
+            continue;
+        }
+        let target_index = if matches!(
+            fields[0].trim().to_ascii_uppercase().as_str(),
+            "MATCH" | "FINAL"
+        ) {
+            1
+        } else {
+            2
+        };
+        if fields.len() <= target_index {
+            continue;
+        }
+        let target = fields[target_index].trim().to_string();
+        if target.is_empty() || target_builtin(&target).is_some() || group_names.contains(&target) {
+            continue;
+        }
+        let key = normalize_group_alias(&target);
+        if let Some(Some(mapped)) = aliases.get(&key) {
+            fields[target_index] = mapped.clone();
+            *rule = fields.join(",");
+            if warned.insert((target.clone(), mapped.clone())) {
+                warnings.push(format!("规则策略「{target}」已匹配到策略组「{mapped}」"));
+            }
+        }
+    }
+}
+
+fn contains_char_pair(text: &str, first: char, second: char) -> bool {
+    let chars: Vec<char> = text.chars().collect();
+    chars.windows(2).any(|pair| pair[0] == first && pair[1] == second)
+}
+
+fn ensure_import_fallback_rule(content: &mut RuleProfileContent, warnings: &mut Vec<String>) {
+    if content.rules.is_empty() {
+        return;
+    }
+    let has_fallback = content.rules.iter().any(|rule| {
+        split_rule_fields(rule).first().is_some_and(|rule_type| {
+            matches!(
+                rule_type.trim().to_ascii_uppercase().as_str(),
+                "MATCH" | "FINAL"
+            )
+        })
+    });
+    if has_fallback {
+        return;
+    }
+    let target = content
+        .proxy_groups
+        .iter()
+        .find(|group| {
+            let name = group.name.to_ascii_lowercase();
+            contains_char_pair(&name, '\u{6f0f}', '\u{7f51}')
+                || name.contains("final")
+                || name.contains("others")
+                || contains_char_pair(&name, '\u{5168}', '\u{5c40}')
+                || group.name.contains('🐟')
+        })
+        .or_else(|| content.proxy_groups.first())
+        .map(|group| group.name.clone())
+        .unwrap_or_else(|| "DIRECT".to_string());
+    content.rules.push(format!("FINAL,{target}"));
+    warnings.push(format!("未检测到 MATCH/FINAL 兜底规则，已自动补充「{target}」"));
+}
+
+fn finalize_imported_content(content: &mut RuleProfileContent, warnings: &mut Vec<String>) {
+    remap_import_rule_targets(content, warnings);
+    ensure_import_fallback_rule(content, warnings);
+}
+
+fn yaml_lookup<'a>(map: &'a serde_yaml::Mapping, key: &str) -> Option<&'a serde_yaml::Value> {
+    map.get(serde_yaml::Value::String(key.to_string()))
+}
+
+fn yaml_i64(value: &serde_yaml::Value) -> Option<i64> {
+    value
+        .as_i64()
+        .or_else(|| value.as_str().and_then(|text| text.trim().parse::<i64>().ok()))
+}
+
+fn parse_clash_yaml_text(
+    text: &str,
+    warnings: &mut Vec<String>,
+) -> Result<RuleProfileContent, String> {
+    let value: serde_yaml::Value =
+        serde_yaml::from_str(text).map_err(|err| format!("Clash YAML 解析失败：{err}"))?;
+    let Some(map) = value.as_mapping() else {
+        return Err("Clash YAML 未包含可导入的策略组或规则".into());
+    };
+    let mut proxy_groups = Vec::new();
+    let mut group_names: HashSet<String> = HashSet::new();
+    if let Some(groups) =
+        yaml_lookup(map, "proxy-groups").and_then(serde_yaml::Value::as_sequence)
+    {
+        for item in groups {
+            let Some(group_map) = item.as_mapping() else {
+                continue;
+            };
+            let name = yaml_lookup(group_map, "name")
+                .and_then(serde_yaml::Value::as_str)
+                .unwrap_or("")
+                .trim()
+                .to_string();
+            if name.is_empty() {
+                continue;
+            }
+            if !group_names.insert(name.clone()) {
+                warnings.push(format!("策略组名称「{name}」重复，已跳过"));
+                continue;
+            }
+            let raw_kind = yaml_lookup(group_map, "type")
+                .and_then(serde_yaml::Value::as_str)
+                .unwrap_or("select")
+                .trim()
+                .to_ascii_lowercase();
+            let kind = match raw_kind.as_str() {
+                "select" | "url-test" | "fallback" | "load-balance" => raw_kind.clone(),
+                _ => {
+                    warnings.push(format!(
+                        "Clash YAML 策略组「{name}」类型「{raw_kind}」不受支持，已按 select 导入"
+                    ));
+                    "select".to_string()
+                }
+            };
+            let mut entries = Vec::new();
+            if let Some(proxies) =
+                yaml_lookup(group_map, "proxies").and_then(serde_yaml::Value::as_sequence)
+            {
+                for proxy in proxies {
+                    if let Some(item) = proxy.as_str() {
+                        let item = item.trim();
+                        if !item.is_empty() {
+                            entries.push(item.to_string());
+                        }
+                    }
+                }
+            }
+            let uses_provider = yaml_lookup(group_map, "use")
+                .and_then(serde_yaml::Value::as_sequence)
+                .is_some_and(|items| !items.is_empty())
+                || yaml_lookup(group_map, "include-all-proxies")
+                    .and_then(serde_yaml::Value::as_bool)
+                    .unwrap_or(false)
+                || yaml_lookup(group_map, "include-all")
+                    .and_then(serde_yaml::Value::as_bool)
+                    .unwrap_or(false)
+                || yaml_lookup(group_map, "include-all-providers")
+                    .and_then(serde_yaml::Value::as_bool)
+                    .unwrap_or(false);
+            if entries.is_empty() && uses_provider {
+                let filter = yaml_lookup(group_map, "filter")
+                    .and_then(serde_yaml::Value::as_str)
+                    .map(str::trim)
+                    .filter(|value| !value.is_empty())
+                    .unwrap_or(".*");
+                entries.push(filter.to_string());
+            }
+            let mut url = yaml_lookup(group_map, "url")
+                .and_then(serde_yaml::Value::as_str)
+                .unwrap_or("")
+                .trim()
+                .to_string();
+            let interval = yaml_lookup(group_map, "interval")
+                .and_then(yaml_i64)
+                .unwrap_or(300);
+            let timeout = yaml_lookup(group_map, "timeout")
+                .and_then(yaml_i64)
+                .map(|value| if value > 3600 { (value + 999) / 1000 } else { value })
+                .unwrap_or(0);
+            let tolerance = yaml_lookup(group_map, "tolerance")
+                .and_then(yaml_i64)
+                .unwrap_or(0);
+            if kind != "select" && url.is_empty() {
+                url = "http://www.gstatic.com/generate_204".to_string();
+                warnings.push(format!(
+                    "Clash YAML 策略组「{name}」缺少测速地址，已使用默认测速地址"
+                ));
+            }
+            proxy_groups.push(RuleProxyGroup {
+                name,
+                kind,
+                entries,
+                url,
+                interval,
+                timeout,
+                tolerance,
+            });
+        }
+    }
+    let mut providers = Vec::new();
+    let mut provider_alias: HashMap<String, String> = HashMap::new();
+    let mut used_provider_names: HashSet<String> = HashSet::new();
+    if let Some(provider_map) =
+        yaml_lookup(map, "rule-providers").and_then(serde_yaml::Value::as_mapping)
+    {
+        for (key, item) in provider_map {
+            let original_name = key.as_str().unwrap_or("").trim().to_string();
+            if original_name.is_empty() {
+                continue;
+            }
+            let Some(provider) = item.as_mapping() else {
+                continue;
+            };
+            let Some(raw_url) = yaml_lookup(provider, "url")
+                .and_then(serde_yaml::Value::as_str)
+                .map(str::trim)
+                .filter(|value| !value.is_empty())
+            else {
+                warnings.push(format!(
+                    "Clash YAML 规则集「{original_name}」缺少地址，已跳过"
+                ));
+                continue;
+            };
+            let url = raw_url.to_string();
+            let raw_behavior = yaml_lookup(provider, "behavior")
+                .and_then(serde_yaml::Value::as_str)
+                .unwrap_or("classical")
+                .trim()
+                .to_ascii_lowercase();
+            let behavior = match raw_behavior.as_str() {
+                "classical" | "domain" | "ipcidr" => raw_behavior.clone(),
+                _ => {
+                    warnings.push(format!(
+                        "Clash YAML 规则集行为「{raw_behavior}」不受支持，已按 classical 导入"
+                    ));
+                    "classical".to_string()
+                }
+            };
+            let path_format = yaml_lookup(provider, "path")
+                .and_then(serde_yaml::Value::as_str)
+                .unwrap_or("")
+                .to_ascii_lowercase();
+            let inferred_format = if path_format.ends_with(".list") || path_format.ends_with(".txt")
+            {
+                "text"
+            } else {
+                "yaml"
+            };
+            let raw_format = yaml_lookup(provider, "format")
+                .and_then(serde_yaml::Value::as_str)
+                .map(|value| value.trim().to_ascii_lowercase());
+            let format = match raw_format.as_deref() {
+                Some("text") => "text".to_string(),
+                Some("yaml") => "yaml".to_string(),
+                Some(other) => {
+                    warnings.push(format!(
+                        "Clash YAML 规则集格式「{other}」不受支持，已按 yaml 导入"
+                    ));
+                    "yaml".to_string()
+                }
+                None => inferred_format.to_string(),
+            };
+            let interval = yaml_lookup(provider, "interval")
+                .and_then(yaml_i64)
+                .unwrap_or(86_400);
+            let sanitized = sanitize_import_provider_name(&original_name);
+            let base = if sanitized.is_empty() {
+                provider_base_name(&url)
+            } else {
+                sanitized
+            };
+            let unique = unique_provider_name(&base, &mut used_provider_names);
+            if unique != original_name {
+                provider_alias.insert(original_name.clone(), unique.clone());
+            }
+            providers.push(RuleProvider {
+                name: unique,
+                behavior,
+                format,
+                url,
+                interval,
+            });
+        }
+    }
+    let mut rules = Vec::new();
+    if let Some(rule_list) = yaml_lookup(map, "rules").and_then(serde_yaml::Value::as_sequence) {
+        for item in rule_list {
+            let Some(line) = item.as_str() else {
+                continue;
+            };
+            let line = line.trim();
+            if line.is_empty() || line.starts_with('#') {
+                continue;
+            }
+            let mut fields = split_rule_fields(line);
+            if fields.len() == 2
+                && matches!(
+                    fields[0].trim().to_ascii_uppercase().as_str(),
+                    "MATCH" | "FINAL"
+                )
+            {
+                rules.push(format!("FINAL,{}", fields[1].trim()));
+                continue;
+            }
+            if fields.len() >= 3
+                && fields[0].eq_ignore_ascii_case("RULE-SET")
+                && let Some(alias) = provider_alias.get(fields[1].as_str())
+            {
+                fields[1] = alias.clone();
+                rules.push(fields.join(","));
+                continue;
+            }
+            rules.push(line.to_string());
+        }
+    }
+    if proxy_groups.is_empty() && providers.is_empty() && rules.is_empty() {
+        return Err("Clash YAML 未包含可导入的策略组或规则".into());
+    }
+    let mut content = RuleProfileContent {
+        proxy_groups,
+        rule_providers: providers,
+        rules,
+    };
+    finalize_imported_content(&mut content, warnings);
+    Ok(content)
+}
+
+fn parse_backup_profile_value(value: &Value) -> Result<ParsedBackupProfile, String> {
+    let profile_value = value
+        .get("profile")
+        .cloned()
+        .unwrap_or_else(|| value.clone());
+    let Some(object) = profile_value.as_object() else {
+        return Err("导入文件格式无效".into());
+    };
+    let name_raw = object.get("name").and_then(Value::as_str).unwrap_or("");
+    if name_raw.trim().is_empty() {
+        return Err("导入文件缺少规则方案名称".into());
+    }
+    let name = normalize_profile_name(name_raw)?;
+    let description = normalize_description(
+        object
+            .get("description")
+            .and_then(Value::as_str)
+            .unwrap_or(""),
+    )?;
+    let Some(content_value) = object.get("content") else {
+        return Err("导入文件缺少规则内容".into());
+    };
+    let Ok(content) = serde_json::from_value::<RuleProfileContent>(content_value.clone()) else {
+        return Err("导入文件格式无效".into());
+    };
+    let enabled = object.get("enabled").and_then(Value::as_bool).unwrap_or(true);
+    let listed_public = object
+        .get("listedOnPublicPage")
+        .and_then(Value::as_bool)
+        .unwrap_or(true);
+    Ok(ParsedBackupProfile {
+        name,
+        description,
+        content,
+        enabled,
+        listed_public,
+    })
+}
+
+fn is_external_import_request(body: &Value) -> bool {
+    let format_hint = body
+        .get("format")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim()
+        .to_ascii_lowercase();
+    let content_is_string = body.get("content").is_some_and(Value::is_string);
+    let has_url = body
+        .get("url")
+        .and_then(Value::as_str)
+        .is_some_and(|value| !value.trim().is_empty());
+    content_is_string
+        || has_url
+        || matches!(
+            format_hint.as_str(),
+            "auto"
+                | "url"
+                | "ini"
+                | "subconverter"
+                | "subconverter-ini"
+                | "yaml"
+                | "yml"
+                | "clash"
+                | "clash-yaml"
+                | "mihomo"
+        )
+}
+
+async fn parse_external_import(
+    state: &AppState,
+    body: &Value,
+) -> Result<ImportedProfileData, String> {
+    let format_hint = body
+        .get("format")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim()
+        .to_ascii_lowercase();
+    let explicit_name = body
+        .get("name")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_string);
+    let explicit_description = body
+        .get("description")
+        .and_then(Value::as_str)
+        .map(str::to_string);
+    let filename_hint = body
+        .get("filename")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_string);
+    let source_url_hint = body
+        .get("sourceUrl")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_string);
+    let url_field = body
+        .get("url")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_string);
+    let mut content_text = body
+        .get("content")
+        .and_then(Value::as_str)
+        .map(str::to_string);
+    let mut source_url: Option<url::Url> = None;
+    let mut source_label: Option<String> = filename_hint.clone();
+    let pasted_url = content_text.as_deref().and_then(|text| {
+        let trimmed = text.trim();
+        if !trimmed.is_empty()
+            && !trimmed.chars().any(char::is_whitespace)
+            && (trimmed.starts_with("http://") || trimmed.starts_with("https://"))
+            && matches!(format_hint.as_str(), "" | "auto" | "url")
+        {
+            Some(trimmed.to_string())
+        } else {
+            None
+        }
+    });
+    if let Some(target_url) = url_field.or(pasted_url) {
+        let (text, final_url) =
+            fetch_import_text(&state.outbound, &target_url, IMPORT_MAX_BYTES).await?;
+        content_text = Some(text);
+        source_url = Some(final_url.clone());
+        source_label = Some(final_url.to_string());
+    } else if let Some(hint) = source_url_hint.as_deref()
+        && let Ok(parsed) = state.outbound.validate_target(hint)
+    {
+        source_url = Some(parsed);
+        if source_label.is_none() {
+            source_label = Some(hint.to_string());
+        }
+    }
+    let text = match content_text {
+        Some(text) if !text.trim().is_empty() => text,
+        _ => return Err("导入内容为空".into()),
+    };
+    let format_name = resolve_import_format(&format_hint, &text)?;
+    let mut warnings = Vec::new();
+    let (content, default_name, default_description, enabled, listed_public, format_label) =
+        match format_name {
+            "json" => {
+                let value: Value = serde_json::from_str(&text)
+                    .map_err(|_| "导入文件不是有效的 JSON".to_string())?;
+                let parsed = parse_backup_profile_value(&value)?;
+                (
+                    parsed.content,
+                    parsed.name,
+                    parsed.description,
+                    parsed.enabled,
+                    parsed.listed_public,
+                    "backup",
+                )
+            }
+            "ini" => {
+                let lines: Vec<String> = text.lines().map(str::to_string).collect();
+                let expanded = if text.contains("!!import:") {
+                    let mut cache: HashMap<String, (String, url::Url)> = HashMap::new();
+                    let mut remaining = IMPORT_MAX_EXPANSIONS;
+                    expand_subconverter_import_lines(
+                        lines,
+                        source_url.clone(),
+                        &state.outbound,
+                        &mut cache,
+                        &mut warnings,
+                        &mut remaining,
+                        0,
+                    )
+                    .await
+                } else {
+                    lines
+                };
+                let expanded_text = expanded.join("\n");
+                let content =
+                    parse_subconverter_ini_text(&expanded_text, source_url.as_ref(), &mut warnings)?;
+                let default_name =
+                    default_import_name(filename_hint.as_deref(), source_label.as_deref());
+                (
+                    content,
+                    default_name,
+                    String::new(),
+                    true,
+                    true,
+                    "subconverter-ini",
+                )
+            }
+            _ => {
+                let content = parse_clash_yaml_text(&text, &mut warnings)?;
+                let default_name =
+                    default_import_name(filename_hint.as_deref(), source_label.as_deref());
+                (
+                    content,
+                    default_name,
+                    String::new(),
+                    true,
+                    true,
+                    "clash-yaml",
+                )
+            }
+        };
+    let name = explicit_name.unwrap_or(default_name);
+    let description = explicit_description.unwrap_or(default_description);
+    let enabled = body.get("enabled").and_then(Value::as_bool).unwrap_or(enabled);
+    let listed_public = body
+        .get("listedOnPublicPage")
+        .and_then(Value::as_bool)
+        .unwrap_or(listed_public);
+    Ok(ImportedProfileData {
+        name,
+        description,
+        content,
+        enabled,
+        listed_public,
+        format: format_label,
+        source: source_label,
+        warnings,
+    })
+}
+
 pub async fn import_profile_handler(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -2082,42 +3385,40 @@ pub async fn import_profile_handler(
     if let Some(res) = crate::admin::require_auth(&headers, &state) {
         return res;
     }
-    let profile_value = body.get("profile").cloned().unwrap_or(body);
-    let Some(object) = profile_value.as_object() else {
-        return api_error(StatusCode::BAD_REQUEST, "导入文件格式无效");
+    let imported = if is_external_import_request(&body) {
+        match parse_external_import(&state, &body).await {
+            Ok(data) => data,
+            Err(message) => return api_error(StatusCode::BAD_REQUEST, &message),
+        }
+    } else {
+        match parse_backup_profile_value(&body) {
+            Ok(parsed) => ImportedProfileData {
+                name: parsed.name,
+                description: parsed.description,
+                content: parsed.content,
+                enabled: parsed.enabled,
+                listed_public: parsed.listed_public,
+                format: "backup",
+                source: None,
+                warnings: Vec::new(),
+            },
+            Err(message) => return api_error(StatusCode::BAD_REQUEST, &message),
+        }
     };
-    let name_raw = object.get("name").and_then(Value::as_str).unwrap_or("");
-    if name_raw.trim().is_empty() {
-        return api_error(StatusCode::BAD_REQUEST, "导入文件缺少规则方案名称");
-    }
-    let name = match normalize_profile_name(name_raw) {
+    let name = match normalize_profile_name(&imported.name) {
         Ok(value) => value,
         Err(message) => return api_error(StatusCode::BAD_REQUEST, &message),
     };
-    let description = match normalize_description(
-        object
-            .get("description")
-            .and_then(Value::as_str)
-            .unwrap_or(""),
-    ) {
+    let description = match normalize_description(&imported.description) {
         Ok(value) => value,
         Err(message) => return api_error(StatusCode::BAD_REQUEST, &message),
     };
-    let Some(content_value) = object.get("content") else {
-        return api_error(StatusCode::BAD_REQUEST, "导入文件缺少规则内容");
-    };
-    let Ok(raw_content) = serde_json::from_value::<RuleProfileContent>(content_value.clone()) else {
-        return api_error(StatusCode::BAD_REQUEST, "导入文件格式无效");
-    };
-    let content = match normalize_content(raw_content) {
+    let content = match normalize_content(imported.content) {
         Ok(value) => value,
         Err(message) => return api_error(StatusCode::BAD_REQUEST, &message),
     };
-    let enabled = object.get("enabled").and_then(Value::as_bool).unwrap_or(true);
-    let listed_public = object
-        .get("listedOnPublicPage")
-        .and_then(Value::as_bool)
-        .unwrap_or(true);
+    let enabled = imported.enabled;
+    let listed_public = imported.listed_public;
     let now = now_ms();
     match state.db.with_conn(|conn| {
         insert_profile_conn(
@@ -2137,13 +3438,29 @@ pub async fn import_profile_handler(
                 "",
                 "rules.profile.import",
                 &format!("#{} {}", row.id, row.name),
-                &format!("rules={}", row.content.rules.len()),
+                &format!(
+                    "rules={} format={}",
+                    row.content.rules.len(),
+                    imported.format
+                ),
             );
-            (
-                StatusCode::CREATED,
-                Json(profile_detail_value(&row, &public_base_url(&state))),
-            )
-                .into_response()
+            let mut detail = profile_detail_value(&row, &public_base_url(&state));
+            if let Some(map) = detail.as_object_mut() {
+                let warnings: Vec<String> = imported
+                    .warnings
+                    .iter()
+                    .map(|message| crate::i18n::localize(message))
+                    .collect();
+                map.insert(
+                    "importSummary".into(),
+                    json!({
+                        "format": imported.format,
+                        "source": imported.source,
+                        "warnings": warnings,
+                    }),
+                );
+            }
+            (StatusCode::CREATED, Json(detail)).into_response()
         }
         Err(err) => api_error(
             StatusCode::INTERNAL_SERVER_ERROR,
@@ -2578,6 +3895,300 @@ mod tests {
         );
         assert!(parse_rule_line("MATCH,DIRECT,extra", 1).is_err());
         assert!(parse_rule_line("RULE-SET,ads,DIRECT,no-resolve", 1).is_err());
+    }
+
+    #[test]
+    fn subconverter_ini_import_parses_groups_providers_and_roundtrips() {
+        let text = r#"[custom]
+; CM-style config sample
+enable_rule_generator=true
+overwrite_original_rules=true
+ruleset=🚀 节点选择,https://raw.githubusercontent.com/example/PlayStore.list
+ruleset=🎯 全球直连,clash-domain:https://example.com/ChinaDomain.list,3600
+ruleset=🎯 全球直连,clash-ipcidr:https://example.com/ChinaIp.list
+ruleset=🎯 全球直连,[]GEOIP,CN
+ruleset=🛑 全局拦截,[]DOMAIN-SUFFIX,ads.example
+ruleset=🐟 漏网之鱼,[]FINAL
+custom_proxy_group=🚀 节点选择`select`[]♻️ 自动选择`[]DIRECT`.*
+custom_proxy_group=♻️ 自动选择`url-test`.*`http://www.gstatic.com/generate_204`300,,50
+custom_proxy_group=🎯 全球直连`select`[]DIRECT`(香港|HK)
+custom_proxy_group=🛑 全局拦截`select`[]DIRECT`[]REJECT-TINYGIF
+custom_proxy_group=🐟 漏网之鱼`select`[]🚀 节点选择`[]DIRECT
+"#;
+        let mut warnings = Vec::new();
+        let content = parse_subconverter_ini_text(text, None, &mut warnings).unwrap();
+        assert!(warnings.is_empty(), "{warnings:?}");
+        let normalized = normalize_content(content).unwrap();
+        let validation = validate_profile_fields(Some("CM 规则"), None, &normalized);
+        assert!(validation.valid, "{:?}", validation.errors);
+        assert_eq!(normalized.proxy_groups.len(), 5);
+        assert_eq!(normalized.proxy_groups[0].kind, "select");
+        assert_eq!(
+            normalized.proxy_groups[0].entries,
+            vec!["♻️ 自动选择", "DIRECT", ".*"]
+        );
+        assert_eq!(normalized.proxy_groups[1].kind, "url-test");
+        assert_eq!(normalized.proxy_groups[1].interval, 300);
+        assert_eq!(normalized.proxy_groups[1].timeout, 0);
+        assert_eq!(normalized.proxy_groups[1].tolerance, 50);
+        assert_eq!(
+            normalized.proxy_groups[1].url,
+            "http://www.gstatic.com/generate_204"
+        );
+        assert_eq!(
+            normalized.proxy_groups[3].entries,
+            vec!["DIRECT", "[]REJECT-TINYGIF"]
+        );
+        assert_eq!(normalized.rule_providers.len(), 3);
+        assert_eq!(normalized.rule_providers[0].name, "PlayStore");
+        assert_eq!(normalized.rule_providers[0].behavior, "classical");
+        assert_eq!(normalized.rule_providers[1].name, "ChinaDomain");
+        assert_eq!(normalized.rule_providers[1].behavior, "domain");
+        assert_eq!(normalized.rule_providers[1].interval, 3600);
+        assert_eq!(normalized.rule_providers[2].behavior, "ipcidr");
+        assert_eq!(
+            normalized.rules,
+            vec![
+                "RULE-SET,PlayStore,🚀 节点选择",
+                "RULE-SET,ChinaDomain,🎯 全球直连",
+                "RULE-SET,ChinaIp,🎯 全球直连",
+                "GEOIP,CN,🎯 全球直连",
+                "DOMAIN-SUFFIX,ads.example,🛑 全局拦截",
+                "FINAL,🐟 漏网之鱼",
+            ]
+        );
+
+        let ini = generate_ini("CM 规则", 1, &normalized).unwrap();
+        assert!(ini.contains("custom_proxy_group=♻️ 自动选择`url-test`.*`http://www.gstatic.com/generate_204`300,,50"));
+        assert!(ini.contains("custom_proxy_group=🛑 全局拦截`select`[]DIRECT`[]REJECT-TINYGIF"));
+        assert!(ini.contains("ruleset=🎯 全球直连,clash-domain:https://example.com/ChinaDomain.list,3600"));
+        assert!(ini.contains("ruleset=🐟 漏网之鱼,[]FINAL"));
+        let mut roundtrip_warnings = Vec::new();
+        let reparsed = parse_subconverter_ini_text(&ini, None, &mut roundtrip_warnings).unwrap();
+        assert!(roundtrip_warnings.is_empty(), "{roundtrip_warnings:?}");
+        let reparsed = normalize_content(reparsed).unwrap();
+        assert_eq!(reparsed, normalized);
+    }
+
+    #[test]
+    fn subconverter_ini_import_handles_top_level_lines_and_surge_ruleset_fallback() {
+        let text = r#"ruleset=DIRECT,https://raw.githubusercontent.com/example/Surge/Ruleset/Unbreak.list
+ruleset=Netflix,https://raw.githubusercontent.com/example/Surge/Ruleset/Netflix.list
+ruleset=DIRECT,[]GEOIP,CN
+ruleset=Final,[]MATCH
+custom_proxy_group=DIRECT`select`[]DIRECT
+custom_proxy_group=Netflix`select`[]DIRECT
+custom_proxy_group=Final`select`[]DIRECT
+surge_ruleset=Netflix,https://raw.githubusercontent.com/example/Surge/Ruleset/Extra.list
+"#;
+        let mut warnings = Vec::new();
+        let content = parse_subconverter_ini_text(text, None, &mut warnings).unwrap();
+        assert!(warnings.is_empty(), "{warnings:?}");
+        let normalized = normalize_content(content).unwrap();
+        assert_eq!(normalized.proxy_groups.len(), 3);
+        assert_eq!(normalized.rule_providers.len(), 2);
+        assert_eq!(
+            normalized.rules,
+            vec![
+                "RULE-SET,Unbreak,DIRECT",
+                "RULE-SET,Netflix,Netflix",
+                "GEOIP,CN,DIRECT",
+                "FINAL,Final",
+            ]
+        );
+
+        let surge_only = r#"surge_ruleset=🎯 国内网络,https://cdn.example/ChinaDomain.list
+surge_ruleset=🐟 漏网之鱼,[]FINAL
+custom_proxy_group=🎯 国内网络`select`[]DIRECT
+custom_proxy_group=🐟 漏网之鱼`select`[]DIRECT
+"#;
+        let mut surge_warnings = Vec::new();
+        let surge_content =
+            parse_subconverter_ini_text(surge_only, None, &mut surge_warnings).unwrap();
+        assert!(surge_warnings.is_empty(), "{surge_warnings:?}");
+        let surge_normalized = normalize_content(surge_content).unwrap();
+        let surge_validation = validate_profile_fields(Some("Surge fallback"), None, &surge_normalized);
+        assert!(surge_validation.valid, "{:?}", surge_validation.errors);
+        assert_eq!(surge_normalized.rule_providers.len(), 1);
+        assert_eq!(surge_normalized.rules.len(), 2);
+        assert_eq!(surge_normalized.rules[1], "FINAL,🐟 漏网之鱼");
+    }
+
+    #[test]
+    fn subconverter_ini_resolves_relative_ruleset_urls_against_source() {
+        let source = url::Url::parse("https://config.example/remote/custom/flower.ini").unwrap();
+        let text = r#"ruleset=DIRECT,Profiles/Surge/Ruleset/Unbreak.list
+ruleset=Final,[]MATCH
+custom_proxy_group=DIRECT`select`[]DIRECT
+custom_proxy_group=Final`select`[]DIRECT
+"#;
+        let mut warnings = Vec::new();
+        let content = parse_subconverter_ini_text(text, Some(&source), &mut warnings).unwrap();
+        assert!(warnings.is_empty(), "{warnings:?}");
+        let normalized = normalize_content(content).unwrap();
+        assert_eq!(
+            normalized.rule_providers[0].url,
+            "https://config.example/remote/custom/Profiles/Surge/Ruleset/Unbreak.list"
+        );
+        assert!(validate_profile_fields(Some("Relative"), None, &normalized).valid);
+    }
+
+    #[test]
+    fn clash_yaml_import_parses_groups_providers_and_rules() {
+        let text = r#"proxy-groups:
+  - name: Proxy
+    type: select
+    proxies:
+      - DIRECT
+      - Auto
+  - name: Auto
+    type: url-test
+    proxies:
+      - .*
+    url: http://www.gstatic.com/generate_204
+    interval: 300
+    tolerance: 50
+rule-providers:
+  ads:
+    type: http
+    behavior: classical
+    path: ./ruleset/ads.yaml
+    url: https://example.com/ads.yaml
+    interval: 86400
+rules:
+  - RULE-SET,ads,Proxy
+  - GEOIP,CN,DIRECT
+  - MATCH,Proxy
+"#;
+        let mut warnings = Vec::new();
+        let content = parse_clash_yaml_text(text, &mut warnings).unwrap();
+        assert!(warnings.is_empty(), "{warnings:?}");
+        let normalized = normalize_content(content).unwrap();
+        let validation = validate_profile_fields(Some("Clash YAML"), None, &normalized);
+        assert!(validation.valid, "{:?}", validation.errors);
+        assert_eq!(normalized.proxy_groups.len(), 2);
+        assert_eq!(normalized.proxy_groups[1].kind, "url-test");
+        assert_eq!(normalized.proxy_groups[1].tolerance, 50);
+        assert_eq!(normalized.rule_providers[0].name, "ads");
+        assert_eq!(normalized.rule_providers[0].format, "yaml");
+        assert_eq!(
+            normalized.rules,
+            vec!["RULE-SET,ads,Proxy", "GEOIP,CN,DIRECT", "FINAL,Proxy"]
+        );
+        let ini = generate_ini("Clash YAML", 1, &normalized).unwrap();
+        assert!(ini.contains("ruleset=Proxy,clash-classic:https://example.com/ads.yaml,86400"));
+    }
+
+    #[test]
+    fn import_format_detection_and_backup_parsing() {
+        assert_eq!(detect_import_format("[custom]\nruleset=A,[]FINAL"), "ini");
+        assert_eq!(
+            detect_import_format("ruleset=DIRECT,[]GEOIP,CN"),
+            "ini"
+        );
+        assert_eq!(
+            detect_import_format("proxy-groups:\n  - name: A\n    type: select\nrules:\n  - MATCH,DIRECT\n"),
+            "yaml"
+        );
+        assert_eq!(resolve_import_format("auto", "not a config").unwrap_err(), "无法识别导入格式，请提供 JSON 备份、subconverter INI、Clash YAML 或 http(s) 配置地址");
+        assert_eq!(resolve_import_format("ini", "whatever").unwrap(), "ini");
+        let backup = json!({
+            "format": "subgate.rule-profile",
+            "version": 1,
+            "profile": {
+                "name": "备份方案",
+                "description": "说明",
+                "enabled": true,
+                "listedOnPublicPage": false,
+                "content": sample_content()
+            }
+        });
+        let parsed = parse_backup_profile_value(&backup).unwrap();
+        assert_eq!(parsed.name, "备份方案");
+        assert!(!parsed.listed_public);
+        assert_eq!(parsed.content.rules.len(), sample_content().rules.len());
+        let from_text = resolve_import_format("", &serde_json::to_string(&backup).unwrap()).unwrap();
+        assert_eq!(from_text, "json");
+    }
+
+    #[test]
+    fn subconverter_ini_import_remaps_spaced_targets_and_adds_fallback() {
+        let text = r#"custom_proxy_group=GlobalTV`select`[]DIRECT
+custom_proxy_group=Others`select`[]DIRECT
+ruleset=Global TV,https://example.com/global.list
+"#;
+        let mut warnings = Vec::new();
+        let content = parse_subconverter_ini_text(text, None, &mut warnings).unwrap();
+        let normalized = normalize_content(content).unwrap();
+        assert!(warnings.iter().any(|warning| warning.contains("已匹配到策略组")));
+        assert!(warnings.iter().any(|warning| warning.contains("已自动补充")));
+        assert_eq!(
+            normalized.rules,
+            vec!["RULE-SET,global,GlobalTV", "FINAL,Others"]
+        );
+        assert!(validate_profile_fields(Some("Spaced"), None, &normalized).valid);
+    }
+
+    #[tokio::test]
+    async fn external_import_expands_remote_import_snippets() {
+        let app = axum::Router::new()
+            .route(
+                "/rules.txt",
+                axum::routing::get(|| async {
+                    "🚀 节点选择,https://example.com/PlayStore.list\n🎯 全球直连,[]GEOIP,CN\n🐟 漏网之鱼,[]FINAL\n"
+                }),
+            )
+            .route(
+                "/groups.txt",
+                axum::routing::get(|| async {
+                    "🚀 节点选择`select`[]DIRECT\n🎯 全球直连`select`[]DIRECT\n🐟 漏网之鱼`select`[]DIRECT\n"
+                }),
+            );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            axum::serve(listener, app).await.unwrap();
+        });
+        let outbound = OutboundClient::new(crate::net_guard::OutboundPolicy::AllowPrivate).unwrap();
+        let config = format!(
+            "[custom]\nruleset=!!import:http://{addr}/rules.txt\ncustom_proxy_group=!!import:http://{addr}/groups.txt\n"
+        );
+        let lines: Vec<String> = config.lines().map(str::to_string).collect();
+        let mut cache = HashMap::new();
+        let mut warnings = Vec::new();
+        let mut remaining = IMPORT_MAX_EXPANSIONS;
+        let expanded = expand_subconverter_import_lines(
+            lines,
+            None,
+            &outbound,
+            &mut cache,
+            &mut warnings,
+            &mut remaining,
+            0,
+        )
+        .await;
+        assert!(warnings.is_empty(), "{warnings:?}");
+        let content = parse_subconverter_ini_text(&expanded.join("\n"), None, &mut warnings).unwrap();
+        assert!(warnings.is_empty(), "{warnings:?}");
+        let normalized = normalize_content(content).unwrap();
+        let validation = validate_profile_fields(Some("Snippets"), None, &normalized);
+        assert!(validation.valid, "{:?}", validation.errors);
+        assert_eq!(normalized.proxy_groups.len(), 3);
+        assert_eq!(normalized.rule_providers.len(), 1);
+        assert_eq!(
+            normalized.rules,
+            vec![
+                "RULE-SET,PlayStore,🚀 节点选择",
+                "GEOIP,CN,🎯 全球直连",
+                "FINAL,🐟 漏网之鱼",
+            ]
+        );
+        let (text, final_url) =
+            fetch_import_text(&outbound, &format!("http://{addr}/rules.txt"), IMPORT_SNIPPET_MAX_BYTES)
+                .await
+                .unwrap();
+        assert!(text.contains("GEOIP,CN"));
+        assert_eq!(final_url.port(), Some(addr.port()));
     }
 }
 
