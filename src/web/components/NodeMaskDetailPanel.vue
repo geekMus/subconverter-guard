@@ -161,19 +161,19 @@ const verify = computed(() => {
     return {
       tone: "pending",
       icon: Clock3,
-      title: t("等待后端返回后还原"),
-      desc: t("后端返回后会自动还原真实值，并检查是否残留假数据。"),
-      badge: t("待还原"),
+      title: t("等待处理完成"),
+      desc: t("处理完成后会自动校验结果。"),
+      badge: t("处理中"),
     };
   }
   if (isFailed.value) {
     return {
       tone: s.verified ? "ok" : "danger",
       icon: s.verified ? ShieldCheck : AlertTriangle,
-      title: s.verified ? t("还原校验通过") : t("任务失败，未校验"),
+      title: s.verified ? t("还原校验通过") : t("处理失败"),
       desc: s.verified
-        ? t("返回结果中的假值已全部还原，未发现残留。")
-        : t("请求已拒绝，临时假数据已清理，不会改用真实订阅。"),
+        ? t("结果已还原并通过校验。")
+        : t("请求已拒绝，未返回任何结果。"),
       badge: s.verified ? t("校验通过") : t("未校验"),
     };
   }
@@ -182,15 +182,15 @@ const verify = computed(() => {
       tone: "ok",
       icon: ShieldCheck,
       title: t("还原校验通过"),
-      desc: t("返回结果中的假值已全部还原，未发现残留。"),
+      desc: t("结果已还原并通过校验。"),
       badge: t("校验通过"),
     };
   }
   return {
     tone: "warn",
     icon: AlertTriangle,
-    title: t("还原校验未完成"),
-    desc: t("返回结果未通过校验，请结合处理记录排查。"),
+    title: t("结果校验未完成"),
+    desc: t("结果未通过校验，请结合处理记录排查。"),
     badge: t("未校验"),
   };
 });
@@ -205,22 +205,22 @@ const statItems = computed(() => {
       hint:
         s.storedValues < s.uniqueValues
           ? t("已记录 {count} 项", { count: s.storedValues })
-          : t("本次涉及的真实值"),
+          : t("本次涉及的值"),
     },
     {
-      label: t("替换次数"),
+      label: t("还原次数"),
       value: pending ? "—" : t("{count} 处", { count: s.replacedTotal }),
-      hint: pending ? t("等待后端返回") : t("响应中还原的总次数"),
+      hint: pending ? t("等待处理完成") : t("结果中还原的总次数"),
     },
     {
       label: t("已还原"),
       value: pending ? "—" : t("{count} 个", { count: s.usedValues }),
-      hint: pending ? t("等待后端返回") : t("已成功还原的值"),
+      hint: pending ? t("等待处理完成") : t("已成功还原的值"),
     },
     {
-      label: t("回调地址"),
+      label: t("地址还原"),
       value: pending ? "—" : t("{count} 次", { count: s.callbacks }),
-      hint: pending ? t("等待后端返回") : t("回调地址还原次数"),
+      hint: pending ? t("等待处理完成") : t("地址字段还原次数"),
     },
   ];
 });
@@ -329,16 +329,16 @@ function maskedValue(item: NodeMaskTaskDetail): string {
             <span class="nm-diff-tab-count">{{ unrestoredCount }}</span>
           </button>
         </div>
-        <div class="nm-diff-legend" :aria-label="t('对比说明')">
-          <span class="nm-diff-legend-item is-del"><b>-</b> {{ t("后端看到的假值") }}</span>
-          <span class="nm-diff-legend-item is-add"><b>+</b> {{ t("网关返回的脱敏预览") }}</span>
+        <div class="nm-diff-legend" :aria-label="t('明细说明')">
+          <span class="nm-diff-legend-item is-del"><b>-</b> {{ t("临时占位") }}</span>
+          <span class="nm-diff-legend-item is-add"><b>+</b> {{ t("脱敏预览") }}</span>
         </div>
       </div>
 
-      <div class="nm-diff-viewer" role="region" :aria-label="t('脱敏对比明细')" tabindex="0">
-        <div class="nm-diff-columns" :aria-label="t('对比列')">
-          <div class="nm-diff-column nm-diff-column--fake"><span class="nm-diff-column-mark">−</span><span>{{ t("转换后端看到") }}</span></div>
-          <div class="nm-diff-column nm-diff-column--safe"><span class="nm-diff-column-mark">+</span><span>{{ t("网关本地还原") }}</span></div>
+      <div class="nm-diff-viewer" role="region" :aria-label="t('脱敏明细')" tabindex="0">
+        <div class="nm-diff-columns" :aria-label="t('明细列')">
+          <div class="nm-diff-column nm-diff-column--fake"><span class="nm-diff-column-mark">−</span><span>{{ t("临时占位") }}</span></div>
+          <div class="nm-diff-column nm-diff-column--safe"><span class="nm-diff-column-mark">+</span><span>{{ t("脱敏预览") }}</span></div>
         </div>
         <section v-for="group in groupedDetails" :key="group.key" class="nm-diff-group">
           <header class="nm-diff-hunk">
@@ -350,14 +350,14 @@ function maskedValue(item: NodeMaskTaskDetail): string {
           </header>
           <div v-for="item in group.items" :key="group.key + ':' + item.placeholder" class="nm-diff-entry">
             <div class="nm-diff-pair">
-              <section class="nm-diff-pane nm-diff-pane--fake" :aria-label="t('后端看到的假值')">
+              <section class="nm-diff-pane nm-diff-pane--fake" :aria-label="t('临时占位')">
                 <div class="nm-diff-pane-value">
                   <span class="nm-diff-gutter" aria-hidden="true">−</span>
                   <code class="nm-diff-code">{{ item.placeholder }}</code>
                 </div>
-                <footer class="nm-diff-pane-meta"><span class="nm-diff-row-tag">{{ t("假值") }}</span></footer>
+                <footer class="nm-diff-pane-meta"><span class="nm-diff-row-tag">{{ t("占位") }}</span></footer>
               </section>
-              <section class="nm-diff-pane nm-diff-pane--safe" :class="restoreTone(item)" :aria-label="t('网关返回的脱敏预览')">
+              <section class="nm-diff-pane nm-diff-pane--safe" :class="restoreTone(item)" :aria-label="t('脱敏预览')">
                 <div class="nm-diff-pane-value">
                   <span class="nm-diff-gutter" aria-hidden="true">+</span>
                   <code class="nm-diff-code">{{ maskedValue(item) }}</code>

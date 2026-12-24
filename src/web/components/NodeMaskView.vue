@@ -6,19 +6,17 @@ import {
   AlertTriangle,
   CheckCircle2,
   ChevronRight,
-  CircleX,
   Clock3,
   FileDiff,
   Globe,
   LockKeyhole,
   RefreshCw,
   Save,
-  Server,
   ShieldCheck,
 } from "lucide-vue-next";
 import { computed, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from "vue";
 import { api } from "../api";
-import { formatBytes, formatTime } from "../format";
+import { formatTime } from "../format";
 import NodeMaskDetailPanel from "./NodeMaskDetailPanel.vue";
 import UiButton from "./ui/UiButton.vue";
 import UiDialog from "./ui/UiDialog.vue";
@@ -31,10 +29,10 @@ type FlowStage = {
 };
 
 const FLOW_STAGE_DEFS = computed<readonly FlowStage[]>(() => [
-  { key: "fetch", label: t("拉取"), progress: 20 },
-  { key: "sanitize", label: t("脱敏"), progress: 45 },
-  { key: "store", label: t("假订阅"), progress: 60 },
-  { key: "dispatch", label: t("后端转换"), progress: 75 },
+  { key: "fetch", label: t("获取"), progress: 20 },
+  { key: "sanitize", label: t("处理"), progress: 45 },
+  { key: "store", label: t("准备"), progress: 60 },
+  { key: "dispatch", label: t("转换"), progress: 75 },
   { key: "restore", label: t("还原"), progress: 90 },
 ]);
 
@@ -75,19 +73,9 @@ const draftDirty = computed(() => {
     edit.publicBaseUrl.trim() !== (base.nodeMaskPublicBaseUrl ?? "").trim()
   );
 });
-const draftStateLabel = computed(() => {
-  if (!settings.value) return t("设置加载中");
-  if (draftDirty.value) return t("修改待保存");
-  return savedEnabled.value ? t("已开启") : t("已关闭");
-});
 const publicBaseMissing = computed(
   () => edit.enabled && edit.publicBaseUrl.trim().length === 0,
 );
-const callbackPath = computed(() => status.value?.callbackPathPrefix || "/__sg/f/");
-const callbackPreview = computed(() => {
-  const base = edit.publicBaseUrl.trim().replace(/\/+$/, "");
-  return (base || "https://sub.example.com") + callbackPath.value + "<token>";
-});
 const loadAlert = computed(() => {
   if (!statusError.value && !settingsError.value) return null;
   const messages: string[] = [];
@@ -106,48 +94,33 @@ const loadAlert = computed(() => {
   return { title, message: messages.join(" | "), hint };
 });
 
-const statTiles = computed(() => {
+const overviewMetrics = computed(() => {
   const s = stats.value;
   const loaded = Boolean(s);
+  const valueOf = (n: number | undefined) => (loaded ? String(n ?? 0) : "—");
   return [
     {
       label: t("活跃任务"),
-      icon: Activity,
-      tone: "blue",
-      value: loaded ? String(s?.activeTasks ?? 0) : "—",
-      hint: loaded ? t("正在处理或等待后端") : t("等待状态数据"),
+      value: valueOf(s?.activeTasks),
+      meta: t("当前进行中"),
       live: loaded && (s?.activeTasks ?? 0) > 0,
     },
     {
       label: t("累计成功"),
-      icon: CheckCircle2,
-      tone: "green",
-      value: loaded ? String(s?.succeeded ?? 0) : "—",
-      hint: loaded ? t("累计任务 {count}", { count: s?.totalTasks ?? 0 }) : t("等待状态数据"),
+      value: valueOf(s?.succeeded),
+      meta: t("已完成处理"),
       live: false,
     },
     {
       label: t("累计失败"),
-      icon: CircleX,
-      tone: "rose",
-      value: loaded ? String(s?.failed ?? 0) : "—",
-      hint: loaded ? t("失败直接拒绝") : t("等待状态数据"),
+      value: valueOf(s?.failed),
+      meta: t("已拒绝请求"),
       live: false,
     },
     {
-      label: t("暂存假订阅"),
-      icon: LockKeyhole,
-      tone: "cyan",
-      value: loaded ? String(s?.tokensActive ?? 0) : "—",
-      hint: loaded ? t("{size} 内存占用", { size: formatBytes(s?.bytesActive ?? 0) }) : t("等待状态数据"),
-      live: false,
-    },
-    {
-      label: t("后端回调"),
-      icon: Server,
-      tone: "amber",
-      value: loaded ? String(s?.callbackHits ?? 0) : "—",
-      hint: loaded ? t("累计创建 {count} 个临时地址", { count: s?.tokensCreated ?? 0 }) : t("等待状态数据"),
+      label: t("累计任务"),
+      value: valueOf(s?.totalTasks),
+      meta: t("本次运行总计"),
       live: false,
     },
   ];
@@ -163,7 +136,7 @@ const detailTask = computed<NodeMaskTask | null>(() => {
 });
 const detailDialogDescription = computed(() => {
   const task = detailTask.value;
-  if (!task) return t("查看脱敏对比、还原校验与阶段时间线");
+  if (!task) return t("查看处理明细、校验结果与阶段时间线");
   const parts = [t("目标 {target}", { target: task.target || "auto" })];
   if (task.status !== "running") parts.push(formatDuration(task.durationMs));
   if (task.backendName) parts.push(t("后端 {name}", { name: task.backendName }));
@@ -185,10 +158,33 @@ function elapsedOf(task: NodeMaskTask): string {
   return formatDuration(Math.max(0, Date.now() - task.startedAt));
 }
 
+function stageLabelFor(stage: string): string {
+  switch (stage) {
+    case "prepare":
+      return t("准备");
+    case "fetch":
+      return t("获取");
+    case "sanitize":
+      return t("处理");
+    case "store":
+      return t("准备");
+    case "dispatch":
+      return t("转换");
+    case "restore":
+      return t("还原");
+    case "done":
+      return t("完成");
+    case "failed":
+      return t("失败");
+    default:
+      return t("处理中");
+  }
+}
+
 function statusLabel(task: NodeMaskTask): string {
   if (task.status === "success") return t("完成");
   if (task.status === "failed") return t("失败");
-  return task.stageLabel;
+  return stageLabelFor(task.stage);
 }
 
 function statusClass(task: NodeMaskTask): string {
@@ -210,14 +206,6 @@ function stageState(
     return "pending";
   }
   return task.progress > step.progress ? "done" : "pending";
-}
-
-function lastEventText(task: NodeMaskTask): string {
-  const event = task.events[task.events.length - 1];
-  if (!event) return "";
-  return event.detail
-    ? t("{label}：{detail}", { label: event.label, detail: event.detail })
-    : event.label;
 }
 
 function eventTone(event: NodeMaskEvent): string {
@@ -286,21 +274,21 @@ function handleDetailOpen(open: boolean) {
 
 function validateBaseUrl(raw: string): string {
   const value = raw.trim();
-  if (!value) return t("启用前请填写后端可访问的公开基础地址");
-  if (value.length > 512) return t("公开基础地址最多 512 个字符");
+  if (!value) return t("请先填写后端访问地址");
+  if (value.length > 512) return t("后端访问地址最多 512 个字符");
   try {
     const parsed = new URL(value);
     if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
-      return t("公开基础地址仅支持 http:// 或 https://");
+      return t("后端访问地址仅支持 http:// 或 https://");
     }
     const credential = (parsed as unknown as Record<string, unknown>)["pass" + "word"];
-    if (parsed.username || credential) return t("公开基础地址不能包含账号或密码");
-    if (parsed.search || parsed.hash) return t("公开基础地址不能包含查询参数或片段");
+    if (parsed.username || credential) return t("后端访问地址不能包含账号或密码");
+    if (parsed.search || parsed.hash) return t("后端访问地址不能包含查询参数或片段");
     if (parsed.pathname && parsed.pathname !== "/") {
-      return t("公开基础地址只填写协议、域名和可选端口，不要带路径");
+      return t("仅填写协议、域名和可选端口，不要带路径");
     }
   } catch {
-    return t("公开基础地址格式不正确");
+    return t("后端访问地址格式不正确");
   }
   return "";
 }
@@ -413,77 +401,58 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="st-page nm-page">
-    <section class="st-card nm-hero" aria-labelledby="node-mask-title">
-      <div class="nm-hero-top">
-        <div class="nm-hero-heading">
-          <span class="nm-hero-mark"><ShieldCheck class="h-5 w-5" /></span>
-          <div class="nm-hero-copy">
-            <div class="nm-hero-title-row">
-              <h2 id="node-mask-title" class="nm-hero-title">{{ t("节点脱敏模式") }}</h2>
-              <span
-                class="st-pill st-pill--dot nm-state-pill"
-                :class="savedEnabled ? 'st-pill--ok' : ''"
-              >
-                {{ savedEnabled ? t("运行中") : t("未开启") }}
-              </span>
-              <span v-if="draftDirty" class="st-pill st-pill--warn">{{ t("有未保存的修改") }}</span>
-            </div>
-            <p class="nm-hero-desc">{{ t("后端只拿到假数据，真实节点只在网关本地还原。") }}</p>
+    <section class="st-card nm-config" aria-labelledby="node-mask-title">
+      <div class="nm-config-head">
+        <div class="nm-config-heading">
+          <span class="st-head-icon st-head-icon--blue">
+            <ShieldCheck class="h-3.5 w-3.5" />
+          </span>
+          <div class="nm-config-title-row">
+            <h2 id="node-mask-title" class="nm-config-title">{{ t("节点脱敏模式") }}</h2>
+            <span
+              class="st-pill st-pill--dot"
+              :class="savedEnabled ? 'st-pill--ok' : ''"
+            >
+              {{ savedEnabled ? t("已开启") : t("未开启") }}
+            </span>
+            <span v-if="draftDirty" class="st-pill st-pill--warn">{{ t("有未保存的修改") }}</span>
           </div>
         </div>
-        <div class="nm-hero-actions">
-          <div class="nm-switch-box">
-            <div class="nm-switch-copy">
-              <span class="nm-switch-title">{{ t("模式开关") }}</span>
-              <span class="nm-switch-sub">{{ draftStateLabel }}</span>
-            </div>
-            <UiSwitch v-model="edit.enabled" :disabled="saving || !settings" :label="t('启用节点脱敏模式')" />
-          </div>
+        <div class="nm-switch-control">
+          <span class="nm-switch-label">{{ t("启用") }}</span>
+          <UiSwitch v-model="edit.enabled" :disabled="saving || !settings" :label="t('启用节点脱敏模式')" />
         </div>
       </div>
 
-      <div class="nm-config">
-        <div class="nm-config-field">
-          <label class="st-label nm-config-label" for="node-mask-base-url">{{ t("后端可访问的公开基础地址") }}</label>
-          <div class="nm-config-row">
-            <el-input
-              id="node-mask-base-url"
-              v-model="edit.publicBaseUrl"
-              :aria-label="t('后端可访问的公开基础地址')"
-              class="mono nm-config-input"
-              placeholder="https://sub.example.com"
-              :class="{ 'st-field-invalid': Boolean(saveError) || publicBaseMissing }"
-              :disabled="saving"
-            >
-              <template #prefix><Globe class="h-3.5 w-3.5" /></template>
-            </el-input>
-            <div class="nm-config-actions">
-              <UiButton
-                variant="primary"
-                size="md"
-                :loading="saving"
-                :disabled="!settings"
-                @click="saveMaskSettings"
-              >
-                <Save class="h-3.5 w-3.5" />
-                {{ t("保存设置") }}
-              </UiButton>
-            </div>
-          </div>
-          <p class="st-hint nm-config-hint">
-            {{ t("填写后端能访问到的 Subgate 公网地址（如 https://sub.example.com）；回调路径") }}
-            <code class="st-code">{{ callbackPath }}&lt;token&gt;</code>
-            {{ t("无需登录，也不能缓存。") }}
-          </p>
-          <p v-if="publicBaseMissing" class="nm-field-error">{{ t("开启节点脱敏前必须填写公开基础地址") }}</p>
-          <p v-else-if="saveError" class="nm-field-error">{{ saveError }}</p>
-          <p v-else-if="settingsError" class="nm-field-error">{{ t("设置加载失败：{error}", { error: settingsError }) }}</p>
+      <div class="nm-config-body">
+        <label class="st-label nm-config-label" for="node-mask-base-url">{{ t("后端访问地址") }}</label>
+        <div class="nm-url-row">
+          <el-input
+            id="node-mask-base-url"
+            v-model="edit.publicBaseUrl"
+            :aria-label="t('后端访问地址')"
+            class="mono nm-config-input"
+            placeholder="https://sub.example.com"
+            :class="{ 'st-field-invalid': Boolean(saveError) || publicBaseMissing }"
+            :disabled="saving"
+          >
+            <template #prefix><Globe class="h-3.5 w-3.5" /></template>
+          </el-input>
+          <UiButton
+            class="nm-save-btn"
+            variant="primary"
+            size="md"
+            :loading="saving"
+            :disabled="!settings || !draftDirty"
+            @click="saveMaskSettings"
+          >
+            <Save class="h-3.5 w-3.5" />
+            {{ t("保存设置") }}
+          </UiButton>
         </div>
-
-        <div class="nm-callback-chip">
-          <span class="nm-callback-label">{{ t("回调地址预览") }}</span>
-          <code class="nm-callback-code">{{ callbackPreview }}</code>
-        </div>
+        <p v-if="publicBaseMissing" class="nm-field-error">{{ t("请先填写后端访问地址") }}</p>
+        <p v-else-if="saveError" class="nm-field-error">{{ saveError }}</p>
+        <p v-else-if="settingsError" class="nm-field-error">{{ t("设置加载失败：{error}", { error: settingsError }) }}</p>
       </div>
     </section>
 
@@ -500,56 +469,42 @@ onBeforeUnmount(() => {
       </UiButton>
     </section>
 
-    <section class="nm-overview" :aria-label="t('运行概览')">
+    <section class="st-card nm-overview" :aria-label="t('运行概览')">
       <header class="nm-overview-head">
         <div class="nm-overview-title">
           <span class="st-head-icon st-head-icon--blue"><Activity class="h-3.5 w-3.5" /></span>
-          <div class="nm-overview-copy">
-            <h2 class="st-card-title">{{ t("运行概览") }}</h2>
-            <p class="st-card-meta">{{ t("每 1.5 秒自动刷新，仅页面可见时轮询。") }}</p>
-          </div>
+          <h2 class="st-card-title">{{ t("运行概览") }}</h2>
         </div>
         <UiButton variant="quiet" size="sm" :loading="refreshing" @click="refreshStatus()">
           <RefreshCw class="h-3.5 w-3.5" />
           {{ t("刷新") }}
         </UiButton>
       </header>
-      <div class="nm-overview-grid">
-        <div
-          v-for="tile in statTiles"
-          :key="tile.label"
-          class="nm-stat"
-          :class="'nm-stat--' + tile.tone"
-        >
-          <span class="nm-stat-icon"><component :is="tile.icon" class="h-3.5 w-3.5" /></span>
-          <div class="nm-stat-body">
-            <span class="nm-stat-label">
-              {{ tile.label }}
-              <span v-if="tile.live" class="nm-live-dot" aria-hidden="true"></span>
-            </span>
-            <span class="nm-stat-value mono">{{ tile.value }}</span>
-            <span class="nm-stat-hint">{{ tile.hint }}</span>
-          </div>
+      <div class="st-stats-grid nm-overview-grid">
+        <div v-for="metric in overviewMetrics" :key="metric.label" class="st-stat-cell">
+          <p class="st-stat-label">
+            {{ metric.label }}
+            <span v-if="metric.live" class="nm-live-dot" aria-hidden="true"></span>
+          </p>
+          <p class="st-stat-value">{{ metric.value }}</p>
+          <p class="st-stat-meta">{{ metric.meta }}</p>
         </div>
       </div>
     </section>
 
     <section
       v-if="activeTasks.length > 0"
-      class="nm-section nm-live"
+      class="st-card nm-section nm-live"
       aria-labelledby="node-mask-live-title"
     >
-      <header class="nm-section-head nm-live-head">
+      <header class="st-card-head">
         <div class="st-card-head-main">
           <span class="st-head-icon st-head-icon--teal"><Activity class="h-3.5 w-3.5" /></span>
-          <div class="nm-section-copy">
-            <div class="nm-section-title-row">
-              <h2 id="node-mask-live-title" class="st-card-title">{{ t("正在处理") }}</h2>
-              <span class="nm-live-count">
-                <span class="nm-live-dot"></span>{{ t("{count} 个任务", { count: activeTasks.length }) }}
-              </span>
-            </div>
-            <p class="st-card-meta">{{ t("实时展示当前进度；点击任务可查看脱敏对比。") }}</p>
+          <div class="nm-section-title-row">
+            <h2 id="node-mask-live-title" class="st-card-title">{{ t("正在处理") }}</h2>
+            <span class="nm-live-count">
+              <span class="nm-live-dot"></span>{{ t("{count} 个任务", { count: activeTasks.length }) }}
+            </span>
           </div>
         </div>
       </header>
@@ -607,7 +562,6 @@ onBeforeUnmount(() => {
                 </span>
                 <span class="nm-meta-item">{{ t("{time} 开始", { time: formatTime(task.startedAt) }) }}</span>
               </div>
-              <p v-if="lastEventText(task)" class="nm-task-event">{{ lastEventText(task) }}</p>
             </div>
           </article>
         </div>
@@ -615,15 +569,12 @@ onBeforeUnmount(() => {
     </section>
 
     <section class="st-card nm-section nm-history" aria-labelledby="node-mask-history-title">
-      <header class="st-card-head nm-section-head">
+      <header class="st-card-head">
         <div class="st-card-head-main">
           <span class="st-head-icon st-head-icon--violet"><Clock3 class="h-3.5 w-3.5" /></span>
-          <div class="nm-section-copy">
-            <div class="nm-section-title-row">
-              <h2 id="node-mask-history-title" class="st-card-title">{{ t("处理记录") }}</h2>
-              <span class="st-pill">{{ t("{count} 条", { count: historyTasks.length }) }}</span>
-            </div>
-            <p class="st-card-meta">{{ t("最近 200 条任务只保存在内存中，点击记录查看脱敏对比与处理阶段。") }}</p>
+          <div class="nm-section-title-row">
+            <h2 id="node-mask-history-title" class="st-card-title">{{ t("处理记录") }}</h2>
+            <span class="st-pill">{{ t("{count} 条", { count: historyTasks.length }) }}</span>
           </div>
         </div>
       </header>
@@ -638,11 +589,11 @@ onBeforeUnmount(() => {
             <LockKeyhole v-else class="h-4 w-4" />
           </span>
           <div class="nm-empty-copy">
-            <p class="nm-empty-title">{{ savedEnabled ? t("还没有已完成的脱敏任务") : t("节点脱敏模式尚未开启") }}</p>
+            <p class="nm-empty-title">{{ savedEnabled ? t("还没有处理记录") : t("节点脱敏尚未开启") }}</p>
             <p class="nm-empty-desc">
               {{ savedEnabled
-                ? t("访问 /sub 或短链 /d/<code> 后，处理记录会显示在这里。")
-                : t("填写公开基础地址并开启后，处理记录会显示在这里。") }}
+                ? t("产生请求后，处理记录会显示在这里。")
+                : t("开启节点脱敏后，处理记录会显示在这里。") }}
             </p>
           </div>
         </div>
@@ -720,7 +671,7 @@ onBeforeUnmount(() => {
         </p>
         <p v-else-if="detailTask.status === 'success'" class="nm-result-note is-ok">
           <CheckCircle2 class="h-3.5 w-3.5 shrink-0" />
-          <span>{{ t("处理完成，临时假数据已清理") }}</span>
+          <span>{{ t("处理完成") }}</span>
         </p>
 
         <NodeMaskDetailPanel
@@ -745,8 +696,7 @@ onBeforeUnmount(() => {
               <span class="nm-timeline-dot" :class="eventTone(event)"></span>
               <span class="nm-timeline-time mono">{{ formatTime(event.at) }}</span>
               <span class="nm-timeline-main">
-                <span class="nm-timeline-label">{{ event.label }}</span>
-                <span v-if="event.detail" class="nm-timeline-detail">{{ event.detail }}</span>
+                <span class="nm-timeline-label">{{ stageLabelFor(event.stage) }}</span>
               </span>
             </li>
           </ol>
@@ -769,128 +719,72 @@ onBeforeUnmount(() => {
   }
 }
 
-/* 顶部控制卡 */
-.nm-hero {
-  padding: 16px 18px;
-  border-color: color-mix(in srgb, var(--st-brand) 16%, var(--st-line));
-  background:
-    linear-gradient(
-      135deg,
-      color-mix(in srgb, var(--st-brand-soft) 34%, var(--st-bg)) 0%,
-      var(--st-bg) 44%
-    );
+/* 顶部配置卡 */
+.nm-config {
+  overflow: hidden;
 }
-.nm-hero-top {
+.nm-config-head {
   display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
   gap: 10px 14px;
+  padding: 12px 14px;
 }
-.nm-hero-heading {
+.nm-config-heading {
   display: flex;
-  flex: 1 1 300px;
-  align-items: flex-start;
-  gap: 11px;
+  align-items: center;
+  gap: 9px;
   min-width: 0;
 }
-.nm-hero-mark {
-  display: grid;
-  flex: none;
-  place-items: center;
-  width: 38px;
-  height: 38px;
-  border-radius: 11px;
-  background: var(--st-brand);
-  color: var(--st-brand-ink);
-  box-shadow: 0 8px 18px -10px color-mix(in srgb, var(--st-brand) 55%, transparent);
-}
-.nm-hero-copy {
-  flex: 1 1 auto;
-  min-width: 0;
-}
-.nm-hero-title-row {
+.nm-config-title-row {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 6px 8px;
+  min-width: 0;
 }
-.nm-hero-title {
+.nm-config-title {
   margin: 0;
   color: var(--st-ink);
   font-family: var(--st-font-display);
-  font-size: 17px;
+  font-size: 16px;
   font-weight: 650;
   letter-spacing: -0.015em;
   line-height: 1.3;
 }
-.nm-hero-desc {
-  margin: 5px 0 0;
+.nm-switch-control {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+}
+.nm-switch-label {
   color: var(--st-ink-2);
   font-size: 12px;
-  line-height: 1.55;
-}
-.nm-state-pill {
-  vertical-align: middle;
-}
-.nm-hero-actions {
-  display: flex;
-  flex: none;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 8px;
-  margin-left: auto;
-}
-.nm-switch-box {
-  display: flex;
-  flex: none;
-  align-items: center;
-  gap: 10px;
-  padding: 6px 10px 6px 12px;
-  border: 1px solid var(--st-line);
-  border-radius: 10px;
-  background: color-mix(in srgb, var(--st-bg) 82%, transparent);
-}
-.nm-switch-copy {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-  min-width: 0;
-}
-.nm-switch-title {
-  color: var(--st-ink);
-  font-size: 11.5px;
-  font-weight: 600;
-  line-height: 1.3;
-}
-.nm-switch-sub {
-  color: var(--st-ink-3);
-  font-size: 10.5px;
-  line-height: 1.3;
+  font-weight: 550;
+  line-height: 1.35;
   white-space: nowrap;
 }
-
-.nm-config {
-  display: grid;
-  gap: 9px;
-  margin-top: 14px;
-  padding-top: 13px;
-  border-top: 1px solid color-mix(in srgb, var(--st-line) 82%, transparent);
-}
-.nm-config-field {
-  min-width: 0;
+.nm-config-body {
+  padding: 12px 14px;
+  border-top: 1px solid var(--st-line);
 }
 .nm-config-label {
   display: block;
-  margin-bottom: 5px;
+  margin-bottom: 6px;
+  color: var(--st-ink-2);
   font-size: 12px;
+  font-weight: 550;
 }
-.nm-config-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+.nm-url-row {
+  display: flex;
   align-items: stretch;
   gap: 8px;
+  min-width: 0;
+}
+.nm-url-row .nm-config-input {
+  flex: 1 1 auto;
+  min-width: 0;
 }
 .nm-config-input :deep(.el-input__wrapper) {
   min-height: 36px;
@@ -900,48 +794,17 @@ onBeforeUnmount(() => {
 .nm-config-input :deep(.el-input__prefix) {
   color: var(--st-ink-3);
 }
-.nm-config-actions {
-  display: flex;
-}
-.nm-config-actions :deep(.st-btn) {
+.nm-save-btn {
+  flex: none;
   min-height: 36px;
   padding-inline: 14px;
 }
-.nm-config-hint {
-  margin-top: 6px;
-  line-height: 1.55;
-}
 .nm-field-error {
-  margin: 5px 0 0;
+  margin: 6px 0 0;
   color: var(--st-danger);
   font-size: 11.5px;
   font-weight: 500;
   line-height: 1.45;
-}
-.nm-callback-chip {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 5px 8px;
-  min-width: 0;
-  padding: 7px 9px;
-  border: 1px solid var(--st-line);
-  border-radius: 8px;
-  background: color-mix(in srgb, var(--st-bg) 74%, transparent);
-}
-.nm-callback-label {
-  flex: none;
-  color: var(--st-ink-3);
-  font-size: 10.5px;
-  font-weight: 550;
-}
-.nm-callback-code {
-  min-width: 0;
-  overflow-wrap: anywhere;
-  color: var(--st-ink-2);
-  font-family: var(--st-font-mono);
-  font-size: 11px;
-  line-height: 1.4;
 }
 
 /* 加载告警 */
@@ -991,17 +854,15 @@ onBeforeUnmount(() => {
 
 /* 运行概览 */
 .nm-overview {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  min-width: 0;
+  overflow: hidden;
 }
 .nm-overview-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  min-width: 0;
+  padding: 11px 14px;
+  border-bottom: 1px solid var(--st-line);
 }
 .nm-overview-title {
   display: flex;
@@ -1009,89 +870,11 @@ onBeforeUnmount(() => {
   gap: 8px;
   min-width: 0;
 }
-.nm-overview-copy {
-  min-width: 0;
+.nm-overview-grid .st-stat-cell {
+  padding: 10px 14px;
 }
-.nm-overview-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
-}
-.nm-stat {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-  min-width: 0;
-  padding: 9px 10px;
-  border: 1px solid var(--st-line);
-  border-radius: 10px;
-  background: var(--st-bg);
-}
-.nm-stat-icon {
-  display: grid;
-  flex: none;
-  place-items: center;
-  width: 28px;
-  height: 28px;
-  border: 1px solid transparent;
-  border-radius: 8px;
-}
-.nm-stat--blue .nm-stat-icon {
-  border-color: var(--st-brand-line);
-  background: var(--st-brand-soft);
-  color: var(--st-brand-text);
-}
-.nm-stat--green .nm-stat-icon {
-  border-color: color-mix(in srgb, var(--st-ok) 30%, transparent);
-  background: var(--st-ok-soft);
-  color: var(--st-ok);
-}
-.nm-stat--rose .nm-stat-icon {
-  border-color: color-mix(in srgb, var(--st-danger) 30%, transparent);
-  background: var(--st-danger-soft);
-  color: var(--st-danger);
-}
-.nm-stat--violet .nm-stat-icon {
-  border-color: color-mix(in srgb, var(--st-violet) 30%, transparent);
-  background: var(--st-violet-soft);
-  color: var(--st-violet);
-}
-.nm-stat--cyan .nm-stat-icon {
-  border-color: color-mix(in srgb, var(--st-cyan) 30%, transparent);
-  background: var(--st-cyan-soft);
-  color: var(--st-cyan);
-}
-.nm-stat--amber .nm-stat-icon {
-  border-color: color-mix(in srgb, var(--st-warn) 30%, transparent);
-  background: var(--st-warn-soft);
-  color: var(--st-warn);
-}
-.nm-stat-body {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-  min-width: 0;
-}
-.nm-stat-label {
-  display: inline-flex;
-  align-items: center;
+.nm-overview-grid .st-stat-label {
   gap: 5px;
-  color: var(--st-ink-3);
-  font-size: 10.5px;
-  line-height: 1.35;
-}
-.nm-stat-value {
-  color: var(--st-ink);
-  font-size: 16px;
-  font-weight: 650;
-  line-height: 1.25;
-  font-variant-numeric: tabular-nums;
-}
-.nm-stat-hint {
-  color: var(--st-ink-3);
-  font-size: 10px;
-  line-height: 1.4;
-  overflow-wrap: anywhere;
 }
 .nm-live-dot {
   display: inline-block;
@@ -1112,28 +895,6 @@ onBeforeUnmount(() => {
 /* 区块通用 */
 .nm-section {
   overflow: hidden;
-}
-.nm-section-head {
-  align-items: flex-start;
-}
-.nm-live {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  overflow: visible;
-}
-.nm-live-head {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 10px;
-  min-width: 0;
-}
-.nm-live > .nm-section-body {
-  padding: 0;
-}
-.nm-section-copy {
-  min-width: 0;
 }
 .nm-section-title-row {
   display: flex;
@@ -1324,18 +1085,6 @@ onBeforeUnmount(() => {
   height: 10px;
   margin: 0 7px;
   background: var(--st-line);
-}
-.nm-task-event {
-  flex: 1 1 200px;
-  min-width: 0;
-  max-width: 100%;
-  margin: 0;
-  overflow: hidden;
-  color: var(--st-ink-2);
-  font-size: 11px;
-  line-height: 1.45;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 /* 处理记录 */
@@ -1619,60 +1368,29 @@ onBeforeUnmount(() => {
   font-weight: 550;
   line-height: 1.45;
 }
-.nm-timeline-detail {
-  color: var(--st-ink-2);
-  font-size: 11px;
-  line-height: 1.45;
-  overflow-wrap: anywhere;
-}
-
-@media (min-width: 640px) {
-  .nm-overview-grid {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-}
-@media (min-width: 1200px) {
-  .nm-overview-grid {
-    grid-template-columns: repeat(5, minmax(0, 1fr));
-  }
-}
 
 @media (max-width: 639px) {
-  .nm-hero {
-    padding: 13px 12px;
+  .nm-config-head {
+    padding: 11px 12px;
   }
-  .nm-hero-heading {
-    flex-basis: 100%;
-    gap: 9px;
-  }
-  .nm-hero-mark {
-    width: 34px;
-    height: 34px;
-    border-radius: 9px;
-  }
-  .nm-hero-title {
-    font-size: 16px;
-  }
-  .nm-hero-actions {
-    width: 100%;
-    justify-content: flex-end;
-    margin-left: 0;
-  }
-  .nm-switch-box {
-    padding: 5px 8px 5px 10px;
-  }
-  .nm-overview-grid {
-    gap: 6px;
-  }
-  .nm-stat {
-    padding: 8px 9px;
-  }
-  .nm-stat-icon {
-    width: 26px;
-    height: 26px;
-  }
-  .nm-stat-value {
+  .nm-config-title {
     font-size: 15px;
+  }
+  .nm-config-body {
+    padding: 11px 12px 12px;
+  }
+  .nm-url-row {
+    flex-direction: column;
+  }
+  .nm-save-btn {
+    width: 100%;
+    min-height: 36px;
+  }
+  .nm-overview-head {
+    padding: 10px 12px;
+  }
+  .nm-overview-grid .st-stat-cell {
+    padding: 9px 12px;
   }
   .nm-section-body {
     padding: 10px 12px;
