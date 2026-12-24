@@ -173,7 +173,6 @@ impl ServerConfig {
                 public_page_enabled: true,
                 public_convert_enabled: true,
                 public_aggregation_enabled: true,
-                public_rules_enabled: true,
                 remote_configs: default_remote_configs(),
                 remote_config_tag_palette: default_remote_config_tag_palette(),
                 node_mask_enabled: parse_bool("NODE_MASK_ENABLED", false),

@@ -28,7 +28,6 @@ export const DEFAULT_SETTINGS: RuntimeSettings = {
   publicPageEnabled: true,
   publicConvertEnabled: true,
   publicAggregationEnabled: true,
-  publicRulesEnabled: true,
   remoteConfigs: [],
   remoteConfigTagPalette: [...DEFAULT_REMOTE_CONFIG_TAG_PALETTE],
   nodeMaskEnabled: false,

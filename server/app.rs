@@ -1486,7 +1486,6 @@ fn public_allowed_methods(path: &str) -> Option<&'static str> {
         | "/qx-rewrite" | "/qx-script" | "/version" | "/healthz" => Some("GET"),
         _ if path.starts_with("/d/") => Some("GET,HEAD"),
         _ if path.starts_with("/agg/") => Some("GET,HEAD"),
-        _ if path.starts_with("/rules/") => Some("GET,HEAD"),
         _ => None,
     }
 }
@@ -1610,67 +1609,9 @@ fn grouped_public_remote_configs(
 /// Public bootstrap config for the embedded converter page: branding, short
 /// link capability and public remote-config presets only. No admin metadata,
 /// upstream addresses or secrets.
-fn public_request_base_url(headers: &HeaderMap, settings: &RuntimeSettings) -> String {
-    let configured = settings.short_link_public_base_url.trim().trim_end_matches('/');
-    if !configured.is_empty() {
-        return configured.to_string();
-    }
-    let host = headers
-        .get(header::HOST)
-        .and_then(|value| value.to_str().ok())
-        .map(str::trim)
-        .filter(|value| {
-            !value.is_empty()
-                && !value
-                    .chars()
-                    .any(|ch| matches!(ch, '/' | ' ' | '\r' | '\n' | '?' | '#'))
-        });
-    let Some(host) = host else {
-        return String::new();
-    };
-    let forwarded_https = settings.trust_proxy
-        && headers
-            .get("x-forwarded-proto")
-            .and_then(|value| value.to_str().ok())
-            .and_then(|value| value.split(',').next())
-            .map(|value| value.trim().eq_ignore_ascii_case("https"))
-            .unwrap_or(false);
-    format!(
-        "{}://{}",
-        if forwarded_https { "https" } else { "http" },
-        host
-    )
-}
-
-async fn public_converter_config(
-    State(state): State<AppState>,
-    headers: HeaderMap,
-) -> Response {
+async fn public_converter_config(State(state): State<AppState>) -> Response {
     let settings = state.get_settings();
-    let mut remote_configs = grouped_public_remote_configs(&settings.remote_configs);
-    if settings.public_rules_enabled {
-        let base = public_request_base_url(&headers, &settings);
-        let options: Vec<serde_json::Value> = crate::rules::listed_public_links(&state.db)
-            .into_iter()
-            .map(|entry| {
-                let value = if base.is_empty() {
-                    entry.path
-                } else {
-                    format!("{base}{}", entry.path)
-                };
-                serde_json::json!({ "label": entry.name, "value": value })
-            })
-            .collect();
-        if !options.is_empty() {
-            remote_configs.insert(
-                0,
-                serde_json::json!({
-                    "label": crate::i18n::localize("本站规则"),
-                    "options": options,
-                }),
-            );
-        }
-    }
+    let remote_configs = grouped_public_remote_configs(&settings.remote_configs);
     let default_remote_config = settings
         .remote_configs
         .iter()
@@ -1966,34 +1907,6 @@ async fn public_fallback_handler(
         };
     }
 
-    if let Some(rest) = path.strip_prefix("/rules/") {
-        if rest.is_empty() || rest.contains('/') {
-            return public_error_response(&method, &headers, StatusCode::NOT_FOUND, &state);
-        }
-        if method != Method::GET && method != Method::HEAD {
-            let mut res = public_error_response(&method, &headers, StatusCode::METHOD_NOT_ALLOWED, &state);
-            res.headers_mut()
-                .insert(header::ALLOW, HeaderValue::from_static("GET,HEAD"));
-            return res;
-        }
-        return match crate::rules::serve_published_rule_file(&state.db, rest, now_ms()) {
-            Ok(Some(file)) => body_response(
-                StatusCode::OK,
-                file.content_type,
-                file.body,
-                method == Method::HEAD,
-                "no-store",
-            ),
-            Ok(None) => public_error_response(&method, &headers, StatusCode::NOT_FOUND, &state),
-            Err(_) => public_error_response(
-                &method,
-                &headers,
-                StatusCode::INTERNAL_SERVER_ERROR,
-                &state,
-            ),
-        };
-    }
-
     if is_guarded_path(&path) {
         let allowed = public_allowed_methods(&path).unwrap_or("");
         let method_allowed = match method {
@@ -2101,9 +2014,6 @@ fn public_service_disabled(path: &str, settings: &RuntimeSettings) -> bool {
     }
     if path.starts_with("/agg/") {
         return !settings.public_aggregation_enabled;
-    }
-    if path.starts_with("/rules/") {
-        return !settings.public_rules_enabled;
     }
     false
 }
@@ -2356,48 +2266,6 @@ pub fn build_admin_router(state: AppState) -> Router {
         .route(
             "/api/admin/aggregation/profiles/{id}/reset-token",
             post(crate::aggregation::reset_profile_token_handler),
-        )
-        .route(
-            "/api/admin/rules",
-            get(crate::rules::list_profiles_handler).post(crate::rules::create_profile_handler),
-        )
-        .route(
-            "/api/admin/rules/import",
-            post(crate::rules::import_profile_handler),
-        )
-        .route(
-            "/api/admin/rules/validate",
-            post(crate::rules::validate_rule_handler),
-        )
-        .route(
-            "/api/admin/rules/preview",
-            post(crate::rules::preview_rule_handler),
-        )
-        .route(
-            "/api/admin/rules/test",
-            post(crate::rules::test_rule_handler),
-        )
-        .route(
-            "/api/admin/rules/{id}",
-            get(crate::rules::get_profile_handler)
-                .put(crate::rules::update_profile_handler)
-                .delete(crate::rules::delete_profile_handler),
-        )
-        .route(
-            "/api/admin/rules/{id}/publish",
-            post(crate::rules::publish_profile_handler),
-        )
-        .route(
-            "/api/admin/rules/{id}/unpublish",
-            post(crate::rules::unpublish_profile_handler),
-        )
-        .route(
-            "/api/admin/rules/{id}/reset-token",
-            post(crate::rules::reset_token_handler),
-        )
-        .route(
-            "/api/admin/rules/{id}/export",
-            get(crate::rules::export_profile_handler),
         )
         .route_layer(axum::middleware::from_fn_with_state(
             state.clone(),
@@ -7702,7 +7570,6 @@ mod tests {
         assert!(settings.public_page_enabled);
         assert!(settings.public_convert_enabled);
         assert!(settings.public_aggregation_enabled);
-        assert!(settings.public_rules_enabled);
         assert!(settings.short_link_enabled);
 
         for path in ["/", "/ui/assets/app.js", "/api/public/config"] {
@@ -7711,7 +7578,7 @@ mod tests {
         for path in ["/sub", "/convert", "/getprofile", "/getruleset", "/render", "/qx-rewrite", "/qx-script", "/sub2clashr", "/surge2clash"] {
             assert!(!public_service_disabled(path, &settings), "{path}");
         }
-        for path in ["/d/abc", "/api/public/short-links", "/agg/token", "/rules/token.ini"] {
+        for path in ["/d/abc", "/api/public/short-links", "/agg/token"] {
             assert!(!public_service_disabled(path, &settings), "{path}");
         }
         for path in ["/healthz", "/version", "/__sg/f/token", "/unknown"] {
@@ -7749,12 +7616,6 @@ mod tests {
         assert!(!public_service_disabled("/", &settings));
         assert!(!public_service_disabled("/version", &settings));
         settings.public_aggregation_enabled = true;
-
-        settings.public_rules_enabled = false;
-        assert!(public_service_disabled("/rules/token.ini", &settings));
-        assert!(!public_service_disabled("/sub", &settings));
-        assert!(!public_service_disabled("/", &settings));
-        assert!(!public_service_disabled("/version", &settings));
     }
 
     #[tokio::test]
@@ -7806,7 +7667,6 @@ mod tests {
         assert_eq!(settings["publicPageEnabled"], true);
         assert_eq!(settings["publicConvertEnabled"], true);
         assert_eq!(settings["publicAggregationEnabled"], true);
-        assert_eq!(settings["publicRulesEnabled"], true);
         assert_eq!(settings["shortLinkEnabled"], true);
         assert_eq!(
             client.get(format!("{public_base}/")).send().await.unwrap().status(),
@@ -7981,10 +7841,9 @@ mod tests {
         assert_eq!(public_config["shortLink"]["serviceEnabled"], false);
         assert_eq!(public_config["shortLink"]["disabledReason"], "short_link_disabled");
 
-        // 聚合订阅与规则发布各自受对应开关控制，关闭后仅隐藏自身入口。
+        // 聚合订阅独立受对应开关控制，关闭后仅隐藏自身入口。
         settings["shortLinkEnabled"] = json!(true);
         settings["publicAggregationEnabled"] = json!(false);
-        settings["publicRulesEnabled"] = json!(false);
         auth(client.put(format!("{admin_base}/api/admin/settings")))
             .json(&settings)
             .send()
@@ -7994,457 +7853,7 @@ mod tests {
             client.get(format!("{public_base}/agg/token")).send().await.unwrap().status(),
             StatusCode::NOT_FOUND
         );
-        assert_eq!(
-            client.get(format!("{public_base}/rules/token.ini")).send().await.unwrap().status(),
-            StatusCode::NOT_FOUND
-        );
         assert_eq!(client.get(&sub_url).send().await.unwrap().status(), StatusCode::OK);
-    }
-
-    #[tokio::test]
-    async fn rules_profile_api_and_public_publish_flow() {
-        let mut cfg = ServerConfig::from_env();
-        cfg.host = "127.0.0.1".into();
-        cfg.port = 0;
-        cfg.db_path = ":memory:".into();
-        cfg.dev_frontend_url = None;
-        cfg.default_settings.rate_limit_enabled = false;
-        cfg.default_settings.short_link_public_base_url = "https://sub.example.com".into();
-        cfg.admin_password = Some("test-admin-secret".into());
-        let state = AppState::new(cfg).unwrap();
-        let (public_base, admin_base) = spawn_dual(state).await;
-        let client = Client::new();
-        let auth = |req: reqwest::RequestBuilder| req.bearer_auth("test-admin-secret");
-
-        let mut settings: serde_json::Value = auth(client.get(format!("{admin_base}/api/admin/settings")))
-            .send()
-            .await
-            .unwrap()
-            .json()
-            .await
-            .unwrap();
-        assert_eq!(settings["publicRulesEnabled"], true);
-
-        let create = json!({
-            "name": "公司规则",
-            "description": "测试规则方案",
-            "listedOnPublicPage": true,
-            "content": {
-                "proxyGroups": [{
-                    "name": "Proxy",
-                    "kind": "select",
-                    "entries": ["DIRECT", ".*"]
-                }],
-                "ruleProviders": [{
-                    "name": "ads",
-                    "behavior": "classical",
-                    "format": "text",
-                    "url": "https://example.com/ads.list",
-                    "interval": 86400
-                }],
-                "rules": [
-                    "DOMAIN-SUFFIX,example.com,Proxy",
-                    "RULE-SET,ads,Proxy",
-                    "MATCH,Proxy"
-                ]
-            }
-        });
-        let created_res = auth(client.post(format!("{admin_base}/api/admin/rules")))
-            .json(&create)
-            .send()
-            .await
-            .unwrap();
-        assert_eq!(created_res.status(), StatusCode::CREATED);
-        let created: serde_json::Value = created_res.json().await.unwrap();
-        let id = created["id"].as_i64().unwrap();
-        let token = created["token"].as_str().unwrap().to_string();
-        assert_eq!(created["status"], "draft");
-        assert_eq!(created["validation"]["valid"], true);
-        assert_eq!(created["links"]["ini"], format!("/rules/{token}.ini"));
-
-        // Draft is not served publicly until explicitly published.
-        assert_eq!(
-            client.get(format!("{public_base}/rules/{token}.ini")).send().await.unwrap().status(),
-            StatusCode::NOT_FOUND
-        );
-
-        // Validation endpoint reports localized issues for both languages.
-        let invalid_content = json!({
-            "name": "坏规则",
-            "content": {
-                "proxyGroups": [],
-                "ruleProviders": [],
-                "rules": ["IP-CIDR,not-a-cidr,DIRECT", "MATCH,DIRECT"]
-            }
-        });
-        let validation: serde_json::Value = auth(client.post(format!("{admin_base}/api/admin/rules/validate")))
-            .header("accept-language", "zh-CN")
-            .json(&invalid_content)
-            .send()
-            .await
-            .unwrap()
-            .json()
-            .await
-            .unwrap();
-        assert_eq!(validation["validation"]["valid"], false);
-        let zh_messages = serde_json::to_string(&validation["validation"]["errors"]).unwrap();
-        assert!(zh_messages.contains("IP 网段格式无效"), "{zh_messages}");
-        let validation_en: serde_json::Value = auth(client.post(format!("{admin_base}/api/admin/rules/validate")))
-            .header("accept-language", "en-US")
-            .json(&invalid_content)
-            .send()
-            .await
-            .unwrap()
-            .json()
-            .await
-            .unwrap();
-        let en_messages = serde_json::to_string(&validation_en["validation"]["errors"]).unwrap();
-        assert!(en_messages.contains("invalid IP network"), "{en_messages}");
-        assert!(!en_messages.contains("IP 网段格式无效"), "{en_messages}");
-
-        // Preview and rule matching use the submitted draft content.
-        let preview: serde_json::Value = auth(client.post(format!("{admin_base}/api/admin/rules/preview")))
-            .json(&json!({ "name": "公司规则", "revision": 0, "format": "ini", "content": create["content"] }))
-            .send()
-            .await
-            .unwrap()
-            .json()
-            .await
-            .unwrap();
-        assert_eq!(preview["validation"]["valid"], true);
-        let preview_ini = preview["content"].as_str().unwrap();
-        assert!(preview_ini.contains("[custom]"));
-        assert!(preview_ini.contains("custom_proxy_group=Proxy`select`[]DIRECT`.*"));
-        assert!(preview_ini.contains("ruleset=Proxy,clash-classic:https://example.com/ads.list,86400"));
-
-        let tested: serde_json::Value = auth(client.post(format!("{admin_base}/api/admin/rules/test")))
-            .json(&json!({ "content": create["content"], "value": "sub.example.com" }))
-            .send()
-            .await
-            .unwrap()
-            .json()
-            .await
-            .unwrap();
-        assert_eq!(tested["result"]["matched"]["lineNumber"], 1);
-        assert_eq!(tested["result"]["matched"]["target"], "Proxy");
-        let tested_ip: serde_json::Value = auth(client.post(format!("{admin_base}/api/admin/rules/test")))
-            .json(&json!({ "content": create["content"], "value": "203.0.113.9" }))
-            .send()
-            .await
-            .unwrap()
-            .json()
-            .await
-            .unwrap();
-        assert_eq!(tested_ip["result"]["matched"]["ruleType"], "MATCH");
-
-        // Publish and verify all public rule paths, headers and CORS preflight.
-        let published: serde_json::Value = auth(
-            client.post(format!("{admin_base}/api/admin/rules/{id}/publish")),
-        )
-        .send()
-        .await
-        .unwrap()
-        .json()
-        .await
-        .unwrap();
-        assert_eq!(published["status"], "published");
-        assert_eq!(published["revision"], 1);
-        assert_eq!(published["hasUnpublishedChanges"], false);
-
-        let ini_res = client
-            .get(format!("{public_base}/rules/{token}.ini"))
-            .send()
-            .await
-            .unwrap();
-        assert_eq!(ini_res.status(), StatusCode::OK);
-        assert_eq!(ini_res.headers().get("content-type").unwrap(), "text/plain; charset=utf-8");
-        assert_eq!(ini_res.headers().get("access-control-allow-origin").unwrap(), "*");
-        assert_eq!(ini_res.headers().get("x-content-type-options").unwrap(), "nosniff");
-        let ini_body = ini_res.text().await.unwrap();
-        assert!(ini_body.contains("ruleset=Proxy,[]DOMAIN-SUFFIX,example.com"));
-        assert!(ini_body.contains("ruleset=Proxy,[]FINAL"));
-
-        let yaml_res = client
-            .get(format!("{public_base}/rules/{token}.yaml"))
-            .send()
-            .await
-            .unwrap();
-        assert_eq!(yaml_res.status(), StatusCode::OK);
-        assert_eq!(yaml_res.headers().get("content-type").unwrap(), "text/yaml; charset=utf-8");
-        let yaml_body = yaml_res.text().await.unwrap();
-        assert!(yaml_body.contains("payload:"));
-        assert!(yaml_body.contains("DOMAIN-SUFFIX,example.com"));
-        assert!(!yaml_body.contains("RULE-SET"));
-
-        assert_eq!(
-            client
-                .head(format!("{public_base}/rules/{token}.list"))
-                .send()
-                .await
-                .unwrap()
-                .status(),
-            StatusCode::OK
-        );
-        assert_eq!(
-            client
-                .request(reqwest::Method::OPTIONS, format!("{public_base}/rules/{token}.ini"))
-                .send()
-                .await
-                .unwrap()
-                .status(),
-            StatusCode::OK
-        );
-        assert_eq!(
-            client
-                .post(format!("{public_base}/rules/{token}.ini"))
-                .send()
-                .await
-                .unwrap()
-                .status(),
-            StatusCode::METHOD_NOT_ALLOWED
-        );
-        assert_eq!(
-            client.get(format!("{public_base}/rules/{token}.txt")).send().await.unwrap().status(),
-            StatusCode::NOT_FOUND
-        );
-
-        let public_config: serde_json::Value = client
-            .get(format!("{public_base}/api/public/config"))
-            .send()
-            .await
-            .unwrap()
-            .json()
-            .await
-            .unwrap();
-        let groups = public_config["remoteConfigs"].as_array().unwrap();
-        assert_eq!(groups[0]["label"], "本站规则");
-        assert_eq!(groups[0]["options"][0]["label"], "公司规则");
-        assert_eq!(
-            groups[0]["options"][0]["value"],
-            format!("https://sub.example.com/rules/{token}.ini")
-        );
-
-        // Editing a published draft does not leak; republish switches name and content atomically.
-        let updated_res = auth(client.put(format!("{admin_base}/api/admin/rules/{id}")))
-            .json(&json!({
-                "name": "公司规则 v2",
-                "content": {
-                    "proxyGroups": [{"name": "Proxy", "kind": "select", "entries": ["DIRECT", ".*"]}],
-                    "ruleProviders": [],
-                    "rules": ["DOMAIN-SUFFIX,new.example,Proxy", "MATCH,Proxy"]
-                }
-            }))
-            .send()
-            .await
-            .unwrap();
-        assert_eq!(updated_res.status(), StatusCode::OK);
-        let updated: serde_json::Value = updated_res.json().await.unwrap();
-        assert_eq!(updated["status"], "published");
-        assert_eq!(updated["hasUnpublishedChanges"], true);
-        let old_body = client
-            .get(format!("{public_base}/rules/{token}.ini"))
-            .send()
-            .await
-            .unwrap()
-            .text()
-            .await
-            .unwrap();
-        assert!(old_body.contains("example.com") && !old_body.contains("new.example"));
-        let config_before: serde_json::Value = client
-            .get(format!("{public_base}/api/public/config"))
-            .send()
-            .await
-            .unwrap()
-            .json()
-            .await
-            .unwrap();
-        assert_eq!(config_before["remoteConfigs"][0]["options"][0]["label"], "公司规则");
-
-        let published2: serde_json::Value = auth(
-            client.post(format!("{admin_base}/api/admin/rules/{id}/publish")),
-        )
-        .send()
-        .await
-        .unwrap()
-        .json()
-        .await
-        .unwrap();
-        assert_eq!(published2["revision"], 2);
-        assert_eq!(published2["hasUnpublishedChanges"], false);
-        let new_body = client
-            .get(format!("{public_base}/rules/{token}.ini"))
-            .send()
-            .await
-            .unwrap()
-            .text()
-            .await
-            .unwrap();
-        assert!(new_body.contains("new.example"));
-        let config_after: serde_json::Value = client
-            .get(format!("{public_base}/api/public/config"))
-            .send()
-            .await
-            .unwrap()
-            .json()
-            .await
-            .unwrap();
-        assert_eq!(config_after["remoteConfigs"][0]["options"][0]["label"], "公司规则 v2");
-
-        // Service switch hides both public rule files and the public config group.
-        settings["publicRulesEnabled"] = json!(false);
-        let saved = auth(client.put(format!("{admin_base}/api/admin/settings")))
-            .json(&settings)
-            .send()
-            .await
-            .unwrap();
-        assert_eq!(saved.status(), StatusCode::OK);
-        let hidden = client
-            .get(format!("{public_base}/rules/{token}.ini"))
-            .header("accept", "text/html")
-            .send()
-            .await
-            .unwrap();
-        assert_eq!(hidden.status(), StatusCode::NOT_FOUND);
-        assert!(hidden.headers().get("content-type").unwrap().to_str().unwrap().contains("text/html"));
-        assert_eq!(
-            client
-                .request(reqwest::Method::OPTIONS, format!("{public_base}/rules/{token}.ini"))
-                .send()
-                .await
-                .unwrap()
-                .status(),
-            StatusCode::NOT_FOUND
-        );
-        let config_hidden: serde_json::Value = client
-            .get(format!("{public_base}/api/public/config"))
-            .send()
-            .await
-            .unwrap()
-            .json()
-            .await
-            .unwrap();
-        assert!(
-            !config_hidden["remoteConfigs"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .any(|group| group["label"] == "本站规则")
-        );
-        settings["publicRulesEnabled"] = json!(true);
-        auth(client.put(format!("{admin_base}/api/admin/settings")))
-            .json(&settings)
-            .send()
-            .await
-            .unwrap();
-
-        // Token reset rotates every public URL and updates public page config.
-        let reset: serde_json::Value = auth(
-            client.post(format!("{admin_base}/api/admin/rules/{id}/reset-token")),
-        )
-        .send()
-        .await
-        .unwrap()
-        .json()
-        .await
-        .unwrap();
-        let token2 = reset["token"].as_str().unwrap().to_string();
-        assert_ne!(token2, token);
-        assert_eq!(
-            client.get(format!("{public_base}/rules/{token}.ini")).send().await.unwrap().status(),
-            StatusCode::NOT_FOUND
-        );
-        assert_eq!(
-            client.get(format!("{public_base}/rules/{token2}.ini")).send().await.unwrap().status(),
-            StatusCode::OK
-        );
-
-        // Export formats and JSON import roundtrip.
-        let ini_export = auth(client.get(format!(
-            "{admin_base}/api/admin/rules/{id}/export?format=ini"
-        )))
-        .send()
-        .await
-        .unwrap();
-        assert_eq!(ini_export.status(), StatusCode::OK);
-        assert!(ini_export.headers().get("content-disposition").unwrap().to_str().unwrap().contains("attachment"));
-        let ini_export_body = ini_export.text().await.unwrap();
-        assert!(ini_export_body.contains("ruleset=Proxy,[]FINAL"));
-        let json_export: serde_json::Value = auth(client.get(format!(
-            "{admin_base}/api/admin/rules/{id}/export?format=json"
-        )))
-        .send()
-        .await
-        .unwrap()
-        .json()
-        .await
-        .unwrap();
-        assert_eq!(json_export["format"], "subgate.rule-profile");
-        assert_eq!(json_export["profile"]["name"], "公司规则 v2");
-        let imported_res = auth(client.post(format!("{admin_base}/api/admin/rules/import")))
-            .json(&json_export)
-            .send()
-            .await
-            .unwrap();
-        assert_eq!(imported_res.status(), StatusCode::CREATED);
-        let imported: serde_json::Value = imported_res.json().await.unwrap();
-        assert_eq!(imported["status"], "draft");
-        assert_eq!(imported["name"], "公司规则 v2");
-        assert_ne!(imported["id"].as_i64().unwrap(), id);
-        assert_eq!(imported["content"]["rules"][0], "DOMAIN-SUFFIX,new.example,Proxy");
-        assert_eq!(imported["publishedRevision"], serde_json::Value::Null);
-
-        // Unpublish takes the profile offline and removes it from public config/export.
-        let offline: serde_json::Value = auth(
-            client.post(format!("{admin_base}/api/admin/rules/{id}/unpublish")),
-        )
-        .send()
-        .await
-        .unwrap()
-        .json()
-        .await
-        .unwrap();
-        assert_eq!(offline["status"], "offline");
-        assert_eq!(
-            client.get(format!("{public_base}/rules/{token2}.ini")).send().await.unwrap().status(),
-            StatusCode::NOT_FOUND
-        );
-        assert_eq!(
-            auth(client.get(format!("{admin_base}/api/admin/rules/{id}/export?format=ini&source=published")))
-                .send()
-                .await
-                .unwrap()
-                .status(),
-            StatusCode::NOT_FOUND
-        );
-        let config_offline: serde_json::Value = client
-            .get(format!("{public_base}/api/public/config"))
-            .send()
-            .await
-            .unwrap()
-            .json()
-            .await
-            .unwrap();
-        assert!(
-            !config_offline["remoteConfigs"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .any(|group| group["label"] == "本站规则")
-        );
-
-        let deleted = auth(client.delete(format!("{admin_base}/api/admin/rules/{id}")))
-            .send()
-            .await
-            .unwrap();
-        assert_eq!(deleted.status(), StatusCode::OK);
-        assert_eq!(
-            auth(client.get(format!("{admin_base}/api/admin/rules/{id}")))
-                .send()
-                .await
-                .unwrap()
-                .status(),
-            StatusCode::NOT_FOUND
-        );
     }
 
     #[tokio::test]

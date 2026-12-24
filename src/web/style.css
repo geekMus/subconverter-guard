@@ -3527,7 +3527,7 @@
   height: 40px;
 }
 
-/* 公开服务关闭提示横幅（规则发布 / 聚合订阅 / 短链等列表页共用） */
+/* 公开服务关闭提示横幅（聚合订阅 / 短链等列表页共用） */
 .st-service-banner {
   display: flex;
   flex-wrap: wrap;

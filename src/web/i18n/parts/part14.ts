@@ -67,4 +67,7 @@ export const part14: Record<string, string> = {
   "解析后将先进入预览，不会直接修改配置。": "Parsing opens a preview first and does not modify the configuration directly.",
   "解析并预览": "Parse & preview",
   "导入选中项（{count}）": "Import selected ({count})",
+  "导入文件不能超过 4 MB": "Import file cannot exceed 4 MB",
+  "读取导入文件失败": "Failed to read the import file",
+  "选择 JSON 文件": "Choose JSON file",
 };

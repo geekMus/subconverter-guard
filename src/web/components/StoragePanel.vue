@@ -93,14 +93,6 @@ const TABLE_META: Record<string, TableMeta> = {
       return t("受保护，清理时不会删除");
     },
   },
-  rule_profiles: {
-    get label() {
-      return t("转换规则");
-    },
-    get hint() {
-      return t("规则方案草稿与已发布快照");
-    },
-  },
 };
 
 const TARGET_LABELS: Record<StorageCleanupTarget, string> = {

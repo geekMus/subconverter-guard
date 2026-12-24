@@ -22,7 +22,6 @@ import {
   LayoutDashboard,
   LibraryBig,
   Link2,
-  ListChecks,
   LogOut,
   Menu,
   RefreshCw,
@@ -72,7 +71,6 @@ const AggregateSourcesView = lazyView(() => import("./components/AggregateSource
 const AggregateProfilesView = lazyView(() => import("./components/AggregateProfilesView.vue"));
 const BackendsView = lazyView(() => import("./components/BackendsView.vue"));
 const ConvertersView = lazyView(() => import("./components/ConvertersView.vue"));
-const RulesView = lazyView(() => import("./components/RulesView.vue"));
 const PublicPageView = lazyView(() => import("./components/PublicPageView.vue"));
 const SettingsView = lazyView(() => import("./components/SettingsView.vue"));
 const NotificationsView = lazyView(() => import("./components/NotificationsView.vue"));
@@ -89,7 +87,6 @@ type TabKey =
   | "aggregates"
   | "backends"
   | "converters"
-  | "rules"
   | "public"
   | "settings"
   | "notifications"
@@ -119,7 +116,6 @@ const NAV_ITEMS = computed<NavItem[]>(() => [
   { key: "aggregates", label: t("聚合分组"), group: t("订阅"), icon: Layers },
   { key: "backends", label: t("后端"), group: t("转换"), icon: Server },
   { key: "converters", label: t("转换器"), group: t("转换"), icon: Boxes },
-  { key: "rules", label: t("转换规则"), group: t("转换"), icon: ListChecks },
   { key: "settings", label: t("设置"), group: t("系统"), icon: Settings },
   { key: "public", label: t("公开服务配置"), group: t("系统"), icon: Globe },
   { key: "notifications", label: t("通知"), group: t("系统"), icon: Bell },
@@ -153,7 +149,6 @@ const TAB_KEYS: TabKey[] = [
   "aggregates",
   "backends",
   "converters",
-  "rules",
   "public",
   "settings",
   "notifications",
@@ -774,14 +769,6 @@ onBeforeUnmount(() => {
             @notify="notify"
             @refresh="refreshOverview"
             @dirty-change="dirtyHandler('converters')"
-          />
-
-          <RulesView
-            v-else-if="activeTab === 'rules'"
-            key="rules"
-            @notify="notify"
-            @dirty-change="dirtyHandler('rules')"
-            @open-public-settings="openPublicSettings"
           />
 
           <PublicPageView

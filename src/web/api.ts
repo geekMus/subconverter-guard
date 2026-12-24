@@ -41,13 +41,6 @@ import type {
   PaginatedResponse,
   RequestLogRecord,
   RoutingSettings,
-  RuleProfileContent,
-  RuleProfileDetail,
-  RuleProfileInput,
-  RuleProfileListResponse,
-  RulePreviewResponse,
-  RuleTestResponse,
-  RuleValidateResponse,
   ShortLinkCreateInput,
   ShortLinkRecord,
   ShortLinkUpdateInput,
@@ -478,73 +471,4 @@ export const api = {
     request<AggProfileView>(`/api/admin/aggregation/profiles/${id}/reset-token`, {
       method: "POST",
     }),
-  ruleProfiles: () => request<RuleProfileListResponse>("/api/admin/rules"),
-  createRuleProfile: (payload: RuleProfileInput) =>
-    request<RuleProfileDetail>("/api/admin/rules", {
-      method: "POST",
-      body: JSON.stringify(payload),
-    }),
-  ruleProfile: (id: number) => request<RuleProfileDetail>(`/api/admin/rules/${id}`),
-  updateRuleProfile: (id: number, payload: RuleProfileInput) =>
-    request<RuleProfileDetail>(`/api/admin/rules/${id}`, {
-      method: "PUT",
-      body: JSON.stringify(payload),
-    }),
-  deleteRuleProfile: (id: number) =>
-    request<{ ok: boolean }>(`/api/admin/rules/${id}`, { method: "DELETE" }),
-  publishRuleProfile: (id: number) =>
-    request<RuleProfileDetail>(`/api/admin/rules/${id}/publish`, { method: "POST" }),
-  unpublishRuleProfile: (id: number) =>
-    request<RuleProfileDetail>(`/api/admin/rules/${id}/unpublish`, { method: "POST" }),
-  resetRuleProfileToken: (id: number) =>
-    request<RuleProfileDetail>(`/api/admin/rules/${id}/reset-token`, { method: "POST" }),
-  validateRuleProfile: (payload: { name?: string; description?: string; content: RuleProfileContent }) =>
-    request<RuleValidateResponse>("/api/admin/rules/validate", {
-      method: "POST",
-      body: JSON.stringify(payload),
-    }),
-  previewRuleProfile: (payload: {
-    name?: string;
-    revision?: number;
-    format: "ini" | "yaml" | "list";
-    content: RuleProfileContent;
-  }) =>
-    request<RulePreviewResponse>("/api/admin/rules/preview", {
-      method: "POST",
-      body: JSON.stringify(payload),
-    }),
-  testRuleProfile: (payload: { content: RuleProfileContent; value: string }) =>
-    request<RuleTestResponse>("/api/admin/rules/test", {
-      method: "POST",
-      body: JSON.stringify(payload),
-    }),
-  importRuleProfile: (payload: unknown) =>
-    request<RuleProfileDetail>("/api/admin/rules/import", {
-      method: "POST",
-      body: JSON.stringify(payload),
-    }),
-  exportRuleProfile: async (
-    id: number,
-    format: "json" | "ini" | "yaml" | "list",
-    source: "draft" | "published" = "draft",
-  ) => {
-    const res = await fetch(`/api/admin/rules/${id}/export?format=${format}&source=${source}`, {
-      credentials: "same-origin",
-      headers: { "accept-language": acceptLanguage() },
-    });
-    if (!res.ok) {
-      let message = t("请求失败（状态码 {status}）", { status: res.status });
-      try {
-        const data = (await res.json()) as { error?: string };
-        if (data.error) message = data.error;
-      } catch {
-        // fallback to status code
-      }
-      throw new ApiError(res.status, message);
-    }
-    const disposition = res.headers.get("content-disposition") ?? "";
-    const match = /filename="?([^";]+)"?/i.exec(disposition);
-    const fallback = `rule-profile-${id}.${format}`;
-    return { blob: await res.blob(), filename: match?.[1] ?? fallback };
-  },
 };

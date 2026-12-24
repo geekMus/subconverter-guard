@@ -34,7 +34,6 @@ import {
   Globe,
   Layers,
   Link2,
-  ListChecks,
   Palette,
   Pencil,
   Plus,
@@ -96,7 +95,6 @@ const PUBLIC_SERVICE_SWITCHES = [
   "publicConvertEnabled",
   "shortLinkEnabled",
   "publicAggregationEnabled",
-  "publicRulesEnabled",
 ] as const;
 const moreSettingsOpen = ref(false);
 const publicServiceEnabledCount = computed(
@@ -2061,13 +2059,13 @@ onMounted(() => {
                     <div class="min-w-0">
                       <h4>{{ t("公开服务") }}</h4>
                       <p class="st-more-block-desc">
-                        {{ t("控制公网监听端口上的公开入口；关闭后对应入口（包括已有短链、聚合订阅链接与已发布规则链接）统一返回 404 页面，数据与配置仍会保留，不影响后台管理。") }}
+                        {{ t("控制公网监听端口上的公开入口；关闭后对应入口（包括已有短链与聚合订阅链接）统一返回 404 页面，数据与配置仍会保留，不影响后台管理。") }}
                         {{ t("健康检查、/version 与脱敏回调不受这些开关影响。") }}
                       </p>
                     </div>
                   </header>
                   <p class="st-service-relation-note">
-                    {{ t("依赖关系：短链服务需要订阅转换接口可用，公开短链创建接口还依赖公开转换页；已生成短链的 /d/* 访问只依赖短链服务与订阅转换接口。订阅转换接口、聚合订阅与规则发布相互独立。") }}
+                    {{ t("依赖关系：短链服务需要订阅转换接口可用，公开短链创建接口还依赖公开转换页；已生成短链的 /d/* 访问只依赖短链服务与订阅转换接口。订阅转换接口与聚合订阅相互独立。") }}
                   </p>
                   <div class="st-more-switches">
                     <article class="st-service-card st-service-card--page" :class="{ 'is-off': !form.publicPageEnabled }">
@@ -2179,44 +2177,6 @@ onMounted(() => {
                         />
                       </div>
                     </article>
-                    <article class="st-service-card st-service-card--rules" :class="{ 'is-off': !form.publicRulesEnabled }">
-                      <div class="st-service-card-main">
-                        <span class="st-service-card-icon" aria-hidden="true">
-                          <ListChecks class="h-4 w-4" />
-                        </span>
-                        <div class="min-w-0">
-                          <h5 class="st-service-card-title">{{ t("规则发布") }}</h5>
-                          <p class="st-service-card-desc">
-                            {{ t("控制 /rules/* 规则配置与规则集发布链接；关闭后所有已发布链接统一返回 404，公开页不再展示「本站规则」分组，发布快照仍会保留。") }}
-                          </p>
-                          <p
-                            v-if="form.publicRulesEnabled && !form.publicPageEnabled"
-                            class="st-service-card-note"
-                            role="status"
-                          >
-                            {{ t("公开转换页已关闭：/rules/* 仍可访问，但公开页不再展示「本站规则」分组") }}
-                          </p>
-                          <p
-                            v-else-if="form.publicRulesEnabled && !form.publicConvertEnabled"
-                            class="st-service-card-note"
-                            role="status"
-                          >
-                            {{ t("订阅转换接口已关闭：/rules/* 仍可独立访问") }}
-                          </p>
-                        </div>
-                      </div>
-                      <div class="st-service-card-foot">
-                        <div class="st-service-chips" aria-hidden="true">
-                          <code class="st-service-chip">/rules/*</code>
-                        </div>
-                        <UiStateSwitch
-                          v-model="form.publicRulesEnabled"
-                          :label="t('启用规则发布')"
-                          :on-text="t('已开启')"
-                          :off-text="t('已关闭')"
-                        />
-                      </div>
-                    </article>
                   </div>
                 </section>
 
@@ -2284,7 +2244,7 @@ onMounted(() => {
                           {{ fieldErrors.shortLinkPublicBaseUrl }}
                         </p>
                         <p v-else class="st-hint">
-                          {{ t("后台复制短链与规则发布地址时使用，填写协议、域名和可选端口即可，不要带路径；留空则短链复制相对路径、规则发布按当前公开域名生成") }}
+                          {{ t("后台复制短链地址时使用，填写协议、域名和可选端口即可，不要带路径；留空则短链复制相对路径") }}
                         </p>
                       </div>
                     </div>
@@ -2928,7 +2888,6 @@ onMounted(() => {
 .st-service-card--convert { --service-accent: var(--st-ok); }
 .st-service-card--short { --service-accent: var(--st-warn); }
 .st-service-card--agg { --service-accent: var(--st-violet); }
-.st-service-card--rules { --service-accent: var(--st-cyan); }
 @media (hover: hover) and (pointer: fine) {
   .st-service-card:hover {
     border-color: color-mix(in srgb, var(--service-accent) 35%, var(--st-line));
