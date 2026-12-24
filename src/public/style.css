@@ -48,6 +48,10 @@
   --pub-mono: "JetBrains Mono Variable", "JetBrains Mono", "Noto Sans SC", ui-monospace,
     "SF Mono", Menlo, Consolas, monospace;
   --pub-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --pub-scrollbar-size: 8px;
+  --pub-scrollbar-radius: 999px;
+  --pub-scrollbar-thumb: color-mix(in srgb, var(--pub-muted) 36%, transparent);
+  --pub-scrollbar-thumb-hover: color-mix(in srgb, var(--pub-muted) 62%, transparent);
 
   --el-color-primary: var(--pub-accent);
   --el-color-primary-light-3: color-mix(in srgb, var(--pub-accent) 80%, var(--pub-card-bg));
@@ -127,6 +131,8 @@ html.dark {
   --pub-danger-soft: rgba(224, 108, 121, 0.12);
   --pub-info: #5da7c9;
   --pub-info-soft: rgba(93, 167, 201, 0.12);
+  --pub-scrollbar-thumb: color-mix(in srgb, var(--pub-muted) 40%, transparent);
+  --pub-scrollbar-thumb-hover: color-mix(in srgb, var(--pub-muted) 70%, transparent);
 
   --el-color-primary: var(--pub-accent);
   --el-color-primary-light-3: color-mix(in srgb, var(--pub-accent) 80%, var(--pub-card-bg));
@@ -171,8 +177,15 @@ html.dark {
 html {
   min-width: 320px;
   min-height: 100%;
-  background: var(--pub-page-bg);
+  /* 背景放在根画布上，使渐变光晕连续覆盖到滚动条槽位，避免右侧出现被截断的竖条 */
+  background-color: var(--pub-page-bg);
+  background-image:
+    radial-gradient(ellipse 72% 48% at 0% 0%, color-mix(in srgb, var(--pub-accent) 10%, transparent), transparent 72%),
+    radial-gradient(ellipse 48% 40% at 64% 94%, color-mix(in srgb, var(--pub-ok) 7%, transparent), transparent 72%);
+  background-attachment: fixed;
+  background-repeat: no-repeat;
   /* 始终预留滚动条槽位，内容高度变化导致滚动条出现/消失时页面不左右跳动 */
+  overflow-y: auto;
   scrollbar-gutter: stable;
 }
 
@@ -192,7 +205,7 @@ html {
 body {
   margin: 0;
   min-height: 100vh;
-  background: var(--pub-page-bg);
+  background: transparent;
   color: var(--pub-ink);
   font-family: var(--pub-font);
   font-size: 14px;
@@ -217,6 +230,28 @@ code {
   font-family: var(--pub-mono);
 }
 
+::-webkit-scrollbar {
+  width: var(--pub-scrollbar-size);
+  height: var(--pub-scrollbar-size);
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  border: 2px solid transparent;
+  border-radius: var(--pub-scrollbar-radius);
+  background: var(--pub-scrollbar-thumb);
+  background-clip: padding-box;
+}
+@media (hover: hover) and (pointer: fine) {
+  ::-webkit-scrollbar-thumb:hover {
+    background: var(--pub-scrollbar-thumb-hover);
+  }
+}
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
 .pub-page {
   position: relative;
   display: flex;
@@ -224,20 +259,8 @@ code {
   min-height: 100vh;
   min-height: 100dvh;
   overflow-x: clip;
-  background-color: var(--pub-page-bg);
+  background-color: transparent;
   color: var(--pub-ink);
-}
-
-/* 固定视口背景层：页面内容增减或高级设置展开时，光晕不会随容器高度拉伸或位移 */
-.pub-page::before {
-  content: "";
-  position: fixed;
-  inset: 0;
-  z-index: 0;
-  pointer-events: none;
-  background-image:
-    radial-gradient(ellipse 72% 48% at 0% 0%, color-mix(in srgb, var(--pub-accent) 10%, transparent), transparent 72%),
-    radial-gradient(ellipse 58% 38% at 100% 92%, color-mix(in srgb, var(--pub-ok) 7%, transparent), transparent 74%);
 }
 
 .pub-shell {

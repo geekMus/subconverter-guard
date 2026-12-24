@@ -575,6 +575,8 @@ const PUBLIC_PAGE_TEMPLATE: &str = r##"<!doctype html>
       --teal: #0e9384;
       --teal-soft: rgba(14, 147, 132, .10);
       --accent-soft: rgba(37, 99, 235, .08);
+      --scroll-thumb: rgba(123, 137, 157, .36);
+      --scroll-thumb-hover: rgba(123, 137, 157, .62);
     }
     @media (prefers-color-scheme: dark) {
       :root:not([data-theme="light"]) {
@@ -594,6 +596,8 @@ const PUBLIC_PAGE_TEMPLATE: &str = r##"<!doctype html>
         --teal: #4fb3a6;
         --teal-soft: rgba(79, 179, 166, .12);
         --accent-soft: rgba(74, 112, 192, .18);
+        --scroll-thumb: rgba(128, 128, 128, .42);
+        --scroll-thumb-hover: rgba(160, 160, 160, .70);
       }
     }
     :root[data-theme="dark"] {
@@ -613,9 +617,22 @@ const PUBLIC_PAGE_TEMPLATE: &str = r##"<!doctype html>
       --teal: #4fb3a6;
       --teal-soft: rgba(79, 179, 166, .12);
       --accent-soft: rgba(74, 112, 192, .18);
+      --scroll-thumb: rgba(128, 128, 128, .42);
+      --scroll-thumb-hover: rgba(160, 160, 160, .70);
     }
     :root[data-theme="light"] { color-scheme: light; }
-    html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+    html {
+      -webkit-text-size-adjust: 100%;
+      text-size-adjust: 100%;
+      background: var(--bg);
+    }
+    ::-webkit-scrollbar { width: 8px; height: 8px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { border: 2px solid transparent; border-radius: 999px; background: var(--scroll-thumb); background-clip: padding-box; }
+    @media (hover: hover) and (pointer: fine) {
+      ::-webkit-scrollbar-thumb:hover { background: var(--scroll-thumb-hover); }
+    }
+    ::-webkit-scrollbar-corner { background: transparent; }
     body {
       margin: 0;
       min-height: 100svh;
