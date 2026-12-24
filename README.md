@@ -128,7 +128,7 @@ bun install --frozen-lockfile
 bun run dev      # 同时启动 Vite 与 Rust 后端；开发模式默认管理密码为 pw
 ```
 
-启动后本机与局域网均可访问：公开页 `http://127.0.0.1:27100/` 或 `http://<本机局域网 IP>:27100/`，管理后台 `http://127.0.0.1:27101/admin/` 或 `http://<本机局域网 IP>:27101/admin/`（管理端口按访问 Host 跳转到 Vite 热更新，公开页由 27100 反向代理到公开页 Vite 热更新）。修改 `src/web/**` 或 `src/public/**` 后页面会实时更新，无需手动构建或重启。开发模式默认管理密码为 `pw`，在共享局域网使用前请设置 `ADMIN_PASSWORD`；如需仅本机回环访问，可设置 `ADMIN_HOST=127.0.0.1`。
+启动后本机与局域网均可访问：公开页 `http://127.0.0.1:27100/` 或 `http://<本机局域网 IP>:27100/`，管理后台 `http://127.0.0.1:27101/admin/` 或 `http://<本机局域网 IP>:27101/admin/`（管理端口按访问 Host 跳转到 Vite 热更新，公开页由 27100 反向代理到公开页 Vite 热更新）。修改 `src/web/**` 或 `src/public/**` 后页面会实时更新，修改 `server/**` 等后端源码会自动重建并重启后端，无需手动构建或重启开发进程。开发模式默认管理密码为 `pw`，在共享局域网使用前请设置 `ADMIN_PASSWORD`；如需仅本机回环访问，可设置 `ADMIN_HOST=127.0.0.1`。
 
 完整的开发环境、命令与检查闸门见 [docs/development.md](docs/development.md)。
 

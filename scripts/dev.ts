@@ -1,5 +1,6 @@
 // 一条命令启动管理后台 Vite + 公开页 Vite + Rust 后端，并自动配置热更新。
 import { createServer } from "vite";
+import { startBackendSupervisor } from "./dev-backend.ts";
 
 const env: Record<string, string | undefined> = { ...process.env };
 if (env.DEV_FRONTEND_URL === undefined) {
@@ -36,19 +37,12 @@ if (env.ADMIN_HOST === "0.0.0.0") {
   );
 }
 
-const child = Bun.spawn(["cargo", "run"], {
-  stdio: ["inherit", "inherit", "inherit"],
-  env,
-});
+const backend = startBackendSupervisor({ env });
 let closing = false;
 async function shutdown(code: number) {
   if (closing) return;
   closing = true;
-  try {
-    child.kill();
-  } catch {
-    // child already exited
-  }
+  await backend.stop();
   try {
     await publicServer.close();
   } catch {
@@ -67,5 +61,5 @@ process.on("SIGINT", () => {
 process.on("SIGTERM", () => {
   void shutdown(0);
 });
-const code = await child.exited;
+const code = await backend.exited;
 await shutdown(code);
