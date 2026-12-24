@@ -200,7 +200,7 @@ fn localize_json_value(
     node: &mut Value,
     field_name: Option<&str>,
     container_name: Option<&str>,
-) {
+) -> bool {
     match node {
         Value::String(text) => {
             let message_key = field_name.is_some_and(|key| MESSAGE_KEYS.contains(&key));
@@ -213,22 +213,28 @@ fn localize_json_value(
                 let localized = localize(text);
                 if localized != *text {
                     *text = localized;
+                    return true;
                 }
             }
+            false
         }
         Value::Array(items) => {
             let next_container = field_name.or(container_name);
+            let mut changed = false;
             for item in items {
-                localize_json_value(item, None, next_container);
+                changed |= localize_json_value(item, None, next_container);
             }
+            changed
         }
         Value::Object(map) => {
             let object_container = container_name.or(field_name);
+            let mut changed = false;
             for (key, value) in map.iter_mut() {
-                localize_json_value(value, Some(key.as_str()), object_container);
+                changed |= localize_json_value(value, Some(key.as_str()), object_container);
             }
+            changed
         }
-        _ => {}
+        _ => false,
     }
 }
 
@@ -260,7 +266,9 @@ async fn localize_json_body(response: Response, path: &str) -> Response {
     let Ok(mut value) = serde_json::from_slice::<Value>(&bytes) else {
         return Response::from_parts(parts, Body::from(bytes));
     };
-    localize_json_value(&mut value, None, None);
+    if !localize_json_value(&mut value, None, None) {
+        return Response::from_parts(parts, Body::from(bytes));
+    }
     let Ok(payload) = serde_json::to_vec(&value) else {
         return Response::from_parts(parts, Body::from(bytes));
     };

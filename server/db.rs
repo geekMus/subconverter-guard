@@ -896,7 +896,10 @@ impl GuardDatabase {
             "INTEGER NOT NULL DEFAULT 0",
         )?;
         conn.execute_batch(
-            "CREATE INDEX IF NOT EXISTS idx_logs_backend ON request_logs (backend_id);",
+            "CREATE INDEX IF NOT EXISTS idx_logs_backend ON request_logs (backend_id);
+             CREATE INDEX IF NOT EXISTS idx_logs_subscription_ts
+                 ON request_logs (ts DESC, id DESC)
+                 WHERE response_kind = 'subscription';",
         )?;
         migrate_builtin_remote_configs(&conn)?;
         migrate_default_dynamic_rule(&conn)?;

@@ -373,6 +373,10 @@ function shouldPollTasks() {
 
 async function pollTasksTick() {
   if (taskPolling) return;
+  if (document.hidden) {
+    if (!taskPollingDisposed && shouldPollTasks()) scheduleTaskPolling(5000);
+    return;
+  }
   taskPolling = true;
   try {
     await fetchTaskList(true);
@@ -413,6 +417,15 @@ function openTaskCenter(taskId?: number | null) {
     await fetchSelectedTask(true);
     scheduleTaskPolling();
   })();
+}
+
+function handleVisibilityChange() {
+  if (document.hidden || taskPollingDisposed || !shouldPollTasks()) return;
+  if (taskPollTimer !== null) {
+    window.clearTimeout(taskPollTimer);
+    taskPollTimer = null;
+  }
+  scheduleTaskPolling(150);
 }
 
 function onTaskCenterOpenChange(open: boolean) {
@@ -963,12 +976,14 @@ async function refreshWeight() {
 }
 
 onMounted(() => {
+  document.addEventListener("visibilitychange", handleVisibilityChange);
   void loadAll();
   void initializeTasks();
 });
 
 onBeforeUnmount(() => {
   taskPollingDisposed = true;
+  document.removeEventListener("visibilitychange", handleVisibilityChange);
   if (taskPollTimer !== null) {
     window.clearTimeout(taskPollTimer);
     taskPollTimer = null;

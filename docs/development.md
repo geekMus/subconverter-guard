@@ -150,6 +150,14 @@ Dockerfile / docker-compose*.yml  linux/arm64 镜像构建与双端口部署配�
 
 ---
 
+### 性能与热路径约定（开发者说明）
+
+- Clash 响应地区后处理通过 `parse_clash_document` 只解析一次 YAML，随后由 `collect_geo_candidates_from_document` 与 `process_clash_document` 共享同一文档 DOM（`process_clash_yaml` / `collect_geo_candidates` 仅作为测试包装保留），避免归属地补位开启时重复解析。
+- `server/regions.rs` 使用 `OnceLock` 预构建 ISO / 国旗 / 别名词表索引，热路径不再为每个节点全表扫描或重复分配小写 token；`server/region_policy.rs` 的默认地区优先级排序结果同样静态缓存，自定义优先级才构建临时排名。
+- 内存响应缓存 `server/cache.rs` 使用 `BTreeMap<(created_at, seq), key>` 维护淘汰顺序，满载时按创建时间 O(log n) 淘汰最旧条目，保持原有容量、替换与计数语义。
+- SQLite 启动时自动创建 `idx_logs_subscription_ts` 部分索引（`response_kind = 'subscription'`），订阅统计与概览热点域名 / ID 聚合直接走该索引。
+- 英文 JSON 本地化只在字段实际发生变化时重新序列化响应体；前端管理端与公开页的英文词条通过 `registerLocaleLoader` / `ensureLocaleMessages` 动态加载，中文首屏不下载英文词条 chunk；转换器任务轮询在页面不可见时暂停并在恢复可见时立即补拉。
+
 ## 5. 改哪里
 
 | 想做的事 | 落点 |

@@ -349,7 +349,7 @@ POST JSON：`{"event","level","title","message","timestamp","service":"subgate"}
 
 SQLite 表：
 
-- `request_logs`：请求日志（含 `backend_id`、`backend_name`、`attempt_count`、`failover`、`attempts_json`、`cache_status`、`response_kind`、`node_count`、`userinfo_json`、`short_code`、`resolved_url` 等列；旧 `route_rule` / `route_reason` 忽略）。`node_count` 与 `userinfo_json` 仅保存解析后的订阅节点数量与流量 / 到期信息，不保存节点内容或响应原文。通过 `/d/<code>` 访问时 `path` 保持短链路径，转换字段由解析后的 `/sub?...` 生成，`short_code` 与 `resolved_url` 记录短码及对应的完整正常转换链接。
+- `request_logs`：请求日志（含 `backend_id`、`backend_name`、`attempt_count`、`failover`、`attempts_json`、`cache_status`、`response_kind`、`node_count`、`userinfo_json`、`short_code`、`resolved_url` 等列；旧 `route_rule` / `route_reason` 忽略）。`node_count` 与 `userinfo_json` 仅保存解析后的订阅节点数量与流量 / 到期信息，不保存节点内容或响应原文；启动时自动创建 `idx_logs_subscription_ts` 部分索引（仅 `response_kind = 'subscription'`），加速订阅统计与概览中的订阅域名 / 订阅 ID 聚合。通过 `/d/<code>` 访问时 `path` 保持短链路径，转换字段由解析后的 `/sub?...` 生成，`short_code` 与 `resolved_url` 记录短码及对应的完整正常转换链接。
 - `backends`：后端配置（`url` 唯一；`adapter` 默认 `subconverter`；旧 `engine` / `capabilities_json` 忽略）。
 - `blacklist`：黑名单规则。
 - `short_links`：本站短链（`code` 唯一、`target_path` 为规范化 `/sub?...`、`note`、`ttl_days`、`enabled`、`expires_at`、`last_accessed_at`、`access_count`、创建 / 更新时间；过期与禁用记录不会自动删除）。

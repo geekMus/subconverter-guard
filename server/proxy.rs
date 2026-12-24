@@ -1022,9 +1022,13 @@ async fn apply_region_policy_with_profile(
         aliases: profile.region_aliases.clone(),
         extra_rules: profile.extra_rules.clone(),
     };
+    let prepared = crate::region_policy::parse_clash_document(&response.body);
     let mut enrichment = crate::node_geo::GeoEnrichment::default();
-    if settings.region_policy_geo_fallback && !settings.geo_mode.trim().eq_ignore_ascii_case("off") {
-        let candidates = crate::region_policy::collect_geo_candidates(&response.body, &config);
+    if let Ok(doc) = &prepared
+        && settings.region_policy_geo_fallback
+        && !settings.geo_mode.trim().eq_ignore_ascii_case("off")
+    {
+        let candidates = crate::region_policy::collect_geo_candidates_from_document(doc, &config);
         if !candidates.is_empty() {
             let budget = std::time::Duration::from_millis(crate::node_geo::ENRICH_TIMEOUT_MS);
             match tokio::time::timeout(
@@ -1044,8 +1048,14 @@ async fn apply_region_policy_with_profile(
             }
         }
     }
-    let mut outcome =
-        crate::region_policy::process_clash_yaml(&response.body, &enrichment.decisions, &config);
+    let mut outcome = match prepared {
+        Ok(doc) => crate::region_policy::process_clash_document(
+            doc,
+            &enrichment.decisions,
+            &config,
+        ),
+        Err(reason) => crate::region_policy::skipped_clash_outcome(reason),
+    };
     outcome.report.rule_id = Some(rule_id.to_string());
     outcome.report.geo_lookups = enrichment.lookups;
     outcome.report.geo_cache_hits = enrichment.cache_hits;

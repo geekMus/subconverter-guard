@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::sync::OnceLock;
 
 use serde::Deserialize;
@@ -62,9 +63,18 @@ pub fn region_by_iso2(iso2: &str) -> Option<&'static RegionDef> {
     if needle.is_empty() {
         return None;
     }
-    all_regions()
-        .iter()
-        .find(|region| region.iso2.eq_ignore_ascii_case(needle))
+    let prepared = prepared_regions();
+    if let Some(region) = prepared.by_iso2.get(needle) {
+        return Some(*region);
+    }
+    let bytes = needle.as_bytes();
+    if bytes.len() == 2 {
+        let upper = [bytes[0].to_ascii_uppercase(), bytes[1].to_ascii_uppercase()];
+        if let Ok(key) = std::str::from_utf8(&upper) {
+            return prepared.by_iso2.get(key).copied();
+        }
+    }
+    None
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -80,17 +90,99 @@ pub struct NameRegionMatch {
     pub via_flag: bool,
 }
 
+struct PreparedToken {
+    value: String,
+    ascii: bool,
+    region: &'static RegionDef,
+}
+
+struct PreparedRegions {
+    by_iso2: HashMap<String, &'static RegionDef>,
+    by_flag: HashMap<[char; 2], &'static RegionDef>,
+    strong: Vec<PreparedToken>,
+    weak: Vec<PreparedToken>,
+}
+
+fn prepare_token(token: &str, region: &'static RegionDef) -> PreparedToken {
+    let ascii = token.is_ascii();
+    PreparedToken {
+        value: if ascii {
+            token.to_ascii_lowercase()
+        } else {
+            token.to_string()
+        },
+        ascii,
+        region,
+    }
+}
+
+fn prepared_regions() -> &'static PreparedRegions {
+    static PREPARED: OnceLock<PreparedRegions> = OnceLock::new();
+    PREPARED.get_or_init(|| {
+        let regions = all_regions();
+        let mut by_iso2 = HashMap::with_capacity(regions.len());
+        let mut by_flag = HashMap::with_capacity(regions.len());
+        for region in regions {
+            by_iso2.insert(region.iso2.to_ascii_uppercase(), region);
+            let mut register_flag = |token: &str| {
+                let mut chars = token.chars();
+                let (Some(first), Some(second)) = (chars.next(), chars.next()) else {
+                    return;
+                };
+                if chars.next().is_none() && is_regional_indicator(first) && is_regional_indicator(second)
+                {
+                    by_flag.entry([first, second]).or_insert(region);
+                }
+            };
+            register_flag(region.flag.as_str());
+            for token in &region.strong {
+                register_flag(token);
+            }
+        }
+        let mut strong = Vec::new();
+        let mut weak = Vec::new();
+        for region in regions {
+            for token in &region.strong {
+                if !token.is_empty() {
+                    strong.push(prepare_token(token, region));
+                }
+            }
+            for token in &region.weak {
+                if !token.is_empty() {
+                    weak.push(prepare_token(token, region));
+                }
+            }
+        }
+        PreparedRegions {
+            by_iso2,
+            by_flag,
+            strong,
+            weak,
+        }
+    })
+}
+
 fn is_regional_indicator(ch: char) -> bool {
     ('\u{1F1E6}'..='\u{1F1FF}').contains(&ch)
 }
 
+fn first_flag_pair(text: &str) -> Option<[char; 2]> {
+    let mut previous: Option<char> = None;
+    for ch in text.chars() {
+        if let Some(first) = previous
+            && is_regional_indicator(first)
+            && is_regional_indicator(ch)
+        {
+            return Some([first, ch]);
+        }
+        previous = Some(ch);
+    }
+    None
+}
+
 /// Find the first flag emoji (a pair of regional indicator symbols) in text.
 pub fn leading_flag(text: &str) -> Option<String> {
-    let chars: Vec<char> = text.chars().collect();
-    chars
-        .windows(2)
-        .find(|pair| is_regional_indicator(pair[0]) && is_regional_indicator(pair[1]))
-        .map(|pair| pair.iter().collect())
+    first_flag_pair(text).map(|pair| pair.iter().collect())
 }
 
 fn ascii_token_matches(haystack: &str, token: &str) -> bool {
@@ -116,39 +208,12 @@ fn ascii_token_matches(haystack: &str, token: &str) -> bool {
     false
 }
 
-fn token_matches(original: &str, lower_ascii: &str, token: &str) -> bool {
-    if token.is_ascii() {
-        let lower = token.to_ascii_lowercase();
-        ascii_token_matches(lower_ascii, &lower)
+fn token_matches(original: &str, lower_ascii: &str, token: &PreparedToken) -> bool {
+    if token.ascii {
+        ascii_token_matches(lower_ascii, &token.value)
     } else {
-        original.contains(token)
+        original.contains(token.value.as_str())
     }
-}
-
-fn flag_region(flag: &str) -> Option<&'static RegionDef> {
-    all_regions().iter().find(|region| {
-        region.flag == flag || region.strong.iter().any(|token| token == flag)
-    })
-}
-
-fn token_region(
-    original: &str,
-    lower_ascii: &str,
-    tokens: impl Fn(&'static RegionDef) -> &'static [String],
-    strength: MatchStrength,
-) -> Option<NameRegionMatch> {
-    for region in all_regions() {
-        for token in tokens(region) {
-            if token_matches(original, lower_ascii, token) {
-                return Some(NameRegionMatch {
-                    region,
-                    strength,
-                    via_flag: false,
-                });
-            }
-        }
-    }
-    None
 }
 
 /// Classify a node or group name into a region.
@@ -156,8 +221,9 @@ fn token_region(
 /// Precedence: leading/embedded flag emoji > explicit country names and common
 /// aliases > weak signals such as ISO codes, cities and airport codes.
 pub fn classify_name(text: &str) -> Option<NameRegionMatch> {
-    if let Some(flag) = leading_flag(text)
-        && let Some(region) = flag_region(&flag)
+    let prepared = prepared_regions();
+    if let Some(pair) = first_flag_pair(text)
+        && let Some(region) = prepared.by_flag.get(&pair)
     {
         return Some(NameRegionMatch {
             region,
@@ -166,10 +232,25 @@ pub fn classify_name(text: &str) -> Option<NameRegionMatch> {
         });
     }
     let lower = text.to_ascii_lowercase();
-    if let Some(found) = token_region(text, &lower, |region| region.strong.as_slice(), MatchStrength::Strong) {
-        return Some(found);
+    for token in &prepared.strong {
+        if token_matches(text, &lower, token) {
+            return Some(NameRegionMatch {
+                region: token.region,
+                strength: MatchStrength::Strong,
+                via_flag: false,
+            });
+        }
     }
-    token_region(text, &lower, |region| region.weak.as_slice(), MatchStrength::Weak)
+    for token in &prepared.weak {
+        if token_matches(text, &lower, token) {
+            return Some(NameRegionMatch {
+                region: token.region,
+                strength: MatchStrength::Weak,
+                via_flag: false,
+            });
+        }
+    }
+    None
 }
 
 /// Validate and de-duplicate an administrator-supplied ISO2 priority list.

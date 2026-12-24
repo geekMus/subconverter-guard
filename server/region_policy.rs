@@ -424,30 +424,77 @@ fn selector_mode(
     }
 }
 
-fn priority_rank(priority: &[String]) -> HashMap<String, usize> {
-    let mut rank = HashMap::new();
-    let mut next = 0usize;
-    for raw in priority {
-        let code = raw.trim().to_ascii_uppercase();
-        if regions::region_by_iso2(&code).is_some() && !rank.contains_key(&code) {
-            rank.insert(code, next);
-            next += 1;
+struct DefaultLexicon {
+    order: Vec<&'static RegionDef>,
+    ranks: HashMap<&'static str, usize>,
+}
+
+fn default_lexicon() -> &'static DefaultLexicon {
+    static DATA: std::sync::OnceLock<DefaultLexicon> = std::sync::OnceLock::new();
+    DATA.get_or_init(|| {
+        let mut order: Vec<&'static RegionDef> = regions::all_regions().iter().collect();
+        order.sort_by(|left, right| {
+            left.priority
+                .cmp(&right.priority)
+                .then_with(|| left.iso2.cmp(&right.iso2))
+        });
+        let ranks = order
+            .iter()
+            .enumerate()
+            .map(|(index, region)| (region.iso2.as_str(), index))
+            .collect();
+        DefaultLexicon { order, ranks }
+    })
+}
+
+enum RegionRanks {
+    Default,
+    Custom(HashMap<&'static str, usize>),
+}
+
+impl RegionRanks {
+    fn get(&self, iso2: &str) -> Option<usize> {
+        match self {
+            Self::Default => default_lexicon().ranks.get(iso2).copied(),
+            Self::Custom(rank) => rank.get(iso2).copied(),
         }
     }
-    let mut lexicon: Vec<&RegionDef> = regions::all_regions().iter().collect();
-    lexicon.sort_by(|left, right| {
-        left.priority
-            .cmp(&right.priority)
-            .then_with(|| left.iso2.cmp(&right.iso2))
-    });
-    for region in lexicon {
-        rank.entry(region.iso2.clone()).or_insert_with(|| {
+}
+
+fn priority_rank(priority: &[String]) -> RegionRanks {
+    let mut ordered: Vec<&'static str> = Vec::new();
+    for raw in priority {
+        let code = raw.trim();
+        if code.is_empty() {
+            continue;
+        }
+        let Some(region) = regions::region_by_iso2(code) else {
+            continue;
+        };
+        if !ordered
+            .iter()
+            .any(|existing| existing.eq_ignore_ascii_case(region.iso2.as_str()))
+        {
+            ordered.push(region.iso2.as_str());
+        }
+    }
+    if ordered.is_empty() {
+        return RegionRanks::Default;
+    }
+    let mut rank = HashMap::with_capacity(regions::all_regions().len());
+    let mut next = 0usize;
+    for code in ordered {
+        rank.insert(code, next);
+        next += 1;
+    }
+    for region in &default_lexicon().order {
+        rank.entry(region.iso2.as_str()).or_insert_with(|| {
             let value = next;
             next += 1;
             value
         });
     }
-    rank
+    RegionRanks::Custom(rank)
 }
 
 fn parse_proxies(root: &Mapping, key: &str) -> Option<Vec<ProxyEntry>> {
@@ -861,8 +908,8 @@ fn rewrite_document(
         .collect();
     new_regions.sort_by_key(|(region, _)| {
         (
-            rank.get(&region.iso2).copied().unwrap_or(usize::MAX),
-            region.iso2.clone(),
+            rank.get(region.iso2.as_str()).unwrap_or(usize::MAX),
+            region.iso2.as_str(),
         )
     });
 
@@ -1117,19 +1164,13 @@ fn apply_extra_rules(root: &mut Mapping, extra_rules: &[String]) -> bool {
     true
 }
 
-/// Collect unique node server hosts that may benefit from a geo lookup.
+/// Collect unique node server hosts from an already parsed Clash document.
 /// Nodes without a strong name signal come first; strong-name nodes follow so
 /// conflict diagnostics stay possible within the per-request lookup budget.
-pub fn collect_geo_candidates(body: &[u8], _cfg: &RegionPolicyConfig) -> Vec<String> {
-    if body.len() > MAX_BODY_BYTES {
-        return Vec::new();
-    }
-    let Ok(text) = std::str::from_utf8(body) else {
-        return Vec::new();
-    };
-    let Ok(doc) = serde_yaml::from_str::<Value>(text) else {
-        return Vec::new();
-    };
+pub fn collect_geo_candidates_from_document(
+    doc: &Value,
+    _cfg: &RegionPolicyConfig,
+) -> Vec<String> {
     let Some(root) = doc.as_mapping() else {
         return Vec::new();
     };
@@ -1165,10 +1206,49 @@ pub fn collect_geo_candidates(body: &[u8], _cfg: &RegionPolicyConfig) -> Vec<Str
     weak
 }
 
-/// Parse a Clash-family YAML body and rewrite region groups/selector members.
-/// Returns `body: None` when the body is unchanged or unparseable.
-pub fn process_clash_yaml(
-    body: &[u8],
+/// Collect unique node server hosts that may benefit from a geo lookup.
+#[cfg(test)]
+pub fn collect_geo_candidates(body: &[u8], cfg: &RegionPolicyConfig) -> Vec<String> {
+    if body.len() > MAX_BODY_BYTES {
+        return Vec::new();
+    }
+    let Ok(text) = std::str::from_utf8(body) else {
+        return Vec::new();
+    };
+    let Ok(doc) = serde_yaml::from_str::<Value>(text) else {
+        return Vec::new();
+    };
+    collect_geo_candidates_from_document(&doc, cfg)
+}
+
+/// Parse a Clash-family YAML body once so geo candidate collection and rewrite
+/// can share the same DOM instead of parsing the full document twice.
+pub fn parse_clash_document(body: &[u8]) -> Result<Value, &'static str> {
+    if body.len() > MAX_BODY_BYTES {
+        return Err("body_too_large");
+    }
+    let text = std::str::from_utf8(body).map_err(|_| "not_utf8")?;
+    if !(text.contains("proxies:") || text.contains("Proxy:"))
+        || !(text.contains("proxy-groups:") || text.contains("Proxy Group:"))
+    {
+        return Err("not_clash_yaml");
+    }
+    serde_yaml::from_str(text).map_err(|_| "parse_failed")
+}
+
+pub fn skipped_clash_outcome(reason: &'static str) -> RegionPolicyOutcome {
+    RegionPolicyOutcome {
+        body: None,
+        report: RegionPolicyReport {
+            fallback_reason: Some(reason.into()),
+            ..Default::default()
+        },
+    }
+}
+
+/// Rewrite region groups/selector members in a parsed Clash document.
+pub fn process_clash_document(
+    mut doc: Value,
     geo_by_server: &HashMap<String, GeoDecision>,
     cfg: &RegionPolicyConfig,
 ) -> RegionPolicyOutcome {
@@ -1177,27 +1257,6 @@ pub fn process_clash_yaml(
     let finish = |body: Option<Vec<u8>>, mut report: RegionPolicyReport| {
         report.duration_ms = started.elapsed().as_millis() as u64;
         RegionPolicyOutcome { body, report }
-    };
-    if body.len() > MAX_BODY_BYTES {
-        report.fallback_reason = Some("body_too_large".into());
-        return finish(None, report);
-    }
-    let Ok(text) = std::str::from_utf8(body) else {
-        report.fallback_reason = Some("not_utf8".into());
-        return finish(None, report);
-    };
-    if !(text.contains("proxies:") || text.contains("Proxy:"))
-        || !(text.contains("proxy-groups:") || text.contains("Proxy Group:"))
-    {
-        report.fallback_reason = Some("not_clash_yaml".into());
-        return finish(None, report);
-    }
-    let mut doc: Value = match serde_yaml::from_str(text) {
-        Ok(doc) => doc,
-        Err(_) => {
-            report.fallback_reason = Some("parse_failed".into());
-            return finish(None, report);
-        }
     };
     match rewrite_document(&mut doc, geo_by_server, cfg, &mut report) {
         Ok(true) => match serde_yaml::to_string(&doc) {
@@ -1212,6 +1271,20 @@ pub fn process_clash_yaml(
             report.fallback_reason = Some(reason);
             finish(None, report)
         }
+    }
+}
+
+/// Parse a Clash-family YAML body and rewrite region groups/selector members.
+/// Returns `body: None` when the body is unchanged or unparseable.
+#[cfg(test)]
+pub fn process_clash_yaml(
+    body: &[u8],
+    geo_by_server: &HashMap<String, GeoDecision>,
+    cfg: &RegionPolicyConfig,
+) -> RegionPolicyOutcome {
+    match parse_clash_document(body) {
+        Ok(doc) => process_clash_document(doc, geo_by_server, cfg),
+        Err(reason) => skipped_clash_outcome(reason),
     }
 }
 

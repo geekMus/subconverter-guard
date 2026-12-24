@@ -29,7 +29,7 @@ function focusTrigger() {
 }
 
 function selectLanguage(value: Locale) {
-  setLocale(value);
+  void setLocale(value);
   closeMenu();
   focusTrigger();
 }
