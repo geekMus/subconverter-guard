@@ -3178,5 +3178,37 @@
   {
     "zh": "规则方案操作失败：{err}",
     "en": "Rule profile operation failed: {err}"
+  },
+  {
+    "zh": "目标地址格式无效",
+    "en": "Invalid target URL"
+  },
+  {
+    "zh": "仅支持 http 或 https 协议",
+    "en": "Only http or https URLs are supported"
+  },
+  {
+    "zh": "目标地址缺少主机名",
+    "en": "Target URL is missing a hostname"
+  },
+  {
+    "zh": "目标地址指向受保护的元数据服务",
+    "en": "Target URL points to a protected metadata service"
+  },
+  {
+    "zh": "目标地址指向本地、内网或其他受保护网络",
+    "en": "Target URL points to a local, private, or otherwise protected network"
+  },
+  {
+    "zh": "目标主机解析到本地、内网或其他受保护地址",
+    "en": "Target hostname resolves to a local, private, or otherwise protected address"
+  },
+  {
+    "zh": "目标主机解析失败",
+    "en": "Failed to resolve target hostname"
+  },
+  {
+    "zh": "不支持的后端适配器类型",
+    "en": "Unsupported backend adapter type"
   }
 ]

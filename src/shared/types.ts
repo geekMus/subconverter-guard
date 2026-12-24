@@ -358,6 +358,7 @@ export interface BackendUpsert {
   name?: string;
   url?: string;
   token?: string;
+  adapter?: string;
   weight?: number;
   enabled?: boolean;
   drain?: boolean;
@@ -382,6 +383,7 @@ export interface BackendView {
   timeoutMs: number | null;
   tags: string;
   source: "manual" | "managed" | string;
+  adapter: string;
   createdAt: number;
   updatedAt: number;
   online: boolean;

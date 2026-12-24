@@ -716,6 +716,8 @@ pub struct BackendRecord {
     pub tags: String,
     /// manual | managed
     pub source: String,
+    /// Backend adapter key (default: subconverter)
+    pub adapter: String,
     pub created_at: i64,
     pub updated_at: i64,
 }
@@ -726,6 +728,7 @@ pub struct BackendUpsert {
     pub name: Option<String>,
     pub url: Option<String>,
     pub token: Option<String>,
+    pub adapter: Option<String>,
     pub weight: Option<u32>,
     pub enabled: Option<bool>,
     pub drain: Option<bool>,
@@ -747,6 +750,7 @@ pub struct BackendView {
     pub timeout_ms: Option<u64>,
     pub tags: String,
     pub source: String,
+    pub adapter: String,
     pub created_at: i64,
     pub updated_at: i64,
     pub online: bool,

@@ -76,12 +76,7 @@ fn is_blocked_forward_header(name: &str) -> bool {
 }
 
 const BROWSER_FALLBACK_USER_AGENT: &str = "clash-verge/v2.6.0";
-const EMPTY_NODES_BODY: &str = "No nodes were found!";
-const EMPTY_NODES_MAX_RETRIES: usize = 3;
-
-fn is_empty_nodes_response(status: u16, body: &[u8]) -> bool {
-    status == 400 && String::from_utf8_lossy(body).trim() == EMPTY_NODES_BODY
-}
+const MAX_EMPTY_NODE_RETRIES_PER_REQUEST: usize = 16;
 
 pub(crate) fn upstream_user_agent(headers: &HeaderMap) -> Option<HeaderValue> {
     let value = headers.get("user-agent")?;
@@ -382,69 +377,6 @@ fn is_retryable_status(status: u16) -> bool {
     status == 429 || status >= 500
 }
 
-struct UpstreamUrlBuilder<'a> {
-    path: &'a str,
-    query_raw: &'a str,
-    token_less_query: Option<String>,
-}
-
-impl<'a> UpstreamUrlBuilder<'a> {
-    fn new(path: &'a str, query_raw: &'a str) -> Self {
-        Self {
-            path,
-            query_raw,
-            token_less_query: None,
-        }
-    }
-
-    fn build(&mut self, base: &str, token: &str) -> String {
-        let base = base.trim_end_matches('/');
-        let trimmed = self.query_raw.trim();
-        let mut url = String::with_capacity(
-            base.len() + self.path.len() + trimmed.len() + token.len() + 16,
-        );
-        url.push_str(base);
-        url.push_str(self.path);
-        if token.is_empty() {
-            if !trimmed.is_empty() {
-                url.push('?');
-                url.push_str(trimmed);
-            }
-            return url;
-        }
-        if self.token_less_query.is_none() {
-            let mut serializer =
-                form_urlencoded::Serializer::new(String::with_capacity(trimmed.len()));
-            for (key, value) in form_urlencoded::parse(trimmed.as_bytes()) {
-                if key.eq_ignore_ascii_case("token") {
-                    continue;
-                }
-                serializer.append_pair(&key, &value);
-            }
-            self.token_less_query = Some(serializer.finish());
-        }
-        let stripped = self.token_less_query.as_deref().unwrap_or("");
-        url.push('?');
-        if !stripped.is_empty() {
-            url.push_str(stripped);
-            url.push('&');
-        }
-        url.push_str("token=");
-        for part in form_urlencoded::byte_serialize(token.as_bytes()) {
-            url.push_str(part);
-        }
-        url
-    }
-}
-
-/// Build the upstream URL for one attempt. When a backend token is configured,
-/// forward it as subconverter's `token` query parameter (required in api_mode)
-/// and drop any client-supplied token so it cannot override the configured one.
-#[cfg(test)]
-fn build_upstream_url(base: &str, path: &str, query_raw: &str, token: &str) -> String {
-    UpstreamUrlBuilder::new(path, query_raw).build(base, token)
-}
-
 /// Forward one guarded request through the backend pool with failover, circuit
 /// breaker accounting and optional per-backend pinning (admin test console).
 #[allow(clippy::too_many_arguments)]
@@ -468,12 +400,13 @@ async fn dispatch_upstream(
     if pinned_backend.is_some() || !retryable_method {
         max_attempts = 1;
     }
-    let max_empty_retries = if retryable_method && pinned_backend.is_none() {
-        EMPTY_NODES_MAX_RETRIES
+    let allow_empty_retry = retryable_method && pinned_backend.is_none();
+    let max_empty_retries = if allow_empty_retry {
+        MAX_EMPTY_NODE_RETRIES_PER_REQUEST
     } else {
         0
     };
-    let mut empty_retries_left = max_empty_retries;
+    let mut empty_retries_used = 0usize;
 
     let req_method =
         reqwest::Method::from_bytes(method.as_str().as_bytes()).unwrap_or(reqwest::Method::GET);
@@ -503,7 +436,6 @@ async fn dispatch_upstream(
         } else {
             None
         };
-    let mut url_builder = UpstreamUrlBuilder::new(path, query_raw);
 
     let mut attempts: Vec<AttemptRecord> = Vec::new();
     let mut tried: Vec<i64> = Vec::new();
@@ -542,57 +474,68 @@ async fn dispatch_upstream(
         let can_retry = retryable_method && attempt_idx + 1 < max_attempts;
         type UpstreamSendResult =
             Result<(u16, Vec<(String, String)>, Bytes), (&'static str, String)>;
-        let send_result: UpstreamSendResult = {
-            let upstream_url = url_builder.build(&backend.url, &backend.token);
-            let upstream_http = if backend.source == "managed" {
-                crate::converters::direct_http()
-            } else {
-                state.http.clone()
-            };
-            let mut req_builder = upstream_http
-                .request(req_method.clone(), &upstream_url)
-                .timeout(Duration::from_millis(attempt_timeout_ms));
-            for (name, value) in &forward_headers {
-                req_builder = req_builder.header(name, value);
-            }
-            if let Some(user_agent) = &user_agent_header {
-                req_builder = req_builder.header("user-agent", user_agent);
-            }
-            req_builder = req_builder
-                .header(
-                    crate::short_links::SUBGATE_DEPTH_HEADER,
-                    forward_depth_header.as_str(),
-                )
-                .header("x-forwarded-for", client_ip)
-                .header("x-real-ip", client_ip);
-            if let Some(body) = &request_body {
-                req_builder = req_builder.body(body.clone());
-            }
-            match req_builder.send().await {
-                Ok(upstream_res) => {
-                    let status_code = upstream_res.status().as_u16();
-                    let resp_headers = collect_response_headers(upstream_res.headers());
-                    match upstream_res.bytes().await {
-                        Ok(bytes) => Ok((status_code, resp_headers, bytes)),
-                        Err(err) => Err((
-                            "body_error",
-                            format!("response body error: {}", err.without_url()),
-                        )),
-                    }
+        let adapter = backend.adapter();
+        let send_result: UpstreamSendResult = match adapter.build_proxy_request(
+            &backend.url,
+            path,
+            query_raw,
+            &backend.token,
+        ) {
+            Err(err) => Err(("adapter_error", err)),
+            Ok(target) => {
+                let upstream_http = if backend.source == "managed" {
+                    crate::converters::direct_http()
+                } else {
+                    state.http.clone()
+                };
+                let mut req_builder = upstream_http
+                    .request(req_method.clone(), &target.url)
+                    .timeout(Duration::from_millis(attempt_timeout_ms));
+                for (name, value) in &target.headers {
+                    req_builder = req_builder.header(name, value);
                 }
-                Err(err) => {
-                    let outcome = if err.is_timeout() {
-                        "timeout"
-                    } else {
-                        "connect_error"
-                    };
-                    let message = if err.is_timeout() {
-                        format!("upstream timeout after {attempt_timeout_ms}ms")
-                    } else {
-                        // Never include the request URL in logs/API responses: it carries the upstream token.
-                        err.without_url().to_string()
-                    };
-                    Err((outcome, message))
+                for (name, value) in &forward_headers {
+                    req_builder = req_builder.header(name, value);
+                }
+                if let Some(user_agent) = &user_agent_header {
+                    req_builder = req_builder.header("user-agent", user_agent);
+                }
+                req_builder = req_builder
+                    .header(
+                        crate::short_links::SUBGATE_DEPTH_HEADER,
+                        forward_depth_header.as_str(),
+                    )
+                    .header("x-forwarded-for", client_ip)
+                    .header("x-real-ip", client_ip);
+                if let Some(body) = &request_body {
+                    req_builder = req_builder.body(body.clone());
+                }
+                match req_builder.send().await {
+                    Ok(upstream_res) => {
+                        let status_code = upstream_res.status().as_u16();
+                        let resp_headers = collect_response_headers(upstream_res.headers());
+                        match upstream_res.bytes().await {
+                            Ok(bytes) => Ok((status_code, resp_headers, bytes)),
+                            Err(err) => Err((
+                                "body_error",
+                                format!("response body error: {}", err.without_url()),
+                            )),
+                        }
+                    }
+                    Err(err) => {
+                        let outcome = if err.is_timeout() {
+                            "timeout"
+                        } else {
+                            "connect_error"
+                        };
+                        let message = if err.is_timeout() {
+                            format!("upstream timeout after {attempt_timeout_ms}ms")
+                        } else {
+                            // Never include the request URL in logs/API responses: it carries the upstream token.
+                            err.without_url().to_string()
+                        };
+                        Err((outcome, message))
+                    }
                 }
             }
         };
@@ -643,11 +586,15 @@ async fn dispatch_upstream(
                     headers: resp_headers,
                     body: body_bytes,
                 };
-                if is_empty_nodes_response(status_code, &response.body)
-                    && empty_retries_left > 0
+                let adapter_retry_limit = adapter.empty_nodes_retry_limit();
+                if allow_empty_retry
+                    && adapter.is_empty_nodes_response(status_code, &response.body)
+                    && empty_retries_used
+                        < adapter_retry_limit.min(MAX_EMPTY_NODE_RETRIES_PER_REQUEST)
                     && !deadline.saturating_duration_since(Instant::now()).is_zero()
                 {
-                    empty_retries_left -= 1;
+                    empty_retries_used += 1;
+                    let message = adapter.empty_nodes_message();
                     state
                         .metrics
                         .empty_nodes_retries_total
@@ -658,10 +605,10 @@ async fn dispatch_upstream(
                         status: Some(status_code),
                         latency_ms,
                         outcome: "empty_nodes".into(),
-                        error: Some(EMPTY_NODES_BODY.into()),
+                        error: Some(message.into()),
                     });
                     lease.finish_neutral(latency_ms);
-                    last_error = Some(EMPTY_NODES_BODY.into());
+                    last_error = Some(message.into());
                     last_response = Some((response, Some(backend.id), Some(backend.name.clone())));
                     tried.retain(|id| *id != backend.id);
                     continue;
@@ -1241,6 +1188,14 @@ async fn handle_guarded_request(
             .unwrap();
     }
 
+    if let Err(err) = crate::net_guard::validate_forward_targets(
+        &parsed.sub_urls,
+        &parsed.config_url,
+        state.outbound.policy(),
+    ) {
+        return mask_block_response(state, &meta, StatusCode::BAD_REQUEST, err.message());
+    }
+
     let forward_depth = crate::short_links::request_forward_depth(headers);
     if forward_depth > crate::short_links::MAX_SUBGATE_FORWARD_DEPTH {
         return mask_block_response(
@@ -1480,9 +1435,7 @@ async fn handle_guarded_request(
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        build_upstream_url, is_empty_nodes_response, upstream_user_agent,
-    };
+    use super::upstream_user_agent;
     use axum::http::{HeaderMap, HeaderValue};
     use crate::parser::parse_subscription_request;
 
@@ -1519,30 +1472,6 @@ mod tests {
             assert!(fields.userinfo.is_none());
             assert!(fields.node_count.is_none());
         }
-    }
-
-    #[test]
-    fn upstream_url_injects_backend_token_and_replaces_client_token() {
-        assert_eq!(
-            build_upstream_url("http://up.example/", "/sub", "target=clash&url=x", "secret"),
-            "http://up.example/sub?target=clash&url=x&token=secret"
-        );
-        assert_eq!(
-            build_upstream_url("http://up.example", "/sub", "", "secret"),
-            "http://up.example/sub?token=secret"
-        );
-        let replaced = build_upstream_url(
-            "http://up.example",
-            "/sub",
-            "target=clash&token=client-supplied&url=https%3A%2F%2Fa.example%2Fsub",
-            "backend token",
-        );
-        assert!(!replaced.contains("client-supplied"));
-        assert!(replaced.ends_with("&token=backend+token"));
-        assert_eq!(
-            build_upstream_url("http://up.example", "/sub", "target=clash&token=client", ""),
-            "http://up.example/sub?target=clash&token=client"
-        );
     }
 
     #[test]
@@ -1692,12 +1621,5 @@ proxy-groups:
         assert_eq!(malformed.body.as_ref(), b"not: [valid");
     }
 
-    #[test]
-    fn identifies_transient_empty_nodes_response() {
-        assert!(is_empty_nodes_response(400, b"No nodes were found!"));
-        assert!(is_empty_nodes_response(400, b" No nodes were found!\n"));
-        assert!(!is_empty_nodes_response(200, b"No nodes were found!"));
-        assert!(!is_empty_nodes_response(400, b"Invalid target!"));
-    }
 }
 

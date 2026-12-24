@@ -35,6 +35,9 @@ pub struct ServerConfig {
     pub secret_key: Option<String>,
     pub alert_webhook_url: Option<String>,
     pub alert_cooldown_sec: u64,
+    /// Allow subscription/aggregation/webhook outbound requests to resolve to
+    /// loopback or private networks (metadata and link-local remain blocked).
+    pub allow_private_outbound: bool,
     /// Docker Engine endpoint (env: DOCKER_API_URL, then DOCKER_HOST). Supports
     /// unix:///var/run/docker.sock, npipe:////./pipe/docker_engine, tcp://, http(s)://.
     /// Empty means auto-detect /var/run/docker.sock (or /run/docker.sock) on Unix.
@@ -88,6 +91,10 @@ fn parse_i64(key: &str, fallback: i64, min: i64, max: i64) -> i64 {
 }
 
 impl ServerConfig {
+    pub fn outbound_policy(&self) -> crate::net_guard::OutboundPolicy {
+        crate::net_guard::OutboundPolicy::from_allow_private(self.allow_private_outbound)
+    }
+
     pub fn from_env() -> Self {
         let data_dir = env_var("DATA_DIR").unwrap_or_else(|| "data".to_string());
         let db_path = match env_var("DB_PATH") {
@@ -122,6 +129,7 @@ impl ServerConfig {
             secret_key: env_var("SUBGATE_SECRET_KEY"),
             alert_webhook_url: env_var("ALERT_WEBHOOK_URL"),
             alert_cooldown_sec: parse_u64("ALERT_COOLDOWN_SEC", 300, 10, 86_400),
+            allow_private_outbound: parse_bool("SSRF_ALLOW_PRIVATE_NETWORKS", false),
             docker_api_url: env_var("DOCKER_API_URL")
                 .or_else(|| env_var("DOCKER_HOST"))
                 .unwrap_or_default(),

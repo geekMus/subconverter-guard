@@ -1,13 +1,12 @@
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet, VecDeque};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use axum::http::HeaderMap;
 use bytes::Bytes;
 use percent_encoding::percent_decode_str;
 use rand::Rng;
-use reqwest::Client;
 use serde::Serialize;
 use serde_json::{Value as JsonValue, json};
 use serde_yaml::{Mapping as YamlMapping, Value as YamlValue};
@@ -17,6 +16,7 @@ use crate::app::AppState;
 use crate::cache::CachedResponse;
 use crate::db::now_ms;
 use crate::models::RuntimeSettings;
+use crate::net_guard::OutboundClient;
 use crate::parser::decode_base64_loose;
 use crate::proxy::upstream_user_agent;
 
@@ -2726,41 +2726,6 @@ fn parse_canonical_nodes(content: &[u8], ctx: &mut Sanitizer) -> Result<Vec<Yaml
     Ok(nodes)
 }
 
-fn fetch_client() -> &'static Client {
-    static CLIENT: OnceLock<Client> = OnceLock::new();
-    CLIENT.get_or_init(|| {
-        Client::builder()
-            .redirect(reqwest::redirect::Policy::limited(5))
-            .pool_max_idle_per_host(8)
-            .timeout(FETCH_TIMEOUT)
-            .build()
-            .unwrap_or_else(|_| Client::new())
-    })
-}
-
-fn validate_fetch_target(url: &Url) -> Result<(), String> {
-    if !matches!(url.scheme(), "http" | "https") {
-        return Err("仅支持 http/https 订阅来源".into());
-    }
-    let Some(host) = url.host_str() else {
-        return Err("订阅地址缺少主机名".into());
-    };
-    let lower = host.trim_matches(['[', ']']).to_ascii_lowercase();
-    if matches!(lower.as_str(), "metadata.google.internal" | "169.254.169.254" | "100.100.100.200" | "fd00:ec2::254")
-        || lower.starts_with("169.254.")
-    {
-        return Err("订阅地址指向受保护的元数据地址".into());
-    }
-    Ok(())
-}
-
-fn is_direct_link_scheme(source: &str) -> bool {
-    let lower = source.trim_start().to_ascii_lowercase();
-    ["vmess://", "vless://", "trojan://", "ss://", "ssr://", "hysteria://", "hysteria2://", "hy2://", "tuic://", "anytls://", "socks://"]
-        .iter()
-        .any(|prefix| lower.starts_with(prefix))
-}
-
 struct ResponseRestorer {
     map: MaskMap,
     callback_replacements: Vec<(String, String)>,
@@ -3525,8 +3490,9 @@ async fn fetch_mask_source(
     spec: &SourceSpec,
     user_agent: Option<axum::http::HeaderValue>,
     forward_depth: u32,
+    outbound: OutboundClient,
 ) -> MaskSourceFetch {
-    if is_direct_link_scheme(&spec.source) {
+    if crate::net_guard::is_direct_link_scheme(&spec.source) {
         return Ok((spec.source.as_bytes().to_vec(), None));
     }
     if spec
@@ -3540,12 +3506,21 @@ async fn fetch_mask_source(
     }
     let url =
         Url::parse(&spec.source).map_err(|_| MaskedRequestError::bad_request("订阅地址格式无效"))?;
-    validate_fetch_target(&url).map_err(MaskedRequestError::bad_request)?;
-    let mut req = fetch_client().get(url);
+    outbound
+        .validate_url(&url)
+        .map_err(|err| MaskedRequestError::bad_request(err.message()))?;
+    outbound
+        .check_resolved(&url)
+        .await
+        .map_err(|err| MaskedRequestError::bad_request(err.message()))?;
+    let mut req = outbound
+        .get(&url)
+        .map_err(|err| MaskedRequestError::bad_request(err.message()))?;
     if let Some(ua) = user_agent {
         req = req.header("user-agent", ua);
     }
     req = req
+        .timeout(FETCH_TIMEOUT)
         .header("accept", "*/*")
         .header(
             crate::short_links::SUBGATE_DEPTH_HEADER,
@@ -3616,10 +3591,14 @@ pub async fn prepare_masked_request(
 
     let user_agent = upstream_user_agent(headers);
     let forward_depth = crate::short_links::request_forward_depth(headers).saturating_add(1);
+    let outbound = state.outbound.clone();
     let fetched: Vec<MaskSourceFetch> = if specs.len() <= 1 {
         let mut results = Vec::with_capacity(specs.len());
         for (idx, spec) in specs.iter().enumerate() {
-            results.push(fetch_mask_source(idx, spec, user_agent.clone(), forward_depth).await);
+            results.push(
+                fetch_mask_source(idx, spec, user_agent.clone(), forward_depth, outbound.clone())
+                    .await,
+            );
         }
         results
     } else {
@@ -3627,8 +3606,9 @@ pub async fn prepare_masked_request(
         for (idx, spec) in specs.iter().enumerate() {
             let spec = spec.clone();
             let ua = user_agent.clone();
+            let outbound = outbound.clone();
             set.spawn(async move {
-                (idx, fetch_mask_source(idx, &spec, ua, forward_depth).await)
+                (idx, fetch_mask_source(idx, &spec, ua, forward_depth, outbound).await)
             });
         }
         let mut slots: Vec<Option<MaskSourceFetch>> =
@@ -4274,7 +4254,7 @@ mod tests {
                         .and_then(|value| value.to_str().ok())
                         .unwrap_or("")
                         .to_string();
-                    let fetched = fetch_client()
+                    let fetched = reqwest::Client::new()
                         .get(&callback_url)
                         .send()
                         .await
@@ -4305,6 +4285,7 @@ mod tests {
         cfg.db_path = ":memory:".into();
         cfg.dev_frontend_url = None;
         cfg.dev_public_url = None;
+        cfg.allow_private_outbound = true;
         cfg.default_settings = RuntimeSettings {
             rate_limit_enabled: false,
             node_mask_enabled: true,

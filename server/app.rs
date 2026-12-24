@@ -75,6 +75,7 @@ pub struct AppState {
     pub db: Arc<GuardDatabase>,
     pub guard: Arc<GuardEngine>,
     pub http: Client,
+    pub outbound: crate::net_guard::OutboundClient,
     pub geo: Arc<IpGeoResolver>,
     pub log_tx: broadcast::Sender<RequestLogRecord>,
     pub pool: Arc<BackendPool>,
@@ -119,7 +120,9 @@ impl AppState {
         let initial_alert = saved_alert
             .or_else(|| AlertSettings::from_config(&config))
             .unwrap_or_else(|| AlertSettings::disabled_default(&config));
-        let alerts = AlertManager::new(http.clone(), initial_alert);
+        let outbound = crate::net_guard::OutboundClient::new(config.outbound_policy())
+            .expect("failed to build outbound HTTP client");
+        let alerts = AlertManager::new(outbound.clone(), initial_alert);
         let total_timeout = config.upstream_timeout_ms.clamp(1_000, 300_000);
         let default_routing = RoutingSettings {
             total_timeout_ms: total_timeout,
@@ -142,6 +145,7 @@ impl AppState {
             db,
             guard,
             http,
+            outbound,
             geo,
             log_tx,
             pool,
@@ -4566,6 +4570,7 @@ mod tests {
             cfg.dev_frontend_url = None;
             cfg.alert_webhook_url = None;
             cfg.alert_cooldown_sec = 300;
+            cfg.allow_private_outbound = true;
             cfg.default_settings.rate_limit_enabled = false;
             cfg
         };
@@ -5075,6 +5080,7 @@ mod tests {
             let mut cfg = ServerConfig::from_env();
             cfg.host = "127.0.0.1".into();
             cfg.port = 0;
+            cfg.allow_private_outbound = true;
             cfg.db_path = ":memory:".into();
             cfg.dev_frontend_url = None;
             cfg.dev_public_url = None;
@@ -5688,6 +5694,7 @@ mod tests {
         let mut cfg = ServerConfig::from_env();
         cfg.host = "127.0.0.1".into();
         cfg.port = 0;
+        cfg.allow_private_outbound = true;
         cfg.admin_password = Some("test-admin-secret".into());
         cfg.db_path = ":memory:".into();
         cfg.dev_frontend_url = None;
@@ -7973,6 +7980,84 @@ mod tests {
                 .status(),
             StatusCode::NOT_FOUND
         );
+    }
+
+    #[tokio::test]
+    async fn public_proxy_blocks_private_and_metadata_targets_by_default() {
+        let mut cfg = ServerConfig::from_env();
+        cfg.host = "127.0.0.1".into();
+        cfg.port = 0;
+        cfg.admin_host = "127.0.0.1".into();
+        cfg.admin_port = 0;
+        cfg.db_path = ":memory:".into();
+        cfg.dev_frontend_url = None;
+        cfg.dev_public_url = None;
+        cfg.allow_private_outbound = false;
+        cfg.default_settings.rate_limit_enabled = false;
+        cfg.default_settings.geo_mode = "off".into();
+        let state = AppState::new(cfg).unwrap();
+        let (public_base, _admin_base) = spawn_dual(state).await;
+        let client = Client::new();
+        let encode = |url: &str| {
+            url::form_urlencoded::byte_serialize(url.as_bytes()).collect::<String>()
+        };
+        for (target, expected) in [
+            ("http://127.0.0.1:9/sub", "目标地址指向本地、内网或其他受保护网络"),
+            ("http://169.254.169.254/latest/meta-data", "目标地址指向受保护的元数据服务"),
+            ("http://localhost/sub", "目标地址指向本地、内网或其他受保护网络"),
+        ] {
+            let res = client
+                .get(format!("{public_base}/sub?target=clash&url={}", encode(target)))
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(res.status(), StatusCode::BAD_REQUEST, "{target}");
+            let text = res.text().await.unwrap();
+            assert!(text.contains(expected), "{target}: {text}");
+        }
+    }
+
+    #[tokio::test]
+    async fn backend_adapter_api_accepts_default_and_rejects_unknown_adapters() {
+        let (_state, _public_base, admin_base, client) = test_admin_state().await;
+        let auth = |req: reqwest::RequestBuilder| req.bearer_auth("test-admin-secret");
+        let created: serde_json::Value = auth(
+            client.post(format!("{admin_base}/api/admin/backends")),
+        )
+        .json(&json!({"name": "adapter-default", "url": "http://127.0.0.1:25560"}))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+        assert_eq!(created["backend"]["adapter"], "subconverter", "{created}");
+        let created_id = created["backend"]["id"].as_i64().unwrap();
+        let updated: serde_json::Value = auth(
+            client.patch(format!("{admin_base}/api/admin/backends/{created_id}")),
+        )
+        .json(&json!({"adapter": "subconverter", "name": "adapter-renamed"}))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+        assert_eq!(updated["backend"]["adapter"], "subconverter", "{updated}");
+        let bad = auth(
+            client.post(format!("{admin_base}/api/admin/backends")),
+        )
+        .json(&json!({
+            "name": "adapter-unknown",
+            "url": "http://127.0.0.1:25561",
+            "adapter": "unknown-kind"
+        }))
+        .send()
+        .await
+        .unwrap();
+        assert_eq!(bad.status(), StatusCode::BAD_REQUEST);
+        let bad_text = bad.text().await.unwrap();
+        assert!(bad_text.contains("不支持的后端适配器类型"), "{bad_text}");
     }
 }
 

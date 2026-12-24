@@ -18,6 +18,7 @@ use tokio_stream::StreamExt;
 
 use crate::alert::{ALERT_SETTINGS_KEY, AlertEvent, AlertSettings};
 use crate::app::AppState;
+use crate::backend_adapter::BackendAdapterKind;
 use crate::auth::{
     REMEMBER_TTL_MS, REMEMBER_TTL_SECS, SESSION_COOKIE, base32_encode, generate_totp_secret_hex,
     sha256_hex, totp_otpauth_uri, verify_totp_code,
@@ -1636,6 +1637,14 @@ pub async fn backend_status(State(state): State<AppState>, headers: HeaderMap) -
 // Multi-backend pool admin API
 // ---------------------------------------------------------------------------
 
+fn parse_backend_adapter(raw: Option<&str>) -> Result<BackendAdapterKind, String> {
+    match raw.map(str::trim).filter(|value| !value.is_empty()) {
+        None => Ok(BackendAdapterKind::DEFAULT),
+        Some(value) => BackendAdapterKind::parse(value)
+            .ok_or_else(|| "不支持的后端适配器类型".to_string()),
+    }
+}
+
 fn validate_backend_url(raw: &str) -> Result<String, String> {
     let trimmed = raw.trim().trim_end_matches('/');
     if trimmed.is_empty() {
@@ -1693,6 +1702,10 @@ pub async fn create_backend_handler(
     if let Some(r) = require_auth(&headers, &state) {
         return r;
     }
+    let adapter = match parse_backend_adapter(body.adapter.as_deref()) {
+        Ok(adapter) => adapter,
+        Err(message) => return err_response(StatusCode::BAD_REQUEST, &message),
+    };
     let name = body.name.unwrap_or_default().trim().to_string();
     if name.is_empty() {
         return err_response(StatusCode::BAD_REQUEST, "后端名称不能为空");
@@ -1714,7 +1727,7 @@ pub async fn create_backend_handler(
         .and_then(|v| if v == 0 { None } else { Some(v.clamp(100, 120_000)) });
     let tags = body.tags.unwrap_or_default().trim().chars().take(200).collect::<String>();
 
-    let record = match state.db.insert_backend(
+    let record = match state.db.insert_backend_with_adapter(
         &name,
         &url,
         &encrypted,
@@ -1724,6 +1737,7 @@ pub async fn create_backend_handler(
         timeout_ms,
         &tags,
         "manual",
+        adapter.as_str(),
     ) {
         Ok(r) => r,
         Err(e) => {
@@ -1783,6 +1797,12 @@ pub async fn update_backend_handler(
         match validate_backend_url(&raw_url) {
             Ok(u) => record.url = u,
             Err(e) => return err_response(StatusCode::BAD_REQUEST, &e),
+        }
+    }
+    if let Some(raw_adapter) = body.adapter.as_deref() {
+        match parse_backend_adapter(Some(raw_adapter)) {
+            Ok(adapter) => record.adapter = adapter.as_str().to_string(),
+            Err(message) => return err_response(StatusCode::BAD_REQUEST, &message),
         }
     }
     if let Some(token) = body.token {
@@ -2449,7 +2469,7 @@ pub async fn import_config_handler(
         match serde_json::from_value::<AlertSettings>(value.clone()) {
             Ok(settings) => {
                 let settings = settings.normalized();
-                match settings.validate() {
+                match settings.validate_with_policy(state.outbound.policy()) {
                     Ok(()) => Some(settings),
                     Err(msg) => {
                         return err_response(
@@ -2562,7 +2582,7 @@ pub async fn save_alert_settings_handler(
         cooldown_sec,
     }
     .normalized();
-    if let Err(message) = settings.validate() {
+    if let Err(message) = settings.validate_with_policy(state.outbound.policy()) {
         return err_response(StatusCode::BAD_REQUEST, &message);
     }
     let enabled = settings.is_enabled();

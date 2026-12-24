@@ -9,6 +9,7 @@ use reqwest::Client;
 use sha2::{Digest, Sha256};
 
 use crate::alert::{AlertEvent, AlertManager};
+use crate::backend_adapter::{BackendAdapter, BackendAdapterKind};
 use crate::db::now_ms;
 use crate::models::{
     BackendHourBucket, BackendListResponse, BackendRecord, BackendStatus,
@@ -85,6 +86,7 @@ pub struct Backend {
     pub timeout_ms: Option<u64>,
     pub tags: String,
     pub source: String,
+    pub adapter_kind: BackendAdapterKind,
     pub created_at: i64,
     pub updated_at: i64,
 }
@@ -102,6 +104,7 @@ impl Backend {
             timeout_ms: record.timeout_ms,
             tags: record.tags,
             source: record.source,
+            adapter_kind: BackendAdapterKind::parse(&record.adapter).unwrap_or_default(),
             created_at: record.created_at,
             updated_at: record.updated_at,
         }
@@ -109,6 +112,10 @@ impl Backend {
 
     pub fn has_token(&self) -> bool {
         !self.token.is_empty()
+    }
+
+    pub fn adapter(&self) -> &'static dyn BackendAdapter {
+        self.adapter_kind.adapter()
     }
 }
 
@@ -918,6 +925,7 @@ impl BackendPool {
                 timeout_ms: backend.timeout_ms,
                 tags: backend.tags.clone(),
                 source: backend.source.clone(),
+                adapter: backend.adapter_kind.as_str().to_string(),
                 created_at: backend.created_at,
                 updated_at: backend.updated_at,
                 online: rt.online,
@@ -990,7 +998,8 @@ impl BackendPool {
 
 pub async fn probe_backend(http: &Client, backend: &Backend) -> Result<(String, u64), String> {
     let start = Instant::now();
-    let url = format!("{}/version", backend.url);
+    let adapter = backend.adapter();
+    let target = adapter.build_probe_request(&backend.url)?;
     let direct;
     let http = if backend.source == "managed" {
         direct = crate::converters::direct_http();
@@ -998,29 +1007,18 @@ pub async fn probe_backend(http: &Client, backend: &Backend) -> Result<(String, 
     } else {
         http
     };
-    let res = http
-        .get(&url)
-        .timeout(Duration::from_secs(5))
+    let mut request = http.get(&target.url).timeout(Duration::from_secs(5));
+    for (name, value) in &target.headers {
+        request = request.header(name, value);
+    }
+    let res = request
         .send()
         .await
         .map_err(|e| e.without_url().to_string())?;
-    let status = res.status();
-    let text = res.text().await.unwrap_or_default().trim().to_string();
-    if !status.is_success() {
-        return Err(format!(
-            "HTTP {}: {}",
-            status.as_u16(),
-            text.chars().take(120).collect::<String>()
-        ));
-    }
-    Ok((
-        if text.is_empty() {
-            "unknown".into()
-        } else {
-            text
-        },
-        start.elapsed().as_millis() as u64,
-    ))
+    let status = res.status().as_u16();
+    let text = res.text().await.unwrap_or_default();
+    let version = adapter.parse_probe_response(status, &text)?;
+    Ok((version, start.elapsed().as_millis() as u64))
 }
 
 /// Build a backend pool handle from raw database records.
@@ -1053,6 +1051,7 @@ mod tests {
             timeout_ms: None,
             tags: String::new(),
             source: "manual".into(),
+            adapter_kind: BackendAdapterKind::Subconverter,
             created_at: 0,
             updated_at: 0,
         }

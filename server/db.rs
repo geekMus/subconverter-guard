@@ -297,6 +297,11 @@ fn map_backend_row(row: &Row<'_>) -> rusqlite::Result<BackendRecord> {
             .unwrap_or(None)
             .filter(|value| !value.is_empty())
             .unwrap_or_else(|| "manual".into()),
+        adapter: row
+            .get::<_, Option<String>>("adapter")
+            .unwrap_or(None)
+            .filter(|value| !value.is_empty())
+            .unwrap_or_else(|| "subconverter".into()),
         created_at: row.get("created_at")?,
         updated_at: row.get("updated_at")?,
     })
@@ -536,6 +541,7 @@ impl GuardDatabase {
               timeout_ms INTEGER,
               tags TEXT NOT NULL DEFAULT '',
               source TEXT NOT NULL DEFAULT 'manual',
+              adapter TEXT NOT NULL DEFAULT 'subconverter',
               created_at INTEGER NOT NULL,
               updated_at INTEGER NOT NULL
             );
@@ -735,6 +741,12 @@ impl GuardDatabase {
             "backends",
             "source",
             "TEXT NOT NULL DEFAULT 'manual'",
+        )?;
+        ensure_column(
+            &conn,
+            "backends",
+            "adapter",
+            "TEXT NOT NULL DEFAULT 'subconverter'",
         )?;
         ensure_column(
             &conn,
@@ -2221,12 +2233,45 @@ impl GuardDatabase {
         tags: &str,
         source: &str,
     ) -> rusqlite::Result<BackendRecord> {
+        self.insert_backend_with_adapter(
+            name,
+            url,
+            token,
+            weight,
+            enabled,
+            drain,
+            timeout_ms,
+            tags,
+            source,
+            "subconverter",
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn insert_backend_with_adapter(
+        &self,
+        name: &str,
+        url: &str,
+        token: &str,
+        weight: u32,
+        enabled: bool,
+        drain: bool,
+        timeout_ms: Option<u64>,
+        tags: &str,
+        source: &str,
+        adapter: &str,
+    ) -> rusqlite::Result<BackendRecord> {
         let conn = self.conn.lock().expect("db mutex poisoned");
         let now = now_ms();
         let source = if source.trim().is_empty() { "manual" } else { source.trim() };
+        let adapter = if adapter.trim().is_empty() {
+            "subconverter"
+        } else {
+            adapter.trim()
+        };
         conn.execute(
-            "INSERT INTO backends (name, url, token, weight, enabled, drain, timeout_ms, tags, source, created_at, updated_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?10)",
+            "INSERT INTO backends (name, url, token, weight, enabled, drain, timeout_ms, tags, source, adapter, created_at, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?11)",
             params![
                 name,
                 url,
@@ -2237,6 +2282,7 @@ impl GuardDatabase {
                 timeout_ms.map(|v| v as i64),
                 tags,
                 source,
+                adapter,
                 now
             ],
         )?;
@@ -2252,6 +2298,7 @@ impl GuardDatabase {
             timeout_ms,
             tags: tags.trim().to_string(),
             source: source.to_string(),
+            adapter: adapter.to_string(),
             created_at: now,
             updated_at: now,
         })
@@ -2259,9 +2306,15 @@ impl GuardDatabase {
 
     pub fn update_backend(&self, record: &BackendRecord) -> rusqlite::Result<()> {
         let conn = self.conn.lock().expect("db mutex poisoned");
+        let adapter = if record.adapter.trim().is_empty() {
+            "subconverter"
+        } else {
+            record.adapter.trim()
+        };
         conn.execute(
             "UPDATE backends SET name = ?1, url = ?2, token = ?3, weight = ?4, enabled = ?5,
-                drain = ?6, timeout_ms = ?7, tags = ?8, source = ?9, updated_at = ?10 WHERE id = ?11",
+                drain = ?6, timeout_ms = ?7, tags = ?8, source = ?9, adapter = ?10,
+                updated_at = ?11 WHERE id = ?12",
             params![
                 record.name,
                 record.url,
@@ -2272,6 +2325,7 @@ impl GuardDatabase {
                 record.timeout_ms.map(|v| v as i64),
                 record.tags,
                 record.source,
+                adapter,
                 now_ms(),
                 record.id
             ],
@@ -3032,6 +3086,40 @@ mod tests {
         assert_eq!(loaded.asn, Some(45102));
         assert!(db.get_ip_geo("223.5.5.5", 1_001).is_none());
         assert!(db.get_ip_geo("2001:4860:4860::8888", 0).is_none());
+    }
+
+    #[test]
+    fn backend_adapter_roundtrips_and_defaults_to_subconverter() {
+        let db = GuardDatabase::open(":memory:").unwrap();
+        let legacy = db
+            .insert_backend("default-adapter", "http://127.0.0.1:25500", "", 1, true, false, None, "", "manual")
+            .unwrap();
+        assert_eq!(legacy.adapter, "subconverter");
+        let loaded = db.get_backend(legacy.id).unwrap().unwrap();
+        assert_eq!(loaded.adapter, "subconverter");
+
+        let created = db
+            .insert_backend_with_adapter(
+                "explicit-adapter",
+                "http://127.0.0.1:25501",
+                "",
+                1,
+                true,
+                false,
+                None,
+                "",
+                "manual",
+                "subconverter",
+            )
+            .unwrap();
+        assert_eq!(created.adapter, "subconverter");
+        let mut changed = created.clone();
+        changed.adapter = "subconverter".into();
+        changed.tags = "adapter-test".into();
+        db.update_backend(&changed).unwrap();
+        let updated = db.get_backend(created.id).unwrap().unwrap();
+        assert_eq!(updated.adapter, "subconverter");
+        assert_eq!(updated.tags, "adapter-test");
     }
 
     #[test]

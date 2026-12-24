@@ -79,6 +79,12 @@ bun run test
 - 后端面向界面的错误与提示通过 `Accept-Language`（含 `en` 返回英文，缺省或 `zh` 返回中文）本地化，词库位于 `server/i18n_messages.json`，由 `server/i18n.rs` 的请求中间件统一处理 JSON 消息字段。
 - 新增或修改文案后运行 `bun run check:i18n`；`bun run check` 已包含该步骤。
 
+### 模糊测试（fuzz）
+
+- 项目当前为单二进制 crate，尚未接入依赖 nightly 的 `cargo-fuzz`；核心解析与安全校验入口通过 `server/fuzz_tests.rs` 提供零依赖的确定性变异模糊测试，随 `cargo test`（也可用 `cargo test fuzz_` 单独运行）执行。
+- 当前覆盖安全出站 URL / 转发目标校验、`parse_subscription_request`、订阅响应识别与节点计数、节点订阅解析以及黑名单规则校验；每个目标使用固定种子执行 1200 轮字节级变异，验证不会 panic 且保持基本不变量。
+- 后续若引入 `cargo-fuzz`，建议先把解析器拆分为 library target 并补充真实订阅 / 规则语料；修改相关解析器或 URL 校验时，应同步扩充种子或变异策略。
+
 ---
 
 ## 4. 目录与边界
@@ -97,7 +103,7 @@ Dockerfile / docker-compose*.yml  linux/arm64 镜像构建与双端口部署配�
 
 | 范围 | 路径 | 约定 |
 | --- | --- | --- |
-| 后端 | `server/` | 单元测试以内联 `#[cfg(test)]` 为主；新增集成测试放 `server/tests/` |
+| 后端 | `server/` | 单元测试以内联 `#[cfg(test)]` 为主；新增集成测试放 `server/tests/`；安全出站策略见 `server/net_guard.rs`，后端适配器契约见 `server/backend_adapter.rs`，模糊测试见 `server/fuzz_tests.rs` |
 | 前端 | `src/web/`、`src/public/` | 当前未配置独立单元测试框架；公开页样式独立于后台，按需引入 Element Plus 组件并自定义主题样式 |
 | 共享类型 | `src/shared/types.ts` | 与后端返回模型同步修改 |
 | 版本链路 | `build.rs` → `server/app.rs` / `server/admin.rs` → `src/web/project.ts` / `App.vue` / `LoginView.vue` | 修改时保持一致并更新相关测试 |

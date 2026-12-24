@@ -19,7 +19,7 @@
 
 - **请求审计与订阅识别**：记录客户端 IP 与归属地、User-Agent、目标格式、远程配置、完整请求地址、状态码、耗时、响应大小、实际后端、每次尝试、自动切换与缓存状态，并实时推送。仅当后端响应可确认为订阅配置时，提取订阅地址、域名与订阅 ID，并解析记录节点数量与流量 / 到期信息（不保存节点内容或完整响应原文）；被拦截、失败或非订阅响应不写入订阅字段。IP 归属地支持 IPv4/IPv6，内网与回环地址本地标注；在线模式并发查询多来源并加权合并，结果缓存 30 天。
 - **公开订阅转换页与本站短链**：公开页 `/` 采用 Subgate 自有简洁卡片视觉（亮/暗主题、顶部工具栏）：页面采用居中单列布局，上下依次为「订阅转换工具」与「转换结果」两张等宽卡片，文案精简且各区块对齐一致，「重置」按钮位于「订阅转换工具」卡片标题右侧；所有文本输入框（含高级设置）支持纵向拖拽调整高度，结果区按「订阅短链（推荐，隐藏原始订阅地址）」在前、「订阅链接」在后展示，均为只读文本块，长链接自动换行且不可拖拽调整大小；点击「生成短链接」时仅生成并展示短链，不展开完整订阅链接（订阅链接处提示仅生成短链时隐藏），点击「生成订阅链接」时才展示完整订阅链接；高级设置默认折叠，展开后按「节点与命名」「连接与订阅」「客户端兼容」三组分区，输入项逐行排布，每个字段与开关旁提供「?」帮助按钮（桌面悬停、移动端点击查看具体说明与示例），折叠时仅在存在改动时显示已调整项数量，高级设置默认仅开启「Clash 新字段名」，其余兼容与连接开关默认关闭；默认生成类型为自动判断客户端（`target=auto`）；生成类型按「主流客户端 / 其他客户端 / 节点链接格式」分组展示，自动判断客户端位于主流客户端分组首位并带有「推荐」标签，主流客户端覆盖 Clash 兼容（Mihomo / Clash Verge / Stash）、Sing-Box（Hiddify / Karing）、Shadowrocket（小火箭，使用 `target=mixed` 通用订阅）、V2Ray（v2rayN / v2rayNG）、Surge 5/6、Loon、Quantumult X 与 Surfboard，同时保留 Surge 2/3/4、Quantumult、ClashR、Mellow、Shadowsocks SIP002/SIP008、ShadowsocksD、SSR、Trojan 等兼容格式；同一 target/ver 的客户端合并为一项，不重复列出。远程配置分组预设（默认内置 sub-web-modify 常用配置，管理员可在后台「公开页配置 → 远程配置」按分组增删改查、排序、设置默认项、为子项设置最多 4 个自定义标签（文字 + 颜色，如「推荐」，同步显示在公开页选中项与下拉选项）并在标签颜色弹层中选用预设色或自定义颜色（可进入「编辑预设色板」维护 1–12 个快捷颜色），保存后实时下发，也可输入自定义 URL）、节点包含 / 排除、命名、更新间隔、插入默认节点与客户端专项选项；页脚贴底居中集中展示 `/version` 返回的当前服务版本，配置版本提供者时以「`© <年份> <提供者> · 版本`」形式一并展示，不使用顶部分隔线；主操作按钮首位为「生成短链接」（主色强调，短链脱敏隐藏原始订阅地址），也支持生成长链接，并可从 `/sub?...` 请求解析回填；短链生成对同一规范化转换组合复用已有且启用、未过期的短链，不存在 / 过期 / 禁用时才生成全新短码；固定使用当前站点 `/sub`，不支持切换后端、外部短链或配置 / JS 上传。公开创建短链 `POST /api/public/short-links` 仅接受本站 `/sub?...` 目标（参数白名单、要求 `target` 与 `url`、拒绝绝对 URL / 后台路径 / 片段），按每 IP 限制创建频率（复用请求同样计入）；`/d/<code>` 直接进入同一转换与防护管线而不做 302，有效访问累计次数、更新最近访问并按设置把到期时间顺延为当前时间 + 短链有效期（60 秒内合并写库）；禁用、过期、不存在或全局关闭均返回 404。后台支持搜索筛选、新建、查看、编辑、启停、续期、删除、复制与审计。支持将 Subgate 作为其他 Subgate 的转换后端级联（实现 subconverter 兼容的 `/sub`、`/convert` 等公开接口与 `/version` 探测）；`url` / `config` 允许指向本站或其他 Subgate 的短链与转换入口进行有限层级套娃，仅当解析后形成循环引用（如同一条短链或转换入口最终指回自身）时返回 400，避免无限递归；网关转发到后端及脱敏代拉订阅时附带内部嵌套深度标记 `x-subgate-depth`，超过 16 层时拒绝以防止后端互指循环。旧版 `x-subgate-hop` 标记不再发送也不再拒绝，客户端携带的旧标记在转发前剥离。
-- **节点脱敏模式（后端隔离转换）**：在后台「节点脱敏」页开启并填写后端可访问的公开基础地址后，`/sub` 与 `/d/<code>` 的缓存未命中请求由网关代拉真实订阅、解析节点并生成形态合法的假值（服务器、端口、凭据、SNI/Host、WS path、gRPC serviceName、REALITY 参数及 SS 插件选项等），所有来源统一输出仅含 `proxies:` 的 Clash YAML（链接输入先映射为 Clash 节点，VMess 链接的查询/片段后缀不透传敏感值），转发后端前剥离 `Referer` 请求头；节点名保留但会清洗其中出现的真实敏感子串（含主机、路径、端口与凭据）；假订阅仅暂存在内存 `MaskStore`（随机 128 位回调凭证、120 秒 TTL、默认同时最多 256 条 / 32 MiB），重写 `url` 为 `/__sg/f/<token>` 后交给后端；后端只看到假节点与假回调地址，返回后按 Clash YAML / JSON / Surge·QuanX INI / Base64 链接等格式还原真实值并修复模板与 `MANAGED-CONFIG` 中回显的假 URL，残留假值则 502 失败关闭。所有文本型假值统一以 `sgmask-<随机前缀>-` 开头（假 UUID 使用其十六进制前缀 `73676d61-736b` 保持合法格式），残留错误会附带标记与行列位置便于快速定位；请求结束后立即销毁假订阅、回调凭证与映射，不落库；不支持的来源格式、协议、`upload`、`filter_script`、`sort_script` 以及 `/sub2clashr`、`/surge2clash`、`/convert` 在脱敏模式下直接拒绝。该模式不隐藏节点数量、协议分布、节点名（除敏感子串外）、客户端 IP/UA；请求日志保存订阅地址、域名、订阅 ID，以及解析后的节点数量与流量 / 到期信息（`Subscription-UserInfo`），不保存节点内容、完整响应原文或订阅快照；后端自身日志 / 缓存 / 反向代理日志只能留下失效的假数据。后台「节点脱敏」页保留顶部简洁配置（仅模式开关与后端访问地址），运行概览展示活跃任务、累计成功、累计失败、暂存假订阅与后端回调次数，正在处理与处理记录任务卡展示原始处理阶段、进度、来源数、脱敏值数、后端名、最近事件与耗时；点击任务在详情弹窗中展示 Git 风格脱敏对比（红色 `-` 转换后端看到的假值 / 绿色 `+` 网关本地还原的脱敏预览，完整值不展示）与还原校验，记录假占位符的类别（主机 / 端口 / 路径 / UUID / 凭据）、首字符提示、长度、出现次数与还原次数，并汇总脱敏值数、替换次数、已还原值数与回调地址还原次数及校验状态（还原后不残留假标记 / 假 UUID / 假回调凭证）；明细不包含任何真实值，最多保留 120 条并标记截断。
+- **节点脱敏模式（后端隔离转换）**：在后台「节点脱敏」页开启并填写后端可访问的公开基础地址后，`/sub` 与 `/d/<code>` 的缓存未命中请求由网关代拉真实订阅、解析节点并生成形态合法的假值（服务器、端口、凭据、SNI/Host、WS path、gRPC serviceName、REALITY 参数及 SS 插件选项等），所有来源统一输出仅含 `proxies:` 的 Clash YAML（链接输入先映射为 Clash 节点，VMess 链接的查询/片段后缀不透传敏感值），转发后端前剥离 `Referer` 请求头；节点名保留但会清洗其中出现的真实敏感子串（含主机、路径、端口与凭据）；假订阅仅暂存在内存 `MaskStore`（随机 128 位回调凭证、120 秒 TTL、默认同时最多 256 条 / 32 MiB），重写 `url` 为 `/__sg/f/<token>` 后交给后端；后端只看到假节点与假回调地址，返回后按 Clash YAML / JSON / Surge·QuanX INI / Base64 链接等格式还原真实值并修复模板与 `MANAGED-CONFIG` 中回显的假 URL，残留假值则 502 失败关闭。所有文本型假值统一以 `sgmask-<随机前缀>-` 开头（假 UUID 使用其十六进制前缀 `73676d61-736b` 保持合法格式），残留错误会附带标记与行列位置便于快速定位；请求结束后立即销毁假订阅、回调凭证与映射，不落库；不支持的来源格式、协议、`upload`、`filter_script`、`sort_script` 以及 `/sub2clashr`、`/surge2clash`、`/convert` 在脱敏模式下直接拒绝。该模式不隐藏节点数量、协议分布、节点名（除敏感子串外）、客户端 IP/UA；请求日志保存订阅地址、域名、订阅 ID，以及解析后的节点数量与流量 / 到期信息（`Subscription-UserInfo`），不保存节点内容、完整响应原文或订阅快照；后端自身日志 / 缓存 / 反向代理日志只能留下失效的假数据。后台「节点脱敏」页保留顶部简洁配置（仅模式开关与后端访问地址），运行概览展示活跃任务、累计成功、累计失败、暂存假订阅与后端回调次数，正在处理与处理记录任务卡展示原始处理阶段、进度、来源数、脱敏值数、后端名、最近事件与耗时；点击任务在详情弹窗中展示 Git 风格脱敏对比（红色 `-` 转换后端看到的假值 / 绿色 `+` 网关本地还原的脱敏预览，完整值不展示）与还原校验，记录假占位符的类别（主机 / 端口 / 路径 / UUID / 凭据）、首字符提示、长度、出现次数与还原次数，并汇总脱敏值数、替换次数、已还原值数与回调地址还原次数及校验状态（还原后不残留假标记 / 假 UUID / 假回调凭证）；明细不包含任何真实值，最多保留 120 条并标记截断。原订阅来源抓取受安全出站策略约束：默认禁止回环 / 内网 / 链路本地 / 云元数据地址，DNS 解析与重定向逐跳校验，确需内网订阅源时通过 `SSRF_ALLOW_PRIVATE_NETWORKS=true` 显式放开私有网段（元数据与链路本地始终阻止）。
 - **黑名单与限流**：支持 IP、CIDR、域名（含子域）、订阅地址、订阅 ID、User-Agent 六类规则（永久 / 临时 / 自动封禁），以及按 IP 与订阅 ID 限流。
 - **多后端与自动切换**：支持权重轮询、优先最快、固定后端（按订阅 ID / 订阅地址 / 客户端 IP）、灰度试用、按错误类型重试、总等待上限、健康探测、连续失败暂停与试探恢复、手动暂停接新请求、逐后端运维与权重建议。
 - **内存缓存**：仅在内存中缓存成功结果；相同请求并发合并；全部后端失败时可返回旧缓存。
@@ -110,6 +110,7 @@ docker compose up -d
 | `GEO_LOCAL_DB_PATH` | 空 | 本地 MaxMind GeoIP2/GeoLite2 City `.mmdb` 路径初始值（如 `/data/GeoLite2-City.mmdb`） |
 | `NODE_MASK_ENABLED` | `false` | 节点脱敏模式初始开关；后台「节点脱敏」页保存后以数据库为准 |
 | `NODE_MASK_PUBLIC_BASE_URL` | 空 | 节点脱敏回调基础地址初始值（必须是后端可访问的 `http(s)://域名[:端口]`，不能带路径 / 参数）；开启脱敏时必填 |
+| `SSRF_ALLOW_PRIVATE_NETWORKS` | `false` | 仅控制节点脱敏抓取、聚合订阅源抓取与告警 Webhook 是否允许访问回环 / 私有网段；云元数据与链路本地地址始终阻止，DNS 解析与重定向逐跳校验；后端地址与 Docker 端点属于受信任管理配置，不受此开关限制 |
 
 以上防护与归属地设置均可在后台「设置」页动态修改并立即生效，数据库值优先于环境变量。反向代理 IP 透传（是否信任请求头及可信代理 IP/CIDR）仅在后台「设置 → 访问防护」配置；默认可信代理仅为 `127.0.0.1,::1`，建议只填写实际反向代理地址。IP 归属地支持 `online` / `auto` / `local` / `off`：在线模式并发查询多个公共来源并加权投票（缓存 30 天），`local` 不发起外部请求，`off` 仅展示缓存与本地特殊地址；旧版单来源缓存首次查询时自动刷新，全部来源失败时沿用旧缓存。
 
@@ -122,7 +123,7 @@ docker compose up -d
 | `ALERT_WEBHOOK_URL` | 空 | 告警 Webhook 初始默认值；后台保存后以数据库为准（留空即关闭） |
 | `ALERT_COOLDOWN_SEC` | `300` | 同一事件冷却时间（秒） |
 
-当前仅支持通用 Webhook（向上述地址发送 HTTP/HTTPS POST JSON）。旧版 `ALERT_WEBHOOK_TYPE`、`ALERT_TELEGRAM_CHAT_ID` 环境变量与保存配置里的 `webhookType`、`telegramChatId` 字段已移除并忽略；如旧配置不是通用 Webhook，请在后台「通知」页重新填写。
+当前仅支持通用 Webhook（向上述地址发送 HTTP/HTTPS POST JSON）。Webhook 发送同样受安全出站策略约束（默认禁止回环 / 内网 / 元数据地址并在保存时校验，内网 Webhook 需设置 `SSRF_ALLOW_PRIVATE_NETWORKS=true`）。旧版 `ALERT_WEBHOOK_TYPE`、`ALERT_TELEGRAM_CHAT_ID` 环境变量与保存配置里的 `webhookType`、`telegramChatId` 字段已移除并忽略；如旧配置不是通用 Webhook，请在后台「通知」页重新填写。
 
 触发事件：后端自动暂停、连接检测失败 / 恢复、后端恢复接收请求、全部后端不可用。后台「通知」页可配置并发送测试告警，同类事件按冷却时间去重。
 
@@ -183,7 +184,7 @@ docker compose up -d
 - **节点脱敏**：独立菜单页；顶部配置卡仅保留节点脱敏模式开关与后端访问地址（保存时校验启用必填、仅 http/https、无路径 / 参数 / 账号密码），不在界面展示回调路径、回调地址预览或原理性说明，脱敏流程与限制说明见 [development.md](development.md)；「运行概览」统计条展示活跃任务、累计成功、累计失败、暂存假订阅与后端回调次数；「正在处理」仅在存在活跃任务时显示，展示每个任务的阶段（拉取 → 脱敏 → 假订阅 → 后端转换 → 还原 → 完成 / 失败）、进度条、目标、来源数、脱敏值数、后端名、最近事件与耗时；「处理记录」保留内存中最近 200 条任务（按 1.5 秒轮询刷新，关闭页面停止），不写数据库、不包含真实订阅地址或节点信息，不再在原位撑开列表。点击处理中任务或历史记录会在弹窗中查看详情：顶部展示状态与任务信息，主体为 Git 风格脱敏对比（`@@` 分组 + 红色 `-` 转换后端看到的假值 / 绿色 `+` 网关本地还原的脱敏预览，完整值不展示），展示还原校验状态（通过 / 等待处理 / 未校验）、脱敏值数、替换次数、已还原值与回调地址还原次数，支持可分类筛选、仅看未还原、加载失败重试与截断提示（超过 120 条），下方按需展示处理阶段时间线；每条记录行同时显示还原校验徽标。
 - **黑名单**：按类型筛选并显示数量、启停开关、删除确认与临时有效期。
 - **订阅统计**：按订阅 ID（无 ID 时按订阅地址 / 域名）汇总请求次数、关联域名、订阅地址、节点数、流量使用与到期时间；支持搜索（订阅 ID / 地址 / 域名）、状态筛选（全部 / 7 天内到期 / 已过期 / 流量紧张）、排序（最近出现 / 到期由近到远 / 流量使用最高 / 请求次数最多）、时间范围、加入黑名单与 CSV / JSON 导出（列表最多展示最近 500 条并标注范围，CSV 含 `key`、节点数、upload/download/total/expire 列）。概览展示订阅总数、到期提醒（7 天内到期 / 已过期）、累计请求与有流量数据；表格展示订阅、地址、请求、节点、流量使用、到期时间与最近出现；详情弹窗展示订阅响应标签、请求次数、节点数、流量、到期、首次 / 最近出现时间、节点数趋势、流量使用趋势、订阅地址列表（复制 / 加入黑名单）与最近 50 条请求（含节点与流量列，可切换查看请求详情）；不再保存或展示订阅快照与节点原文；平板与桌面端使用表格，手机端（≤639px）改为可点击的卡片式列表，点击条目打开详情弹窗。
-- **订阅源**：面向单人部署维护机场订阅：添加 / 编辑 / 启停 / 删除订阅源，可设置名称、订阅地址（仅 http/https）、User-Agent（留空使用 `clash-verge/v2.6.0`）、备注与刷新间隔（分钟，留空跟随默认，最小 1 分钟）；新增或修改地址 / UA 后自动抓取一次，卡片展示解析格式、节点数、流量进度与到期时间、最近刷新时间、刷新间隔与失败原因；支持单个刷新、刷新全部，右上角「默认刷新间隔」可设置全局默认间隔（默认 360 分钟 / 6 小时，最小 1 分钟，修改后即时生效），后台按各启用订阅源的有效间隔（自定义优先，否则使用默认）自动刷新并在失败后按间隔重试。
+- **订阅源**：面向单人部署维护机场订阅：添加 / 编辑 / 启停 / 删除订阅源，可设置名称、订阅地址（仅 http/https）、User-Agent（留空使用 `clash-verge/v2.6.0`）、备注与刷新间隔（分钟，留空跟随默认，最小 1 分钟）；新增或修改地址 / UA 后自动抓取一次，卡片展示解析格式、节点数、流量进度与到期时间、最近刷新时间、刷新间隔与失败原因；支持单个刷新、刷新全部，右上角「默认刷新间隔」可设置全局默认间隔（默认 360 分钟 / 6 小时，最小 1 分钟，修改后即时生效），后台按各启用订阅源的有效间隔（自定义优先，否则使用默认）自动刷新并在失败后按间隔重试。订阅源抓取统一使用安全出站客户端，默认拦截回环 / 内网 / 元数据目标并校验 DNS 与重定向（内网自建源需显式设置 `SSRF_ALLOW_PRIVATE_NETWORKS=true`）。
 - **聚合分组**：把多个订阅源组合成私有转发分组（MiSub 风格）：填写分组名称与说明，勾选订阅源（支持全选 / 清空），设置包含 / 排除节点名称关键词（不区分大小写，`|` 或换行分隔）、是否自动生成地区策略组与启用开关；卡片展示当前输出节点数、地区分组计数、订阅路径 `/agg/<token>`、累计 / 最近拉取时间，支持复制路径、编辑、重置 token 与删除。生成结果固定为 Clash / Mihomo YAML：自动跳过剩余流量 / 到期提示等说明节点，重名节点自动追加序号，地区分组覆盖香港 / 台湾 / 日本 / 新加坡 / 美国 / 韩国 / 英国 / 德国及其他，并生成「🚀 节点选择」「⚡ 自动选择」策略组与 `GEOIP,CN,DIRECT` / `MATCH` 基础规则。
 - **后端**：显示汇总指标、分配与缓存设置、顶部工具（刷新、全部检测）及后端卡片（状态、指标、12 小时柱状图、权重、超时、版本、检测连接；版本与后端地址完整换行不截断，编辑 / 删除图标位于标签行右侧）；支持添加 / 编辑后端与暂停接新请求。上游 subconverter 的 `/readconf`、`/refreshrules`、`/flushcache` 仅作用于其自身配置 / 缓存（且 `/flushcache` 要求请求 Token 与后端 `API_TOKEN` 一致，托管转换器无法满足），后台不再提供对应维护动作，网关结果缓存统一通过「清空结果缓存」清理。
 - **转换规则**：独立菜单页「转换 → 转换规则」用于编写、校验、发布和导出订阅转换规则。每个规则方案由名称 / 说明、启停与公开展示开关、策略组（`select` / `url-test` / `fallback` / `load-balance`，支持成员 / 正则、测速地址、间隔、超时与容差）、规则集引用（`classical` / `domain` / `ipcidr`，`text` / `yaml`，URL 与更新间隔）和分流规则列表组成；规则编辑器提供结构化添加器（自动把非兜底规则插入到最后一条 `MATCH` / `FINAL` 之前）与带行号的文本编辑区，支持常见 Clash 规则类型（`DOMAIN*`、`IP-CIDR` / `IP-CIDR6`、`GEOIP` / `GEOSITE`、`RULE-SET`、`MATCH` / `FINAL` 及逻辑规则等），保存草稿时规范化行格式与空行 / 注释，校验错误不会阻断保存草稿但会阻止发布；支持提交前校验（规则语法、CIDR / 端口 / ASN、策略是否已在策略组定义、规则集引用、`MATCH` 兜底与重复提示）、按当前草稿顺序的离线命中测试（域名 / IP，GEOIP / GEOSITE / RULE-SET / 逻辑规则会跳过并注明数量）以及按格式预览生成结果。草稿保存与发布分离：发布时生成不可变只读快照并递增版本号，公网地址只读取最近一次发布快照，后续修改草稿不会影响线上内容；支持下线（保留草稿与版本）、重置发布令牌（旧链接立即失效）、删除、复制 INI / YAML / LIST 地址与查看累计 / 最近拉取时间。发布地址提供 `/rules/<token>.ini`（subconverter 外部配置，包含 `[custom]`、`enable_rule_generator=false`、`overwrite_original_rules=true`、`custom_proxy_group` 与按原顺序生成的 `ruleset`，`RULE-SET` 转为 `clash-classic|domain|ipcidr:` URL）、`/rules/<token>.yaml`（Clash / Mihomo rule-provider，`payload:` 列表，省略策略字段、`MATCH`、`RULE-SET` 与逻辑规则）和 `/rules/<token>.list`（同内容的纯文本规则列表）；发布且勾选「展示在公开页」后自动进入公开页远程配置「本站规则」分组（值为绝对 INI 地址）。支持导出 JSON（含 `format/version/profile`，可再导入为未发布草稿）、INI、YAML、LIST 文件，并记录操作审计与拉取次数。
@@ -237,7 +238,7 @@ docker compose up -d
 | `GET` | `/api/admin/node-mask/tasks/{id}` | 按任务 ID 读取脱敏明细与汇总（仅含假占位符、类别、首字符提示、长度、出现次数、还原次数，不包含真实值）；任务不存在返回 404 |
 | `GET/POST` | `/api/admin/short-links` | 分页查询短链（`query`、`status=active\|expired\|disabled`、`page`、`pageSize`） / 新建短链（`targetPath`，可选 `code`、`note`、`ttlDays`） |
 | `PATCH/DELETE` | `/api/admin/short-links/{id}` | 修改备注 / 启停 / 有效期（传入 `ttlDays` 时按新值从当前时间重算到期时间） / 删除短链 |
-| `GET/POST` | `/api/admin/backends` | 后端列表 / 新增后端 |
+| `GET/POST` | `/api/admin/backends` | 后端列表 / 新增后端（可选 `adapter`，默认且当前仅支持 `subconverter`，未知值返回 400） |
 | `PATCH/DELETE` | `/api/admin/backends/{id}` | 编辑 / 删除后端 |
 | `POST` | `/api/admin/backends/{id}/probe` | 立即检测节点连接 |
 | `GET/PUT` | `/api/admin/routing` | 读取 / 保存分配与缓存设置 |
@@ -339,7 +340,7 @@ POST JSON：`{"event","level","title","message","timestamp","service":"subgate"}
 SQLite 表：
 
 - `request_logs`：请求日志（含 `backend_id`、`backend_name`、`attempt_count`、`failover`、`attempts_json`、`cache_status`、`response_kind`、`node_count`、`userinfo_json`、`short_code`、`resolved_url` 等列；旧 `route_rule` / `route_reason` 忽略）。`node_count` 与 `userinfo_json` 仅保存解析后的订阅节点数量与流量 / 到期信息，不保存节点内容或响应原文。通过 `/d/<code>` 访问时 `path` 保持短链路径，转换字段由解析后的 `/sub?...` 生成，`short_code` 与 `resolved_url` 记录短码及对应的完整正常转换链接。
-- `backends`：后端配置（`url` 唯一；旧 `engine` / `capabilities_json` 忽略）。
+- `backends`：后端配置（`url` 唯一；`adapter` 默认 `subconverter`；旧 `engine` / `capabilities_json` 忽略）。
 - `blacklist`：黑名单规则。
 - `short_links`：本站短链（`code` 唯一、`target_path` 为规范化 `/sub?...`、`note`、`ttl_days`、`enabled`、`expires_at`、`last_accessed_at`、`access_count`、创建 / 更新时间；过期与禁用记录不会自动删除）。
 - `settings`：防护设置、公开服务开关（`publicPageEnabled`、`publicConvertEnabled`、`publicAggregationEnabled`、`publicRulesEnabled`，旧库缺失时默认开启）、短链设置（`shortLinkEnabled`、`shortLinkDefaultTtlDays`、`shortLinkSlidingRenewal`、`shortLinkPublicBaseUrl`、`shortLinkCreatePerMinute`）、远程配置（`remoteConfigs`，JSON 数组 `{group,label,url,tags:[{text,color}],isDefault?:boolean}`，至多保留一项 `isDefault=true`，未标记时回退首项作为公开页默认；未保存时回退内置默认值）、标签预设色板（`remoteConfigTagPalette`，1–12 个 `#rrggbb` 颜色，空值回退默认 8 色）与 `routing` 策略 JSON（旧 `capabilityFilterEnabled` / `rules` 忽略）。
@@ -364,7 +365,7 @@ SQLite 表：
 
 ### 10.1 托管转换器（仅 Docker）
 
-后台「转换器」页仅支持 `subconverter` 引擎（容器端口 25500）与 Docker 驱动；不再支持本地受管进程或自定义适配器协议。「后端」页仍可手动添加外部 subconverter 或 Subgate 后端（`source=manual`），托管实例不会替换它们。
+后台「转换器」页仅支持 `subconverter` 引擎（容器端口 25500）与 Docker 驱动；不再支持本地受管进程；后端传输契约由内置适配器实现（当前仅支持 `subconverter`）。「后端」页仍可手动添加外部 subconverter 或 Subgate 后端（`source=manual`、`adapter=subconverter`），托管实例不会替换它们。
 
 - **转换器目录**：仅内置 `subconverter` 引擎，默认且唯一内置的镜像为社区增强版 `asdlokj1qpi23/subconverter:latest`（v0.9.9 系列，支持 Sing-box / Clash Meta 与 anytls、mieru、hysteria2、tuic 等新协议）；镜像可选「社区增强版（`latest`）」或自定义标签 / 受支持镜像地址（纯标签补全为 `asdlokj1qpi23/subconverter`，允许 `docker.1ms.run/` 等镜像前缀，如 `docker.1ms.run/asdlokj1qpi23/subconverter:latest`），其他镜像仓库（包括官方 `tindy2013/subconverter`）会被拒绝。此前已安装的官方镜像实例仍可继续启停、更新与回滚，不受新安装限制影响。安装表单不预填挂载、端口、网络、静态 IP、重启策略或环境变量等默认值；未指定项采用 Docker 默认行为（不自动映射端口、不创建匿名卷、不分配随机宿主机路径）。
 - **实例命名**：实例名称由用户自定义并原样使用——例如填写 `abc`，Docker 容器名、网络别名与托管后端名均为 `abc`（不拼接前缀、ID 或后缀）。名称需以字母或数字开头，仅允许字母、数字、`-`、`_`，长度 2–40 个字符，且不能与宿主机已有容器重名。升级前的旧容器名与 `转换器:<名称>` 后端名会在启动及后续启动 / 重建时迁移；目标名称被占用时不会强行改名，并返回明确的名称冲突提示。
@@ -387,8 +388,10 @@ SQLite 表：
 
 ### 10.2 对外接口与内置适配
 
-- 对外仅透出公开订阅转换页与 `/ui/*` 静态资源、本站短链 `/d/<code>`、订阅聚合私有链接 `/agg/<token>`、转换规则发布链接 `/rules/<token>.ini|.yaml|.list`、公开辅助接口 `/api/public/config` 与 `/api/public/short-links`、subconverter 兼容接口（`/sub`、`/convert` 等，仅 `GET`/`HEAD`）、`/version` 与 `/healthz`；其中公开转换页、订阅转换接口、短链服务、聚合订阅与规则发布可在后台「公开页配置 → 更多设置 → 公开服务」中分别关闭，关闭后对应入口统一返回 404 页面。不提供自定义适配器协议、路由规则 / 模拟或能力画像接口。公开页与 `/api/public/config` 不暴露聚合分组或订阅源信息。
+- 对外仅透出公开订阅转换页与 `/ui/*` 静态资源、本站短链 `/d/<code>`、订阅聚合私有链接 `/agg/<token>`、转换规则发布链接 `/rules/<token>.ini|.yaml|.list`、公开辅助接口 `/api/public/config` 与 `/api/public/short-links`、subconverter 兼容接口（`/sub`、`/convert` 等，仅 `GET`/`HEAD`）、`/version` 与 `/healthz`；其中公开转换页、订阅转换接口、短链服务、聚合订阅与规则发布可在后台「公开页配置 → 更多设置 → 公开服务」中分别关闭，关闭后对应入口统一返回 404 页面。不提供用户自定义适配器协议（后端适配器由内置代码提供）、路由规则 / 模拟或能力画像接口。公开页与 `/api/public/config` 不暴露聚合分组或订阅源信息。
 - 真实客户端 IP、Token 注入、UA 处理、空节点重试、订阅识别、后端选择、失败切换与缓存均内置于本项目；旧配置或请求中的 `engine`、`capabilities`、`capabilityFilterEnabled`、`rules` 字段会被忽略，`POST /api/admin/backends/{id}/capabilities/probe` 与 `POST /api/admin/routing/simulate` 已下线（404），日志不再记录 `routeRule` / `routeReason`。
+- 后端适配器：`server/backend_adapter.rs` 定义 `BackendAdapter` 契约，统一封装代理请求 URL / 查询与 Token 注入、探测请求与响应解析、空节点响应识别与重试上限；当前实现 `SubconverterAdapter`，后端记录与视图通过 `adapter` 字段标识类型（默认 `subconverter`，未知类型在创建 / 更新时返回 400），后续新增后端类型只需实现适配器并在转发 / 探测链路按类型调度。
+- 服务端出站安全（SSRF 防护）：节点脱敏原订阅抓取、聚合订阅源抓取与告警 Webhook 统一通过 `server/net_guard.rs` 的安全出站客户端发出，校验协议与主机、解析并过滤 / 固定 DNS 地址、禁用环境代理绕过、重定向逐跳校验（最多 5 次）；默认拒绝回环、RFC1918 私网、CGNAT、链路本地、组播 / 保留地址、IPv6 ULA / 链路本地 / IPv4 映射与云元数据地址及 `localhost` / `.local` / `.internal` 等本地域名。公开 `/sub` 等请求转发前同样拦截 `url` / `config` 中的字面量私有地址、本地域名与元数据地址（直链节点源与 `data:` 源除外）；自建内网订阅 / 聚合源或内网 Webhook 需显式设置 `SSRF_ALLOW_PRIVATE_NETWORKS=true`，此时仍始终阻止元数据与链路本地地址；管理后台配置的后端地址与 Docker 端点属于受信任管理配置，保留对内网 / 回环服务的访问能力。
 
 ### 10.3 指标权重建议
 
@@ -406,7 +409,7 @@ SQLite 表：
 - `POST /api/admin/converters/{id}/bind-backend`：将已部署转换器关联为托管后端（已关联时幂等返回，可附带 `weight` / `enabled` / `drain` / `timeoutMs` / `tags`）。
 - `GET/PUT /api/admin/converters/settings`、`POST /api/admin/converters/settings/test`：Docker 连接信息（含 `dockerApiUrlSource` 来源与 `detectedDockerApiUrl` 自动检测结果）、兼容手动设置接口与连通性测试。
 - `GET /api/admin/converters/docker/networks`：列出 Docker 网络（自动补查详情以兼容 Docker 29+ 列表省略容器信息的行为）。
-- 环境变量：`DOCKER_API_URL`、`DOCKER_HOST`、`DOCKER_NETWORK`、`CONVERTER_AUTO_UPDATE_CHECK_SEC`；`CONVERTERS_DIR` 不再提供配置。数据库新增 `converter_instances` 表（含 `docker_config_json`），`backends` 表新增 `source`。
+- 环境变量：`DOCKER_API_URL`、`DOCKER_HOST`、`DOCKER_NETWORK`、`CONVERTER_AUTO_UPDATE_CHECK_SEC`；`CONVERTERS_DIR` 不再提供配置。数据库新增 `converter_instances` 表（含 `docker_config_json`），`backends` 表新增 `source` 与 `adapter`（默认 `subconverter`）。
 
 ### 10.5 订阅聚合（私有分发）
 

@@ -21,6 +21,7 @@ use crate::db::{now_ms, GuardDatabase};
 use crate::models::{
     MAX_AGG_REFRESH_MINUTES, MIN_AGG_REFRESH_MINUTES, SubscriptionUserInfo,
 };
+use crate::net_guard::{OutboundClient, OutboundPolicy};
 use crate::nodes::parse_subscription_nodes;
 use crate::parser::{decode_base64_loose, parse_subscription_userinfo};
 
@@ -754,7 +755,7 @@ fn sanitize_keywords(raw: Option<&str>) -> Result<String, String> {
         .join("\n"))
 }
 
-fn validate_source_url(raw: &str) -> Result<String, String> {
+fn validate_source_url(raw: &str, policy: OutboundPolicy) -> Result<String, String> {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
         return Err("请填写订阅地址".into());
@@ -772,6 +773,8 @@ fn validate_source_url(raw: &str) -> Result<String, String> {
     if parsed.host_str().unwrap_or("").trim().is_empty() {
         return Err("订阅地址缺少主机名".into());
     }
+    crate::net_guard::validate_url_syntax(&parsed, policy)
+        .map_err(|err| err.message().to_string())?;
     Ok(trimmed.to_string())
 }
 
@@ -839,29 +842,26 @@ struct FetchedSource {
     userinfo: Option<SubscriptionUserInfo>,
 }
 
-fn fetch_client() -> Result<&'static reqwest::Client, String> {
-    static CLIENT: OnceLock<Result<reqwest::Client, String>> = OnceLock::new();
-    CLIENT
-        .get_or_init(|| {
-            reqwest::Client::builder()
-                .redirect(reqwest::redirect::Policy::limited(5))
-                .timeout(Duration::from_secs(FETCH_TIMEOUT_SECS))
-                .build()
-                .map_err(|err| format!("创建订阅请求客户端失败：{err}"))
-        })
-        .as_ref()
-        .map_err(Clone::clone)
-}
-
-async fn fetch_source_remote(source: &AggSourceRow) -> Result<FetchedSource, String> {
-    let client = fetch_client()?;
+async fn fetch_source_remote(
+    source: &AggSourceRow,
+    outbound: &OutboundClient,
+) -> Result<FetchedSource, String> {
+    let url = outbound
+        .validate_target(&source.url)
+        .map_err(|err| err.message().to_string())?;
+    outbound
+        .check_resolved(&url)
+        .await
+        .map_err(|err| err.message().to_string())?;
     let user_agent = if source.user_agent.trim().is_empty() {
         DEFAULT_SOURCE_UA
     } else {
         source.user_agent.trim()
     };
-    let response = client
-        .get(&source.url)
+    let response = outbound
+        .get(&url)
+        .map_err(|err| err.message().to_string())?
+        .timeout(Duration::from_secs(FETCH_TIMEOUT_SECS))
         .header(reqwest::header::USER_AGENT, user_agent)
         .header(reqwest::header::ACCEPT, "*/*")
         .send()
@@ -870,7 +870,7 @@ async fn fetch_source_remote(source: &AggSourceRow) -> Result<FetchedSource, Str
             if err.is_timeout() {
                 "订阅请求超时".to_string()
             } else {
-                format!("订阅请求失败：{err}")
+                format!("订阅请求失败：{err}", err = err.without_url())
             }
         })?;
     let status = response.status();
@@ -932,7 +932,7 @@ async fn refresh_source_inner(
     source: &AggSourceRow,
 ) -> Result<AggSourceRow, String> {
     let now = now_ms();
-    match fetch_source_remote(source).await {
+    match fetch_source_remote(source, &state.outbound).await {
         Ok(fetched) => state
             .db
             .with_conn(|conn| {
@@ -2199,7 +2199,7 @@ pub async fn create_source_handler(
         Some(value) => value,
         None => return api_error(StatusCode::BAD_REQUEST, "请填写订阅地址"),
     };
-    let url = match validate_source_url(&raw_url) {
+    let url = match validate_source_url(&raw_url, state.outbound.policy()) {
         Ok(value) => value,
         Err(message) => return api_error(StatusCode::BAD_REQUEST, &message),
     };
@@ -2283,7 +2283,7 @@ pub async fn update_source_handler(
     }
     let mut url_changed = false;
     if let Some(raw_url) = input.url.as_deref() {
-        match validate_source_url(raw_url) {
+        match validate_source_url(raw_url, state.outbound.policy()) {
             Ok(value) => {
                 url_changed = value != current.url;
                 next.url = value;
@@ -3021,7 +3021,8 @@ Connection: close
         });
         let mut source = source_with_nodes(1, "远程测试", vec![]);
         source.url = format!("http://{addr}/sub");
-        let fetched = fetch_source_remote(&source).await.unwrap();
+        let outbound = OutboundClient::new(OutboundPolicy::AllowPrivate).unwrap();
+        let fetched = fetch_source_remote(&source, &outbound).await.unwrap();
         assert_eq!(fetched.format, "clash");
         assert_eq!(fetched.nodes.len(), 1);
         assert_eq!(fetched.nodes[0].name, "香港 01");
