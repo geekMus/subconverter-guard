@@ -1375,7 +1375,7 @@ async function confirmDelete() {
               </p>
               <UiButton class="mt-3" variant="quiet" size="sm" @click="goManageConverters">
                 <Server class="h-3.5 w-3.5" />
-                {{ t("前往转换器页安装") }}
+                {{ t("前往托管转换器页安装") }}
               </UiButton>
             </div>
             <template v-else>
@@ -1548,7 +1548,7 @@ async function confirmDelete() {
               class="mt-2 h-7 px-2.5"
               @click="goManageConverters"
             >
-              {{ t("前往转换器页管理实例") }}
+              {{ t("前往托管转换器页管理实例") }}
             </UiButton>
           </div>
           <div class="sm:col-span-2">

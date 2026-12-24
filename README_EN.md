@@ -37,7 +37,7 @@ UI and API copy is bilingual (Chinese and English, Chinese default); the public 
 - **Node masking mode (backend isolation)**: when enabled with a backend-reachable public base URL, cache-miss requests to `/sub` and `/d/<code>` are fetched by the gateway, nodes are replaced with shape-valid fake values in a request-scoped in-memory fake subscription, and the backend only pulls `/__sg/f/<token>` containing fake nodes and fake URLs. Responses are restored locally by target format (Clash YAML, JSON, Surge/QuanX INI, Base64 links, template and MANAGED-CONFIG URL echoes) and fake data is destroyed immediately; unsupported formats/protocols and residual fake values fail closed with 502. The admin Node Masking page polls an in-memory live view of active/recent stages, durations and failures without adding database writes; task details open in a modal with a Git-style diff (red fake values seen by the backend vs green locally restored masked previews; full values are never shown) and restore verification, including category, first-character hint, length, occurrences and restore counts. The isolation model and limitations are documented in [docs/development.md](docs/development.md) instead of being shown in the UI.
 - **Subscription aggregation (private distribution)**: the admin console adds Sources and Aggregation Profiles under the Subscriptions group for single-operator use: add airport subscriptions (per-source User-Agent, notes, enable/disable, automatic fetch and parsing of Clash YAML / Sing-box / Base64 node lists and other common formats, recording node count, traffic and expiry; auto-refresh every 360 minutes (6 hours) by default with a configurable default interval in the Sources page header and per-source custom intervals in minutes (minimum 1 minute), plus manual single/all refresh with captured errors); combine multiple sources into aggregation profiles with include/exclude keyword filters on node names (informational nodes such as remaining traffic/expiry notices are skipped automatically and duplicate names get numeric suffixes), optional automatic Clash proxy groups for Hong Kong / Taiwan / Japan / Singapore / US / Korea / UK / Germany alongside Select and URL-test groups, and a private subscription link `/agg/<token>` served on the public listener (GET/HEAD only, Clash/Mihomo YAML output; copy path or reset token in the console; disabled or unknown tokens, or disabling More Settings → Public Services → Aggregation Subscriptions, return 404). The public page and `/api/public/config` expose no aggregation links or subscription information; aggregation remains a private operator-only forwarding capability.
 - **Built-in converter hosting (Docker only)**: auto-connects to the local Docker socket and bundles the community-enhanced `asdlokj1qpi23/subconverter` image (v0.9.9 series with Sing-box / Clash Meta and newer protocols such as anytls, mieru, hysteria2 and tuic; custom tags and registry prefixes like `docker.1ms.run/` are allowed, e.g. `docker.1ms.run/asdlokj1qpi23/subconverter:latest`); the instance name is used verbatim as the container name and managed backend name, with blue-green updates and rollback, auto-update checks, logs, and per-instance network, static IP, mounts, ports, DNS, Hosts, environment variables and restart policy.
-- **Alerts & operations**: a dedicated Notifications page for a generic Webhook (circuit open/recovery, full pool outage) with test alerts; config import/export, admin audit log, storage usage and selective cleanup, Prometheus `/metrics` (admin port and login required) and GHCR version check.
+- **Alerts & operations**: a dedicated Alert Notifications page for a generic Webhook (circuit open/recovery, full pool outage) with test alerts; config import/export, admin audit log, storage usage and selective cleanup, Prometheus `/metrics` (admin port and login required) and GHCR version check.
 - **Admin console**: Vue 3 + TypeScript + Tailwind CSS v4 + Element Plus flat console; light / dark / system themes, mobile adaptation, accessible forms, field-level validation, custom site name and icon, version dialog and build-time embedded static assets.
 
 ---
@@ -56,11 +56,11 @@ The UI follows the system theme by default and can be switched between light and
 | --- | --- |
 | ![Overview](docs/screenshots/zh/desktop/overview.png) | ![Request logs](docs/screenshots/zh/desktop/logs.png) |
 
-| Subscriptions | Backends |
+| Subscriptions | Backend Pool |
 | --- | --- |
 | ![Subscriptions](docs/screenshots/zh/desktop/subscriptions.png) | ![Backends](docs/screenshots/zh/desktop/backends.png) |
 
-| Settings | Notifications |
+| Protection & Logs | Alert Notifications |
 | --- | --- |
 | ![Settings](docs/screenshots/zh/desktop/settings.png) | ![Notifications](docs/screenshots/zh/desktop/notifications.png) |
 
@@ -68,7 +68,7 @@ The UI follows the system theme by default and can be switched between light and
 | --- | --- |
 | ![System](docs/screenshots/zh/desktop/system.png) | ![Blacklist](docs/screenshots/zh/desktop/blacklist.png) |
 
-| Login | Converters |
+| Login | Managed Converters |
 | --- | --- |
 | ![Login](docs/screenshots/zh/desktop/login.png) | ![Converters](docs/screenshots/zh/desktop/converters.png) |
 
@@ -88,7 +88,7 @@ The UI follows the system theme by default and can be switched between light and
 | --- | --- | --- |
 | ![Mobile overview](docs/screenshots/zh/mobile/overview.png) | ![Mobile request logs](docs/screenshots/zh/mobile/logs.png) | ![Mobile subscriptions](docs/screenshots/zh/mobile/subscriptions.png) |
 
-| Backends | Settings | Login |
+| Backend Pool | Protection & Logs | Login |
 | --- | --- | --- |
 | ![Mobile backends](docs/screenshots/zh/mobile/backends.png) | ![Mobile settings](docs/screenshots/zh/mobile/settings.png) | ![Mobile login](docs/screenshots/zh/mobile/login.png) |
 
@@ -116,7 +116,7 @@ After startup:
 - Subscription conversion entry: `http://<host>:27100/sub?target=clash&url=...`
 - Admin console: `http://127.0.0.1:27101/admin/` (loopback only by default; use `ssh -L 27101:127.0.0.1:27101 user@server` for remote access)
 - Admin password: without `ADMIN_PASSWORD` the default admin password is `password`; change it under Security & Maintenance → Admin password after first login (startup logs and the console keep reminding you).
-- The backend list is empty on first startup: install a hosted converter on the Converters page, or add an external subconverter / Subgate backend on the Backends page.
+- The backend list is empty on first startup: install a hosted converter on the Managed Converters page, or add an external subconverter / Subgate backend on the Backend Pool page.
 
 `docker-compose.yml` mounts the host Docker socket read-write (`rw`) by default (`/var/run/docker.sock`), auto-detects it and the container network on startup. Mounting the Docker socket grants root-equivalent control and should only be used in trusted environments; remove that mount when hosted converters are not needed, or switch to the restricted `docker-socket-proxy` overlay (`docker-compose.managed.yml`) to reduce privileges. See [docs/DEPLOY.md](docs/DEPLOY.md) (Chinese) for `docker run`, DPanel deployment, image defaults, password reset and upgrades.
 

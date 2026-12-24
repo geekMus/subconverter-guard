@@ -32,7 +32,7 @@
 docker compose up -d
 ```
 
-`docker-compose.yml` 默认发布转换入口（`${PUBLIC_BIND:-0.0.0.0}:${PORT:-27100}`）与仅宿主机回环的管理后台（`127.0.0.1:${ADMIN_PORT:-27101}`），以读写（rw）权限挂载 `/var/run/docker.sock` 使转换器托管开箱即用（自动检测并连接，自动识别容器网络）。首次启动后端列表为空，请登录后台在「后端」页添加外部后端，或在「转换器」页安装托管转换器。
+`docker-compose.yml` 默认发布转换入口（`${PUBLIC_BIND:-0.0.0.0}:${PORT:-27100}`）与仅宿主机回环的管理后台（`127.0.0.1:${ADMIN_PORT:-27101}`），以读写（rw）权限挂载 `/var/run/docker.sock` 使转换器托管开箱即用（自动检测并连接，自动识别容器网络）。首次启动后端列表为空，请登录后台在「后端池」页添加外部后端，或在「托管转换器」页安装托管转换器。
 
 直接使用 `docker run` 时，保留原有端口映射、`/data` 宿主机路径挂载、Docker socket 读写挂载与额外环境变量重新运行新镜像：
 
@@ -56,7 +56,7 @@ docker run -d \
 
 ## 3. 内置转换器托管运维
 
-- **Docker 方式**：后台「转换器」页仅支持托管 `subconverter`，内置社区增强版 `asdlokj1qpi23/subconverter:latest` 镜像（v0.9.9 系列，支持 Sing-box / Clash Meta 与 anytls、mieru、hysteria2、tuic 等新协议；允许自定义标签与 `docker.1ms.run/` 等镜像前缀，其他仓库包括官方 `tindy2013/subconverter` 会被拒绝新安装）。基础 `docker-compose.yml` 以读写（rw）权限挂载 `/var/run/docker.sock`，启动后自动检测连接并识别容器网络，无需设置 `DOCKER_API_URL` 或填写连接地址。Docker 挂载只有 rw / ro，没有只写，只读不能限制 Docker API 写入；`ro` 不是降权方案。
+- **Docker 方式**：后台「托管转换器」页仅支持托管 `subconverter`，内置社区增强版 `asdlokj1qpi23/subconverter:latest` 镜像（v0.9.9 系列，支持 Sing-box / Clash Meta 与 anytls、mieru、hysteria2、tuic 等新协议；允许自定义标签与 `docker.1ms.run/` 等镜像前缀，其他仓库包括官方 `tindy2013/subconverter` 会被拒绝新安装）。基础 `docker-compose.yml` 以读写（rw）权限挂载 `/var/run/docker.sock`，启动后自动检测连接并识别容器网络，无需设置 `DOCKER_API_URL` 或填写连接地址。Docker 挂载只有 rw / ro，没有只写，只读不能限制 Docker API 写入；`ro` 不是降权方案。
 - **受限代理加固**：需要降低权限时使用 `docker-socket-proxy` 加固层（Compose v2.24+）：
 
   ```bash
@@ -64,12 +64,12 @@ docker run -d \
   ```
 
   加固层以 `!override` 移除 subgate 的 socket 挂载，并注入 `DOCKER_API_URL=http://docker-socket-proxy:2375`、`DOCKER_NETWORK`、`CONVERTER_AUTO_UPDATE_CHECK_SEC`；代理只读挂载宿主机 socket，仅在内网暴露 `2375`，允许的写操作由 API 白名单控制（已放行 `CONTAINERS` / `IMAGES` / `NETWORKS` / `DISTRIBUTION` / `POST`、容器启动 / 停止 / 重启及 `VERSION` / `PING`）。不要将 Docker API 或代理端口发布到宿主机 / 公网；代理模式无需额外放行 `EXEC`、`VOLUMES`、`SYSTEM`。
-- **连接优先级**：已挂载本机 socket > 后台 / API 保存的手动地址 > `DOCKER_API_URL` > `DOCKER_HOST`；`DOCKER_API_URL` / `DOCKER_HOST` 支持 `unix://`、`npipe://`、`tcp://`、`http(s)://`。`GET /api/admin/converters/settings` 仍返回连接地址、来源（`dockerApiUrlSource`）与自动检测结果（`detectedDockerApiUrl`），兼容 API 保留 `PUT /api/admin/converters/settings` 与连通性测试（优先级低于已挂载本机 socket）。未配置或检测失败时，「转换器」页只显示连接引导与重新检测，不显示实例列表。
+- **连接优先级**：已挂载本机 socket > 后台 / API 保存的手动地址 > `DOCKER_API_URL` > `DOCKER_HOST`；`DOCKER_API_URL` / `DOCKER_HOST` 支持 `unix://`、`npipe://`、`tcp://`、`http(s)://`。`GET /api/admin/converters/settings` 仍返回连接地址、来源（`dockerApiUrlSource`）与自动检测结果（`detectedDockerApiUrl`），兼容 API 保留 `PUT /api/admin/converters/settings` 与连通性测试（优先级低于已挂载本机 socket）。未配置或检测失败时，「托管转换器」页只显示连接引导与重新检测，不显示实例列表。
 - **实例命名**：实例名称由用户自定义并原样用作 Docker 容器名、网络别名与托管后端名（例如 `abc`，不拼接前缀、ID 或随机后缀）。更新、回滚或重配时先把旧容器临时重命名为 `<名称>-previous-<后缀>` 释放名称，失败时恢复原容器与原名；宿主机已有同名容器时返回名称冲突提示；启动时会迁移旧 `转换器:` 后端名与旧容器名。
 - **容器配置**：每个实例可配置挂载网络（留空自动识别；不支持 `host` / `none`）、bind / 命名卷挂载（只读 / 读写，最多 16 条）、端口声明与映射（最多 32 条，支持 IPv4/IPv6 宿主机 IP、tcp/udp；仅填写容器端口时不映射宿主机端口、不随机分配）、DNS（最多 8 个）、额外 Hosts（最多 16 条）、环境变量（最多 32 个）与重启策略（`no` / `on-failure` / `always` / `unless-stopped`，留空按 Docker 默认 `no`）。不提供 privileged、capabilities、device/GPU、host PID 或自定义 Docker socket 等特权选项；配置保存在 `converter_instances.docker_config_json`，运行中修改会重建容器，停止状态修改会在下次启动时重建。带固定宿主机端口或固定 IP 时重建会短暂中断并自动恢复旧容器。
 - **更新与回滚**：Docker 更新采用蓝绿流程（旧容器临时重命名 → 创建同名新容器 → 健康检查 → 切换托管后端与清缓存 → 删除旧容器），任一步失败清理新容器、恢复旧容器原名并保留旧实例；成功后保留上一版本镜像 ID 可一键回滚。自动更新由后台任务按 `CONVERTER_AUTO_UPDATE_CHECK_SEC` 扫描到期实例，亦可在页面或调用 `POST /api/admin/converters/auto-update/run` 触发。镜像更新检查优先调用 Docker Engine `/distribution/{image}/json`，失败回退匿名 v2 接口（支持 Docker Hub 与常见 Bearer 鉴权）。
-- **托管后端**：托管后端（`source=managed`）由实例管理，后端页禁止修改地址 / Token 与直接删除，需在「转换器」页卸载实例（卸载不删除已拉取镜像）；编辑托管后端仅提交权重、启停、超时与标签。后端页「添加后端」默认提供「关联已部署转换器」，自动复用实例地址与 Token；异常未登记时可通过 `POST /api/admin/converters/{id}/bind-backend` 重新绑定。
-- **遗留兼容与备份**：升级前遗留的进程模式实例会在启动时标记不可用并禁用对应托管后端，可在「转换器」页卸载后改用 Docker 重新安装；自动更新与生命周期仅支持 Docker。实例配置保存在 SQLite 的 `converter_instances` 表，备份 / 迁移保留数据库即可。
+- **托管后端**：托管后端（`source=managed`）由实例管理，后端池页禁止修改地址 / Token 与直接删除，需在「托管转换器」页卸载实例（卸载不删除已拉取镜像）；编辑托管后端仅提交权重、启停、超时与标签。后端池页「添加后端」默认提供「关联已部署转换器」，自动复用实例地址与 Token；异常未登记时可通过 `POST /api/admin/converters/{id}/bind-backend` 重新绑定。
+- **遗留兼容与备份**：升级前遗留的进程模式实例会在启动时标记不可用并禁用对应托管后端，可在「托管转换器」页卸载后改用 Docker 重新安装；自动更新与生命周期仅支持 Docker。实例配置保存在 SQLite 的 `converter_instances` 表，备份 / 迁移保留数据库即可。
 
 ---
 

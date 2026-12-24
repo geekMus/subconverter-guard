@@ -29,6 +29,7 @@ import {
   ScrollText,
   Server,
   Settings,
+  Shield,
   ShieldAlert,
   ShieldBan,
   ShieldCheck,
@@ -108,17 +109,17 @@ interface NavGroup {
 const NAV_ITEMS = computed<NavItem[]>(() => [
   { key: "overview", label: t("运行概览"), group: t("监控"), icon: LayoutDashboard },
   { key: "logs", label: t("请求日志"), group: t("监控"), icon: ScrollText },
-  { key: "shortlinks", label: t("短链管理"), group: t("监控"), icon: Link2 },
-  { key: "nodemask", label: t("节点脱敏"), group: t("监控"), icon: ShieldCheck },
-  { key: "blacklist", label: t("黑名单"), group: t("监控"), icon: ShieldBan },
   { key: "subscriptions", label: t("订阅统计"), group: t("订阅"), icon: Gauge },
   { key: "sources", label: t("订阅源"), group: t("订阅"), icon: Rss },
   { key: "aggregates", label: t("聚合分组"), group: t("订阅"), icon: Layers },
-  { key: "backends", label: t("后端"), group: t("转换"), icon: Server },
-  { key: "converters", label: t("转换器"), group: t("转换"), icon: Boxes },
-  { key: "settings", label: t("设置"), group: t("系统"), icon: Settings },
+  { key: "backends", label: t("后端池"), group: t("转换"), icon: Server },
+  { key: "converters", label: t("托管转换器"), group: t("转换"), icon: Boxes },
+  { key: "settings", label: t("防护与日志"), group: t("安全"), icon: Settings },
+  { key: "blacklist", label: t("黑名单"), group: t("安全"), icon: ShieldBan },
+  { key: "nodemask", label: t("节点脱敏"), group: t("安全"), icon: ShieldCheck },
   { key: "public", label: t("公开服务配置"), group: t("系统"), icon: Globe },
-  { key: "notifications", label: t("通知"), group: t("系统"), icon: Bell },
+  { key: "shortlinks", label: t("短链管理"), group: t("系统"), icon: Link2 },
+  { key: "notifications", label: t("告警通知"), group: t("系统"), icon: Bell },
   { key: "system", label: t("安全与维护"), group: t("系统"), icon: Wrench },
 ]);
 
@@ -127,6 +128,7 @@ const NAV_GROUPS = computed<NavGroup[]>(() => {
     [t("监控")]: Activity,
     [t("订阅")]: LibraryBig,
     [t("转换")]: ArrowLeftRight,
+    [t("安全")]: Shield,
     [t("系统")]: Cog,
   };
   const groups: NavGroup[] = [];
@@ -141,16 +143,16 @@ const NAV_GROUPS = computed<NavGroup[]>(() => {
 const TAB_KEYS: TabKey[] = [
   "overview",
   "logs",
-  "shortlinks",
-  "nodemask",
-  "blacklist",
   "subscriptions",
   "sources",
   "aggregates",
   "backends",
   "converters",
-  "public",
   "settings",
+  "blacklist",
+  "nodemask",
+  "public",
+  "shortlinks",
   "notifications",
   "system",
 ];
@@ -609,6 +611,7 @@ onBeforeUnmount(() => {
               type="button"
               class="st-nav-item"
               :class="{ 'st-nav-item--active': activeTab === item.key }"
+              :title="item.label"
               :aria-current="activeTab === item.key ? 'page' : undefined"
               @click="handleNavSelect(item.key)"
             >
@@ -830,6 +833,7 @@ onBeforeUnmount(() => {
                   type="button"
                   class="st-nav-item"
                   :class="{ 'st-nav-item--active': activeTab === item.key }"
+                  :title="item.label"
                   :aria-current="activeTab === item.key ? 'page' : undefined"
                   @click="handleNavSelect(item.key)"
                 >

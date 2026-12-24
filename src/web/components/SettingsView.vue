@@ -573,7 +573,7 @@ onMounted(() => {
               <h3>{{ t("转换器设置") }}</h3>
             </div>
             <UiButton type="button" variant="quiet" size="sm" @click="emit('openConverters')">
-              {{ t("前往转换器") }}
+              {{ t("前往托管转换器") }}
             </UiButton>
           </header>
         </section>

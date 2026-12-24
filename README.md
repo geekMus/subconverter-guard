@@ -37,7 +37,7 @@
 - **节点脱敏模式（后端隔离）**：开启后网关代拉真实订阅并在内存生成请求级假订阅（统一为仅含 `proxies:` 的 Clash YAML，链接输入先解析为 Clash 节点，SS 插件选项与 VMess 链接后缀不透传敏感值，转发后端时剥离 `Referer` 等请求头），后端只拉取假回调地址 `/__sg/f/<token>`、只看到假节点与假 URL；返回后按 Clash / Surge / QuanX / Base64 等目标格式本地还原真实节点并立即销毁假数据；后台「节点脱敏」页实时查看当前阶段、活跃任务与最近记录（仅内存，不落库）；点击任务在弹窗中查看 Git 对比风格的脱敏明细与还原校验（红色 `-` 后端看到的假值 / 绿色 `+` 网关本地还原的脱敏预览，含类别、首字符提示、长度、出现次数、还原次数与校验状态，完整值不展示）；界面不展示原理演示，脱敏流程与限制见 [docs/development.md](docs/development.md)。
 - **订阅聚合（私有分发）**：后台「订阅」分类新增「订阅源」与「聚合分组」页面，面向单人部署自用：添加机场订阅（支持按订阅设置 User-Agent、备注、启停，自动抓取并解析 Clash YAML / Sing-box / Base64 节点列表等常见格式，记录节点数、流量与到期时间，默认每 360 分钟（6 小时）自动刷新，可在「订阅源」页右上角修改默认刷新间隔，也可为单个订阅源设置自定义分钟间隔（最小 1 分钟），并手动刷新单个或全部及查看失败原因）；把多个订阅源组合为聚合分组，按节点名称关键词包含 / 排除过滤（自动跳过剩余流量、到期提示等说明节点，重名自动追加序号），可选自动生成香港 / 台湾 / 日本 / 新加坡 / 美国 / 韩国 / 英国 / 德国等 Clash 策略组与「节点选择 / 自动选择」，生成仅维护者使用的私有订阅链接 `/agg/<token>`（公开端口，仅 `GET`/`HEAD`，输出 Clash / Mihomo YAML，不包含订阅源地址与管理信息，节点按客户端订阅所需字段正常包含连接信息；后台可复制路径或重置 token，停用、未知 token 或关闭「更多设置 → 公开服务 → 聚合订阅」时返回 404）。公开页与 `/api/public/config` 不显示任何聚合入口或订阅信息，聚合完全作为维护者自用的订阅转发能力。
 - **内置转换器托管（仅 Docker）**：自动连接本机 Docker socket，内置社区增强版 `asdlokj1qpi23/subconverter` 镜像（v0.9.9 系列，支持 Sing-box / Clash Meta 及 anytls、mieru、hysteria2、tuic 等新协议；允许自定义标签与 `docker.1ms.run/` 等镜像前缀，如 `docker.1ms.run/asdlokj1qpi23/subconverter:latest`）；实例名原样用作容器名与托管后端名，支持蓝绿更新与回滚、自动更新检查、运行日志，以及实例级网络、静态 IP、挂载、端口、DNS、Hosts、环境变量与重启策略。
-- **告警与运维**：独立「通知」页配置通用 Webhook（后端熔断与恢复、全池不可用）并可发送测试告警；提供配置导入导出、管理员操作记录、存储占用查看与分类清理、Prometheus `/metrics`（仅管理端口，需登录）与 GHCR 版本检查。
+- **告警与运维**：独立「告警通知」页配置通用 Webhook（后端熔断与恢复、全池不可用）并可发送测试告警；提供配置导入导出、管理员操作记录、存储占用查看与分类清理、Prometheus `/metrics`（仅管理端口，需登录）与 GHCR 版本检查。
 - **管理后台**：Vue 3 + TypeScript + Tailwind CSS v4 + Element Plus 扁平化控制台；支持亮 / 暗 / 跟随系统主题、移动端适配、可访问表单、字段级校验、站点名称与图标自定义、版本信息弹窗与构建期静态资源内嵌。
 
 ---
@@ -56,11 +56,11 @@
 | --- | --- |
 | ![概览](docs/screenshots/zh/desktop/overview.png) | ![请求日志](docs/screenshots/zh/desktop/logs.png) |
 
-| 订阅 | 后端 |
+| 订阅 | 后端池 |
 | --- | --- |
 | ![订阅](docs/screenshots/zh/desktop/subscriptions.png) | ![后端](docs/screenshots/zh/desktop/backends.png) |
 
-| 设置 | 通知 |
+| 防护与日志 | 告警通知 |
 | --- | --- |
 | ![设置](docs/screenshots/zh/desktop/settings.png) | ![通知](docs/screenshots/zh/desktop/notifications.png) |
 
@@ -68,7 +68,7 @@
 | --- | --- |
 | ![系统](docs/screenshots/zh/desktop/system.png) | ![黑名单](docs/screenshots/zh/desktop/blacklist.png) |
 
-| 登录 | 转换器 |
+| 登录 | 托管转换器 |
 | --- | --- |
 | ![登录](docs/screenshots/zh/desktop/login.png) | ![转换器](docs/screenshots/zh/desktop/converters.png) |
 
@@ -88,7 +88,7 @@
 | --- | --- | --- |
 | ![移动端概览](docs/screenshots/zh/mobile/overview.png) | ![移动端请求日志](docs/screenshots/zh/mobile/logs.png) | ![移动端订阅](docs/screenshots/zh/mobile/subscriptions.png) |
 
-| 后端 | 设置 | 登录 |
+| 后端池 | 防护与日志 | 登录 |
 | --- | --- | --- |
 | ![移动端后端](docs/screenshots/zh/mobile/backends.png) | ![移动端设置](docs/screenshots/zh/mobile/settings.png) | ![移动端登录](docs/screenshots/zh/mobile/login.png) |
 
@@ -116,7 +116,7 @@ docker compose up -d
 - 订阅转换入口：`http://<host>:27100/sub?target=clash&url=...`
 - 管理后台：`http://127.0.0.1:27101/admin/`（默认仅宿主机回环可访问；远程管理推荐 `ssh -L 27101:127.0.0.1:27101 user@server`）
 - 管理密码：未设置 `ADMIN_PASSWORD` 时默认管理密码为 `password`，首次登录后请在「安全与维护 → 管理密码」修改（启动日志与后台会持续提醒）。
-- 首次启动后端列表为空：在「转换器」页安装托管转换器，或在「后端」页添加外部 subconverter / Subgate 后端。
+- 首次启动后端列表为空：在「托管转换器」页安装托管转换器，或在「后端池」页添加外部 subconverter / Subgate 后端。
 
 `docker-compose.yml` 默认以读写（rw）权限挂载本机 Docker socket（`/var/run/docker.sock`），启动后自动检测连接并识别容器网络。挂载 Docker socket 等同宿主机 root 权限，仅应在可信环境使用；不需要时删除该挂载，或改用受限 `docker-socket-proxy` 加固层（`docker-compose.managed.yml`）。完整的 `docker run`、DPanel 部署、环境变量默认值、忘记密码重置与升级方式见 [docs/DEPLOY.md](docs/DEPLOY.md)。
 
