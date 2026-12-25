@@ -68,4 +68,6 @@ export const part26: Record<string, string> = {
     "Repository override (optional)",
   "留空则使用项目内置值":
     "Leave empty to use the built-in value",
+  "开启后请求日志与短链中的订阅地址会隐藏为占位地址，完成验证后恢复显示；这些字段在数据库中始终是密文。":
+    "When enabled, subscription addresses in request logs and short links are replaced by a placeholder until verification completes; these fields stay encrypted at rest.",
 };

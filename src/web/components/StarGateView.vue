@@ -463,6 +463,9 @@ function openVerifyPage() {
             <p class="st-star-note">
               {{ t("开启后只有完成验证的账号才能使用受保护功能；当前受保护功能为空，不会限制任何现有功能。") }}
             </p>
+            <p class="st-star-note">
+              {{ t("开启后请求日志与短链中的订阅地址会隐藏为占位地址，完成验证后恢复显示；这些字段在数据库中始终是密文。") }}
+            </p>
 
             <div class="st-star-effective">
               <div class="st-star-effective-row">
