@@ -55,6 +55,8 @@ import type {
   ShortLinkCreateInput,
   ShortLinkRecord,
   ShortLinkUpdateInput,
+  ProxyCheckRequest,
+  ProxyCheckResult,
   RuntimeSettings,
   StorageCleanupResult,
   TotpSetup,
@@ -223,6 +225,11 @@ export const api = {
   nodeMaskTask: (id: number) => request<NodeMaskTask>(`/api/admin/node-mask/tasks/${id}`),
 
   getSettings: () => request<RuntimeSettings>("/api/admin/settings"),
+  checkProxy: (payload: ProxyCheckRequest) =>
+    request<ProxyCheckResult>("/api/admin/network/proxy-check", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
   regionDiagnostics: () =>
     request<{ entries: RegionDiagnosticEntry[] }>("/api/admin/region-diagnostics"),
   rulePostprocessDefaults: () =>

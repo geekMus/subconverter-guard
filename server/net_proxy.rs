@@ -59,6 +59,53 @@ enum BypassRule {
     Domain(String),
 }
 
+/// 系统环境变量中的代理配置，凭据已脱敏，仅用于后台展示与连通性检测。
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SystemProxyEnv {
+    pub http_proxy: String,
+    pub https_proxy: String,
+    pub all_proxy: String,
+    pub no_proxy: String,
+}
+
+impl SystemProxyEnv {
+    /// 是否至少配置了一个出站代理变量（NO_PROXY 不计）。
+    pub fn detected(&self) -> bool {
+        !self.http_proxy.is_empty() || !self.https_proxy.is_empty() || !self.all_proxy.is_empty()
+    }
+}
+
+/// 读取当前进程可见的系统代理环境变量；大小写两种拼写都识别，凭据会被剔除。
+pub fn system_proxy_env() -> SystemProxyEnv {
+    system_proxy_env_from(|key| std::env::var(key).ok())
+}
+
+fn system_proxy_env_from<F: Fn(&str) -> Option<String>>(lookup: F) -> SystemProxyEnv {
+    fn read<F: Fn(&str) -> Option<String>>(lookup: &F, keys: &[&str], redact: bool) -> String {
+        for key in keys {
+            if let Some(raw) = lookup(key) {
+                let trimmed = raw.trim();
+                if trimmed.is_empty() {
+                    continue;
+                }
+                return if redact {
+                    redact_proxy_credentials(trimmed)
+                } else {
+                    trimmed.to_string()
+                };
+            }
+        }
+        String::new()
+    }
+    SystemProxyEnv {
+        http_proxy: read(&lookup, &["HTTP_PROXY", "http_proxy"], true),
+        https_proxy: read(&lookup, &["HTTPS_PROXY", "https_proxy"], true),
+        all_proxy: read(&lookup, &["ALL_PROXY", "all_proxy"], true),
+        no_proxy: read(&lookup, &["NO_PROXY", "no_proxy"], false),
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum ProxyKind {
     /// 跟随系统环境变量，交给 reqwest 自行读取 HTTP_PROXY / HTTPS_PROXY / ALL_PROXY / NO_PROXY。
@@ -76,17 +123,23 @@ pub struct ResolvedProxy {
 impl ResolvedProxy {
     /// 解析当前出口模式：直连返回 None，系统代理与自定义代理返回对应的出站方案。
     pub fn from_settings(settings: &RuntimeSettings) -> Result<Option<Self>, String> {
-        match normalize_proxy_mode(&settings.proxy_mode)?.as_str() {
+        Self::from_mode(&settings.proxy_mode, &settings.proxy_url, &settings.proxy_bypass)
+    }
+
+    /// 用尚未保存的草稿参数构建出站方案（供网络设置里的「测试连接」使用）。
+    pub fn from_mode(
+        mode: &str,
+        raw_url: &str,
+        raw_bypass: &str,
+    ) -> Result<Option<Self>, String> {
+        match normalize_proxy_mode(mode)?.as_str() {
             PROXY_MODE_SYSTEM => Ok(Some(Self {
                 kind: ProxyKind::System,
                 bypass: Vec::new(),
             })),
             PROXY_MODE_CUSTOM => {
-                let (url, bypass) = normalize_proxy_settings(
-                    PROXY_MODE_CUSTOM,
-                    &settings.proxy_url,
-                    &settings.proxy_bypass,
-                )?;
+                let (url, bypass) =
+                    normalize_proxy_settings(PROXY_MODE_CUSTOM, raw_url, raw_bypass)?;
                 let parsed = Url::parse(&url).map_err(|_| "代理地址格式无效".to_string())?;
                 Ok(Some(Self {
                     kind: ProxyKind::Custom(parsed),
@@ -419,6 +472,25 @@ mod tests {
         assert_eq!(normalize_proxy_mode("proxy").unwrap(), PROXY_MODE_CUSTOM);
         assert_eq!(normalize_proxy_mode("custom").unwrap(), PROXY_MODE_CUSTOM);
         assert!(normalize_proxy_mode("on").is_err());
+    }
+
+    #[test]
+    fn system_proxy_env_detects_variables_and_hides_credentials() {
+        let env = system_proxy_env_from(|key| match key {
+            "HTTP_PROXY" => Some("http://user:pass@127.0.0.1:7890".into()),
+            "https_proxy" => Some("  http://127.0.0.1:7891  ".into()),
+            "NO_PROXY" => Some("localhost,127.0.0.1".into()),
+            _ => None,
+        });
+        assert!(env.detected());
+        assert_eq!(env.http_proxy, "http://127.0.0.1:7890/");
+        assert_eq!(env.https_proxy, "http://127.0.0.1:7891/");
+        assert_eq!(env.all_proxy, "");
+        assert_eq!(env.no_proxy, "localhost,127.0.0.1");
+
+        let empty = system_proxy_env_from(|_| None);
+        assert!(!empty.detected());
+        assert_eq!(empty.http_proxy, "");
     }
 
     #[test]
