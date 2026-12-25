@@ -24,6 +24,7 @@ import { copyToClipboard } from "../web/clipboard";
 import { useCopyFeedback } from "../web/composables/useCopyFeedback";
 import { installProjectAttribution } from "../web/project";
 import LocaleToggle from "../web/components/ui/LocaleToggle.vue";
+import TabPanelTransition from "../web/components/ui/TabPanelTransition.vue";
 import { getRequestedThemePreference, setThemePreference, themePreference } from "../web/theme";
 import PubHelp from "./PubHelp.vue";
 import PubTextarea from "./PubTextarea.vue";
@@ -770,8 +771,10 @@ onMounted(async () => {
       </nav>
 
       <div class="pub-content">
+        <TabPanelTransition>
         <main
           v-if="activeFeature === 'convert'"
+          key="convert"
           id="pub-panel-convert"
           class="pub-workspace"
           role="tabpanel"
@@ -1445,6 +1448,7 @@ onMounted(async () => {
 
         <section
           v-else
+          key="inspect"
           id="pub-panel-inspect"
           class="pub-inspect-panel"
           role="tabpanel"
@@ -1452,6 +1456,7 @@ onMounted(async () => {
         >
           <RuleInspectSection @notify="notify" />
         </section>
+        </TabPanelTransition>
       </div>
 
       <footer v-if="versionProvider || serviceVersion" class="pub-footer" :aria-label="t('站点信息')">

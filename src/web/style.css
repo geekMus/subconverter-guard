@@ -1921,16 +1921,6 @@
     transition: transform var(--st-t) var(--st-ease);
   }
 
-  /* ---------------- 视图切换 ---------------- */
-  .st-view-enter-active,
-  .st-view-leave-active {
-    transition: opacity var(--st-t-fast) var(--st-ease);
-  }
-  .st-view-enter-from,
-  .st-view-leave-to {
-    opacity: 0;
-  }
-
   /* ---------------- 响应式 ---------------- */
   @media (max-width: 1023px) {
     .st-sidebar {

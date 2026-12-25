@@ -67,6 +67,7 @@ import { DEFAULT_SETTINGS } from "../settingsDefaults";
 import BrandMark from "./ui/BrandMark.vue";
 import ConfirmDialog from "./ui/ConfirmDialog.vue";
 import DraftSaveBar from "./ui/DraftSaveBar.vue";
+import TabPanelTransition from "./ui/TabPanelTransition.vue";
 import TagColorPicker from "./ui/TagColorPicker.vue";
 import UiButton from "./ui/UiButton.vue";
 import UiDialog from "./ui/UiDialog.vue";
@@ -3402,8 +3403,10 @@ onMounted(() => {
             </button>
           </div>
 
+          <TabPanelTransition>
           <div
             v-if="importSourceMode === 'file'"
+            key="file"
             id="import-panel-file"
             role="tabpanel"
             aria-labelledby="import-tab-file"
@@ -3434,6 +3437,7 @@ onMounted(() => {
           </div>
           <div
             v-else
+            key="paste"
             id="import-panel-paste"
             role="tabpanel"
             aria-labelledby="import-tab-paste"
@@ -3454,6 +3458,7 @@ onMounted(() => {
               <p class="st-hint">{{ t("支持本页「批量导出」生成的 JSON 备份（最多 4 MB）") }}</p>
             </div>
           </div>
+          </TabPanelTransition>
           <p v-if="importError" class="st-field-error st-import-error" role="alert">{{ importError }}</p>
         </div>
 

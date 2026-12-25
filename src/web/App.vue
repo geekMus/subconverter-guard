@@ -59,6 +59,7 @@ import UiScrollArea from "./components/ui/UiScrollArea.vue";
 import UiButton from "./components/ui/UiButton.vue";
 import ConfirmDialog from "./components/ui/ConfirmDialog.vue";
 import LocaleToggle from "./components/ui/LocaleToggle.vue";
+import TabPanelTransition from "./components/ui/TabPanelTransition.vue";
 import ThemeToggle from "./components/ui/ThemeToggle.vue";
 import VersionDialog from "./components/VersionDialog.vue";
 
@@ -761,6 +762,7 @@ onBeforeUnmount(() => {
       </div>
 
       <UiScrollArea ref="mainRef" as="main" class="st-main" axis="y">
+        <TabPanelTransition>
           <OverviewView
             v-if="activeTab === 'overview'"
             key="overview"
@@ -908,6 +910,7 @@ onBeforeUnmount(() => {
             @config-imported="handleConfigImported"
             @password-changed="usingDefaultPassword = false"
           />
+        </TabPanelTransition>
       </UiScrollArea>
     </div>
 

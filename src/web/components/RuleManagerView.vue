@@ -51,6 +51,7 @@ import { formatTime } from "../format";
 import RulePolicyEditor from "./RulePolicyEditor.vue";
 import ConfirmDialog from "./ui/ConfirmDialog.vue";
 import DraftSaveBar from "./ui/DraftSaveBar.vue";
+import TabPanelTransition from "./ui/TabPanelTransition.vue";
 import UiButton from "./ui/UiButton.vue";
 import UiDialog from "./ui/UiDialog.vue";
 import UiPageLoading from "./ui/UiPageLoading.vue";
@@ -1563,6 +1564,8 @@ onBeforeUnmount(() => {
         </button>
       </nav>
 
+      <TabPanelTransition>
+      <div :key="workspaceTab" class="st-rule-tab-body">
       <template v-if="workspaceTab === 'content'">
         <section class="st-card st-settings-section">
           <header class="st-settings-section-head">
@@ -2143,6 +2146,8 @@ onBeforeUnmount(() => {
           </div>
         </section>
       </template>
+      </div>
+      </TabPanelTransition>
     </template>
 
     <UiDialog
@@ -2389,6 +2394,12 @@ onBeforeUnmount(() => {
 <style scoped>
 .st-rule-page {
   gap: 12px;
+}
+.st-rule-tab-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
 }
 .st-rule-page .st-settings-section-head {
   flex-wrap: wrap;
