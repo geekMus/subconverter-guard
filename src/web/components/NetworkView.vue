@@ -101,9 +101,24 @@ const proxyCheckModeLabel = computed(
     proxyCheckResult.value?.mode ??
     "",
 );
-const proxyCheckEgressIp = computed(
-  () => proxyCheckResult.value?.targets.find((item) => item.egressIp)?.egressIp ?? "",
-);
+const proxyExitLocation = computed(() => {
+  const geo = proxyCheckResult.value?.exit.geo;
+  if (!geo) return "";
+  const parts = [geo.country, geo.region, geo.city].filter(
+    (part): part is string => Boolean(part && part.trim()),
+  );
+  return [...new Set(parts)].join(" · ");
+});
+const proxyExitOperator = computed(() => {
+  const geo = proxyCheckResult.value?.exit.geo;
+  if (!geo) return "";
+  const parts: string[] = [];
+  for (const value of [geo.isp, geo.organization]) {
+    if (value && value.trim() && !parts.includes(value)) parts.push(value);
+  }
+  if (typeof geo.asn === "number") parts.push(`AS${geo.asn}`);
+  return parts.join(" · ");
+});
 const proxyCheckSystemRows = computed(() => {
   const system = proxyCheckResult.value?.system;
   if (!system) return [];
@@ -429,7 +444,7 @@ onMounted(() => {
                 @click="runProxyCheck"
               >
                 <Wifi class="h-3.5 w-3.5" />
-                {{ proxyChecking ? t("测试中…") : t("测试连接") }}
+                {{ proxyChecking ? t("检测中…") : t("检测出口") }}
               </UiButton>
             </div>
 
@@ -439,7 +454,24 @@ onMounted(() => {
                   <p v-if="proxyCheckError" class="st-field-error" role="alert">{{ proxyCheckError }}</p>
                   <template v-else-if="proxyCheckResult">
                     <p class="st-network-check-head">
-                      {{ t("基于当前未保存的设置测试") }} · {{ proxyCheckModeLabel }}
+                      {{ t("出口（使用未保存的设置）") }} · {{ proxyCheckModeLabel }}
+                    </p>
+                    <div v-if="proxyCheckResult.exit.ok" class="st-network-exit">
+                      <span class="st-network-exit-label">{{ t("出口 IP") }}</span>
+                      <strong class="st-network-exit-ip mono">{{ proxyCheckResult.exit.ip }}</strong>
+                      <p v-if="proxyExitLocation" class="st-network-exit-geo">{{ proxyExitLocation }}</p>
+                      <p v-if="proxyExitOperator" class="st-network-exit-isp">{{ proxyExitOperator }}</p>
+                      <p class="st-network-check-meta">
+                        {{
+                          t("来源 {source} · {ms} 毫秒", {
+                            source: proxyCheckResult.exit.source,
+                            ms: proxyCheckResult.exit.elapsedMs,
+                          })
+                        }}
+                      </p>
+                    </div>
+                    <p v-else class="st-field-error" role="alert">
+                      {{ proxyCheckResult.exit.error || t("未能获取出口 IP") }}
                     </p>
                     <div v-if="proxyCheckSystemRows.length" class="st-network-check-env">
                       <div
@@ -453,30 +485,6 @@ onMounted(() => {
                     </div>
                     <p v-else-if="proxyCheckResult.mode === 'system'" class="st-hint">
                       {{ t("未检测到系统代理环境变量") }}
-                    </p>
-                    <ul class="st-network-check-list">
-                      <li
-                        v-for="item in proxyCheckResult.targets"
-                        :key="item.url"
-                        class="st-network-check-row"
-                        :class="item.ok ? 'is-ok' : 'is-fail'"
-                      >
-                        <span class="st-network-check-dot" aria-hidden="true" />
-                        <span class="st-network-check-url mono break-all">{{ item.url }}</span>
-                        <span class="st-network-check-meta">
-                          {{
-                            item.ok
-                              ? t("成功 {status} · {ms} 毫秒", {
-                                  status: item.status ?? 200,
-                                  ms: item.elapsedMs,
-                                })
-                              : t("失败 · {error}", { error: item.error })
-                          }}
-                        </span>
-                      </li>
-                    </ul>
-                    <p v-if="proxyCheckEgressIp" class="st-network-check-ip">
-                      {{ t("出口 IP：{ip}", { ip: proxyCheckEgressIp }) }}
                     </p>
                   </template>
                 </div>
@@ -702,59 +710,47 @@ onMounted(() => {
   color: var(--st-ink-3);
 }
 
-.st-network-check-list {
+.st-network-exit {
   display: grid;
-  gap: 6px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
+  gap: 2px;
+  min-width: 0;
 }
 
-.st-network-check-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
+.st-network-exit-label {
+  color: var(--st-ink-3);
+  font-size: 11.5px;
+  line-height: 1.4;
+}
+
+.st-network-exit-ip {
+  color: var(--st-ink);
+  font-size: 19px;
+  font-weight: 700;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+.st-network-exit-geo {
+  margin: 2px 0 0;
+  color: var(--st-ink);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.45;
+}
+
+.st-network-exit-isp {
+  margin: 0;
+  color: var(--st-ink-3);
   font-size: 12px;
   line-height: 1.5;
-}
-
-.st-network-check-dot {
-  flex: none;
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--st-ink-3);
-}
-
-.st-network-check-row.is-ok .st-network-check-dot {
-  background: var(--st-ok);
-}
-
-.st-network-check-row.is-fail .st-network-check-dot {
-  background: var(--st-danger);
-}
-
-.st-network-check-url {
-  flex: 1 1 auto;
-  min-width: 0;
-  color: var(--st-ink-2);
+  overflow-wrap: anywhere;
 }
 
 .st-network-check-meta {
-  flex: none;
+  margin: 2px 0 0;
   color: var(--st-ink-3);
   font-size: 11.5px;
-}
-
-.st-network-check-row.is-fail .st-network-check-meta {
-  color: var(--st-danger);
-}
-
-.st-network-check-ip {
-  margin: 0;
-  color: var(--st-ink-3);
-  font-size: 11.5px;
+  line-height: 1.5;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -826,12 +822,12 @@ onMounted(() => {
     flex: none;
   }
 
-  .st-network-check-row {
-    flex-wrap: wrap;
+  .st-network-exit-ip {
+    font-size: 16px;
   }
 
   .st-network-check-meta {
-    flex: 1 1 100%;
+    font-size: 11px;
   }
 
   .st-network-scope {

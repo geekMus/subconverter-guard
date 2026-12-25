@@ -543,20 +543,20 @@ export interface ProxyCheckSystemEnv {
   noProxy: string;
 }
 
-export interface ProxyCheckTargetResult {
-  url: string;
+export interface ProxyExitResult {
   ok: boolean;
-  status: number | null;
+  ip: string;
+  source: string;
   elapsedMs: number;
   error: string;
-  egressIp: string;
+  geo?: IpGeoInfo | null;
 }
 
 export interface ProxyCheckResult {
   mode: "system" | "direct" | "proxy";
   system: ProxyCheckSystemEnv;
   systemDetected: boolean;
-  targets: ProxyCheckTargetResult[];
+  exit: ProxyExitResult;
 }
 
 export interface ProxyCheckRequest {

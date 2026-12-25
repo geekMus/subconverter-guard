@@ -1326,14 +1326,12 @@ pub async fn delete_short_link_handler(
     }
 }
 
-const DEFAULT_PROXY_CHECK_TARGETS: [&str; 3] = [
-    "https://www.baidu.com/",
-    "https://www.gstatic.com/generate_204",
-    "https://www.cloudflare.com/cdn-cgi/trace",
-];
-const MAX_PROXY_CHECK_TARGETS: usize = 3;
-const MAX_PROXY_CHECK_TARGET_CHARS: usize = 200;
 const PROXY_CHECK_TIMEOUT_SECS: u64 = 6;
+/// 出口 IP 探测来源：只查公网 IP，不访问业务站点；trace 响应还会携带 Cloudflare 视角的 IP。
+const PROXY_ECHO_SOURCES: [(&str, &str); 2] = [
+    ("cloudflare", "https://www.cloudflare.com/cdn-cgi/trace"),
+    ("ipify", "https://api.ipify.org/"),
+];
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -1344,19 +1342,17 @@ pub struct ProxyCheckRequest {
     proxy_url: String,
     #[serde(default)]
     proxy_bypass: String,
-    #[serde(default)]
-    targets: Vec<String>,
 }
 
 #[derive(Debug, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct ProxyCheckTargetResult {
-    url: String,
+pub struct ProxyExitResult {
     ok: bool,
-    status: Option<u16>,
+    ip: String,
+    source: String,
     elapsed_ms: u64,
     error: String,
-    egress_ip: String,
+    geo: Option<crate::models::IpGeoInfo>,
 }
 
 #[derive(Debug, serde::Serialize)]
@@ -1365,10 +1361,10 @@ pub struct ProxyCheckResponse {
     mode: String,
     system: crate::net_proxy::SystemProxyEnv,
     system_detected: bool,
-    targets: Vec<ProxyCheckTargetResult>,
+    exit: ProxyExitResult,
 }
 
-/// 用尚未保存的代理设置发一次真实出站请求，返回每个目标的连通性、耗时与出口 IP。
+/// 用尚未保存的出口设置查询一次公网出口 IP，并用内置归属地能力给出国家 / 地区 / 城市 / 运营商。
 pub async fn proxy_check(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -1389,14 +1385,10 @@ pub async fn proxy_check(
         Ok(plan) => plan,
         Err(msg) => return err_response(StatusCode::BAD_REQUEST, &msg),
     };
-    let targets = match normalize_proxy_check_targets(&body.targets) {
-        Ok(targets) => targets,
-        Err(msg) => return err_response(StatusCode::BAD_REQUEST, &msg),
-    };
     let builder = reqwest::Client::builder()
-        .redirect(reqwest::redirect::Policy::limited(5))
+        .redirect(reqwest::redirect::Policy::limited(3))
         .timeout(Duration::from_secs(PROXY_CHECK_TIMEOUT_SECS))
-        .pool_max_idle_per_host(4);
+        .pool_max_idle_per_host(2);
     let client = match crate::net_proxy::apply_proxy(builder, plan.as_ref()).build() {
         Ok(client) => client,
         Err(err) => {
@@ -1406,83 +1398,90 @@ pub async fn proxy_check(
             );
         }
     };
-    let mut handles = Vec::new();
-    for target in targets {
-        let client = client.clone();
-        handles.push(tokio::spawn(async move {
-            probe_proxy_target(client, target).await
-        }));
+
+    let mut exit = ProxyExitResult {
+        ok: false,
+        ip: String::new(),
+        source: String::new(),
+        elapsed_ms: 0,
+        error: String::new(),
+        geo: None,
+    };
+    for (source, url) in PROXY_ECHO_SOURCES {
+        let started = std::time::Instant::now();
+        match client.get(url).send().await {
+            Ok(resp) => {
+                let status = resp.status();
+                if !status.is_success() {
+                    exit.elapsed_ms = started.elapsed().as_millis() as u64;
+                    exit.error = if status.as_u16() == 407 {
+                        "代理认证失败（HTTP 407）".to_string()
+                    } else {
+                        format!("请求失败：HTTP {}", status.as_u16())
+                    };
+                    continue;
+                }
+                let body = resp.text().await.unwrap_or_default();
+                let Some(ip) = parse_echo_ip(source, &body) else {
+                    exit.elapsed_ms = started.elapsed().as_millis() as u64;
+                    exit.error = "未获取到出口 IP".to_string();
+                    continue;
+                };
+                let settings = state.get_settings();
+                let geo = state
+                    .geo
+                    .resolve_many(std::slice::from_ref(&ip), &settings.geo_mode, &settings.geo_local_db_path)
+                    .await
+                    .into_iter()
+                    .next();
+                exit = ProxyExitResult {
+                    ok: true,
+                    ip,
+                    source: source.to_string(),
+                    elapsed_ms: started.elapsed().as_millis() as u64,
+                    error: String::new(),
+                    geo,
+                };
+                break;
+            }
+            Err(err) => {
+                exit.elapsed_ms = started.elapsed().as_millis() as u64;
+                exit.error = describe_proxy_check_error(&err);
+            }
+        }
     }
-    let mut results = Vec::new();
-    for handle in handles {
-        results.push(handle.await.unwrap_or_else(|_| ProxyCheckTargetResult {
-            url: String::new(),
-            ok: false,
-            status: None,
-            elapsed_ms: 0,
-            error: "代理检测未完成".into(),
-            egress_ip: String::new(),
-        }));
-    }
+
     audit(
         &state,
         Some(&headers),
         "",
         "settings.proxy_check",
         "network proxy",
-        &format!("mode={} targets={}", mode, results.len()),
+        &format!("mode={} ok={} source={}", mode, exit.ok, exit.source),
     );
     let system = crate::net_proxy::system_proxy_env();
     Json(ProxyCheckResponse {
         mode,
         system_detected: system.detected(),
         system,
-        targets: results,
+        exit,
     })
     .into_response()
 }
 
-async fn probe_proxy_target(client: reqwest::Client, target: String) -> ProxyCheckTargetResult {
-    let started = std::time::Instant::now();
-    let want_body = target.contains("/cdn-cgi/trace");
-    match client.get(&target).send().await {
-        Ok(resp) => {
-            let status = resp.status();
-            let egress_ip = if want_body {
-                resp.text()
-                    .await
-                    .map(|body| parse_egress_ip(&body))
-                    .unwrap_or_default()
-            } else {
-                String::new()
-            };
-            let code = status.as_u16();
-            let ok = status.is_success();
-            let error = if ok {
-                String::new()
-            } else if code == 407 {
-                "代理认证失败（HTTP 407）".to_string()
-            } else {
-                format!("HTTP {}", code)
-            };
-            ProxyCheckTargetResult {
-                url: target,
-                ok,
-                status: Some(code),
-                elapsed_ms: started.elapsed().as_millis() as u64,
-                error,
-                egress_ip,
-            }
-        }
-        Err(err) => ProxyCheckTargetResult {
-            url: target,
-            ok: false,
-            status: None,
-            elapsed_ms: started.elapsed().as_millis() as u64,
-            error: describe_proxy_check_error(&err),
-            egress_ip: String::new(),
-        },
-    }
+fn parse_echo_ip(source: &str, body: &str) -> Option<String> {
+    let candidate = if source == "cloudflare" {
+        body.lines()
+            .find_map(|line| line.trim().strip_prefix("ip="))
+            .map(str::trim)
+            .unwrap_or("")
+    } else {
+        body.trim()
+    };
+    candidate
+        .parse::<std::net::IpAddr>()
+        .ok()
+        .map(|ip| ip.to_string())
 }
 
 fn describe_proxy_check_error(err: &reqwest::Error) -> String {
@@ -1492,55 +1491,7 @@ fn describe_proxy_check_error(err: &reqwest::Error) -> String {
     if err.is_connect() {
         return "无法连接代理或目标".into();
     }
-    if err.is_redirect() {
-        return "重定向次数过多".into();
-    }
     format!("请求失败：{}", err)
-}
-
-fn normalize_proxy_check_targets(raw: &[String]) -> Result<Vec<String>, String> {
-    let mut targets = Vec::new();
-    for item in raw {
-        let trimmed = item.trim();
-        if trimmed.is_empty() {
-            continue;
-        }
-        if trimmed.chars().count() > MAX_PROXY_CHECK_TARGET_CHARS {
-            return Err("测试目标地址过长".into());
-        }
-        let invalid = || {
-            "测试目标地址无效（仅支持 http / https，且不能包含认证信息）".to_string()
-        };
-        let url = url::Url::parse(trimmed).map_err(|_| invalid())?;
-        let scheme = url.scheme().to_ascii_lowercase();
-        if !matches!(scheme.as_str(), "http" | "https") {
-            return Err(invalid());
-        }
-        if url.host_str().map(str::is_empty).unwrap_or(true)
-            || !url.username().is_empty()
-            || url.password().is_some()
-        {
-            return Err(invalid());
-        }
-        targets.push(url.to_string());
-        if targets.len() > MAX_PROXY_CHECK_TARGETS {
-            return Err("最多只能添加 3 个测试目标".into());
-        }
-    }
-    if targets.is_empty() {
-        return Ok(DEFAULT_PROXY_CHECK_TARGETS
-            .iter()
-            .map(|target| target.to_string())
-            .collect());
-    }
-    Ok(targets)
-}
-
-fn parse_egress_ip(body: &str) -> String {
-    body.lines()
-        .find_map(|line| line.trim().strip_prefix("ip="))
-        .map(|value| value.trim().to_string())
-        .unwrap_or_default()
 }
 
 pub async fn get_settings(State(state): State<AppState>, headers: HeaderMap) -> Response {
@@ -2742,7 +2693,21 @@ pub async fn metrics(State(state): State<AppState>, headers: HeaderMap) -> Respo
 
 #[cfg(test)]
 mod tests {
-    use super::{metrics_label, sanitize_brand_icon, sanitize_brand_name};
+    use super::{metrics_label, parse_echo_ip, sanitize_brand_icon, sanitize_brand_name};
+
+    #[test]
+    fn proxy_echo_ip_parses_trace_and_plain_text() {
+        assert_eq!(
+            parse_echo_ip("cloudflare", "fl=1\nip=203.0.113.7\nts=1\n").as_deref(),
+            Some("203.0.113.7")
+        );
+        assert_eq!(
+            parse_echo_ip("ipify", " 198.51.100.9 \n").as_deref(),
+            Some("198.51.100.9")
+        );
+        assert!(parse_echo_ip("ipify", "not-an-ip").is_none());
+        assert!(parse_echo_ip("cloudflare", "fl=1\n").is_none());
+    }
 
     #[test]
     fn prometheus_labels_escape_special_characters() {

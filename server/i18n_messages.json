@@ -3264,8 +3264,8 @@
     "en": "Failed to create the proxy check client: {}"
   },
   {
-    "zh": "代理检测未完成",
-    "en": "The proxy check did not complete"
+    "zh": "未获取到出口 IP",
+    "en": "Could not read the exit IP"
   },
   {
     "zh": "代理认证失败（HTTP 407）",
@@ -3280,24 +3280,12 @@
     "en": "Cannot connect to the proxy or the target"
   },
   {
-    "zh": "重定向次数过多",
-    "en": "Too many redirects"
-  },
-  {
     "zh": "请求失败：{}",
     "en": "Request failed: {}"
   },
   {
-    "zh": "测试目标地址过长",
-    "en": "The test target URL is too long"
-  },
-  {
-    "zh": "测试目标地址无效（仅支持 http / https，且不能包含认证信息）",
-    "en": "Invalid test target URL (only http / https without credentials are supported)"
-  },
-  {
-    "zh": "最多只能添加 3 个测试目标",
-    "en": "At most 3 test targets are allowed"
+    "zh": "请求失败：HTTP {}",
+    "en": "Request failed: HTTP {}"
   },
   {
     "zh": "代理地址不能超过 {} 个字符",

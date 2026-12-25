@@ -7196,72 +7196,12 @@ rules:
     }
 
     #[tokio::test]
-    async fn proxy_check_reports_target_status_through_custom_proxy() {
-        use tokio::io::{AsyncReadExt, AsyncWriteExt};
-
-        let (_state, _public_base, admin_base, client) = test_admin_state().await;
-        let auth = |req: reqwest::RequestBuilder| req.bearer_auth("test-admin-secret");
-        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let proxy_addr = listener.local_addr().unwrap();
-        let proxy_task = tokio::spawn(async move {
-            let (mut stream, _) = listener.accept().await.unwrap();
-            let mut buf = Vec::new();
-            let mut chunk = [0_u8; 512];
-            loop {
-                let read = stream.read(&mut chunk).await.unwrap();
-                if read == 0 {
-                    break;
-                }
-                buf.extend_from_slice(&chunk[..read]);
-                if buf.windows(4).any(|window| window == b"\r\n\r\n") {
-                    break;
-                }
-            }
-            let request = String::from_utf8_lossy(&buf).to_string();
-            stream
-                .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
-                .await
-                .unwrap();
-            request
-        });
-
-        let body = json!({
-            "proxyMode": "proxy",
-            "proxyUrl": format!("http://{proxy_addr}"),
-            "proxyBypass": "",
-            "targets": ["http://proxy-check.test/probe"],
-        });
-        let response = auth(
-            client.post(format!("{admin_base}/api/admin/network/proxy-check")),
-        )
-        .json(&body)
-        .send()
-        .await
-        .unwrap();
-        assert_eq!(response.status(), StatusCode::OK);
-        let result: serde_json::Value = response.json().await.unwrap();
-        let request = proxy_task.await.unwrap();
-        assert!(
-            request.starts_with("GET http://proxy-check.test/probe"),
-            "unexpected proxy request line: {request}"
-        );
-        assert_eq!(result["mode"], "proxy");
-        assert_eq!(result["targets"][0]["ok"], true);
-        assert_eq!(result["targets"][0]["status"], 200);
-        assert!(result["targets"][0]["elapsedMs"].is_number());
-        assert!(result["systemDetected"].is_boolean());
-    }
-
-    #[tokio::test]
-    async fn proxy_check_rejects_invalid_mode_and_targets() {
+    async fn proxy_check_validates_mode_and_settings() {
         let (_state, _public_base, admin_base, client) = test_admin_state().await;
         let auth = |req: reqwest::RequestBuilder| req.bearer_auth("test-admin-secret");
         for body in [
             json!({ "proxyMode": "toggle" }),
             json!({ "proxyMode": "proxy", "proxyUrl": "" }),
-            json!({ "proxyMode": "direct", "targets": ["ftp://example.test/"] }),
-            json!({ "proxyMode": "direct", "targets": ["http://user:pass@example.test/"] }),
-            json!({ "proxyMode": "direct", "targets": ["http://a.test/", "http://b.test/", "http://c.test/", "http://d.test/"] }),
         ] {
             let response = auth(
                 client.post(format!("{admin_base}/api/admin/network/proxy-check")),
@@ -7272,6 +7212,13 @@ rules:
             .unwrap();
             assert_eq!(response.status(), StatusCode::BAD_REQUEST, "body={body}");
         }
+        let unauthorized = client
+            .post(format!("{admin_base}/api/admin/network/proxy-check"))
+            .json(&json!({ "proxyMode": "direct" }))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(unauthorized.status(), StatusCode::UNAUTHORIZED);
     }
 
     #[tokio::test]

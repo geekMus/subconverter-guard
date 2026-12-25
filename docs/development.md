@@ -110,7 +110,7 @@ Dockerfile / docker-compose*.yml  多架构（amd64 / arm64）镜像与双端口
 
 | 主题 | 位置与要点 |
 | --- | --- |
-| 网络代理 | `server/net_proxy.rs`：`proxyMode`（`system` / `direct` / `proxy`）决定出站，`ResolvedProxy::from_mode` + `apply_proxy` 供启动、保存与检测复用；`POST /api/admin/network/proxy-check` 用草稿参数并发探测（默认百度 / gstatic 204 / Cloudflare trace，最多 3 个目标），返回状态、耗时、错误、出口 IP 与系统代理环境变量；回环 / 内网 / Docker 始终直连 |
+| 网络代理 | `server/net_proxy.rs`：`proxyMode`（`system` / `direct` / `proxy`）决定出站，`ResolvedProxy::from_mode` + `apply_proxy` 供启动、保存与检测复用；`POST /api/admin/network/proxy-check` 用草稿参数访问固定 IP 回显服务（Cloudflare trace → ipify 回退），只返回公网出口 IP、来源、耗时、错误与内置归属地结果（国家 / 地区 / 城市 / 运营商 / ASN），同时返回系统代理环境变量，不探测业务站点；回环 / 内网 / Docker 始终直连 |
 | 规则中心 | `server/rule_center.rs` + `server/rule_center_keywords.json`：INI 解析与动态渲染、校验、Clash 预览与路由测试、规则 CRUD / 发布、统一检验引擎；规则持久化在 settings `dynamicRules`，默认规则 `subgate-default` 可编辑可删除；发布规则走 `/__sg/rules/<id>.ini`（ETag + 304），名称上限 200 |
 | 规则前端 | `RuleManagerView.vue`（四个标签：规则内容 / 动态能力 / 校验 / 预览）、`RulePolicyEditor.vue`、`RuleInspectView.vue`；报告组件 `rule-inspect/RuleInspectWorkbench.vue`、`RuleInspectReport.vue`、`RuleInspectReportDialog.vue`、`rule-inspect.css`，后台与公开页共用；移动端报告弹窗为带 12px 边距的近满屏弹窗 |
 | 地区策略 | `server/regions.json` + `regions.rs`（ISO 3166-1 250 条词表）、`region_policy.rs`（地区组重建、选择器策略、幂等）、`node_geo.rs`（DNS 与归属地补位、2 秒预算）；诊断仅保存在内存队列（≤24 条） |
