@@ -30,7 +30,6 @@ import {
   Network,
   RefreshCw,
   Rss,
-  ScanSearch,
   ScrollText,
   Server,
   Shield,
@@ -85,7 +84,6 @@ const PublicPageView = lazyView(() => import("./components/PublicPageView.vue"))
 const AnnouncementsView = lazyView(() => import("./components/AnnouncementsView.vue"));
 const SettingsView = lazyView(() => import("./components/SettingsView.vue"));
 const RuleManagerView = lazyView(() => import("./components/RuleManagerView.vue"));
-const RuleInspectView = lazyView(() => import("./components/RuleInspectView.vue"));
 const SystemView = lazyView(() => import("./components/SystemView.vue"));
 
 type TabKey =
@@ -100,7 +98,6 @@ type TabKey =
   | "backends"
   | "converters"
   | "rules"
-  | "inspect"
   | "public"
   | "notices"
   | "network"
@@ -129,7 +126,6 @@ const NAV_ITEMS = computed<NavItem[]>(() => [
   { key: "backends", label: t("后端池"), group: t("转换"), icon: Server },
   { key: "converters", label: t("托管转换器"), group: t("转换"), icon: Boxes },
   { key: "rules", label: t("规则管理"), group: t("转换"), icon: ListFilter },
-  { key: "inspect", label: t("规则检验"), group: t("转换"), icon: ScanSearch },
   { key: "settings", label: t("防护与日志"), group: t("安全"), icon: Zap },
   { key: "blacklist", label: t("黑名单"), group: t("安全"), icon: ShieldBan },
   { key: "nodemask", label: t("节点脱敏"), group: t("安全"), icon: ShieldCheck },
@@ -165,7 +161,6 @@ const TAB_KEYS: TabKey[] = [
   "backends",
   "converters",
   "rules",
-  "inspect",
   "settings",
   "blacklist",
   "nodemask",
@@ -182,16 +177,7 @@ function readTabFromHash(): TabKey {
 }
 
 const activeTab = ref<TabKey>(readTabFromHash());
-const inspectFocusRuleId = ref("");
 const pendingRuleFork = ref<import("./components/rule-manager/ruleStudio").RuleForkPayload | null>(null);
-
-function openInspectTab(ruleId: string) {
-  inspectFocusRuleId.value = "";
-  selectTab("inspect");
-  void nextTick(() => {
-    inspectFocusRuleId.value = ruleId;
-  });
-}
 
 function handleForkRule(payload: import("./components/rule-manager/ruleStudio").RuleForkPayload) {
   pendingRuleFork.value = payload;
@@ -870,18 +856,7 @@ onBeforeUnmount(() => {
             @fork-consumed="pendingRuleFork = null"
             @notify="notify"
             @dirty-change="dirtyHandler('rules')"
-            @open-inspect="openInspectTab"
             @open-public="selectTab('public')"
-          />
-
-          <RuleInspectView
-            v-else-if="activeTab === 'inspect'"
-            key="inspect"
-            :focus-rule-id="inspectFocusRuleId"
-            @notify="notify"
-            @open-rules="selectTab('rules')"
-            @fork-rule="handleForkRule"
-            @focus-consumed="inspectFocusRuleId = ''"
           />
 
           <NetworkView

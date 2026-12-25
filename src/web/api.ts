@@ -328,10 +328,6 @@ export const api = {
       `/api/admin/rules/${encodeURIComponent(id)}`,
       { method: "DELETE" },
     ),
-  inspectRuleSources: () =>
-    request<{ targets: import("@shared/types").RuleInspectTarget[] }>(
-      "/api/admin/rules/inspect/sources",
-    ),
   inspectRule: (input: { ruleId?: string; url?: string; content?: string; name?: string }) =>
     request<RuleInspection>("/api/admin/rules/inspect", {
       method: "POST",

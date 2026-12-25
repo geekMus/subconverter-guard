@@ -79,7 +79,6 @@ const props = withDefaults(
 const emit = defineEmits<{
   notify: [msg: string, tone?: "ok" | "err"];
   dirtyChange: [dirty: boolean, count: number];
-  openInspect: [ruleId: string];
   openPublic: [];
   forkConsumed: [];
 }>();
