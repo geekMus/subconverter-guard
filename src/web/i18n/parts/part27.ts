@@ -151,5 +151,4 @@ export const part27: Record<string, string> = {
   "默认目标类型": "Default target type",
   "规则列表": "Rule list",
   "保存模板": "Save template",
-  "放置于此": "Drop here",
 };

@@ -28,8 +28,7 @@ import {
   type EditableTemplatePack,
   type TemplateTargetHint,
 } from "./useRuleTemplates";
-import { useDragAutoScroll } from "./useDragAutoScroll";
-import { computeInsertSlot, slotToMoveIndex } from "./dragPlaceholder";
+import { moveItemForPreview, useSortableDrag } from "./useSortableDrag";
 import type { GroupFilterKey } from "./RuleGroupSidebar.vue";
 import UiButton from "../ui/UiButton.vue";
 import UiDialog from "../ui/UiDialog.vue";
@@ -229,131 +228,32 @@ function defaultAddTarget(): string {
 }
 
 // ---------------------------------------------------------------------------
-// Drag reorder (HTML5 + Pointer for touch devices)
+// Drag reorder (unified Pointer Events: lifted card + live ghost echo)
 // ---------------------------------------------------------------------------
 
 const entryScrollRef = ref<HTMLElement | null>(null);
-const dragIndex = ref<number | null>(null);
-const dropInsertSlot = ref<number | null>(null);
-const dragGhostHeight = ref(72);
 
-const draggedEntry = computed(() =>
-  dragIndex.value !== null ? props.entries[dragIndex.value] ?? null : null,
-);
-
-const draggedVisibleIdx = computed(() => {
-  if (dragIndex.value === null) return null;
-  const pos = filteredEntries.value.findIndex((item) => item.index === dragIndex.value);
-  return pos >= 0 ? pos : null;
-});
-
-function showPlaceholderAt(slot: number): boolean {
-  if (dragIndex.value === null || dropInsertSlot.value !== slot) return false;
-  const fromVis = draggedVisibleIdx.value;
-  if (fromVis !== null && (slot === fromVis || slot === fromVis + 1)) return false;
-  return true;
-}
-
-function updateEntryDropByY(clientY: number) {
-  if (dragIndex.value === null) return;
-  const visible = filteredEntries.value;
-  if (!visible.length) return;
-  const elements = visible.map(({ entry, index }) => ({
-    index,
-    el: entryRowRefs.get(entry.id) ?? null,
-  }));
-  const currentVisibleSlot =
-    dropInsertSlot.value !== null && showPlaceholderAt(dropInsertSlot.value)
-      ? dropInsertSlot.value
-      : null;
-  dropInsertSlot.value = computeInsertSlot(
-    elements,
-    clientY,
-    currentVisibleSlot,
-    dragGhostHeight.value + 10,
-  );
-}
-
-const entryAutoScroll = useDragAutoScroll({
+const entryDrag = useSortableDrag({
   getContainer: () => entryScrollRef.value,
-  onScrollTick: (clientY) => updateEntryDropByY(clientY),
+  getItemElement: (origIndex) => {
+    const entry = props.entries[origIndex];
+    return entry ? entryRowRefs.get(entry.id) ?? null : null;
+  },
+  getItemCount: () => props.entries.length,
+  onCommit: (from, to) => emit("moveEntry", from, to),
   edgePx: 76,
   maxSpeedPx: 22,
 });
 
-function captureEntryGhostHeight(index: number) {
-  const entry = props.entries[index];
-  const el = entry ? entryRowRefs.get(entry.id) : null;
-  if (el) {
-    dragGhostHeight.value = Math.min(104, Math.max(54, Math.round(el.getBoundingClientRect().height)));
-  }
-}
+const displayedEntries = computed(() =>
+  canDrag.value
+    ? moveItemForPreview(filteredEntries.value, entryDrag.dragFrom.value, entryDrag.dragTo.value)
+    : filteredEntries.value,
+);
 
-function commitEntryDrop() {
-  const from = dragIndex.value;
-  const slot = dropInsertSlot.value;
-  entryAutoScroll.stop();
-  dragIndex.value = null;
-  dropInsertSlot.value = null;
-  if (from === null || slot === null) return;
-  const to = slotToMoveIndex(from, slot);
-  if (to !== from) emit("moveEntry", from, to);
-}
-
-function onDragStart(index: number, event: DragEvent) {
+function onEntryHandlePointerDown(index: number, event: PointerEvent) {
   if (!canDrag.value) return;
-  captureEntryGhostHeight(index);
-  dragIndex.value = index;
-  dropInsertSlot.value = index;
-  if (event.dataTransfer) {
-    event.dataTransfer.effectAllowed = "move";
-    event.dataTransfer.setData("text/plain", String(index));
-  }
-  entryAutoScroll.start(event.clientY, true);
-}
-
-function onScrollDragOver(event: DragEvent) {
-  if (!canDrag.value || dragIndex.value === null) return;
-  event.preventDefault();
-  entryAutoScroll.update(event.clientY);
-  updateEntryDropByY(event.clientY);
-}
-
-function onScrollDrop(event: DragEvent) {
-  if (!canDrag.value || dragIndex.value === null) return;
-  event.preventDefault();
-  commitEntryDrop();
-}
-
-function onDragEnd() {
-  entryAutoScroll.stop();
-  dragIndex.value = null;
-  dropInsertSlot.value = null;
-}
-
-let activePointerId: number | null = null;
-function onHandlePointerDown(index: number, event: PointerEvent) {
-  if (!canDrag.value || event.pointerType === "mouse") return;
-  event.preventDefault();
-  activePointerId = event.pointerId;
-  captureEntryGhostHeight(index);
-  dragIndex.value = index;
-  dropInsertSlot.value = index;
-  const target = event.currentTarget as HTMLElement | null;
-  target?.setPointerCapture?.(event.pointerId);
-  entryAutoScroll.start(event.clientY, false);
-}
-
-function onHandlePointerMove(event: PointerEvent) {
-  if (activePointerId !== event.pointerId || dragIndex.value === null) return;
-  entryAutoScroll.update(event.clientY);
-  updateEntryDropByY(event.clientY);
-}
-
-function onHandlePointerUp(event: PointerEvent) {
-  if (activePointerId !== event.pointerId) return;
-  activePointerId = null;
-  commitEntryDrop();
+  entryDrag.startDrag(index, event);
 }
 
 // ---------------------------------------------------------------------------
@@ -654,12 +554,7 @@ function handleRestoreAllPresets() {
       </div>
     </div>
 
-    <div
-      ref="entryScrollRef"
-      class="sg-entry-scroll"
-      @dragover="onScrollDragOver"
-      @drop="onScrollDrop"
-    >
+    <div ref="entryScrollRef" class="sg-entry-scroll">
       <div v-if="!disabled && filteredEntries.length" class="sg-entry-head-row">
         <label class="sg-select-all">
           <input type="checkbox" :checked="allVisibleSelected" @change="toggleSelectAll" />
@@ -740,41 +635,26 @@ function handleRestoreAllPresets() {
         </article>
       </div>
 
-      <div v-if="filteredEntries.length" class="sg-entries-list">
-        <template v-for="({ entry, index }, visIdx) in filteredEntries" :key="entry.id">
-          <div
-            v-if="showPlaceholderAt(visIdx)"
-            class="sg-drop-placeholder"
-            :style="{ minHeight: dragGhostHeight + 'px' }"
-            aria-hidden="true"
-          >
-            <span class="sg-drop-placeholder-text mono">
-              {{ draggedEntry?.value || t("放置于此") }}
-            </span>
-          </div>
-          <article
-            :ref="(el) => setEntryRef(entry.id, el)"
-            class="sg-rule-card"
-            :class="{
-              'is-disabled': !entry.enabled,
-              'is-invalid': Boolean(firstIssue(entry.id)),
-              'is-highlight': highlightedEntryId === entry.id,
-              'is-dragging': dragIndex === index,
-            }"
-            :draggable="canDrag"
-            @dragstart="onDragStart(index, $event)"
-            @dragend="onDragEnd"
-          >
+      <div v-if="displayedEntries.length" class="sg-entries-list">
+        <article
+          v-for="{ entry, index } in displayedEntries"
+          :key="entry.id"
+          :ref="(el) => setEntryRef(entry.id, el)"
+          class="sg-rule-card"
+          :class="{
+            'is-disabled': !entry.enabled,
+            'is-invalid': Boolean(firstIssue(entry.id)),
+            'is-highlight': highlightedEntryId === entry.id,
+            'is-drag-ghost': entryDrag.dragFrom.value === index,
+          }"
+        >
           <div class="sg-rule-card-top">
             <span
               v-if="canDrag"
               class="sg-drag-handle"
               :title="t('拖拽调整顺序')"
               :aria-label="t('拖拽调整顺序')"
-              @pointerdown="onHandlePointerDown(index, $event)"
-              @pointermove="onHandlePointerMove"
-              @pointerup="onHandlePointerUp"
-              @pointercancel="onHandlePointerUp"
+              @pointerdown="onEntryHandlePointerDown(index, $event)"
             >
               <GripVertical class="h-4 w-4" />
             </span>
@@ -839,18 +719,7 @@ function handleRestoreAllPresets() {
               </button>
             </div>
           </div>
-          </article>
-        </template>
-        <div
-          v-if="showPlaceholderAt(filteredEntries.length)"
-          class="sg-drop-placeholder"
-          :style="{ minHeight: dragGhostHeight + 'px' }"
-          aria-hidden="true"
-        >
-          <span class="sg-drop-placeholder-text mono">
-            {{ draggedEntry?.value || t("放置于此") }}
-          </span>
-        </div>
+        </article>
       </div>
     </div>
 
@@ -1265,31 +1134,12 @@ function handleRestoreAllPresets() {
   box-shadow: 0 0 0 2px var(--st-brand-soft);
 }
 
-.sg-rule-card.is-dragging {
-  opacity: 0.35;
-}
-
-.sg-drop-placeholder {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-  padding: 10px 14px;
-  border-radius: var(--st-r-lg);
-  border: 1.5px dashed var(--st-brand-line);
-  background: color-mix(in srgb, var(--st-brand) 9%, transparent);
-  pointer-events: none;
-  transition: opacity var(--st-t-fast) var(--st-ease);
-}
-
-.sg-drop-placeholder-text {
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: 12px;
-  color: var(--st-brand-text);
-  opacity: 0.7;
+.sg-rule-card.is-drag-ghost {
+  opacity: 0.34;
+  border-style: dashed;
+  border-color: var(--st-brand-line);
+  background: color-mix(in srgb, var(--st-brand) 6%, var(--st-bg));
+  filter: saturate(0.65);
 }
 
 .sg-rule-card-top {
