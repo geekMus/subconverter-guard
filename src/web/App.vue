@@ -138,7 +138,6 @@ const NAV_ITEMS = computed<NavItem[]>(() => [
   { key: "nodemask", label: t("节点脱敏"), group: t("安全"), icon: ShieldCheck },
   { key: "network", label: t("网络设置"), group: t("系统"), icon: Network },
   { key: "public", label: t("公开服务配置"), group: t("系统"), icon: Globe },
-  { key: "notices", label: t("公告"), group: t("系统"), icon: Megaphone },
   { key: "shortlinks", label: t("短链管理"), group: t("系统"), icon: Link2 },
   { key: "notifications", label: t("告警通知"), group: t("系统"), icon: Bell },
   { key: "system", label: t("安全与维护"), group: t("系统"), icon: Wrench },

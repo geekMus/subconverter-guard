@@ -1714,10 +1714,6 @@ async fn public_converter_config(State(state): State<AppState>) -> Response {
             "defaultTtlDays": settings.short_link_default_ttl_days,
             "slidingRenewal": settings.short_link_sliding_renewal,
         },
-        "announcements": crate::models::active_public_announcements(
-            &settings.announcements,
-            now_ms(),
-        ),
         "remoteConfigs": remote_configs,
         "defaultRemoteConfig": default_remote_config,
     }))
@@ -6575,7 +6571,7 @@ rules:
         assert!(items[0]["updatedAt"].as_i64().unwrap() > 0);
         assert_eq!(state.get_settings().announcements.len(), 3);
 
-        // 公开引导配置只输出启用且在展示时间窗内的公告。
+        // 公告能力已下线：公开引导配置不再下发公告。
         let public_config: serde_json::Value = client
             .get(format!("{public_base}/api/public/config"))
             .send()
@@ -6584,15 +6580,7 @@ rules:
             .json()
             .await
             .unwrap();
-        let published = public_config["announcements"].as_array().unwrap();
-        assert_eq!(published.len(), 1);
-        assert_eq!(published[0]["id"], "maint");
-        assert_eq!(published[0]["title"], "维护通知");
-        assert_eq!(published[0]["level"], "warning");
-        assert_eq!(published[0]["dismissible"], true);
-        assert_eq!(published[0]["endsAt"], json!(now + 3_600_000));
-        assert_eq!(published[0]["revision"].as_str().unwrap().len(), 16);
-        assert!(published[0].get("startAt").is_none());
+        assert!(public_config.get("announcements").is_none());
 
         for bad in [
             json!({ "title": "级别无效", "content": "x", "level": "urgent" }),
