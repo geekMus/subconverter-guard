@@ -1607,6 +1607,22 @@
     align-items: center;
     gap: 8px;
   }
+  .st-conv-top {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+  }
+  .st-conv-top .st-stats-card {
+    flex: 1 1 520px;
+  }
+  .st-conv-top-actions {
+    display: flex;
+    flex: 0 0 auto;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+  }
   .st-auto-grid {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
@@ -3142,6 +3158,16 @@
     font-size: 11px;
     line-height: 1.5;
   }
+  .st-docker-gate-guide {
+    padding-top: 12px;
+    border-top: 1px dashed var(--st-zone-line);
+  }
+  .st-docker-gate-guide-title {
+    margin: 0 0 8px;
+    color: var(--st-zone-ink);
+    font-size: 12px;
+    font-weight: 600;
+  }
   .st-docker-gate-arrow {
     display: inline-flex;
     align-items: center;
@@ -3153,7 +3179,7 @@
   @media (min-width: 1280px) {
     .st-docker-gate-steps {
       display: grid;
-      grid-template-columns: minmax(0, 1.55fr) auto minmax(0, 1fr) auto minmax(0, 1fr);
+      grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) auto minmax(0, 1fr);
       align-items: stretch;
       gap: 10px;
     }

@@ -57,7 +57,7 @@ export const part05: Record<string, string> = {
   "点击将该域名加入黑名单": "Click to add this domain to the blacklist",
   "点击切换下方详情，最多显示最近 50 条": "Click to switch the details below; shows up to the latest 50 requests",
   "点击修改颜色": "Click to change color",
-  "点击右上角「安装转换器」，选择转换器、镜像和 Docker 网络后会自动部署。": "Click \"Install Converter\" in the top-right corner, then choose a converter, image, and Docker network to deploy automatically.",
+  "点击「安装转换器」，选择转换器、镜像和 Docker 网络后会自动部署。": "Click \"Install Converter\" and choose a converter, image, and Docker network to deploy automatically.",
   "点击域名加入黑名单": "Click a domain to add it to the blacklist",
   "点击暂停实时更新": "Click to pause live updates",
   "调整分组顺序": "Reorder groups",
