@@ -320,7 +320,7 @@ function openVerifyPage() {
               <span class="st-head-icon st-head-icon--blue"><Github class="h-3.5 w-3.5" /></span>
               <div>
                 <h3>{{ t("验证状态") }}</h3>
-                <p>{{ t("使用 GitHub 账号验证是否已为项目点亮 Star，验证结果只保存在本次后台会话中，24 小时后自动失效。") }}</p>
+                <p>{{ t("验证一次即可长期使用；Star 状态每天复核一次，取消 Star 后受保护功能会重新受限。") }}</p>
               </div>
             </div>
           </header>

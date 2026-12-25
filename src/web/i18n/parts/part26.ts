@@ -19,8 +19,8 @@ export const part26: Record<string, string> = {
   "加载 Star 验证状态失败：{reason}": "Failed to load star verification status: {reason}",
   "操作失败：{error}": "Action failed: {error}",
   "验证状态": "Verification status",
-  "使用 GitHub 账号验证是否已为项目点亮 Star，验证结果只保存在本次后台会话中，24 小时后自动失效。":
-    "Verify with your GitHub account that you starred the project. The result lives only in this admin session and expires after 24 hours.",
+  "验证一次即可长期使用；Star 状态每天复核一次，取消 Star 后受保护功能会重新受限。":
+    "Verify once and keep access; the star status is rechecked daily, and protected features are limited again if the star is removed.",
   "仓库作者自动豁免": "Repository owner exempt",
   "已 Star": "Starred",
   "尚未 Star": "Not starred yet",

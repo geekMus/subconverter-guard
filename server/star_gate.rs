@@ -27,8 +27,10 @@ use crate::db::now_ms;
 
 /// 保存 Star 验证会话的 Cookie 名。
 pub const STAR_COOKIE: &str = "sg_star";
-/// 验证会话有效期：24 小时。进程重启或会话过期后需要重新走一次 Device Flow。
-pub const SESSION_TTL_MS: i64 = 24 * 60 * 60 * 1000;
+/// 验证会话有效期：一年。验证成功一次即可长期使用，不需要反复登录。
+pub const SESSION_TTL_MS: i64 = 365 * 24 * 60 * 60 * 1000;
+/// Star 状态复核间隔：每天一次；取消 Star 后功能重新受限。
+const STAR_RECHECK_MS: i64 = 24 * 60 * 60 * 1000;
 /// 仓库 owner 缓存时间：10 分钟，避免每次状态刷新都请求 GitHub API。
 const OWNER_CACHE_TTL_MS: i64 = 10 * 60 * 1000;
 const HTTP_TIMEOUT_SECS: u64 = 15;
@@ -665,7 +667,48 @@ pub async fn status_handler(State(state): State<AppState>, headers: HeaderMap) -
     if let Some(response) = crate::admin::require_auth(&headers, &state) {
         return response;
     }
+    // 验证结果长期有效，但 Star 状态每天复核一次：取消 Star 后功能立即恢复限制。
+    if let Some(session) = build_status(&state, &headers).session
+        && now_ms() - session.verified_at >= STAR_RECHECK_MS
+        && let Some(session_id) = star_cookie_token(&headers)
+        && let Some(token) = state.star.session_token(&session_id)
+    {
+        revalidate_session(&state, &session_id, &token).await;
+    }
     Json(build_status(&state, &headers)).into_response()
+}
+
+/// 用已保存的 GitHub 令牌重新确认 Star 状态；授权失效时清空会话，网络错误时保留原状态。
+async fn revalidate_session(state: &AppState, session_id: &str, token: &str) {
+    let settings = state.get_settings();
+    let Some((repo, _)) = resolved_repo(&settings.star_gate, &state.config) else {
+        return;
+    };
+    let cached_owner = state.star.cached_owner(&repo);
+    match verify_identity(
+        &state.http.current(),
+        &repo,
+        cached_owner.as_deref(),
+        token,
+        now_ms(),
+    )
+    .await
+    {
+        Ok(outcome) => {
+            state.star.cache_owner(&repo, &outcome.owner);
+            state.star.update_session(session_id, outcome.view);
+            crate::admin::audit(
+                state,
+                None,
+                "",
+                "star_revalidate",
+                "star_gate",
+                "已按每日计划复核 GitHub Star 状态",
+            );
+        }
+        Err(GithubError::Unauthorized) => state.star.drop_session(session_id),
+        Err(GithubError::Message(_)) => {}
+    }
 }
 
 /// 启动 Device Flow：返回用户码与验证地址。

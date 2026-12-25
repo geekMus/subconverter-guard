@@ -3550,5 +3550,9 @@
   {
     "zh": "[secure-store] 无法打开数据库连接执行加密迁移",
     "en": "[secure-store] cannot open a database connection for the encryption migration"
+  },
+  {
+    "zh": "已按每日计划复核 GitHub Star 状态",
+    "en": "Rechecked the GitHub star status on the daily schedule"
   }
 ]
