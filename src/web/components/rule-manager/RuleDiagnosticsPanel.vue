@@ -17,6 +17,7 @@ import { computed, ref } from "vue";
 import { ruleFieldLabel, ruleIssueText } from "../../ruleCenterUi";
 import type { RuleDiffSummary } from "./ruleStudio";
 import UiButton from "../ui/UiButton.vue";
+import UiScrollArea from "../ui/UiScrollArea.vue";
 
 type DiagTab = "validate" | "diff" | "ini";
 
@@ -197,7 +198,7 @@ function pickSample(sample: string) {
       </button>
     </div>
 
-    <div class="sg-diag-body">
+    <UiScrollArea class="sg-diag-body">
       <template v-if="activeTab === 'validate'">
         <div class="flex items-center justify-between gap-2 mb-2">
           <div class="flex items-center gap-1.5 text-xs">
@@ -290,7 +291,7 @@ function pickSample(sample: string) {
           :aria-label="t('动态渲染的 INI')"
         />
       </template>
-    </div>
+    </UiScrollArea>
   </aside>
 </template>
 
@@ -299,7 +300,8 @@ function pickSample(sample: string) {
   display: flex;
   flex-direction: column;
   min-width: 0;
-  max-height: inherit;
+  min-height: 0;
+  height: 100%;
   border: 1px solid var(--st-line);
   border-radius: var(--st-r-xl);
   background: var(--st-bg);
@@ -418,9 +420,9 @@ function pickSample(sample: string) {
 }
 
 .sg-diag-body {
+  flex: 1 1 0%;
   min-height: 0;
   overflow-y: auto;
-  scrollbar-width: thin;
   padding: 12px;
 }
 

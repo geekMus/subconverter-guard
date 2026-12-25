@@ -22,6 +22,7 @@ import {
 import { moveItemForPreview, useSortableDrag } from "./useSortableDrag";
 import UiButton from "../ui/UiButton.vue";
 import UiDialog from "../ui/UiDialog.vue";
+import UiScrollArea from "../ui/UiScrollArea.vue";
 import UiSelect from "../ui/UiSelect.vue";
 
 export type GroupFilterKey = "__all__" | "__extra__" | "__final__" | string;
@@ -100,7 +101,7 @@ const canDragGroup = computed(() => !props.disabled);
 // Drag reorder (unified Pointer Events: lifted card + live ghost echo)
 // ---------------------------------------------------------------------------
 
-const groupListRef = ref<HTMLElement | null>(null);
+const groupListRef = ref<InstanceType<typeof UiScrollArea> | null>(null);
 const memberListRef = ref<HTMLElement | null>(null);
 const groupItemRefs = new Map<number, HTMLElement>();
 
@@ -110,7 +111,7 @@ function setGroupRef(index: number, el: unknown) {
 }
 
 const groupDrag = useSortableDrag({
-  getContainer: () => groupListRef.value,
+  getContainer: () => groupListRef.value?.element ?? null,
   getItemElement: (visIdx) => {
     const item = filteredGroups.value[visIdx];
     return item ? groupItemRefs.get(item.index) ?? null : null;
@@ -365,7 +366,7 @@ function selectFilter(key: GroupFilterKey) {
       </el-input>
     </div>
 
-    <div ref="groupListRef" class="sg-sidebar-list">
+    <UiScrollArea ref="groupListRef" class="sg-sidebar-list">
       <p v-if="!displayedGroups.length" class="sg-empty-tip">
         {{ groups.length ? t("没有匹配的策略组") : t("暂无策略组") }}
       </p>
@@ -428,7 +429,7 @@ function selectFilter(key: GroupFilterKey) {
           </button>
         </div>
       </article>
-    </div>
+    </UiScrollArea>
 
     <UiDialog
       :open="dialogOpen"
@@ -570,12 +571,14 @@ function selectFilter(key: GroupFilterKey) {
   flex-direction: column;
   gap: 10px;
   min-width: 0;
-  max-height: inherit;
+  min-height: 0;
+  height: 100%;
   border: 1px solid var(--st-line);
   border-radius: var(--st-r-xl);
   background: var(--st-bg);
-  padding: 12px;
+  padding: 12px 12px 10px;
   box-shadow: var(--st-shadow-1);
+  overflow: hidden;
 }
 
 .sg-sidebar-head {
@@ -649,11 +652,11 @@ function selectFilter(key: GroupFilterKey) {
 .sg-sidebar-list {
   display: flex;
   flex-direction: column;
+  flex: 1 1 0%;
   gap: 8px;
-  overflow-y: auto;
   min-height: 0;
-  scrollbar-width: thin;
-  padding-right: 2px;
+  overflow-y: auto;
+  padding-right: 4px;
 }
 
 .sg-empty-tip {

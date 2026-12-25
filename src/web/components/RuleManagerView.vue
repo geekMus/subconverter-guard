@@ -1143,37 +1143,6 @@ const PRESET_RULE_ID = "subgate-default";
 const restoringPreset = ref(false);
 const hasPresetRule = computed(() => rules.value.some((rule) => rule.id === PRESET_RULE_ID));
 
-const studioHeaderRef = ref<HTMLElement | null>(null);
-const studioHeaderHeight = ref(60);
-let headerObserver: ResizeObserver | null = null;
-
-function bindHeaderObserver() {
-  if (headerObserver) {
-    headerObserver.disconnect();
-    headerObserver = null;
-  }
-  const el = studioHeaderRef.value;
-  if (!el || typeof ResizeObserver === "undefined") return;
-  studioHeaderHeight.value = Math.round(el.getBoundingClientRect().height);
-  headerObserver = new ResizeObserver((entries) => {
-    const h = entries[0]?.target.getBoundingClientRect().height;
-    if (h && h > 0) studioHeaderHeight.value = Math.round(h);
-  });
-  headerObserver.observe(el);
-}
-
-watch(
-  [view, studioHeaderRef],
-  () => {
-    if (view.value === "workspace") bindHeaderObserver();
-    else if (headerObserver) {
-      headerObserver.disconnect();
-      headerObserver = null;
-    }
-  },
-  { flush: "post" },
-);
-
 function requestRestorePreset() {
   if (restoringPreset.value) return;
   askConfirm(
@@ -1309,7 +1278,6 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   if (validateTimer) clearTimeout(validateTimer);
-  if (headerObserver) headerObserver.disconnect();
   window.removeEventListener("beforeunload", onBeforeUnload);
   window.removeEventListener("keydown", onKeydown);
   emit("dirtyChange", false, 0);
@@ -1319,7 +1287,7 @@ onBeforeUnmount(() => {
 <template>
   <div
     class="st-page st-settings-page st-rule-page"
-    :style="view === 'workspace' ? { '--sg-head-h': studioHeaderHeight + 'px' } : undefined"
+    :class="{ 'st-rule-page--studio': view === 'workspace' }"
   >
     <template v-if="view === 'library'">
       <section class="st-card flex flex-wrap items-start justify-between gap-3 p-4">
@@ -1575,7 +1543,7 @@ onBeforeUnmount(() => {
         @reset="revertDraft"
       />
 
-      <header ref="studioHeaderRef" class="sg-studio-header">
+      <header class="sg-studio-header">
         <div class="sg-head-main">
           <div class="sg-head-identity">
             <button
@@ -2175,16 +2143,20 @@ onBeforeUnmount(() => {
   font-weight: 600;
 }
 
+.st-rule-page--studio {
+  flex: 1 1 0%;
+  min-height: 0;
+  overflow: hidden;
+}
+
 .sg-studio-header {
-  position: sticky;
-  top: 0;
-  z-index: 20;
+  flex: 0 0 auto;
   display: flex;
   flex-direction: column;
   border: 1px solid var(--st-line);
   border-radius: var(--st-r-xl);
   background: var(--st-bg);
-  box-shadow: 0 -20px 0 0 var(--st-canvas), var(--st-shadow-1);
+  box-shadow: var(--st-shadow-1);
   overflow: hidden;
 }
 
@@ -2361,10 +2333,12 @@ onBeforeUnmount(() => {
 }
 
 .sg-studio-grid {
+  flex: 1 1 0%;
+  min-height: 460px;
   display: grid;
   grid-template-columns: 248px minmax(0, 1fr);
   gap: 12px;
-  align-items: start;
+  align-items: stretch;
   width: 100%;
   min-width: 0;
 }
@@ -2376,15 +2350,16 @@ onBeforeUnmount(() => {
 .sg-studio-sidebar,
 .sg-studio-diag {
   min-width: 0;
-  position: sticky;
-  top: calc(var(--sg-head-h, 60px) + 12px);
-  max-height: calc(100dvh - var(--sg-head-h, 60px) - 52px);
+  min-height: 0;
+  height: 100%;
 }
 
 .sg-studio-center {
   display: flex;
   flex-direction: column;
   min-width: 0;
+  min-height: 0;
+  height: 100%;
 }
 
 .sg-studio-dynamic-mobile {
@@ -2428,21 +2403,32 @@ onBeforeUnmount(() => {
 }
 
 @media (max-width: 1320px) {
+  .st-rule-page--studio {
+    flex: 1 0 auto;
+    overflow: visible;
+  }
+
+  .sg-studio-grid {
+    flex: 1 1 auto;
+    min-height: 500px;
+  }
+
   .sg-studio-grid.has-diag {
     grid-template-columns: 232px minmax(0, 1fr);
+    grid-template-rows: minmax(480px, calc(100dvh - 220px)) auto;
   }
 
   .sg-studio-diag {
     grid-column: 1 / -1;
-    position: static;
-    max-height: none;
+    height: auto;
+    max-height: 440px;
   }
 }
 
 @media (max-width: 1023px) {
-  .sg-studio-header {
-    position: static;
-    box-shadow: var(--st-shadow-1);
+  .st-rule-page--studio {
+    flex: none;
+    overflow: visible;
   }
 
   .sg-head-sep--actions {
@@ -2455,7 +2441,10 @@ onBeforeUnmount(() => {
 
   .sg-studio-grid,
   .sg-studio-grid.has-diag {
+    flex: none;
+    min-height: 0;
     grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto;
   }
 
   .sg-studio-sidebar,
@@ -2463,7 +2452,7 @@ onBeforeUnmount(() => {
   .sg-studio-dynamic-mobile,
   .sg-studio-diag {
     display: none;
-    position: static;
+    height: auto;
     max-height: none;
   }
 

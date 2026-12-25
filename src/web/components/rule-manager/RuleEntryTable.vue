@@ -32,6 +32,7 @@ import { moveItemForPreview, useSortableDrag } from "./useSortableDrag";
 import type { GroupFilterKey } from "./RuleGroupSidebar.vue";
 import UiButton from "../ui/UiButton.vue";
 import UiDialog from "../ui/UiDialog.vue";
+import UiScrollArea from "../ui/UiScrollArea.vue";
 import UiSelect from "../ui/UiSelect.vue";
 import UiSwitch from "../ui/UiSwitch.vue";
 
@@ -225,7 +226,7 @@ function defaultAddTarget(): string {
 // Drag reorder (unified Pointer Events: works in ALL tabs & filters)
 // ---------------------------------------------------------------------------
 
-const entryScrollRef = ref<HTMLElement | null>(null);
+const entryScrollRef = ref<InstanceType<typeof UiScrollArea> | null>(null);
 const extraRowRefs = new Map<number, HTMLElement>();
 
 function setExtraRef(origIndex: number, el: unknown) {
@@ -234,7 +235,7 @@ function setExtraRef(origIndex: number, el: unknown) {
 }
 
 const entryDrag = useSortableDrag({
-  getContainer: () => entryScrollRef.value,
+  getContainer: () => entryScrollRef.value?.element ?? null,
   getItemElement: (visIdx) => {
     const item = filteredEntries.value[visIdx];
     return item ? entryRowRefs.get(item.entry.id) ?? null : null;
@@ -263,7 +264,7 @@ function onEntryHandlePointerDown(visIdx: number, event: PointerEvent) {
 }
 
 const extraDrag = useSortableDrag({
-  getContainer: () => entryScrollRef.value,
+  getContainer: () => entryScrollRef.value?.element ?? null,
   getItemElement: (visIdx) => {
     const item = filteredExtraRules.value[visIdx];
     return item ? extraRowRefs.get(item.index) ?? null : null;
@@ -592,16 +593,17 @@ function handleRestoreAllPresets() {
       </div>
     </div>
 
-    <div ref="entryScrollRef" class="sg-entry-scroll">
-      <div v-if="!disabled && filteredEntries.length" class="sg-entry-head-row">
-        <label class="sg-select-all">
-          <input type="checkbox" :checked="allVisibleSelected" @change="toggleSelectAll" />
-          <span>{{ t("全选当前列表") }} ({{ filteredEntries.length }})</span>
-        </label>
-        <span class="sg-drag-hint">
-          {{ t("按住左上角拖拽点排序") }}
-        </span>
-      </div>
+    <div v-if="!disabled && filteredEntries.length" class="sg-entry-head-row">
+      <label class="sg-select-all">
+        <input type="checkbox" :checked="allVisibleSelected" @change="toggleSelectAll" />
+        <span>{{ t("全选当前列表") }} ({{ filteredEntries.length }})</span>
+      </label>
+      <span class="sg-drag-hint">
+        {{ t("按住左上角拖拽点排序") }}
+      </span>
+    </div>
+
+    <UiScrollArea ref="entryScrollRef" class="sg-entry-scroll">
 
       <div
         v-if="!filteredEntries.length && (!showExtraSection || !filteredExtraRules.length)"
@@ -770,7 +772,7 @@ function handleRestoreAllPresets() {
           </div>
         </article>
       </div>
-    </div>
+    </UiScrollArea>
 
     <!-- Bulk paste dialog -->
     <UiDialog
@@ -991,26 +993,26 @@ function handleRestoreAllPresets() {
 .sg-entry-panel {
   display: flex;
   flex-direction: column;
+  flex: 1 1 0%;
   min-width: 0;
+  min-height: 0;
+  height: 100%;
   border: 1px solid var(--st-line);
   border-radius: var(--st-r-xl);
   background: var(--st-bg);
   box-shadow: var(--st-shadow-1);
+  overflow: hidden;
 }
 
 .sg-entry-toolbar {
-  position: sticky;
-  top: calc(var(--sg-head-h, 60px) + 12px);
-  z-index: 10;
+  flex: 0 0 auto;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
   padding: 10px 12px;
   border-bottom: 1px solid var(--st-line);
-  border-radius: var(--st-r-xl) var(--st-r-xl) 0 0;
   background: var(--st-bg);
-  box-shadow: 0 -12px 0 0 var(--st-canvas);
 }
 
 .sg-entry-search {
@@ -1093,17 +1095,22 @@ function handleRestoreAllPresets() {
 }
 
 .sg-entry-scroll {
-  padding: 12px;
-  border-radius: 0 0 var(--st-r-xl) var(--st-r-xl);
+  flex: 1 1 0%;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 10px 12px 12px;
 }
 
 .sg-entry-head-row {
+  flex: 0 0 auto;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 0 2px 10px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--st-line);
+  background: var(--st-bg-soft);
 }
 
 .sg-select-all {
@@ -1411,9 +1418,15 @@ function handleRestoreAllPresets() {
 }
 
 @media (max-width: 1023px) {
-  .sg-entry-toolbar {
-    position: static;
-    box-shadow: none;
+  .sg-entry-panel {
+    flex: none;
+    height: auto;
+    overflow: visible;
+  }
+
+  .sg-entry-scroll {
+    flex: none;
+    overflow-y: visible;
   }
 }
 
