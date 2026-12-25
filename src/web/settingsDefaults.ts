@@ -65,7 +65,7 @@ export const DEFAULT_SETTINGS: RuntimeSettings = {
   nodeMaskEnabled: false,
   nodeMaskPublicBaseUrl: "",
   aggDefaultRefreshMinutes: 360,
-  proxyEnabled: false,
+  proxyMode: "direct",
   proxyUrl: "",
   proxyBypass: "",
 };

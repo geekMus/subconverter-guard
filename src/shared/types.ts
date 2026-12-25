@@ -531,7 +531,7 @@ export interface RuntimeSettings {
   nodeMaskEnabled: boolean;
   nodeMaskPublicBaseUrl: string;
   aggDefaultRefreshMinutes: number;
-  proxyEnabled: boolean;
+  proxyMode: "system" | "direct" | "proxy";
   proxyUrl: string;
   proxyBypass: string;
 }

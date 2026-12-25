@@ -206,7 +206,7 @@ impl ServerConfig {
                 node_mask_enabled: parse_bool("NODE_MASK_ENABLED", false),
                 node_mask_public_base_url: env_var("NODE_MASK_PUBLIC_BASE_URL").unwrap_or_default(),
                 agg_default_refresh_minutes: DEFAULT_AGG_REFRESH_MINUTES,
-                proxy_enabled: false,
+                proxy_mode: crate::net_proxy::PROXY_MODE_DIRECT.into(),
                 proxy_url: String::new(),
                 proxy_bypass: String::new(),
             },

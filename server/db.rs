@@ -202,8 +202,8 @@ fn settings_pairs(settings: &RuntimeSettings) -> Vec<(&'static str, String)> {
             serde_json::to_string(&settings.agg_default_refresh_minutes).unwrap(),
         ),
         (
-            "proxyEnabled",
-            serde_json::to_string(&settings.proxy_enabled).unwrap(),
+            "proxyMode",
+            serde_json::to_string(&settings.proxy_mode).unwrap(),
         ),
         (
             "proxyUrl",
@@ -2088,6 +2088,26 @@ impl GuardDatabase {
                 .unwrap_or(fallback)
         }
 
+        /// 兼容旧版全局代理开关：缺少 proxyMode 时按 proxyEnabled true→proxy、false→direct 迁移。
+        fn parse_proxy_mode_field(map: &HashMap<String, String>, fallback: String) -> String {
+            if let Some(raw) = map.get("proxyMode")
+                && let Ok(mode) = serde_json::from_str::<String>(raw)
+                && let Ok(mode) = crate::net_proxy::normalize_proxy_mode(&mode)
+            {
+                return mode;
+            }
+            if let Some(raw) = map.get("proxyEnabled")
+                && let Ok(enabled) = serde_json::from_str::<bool>(raw)
+            {
+                return if enabled {
+                    crate::net_proxy::PROXY_MODE_CUSTOM.into()
+                } else {
+                    crate::net_proxy::PROXY_MODE_DIRECT.into()
+                };
+            }
+            fallback
+        }
+
         RuntimeSettings {
             rate_limit_enabled: parse_field(&map, "rateLimitEnabled", defaults.rate_limit_enabled),
             rate_limit_max: parse_field(&map, "rateLimitMax", defaults.rate_limit_max),
@@ -2233,7 +2253,7 @@ impl GuardDatabase {
                 defaults.agg_default_refresh_minutes,
             )
             .clamp(MIN_AGG_REFRESH_MINUTES, MAX_AGG_REFRESH_MINUTES),
-            proxy_enabled: parse_field(&map, "proxyEnabled", defaults.proxy_enabled),
+            proxy_mode: parse_proxy_mode_field(&map, defaults.proxy_mode.clone()),
             proxy_url: parse_field(&map, "proxyUrl", defaults.proxy_url.clone()),
             proxy_bypass: parse_field(&map, "proxyBypass", defaults.proxy_bypass.clone()),
         }
@@ -3095,7 +3115,7 @@ mod tests {
             node_mask_enabled: true,
             node_mask_public_base_url: "https://sub.example.com".into(),
             agg_default_refresh_minutes: 120,
-            proxy_enabled: true,
+            proxy_mode: "proxy".into(),
             proxy_url: "http://127.0.0.1:7890/".into(),
             proxy_bypass: "example.com".into(),
             ..Default::default()
@@ -3111,9 +3131,49 @@ mod tests {
         assert!(loaded.node_mask_enabled);
         assert_eq!(loaded.node_mask_public_base_url, "https://sub.example.com");
         assert_eq!(loaded.agg_default_refresh_minutes, 120);
-        assert!(loaded.proxy_enabled);
+        assert_eq!(loaded.proxy_mode, "proxy");
         assert_eq!(loaded.proxy_url, "http://127.0.0.1:7890/");
         assert_eq!(loaded.proxy_bypass, "example.com");
+    }
+
+    #[test]
+    fn legacy_proxy_enabled_switch_migrates_to_proxy_mode() {
+        let db = GuardDatabase::open(":memory:").unwrap();
+        let write = |key: &str, value: &str| {
+            let conn = db.conn.lock().expect("db mutex poisoned");
+            conn.execute(
+                "INSERT INTO settings (key, value, updated_at) VALUES (?1, ?2, ?3)\r\n                 ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
+                params![key, value, 1_i64],
+            )
+            .unwrap();
+        };
+        let clear = |key: &str| {
+            let conn = db.conn.lock().expect("db mutex poisoned");
+            conn.execute("DELETE FROM settings WHERE key = ?1", params![key])
+                .unwrap();
+        };
+
+        write("proxyEnabled", "true");
+        write("proxyUrl", "\"http://127.0.0.1:7890/\"");
+        let loaded = db.load_settings(&RuntimeSettings::default());
+        assert_eq!(loaded.proxy_mode, crate::net_proxy::PROXY_MODE_CUSTOM);
+        assert_eq!(loaded.proxy_url, "http://127.0.0.1:7890/");
+
+        write("proxyEnabled", "false");
+        let loaded = db.load_settings(&RuntimeSettings::default());
+        assert_eq!(loaded.proxy_mode, crate::net_proxy::PROXY_MODE_DIRECT);
+
+        // proxyMode 存在时优先于旧开关
+        write("proxyMode", "\"system\"");
+        write("proxyEnabled", "true");
+        let loaded = db.load_settings(&RuntimeSettings::default());
+        assert_eq!(loaded.proxy_mode, crate::net_proxy::PROXY_MODE_SYSTEM);
+
+        // 非法模式回落到默认值
+        write("proxyMode", "\"toggle\"");
+        clear("proxyEnabled");
+        let loaded = db.load_settings(&RuntimeSettings::default());
+        assert_eq!(loaded.proxy_mode, crate::net_proxy::PROXY_MODE_DIRECT);
     }
 
     #[test]

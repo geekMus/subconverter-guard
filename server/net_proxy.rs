@@ -10,6 +10,13 @@ use crate::models::RuntimeSettings;
 pub const MAX_PROXY_URL_CHARS: usize = 2048;
 pub const MAX_PROXY_BYPASS_CHARS: usize = 4096;
 
+/// 网络出口模式：跟随系统环境变量代理（HTTP_PROXY / HTTPS_PROXY / ALL_PROXY / NO_PROXY）。
+pub const PROXY_MODE_SYSTEM: &str = "system";
+/// 网络出口模式：强制直连，忽略系统环境变量与自定义代理。
+pub const PROXY_MODE_DIRECT: &str = "direct";
+/// 网络出口模式：使用后台保存的自定义代理地址。
+pub const PROXY_MODE_CUSTOM: &str = "proxy";
+
 /// A reqwest client wrapper that can be swapped at runtime (for example after
 /// changing the global network proxy settings) without restarting the process.
 #[derive(Clone)]
@@ -53,44 +60,73 @@ enum BypassRule {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+enum ProxyKind {
+    /// 跟随系统环境变量，交给 reqwest 自行读取 HTTP_PROXY / HTTPS_PROXY / ALL_PROXY / NO_PROXY。
+    System,
+    /// 使用后台保存的固定代理地址与绕过列表。
+    Custom(Url),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ResolvedProxy {
-    url: Url,
+    kind: ProxyKind,
     bypass: Vec<BypassRule>,
 }
 
 impl ResolvedProxy {
+    /// 解析当前出口模式：直连返回 None，系统代理与自定义代理返回对应的出站方案。
     pub fn from_settings(settings: &RuntimeSettings) -> Result<Option<Self>, String> {
-        if !settings.proxy_enabled {
-            return Ok(None);
+        match normalize_proxy_mode(&settings.proxy_mode)?.as_str() {
+            PROXY_MODE_SYSTEM => Ok(Some(Self {
+                kind: ProxyKind::System,
+                bypass: Vec::new(),
+            })),
+            PROXY_MODE_CUSTOM => {
+                let (url, bypass) = normalize_proxy_settings(
+                    PROXY_MODE_CUSTOM,
+                    &settings.proxy_url,
+                    &settings.proxy_bypass,
+                )?;
+                let parsed = Url::parse(&url).map_err(|_| "代理地址格式无效".to_string())?;
+                Ok(Some(Self {
+                    kind: ProxyKind::Custom(parsed),
+                    bypass: parse_bypass_rules(&bypass),
+                }))
+            }
+            _ => Ok(None),
         }
-        let (url, bypass) = normalize_proxy_settings(true, &settings.proxy_url, &settings.proxy_bypass)?;
-        let parsed = Url::parse(&url).map_err(|_| "代理地址格式无效".to_string())?;
-        let bypass = parse_bypass_rules(&bypass);
-        Ok(Some(Self {
-            url: parsed,
-            bypass,
-        }))
     }
 
-    fn reqwest_proxy(&self) -> Proxy {
-        let proxy_url = self.url.clone();
-        let bypass = self.bypass.clone();
-        Proxy::custom(move |target| {
-            if should_bypass_proxy(target, &bypass) {
-                None
-            } else {
-                Some(proxy_url.clone())
+    /// 系统代理模式交给环境变量；自定义代理模式返回带绕过规则的固定代理。
+    fn reqwest_proxy(&self) -> Option<Proxy> {
+        match &self.kind {
+            ProxyKind::System => None,
+            ProxyKind::Custom(url) => {
+                let proxy_url = url.clone();
+                let bypass = self.bypass.clone();
+                Some(Proxy::custom(move |target| {
+                    if should_bypass_proxy(target, &bypass) {
+                        None
+                    } else {
+                        Some(proxy_url.clone())
+                    }
+                }))
             }
-        })
+        }
     }
 }
 
-/// Apply the configured global proxy (or explicitly disable environment/system
-/// proxy discovery when disabled so the in-app switch stays authoritative).
+/// 按当前出口模式配置 reqwest 客户端：
+/// - 直连：显式关闭代理，忽略环境变量，保证后台选择是唯一依据；
+/// - 系统代理：保留 reqwest 默认行为，读取 HTTP_PROXY / HTTPS_PROXY / ALL_PROXY / NO_PROXY；
+/// - 自定义代理：使用固定地址与绕过规则，覆盖环境变量。
 pub fn apply_proxy(builder: ClientBuilder, proxy: Option<&ResolvedProxy>) -> ClientBuilder {
     match proxy {
-        Some(proxy) => builder.proxy(proxy.reqwest_proxy()),
         None => builder.no_proxy(),
+        Some(proxy) => match proxy.reqwest_proxy() {
+            Some(proxy) => builder.proxy(proxy),
+            None => builder,
+        },
     }
 }
 
@@ -103,14 +139,25 @@ pub fn build_http_client(proxy: Option<&ResolvedProxy>) -> Result<Client, String
         .map_err(|err| format!("failed to build reqwest client: {err}"))
 }
 
+/// 归一化网络出口模式：空值按直连处理，兼容 custom 别名。
+pub fn normalize_proxy_mode(raw: &str) -> Result<String, String> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "" | PROXY_MODE_DIRECT => Ok(PROXY_MODE_DIRECT.into()),
+        PROXY_MODE_SYSTEM => Ok(PROXY_MODE_SYSTEM.into()),
+        PROXY_MODE_CUSTOM | "custom" => Ok(PROXY_MODE_CUSTOM.into()),
+        _ => Err("网络出口模式无效（支持 system / direct / proxy）".into()),
+    }
+}
+
 pub fn normalize_proxy_settings(
-    enabled: bool,
+    mode: &str,
     raw_url: &str,
     raw_bypass: &str,
 ) -> Result<(String, String), String> {
+    let mode = normalize_proxy_mode(mode)?;
     let url = normalize_proxy_url(raw_url)?;
-    if enabled && url.is_empty() {
-        return Err("启用全局代理时请填写代理地址".into());
+    if mode == PROXY_MODE_CUSTOM && url.is_empty() {
+        return Err("选择自定义代理时请填写代理地址".into());
     }
     let bypass = normalize_proxy_bypass(raw_bypass)?;
     Ok((url, bypass))
@@ -341,9 +388,9 @@ mod tests {
     use tokio::net::TcpListener;
 
     #[test]
-    fn normalize_proxy_settings_validates_scheme_and_requires_url_when_enabled() {
+    fn normalize_proxy_settings_validates_scheme_and_requires_url_in_custom_mode() {
         let (url, bypass) = normalize_proxy_settings(
-            true,
+            PROXY_MODE_CUSTOM,
             "  http://127.0.0.1:7890  ",
             "example.com, .internal 192.168.1.0/24",
         )
@@ -351,15 +398,46 @@ mod tests {
         assert!(url.starts_with("http://127.0.0.1:7890"));
         assert_eq!(bypass, "example.com, .internal, 192.168.1.0/24");
 
-        assert!(normalize_proxy_settings(true, "", "").is_err());
-        assert!(normalize_proxy_settings(false, "", "").is_ok());
-        assert!(normalize_proxy_settings(true, "socks5h://127.0.0.1:1080", "").is_ok());
-        assert!(normalize_proxy_settings(true, "ftp://127.0.0.1:21", "").is_err());
-        assert!(normalize_proxy_settings(true, "http://127.0.0.1:7890/path", "").is_err());
-        assert!(normalize_proxy_settings(true, "http://127.0.0.1:7890?x=1", "").is_err());
-        assert!(normalize_proxy_settings(true, "http://", "").is_err());
-        assert!(normalize_proxy_settings(true, "http://127.0.0.1:7890", "bad host!").is_err());
+        assert!(normalize_proxy_settings(PROXY_MODE_CUSTOM, "", "").is_err());
+        assert!(normalize_proxy_settings(PROXY_MODE_SYSTEM, "", "").is_ok());
+        assert!(normalize_proxy_settings(PROXY_MODE_DIRECT, "", "").is_ok());
+        assert!(normalize_proxy_settings(PROXY_MODE_CUSTOM, "socks5h://127.0.0.1:1080", "").is_ok());
+        assert!(normalize_proxy_settings(PROXY_MODE_CUSTOM, "ftp://127.0.0.1:21", "").is_err());
+        assert!(normalize_proxy_settings(PROXY_MODE_CUSTOM, "http://127.0.0.1:7890/path", "").is_err());
+        assert!(normalize_proxy_settings(PROXY_MODE_CUSTOM, "http://127.0.0.1:7890?x=1", "").is_err());
+        assert!(normalize_proxy_settings(PROXY_MODE_CUSTOM, "http://", "").is_err());
+        assert!(normalize_proxy_settings(PROXY_MODE_CUSTOM, "http://127.0.0.1:7890", "bad host!").is_err());
         assert!(normalize_proxy_bypass("*.example.com").expect("wildcard").contains("*.example.com"));
+    }
+
+    #[test]
+    fn normalize_proxy_mode_accepts_three_modes_and_aliases() {
+        assert_eq!(normalize_proxy_mode("  system ").unwrap(), PROXY_MODE_SYSTEM);
+        assert_eq!(normalize_proxy_mode("SYSTEM").unwrap(), PROXY_MODE_SYSTEM);
+        assert_eq!(normalize_proxy_mode("direct").unwrap(), PROXY_MODE_DIRECT);
+        assert_eq!(normalize_proxy_mode("").unwrap(), PROXY_MODE_DIRECT);
+        assert_eq!(normalize_proxy_mode("proxy").unwrap(), PROXY_MODE_CUSTOM);
+        assert_eq!(normalize_proxy_mode("custom").unwrap(), PROXY_MODE_CUSTOM);
+        assert!(normalize_proxy_mode("on").is_err());
+    }
+
+    #[test]
+    fn resolved_proxy_maps_modes_to_outbound_plans() {
+        let mut settings = RuntimeSettings::default();
+        assert_eq!(settings.proxy_mode, PROXY_MODE_DIRECT);
+        assert!(ResolvedProxy::from_settings(&settings).unwrap().is_none());
+
+        settings.proxy_mode = PROXY_MODE_SYSTEM.into();
+        assert!(ResolvedProxy::from_settings(&settings).unwrap().is_some());
+
+        settings.proxy_mode = PROXY_MODE_CUSTOM.into();
+        settings.proxy_url.clear();
+        assert!(ResolvedProxy::from_settings(&settings).is_err());
+        settings.proxy_url = "socks5h://127.0.0.1:1080".into();
+        assert!(ResolvedProxy::from_settings(&settings).unwrap().is_some());
+
+        settings.proxy_mode = "bogus".into();
+        assert!(ResolvedProxy::from_settings(&settings).is_err());
     }
 
     #[test]
@@ -423,7 +501,7 @@ mod tests {
             request
         });
         let proxy = ResolvedProxy {
-            url: Url::parse(&format!("http://{proxy_addr}/")).unwrap(),
+            kind: ProxyKind::Custom(Url::parse(&format!("http://{proxy_addr}/")).unwrap()),
             bypass: Vec::new(),
         };
         let client = build_http_client(Some(&proxy)).unwrap();
@@ -457,7 +535,7 @@ mod tests {
                 .unwrap();
         });
         let proxy = ResolvedProxy {
-            url: Url::parse("http://127.0.0.1:9/").unwrap(),
+            kind: ProxyKind::Custom(Url::parse("http://127.0.0.1:9/").unwrap()),
             bypass: Vec::new(),
         };
         let client = build_http_client(Some(&proxy)).unwrap();

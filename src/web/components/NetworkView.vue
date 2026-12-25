@@ -1,15 +1,15 @@
 <script setup lang="ts">
 import { t } from "@shared/i18n";
 import type { RuntimeSettings } from "@shared/types";
-import { Network, RefreshCw, ShieldCheck } from "lucide-vue-next";
+import { Globe, Monitor, Network, RefreshCw, ShieldCheck, Zap } from "lucide-vue-next";
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
+import type { ComponentPublicInstance } from "vue";
 import { api } from "../api";
 import { useDraft } from "../composables/useDraft";
 import { DEFAULT_SETTINGS } from "../settingsDefaults";
 import DraftSaveBar from "./ui/DraftSaveBar.vue";
 import UiButton from "./ui/UiButton.vue";
 import UiPageLoading from "./ui/UiPageLoading.vue";
-import UiSwitch from "./ui/UiSwitch.vue";
 
 const emit = defineEmits<{
   notify: [msg: string, tone?: "ok" | "err"];
@@ -55,9 +55,9 @@ watch(
   },
 );
 watch(
-  () => form.proxyEnabled,
-  () => {
-    if (!form.proxyEnabled) delete fieldErrors.proxyUrl;
+  () => form.proxyMode,
+  (mode) => {
+    if (mode !== "proxy") delete fieldErrors.proxyUrl;
     saveError.value = "";
   },
 );
@@ -69,20 +69,59 @@ watch(
 );
 onBeforeUnmount(() => emit("dirtyChange", false, 0));
 
-const proxySummary = computed(() => {
-  const raw = form.proxyUrl.trim();
-  if (!raw) return "";
-  try {
-    const url = new URL(raw);
-    return url.host ? `${url.protocol}//${url.host}` : "";
-  } catch {
-    return "";
-  }
-});
+type ProxyMode = RuntimeSettings["proxyMode"];
 
-function validateProxyUrl(raw: string, enabled: boolean): string {
+// 三种出口方式以分段控件呈现：系统代理 / 直连 / 自定义代理。
+const PROXY_MODE_VALUES: ProxyMode[] = ["system", "direct", "proxy"];
+const PROXY_MODES = computed<
+  { value: ProxyMode; label: string; hint: string; icon: typeof Monitor }[]
+>(() => [
+  { value: "system", label: t("系统代理"), hint: t("跟随 HTTP_PROXY 等系统变量"), icon: Monitor },
+  { value: "direct", label: t("直连"), hint: t("忽略所有代理，直接连接"), icon: Zap },
+  { value: "proxy", label: t("代理"), hint: t("使用下方自定义地址"), icon: Globe },
+]);
+const isProxyMode = computed(() => form.proxyMode === "proxy");
+const modeButtons = ref<(HTMLButtonElement | null)[]>([]);
+
+function setModeButtonRef(el: Element | ComponentPublicInstance | null, index: number) {
+  modeButtons.value[index] = el instanceof HTMLButtonElement ? el : null;
+}
+
+function setProxyMode(next: ProxyMode) {
+  if (form.proxyMode === next) return;
+  form.proxyMode = next;
+}
+
+function onProxyModeKeydown(event: KeyboardEvent) {
+  const order = PROXY_MODES.value.map((option) => option.value);
+  const current = order.indexOf(form.proxyMode);
+  let next = current;
+  switch (event.key) {
+    case "ArrowRight":
+    case "ArrowDown":
+      next = (current + 1) % order.length;
+      break;
+    case "ArrowLeft":
+    case "ArrowUp":
+      next = (current - 1 + order.length) % order.length;
+      break;
+    case "Home":
+      next = 0;
+      break;
+    case "End":
+      next = order.length - 1;
+      break;
+    default:
+      return;
+  }
+  event.preventDefault();
+  form.proxyMode = order[next]!;
+  void nextTick(() => modeButtons.value[next]?.focus());
+}
+
+function validateProxyUrl(raw: string, mode: ProxyMode): string {
   const value = raw.trim();
-  if (!value) return enabled ? t("启用全局代理时请填写代理地址") : "";
+  if (!value) return mode === "proxy" ? t("选择自定义代理时请填写代理地址") : "";
   if (value.length > MAX_PROXY_URL_CHARS) {
     return t("代理地址不能超过 {max} 个字符", { max: MAX_PROXY_URL_CHARS });
   }
@@ -116,7 +155,7 @@ function validateBypass(raw: string): string {
 
 function collectErrors(): Record<string, string> {
   const errors: Record<string, string> = {};
-  const urlError = validateProxyUrl(form.proxyUrl, form.proxyEnabled);
+  const urlError = validateProxyUrl(form.proxyUrl, form.proxyMode);
   if (urlError) errors.proxyUrl = urlError;
   const bypassError = validateBypass(form.proxyBypass);
   if (bypassError) errors.proxyBypass = bypassError;
@@ -135,6 +174,9 @@ async function loadSettings() {
   loadError.value = "";
   try {
     const settings = { ...DEFAULT_SETTINGS, ...(await api.getSettings()) };
+    if (!PROXY_MODE_VALUES.some((mode) => mode === settings.proxyMode)) {
+      settings.proxyMode = "direct";
+    }
     commit(settings);
     loaded.value = true;
   } catch (err) {
@@ -153,6 +195,8 @@ async function save() {
   Object.assign(fieldErrors, errors);
   saveError.value = "";
   if (Object.keys(errors).length > 0) {
+    // 代理字段在其它的出口方式下会被折叠，存在错误时先展开，避免出现看不到的错误。
+    if (errors.proxyUrl || errors.proxyBypass) form.proxyMode = "proxy";
     await scrollToFirstError();
     return;
   }
@@ -241,74 +285,90 @@ onMounted(() => {
             <div class="st-settings-head-main">
               <span class="st-head-icon st-head-icon--blue"><Network class="h-3.5 w-3.5" /></span>
               <div>
-                <h3>{{ t("全局代理") }}</h3>
-                <p class="st-network-head-desc">{{ t("统一设置项目对外网络访问是否经过代理") }}</p>
+                <h3>{{ t("网络代理") }}</h3>
+                <p class="st-network-head-desc">{{ t("选择项目自身对外 HTTP(S) 请求的出口方式，保存后立即生效") }}</p>
               </div>
-            </div>
-            <div class="st-network-switch">
-              <span>{{ form.proxyEnabled ? t("已启用") : t("未启用") }}</span>
-              <UiSwitch v-model="form.proxyEnabled" :label="t('启用全局代理')" />
             </div>
           </header>
           <div class="st-settings-section-body">
-            <div class="st-network-status" :class="{ 'is-active': form.proxyEnabled }">
-              <span class="st-network-status-icon" aria-hidden="true"><Network /></span>
-              <div class="st-network-status-copy">
-                <strong>{{ form.proxyEnabled ? t("全局代理已启用") : t("当前为直连模式") }}</strong>
-                <p v-if="form.proxyEnabled">
-                  {{
-                    proxySummary
-                      ? t("项目自身的外部 HTTP(S) 请求将统一通过 {proxy} 转发并由代理解析目标域名。", {
-                          proxy: proxySummary,
-                        })
-                      : t("填写代理地址并保存后将立即生效。")
-                  }}
-                </p>
-                <p v-else>{{ t("项目自身的外部 HTTP(S) 请求将直接访问网络，不使用代理。") }}</p>
+            <div class="st-network-modes" role="radiogroup" :aria-label="t('网络出口方式')">
+              <button
+                v-for="(option, index) in PROXY_MODES"
+                :key="option.value"
+                :ref="(el) => setModeButtonRef(el, index)"
+                type="button"
+                role="radio"
+                class="st-network-mode"
+                :class="{ 'is-active': form.proxyMode === option.value }"
+                :aria-checked="form.proxyMode === option.value"
+                :tabindex="form.proxyMode === option.value ? 0 : -1"
+                @click="setProxyMode(option.value)"
+                @keydown="onProxyModeKeydown"
+              >
+                <span class="st-network-mode-icon" aria-hidden="true">
+                  <component :is="option.icon" />
+                </span>
+                <span class="st-network-mode-copy">
+                  <strong>{{ option.label }}</strong>
+                  <small>{{ option.hint }}</small>
+                </span>
+              </button>
+            </div>
+
+            <div
+              class="st-network-reveal"
+              :class="{ 'is-open': isProxyMode }"
+              :inert="!isProxyMode"
+              :aria-hidden="!isProxyMode"
+            >
+              <div class="st-network-reveal-inner">
+                <div class="st-network-fields">
+                  <div class="st-network-field">
+                    <label class="st-label st-label--required" for="network-proxy-url">{{ t("代理地址") }}</label>
+                    <el-input
+                      id="network-proxy-url"
+                      v-model="form.proxyUrl"
+                      class="mono"
+                      placeholder="http://127.0.0.1:7890"
+                      :aria-label="t('代理地址')"
+                      :class="{ 'st-field-invalid': Boolean(fieldErrors.proxyUrl) }"
+                      :aria-invalid="Boolean(fieldErrors.proxyUrl)"
+                    />
+                    <p v-if="fieldErrors.proxyUrl" class="st-field-error" role="alert">
+                      {{ fieldErrors.proxyUrl }}
+                    </p>
+                    <p v-else class="st-hint">
+                      {{ t("常见写法：http://127.0.0.1:7890（HTTP/HTTPS 代理）、socks5h://127.0.0.1:1080（SOCKS5，域名交给代理解析），均可携带用户名与密码。") }}
+                    </p>
+                  </div>
+
+                  <div class="st-network-field">
+                    <label class="st-label" for="network-proxy-bypass">{{ t("不使用代理的地址（可选）") }}</label>
+                    <el-input
+                      id="network-proxy-bypass"
+                      v-model="form.proxyBypass"
+                      type="textarea"
+                      :rows="3"
+                      class="mono"
+                      placeholder="example.com, .internal, 192.168.1.0/24"
+                      :aria-label="t('不使用代理的地址（可选）')"
+                      :class="{ 'st-field-invalid': Boolean(fieldErrors.proxyBypass) }"
+                      :aria-invalid="Boolean(fieldErrors.proxyBypass)"
+                    />
+                    <p v-if="fieldErrors.proxyBypass" class="st-field-error" role="alert">
+                      {{ fieldErrors.proxyBypass }}
+                    </p>
+                    <p v-else class="st-hint">
+                      {{ t("支持域名（含子域）、IP 与 CIDR，多个条目用逗号或换行分隔；回环、内网网段与 Docker 内部主机始终直连，无需重复填写。") }}
+                    </p>
+                  </div>
+                </div>
               </div>
             </div>
 
-            <div v-if="form.proxyEnabled" class="st-network-fields">
-              <div class="st-network-field">
-                <label class="st-label st-label--required" for="network-proxy-url">{{ t("代理地址") }}</label>
-                <el-input
-                  id="network-proxy-url"
-                  v-model="form.proxyUrl"
-                  class="mono"
-                  placeholder="http://127.0.0.1:7890"
-                  :aria-label="t('代理地址')"
-                  :class="{ 'st-field-invalid': Boolean(fieldErrors.proxyUrl) }"
-                  :aria-invalid="Boolean(fieldErrors.proxyUrl)"
-                />
-                <p v-if="fieldErrors.proxyUrl" class="st-field-error" role="alert">
-                  {{ fieldErrors.proxyUrl }}
-                </p>
-                <p v-else class="st-hint">
-                  {{ t("支持 http://、https://、socks5:// 与 socks5h://，可包含认证信息；启用后目标域名解析与外部连接均由代理负责。") }}
-                </p>
-              </div>
-
-              <div class="st-network-field">
-                <label class="st-label" for="network-proxy-bypass">{{ t("不使用代理的地址（可选）") }}</label>
-                <el-input
-                  id="network-proxy-bypass"
-                  v-model="form.proxyBypass"
-                  type="textarea"
-                  :rows="3"
-                  class="mono"
-                  placeholder="example.com, .internal, 192.168.1.0/24"
-                  :aria-label="t('不使用代理的地址（可选）')"
-                  :class="{ 'st-field-invalid': Boolean(fieldErrors.proxyBypass) }"
-                  :aria-invalid="Boolean(fieldErrors.proxyBypass)"
-                />
-                <p v-if="fieldErrors.proxyBypass" class="st-field-error" role="alert">
-                  {{ fieldErrors.proxyBypass }}
-                </p>
-                <p v-else class="st-hint">
-                  {{ t("支持域名（含子域）、IP 与 CIDR，多个条目用逗号或换行分隔；回环、内网网段与 Docker 内部主机始终直连，无需重复填写。") }}
-                </p>
-              </div>
-            </div>
+            <p class="st-network-foot">
+              {{ t("系统代理读取 HTTP_PROXY / HTTPS_PROXY / ALL_PROXY / NO_PROXY；直连忽略所有代理；本机回环、内网地址与 Docker 内部通信始终直连。") }}
+            </p>
           </div>
         </section>
 
@@ -334,8 +394,9 @@ onMounted(() => {
                 <h4>{{ t("始终直连") }}</h4>
                 <ul>
                   <li>{{ t("本地回环、内网地址、本地域名与您填写的绕过地址") }}</li>
+                  <li>{{ t("系统代理模式下由 NO_PROXY 命中的地址") }}</li>
                   <li>{{ t("Docker Engine API、托管容器健康检查与 Docker 内部通信") }}</li>
-                  <li>{{ t("启用代理后若代理不可用，外部请求会直接失败，不会回退直连") }}</li>
+                  <li>{{ t("选择代理或系统代理后，若代理不可用，外部请求会直接失败，不会回退直连") }}</li>
                 </ul>
               </div>
             </div>
@@ -354,76 +415,138 @@ onMounted(() => {
   line-height: 1.5;
 }
 
-.st-network-switch {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex: none;
-  color: var(--st-ink-2);
-  font-size: 12px;
-  font-weight: 600;
+.st-network-modes {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  min-width: 0;
 }
 
-.st-network-status {
+.st-network-mode {
   display: flex;
   align-items: flex-start;
-  gap: 12px;
+  gap: 10px;
   min-width: 0;
-  padding: 14px 16px;
+  padding: 12px 14px;
   border: 1px solid var(--st-line);
-  border-radius: 14px;
+  border-radius: 12px;
   background: var(--st-bg-soft);
+  color: var(--st-ink-2);
+  text-align: left;
+  cursor: pointer;
+  transition:
+    border-color var(--st-t-fast) var(--st-ease),
+    background-color var(--st-t-fast) var(--st-ease),
+    box-shadow var(--st-t-fast) var(--st-ease),
+    color var(--st-t-fast) var(--st-ease);
 }
 
-.st-network-status.is-active {
-  border-color: color-mix(in srgb, var(--st-brand) 28%, var(--st-line));
+.st-network-mode:hover {
+  border-color: var(--st-line-2);
+  background: var(--st-bg);
+}
+
+.st-network-mode.is-active {
+  border-color: color-mix(in srgb, var(--st-brand) 42%, var(--st-line));
   background: color-mix(in srgb, var(--st-brand) 8%, var(--st-bg));
+  color: var(--st-ink);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--st-brand) 12%, transparent);
 }
 
-.st-network-status-icon {
+.st-network-mode:focus-visible {
+  outline: 2px solid var(--st-brand);
+  outline-offset: 2px;
+}
+
+.st-network-mode-icon {
   display: grid;
   place-items: center;
   flex: none;
-  width: 36px;
-  height: 36px;
-  border-radius: 11px;
+  width: 28px;
+  height: 28px;
+  border-radius: 9px;
   background: var(--st-bg);
   color: var(--st-ink-3);
 }
 
-.st-network-status.is-active .st-network-status-icon {
+.st-network-mode.is-active .st-network-mode-icon {
   background: var(--st-brand-soft);
   color: var(--st-brand-text);
 }
 
-.st-network-status-icon svg {
-  width: 18px;
-  height: 18px;
+.st-network-mode-icon svg {
+  width: 16px;
+  height: 16px;
 }
 
-.st-network-status-copy {
+.st-network-mode-copy {
+  display: grid;
+  gap: 2px;
   min-width: 0;
 }
 
-.st-network-status-copy strong {
-  display: block;
-  color: var(--st-ink);
-  font-size: 13.5px;
+.st-network-mode-copy strong {
+  color: inherit;
+  font-size: 13px;
+  font-weight: 650;
   line-height: 1.4;
 }
 
-.st-network-status-copy p {
-  margin: 4px 0 0;
+.st-network-mode-copy small {
+  color: var(--st-ink-3);
+  font-size: 11.5px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+/* 高度 + 透明度过渡：展开代理字段时页面平滑撑开，避免整块跳动。 */
+.st-network-reveal {
+  display: grid;
+  grid-template-rows: 0fr;
+  min-width: 0;
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    grid-template-rows 0.38s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.22s var(--st-ease),
+    visibility 0s linear 0.38s;
+}
+
+.st-network-reveal.is-open {
+  grid-template-rows: 1fr;
+  opacity: 1;
+  visibility: visible;
+  transition:
+    grid-template-rows 0.38s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.28s var(--st-ease) 0.04s,
+    visibility 0s linear 0s;
+}
+
+.st-network-reveal-inner {
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.st-network-fields {
+  display: grid;
+  gap: 16px;
+  padding-top: 16px;
+}
+
+.st-network-foot {
+  margin: 14px 0 0;
   color: var(--st-ink-3);
   font-size: 12px;
   line-height: 1.6;
   overflow-wrap: anywhere;
 }
 
-.st-network-fields {
-  display: grid;
-  gap: 16px;
-  margin-top: 16px;
+@media (prefers-reduced-motion: reduce) {
+  .st-network-reveal,
+  .st-network-reveal.is-open {
+    transition: none;
+  }
 }
 
 .st-network-field {
@@ -469,14 +592,14 @@ onMounted(() => {
     flex-wrap: wrap;
   }
 
-  .st-network-switch {
-    width: 100%;
-    justify-content: space-between;
+  .st-network-modes {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
   }
 
-  .st-network-status {
-    gap: 10px;
-    padding: 12px;
+  .st-network-mode {
+    align-items: center;
+    padding: 10px 12px;
   }
 
   .st-network-scope {

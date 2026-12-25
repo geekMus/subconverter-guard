@@ -717,8 +717,8 @@ pub struct RuntimeSettings {
     pub node_mask_public_base_url: String,
     /// 订阅源默认自动刷新间隔（分钟），默认 360（6 小时）
     pub agg_default_refresh_minutes: i64,
-    /// 是否启用全局网络代理（项目自身发起的 HTTP(S) 出站请求统一经代理转发）
-    pub proxy_enabled: bool,
+    /// 网络出口模式：system（跟随系统环境变量代理）/ direct（强制直连）/ proxy（使用自定义代理）
+    pub proxy_mode: String,
     /// 全局代理地址，支持 http / https / socks5 / socks5h
     pub proxy_url: String,
     /// 不使用代理的地址列表（域名、IP、CIDR，逗号或换行分隔）
@@ -767,7 +767,7 @@ impl Default for RuntimeSettings {
             node_mask_enabled: false,
             node_mask_public_base_url: String::new(),
             agg_default_refresh_minutes: DEFAULT_AGG_REFRESH_MINUTES,
-            proxy_enabled: false,
+            proxy_mode: crate::net_proxy::PROXY_MODE_DIRECT.into(),
             proxy_url: String::new(),
             proxy_bypass: String::new(),
         }

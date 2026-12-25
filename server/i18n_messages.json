@@ -3252,8 +3252,12 @@
     "en": "Invalid proxy URL format"
   },
   {
-    "zh": "启用全局代理时请填写代理地址",
-    "en": "Enter a proxy URL when the global proxy is enabled"
+    "zh": "选择自定义代理时请填写代理地址",
+    "en": "Enter a proxy URL when the custom proxy mode is selected"
+  },
+  {
+    "zh": "网络出口模式无效（支持 system / direct / proxy）",
+    "en": "Invalid outbound network mode (supported: system / direct / proxy)"
   },
   {
     "zh": "代理地址不能超过 {} 个字符",

@@ -190,7 +190,7 @@ impl AppState {
 
     pub fn set_settings(&self, next: RuntimeSettings) {
         let previous = self.get_settings();
-        let proxy_changed = previous.proxy_enabled != next.proxy_enabled
+        let proxy_changed = previous.proxy_mode != next.proxy_mode
             || previous.proxy_url != next.proxy_url
             || previous.proxy_bypass != next.proxy_bypass;
         if proxy_changed
@@ -7099,9 +7099,9 @@ rules:
         .json()
         .await
         .unwrap();
-        assert_eq!(settings["proxyEnabled"], false);
+        assert_eq!(settings["proxyMode"], "direct");
 
-        settings["proxyEnabled"] = json!(true);
+        settings["proxyMode"] = json!("proxy");
         settings["proxyUrl"] = json!("ftp://127.0.0.1:21");
         let rejected = auth(
             client.put(format!("{admin_base}/api/admin/settings")),
@@ -7112,9 +7112,21 @@ rules:
         .unwrap();
         assert_eq!(rejected.status(), StatusCode::BAD_REQUEST);
 
+        settings["proxyMode"] = json!("toggle");
+        settings["proxyUrl"] = json!("");
+        let rejected_mode = auth(
+            client.put(format!("{admin_base}/api/admin/settings")),
+        )
+        .json(&settings)
+        .send()
+        .await
+        .unwrap();
+        assert_eq!(rejected_mode.status(), StatusCode::BAD_REQUEST);
+
         let target = url::Url::parse("http://proxy-target.test/").unwrap();
         assert!(state.outbound.check_resolved(&target).await.is_err());
 
+        settings["proxyMode"] = json!("proxy");
         settings["proxyUrl"] = json!(format!("http://{proxy_addr}"));
         settings["proxyBypass"] = json!("example.com, .internal");
         let saved: serde_json::Value = auth(
@@ -7127,7 +7139,7 @@ rules:
         .json()
         .await
         .unwrap();
-        assert_eq!(saved["proxyEnabled"], true);
+        assert_eq!(saved["proxyMode"], "proxy");
         assert_eq!(saved["proxyUrl"], format!("http://{proxy_addr}/"));
         assert_eq!(saved["proxyBypass"], "example.com, .internal");
         assert!(state.outbound.check_resolved(&target).await.is_ok());
@@ -7147,8 +7159,24 @@ rules:
             "unexpected proxy request line: {first_line}"
         );
 
+        // 系统代理模式允许留空地址，由环境变量决定出站代理
+        settings["proxyMode"] = json!("system");
+        settings["proxyUrl"] = json!("");
+        let saved_system: serde_json::Value = auth(
+            client.put(format!("{admin_base}/api/admin/settings")),
+        )
+        .json(&settings)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+        assert_eq!(saved_system["proxyMode"], "system");
+        assert_eq!(saved_system["proxyUrl"], "");
+
         settings["proxyUrl"] = json!("http://user:pw@127.0.0.1:7890");
-        settings["proxyEnabled"] = json!(false);
+        settings["proxyMode"] = json!("direct");
         let saved_disabled: serde_json::Value = auth(
             client.put(format!("{admin_base}/api/admin/settings")),
         )
@@ -7159,7 +7187,7 @@ rules:
         .json()
         .await
         .unwrap();
-        assert_eq!(saved_disabled["proxyEnabled"], false);
+        assert_eq!(saved_disabled["proxyMode"], "direct");
         assert!(saved_disabled["proxyUrl"].as_str().unwrap().starts_with("http://user:"));
     }
 

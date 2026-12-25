@@ -1434,8 +1434,12 @@ pub async fn save_settings(
         }
         Err(msg) => return err_response(StatusCode::BAD_REQUEST, &msg),
     }
+    body.proxy_mode = match crate::net_proxy::normalize_proxy_mode(&body.proxy_mode) {
+        Ok(mode) => mode,
+        Err(msg) => return err_response(StatusCode::BAD_REQUEST, &msg),
+    };
     match crate::net_proxy::normalize_proxy_settings(
-        body.proxy_enabled,
+        &body.proxy_mode,
         &body.proxy_url,
         &body.proxy_bypass,
     ) {
@@ -1495,7 +1499,7 @@ pub async fn save_settings(
         "settings.update",
         "guard settings",
         &format!(
-            "rateLimit={} autoBan={} subIdRateLimit={} trustProxy={} shortLinks={} shortLinkTtlDays={} publicPage={} publicConvert={} publicAgg={} remoteConfigs={} nodeMask={} nodeMaskBase={} proxy={}",
+            "rateLimit={} autoBan={} subIdRateLimit={} trustProxy={} shortLinks={} shortLinkTtlDays={} publicPage={} publicConvert={} publicAgg={} remoteConfigs={} nodeMask={} nodeMaskBase={} proxyMode={}",
             body.rate_limit_enabled,
             body.auto_ban_enabled,
             body.sub_id_rate_limit_enabled,
@@ -1508,7 +1512,7 @@ pub async fn save_settings(
             body.remote_configs.len(),
             body.node_mask_enabled,
             !body.node_mask_public_base_url.is_empty(),
-            body.proxy_enabled
+            body.proxy_mode
         ),
     );
     Json(body).into_response()
@@ -2126,8 +2130,13 @@ pub async fn import_config_handler(
                     }
                     Err(msg) => return err_response(StatusCode::BAD_REQUEST, &msg),
                 }
+                settings.proxy_mode =
+                    match crate::net_proxy::normalize_proxy_mode(&settings.proxy_mode) {
+                        Ok(mode) => mode,
+                        Err(msg) => return err_response(StatusCode::BAD_REQUEST, &msg),
+                    };
                 match crate::net_proxy::normalize_proxy_settings(
-                    settings.proxy_enabled,
+                    &settings.proxy_mode,
                     &settings.proxy_url,
                     &settings.proxy_bypass,
                 ) {
