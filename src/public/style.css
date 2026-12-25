@@ -602,6 +602,7 @@ code {
   }
 }
 
+
 /* Feature switcher: converter vs rule inspector */
 .pub-feature-switch {
   display: flex;
@@ -2737,4 +2738,64 @@ html.pub-textarea-resizing body {
 .el-textarea__inner {
   -webkit-user-select: text;
   user-select: text;
+}
+
+/* Desktop: attach the feature switcher to the content as a tab bar. */
+@media (min-width: 1024px) {
+  .pub-feature-switch {
+    align-self: stretch;
+    justify-content: flex-start;
+    gap: 26px;
+    width: 100%;
+    margin: 0 0 14px;
+    padding: 0;
+    border: 0;
+    border-bottom: 1px solid var(--pub-line);
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+  }
+
+  .pub-feature-tab {
+    position: relative;
+    min-height: 42px;
+    padding: 0 2px;
+    border-radius: 0;
+    background: transparent;
+    color: var(--pub-muted);
+    font-size: 14px;
+  }
+
+  .pub-feature-tab::after {
+    content: "";
+    position: absolute;
+    right: 0;
+    bottom: -1px;
+    left: 0;
+    height: 2px;
+    border-radius: 2px 2px 0 0;
+    background: transparent;
+    transition: background-color 0.2s var(--pub-ease);
+  }
+
+  .pub-feature-tab.is-active {
+    background: transparent;
+    color: var(--pub-ink);
+    box-shadow: none;
+  }
+
+  .pub-feature-tab.is-active::after {
+    background: var(--pub-accent-strong);
+  }
+
+  .pub-feature-tab.is-active svg {
+    color: var(--pub-accent-strong);
+  }
+}
+
+@media (min-width: 1024px) and (hover: hover) and (pointer: fine) {
+  .pub-feature-tab:not(.is-active):hover {
+    background: transparent;
+    color: var(--pub-ink);
+  }
 }
