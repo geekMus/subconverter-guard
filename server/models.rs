@@ -1,4 +1,5 @@
 use serde::{Deserialize, Serialize};
+#[cfg(test)]
 use sha2::{Digest, Sha256};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -690,6 +691,7 @@ fn announcement_now_ms() -> i64 {
         .unwrap_or(0)
 }
 
+#[cfg(test)]
 fn announcement_level_rank(level: &str) -> u8 {
     match level {
         "danger" => 0,
@@ -791,6 +793,7 @@ pub fn normalize_announcements(
 }
 
 /// 公开接口只暴露启用且在展示时间窗内的公告，并按严重级别排序。
+#[cfg(test)]
 pub fn active_announcements(
     items: &[AnnouncementItem],
     now: i64,
@@ -814,6 +817,7 @@ pub fn active_announcements(
 }
 
 /// 公告内容指纹：内容或级别变化后，前端会重新展示已被关闭的同一条公告。
+#[cfg(test)]
 pub fn announcement_revision(item: &AnnouncementItem) -> String {
     let mut hasher = Sha256::new();
     hasher.update(item.title.as_bytes());
@@ -826,40 +830,6 @@ pub fn announcement_revision(item: &AnnouncementItem) -> String {
     hasher.update(item.start_at.unwrap_or(-1).to_le_bytes());
     hasher.update(item.end_at.unwrap_or(-1).to_le_bytes());
     hex::encode(hasher.finalize())[..16].to_string()
-}
-
-/// 公开接口输出的公告：只含展示需要的字段，revision 由内容指纹计算。
-#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
-#[serde(rename_all = "camelCase")]
-pub struct PublicAnnouncement {
-    pub id: String,
-    pub title: String,
-    pub content: String,
-    pub level: String,
-    pub dismissible: bool,
-    /// 内容指纹：公告被编辑后 revision 变化，访客会重新看到已关闭的同一条公告
-    pub revision: String,
-    /// 定时公告的结束时间（毫秒）；长期公告为 None
-    pub ends_at: Option<i64>,
-}
-
-/// 公开页当前应展示的公告：启用、处于生效时间窗内，按级别从高到低排序。
-pub fn active_public_announcements(
-    items: &[AnnouncementItem],
-    now: i64,
-) -> Vec<PublicAnnouncement> {
-    active_announcements(items, now)
-        .into_iter()
-        .map(|item| PublicAnnouncement {
-            id: item.id.clone(),
-            title: item.title.clone(),
-            content: item.content.clone(),
-            level: item.level.clone(),
-            dismissible: item.dismissible,
-            revision: announcement_revision(item),
-            ends_at: item.end_at,
-        })
-        .collect()
 }
 
 pub const DEFAULT_AGG_REFRESH_MINUTES: i64 = 360;
