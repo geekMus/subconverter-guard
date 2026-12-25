@@ -94,7 +94,7 @@ docker run -d --name subgate --restart unless-stopped \
 
 > 完成 `/var/run/docker.sock` 读写挂载并重启容器后，Subgate 自动检测连接并识别容器网络；未填写该映射时仍可启动，但「托管转换器」页会提示 socket 未挂载。单容器创建时面板无法读取固定宿主机端口建议，请手动填写或改用 Compose 部署仓库 `docker-compose.yml`。
 
-完整环境变量（防护、限流、归属地、告警、Docker 托管等）与默认值见 [GUIDE.md](GUIDE.md) 第 4 节，示例见 [.env.example](../.env.example)。
+完整环境变量（防护、限流、归属地、告警、Docker 托管等）与默认值见 [GUIDE.md](GUIDE.md) 第 3 节，示例见 [.env.example](../.env.example)。
 
 ---
 
