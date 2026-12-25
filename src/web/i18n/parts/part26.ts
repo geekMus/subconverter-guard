@@ -70,4 +70,18 @@ export const part26: Record<string, string> = {
     "Leave empty to use the built-in value",
   "开启后请求日志与短链中的订阅地址会隐藏为占位地址，完成验证后恢复显示；这些字段在数据库中始终是密文。":
     "When enabled, subscription addresses in request logs and short links are replaced by a placeholder until verification completes; these fields stay encrypted at rest.",
+  "GitHub Star 验证":
+    "GitHub star verification",
+  "点击开始后，在 GitHub 输入页面给出的验证码即可完成授权。":
+    "Start, then enter the code shown here on GitHub to finish authorizing.",
+  "GitHub Star":
+    "GitHub Star",
+  "已验证":
+    "Verified",
+  "未验证":
+    "Not verified",
+  "重新验证":
+    "Verify again",
+  "验证":
+    "Verify",
 };
