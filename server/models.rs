@@ -1303,7 +1303,8 @@ mod tests {
         assert_eq!(defaults.len(), 97);
         let groups: HashSet<&str> = defaults.iter().map(|item| item.group.as_str()).collect();
         assert_eq!(groups.len(), 8);
-        assert_eq!(defaults[0].group, "Subgate 规则");
+        assert_eq!(defaults[0].group, "内置配置");
+        assert!(defaults[0].is_default);
         assert_eq!(defaults[0].builtin_id, None);
         assert_eq!(
             defaults[0].dynamic_rule_id.as_deref(),

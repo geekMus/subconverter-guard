@@ -2888,6 +2888,10 @@
     "en": "Invalid region conflict policy (supported: name_first / geo_first)"
   },
   {
+    "zh": "内置配置",
+    "en": "Built-in Configs"
+  },
+  {
     "zh": "Subgate 规则",
     "en": "Subgate Rules"
   },

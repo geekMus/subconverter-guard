@@ -1,8 +1,9 @@
 [
   {
-    "group": "Subgate 规则",
+    "group": "内置配置",
     "label": "CM 动态增强规则",
     "url": "https://rules.subgate.invalid/__sg/rules/subgate-default.ini",
+    "isDefault": true,
     "tags": [
       {
         "text": "推荐",

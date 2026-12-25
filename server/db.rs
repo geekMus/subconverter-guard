@@ -999,6 +999,68 @@ fn migrate_default_rule_display_name(conn: &Connection) -> rusqlite::Result<()> 
     Ok(())
 }
 
+/// One-time migration: rename the default built-in rule-config group to 内置配置
+/// and pin the built-in rule config as the public default. Adding new items to the
+/// group later does not move the pinned default.
+fn migrate_builtin_remote_config_group(conn: &Connection) -> rusqlite::Result<()> {
+    const FLAG_KEY: &str = "builtin:remote-config-group-default:v1";
+    let done: Option<String> = conn
+        .query_row(
+            "SELECT value FROM settings WHERE key = ?1",
+            [FLAG_KEY],
+            |row| row.get(0),
+        )
+        .ok();
+    if done.as_deref() == Some("true") {
+        return Ok(());
+    }
+    let now = now_ms();
+    if let Ok(raw) = conn.query_row(
+        "SELECT value FROM settings WHERE key = 'remoteConfigs'",
+        [],
+        |row| row.get::<_, String>(0),
+    ) && let Ok(mut items) =
+        serde_json::from_str::<Vec<crate::models::RemoteConfigItem>>(&raw)
+    {
+        let mut changed = false;
+        for item in &mut items {
+            if item.group == "Subgate 规则" {
+                item.group = "内置配置".to_string();
+                changed = true;
+            }
+        }
+        let builtin_index = items.iter().position(|item| {
+            item.dynamic_rule_id.as_deref() == Some(crate::rule_center::DEFAULT_RULE_ID)
+                || item.builtin_id.as_deref()
+                    == Some(crate::builtin_rules::SUBGATE_ONLINE_FULL_CF_ID)
+        });
+        if let Some(index) = builtin_index {
+            for (item_index, item) in items.iter_mut().enumerate() {
+                let should_default = item_index == index;
+                if item.is_default != should_default {
+                    item.is_default = should_default;
+                    changed = true;
+                }
+            }
+        }
+        if changed
+            && let Ok(updated) = serde_json::to_string(&items)
+        {
+            conn.execute(
+                "INSERT INTO settings (key, value, updated_at) VALUES ('remoteConfigs', ?1, ?2)
+                 ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
+                rusqlite::params![updated, now],
+            )?;
+        }
+    }
+    conn.execute(
+        "INSERT INTO settings (key, value, updated_at) VALUES (?1, 'true', ?2)
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
+        rusqlite::params![FLAG_KEY, now],
+    )?;
+    Ok(())
+}
+
 impl GuardDatabase {
     pub fn open(db_path: &str) -> rusqlite::Result<Self> {
         let stored_path = if db_path == ":memory:" {
@@ -1332,6 +1394,7 @@ impl GuardDatabase {
         migrate_builtin_remote_configs(&conn)?;
         migrate_default_dynamic_rule(&conn)?;
         migrate_default_rule_display_name(&conn)?;
+        migrate_builtin_remote_config_group(&conn)?;
         // 大表迁移放在后台执行，避免首次升级时阻塞启动。
         spawn_encryption_migration(stored_path.clone(), store.clone());
 
@@ -4328,6 +4391,51 @@ mod tests {
             loaded.dynamic_rules[0].description,
             crate::rule_center::DEFAULT_RULE_DESCRIPTION
         );
+    }
+
+    #[test]
+    fn migration_renames_builtin_group_and_pins_builtin_default() {
+        let db = GuardDatabase::open(":memory:").unwrap();
+        let custom = crate::models::RemoteConfigItem {
+            group: "CM规则".into(),
+            label: "默认".into(),
+            url: "https://example.com/custom.ini".into(),
+            tags: vec![],
+            is_default: true,
+            builtin_id: None,
+            dynamic_rule_id: None,
+        };
+        let builtin = crate::models::RemoteConfigItem {
+            group: "Subgate 规则".into(),
+            label: "CM 动态增强规则".into(),
+            url: crate::rule_center::dynamic_rule_canonical_url(
+                crate::rule_center::DEFAULT_RULE_ID,
+            ),
+            tags: vec![],
+            is_default: false,
+            builtin_id: None,
+            dynamic_rule_id: Some(crate::rule_center::DEFAULT_RULE_ID.to_string()),
+        };
+        {
+            let conn = db.conn.lock().unwrap();
+            conn.execute(
+                "DELETE FROM settings WHERE key = 'builtin:remote-config-group-default:v1'",
+                [],
+            )
+            .unwrap();
+            conn.execute(
+                "INSERT INTO settings (key, value, updated_at) VALUES ('remoteConfigs', ?1, 0)
+                 ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                rusqlite::params![serde_json::to_string(&vec![custom, builtin]).unwrap()],
+            )
+            .unwrap();
+            migrate_builtin_remote_config_group(&conn).unwrap();
+        }
+        let loaded = db.load_settings(&RuntimeSettings::default());
+        assert_eq!(loaded.remote_configs[0].group, "CM规则");
+        assert!(!loaded.remote_configs[0].is_default);
+        assert_eq!(loaded.remote_configs[1].group, "内置配置");
+        assert!(loaded.remote_configs[1].is_default);
     }
 
     #[test]

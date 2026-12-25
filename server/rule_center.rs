@@ -12,7 +12,7 @@ use crate::regions;
 
 pub const RULE_ROUTE_PREFIX: &str = "/__sg/rules/";
 pub const RULE_CANONICAL_ORIGIN: &str = "https://rules.subgate.invalid";
-pub const DEFAULT_RULE_GROUP: &str = "Subgate 规则";
+pub const DEFAULT_RULE_GROUP: &str = "内置配置";
 /// 项目自带的预设规则 id；它只是规则库中的一条普通已发布规则，可编辑、可删除，
 /// 删除后可通过「恢复预设规则」按内置基座重新生成。
 pub const DEFAULT_RULE_ID: &str = "subgate-default";
