@@ -65,6 +65,11 @@ jobs:
       - name: 设置 Docker Buildx
         uses: docker/setup-buildx-action@v4
 
+      - name: 计算校验用版本号
+        id: version
+        shell: bash
+        run: echo "value=$(TZ=Asia/Shanghai date +%Y.%m.%d)+dev" >> "$GITHUB_OUTPUT"
+
       - name: 构建 ${{ matrix.platform }}（不推送）
         id: build
         uses: docker/build-push-action@v7
@@ -77,7 +82,7 @@ jobs:
           provenance: false
           sbom: false
           build-args: |
-            APP_VERSION=0.0.0-check
+            APP_VERSION=${{ steps.version.outputs.value }}
             APP_COMMIT=${{ github.sha }}
             APP_BRANCH=${{ github.head_ref || github.ref_name }}
             CROSS_IMAGE=${{ matrix.cross_image || 'messense/rust-musl-cross:i686-musl' }}
