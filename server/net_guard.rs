@@ -72,6 +72,20 @@ fn is_benchmarking(v4: Ipv4Addr) -> bool {
     octets[0] == 198 && (18..=19).contains(&octets[1])
 }
 
+/// Clash 系列本地代理为域名合成的 fake-IP 地址段：IPv4 198.18.0.0/15（Clash /
+/// Surge 默认）与 IPv6 fdfe:dcba:9876::/48（mihomo 默认）。这些地址只在本机代理栈
+/// 内有效，真实目标由代理按域名转发，不能当成本地或内网目的地拦截。该判断只用于
+/// 域名的解析结果，URL 中直接书写的地址仍按受保护地址处理。
+fn is_fake_ip(ip: IpAddr) -> bool {
+    match ip {
+        IpAddr::V4(v4) => is_benchmarking(v4),
+        IpAddr::V6(v6) => {
+            let segments = v6.segments();
+            segments[0] == 0xfdfe && segments[1] == 0xdcba && segments[2] == 0x9876
+        }
+    }
+}
+
 fn is_reserved_v4(v4: Ipv4Addr) -> bool {
     let octets = v4.octets();
     octets[0] == 0
@@ -280,14 +294,26 @@ async fn resolve_host_ips(
     if resolved.is_empty() {
         return Err(OutboundError::ResolveFailed);
     }
-    let mut ips = Vec::with_capacity(resolved.len());
-    for addr in resolved {
-        if !ip_is_allowed(addr.ip(), policy) {
+    resolve_domain_ips(resolved.into_iter().map(|addr| addr.ip()), policy)
+}
+
+/// 校验域名解析结果。fake-IP 合成地址保留给连接层，由本地代理按域名转发；
+/// 同一响应里只要出现真实的受保护地址仍然拒绝，避免 DNS 同时返回内网地址绕过防护。
+fn resolve_domain_ips(
+    resolved: impl IntoIterator<Item = IpAddr>,
+    policy: OutboundPolicy,
+) -> Result<Vec<IpAddr>, OutboundError> {
+    let mut ips: Vec<IpAddr> = Vec::new();
+    for ip in resolved {
+        if !is_fake_ip(ip) && !ip_is_allowed(ip, policy) {
             return Err(OutboundError::ResolvedBlocked);
         }
-        if !ips.contains(&addr.ip()) {
-            ips.push(addr.ip());
+        if !ips.contains(&ip) {
+            ips.push(ip);
         }
+    }
+    if ips.is_empty() {
+        return Err(OutboundError::ResolveFailed);
     }
     Ok(ips)
 }
@@ -472,6 +498,51 @@ mod tests {
             "https://example.com:8443/sub?token=abc",
         ] {
             assert!(parse_and_validate_url(raw, OutboundPolicy::PublicOnly).is_ok(), "{raw}");
+        }
+    }
+
+    #[test]
+    fn fake_ip_dns_answers_are_allowed_for_domains_but_not_literals() {
+        let policy = OutboundPolicy::PublicOnly;
+        let fake: Vec<IpAddr> = vec![
+            "198.18.0.7".parse().unwrap(),
+            "198.19.255.1".parse().unwrap(),
+            "fdfe:dcba:9876::1".parse().unwrap(),
+        ];
+        assert_eq!(resolve_domain_ips(fake.clone(), policy).unwrap(), fake);
+        assert_eq!(
+            resolve_domain_ips(
+                vec!["198.18.0.7".parse().unwrap(), "1.1.1.1".parse().unwrap()],
+                policy
+            )
+            .unwrap()
+            .len(),
+            2
+        );
+        // A real protected address next to a fake answer still blocks the host.
+        assert!(matches!(
+            resolve_domain_ips(
+                vec!["198.18.0.7".parse().unwrap(), "10.0.0.8".parse().unwrap()],
+                policy
+            ),
+            Err(OutboundError::ResolvedBlocked)
+        ));
+        assert!(matches!(
+            resolve_domain_ips(
+                vec!["fdfe:dcba:9876::1".parse().unwrap(), "fe80::1".parse().unwrap()],
+                policy
+            ),
+            Err(OutboundError::ResolvedBlocked)
+        ));
+        // Fake-IP literals typed into a URL stay blocked.
+        for raw in ["http://198.18.0.7/sub", "http://[fdfe:dcba:9876::1]/sub"] {
+            assert!(
+                matches!(
+                    parse_and_validate_url(raw, policy),
+                    Err(OutboundError::BlockedPrivate)
+                ),
+                "{raw}"
+            );
         }
     }
 
