@@ -76,7 +76,7 @@ fn is_benchmarking(v4: Ipv4Addr) -> bool {
 /// Surge 默认）与 IPv6 fdfe:dcba:9876::/48（mihomo 默认）。这些地址只在本机代理栈
 /// 内有效，真实目标由代理按域名转发，不能当成本地或内网目的地拦截。该判断只用于
 /// 域名的解析结果，URL 中直接书写的地址仍按受保护地址处理。
-fn is_fake_ip(ip: IpAddr) -> bool {
+pub(crate) fn is_fake_ip(ip: IpAddr) -> bool {
     match ip {
         IpAddr::V4(v4) => is_benchmarking(v4),
         IpAddr::V6(v6) => {
@@ -418,16 +418,23 @@ impl OutboundClient {
         parse_and_validate_url(raw, self.policy)
     }
 
-    pub async fn check_resolved(&self, url: &Url) -> Result<(), OutboundError> {
+    pub async fn check_resolved(&self, url: &Url) -> Result<Vec<IpAddr>, OutboundError> {
         validate_url_syntax(url, self.policy)?;
         let host = url.host_str().ok_or(OutboundError::MissingHost)?;
         match resolve_host_ips(host, self.policy).await {
-            Ok(_) => Ok(()),
+            Ok(ips) => Ok(ips),
             // With the global proxy enabled, DNS resolution is delegated to the proxy;
             // private/metadata literals and locally resolved protected addresses stay blocked.
-            Err(OutboundError::ResolveFailed) if self.current_proxied().is_some() => Ok(()),
+            Err(OutboundError::ResolveFailed) if self.current_proxied().is_some() => Ok(Vec::new()),
             Err(err) => Err(err),
         }
+    }
+
+    /// Whether outbound requests currently go through a configured proxy.
+    /// With a proxy the DNS answer is made by the proxy, so a locally resolved
+    /// fake-IP result is only a symptom of the container network setup.
+    pub fn proxy_active(&self) -> bool {
+        self.current_proxied().is_some()
     }
 
     pub fn get(&self, url: &Url) -> Result<RequestBuilder, OutboundError> {

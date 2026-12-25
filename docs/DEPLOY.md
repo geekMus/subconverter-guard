@@ -70,7 +70,30 @@ docker run -d --name subgate --restart unless-stopped \
 - **管理密码**：数据库中的哈希优先；忘记密码时可在宿主机执行 CLI 重置（见 `subgate --help` 或 [GUIDE.md](GUIDE.md)），或删除数据库后重新初始化（会丢失全部数据）。
 - **安全提示**：Docker socket 等同宿主机 root 权限；不托管转换器时不要挂载。
 
-## 4. DPanel / Portainer
+## 4. 宿主机 DNS 与 OpenClash Fake-IP
+
+宿主机运行 OpenClash / mihomo 等并开启 Fake-IP 时，Docker 容器默认继承宿主机 DNS，外部域名会被解析成 `198.18.0.0/15` 或 `fdfe:dcba:9876::/48` 的合成地址。Subgate 的出站校验允许这类地址通过，但如果容器流量没有接入 OpenClash 的 TUN / 代理网络，规则检验、订阅源抓取与 Webhook 仍会连接失败。
+
+不需要修改 OpenClash，优先给容器指定真实 DNS：
+
+```yaml
+services:
+  subgate:
+    # 其余配置保持不变
+    dns:
+      - 223.5.5.5
+      - 119.29.29.29
+```
+
+`docker run` 使用 `--dns 223.5.5.5 --dns 119.29.29.29`。重建容器后验证：
+
+```bash
+docker exec subgate getent hosts raw.githubusercontent.com
+```
+
+返回真实公网地址（而不是 `198.18.x`）即生效。若仍返回合成地址，说明 OpenClash 劫持了转发到 53 端口的 DNS；此时改用容器可访问的 OpenClash 代理端口，在后台「系统 → 网络设置 → 代理」填写 `http://<宿主机局域网 IP>:<mixed-port>`（或 `socks5h://...`，由代理解析域名），规则检验会随代理出口工作。托管转换器实例也可以在安装或「容器配置」中单独填写 DNS，避免实例自身解析到 Fake-IP。
+
+## 5. DPanel / Portainer
 
 镜像声明 `EXPOSE 27100 27101` 便于面板显示「内部:2」，但不声明 `VOLUME`，避免面板自动生成默认挂载目录。DPanel 单容器创建时会按 `EXPOSE` 预填两行端口且宿主机端口留空，直接创建会被随机分配——请删除不需要的端口行或手动填写固定端口。
 
@@ -85,7 +108,7 @@ docker run -d --name subgate --restart unless-stopped \
 
 完整环境变量与默认值见 [GUIDE.md](GUIDE.md) 第 3 节，示例见 [.env.example](../.env.example)。
 
-## 5. 反向代理与安全边界
+## 6. 反向代理与安全边界
 
 - **只暴露转换入口**：公网发布 `HOST:PORT`（默认 `27100`）并前置 HTTPS；该端口不提供 `/admin`、`/api/admin/*`、`/metrics`，并对 `/readconf` 等管理路径返回 403。
 - **管理端口隔离**：管理后台、管理 API 与 `/metrics` 仅监听 `ADMIN_HOST:ADMIN_PORT`（默认 `127.0.0.1:27101`）；不要暴露到公网，也不要让公网反代转发到管理端口，远程管理优先 SSH 端口转发。
@@ -94,7 +117,7 @@ docker run -d --name subgate --restart unless-stopped \
 - **节点脱敏回调**：开启节点脱敏后，后端必须能访问公开基址下的 `/__sg/f/<token>`。该路径返回请求级假订阅，无需登录且 `Cache-Control: no-store`；反向代理需放行并关闭缓存、WAF 与验证码拦截，不要限制为仅浏览器可访问。托管 Docker 转换器通常无法访问 `127.0.0.1`，请配置容器可达的宿主机网关或公网域名。
 - **数据与 Docker 权限**：请求日志记录明文订阅链接、域名与订阅 ID，以及节点数量与流量 / 到期摘要；请合理设置保留天数、备份范围，并建议配置 `SUBGATE_SECRET_KEY` 加密后端 Token 与 TOTP 密钥。不要将 Docker API、管理端口或数据库暴露到公网。
 
-## 6. 升级与回滚
+## 7. 升级与回滚
 
 升级前建议复制数据目录中的数据库文件，切勿删除持久化数据。
 

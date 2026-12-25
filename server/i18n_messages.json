@@ -3196,6 +3196,18 @@
     "en": "Source rule request failed, please try again later"
   },
   {
+    "zh": "来源规则请求超时，容器 DNS 返回了本地代理 fake-IP；请为容器指定真实 DNS，或在网络设置中配置 http / socks5h 代理后重试",
+    "en": "The source rule request timed out because container DNS returned a local proxy fake-IP. Set a real DNS server for the container, or configure an http / socks5h proxy in Network settings and try again"
+  },
+  {
+    "zh": "无法连接来源规则服务器，容器 DNS 返回了本地代理 fake-IP，容器流量未接入该代理网络；请为容器指定真实 DNS，或在网络设置中配置 http / socks5h 代理",
+    "en": "Cannot connect to the source rule server. Container DNS returned a local proxy fake-IP and container traffic is not routed through that proxy network; set a real DNS server for the container, or configure an http / socks5h proxy in Network settings"
+  },
+  {
+    "zh": "来源规则请求失败，容器 DNS 返回了本地代理 fake-IP；请为容器指定真实 DNS，或在网络设置中配置 http / socks5h 代理",
+    "en": "The source rule request failed because container DNS returned a local proxy fake-IP. Set a real DNS server for the container, or configure an http / socks5h proxy in Network settings"
+  },
+  {
     "zh": "来源规则服务器返回 HTTP {}",
     "en": "Source rule server returned HTTP {}"
   },

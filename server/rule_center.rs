@@ -3555,11 +3555,21 @@ pub async fn list_rule_sources_handler(
     .into_response()
 }
 
-fn source_fetch_error_message(err: &reqwest::Error) -> String {
+fn source_fetch_error_message(err: &reqwest::Error, fake_ip_hint: bool) -> String {
     if err.is_timeout() {
-        "来源规则请求超时，请稍后重试".to_string()
+        if fake_ip_hint {
+            "来源规则请求超时，容器 DNS 返回了本地代理 fake-IP；请为容器指定真实 DNS，或在网络设置中配置 http / socks5h 代理后重试".to_string()
+        } else {
+            "来源规则请求超时，请稍后重试".to_string()
+        }
     } else if err.is_connect() {
-        "无法连接来源规则服务器，请检查网络后重试".to_string()
+        if fake_ip_hint {
+            "无法连接来源规则服务器，容器 DNS 返回了本地代理 fake-IP，容器流量未接入该代理网络；请为容器指定真实 DNS，或在网络设置中配置 http / socks5h 代理".to_string()
+        } else {
+            "无法连接来源规则服务器，请检查网络后重试".to_string()
+        }
+    } else if fake_ip_hint {
+        "来源规则请求失败，容器 DNS 返回了本地代理 fake-IP；请为容器指定真实 DNS，或在网络设置中配置 http / socks5h 代理".to_string()
     } else {
         "来源规则请求失败，请稍后重试".to_string()
     }
@@ -3573,11 +3583,16 @@ async fn fetch_source_rule_text(
         .outbound
         .validate_target(raw_url)
         .map_err(|err| err.message().to_string())?;
-    state
+    let resolved = state
         .outbound
         .check_resolved(&url)
         .await
         .map_err(|err| err.message().to_string())?;
+    let fake_ip_hint = !state.outbound.proxy_active()
+        && !resolved.is_empty()
+        && resolved
+            .iter()
+            .all(|ip| crate::net_guard::is_fake_ip(*ip));
     let mut attempts = 0;
     let response = loop {
         attempts += 1;
@@ -3592,7 +3607,7 @@ async fn fetch_source_rule_text(
             Ok(response) => break response,
             // 外部规则源偶发连接复位或超时时自动重试一次。
             Err(_) if attempts < 2 => continue,
-            Err(err) => return Err(source_fetch_error_message(&err)),
+            Err(err) => return Err(source_fetch_error_message(&err, fake_ip_hint)),
         }
     };
     if !response.status().is_success() {
@@ -3609,7 +3624,7 @@ async fn fetch_source_rule_text(
     let bytes = response
         .bytes()
         .await
-        .map_err(|err| source_fetch_error_message(&err))?;
+        .map_err(|err| source_fetch_error_message(&err, fake_ip_hint))?;
     if bytes.len() > MAX_SOURCE_BYTES {
         return Err("来源规则内容超过 2 MB 限制".into());
     }

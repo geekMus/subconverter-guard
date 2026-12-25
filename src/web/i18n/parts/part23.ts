@@ -22,6 +22,7 @@ export const part23: Record<string, string> = {
   "不使用代理的地址（可选）": "Proxy bypass (optional)",
   "支持域名（含子域）、IP 与 CIDR，多个条目用逗号或换行分隔；回环、内网网段与 Docker 内部主机始终直连，无需重复填写。": "Supports domains (including subdomains), IPs and CIDR ranges separated by commas or newlines; loopback, private networks and Docker internal hosts always connect directly and need not be listed.",
   "代理生效范围": "Proxy scope",
+  "宿主机运行 OpenClash / mihomo 并开启 Fake-IP 时，容器默认继承宿主机 DNS；建议在容器启动参数中指定真实 DNS，若 DNS 仍被劫持，可选择自定义代理并填写 http / socks5h 地址，由代理解析域名。": "When the host runs OpenClash / mihomo with Fake-IP enabled, containers inherit the host DNS. Set a real DNS server for the container; if DNS is still hijacked, choose a custom proxy with an http / socks5h address so the proxy resolves names.",
   "统一走代理": "Routed through proxy",
   "规则检验与规则解析的外部规则地址、规则集拉取": "External rule URLs and ruleset fetching for rule inspection and rule parsing",
   "订阅源抓取、聚合分组拉取与节点脱敏来源抓取": "Subscription source fetching, aggregation group fetching and node-masked source fetching",
