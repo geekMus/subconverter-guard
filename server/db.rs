@@ -636,6 +636,17 @@ fn migrate_subscription_encryption(
 
 static NEXT_DB_INSTANCE_ID: AtomicU64 = AtomicU64::new(1);
 
+/// Star 验证会话记录（`github_token` 已在读取时解密）。
+pub struct StarSessionRecord {
+    pub login: String,
+    pub avatar_url: String,
+    pub starred: bool,
+    pub owner_exempt: bool,
+    pub verified_at: i64,
+    pub expires_at: i64,
+    pub github_token: String,
+}
+
 pub struct GuardDatabase {
     conn: Mutex<Connection>,
     path: Option<String>,
@@ -648,6 +659,86 @@ impl GuardDatabase {
     /// 进程内唯一实例标识，用于将内存缓存与具体数据库实例隔离。
     pub fn instance_id(&self) -> u64 {
         self.instance_id
+    }
+
+    /// 写入或更新 Star 验证会话（令牌加密存储）。
+    #[allow(clippy::too_many_arguments)]
+    pub fn upsert_star_session(
+        &self,
+        token: &str,
+        login: &str,
+        avatar_url: &str,
+        starred: bool,
+        owner_exempt: bool,
+        verified_at: i64,
+        expires_at: i64,
+        github_token_enc: &str,
+    ) -> rusqlite::Result<()> {
+        let conn = self.conn.lock().expect("db mutex poisoned");
+        conn.execute(
+            "INSERT INTO star_sessions (token, login, avatar_url, starred, owner_exempt, verified_at, expires_at, github_token_enc)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+             ON CONFLICT(token) DO UPDATE SET
+               login = excluded.login,
+               avatar_url = excluded.avatar_url,
+               starred = excluded.starred,
+               owner_exempt = excluded.owner_exempt,
+               verified_at = excluded.verified_at,
+               expires_at = excluded.expires_at,
+               github_token_enc = excluded.github_token_enc",
+            rusqlite::params![
+                token,
+                login,
+                avatar_url,
+                starred as i64,
+                owner_exempt as i64,
+                verified_at,
+                expires_at,
+                github_token_enc
+            ],
+        )?;
+        Ok(())
+    }
+
+    /// 读取 Star 验证会话；返回解密后的 GitHub 令牌。
+    pub fn star_session(&self, token: &str) -> rusqlite::Result<Option<StarSessionRecord>> {
+        let conn = self.conn.lock().expect("db mutex poisoned");
+        let row = conn
+            .query_row(
+                "SELECT login, avatar_url, starred, owner_exempt, verified_at, expires_at, github_token_enc
+                 FROM star_sessions WHERE token = ?1",
+                [token],
+                |row| {
+                    Ok((
+                        row.get::<_, String>(0)?,
+                        row.get::<_, String>(1)?,
+                        row.get::<_, i64>(2)?,
+                        row.get::<_, i64>(3)?,
+                        row.get::<_, i64>(4)?,
+                        row.get::<_, i64>(5)?,
+                        row.get::<_, String>(6)?,
+                    ))
+                },
+            )
+            .optional()?;
+        Ok(row.map(|(login, avatar_url, starred, owner_exempt, verified_at, expires_at, enc)| {
+            StarSessionRecord {
+                login,
+                avatar_url,
+                starred: starred != 0,
+                owner_exempt: owner_exempt != 0,
+                verified_at,
+                expires_at,
+                github_token: self.store.decrypt(&enc),
+            }
+        }))
+    }
+
+    /// 删除 Star 验证会话。
+    pub fn delete_star_session(&self, token: &str) -> rusqlite::Result<()> {
+        let conn = self.conn.lock().expect("db mutex poisoned");
+        conn.execute("DELETE FROM star_sessions WHERE token = ?1", [token])?;
+        Ok(())
     }
 
     /// 订阅地址加密器（供既有直连 SQL 的模块与本模块测试复用）。
@@ -1200,6 +1291,18 @@ impl GuardDatabase {
              CREATE INDEX IF NOT EXISTS idx_logs_subscription_ts
                  ON request_logs (ts DESC, id DESC)
                  WHERE response_kind = 'subscription';",
+        )?;
+        conn.execute_batch(
+            "CREATE TABLE IF NOT EXISTS star_sessions (
+              token TEXT PRIMARY KEY,
+              login TEXT NOT NULL,
+              avatar_url TEXT NOT NULL DEFAULT '',
+              starred INTEGER NOT NULL DEFAULT 0,
+              owner_exempt INTEGER NOT NULL DEFAULT 0,
+              verified_at INTEGER NOT NULL,
+              expires_at INTEGER NOT NULL,
+              github_token_enc TEXT NOT NULL DEFAULT ''
+            );",
         )?;
         migrate_builtin_remote_configs(&conn)?;
         migrate_default_dynamic_rule(&conn)?;

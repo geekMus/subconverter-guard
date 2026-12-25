@@ -151,12 +151,6 @@ struct Flow {
     expires_at: i64,
 }
 
-struct Session {
-    view: StarSessionView,
-    /// GitHub access token，仅用于刷新 star 状态，不落盘、不外传。
-    token: String,
-}
-
 struct OwnerCache {
     owner: String,
     checked_at: i64,
@@ -165,27 +159,31 @@ struct OwnerCache {
 #[derive(Default)]
 struct StoreInner {
     flows: HashMap<String, Flow>,
-    sessions: HashMap<String, Session>,
     owners: HashMap<String, OwnerCache>,
 }
 
 impl StoreInner {
     fn prune(&mut self, now: i64) {
         self.flows.retain(|_, flow| flow.expires_at > now);
-        self.sessions
-            .retain(|_, session| session.view.expires_at > now);
         self.owners
             .retain(|_, cache| now.saturating_sub(cache.checked_at) < OWNER_CACHE_TTL_MS);
     }
 }
 
-/// 进程内的 Star 验证状态：不落库，重启后需要重新验证。
-#[derive(Clone, Default)]
+/// Star 验证状态：设备码与 owner 缓存留在内存，验证会话持久化到 SQLite（令牌加密存储）。
+#[derive(Clone)]
 pub struct StarGateStore {
+    db: Arc<crate::db::GuardDatabase>,
     inner: Arc<Mutex<StoreInner>>,
 }
 
 impl StarGateStore {
+    pub fn new(db: Arc<crate::db::GuardDatabase>) -> Self {
+        Self {
+            db,
+            inner: Arc::new(Mutex::new(StoreInner::default())),
+        }
+    }
     fn lock(&self) -> std::sync::MutexGuard<'_, StoreInner> {
         self.inner.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
     }
@@ -215,37 +213,62 @@ impl StarGateStore {
 
     fn insert_session(&self, view: StarSessionView, token: String) -> String {
         let id = random_hex();
-        let mut inner = self.lock();
-        inner.prune(now_ms());
-        inner.sessions.insert(id.clone(), Session { view, token });
+        let encrypted = self.db.secure_store().encrypt(&token);
+        let _ = self.db.upsert_star_session(
+            &id,
+            &view.login,
+            &view.avatar_url,
+            view.starred,
+            view.owner_exempt,
+            view.verified_at,
+            view.expires_at,
+            &encrypted,
+        );
         id
     }
 
     fn session_view(&self, id: &str) -> Option<StarSessionView> {
-        let mut inner = self.lock();
-        inner.prune(now_ms());
-        inner.sessions.get(id).map(|session| session.view.clone())
+        let record = self.db.star_session(id).ok().flatten()?;
+        if record.expires_at <= now_ms() {
+            return None;
+        }
+        Some(StarSessionView {
+            login: record.login,
+            avatar_url: record.avatar_url,
+            starred: record.starred,
+            owner_exempt: record.owner_exempt,
+            verified_at: record.verified_at,
+            expires_at: record.expires_at,
+        })
     }
 
     fn session_token(&self, id: &str) -> Option<String> {
-        let mut inner = self.lock();
-        inner.prune(now_ms());
-        inner
-            .sessions
-            .get(id)
-            .map(|session| session.token.clone())
+        let record = self.db.star_session(id).ok().flatten()?;
+        if record.expires_at <= now_ms() {
+            return None;
+        }
+        Some(record.github_token)
     }
 
     fn update_session(&self, id: &str, view: StarSessionView) {
-        let mut inner = self.lock();
-        inner.prune(now_ms());
-        if let Some(session) = inner.sessions.get_mut(id) {
-            session.view = view;
-        }
+        let Ok(Some(record)) = self.db.star_session(id) else {
+            return;
+        };
+        let encrypted = self.db.secure_store().encrypt(&record.github_token);
+        let _ = self.db.upsert_star_session(
+            id,
+            &view.login,
+            &view.avatar_url,
+            view.starred,
+            view.owner_exempt,
+            view.verified_at,
+            view.expires_at,
+            &encrypted,
+        );
     }
 
     fn drop_session(&self, id: &str) {
-        self.lock().sessions.remove(id);
+        let _ = self.db.delete_star_session(id);
     }
 
     fn cached_owner(&self, repo: &str) -> Option<String> {
@@ -1052,7 +1075,8 @@ mod tests {
 
     #[test]
     fn store_drops_expired_sessions_and_keeps_owner_cache() {
-        let store = StarGateStore::default();
+        let db = std::sync::Arc::new(crate::db::GuardDatabase::open(":memory:").unwrap());
+        let store = StarGateStore::new(db);
         let now = now_ms();
         let token = store.insert_session(
             StarSessionView {
@@ -1080,7 +1104,8 @@ mod tests {
 
     #[test]
     fn store_expires_flow_after_deadline() {
-        let store = StarGateStore::default();
+        let db = std::sync::Arc::new(crate::db::GuardDatabase::open(":memory:").unwrap());
+        let store = StarGateStore::new(db);
         let flow_id = store.insert_flow(Flow {
             client_id: "Iv1.abc".into(),
             device_code: "device".into(),

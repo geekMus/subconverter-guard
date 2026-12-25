@@ -160,6 +160,7 @@ impl AppState {
             Some(alerts.clone()),
         ));
 
+        let star = crate::star_gate::StarGateStore::new(db.clone());
         Ok(Self {
             config: Arc::new(config),
             db,
@@ -178,7 +179,7 @@ impl AppState {
             sessions: Arc::new(SessionStore::new()),
             converters: Arc::new(crate::converters::ConverterService::new()),
             node_mask: Arc::new(crate::node_mask::NodeMaskService::new()),
-            star: crate::star_gate::StarGateStore::default(),
+            star,
             admin_auth: Arc::new(RwLock::new(admin_auth)),
             settings: Arc::new(RwLock::new(Arc::new(initial_settings))),
             trusted_proxies: Arc::new(RwLock::new(Arc::new(initial_trusted_proxies))),
