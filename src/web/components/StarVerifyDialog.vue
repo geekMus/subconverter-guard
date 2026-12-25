@@ -48,13 +48,6 @@ async function start() {
   if (starting.value) return;
   starting.value = true;
   error.value = "";
-  // 在用户手势内预开一个空白标签页，避免拿到设备码后异步打开被浏览器拦截。
-  let pending: Window | null = null;
-  try {
-    pending = window.open("about:blank", "_blank");
-  } catch {
-    pending = null;
-  }
   try {
     const res = await api.starDeviceStart();
     flow.value = {
@@ -65,30 +58,16 @@ async function start() {
       expiresAt: Date.now() + res.expiresIn * 1000,
     };
     message.value = t("请在 GitHub 输入验证码 {code}", { code: res.userCode });
-    const target = flow.value.uri;
-    let opened = false;
-    if (pending && !pending.closed) {
-      try {
-        pending.location.href = target;
-        opened = true;
-      } catch {
-        opened = false;
-      }
-    }
-    // 自动打开成功后仍让按钮轻微发光，提示可以在新标签页继续。
+    // 默认不自动跳转：只点亮「打开 GitHub 验证页面」按钮，由用户决定何时打开。
     pulse.value = true;
     window.setTimeout(() => {
       pulse.value = false;
-    }, 6000);
-    if (!opened) {
-      message.value = t("未能自动打开 GitHub，请点击下方按钮继续");
-    }
+    }, 8000);
     stop();
     timer = window.setInterval(() => {
       void poll();
     }, Math.max(res.interval, 5) * 1000);
   } catch (e) {
-    if (pending && !pending.closed) pending.close();
     error.value = e instanceof Error ? e.message : String(e);
   } finally {
     starting.value = false;

@@ -2,7 +2,7 @@
 import { t } from "@shared/i18n";
 import type { StarGateStatus, VersionCheckResponse } from "@shared/types";
 import { ExternalLink, RefreshCw, Server } from "lucide-vue-next";
-import { computed, ref, watch } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { api } from "../api";
 import { formatTime } from "../format";
 import { formatVersionLabel } from "../project";
@@ -36,6 +36,20 @@ const status = computed(() => {
 });
 const star = ref<StarGateStatus | null>(null);
 const verifyOpen = ref(false);
+const isDesktop = ref(false);
+let media: MediaQueryList | undefined;
+
+function syncViewport(event?: MediaQueryListEvent) {
+  isDesktop.value = event ? event.matches : Boolean(media?.matches);
+}
+
+onMounted(() => {
+  media = window.matchMedia("(min-width: 640px)");
+  syncViewport();
+  media.addEventListener("change", syncViewport);
+});
+
+onBeforeUnmount(() => media?.removeEventListener("change", syncViewport));
 const starVerified = computed(() => {
   const session = star.value?.session;
   return Boolean(session && (session.starred || session.ownerExempt));
@@ -67,7 +81,7 @@ const imageName = computed(() => props.info?.image || IMAGE_NAME);
     :open="open"
     :title="t('版本信息')"
     :description="t('查看当前版本、检查更新与仓库地址')"
-    size="sm"
+    :size="isDesktop ? 'md' : 'sm'"
     @update:open="emit('update:open', $event)"
   >
     <div class="st-version-hero">
@@ -111,6 +125,7 @@ const imageName = computed(() => props.info?.image || IMAGE_NAME);
             {{ starVerified ? t("已验证") : t("未验证") }}
           </span>
           <el-popover
+            v-if="!isDesktop"
             v-model:visible="verifyOpen"
             placement="top"
             :width="320"
@@ -124,6 +139,14 @@ const imageName = computed(() => props.info?.image || IMAGE_NAME);
             </template>
             <StarVerifyDialog v-if="verifyOpen" @verified="loadStar" @close="verifyOpen = false" />
           </el-popover>
+          <button
+            v-else
+            type="button"
+            class="st-version-star-action"
+            @click="verifyOpen = true"
+          >
+            {{ starVerified ? t("重新验证") : t("验证") }}
+          </button>
         </dd>
       </div>
       <div>
@@ -150,6 +173,14 @@ const imageName = computed(() => props.info?.image || IMAGE_NAME);
         {{ t("检查更新") }}
       </UiButton>
     </template>
+  </UiDialog>
+  <UiDialog
+    v-if="isDesktop"
+    v-model:open="verifyOpen"
+    :title="t('GitHub Star 验证')"
+    size="md"
+  >
+    <StarVerifyDialog v-if="verifyOpen" @verified="loadStar" @close="verifyOpen = false" />
   </UiDialog>
 </template>
 
