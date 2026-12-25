@@ -14,7 +14,7 @@
 | 文档 | 内容 |
 | --- | --- |
 | [DEPLOY.md](./DEPLOY.md) | 生产部署：Docker Compose、`docker run`、DPanel / Portainer、镜像默认值、升级回滚与安全边界 |
-| [GUIDE.md](./GUIDE.md) | **使用与配置指南**：端口与公开接口、环境变量、分配与缓存、后台页面、管理 API、指标告警、数据存储与转换器托管 |
+| [GUIDE.md](./GUIDE.md) | **使用与配置指南**：端口与公开接口、环境变量、分配与缓存、后台页面、公告与 Markdown、预设规则恢复、管理 API、指标告警、数据存储与转换器托管 |
 | [operations.md](./operations.md) | 运维与发布：日期版本规则、GHCR 镜像发布、容器更新、转换器托管运维、GitHub 仓库与工作流 |
 
 ## 开发

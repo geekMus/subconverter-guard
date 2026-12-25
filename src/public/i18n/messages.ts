@@ -169,5 +169,10 @@ export const publicEnglishMessages: Record<string, string> = {
   "订阅转换接口已关闭": "Conversion API is disabled",
   "订阅转换接口已关闭，无法生成订阅链接": "Conversion API is disabled; cannot generate subscription URLs",
   "订阅转换": "Subscription Converter",
-  "功能切换": "Feature switch"
+  "功能切换": "Feature switch",
+  "站点公告": "Site announcements",
+  "关闭公告": "Dismiss announcement",
+  "收起公告": "Collapse announcements",
+  "展开其余 {count} 条公告": "Show {count} more announcements",
+  "有效期至 {time}": "Valid until {time}"
 };

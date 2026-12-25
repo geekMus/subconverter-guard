@@ -9,12 +9,12 @@ Subgate 以单个 Rust 二进制或 Docker 镜像运行，同一进程提供相�
 | 项 | 说明 |
 | --- | --- |
 | 镜像 | `ghcr.io/geekmus/subgate` |
-| 架构 | `linux/amd64`、`linux/arm64`、`linux/386`、`linux/arm/v7`（同一标签下的多架构清单，按宿主平台自动选择；32 位目标为 musl 静态二进制） |
+| 架构 | `linux/amd64`（x86_64）、`linux/arm64`、`linux/386`（32 位 x86）、`linux/arm/v7`（同一标签下的 buildx 多架构清单，按宿主平台自动选择；amd64 / arm64 原生构建，386 / armv7 为 musl 静态交叉编译） |
 | 默认标签 | `latest` |
 | 版本标签 | `YYYY.MM.DD` 或同日修订 `YYYY.MM.DD.N`（例如 `2026.12.19`、`2026.12.19.1`） |
 | 发布分支 | 仅 `main`；合并后由发布工作流自动检查、测试并发布 |
 
-版本号由 `.github/workflows/publish-image.yml` 按 `Asia/Shanghai` 当天日期自动计算，无需手动维护；发布前读取 GHCR 版本标签并拒绝回退。首次发布后如 GHCR 包为私有，请在 Packages 设置中确认可见性为 Public（私有镜像需先 `docker login ghcr.io`）。发布细节见 [operations.md](operations.md)。
+版本号由 `.github/workflows/publish-image.yml` 按 `Asia/Shanghai` 当天日期自动计算，无需手动维护；发布前读取 GHCR 版本标签并拒绝回退。PR 阶段由 `.github/workflows/build-image.yml` 以同一四平台矩阵只构建不推送，合并前即可发现架构相关问题。首次发布后如 GHCR 包为私有，请在 Packages 设置中确认可见性为 Public（私有镜像需先 `docker login ghcr.io`）。发布细节见 [operations.md](operations.md)。
 
 ---
 

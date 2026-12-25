@@ -30,13 +30,18 @@
     "@fontsource-variable/inter": "^5.3.2",
     "@fontsource-variable/jetbrains-mono": "^5.3.1",
     "@fontsource-variable/space-grotesk": "^5.3.1",
+    "@internationalized/date": "^3.12.4",
     "element-plus": "^2.14.10",
     "figlet": "^1.13.2",
     "lucide-vue-next": "^1.0.0",
+    "markdown-it": "^14.1.0",
+    "md-editor-v3": "^7.2.0",
+    "reka-ui": "^2.12.0",
     "vue": "^3.5.48"
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.3.5",
+    "@types/markdown-it": "^14.2.0",
     "@types/node": "^26.6.12",
     "@vitejs/plugin-vue": "^6.1.1",
     "tailwindcss": "^4.3.5",

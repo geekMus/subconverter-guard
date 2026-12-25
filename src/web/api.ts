@@ -304,6 +304,10 @@ export const api = {
       `/api/admin/rules/${encodeURIComponent(id)}/public-config`,
       { method: "DELETE" },
     ),
+  restorePresetRule: () =>
+    request<import("@shared/types").RuleDetail>("/api/admin/rules/restore-preset", {
+      method: "POST",
+    }),
   deleteRule: (id: string) =>
     request<{ ok: boolean; removedPublicEntries: number }>(
       `/api/admin/rules/${encodeURIComponent(id)}`,

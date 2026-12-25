@@ -13,8 +13,16 @@ use crate::regions;
 pub const RULE_ROUTE_PREFIX: &str = "/__sg/rules/";
 pub const RULE_CANONICAL_ORIGIN: &str = "https://rules.subgate.invalid";
 pub const DEFAULT_RULE_GROUP: &str = "Subgate 规则";
-/// 项目自带的默认规则 id；它只是规则库中的一条普通已发布规则，可编辑、可删除。
+/// 项目自带的预设规则 id；它只是规则库中的一条普通已发布规则，可编辑、可删除，
+/// 删除后可通过「恢复预设规则」按内置基座重新生成。
 pub const DEFAULT_RULE_ID: &str = "subgate-default";
+/// 预设规则名称：基于 CM 规则（ACL4SSR Online Full CF）做动态增强调整。
+pub const DEFAULT_RULE_NAME: &str = "CM 动态增强规则";
+pub const DEFAULT_RULE_DESCRIPTION: &str =
+    "基于 CM 规则（ACL4SSR Online Full CF）做动态调整的预设规则，可自由修改、删除或随时恢复";
+/// 旧版预设名称与描述，仅用于一次性数据迁移，避免覆盖用户自定义名称。
+pub const LEGACY_DEFAULT_RULE_NAME: &str = "Subgate 通用规则";
+pub const LEGACY_DEFAULT_RULE_DESCRIPTION: &str = "项目自带的默认规则，可自由修改或删除";
 pub const MAX_DYNAMIC_RULES: usize = 100;
 pub const MAX_RULE_NAME_CHARS: usize = 200;
 pub const MAX_RULE_DESCRIPTION_CHARS: usize = 240;
@@ -307,8 +315,8 @@ pub fn dynamic_rule_id_from_config_url(config_url: &str) -> Option<String> {
 
 static RULE_ID_COUNTER: AtomicU64 = AtomicU64::new(0);
 
-/// 项目自带的默认规则（由内置静态基座生成），预置到规则库并默认加入规则配置。
-/// 它与其他规则完全一致：可编辑、重新发布或删除；删除后不会自动重建。
+/// 项目自带的预设规则（基于 CM 规则静态基座生成），预置到规则库并默认加入规则配置。
+/// 它与其他规则完全一致：可编辑、重新发布或删除；删除后不会自动重建，但可手动恢复。
 pub fn default_dynamic_rule() -> DynamicRule {
     static TEMPLATE: OnceLock<DynamicRule> = OnceLock::new();
     let template = TEMPLATE.get_or_init(|| {
@@ -325,12 +333,12 @@ pub fn default_dynamic_rule() -> DynamicRule {
         .unwrap_or_default();
         DynamicRule {
             id: DEFAULT_RULE_ID.into(),
-            name: "Subgate 通用规则".into(),
-            description: "项目自带的默认规则，可自由修改或删除".into(),
+            name: DEFAULT_RULE_NAME.into(),
+            description: DEFAULT_RULE_DESCRIPTION.into(),
             status: "published".into(),
             source: RuleSourceInfo {
                 kind: "default".into(),
-                label: "Subgate 通用规则".into(),
+                label: DEFAULT_RULE_NAME.into(),
                 group: DEFAULT_RULE_GROUP.into(),
                 url: String::new(),
                 builtin_id: None,
@@ -352,6 +360,61 @@ pub fn default_dynamic_rule() -> DynamicRule {
 
 pub fn default_dynamic_rules() -> Vec<DynamicRule> {
     vec![default_dynamic_rule()]
+}
+
+/// 恢复预设规则：缺失时按内置模板重建，存在时重置为预设内容；
+/// 无论哪种情况都确保它重新加入公开规则配置，避免删除后无法找回。
+pub fn restore_preset_rule(settings: &mut RuntimeSettings) -> Result<DynamicRule, String> {
+    let preset = default_dynamic_rule();
+    let rule = match settings
+        .dynamic_rules
+        .iter()
+        .position(|rule| rule.id == DEFAULT_RULE_ID)
+    {
+        Some(index) => {
+            let created_at = settings.dynamic_rules[index].created_at;
+            let restored = DynamicRule {
+                created_at: if created_at == 0 {
+                    preset.created_at
+                } else {
+                    created_at
+                },
+                ..preset
+            };
+            settings.dynamic_rules[index] = restored.clone();
+            restored
+        }
+        None => {
+            if settings.dynamic_rules.len() >= MAX_DYNAMIC_RULES {
+                return Err(format!("规则数量不能超过 {MAX_DYNAMIC_RULES} 条"));
+            }
+            settings.dynamic_rules.insert(0, preset.clone());
+            preset
+        }
+    };
+
+    let has_public_entry = settings
+        .remote_configs
+        .iter()
+        .any(|item| item.dynamic_rule_id.as_deref() == Some(DEFAULT_RULE_ID));
+    if has_public_entry {
+        sync_public_entry(settings, &rule, None)?;
+    } else {
+        settings.remote_configs.insert(
+            0,
+            crate::models::RemoteConfigItem {
+                group: DEFAULT_RULE_GROUP.to_string(),
+                label: rule.name.clone(),
+                url: dynamic_rule_canonical_url(DEFAULT_RULE_ID),
+                tags: Vec::new(),
+                is_default: false,
+                builtin_id: None,
+                dynamic_rule_id: Some(DEFAULT_RULE_ID.to_string()),
+            },
+        );
+    }
+    finalize_remote_configs(settings)?;
+    Ok(rule)
 }
 
 pub fn generate_rule_id(name: &str, existing: &HashSet<String>) -> String {
@@ -4076,6 +4139,35 @@ pub async fn remove_rule_public_handler(
     Json(serde_json::json!({ "ok": true, "removed": removed })).into_response()
 }
 
+pub async fn restore_preset_rule_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Response {
+    if let Some(response) = crate::admin::require_auth(&headers, &state) {
+        return response;
+    }
+    let mut settings = state.get_settings().as_ref().clone();
+    let rule = match restore_preset_rule(&mut settings) {
+        Ok(rule) => rule,
+        Err(message) => return err_response(StatusCode::BAD_REQUEST, &message),
+    };
+    if let Err(error) = persist_rule_settings(&state, settings.clone()) {
+        return err_response(StatusCode::INTERNAL_SERVER_ERROR, &error);
+    }
+    crate::admin::audit(
+        &state,
+        Some(&headers),
+        "",
+        "rule.restore_preset",
+        &rule.id,
+        &format!(
+            "publicGroups={}",
+            rule_public_groups(&settings, &rule.id).join(",")
+        ),
+    );
+    Json(rule_detail(&settings, &rule)).into_response()
+}
+
 pub async fn delete_rule_handler(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -4411,10 +4503,40 @@ mod tests {
     }
 
     #[test]
+    fn restore_preset_rule_rebuilds_and_resets_to_template() {
+        let mut settings = crate::models::RuntimeSettings::default();
+        settings.dynamic_rules.clear();
+        settings.remote_configs.clear();
+
+        let restored = restore_preset_rule(&mut settings).expect("restore missing preset");
+        assert_eq!(restored.id, DEFAULT_RULE_ID);
+        assert_eq!(restored.name, DEFAULT_RULE_NAME);
+        assert_eq!(restored.description, DEFAULT_RULE_DESCRIPTION);
+        assert!(settings
+            .remote_configs
+            .iter()
+            .any(|item| item.dynamic_rule_id.as_deref() == Some(DEFAULT_RULE_ID)));
+
+        let created_at = settings.dynamic_rules[0].created_at;
+        settings.dynamic_rules[0].name = "我的规则".into();
+        settings.dynamic_rules[0].description = "自定义描述".into();
+        settings.remote_configs.clear();
+
+        let restored = restore_preset_rule(&mut settings).expect("restore existing preset");
+        assert_eq!(restored.name, DEFAULT_RULE_NAME);
+        assert_eq!(restored.description, DEFAULT_RULE_DESCRIPTION);
+        assert_eq!(settings.dynamic_rules[0].created_at, created_at);
+        assert!(settings
+            .remote_configs
+            .iter()
+            .any(|item| item.dynamic_rule_id.as_deref() == Some(DEFAULT_RULE_ID)));
+    }
+
+    #[test]
     fn default_dynamic_rule_is_seeded_and_valid() {
         let rule = default_dynamic_rule();
         assert_eq!(rule.id, DEFAULT_RULE_ID);
-        assert_eq!(rule.name, "Subgate 通用规则");
+        assert_eq!(rule.name, DEFAULT_RULE_NAME);
         assert_eq!(rule.status, "published");
         assert!(rule.published_at.is_some());
         assert_eq!(rule.source.kind, "default");

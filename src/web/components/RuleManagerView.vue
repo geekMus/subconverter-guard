@@ -35,6 +35,7 @@ import {
   Pencil,
   Plus,
   RefreshCw,
+  RotateCcw,
   Save,
   ScanSearch,
   Search,
@@ -1039,12 +1040,41 @@ async function removeFromPublicConfig() {
   }
 }
 
+const PRESET_RULE_ID = "subgate-default";
+const restoringPreset = ref(false);
+
+function requestRestorePreset() {
+  if (restoringPreset.value) return;
+  askConfirm(
+    t("恢复预设规则？"),
+    t("将按内置模板重置「CM 动态增强规则」的内容，并重新加入规则配置；你对这条规则的修改会被覆盖。"),
+    t("恢复预设规则"),
+    async () => {
+      restoringPreset.value = true;
+      try {
+        await api.restorePresetRule();
+        emit("notify", t("预设规则已恢复"), "ok");
+        await loadRules();
+      } catch (err) {
+        emit("notify", err instanceof Error ? err.message : t("未知错误"), "err");
+      } finally {
+        restoringPreset.value = false;
+      }
+    },
+    "primary",
+  );
+}
+
 function requestDeleteRule(rule: RuleSummary) {
   askConfirm(
     t("删除规则？"),
-    t("删除「{name}」后，关联的规则配置项也会一并移除，且无法恢复。", {
-      name: rule.name,
-    }),
+    rule.id === PRESET_RULE_ID
+      ? t("删除「{name}」后，关联的规则配置项也会一并移除；之后可以通过「恢复预设规则」找回。", {
+          name: rule.name,
+        })
+      : t("删除「{name}」后，关联的规则配置项也会一并移除，且无法恢复。", {
+          name: rule.name,
+        }),
     t("删除规则"),
     async () => {
       try {
@@ -1161,6 +1191,16 @@ onBeforeUnmount(() => {
           </div>
         </div>
         <div class="flex flex-wrap items-center gap-2">
+          <UiButton
+            type="button"
+            variant="quiet"
+            size="sm"
+            :loading="restoringPreset"
+            @click="requestRestorePreset"
+          >
+            <RotateCcw class="h-3.5 w-3.5" />
+            {{ t("恢复预设规则") }}
+          </UiButton>
           <UiButton type="button" variant="primary" size="sm" @click="openSourcePicker">
             <Plus class="h-3.5 w-3.5" />
             {{ t("新建规则") }}
@@ -1275,10 +1315,22 @@ onBeforeUnmount(() => {
               {{ t("从规则配置中选择一个规则来源，或填写外部规则地址，编辑并发布属于你的 Subgate 规则。") }}
             </p>
           </div>
-          <UiButton type="button" variant="primary" size="sm" @click="openSourcePicker">
-            <Plus class="h-3.5 w-3.5" />
-            {{ t("从来源新建规则") }}
-          </UiButton>
+          <div class="flex flex-wrap items-center justify-center gap-2">
+            <UiButton type="button" variant="primary" size="sm" @click="openSourcePicker">
+              <Plus class="h-3.5 w-3.5" />
+              {{ t("从来源新建规则") }}
+            </UiButton>
+            <UiButton
+              type="button"
+              variant="quiet"
+              size="sm"
+              :loading="restoringPreset"
+              @click="requestRestorePreset"
+            >
+              <RotateCcw class="h-3.5 w-3.5" />
+              {{ t("恢复预设规则") }}
+            </UiButton>
+          </div>
         </div>
         <div
           v-else-if="!filteredRules.length"
