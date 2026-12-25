@@ -235,7 +235,7 @@ mod tests {
             axum::serve(listener, app).await.unwrap();
         });
         let manager = AlertManager::new(
-            OutboundClient::new(OutboundPolicy::AllowPrivate).unwrap(),
+            OutboundClient::new(OutboundPolicy::AllowPrivate, None).unwrap(),
             AlertSettings {
                 webhook_url: format!("http://{addr}/hook"),
                 cooldown_sec: 60,

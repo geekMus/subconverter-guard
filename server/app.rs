@@ -10,7 +10,6 @@ use axum::middleware::{Next, map_response};
 use axum::response::{IntoResponse, Redirect, Response};
 use axum::routing::{get, patch, post, put};
 use axum::{Json, Router};
-use reqwest::Client;
 use tokio::sync::broadcast;
 
 use crate::admin;
@@ -89,7 +88,7 @@ pub struct AppState {
     pub config: Arc<ServerConfig>,
     pub db: Arc<GuardDatabase>,
     pub guard: Arc<GuardEngine>,
-    pub http: Client,
+    pub http: crate::net_proxy::DynamicClient,
     pub outbound: crate::net_guard::OutboundClient,
     pub geo: Arc<IpGeoResolver>,
     pub node_geo: Arc<crate::node_geo::NodeGeoResolver>,
@@ -124,11 +123,13 @@ impl AppState {
         let initial_trusted_proxies =
             TrustedProxySet::parse(&initial_settings.trusted_proxies).unwrap_or_default();
         let guard = Arc::new(GuardEngine::new(db.clone()));
-        let http = Client::builder()
-            .redirect(reqwest::redirect::Policy::none())
-            .pool_max_idle_per_host(16)
-            .build()
-            .expect("failed to build reqwest client");
+        let initial_proxy = crate::net_proxy::ResolvedProxy::from_settings(&initial_settings)
+            .ok()
+            .flatten();
+        let http = crate::net_proxy::DynamicClient::new(
+            crate::net_proxy::build_http_client(initial_proxy.as_ref())
+                .expect("failed to build reqwest client"),
+        );
         let (log_tx, _) = broadcast::channel(512);
         let geo = Arc::new(IpGeoResolver::new(db.clone(), http.clone()));
         let saved_alert = db
@@ -137,8 +138,9 @@ impl AppState {
         let initial_alert = saved_alert
             .or_else(|| AlertSettings::from_config(&config))
             .unwrap_or_else(|| AlertSettings::disabled_default(&config));
-        let outbound = crate::net_guard::OutboundClient::new(config.outbound_policy())
-            .expect("failed to build outbound HTTP client");
+        let outbound =
+            crate::net_guard::OutboundClient::new(config.outbound_policy(), initial_proxy.as_ref())
+                .expect("failed to build outbound HTTP client");
         let alerts = AlertManager::new(outbound.clone(), initial_alert);
         let total_timeout = config.upstream_timeout_ms.clamp(1_000, 300_000);
         let default_routing = RoutingSettings {
@@ -187,6 +189,18 @@ impl AppState {
     }
 
     pub fn set_settings(&self, next: RuntimeSettings) {
+        let previous = self.get_settings();
+        let proxy_changed = previous.proxy_enabled != next.proxy_enabled
+            || previous.proxy_url != next.proxy_url
+            || previous.proxy_bypass != next.proxy_bypass;
+        if proxy_changed
+            && let Ok(proxy) = crate::net_proxy::ResolvedProxy::from_settings(&next)
+        {
+            if let Ok(client) = crate::net_proxy::build_http_client(proxy.as_ref()) {
+                self.http.replace(client);
+            }
+            let _ = self.outbound.set_proxy(proxy.as_ref());
+        }
         let trusted = TrustedProxySet::parse(&next.trusted_proxies).unwrap_or_default();
         if let Ok(mut guard) = self.settings.write() {
             *guard = Arc::new(next);
@@ -371,7 +385,7 @@ pub async fn probe_all_backends(state: &AppState) {
     let backends = state.pool.backends();
     let mut set = tokio::task::JoinSet::new();
     for backend in backends {
-        let http = state.http.clone();
+        let http = state.http.current();
         set.spawn(async move { (backend.id, probe_backend(&http, &backend).await) });
     }
     while let Some(res) = set.join_next().await {
@@ -492,8 +506,8 @@ async fn dev_public_proxy_response(
     query_raw: &str,
 ) -> Response {
     let target = dev_public_target_url(dev_origin, path, query_raw);
-    let upstream = state
-        .http
+    let http = state.http.current();
+    let upstream = http
         .request(
             if *method == Method::HEAD {
                 reqwest::Method::HEAD
@@ -2487,6 +2501,7 @@ mod tests {
     use super::*;
     use crate::models::{BlacklistEntry, DashboardStats, PaginatedResponse};
     use axum::routing::get as axum_get;
+    use reqwest::Client;
     use serde_json::json;
     use tokio::net::TcpListener;
 
@@ -5284,7 +5299,8 @@ mod tests {
 
         // Subgate B's /version is accepted by the normal backend probe.
         let backend = state_a.pool.backends().into_iter().next().expect("backend");
-        let probe = crate::upstream::probe_backend(&state_a.http, &backend)
+        let probe_http = state_a.http.current();
+        let probe = crate::upstream::probe_backend(&probe_http, &backend)
             .await
             .expect("subgate backend probe should succeed");
         assert!(
@@ -7041,6 +7057,110 @@ rules:
             .unwrap()
             .iter()
             .any(|item| item["dynamicRuleId"] == rule_id));
+    }
+
+    #[tokio::test]
+    async fn network_proxy_settings_validate_persist_and_apply_immediately() {
+        use std::time::Duration;
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+        let (state, _public_base, admin_base, client) = test_admin_state().await;
+        let auth = |req: reqwest::RequestBuilder| req.bearer_auth("test-admin-secret");
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let proxy_addr = listener.local_addr().unwrap();
+        let proxy_task = tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let mut buf = Vec::new();
+            let mut chunk = [0_u8; 512];
+            loop {
+                let read = stream.read(&mut chunk).await.unwrap();
+                if read == 0 {
+                    break;
+                }
+                buf.extend_from_slice(&chunk[..read]);
+                if buf.windows(4).any(|window| window == b"\r\n\r\n") {
+                    break;
+                }
+            }
+            let request = String::from_utf8_lossy(&buf).to_string();
+            stream
+                .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 7\r\nConnection: close\r\n\r\nproxied")
+                .await
+                .unwrap();
+            request
+        });
+
+        let mut settings: serde_json::Value = auth(
+            client.get(format!("{admin_base}/api/admin/settings")),
+        )
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+        assert_eq!(settings["proxyEnabled"], false);
+
+        settings["proxyEnabled"] = json!(true);
+        settings["proxyUrl"] = json!("ftp://127.0.0.1:21");
+        let rejected = auth(
+            client.put(format!("{admin_base}/api/admin/settings")),
+        )
+        .json(&settings)
+        .send()
+        .await
+        .unwrap();
+        assert_eq!(rejected.status(), StatusCode::BAD_REQUEST);
+
+        let target = url::Url::parse("http://proxy-target.test/").unwrap();
+        assert!(state.outbound.check_resolved(&target).await.is_err());
+
+        settings["proxyUrl"] = json!(format!("http://{proxy_addr}"));
+        settings["proxyBypass"] = json!("example.com, .internal");
+        let saved: serde_json::Value = auth(
+            client.put(format!("{admin_base}/api/admin/settings")),
+        )
+        .json(&settings)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+        assert_eq!(saved["proxyEnabled"], true);
+        assert_eq!(saved["proxyUrl"], format!("http://{proxy_addr}/"));
+        assert_eq!(saved["proxyBypass"], "example.com, .internal");
+        assert!(state.outbound.check_resolved(&target).await.is_ok());
+
+        let http = state.http.current();
+        let response = http
+            .get("http://proxy-target.test/probe")
+            .timeout(Duration::from_secs(5))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.text().await.unwrap(), "proxied");
+        let request = proxy_task.await.unwrap();
+        let first_line = request.lines().next().unwrap_or("");
+        assert!(
+            first_line.starts_with("GET http://proxy-target.test/probe"),
+            "unexpected proxy request line: {first_line}"
+        );
+
+        settings["proxyUrl"] = json!("http://user:pw@127.0.0.1:7890");
+        settings["proxyEnabled"] = json!(false);
+        let saved_disabled: serde_json::Value = auth(
+            client.put(format!("{admin_base}/api/admin/settings")),
+        )
+        .json(&settings)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+        assert_eq!(saved_disabled["proxyEnabled"], false);
+        assert!(saved_disabled["proxyUrl"].as_str().unwrap().starts_with("http://user:"));
     }
 
     #[tokio::test]

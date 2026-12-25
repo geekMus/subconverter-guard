@@ -2949,7 +2949,7 @@ Connection: close
         });
         let mut source = source_with_nodes(1, "远程测试", vec![]);
         source.url = format!("http://{addr}/sub");
-        let outbound = OutboundClient::new(OutboundPolicy::AllowPrivate).unwrap();
+        let outbound = OutboundClient::new(OutboundPolicy::AllowPrivate, None).unwrap();
         let fetched = fetch_source_remote(&source, &outbound).await.unwrap();
         assert_eq!(fetched.format, "clash");
         assert_eq!(fetched.nodes.len(), 1);

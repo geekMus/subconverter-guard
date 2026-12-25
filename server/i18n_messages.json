@@ -3250,5 +3250,45 @@
   {
     "zh": "请选择要检验的规则或提供规则地址、规则内容",
     "en": "Select a rule to inspect or provide a rule URL or content"
+  },
+  {
+    "zh": "代理地址格式无效",
+    "en": "Invalid proxy URL format"
+  },
+  {
+    "zh": "启用全局代理时请填写代理地址",
+    "en": "Enter a proxy URL when the global proxy is enabled"
+  },
+  {
+    "zh": "代理地址不能超过 {} 个字符",
+    "en": "Proxy URL cannot exceed {} characters"
+  },
+  {
+    "zh": "代理地址仅支持 http、https、socks5 或 socks5h 协议",
+    "en": "Proxy URL only supports http, https, socks5, or socks5h schemes"
+  },
+  {
+    "zh": "代理地址缺少主机名",
+    "en": "Proxy URL is missing a hostname"
+  },
+  {
+    "zh": "代理地址不能包含路径、查询参数或片段",
+    "en": "Proxy URL cannot contain a path, query string, or fragment"
+  },
+  {
+    "zh": "不使用代理的地址不能超过 {} 个字符",
+    "en": "Proxy bypass list cannot exceed {} characters"
+  },
+  {
+    "zh": "不使用代理的地址包含无效字符",
+    "en": "Proxy bypass list contains invalid characters"
+  },
+  {
+    "zh": "不使用代理的地址条目无效：{}",
+    "en": "Invalid proxy bypass entry: {}"
+  },
+  {
+    "zh": "不使用代理的地址最多支持 256 个条目",
+    "en": "Proxy bypass list supports up to 256 entries"
   }
 ]

@@ -3482,84 +3482,6 @@ fn source_fetch_error_message(err: &reqwest::Error) -> String {
     }
 }
 
-async fn fetch_source_rule_direct(
-    state: &AppState,
-    url: &url::Url,
-) -> Result<reqwest::Response, String> {
-    let mut attempts = 0;
-    loop {
-        attempts += 1;
-        match state
-            .outbound
-            .get(url)
-            .map_err(|err| format!("来源规则地址无效：{}", err.message()))?
-            .timeout(Duration::from_secs(8))
-            .send()
-            .await
-        {
-            Ok(response) => return Ok(response),
-            // 直连外部规则源可能出现偶发的连接复位或超时，自动重试一次以提高成功率。
-            Err(_) if attempts < 2 => continue,
-            Err(err) => return Err(source_fetch_error_message(&err)),
-        }
-    }
-}
-
-/// 通过标准环境代理（HTTPS_PROXY / HTTP_PROXY / ALL_PROXY）拉取规则来源，
-/// 不依赖客户端自动跟随重定向，而是在每一跳重新校验目标地址与 DNS 解析结果。
-async fn fetch_source_rule_via_proxy(
-    state: &AppState,
-    url: &url::Url,
-) -> Result<reqwest::Response, String> {
-    let mut current = url.clone();
-    for hop in 0..=crate::net_guard::DEFAULT_MAX_REDIRECTS {
-        let request = state
-            .outbound
-            .get_via_env_proxy(&current)
-            .ok_or_else(|| "拉取来源规则失败：网络请求失败，请稍后重试".to_string())?
-            .timeout(Duration::from_secs(8));
-        let response = request
-            .send()
-            .await
-            .map_err(|err| source_fetch_error_message(&err))?;
-        if !response.status().is_redirection() {
-            return Ok(response);
-        }
-        if hop == crate::net_guard::DEFAULT_MAX_REDIRECTS {
-            return Err("拉取来源规则失败：网络请求失败，请稍后重试".into());
-        }
-        let location = response
-            .headers()
-            .get(reqwest::header::LOCATION)
-            .and_then(|value| value.to_str().ok())
-            .map(str::trim)
-            .filter(|value| !value.is_empty())
-            .ok_or_else(|| {
-                format!(
-                    "来源规则地址无效：{}",
-                    crate::net_guard::OutboundError::InvalidUrl.message()
-                )
-            })?;
-        let joined = current.join(location).map_err(|_| {
-            format!(
-                "来源规则地址无效：{}",
-                crate::net_guard::OutboundError::InvalidUrl.message()
-            )
-        })?;
-        let next = state
-            .outbound
-            .validate_target(joined.as_str())
-            .map_err(|err| format!("来源规则地址无效：{}", err.message()))?;
-        state
-            .outbound
-            .check_resolved(&next)
-            .await
-            .map_err(|err| format!("来源规则地址无效：{}", err.message()))?;
-        current = next;
-    }
-    Err("拉取来源规则失败：网络请求失败，请稍后重试".into())
-}
-
 async fn fetch_source_rule_text(
     state: &AppState,
     raw_url: &str,
@@ -3573,16 +3495,22 @@ async fn fetch_source_rule_text(
         .check_resolved(&url)
         .await
         .map_err(|err| format!("来源规则地址无效：{}", err.message()))?;
-    let response = if !state.outbound.policy().allows_private() && state.outbound.has_env_proxy() {
-        match fetch_source_rule_via_proxy(state, &url).await {
-            Ok(response) => response,
-            Err(proxy_error) => match fetch_source_rule_direct(state, &url).await {
-                Ok(response) => response,
-                Err(_) => return Err(proxy_error),
-            },
+    let mut attempts = 0;
+    let response = loop {
+        attempts += 1;
+        match state
+            .outbound
+            .get(&url)
+            .map_err(|err| format!("来源规则地址无效：{}", err.message()))?
+            .timeout(Duration::from_secs(8))
+            .send()
+            .await
+        {
+            Ok(response) => break response,
+            // 外部规则源偶发连接复位或超时时自动重试一次。
+            Err(_) if attempts < 2 => continue,
+            Err(err) => return Err(source_fetch_error_message(&err)),
         }
-    } else {
-        fetch_source_rule_direct(state, &url).await?
     };
     if !response.status().is_success() {
         return Err(format!(

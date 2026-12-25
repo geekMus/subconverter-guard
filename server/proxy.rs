@@ -534,7 +534,7 @@ async fn dispatch_upstream(
                 let upstream_http = if backend.source == "managed" {
                     crate::converters::direct_http()
                 } else {
-                    state.http.clone()
+                    state.http.current()
                 };
                 let mut req_builder = upstream_http
                     .request(req_method.clone(), &target.url)

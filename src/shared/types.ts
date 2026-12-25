@@ -531,6 +531,9 @@ export interface RuntimeSettings {
   nodeMaskEnabled: boolean;
   nodeMaskPublicBaseUrl: string;
   aggDefaultRefreshMinutes: number;
+  proxyEnabled: boolean;
+  proxyUrl: string;
+  proxyBypass: string;
 }
 
 export interface RegionSourceCounts {

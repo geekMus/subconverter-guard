@@ -1434,6 +1434,17 @@ pub async fn save_settings(
         }
         Err(msg) => return err_response(StatusCode::BAD_REQUEST, &msg),
     }
+    match crate::net_proxy::normalize_proxy_settings(
+        body.proxy_enabled,
+        &body.proxy_url,
+        &body.proxy_bypass,
+    ) {
+        Ok((url, bypass)) => {
+            body.proxy_url = url;
+            body.proxy_bypass = bypass;
+        }
+        Err(msg) => return err_response(StatusCode::BAD_REQUEST, &msg),
+    }
     match normalize_public_base_url(&body.public_base_url) {
         Ok(url) => body.public_base_url = url,
         Err(msg) => return err_response(StatusCode::BAD_REQUEST, &msg),
@@ -1484,7 +1495,7 @@ pub async fn save_settings(
         "settings.update",
         "guard settings",
         &format!(
-            "rateLimit={} autoBan={} subIdRateLimit={} trustProxy={} shortLinks={} shortLinkTtlDays={} publicPage={} publicConvert={} publicAgg={} remoteConfigs={} nodeMask={} nodeMaskBase={}",
+            "rateLimit={} autoBan={} subIdRateLimit={} trustProxy={} shortLinks={} shortLinkTtlDays={} publicPage={} publicConvert={} publicAgg={} remoteConfigs={} nodeMask={} nodeMaskBase={} proxy={}",
             body.rate_limit_enabled,
             body.auto_ban_enabled,
             body.sub_id_rate_limit_enabled,
@@ -1496,7 +1507,8 @@ pub async fn save_settings(
             body.public_aggregation_enabled,
             body.remote_configs.len(),
             body.node_mask_enabled,
-            !body.node_mask_public_base_url.is_empty()
+            !body.node_mask_public_base_url.is_empty(),
+            body.proxy_enabled
         ),
     );
     Json(body).into_response()
@@ -1794,7 +1806,8 @@ pub async fn probe_backend_handler(
     let Some(backend) = state.pool.backend_by_id(id) else {
         return err_response(StatusCode::NOT_FOUND, "后端不存在");
     };
-    let outcome = probe_backend(&state.http, &backend).await;
+    let http = state.http.current();
+    let outcome = probe_backend(&http, &backend).await;
     state.pool.record_probe(id, outcome.clone());
     let view = backend_view_by_id(&state, id);
     match outcome {
@@ -1953,13 +1966,22 @@ pub async fn export_config_handler(
         })
         .collect();
     let blacklist = state.db.list_blacklist(None, true).unwrap_or_default();
+    let mut settings_value =
+        serde_json::to_value(state.get_settings().as_ref()).unwrap_or_else(|_| json!({}));
+    if !include_secrets
+        && let Some(obj) = settings_value.as_object_mut()
+        && let Some(raw) = obj.get("proxyUrl").and_then(serde_json::Value::as_str)
+    {
+        let redacted = crate::net_proxy::redact_proxy_credentials(raw);
+        obj.insert("proxyUrl".into(), json!(redacted));
+    }
     let mut payload = json!({
         "version": 1,
         "exportedAt": now_ms(),
         "includeSecrets": include_secrets,
         "backends": backends,
         "routing": state.pool.routing().as_ref(),
-        "settings": state.get_settings().as_ref(),
+        "settings": settings_value,
         "blacklist": blacklist,
     });
     if include_secrets && let Some(obj) = payload.as_object_mut() {
@@ -2101,6 +2123,17 @@ pub async fn import_config_handler(
                     Ok((mode, path)) => {
                         settings.geo_mode = mode;
                         settings.geo_local_db_path = path;
+                    }
+                    Err(msg) => return err_response(StatusCode::BAD_REQUEST, &msg),
+                }
+                match crate::net_proxy::normalize_proxy_settings(
+                    settings.proxy_enabled,
+                    &settings.proxy_url,
+                    &settings.proxy_bypass,
+                ) {
+                    Ok((url, bypass)) => {
+                        settings.proxy_url = url;
+                        settings.proxy_bypass = bypass;
                     }
                     Err(msg) => return err_response(StatusCode::BAD_REQUEST, &msg),
                 }

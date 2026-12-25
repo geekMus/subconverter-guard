@@ -323,39 +323,34 @@ fn redirect_policy(policy: OutboundPolicy) -> Policy {
     })
 }
 
-fn env_proxy_value(primary: &str, fallback: &str) -> Option<String> {
-    [primary, fallback]
-        .into_iter()
-        .find_map(|name| std::env::var(name).ok())
-        .map(|value| value.trim().to_string())
-        .filter(|value| !value.is_empty())
-}
-
-/// Optional proxy client using standard environment variables. It is only used as
-/// an explicit fallback for public rule-source fetching when direct access fails;
-/// redirects are validated manually by the caller.
-fn build_env_proxy_client() -> Option<Client> {
-    let raw = env_proxy_value("HTTPS_PROXY", "https_proxy")
-        .or_else(|| env_proxy_value("HTTP_PROXY", "http_proxy"))
-        .or_else(|| env_proxy_value("ALL_PROXY", "all_proxy"))?;
-    let proxy = reqwest::Proxy::all(raw.as_str()).ok()?;
-    Client::builder()
-        .proxy(proxy)
-        .redirect(Policy::none())
-        .pool_max_idle_per_host(4)
+fn build_outbound_proxy_client(
+    policy: OutboundPolicy,
+    proxy: Option<&crate::net_proxy::ResolvedProxy>,
+) -> Result<Option<Client>, String> {
+    let Some(proxy) = proxy else {
+        return Ok(None);
+    };
+    let builder = Client::builder()
+        .redirect(redirect_policy(policy))
+        .pool_max_idle_per_host(8);
+    let client = crate::net_proxy::apply_proxy(builder, Some(proxy))
         .build()
-        .ok()
+        .map_err(|err| format!("failed to build outbound proxy HTTP client: {err}"))?;
+    Ok(Some(client))
 }
 
 #[derive(Clone)]
 pub struct OutboundClient {
     policy: OutboundPolicy,
     http: Client,
-    env_proxy_http: Option<Client>,
+    proxied: Arc<std::sync::RwLock<Option<Client>>>,
 }
 
 impl OutboundClient {
-    pub fn new(policy: OutboundPolicy) -> Result<Self, String> {
+    pub fn new(
+        policy: OutboundPolicy,
+        proxy: Option<&crate::net_proxy::ResolvedProxy>,
+    ) -> Result<Self, String> {
         let http = Client::builder()
             .no_proxy()
             .redirect(redirect_policy(policy))
@@ -363,22 +358,26 @@ impl OutboundClient {
             .pool_max_idle_per_host(8)
             .build()
             .map_err(|err| format!("failed to build outbound HTTP client: {err}"))?;
+        let proxied = build_outbound_proxy_client(policy, proxy)?;
         Ok(Self {
             policy,
             http,
-            env_proxy_http: build_env_proxy_client(),
+            proxied: Arc::new(std::sync::RwLock::new(proxied)),
         })
     }
 
-    pub fn has_env_proxy(&self) -> bool {
-        self.env_proxy_http.is_some()
+    /// Rebuild the proxy-backed client after global network settings change.
+    /// Passing None switches back to direct connections.
+    pub fn set_proxy(&self, proxy: Option<&crate::net_proxy::ResolvedProxy>) -> Result<(), String> {
+        let proxied = build_outbound_proxy_client(self.policy, proxy)?;
+        if let Ok(mut guard) = self.proxied.write() {
+            *guard = proxied;
+        }
+        Ok(())
     }
 
-    pub fn get_via_env_proxy(&self, url: &Url) -> Option<RequestBuilder> {
-        self.validate_url(url).ok()?;
-        self.env_proxy_http
-            .as_ref()
-            .map(|http| http.get(url.clone()))
+    fn current_proxied(&self) -> Option<Client> {
+        self.proxied.read().ok().and_then(|guard| guard.clone())
     }
 
     pub fn policy(&self) -> OutboundPolicy {
@@ -396,20 +395,26 @@ impl OutboundClient {
     pub async fn check_resolved(&self, url: &Url) -> Result<(), OutboundError> {
         validate_url_syntax(url, self.policy)?;
         let host = url.host_str().ok_or(OutboundError::MissingHost)?;
-        let _ = resolve_host_ips(host, self.policy).await?;
-        Ok(())
+        match resolve_host_ips(host, self.policy).await {
+            Ok(_) => Ok(()),
+            // With the global proxy enabled, DNS resolution is delegated to the proxy;
+            // private/metadata literals and locally resolved protected addresses stay blocked.
+            Err(OutboundError::ResolveFailed) if self.current_proxied().is_some() => Ok(()),
+            Err(err) => Err(err),
+        }
     }
 
     pub fn get(&self, url: &Url) -> Result<RequestBuilder, OutboundError> {
         self.validate_url(url)?;
-        Ok(self.http.get(url.clone()))
+        let target = self.current_proxied().unwrap_or_else(|| self.http.clone());
+        Ok(target.get(url.clone()))
     }
 
     pub fn post(&self, url: &Url) -> Result<RequestBuilder, OutboundError> {
         self.validate_url(url)?;
-        Ok(self.http.post(url.clone()))
+        let target = self.current_proxied().unwrap_or_else(|| self.http.clone());
+        Ok(target.post(url.clone()))
     }
-
 }
 
 #[cfg(test)]
@@ -541,7 +546,7 @@ mod tests {
         tokio::spawn(async move {
             axum::serve(listener, redirector()).await.unwrap();
         });
-        let client = OutboundClient::new(OutboundPolicy::AllowPrivate).unwrap();
+        let client = OutboundClient::new(OutboundPolicy::AllowPrivate, None).unwrap();
         let url = Url::parse(&format!("http://{addr}/go")).unwrap();
         let err = client.get(&url).unwrap().send().await.unwrap_err();
         assert!(err.is_redirect() || err.to_string().contains("元数据") || err.to_string().contains("metadata"), "{err}");

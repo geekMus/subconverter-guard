@@ -201,6 +201,18 @@ fn settings_pairs(settings: &RuntimeSettings) -> Vec<(&'static str, String)> {
             "aggDefaultRefreshMinutes",
             serde_json::to_string(&settings.agg_default_refresh_minutes).unwrap(),
         ),
+        (
+            "proxyEnabled",
+            serde_json::to_string(&settings.proxy_enabled).unwrap(),
+        ),
+        (
+            "proxyUrl",
+            serde_json::to_string(&settings.proxy_url).unwrap(),
+        ),
+        (
+            "proxyBypass",
+            serde_json::to_string(&settings.proxy_bypass).unwrap(),
+        ),
     ]
 }
 
@@ -2221,6 +2233,9 @@ impl GuardDatabase {
                 defaults.agg_default_refresh_minutes,
             )
             .clamp(MIN_AGG_REFRESH_MINUTES, MAX_AGG_REFRESH_MINUTES),
+            proxy_enabled: parse_field(&map, "proxyEnabled", defaults.proxy_enabled),
+            proxy_url: parse_field(&map, "proxyUrl", defaults.proxy_url.clone()),
+            proxy_bypass: parse_field(&map, "proxyBypass", defaults.proxy_bypass.clone()),
         }
     }
 
@@ -3080,6 +3095,9 @@ mod tests {
             node_mask_enabled: true,
             node_mask_public_base_url: "https://sub.example.com".into(),
             agg_default_refresh_minutes: 120,
+            proxy_enabled: true,
+            proxy_url: "http://127.0.0.1:7890/".into(),
+            proxy_bypass: "example.com".into(),
             ..Default::default()
         };
         db.save_settings(&settings).unwrap();
@@ -3093,6 +3111,9 @@ mod tests {
         assert!(loaded.node_mask_enabled);
         assert_eq!(loaded.node_mask_public_base_url, "https://sub.example.com");
         assert_eq!(loaded.agg_default_refresh_minutes, 120);
+        assert!(loaded.proxy_enabled);
+        assert_eq!(loaded.proxy_url, "http://127.0.0.1:7890/");
+        assert_eq!(loaded.proxy_bypass, "example.com");
     }
 
     #[test]

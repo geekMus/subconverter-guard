@@ -18,6 +18,7 @@ mod i18n;
 mod ip;
 mod models;
 mod net_guard;
+mod net_proxy;
 mod node_geo;
 mod node_mask;
 mod nodes;

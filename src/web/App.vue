@@ -27,6 +27,7 @@ import {
   ListFilter,
   LogOut,
   Menu,
+  Network,
   RefreshCw,
   Rss,
   ScanSearch,
@@ -78,6 +79,7 @@ const AggregateSourcesView = lazyView(() => import("./components/AggregateSource
 const AggregateProfilesView = lazyView(() => import("./components/AggregateProfilesView.vue"));
 const BackendsView = lazyView(() => import("./components/BackendsView.vue"));
 const ConvertersView = lazyView(() => import("./components/ConvertersView.vue"));
+const NetworkView = lazyView(() => import("./components/NetworkView.vue"));
 const PublicPageView = lazyView(() => import("./components/PublicPageView.vue"));
 const SettingsView = lazyView(() => import("./components/SettingsView.vue"));
 const RuleManagerView = lazyView(() => import("./components/RuleManagerView.vue"));
@@ -99,6 +101,7 @@ type TabKey =
   | "rules"
   | "inspect"
   | "public"
+  | "network"
   | "settings"
   | "notifications"
   | "system";
@@ -129,6 +132,7 @@ const NAV_ITEMS = computed<NavItem[]>(() => [
   { key: "settings", label: t("防护与日志"), group: t("安全"), icon: Settings },
   { key: "blacklist", label: t("黑名单"), group: t("安全"), icon: ShieldBan },
   { key: "nodemask", label: t("节点脱敏"), group: t("安全"), icon: ShieldCheck },
+  { key: "network", label: t("网络设置"), group: t("系统"), icon: Network },
   { key: "public", label: t("公开服务配置"), group: t("系统"), icon: Globe },
   { key: "shortlinks", label: t("短链管理"), group: t("系统"), icon: Link2 },
   { key: "notifications", label: t("告警通知"), group: t("系统"), icon: Bell },
@@ -166,6 +170,7 @@ const TAB_KEYS: TabKey[] = [
   "blacklist",
   "nodemask",
   "public",
+  "network",
   "shortlinks",
   "notifications",
   "system",
@@ -520,6 +525,7 @@ async function performLogout() {
   dirtyByTab.settings = false;
   dirtyByTab.converters = false;
   dirtyByTab.public = false;
+  dirtyByTab.network = false;
   stats.value = null;
   pool.value = null;
   cacheStats.value = null;
@@ -550,11 +556,13 @@ function handleAuthExpired() {
   dirtyByTab.settings = false;
   dirtyByTab.converters = false;
   dirtyByTab.public = false;
+  dirtyByTab.network = false;
   dirtyCountByTab.overview = 0;
   dirtyCountByTab.backends = 0;
   dirtyCountByTab.settings = 0;
   dirtyCountByTab.converters = 0;
   dirtyCountByTab.public = 0;
+  dirtyCountByTab.network = 0;
 }
 
 function openQuickBan(payload: { type: BlacklistType; pattern: string; reason: string }) {
@@ -860,6 +868,13 @@ onBeforeUnmount(() => {
             :focus-rule-id="inspectFocusRuleId"
             @notify="notify"
             @open-rules="selectTab('rules')"
+          />
+
+          <NetworkView
+            v-else-if="activeTab === 'network'"
+            key="network"
+            @notify="notify"
+            @dirty-change="dirtyHandler('network')"
           />
 
           <PublicPageView

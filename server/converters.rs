@@ -2373,7 +2373,8 @@ async fn start_container_instance(
     reporter.stage("image", "准备镜像", "检查本地镜像或从镜像仓库拉取");
     let (image_id, _) = docker.ensure_image_id(&inst.image, reporter).await?;
     reporter.stage("digest", "解析镜像摘要", "正在读取远端镜像摘要");
-    let digest = resolve_remote_digest(&docker, &state.http, &inst.image)
+    let http = state.http.current();
+    let digest = resolve_remote_digest(&docker, &http, &inst.image)
         .await
         .unwrap_or_else(|_| image_id.clone());
     reporter.info(format!("镜像摘要：{}", short_digest(&digest)));
@@ -2492,7 +2493,8 @@ async fn check_update_inner(
 ) -> Result<(bool, String, String), String> {
     ensure_docker_instance(inst)?;
     let (docker, _) = docker_deps(state).await?;
-    let latest = resolve_remote_digest(&docker, &state.http, &inst.image).await?;
+    let http = state.http.current();
+    let latest = resolve_remote_digest(&docker, &http, &inst.image).await?;
     let current = if !inst.current_digest.is_empty() {
         inst.current_digest.clone()
     } else {
@@ -2513,7 +2515,8 @@ async fn update_instance_inner(
     let (docker, settings) = docker_deps(state).await?;
     let network = resolve_instance_network(&docker, &inst, &settings).await;
     reporter.info(format!("当前容器网络：{network}"));
-    let remote_digest = resolve_remote_digest(&docker, &state.http, &inst.image).await?;
+    let http = state.http.current();
+    let remote_digest = resolve_remote_digest(&docker, &http, &inst.image).await?;
     let current = if inst.current_digest.is_empty() {
         inst.image_id.clone()
     } else {
