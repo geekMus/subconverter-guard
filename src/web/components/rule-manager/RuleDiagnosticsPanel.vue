@@ -299,6 +299,8 @@ function pickSample(sample: string) {
   display: flex;
   flex-direction: column;
   min-width: 0;
+  min-height: 0;
+  height: 100%;
   border: 1px solid var(--st-line);
   border-radius: var(--st-r-xl);
   background: var(--st-bg);
@@ -417,11 +419,10 @@ function pickSample(sample: string) {
 }
 
 .sg-diag-body {
-  flex: 1;
+  flex: 1 1 0%;
   min-height: 0;
   overflow-y: auto;
   padding: 12px;
-  max-height: clamp(280px, calc(100dvh - 420px), 560px);
 }
 
 .sg-issue-item {

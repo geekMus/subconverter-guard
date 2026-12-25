@@ -2083,17 +2083,27 @@ onBeforeUnmount(() => {
   display: grid;
   grid-template-columns: 248px minmax(0, 1fr);
   gap: 12px;
-  align-items: start;
+  align-items: stretch;
   width: 100%;
   min-width: 0;
+  height: clamp(500px, calc(100dvh - 208px), 900px);
 }
 
 .sg-studio-grid.has-diag {
   grid-template-columns: 248px minmax(0, 1fr) 316px;
 }
 
-.sg-studio-center {
+.sg-studio-sidebar,
+.sg-studio-center,
+.sg-studio-diag {
   min-width: 0;
+  min-height: 0;
+  height: 100%;
+}
+
+.sg-studio-center {
+  display: flex;
+  flex-direction: column;
 }
 
 .sg-studio-dynamic-mobile {
@@ -2137,12 +2147,20 @@ onBeforeUnmount(() => {
 }
 
 @media (max-width: 1320px) {
+  .sg-studio-grid {
+    height: auto;
+    grid-template-rows: clamp(480px, calc(100dvh - 220px), 840px);
+  }
+
   .sg-studio-grid.has-diag {
     grid-template-columns: 232px minmax(0, 1fr);
+    grid-template-rows: clamp(480px, calc(100dvh - 220px), 840px) auto;
   }
 
   .sg-studio-diag {
     grid-column: 1 / -1;
+    height: auto;
+    max-height: 460px;
   }
 }
 
@@ -2153,7 +2171,9 @@ onBeforeUnmount(() => {
 
   .sg-studio-grid,
   .sg-studio-grid.has-diag {
+    height: auto;
     grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto;
   }
 
   .sg-studio-sidebar,
@@ -2161,6 +2181,8 @@ onBeforeUnmount(() => {
   .sg-studio-dynamic-mobile,
   .sg-studio-diag {
     display: none;
+    height: auto;
+    max-height: none;
   }
 
   .sg-studio-sidebar.is-mobile-visible,

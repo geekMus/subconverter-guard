@@ -28,6 +28,7 @@ import {
   type EditableTemplatePack,
   type TemplateTargetHint,
 } from "./useRuleTemplates";
+import { useDragAutoScroll } from "./useDragAutoScroll";
 import type { GroupFilterKey } from "./RuleGroupSidebar.vue";
 import UiButton from "../ui/UiButton.vue";
 import UiDialog from "../ui/UiDialog.vue";
@@ -230,34 +231,71 @@ function defaultAddTarget(): string {
 // Drag reorder (HTML5 + Pointer for touch devices)
 // ---------------------------------------------------------------------------
 
+const entryScrollRef = ref<HTMLElement | null>(null);
 const dragIndex = ref<number | null>(null);
 const dragOverIndex = ref<number | null>(null);
+
+function updateEntryDropByY(clientY: number) {
+  if (dragIndex.value === null) return;
+  const visible = filteredEntries.value;
+  if (!visible.length) return;
+  let bestIdx = visible[0]!.index;
+  let bestDist = Number.POSITIVE_INFINITY;
+  for (const { entry, index } of visible) {
+    const el = entryRowRefs.get(entry.id);
+    if (!el) continue;
+    const rect = el.getBoundingClientRect();
+    if (clientY >= rect.top && clientY <= rect.bottom) {
+      dragOverIndex.value = index;
+      return;
+    }
+    const dist = Math.abs(clientY - (rect.top + rect.height / 2));
+    if (dist < bestDist) {
+      bestDist = dist;
+      bestIdx = index;
+    }
+  }
+  dragOverIndex.value = bestIdx;
+}
+
+const entryAutoScroll = useDragAutoScroll({
+  getContainer: () => entryScrollRef.value,
+  onScrollTick: (clientY) => updateEntryDropByY(clientY),
+  edgePx: 76,
+  maxSpeedPx: 22,
+});
 
 function onDragStart(index: number, event: DragEvent) {
   if (!canDrag.value) return;
   dragIndex.value = index;
+  dragOverIndex.value = index;
   if (event.dataTransfer) {
     event.dataTransfer.effectAllowed = "move";
     event.dataTransfer.setData("text/plain", String(index));
   }
+  entryAutoScroll.start(event.clientY, true);
 }
 
-function onDragOver(index: number, event: DragEvent) {
+function onScrollDragOver(event: DragEvent) {
   if (!canDrag.value || dragIndex.value === null) return;
   event.preventDefault();
-  dragOverIndex.value = index;
+  entryAutoScroll.update(event.clientY);
+  updateEntryDropByY(event.clientY);
 }
 
-function onDrop(index: number, event: DragEvent) {
+function onScrollDrop(event: DragEvent) {
   if (!canDrag.value || dragIndex.value === null) return;
   event.preventDefault();
   const from = dragIndex.value;
+  const to = dragOverIndex.value;
+  entryAutoScroll.stop();
   dragIndex.value = null;
   dragOverIndex.value = null;
-  if (from !== index) emit("moveEntry", from, index);
+  if (to !== null && from !== to) emit("moveEntry", from, to);
 }
 
 function onDragEnd() {
+  entryAutoScroll.stop();
   dragIndex.value = null;
   dragOverIndex.value = null;
 }
@@ -271,20 +309,13 @@ function onHandlePointerDown(index: number, event: PointerEvent) {
   dragOverIndex.value = index;
   const target = event.currentTarget as HTMLElement | null;
   target?.setPointerCapture?.(event.pointerId);
+  entryAutoScroll.start(event.clientY, false);
 }
 
 function onHandlePointerMove(event: PointerEvent) {
   if (activePointerId !== event.pointerId || dragIndex.value === null) return;
-  const y = event.clientY;
-  for (const { entry, index } of filteredEntries.value) {
-    const el = entryRowRefs.get(entry.id);
-    if (!el) continue;
-    const rect = el.getBoundingClientRect();
-    if (y >= rect.top && y <= rect.bottom) {
-      dragOverIndex.value = index;
-      break;
-    }
-  }
+  entryAutoScroll.update(event.clientY);
+  updateEntryDropByY(event.clientY);
 }
 
 function onHandlePointerUp(event: PointerEvent) {
@@ -292,6 +323,7 @@ function onHandlePointerUp(event: PointerEvent) {
   const from = dragIndex.value;
   const to = dragOverIndex.value;
   activePointerId = null;
+  entryAutoScroll.stop();
   dragIndex.value = null;
   dragOverIndex.value = null;
   if (from !== null && to !== null && from !== to) {
@@ -597,7 +629,12 @@ function handleRestoreAllPresets() {
       </div>
     </div>
 
-    <div class="sg-entry-scroll">
+    <div
+      ref="entryScrollRef"
+      class="sg-entry-scroll"
+      @dragover="onScrollDragOver"
+      @drop="onScrollDrop"
+    >
       <div v-if="!disabled && filteredEntries.length" class="sg-entry-head-row">
         <label class="sg-select-all">
           <input type="checkbox" :checked="allVisibleSelected" @change="toggleSelectAll" />
@@ -693,8 +730,6 @@ function handleRestoreAllPresets() {
           }"
           :draggable="canDrag"
           @dragstart="onDragStart(index, $event)"
-          @dragover="onDragOver(index, $event)"
-          @drop="onDrop(index, $event)"
           @dragend="onDragEnd"
         >
           <div class="sg-rule-card-top">
@@ -994,7 +1029,10 @@ function handleRestoreAllPresets() {
 .sg-entry-panel {
   display: flex;
   flex-direction: column;
+  flex: 1 1 0%;
   min-width: 0;
+  min-height: 0;
+  height: 100%;
   border: 1px solid var(--st-line);
   border-radius: var(--st-r-xl);
   background: var(--st-bg);
@@ -1092,11 +1130,10 @@ function handleRestoreAllPresets() {
 }
 
 .sg-entry-scroll {
-  flex: 1;
+  flex: 1 1 0%;
   min-height: 0;
   overflow-y: auto;
   padding: 12px;
-  max-height: clamp(360px, calc(100dvh - 300px), 780px);
 }
 
 .sg-entry-head-row {
@@ -1155,6 +1192,7 @@ function handleRestoreAllPresets() {
 .sg-rule-card {
   display: flex;
   flex-direction: column;
+  flex-shrink: 0;
   border: 1px solid var(--st-line);
   border-radius: var(--st-r-lg);
   background: var(--st-bg);
