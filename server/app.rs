@@ -6172,7 +6172,10 @@ custom_proxy_group=Proxy`select`.*
             .await
             .unwrap();
         let default_option = &public_config["remoteConfigs"][0]["options"][0];
-        assert_eq!(default_option["label"], "CM 动态增强规则");
+        assert_eq!(
+            default_option["label"],
+            crate::rule_center::DEFAULT_RULE_NAME
+        );
         assert_eq!(default_option["dynamic"], true);
         assert!(default_option["value"]
             .as_str()
@@ -6233,7 +6236,10 @@ custom_proxy_group=Proxy`select`.*
         .await
         .unwrap();
         assert_eq!(inspected_default["targetKind"], "internal");
-        assert_eq!(inspected_default["name"], "CM 动态增强规则");
+        assert_eq!(
+            inspected_default["name"],
+            crate::rule_center::DEFAULT_RULE_NAME
+        );
 
         let inspected_public: serde_json::Value = auth(
             client
@@ -6970,7 +6976,7 @@ rules:
                 .post(format!("{admin_base}/api/admin/rules/parse"))
                 .json(&json!({
                     "kind": "content",
-                    "label": "CM 动态增强规则",
+                    "label": crate::rule_center::DEFAULT_RULE_NAME,
                     "group": "内置配置",
                     "content": crate::builtin_rules::all()[0].static_config
                 })),

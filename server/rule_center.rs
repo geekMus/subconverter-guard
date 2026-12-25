@@ -16,13 +16,17 @@ pub const DEFAULT_RULE_GROUP: &str = "内置配置";
 /// 项目自带的预设规则 id；它只是规则库中的一条普通已发布规则，可编辑、可删除，
 /// 删除后可通过「恢复预设规则」按内置基座重新生成。
 pub const DEFAULT_RULE_ID: &str = "subgate-default";
-/// 预设规则名称：基于 CM 规则（ACL4SSR Online Full CF）做动态增强调整。
-pub const DEFAULT_RULE_NAME: &str = "CM 动态增强规则";
+/// 预设规则名称：以 CM_Online_Full_CF（ACL4SSR Online Full CF）为静态基座，
+/// 由网关做动态增强调整，名称直接体现来源，便于在规则库中辨认。
+pub const DEFAULT_RULE_NAME: &str = "基于 CM_Online_Full_CF 动态增强规则";
 pub const DEFAULT_RULE_DESCRIPTION: &str =
-    "基于 CM 规则（ACL4SSR Online Full CF）做动态调整的预设规则，可自由修改、删除或随时恢复";
-/// 旧版预设名称与描述，仅用于一次性数据迁移，避免覆盖用户自定义名称。
-pub const LEGACY_DEFAULT_RULE_NAME: &str = "Subgate 通用规则";
-pub const LEGACY_DEFAULT_RULE_DESCRIPTION: &str = "项目自带的默认规则，可自由修改或删除";
+    "CM_Online_Full_CF（ACL4SSR Online Full CF）静态基座加网关动态调整的预设规则，可自由修改、删除或随时恢复";
+/// 历史预设名称与描述，仅用于一次性数据迁移，避免覆盖用户自定义名称。
+pub const LEGACY_DEFAULT_RULE_NAMES: &[&str] = &["CM 动态增强规则", "Subgate 通用规则"];
+pub const LEGACY_DEFAULT_RULE_DESCRIPTIONS: &[&str] = &[
+    "基于 CM 规则（ACL4SSR Online Full CF）做动态调整的预设规则，可自由修改、删除或随时恢复",
+    "项目自带的默认规则，可自由修改或删除",
+];
 pub const MAX_DYNAMIC_RULES: usize = 100;
 pub const MAX_RULE_NAME_CHARS: usize = 200;
 pub const MAX_RULE_DESCRIPTION_CHARS: usize = 240;

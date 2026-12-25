@@ -899,10 +899,11 @@ fn migrate_default_dynamic_rule(conn: &Connection) -> rusqlite::Result<()> {
     Ok(())
 }
 
-const MIGRATE_DEFAULT_RULE_NAME_FLAG: &str = "migration.default_rule_name.v2";
+const MIGRATE_DEFAULT_RULE_NAME_FLAG: &str = "migration.default_rule_name.v3";
 
-/// One-time migration: rename the seeded default rule from the legacy
-/// "Subgate 通用规则" to "CM 动态增强规则". User-customized names are kept.
+/// One-time migration: rename the seeded default rule from the historical
+/// "Subgate 通用规则" / "CM 动态增强规则" to the current display name.
+/// User-customized names and descriptions are kept.
 fn migrate_default_rule_display_name(conn: &Connection) -> rusqlite::Result<()> {
     let done: Option<String> = conn
         .query_row(
@@ -915,8 +916,9 @@ fn migrate_default_rule_display_name(conn: &Connection) -> rusqlite::Result<()> 
         return Ok(());
     }
     let now = now_ms();
-    let legacy_name = crate::rule_center::LEGACY_DEFAULT_RULE_NAME;
-    let legacy_description = crate::rule_center::LEGACY_DEFAULT_RULE_DESCRIPTION;
+    let legacy_names = crate::rule_center::LEGACY_DEFAULT_RULE_NAMES;
+    let legacy_descriptions = crate::rule_center::LEGACY_DEFAULT_RULE_DESCRIPTIONS;
+    let is_legacy_name = |value: &str| legacy_names.contains(&value);
     let next_name = crate::rule_center::DEFAULT_RULE_NAME;
     let next_description = crate::rule_center::DEFAULT_RULE_DESCRIPTION;
 
@@ -935,15 +937,15 @@ fn migrate_default_rule_display_name(conn: &Connection) -> rusqlite::Result<()> 
             if rule.id != crate::rule_center::DEFAULT_RULE_ID {
                 continue;
             }
-            if rule.name == legacy_name {
+            if is_legacy_name(&rule.name) {
                 rule.name = next_name.to_string();
                 changed = true;
             }
-            if rule.description == legacy_description {
+            if legacy_descriptions.contains(&rule.description.as_str()) {
                 rule.description = next_description.to_string();
                 changed = true;
             }
-            if rule.source.kind == "default" && rule.source.label == legacy_name {
+            if rule.source.kind == "default" && is_legacy_name(&rule.source.label) {
                 rule.source.label = next_name.to_string();
                 changed = true;
             }
@@ -975,7 +977,7 @@ fn migrate_default_rule_display_name(conn: &Connection) -> rusqlite::Result<()> 
             if item.dynamic_rule_id.as_deref() != Some(crate::rule_center::DEFAULT_RULE_ID) {
                 continue;
             }
-            if item.label == legacy_name || item.label.trim().is_empty() {
+            if is_legacy_name(&item.label) || item.label.trim().is_empty() {
                 item.label = next_name.to_string();
                 changed = true;
             }
@@ -4373,58 +4375,63 @@ mod tests {
     #[test]
     fn migration_renames_legacy_default_rule_without_overwriting_custom_names() {
         let db = GuardDatabase::open(":memory:").unwrap();
-        let mut rule = crate::rule_center::default_dynamic_rule();
-        rule.name = crate::rule_center::LEGACY_DEFAULT_RULE_NAME.into();
-        rule.description = crate::rule_center::LEGACY_DEFAULT_RULE_DESCRIPTION.into();
-        rule.source.label = crate::rule_center::LEGACY_DEFAULT_RULE_NAME.into();
-        let mut settings = db.load_settings(&RuntimeSettings::default());
-        settings.dynamic_rules = vec![rule];
-        settings.remote_configs = vec![crate::models::RemoteConfigItem {
-            group: crate::rule_center::DEFAULT_RULE_GROUP.into(),
-            label: crate::rule_center::LEGACY_DEFAULT_RULE_NAME.into(),
-            url: crate::rule_center::dynamic_rule_canonical_url(
-                crate::rule_center::DEFAULT_RULE_ID,
-            ),
-            tags: vec![],
-            is_default: false,
-            builtin_id: None,
-            dynamic_rule_id: Some(crate::rule_center::DEFAULT_RULE_ID.into()),
-        }];
-        db.save_settings(&settings).unwrap();
+        for (index, legacy_name) in crate::rule_center::LEGACY_DEFAULT_RULE_NAMES
+            .iter()
+            .enumerate()
         {
-            let conn = db.conn.lock().unwrap();
-            conn.execute(
-                "DELETE FROM settings WHERE key = ?1",
-                [MIGRATE_DEFAULT_RULE_NAME_FLAG],
-            )
-            .unwrap();
-            migrate_default_rule_display_name(&conn).unwrap();
+            let mut rule = crate::rule_center::default_dynamic_rule();
+            rule.name = (*legacy_name).into();
+            rule.description = crate::rule_center::LEGACY_DEFAULT_RULE_DESCRIPTIONS[index].into();
+            rule.source.label = (*legacy_name).into();
+            let mut settings = db.load_settings(&RuntimeSettings::default());
+            settings.dynamic_rules = vec![rule];
+            settings.remote_configs = vec![crate::models::RemoteConfigItem {
+                group: crate::rule_center::DEFAULT_RULE_GROUP.into(),
+                label: (*legacy_name).into(),
+                url: crate::rule_center::dynamic_rule_canonical_url(
+                    crate::rule_center::DEFAULT_RULE_ID,
+                ),
+                tags: vec![],
+                is_default: false,
+                builtin_id: None,
+                dynamic_rule_id: Some(crate::rule_center::DEFAULT_RULE_ID.into()),
+            }];
+            db.save_settings(&settings).unwrap();
+            {
+                let conn = db.conn.lock().unwrap();
+                conn.execute(
+                    "DELETE FROM settings WHERE key = ?1",
+                    [MIGRATE_DEFAULT_RULE_NAME_FLAG],
+                )
+                .unwrap();
+                migrate_default_rule_display_name(&conn).unwrap();
+            }
+            let loaded = db.load_settings(&RuntimeSettings::default());
+            assert_eq!(
+                loaded.dynamic_rules[0].name,
+                crate::rule_center::DEFAULT_RULE_NAME
+            );
+            assert_eq!(
+                loaded.dynamic_rules[0].description,
+                crate::rule_center::DEFAULT_RULE_DESCRIPTION
+            );
+            assert_eq!(
+                loaded.dynamic_rules[0].source.label,
+                crate::rule_center::DEFAULT_RULE_NAME
+            );
+            assert_eq!(
+                loaded.remote_configs[0].label,
+                crate::rule_center::DEFAULT_RULE_NAME
+            );
         }
-        let loaded = db.load_settings(&RuntimeSettings::default());
-        assert_eq!(
-            loaded.dynamic_rules[0].name,
-            crate::rule_center::DEFAULT_RULE_NAME
-        );
-        assert_eq!(
-            loaded.dynamic_rules[0].description,
-            crate::rule_center::DEFAULT_RULE_DESCRIPTION
-        );
-        assert_eq!(
-            loaded.dynamic_rules[0].source.label,
-            crate::rule_center::DEFAULT_RULE_NAME
-        );
-        assert_eq!(
-            loaded.remote_configs[0].label,
-            crate::rule_center::DEFAULT_RULE_NAME
-        );
 
         // A user-customized name is preserved, only the legacy description is refreshed.
+        let mut loaded = db.load_settings(&RuntimeSettings::default());
         let mut custom = loaded.dynamic_rules[0].clone();
         custom.name = "我的规则".into();
-        custom.description = crate::rule_center::LEGACY_DEFAULT_RULE_DESCRIPTION.into();
-        let mut settings = loaded;
-        settings.dynamic_rules = vec![custom];
-        db.save_settings(&settings).unwrap();
+        custom.description = crate::rule_center::LEGACY_DEFAULT_RULE_DESCRIPTIONS[1].into();
+        loaded.dynamic_rules = vec![custom];
+        db.save_settings(&loaded).unwrap();
         {
             let conn = db.conn.lock().unwrap();
             conn.execute(
@@ -4434,10 +4441,10 @@ mod tests {
             .unwrap();
             migrate_default_rule_display_name(&conn).unwrap();
         }
-        let loaded = db.load_settings(&RuntimeSettings::default());
-        assert_eq!(loaded.dynamic_rules[0].name, "我的规则");
+        let reloaded = db.load_settings(&RuntimeSettings::default());
+        assert_eq!(reloaded.dynamic_rules[0].name, "我的规则");
         assert_eq!(
-            loaded.dynamic_rules[0].description,
+            reloaded.dynamic_rules[0].description,
             crate::rule_center::DEFAULT_RULE_DESCRIPTION
         );
     }

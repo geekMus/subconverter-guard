@@ -2904,6 +2904,14 @@
     "en": "CM Enhanced Dynamic Rule"
   },
   {
+    "zh": "基于 CM_Online_Full_CF 动态增强规则",
+    "en": "CM_Online_Full_CF-based Dynamic Enhancement Rule"
+  },
+  {
+    "zh": "CM_Online_Full_CF（ACL4SSR Online Full CF）静态基座加网关动态调整的预设规则，可自由修改、删除或随时恢复",
+    "en": "A preset rule built on the CM_Online_Full_CF (ACL4SSR Online Full CF) static base with gateway-side dynamic adjustments; edit, delete or restore it at any time"
+  },
+  {
     "zh": "推荐",
     "en": "Recommended"
   },
