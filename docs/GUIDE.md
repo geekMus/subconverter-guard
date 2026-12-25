@@ -1,20 +1,19 @@
 # Subgate 使用与配置指南
 
-面向部署与日常使用。开发环境与命令见 [development.md](development.md)，生产部署见 [DEPLOY.md](DEPLOY.md)，发布与工作流见 [operations.md](operations.md)。
+面向部署与日常使用。开发环境见 [development.md](development.md)，生产部署见 [DEPLOY.md](DEPLOY.md)，发布与工作流见 [operations.md](operations.md)。
 
----
+## 1. 运行模型
 
-## 1. 项目定位
+- **单进程、双端口**：一个 Rust 进程同时提供公网入口与管理入口；公网端口只暴露公开接口与公开页，管理端口只暴露后台、管理 API 与指标。
+- **配置即数据**：运行设置保存在 SQLite 的 `settings` 表，后台保存后立即生效；环境变量只是首次启动的初始默认值。
+- **静态资源内嵌**：管理后台 `dist/web` 与公开页 `dist/public` 在编译期嵌入二进制，部署时不需要额外的静态文件服务。
+- **数据边界**：请求日志保存订阅链接、域名、订阅 ID 与流量 / 到期摘要，不保存节点内容、完整响应或响应快照。
 
-- 在 subconverter 兼容协议之上做「转换防护 + 运维管理」：网关注入上游 Token、记录请求、按策略挑后端、做缓存与安全过滤。
-- 单进程、双端口：公网端口只提供公开接口与公开页，管理端口只提供后台、管理 API 与指标。
-- 所有运行配置存在 SQLite，后台修改即时生效；环境变量只作为初始默认值。
+## 2. 端口与端点
 
----
+### 公网端口
 
-## 2. 端口与公开接口
-
-**公网端口**（`HOST:PORT`，默认 `0.0.0.0:27100`）：
+`HOST:PORT`，默认 `0.0.0.0:27100`。
 
 | 路径 | 方法 | 说明 |
 | --- | --- | --- |
@@ -29,15 +28,15 @@
 | `/api/public/config`、`POST /api/public/short-links` | GET / POST | 公开页配置（品牌、规则配置、当前生效公告）与短链创建 |
 | `/api/public/rules/inspect/sources`、`POST /api/public/rules/inspect` | GET / POST | 公开页规则检验 |
 
-其余路径返回 404；`/admin`、`/api/admin/*`、`/metrics`、`/readconf`、`/updateconf`、`/refreshrules`、`/flushcache` 在公网端口一律 404 / 403。后台「公开服务配置」可分别关闭公开页、订阅转换接口、短链与聚合订阅，关闭后对应入口统一返回 404，数据保留。
+其余路径返回 404；`/admin`、`/api/admin/*`、`/metrics`、`/readconf`、`/updateconf`、`/refreshrules`、`/flushcache` 在公网端口一律 404 / 403。后台「公开服务配置」可分别关闭公开页、订阅转换接口、短链与聚合订阅，关闭后对应入口返回 404，数据保留。
 
-**管理端口**（`ADMIN_HOST:ADMIN_PORT`，默认 `127.0.0.1:27101`）：`/admin/` 控制台、`/api/admin/*`、`/metrics`。远程管理请用 SSH 端口转发，不要发布到公网。
+### 管理端口
 
----
+`ADMIN_HOST:ADMIN_PORT`，默认 `127.0.0.1:27101`：`/admin/` 控制台、`/api/admin/*`、`/metrics`。远程管理请使用 SSH 端口转发，不要把管理端口发布到公网。
 
 ## 3. 环境变量
 
-数据库中的运行设置优先于环境变量；下表仅为初始默认值。网络代理（`proxyMode` / `proxyUrl` / `proxyBypass`）等运行设置只能在后台修改，没有对应环境变量。
+数据库中的运行设置优先于环境变量；下表为初始默认值。网络代理（`proxyMode` / `proxyUrl` / `proxyBypass`）等设置只能通过后台修改。
 
 ### 基础
 
@@ -47,7 +46,7 @@
 | `ADMIN_HOST` / `ADMIN_PORT` | `127.0.0.1` / `27101` | 管理监听地址与端口（镜像内为 `0.0.0.0`，仅建议通过回环映射暴露） |
 | `DATA_DIR` | `data` | 数据目录（镜像内为 `/data`） |
 | `DB_PATH` | `<DATA_DIR>/subgate.db` | SQLite 路径，支持 `:memory:` |
-| `ADMIN_PASSWORD` | 无 | 初始管理密码。留空时 release / Docker 默认管理密码为 `password`，开发模式为 `pw`；首次登录后请立即在「安全与维护 → 管理密码」修改，数据库中的 Argon2id 哈希优先 |
+| `ADMIN_PASSWORD` | 无 | 初始管理密码。未设置时 release / Docker 使用固定初始密码，开发模式为 `pw`；首次登录后请立即在「安全与维护 → 管理密码」修改。数据库中的密码哈希优先于该变量。 |
 | `SESSION_TTL_HOURS` | `168` | 登录会话有效期 |
 | `UPSTREAM_TIMEOUT_MS` | `25000` | 单次上游请求超时 |
 | `CLEANUP_INTERVAL_SEC` | `3600` | 日志清理与配额巡检间隔 |
@@ -61,7 +60,7 @@
 | --- | --- | --- |
 | `RATE_LIMIT_ENABLED` / `RATE_LIMIT_MAX` / `RATE_LIMIT_WINDOW_SEC` | `true` / `60` / `60` | 按 IP 的请求限流 |
 | `AUTO_BAN_ENABLED` / `AUTO_BAN_THRESHOLD` / `AUTO_BAN_DURATION_MIN` | `false` / `120` / `60` | 自动封禁开关、阈值与时长 |
-| `SUB_ID_RATE_LIMIT_ENABLED` / `_MAX` / `_WINDOW_SEC` | `false` / `120` / `60` | 按订阅 ID 的限流 |
+| `SUB_ID_RATE_LIMIT_ENABLED` / `SUB_ID_RATE_LIMIT_MAX` / `SUB_ID_RATE_LIMIT_WINDOW_SEC` | `false` / `120` / `60` | 按订阅 ID 的限流 |
 | `LOG_RETENTION_DAYS` / `LOG_MAX_ROWS` | `30` / `200000` | 日志保留天数与行数上限 |
 
 ### 归属地、地区策略与内置规则
@@ -84,70 +83,57 @@
 | `VERSION_PROVIDER` | 空 | 页脚版权归属名称 |
 | `NODE_MASK_ENABLED` / `NODE_MASK_PUBLIC_BASE_URL` | `false` / 空 | 节点脱敏开关与后端可达的回调基址 |
 | `ALERT_WEBHOOK_URL` / `ALERT_COOLDOWN_SEC` | 无 / `300` | 告警 Webhook 与冷却时间 |
-| `SSRF_ALLOW_PRIVATE_NETWORKS` | `false` | 允许服务端抓取回环 / 私网地址（元数据与链路本地始终阻止） |
+| `SSRF_ALLOW_PRIVATE_NETWORKS` | `false` | 允许服务端抓取回环 / 私网地址（元数据与链路本地地址始终阻止） |
 | `DOCKER_API_URL` / `DOCKER_HOST` | 空 | Docker 连接回退地址（已挂载本机 socket 时优先） |
 | `DOCKER_NETWORK` | 空 | 托管容器网络回退值，留空自动识别 |
 | `CONVERTER_AUTO_UPDATE_CHECK_SEC` | `60` | 托管转换器自动更新扫描间隔 |
 | `DEV_FRONTEND_URL` / `DEV_PUBLIC_URL` | 空 | 开发模式热更新地址，生产留空使用内嵌资源 |
 
----
+> 初始管理密码：`password`（未设置 `ADMIN_PASSWORD` 时使用；首次登录后请立即修改）。
 
-## 4. 分配与缓存
+## 4. 后端选择、重试与缓存
 
-- **后端选择**：权重轮询、优先最快，或按订阅 ID / 订阅链接 / 客户端 IP 固定后端；可开启灰度试用让新后端先接少部分流量。
-- **重试与熔断**：按错误类型决定是否重试其他后端，设总等待上限；连续失败自动暂停接新请求并定时试探恢复，也可手动摘流。
-- **健康探测**：后台可探测单个后端，权重建议页按延迟与失败率给出调整建议。
-- **缓存**：仅缓存成功转换结果且只在内存；可配置有效期、条数上限、单条大小与「全部后端失败时返回旧缓存」；相同并发请求自动合并，响应带 `x-subgate-cache` 与 `x-subgate-attempts`。
-- **缓存键**：完整转换参数 + 规则后处理策略指纹（规则变更会自动失效对应缓存）。
-
----
+- **后端选择**：权重轮询、优先最快，或按订阅 ID / 订阅链接 / 客户端 IP 固定后端；可开启灰度试用，让新后端先接少量流量。
+- **重试与熔断**：按错误类型决定是否切换后端，设置总等待上限；连续失败自动暂停接新请求并定时试探恢复，也可手动摘流。
+- **健康探测**：后台可探测单个后端；权重建议页按延迟与失败率给出调整建议。
+- **缓存**：只缓存成功转换结果且只在内存；可配置有效期、条数上限、单条大小与「全部后端失败时返回旧缓存」。相同并发请求自动合并，响应带 `x-subgate-cache` 与 `x-subgate-attempts`。
+- **缓存键**：完整转换参数 + 规则后处理策略指纹；规则变更会自动失效对应缓存。
 
 ## 5. 后台页面
 
-| 分组 | 页面 | 主要作用 |
+| 分组 | 页面 | 作用 |
 | --- | --- | --- |
-| 监控 | 运行概览 | 请求趋势、成功率、缓存命中、后端池状态 |
-| 监控 | 请求日志 | 多条件筛选、详情、24 小时 / 7 天趋势、快速拉黑 |
-| 订阅 | 订阅统计 | 按订阅汇总请求数、节点数、流量、到期与趋势 |
-| 订阅 | 订阅源 / 聚合分组 | 维护聚合源与私有聚合订阅链接 |
-| 转换 | 后端池 | 添加 / 编辑 / 探测后端，调整权重与路由策略 |
-| 转换 | 托管转换器 | 安装、更新、回滚、日志与容器配置 |
-| 转换 | 规则管理 | 规则库、规则编辑（规则内容 / 动态能力 / 校验 / 预览）、发布、恢复预设规则 |
-| 转换 | 规则检验 | 选择规则库、规则配置或外部来源，产出一份结构化报告 |
-| 安全 | 防护与日志 | 限流、自动封禁、可信代理、日志保留 |
-| 安全 | 黑名单 | 六类黑名单与临时封禁 |
-| 安全 | 节点脱敏 | 脱敏实时状态、任务明细与还原校验 |
-| 系统 | 网络设置 | 系统代理 / 直连 / 代理三种出口方式与「检测出口」（只查出口 IP 与归属地） |
-| 系统 | 公开服务配置 | 站点品牌、规则配置、公开服务开关、短链与页脚 |
-| 系统 | 公告 | Markdown 编辑、级别、生效时间窗、访客关闭、启停与公开页预览 |
-| 系统 | 短链管理 | 搜索、新建、启停、续期、备注与删除 |
-| 系统 | 告警通知 | Webhook 配置与测试告警 |
-| 系统 | 设置 / 系统 | 管理员密码、两步验证、配置导入导出、存储清理、版本与更新 |
+| 监控 | 运行概览 / 请求日志 | 请求趋势、成功率、缓存命中、后端池状态；多条件日志筛选、详情、趋势与快速拉黑 |
+| 订阅 | 订阅统计 / 订阅源 / 聚合分组 | 按订阅汇总请求、节点、流量、到期与趋势；维护聚合源与私有聚合订阅 |
+| 转换 | 后端池 / 托管转换器 / 规则管理 / 规则检验 | 后端与权重、Docker 转换器生命周期、规则 CRUD 与发布、结构化规则分析 |
+| 安全 | 防护与日志 / 黑名单 / 节点脱敏 | 限流、自动封禁、可信代理、日志保留；六类黑名单；脱敏状态与任务明细 |
+| 系统 | 网络设置 / 公开服务配置 / 公告 / 短链管理 / 告警通知 / 安全与维护 | 出站代理、品牌与公开服务开关、公开页公告、短链、Webhook、密码 / TOTP / 导入导出 / 存储 / 版本 |
 
-### 5.1 公告与 Markdown
+## 6. 公告与 Markdown
 
-后台「系统 → 公告」维护公开页顶部的通知，数据保存在设置的 `announcements` 数组，保存时统一校验：
+后台「系统 → 公告」维护公开页顶部通知，数据保存在设置 `announcements` 数组；保存时统一校验：
 
-- 最多 20 条；标题上限 120 字符、正文上限 4000 字符；标题与正文不能包含控制字符（正文允许换行与制表符）。
-- 级别为 `danger`（重要）、`warning`（提醒）、`info`（信息）、`success`（成功）；公开接口只下发启用且在生效时间窗内的公告，并按 重要 → 提醒 → 信息 → 成功 排序，同级按开始时间与更新时间排序。
-- 开始 / 结束时间可留空；结束时间必须晚于开始时间；「不可关闭」的公告必须设置结束时间，避免长期占用页面。
-- 正文按安全 Markdown 渲染：标题、段落、换行、加粗 / 斜体 / 删除线、行内代码、代码块、引用、有序 / 无序列表、分隔线、链接、裸链接、图片与表格。原始 HTML 不解析，链接只允许 http(s)、mailto、站内根路径与锚点，统一带 `target="_blank"` 与 `rel="noopener noreferrer nofollow"`。
-- 后台编辑器使用 md-editor-v3，提供工具栏、实时预览、目录与字数统计；手机 / 平板（≤639px 或粗指针）只保留预览与目录，避免点击格式化按钮时编辑器主动聚焦、弹出输入法。时间选择使用 Reka UI 日历 + 小时 / 分钟选择器，弹层内没有可编辑输入框。
-- 公开页同一时间最多展示 3 条，其余通过「展开其余 N 条公告」查看；可关闭公告按 `id` + 内容指纹 `revision` 记录在浏览器 `localStorage` 的 `sg_notice_dismissals`，标题、正文或级别变化后指纹改变，公告会重新出现。
-- 公开接口 `GET /api/public/config` 的 `announcements` 字段包含 `id`、`title`、`content`、`level`、`dismissible`、`revision` 与 `endsAt`；管理端通过 `GET / PUT /api/admin/settings` 读写。
+- **数量与长度**：最多 20 条；标题 ≤120 字符，正文 ≤4000 字符；标题不能含控制字符，正文只允许换行与制表符。
+- **级别与排序**：`danger`（重要）、`warning`（提醒）、`info`（信息）、`success`（成功）；公开接口只下发启用且在时间窗内的公告，按 重要 → 提醒 → 信息 → 成功 排序，同级按开始时间与更新时间。
+- **时间窗**：开始 / 结束时间可留空；结束必须晚于开始；不可关闭的公告必须设置结束时间。
+- **Markdown**：支持标题、段落、换行、加粗 / 斜体 / 删除线、行内代码、代码块、引用、有序 / 无序列表、分隔线、链接、裸链接、图片与表格。原始 HTML 不解析；链接只允许 http(s)、mailto、站内根路径与锚点，统一带 `target="_blank"` 与 `rel="noopener noreferrer nofollow"`。
+- **编辑器**：后台使用 md-editor-v3，提供工具栏、实时预览、目录与字数统计；手机 / 平板（≤639px 或粗指针）只保留预览与目录，避免点击工具栏时编辑器主动聚焦、弹出输入法。
+- **时间选择**：使用 Reka UI 日历 + 小时 / 分钟选择器，弹层内没有可编辑输入框；在 Element Plus 弹窗内层级正常，选择时间不会关闭底层弹窗。
+- **公开页**：同一时间最多展示 3 条，其余通过「展开其余 N 条公告」查看；可关闭公告按 `id` + 内容指纹 `revision` 记录在 `localStorage` 的 `sg_notice_dismissals`，标题、正文或级别变化后指纹改变，公告重新出现。
+- **公开接口**：`GET /api/public/config` 的 `announcements` 字段包含 `id`、`title`、`content`、`level`、`dismissible`、`revision` 与 `endsAt`；管理端通过 `GET / PUT /api/admin/settings` 整体读写设置。
 
-### 5.2 预设规则与恢复
+## 7. 规则中心与预设规则
 
-- 预设规则 ID 固定为 `subgate-default`，名称为「CM 动态增强规则」，基于 CM 规则（ACL4SSR Online Full CF）静态基座加网关动态调整；与其他规则一样可编辑、发布、删除。
-- 删除时会同时移除关联的规则配置项；之后可在「转换 → 规则管理」点击「恢复预设规则」找回：规则缺失时按内置模板重建并加入默认规则配置，存在时按模板重置名称、描述、来源、条目、策略组与动态方案，并重新加入规则配置；保留原创建时间，写入 `rule.restore_preset` 审计。
-- 规则数量达到上限（100 条）时恢复会失败并提示；旧版本保存的「Subgate 通用规则」名称与描述会一次性迁移为新名称，但不会覆盖用户自定义名称。
-- 发布后的规则由 `/__sg/rules/<id>.ini` 动态渲染（ETag / 304）；预设规则对应 `/__sg/rules/subgate-default.ini`。
+- **持久化**：规则保存在 `dynamicRules`，每条包含来源、静态条目 / 策略组、动态后处理方案、状态与时间戳。
+- **草稿与发布**：从规则配置或外部地址解析草稿，编辑后实时校验、预览 Clash / FlClash；发布后的规则由 `/__sg/rules/<id>.ini` 动态渲染（ETag / 304），可选择同时加入规则配置。
+- **预设规则**：ID 固定为 `subgate-default`，名称为「CM 动态增强规则」，基于 CM 规则（ACL4SSR Online Full CF）静态基座加网关动态调整；可编辑、发布、删除。
+- **删除与恢复**：删除会同时移除关联规则配置项。规则库点击「恢复预设规则」：缺失时按模板重建并加入默认规则配置；存在时重置名称、描述、来源、条目、策略组与动态方案，并重新加入规则配置；保留原创建时间，写入 `rule.restore_preset` 审计。
+- **迁移**：旧版本保存的「Subgate 通用规则」名称与描述会一次性迁移为新名称，不覆盖用户自定义名称；规则数量达到上限（100 条）时恢复失败并提示。
+- **规则检验**：可从规则库、公开规则配置、外部地址或上传 / 粘贴内容（≤1 MB）开始，输出能力画像、中国大陆分流、地区分流、目标角色、策略组与逐条明细；后台与公开页共用组件。
 
----
+## 8. 管理 API
 
-## 6. 管理 API
-
-认证：`POST /api/admin/login` 换取 HttpOnly `sg_session` Cookie，或直接使用 `Authorization: Bearer <管理密码>`；登录与 Bearer 失败共用每 IP 5 次/分钟限速。除登录、`me`、`healthz` 外均需认证。
+认证：`POST /api/admin/login` 换取 HttpOnly `sg_session` Cookie，或直接使用 `Authorization: Bearer <管理密码>`。登录与 Bearer 失败共用每 IP 5 次/分钟限速；除登录、`me`、`healthz` 外均需认证。
 
 | 分组 | 主要端点 |
 | --- | --- |
@@ -156,7 +142,7 @@
 | 存储 | `storage`、`storage/cleanup` |
 | 黑名单 | `blacklist`、`blacklist/{id}` |
 | 短链 | `short-links`、`short-links/{id}` |
-| 设置 | `settings`（GET / PUT，含 `announcements` 公开页公告）、`network/proxy-check`（POST，代理连通性检测） |
+| 设置 | `settings`（GET / PUT，含 `announcements`）、`network/proxy-check` |
 | 后端与路由 | `backends`、`backends/{id}`、`backends/{id}/probe`、`backend/status`、`routing`、`backends/weight-suggestions` |
 | 转换器 | `converters/catalog`、`converters/settings`、`converters/settings/test`、`converters/docker/networks`、`converters`、`converters/{id}` 及 `start` / `stop` / `restart` / `check-update` / `update` / `rollback` / `logs` / `bind-backend`、`converters/auto-update/run`、`converters/tasks` |
 | 缓存 | `cache` |
@@ -172,7 +158,7 @@
 curl -c cookie.txt -X POST http://127.0.0.1:27101/api/admin/login \
   -H 'Content-Type: application/json' -d '{"password":"<管理密码>"}'
 
-# 读取设置
+# 读取设置（含 announcements / dynamicRules / remoteConfigs）
 curl -b cookie.txt http://127.0.0.1:27101/api/admin/settings
 
 # 用未保存的代理设置做连通性检测
@@ -181,9 +167,7 @@ curl -b cookie.txt -X POST http://127.0.0.1:27101/api/admin/network/proxy-check 
   -d '{"proxyMode":"proxy","proxyUrl":"http://127.0.0.1:7890","proxyBypass":""}'
 ```
 
----
-
-## 7. 指标与告警
+## 9. 指标与告警
 
 `/metrics` 只在管理端口提供且需认证（Prometheus 抓取时带 Bearer）：
 
@@ -194,9 +178,7 @@ curl -b cookie.txt -X POST http://127.0.0.1:27101/api/admin/network/proxy-check 
 
 告警事件：后端熔断、后端恢复、全池不可用。Webhook 为 JSON POST，包含事件类型、级别、摘要、时间与详情；可在「告警通知」页发送测试查看实际负载。
 
----
-
-## 8. 数据存储
+## 10. 数据、备份与迁移
 
 数据全部在 `DB_PATH` 指向的 SQLite 文件：
 
@@ -212,28 +194,31 @@ curl -b cookie.txt -X POST http://127.0.0.1:27101/api/admin/network/proxy-check 
 | `admin_audit` / `admin_remember_tokens` | 操作记录与保持登录令牌 |
 | `ip_geo` | IP 归属地缓存 |
 
-备份保留数据库文件即可；配置了 `SUBGATE_SECRET_KEY` 时必须同时保留同一密钥。升级兼容：旧 `proxyEnabled` 开关自动迁移为 `proxyMode`（true→`proxy`、false→`direct`），历史内置规则配置一次性转换为可编辑的「CM 动态增强规则」；该规则被删除后可在规则库点击「恢复预设规则」找回（存在时按内置模板重置并重新加入规则配置）。
+备份保留数据库文件即可；配置了 `SUBGATE_SECRET_KEY` 时必须同时保留同一密钥。
 
----
+升级兼容：
 
-## 9. 转换器托管（仅 Docker）
+- 旧 `proxyEnabled` 开关自动迁移为 `proxyMode`（true → `proxy`，false → `direct`）。
+- 历史内置规则配置一次性转换为可编辑的「CM 动态增强规则」。
+- 旧版预设名称 / 描述一次性迁移为新名称，不覆盖自定义名称。
+- 公告保存在 `settings.announcements`，不需要数据库迁移。
 
-- 需要挂载 `docker.sock` 或通过 `docker-socket-proxy` 提供 Docker API；未连接时页面只显示连接引导。
+## 11. 托管转换器（仅 Docker）
+
+- 需要挂载 `docker.sock` 或通过 `docker-socket-proxy` 提供 Docker API；未连接时页面显示连接引导。
 - 内置镜像 `asdlokj1qpi23/subconverter`（v0.9.9 系列），支持自定义标签与镜像前缀；其他来源的新安装会被拒绝。
-- 实例名即容器名与托管后端名；更新采用蓝绿流程（重命名旧容器 → 建新容器 → 健康检查 → 切换后端与清缓存 → 删除旧容器），失败自动恢复旧容器，成功后保留上一版本镜像可一键回滚。
+- 实例名即容器名与托管后端名；更新采用蓝绿流程（重命名旧容器 → 建新容器 → 健康检查 → 切换后端与清缓存 → 删除旧容器），失败自动恢复旧容器，成功后保留上一版本镜像可回滚。
 - 可配置网络、bind / 命名卷挂载、端口映射、DNS、Hosts、环境变量与重启策略；不提供 privileged、capabilities、device/GPU 与自定义 socket。
-- 托管后端由实例管理，后端池中不能改地址 / Token 或直接删除。
+- 托管后端由实例管理，后端池中不能改地址 / Token 或直接删除；卸载实例不删除已拉取镜像。
 
----
+## 12. 已知限制
 
-## 10. 已知限制
-
-- 镜像支持 `linux/amd64`、`linux/arm64`、`linux/386` 与 `linux/arm/v7`；32 位目标（386 / armv7）由 `Dockerfile.cross` 交叉编译为 musl 静态二进制，`linux/arm/v6` 等其他架构暂未提供。
+- 镜像支持 `linux/amd64`、`linux/arm64`、`linux/386` 与 `linux/arm/v7`；32 位目标由 `Dockerfile.cross` 交叉编译为 musl 静态二进制，`linux/arm/v6` 等其他架构暂未提供。
 - 托管转换器仅支持 Docker，不支持进程模式。
 - 规则检验为静态分析：不发真实请求，规则集按引用名与目标分组分析，路由测试为本地模拟结果。
 - 公开页只暴露已发布的规则与规则地址，草稿不可见。
-- 公告最多 20 条、正文最多 4000 字符；移动端公告编辑器只保留预览 / 目录，格式化语法需直接输入 Markdown。
-- 公告正文是安全 Markdown，不执行原始 HTML；如需图表或复杂嵌入式内容，请使用受支持的 Markdown 子集。
 - 短链不提供反向解析接口，避免泄露原始订阅链接。
 - 「系统代理」指进程可见的环境变量代理，不读取 Windows 系统（注册表 / WinHTTP）代理设置。
+- 公告最多 20 条、正文最多 4000 字符；移动端公告编辑器只保留预览 / 目录，格式化语法需直接输入 Markdown。
+- 公告正文是安全 Markdown，不执行原始 HTML；不支持自定义脚本或复杂嵌入内容。
 - 管理后台与公开页要求 Chrome / Edge 94+、Firefox 93+、Safari 15.4+。
