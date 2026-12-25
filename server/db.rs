@@ -491,6 +491,28 @@ fn start_of_today_ms() -> i64 {
         .unwrap_or_else(|| now_ms() - 86_400_000)
 }
 
+/// 后台执行订阅地址加密迁移：使用独立连接分批处理，服务启动不受日志量影响。
+fn spawn_encryption_migration(
+    path: Option<String>,
+    store: crate::secure_store::SecureStore,
+) {
+    let Some(path) = path else {
+        // 内存库没有历史数据需要迁移。
+        return;
+    };
+    std::thread::spawn(move || {
+        let Ok(conn) = Connection::open(&path) else {
+            eprintln!("[secure-store] 无法打开数据库连接执行加密迁移");
+            return;
+        };
+        // 与主连接并发写入时等待锁，而不是直接失败。
+        let _ = conn.busy_timeout(std::time::Duration::from_secs(5));
+        if let Err(err) = migrate_subscription_encryption(&conn, &store) {
+            eprintln!("[secure-store] 加密迁移失败：{err}");
+        }
+    });
+}
+
 /// 把历史明文订阅地址迁移为密文，并补齐精确匹配哈希；分批执行、可重复运行。
 fn migrate_subscription_encryption(
     conn: &Connection,
@@ -1162,7 +1184,8 @@ impl GuardDatabase {
         migrate_builtin_remote_configs(&conn)?;
         migrate_default_dynamic_rule(&conn)?;
         migrate_default_rule_display_name(&conn)?;
-        migrate_subscription_encryption(&conn, &store)?;
+        // 大表迁移放在后台执行，避免首次升级时阻塞启动。
+        spawn_encryption_migration(stored_path.clone(), store.clone());
 
         Ok(Self {
             conn: Mutex::new(conn),
