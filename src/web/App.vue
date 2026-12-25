@@ -14,7 +14,6 @@ import type {
 import {
   Activity,
   ArrowLeftRight,
-  Bell,
   Boxes,
   ChevronRight,
   Cog,
@@ -87,7 +86,6 @@ const AnnouncementsView = lazyView(() => import("./components/AnnouncementsView.
 const SettingsView = lazyView(() => import("./components/SettingsView.vue"));
 const RuleManagerView = lazyView(() => import("./components/RuleManagerView.vue"));
 const RuleInspectView = lazyView(() => import("./components/RuleInspectView.vue"));
-const NotificationsView = lazyView(() => import("./components/NotificationsView.vue"));
 const SystemView = lazyView(() => import("./components/SystemView.vue"));
 
 type TabKey =
@@ -107,7 +105,6 @@ type TabKey =
   | "notices"
   | "network"
   | "settings"
-  | "notifications"
   | "system";
 
 interface NavItem {
@@ -139,7 +136,6 @@ const NAV_ITEMS = computed<NavItem[]>(() => [
   { key: "network", label: t("网络设置"), group: t("系统"), icon: Network },
   { key: "public", label: t("公开服务配置"), group: t("系统"), icon: Globe },
   { key: "shortlinks", label: t("短链管理"), group: t("系统"), icon: Link2 },
-  { key: "notifications", label: t("告警通知"), group: t("系统"), icon: Bell },
   { key: "system", label: t("安全与维护"), group: t("系统"), icon: Wrench },
 ]);
 
@@ -177,7 +173,6 @@ const TAB_KEYS: TabKey[] = [
   "notices",
   "network",
   "shortlinks",
-  "notifications",
   "system",
 ];
 
@@ -905,12 +900,6 @@ onBeforeUnmount(() => {
             @notify="notify"
             @open-converters="selectTab('converters')"
             @dirty-change="dirtyHandler('settings')"
-          />
-
-          <NotificationsView
-            v-else-if="activeTab === 'notifications'"
-            key="notifications"
-            @notify="notify"
           />
 
           <SystemView
