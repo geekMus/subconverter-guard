@@ -44,7 +44,6 @@ import {
   Send,
   Sparkles,
   Trash2,
-  X,
 } from "lucide-vue-next";
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 import { api } from "../api";
@@ -190,21 +189,6 @@ const filteredRules = computed(() => {
   });
   return sorted;
 });
-
-const hasActiveFilters = computed(
-  () =>
-    ruleQuery.value.trim().length > 0 ||
-    ruleFilter.value !== "all" ||
-    exposureFilter.value !== "all" ||
-    ruleSort.value !== "updated",
-);
-
-function clearFilters() {
-  ruleQuery.value = "";
-  ruleFilter.value = "all";
-  exposureFilter.value = "all";
-  ruleSort.value = "updated";
-}
 
 const activeStatusIndex = computed(() =>
   Math.max(0, statusFilterOptions.value.findIndex((option) => option.value === ruleFilter.value)),
@@ -1334,7 +1318,7 @@ function requestRestorePreset() {
   if (restoringPreset.value) return;
   askConfirm(
     t("恢复预设规则？"),
-    t("将按内置模板重置「CM 动态增强规则」的内容，并重新加入规则配置；你对这条规则的修改会被覆盖。"),
+    t("将按内置模板重置「基于 CM_Online_Full_CF 动态增强规则」的内容，并重新加入规则配置；你对这条规则的修改会被覆盖。"),
     t("恢复预设规则"),
     async () => {
       restoringPreset.value = true;
@@ -1664,15 +1648,6 @@ onBeforeUnmount(() => {
                 aria-hidden="true"
               />
             </div>
-            <div v-if="hasActiveFilters" class="sg-lib-filter-status">
-              <span class="mono tabular-nums">
-                {{ t("显示 {shown} / {total} 条规则", { shown: filteredRules.length, total: rules.length }) }}
-              </span>
-              <UiButton type="button" variant="ghost" size="sm" @click="clearFilters">
-                <X class="h-3.5 w-3.5" />
-                {{ t("清空筛选") }}
-              </UiButton>
-            </div>
           </div>
 
         <div class="sg-lib-body">
@@ -1713,14 +1688,7 @@ onBeforeUnmount(() => {
             :icon="Search"
             :title="t('没有匹配当前筛选条件的规则')"
             :description="t('尝试调整关键词、状态或公开配置筛选条件。')"
-          >
-            <template #action>
-              <UiButton type="button" variant="quiet" size="sm" @click="clearFilters">
-                <X class="h-3.5 w-3.5" />
-                {{ t("清空筛选") }}
-              </UiButton>
-            </template>
-          </EmptyState>
+          />
           <ul v-else class="sg-rule-list" role="list">
             <li v-for="rule in filteredRules" :key="rule.id" class="sg-rule-row">
               <div class="sg-rule-main">
@@ -2743,8 +2711,6 @@ onBeforeUnmount(() => {
 .sg-lib-tabs-row {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 12px;
   padding: 0 14px;
   border-bottom: 1px solid var(--st-line);
   background: var(--st-bg);
@@ -2819,34 +2785,6 @@ onBeforeUnmount(() => {
   border-radius: 2px 2px 0 0;
   background: var(--st-brand);
   transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-.sg-lib-filter-status {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 8px;
-  padding: 0;
-  color: var(--st-ink-3);
-  font-size: 12px;
-}
-
-.sg-lib-filter-status :deep(.el-button) {
-  height: 28px;
-  min-height: 28px;
-  padding: 0 8px;
-}
-
-@media (min-width: 640px) {
-  .sg-lib-tabs-row {
-    height: 39px;
-  }
-
-  .sg-lib-filter-status {
-    flex-wrap: nowrap;
-    white-space: nowrap;
-  }
 }
 
 .sg-lib-alert {
@@ -3320,24 +3258,11 @@ onBeforeUnmount(() => {
   }
 
   .sg-lib-tabs-row {
-    flex-wrap: wrap;
-    align-items: flex-start;
     padding: 0 12px;
   }
 
   .sg-lib-tabs {
     width: 100%;
-  }
-
-  .sg-lib-filter-status {
-    width: 100%;
-    justify-content: space-between;
-    padding: 0 0 10px;
-  }
-
-  .sg-lib-filter-status :deep(.el-button) {
-    height: 36px;
-    min-height: 36px;
   }
 
   .sg-rule-url-link .mono {

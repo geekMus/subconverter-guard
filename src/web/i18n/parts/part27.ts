@@ -185,8 +185,6 @@ export const part27: Record<string, string> = {
   "规则状态筛选": "Filter by status",
   "按可见性筛选": "Filter by visibility",
   "排序方式": "Sort order",
-  "显示 {shown} / {total} 条规则": "Showing {shown} of {total} rules",
-  "清空筛选": "Clear filters",
   "加载规则失败": "Failed to load rules",
   "尝试调整关键词、状态或公开配置筛选条件。": "Try adjusting your search keywords, status, or visibility filters.",
   "点击复制规则地址：{url}": "Click to copy rule URL: {url}",
