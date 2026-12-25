@@ -741,6 +741,31 @@ impl GuardDatabase {
         Ok(())
     }
 
+    /// 只保留指定的 Star 验证会话，清掉其余旧记录（一次验证只对应一个当前状态）。
+    pub fn delete_other_star_sessions(&self, keep: &str) -> rusqlite::Result<()> {
+        let conn = self.conn.lock().expect("db mutex poisoned");
+        conn.execute("DELETE FROM star_sessions WHERE token <> ?1", [keep])?;
+        Ok(())
+    }
+
+    /// 最近一次未过期的 Star 验证会话标识（旧数据与 Cookie 丢失后的恢复来源）。
+    pub fn latest_star_session_id(&self) -> rusqlite::Result<Option<String>> {
+        let conn = self.conn.lock().expect("db mutex poisoned");
+        conn.query_row(
+            "SELECT token FROM star_sessions WHERE expires_at > ?1 ORDER BY verified_at DESC LIMIT 1",
+            [now_ms()],
+            |row| row.get::<_, String>(0),
+        )
+        .optional()
+    }
+
+    /// 清空所有 Star 验证会话（解除验证时使用）。
+    pub fn delete_all_star_sessions(&self) -> rusqlite::Result<()> {
+        let conn = self.conn.lock().expect("db mutex poisoned");
+        conn.execute("DELETE FROM star_sessions", [])?;
+        Ok(())
+    }
+
     /// 订阅地址加密器（供既有直连 SQL 的模块与本模块测试复用）。
     #[allow(dead_code)] // 供 aggregation 的直连 SQL 在接入加密时复用
     pub fn secure_store(&self) -> crate::secure_store::SecureStore {

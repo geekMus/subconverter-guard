@@ -3,8 +3,10 @@
 //! 设计约束：
 //! - 只读取公开身份（\`GET /user\`）与 star 状态（\`GET /user/starred/{owner}/{repo}\`），
 //!   不申请任何 scope，也不需要 client secret 与回调地址；
-//! - GitHub 访问令牌只保留在进程内存中（用于刷新 star 状态），随验证会话 24 小时后过期，
-//!   不写入数据库、不写日志、不返回给前端；
+//! - GitHub 访问令牌只以 AES-256-GCM 密文保存在 SQLite（star_sessions），用于每天复核
+//!   star 状态；不写日志、不返回给前端；
+//! - 验证结果以数据库为准，浏览器 Cookie（sg_star）只是索引：进程重启、换浏览器或 Cookie
+//!   丢失后，已登录后台会自动恢复验证状态，不需要重新走 GitHub 授权；
 //! - 仓库 owner 由 \`GET /repos/{owner}/{repo}\` 动态解析，owner 本人自动豁免，不写死作者；
 //! - 受保护功能由 \`protectedFeatures\` 声明，默认为空，表示当前不限制任何既有功能。
 
@@ -41,6 +43,8 @@ const GITHUB_DEVICE_VERIFY_URL: &str = "https://github.com/login/device";
 const GITHUB_API: &str = "https://api.github.com";
 const MAX_PROTECTED_FEATURES: usize = 32;
 const MAX_FEATURE_KEY_CHARS: usize = 64;
+/// 数据库里的「当前验证会话」标识；浏览器 Cookie 丢失或更换浏览器后据此恢复状态。
+pub(crate) const CURRENT_SESSION_KEY: &str = "starGate.sessionId";
 
 /// 项目自带的公开 OAuth App Client ID（Device Flow 不需要 client secret）。
 ///
@@ -211,20 +215,52 @@ impl StarGateStore {
         self.lock().flows.remove(id);
     }
 
-    fn insert_session(&self, view: StarSessionView, token: String) -> String {
+    pub(crate) fn insert_session(&self, view: StarSessionView, token: String) -> String {
         let id = random_hex();
         let encrypted = self.db.secure_store().encrypt(&token);
-        let _ = self.db.upsert_star_session(
-            &id,
-            &view.login,
-            &view.avatar_url,
-            view.starred,
-            view.owner_exempt,
-            view.verified_at,
-            view.expires_at,
-            &encrypted,
-        );
+        if self
+            .db
+            .upsert_star_session(
+                &id,
+                &view.login,
+                &view.avatar_url,
+                view.starred,
+                view.owner_exempt,
+                view.verified_at,
+                view.expires_at,
+                &encrypted,
+            )
+            .is_ok()
+        {
+            // 只保留最近一次验证：旧浏览器里的 Cookie 通过数据库回退到新会话，不会并存多份状态。
+            let _ = self.db.delete_other_star_sessions(&id);
+            // 记录当前会话标识：浏览器 Cookie 丢失或更换浏览器后据此恢复。
+            let _ = self.db.set_app_setting(CURRENT_SESSION_KEY, &id);
+        }
         id
+    }
+
+    /// 数据库里记录的最近一次验证会话标识（Cookie 缺失时的恢复来源）。
+    fn stored_session_id(&self) -> Option<String> {
+        self.db
+            .get_app_setting(CURRENT_SESSION_KEY)
+            .filter(|value| !value.is_empty())
+    }
+
+    /// 记住当前验证会话，后续请求即使没有 Cookie 也能恢复。
+    fn remember_session(&self, id: &str) {
+        let _ = self.db.set_app_setting(CURRENT_SESSION_KEY, id);
+    }
+
+    /// 最近一次未过期的验证会话：用于兼容早期只落库、没有恢复标识的验证记录。
+    fn latest_session_id(&self) -> Option<String> {
+        self.db.latest_star_session_id().ok().flatten()
+    }
+
+    /// 清空全部验证状态：会话记录与恢复标识一起删除。
+    fn clear_all_sessions(&self) {
+        let _ = self.db.delete_all_star_sessions();
+        let _ = self.db.delete_app_setting(CURRENT_SESSION_KEY);
     }
 
     fn session_view(&self, id: &str) -> Option<StarSessionView> {
@@ -269,6 +305,9 @@ impl StarGateStore {
 
     fn drop_session(&self, id: &str) {
         let _ = self.db.delete_star_session(id);
+        if self.stored_session_id().as_deref() == Some(id) {
+            let _ = self.db.delete_app_setting(CURRENT_SESSION_KEY);
+        }
     }
 
     fn cached_owner(&self, repo: &str) -> Option<String> {
@@ -444,6 +483,28 @@ fn star_cookie_token(headers: &HeaderMap) -> Option<String> {
     crate::admin::cookie_value(headers, STAR_COOKIE)
 }
 
+/// 当前验证会话：优先 Cookie 指向的会话；Cookie 缺失或失效时回退到数据库记录的最近一次验证。
+///
+/// 验证结果保存在 SQLite，浏览器 Cookie 只是索引。进程重启、换浏览器或访问地址变化导致
+/// Cookie 不再发送时，只要数据库里仍有未过期的验证记录，就恢复已验证状态并补发 Cookie。
+fn current_session(state: &AppState, headers: &HeaderMap) -> Option<(String, StarSessionView)> {
+    if let Some(token) = star_cookie_token(headers)
+        && let Some(view) = state.star.session_view(&token)
+    {
+        return Some((token, view));
+    }
+    if let Some(token) = state.star.stored_session_id()
+        && let Some(view) = state.star.session_view(&token)
+    {
+        return Some((token, view));
+    }
+    // 兼容旧版本：早期只写入验证会话、没有恢复标识，取最近一次未过期的验证并记住。
+    let token = state.star.latest_session_id()?;
+    let view = state.star.session_view(&token)?;
+    state.star.remember_session(&token);
+    Some((token, view))
+}
+
 /// 当前管理会话是否可查看订阅地址明文。
 ///
 /// Star 验证关闭时不隐藏任何地址；开启后要求会话已通过验证（作者豁免或已 Star）。
@@ -451,13 +512,7 @@ pub(crate) fn session_satisfied(state: &AppState, headers: &HeaderMap) -> bool {
     if !state.get_settings().star_gate.enabled {
         return true;
     }
-    let Some(token) = star_cookie_token(headers) else {
-        return false;
-    };
-    state
-        .star
-        .session_view(&token)
-        .is_some_and(|view| view.satisfied())
+    current_session(state, headers).is_some_and(|(_, view)| view.satisfied())
 }
 
 fn attach_cookie(res: &mut Response, token: &str, headers: &HeaderMap, state: &AppState) {
@@ -633,7 +688,7 @@ fn build_status(state: &AppState, headers: &HeaderMap) -> StarGateStatus {
     let owner = repo
         .as_ref()
         .and_then(|(repo, _)| state.star.cached_owner(repo));
-    let session = star_cookie_token(headers).and_then(|token| state.star.session_view(&token));
+    let session = current_session(state, headers).map(|(_, view)| view);
     StarGateStatus {
         enabled: gate.enabled,
         client_id: client_id
@@ -675,13 +730,14 @@ pub async fn require_starred(
     if !feature_requires_star(&settings.star_gate, feature) {
         return None;
     }
-    let session = star_cookie_token(headers).and_then(|token| state.star.session_view(&token));
-    match session {
-        Some(view) if view.satisfied() => None,
-        _ => Some(error_response(
+    let satisfied = current_session(state, headers).is_some_and(|(_, view)| view.satisfied());
+    if satisfied {
+        None
+    } else {
+        Some(error_response(
             StatusCode::FORBIDDEN,
             "该功能需要先完成 GitHub Star 验证",
-        )),
+        ))
     }
 }
 
@@ -690,15 +746,25 @@ pub async fn status_handler(State(state): State<AppState>, headers: HeaderMap) -
     if let Some(response) = crate::admin::require_auth(&headers, &state) {
         return response;
     }
+    let cookie_id = star_cookie_token(&headers);
     // 验证结果长期有效，但 Star 状态每天复核一次：取消 Star 后功能立即恢复限制。
-    if let Some(session) = build_status(&state, &headers).session
+    if let Some((session_id, session)) = current_session(&state, &headers)
         && now_ms() - session.verified_at >= STAR_RECHECK_MS
-        && let Some(session_id) = star_cookie_token(&headers)
         && let Some(token) = state.star.session_token(&session_id)
     {
         revalidate_session(&state, &session_id, &token).await;
     }
-    Json(build_status(&state, &headers)).into_response()
+    let mut response = Json(build_status(&state, &headers)).into_response();
+    // Cookie 丢失、换了浏览器或访问地址变化时，用数据库里的验证结果补发 Cookie；
+    // 会话已失效（过期或授权被撤销）时清掉浏览器里的残留 Cookie。
+    match current_session(&state, &headers) {
+        Some((session_id, _)) if cookie_id.as_deref() != Some(session_id.as_str()) => {
+            attach_cookie(&mut response, &session_id, &headers, &state);
+        }
+        None if cookie_id.is_some() => clear_cookie(&mut response, &headers, &state),
+        _ => {}
+    }
+    response
 }
 
 /// 用已保存的 GitHub 令牌重新确认 Star 状态；授权失效时清空会话，网络错误时保留原状态。
@@ -921,7 +987,7 @@ pub async fn refresh_handler(State(state): State<AppState>, headers: HeaderMap) 
     if let Some(response) = crate::admin::require_auth(&headers, &state) {
         return response;
     }
-    let Some(session_id) = star_cookie_token(&headers) else {
+    let Some((session_id, _)) = current_session(&state, &headers) else {
         return error_response(StatusCode::BAD_REQUEST, "尚未完成 GitHub Star 验证");
     };
     let Some(token) = state.star.session_token(&session_id) else {
@@ -937,7 +1003,12 @@ pub async fn refresh_handler(State(state): State<AppState>, headers: HeaderMap) 
         Ok(outcome) => {
             state.star.cache_owner(&repo, &outcome.owner);
             state.star.update_session(&session_id, outcome.view);
-            Json(build_status(&state, &headers)).into_response()
+            let mut response = Json(build_status(&state, &headers)).into_response();
+            // 通过数据库恢复的会话在这里一并补发 Cookie。
+            if star_cookie_token(&headers).as_deref() != Some(session_id.as_str()) {
+                attach_cookie(&mut response, &session_id, &headers, &state);
+            }
+            response
         }
         Err(GithubError::Unauthorized) => {
             state.star.drop_session(&session_id);
@@ -958,9 +1029,8 @@ pub async fn reset_handler(State(state): State<AppState>, headers: HeaderMap) ->
     if let Some(response) = crate::admin::require_auth(&headers, &state) {
         return response;
     }
-    if let Some(session_id) = star_cookie_token(&headers) {
-        state.star.drop_session(&session_id);
-    }
+    // 解除验证时一并删除数据库记录，避免重启或更换浏览器后又被自动恢复。
+    state.star.clear_all_sessions();
     crate::admin::audit(
         &state,
         Some(&headers),
@@ -1100,6 +1170,71 @@ mod tests {
             Some("geekMus")
         );
         assert!(store.cached_owner("other/repo").is_none());
+    }
+
+    #[test]
+    fn restores_verified_session_after_reopen_without_cookie() {
+        // 模拟进程重启：重新打开数据库后仍能读到验证记录与加密令牌，且只保留最近一次验证。
+        let dir = std::env::temp_dir().join(format!("subgate-star-{}", random_hex()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("subgate.db").to_string_lossy().to_string();
+        let now = now_ms();
+        let session_id = {
+            let db = std::sync::Arc::new(crate::db::GuardDatabase::open(&path).unwrap());
+            let store = StarGateStore::new(db);
+            let old_id = store.insert_session(
+                StarSessionView {
+                    login: "someone".into(),
+                    avatar_url: String::new(),
+                    starred: false,
+                    owner_exempt: false,
+                    verified_at: now,
+                    expires_at: now + SESSION_TTL_MS,
+                },
+                "gh-token-old".into(),
+            );
+            let current = store.insert_session(
+                StarSessionView {
+                    login: "geekMus".into(),
+                    avatar_url: String::new(),
+                    starred: true,
+                    owner_exempt: true,
+                    verified_at: now,
+                    expires_at: now + SESSION_TTL_MS,
+                },
+                "gh-token".into(),
+            );
+            assert!(store.session_view(&old_id).is_none(), "旧会话应被清理");
+            assert_eq!(store.stored_session_id().as_deref(), Some(current.as_str()));
+            current
+        };
+
+        let db = std::sync::Arc::new(crate::db::GuardDatabase::open(&path).unwrap());
+        let store = StarGateStore::new(db);
+        let restored = store
+            .stored_session_id()
+            .expect("数据库应保留当前验证会话标识");
+        assert_eq!(restored, session_id);
+        let view = store.session_view(&restored).expect("重启后应恢复验证状态");
+        assert_eq!(view.login, "geekMus");
+        assert!(view.satisfied());
+        assert_eq!(store.session_token(&restored).as_deref(), Some("gh-token"));
+
+        // 兼容旧数据：删掉恢复标识后，仍能按最近一次未过期的验证找回并重新记住。
+        store
+            .db
+            .delete_app_setting(CURRENT_SESSION_KEY)
+            .expect("clear recovery marker");
+        assert!(store.stored_session_id().is_none());
+        assert_eq!(store.latest_session_id().as_deref(), Some(restored.as_str()));
+        store.remember_session(&restored);
+        assert_eq!(store.stored_session_id().as_deref(), Some(restored.as_str()));
+
+        store.clear_all_sessions();
+        assert!(store.stored_session_id().is_none());
+        assert!(store.session_view(&restored).is_none());
+        drop(store);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

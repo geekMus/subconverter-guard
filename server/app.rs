@@ -2563,6 +2563,110 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn star_session_restores_from_database_after_restart() {
+        let db_path = std::env::temp_dir().join(format!(
+            "subgate-star-restart-{}.db",
+            crate::db::now_ms()
+        ));
+        let db_path_str = db_path.to_string_lossy().to_string();
+        let make_cfg = |path: String| {
+            let mut cfg = ServerConfig::from_env();
+            cfg.host = "127.0.0.1".into();
+            cfg.port = 0;
+            cfg.admin_host = "127.0.0.1".into();
+            cfg.admin_port = 0;
+            cfg.admin_password = Some("star-secret".into());
+            cfg.db_path = path;
+            cfg.dev_frontend_url = None;
+            cfg.dev_public_url = None;
+            cfg.default_settings = RuntimeSettings {
+                rate_limit_enabled: false,
+                ..RuntimeSettings::default()
+            };
+            cfg
+        };
+        let auth = |request: reqwest::RequestBuilder| {
+            request.header(header::AUTHORIZATION, "Bearer star-secret")
+        };
+
+        let state = AppState::new(make_cfg(db_path_str.clone())).unwrap();
+        let now = crate::db::now_ms();
+        let session_id = state.star.insert_session(
+            crate::star_gate::StarSessionView {
+                login: "geekMus".into(),
+                avatar_url: String::new(),
+                starred: true,
+                owner_exempt: true,
+                verified_at: now,
+                expires_at: now + crate::star_gate::SESSION_TTL_MS,
+            },
+            "gh-token".into(),
+        );
+        // 兼容早期只落库、没有恢复标识的验证记录：这里清掉标识，交给数据库最近一次验证恢复。
+        state
+            .db
+            .delete_app_setting(crate::star_gate::CURRENT_SESSION_KEY)
+            .unwrap();
+        let (_public, admin_base) = spawn_dual(state).await;
+        let client = Client::new();
+
+        // 没有 sg_star Cookie（换浏览器或清空 Cookie）时，登录后的后台会自动从数据库恢复。
+        let status = auth(client.get(format!("{admin_base}/api/admin/star/status")))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(status.status(), StatusCode::OK);
+        let issued = status
+            .headers()
+            .get(header::SET_COOKIE)
+            .and_then(|value| value.to_str().ok())
+            .unwrap_or("")
+            .to_string();
+        assert!(
+            issued.contains(&format!("sg_star={session_id}")),
+            "restored session should reissue the star cookie: {issued}"
+        );
+        let first: serde_json::Value = status.json().await.unwrap();
+        assert_eq!(first["session"]["login"], "geekMus");
+        assert_eq!(first["session"]["ownerExempt"], true);
+
+        // 模拟进程重启：同一个数据库下验证状态仍然存在。
+        let restarted = AppState::new(make_cfg(db_path_str.clone())).unwrap();
+        let (_public2, admin_base2) = spawn_dual(restarted).await;
+        let status2 = auth(client.get(format!("{admin_base2}/api/admin/star/status")))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(status2.status(), StatusCode::OK);
+        let second: serde_json::Value = status2.json().await.unwrap();
+        assert_eq!(second["session"]["login"], "geekMus");
+        assert_eq!(second["session"]["starred"], true);
+
+        // 解除验证会删除数据库记录，重启后不得再次恢复。
+        let reset = auth(client.post(format!("{admin_base2}/api/admin/star/reset")))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(reset.status(), StatusCode::OK);
+        let cleared: serde_json::Value = reset.json().await.unwrap();
+        assert!(cleared["session"].is_null());
+
+        let restarted_after_reset = AppState::new(make_cfg(db_path_str)).unwrap();
+        let (_public3, admin_base3) = spawn_dual(restarted_after_reset).await;
+        let status3 = auth(client.get(format!("{admin_base3}/api/admin/star/status")))
+            .send()
+            .await
+            .unwrap();
+        let third: serde_json::Value = status3.json().await.unwrap();
+        assert!(
+            third["session"].is_null(),
+            "reset must not be resurrected after restart: {third}"
+        );
+
+        let _ = std::fs::remove_file(&db_path);
+    }
+
+    #[tokio::test]
     async fn full_gateway_integration_flow() {
         // Spawn mock subconverter upstream
         let upstream_router = Router::new()

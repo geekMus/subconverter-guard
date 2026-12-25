@@ -130,7 +130,7 @@
 - **项目内置、部署者零配置**：仓库来自 Cargo `repository` 构建元数据，Client ID 来自 `server/star_gate.rs` 的 `PROJECT_CLIENT_ID`；后台页面只展示当前生效值与来源，输入框是给自建分支用的可选覆盖（解析顺序：后台覆盖 → 环境变量 → 项目内置）。
 - **当前不限制功能**：`protectedFeatures` 默认为空，验证只确认身份，不拦截任何请求。
 - **作者自动豁免**：仓库 owner 由 `GET /repos/{owner}/{repo}` 解析，与登录账号比对后豁免，不写死作者。
-- **验证状态**：独立 Cookie `sg_star`（HttpOnly、SameSite=Strict），有效期 24 小时；GitHub 令牌只在进程内存中用于刷新，不落库、不写日志、不返回前端。
+- **验证状态**：验证结果与加密后的 GitHub 令牌持久化在 SQLite 的 `star_sessions` 表（密钥为同目录 `db.key`），进程重启、换浏览器或 Cookie 丢失后由数据库恢复；独立 Cookie `sg_star`（HttpOnly、SameSite=Strict，有效期一年）只作为索引，不写日志、不返回前端。
 - **管理接口**：`GET /api/admin/star/status`、`POST /api/admin/star/device/start`、`POST /api/admin/star/device/poll`、`POST /api/admin/star/refresh`、`POST /api/admin/star/reset`。
 - 完整说明见 [STAR_GATE.md](./STAR_GATE.md)。
 
