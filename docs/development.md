@@ -30,6 +30,8 @@ bun run dev      # 开发模式默认管理密码：pw
 
 修改 `src/web/**`、`src/public/**` 会热更新；修改 `server/**`、`build.rs`、`Cargo.*` 会自动重新构建并重启后端。把 `DEV_FRONTEND_URL` / `DEV_PUBLIC_URL` 显式设为空时改用内嵌 `dist/*`。开发默认把 `ADMIN_HOST` 设为 `0.0.0.0`（局域网可访问），需要仅本机时设 `ADMIN_HOST=127.0.0.1`。
 
+> 初始管理密码：`password`（未设置 `ADMIN_PASSWORD` 时使用；首次登录后请立即修改）。
+
 ## 2. 命令
 
 | 命令 | 作用 |

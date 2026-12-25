@@ -118,6 +118,8 @@ Subgate 位于客户端与 subconverter 之间，负责鉴权前移、请求审�
 | --- | --- |
 | ![移动端公开服务配置 · 亮色](docs/screenshots/zh/mobile/public-page-light.png) | ![移动端公开服务配置 · 暗色](docs/screenshots/zh/mobile/public-page-dark.png) |
 
+> 初始管理密码：`password`（未设置 `ADMIN_PASSWORD` 时使用；首次登录后请立即修改）。
+
 ## 快速开始
 
 需要 Docker Compose v2；从源码开发另需 Bun ≥1.3.14 与 Rust stable（edition 2024）。

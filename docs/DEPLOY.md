@@ -14,6 +14,10 @@ Subgate 以单个 Rust 二进制或 Docker 镜像运行，同一进程提供相�
 
 版本由 `.github/workflows/publish-image.yml` 按 `Asia/Shanghai` 当天日期计算，发布前读取 GHCR 版本标签并拒绝回退。PR 阶段由 `.github/workflows/build-image.yml` 以同一四平台矩阵只构建不推送。首次发布后如 GHCR 包为私有，请在 Packages 设置中确认可见性为 Public（私有镜像需先 `docker login ghcr.io`）。发布细节见 [operations.md](operations.md)。
 
+> 初始管理密码：`password`（未设置 `ADMIN_PASSWORD` 时使用；首次登录后请立即修改）。
+>
+> 忘记密码时执行 `subgate set-admin-password`（Docker 内：`docker exec -it subgate subgate set-admin-password`）。
+
 ## 2. Docker Compose（推荐）
 
 仓库内置的 `docker-compose.yml` 可直接启动：

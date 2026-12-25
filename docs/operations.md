@@ -9,6 +9,8 @@
 - **版本**：由发布工作流按 `Asia/Shanghai` 当天日期计算，格式 `YYYY.MM.DD` 或同日修订 `YYYY.MM.DD.N`。`package.json` 不声明 `version`，无需手动维护。
 - **注入**：通过 `APP_VERSION`、`APP_COMMIT`、`APP_BRANCH` 构建参数注入 `/version` 与后台版本信息，并写入 OCI labels 与 manifest annotations。本地构建按 `APP_VERSION` → 根目录 `VERSION` → 精确匹配的日期 git tag → 当天 `+dev` 解析；提交号 / 分支优先取 `APP_COMMIT` / `APP_BRANCH`，缺失为 `unknown`。
 
+> 初始管理密码：`password`（未设置 `ADMIN_PASSWORD` 时使用；首次登录后请立即修改）。
+
 ## 2. 发布流程
 
 ### 自动发布

@@ -147,6 +147,8 @@ bun run dev      # dev admin credential: pw
 
 Public page: `http://127.0.0.1:27100/`; admin console: `http://127.0.0.1:27101/admin/`. Edits under `src/web/**` and `src/public/**` hot-reload; `server/**` rebuilds and restarts the backend. Set `ADMIN_PASSWORD` before sharing the LAN, or `ADMIN_HOST=127.0.0.1` for loopback only. Full setup, commands and gates: [docs/development.md](docs/development.md).
 
+> Initial admin credential: `password` (used when `ADMIN_PASSWORD` is unset; change it immediately after the first login).
+
 ## Images and architectures
 
 `ghcr.io/geekmus/subgate` is a buildx multi-arch manifest; `docker pull` selects the host platform:
