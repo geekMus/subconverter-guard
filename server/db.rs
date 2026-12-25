@@ -190,6 +190,10 @@ fn settings_pairs(settings: &RuntimeSettings) -> Vec<(&'static str, String)> {
             serde_json::to_string(&settings.remote_config_tag_palette).unwrap(),
         ),
         (
+            "announcements",
+            serde_json::to_string(&settings.announcements).unwrap(),
+        ),
+        (
             "nodeMaskEnabled",
             serde_json::to_string(&settings.node_mask_enabled).unwrap(),
         ),
@@ -2241,6 +2245,7 @@ impl GuardDatabase {
                 "remoteConfigTagPalette",
                 defaults.remote_config_tag_palette.clone(),
             ),
+            announcements: parse_field(&map, "announcements", defaults.announcements.clone()),
             node_mask_enabled: parse_field(&map, "nodeMaskEnabled", defaults.node_mask_enabled),
             node_mask_public_base_url: parse_field(
                 &map,
@@ -3115,6 +3120,12 @@ mod tests {
             node_mask_enabled: true,
             node_mask_public_base_url: "https://sub.example.com".into(),
             agg_default_refresh_minutes: 120,
+            announcements: vec![crate::models::AnnouncementItem {
+                id: "notice".into(),
+                title: "维护通知".into(),
+                content: "今晚维护".into(),
+                ..crate::models::AnnouncementItem::default()
+            }],
             proxy_mode: "proxy".into(),
             proxy_url: "http://127.0.0.1:7890/".into(),
             proxy_bypass: "example.com".into(),
@@ -3131,6 +3142,8 @@ mod tests {
         assert!(loaded.node_mask_enabled);
         assert_eq!(loaded.node_mask_public_base_url, "https://sub.example.com");
         assert_eq!(loaded.agg_default_refresh_minutes, 120);
+        assert_eq!(loaded.announcements.len(), 1);
+        assert_eq!(loaded.announcements[0].title, "维护通知");
         assert_eq!(loaded.proxy_mode, "proxy");
         assert_eq!(loaded.proxy_url, "http://127.0.0.1:7890/");
         assert_eq!(loaded.proxy_bypass, "example.com");

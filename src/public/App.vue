@@ -3,8 +3,11 @@ import { acceptLanguage, locale, localeTag, t } from "@shared/i18n";
 import {
   Check,
   ChevronDown,
+  CircleAlert,
+  CircleCheck,
   ClipboardPaste,
   Copy,
+  Info,
   Link2,
   Monitor,
   Moon,
@@ -13,12 +16,19 @@ import {
   Scissors,
   SlidersHorizontal,
   Sun,
+  TriangleAlert,
+  X,
 } from "lucide-vue-next";
 import { ElMessage } from "element-plus/es/components/message/index";
 import { computed, defineAsyncComponent, defineComponent, h, nextTick, onMounted, reactive, ref, watch } from "vue";
 import type { ComponentPublicInstance } from "vue";
 import { tagStyle } from "../shared/remoteConfig";
-import type { RemoteConfigGroup, RemoteConfigTag } from "../shared/types";
+import type {
+  AnnouncementLevel,
+  PublicAnnouncement,
+  RemoteConfigGroup,
+  RemoteConfigTag,
+} from "../shared/types";
 import defaultBrandIcon from "../web/assets/brand-mark.svg";
 import { copyToClipboard } from "../web/clipboard";
 import { useCopyFeedback } from "../web/composables/useCopyFeedback";
@@ -65,7 +75,10 @@ interface PublicConfig {
   };
   remoteConfigs?: RemoteConfigGroup[];
   defaultRemoteConfig?: string;
+  announcements?: PublicAnnouncement[];
 }
+
+type NoticeSegment = { text: string; href?: string };
 
 type ToastTone = "ok" | "err";
 type ThemeOption = {
@@ -240,6 +253,131 @@ const currentTheme = computed(
 const currentThemeTitle = computed(() =>
   t("当前主题：{theme}，点击切换", { theme: currentTheme.value.label }),
 );
+
+const NOTICE_DISMISS_STORAGE_KEY = "sg_notice_dismissals";
+const NOTICE_VISIBLE_LIMIT = 3;
+const NOTICE_LINK_PATTERN = /https?:\/\/[^\s<>"'`]+/gu;
+const notices = ref<PublicAnnouncement[]>([]);
+const dismissedNotices = ref<Record<string, string>>(readNoticeDismissals());
+const noticesExpanded = ref(false);
+
+const visibleNotices = computed(() =>
+  notices.value.filter(
+    (notice) => !(notice.dismissible && dismissedNotices.value[notice.id] === notice.revision),
+  ),
+);
+const hiddenNoticeCount = computed(() =>
+  Math.max(0, visibleNotices.value.length - NOTICE_VISIBLE_LIMIT),
+);
+const shownNotices = computed(() =>
+  noticesExpanded.value
+    ? visibleNotices.value
+    : visibleNotices.value.slice(0, NOTICE_VISIBLE_LIMIT),
+);
+
+function readNoticeDismissals(): Record<string, string> {
+  try {
+    const raw = window.localStorage.getItem(NOTICE_DISMISS_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
+    const result: Record<string, string> = {};
+    for (const [id, revision] of Object.entries(parsed as Record<string, unknown>)) {
+      if (typeof revision === "string" && revision) result[id] = revision;
+    }
+    return result;
+  } catch {
+    return {};
+  }
+}
+
+function persistNoticeDismissals(next: Record<string, string>) {
+  try {
+    window.localStorage.setItem(NOTICE_DISMISS_STORAGE_KEY, JSON.stringify(next));
+  } catch {
+    // 隐私模式等场景下无法写入，忽略即可。
+  }
+}
+
+function pruneNoticeDismissals(list: PublicAnnouncement[]) {
+  const next: Record<string, string> = {};
+  for (const [id, revision] of Object.entries(dismissedNotices.value)) {
+    const notice = list.find((item) => item.id === id);
+    if (notice && notice.revision === revision) next[id] = revision;
+  }
+  if (Object.keys(next).length === Object.keys(dismissedNotices.value).length) return;
+  dismissedNotices.value = next;
+  persistNoticeDismissals(next);
+}
+
+function dismissNotice(notice: PublicAnnouncement) {
+  if (!notice.dismissible) return;
+  const next = { ...dismissedNotices.value, [notice.id]: notice.revision };
+  dismissedNotices.value = next;
+  persistNoticeDismissals(next);
+}
+
+function normalizeNoticeLevel(raw: unknown): AnnouncementLevel {
+  return raw === "success" || raw === "warning" || raw === "danger" ? raw : "info";
+}
+
+function noticeIcon(level: AnnouncementLevel) {
+  if (level === "success") return CircleCheck;
+  if (level === "warning") return TriangleAlert;
+  if (level === "danger") return CircleAlert;
+  return Info;
+}
+
+function noticeRole(level: AnnouncementLevel): "alert" | "status" {
+  return level === "danger" ? "alert" : "status";
+}
+
+function safeNoticeHref(raw: string): string | null {
+  try {
+    const parsed = new URL(raw);
+    return parsed.protocol === "http:" || parsed.protocol === "https:" ? parsed.toString() : null;
+  } catch {
+    return null;
+  }
+}
+
+// 公告正文按纯文本展示，只把 http(s) 链接识别为可点击链接，避免任何 HTML 注入。
+function noticeSegments(content: string): NoticeSegment[] {
+  const text = content ?? "";
+  const segments: NoticeSegment[] = [];
+  let cursor = 0;
+  for (const match of text.matchAll(NOTICE_LINK_PATTERN)) {
+    const raw = match[0];
+    const index = match.index ?? 0;
+    const trimmed = raw.replace(/[.,;:!?，。；：！？、)）】」』]+$/u, "");
+    if (index > cursor) segments.push({ text: text.slice(cursor, index) });
+    if (!trimmed) {
+      segments.push({ text: raw });
+    } else {
+      const href = safeNoticeHref(trimmed);
+      segments.push(href ? { text: trimmed, href } : { text: trimmed });
+      const rest = raw.slice(trimmed.length);
+      if (rest) segments.push({ text: rest });
+    }
+    cursor = index + raw.length;
+  }
+  if (cursor < text.length) segments.push({ text: text.slice(cursor) });
+  return segments;
+}
+
+function formatNoticeTime(ms: number): string {
+  return new Date(ms).toLocaleString(localeTag(), {
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  });
+}
+
+function toggleNoticesExpanded() {
+  noticesExpanded.value = !noticesExpanded.value;
+}
 const remoteConfigValue = computed({
   get: () => form.remoteConfig ?? "",
   set: (value: string | undefined | null) => {
@@ -652,6 +790,26 @@ onMounted(async () => {
       if (typeof data.brandName === "string") config.brandName = data.brandName;
       if (typeof data.brandIcon === "string") config.brandIcon = data.brandIcon;
       if (typeof data.convertEnabled === "boolean") config.convertEnabled = data.convertEnabled;
+      if (Array.isArray(data.announcements)) {
+        notices.value = data.announcements
+          .filter(
+            (item) =>
+              item &&
+              typeof item.id === "string" &&
+              typeof item.title === "string" &&
+              typeof item.content === "string",
+          )
+          .map((item) => ({
+            id: item.id,
+            title: item.title,
+            content: item.content,
+            level: normalizeNoticeLevel(item.level),
+            dismissible: item.dismissible !== false,
+            revision: typeof item.revision === "string" ? item.revision : "",
+            endsAt: typeof item.endsAt === "number" ? item.endsAt : null,
+          }));
+        pruneNoticeDismissals(notices.value);
+      }
       if (data.shortLink && typeof data.shortLink === "object") {
         if (typeof data.shortLink.enabled === "boolean") {
           config.shortLink.enabled = data.shortLink.enabled;
@@ -731,6 +889,60 @@ onMounted(async () => {
           </el-button>
         </div>
       </header>
+
+      <section
+        v-if="shownNotices.length > 0"
+        class="pub-notices"
+        :aria-label="t('站点公告')"
+      >
+        <article
+          v-for="notice in shownNotices"
+          :key="notice.id"
+          class="pub-notice"
+          :class="`pub-notice--${notice.level}`"
+          :role="noticeRole(notice.level)"
+        >
+          <span class="pub-notice-icon" aria-hidden="true">
+            <component :is="noticeIcon(notice.level)" />
+          </span>
+          <div class="pub-notice-main">
+            <h2 class="pub-notice-title">{{ notice.title }}</h2>
+            <p class="pub-notice-body">
+              <template v-for="(segment, index) in noticeSegments(notice.content)" :key="index">
+                <a
+                  v-if="segment.href"
+                  :href="segment.href"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >{{ segment.text }}</a>
+                <template v-else>{{ segment.text }}</template>
+              </template>
+            </p>
+            <p v-if="notice.endsAt" class="pub-notice-meta">
+              {{ t("有效期至 {time}", { time: formatNoticeTime(notice.endsAt) }) }}
+            </p>
+          </div>
+          <button
+            v-if="notice.dismissible"
+            type="button"
+            class="pub-notice-close"
+            :title="t('关闭公告')"
+            :aria-label="t('关闭公告')"
+            @click="dismissNotice(notice)"
+          >
+            <X aria-hidden="true" />
+          </button>
+        </article>
+        <button
+          v-if="hiddenNoticeCount > 0"
+          type="button"
+          class="pub-notices-more"
+          :aria-expanded="noticesExpanded"
+          @click="toggleNoticesExpanded"
+        >
+          {{ noticesExpanded ? t("收起公告") : t("展开其余 {count} 条公告", { count: hiddenNoticeCount }) }}
+        </button>
+      </section>
 
       <nav
         class="pub-feature-switch"

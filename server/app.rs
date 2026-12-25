@@ -1711,6 +1711,10 @@ async fn public_converter_config(State(state): State<AppState>) -> Response {
             "defaultTtlDays": settings.short_link_default_ttl_days,
             "slidingRenewal": settings.short_link_sliding_renewal,
         },
+        "announcements": crate::models::active_public_announcements(
+            &settings.announcements,
+            now_ms(),
+        ),
         "remoteConfigs": remote_configs,
         "defaultRemoteConfig": default_remote_config,
     }))
@@ -6430,6 +6434,112 @@ rules:
             state.get_settings().region_priority,
             vec!["TR".to_string(), "IN".to_string()]
         );
+    }
+
+    #[tokio::test]
+    async fn announcements_validate_persist_and_publish_only_active() {
+        let (state, public_base, admin_base, client) = test_admin_state().await;
+        let auth = |req: reqwest::RequestBuilder| req.bearer_auth("test-admin-secret");
+        let mut settings: serde_json::Value = auth(
+            client.get(format!("{admin_base}/api/admin/settings")),
+        )
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+
+        let now = now_ms();
+        settings["announcements"] = json!([
+            {
+                "id": "maint",
+                "title": " 维护通知 ",
+                "content": "今晚维护\r\n请提前保存配置",
+                "level": "WARNING",
+                "enabled": true,
+                "dismissible": true,
+                "startAt": now - 60_000,
+                "endAt": now + 3_600_000,
+                "updatedAt": 0
+            },
+            {
+                "id": "future",
+                "title": "稍后生效",
+                "content": "明天见",
+                "level": "info",
+                "enabled": true,
+                "dismissible": true,
+                "startAt": now + 3_600_000
+            },
+            {
+                "id": "off",
+                "title": "已停用",
+                "content": "",
+                "level": "info",
+                "enabled": false,
+                "dismissible": true
+            },
+            { "title": "", "content": "" }
+        ]);
+        let saved: serde_json::Value = auth(
+            client.put(format!("{admin_base}/api/admin/settings")),
+        )
+        .json(&settings)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+        let items = saved["announcements"].as_array().unwrap();
+        assert_eq!(items.len(), 3);
+        assert_eq!(items[0]["title"], "维护通知");
+        assert_eq!(items[0]["content"], "今晚维护\n请提前保存配置");
+        assert_eq!(items[0]["level"], "warning");
+        assert!(items[0]["updatedAt"].as_i64().unwrap() > 0);
+        assert_eq!(state.get_settings().announcements.len(), 3);
+
+        // 公开引导配置只输出启用且在展示时间窗内的公告。
+        let public_config: serde_json::Value = client
+            .get(format!("{public_base}/api/public/config"))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        let published = public_config["announcements"].as_array().unwrap();
+        assert_eq!(published.len(), 1);
+        assert_eq!(published[0]["id"], "maint");
+        assert_eq!(published[0]["title"], "维护通知");
+        assert_eq!(published[0]["level"], "warning");
+        assert_eq!(published[0]["dismissible"], true);
+        assert_eq!(published[0]["endsAt"], json!(now + 3_600_000));
+        assert_eq!(published[0]["revision"].as_str().unwrap().len(), 16);
+        assert!(published[0].get("startAt").is_none());
+
+        for bad in [
+            json!({ "title": "级别无效", "content": "x", "level": "urgent" }),
+            json!({ "title": "时间倒置", "content": "x", "startAt": now + 10_000, "endAt": now }),
+            json!({ "title": "不可关闭", "content": "x", "dismissible": false }),
+            json!({
+                "title": "x".repeat(crate::models::MAX_ANNOUNCEMENT_TITLE_CHARS + 1),
+                "content": "x"
+            }),
+        ] {
+            let mut rejected_settings = saved.clone();
+            rejected_settings["announcements"] = json!([bad]);
+            let rejected = auth(
+                client.put(format!("{admin_base}/api/admin/settings")),
+            )
+            .json(&rejected_settings)
+            .send()
+            .await
+            .unwrap();
+            assert_eq!(rejected.status(), StatusCode::BAD_REQUEST);
+        }
+        assert_eq!(state.get_settings().announcements.len(), 3);
     }
 
     #[tokio::test]

@@ -52,6 +52,7 @@ export const DEFAULT_SETTINGS: RuntimeSettings = {
     extraRules: [],
   },
   dynamicRules: [],
+  announcements: [],
   shortLinkEnabled: true,
   shortLinkDefaultTtlDays: 90,
   shortLinkSlidingRenewal: true,

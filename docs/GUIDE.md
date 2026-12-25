@@ -26,7 +26,7 @@
 | `/__sg/rules/<id>.ini` | GET / HEAD | 已发布规则的动态渲染（ETag / 304） |
 | `/__sg/f/<token>` | GET / HEAD | 节点脱敏回调（请求级假订阅，`no-store`） |
 | `/`、`/ui/*` | GET | 公开页（可在后台关闭） |
-| `/api/public/config`、`POST /api/public/short-links` | GET / POST | 公开页配置与短链创建 |
+| `/api/public/config`、`POST /api/public/short-links` | GET / POST | 公开页配置（品牌、规则配置、当前生效公告）与短链创建 |
 | `/api/public/rules/inspect/sources`、`POST /api/public/rules/inspect` | GET / POST | 公开页规则检验 |
 
 其余路径返回 404；`/admin`、`/api/admin/*`、`/metrics`、`/readconf`、`/updateconf`、`/refreshrules`、`/flushcache` 在公网端口一律 404 / 403。后台「公开服务配置」可分别关闭公开页、订阅转换接口、短链与聚合订阅，关闭后对应入口统一返回 404，数据保留。
@@ -119,6 +119,7 @@
 | 安全 | 节点脱敏 | 脱敏实时状态、任务明细与还原校验 |
 | 系统 | 网络设置 | 系统代理 / 直连 / 代理三种出口方式与「检测出口」（只查出口 IP 与归属地） |
 | 系统 | 公开服务配置 | 站点品牌、规则配置、公开服务开关、短链与页脚 |
+| 系统 | 公告 | 公开页公告的级别、生效时间窗、访客关闭与启停 |
 | 系统 | 短链管理 | 搜索、新建、启停、续期、备注与删除 |
 | 系统 | 告警通知 | Webhook 配置与测试告警 |
 | 系统 | 设置 / 系统 | 管理员密码、两步验证、配置导入导出、存储清理、版本与更新 |
@@ -136,7 +137,7 @@
 | 存储 | `storage`、`storage/cleanup` |
 | 黑名单 | `blacklist`、`blacklist/{id}` |
 | 短链 | `short-links`、`short-links/{id}` |
-| 设置 | `settings`（GET / PUT）、`network/proxy-check`（POST，代理连通性检测） |
+| 设置 | `settings`（GET / PUT，含 `announcements` 公开页公告）、`network/proxy-check`（POST，代理连通性检测） |
 | 后端与路由 | `backends`、`backends/{id}`、`backends/{id}/probe`、`backend/status`、`routing`、`backends/weight-suggestions` |
 | 转换器 | `converters/catalog`、`converters/settings`、`converters/settings/test`、`converters/docker/networks`、`converters`、`converters/{id}` 及 `start` / `stop` / `restart` / `check-update` / `update` / `rollback` / `logs` / `bind-backend`、`converters/auto-update/run`、`converters/tasks` |
 | 缓存 | `cache` |

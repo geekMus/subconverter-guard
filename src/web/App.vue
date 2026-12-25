@@ -27,6 +27,7 @@ import {
   ListFilter,
   LogOut,
   Menu,
+  Megaphone,
   Network,
   RefreshCw,
   Rss,
@@ -82,6 +83,7 @@ const BackendsView = lazyView(() => import("./components/BackendsView.vue"));
 const ConvertersView = lazyView(() => import("./components/ConvertersView.vue"));
 const NetworkView = lazyView(() => import("./components/NetworkView.vue"));
 const PublicPageView = lazyView(() => import("./components/PublicPageView.vue"));
+const AnnouncementsView = lazyView(() => import("./components/AnnouncementsView.vue"));
 const SettingsView = lazyView(() => import("./components/SettingsView.vue"));
 const RuleManagerView = lazyView(() => import("./components/RuleManagerView.vue"));
 const RuleInspectView = lazyView(() => import("./components/RuleInspectView.vue"));
@@ -102,6 +104,7 @@ type TabKey =
   | "rules"
   | "inspect"
   | "public"
+  | "notices"
   | "network"
   | "settings"
   | "notifications"
@@ -135,6 +138,7 @@ const NAV_ITEMS = computed<NavItem[]>(() => [
   { key: "nodemask", label: t("节点脱敏"), group: t("安全"), icon: ShieldCheck },
   { key: "network", label: t("网络设置"), group: t("系统"), icon: Network },
   { key: "public", label: t("公开服务配置"), group: t("系统"), icon: Globe },
+  { key: "notices", label: t("公告"), group: t("系统"), icon: Megaphone },
   { key: "shortlinks", label: t("短链管理"), group: t("系统"), icon: Link2 },
   { key: "notifications", label: t("告警通知"), group: t("系统"), icon: Bell },
   { key: "system", label: t("安全与维护"), group: t("系统"), icon: Wrench },
@@ -171,6 +175,7 @@ const TAB_KEYS: TabKey[] = [
   "blacklist",
   "nodemask",
   "public",
+  "notices",
   "network",
   "shortlinks",
   "notifications",
@@ -887,6 +892,12 @@ onBeforeUnmount(() => {
             @notify="notify"
             @dirty-change="dirtyHandler('public')"
             @focus-consumed="publicFocusSection = ''"
+          />
+
+          <AnnouncementsView
+            v-else-if="activeTab === 'notices'"
+            key="notices"
+            @notify="notify"
           />
 
           <SettingsView
