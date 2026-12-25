@@ -1,6 +1,6 @@
 # 部署
 
-Subgate 以单个 Rust 二进制或 Docker 镜像运行，同一进程提供相互隔离的公网转换入口与管理后台。推荐直接使用 GHCR 镜像（**仅构建 `linux/arm64`**，适用于 ARM64 服务器、ARM NAS、树莓派等）；如需支持其他平台或架构（如 `linux/amd64`、`linux/arm/v7`），欢迎通过 [GitHub Issues](https://github.com/geekMus/subgate/issues) 反馈。
+Subgate 以单个 Rust 二进制或 Docker 镜像运行，同一进程提供相互隔离的公网转换入口与管理后台。推荐直接使用 GHCR 镜像（**多架构清单：`linux/amd64` 与 `linux/arm64`**，覆盖 x86 服务器 / NAS 与 ARM64 服务器、ARM NAS、树莓派等，`docker pull` 自动匹配当前平台）；如需其他架构（如 `linux/arm/v7`），欢迎通过 [GitHub Issues](https://github.com/geekMus/subgate/issues) 反馈。
 
 ---
 
@@ -9,7 +9,7 @@ Subgate 以单个 Rust 二进制或 Docker 镜像运行，同一进程提供相�
 | 项 | 说明 |
 | --- | --- |
 | 镜像 | `ghcr.io/geekmus/subgate` |
-| 架构 | 仅 `linux/arm64` |
+| 架构 | `linux/amd64`、`linux/arm64`（同一标签下的多架构清单，按宿主平台自动选择） |
 | 默认标签 | `latest` |
 | 版本标签 | `YYYY.MM.DD` 或同日修订 `YYYY.MM.DD.N`（例如 `2026.12.19`、`2026.12.19.1`） |
 | 发布分支 | 仅 `main`；合并后由发布工作流自动检查、测试并发布 |

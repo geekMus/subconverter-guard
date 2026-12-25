@@ -248,12 +248,22 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
   publish:
-    name: 构建并发布 ARM64 镜像
+    name: 构建 ${{ matrix.platform }} 镜像
     needs: [prepare, check]
     if: github.ref == 'refs/heads/main' && needs.prepare.outputs.publish == 'true' && needs.check.result == 'success'
-    # 公共仓库可直接使用 GitHub 托管的原生 ARM64 Runner，避免 QEMU 模拟导致编译耗时数十分钟。
-    runs-on: ubuntu-24.04-arm
-    timeout-minutes: 30
+    # 每个平台都用对应的原生 Runner 构建，避免 QEMU 模拟把 Rust 编译拖到数十分钟。
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux/amd64
+            runner: ubuntu-24.04
+            cache_scope: amd64
+          - platform: linux/arm64
+            runner: ubuntu-24.04-arm
+            cache_scope: arm64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
     permissions:
       contents: read
       packages: write
@@ -271,64 +281,164 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: 生成版本标签和 OCI 元数据
-        id: meta
-        uses: docker/metadata-action@v6
+      - name: 构建并推送 ${{ matrix.platform }} 单架构镜像
+        id: build_image
+        uses: docker/build-push-action@v7
         with:
-          images: ${{ env.IMAGE_NAME }}
-          tags: |
-            type=raw,value=${{ needs.prepare.outputs.version }}
-            type=raw,value=latest
+          context: .
+          # 先按 digest 推送单个平台，随后由 merge 作业合成多架构清单。
+          outputs: type=image,name=${{ env.IMAGE_NAME }},push-by-digest=true,name-canonical=true,push=true
+          platforms: ${{ matrix.platform }}
+          provenance: false
+          sbom: false
           labels: |
             org.opencontainers.image.title=subgate
             org.opencontainers.image.description=Subgate：独立订阅转换防护网关与运维控制台，提供请求审计、访问控制、多后端池与内置转换器托管
             org.opencontainers.image.source=https://github.com/geekMus/subgate
             org.opencontainers.image.version=${{ needs.prepare.outputs.version }}
             org.opencontainers.image.revision=${{ github.sha }}
-
-      - name: 构建并发布 linux/arm64 镜像
-        id: build_image
-        uses: docker/build-push-action@v7
-        with:
-          context: .
-          push: true
-          platforms: linux/arm64
-          provenance: false
-          sbom: false
-          tags: ${{ steps.meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
           build-args: |
             APP_VERSION=${{ needs.prepare.outputs.version }}
             APP_COMMIT=${{ github.sha }}
             APP_BRANCH=${{ github.ref_name }}
-          cache-from: type=gha,scope=arm64
-          cache-to: type=gha,mode=max,scope=arm64
-          # GHCR 包页面读取镜像 manifest 的 OCI annotation；仅设置 config labels 不足以保证页面显示简介。
-          annotations: |
-            manifest:org.opencontainers.image.description=Subgate：独立订阅转换防护网关与运维控制台，提供请求审计、访问控制、多后端池与内置转换器托管
-            manifest:org.opencontainers.image.source=https://github.com/geekMus/subgate
-            manifest:org.opencontainers.image.version=${{ needs.prepare.outputs.version }}
-            manifest:org.opencontainers.image.revision=${{ github.sha }}
+          cache-from: type=gha,scope=${{ matrix.cache_scope }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.cache_scope }}
 
-      - name: 汇总 ARM64 镜像发布
+      - name: 记录镜像 digest
+        shell: bash
+        env:
+          DIGEST: ${{ steps.build_image.outputs.digest }}
+          PLATFORM: ${{ matrix.platform }}
+        run: |
+          set -euo pipefail
+          if [[ -z "${DIGEST}" ]]; then
+            echo "::error::构建 ${PLATFORM} 后未返回 digest。"
+            exit 1
+          fi
+          mkdir -p "${RUNNER_TEMP}/digests"
+          touch "${RUNNER_TEMP}/digests/${DIGEST#sha256:}"
+          echo "${PLATFORM} 的镜像 digest：${DIGEST}"
+
+      - name: 上传 digest 供合并作业使用
+        uses: actions/upload-artifact@v7
+        with:
+          name: digests-${{ matrix.cache_scope }}
+          path: ${{ runner.temp }}/digests/*
+          if-no-files-found: error
+          retention-days: 1
+
+      - name: 阶段 3 小结（${{ matrix.platform }}）
         if: always()
         env:
           JOB_STATUS: ${{ job.status }}
           BUILD_OUTCOME: ${{ steps.build_image.outcome }}
           VERSION: ${{ needs.prepare.outputs.version }}
+          PLATFORM: ${{ matrix.platform }}
         shell: bash
         run: |
           {
-            echo "## 阶段 3：构建并发布 ARM64 镜像"
+            echo "## 阶段 3：构建 ${PLATFORM} 镜像"
             echo
-            echo "- **架构：** linux/arm64"
+            echo "- **版本：** ${VERSION:-未知版本}"
+            echo "- **平台：** ${PLATFORM}"
+            if [[ "$JOB_STATUS" == "success" ]]; then
+              echo "- **结果：** 单架构镜像已推送到 GHCR，等待合并为多架构清单"
+            else
+              echo "- **结果：** 未成功（工作阶段状态：${JOB_STATUS}）"
+              echo "- **构建步骤：** ${BUILD_OUTCOME:-未执行}"
+              echo "- **排查建议：** 查看“构建并推送 ${PLATFORM} 单架构镜像”步骤日志中的首个错误"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  merge:
+    name: 合并多架构清单并验证
+    needs: [prepare, check, publish]
+    if: github.ref == 'refs/heads/main' && needs.prepare.outputs.publish == 'true' && needs.publish.result == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: 下载各架构 digest
+        uses: actions/download-artifact@v8
+        with:
+          pattern: digests-*
+          path: ${{ runner.temp }}/digests
+          merge-multiple: true
+
+      - name: 设置 Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: 登录 GitHub 容器镜像仓库
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: 创建并推送多架构清单
+        shell: bash
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          set -euo pipefail
+          cd "${RUNNER_TEMP}/digests"
+          shopt -s nullglob
+          # 无论下载步骤是否已合并目录，都把 digest 文件收敛到同一层。
+          for dir in */; do
+            mv "${dir}"* . 2>/dev/null || true
+            rmdir "${dir}" 2>/dev/null || true
+          done
+          digests=( * )
+          if [[ ${#digests[@]} -ne 2 ]]; then
+            echo "::error::期望 2 个架构的 digest，实际 ${#digests[@]} 个：${digests[*]:-无}"
+            exit 1
+          fi
+          docker buildx imagetools create \
+            --annotation "index:org.opencontainers.image.description=Subgate：独立订阅转换防护网关与运维控制台，提供请求审计、访问控制、多后端池与内置转换器托管" \
+            --annotation "index:org.opencontainers.image.source=https://github.com/geekMus/subgate" \
+            --annotation "index:org.opencontainers.image.version=${VERSION}" \
+            --annotation "index:org.opencontainers.image.revision=${{ github.sha }}" \
+            --tag "${IMAGE_NAME}:${VERSION}" \
+            --tag "${IMAGE_NAME}:latest" \
+            $(printf "${IMAGE_NAME}@sha256:%s " "${digests[@]}")
+
+      - name: 校验清单同时包含 amd64 与 arm64
+        shell: bash
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          set -euo pipefail
+          for tag in "${VERSION}" latest; do
+            manifest="$(docker buildx imagetools inspect "${IMAGE_NAME}:${tag}")"
+            echo "----- ${IMAGE_NAME}:${tag} -----"
+            echo "$manifest"
+            for platform in linux/amd64 linux/arm64; do
+              if ! grep -Eq "Platform:[[:space:]]+${platform}([[:space:]]|$)" <<< "$manifest"; then
+                echo "::error::${IMAGE_NAME}:${tag} 缺少平台 ${platform}"
+                exit 1
+              fi
+            done
+          done
+          echo "已确认 ${VERSION} 与 latest 均包含 linux/amd64 与 linux/arm64。"
+
+      - name: 阶段 4 小结
+        if: always()
+        env:
+          JOB_STATUS: ${{ job.status }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+        shell: bash
+        run: |
+          {
+            echo "## 阶段 4：合并多架构清单"
+            echo
             echo "- **版本标签：** ${IMAGE_NAME}:${VERSION:-未知版本}"
             echo "- **latest 标签：** ${IMAGE_NAME}:latest"
+            echo "- **架构：** linux/amd64、linux/arm64"
             if [[ "$JOB_STATUS" == "success" ]]; then
-              echo "- **发布结果：** 镜像已成功推送至 GHCR"
+              echo "- **结果：** 多架构清单已推送并通过平台校验"
             else
-              echo "- **发布结果：** 未成功发布（工作阶段状态：${JOB_STATUS}）"
-              echo "- **构建步骤：** ${BUILD_OUTCOME:-未执行}"
-              echo "- **排查建议：** 打开“构建并发布 linux/arm64 镜像”步骤日志，查看首个错误；本次不应视为已更新 latest"
+              echo "- **结果：** 未成功（工作阶段状态：${JOB_STATUS}），本次不应视为已更新 latest"
             fi
           } >> "$GITHUB_STEP_SUMMARY"

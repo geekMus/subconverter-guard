@@ -102,7 +102,7 @@ System theme is followed by default, and light/dark can be switched from the top
 
 ## Quick Start
 
-Docker Compose v2 is required for production (the image is `linux/arm64` only); source development needs Bun ≥1.3.14 and Rust stable (edition 2024). For other platforms or architectures (e.g. `linux/amd64`, `linux/arm/v7`), please open a [GitHub Issue](https://github.com/geekMus/subgate/issues).
+Docker Compose v2 is required for production (the image is a `linux/amd64` / `linux/arm64` multi-arch manifest, so `docker pull` picks the right one); source development needs Bun ≥1.3.14 and Rust stable (edition 2024). For other architectures (e.g. `linux/arm/v7`), please open a [GitHub Issue](https://github.com/geekMus/subgate/issues).
 
 ### Docker Compose (recommended)
 
@@ -193,5 +193,5 @@ This project is an independently designed and implemented subscription conversio
 ## Versioning & License
 
 - Versions use a pure date format: releases are `YYYY.MM.DD` (the same day increments `.1`, `.2`…), development builds are `YYYY.MM.DD+dev`, and the UI, `/api/admin/me` and the public `/version` share the same value.
-- Merging into `main` with image-affecting changes makes [.github/workflows/publish-image.yml](.github/workflows/publish-image.yml) run checks and tests, then publish `ghcr.io/geekmus/subgate` for `linux/arm64`; see [docs/operations.md](docs/operations.md).
+- Merging into `main` with image-affecting changes makes [.github/workflows/publish-image.yml](.github/workflows/publish-image.yml) run checks and tests, then publish the `linux/amd64` / `linux/arm64` multi-arch image for `ghcr.io/geekmus/subgate`; see [docs/operations.md](docs/operations.md).
 - Licensed under [MIT](LICENSE); third-party and `subconverter` attribution is listed in [NOTICE](NOTICE).
