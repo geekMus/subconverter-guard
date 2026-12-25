@@ -15,6 +15,7 @@ import {
 import { computed, onMounted, ref, watch } from "vue";
 import { tagStyle } from "@shared/remoteConfig";
 import { ruleStatusLabel } from "../../ruleCenterUi";
+import { POPUP_OFFSET } from "../../popupOffset";
 import type { RuleForkPayload } from "../rule-manager/ruleStudio";
 import RuleInspectReportDialog from "./RuleInspectReportDialog.vue";
 import "./rule-inspect.css";
@@ -40,6 +41,7 @@ const emit = defineEmits<{
   notify: [msg: string, tone?: "ok" | "err"];
   openRules: [];
   forkRule: [payload: RuleForkPayload];
+  focusConsumed: [];
 }>();
 
 const targets = ref<RuleInspectTarget[]>([]);
@@ -241,6 +243,7 @@ function handleForkFromReport() {
 
 async function applyFocus(id: string) {
   if (!id) return;
+  emit("focusConsumed");
   if (!targetsLoaded.value) await loadTargets();
   if (!targets.value.some((target) => target.ruleId === id)) await loadTargets();
   const target = targets.value.find(
@@ -332,6 +335,7 @@ onMounted(async () => {
                 :aria-label="t('规则来源')"
                 :no-data-text="t('暂无可选的规则配置')"
                 :no-match-text="t('没有匹配的规则配置')"
+                :offset="POPUP_OFFSET"
                 popper-class="pub-select-popper pub-select-popper--remote ri-select-popper"
                 @change="onSourceChange"
               >

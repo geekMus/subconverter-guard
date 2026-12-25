@@ -152,4 +152,12 @@ export const part27: Record<string, string> = {
   "规则列表": "Rule list",
   "保存模板": "Save template",
   "规则库": "Library",
+  "该规则配置缺少有效的规则地址": "This rule config is missing a valid rule URL",
+  "检验规则": "Inspect rule",
+  "海外搜索": "Global search",
+  "国内影音": "China media",
+  "代码托管": "Code hosting",
+  "局域网 IP": "LAN IP",
+  "点击选择预设，或输入域名 / IP": "Pick a preset or enter domain / IP",
+  "另有 {count} 条外部规则集由客户端解析": "{count} external rulesets are resolved by the client",
 };

@@ -10,8 +10,9 @@ const props = withDefaults(
     open: boolean;
     report: RuleInspection | null;
     variant?: "admin" | "public";
+    showFork?: boolean;
   }>(),
-  { variant: "admin" },
+  { variant: "admin", showFork: true },
 );
 
 const emit = defineEmits<{
@@ -90,7 +91,7 @@ function handleOpened() {
         <span class="ri-report-foot-note">{{ t("报告基于当前规则内容实时分析生成") }}</span>
         <div class="flex flex-wrap items-center gap-2">
           <button
-            v-if="props.variant === 'admin' && props.report"
+            v-if="props.variant === 'admin' && props.showFork && props.report"
             type="button"
             class="ri-btn ri-btn--primary"
             @click="emit('fork')"

@@ -19,7 +19,7 @@ import {
   type RemoteConfigTransferGroup,
   type RemoteConfigTransferItem,
 } from "@shared/remoteConfigTransfer";
-import type { RemoteConfigItem, RemoteConfigTag, RuleSummary, RuntimeSettings } from "@shared/types";
+import type { RemoteConfigItem, RemoteConfigTag, RuleInspection, RuleSummary, RuntimeSettings } from "@shared/types";
 import type { UploadFile } from "element-plus";
 import {
   ArrowDown,
@@ -49,6 +49,7 @@ import {
   Power,
   RefreshCw,
   RotateCcw,
+  ScanSearch,
   Search,
   SlidersHorizontal,
   Sparkles,
@@ -63,10 +64,13 @@ import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } 
 import { api } from "../api";
 import { applyBranding } from "../branding";
 import { useDraft } from "../composables/useDraft";
+import { POPUP_OFFSET } from "../popupOffset";
 import { DEFAULT_SETTINGS } from "../settingsDefaults";
 import BrandMark from "./ui/BrandMark.vue";
 import ConfirmDialog from "./ui/ConfirmDialog.vue";
 import DraftSaveBar from "./ui/DraftSaveBar.vue";
+import RuleInspectReportDialog from "./rule-inspect/RuleInspectReportDialog.vue";
+import type { RuleForkPayload } from "./rule-manager/ruleStudio";
 import TabPanelTransition from "./ui/TabPanelTransition.vue";
 import TagColorPicker from "./ui/TagColorPicker.vue";
 import UiButton from "./ui/UiButton.vue";
@@ -85,7 +89,61 @@ const emit = defineEmits<{
   notify: [msg: string, tone?: "ok" | "err"];
   dirtyChange: [dirty: boolean, count: number];
   focusConsumed: [];
+  forkRule: [payload: RuleForkPayload];
 }>();
+
+const inspectReport = ref<RuleInspection | null>(null);
+const inspectReportOpen = ref(false);
+const inspectingConfigKey = ref("");
+const lastInspectFork = ref<RuleForkPayload | null>(null);
+
+function inspectConfigKey(entry: { index: number; item: RemoteConfigItem }): string {
+  return entry.item.dynamicRuleId ? `rule:${entry.item.dynamicRuleId}` : `url:${entry.index}:${entry.item.url}`;
+}
+
+async function inspectRemoteConfig(entry: { index: number; item: RemoteConfigItem }) {
+  if (inspectingConfigKey.value) return;
+  const key = inspectConfigKey(entry);
+  inspectingConfigKey.value = key;
+  try {
+    if (entry.item.dynamicRuleId) {
+      lastInspectFork.value = {
+        kind: "rule",
+        ruleId: entry.item.dynamicRuleId,
+        name: entry.item.label || undefined,
+      };
+      inspectReport.value = await api.inspectRule({ ruleId: entry.item.dynamicRuleId });
+    } else {
+      const url = entry.item.url.trim();
+      if (!url) {
+        emit("notify", t("该规则配置缺少有效的规则地址"), "err");
+        return;
+      }
+      lastInspectFork.value = {
+        kind: "remote",
+        url,
+        name: entry.item.label || undefined,
+      };
+      inspectReport.value = await api.inspectRule({
+        url,
+        name: entry.item.label || undefined,
+      });
+    }
+    inspectReportOpen.value = true;
+  } catch (err) {
+    const message = err instanceof Error ? err.message : t("未知错误");
+    emit("notify", t("规则检验失败：{error}", { error: message }), "err");
+  } finally {
+    inspectingConfigKey.value = "";
+  }
+}
+
+function handleInspectFork() {
+  const payload = lastInspectFork.value;
+  if (!payload) return;
+  inspectReportOpen.value = false;
+  emit("forkRule", payload);
+}
 
 const {
   draft: form,
@@ -2448,6 +2506,19 @@ onMounted(() => {
                         type="button"
                         variant="quiet"
                         size="sm"
+                        :loading="inspectingConfigKey === inspectConfigKey(entry)"
+                        :disabled="Boolean(inspectingConfigKey) && inspectingConfigKey !== inspectConfigKey(entry)"
+                        :title="t('检验规则')"
+                        :aria-label="t('检验规则')"
+                        @click="inspectRemoteConfig(entry)"
+                      >
+                        <ScanSearch class="h-3.5 w-3.5" />
+                        <span class="st-rc-btn-text">{{ t("检验") }}</span>
+                      </UiButton>
+                      <UiButton
+                        type="button"
+                        variant="quiet"
+                        size="sm"
                         :title="t('编辑规则配置')"
                         :aria-label="t('编辑规则配置')"
                         @click="openConfigEdit(entry)"
@@ -2838,7 +2909,7 @@ onMounted(() => {
             allow-create
             default-first-option
             :show-arrow="false"
-            :offset="8"
+            :offset="POPUP_OFFSET"
             :aria-label="t('分组')"
             :placeholder="t('选择或输入新分组名称')"
           >
@@ -3220,7 +3291,7 @@ onMounted(() => {
               allow-create
               default-first-option
               :show-arrow="false"
-              :offset="8"
+              :offset="POPUP_OFFSET"
               :aria-label="t('加入分组')"
               :placeholder="t('选择或输入新分组名称')"
             >
@@ -3694,6 +3765,13 @@ onMounted(() => {
       :confirm-label="pendingDelete?.kind === 'group' ? t('删除分组') : t('删除规则配置')"
       @update:open="(value) => !value && (pendingDelete = null)"
       @confirm="confirmDelete"
+    />
+
+    <RuleInspectReportDialog
+      v-model:open="inspectReportOpen"
+      :report="inspectReport"
+      variant="admin"
+      @fork="handleInspectFork"
     />
   </div>
 </template>

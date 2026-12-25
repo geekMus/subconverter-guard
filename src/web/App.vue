@@ -878,6 +878,7 @@ onBeforeUnmount(() => {
             @notify="notify"
             @open-rules="selectTab('rules')"
             @fork-rule="handleForkRule"
+            @focus-consumed="inspectFocusRuleId = ''"
           />
 
           <NetworkView
@@ -895,6 +896,7 @@ onBeforeUnmount(() => {
             @notify="notify"
             @dirty-change="dirtyHandler('public')"
             @focus-consumed="publicFocusSection = ''"
+            @fork-rule="handleForkRule"
           />
 
           <AnnouncementsView

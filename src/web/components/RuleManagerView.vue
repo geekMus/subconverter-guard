@@ -7,6 +7,7 @@ import type {
   RuleDraftInput,
   RuleEntrySpec,
   RuleGroupSpec,
+  RuleInspection,
   RuleIssue,
   RuleParseResponse,
   RulePostprocessProfile,
@@ -58,6 +59,7 @@ import RuleDiagnosticsPanel from "./rule-manager/RuleDiagnosticsPanel.vue";
 import RuleDynamicDrawer from "./rule-manager/RuleDynamicDrawer.vue";
 import RuleEntryTable from "./rule-manager/RuleEntryTable.vue";
 import RuleGroupSidebar, { type GroupFilterKey } from "./rule-manager/RuleGroupSidebar.vue";
+import RuleInspectReportDialog from "./rule-inspect/RuleInspectReportDialog.vue";
 import ConfirmDialog from "./ui/ConfirmDialog.vue";
 import DraftSaveBar from "./ui/DraftSaveBar.vue";
 import UiButton from "./ui/UiButton.vue";
@@ -1218,16 +1220,49 @@ async function copyCurrentUrl() {
   emit("notify", ok ? t("已复制规则地址") : t("复制失败，请手动复制"), ok ? "ok" : "err");
 }
 
-function inspectCurrent() {
-  if (currentRuleId.value) {
-    emit("openInspect", currentRuleId.value);
-    return;
+const inspectReport = ref<RuleInspection | null>(null);
+const inspectReportOpen = ref(false);
+const inspectingKey = ref("");
+
+async function inspectCurrent() {
+  if (inspectingKey.value) return;
+  inspectingKey.value = "__current__";
+  try {
+    if (currentRuleId.value && !workspaceDirty.value) {
+      inspectReport.value = await api.inspectRule({ ruleId: currentRuleId.value });
+    } else {
+      const prev = await api.previewRule({
+        name: draft.value.name,
+        spec: cloneData(draft.value.spec),
+        profile: cloneData(draft.value.profile),
+      });
+      preview.value = prev;
+      inspectReport.value = await api.inspectRule({
+        content: prev.renderedIni,
+        name: draft.value.name.trim() || undefined,
+      });
+    }
+    inspectReportOpen.value = true;
+  } catch (err) {
+    const message = err instanceof Error ? err.message : t("未知错误");
+    emit("notify", t("规则检验失败：{error}", { error: message }), "err");
+  } finally {
+    inspectingKey.value = "";
   }
-  emit("notify", t("请先保存草稿或发布规则，再进行规则检验"), "err");
 }
 
-function inspectRule(rule: RuleSummary) {
-  emit("openInspect", rule.id);
+async function inspectRule(rule: RuleSummary) {
+  if (inspectingKey.value) return;
+  inspectingKey.value = rule.id;
+  try {
+    inspectReport.value = await api.inspectRule({ ruleId: rule.id });
+    inspectReportOpen.value = true;
+  } catch (err) {
+    const message = err instanceof Error ? err.message : t("未知错误");
+    emit("notify", t("规则检验失败：{error}", { error: message }), "err");
+  } finally {
+    inspectingKey.value = "";
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -1479,7 +1514,14 @@ onBeforeUnmount(() => {
                 <Pencil class="h-3.5 w-3.5" />
                 {{ t("编辑") }}
               </UiButton>
-              <UiButton type="button" variant="quiet" size="sm" @click="inspectRule(rule)">
+              <UiButton
+                type="button"
+                variant="quiet"
+                size="sm"
+                :loading="inspectingKey === rule.id"
+                :disabled="Boolean(inspectingKey) && inspectingKey !== rule.id"
+                @click="inspectRule(rule)"
+              >
                 <ScanSearch class="h-3.5 w-3.5" />
                 {{ t("检验") }}
               </UiButton>
@@ -1644,14 +1686,15 @@ onBeforeUnmount(() => {
                 <Eye class="h-3.5 w-3.5" />
               </button>
               <button
-                v-if="currentRuleId"
                 type="button"
                 class="sg-head-icon-btn"
+                :disabled="Boolean(inspectingKey)"
                 :title="t('规则检验')"
                 :aria-label="t('规则检验')"
                 @click="inspectCurrent"
               >
-                <ScanSearch class="h-3.5 w-3.5" />
+                <RefreshCw v-if="inspectingKey === '__current__'" class="h-3.5 w-3.5 animate-spin" />
+                <ScanSearch v-else class="h-3.5 w-3.5" />
               </button>
               <button
                 v-if="currentRuleId"
@@ -2025,6 +2068,13 @@ onBeforeUnmount(() => {
       :loading="confirmLoading"
       @update:open="(value) => !value && closeConfirm()"
       @confirm="onConfirm"
+    />
+
+    <RuleInspectReportDialog
+      v-model:open="inspectReportOpen"
+      :report="inspectReport"
+      variant="admin"
+      :show-fork="false"
     />
   </div>
 </template>

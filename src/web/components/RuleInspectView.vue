@@ -18,6 +18,7 @@ const emit = defineEmits<{
   notify: [msg: string, tone?: "ok" | "err"];
   openRules: [];
   forkRule: [payload: RuleForkPayload];
+  focusConsumed: [];
 }>();
 
 async function loadSources(): Promise<RuleInspectTarget[]> {
@@ -45,6 +46,7 @@ function inspect(input: {
       @notify="(msg, tone) => emit('notify', msg, tone)"
       @open-rules="emit('openRules')"
       @fork-rule="(payload) => emit('forkRule', payload)"
+      @focus-consumed="emit('focusConsumed')"
     >
       <template #actions>
         <UiButton type="button" variant="quiet" size="sm" @click="emit('openRules')">
