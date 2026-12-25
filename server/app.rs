@@ -3098,10 +3098,9 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(non_sub_res.status(), 200);
+        // 请求地址与查询串已加密，无法按 URL 片段检索；改为取最近日志后按响应类型定位。
         let non_sub_logs_text = client
-            .get(format!(
-                "{admin_base}/api/admin/logs?q=not_a_subscription_token"
-            ))
+            .get(format!("{admin_base}/api/admin/logs?page_size=200"))
             .header(header::COOKIE, &cookie_pair)
             .send()
             .await
@@ -3111,14 +3110,19 @@ mod tests {
             .unwrap();
         let non_sub_logs: PaginatedResponse<RequestLogRecord> =
             serde_json::from_str(&non_sub_logs_text).unwrap();
-        assert_eq!(non_sub_logs.total, 1);
-        assert_eq!(non_sub_logs.items[0].response_kind.as_deref(), Some("other"));
-        assert_eq!(non_sub_logs.items[0].node_count, None);
-        assert!(non_sub_logs.items[0].userinfo.is_none());
-        assert!(non_sub_logs.items[0].query_raw.contains("not_a_subscription_token"));
-        assert!(non_sub_logs.items[0].sub_urls.is_empty());
-        assert!(non_sub_logs.items[0].sub_domains.is_empty());
-        assert!(non_sub_logs.items[0].sub_ids.is_empty());
+        assert!(non_sub_logs.total >= 1);
+        let non_sub_row = non_sub_logs
+            .items
+            .iter()
+            .find(|item| item.response_kind.as_deref() == Some("other"))
+            .expect("non-subscription log should be recorded");
+        assert_eq!(non_sub_row.node_count, None);
+        assert!(non_sub_row.userinfo.is_none());
+        // 命中记录读回时仍是解密后的明文。
+        assert!(non_sub_row.query_raw.contains("not_a_subscription_token"));
+        assert!(non_sub_row.sub_urls.is_empty());
+        assert!(non_sub_row.sub_domains.is_empty());
+        assert!(non_sub_row.sub_ids.is_empty());
 
         let subs_text = client
             .get(format!("{admin_base}/api/admin/subscriptions?hours=24"))

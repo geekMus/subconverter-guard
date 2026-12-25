@@ -3510,5 +3510,37 @@
   {
     "zh": "导入配置中的 Star 验证缺少可用的 Client ID 或项目仓库",
     "en": "The imported star verification settings are missing a usable Client ID or repository"
+  },
+  {
+    "zh": "[secure-store] 已加密 {} 条短链目标",
+    "en": "[secure-store] encrypted {} short-link targets"
+  },
+  {
+    "zh": "[secure-store] 已加密 {} 条聚合源地址",
+    "en": "[secure-store] encrypted {} aggregation source URLs"
+  },
+  {
+    "zh": "[secure-store] 已加密 {migrated} 条请求日志…",
+    "en": "[secure-store] encrypted {migrated} request logs…"
+  },
+  {
+    "zh": "[secure-store] 请求日志加密迁移完成：{migrated} 条",
+    "en": "[secure-store] request log encryption migration finished: {migrated} rows"
+  },
+  {
+    "zh": "[secure-store] 密钥文件 {} 内容无效（应为 64 位十六进制），已停止使用该密钥",
+    "en": "[secure-store] key file {} is invalid (expected 64 hex characters); it is not used"
+  },
+  {
+    "zh": "[secure-store] 已生成数据库加密密钥 {}，请备份；丢失后订阅地址类字段不可恢复",
+    "en": "[secure-store] generated database encryption key {}; back it up, encrypted subscription fields cannot be recovered without it"
+  },
+  {
+    "zh": "[secure-store] 无法写入密钥文件 {}：{err}",
+    "en": "[secure-store] cannot write the key file {}: {err}"
+  },
+  {
+    "zh": "[secure-store] 字段加密失败，已写入明文",
+    "en": "[secure-store] field encryption failed; the value was stored as plaintext"
   }
 ]
