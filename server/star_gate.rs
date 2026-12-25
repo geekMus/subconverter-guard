@@ -419,6 +419,22 @@ fn star_cookie_token(headers: &HeaderMap) -> Option<String> {
     crate::admin::cookie_value(headers, STAR_COOKIE)
 }
 
+/// 当前管理会话是否可查看订阅地址明文。
+///
+/// Star 验证关闭时不隐藏任何地址；开启后要求会话已通过验证（作者豁免或已 Star）。
+pub(crate) fn session_satisfied(state: &AppState, headers: &HeaderMap) -> bool {
+    if !state.get_settings().star_gate.enabled {
+        return true;
+    }
+    let Some(token) = star_cookie_token(headers) else {
+        return false;
+    };
+    state
+        .star
+        .session_view(&token)
+        .is_some_and(|view| view.satisfied())
+}
+
 fn attach_cookie(res: &mut Response, token: &str, headers: &HeaderMap, state: &AppState) {
     let secure = crate::admin::secure_cookie_suffix(headers, state);
     let max_age = (SESSION_TTL_MS / 1000) as u64;

@@ -798,6 +798,24 @@ impl LogsQueryParams {
     }
 }
 
+/// 订阅地址是否允许解密展示：Star 验证关闭，或当前会话已通过验证。
+fn subscription_urls_visible(state: &AppState, headers: &HeaderMap) -> bool {
+    crate::star_gate::session_satisfied(state, headers)
+}
+
+/// 未通过 Star 验证时隐藏请求日志中的订阅地址（保留域名与订阅 ID 供统计）。
+fn mask_log_subscription_urls(log: &mut crate::models::RequestLogRecord) {
+    log.request_url = crate::secure_store::HIDDEN_URL.to_string();
+    log.query_raw.clear();
+    log.config_url.clear();
+    log.sub_urls.clear();
+    log.resolved_url = None;
+}
+
+fn mask_short_link_target(link: &mut crate::models::ShortLinkRecord) {
+    link.target_path = crate::secure_store::HIDDEN_URL.to_string();
+}
+
 pub async fn list_logs(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -806,10 +824,18 @@ pub async fn list_logs(
     if let Some(r) = require_auth(&headers, &state) {
         return r;
     }
+    let unlocked = subscription_urls_visible(&state, &headers);
     let db = state.db.clone();
     let filter = q.into_filter(50);
     match tokio::task::spawn_blocking(move || db.query_logs(&filter)).await {
-        Ok(Ok(res)) => Json(res).into_response(),
+        Ok(Ok(mut res)) => {
+            if !unlocked {
+                for item in &mut res.items {
+                    mask_log_subscription_urls(item);
+                }
+            }
+            Json(res).into_response()
+        }
         Ok(Err(e)) => err_response(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
         Err(_) => err_response(StatusCode::INTERNAL_SERVER_ERROR, "日志查询失败"),
     }
@@ -872,8 +898,14 @@ pub async fn get_log_detail(
     if let Some(r) = require_auth(&headers, &state) {
         return r;
     }
+    let unlocked = subscription_urls_visible(&state, &headers);
     match state.db.get_log_by_id(id) {
-        Ok(Some(log)) => Json(log).into_response(),
+        Ok(Some(mut log)) => {
+            if !unlocked {
+                mask_log_subscription_urls(&mut log);
+            }
+            Json(log).into_response()
+        }
         Ok(None) => err_response(StatusCode::NOT_FOUND, "日志不存在"),
         Err(e) => err_response(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
     }
@@ -1191,7 +1223,14 @@ pub async fn list_short_links_handler(
         page_size,
         now_ms(),
     ) {
-        Ok(res) => Json(res).into_response(),
+        Ok(mut res) => {
+            if !subscription_urls_visible(&state, &headers) {
+                for item in &mut res.items {
+                    mask_short_link_target(item);
+                }
+            }
+            Json(res).into_response()
+        }
         Err(e) => err_response(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
     }
 }
