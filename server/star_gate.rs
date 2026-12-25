@@ -45,7 +45,7 @@ const MAX_FEATURE_KEY_CHARS: usize = 64;
 /// 这是**项目级**配置：维护者为仓库创建一次 OAuth App 并勾选 Enable Device Flow 后填在这里，
 /// 之后所有自托管实例都能零配置直接验证；部署者不需要自己注册 OAuth App。
 /// 留空时回退到环境变量 `GITHUB_CLIENT_ID`（供自建分支或私有部署覆盖）。
-pub const PROJECT_CLIENT_ID: &str = "";
+pub const PROJECT_CLIENT_ID: &str = "Ov23liJxewZFslme74YR";
 
 /// 项目仓库：优先使用构建元数据里的 Cargo repository，避免要求部署者手填。
 fn builtin_repo() -> String {
