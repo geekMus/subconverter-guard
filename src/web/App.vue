@@ -33,13 +33,13 @@ import {
   ScanSearch,
   ScrollText,
   Server,
-  Settings,
   Shield,
   ShieldAlert,
   ShieldBan,
   ShieldCheck,
   Wrench,
   X,
+  Zap,
 } from "lucide-vue-next";
 import { ElMessage } from "element-plus/es/components/message/index";
 import type { Component } from "vue";
@@ -130,7 +130,7 @@ const NAV_ITEMS = computed<NavItem[]>(() => [
   { key: "converters", label: t("托管转换器"), group: t("转换"), icon: Boxes },
   { key: "rules", label: t("规则管理"), group: t("转换"), icon: ListFilter },
   { key: "inspect", label: t("规则检验"), group: t("转换"), icon: ScanSearch },
-  { key: "settings", label: t("防护与日志"), group: t("安全"), icon: Settings },
+  { key: "settings", label: t("防护与日志"), group: t("安全"), icon: Zap },
   { key: "blacklist", label: t("黑名单"), group: t("安全"), icon: ShieldBan },
   { key: "nodemask", label: t("节点脱敏"), group: t("安全"), icon: ShieldCheck },
   { key: "network", label: t("网络设置"), group: t("系统"), icon: Network },
