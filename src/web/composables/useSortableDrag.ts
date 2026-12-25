@@ -56,6 +56,7 @@ export function useSortableDrag(options: SortableDragOptions) {
   let grabOffsetX = 0;
   let grabOffsetY = 0;
   let activePointerId: number | null = null;
+  let lastClientX = 0;
   let lastClientY = 0;
   let prevUserSelect = "";
   let prevCursor = "";
@@ -105,7 +106,21 @@ export function useSortableDrag(options: SortableDragOptions) {
     return Math.abs(window.scrollY - winBefore) > 0.5;
   }
 
-  function updateHoverIndex(clientY: number) {
+  function isMultiColumnLayout(order: number[]): boolean {
+    let prevRect: DOMRect | null = null;
+    for (const origIdx of order) {
+      const el = options.getItemElement(origIdx);
+      if (!el) continue;
+      const rect = el.getBoundingClientRect();
+      if (prevRect && Math.abs(prevRect.top - rect.top) < Math.min(prevRect.height, rect.height) * 0.5) {
+        return true;
+      }
+      prevRect = rect;
+    }
+    return false;
+  }
+
+  function updateHoverIndex(clientX: number, clientY: number) {
     const from = dragFrom.value;
     const to = dragTo.value;
     const count = options.getItemCount();
@@ -122,9 +137,34 @@ export function useSortableDrag(options: SortableDragOptions) {
       to,
     );
 
-    const movedDown = clientY >= lastSwapY;
     const currentPos = order.indexOf(from);
     if (currentPos < 0) return;
+
+    if (isMultiColumnLayout(order)) {
+      for (let pos = 0; pos < order.length; pos += 1) {
+        const origIdx = order[pos];
+        if (origIdx === undefined || origIdx === from) continue;
+        const el = options.getItemElement(origIdx);
+        if (!el) continue;
+        const rect = el.getBoundingClientRect();
+        if (
+          clientX >= rect.left &&
+          clientX <= rect.right &&
+          clientY >= rect.top &&
+          clientY <= rect.bottom
+        ) {
+          if (pos !== currentPos) {
+            dragTo.value = pos;
+            lastSwapY = clientY;
+            swapCooldownUntil = now + 70;
+          }
+          break;
+        }
+      }
+      return;
+    }
+
+    const movedDown = clientY >= lastSwapY;
 
     if (movedDown && currentPos < order.length - 1) {
       const nextOrigIdx = order[currentPos + 1];
@@ -172,7 +212,7 @@ export function useSortableDrag(options: SortableDragOptions) {
 
   const autoScroll = useDragAutoScroll({
     getContainer: options.getContainer,
-    onScrollTick: (clientY) => updateHoverIndex(clientY),
+    onScrollTick: (clientY) => updateHoverIndex(lastClientX, clientY),
     edgePx: options.edgePx ?? 72,
     maxSpeedPx: options.maxSpeedPx ?? 20,
   });
@@ -221,17 +261,18 @@ export function useSortableDrag(options: SortableDragOptions) {
       // Keep drag ghost updating smoothly against scrolled positions
       swapCooldownUntil = 0;
       lastSwapY = lastClientY - Math.sign(delta) * 16;
-      updateHoverIndex(lastClientY);
+      updateHoverIndex(lastClientX, lastClientY);
     }
   }
 
   function onPointerMove(event: PointerEvent) {
     if (activePointerId !== null && event.pointerId !== activePointerId) return;
     event.preventDefault();
+    lastClientX = event.clientX;
     lastClientY = event.clientY;
     positionFloating(event.clientX, event.clientY);
     autoScroll.update(event.clientY);
-    updateHoverIndex(event.clientY);
+    updateHoverIndex(event.clientX, event.clientY);
   }
 
   function onPointerUp(event: PointerEvent) {
@@ -262,6 +303,7 @@ export function useSortableDrag(options: SortableDragOptions) {
     grabOffsetX = event.clientX - rect.left;
     grabOffsetY = event.clientY - rect.top;
     activePointerId = event.pointerId;
+    lastClientX = event.clientX;
     lastClientY = event.clientY;
     lastSwapY = event.clientY;
     swapCooldownUntil = 0;

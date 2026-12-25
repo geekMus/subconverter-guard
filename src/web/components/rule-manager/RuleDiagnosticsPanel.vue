@@ -567,10 +567,19 @@ function switchTab(tab: DiagTab) {
   position: absolute;
   left: 0;
   bottom: 0;
+  z-index: 2;
   width: calc(100% / 3);
   height: 2px;
+  border-radius: 2px 2px 0 0;
   background: var(--st-brand);
+  pointer-events: none;
   transition: transform var(--st-t) var(--st-ease);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sg-diag-tab-indicator {
+    transition: none;
+  }
 }
 
 .sg-diag-tab {

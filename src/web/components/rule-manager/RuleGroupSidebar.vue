@@ -19,7 +19,7 @@ import {
   GROUP_KIND_OPTIONS,
   createEmptyGroup,
 } from "./ruleStudio";
-import { moveItemForPreview, useSortableDrag } from "./useSortableDrag";
+import { moveItemForPreview, useSortableDrag } from "../../composables/useSortableDrag";
 import UiButton from "../ui/UiButton.vue";
 import UiDialog from "../ui/UiDialog.vue";
 import UiScrollArea from "../ui/UiScrollArea.vue";

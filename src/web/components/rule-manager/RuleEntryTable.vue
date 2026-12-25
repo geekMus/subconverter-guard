@@ -31,7 +31,7 @@ import {
   type EditableTemplatePack,
   type TemplateTargetHint,
 } from "./useRuleTemplates";
-import { moveItemForPreview, useSortableDrag } from "./useSortableDrag";
+import { moveItemForPreview, useSortableDrag } from "../../composables/useSortableDrag";
 import type { GroupFilterKey } from "./RuleGroupSidebar.vue";
 import UiButton from "../ui/UiButton.vue";
 import UiDialog from "../ui/UiDialog.vue";

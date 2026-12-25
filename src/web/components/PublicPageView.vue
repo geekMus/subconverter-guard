@@ -22,10 +22,8 @@ import {
 import type { RemoteConfigItem, RemoteConfigTag, RuleInspection, RuleSummary, RuntimeSettings } from "@shared/types";
 import type { UploadFile } from "element-plus";
 import {
-  ArrowDown,
   ArrowLeft,
   ArrowLeftRight,
-  ArrowUp,
   Camera,
   Check,
   CheckCheck,
@@ -39,6 +37,7 @@ import {
   FolderInput,
   FolderPlus,
   Globe,
+  GripVertical,
   Info,
   Layers,
   Link2,
@@ -64,6 +63,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } 
 import { api } from "../api";
 import { applyBranding } from "../branding";
 import { useDraft } from "../composables/useDraft";
+import { moveItemForPreview, useSortableDrag } from "../composables/useSortableDrag";
 import { POPUP_OFFSET } from "../popupOffset";
 import { DEFAULT_SETTINGS } from "../settingsDefaults";
 import BrandMark from "./ui/BrandMark.vue";
@@ -477,10 +477,7 @@ const visibleGroups = computed<RemoteConfigGroupView[]>(() => {
 const activeGroup = computed(
   () => visibleGroups.value.find((group) => group.name === activeGroupName.value) ?? visibleGroups.value[0] ?? null,
 );
-const activeGroupIndex = computed(() => {
-  const name = activeGroup.value?.name;
-  return name ? allGroups.value.findIndex((group) => group.name === name) : -1;
-});
+const activeGroupEntries = computed(() => activeGroup.value?.entries ?? []);
 const defaultIndex = computed(() => {
   const flagged = form.remoteConfigs.findIndex((item) => item.isDefault);
   if (flagged >= 0) return flagged;
@@ -520,55 +517,120 @@ function writeGroupedItems(groups: Array<{ name: string; items: RemoteConfigItem
     .flatMap((group) => group.items.map((item) => ({ ...item })));
 }
 
-function itemPosition(entry: RemoteConfigEntry): { index: number; total: number } {
-  const group = allGroups.value.find((item) => item.name === entry.item.group);
-  if (!group) return { index: 0, total: 1 };
-  const index = group.entries.findIndex((item) => item.index === entry.index);
-  return { index: index < 0 ? 0 : index, total: group.entries.length };
+const rcGroupsRef = ref<InstanceType<typeof UiScrollArea> | null>(null);
+const rcGroupRefs = new Map<string, HTMLElement>();
+
+function setRcGroupRef(name: string, el: unknown) {
+  if (el instanceof HTMLElement) rcGroupRefs.set(name, el);
+  else rcGroupRefs.delete(name);
 }
 
-function canMoveGroup(direction: -1 | 1): boolean {
-  if (searchQuery.value) return false;
-  const index = activeGroupIndex.value;
-  return direction < 0 ? index > 0 : index >= 0 && index < allGroups.value.length - 1;
-}
+const canDragRcGroups = computed(() => visibleGroups.value.length > 1);
 
-function canMoveConfig(entry: RemoteConfigEntry, direction: -1 | 1): boolean {
-  if (searchQuery.value) return false;
-  const position = itemPosition(entry);
-  return direction < 0 ? position.index > 0 : position.index < position.total - 1;
-}
-
-function moveGroup(name: string, direction: -1 | 1) {
-  if (!canMoveGroup(direction)) return;
+function reorderGroup(fromName: string, toName: string) {
   const groups = groupedItems();
-  const index = groups.findIndex((group) => group.name === name);
-  const target = index + direction;
-  if (index < 0 || target < 0 || target >= groups.length) return;
-  const [moved] = groups.splice(index, 1);
+  const fromIdx = groups.findIndex((group) => group.name === fromName);
+  const toIdx = groups.findIndex((group) => group.name === toName);
+  if (fromIdx < 0 || toIdx < 0 || fromIdx === toIdx) return;
+  const [moved] = groups.splice(fromIdx, 1);
   if (!moved) return;
-  groups.splice(target, 0, moved);
+  groups.splice(toIdx, 0, moved);
   writeGroupedItems(groups);
-  activeGroupName.value = name;
-  emit("notify", t("已调整分组「{name}」顺序，保存后生效", { name }), "ok");
+  emit("notify", t("已调整分组「{name}」顺序，保存后生效", { name: fromName }), "ok");
 }
 
-function moveConfig(entry: RemoteConfigEntry, direction: -1 | 1) {
-  if (!canMoveConfig(entry, direction)) return;
+const rcGroupDrag = useSortableDrag({
+  getContainer: () => rcGroupsRef.value?.element ?? null,
+  getItemElement: (visIdx) => {
+    const group = visibleGroups.value[visIdx];
+    return group ? (rcGroupRefs.get(group.name) ?? null) : null;
+  },
+  getItemCount: () => visibleGroups.value.length,
+  onCommit: (fromVis, toVis) => {
+    const fromGroup = visibleGroups.value[fromVis];
+    const toGroup = visibleGroups.value[toVis];
+    if (!fromGroup || !toGroup || fromGroup.name === toGroup.name) return;
+    reorderGroup(fromGroup.name, toGroup.name);
+  },
+  edgePx: 56,
+  maxSpeedPx: 16,
+});
+
+const displayedRcGroups = computed(() => {
+  const indexed = visibleGroups.value.map((group, visIdx) => ({ group, visIdx }));
+  return canDragRcGroups.value
+    ? moveItemForPreview(indexed, rcGroupDrag.dragFrom.value, rcGroupDrag.dragTo.value)
+    : indexed;
+});
+
+function onRcGroupHandlePointerDown(visIdx: number, event: PointerEvent) {
+  if (!canDragRcGroups.value) return;
+  rcGroupDrag.startDrag(visIdx, event);
+}
+
+const rcItemsRef = ref<InstanceType<typeof UiScrollArea> | null>(null);
+const rcItemRefs = new Map<number, HTMLElement>();
+
+function setRcItemRef(index: number, el: unknown) {
+  if (el instanceof HTMLElement) rcItemRefs.set(index, el);
+  else rcItemRefs.delete(index);
+}
+
+const canDragRcItems = computed(() => activeGroupEntries.value.length > 1);
+
+function reorderConfig(groupName: string, fromGlobalIndex: number, toGlobalIndex: number) {
+  const fromRef = form.remoteConfigs[fromGlobalIndex];
+  const toRef = form.remoteConfigs[toGlobalIndex];
+  if (!fromRef || !toRef) return;
   const groups = groupedItems();
-  const group = groups.find((item) => item.name === entry.item.group);
+  const group = groups.find((item) => item.name === groupName);
   if (!group) return;
-  const index = group.items.indexOf(entry.item);
-  const target = index + direction;
-  if (index < 0 || target < 0 || target >= group.items.length) return;
-  const current = group.items[index];
-  const other = group.items[target];
-  if (!current || !other) return;
-  group.items[index] = other;
-  group.items[target] = current;
+  const fromIdx = group.items.indexOf(fromRef);
+  const toIdx = group.items.indexOf(toRef);
+  if (fromIdx < 0 || toIdx < 0 || fromIdx === toIdx) return;
+  const [moved] = group.items.splice(fromIdx, 1);
+  if (!moved) return;
+  group.items.splice(toIdx, 0, moved);
   writeGroupedItems(groups);
   emit("notify", t("已调整规则配置顺序，保存后生效"), "ok");
 }
+
+const rcItemDrag = useSortableDrag({
+  getContainer: () => rcItemsRef.value?.element ?? null,
+  getItemElement: (visIdx) => {
+    const entry = activeGroupEntries.value[visIdx];
+    return entry ? (rcItemRefs.get(entry.index) ?? null) : null;
+  },
+  getItemCount: () => activeGroupEntries.value.length,
+  onCommit: (fromVis, toVis) => {
+    const groupName = activeGroup.value?.name;
+    const fromEntry = activeGroupEntries.value[fromVis];
+    const toEntry = activeGroupEntries.value[toVis];
+    if (!groupName || !fromEntry || !toEntry || fromEntry.index === toEntry.index) return;
+    reorderConfig(groupName, fromEntry.index, toEntry.index);
+  },
+  edgePx: 64,
+  maxSpeedPx: 18,
+});
+
+const displayedRcItems = computed(() => {
+  const indexed = activeGroupEntries.value.map((entry, visIdx) => ({ entry, visIdx }));
+  return canDragRcItems.value
+    ? moveItemForPreview(indexed, rcItemDrag.dragFrom.value, rcItemDrag.dragTo.value)
+    : indexed;
+});
+
+function onRcItemHandlePointerDown(visIdx: number, event: PointerEvent) {
+  if (!canDragRcItems.value) return;
+  rcItemDrag.startDrag(visIdx, event);
+}
+
+watch(
+  () => activeGroup.value?.name,
+  () => {
+    if (rcItemDrag.isDragging.value) rcItemDrag.cancel();
+  },
+);
 
 function setDefaultConfig(entry: RemoteConfigEntry) {
   if (entry.index === defaultIndex.value) return;
@@ -2303,17 +2365,35 @@ onMounted(() => {
             </div>
 
             <div v-if="allGroups.length" class="st-rc-layout">
-              <UiScrollArea as="nav" class="st-rc-groups" axis="y" :aria-label="t('规则配置分组')">
-                <template v-if="visibleGroups.length">
-                  <el-button
-                    v-for="group in visibleGroups"
+              <UiScrollArea ref="rcGroupsRef" as="nav" class="st-rc-groups" axis="y" :aria-label="t('规则配置分组')">
+                <template v-if="displayedRcGroups.length">
+                  <div
+                    v-for="{ group, visIdx } in displayedRcGroups"
                     :key="group.name"
+                    :ref="(el) => setRcGroupRef(group.name, el)"
+                    role="button"
+                    tabindex="0"
                     class="st-rc-group-btn"
-                    :class="{ 'is-active': activeGroup?.name === group.name }"
+                    :class="{
+                      'is-active': activeGroup?.name === group.name,
+                      'is-drag-ghost': rcGroupDrag.dragFrom.value === visIdx,
+                    }"
                     :aria-current="activeGroup?.name === group.name ? 'true' : undefined"
                     :title="group.name"
                     @click="activeGroupName = group.name"
+                    @keydown.enter.prevent="activeGroupName = group.name"
+                    @keydown.space.prevent="activeGroupName = group.name"
                   >
+                    <span
+                      v-if="canDragRcGroups"
+                      class="st-rc-drag-handle st-rc-drag-handle--group"
+                      :title="t('拖拽调整顺序')"
+                      :aria-label="t('拖拽调整顺序')"
+                      @click.stop
+                      @pointerdown="onRcGroupHandlePointerDown(visIdx, $event)"
+                    >
+                      <GripVertical class="h-3.5 w-3.5" />
+                    </span>
                     <span class="st-rc-group-btn__name">{{ group.name }}</span>
                     <span class="st-rc-group-btn__meta">
                       <span
@@ -2335,7 +2415,7 @@ onMounted(() => {
                         {{ group.matched < group.total ? `${group.matched}/${group.total}` : group.total }}
                       </span>
                     </span>
-                  </el-button>
+                  </div>
                 </template>
                 <p v-else class="st-rc-groups-empty">{{ t("没有匹配的分组") }}</p>
               </UiScrollArea>
@@ -2366,26 +2446,6 @@ onMounted(() => {
                     </p>
                   </div>
                   <div class="st-rc-panel-actions">
-                    <div class="st-rc-move-group" role="group" :aria-label="t('调整分组顺序')">
-                      <el-button
-                        class="st-el-icon-btn"
-                        :disabled="!canMoveGroup(-1)"
-                        :title="t('上移分组')"
-                        :aria-label="t('上移分组')"
-                        @click="moveGroup(activeGroup.name, -1)"
-                      >
-                        <ArrowUp class="h-3.5 w-3.5" />
-                      </el-button>
-                      <el-button
-                        class="st-el-icon-btn"
-                        :disabled="!canMoveGroup(1)"
-                        :title="t('下移分组')"
-                        :aria-label="t('下移分组')"
-                        @click="moveGroup(activeGroup.name, 1)"
-                      >
-                        <ArrowDown class="h-3.5 w-3.5" />
-                      </el-button>
-                    </div>
                     <UiButton
                       type="button"
                       variant="quiet"
@@ -2418,19 +2478,32 @@ onMounted(() => {
                   </div>
                 </header>
 
-                <UiScrollArea v-if="activeGroup.entries.length" :key="activeGroup.name" as="ul" class="st-rc-items" axis="y">
+                <UiScrollArea v-if="activeGroup.entries.length" ref="rcItemsRef" :key="activeGroup.name" as="ul" class="st-rc-items" axis="y">
                   <li
-                    v-for="entry in activeGroup.entries"
+                    v-for="{ entry, visIdx } in displayedRcItems"
                     :key="entry.index"
+                    :ref="(el) => setRcItemRef(entry.index, el)"
                     class="st-rc-item"
                     :class="{
                       'has-issue': entryIssues(entry).length > 0,
                       'has-warning': entryIssueSeverity(entry) === 'warning',
                       'has-error': entryIssueSeverity(entry) === 'error',
+                      'is-drag-ghost': rcItemDrag.dragFrom.value === visIdx,
                     }"
                     :data-issue-index="entry.index"
                   >
-                    <div class="st-rc-item-main">
+                    <div class="st-rc-item-head">
+                      <span
+                        v-if="canDragRcItems"
+                        class="st-rc-drag-handle"
+                        :title="t('拖拽调整顺序')"
+                        :aria-label="t('拖拽调整顺序')"
+                        @click.stop
+                        @pointerdown="onRcItemHandlePointerDown(visIdx, $event)"
+                      >
+                        <GripVertical class="h-4 w-4" />
+                      </span>
+                      <div class="st-rc-item-main">
                       <div class="st-rc-item-title">
                         <span class="st-rc-item-name" :title="entry.item.label">{{ entry.item.label }}</span>
                         <el-tag
@@ -2467,28 +2540,9 @@ onMounted(() => {
                           <span class="st-rc-item-issue-text">{{ issue.message }}</span>
                         </li>
                       </ul>
+                      </div>
                     </div>
                     <div class="st-rc-item-actions">
-                      <div class="st-rc-move-item" role="group" :aria-label="t('调整规则配置顺序')">
-                        <el-button
-                          class="st-el-icon-btn"
-                          :disabled="!canMoveConfig(entry, -1)"
-                          :title="t('上移规则配置')"
-                          :aria-label="t('上移规则配置')"
-                          @click="moveConfig(entry, -1)"
-                        >
-                          <ArrowUp class="h-3.5 w-3.5" />
-                        </el-button>
-                        <el-button
-                          class="st-el-icon-btn"
-                          :disabled="!canMoveConfig(entry, 1)"
-                          :title="t('下移规则配置')"
-                          :aria-label="t('下移规则配置')"
-                          @click="moveConfig(entry, 1)"
-                        >
-                          <ArrowDown class="h-3.5 w-3.5" />
-                        </el-button>
-                      </div>
                       <UiButton
                         v-if="entry.index !== defaultIndex"
                         type="button"
@@ -4487,15 +4541,17 @@ onMounted(() => {
   border-radius: 10px;
   background: var(--st-bg);
 }
-.st-rc-groups .st-rc-group-btn.el-button {
+.st-rc-groups .st-rc-group-btn {
   display: flex;
   flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  box-sizing: border-box;
   width: 100%;
-  height: auto;
   min-height: 34px;
   margin: 0;
   padding: 6px 8px;
-  justify-content: flex-start;
   border: 1px solid transparent;
   border-radius: 8px;
   background: transparent;
@@ -4506,35 +4562,63 @@ onMounted(() => {
   line-height: 1.35;
   text-align: left;
   white-space: normal;
+  cursor: pointer;
   transition:
     background-color var(--st-t-fast) var(--st-ease),
     border-color var(--st-t-fast) var(--st-ease),
-    color var(--st-t-fast) var(--st-ease);
-}
-.st-rc-groups .st-rc-group-btn.el-button:deep(> span) {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  width: 100%;
-  min-width: 0;
+    color var(--st-t-fast) var(--st-ease),
+    opacity var(--st-t-fast) var(--st-ease);
 }
 @media (hover: hover) and (pointer: fine) {
-  .st-rc-groups .st-rc-group-btn.el-button:hover {
+  .st-rc-groups .st-rc-group-btn:hover {
     border-color: var(--st-line);
     background: var(--st-bg);
     color: var(--st-ink);
   }
 }
-.st-rc-groups .st-rc-group-btn.el-button.is-active {
+.st-rc-groups .st-rc-group-btn.is-active {
   border-color: var(--st-brand-line);
   background: var(--st-brand-soft);
   color: var(--st-brand-text);
   font-weight: 600;
 }
-.st-rc-groups .st-rc-group-btn.el-button:focus-visible {
+.st-rc-groups .st-rc-group-btn.is-drag-ghost {
+  opacity: 0.34;
+  border-style: dashed;
+  border-color: var(--st-brand-line);
+  background: color-mix(in srgb, var(--st-brand) 6%, var(--st-bg));
+  filter: saturate(0.65);
+}
+.st-rc-groups .st-rc-group-btn:focus-visible {
   outline: 2px solid var(--st-brand);
   outline-offset: 1px;
+}
+.st-rc-drag-handle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 24px;
+  height: 24px;
+  margin-left: -4px;
+  margin-top: -1px;
+  border-radius: var(--st-r-sm);
+  color: var(--st-ink-3);
+  cursor: grab;
+  touch-action: none;
+}
+.st-rc-drag-handle:hover {
+  background: var(--st-bg-sink);
+  color: var(--st-ink);
+}
+.st-rc-drag-handle:active {
+  cursor: grabbing;
+}
+.st-rc-drag-handle--group {
+  width: 20px;
+  height: 20px;
+  margin-left: -3px;
+  margin-top: 0;
 }
 .st-rc-group-btn__name {
   min-width: 0;
@@ -4658,16 +4742,6 @@ onMounted(() => {
   justify-content: flex-end;
   gap: 4px;
 }
-.st-rc-move-group,
-.st-rc-move-item {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-}
-.st-rc-move-group .st-el-icon-btn + .st-el-icon-btn,
-.st-rc-move-item .st-el-icon-btn + .st-el-icon-btn {
-  margin-left: 0;
-}
 .st-rc-items {
   display: flex;
   flex: 1 1 auto;
@@ -4685,12 +4759,28 @@ onMounted(() => {
   justify-content: space-between;
   gap: 6px 10px;
   padding: 8px 12px;
+  transition: opacity var(--st-t-fast) var(--st-ease), background-color var(--st-t-fast) var(--st-ease);
 }
 .st-rc-item + .st-rc-item {
   border-top: 1px solid var(--st-line);
 }
-.st-rc-item-main {
+.st-rc-item.is-drag-ghost {
+  opacity: 0.34;
+  outline: 1px dashed var(--st-brand-line);
+  outline-offset: -2px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--st-brand) 6%, var(--st-bg));
+  filter: saturate(0.65);
+}
+.st-rc-item-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
   flex: 1 1 240px;
+  min-width: 0;
+}
+.st-rc-item-main {
+  flex: 1 1 0%;
   min-width: 0;
 }
 .st-rc-item-title {
@@ -6670,9 +6760,10 @@ onMounted(() => {
     overflow: visible;
     scrollbar-gutter: auto;
   }
-  .st-rc-groups .st-rc-group-btn.el-button {
+  .st-rc-groups .st-rc-group-btn {
     min-height: 38px;
     padding: 6px 9px;
+    align-items: flex-start;
   }
   .st-rc-panel {
     height: auto;
@@ -6713,9 +6804,6 @@ onMounted(() => {
     text-overflow: clip;
     white-space: normal;
     overflow-wrap: anywhere;
-  }
-  .st-rc-groups .st-rc-group-btn.el-button:deep(> span) {
-    align-items: flex-start;
   }
   .st-rc-group-btn__meta {
     margin-top: 1px;
@@ -7024,8 +7112,16 @@ onMounted(() => {
   .st-transfer-foot-summary {
     display: none;
   }
-  .st-rc-groups .st-rc-group-btn.el-button {
+  .st-rc-groups .st-rc-group-btn {
     min-height: 40px;
+  }
+  .st-rc-drag-handle {
+    width: 28px;
+    height: 28px;
+  }
+  .st-rc-drag-handle--group {
+    width: 24px;
+    height: 24px;
   }
   .st-rc-panel-head {
     gap: 8px 10px;
@@ -7055,8 +7151,11 @@ onMounted(() => {
     gap: 6px;
     padding: 12px 10px;
   }
-  .st-rc-item-main {
+  .st-rc-item-head {
     flex: 1 1 100%;
+  }
+  .st-rc-item-main {
+    flex: 1 1 0%;
   }
   .st-rc-item-name {
     font-size: 13.5px;
@@ -7073,12 +7172,6 @@ onMounted(() => {
     width: 100%;
     gap: 2px;
     justify-content: flex-start;
-  }
-  .st-rc-move-item {
-    gap: 2px;
-    margin-right: 2px;
-    padding-right: 4px;
-    border-right: 1px solid var(--st-line);
   }
   .st-rc-item-actions .st-el-icon-btn {
     width: 36px;
@@ -7113,11 +7206,6 @@ onMounted(() => {
     width: 34px;
     height: 34px;
   }
-  .st-rc-move-item {
-    gap: 0;
-    margin-right: 0;
-    padding-right: 2px;
-  }
   .st-rc-item-actions .el-button.st-btn.st-btn--sm {
     padding: 0 5px;
     gap: 2px;
@@ -7130,9 +7218,6 @@ onMounted(() => {
   }
   .st-rc-item-actions {
     gap: 1px;
-  }
-  .st-rc-move-item {
-    padding-right: 1px;
   }
   .st-rc-item-actions .el-button.st-btn.st-btn--sm {
     padding: 0 3px;
