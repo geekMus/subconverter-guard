@@ -121,7 +121,7 @@ const value = computed({
   border-bottom: 1px solid var(--st-line);
 }
 
-.st-md-editor :deep(.md-editor-dropdown-overlay) {
+.st-md-editor :deep(.md-editor-dropdown) {
   margin-block-start: var(--st-popup-offset, 8px);
 }
 
