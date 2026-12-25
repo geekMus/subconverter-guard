@@ -1061,6 +1061,54 @@ fn migrate_builtin_remote_config_group(conn: &Connection) -> rusqlite::Result<()
     Ok(())
 }
 
+/// One-time migration: rename the legacy built-in group used as a rule source.
+/// Kept separate from the public-config migration so environments that already
+/// ran that step still pick up the source-group rename.
+fn migrate_rule_source_group(conn: &Connection) -> rusqlite::Result<()> {
+    const FLAG_KEY: &str = "builtin:rule-source-group:v1";
+    let done: Option<String> = conn
+        .query_row(
+            "SELECT value FROM settings WHERE key = ?1",
+            [FLAG_KEY],
+            |row| row.get(0),
+        )
+        .ok();
+    if done.as_deref() == Some("true") {
+        return Ok(());
+    }
+    let now = now_ms();
+    if let Ok(raw) = conn.query_row(
+        "SELECT value FROM settings WHERE key = 'dynamicRules'",
+        [],
+        |row| row.get::<_, String>(0),
+    ) && let Ok(mut rules) =
+        serde_json::from_str::<Vec<crate::rule_center::DynamicRule>>(&raw)
+    {
+        let mut changed = false;
+        for rule in &mut rules {
+            if rule.source.group == "Subgate 规则" {
+                rule.source.group = "内置配置".to_string();
+                changed = true;
+            }
+        }
+        if changed
+            && let Ok(updated) = serde_json::to_string(&rules)
+        {
+            conn.execute(
+                "INSERT INTO settings (key, value, updated_at) VALUES ('dynamicRules', ?1, ?2)
+                 ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
+                rusqlite::params![updated, now],
+            )?;
+        }
+    }
+    conn.execute(
+        "INSERT INTO settings (key, value, updated_at) VALUES (?1, 'true', ?2)
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
+        rusqlite::params![FLAG_KEY, now],
+    )?;
+    Ok(())
+}
+
 impl GuardDatabase {
     pub fn open(db_path: &str) -> rusqlite::Result<Self> {
         let stored_path = if db_path == ":memory:" {
@@ -1395,6 +1443,7 @@ impl GuardDatabase {
         migrate_default_dynamic_rule(&conn)?;
         migrate_default_rule_display_name(&conn)?;
         migrate_builtin_remote_config_group(&conn)?;
+        migrate_rule_source_group(&conn)?;
         // 大表迁移放在后台执行，避免首次升级时阻塞启动。
         spawn_encryption_migration(stored_path.clone(), store.clone());
 
@@ -4436,6 +4485,30 @@ mod tests {
         assert!(!loaded.remote_configs[0].is_default);
         assert_eq!(loaded.remote_configs[1].group, "内置配置");
         assert!(loaded.remote_configs[1].is_default);
+    }
+
+    #[test]
+    fn migration_renames_legacy_source_group() {
+        let db = GuardDatabase::open(":memory:").unwrap();
+        {
+            let conn = db.conn.lock().unwrap();
+            conn.execute(
+                "DELETE FROM settings WHERE key = 'builtin:rule-source-group:v1'",
+                [],
+            )
+            .unwrap();
+            let mut rule = crate::rule_center::default_dynamic_rule();
+            rule.source.group = "Subgate 规则".into();
+            conn.execute(
+                "INSERT INTO settings (key, value, updated_at) VALUES ('dynamicRules', ?1, 0)
+                 ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                rusqlite::params![serde_json::to_string(&vec![rule]).unwrap()],
+            )
+            .unwrap();
+            migrate_rule_source_group(&conn).unwrap();
+        }
+        let loaded = db.load_settings(&RuntimeSettings::default());
+        assert_eq!(loaded.dynamic_rules[0].source.group, "内置配置");
     }
 
     #[test]
