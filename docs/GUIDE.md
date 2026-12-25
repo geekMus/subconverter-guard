@@ -83,6 +83,7 @@
 | `VERSION_PROVIDER` | 空 | 页脚版权归属名称 |
 | `NODE_MASK_ENABLED` / `NODE_MASK_PUBLIC_BASE_URL` | `false` / 空 | 节点脱敏开关与后端可达的回调基址 |
 | `ALERT_WEBHOOK_URL` / `ALERT_COOLDOWN_SEC` | 无 / `300` | 告警 Webhook 与冷却时间 |
+| `GITHUB_CLIENT_ID` / `GITHUB_REPOSITORY` | 空 | Star 验证的 OAuth App Client ID 与仓库 `owner/repo` 回退值（详见 [STAR_GATE.md](./STAR_GATE.md)） |
 | `SSRF_ALLOW_PRIVATE_NETWORKS` | `false` | 允许服务端抓取回环 / 私网地址（元数据与链路本地地址始终阻止） |
 | `DOCKER_API_URL` / `DOCKER_HOST` | 空 | Docker 连接回退地址（已挂载本机 socket 时优先） |
 | `DOCKER_NETWORK` | 空 | 托管容器网络回退值，留空自动识别 |
@@ -107,7 +108,7 @@
 | 订阅 | 订阅统计 / 订阅源 / 聚合分组 | 按订阅汇总请求、节点、流量、到期与趋势；维护聚合源与私有聚合订阅 |
 | 转换 | 后端池 / 托管转换器 / 规则管理 / 规则检验 | 后端与权重、Docker 转换器生命周期、规则 CRUD 与发布、结构化规则分析 |
 | 安全 | 防护与日志 / 黑名单 / 节点脱敏 | 限流、自动封禁、可信代理、日志保留；六类黑名单；脱敏状态与任务明细 |
-| 系统 | 网络设置 / 公开服务配置 / 公告 / 短链管理 / 告警通知 / 安全与维护 | 出站代理、品牌与公开服务开关、公开页公告、短链、Webhook、密码 / TOTP / 导入导出 / 存储 / 版本 |
+| 系统 | 网络设置 / 公开服务配置 / Star 验证 / 公告 / 短链管理 / 告警通知 / 安全与维护 | 出站代理、品牌与公开服务开关、GitHub Star 验证、公开页公告、短链、Webhook、密码 / TOTP / 导入导出 / 存储 / 版本 |
 
 ## 6. 公告与 Markdown
 
@@ -121,6 +122,16 @@
 - **时间选择**：使用 Reka UI 日历 + 小时 / 分钟选择器，弹层内没有可编辑输入框；在 Element Plus 弹窗内层级正常，选择时间不会关闭底层弹窗。
 - **公开页**：同一时间最多展示 3 条，其余通过「展开其余 N 条公告」查看；可关闭公告按 `id` + 内容指纹 `revision` 记录在 `localStorage` 的 `sg_notice_dismissals`，标题、正文或级别变化后指纹改变，公告重新出现。
 - **公开接口**：`GET /api/public/config` 的 `announcements` 字段包含 `id`、`title`、`content`、`level`、`dismissible`、`revision` 与 `endsAt`；管理端通过 `GET / PUT /api/admin/settings` 整体读写设置。
+
+### GitHub Star 验证
+
+后台「系统 → Star 验证」提供基于 GitHub Device Flow 的 Star 验证：零 scope、无需 client secret 与回调地址，配置保存在设置 `starGate`。
+
+- **当前不限制功能**：`protectedFeatures` 默认为空，验证只确认身份，不拦截任何请求；`enabled = true` 时必须能解析出 Client ID 与仓库 `owner/repo`，否则保存返回 400。
+- **作者自动豁免**：仓库 owner 由 `GET /repos/{owner}/{repo}` 解析，与登录账号比对后豁免，不写死作者。
+- **验证状态**：独立 Cookie `sg_star`（HttpOnly、SameSite=Strict），有效期 24 小时；GitHub 令牌只在进程内存中用于刷新，不落库、不写日志、不返回前端。
+- **管理接口**：`GET /api/admin/star/status`、`POST /api/admin/star/device/start`、`POST /api/admin/star/device/poll`、`POST /api/admin/star/refresh`、`POST /api/admin/star/reset`。
+- 完整说明见 [STAR_GATE.md](./STAR_GATE.md)。
 
 ## 7. 规则中心与预设规则
 

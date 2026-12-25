@@ -29,6 +29,7 @@ mod region_policy;
 mod regions;
 mod rule_center;
 mod short_links;
+mod star_gate;
 mod upstream;
 mod version_check;
 

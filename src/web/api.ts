@@ -63,6 +63,9 @@ import type {
   TotpStatus,
   StorageCleanupTarget,
   StorageOverview,
+  StarDeviceStart,
+  StarGateStatus,
+  StarPollResult,
   SubscriptionInsight,
   VersionCheckResponse,
   WeightSuggestionsResponse,
@@ -225,6 +228,18 @@ export const api = {
   nodeMaskTask: (id: number) => request<NodeMaskTask>(`/api/admin/node-mask/tasks/${id}`),
 
   getSettings: () => request<RuntimeSettings>("/api/admin/settings"),
+
+  // GitHub Star 验证（Device Flow）：状态、设备码、轮询与解除。
+  starStatus: () => request<StarGateStatus>("/api/admin/star/status"),
+  starDeviceStart: () =>
+    request<StarDeviceStart>("/api/admin/star/device/start", { method: "POST" }),
+  starDevicePoll: (flowId: string) =>
+    request<StarPollResult>("/api/admin/star/device/poll", {
+      method: "POST",
+      body: JSON.stringify({ flowId }),
+    }),
+  starRefresh: () => request<StarGateStatus>("/api/admin/star/refresh", { method: "POST" }),
+  starReset: () => request<StarGateStatus>("/api/admin/star/reset", { method: "POST" }),
   checkProxy: (payload: ProxyCheckRequest) =>
     request<ProxyCheckResult>("/api/admin/network/proxy-check", {
       method: "POST",

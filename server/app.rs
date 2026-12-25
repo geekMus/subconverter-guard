@@ -102,6 +102,7 @@ pub struct AppState {
     pub sessions: Arc<SessionStore>,
     pub converters: Arc<crate::converters::ConverterService>,
     pub node_mask: Arc<crate::node_mask::NodeMaskService>,
+    pub star: crate::star_gate::StarGateStore,
     admin_auth: Arc<RwLock<AdminCredential>>,
     settings: Arc<RwLock<Arc<RuntimeSettings>>>,
     trusted_proxies: Arc<RwLock<Arc<TrustedProxySet>>>,
@@ -177,6 +178,7 @@ impl AppState {
             sessions: Arc::new(SessionStore::new()),
             converters: Arc::new(crate::converters::ConverterService::new()),
             node_mask: Arc::new(crate::node_mask::NodeMaskService::new()),
+            star: crate::star_gate::StarGateStore::default(),
             admin_auth: Arc::new(RwLock::new(admin_auth)),
             settings: Arc::new(RwLock::new(Arc::new(initial_settings))),
             trusted_proxies: Arc::new(RwLock::new(Arc::new(initial_trusted_proxies))),
@@ -2268,6 +2270,26 @@ pub fn build_admin_router(state: AppState) -> Router {
         .route(
             "/api/admin/settings",
             get(admin::get_settings).put(admin::save_settings),
+        )
+        .route(
+            "/api/admin/star/status",
+            get(crate::star_gate::status_handler),
+        )
+        .route(
+            "/api/admin/star/device/start",
+            post(crate::star_gate::start_device_flow),
+        )
+        .route(
+            "/api/admin/star/device/poll",
+            post(crate::star_gate::poll_device_flow),
+        )
+        .route(
+            "/api/admin/star/refresh",
+            post(crate::star_gate::refresh_handler),
+        )
+        .route(
+            "/api/admin/star/reset",
+            post(crate::star_gate::reset_handler),
         )
         .route(
             "/api/admin/network/proxy-check",

@@ -70,4 +70,10 @@ export const DEFAULT_SETTINGS: RuntimeSettings = {
   proxyMode: "direct",
   proxyUrl: "",
   proxyBypass: "",
+  starGate: {
+    enabled: false,
+    clientId: "",
+    repo: "",
+    protectedFeatures: [],
+  },
 };

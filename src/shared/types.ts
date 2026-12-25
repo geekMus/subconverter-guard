@@ -562,6 +562,52 @@ export interface RuntimeSettings {
   proxyMode: "system" | "direct" | "proxy";
   proxyUrl: string;
   proxyBypass: string;
+  starGate: StarGateSettings;
+}
+
+/** GitHub Star 验证配置：Device Flow 零 scope，protectedFeatures 为空表示不限制任何功能。 */
+export interface StarGateSettings {
+  enabled: boolean;
+  clientId: string;
+  repo: string;
+  protectedFeatures: string[];
+}
+
+/** 当前后台会话的验证结果（不含任何 GitHub 令牌）。 */
+export interface StarSessionView {
+  login: string;
+  avatarUrl: string;
+  starred: boolean;
+  ownerExempt: boolean;
+  verifiedAt: number;
+  expiresAt: number;
+}
+
+export interface StarGateStatus {
+  enabled: boolean;
+  clientId: string;
+  clientIdSource: "settings" | "env" | "none";
+  repo: string;
+  repoSource: "settings" | "env" | "none";
+  owner: string | null;
+  protectedFeatures: string[];
+  session: StarSessionView | null;
+}
+
+export interface StarDeviceStart {
+  flowId: string;
+  userCode: string;
+  verificationUri: string;
+  verificationUriComplete: string | null;
+  expiresIn: number;
+  interval: number;
+}
+
+export interface StarPollResult {
+  state: "pending" | "complete" | "expired" | "denied" | "error";
+  message: string;
+  interval: number | null;
+  session: StarSessionView | null;
 }
 
 export interface ProxyCheckSystemEnv {

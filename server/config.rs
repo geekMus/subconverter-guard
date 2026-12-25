@@ -35,6 +35,11 @@ pub struct ServerConfig {
     pub secret_key: Option<String>,
     pub alert_webhook_url: Option<String>,
     pub alert_cooldown_sec: u64,
+    /// GitHub Star 验证使用的 OAuth App Client ID（env: GITHUB_CLIENT_ID）。
+    /// Device Flow 不需要 client secret，client ID 本身是公开值。
+    pub github_client_id: Option<String>,
+    /// GitHub Star 验证的目标仓库 owner/repo（env: GITHUB_REPOSITORY）。
+    pub github_repo: Option<String>,
     /// Allow subscription/aggregation/webhook outbound requests to resolve to
     /// loopback or private networks (metadata and link-local remain blocked).
     pub allow_private_outbound: bool,
@@ -129,6 +134,8 @@ impl ServerConfig {
             secret_key: env_var("SUBGATE_SECRET_KEY"),
             alert_webhook_url: env_var("ALERT_WEBHOOK_URL"),
             alert_cooldown_sec: parse_u64("ALERT_COOLDOWN_SEC", 300, 10, 86_400),
+            github_client_id: env_var("GITHUB_CLIENT_ID"),
+            github_repo: env_var("GITHUB_REPOSITORY"),
             allow_private_outbound: parse_bool("SSRF_ALLOW_PRIVATE_NETWORKS", false),
             docker_api_url: env_var("DOCKER_API_URL")
                 .or_else(|| env_var("DOCKER_HOST"))
@@ -210,6 +217,11 @@ impl ServerConfig {
                 proxy_mode: crate::net_proxy::PROXY_MODE_DIRECT.into(),
                 proxy_url: String::new(),
                 proxy_bypass: String::new(),
+                star_gate: crate::star_gate::StarGateSettings {
+                    client_id: env_var("GITHUB_CLIENT_ID").unwrap_or_default(),
+                    repo: env_var("GITHUB_REPOSITORY").unwrap_or_default(),
+                    ..crate::star_gate::StarGateSettings::default()
+                },
             },
         }
     }

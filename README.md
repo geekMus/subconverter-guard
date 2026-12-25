@@ -57,6 +57,13 @@ Subgate 位于客户端与 subconverter 之间，负责鉴权前移、请求审�
 - **策略组编排**：静态策略组可直接删除，引用规则可选择回退到原组首个成员、改为 DIRECT 或一并删除（FINAL / MATCH 始终保留），并自动清理其他选择器的成员引用；「动态能力」还支持按名称或 `*` 通配符在 Clash / Mihomo 输出中移除策略组，静态内容保持不变。
 - **规则检验**：不区分内部 / 外部模式，可从规则库、公开规则配置、外部地址或上传 / 粘贴内容（≤1 MB）开始，输出能力画像、中国大陆分流、地区分流、目标角色、策略组与逐条明细；后台与公开页共用同一套组件。
 
+**GitHub Star 验证**
+
+- **Device Flow 授权**：后台「系统 → Star 验证」用 GitHub Device Flow 完成零 scope 授权，只需公开的 OAuth App Client ID，不需要 client secret 与回调地址；验证后可查看当前账号是否已为项目点亮 Star。
+- **作者自动豁免**：仓库 owner 由 GitHub 仓库接口动态解析并与登录账号比对，作者本人无需 Star；不写死任何作者。
+- **当前不限制功能**：受保护功能列表默认为空，验证只确认身份、不拦截任何操作；配置为 `starGate.enabled / clientId / repo / protectedFeatures`，后续可按需把订阅审计等能力加入保护列表。
+- **验证状态不落库**：GitHub 令牌只在进程内存中保留用于刷新，验证结果 24 小时后失效、重启后需重新验证；不存储长期令牌，日志不记录令牌。
+
 **运维**
 
 - **动态地区分组**：按 ISO 3166-1 250 条词表只为实际存在的节点生成地区组，清理空组与选择器引用；自动选择组只由动态地区组构成，未识别节点才生成兜底组；支持服务器 IP 归属地补位、名称 / 归属地冲突策略与地区优先级。
@@ -183,6 +190,7 @@ bun run dev      # 开发模式默认管理密码：pw
 | --- | --- |
 | [docs/GUIDE.md](docs/GUIDE.md) | 功能、环境变量、路由与缓存、后台页面、公告与 Markdown、规则中心、管理 API、指标、存储与转换器托管 |
 | [docs/RULE_ENGINE.md](docs/RULE_ENGINE.md) | 规则编排与规则引擎：社区写法、静态分组删除、动态移除策略组与设计边界 |
+| [docs/STAR_GATE.md](docs/STAR_GATE.md) | GitHub Star 验证：Device Flow、作者自动豁免、配置项、数据边界与门禁接入 |
 | [docs/DEPLOY.md](docs/DEPLOY.md) | 生产部署：Compose、`docker run`、DPanel / Portainer、镜像默认值、升级回滚与安全边界 |
 | [docs/operations.md](docs/operations.md) | 镜像发布、日期版本、容器更新、转换器运维、分支规则与 GitHub Actions |
 

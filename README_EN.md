@@ -57,6 +57,13 @@ Subgate sits between clients and subconverter. It handles request auditing, acce
 - **Proxy group orchestration**: static groups can be deleted directly; referencing rules can fall back to the group's first member, switch to DIRECT, or be deleted (FINAL / MATCH is always kept), and member references in other selectors are cleaned. Dynamic capabilities can also remove groups from Clash / Mihomo output by name or `*` wildcard while leaving the static content unchanged.
 - **Rule inspection**: no internal/external switch. Pick a library rule, a public rule config, an external URL, or upload / paste content (≤1 MB) to get capability profiles, Mainland China routing, regional routing, target roles, policy groups and searchable details. The admin console and public page share the same components.
 
+**GitHub star verification**
+
+- **Device Flow authorization**: System → Star verification runs the GitHub device flow with zero scopes. It needs only the public OAuth App Client ID, with no client secret or callback URL, and reports whether the signed-in account has starred the project.
+- **Automatic owner exemption**: the repository owner is resolved from the GitHub repository API and compared with the signed-in account, so the author never has to star the project; no author is hardcoded.
+- **Nothing restricted yet**: the protected feature list is empty by default, so verification only confirms identity and blocks nothing. Settings are `starGate.enabled / clientId / repo / protectedFeatures`, and capabilities such as subscription audit can be added later.
+- **Verification is never persisted**: the GitHub token stays in process memory for refreshes, the verification result expires after 24 hours and needs a new run after a restart; no long-lived token is stored and tokens never reach logs.
+
 **Operations**
 
 - **Dynamic region groups**: only countries that actually have nodes get groups, using the ISO 3166-1 lexicon (250 entries); empty template groups and their selector references are pruned. The auto-select group is built from dynamic groups only, with a fallback group only for unmatched nodes; server-IP geolocation enrichment, name/geo conflict policy and region priority are supported.
@@ -183,6 +190,7 @@ Internet Explorer is not supported.
 | --- | --- |
 | [docs/GUIDE.md](docs/GUIDE.md) | Features, environment variables, routing and cache, console pages, announcements and Markdown, rule center, admin API, metrics, storage and converter hosting |
 | [docs/RULE_ENGINE.md](docs/RULE_ENGINE.md) | Rule orchestration and engine: community formats, static group removal, dynamic group filtering and design boundaries (Chinese) |
+| [docs/STAR_GATE.md](docs/STAR_GATE.md) | GitHub star verification: device flow, automatic owner exemption, settings, data boundaries and gate integration (Chinese) |
 | [docs/DEPLOY.md](docs/DEPLOY.md) | Production deployment: Compose, `docker run`, DPanel / Portainer, image defaults, upgrades and security boundaries |
 | [docs/operations.md](docs/operations.md) | Image releases, date versioning, container updates, converter operations, branch rules and GitHub Actions |
 

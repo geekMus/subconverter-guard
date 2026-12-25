@@ -35,6 +35,7 @@ import {
   ScrollText,
   Server,
   Settings,
+  Github,
   Shield,
   ShieldAlert,
   ShieldBan,
@@ -89,6 +90,7 @@ const RuleManagerView = lazyView(() => import("./components/RuleManagerView.vue"
 const RuleInspectView = lazyView(() => import("./components/RuleInspectView.vue"));
 const NotificationsView = lazyView(() => import("./components/NotificationsView.vue"));
 const SystemView = lazyView(() => import("./components/SystemView.vue"));
+const StarGateView = lazyView(() => import("./components/StarGateView.vue"));
 
 type TabKey =
   | "overview"
@@ -105,6 +107,7 @@ type TabKey =
   | "inspect"
   | "public"
   | "notices"
+  | "star"
   | "network"
   | "settings"
   | "notifications"
@@ -138,6 +141,7 @@ const NAV_ITEMS = computed<NavItem[]>(() => [
   { key: "nodemask", label: t("节点脱敏"), group: t("安全"), icon: ShieldCheck },
   { key: "network", label: t("网络设置"), group: t("系统"), icon: Network },
   { key: "public", label: t("公开服务配置"), group: t("系统"), icon: Globe },
+  { key: "star", label: t("Star 验证"), group: t("系统"), icon: Github },
   { key: "notices", label: t("公告"), group: t("系统"), icon: Megaphone },
   { key: "shortlinks", label: t("短链管理"), group: t("系统"), icon: Link2 },
   { key: "notifications", label: t("告警通知"), group: t("系统"), icon: Bell },
@@ -176,6 +180,7 @@ const TAB_KEYS: TabKey[] = [
   "nodemask",
   "public",
   "notices",
+  "star",
   "network",
   "shortlinks",
   "notifications",
@@ -912,6 +917,13 @@ onBeforeUnmount(() => {
             v-else-if="activeTab === 'notifications'"
             key="notifications"
             @notify="notify"
+          />
+
+          <StarGateView
+            v-else-if="activeTab === 'star'"
+            key="star"
+            @notify="notify"
+            @dirty-change="dirtyHandler('star')"
           />
 
           <SystemView

@@ -941,6 +941,8 @@ pub struct RuntimeSettings {
     pub proxy_url: String,
     /// 不使用代理的地址列表（域名、IP、CIDR，逗号或换行分隔）
     pub proxy_bypass: String,
+    /// GitHub Star 验证配置（Device Flow；受保护功能默认为空，不限制既有功能）
+    pub star_gate: crate::star_gate::StarGateSettings,
 }
 
 impl Default for RuntimeSettings {
@@ -989,6 +991,7 @@ impl Default for RuntimeSettings {
             proxy_mode: crate::net_proxy::PROXY_MODE_DIRECT.into(),
             proxy_url: String::new(),
             proxy_bypass: String::new(),
+            star_gate: crate::star_gate::StarGateSettings::default(),
         }
     }
 }

@@ -108,7 +108,7 @@ pub(crate) fn sanitize_brand_icon(raw: &str) -> Result<String, String> {
     Ok(trimmed.to_string())
 }
 
-fn cookie_value(headers: &HeaderMap, name: &str) -> Option<String> {
+pub(crate) fn cookie_value(headers: &HeaderMap, name: &str) -> Option<String> {
     for value in headers.get_all(header::COOKIE) {
         let Ok(raw) = value.to_str() else {
             continue;
@@ -134,7 +134,7 @@ fn cookie_token(headers: &HeaderMap) -> Option<String> {
 
 /// Mark the session cookie Secure when the admin console is reached through a
 /// trusted HTTPS reverse proxy (X-Forwarded-Proto: https).
-fn secure_cookie_suffix(headers: &HeaderMap, state: &AppState) -> &'static str {
+pub(crate) fn secure_cookie_suffix(headers: &HeaderMap, state: &AppState) -> &'static str {
     let https = state.get_settings().trust_proxy
         && headers
             .get("x-forwarded-proto")
@@ -1615,6 +1615,27 @@ pub async fn save_settings(
         Ok(items) => items,
         Err(msg) => return err_response(StatusCode::BAD_REQUEST, &msg),
     };
+    body.star_gate = match crate::star_gate::normalize_star_gate(std::mem::take(&mut body.star_gate))
+    {
+        Ok(gate) => gate,
+        Err(msg) => return err_response(StatusCode::BAD_REQUEST, &msg),
+    };
+    if body.star_gate.enabled
+        && crate::star_gate::resolved_client_id(&body.star_gate, &state.config).is_none()
+    {
+        return err_response(
+            StatusCode::BAD_REQUEST,
+            "启用 Star 验证前请填写 GitHub OAuth App 的 Client ID",
+        );
+    }
+    if body.star_gate.enabled
+        && crate::star_gate::resolved_repo(&body.star_gate, &state.config).is_none()
+    {
+        return err_response(
+            StatusCode::BAD_REQUEST,
+            "启用 Star 验证前请填写项目仓库（owner/repo）",
+        );
+    }
 
     if let Err(e) = state.db.save_settings(&body) {
         return err_response(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string());
@@ -2301,6 +2322,23 @@ pub async fn import_config_handler(
                     Ok(items) => items,
                     Err(msg) => return err_response(StatusCode::BAD_REQUEST, &msg),
                 };
+                settings.star_gate = match crate::star_gate::normalize_star_gate(
+                    std::mem::take(&mut settings.star_gate),
+                ) {
+                    Ok(gate) => gate,
+                    Err(msg) => return err_response(StatusCode::BAD_REQUEST, &msg),
+                };
+                if settings.star_gate.enabled
+                    && (crate::star_gate::resolved_client_id(&settings.star_gate, &state.config)
+                        .is_none()
+                        || crate::star_gate::resolved_repo(&settings.star_gate, &state.config)
+                            .is_none())
+                {
+                    return err_response(
+                        StatusCode::BAD_REQUEST,
+                        "导入配置中的 Star 验证缺少 Client ID 或项目仓库",
+                    );
+                }
                 settings.node_mask_public_base_url = match normalize_public_base_url(
                     &settings.node_mask_public_base_url,
                 ) {

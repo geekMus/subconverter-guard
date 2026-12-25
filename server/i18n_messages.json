@@ -3382,5 +3382,133 @@
   {
     "zh": "不可关闭的公告必须设置结束时间",
     "en": "A non-dismissible announcement must have an end time"
+  },
+  {
+    "zh": "仓库地址格式应为 owner/repo",
+    "en": "Repository must be in owner/repo form"
+  },
+  {
+    "zh": "仓库地址包含非法字符，格式应为 owner/repo",
+    "en": "Repository contains invalid characters; use owner/repo form"
+  },
+  {
+    "zh": "GitHub Client ID 包含非法字符",
+    "en": "GitHub Client ID contains invalid characters"
+  },
+  {
+    "zh": "无法连接 GitHub：{}",
+    "en": "Unable to reach GitHub: {}"
+  },
+  {
+    "zh": "读取 GitHub 响应失败：{}",
+    "en": "Failed to read the GitHub response: {}"
+  },
+  {
+    "zh": "GitHub 返回异常状态（HTTP {}）",
+    "en": "GitHub returned an unexpected status (HTTP {})"
+  },
+  {
+    "zh": "GitHub 返回了无法解析的响应",
+    "en": "GitHub returned an unparseable response"
+  },
+  {
+    "zh": "无法连接 GitHub API：{}",
+    "en": "Unable to reach the GitHub API: {}"
+  },
+  {
+    "zh": "GitHub 仓库不存在或不可公开访问",
+    "en": "The GitHub repository does not exist or is not publicly accessible"
+  },
+  {
+    "zh": "GitHub API 访问受限，请稍后重试",
+    "en": "The GitHub API rate limit was reached; try again later"
+  },
+  {
+    "zh": "GitHub 仓库查询失败（HTTP {other}）",
+    "en": "GitHub repository lookup failed (HTTP {other})"
+  },
+  {
+    "zh": "GitHub 仓库信息缺少 owner 字段",
+    "en": "GitHub repository metadata is missing the owner field"
+  },
+  {
+    "zh": "无法读取 GitHub 账户信息",
+    "en": "Unable to read the GitHub account information"
+  },
+  {
+    "zh": "GitHub Star 状态查询失败（HTTP {other}）",
+    "en": "GitHub star status lookup failed (HTTP {other})"
+  },
+  {
+    "zh": "GitHub 授权已失效，请重新验证",
+    "en": "GitHub authorization is no longer valid; verify again"
+  },
+  {
+    "zh": "请先填写 GitHub OAuth App 的 Client ID",
+    "en": "Fill in the GitHub OAuth App Client ID first"
+  },
+  {
+    "zh": "请先填写项目仓库（owner/repo）",
+    "en": "Fill in the project repository (owner/repo) first"
+  },
+  {
+    "zh": "GitHub 未返回有效的设备码，请检查 Client ID 是否正确",
+    "en": "GitHub did not return a valid device code; check the Client ID"
+  },
+  {
+    "zh": "缺少设备验证标识",
+    "en": "Missing device verification identifier"
+  },
+  {
+    "zh": "验证码已过期，请重新获取",
+    "en": "The device code has expired; request a new one"
+  },
+  {
+    "zh": "等待在 GitHub 完成授权",
+    "en": "Waiting for authorization on GitHub"
+  },
+  {
+    "zh": "GitHub Star 验证已完成",
+    "en": "GitHub star verification completed"
+  },
+  {
+    "zh": "已取消 GitHub 授权",
+    "en": "GitHub authorization was cancelled"
+  },
+  {
+    "zh": "GitHub 授权失败，请重新获取验证码",
+    "en": "GitHub authorization failed; request a new device code"
+  },
+  {
+    "zh": "尚未完成 GitHub Star 验证",
+    "en": "GitHub star verification has not been completed"
+  },
+  {
+    "zh": "该功能需要先完成 GitHub Star 验证",
+    "en": "This feature requires GitHub star verification"
+  },
+  {
+    "zh": "启用 Star 验证前请填写 GitHub OAuth App 的 Client ID",
+    "en": "Fill in the GitHub OAuth App Client ID before enabling star verification"
+  },
+  {
+    "zh": "启用 Star 验证前请填写项目仓库（owner/repo）",
+    "en": "Fill in the project repository (owner/repo) before enabling star verification"
+  },
+  {
+    "zh": "已获取 GitHub 设备验证码",
+    "en": "Requested a GitHub device verification code"
+  },
+  {
+    "zh": "已通过 GitHub Device Flow 完成 Star 验证",
+    "en": "Completed star verification through the GitHub device flow"
+  },
+  {
+    "zh": "已解除 Star 验证状态",
+    "en": "Cleared the star verification state"
+  },
+  {
+    "zh": "导入配置中的 Star 验证缺少 Client ID 或项目仓库",
+    "en": "The imported star verification settings are missing the Client ID or repository"
   }
 ]
