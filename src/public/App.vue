@@ -681,6 +681,8 @@ async function generateShort() {
   shortError.value = "";
   try {
     const path = buildSubPath(form);
+    longPath.value = path;
+    longUrl.value = `${origin}${path}`;
     const res = await fetch("/api/public/short-links", {
       method: "POST",
       headers: {
@@ -709,8 +711,6 @@ async function generateShort() {
       throw new Error(t("短链生成失败，请稍后重试"));
     }
     const reused = data.reused === true;
-    longPath.value = "";
-    longUrl.value = "";
     clearCopyFeedback();
     shortPath.value = path;
     shortUrl.value = `${origin}${data.path}`;
@@ -1783,15 +1783,7 @@ onMounted(async () => {
                       </el-text>
                     </div>
 
-                    <div v-if="shortUrl && !longUrl && config.convertEnabled" class="pub-output__alt">
-                      <span>{{ t("仅生成短链时不展示完整订阅链接") }}</span>
-                      <button type="button" class="pub-inline-action" @click="generateLong">
-                        <Link2 aria-hidden="true" />
-                        <span>{{ t("同时生成完整链接") }}</span>
-                      </button>
-                    </div>
-
-                    <div v-if="longUrl && !shortUrl && shortLinkAvailable" class="pub-output__alt">
+                    <div v-if="longUrl && !shortUrl && shortLinkAvailable && !creatingShort" class="pub-output__alt">
                       <span>{{ t("想隐藏原始订阅链接？") }}</span>
                       <button
                         type="button"
