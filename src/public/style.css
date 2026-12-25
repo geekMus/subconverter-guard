@@ -338,6 +338,11 @@ code {
   background: color-mix(in srgb, var(--st-text) 10%, transparent);
 }
 
+/* 弹出层统一无箭头（与后台 element.css 保持一致） */
+.el-popper .el-popper__arrow {
+  display: none !important;
+}
+
 /* Public announcements */
 
 .pub-notices {
