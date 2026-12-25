@@ -28,7 +28,6 @@ import {
   defineComponent,
   h,
   nextTick,
-  onBeforeUnmount,
   onMounted,
   reactive,
   ref,
@@ -163,12 +162,6 @@ const activeFeature = ref<"convert" | "inspect">(
     ? "inspect"
     : "convert",
 );
-const isCompactNav = ref(
-  typeof window !== "undefined" && typeof window.matchMedia === "function"
-    ? window.matchMedia("(max-width: 767px)").matches
-    : false,
-);
-let navMediaQuery: MediaQueryList | null = null;
 const featureTabConvert = ref<HTMLButtonElement | null>(null);
 const featureTabInspect = ref<HTMLButtonElement | null>(null);
 const resultCardRef = ref<HTMLElement | null>(null);
@@ -206,10 +199,6 @@ const remoteMenuOpen = ref(false);
 let targetPointerStartedOnClear = false;
 let remotePointerStartedOnClear = false;
 let remotePointerIsTouch = false;
-
-function syncCompactNav() {
-  if (navMediaQuery) isCompactNav.value = navMediaQuery.matches;
-}
 
 function stopSelectTriggerEvent(event: Event) {
   event.preventDefault();
@@ -846,15 +835,6 @@ function applyBrand() {
 watch([locale, activeFeature], () => applyBrand());
 
 onMounted(async () => {
-  if (typeof window !== "undefined" && typeof window.matchMedia === "function") {
-    navMediaQuery = window.matchMedia("(max-width: 767px)");
-    syncCompactNav();
-    if (typeof navMediaQuery.addEventListener === "function") {
-      navMediaQuery.addEventListener("change", syncCompactNav);
-    } else {
-      navMediaQuery.addListener(syncCompactNav);
-    }
-  }
   void loadServiceVersion();
   try {
     const res = await fetch("/api/public/config", {
@@ -937,14 +917,6 @@ onMounted(async () => {
   applyBrand();
 });
 
-onBeforeUnmount(() => {
-  if (!navMediaQuery) return;
-  if (typeof navMediaQuery.removeEventListener === "function") {
-    navMediaQuery.removeEventListener("change", syncCompactNav);
-  } else {
-    navMediaQuery.removeListener(syncCompactNav);
-  }
-});
 </script>
 
 <template>
@@ -967,52 +939,6 @@ onBeforeUnmount(() => {
           <span class="pub-brand-name">{{ brandName }}</span>
         </a>
 
-        <nav
-          v-if="!isCompactNav"
-          class="pub-seg-nav pub-seg-nav--desktop"
-          role="tablist"
-          :aria-label="t('功能切换')"
-          @keydown="onFeatureTabsKeydown"
-        >
-          <span
-            class="pub-seg-nav__thumb"
-            :style="{
-              transform: activeFeature === 'inspect' ? 'translate3d(100%, 0, 0)' : 'translate3d(0, 0, 0)',
-            }"
-            aria-hidden="true"
-          />
-          <button
-            id="pub-tab-convert"
-            ref="featureTabConvert"
-            type="button"
-            role="tab"
-            class="pub-seg-nav__tab"
-            :class="{ 'is-active': activeFeature === 'convert' }"
-            :aria-selected="activeFeature === 'convert'"
-            aria-controls="pub-panel-convert"
-            :tabindex="activeFeature === 'convert' ? 0 : -1"
-            @click="switchFeature('convert')"
-          >
-            <ArrowLeftRight aria-hidden="true" />
-            <span>{{ t("订阅转换") }}</span>
-          </button>
-          <button
-            id="pub-tab-inspect"
-            ref="featureTabInspect"
-            type="button"
-            role="tab"
-            class="pub-seg-nav__tab"
-            :class="{ 'is-active': activeFeature === 'inspect' }"
-            :aria-selected="activeFeature === 'inspect'"
-            aria-controls="pub-panel-inspect"
-            :tabindex="activeFeature === 'inspect' ? 0 : -1"
-            @click="switchFeature('inspect')"
-          >
-            <ScanSearch aria-hidden="true" />
-            <span>{{ t("规则检验") }}</span>
-          </button>
-        </nav>
-
         <div class="pub-topbar-actions">
           <LocaleToggle />
           <el-button
@@ -1030,8 +956,7 @@ onBeforeUnmount(() => {
 
     <div class="pub-shell">
       <nav
-        v-if="isCompactNav"
-        class="pub-seg-nav pub-seg-nav--mobile"
+        class="pub-seg-nav"
         role="tablist"
         :aria-label="t('功能切换')"
         @keydown="onFeatureTabsKeydown"

@@ -340,9 +340,9 @@ code {
 }
 
 .pub-topbar {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  display: flex;
   align-items: center;
+  justify-content: space-between;
   gap: 12px;
   width: 100%;
   max-width: 860px;
@@ -402,27 +402,12 @@ code {
   white-space: nowrap;
 }
 
-/* Clean sliding segmented switcher (desktop center & mobile top of shell) */
+/* Sliding segmented switcher pinned to the top of the workbench shell. */
 .pub-seg-nav {
   position: relative;
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   align-items: center;
-  padding: 3px;
-  border-radius: 11px;
-  background: color-mix(in srgb, var(--pub-ink) 5.5%, transparent);
-}
-
-html.dark .pub-seg-nav {
-  background: color-mix(in srgb, #ffffff 7%, transparent);
-}
-
-.pub-seg-nav--desktop {
-  justify-self: center;
-  grid-template-columns: repeat(2, minmax(112px, 1fr));
-}
-
-.pub-seg-nav--mobile {
   width: 100%;
   margin: 0 0 14px;
   padding: 4px;
@@ -431,12 +416,16 @@ html.dark .pub-seg-nav {
   background: color-mix(in srgb, var(--pub-card-bg) 72%, var(--pub-panel-bg));
 }
 
+html.dark .pub-seg-nav {
+  background: color-mix(in srgb, #ffffff 7%, transparent);
+}
+
 .pub-seg-nav__thumb {
   position: absolute;
-  top: 3px;
-  left: 3px;
-  width: calc(50% - 3px);
-  height: calc(100% - 6px);
+  top: 4px;
+  left: 4px;
+  width: calc(50% - 4px);
+  height: calc(100% - 8px);
   border-radius: 8px;
   background: var(--pub-card-bg);
   box-shadow:
@@ -453,13 +442,6 @@ html.dark .pub-seg-nav__thumb {
     0 0 0 1px rgba(255, 255, 255, 0.08) inset;
 }
 
-.pub-seg-nav--mobile .pub-seg-nav__thumb {
-  top: 4px;
-  left: 4px;
-  width: calc(50% - 4px);
-  height: calc(100% - 8px);
-}
-
 .pub-seg-nav__tab {
   position: relative;
   z-index: 1;
@@ -467,24 +449,19 @@ html.dark .pub-seg-nav__thumb {
   align-items: center;
   justify-content: center;
   gap: 6px;
-  height: 32px;
+  height: 40px;
   padding: 0 14px;
   border: 0;
   border-radius: 8px;
   background: transparent;
   color: var(--pub-muted);
   font: inherit;
-  font-size: 13px;
+  font-size: 13.5px;
   font-weight: 600;
   line-height: 1;
   white-space: nowrap;
   cursor: pointer;
   transition: color 0.16s var(--pub-ease);
-}
-
-.pub-seg-nav--mobile .pub-seg-nav__tab {
-  height: 40px;
-  font-size: 13.5px;
 }
 
 .pub-seg-nav__tab svg {
@@ -589,7 +566,7 @@ html.dark .pub-seg-nav__thumb {
   width: 100%;
   max-width: 860px;
   margin: 0 auto;
-  padding: clamp(24px, 5.5vh, 64px) 20px 28px;
+  padding: 18px 20px 28px;
 }
 
 /* ---------------------------------------------------------------------------
