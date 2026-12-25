@@ -12,6 +12,8 @@ import {
   FileText,
   GitCompare,
   LocateFixed,
+  Maximize2,
+  Minimize2,
   RefreshCw,
   RotateCcw,
   ScanSearch,
@@ -23,6 +25,7 @@ import { POPUP_OFFSET } from "../../popupOffset";
 import { ruleFieldLabel, ruleIssueText } from "../../ruleCenterUi";
 import type { RuleDiffItem, RuleDiffSummary } from "./ruleStudio";
 import UiButton from "../ui/UiButton.vue";
+import UiDialog from "../ui/UiDialog.vue";
 import UiScrollArea from "../ui/UiScrollArea.vue";
 
 type DiagTab = "validate" | "diff" | "ini";
@@ -161,6 +164,20 @@ const iniLines = computed<IniDisplayLine[]>(() => {
     return { num, kind: "plain", raw: line };
   });
 });
+
+const iniDialogOpen = ref(false);
+const iniFullscreen = ref(false);
+const iniDialogDescription = computed(() =>
+  iniLines.value.length
+    ? t("共 {count} 行，完整渲染结果", { count: iniLines.value.length })
+    : t("正在生成预览..."),
+);
+
+function openIniDialog() {
+  if (!iniLines.value.length) return;
+  iniFullscreen.value = false;
+  iniDialogOpen.value = true;
+}
 </script>
 
 <template>
@@ -446,6 +463,17 @@ const iniLines = computed<IniDisplayLine[]>(() => {
                 <button
                   type="button"
                   class="sg-ini-icon-btn"
+                  :disabled="!iniLines.length"
+                  :title="t('放大查看')"
+                  :aria-label="t('放大查看')"
+                  @click="openIniDialog"
+                >
+                  <Maximize2 class="h-3 w-3" />
+                  <span>{{ t("放大") }}</span>
+                </button>
+                <button
+                  type="button"
+                  class="sg-ini-icon-btn"
                   :disabled="previewLoading"
                   :title="t('刷新预览')"
                   :aria-label="t('刷新预览')"
@@ -492,6 +520,59 @@ const iniLines = computed<IniDisplayLine[]>(() => {
         </div>
     </UiScrollArea>
   </aside>
+
+  <UiDialog
+    :open="iniDialogOpen"
+    size="xl"
+    :fullscreen="iniFullscreen"
+    :title="t('规则预览')"
+    :description="iniDialogDescription"
+    @update:open="iniDialogOpen = $event"
+  >
+    <template #icon>
+      <FileCode2 class="h-4 w-4 text-brand-text" aria-hidden="true" />
+    </template>
+    <template #header-actions>
+      <el-button
+        class="sg-ini-expand-btn"
+        :title="iniFullscreen ? t('还原窗口') : t('全屏查看')"
+        :aria-label="iniFullscreen ? t('还原窗口') : t('全屏查看')"
+        @click="iniFullscreen = !iniFullscreen"
+      >
+        <Minimize2 v-if="iniFullscreen" class="h-4 w-4" />
+        <Maximize2 v-else class="h-4 w-4" />
+      </el-button>
+    </template>
+    <div v-if="iniLines.length" class="sg-ini-viewer sg-ini-viewer--dialog mono">
+      <div
+        v-for="line in iniLines"
+        :key="line.num"
+        class="sg-ini-line"
+        :class="'is-' + line.kind"
+      >
+        <span class="sg-ini-gutter" aria-hidden="true">{{ line.num }}</span>
+        <span class="sg-ini-text">
+          <template v-if="line.kind === 'kv'">
+            <span class="sg-ini-key">{{ line.key }}</span><span class="sg-ini-eq">=</span><span class="sg-ini-val">{{ line.val }}</span>
+          </template>
+          <template v-else>{{ line.raw || " " }}</template>
+        </span>
+      </div>
+    </div>
+    <div v-else class="sg-ini-loading">
+      <RefreshCw v-if="previewLoading" class="h-3.5 w-3.5 animate-spin" />
+      <span>{{ t("正在生成预览...") }}</span>
+    </div>
+    <template #footer>
+      <UiButton type="button" variant="quiet" size="sm" @click="iniDialogOpen = false">
+        {{ t("关闭") }}
+      </UiButton>
+      <UiButton type="button" variant="primary" size="sm" :disabled="!preview?.renderedIni" @click="emit('copyIni')">
+        <Copy class="h-3.5 w-3.5" />
+        {{ t("复制 INI") }}
+      </UiButton>
+    </template>
+  </UiDialog>
 </template>
 
 <style scoped>
@@ -1235,6 +1316,28 @@ const iniLines = computed<IniDisplayLine[]>(() => {
 
 .sg-ini-val {
   color: var(--st-ink);
+}
+
+.sg-ini-viewer--dialog {
+  border: 1px solid var(--st-line);
+  border-radius: 10px;
+  font-size: 12px;
+  line-height: 1.65;
+}
+
+.sg-ini-expand-btn.el-button {
+  width: 34px;
+  height: 34px;
+  margin: 0;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  color: var(--st-ink-2);
+}
+
+.sg-ini-expand-btn.el-button:hover {
+  border-color: var(--st-line);
+  background: var(--st-bg-soft);
+  color: var(--st-brand-text);
 }
 
 .sg-ini-loading {

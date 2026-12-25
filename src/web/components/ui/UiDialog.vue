@@ -10,8 +10,9 @@ const props = withDefaults(
     title: string;
     description?: string;
     size?: "sm" | "md" | "lg" | "xl";
+    fullscreen?: boolean;
   }>(),
-  { size: "md" },
+  { size: "md", fullscreen: false },
 );
 
 const emit = defineEmits<{
@@ -43,6 +44,7 @@ watch(
   <el-dialog
     :model-value="open"
     :width="width"
+    :fullscreen="fullscreen"
     :show-close="false"
     align-center
     append-to-body
@@ -64,13 +66,16 @@ watch(
             <p v-if="displayDescription" class="st-dialog-description">{{ displayDescription }}</p>
           </div>
         </div>
-        <el-button
-          class="st-el-icon-btn st-dialog-close"
-          :aria-label="t('关闭')"
-          @click="emit('update:open', false)"
-        >
-          <X class="h-4 w-4" />
-        </el-button>
+        <div class="st-dialog-actions">
+          <slot name="header-actions" />
+          <el-button
+            class="st-el-icon-btn st-dialog-close"
+            :aria-label="t('关闭')"
+            @click="emit('update:open', false)"
+          >
+            <X class="h-4 w-4" />
+          </el-button>
+        </div>
       </header>
     </template>
     <UiScrollArea class="st-dialog-body" axis="y">
