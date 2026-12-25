@@ -2105,12 +2105,21 @@ pub async fn list_sources_handler(State(state): State<AppState>, headers: Header
         .get_settings()
         .agg_default_refresh_minutes
         .clamp(MIN_AGG_REFRESH_MINUTES, MAX_AGG_REFRESH_MINUTES);
+    // 未通过 Star 验证时不返回真实订阅源地址（该表仍为明文存储，掩码在接口层完成）。
+    let unlocked = crate::star_gate::session_satisfied(&state, &headers);
     match list_sources_meta(&state.db) {
-        Ok(items) => Json(json!({
-            "items": items.iter().map(source_view).collect::<Vec<_>>(),
-            "defaultRefreshIntervalMinutes": default_refresh,
-        }))
-        .into_response(),
+        Ok(mut items) => {
+            if !unlocked {
+                for item in &mut items {
+                    item.url = crate::secure_store::HIDDEN_URL.to_string();
+                }
+            }
+            Json(json!({
+                "items": items.iter().map(source_view).collect::<Vec<_>>(),
+                "defaultRefreshIntervalMinutes": default_refresh,
+            }))
+            .into_response()
+        }
         Err(err) => api_error(StatusCode::INTERNAL_SERVER_ERROR, &err.to_string()),
     }
 }
