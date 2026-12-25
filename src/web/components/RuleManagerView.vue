@@ -1353,9 +1353,9 @@ onBeforeUnmount(() => {
       </div>
 
       <section class="st-card space-y-3 p-3.5">
-        <div class="flex flex-wrap items-center justify-between gap-2">
-          <div class="flex min-w-0 flex-1 flex-wrap items-center gap-2">
-            <div class="min-w-[200px] flex-1">
+        <div class="sg-lib-toolbar">
+          <div class="sg-lib-search-row">
+            <div class="sg-lib-search">
               <el-input
                 v-model="ruleQuery"
                 :aria-label="t('搜索规则')"
@@ -1367,45 +1367,46 @@ onBeforeUnmount(() => {
                 </template>
               </el-input>
             </div>
-            <div class="flex flex-wrap items-center gap-1.5">
-              <UiButton
-                type="button"
-                :variant="ruleFilter === 'all' ? 'primary' : 'quiet'"
-                size="sm"
-                @click="ruleFilter = 'all'"
-              >
-                {{ t("全部") }}
-              </UiButton>
-              <UiButton
-                type="button"
-                :variant="ruleFilter === 'published' ? 'primary' : 'quiet'"
-                size="sm"
-                @click="ruleFilter = 'published'"
-              >
-                {{ t("已发布") }}
-              </UiButton>
-              <UiButton
-                type="button"
-                :variant="ruleFilter === 'draft' ? 'primary' : 'quiet'"
-                size="sm"
-                @click="ruleFilter = 'draft'"
-              >
-                {{ t("草稿") }}
-              </UiButton>
-            </div>
+            <UiButton
+              type="button"
+              variant="quiet"
+              size="sm"
+              class="sg-lib-refresh"
+              :title="t('刷新')"
+              :aria-label="t('刷新')"
+              :loading="loadingRules"
+              @click="loadRules"
+            >
+              <RefreshCw class="h-3.5 w-3.5" />
+              <span class="hidden sm:inline">{{ t("刷新") }}</span>
+            </UiButton>
           </div>
-          <UiButton
-            type="button"
-            variant="quiet"
-            size="sm"
-            :title="t('刷新')"
-            :aria-label="t('刷新')"
-            :loading="loadingRules"
-            @click="loadRules"
-          >
-            <RefreshCw class="h-3.5 w-3.5" />
-            <span class="hidden sm:inline">{{ t("刷新") }}</span>
-          </UiButton>
+          <div class="sg-lib-filters">
+            <UiButton
+              type="button"
+              :variant="ruleFilter === 'all' ? 'primary' : 'quiet'"
+              size="sm"
+              @click="ruleFilter = 'all'"
+            >
+              {{ t("全部") }}
+            </UiButton>
+            <UiButton
+              type="button"
+              :variant="ruleFilter === 'published' ? 'primary' : 'quiet'"
+              size="sm"
+              @click="ruleFilter = 'published'"
+            >
+              {{ t("已发布") }}
+            </UiButton>
+            <UiButton
+              type="button"
+              :variant="ruleFilter === 'draft' ? 'primary' : 'quiet'"
+              size="sm"
+              @click="ruleFilter = 'draft'"
+            >
+              {{ t("草稿") }}
+            </UiButton>
+          </div>
         </div>
 
         <UiPageLoading v-if="loadingRules && !rulesLoaded" :label="t('正在加载规则...')" />
@@ -1584,7 +1585,7 @@ onBeforeUnmount(() => {
           </div>
 
           <div class="sg-head-actions">
-            <div class="sg-head-group">
+            <div class="sg-head-group sg-desktop-only-group">
               <UiButton type="button" variant="quiet" size="sm" @click="dynamicDrawerOpen = true">
                 <Sparkles class="h-3.5 w-3.5" />
                 <span>{{ t("动态策略") }}</span>
@@ -1593,7 +1594,6 @@ onBeforeUnmount(() => {
                 type="button"
                 variant="quiet"
                 size="sm"
-                class="hidden lg:inline-flex"
                 @click="diagOpen = !diagOpen"
               >
                 <PanelRightClose v-if="diagOpen" class="h-3.5 w-3.5" />
@@ -1674,12 +1674,16 @@ onBeforeUnmount(() => {
           <p v-if="!readOnlyMode && errorsName" class="st-field-error text-xs m-0">{{ errorsName }}</p>
           <p v-if="!readOnlyMode && savingError" class="st-field-error text-xs m-0">{{ savingError }}</p>
           <div v-if="publicGroups.length" class="sg-head-meta-row">
-            <Globe class="h-3.5 w-3.5 shrink-0" />
-            <span v-for="group in publicGroups" :key="group" class="st-rule-chip">{{ group }}</span>
-            <span class="mono sg-head-url" :title="publicUrl">{{ publicUrl }}</span>
-            <button type="button" class="sg-head-copy" :title="t('复制规则地址')" :aria-label="t('复制规则地址')" @click="copyCurrentUrl">
-              <Copy class="h-3.5 w-3.5" />
-            </button>
+            <div class="sg-head-meta-groups">
+              <Globe class="h-3.5 w-3.5 shrink-0" />
+              <span v-for="group in publicGroups" :key="group" class="st-rule-chip">{{ group }}</span>
+            </div>
+            <div class="sg-head-url-wrap">
+              <span class="mono sg-head-url" :title="publicUrl">{{ publicUrl }}</span>
+              <button type="button" class="sg-head-copy" :title="t('复制规则地址')" :aria-label="t('复制规则地址')" @click="copyCurrentUrl">
+                <Copy class="h-3.5 w-3.5" />
+              </button>
+            </div>
           </div>
           <div v-else-if="draft.source.label" class="sg-head-meta-row">
             <FileText class="h-3.5 w-3.5 shrink-0" />
@@ -2303,12 +2307,28 @@ onBeforeUnmount(() => {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
+  gap: 6px 10px;
   min-width: 0;
 }
 
+.sg-head-meta-groups {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.sg-head-url-wrap {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  flex: 1 1 200px;
+}
+
 .sg-head-url {
-  max-width: min(440px, 100%);
+  min-width: 0;
+  flex: 1 1 auto;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -2318,13 +2338,46 @@ onBeforeUnmount(() => {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 24px;
-  height: 24px;
+  flex-shrink: 0;
+  width: 28px;
+  height: 28px;
   border: 0;
   border-radius: var(--st-r-sm);
   background: transparent;
   color: var(--st-ink-3);
   cursor: pointer;
+}
+
+.sg-lib-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.sg-lib-search-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex: 1 1 260px;
+}
+
+.sg-lib-search {
+  min-width: 0;
+  flex: 1;
+}
+
+.sg-lib-refresh {
+  flex-shrink: 0;
+}
+
+.sg-lib-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
 }
 
 .sg-head-copy:hover {
@@ -2402,7 +2455,17 @@ onBeforeUnmount(() => {
   background: var(--st-brand-soft);
 }
 
-@media (max-width: 1320px) {
+@media (max-width: 1360px) {
+  .sg-studio-grid {
+    grid-template-columns: 224px minmax(0, 1fr);
+  }
+
+  .sg-studio-grid.has-diag {
+    grid-template-columns: 216px minmax(0, 1fr) 276px;
+  }
+}
+
+@media (max-width: 1159px) {
   .st-rule-page--studio {
     flex: 1 0 auto;
     overflow: visible;
@@ -2410,12 +2473,12 @@ onBeforeUnmount(() => {
 
   .sg-studio-grid {
     flex: 1 1 auto;
-    min-height: 500px;
+    min-height: 480px;
   }
 
   .sg-studio-grid.has-diag {
-    grid-template-columns: 232px minmax(0, 1fr);
-    grid-template-rows: minmax(480px, calc(100dvh - 220px)) auto;
+    grid-template-columns: 220px minmax(0, 1fr);
+    grid-template-rows: minmax(460px, calc(100dvh - 220px)) auto;
   }
 
   .sg-studio-diag {
@@ -2431,8 +2494,9 @@ onBeforeUnmount(() => {
     overflow: visible;
   }
 
+  .sg-desktop-only-group,
   .sg-head-sep--actions {
-    display: none;
+    display: none !important;
   }
 
   .sg-mobile-tabs {
@@ -2467,6 +2531,23 @@ onBeforeUnmount(() => {
 }
 
 @media (max-width: 639px) {
+  .st-rule-actions {
+    width: 100%;
+  }
+
+  .sg-lib-search-row {
+    width: 100%;
+    flex: 1 1 100%;
+  }
+
+  .sg-lib-filters {
+    width: 100%;
+  }
+
+  .sg-lib-filters > * {
+    flex: 1 1 0;
+  }
+
   .sg-head-main {
     padding: 10px 12px;
   }
@@ -2485,8 +2566,13 @@ onBeforeUnmount(() => {
   }
 
   .sg-head-icon-btn {
-    width: 34px;
-    height: 34px;
+    width: 36px;
+    height: 36px;
+  }
+
+  .sg-head-copy {
+    width: 32px;
+    height: 32px;
   }
 
   .sg-back-label {

@@ -892,11 +892,11 @@ function handleRestoreAllPresets() {
             </div>
 
             <div class="sg-pack-foot">
-              <div class="flex flex-wrap items-center gap-2">
+              <div class="sg-pack-insert">
                 <UiSelect
                   :model-value="templateTargetMap[pack.id] ?? 'DIRECT'"
                   :options="targetOptions"
-                  class="sg-rule-target"
+                  class="sg-pack-select"
                   :aria-label="t('目标分组')"
                   @update:model-value="(val: string) => (templateTargetMap[pack.id] = val)"
                 />
@@ -904,7 +904,7 @@ function handleRestoreAllPresets() {
                   {{ t("插入") }}
                 </UiButton>
               </div>
-              <div class="flex flex-wrap items-center gap-1.5">
+              <div class="sg-pack-ops">
                 <button type="button" class="sg-pack-action" @click="openEditTemplate(pack)">
                   <Pencil class="h-3 w-3" />
                   <span>{{ t("编辑") }}</span>
@@ -1281,7 +1281,8 @@ function handleRestoreAllPresets() {
 }
 
 .sg-rule-target {
-  width: 168px;
+  flex: 0 1 220px;
+  min-width: 168px;
   max-width: 100%;
 }
 
@@ -1386,10 +1387,31 @@ function handleRestoreAllPresets() {
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  padding: 8px 14px;
+  gap: 8px 10px;
+  padding: 9px 14px;
   border-top: 1px solid var(--st-line);
   background: var(--st-bg-soft);
+}
+
+.sg-pack-insert {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex: 1 1 220px;
+}
+
+.sg-pack-select {
+  min-width: 148px;
+  flex: 1 1 160px;
+  max-width: 240px;
+}
+
+.sg-pack-ops {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
 }
 
 .sg-pack-action {
@@ -1432,12 +1454,34 @@ function handleRestoreAllPresets() {
 
 @media (max-width: 639px) {
   .sg-entry-scroll {
-    max-height: none;
     padding: 10px;
   }
 
   .sg-entry-toolbar {
     padding: 10px;
+  }
+
+  .sg-entry-search {
+    flex: 1 1 100%;
+    min-width: 0;
+  }
+
+  .sg-entry-kinds {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    width: 100%;
+    gap: 6px;
+  }
+
+  .sg-kind-pill {
+    justify-content: center;
+    padding: 0 6px;
+    min-height: 36px;
+  }
+
+  .sg-entry-actions {
+    width: 100%;
+    justify-content: space-between;
   }
 
   .sg-rule-input {
@@ -1451,7 +1495,7 @@ function handleRestoreAllPresets() {
 
   .sg-rule-target {
     flex: 1;
-    width: auto;
+    min-width: 0;
   }
 
   .sg-rule-foot-actions {
@@ -1461,9 +1505,26 @@ function handleRestoreAllPresets() {
   }
 
   .sg-rule-del-btn,
-  .sg-pack-action,
-  .sg-kind-pill {
-    min-height: 34px;
+  .sg-pack-action {
+    min-height: 36px;
+  }
+
+  .sg-pack-insert {
+    flex: 1 1 100%;
+    width: 100%;
+  }
+
+  .sg-pack-select {
+    max-width: none;
+  }
+
+  .sg-pack-ops {
+    width: 100%;
+  }
+
+  .sg-pack-action {
+    flex: 1 1 0;
+    justify-content: center;
   }
 
   .sg-batch-select {

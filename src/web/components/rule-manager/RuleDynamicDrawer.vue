@@ -316,13 +316,13 @@ function removeAlias(index: number) {
       <div class="mt-2.5 pt-2.5 border-t border-line">
         <button
           type="button"
-          class="st-collapse-head"
+          class="sg-collapse-head"
           :aria-expanded="advancedRemovedOpen"
           @click="advancedRemovedOpen = !advancedRemovedOpen"
         >
           <span class="text-xs font-medium text-ink-2">{{ t("自定义名称或 * 通配符") }}</span>
-          <ChevronUp v-if="advancedRemovedOpen" class="h-3.5 w-3.5 text-ink-3" />
-          <ChevronDown v-else class="h-3.5 w-3.5 text-ink-3" />
+          <ChevronUp v-if="advancedRemovedOpen" class="h-3.5 w-3.5 shrink-0 text-ink-3" />
+          <ChevronDown v-else class="h-3.5 w-3.5 shrink-0 text-ink-3" />
         </button>
         <div v-if="advancedRemovedOpen" class="mt-2 space-y-2">
           <div v-if="!disabled" class="flex gap-2">
@@ -434,13 +434,13 @@ function removeAlias(index: number) {
     </section>
 
     <section class="sg-dyn-card">
-      <button type="button" class="st-collapse-head" :aria-expanded="templateOpen" @click="templateOpen = !templateOpen">
+      <button type="button" class="sg-collapse-head" :aria-expanded="templateOpen" @click="templateOpen = !templateOpen">
         <div>
           <h4 class="st-settings-block-title">{{ t("地区组测速模板") }}</h4>
           <p class="st-settings-block-desc">{{ t("动态生成的地区组默认使用以下测速参数") }}</p>
         </div>
-        <ChevronUp v-if="templateOpen" class="h-4 w-4 text-ink-3" />
-        <ChevronDown v-else class="h-4 w-4 text-ink-3" />
+        <ChevronUp v-if="templateOpen" class="h-4 w-4 shrink-0 text-ink-3" />
+        <ChevronDown v-else class="h-4 w-4 shrink-0 text-ink-3" />
       </button>
       <div v-if="templateOpen" class="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
         <div>
@@ -478,13 +478,13 @@ function removeAlias(index: number) {
     </section>
 
     <section class="sg-dyn-card">
-      <button type="button" class="st-collapse-head" :aria-expanded="aliasesOpen" @click="aliasesOpen = !aliasesOpen">
+      <button type="button" class="sg-collapse-head" :aria-expanded="aliasesOpen" @click="aliasesOpen = !aliasesOpen">
         <div>
           <h4 class="st-settings-block-title">{{ t("自定义地区识别词") }}</h4>
           <p class="st-settings-block-desc">{{ t("补充自定义节点关键词到 ISO2 国家/地区代码的映射") }}</p>
         </div>
-        <ChevronUp v-if="aliasesOpen" class="h-4 w-4 text-ink-3" />
-        <ChevronDown v-else class="h-4 w-4 text-ink-3" />
+        <ChevronUp v-if="aliasesOpen" class="h-4 w-4 shrink-0 text-ink-3" />
+        <ChevronDown v-else class="h-4 w-4 shrink-0 text-ink-3" />
       </button>
       <div v-if="aliasesOpen" class="mt-3 space-y-2">
         <div v-for="(alias, idx) in modelValue.regionAliases" :key="idx" class="flex items-center gap-2">
@@ -627,5 +627,18 @@ function removeAlias(index: number) {
   border-radius: var(--st-r-md);
   border: 1px solid var(--st-line);
   background: var(--st-bg-soft);
+}
+
+.sg-collapse-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
 }
 </style>

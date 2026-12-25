@@ -77,22 +77,11 @@ function pickSample(sample: string) {
 <template>
   <aside class="sg-diag-panel" :aria-label="t('实时诊断与路由测试')">
     <div class="sg-diag-route">
-      <div class="flex items-center justify-between gap-2">
-        <span class="text-xs font-semibold text-ink flex items-center gap-1.5">
-          <ScanSearch class="h-3.5 w-3.5 text-brand" />
-          {{ t("即时路由测试") }}
+      <div class="sg-diag-route-head">
+        <span class="sg-diag-route-title">
+          <ScanSearch class="h-3.5 w-3.5 text-brand shrink-0" />
+          <span>{{ t("即时路由测试") }}</span>
         </span>
-        <div class="flex gap-1">
-          <button
-            v-for="sample in ['google.com', 'bilibili.com', 'openai.com']"
-            :key="sample"
-            type="button"
-            class="sg-sample-chip"
-            @click="pickSample(sample)"
-          >
-            {{ sample }}
-          </button>
-        </div>
       </div>
 
       <div class="mt-2 flex gap-1.5">
@@ -114,6 +103,18 @@ function pickSample(sample: string) {
         >
           {{ t("测试") }}
         </UiButton>
+      </div>
+
+      <div class="sg-diag-samples">
+        <button
+          v-for="sample in ['google.com', 'bilibili.com', 'openai.com']"
+          :key="sample"
+          type="button"
+          class="sg-sample-chip"
+          @click="pickSample(sample)"
+        >
+          {{ sample }}
+        </button>
       </div>
 
       <div
@@ -314,13 +315,38 @@ function pickSample(sample: string) {
   border-bottom: 1px solid var(--st-line);
 }
 
+.sg-diag-route-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.sg-diag-route-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--st-ink);
+  white-space: nowrap;
+}
+
+.sg-diag-samples {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  margin-top: 8px;
+}
+
 .sg-sample-chip {
-  padding: 2px 7px;
+  padding: 2px 8px;
   border-radius: 999px;
   border: 1px solid var(--st-line);
   background: var(--st-bg-soft);
   color: var(--st-ink-3);
-  font-size: 10px;
+  font-size: 11px;
   cursor: pointer;
 }
 
