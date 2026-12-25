@@ -1003,7 +1003,9 @@
   font-size: 18px;
   font-weight: 700;
   line-height: 1.25;
-  overflow-wrap: anywhere;
+  /* 兜底目标等名称按词换行，避免中文名称被拆成两段孤字。 */
+  word-break: keep-all;
+  overflow-wrap: break-word;
 }
 
 .ri-metric-sub {
@@ -1521,6 +1523,7 @@
   }
 
   .ri-metrics {
+    grid-template-columns: minmax(0, 1fr);
     gap: 8px;
   }
 
@@ -1919,8 +1922,8 @@
   .ri-report-dialog.el-dialog {
     width: calc(100vw - 24px);
     max-width: 560px;
-    height: min(70dvh, 600px);
-    max-height: calc(100dvh - 48px);
+    height: calc(100dvh - 24px);
+    max-height: calc(100dvh - 16px);
     margin: auto;
     border: 1px solid var(--ri-line);
     border-radius: 18px;
