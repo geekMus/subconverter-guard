@@ -468,8 +468,7 @@ function openIniDialog() {
                   :aria-label="t('放大查看')"
                   @click="openIniDialog"
                 >
-                  <Maximize2 class="h-3 w-3" />
-                  <span>{{ t("放大") }}</span>
+                  <Maximize2 class="h-3.5 w-3.5" />
                 </button>
                 <button
                   type="button"
@@ -479,13 +478,18 @@ function openIniDialog() {
                   :aria-label="t('刷新预览')"
                   @click="emit('refreshPreview')"
                 >
-                  <RefreshCw class="h-3 w-3" :class="{ 'animate-spin': previewLoading }" />
-                  <span>{{ t("刷新") }}</span>
+                  <RefreshCw class="h-3.5 w-3.5" :class="{ 'animate-spin': previewLoading }" />
                 </button>
-                <UiButton type="button" variant="quiet" size="sm" :disabled="!preview?.renderedIni" @click="emit('copyIni')">
-                  <Copy class="h-3 w-3" />
-                  <span>{{ t("复制") }}</span>
-                </UiButton>
+                <button
+                  type="button"
+                  class="sg-ini-icon-btn"
+                  :disabled="!preview?.renderedIni"
+                  :title="t('复制 INI')"
+                  :aria-label="t('复制 INI')"
+                  @click="emit('copyIni')"
+                >
+                  <Copy class="h-3.5 w-3.5" />
+                </button>
               </div>
             </div>
 
@@ -1166,15 +1170,18 @@ function openIniDialog() {
   align-items: center;
   gap: 6px;
   min-width: 0;
-  flex: 1;
+  flex: 1 1 auto;
+  overflow: hidden;
 }
 
 .sg-ini-label {
   min-width: 0;
-  flex: 0 1 auto;
+  flex: 1 1 auto;
+  overflow: hidden;
   font-size: 11.5px;
   font-weight: 600;
   color: var(--st-ink);
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
 
@@ -1193,17 +1200,17 @@ function openIniDialog() {
 .sg-ini-head-actions {
   display: flex;
   align-items: center;
-  gap: 4px;
-  flex-shrink: 0;
+  gap: 2px;
+  flex: 0 0 auto;
 }
 
 .sg-ini-icon-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 4px;
+  width: 28px;
   height: 28px;
-  padding: 0 8px;
+  padding: 0;
   border: 1px solid var(--st-line);
   border-radius: var(--st-r-md);
   background: var(--st-bg);
@@ -1348,6 +1355,13 @@ function openIniDialog() {
   padding: 28px 12px;
   font-size: 12px;
   color: var(--st-ink-3);
+}
+
+@media (max-width: 639px) {
+  .sg-ini-icon-btn {
+    width: 34px;
+    height: 34px;
+  }
 }
 </style>
 
