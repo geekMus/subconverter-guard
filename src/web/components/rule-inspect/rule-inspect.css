@@ -1984,3 +1984,54 @@
     animation: none;
   }
 }
+
+/* Shared source form: same labeled select + file upload on admin and public. */
+.ri-source-form {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+
+.ri-source-field,
+.ri-upload-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.ri-source-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: stretch;
+  min-width: 0;
+}
+
+.ri-source-start {
+  min-height: 48px;
+  padding: 0 18px;
+}
+
+.ri-paste-pane {
+  margin-top: 14px;
+}
+
+@media (min-width: 900px) {
+  .ri-source-form {
+    grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+    align-items: start;
+  }
+}
+
+@media (max-width: 639px) {
+  .ri-source-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .ri-source-start {
+    width: 100%;
+    min-height: 44px;
+    padding: 0 14px;
+  }
+}

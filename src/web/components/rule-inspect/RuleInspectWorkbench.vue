@@ -4,7 +4,6 @@ import type { RuleInspectTarget, RuleInspection } from "@shared/types";
 import {
   CircleAlert,
   FileText,
-  Link2,
   RefreshCw,
   ScanSearch,
   Search,
@@ -44,31 +43,20 @@ const targets = ref<RuleInspectTarget[]>([]);
 const loadingTargets = ref(true);
 const targetsLoaded = ref(false);
 const targetsError = ref("");
-const targetQuery = ref("");
 const selectedTargetKey = ref("");
-const publicQuery = ref("");
+const sourceQuery = ref("");
 const inspecting = ref(false);
 const analysisError = ref("");
 const report = ref<RuleInspection | null>(null);
 const reportOpen = ref(false);
 
 const externalName = ref("");
-const externalUrl = ref("");
 const externalContent = ref("");
 const externalError = ref("");
+const fileError = ref("");
 const externalFileName = ref("");
 const fileInput = ref<HTMLInputElement | null>(null);
-
-const filteredTargets = computed(() => {
-  const query = targetQuery.value.trim().toLowerCase();
-  if (!query) return targets.value;
-  return targets.value.filter((target) =>
-    [target.label, target.group, target.detail, target.status, target.url ?? ""]
-      .join(" ")
-      .toLowerCase()
-      .includes(query),
-  );
-});
+const fieldLabelClass = computed(() => (props.variant === "public" ? "pub-label" : "st-label"));
 
 const selectedTarget = computed(
   () => targets.value.find((target) => target.key === selectedTargetKey.value) ?? null,
@@ -101,9 +89,6 @@ async function loadTargets() {
     ) {
       selectedTargetKey.value = "";
     }
-    if (!selectedTargetKey.value && targets.value.length && props.variant === "admin") {
-      selectedTargetKey.value = targets.value[0]?.key ?? "";
-    }
   } catch (err) {
     targetsError.value = err instanceof Error ? err.message : t("未知错误");
   } finally {
@@ -127,23 +112,6 @@ async function runInspection(request: InspectRequest) {
   }
 }
 
-function selectTarget(target: RuleInspectTarget) {
-  selectedTargetKey.value = target.key;
-  analysisError.value = "";
-}
-
-async function analyzeSelected() {
-  const target = selectedTarget.value;
-  if (!target) return;
-  if (target.kind === "rule" && target.ruleId) {
-    await runInspection({ ruleId: target.ruleId });
-    return;
-  }
-  if (target.url) {
-    await runInspection({ url: target.url, name: target.label || undefined });
-  }
-}
-
 function isHttpRuleUrl(value: string): boolean {
   try {
     const parsed = new URL(value);
@@ -153,30 +121,29 @@ function isHttpRuleUrl(value: string): boolean {
   }
 }
 
-const publicCustomSource = computed(() => {
+const customSource = computed(() => {
   const value = selectedTargetKey.value.trim();
   if (!value) return "";
   return targets.value.some((target) => target.key === value) ? "" : value;
 });
 
-function onPublicSelectInput(event: Event) {
+function onSourceSelectInput(event: Event) {
   const target = event.target;
   if (target instanceof HTMLInputElement && target.classList.contains("el-select__input")) {
-    publicQuery.value = target.value;
+    sourceQuery.value = target.value;
   }
 }
 
-function onPublicSourceChange() {
-  publicQuery.value = "";
+function onSourceChange() {
+  sourceQuery.value = "";
   analysisError.value = "";
   externalError.value = "";
-  if (props.variant === "public") {
-    externalContent.value = "";
-    externalFileName.value = "";
-  }
+  fileError.value = "";
+  externalContent.value = "";
+  externalFileName.value = "";
 }
 
-async function analyzePublicSource() {
+async function analyzeSource() {
   if (inspecting.value) return;
   const target = selectedTarget.value;
   if (target) {
@@ -189,7 +156,7 @@ async function analyzePublicSource() {
     }
     return;
   }
-  const raw = selectedTargetKey.value.trim() || publicQuery.value.trim();
+  const raw = selectedTargetKey.value.trim() || sourceQuery.value.trim();
   if (!raw) {
     analysisError.value = t("请选择规则配置或输入规则地址");
     return;
@@ -199,17 +166,6 @@ async function analyzePublicSource() {
     return;
   }
   await runInspection({ url: raw });
-}
-
-async function analyzeExternalUrl() {
-  if (inspecting.value) return;
-  const url = externalUrl.value.trim();
-  if (!url) {
-    externalError.value = t("请填写规则地址");
-    return;
-  }
-  externalError.value = "";
-  await runInspection({ url, name: externalName.value.trim() || undefined });
 }
 
 async function analyzeExternalContent() {
@@ -233,21 +189,20 @@ async function onFileChange(event: Event) {
   input.value = "";
   if (!file) return;
   if (file.size > 1_048_576) {
-    externalError.value = t("外部规则内容不能超过 1 MB");
+    fileError.value = t("外部规则内容不能超过 1 MB");
     return;
   }
   try {
     externalContent.value = await file.text();
     externalFileName.value = file.name;
     if (!externalName.value.trim()) externalName.value = file.name;
+    fileError.value = "";
     externalError.value = "";
-    if (props.variant === "public") {
-      selectedTargetKey.value = "";
-      publicQuery.value = "";
-      await runInspection({ content: externalContent.value, name: file.name });
-    }
+    selectedTargetKey.value = "";
+    sourceQuery.value = "";
+    await runInspection({ content: externalContent.value, name: file.name });
   } catch (err) {
-    externalError.value = t("读取文件失败：{reason}", {
+    fileError.value = t("读取文件失败：{reason}", {
       reason: err instanceof Error ? err.message : t("未知错误"),
     });
   }
@@ -255,10 +210,10 @@ async function onFileChange(event: Event) {
 
 function clearExternal() {
   externalContent.value = "";
-  externalUrl.value = "";
   externalName.value = "";
   externalFileName.value = "";
   externalError.value = "";
+  fileError.value = "";
 }
 
 async function applyFocus(id: string) {
@@ -270,7 +225,7 @@ async function applyFocus(id: string) {
   );
   if (target) {
     selectedTargetKey.value = target.key;
-    await analyzeSelected();
+    await analyzeSource();
   }
 }
 
@@ -320,7 +275,7 @@ onMounted(async () => {
         <div class="ri-card-heading">
           <span class="ri-section-icon ri-tone--brand" aria-hidden="true"><Search /></span>
           <div>
-            <h3 id="ri-pick-title">{{ variant === "public" ? t("选择规则来源") : t("选择规则") }}</h3>
+            <h3 id="ri-pick-title">{{ t("规则检验工具") }}</h3>
             <p>
               {{
                 variant === "public"
@@ -335,30 +290,27 @@ onMounted(async () => {
         </span>
       </header>
 
-      <div v-if="variant === 'public'" class="ri-public-workbench">
-        <div class="ri-public-source">
-          <div class="ri-public-source-head">
-            <label class="ri-label" for="ri-public-source">{{ t("规则来源") }}</label>
-          </div>
-          <div class="ri-public-source-row">
+      <div class="ri-source-form">
+        <div class="ri-field ri-source-field">
+          <label :class="fieldLabelClass" for="ri-source-select" @click.prevent>{{ t("规则来源") }}</label>
+          <div class="ri-source-row">
             <div class="ri-select-host">
               <el-select
-                id="ri-public-source"
+                id="ri-source-select"
                 v-model="selectedTargetKey"
                 class="ri-select"
                 fit-input-width
                 filterable
                 allow-create
-                default-first-option
                 clearable
-                @input="onPublicSelectInput"
+                @input="onSourceSelectInput"
                 :loading="loadingTargets && !targetsLoaded"
                 :placeholder="t('选择规则配置，或输入规则地址')"
                 :aria-label="t('规则来源')"
                 :no-data-text="t('暂无可选的规则配置')"
                 :no-match-text="t('没有匹配的规则配置')"
                 popper-class="pub-select-popper pub-select-popper--remote ri-select-popper"
-                @change="onPublicSourceChange"
+                @change="onSourceChange"
               >
                 <template #label="{ label }">
                   <span class="ri-select-selected">
@@ -366,9 +318,9 @@ onMounted(async () => {
                   </span>
                 </template>
                 <el-option
-                  v-if="publicCustomSource"
-                  :label="publicCustomSource"
-                  :value="publicCustomSource"
+                  v-if="customSource"
+                  :label="customSource"
+                  :value="customSource"
                 />
                 <el-option-group
                   v-for="group in groupedTargets"
@@ -393,15 +345,18 @@ onMounted(async () => {
             </div>
             <button
               type="button"
-              class="ri-btn ri-btn--primary ri-public-start"
-              :disabled="(!selectedTargetKey.trim() && !publicQuery.trim()) || inspecting"
-              @click="analyzePublicSource"
+              class="ri-btn ri-btn--primary ri-source-start"
+              :disabled="(!selectedTargetKey.trim() && !sourceQuery.trim()) || inspecting"
+              @click="analyzeSource"
             >
               <RefreshCw v-if="inspecting" class="ri-spin" aria-hidden="true" />
               <ScanSearch v-else aria-hidden="true" />
               {{ inspecting ? t("正在检验...") : t("开始检验") }}
             </button>
           </div>
+          <p class="ri-hint">
+            {{ t("可直接输入 http(s) 规则地址；不会自动选中默认规则。") }}
+          </p>
           <div v-if="loadingTargets && !targetsLoaded" class="ri-public-state" role="status">
             <RefreshCw class="ri-spin" aria-hidden="true" />
             <span>{{ t("正在加载规则来源...") }}</span>
@@ -418,13 +373,8 @@ onMounted(async () => {
           </p>
         </div>
 
-        <div class="ri-public-upload">
-          <div class="ri-public-upload-copy">
-            <span class="ri-label">{{ t("规则文件") }}</span>
-            <p class="ri-hint">
-              {{ t("支持 Subconverter / ACL4SSR INI、Clash YAML 与逐行规则，内容上限 1 MB；选择后自动开始检验。") }}
-            </p>
-          </div>
+        <div class="ri-field ri-upload-field">
+          <span :class="fieldLabelClass">{{ t("规则文件") }}</span>
           <div class="ri-file-row">
             <button type="button" class="ri-btn ri-btn--soft" :disabled="inspecting" @click="chooseExternalFile">
               <Upload aria-hidden="true" />
@@ -434,6 +384,9 @@ onMounted(async () => {
               {{ t("已读取文件：{name}", { name: externalFileName }) }}
             </span>
           </div>
+          <p class="ri-hint">
+            {{ t("支持 Subconverter / ACL4SSR INI、Clash YAML 与逐行规则，内容上限 1 MB；选择后自动开始检验。") }}
+          </p>
           <input
             ref="fileInput"
             type="file"
@@ -442,229 +395,68 @@ onMounted(async () => {
             tabindex="-1"
             @change="onFileChange"
           />
-          <p v-if="externalError" class="ri-field-error" role="alert">
+          <p v-if="fileError" class="ri-field-error" role="alert">
             <CircleAlert aria-hidden="true" />
-            <span>{{ externalError }}</span>
+            <span>{{ fileError }}</span>
           </p>
         </div>
       </div>
 
-      <div v-else class="ri-input-grid">
-        <div class="ri-pane ri-source-pane">
-          <div class="ri-search-box">
-            <Search aria-hidden="true" />
-            <input
-              v-model="targetQuery"
-              type="text"
-              inputmode="search"
-              class="ri-search-input"
-              :aria-label="t('搜索规则')"
-              :placeholder="t('搜索规则名称、分组或地址')"
-              autocomplete="off"
-              spellcheck="false"
-            />
-            <button
-              v-if="targetQuery"
-              type="button"
-              class="ri-search-clear"
-              :aria-label="t('清空')"
-              :title="t('清空')"
-              @click="targetQuery = ''"
-            >
-              <X />
-            </button>
-          </div>
-
-          <div v-if="loadingTargets && !targetsLoaded" class="ri-target-state">
-            <RefreshCw class="ri-spin" aria-hidden="true" />
-            <span>{{ t("正在加载规则来源...") }}</span>
-          </div>
-          <div v-else-if="targetsError" class="ri-target-state ri-target-state--error">
+      <div v-if="variant === 'admin'" class="ri-pane ri-paste-pane">
+        <div class="ri-pane-head">
+          <h4 class="ri-pane-title">{{ t("或粘贴规则内容") }}</h4>
+          <p class="ri-pane-desc">
+            {{ t("支持 Subconverter / ACL4SSR INI、Clash YAML（含 rules 与 proxy-groups）以及逐行规则列表，内容上限 1 MB") }}
+          </p>
+        </div>
+        <div class="ri-field">
+          <label :class="fieldLabelClass" for="ri-external-name">{{ t("规则名称（可选）") }}</label>
+          <input
+            id="ri-external-name"
+            v-model="externalName"
+            type="text"
+            class="ri-input"
+            :aria-label="t('规则名称（可选）')"
+            :placeholder="t('例如：其他 Subgate 用户的规则')"
+            maxlength="200"
+            autocomplete="off"
+          />
+        </div>
+        <div class="ri-field">
+          <label :class="fieldLabelClass" for="ri-external-content">{{ t("规则内容") }}</label>
+          <textarea
+            id="ri-external-content"
+            v-model="externalContent"
+            class="ri-input ri-textarea ri-mono"
+            rows="6"
+            :aria-label="t('外部规则内容')"
+            :placeholder="t('粘贴 INI、Clash YAML 或逐行规则，例如 DOMAIN-SUFFIX,example.com,Proxy')"
+            spellcheck="false"
+          ></textarea>
+          <p v-if="externalError" class="ri-field-error" role="alert">
             <CircleAlert aria-hidden="true" />
-            <span>{{ t("加载规则失败：{error}", { error: targetsError }) }}</span>
-            <button type="button" class="ri-btn ri-btn--soft ri-btn--sm" @click="loadTargets">
-              <RefreshCw />{{ t("重新加载") }}
-            </button>
-          </div>
-          <div
-            v-else-if="!targets.length"
-            class="ri-target-state"
-          >
-            <span>{{ t("暂无可检验的规则") }}</span>
+            <span>{{ externalError }}</span>
+          </p>
+          <div class="ri-content-actions">
             <button
+              v-if="externalContent || externalFileName || externalName"
               type="button"
-              class="ri-btn ri-btn--soft ri-btn--sm"
-              @click="emit('openRules')"
+              class="ri-btn ri-btn--quiet"
+              @click="clearExternal"
             >
-              {{ t("前往规则管理创建规则") }}
+              <X aria-hidden="true" />
+              {{ t("清空") }}
             </button>
-          </div>
-          <div v-else-if="!filteredTargets.length" class="ri-target-state">
-            <span>{{ t("没有匹配的规则") }}</span>
-          </div>
-          <ul v-else class="ri-target-list" :aria-label="t('已有规则')">
-            <li v-for="target in filteredTargets" :key="target.key">
-              <button
-                type="button"
-                class="ri-target"
-                :class="{ 'is-selected': target.key === selectedTargetKey }"
-                :aria-pressed="target.key === selectedTargetKey"
-                @click="selectTarget(target)"
-              >
-                <span class="ri-target-indicator" aria-hidden="true">
-                  <svg v-if="target.key === selectedTargetKey" viewBox="0 0 16 16" fill="none">
-                    <path
-                      d="M3.2 8.4 6.5 11.6 12.8 4.9"
-                      stroke="currentColor"
-                      stroke-width="2"
-                      stroke-linecap="round"
-                      stroke-linejoin="round"
-                    />
-                  </svg>
-                </span>
-                <span class="ri-target-main">
-                  <span class="ri-target-title">
-                    <strong>{{ target.label }}</strong>
-                    <span v-if="target.status" class="ri-target-status">
-                      {{ ruleStatusLabel(target.status) }}
-                    </span>
-                  </span>
-                  <span v-if="target.group" class="ri-target-group">{{ target.group }}</span>
-                  <span v-if="target.detail" class="ri-target-detail" :title="target.detail">
-                    {{ target.detail }}
-                  </span>
-                </span>
-              </button>
-            </li>
-          </ul>
-
-          <div class="ri-source-footer">
-            <span class="ri-selected-hint">
-              {{ selectedTarget ? selectedTarget.label : t("请选择要检验的规则") }}
-            </span>
             <button
               type="button"
               class="ri-btn ri-btn--primary"
-              :disabled="!selectedTarget || inspecting"
-              @click="analyzeSelected"
+              :disabled="!externalContent.trim() || inspecting"
+              @click="analyzeExternalContent"
             >
               <RefreshCw v-if="inspecting" class="ri-spin" aria-hidden="true" />
               <ScanSearch v-else aria-hidden="true" />
-              {{ inspecting ? t("正在检验...") : t("检验所选规则") }}
+              {{ inspecting ? t("正在检验...") : t("检验内容") }}
             </button>
-          </div>
-        </div>
-
-        <div class="ri-pane ri-external-pane">
-          <div class="ri-pane-head">
-            <h4 class="ri-pane-title">{{ t("规则地址或文件") }}</h4>
-            <p class="ri-pane-desc">
-              {{ t("填写规则地址，或导入规则文件 / 粘贴规则内容；支持 Subconverter / ACL4SSR INI、Clash YAML（含 rules 与 proxy-groups）以及逐行规则列表，内容上限 1 MB") }}
-            </p>
-          </div>
-
-          <div class="ri-field-grid">
-            <label class="ri-field">
-              <span class="ri-label">{{ t("规则名称（可选）") }}</span>
-              <input
-                v-model="externalName"
-                type="text"
-                class="ri-input"
-                :aria-label="t('规则名称（可选）')"
-                :placeholder="t('例如：其他 Subgate 用户的规则')"
-                maxlength="200"
-                autocomplete="off"
-              />
-            </label>
-            <div class="ri-field">
-              <span class="ri-label">{{ t("规则文件") }}</span>
-              <div class="ri-file-row">
-                <button type="button" class="ri-btn ri-btn--soft" @click="chooseExternalFile">
-                  <Upload aria-hidden="true" />
-                  {{ t("导入规则文件") }}
-                </button>
-                <span v-if="externalFileName" class="ri-file-name">
-                  {{ t("已读取文件：{name}", { name: externalFileName }) }}
-                </span>
-              </div>
-              <input
-                ref="fileInput"
-                type="file"
-                accept=".ini,.conf,.yaml,.yml,.txt,.list"
-                class="ri-sr-only"
-                tabindex="-1"
-                @change="onFileChange"
-              />
-            </div>
-          </div>
-
-          <div class="ri-field">
-            <label class="ri-label" for="ri-external-url">{{ t("规则地址") }}</label>
-            <div class="ri-url-row">
-              <input
-                id="ri-external-url"
-                v-model="externalUrl"
-                type="text"
-                inputmode="url"
-                class="ri-input ri-mono"
-                :aria-label="t('规则地址')"
-                placeholder="https://example.com/rules.ini"
-                autocomplete="off"
-                spellcheck="false"
-                @keydown.enter.prevent="analyzeExternalUrl"
-              />
-              <button
-                type="button"
-                class="ri-btn ri-btn--primary"
-                :disabled="!externalUrl.trim() || inspecting"
-                @click="analyzeExternalUrl"
-              >
-                <RefreshCw v-if="inspecting" class="ri-spin" aria-hidden="true" />
-                <Link2 v-else aria-hidden="true" />
-                {{ inspecting ? t("正在检验...") : t("检验地址") }}
-              </button>
-            </div>
-            <p class="ri-hint">
-              {{ t("由服务端安全拉取该地址的规则内容并分析（单次超时 8 秒，失败自动重试 1 次，内容上限 2 MB）") }}
-            </p>
-          </div>
-
-          <div class="ri-field">
-            <label class="ri-label" for="ri-external-content">{{ t("规则内容") }}</label>
-            <textarea
-              id="ri-external-content"
-              v-model="externalContent"
-              class="ri-input ri-textarea ri-mono"
-              rows="6"
-              :aria-label="t('外部规则内容')"
-              :placeholder="t('粘贴 INI、Clash YAML 或逐行规则，例如 DOMAIN-SUFFIX,example.com,Proxy')"
-              spellcheck="false"
-            ></textarea>
-            <p v-if="externalError" class="ri-field-error" role="alert">
-              <CircleAlert aria-hidden="true" />
-              <span>{{ externalError }}</span>
-            </p>
-            <div class="ri-content-actions">
-              <button
-                v-if="externalContent || externalUrl || externalFileName"
-                type="button"
-                class="ri-btn ri-btn--quiet"
-                @click="clearExternal"
-              >
-                <X aria-hidden="true" />
-                {{ t("清空") }}
-              </button>
-              <button
-                type="button"
-                class="ri-btn ri-btn--primary"
-                :disabled="!externalContent.trim() || inspecting"
-                @click="analyzeExternalContent"
-              >
-                <RefreshCw v-if="inspecting" class="ri-spin" aria-hidden="true" />
-                <ScanSearch v-else aria-hidden="true" />
-                {{ inspecting ? t("正在检验...") : t("检验内容") }}
-              </button>
-            </div>
           </div>
         </div>
       </div>
