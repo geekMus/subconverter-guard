@@ -4228,6 +4228,8 @@ pub struct RuleInspectTarget {
     pub group: String,
     pub detail: String,
     pub status: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tags: Vec<crate::models::RemoteConfigTag>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rule_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -4254,6 +4256,12 @@ pub fn collect_inspect_targets(settings: &RuntimeSettings) -> Vec<RuleInspectTar
         } else {
             String::new()
         };
+        let tags = settings
+            .remote_configs
+            .iter()
+            .find(|item| item.dynamic_rule_id.as_deref() == Some(rule.id.as_str()))
+            .map(|item| item.tags.clone())
+            .unwrap_or_default();
         targets.push(RuleInspectTarget {
             key: format!("rule:{}", rule.id),
             kind: "rule".into(),
@@ -4261,6 +4269,7 @@ pub fn collect_inspect_targets(settings: &RuntimeSettings) -> Vec<RuleInspectTar
             group,
             detail,
             status: rule.status.clone(),
+            tags,
             rule_id: Some(rule.id.clone()),
             url: None,
         });
@@ -4284,6 +4293,7 @@ pub fn collect_inspect_targets(settings: &RuntimeSettings) -> Vec<RuleInspectTar
             group: item.group.clone(),
             detail: url.to_string(),
             status: String::new(),
+            tags: item.tags.clone(),
             rule_id: None,
             url: Some(url.to_string()),
         });
@@ -4331,6 +4341,7 @@ pub fn collect_public_inspect_targets(settings: &RuntimeSettings) -> Vec<RuleIns
                 group: item.group.clone(),
                 detail,
                 status: String::new(),
+                tags: item.tags.clone(),
                 rule_id: Some(id.to_string()),
                 url: None,
             });
@@ -4357,6 +4368,7 @@ pub fn collect_public_inspect_targets(settings: &RuntimeSettings) -> Vec<RuleIns
             group: item.group.clone(),
             detail: url.to_string(),
             status: String::new(),
+            tags: item.tags.clone(),
             rule_id: None,
             url: Some(url.to_string()),
         });

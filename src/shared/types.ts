@@ -376,6 +376,7 @@ export interface RuleInspectTarget {
   group: string;
   detail: string;
   status: string;
+  tags?: RemoteConfigTag[];
   ruleId?: string;
   url?: string;
 }

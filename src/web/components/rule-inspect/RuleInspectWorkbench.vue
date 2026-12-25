@@ -13,6 +13,7 @@ import {
   X,
 } from "lucide-vue-next";
 import { computed, onMounted, ref, watch } from "vue";
+import { tagStyle } from "@shared/remoteConfig";
 import { ruleStatusLabel } from "../../ruleCenterUi";
 import type { RuleForkPayload } from "../rule-manager/ruleStudio";
 import RuleInspectReportDialog from "./RuleInspectReportDialog.vue";
@@ -64,6 +65,10 @@ const fieldLabelClass = computed(() => (props.variant === "public" ? "pub-label"
 const selectedTarget = computed(
   () => targets.value.find((target) => target.key === selectedTargetKey.value) ?? null,
 );
+
+function targetTagsForKey(key: string) {
+  return targets.value.find((target) => target.key === key)?.tags ?? [];
+}
 
 const groupedTargets = computed(() => {
   const groups: Array<{ label: string; targets: RuleInspectTarget[] }> = [];
@@ -330,9 +335,19 @@ onMounted(async () => {
                 popper-class="pub-select-popper pub-select-popper--remote ri-select-popper"
                 @change="onSourceChange"
               >
-                <template #label="{ label }">
-                  <span class="ri-select-selected">
-                    <span class="ri-select-selected__label">{{ label }}</span>
+                <template #label="{ label, value }">
+                  <span class="pub-remote-selected ri-select-selected">
+                    <span class="pub-remote-selected__label ri-select-selected__label">{{ label }}</span>
+                    <span v-if="targetTagsForKey(String(value ?? '')).length" class="pub-remote-tags">
+                      <span
+                        v-for="(tag, tagIndex) in targetTagsForKey(String(value ?? ''))"
+                        :key="`${tagIndex}-${tag.text}`"
+                        class="pub-remote-tag"
+                        :style="tagStyle(tag.color)"
+                      >
+                        {{ tag.text }}
+                      </span>
+                    </span>
                   </span>
                 </template>
                 <el-option
@@ -353,8 +368,18 @@ onMounted(async () => {
                   >
                     <span class="pub-remote-option">
                       <span class="pub-remote-option__label">{{ target.label }}</span>
-                      <span v-if="target.status" class="pub-remote-tags">
-                        <span class="pub-remote-tag">{{ ruleStatusLabel(target.status) }}</span>
+                      <span v-if="target.tags?.length || target.status" class="pub-remote-tags">
+                        <span
+                          v-for="(tag, tagIndex) in target.tags ?? []"
+                          :key="`${tagIndex}-${tag.text}`"
+                          class="pub-remote-tag"
+                          :style="tagStyle(tag.color)"
+                        >
+                          {{ tag.text }}
+                        </span>
+                        <span v-if="target.status && !target.tags?.length" class="pub-remote-tag">
+                          {{ ruleStatusLabel(target.status) }}
+                        </span>
                       </span>
                     </span>
                   </el-option>

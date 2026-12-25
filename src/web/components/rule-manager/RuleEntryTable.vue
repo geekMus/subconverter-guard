@@ -1000,8 +1000,8 @@ function handleRestoreAllPresets() {
 
 .sg-entry-toolbar {
   position: sticky;
-  top: 0;
-  z-index: 4;
+  top: calc(var(--sg-head-h, 60px) + 12px);
+  z-index: 10;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -1010,6 +1010,7 @@ function handleRestoreAllPresets() {
   border-bottom: 1px solid var(--st-line);
   border-radius: var(--st-r-xl) var(--st-r-xl) 0 0;
   background: var(--st-bg);
+  box-shadow: 0 -12px 0 0 var(--st-canvas);
 }
 
 .sg-entry-search {
@@ -1407,6 +1408,13 @@ function handleRestoreAllPresets() {
   border-color: var(--st-danger);
   background: var(--st-danger-soft);
   color: var(--st-danger);
+}
+
+@media (max-width: 1023px) {
+  .sg-entry-toolbar {
+    position: static;
+    box-shadow: none;
+  }
 }
 
 @media (max-width: 639px) {

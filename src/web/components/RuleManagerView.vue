@@ -1141,6 +1141,38 @@ function closeConfirm() {
 
 const PRESET_RULE_ID = "subgate-default";
 const restoringPreset = ref(false);
+const hasPresetRule = computed(() => rules.value.some((rule) => rule.id === PRESET_RULE_ID));
+
+const studioHeaderRef = ref<HTMLElement | null>(null);
+const studioHeaderHeight = ref(60);
+let headerObserver: ResizeObserver | null = null;
+
+function bindHeaderObserver() {
+  if (headerObserver) {
+    headerObserver.disconnect();
+    headerObserver = null;
+  }
+  const el = studioHeaderRef.value;
+  if (!el || typeof ResizeObserver === "undefined") return;
+  studioHeaderHeight.value = Math.round(el.getBoundingClientRect().height);
+  headerObserver = new ResizeObserver((entries) => {
+    const h = entries[0]?.target.getBoundingClientRect().height;
+    if (h && h > 0) studioHeaderHeight.value = Math.round(h);
+  });
+  headerObserver.observe(el);
+}
+
+watch(
+  [view, studioHeaderRef],
+  () => {
+    if (view.value === "workspace") bindHeaderObserver();
+    else if (headerObserver) {
+      headerObserver.disconnect();
+      headerObserver = null;
+    }
+  },
+  { flush: "post" },
+);
 
 function requestRestorePreset() {
   if (restoringPreset.value) return;
@@ -1277,6 +1309,7 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   if (validateTimer) clearTimeout(validateTimer);
+  if (headerObserver) headerObserver.disconnect();
   window.removeEventListener("beforeunload", onBeforeUnload);
   window.removeEventListener("keydown", onKeydown);
   emit("dirtyChange", false, 0);
@@ -1284,7 +1317,10 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="st-page st-settings-page st-rule-page">
+  <div
+    class="st-page st-settings-page st-rule-page"
+    :style="view === 'workspace' ? { '--sg-head-h': studioHeaderHeight + 'px' } : undefined"
+  >
     <template v-if="view === 'library'">
       <section class="st-card flex flex-wrap items-start justify-between gap-3 p-4">
         <div class="st-card-head-main items-start">
@@ -1300,6 +1336,7 @@ onBeforeUnmount(() => {
         </div>
         <div class="flex flex-wrap items-center gap-2">
           <UiButton
+            v-if="rulesLoaded && !hasPresetRule"
             type="button"
             variant="quiet"
             size="sm"
@@ -1307,7 +1344,7 @@ onBeforeUnmount(() => {
             @click="requestRestorePreset"
           >
             <RotateCcw class="h-3.5 w-3.5" />
-            {{ t("恢复预设规则") }}
+            {{ t("找回已删预设（{count}）", { count: 1 }) }}
           </UiButton>
           <UiButton type="button" variant="primary" size="sm" @click="openSourcePicker">
             <Plus class="h-3.5 w-3.5" />
@@ -1441,6 +1478,9 @@ onBeforeUnmount(() => {
             <div class="st-rule-card-main">
               <div class="flex flex-wrap items-center gap-2">
                 <h3 class="st-rule-name">{{ rule.name }}</h3>
+                <span v-if="rule.id === PRESET_RULE_ID" class="st-rule-badge st-rule-badge--inline">
+                  {{ t("预设") }}
+                </span>
                 <span class="st-rule-badge" :class="statusBadgeClass(rule.status)">
                   {{ ruleStatusLabel(rule.status) }}
                 </span>
@@ -1496,6 +1536,17 @@ onBeforeUnmount(() => {
                 <Copy class="h-3.5 w-3.5" />
               </UiButton>
               <UiButton
+                v-if="rule.id === PRESET_RULE_ID"
+                type="button"
+                variant="quiet"
+                size="sm"
+                :loading="restoringPreset"
+                @click="requestRestorePreset"
+              >
+                <RotateCcw class="h-3.5 w-3.5" />
+                {{ t("重置预设") }}
+              </UiButton>
+              <UiButton
                 type="button"
                 variant="quiet"
                 size="sm"
@@ -1524,7 +1575,7 @@ onBeforeUnmount(() => {
         @reset="revertDraft"
       />
 
-      <header class="sg-studio-header">
+      <header ref="studioHeaderRef" class="sg-studio-header">
         <div class="sg-head-main">
           <div class="sg-head-identity">
             <button
@@ -2125,12 +2176,15 @@ onBeforeUnmount(() => {
 }
 
 .sg-studio-header {
+  position: sticky;
+  top: 0;
+  z-index: 20;
   display: flex;
   flex-direction: column;
   border: 1px solid var(--st-line);
   border-radius: var(--st-r-xl);
   background: var(--st-bg);
-  box-shadow: var(--st-shadow-1);
+  box-shadow: 0 -20px 0 0 var(--st-canvas), var(--st-shadow-1);
   overflow: hidden;
 }
 
@@ -2323,8 +2377,8 @@ onBeforeUnmount(() => {
 .sg-studio-diag {
   min-width: 0;
   position: sticky;
-  top: 12px;
-  max-height: calc(100dvh - 24px);
+  top: calc(var(--sg-head-h, 60px) + 12px);
+  max-height: calc(100dvh - var(--sg-head-h, 60px) - 52px);
 }
 
 .sg-studio-center {
@@ -2386,6 +2440,11 @@ onBeforeUnmount(() => {
 }
 
 @media (max-width: 1023px) {
+  .sg-studio-header {
+    position: static;
+    box-shadow: var(--st-shadow-1);
+  }
+
   .sg-head-sep--actions {
     display: none;
   }
