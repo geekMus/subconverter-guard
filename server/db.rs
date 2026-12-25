@@ -556,7 +556,7 @@ fn migrate_subscription_encryption(
                  WHERE (request_url != '' AND request_url NOT LIKE 'enc:v1:%')
                     OR (query_raw != '' AND query_raw NOT LIKE 'enc:v1:%')
                     OR (config_url != '' AND config_url NOT LIKE 'enc:v1:%')
-                    OR (sub_urls_json LIKE '[%' AND sub_urls_json NOT LIKE '%enc:v1:%')
+                    OR (length(sub_urls_json) > 2 AND sub_urls_json NOT LIKE '%enc:v1:%')
                     OR (COALESCE(resolved_url, '') != '' AND resolved_url NOT LIKE 'enc:v1:%')
                  LIMIT 500",
             )?;
@@ -634,6 +634,12 @@ impl GuardDatabase {
     /// 进程内唯一实例标识，用于将内存缓存与具体数据库实例隔离。
     pub fn instance_id(&self) -> u64 {
         self.instance_id
+    }
+
+    /// 订阅地址加密器（供既有直连 SQL 的模块与本模块测试复用）。
+    #[allow(dead_code)] // 供 aggregation 的直连 SQL 在接入加密时复用
+    pub fn secure_store(&self) -> crate::secure_store::SecureStore {
+        self.store.clone()
     }
 }
 
@@ -3407,6 +3413,57 @@ mod tests {
 
         assert_eq!(db.prune_logs_older_than_days(i64::MAX).unwrap(), 0);
         assert_eq!(db.query_logs(&LogQueryFilter::default()).unwrap().total, 1);
+    }
+
+    #[test]
+    fn subscription_encryption_migration_rewrites_legacy_plaintext() {
+        let db = GuardDatabase::open(":memory:").unwrap();
+        // 模拟旧版本写入的明文行（新版本写入时已自动加密）。
+        db.with_conn(|conn| {
+            conn.execute(
+                "INSERT INTO short_links (code, target_path, note, ttl_days, enabled, expires_at, created_at, updated_at)
+                 VALUES ('legacy', 'https://legacy.example.com/sub?token=1', '', 30, 1, 9999999999999, 1, 1)",
+                [],
+            )?;
+            conn.execute(
+                "INSERT INTO request_logs (ts, client_ip, user_agent, method, path, query_raw, request_url, target, config_url, sub_urls_json, sub_domains_json, sub_ids_json, status_code, action)
+                 VALUES (1, '127.0.0.1', '', 'GET', '/sub', 'token=1', 'https://legacy.example.com/sub?token=1', 'clash', '', '[]', '[]', '[]', 200, 'allow')",
+                [],
+            )?;
+            Ok(())
+        })
+        .unwrap();
+
+        let store = db.secure_store();
+        db.with_conn(|conn| migrate_subscription_encryption(conn, &store))
+            .unwrap();
+
+        let raw_target: String = db
+            .with_conn(|conn| {
+                conn.query_row(
+                    "SELECT target_path FROM short_links WHERE code = 'legacy'",
+                    [],
+                    |row| row.get(0),
+                )
+            })
+            .unwrap();
+        assert!(crate::secure_store::is_encrypted(&raw_target));
+        let link = db.get_short_link_by_code("legacy").unwrap().unwrap();
+        assert_eq!(link.target_path, "https://legacy.example.com/sub?token=1");
+
+        let raw_url: String = db
+            .with_conn(|conn| {
+                conn.query_row(
+                    "SELECT request_url FROM request_logs WHERE id = 1",
+                    [],
+                    |row| row.get(0),
+                )
+            })
+            .unwrap();
+        assert!(crate::secure_store::is_encrypted(&raw_url));
+        let log = db.get_log_by_id(1).unwrap().unwrap();
+        assert_eq!(log.request_url, "https://legacy.example.com/sub?token=1");
+
     }
 
     #[test]

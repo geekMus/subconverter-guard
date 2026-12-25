@@ -3542,5 +3542,13 @@
   {
     "zh": "[secure-store] 字段加密失败，已写入明文",
     "en": "[secure-store] field encryption failed; the value was stored as plaintext"
+  },
+  {
+    "zh": "[secure-store] 加密迁移失败：{err}",
+    "en": "[secure-store] encryption migration failed: {err}"
+  },
+  {
+    "zh": "[secure-store] 无法打开数据库连接执行加密迁移",
+    "en": "[secure-store] cannot open a database connection for the encryption migration"
   }
 ]
