@@ -437,9 +437,7 @@ const iniLines = computed<IniDisplayLine[]>(() => {
             <div class="sg-ini-card-head">
               <div class="sg-ini-title">
                 <FileCode2 class="h-3.5 w-3.5 shrink-0 text-brand-text" aria-hidden="true" />
-                <span class="mono sg-ini-path" :title="`/__sg/rules/${ruleId || 'dyn-...'}.ini`">
-                  {{ ruleId || "dyn-..." }}.ini
-                </span>
+                <span class="sg-ini-label">{{ t("规则预览") }}</span>
                 <span v-if="iniLines.length" class="sg-ini-lines-badge">
                   {{ t("{count} 行", { count: iniLines.length }) }}
                 </span>
@@ -1090,14 +1088,12 @@ const iniLines = computed<IniDisplayLine[]>(() => {
   flex: 1;
 }
 
-.sg-ini-path {
+.sg-ini-label {
   min-width: 0;
   flex: 0 1 auto;
   font-size: 11.5px;
   font-weight: 600;
   color: var(--st-ink);
-  overflow: hidden;
-  text-overflow: ellipsis;
   white-space: nowrap;
 }
 

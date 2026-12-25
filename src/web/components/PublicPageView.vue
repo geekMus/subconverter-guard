@@ -1089,8 +1089,7 @@ const filteredDynamicRules = computed(() => {
   return publishedDynamicRules.value.filter(
     (rule) =>
       rule.name.toLowerCase().includes(query) ||
-      rule.description.toLowerCase().includes(query) ||
-      rule.publicUrl.toLowerCase().includes(query),
+      rule.description.toLowerCase().includes(query),
   );
 });
 const dynamicRuleGroupChoices = computed(() => {
@@ -3435,7 +3434,6 @@ onMounted(() => {
                   </el-tag>
                 </span>
                 <span v-if="rule.description" class="st-dyn-picker-desc">{{ rule.description }}</span>
-                <span class="st-dyn-picker-url mono">{{ rule.publicUrl }}</span>
               </span>
             </button>
           </li>
@@ -7329,11 +7327,5 @@ onMounted(() => {
   font-size: 12px;
   line-height: 1.5;
   word-break: break-word;
-}
-.st-dyn-picker-url {
-  color: var(--st-ink-3);
-  font-family: var(--st-font-mono);
-  font-size: 11px;
-  word-break: break-all;
 }
 </style>
