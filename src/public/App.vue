@@ -12,6 +12,7 @@ import {
   Link2,
   Monitor,
   Moon,
+  RefreshCw,
   RotateCcw,
   ScanSearch,
   Scissors,
@@ -76,6 +77,10 @@ const RuleInspectSection = defineAsyncComponent({
   delay: 0,
 });
 
+const RuleInspectReportDialog = defineAsyncComponent(
+  () => import("../web/components/rule-inspect/RuleInspectReportDialog.vue"),
+);
+
 interface PublicConfig {
   brandName: string;
   brandIcon: string;
@@ -90,12 +95,6 @@ interface PublicConfig {
   remoteConfigs?: RemoteConfigGroup[];
   defaultRemoteConfig?: string;
   announcements?: PublicAnnouncement[];
-}
-
-interface PendingInspectRequest {
-  url: string;
-  label?: string;
-  token: number;
 }
 
 type ToastTone = "ok" | "err";
@@ -182,9 +181,12 @@ const { isCopied, markCopied, clearCopyFeedback } = useCopyFeedback();
 const parseOpen = ref(false);
 const parseInput = ref("");
 const parseError = ref("");
-const pendingInspect = ref<PendingInspectRequest | null>(null);
 const lastInspectReport = ref<RuleInspection | null>(null);
 const lastInspectKey = ref("");
+const remoteInspectMounted = ref(false);
+const remoteInspectOpen = ref(false);
+const remoteInspectLoading = ref(false);
+const remoteInspectReport = ref<RuleInspection | null>(null);
 
 type PubSelectControl = {
   toggleMenu?: (event?: Event) => void;
@@ -529,15 +531,40 @@ function onBrandClick(event: MouseEvent) {
   window.scrollTo({ top: 0, behavior: "smooth" });
 }
 
-function inspectSelectedRemote() {
+async function inspectSelectedRemote() {
   const url = (form.remoteConfig ?? "").trim();
-  if (!url) return;
-  pendingInspect.value = {
-    url,
-    label: selectedRemoteLabel.value || undefined,
-    token: Date.now(),
-  };
-  switchFeature("inspect");
+  if (!url || remoteInspectLoading.value) return;
+  remoteInspectLoading.value = true;
+  try {
+    const res = await fetch("/api/public/rules/inspect", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Accept: "application/json",
+        "Accept-Language": acceptLanguage(),
+      },
+      body: JSON.stringify({ url, name: selectedRemoteLabel.value || undefined }),
+    });
+    const data = (await res.json().catch(() => ({}))) as RuleInspection & { error?: unknown };
+    if (!res.ok) {
+      throw new Error(
+        typeof data.error === "string"
+          ? data.error
+          : t("请求失败（状态码 {status}）", { status: res.status }),
+      );
+    }
+    if (typeof data.targetKind !== "string") {
+      throw new Error(t("未知错误"));
+    }
+    remoteInspectReport.value = data;
+    remoteInspectMounted.value = true;
+    remoteInspectOpen.value = true;
+  } catch (error) {
+    const message = error instanceof Error ? error.message : t("未知错误");
+    notify(t("规则检验失败：{error}", { error: message }), "err");
+  } finally {
+    remoteInspectLoading.value = false;
+  }
 }
 
 function scrollResultIntoView() {
@@ -1242,9 +1269,12 @@ onMounted(async () => {
                           v-if="canInspectSelectedRemote"
                           type="button"
                           class="pub-inline-action"
+                          :disabled="remoteInspectLoading"
+                          :aria-busy="remoteInspectLoading"
                           @click="inspectSelectedRemote"
                         >
-                          <ScanSearch aria-hidden="true" />
+                          <RefreshCw v-if="remoteInspectLoading" class="pub-spin" aria-hidden="true" />
+                          <ScanSearch v-else aria-hidden="true" />
                           <span>{{ t("检验此规则") }}</span>
                         </button>
                       </div>
@@ -1812,8 +1842,6 @@ onMounted(async () => {
             <RuleInspectSection
               v-model:selected-key="lastInspectKey"
               v-model:last-report="lastInspectReport"
-              :pending-source="pendingInspect"
-              @pending-consumed="pendingInspect = null"
               @notify="notify"
             />
           </section>
@@ -1865,5 +1893,12 @@ onMounted(async () => {
         </el-button>
       </template>
     </el-dialog>
+
+    <RuleInspectReportDialog
+      v-if="remoteInspectMounted"
+      v-model:open="remoteInspectOpen"
+      :report="remoteInspectReport"
+      variant="public"
+    />
   </div>
 </template>

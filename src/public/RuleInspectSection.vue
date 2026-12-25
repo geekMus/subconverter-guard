@@ -12,7 +12,7 @@ import {
   Split,
   Upload,
 } from "lucide-vue-next";
-import { computed, nextTick, onMounted, ref, watch } from "vue";
+import { computed, nextTick, onMounted, ref } from "vue";
 import { POPUP_OFFSET } from "../web/popupOffset";
 import RuleInspectReportDialog from "../web/components/rule-inspect/RuleInspectReportDialog.vue";
 import "../web/components/rule-inspect/rule-inspect.css";
@@ -24,12 +24,6 @@ interface InspectRequest {
   name?: string;
 }
 
-interface PendingInspectSource {
-  url: string;
-  label?: string;
-  token: number;
-}
-
 type PubSelectControl = {
   toggleMenu?: (event?: Event) => void;
   blur?: () => void;
@@ -39,12 +33,10 @@ const props = withDefaults(
   defineProps<{
     selectedKey?: string;
     lastReport?: RuleInspection | null;
-    pendingSource?: PendingInspectSource | null;
   }>(),
   {
     selectedKey: "",
     lastReport: null,
-    pendingSource: null,
   },
 );
 
@@ -52,7 +44,6 @@ const emit = defineEmits<{
   notify: [msg: string, tone?: "ok" | "err"];
   "update:selectedKey": [value: string];
   "update:lastReport": [value: RuleInspection | null];
-  pendingConsumed: [];
 }>();
 
 const targets = ref<RuleInspectTarget[]>([]);
@@ -231,16 +222,6 @@ function isHttpRuleUrl(value: string): boolean {
   }
 }
 
-function extractDynamicRuleId(url: string): string | null {
-  try {
-    const pathname = new URL(url, window.location.origin).pathname;
-    const match = /\/__sg\/rules\/([^/?#]+)\.ini$/i.exec(pathname);
-    return match?.[1] ?? null;
-  } catch {
-    return null;
-  }
-}
-
 function onSourceSelectInput(event: Event) {
   const target = event.target;
   if (target instanceof HTMLInputElement && target.classList.contains("el-select__input")) {
@@ -331,49 +312,8 @@ async function onDropzoneDrop(event: DragEvent) {
   await processFile(file);
 }
 
-async function consumePendingSource(pending: PendingInspectSource | null) {
-  if (!pending) return;
-  emit("pendingConsumed");
-  if (!targetsLoaded.value) await loadTargets();
-  const rawUrl = pending.url.trim();
-  const dynamicId = extractDynamicRuleId(rawUrl);
-  const matched =
-    (dynamicId
-      ? targets.value.find((item) => item.kind === "rule" && item.ruleId === dynamicId)
-      : null) ??
-    targets.value.find((item) => item.url && item.url === rawUrl) ??
-    (pending.label ? targets.value.find((item) => item.label === pending.label) : null);
-
-  if (matched) {
-    selectedTargetKey.value = matched.key;
-    sourceQuery.value = "";
-    if (matched.kind === "rule" && matched.ruleId) {
-      await runInspection({ ruleId: matched.ruleId });
-    } else if (matched.url) {
-      await runInspection({ url: matched.url, name: matched.label || undefined });
-    }
-    return;
-  }
-
-  if (isHttpRuleUrl(rawUrl)) {
-    selectedTargetKey.value = rawUrl;
-    sourceQuery.value = "";
-    await runInspection({ url: rawUrl, name: pending.label || undefined });
-  }
-}
-
-watch(
-  () => props.pendingSource?.token,
-  () => {
-    if (props.pendingSource) void consumePendingSource(props.pendingSource);
-  },
-);
-
 onMounted(async () => {
   await loadTargets();
-  if (props.pendingSource) {
-    await consumePendingSource(props.pendingSource);
-  }
 });
 </script>
 
