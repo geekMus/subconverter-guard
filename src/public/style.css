@@ -2409,6 +2409,42 @@ html.pub-textarea-resizing body {
   }
 }
 
+/* 桌面端功能切换：改为与内容同宽的紧凑分段控件，覆盖旧的下划线标签栏 */
+@media (min-width: 1024px) {
+  .pub-feature-switch {
+    align-self: stretch;
+    justify-content: flex-start;
+    width: auto;
+    max-width: none;
+    margin: 0 0 16px;
+    padding: 4px;
+    gap: 2px;
+    border: 1px solid color-mix(in srgb, var(--pub-line) 80%, transparent);
+    border-radius: 12px;
+    background: color-mix(in srgb, var(--pub-card-bg) 55%, transparent);
+    box-shadow: none;
+  }
+
+  .pub-feature-tab {
+    min-height: 36px;
+    padding: 0 16px;
+    border-radius: 9px;
+    font-size: 13.5px;
+    color: var(--pub-muted);
+  }
+
+  .pub-feature-tab.is-active {
+    background: var(--pub-card-bg);
+    color: var(--pub-accent-strong);
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--pub-accent) 22%, transparent) inset;
+  }
+
+  .pub-feature-tab::after {
+    content: none;
+    display: none;
+  }
+}
+
 @media (max-width: 920px) {
   .pub-workspace {
     gap: 14px;
