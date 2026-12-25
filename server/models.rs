@@ -456,8 +456,8 @@ pub fn normalize_remote_config_tag_palette(colors: Vec<String>) -> Result<Vec<St
     }
 }
 
-/// Built-in rule-config presets imported from sub-web-modify. Used when the
-/// settings store has no saved remoteConfigs entry yet.
+/// Default public rule-config seed: the built-in dynamic rule only. Third-party
+/// CM / ACL presets are opt-in via the static pack in docs/cm-acl-rule-configs.json.
 pub fn default_remote_configs() -> Vec<RemoteConfigItem> {
     serde_json::from_str(include_str!("default_remote_configs.json")).unwrap_or_default()
 }
