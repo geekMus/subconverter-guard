@@ -47,6 +47,7 @@
     "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
   --pub-mono: "JetBrains Mono Variable", "JetBrains Mono", "Noto Sans SC", ui-monospace,
     "SF Mono", Menlo, Consolas, monospace;
+  --pub-popup-offset: 8px;
   --pub-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
   --pub-scrollbar-size: 8px;
   --pub-scrollbar-radius: 999px;

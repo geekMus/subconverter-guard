@@ -5,6 +5,7 @@ import { ExternalLink, RefreshCw, Server } from "lucide-vue-next";
 import { computed, ref, watch } from "vue";
 import { api } from "../api";
 import { formatTime } from "../format";
+import { POPUP_OFFSET } from "../popupOffset";
 import { formatVersionLabel } from "../project";
 import UiButton from "./ui/UiButton.vue";
 import StarVerifyDialog from "./StarVerifyDialog.vue";
@@ -115,6 +116,7 @@ const imageName = computed(() => props.info?.image || IMAGE_NAME);
             placement="top"
             :width="320"
             trigger="click"
+            :offset="POPUP_OFFSET"
             popper-class="st-star-popover"
           >
             <template #reference>

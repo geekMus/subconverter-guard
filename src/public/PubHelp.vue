@@ -2,6 +2,7 @@
 import { t } from "@shared/i18n";
 import { CircleQuestionMark } from "lucide-vue-next";
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
+import { POPUP_OFFSET } from "../web/popupOffset";
 
 defineProps<{
   title: string;
@@ -50,6 +51,7 @@ onBeforeUnmount(() => {
     :width="276"
     :show-after="80"
     :hide-after="60"
+    :offset="POPUP_OFFSET"
     popper-class="pub-help-popper"
   >
     <template #reference>

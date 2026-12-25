@@ -31,6 +31,7 @@ import type {
 } from "../shared/types";
 import defaultBrandIcon from "../web/assets/brand-mark.svg";
 import { copyToClipboard } from "../web/clipboard";
+import { POPUP_OFFSET } from "../web/popupOffset";
 import { useCopyFeedback } from "../web/composables/useCopyFeedback";
 import { installProjectAttribution } from "../web/project";
 import LocaleToggle from "../web/components/ui/LocaleToggle.vue";
@@ -986,6 +987,7 @@ onMounted(async () => {
               :hide-after="0"
               :title="t('重置当前配置？')"
               role="dialog"
+              :offset="POPUP_OFFSET"
               popper-class="pub-reset-popper"
               @after-enter="focusResetCancel"
             >
@@ -1066,6 +1068,7 @@ onMounted(async () => {
                     :aria-invalid="Boolean(errors.targetKey)"
                     fit-input-width
                     :placeholder="t('选择生成类型')"
+                    :offset="POPUP_OFFSET"
                     popper-class="pub-select-popper pub-select-popper--target"
                     @visible-change="targetMenuOpen = $event"
                     @change="blurSelectAfterPick(targetSelectRef)"
@@ -1135,6 +1138,7 @@ onMounted(async () => {
                     allow-create
                     default-first-option
                     clearable
+                    :offset="POPUP_OFFSET"
                     popper-class="pub-select-popper pub-select-popper--remote"
                     :class="{ 'is-invalid': errors.remoteConfig, 'is-open': remoteMenuOpen }"
                     :aria-invalid="Boolean(errors.remoteConfig)"

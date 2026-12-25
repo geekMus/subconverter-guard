@@ -30,6 +30,7 @@ import { ensureLocaleMessages, initLocale, locale, registerLocaleLoader } from "
 import App from "./App.vue";
 import { installInputBlurScrollReset } from "../web/inputScroll";
 import { installTouchInputGuard } from "../web/touchInputGuard";
+import "../web/popupOffset";
 import { initializeTheme } from "../web/theme";
 import "./style.css";
 

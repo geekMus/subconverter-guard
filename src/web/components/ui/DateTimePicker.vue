@@ -33,6 +33,7 @@ import {
 import { CalendarDays, Check, ChevronDown, ChevronLeft, ChevronRight, X } from "lucide-vue-next";
 import { computed, ref } from "vue";
 import { formatFullTime } from "../../format";
+import { POPUP_OFFSET } from "../../popupOffset";
 
 const props = withDefaults(
   defineProps<{
@@ -141,7 +142,7 @@ function clear(): void {
         <PopoverContent
           class="st-dtp-popover"
           align="start"
-          :side-offset="6"
+          :side-offset="POPUP_OFFSET"
           :collision-padding="8"
           :style="{ zIndex: 4000 }"
           @open-auto-focus.prevent
@@ -198,7 +199,7 @@ function clear(): void {
                 <SelectContent
                   class="st-dtp-menu"
                   position="popper"
-                  :side-offset="4"
+                  :side-offset="POPUP_OFFSET"
                   :style="{ zIndex: 4100 }"
                 >
                   <SelectViewport>
@@ -220,7 +221,7 @@ function clear(): void {
                 <SelectContent
                   class="st-dtp-menu"
                   position="popper"
-                  :side-offset="4"
+                  :side-offset="POPUP_OFFSET"
                   :style="{ zIndex: 4100 }"
                 >
                   <SelectViewport>

@@ -2,6 +2,7 @@
 import { t } from "@shared/i18n";
 import { Check, Columns3 } from "lucide-vue-next";
 import { computed, ref } from "vue";
+import { POPUP_OFFSET } from "../../popupOffset";
 import UiButton from "./UiButton.vue";
 
 const props = defineProps<{
@@ -39,7 +40,7 @@ function fixedLabel(fixed: "left" | "right"): string {
     placement="bottom-end"
     :width="268"
     :show-arrow="false"
-    :offset="8"
+    :offset="POPUP_OFFSET"
     popper-class="st-colset-popper"
     transition="el-zoom-in-top"
   >

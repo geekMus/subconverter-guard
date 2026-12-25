@@ -47,6 +47,7 @@ import App from "./App.vue";
 import { applyDocumentBranding } from "./branding";
 import { installInputBlurScrollReset } from "./inputScroll";
 import { installTouchInputGuard } from "./touchInputGuard";
+import "./popupOffset";
 import { initializeTheme } from "./theme";
 import "./style.css";
 import "./element.css";

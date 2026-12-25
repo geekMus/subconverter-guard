@@ -67,6 +67,7 @@ bun run test
 - **移动端输入法**：任何非文本输入交互（打开弹窗 / 抽屉 / 菜单 / 折叠区 / 标签页、点击按钮 / 开关 / 选择器 / 筛选项）都不得让可编辑 `input` / `textarea` 获得焦点或触发软键盘；不要加 `autofocus`，校验失败只滚动定位。Element Plus 选择器统一由 `src/web/touchInputGuard.ts` 接管；新增可筛选 / 可创建选择器不得绕过该守卫。
 - **Markdown**：公告渲染统一走 `src/shared/markdown.ts`（markdown-it，`html:false`，链接白名单），不要自行拼接 HTML；后台编辑器 `MarkdownEditor.vue` 封装 md-editor-v3，移动端只保留预览 / 目录。
 - **时间选择**：公告等场景使用 `DateTimePicker.vue`（Reka UI 日历 + 小时 / 分钟选择器），不要使用原生 `datetime-local`；弹层由 Teleport 渲染，样式需使用唯一前缀而不是 scoped。
+- **弹出层间距**：下拉框、气泡确认 / 说明、筛选字段、颜色面板、日期面板及其时分下拉、分页条数下拉与工具栏下拉等锚定弹出层，与触发元素的间距统一为 8px（`POPUP_OFFSET` / `--st-popup-offset` / `--pub-popup-offset`）。Element Plus 的默认偏移在入口通过 `src/web/popupOffset.ts` 收口；显式传 `:offset` / `:side-offset` 时使用 `POPUP_OFFSET`，自定义菜单使用对应 CSS 变量，不要单独写死其他数值。
 - **界面验收**：桌面（≥1024px）、平板（640–1023px）、手机（≤639px）与短视口；覆盖亮 / 暗主题、受影响弹窗与关键交互；检查表格与卡片高度、弹窗尺寸、元素挤压、间距对齐、滚动链与过渡，并在手机视口确认 `document.activeElement` 不是可编辑输入框。类型检查通过不等于界面验证通过。
 
 ## 5. 目录与落点
