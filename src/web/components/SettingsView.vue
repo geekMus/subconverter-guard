@@ -249,7 +249,6 @@ onMounted(() => {
 <template>
   <div class="st-page st-settings-page">
     <DraftSaveBar
-      v-if="settingsDirty"
       :dirty="settingsDirty"
       :dirty-count="dirtyCount"
       :saving="saving"

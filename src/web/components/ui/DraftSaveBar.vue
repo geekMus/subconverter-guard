@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { t } from "@shared/i18n";
-import { CheckCircle2, CircleDot, Loader2, RotateCcw, Save } from "lucide-vue-next";
+import { CircleDot, Loader2, RotateCcw, Save } from "lucide-vue-next";
 import { computed, onBeforeUnmount, onMounted } from "vue";
 import UiButton from "./UiButton.vue";
 
@@ -66,34 +66,95 @@ onBeforeUnmount(() => window.removeEventListener("keydown", handleKeydown));
 </script>
 
 <template>
-  <section
-    class="st-save-bar"
-    :class="{ 'st-save-bar--dirty': dirty }"
-    :aria-label="t('保存更改')"
-  >
-    <div class="st-save-status" aria-live="polite">
-      <span class="st-save-icon" aria-hidden="true">
-        <CircleDot v-if="dirty" class="h-4 w-4" />
-        <CheckCircle2 v-else class="h-4 w-4" />
-      </span>
-      <div class="st-save-copy">
-        <p class="st-save-title">{{ title }}</p>
-        <p class="st-save-hint">
-          <span class="st-save-hint-full">{{ subtitle }}</span>
-          <span class="st-save-hint-compact">{{ compactHint || subtitle }}</span>
-        </p>
-      </div>
-    </div>
-    <div class="st-save-actions">
-      <UiButton :disabled="!dirty || saving" @click="emit('reset')" variant="quiet" size="sm">
-        <RotateCcw class="h-3.5 w-3.5" />
-        {{ effectiveResetLabel }}
-      </UiButton>
-      <UiButton :disabled="!dirty || saving" @click="emit('save')" variant="primary" size="sm">
-        <Loader2 v-if="saving" class="h-3.5 w-3.5 animate-spin" />
-        <Save v-else class="h-3.5 w-3.5" />
-        {{ saving ? effectiveSavingLabel : effectiveSaveLabel }}
-      </UiButton>
-    </div>
-  </section>
+  <Teleport to="body">
+    <Transition name="st-save-float">
+      <section
+        v-if="dirty"
+        class="st-save-bar st-save-bar--dirty st-save-bar--floating"
+        :aria-label="t('保存更改')"
+      >
+        <div class="st-save-status" aria-live="polite">
+          <span class="st-save-icon" aria-hidden="true">
+            <CircleDot class="h-4 w-4" />
+          </span>
+          <div class="st-save-copy">
+            <p class="st-save-title">{{ title }}</p>
+            <p class="st-save-hint">
+              <span class="st-save-hint-full">{{ subtitle }}</span>
+              <span class="st-save-hint-compact">{{ compactHint || subtitle }}</span>
+            </p>
+          </div>
+        </div>
+        <div class="st-save-actions">
+          <UiButton :disabled="!dirty || saving" @click="emit('reset')" variant="quiet" size="sm">
+            <RotateCcw class="h-3.5 w-3.5" />
+            {{ effectiveResetLabel }}
+          </UiButton>
+          <UiButton :disabled="!dirty || saving" @click="emit('save')" variant="primary" size="sm">
+            <Loader2 v-if="saving" class="h-3.5 w-3.5 animate-spin" />
+            <Save v-else class="h-3.5 w-3.5" />
+            {{ saving ? effectiveSavingLabel : effectiveSaveLabel }}
+          </UiButton>
+        </div>
+      </section>
+    </Transition>
+  </Teleport>
 </template>
+
+<style scoped>
+.st-save-bar.st-save-bar--floating {
+  position: fixed;
+  top: auto;
+  right: 20px;
+  bottom: 20px;
+  z-index: 45;
+  width: auto;
+  max-width: min(560px, calc(100vw - 40px));
+  padding: 10px 14px;
+  gap: 14px;
+  border: 1px solid color-mix(in srgb, var(--st-warn) 40%, var(--st-line));
+  border-left: 3px solid var(--st-warn);
+  border-radius: var(--st-r-xl);
+  background: color-mix(in srgb, var(--st-bg) 92%, transparent);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  box-shadow: var(--st-shadow-3);
+}
+
+@media (max-width: 639px) {
+  .st-save-bar.st-save-bar--floating {
+    top: auto;
+    left: 12px;
+    right: 12px;
+    bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+    max-width: none;
+    padding: 10px 12px;
+    gap: 8px;
+    border-radius: var(--st-r-lg);
+  }
+}
+
+.st-save-float-enter-active,
+.st-save-float-leave-active {
+  transition:
+    opacity 0.22s var(--st-ease),
+    transform 0.22s var(--st-ease);
+}
+
+.st-save-float-enter-from,
+.st-save-float-leave-to {
+  opacity: 0;
+  transform: translate3d(0, 14px, 0) scale(0.98);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .st-save-float-enter-active,
+  .st-save-float-leave-active {
+    transition: opacity 0.12s linear;
+  }
+  .st-save-float-enter-from,
+  .st-save-float-leave-to {
+    transform: none;
+  }
+}
+</style>

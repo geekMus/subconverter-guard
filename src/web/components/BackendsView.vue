@@ -853,7 +853,6 @@ async function confirmDelete() {
 <template>
   <div class="st-page">
     <DraftSaveBar
-      v-if="routingDirty"
       :dirty="routingDirty"
       :dirty-count="routingDirtyCount"
       :saving="savingRouting"

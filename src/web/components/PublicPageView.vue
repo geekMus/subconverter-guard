@@ -2145,7 +2145,6 @@ onMounted(() => {
 <template>
   <div class="st-page st-settings-page st-public-page">
     <DraftSaveBar
-      v-if="settingsDirty"
       :dirty="settingsDirty"
       :dirty-count="dirtyCount"
       :saving="saving"
@@ -4541,7 +4540,7 @@ onMounted(() => {
   border-radius: 10px;
   background: var(--st-bg);
 }
-.st-rc-groups .st-rc-group-btn {
+.st-rc-group-btn {
   display: flex;
   flex: none;
   align-items: center;
@@ -4570,26 +4569,26 @@ onMounted(() => {
     opacity var(--st-t-fast) var(--st-ease);
 }
 @media (hover: hover) and (pointer: fine) {
-  .st-rc-groups .st-rc-group-btn:hover {
+  .st-rc-group-btn:hover {
     border-color: var(--st-line);
     background: var(--st-bg);
     color: var(--st-ink);
   }
 }
-.st-rc-groups .st-rc-group-btn.is-active {
+.st-rc-group-btn.is-active {
   border-color: var(--st-brand-line);
   background: var(--st-brand-soft);
   color: var(--st-brand-text);
   font-weight: 600;
 }
-.st-rc-groups .st-rc-group-btn.is-drag-ghost {
+.st-rc-group-btn.is-drag-ghost {
   opacity: 0.34;
   border-style: dashed;
   border-color: var(--st-brand-line);
   background: color-mix(in srgb, var(--st-brand) 6%, var(--st-bg));
   filter: saturate(0.65);
 }
-.st-rc-groups .st-rc-group-btn:focus-visible {
+.st-rc-group-btn:focus-visible {
   outline: 2px solid var(--st-brand);
   outline-offset: 1px;
 }
@@ -4655,7 +4654,7 @@ onMounted(() => {
   font-weight: 600;
   line-height: 1.5;
 }
-.st-rc-groups .st-rc-group-btn.is-active .st-rc-count {
+.st-rc-group-btn.is-active .st-rc-count {
   background: color-mix(in srgb, var(--st-brand) 16%, transparent);
   color: var(--st-brand-text);
 }
@@ -6760,7 +6759,7 @@ onMounted(() => {
     overflow: visible;
     scrollbar-gutter: auto;
   }
-  .st-rc-groups .st-rc-group-btn {
+  .st-rc-group-btn {
     min-height: 38px;
     padding: 6px 9px;
     align-items: flex-start;
@@ -7112,7 +7111,7 @@ onMounted(() => {
   .st-transfer-foot-summary {
     display: none;
   }
-  .st-rc-groups .st-rc-group-btn {
+  .st-rc-group-btn {
     min-height: 40px;
   }
   .st-rc-drag-handle {

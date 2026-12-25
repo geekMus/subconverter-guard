@@ -309,23 +309,37 @@ export function useSortableDrag(options: SortableDragOptions) {
     swapCooldownUntil = 0;
 
     // Clone the exact real card so the lifted preview looks 100% authentic.
+    const computedStyle = window.getComputedStyle(itemEl);
     const clone = itemEl.cloneNode(true) as HTMLElement;
     syncFormValues(itemEl, clone);
     clone.removeAttribute("id");
     clone.removeAttribute("draggable");
     clone.querySelectorAll("[id]").forEach((node) => node.removeAttribute("id"));
+    const bg = computedStyle.backgroundColor;
+    const isTransparent = !bg || bg === "transparent" || bg === "rgba(0, 0, 0, 0)";
     clone.style.position = "fixed";
     clone.style.top = "0px";
     clone.style.left = "0px";
     clone.style.width = `${rect.width}px`;
     clone.style.height = `${rect.height}px`;
     clone.style.margin = "0";
+    clone.style.boxSizing = "border-box";
+    clone.style.listStyle = "none";
+    clone.style.overflow = "hidden";
     clone.style.zIndex = "9999";
     clone.style.pointerEvents = "none";
     clone.style.willChange = "transform";
-    clone.style.opacity = "0.96";
+    clone.style.opacity = "0.98";
+    clone.style.backgroundColor = "var(--st-bg)";
+    if (!isTransparent) {
+      clone.style.backgroundImage = `linear-gradient(${bg}, ${bg})`;
+    }
+    clone.style.border = "1px solid var(--st-brand-line)";
+    clone.style.borderRadius =
+      computedStyle.borderRadius && computedStyle.borderRadius !== "0px"
+        ? computedStyle.borderRadius
+        : "var(--st-r-lg)";
     clone.style.boxShadow = "var(--st-shadow-3)";
-    clone.style.borderColor = "var(--st-brand-line)";
     clone.style.transition = "box-shadow 120ms ease";
     document.body.appendChild(clone);
     floatingEl = clone;

@@ -1647,8 +1647,7 @@ onBeforeUnmount(() => {
 
     <template v-else>
       <DraftSaveBar
-        v-if="workspaceDirty && !readOnlyMode"
-        :dirty="workspaceDirty"
+        :dirty="workspaceDirty && !readOnlyMode"
         :dirty-count="diffSummary.addedCount + diffSummary.removedCount + diffSummary.modifiedCount || 1"
         :saving="savingDraft"
         :hint="t('保存后立即生效，支持 Ctrl/⌘ + S 快捷保存')"

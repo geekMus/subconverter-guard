@@ -269,7 +269,6 @@ function openVerifyPage() {
 <template>
   <div class="st-page st-settings-page st-star-page">
     <DraftSaveBar
-      v-if="dirty"
       :dirty="dirty"
       :dirty-count="dirtyCount"
       :saving="saving"
