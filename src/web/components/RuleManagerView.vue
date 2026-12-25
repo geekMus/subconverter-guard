@@ -1524,106 +1524,151 @@ onBeforeUnmount(() => {
         @reset="revertDraft"
       />
 
-      <section class="st-card p-3">
-        <div class="flex flex-wrap items-center justify-between gap-2.5">
-          <div class="flex min-w-0 flex-1 flex-wrap items-center gap-2">
-            <UiButton type="button" variant="quiet" size="sm" @click="requestBackToLibrary">
-              <ArrowLeft class="h-3.5 w-3.5" />
-              <span class="hidden sm:inline">{{ t("返回规则库") }}</span>
-            </UiButton>
-            <el-input
-              v-if="!readOnlyMode"
-              v-model="draft.name"
-              size="small"
-              class="w-48 sm:w-64"
-              :aria-label="t('规则名称')"
-              :placeholder="t('规则名称')"
-              maxlength="200"
-            />
-            <h2 v-else class="text-sm font-semibold text-ink truncate">{{ draft.name }}</h2>
-            <span class="st-rule-badge" :class="statusBadgeClass(draft.status)">
-              {{ ruleStatusLabel(draft.status) }}
-            </span>
-            <span v-if="readOnlyMode" class="st-rule-badge st-rule-badge--muted">
-              <Lock class="mr-1 inline h-3 w-3" />
-              {{ t("查看模式") }}
-            </span>
-            <span v-if="errorCount" class="st-rule-badge st-rule-badge--err">
-              {{ t("{count} 个错误", { count: errorCount }) }}
-            </span>
+      <header class="sg-studio-header">
+        <div class="sg-head-main">
+          <div class="sg-head-identity">
+            <button
+              type="button"
+              class="sg-back-btn"
+              :title="t('返回规则库')"
+              :aria-label="t('返回规则库')"
+              @click="requestBackToLibrary"
+            >
+              <ArrowLeft class="h-4 w-4 shrink-0" />
+              <span class="sg-back-label">{{ t("规则库") }}</span>
+            </button>
+            <span class="sg-head-sep" aria-hidden="true" />
+            <div class="sg-head-title-wrap">
+              <el-input
+                v-if="!readOnlyMode"
+                v-model="draft.name"
+                size="small"
+                class="sg-head-name-input"
+                :aria-label="t('规则名称')"
+                :placeholder="t('规则名称')"
+                maxlength="200"
+              />
+              <h2 v-else class="sg-head-title">{{ draft.name }}</h2>
+              <div class="sg-head-badges">
+                <span class="st-rule-badge" :class="statusBadgeClass(draft.status)">
+                  {{ ruleStatusLabel(draft.status) }}
+                </span>
+                <span v-if="readOnlyMode" class="st-rule-badge st-rule-badge--muted">
+                  <Lock class="mr-1 inline h-3 w-3" />
+                  {{ t("查看模式") }}
+                </span>
+                <span v-if="errorCount" class="st-rule-badge st-rule-badge--err">
+                  {{ t("{count} 个错误", { count: errorCount }) }}
+                </span>
+              </div>
+            </div>
           </div>
 
-          <div class="flex flex-wrap items-center gap-1.5">
-            <UiButton type="button" variant="quiet" size="sm" @click="dynamicDrawerOpen = true">
-              <Sparkles class="h-3.5 w-3.5" />
-              <span class="hidden md:inline">{{ t("动态策略") }}</span>
-            </UiButton>
-            <UiButton
-              type="button"
-              variant="quiet"
-              size="sm"
-              class="hidden lg:inline-flex"
-              @click="diagOpen = !diagOpen"
-            >
-              <PanelRightClose v-if="diagOpen" class="h-3.5 w-3.5" />
-              <PanelRightOpen v-else class="h-3.5 w-3.5" />
-              <span>{{ t("诊断面板") }}</span>
-            </UiButton>
-            <UiButton
-              v-if="readOnlyMode"
-              type="button"
-              variant="quiet"
-              size="sm"
-              @click="enterEditMode"
-            >
-              <Pencil class="h-3.5 w-3.5" />
-              {{ t("编辑") }}
-            </UiButton>
-            <UiButton
-              v-else
-              type="button"
-              variant="quiet"
-              size="sm"
-              :disabled="workspaceDirty"
-              @click="enterReadOnly"
-            >
-              <Eye class="h-3.5 w-3.5" />
-            </UiButton>
-            <template v-if="!readOnlyMode">
-              <UiButton type="button" variant="quiet" size="sm" :loading="savingDraft" @click="saveDraft">
-                <Save class="h-3.5 w-3.5" />
-                <span class="hidden sm:inline">{{ isPublished ? t("保存更改") : t("保存草稿") }}</span>
+          <div class="sg-head-actions">
+            <div class="sg-head-group">
+              <UiButton type="button" variant="quiet" size="sm" @click="dynamicDrawerOpen = true">
+                <Sparkles class="h-3.5 w-3.5" />
+                <span>{{ t("动态策略") }}</span>
               </UiButton>
-              <UiButton v-if="!isPublished" type="button" variant="primary" size="sm" @click="openPublishDialog">
-                <Send class="h-3.5 w-3.5" />
-                {{ t("发布") }}
+              <UiButton
+                type="button"
+                variant="quiet"
+                size="sm"
+                class="hidden lg:inline-flex"
+                @click="diagOpen = !diagOpen"
+              >
+                <PanelRightClose v-if="diagOpen" class="h-3.5 w-3.5" />
+                <PanelRightOpen v-else class="h-3.5 w-3.5" />
+                <span>{{ t("诊断面板") }}</span>
               </UiButton>
-              <UiButton v-else type="button" variant="primary" size="sm" @click="openPublicDialog">
-                <Globe class="h-3.5 w-3.5" />
-                {{ t("规则配置") }}
+            </div>
+
+            <span class="sg-head-sep sg-head-sep--actions" aria-hidden="true" />
+
+            <div class="sg-head-group">
+              <template v-if="!readOnlyMode">
+                <UiButton type="button" variant="quiet" size="sm" :loading="savingDraft" @click="saveDraft">
+                  <Save class="h-3.5 w-3.5" />
+                  <span>{{ isPublished ? t("保存更改") : t("保存草稿") }}</span>
+                </UiButton>
+                <UiButton v-if="!isPublished" type="button" variant="primary" size="sm" @click="openPublishDialog">
+                  <Send class="h-3.5 w-3.5" />
+                  <span>{{ t("发布") }}</span>
+                </UiButton>
+                <UiButton v-else type="button" variant="primary" size="sm" @click="openPublicDialog">
+                  <Globe class="h-3.5 w-3.5" />
+                  <span>{{ t("规则配置") }}</span>
+                </UiButton>
+              </template>
+              <UiButton
+                v-else
+                type="button"
+                variant="primary"
+                size="sm"
+                @click="enterEditMode"
+              >
+                <Pencil class="h-3.5 w-3.5" />
+                <span>{{ t("编辑") }}</span>
               </UiButton>
-            </template>
-            <UiButton v-if="currentRuleId" type="button" variant="quiet" size="sm" :title="t('规则检验')" :aria-label="t('规则检验')" @click="inspectCurrent">
-              <ScanSearch class="h-3.5 w-3.5" />
-            </UiButton>
-            <UiButton v-if="currentRuleId" type="button" variant="quiet" size="sm" :title="t('删除规则')" :aria-label="t('删除规则')" @click="requestDeleteCurrent">
-              <Trash2 class="h-3.5 w-3.5" />
-            </UiButton>
+            </div>
+
+            <div class="sg-head-icons">
+              <button
+                v-if="!readOnlyMode"
+                type="button"
+                class="sg-head-icon-btn"
+                :disabled="workspaceDirty"
+                :title="t('查看模式')"
+                :aria-label="t('查看模式')"
+                @click="enterReadOnly"
+              >
+                <Eye class="h-3.5 w-3.5" />
+              </button>
+              <button
+                v-if="currentRuleId"
+                type="button"
+                class="sg-head-icon-btn"
+                :title="t('规则检验')"
+                :aria-label="t('规则检验')"
+                @click="inspectCurrent"
+              >
+                <ScanSearch class="h-3.5 w-3.5" />
+              </button>
+              <button
+                v-if="currentRuleId"
+                type="button"
+                class="sg-head-icon-btn sg-head-icon-btn--danger"
+                :title="t('删除规则')"
+                :aria-label="t('删除规则')"
+                @click="requestDeleteCurrent"
+              >
+                <Trash2 class="h-3.5 w-3.5" />
+              </button>
+            </div>
           </div>
         </div>
-        <div v-if="!readOnlyMode && (errorsName || savingError)" class="mt-2">
-          <p v-if="errorsName" class="st-field-error text-xs">{{ errorsName }}</p>
-          <p v-if="savingError" class="st-field-error text-xs">{{ savingError }}</p>
+
+        <div
+          v-if="(!readOnlyMode && (errorsName || savingError)) || publicGroups.length || draft.source.label"
+          class="sg-head-meta"
+        >
+          <p v-if="!readOnlyMode && errorsName" class="st-field-error text-xs m-0">{{ errorsName }}</p>
+          <p v-if="!readOnlyMode && savingError" class="st-field-error text-xs m-0">{{ savingError }}</p>
+          <div v-if="publicGroups.length" class="sg-head-meta-row">
+            <Globe class="h-3.5 w-3.5 shrink-0" />
+            <span v-for="group in publicGroups" :key="group" class="st-rule-chip">{{ group }}</span>
+            <span class="mono sg-head-url" :title="publicUrl">{{ publicUrl }}</span>
+            <button type="button" class="sg-head-copy" :title="t('复制规则地址')" :aria-label="t('复制规则地址')" @click="copyCurrentUrl">
+              <Copy class="h-3.5 w-3.5" />
+            </button>
+          </div>
+          <div v-else-if="draft.source.label" class="sg-head-meta-row">
+            <FileText class="h-3.5 w-3.5 shrink-0" />
+            <span class="truncate">{{ draft.source.label }}</span>
+            <span v-if="draft.source.group" class="st-rule-chip">{{ draft.source.group }}</span>
+          </div>
         </div>
-        <div v-if="publicGroups.length" class="mt-2 flex flex-wrap items-center gap-2 text-xs text-ink-3">
-          <Globe class="h-3.5 w-3.5 shrink-0" />
-          <span v-for="group in publicGroups" :key="group" class="st-rule-chip">{{ group }}</span>
-          <span class="mono truncate max-w-[320px]">{{ publicUrl }}</span>
-          <button type="button" class="text-ink-3 hover:text-ink" :aria-label="t('复制规则地址')" @click="copyCurrentUrl">
-            <Copy class="h-3.5 w-3.5" />
-          </button>
-        </div>
-      </section>
+      </header>
 
       <!-- Mobile pane switcher -->
       <div class="sg-mobile-tabs" role="tablist">
@@ -2079,14 +2124,195 @@ onBeforeUnmount(() => {
   font-weight: 600;
 }
 
+.sg-studio-header {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--st-line);
+  border-radius: var(--st-r-xl);
+  background: var(--st-bg);
+  box-shadow: var(--st-shadow-1);
+  overflow: hidden;
+}
+
+.sg-head-main {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 14px;
+  padding: 10px 14px;
+}
+
+.sg-head-identity {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  flex: 1 1 320px;
+}
+
+.sg-back-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+  min-height: 32px;
+  padding: 0 9px;
+  border: 1px solid transparent;
+  border-radius: var(--st-r-md);
+  background: transparent;
+  color: var(--st-ink-2);
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background var(--st-t-fast) var(--st-ease), color var(--st-t-fast) var(--st-ease);
+}
+
+.sg-back-btn:hover {
+  background: var(--st-bg-soft);
+  color: var(--st-ink);
+}
+
+.sg-head-sep {
+  width: 1px;
+  height: 20px;
+  flex-shrink: 0;
+  background: var(--st-line);
+}
+
+.sg-head-title-wrap {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+  flex: 1;
+}
+
+.sg-head-name-input {
+  flex: 1 1 180px;
+  min-width: 140px;
+  max-width: 340px;
+}
+
+.sg-head-title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--st-ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sg-head-badges {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.sg-head-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.sg-head-group {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.sg-head-icons {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.sg-head-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border: 1px solid var(--st-line);
+  border-radius: var(--st-r-md);
+  background: var(--st-bg-soft);
+  color: var(--st-ink-2);
+  cursor: pointer;
+  transition: all var(--st-t-fast) var(--st-ease);
+}
+
+.sg-head-icon-btn:hover:not(:disabled) {
+  border-color: var(--st-line-2);
+  color: var(--st-ink);
+}
+
+.sg-head-icon-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.sg-head-icon-btn--danger:hover:not(:disabled) {
+  border-color: var(--st-danger);
+  background: var(--st-danger-soft);
+  color: var(--st-danger);
+}
+
+.sg-head-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 7px 14px;
+  border-top: 1px solid var(--st-line);
+  background: var(--st-bg-soft);
+  font-size: 11.5px;
+  color: var(--st-ink-3);
+}
+
+.sg-head-meta-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.sg-head-url {
+  max-width: min(440px, 100%);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sg-head-copy {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border: 0;
+  border-radius: var(--st-r-sm);
+  background: transparent;
+  color: var(--st-ink-3);
+  cursor: pointer;
+}
+
+.sg-head-copy:hover {
+  background: var(--st-bg-sink);
+  color: var(--st-ink);
+}
+
 .sg-studio-grid {
   display: grid;
   grid-template-columns: 248px minmax(0, 1fr);
   gap: 12px;
-  align-items: stretch;
+  align-items: start;
   width: 100%;
   min-width: 0;
-  height: clamp(500px, calc(100dvh - 208px), 900px);
 }
 
 .sg-studio-grid.has-diag {
@@ -2094,16 +2320,17 @@ onBeforeUnmount(() => {
 }
 
 .sg-studio-sidebar,
-.sg-studio-center,
 .sg-studio-diag {
   min-width: 0;
-  min-height: 0;
-  height: 100%;
+  position: sticky;
+  top: 12px;
+  max-height: calc(100dvh - 24px);
 }
 
 .sg-studio-center {
   display: flex;
   flex-direction: column;
+  min-width: 0;
 }
 
 .sg-studio-dynamic-mobile {
@@ -2147,33 +2374,29 @@ onBeforeUnmount(() => {
 }
 
 @media (max-width: 1320px) {
-  .sg-studio-grid {
-    height: auto;
-    grid-template-rows: clamp(480px, calc(100dvh - 220px), 840px);
-  }
-
   .sg-studio-grid.has-diag {
     grid-template-columns: 232px minmax(0, 1fr);
-    grid-template-rows: clamp(480px, calc(100dvh - 220px), 840px) auto;
   }
 
   .sg-studio-diag {
     grid-column: 1 / -1;
-    height: auto;
-    max-height: 460px;
+    position: static;
+    max-height: none;
   }
 }
 
 @media (max-width: 1023px) {
+  .sg-head-sep--actions {
+    display: none;
+  }
+
   .sg-mobile-tabs {
     display: grid;
   }
 
   .sg-studio-grid,
   .sg-studio-grid.has-diag {
-    height: auto;
     grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: auto;
   }
 
   .sg-studio-sidebar,
@@ -2181,7 +2404,7 @@ onBeforeUnmount(() => {
   .sg-studio-dynamic-mobile,
   .sg-studio-diag {
     display: none;
-    height: auto;
+    position: static;
     max-height: none;
   }
 
@@ -2192,6 +2415,38 @@ onBeforeUnmount(() => {
     display: flex;
     flex-direction: column;
     min-width: 0;
+  }
+}
+
+@media (max-width: 639px) {
+  .sg-head-main {
+    padding: 10px 12px;
+  }
+
+  .sg-head-identity {
+    flex: 1 1 100%;
+  }
+
+  .sg-head-name-input {
+    max-width: none;
+  }
+
+  .sg-head-actions {
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  .sg-head-icon-btn {
+    width: 34px;
+    height: 34px;
+  }
+
+  .sg-back-label {
+    display: none;
+  }
+
+  .sg-head-sep {
+    display: none;
   }
 }
 </style>

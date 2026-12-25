@@ -570,14 +570,12 @@ function selectFilter(key: GroupFilterKey) {
   flex-direction: column;
   gap: 10px;
   min-width: 0;
-  min-height: 0;
-  height: 100%;
+  max-height: inherit;
   border: 1px solid var(--st-line);
   border-radius: var(--st-r-xl);
   background: var(--st-bg);
   padding: 12px;
   box-shadow: var(--st-shadow-1);
-  overflow: hidden;
 }
 
 .sg-sidebar-head {
@@ -651,10 +649,10 @@ function selectFilter(key: GroupFilterKey) {
 .sg-sidebar-list {
   display: flex;
   flex-direction: column;
-  flex: 1 1 0%;
   gap: 8px;
   overflow-y: auto;
   min-height: 0;
+  scrollbar-width: thin;
   padding-right: 2px;
 }
 

@@ -299,8 +299,7 @@ function pickSample(sample: string) {
   display: flex;
   flex-direction: column;
   min-width: 0;
-  min-height: 0;
-  height: 100%;
+  max-height: inherit;
   border: 1px solid var(--st-line);
   border-radius: var(--st-r-xl);
   background: var(--st-bg);
@@ -419,9 +418,9 @@ function pickSample(sample: string) {
 }
 
 .sg-diag-body {
-  flex: 1 1 0%;
   min-height: 0;
   overflow-y: auto;
+  scrollbar-width: thin;
   padding: 12px;
 }
 

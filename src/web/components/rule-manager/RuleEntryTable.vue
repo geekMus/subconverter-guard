@@ -991,24 +991,24 @@ function handleRestoreAllPresets() {
 .sg-entry-panel {
   display: flex;
   flex-direction: column;
-  flex: 1 1 0%;
   min-width: 0;
-  min-height: 0;
-  height: 100%;
   border: 1px solid var(--st-line);
   border-radius: var(--st-r-xl);
   background: var(--st-bg);
   box-shadow: var(--st-shadow-1);
-  overflow: hidden;
 }
 
 .sg-entry-toolbar {
+  position: sticky;
+  top: 0;
+  z-index: 4;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
-  padding: 12px;
+  padding: 10px 12px;
   border-bottom: 1px solid var(--st-line);
+  border-radius: var(--st-r-xl) var(--st-r-xl) 0 0;
   background: var(--st-bg);
 }
 
@@ -1092,10 +1092,8 @@ function handleRestoreAllPresets() {
 }
 
 .sg-entry-scroll {
-  flex: 1 1 0%;
-  min-height: 0;
-  overflow-y: auto;
   padding: 12px;
+  border-radius: 0 0 var(--st-r-xl) var(--st-r-xl);
 }
 
 .sg-entry-head-row {
