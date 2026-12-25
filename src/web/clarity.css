@@ -1418,20 +1418,26 @@
   border-radius: 6px;
 }
 
-.el-select__suffix > .el-select__clear,
-.el-select__suffix > .el-select__caret.el-select__clear {
+.el-select__suffix > .el-select__caret,
+.el-select__suffix > .el-select__icon,
+.el-select__suffix > .el-select__clear {
   align-self: center;
   flex: none;
-  width: 18px;
-  height: 18px;
-  min-height: 18px;
-  max-height: 18px;
-  margin: 0 4px 0 0;
+  width: 28px;
+  height: 28px;
+  min-height: 28px;
+  max-height: 28px;
+  margin: 0;
+  border-radius: 8px;
+}
+
+.el-select__suffix > .el-select__clear {
+  margin-right: 4px;
   border-radius: 50%;
 }
 
-.el-select__suffix > .el-select__clear .el-icon,
-.el-select__suffix > .el-select__caret.el-select__clear svg {
+.el-select__suffix > .el-select__caret svg,
+.el-select__suffix > .el-select__icon svg {
   width: 14px;
   height: 14px;
 }

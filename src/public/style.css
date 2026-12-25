@@ -1206,20 +1206,26 @@ html.pub-textarea-resizing body {
   border-radius: 8px;
 }
 
-.pub-field .el-select__suffix > .el-select__clear,
-.pub-field .el-select__suffix > .el-select__caret.el-select__clear {
+.pub-field .el-select__suffix > .el-select__caret,
+.pub-field .el-select__suffix > .el-select__icon,
+.pub-field .el-select__suffix > .el-select__clear {
   align-self: center;
   flex: none;
-  width: 18px;
-  height: 18px;
-  min-height: 18px;
-  max-height: 18px;
-  margin: 0 4px 0 0;
+  width: 28px;
+  height: 28px;
+  min-height: 28px;
+  max-height: 28px;
+  margin: 0;
+  border-radius: 8px;
+}
+
+.pub-field .el-select__suffix > .el-select__clear {
+  margin-right: 4px;
   border-radius: 50%;
 }
 
-.pub-field .el-select__suffix > .el-select__clear .el-icon,
-.pub-field .el-select__suffix > .el-select__caret.el-select__clear svg {
+.pub-field .el-select__suffix > .el-select__caret svg,
+.pub-field .el-select__suffix > .el-select__icon svg {
   width: 14px;
   height: 14px;
 }
