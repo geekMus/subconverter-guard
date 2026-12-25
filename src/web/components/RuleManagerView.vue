@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { t } from "@shared/i18n";
+import { localeTag, t } from "@shared/i18n";
 import { stableSerialize } from "../composables/useDraft";
 import type {
   DynamicRule,
@@ -21,12 +21,17 @@ import type {
 } from "@shared/types";
 import {
   ArrowLeft,
+  Check,
   CheckCircle2,
+  CircleAlert,
+  Clock,
   Copy,
   Eye,
   FileText,
   Globe,
+  Link2,
   Lock,
+  MoreHorizontal,
   PanelRightClose,
   PanelRightOpen,
   Pencil,
@@ -39,10 +44,14 @@ import {
   Send,
   Sparkles,
   Trash2,
+  X,
 } from "lucide-vue-next";
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 import { api } from "../api";
-import { formatTime } from "../format";
+import { copyToClipboard } from "../clipboard";
+import { useCopyFeedback } from "../composables/useCopyFeedback";
+import { formatFullTime, formatTime } from "../format";
+import { POPUP_OFFSET } from "../popupOffset";
 import { planGroupRemoval, type GroupRemovalStrategy } from "../ruleGroups";
 import { ruleStatusLabel } from "../ruleCenterUi";
 import {
@@ -63,6 +72,7 @@ import RuleGroupSidebar, { type GroupFilterKey } from "./rule-manager/RuleGroupS
 import RuleInspectReportDialog from "./rule-inspect/RuleInspectReportDialog.vue";
 import ConfirmDialog from "./ui/ConfirmDialog.vue";
 import DraftSaveBar from "./ui/DraftSaveBar.vue";
+import EmptyState from "./ui/EmptyState.vue";
 import UiButton from "./ui/UiButton.vue";
 import UiDialog from "./ui/UiDialog.vue";
 import UiPageLoading from "./ui/UiPageLoading.vue";
@@ -116,8 +126,11 @@ const loadingRules = ref(true);
 const rulesLoaded = ref(false);
 const rulesError = ref("");
 const ruleQuery = ref("");
-const ruleFilter = ref<"all" | "published" | "draft">("all");
+const ruleFilter = ref<string>("all");
+const exposureFilter = ref<string>("all");
+const ruleSort = ref<string>("updated");
 const defaultRuleGroup = ref("");
+const { isCopied, markCopied } = useCopyFeedback();
 
 const libraryStats = computed(() => {
   const published = rules.value.filter((rule) => rule.status === "published").length;
@@ -126,17 +139,76 @@ const libraryStats = computed(() => {
   return { total: rules.value.length, published, draft: draftCount, exposed };
 });
 
+const statusFilterOptions = computed(() => [
+  { value: "all", label: t("全部"), count: libraryStats.value.total },
+  { value: "published", label: t("已发布"), count: libraryStats.value.published },
+  { value: "draft", label: t("草稿"), count: libraryStats.value.draft },
+]);
+
+const exposureFilterOptions = computed(() => [
+  { value: "all", label: t("全部可见性") },
+  { value: "exposed", label: t("已加入规则配置") },
+  { value: "unexposed", label: t("未加入规则配置") },
+]);
+
+const sortOptions = computed(() => [
+  { value: "updated", label: t("最近更新") },
+  { value: "entries", label: t("规则条目最多") },
+  { value: "name", label: t("名称排序") },
+]);
+
 const filteredRules = computed(() => {
   const query = ruleQuery.value.trim().toLowerCase();
-  return rules.value.filter((rule) => {
-    if (ruleFilter.value !== "all" && rule.status !== ruleFilter.value) return false;
+  const list = rules.value.filter((rule) => {
+    if (ruleFilter.value === "published" && rule.status !== "published") return false;
+    if (ruleFilter.value === "draft" && rule.status === "published") return false;
+    if (exposureFilter.value === "exposed" && rule.publicGroups.length === 0) return false;
+    if (exposureFilter.value === "unexposed" && rule.publicGroups.length > 0) return false;
     if (!query) return true;
-    const haystack = [rule.name, rule.description, rule.source.label, rule.source.group, rule.source.url]
+    const haystack = [
+      rule.name,
+      rule.description,
+      rule.source.label,
+      rule.source.group,
+      rule.source.url,
+      rule.publicUrl,
+      ...rule.publicGroups,
+    ]
       .join(" ")
       .toLowerCase();
     return haystack.includes(query);
   });
+  const sorted = [...list];
+  sorted.sort((a, b) => {
+    if (ruleSort.value === "name") return a.name.localeCompare(b.name, localeTag());
+    if (ruleSort.value === "entries") {
+      const diff = b.stats.enabledEntries - a.stats.enabledEntries;
+      if (diff !== 0) return diff;
+      return b.updatedAt - a.updatedAt || a.name.localeCompare(b.name, localeTag());
+    }
+    return b.updatedAt - a.updatedAt || a.name.localeCompare(b.name, localeTag());
+  });
+  return sorted;
 });
+
+const hasActiveFilters = computed(
+  () =>
+    ruleQuery.value.trim().length > 0 ||
+    ruleFilter.value !== "all" ||
+    exposureFilter.value !== "all" ||
+    ruleSort.value !== "updated",
+);
+
+function clearFilters() {
+  ruleQuery.value = "";
+  ruleFilter.value = "all";
+  exposureFilter.value = "all";
+  ruleSort.value = "updated";
+}
+
+const activeStatusIndex = computed(() =>
+  Math.max(0, statusFilterOptions.value.findIndex((option) => option.value === ruleFilter.value)),
+);
 
 async function loadRules() {
   loadingRules.value = true;
@@ -146,7 +218,11 @@ async function loadRules() {
     rules.value = Array.isArray(result.rules) ? result.rules : [];
     rulesLoaded.value = true;
   } catch (err) {
-    rulesError.value = err instanceof Error ? err.message : t("未知错误");
+    const message = err instanceof Error ? err.message : t("未知错误");
+    rulesError.value = message;
+    if (rulesLoaded.value) {
+      emit("notify", t("刷新规则失败：{error}", { error: message }), "err");
+    }
   } finally {
     loadingRules.value = false;
   }
@@ -166,33 +242,28 @@ function statusBadgeClass(status: string): string {
   return status === "published" ? "st-rule-badge--ok" : "st-rule-badge--draft";
 }
 
-async function copyText(text: string) {
+function ruleCopyKey(rule: RuleSummary): string {
+  return `rule-url:${rule.id}`;
+}
+
+function rulePathLabel(url: string): string {
   try {
-    if (navigator.clipboard && window.isSecureContext) {
-      await navigator.clipboard.writeText(text);
-      return true;
-    }
+    const parsed = new URL(url, window.location.origin);
+    return `${parsed.pathname}${parsed.search}`;
   } catch {
-    // fallback
-  }
-  try {
-    const textarea = document.createElement("textarea");
-    textarea.value = text;
-    textarea.style.position = "fixed";
-    textarea.style.opacity = "0";
-    document.body.appendChild(textarea);
-    textarea.select();
-    const ok = document.execCommand("copy");
-    document.body.removeChild(textarea);
-    return ok;
-  } catch {
-    return false;
+    return url;
   }
 }
 
 async function copyRuleUrl(rule: RuleSummary) {
-  const ok = await copyText(rule.publicUrl);
-  emit("notify", ok ? t("已复制规则地址") : t("复制失败，请手动复制"), ok ? "ok" : "err");
+  if (!rule.publicUrl) return;
+  try {
+    await copyToClipboard(rule.publicUrl);
+    markCopied(ruleCopyKey(rule));
+    emit("notify", t("已复制规则地址"), "ok");
+  } catch {
+    emit("notify", t("复制失败，请手动复制"), "err");
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -750,8 +821,12 @@ async function copyRenderedIni() {
     await fetchPreview();
   }
   if (!preview.value?.renderedIni) return;
-  const ok = await copyText(preview.value.renderedIni);
-  emit("notify", ok ? t("已复制 INI 内容") : t("复制失败，请手动复制"), ok ? "ok" : "err");
+  try {
+    await copyToClipboard(preview.value.renderedIni);
+    emit("notify", t("已复制 INI 内容"), "ok");
+  } catch {
+    emit("notify", t("复制失败，请手动复制"), "err");
+  }
 }
 
 watch(
@@ -1125,9 +1200,18 @@ const publicDialogOpen = ref(false);
 const publicError = ref("");
 const publicSaving = ref(false);
 const publicForm = reactive({ group: "", customGroup: "" });
+const publicDialogRule = ref<{ id: string; publicGroups: string[]; publicUrl: string } | null>(null);
+
+const publicDialogUrl = computed(() => publicDialogRule.value?.publicUrl ?? "");
+const publicDialogGroups = computed(() => publicDialogRule.value?.publicGroups ?? []);
 
 async function openPublicDialog() {
   if (!currentRuleId.value || !isPublished.value) return;
+  publicDialogRule.value = {
+    id: currentRuleId.value,
+    publicGroups: [...publicGroups.value],
+    publicUrl: publicUrl.value,
+  };
   publicError.value = "";
   await Promise.all([loadPublicGroups(), loadDefaultGroup()]);
   const current = publicGroups.value[0] || defaultRuleGroup.value || publicGroupNames.value[0] || "";
@@ -1136,8 +1220,25 @@ async function openPublicDialog() {
   publicDialogOpen.value = true;
 }
 
+async function openRulePublicDialog(rule: RuleSummary) {
+  if (rule.status !== "published") return;
+  publicDialogRule.value = {
+    id: rule.id,
+    publicGroups: [...rule.publicGroups],
+    publicUrl: rule.publicUrl,
+  };
+  publicError.value = "";
+  await Promise.all([loadPublicGroups(), loadDefaultGroup()]);
+  const current =
+    rule.publicGroups[0] || defaultRuleGroup.value || publicGroupNames.value[0] || "";
+  publicForm.group = current || publicGroupCustomValue;
+  publicForm.customGroup = "";
+  publicDialogOpen.value = true;
+}
+
 async function savePublicConfig() {
-  if (publicSaving.value || !currentRuleId.value) return;
+  const target = publicDialogRule.value;
+  if (publicSaving.value || !target) return;
   publicError.value = "";
   const group =
     publicForm.group === publicGroupCustomValue
@@ -1149,8 +1250,10 @@ async function savePublicConfig() {
   }
   publicSaving.value = true;
   try {
-    const detail = await api.addRulePublicConfig(currentRuleId.value, { group });
-    setDetail(detail);
+    const detail = await api.addRulePublicConfig(target.id, { group });
+    if (view.value === "workspace" && currentRuleId.value === target.id) setDetail(detail);
+    target.publicGroups = [...(detail.publicGroups ?? [])];
+    target.publicUrl = detail.publicUrl ?? "";
     publicDialogOpen.value = false;
     emit("notify", t("已更新规则配置分组"), "ok");
     void loadRules();
@@ -1162,12 +1265,14 @@ async function savePublicConfig() {
 }
 
 async function removeFromPublicConfig() {
-  if (publicSaving.value || !currentRuleId.value) return;
+  const target = publicDialogRule.value;
+  if (publicSaving.value || !target) return;
   publicError.value = "";
   publicSaving.value = true;
   try {
-    await api.removeRulePublicConfig(currentRuleId.value);
-    publicGroups.value = [];
+    await api.removeRulePublicConfig(target.id);
+    if (view.value === "workspace" && currentRuleId.value === target.id) publicGroups.value = [];
+    target.publicGroups = [];
     publicDialogOpen.value = false;
     emit("notify", t("已从规则配置移除"), "ok");
     void loadRules();
@@ -1296,8 +1401,12 @@ function requestDeleteCurrent() {
 
 async function copyCurrentUrl() {
   if (!publicUrl.value) return;
-  const ok = await copyText(publicUrl.value);
-  emit("notify", ok ? t("已复制规则地址") : t("复制失败，请手动复制"), ok ? "ok" : "err");
+  try {
+    await copyToClipboard(publicUrl.value);
+    emit("notify", t("已复制规则地址"), "ok");
+  } catch {
+    emit("notify", t("复制失败，请手动复制"), "err");
+  }
 }
 
 const inspectReport = ref<RuleInspection | null>(null);
@@ -1328,6 +1437,26 @@ async function inspectCurrent() {
     emit("notify", t("规则检验失败：{error}", { error: message }), "err");
   } finally {
     inspectingKey.value = "";
+  }
+}
+
+function handleRuleCommand(command: string | number | object, rule: RuleSummary) {
+  switch (String(command)) {
+    case "readonly":
+      void openRule(rule, true);
+      break;
+    case "public-config":
+      void openRulePublicDialog(rule);
+      break;
+    case "copy":
+      void copyRuleUrl(rule);
+      break;
+    case "reset":
+      requestRestorePreset();
+      break;
+    case "delete":
+      requestDeleteRule(rule);
+      break;
   }
 }
 
@@ -1428,28 +1557,28 @@ onBeforeUnmount(() => {
       </section>
 
       <div class="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <div class="st-card flex items-center gap-3 p-3.5">
+        <div class="st-card sg-lib-stat">
           <span class="st-head-icon st-head-icon--blue"><FileText class="h-3.5 w-3.5" /></span>
           <div class="min-w-0">
             <p class="text-[11px] text-ink-3">{{ t("规则总数") }}</p>
             <p class="mono text-[18px] font-semibold leading-tight text-ink">{{ libraryStats.total }}</p>
           </div>
         </div>
-        <div class="st-card flex items-center gap-3 p-3.5">
+        <div class="st-card sg-lib-stat">
           <span class="st-head-icon st-head-icon--green"><CheckCircle2 class="h-3.5 w-3.5" /></span>
           <div class="min-w-0">
             <p class="text-[11px] text-ink-3">{{ t("已发布") }}</p>
             <p class="mono text-[18px] font-semibold leading-tight text-ink">{{ libraryStats.published }}</p>
           </div>
         </div>
-        <div class="st-card flex items-center gap-3 p-3.5">
+        <div class="st-card sg-lib-stat">
           <span class="st-head-icon st-head-icon--amber"><Pencil class="h-3.5 w-3.5" /></span>
           <div class="min-w-0">
             <p class="text-[11px] text-ink-3">{{ t("草稿") }}</p>
             <p class="mono text-[18px] font-semibold leading-tight text-ink">{{ libraryStats.draft }}</p>
           </div>
         </div>
-        <div class="st-card flex items-center gap-3 p-3.5">
+        <div class="st-card sg-lib-stat">
           <span class="st-head-icon st-head-icon--teal"><Globe class="h-3.5 w-3.5" /></span>
           <div class="min-w-0">
             <p class="text-[11px] text-ink-3">{{ t("已加入规则配置") }}</p>
@@ -1458,9 +1587,9 @@ onBeforeUnmount(() => {
         </div>
       </div>
 
-      <section class="st-card space-y-3 p-3.5">
-        <div class="sg-lib-toolbar">
-          <div class="sg-lib-search-row">
+      <section class="st-card sg-lib-card">
+        <div class="sg-lib-toolbar-wrap">
+          <div class="sg-lib-toolbar">
             <div class="sg-lib-search">
               <el-input
                 v-model="ruleQuery"
@@ -1473,177 +1602,269 @@ onBeforeUnmount(() => {
                 </template>
               </el-input>
             </div>
+            <div class="sg-lib-controls">
+              <UiSelect
+                v-model="exposureFilter"
+                :options="exposureFilterOptions"
+                :aria-label="t('按可见性筛选')"
+                class="sg-lib-select sg-lib-select--exposure"
+              />
+              <UiSelect
+                v-model="ruleSort"
+                :options="sortOptions"
+                :aria-label="t('排序方式')"
+                class="sg-lib-select sg-lib-select--sort"
+              />
+            </div>
             <UiButton
               type="button"
               variant="quiet"
               size="sm"
               class="sg-lib-refresh"
+              :disabled="loadingRules"
               :title="t('刷新')"
               :aria-label="t('刷新')"
-              :loading="loadingRules"
               @click="loadRules"
             >
-              <RefreshCw class="h-3.5 w-3.5" />
-              <span class="hidden sm:inline">{{ t("刷新") }}</span>
+              <RefreshCw class="h-3.5 w-3.5" :class="{ 'animate-spin': loadingRules }" />
+              <span class="sg-lib-refresh-label">{{ t("刷新") }}</span>
             </UiButton>
           </div>
-          <div class="sg-lib-filters">
-            <UiButton
-              type="button"
-              :variant="ruleFilter === 'all' ? 'primary' : 'quiet'"
-              size="sm"
-              @click="ruleFilter = 'all'"
-            >
-              {{ t("全部") }}
-            </UiButton>
-            <UiButton
-              type="button"
-              :variant="ruleFilter === 'published' ? 'primary' : 'quiet'"
-              size="sm"
-              @click="ruleFilter = 'published'"
-            >
-              {{ t("已发布") }}
-            </UiButton>
-            <UiButton
-              type="button"
-              :variant="ruleFilter === 'draft' ? 'primary' : 'quiet'"
-              size="sm"
-              @click="ruleFilter = 'draft'"
-            >
-              {{ t("草稿") }}
+          <div v-if="rulesError && rulesLoaded" class="sg-lib-alert">
+            <el-alert
+              :title="t('刷新规则失败：{error}', { error: rulesError })"
+              type="error"
+              :closable="false"
+              show-icon
+            />
+            <UiButton type="button" variant="ghost" size="sm" @click="loadRules">
+              {{ t("重试") }}
             </UiButton>
           </div>
         </div>
 
-        <UiPageLoading v-if="loadingRules && !rulesLoaded" :label="t('正在加载规则...')" />
-        <div v-else-if="rulesError && !rulesLoaded" class="flex flex-col items-center gap-3 py-12 text-center">
-          <p class="text-sm font-medium text-danger">{{ t("加载规则失败：{error}", { error: rulesError }) }}</p>
-          <UiButton type="button" variant="quiet" size="sm" @click="loadRules">{{ t("重新加载") }}</UiButton>
-        </div>
-        <div
-          v-else-if="!rules.length"
-          class="flex flex-col items-center gap-3 rounded-card border border-dashed border-line px-4 py-12 text-center"
-        >
-          <span class="st-head-icon st-head-icon--blue"><FileText class="h-4 w-4" /></span>
-          <div>
-            <p class="text-sm font-medium text-ink">{{ t("还没有规则") }}</p>
-            <p class="mt-1 text-xs text-ink-3">
-              {{ t("从规则配置中选择一个规则来源，或填写外部规则地址，编辑并发布属于你的 Subgate 规则。") }}
-            </p>
-          </div>
-          <div class="flex flex-wrap items-center justify-center gap-2">
-            <UiButton type="button" variant="primary" size="sm" @click="openSourcePicker">
-              <Plus class="h-3.5 w-3.5" />
-              {{ t("从来源新建规则") }}
-            </UiButton>
-            <UiButton type="button" variant="quiet" size="sm" :loading="restoringPreset" @click="requestRestorePreset">
-              <RotateCcw class="h-3.5 w-3.5" />
-              {{ t("恢复预设规则") }}
-            </UiButton>
-          </div>
-        </div>
-        <div
-          v-else-if="!filteredRules.length"
-          class="rounded-card border border-dashed border-line px-4 py-10 text-center text-sm text-ink-3"
-        >
-          {{ t("没有匹配当前筛选条件的规则") }}
-        </div>
-        <div v-else class="space-y-2.5">
-          <article v-for="rule in filteredRules" :key="rule.id" class="st-rule-card">
-            <div class="st-rule-card-main">
-              <div class="flex flex-wrap items-center gap-2">
-                <h3 class="st-rule-name">{{ rule.name }}</h3>
-                <span v-if="rule.id === PRESET_RULE_ID" class="st-rule-badge st-rule-badge--inline">
-                  {{ t("预设") }}
-                </span>
-                <span class="st-rule-badge" :class="statusBadgeClass(rule.status)">
-                  {{ ruleStatusLabel(rule.status) }}
-                </span>
-                <span v-if="rule.publicGroups.length" class="st-rule-badge st-rule-badge--public">
-                  {{ t("已加入规则配置") }} · {{ rule.publicGroups.join(" / ") }}
-                </span>
-                <span v-else class="st-rule-badge st-rule-badge--muted">
-                  {{ t("未加入规则配置") }}
-                </span>
-              </div>
-              <p v-if="rule.description" class="st-rule-desc">{{ rule.description }}</p>
-              <p class="st-rule-meta">
-                {{ rule.source.label || t("手动内容") }}
-                <template v-if="rule.source.group"> · {{ rule.source.group }}</template>
-                · {{ t("更新于 {time}", { time: formatTime(rule.updatedAt) }) }}
-              </p>
-              <div class="st-rule-chips">
-                <span class="st-rule-chip">{{ t("规则条目 {count}", { count: rule.stats.enabledEntries }) }}</span>
-                <span class="st-rule-chip">{{ t("策略组 {count}", { count: rule.stats.groupCount }) }}</span>
-                <span v-if="rule.stats.extraRules" class="st-rule-chip">
-                  {{ t("动态追加 {count}", { count: rule.stats.extraRules }) }}
-                </span>
-              </div>
+          <div class="sg-lib-tabs-row">
+            <div class="sg-lib-tabs" role="tablist" :aria-label="t('规则状态筛选')">
+              <button
+                v-for="tab in statusFilterOptions"
+                :key="tab.value"
+                type="button"
+                role="tab"
+                class="sg-lib-tab"
+                :class="{ 'is-active': ruleFilter === tab.value }"
+                :aria-selected="ruleFilter === tab.value"
+                @click="ruleFilter = tab.value"
+              >
+                {{ tab.label }}
+                <span class="sg-lib-tab__count">{{ tab.count }}</span>
+              </button>
+              <span
+                class="sg-lib-tabs__indicator"
+                :style="{ transform: `translateX(${activeStatusIndex * 100}%)` }"
+                aria-hidden="true"
+              />
             </div>
-            <div class="st-rule-actions">
-              <UiButton type="button" variant="primary" size="sm" @click="openRule(rule, false)">
-                <Pencil class="h-3.5 w-3.5" />
-                {{ t("编辑") }}
-              </UiButton>
-              <UiButton
-                type="button"
-                variant="quiet"
-                size="sm"
-                :loading="inspectingKey === rule.id"
-                :disabled="Boolean(inspectingKey) && inspectingKey !== rule.id"
-                @click="inspectRule(rule)"
-              >
-                <ScanSearch class="h-3.5 w-3.5" />
-                {{ t("检验") }}
-              </UiButton>
-              <UiButton
-                v-if="rule.status !== 'published'"
-                type="button"
-                variant="quiet"
-                size="sm"
-                @click="openRuleForPublish(rule)"
-              >
-                <Send class="h-3.5 w-3.5" />
-                {{ t("发布") }}
-              </UiButton>
-              <UiButton
-                v-if="rule.publicUrl"
-                type="button"
-                variant="quiet"
-                size="sm"
-                :title="t('复制规则地址')"
-                :aria-label="t('复制规则地址')"
-                @click="copyRuleUrl(rule)"
-              >
-                <Copy class="h-3.5 w-3.5" />
-                <span>{{ t("复制地址") }}</span>
-              </UiButton>
-              <UiButton
-                v-if="rule.id === PRESET_RULE_ID"
-                type="button"
-                variant="quiet"
-                size="sm"
-                :disabled="!rule.presetModified"
-                :loading="restoringPreset"
-                :title="rule.presetModified ? t('重置预设') : t('当前已是默认预设，无需重置')"
-                @click="requestRestorePreset"
-              >
-                <RotateCcw class="h-3.5 w-3.5" />
-                <span>{{ t("重置预设") }}</span>
-              </UiButton>
-              <UiButton
-                type="button"
-                variant="danger-quiet"
-                size="sm"
-                :title="t('删除规则')"
-                :aria-label="t('删除规则')"
-                @click="requestDeleteRule(rule)"
-              >
-                <Trash2 class="h-3.5 w-3.5" />
-                <span>{{ t("删除") }}</span>
+            <div v-if="hasActiveFilters" class="sg-lib-filter-status">
+              <span class="mono tabular-nums">
+                {{ t("显示 {shown} / {total} 条规则", { shown: filteredRules.length, total: rules.length }) }}
+              </span>
+              <UiButton type="button" variant="ghost" size="sm" @click="clearFilters">
+                <X class="h-3.5 w-3.5" />
+                {{ t("清空筛选") }}
               </UiButton>
             </div>
-          </article>
+          </div>
+
+        <div class="sg-lib-body">
+          <UiPageLoading v-if="loadingRules && !rulesLoaded" :label="t('正在加载规则...')" />
+          <EmptyState
+            v-else-if="rulesError && !rulesLoaded"
+            :icon="CircleAlert"
+            :title="t('加载规则失败')"
+            :description="rulesError"
+          >
+            <template #action>
+              <UiButton type="button" variant="quiet" size="sm" @click="loadRules">
+                {{ t("重新加载") }}
+              </UiButton>
+            </template>
+          </EmptyState>
+          <EmptyState
+            v-else-if="!rules.length"
+            :icon="FileText"
+            :title="t('还没有规则')"
+            :description="t('从规则配置中选择一个规则来源，或填写外部规则地址，编辑并发布属于你的 Subgate 规则。')"
+          >
+            <template #action>
+              <div class="flex flex-wrap items-center justify-center gap-2">
+                <UiButton type="button" variant="primary" size="sm" @click="openSourcePicker">
+                  <Plus class="h-3.5 w-3.5" />
+                  {{ t("从来源新建规则") }}
+                </UiButton>
+                <UiButton type="button" variant="quiet" size="sm" :loading="restoringPreset" @click="requestRestorePreset">
+                  <RotateCcw class="h-3.5 w-3.5" />
+                  {{ t("恢复预设规则") }}
+                </UiButton>
+              </div>
+            </template>
+          </EmptyState>
+          <EmptyState
+            v-else-if="!filteredRules.length"
+            :icon="Search"
+            :title="t('没有匹配当前筛选条件的规则')"
+            :description="t('尝试调整关键词、状态或公开配置筛选条件。')"
+          >
+            <template #action>
+              <UiButton type="button" variant="quiet" size="sm" @click="clearFilters">
+                <X class="h-3.5 w-3.5" />
+                {{ t("清空筛选") }}
+              </UiButton>
+            </template>
+          </EmptyState>
+          <ul v-else class="sg-rule-list" role="list">
+            <li v-for="rule in filteredRules" :key="rule.id" class="sg-rule-row">
+              <div class="sg-rule-main">
+                <div class="sg-rule-head">
+                  <span
+                    class="st-head-icon"
+                    :class="rule.status === 'published' ? 'st-head-icon--blue' : 'st-head-icon--amber'"
+                    aria-hidden="true"
+                  >
+                    <FileText v-if="rule.status === 'published'" class="h-3.5 w-3.5" />
+                    <Pencil v-else class="h-3.5 w-3.5" />
+                  </span>
+                  <button type="button" class="sg-rule-name-btn" @click="openRule(rule, false)">
+                    {{ rule.name }}
+                  </button>
+                  <el-tag
+                    class="st-pill st-pill--dot"
+                    :class="rule.status === 'published' ? 'st-pill--ok' : ''"
+                  >
+                    {{ ruleStatusLabel(rule.status) }}
+                  </el-tag>
+                  <el-tag v-if="rule.id === PRESET_RULE_ID" class="st-pill st-pill--accent">
+                    {{ t("预设") }}
+                  </el-tag>
+                </div>
+                <p v-if="rule.description.trim()" class="sg-rule-desc" :title="rule.description">
+                  {{ rule.description }}
+                </p>
+                <div class="sg-rule-meta">
+                  <el-tag v-if="rule.publicGroups.length" class="st-pill st-pill--accent st-pill--compact">
+                    <Globe class="h-3 w-3" aria-hidden="true" />
+                    {{ t("规则配置") }} · {{ rule.publicGroups.join(" / ") }}
+                  </el-tag>
+                  <span v-else class="sg-rule-meta-item">
+                    <Globe class="h-3 w-3" aria-hidden="true" />
+                    {{ t("未加入规则配置") }}
+                  </span>
+                  <span class="sg-rule-meta-item">
+                    <FileText class="h-3 w-3" aria-hidden="true" />
+                    {{ rule.source.label || t("手动内容") }}
+                    <template v-if="rule.source.group"> / {{ rule.source.group }}</template>
+                  </span>
+                  <span class="sg-rule-meta-item" :title="formatFullTime(rule.updatedAt)">
+                    <Clock class="h-3 w-3" aria-hidden="true" />
+                    {{ t("更新于 {time}", { time: formatTime(rule.updatedAt) }) }}
+                  </span>
+                </div>
+                <div class="sg-rule-foot">
+                  <div class="sg-rule-metrics">
+                    <span class="sg-rule-metric">
+                      <strong>
+                        {{ rule.stats.enabledEntries }}<template v-if="rule.stats.entryCount > rule.stats.enabledEntries"> / {{ rule.stats.entryCount }}</template>
+                      </strong>
+                      <span>{{ t("规则条目") }}</span>
+                    </span>
+                    <span class="sg-rule-metric">
+                      <strong>{{ rule.stats.groupCount }}</strong>
+                      <span>{{ t("策略组") }}</span>
+                    </span>
+                    <span v-if="rule.stats.extraRules" class="sg-rule-metric">
+                      <strong>{{ rule.stats.extraRules }}</strong>
+                      <span>{{ t("动态追加") }}</span>
+                    </span>
+                  </div>
+                  <button
+                    v-if="rule.publicUrl"
+                    type="button"
+                    class="sg-rule-url-link"
+                    :class="{ 'is-copied': isCopied(ruleCopyKey(rule)) }"
+                    :title="t('点击复制规则地址：{url}', { url: rule.publicUrl })"
+                    @click="copyRuleUrl(rule)"
+                  >
+                    <Link2 class="h-3 w-3" aria-hidden="true" />
+                    <span class="mono">{{ rulePathLabel(rule.publicUrl) }}</span>
+                    <Check v-if="isCopied(ruleCopyKey(rule))" class="h-3 w-3" aria-hidden="true" />
+                    <Copy v-else class="h-3 w-3" aria-hidden="true" />
+                  </button>
+                </div>
+              </div>
+              <div class="sg-rule-actions">
+                <UiButton type="button" variant="primary" size="sm" @click="openRule(rule, false)">
+                  <Pencil class="h-3.5 w-3.5" />
+                  {{ t("编辑") }}
+                </UiButton>
+                <UiButton
+                  type="button"
+                  variant="quiet"
+                  size="sm"
+                  :loading="inspectingKey === rule.id"
+                  :disabled="Boolean(inspectingKey) && inspectingKey !== rule.id"
+                  @click="inspectRule(rule)"
+                >
+                  <ScanSearch class="h-3.5 w-3.5" />
+                  {{ t("检验") }}
+                </UiButton>
+                <UiButton
+                  v-if="rule.status !== 'published'"
+                  type="button"
+                  variant="soft"
+                  size="sm"
+                  @click="openRuleForPublish(rule)"
+                >
+                  <Send class="h-3.5 w-3.5" />
+                  {{ t("发布") }}
+                </UiButton>
+                <el-dropdown
+                  trigger="click"
+                  placement="bottom-end"
+                  :popper-options="{ modifiers: [{ name: 'offset', options: { offset: [0, POPUP_OFFSET] } }] }"
+                  @command="handleRuleCommand($event, rule)"
+                >
+                  <UiButton
+                    type="button"
+                    variant="quiet"
+                    size="sm"
+                    :title="t('更多操作')"
+                    :aria-label="t('更多操作')"
+                  >
+                    <MoreHorizontal class="h-3.5 w-3.5" />
+                    {{ t("更多") }}
+                  </UiButton>
+                  <template #dropdown>
+                    <el-dropdown-menu>
+                      <el-dropdown-item command="readonly">
+                        <span class="sg-rule-menu-item"><Eye class="h-3.5 w-3.5" />{{ t("只读查看") }}</span>
+                      </el-dropdown-item>
+                      <el-dropdown-item v-if="rule.status === 'published' && rule.publicUrl" command="public-config">
+                        <span class="sg-rule-menu-item"><Globe class="h-3.5 w-3.5" />{{ t("规则配置分组") }}</span>
+                      </el-dropdown-item>
+                      <el-dropdown-item v-if="rule.publicUrl" command="copy">
+                        <span class="sg-rule-menu-item"><Copy class="h-3.5 w-3.5" />{{ t("复制地址") }}</span>
+                      </el-dropdown-item>
+                      <el-dropdown-item v-if="rule.id === PRESET_RULE_ID" command="reset" :disabled="!rule.presetModified">
+                        <span class="sg-rule-menu-item"><RotateCcw class="h-3.5 w-3.5" />{{ t("重置预设") }}</span>
+                      </el-dropdown-item>
+                      <el-dropdown-item divided command="delete">
+                        <span class="sg-rule-menu-item text-danger"><Trash2 class="h-3.5 w-3.5" />{{ t("删除规则") }}</span>
+                      </el-dropdown-item>
+                    </el-dropdown-menu>
+                  </template>
+                </el-dropdown>
+              </div>
+            </li>
+          </ul>
         </div>
       </section>
     </template>
@@ -2068,7 +2289,7 @@ onBeforeUnmount(() => {
       <div class="space-y-3">
         <el-alert v-if="publicError" :title="publicError" type="error" :closable="false" show-icon />
         <div class="break-all rounded-field border border-line bg-soft px-3 py-2 text-xs text-ink-3">
-          <span class="mono">{{ publicUrl }}</span>
+          <span class="mono">{{ publicDialogUrl }}</span>
         </div>
         <div>
           <label class="st-label">{{ t("规则配置分组") }}</label>
@@ -2083,7 +2304,7 @@ onBeforeUnmount(() => {
         </div>
       </div>
       <template #footer>
-        <UiButton v-if="publicGroups.length" type="button" variant="quiet" size="sm" :disabled="publicSaving" @click="removeFromPublicConfig">
+        <UiButton v-if="publicDialogGroups.length" type="button" variant="quiet" size="sm" :disabled="publicSaving" @click="removeFromPublicConfig">
           <Trash2 class="h-3.5 w-3.5" />
           {{ t("移出规则配置") }}
         </UiButton>
@@ -2092,7 +2313,7 @@ onBeforeUnmount(() => {
         </UiButton>
         <UiButton type="button" variant="primary" size="sm" :loading="publicSaving" @click="savePublicConfig">
           <Save class="h-3.5 w-3.5" />
-          {{ publicGroups.length ? t("更新规则配置") : t("加入规则配置") }}
+          {{ publicDialogGroups.length ? t("更新规则配置") : t("加入规则配置") }}
         </UiButton>
       </template>
     </UiDialog>
@@ -2164,49 +2385,6 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-.st-rule-card {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  border: 1px solid var(--st-line);
-  border-radius: var(--st-r-xl);
-  background: var(--st-bg);
-  padding: 14px;
-  box-shadow: var(--st-shadow-1);
-}
-
-.st-rule-card-main {
-  min-width: 0;
-  flex: 1 1 280px;
-}
-
-.st-rule-name {
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--st-ink);
-}
-
-.st-rule-desc {
-  margin-top: 4px;
-  font-size: 12px;
-  color: var(--st-ink-2);
-}
-
-.st-rule-meta {
-  margin-top: 4px;
-  font-size: 11px;
-  color: var(--st-ink-3);
-}
-
-.st-rule-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin-top: 8px;
-}
-
 .st-rule-chip {
   display: inline-flex;
   align-items: center;
@@ -2247,11 +2425,16 @@ onBeforeUnmount(() => {
   color: var(--st-danger);
 }
 
-.st-rule-actions {
+.sg-rule-actions {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
+  flex-direction: column;
+  flex: 0 0 auto;
+  align-items: stretch;
+  align-self: stretch;
+  justify-content: center;
   gap: 6px;
+  padding-left: 16px;
+  border-left: 1px solid var(--st-line);
 }
 
 .sg-mobile-tabs {
@@ -2493,44 +2676,360 @@ onBeforeUnmount(() => {
 
 .sg-head-copy:hover {
   border-color: var(--st-brand-line);
+  background: var(--st-bg-sink);
   color: var(--st-brand-text);
+}
+
+.sg-lib-stat {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px;
+  border: 1px solid var(--st-line);
+  border-radius: var(--st-r-xl);
+  background: var(--st-bg);
+  box-shadow: var(--st-shadow-1);
+  color: inherit;
+}
+
+.sg-lib-card {
+  overflow: hidden;
+}
+
+.sg-lib-toolbar-wrap {
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--st-line);
+  background: color-mix(in srgb, var(--st-brand-soft) 14%, var(--st-bg-soft));
 }
 
 .sg-lib-toolbar {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
   gap: 8px;
-}
-
-.sg-lib-search-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-  flex: 1 1 260px;
 }
 
 .sg-lib-search {
+  flex: 1 1 260px;
+  min-width: 220px;
+  max-width: 400px;
+}
+
+.sg-lib-search :deep(.el-input) {
+  width: 100%;
+}
+
+.sg-lib-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
   min-width: 0;
-  flex: 1;
+}
+
+.sg-lib-select--exposure {
+  width: 148px;
+}
+
+.sg-lib-select--sort {
+  width: 136px;
 }
 
 .sg-lib-refresh {
-  flex-shrink: 0;
+  flex: 0 0 auto;
+  min-height: 32px;
 }
 
-.sg-lib-filters {
+.sg-lib-tabs-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 0 14px;
+  border-bottom: 1px solid var(--st-line);
+  background: var(--st-bg);
+}
+
+.sg-lib-tabs {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  width: min(100%, 336px);
+}
+
+.sg-lib-tab {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 38px;
+  padding: 0 10px;
+  border: 0;
+  background: transparent;
+  color: var(--st-ink-3);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color var(--st-t-fast) var(--st-ease);
+}
+
+.sg-lib-tab:hover {
+  color: var(--st-ink);
+}
+
+.sg-lib-tab.is-active {
+  color: var(--st-brand-text);
+}
+
+.sg-lib-tab:focus-visible {
+  outline: 2px solid var(--st-brand-line);
+  outline-offset: -2px;
+  border-radius: 6px;
+}
+
+.sg-lib-tab__count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 16px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--st-bg-soft);
+  color: var(--st-ink-3);
+  font-size: 10.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  transition: background-color var(--st-t-fast) var(--st-ease), color var(--st-t-fast) var(--st-ease);
+}
+
+.sg-lib-tab.is-active .sg-lib-tab__count {
+  background: var(--st-brand-soft);
+  color: var(--st-brand-text);
+}
+
+.sg-lib-tabs__indicator {
+  position: absolute;
+  left: 0;
+  bottom: -1px;
+  width: calc(100% / 3);
+  height: 2px;
+  border-radius: 2px 2px 0 0;
+  background: var(--st-brand);
+  transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.sg-lib-filter-status {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 6px 0;
+  color: var(--st-ink-3);
+  font-size: 12px;
+}
+
+.sg-lib-alert {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  margin-top: 10px;
+}
+
+.sg-lib-alert :deep(.el-alert) {
+  flex: 1 1 auto;
+  padding: 6px 10px;
+}
+
+.sg-lib-body {
+  padding: 0;
+}
+
+.sg-rule-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.sg-rule-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 148px;
+  gap: 20px;
+  align-items: stretch;
+  padding: 16px 18px;
+}
+
+.sg-rule-row + .sg-rule-row {
+  border-top: 1px solid var(--st-line);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .sg-rule-row:hover {
+    background: color-mix(in srgb, var(--st-bg-soft) 72%, var(--st-bg));
+  }
+}
+
+.sg-rule-main {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.sg-rule-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.sg-rule-head .st-head-icon {
+  width: 28px;
+  height: 28px;
+  flex: 0 0 auto;
+}
+
+.sg-rule-name-btn {
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--st-ink);
+  font: inherit;
+  font-size: 14.5px;
+  font-weight: 600;
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+  transition: color var(--st-t-fast) var(--st-ease);
+}
+
+.sg-rule-name-btn:hover {
+  color: var(--st-brand-text);
+}
+
+.sg-rule-name-btn:focus-visible {
+  outline: 2px solid var(--st-brand-line);
+  outline-offset: 3px;
+}
+
+.sg-rule-desc {
+  display: -webkit-box;
+  margin: 0;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  color: var(--st-ink-2);
+  font-size: 12px;
+  line-height: 1.55;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.sg-rule-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  color: var(--st-ink-3);
+  font-size: 12px;
+}
+
+.sg-rule-meta :deep(.el-tag) {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.sg-rule-meta-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.sg-rule-meta-item svg {
+  flex: none;
+  opacity: 0.65;
+}
+
+.sg-rule-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 8px;
+  margin-top: 2px;
+}
+
+.sg-rule-metrics {
+  display: flex;
+  flex-wrap: wrap;
   gap: 6px;
 }
 
-.sg-head-copy:hover {
-  background: var(--st-bg-sink);
-  color: var(--st-ink);
+.sg-rule-metric {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--st-bg-soft);
+  color: var(--st-ink-3);
+  font-size: 11px;
+}
+
+.sg-rule-metric strong {
+  color: var(--st-ink-2);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.sg-rule-url-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--st-ink-3);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  transition: color var(--st-t-fast) var(--st-ease);
+}
+
+.sg-rule-url-link .mono {
+  min-width: 0;
+  max-width: 320px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sg-rule-url-link:hover {
+  color: var(--st-brand-text);
+}
+
+.sg-rule-url-link.is-copied {
+  color: var(--st-ok);
+}
+
+.sg-rule-actions :deep(.el-button) {
+  width: 100%;
+  min-height: 32px;
+  justify-content: center;
+}
+
+.sg-rule-menu-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
 }
 
 .sg-studio-grid {
@@ -2679,22 +3178,6 @@ onBeforeUnmount(() => {
 }
 
 @media (max-width: 639px) {
-  .st-rule-actions {
-    width: 100%;
-  }
-
-  .sg-lib-search-row {
-    width: 100%;
-    flex: 1 1 100%;
-  }
-
-  .sg-lib-filters {
-    width: 100%;
-  }
-
-  .sg-lib-filters > * {
-    flex: 1 1 0;
-  }
 
   .sg-head-main {
     padding: 10px 12px;
@@ -2725,6 +3208,118 @@ onBeforeUnmount(() => {
 
   .sg-head-sep {
     display: none;
+  }
+}
+
+@media (max-width: 1023px) {
+  .sg-lib-search {
+    order: 1;
+    flex: 1 1 auto;
+    min-width: 0;
+    max-width: none;
+  }
+
+  .sg-lib-refresh {
+    order: 2;
+  }
+
+  .sg-lib-controls {
+    order: 3;
+    flex: 1 1 auto;
+    margin-left: 0;
+    min-width: 0;
+  }
+
+  .sg-lib-select--exposure,
+  .sg-lib-select--sort {
+    flex: 1 1 0;
+    width: auto;
+  }
+
+  .sg-rule-row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+    align-items: stretch;
+  }
+
+  .sg-rule-actions {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-self: auto;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 6px;
+    padding: 10px 0 0;
+    border-top: 1px dashed var(--st-line);
+    border-left: 0;
+  }
+
+  .sg-rule-actions :deep(.el-button) {
+    width: auto;
+  }
+}
+
+@media (max-width: 639px) {
+  .sg-lib-toolbar-wrap {
+    padding: 12px;
+  }
+
+  .sg-lib-search {
+    order: 1;
+    flex: 1 1 0;
+    min-width: 0;
+  }
+
+  .sg-lib-refresh {
+    order: 1;
+  }
+
+  .sg-lib-controls {
+    order: 2;
+    flex: 1 1 100%;
+    width: 100%;
+  }
+
+  .sg-lib-select--exposure,
+  .sg-lib-select--sort {
+    flex: 1 1 0;
+    width: auto;
+  }
+
+  .sg-rule-row {
+    padding: 12px 14px;
+  }
+
+  .sg-rule-actions {
+    width: 100%;
+  }
+
+  .sg-rule-actions :deep(.el-button) {
+    min-height: 36px;
+  }
+
+  .sg-rule-actions :deep(.el-button:first-child) {
+    flex: 1 1 auto;
+  }
+
+  .sg-lib-tabs-row {
+    flex-wrap: wrap;
+    align-items: flex-start;
+    padding: 0 12px;
+  }
+
+  .sg-lib-tabs {
+    width: 100%;
+  }
+
+  .sg-lib-filter-status {
+    width: 100%;
+    justify-content: space-between;
+    padding: 0 0 10px;
+  }
+
+  .sg-rule-url-link .mono {
+    max-width: 100%;
   }
 }
 </style>
