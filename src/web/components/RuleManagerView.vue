@@ -2827,9 +2827,26 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: flex-end;
   gap: 8px;
-  padding: 6px 0;
+  padding: 0;
   color: var(--st-ink-3);
   font-size: 12px;
+}
+
+.sg-lib-filter-status :deep(.el-button) {
+  height: 28px;
+  min-height: 28px;
+  padding: 0 8px;
+}
+
+@media (min-width: 640px) {
+  .sg-lib-tabs-row {
+    height: 39px;
+  }
+
+  .sg-lib-filter-status {
+    flex-wrap: nowrap;
+    white-space: nowrap;
+  }
 }
 
 .sg-lib-alert {
@@ -3316,6 +3333,11 @@ onBeforeUnmount(() => {
     width: 100%;
     justify-content: space-between;
     padding: 0 0 10px;
+  }
+
+  .sg-lib-filter-status :deep(.el-button) {
+    height: 36px;
+    min-height: 36px;
   }
 
   .sg-rule-url-link .mono {
