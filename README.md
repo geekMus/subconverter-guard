@@ -102,7 +102,7 @@
 
 ## 快速开始
 
-需要 Docker Compose v2（生产部署，镜像为 `linux/amd64` / `linux/arm64` 多架构，`docker pull` 会自动选择）；从源码开发另需 Bun ≥1.3.14 与 Rust stable（edition 2024）。如需其他架构（如 `linux/arm/v7`），欢迎通过 [GitHub Issues](https://github.com/geekMus/subgate/issues) 反馈。
+需要 Docker Compose v2（生产部署，镜像为 `linux/amd64` / `linux/arm64` / `linux/386` / `linux/arm/v7` 多架构清单，`docker pull` 会自动选择）；从源码开发另需 Bun ≥1.3.14 与 Rust stable（edition 2024）。如仍需 `linux/arm/v6` 等其他架构，欢迎通过 [GitHub Issues](https://github.com/geekMus/subgate/issues) 反馈。
 
 ### Docker Compose（推荐）
 
@@ -195,5 +195,5 @@ bun run dev      # 同时启动 Vite 与 Rust 后端；开发模式默认管理�
 ## 版本与许可
 
 - 版本号采用纯日期格式：发布为 `YYYY.MM.DD`（同一天再次发布自动递增 `.1`、`.2`…），开发构建为 `YYYY.MM.DD+dev`；界面、`/api/admin/me` 与公网 `/version` 使用同一版本号。
-- 合并到 `main` 且改动涉及镜像构建输入后，由 [.github/workflows/publish-image.yml](.github/workflows/publish-image.yml) 自动运行检查与测试，并发布 `ghcr.io/geekmus/subgate` 的 `linux/amd64` / `linux/arm64` 多架构镜像；发布与版本规则见 [docs/operations.md](docs/operations.md)。
+- 合并到 `main` 且改动涉及镜像构建输入后，由 [.github/workflows/publish-image.yml](.github/workflows/publish-image.yml) 自动运行检查与测试，并发布 `ghcr.io/geekmus/subgate` 的 `linux/amd64` / `linux/arm64` / `linux/386` / `linux/arm/v7` 多架构镜像；发布与版本规则见 [docs/operations.md](docs/operations.md)。
 - 本项目使用 [MIT](LICENSE) 许可证，允许包括商业使用在内的任何用途，具体权利义务以该许可证为准；第三方依赖与 `subconverter` 名称归属见 [NOTICE](NOTICE)。
