@@ -110,9 +110,20 @@ const imageName = computed(() => props.info?.image || IMAGE_NAME);
           <span class="st-pill" :class="starVerified ? 'st-pill--ok' : ''">
             {{ starVerified ? t("已验证") : t("未验证") }}
           </span>
-          <button type="button" class="st-version-star-action" @click="verifyOpen = true">
-            {{ starVerified ? t("重新验证") : t("验证") }}
-          </button>
+          <el-popover
+            v-model:visible="verifyOpen"
+            placement="top"
+            :width="320"
+            trigger="click"
+            popper-class="st-star-popover"
+          >
+            <template #reference>
+              <button type="button" class="st-version-star-action">
+                {{ starVerified ? t("重新验证") : t("验证") }}
+              </button>
+            </template>
+            <StarVerifyDialog v-if="verifyOpen" @verified="loadStar" @close="verifyOpen = false" />
+          </el-popover>
         </dd>
       </div>
       <div>
@@ -140,7 +151,6 @@ const imageName = computed(() => props.info?.image || IMAGE_NAME);
       </UiButton>
     </template>
   </UiDialog>
-  <StarVerifyDialog v-model:open="verifyOpen" @verified="loadStar" />
 </template>
 
 <style scoped>
