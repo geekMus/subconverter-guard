@@ -2847,6 +2847,48 @@ html.pub-textarea-resizing body {
    Responsive Breakpoints
    --------------------------------------------------------------------------- */
 
+/* Desktop: full-bleed header, independent of the 860px workbench column. */
+@media (min-width: 1024px) {
+  .pub-topbar {
+    max-width: 1440px;
+    height: 64px;
+    gap: 32px;
+    padding: 0 clamp(28px, 4vw, 56px);
+  }
+
+  .pub-brand {
+    gap: 14px;
+  }
+
+  .pub-brand-mark {
+    width: 32px;
+    height: 32px;
+    border-radius: 10px;
+  }
+
+  .pub-brand-name {
+    font-size: 17.5px;
+  }
+
+  .pub-topbar-actions {
+    gap: 12px;
+  }
+
+  .pub-topbar-actions .st-locale-btn.el-button,
+  .pub-theme-btn.el-button {
+    gap: 8px;
+    height: 38px;
+    min-height: 38px;
+    padding: 0 12px;
+    border-radius: 10px;
+    font-size: 13px;
+  }
+
+  .pub-topbar-actions .st-locale-btn__inner {
+    gap: 8px;
+  }
+}
+
 @media (max-width: 767px) {
   .pub-topbar {
     display: flex;
