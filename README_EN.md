@@ -54,6 +54,7 @@ Subgate sits between clients and subconverter. It handles request auditing, acce
 
 - **Rule management**: rules live in `dynamicRules`, each keeping its source, static entries / policy groups, dynamic post-processing profile and publish status. Parse a draft from rule configs or an external URL, edit, validate, preview Clash / FlClash, publish, and optionally add it to rule configs.
 - **Preset rule**: the built-in “CM 动态增强规则” (id `subgate-default`, built on CM / ACL4SSR Online Full CF with dynamic adjustments) can be edited, published and deleted. After deletion, Restore preset rule rebuilds it from the template when missing, or resets it and re-adds it to the rule configs when present; older stored names migrate without overwriting custom names.
+- **Proxy group orchestration**: static groups can be deleted directly; referencing rules can fall back to the group's first member, switch to DIRECT, or be deleted (FINAL / MATCH is always kept), and member references in other selectors are cleaned. Dynamic capabilities can also remove groups from Clash / Mihomo output by name or `*` wildcard while leaving the static content unchanged.
 - **Rule inspection**: no internal/external switch. Pick a library rule, a public rule config, an external URL, or upload / paste content (≤1 MB) to get capability profiles, Mainland China routing, regional routing, target roles, policy groups and searchable details. The admin console and public page share the same components.
 
 **Operations**
@@ -181,6 +182,7 @@ Internet Explorer is not supported.
 | Document | Contents |
 | --- | --- |
 | [docs/GUIDE.md](docs/GUIDE.md) | Features, environment variables, routing and cache, console pages, announcements and Markdown, rule center, admin API, metrics, storage and converter hosting |
+| [docs/RULE_ENGINE.md](docs/RULE_ENGINE.md) | Rule orchestration and engine: community formats, static group removal, dynamic group filtering and design boundaries (Chinese) |
 | [docs/DEPLOY.md](docs/DEPLOY.md) | Production deployment: Compose, `docker run`, DPanel / Portainer, image defaults, upgrades and security boundaries |
 | [docs/operations.md](docs/operations.md) | Image releases, date versioning, container updates, converter operations, branch rules and GitHub Actions |
 

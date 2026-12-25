@@ -230,6 +230,7 @@ export interface RulePostprocessProfile {
   regionSelectors: SelectorPolicyProfile;
   regionAliases: RegionAliasRule[];
   extraRules: string[];
+  removedGroups: string[];
 }
 
 export interface RuleSourceInfo {

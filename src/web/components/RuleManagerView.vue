@@ -49,6 +49,7 @@ import {
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 import { api } from "../api";
 import { formatTime } from "../format";
+import { planGroupRemoval, type GroupRemovalStrategy } from "../ruleGroups";
 import RulePolicyEditor from "./RulePolicyEditor.vue";
 import ConfirmDialog from "./ui/ConfirmDialog.vue";
 import DraftSaveBar from "./ui/DraftSaveBar.vue";
@@ -283,6 +284,9 @@ const draft = ref<RuleDraft>(emptyDraft());
 const baselineDraft = ref<string>("");
 const savedSignature = ref("");
 const draftValidatedOnOpen = ref<RuleValidation | null>(null);
+const groupRemovalOpen = ref(false);
+const pendingGroupRemoval = ref<RuleGroupSpec | null>(null);
+const groupRemovalStrategy = ref<GroupRemovalStrategy>("retarget");
 
 function emptyDraft(): RuleDraft {
   return {
@@ -303,6 +307,7 @@ function emptyDraft(): RuleDraft {
       regionSelectors: { all: [], regions: [], append: [], keep: [], none: [], preferred: {} },
       regionAliases: [],
       extraRules: [],
+      removedGroups: [],
     },
     createdAt: 0,
     updatedAt: 0,
@@ -344,6 +349,31 @@ const currentRuleId = computed(() => draft.value.id || "");
 const isPublished = computed(() => draft.value.status === "published");
 const publicGroups = ref<string[]>([]);
 const publicUrl = ref("");
+
+const groupRemovalPlan = computed(() =>
+  pendingGroupRemoval.value
+    ? planGroupRemoval(draft.value.spec, [pendingGroupRemoval.value.name], groupRemovalStrategy.value)
+    : null,
+);
+const groupRemovalOptions = computed<
+  Array<{ value: GroupRemovalStrategy; label: string; description: string }>
+>(() => [
+  {
+    value: "retarget",
+    label: t("保留分流（推荐）"),
+    description: t("把引用该组的规则指向原组首个可引用成员；找不到时使用 DIRECT。"),
+  },
+  {
+    value: "direct",
+    label: t("改为 DIRECT"),
+    description: t("保留规则主体，但目标统一改为 DIRECT。"),
+  },
+  {
+    value: "delete",
+    label: t("一并删除规则"),
+    description: t("删除引用该组的普通规则；FINAL / MATCH 仍保留并指向回退目标。"),
+  },
+]);
 
 const currentSignature = computed(() => stableSerialize(draft.value));
 const workspaceDirty = computed(
@@ -603,6 +633,40 @@ function addEntry(kind: "inline" | "url") {
 function removeEntry(index: number) {
   if (readOnlyMode.value) return;
   draft.value.spec.entries.splice(index, 1);
+}
+
+function requestRemoveGroup(group: RuleGroupSpec) {
+  if (readOnlyMode.value) return;
+  pendingGroupRemoval.value = group;
+  groupRemovalStrategy.value = "retarget";
+  groupRemovalOpen.value = true;
+}
+
+function closeGroupRemoval() {
+  groupRemovalOpen.value = false;
+  pendingGroupRemoval.value = null;
+}
+
+function confirmGroupRemoval() {
+  const group = pendingGroupRemoval.value;
+  if (!group) return;
+  const plan = planGroupRemoval(
+    draft.value.spec,
+    [group.name],
+    groupRemovalStrategy.value,
+  );
+  draft.value.spec = plan.spec;
+  const entries = plan.impact.entriesRetargeted + plan.impact.entriesRemoved;
+  emit(
+    "notify",
+    t("已删除策略组「{name}」：调整 {entries} 条规则，清理 {members} 处成员引用", {
+      name: group.name,
+      entries,
+      members: plan.impact.membersRemoved,
+    }),
+    "ok",
+  );
+  closeGroupRemoval();
 }
 
 function moveEntry(index: number, delta: number) {
@@ -1765,7 +1829,7 @@ onBeforeUnmount(() => {
                 <p class="st-settings-block-desc">
                   {{
                     t(
-                      "以下为来源规则的静态策略组定义；运行时的地区分组、自动选择与兜底组由动态能力按实际节点生成",
+                      "以下为来源规则的静态策略组定义，可直接删除分组并处理引用；运行时的地区分组、自动选择与兜底组由动态能力按实际节点生成",
                     )
                   }}
                 </p>
@@ -1781,9 +1845,21 @@ onBeforeUnmount(() => {
             </div>
             <div v-else class="st-rule-group-grid grid grid-cols-1 gap-2 md:grid-cols-2 xl:grid-cols-3">
               <div v-for="group in draft.spec.groups" :key="group.name" class="st-rule-group">
-                <div class="flex flex-wrap items-center gap-2">
-                  <h4 class="st-rule-group-name">{{ group.name }}</h4>
-                  <span class="st-rule-badge st-rule-badge--muted">{{ group.kind }}</span>
+                <div class="flex items-start justify-between gap-2">
+                  <div class="flex min-w-0 flex-wrap items-center gap-2">
+                    <h4 class="st-rule-group-name">{{ group.name }}</h4>
+                    <span class="st-rule-badge st-rule-badge--muted">{{ group.kind }}</span>
+                  </div>
+                  <button
+                    v-if="!readOnlyMode"
+                    type="button"
+                    class="st-rule-group-del"
+                    :title="t('删除分组')"
+                    :aria-label="t('删除分组「{name}」', { name: group.name })"
+                    @click="requestRemoveGroup(group)"
+                  >
+                    <Trash2 class="h-3 w-3" />
+                  </button>
                 </div>
                 <div v-if="group.members.length" class="mt-1.5 flex flex-wrap gap-1">
                   <span
@@ -2426,6 +2502,64 @@ onBeforeUnmount(() => {
         >
           <Save class="h-3.5 w-3.5" />
           {{ publicGroups.length ? t("更新规则配置") : t("加入规则配置") }}
+        </UiButton>
+      </template>
+    </UiDialog>
+
+    <UiDialog
+      :open="groupRemovalOpen"
+      size="md"
+      :title="
+        pendingGroupRemoval
+          ? t('删除策略组「{name}」？', { name: pendingGroupRemoval.name })
+          : t('删除策略组')
+      "
+      :description="t('删除后会从规则定义、规则目标与其他策略组成员中清理该组；保存并发布后生效。')"
+      @update:open="(value) => !value && closeGroupRemoval()"
+    >
+      <div v-if="pendingGroupRemoval && groupRemovalPlan" class="space-y-4">
+        <div class="st-group-removal-impact">
+          <p>
+            {{
+              t("引用规则 {entries} 条，其他分组成员引用 {members} 处。", {
+                entries:
+                  groupRemovalPlan.impact.entriesRetargeted +
+                  groupRemovalPlan.impact.entriesRemoved,
+                members: groupRemovalPlan.impact.membersRemoved,
+              })
+            }}
+          </p>
+          <p v-if="groupRemovalStrategy === 'retarget'" class="mt-1">
+            {{
+              t("规则目标将回退到「{target}」。", {
+                target: groupRemovalPlan.impact.targets[pendingGroupRemoval.name] ?? "DIRECT",
+              })
+            }}
+          </p>
+        </div>
+        <div class="st-group-removal-options" role="radiogroup" :aria-label="t('引用规则处理方式')">
+          <button
+            v-for="option in groupRemovalOptions"
+            :key="option.value"
+            type="button"
+            class="st-group-removal-option"
+            :class="{ 'is-active': groupRemovalStrategy === option.value }"
+            role="radio"
+            :aria-checked="groupRemovalStrategy === option.value"
+            @click="groupRemovalStrategy = option.value"
+          >
+            <strong>{{ option.label }}</strong>
+            <span>{{ option.description }}</span>
+          </button>
+        </div>
+      </div>
+      <template #footer>
+        <UiButton type="button" variant="quiet" size="sm" @click="closeGroupRemoval">
+          {{ t("取消") }}
+        </UiButton>
+        <UiButton type="button" variant="danger" size="sm" @click="confirmGroupRemoval">
+          <Trash2 class="h-3.5 w-3.5" />
+          {{ t("删除分组") }}
         </UiButton>
       </template>
     </UiDialog>
@@ -3164,6 +3298,87 @@ onBeforeUnmount(() => {
   }
   .st-rule-client-target {
     max-width: 100%;
+  }
+}
+
+.st-rule-group-del {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--st-ink-3);
+  cursor: pointer;
+  transition:
+    background-color 0.16s var(--st-ease),
+    color 0.16s var(--st-ease);
+}
+
+.st-rule-group-del:hover {
+  background: var(--st-danger-soft);
+  color: var(--st-danger);
+}
+
+.st-group-removal-impact {
+  padding: 10px 12px;
+  border: 1px solid var(--st-line);
+  border-radius: 10px;
+  background: var(--st-soft);
+  color: var(--st-ink-2);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.st-group-removal-options {
+  display: grid;
+  gap: 8px;
+}
+
+.st-group-removal-option {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 10px 12px;
+  border: 1px solid var(--st-line);
+  border-radius: 10px;
+  background: var(--st-bg);
+  color: var(--st-ink-2);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    border-color 0.18s var(--st-ease),
+    background-color 0.18s var(--st-ease),
+    box-shadow 0.18s var(--st-ease);
+}
+
+.st-group-removal-option strong {
+  color: var(--st-ink);
+  font-size: 12.5px;
+  font-weight: 650;
+}
+
+.st-group-removal-option span {
+  color: var(--st-ink-3);
+  font-size: 11.5px;
+  line-height: 1.55;
+}
+
+.st-group-removal-option.is-active {
+  border-color: var(--st-brand);
+  background: color-mix(in srgb, var(--st-brand) 7%, var(--st-bg));
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--st-brand) 12%, transparent);
+}
+
+@media (max-width: 639px) {
+  .st-rule-group-del {
+    width: 34px;
+    height: 34px;
   }
 }
 </style>

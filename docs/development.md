@@ -86,7 +86,7 @@ bun run test
 | 主题 | 位置与要点 |
 | --- | --- |
 | 网络代理 | `server/net_proxy.rs`：`proxyMode`（`system` / `direct` / `proxy`）决定出站，`ResolvedProxy::from_mode` + `apply_proxy` 供启动、保存与检测复用；`POST /api/admin/network/proxy-check` 用草稿参数访问固定 IP 回显服务，只返回公网出口 IP、来源、耗时、错误与内置归属地结果，不探测业务站点；回环 / 内网 / Docker 始终直连 |
-| 规则中心 | `server/rule_center.rs` + `server/rule_center_keywords.json`：INI 解析与动态渲染、校验、Clash 预览与路由测试、CRUD / 发布、预设规则恢复、统一检验引擎；规则持久化在 `dynamicRules`，默认规则 `subgate-default`（「CM 动态增强规则」）可编辑可删除，`restore_preset_rule` 负责重建 / 重置并重新加入规则配置；发布规则走 `/__sg/rules/<id>.ini`（ETag + 304），名称上限 200 |
+| 规则中心 | `server/rule_center.rs` + `server/rule_center_keywords.json`：INI 解析与动态渲染、校验、Clash 预览与路由测试、CRUD / 发布、预设规则恢复、统一检验引擎；规则持久化在 `dynamicRules`，默认规则 `subgate-default`（「CM 动态增强规则」）可编辑可删除，`restore_preset_rule` 负责重建 / 重置并重新加入规则配置；静态分组删除由 `src/web/ruleGroups.ts` 清理目标 / 成员 / raw，动态移除策略组由 `RulePostprocessProfile.removed_groups` 在 Clash / Mihomo 输出阶段处理；发布规则走 `/__sg/rules/<id>.ini`（ETag + 304），名称上限 200 |
 | 公告与 Markdown | `server/models.rs` 的 `announcements` 校验、生效过滤与内容指纹；`AnnouncementsView.vue` 负责 CRUD / 时间窗 / 预览；`MarkdownEditor.vue` 封装 md-editor-v3；`MarkdownView.vue` 与 `src/shared/markdown.ts` 用 markdown-it 安全渲染；`DateTimePicker.vue` 用 Reka UI |
 | 公告加载与分包 | 公开页仅在确有公告时动态加载 Markdown 渲染器；后台编辑器在打开公告弹窗时异步加载；`vite.config.ts` / `vite.public.config.ts` 将 Markdown / 编辑器 / Reka 从首屏 vendor 拆出，并用空实现替换 `@codemirror/language-data` |
 | 规则前端 | `RuleManagerView.vue`（规则内容 / 动态能力 / 校验 / 预览）、`RulePolicyEditor.vue`、`RuleInspectView.vue`；报告组件 `rule-inspect/RuleInspectWorkbench.vue`、`RuleInspectReport.vue`、`RuleInspectReportDialog.vue`、`rule-inspect.css`，后台与公开页共用；移动端报告弹窗为带 12px 边距的近满屏弹窗 |

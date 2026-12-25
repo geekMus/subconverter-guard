@@ -70,6 +70,23 @@ function onExtraRulesInput(value: string) {
   props.modelValue.extraRules = parseLines(value);
 }
 
+const removedGroupsText = ref((props.modelValue.removedGroups ?? []).join("\n"));
+watch(
+  () => props.modelValue.removedGroups,
+  (groups) => {
+    const model = (groups ?? []).map((group) => group.trim()).filter(Boolean);
+    const current = parseLines(removedGroupsText.value);
+    if (model.join("\n") !== current.join("\n")) {
+      removedGroupsText.value = model.join("\n");
+    }
+  },
+);
+
+function onRemovedGroupsInput(value: string) {
+  removedGroupsText.value = value;
+  props.modelValue.removedGroups = parseLines(value);
+}
+
 const selectorTexts = reactive<Record<SelectorKey, string>>({
   all: "",
   regions: "",
@@ -347,6 +364,31 @@ function onSelectorTextInput(key: SelectorKey, value: string) {
       />
       <p class="st-hint">
         {{ t("格式为规则类型,匹配内容,目标分组，例如 DOMAIN-SUFFIX,example.com,DIRECT；保存时会校验域名、网段与目标分组") }}
+      </p>
+    </div>
+
+    <div class="st-policy-block st-settings-block space-y-3 rounded-card border border-line bg-surface p-3.5">
+      <div class="flex items-start justify-between gap-3">
+        <div>
+          <h4 class="st-settings-block-title">{{ t("移除策略组") }}</h4>
+          <p class="st-settings-block-desc">
+            {{ t("在 Clash / Mihomo 输出中移除指定策略组，并把引用它的规则回退到组内首个成员；支持 * 通配符，每行一个。") }}
+          </p>
+        </div>
+        <span class="st-pill st-pill--compact shrink-0">{{ t("动态") }}</span>
+      </div>
+      <el-input
+        type="textarea"
+        :rows="4"
+        :model-value="removedGroupsText"
+        :disabled="disabled"
+        :aria-label="t('移除策略组名称')"
+        class="mono"
+        :placeholder="t('例如：📺 哔哩哔哩')"
+        @update:model-value="onRemovedGroupsInput"
+      />
+      <p class="st-hint">
+        {{ t("仅影响 Clash / Mihomo 输出，静态规则内容保持不变；留空表示不移除。") }}
       </p>
     </div>
 

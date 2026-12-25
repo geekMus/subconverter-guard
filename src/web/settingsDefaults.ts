@@ -50,6 +50,7 @@ export const DEFAULT_SETTINGS: RuntimeSettings = {
     },
     regionAliases: [],
     extraRules: [],
+    removedGroups: [],
   },
   dynamicRules: [],
   announcements: [],

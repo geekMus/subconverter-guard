@@ -2940,6 +2940,18 @@
     "en": "Region group naming format cannot contain control characters"
   },
   {
+    "zh": "移除策略组名称不能超过 80 个字符",
+    "en": "Removed proxy group name must be at most 80 characters"
+  },
+  {
+    "zh": "移除策略组名称不能包含控制字符",
+    "en": "Removed proxy group name must not contain control characters"
+  },
+  {
+    "zh": "移除策略组不能超过 100 个",
+    "en": "At most 100 proxy groups can be removed"
+  },
+  {
     "zh": "地区组命名格式至少需要包含 {flag}、{name}、{name_en}、{iso} 之一",
     "en": "Region group naming format must include at least one of {flag}, {name}, {name_en} or {iso}"
   },

@@ -1021,6 +1021,7 @@ async fn apply_region_policy_with_profile(
         selectors: Some(profile.region_selectors.clone()),
         aliases: profile.region_aliases.clone(),
         extra_rules: profile.extra_rules.clone(),
+        removed_groups: profile.removed_groups.clone(),
     };
     let prepared = crate::region_policy::parse_clash_document(&response.body);
     let mut enrichment = crate::node_geo::GeoEnrichment::default();
