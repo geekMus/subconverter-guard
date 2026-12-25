@@ -242,6 +242,7 @@ const iniLines = computed<IniDisplayLine[]>(() => {
                 @click="emit('locateRuleValue', preview.routeTest.rule)"
               >
                 <LocateFixed class="h-3.5 w-3.5" />
+                <span>{{ t("定位") }}</span>
               </button>
             </div>
             <p class="mono sg-route-rule-line" :title="preview.routeTest.rule ?? ''">
@@ -343,6 +344,7 @@ const iniLines = computed<IniDisplayLine[]>(() => {
               @click="emit('runValidate')"
             >
               <RefreshCw class="h-3.5 w-3.5" :class="{ 'animate-spin': validating }" />
+              <span>{{ t("重新校验") }}</span>
             </button>
           </div>
 
@@ -422,7 +424,8 @@ const iniLines = computed<IniDisplayLine[]>(() => {
                   :aria-label="t('撤销此变更')"
                   @click.stop="emit('revertDiffItem', item)"
                 >
-                  <RotateCcw class="h-3.5 w-3.5" />
+                  <RotateCcw class="h-3 w-3" />
+                  <span>{{ t("撤销") }}</span>
                 </button>
               </li>
             </ul>
@@ -450,7 +453,8 @@ const iniLines = computed<IniDisplayLine[]>(() => {
                   :aria-label="t('刷新预览')"
                   @click="emit('refreshPreview')"
                 >
-                  <RefreshCw class="h-3.5 w-3.5" :class="{ 'animate-spin': previewLoading }" />
+                  <RefreshCw class="h-3 w-3" :class="{ 'animate-spin': previewLoading }" />
+                  <span>{{ t("刷新") }}</span>
                 </button>
                 <UiButton type="button" variant="quiet" size="sm" :disabled="!preview?.renderedIni" @click="emit('copyIni')">
                   <Copy class="h-3 w-3" />
@@ -650,13 +654,17 @@ const iniLines = computed<IniDisplayLine[]>(() => {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  gap: 4px;
   flex-shrink: 0;
-  width: 28px;
-  height: 28px;
+  height: 26px;
+  padding: 0 8px;
   border: 1px solid var(--st-line);
   border-radius: var(--st-r-md);
   background: var(--st-bg);
   color: var(--st-ink-2);
+  font-size: 11px;
+  font-weight: 500;
+  white-space: nowrap;
   cursor: pointer;
   transition: border-color var(--st-t-fast) var(--st-ease), color var(--st-t-fast) var(--st-ease);
 }
@@ -1031,13 +1039,17 @@ const iniLines = computed<IniDisplayLine[]>(() => {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  gap: 4px;
   flex-shrink: 0;
-  width: 26px;
-  height: 26px;
-  border: 1px solid transparent;
+  height: 24px;
+  padding: 0 7px;
+  border: 1px solid var(--st-line);
   border-radius: var(--st-r-sm);
-  background: transparent;
-  color: var(--st-ink-3);
+  background: var(--st-bg);
+  color: var(--st-ink-2);
+  font-size: 11px;
+  font-weight: 500;
+  white-space: nowrap;
   cursor: pointer;
   transition:
     border-color var(--st-t-fast) var(--st-ease),
@@ -1046,9 +1058,9 @@ const iniLines = computed<IniDisplayLine[]>(() => {
 }
 
 .sg-diff-revert-btn:hover {
-  border-color: var(--st-line);
+  border-color: var(--st-brand-line);
   background: var(--st-bg);
-  color: var(--st-ink);
+  color: var(--st-brand-text);
 }
 
 .sg-ini-card {
@@ -1112,12 +1124,16 @@ const iniLines = computed<IniDisplayLine[]>(() => {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 28px;
+  gap: 4px;
   height: 28px;
+  padding: 0 8px;
   border: 1px solid var(--st-line);
   border-radius: var(--st-r-md);
   background: var(--st-bg);
   color: var(--st-ink-2);
+  font-size: 11px;
+  font-weight: 500;
+  white-space: nowrap;
   cursor: pointer;
   transition: border-color var(--st-t-fast) var(--st-ease), color var(--st-t-fast) var(--st-ease);
 }

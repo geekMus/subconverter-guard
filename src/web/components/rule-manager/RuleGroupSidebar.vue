@@ -520,6 +520,7 @@ function selectFilter(key: GroupFilterKey) {
                 @click="removeMemberAt(item.index)"
               >
                 <Trash2 class="h-3.5 w-3.5" />
+                <span>{{ t("移除") }}</span>
               </button>
             </div>
           </div>

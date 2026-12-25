@@ -1310,15 +1310,18 @@ onBeforeUnmount(() => {
                 {{ t("容器配置") }}
               </UiButton>
               </template>
-              <el-button
-                class="st-el-icon-btn st-el-icon-btn--danger ml-auto h-8 w-8"
+              <UiButton
+                variant="danger-quiet"
+                size="sm"
+                class="ml-auto h-8 px-2.5"
                 :title="t('卸载实例')"
                 :aria-label="t('卸载实例')"
                 :disabled="isInstanceBusy(inst)"
                 @click="pendingDelete = inst"
               >
                 <Trash2 class="h-3.5 w-3.5" />
-              </el-button>
+                <span>{{ t("卸载") }}</span>
+              </UiButton>
               </div>
             </div>
           </div>

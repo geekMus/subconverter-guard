@@ -294,12 +294,13 @@ async function copyText(text: string, label = "", key = "") {
             </button>
             <button
               type="button"
-              class="log-icon-btn log-icon-btn--danger"
+              class="log-text-btn log-text-btn--danger"
               :title="t('将该订阅 ID 加入黑名单')"
               :aria-label="t('将该订阅 ID 加入黑名单')"
               @click="emit('quickBan', { type: 'sub_id', pattern: id, reason: t('来自日志 #{id}', { id: log.id }) })"
             >
               <ShieldBan class="h-3.5 w-3.5" />
+              <span>{{ t("拉黑") }}</span>
             </button>
           </div>
         </div>

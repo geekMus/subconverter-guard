@@ -1617,27 +1617,31 @@ onBeforeUnmount(() => {
                 @click="copyRuleUrl(rule)"
               >
                 <Copy class="h-3.5 w-3.5" />
+                <span>{{ t("复制地址") }}</span>
               </UiButton>
               <UiButton
                 v-if="rule.id === PRESET_RULE_ID"
                 type="button"
                 variant="quiet"
                 size="sm"
+                :disabled="!rule.presetModified"
                 :loading="restoringPreset"
+                :title="rule.presetModified ? t('重置预设') : t('当前已是默认预设，无需重置')"
                 @click="requestRestorePreset"
               >
                 <RotateCcw class="h-3.5 w-3.5" />
-                {{ t("重置预设") }}
+                <span>{{ t("重置预设") }}</span>
               </UiButton>
               <UiButton
                 type="button"
-                variant="quiet"
+                variant="danger-quiet"
                 size="sm"
                 :title="t('删除规则')"
                 :aria-label="t('删除规则')"
                 @click="requestDeleteRule(rule)"
               >
                 <Trash2 class="h-3.5 w-3.5" />
+                <span>{{ t("删除") }}</span>
               </UiButton>
             </div>
           </article>
@@ -1756,6 +1760,7 @@ onBeforeUnmount(() => {
                 @click="enterReadOnly"
               >
                 <Eye class="h-3.5 w-3.5" />
+                <span>{{ t("查看") }}</span>
               </button>
               <button
                 type="button"
@@ -1767,6 +1772,7 @@ onBeforeUnmount(() => {
               >
                 <RefreshCw v-if="inspectingKey === '__current__'" class="h-3.5 w-3.5 animate-spin" />
                 <ScanSearch v-else class="h-3.5 w-3.5" />
+                <span>{{ t("检验") }}</span>
               </button>
               <button
                 v-if="currentRuleId"
@@ -1777,6 +1783,7 @@ onBeforeUnmount(() => {
                 @click="requestDeleteCurrent"
               >
                 <Trash2 class="h-3.5 w-3.5" />
+                <span>{{ t("删除") }}</span>
               </button>
             </div>
           </div>
@@ -1797,6 +1804,7 @@ onBeforeUnmount(() => {
               <span class="mono sg-head-url" :title="publicUrl">{{ publicUrl }}</span>
               <button type="button" class="sg-head-copy" :title="t('复制规则地址')" :aria-label="t('复制规则地址')" @click="copyCurrentUrl">
                 <Copy class="h-3.5 w-3.5" />
+                <span>{{ t("复制") }}</span>
               </button>
             </div>
           </div>
@@ -2385,20 +2393,25 @@ onBeforeUnmount(() => {
 
 .sg-head-icons {
   display: inline-flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 4px;
+  gap: 6px;
 }
 
 .sg-head-icon-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 30px;
+  gap: 5px;
   height: 30px;
+  padding: 0 9px;
   border: 1px solid var(--st-line);
   border-radius: var(--st-r-md);
   background: var(--st-bg-soft);
   color: var(--st-ink-2);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
   cursor: pointer;
   transition: all var(--st-t-fast) var(--st-ease);
 }
@@ -2465,14 +2478,23 @@ onBeforeUnmount(() => {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  gap: 4px;
   flex-shrink: 0;
-  width: 28px;
-  height: 28px;
-  border: 0;
+  height: 24px;
+  padding: 0 7px;
+  border: 1px solid var(--st-line);
   border-radius: var(--st-r-sm);
-  background: transparent;
-  color: var(--st-ink-3);
+  background: var(--st-bg);
+  color: var(--st-ink-2);
+  font-size: 11px;
+  white-space: nowrap;
   cursor: pointer;
+  transition: border-color var(--st-t-fast) var(--st-ease), color var(--st-t-fast) var(--st-ease);
+}
+
+.sg-head-copy:hover {
+  border-color: var(--st-brand-line);
+  color: var(--st-brand-text);
 }
 
 .sg-lib-toolbar {
@@ -2693,17 +2715,13 @@ onBeforeUnmount(() => {
   }
 
   .sg-head-icon-btn {
-    width: 36px;
-    height: 36px;
+    height: 34px;
+    padding: 0 10px;
   }
 
   .sg-head-copy {
-    width: 32px;
-    height: 32px;
-  }
-
-  .sg-back-label {
-    display: none;
+    height: 28px;
+    padding: 0 8px;
   }
 
   .sg-head-sep {

@@ -549,6 +549,7 @@ function onSelectorTextInput(key: SelectorKey, value: string) {
                 @click="removePreferredRow(index)"
               >
                 <Trash2 class="h-3.5 w-3.5" />
+                <span>{{ t("删除") }}</span>
               </UiButton>
             </div>
           </div>
@@ -604,6 +605,7 @@ function onSelectorTextInput(key: SelectorKey, value: string) {
                 @click="removeAlias(index)"
               >
                 <Trash2 class="h-3.5 w-3.5" />
+                <span>{{ t("删除") }}</span>
               </UiButton>
             </div>
           </div>

@@ -3322,6 +3322,8 @@ pub struct RuleSummary {
     pub published_at: Option<u64>,
     pub public_groups: Vec<String>,
     pub public_url: String,
+    #[serde(default)]
+    pub preset_modified: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -3343,6 +3345,19 @@ fn rule_detail(settings: &RuntimeSettings, rule: &DynamicRule) -> RuleDetail {
     }
 }
 
+fn is_preset_rule_modified(settings: &RuntimeSettings, rule: &DynamicRule) -> bool {
+    if rule.id != DEFAULT_RULE_ID {
+        return false;
+    }
+    let preset = default_dynamic_rule();
+    rule.name != preset.name
+        || rule.description != preset.description
+        || rule.status != preset.status
+        || rule.spec != preset.spec
+        || rule.profile != preset.profile
+        || rule_public_groups(settings, &rule.id).is_empty()
+}
+
 fn rule_summary(settings: &RuntimeSettings, rule: &DynamicRule) -> RuleSummary {
     RuleSummary {
         id: rule.id.clone(),
@@ -3355,6 +3370,7 @@ fn rule_summary(settings: &RuntimeSettings, rule: &DynamicRule) -> RuleSummary {
         published_at: rule.published_at,
         public_groups: rule_public_groups(settings, &rule.id),
         public_url: dynamic_rule_public_url(&rule.id, settings),
+        preset_modified: is_preset_rule_modified(settings, rule),
     }
 }
 
@@ -4528,11 +4544,13 @@ mod tests {
             .remote_configs
             .iter()
             .any(|item| item.dynamic_rule_id.as_deref() == Some(DEFAULT_RULE_ID)));
+        assert!(!rule_summary(&settings, &settings.dynamic_rules[0]).preset_modified);
 
         let created_at = settings.dynamic_rules[0].created_at;
         settings.dynamic_rules[0].name = "我的规则".into();
         settings.dynamic_rules[0].description = "自定义描述".into();
         settings.remote_configs.clear();
+        assert!(rule_summary(&settings, &settings.dynamic_rules[0]).preset_modified);
 
         let restored = restore_preset_rule(&mut settings).expect("restore existing preset");
         assert_eq!(restored.name, DEFAULT_RULE_NAME);
@@ -4542,6 +4560,7 @@ mod tests {
             .remote_configs
             .iter()
             .any(|item| item.dynamic_rule_id.as_deref() == Some(DEFAULT_RULE_ID)));
+        assert!(!rule_summary(&settings, &settings.dynamic_rules[0]).preset_modified);
     }
 
     #[test]

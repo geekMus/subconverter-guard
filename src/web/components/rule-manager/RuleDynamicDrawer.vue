@@ -456,11 +456,12 @@ function removeAlias(index: number) {
             <button
               v-if="!disabled"
               type="button"
-              class="text-ink-3 hover:text-danger"
+              class="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] text-ink-3 hover:text-danger"
               :aria-label="t('移除')"
               @click="removePreferred(row.selector)"
             >
               <Trash2 class="h-3.5 w-3.5" />
+              <span>{{ t("移除") }}</span>
             </button>
           </div>
         </div>
@@ -554,6 +555,7 @@ function removeAlias(index: number) {
             @click="removeAlias(idx)"
           >
             <Trash2 class="h-3.5 w-3.5" />
+            <span>{{ t("删除") }}</span>
           </UiButton>
         </div>
         <UiButton v-if="!disabled" type="button" variant="quiet" size="sm" @click="addAlias">

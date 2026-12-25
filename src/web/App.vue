@@ -744,15 +744,18 @@ onBeforeUnmount(() => {
         <div class="st-topbar-actions">
           <LocaleToggle />
           <ThemeToggle with-label />
-          <el-button
+          <UiButton
             v-if="authRequired"
-            class="st-el-icon-btn st-topbar-logout"
+            variant="quiet"
+            size="sm"
+            class="st-topbar-logout"
             :title="t('退出登录')"
             :aria-label="t('退出登录')"
             @click="handleLogout"
           >
-            <LogOut class="h-4 w-4" />
-          </el-button>
+            <LogOut class="h-3.5 w-3.5" />
+            <span>{{ t("退出") }}</span>
+          </UiButton>
         </div>
       </header>
 

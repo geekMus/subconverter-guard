@@ -188,15 +188,17 @@ const rankingGroups = computed(() => {
               <span><i style="background: var(--st-danger)" />{{ t("拦截") }}</span>
               <span><i style="background: var(--st-warn)" />{{ t("异常") }}</span>
             </div>
-            <el-button
-              class="st-el-icon-btn st-el-icon-btn--sm"
+            <UiButton
+              variant="quiet"
+              size="sm"
               :title="t('刷新数据')"
               :aria-label="t('刷新数据')"
               :disabled="loading"
               @click="emit('refresh')"
             >
               <RefreshCw class="h-3.5 w-3.5" :class="{ 'animate-spin': loading }" />
-            </el-button>
+              <span>{{ t("刷新") }}</span>
+            </UiButton>
           </div>
         </header>
         <div v-if="stats" class="st-overview-chart">
@@ -359,13 +361,17 @@ const rankingGroups = computed(() => {
               </span>
               <span class="mono st-rank-num">{{ item.count }}</span>
             </el-button>
-            <el-button
-              class="st-el-icon-btn st-el-icon-btn--danger st-rank-ban"
+            <UiButton
+              variant="danger-quiet"
+              size="sm"
+              class="!h-7 !px-2 shrink-0"
               :title="group.banTitle"
+              :aria-label="group.banTitle"
               @click="emit('quickBan', { type: group.banType, pattern: item.value, reason: group.banReason })"
             >
               <ShieldBan class="h-3.5 w-3.5" />
-            </el-button>
+              <span>{{ t("拉黑") }}</span>
+            </UiButton>
           </div>
         </div>
         <el-empty v-else :image-size="34" :description="group.empty" class="st-empty-inline">

@@ -3026,7 +3026,8 @@ onMounted(() => {
                 :title="t('移除标签')"
                 @click="removeConfigTag(index)"
               >
-                <Trash2 class="h-4 w-4" />
+                <Trash2 class="h-3.5 w-3.5" />
+                <span>{{ t("移除") }}</span>
               </button>
             </div>
           </div>
@@ -5158,12 +5159,16 @@ onMounted(() => {
   color: var(--st-brand-text);
 }
 .st-rc-tag-remove {
-  display: inline-grid;
+  display: inline-flex;
   flex: none;
-  place-items: center;
-  width: 36px;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
   height: 36px;
-  padding: 0;
+  padding: 0 10px;
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
   border: 1px solid var(--st-line);
   border-radius: 9px;
   background: var(--st-bg);
@@ -6722,8 +6727,8 @@ onMounted(() => {
     padding: 14px;
   }
   .st-rc-tag-remove {
-    width: 36px;
     height: 36px;
+    padding: 0 10px;
   }
 }
 @media (max-width: 920px) {
@@ -7131,15 +7136,8 @@ onMounted(() => {
     gap: 4px;
     justify-content: flex-start;
   }
-  .st-rc-panel-actions .st-rc-btn-text {
-    display: none;
-  }
   .st-rc-panel-actions .st-rc-compact-btn.st-btn--sm {
-    width: 36px;
-    padding: 0;
-    gap: 0;
-    border-color: transparent;
-    background: transparent;
+    padding: 0 8px;
   }
   .st-rc-panel-actions .st-rc-compact-btn.st-btn--sm:active:not(:disabled),
   .st-rc-item-actions .el-button.st-btn:active:not(:disabled) {
@@ -7196,8 +7194,8 @@ onMounted(() => {
     font-size: 11.5px;
   }
   .st-rc-tag-remove {
-    width: 40px;
     height: 40px;
+    padding: 0 10px;
   }
 }
 @media (max-width: 380px) {
@@ -7245,8 +7243,8 @@ onMounted(() => {
     border-radius: 10px;
   }
   .st-rc-tag-remove {
-    width: 40px;
     height: 40px;
+    padding: 0 10px;
     border-radius: 10px;
   }
 }

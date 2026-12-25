@@ -359,6 +359,7 @@ export interface RuleSummary {
   publishedAt?: number | null;
   publicGroups: string[];
   publicUrl: string;
+  presetModified?: boolean;
 }
 
 export interface RuleSourceOption {

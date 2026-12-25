@@ -173,4 +173,9 @@ export const part27: Record<string, string> = {
   "{count} 行": "{count} lines",
   "动态地区": "Dynamic regions",
   "点击展开或收起，按住可拖拽位置": "Click to expand or collapse; drag to reposition",
+  "当前已是默认预设，无需重置": "Already at default preset",
+  "定位": "Locate",
+  "查看": "View",
+  "退出": "Sign out",
+  "卸载": "Uninstall",
 };

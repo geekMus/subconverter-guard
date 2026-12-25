@@ -834,6 +834,7 @@ function handleRestoreAllPresets() {
         </UiButton>
         <button type="button" class="sg-clear-btn" :aria-label="t('取消选择')" @click="selectedIds = []">
           <X class="h-3.5 w-3.5" />
+          <span>{{ t("取消选择") }}</span>
         </button>
       </div>
     </div>
@@ -1163,7 +1164,8 @@ function handleRestoreAllPresets() {
                 <p class="text-[11px] text-ink-3 truncate">{{ dp.description }}</p>
               </div>
               <UiButton type="button" variant="quiet" size="sm" @click="handleRestorePreset(dp.id)">
-                {{ t("恢复") }}
+                <RotateCcw class="h-3 w-3" />
+                <span>{{ t("恢复") }}</span>
               </UiButton>
             </div>
           </div>
@@ -1207,9 +1209,11 @@ function handleRestoreAllPresets() {
                   <span>{{ t("编辑") }}</span>
                 </button>
                 <button
-                  v-if="pack.isPreset && pack.isModified"
+                  v-if="pack.isPreset"
                   type="button"
                   class="sg-pack-action"
+                  :disabled="!pack.isModified"
+                  :title="pack.isModified ? t('重置预设') : t('当前已是默认预设，无需重置')"
                   @click="handleRestorePreset(pack.id)"
                 >
                   <RotateCcw class="h-3 w-3" />
@@ -1436,12 +1440,15 @@ function handleRestoreAllPresets() {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 30px;
-  height: 30px;
-  border: 0;
+  gap: 4px;
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid var(--st-line);
   border-radius: var(--st-r-sm);
-  background: transparent;
+  background: var(--st-bg);
   color: var(--st-ink-2);
+  font-size: 11.5px;
+  white-space: nowrap;
   cursor: pointer;
 }
 
@@ -1889,9 +1896,14 @@ function handleRestoreAllPresets() {
   cursor: pointer;
 }
 
-.sg-pack-action:hover {
+.sg-pack-action:hover:not(:disabled) {
   border-color: var(--st-line-2);
   color: var(--st-ink);
+}
+
+.sg-pack-action:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
 }
 
 .sg-pack-action--danger:hover {
