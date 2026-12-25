@@ -155,6 +155,7 @@ function switchTab(tab: DiagTab) {
           variant="primary"
           size="sm"
           class="sg-route-submit"
+          :disabled="!routeTestInput.trim()"
           :loading="routeTesting"
           @click="emit('runRouteTest')"
         >
@@ -358,7 +359,7 @@ function switchTab(tab: DiagTab) {
               >
                 <RefreshCw class="h-3.5 w-3.5" :class="{ 'animate-spin': previewLoading }" />
               </button>
-              <UiButton type="button" variant="quiet" size="sm" @click="emit('copyIni')">
+              <UiButton type="button" variant="quiet" size="sm" :disabled="!preview?.renderedIni" @click="emit('copyIni')">
                 <Copy class="h-3 w-3" />
                 <span>{{ t("复制") }}</span>
               </UiButton>

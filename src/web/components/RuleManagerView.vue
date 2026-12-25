@@ -733,11 +733,21 @@ watch(
 // Entry & group mutations (with Undo history)
 // ---------------------------------------------------------------------------
 
-function onAddEntry(kind: "inline" | "url", target?: string) {
+function onAddEntry(kind: "inline" | "url" | "final", target?: string) {
   if (readOnlyMode.value) return;
   pushUndo();
-  const entry = createEmptyEntry(kind, target || draft.value.spec.groups[0]?.name || "DIRECT");
-  insertEntriesBeforeFinal(draft.value.spec.entries, [entry]);
+  const resolvedTarget = target || draft.value.spec.groups[0]?.name || "DIRECT";
+  if (kind === "final") {
+    const entry = createEmptyEntry("inline", resolvedTarget);
+    entry.value = "FINAL";
+    draft.value.spec.entries.push(entry);
+    flashHighlight(entry.id);
+    return;
+  }
+  const entry = createEmptyEntry(kind, resolvedTarget);
+  // Insert single manually added rules at the top so the new card appears
+  // immediately in front of the user (and has top priority in Clash matching).
+  draft.value.spec.entries.unshift(entry);
   flashHighlight(entry.id);
 }
 
@@ -770,6 +780,7 @@ function onBulkInsert(incoming: RuleEntrySpec[]) {
   if (readOnlyMode.value || !incoming.length) return;
   pushUndo();
   insertEntriesBeforeFinal(draft.value.spec.entries, incoming);
+  if (incoming[0]) flashHighlight(incoming[0].id);
   emit("notify", t("已插入 {count} 条规则", { count: incoming.length }), "ok");
 }
 
@@ -1712,7 +1723,7 @@ onBeforeUnmount(() => {
                 type="button"
                 class="sg-head-icon-btn"
                 :disabled="workspaceDirty"
-                :title="t('查看模式')"
+                :title="workspaceDirty ? t('请先保存或放弃更改再切换查看模式') : t('查看模式')"
                 :aria-label="t('查看模式')"
                 @click="enterReadOnly"
               >
@@ -1781,7 +1792,7 @@ onBeforeUnmount(() => {
           {{ t("动态") }}
         </button>
         <button type="button" role="tab" :class="{ 'is-active': mobilePane === 'diag' }" @click="mobilePane = 'diag'">
-          {{ t("检验") }}
+          {{ t("诊断") }}
         </button>
       </div>
 

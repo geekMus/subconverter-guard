@@ -2503,6 +2503,7 @@ onMounted(() => {
                         <span class="st-rc-btn-text">{{ t("设为默认") }}</span>
                       </UiButton>
                       <UiButton
+                        v-if="entry.item.dynamicRuleId || entry.item.url.trim()"
                         type="button"
                         variant="quiet"
                         size="sm"

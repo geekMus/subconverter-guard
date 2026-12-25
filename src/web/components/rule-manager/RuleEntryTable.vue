@@ -60,7 +60,7 @@ const props = withDefaults(
 );
 
 const emit = defineEmits<{
-  addEntry: [kind: "inline" | "url", target?: string];
+  addEntry: [kind: "inline" | "url" | "final", target?: string];
   removeEntry: [index: number];
   moveEntry: [fromIndex: number, toIndex: number];
   updateEntry: [index: number, patch: Partial<RuleEntrySpec>];
@@ -77,6 +77,26 @@ const searchQuery = ref("");
 const kindFilter = ref<"all" | "inline" | "url" | "extra">("all");
 const selectedIds = ref<string[]>([]);
 const batchTargetValue = ref("");
+const highlightedExtraIndex = ref<number | null>(null);
+
+const isExtraOnlyView = computed(
+  () => props.selectedFilter === "__extra__" || kindFilter.value === "extra",
+);
+const isFinalView = computed(() => props.selectedFilter === "__final__");
+const showKindPills = computed(
+  () => props.selectedFilter !== "__extra__" && props.selectedFilter !== "__final__",
+);
+const showTemplateBtn = computed(
+  () => !isExtraOnlyView.value && !isFinalView.value && kindFilter.value !== "url",
+);
+const showBulkBtn = computed(() => !isExtraOnlyView.value && !isFinalView.value);
+const showAddInlineBtn = computed(
+  () => !isExtraOnlyView.value && !isFinalView.value && kindFilter.value !== "url",
+);
+const showAddUrlBtn = computed(
+  () => !isExtraOnlyView.value && !isFinalView.value && kindFilter.value !== "inline",
+);
+const hasFinalEntry = computed(() => props.entries.some((entry) => isFinalEntry(entry)));
 
 const bulkOpen = ref(false);
 const bulkText = ref("");
@@ -93,8 +113,22 @@ watch(
   async (id) => {
     if (!id) return;
     await nextTick();
-    const el = entryRowRefs.get(id);
-    if (el) el.scrollIntoView({ behavior: "smooth", block: "center" });
+    requestAnimationFrame(() => {
+      const el = entryRowRefs.get(id);
+      if (el) el.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    });
+  },
+);
+
+watch(
+  () => props.selectedFilter,
+  (next) => {
+    // Switching left-sidebar filter to a dedicated view or group resets incompatible kind pills
+    if (next === "__extra__" || next === "__final__") {
+      kindFilter.value = "all";
+    } else if (kindFilter.value === "extra") {
+      kindFilter.value = "all";
+    }
   },
 );
 
@@ -400,9 +434,26 @@ function onExtraHandlePointerDown(visIdx: number, event: PointerEvent) {
 // Dynamic extra rules inline edit
 // ---------------------------------------------------------------------------
 
+function handleAddStatic(kind: "inline" | "url" | "final") {
+  if (searchQuery.value.trim()) searchQuery.value = "";
+  emit("addEntry", kind, defaultAddTarget());
+}
+
 function addExtraRule() {
+  if (searchQuery.value.trim()) searchQuery.value = "";
   const target = defaultAddTarget();
-  emit("updateExtraRules", [...props.extraRules, `DOMAIN-SUFFIX,example.com,${target}`]);
+  const next = [`DOMAIN-SUFFIX,example.com,${target}`, ...props.extraRules];
+  emit("updateExtraRules", next);
+  highlightedExtraIndex.value = 0;
+  void nextTick(() => {
+    requestAnimationFrame(() => {
+      const el = extraRowRefs.get(0);
+      if (el) el.scrollIntoView({ behavior: "smooth", block: "nearest" });
+      setTimeout(() => {
+        if (highlightedExtraIndex.value === 0) highlightedExtraIndex.value = null;
+      }, 2200);
+    });
+  });
 }
 
 function updateExtraRuleField(index: number, field: "value" | "target", val: string) {
@@ -589,7 +640,7 @@ function handleRestoreAllPresets() {
         </el-input>
       </div>
 
-      <div class="sg-entry-kinds" role="group" :aria-label="t('规则类型筛选')">
+      <div v-if="showKindPills" class="sg-entry-kinds" role="group" :aria-label="t('规则类型筛选')">
         <button
           type="button"
           class="sg-kind-pill"
@@ -647,23 +698,56 @@ function handleRestoreAllPresets() {
         >
           <Redo2 class="h-3.5 w-3.5" />
         </UiButton>
-        <UiButton type="button" variant="quiet" size="sm" @click="openTemplateDialog">
+        <UiButton v-if="showTemplateBtn" type="button" variant="quiet" size="sm" @click="openTemplateDialog">
           <LayoutTemplate class="h-3.5 w-3.5" />
           <span>{{ t("常用模板") }}</span>
         </UiButton>
-        <UiButton type="button" variant="quiet" size="sm" @click="openBulkDialog">
+        <UiButton v-if="showBulkBtn" type="button" variant="quiet" size="sm" @click="openBulkDialog">
           <ClipboardPaste class="h-3.5 w-3.5" />
           <span>{{ t("批量粘贴") }}</span>
         </UiButton>
         <UiButton
+          v-if="isExtraOnlyView"
           type="button"
           variant="primary"
           size="sm"
-          @click="selectedFilter === '__extra__' ? addExtraRule() : emit('addEntry', 'inline', defaultAddTarget())"
+          @click="addExtraRule"
         >
           <Plus class="h-3.5 w-3.5" />
-          <span>{{ selectedFilter === "__extra__" ? t("追加规则") : t("添加规则") }}</span>
+          <span>{{ t("追加动态规则") }}</span>
         </UiButton>
+        <UiButton
+          v-else-if="isFinalView && !hasFinalEntry"
+          type="button"
+          variant="primary"
+          size="sm"
+          @click="handleAddStatic('final')"
+        >
+          <Plus class="h-3.5 w-3.5" />
+          <span>{{ t("添加兜底规则") }}</span>
+        </UiButton>
+        <template v-else-if="!isFinalView">
+          <UiButton
+            v-if="showAddUrlBtn"
+            type="button"
+            :variant="kindFilter === 'url' ? 'primary' : 'quiet'"
+            size="sm"
+            @click="handleAddStatic('url')"
+          >
+            <Plus class="h-3.5 w-3.5" />
+            <span>{{ t("添加规则集") }}</span>
+          </UiButton>
+          <UiButton
+            v-if="showAddInlineBtn"
+            type="button"
+            variant="primary"
+            size="sm"
+            @click="handleAddStatic('inline')"
+          >
+            <Plus class="h-3.5 w-3.5" />
+            <span>{{ kindFilter === "inline" ? t("添加内联规则") : t("添加规则") }}</span>
+          </UiButton>
+        </template>
       </div>
     </div>
 
@@ -715,27 +799,37 @@ function handleRestoreAllPresets() {
       >
         <p class="text-sm text-ink-3">{{ t("当前筛选下没有规则") }}</p>
         <div v-if="!disabled" class="mt-3 flex flex-wrap justify-center gap-2">
-          <UiButton type="button" variant="primary" size="sm" @click="emit('addEntry', 'inline', defaultAddTarget())">
+          <UiButton v-if="isExtraOnlyView" type="button" variant="primary" size="sm" @click="addExtraRule">
             <Plus class="h-3.5 w-3.5" />
-            {{ t("添加规则") }}
+            {{ t("追加动态规则") }}
           </UiButton>
-          <UiButton type="button" variant="quiet" size="sm" @click="emit('addEntry', 'url', defaultAddTarget())">
+          <UiButton v-else-if="isFinalView && !hasFinalEntry" type="button" variant="primary" size="sm" @click="handleAddStatic('final')">
             <Plus class="h-3.5 w-3.5" />
-            {{ t("添加规则集") }}
+            {{ t("添加兜底规则") }}
           </UiButton>
-          <UiButton type="button" variant="quiet" size="sm" @click="openTemplateDialog">
-            <LayoutTemplate class="h-3.5 w-3.5" />
-            {{ t("常用模板") }}
-          </UiButton>
+          <template v-else-if="!isFinalView">
+            <UiButton v-if="showAddInlineBtn" type="button" variant="primary" size="sm" @click="handleAddStatic('inline')">
+              <Plus class="h-3.5 w-3.5" />
+              {{ t("添加内联规则") }}
+            </UiButton>
+            <UiButton v-if="showAddUrlBtn" type="button" :variant="kindFilter === 'url' ? 'primary' : 'quiet'" size="sm" @click="handleAddStatic('url')">
+              <Plus class="h-3.5 w-3.5" />
+              {{ t("添加规则集") }}
+            </UiButton>
+            <UiButton v-if="showTemplateBtn" type="button" variant="quiet" size="sm" @click="openTemplateDialog">
+              <LayoutTemplate class="h-3.5 w-3.5" />
+              {{ t("常用模板") }}
+            </UiButton>
+          </template>
         </div>
       </div>
 
       <div v-if="showExtraSection && filteredExtraRules.length" class="sg-extra-section">
         <div class="sg-section-label">
           <span>{{ t("动态追加规则") }} ({{ filteredExtraRules.length }})</span>
-          <UiButton v-if="!disabled" type="button" variant="quiet" size="sm" @click="addExtraRule">
+          <UiButton v-if="!disabled && !isExtraOnlyView" type="button" variant="quiet" size="sm" @click="addExtraRule">
             <Plus class="h-3 w-3" />
-            {{ t("追加") }}
+            {{ t("追加动态规则") }}
           </UiButton>
         </div>
         <article
@@ -743,7 +837,10 @@ function handleRestoreAllPresets() {
           :key="'extra-' + item.index"
           :ref="(el) => setExtraRef(item.index, el)"
           class="sg-rule-card sg-rule-card--extra"
-          :class="{ 'is-drag-ghost': extraDrag.dragFrom.value === item.visIdx }"
+          :class="{
+            'is-drag-ghost': extraDrag.dragFrom.value === item.visIdx,
+            'is-highlight': highlightedExtraIndex === item.index,
+          }"
         >
           <div class="sg-rule-card-top">
             <span

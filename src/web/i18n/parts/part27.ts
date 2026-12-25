@@ -160,4 +160,9 @@ export const part27: Record<string, string> = {
   "局域网 IP": "LAN IP",
   "点击选择预设，或输入域名 / IP": "Pick a preset or enter domain / IP",
   "另有 {count} 条外部规则集由客户端解析": "{count} external rulesets are resolved by the client",
+  "追加动态规则": "Append dynamic rule",
+  "添加兜底规则": "Add fallback rule",
+  "添加内联规则": "Add inline rule",
+  "请先保存或放弃更改再切换查看模式": "Save or discard changes before switching to read-only mode",
+  "诊断": "Diagnostics",
 };
