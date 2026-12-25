@@ -259,9 +259,24 @@ jobs:
           - platform: linux/amd64
             runner: ubuntu-24.04
             cache_scope: amd64
+            dockerfile: Dockerfile
           - platform: linux/arm64
             runner: ubuntu-24.04-arm
             cache_scope: arm64
+            dockerfile: Dockerfile
+          # 32 位目标用 musl 交叉工具链在原生 amd64 上编译（rust:alpine 无 386 / armv7 变体）。
+          - platform: linux/386
+            runner: ubuntu-24.04
+            cache_scope: i386
+            dockerfile: Dockerfile.cross
+            cross_image: messense/rust-musl-cross:i686-musl
+            cross_target: i686-unknown-linux-musl
+          - platform: linux/arm/v7
+            runner: ubuntu-24.04
+            cache_scope: armv7
+            dockerfile: Dockerfile.cross
+            cross_image: messense/rust-musl-cross:armv7-musleabihf
+            cross_target: armv7-unknown-linux-musleabihf
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
     permissions:
@@ -286,6 +301,7 @@ jobs:
         uses: docker/build-push-action@v7
         with:
           context: .
+          file: ${{ matrix.dockerfile }}
           # 先按 digest 推送单个平台，随后由 merge 作业合成多架构清单。
           outputs: type=image,name=${{ env.IMAGE_NAME }},push-by-digest=true,name-canonical=true,push=true
           platforms: ${{ matrix.platform }}
@@ -301,6 +317,8 @@ jobs:
             APP_VERSION=${{ needs.prepare.outputs.version }}
             APP_COMMIT=${{ github.sha }}
             APP_BRANCH=${{ github.ref_name }}
+            CROSS_IMAGE=${{ matrix.cross_image || 'messense/rust-musl-cross:i686-musl' }}
+            CROSS_TARGET=${{ matrix.cross_target || 'i686-unknown-linux-musl' }}
           cache-from: type=gha,scope=${{ matrix.cache_scope }}
           cache-to: type=gha,mode=max,scope=${{ matrix.cache_scope }}
 
@@ -391,8 +409,8 @@ jobs:
             rmdir "${dir}" 2>/dev/null || true
           done
           digests=( * )
-          if [[ ${#digests[@]} -ne 2 ]]; then
-            echo "::error::期望 2 个架构的 digest，实际 ${#digests[@]} 个：${digests[*]:-无}"
+          if [[ ${#digests[@]} -ne 4 ]]; then
+            echo "::error::期望 4 个架构的 digest，实际 ${#digests[@]} 个：${digests[*]:-无}"
             exit 1
           fi
           docker buildx imagetools create \
@@ -414,7 +432,7 @@ jobs:
             manifest="$(docker buildx imagetools inspect "${IMAGE_NAME}:${tag}")"
             echo "----- ${IMAGE_NAME}:${tag} -----"
             echo "$manifest"
-            for platform in linux/amd64 linux/arm64; do
+            for platform in linux/amd64 linux/arm64 linux/386 linux/arm/v7; do
               if ! grep -Eq "Platform:[[:space:]]+${platform}([[:space:]]|$)" <<< "$manifest"; then
                 echo "::error::${IMAGE_NAME}:${tag} 缺少平台 ${platform}"
                 exit 1

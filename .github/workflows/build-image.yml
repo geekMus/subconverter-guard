@@ -1,0 +1,103 @@
+name: 多架构构建校验
+
+on:
+  # 只在镜像构建输入变化的 PR 上验证 4 个平台都能构建，不推送任何镜像。
+  pull_request:
+    branches:
+      - main
+      - dev
+    paths:
+      - 'server/**'
+      - 'src/**'
+      - 'index.html'
+      - 'package.json'
+      - 'bun.lock'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'build.rs'
+      - 'Dockerfile'
+      - 'Dockerfile.cross'
+      - 'vite.config.ts'
+      - 'vite.public.config.ts'
+      - 'tsconfig*.json'
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: 构建 ${{ matrix.platform }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux/amd64
+            runner: ubuntu-24.04
+            cache_scope: check-amd64
+            dockerfile: Dockerfile
+          - platform: linux/arm64
+            runner: ubuntu-24.04-arm
+            cache_scope: check-arm64
+            dockerfile: Dockerfile
+          - platform: linux/386
+            runner: ubuntu-24.04
+            cache_scope: check-i386
+            dockerfile: Dockerfile.cross
+            cross_image: messense/rust-musl-cross:i686-musl
+            cross_target: i686-unknown-linux-musl
+          - platform: linux/arm/v7
+            runner: ubuntu-24.04
+            cache_scope: check-armv7
+            dockerfile: Dockerfile.cross
+            cross_image: messense/rust-musl-cross:armv7-musleabihf
+            cross_target: armv7-unknown-linux-musleabihf
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    steps:
+      - name: 检出源代码
+        uses: actions/checkout@v7
+
+      - name: 设置 Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: 构建 ${{ matrix.platform }}（不推送）
+        id: build
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: ${{ matrix.dockerfile }}
+          platforms: ${{ matrix.platform }}
+          push: false
+          load: false
+          provenance: false
+          sbom: false
+          build-args: |
+            APP_VERSION=0.0.0-check
+            APP_COMMIT=${{ github.sha }}
+            APP_BRANCH=${{ github.head_ref || github.ref_name }}
+            CROSS_IMAGE=${{ matrix.cross_image || 'messense/rust-musl-cross:i686-musl' }}
+            CROSS_TARGET=${{ matrix.cross_target || 'i686-unknown-linux-musl' }}
+          cache-from: type=gha,scope=${{ matrix.cache_scope }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.cache_scope }}
+
+      - name: 阶段小结
+        if: always()
+        env:
+          JOB_STATUS: ${{ job.status }}
+          PLATFORM: ${{ matrix.platform }}
+        shell: bash
+        run: |
+          {
+            echo "## 多架构构建校验：${PLATFORM}"
+            echo
+            if [[ "$JOB_STATUS" == "success" ]]; then
+              echo "- **结果：** 该平台构建通过（未推送镜像）"
+            else
+              echo "- **结果：** 构建失败（工作阶段状态：${JOB_STATUS}），请查看上方构建日志"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"

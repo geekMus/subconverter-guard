@@ -208,7 +208,7 @@ curl -b cookie.txt -X POST http://127.0.0.1:27101/api/admin/network/proxy-check 
 
 ## 10. 已知限制
 
-- 镜像为 `linux/amd64` / `linux/arm64` 多架构；其他架构（如 `linux/arm/v7`）暂未提供。
+- 镜像支持 `linux/amd64`、`linux/arm64`、`linux/386` 与 `linux/arm/v7`；32 位目标（386 / armv7）由 `Dockerfile.cross` 交叉编译为 musl 静态二进制，`linux/arm/v6` 等其他架构暂未提供。
 - 托管转换器仅支持 Docker，不支持进程模式。
 - 规则检验为静态分析：不发真实请求，规则集按引用名与目标分组分析，路由测试为本地模拟结果。
 - 公开页只暴露已发布的规则与规则地址，草稿不可见。

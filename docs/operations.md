@@ -6,11 +6,11 @@
 
 ## 1. Docker 镜像与版本
 
-- 镜像：`ghcr.io/geekmus/subgate`；默认标签 `latest`；架构为 `linux/amd64` 与 `linux/arm64` 的多架构清单。如需其他 CPU 架构（如 `linux/arm/v7`），欢迎通过 [GitHub Issues](https://github.com/geekMus/subgate/issues) 反馈。
+- 镜像：`ghcr.io/geekmus/subgate`；默认标签 `latest`；架构为 `linux/amd64`、`linux/arm64`、`linux/386`、`linux/arm/v7` 的多架构清单（32 位目标用 `Dockerfile.cross` 在原生 amd64 上交叉编译为 musl 静态二进制）。如需 `linux/arm/v6` 等其他架构，欢迎通过 [GitHub Issues](https://github.com/geekMus/subgate/issues) 反馈。
 - 版本由发布工作流自动计算，格式 `YYYY.MM.DD` 或同日修订 `YYYY.MM.DD.N`（例如 `2026.12.19`、`2026.12.19.1`），时区为 `Asia/Shanghai`，无需手动维护版本号（`package.json` 不声明 `version`）。
 - 自动发布：合并到 `main` 且改动涉及进入镜像的输入（`server/**`、`src/**`、`index.html`、`package.json`、`bun.lock`、`Cargo.toml`、`Cargo.lock`、`build.rs`、`Dockerfile`、`vite.config.ts`、`vite.public.config.ts`、`tsconfig*.json`）时触发；仅文档、规则、Compose 配置或工作流本身变更不会触发。也可在 Actions 页面从 `main` 手动运行 `publish-image.yml`（非 `main` 引用不会执行任何 job）。
 - 发布前校验：按当天日期计算版本 → 读取 GHCR `tags/list` → 同日已有版本则递增修订号，拒绝早于当前发布日的版本；仅有旧格式标签（`main`、`latest` 等）时自动迁移为当天版本 → 运行 `bun run check` 与 `bun run test` → 构建并推送 `<version>` 与 `latest` 标签。
-- 发布结果：通过构建参数 `APP_VERSION`、`APP_COMMIT`、`APP_BRANCH` 注入 `/version` 与后台版本信息，并写入 OCI labels 与 manifest annotations；镜像同时嵌入管理台 `dist/web` 与公开页 `dist/public`；`publish` 作业按平台矩阵在原生 `ubuntu-24.04`（amd64）与 `ubuntu-24.04-arm`（arm64）Runner 上并行构建并按 digest 推送，`merge` 作业用 `docker buildx imagetools` 合成多架构清单，并校验 `latest` 与版本标签都包含两个平台。
+- 发布结果：通过构建参数 `APP_VERSION`、`APP_COMMIT`、`APP_BRANCH` 注入 `/version` 与后台版本信息，并写入 OCI labels 与 manifest annotations；镜像同时嵌入管理台 `dist/web` 与公开页 `dist/public`；`publish` 作业按平台矩阵并行构建并按 digest 推送：amd64 走 `ubuntu-24.04`、arm64 走 `ubuntu-24.04-arm`，386 与 armv7 在 `ubuntu-24.04` 上用 `Dockerfile.cross`（`messense/rust-musl-cross` 工具链）交叉编译；`merge` 作业用 `docker buildx imagetools` 合成多架构清单，并校验 `latest` 与版本标签都包含这四个平台。PR 阶段由 `build-image.yml` 以相同矩阵只构建不推送，提前发现平台构建问题。
 
 ### 发布新版本
 

@@ -90,7 +90,7 @@ scripts/         开发启动、工作流校验与 i18n 校验脚本
 docs/            使用、部署、开发与运维文档
 .github/         GitHub Actions 工作流与模板
 build.rs         注入版本号、提交号、分支与构建时间
-Dockerfile / docker-compose*.yml  多架构（amd64 / arm64）镜像与双端口部署配置
+Dockerfile / Dockerfile.cross / docker-compose*.yml  多架构（amd64 / arm64 / 386 / armv7）镜像与双端口部署配置
 ```
 
 | 范围 | 约定 |
