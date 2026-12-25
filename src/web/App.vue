@@ -14,7 +14,6 @@ import type {
 import {
   Activity,
   ArrowLeftRight,
-  Bell,
   Boxes,
   ChevronRight,
   Cog,
@@ -31,16 +30,15 @@ import {
   Network,
   RefreshCw,
   Rss,
-  ScanSearch,
   ScrollText,
   Server,
-  Settings,
   Shield,
   ShieldAlert,
   ShieldBan,
   ShieldCheck,
   Wrench,
   X,
+  Zap,
 } from "lucide-vue-next";
 import { ElMessage } from "element-plus/es/components/message/index";
 import type { Component } from "vue";
@@ -86,8 +84,6 @@ const PublicPageView = lazyView(() => import("./components/PublicPageView.vue"))
 const AnnouncementsView = lazyView(() => import("./components/AnnouncementsView.vue"));
 const SettingsView = lazyView(() => import("./components/SettingsView.vue"));
 const RuleManagerView = lazyView(() => import("./components/RuleManagerView.vue"));
-const RuleInspectView = lazyView(() => import("./components/RuleInspectView.vue"));
-const NotificationsView = lazyView(() => import("./components/NotificationsView.vue"));
 const SystemView = lazyView(() => import("./components/SystemView.vue"));
 
 type TabKey =
@@ -102,12 +98,10 @@ type TabKey =
   | "backends"
   | "converters"
   | "rules"
-  | "inspect"
   | "public"
   | "notices"
   | "network"
   | "settings"
-  | "notifications"
   | "system";
 
 interface NavItem {
@@ -132,15 +126,12 @@ const NAV_ITEMS = computed<NavItem[]>(() => [
   { key: "backends", label: t("后端池"), group: t("转换"), icon: Server },
   { key: "converters", label: t("托管转换器"), group: t("转换"), icon: Boxes },
   { key: "rules", label: t("规则管理"), group: t("转换"), icon: ListFilter },
-  { key: "inspect", label: t("规则检验"), group: t("转换"), icon: ScanSearch },
-  { key: "settings", label: t("防护与日志"), group: t("安全"), icon: Settings },
+  { key: "settings", label: t("防护与日志"), group: t("安全"), icon: Zap },
   { key: "blacklist", label: t("黑名单"), group: t("安全"), icon: ShieldBan },
   { key: "nodemask", label: t("节点脱敏"), group: t("安全"), icon: ShieldCheck },
   { key: "network", label: t("网络设置"), group: t("系统"), icon: Network },
   { key: "public", label: t("公开服务配置"), group: t("系统"), icon: Globe },
-  { key: "notices", label: t("公告"), group: t("系统"), icon: Megaphone },
   { key: "shortlinks", label: t("短链管理"), group: t("系统"), icon: Link2 },
-  { key: "notifications", label: t("告警通知"), group: t("系统"), icon: Bell },
   { key: "system", label: t("安全与维护"), group: t("系统"), icon: Wrench },
 ]);
 
@@ -170,7 +161,6 @@ const TAB_KEYS: TabKey[] = [
   "backends",
   "converters",
   "rules",
-  "inspect",
   "settings",
   "blacklist",
   "nodemask",
@@ -178,7 +168,6 @@ const TAB_KEYS: TabKey[] = [
   "notices",
   "network",
   "shortlinks",
-  "notifications",
   "system",
 ];
 
@@ -188,14 +177,11 @@ function readTabFromHash(): TabKey {
 }
 
 const activeTab = ref<TabKey>(readTabFromHash());
-const inspectFocusRuleId = ref("");
+const pendingRuleFork = ref<import("./components/rule-manager/ruleStudio").RuleForkPayload | null>(null);
 
-function openInspectTab(ruleId: string) {
-  inspectFocusRuleId.value = "";
-  selectTab("inspect");
-  void nextTick(() => {
-    inspectFocusRuleId.value = ruleId;
-  });
+function handleForkRule(payload: import("./components/rule-manager/ruleStudio").RuleForkPayload) {
+  pendingRuleFork.value = payload;
+  selectTab("rules");
 }
 const mainRef = ref<InstanceType<typeof UiScrollArea> | null>(null);
 
@@ -744,15 +730,18 @@ onBeforeUnmount(() => {
         <div class="st-topbar-actions">
           <LocaleToggle />
           <ThemeToggle with-label />
-          <el-button
+          <UiButton
             v-if="authRequired"
-            class="st-el-icon-btn st-topbar-logout"
+            variant="quiet"
+            size="sm"
+            class="st-topbar-logout"
             :title="t('退出登录')"
             :aria-label="t('退出登录')"
             @click="handleLogout"
           >
-            <LogOut class="h-4 w-4" />
-          </el-button>
+            <LogOut class="h-3.5 w-3.5" />
+            <span>{{ t("退出") }}</span>
+          </UiButton>
         </div>
       </header>
 
@@ -863,18 +852,11 @@ onBeforeUnmount(() => {
           <RuleManagerView
             v-else-if="activeTab === 'rules'"
             key="rules"
+            :pending-fork="pendingRuleFork"
+            @fork-consumed="pendingRuleFork = null"
             @notify="notify"
             @dirty-change="dirtyHandler('rules')"
-            @open-inspect="openInspectTab"
             @open-public="selectTab('public')"
-          />
-
-          <RuleInspectView
-            v-else-if="activeTab === 'inspect'"
-            key="inspect"
-            :focus-rule-id="inspectFocusRuleId"
-            @notify="notify"
-            @open-rules="selectTab('rules')"
           />
 
           <NetworkView
@@ -892,6 +874,7 @@ onBeforeUnmount(() => {
             @notify="notify"
             @dirty-change="dirtyHandler('public')"
             @focus-consumed="publicFocusSection = ''"
+            @fork-rule="handleForkRule"
           />
 
           <AnnouncementsView
@@ -906,12 +889,6 @@ onBeforeUnmount(() => {
             @notify="notify"
             @open-converters="selectTab('converters')"
             @dirty-change="dirtyHandler('settings')"
-          />
-
-          <NotificationsView
-            v-else-if="activeTab === 'notifications'"
-            key="notifications"
-            @notify="notify"
           />
 
           <SystemView

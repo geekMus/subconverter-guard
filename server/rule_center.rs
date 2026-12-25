@@ -12,7 +12,7 @@ use crate::regions;
 
 pub const RULE_ROUTE_PREFIX: &str = "/__sg/rules/";
 pub const RULE_CANONICAL_ORIGIN: &str = "https://rules.subgate.invalid";
-pub const DEFAULT_RULE_GROUP: &str = "Subgate 规则";
+pub const DEFAULT_RULE_GROUP: &str = "内置配置";
 /// 项目自带的预设规则 id；它只是规则库中的一条普通已发布规则，可编辑、可删除，
 /// 删除后可通过「恢复预设规则」按内置基座重新生成。
 pub const DEFAULT_RULE_ID: &str = "subgate-default";
@@ -3322,6 +3322,8 @@ pub struct RuleSummary {
     pub published_at: Option<u64>,
     pub public_groups: Vec<String>,
     pub public_url: String,
+    #[serde(default)]
+    pub preset_modified: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -3343,6 +3345,19 @@ fn rule_detail(settings: &RuntimeSettings, rule: &DynamicRule) -> RuleDetail {
     }
 }
 
+fn is_preset_rule_modified(settings: &RuntimeSettings, rule: &DynamicRule) -> bool {
+    if rule.id != DEFAULT_RULE_ID {
+        return false;
+    }
+    let preset = default_dynamic_rule();
+    rule.name != preset.name
+        || rule.description != preset.description
+        || rule.status != preset.status
+        || rule.spec != preset.spec
+        || rule.profile != preset.profile
+        || rule_public_groups(settings, &rule.id).is_empty()
+}
+
 fn rule_summary(settings: &RuntimeSettings, rule: &DynamicRule) -> RuleSummary {
     RuleSummary {
         id: rule.id.clone(),
@@ -3355,6 +3370,7 @@ fn rule_summary(settings: &RuntimeSettings, rule: &DynamicRule) -> RuleSummary {
         published_at: rule.published_at,
         public_groups: rule_public_groups(settings, &rule.id),
         public_url: dynamic_rule_public_url(&rule.id, settings),
+        preset_modified: is_preset_rule_modified(settings, rule),
     }
 }
 
@@ -4228,6 +4244,8 @@ pub struct RuleInspectTarget {
     pub group: String,
     pub detail: String,
     pub status: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tags: Vec<crate::models::RemoteConfigTag>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rule_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -4254,6 +4272,12 @@ pub fn collect_inspect_targets(settings: &RuntimeSettings) -> Vec<RuleInspectTar
         } else {
             String::new()
         };
+        let tags = settings
+            .remote_configs
+            .iter()
+            .find(|item| item.dynamic_rule_id.as_deref() == Some(rule.id.as_str()))
+            .map(|item| item.tags.clone())
+            .unwrap_or_default();
         targets.push(RuleInspectTarget {
             key: format!("rule:{}", rule.id),
             kind: "rule".into(),
@@ -4261,6 +4285,7 @@ pub fn collect_inspect_targets(settings: &RuntimeSettings) -> Vec<RuleInspectTar
             group,
             detail,
             status: rule.status.clone(),
+            tags,
             rule_id: Some(rule.id.clone()),
             url: None,
         });
@@ -4284,6 +4309,7 @@ pub fn collect_inspect_targets(settings: &RuntimeSettings) -> Vec<RuleInspectTar
             group: item.group.clone(),
             detail: url.to_string(),
             status: String::new(),
+            tags: item.tags.clone(),
             rule_id: None,
             url: Some(url.to_string()),
         });
@@ -4331,6 +4357,7 @@ pub fn collect_public_inspect_targets(settings: &RuntimeSettings) -> Vec<RuleIns
                 group: item.group.clone(),
                 detail,
                 status: String::new(),
+                tags: item.tags.clone(),
                 rule_id: Some(id.to_string()),
                 url: None,
             });
@@ -4357,6 +4384,7 @@ pub fn collect_public_inspect_targets(settings: &RuntimeSettings) -> Vec<RuleIns
             group: item.group.clone(),
             detail: url.to_string(),
             status: String::new(),
+            tags: item.tags.clone(),
             rule_id: None,
             url: Some(url.to_string()),
         });
@@ -4516,11 +4544,13 @@ mod tests {
             .remote_configs
             .iter()
             .any(|item| item.dynamic_rule_id.as_deref() == Some(DEFAULT_RULE_ID)));
+        assert!(!rule_summary(&settings, &settings.dynamic_rules[0]).preset_modified);
 
         let created_at = settings.dynamic_rules[0].created_at;
         settings.dynamic_rules[0].name = "我的规则".into();
         settings.dynamic_rules[0].description = "自定义描述".into();
         settings.remote_configs.clear();
+        assert!(rule_summary(&settings, &settings.dynamic_rules[0]).preset_modified);
 
         let restored = restore_preset_rule(&mut settings).expect("restore existing preset");
         assert_eq!(restored.name, DEFAULT_RULE_NAME);
@@ -4530,6 +4560,7 @@ mod tests {
             .remote_configs
             .iter()
             .any(|item| item.dynamic_rule_id.as_deref() == Some(DEFAULT_RULE_ID)));
+        assert!(!rule_summary(&settings, &settings.dynamic_rules[0]).preset_modified);
     }
 
     #[test]

@@ -83,6 +83,7 @@
 | `VERSION_PROVIDER` | 空 | 页脚版权归属名称 |
 | `NODE_MASK_ENABLED` / `NODE_MASK_PUBLIC_BASE_URL` | `false` / 空 | 节点脱敏开关与后端可达的回调基址 |
 | `ALERT_WEBHOOK_URL` / `ALERT_COOLDOWN_SEC` | 无 / `300` | 告警 Webhook 与冷却时间 |
+| `GITHUB_CLIENT_ID` / `GITHUB_REPOSITORY` | 空 | 仅在选择覆盖项目内置的 Star 验证 Client ID 与仓库时使用（详见 [STAR_GATE.md](./STAR_GATE.md)） |
 | `SSRF_ALLOW_PRIVATE_NETWORKS` | `false` | 允许服务端抓取回环 / 私网地址（元数据与链路本地地址始终阻止） |
 | `DOCKER_API_URL` / `DOCKER_HOST` | 空 | Docker 连接回退地址（已挂载本机 socket 时优先） |
 | `DOCKER_NETWORK` | 空 | 托管容器网络回退值，留空自动识别 |
@@ -105,9 +106,9 @@
 | --- | --- | --- |
 | 监控 | 运行概览 / 请求日志 | 请求趋势、成功率、缓存命中、后端池状态；多条件日志筛选、详情、趋势与快速拉黑 |
 | 订阅 | 订阅统计 / 订阅源 / 聚合分组 | 按订阅汇总请求、节点、流量、到期与趋势；维护聚合源与私有聚合订阅 |
-| 转换 | 后端池 / 托管转换器 / 规则管理 / 规则检验 | 后端与权重、Docker 转换器生命周期、规则 CRUD 与发布、结构化规则分析 |
+| 转换 | 后端池 / 托管转换器 / 规则管理 | 后端与权重、Docker 转换器生命周期、规则 CRUD 与发布、单条规则检验 |
 | 安全 | 防护与日志 / 黑名单 / 节点脱敏 | 限流、自动封禁、可信代理、日志保留；六类黑名单；脱敏状态与任务明细 |
-| 系统 | 网络设置 / 公开服务配置 / 公告 / 短链管理 / 告警通知 / 安全与维护 | 出站代理、品牌与公开服务开关、公开页公告、短链、Webhook、密码 / TOTP / 导入导出 / 存储 / 版本 |
+| 系统 | 网络设置 / 公开服务配置 / Star 验证 / 公告 / 短链管理 / 告警通知 / 安全与维护 | 出站代理、品牌与公开服务开关、GitHub Star 验证、公开页公告、短链、Webhook、密码 / TOTP / 导入导出 / 存储 / 版本 |
 
 ## 6. 公告与 Markdown
 
@@ -122,6 +123,17 @@
 - **公开页**：同一时间最多展示 3 条，其余通过「展开其余 N 条公告」查看；可关闭公告按 `id` + 内容指纹 `revision` 记录在 `localStorage` 的 `sg_notice_dismissals`，标题、正文或级别变化后指纹改变，公告重新出现。
 - **公开接口**：`GET /api/public/config` 的 `announcements` 字段包含 `id`、`title`、`content`、`level`、`dismissible`、`revision` 与 `endsAt`；管理端通过 `GET / PUT /api/admin/settings` 整体读写设置。
 
+### GitHub Star 验证
+
+后台「系统 → Star 验证」提供基于 GitHub Device Flow 的 Star 验证：零 scope、无需 client secret 与回调地址，配置保存在设置 `starGate`。
+
+- **项目内置、部署者零配置**：仓库来自 Cargo `repository` 构建元数据，Client ID 来自 `server/star_gate.rs` 的 `PROJECT_CLIENT_ID`；后台页面只展示当前生效值与来源，输入框是给自建分支用的可选覆盖（解析顺序：后台覆盖 → 环境变量 → 项目内置）。
+- **当前不限制功能**：`protectedFeatures` 默认为空，验证只确认身份，不拦截任何请求。
+- **作者自动豁免**：仓库 owner 由 `GET /repos/{owner}/{repo}` 解析，与登录账号比对后豁免，不写死作者。
+- **验证状态**：验证结果与加密后的 GitHub 令牌持久化在 SQLite 的 `star_sessions` 表（密钥为同目录 `db.key`），进程重启、换浏览器或 Cookie 丢失后由数据库恢复；独立 Cookie `sg_star`（HttpOnly、SameSite=Strict，有效期一年）只作为索引，不写日志、不返回前端。
+- **管理接口**：`GET /api/admin/star/status`、`POST /api/admin/star/device/start`、`POST /api/admin/star/device/poll`、`POST /api/admin/star/refresh`、`POST /api/admin/star/reset`。
+- 完整说明见 [STAR_GATE.md](./STAR_GATE.md)。
+
 ## 7. 规则中心与预设规则
 
 - **持久化**：规则保存在 `dynamicRules`，每条包含来源、静态条目 / 策略组、动态后处理方案、状态与时间戳。
@@ -129,7 +141,10 @@
 - **预设规则**：ID 固定为 `subgate-default`，名称为「CM 动态增强规则」，基于 CM 规则（ACL4SSR Online Full CF）静态基座加网关动态调整；可编辑、发布、删除。
 - **删除与恢复**：删除会同时移除关联规则配置项。规则库点击「恢复预设规则」：缺失时按模板重建并加入默认规则配置；存在时重置名称、描述、来源、条目、策略组与动态方案，并重新加入规则配置；保留原创建时间，写入 `rule.restore_preset` 审计。
 - **迁移**：旧版本保存的「Subgate 通用规则」名称与描述会一次性迁移为新名称，不覆盖用户自定义名称；规则数量达到上限（100 条）时恢复失败并提示。
-- **规则检验**：可从规则库、公开规则配置、外部地址或上传 / 粘贴内容（≤1 MB）开始，输出能力画像、中国大陆分流、地区分流、目标角色、策略组与逐条明细；后台与公开页共用组件。
+- **规则编排**：静态分组删除与动态移除策略组的完整模型见 [RULE_ENGINE.md](RULE_ENGINE.md)。
+- **规则检验**：在「规则管理」中对单条规则执行结构化检验；公开页可从公开规则配置、外部地址或上传本地文件（≤1 MB）开始，输出能力画像、中国大陆分流、地区分流、目标角色、策略组与逐条明细；报告组件由后台与公开页共用。
+- **静态策略组删除**：在「规则内容 → 策略组」删除任意静态组时，会同步清理规则目标与其他选择器中的 `[]组名` 引用；引用规则可选择回退到原组首个可引用成员（默认）、改为 DIRECT 或一并删除（FINAL / MATCH 始终保留并回退）。删除结果直接写入规则草稿，保存 / 发布后对所有目标生效。
+- **动态移除策略组**：「动态能力 → 移除策略组」支持每行一个名称或 `*` 通配符，在 Clash / Mihomo 输出时移除组定义、其他分组成员引用，并把引用该组的规则目标回退到组内首个成员；只影响输出，不修改静态规则内容。
 
 ## 8. 管理 API
 
@@ -221,4 +236,5 @@ curl -b cookie.txt -X POST http://127.0.0.1:27101/api/admin/network/proxy-check 
 - 「系统代理」指进程可见的环境变量代理，不读取 Windows 系统（注册表 / WinHTTP）代理设置。
 - 公告最多 20 条、正文最多 4000 字符；移动端公告编辑器只保留预览 / 目录，格式化语法需直接输入 Markdown。
 - 公告正文是安全 Markdown，不执行原始 HTML；不支持自定义脚本或复杂嵌入内容。
+- 动态「移除策略组」只对 Clash / Mihomo 输出生效；Surge、Quantumult 等其他目标仍使用静态规则内容。
 - 管理后台与公开页要求 Chrome / Edge 94+、Firefox 93+、Safari 15.4+。

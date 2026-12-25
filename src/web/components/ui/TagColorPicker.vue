@@ -8,6 +8,7 @@ import {
 } from "@shared/remoteConfig";
 import { Check, ChevronDown, Palette } from "lucide-vue-next";
 import { computed, ref, watch } from "vue";
+import { POPUP_OFFSET } from "../../popupOffset";
 
 const props = withDefaults(
   defineProps<{
@@ -108,7 +109,7 @@ function editPalette() {
     placement="bottom-start"
     :width="240"
     :show-arrow="false"
-    :offset="8"
+    :offset="POPUP_OFFSET"
     popper-class="st-tag-color-popper"
     transition="el-zoom-in-top"
   >

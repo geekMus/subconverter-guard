@@ -102,6 +102,7 @@ pub struct AppState {
     pub sessions: Arc<SessionStore>,
     pub converters: Arc<crate::converters::ConverterService>,
     pub node_mask: Arc<crate::node_mask::NodeMaskService>,
+    pub star: crate::star_gate::StarGateStore,
     admin_auth: Arc<RwLock<AdminCredential>>,
     settings: Arc<RwLock<Arc<RuntimeSettings>>>,
     trusted_proxies: Arc<RwLock<Arc<TrustedProxySet>>>,
@@ -159,6 +160,7 @@ impl AppState {
             Some(alerts.clone()),
         ));
 
+        let star = crate::star_gate::StarGateStore::new(db.clone());
         Ok(Self {
             config: Arc::new(config),
             db,
@@ -177,6 +179,7 @@ impl AppState {
             sessions: Arc::new(SessionStore::new()),
             converters: Arc::new(crate::converters::ConverterService::new()),
             node_mask: Arc::new(crate::node_mask::NodeMaskService::new()),
+            star,
             admin_auth: Arc::new(RwLock::new(admin_auth)),
             settings: Arc::new(RwLock::new(Arc::new(initial_settings))),
             trusted_proxies: Arc::new(RwLock::new(Arc::new(initial_trusted_proxies))),
@@ -1711,10 +1714,6 @@ async fn public_converter_config(State(state): State<AppState>) -> Response {
             "defaultTtlDays": settings.short_link_default_ttl_days,
             "slidingRenewal": settings.short_link_sliding_renewal,
         },
-        "announcements": crate::models::active_public_announcements(
-            &settings.announcements,
-            now_ms(),
-        ),
         "remoteConfigs": remote_configs,
         "defaultRemoteConfig": default_remote_config,
     }))
@@ -2270,6 +2269,26 @@ pub fn build_admin_router(state: AppState) -> Router {
             get(admin::get_settings).put(admin::save_settings),
         )
         .route(
+            "/api/admin/star/status",
+            get(crate::star_gate::status_handler),
+        )
+        .route(
+            "/api/admin/star/device/start",
+            post(crate::star_gate::start_device_flow),
+        )
+        .route(
+            "/api/admin/star/device/poll",
+            post(crate::star_gate::poll_device_flow),
+        )
+        .route(
+            "/api/admin/star/refresh",
+            post(crate::star_gate::refresh_handler),
+        )
+        .route(
+            "/api/admin/star/reset",
+            post(crate::star_gate::reset_handler),
+        )
+        .route(
             "/api/admin/network/proxy-check",
             post(admin::proxy_check),
         )
@@ -2541,6 +2560,110 @@ mod tests {
             .unwrap();
         });
         (format!("http://{public_addr}"), format!("http://{admin_addr}"))
+    }
+
+    #[tokio::test]
+    async fn star_session_restores_from_database_after_restart() {
+        let db_path = std::env::temp_dir().join(format!(
+            "subgate-star-restart-{}.db",
+            crate::db::now_ms()
+        ));
+        let db_path_str = db_path.to_string_lossy().to_string();
+        let make_cfg = |path: String| {
+            let mut cfg = ServerConfig::from_env();
+            cfg.host = "127.0.0.1".into();
+            cfg.port = 0;
+            cfg.admin_host = "127.0.0.1".into();
+            cfg.admin_port = 0;
+            cfg.admin_password = Some("star-secret".into());
+            cfg.db_path = path;
+            cfg.dev_frontend_url = None;
+            cfg.dev_public_url = None;
+            cfg.default_settings = RuntimeSettings {
+                rate_limit_enabled: false,
+                ..RuntimeSettings::default()
+            };
+            cfg
+        };
+        let auth = |request: reqwest::RequestBuilder| {
+            request.header(header::AUTHORIZATION, "Bearer star-secret")
+        };
+
+        let state = AppState::new(make_cfg(db_path_str.clone())).unwrap();
+        let now = crate::db::now_ms();
+        let session_id = state.star.insert_session(
+            crate::star_gate::StarSessionView {
+                login: "geekMus".into(),
+                avatar_url: String::new(),
+                starred: true,
+                owner_exempt: true,
+                verified_at: now,
+                expires_at: now + crate::star_gate::SESSION_TTL_MS,
+            },
+            "gh-token".into(),
+        );
+        // 兼容早期只落库、没有恢复标识的验证记录：这里清掉标识，交给数据库最近一次验证恢复。
+        state
+            .db
+            .delete_app_setting(crate::star_gate::CURRENT_SESSION_KEY)
+            .unwrap();
+        let (_public, admin_base) = spawn_dual(state).await;
+        let client = Client::new();
+
+        // 没有 sg_star Cookie（换浏览器或清空 Cookie）时，登录后的后台会自动从数据库恢复。
+        let status = auth(client.get(format!("{admin_base}/api/admin/star/status")))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(status.status(), StatusCode::OK);
+        let issued = status
+            .headers()
+            .get(header::SET_COOKIE)
+            .and_then(|value| value.to_str().ok())
+            .unwrap_or("")
+            .to_string();
+        assert!(
+            issued.contains(&format!("sg_star={session_id}")),
+            "restored session should reissue the star cookie: {issued}"
+        );
+        let first: serde_json::Value = status.json().await.unwrap();
+        assert_eq!(first["session"]["login"], "geekMus");
+        assert_eq!(first["session"]["ownerExempt"], true);
+
+        // 模拟进程重启：同一个数据库下验证状态仍然存在。
+        let restarted = AppState::new(make_cfg(db_path_str.clone())).unwrap();
+        let (_public2, admin_base2) = spawn_dual(restarted).await;
+        let status2 = auth(client.get(format!("{admin_base2}/api/admin/star/status")))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(status2.status(), StatusCode::OK);
+        let second: serde_json::Value = status2.json().await.unwrap();
+        assert_eq!(second["session"]["login"], "geekMus");
+        assert_eq!(second["session"]["starred"], true);
+
+        // 解除验证会删除数据库记录，重启后不得再次恢复。
+        let reset = auth(client.post(format!("{admin_base2}/api/admin/star/reset")))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(reset.status(), StatusCode::OK);
+        let cleared: serde_json::Value = reset.json().await.unwrap();
+        assert!(cleared["session"].is_null());
+
+        let restarted_after_reset = AppState::new(make_cfg(db_path_str)).unwrap();
+        let (_public3, admin_base3) = spawn_dual(restarted_after_reset).await;
+        let status3 = auth(client.get(format!("{admin_base3}/api/admin/star/status")))
+            .send()
+            .await
+            .unwrap();
+        let third: serde_json::Value = status3.json().await.unwrap();
+        assert!(
+            third["session"].is_null(),
+            "reset must not be resurrected after restart: {third}"
+        );
+
+        let _ = std::fs::remove_file(&db_path);
     }
 
     #[tokio::test]
@@ -3076,10 +3199,9 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(non_sub_res.status(), 200);
+        // 请求地址与查询串已加密，无法按 URL 片段检索；改为取最近日志后按响应类型定位。
         let non_sub_logs_text = client
-            .get(format!(
-                "{admin_base}/api/admin/logs?q=not_a_subscription_token"
-            ))
+            .get(format!("{admin_base}/api/admin/logs?page_size=200"))
             .header(header::COOKIE, &cookie_pair)
             .send()
             .await
@@ -3089,14 +3211,19 @@ mod tests {
             .unwrap();
         let non_sub_logs: PaginatedResponse<RequestLogRecord> =
             serde_json::from_str(&non_sub_logs_text).unwrap();
-        assert_eq!(non_sub_logs.total, 1);
-        assert_eq!(non_sub_logs.items[0].response_kind.as_deref(), Some("other"));
-        assert_eq!(non_sub_logs.items[0].node_count, None);
-        assert!(non_sub_logs.items[0].userinfo.is_none());
-        assert!(non_sub_logs.items[0].query_raw.contains("not_a_subscription_token"));
-        assert!(non_sub_logs.items[0].sub_urls.is_empty());
-        assert!(non_sub_logs.items[0].sub_domains.is_empty());
-        assert!(non_sub_logs.items[0].sub_ids.is_empty());
+        assert!(non_sub_logs.total >= 1);
+        let non_sub_row = non_sub_logs
+            .items
+            .iter()
+            .find(|item| item.response_kind.as_deref() == Some("other"))
+            .expect("non-subscription log should be recorded");
+        assert_eq!(non_sub_row.node_count, None);
+        assert!(non_sub_row.userinfo.is_none());
+        // 命中记录读回时仍是解密后的明文。
+        assert!(non_sub_row.query_raw.contains("not_a_subscription_token"));
+        assert!(non_sub_row.sub_urls.is_empty());
+        assert!(non_sub_row.sub_domains.is_empty());
+        assert!(non_sub_row.sub_ids.is_empty());
 
         let subs_text = client
             .get(format!("{admin_base}/api/admin/subscriptions?hours=24"))
@@ -6034,7 +6161,7 @@ custom_proxy_group=Proxy`select`.*
             .find(|rule| rule["id"] == "subgate-default")
             .expect("default rule seeded in library");
         assert_eq!(default_rule["status"], "published");
-        assert_eq!(default_rule["publicGroups"], json!(["Subgate 规则"]));
+        assert_eq!(default_rule["publicGroups"], json!(["内置配置"]));
 
         let public_config: serde_json::Value = client
             .get(format!("{public_base}/api/public/config"))
@@ -6171,7 +6298,7 @@ custom_proxy_group=Proxy`select`.*
         assert_eq!(restored["id"], "subgate-default");
         assert_eq!(restored["name"], crate::rule_center::DEFAULT_RULE_NAME);
         assert_eq!(restored["status"], "published");
-        assert_eq!(restored["publicGroups"], json!(["Subgate 规则"]));
+        assert_eq!(restored["publicGroups"], json!(["内置配置"]));
 
         let public_after_restore: serde_json::Value = client
             .get(format!("{public_base}/api/public/config"))
@@ -6548,7 +6675,7 @@ rules:
         assert!(items[0]["updatedAt"].as_i64().unwrap() > 0);
         assert_eq!(state.get_settings().announcements.len(), 3);
 
-        // 公开引导配置只输出启用且在展示时间窗内的公告。
+        // 公告能力已下线：公开引导配置不再下发公告。
         let public_config: serde_json::Value = client
             .get(format!("{public_base}/api/public/config"))
             .send()
@@ -6557,15 +6684,7 @@ rules:
             .json()
             .await
             .unwrap();
-        let published = public_config["announcements"].as_array().unwrap();
-        assert_eq!(published.len(), 1);
-        assert_eq!(published[0]["id"], "maint");
-        assert_eq!(published[0]["title"], "维护通知");
-        assert_eq!(published[0]["level"], "warning");
-        assert_eq!(published[0]["dismissible"], true);
-        assert_eq!(published[0]["endsAt"], json!(now + 3_600_000));
-        assert_eq!(published[0]["revision"].as_str().unwrap().len(), 16);
-        assert!(published[0].get("startAt").is_none());
+        assert!(public_config.get("announcements").is_none());
 
         for bad in [
             json!({ "title": "级别无效", "content": "x", "level": "urgent" }),
@@ -6828,7 +6947,7 @@ rules:
             .unwrap()
             .iter()
             .all(|source| source["kind"] == "remote" && source["builtinId"].is_null()));
-        assert_eq!(sources["defaultGroup"], "Subgate 规则");
+        assert_eq!(sources["defaultGroup"], "内置配置");
 
         let inspect_sources: serde_json::Value = auth(
             client.get(format!("{admin_base}/api/admin/rules/inspect/sources")),
@@ -6852,7 +6971,7 @@ rules:
                 .json(&json!({
                     "kind": "content",
                     "label": "CM 动态增强规则",
-                    "group": "Subgate 规则",
+                    "group": "内置配置",
                     "content": crate::builtin_rules::all()[0].static_config
                 })),
         )
@@ -7167,7 +7286,7 @@ rules:
         let readded: serde_json::Value = auth(
             client
                 .post(format!("{admin_base}/api/admin/rules/{rule_id}/public-config"))
-                .json(&json!({ "group": "Subgate 规则" })),
+                .json(&json!({ "group": "内置配置" })),
         )
         .send()
         .await
@@ -7175,7 +7294,7 @@ rules:
         .json()
         .await
         .unwrap();
-        assert_eq!(readded["publicGroups"], json!(["Subgate 规则"]));
+        assert_eq!(readded["publicGroups"], json!(["内置配置"]));
 
         let deleted: serde_json::Value = auth(
             client.delete(format!("{admin_base}/api/admin/rules/{rule_id}")),
@@ -7472,7 +7591,7 @@ rules:
             .unwrap();
         let groups = public_config["remoteConfigs"].as_array().unwrap();
         assert_eq!(groups.len(), 8);
-        assert_eq!(groups[0]["label"], "Subgate 规则");
+        assert_eq!(groups[0]["label"], "内置配置");
         assert!(
             groups[0]["options"][0]["value"]
                 .as_str()

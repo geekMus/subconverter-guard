@@ -5,6 +5,7 @@ import { ElButton } from "element-plus/es/components/button/index";
 import { ElCheckbox } from "element-plus/es/components/checkbox/index";
 import { ElConfigProvider } from "element-plus/es/components/config-provider/index";
 import { ElDialog } from "element-plus/es/components/dialog/index";
+import { ElDropdown, ElDropdownItem, ElDropdownMenu } from "element-plus/es/components/dropdown/index";
 import { ElEmpty } from "element-plus/es/components/empty/index";
 import { ElIcon } from "element-plus/es/components/icon/index";
 import { ElInput } from "element-plus/es/components/input/index";
@@ -25,6 +26,7 @@ import "element-plus/es/components/alert/style/css";
 import "element-plus/es/components/button/style/css";
 import "element-plus/es/components/checkbox/style/css";
 import "element-plus/es/components/dialog/style/css";
+import "element-plus/es/components/dropdown/style/css";
 import "element-plus/es/components/empty/style/css";
 import "element-plus/es/components/icon/style/css";
 import "element-plus/es/components/input/style/css";
@@ -47,6 +49,7 @@ import App from "./App.vue";
 import { applyDocumentBranding } from "./branding";
 import { installInputBlurScrollReset } from "./inputScroll";
 import { installTouchInputGuard } from "./touchInputGuard";
+import "./popupOffset";
 import { initializeTheme } from "./theme";
 import "./style.css";
 import "./element.css";
@@ -88,6 +91,9 @@ async function bootstrap() {
     ElPopover,
     ElConfigProvider,
     ElDialog,
+    ElDropdown,
+    ElDropdownItem,
+    ElDropdownMenu,
     ElEmpty,
     ElIcon,
     ElInput,

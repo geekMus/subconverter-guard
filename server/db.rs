@@ -217,6 +217,10 @@ fn settings_pairs(settings: &RuntimeSettings) -> Vec<(&'static str, String)> {
             "proxyBypass",
             serde_json::to_string(&settings.proxy_bypass).unwrap(),
         ),
+        (
+            "starGate",
+            serde_json::to_string(&settings.star_gate).unwrap(),
+        ),
     ]
 }
 
@@ -362,7 +366,10 @@ fn map_audit_row(row: &Row<'_>) -> rusqlite::Result<AuditLogRecord> {
     })
 }
 
-fn map_log_row(row: &Row<'_>) -> rusqlite::Result<RequestLogRecord> {
+fn map_log_row(
+    row: &Row<'_>,
+    store: &crate::secure_store::SecureStore,
+) -> rusqlite::Result<RequestLogRecord> {
     let action_str: String = row.get("action")?;
     let matched_type_str: Option<String> = row.get("matched_rule_type")?;
     let sub_urls_json: String = row.get("sub_urls_json")?;
@@ -383,11 +390,11 @@ fn map_log_row(row: &Row<'_>) -> rusqlite::Result<RequestLogRecord> {
         user_agent: row.get("user_agent")?,
         method: row.get("method")?,
         path: row.get("path")?,
-        query_raw: row.get("query_raw")?,
-        request_url: row.get("request_url").unwrap_or_default(),
+        query_raw: store.decrypt(&row.get::<_, String>("query_raw")?),
+        request_url: store.decrypt(&row.get::<_, String>("request_url").unwrap_or_default()),
         target: row.get("target")?,
-        config_url: row.get("config_url")?,
-        sub_urls: parse_string_vec(sub_urls_json),
+        config_url: store.decrypt(&row.get::<_, String>("config_url")?),
+        sub_urls: store.decrypt_list_json(&sub_urls_json),
         sub_domains: parse_string_vec(sub_domains_json),
         sub_ids: parse_string_vec(sub_ids_json),
         status_code: status_code.clamp(0, u16::MAX as i64) as u16,
@@ -417,16 +424,22 @@ fn map_log_row(row: &Row<'_>) -> rusqlite::Result<RequestLogRecord> {
             .unwrap_or_default(),
         cache_status: row.get("cache_status").unwrap_or(None),
         short_code: row.get("short_code").unwrap_or(None),
-        resolved_url: row.get("resolved_url").unwrap_or(None),
+        resolved_url: row
+            .get::<_, Option<String>>("resolved_url")
+            .unwrap_or(None)
+            .map(|value| store.decrypt(&value)),
     })
 }
 
-fn map_short_link_row(row: &Row<'_>) -> rusqlite::Result<ShortLinkRecord> {
+fn map_short_link_row(
+    row: &Row<'_>,
+    store: &crate::secure_store::SecureStore,
+) -> rusqlite::Result<ShortLinkRecord> {
     let enabled: i64 = row.get("enabled")?;
     Ok(ShortLinkRecord {
         id: row.get("id")?,
         code: row.get("code")?,
-        target_path: row.get("target_path")?,
+        target_path: store.decrypt(&row.get::<_, String>("target_path")?),
         note: row.get("note")?,
         ttl_days: row.get("ttl_days")?,
         enabled: enabled == 1,
@@ -478,18 +491,285 @@ fn start_of_today_ms() -> i64 {
         .unwrap_or_else(|| now_ms() - 86_400_000)
 }
 
+/// 后台执行订阅地址加密迁移：使用独立连接分批处理，服务启动不受日志量影响。
+fn spawn_encryption_migration(
+    path: Option<String>,
+    store: crate::secure_store::SecureStore,
+) {
+    let Some(path) = path else {
+        // 内存库没有历史数据需要迁移。
+        return;
+    };
+    std::thread::spawn(move || {
+        let Ok(conn) = Connection::open(&path) else {
+            eprintln!("[secure-store] 无法打开数据库连接执行加密迁移");
+            return;
+        };
+        // 与主连接并发写入时等待锁，而不是直接失败。
+        let _ = conn.busy_timeout(std::time::Duration::from_secs(5));
+        if let Err(err) = migrate_subscription_encryption(&conn, &store) {
+            eprintln!("[secure-store] 加密迁移失败：{err}");
+        }
+    });
+}
+
+/// 把历史明文订阅地址迁移为密文，并补齐精确匹配哈希；分批执行、可重复运行。
+fn migrate_subscription_encryption(
+    conn: &Connection,
+    store: &crate::secure_store::SecureStore,
+) -> rusqlite::Result<()> {
+    let short_links: Vec<(i64, String)> = {
+        let mut stmt = conn.prepare(
+            "SELECT id, target_path FROM short_links
+             WHERE target_path != '' AND target_path NOT LIKE 'enc:v1:%'",
+        )?;
+        stmt.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+            .collect::<rusqlite::Result<Vec<_>>>()?
+    };
+    for (id, target) in &short_links {
+        conn.execute(
+            "UPDATE short_links SET target_path = ?1, target_hash = ?2 WHERE id = ?3",
+            params![
+                store.encrypt(target),
+                crate::secure_store::match_hash(target),
+                id
+            ],
+        )?;
+    }
+    if !short_links.is_empty() {
+        eprintln!(
+            "[secure-store] 已加密 {} 条短链目标",
+            short_links.len()
+        );
+    }
+
+    let sources: Vec<(i64, String)> = {
+        let mut stmt = conn.prepare(
+            "SELECT id, url FROM agg_sources WHERE url != '' AND url NOT LIKE 'enc:v1:%'",
+        )?;
+        stmt.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+            .collect::<rusqlite::Result<Vec<_>>>()?
+    };
+    for (id, url) in &sources {
+        conn.execute(
+            "UPDATE agg_sources SET url = ?1 WHERE id = ?2",
+            params![store.encrypt(url), id],
+        )?;
+    }
+    if !sources.is_empty() {
+        eprintln!("[secure-store] 已加密 {} 条聚合源地址", sources.len());
+    }
+
+    // 日志表可能很大，按批处理避免一次性长时间持锁。
+    let mut migrated = 0usize;
+    loop {
+        let batch: Vec<(i64, String, String, String, String, String)> = {
+            let mut stmt = conn.prepare(
+                "SELECT id, request_url, query_raw, config_url, sub_urls_json, COALESCE(resolved_url, '')
+                 FROM request_logs
+                 WHERE (request_url != '' AND request_url NOT LIKE 'enc:v1:%')
+                    OR (query_raw != '' AND query_raw NOT LIKE 'enc:v1:%')
+                    OR (config_url != '' AND config_url NOT LIKE 'enc:v1:%')
+                    OR (length(sub_urls_json) > 2 AND sub_urls_json NOT LIKE '%enc:v1:%')
+                    OR (COALESCE(resolved_url, '') != '' AND resolved_url NOT LIKE 'enc:v1:%')
+                 LIMIT 500",
+            )?;
+            stmt.query_map([], |row| {
+                Ok((
+                    row.get(0)?,
+                    row.get(1)?,
+                    row.get(2)?,
+                    row.get(3)?,
+                    row.get(4)?,
+                    row.get(5)?,
+                ))
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?
+        };
+        if batch.is_empty() {
+            break;
+        }
+        for (id, request_url, query_raw, config_url, sub_urls_json, resolved_url) in batch {
+            let sub_urls: Vec<String> = serde_json::from_str(&sub_urls_json).unwrap_or_default();
+            let hashes = serde_json::to_string(
+                &sub_urls
+                    .iter()
+                    .map(|url| crate::secure_store::match_hash(url))
+                    .collect::<Vec<_>>(),
+            )
+            .unwrap_or_else(|_| "[]".into());
+            conn.execute(
+                "UPDATE request_logs
+                 SET request_url = ?1, query_raw = ?2, config_url = ?3, sub_urls_json = ?4,
+                     resolved_url = NULLIF(?5, ''), request_url_hash = ?6, sub_urls_hash_json = ?7
+                 WHERE id = ?8",
+                params![
+                    store.encrypt(&request_url),
+                    store.encrypt(&query_raw),
+                    store.encrypt(&config_url),
+                    if sub_urls.is_empty() {
+                        "[]".to_string()
+                    } else {
+                        store.encrypt_list_json(&sub_urls)
+                    },
+                    if resolved_url.is_empty() {
+                        String::new()
+                    } else {
+                        store.encrypt(&resolved_url)
+                    },
+                    crate::secure_store::match_hash(&request_url),
+                    hashes,
+                    id
+                ],
+            )?;
+            migrated += 1;
+        }
+        if migrated.is_multiple_of(5000) {
+            eprintln!("[secure-store] 已加密 {migrated} 条请求日志…");
+        }
+    }
+    if migrated > 0 {
+        eprintln!("[secure-store] 请求日志加密迁移完成：{migrated} 条");
+    }
+    Ok(())
+}
+
 static NEXT_DB_INSTANCE_ID: AtomicU64 = AtomicU64::new(1);
+
+/// Star 验证会话记录（`github_token` 已在读取时解密）。
+pub struct StarSessionRecord {
+    pub login: String,
+    pub avatar_url: String,
+    pub starred: bool,
+    pub owner_exempt: bool,
+    pub verified_at: i64,
+    pub expires_at: i64,
+    pub github_token: String,
+}
 
 pub struct GuardDatabase {
     conn: Mutex<Connection>,
     path: Option<String>,
     instance_id: u64,
+    /// 订阅地址类字段的落库加密器（密钥来自数据库同目录的 `db.key`）。
+    store: crate::secure_store::SecureStore,
 }
 
 impl GuardDatabase {
     /// 进程内唯一实例标识，用于将内存缓存与具体数据库实例隔离。
     pub fn instance_id(&self) -> u64 {
         self.instance_id
+    }
+
+    /// 写入或更新 Star 验证会话（令牌加密存储）。
+    #[allow(clippy::too_many_arguments)]
+    pub fn upsert_star_session(
+        &self,
+        token: &str,
+        login: &str,
+        avatar_url: &str,
+        starred: bool,
+        owner_exempt: bool,
+        verified_at: i64,
+        expires_at: i64,
+        github_token_enc: &str,
+    ) -> rusqlite::Result<()> {
+        let conn = self.conn.lock().expect("db mutex poisoned");
+        conn.execute(
+            "INSERT INTO star_sessions (token, login, avatar_url, starred, owner_exempt, verified_at, expires_at, github_token_enc)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+             ON CONFLICT(token) DO UPDATE SET
+               login = excluded.login,
+               avatar_url = excluded.avatar_url,
+               starred = excluded.starred,
+               owner_exempt = excluded.owner_exempt,
+               verified_at = excluded.verified_at,
+               expires_at = excluded.expires_at,
+               github_token_enc = excluded.github_token_enc",
+            rusqlite::params![
+                token,
+                login,
+                avatar_url,
+                starred as i64,
+                owner_exempt as i64,
+                verified_at,
+                expires_at,
+                github_token_enc
+            ],
+        )?;
+        Ok(())
+    }
+
+    /// 读取 Star 验证会话；返回解密后的 GitHub 令牌。
+    pub fn star_session(&self, token: &str) -> rusqlite::Result<Option<StarSessionRecord>> {
+        let conn = self.conn.lock().expect("db mutex poisoned");
+        let row = conn
+            .query_row(
+                "SELECT login, avatar_url, starred, owner_exempt, verified_at, expires_at, github_token_enc
+                 FROM star_sessions WHERE token = ?1",
+                [token],
+                |row| {
+                    Ok((
+                        row.get::<_, String>(0)?,
+                        row.get::<_, String>(1)?,
+                        row.get::<_, i64>(2)?,
+                        row.get::<_, i64>(3)?,
+                        row.get::<_, i64>(4)?,
+                        row.get::<_, i64>(5)?,
+                        row.get::<_, String>(6)?,
+                    ))
+                },
+            )
+            .optional()?;
+        Ok(row.map(|(login, avatar_url, starred, owner_exempt, verified_at, expires_at, enc)| {
+            StarSessionRecord {
+                login,
+                avatar_url,
+                starred: starred != 0,
+                owner_exempt: owner_exempt != 0,
+                verified_at,
+                expires_at,
+                github_token: self.store.decrypt(&enc),
+            }
+        }))
+    }
+
+    /// 删除 Star 验证会话。
+    pub fn delete_star_session(&self, token: &str) -> rusqlite::Result<()> {
+        let conn = self.conn.lock().expect("db mutex poisoned");
+        conn.execute("DELETE FROM star_sessions WHERE token = ?1", [token])?;
+        Ok(())
+    }
+
+    /// 只保留指定的 Star 验证会话，清掉其余旧记录（一次验证只对应一个当前状态）。
+    pub fn delete_other_star_sessions(&self, keep: &str) -> rusqlite::Result<()> {
+        let conn = self.conn.lock().expect("db mutex poisoned");
+        conn.execute("DELETE FROM star_sessions WHERE token <> ?1", [keep])?;
+        Ok(())
+    }
+
+    /// 最近一次未过期的 Star 验证会话标识（旧数据与 Cookie 丢失后的恢复来源）。
+    pub fn latest_star_session_id(&self) -> rusqlite::Result<Option<String>> {
+        let conn = self.conn.lock().expect("db mutex poisoned");
+        conn.query_row(
+            "SELECT token FROM star_sessions WHERE expires_at > ?1 ORDER BY verified_at DESC LIMIT 1",
+            [now_ms()],
+            |row| row.get::<_, String>(0),
+        )
+        .optional()
+    }
+
+    /// 清空所有 Star 验证会话（解除验证时使用）。
+    pub fn delete_all_star_sessions(&self) -> rusqlite::Result<()> {
+        let conn = self.conn.lock().expect("db mutex poisoned");
+        conn.execute("DELETE FROM star_sessions", [])?;
+        Ok(())
+    }
+
+    /// 订阅地址加密器（供既有直连 SQL 的模块与本模块测试复用）。
+    #[allow(dead_code)] // 供 aggregation 的直连 SQL 在接入加密时复用
+    pub fn secure_store(&self) -> crate::secure_store::SecureStore {
+        self.store.clone()
     }
 }
 
@@ -719,6 +999,116 @@ fn migrate_default_rule_display_name(conn: &Connection) -> rusqlite::Result<()> 
     Ok(())
 }
 
+/// One-time migration: rename the default built-in rule-config group to 内置配置
+/// and pin the built-in rule config as the public default. Adding new items to the
+/// group later does not move the pinned default.
+fn migrate_builtin_remote_config_group(conn: &Connection) -> rusqlite::Result<()> {
+    const FLAG_KEY: &str = "builtin:remote-config-group-default:v1";
+    let done: Option<String> = conn
+        .query_row(
+            "SELECT value FROM settings WHERE key = ?1",
+            [FLAG_KEY],
+            |row| row.get(0),
+        )
+        .ok();
+    if done.as_deref() == Some("true") {
+        return Ok(());
+    }
+    let now = now_ms();
+    if let Ok(raw) = conn.query_row(
+        "SELECT value FROM settings WHERE key = 'remoteConfigs'",
+        [],
+        |row| row.get::<_, String>(0),
+    ) && let Ok(mut items) =
+        serde_json::from_str::<Vec<crate::models::RemoteConfigItem>>(&raw)
+    {
+        let mut changed = false;
+        for item in &mut items {
+            if item.group == "Subgate 规则" {
+                item.group = "内置配置".to_string();
+                changed = true;
+            }
+        }
+        let builtin_index = items.iter().position(|item| {
+            item.dynamic_rule_id.as_deref() == Some(crate::rule_center::DEFAULT_RULE_ID)
+                || item.builtin_id.as_deref()
+                    == Some(crate::builtin_rules::SUBGATE_ONLINE_FULL_CF_ID)
+        });
+        if let Some(index) = builtin_index {
+            for (item_index, item) in items.iter_mut().enumerate() {
+                let should_default = item_index == index;
+                if item.is_default != should_default {
+                    item.is_default = should_default;
+                    changed = true;
+                }
+            }
+        }
+        if changed
+            && let Ok(updated) = serde_json::to_string(&items)
+        {
+            conn.execute(
+                "INSERT INTO settings (key, value, updated_at) VALUES ('remoteConfigs', ?1, ?2)
+                 ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
+                rusqlite::params![updated, now],
+            )?;
+        }
+    }
+    conn.execute(
+        "INSERT INTO settings (key, value, updated_at) VALUES (?1, 'true', ?2)
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
+        rusqlite::params![FLAG_KEY, now],
+    )?;
+    Ok(())
+}
+
+/// One-time migration: rename the legacy built-in group used as a rule source.
+/// Kept separate from the public-config migration so environments that already
+/// ran that step still pick up the source-group rename.
+fn migrate_rule_source_group(conn: &Connection) -> rusqlite::Result<()> {
+    const FLAG_KEY: &str = "builtin:rule-source-group:v1";
+    let done: Option<String> = conn
+        .query_row(
+            "SELECT value FROM settings WHERE key = ?1",
+            [FLAG_KEY],
+            |row| row.get(0),
+        )
+        .ok();
+    if done.as_deref() == Some("true") {
+        return Ok(());
+    }
+    let now = now_ms();
+    if let Ok(raw) = conn.query_row(
+        "SELECT value FROM settings WHERE key = 'dynamicRules'",
+        [],
+        |row| row.get::<_, String>(0),
+    ) && let Ok(mut rules) =
+        serde_json::from_str::<Vec<crate::rule_center::DynamicRule>>(&raw)
+    {
+        let mut changed = false;
+        for rule in &mut rules {
+            if rule.source.group == "Subgate 规则" {
+                rule.source.group = "内置配置".to_string();
+                changed = true;
+            }
+        }
+        if changed
+            && let Ok(updated) = serde_json::to_string(&rules)
+        {
+            conn.execute(
+                "INSERT INTO settings (key, value, updated_at) VALUES ('dynamicRules', ?1, ?2)
+                 ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
+                rusqlite::params![updated, now],
+            )?;
+        }
+    }
+    conn.execute(
+        "INSERT INTO settings (key, value, updated_at) VALUES (?1, 'true', ?2)
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
+        rusqlite::params![FLAG_KEY, now],
+    )?;
+    Ok(())
+}
+
 impl GuardDatabase {
     pub fn open(db_path: &str) -> rusqlite::Result<Self> {
         let stored_path = if db_path == ":memory:" {
@@ -736,6 +1126,8 @@ impl GuardDatabase {
             }
             Connection::open(db_path)?
         };
+        // 订阅地址加密器：密钥与数据库同目录（db.key），内存库使用一次性密钥。
+        let store = crate::secure_store::SecureStore::load_for_db(db_path);
 
         conn.execute_batch(
             "
@@ -989,6 +1381,24 @@ impl GuardDatabase {
         ensure_column(&conn, "request_logs", "resolved_url", "TEXT")?;
         ensure_column(
             &conn,
+            "request_logs",
+            "request_url_hash",
+            "TEXT NOT NULL DEFAULT ''",
+        )?;
+        ensure_column(
+            &conn,
+            "request_logs",
+            "sub_urls_hash_json",
+            "TEXT NOT NULL DEFAULT '[]'",
+        )?;
+        ensure_column(
+            &conn,
+            "short_links",
+            "target_hash",
+            "TEXT NOT NULL DEFAULT ''",
+        )?;
+        ensure_column(
+            &conn,
             "backends",
             "source",
             "TEXT NOT NULL DEFAULT 'manual'",
@@ -1017,14 +1427,31 @@ impl GuardDatabase {
                  ON request_logs (ts DESC, id DESC)
                  WHERE response_kind = 'subscription';",
         )?;
+        conn.execute_batch(
+            "CREATE TABLE IF NOT EXISTS star_sessions (
+              token TEXT PRIMARY KEY,
+              login TEXT NOT NULL,
+              avatar_url TEXT NOT NULL DEFAULT '',
+              starred INTEGER NOT NULL DEFAULT 0,
+              owner_exempt INTEGER NOT NULL DEFAULT 0,
+              verified_at INTEGER NOT NULL,
+              expires_at INTEGER NOT NULL,
+              github_token_enc TEXT NOT NULL DEFAULT ''
+            );",
+        )?;
         migrate_builtin_remote_configs(&conn)?;
         migrate_default_dynamic_rule(&conn)?;
         migrate_default_rule_display_name(&conn)?;
+        migrate_builtin_remote_config_group(&conn)?;
+        migrate_rule_source_group(&conn)?;
+        // 大表迁移放在后台执行，避免首次升级时阻塞启动。
+        spawn_encryption_migration(stored_path.clone(), store.clone());
 
         Ok(Self {
             conn: Mutex::new(conn),
             path: stored_path,
             instance_id: NEXT_DB_INSTANCE_ID.fetch_add(1, Ordering::Relaxed),
+            store,
         })
     }
 
@@ -1034,7 +1461,7 @@ impl GuardDatabase {
         f: impl FnOnce(&Connection) -> rusqlite::Result<T>,
     ) -> rusqlite::Result<T> {
         let conn = self.conn.lock().expect("db mutex poisoned");
-        f(&conn)
+        crate::secure_store::with_current(self.store.clone(), || f(&conn))
     }
 
     pub fn insert_log(&self, entry: NewRequestLog) -> rusqlite::Result<RequestLogRecord> {
@@ -1047,11 +1474,6 @@ impl GuardDatabase {
             .resolved_url
             .as_deref()
             .and_then(|value| truncate_opt(value, 8192));
-        let sub_urls_json = if entry.sub_urls.is_empty() {
-            None
-        } else {
-            Some(serde_json::to_string(&entry.sub_urls).unwrap_or_else(|_| "[]".into()))
-        };
         let sub_domains_json = if entry.sub_domains.is_empty() {
             None
         } else {
@@ -1073,19 +1495,35 @@ impl GuardDatabase {
         };
 
         let ua_param = ua_truncated.as_deref().unwrap_or(entry.user_agent.as_str());
-        let query_param = query_truncated
+        // 订阅地址类字段一律加密落库；哈希列只用于精确匹配，无法反推原文。
+        let query_plain = query_truncated
             .as_deref()
             .unwrap_or(entry.query_raw.as_str());
-        let request_url_param = request_url_truncated
+        let request_url_plain = request_url_truncated
             .as_deref()
             .unwrap_or(entry.request_url.as_str());
-        let config_url_param = config_url_truncated
+        let config_url_plain = config_url_truncated
             .as_deref()
             .unwrap_or(entry.config_url.as_str());
-        let resolved_url_param = resolved_truncated
-            .as_deref()
-            .or(entry.resolved_url.as_deref());
-        let sub_urls_json_param = sub_urls_json.as_deref().unwrap_or("[]");
+        let resolved_url_plain = resolved_truncated.as_deref().or(entry.resolved_url.as_deref());
+        let query_param = self.store.encrypt(query_plain);
+        let request_url_param = self.store.encrypt(request_url_plain);
+        let config_url_param = self.store.encrypt(config_url_plain);
+        let resolved_url_param = resolved_url_plain.map(|value| self.store.encrypt(value));
+        let sub_urls_json_param = if entry.sub_urls.is_empty() {
+            "[]".to_string()
+        } else {
+            self.store.encrypt_list_json(&entry.sub_urls)
+        };
+        let request_url_hash = crate::secure_store::match_hash(request_url_plain);
+        let sub_urls_hash_json = serde_json::to_string(
+            &entry
+                .sub_urls
+                .iter()
+                .map(|url| crate::secure_store::match_hash(url))
+                .collect::<Vec<_>>(),
+        )
+        .unwrap_or_else(|_| "[]".into());
         let sub_domains_json_param = sub_domains_json.as_deref().unwrap_or("[]");
         let sub_ids_json_param = sub_ids_json.as_deref().unwrap_or("[]");
         let attempts_json_param = attempts_json.as_deref().unwrap_or("[]");
@@ -1098,13 +1536,14 @@ impl GuardDatabase {
                     status_code, upstream_status, latency_ms, response_bytes, action,
                     matched_rule_id, matched_rule_type, matched_rule_value, error_message, userinfo_json,
                     backend_id, backend_name, attempt_count, failover, attempts_json, cache_status,
-                    response_kind, node_count, short_code, resolved_url
+                    response_kind, node_count, short_code, resolved_url,
+                    request_url_hash, sub_urls_hash_json
                 ) VALUES (
                     ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9,
                     ?10, ?11, ?12,
                     ?13, ?14, ?15, ?16, ?17,
                     ?18, ?19, ?20, ?21, ?22,
-                    ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?30, ?31, ?32
+                    ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?30, ?31, ?32, ?33, ?34
                 )",
             )?;
             stmt.execute(params![
@@ -1113,11 +1552,11 @@ impl GuardDatabase {
                 ua_param,
                 entry.method.as_str(),
                 entry.path.as_str(),
-                query_param,
-                request_url_param,
+                query_param.as_str(),
+                request_url_param.as_str(),
                 entry.target.as_str(),
-                config_url_param,
-                sub_urls_json_param,
+                config_url_param.as_str(),
+                sub_urls_json_param.as_str(),
                 sub_domains_json_param,
                 sub_ids_json_param,
                 entry.status_code as i64,
@@ -1139,7 +1578,9 @@ impl GuardDatabase {
                 entry.response_kind.as_deref(),
                 entry.node_count.map(i64::from),
                 entry.short_code.as_deref(),
-                resolved_url_param,
+                resolved_url_param.as_deref(),
+                request_url_hash.as_str(),
+                sub_urls_hash_json.as_str(),
             ])?;
         }
         let id = conn.last_insert_rowid();
@@ -1183,7 +1624,9 @@ impl GuardDatabase {
 
     pub fn get_log_by_id(&self, id: i64) -> rusqlite::Result<Option<RequestLogRecord>> {
         let conn = self.conn.lock().expect("db mutex poisoned");
-        conn.query_row("SELECT * FROM request_logs WHERE id = ?1", [id], map_log_row)
+        conn.query_row("SELECT * FROM request_logs WHERE id = ?1", [id], |row| {
+            map_log_row(row, &self.store)
+        })
             .optional()
     }
 
@@ -1206,10 +1649,11 @@ impl GuardDatabase {
             values.push(Box::new(sub_id.to_string()));
         }
         if let Some(u) = filter.url.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
-            clauses.push("(sub_urls_json LIKE ? ESCAPE '\\' OR config_url LIKE ? ESCAPE '\\')".into());
-            let pat = like_pattern(u);
-            values.push(Box::new(pat.clone()));
-            values.push(Box::new(pat));
+            // 订阅地址已加密，只能按哈希精确匹配，无法再做模糊检索。
+            clauses.push("(request_url_hash = ? OR sub_urls_hash_json LIKE ? ESCAPE '\\')".into());
+            let hash = crate::secure_store::match_hash(u);
+            values.push(Box::new(hash.clone()));
+            values.push(Box::new(format!("%{hash}%")));
         }
         if let Some(d) = filter.domain.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
             clauses.push("sub_domains_json LIKE ? ESCAPE '\\'".into());
@@ -1240,12 +1684,13 @@ impl GuardDatabase {
             values.push(Box::new(to));
         }
         if let Some(q) = filter.q.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+            // 请求地址、查询串与订阅链接均已加密，关键词只扫描未加密的可见字段。
             clauses.push(
-                "(client_ip LIKE ? ESCAPE '\\' OR path LIKE ? ESCAPE '\\' OR query_raw LIKE ? ESCAPE '\\' OR request_url LIKE ? ESCAPE '\\' OR sub_ids_json LIKE ? ESCAPE '\\' OR sub_urls_json LIKE ? ESCAPE '\\' OR sub_domains_json LIKE ? ESCAPE '\\' OR user_agent LIKE ? ESCAPE '\\' OR config_url LIKE ? ESCAPE '\\' OR backend_name LIKE ? ESCAPE '\\' OR error_message LIKE ? ESCAPE '\\' OR short_code LIKE ? ESCAPE '\\' OR resolved_url LIKE ? ESCAPE '\\')"
+                "(client_ip LIKE ? ESCAPE '\\' OR path LIKE ? ESCAPE '\\' OR sub_ids_json LIKE ? ESCAPE '\\' OR sub_domains_json LIKE ? ESCAPE '\\' OR user_agent LIKE ? ESCAPE '\\' OR backend_name LIKE ? ESCAPE '\\' OR error_message LIKE ? ESCAPE '\\' OR short_code LIKE ? ESCAPE '\\')"
                     .into(),
             );
             let pat = like_pattern(q);
-            for _ in 0..13 {
+            for _ in 0..8 {
                 values.push(Box::new(pat.clone()));
             }
         }
@@ -1278,7 +1723,7 @@ impl GuardDatabase {
         let items = stmt
             .query_map(
                 params_from_iter(list_values.iter().map(|v| v.as_ref())),
-                map_log_row,
+                |row| map_log_row(row, &self.store),
             )?
             .collect::<rusqlite::Result<Vec<_>>>()?;
 
@@ -1369,7 +1814,7 @@ impl GuardDatabase {
         let keyword = query.trim();
         if !keyword.is_empty() {
             clauses.push(
-                "(code LIKE ? ESCAPE '\\' OR target_path LIKE ? ESCAPE '\\' OR note LIKE ? ESCAPE '\\')"
+                "(code LIKE ? ESCAPE '\\' OR target_hash LIKE ? ESCAPE '\\' OR note LIKE ? ESCAPE '\\')"
                     .into(),
             );
             let pat = like_pattern(keyword);
@@ -1411,7 +1856,7 @@ impl GuardDatabase {
         let items = stmt
             .query_map(
                 params_from_iter(values.iter().map(|v| v.as_ref())),
-                map_short_link_row,
+                |row| map_short_link_row(row, &self.store),
             )?
             .collect::<rusqlite::Result<Vec<_>>>()?;
         Ok(PaginatedResponse {
@@ -1427,7 +1872,7 @@ impl GuardDatabase {
         conn.query_row(
             "SELECT * FROM short_links WHERE id = ?1",
             [id],
-            map_short_link_row,
+            |row| map_short_link_row(row, &self.store),
         )
         .optional()
     }
@@ -1437,7 +1882,7 @@ impl GuardDatabase {
         conn.query_row(
             "SELECT * FROM short_links WHERE code = ?1",
             [code],
-            map_short_link_row,
+            |row| map_short_link_row(row, &self.store),
         )
         .optional()
     }
@@ -1453,9 +1898,17 @@ impl GuardDatabase {
     ) -> rusqlite::Result<ShortLinkRecord> {
         let conn = self.conn.lock().expect("db mutex poisoned");
         conn.execute(
-            "INSERT INTO short_links (code, target_path, note, ttl_days, enabled, expires_at, created_at, updated_at)
-             VALUES (?1, ?2, ?3, ?4, 1, ?5, ?6, ?6)",
-            params![code, target_path, note, ttl_days, expires_at, now],
+            "INSERT INTO short_links (code, target_path, target_hash, note, ttl_days, enabled, expires_at, created_at, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, 1, ?6, ?7, ?7)",
+            params![
+                code,
+                self.store.encrypt(target_path),
+                crate::secure_store::match_hash(target_path),
+                note,
+                ttl_days,
+                expires_at,
+                now
+            ],
         )?;
         let id = conn.last_insert_rowid();
         Ok(ShortLinkRecord {
@@ -1491,11 +1944,11 @@ impl GuardDatabase {
         let existing = conn
             .query_row(
                 "SELECT * FROM short_links
-                 WHERE target_path = ?1 AND enabled = 1 AND expires_at > ?2
+                 WHERE target_hash = ?1 AND enabled = 1 AND expires_at > ?2
                  ORDER BY created_at ASC, id ASC
                  LIMIT 1",
-                params![target_path, now],
-                map_short_link_row,
+                params![crate::secure_store::match_hash(target_path), now],
+                |row| map_short_link_row(row, &self.store),
             )
             .optional()?;
         if let Some(record) = existing {
@@ -1510,9 +1963,16 @@ impl GuardDatabase {
             return Ok(None);
         }
         conn.execute(
-            "INSERT INTO short_links (code, target_path, note, ttl_days, enabled, expires_at, created_at, updated_at)
-             VALUES (?1, ?2, '', ?3, 1, ?4, ?5, ?5)",
-            params![code, target_path, ttl_days, expires_at, now],
+            "INSERT INTO short_links (code, target_path, target_hash, note, ttl_days, enabled, expires_at, created_at, updated_at)
+             VALUES (?1, ?2, ?3, '', ?4, 1, ?5, ?6, ?6)",
+            params![
+                code,
+                self.store.encrypt(target_path),
+                crate::secure_store::match_hash(target_path),
+                ttl_days,
+                expires_at,
+                now
+            ],
         )?;
         let id = conn.last_insert_rowid();
         Ok(Some((
@@ -1545,7 +2005,7 @@ impl GuardDatabase {
         let conn = self.conn.lock().expect("db mutex poisoned");
         let Some(mut record) = conn
             .prepare_cached("SELECT * FROM short_links WHERE code = ?1")?
-            .query_row([code], map_short_link_row)
+            .query_row([code], |row| map_short_link_row(row, &self.store))
             .optional()?
         else {
             return Ok(None);
@@ -1606,7 +2066,7 @@ impl GuardDatabase {
         conn.query_row(
             "SELECT * FROM short_links WHERE id = ?1",
             [id],
-            map_short_link_row,
+            |row| map_short_link_row(row, &self.store),
         )
         .optional()
     }
@@ -2362,6 +2822,7 @@ impl GuardDatabase {
             proxy_mode: parse_proxy_mode_field(&map, defaults.proxy_mode.clone()),
             proxy_url: parse_field(&map, "proxyUrl", defaults.proxy_url.clone()),
             proxy_bypass: parse_field(&map, "proxyBypass", defaults.proxy_bypass.clone()),
+            star_gate: parse_field(&map, "starGate", defaults.star_gate.clone()),
         }
     }
 
@@ -2825,7 +3286,7 @@ impl GuardDatabase {
         for row in rows {
             let (log_id, ts, ids_raw, domains_raw, userinfo_raw, urls_raw, node_count_raw) = row?;
             let domains = parse_string_vec(domains_raw);
-            let urls = parse_string_vec(urls_raw);
+            let urls = self.store.decrypt_list_json(&urls_raw);
             let ids = parse_string_vec(ids_raw);
             let userinfo = parse_userinfo(userinfo_raw);
             let node_count = node_count_raw.and_then(|v| u32::try_from(v).ok());
@@ -3209,6 +3670,57 @@ mod tests {
     }
 
     #[test]
+    fn subscription_encryption_migration_rewrites_legacy_plaintext() {
+        let db = GuardDatabase::open(":memory:").unwrap();
+        // 模拟旧版本写入的明文行（新版本写入时已自动加密）。
+        db.with_conn(|conn| {
+            conn.execute(
+                "INSERT INTO short_links (code, target_path, note, ttl_days, enabled, expires_at, created_at, updated_at)
+                 VALUES ('legacy', 'https://legacy.example.com/sub?token=1', '', 30, 1, 9999999999999, 1, 1)",
+                [],
+            )?;
+            conn.execute(
+                "INSERT INTO request_logs (ts, client_ip, user_agent, method, path, query_raw, request_url, target, config_url, sub_urls_json, sub_domains_json, sub_ids_json, status_code, action)
+                 VALUES (1, '127.0.0.1', '', 'GET', '/sub', 'token=1', 'https://legacy.example.com/sub?token=1', 'clash', '', '[]', '[]', '[]', 200, 'allow')",
+                [],
+            )?;
+            Ok(())
+        })
+        .unwrap();
+
+        let store = db.secure_store();
+        db.with_conn(|conn| migrate_subscription_encryption(conn, &store))
+            .unwrap();
+
+        let raw_target: String = db
+            .with_conn(|conn| {
+                conn.query_row(
+                    "SELECT target_path FROM short_links WHERE code = 'legacy'",
+                    [],
+                    |row| row.get(0),
+                )
+            })
+            .unwrap();
+        assert!(crate::secure_store::is_encrypted(&raw_target));
+        let link = db.get_short_link_by_code("legacy").unwrap().unwrap();
+        assert_eq!(link.target_path, "https://legacy.example.com/sub?token=1");
+
+        let raw_url: String = db
+            .with_conn(|conn| {
+                conn.query_row(
+                    "SELECT request_url FROM request_logs WHERE id = 1",
+                    [],
+                    |row| row.get(0),
+                )
+            })
+            .unwrap();
+        assert!(crate::secure_store::is_encrypted(&raw_url));
+        let log = db.get_log_by_id(1).unwrap().unwrap();
+        assert_eq!(log.request_url, "https://legacy.example.com/sub?token=1");
+
+    }
+
+    #[test]
     fn settings_roundtrip_includes_version_branding() {
         let db = GuardDatabase::open(":memory:").unwrap();
         let settings = RuntimeSettings {
@@ -3230,6 +3742,12 @@ mod tests {
             proxy_mode: "proxy".into(),
             proxy_url: "http://127.0.0.1:7890/".into(),
             proxy_bypass: "example.com".into(),
+            star_gate: crate::star_gate::StarGateSettings {
+                enabled: true,
+                client_id: "Iv1.abc123".into(),
+                repo: "geekMus/subgate".into(),
+                protected_features: vec!["subscription-audit".into()],
+            },
             ..Default::default()
         };
         db.save_settings(&settings).unwrap();
@@ -3248,6 +3766,13 @@ mod tests {
         assert_eq!(loaded.proxy_mode, "proxy");
         assert_eq!(loaded.proxy_url, "http://127.0.0.1:7890/");
         assert_eq!(loaded.proxy_bypass, "example.com");
+        assert!(loaded.star_gate.enabled);
+        assert_eq!(loaded.star_gate.client_id, "Iv1.abc123");
+        assert_eq!(loaded.star_gate.repo, "geekMus/subgate");
+        assert_eq!(
+            loaded.star_gate.protected_features,
+            vec!["subscription-audit".to_string()]
+        );
     }
 
     #[test]
@@ -3598,9 +4123,9 @@ mod tests {
         assert_eq!(exact.total, 1);
         assert_eq!(exact.items[0].id, first_id);
 
-        let literal = db.query_logs(&filter(None, Some("%_"), None)).unwrap();
-        assert_eq!(literal.total, 1);
-        assert_eq!(literal.items[0].id, second_id);
+        // 请求地址与查询串已加密，关键词检索不再扫描这些列。
+        let encrypted_hidden = db.query_logs(&filter(None, Some("%_"), None)).unwrap();
+        assert_eq!(encrypted_hidden.total, 0);
 
         let no_wildcard = db.query_logs(&filter(None, None, Some("10.0.0_"))).unwrap();
         assert_eq!(no_wildcard.total, 0);
@@ -3623,7 +4148,16 @@ mod tests {
         let by_error = db.query_logs(&filter(None, Some("timeout marker"), None)).unwrap();
         assert_eq!(by_error.total, 1);
         assert_eq!(by_error.items[0].id, second_id);
-        let by_request_url = db.query_logs(&filter(None, Some("edge.example.com"), None)).unwrap();
+        // 地址已加密：URL 片段检索不再可用，改用完整地址的哈希精确匹配。
+        let by_url_fragment = db.query_logs(&filter(None, Some("edge.example.com"), None)).unwrap();
+        assert_eq!(by_url_fragment.total, 0);
+        let by_request_url = db
+            .query_logs(&LogQueryFilter {
+                url: Some("https://edge.example.com/sub?target=clash".into()),
+                page_size: 50,
+                ..Default::default()
+            })
+            .unwrap();
         assert_eq!(by_request_url.total, 1);
         assert_eq!(by_request_url.items[0].id, first_id);
         assert_eq!(
@@ -3909,6 +4443,75 @@ mod tests {
     }
 
     #[test]
+    fn migration_renames_builtin_group_and_pins_builtin_default() {
+        let db = GuardDatabase::open(":memory:").unwrap();
+        let custom = crate::models::RemoteConfigItem {
+            group: "CM规则".into(),
+            label: "默认".into(),
+            url: "https://example.com/custom.ini".into(),
+            tags: vec![],
+            is_default: true,
+            builtin_id: None,
+            dynamic_rule_id: None,
+        };
+        let builtin = crate::models::RemoteConfigItem {
+            group: "Subgate 规则".into(),
+            label: "CM 动态增强规则".into(),
+            url: crate::rule_center::dynamic_rule_canonical_url(
+                crate::rule_center::DEFAULT_RULE_ID,
+            ),
+            tags: vec![],
+            is_default: false,
+            builtin_id: None,
+            dynamic_rule_id: Some(crate::rule_center::DEFAULT_RULE_ID.to_string()),
+        };
+        {
+            let conn = db.conn.lock().unwrap();
+            conn.execute(
+                "DELETE FROM settings WHERE key = 'builtin:remote-config-group-default:v1'",
+                [],
+            )
+            .unwrap();
+            conn.execute(
+                "INSERT INTO settings (key, value, updated_at) VALUES ('remoteConfigs', ?1, 0)
+                 ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                rusqlite::params![serde_json::to_string(&vec![custom, builtin]).unwrap()],
+            )
+            .unwrap();
+            migrate_builtin_remote_config_group(&conn).unwrap();
+        }
+        let loaded = db.load_settings(&RuntimeSettings::default());
+        assert_eq!(loaded.remote_configs[0].group, "CM规则");
+        assert!(!loaded.remote_configs[0].is_default);
+        assert_eq!(loaded.remote_configs[1].group, "内置配置");
+        assert!(loaded.remote_configs[1].is_default);
+    }
+
+    #[test]
+    fn migration_renames_legacy_source_group() {
+        let db = GuardDatabase::open(":memory:").unwrap();
+        {
+            let conn = db.conn.lock().unwrap();
+            conn.execute(
+                "DELETE FROM settings WHERE key = 'builtin:rule-source-group:v1'",
+                [],
+            )
+            .unwrap();
+            let mut rule = crate::rule_center::default_dynamic_rule();
+            rule.source.group = "Subgate 规则".into();
+            conn.execute(
+                "INSERT INTO settings (key, value, updated_at) VALUES ('dynamicRules', ?1, 0)
+                 ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                rusqlite::params![serde_json::to_string(&vec![rule]).unwrap()],
+            )
+            .unwrap();
+            migrate_rule_source_group(&conn).unwrap();
+        }
+        let loaded = db.load_settings(&RuntimeSettings::default());
+        assert_eq!(loaded.dynamic_rules[0].source.group, "内置配置");
+    }
+
+    #[test]
     fn migration_seeds_default_rule_and_converts_builtin_remote_config() {
         let db = GuardDatabase::open(":memory:").unwrap();
         let custom = crate::models::RemoteConfigItem {
@@ -4068,7 +4671,8 @@ mod tests {
             .unwrap();
         assert_eq!(found.total, 1);
         assert_eq!(found.items[0].id, stored.id);
-        let found_by_target = db
+        // 地址已加密：片段检索失效，只能按完整地址的哈希精确匹配。
+        let found_by_fragment = db
             .query_logs(&LogQueryFilter {
                 q: Some("example.com".into()),
                 page: 1,
@@ -4076,6 +4680,16 @@ mod tests {
                 ..Default::default()
             })
             .unwrap();
-        assert_eq!(found_by_target.total, 1);
+        assert_eq!(found_by_fragment.total, 0);
+        let found_by_exact_url = db
+            .query_logs(&LogQueryFilter {
+                url: Some(stored.request_url.clone()),
+                page: 1,
+                page_size: 20,
+                ..Default::default()
+            })
+            .unwrap();
+        assert_eq!(found_by_exact_url.total, 1);
+        assert_eq!(found_by_exact_url.items[0].id, stored.id);
     }
 }

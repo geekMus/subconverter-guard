@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from "vue";
+import { POPUP_OFFSET } from "../../popupOffset";
 
 export interface SelectOption {
   value: string;
@@ -44,7 +45,7 @@ function handleUpdate(value: string | number | boolean | undefined) {
     :placeholder="placeholder"
     :disabled="disabled"
     :show-arrow="false"
-    :offset="8"
+    :offset="POPUP_OFFSET"
     :aria-label="ariaLabel || undefined"
     @update:model-value="handleUpdate"
   >

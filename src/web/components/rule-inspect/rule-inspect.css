@@ -1984,3 +1984,129 @@
     animation: none;
   }
 }
+
+/* Shared source form: same labeled select + file upload on admin and public. */
+.ri-source-form {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+
+.ri-source-field,
+.ri-upload-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.ri-source-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: stretch;
+  min-width: 0;
+}
+
+.ri-source-start {
+  min-height: 48px;
+  padding: 0 18px;
+}
+
+.ri-upload-field .ri-file-row .ri-btn {
+  min-height: 48px;
+}
+
+.ri-select-selected {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  width: 100%;
+}
+
+.ri-select-selected__label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ri-select-selected .pub-remote-tags,
+.ri-select-popper .pub-remote-tags {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  flex: 0 0 auto;
+}
+
+.ri-select-selected .pub-remote-tag,
+.ri-select-popper .pub-remote-tag {
+  display: inline-flex;
+  align-items: center;
+  height: 18px;
+  padding: 0 7px;
+  border-radius: 999px;
+  background: var(--st-brand-soft, var(--pub-accent-fog, rgba(37, 99, 235, 0.12)));
+  color: var(--st-brand-text, var(--pub-accent-strong, #1d4ed8));
+  font-size: 10.5px;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+}
+
+.ri-select-selected .pub-remote-tag {
+  height: 16px;
+  padding: 0 5px;
+  font-size: 9.5px;
+}
+
+.ri-select-popper .el-select-dropdown__item {
+  height: auto;
+  min-height: 38px;
+  padding: 8px 32px 8px 11px;
+  line-height: 1.5;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-overflow: clip;
+}
+
+.ri-select-popper .el-select-dropdown__item > .pub-remote-option {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  min-width: 0;
+}
+
+.ri-select-popper .pub-remote-option__label {
+  min-width: 0;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.ri-paste-pane {
+  margin-top: 14px;
+}
+
+@media (min-width: 900px) {
+  .ri-source-form {
+    grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+    align-items: start;
+  }
+}
+
+@media (max-width: 639px) {
+  .ri-source-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .ri-source-start,
+  .ri-upload-field .ri-file-row .ri-btn {
+    width: 100%;
+    min-height: 44px;
+    padding: 0 14px;
+  }
+}

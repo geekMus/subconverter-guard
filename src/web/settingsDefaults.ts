@@ -50,6 +50,7 @@ export const DEFAULT_SETTINGS: RuntimeSettings = {
     },
     regionAliases: [],
     extraRules: [],
+    removedGroups: [],
   },
   dynamicRules: [],
   announcements: [],
@@ -69,4 +70,10 @@ export const DEFAULT_SETTINGS: RuntimeSettings = {
   proxyMode: "direct",
   proxyUrl: "",
   proxyBypass: "",
+  starGate: {
+    enabled: false,
+    clientId: "",
+    repo: "",
+    protectedFeatures: [],
+  },
 };

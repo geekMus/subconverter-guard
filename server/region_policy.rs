@@ -64,6 +64,8 @@ pub struct RulePostprocessProfile {
     pub region_selectors: SelectorPolicyProfile,
     pub region_aliases: Vec<RegionAliasRule>,
     pub extra_rules: Vec<String>,
+    /// Clash / Mihomo 输出中要移除的策略组名称；支持 * 通配符。
+    pub removed_groups: Vec<String>,
 }
 
 impl Default for RulePostprocessProfile {
@@ -84,6 +86,7 @@ impl Default for RulePostprocessProfile {
             region_selectors: data.selector_modes.clone(),
             region_aliases: Vec::new(),
             extra_rules: Vec::new(),
+            removed_groups: Vec::new(),
         }
     }
 }
@@ -265,6 +268,7 @@ pub struct RegionPolicyConfig {
     pub selectors: Option<SelectorPolicyProfile>,
     pub aliases: Vec<RegionAliasRule>,
     pub extra_rules: Vec<String>,
+    pub removed_groups: Vec<String>,
 }
 
 impl Default for RegionPolicyConfig {
@@ -281,6 +285,7 @@ impl Default for RegionPolicyConfig {
             selectors: None,
             aliases: Vec::new(),
             extra_rules: Vec::new(),
+            removed_groups: Vec::new(),
         }
     }
 }
@@ -1247,6 +1252,135 @@ pub fn skipped_clash_outcome(reason: &'static str) -> RegionPolicyOutcome {
 }
 
 /// Rewrite region groups/selector members in a parsed Clash document.
+fn glob_match(pattern: &str, value: &str) -> bool {
+    let pattern: Vec<char> = pattern.trim().chars().collect();
+    if pattern.is_empty() {
+        return false;
+    }
+    let value: Vec<char> = value.chars().collect();
+    let (mut pi, mut vi) = (0usize, 0usize);
+    let mut star: Option<usize> = None;
+    let mut star_match = 0usize;
+    while vi < value.len() {
+        if pi < pattern.len() && pattern[pi] == value[vi] {
+            pi += 1;
+            vi += 1;
+        } else if pi < pattern.len() && pattern[pi] == '*' {
+            star = Some(pi);
+            pi += 1;
+            star_match = vi;
+        } else if let Some(index) = star {
+            pi = index + 1;
+            star_match += 1;
+            vi = star_match;
+        } else {
+            return false;
+        }
+    }
+    while pi < pattern.len() && pattern[pi] == '*' {
+        pi += 1;
+    }
+    pi == pattern.len()
+}
+
+fn remove_output_groups(doc: &mut Value, patterns: &[String]) -> bool {
+    if patterns.is_empty() {
+        return false;
+    }
+    let Some(root) = doc.as_mapping_mut() else {
+        return false;
+    };
+    let group_key = if map_get(root, "proxy-groups").is_some() {
+        "proxy-groups"
+    } else if map_get(root, "Proxy Group").is_some() {
+        "Proxy Group"
+    } else {
+        return false;
+    };
+    let Some(groups) = map_get_mut(root, group_key).and_then(Value::as_sequence_mut) else {
+        return false;
+    };
+    let matches = |name: &str| patterns.iter().any(|pattern| glob_match(pattern, name));
+    let mut removed: HashMap<String, String> = HashMap::new();
+    for group in groups.iter() {
+        let Some(name) = group.get("name").and_then(Value::as_str) else {
+            continue;
+        };
+        if !matches(name) {
+            continue;
+        }
+        let fallback = group
+            .get("proxies")
+            .and_then(Value::as_sequence)
+            .and_then(|members| {
+                members
+                    .iter()
+                    .filter_map(Value::as_str)
+                    .find(|member| !matches(member))
+                    .map(str::to_string)
+            })
+            .unwrap_or_else(|| "DIRECT".to_string());
+        removed.insert(name.to_string(), fallback);
+    }
+    if removed.is_empty() {
+        return false;
+    }
+    let keys: Vec<String> = removed.keys().cloned().collect();
+    for key in keys {
+        let mut fallback = removed.get(&key).cloned().unwrap_or_else(|| "DIRECT".into());
+        let mut visited = HashSet::new();
+        while removed.contains_key(&fallback) && visited.insert(fallback.clone()) {
+            fallback = removed.get(&fallback).cloned().unwrap_or_else(|| "DIRECT".into());
+        }
+        if !visited.insert(fallback.clone()) {
+            fallback = "DIRECT".into();
+        }
+        removed.insert(key, fallback);
+    }
+
+    groups.retain(|group| {
+        group
+            .get("name")
+            .and_then(Value::as_str)
+            .is_none_or(|name| !removed.contains_key(name))
+    });
+    for group in groups.iter_mut() {
+        if let Some(members) = group.get_mut("proxies").and_then(Value::as_sequence_mut) {
+            members.retain(|member| {
+                member
+                    .as_str()
+                    .is_none_or(|name| !removed.contains_key(name))
+            });
+        }
+    }
+    if let Some(rules) = map_get_mut(root, "rules").and_then(Value::as_sequence_mut) {
+        for rule in rules.iter_mut() {
+            let Some(text) = rule.as_str() else {
+                continue;
+            };
+            let parts: Vec<&str> = text.split(',').collect();
+            if parts.len() < 2 {
+                continue;
+            }
+            let rewritten: Vec<String> = parts
+                .iter()
+                .map(|part| {
+                    let value = part.trim();
+                    removed
+                        .get(value)
+                        .cloned()
+                        .unwrap_or_else(|| value.to_string())
+                })
+                .collect();
+            let joined = rewritten.join(",");
+            if joined != text {
+                *rule = Value::String(joined);
+            }
+        }
+    }
+    true
+}
+
 pub fn process_clash_document(
     mut doc: Value,
     geo_by_server: &HashMap<String, GeoDecision>,
@@ -1258,17 +1392,21 @@ pub fn process_clash_document(
         report.duration_ms = started.elapsed().as_millis() as u64;
         RegionPolicyOutcome { body, report }
     };
-    match rewrite_document(&mut doc, geo_by_server, cfg, &mut report) {
-        Ok(true) => match serde_yaml::to_string(&doc) {
-            Ok(rendered) => finish(Some(rendered.into_bytes()), report),
-            Err(_) => {
-                report.fallback_reason = Some("serialize_failed".into());
-                finish(None, report)
-            }
-        },
-        Ok(false) => finish(None, report),
+    let rewritten = match rewrite_document(&mut doc, geo_by_server, cfg, &mut report) {
+        Ok(changed) => changed,
         Err(reason) => {
             report.fallback_reason = Some(reason);
+            return finish(None, report);
+        }
+    };
+    let changed = remove_output_groups(&mut doc, &cfg.removed_groups) || rewritten;
+    if !changed {
+        return finish(None, report);
+    }
+    match serde_yaml::to_string(&doc) {
+        Ok(rendered) => finish(Some(rendered.into_bytes()), report),
+        Err(_) => {
+            report.fallback_reason = Some("serialize_failed".into());
             finish(None, report)
         }
     }
@@ -1504,6 +1642,26 @@ pub fn normalize_rule_postprocess(
         }
         extra_rules.push(rule);
     }
+    let mut removed_groups: Vec<String> = Vec::new();
+    for raw in profile.removed_groups {
+        let name = raw.trim().to_string();
+        if name.is_empty() {
+            continue;
+        }
+        if name.chars().count() > 80 {
+            return Err("移除策略组名称不能超过 80 个字符".into());
+        }
+        if name.chars().any(char::is_control) {
+            return Err("移除策略组名称不能包含控制字符".into());
+        }
+        if removed_groups.iter().any(|existing| existing == &name) {
+            continue;
+        }
+        if removed_groups.len() >= 100 {
+            return Err("移除策略组不能超过 100 个".into());
+        }
+        removed_groups.push(name);
+    }
     profile.base_source = base_source;
     profile.upstream_url = upstream_url;
     profile.region_naming_format = naming;
@@ -1512,6 +1670,7 @@ pub fn normalize_rule_postprocess(
     profile.region_selectors = selectors;
     profile.region_aliases = aliases;
     profile.extra_rules = extra_rules;
+    profile.removed_groups = removed_groups;
     Ok(profile)
 }
 
@@ -2413,6 +2572,59 @@ rules:
         );
         let second = process_clash_yaml(outcome.body.as_deref().unwrap(), &HashMap::new(), &cfg);
         assert!(second.body.is_none(), "extra rules and aliases must be idempotent");
+    }
+
+    #[test]
+    fn removes_named_groups_and_retargets_rules_and_members() {
+        let yaml = r#"proxies:
+  - name: "节点 A"
+    type: ss
+    server: a.example.com
+    port: 443
+    cipher: aes-128-gcm
+    password: test
+proxy-groups:
+  - name: "🚀 节点选择"
+    type: select
+    proxies: ["📺 哔哩哔哩", "DIRECT"]
+  - name: "📺 哔哩哔哩"
+    type: select
+    proxies: ["DIRECT"]
+  - name: "📲 电报消息"
+    type: select
+    proxies: ["🚀 节点选择", "DIRECT"]
+rules:
+  - DOMAIN-SUFFIX,bilibili.com,📺 哔哩哔哩
+  - DOMAIN-SUFFIX,telegram.org,📲 电报消息
+  - MATCH,📲 电报消息
+"#;
+        let cfg = RegionPolicyConfig {
+            fallback_enabled: false,
+            prune_unused: false,
+            removed_groups: vec!["📺 *".into(), "📲 电报消息".into()],
+            ..RegionPolicyConfig::default()
+        };
+        let (doc, _) = process(yaml, &HashMap::new(), &cfg);
+        let doc = doc.expect("named groups should be removed");
+        let names = group_names(&doc);
+        assert!(!names.iter().any(|name| name == "📺 哔哩哔哩"));
+        assert!(!names.iter().any(|name| name == "📲 电报消息"));
+        assert_eq!(group_members(&doc, "🚀 节点选择"), vec!["DIRECT"]);
+        let rules: Vec<String> = doc
+            .get("rules")
+            .and_then(Value::as_sequence)
+            .unwrap()
+            .iter()
+            .filter_map(Value::as_str)
+            .map(str::to_string)
+            .collect();
+        assert!(rules.contains(&"DOMAIN-SUFFIX,bilibili.com,DIRECT".to_string()));
+        assert!(rules.contains(&"DOMAIN-SUFFIX,telegram.org,🚀 节点选择".to_string()));
+        assert!(rules.contains(&"MATCH,🚀 节点选择".to_string()));
+
+        let rendered = serde_yaml::to_string(&doc).unwrap();
+        let (second, _) = process(&rendered, &HashMap::new(), &cfg);
+        assert!(second.is_none(), "group removal must be idempotent");
     }
 
     #[test]

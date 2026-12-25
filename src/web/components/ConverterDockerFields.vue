@@ -245,12 +245,12 @@ function addPort() {
               class="sm:mt-0.5"
               variant="ghost"
               size="sm"
-              icon-only
               :title="t('移除挂载')"
               :aria-label="t('移除挂载')"
               @click="form.mounts.splice(index, 1)"
             >
               <Trash2 class="h-3.5 w-3.5" />
+              <span>{{ t("移除") }}</span>
             </UiButton>
           </div>
           <p class="st-hint !mt-0 !mb-0">
@@ -353,12 +353,12 @@ function addPort() {
               <UiButton
                 variant="ghost"
                 size="sm"
-                icon-only
                 :title="t('移除端口映射')"
                 :aria-label="t('移除端口映射')"
                 @click="form.ports.splice(index, 1)"
               >
                 <Trash2 class="h-3.5 w-3.5" />
+                <span>{{ t("移除") }}</span>
               </UiButton>
             </div>
           </div>

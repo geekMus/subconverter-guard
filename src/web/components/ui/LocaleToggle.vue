@@ -203,7 +203,7 @@ onBeforeUnmount(() => {
 .st-locale-menu {
   position: absolute;
   z-index: 1200;
-  top: calc(100% + 8px);
+  top: calc(100% + var(--st-popup-offset, var(--pub-popup-offset, 8px)));
   right: 0;
   display: grid;
   gap: 2px;

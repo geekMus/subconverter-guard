@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { localeTag, t } from "@shared/i18n";
 import type { LogStorageStats, RuntimeSettings } from "@shared/types";
-import { Database, Layers, MapPin, RefreshCw, Zap } from "lucide-vue-next";
+import { Database, Layers, MapPin, RefreshCw } from "lucide-vue-next";
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 import { api } from "../api";
 import { useDraft } from "../composables/useDraft";
@@ -249,7 +249,6 @@ onMounted(() => {
 <template>
   <div class="st-page st-settings-page">
     <DraftSaveBar
-      v-if="settingsDirty"
       :dirty="settingsDirty"
       :dirty-count="dirtyCount"
       :saving="saving"
@@ -285,12 +284,6 @@ onMounted(() => {
         />
 
         <section id="settings-security" class="st-flat-section lg:col-span-2">
-          <header class="st-flat-section-head">
-            <div class="st-card-head-main">
-              <span class="st-head-icon st-head-icon--blue"><Zap class="h-3.5 w-3.5" /></span>
-              <h3 class="st-section-title">{{ t("访问防护") }}</h3>
-            </div>
-          </header>
           <div class="grid grid-cols-1 gap-3 lg:grid-cols-2">
             <div class="st-settings-block rounded-card border border-line bg-surface p-3.5">
               <div class="flex items-start justify-between gap-4">
@@ -467,7 +460,7 @@ onMounted(() => {
           </div>
         </section>
 
-        <section id="settings-geo" class="st-card st-settings-section">
+        <section id="settings-geo" class="st-card st-settings-section lg:col-span-2">
           <header class="st-settings-section-head">
             <div class="st-settings-head-main">
               <span class="st-head-icon st-head-icon--blue"><MapPin class="h-3.5 w-3.5" /></span>

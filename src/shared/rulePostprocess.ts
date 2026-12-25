@@ -87,6 +87,7 @@ export function cloneRulePostprocessProfile(profile: RulePostprocessProfile): Ru
     regionSelectors: cloneSelectors(profile.regionSelectors),
     regionAliases: (profile.regionAliases ?? []).map((item) => ({ ...item })),
     extraRules: [...(profile.extraRules ?? [])],
+    removedGroups: [...(profile.removedGroups ?? [])],
   };
 }
 
@@ -248,5 +249,6 @@ export function mergeRulePostprocessProfile(
     regionSelectors: mergeSelectors(record.regionSelectors, base.regionSelectors),
     regionAliases: mergeAliases(record.regionAliases, base.regionAliases),
     extraRules: stringArrayOr(record.extraRules, base.extraRules),
+    removedGroups: stringArrayOr(record.removedGroups, base.removedGroups),
   };
 }

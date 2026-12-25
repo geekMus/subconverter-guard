@@ -853,7 +853,6 @@ async function confirmDelete() {
 <template>
   <div class="st-page">
     <DraftSaveBar
-      v-if="routingDirty"
       :dirty="routingDirty"
       :dirty-count="routingDirtyCount"
       :saving="savingRouting"
@@ -1218,23 +1217,29 @@ async function confirmDelete() {
             <el-tag v-if="b.source === 'managed'" class="st-pill st-pill--accent">{{ t("托管后端") }}</el-tag>
             <el-tag v-if="displayTags(b)" class="st-pill">{{ displayTags(b) }}</el-tag>
           </div>
-          <span class="flex shrink-0 items-center gap-0.5">
-            <el-button
-              class="st-el-icon-btn h-8 w-8"
+          <span class="flex shrink-0 items-center gap-1.5">
+            <UiButton
+              type="button"
+              variant="quiet"
+              size="sm"
               :title="t('编辑后端')"
               :aria-label="t('编辑后端')"
               @click="openEdit(b)"
             >
               <Pencil class="h-3.5 w-3.5" />
-            </el-button>
-            <el-button
-              class="st-el-icon-btn st-el-icon-btn--danger h-8 w-8"
+              <span>{{ t("编辑") }}</span>
+            </UiButton>
+            <UiButton
+              type="button"
+              variant="danger-quiet"
+              size="sm"
               :title="t('删除后端')"
               :aria-label="t('删除后端')"
               @click="pendingDelete = b"
             >
               <Trash2 class="h-3.5 w-3.5" />
-            </el-button>
+              <span>{{ t("删除") }}</span>
+            </UiButton>
           </span>
         </div>
 

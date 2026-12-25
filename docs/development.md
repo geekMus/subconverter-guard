@@ -67,6 +67,7 @@ bun run test
 - **移动端输入法**：任何非文本输入交互（打开弹窗 / 抽屉 / 菜单 / 折叠区 / 标签页、点击按钮 / 开关 / 选择器 / 筛选项）都不得让可编辑 `input` / `textarea` 获得焦点或触发软键盘；不要加 `autofocus`，校验失败只滚动定位。Element Plus 选择器统一由 `src/web/touchInputGuard.ts` 接管；新增可筛选 / 可创建选择器不得绕过该守卫。
 - **Markdown**：公告渲染统一走 `src/shared/markdown.ts`（markdown-it，`html:false`，链接白名单），不要自行拼接 HTML；后台编辑器 `MarkdownEditor.vue` 封装 md-editor-v3，移动端只保留预览 / 目录。
 - **时间选择**：公告等场景使用 `DateTimePicker.vue`（Reka UI 日历 + 小时 / 分钟选择器），不要使用原生 `datetime-local`；弹层由 Teleport 渲染，样式需使用唯一前缀而不是 scoped。
+- **弹出层间距**：下拉框、气泡确认 / 说明、筛选字段、颜色面板、日期面板及其时分下拉、分页条数下拉与工具栏下拉等锚定弹出层，与触发元素的间距统一为 8px（`POPUP_OFFSET` / `--st-popup-offset` / `--pub-popup-offset`）。Element Plus 的默认偏移在入口通过 `src/web/popupOffset.ts` 收口；显式传 `:offset` / `:side-offset` 时使用 `POPUP_OFFSET`，自定义菜单使用对应 CSS 变量，不要单独写死其他数值。
 - **界面验收**：桌面（≥1024px）、平板（640–1023px）、手机（≤639px）与短视口；覆盖亮 / 暗主题、受影响弹窗与关键交互；检查表格与卡片高度、弹窗尺寸、元素挤压、间距对齐、滚动链与过渡，并在手机视口确认 `document.activeElement` 不是可编辑输入框。类型检查通过不等于界面验证通过。
 
 ## 5. 目录与落点
@@ -86,10 +87,10 @@ bun run test
 | 主题 | 位置与要点 |
 | --- | --- |
 | 网络代理 | `server/net_proxy.rs`：`proxyMode`（`system` / `direct` / `proxy`）决定出站，`ResolvedProxy::from_mode` + `apply_proxy` 供启动、保存与检测复用；`POST /api/admin/network/proxy-check` 用草稿参数访问固定 IP 回显服务，只返回公网出口 IP、来源、耗时、错误与内置归属地结果，不探测业务站点；回环 / 内网 / Docker 始终直连 |
-| 规则中心 | `server/rule_center.rs` + `server/rule_center_keywords.json`：INI 解析与动态渲染、校验、Clash 预览与路由测试、CRUD / 发布、预设规则恢复、统一检验引擎；规则持久化在 `dynamicRules`，默认规则 `subgate-default`（「CM 动态增强规则」）可编辑可删除，`restore_preset_rule` 负责重建 / 重置并重新加入规则配置；发布规则走 `/__sg/rules/<id>.ini`（ETag + 304），名称上限 200 |
+| 规则中心 | `server/rule_center.rs` + `server/rule_center_keywords.json`：INI 解析与动态渲染、校验、Clash 预览与路由测试、CRUD / 发布、预设规则恢复、统一检验引擎；规则持久化在 `dynamicRules`，默认规则 `subgate-default`（「CM 动态增强规则」）可编辑可删除，`restore_preset_rule` 负责重建 / 重置并重新加入规则配置；静态分组删除由 `src/web/ruleGroups.ts` 清理目标 / 成员 / raw，动态移除策略组由 `RulePostprocessProfile.removed_groups` 在 Clash / Mihomo 输出阶段处理；发布规则走 `/__sg/rules/<id>.ini`（ETag + 304），名称上限 200 |
 | 公告与 Markdown | `server/models.rs` 的 `announcements` 校验、生效过滤与内容指纹；`AnnouncementsView.vue` 负责 CRUD / 时间窗 / 预览；`MarkdownEditor.vue` 封装 md-editor-v3；`MarkdownView.vue` 与 `src/shared/markdown.ts` 用 markdown-it 安全渲染；`DateTimePicker.vue` 用 Reka UI |
 | 公告加载与分包 | 公开页仅在确有公告时动态加载 Markdown 渲染器；后台编辑器在打开公告弹窗时异步加载；`vite.config.ts` / `vite.public.config.ts` 将 Markdown / 编辑器 / Reka 从首屏 vendor 拆出，并用空实现替换 `@codemirror/language-data` |
-| 规则前端 | `RuleManagerView.vue`（规则内容 / 动态能力 / 校验 / 预览）、`RulePolicyEditor.vue`、`RuleInspectView.vue`；报告组件 `rule-inspect/RuleInspectWorkbench.vue`、`RuleInspectReport.vue`、`RuleInspectReportDialog.vue`、`rule-inspect.css`，后台与公开页共用；移动端报告弹窗为带 12px 边距的近满屏弹窗 |
+| 规则前端 | `RuleManagerView.vue`（规则内容 / 动态能力 / 校验 / 预览 / 单条检验）、`RulePolicyEditor.vue`；报告组件 `rule-inspect/RuleInspectReport.vue`、`RuleInspectReportDialog.vue`、`rule-inspect.css`，后台与公开页共用；移动端报告弹窗为带 12px 边距的近满屏弹窗 |
 | 地区策略 | `server/regions.json` + `regions.rs`（ISO 3166-1 250 条词表）、`region_policy.rs`（地区组重建、选择器策略、幂等）、`node_geo.rs`（DNS 与归属地补位、2 秒预算）；诊断仅保存在内存队列（≤24 条） |
 | 节点脱敏 | `node_mask.rs`：请求级假订阅统一前缀 `sgmask-`、回调凭证 128 位 / 120 秒 TTL / 最多 256 条或 32 MiB；仅支持 `/sub` 与 `/d/<code>`；残留假值返回 502 失败关闭；`/__sg/f/<token>` 无需登录、不写日志、不进黑名单与限流 |
 | 聚合订阅 | `aggregation.rs`：订阅源抓取与解析、聚合分组生成、`/agg/<token>` 只读输出；默认刷新 360 分钟、最小 1 分钟 |

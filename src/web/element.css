@@ -620,6 +620,22 @@ html.dark {
   color: var(--st-ok);
 }
 
+/* 下拉框清除按钮：保持正圆、收紧尺寸并留出右边距 */
+.el-select .el-select__clear {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  margin-right: 4px;
+  transition: background-color 0.16s ease, color 0.16s ease;
+}
+
+.el-select .el-select__clear:hover {
+  background: color-mix(in srgb, var(--st-text) 10%, transparent);
+}
+
 /* Icon-only buttons (replaces native .st-icon-btn) */
 .el-button.st-el-icon-btn {
   display: inline-flex;

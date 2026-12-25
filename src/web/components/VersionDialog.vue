@@ -1,11 +1,14 @@
 <script setup lang="ts">
 import { t } from "@shared/i18n";
-import type { VersionCheckResponse } from "@shared/types";
+import type { StarGateStatus, VersionCheckResponse } from "@shared/types";
 import { ExternalLink, RefreshCw, Server } from "lucide-vue-next";
-import { computed } from "vue";
+import { computed, ref, watch } from "vue";
+import { api } from "../api";
 import { formatTime } from "../format";
+import { POPUP_OFFSET } from "../popupOffset";
 import { formatVersionLabel } from "../project";
 import UiButton from "./ui/UiButton.vue";
+import StarVerifyDialog from "./StarVerifyDialog.vue";
 import UiDialog from "./ui/UiDialog.vue";
 
 const REPO_URL = "https://github.com/geekMus/subgate";
@@ -32,6 +35,29 @@ const status = computed(() => {
   if (props.info.updateAvailable) return { label: t("发现新版本"), className: "st-pill--accent", dot: true };
   return { label: t("已是最新"), className: "st-pill--ok", dot: true };
 });
+const star = ref<StarGateStatus | null>(null);
+const verifyOpen = ref(false);
+const starVerified = computed(() => {
+  const session = star.value?.session;
+  return Boolean(session && (session.starred || session.ownerExempt));
+});
+
+async function loadStar() {
+  try {
+    star.value = await api.starStatus();
+  } catch {
+    star.value = null;
+  }
+}
+
+watch(
+  () => props.open,
+  (open) => {
+    if (open) void loadStar();
+  },
+  { immediate: true },
+);
+
 const repoUrl = computed(() => props.info?.repoUrl || REPO_URL);
 const imageUrl = computed(() => props.info?.imageUrl || IMAGE_URL);
 const imageName = computed(() => props.info?.image || IMAGE_NAME);
@@ -80,6 +106,29 @@ const imageName = computed(() => props.info?.image || IMAGE_NAME);
         <dd class="mono">{{ imageName }}</dd>
       </div>
       <div>
+        <dt>{{ t("GitHub Star") }}</dt>
+        <dd class="st-version-star">
+          <span class="st-pill" :class="starVerified ? 'st-pill--ok' : ''">
+            {{ starVerified ? t("已验证") : t("未验证") }}
+          </span>
+          <el-popover
+            v-model:visible="verifyOpen"
+            placement="top"
+            :width="320"
+            trigger="click"
+            :offset="POPUP_OFFSET"
+            popper-class="st-star-popover"
+          >
+            <template #reference>
+              <button type="button" class="st-version-star-action">
+                {{ starVerified ? t("重新验证") : t("验证") }}
+              </button>
+            </template>
+            <StarVerifyDialog v-if="verifyOpen" @verified="loadStar" @close="verifyOpen = false" />
+          </el-popover>
+        </dd>
+      </div>
+      <div>
         <dt>{{ t("上次检查") }}</dt>
         <dd>{{ info?.checkedAt ? formatTime(info.checkedAt) : t("尚未检查") }}</dd>
       </div>
@@ -107,6 +156,24 @@ const imageName = computed(() => props.info?.image || IMAGE_NAME);
 </template>
 
 <style scoped>
+.st-version-star {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.st-version-star-action {
+  border: 0;
+  background: none;
+  padding: 0;
+  font-size: 12.5px;
+  color: var(--st-accent, var(--st-text));
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
 .st-version-hero {
   display: flex;
   flex-wrap: wrap;

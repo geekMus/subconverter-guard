@@ -108,7 +108,7 @@ pub(crate) fn sanitize_brand_icon(raw: &str) -> Result<String, String> {
     Ok(trimmed.to_string())
 }
 
-fn cookie_value(headers: &HeaderMap, name: &str) -> Option<String> {
+pub(crate) fn cookie_value(headers: &HeaderMap, name: &str) -> Option<String> {
     for value in headers.get_all(header::COOKIE) {
         let Ok(raw) = value.to_str() else {
             continue;
@@ -134,7 +134,7 @@ fn cookie_token(headers: &HeaderMap) -> Option<String> {
 
 /// Mark the session cookie Secure when the admin console is reached through a
 /// trusted HTTPS reverse proxy (X-Forwarded-Proto: https).
-fn secure_cookie_suffix(headers: &HeaderMap, state: &AppState) -> &'static str {
+pub(crate) fn secure_cookie_suffix(headers: &HeaderMap, state: &AppState) -> &'static str {
     let https = state.get_settings().trust_proxy
         && headers
             .get("x-forwarded-proto")
@@ -798,6 +798,24 @@ impl LogsQueryParams {
     }
 }
 
+/// 订阅地址是否允许解密展示：Star 验证关闭，或当前会话已通过验证。
+fn subscription_urls_visible(state: &AppState, headers: &HeaderMap) -> bool {
+    crate::star_gate::session_satisfied(state, headers)
+}
+
+/// 未通过 Star 验证时隐藏请求日志中的订阅地址（保留域名与订阅 ID 供统计）。
+fn mask_log_subscription_urls(log: &mut crate::models::RequestLogRecord) {
+    log.request_url = crate::secure_store::HIDDEN_URL.to_string();
+    log.query_raw.clear();
+    log.config_url.clear();
+    log.sub_urls.clear();
+    log.resolved_url = None;
+}
+
+fn mask_short_link_target(link: &mut crate::models::ShortLinkRecord) {
+    link.target_path = crate::secure_store::HIDDEN_URL.to_string();
+}
+
 pub async fn list_logs(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -806,10 +824,18 @@ pub async fn list_logs(
     if let Some(r) = require_auth(&headers, &state) {
         return r;
     }
+    let unlocked = subscription_urls_visible(&state, &headers);
     let db = state.db.clone();
     let filter = q.into_filter(50);
     match tokio::task::spawn_blocking(move || db.query_logs(&filter)).await {
-        Ok(Ok(res)) => Json(res).into_response(),
+        Ok(Ok(mut res)) => {
+            if !unlocked {
+                for item in &mut res.items {
+                    mask_log_subscription_urls(item);
+                }
+            }
+            Json(res).into_response()
+        }
         Ok(Err(e)) => err_response(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
         Err(_) => err_response(StatusCode::INTERNAL_SERVER_ERROR, "日志查询失败"),
     }
@@ -872,8 +898,14 @@ pub async fn get_log_detail(
     if let Some(r) = require_auth(&headers, &state) {
         return r;
     }
+    let unlocked = subscription_urls_visible(&state, &headers);
     match state.db.get_log_by_id(id) {
-        Ok(Some(log)) => Json(log).into_response(),
+        Ok(Some(mut log)) => {
+            if !unlocked {
+                mask_log_subscription_urls(&mut log);
+            }
+            Json(log).into_response()
+        }
         Ok(None) => err_response(StatusCode::NOT_FOUND, "日志不存在"),
         Err(e) => err_response(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
     }
@@ -1191,7 +1223,14 @@ pub async fn list_short_links_handler(
         page_size,
         now_ms(),
     ) {
-        Ok(res) => Json(res).into_response(),
+        Ok(mut res) => {
+            if !subscription_urls_visible(&state, &headers) {
+                for item in &mut res.items {
+                    mask_short_link_target(item);
+                }
+            }
+            Json(res).into_response()
+        }
         Err(e) => err_response(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
     }
 }
@@ -1615,6 +1654,27 @@ pub async fn save_settings(
         Ok(items) => items,
         Err(msg) => return err_response(StatusCode::BAD_REQUEST, &msg),
     };
+    body.star_gate = match crate::star_gate::normalize_star_gate(std::mem::take(&mut body.star_gate))
+    {
+        Ok(gate) => gate,
+        Err(msg) => return err_response(StatusCode::BAD_REQUEST, &msg),
+    };
+    if body.star_gate.enabled
+        && crate::star_gate::resolved_client_id(&body.star_gate, &state.config).is_none()
+    {
+        return err_response(
+            StatusCode::BAD_REQUEST,
+            "项目未内置 GitHub OAuth App Client ID，请填写覆盖值或设置 GITHUB_CLIENT_ID",
+        );
+    }
+    if body.star_gate.enabled
+        && crate::star_gate::resolved_repo(&body.star_gate, &state.config).is_none()
+    {
+        return err_response(
+            StatusCode::BAD_REQUEST,
+            "无法确定项目仓库，请检查仓库覆盖值或构建元数据",
+        );
+    }
 
     if let Err(e) = state.db.save_settings(&body) {
         return err_response(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string());
@@ -2301,6 +2361,23 @@ pub async fn import_config_handler(
                     Ok(items) => items,
                     Err(msg) => return err_response(StatusCode::BAD_REQUEST, &msg),
                 };
+                settings.star_gate = match crate::star_gate::normalize_star_gate(
+                    std::mem::take(&mut settings.star_gate),
+                ) {
+                    Ok(gate) => gate,
+                    Err(msg) => return err_response(StatusCode::BAD_REQUEST, &msg),
+                };
+                if settings.star_gate.enabled
+                    && (crate::star_gate::resolved_client_id(&settings.star_gate, &state.config)
+                        .is_none()
+                        || crate::star_gate::resolved_repo(&settings.star_gate, &state.config)
+                            .is_none())
+                {
+                    return err_response(
+                        StatusCode::BAD_REQUEST,
+                        "导入配置中的 Star 验证缺少可用的 Client ID 或项目仓库",
+                    );
+                }
                 settings.node_mask_public_base_url = match normalize_public_base_url(
                     &settings.node_mask_public_base_url,
                 ) {
