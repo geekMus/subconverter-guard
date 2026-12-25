@@ -20,6 +20,7 @@ import {
   createEmptyGroup,
 } from "./ruleStudio";
 import { useDragAutoScroll } from "./useDragAutoScroll";
+import { computeInsertSlot, slotToMoveIndex } from "./dragPlaceholder";
 import UiButton from "../ui/UiButton.vue";
 import UiDialog from "../ui/UiDialog.vue";
 import UiSelect from "../ui/UiSelect.vue";
@@ -101,38 +102,59 @@ const canDragGroup = computed(() => !props.disabled && !searchQuery.value.trim()
 // ---------------------------------------------------------------------------
 
 const dragIndex = ref<number | null>(null);
-const dragOverIndex = ref<number | null>(null);
+const dropInsertSlot = ref<number | null>(null);
+const groupGhostHeight = ref(68);
 const groupListRef = ref<HTMLElement | null>(null);
 const memberListRef = ref<HTMLElement | null>(null);
 const groupItemRefs = new Map<number, HTMLElement>();
+
+const draggedGroup = computed(() =>
+  dragIndex.value !== null ? props.groups[dragIndex.value] ?? null : null,
+);
+
+const draggedGroupVisIdx = computed(() => {
+  if (dragIndex.value === null) return null;
+  const pos = filteredGroups.value.findIndex((item) => item.index === dragIndex.value);
+  return pos >= 0 ? pos : null;
+});
+
+function showGroupPlaceholderAt(slot: number): boolean {
+  if (dragIndex.value === null || dropInsertSlot.value !== slot) return false;
+  const fromVis = draggedGroupVisIdx.value;
+  if (fromVis !== null && (slot === fromVis || slot === fromVis + 1)) return false;
+  return true;
+}
 
 function setGroupRef(index: number, el: unknown) {
   if (el instanceof HTMLElement) groupItemRefs.set(index, el);
   else groupItemRefs.delete(index);
 }
 
+function captureGroupGhostHeight(index: number) {
+  const el = groupItemRefs.get(index);
+  if (el) {
+    groupGhostHeight.value = Math.min(96, Math.max(52, Math.round(el.getBoundingClientRect().height)));
+  }
+}
+
 function updateGroupDropByY(clientY: number) {
   if (dragIndex.value === null) return;
   const visible = filteredGroups.value;
   if (!visible.length) return;
-  let bestIdx = visible[0]!.index;
-  let bestDist = Number.POSITIVE_INFINITY;
-  for (const { index } of visible) {
-    const el = groupItemRefs.get(index);
-    if (!el) continue;
-    const rect = el.getBoundingClientRect();
-    if (clientY >= rect.top && clientY <= rect.bottom) {
-      dragOverIndex.value = index;
-      return;
-    }
-    const mid = rect.top + rect.height / 2;
-    const dist = Math.abs(clientY - mid);
-    if (dist < bestDist) {
-      bestDist = dist;
-      bestIdx = index;
-    }
-  }
-  dragOverIndex.value = bestIdx;
+  const elements = visible.map(({ index }) => ({
+    index,
+    el: groupItemRefs.get(index) ?? null,
+  }));
+  const currentVisibleSlot =
+    dropInsertSlot.value !== null && showGroupPlaceholderAt(dropInsertSlot.value)
+      ? dropInsertSlot.value
+      : null;
+  dropInsertSlot.value = computeInsertSlot(
+    elements,
+    clientY,
+    currentVisibleSlot,
+    groupGhostHeight.value + 8,
+  );
 }
 
 const groupAutoScroll = useDragAutoScroll({
@@ -142,10 +164,22 @@ const groupAutoScroll = useDragAutoScroll({
   maxSpeedPx: 18,
 });
 
+function commitGroupDrop() {
+  const from = dragIndex.value;
+  const slot = dropInsertSlot.value;
+  groupAutoScroll.stop();
+  dragIndex.value = null;
+  dropInsertSlot.value = null;
+  if (from === null || slot === null) return;
+  const to = slotToMoveIndex(from, slot);
+  if (to !== from) emit("moveGroup", from, to);
+}
+
 function onDragStart(index: number, event: DragEvent) {
   if (!canDragGroup.value) return;
+  captureGroupGhostHeight(index);
   dragIndex.value = index;
-  dragOverIndex.value = index;
+  dropInsertSlot.value = index;
   if (event.dataTransfer) {
     event.dataTransfer.effectAllowed = "move";
     event.dataTransfer.setData("text/plain", String(index));
@@ -163,18 +197,13 @@ function onListDragOver(event: DragEvent) {
 function onListDrop(event: DragEvent) {
   if (!canDragGroup.value || dragIndex.value === null) return;
   event.preventDefault();
-  const from = dragIndex.value;
-  const to = dragOverIndex.value;
-  groupAutoScroll.stop();
-  dragIndex.value = null;
-  dragOverIndex.value = null;
-  if (to !== null && from !== to) emit("moveGroup", from, to);
+  commitGroupDrop();
 }
 
 function onDragEnd() {
   groupAutoScroll.stop();
   dragIndex.value = null;
-  dragOverIndex.value = null;
+  dropInsertSlot.value = null;
 }
 
 let activePointerId: number | null = null;
@@ -183,8 +212,9 @@ function onHandlePointerDown(index: number, event: PointerEvent) {
   event.preventDefault();
   event.stopPropagation();
   activePointerId = event.pointerId;
+  captureGroupGhostHeight(index);
   dragIndex.value = index;
-  dragOverIndex.value = index;
+  dropInsertSlot.value = index;
   const target = event.currentTarget as HTMLElement | null;
   target?.setPointerCapture?.(event.pointerId);
   groupAutoScroll.start(event.clientY, false);
@@ -198,15 +228,8 @@ function onHandlePointerMove(event: PointerEvent) {
 
 function onHandlePointerUp(event: PointerEvent) {
   if (activePointerId !== event.pointerId) return;
-  const from = dragIndex.value;
-  const to = dragOverIndex.value;
   activePointerId = null;
-  groupAutoScroll.stop();
-  dragIndex.value = null;
-  dragOverIndex.value = null;
-  if (from !== null && to !== null && from !== to) {
-    emit("moveGroup", from, to);
-  }
+  commitGroupDrop();
 }
 
 // ---------------------------------------------------------------------------
@@ -228,8 +251,14 @@ const form = reactive({
 });
 
 const memberDragIdx = ref<number | null>(null);
-const memberDragOverIdx = ref<number | null>(null);
+const memberDropSlot = ref<number | null>(null);
+const memberGhostHeight = ref(34);
 const memberRowRefs = new Map<number, HTMLElement>();
+
+function showMemberPlaceholderAt(slot: number): boolean {
+  if (memberDragIdx.value === null || memberDropSlot.value !== slot) return false;
+  return slot !== memberDragIdx.value && slot !== memberDragIdx.value + 1;
+}
 
 function setMemberRef(idx: number, el: unknown) {
   if (el instanceof HTMLElement) memberRowRefs.set(idx, el);
@@ -238,21 +267,20 @@ function setMemberRef(idx: number, el: unknown) {
 
 function updateMemberDropByY(clientY: number) {
   if (memberDragIdx.value === null || !form.members.length) return;
-  let bestIdx = 0;
-  let bestDist = Number.POSITIVE_INFINITY;
-  for (const [idx, el] of memberRowRefs.entries()) {
-    const rect = el.getBoundingClientRect();
-    if (clientY >= rect.top && clientY <= rect.bottom) {
-      memberDragOverIdx.value = idx;
-      return;
-    }
-    const dist = Math.abs(clientY - (rect.top + rect.height / 2));
-    if (dist < bestDist) {
-      bestDist = dist;
-      bestIdx = idx;
-    }
-  }
-  memberDragOverIdx.value = bestIdx;
+  const elements = form.members.map((_, idx) => ({
+    index: idx,
+    el: memberRowRefs.get(idx) ?? null,
+  }));
+  const currentSlot =
+    memberDropSlot.value !== null && showMemberPlaceholderAt(memberDropSlot.value)
+      ? memberDropSlot.value
+      : null;
+  memberDropSlot.value = computeInsertSlot(
+    elements,
+    clientY,
+    currentSlot,
+    memberGhostHeight.value + 6,
+  );
 }
 
 const memberAutoScroll = useDragAutoScroll({
@@ -262,9 +290,24 @@ const memberAutoScroll = useDragAutoScroll({
   maxSpeedPx: 14,
 });
 
+function commitMemberDrop() {
+  const from = memberDragIdx.value;
+  const slot = memberDropSlot.value;
+  memberAutoScroll.stop();
+  memberDragIdx.value = null;
+  memberDropSlot.value = null;
+  if (from === null || slot === null) return;
+  const to = slotToMoveIndex(from, slot);
+  if (to === from) return;
+  const [moved] = form.members.splice(from, 1);
+  if (moved !== undefined) form.members.splice(to, 0, moved);
+}
+
 function onMemberDragStart(index: number, event: DragEvent) {
+  const el = memberRowRefs.get(index);
+  if (el) memberGhostHeight.value = Math.max(30, Math.round(el.getBoundingClientRect().height));
   memberDragIdx.value = index;
-  memberDragOverIdx.value = index;
+  memberDropSlot.value = index;
   if (event.dataTransfer) {
     event.dataTransfer.effectAllowed = "move";
     event.dataTransfer.setData("text/plain", String(index));
@@ -282,20 +325,13 @@ function onMemberListDragOver(event: DragEvent) {
 function onMemberListDrop(event: DragEvent) {
   if (memberDragIdx.value === null) return;
   event.preventDefault();
-  const from = memberDragIdx.value;
-  const to = memberDragOverIdx.value;
-  memberAutoScroll.stop();
-  memberDragIdx.value = null;
-  memberDragOverIdx.value = null;
-  if (to === null || from === to) return;
-  const [moved] = form.members.splice(from, 1);
-  if (moved !== undefined) form.members.splice(to, 0, moved);
+  commitMemberDrop();
 }
 
 function onMemberDragEnd() {
   memberAutoScroll.stop();
   memberDragIdx.value = null;
-  memberDragOverIdx.value = null;
+  memberDropSlot.value = null;
 }
 
 let activeMemberPointerId: number | null = null;
@@ -303,9 +339,11 @@ function onMemberHandlePointerDown(index: number, event: PointerEvent) {
   if (event.pointerType === "mouse") return;
   event.preventDefault();
   event.stopPropagation();
+  const el = memberRowRefs.get(index);
+  if (el) memberGhostHeight.value = Math.max(30, Math.round(el.getBoundingClientRect().height));
   activeMemberPointerId = event.pointerId;
   memberDragIdx.value = index;
-  memberDragOverIdx.value = index;
+  memberDropSlot.value = index;
   (event.currentTarget as HTMLElement | null)?.setPointerCapture?.(event.pointerId);
   memberAutoScroll.start(event.clientY, false);
 }
@@ -318,16 +356,8 @@ function onMemberHandlePointerMove(event: PointerEvent) {
 
 function onMemberHandlePointerUp(event: PointerEvent) {
   if (activeMemberPointerId !== event.pointerId) return;
-  const from = memberDragIdx.value;
-  const to = memberDragOverIdx.value;
   activeMemberPointerId = null;
-  memberAutoScroll.stop();
-  memberDragIdx.value = null;
-  memberDragOverIdx.value = null;
-  if (from !== null && to !== null && from !== to) {
-    const [moved] = form.members.splice(from, 1);
-    if (moved !== undefined) form.members.splice(to, 0, moved);
-  }
+  commitMemberDrop();
 }
 
 const availableMemberOptions = computed(() => {
@@ -524,22 +554,28 @@ function selectFilter(key: GroupFilterKey) {
       <p v-if="!filteredGroups.length" class="sg-empty-tip">
         {{ groups.length ? t("没有匹配的策略组") : t("暂无策略组") }}
       </p>
-      <article
-        v-for="{ group, index } in filteredGroups"
-        :key="group.name"
-        :ref="(el) => setGroupRef(index, el)"
-        class="sg-group-card"
-        :class="{
-          'is-active': selectedFilter === group.name,
-          'is-removed': isMarkedRemoved(group.name),
-          'is-dragging': dragIndex === index,
-          'is-drag-over': dragOverIndex === index && dragIndex !== index,
-        }"
-        :draggable="canDragGroup"
-        @dragstart="onDragStart(index, $event)"
-        @dragend="onDragEnd"
-        @click="selectFilter(group.name)"
-      >
+      <template v-for="({ group, index }, visIdx) in filteredGroups" :key="group.name">
+        <div
+          v-if="showGroupPlaceholderAt(visIdx)"
+          class="sg-drop-placeholder"
+          :style="{ minHeight: groupGhostHeight + 'px' }"
+          aria-hidden="true"
+        >
+          <span class="sg-drop-placeholder-text">{{ draggedGroup?.name || t("放置于此") }}</span>
+        </div>
+        <article
+          :ref="(el) => setGroupRef(index, el)"
+          class="sg-group-card"
+          :class="{
+            'is-active': selectedFilter === group.name,
+            'is-removed': isMarkedRemoved(group.name),
+            'is-dragging': dragIndex === index,
+          }"
+          :draggable="canDragGroup"
+          @dragstart="onDragStart(index, $event)"
+          @dragend="onDragEnd"
+          @click="selectFilter(group.name)"
+        >
         <div class="sg-group-card-top">
           <span
             v-if="canDragGroup"
@@ -589,7 +625,16 @@ function selectFilter(key: GroupFilterKey) {
             <span>{{ t("删除") }}</span>
           </button>
         </div>
-      </article>
+        </article>
+      </template>
+      <div
+        v-if="filteredGroups.length && showGroupPlaceholderAt(filteredGroups.length)"
+        class="sg-drop-placeholder"
+        :style="{ minHeight: groupGhostHeight + 'px' }"
+        aria-hidden="true"
+      >
+        <span class="sg-drop-placeholder-text">{{ draggedGroup?.name || t("放置于此") }}</span>
+      </div>
     </div>
 
     <UiDialog
@@ -665,35 +710,55 @@ function selectFilter(key: GroupFilterKey) {
             @dragover="onMemberListDragOver"
             @drop="onMemberListDrop"
           >
+            <template v-for="(member, idx) in form.members" :key="member + idx">
+              <div
+                v-if="showMemberPlaceholderAt(idx)"
+                class="sg-drop-placeholder sg-drop-placeholder--sm"
+                :style="{ minHeight: memberGhostHeight + 'px' }"
+                aria-hidden="true"
+              >
+                <span class="sg-drop-placeholder-text mono">
+                  {{ memberDragIdx !== null ? groupMemberLabel(form.members[memberDragIdx] ?? '') : '' }}
+                </span>
+              </div>
+              <div
+                :ref="(el) => setMemberRef(idx, el)"
+                class="sg-member-row"
+                :class="{ 'is-dragging': memberDragIdx === idx }"
+                draggable="true"
+                @dragstart="onMemberDragStart(idx, $event)"
+                @dragend="onMemberDragEnd"
+              >
+                <span
+                  class="sg-drag-handle sg-drag-handle--sm"
+                  :title="t('拖拽调整顺序')"
+                  @pointerdown="onMemberHandlePointerDown(idx, $event)"
+                  @pointermove="onMemberHandlePointerMove"
+                  @pointerup="onMemberHandlePointerUp"
+                  @pointercancel="onMemberHandlePointerUp"
+                >
+                  <GripVertical class="h-3.5 w-3.5" />
+                </span>
+                <span class="mono text-xs truncate flex-1">{{ groupMemberLabel(member) }}</span>
+                <button
+                  type="button"
+                  class="sg-card-action sg-card-action--danger sg-card-action--compact"
+                  :aria-label="t('移除')"
+                  @click="removeMemberAt(idx)"
+                >
+                  <Trash2 class="h-3.5 w-3.5" />
+                </button>
+              </div>
+            </template>
             <div
-              v-for="(member, idx) in form.members"
-              :key="member + idx"
-              :ref="(el) => setMemberRef(idx, el)"
-              class="sg-member-row"
-              :class="{ 'is-drag-over': memberDragOverIdx === idx && memberDragIdx !== idx }"
-              draggable="true"
-              @dragstart="onMemberDragStart(idx, $event)"
-              @dragend="onMemberDragEnd"
+              v-if="showMemberPlaceholderAt(form.members.length)"
+              class="sg-drop-placeholder sg-drop-placeholder--sm"
+              :style="{ minHeight: memberGhostHeight + 'px' }"
+              aria-hidden="true"
             >
-              <span
-                class="sg-drag-handle sg-drag-handle--sm"
-                :title="t('拖拽调整顺序')"
-                @pointerdown="onMemberHandlePointerDown(idx, $event)"
-                @pointermove="onMemberHandlePointerMove"
-                @pointerup="onMemberHandlePointerUp"
-                @pointercancel="onMemberHandlePointerUp"
-              >
-                <GripVertical class="h-3.5 w-3.5" />
+              <span class="sg-drop-placeholder-text mono">
+                {{ memberDragIdx !== null ? groupMemberLabel(form.members[memberDragIdx] ?? '') : '' }}
               </span>
-              <span class="mono text-xs truncate flex-1">{{ groupMemberLabel(member) }}</span>
-              <button
-                type="button"
-                class="sg-card-action sg-card-action--danger sg-card-action--compact"
-                :aria-label="t('移除')"
-                @click="removeMemberAt(idx)"
-              >
-                <Trash2 class="h-3.5 w-3.5" />
-              </button>
             </div>
           </div>
         </div>
@@ -865,11 +930,34 @@ function selectFilter(key: GroupFilterKey) {
 }
 
 .sg-group-card.is-dragging {
-  opacity: 0.45;
+  opacity: 0.35;
 }
 
-.sg-group-card.is-drag-over {
-  border-top: 2px solid var(--st-brand);
+.sg-drop-placeholder {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  padding: 8px 10px;
+  border-radius: var(--st-r-lg);
+  border: 1.5px dashed var(--st-brand-line);
+  background: color-mix(in srgb, var(--st-brand) 9%, transparent);
+  pointer-events: none;
+}
+
+.sg-drop-placeholder--sm {
+  padding: 4px 8px;
+  border-radius: var(--st-r-md);
+}
+
+.sg-drop-placeholder-text {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  color: var(--st-brand-text);
+  opacity: 0.7;
 }
 
 .sg-group-card-top {
@@ -1040,8 +1128,8 @@ function selectFilter(key: GroupFilterKey) {
   color: var(--st-ink);
 }
 
-.sg-member-row.is-drag-over {
-  border-top: 2px solid var(--st-brand);
+.sg-member-row.is-dragging {
+  opacity: 0.35;
 }
 
 .sg-divider-top {

@@ -29,6 +29,7 @@ import {
   type TemplateTargetHint,
 } from "./useRuleTemplates";
 import { useDragAutoScroll } from "./useDragAutoScroll";
+import { computeInsertSlot, slotToMoveIndex } from "./dragPlaceholder";
 import type { GroupFilterKey } from "./RuleGroupSidebar.vue";
 import UiButton from "../ui/UiButton.vue";
 import UiDialog from "../ui/UiDialog.vue";
@@ -233,29 +234,44 @@ function defaultAddTarget(): string {
 
 const entryScrollRef = ref<HTMLElement | null>(null);
 const dragIndex = ref<number | null>(null);
-const dragOverIndex = ref<number | null>(null);
+const dropInsertSlot = ref<number | null>(null);
+const dragGhostHeight = ref(72);
+
+const draggedEntry = computed(() =>
+  dragIndex.value !== null ? props.entries[dragIndex.value] ?? null : null,
+);
+
+const draggedVisibleIdx = computed(() => {
+  if (dragIndex.value === null) return null;
+  const pos = filteredEntries.value.findIndex((item) => item.index === dragIndex.value);
+  return pos >= 0 ? pos : null;
+});
+
+function showPlaceholderAt(slot: number): boolean {
+  if (dragIndex.value === null || dropInsertSlot.value !== slot) return false;
+  const fromVis = draggedVisibleIdx.value;
+  if (fromVis !== null && (slot === fromVis || slot === fromVis + 1)) return false;
+  return true;
+}
 
 function updateEntryDropByY(clientY: number) {
   if (dragIndex.value === null) return;
   const visible = filteredEntries.value;
   if (!visible.length) return;
-  let bestIdx = visible[0]!.index;
-  let bestDist = Number.POSITIVE_INFINITY;
-  for (const { entry, index } of visible) {
-    const el = entryRowRefs.get(entry.id);
-    if (!el) continue;
-    const rect = el.getBoundingClientRect();
-    if (clientY >= rect.top && clientY <= rect.bottom) {
-      dragOverIndex.value = index;
-      return;
-    }
-    const dist = Math.abs(clientY - (rect.top + rect.height / 2));
-    if (dist < bestDist) {
-      bestDist = dist;
-      bestIdx = index;
-    }
-  }
-  dragOverIndex.value = bestIdx;
+  const elements = visible.map(({ entry, index }) => ({
+    index,
+    el: entryRowRefs.get(entry.id) ?? null,
+  }));
+  const currentVisibleSlot =
+    dropInsertSlot.value !== null && showPlaceholderAt(dropInsertSlot.value)
+      ? dropInsertSlot.value
+      : null;
+  dropInsertSlot.value = computeInsertSlot(
+    elements,
+    clientY,
+    currentVisibleSlot,
+    dragGhostHeight.value + 10,
+  );
 }
 
 const entryAutoScroll = useDragAutoScroll({
@@ -265,10 +281,30 @@ const entryAutoScroll = useDragAutoScroll({
   maxSpeedPx: 22,
 });
 
+function captureEntryGhostHeight(index: number) {
+  const entry = props.entries[index];
+  const el = entry ? entryRowRefs.get(entry.id) : null;
+  if (el) {
+    dragGhostHeight.value = Math.min(104, Math.max(54, Math.round(el.getBoundingClientRect().height)));
+  }
+}
+
+function commitEntryDrop() {
+  const from = dragIndex.value;
+  const slot = dropInsertSlot.value;
+  entryAutoScroll.stop();
+  dragIndex.value = null;
+  dropInsertSlot.value = null;
+  if (from === null || slot === null) return;
+  const to = slotToMoveIndex(from, slot);
+  if (to !== from) emit("moveEntry", from, to);
+}
+
 function onDragStart(index: number, event: DragEvent) {
   if (!canDrag.value) return;
+  captureEntryGhostHeight(index);
   dragIndex.value = index;
-  dragOverIndex.value = index;
+  dropInsertSlot.value = index;
   if (event.dataTransfer) {
     event.dataTransfer.effectAllowed = "move";
     event.dataTransfer.setData("text/plain", String(index));
@@ -286,18 +322,13 @@ function onScrollDragOver(event: DragEvent) {
 function onScrollDrop(event: DragEvent) {
   if (!canDrag.value || dragIndex.value === null) return;
   event.preventDefault();
-  const from = dragIndex.value;
-  const to = dragOverIndex.value;
-  entryAutoScroll.stop();
-  dragIndex.value = null;
-  dragOverIndex.value = null;
-  if (to !== null && from !== to) emit("moveEntry", from, to);
+  commitEntryDrop();
 }
 
 function onDragEnd() {
   entryAutoScroll.stop();
   dragIndex.value = null;
-  dragOverIndex.value = null;
+  dropInsertSlot.value = null;
 }
 
 let activePointerId: number | null = null;
@@ -305,8 +336,9 @@ function onHandlePointerDown(index: number, event: PointerEvent) {
   if (!canDrag.value || event.pointerType === "mouse") return;
   event.preventDefault();
   activePointerId = event.pointerId;
+  captureEntryGhostHeight(index);
   dragIndex.value = index;
-  dragOverIndex.value = index;
+  dropInsertSlot.value = index;
   const target = event.currentTarget as HTMLElement | null;
   target?.setPointerCapture?.(event.pointerId);
   entryAutoScroll.start(event.clientY, false);
@@ -320,15 +352,8 @@ function onHandlePointerMove(event: PointerEvent) {
 
 function onHandlePointerUp(event: PointerEvent) {
   if (activePointerId !== event.pointerId) return;
-  const from = dragIndex.value;
-  const to = dragOverIndex.value;
   activePointerId = null;
-  entryAutoScroll.stop();
-  dragIndex.value = null;
-  dragOverIndex.value = null;
-  if (from !== null && to !== null && from !== to) {
-    emit("moveEntry", from, to);
-  }
+  commitEntryDrop();
 }
 
 // ---------------------------------------------------------------------------
@@ -716,22 +741,30 @@ function handleRestoreAllPresets() {
       </div>
 
       <div v-if="filteredEntries.length" class="sg-entries-list">
-        <article
-          v-for="{ entry, index } in filteredEntries"
-          :key="entry.id"
-          :ref="(el) => setEntryRef(entry.id, el)"
-          class="sg-rule-card"
-          :class="{
-            'is-disabled': !entry.enabled,
-            'is-invalid': Boolean(firstIssue(entry.id)),
-            'is-highlight': highlightedEntryId === entry.id,
-            'is-dragging': dragIndex === index,
-            'is-drag-over': dragOverIndex === index && dragIndex !== index,
-          }"
-          :draggable="canDrag"
-          @dragstart="onDragStart(index, $event)"
-          @dragend="onDragEnd"
-        >
+        <template v-for="({ entry, index }, visIdx) in filteredEntries" :key="entry.id">
+          <div
+            v-if="showPlaceholderAt(visIdx)"
+            class="sg-drop-placeholder"
+            :style="{ minHeight: dragGhostHeight + 'px' }"
+            aria-hidden="true"
+          >
+            <span class="sg-drop-placeholder-text mono">
+              {{ draggedEntry?.value || t("放置于此") }}
+            </span>
+          </div>
+          <article
+            :ref="(el) => setEntryRef(entry.id, el)"
+            class="sg-rule-card"
+            :class="{
+              'is-disabled': !entry.enabled,
+              'is-invalid': Boolean(firstIssue(entry.id)),
+              'is-highlight': highlightedEntryId === entry.id,
+              'is-dragging': dragIndex === index,
+            }"
+            :draggable="canDrag"
+            @dragstart="onDragStart(index, $event)"
+            @dragend="onDragEnd"
+          >
           <div class="sg-rule-card-top">
             <span
               v-if="canDrag"
@@ -806,7 +839,18 @@ function handleRestoreAllPresets() {
               </button>
             </div>
           </div>
-        </article>
+          </article>
+        </template>
+        <div
+          v-if="showPlaceholderAt(filteredEntries.length)"
+          class="sg-drop-placeholder"
+          :style="{ minHeight: dragGhostHeight + 'px' }"
+          aria-hidden="true"
+        >
+          <span class="sg-drop-placeholder-text mono">
+            {{ draggedEntry?.value || t("放置于此") }}
+          </span>
+        </div>
       </div>
     </div>
 
@@ -1222,11 +1266,30 @@ function handleRestoreAllPresets() {
 }
 
 .sg-rule-card.is-dragging {
-  opacity: 0.45;
+  opacity: 0.35;
 }
 
-.sg-rule-card.is-drag-over {
-  border-top: 2px solid var(--st-brand);
+.sg-drop-placeholder {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  padding: 10px 14px;
+  border-radius: var(--st-r-lg);
+  border: 1.5px dashed var(--st-brand-line);
+  background: color-mix(in srgb, var(--st-brand) 9%, transparent);
+  pointer-events: none;
+  transition: opacity var(--st-t-fast) var(--st-ease);
+}
+
+.sg-drop-placeholder-text {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  color: var(--st-brand-text);
+  opacity: 0.7;
 }
 
 .sg-rule-card-top {
