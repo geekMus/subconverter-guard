@@ -1450,10 +1450,7 @@ onMounted(async () => {
           role="tabpanel"
           aria-labelledby="pub-tab-inspect"
         >
-          <RuleInspectSection
-            :preferred-remote-config="form.remoteConfig ?? ''"
-            @notify="notify"
-          />
+          <RuleInspectSection @notify="notify" />
         </section>
       </div>
 

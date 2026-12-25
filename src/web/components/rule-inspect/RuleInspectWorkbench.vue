@@ -31,9 +31,8 @@ const props = withDefaults(
     inspect: (input: InspectRequest) => Promise<RuleInspection>;
     focusRuleId?: string;
     variant?: "admin" | "public";
-    preferredRemoteConfig?: string;
   }>(),
-  { focusRuleId: "", variant: "admin", preferredRemoteConfig: "" },
+  { focusRuleId: "", variant: "admin" },
 );
 
 const emit = defineEmits<{
@@ -47,6 +46,7 @@ const targetsLoaded = ref(false);
 const targetsError = ref("");
 const targetQuery = ref("");
 const selectedTargetKey = ref("");
+const publicQuery = ref("");
 const inspecting = ref(false);
 const analysisError = ref("");
 const report = ref<RuleInspection | null>(null);
@@ -88,19 +88,6 @@ const groupedTargets = computed(() => {
   return groups;
 });
 
-function findPreferredTarget(value: string): RuleInspectTarget | undefined {
-  const raw = value.trim();
-  if (!raw) return undefined;
-  return targets.value.find((target) => {
-    if (target.url && target.url === raw) return true;
-    if (target.kind === "rule" && target.ruleId) {
-      const path = `/__sg/rules/${target.ruleId}.ini`;
-      return raw === path || raw.endsWith(path) || raw.includes(`${path}?`) || raw.includes(`${path}#`);
-    }
-    return false;
-  });
-}
-
 async function loadTargets() {
   loadingTargets.value = true;
   targetsError.value = "";
@@ -114,9 +101,8 @@ async function loadTargets() {
     ) {
       selectedTargetKey.value = "";
     }
-    if (!selectedTargetKey.value && targets.value.length) {
-      selectedTargetKey.value =
-        findPreferredTarget(props.preferredRemoteConfig)?.key ?? targets.value[0]?.key ?? "";
+    if (!selectedTargetKey.value && targets.value.length && props.variant === "admin") {
+      selectedTargetKey.value = targets.value[0]?.key ?? "";
     }
   } catch (err) {
     targetsError.value = err instanceof Error ? err.message : t("未知错误");
@@ -156,6 +142,63 @@ async function analyzeSelected() {
   if (target.url) {
     await runInspection({ url: target.url, name: target.label || undefined });
   }
+}
+
+function isHttpRuleUrl(value: string): boolean {
+  try {
+    const parsed = new URL(value);
+    return ["http:", "https:"].includes(parsed.protocol) && Boolean(parsed.hostname);
+  } catch {
+    return false;
+  }
+}
+
+const publicCustomSource = computed(() => {
+  const value = selectedTargetKey.value.trim();
+  if (!value) return "";
+  return targets.value.some((target) => target.key === value) ? "" : value;
+});
+
+function onPublicSelectInput(event: Event) {
+  const target = event.target;
+  if (target instanceof HTMLInputElement && target.classList.contains("el-select__input")) {
+    publicQuery.value = target.value;
+  }
+}
+
+function onPublicSourceChange() {
+  publicQuery.value = "";
+  analysisError.value = "";
+  externalError.value = "";
+  if (props.variant === "public") {
+    externalContent.value = "";
+    externalFileName.value = "";
+  }
+}
+
+async function analyzePublicSource() {
+  if (inspecting.value) return;
+  const target = selectedTarget.value;
+  if (target) {
+    if (target.kind === "rule" && target.ruleId) {
+      await runInspection({ ruleId: target.ruleId });
+      return;
+    }
+    if (target.url) {
+      await runInspection({ url: target.url, name: target.label || undefined });
+    }
+    return;
+  }
+  const raw = selectedTargetKey.value.trim() || publicQuery.value.trim();
+  if (!raw) {
+    analysisError.value = t("请选择规则配置或输入规则地址");
+    return;
+  }
+  if (!isHttpRuleUrl(raw)) {
+    analysisError.value = t("请输入有效的 http(s) 规则地址");
+    return;
+  }
+  await runInspection({ url: raw });
 }
 
 async function analyzeExternalUrl() {
@@ -198,6 +241,11 @@ async function onFileChange(event: Event) {
     externalFileName.value = file.name;
     if (!externalName.value.trim()) externalName.value = file.name;
     externalError.value = "";
+    if (props.variant === "public") {
+      selectedTargetKey.value = "";
+      publicQuery.value = "";
+      await runInspection({ content: externalContent.value, name: file.name });
+    }
   } catch (err) {
     externalError.value = t("读取文件失败：{reason}", {
       reason: err instanceof Error ? err.message : t("未知错误"),
@@ -233,18 +281,6 @@ watch(
   },
 );
 
-watch(
-  () => props.preferredRemoteConfig,
-  (value) => {
-    if (!targetsLoaded.value || !value.trim()) return;
-    const target = findPreferredTarget(value);
-    if (target && target.key !== selectedTargetKey.value) {
-      selectedTargetKey.value = target.key;
-      analysisError.value = "";
-    }
-  },
-);
-
 onMounted(async () => {
   await loadTargets();
   if (props.focusRuleId) {
@@ -261,7 +297,11 @@ onMounted(async () => {
         <div class="ri-hero-copy">
           <h2 class="ri-title">{{ t("规则检验") }}</h2>
           <p class="ri-desc">
-            {{ t("选择要检验的规则，或填写外部规则地址、导入规则文件 / 粘贴内容，分析功能画像、分流策略与规则明细。") }}
+            {{
+              variant === "public"
+                ? t("选择公开页中的规则配置、输入规则地址，或上传规则文件，查看功能画像、分流策略与规则明细。")
+                : t("选择要检验的规则，或填写外部规则地址、导入规则文件 / 粘贴内容，分析功能画像、分流策略与规则明细。")
+            }}
           </p>
           <div class="ri-hero-points">
             <span class="ri-hero-point"><Sparkles aria-hidden="true" />{{ t("功能画像") }}</span>
@@ -280,36 +320,137 @@ onMounted(async () => {
         <div class="ri-card-heading">
           <span class="ri-section-icon ri-tone--brand" aria-hidden="true"><Search /></span>
           <div>
-            <h3 id="ri-pick-title">{{ t("选择规则") }}</h3>
+            <h3 id="ri-pick-title">{{ variant === "public" ? t("选择规则来源") : t("选择规则") }}</h3>
             <p>
               {{
                 variant === "public"
-                  ? t("从规则配置中选择要检验的规则，或填写外部规则地址、导入规则文件或粘贴内容")
+                  ? t("选择公开页中的规则配置，或直接输入规则地址；上传规则文件后会自动检验。")
                   : t("可从规则库或规则配置中选择规则，也可以填写外部规则地址、导入规则文件或粘贴内容")
               }}
             </p>
           </div>
         </div>
-        <div v-if="variant === 'public'" class="ri-card-head-actions">
-          <button
-            type="button"
-            class="ri-btn ri-btn--primary"
-            :disabled="!selectedTarget || inspecting"
-            @click="analyzeSelected"
-          >
-            <RefreshCw v-if="inspecting" class="ri-spin" aria-hidden="true" />
-            <ScanSearch v-else aria-hidden="true" />
-            {{ inspecting ? t("正在检验...") : t("检验所选规则") }}
-          </button>
-        </div>
-        <span v-else-if="targetsLoaded && targets.length" class="ri-count-pill">
+        <span v-if="variant === 'admin' && targetsLoaded && targets.length" class="ri-count-pill">
           {{ t("{count} 个可选规则", { count: targets.length }) }}
         </span>
       </header>
 
-      <div class="ri-input-grid">
+      <div v-if="variant === 'public'" class="ri-public-workbench">
+        <div class="ri-public-source">
+          <div class="ri-public-source-head">
+            <label class="ri-label" for="ri-public-source">{{ t("规则来源") }}</label>
+          </div>
+          <div class="ri-public-source-row">
+            <div class="ri-select-host">
+              <el-select
+                id="ri-public-source"
+                v-model="selectedTargetKey"
+                class="ri-select"
+                fit-input-width
+                filterable
+                allow-create
+                default-first-option
+                clearable
+                @input="onPublicSelectInput"
+                :loading="loadingTargets && !targetsLoaded"
+                :placeholder="t('选择规则配置，或输入规则地址')"
+                :aria-label="t('规则来源')"
+                :no-data-text="t('暂无可选的规则配置')"
+                :no-match-text="t('没有匹配的规则配置')"
+                popper-class="pub-select-popper pub-select-popper--remote ri-select-popper"
+                @change="onPublicSourceChange"
+              >
+                <template #label="{ label }">
+                  <span class="ri-select-selected">
+                    <span class="ri-select-selected__label">{{ label }}</span>
+                  </span>
+                </template>
+                <el-option
+                  v-if="publicCustomSource"
+                  :label="publicCustomSource"
+                  :value="publicCustomSource"
+                />
+                <el-option-group
+                  v-for="group in groupedTargets"
+                  :key="group.label"
+                  :label="group.label"
+                >
+                  <el-option
+                    v-for="target in group.targets"
+                    :key="target.key"
+                    :label="target.label"
+                    :value="target.key"
+                  >
+                    <span class="pub-remote-option">
+                      <span class="pub-remote-option__label">{{ target.label }}</span>
+                      <span v-if="target.status" class="pub-remote-tags">
+                        <span class="pub-remote-tag">{{ ruleStatusLabel(target.status) }}</span>
+                      </span>
+                    </span>
+                  </el-option>
+                </el-option-group>
+              </el-select>
+            </div>
+            <button
+              type="button"
+              class="ri-btn ri-btn--primary ri-public-start"
+              :disabled="(!selectedTargetKey.trim() && !publicQuery.trim()) || inspecting"
+              @click="analyzePublicSource"
+            >
+              <RefreshCw v-if="inspecting" class="ri-spin" aria-hidden="true" />
+              <ScanSearch v-else aria-hidden="true" />
+              {{ inspecting ? t("正在检验...") : t("开始检验") }}
+            </button>
+          </div>
+          <div v-if="loadingTargets && !targetsLoaded" class="ri-public-state" role="status">
+            <RefreshCw class="ri-spin" aria-hidden="true" />
+            <span>{{ t("正在加载规则来源...") }}</span>
+          </div>
+          <div v-else-if="targetsError" class="ri-public-state ri-public-state--error" role="alert">
+            <CircleAlert aria-hidden="true" />
+            <span>{{ t("加载规则失败：{error}", { error: targetsError }) }}</span>
+            <button type="button" class="ri-btn ri-btn--soft ri-btn--sm" @click="loadTargets">
+              {{ t("重新加载") }}
+            </button>
+          </div>
+          <p v-else-if="targetsLoaded && !targets.length" class="ri-hint">
+            {{ t("暂无可选的规则配置，可直接输入规则地址。") }}
+          </p>
+        </div>
+
+        <div class="ri-public-upload">
+          <div class="ri-public-upload-copy">
+            <span class="ri-label">{{ t("规则文件") }}</span>
+            <p class="ri-hint">
+              {{ t("支持 Subconverter / ACL4SSR INI、Clash YAML 与逐行规则，内容上限 1 MB；选择后自动开始检验。") }}
+            </p>
+          </div>
+          <div class="ri-file-row">
+            <button type="button" class="ri-btn ri-btn--soft" :disabled="inspecting" @click="chooseExternalFile">
+              <Upload aria-hidden="true" />
+              {{ t("选择文件并检验") }}
+            </button>
+            <span v-if="externalFileName" class="ri-file-name">
+              {{ t("已读取文件：{name}", { name: externalFileName }) }}
+            </span>
+          </div>
+          <input
+            ref="fileInput"
+            type="file"
+            accept=".ini,.conf,.yaml,.yml,.txt,.list"
+            class="ri-sr-only"
+            tabindex="-1"
+            @change="onFileChange"
+          />
+          <p v-if="externalError" class="ri-field-error" role="alert">
+            <CircleAlert aria-hidden="true" />
+            <span>{{ externalError }}</span>
+          </p>
+        </div>
+      </div>
+
+      <div v-else class="ri-input-grid">
         <div class="ri-pane ri-source-pane">
-          <template v-if="variant === 'admin'">
           <div class="ri-search-box">
             <Search aria-hidden="true" />
             <input
@@ -351,7 +492,6 @@ onMounted(async () => {
           >
             <span>{{ t("暂无可检验的规则") }}</span>
             <button
-              v-if="variant === 'admin'"
               type="button"
               class="ri-btn ri-btn--soft ri-btn--sm"
               @click="emit('openRules')"
@@ -413,69 +553,6 @@ onMounted(async () => {
               {{ inspecting ? t("正在检验...") : t("检验所选规则") }}
             </button>
           </div>
-          </template>
-
-          <template v-else>
-            <div v-if="loadingTargets && !targetsLoaded" class="ri-target-state">
-              <RefreshCw class="ri-spin" aria-hidden="true" />
-              <span>{{ t("正在加载规则来源...") }}</span>
-            </div>
-            <div v-else-if="targetsError" class="ri-target-state ri-target-state--error">
-              <CircleAlert aria-hidden="true" />
-              <span>{{ t("加载规则失败：{error}", { error: targetsError }) }}</span>
-              <button type="button" class="ri-btn ri-btn--soft ri-btn--sm" @click="loadTargets">
-                <RefreshCw />{{ t("重新加载") }}
-              </button>
-            </div>
-            <div v-else-if="!targets.length" class="ri-target-state">
-              <span>{{ t("暂无可检验的规则") }}</span>
-            </div>
-            <div v-else class="ri-field ri-public-picker">
-              <label class="ri-label" for="ri-public-source">{{ t("规则配置") }}</label>
-              <div class="ri-select-host">
-                <el-select
-                  id="ri-public-source"
-                  v-model="selectedTargetKey"
-                  class="ri-select"
-                  fit-input-width
-                  filterable
-                  :loading="loadingTargets && !targetsLoaded"
-                  :placeholder="t('搜索并选择规则配置')"
-                  :aria-label="t('规则配置')"
-                  popper-class="pub-select-popper pub-select-popper--remote ri-select-popper"
-                  @change="analysisError = ''"
-                >
-                  <template #label="{ label }">
-                    <span class="ri-select-selected">
-                      <span class="ri-select-selected__label">{{ label }}</span>
-                    </span>
-                  </template>
-                  <el-option-group
-                    v-for="group in groupedTargets"
-                    :key="group.label"
-                    :label="group.label"
-                  >
-                    <el-option
-                      v-for="target in group.targets"
-                      :key="target.key"
-                      :label="target.label"
-                      :value="target.key"
-                    >
-                      <span class="pub-remote-option">
-                        <span class="pub-remote-option__label">{{ target.label }}</span>
-                        <span v-if="target.status" class="pub-remote-tags">
-                          <span class="pub-remote-tag">{{ ruleStatusLabel(target.status) }}</span>
-                        </span>
-                      </span>
-                    </el-option>
-                  </el-option-group>
-                </el-select>
-              </div>
-              <p class="ri-hint">
-                {{ t("从规则配置中选择要检验的规则；也可以在下方填写外部规则地址、导入规则文件或粘贴规则内容") }}
-              </p>
-            </div>
-          </template>
         </div>
 
         <div class="ri-pane ri-external-pane">
