@@ -1430,7 +1430,7 @@ pub async fn proxy_check(
                 let settings = state.get_settings();
                 let geo = state
                     .geo
-                    .resolve_many(&[ip.clone()], &settings.geo_mode, &settings.geo_local_db_path)
+                    .resolve_many(std::slice::from_ref(&ip), &settings.geo_mode, &settings.geo_local_db_path)
                     .await
                     .into_iter()
                     .next();
