@@ -1420,10 +1420,20 @@
 
 .el-select__suffix > .el-select__clear,
 .el-select__suffix > .el-select__caret.el-select__clear {
+  align-self: center;
+  flex: none;
   width: 18px;
   height: 18px;
-  margin-right: 4px;
+  min-height: 18px;
+  max-height: 18px;
+  margin: 0 4px 0 0;
   border-radius: 50%;
+}
+
+.el-select__suffix > .el-select__clear .el-icon,
+.el-select__suffix > .el-select__caret.el-select__clear svg {
+  width: 14px;
+  height: 14px;
 }
 
 .el-select__suffix > .el-select__clear:hover {
