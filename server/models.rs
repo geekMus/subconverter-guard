@@ -1244,7 +1244,6 @@ pub struct SubscriptionInsight {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::collections::HashSet;
 
     #[test]
     fn routing_timeout_limits_allow_two_minutes_attempt_and_ten_minutes_total() {
@@ -1268,11 +1267,9 @@ mod tests {
     }
 
     #[test]
-    fn default_remote_configs_cover_sub_web_modify_presets_and_validate_entries() {
+    fn default_remote_configs_keep_only_builtin_and_validate_entries() {
         let defaults = default_remote_configs();
-        assert_eq!(defaults.len(), 97);
-        let groups: HashSet<&str> = defaults.iter().map(|item| item.group.as_str()).collect();
-        assert_eq!(groups.len(), 8);
+        assert_eq!(defaults.len(), 1);
         assert_eq!(
             defaults[0].group,
             crate::rule_center::DEFAULT_RULE_GROUP
@@ -1284,8 +1281,6 @@ mod tests {
             Some(crate::rule_center::DEFAULT_RULE_ID)
         );
         assert!(defaults[0].url.contains("subgate-default.ini"));
-        assert_eq!(defaults[1].group, "CM规则");
-        assert!(defaults[1].url.contains("ACL4SSR_Online.ini"));
 
         let normalized = normalize_remote_configs(vec![RemoteConfigItem {
             group: " 自定义 ".into(),

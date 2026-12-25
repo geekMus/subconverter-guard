@@ -4640,7 +4640,16 @@ mod tests {
 
     #[test]
     fn inspect_targets_include_library_and_public_static_rules() {
-        let settings = crate::models::RuntimeSettings::default();
+        let mut settings = crate::models::RuntimeSettings::default();
+        settings.remote_configs.push(crate::models::RemoteConfigItem {
+            group: "静态".into(),
+            label: "静态规则".into(),
+            url: "https://example.com/ACL4SSR_Online.ini".into(),
+            tags: vec![],
+            is_default: false,
+            builtin_id: None,
+            dynamic_rule_id: None,
+        });
         let targets = collect_inspect_targets(&settings);
         assert!(targets
             .iter()

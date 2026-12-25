@@ -4408,8 +4408,8 @@ mod tests {
     fn settings_remote_configs_roundtrip_and_explicit_empty_list_persists() {
         let db = GuardDatabase::open(":memory:").unwrap();
         let mut settings = RuntimeSettings::default();
-        assert_eq!(settings.remote_configs.len(), 97);
-        assert_eq!(db.load_settings(&RuntimeSettings::default()).remote_configs.len(), 97);
+        assert_eq!(settings.remote_configs.len(), 1);
+        assert_eq!(db.load_settings(&RuntimeSettings::default()).remote_configs.len(), 1);
 
         settings.remote_configs = vec![
             crate::models::RemoteConfigItem {

@@ -2024,6 +2024,34 @@
     "en": "Invalid color #{} in tag palette; use #RRGGBB format"
   },
   {
+    "zh": "请填写规则配置导入地址",
+    "en": "Enter a rule-config import URL"
+  },
+  {
+    "zh": "规则配置导入地址请求超时",
+    "en": "The rule-config import URL timed out"
+  },
+  {
+    "zh": "无法连接规则配置导入地址",
+    "en": "Cannot connect to the rule-config import URL"
+  },
+  {
+    "zh": "读取规则配置导入地址失败",
+    "en": "Failed to read the rule-config import URL"
+  },
+  {
+    "zh": "规则配置导入地址返回 HTTP {}",
+    "en": "The rule-config import URL returned HTTP {}"
+  },
+  {
+    "zh": "规则配置导入内容超过 4 MB",
+    "en": "The rule-config import content exceeds 4 MB"
+  },
+  {
+    "zh": "读取规则配置导入内容失败",
+    "en": "Failed to read the rule-config import content"
+  },
+  {
     "zh": "规则配置最多 {MAX_REMOTE_CONFIGS} 项",
     "en": "At most {MAX_REMOTE_CONFIGS} rule configs are allowed"
   },
