@@ -56,6 +56,7 @@ export function useSortableDrag(options: SortableDragOptions) {
   let grabOffsetX = 0;
   let grabOffsetY = 0;
   let activePointerId: number | null = null;
+  let lastClientY = 0;
   let prevUserSelect = "";
   let prevCursor = "";
 
@@ -63,6 +64,46 @@ export function useSortableDrag(options: SortableDragOptions) {
   // flicker back and forth across a shared midpoint.
   let lastSwapY = 0;
   let swapCooldownUntil = 0;
+
+  function normalizeWheelDelta(event: WheelEvent): number {
+    if (event.deltaMode === 1) return event.deltaY * 16;
+    if (event.deltaMode === 2) return event.deltaY * (window.innerHeight || 800);
+    return event.deltaY;
+  }
+
+  function isVerticallyScrollable(el: HTMLElement): boolean {
+    if (el.scrollHeight <= el.clientHeight + 2) return false;
+    const style = window.getComputedStyle(el);
+    return /(auto|scroll|overlay)/.test(style.overflowY);
+  }
+
+  function findScrollableAncestor(start: HTMLElement | null): HTMLElement | null {
+    let node = start?.parentElement ?? null;
+    while (node && node !== document.body && node !== document.documentElement) {
+      if (isVerticallyScrollable(node)) return node;
+      node = node.parentElement;
+    }
+    return null;
+  }
+
+  function scrollByDelta(delta: number): boolean {
+    if (!delta) return false;
+    const container = options.getContainer();
+    if (container && isVerticallyScrollable(container)) {
+      const before = container.scrollTop;
+      container.scrollTop = before + delta;
+      if (Math.abs(container.scrollTop - before) > 0.5) return true;
+    }
+    const ancestor = findScrollableAncestor(container);
+    if (ancestor) {
+      const before = ancestor.scrollTop;
+      ancestor.scrollTop = before + delta;
+      if (Math.abs(ancestor.scrollTop - before) > 0.5) return true;
+    }
+    const winBefore = window.scrollY;
+    window.scrollBy(0, delta);
+    return Math.abs(window.scrollY - winBefore) > 0.5;
+  }
 
   function updateHoverIndex(clientY: number) {
     const from = dragFrom.value;
@@ -152,6 +193,7 @@ export function useSortableDrag(options: SortableDragOptions) {
     window.removeEventListener("pointermove", onPointerMove);
     window.removeEventListener("pointerup", onPointerUp);
     window.removeEventListener("pointercancel", onPointerCancel);
+    window.removeEventListener("wheel", onWheel, true);
     window.removeEventListener("keydown", onKeyDown);
     document.body.style.userSelect = prevUserSelect;
     document.body.style.cursor = prevCursor;
@@ -169,9 +211,24 @@ export function useSortableDrag(options: SortableDragOptions) {
     }
   }
 
+  function onWheel(event: WheelEvent) {
+    if (dragFrom.value === null) return;
+    const delta = normalizeWheelDelta(event);
+    if (!delta) return;
+    const scrolled = scrollByDelta(delta);
+    if (scrolled) {
+      event.preventDefault();
+      // Keep drag ghost updating smoothly against scrolled positions
+      swapCooldownUntil = 0;
+      lastSwapY = lastClientY - Math.sign(delta) * 16;
+      updateHoverIndex(lastClientY);
+    }
+  }
+
   function onPointerMove(event: PointerEvent) {
     if (activePointerId !== null && event.pointerId !== activePointerId) return;
     event.preventDefault();
+    lastClientY = event.clientY;
     positionFloating(event.clientX, event.clientY);
     autoScroll.update(event.clientY);
     updateHoverIndex(event.clientY);
@@ -205,6 +262,7 @@ export function useSortableDrag(options: SortableDragOptions) {
     grabOffsetX = event.clientX - rect.left;
     grabOffsetY = event.clientY - rect.top;
     activePointerId = event.pointerId;
+    lastClientY = event.clientY;
     lastSwapY = event.clientY;
     swapCooldownUntil = 0;
 
@@ -242,6 +300,7 @@ export function useSortableDrag(options: SortableDragOptions) {
     window.addEventListener("pointermove", onPointerMove, { passive: false });
     window.addEventListener("pointerup", onPointerUp);
     window.addEventListener("pointercancel", onPointerCancel);
+    window.addEventListener("wheel", onWheel, { passive: false, capture: true });
     window.addEventListener("keydown", onKeyDown);
 
     autoScroll.start(event.clientY, false);

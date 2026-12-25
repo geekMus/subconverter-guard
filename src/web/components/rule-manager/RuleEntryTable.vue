@@ -169,13 +169,7 @@ const filteredEntries = computed(() => {
     });
 });
 
-const canDrag = computed(
-  () =>
-    !props.disabled &&
-    !searchQuery.value.trim() &&
-    kindFilter.value === "all" &&
-    props.selectedFilter === "__all__",
-);
+const canDrag = computed(() => !props.disabled);
 
 const allVisibleSelected = computed(
   () =>
@@ -228,32 +222,76 @@ function defaultAddTarget(): string {
 }
 
 // ---------------------------------------------------------------------------
-// Drag reorder (unified Pointer Events: lifted card + live ghost echo)
+// Drag reorder (unified Pointer Events: works in ALL tabs & filters)
 // ---------------------------------------------------------------------------
 
 const entryScrollRef = ref<HTMLElement | null>(null);
+const extraRowRefs = new Map<number, HTMLElement>();
+
+function setExtraRef(origIndex: number, el: unknown) {
+  if (el instanceof HTMLElement) extraRowRefs.set(origIndex, el);
+  else extraRowRefs.delete(origIndex);
+}
 
 const entryDrag = useSortableDrag({
   getContainer: () => entryScrollRef.value,
-  getItemElement: (origIndex) => {
-    const entry = props.entries[origIndex];
-    return entry ? entryRowRefs.get(entry.id) ?? null : null;
+  getItemElement: (visIdx) => {
+    const item = filteredEntries.value[visIdx];
+    return item ? entryRowRefs.get(item.entry.id) ?? null : null;
   },
-  getItemCount: () => props.entries.length,
-  onCommit: (from, to) => emit("moveEntry", from, to),
+  getItemCount: () => filteredEntries.value.length,
+  onCommit: (fromVis, toVis) => {
+    const fromItem = filteredEntries.value[fromVis];
+    const toItem = filteredEntries.value[toVis];
+    if (!fromItem || !toItem || fromItem.index === toItem.index) return;
+    emit("moveEntry", fromItem.index, toItem.index);
+  },
   edgePx: 76,
   maxSpeedPx: 22,
 });
 
-const displayedEntries = computed(() =>
-  canDrag.value
-    ? moveItemForPreview(filteredEntries.value, entryDrag.dragFrom.value, entryDrag.dragTo.value)
-    : filteredEntries.value,
-);
+const displayedEntries = computed(() => {
+  const indexed = filteredEntries.value.map((item, visIdx) => ({ ...item, visIdx }));
+  return canDrag.value
+    ? moveItemForPreview(indexed, entryDrag.dragFrom.value, entryDrag.dragTo.value)
+    : indexed;
+});
 
-function onEntryHandlePointerDown(index: number, event: PointerEvent) {
+function onEntryHandlePointerDown(visIdx: number, event: PointerEvent) {
   if (!canDrag.value) return;
-  entryDrag.startDrag(index, event);
+  entryDrag.startDrag(visIdx, event);
+}
+
+const extraDrag = useSortableDrag({
+  getContainer: () => entryScrollRef.value,
+  getItemElement: (visIdx) => {
+    const item = filteredExtraRules.value[visIdx];
+    return item ? extraRowRefs.get(item.index) ?? null : null;
+  },
+  getItemCount: () => filteredExtraRules.value.length,
+  onCommit: (fromVis, toVis) => {
+    const fromItem = filteredExtraRules.value[fromVis];
+    const toItem = filteredExtraRules.value[toVis];
+    if (!fromItem || !toItem || fromItem.index === toItem.index) return;
+    const next = [...props.extraRules];
+    const [moved] = next.splice(fromItem.index, 1);
+    if (moved !== undefined) next.splice(toItem.index, 0, moved);
+    emit("updateExtraRules", next);
+  },
+  edgePx: 76,
+  maxSpeedPx: 22,
+});
+
+const displayedExtraRules = computed(() => {
+  const indexed = filteredExtraRules.value.map((item, visIdx) => ({ ...item, visIdx }));
+  return canDrag.value
+    ? moveItemForPreview(indexed, extraDrag.dragFrom.value, extraDrag.dragTo.value)
+    : indexed;
+});
+
+function onExtraHandlePointerDown(visIdx: number, event: PointerEvent) {
+  if (!canDrag.value) return;
+  extraDrag.startDrag(visIdx, event);
 }
 
 // ---------------------------------------------------------------------------
@@ -561,7 +599,7 @@ function handleRestoreAllPresets() {
           <span>{{ t("全选当前列表") }} ({{ filteredEntries.length }})</span>
         </label>
         <span class="sg-drag-hint">
-          {{ canDrag ? t("按住左上角拖拽点排序") : t("清除筛选后可拖拽排序") }}
+          {{ t("按住左上角拖拽点排序") }}
         </span>
       </div>
 
@@ -595,11 +633,22 @@ function handleRestoreAllPresets() {
           </UiButton>
         </div>
         <article
-          v-for="item in filteredExtraRules"
+          v-for="item in displayedExtraRules"
           :key="'extra-' + item.index"
+          :ref="(el) => setExtraRef(item.index, el)"
           class="sg-rule-card sg-rule-card--extra"
+          :class="{ 'is-drag-ghost': extraDrag.dragFrom.value === item.visIdx }"
         >
           <div class="sg-rule-card-top">
+            <span
+              v-if="canDrag"
+              class="sg-drag-handle"
+              :title="t('拖拽调整顺序')"
+              :aria-label="t('拖拽调整顺序')"
+              @pointerdown="onExtraHandlePointerDown(item.visIdx, $event)"
+            >
+              <GripVertical class="h-4 w-4" />
+            </span>
             <span class="sg-badge sg-badge--dynamic">{{ t("动态") }}</span>
             <el-input
               :model-value="item.value"
@@ -637,7 +686,7 @@ function handleRestoreAllPresets() {
 
       <div v-if="displayedEntries.length" class="sg-entries-list">
         <article
-          v-for="{ entry, index } in displayedEntries"
+          v-for="{ entry, index, visIdx } in displayedEntries"
           :key="entry.id"
           :ref="(el) => setEntryRef(entry.id, el)"
           class="sg-rule-card"
@@ -645,7 +694,7 @@ function handleRestoreAllPresets() {
             'is-disabled': !entry.enabled,
             'is-invalid': Boolean(firstIssue(entry.id)),
             'is-highlight': highlightedEntryId === entry.id,
-            'is-drag-ghost': entryDrag.dragFrom.value === index,
+            'is-drag-ghost': entryDrag.dragFrom.value === visIdx,
           }"
         >
           <div class="sg-rule-card-top">
@@ -654,7 +703,7 @@ function handleRestoreAllPresets() {
               class="sg-drag-handle"
               :title="t('拖拽调整顺序')"
               :aria-label="t('拖拽调整顺序')"
-              @pointerdown="onEntryHandlePointerDown(index, $event)"
+              @pointerdown="onEntryHandlePointerDown(visIdx, $event)"
             >
               <GripVertical class="h-4 w-4" />
             </span>

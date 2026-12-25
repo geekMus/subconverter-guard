@@ -94,7 +94,7 @@ const filteredGroups = computed(() => {
     );
 });
 
-const canDragGroup = computed(() => !props.disabled && !searchQuery.value.trim());
+const canDragGroup = computed(() => !props.disabled);
 
 // ---------------------------------------------------------------------------
 // Drag reorder (unified Pointer Events: lifted card + live ghost echo)
@@ -111,22 +111,31 @@ function setGroupRef(index: number, el: unknown) {
 
 const groupDrag = useSortableDrag({
   getContainer: () => groupListRef.value,
-  getItemElement: (origIndex) => groupItemRefs.get(origIndex) ?? null,
-  getItemCount: () => props.groups.length,
-  onCommit: (from, to) => emit("moveGroup", from, to),
+  getItemElement: (visIdx) => {
+    const item = filteredGroups.value[visIdx];
+    return item ? groupItemRefs.get(item.index) ?? null : null;
+  },
+  getItemCount: () => filteredGroups.value.length,
+  onCommit: (fromVis, toVis) => {
+    const fromItem = filteredGroups.value[fromVis];
+    const toItem = filteredGroups.value[toVis];
+    if (!fromItem || !toItem || fromItem.index === toItem.index) return;
+    emit("moveGroup", fromItem.index, toItem.index);
+  },
   edgePx: 68,
   maxSpeedPx: 18,
 });
 
-const displayedGroups = computed(() =>
-  canDragGroup.value
-    ? moveItemForPreview(filteredGroups.value, groupDrag.dragFrom.value, groupDrag.dragTo.value)
-    : filteredGroups.value,
-);
+const displayedGroups = computed(() => {
+  const indexed = filteredGroups.value.map((item, visIdx) => ({ ...item, visIdx }));
+  return canDragGroup.value
+    ? moveItemForPreview(indexed, groupDrag.dragFrom.value, groupDrag.dragTo.value)
+    : indexed;
+});
 
-function onGroupHandlePointerDown(index: number, event: PointerEvent) {
+function onGroupHandlePointerDown(visIdx: number, event: PointerEvent) {
   if (!canDragGroup.value) return;
-  groupDrag.startDrag(index, event);
+  groupDrag.startDrag(visIdx, event);
 }
 
 // ---------------------------------------------------------------------------
@@ -361,14 +370,14 @@ function selectFilter(key: GroupFilterKey) {
         {{ groups.length ? t("没有匹配的策略组") : t("暂无策略组") }}
       </p>
       <article
-        v-for="{ group, index } in displayedGroups"
+        v-for="{ group, index, visIdx } in displayedGroups"
         :key="group.name"
         :ref="(el) => setGroupRef(index, el)"
         class="sg-group-card"
         :class="{
           'is-active': selectedFilter === group.name,
           'is-removed': isMarkedRemoved(group.name),
-          'is-drag-ghost': groupDrag.dragFrom.value === index,
+          'is-drag-ghost': groupDrag.dragFrom.value === visIdx,
         }"
         @click="selectFilter(group.name)"
       >
@@ -379,7 +388,7 @@ function selectFilter(key: GroupFilterKey) {
             :title="t('拖拽调整顺序')"
             :aria-label="t('拖拽调整顺序')"
             @click.stop
-            @pointerdown="onGroupHandlePointerDown(index, $event)"
+            @pointerdown="onGroupHandlePointerDown(visIdx, $event)"
           >
             <GripVertical class="h-4 w-4" />
           </span>
