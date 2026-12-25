@@ -2428,6 +2428,10 @@ pub fn build_admin_router(state: AppState) -> Router {
                 .post(crate::rule_center::create_rule_handler),
         )
         .route(
+            "/api/admin/rules/restore-preset",
+            post(crate::rule_center::restore_preset_rule_handler),
+        )
+        .route(
             "/api/admin/rules/{id}",
             get(crate::rule_center::get_rule_handler)
                 .put(crate::rule_center::update_rule_handler)
@@ -6041,7 +6045,7 @@ custom_proxy_group=Proxy`select`.*
             .await
             .unwrap();
         let default_option = &public_config["remoteConfigs"][0]["options"][0];
-        assert_eq!(default_option["label"], "Subgate 通用规则");
+        assert_eq!(default_option["label"], "CM 动态增强规则");
         assert_eq!(default_option["dynamic"], true);
         assert!(default_option["value"]
             .as_str()
@@ -6102,7 +6106,7 @@ custom_proxy_group=Proxy`select`.*
         .await
         .unwrap();
         assert_eq!(inspected_default["targetKind"], "internal");
-        assert_eq!(inspected_default["name"], "Subgate 通用规则");
+        assert_eq!(inspected_default["name"], "CM 动态增强规则");
 
         let inspected_public: serde_json::Value = auth(
             client
@@ -6154,6 +6158,50 @@ custom_proxy_group=Proxy`select`.*
             .unwrap()
             .iter()
             .all(|item| item["dynamicRuleId"] != "subgate-default"));
+
+        let restored: serde_json::Value = auth(
+            client.post(format!("{admin_base}/api/admin/rules/restore-preset")),
+        )
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+        assert_eq!(restored["id"], "subgate-default");
+        assert_eq!(restored["name"], crate::rule_center::DEFAULT_RULE_NAME);
+        assert_eq!(restored["status"], "published");
+        assert_eq!(restored["publicGroups"], json!(["Subgate 规则"]));
+
+        let public_after_restore: serde_json::Value = client
+            .get(format!("{public_base}/api/public/config"))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        let restored_option = &public_after_restore["remoteConfigs"][0]["options"][0];
+        assert_eq!(
+            restored_option["label"],
+            crate::rule_center::DEFAULT_RULE_NAME
+        );
+        assert_eq!(restored_option["dynamic"], true);
+
+        let settings_restored: serde_json::Value = auth(
+            client.get(format!("{admin_base}/api/admin/settings")),
+        )
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+        assert!(settings_restored["dynamicRules"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|rule| rule["id"] == "subgate-default"));
     }
 
     #[tokio::test]
@@ -6803,7 +6851,7 @@ rules:
                 .post(format!("{admin_base}/api/admin/rules/parse"))
                 .json(&json!({
                     "kind": "content",
-                    "label": "Subgate 通用规则",
+                    "label": "CM 动态增强规则",
                     "group": "Subgate 规则",
                     "content": crate::builtin_rules::all()[0].static_config
                 })),

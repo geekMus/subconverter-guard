@@ -82,6 +82,10 @@ export default defineConfig({
       output: {
         manualChunks(id) {
           if (!id.includes("node_modules")) return undefined;
+          // Markdown 渲染器只在确有公告时按需加载，不能并入首屏 vendor。
+          if (/[\\/](markdown-it|linkify-it|mdurl|uc\.micro|entities|punycode(?:\.js)?)[\\/]/.test(id)) {
+            return undefined;
+          }
           if (id.includes("lucide-vue-next")) return "icons";
           if (/[\\/](@vue|vue)[\\/]/.test(id)) return "vue";
           return "vendor";

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { t } from "@shared/i18n";
+import { markdownExcerpt } from "@shared/markdown";
 import type { AnnouncementItem, AnnouncementLevel } from "@shared/types";
 import {
   CircleAlert,
@@ -13,17 +14,21 @@ import {
   Trash2,
   TriangleAlert,
 } from "lucide-vue-next";
-import { computed, onBeforeUnmount, onMounted, reactive, ref } from "vue";
+import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, reactive, ref } from "vue";
 import { api } from "../api";
 import { formatFullTime } from "../format";
 import ConfirmDialog from "./ui/ConfirmDialog.vue";
+import DateTimePicker from "./ui/DateTimePicker.vue";
 import EmptyState from "./ui/EmptyState.vue";
+import MarkdownView from "./ui/MarkdownView.vue";
 import UiButton from "./ui/UiButton.vue";
 import UiDialog from "./ui/UiDialog.vue";
 import UiPageLoading from "./ui/UiPageLoading.vue";
 import UiSelect from "./ui/UiSelect.vue";
 import UiSwitch from "./ui/UiSwitch.vue";
-import UiTextarea from "./ui/UiTextarea.vue";
+
+// 编辑器只在打开公告弹窗时加载，避免进入公告页就下载编辑器依赖。
+const MarkdownEditor = defineAsyncComponent(() => import("./ui/MarkdownEditor.vue"));
 
 const emit = defineEmits<{
   notify: [msg: string, tone?: "ok" | "err"];
@@ -229,8 +234,8 @@ const form = reactive({
   level: "info" as AnnouncementLevel,
   enabled: true,
   dismissible: true,
-  startAt: "",
-  endAt: "",
+  startAt: null as number | null,
+  endAt: null as number | null,
 });
 
 const levelValue = computed({
@@ -252,8 +257,8 @@ function openCreate() {
     level: "info",
     enabled: true,
     dismissible: true,
-    startAt: "",
-    endAt: "",
+    startAt: null,
+    endAt: null,
   });
   formError.value = "";
   formOpen.value = true;
@@ -267,8 +272,8 @@ function openEdit(item: AnnouncementItem) {
     level: item.level,
     enabled: item.enabled,
     dismissible: item.dismissible,
-    startAt: toLocalInput(item.startAt),
-    endAt: toLocalInput(item.endAt),
+    startAt: item.startAt,
+    endAt: item.endAt,
   });
   formError.value = "";
   formOpen.value = true;
@@ -299,16 +304,8 @@ async function submitForm() {
     formError.value = t("公告内容不能超过 {max} 个字符", { max: MAX_CONTENT_CHARS });
     return;
   }
-  const startAt = fromLocalInput(form.startAt);
-  const endAt = fromLocalInput(form.endAt);
-  if (form.startAt.trim() && startAt === null) {
-    formError.value = t("请填写有效的生效时间");
-    return;
-  }
-  if (form.endAt.trim() && endAt === null) {
-    formError.value = t("请填写有效的结束时间");
-    return;
-  }
+  const startAt = form.startAt;
+  const endAt = form.endAt;
   if (startAt !== null && endAt !== null && endAt <= startAt) {
     formError.value = t("公告结束时间必须晚于开始时间");
     return;
@@ -369,20 +366,6 @@ async function confirmDelete() {
   );
   deleting.value = false;
   if (saved) pendingDelete.value = null;
-}
-
-function toLocalInput(ms: number | null): string {
-  if (ms === null) return "";
-  const date = new Date(ms);
-  const pad = (value: number) => String(value).padStart(2, "0");
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
-}
-
-function fromLocalInput(value: string): number | null {
-  const trimmed = value.trim();
-  if (!trimmed) return null;
-  const parsed = new Date(trimmed).getTime();
-  return Number.isFinite(parsed) ? parsed : null;
 }
 
 onMounted(() => {
@@ -489,8 +472,8 @@ onBeforeUnmount(() => {
                   <h3 class="break-words font-display text-[0.98rem] font-semibold text-ink">{{ item.title }}</h3>
                   <el-tag class="st-pill st-pill--dot" :class="levelPill(item.level)">{{ levelLabel(item.level) }}</el-tag>
                 </div>
-                <p class="mt-1.5 line-clamp-3 whitespace-pre-line break-words text-[12px] leading-relaxed text-ink-2">
-                  {{ item.content || t("无正文内容") }}
+                <p class="mt-1.5 line-clamp-3 break-words text-[12px] leading-relaxed text-ink-2">
+                  {{ markdownExcerpt(item.content, 160) || t("无正文内容") }}
                 </p>
               </div>
             </div>
@@ -544,8 +527,14 @@ onBeforeUnmount(() => {
         </div>
         <div>
           <label class="st-label">{{ t("公告正文") }}</label>
-          <UiTextarea v-model="form.content" :rows="6" :placeholder="t('说明影响范围与预计恢复时间，也可以直接写入公告链接。')" />
-          <p class="st-hint">{{ t("支持换行，正文中的 http(s) 链接会在公开页自动变成可点击链接。最多 {max} 个字符。", { max: MAX_CONTENT_CHARS }) }}</p>
+          <MarkdownEditor
+            v-if="formOpen"
+            v-model="form.content"
+            :max-length="MAX_CONTENT_CHARS"
+            :placeholder="t('说明影响范围与预计恢复时间，也可以写入链接、列表或代码。')"
+            :aria-label="t('公告正文')"
+          />
+          <p class="st-hint">{{ t("支持 Markdown：加粗、斜体、标题、列表、引用、代码与链接，链接会在新标签页中安全打开。最多 {max} 个字符。", { max: MAX_CONTENT_CHARS }) }}</p>
         </div>
         <div class="grid gap-4 sm:grid-cols-2">
           <div>
@@ -555,12 +544,12 @@ onBeforeUnmount(() => {
           </div>
           <div>
             <label class="st-label">{{ t("生效时间") }}</label>
-            <input v-model="form.startAt" type="datetime-local" class="st-datetime" :aria-label="t('生效时间')" />
+            <DateTimePicker v-model="form.startAt" :aria-label="t('生效时间')" :placeholder="t('选择生效时间')" />
             <p class="st-hint">{{ t("留空表示立即生效。") }}</p>
           </div>
           <div>
             <label class="st-label">{{ t("结束时间") }}</label>
-            <input v-model="form.endAt" type="datetime-local" class="st-datetime" :aria-label="t('结束时间')" />
+            <DateTimePicker v-model="form.endAt" :aria-label="t('结束时间')" :placeholder="t('选择结束时间')" />
             <p class="st-hint">{{ t("留空表示长期有效；到时后公开页自动隐藏。") }}</p>
           </div>
         </div>
@@ -593,9 +582,9 @@ onBeforeUnmount(() => {
               />
               <div class="min-w-0">
                 <p class="break-words text-[13px] font-semibold text-ink">{{ form.title.trim() || t("公告标题") }}</p>
-                <p class="mt-1 whitespace-pre-line break-words text-[12px] leading-relaxed text-ink-2">
-                  {{ form.content.trim() || t("公告正文") }}
-                </p>
+                <div class="mt-1 text-[12px] leading-relaxed text-ink-2">
+                  <MarkdownView :content="form.content" :empty-text="t('公告正文')" />
+                </div>
               </div>
             </div>
           </div>
@@ -622,24 +611,6 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-.st-datetime {
-  width: 100%;
-  min-height: 32px;
-  padding: 0 11px;
-  border: 1px solid var(--st-line);
-  border-radius: var(--st-r-md);
-  background: var(--st-bg);
-  color: var(--st-ink);
-  font: inherit;
-  font-size: 12px;
-  color-scheme: light dark;
-}
-
-.st-datetime:focus-visible {
-  outline: 2px solid var(--st-brand);
-  outline-offset: 1px;
-}
-
 .st-ann-preview {
   border: 1px solid var(--st-line);
   border-left-width: 3px;

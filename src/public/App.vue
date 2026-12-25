@@ -78,8 +78,6 @@ interface PublicConfig {
   announcements?: PublicAnnouncement[];
 }
 
-type NoticeSegment = { text: string; href?: string };
-
 type ToastTone = "ok" | "err";
 type ThemeOption = {
   value: "system" | "light" | "dark";
@@ -256,10 +254,11 @@ const currentThemeTitle = computed(() =>
 
 const NOTICE_DISMISS_STORAGE_KEY = "sg_notice_dismissals";
 const NOTICE_VISIBLE_LIMIT = 3;
-const NOTICE_LINK_PATTERN = /https?:\/\/[^\s<>"'`]+/gu;
 const notices = ref<PublicAnnouncement[]>([]);
+const noticeHtml = ref<Record<string, string>>({});
 const dismissedNotices = ref<Record<string, string>>(readNoticeDismissals());
 const noticesExpanded = ref(false);
+let noticeRenderToken = 0;
 
 const visibleNotices = computed(() =>
   notices.value.filter(
@@ -332,37 +331,22 @@ function noticeRole(level: AnnouncementLevel): "alert" | "status" {
   return level === "danger" ? "alert" : "status";
 }
 
-function safeNoticeHref(raw: string): string | null {
+// 公告正文按 Markdown 渲染；渲染器只在确有公告时按需加载，避免影响首屏。
+async function hydrateNoticeHtml(list: PublicAnnouncement[]): Promise<void> {
+  const token = ++noticeRenderToken;
+  if (list.length === 0) {
+    noticeHtml.value = {};
+    return;
+  }
   try {
-    const parsed = new URL(raw);
-    return parsed.protocol === "http:" || parsed.protocol === "https:" ? parsed.toString() : null;
+    const { renderMarkdown } = await import("../shared/markdown");
+    if (token !== noticeRenderToken) return;
+    const next: Record<string, string> = {};
+    for (const notice of list) next[notice.id] = renderMarkdown(notice.content);
+    noticeHtml.value = next;
   } catch {
-    return null;
+    if (token === noticeRenderToken) noticeHtml.value = {};
   }
-}
-
-// 公告正文按纯文本展示，只把 http(s) 链接识别为可点击链接，避免任何 HTML 注入。
-function noticeSegments(content: string): NoticeSegment[] {
-  const text = content ?? "";
-  const segments: NoticeSegment[] = [];
-  let cursor = 0;
-  for (const match of text.matchAll(NOTICE_LINK_PATTERN)) {
-    const raw = match[0];
-    const index = match.index ?? 0;
-    const trimmed = raw.replace(/[.,;:!?，。；：！？、)）】」』]+$/u, "");
-    if (index > cursor) segments.push({ text: text.slice(cursor, index) });
-    if (!trimmed) {
-      segments.push({ text: raw });
-    } else {
-      const href = safeNoticeHref(trimmed);
-      segments.push(href ? { text: trimmed, href } : { text: trimmed });
-      const rest = raw.slice(trimmed.length);
-      if (rest) segments.push({ text: rest });
-    }
-    cursor = index + raw.length;
-  }
-  if (cursor < text.length) segments.push({ text: text.slice(cursor) });
-  return segments;
 }
 
 function formatNoticeTime(ms: number): string {
@@ -809,6 +793,7 @@ onMounted(async () => {
             endsAt: typeof item.endsAt === "number" ? item.endsAt : null,
           }));
         pruneNoticeDismissals(notices.value);
+        void hydrateNoticeHtml(notices.value);
       }
       if (data.shortLink && typeof data.shortLink === "object") {
         if (typeof data.shortLink.enabled === "boolean") {
@@ -907,17 +892,14 @@ onMounted(async () => {
           </span>
           <div class="pub-notice-main">
             <h2 class="pub-notice-title">{{ notice.title }}</h2>
-            <p class="pub-notice-body">
-              <template v-for="(segment, index) in noticeSegments(notice.content)" :key="index">
-                <a
-                  v-if="segment.href"
-                  :href="segment.href"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                >{{ segment.text }}</a>
-                <template v-else>{{ segment.text }}</template>
-              </template>
-            </p>
+            <div class="pub-notice-body">
+              <div
+                v-if="noticeHtml[notice.id]"
+                class="pub-notice-md"
+                v-html="noticeHtml[notice.id]"
+              />
+              <p v-else class="pub-notice-plain">{{ notice.content }}</p>
+            </div>
             <p v-if="notice.endsAt" class="pub-notice-meta">
               {{ t("有效期至 {time}", { time: formatNoticeTime(notice.endsAt) }) }}
             </p>

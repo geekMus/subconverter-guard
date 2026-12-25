@@ -56,7 +56,7 @@ pub fn all() -> &'static [BuiltinRule] {
             vec![BuiltinRule {
                 id: SUBGATE_ONLINE_FULL_CF_ID,
                 group: "Subgate 规则",
-                label: "Subgate 通用规则",
+                label: "CM 动态增强规则",
                 static_config: ONLINE_FULL_CF_INI,
                 upstream_source: ACL4SSR_ONLINE_FULL_CF_SOURCE,
                 synced_at: "2026-12-24",
@@ -176,7 +176,7 @@ mod tests {
     #[test]
     fn registry_contains_online_full_cf_preset() {
         let rule = rule_by_id(SUBGATE_ONLINE_FULL_CF_ID).expect("rule");
-        assert_eq!(rule.label, "Subgate 通用规则");
+        assert_eq!(rule.label, "CM 动态增强规则");
         assert!(rule.has_region_policy());
         assert!(rule.static_config.contains("custom_proxy_group=🚀 节点选择"));
         assert!(rule.static_config.contains("ruleset=🎯 全球直连"));

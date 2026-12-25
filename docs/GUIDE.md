@@ -193,7 +193,7 @@ curl -b cookie.txt -X POST http://127.0.0.1:27101/api/admin/network/proxy-check 
 | `admin_audit` / `admin_remember_tokens` | 操作记录与保持登录令牌 |
 | `ip_geo` | IP 归属地缓存 |
 
-备份保留数据库文件即可；配置了 `SUBGATE_SECRET_KEY` 时必须同时保留同一密钥。升级兼容：旧 `proxyEnabled` 开关自动迁移为 `proxyMode`（true→`proxy`、false→`direct`），历史内置规则配置一次性转换为可编辑的「Subgate 通用规则」。
+备份保留数据库文件即可；配置了 `SUBGATE_SECRET_KEY` 时必须同时保留同一密钥。升级兼容：旧 `proxyEnabled` 开关自动迁移为 `proxyMode`（true→`proxy`、false→`direct`），历史内置规则配置一次性转换为可编辑的「CM 动态增强规则」；该规则被删除后可在规则库点击「恢复预设规则」找回（存在时按内置模板重置并重新加入规则配置）。
 
 ---
 
