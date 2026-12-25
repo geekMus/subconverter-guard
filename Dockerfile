@@ -37,6 +37,10 @@ ENV APP_VERSION=${APP_VERSION}
 ENV APP_COMMIT=${APP_COMMIT}
 ENV APP_BRANCH=${APP_BRANCH}
 
+# buildx 注入的目标平台，用于在构建日志中确认多架构构建（构建阶段不做交叉编译）。
+ARG TARGETPLATFORM=""
+RUN echo "subgate build target: ${TARGETPLATFORM:-unknown}"
+
 RUN cargo build --release --locked
 
 # 3) Minimal runtime image
