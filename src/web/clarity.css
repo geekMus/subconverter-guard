@@ -1418,6 +1418,14 @@
   border-radius: 6px;
 }
 
+.el-select__suffix > .el-select__clear,
+.el-select__suffix > .el-select__caret.el-select__clear {
+  width: 18px;
+  height: 18px;
+  margin-right: 4px;
+  border-radius: 50%;
+}
+
 .el-select__suffix > .el-select__clear:hover {
   color: var(--st-ink);
 }

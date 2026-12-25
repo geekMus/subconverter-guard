@@ -1206,6 +1206,14 @@ html.pub-textarea-resizing body {
   border-radius: 8px;
 }
 
+.pub-field .el-select__suffix > .el-select__clear,
+.pub-field .el-select__suffix > .el-select__caret.el-select__clear {
+  width: 18px;
+  height: 18px;
+  margin-right: 4px;
+  border-radius: 50%;
+}
+
 .pub-field .el-select__suffix > .el-select__clear:hover {
   background: var(--pub-accent-fog);
   color: var(--pub-accent-strong);
