@@ -331,17 +331,26 @@
   transition: background-color 120ms var(--st-ease);
 }
 
+.st-data-table .el-table td.el-table__cell.el-table-fixed-column--left,
 .st-data-table .el-table td.el-table__cell.el-table-fixed-column--right,
+.st-data-table .el-table th.el-table__cell.el-table-fixed-column--left,
 .st-data-table .el-table th.el-table__cell.el-table-fixed-column--right {
   background: var(--st-bg);
 }
 
+.st-data-table .el-table th.el-table__cell.el-table-fixed-column--left,
 .st-data-table .el-table th.el-table__cell.el-table-fixed-column--right {
-  background: var(--st-bg-soft);
+  background: var(--el-table-header-bg-color);
 }
 
+.st-data-table .el-table__body tr:hover > td.el-table__cell.el-table-fixed-column--left,
 .st-data-table .el-table__body tr:hover > td.el-table__cell.el-table-fixed-column--right {
   background: var(--el-table-row-hover-bg-color);
+}
+
+.st-data-table .el-table__body tr.st-data-table__row--current > td.el-table__cell.el-table-fixed-column--left,
+.st-data-table .el-table__body tr.st-data-table__row--current > td.el-table__cell.el-table-fixed-column--right {
+  background: var(--st-bg-soft);
 }
 
 .st-table-primary {
@@ -421,6 +430,48 @@
 @media (hover: hover) and (pointer: fine) {
   .st-table-link:hover {
     text-decoration: underline;
+  }
+}
+
+.st-rule-reason {
+  display: block;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+.st-ref-link {
+  display: inline;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--st-brand-text);
+  font: inherit;
+  font-weight: 600;
+  line-height: inherit;
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 2px;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+  transition: color var(--st-t-fast) var(--st-ease);
+}
+
+.st-ref-link:focus-visible {
+  outline: 2px solid var(--st-brand);
+  outline-offset: 1px;
+  border-radius: 3px;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .st-ref-link:hover {
+    color: var(--st-brand);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .st-ref-link {
+    transition: none;
   }
 }
 
@@ -516,63 +567,6 @@
   width: 32px;
   height: 32px;
   border-radius: 8px;
-}
-
-.el-button.st-version-pill {
-  display: inline-flex;
-  flex: 0 1 auto;
-  align-items: center;
-  gap: 5px;
-  align-self: center;
-  min-width: 0;
-  max-width: 100%;
-  height: 24px;
-  margin: 0;
-  padding: 0 8px;
-  overflow: hidden;
-  border: 1px solid var(--st-line);
-  border-radius: 999px;
-  background: var(--st-bg-soft);
-  color: var(--st-ink-3);
-  font-family: var(--st-font-mono);
-  font-size: 11px;
-  font-weight: 500;
-  line-height: 1;
-}
-
-.el-button.st-version-pill > span {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  min-width: 0;
-  overflow: hidden;
-}
-
-@media (hover: hover) and (pointer: fine) {
-  .el-button.st-version-pill:hover {
-    border-color: color-mix(in srgb, var(--st-brand) 32%, var(--st-line));
-    background: var(--st-bg);
-    color: var(--st-ink-2);
-  }
-}
-
-.el-button.st-version-pill:focus-visible {
-  outline: 2px solid var(--st-brand);
-  outline-offset: 2px;
-}
-
-.el-button.st-version-pill--update {
-  border-color: color-mix(in srgb, var(--st-brand) 40%, var(--st-line));
-  background: var(--st-brand-soft);
-  color: var(--st-brand-text);
-}
-
-@media (hover: hover) and (pointer: fine) {
-  .el-button.st-version-pill--update:hover {
-    border-color: var(--st-brand);
-    background: var(--st-brand-soft);
-    color: var(--st-brand-text);
-  }
 }
 
 .el-button.st-conv-card-task-link {
@@ -725,6 +719,15 @@
   height: 36px;
   padding: 0 14px;
   font-size: 13px;
+}
+
+.st-dialog-foot-divider {
+  flex: none;
+  width: 1px;
+  height: 20px;
+  margin: 0 2px;
+  background: var(--st-line);
+  pointer-events: none;
 }
 
 /* Mobile refinements */
@@ -967,11 +970,6 @@
     font-size: 16.5px;
   }
 
-  .el-button.st-version-pill {
-    height: 26px;
-    padding: 0 9px;
-  }
-
   .el-input {
     --el-input-height: 40px;
     font-size: 15px;
@@ -1069,10 +1067,6 @@
     font-size: 13px;
   }
 
-  .el-button.st-topbar-status {
-    height: 34px;
-    padding: 0 9px;
-  }
   .el-button.st-el-icon-btn {
     width: 36px;
     height: 36px;
@@ -1133,11 +1127,17 @@
     padding: 12px 16px;
   }
   .st-el-dialog .st-dialog-foot .el-button.st-btn {
-    flex: 1 1 0;
-    min-width: fit-content;
     height: 40px;
     padding: 0 14px;
     font-size: 14px;
+  }
+  .st-el-dialog .st-dialog-foot > .el-button.st-btn {
+    flex: 1 1 0;
+    min-width: fit-content;
+  }
+  .st-el-dialog .st-dialog-foot > .el-button.st-btn--danger-quiet {
+    border-color: color-mix(in srgb, var(--st-danger) 24%, var(--st-line));
+    background: color-mix(in srgb, var(--st-danger) 6%, var(--st-bg));
   }
   .st-dialog-title {
     font-size: 17px;
@@ -1396,5 +1396,74 @@
   .st-mobile-reveal__inner,
   .st-mobile-reveal__content {
     display: contents;
+  }
+}
+
+/* 下拉框与输入框右侧控件：整块区域可点击，图标在区域内居中 */
+.el-select__suffix {
+  align-self: stretch;
+  align-items: stretch;
+  justify-content: center;
+  gap: 0;
+  min-width: 32px;
+}
+
+.el-select__suffix > .el-select__caret {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: auto;
+  margin: 0;
+  border-radius: 6px;
+}
+
+.el-select__suffix > .el-select__clear:hover {
+  color: var(--st-ink);
+}
+
+.st-el-select .el-select__wrapper,
+.el-pagination.st-table-pagination .el-pagination__sizes .el-select__wrapper {
+  padding-right: 2px;
+}
+
+.el-pagination.st-table-pagination .el-pagination__sizes .el-select__suffix {
+  min-width: 26px;
+}
+
+.el-input__suffix {
+  align-self: stretch;
+}
+
+.el-input__suffix-inner {
+  height: 100%;
+  gap: 2px;
+}
+
+.el-input__suffix-inner > .el-input__icon:not(.el-input__validateIcon) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 100%;
+  margin-left: 0;
+  border-radius: 6px;
+}
+
+.el-input__suffix-inner > .el-input__icon:not(.el-input__validateIcon):hover {
+  color: var(--st-ink);
+}
+
+.el-input__wrapper:has(.el-input__suffix-inner > .el-input__icon) {
+  padding-right: 2px;
+}
+
+@media (max-width: 639px) {
+  .st-el-select .el-select__suffix {
+    min-width: 36px;
+  }
+
+  .el-input__suffix-inner > .el-input__icon:not(.el-input__validateIcon) {
+    width: 34px;
   }
 }

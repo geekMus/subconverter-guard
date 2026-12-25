@@ -194,7 +194,7 @@ async function submitForm() {
   if (saving.value) return;
   const url = form.url.trim();
   if (!url) {
-    formError.value = t("请填写订阅地址");
+    formError.value = t("请填写订阅链接");
     return;
   }
   const interval = parseRefreshMinutes(form.refreshInterval);
@@ -371,7 +371,7 @@ onMounted(() => {
           <div class="min-w-0">
             <h2 class="st-card-title">{{ t("订阅源") }}</h2>
             <p class="st-card-meta">
-              {{ t("添加机场订阅地址，后台会按设置的 User-Agent 抓取并解析节点，供聚合分组组合与转发。默认刷新间隔 {interval}，可为单个订阅源单独设置，也可手动刷新。", { interval: defaultIntervalLabel }) }}
+              {{ t("添加机场订阅链接，后台会按设置的 User-Agent 抓取并解析节点，供聚合分组组合与转发。默认刷新间隔 {interval}，可为单个订阅源单独设置，也可手动刷新。", { interval: defaultIntervalLabel }) }}
             </p>
           </div>
         </div>
@@ -433,7 +433,7 @@ onMounted(() => {
         <EmptyState
           :icon="Rss"
           :title="t('还没有订阅源')"
-          :description="t('添加机场订阅地址后，可在「聚合分组」里组合并生成私有订阅链接。')"
+          :description="t('添加机场订阅链接后，可在「聚合分组」里组合并生成私有订阅链接。')"
         >
           <UiButton variant="primary" size="sm" @click="openCreate">
             <Plus class="h-3.5 w-3.5" />
@@ -545,7 +545,7 @@ onMounted(() => {
           <el-input v-model="form.name" maxlength="60" :placeholder="t('例如 机场 A（留空则使用域名）')" />
         </div>
         <div>
-          <label class="st-label st-label--required">{{ t("订阅地址") }}</label>
+          <label class="st-label st-label--required">{{ t("订阅链接") }}</label>
           <el-input
             v-model="form.url"
             class="mono"

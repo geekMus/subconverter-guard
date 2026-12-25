@@ -452,27 +452,27 @@
     "en": "Keyword rules contain invalid control characters"
   },
   {
-    "zh": "请填写订阅地址",
+    "zh": "请填写订阅链接",
     "en": "Enter the subscription URL"
   },
   {
-    "zh": "订阅地址最多 2048 个字符",
+    "zh": "订阅链接最多 2048 个字符",
     "en": "Subscription URL cannot exceed 2048 characters"
   },
   {
-    "zh": "订阅地址不能包含空白或控制字符",
+    "zh": "订阅链接不能包含空白或控制字符",
     "en": "Subscription URL cannot contain whitespace or control characters"
   },
   {
-    "zh": "订阅地址格式不正确",
+    "zh": "订阅链接格式不正确",
     "en": "Invalid subscription URL format"
   },
   {
-    "zh": "订阅地址仅支持 http 或 https",
+    "zh": "订阅链接仅支持 http 或 https",
     "en": "Subscription URL only supports http or https"
   },
   {
-    "zh": "订阅地址缺少主机名",
+    "zh": "订阅链接缺少主机名",
     "en": "Subscription URL is missing a hostname"
   },
   {
@@ -668,8 +668,28 @@
     "en": "Request Failed"
   },
   {
-    "zh": "<main class=\"stage\"><section class=\"error-panel anim\"><div class=\"err-code\">{code}</div><h1>{heading}</h1><a class=\"back-btn\" href=\"/\">返回首页</a></section></main>",
-    "en": "<main class=\"stage\"><section class=\"error-panel anim\"><div class=\"err-code\">{code}</div><h1>{heading}</h1><a class=\"back-btn\" href=\"/\">Back to Home</a></section></main>"
+    "zh": "返回首页",
+    "en": "Back to Home"
+  },
+  {
+    "zh": "返回上一页",
+    "en": "Go Back"
+  },
+  {
+    "zh": "你访问的地址不存在，可能已被移除、更名，或链接本身有误。",
+    "en": "The page you're looking for doesn't exist. It may have been moved, removed, or the link is incorrect."
+  },
+  {
+    "zh": "你没有权限访问此页面，如需访问请联系站点管理员。",
+    "en": "You don't have permission to view this page. Contact the site administrator if you need access."
+  },
+  {
+    "zh": "当前请求方式不受支持，请直接通过页面入口访问。",
+    "en": "This request method isn't supported. Please use the page entry directly."
+  },
+  {
+    "zh": "服务器暂时无法完成该请求，请稍后重试。",
+    "en": "The server couldn't complete this request. Please try again later."
   },
   {
     "zh": "本站已关闭短链功能",
@@ -2004,68 +2024,68 @@
     "en": "Invalid color #{} in tag palette; use #RRGGBB format"
   },
   {
-    "zh": "远程配置最多 {MAX_REMOTE_CONFIGS} 项",
-    "en": "At most {MAX_REMOTE_CONFIGS} remote configurations are allowed"
+    "zh": "规则配置最多 {MAX_REMOTE_CONFIGS} 项",
+    "en": "At most {MAX_REMOTE_CONFIGS} rule configs are allowed"
   },
   {
-    "zh": "远程配置第 {number} 项：请填写分组名称",
-    "en": "Remote configuration item {number}: enter a group name"
+    "zh": "规则配置第 {number} 项：请填写分组名称",
+    "en": "Rule config item {number}: enter a group name"
   },
   {
-    "zh": "远程配置第 {number} 项：分组名称不能超过 {MAX_REMOTE_CONFIG_GROUP_CHARS} 个字符",
-    "en": "Remote configuration item {number}: group name cannot exceed {MAX_REMOTE_CONFIG_GROUP_CHARS} characters"
+    "zh": "规则配置第 {number} 项：分组名称不能超过 {MAX_REMOTE_CONFIG_GROUP_CHARS} 个字符",
+    "en": "Rule config item {number}: group name cannot exceed {MAX_REMOTE_CONFIG_GROUP_CHARS} characters"
   },
   {
-    "zh": "远程配置第 {number} 项：分组名称不能包含控制字符",
-    "en": "Remote configuration item {number}: group name cannot contain control characters"
+    "zh": "规则配置第 {number} 项：分组名称不能包含控制字符",
+    "en": "Rule config item {number}: group name cannot contain control characters"
   },
   {
-    "zh": "远程配置第 {number} 项：请填写配置名称",
-    "en": "Remote configuration item {number}: enter a configuration name"
+    "zh": "规则配置第 {number} 项：请填写规则配置名称",
+    "en": "Rule config item {number}: enter a rule config name"
   },
   {
-    "zh": "远程配置第 {number} 项：配置名称不能超过 {MAX_REMOTE_CONFIG_LABEL_CHARS} 个字符",
-    "en": "Remote configuration item {number}: configuration name cannot exceed {MAX_REMOTE_CONFIG_LABEL_CHARS} characters"
+    "zh": "规则配置第 {number} 项：规则配置名称不能超过 {MAX_REMOTE_CONFIG_LABEL_CHARS} 个字符",
+    "en": "Rule config item {number}: rule config name cannot exceed {MAX_REMOTE_CONFIG_LABEL_CHARS} characters"
   },
   {
-    "zh": "远程配置第 {number} 项：配置名称不能包含控制字符",
-    "en": "Remote configuration item {number}: configuration name cannot contain control characters"
+    "zh": "规则配置第 {number} 项：规则配置名称不能包含控制字符",
+    "en": "Rule config item {number}: rule config name cannot contain control characters"
   },
   {
-    "zh": "远程配置第 {number} 项：请填写配置地址",
-    "en": "Remote configuration item {number}: enter a configuration URL"
+    "zh": "规则配置第 {number} 项：请填写规则地址",
+    "en": "Rule config item {number}: enter a rule URL"
   },
   {
-    "zh": "远程配置第 {number} 项：配置地址不能超过 {MAX_REMOTE_CONFIG_URL_CHARS} 个字符",
-    "en": "Remote configuration item {number}: configuration URL cannot exceed {MAX_REMOTE_CONFIG_URL_CHARS} characters"
+    "zh": "规则配置第 {number} 项：规则地址不能超过 {MAX_REMOTE_CONFIG_URL_CHARS} 个字符",
+    "en": "Rule config item {number}: rule URL cannot exceed {MAX_REMOTE_CONFIG_URL_CHARS} characters"
   },
   {
-    "zh": "远程配置第 {number} 项：配置地址中不能包含空格或控制字符",
-    "en": "Remote configuration item {number}: configuration URL cannot contain spaces or control characters"
+    "zh": "规则配置第 {number} 项：规则地址中不能包含空格或控制字符",
+    "en": "Rule config item {number}: rule URL cannot contain spaces or control characters"
   },
   {
-    "zh": "远程配置第 {number} 项：配置地址需为有效的 http(s) 链接",
-    "en": "Remote configuration item {number}: configuration URL must be a valid http(s) link"
+    "zh": "规则配置第 {number} 项：规则地址需为有效的 http(s) 链接",
+    "en": "Rule config item {number}: rule URL must be a valid http(s) link"
   },
   {
-    "zh": "远程配置第 {number} 项：标签最多 {MAX_REMOTE_CONFIG_TAGS} 个",
-    "en": "Remote configuration item {number}: at most {MAX_REMOTE_CONFIG_TAGS} tags"
+    "zh": "规则配置第 {number} 项：标签最多 {MAX_REMOTE_CONFIG_TAGS} 个",
+    "en": "Rule config item {number}: at most {MAX_REMOTE_CONFIG_TAGS} tags"
   },
   {
-    "zh": "远程配置第 {number} 项：标签文字不能为空",
-    "en": "Remote configuration item {number}: tag text cannot be empty"
+    "zh": "规则配置第 {number} 项：标签文字不能为空",
+    "en": "Rule config item {number}: tag text cannot be empty"
   },
   {
-    "zh": "远程配置第 {number} 项：标签文字不能超过 {MAX_REMOTE_CONFIG_TAG_TEXT_CHARS} 个字符",
-    "en": "Remote configuration item {number}: tag text cannot exceed {MAX_REMOTE_CONFIG_TAG_TEXT_CHARS} characters"
+    "zh": "规则配置第 {number} 项：标签文字不能超过 {MAX_REMOTE_CONFIG_TAG_TEXT_CHARS} 个字符",
+    "en": "Rule config item {number}: tag text cannot exceed {MAX_REMOTE_CONFIG_TAG_TEXT_CHARS} characters"
   },
   {
-    "zh": "远程配置第 {number} 项：标签文字不能包含控制字符",
-    "en": "Remote configuration item {number}: tag text cannot contain control characters"
+    "zh": "规则配置第 {number} 项：标签文字不能包含控制字符",
+    "en": "Rule config item {number}: tag text cannot contain control characters"
   },
   {
-    "zh": "远程配置第 {number} 项：标签颜色需为 #RRGGBB 格式",
-    "en": "Remote configuration item {number}: tag color must be #RRGGBB"
+    "zh": "规则配置第 {number} 项：标签颜色需为 #RRGGBB 格式",
+    "en": "Rule config item {number}: tag color must be #RRGGBB"
   },
   {
     "zh": "准备脱敏",
@@ -2116,8 +2136,8 @@
     "en": "Node masking mode does not support filter_script / sort_script parameters yet"
   },
   {
-    "zh": "节点脱敏模式要求显式提供 url 订阅地址",
-    "en": "Node masking mode requires an explicit url subscription address"
+    "zh": "节点脱敏模式要求显式提供 url 订阅链接",
+    "en": "Node masking mode requires an explicit url subscription URL"
   },
   {
     "zh": "节点数量超过脱敏上限",
@@ -2308,7 +2328,7 @@
     "en": "Only http/https subscription sources are supported"
   },
   {
-    "zh": "订阅地址指向受保护的元数据地址",
+    "zh": "订阅链接指向受保护的元数据地址",
     "en": "Subscription URL points to a protected metadata address"
   },
   {
@@ -2316,16 +2336,16 @@
     "en": "Backend response is not valid UTF-8 text"
   },
   {
-    "zh": "还原后仍残留假回调凭证",
-    "en": "Placeholder callback token remains after restore"
+    "zh": "还原后仍残留假回调凭证 {token}（第 {line} 行第 {column} 列）",
+    "en": "Placeholder callback token {token} remains after restore (line {line}, column {column})"
   },
   {
-    "zh": "还原后仍残留假值标记",
-    "en": "Placeholder markers remain after restore"
+    "zh": "还原后仍残留假值标记 {token}（第 {line} 行第 {column} 列）",
+    "en": "Placeholder marker {token} remains after restore (line {line}, column {column})"
   },
   {
-    "zh": "还原后仍残留假凭据",
-    "en": "Placeholder credentials remain after restore"
+    "zh": "还原后仍残留假凭据 {token}（第 {line} 行第 {column} 列）",
+    "en": "Placeholder credential {token} remains after restore (line {line}, column {column})"
   },
   {
     "zh": "还原 JSON 输出失败",
@@ -2364,7 +2384,7 @@
     "en": "Node masking mode has no usable url subscription source"
   },
   {
-    "zh": "订阅地址格式无效",
+    "zh": "订阅链接格式无效",
     "en": "Invalid subscription URL format"
   },
   {
@@ -2536,7 +2556,7 @@
     "en": "Backend returned HTTP {}"
   },
   {
-    "zh": "检测到 url / config 形成循环嵌套，请检查订阅地址是否指向自身",
+    "zh": "检测到 url / config 形成循环嵌套，请检查订阅链接是否指向自身",
     "en": "Detected circular nesting in url / config; check whether the subscription URL points to itself"
   },
   {
@@ -2802,5 +2822,473 @@
   {
     "zh": "Subgate 是一个独立设计实现的订阅转换防护网关与运维控制台。",
     "en": "Subgate is an independently designed subscription conversion protection gateway and operations console."
+  },
+  {
+    "zh": "第 {line} 行：匹配内容不能为空",
+    "en": "Line {line}: match payload cannot be empty"
+  },
+  {
+    "zh": "第 {line} 行：IP 网段格式无效",
+    "en": "Line {line}: invalid IP network"
+  },
+  {
+    "zh": "第 {line} 行：IP-CIDR 需要使用 IPv4 网段",
+    "en": "Line {line}: IP-CIDR requires an IPv4 network"
+  },
+  {
+    "zh": "第 {line} 行：IP-CIDR6 需要使用 IPv6 网段",
+    "en": "Line {line}: IP-CIDR6 requires an IPv6 network"
+  },
+  {
+    "zh": "第 {line} 行：IP-ASN 需为正整数",
+    "en": "Line {line}: IP-ASN must be a positive integer"
+  },
+  {
+    "zh": "第 {line} 行：端口需为 1–65535 的整数或范围",
+    "en": "Line {line}: port must be an integer or range within 1–65535"
+  },
+  {
+    "zh": "第 {line} 行：RULE-SET 不支持附加选项",
+    "en": "Line {line}: RULE-SET does not support extra options"
+  },
+  {
+    "zh": "目标地址格式无效",
+    "en": "Invalid target URL"
+  },
+  {
+    "zh": "仅支持 http 或 https 协议",
+    "en": "Only http or https URLs are supported"
+  },
+  {
+    "zh": "目标地址缺少主机名",
+    "en": "Target URL is missing a hostname"
+  },
+  {
+    "zh": "目标地址指向受保护的元数据服务",
+    "en": "Target URL points to a protected metadata service"
+  },
+  {
+    "zh": "目标地址指向本地、内网或其他受保护网络",
+    "en": "Target URL points to a local, private, or otherwise protected network"
+  },
+  {
+    "zh": "目标主机解析到本地、内网或其他受保护地址",
+    "en": "Target hostname resolves to a local, private, or otherwise protected address"
+  },
+  {
+    "zh": "目标主机解析失败",
+    "en": "Failed to resolve target hostname"
+  },
+  {
+    "zh": "不支持的后端适配器类型",
+    "en": "Unsupported backend adapter type"
+  },
+  {
+    "zh": "地区识别冲突策略无效（支持 name_first / geo_first）",
+    "en": "Invalid region conflict policy (supported: name_first / geo_first)"
+  },
+  {
+    "zh": "Subgate 规则",
+    "en": "Subgate Rules"
+  },
+  {
+    "zh": "Subgate 通用规则",
+    "en": "Subgate Universal Rule"
+  },
+  {
+    "zh": "推荐",
+    "en": "Recommended"
+  },
+  {
+    "zh": "内置规则拉取模式无效（支持 auto / self_hosted / mirror）",
+    "en": "Invalid built-in rule fetch mode (supported: auto / self_hosted / mirror)"
+  },
+  {
+    "zh": "规则配置第 {number} 项：内置规则不能重复添加",
+    "en": "Rule config item {number}: built-in rule cannot be added more than once"
+  },
+  {
+    "zh": "规则配置第 {number} 项：未知的内置规则",
+    "en": "Rule config item {number}: unknown built-in rule"
+  },
+  {
+    "zh": "地区优先级包含未知地区代码：{code}",
+    "en": "Region priority contains an unknown region code: {code}"
+  },
+  {
+    "zh": "{} {}节点",
+    "en": "{} {} Nodes"
+  },
+  {
+    "zh": "规则基座来源无效（支持 builtin / upstream）",
+    "en": "Invalid rule base source (supported: builtin / upstream)"
+  },
+  {
+    "zh": "自定义上游规则地址需为有效的 http(s) 链接（最多 1024 个字符）",
+    "en": "Custom upstream rule URL must be a valid http(s) link (max 1024 characters)"
+  },
+  {
+    "zh": "地区组命名格式不能超过 64 个字符",
+    "en": "Region group naming format cannot exceed 64 characters"
+  },
+  {
+    "zh": "地区组命名格式不能包含控制字符",
+    "en": "Region group naming format cannot contain control characters"
+  },
+  {
+    "zh": "地区组命名格式至少需要包含 {flag}、{name}、{name_en}、{iso} 之一",
+    "en": "Region group naming format must include at least one of {flag}, {name}, {name_en} or {iso}"
+  },
+  {
+    "zh": "地区组命名格式包含不支持的占位符（支持 {flag}、{name}、{name_en}、{iso}）",
+    "en": "Region group naming format contains unsupported placeholders (supported: {flag}, {name}, {name_en}, {iso})"
+  },
+  {
+    "zh": "兜底分组名称不能超过 40 个字符",
+    "en": "Fallback group name cannot exceed 40 characters"
+  },
+  {
+    "zh": "兜底分组名称不能包含控制字符",
+    "en": "Fallback group name cannot contain control characters"
+  },
+  {
+    "zh": "地区组类型无效（支持 select / url-test / fallback / load-balance）",
+    "en": "Invalid region group type (supported: select / url-test / fallback / load-balance)"
+  },
+  {
+    "zh": "地区组测试地址需为有效的 http(s) 链接（最多 1024 个字符）",
+    "en": "Region group test URL must be a valid http(s) link (max 1024 characters)"
+  },
+  {
+    "zh": "选择器名称不能超过 80 个字符",
+    "en": "Selector name cannot exceed 80 characters"
+  },
+  {
+    "zh": "选择器名称不能包含控制字符",
+    "en": "Selector name cannot contain control characters"
+  },
+  {
+    "zh": "选择器策略条目过多（最多 200 个）",
+    "en": "Too many selector policy entries (max 200)"
+  },
+  {
+    "zh": "偏好地区代码无效：{code}",
+    "en": "Invalid preferred region code: {code}"
+  },
+  {
+    "zh": "自定义识别词长度不能超过 40 个字符",
+    "en": "Custom alias token cannot exceed 40 characters"
+  },
+  {
+    "zh": "自定义识别词不能包含控制字符",
+    "en": "Custom alias token cannot contain control characters"
+  },
+  {
+    "zh": "自定义识别词「{token}」的地区代码无效",
+    "en": "Invalid region code for custom alias {token}"
+  },
+  {
+    "zh": "自定义识别词数量不能超过 256 个",
+    "en": "Too many custom aliases (max 256)"
+  },
+  {
+    "zh": "追加规则不能超过 512 个字符",
+    "en": "Extra rule cannot exceed 512 characters"
+  },
+  {
+    "zh": "追加规则不能包含控制字符",
+    "en": "Extra rule cannot contain control characters"
+  },
+  {
+    "zh": "追加规则格式无效：{rule}",
+    "en": "Invalid extra rule format: {rule}"
+  },
+  {
+    "zh": "追加规则不能超过 200 条",
+    "en": "Too many extra rules (max 200)"
+  },
+  {
+    "zh": "规则配置第 {number} 项：内置规则与规则库规则不能同时指定",
+    "en": "Rule config item {number}: a built-in rule and a rule-library rule cannot be specified together"
+  },
+  {
+    "zh": "规则配置第 {number} 项：规则标识无效",
+    "en": "Rule config item {number}: invalid rule ID"
+  },
+  {
+    "zh": "规则配置第 {number} 项：规则不能重复添加",
+    "en": "Rule config item {number}: a rule cannot be added more than once"
+  },
+  {
+    "zh": "规则配置第 {} 项：规则不存在或尚未发布",
+    "en": "Rule config item {}: the rule does not exist or is not published yet"
+  },
+  {
+    "zh": "规则内容为空",
+    "en": "Rule content is empty"
+  },
+  {
+    "zh": "来源内容不是有效的规则配置（未找到 ruleset 或 custom_proxy_group）",
+    "en": "Source content is not a valid rule configuration (no ruleset or custom_proxy_group found)"
+  },
+  {
+    "zh": "请填写规则名称",
+    "en": "Enter a rule name"
+  },
+  {
+    "zh": "规则名称不能超过 {MAX_RULE_NAME_CHARS} 个字符",
+    "en": "Rule name cannot exceed {MAX_RULE_NAME_CHARS} characters"
+  },
+  {
+    "zh": "规则名称不能包含控制字符",
+    "en": "Rule name cannot contain control characters"
+  },
+  {
+    "zh": "规则说明不能超过 {MAX_RULE_DESCRIPTION_CHARS} 个字符",
+    "en": "Rule description cannot exceed {MAX_RULE_DESCRIPTION_CHARS} characters"
+  },
+  {
+    "zh": "规则说明不能包含控制字符",
+    "en": "Rule description cannot contain control characters"
+  },
+  {
+    "zh": "规则条目不能超过 {MAX_RULE_ENTRIES} 条",
+    "en": "A rule cannot contain more than {MAX_RULE_ENTRIES} entries"
+  },
+  {
+    "zh": "规则策略组不能超过 {MAX_RULE_GROUPS} 个",
+    "en": "A rule cannot contain more than {MAX_RULE_GROUPS} proxy groups"
+  },
+  {
+    "zh": "规则目标分组不能超过 80 个字符",
+    "en": "Rule target group cannot exceed 80 characters"
+  },
+  {
+    "zh": "规则目标分组不能包含控制字符",
+    "en": "Rule target group cannot contain control characters"
+  },
+  {
+    "zh": "规则内容不能超过 2048 个字符",
+    "en": "Rule content cannot exceed 2048 characters"
+  },
+  {
+    "zh": "规则内容不能包含控制字符",
+    "en": "Rule content cannot contain control characters"
+  },
+  {
+    "zh": "策略组定义不能超过 2048 个字符",
+    "en": "Proxy group definition cannot exceed 2048 characters"
+  },
+  {
+    "zh": "策略组定义不能包含控制字符",
+    "en": "Proxy group definition cannot contain control characters"
+  },
+  {
+    "zh": "策略组名称不能超过 80 个字符",
+    "en": "Proxy group name cannot exceed 80 characters"
+  },
+  {
+    "zh": "策略组名称不能包含控制字符",
+    "en": "Proxy group name cannot contain control characters"
+  },
+  {
+    "zh": "clash_rule_base 不能超过 1024 个字符",
+    "en": "clash_rule_base cannot exceed 1024 characters"
+  },
+  {
+    "zh": "clash_rule_base 不能包含控制字符",
+    "en": "clash_rule_base cannot contain control characters"
+  },
+  {
+    "zh": "附加配置行不能超过 512 个字符",
+    "en": "Extra config line cannot exceed 512 characters"
+  },
+  {
+    "zh": "附加配置行不能包含控制字符",
+    "en": "Extra config line cannot contain control characters"
+  },
+  {
+    "zh": "附加配置行不能超过 {MAX_RULE_OPTIONS_EXTRA_LINES} 条",
+    "en": "Cannot have more than {MAX_RULE_OPTIONS_EXTRA_LINES} extra config lines"
+  },
+  {
+    "zh": "规则标识无效",
+    "en": "Invalid rule ID"
+  },
+  {
+    "zh": "规则状态无效",
+    "en": "Invalid rule status"
+  },
+  {
+    "zh": "规则「{}」校验未通过",
+    "en": "Rule \"{}\" failed validation"
+  },
+  {
+    "zh": "规则数量不能超过 {MAX_DYNAMIC_RULES} 条",
+    "en": "Cannot create more than {MAX_DYNAMIC_RULES} rules"
+  },
+  {
+    "zh": "规则标识重复：{}",
+    "en": "Duplicate rule ID: {}"
+  },
+  {
+    "zh": "外部规则内容不能超过 1 MB",
+    "en": "External rule content cannot exceed 1 MB"
+  },
+  {
+    "zh": "无法识别规则内容（支持 INI、Clash YAML 与逐行规则）",
+    "en": "Unrecognized rule content (supports INI, Clash YAML and line-by-line rules)"
+  },
+  {
+    "zh": "请填写规则配置分组",
+    "en": "Enter a rule configuration group"
+  },
+  {
+    "zh": "规则配置分组不能超过 {} 个字符",
+    "en": "Rule config group cannot exceed {} characters"
+  },
+  {
+    "zh": "规则配置分组不能包含控制字符",
+    "en": "Rule config group cannot contain control characters"
+  },
+  {
+    "zh": "来源规则地址无效：{}",
+    "en": "Invalid source rule URL: {}"
+  },
+  {
+    "zh": "拉取来源规则失败：{err}",
+    "en": "Failed to fetch source rule: {err}"
+  },
+  {
+    "zh": "拉取来源规则失败：请求超时，请稍后重试",
+    "en": "Failed to fetch source rule: request timed out, please try again later"
+  },
+  {
+    "zh": "拉取来源规则失败：无法连接到目标服务器，请检查网络后重试",
+    "en": "Failed to fetch source rule: cannot connect to the target server, check your network and try again"
+  },
+  {
+    "zh": "拉取来源规则失败：网络请求失败，请稍后重试",
+    "en": "Failed to fetch source rule: network request failed, please try again later"
+  },
+  {
+    "zh": "拉取来源规则失败：HTTP {}",
+    "en": "Failed to fetch source rule: HTTP {}"
+  },
+  {
+    "zh": "来源规则内容超过 2 MB 限制",
+    "en": "Source rule content exceeds the 2 MB limit"
+  },
+  {
+    "zh": "内置规则不存在",
+    "en": "Built-in rule not found"
+  },
+  {
+    "zh": "请填写来源规则地址",
+    "en": "Enter the source rule URL"
+  },
+  {
+    "zh": "来源类型无效",
+    "en": "Invalid source type"
+  },
+  {
+    "zh": "规则数量已达上限",
+    "en": "Rule limit reached"
+  },
+  {
+    "zh": "规则校验未通过，请先修复错误",
+    "en": "Rule validation failed; fix the errors first"
+  },
+  {
+    "zh": "校验未通过",
+    "en": "Validation failed"
+  },
+  {
+    "zh": "请先发布规则，再加入规则配置",
+    "en": "Publish the rule before adding it to rule configs"
+  },
+  {
+    "zh": "公开规则配置名称过长",
+    "en": "Rule config name is too long"
+  },
+  {
+    "zh": "公开规则配置名称不能包含控制字符",
+    "en": "Rule config name cannot contain control characters"
+  },
+  {
+    "zh": "请选择要检验的规则或提供规则内容",
+    "en": "Select a rule to inspect or provide rule content"
+  },
+  {
+    "zh": "直连",
+    "en": "Direct"
+  },
+  {
+    "zh": "国内",
+    "en": "Domestic"
+  },
+  {
+    "zh": "拦截",
+    "en": "Reject"
+  },
+  {
+    "zh": "广告",
+    "en": "Ads"
+  },
+  {
+    "zh": "净化",
+    "en": "Purify"
+  },
+  {
+    "zh": "项目自带的默认规则，可自由修改或删除",
+    "en": "Default rule bundled with Subgate; edit or delete it freely"
+  },
+  {
+    "zh": "请选择要检验的规则或提供规则地址、规则内容",
+    "en": "Select a rule to inspect or provide a rule URL or content"
+  },
+  {
+    "zh": "代理地址格式无效",
+    "en": "Invalid proxy URL format"
+  },
+  {
+    "zh": "选择自定义代理时请填写代理地址",
+    "en": "Enter a proxy URL when the custom proxy mode is selected"
+  },
+  {
+    "zh": "网络出口模式无效（支持 system / direct / proxy）",
+    "en": "Invalid outbound network mode (supported: system / direct / proxy)"
+  },
+  {
+    "zh": "代理地址不能超过 {} 个字符",
+    "en": "Proxy URL cannot exceed {} characters"
+  },
+  {
+    "zh": "代理地址仅支持 http、https、socks5 或 socks5h 协议",
+    "en": "Proxy URL only supports http, https, socks5, or socks5h schemes"
+  },
+  {
+    "zh": "代理地址缺少主机名",
+    "en": "Proxy URL is missing a hostname"
+  },
+  {
+    "zh": "代理地址不能包含路径、查询参数或片段",
+    "en": "Proxy URL cannot contain a path, query string, or fragment"
+  },
+  {
+    "zh": "不使用代理的地址不能超过 {} 个字符",
+    "en": "Proxy bypass list cannot exceed {} characters"
+  },
+  {
+    "zh": "不使用代理的地址包含无效字符",
+    "en": "Proxy bypass list contains invalid characters"
+  },
+  {
+    "zh": "不使用代理的地址条目无效：{}",
+    "en": "Invalid proxy bypass entry: {}"
+  },
+  {
+    "zh": "不使用代理的地址最多支持 256 个条目",
+    "en": "Proxy bypass list supports up to 256 entries"
   }
 ]

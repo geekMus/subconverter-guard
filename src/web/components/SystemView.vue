@@ -9,6 +9,7 @@ import { copyToClipboard } from "../clipboard";
 import { useCopyFeedback } from "../composables/useCopyFeedback";
 import { formatTime } from "../format";
 import { ensureIpGeo, ipGeoText } from "../ipGeo";
+import { useTableColumns } from "../tableColumns";
 import { useTablePageSize } from "../tablePageSize";
 import StoragePanel from "./StoragePanel.vue";
 import ConfirmDialog from "./ui/ConfirmDialog.vue";
@@ -16,6 +17,7 @@ import DataTable from "./ui/DataTable.vue";
 import EmptyState from "./ui/EmptyState.vue";
 import MobileCard from "./ui/MobileCard.vue";
 import type { DataTableColumn } from "./ui/dataTable";
+import TableColumnFilter from "./ui/TableColumnFilter.vue";
 import UiButton from "./ui/UiButton.vue";
 import UiPageLoading from "./ui/UiPageLoading.vue";
 import UiPagination from "./ui/UiPagination.vue";
@@ -68,52 +70,72 @@ const importing = ref(false);
 const pendingImport = ref<Record<string, unknown> | null>(null);
 const pendingImportName = ref("");
 
-const auditColumns = computed<DataTableColumn<AuditLogRecord>[]>(() => [
+const auditColumnsAll = computed<DataTableColumn<AuditLogRecord>[]>(() => [
   {
     key: "time",
     label: t("时间"),
+    fixed: "left",
     width: 144,
-    maxWidth: 160,
-    grow: 0.1,
+    tabletWidth: 128,
+    maxWidth: 156,
+    grow: 0.05,
     tdClass: "mono text-[11.5px] whitespace-nowrap text-ink-3",
+  },
+  {
+    key: "actor",
+    label: t("操作人"),
+    width: 120,
+    tabletWidth: 110,
+    maxWidth: 132,
+    grow: 0.03,
+    defaultHidden: true,
+    tdClass: "whitespace-nowrap text-ink-2",
   },
   {
     key: "action",
     label: t("操作"),
-    width: 240,
-    tabletWidth: 240,
-    maxWidth: 264,
-    grow: 0.15,
+    width: 168,
+    tabletWidth: 156,
+    maxWidth: 180,
+    grow: 0.04,
     tdClass: "whitespace-nowrap",
   },
   {
     key: "target",
     label: t("操作对象"),
     minWidth: 140,
-    maxWidth: 290,
-    grow: 0.8,
-    thClass: "hidden md:table-cell",
-    tdClass: "mono hidden min-w-0 text-[11.5px] text-ink-2 md:table-cell",
+    tabletMinWidth: 120,
+    maxWidth: 300,
+    grow: 0.6,
+    tdClass: "mono min-w-0 text-[11.5px] text-ink-2",
   },
   {
     key: "detail",
     label: t("详情"),
-    minWidth: 190,
-    maxWidth: 540,
-    grow: 2.0,
-    thClass: "hidden sm:table-cell",
-    tdClass: "hidden min-w-0 text-ink-2 sm:table-cell",
+    minWidth: 220,
+    tabletMinWidth: 180,
+    grow: 3.0,
+    tdClass: "min-w-0 text-ink-2",
   },
   {
     key: "ip",
     label: t("来源 IP"),
     minWidth: 150,
-    maxWidth: 280,
-    grow: 0.8,
-    thClass: "hidden xl:table-cell",
-    tdClass: "hidden text-[11.5px] xl:table-cell",
+    tabletMinWidth: 130,
+    maxWidth: 190,
+    grow: 0.08,
+    defaultHidden: true,
+    tdClass: "min-w-0 text-[11.5px]",
   },
 ]);
+
+const {
+  visibleColumns: auditColumns,
+  hiddenColumns: auditHiddenColumns,
+  toggleColumn: toggleAuditColumn,
+  resetColumns: resetAuditColumns,
+  isDefaultColumns: auditColumnsDefault,
+} = useTableColumns("audit-logs", auditColumnsAll);
 
 const auditItems = ref<AuditLogRecord[]>([]);
 const auditTotal = ref(0);
@@ -437,10 +459,6 @@ async function confirmImport() {
   } finally {
     importing.value = false;
   }
-}
-
-function exportAudit(format: "csv" | "json") {
-  window.location.assign(api.auditExportUrl(format));
 }
 
 async function loadAudit(targetPage = auditPage.value) {
@@ -873,24 +891,13 @@ onMounted(() => {
                 <h3>{{ t("操作记录") }}</h3>
               </div>
               <div class="st-settings-head-actions flex min-w-0 flex-wrap items-center justify-end gap-1.5">
-                <UiButton
-                  @click="exportAudit('csv')"
-                  variant="quiet"
-                  size="sm"
-                  :title="t('按时间倒序流式导出全部操作记录 CSV')"
-                >
-                  <Download class="h-3.5 w-3.5" />
-                  {{ t("导出 CSV") }}
-                </UiButton>
-                <UiButton
-                  @click="exportAudit('json')"
-                  variant="quiet"
-                  size="sm"
-                  :title="t('按时间倒序流式导出全部操作记录 JSON')"
-                >
-                  <Download class="h-3.5 w-3.5" />
-                  {{ t("导出 JSON") }}
-                </UiButton>
+                <TableColumnFilter
+                  :columns="auditColumnsAll"
+                  :hidden="auditHiddenColumns"
+                  :is-default="auditColumnsDefault"
+                  @toggle="toggleAuditColumn"
+                  @reset="resetAuditColumns"
+                />
                 <UiButton :disabled="auditLoading" @click="loadAudit()" variant="quiet" size="sm" class="shrink-0">
                   <RefreshCw class="h-3.5 w-3.5" :class="{ 'animate-spin': auditLoading }" />
                   {{ t("刷新") }}
@@ -908,9 +915,9 @@ onMounted(() => {
           :loading="auditLoading && auditItems.length === 0"
           :skeleton-rows="3"
           :empty="!auditLoading && auditItems.length === 0"
-          column-resize-key="audit-logs"
         >
           <template #cell-time="{ row: item }">{{ formatTime(item.ts) }}</template>
+          <template #cell-actor="{ row: item }">{{ item.actor || "—" }}</template>
           <template #cell-action="{ row: item }">
             <el-tag class="st-pill" :class="auditTone(item.action)" :title="auditLabel(item.action)">
               {{ auditLabel(item.action) }}

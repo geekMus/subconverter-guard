@@ -1,0 +1,5475 @@
+{
+  "version": 1,
+  "source": "Entries derived from mledoze/countries (ODbL-1.0), umpirsky/country-list (MIT) and existing Subgate aliases; flags computed from ISO 3166-1 alpha-2.",
+  "regions": [
+    {
+      "iso2": "HK",
+      "iso3": "HKG",
+      "flag": "🇭🇰",
+      "name_zh": "香港",
+      "name_en": "Hong Kong",
+      "priority": 1,
+      "strong": [
+        "香港",
+        "🇭🇰",
+        "hong kong"
+      ],
+      "weak": [
+        "港",
+        "hk",
+        "hkg",
+        "hongkong",
+        "city of victoria"
+      ]
+    },
+    {
+      "iso2": "TW",
+      "iso3": "TWN",
+      "flag": "🇹🇼",
+      "name_zh": "台湾",
+      "name_en": "Taiwan",
+      "priority": 2,
+      "strong": [
+        "台湾",
+        "台灣",
+        "🇹🇼",
+        "taiwan"
+      ],
+      "weak": [
+        "tw",
+        "台北",
+        "新北",
+        "臺北",
+        "高雄",
+        "tpe",
+        "twn",
+        "中華民國",
+        "Táiwān",
+        "taipei",
+        "chinese taipei",
+        "Zhōnghuá Mínguó",
+        "republic of china"
+      ]
+    },
+    {
+      "iso2": "JP",
+      "iso3": "JPN",
+      "flag": "🇯🇵",
+      "name_zh": "日本",
+      "name_en": "Japan",
+      "priority": 3,
+      "strong": [
+        "日本",
+        "🇯🇵",
+        "japan"
+      ],
+      "weak": [
+        "jp",
+        "东京",
+        "埼玉",
+        "大阪",
+        "川日",
+        "東京",
+        "沪日",
+        "泉日",
+        "深日",
+        "jpn",
+        "nihon",
+        "osaka",
+        "tokyo",
+        "nippon"
+      ]
+    },
+    {
+      "iso2": "SG",
+      "iso3": "SGP",
+      "flag": "🇸🇬",
+      "name_zh": "新加坡",
+      "name_en": "Singapore",
+      "priority": 4,
+      "strong": [
+        "狮城",
+        "獅城",
+        "新加坡",
+        "🇸🇬",
+        "singapore",
+        "singapura",
+        "சிங்கப்பூர்"
+      ],
+      "weak": [
+        "sg",
+        "sgp",
+        "新加坡共和国",
+        "republik singapura"
+      ]
+    },
+    {
+      "iso2": "US",
+      "iso3": "USA",
+      "flag": "🇺🇸",
+      "name_zh": "美国",
+      "name_en": "United States",
+      "priority": 5,
+      "strong": [
+        "美国",
+        "美國",
+        "usa",
+        "🇺🇲",
+        "🇺🇸",
+        "united states"
+      ],
+      "weak": [
+        "us",
+        "硅谷",
+        "紐約",
+        "纽约",
+        "atl",
+        "buf",
+        "dfw",
+        "ewr",
+        "iad",
+        "lax",
+        "mci",
+        "mia",
+        "ord",
+        "pdx",
+        "phx",
+        "sea",
+        "sjc",
+        "俄勒冈",
+        "凤凰城",
+        "圣何塞",
+        "波特兰",
+        "洛杉矶",
+        "洛杉磯",
+        "聖何塞",
+        "芝加哥",
+        "西雅图",
+        "西雅圖",
+        "費利蒙",
+        "费利蒙",
+        "达拉斯",
+        "達拉斯",
+        "圣克拉拉",
+        "拉斯维加斯",
+        "washington d.c.",
+        "united states of america"
+      ]
+    },
+    {
+      "iso2": "KR",
+      "iso3": "KOR",
+      "flag": "🇰🇷",
+      "name_zh": "韩国",
+      "name_en": "South Korea",
+      "priority": 6,
+      "strong": [
+        "韓國",
+        "韩国",
+        "한국",
+        "🇰🇷",
+        "korea",
+        "south korea"
+      ],
+      "weak": [
+        "kr",
+        "首尔",
+        "首爾",
+        "남한",
+        "icn",
+        "kor",
+        "남조선",
+        "seoul",
+        "republic of korea",
+        "korea, republic of"
+      ]
+    },
+    {
+      "iso2": "GB",
+      "iso3": "GBR",
+      "flag": "🇬🇧",
+      "name_zh": "英国",
+      "name_en": "United Kingdom",
+      "priority": 7,
+      "strong": [
+        "英国",
+        "英國",
+        "🇬🇧",
+        "britain",
+        "england",
+        "united kingdom"
+      ],
+      "weak": [
+        "gb",
+        "uk",
+        "伦敦",
+        "倫敦",
+        "gbr",
+        "lhr",
+        "london",
+        "great britain"
+      ]
+    },
+    {
+      "iso2": "DE",
+      "iso3": "DEU",
+      "flag": "🇩🇪",
+      "name_zh": "德国",
+      "name_en": "Germany",
+      "priority": 8,
+      "strong": [
+        "德国",
+        "德國",
+        "🇩🇪",
+        "germany",
+        "deutschland"
+      ],
+      "weak": [
+        "de",
+        "deu",
+        "fra",
+        "ger",
+        "法兰克福",
+        "法蘭克福",
+        "berlin",
+        "frankfurt",
+        "bundesrepublik deutschland",
+        "federal republic of germany"
+      ]
+    },
+    {
+      "iso2": "FR",
+      "iso3": "FRA",
+      "flag": "🇫🇷",
+      "name_zh": "法国",
+      "name_en": "France",
+      "priority": 9,
+      "strong": [
+        "法国",
+        "法國",
+        "🇫🇷",
+        "france"
+      ],
+      "weak": [
+        "fr",
+        "巴黎",
+        "cdg",
+        "fra",
+        "paris",
+        "french republic",
+        "République française"
+      ]
+    },
+    {
+      "iso2": "CA",
+      "iso3": "CAN",
+      "flag": "🇨🇦",
+      "name_zh": "加拿大",
+      "name_en": "Canada",
+      "priority": 10,
+      "strong": [
+        "加拿大",
+        "🇨🇦",
+        "canada"
+      ],
+      "weak": [
+        "ca",
+        "can",
+        "yvr",
+        "yyz",
+        "多伦多",
+        "多倫多",
+        "温哥华",
+        "溫哥華",
+        "ottawa",
+        "toronto",
+        "vancouver"
+      ]
+    },
+    {
+      "iso2": "AU",
+      "iso3": "AUS",
+      "flag": "🇦🇺",
+      "name_zh": "澳大利亚",
+      "name_en": "Australia",
+      "priority": 11,
+      "strong": [
+        "澳洲",
+        "澳大利亚",
+        "澳大利亞",
+        "🇦🇺",
+        "australia"
+      ],
+      "weak": [
+        "au",
+        "悉尼",
+        "aus",
+        "mel",
+        "syd",
+        "墨尔本",
+        "墨爾本",
+        "sydney",
+        "canberra"
+      ]
+    },
+    {
+      "iso2": "NL",
+      "iso3": "NLD",
+      "flag": "🇳🇱",
+      "name_zh": "荷兰",
+      "name_en": "Netherlands",
+      "priority": 12,
+      "strong": [
+        "荷兰",
+        "荷蘭",
+        "🇳🇱",
+        "holland",
+        "nederland",
+        "netherlands"
+      ],
+      "weak": [
+        "nl",
+        "ams",
+        "ned",
+        "nld",
+        "阿姆斯特丹",
+        "amsterdam",
+        "the netherlands"
+      ]
+    },
+    {
+      "iso2": "RU",
+      "iso3": "RUS",
+      "flag": "🇷🇺",
+      "name_zh": "俄罗斯",
+      "name_en": "Russia",
+      "priority": 13,
+      "strong": [
+        "俄罗斯",
+        "俄羅斯",
+        "🇷🇺",
+        "russia",
+        "Россия"
+      ],
+      "weak": [
+        "ru",
+        "rus",
+        "svo",
+        "莫斯科",
+        "moscow",
+        "russian federation",
+        "Российская Федерация"
+      ]
+    },
+    {
+      "iso2": "IN",
+      "iso3": "IND",
+      "flag": "🇮🇳",
+      "name_zh": "印度",
+      "name_en": "India",
+      "priority": 14,
+      "strong": [
+        "印度",
+        "भारत",
+        "🇮🇳",
+        "india",
+        "இந்தியா"
+      ],
+      "weak": [
+        "in",
+        "孟买",
+        "孟買",
+        "ind",
+        "新德里",
+        "delhi",
+        "Bhārat",
+        "mumbai",
+        "new delhi",
+        "bharat ganrajya",
+        "republic of india"
+      ]
+    },
+    {
+      "iso2": "TR",
+      "iso3": "TUR",
+      "flag": "🇹🇷",
+      "name_zh": "土耳其",
+      "name_en": "Türkiye",
+      "priority": 15,
+      "strong": [
+        "土耳其",
+        "🇹🇷",
+        "turkey",
+        "Türkiye",
+        "türkiye"
+      ],
+      "weak": [
+        "tr",
+        "tur",
+        "伊斯坦布尔",
+        "ankara",
+        "turkiye",
+        "istanbul",
+        "republic of turkey",
+        "Türkiye Cumhuriyeti"
+      ]
+    },
+    {
+      "iso2": "BR",
+      "iso3": "BRA",
+      "flag": "🇧🇷",
+      "name_zh": "巴西",
+      "name_en": "Brazil",
+      "priority": 16,
+      "strong": [
+        "巴西",
+        "🇧🇷",
+        "brasil",
+        "brazil"
+      ],
+      "weak": [
+        "br",
+        "里约",
+        "bra",
+        "圣保罗",
+        "Brasília",
+        "federative republic of brazil",
+        "República Federativa do Brasil"
+      ]
+    },
+    {
+      "iso2": "AE",
+      "iso3": "ARE",
+      "flag": "🇦🇪",
+      "name_zh": "阿联酋",
+      "name_en": "United Arab Emirates",
+      "priority": 17,
+      "strong": [
+        "uae",
+        "阿联酋",
+        "🇦🇪",
+        "emirates",
+        "الإمارات",
+        "阿拉伯联合酋长国",
+        "united arab emirates"
+      ],
+      "weak": [
+        "ae",
+        "迪拜",
+        "are",
+        "dubai",
+        "abu dhabi"
+      ]
+    },
+    {
+      "iso2": "NZ",
+      "iso3": "NZL",
+      "flag": "🇳🇿",
+      "name_zh": "新西兰",
+      "name_en": "New Zealand",
+      "priority": 18,
+      "strong": [
+        "新西兰",
+        "紐西蘭",
+        "🇳🇿",
+        "aotearoa",
+        "new zealand"
+      ],
+      "weak": [
+        "nz",
+        "nzl",
+        "奥克兰",
+        "auckland",
+        "wellington"
+      ]
+    },
+    {
+      "iso2": "IR",
+      "iso3": "IRN",
+      "flag": "🇮🇷",
+      "name_zh": "伊朗",
+      "name_en": "Iran",
+      "priority": 19,
+      "strong": [
+        "伊朗",
+        "iran",
+        "🇮🇷",
+        "ایران"
+      ],
+      "weak": [
+        "ir",
+        "iri",
+        "irn",
+        "德黑兰",
+        "tehran",
+        "islamic republic of iran",
+        "Jomhuri-ye Eslāmi-ye Irān",
+        "iran, islamic republic of"
+      ]
+    },
+    {
+      "iso2": "VN",
+      "iso3": "VNM",
+      "flag": "🇻🇳",
+      "name_zh": "越南",
+      "name_en": "Vietnam",
+      "priority": 20,
+      "strong": [
+        "越南",
+        "🇻🇳",
+        "vietnam",
+        "Việt Nam",
+        "viet nam"
+      ],
+      "weak": [
+        "vn",
+        "vie",
+        "vnm",
+        "胡志明",
+        "hanoi",
+        "socialist republic of vietnam",
+        "Cộng hòa Xã hội chủ nghĩa Việt Nam"
+      ]
+    },
+    {
+      "iso2": "TH",
+      "iso3": "THA",
+      "flag": "🇹🇭",
+      "name_zh": "泰国",
+      "name_en": "Thailand",
+      "priority": 21,
+      "strong": [
+        "泰国",
+        "泰國",
+        "🇹🇭",
+        "thailand",
+        "ประเทศไทย"
+      ],
+      "weak": [
+        "th",
+        "曼谷",
+        "tha",
+        "thai",
+        "bangkok",
+        "prathet",
+        "ราชอาณาจักรไทย",
+        "kingdom of thailand",
+        "ratcha anachak thai"
+      ]
+    },
+    {
+      "iso2": "MY",
+      "iso3": "MYS",
+      "flag": "🇲🇾",
+      "name_zh": "马来西亚",
+      "name_en": "Malaysia",
+      "priority": 22,
+      "strong": [
+        "馬來西亞",
+        "马来西亚",
+        "🇲🇾",
+        "مليسيا",
+        "malaysia"
+      ],
+      "weak": [
+        "my",
+        "mas",
+        "mys",
+        "吉隆坡",
+        "kuala lumpur"
+      ]
+    },
+    {
+      "iso2": "PH",
+      "iso3": "PHL",
+      "flag": "🇵🇭",
+      "name_zh": "菲律宾",
+      "name_en": "Philippines",
+      "priority": 23,
+      "strong": [
+        "菲律宾",
+        "菲律賓",
+        "🇵🇭",
+        "pilipinas",
+        "philippines"
+      ],
+      "weak": [
+        "ph",
+        "phi",
+        "phl",
+        "马尼拉",
+        "manila",
+        "Repúblika ng Pilipinas",
+        "republic of the philippines"
+      ]
+    },
+    {
+      "iso2": "ID",
+      "iso3": "IDN",
+      "flag": "🇮🇩",
+      "name_zh": "印度尼西亚",
+      "name_en": "Indonesia",
+      "priority": 24,
+      "strong": [
+        "印尼",
+        "🇮🇩",
+        "印度尼西亚",
+        "印度尼西亞",
+        "indonesia"
+      ],
+      "weak": [
+        "id",
+        "idn",
+        "ina",
+        "雅加达",
+        "jakarta",
+        "republik indonesia",
+        "republic of indonesia"
+      ]
+    },
+    {
+      "iso2": "AD",
+      "iso3": "AND",
+      "flag": "🇦🇩",
+      "name_zh": "安道尔",
+      "name_en": "Andorra",
+      "priority": 100,
+      "strong": [
+        "安道尔",
+        "🇦🇩",
+        "andorra"
+      ],
+      "weak": [
+        "ad",
+        "and",
+        "andorra la vella",
+        "principat d'andorra",
+        "principality of andorra"
+      ]
+    },
+    {
+      "iso2": "AF",
+      "iso3": "AFG",
+      "flag": "🇦🇫",
+      "name_zh": "阿富汗",
+      "name_en": "Afghanistan",
+      "priority": 101,
+      "strong": [
+        "阿富汗",
+        "🇦🇫",
+        "افغانستان",
+        "owganystan",
+        "afghanistan"
+      ],
+      "weak": [
+        "af",
+        "afg",
+        "kabul",
+        "Afġānistān"
+      ]
+    },
+    {
+      "iso2": "AG",
+      "iso3": "ATG",
+      "flag": "🇦🇬",
+      "name_zh": "安提瓜和巴布达",
+      "name_en": "Antigua and Barbuda",
+      "priority": 102,
+      "strong": [
+        "🇦🇬",
+        "安提瓜和巴布达",
+        "antigua and barbuda"
+      ],
+      "weak": [
+        "ag",
+        "ant",
+        "atg",
+        "saint john's"
+      ]
+    },
+    {
+      "iso2": "AI",
+      "iso3": "AIA",
+      "flag": "🇦🇮",
+      "name_zh": "安圭拉",
+      "name_en": "Anguilla",
+      "priority": 103,
+      "strong": [
+        "安圭拉",
+        "🇦🇮",
+        "anguilla"
+      ],
+      "weak": [
+        "ai",
+        "aia",
+        "the valley"
+      ]
+    },
+    {
+      "iso2": "AL",
+      "iso3": "ALB",
+      "flag": "🇦🇱",
+      "name_zh": "阿尔巴尼亚",
+      "name_en": "Albania",
+      "priority": 104,
+      "strong": [
+        "🇦🇱",
+        "阿尔巴尼亚",
+        "albania",
+        "Shqipëria"
+      ],
+      "weak": [
+        "al",
+        "alb",
+        "tirana",
+        "Shqipëri",
+        "shqipnia"
+      ]
+    },
+    {
+      "iso2": "AM",
+      "iso3": "ARM",
+      "flag": "🇦🇲",
+      "name_zh": "亚美尼亚",
+      "name_en": "Armenia",
+      "priority": 105,
+      "strong": [
+        "亚美尼亚",
+        "🇦🇲",
+        "armenia",
+        "Հայաստան"
+      ],
+      "weak": [
+        "am",
+        "arm",
+        "yerevan",
+        "hayastan",
+        "republic of armenia",
+        "Հայաստանի Հանրապետություն"
+      ]
+    },
+    {
+      "iso2": "AO",
+      "iso3": "AGO",
+      "flag": "🇦🇴",
+      "name_zh": "安哥拉",
+      "name_en": "Angola",
+      "priority": 106,
+      "strong": [
+        "安哥拉",
+        "🇦🇴",
+        "angola"
+      ],
+      "weak": [
+        "ao",
+        "ago",
+        "ang",
+        "luanda",
+        "República de Angola",
+        "ʁɛpublika de an'ɡɔla"
+      ]
+    },
+    {
+      "iso2": "AQ",
+      "iso3": "ATA",
+      "flag": "🇦🇶",
+      "name_zh": "南极洲",
+      "name_en": "Antarctica",
+      "priority": 107,
+      "strong": [
+        "南极洲",
+        "🇦🇶",
+        "antarctica"
+      ],
+      "weak": [
+        "aq",
+        "ata"
+      ]
+    },
+    {
+      "iso2": "AR",
+      "iso3": "ARG",
+      "flag": "🇦🇷",
+      "name_zh": "阿根廷",
+      "name_en": "Argentina",
+      "priority": 108,
+      "strong": [
+        "阿根廷",
+        "🇦🇷",
+        "argentina"
+      ],
+      "weak": [
+        "ar",
+        "arg",
+        "buenos aires",
+        "argentine republic",
+        "República Argentina"
+      ]
+    },
+    {
+      "iso2": "AS",
+      "iso3": "ASM",
+      "flag": "🇦🇸",
+      "name_zh": "美属萨摩亚",
+      "name_en": "American Samoa",
+      "priority": 109,
+      "strong": [
+        "🇦🇸",
+        "美属萨摩亚",
+        "Sāmoa Amelika",
+        "american samoa"
+      ],
+      "weak": [
+        "as",
+        "asa",
+        "asm",
+        "pago pago",
+        "Amelika Sāmoa",
+        "Amerika Sāmoa"
+      ]
+    },
+    {
+      "iso2": "AT",
+      "iso3": "AUT",
+      "flag": "🇦🇹",
+      "name_zh": "奥地利",
+      "name_en": "Austria",
+      "priority": 110,
+      "strong": [
+        "奥地利",
+        "🇦🇹",
+        "austria",
+        "Österreich"
+      ],
+      "weak": [
+        "at",
+        "aut",
+        "vienna",
+        "osterreich",
+        "oesterreich"
+      ]
+    },
+    {
+      "iso2": "AW",
+      "iso3": "ABW",
+      "flag": "🇦🇼",
+      "name_zh": "阿鲁巴",
+      "name_en": "Aruba",
+      "priority": 111,
+      "strong": [
+        "阿鲁巴",
+        "🇦🇼",
+        "aruba"
+      ],
+      "weak": [
+        "aw",
+        "abw",
+        "aru",
+        "oranjestad"
+      ]
+    },
+    {
+      "iso2": "AX",
+      "iso3": "ALA",
+      "flag": "🇦🇽",
+      "name_zh": "奥兰群岛",
+      "name_en": "Åland Islands",
+      "priority": 112,
+      "strong": [
+        "奥兰群岛",
+        "🇦🇽",
+        "Åland",
+        "Åland Islands"
+      ],
+      "weak": [
+        "ax",
+        "ala",
+        "aland",
+        "aaland",
+        "mariehamn",
+        "ahvenanmaa"
+      ]
+    },
+    {
+      "iso2": "AZ",
+      "iso3": "AZE",
+      "flag": "🇦🇿",
+      "name_zh": "阿塞拜疆",
+      "name_en": "Azerbaijan",
+      "priority": 113,
+      "strong": [
+        "阿塞拜疆",
+        "🇦🇿",
+        "Azərbaycan",
+        "azerbaijan",
+        "Азербайджан"
+      ],
+      "weak": [
+        "az",
+        "aze",
+        "baku",
+        "republic of azerbaijan",
+        "Azərbaycan Respublikası"
+      ]
+    },
+    {
+      "iso2": "BA",
+      "iso3": "BIH",
+      "flag": "🇧🇦",
+      "name_zh": "波斯尼亚和黑塞哥维那",
+      "name_en": "Bosnia and Herzegovina",
+      "priority": 114,
+      "strong": [
+        "🇧🇦",
+        "波斯尼亚和黑塞哥维那",
+        "bosna i hercegovina",
+        "Боснa и Херцеговина",
+        "bosnia and herzegovina"
+      ],
+      "weak": [
+        "ba",
+        "bih",
+        "sarajevo",
+        "bosnia-herzegovina",
+        "Босна и Херцеговина"
+      ]
+    },
+    {
+      "iso2": "BB",
+      "iso3": "BRB",
+      "flag": "🇧🇧",
+      "name_zh": "巴巴多斯",
+      "name_en": "Barbados",
+      "priority": 115,
+      "strong": [
+        "巴巴多斯",
+        "🇧🇧",
+        "barbados"
+      ],
+      "weak": [
+        "bb",
+        "bar",
+        "brb",
+        "bridgetown"
+      ]
+    },
+    {
+      "iso2": "BD",
+      "iso3": "BGD",
+      "flag": "🇧🇩",
+      "name_zh": "孟加拉国",
+      "name_en": "Bangladesh",
+      "priority": 116,
+      "strong": [
+        "孟加拉国",
+        "🇧🇩",
+        "বাংলাদেশ",
+        "bangladesh"
+      ],
+      "weak": [
+        "bd",
+        "ban",
+        "bgd",
+        "dhaka",
+        "Gônôprôjatôntri Bangladesh",
+        "people's republic of bangladesh"
+      ]
+    },
+    {
+      "iso2": "BE",
+      "iso3": "BEL",
+      "flag": "🇧🇪",
+      "name_zh": "比利时",
+      "name_en": "Belgium",
+      "priority": 117,
+      "strong": [
+        "比利时",
+        "🇧🇪",
+        "België",
+        "belgien",
+        "belgium",
+        "belgique"
+      ],
+      "weak": [
+        "be",
+        "bel",
+        "belgie",
+        "brussels",
+        "Koninkrijk België",
+        "Königreich Belgien",
+        "kingdom of belgium",
+        "royaume de belgique"
+      ]
+    },
+    {
+      "iso2": "BF",
+      "iso3": "BFA",
+      "flag": "🇧🇫",
+      "name_zh": "布基纳法索",
+      "name_en": "Burkina Faso",
+      "priority": 118,
+      "strong": [
+        "🇧🇫",
+        "布基纳法索",
+        "burkina faso"
+      ],
+      "weak": [
+        "bf",
+        "bfa",
+        "bur",
+        "ouagadougou"
+      ]
+    },
+    {
+      "iso2": "BG",
+      "iso3": "BGR",
+      "flag": "🇧🇬",
+      "name_zh": "保加利亚",
+      "name_en": "Bulgaria",
+      "priority": 119,
+      "strong": [
+        "保加利亚",
+        "🇧🇬",
+        "bulgaria",
+        "България"
+      ],
+      "weak": [
+        "bg",
+        "bgr",
+        "bul",
+        "sofia",
+        "Република България",
+        "republic of bulgaria"
+      ]
+    },
+    {
+      "iso2": "BH",
+      "iso3": "BHR",
+      "flag": "🇧🇭",
+      "name_zh": "巴林",
+      "name_en": "Bahrain",
+      "priority": 120,
+      "strong": [
+        "巴林",
+        "🇧🇭",
+        "bahrain",
+        "البحرين"
+      ],
+      "weak": [
+        "bh",
+        "bhr",
+        "brn",
+        "manama",
+        "kingdom of bahrain",
+        "Mamlakat al-Baḥrayn"
+      ]
+    },
+    {
+      "iso2": "BI",
+      "iso3": "BDI",
+      "flag": "🇧🇮",
+      "name_zh": "布隆迪",
+      "name_en": "Burundi",
+      "priority": 121,
+      "strong": [
+        "布隆迪",
+        "🇧🇮",
+        "burundi",
+        "uburundi"
+      ],
+      "weak": [
+        "bi",
+        "bdi",
+        "gitega",
+        "republic of burundi",
+        "republika y'uburundi",
+        "République du Burundi"
+      ]
+    },
+    {
+      "iso2": "BJ",
+      "iso3": "BEN",
+      "flag": "🇧🇯",
+      "name_zh": "贝宁",
+      "name_en": "Benin",
+      "priority": 122,
+      "strong": [
+        "贝宁",
+        "🇧🇯",
+        "Bénin",
+        "benin"
+      ],
+      "weak": [
+        "bj",
+        "ben",
+        "porto-novo",
+        "republic of benin",
+        "République du Bénin"
+      ]
+    },
+    {
+      "iso2": "BL",
+      "iso3": "BLM",
+      "flag": "🇧🇱",
+      "name_zh": "圣巴泰勒米",
+      "name_en": "Saint Barthélemy",
+      "priority": 123,
+      "strong": [
+        "🇧🇱",
+        "圣巴泰勒米",
+        "Saint Barthélemy",
+        "Saint-Barthélemy"
+      ],
+      "weak": [
+        "bl",
+        "blm",
+        "gustavia",
+        "st. barthelemy",
+        "Collectivity of Saint Barthélemy",
+        "Collectivité de Saint-Barthélemy"
+      ]
+    },
+    {
+      "iso2": "BM",
+      "iso3": "BMU",
+      "flag": "🇧🇲",
+      "name_zh": "百慕大",
+      "name_en": "Bermuda",
+      "priority": 124,
+      "strong": [
+        "百慕大",
+        "🇧🇲",
+        "bermuda"
+      ],
+      "weak": [
+        "bm",
+        "ber",
+        "bmu",
+        "hamilton",
+        "somers isles",
+        "the bermudas",
+        "the islands of bermuda"
+      ]
+    },
+    {
+      "iso2": "BN",
+      "iso3": "BRN",
+      "flag": "🇧🇳",
+      "name_zh": "文莱",
+      "name_en": "Brunei",
+      "priority": 125,
+      "strong": [
+        "文莱",
+        "🇧🇳",
+        "brunei",
+        "negara brunei darussalam"
+      ],
+      "weak": [
+        "bn",
+        "brn",
+        "bru",
+        "nation of brunei",
+        "brunei darussalam",
+        "the abode of peace",
+        "bandar seri begawan"
+      ]
+    },
+    {
+      "iso2": "BO",
+      "iso3": "BOL",
+      "flag": "🇧🇴",
+      "name_zh": "玻利维亚",
+      "name_en": "Bolivia",
+      "priority": 126,
+      "strong": [
+        "玻利维亚",
+        "🇧🇴",
+        "Volívia",
+        "bolivia",
+        "buliwya",
+        "wuliwya"
+      ],
+      "weak": [
+        "bo",
+        "bol",
+        "sucre",
+        "Tetã Volívia",
+        "wuliwya suyu",
+        "buliwya mamallaqta",
+        "plurinational state of bolivia",
+        "bolivia, plurinational state of",
+        "estado plurinacional de bolivia"
+      ]
+    },
+    {
+      "iso2": "BQ",
+      "iso3": "BES",
+      "flag": "🇧🇶",
+      "name_zh": "荷兰加勒比区",
+      "name_en": "Caribbean Netherlands",
+      "priority": 127,
+      "strong": [
+        "🇧🇶",
+        "荷兰加勒比区",
+        "caribisch nederland",
+        "caribbean netherlands",
+        "boneiru, sint eustatius y saba"
+      ],
+      "weak": [
+        "bq",
+        "bes",
+        "kralendijk",
+        "oranjestad",
+        "the bottom",
+        "bes islands",
+        "bonaire sint eustatius and saba"
+      ]
+    },
+    {
+      "iso2": "BS",
+      "iso3": "BHS",
+      "flag": "🇧🇸",
+      "name_zh": "巴哈马",
+      "name_en": "Bahamas",
+      "priority": 128,
+      "strong": [
+        "巴哈马",
+        "🇧🇸",
+        "bahamas"
+      ],
+      "weak": [
+        "bs",
+        "bah",
+        "bhs",
+        "nassau",
+        "commonwealth of the bahamas"
+      ]
+    },
+    {
+      "iso2": "BT",
+      "iso3": "BTN",
+      "flag": "🇧🇹",
+      "name_zh": "不丹",
+      "name_en": "Bhutan",
+      "priority": 129,
+      "strong": [
+        "不丹",
+        "🇧🇹",
+        "bhutan",
+        "འབྲུག་ཡུལ་"
+      ],
+      "weak": [
+        "bt",
+        "bhu",
+        "btn",
+        "thimphu",
+        "kingdom of bhutan"
+      ]
+    },
+    {
+      "iso2": "BV",
+      "iso3": "BVT",
+      "flag": "🇧🇻",
+      "name_zh": "布维岛",
+      "name_en": "Bouvet Island",
+      "priority": 130,
+      "strong": [
+        "布维岛",
+        "🇧🇻",
+        "Bouvetøya",
+        "bouvet island"
+      ],
+      "weak": [
+        "bv",
+        "bvt",
+        "Bouvet-øya"
+      ]
+    },
+    {
+      "iso2": "BW",
+      "iso3": "BWA",
+      "flag": "🇧🇼",
+      "name_zh": "博茨瓦纳",
+      "name_en": "Botswana",
+      "priority": 131,
+      "strong": [
+        "博茨瓦纳",
+        "🇧🇼",
+        "botswana"
+      ],
+      "weak": [
+        "bw",
+        "bot",
+        "bwa",
+        "gaborone",
+        "lefatshe la botswana",
+        "republic of botswana"
+      ]
+    },
+    {
+      "iso2": "BY",
+      "iso3": "BLR",
+      "flag": "🇧🇾",
+      "name_zh": "白俄罗斯",
+      "name_en": "Belarus",
+      "priority": 132,
+      "strong": [
+        "白俄罗斯",
+        "🇧🇾",
+        "belarus",
+        "Беларусь",
+        "Белару́сь"
+      ],
+      "weak": [
+        "by",
+        "blr",
+        "minsk",
+        "Bielaruś",
+        "Белоруссия",
+        "republic of belarus",
+        "Республика Белоруссия"
+      ]
+    },
+    {
+      "iso2": "BZ",
+      "iso3": "BLZ",
+      "flag": "🇧🇿",
+      "name_zh": "伯利兹",
+      "name_en": "Belize",
+      "priority": 133,
+      "strong": [
+        "伯利兹",
+        "🇧🇿",
+        "belice",
+        "belize"
+      ],
+      "weak": [
+        "bz",
+        "biz",
+        "blz",
+        "belmopan"
+      ]
+    },
+    {
+      "iso2": "CC",
+      "iso3": "CCK",
+      "flag": "🇨🇨",
+      "name_zh": "科科斯（基林）群岛",
+      "name_en": "Cocos (Keeling) Islands",
+      "priority": 134,
+      "strong": [
+        "🇨🇨",
+        "科科斯（基林）群岛",
+        "cocos (keeling) islands"
+      ],
+      "weak": [
+        "cc",
+        "cck",
+        "west island",
+        "cocos islands",
+        "keeling islands"
+      ]
+    },
+    {
+      "iso2": "CD",
+      "iso3": "COD",
+      "flag": "🇨🇩",
+      "name_zh": "民主刚果",
+      "name_en": "DR Congo",
+      "priority": 135,
+      "strong": [
+        "民主刚果",
+        "🇨🇩",
+        "dr congo",
+        "rd congo",
+        "Republiki ya Kongó Demokratiki",
+        "ditunga dia kongu wa mungalaata",
+        "repubilika ya kongo demokratiki",
+        "jamhuri ya kidemokrasia ya kongo"
+      ],
+      "weak": [
+        "cd",
+        "cod",
+        "drc",
+        "kinshasa",
+        "congo-kinshasa",
+        "democratic republic of congo",
+        "congo, the democratic republic of the"
+      ]
+    },
+    {
+      "iso2": "CF",
+      "iso3": "CAF",
+      "flag": "🇨🇫",
+      "name_zh": "中非共和国",
+      "name_en": "Central African Republic",
+      "priority": 136,
+      "strong": [
+        "🇨🇫",
+        "中非共和国",
+        "Bêafrîka",
+        "central african republic",
+        "République centrafricaine"
+      ],
+      "weak": [
+        "cf",
+        "caf",
+        "bangui"
+      ]
+    },
+    {
+      "iso2": "CG",
+      "iso3": "COG",
+      "flag": "🇨🇬",
+      "name_zh": "刚果",
+      "name_en": "Congo",
+      "priority": 137,
+      "strong": [
+        "刚果",
+        "🇨🇬",
+        "congo",
+        "Republíki ya Kongó",
+        "République du Congo",
+        "repubilika ya kongo"
+      ],
+      "weak": [
+        "cg",
+        "cgo",
+        "cog",
+        "brazzaville",
+        "congo-brazzaville"
+      ]
+    },
+    {
+      "iso2": "CH",
+      "iso3": "CHE",
+      "flag": "🇨🇭",
+      "name_zh": "瑞士",
+      "name_en": "Switzerland",
+      "priority": 138,
+      "strong": [
+        "瑞士",
+        "🇨🇭",
+        "suisse",
+        "svizra",
+        "schweiz",
+        "svizzera",
+        "switzerland"
+      ],
+      "weak": [
+        "ch",
+        "che",
+        "sui",
+        "bern",
+        "swiss confederation"
+      ]
+    },
+    {
+      "iso2": "CI",
+      "iso3": "CIV",
+      "flag": "🇨🇮",
+      "name_zh": "科特迪瓦",
+      "name_en": "Ivory Coast",
+      "priority": 139,
+      "strong": [
+        "科特迪瓦",
+        "🇨🇮",
+        "ivory coast",
+        "Côte d'Ivoire"
+      ],
+      "weak": [
+        "ci",
+        "civ",
+        "yamoussoukro",
+        "cote d'ivoire",
+        "Republic of Côte d'Ivoire",
+        "République de Côte d'Ivoire"
+      ]
+    },
+    {
+      "iso2": "CK",
+      "iso3": "COK",
+      "flag": "🇨🇰",
+      "name_zh": "库克群岛",
+      "name_en": "Cook Islands",
+      "priority": 140,
+      "strong": [
+        "库克群岛",
+        "🇨🇰",
+        "Kūki 'Āirani",
+        "cook islands"
+      ],
+      "weak": [
+        "ck",
+        "cok",
+        "avarua"
+      ]
+    },
+    {
+      "iso2": "CL",
+      "iso3": "CHL",
+      "flag": "🇨🇱",
+      "name_zh": "智利",
+      "name_en": "Chile",
+      "priority": 141,
+      "strong": [
+        "智利",
+        "🇨🇱",
+        "chile"
+      ],
+      "weak": [
+        "cl",
+        "chi",
+        "chl",
+        "santiago",
+        "republic of chile",
+        "República de Chile"
+      ]
+    },
+    {
+      "iso2": "CM",
+      "iso3": "CMR",
+      "flag": "🇨🇲",
+      "name_zh": "喀麦隆",
+      "name_en": "Cameroon",
+      "priority": 142,
+      "strong": [
+        "喀麦隆",
+        "🇨🇲",
+        "cameroon",
+        "cameroun"
+      ],
+      "weak": [
+        "cm",
+        "cmr",
+        "Yaoundé",
+        "republic of cameroon",
+        "République du Cameroun"
+      ]
+    },
+    {
+      "iso2": "CN",
+      "iso3": "CHN",
+      "flag": "🇨🇳",
+      "name_zh": "中国",
+      "name_en": "China",
+      "priority": 143,
+      "strong": [
+        "中国",
+        "🇨🇳",
+        "china"
+      ],
+      "weak": [
+        "cn",
+        "chn",
+        "beijing",
+        "中华人民共和国",
+        "Zhōngguó",
+        "zhongguo",
+        "zhonghua",
+        "Zhōnghuá Rénmín Gònghéguó",
+        "people's republic of china"
+      ]
+    },
+    {
+      "iso2": "CO",
+      "iso3": "COL",
+      "flag": "🇨🇴",
+      "name_zh": "哥伦比亚",
+      "name_en": "Colombia",
+      "priority": 144,
+      "strong": [
+        "哥伦比亚",
+        "🇨🇴",
+        "colombia"
+      ],
+      "weak": [
+        "co",
+        "col",
+        "Bogotá",
+        "republic of colombia",
+        "República de Colombia"
+      ]
+    },
+    {
+      "iso2": "CR",
+      "iso3": "CRI",
+      "flag": "🇨🇷",
+      "name_zh": "哥斯达黎加",
+      "name_en": "Costa Rica",
+      "priority": 145,
+      "strong": [
+        "🇨🇷",
+        "哥斯达黎加",
+        "costa rica"
+      ],
+      "weak": [
+        "cr",
+        "crc",
+        "cri",
+        "San José",
+        "republic of costa rica",
+        "República de Costa Rica"
+      ]
+    },
+    {
+      "iso2": "CU",
+      "iso3": "CUB",
+      "flag": "🇨🇺",
+      "name_zh": "古巴",
+      "name_en": "Cuba",
+      "priority": 146,
+      "strong": [
+        "古巴",
+        "cuba",
+        "🇨🇺"
+      ],
+      "weak": [
+        "cu",
+        "cub",
+        "havana",
+        "republic of cuba",
+        "República de Cuba"
+      ]
+    },
+    {
+      "iso2": "CV",
+      "iso3": "CPV",
+      "flag": "🇨🇻",
+      "name_zh": "佛得角",
+      "name_en": "Cape Verde",
+      "priority": 147,
+      "strong": [
+        "佛得角",
+        "🇨🇻",
+        "cabo verde",
+        "cape verde"
+      ],
+      "weak": [
+        "cv",
+        "cpv",
+        "praia",
+        "republic of cabo verde",
+        "República de Cabo Verde"
+      ]
+    },
+    {
+      "iso2": "CW",
+      "iso3": "CUW",
+      "flag": "🇨🇼",
+      "name_zh": "库拉索",
+      "name_en": "Curaçao",
+      "priority": 148,
+      "strong": [
+        "库拉索",
+        "🇨🇼",
+        "Curaçao",
+        "Pais Kòrsou"
+      ],
+      "weak": [
+        "cw",
+        "cuw",
+        "Kòrsou",
+        "curacao",
+        "willemstad",
+        "Land Curaçao",
+        "Country of Curaçao"
+      ]
+    },
+    {
+      "iso2": "CX",
+      "iso3": "CXR",
+      "flag": "🇨🇽",
+      "name_zh": "圣诞岛",
+      "name_en": "Christmas Island",
+      "priority": 149,
+      "strong": [
+        "圣诞岛",
+        "🇨🇽",
+        "christmas island"
+      ],
+      "weak": [
+        "cx",
+        "cxr",
+        "flying fish cove",
+        "territory of christmas island"
+      ]
+    },
+    {
+      "iso2": "CY",
+      "iso3": "CYP",
+      "flag": "🇨🇾",
+      "name_zh": "塞浦路斯",
+      "name_en": "Cyprus",
+      "priority": 150,
+      "strong": [
+        "塞浦路斯",
+        "🇨🇾",
+        "Kıbrıs",
+        "cyprus",
+        "Κύπρος"
+      ],
+      "weak": [
+        "cy",
+        "cyp",
+        "Kýpros",
+        "nicosia",
+        "Kıbrıs Cumhuriyeti",
+        "republic of cyprus",
+        "Κυπριακή Δημοκρατία"
+      ]
+    },
+    {
+      "iso2": "CZ",
+      "iso3": "CZE",
+      "flag": "🇨🇿",
+      "name_zh": "捷克",
+      "name_en": "Czechia",
+      "priority": 151,
+      "strong": [
+        "捷克",
+        "🇨🇿",
+        "Česko",
+        "czechia"
+      ],
+      "weak": [
+        "cz",
+        "cze",
+        "prague",
+        "Česká republika"
+      ]
+    },
+    {
+      "iso2": "DJ",
+      "iso3": "DJI",
+      "flag": "🇩🇯",
+      "name_zh": "吉布提",
+      "name_en": "Djibouti",
+      "priority": 152,
+      "strong": [
+        "吉布提",
+        "🇩🇯",
+        "جيبوتي",
+        "djibouti"
+      ],
+      "weak": [
+        "dj",
+        "dji",
+        "gabuuti",
+        "jabuuti",
+        "gabuutih ummuuno",
+        "republic of djibouti",
+        "jamhuuriyadda jabuuti",
+        "République de Djibouti"
+      ]
+    },
+    {
+      "iso2": "DK",
+      "iso3": "DNK",
+      "flag": "🇩🇰",
+      "name_zh": "丹麦",
+      "name_en": "Denmark",
+      "priority": 153,
+      "strong": [
+        "丹麦",
+        "🇩🇰",
+        "danmark",
+        "denmark"
+      ],
+      "weak": [
+        "dk",
+        "den",
+        "dnk",
+        "copenhagen",
+        "kingdom of denmark",
+        "kongeriget danmark"
+      ]
+    },
+    {
+      "iso2": "DM",
+      "iso3": "DMA",
+      "flag": "🇩🇲",
+      "name_zh": "多米尼克",
+      "name_en": "Dominica",
+      "priority": 154,
+      "strong": [
+        "多米尼克",
+        "🇩🇲",
+        "dominica"
+      ],
+      "weak": [
+        "dm",
+        "dma",
+        "roseau",
+        "dominique",
+        "Wai‘tu kubuli",
+        "commonwealth of dominica"
+      ]
+    },
+    {
+      "iso2": "DO",
+      "iso3": "DOM",
+      "flag": "🇩🇴",
+      "name_zh": "多米尼加",
+      "name_en": "Dominican Republic",
+      "priority": 155,
+      "strong": [
+        "多米尼加",
+        "🇩🇴",
+        "dominican republic",
+        "República Dominicana"
+      ],
+      "weak": [
+        "do",
+        "dom",
+        "santo domingo"
+      ]
+    },
+    {
+      "iso2": "DZ",
+      "iso3": "DZA",
+      "flag": "🇩🇿",
+      "name_zh": "阿尔及利亚",
+      "name_en": "Algeria",
+      "priority": 156,
+      "strong": [
+        "🇩🇿",
+        "阿尔及利亚",
+        "algeria",
+        "الجزائر"
+      ],
+      "weak": [
+        "dz",
+        "alg",
+        "dza",
+        "dzayer",
+        "Algérie",
+        "algiers"
+      ]
+    },
+    {
+      "iso2": "EC",
+      "iso3": "ECU",
+      "flag": "🇪🇨",
+      "name_zh": "厄瓜多尔",
+      "name_en": "Ecuador",
+      "priority": 157,
+      "strong": [
+        "厄瓜多尔",
+        "🇪🇨",
+        "ecuador"
+      ],
+      "weak": [
+        "ec",
+        "ecu",
+        "quito",
+        "republic of ecuador",
+        "República del Ecuador"
+      ]
+    },
+    {
+      "iso2": "EE",
+      "iso3": "EST",
+      "flag": "🇪🇪",
+      "name_zh": "爱沙尼亚",
+      "name_en": "Estonia",
+      "priority": 158,
+      "strong": [
+        "爱沙尼亚",
+        "🇪🇪",
+        "eesti",
+        "estonia"
+      ],
+      "weak": [
+        "ee",
+        "est",
+        "tallinn",
+        "eesti vabariik",
+        "republic of estonia"
+      ]
+    },
+    {
+      "iso2": "EG",
+      "iso3": "EGY",
+      "flag": "🇪🇬",
+      "name_zh": "埃及",
+      "name_en": "Egypt",
+      "priority": 159,
+      "strong": [
+        "埃及",
+        "مصر",
+        "🇪🇬",
+        "egypt"
+      ],
+      "weak": [
+        "eg",
+        "egy",
+        "cairo",
+        "arab republic of egypt"
+      ]
+    },
+    {
+      "iso2": "EH",
+      "iso3": "ESH",
+      "flag": "🇪🇭",
+      "name_zh": "西撒哈拉",
+      "name_en": "Western Sahara",
+      "priority": 160,
+      "strong": [
+        "西撒哈拉",
+        "🇪🇭",
+        "western sahara",
+        "الصحراء الغربية",
+        "sahara occidental"
+      ],
+      "weak": [
+        "eh",
+        "esh",
+        "El Aaiún",
+        "Taneẓroft Tutrimt"
+      ]
+    },
+    {
+      "iso2": "ER",
+      "iso3": "ERI",
+      "flag": "🇪🇷",
+      "name_zh": "厄立特里亚",
+      "name_en": "Eritrea",
+      "priority": 161,
+      "strong": [
+        "ኤርትራ",
+        "🇪🇷",
+        "厄立特里亚",
+        "eritrea",
+        "إريتريا"
+      ],
+      "weak": [
+        "er",
+        "eri",
+        "asmara",
+        "ʾErtrā",
+        "Iritriyā",
+        "ሃገረ ኤርትራ",
+        "Dawlat Iritriyá",
+        "state of eritrea"
+      ]
+    },
+    {
+      "iso2": "ES",
+      "iso3": "ESP",
+      "flag": "🇪🇸",
+      "name_zh": "西班牙",
+      "name_en": "Spain",
+      "priority": 162,
+      "strong": [
+        "西班牙",
+        "🇪🇸",
+        "spain",
+        "España"
+      ],
+      "weak": [
+        "es",
+        "esp",
+        "madrid",
+        "Reino de España",
+        "kingdom of spain"
+      ]
+    },
+    {
+      "iso2": "ET",
+      "iso3": "ETH",
+      "flag": "🇪🇹",
+      "name_zh": "埃塞俄比亚",
+      "name_en": "Ethiopia",
+      "priority": 163,
+      "strong": [
+        "🇪🇹",
+        "ኢትዮጵያ",
+        "埃塞俄比亚",
+        "ethiopia"
+      ],
+      "weak": [
+        "et",
+        "eth",
+        "ʾĪtyōṗṗyā",
+        "addis ababa",
+        "የኢትዮጵያ ፌዴራላዊ ዲሞክራሲያዊ ሪፐብሊክ",
+        "federal democratic republic of ethiopia"
+      ]
+    },
+    {
+      "iso2": "FI",
+      "iso3": "FIN",
+      "flag": "🇫🇮",
+      "name_zh": "芬兰",
+      "name_en": "Finland",
+      "priority": 164,
+      "strong": [
+        "芬兰",
+        "🇫🇮",
+        "suomi",
+        "finland"
+      ],
+      "weak": [
+        "fi",
+        "fin",
+        "helsinki",
+        "suomen tasavalta",
+        "republiken finland",
+        "republic of finland"
+      ]
+    },
+    {
+      "iso2": "FJ",
+      "iso3": "FJI",
+      "flag": "🇫🇯",
+      "name_zh": "斐济",
+      "name_en": "Fiji",
+      "priority": 165,
+      "strong": [
+        "斐济",
+        "fiji",
+        "viti",
+        "फिजी",
+        "🇫🇯"
+      ],
+      "weak": [
+        "fj",
+        "fij",
+        "fji",
+        "suva",
+        "Fijī Gaṇarājya",
+        "matanitu ko viti",
+        "republic of fiji"
+      ]
+    },
+    {
+      "iso2": "FK",
+      "iso3": "FLK",
+      "flag": "🇫🇰",
+      "name_zh": "福克兰群岛",
+      "name_en": "Falkland Islands",
+      "priority": 166,
+      "strong": [
+        "🇫🇰",
+        "福克兰群岛",
+        "falkland islands"
+      ],
+      "weak": [
+        "fk",
+        "flk",
+        "stanley",
+        "islas malvinas",
+        "falkland islands (malvinas)"
+      ]
+    },
+    {
+      "iso2": "FM",
+      "iso3": "FSM",
+      "flag": "🇫🇲",
+      "name_zh": "密克罗尼西亚",
+      "name_en": "Micronesia",
+      "priority": 167,
+      "strong": [
+        "🇫🇲",
+        "密克罗尼西亚",
+        "micronesia"
+      ],
+      "weak": [
+        "fm",
+        "fsm",
+        "palikir",
+        "federated states of micronesia",
+        "micronesia, federated states of"
+      ]
+    },
+    {
+      "iso2": "FO",
+      "iso3": "FRO",
+      "flag": "🇫🇴",
+      "name_zh": "法罗群岛",
+      "name_en": "Faroe Islands",
+      "priority": 168,
+      "strong": [
+        "法罗群岛",
+        "🇫🇴",
+        "Føroyar",
+        "Færøerne",
+        "faroe islands"
+      ],
+      "weak": [
+        "fo",
+        "fro",
+        "Tórshavn",
+        "faeroe islands"
+      ]
+    },
+    {
+      "iso2": "GA",
+      "iso3": "GAB",
+      "flag": "🇬🇦",
+      "name_zh": "加蓬",
+      "name_en": "Gabon",
+      "priority": 169,
+      "strong": [
+        "加蓬",
+        "🇬🇦",
+        "gabon"
+      ],
+      "weak": [
+        "ga",
+        "gab",
+        "libreville",
+        "gabonese republic",
+        "République Gabonaise"
+      ]
+    },
+    {
+      "iso2": "GD",
+      "iso3": "GRD",
+      "flag": "🇬🇩",
+      "name_zh": "格林纳达",
+      "name_en": "Grenada",
+      "priority": 170,
+      "strong": [
+        "格林纳达",
+        "🇬🇩",
+        "grenada"
+      ],
+      "weak": [
+        "gd",
+        "grd",
+        "grn",
+        "st. george's"
+      ]
+    },
+    {
+      "iso2": "GE",
+      "iso3": "GEO",
+      "flag": "🇬🇪",
+      "name_zh": "格鲁吉亚",
+      "name_en": "Georgia",
+      "priority": 171,
+      "strong": [
+        "格鲁吉亚",
+        "🇬🇪",
+        "georgia",
+        "საქართველო"
+      ],
+      "weak": [
+        "ge",
+        "geo",
+        "tbilisi",
+        "sakartvelo"
+      ]
+    },
+    {
+      "iso2": "GF",
+      "iso3": "GUF",
+      "flag": "🇬🇫",
+      "name_zh": "法属圭亚那",
+      "name_en": "French Guiana",
+      "priority": 172,
+      "strong": [
+        "🇬🇫",
+        "法属圭亚那",
+        "french guiana",
+        "Guyane française"
+      ],
+      "weak": [
+        "gf",
+        "guf",
+        "guiana",
+        "guyane",
+        "cayenne"
+      ]
+    },
+    {
+      "iso2": "GG",
+      "iso3": "GGY",
+      "flag": "🇬🇬",
+      "name_zh": "根西岛",
+      "name_en": "Guernsey",
+      "priority": 173,
+      "strong": [
+        "根西岛",
+        "🇬🇬",
+        "guernsey",
+        "guernesey",
+        "Dgèrnésiais"
+      ],
+      "weak": [
+        "gg",
+        "ggy",
+        "st. peter port",
+        "bailiwick of guernsey",
+        "bailliage de guernesey"
+      ]
+    },
+    {
+      "iso2": "GH",
+      "iso3": "GHA",
+      "flag": "🇬🇭",
+      "name_zh": "加纳",
+      "name_en": "Ghana",
+      "priority": 174,
+      "strong": [
+        "加纳",
+        "🇬🇭",
+        "ghana"
+      ],
+      "weak": [
+        "gh",
+        "gha",
+        "accra"
+      ]
+    },
+    {
+      "iso2": "GI",
+      "iso3": "GIB",
+      "flag": "🇬🇮",
+      "name_zh": "直布罗陀",
+      "name_en": "Gibraltar",
+      "priority": 175,
+      "strong": [
+        "直布罗陀",
+        "🇬🇮",
+        "gibraltar"
+      ],
+      "weak": [
+        "gi",
+        "gib"
+      ]
+    },
+    {
+      "iso2": "GL",
+      "iso3": "GRL",
+      "flag": "🇬🇱",
+      "name_zh": "格陵兰",
+      "name_en": "Greenland",
+      "priority": 176,
+      "strong": [
+        "格陵兰",
+        "🇬🇱",
+        "greenland",
+        "kalaallit nunaat"
+      ],
+      "weak": [
+        "gl",
+        "grl",
+        "nuuk",
+        "Grønland"
+      ]
+    },
+    {
+      "iso2": "GM",
+      "iso3": "GMB",
+      "flag": "🇬🇲",
+      "name_zh": "冈比亚",
+      "name_en": "Gambia",
+      "priority": 177,
+      "strong": [
+        "冈比亚",
+        "🇬🇲",
+        "gambia"
+      ],
+      "weak": [
+        "gm",
+        "gam",
+        "gmb",
+        "banjul",
+        "republic of the gambia"
+      ]
+    },
+    {
+      "iso2": "GN",
+      "iso3": "GIN",
+      "flag": "🇬🇳",
+      "name_zh": "几内亚",
+      "name_en": "Guinea",
+      "priority": 178,
+      "strong": [
+        "几内亚",
+        "🇬🇳",
+        "Guinée",
+        "guinea"
+      ],
+      "weak": [
+        "gn",
+        "gin",
+        "gui",
+        "conakry",
+        "republic of guinea",
+        "République de Guinée"
+      ]
+    },
+    {
+      "iso2": "GP",
+      "iso3": "GLP",
+      "flag": "🇬🇵",
+      "name_zh": "瓜德罗普岛",
+      "name_en": "Guadeloupe",
+      "priority": 179,
+      "strong": [
+        "🇬🇵",
+        "瓜德罗普岛",
+        "guadeloupe"
+      ],
+      "weak": [
+        "gp",
+        "glp",
+        "gwadloup",
+        "basse-terre"
+      ]
+    },
+    {
+      "iso2": "GQ",
+      "iso3": "GNQ",
+      "flag": "🇬🇶",
+      "name_zh": "赤道几内亚",
+      "name_en": "Equatorial Guinea",
+      "priority": 180,
+      "strong": [
+        "🇬🇶",
+        "赤道几内亚",
+        "Guiné Equatorial",
+        "equatorial guinea",
+        "guinea ecuatorial",
+        "Guinée équatoriale"
+      ],
+      "weak": [
+        "gq",
+        "geq",
+        "gnq",
+        "ciudad de la paz",
+        "República da Guiné Equatorial",
+        "republic of equatorial guinea",
+        "República de Guinea Ecuatorial",
+        "République de Guinée équatoriale"
+      ]
+    },
+    {
+      "iso2": "GR",
+      "iso3": "GRC",
+      "flag": "🇬🇷",
+      "name_zh": "希腊",
+      "name_en": "Greece",
+      "priority": 181,
+      "strong": [
+        "希腊",
+        "🇬🇷",
+        "greece",
+        "Ελλάδα"
+      ],
+      "weak": [
+        "gr",
+        "grc",
+        "gre",
+        "Elláda",
+        "athens",
+        "hellenic republic",
+        "Ελληνική Δημοκρατία"
+      ]
+    },
+    {
+      "iso2": "GS",
+      "iso3": "SGS",
+      "flag": "🇬🇸",
+      "name_zh": "南乔治亚",
+      "name_en": "South Georgia",
+      "priority": 182,
+      "strong": [
+        "南乔治亚",
+        "🇬🇸",
+        "south georgia"
+      ],
+      "weak": [
+        "gs",
+        "sgs",
+        "king edward point",
+        "south georgia and the south sandwich islands"
+      ]
+    },
+    {
+      "iso2": "GT",
+      "iso3": "GTM",
+      "flag": "🇬🇹",
+      "name_zh": "危地马拉",
+      "name_en": "Guatemala",
+      "priority": 183,
+      "strong": [
+        "危地马拉",
+        "🇬🇹",
+        "guatemala"
+      ],
+      "weak": [
+        "gt",
+        "gtm",
+        "gua",
+        "guatemala city"
+      ]
+    },
+    {
+      "iso2": "GU",
+      "iso3": "GUM",
+      "flag": "🇬🇺",
+      "name_zh": "关岛",
+      "name_en": "Guam",
+      "priority": 184,
+      "strong": [
+        "关岛",
+        "guam",
+        "🇬🇺",
+        "Guåhån"
+      ],
+      "weak": [
+        "gu",
+        "gum",
+        "Hagåtña"
+      ]
+    },
+    {
+      "iso2": "GW",
+      "iso3": "GNB",
+      "flag": "🇬🇼",
+      "name_zh": "几内亚比绍",
+      "name_en": "Guinea-Bissau",
+      "priority": 185,
+      "strong": [
+        "🇬🇼",
+        "几内亚比绍",
+        "Guiné-Bissau",
+        "guinea-bissau"
+      ],
+      "weak": [
+        "gw",
+        "gbs",
+        "gnb",
+        "bissau",
+        "República da Guiné-Bissau",
+        "republic of guinea-bissau"
+      ]
+    },
+    {
+      "iso2": "GY",
+      "iso3": "GUY",
+      "flag": "🇬🇾",
+      "name_zh": "圭亚那",
+      "name_en": "Guyana",
+      "priority": 186,
+      "strong": [
+        "圭亚那",
+        "🇬🇾",
+        "guyana"
+      ],
+      "weak": [
+        "gy",
+        "guy",
+        "georgetown",
+        "co-operative republic of guyana"
+      ]
+    },
+    {
+      "iso2": "HM",
+      "iso3": "HMD",
+      "flag": "🇭🇲",
+      "name_zh": "赫德岛和麦当劳群岛",
+      "name_en": "Heard Island and McDonald Islands",
+      "priority": 187,
+      "strong": [
+        "🇭🇲",
+        "赫德岛和麦当劳群岛",
+        "heard island and mcdonald islands"
+      ],
+      "weak": [
+        "hm",
+        "hmd"
+      ]
+    },
+    {
+      "iso2": "HN",
+      "iso3": "HND",
+      "flag": "🇭🇳",
+      "name_zh": "洪都拉斯",
+      "name_en": "Honduras",
+      "priority": 188,
+      "strong": [
+        "洪都拉斯",
+        "🇭🇳",
+        "honduras"
+      ],
+      "weak": [
+        "hn",
+        "hnd",
+        "hon",
+        "tegucigalpa",
+        "republic of honduras",
+        "República de Honduras"
+      ]
+    },
+    {
+      "iso2": "HR",
+      "iso3": "HRV",
+      "flag": "🇭🇷",
+      "name_zh": "克罗地亚",
+      "name_en": "Croatia",
+      "priority": 189,
+      "strong": [
+        "克罗地亚",
+        "🇭🇷",
+        "croatia",
+        "hrvatska"
+      ],
+      "weak": [
+        "hr",
+        "cro",
+        "hrv",
+        "zagreb",
+        "republika hrvatska",
+        "republic of croatia"
+      ]
+    },
+    {
+      "iso2": "HT",
+      "iso3": "HTI",
+      "flag": "🇭🇹",
+      "name_zh": "海地",
+      "name_en": "Haiti",
+      "priority": 190,
+      "strong": [
+        "海地",
+        "🇭🇹",
+        "Haïti",
+        "ayiti",
+        "haiti"
+      ],
+      "weak": [
+        "ht",
+        "hai",
+        "hti",
+        "port-au-prince",
+        "repiblik ayiti",
+        "republic of haiti",
+        "République d'Haïti"
+      ]
+    },
+    {
+      "iso2": "HU",
+      "iso3": "HUN",
+      "flag": "🇭🇺",
+      "name_zh": "匈牙利",
+      "name_en": "Hungary",
+      "priority": 191,
+      "strong": [
+        "匈牙利",
+        "🇭🇺",
+        "hungary",
+        "Magyarország"
+      ],
+      "weak": [
+        "hu",
+        "hun",
+        "budapest"
+      ]
+    },
+    {
+      "iso2": "IE",
+      "iso3": "IRL",
+      "flag": "🇮🇪",
+      "name_zh": "爱尔兰",
+      "name_en": "Ireland",
+      "priority": 192,
+      "strong": [
+        "爱尔兰",
+        "Éire",
+        "🇮🇪",
+        "ireland"
+      ],
+      "weak": [
+        "ie",
+        "irl",
+        "dublin",
+        "republic of ireland",
+        "Poblacht na hÉireann"
+      ]
+    },
+    {
+      "iso2": "IL",
+      "iso3": "ISR",
+      "flag": "🇮🇱",
+      "name_zh": "以色列",
+      "name_en": "Israel",
+      "priority": 193,
+      "strong": [
+        "以色列",
+        "🇮🇱",
+        "ישראל",
+        "israel",
+        "إسرائيل"
+      ],
+      "weak": [
+        "il",
+        "isr",
+        "jerusalem",
+        "state of israel",
+        "Medīnat Yisrā'el"
+      ]
+    },
+    {
+      "iso2": "IM",
+      "iso3": "IMN",
+      "flag": "🇮🇲",
+      "name_zh": "马恩岛",
+      "name_en": "Isle of Man",
+      "priority": 194,
+      "strong": [
+        "马恩岛",
+        "🇮🇲",
+        "mannin",
+        "isle of man"
+      ],
+      "weak": [
+        "im",
+        "imn",
+        "mann",
+        "douglas",
+        "ellan vannin"
+      ]
+    },
+    {
+      "iso2": "IO",
+      "iso3": "IOT",
+      "flag": "🇮🇴",
+      "name_zh": "英属印度洋领地",
+      "name_en": "British Indian Ocean Territory",
+      "priority": 195,
+      "strong": [
+        "🇮🇴",
+        "英属印度洋领地",
+        "british indian ocean territory"
+      ],
+      "weak": [
+        "io",
+        "iot",
+        "diego garcia"
+      ]
+    },
+    {
+      "iso2": "IQ",
+      "iso3": "IRQ",
+      "flag": "🇮🇶",
+      "name_zh": "伊拉克",
+      "name_en": "Iraq",
+      "priority": 196,
+      "strong": [
+        "伊拉克",
+        "iraq",
+        "🇮🇶",
+        "عێراق",
+        "العراق",
+        "ܩܘܼܛܢܵܐ"
+      ],
+      "weak": [
+        "iq",
+        "irq",
+        "baghdad",
+        "republic of iraq",
+        "Jumhūriyyat al-‘Irāq"
+      ]
+    },
+    {
+      "iso2": "IS",
+      "iso3": "ISL",
+      "flag": "🇮🇸",
+      "name_zh": "冰岛",
+      "name_en": "Iceland",
+      "priority": 197,
+      "strong": [
+        "冰岛",
+        "🇮🇸",
+        "Ísland",
+        "iceland"
+      ],
+      "weak": [
+        "is",
+        "isl",
+        "island",
+        "reykjavik",
+        "Lýðveldið Ísland",
+        "republic of iceland"
+      ]
+    },
+    {
+      "iso2": "IT",
+      "iso3": "ITA",
+      "flag": "🇮🇹",
+      "name_zh": "意大利",
+      "name_en": "Italy",
+      "priority": 198,
+      "strong": [
+        "意大利",
+        "🇮🇹",
+        "italy",
+        "italia"
+      ],
+      "weak": [
+        "it",
+        "ita",
+        "rome",
+        "italian republic",
+        "repubblica italiana"
+      ]
+    },
+    {
+      "iso2": "JE",
+      "iso3": "JEY",
+      "flag": "🇯🇪",
+      "name_zh": "泽西岛",
+      "name_en": "Jersey",
+      "priority": 199,
+      "strong": [
+        "泽西岛",
+        "🇯🇪",
+        "Jèrri",
+        "jersey"
+      ],
+      "weak": [
+        "je",
+        "jey",
+        "saint helier",
+        "Bailliage dé Jèrri",
+        "bailiwick of jersey",
+        "bailliage de jersey"
+      ]
+    },
+    {
+      "iso2": "JM",
+      "iso3": "JAM",
+      "flag": "🇯🇲",
+      "name_zh": "牙买加",
+      "name_en": "Jamaica",
+      "priority": 200,
+      "strong": [
+        "牙买加",
+        "🇯🇲",
+        "jamaica"
+      ],
+      "weak": [
+        "jm",
+        "jam",
+        "kingston"
+      ]
+    },
+    {
+      "iso2": "JO",
+      "iso3": "JOR",
+      "flag": "🇯🇴",
+      "name_zh": "约旦",
+      "name_en": "Jordan",
+      "priority": 201,
+      "strong": [
+        "约旦",
+        "🇯🇴",
+        "jordan",
+        "الأردن"
+      ],
+      "weak": [
+        "jo",
+        "jor",
+        "amman",
+        "hashemite kingdom of jordan",
+        "al-Mamlakah al-Urdunīyah al-Hāshimīyah"
+      ]
+    },
+    {
+      "iso2": "KE",
+      "iso3": "KEN",
+      "flag": "🇰🇪",
+      "name_zh": "肯尼亚",
+      "name_en": "Kenya",
+      "priority": 202,
+      "strong": [
+        "肯尼亚",
+        "🇰🇪",
+        "kenya"
+      ],
+      "weak": [
+        "ke",
+        "ken",
+        "nairobi",
+        "jamhuri ya kenya",
+        "republic of kenya"
+      ]
+    },
+    {
+      "iso2": "KG",
+      "iso3": "KGZ",
+      "flag": "🇰🇬",
+      "name_zh": "吉尔吉斯斯坦",
+      "name_en": "Kyrgyzstan",
+      "priority": 203,
+      "strong": [
+        "🇰🇬",
+        "吉尔吉斯斯坦",
+        "Киргизия",
+        "kyrgyzstan",
+        "Кыргызстан"
+      ],
+      "weak": [
+        "kg",
+        "kgz",
+        "bishkek",
+        "kyrgyz republic",
+        "kyrgyz respublikasy",
+        "Кыргыз Республикасы"
+      ]
+    },
+    {
+      "iso2": "KH",
+      "iso3": "KHM",
+      "flag": "🇰🇭",
+      "name_zh": "柬埔寨",
+      "name_en": "Cambodia",
+      "priority": 204,
+      "strong": [
+        "柬埔寨",
+        "🇰🇭",
+        "cambodia",
+        "Kâmpŭchéa"
+      ],
+      "weak": [
+        "kh",
+        "cam",
+        "khm",
+        "phnom penh",
+        "kingdom of cambodia"
+      ]
+    },
+    {
+      "iso2": "KI",
+      "iso3": "KIR",
+      "flag": "🇰🇮",
+      "name_zh": "基里巴斯",
+      "name_en": "Kiribati",
+      "priority": 205,
+      "strong": [
+        "基里巴斯",
+        "🇰🇮",
+        "kiribati"
+      ],
+      "weak": [
+        "ki",
+        "kir",
+        "south tarawa",
+        "ribaberiki kiribati",
+        "republic of kiribati"
+      ]
+    },
+    {
+      "iso2": "KM",
+      "iso3": "COM",
+      "flag": "🇰🇲",
+      "name_zh": "科摩罗",
+      "name_en": "Comoros",
+      "priority": 206,
+      "strong": [
+        "科摩罗",
+        "🇰🇲",
+        "komori",
+        "comores",
+        "comoros",
+        "جزر القمر"
+      ],
+      "weak": [
+        "km",
+        "com",
+        "moroni",
+        "udzima wa komori",
+        "union des comores",
+        "al-Ittiḥād al-Qumurī",
+        "union of the comoros"
+      ]
+    },
+    {
+      "iso2": "KN",
+      "iso3": "KNA",
+      "flag": "🇰🇳",
+      "name_zh": "圣基茨和尼维斯",
+      "name_en": "Saint Kitts and Nevis",
+      "priority": 207,
+      "strong": [
+        "🇰🇳",
+        "圣基茨和尼维斯",
+        "saint kitts and nevis"
+      ],
+      "weak": [
+        "kn",
+        "kna",
+        "skn",
+        "basseterre",
+        "federation of saint christopher and nevis"
+      ]
+    },
+    {
+      "iso2": "KP",
+      "iso3": "PRK",
+      "flag": "🇰🇵",
+      "name_zh": "朝鲜",
+      "name_en": "North Korea",
+      "priority": 208,
+      "strong": [
+        "朝鲜",
+        "조선",
+        "🇰🇵",
+        "north korea"
+      ],
+      "weak": [
+        "kp",
+        "북한",
+        "prk",
+        "북조선",
+        "dprk",
+        "pyongyang",
+        "조선민주주의인민공화국",
+        "Chosŏn Minjujuŭi Inmin Konghwaguk",
+        "democratic people's republic of korea",
+        "korea, democratic people's republic of"
+      ]
+    },
+    {
+      "iso2": "KW",
+      "iso3": "KWT",
+      "flag": "🇰🇼",
+      "name_zh": "科威特",
+      "name_en": "Kuwait",
+      "priority": 209,
+      "strong": [
+        "科威特",
+        "🇰🇼",
+        "kuwait",
+        "الكويت"
+      ],
+      "weak": [
+        "kw",
+        "kuw",
+        "kwt",
+        "kuwait city",
+        "state of kuwait",
+        "dawlat al-kuwait"
+      ]
+    },
+    {
+      "iso2": "KY",
+      "iso3": "CYM",
+      "flag": "🇰🇾",
+      "name_zh": "开曼群岛",
+      "name_en": "Cayman Islands",
+      "priority": 210,
+      "strong": [
+        "开曼群岛",
+        "🇰🇾",
+        "cayman islands"
+      ],
+      "weak": [
+        "ky",
+        "cay",
+        "cym",
+        "george town"
+      ]
+    },
+    {
+      "iso2": "KZ",
+      "iso3": "KAZ",
+      "flag": "🇰🇿",
+      "name_zh": "哈萨克斯坦",
+      "name_en": "Kazakhstan",
+      "priority": 211,
+      "strong": [
+        "🇰🇿",
+        "哈萨克斯坦",
+        "Казахстан",
+        "Қазақстан",
+        "kazakhstan"
+      ],
+      "weak": [
+        "kz",
+        "kaz",
+        "astana",
+        "qazaqstan",
+        "Республика Казахстан",
+        "respublika kazakhstan",
+        "Qazaqstan Respublïkası",
+        "republic of kazakhstan",
+        "Қазақстан Республикасы"
+      ]
+    },
+    {
+      "iso2": "LA",
+      "iso3": "LAO",
+      "flag": "🇱🇦",
+      "name_zh": "老挝",
+      "name_en": "Laos",
+      "priority": 212,
+      "strong": [
+        "老挝",
+        "laos",
+        "🇱🇦",
+        "ສປປລາວ"
+      ],
+      "weak": [
+        "la",
+        "lao",
+        "vientiane",
+        "lao people's democratic republic",
+        "sathalanalat paxathipatai paxaxon lao"
+      ]
+    },
+    {
+      "iso2": "LB",
+      "iso3": "LBN",
+      "flag": "🇱🇧",
+      "name_zh": "黎巴嫩",
+      "name_en": "Lebanon",
+      "priority": 213,
+      "strong": [
+        "黎巴嫩",
+        "🇱🇧",
+        "liban",
+        "لبنان",
+        "lebanon"
+      ],
+      "weak": [
+        "lb",
+        "lbn",
+        "beirut",
+        "lebanese republic",
+        "Al-Jumhūrīyah Al-Libnānīyah"
+      ]
+    },
+    {
+      "iso2": "LC",
+      "iso3": "LCA",
+      "flag": "🇱🇨",
+      "name_zh": "圣卢西亚",
+      "name_en": "Saint Lucia",
+      "priority": 214,
+      "strong": [
+        "圣卢西亚",
+        "🇱🇨",
+        "saint lucia"
+      ],
+      "weak": [
+        "lc",
+        "lca",
+        "castries"
+      ]
+    },
+    {
+      "iso2": "LI",
+      "iso3": "LIE",
+      "flag": "🇱🇮",
+      "name_zh": "列支敦士登",
+      "name_en": "Liechtenstein",
+      "priority": 215,
+      "strong": [
+        "🇱🇮",
+        "列支敦士登",
+        "liechtenstein"
+      ],
+      "weak": [
+        "li",
+        "lie",
+        "vaduz",
+        "Fürstentum Liechtenstein",
+        "principality of liechtenstein"
+      ]
+    },
+    {
+      "iso2": "LK",
+      "iso3": "LKA",
+      "flag": "🇱🇰",
+      "name_zh": "斯里兰卡",
+      "name_en": "Sri Lanka",
+      "priority": 216,
+      "strong": [
+        "斯里兰卡",
+        "🇱🇰",
+        "இலங்கை",
+        "sri lanka",
+        "ශ්‍රී ලංකාව"
+      ],
+      "weak": [
+        "lk",
+        "lka",
+        "sri",
+        "colombo",
+        "ilaṅkai",
+        "democratic socialist republic of sri lanka"
+      ]
+    },
+    {
+      "iso2": "LR",
+      "iso3": "LBR",
+      "flag": "🇱🇷",
+      "name_zh": "利比里亚",
+      "name_en": "Liberia",
+      "priority": 217,
+      "strong": [
+        "利比里亚",
+        "🇱🇷",
+        "liberia"
+      ],
+      "weak": [
+        "lr",
+        "lbr",
+        "monrovia",
+        "republic of liberia"
+      ]
+    },
+    {
+      "iso2": "LS",
+      "iso3": "LSO",
+      "flag": "🇱🇸",
+      "name_zh": "莱索托",
+      "name_en": "Lesotho",
+      "priority": 218,
+      "strong": [
+        "莱索托",
+        "🇱🇸",
+        "lesotho"
+      ],
+      "weak": [
+        "ls",
+        "les",
+        "lso",
+        "maseru",
+        "muso oa lesotho",
+        "kingdom of lesotho"
+      ]
+    },
+    {
+      "iso2": "LT",
+      "iso3": "LTU",
+      "flag": "🇱🇹",
+      "name_zh": "立陶宛",
+      "name_en": "Lithuania",
+      "priority": 219,
+      "strong": [
+        "立陶宛",
+        "🇱🇹",
+        "lietuva",
+        "lithuania"
+      ],
+      "weak": [
+        "lt",
+        "ltu",
+        "vilnius",
+        "lietuvos respublika",
+        "republic of lithuania"
+      ]
+    },
+    {
+      "iso2": "LU",
+      "iso3": "LUX",
+      "flag": "🇱🇺",
+      "name_zh": "卢森堡",
+      "name_en": "Luxembourg",
+      "priority": 220,
+      "strong": [
+        "卢森堡",
+        "🇱🇺",
+        "luxemburg",
+        "Lëtzebuerg",
+        "luxembourg"
+      ],
+      "weak": [
+        "lu",
+        "lux",
+        "Großherzogtum Luxemburg",
+        "Grand-Duché de Luxembourg",
+        "grand duchy of luxembourg",
+        "Groussherzogtum Lëtzebuerg"
+      ]
+    },
+    {
+      "iso2": "LV",
+      "iso3": "LVA",
+      "flag": "🇱🇻",
+      "name_zh": "拉脱维亚",
+      "name_en": "Latvia",
+      "priority": 221,
+      "strong": [
+        "拉脱维亚",
+        "🇱🇻",
+        "latvia",
+        "latvija"
+      ],
+      "weak": [
+        "lv",
+        "lat",
+        "lva",
+        "riga",
+        "latvijas republika",
+        "republic of latvia"
+      ]
+    },
+    {
+      "iso2": "LY",
+      "iso3": "LBY",
+      "flag": "🇱🇾",
+      "name_zh": "利比亚",
+      "name_en": "Libya",
+      "priority": 222,
+      "strong": [
+        "利比亚",
+        "🇱🇾",
+        "libya",
+        "ليبيا"
+      ],
+      "weak": [
+        "ly",
+        "lba",
+        "lby",
+        "tripoli",
+        "dawlat libya",
+        "state of libya"
+      ]
+    },
+    {
+      "iso2": "MA",
+      "iso3": "MAR",
+      "flag": "🇲🇦",
+      "name_zh": "摩洛哥",
+      "name_en": "Morocco",
+      "priority": 223,
+      "strong": [
+        "摩洛哥",
+        "🇲🇦",
+        "المغرب",
+        "morocco",
+        "ⵍⵎⴰⵖⵔⵉⴱ"
+      ],
+      "weak": [
+        "ma",
+        "mar",
+        "rabat",
+        "kingdom of morocco",
+        "Al-Mamlakah al-Maġribiyah"
+      ]
+    },
+    {
+      "iso2": "MC",
+      "iso3": "MCO",
+      "flag": "🇲🇨",
+      "name_zh": "摩纳哥",
+      "name_en": "Monaco",
+      "priority": 224,
+      "strong": [
+        "摩纳哥",
+        "🇲🇨",
+        "monaco"
+      ],
+      "weak": [
+        "mc",
+        "mco",
+        "mon",
+        "Principauté de Monaco",
+        "principality of monaco"
+      ]
+    },
+    {
+      "iso2": "MD",
+      "iso3": "MDA",
+      "flag": "🇲🇩",
+      "name_zh": "摩尔多瓦",
+      "name_en": "Moldova",
+      "priority": 225,
+      "strong": [
+        "摩尔多瓦",
+        "🇲🇩",
+        "moldova"
+      ],
+      "weak": [
+        "md",
+        "mda",
+        "Chișinău",
+        "republica moldova",
+        "republic of moldova",
+        "moldova, republic of"
+      ]
+    },
+    {
+      "iso2": "ME",
+      "iso3": "MNE",
+      "flag": "🇲🇪",
+      "name_zh": "黑山",
+      "name_en": "Montenegro",
+      "priority": 226,
+      "strong": [
+        "黑山",
+        "🇲🇪",
+        "Црна Гора",
+        "montenegro"
+      ],
+      "weak": [
+        "me",
+        "mne",
+        "crna gora",
+        "podgorica"
+      ]
+    },
+    {
+      "iso2": "MF",
+      "iso3": "MAF",
+      "flag": "🇲🇫",
+      "name_zh": "圣马丁",
+      "name_en": "Saint Martin",
+      "priority": 227,
+      "strong": [
+        "圣马丁",
+        "🇲🇫",
+        "saint martin",
+        "saint-martin"
+      ],
+      "weak": [
+        "mf",
+        "maf",
+        "marigot",
+        "saint martin (french part)",
+        "Collectivité de Saint-Martin",
+        "collectivity of saint martin"
+      ]
+    },
+    {
+      "iso2": "MG",
+      "iso3": "MDG",
+      "flag": "🇲🇬",
+      "name_zh": "马达加斯加",
+      "name_en": "Madagascar",
+      "priority": 228,
+      "strong": [
+        "🇲🇬",
+        "马达加斯加",
+        "madagascar",
+        "madagasikara"
+      ],
+      "weak": [
+        "mg",
+        "mad",
+        "mdg",
+        "antananarivo",
+        "republic of madagascar",
+        "République de Madagascar",
+        "repoblikan'i madagasikara"
+      ]
+    },
+    {
+      "iso2": "MH",
+      "iso3": "MHL",
+      "flag": "🇲🇭",
+      "name_zh": "马绍尔群岛",
+      "name_en": "Marshall Islands",
+      "priority": 229,
+      "strong": [
+        "🇲🇭",
+        "马绍尔群岛",
+        "M̧ajeļ",
+        "marshall islands"
+      ],
+      "weak": [
+        "mh",
+        "mhl",
+        "majuro",
+        "Aolepān Aorōkin M̧ajeļ",
+        "republic of the marshall islands"
+      ]
+    },
+    {
+      "iso2": "MK",
+      "iso3": "MKD",
+      "flag": "🇲🇰",
+      "name_zh": "北马其顿",
+      "name_en": "North Macedonia",
+      "priority": 230,
+      "strong": [
+        "北马其顿",
+        "🇲🇰",
+        "Македонија",
+        "north macedonia"
+      ],
+      "weak": [
+        "mk",
+        "mkd",
+        "skopje",
+        "macedonia",
+        "republic of north macedonia",
+        "Република Северна Македонија",
+        "the former yugoslav republic of macedonia",
+        "macedonia, the former yugoslav republic of"
+      ]
+    },
+    {
+      "iso2": "ML",
+      "iso3": "MLI",
+      "flag": "🇲🇱",
+      "name_zh": "马里",
+      "name_en": "Mali",
+      "priority": 231,
+      "strong": [
+        "马里",
+        "mali",
+        "🇲🇱"
+      ],
+      "weak": [
+        "ml",
+        "mli",
+        "bamako",
+        "republic of mali",
+        "République du Mali"
+      ]
+    },
+    {
+      "iso2": "MM",
+      "iso3": "MMR",
+      "flag": "🇲🇲",
+      "name_zh": "缅甸",
+      "name_en": "Myanmar",
+      "priority": 232,
+      "strong": [
+        "缅甸",
+        "🇲🇲",
+        "မြန်မာ",
+        "myanmar"
+      ],
+      "weak": [
+        "mm",
+        "mmr",
+        "mya",
+        "burma",
+        "naypyidaw",
+        "republic of the union of myanmar",
+        "Pyidaunzu Thanmăda Myăma Nainngandaw"
+      ]
+    },
+    {
+      "iso2": "MN",
+      "iso3": "MNG",
+      "flag": "🇲🇳",
+      "name_zh": "蒙古",
+      "name_en": "Mongolia",
+      "priority": 233,
+      "strong": [
+        "蒙古",
+        "🇲🇳",
+        "mongolia",
+        "Монгол улс"
+      ],
+      "weak": [
+        "mn",
+        "mgl",
+        "mng",
+        "ulan bator"
+      ]
+    },
+    {
+      "iso2": "MO",
+      "iso3": "MAC",
+      "flag": "🇲🇴",
+      "name_zh": "澳门",
+      "name_en": "Macau",
+      "priority": 234,
+      "strong": [
+        "澳门",
+        "🇲🇴",
+        "macau"
+      ],
+      "weak": [
+        "mo",
+        "mac",
+        "macao",
+        "中華人民共和國澳門特別行政區"
+      ]
+    },
+    {
+      "iso2": "MP",
+      "iso3": "MNP",
+      "flag": "🇲🇵",
+      "name_zh": "北马里亚纳群岛",
+      "name_en": "Northern Mariana Islands",
+      "priority": 235,
+      "strong": [
+        "🇲🇵",
+        "北马里亚纳群岛",
+        "Na Islas Mariånas",
+        "northern mariana islands"
+      ],
+      "weak": [
+        "mp",
+        "mnp",
+        "saipan",
+        "Sankattan Siha Na Islas Mariånas",
+        "commonwealth of the northern mariana islands"
+      ]
+    },
+    {
+      "iso2": "MQ",
+      "iso3": "MTQ",
+      "flag": "🇲🇶",
+      "name_zh": "马提尼克",
+      "name_en": "Martinique",
+      "priority": 236,
+      "strong": [
+        "马提尼克",
+        "🇲🇶",
+        "martinique"
+      ],
+      "weak": [
+        "mq",
+        "mtq",
+        "fort-de-france"
+      ]
+    },
+    {
+      "iso2": "MR",
+      "iso3": "MRT",
+      "flag": "🇲🇷",
+      "name_zh": "毛里塔尼亚",
+      "name_en": "Mauritania",
+      "priority": 237,
+      "strong": [
+        "🇲🇷",
+        "毛里塔尼亚",
+        "موريتانيا",
+        "mauritania"
+      ],
+      "weak": [
+        "mr",
+        "mrt",
+        "mtn",
+        "nouakchott",
+        "islamic republic of mauritania",
+        "al-Jumhūriyyah al-ʾIslāmiyyah al-Mūrītāniyyah"
+      ]
+    },
+    {
+      "iso2": "MS",
+      "iso3": "MSR",
+      "flag": "🇲🇸",
+      "name_zh": "蒙特塞拉特",
+      "name_en": "Montserrat",
+      "priority": 238,
+      "strong": [
+        "🇲🇸",
+        "蒙特塞拉特",
+        "montserrat"
+      ],
+      "weak": [
+        "ms",
+        "msr",
+        "plymouth"
+      ]
+    },
+    {
+      "iso2": "MT",
+      "iso3": "MLT",
+      "flag": "🇲🇹",
+      "name_zh": "马耳他",
+      "name_en": "Malta",
+      "priority": 239,
+      "strong": [
+        "马耳他",
+        "🇲🇹",
+        "malta"
+      ],
+      "weak": [
+        "mt",
+        "mlt",
+        "valletta",
+        "republic of malta",
+        "repubblika ta' malta"
+      ]
+    },
+    {
+      "iso2": "MU",
+      "iso3": "MUS",
+      "flag": "🇲🇺",
+      "name_zh": "毛里求斯",
+      "name_en": "Mauritius",
+      "priority": 240,
+      "strong": [
+        "毛里求斯",
+        "🇲🇺",
+        "moris",
+        "maurice",
+        "mauritius"
+      ],
+      "weak": [
+        "mu",
+        "mri",
+        "mus",
+        "port louis",
+        "République de Maurice",
+        "republic of mauritius"
+      ]
+    },
+    {
+      "iso2": "MV",
+      "iso3": "MDV",
+      "flag": "🇲🇻",
+      "name_zh": "马尔代夫",
+      "name_en": "Maldives",
+      "priority": 241,
+      "strong": [
+        "马尔代夫",
+        "🇲🇻",
+        "maldives",
+        "ދިވެހިރާއްޖޭގެ"
+      ],
+      "weak": [
+        "mv",
+        "mdv",
+        "Malé",
+        "maldive islands",
+        "republic of the maldives",
+        "dhivehi raajjeyge jumhooriyya"
+      ]
+    },
+    {
+      "iso2": "MW",
+      "iso3": "MWI",
+      "flag": "🇲🇼",
+      "name_zh": "马拉维",
+      "name_en": "Malawi",
+      "priority": 242,
+      "strong": [
+        "马拉维",
+        "🇲🇼",
+        "Malaŵi",
+        "malawi"
+      ],
+      "weak": [
+        "mw",
+        "maw",
+        "mwi",
+        "lilongwe",
+        "republic of malawi"
+      ]
+    },
+    {
+      "iso2": "MX",
+      "iso3": "MEX",
+      "flag": "🇲🇽",
+      "name_zh": "墨西哥",
+      "name_en": "Mexico",
+      "priority": 243,
+      "strong": [
+        "墨西哥",
+        "🇲🇽",
+        "México",
+        "mexico"
+      ],
+      "weak": [
+        "mx",
+        "mex",
+        "mexicanos",
+        "mexico city",
+        "united mexican states",
+        "estados unidos mexicanos"
+      ]
+    },
+    {
+      "iso2": "MZ",
+      "iso3": "MOZ",
+      "flag": "🇲🇿",
+      "name_zh": "莫桑比克",
+      "name_en": "Mozambique",
+      "priority": 244,
+      "strong": [
+        "莫桑比克",
+        "🇲🇿",
+        "Moçambique",
+        "mozambique"
+      ],
+      "weak": [
+        "mz",
+        "moz",
+        "maputo",
+        "republic of mozambique",
+        "República de Moçambique"
+      ]
+    },
+    {
+      "iso2": "NA",
+      "iso3": "NAM",
+      "flag": "🇳🇦",
+      "name_zh": "纳米比亚",
+      "name_en": "Namibia",
+      "priority": 245,
+      "strong": [
+        "纳米比亚",
+        "🇳🇦",
+        "Namibië",
+        "namibia"
+      ],
+      "weak": [
+        "na",
+        "nam",
+        "windhoek",
+        "republic of namibia"
+      ]
+    },
+    {
+      "iso2": "NC",
+      "iso3": "NCL",
+      "flag": "🇳🇨",
+      "name_zh": "新喀里多尼亚",
+      "name_en": "New Caledonia",
+      "priority": 246,
+      "strong": [
+        "🇳🇨",
+        "新喀里多尼亚",
+        "new caledonia",
+        "Nouvelle-Calédonie"
+      ],
+      "weak": [
+        "nc",
+        "ncl",
+        "Nouméa"
+      ]
+    },
+    {
+      "iso2": "NE",
+      "iso3": "NER",
+      "flag": "🇳🇪",
+      "name_zh": "尼日尔",
+      "name_en": "Niger",
+      "priority": 247,
+      "strong": [
+        "尼日尔",
+        "🇳🇪",
+        "niger"
+      ],
+      "weak": [
+        "ne",
+        "ner",
+        "nig",
+        "nijar",
+        "niamey"
+      ]
+    },
+    {
+      "iso2": "NF",
+      "iso3": "NFK",
+      "flag": "🇳🇫",
+      "name_zh": "诺福克岛",
+      "name_en": "Norfolk Island",
+      "priority": 248,
+      "strong": [
+        "诺福克岛",
+        "🇳🇫",
+        "norf'k ailen",
+        "norfolk island"
+      ],
+      "weak": [
+        "nf",
+        "nfk",
+        "kingston",
+        "teratri of norf'k ailen",
+        "territory of norfolk island"
+      ]
+    },
+    {
+      "iso2": "NG",
+      "iso3": "NGA",
+      "flag": "🇳🇬",
+      "name_zh": "尼日利亚",
+      "name_en": "Nigeria",
+      "priority": 249,
+      "strong": [
+        "尼日利亚",
+        "🇳🇬",
+        "nigeria"
+      ],
+      "weak": [
+        "ng",
+        "nga",
+        "ngr",
+        "abuja",
+        "Naíjíríà",
+        "nijeriya",
+        "federal republic of nigeria"
+      ]
+    },
+    {
+      "iso2": "NI",
+      "iso3": "NIC",
+      "flag": "🇳🇮",
+      "name_zh": "尼加拉瓜",
+      "name_en": "Nicaragua",
+      "priority": 250,
+      "strong": [
+        "尼加拉瓜",
+        "🇳🇮",
+        "nicaragua"
+      ],
+      "weak": [
+        "ni",
+        "nca",
+        "nic",
+        "managua",
+        "republic of nicaragua",
+        "República de Nicaragua"
+      ]
+    },
+    {
+      "iso2": "NO",
+      "iso3": "NOR",
+      "flag": "🇳🇴",
+      "name_zh": "挪威",
+      "name_en": "Norway",
+      "priority": 251,
+      "strong": [
+        "挪威",
+        "🇳🇴",
+        "noreg",
+        "norge",
+        "norgga",
+        "norway"
+      ],
+      "weak": [
+        "no",
+        "nor",
+        "oslo",
+        "kongeriket noreg",
+        "kongeriket norge",
+        "kingdom of norway"
+      ]
+    },
+    {
+      "iso2": "NP",
+      "iso3": "NPL",
+      "flag": "🇳🇵",
+      "name_zh": "尼泊尔",
+      "name_en": "Nepal",
+      "priority": 252,
+      "strong": [
+        "尼泊尔",
+        "🇳🇵",
+        "nepal",
+        "नेपाल"
+      ],
+      "weak": [
+        "np",
+        "nep",
+        "npl",
+        "kathmandu",
+        "Loktāntrik Ganatantra Nepāl",
+        "federal democratic republic of nepal"
+      ]
+    },
+    {
+      "iso2": "NR",
+      "iso3": "NRU",
+      "flag": "🇳🇷",
+      "name_zh": "瑙鲁",
+      "name_en": "Nauru",
+      "priority": 253,
+      "strong": [
+        "瑙鲁",
+        "🇳🇷",
+        "nauru"
+      ],
+      "weak": [
+        "nr",
+        "nru",
+        "yaren",
+        "naoero",
+        "pleasant island",
+        "ripublik naoero",
+        "republic of nauru"
+      ]
+    },
+    {
+      "iso2": "NU",
+      "iso3": "NIU",
+      "flag": "🇳🇺",
+      "name_zh": "纽埃",
+      "name_en": "Niue",
+      "priority": 254,
+      "strong": [
+        "纽埃",
+        "Niuē",
+        "niue",
+        "🇳🇺"
+      ],
+      "weak": [
+        "nu",
+        "niu",
+        "alofi"
+      ]
+    },
+    {
+      "iso2": "OM",
+      "iso3": "OMN",
+      "flag": "🇴🇲",
+      "name_zh": "阿曼",
+      "name_en": "Oman",
+      "priority": 255,
+      "strong": [
+        "阿曼",
+        "oman",
+        "عمان",
+        "🇴🇲"
+      ],
+      "weak": [
+        "om",
+        "oma",
+        "omn",
+        "muscat",
+        "Salṭanat ʻUmān",
+        "sultanate of oman"
+      ]
+    },
+    {
+      "iso2": "PA",
+      "iso3": "PAN",
+      "flag": "🇵🇦",
+      "name_zh": "巴拿马",
+      "name_en": "Panama",
+      "priority": 256,
+      "strong": [
+        "巴拿马",
+        "🇵🇦",
+        "Panamá",
+        "panama"
+      ],
+      "weak": [
+        "pa",
+        "pan",
+        "panama city",
+        "republic of panama",
+        "República de Panamá"
+      ]
+    },
+    {
+      "iso2": "PE",
+      "iso3": "PER",
+      "flag": "🇵🇪",
+      "name_zh": "秘鲁",
+      "name_en": "Peru",
+      "priority": 257,
+      "strong": [
+        "秘鲁",
+        "Perú",
+        "peru",
+        "🇵🇪",
+        "piruw"
+      ],
+      "weak": [
+        "pe",
+        "per",
+        "lima",
+        "republic of peru",
+        "República del Perú"
+      ]
+    },
+    {
+      "iso2": "PF",
+      "iso3": "PYF",
+      "flag": "🇵🇫",
+      "name_zh": "法属波利尼西亚",
+      "name_en": "French Polynesia",
+      "priority": 258,
+      "strong": [
+        "🇵🇫",
+        "法属波利尼西亚",
+        "french polynesia",
+        "Polynésie française"
+      ],
+      "weak": [
+        "pf",
+        "pyf",
+        "Papeetē",
+        "Pōrīnetia Farāni"
+      ]
+    },
+    {
+      "iso2": "PG",
+      "iso3": "PNG",
+      "flag": "🇵🇬",
+      "name_zh": "巴布亚新几内亚",
+      "name_en": "Papua New Guinea",
+      "priority": 259,
+      "strong": [
+        "🇵🇬",
+        "巴布亚新几内亚",
+        "papua niugini",
+        "papua niu gini",
+        "papua new guinea"
+      ],
+      "weak": [
+        "pg",
+        "png",
+        "port moresby",
+        "independen stet bilong papua niugini",
+        "independent state of papua new guinea"
+      ]
+    },
+    {
+      "iso2": "PK",
+      "iso3": "PAK",
+      "flag": "🇵🇰",
+      "name_zh": "巴基斯坦",
+      "name_en": "Pakistan",
+      "priority": 260,
+      "strong": [
+        "巴基斯坦",
+        "🇵🇰",
+        "پاكستان",
+        "pakistan"
+      ],
+      "weak": [
+        "pk",
+        "pak",
+        "Pākistān",
+        "islamabad",
+        "Islāmī Jumhūriya'eh Pākistān",
+        "islamic republic of pakistan"
+      ]
+    },
+    {
+      "iso2": "PL",
+      "iso3": "POL",
+      "flag": "🇵🇱",
+      "name_zh": "波兰",
+      "name_en": "Poland",
+      "priority": 261,
+      "strong": [
+        "波兰",
+        "🇵🇱",
+        "poland",
+        "polska"
+      ],
+      "weak": [
+        "pl",
+        "pol",
+        "warsaw",
+        "republic of poland",
+        "rzeczpospolita polska"
+      ]
+    },
+    {
+      "iso2": "PM",
+      "iso3": "SPM",
+      "flag": "🇵🇲",
+      "name_zh": "圣皮埃尔和密克隆",
+      "name_en": "Saint Pierre and Miquelon",
+      "priority": 262,
+      "strong": [
+        "🇵🇲",
+        "圣皮埃尔和密克隆",
+        "saint-pierre-et-miquelon",
+        "saint pierre and miquelon"
+      ],
+      "weak": [
+        "pm",
+        "spm",
+        "saint-pierre"
+      ]
+    },
+    {
+      "iso2": "PN",
+      "iso3": "PCN",
+      "flag": "🇵🇳",
+      "name_zh": "皮特凯恩群岛",
+      "name_en": "Pitcairn Islands",
+      "priority": 263,
+      "strong": [
+        "🇵🇳",
+        "皮特凯恩群岛",
+        "pitcairn islands"
+      ],
+      "weak": [
+        "pn",
+        "pcn",
+        "pitcairn",
+        "adamstown",
+        "pitcairn henderson ducie and oeno islands"
+      ]
+    },
+    {
+      "iso2": "PR",
+      "iso3": "PRI",
+      "flag": "🇵🇷",
+      "name_zh": "波多黎各",
+      "name_en": "Puerto Rico",
+      "priority": 264,
+      "strong": [
+        "波多黎各",
+        "🇵🇷",
+        "puerto rico"
+      ],
+      "weak": [
+        "pr",
+        "pri",
+        "pur",
+        "san juan",
+        "commonwealth of puerto rico",
+        "estado libre asociado de puerto rico"
+      ]
+    },
+    {
+      "iso2": "PS",
+      "iso3": "PSE",
+      "flag": "🇵🇸",
+      "name_zh": "巴勒斯坦",
+      "name_en": "Palestine",
+      "priority": 265,
+      "strong": [
+        "巴勒斯坦",
+        "🇵🇸",
+        "فلسطين",
+        "palestine"
+      ],
+      "weak": [
+        "ps",
+        "ple",
+        "pse",
+        "ramallah",
+        "Dawlat Filasṭin",
+        "state of palestine",
+        "palestine, state of"
+      ]
+    },
+    {
+      "iso2": "PT",
+      "iso3": "PRT",
+      "flag": "🇵🇹",
+      "name_zh": "葡萄牙",
+      "name_en": "Portugal",
+      "priority": 266,
+      "strong": [
+        "葡萄牙",
+        "🇵🇹",
+        "portugal"
+      ],
+      "weak": [
+        "pt",
+        "por",
+        "prt",
+        "lisbon",
+        "portuguesa",
+        "portuguese republic",
+        "República Portuguesa"
+      ]
+    },
+    {
+      "iso2": "PW",
+      "iso3": "PLW",
+      "flag": "🇵🇼",
+      "name_zh": "帕劳",
+      "name_en": "Palau",
+      "priority": 267,
+      "strong": [
+        "帕劳",
+        "🇵🇼",
+        "belau",
+        "palau"
+      ],
+      "weak": [
+        "pw",
+        "plw",
+        "ngerulmud",
+        "beluu er a belau",
+        "republic of palau"
+      ]
+    },
+    {
+      "iso2": "PY",
+      "iso3": "PRY",
+      "flag": "🇵🇾",
+      "name_zh": "巴拉圭",
+      "name_en": "Paraguay",
+      "priority": 268,
+      "strong": [
+        "巴拉圭",
+        "🇵🇾",
+        "Paraguái",
+        "paraguay"
+      ],
+      "weak": [
+        "py",
+        "par",
+        "pry",
+        "Asunción",
+        "Tetã Paraguái",
+        "republic of paraguay",
+        "República del Paraguay"
+      ]
+    },
+    {
+      "iso2": "QA",
+      "iso3": "QAT",
+      "flag": "🇶🇦",
+      "name_zh": "卡塔尔",
+      "name_en": "Qatar",
+      "priority": 269,
+      "strong": [
+        "قطر",
+        "卡塔尔",
+        "🇶🇦",
+        "qatar"
+      ],
+      "weak": [
+        "qa",
+        "qat",
+        "doha",
+        "Dawlat Qaṭar",
+        "state of qatar"
+      ]
+    },
+    {
+      "iso2": "RE",
+      "iso3": "REU",
+      "flag": "🇷🇪",
+      "name_zh": "留尼旺岛",
+      "name_en": "Réunion",
+      "priority": 270,
+      "strong": [
+        "留尼旺岛",
+        "🇷🇪",
+        "Réunion",
+        "La Réunion"
+      ],
+      "weak": [
+        "re",
+        "reu",
+        "reunion",
+        "saint-denis"
+      ]
+    },
+    {
+      "iso2": "RO",
+      "iso3": "ROU",
+      "flag": "🇷🇴",
+      "name_zh": "罗马尼亚",
+      "name_en": "Romania",
+      "priority": 271,
+      "strong": [
+        "罗马尼亚",
+        "🇷🇴",
+        "România",
+        "romania"
+      ],
+      "weak": [
+        "ro",
+        "rou",
+        "rumania",
+        "roumania",
+        "bucharest"
+      ]
+    },
+    {
+      "iso2": "RS",
+      "iso3": "SRB",
+      "flag": "🇷🇸",
+      "name_zh": "塞尔维亚",
+      "name_en": "Serbia",
+      "priority": 272,
+      "strong": [
+        "塞尔维亚",
+        "🇷🇸",
+        "serbia",
+        "Србија"
+      ],
+      "weak": [
+        "rs",
+        "srb",
+        "srbija",
+        "belgrade",
+        "republika srbija",
+        "Република Србија",
+        "republic of serbia"
+      ]
+    },
+    {
+      "iso2": "RW",
+      "iso3": "RWA",
+      "flag": "🇷🇼",
+      "name_zh": "卢旺达",
+      "name_en": "Rwanda",
+      "priority": 273,
+      "strong": [
+        "卢旺达",
+        "🇷🇼",
+        "rwanda"
+      ],
+      "weak": [
+        "rw",
+        "rwa",
+        "kigali",
+        "republic of rwanda",
+        "République du Rwanda",
+        "repubulika y'u rwanda"
+      ]
+    },
+    {
+      "iso2": "SA",
+      "iso3": "SAU",
+      "flag": "🇸🇦",
+      "name_zh": "沙特阿拉伯",
+      "name_en": "Saudi Arabia",
+      "priority": 274,
+      "strong": [
+        "🇸🇦",
+        "沙特阿拉伯",
+        "السعودية",
+        "saudi arabia"
+      ],
+      "weak": [
+        "sa",
+        "ksa",
+        "sau",
+        "saudi",
+        "riyadh",
+        "kingdom of saudi arabia",
+        "Al-Mamlakah al-‘Arabiyyah as-Su‘ūdiyyah"
+      ]
+    },
+    {
+      "iso2": "SB",
+      "iso3": "SLB",
+      "flag": "🇸🇧",
+      "name_zh": "所罗门群岛",
+      "name_en": "Solomon Islands",
+      "priority": 275,
+      "strong": [
+        "🇸🇧",
+        "所罗门群岛",
+        "solomon islands"
+      ],
+      "weak": [
+        "sb",
+        "slb",
+        "sol",
+        "honiara"
+      ]
+    },
+    {
+      "iso2": "SC",
+      "iso3": "SYC",
+      "flag": "🇸🇨",
+      "name_zh": "塞舌尔",
+      "name_en": "Seychelles",
+      "priority": 276,
+      "strong": [
+        "塞舌尔",
+        "🇸🇨",
+        "sesel",
+        "seychelles"
+      ],
+      "weak": [
+        "sc",
+        "sey",
+        "syc",
+        "victoria",
+        "repiblik sesel",
+        "republic of seychelles",
+        "République des Seychelles"
+      ]
+    },
+    {
+      "iso2": "SD",
+      "iso3": "SDN",
+      "flag": "🇸🇩",
+      "name_zh": "苏丹",
+      "name_en": "Sudan",
+      "priority": 277,
+      "strong": [
+        "苏丹",
+        "🇸🇩",
+        "sudan",
+        "السودان"
+      ],
+      "weak": [
+        "sd",
+        "sdn",
+        "sud",
+        "khartoum",
+        "Jumhūrīyat as-Sūdān",
+        "republic of the sudan"
+      ]
+    },
+    {
+      "iso2": "SE",
+      "iso3": "SWE",
+      "flag": "🇸🇪",
+      "name_zh": "瑞典",
+      "name_en": "Sweden",
+      "priority": 278,
+      "strong": [
+        "瑞典",
+        "🇸🇪",
+        "sweden",
+        "sverige"
+      ],
+      "weak": [
+        "se",
+        "swe",
+        "stockholm",
+        "kingdom of sweden",
+        "konungariket sverige"
+      ]
+    },
+    {
+      "iso2": "SH",
+      "iso3": "SHN",
+      "flag": "🇸🇭",
+      "name_zh": "圣赫勒拿、阿森松和特里斯坦-达库尼亚",
+      "name_en": "Saint Helena, Ascension and Tristan da Cunha",
+      "priority": 279,
+      "strong": [
+        "🇸🇭",
+        "圣赫勒拿、阿森松和特里斯坦-达库尼亚",
+        "saint helena, ascension and tristan da cunha"
+      ],
+      "weak": [
+        "sh",
+        "shn",
+        "jamestown",
+        "saint helena",
+        "st. helena, ascension and tristan da cunha"
+      ]
+    },
+    {
+      "iso2": "SI",
+      "iso3": "SVN",
+      "flag": "🇸🇮",
+      "name_zh": "斯洛文尼亚",
+      "name_en": "Slovenia",
+      "priority": 280,
+      "strong": [
+        "🇸🇮",
+        "斯洛文尼亚",
+        "slovenia",
+        "slovenija"
+      ],
+      "weak": [
+        "si",
+        "slo",
+        "svn",
+        "ljubljana",
+        "republika slovenija",
+        "republic of slovenia"
+      ]
+    },
+    {
+      "iso2": "SJ",
+      "iso3": "SJM",
+      "flag": "🇸🇯",
+      "name_zh": "斯瓦尔巴和扬马延",
+      "name_en": "Svalbard and Jan Mayen",
+      "priority": 281,
+      "strong": [
+        "🇸🇯",
+        "斯瓦尔巴和扬马延",
+        "svalbard og jan mayen",
+        "svalbard and jan mayen"
+      ],
+      "weak": [
+        "sj",
+        "sjm",
+        "longyearbyen",
+        "svalbard and jan mayen islands"
+      ]
+    },
+    {
+      "iso2": "SK",
+      "iso3": "SVK",
+      "flag": "🇸🇰",
+      "name_zh": "斯洛伐克",
+      "name_en": "Slovakia",
+      "priority": 282,
+      "strong": [
+        "斯洛伐克",
+        "🇸🇰",
+        "slovakia",
+        "slovensko"
+      ],
+      "weak": [
+        "sk",
+        "svk",
+        "bratislava",
+        "slovak republic",
+        "Slovenská republika"
+      ]
+    },
+    {
+      "iso2": "SL",
+      "iso3": "SLE",
+      "flag": "🇸🇱",
+      "name_zh": "塞拉利昂",
+      "name_en": "Sierra Leone",
+      "priority": 283,
+      "strong": [
+        "塞拉利昂",
+        "🇸🇱",
+        "sierra leone"
+      ],
+      "weak": [
+        "sl",
+        "sle",
+        "freetown",
+        "republic of sierra leone"
+      ]
+    },
+    {
+      "iso2": "SM",
+      "iso3": "SMR",
+      "flag": "🇸🇲",
+      "name_zh": "圣马力诺",
+      "name_en": "San Marino",
+      "priority": 284,
+      "strong": [
+        "圣马力诺",
+        "🇸🇲",
+        "san marino"
+      ],
+      "weak": [
+        "sm",
+        "smr",
+        "city of san marino",
+        "republic of san marino",
+        "repubblica di san marino"
+      ]
+    },
+    {
+      "iso2": "SN",
+      "iso3": "SEN",
+      "flag": "🇸🇳",
+      "name_zh": "塞内加尔",
+      "name_en": "Senegal",
+      "priority": 285,
+      "strong": [
+        "塞内加尔",
+        "🇸🇳",
+        "Sénégal",
+        "senegal"
+      ],
+      "weak": [
+        "sn",
+        "sen",
+        "dakar",
+        "republic of senegal",
+        "République du Sénégal"
+      ]
+    },
+    {
+      "iso2": "SO",
+      "iso3": "SOM",
+      "flag": "🇸🇴",
+      "name_zh": "索马里",
+      "name_en": "Somalia",
+      "priority": 286,
+      "strong": [
+        "索马里",
+        "🇸🇴",
+        "somalia",
+        "الصومال",
+        "soomaaliya"
+      ],
+      "weak": [
+        "so",
+        "som",
+        "aṣ-Ṣūmāl",
+        "mogadishu",
+        "federal republic of somalia",
+        "Jumhūriyyat aṣ-Ṣūmāl al-Fiderāliyya",
+        "jamhuuriyadda federaalka soomaaliya"
+      ]
+    },
+    {
+      "iso2": "SR",
+      "iso3": "SUR",
+      "flag": "🇸🇷",
+      "name_zh": "苏里南",
+      "name_en": "Suriname",
+      "priority": 287,
+      "strong": [
+        "苏里南",
+        "🇸🇷",
+        "suriname"
+      ],
+      "weak": [
+        "sr",
+        "sur",
+        "sarnam",
+        "paramaribo",
+        "sranangron",
+        "republiek suriname",
+        "republic of suriname"
+      ]
+    },
+    {
+      "iso2": "SS",
+      "iso3": "SSD",
+      "flag": "🇸🇸",
+      "name_zh": "南苏丹",
+      "name_en": "South Sudan",
+      "priority": 288,
+      "strong": [
+        "南苏丹",
+        "🇸🇸",
+        "south sudan"
+      ],
+      "weak": [
+        "ss",
+        "ssd",
+        "juba"
+      ]
+    },
+    {
+      "iso2": "ST",
+      "iso3": "STP",
+      "flag": "🇸🇹",
+      "name_zh": "圣多美和普林西比",
+      "name_en": "São Tomé and Príncipe",
+      "priority": 289,
+      "strong": [
+        "🇸🇹",
+        "圣多美和普林西比",
+        "São Tomé e Príncipe",
+        "São Tomé and Príncipe"
+      ],
+      "weak": [
+        "st",
+        "stp",
+        "São Tomé",
+        "sao tome and principe",
+        "Democratic Republic of São Tomé and Príncipe",
+        "República Democrática de São Tomé e Príncipe"
+      ]
+    },
+    {
+      "iso2": "SV",
+      "iso3": "SLV",
+      "flag": "🇸🇻",
+      "name_zh": "萨尔瓦多",
+      "name_en": "El Salvador",
+      "priority": 290,
+      "strong": [
+        "萨尔瓦多",
+        "🇸🇻",
+        "el salvador"
+      ],
+      "weak": [
+        "sv",
+        "esa",
+        "slv",
+        "san salvador",
+        "republic of el salvador",
+        "República de El Salvador"
+      ]
+    },
+    {
+      "iso2": "SX",
+      "iso3": "SXM",
+      "flag": "🇸🇽",
+      "name_zh": "圣马丁岛",
+      "name_en": "Sint Maarten",
+      "priority": 291,
+      "strong": [
+        "圣马丁岛",
+        "🇸🇽",
+        "saint-martin",
+        "sint maarten"
+      ],
+      "weak": [
+        "sx",
+        "sxm",
+        "philipsburg",
+        "sint maarten (dutch part)"
+      ]
+    },
+    {
+      "iso2": "SY",
+      "iso3": "SYR",
+      "flag": "🇸🇾",
+      "name_zh": "叙利亚",
+      "name_en": "Syria",
+      "priority": 292,
+      "strong": [
+        "叙利亚",
+        "🇸🇾",
+        "syria",
+        "سوريا"
+      ],
+      "weak": [
+        "sy",
+        "syr",
+        "damascus",
+        "syrian arab republic",
+        "Al-Jumhūrīyah Al-ʻArabīyah As-Sūrīyah"
+      ]
+    },
+    {
+      "iso2": "SZ",
+      "iso3": "SWZ",
+      "flag": "🇸🇿",
+      "name_zh": "斯威士兰",
+      "name_en": "Eswatini",
+      "priority": 293,
+      "strong": [
+        "斯威士兰",
+        "🇸🇿",
+        "eswatini"
+      ],
+      "weak": [
+        "sz",
+        "swz",
+        "ngwane",
+        "lobamba",
+        "swatini",
+        "swaziland",
+        "weswatini",
+        "umbuso weswatini",
+        "kingdom of eswatini"
+      ]
+    },
+    {
+      "iso2": "TC",
+      "iso3": "TCA",
+      "flag": "🇹🇨",
+      "name_zh": "特克斯和凯科斯群岛",
+      "name_en": "Turks and Caicos Islands",
+      "priority": 294,
+      "strong": [
+        "🇹🇨",
+        "特克斯和凯科斯群岛",
+        "turks and caicos islands"
+      ],
+      "weak": [
+        "tc",
+        "tca",
+        "cockburn town"
+      ]
+    },
+    {
+      "iso2": "TD",
+      "iso3": "TCD",
+      "flag": "🇹🇩",
+      "name_zh": "乍得",
+      "name_en": "Chad",
+      "priority": 295,
+      "strong": [
+        "乍得",
+        "chad",
+        "تشاد",
+        "🇹🇩",
+        "tchad"
+      ],
+      "weak": [
+        "td",
+        "cha",
+        "tcd",
+        "n'djamena",
+        "republic of chad",
+        "République du Tchad"
+      ]
+    },
+    {
+      "iso2": "TF",
+      "iso3": "ATF",
+      "flag": "🇹🇫",
+      "name_zh": "法属南部和南极领地",
+      "name_en": "French Southern and Antarctic Lands",
+      "priority": 296,
+      "strong": [
+        "🇹🇫",
+        "法属南部和南极领地",
+        "french southern and antarctic lands",
+        "Terres australes et antarctiques françaises"
+      ],
+      "weak": [
+        "tf",
+        "atf",
+        "Port-aux-Français",
+        "french southern territories"
+      ]
+    },
+    {
+      "iso2": "TG",
+      "iso3": "TGO",
+      "flag": "🇹🇬",
+      "name_zh": "多哥",
+      "name_en": "Togo",
+      "priority": 297,
+      "strong": [
+        "多哥",
+        "togo",
+        "🇹🇬"
+      ],
+      "weak": [
+        "tg",
+        "tgo",
+        "tog",
+        "Lomé",
+        "togolese",
+        "togolese republic",
+        "République Togolaise"
+      ]
+    },
+    {
+      "iso2": "TJ",
+      "iso3": "TJK",
+      "flag": "🇹🇯",
+      "name_zh": "塔吉克斯坦",
+      "name_en": "Tajikistan",
+      "priority": 298,
+      "strong": [
+        "🇹🇯",
+        "塔吉克斯坦",
+        "tajikistan",
+        "Тоҷикистон",
+        "Таджикистан"
+      ],
+      "weak": [
+        "tj",
+        "tjk",
+        "dushanbe",
+        "Toçikiston",
+        "Ҷумҳурии Тоҷикистон",
+        "Çumhuriyi Toçikiston",
+        "republic of tajikistan"
+      ]
+    },
+    {
+      "iso2": "TK",
+      "iso3": "TKL",
+      "flag": "🇹🇰",
+      "name_zh": "托克劳",
+      "name_en": "Tokelau",
+      "priority": 299,
+      "strong": [
+        "托克劳",
+        "🇹🇰",
+        "tokelau"
+      ],
+      "weak": [
+        "tk",
+        "tkl",
+        "fakaofo"
+      ]
+    },
+    {
+      "iso2": "TL",
+      "iso3": "TLS",
+      "flag": "🇹🇱",
+      "name_zh": "东帝汶",
+      "name_en": "Timor-Leste",
+      "priority": 300,
+      "strong": [
+        "东帝汶",
+        "🇹🇱",
+        "Timór-Leste",
+        "timor-leste"
+      ],
+      "weak": [
+        "tl",
+        "tls",
+        "dili",
+        "timor",
+        "east timor",
+        "timor lorosae",
+        "Timór Lorosa'e",
+        "Repúblika Demokrátika Timór-Leste",
+        "democratic republic of timor-leste",
+        "República Democrática de Timor-Leste"
+      ]
+    },
+    {
+      "iso2": "TM",
+      "iso3": "TKM",
+      "flag": "🇹🇲",
+      "name_zh": "土库曼斯坦",
+      "name_en": "Turkmenistan",
+      "priority": 301,
+      "strong": [
+        "🇹🇲",
+        "土库曼斯坦",
+        "Туркмения",
+        "Türkmenistan",
+        "turkmenistan"
+      ],
+      "weak": [
+        "tm",
+        "tkm",
+        "ashgabat"
+      ]
+    },
+    {
+      "iso2": "TN",
+      "iso3": "TUN",
+      "flag": "🇹🇳",
+      "name_zh": "突尼斯",
+      "name_en": "Tunisia",
+      "priority": 302,
+      "strong": [
+        "突尼斯",
+        "تونس",
+        "🇹🇳",
+        "tunisia"
+      ],
+      "weak": [
+        "tn",
+        "tun",
+        "tunis",
+        "republic of tunisia",
+        "al-Jumhūriyyah at-Tūnisiyyah"
+      ]
+    },
+    {
+      "iso2": "TO",
+      "iso3": "TON",
+      "flag": "🇹🇴",
+      "name_zh": "汤加",
+      "name_en": "Tonga",
+      "priority": 303,
+      "strong": [
+        "汤加",
+        "🇹🇴",
+        "tonga"
+      ],
+      "weak": [
+        "to",
+        "tga",
+        "ton",
+        "nuku'alofa"
+      ]
+    },
+    {
+      "iso2": "TT",
+      "iso3": "TTO",
+      "flag": "🇹🇹",
+      "name_zh": "特立尼达和多巴哥",
+      "name_en": "Trinidad and Tobago",
+      "priority": 304,
+      "strong": [
+        "🇹🇹",
+        "特立尼达和多巴哥",
+        "trinidad and tobago"
+      ],
+      "weak": [
+        "tt",
+        "tto",
+        "port of spain",
+        "republic of trinidad and tobago"
+      ]
+    },
+    {
+      "iso2": "TV",
+      "iso3": "TUV",
+      "flag": "🇹🇻",
+      "name_zh": "图瓦卢",
+      "name_en": "Tuvalu",
+      "priority": 305,
+      "strong": [
+        "图瓦卢",
+        "🇹🇻",
+        "tuvalu"
+      ],
+      "weak": [
+        "tv",
+        "tuv",
+        "funafuti"
+      ]
+    },
+    {
+      "iso2": "TZ",
+      "iso3": "TZA",
+      "flag": "🇹🇿",
+      "name_zh": "坦桑尼亚",
+      "name_en": "Tanzania",
+      "priority": 306,
+      "strong": [
+        "坦桑尼亚",
+        "🇹🇿",
+        "tanzania"
+      ],
+      "weak": [
+        "tz",
+        "tan",
+        "tza",
+        "dodoma",
+        "united republic of tanzania",
+        "tanzania, united republic of",
+        "jamhuri ya muungano wa tanzania"
+      ]
+    },
+    {
+      "iso2": "UA",
+      "iso3": "UKR",
+      "flag": "🇺🇦",
+      "name_zh": "乌克兰",
+      "name_en": "Ukraine",
+      "priority": 307,
+      "strong": [
+        "乌克兰",
+        "🇺🇦",
+        "ukraine",
+        "Україна"
+      ],
+      "weak": [
+        "ua",
+        "ukr",
+        "kyiv",
+        "ukrayina"
+      ]
+    },
+    {
+      "iso2": "UG",
+      "iso3": "UGA",
+      "flag": "🇺🇬",
+      "name_zh": "乌干达",
+      "name_en": "Uganda",
+      "priority": 308,
+      "strong": [
+        "乌干达",
+        "🇺🇬",
+        "uganda"
+      ],
+      "weak": [
+        "ug",
+        "uga",
+        "kampala",
+        "jamhuri ya uganda",
+        "republic of uganda"
+      ]
+    },
+    {
+      "iso2": "UM",
+      "iso3": "UMI",
+      "flag": "🇺🇲",
+      "name_zh": "美国本土外小岛屿",
+      "name_en": "United States Minor Outlying Islands",
+      "priority": 309,
+      "strong": [
+        "🇺🇲",
+        "美国本土外小岛屿",
+        "united states minor outlying islands"
+      ],
+      "weak": [
+        "um",
+        "umi"
+      ]
+    },
+    {
+      "iso2": "UY",
+      "iso3": "URY",
+      "flag": "🇺🇾",
+      "name_zh": "乌拉圭",
+      "name_en": "Uruguay",
+      "priority": 310,
+      "strong": [
+        "乌拉圭",
+        "🇺🇾",
+        "uruguay"
+      ],
+      "weak": [
+        "uy",
+        "uru",
+        "ury",
+        "montevideo",
+        "oriental republic of uruguay",
+        "República Oriental del Uruguay"
+      ]
+    },
+    {
+      "iso2": "UZ",
+      "iso3": "UZB",
+      "flag": "🇺🇿",
+      "name_zh": "乌兹别克斯坦",
+      "name_en": "Uzbekistan",
+      "priority": 311,
+      "strong": [
+        "🇺🇿",
+        "乌兹别克斯坦",
+        "uzbekistan",
+        "Узбекистан",
+        "O‘zbekiston"
+      ],
+      "weak": [
+        "uz",
+        "uzb",
+        "tashkent",
+        "republic of uzbekistan",
+        "Ўзбекистон Республикаси",
+        "O‘zbekiston Respublikasi"
+      ]
+    },
+    {
+      "iso2": "VA",
+      "iso3": "VAT",
+      "flag": "🇻🇦",
+      "name_zh": "梵蒂冈",
+      "name_en": "Vatican City",
+      "priority": 312,
+      "strong": [
+        "梵蒂冈",
+        "🇻🇦",
+        "Vaticanæ",
+        "vaticano",
+        "vatican city"
+      ],
+      "weak": [
+        "va",
+        "vat",
+        "vatican",
+        "vatican city state",
+        "holy see (vatican city state)",
+        "Stato della Città del Vaticano"
+      ]
+    },
+    {
+      "iso2": "VC",
+      "iso3": "VCT",
+      "flag": "🇻🇨",
+      "name_zh": "圣文森特和格林纳丁斯",
+      "name_en": "Saint Vincent and the Grenadines",
+      "priority": 313,
+      "strong": [
+        "🇻🇨",
+        "圣文森特和格林纳丁斯",
+        "saint vincent and the grenadines"
+      ],
+      "weak": [
+        "vc",
+        "vct",
+        "vin",
+        "kingstown"
+      ]
+    },
+    {
+      "iso2": "VE",
+      "iso3": "VEN",
+      "flag": "🇻🇪",
+      "name_zh": "委内瑞拉",
+      "name_en": "Venezuela",
+      "priority": 314,
+      "strong": [
+        "委内瑞拉",
+        "🇻🇪",
+        "venezuela"
+      ],
+      "weak": [
+        "ve",
+        "ven",
+        "caracas",
+        "bolivarian republic of venezuela",
+        "venezuela, bolivarian republic of",
+        "República Bolivariana de Venezuela"
+      ]
+    },
+    {
+      "iso2": "VG",
+      "iso3": "VGB",
+      "flag": "🇻🇬",
+      "name_zh": "英属维尔京群岛",
+      "name_en": "British Virgin Islands",
+      "priority": 315,
+      "strong": [
+        "🇻🇬",
+        "英属维尔京群岛",
+        "british virgin islands"
+      ],
+      "weak": [
+        "vg",
+        "ivb",
+        "vgb",
+        "road town",
+        "virgin islands, british"
+      ]
+    },
+    {
+      "iso2": "VI",
+      "iso3": "VIR",
+      "flag": "🇻🇮",
+      "name_zh": "美属维尔京群岛",
+      "name_en": "United States Virgin Islands",
+      "priority": 316,
+      "strong": [
+        "🇻🇮",
+        "美属维尔京群岛",
+        "united states virgin islands"
+      ],
+      "weak": [
+        "vi",
+        "isv",
+        "vir",
+        "charlotte amalie",
+        "virgin islands, u.s."
+      ]
+    },
+    {
+      "iso2": "VU",
+      "iso3": "VUT",
+      "flag": "🇻🇺",
+      "name_zh": "瓦努阿图",
+      "name_en": "Vanuatu",
+      "priority": 317,
+      "strong": [
+        "瓦努阿图",
+        "🇻🇺",
+        "vanuatu"
+      ],
+      "weak": [
+        "vu",
+        "van",
+        "vut",
+        "port vila",
+        "republic of vanuatu",
+        "République de Vanuatu",
+        "ripablik blong vanuatu"
+      ]
+    },
+    {
+      "iso2": "WF",
+      "iso3": "WLF",
+      "flag": "🇼🇫",
+      "name_zh": "瓦利斯和富图纳群岛",
+      "name_en": "Wallis and Futuna",
+      "priority": 318,
+      "strong": [
+        "🇼🇫",
+        "瓦利斯和富图纳群岛",
+        "wallis et futuna",
+        "wallis and futuna"
+      ],
+      "weak": [
+        "wf",
+        "wlf",
+        "mata-utu",
+        "Territoire des îles Wallis et Futuna",
+        "territory of the wallis and futuna islands"
+      ]
+    },
+    {
+      "iso2": "WS",
+      "iso3": "WSM",
+      "flag": "🇼🇸",
+      "name_zh": "萨摩亚",
+      "name_en": "Samoa",
+      "priority": 319,
+      "strong": [
+        "萨摩亚",
+        "🇼🇸",
+        "Sāmoa",
+        "samoa"
+      ],
+      "weak": [
+        "ws",
+        "sam",
+        "wsm",
+        "apia",
+        "independent state of samoa",
+        "Malo Saʻoloto Tutoʻatasi o Sāmoa"
+      ]
+    },
+    {
+      "iso2": "XK",
+      "iso3": "UNK",
+      "flag": "🇽🇰",
+      "name_zh": "科索沃",
+      "name_en": "Kosovo",
+      "priority": 320,
+      "strong": [
+        "科索沃",
+        "🇽🇰",
+        "kosova",
+        "kosovo",
+        "Косово"
+      ],
+      "weak": [
+        "xk",
+        "kos",
+        "unk",
+        "pristina",
+        "Република Косово"
+      ]
+    },
+    {
+      "iso2": "YE",
+      "iso3": "YEM",
+      "flag": "🇾🇪",
+      "name_zh": "也门",
+      "name_en": "Yemen",
+      "priority": 321,
+      "strong": [
+        "也门",
+        "🇾🇪",
+        "yemen",
+        "اليمن"
+      ],
+      "weak": [
+        "ye",
+        "yem",
+        "sana'a",
+        "yemeni republic",
+        "al-Jumhūriyyah al-Yamaniyyah"
+      ]
+    },
+    {
+      "iso2": "YT",
+      "iso3": "MYT",
+      "flag": "🇾🇹",
+      "name_zh": "马约特",
+      "name_en": "Mayotte",
+      "priority": 322,
+      "strong": [
+        "马约特",
+        "🇾🇹",
+        "mayotte"
+      ],
+      "weak": [
+        "yt",
+        "myt",
+        "mamoudzou",
+        "department of mayotte",
+        "Département de Mayotte"
+      ]
+    },
+    {
+      "iso2": "ZA",
+      "iso3": "ZAF",
+      "flag": "🇿🇦",
+      "name_zh": "南非",
+      "name_en": "South Africa",
+      "priority": 323,
+      "strong": [
+        "南非",
+        "🇿🇦",
+        "afrika borwa",
+        "afrika-borwa",
+        "south africa",
+        "aforika borwa",
+        "afrika dzonga",
+        "sewula afrika",
+        "mzantsi afrika",
+        "ningizimu afrika",
+        "afurika tshipembe"
+      ],
+      "weak": [
+        "za",
+        "rsa",
+        "zaf",
+        "pretoria",
+        "cape town",
+        "suid-afrika",
+        "bloemfontein",
+        "republic of south africa"
+      ]
+    },
+    {
+      "iso2": "ZM",
+      "iso3": "ZMB",
+      "flag": "🇿🇲",
+      "name_zh": "赞比亚",
+      "name_en": "Zambia",
+      "priority": 324,
+      "strong": [
+        "赞比亚",
+        "🇿🇲",
+        "zambia"
+      ],
+      "weak": [
+        "zm",
+        "zam",
+        "zmb",
+        "lusaka",
+        "republic of zambia"
+      ]
+    },
+    {
+      "iso2": "ZW",
+      "iso3": "ZWE",
+      "flag": "🇿🇼",
+      "name_zh": "津巴布韦",
+      "name_en": "Zimbabwe",
+      "priority": 325,
+      "strong": [
+        "津巴布韦",
+        "🇿🇼",
+        "zimbabwe"
+      ],
+      "weak": [
+        "zw",
+        "zim",
+        "zwe",
+        "harare",
+        "republic of zimbabwe"
+      ]
+    }
+  ],
+  "non_region_group_hints": [
+    "节点选择",
+    "自动选择",
+    "手动切换",
+    "手动选择",
+    "全球直连",
+    "直连",
+    "全球拦截",
+    "拦截",
+    "应用净化",
+    "净化",
+    "漏网之鱼",
+    "广告",
+    "视频",
+    "媒体",
+    "流媒体",
+    "影视",
+    "音乐",
+    "奈飞",
+    "油管",
+    "电报",
+    "谷歌",
+    "微软",
+    "苹果",
+    "解锁",
+    "直播",
+    "游戏",
+    "迪士尼",
+    "哔哩",
+    "抖音",
+    "openai",
+    "youtube",
+    "netflix",
+    "disney",
+    "tiktok",
+    "emby",
+    "spotify",
+    "telegram",
+    "google",
+    "apple",
+    "microsoft",
+    "paypal",
+    "github",
+    "claude",
+    "chatgpt",
+    "bilibili",
+    "game",
+    "media",
+    "video",
+    "music",
+    "stream",
+    "unlock",
+    "adblock",
+    "direct",
+    "reject",
+    "其他节点",
+    "兜底",
+    "=ai",
+    "AI服务",
+    "AI 服务",
+    "人工智能"
+  ]
+}

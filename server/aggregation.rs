@@ -21,6 +21,7 @@ use crate::db::{now_ms, GuardDatabase};
 use crate::models::{
     MAX_AGG_REFRESH_MINUTES, MIN_AGG_REFRESH_MINUTES, SubscriptionUserInfo,
 };
+use crate::net_guard::{OutboundClient, OutboundPolicy};
 use crate::nodes::parse_subscription_nodes;
 use crate::parser::{decode_base64_loose, parse_subscription_userinfo};
 
@@ -47,61 +48,17 @@ const INFO_NODE_TOKENS: &[&str] = &[
     "官网地址",
 ];
 
-const REGION_GROUPS: &[(&str, &[&str])] = &[
-    (
-        "🇭🇰 香港",
-        &["香港", "🇭🇰", "hong kong", "hongkong", "hk"],
-    ),
-    (
-        "🇹🇼 台湾",
-        &["台湾", "台灣", "🇹🇼", "taiwan", "tw"],
-    ),
-    (
-        "🇯🇵 日本",
-        &["日本", "🇯🇵", "japan", "东京", "大阪", "tokyo", "osaka", "jp"],
-    ),
-    (
-        "🇸🇬 新加坡",
-        &["新加坡", "狮城", "🇸🇬", "singapore", "sg"],
-    ),
-    (
-        "🇺🇸 美国",
-        &[
-            "美国",
-            "美國",
-            "🇺🇸",
-            "united states",
-            "usa",
-            "洛杉矶",
-            "圣何塞",
-            "纽约",
-            "西雅图",
-            "达拉斯",
-            "us",
-        ],
-    ),
-    (
-        "🇰🇷 韩国",
-        &["韩国", "韓國", "🇰🇷", "korea", "seoul", "首尔", "kr"],
-    ),
-    (
-        "🇬🇧 英国",
-        &[
-            "英国",
-            "英國",
-            "🇬🇧",
-            "united kingdom",
-            "britain",
-            "london",
-            "伦敦",
-            "uk",
-            "gb",
-        ],
-    ),
-    (
-        "🇩🇪 德国",
-        &["德国", "德國", "🇩🇪", "germany", "frankfurt", "法兰克福", "de"],
-    ),
+/// Aggregation keeps its compact legacy group layout; the shared lexicon in
+/// `crate::regions` performs the actual country recognition.
+const AGG_REGION_GROUPS: &[(&str, &str)] = &[
+    ("HK", "🇭🇰 香港"),
+    ("TW", "🇹🇼 台湾"),
+    ("JP", "🇯🇵 日本"),
+    ("SG", "🇸🇬 新加坡"),
+    ("US", "🇺🇸 美国"),
+    ("KR", "🇰🇷 韩国"),
+    ("GB", "🇬🇧 英国"),
+    ("DE", "🇩🇪 德国"),
 ];
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -754,24 +711,26 @@ fn sanitize_keywords(raw: Option<&str>) -> Result<String, String> {
         .join("\n"))
 }
 
-fn validate_source_url(raw: &str) -> Result<String, String> {
+fn validate_source_url(raw: &str, policy: OutboundPolicy) -> Result<String, String> {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
-        return Err("请填写订阅地址".into());
+        return Err("请填写订阅链接".into());
     }
     if trimmed.len() > 2048 {
-        return Err("订阅地址最多 2048 个字符".into());
+        return Err("订阅链接最多 2048 个字符".into());
     }
     if trimmed.chars().any(|ch| ch.is_control() || ch.is_whitespace()) {
-        return Err("订阅地址不能包含空白或控制字符".into());
+        return Err("订阅链接不能包含空白或控制字符".into());
     }
-    let parsed = Url::parse(trimmed).map_err(|_| "订阅地址格式不正确".to_string())?;
+    let parsed = Url::parse(trimmed).map_err(|_| "订阅链接格式不正确".to_string())?;
     if !matches!(parsed.scheme(), "http" | "https") {
-        return Err("订阅地址仅支持 http 或 https".into());
+        return Err("订阅链接仅支持 http 或 https".into());
     }
     if parsed.host_str().unwrap_or("").trim().is_empty() {
-        return Err("订阅地址缺少主机名".into());
+        return Err("订阅链接缺少主机名".into());
     }
+    crate::net_guard::validate_url_syntax(&parsed, policy)
+        .map_err(|err| err.message().to_string())?;
     Ok(trimmed.to_string())
 }
 
@@ -839,29 +798,26 @@ struct FetchedSource {
     userinfo: Option<SubscriptionUserInfo>,
 }
 
-fn fetch_client() -> Result<&'static reqwest::Client, String> {
-    static CLIENT: OnceLock<Result<reqwest::Client, String>> = OnceLock::new();
-    CLIENT
-        .get_or_init(|| {
-            reqwest::Client::builder()
-                .redirect(reqwest::redirect::Policy::limited(5))
-                .timeout(Duration::from_secs(FETCH_TIMEOUT_SECS))
-                .build()
-                .map_err(|err| format!("创建订阅请求客户端失败：{err}"))
-        })
-        .as_ref()
-        .map_err(Clone::clone)
-}
-
-async fn fetch_source_remote(source: &AggSourceRow) -> Result<FetchedSource, String> {
-    let client = fetch_client()?;
+async fn fetch_source_remote(
+    source: &AggSourceRow,
+    outbound: &OutboundClient,
+) -> Result<FetchedSource, String> {
+    let url = outbound
+        .validate_target(&source.url)
+        .map_err(|err| err.message().to_string())?;
+    outbound
+        .check_resolved(&url)
+        .await
+        .map_err(|err| err.message().to_string())?;
     let user_agent = if source.user_agent.trim().is_empty() {
         DEFAULT_SOURCE_UA
     } else {
         source.user_agent.trim()
     };
-    let response = client
-        .get(&source.url)
+    let response = outbound
+        .get(&url)
+        .map_err(|err| err.message().to_string())?
+        .timeout(Duration::from_secs(FETCH_TIMEOUT_SECS))
         .header(reqwest::header::USER_AGENT, user_agent)
         .header(reqwest::header::ACCEPT, "*/*")
         .send()
@@ -870,7 +826,7 @@ async fn fetch_source_remote(source: &AggSourceRow) -> Result<FetchedSource, Str
             if err.is_timeout() {
                 "订阅请求超时".to_string()
             } else {
-                format!("订阅请求失败：{err}")
+                format!("订阅请求失败：{err}", err = err.without_url())
             }
         })?;
     let status = response.status();
@@ -932,7 +888,7 @@ async fn refresh_source_inner(
     source: &AggSourceRow,
 ) -> Result<AggSourceRow, String> {
     let now = now_ms();
-    match fetch_source_remote(source).await {
+    match fetch_source_remote(source, &state.outbound).await {
         Ok(fetched) => state
             .db
             .with_conn(|conn| {
@@ -986,43 +942,15 @@ fn node_passes_filters(name: &str, include: &[String], exclude: &[String]) -> bo
     true
 }
 
-fn name_has_ascii_token(haystack: &str, token: &str) -> bool {
-    if token.is_empty() {
-        return false;
-    }
-    if !token.is_ascii() {
-        return haystack.contains(token);
-    }
-    let bytes = haystack.as_bytes();
-    let token_bytes = token.as_bytes();
-    let mut start = 0usize;
-    while let Some(found) = haystack[start..].find(token) {
-        let index = start + found;
-        let end = index + token_bytes.len();
-        let before_ok = index == 0 || !bytes[index - 1].is_ascii_alphabetic();
-        let after_ok = end >= bytes.len() || !bytes[end].is_ascii_alphabetic();
-        if before_ok && after_ok {
-            return true;
-        }
-        start = index + 1;
-        if start >= haystack.len() {
-            break;
-        }
-    }
-    false
-}
-
 fn classify_region(name: &str) -> &'static str {
-    let lower = lower_if_needed(name);
-    for (contact, tokens) in REGION_GROUPS {
-        if tokens
-            .iter()
-            .any(|token| name_has_ascii_token(&lower, token))
-        {
-            return contact;
-        }
-    }
-    "🌐 其他节点"
+    crate::regions::classify_name(name)
+        .and_then(|matched| {
+            AGG_REGION_GROUPS
+                .iter()
+                .find(|(iso2, _)| *iso2 == matched.region.iso2)
+                .map(|(_, label)| *label)
+        })
+        .unwrap_or("🌐 其他节点")
 }
 
 fn sanitize_node_name(raw: &str) -> String {
@@ -1807,7 +1735,7 @@ fn build_profile(profile: &AggProfileRow, sources: &[AggSourceRow]) -> BuiltProf
         region_map.entry(region).or_default().push(name.clone());
     }
     let mut region_groups = Vec::new();
-    for (region, _) in REGION_GROUPS {
+    for (_, region) in AGG_REGION_GROUPS {
         if let Some(names) = region_map.remove(*region) {
             region_groups.push(((*region).to_string(), names));
         }
@@ -2197,9 +2125,9 @@ pub async fn create_source_handler(
     }
     let raw_url = match input.url {
         Some(value) => value,
-        None => return api_error(StatusCode::BAD_REQUEST, "请填写订阅地址"),
+        None => return api_error(StatusCode::BAD_REQUEST, "请填写订阅链接"),
     };
-    let url = match validate_source_url(&raw_url) {
+    let url = match validate_source_url(&raw_url, state.outbound.policy()) {
         Ok(value) => value,
         Err(message) => return api_error(StatusCode::BAD_REQUEST, &message),
     };
@@ -2283,7 +2211,7 @@ pub async fn update_source_handler(
     }
     let mut url_changed = false;
     if let Some(raw_url) = input.url.as_deref() {
-        match validate_source_url(raw_url) {
+        match validate_source_url(raw_url, state.outbound.policy()) {
             Ok(value) => {
                 url_changed = value != current.url;
                 next.url = value;
@@ -3021,7 +2949,8 @@ Connection: close
         });
         let mut source = source_with_nodes(1, "远程测试", vec![]);
         source.url = format!("http://{addr}/sub");
-        let fetched = fetch_source_remote(&source).await.unwrap();
+        let outbound = OutboundClient::new(OutboundPolicy::AllowPrivate, None).unwrap();
+        let fetched = fetch_source_remote(&source, &outbound).await.unwrap();
         assert_eq!(fetched.format, "clash");
         assert_eq!(fetched.nodes.len(), 1);
         assert_eq!(fetched.nodes[0].name, "香港 01");

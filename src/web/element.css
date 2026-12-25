@@ -288,32 +288,40 @@ html.dark {
 }
 .el-scrollbar__bar.is-vertical {
   width: var(--st-scrollbar-size);
-  top: 2px;
-  right: 2px;
-  bottom: 2px;
+  top: 0;
+  right: 0;
+  bottom: 0;
 }
 .el-scrollbar__bar.is-horizontal {
   height: var(--st-scrollbar-size);
-  right: 2px;
-  bottom: 2px;
-  left: 2px;
+  right: 0;
+  bottom: 0;
+  left: 0;
 }
 .el-scrollbar__thumb {
+  box-sizing: border-box;
+  border: 2px solid transparent;
   border-radius: var(--st-scrollbar-radius);
   background: var(--st-scrollbar-thumb);
+  background-clip: padding-box;
   opacity: 1;
   pointer-events: auto;
   transition: background-color var(--st-t-fast) var(--st-ease);
 }
 .el-scrollbar__thumb:active {
-  background: var(--st-scrollbar-thumb-hover);
+  background-color: var(--st-scrollbar-thumb-hover);
   opacity: 1;
 }
 @media (hover: hover) and (pointer: fine) {
   .el-scrollbar__thumb:hover {
-    background: var(--st-scrollbar-thumb-hover);
+    background-color: var(--st-scrollbar-thumb-hover);
     opacity: 1;
   }
+}
+
+/* 弹出层统一无箭头，所有下拉与气泡弹层保持圆角卡片样式 */
+.el-popper .el-popper__arrow {
+  display: none !important;
 }
 
 /* Element Plus table */
@@ -351,6 +359,7 @@ html.dark {
   font-size: 11px;
   font-weight: 650;
   letter-spacing: 0.02em;
+  user-select: none;
 }
 .st-data-table .el-table td.el-table__cell {
   padding: 9px 0;
@@ -379,7 +388,7 @@ html.dark {
   line-height: normal;
 }
 
-/* 列宽拖拽：保留 Element Plus 拖拽逻辑，但隐藏纵向网格线 */
+/* 表格边框：隐藏纵向网格线 */
 .st-data-table .el-table.el-table--border::before,
 .st-data-table .el-table.el-table--border::after,
 .st-data-table .el-table.el-table--border .el-table__inner-wrapper::after {
@@ -387,25 +396,6 @@ html.dark {
 }
 .st-data-table .el-table.el-table--border .el-table__cell {
   border-right: 0;
-}
-.st-data-table .el-table.el-table--border th.el-table__cell {
-  position: relative;
-}
-.st-data-table .el-table.el-table--border th.el-table__cell::after {
-  content: "";
-  position: absolute;
-  top: 9px;
-  right: 0;
-  bottom: 9px;
-  width: 2px;
-  border-radius: 999px;
-  background: var(--st-line-2);
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity var(--st-t-fast) var(--st-ease);
-}
-.st-data-table .el-table.el-table--border th.el-table__cell:hover::after {
-  opacity: 0.9;
 }
 .st-data-table .el-table .cell .el-tag.st-pill {
   flex: none;
@@ -1057,18 +1047,45 @@ html.dark {
   color: var(--st-brand-text);
 }
 
-/* Message toast */
+/* Message toast：长文案自动换行，图标与关闭按钮顶部对齐 */
 .el-message.st-el-message {
   --el-message-bg-color: var(--st-bg);
+  box-sizing: border-box;
+  width: max-content;
+  min-width: 0;
+  max-width: min(480px, calc(100vw - 32px));
+  align-items: flex-start;
+  gap: 9px;
+  padding: 11px 14px;
   border-color: var(--st-line);
   border-radius: var(--st-r-md);
   background-color: var(--st-bg);
   box-shadow: var(--st-shadow-3);
 }
 .el-message.st-el-message .el-message__content {
+  flex: 1 1 auto;
+  min-width: 0;
   color: var(--st-ink);
-  font-size: 12px;
-  line-height: 1.45;
+  font-size: 12.5px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  white-space: normal;
+  word-break: break-word;
+}
+.el-message.st-el-message .el-message__icon,
+.el-message.st-el-message .el-message__closeBtn {
+  flex: none;
+  margin-top: 2px;
+}
+.el-message.st-el-message .el-message__icon {
+  font-size: 16px;
+}
+.el-message.st-el-message .el-message__closeBtn {
+  color: var(--st-ink-3);
+  font-size: 15px;
+}
+.el-message.st-el-message .el-message__closeBtn:hover {
+  color: var(--st-ink);
 }
 .st-toast-action-row {
   display: inline-flex;
@@ -1081,37 +1098,6 @@ html.dark {
 }
 
 /* Topbar buttons */
-.el-button.st-topbar-status {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 28px;
-  padding: 0 8px;
-  margin-left: 0;
-  border: 1px solid var(--st-line);
-  border-radius: var(--st-r-sm);
-  background: transparent;
-  color: var(--st-ink-2);
-  box-shadow: none;
-  font-size: 11.5px;
-  font-weight: 500;
-  cursor: pointer;
-  transition:
-    background-color var(--st-t-fast) var(--st-ease),
-    color var(--st-t-fast) var(--st-ease);
-}
-.el-button.st-topbar-status > span {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
-@media (hover: hover) and (pointer: fine) {
-  .el-button.st-topbar-status:hover,
-  .el-button.st-topbar-status:focus {
-    background: var(--st-bg-soft);
-    color: var(--st-ink);
-  }
-}
 @media (hover: hover) and (pointer: fine) {
   .el-button.st-el-icon-btn.st-topbar-logout:hover,
   .el-button.st-el-icon-btn.st-topbar-logout:focus {
@@ -1280,29 +1266,7 @@ html.dark {
   box-shadow: var(--st-shadow-3);
 }
 
-/* Version badge and step index */
-.el-tag.st-version-pill {
-  align-self: center;
-  flex: 0 1 auto;
-  max-width: 100%;
-  height: 16px;
-  overflow: hidden;
-  padding: 0 4px;
-  border: 1px solid var(--st-line);
-  border-radius: 4px;
-  background: var(--st-bg-soft);
-  color: var(--st-ink-3);
-  font-family: var(--st-font-mono);
-  font-size: 11px;
-  font-weight: 400;
-  line-height: 1.45;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.el-tag.st-version-pill .el-tag__content {
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
+/* Step index */
 .el-tag.st-pill.pill-index {
   justify-content: center;
   width: 18px;
@@ -1574,4 +1538,85 @@ html.dark {
 .el-textarea.st-field-invalid .el-textarea__inner:focus,
 .st-textarea.st-field-invalid .el-textarea__inner:focus {
   box-shadow: 0 0 0 1px var(--st-danger) inset, 0 0 0 2px var(--st-danger-soft);
+}
+
+/* ---------------------------------------------------------------------------
+   不可选中：交互控件、导航、标签与纯展示性界面元素不参与文本选择；
+   输入框、业务数据与可复制文本保持可选
+   --------------------------------------------------------------------------- */
+.el-button,
+.el-switch,
+.el-checkbox,
+.el-radio,
+.el-segmented,
+.el-pagination,
+.el-tag,
+.el-select__wrapper,
+.el-select-dropdown__item,
+.el-select-group__title,
+.el-input-number__decrease,
+.el-input-number__increase,
+.el-dialog__headerbtn,
+.el-dialog__header,
+.el-dialog__footer,
+.el-message,
+.el-notification,
+.el-upload,
+.el-upload-dragger,
+.st-root button,
+.st-root [role="button"],
+.st-root [role="switch"],
+.st-root [role="tab"],
+.st-root [role="checkbox"],
+.st-root [role="radio"],
+.st-root [role="menuitem"],
+.st-root [role="option"],
+.st-root [role="combobox"],
+.st-root [role="separator"],
+.st-root label,
+.st-root svg,
+.st-sidebar,
+.st-mobile-drawer,
+.st-topbar,
+.st-boot,
+.st-nav-item,
+.st-nav-group-head,
+.st-version-entry,
+.st-head-icon,
+.st-pill,
+.st-label,
+.st-el-icon-btn,
+.st-state-switch,
+.st-service-card,
+.st-service-chip,
+.st-status-dot,
+.st-table-footer,
+.st-pagination,
+.st-select-trigger,
+.st-select-item,
+.st-seg,
+.st-checkbox,
+.st-switch,
+.st-more-settings-head,
+.st-settings-section-head,
+.st-rc-panel-head,
+.st-rc-panel-actions,
+.st-rc-item-actions,
+.st-rc-default-banner,
+.st-dialog-head,
+.st-dialog-foot,
+.st-page-actions,
+.st-version-link {
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+/* 表单输入与可编辑区域必须保持文本可选 */
+.st-root input,
+.st-root textarea,
+.st-root select,
+.el-input__inner,
+.el-textarea__inner {
+  -webkit-user-select: text;
+  user-select: text;
 }

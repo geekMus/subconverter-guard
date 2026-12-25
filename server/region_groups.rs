@@ -1,35 +1,6 @@
-use std::sync::OnceLock;
-
-use serde::Deserialize;
 use serde_yaml::{Mapping, Value};
 
-/// Region matching data is kept in a separate JSON file so the project's
-/// backend i18n scanner does not treat matching tokens as UI copy.
-#[derive(Debug, Clone, Deserialize)]
-struct RegionDef {
-    id: String,
-    flag: String,
-    name_zh: String,
-    tokens: Vec<String>,
-}
-
-#[derive(Debug, Clone, Default, Deserialize)]
-struct RegionGroupData {
-    #[serde(default)]
-    regions: Vec<RegionDef>,
-    #[serde(default)]
-    non_region_group_hints: Vec<String>,
-    #[serde(default)]
-    new_group_suffix: String,
-}
-
-fn region_data() -> &'static RegionGroupData {
-    static DATA: OnceLock<RegionGroupData> = OnceLock::new();
-    DATA.get_or_init(|| {
-        serde_json::from_str(include_str!("region_groups.json"))
-            .unwrap_or_else(|_| RegionGroupData::default())
-    })
-}
+use crate::regions::{self, RegionDef};
 
 const DYNAMIC_GROUP_KEYS: &[&str] = &[
     "use",
@@ -40,17 +11,17 @@ const DYNAMIC_GROUP_KEYS: &[&str] = &[
     "include-all-providers",
 ];
 
-fn map_get<'a>(map: &'a Mapping, key: &str) -> Option<&'a Value> {
+pub(crate) fn map_get<'a>(map: &'a Mapping, key: &str) -> Option<&'a Value> {
     map.iter()
         .find_map(|(k, v)| (k.as_str() == Some(key)).then_some(v))
 }
 
-fn map_get_mut<'a>(map: &'a mut Mapping, key: &str) -> Option<&'a mut Value> {
+pub(crate) fn map_get_mut<'a>(map: &'a mut Mapping, key: &str) -> Option<&'a mut Value> {
     map.iter_mut()
         .find_map(|(k, v)| (k.as_str() == Some(key)).then_some(v))
 }
 
-fn map_remove(map: &mut Mapping, key: &str) {
+pub(crate) fn map_remove(map: &mut Mapping, key: &str) {
     let found: Vec<Value> = map
         .iter()
         .filter(|(k, _)| k.as_str() == Some(key))
@@ -61,102 +32,33 @@ fn map_remove(map: &mut Mapping, key: &str) {
     }
 }
 
-fn map_set(map: &mut Mapping, key: &str, value: Value) {
+pub(crate) fn map_set(map: &mut Mapping, key: &str, value: Value) {
     map_remove(map, key);
     map.insert(Value::String(key.to_string()), value);
 }
 
-fn ascii_token_matches(haystack: &str, token: &str) -> bool {
-    if token.is_empty() {
-        return false;
-    }
-    let bytes = haystack.as_bytes();
-    let token_bytes = token.as_bytes();
-    let mut start = 0usize;
-    while let Some(found) = haystack[start..].find(token) {
-        let index = start + found;
-        let end = index + token_bytes.len();
-        let before_ok = index == 0 || !bytes[index - 1].is_ascii_alphabetic();
-        let after_ok = end >= bytes.len() || !bytes[end].is_ascii_alphabetic();
-        if before_ok && after_ok {
-            return true;
-        }
-        start = index + 1;
-        if start >= haystack.len() {
-            break;
-        }
-    }
-    false
-}
-
-fn token_matches(original: &str, lower_ascii: &str, token: &str) -> bool {
-    if token.is_ascii() {
-        ascii_token_matches(lower_ascii, token)
-    } else {
-        original.contains(token)
-    }
-}
-
-fn is_regional_indicator(ch: char) -> bool {
-    ('\u{1F1E6}'..='\u{1F1FF}').contains(&ch)
-}
-
-fn leading_flag(text: &str) -> Option<String> {
-    let chars: Vec<char> = text.chars().collect();
-    chars
-        .windows(2)
-        .find(|pair| is_regional_indicator(pair[0]) && is_regional_indicator(pair[1]))
-        .map(|pair| pair.iter().collect())
-}
-
 fn match_region(text: &str) -> Option<&'static RegionDef> {
-    // Prefer the leading flag (subconverter prepends the recognized region flag)
-    // so names that mention another region later still land in the primary group.
-    if let Some(flag) = leading_flag(text)
-        && let Some(region) = region_data()
-            .regions
-            .iter()
-            .find(|region| region.tokens.iter().any(|token| token.as_str() == flag.as_str()))
-    {
-        return Some(region);
-    }
-    let lower = text.to_ascii_lowercase();
-    region_data()
-        .regions
-        .iter()
-        .find(|region| {
-            region
-                .tokens
-                .iter()
-                .any(|token| token_matches(text, &lower, token.as_str()))
-        })
+    regions::classify_name(text).map(|matched| matched.region)
 }
 
-fn is_non_region_group_name(name: &str) -> bool {
-    let lower = name.to_ascii_lowercase();
-    region_data().non_region_group_hints.iter().any(|hint| {
-        if hint.is_ascii() {
-            lower.contains(hint.as_str())
-        } else {
-            name.contains(hint.as_str())
-        }
-    })
+pub(crate) fn is_non_region_group_name(name: &str) -> bool {
+    regions::is_non_region_group_hint(name)
 }
 
-fn region_for_group_name(name: &str) -> Option<&'static RegionDef> {
+pub(crate) fn region_for_group_name(name: &str) -> Option<&'static RegionDef> {
     if is_non_region_group_name(name) {
         return None;
     }
     match_region(name)
 }
 
-fn is_dynamic_group(group: &Mapping) -> bool {
+pub(crate) fn is_dynamic_group(group: &Mapping) -> bool {
     DYNAMIC_GROUP_KEYS
         .iter()
         .any(|key| map_get(group, key).is_some())
 }
 
-fn is_repairable_group_type(group: &Mapping) -> bool {
+pub(crate) fn is_repairable_group_type(group: &Mapping) -> bool {
     let kind = map_get(group, "type")
         .and_then(Value::as_str)
         .unwrap_or("")
@@ -178,7 +80,7 @@ fn repair_group_members(
     let matching: Vec<String> = proxy_entries
         .iter()
         .filter(|(_, node_region)| {
-            node_region.is_some_and(|def| def.id.as_str() == region.id.as_str())
+            node_region.is_some_and(|def| def.iso2 == region.iso2)
         })
         .map(|(name, _)| name.clone())
         .collect();
@@ -311,7 +213,7 @@ fn repair_document(doc: &mut Value, allow_create: bool) -> bool {
         let Some(region) = region_for_group_name(&name) else {
             continue;
         };
-        existing_region_ids.insert(region.id.as_str());
+        existing_region_ids.insert(region.iso2.as_str());
         existing_region_names.insert(name);
         region_group_indices.push(index);
         if template_group.is_none()
@@ -366,26 +268,21 @@ fn repair_document(doc: &mut Value, allow_create: bool) -> bool {
     let mut used_names = proxy_names;
     used_names.extend(all_group_names.iter().cloned());
     let mut new_groups: Vec<(String, Mapping)> = Vec::new();
-    for region in &region_data().regions {
-        if existing_region_ids.contains(region.id.as_str()) {
+    for region in crate::regions::all_regions() {
+        if existing_region_ids.contains(region.iso2.as_str()) {
             continue;
         }
         let members: Vec<String> = proxy_entries
             .iter()
             .filter(|(_, node_region)| {
-                node_region.is_some_and(|def| def.id.as_str() == region.id.as_str())
+                node_region.is_some_and(|def| def.iso2 == region.iso2)
             })
             .map(|(name, _)| name.clone())
             .collect();
         if members.is_empty() {
             continue;
         }
-        let base_name = format!(
-            "{} {}{}",
-            region.flag,
-            region.name_zh,
-            region_data().new_group_suffix
-        );
+        let base_name = crate::regions::group_name(region);
         let name = unique_group_name(&base_name, &used_names);
         used_names.insert(name.clone());
         let group = build_region_group(&template, &name, members);
@@ -451,7 +348,7 @@ fn repair_document(doc: &mut Value, allow_create: bool) -> bool {
 /// Returns \`None\` when the body is not Clash YAML, cannot be parsed, or needs
 /// no changes. \`allow_create\` controls whether missing regional groups may be
 /// synthesized; callers should only enable it for the configured default
-/// remote config so arbitrary custom templates keep their group layout.
+/// rule config so arbitrary custom templates keep their group layout.
 pub fn repair_clash_yaml(body: &[u8], allow_create: bool) -> Option<Vec<u8>> {
     let text = std::str::from_utf8(body).ok()?;
     if !text.contains("proxies:") && !text.contains("Proxy:") {
@@ -492,7 +389,7 @@ proxies:
     type: vless
     server: example.com
     port: 443
-  - name: "🇨🇳 net-abc5-tw-01-xyz"
+  - name: "🇹🇼 net-abc5-tw-01-xyz"
     type: vless
     server: example.com
     port: 443
@@ -502,7 +399,7 @@ proxy-groups:
     proxies: ["♻️ 自动选择", "🇭🇰 香港节点", "🇺🇲 美国节点", "☑️ 手动切换", "DIRECT"]
   - name: "♻️ 自动选择"
     type: url-test
-    proxies: ["🇭🇰 net-abc1-hk-01-xyz", "🇯🇵 net-abc2-jp-01-xyz", "🇺🇸 net-abc3-us-01-xyz", "🇩🇪 net-abc4-de-01-xyz", "🇨🇳 net-abc5-tw-01-xyz"]
+    proxies: ["🇭🇰 net-abc1-hk-01-xyz", "🇯🇵 net-abc2-jp-01-xyz", "🇺🇸 net-abc3-us-01-xyz", "🇩🇪 net-abc4-de-01-xyz", "🇹🇼 net-abc5-tw-01-xyz"]
     url: http://www.gstatic.com/generate_204
     interval: 300
   - name: "🤖 OpenAi"
@@ -580,7 +477,7 @@ proxy-groups:
         );
         assert_eq!(
             group_members(&doc, "🇹🇼 台湾节点"),
-            vec!["🇨🇳 net-abc5-tw-01-xyz"]
+            vec!["🇹🇼 net-abc5-tw-01-xyz"]
         );
         assert_eq!(
             group_members(&doc, "🇩🇪 德国节点"),
@@ -667,23 +564,23 @@ proxy-groups:
 
     #[test]
     fn avoids_false_positive_words_in_node_names() {
-        assert!(match_region("🇺🇸 net-us-01").is_some_and(|r| r.id.as_str() == "us"));
-        assert!(match_region("🇯🇵 net-jp-01").is_some_and(|r| r.id.as_str() == "jp"));
-        assert!(match_region("🇭🇰 net-hk-01").is_some_and(|r| r.id.as_str() == "hk"));
-        assert!(match_region("🇩🇪 net-de-01").is_some_and(|r| r.id.as_str() == "de"));
-        assert!(match_region("🇹🇼 net-tw-01").is_some_and(|r| r.id.as_str() == "tw"));
+        assert!(match_region("🇺🇸 net-us-01").is_some_and(|r| r.iso2 == "US"));
+        assert!(match_region("🇯🇵 net-jp-01").is_some_and(|r| r.iso2 == "JP"));
+        assert!(match_region("🇭🇰 net-hk-01").is_some_and(|r| r.iso2 == "HK"));
+        assert!(match_region("🇩🇪 net-de-01").is_some_and(|r| r.iso2 == "DE"));
+        assert!(match_region("🇹🇼 net-tw-01").is_some_and(|r| r.iso2 == "TW"));
         assert!(match_region("net-device-01").is_none());
         assert!(match_region("net-prussia-01").is_none());
         assert!(match_region("net-austrian-01").is_none());
-        assert!(match_region("net-russia-01").is_some_and(|r| r.id.as_str() == "ru"));
-        assert!(match_region("net-australia-01").is_some_and(|r| r.id.as_str() == "au"));
-        assert!(match_region("net-usa-01").is_some_and(|r| r.id.as_str() == "us"));
-        assert!(match_region("🇺🇲 美国节点").is_some_and(|r| r.id.as_str() == "us"));
-        assert!(match_region("node-in-01").is_some_and(|r| r.id.as_str() == "in"));
-        assert!(match_region("🇺🇸 US-HK-Relay").is_some_and(|r| r.id.as_str() == "us"));
-        assert!(match_region("🇨🇳 net-tw-01").is_some_and(|r| r.id.as_str() == "tw"));
-        assert!(region_for_group_name("🇭🇰 香港节点").is_some_and(|r| r.id.as_str() == "hk"));
-        assert!(region_for_group_name("🇺🇲 美国节点").is_some_and(|r| r.id.as_str() == "us"));
+        assert!(match_region("net-russia-01").is_some_and(|r| r.iso2 == "RU"));
+        assert!(match_region("net-australia-01").is_some_and(|r| r.iso2 == "AU"));
+        assert!(match_region("net-usa-01").is_some_and(|r| r.iso2 == "US"));
+        assert!(match_region("🇺🇲 美国节点").is_some_and(|r| r.iso2 == "US"));
+        assert!(match_region("node-in-01").is_some_and(|r| r.iso2 == "IN"));
+        assert!(match_region("🇺🇸 US-HK-Relay").is_some_and(|r| r.iso2 == "US"));
+        assert!(match_region("🇨🇳 net-tw-01").is_some_and(|r| r.iso2 == "CN"));
+        assert!(region_for_group_name("🇭🇰 香港节点").is_some_and(|r| r.iso2 == "HK"));
+        assert!(region_for_group_name("🇺🇲 美国节点").is_some_and(|r| r.iso2 == "US"));
         assert!(region_for_group_name("🇯🇵 日本媒体").is_none());
         assert!(region_for_group_name("🚀 节点选择").is_none());
         assert!(region_for_group_name("🎥 奈飞视频").is_none());

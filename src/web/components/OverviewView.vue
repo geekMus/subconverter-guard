@@ -119,7 +119,7 @@ const rankingGroups = computed(() => {
       empty: t("暂无客户端访问记录"),
       items: (s?.topIps ?? []).slice(0, 5),
       banType: "ip" as const,
-      banReason: t("来自概览：高频客户端 IP"),
+      banReason: `${t("来自概览：高频客户端 IP")} · ${rangeLabel.value}`,
       banTitle: t("将该客户端 IP 加入黑名单"),
       filter: (value: string) => ({ ip: value }),
     },
@@ -131,7 +131,7 @@ const rankingGroups = computed(() => {
       empty: t("暂无识别到的订阅 ID"),
       items: (s?.topSubIds ?? []).slice(0, 5),
       banType: "sub_id" as const,
-      banReason: t("来自概览：高频订阅 ID"),
+      banReason: `${t("来自概览：高频订阅 ID")} · ${rangeLabel.value}`,
       banTitle: t("将该订阅 ID 加入黑名单"),
       filter: (value: string) => ({ subId: value }),
     },
@@ -143,7 +143,7 @@ const rankingGroups = computed(() => {
       empty: t("暂无订阅域名"),
       items: (s?.topDomains ?? []).slice(0, 5),
       banType: "domain" as const,
-      banReason: t("来自概览：高频域名"),
+      banReason: `${t("来自概览：高频域名")} · ${rangeLabel.value}`,
       banTitle: t("将该域名加入黑名单"),
       filter: (value: string) => ({ domain: value }),
     },
@@ -180,7 +180,7 @@ const rankingGroups = computed(() => {
             <h2 class="st-card-title">{{ t("请求与拦截趋势") }}</h2>
           </div>
           <div class="st-card-head-actions">
-            <div class="w-[112px] shrink-0">
+            <div class="w-[140px] shrink-0">
               <UiSelect v-model="hoursValue" :options="OVERVIEW_RANGE_OPTIONS" :aria-label="t('概览统计时间范围')" />
             </div>
             <div class="st-chart-legend">

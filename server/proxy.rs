@@ -12,10 +12,11 @@ use url::form_urlencoded;
 use crate::app::AppState;
 use crate::cache::{CachedHit, CachedResponse, FlightResult, FlightRole, ResponseMeta};
 use crate::db::now_ms;
-use crate::models::{AttemptRecord, NewRequestLog, RequestAction};
+use crate::models::{AttemptRecord, NewRequestLog, RequestAction, SubscriptionUserInfo};
 use crate::parser::{
-    ParsedSubRequest, classify_upstream_response, parse_subscription_request,
-    rewrite_auto_target_query,
+    ParsedSubRequest, ResponseKind, classify_upstream_response, extract_node_count,
+    parse_subscription_request, parse_subscription_userinfo, rewrite_auto_target_query,
+    rewrite_config_query,
 };
 use crate::upstream::SelectionContext;
 
@@ -76,12 +77,7 @@ fn is_blocked_forward_header(name: &str) -> bool {
 }
 
 const BROWSER_FALLBACK_USER_AGENT: &str = "clash-verge/v2.6.0";
-const EMPTY_NODES_BODY: &str = "No nodes were found!";
-const EMPTY_NODES_MAX_RETRIES: usize = 3;
-
-fn is_empty_nodes_response(status: u16, body: &[u8]) -> bool {
-    status == 400 && String::from_utf8_lossy(body).trim() == EMPTY_NODES_BODY
-}
+const MAX_EMPTY_NODE_RETRIES_PER_REQUEST: usize = 16;
 
 pub(crate) fn upstream_user_agent(headers: &HeaderMap) -> Option<HeaderValue> {
     let value = headers.get("user-agent")?;
@@ -153,7 +149,12 @@ fn build_request_url(headers: &HeaderMap, path: &str, query_raw: &str, trust_pro
     url
 }
 
-fn cache_key_for(path: &str, query_raw: &str, headers: &HeaderMap) -> String {
+fn cache_key_for(
+    path: &str,
+    query_raw: &str,
+    headers: &HeaderMap,
+    policy_fingerprint: Option<&str>,
+) -> String {
     let user_agent: Cow<'_, str> = match headers.get("user-agent") {
         Some(value) => match value.to_str() {
             Ok(ua) => {
@@ -178,7 +179,49 @@ fn cache_key_for(path: &str, query_raw: &str, headers: &HeaderMap) -> String {
     key.push_str(query_raw);
     key.push_str("\nua=");
     key.push_str(&user_agent);
+    if let Some(fingerprint) = policy_fingerprint {
+        key.push_str("\nregion-policy=");
+        key.push_str(fingerprint);
+    }
     key
+}
+
+fn builtin_region_policy_fingerprint(
+    rule: &crate::builtin_rules::BuiltinRule,
+    settings: &crate::models::RuntimeSettings,
+) -> String {
+    let profile_json = serde_json::to_string(&settings.rule_postprocess).unwrap_or_default();
+    let mut hasher = <sha2::Sha256 as sha2::Digest>::new();
+    sha2::Digest::update(&mut hasher, profile_json.as_bytes());
+    let profile_hash = hex::encode(sha2::Digest::finalize(hasher));
+    format!(
+        "{}:{}:{}:{}:{}:{}:{}:{}",
+        rule.id,
+        crate::builtin_rules::asset_hash(rule),
+        settings.region_policy_geo_fallback,
+        settings.region_policy_conflict,
+        settings.region_priority.join(","),
+        settings.geo_mode,
+        settings.geo_local_db_path,
+        profile_hash
+    )
+}
+
+fn policy_fingerprint_for(
+    parsed: &ParsedSubRequest,
+    settings: &crate::models::RuntimeSettings,
+    dynamic_rule: Option<&crate::rule_center::DynamicRule>,
+) -> Option<String> {
+    if let Some(rule) = dynamic_rule {
+        return Some(crate::rule_center::dynamic_rule_cache_fingerprint(
+            rule, settings,
+        ));
+    }
+    if !settings.builtin_rules_enabled {
+        return None;
+    }
+    crate::builtin_rules::rule_from_config_url(&parsed.config_url)
+        .map(|rule| builtin_region_policy_fingerprint(rule, settings))
 }
 
 fn collect_response_headers(headers: &HeaderMap) -> Vec<(String, String)> {
@@ -192,6 +235,13 @@ fn collect_response_headers(headers: &HeaderMap) -> Vec<(String, String)> {
         }
     }
     out
+}
+
+fn header_from_pairs<'a>(headers: &'a [(String, String)], key: &str) -> Option<&'a str> {
+    headers
+        .iter()
+        .find(|(k, _)| k.eq_ignore_ascii_case(key))
+        .map(|(_, v)| v.as_str())
 }
 
 fn sample_text(bytes: &[u8]) -> String {
@@ -246,7 +296,9 @@ struct LogDetails {
     response_bytes: u64,
     action: RequestAction,
     error_message: Option<String>,
+    userinfo: Option<SubscriptionUserInfo>,
     response_kind: Option<String>,
+    node_count: Option<u32>,
     matched_rule_id: Option<i64>,
     matched_rule_type: Option<crate::models::BlacklistType>,
     matched_rule_value: Option<String>,
@@ -260,25 +312,33 @@ struct SubscriptionLogFields {
     sub_urls: Vec<String>,
     sub_domains: Vec<String>,
     sub_ids: Vec<String>,
+    userinfo: Option<SubscriptionUserInfo>,
+    node_count: Option<u32>,
 }
 
 /// 只有后端明确返回可识别的订阅配置时才确认订阅身份；
-/// 仅记录订阅地址、域名与订阅 ID，不记录节点内容、节点数量或流量信息。
+/// 仅记录订阅链接、域名、订阅 ID、节点数量与流量 / 到期信息，不保存响应原文。
 fn confirmed_subscription_fields(
     response_kind: Option<&str>,
     parsed: &ParsedSubRequest,
+    userinfo: Option<SubscriptionUserInfo>,
+    node_count: Option<u32>,
 ) -> SubscriptionLogFields {
     if response_kind == Some("subscription") {
         SubscriptionLogFields {
             sub_urls: parsed.sub_urls.clone(),
             sub_domains: parsed.sub_domains.clone(),
             sub_ids: parsed.sub_ids.clone(),
+            userinfo,
+            node_count,
         }
     } else {
         SubscriptionLogFields {
             sub_urls: Vec::new(),
             sub_domains: Vec::new(),
             sub_ids: Vec::new(),
+            userinfo: None,
+            node_count: None,
         }
     }
 }
@@ -292,8 +352,12 @@ fn write_log(state: &AppState, meta: &RequestMeta<'_>, details: LogDetails) {
     } else {
         details.attempts.len() as i64
     };
-    let confirmed =
-        confirmed_subscription_fields(details.response_kind.as_deref(), meta.parsed);
+    let confirmed = confirmed_subscription_fields(
+        details.response_kind.as_deref(),
+        meta.parsed,
+        details.userinfo,
+        details.node_count,
+    );
     if let Ok(log) = state.db.insert_log(NewRequestLog {
         ts: meta.ts,
         client_ip: meta.client_ip.to_string(),
@@ -316,7 +380,9 @@ fn write_log(state: &AppState, meta: &RequestMeta<'_>, details: LogDetails) {
         matched_rule_type: details.matched_rule_type,
         matched_rule_value: details.matched_rule_value,
         error_message: details.error_message,
+        userinfo: confirmed.userinfo,
         response_kind: details.response_kind,
+        node_count: confirmed.node_count,
         backend_id: details.backend_id,
         backend_name: details.backend_name,
         attempt_count,
@@ -359,69 +425,6 @@ fn is_retryable_status(status: u16) -> bool {
     status == 429 || status >= 500
 }
 
-struct UpstreamUrlBuilder<'a> {
-    path: &'a str,
-    query_raw: &'a str,
-    token_less_query: Option<String>,
-}
-
-impl<'a> UpstreamUrlBuilder<'a> {
-    fn new(path: &'a str, query_raw: &'a str) -> Self {
-        Self {
-            path,
-            query_raw,
-            token_less_query: None,
-        }
-    }
-
-    fn build(&mut self, base: &str, token: &str) -> String {
-        let base = base.trim_end_matches('/');
-        let trimmed = self.query_raw.trim();
-        let mut url = String::with_capacity(
-            base.len() + self.path.len() + trimmed.len() + token.len() + 16,
-        );
-        url.push_str(base);
-        url.push_str(self.path);
-        if token.is_empty() {
-            if !trimmed.is_empty() {
-                url.push('?');
-                url.push_str(trimmed);
-            }
-            return url;
-        }
-        if self.token_less_query.is_none() {
-            let mut serializer =
-                form_urlencoded::Serializer::new(String::with_capacity(trimmed.len()));
-            for (key, value) in form_urlencoded::parse(trimmed.as_bytes()) {
-                if key.eq_ignore_ascii_case("token") {
-                    continue;
-                }
-                serializer.append_pair(&key, &value);
-            }
-            self.token_less_query = Some(serializer.finish());
-        }
-        let stripped = self.token_less_query.as_deref().unwrap_or("");
-        url.push('?');
-        if !stripped.is_empty() {
-            url.push_str(stripped);
-            url.push('&');
-        }
-        url.push_str("token=");
-        for part in form_urlencoded::byte_serialize(token.as_bytes()) {
-            url.push_str(part);
-        }
-        url
-    }
-}
-
-/// Build the upstream URL for one attempt. When a backend token is configured,
-/// forward it as subconverter's `token` query parameter (required in api_mode)
-/// and drop any client-supplied token so it cannot override the configured one.
-#[cfg(test)]
-fn build_upstream_url(base: &str, path: &str, query_raw: &str, token: &str) -> String {
-    UpstreamUrlBuilder::new(path, query_raw).build(base, token)
-}
-
 /// Forward one guarded request through the backend pool with failover, circuit
 /// breaker accounting and optional per-backend pinning (admin test console).
 #[allow(clippy::too_many_arguments)]
@@ -445,12 +448,13 @@ async fn dispatch_upstream(
     if pinned_backend.is_some() || !retryable_method {
         max_attempts = 1;
     }
-    let max_empty_retries = if retryable_method && pinned_backend.is_none() {
-        EMPTY_NODES_MAX_RETRIES
+    let allow_empty_retry = retryable_method && pinned_backend.is_none();
+    let max_empty_retries = if allow_empty_retry {
+        MAX_EMPTY_NODE_RETRIES_PER_REQUEST
     } else {
         0
     };
-    let mut empty_retries_left = max_empty_retries;
+    let mut empty_retries_used = 0usize;
 
     let req_method =
         reqwest::Method::from_bytes(method.as_str().as_bytes()).unwrap_or(reqwest::Method::GET);
@@ -480,7 +484,6 @@ async fn dispatch_upstream(
         } else {
             None
         };
-    let mut url_builder = UpstreamUrlBuilder::new(path, query_raw);
 
     let mut attempts: Vec<AttemptRecord> = Vec::new();
     let mut tried: Vec<i64> = Vec::new();
@@ -519,57 +522,68 @@ async fn dispatch_upstream(
         let can_retry = retryable_method && attempt_idx + 1 < max_attempts;
         type UpstreamSendResult =
             Result<(u16, Vec<(String, String)>, Bytes), (&'static str, String)>;
-        let send_result: UpstreamSendResult = {
-            let upstream_url = url_builder.build(&backend.url, &backend.token);
-            let upstream_http = if backend.source == "managed" {
-                crate::converters::direct_http()
-            } else {
-                state.http.clone()
-            };
-            let mut req_builder = upstream_http
-                .request(req_method.clone(), &upstream_url)
-                .timeout(Duration::from_millis(attempt_timeout_ms));
-            for (name, value) in &forward_headers {
-                req_builder = req_builder.header(name, value);
-            }
-            if let Some(user_agent) = &user_agent_header {
-                req_builder = req_builder.header("user-agent", user_agent);
-            }
-            req_builder = req_builder
-                .header(
-                    crate::short_links::SUBGATE_DEPTH_HEADER,
-                    forward_depth_header.as_str(),
-                )
-                .header("x-forwarded-for", client_ip)
-                .header("x-real-ip", client_ip);
-            if let Some(body) = &request_body {
-                req_builder = req_builder.body(body.clone());
-            }
-            match req_builder.send().await {
-                Ok(upstream_res) => {
-                    let status_code = upstream_res.status().as_u16();
-                    let resp_headers = collect_response_headers(upstream_res.headers());
-                    match upstream_res.bytes().await {
-                        Ok(bytes) => Ok((status_code, resp_headers, bytes)),
-                        Err(err) => Err((
-                            "body_error",
-                            format!("response body error: {}", err.without_url()),
-                        )),
-                    }
+        let adapter = backend.adapter();
+        let send_result: UpstreamSendResult = match adapter.build_proxy_request(
+            &backend.url,
+            path,
+            query_raw,
+            &backend.token,
+        ) {
+            Err(err) => Err(("adapter_error", err)),
+            Ok(target) => {
+                let upstream_http = if backend.source == "managed" {
+                    crate::converters::direct_http()
+                } else {
+                    state.http.current()
+                };
+                let mut req_builder = upstream_http
+                    .request(req_method.clone(), &target.url)
+                    .timeout(Duration::from_millis(attempt_timeout_ms));
+                for (name, value) in &target.headers {
+                    req_builder = req_builder.header(name, value);
                 }
-                Err(err) => {
-                    let outcome = if err.is_timeout() {
-                        "timeout"
-                    } else {
-                        "connect_error"
-                    };
-                    let message = if err.is_timeout() {
-                        format!("upstream timeout after {attempt_timeout_ms}ms")
-                    } else {
-                        // Never include the request URL in logs/API responses: it carries the upstream token.
-                        err.without_url().to_string()
-                    };
-                    Err((outcome, message))
+                for (name, value) in &forward_headers {
+                    req_builder = req_builder.header(name, value);
+                }
+                if let Some(user_agent) = &user_agent_header {
+                    req_builder = req_builder.header("user-agent", user_agent);
+                }
+                req_builder = req_builder
+                    .header(
+                        crate::short_links::SUBGATE_DEPTH_HEADER,
+                        forward_depth_header.as_str(),
+                    )
+                    .header("x-forwarded-for", client_ip)
+                    .header("x-real-ip", client_ip);
+                if let Some(body) = &request_body {
+                    req_builder = req_builder.body(body.clone());
+                }
+                match req_builder.send().await {
+                    Ok(upstream_res) => {
+                        let status_code = upstream_res.status().as_u16();
+                        let resp_headers = collect_response_headers(upstream_res.headers());
+                        match upstream_res.bytes().await {
+                            Ok(bytes) => Ok((status_code, resp_headers, bytes)),
+                            Err(err) => Err((
+                                "body_error",
+                                format!("response body error: {}", err.without_url()),
+                            )),
+                        }
+                    }
+                    Err(err) => {
+                        let outcome = if err.is_timeout() {
+                            "timeout"
+                        } else {
+                            "connect_error"
+                        };
+                        let message = if err.is_timeout() {
+                            format!("upstream timeout after {attempt_timeout_ms}ms")
+                        } else {
+                            // Never include the request URL in logs/API responses: it carries the upstream token.
+                            err.without_url().to_string()
+                        };
+                        Err((outcome, message))
+                    }
                 }
             }
         };
@@ -620,11 +634,15 @@ async fn dispatch_upstream(
                     headers: resp_headers,
                     body: body_bytes,
                 };
-                if is_empty_nodes_response(status_code, &response.body)
-                    && empty_retries_left > 0
+                let adapter_retry_limit = adapter.empty_nodes_retry_limit();
+                if allow_empty_retry
+                    && adapter.is_empty_nodes_response(status_code, &response.body)
+                    && empty_retries_used
+                        < adapter_retry_limit.min(MAX_EMPTY_NODE_RETRIES_PER_REQUEST)
                     && !deadline.saturating_duration_since(Instant::now()).is_zero()
                 {
-                    empty_retries_left -= 1;
+                    empty_retries_used += 1;
+                    let message = adapter.empty_nodes_message();
                     state
                         .metrics
                         .empty_nodes_retries_total
@@ -635,10 +653,10 @@ async fn dispatch_upstream(
                         status: Some(status_code),
                         latency_ms,
                         outcome: "empty_nodes".into(),
-                        error: Some(EMPTY_NODES_BODY.into()),
+                        error: Some(message.into()),
                     });
                     lease.finish_neutral(latency_ms);
-                    last_error = Some(EMPTY_NODES_BODY.into());
+                    last_error = Some(message.into());
                     last_response = Some((response, Some(backend.id), Some(backend.name.clone())));
                     tried.retain(|id| *id != backend.id);
                     continue;
@@ -734,8 +752,17 @@ async fn dispatch_upstream(
 
 fn build_response_meta(response: &CachedResponse) -> ResponseMeta {
     let status = response.status;
+    let userinfo = parse_subscription_userinfo(header_from_pairs(
+        &response.headers,
+        "subscription-userinfo",
+    ));
     let response_kind =
         classify_upstream_response(status, &response.headers, &response.body);
+    let node_count = if response_kind == ResponseKind::Subscription {
+        extract_node_count(&response.headers, &response.body)
+    } else {
+        None
+    };
     let error_sample = if status >= 400 {
         let sample = sample_text(&response.body);
         (!sample.is_empty()).then_some(sample)
@@ -744,6 +771,8 @@ fn build_response_meta(response: &CachedResponse) -> ResponseMeta {
     };
     ResponseMeta {
         response_kind,
+        node_count,
+        userinfo,
         error_sample,
     }
 }
@@ -790,7 +819,9 @@ fn log_flight(
             response_bytes: response.body.len() as u64,
             action,
             error_message,
+            userinfo: flight.meta.userinfo.clone(),
             response_kind: Some(flight.meta.response_kind.as_str().into()),
+            node_count: flight.meta.node_count,
             matched_rule_id: None,
             matched_rule_type: None,
             matched_rule_value: None,
@@ -865,7 +896,9 @@ fn log_cache_hit(
             response_bytes: response.body.len() as u64,
             action,
             error_message,
+            userinfo: cached.meta.userinfo.clone(),
             response_kind: Some(cached.meta.response_kind.as_str().into()),
+            node_count: cached.meta.node_count,
             matched_rule_id: None,
             matched_rule_type: None,
             matched_rule_value: None,
@@ -894,7 +927,9 @@ fn mask_block_response(
             response_bytes: message.len() as u64,
             action: RequestAction::Block,
             error_message: Some(message.to_string()),
+            userinfo: None,
             response_kind: None,
+            node_count: None,
             matched_rule_id: None,
             matched_rule_type: None,
             matched_rule_value: None,
@@ -959,6 +994,166 @@ fn apply_region_group_repair(response: &mut CachedResponse, query_raw: &str, all
         )
     });
 }
+
+async fn apply_region_policy_with_profile(
+    state: &AppState,
+    response: &mut CachedResponse,
+    query_raw: &str,
+    rule_id: &str,
+    profile: &crate::region_policy::RulePostprocessProfile,
+) {
+    if !(200..300).contains(&response.status) || response.body.is_empty() {
+        return;
+    }
+    if !matches!(query_target_lower(query_raw).as_str(), "clash" | "clashr") {
+        return;
+    }
+    let settings = state.get_settings();
+    let config = crate::region_policy::RegionPolicyConfig {
+        conflict: crate::region_policy::ConflictPolicy::parse(&settings.region_policy_conflict),
+        priority: settings.region_priority.clone(),
+        geo_fallback: settings.region_policy_geo_fallback,
+        naming_format: profile.region_naming_format.clone(),
+        fallback_name: profile.region_fallback_name.clone(),
+        fallback_enabled: profile.region_fallback_enabled,
+        prune_unused: profile.region_prune_unused,
+        group_template: Some(profile.region_group_template.clone()),
+        selectors: Some(profile.region_selectors.clone()),
+        aliases: profile.region_aliases.clone(),
+        extra_rules: profile.extra_rules.clone(),
+    };
+    let prepared = crate::region_policy::parse_clash_document(&response.body);
+    let mut enrichment = crate::node_geo::GeoEnrichment::default();
+    if let Ok(doc) = &prepared
+        && settings.region_policy_geo_fallback
+        && !settings.geo_mode.trim().eq_ignore_ascii_case("off")
+    {
+        let candidates = crate::region_policy::collect_geo_candidates_from_document(doc, &config);
+        if !candidates.is_empty() {
+            let budget = std::time::Duration::from_millis(crate::node_geo::ENRICH_TIMEOUT_MS);
+            match tokio::time::timeout(
+                budget,
+                state.node_geo.enrich(&candidates, &state.geo, &settings),
+            )
+            .await
+            {
+                Ok(result) => enrichment = result,
+                Err(_) => {
+                    enrichment.degraded = true;
+                    state
+                        .metrics
+                        .region_geo_timeouts_total
+                        .fetch_add(1, Ordering::Relaxed);
+                }
+            }
+        }
+    }
+    let mut outcome = match prepared {
+        Ok(doc) => crate::region_policy::process_clash_document(
+            doc,
+            &enrichment.decisions,
+            &config,
+        ),
+        Err(reason) => crate::region_policy::skipped_clash_outcome(reason),
+    };
+    outcome.report.rule_id = Some(rule_id.to_string());
+    outcome.report.geo_lookups = enrichment.lookups;
+    outcome.report.geo_cache_hits = enrichment.cache_hits;
+    outcome.report.geo_degraded = enrichment.degraded;
+    state
+        .metrics
+        .region_geo_lookups_total
+        .fetch_add(enrichment.lookups as u64, Ordering::Relaxed);
+    state
+        .metrics
+        .region_geo_cache_hits_total
+        .fetch_add(enrichment.cache_hits as u64, Ordering::Relaxed);
+    if let Some(reason) = outcome.report.fallback_reason.as_deref()
+        && matches!(reason, "parse_failed" | "serialize_failed" | "body_too_large" | "not_utf8")
+    {
+        state
+            .metrics
+            .region_policy_errors_total
+            .fetch_add(1, Ordering::Relaxed);
+    }
+    state.record_region_diagnostic(outcome.report.clone());
+    if let Some(rewritten) = outcome.body {
+        response.body = Bytes::from(rewritten);
+        response.headers.retain(|(key, _)| {
+            !matches!(
+                key.to_ascii_lowercase().as_str(),
+                "content-encoding" | "content-md5" | "digest" | "etag" | "last-modified"
+            )
+        });
+        state
+            .metrics
+            .region_policy_applied_total
+            .fetch_add(1, Ordering::Relaxed);
+        state.metrics.region_policy_groups_created_total.fetch_add(
+            outcome.report.groups_created.len() as u64,
+            Ordering::Relaxed,
+        );
+        state.metrics.region_policy_conflicts_total.fetch_add(
+            outcome.report.conflicts as u64,
+            Ordering::Relaxed,
+        );
+        state.metrics.region_policy_unmatched_total.fetch_add(
+            outcome.report.unmatched as u64,
+            Ordering::Relaxed,
+        );
+    }
+}
+
+async fn apply_builtin_region_policy(
+    state: &AppState,
+    response: &mut CachedResponse,
+    query_raw: &str,
+    rule: &'static crate::builtin_rules::BuiltinRule,
+) {
+    if !rule.has_region_policy() {
+        return;
+    }
+    let settings = state.get_settings();
+    apply_region_policy_with_profile(
+        state,
+        response,
+        query_raw,
+        rule.id,
+        &settings.rule_postprocess,
+    )
+    .await;
+}
+
+async fn apply_dynamic_region_policy(
+    state: &AppState,
+    response: &mut CachedResponse,
+    query_raw: &str,
+    rule: &crate::rule_center::DynamicRule,
+) {
+    apply_region_policy_with_profile(state, response, query_raw, &rule.id, &rule.profile).await;
+}
+
+async fn apply_response_region_policy(
+    state: &AppState,
+    response: &mut CachedResponse,
+    query_raw: &str,
+    builtin_rule: Option<&'static crate::builtin_rules::BuiltinRule>,
+    dynamic_rule: Option<&crate::rule_center::DynamicRule>,
+    allow_create: bool,
+) {
+    if let Some(rule) = dynamic_rule {
+        apply_dynamic_region_policy(state, response, query_raw, rule).await;
+        return;
+    }
+    if let Some(rule) = builtin_rule
+        && rule.has_region_policy()
+    {
+        apply_builtin_region_policy(state, response, query_raw, rule).await;
+        return;
+    }
+    apply_region_group_repair(response, query_raw, allow_create);
+}
+
 #[allow(clippy::too_many_arguments)]
 async fn dispatch_with_optional_mask(
     state: &AppState,
@@ -975,6 +1170,23 @@ async fn dispatch_with_optional_mask(
     short_code: Option<&str>,
 ) -> DispatchResult {
     let allow_create = allow_create_region_groups(state, parsed);
+    let (builtin_rule, dynamic_rule) = {
+        let settings = state.get_settings();
+        let builtin = if settings.builtin_rules_enabled {
+            crate::builtin_rules::rule_from_config_url(&parsed.config_url)
+        } else {
+            None
+        };
+        let dynamic = crate::rule_center::dynamic_rule_id_from_config_url(&parsed.config_url)
+            .and_then(|id| {
+                settings
+                    .dynamic_rules
+                    .iter()
+                    .find(|rule| rule.id == id && rule.status == "published")
+                    .cloned()
+            });
+        (builtin, dynamic)
+    };
     if mask_enabled && path == crate::node_mask::MASK_SUPPORTED_PATH {
         let mut masked = match crate::node_mask::prepare_masked_request(
             state,
@@ -1024,7 +1236,15 @@ async fn dispatch_with_optional_mask(
                 return result;
             }
             masked.finish_success();
-            apply_region_group_repair(&mut result.response, query_raw, allow_create);
+            apply_response_region_policy(
+                state,
+                &mut result.response,
+                query_raw,
+                builtin_rule,
+                dynamic_rule.as_ref(),
+                allow_create,
+            )
+            .await;
         } else {
             let reason = result
                 .error_detail
@@ -1048,7 +1268,15 @@ async fn dispatch_with_optional_mask(
     )
     .await;
     if result.from_upstream && (200..300).contains(&result.response.status) {
-        apply_region_group_repair(&mut result.response, query_raw, allow_create);
+        apply_response_region_policy(
+            state,
+            &mut result.response,
+            query_raw,
+            builtin_rule,
+            dynamic_rule.as_ref(),
+            allow_create,
+        )
+        .await;
     }
     result
 }
@@ -1141,7 +1369,31 @@ async fn handle_guarded_request(
     } else {
         None
     };
-    let upstream_query = auto_target_query.as_deref().unwrap_or(query_raw);
+    let mut upstream_query_owned = auto_target_query;
+    let builtin_config_rule = crate::builtin_rules::rule_from_config_url(&parsed.config_url);
+    let dynamic_config_rule = crate::rule_center::dynamic_rule_id_from_config_url(&parsed.config_url)
+        .and_then(|id| {
+            settings
+                .dynamic_rules
+                .iter()
+                .find(|rule| rule.id == id && rule.status == "published")
+                .cloned()
+        });
+    if let Some(rule) = &dynamic_config_rule {
+        let fetch_url =
+            crate::rule_center::dynamic_rule_fetch_url(&rule.id, &settings, Some(&request_url));
+        let base_query = upstream_query_owned.as_deref().unwrap_or(query_raw);
+        if let Some(rewritten) = rewrite_config_query(base_query, &fetch_url) {
+            upstream_query_owned = Some(rewritten);
+        }
+    } else if let Some(rule) = builtin_config_rule {
+        let fetch_url = crate::builtin_rules::upstream_fetch_url(rule, &settings);
+        let base_query = upstream_query_owned.as_deref().unwrap_or(query_raw);
+        if let Some(rewritten) = rewrite_config_query(base_query, &fetch_url) {
+            upstream_query_owned = Some(rewritten);
+        }
+    }
+    let upstream_query = upstream_query_owned.as_deref().unwrap_or(query_raw);
 
     let meta = RequestMeta {
         ts,
@@ -1181,7 +1433,9 @@ async fn handle_guarded_request(
                 response_bytes: 0,
                 action: decision.action,
                 error_message: Some(decision.message.to_string()),
+                userinfo: None,
                 response_kind: None,
+                node_count: None,
                 matched_rule_id: matched.as_ref().map(|r| r.id),
                 matched_rule_type: matched.as_ref().map(|r| r.rule_type),
                 matched_rule_value: matched.map(|r| r.pattern),
@@ -1197,6 +1451,19 @@ async fn handle_guarded_request(
             .header("x-subgate-action", decision.action.as_str())
             .body(Body::from(decision.message))
             .unwrap();
+    }
+
+    let config_for_validation = if builtin_config_rule.is_some() || dynamic_config_rule.is_some() {
+        ""
+    } else {
+        parsed.config_url.as_str()
+    };
+    if let Err(err) = crate::net_guard::validate_forward_targets(
+        &parsed.sub_urls,
+        config_for_validation,
+        state.outbound.policy(),
+    ) {
+        return mask_block_response(state, &meta, StatusCode::BAD_REQUEST, err.message());
     }
 
     let forward_depth = crate::short_links::request_forward_depth(headers);
@@ -1248,10 +1515,11 @@ async fn handle_guarded_request(
         },
     };
 
+    let policy_fingerprint = policy_fingerprint_for(&parsed, &settings, dynamic_config_rule.as_ref());
     let cache_eligible =
         routing.cache_enabled && method == Method::GET && body_bytes.is_empty();
     if cache_eligible {
-        let cache_key = cache_key_for(path, query_raw, headers);
+        let cache_key = cache_key_for(path, query_raw, headers, policy_fingerprint.as_deref());
         if let Some(hit) = state.cache.get_fresh(&cache_key) {
             state.metrics.cache_hits.fetch_add(1, Ordering::Relaxed);
             log_cache_hit(state, &meta, &hit, "hit");
@@ -1438,9 +1706,7 @@ async fn handle_guarded_request(
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        build_upstream_url, is_empty_nodes_response, upstream_user_agent,
-    };
+    use super::upstream_user_agent;
     use axum::http::{HeaderMap, HeaderValue};
     use crate::parser::parse_subscription_request;
 
@@ -1450,44 +1716,33 @@ mod tests {
             "/sub",
             "target=clash&url=https%3A%2F%2Fairport.example.com%2Fsub%3Ftoken%3Dtok_alpha123",
         );
-        let confirmed = super::confirmed_subscription_fields(Some("subscription"), &parsed);
+        let info = crate::parser::parse_subscription_userinfo(Some(
+            "upload=1; download=2; total=3; expire=4",
+        ));
+        let confirmed = super::confirmed_subscription_fields(
+            Some("subscription"),
+            &parsed,
+            info.clone(),
+            Some(12),
+        );
         assert_eq!(
             confirmed.sub_urls,
             vec!["https://airport.example.com/sub?token=tok_alpha123"]
         );
         assert_eq!(confirmed.sub_domains, vec!["airport.example.com"]);
         assert_eq!(confirmed.sub_ids, vec!["tok_alpha123"]);
+        assert_eq!(confirmed.node_count, Some(12));
+        assert!(confirmed.userinfo.is_some());
 
         for response_kind in [Some("other"), None] {
-            let fields = super::confirmed_subscription_fields(response_kind, &parsed);
+            let fields =
+                super::confirmed_subscription_fields(response_kind, &parsed, info.clone(), Some(12));
             assert!(fields.sub_urls.is_empty());
             assert!(fields.sub_domains.is_empty());
             assert!(fields.sub_ids.is_empty());
+            assert!(fields.userinfo.is_none());
+            assert!(fields.node_count.is_none());
         }
-    }
-
-    #[test]
-    fn upstream_url_injects_backend_token_and_replaces_client_token() {
-        assert_eq!(
-            build_upstream_url("http://up.example/", "/sub", "target=clash&url=x", "secret"),
-            "http://up.example/sub?target=clash&url=x&token=secret"
-        );
-        assert_eq!(
-            build_upstream_url("http://up.example", "/sub", "", "secret"),
-            "http://up.example/sub?token=secret"
-        );
-        let replaced = build_upstream_url(
-            "http://up.example",
-            "/sub",
-            "target=clash&token=client-supplied&url=https%3A%2F%2Fa.example%2Fsub",
-            "backend token",
-        );
-        assert!(!replaced.contains("client-supplied"));
-        assert!(replaced.ends_with("&token=backend+token"));
-        assert_eq!(
-            build_upstream_url("http://up.example", "/sub", "target=clash&token=client", ""),
-            "http://up.example/sub?target=clash&token=client"
-        );
     }
 
     #[test]
@@ -1523,10 +1778,10 @@ mod tests {
         let mut flclash = HeaderMap::new();
         flclash.insert("user-agent", HeaderValue::from_static("FlClash/0.8.80"));
 
-        let browser_key = super::cache_key_for("/sub", "target=auto&url=x", &browser);
-        assert_eq!(browser_key, super::cache_key_for("/sub", "target=auto&url=x", &clash));
-        assert_ne!(browser_key, super::cache_key_for("/sub", "target=auto&url=x", &flclash));
-        assert_eq!(browser_key, super::cache_key_for("/sub", "target=auto&url=x", &browser));
+        let browser_key = super::cache_key_for("/sub", "target=auto&url=x", &browser, None);
+        assert_eq!(browser_key, super::cache_key_for("/sub", "target=auto&url=x", &clash, None));
+        assert_ne!(browser_key, super::cache_key_for("/sub", "target=auto&url=x", &flclash, None));
+        assert_eq!(browser_key, super::cache_key_for("/sub", "target=auto&url=x", &browser, None));
     }
 
     #[test]
@@ -1567,6 +1822,8 @@ mod tests {
             url: url.into(),
             tags: Vec::new(),
             is_default,
+            builtin_id: None,
+            dynamic_rule_id: None,
         };
         let fallback = vec![item("https://cfg.example/a.ini", false), item("https://cfg.example/b.ini", false)];
         assert!(super::is_default_remote_config(" https://cfg.example/a.ini ", &fallback));
@@ -1637,12 +1894,5 @@ proxy-groups:
         assert_eq!(malformed.body.as_ref(), b"not: [valid");
     }
 
-    #[test]
-    fn identifies_transient_empty_nodes_response() {
-        assert!(is_empty_nodes_response(400, b"No nodes were found!"));
-        assert!(is_empty_nodes_response(400, b" No nodes were found!\n"));
-        assert!(!is_empty_nodes_response(200, b"No nodes were found!"));
-        assert!(!is_empty_nodes_response(400, b"Invalid target!"));
-    }
 }
 

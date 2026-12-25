@@ -39,7 +39,18 @@ import type {
   NodeMaskStatus,
   NodeMaskTask,
   PaginatedResponse,
+  RegionDiagnosticEntry,
   RequestLogRecord,
+  RuleDetail,
+  RuleDraftInput,
+  RuleInspection,
+  RuleParseResponse,
+  RulePostprocessProfile,
+  RulePreview,
+  RuleSourceOption,
+  RuleSpec,
+  RuleSummary,
+  RuleValidation,
   RoutingSettings,
   ShortLinkCreateInput,
   ShortLinkRecord,
@@ -151,16 +162,6 @@ export const api = {
     request<PaginatedResponse<RequestLogRecord>>(`/api/admin/logs${buildLogQuery(params)}`),
   logDetail: (id: number) => request<RequestLogRecord>(`/api/admin/logs/${id}`),
   logStorage: () => request<LogStorageStats>("/api/admin/logs/storage"),
-  exportLogsUrl: (params: LogQueryParams, format: "csv" | "json") => {
-    const search = new URLSearchParams();
-    for (const [k, v] of Object.entries(params)) {
-      if (v !== undefined && v !== null && String(v).trim() !== "") {
-        search.set(k, String(v).trim());
-      }
-    }
-    search.set("format", format);
-    return `/api/admin/logs/export?${search.toString()}`;
-  },
   pruneLogs: (olderThanDays?: number) =>
     request<{ deleted: number }>(
       olderThanDays !== undefined ? `/api/admin/logs?olderThanDays=${olderThanDays}` : "/api/admin/logs",
@@ -222,6 +223,94 @@ export const api = {
   nodeMaskTask: (id: number) => request<NodeMaskTask>(`/api/admin/node-mask/tasks/${id}`),
 
   getSettings: () => request<RuntimeSettings>("/api/admin/settings"),
+  regionDiagnostics: () =>
+    request<{ entries: RegionDiagnosticEntry[] }>("/api/admin/region-diagnostics"),
+  rulePostprocessDefaults: () =>
+    request<{ defaults: RulePostprocessProfile }>("/api/admin/rule-postprocess/defaults"),
+  ruleSources: () =>
+    request<{ sources: RuleSourceOption[]; defaultGroup?: string }>("/api/admin/rules/sources"),
+  parseRuleSource: (body: {
+    kind: string;
+    label?: string;
+    group?: string;
+    url?: string;
+    builtinId?: string;
+    content?: string;
+  }) =>
+    request<RuleParseResponse>("/api/admin/rules/parse", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  validateRule: (body: {
+    name?: string;
+    spec: RuleSpec;
+    profile: RulePostprocessProfile;
+    routeTest?: string;
+  }) =>
+    request<RuleValidation>("/api/admin/rules/validate", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  previewRule: (body: {
+    name?: string;
+    spec: RuleSpec;
+    profile: RulePostprocessProfile;
+    routeTest?: string;
+  }) =>
+    request<RulePreview>("/api/admin/rules/preview", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  rules: () => request<{ rules: RuleSummary[] }>("/api/admin/rules"),
+  ruleDetail: (id: string) =>
+    request<RuleDetail>(`/api/admin/rules/${encodeURIComponent(id)}`),
+  createRule: (input: RuleDraftInput) =>
+    request<RuleDetail>("/api/admin/rules", {
+      method: "POST",
+      body: JSON.stringify(input),
+    }),
+  updateRule: (id: string, input: RuleDraftInput) =>
+    request<RuleDetail>(`/api/admin/rules/${encodeURIComponent(id)}`, {
+      method: "PUT",
+      body: JSON.stringify(input),
+    }),
+  publishRule: (
+    id: string,
+    input: {
+      name?: string;
+      description?: string;
+      group?: string;
+      addToPublicConfig?: boolean;
+    },
+  ) =>
+    request<RuleDetail>(`/api/admin/rules/${encodeURIComponent(id)}/publish`, {
+      method: "POST",
+      body: JSON.stringify(input),
+    }),
+  addRulePublicConfig: (id: string, input: { group?: string; label?: string }) =>
+    request<RuleDetail>(`/api/admin/rules/${encodeURIComponent(id)}/public-config`, {
+      method: "POST",
+      body: JSON.stringify(input),
+    }),
+  removeRulePublicConfig: (id: string) =>
+    request<{ ok: boolean; removed: number }>(
+      `/api/admin/rules/${encodeURIComponent(id)}/public-config`,
+      { method: "DELETE" },
+    ),
+  deleteRule: (id: string) =>
+    request<{ ok: boolean; removedPublicEntries: number }>(
+      `/api/admin/rules/${encodeURIComponent(id)}`,
+      { method: "DELETE" },
+    ),
+  inspectRuleSources: () =>
+    request<{ targets: import("@shared/types").RuleInspectTarget[] }>(
+      "/api/admin/rules/inspect/sources",
+    ),
+  inspectRule: (input: { ruleId?: string; url?: string; content?: string; name?: string }) =>
+    request<RuleInspection>("/api/admin/rules/inspect", {
+      method: "POST",
+      body: JSON.stringify(input),
+    }),
   saveSettings: (settings: RuntimeSettings) =>
     request<RuntimeSettings>("/api/admin/settings", {
       method: "PUT",
@@ -281,15 +370,6 @@ export const api = {
 
   subscriptions: (hours = 24 * 30, limit = 100) =>
     request<SubscriptionInsight[]>(`/api/admin/subscriptions?hours=${hours}&limit=${limit}`),
-
-  auditExportUrl: (format: "csv" | "json") => `/api/admin/audit/export?format=${format}`,
-  subscriptionsExportUrl: (params: { hours: number; limit?: number; format: "csv" | "json" }) => {
-    const search = new URLSearchParams();
-    search.set("hours", String(params.hours));
-    search.set("limit", String(params.limit ?? 500));
-    search.set("format", params.format);
-    return `/api/admin/subscriptions/export?${search.toString()}`;
-  },
 
   ipGeo: (ips: string[]) =>
     request<{ items: IpGeoInfo[] }>(

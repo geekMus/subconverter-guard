@@ -1,0 +1,61 @@
+{
+  "proxyGroups": [
+    {
+      "name": "🚀 节点选择",
+      "kind": "select",
+      "entries": ["♻️ 自动选择", "DIRECT", ".*"],
+      "url": "",
+      "interval": 300,
+      "timeout": 0,
+      "tolerance": 0
+    },
+    {
+      "name": "♻️ 自动选择",
+      "kind": "url-test",
+      "entries": [".*"],
+      "url": "http://www.gstatic.com/generate_204",
+      "interval": 300,
+      "timeout": 0,
+      "tolerance": 50
+    },
+    {
+      "name": "🎯 全球直连",
+      "kind": "select",
+      "entries": ["DIRECT", "🚀 节点选择"],
+      "url": "",
+      "interval": 300,
+      "timeout": 0,
+      "tolerance": 0
+    },
+    {
+      "name": "🛑 全球拦截",
+      "kind": "select",
+      "entries": ["REJECT", "DIRECT"],
+      "url": "",
+      "interval": 300,
+      "timeout": 0,
+      "tolerance": 0
+    },
+    {
+      "name": "🐟 漏网之鱼",
+      "kind": "select",
+      "entries": ["🚀 节点选择", "🎯 全球直连", "♻️ 自动选择"],
+      "url": "",
+      "interval": 300,
+      "timeout": 0,
+      "tolerance": 0
+    }
+  ],
+  "ruleProviders": [],
+  "rules": [
+    "DOMAIN-SUFFIX,local,🎯 全球直连",
+    "IP-CIDR,127.0.0.0/8,🎯 全球直连,no-resolve",
+    "IP-CIDR,10.0.0.0/8,🎯 全球直连,no-resolve",
+    "IP-CIDR,172.16.0.0/12,🎯 全球直连,no-resolve",
+    "IP-CIDR,192.168.0.0/16,🎯 全球直连,no-resolve",
+    "IP-CIDR6,::1/128,🎯 全球直连,no-resolve",
+    "GEOIP,LAN,🎯 全球直连,no-resolve",
+    "GEOIP,CN,🎯 全球直连",
+    "MATCH,🐟 漏网之鱼"
+  ]
+}

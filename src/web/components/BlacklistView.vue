@@ -5,12 +5,15 @@ import { Plus, RefreshCw, ShieldBan, Trash2 } from "lucide-vue-next";
 import { computed, onMounted, reactive, ref, watch } from "vue";
 import { api } from "../api";
 import { BLACKLIST_TYPE_META, formatExpiry, formatTime } from "../format";
+import { useTableColumns } from "../tableColumns";
 import { useTablePageSize } from "../tablePageSize";
+import BlacklistReason from "./BlacklistReason.vue";
 import ConfirmDialog from "./ui/ConfirmDialog.vue";
 import DataTable from "./ui/DataTable.vue";
 import EmptyState from "./ui/EmptyState.vue";
 import MobileCard from "./ui/MobileCard.vue";
 import type { DataTableColumn } from "./ui/dataTable";
+import TableColumnFilter from "./ui/TableColumnFilter.vue";
 import UiPageLoading from "./ui/UiPageLoading.vue";
 import UiPagination from "./ui/UiPagination.vue";
 import UiSegmented from "./ui/UiSegmented.vue";
@@ -19,6 +22,8 @@ import UiButton from "./ui/UiButton.vue";
 
 const emit = defineEmits<{
   openAdd: [type?: BlacklistType];
+  openLog: [id: number];
+  openSubscription: [id: string];
   notify: [msg: string, tone?: "ok" | "err"];
   changed: [];
 }>();
@@ -31,75 +36,92 @@ const pendingDelete = ref<BlacklistEntry | null>(null);
 const deleting = ref(false);
 const togglingIds = reactive(new Set<number>());
 
-const ruleColumns = computed<DataTableColumn<BlacklistEntry>[]>(() => [
+const ruleColumnsAll = computed<DataTableColumn<BlacklistEntry>[]>(() => [
   {
     key: "rule",
     label: t("规则"),
+    fixed: "left",
     tdClass: "min-w-0",
     minWidth: 210,
     tabletMinWidth: 190,
     mobileMinWidth: 160,
-    maxWidth: 630,
-    grow: 1.5,
+    maxWidth: 620,
+    grow: 2.0,
   },
   {
     key: "reason",
     label: t("备注"),
+    tdClass: "min-w-0 text-ink-2",
     minWidth: 160,
     tabletMinWidth: 150,
-    maxWidth: 550,
-    grow: 1.2,
-    thClass: "hidden lg:table-cell",
-    tdClass: "hidden min-w-0 text-ink-2 lg:table-cell",
+    maxWidth: 520,
+    grow: 1.5,
   },
   {
     key: "hits",
     label: t("拦截次数"),
-    width: 108,
-    tabletWidth: 104,
-    maxWidth: 165,
-    grow: 0.2,
-    thClass: "hidden md:table-cell",
-    tdClass: "hidden whitespace-nowrap md:table-cell",
-  },
-  {
-    key: "expires",
-    label: t("有效期"),
-    width: 124,
-    maxWidth: 175,
-    grow: 0.2,
-    thClass: "hidden xl:table-cell",
-    tdClass: "hidden whitespace-nowrap text-ink-2 xl:table-cell",
+    width: 126,
+    tabletWidth: 122,
+    maxWidth: 136,
+    grow: 0.05,
+    tdClass: "whitespace-nowrap",
   },
   {
     key: "status",
     label: t("状态"),
     tdClass: "whitespace-nowrap",
-    width: 120,
-    tabletWidth: 114,
-    maxWidth: 156,
-    grow: 0.15,
+    width: 124,
+    tabletWidth: 118,
+    maxWidth: 136,
+    grow: 0.04,
     mobileWidth: 96,
+  },
+  {
+    key: "expires",
+    label: t("有效期"),
+    width: 128,
+    maxWidth: 140,
+    grow: 0.05,
+    defaultHidden: true,
+    tdClass: "whitespace-nowrap text-ink-2",
+  },
+  {
+    key: "createdAt",
+    label: t("创建时间"),
+    width: 150,
+    tabletWidth: 140,
+    maxWidth: 162,
+    grow: 0.03,
+    defaultHidden: true,
+    tdClass: "mono whitespace-nowrap text-[11.5px] text-ink-3",
   },
   {
     key: "actions",
     label: t("操作"),
     align: "right",
     fixed: "right",
-    width: 136,
-    tabletWidth: 132,
-    maxWidth: 166,
-    grow: 0.08,
+    width: 140,
+    tabletWidth: 136,
+    maxWidth: 148,
+    grow: 0.02,
     mobileWidth: 54,
   },
 ]);
+
+const {
+  visibleColumns: ruleColumns,
+  hiddenColumns: blacklistHiddenColumns,
+  toggleColumn: toggleBlacklistColumn,
+  resetColumns: resetBlacklistColumns,
+  isDefaultColumns: blacklistColumnsDefault,
+} = useTableColumns("blacklist", ruleColumnsAll);
 
 const FILTER_TABS = computed<Array<{ key: string; label: string }>>(() => [
   { key: "all", label: t("全部") },
   { key: "ip", label: "IP" },
   { key: "cidr", label: t("IP 网段") },
   { key: "domain", label: t("域名") },
-  { key: "url", label: t("订阅地址") },
+  { key: "url", label: t("订阅链接") },
   { key: "sub_id", label: t("订阅 ID") },
   { key: "ua", label: t("客户端 UA") },
 ]);
@@ -244,6 +266,13 @@ onMounted(() => {
           <UiSegmented v-model="filterType" :options="filterTabOptions" :aria-label="t('黑名单类型筛选')" />
         </div>
         <div class="st-blacklist-actions flex shrink-0 items-center gap-2">
+          <TableColumnFilter
+            :columns="ruleColumnsAll"
+            :hidden="blacklistHiddenColumns"
+            :is-default="blacklistColumnsDefault"
+            @toggle="toggleBlacklistColumn"
+            @reset="resetBlacklistColumns"
+          />
           <UiButton :disabled="loading" @click="load" variant="quiet" size="sm">
             <RefreshCw class="h-3.5 w-3.5" :class="{ 'animate-spin': loading }" />
             {{ t("刷新") }}
@@ -267,7 +296,6 @@ onMounted(() => {
         :skeleton-rows="4"
         :empty="!loading && filteredRules.length === 0"
         fill
-        column-resize-key="blacklist"
       >
         <template #cell-rule="{ row: rule }">
           <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
@@ -277,7 +305,14 @@ onMounted(() => {
           </div>
         </template>
         <template #cell-reason="{ row: rule }">
-          <span class="block truncate" :title="rule.reason || ''">{{ rule.reason || "—" }}</span>
+          <span v-if="rule.reason" class="st-rule-reason" :title="rule.reason">
+            <BlacklistReason
+              :reason="rule.reason"
+              @open-log="emit('openLog', $event)"
+              @open-subscription="emit('openSubscription', $event)"
+            />
+          </span>
+          <span v-else>—</span>
         </template>
         <template #cell-hits="{ row: rule }">
           <div class="mono text-ink">{{ rule.hitCount }}</div>
@@ -286,6 +321,7 @@ onMounted(() => {
           </div>
         </template>
         <template #cell-expires="{ row: rule }">{{ formatExpiry(rule.expiresAt) }}</template>
+        <template #cell-createdAt="{ row: rule }">{{ formatTime(rule.createdAt) }}</template>
         <template #cell-status="{ row: rule }">
           <div class="flex items-center gap-2">
             <UiSwitch
@@ -319,7 +355,11 @@ onMounted(() => {
               <span class="st-mcard-primary break-all">{{ rule.pattern }}</span>
             </template>
             <template v-if="rule.reason" #subtitle>
-              {{ rule.reason }}
+              <BlacklistReason
+                :reason="rule.reason"
+                @open-log="emit('openLog', $event)"
+                @open-subscription="emit('openSubscription', $event)"
+              />
             </template>
             <div class="st-mcard-facts">
               <span class="st-mcard-facts__item">{{ t("拦截") }} <span class="mono">{{ t("{count} 次", { count: rule.hitCount }) }}</span></span>

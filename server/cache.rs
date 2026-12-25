@@ -1,11 +1,11 @@
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex};
 
 use bytes::Bytes;
 use tokio::sync::watch;
 
 use crate::db::now_ms;
-use crate::models::{AttemptRecord, CacheStats};
+use crate::models::{AttemptRecord, CacheStats, SubscriptionUserInfo};
 use crate::parser::ResponseKind;
 
 /// 响应缓存总内存硬上限，避免按条目数配置时缓存体量无限增长。
@@ -23,6 +23,8 @@ pub struct CachedResponse {
 #[derive(Debug)]
 pub struct ResponseMeta {
     pub response_kind: ResponseKind,
+    pub node_count: Option<u32>,
+    pub userinfo: Option<SubscriptionUserInfo>,
     pub error_sample: Option<String>,
 }
 
@@ -92,6 +94,8 @@ pub enum FlightRole {
 
 struct CacheInner {
     entries: HashMap<String, CacheEntry>,
+    order: BTreeMap<(i64, u64), String>,
+    next_order_seq: u64,
     total_bytes: usize,
     hits: u64,
     misses: u64,
@@ -105,6 +109,7 @@ struct CacheEntry {
     meta: Arc<ResponseMeta>,
     created_at: i64,
     expires_at: i64,
+    order_seq: u64,
 }
 
 pub struct ResponseCache {
@@ -123,6 +128,8 @@ impl ResponseCache {
         Self {
             inner: Mutex::new(CacheInner {
                 entries: HashMap::new(),
+                order: BTreeMap::new(),
+                next_order_seq: 0,
                 total_bytes: 0,
                 hits: 0,
                 misses: 0,
@@ -206,16 +213,15 @@ impl ResponseCache {
             inner.total_bytes = inner
                 .total_bytes
                 .saturating_sub(existing.response.body.len());
+            inner.order.remove(&(existing.created_at, existing.order_seq));
         }
         while !inner.entries.is_empty()
             && (inner.entries.len() >= max_entries
                 || inner.total_bytes.saturating_add(body_len) > MAX_CACHE_TOTAL_BYTES)
-            && let Some(oldest_key) = inner
-                .entries
-                .iter()
-                .min_by_key(|(_, e)| e.created_at)
-                .map(|(k, _)| k.clone())
         {
+            let Some((_, oldest_key)) = inner.order.pop_first() else {
+                break;
+            };
             if let Some(removed) = inner.entries.remove(&oldest_key) {
                 inner.total_bytes = inner
                     .total_bytes
@@ -224,6 +230,9 @@ impl ResponseCache {
             }
         }
         inner.total_bytes = inner.total_bytes.saturating_add(body_len);
+        inner.next_order_seq = inner.next_order_seq.wrapping_add(1);
+        let order_seq = inner.next_order_seq;
+        inner.order.insert((now, order_seq), key.clone());
         inner.entries.insert(
             key,
             CacheEntry {
@@ -231,6 +240,7 @@ impl ResponseCache {
                 meta,
                 created_at: now,
                 expires_at: now + (ttl_sec.max(1) as i64 * 1000),
+                order_seq,
             },
         );
     }
@@ -240,6 +250,7 @@ impl ResponseCache {
             Ok(mut inner) => {
                 let n = inner.entries.len();
                 inner.entries.clear();
+                inner.order.clear();
                 inner.total_bytes = 0;
                 n
             }
@@ -290,5 +301,56 @@ impl ResponseCache {
             key: key.to_string(),
             tx,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::parser::ResponseKind;
+
+    fn response(size: usize) -> Arc<CachedResponse> {
+        Arc::new(CachedResponse {
+            status: 200,
+            headers: Vec::new(),
+            body: Bytes::from(vec![b'x'; size]),
+        })
+    }
+
+    fn meta() -> Arc<ResponseMeta> {
+        Arc::new(ResponseMeta {
+            response_kind: ResponseKind::Other,
+            node_count: None,
+            userinfo: None,
+            error_sample: None,
+        })
+    }
+
+    #[test]
+    fn evicts_oldest_entry_in_constant_order_when_at_capacity() {
+        let cache = ResponseCache::new();
+        cache.insert("a".into(), response(4), meta(), 60, 2);
+        cache.insert("b".into(), response(4), meta(), 60, 2);
+        cache.insert("c".into(), response(4), meta(), 60, 2);
+        assert!(cache.get_fresh("a").is_none());
+        assert!(cache.get_fresh("b").is_some());
+        assert!(cache.get_fresh("c").is_some());
+        let stats = cache.stats(true, 2);
+        assert_eq!(stats.entries, 2);
+        assert_eq!(stats.evictions, 1);
+
+        // Replacing an existing key removes its old order slot without evicting
+        // the other entry or leaking stale ordering metadata.
+        cache.insert("b".into(), response(4), meta(), 60, 2);
+        assert!(cache.get_fresh("b").is_some());
+        assert!(cache.get_fresh("c").is_some());
+        assert_eq!(cache.stats(true, 2).entries, 2);
+        cache.insert("d".into(), response(4), meta(), 60, 2);
+        assert!(cache.get_fresh("c").is_none());
+        assert!(cache.get_fresh("b").is_some());
+        assert!(cache.get_fresh("d").is_some());
+        cache.purge();
+        assert_eq!(cache.stats(true, 2).entries, 0);
+        assert!(cache.inner.lock().unwrap().order.is_empty());
     }
 }

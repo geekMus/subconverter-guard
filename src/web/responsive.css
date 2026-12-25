@@ -7,12 +7,6 @@
   .st-topbar-title {
     font-size: 16.5px;
   }
-  .st-topbar-status {
-    height: 32px;
-    padding: 0 10px;
-    border-radius: 8px;
-    font-size: 12px;
-  }
   .st-mobile-drawer .el-menu-item {
     height: 40px;
     line-height: 40px;
@@ -215,17 +209,6 @@
   .st-topbar-title {
     font-size: 17px;
   }
-  .st-topbar-status {
-    gap: 6px;
-    height: 32px;
-    padding: 0 9px;
-    font-size: 12px;
-  }
-  .st-topbar-status .st-dot {
-    width: 7px;
-    height: 7px;
-  }
-
   /* Lift all tiny utility typography to readable mobile sizes. */
   [class*="text-[10"] {
     font-size: 12px;
@@ -393,12 +376,12 @@
     gap: 12px;
     line-height: 1;
   }
-  .st-sidebar-brand .st-version-pill {
-    align-self: center;
+  .st-version-entry {
+    min-height: 40px;
+    font-size: 12px;
   }
-  .st-version-pill {
-    height: 26px;
-    padding: 0 9px;
+  .st-version-entry-badge {
+    height: 21px;
     font-size: 11px;
   }
   @media (max-width: 1023px) {
@@ -408,14 +391,6 @@
       gap: 12px;
       line-height: 1;
     }
-    .st-sidebar-brand .st-version-pill {
-      align-self: center;
-    }
-  }
-  .el-tag.st-version-pill {
-    height: 18px;
-    padding: 0 5px;
-    font-size: 11px;
   }
   .st-el-checkbox {
     height: 36px;
@@ -698,7 +673,6 @@
     font-size: 18px;
   }
   .el-message.st-el-message {
-    min-width: 0;
     max-width: calc(100vw - 24px);
     padding: 12px 14px;
     border-radius: 12px;
@@ -773,7 +747,7 @@
     gap: 8px;
   }
   .st-overview-trend .st-card-head-actions > div:first-child {
-    width: 128px;
+    width: 140px;
     flex: none;
   }
   .st-overview-trend .st-card-title {
@@ -835,9 +809,9 @@
     width: 32px;
     height: 32px;
   }
-  .st-mobile-drawer .st-version-pill {
-    padding: 0 7px;
-    font-size: 11px;
+  .st-mobile-drawer .st-version-entry {
+    min-height: 44px;
+    padding: 0 8px;
   }
   .st-el-dialog .st-dialog-head {
     padding: 12px 14px;
@@ -849,7 +823,7 @@
     padding: 10px 12px;
   }
   .st-overview-trend .st-card-head-actions > div:first-child {
-    width: 118px;
+    width: 140px;
   }
 }
 
@@ -887,10 +861,10 @@
   .st-subs-filters {
     display: grid;
     grid-template-areas:
-      "search status"
-      "sort time"
-      "actions actions";
-    grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
+      "search search"
+      "status sort"
+      "time actions";
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 8px;
     align-items: end;
   }
@@ -935,10 +909,6 @@
     width: 36px;
     padding: 0;
   }
-  .st-log-actions .el-button.st-btn.st-log-action--label {
-    flex: none;
-    padding: 0 8px;
-  }
   .st-log-actions .el-button.st-btn.st-log-live {
     flex: none;
     gap: 5px;
@@ -966,9 +936,6 @@
   }
   .st-log-actions .el-button.st-btn.st-log-live {
     padding: 0 8px;
-  }
-  .st-log-actions .el-button.st-btn.st-log-action--label {
-    padding: 0 6px;
   }
 }
 

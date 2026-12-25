@@ -2,12 +2,12 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::Duration;
 
-use reqwest::Client;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 use crate::config::ServerConfig;
 use crate::db::now_ms;
+use crate::net_guard::{OutboundClient, OutboundPolicy};
 
 #[derive(Debug, Clone)]
 pub struct AlertEvent {
@@ -69,7 +69,7 @@ impl AlertSettings {
     }
 
     /// 当前仅支持通用 Webhook（HTTP/HTTPS POST JSON）；留空视为关闭通知。
-    pub fn validate(&self) -> Result<(), String> {
+    pub fn validate_with_policy(&self, policy: OutboundPolicy) -> Result<(), String> {
         if self.webhook_url.len() > ALERT_WEBHOOK_URL_MAX_LEN {
             return Err(format!(
                 "Webhook 地址不能超过 {ALERT_WEBHOOK_URL_MAX_LEN} 个字符"
@@ -78,15 +78,14 @@ impl AlertSettings {
         if self.webhook_url.is_empty() {
             return Ok(());
         }
-        let valid = url::Url::parse(&self.webhook_url)
-            .ok()
-            .is_some_and(|parsed| {
-                matches!(parsed.scheme(), "http" | "https") && parsed.host_str().is_some()
-            });
-        if !valid {
+        let parsed = url::Url::parse(&self.webhook_url).ok().filter(|parsed| {
+            matches!(parsed.scheme(), "http" | "https") && parsed.host_str().is_some()
+        });
+        let Some(parsed) = parsed else {
             return Err("Webhook 地址必须是有效的 http:// 或 https:// 地址".into());
-        }
-        Ok(())
+        };
+        crate::net_guard::validate_url_syntax(&parsed, policy)
+            .map_err(|err| err.message().to_string())
     }
 
     pub fn is_enabled(&self) -> bool {
@@ -96,15 +95,15 @@ impl AlertSettings {
 
 pub struct AlertManager {
     settings: RwLock<AlertSettings>,
-    http: Client,
+    outbound: OutboundClient,
     last_sent: Mutex<HashMap<String, i64>>,
 }
 
 impl AlertManager {
-    pub fn new(http: Client, settings: AlertSettings) -> Arc<Self> {
+    pub fn new(outbound: OutboundClient, settings: AlertSettings) -> Arc<Self> {
         Arc::new(Self {
             settings: RwLock::new(settings.normalized()),
-            http,
+            outbound,
             last_sent: Mutex::new(HashMap::new()),
         })
     }
@@ -181,9 +180,18 @@ impl AlertManager {
             "service": "subgate",
         });
 
+        let url = self
+            .outbound
+            .validate_target(&settings.webhook_url)
+            .map_err(|err| err.message().to_string())?;
+        self.outbound
+            .check_resolved(&url)
+            .await
+            .map_err(|err| err.message().to_string())?;
         let res = self
-            .http
-            .post(&settings.webhook_url)
+            .outbound
+            .post(&url)
+            .map_err(|err| err.message().to_string())?
             .timeout(Duration::from_secs(6))
             .json(&payload)
             .send()
@@ -227,7 +235,7 @@ mod tests {
             axum::serve(listener, app).await.unwrap();
         });
         let manager = AlertManager::new(
-            Client::new(),
+            OutboundClient::new(OutboundPolicy::AllowPrivate, None).unwrap(),
             AlertSettings {
                 webhook_url: format!("http://{addr}/hook"),
                 cooldown_sec: 60,
@@ -259,7 +267,7 @@ mod tests {
         let parsed: AlertSettings = serde_json::from_str(legacy).unwrap();
         assert_eq!(parsed.webhook_url, "https://example.com/hook");
         assert_eq!(parsed.cooldown_sec, 90);
-        assert!(parsed.validate().is_ok());
+        assert!(parsed.validate_with_policy(OutboundPolicy::PublicOnly).is_ok());
         let saved = serde_json::to_string(&parsed).unwrap();
         assert!(!saved.contains("webhookType"));
         assert!(!saved.contains("telegramChatId"));
@@ -274,23 +282,38 @@ mod tests {
         .normalized();
         assert_eq!(settings.webhook_url, "https://example.com/hook");
         assert_eq!(settings.cooldown_sec, ALERT_COOLDOWN_MIN_SEC);
-        assert!(settings.validate().is_ok());
+        assert!(settings.validate_with_policy(OutboundPolicy::PublicOnly).is_ok());
 
         settings.webhook_url = String::new();
-        assert!(settings.validate().is_ok(), "留空表示关闭通知");
+        assert!(settings.validate_with_policy(OutboundPolicy::PublicOnly).is_ok(), "留空表示关闭通知");
 
         settings.webhook_url = "http://127.0.0.1:9000/hook".into();
-        assert!(settings.validate().is_ok());
+        assert_eq!(
+            settings.validate_with_policy(OutboundPolicy::PublicOnly).unwrap_err(),
+            "目标地址指向本地、内网或其他受保护网络"
+        );
+        assert!(
+            settings
+                .validate_with_policy(OutboundPolicy::AllowPrivate)
+                .is_ok()
+        );
+        settings.webhook_url = "http://169.254.169.254/latest/meta-data".into();
+        assert_eq!(
+            settings
+                .validate_with_policy(OutboundPolicy::AllowPrivate)
+                .unwrap_err(),
+            "目标地址指向受保护的元数据服务"
+        );
 
         settings.webhook_url = "ftp://example.com/hook".into();
         assert_eq!(
-            settings.validate().unwrap_err(),
+            settings.validate_with_policy(OutboundPolicy::PublicOnly).unwrap_err(),
             "Webhook 地址必须是有效的 http:// 或 https:// 地址"
         );
 
         settings.webhook_url = format!("https://example.com/{}", "a".repeat(ALERT_WEBHOOK_URL_MAX_LEN));
         assert_eq!(
-            settings.validate().unwrap_err(),
+            settings.validate_with_policy(OutboundPolicy::PublicOnly).unwrap_err(),
             "Webhook 地址不能超过 2048 个字符"
         );
     }

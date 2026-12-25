@@ -12,7 +12,7 @@ use crate::models::{
     BlacklistPatch, BlacklistType, DashboardStats, IpGeoInfo, LogStorageStats, NewRequestLog,
     MAX_AGG_REFRESH_MINUTES, MIN_AGG_REFRESH_MINUTES, PaginatedResponse, RequestAction,
     RequestLogRecord, RoutingSettings, RuntimeSettings, ShortLinkRecord, StorageTableStat,
-    SubscriptionInsight, TimeBucket, TopItem,
+    SubscriptionInsight, SubscriptionUserInfo, TimeBucket, TopItem,
 };
 
 #[derive(Debug, Default)]
@@ -118,6 +118,38 @@ fn settings_pairs(settings: &RuntimeSettings) -> Vec<(&'static str, String)> {
             serde_json::to_string(&settings.geo_local_db_path).unwrap(),
         ),
         (
+            "publicBaseUrl",
+            serde_json::to_string(&settings.public_base_url).unwrap(),
+        ),
+        (
+            "builtinRulesEnabled",
+            serde_json::to_string(&settings.builtin_rules_enabled).unwrap(),
+        ),
+        (
+            "builtinFetchMode",
+            serde_json::to_string(&settings.builtin_fetch_mode).unwrap(),
+        ),
+        (
+            "regionPolicyGeoFallback",
+            serde_json::to_string(&settings.region_policy_geo_fallback).unwrap(),
+        ),
+        (
+            "regionPolicyConflict",
+            serde_json::to_string(&settings.region_policy_conflict).unwrap(),
+        ),
+        (
+            "regionPriority",
+            serde_json::to_string(&settings.region_priority).unwrap(),
+        ),
+        (
+            "rulePostprocess",
+            serde_json::to_string(&settings.rule_postprocess).unwrap(),
+        ),
+        (
+            "dynamicRules",
+            serde_json::to_string(&settings.dynamic_rules).unwrap(),
+        ),
+        (
             "shortLinkEnabled",
             serde_json::to_string(&settings.short_link_enabled).unwrap(),
         ),
@@ -138,6 +170,18 @@ fn settings_pairs(settings: &RuntimeSettings) -> Vec<(&'static str, String)> {
             serde_json::to_string(&settings.short_link_create_per_minute).unwrap(),
         ),
         (
+            "publicPageEnabled",
+            serde_json::to_string(&settings.public_page_enabled).unwrap(),
+        ),
+        (
+            "publicConvertEnabled",
+            serde_json::to_string(&settings.public_convert_enabled).unwrap(),
+        ),
+        (
+            "publicAggregationEnabled",
+            serde_json::to_string(&settings.public_aggregation_enabled).unwrap(),
+        ),
+        (
             "remoteConfigs",
             serde_json::to_string(&settings.remote_configs).unwrap(),
         ),
@@ -156,6 +200,18 @@ fn settings_pairs(settings: &RuntimeSettings) -> Vec<(&'static str, String)> {
         (
             "aggDefaultRefreshMinutes",
             serde_json::to_string(&settings.agg_default_refresh_minutes).unwrap(),
+        ),
+        (
+            "proxyMode",
+            serde_json::to_string(&settings.proxy_mode).unwrap(),
+        ),
+        (
+            "proxyUrl",
+            serde_json::to_string(&settings.proxy_url).unwrap(),
+        ),
+        (
+            "proxyBypass",
+            serde_json::to_string(&settings.proxy_bypass).unwrap(),
         ),
     ]
 }
@@ -241,6 +297,10 @@ fn truncate_opt(s: &str, max_chars: usize) -> Option<String> {
     }
 }
 
+fn parse_userinfo(raw: Option<String>) -> Option<SubscriptionUserInfo> {
+    raw.and_then(|s| serde_json::from_str::<SubscriptionUserInfo>(&s).ok())
+}
+
 fn ensure_column(
     conn: &Connection,
     table: &str,
@@ -276,6 +336,11 @@ fn map_backend_row(row: &Row<'_>) -> rusqlite::Result<BackendRecord> {
             .unwrap_or(None)
             .filter(|value| !value.is_empty())
             .unwrap_or_else(|| "manual".into()),
+        adapter: row
+            .get::<_, Option<String>>("adapter")
+            .unwrap_or(None)
+            .filter(|value| !value.is_empty())
+            .unwrap_or_else(|| "subconverter".into()),
         created_at: row.get("created_at")?,
         updated_at: row.get("updated_at")?,
     })
@@ -299,11 +364,13 @@ fn map_log_row(row: &Row<'_>) -> rusqlite::Result<RequestLogRecord> {
     let sub_urls_json: String = row.get("sub_urls_json")?;
     let sub_domains_json: String = row.get("sub_domains_json")?;
     let sub_ids_json: String = row.get("sub_ids_json")?;
+    let userinfo_json: Option<String> = row.get("userinfo_json").unwrap_or(None);
     let status_code: i64 = row.get("status_code")?;
     let upstream_status: Option<i64> = row.get("upstream_status")?;
     let latency_ms: i64 = row.get("latency_ms")?;
     let response_bytes: i64 = row.get("response_bytes")?;
     let attempts_json: Option<String> = row.get("attempts_json").unwrap_or(None);
+    let node_count: Option<i64> = row.get("node_count").unwrap_or(None);
 
     Ok(RequestLogRecord {
         id: row.get("id")?,
@@ -328,7 +395,9 @@ fn map_log_row(row: &Row<'_>) -> rusqlite::Result<RequestLogRecord> {
         matched_rule_type: matched_type_str.as_deref().and_then(BlacklistType::parse),
         matched_rule_value: row.get("matched_rule_value")?,
         error_message: row.get("error_message")?,
+        userinfo: parse_userinfo(userinfo_json),
         response_kind: row.get("response_kind").unwrap_or(None),
+        node_count: node_count.and_then(|v| u32::try_from(v).ok()),
         backend_id: row.get("backend_id").unwrap_or(None),
         backend_name: row.get("backend_name").unwrap_or(None),
         attempt_count: row.get::<_, Option<i64>>("attempt_count").unwrap_or(None).unwrap_or(1),
@@ -420,6 +489,132 @@ impl GuardDatabase {
     }
 }
 
+/// One-time migration: merge the built-in rule-config entry into existing
+/// saved settings while preserving the user's current order and default item.
+fn migrate_builtin_remote_configs(conn: &Connection) -> rusqlite::Result<()> {
+    const FLAG_KEY: &str = "builtinRuleRemoteConfigMigrationV1";
+    let done: Option<String> = conn
+        .query_row(
+            "SELECT value FROM settings WHERE key = ?1",
+            [FLAG_KEY],
+            |row| row.get(0),
+        )
+        .ok();
+    if done.as_deref() == Some("true") {
+        return Ok(());
+    }
+    let now = now_ms();
+    if let Ok(raw) = conn.query_row(
+        "SELECT value FROM settings WHERE key = 'remoteConfigs'",
+        [],
+        |row| row.get::<_, String>(0),
+    ) && let Ok(mut items) = serde_json::from_str::<Vec<crate::models::RemoteConfigItem>>(&raw)
+    {
+        let has_builtin = items.iter().any(|item| {
+            item.builtin_id.as_deref()
+                == Some(crate::builtin_rules::SUBGATE_ONLINE_FULL_CF_ID)
+        });
+        if !has_builtin
+            && let Some(rule) =
+                crate::builtin_rules::rule_by_id(crate::builtin_rules::SUBGATE_ONLINE_FULL_CF_ID)
+        {
+            let item = crate::builtin_rules::builtin_remote_config_item(rule);
+            let insert_at = if items.is_empty() { 0 } else { 1.min(items.len()) };
+            items.insert(insert_at, item);
+            if let Ok(updated) = serde_json::to_string(&items) {
+                conn.execute(
+                    "INSERT INTO settings (key, value, updated_at) VALUES ('remoteConfigs', ?1, ?2)
+                     ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
+                    rusqlite::params![updated, now],
+                )?;
+            }
+        }
+    }
+    conn.execute(
+        "INSERT INTO settings (key, value, updated_at) VALUES (?1, 'true', ?2)
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
+        rusqlite::params![FLAG_KEY, now],
+    )?;
+    Ok(())
+}
+
+/// One-time migration: seed the project's default rule as a normal dynamic
+/// rule in the rule library and convert the legacy built-in public-config entry
+/// into a regular dynamic-rule entry. Once this migration has run, deleting the
+/// default rule stays deleted across restarts.
+fn migrate_default_dynamic_rule(conn: &Connection) -> rusqlite::Result<()> {
+    const FLAG_KEY: &str = "defaultDynamicRuleMigrationV1";
+    let done: Option<String> = conn
+        .query_row(
+            "SELECT value FROM settings WHERE key = ?1",
+            [FLAG_KEY],
+            |row| row.get(0),
+        )
+        .ok();
+    if done.as_deref() == Some("true") {
+        return Ok(());
+    }
+    let now = now_ms();
+    let rules_raw: Option<String> = conn
+        .query_row(
+            "SELECT value FROM settings WHERE key = 'dynamicRules'",
+            [],
+            |row| row.get(0),
+        )
+        .ok();
+    let mut rules: Vec<crate::rule_center::DynamicRule> = rules_raw
+        .as_deref()
+        .and_then(|raw| serde_json::from_str(raw).ok())
+        .unwrap_or_default();
+    if !rules
+        .iter()
+        .any(|rule| rule.id == crate::rule_center::DEFAULT_RULE_ID)
+    {
+        rules.insert(0, crate::rule_center::default_dynamic_rule());
+        if let Ok(updated) = serde_json::to_string(&rules) {
+            conn.execute(
+                "INSERT INTO settings (key, value, updated_at) VALUES ('dynamicRules', ?1, ?2)
+                 ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
+                rusqlite::params![updated, now],
+            )?;
+        }
+    }
+    if let Ok(raw) = conn.query_row(
+        "SELECT value FROM settings WHERE key = 'remoteConfigs'",
+        [],
+        |row| row.get::<_, String>(0),
+    ) && let Ok(mut items) =
+        serde_json::from_str::<Vec<crate::models::RemoteConfigItem>>(&raw)
+    {
+        let mut changed = false;
+        for item in &mut items {
+            if item.builtin_id.is_some() {
+                item.builtin_id = None;
+                item.dynamic_rule_id = Some(crate::rule_center::DEFAULT_RULE_ID.to_string());
+                item.url = crate::rule_center::dynamic_rule_canonical_url(
+                    crate::rule_center::DEFAULT_RULE_ID,
+                );
+                changed = true;
+            }
+        }
+        if changed
+            && let Ok(updated) = serde_json::to_string(&items)
+        {
+            conn.execute(
+                "INSERT INTO settings (key, value, updated_at) VALUES ('remoteConfigs', ?1, ?2)
+                 ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
+                rusqlite::params![updated, now],
+            )?;
+        }
+    }
+    conn.execute(
+        "INSERT INTO settings (key, value, updated_at) VALUES (?1, 'true', ?2)
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
+        rusqlite::params![FLAG_KEY, now],
+    )?;
+    Ok(())
+}
+
 impl GuardDatabase {
     pub fn open(db_path: &str) -> rusqlite::Result<Self> {
         let stored_path = if db_path == ":memory:" {
@@ -467,7 +662,9 @@ impl GuardDatabase {
               matched_rule_type TEXT,
               matched_rule_value TEXT,
               error_message TEXT,
-              response_kind TEXT
+              userinfo_json TEXT,
+              response_kind TEXT,
+              node_count INTEGER
             );
 
             CREATE INDEX IF NOT EXISTS idx_logs_ts ON request_logs (ts DESC);
@@ -509,6 +706,7 @@ impl GuardDatabase {
               timeout_ms INTEGER,
               tags TEXT NOT NULL DEFAULT '',
               source TEXT NOT NULL DEFAULT 'manual',
+              adapter TEXT NOT NULL DEFAULT 'subconverter',
               created_at INTEGER NOT NULL,
               updated_at INTEGER NOT NULL
             );
@@ -647,6 +845,8 @@ impl GuardDatabase {
             );
 
             CREATE INDEX IF NOT EXISTS idx_agg_profiles_order ON agg_profiles (sort_order, id);
+
+            DROP TABLE IF EXISTS rule_profiles;
             ",
         )?;
 
@@ -678,7 +878,9 @@ impl GuardDatabase {
             "TEXT NOT NULL DEFAULT '[]'",
         )?;
         ensure_column(&conn, "request_logs", "cache_status", "TEXT")?;
+        ensure_column(&conn, "request_logs", "userinfo_json", "TEXT")?;
         ensure_column(&conn, "request_logs", "response_kind", "TEXT")?;
+        ensure_column(&conn, "request_logs", "node_count", "INTEGER")?;
         ensure_column(&conn, "request_logs", "short_code", "TEXT")?;
         ensure_column(&conn, "request_logs", "resolved_url", "TEXT")?;
         ensure_column(
@@ -686,6 +888,12 @@ impl GuardDatabase {
             "backends",
             "source",
             "TEXT NOT NULL DEFAULT 'manual'",
+        )?;
+        ensure_column(
+            &conn,
+            "backends",
+            "adapter",
+            "TEXT NOT NULL DEFAULT 'subconverter'",
         )?;
         ensure_column(
             &conn,
@@ -700,8 +908,13 @@ impl GuardDatabase {
             "INTEGER NOT NULL DEFAULT 0",
         )?;
         conn.execute_batch(
-            "CREATE INDEX IF NOT EXISTS idx_logs_backend ON request_logs (backend_id);",
+            "CREATE INDEX IF NOT EXISTS idx_logs_backend ON request_logs (backend_id);
+             CREATE INDEX IF NOT EXISTS idx_logs_subscription_ts
+                 ON request_logs (ts DESC, id DESC)
+                 WHERE response_kind = 'subscription';",
         )?;
+        migrate_builtin_remote_configs(&conn)?;
+        migrate_default_dynamic_rule(&conn)?;
 
         Ok(Self {
             conn: Mutex::new(conn),
@@ -744,6 +957,10 @@ impl GuardDatabase {
         } else {
             Some(serde_json::to_string(&entry.sub_ids).unwrap_or_else(|_| "[]".into()))
         };
+        let userinfo_json = entry
+            .userinfo
+            .as_ref()
+            .and_then(|u| serde_json::to_string(u).ok());
         let attempts_json = if entry.attempts.is_empty() {
             None
         } else {
@@ -774,15 +991,15 @@ impl GuardDatabase {
                     ts, client_ip, user_agent, method, path, query_raw, request_url, target, config_url,
                     sub_urls_json, sub_domains_json, sub_ids_json,
                     status_code, upstream_status, latency_ms, response_bytes, action,
-                    matched_rule_id, matched_rule_type, matched_rule_value, error_message,
+                    matched_rule_id, matched_rule_type, matched_rule_value, error_message, userinfo_json,
                     backend_id, backend_name, attempt_count, failover, attempts_json, cache_status,
-                    response_kind, short_code, resolved_url
+                    response_kind, node_count, short_code, resolved_url
                 ) VALUES (
                     ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9,
                     ?10, ?11, ?12,
                     ?13, ?14, ?15, ?16, ?17,
-                    ?18, ?19, ?20, ?21,
-                    ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?30
+                    ?18, ?19, ?20, ?21, ?22,
+                    ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?30, ?31, ?32
                 )",
             )?;
             stmt.execute(params![
@@ -807,6 +1024,7 @@ impl GuardDatabase {
                 entry.matched_rule_type.map(|t| t.as_str()),
                 entry.matched_rule_value.as_deref(),
                 entry.error_message.as_deref(),
+                userinfo_json.as_deref(),
                 entry.backend_id,
                 entry.backend_name.as_deref(),
                 entry.attempt_count,
@@ -814,6 +1032,7 @@ impl GuardDatabase {
                 attempts_json_param,
                 entry.cache_status.as_deref(),
                 entry.response_kind.as_deref(),
+                entry.node_count.map(i64::from),
                 entry.short_code.as_deref(),
                 resolved_url_param,
             ])?;
@@ -843,7 +1062,9 @@ impl GuardDatabase {
             matched_rule_type: entry.matched_rule_type,
             matched_rule_value: entry.matched_rule_value,
             error_message: entry.error_message,
+            userinfo: entry.userinfo,
             response_kind: entry.response_kind,
+            node_count: entry.node_count,
             backend_id: entry.backend_id,
             backend_name: entry.backend_name,
             attempt_count: entry.attempt_count,
@@ -1867,6 +2088,26 @@ impl GuardDatabase {
                 .unwrap_or(fallback)
         }
 
+        /// 兼容旧版全局代理开关：缺少 proxyMode 时按 proxyEnabled true→proxy、false→direct 迁移。
+        fn parse_proxy_mode_field(map: &HashMap<String, String>, fallback: String) -> String {
+            if let Some(raw) = map.get("proxyMode")
+                && let Ok(mode) = serde_json::from_str::<String>(raw)
+                && let Ok(mode) = crate::net_proxy::normalize_proxy_mode(&mode)
+            {
+                return mode;
+            }
+            if let Some(raw) = map.get("proxyEnabled")
+                && let Ok(enabled) = serde_json::from_str::<bool>(raw)
+            {
+                return if enabled {
+                    crate::net_proxy::PROXY_MODE_CUSTOM.into()
+                } else {
+                    crate::net_proxy::PROXY_MODE_DIRECT.into()
+                };
+            }
+            fallback
+        }
+
         RuntimeSettings {
             rate_limit_enabled: parse_field(&map, "rateLimitEnabled", defaults.rate_limit_enabled),
             rate_limit_max: parse_field(&map, "rateLimitMax", defaults.rate_limit_max),
@@ -1910,6 +2151,46 @@ impl GuardDatabase {
                 "geoLocalDbPath",
                 defaults.geo_local_db_path.clone(),
             ),
+            public_base_url: parse_field(
+                &map,
+                "publicBaseUrl",
+                defaults.public_base_url.clone(),
+            ),
+            builtin_rules_enabled: parse_field(
+                &map,
+                "builtinRulesEnabled",
+                defaults.builtin_rules_enabled,
+            ),
+            builtin_fetch_mode: parse_field(
+                &map,
+                "builtinFetchMode",
+                defaults.builtin_fetch_mode.clone(),
+            ),
+            region_policy_geo_fallback: parse_field(
+                &map,
+                "regionPolicyGeoFallback",
+                defaults.region_policy_geo_fallback,
+            ),
+            region_policy_conflict: parse_field(
+                &map,
+                "regionPolicyConflict",
+                defaults.region_policy_conflict.clone(),
+            ),
+            region_priority: parse_field(
+                &map,
+                "regionPriority",
+                defaults.region_priority.clone(),
+            ),
+            rule_postprocess: parse_field(
+                &map,
+                "rulePostprocess",
+                defaults.rule_postprocess.clone(),
+            ),
+            dynamic_rules: parse_field(
+                &map,
+                "dynamicRules",
+                defaults.dynamic_rules.clone(),
+            ),
             short_link_enabled: parse_field(
                 &map,
                 "shortLinkEnabled",
@@ -1935,6 +2216,21 @@ impl GuardDatabase {
                 "shortLinkCreatePerMinute",
                 defaults.short_link_create_per_minute,
             ),
+            public_page_enabled: parse_field(
+                &map,
+                "publicPageEnabled",
+                defaults.public_page_enabled,
+            ),
+            public_convert_enabled: parse_field(
+                &map,
+                "publicConvertEnabled",
+                defaults.public_convert_enabled,
+            ),
+            public_aggregation_enabled: parse_field(
+                &map,
+                "publicAggregationEnabled",
+                defaults.public_aggregation_enabled,
+            ),
             remote_configs: parse_field(
                 &map,
                 "remoteConfigs",
@@ -1957,6 +2253,9 @@ impl GuardDatabase {
                 defaults.agg_default_refresh_minutes,
             )
             .clamp(MIN_AGG_REFRESH_MINUTES, MAX_AGG_REFRESH_MINUTES),
+            proxy_mode: parse_proxy_mode_field(&map, defaults.proxy_mode.clone()),
+            proxy_url: parse_field(&map, "proxyUrl", defaults.proxy_url.clone()),
+            proxy_bypass: parse_field(&map, "proxyBypass", defaults.proxy_bypass.clone()),
         }
     }
 
@@ -2144,12 +2443,45 @@ impl GuardDatabase {
         tags: &str,
         source: &str,
     ) -> rusqlite::Result<BackendRecord> {
+        self.insert_backend_with_adapter(
+            name,
+            url,
+            token,
+            weight,
+            enabled,
+            drain,
+            timeout_ms,
+            tags,
+            source,
+            "subconverter",
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn insert_backend_with_adapter(
+        &self,
+        name: &str,
+        url: &str,
+        token: &str,
+        weight: u32,
+        enabled: bool,
+        drain: bool,
+        timeout_ms: Option<u64>,
+        tags: &str,
+        source: &str,
+        adapter: &str,
+    ) -> rusqlite::Result<BackendRecord> {
         let conn = self.conn.lock().expect("db mutex poisoned");
         let now = now_ms();
         let source = if source.trim().is_empty() { "manual" } else { source.trim() };
+        let adapter = if adapter.trim().is_empty() {
+            "subconverter"
+        } else {
+            adapter.trim()
+        };
         conn.execute(
-            "INSERT INTO backends (name, url, token, weight, enabled, drain, timeout_ms, tags, source, created_at, updated_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?10)",
+            "INSERT INTO backends (name, url, token, weight, enabled, drain, timeout_ms, tags, source, adapter, created_at, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?11)",
             params![
                 name,
                 url,
@@ -2160,6 +2492,7 @@ impl GuardDatabase {
                 timeout_ms.map(|v| v as i64),
                 tags,
                 source,
+                adapter,
                 now
             ],
         )?;
@@ -2175,6 +2508,7 @@ impl GuardDatabase {
             timeout_ms,
             tags: tags.trim().to_string(),
             source: source.to_string(),
+            adapter: adapter.to_string(),
             created_at: now,
             updated_at: now,
         })
@@ -2182,9 +2516,15 @@ impl GuardDatabase {
 
     pub fn update_backend(&self, record: &BackendRecord) -> rusqlite::Result<()> {
         let conn = self.conn.lock().expect("db mutex poisoned");
+        let adapter = if record.adapter.trim().is_empty() {
+            "subconverter"
+        } else {
+            record.adapter.trim()
+        };
         conn.execute(
             "UPDATE backends SET name = ?1, url = ?2, token = ?3, weight = ?4, enabled = ?5,
-                drain = ?6, timeout_ms = ?7, tags = ?8, source = ?9, updated_at = ?10 WHERE id = ?11",
+                drain = ?6, timeout_ms = ?7, tags = ?8, source = ?9, adapter = ?10,
+                updated_at = ?11 WHERE id = ?12",
             params![
                 record.name,
                 record.url,
@@ -2195,6 +2535,7 @@ impl GuardDatabase {
                 record.timeout_ms.map(|v| v as i64),
                 record.tags,
                 record.source,
+                adapter,
                 now_ms(),
                 record.id
             ],
@@ -2341,16 +2682,22 @@ impl GuardDatabase {
             key: String,
             sub_id: String,
             requests: i64,
+            node_count: Option<u32>,
             latest_log_id: i64,
             first_seen: i64,
             last_seen: i64,
+            upload: Option<u64>,
+            download: Option<u64>,
+            total: Option<u64>,
+            expire: Option<u64>,
             domains: Vec<String>,
             urls: Vec<String>,
+            seen_userinfo: bool,
         }
         let conn = self.conn.lock().expect("db mutex poisoned");
         let cutoff = now_ms() - hours.clamp(1, 24 * 365) * 3_600_000;
         let mut stmt = conn.prepare_cached(
-            "SELECT id, ts, sub_ids_json, sub_domains_json, sub_urls_json FROM request_logs
+            "SELECT id, ts, sub_ids_json, sub_domains_json, userinfo_json, sub_urls_json, node_count FROM request_logs
              WHERE ts >= ?1
                AND response_kind = 'subscription'
                AND (sub_ids_json != '[]' OR sub_urls_json != '[]' OR sub_domains_json != '[]')
@@ -2362,16 +2709,20 @@ impl GuardDatabase {
                 r.get::<_, i64>(1)?,
                 r.get::<_, String>(2)?,
                 r.get::<_, String>(3)?,
-                r.get::<_, String>(4)?,
+                r.get::<_, Option<String>>(4)?,
+                r.get::<_, String>(5)?,
+                r.get::<_, Option<i64>>(6)?,
             ))
         })?;
         let mut map: HashMap<String, Acc> = HashMap::new();
         let mut keys: Vec<String> = Vec::new();
         for row in rows {
-            let (log_id, ts, ids_raw, domains_raw, urls_raw) = row?;
+            let (log_id, ts, ids_raw, domains_raw, userinfo_raw, urls_raw, node_count_raw) = row?;
             let domains = parse_string_vec(domains_raw);
             let urls = parse_string_vec(urls_raw);
             let ids = parse_string_vec(ids_raw);
+            let userinfo = parse_userinfo(userinfo_raw);
+            let node_count = node_count_raw.and_then(|v| u32::try_from(v).ok());
             let mut targets: Vec<(String, String)> = Vec::new();
             for id in ids {
                 let id = id.trim().to_string();
@@ -2405,11 +2756,17 @@ impl GuardDatabase {
                             key: key.clone(),
                             sub_id,
                             requests: 0,
+                            node_count: None,
                             latest_log_id: log_id,
                             first_seen: ts,
                             last_seen: ts,
+                            upload: None,
+                            download: None,
+                            total: None,
+                            expire: None,
                             domains: Vec::new(),
                             urls: Vec::new(),
+                            seen_userinfo: false,
                         },
                     );
                 }
@@ -2421,6 +2778,18 @@ impl GuardDatabase {
                 entry.last_seen = entry.last_seen.max(ts);
                 if log_id > entry.latest_log_id {
                     entry.latest_log_id = log_id;
+                }
+                if entry.node_count.is_none() && let Some(count) = node_count {
+                    entry.node_count = Some(count);
+                }
+                if !entry.seen_userinfo
+                    && let Some(u) = &userinfo
+                {
+                    entry.upload = u.upload;
+                    entry.download = u.download;
+                    entry.total = u.total;
+                    entry.expire = u.expire;
+                    entry.seen_userinfo = true;
                 }
                 for d in &domains {
                     if entry.domains.len() < 5 && !entry.domains.contains(d) {
@@ -2442,9 +2811,14 @@ impl GuardDatabase {
                 sub_id: a.sub_id,
                 sub_urls: a.urls,
                 requests: a.requests,
+                node_count: a.node_count,
                 latest_log_id: a.latest_log_id,
                 first_seen: a.first_seen,
                 last_seen: a.last_seen,
+                upload: a.upload,
+                download: a.download,
+                total: a.total,
+                expire: a.expire,
                 domains: a.domains,
             })
             .collect();
@@ -2665,7 +3039,9 @@ mod tests {
             matched_rule_type: None,
             matched_rule_value: None,
             error_message: None,
+            userinfo: None,
             response_kind: None,
+            node_count: None,
             backend_id: None,
             backend_name: None,
             attempt_count: 1,
@@ -2739,6 +3115,9 @@ mod tests {
             node_mask_enabled: true,
             node_mask_public_base_url: "https://sub.example.com".into(),
             agg_default_refresh_minutes: 120,
+            proxy_mode: "proxy".into(),
+            proxy_url: "http://127.0.0.1:7890/".into(),
+            proxy_bypass: "example.com".into(),
             ..Default::default()
         };
         db.save_settings(&settings).unwrap();
@@ -2752,6 +3131,49 @@ mod tests {
         assert!(loaded.node_mask_enabled);
         assert_eq!(loaded.node_mask_public_base_url, "https://sub.example.com");
         assert_eq!(loaded.agg_default_refresh_minutes, 120);
+        assert_eq!(loaded.proxy_mode, "proxy");
+        assert_eq!(loaded.proxy_url, "http://127.0.0.1:7890/");
+        assert_eq!(loaded.proxy_bypass, "example.com");
+    }
+
+    #[test]
+    fn legacy_proxy_enabled_switch_migrates_to_proxy_mode() {
+        let db = GuardDatabase::open(":memory:").unwrap();
+        let write = |key: &str, value: &str| {
+            let conn = db.conn.lock().expect("db mutex poisoned");
+            conn.execute(
+                "INSERT INTO settings (key, value, updated_at) VALUES (?1, ?2, ?3)\r\n                 ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
+                params![key, value, 1_i64],
+            )
+            .unwrap();
+        };
+        let clear = |key: &str| {
+            let conn = db.conn.lock().expect("db mutex poisoned");
+            conn.execute("DELETE FROM settings WHERE key = ?1", params![key])
+                .unwrap();
+        };
+
+        write("proxyEnabled", "true");
+        write("proxyUrl", "\"http://127.0.0.1:7890/\"");
+        let loaded = db.load_settings(&RuntimeSettings::default());
+        assert_eq!(loaded.proxy_mode, crate::net_proxy::PROXY_MODE_CUSTOM);
+        assert_eq!(loaded.proxy_url, "http://127.0.0.1:7890/");
+
+        write("proxyEnabled", "false");
+        let loaded = db.load_settings(&RuntimeSettings::default());
+        assert_eq!(loaded.proxy_mode, crate::net_proxy::PROXY_MODE_DIRECT);
+
+        // proxyMode 存在时优先于旧开关
+        write("proxyMode", "\"system\"");
+        write("proxyEnabled", "true");
+        let loaded = db.load_settings(&RuntimeSettings::default());
+        assert_eq!(loaded.proxy_mode, crate::net_proxy::PROXY_MODE_SYSTEM);
+
+        // 非法模式回落到默认值
+        write("proxyMode", "\"toggle\"");
+        clear("proxyEnabled");
+        let loaded = db.load_settings(&RuntimeSettings::default());
+        assert_eq!(loaded.proxy_mode, crate::net_proxy::PROXY_MODE_DIRECT);
     }
 
     #[test]
@@ -2786,6 +3208,14 @@ mod tests {
         confirmed.sub_ids = vec!["sub-a".into()];
         confirmed.sub_urls = vec!["https://a.example.com/api/v1/subscribe?token=token_a".into()];
         confirmed.response_kind = Some("subscription".into());
+        confirmed.node_count = Some(12);
+        confirmed.userinfo = Some(SubscriptionUserInfo {
+            upload: Some(100),
+            download: Some(200),
+            total: Some(1000),
+            expire: Some(1_800_000_000),
+            raw: "upload=100; download=200; total=1000; expire=1800000000".into(),
+        });
         let confirmed_id = db.insert_log(confirmed).unwrap().id;
         let mut legacy = sample_log(now - 2000);
         legacy.sub_ids = vec!["sub-a".into()];
@@ -2806,14 +3236,32 @@ mod tests {
         // 只有后端确认的订阅响应计入；无响应类型与明确非订阅响应均不计入
         assert_eq!(insights[0].requests, 1);
         assert_eq!(insights[0].key, "id:sub-a");
+        assert_eq!(insights[0].node_count, Some(12));
+        assert_eq!(insights[0].upload, Some(100));
+        assert_eq!(insights[0].download, Some(200));
+        assert_eq!(insights[0].total, Some(1000));
+        assert_eq!(insights[0].expire, Some(1_800_000_000));
         assert_eq!(insights[0].latest_log_id, confirmed_id);
 
         let mut newer = sample_log(now - 500);
         newer.sub_ids = vec!["sub-a".into()];
         newer.response_kind = Some("subscription".into());
+        newer.node_count = Some(24);
+        newer.userinfo = Some(SubscriptionUserInfo {
+            upload: Some(300),
+            download: Some(400),
+            total: Some(2000),
+            expire: Some(1_900_000_000),
+            raw: "upload=300; download=400; total=2000; expire=1900000000".into(),
+        });
         let newer_id = db.insert_log(newer).unwrap().id;
         let insights = db.list_subscriptions(24, 10).unwrap();
         assert_eq!(insights[0].requests, 2);
+        assert_eq!(insights[0].node_count, Some(24));
+        assert_eq!(insights[0].upload, Some(300));
+        assert_eq!(insights[0].download, Some(400));
+        assert_eq!(insights[0].total, Some(2000));
+        assert_eq!(insights[0].expire, Some(1_900_000_000));
         assert_eq!(insights[0].latest_log_id, newer_id);
 
         let mut address_only = sample_log(now - 200);
@@ -2894,6 +3342,40 @@ mod tests {
         assert_eq!(loaded.asn, Some(45102));
         assert!(db.get_ip_geo("223.5.5.5", 1_001).is_none());
         assert!(db.get_ip_geo("2001:4860:4860::8888", 0).is_none());
+    }
+
+    #[test]
+    fn backend_adapter_roundtrips_and_defaults_to_subconverter() {
+        let db = GuardDatabase::open(":memory:").unwrap();
+        let legacy = db
+            .insert_backend("default-adapter", "http://127.0.0.1:25500", "", 1, true, false, None, "", "manual")
+            .unwrap();
+        assert_eq!(legacy.adapter, "subconverter");
+        let loaded = db.get_backend(legacy.id).unwrap().unwrap();
+        assert_eq!(loaded.adapter, "subconverter");
+
+        let created = db
+            .insert_backend_with_adapter(
+                "explicit-adapter",
+                "http://127.0.0.1:25501",
+                "",
+                1,
+                true,
+                false,
+                None,
+                "",
+                "manual",
+                "subconverter",
+            )
+            .unwrap();
+        assert_eq!(created.adapter, "subconverter");
+        let mut changed = created.clone();
+        changed.adapter = "subconverter".into();
+        changed.tags = "adapter-test".into();
+        db.update_backend(&changed).unwrap();
+        let updated = db.get_backend(created.id).unwrap().unwrap();
+        assert_eq!(updated.adapter, "subconverter");
+        assert_eq!(updated.tags, "adapter-test");
     }
 
     #[test]
@@ -3174,7 +3656,13 @@ mod tests {
         assert_eq!(settings.short_link_default_ttl_days, 90);
         assert!(settings.short_link_sliding_renewal);
         assert_eq!(settings.short_link_create_per_minute, 10);
+        assert!(settings.public_page_enabled);
+        assert!(settings.public_convert_enabled);
+        assert!(settings.public_aggregation_enabled);
         settings.short_link_enabled = false;
+        settings.public_page_enabled = false;
+        settings.public_convert_enabled = false;
+        settings.public_aggregation_enabled = false;
         settings.short_link_default_ttl_days = 45;
         settings.short_link_sliding_renewal = false;
         settings.short_link_public_base_url = "https://sub.example.com".into();
@@ -3186,6 +3674,9 @@ mod tests {
         assert!(!loaded.short_link_sliding_renewal);
         assert_eq!(loaded.short_link_public_base_url, "https://sub.example.com");
         assert_eq!(loaded.short_link_create_per_minute, 7);
+        assert!(!loaded.public_page_enabled);
+        assert!(!loaded.public_convert_enabled);
+        assert!(!loaded.public_aggregation_enabled);
         assert!(db.get_table_stats().iter().any(|t| t.key == "short_links"));
     }
 
@@ -3193,8 +3684,8 @@ mod tests {
     fn settings_remote_configs_roundtrip_and_explicit_empty_list_persists() {
         let db = GuardDatabase::open(":memory:").unwrap();
         let mut settings = RuntimeSettings::default();
-        assert_eq!(settings.remote_configs.len(), 96);
-        assert_eq!(db.load_settings(&RuntimeSettings::default()).remote_configs.len(), 96);
+        assert_eq!(settings.remote_configs.len(), 97);
+        assert_eq!(db.load_settings(&RuntimeSettings::default()).remote_configs.len(), 97);
 
         settings.remote_configs = vec![
             crate::models::RemoteConfigItem {
@@ -3206,6 +3697,8 @@ mod tests {
                     color: "#2563eb".into(),
                 }],
                 is_default: false,
+                builtin_id: None,
+                dynamic_rule_id: None,
             },
             crate::models::RemoteConfigItem {
                 group: "自定义".into(),
@@ -3213,6 +3706,8 @@ mod tests {
                 url: "https://example.com/backup.ini".into(),
                 tags: vec![],
                 is_default: true,
+                builtin_id: None,
+                dynamic_rule_id: None,
             },
         ];
         settings.remote_config_tag_palette = vec!["#112233".into(), "#445566".into()];
@@ -3225,6 +3720,76 @@ mod tests {
         db.save_settings(&settings).unwrap();
         let cleared = db.load_settings(&RuntimeSettings::default());
         assert!(cleared.remote_configs.is_empty());
+    }
+
+    #[test]
+    fn migration_seeds_default_rule_and_converts_builtin_remote_config() {
+        let db = GuardDatabase::open(":memory:").unwrap();
+        let custom = crate::models::RemoteConfigItem {
+            group: "自定义".into(),
+            label: "旧配置".into(),
+            url: "https://example.com/custom.ini".into(),
+            tags: vec![],
+            is_default: true,
+            builtin_id: None,
+            dynamic_rule_id: None,
+        };
+        let builtin_rule =
+            crate::builtin_rules::rule_by_id(crate::builtin_rules::SUBGATE_ONLINE_FULL_CF_ID)
+                .unwrap();
+        let legacy = crate::builtin_rules::builtin_remote_config_item(builtin_rule);
+        {
+            let conn = db.conn.lock().unwrap();
+            conn.execute(
+                "DELETE FROM settings WHERE key = 'defaultDynamicRuleMigrationV1'",
+                [],
+            )
+            .unwrap();
+            conn.execute("DELETE FROM settings WHERE key = 'dynamicRules'", [])
+                .unwrap();
+            conn.execute(
+                "INSERT INTO settings (key, value, updated_at) VALUES ('remoteConfigs', ?1, 0)
+                 ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                rusqlite::params![serde_json::to_string(&vec![custom, legacy]).unwrap()],
+            )
+            .unwrap();
+            migrate_default_dynamic_rule(&conn).unwrap();
+        }
+        let mut loaded = db.load_settings(&RuntimeSettings::default());
+        assert_eq!(loaded.remote_configs.len(), 2);
+        assert_eq!(loaded.remote_configs[0].label, "旧配置");
+        assert!(loaded.remote_configs[0].is_default);
+        assert_eq!(loaded.remote_configs[1].builtin_id, None);
+        assert_eq!(
+            loaded.remote_configs[1].dynamic_rule_id.as_deref(),
+            Some(crate::rule_center::DEFAULT_RULE_ID)
+        );
+        assert_eq!(
+            loaded.remote_configs[1].url,
+            crate::rule_center::dynamic_rule_canonical_url(crate::rule_center::DEFAULT_RULE_ID)
+        );
+        assert!(loaded
+            .dynamic_rules
+            .iter()
+            .any(|rule| rule.id == crate::rule_center::DEFAULT_RULE_ID && rule.status == "published"));
+
+        // Deleting the default rule stays deleted after saving and reloading.
+        loaded
+            .dynamic_rules
+            .retain(|rule| rule.id != crate::rule_center::DEFAULT_RULE_ID);
+        loaded
+            .remote_configs
+            .retain(|item| item.dynamic_rule_id.as_deref() != Some(crate::rule_center::DEFAULT_RULE_ID));
+        db.save_settings(&loaded).unwrap();
+        let reloaded = db.load_settings(&RuntimeSettings::default());
+        assert!(!reloaded
+            .dynamic_rules
+            .iter()
+            .any(|rule| rule.id == crate::rule_center::DEFAULT_RULE_ID));
+        assert!(!reloaded
+            .remote_configs
+            .iter()
+            .any(|item| item.dynamic_rule_id.as_deref() == Some(crate::rule_center::DEFAULT_RULE_ID)));
     }
 
     #[test]

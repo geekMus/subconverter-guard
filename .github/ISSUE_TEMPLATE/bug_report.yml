@@ -7,7 +7,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        感谢反馈。提交前请先查看使用与配置指南，并确认没有粘贴 `ADMIN_PASSWORD`、上游 Token、真实订阅地址或数据库内容。
+        感谢反馈。提交前请先查看使用与配置指南，并确认没有粘贴 `ADMIN_PASSWORD`、上游 Token、真实订阅链接或数据库内容。
   - type: textarea
     id: summary
     attributes:

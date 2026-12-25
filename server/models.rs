@@ -114,8 +114,11 @@ pub struct RequestLogRecord {
     pub matched_rule_type: Option<BlacklistType>,
     pub matched_rule_value: Option<String>,
     pub error_message: Option<String>,
+    pub userinfo: Option<SubscriptionUserInfo>,
     /// 后端响应是否为订阅配置："subscription" / "other"；无后端响应时为空
     pub response_kind: Option<String>,
+    /// 后端订阅响应中的节点数量；非订阅响应或无法识别格式时为空
+    pub node_count: Option<u32>,
     pub backend_id: Option<i64>,
     pub backend_name: Option<String>,
     pub attempt_count: i64,
@@ -151,8 +154,11 @@ pub struct NewRequestLog {
     pub matched_rule_type: Option<BlacklistType>,
     pub matched_rule_value: Option<String>,
     pub error_message: Option<String>,
+    pub userinfo: Option<SubscriptionUserInfo>,
     /// 后端响应是否为订阅配置："subscription" / "other"；无后端响应时为空
     pub response_kind: Option<String>,
+    /// 后端订阅响应中的节点数量；非订阅响应或无法识别格式时为空
+    pub node_count: Option<u32>,
     pub backend_id: Option<i64>,
     pub backend_name: Option<String>,
     pub attempt_count: i64,
@@ -354,7 +360,7 @@ pub struct StorageCleanupResult {
 pub const DEFAULT_TRUSTED_PROXIES: &str = "127.0.0.1,::1";
 pub const MAX_REMOTE_CONFIGS: usize = 300;
 pub const MAX_REMOTE_CONFIG_GROUP_CHARS: usize = 40;
-pub const MAX_REMOTE_CONFIG_LABEL_CHARS: usize = 120;
+pub const MAX_REMOTE_CONFIG_LABEL_CHARS: usize = 200;
 pub const MAX_REMOTE_CONFIG_URL_CHARS: usize = 1024;
 pub const MAX_REMOTE_CONFIG_TAGS: usize = 4;
 pub const MAX_REMOTE_CONFIG_TAG_TEXT_CHARS: usize = 16;
@@ -388,9 +394,15 @@ pub struct RemoteConfigItem {
     /// 显式标记公开页默认配置；未标记任何项时回退到列表首项
     #[serde(default)]
     pub is_default: bool,
+    /// 内置规则标识；存在时 URL 由服务端生成且不可手动修改或删除
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub builtin_id: Option<String>,
+    /// 规则标识；存在时 URL 由服务端生成并指向规则路由
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dynamic_rule_id: Option<String>,
 }
 
-/// Default preset palette shown in remote-config tag color pickers.
+/// Default preset palette shown in rule-config tag color pickers.
 pub fn default_remote_config_tag_palette() -> Vec<String> {
     DEFAULT_REMOTE_CONFIG_TAG_PALETTE
         .iter()
@@ -442,13 +454,13 @@ pub fn normalize_remote_config_tag_palette(colors: Vec<String>) -> Result<Vec<St
     }
 }
 
-/// Built-in remote-config presets imported from sub-web-modify. Used when the
+/// Built-in rule-config presets imported from sub-web-modify. Used when the
 /// settings store has no saved remoteConfigs entry yet.
 pub fn default_remote_configs() -> Vec<RemoteConfigItem> {
     serde_json::from_str(include_str!("default_remote_configs.json")).unwrap_or_default()
 }
 
-/// Trim and validate administrator-managed remote-config entries while
+/// Trim and validate administrator-managed rule-config entries while
 /// preserving their order. An explicit default flag may appear on any entry
 /// (only the first flagged entry is kept); when none is flagged, the first
 /// entry remains the public page fallback default.
@@ -456,10 +468,12 @@ pub fn normalize_remote_configs(
     items: Vec<RemoteConfigItem>,
 ) -> Result<Vec<RemoteConfigItem>, String> {
     if items.len() > MAX_REMOTE_CONFIGS {
-        return Err(format!("远程配置最多 {MAX_REMOTE_CONFIGS} 项"));
+        return Err(format!("规则配置最多 {MAX_REMOTE_CONFIGS} 项"));
     }
     let mut normalized = Vec::with_capacity(items.len());
     let mut default_seen = false;
+    let mut builtin_seen: std::collections::HashSet<String> = std::collections::HashSet::new();
+    let mut dynamic_seen: std::collections::HashSet<String> = std::collections::HashSet::new();
     for (index, item) in items.into_iter().enumerate() {
         let number = index + 1;
         let is_default = item.is_default && !default_seen;
@@ -468,40 +482,86 @@ pub fn normalize_remote_configs(
         }
         let group = item.group.trim();
         let label = item.label.trim();
-        let url = item.url.trim();
+        let builtin_id = item
+            .builtin_id
+            .as_deref()
+            .map(str::trim)
+            .filter(|id| !id.is_empty());
+        let dynamic_raw = item
+            .dynamic_rule_id
+            .as_deref()
+            .map(str::trim)
+            .filter(|id| !id.is_empty());
+        if builtin_id.is_some() && dynamic_raw.is_some() {
+            return Err(format!(
+                "规则配置第 {number} 项：内置规则与规则库规则不能同时指定"
+            ));
+        }
+        let builtin_rule = match builtin_id {
+            Some(id) => match crate::builtin_rules::rule_by_id(id) {
+                Some(rule) => {
+                    if !builtin_seen.insert(rule.id.to_string()) {
+                        return Err(format!("规则配置第 {number} 项：内置规则不能重复添加"));
+                    }
+                    Some(rule)
+                }
+                None => {
+                    return Err(format!("规则配置第 {number} 项：未知的内置规则"));
+                }
+            },
+            None => None,
+        };
+        let dynamic_rule_id = match dynamic_raw {
+            Some(id) => {
+                if !crate::rule_center::is_valid_rule_id(id) {
+                    return Err(format!("规则配置第 {number} 项：规则标识无效"));
+                }
+                if !dynamic_seen.insert(id.to_string()) {
+                    return Err(format!("规则配置第 {number} 项：规则不能重复添加"));
+                }
+                Some(id.to_string())
+            }
+            None => None,
+        };
+        let url = match (builtin_rule, dynamic_rule_id.as_deref()) {
+            (Some(rule), _) => rule.canonical_config_url(),
+            (None, Some(id)) => crate::rule_center::dynamic_rule_canonical_url(id),
+            _ => item.url.trim().to_string(),
+        };
+        let url = url.trim();
         if group.is_empty() {
-            return Err(format!("远程配置第 {number} 项：请填写分组名称"));
+            return Err(format!("规则配置第 {number} 项：请填写分组名称"));
         }
         if group.chars().count() > MAX_REMOTE_CONFIG_GROUP_CHARS {
             return Err(format!(
-                "远程配置第 {number} 项：分组名称不能超过 {MAX_REMOTE_CONFIG_GROUP_CHARS} 个字符"
+                "规则配置第 {number} 项：分组名称不能超过 {MAX_REMOTE_CONFIG_GROUP_CHARS} 个字符"
             ));
         }
         if group.chars().any(char::is_control) {
-            return Err(format!("远程配置第 {number} 项：分组名称不能包含控制字符"));
+            return Err(format!("规则配置第 {number} 项：分组名称不能包含控制字符"));
         }
         if label.is_empty() {
-            return Err(format!("远程配置第 {number} 项：请填写配置名称"));
+            return Err(format!("规则配置第 {number} 项：请填写规则配置名称"));
         }
         if label.chars().count() > MAX_REMOTE_CONFIG_LABEL_CHARS {
             return Err(format!(
-                "远程配置第 {number} 项：配置名称不能超过 {MAX_REMOTE_CONFIG_LABEL_CHARS} 个字符"
+                "规则配置第 {number} 项：规则配置名称不能超过 {MAX_REMOTE_CONFIG_LABEL_CHARS} 个字符"
             ));
         }
         if label.chars().any(char::is_control) {
-            return Err(format!("远程配置第 {number} 项：配置名称不能包含控制字符"));
+            return Err(format!("规则配置第 {number} 项：规则配置名称不能包含控制字符"));
         }
         if url.is_empty() {
-            return Err(format!("远程配置第 {number} 项：请填写配置地址"));
+            return Err(format!("规则配置第 {number} 项：请填写规则地址"));
         }
         if url.chars().count() > MAX_REMOTE_CONFIG_URL_CHARS {
             return Err(format!(
-                "远程配置第 {number} 项：配置地址不能超过 {MAX_REMOTE_CONFIG_URL_CHARS} 个字符"
+                "规则配置第 {number} 项：规则地址不能超过 {MAX_REMOTE_CONFIG_URL_CHARS} 个字符"
             ));
         }
         if url.chars().any(|c| c.is_control() || c.is_whitespace()) {
             return Err(format!(
-                "远程配置第 {number} 项：配置地址中不能包含空格或控制字符"
+                "规则配置第 {number} 项：规则地址中不能包含空格或控制字符"
             ));
         }
         let valid_url = url::Url::parse(url).is_ok_and(|parsed| {
@@ -509,7 +569,7 @@ pub fn normalize_remote_configs(
         });
         if !valid_url {
             return Err(format!(
-                "远程配置第 {number} 项：配置地址需为有效的 http(s) 链接"
+                "规则配置第 {number} 项：规则地址需为有效的 http(s) 链接"
             ));
         }
         let mut tags = Vec::new();
@@ -521,25 +581,25 @@ pub fn normalize_remote_configs(
             }
             if tags.len() >= MAX_REMOTE_CONFIG_TAGS {
                 return Err(format!(
-                    "远程配置第 {number} 项：标签最多 {MAX_REMOTE_CONFIG_TAGS} 个"
+                    "规则配置第 {number} 项：标签最多 {MAX_REMOTE_CONFIG_TAGS} 个"
                 ));
             }
             if text.is_empty() {
-                return Err(format!("远程配置第 {number} 项：标签文字不能为空"));
+                return Err(format!("规则配置第 {number} 项：标签文字不能为空"));
             }
             if text.chars().count() > MAX_REMOTE_CONFIG_TAG_TEXT_CHARS {
                 return Err(format!(
-                    "远程配置第 {number} 项：标签文字不能超过 {MAX_REMOTE_CONFIG_TAG_TEXT_CHARS} 个字符"
+                    "规则配置第 {number} 项：标签文字不能超过 {MAX_REMOTE_CONFIG_TAG_TEXT_CHARS} 个字符"
                 ));
             }
             if text.chars().any(char::is_control) {
                 return Err(format!(
-                    "远程配置第 {number} 项：标签文字不能包含控制字符"
+                    "规则配置第 {number} 项：标签文字不能包含控制字符"
                 ));
             }
             let Some(color) = normalize_hex_color(color) else {
                 return Err(format!(
-                    "远程配置第 {number} 项：标签颜色需为 #RRGGBB 格式"
+                    "规则配置第 {number} 项：标签颜色需为 #RRGGBB 格式"
                 ));
             };
             if tags.iter().any(|existing: &RemoteConfigTag| existing.text == text) {
@@ -556,9 +616,34 @@ pub fn normalize_remote_configs(
             url: url.to_owned(),
             tags,
             is_default,
+            builtin_id: builtin_rule.map(|rule| rule.id.to_string()),
+            dynamic_rule_id,
         });
     }
     Ok(normalized)
+}
+
+/// Normalize rule-config entries and verify that any referenced rule
+/// exists and is currently published.
+pub fn normalize_remote_configs_with_rules(
+    items: Vec<RemoteConfigItem>,
+    dynamic_rules: &[crate::rule_center::DynamicRule],
+) -> Result<Vec<RemoteConfigItem>, String> {
+    let items = normalize_remote_configs(items)?;
+    for (index, item) in items.iter().enumerate() {
+        if let Some(id) = item.dynamic_rule_id.as_deref() {
+            let exists = dynamic_rules
+                .iter()
+                .any(|rule| rule.id == id && rule.status == "published");
+            if !exists {
+                return Err(format!(
+                    "规则配置第 {} 项：规则不存在或尚未发布",
+                    index + 1
+                ));
+            }
+        }
+    }
+    Ok(items)
 }
 
 pub const DEFAULT_AGG_REFRESH_MINUTES: i64 = 360;
@@ -590,6 +675,22 @@ pub struct RuntimeSettings {
     pub geo_mode: String,
     /// 本地 MaxMind MMDB 文件路径（GeoIP2 / GeoLite2 City 等）
     pub geo_local_db_path: String,
+    /// 对外公开访问基址（用于内置规则地址与短链等对外链接）
+    pub public_base_url: String,
+    /// 是否启用项目内置规则及其网关后处理
+    pub builtin_rules_enabled: bool,
+    /// 内置规则静态基座的拉取方式：auto / self_hosted / mirror
+    pub builtin_fetch_mode: String,
+    /// 节点名称无法判断地区时是否使用服务器 IP 归属地补位
+    pub region_policy_geo_fallback: bool,
+    /// 名称信号与服务器归属地冲突时的处理策略：name_first / geo_first
+    pub region_policy_conflict: String,
+    /// 动态地区分组输出优先级（ISO2 代码列表，空表示使用内置顺序）
+    pub region_priority: Vec<String>,
+    /// 项目级规则后处理方案（基座来源、命名、选择器策略、自定义识别词、追加规则等）
+    pub rule_postprocess: crate::region_policy::RulePostprocessProfile,
+    /// 规则管理中创建与发布的规则
+    pub dynamic_rules: Vec<crate::rule_center::DynamicRule>,
     /// 是否启用本站短链生成与 /d/<code> 访问
     pub short_link_enabled: bool,
     /// 新建短链的默认有效期（天）
@@ -598,11 +699,17 @@ pub struct RuntimeSettings {
     pub short_link_sliding_renewal: bool,
     /// 公开页面/短链的对外基础地址（后台复制完整短链使用，留空则使用相对路径）
     pub short_link_public_base_url: String,
-    /// 公开创建短链接口的每 IP 每分钟次数上限
+    /// 公开创建短链口的每 IP 每分钟次数上限
     pub short_link_create_per_minute: u32,
-    /// 公开转换页远程配置选项（分组、名称、地址、标签；列表第一项为默认选中项）
+    /// 是否允许访问公开页（/、/ui/* 与 /api/public/config）
+    pub public_page_enabled: bool,
+    /// 是否允许访问公开订阅转换接口（/sub、/convert 等及依赖转换的短链入口）
+    pub public_convert_enabled: bool,
+    /// 是否允许访问公开聚合订阅（/agg/<token>）
+    pub public_aggregation_enabled: bool,
+    /// 公开页规则配置选项（分组、名称、地址、标签；列表第一项为默认选中项）
     pub remote_configs: Vec<RemoteConfigItem>,
-    /// 公开页远程配置标签颜色选择器的预设色板（#rrggbb）
+    /// 公开页规则配置标签颜色选择器的预设色板（#rrggbb）
     pub remote_config_tag_palette: Vec<String>,
     /// 是否启用节点脱敏模式（网关代拉真订阅，后端只接触假订阅）
     pub node_mask_enabled: bool,
@@ -610,6 +717,12 @@ pub struct RuntimeSettings {
     pub node_mask_public_base_url: String,
     /// 订阅源默认自动刷新间隔（分钟），默认 360（6 小时）
     pub agg_default_refresh_minutes: i64,
+    /// 网络出口模式：system（跟随系统环境变量代理）/ direct（强制直连）/ proxy（使用自定义代理）
+    pub proxy_mode: String,
+    /// 全局代理地址，支持 http / https / socks5 / socks5h
+    pub proxy_url: String,
+    /// 不使用代理的地址列表（域名、IP、CIDR，逗号或换行分隔）
+    pub proxy_bypass: String,
 }
 
 impl Default for RuntimeSettings {
@@ -633,16 +746,30 @@ impl Default for RuntimeSettings {
             brand_icon: String::new(),
             geo_mode: "online".into(),
             geo_local_db_path: String::new(),
+            public_base_url: String::new(),
+            builtin_rules_enabled: true,
+            builtin_fetch_mode: "auto".into(),
+            region_policy_geo_fallback: true,
+            region_policy_conflict: "name_first".into(),
+            region_priority: Vec::new(),
+            rule_postprocess: crate::region_policy::RulePostprocessProfile::default(),
+            dynamic_rules: crate::rule_center::default_dynamic_rules(),
             short_link_enabled: true,
             short_link_default_ttl_days: 90,
             short_link_sliding_renewal: true,
             short_link_public_base_url: String::new(),
             short_link_create_per_minute: 10,
+            public_page_enabled: true,
+            public_convert_enabled: true,
+            public_aggregation_enabled: true,
             remote_configs: default_remote_configs(),
             remote_config_tag_palette: default_remote_config_tag_palette(),
             node_mask_enabled: false,
             node_mask_public_base_url: String::new(),
             agg_default_refresh_minutes: DEFAULT_AGG_REFRESH_MINUTES,
+            proxy_mode: crate::net_proxy::PROXY_MODE_DIRECT.into(),
+            proxy_url: String::new(),
+            proxy_bypass: String::new(),
         }
     }
 }
@@ -698,6 +825,8 @@ pub struct BackendRecord {
     pub tags: String,
     /// manual | managed
     pub source: String,
+    /// Backend adapter key (default: subconverter)
+    pub adapter: String,
     pub created_at: i64,
     pub updated_at: i64,
 }
@@ -708,6 +837,7 @@ pub struct BackendUpsert {
     pub name: Option<String>,
     pub url: Option<String>,
     pub token: Option<String>,
+    pub adapter: Option<String>,
     pub weight: Option<u32>,
     pub enabled: Option<bool>,
     pub drain: Option<bool>,
@@ -729,6 +859,7 @@ pub struct BackendView {
     pub timeout_ms: Option<u64>,
     pub tags: String,
     pub source: String,
+    pub adapter: String,
     pub created_at: i64,
     pub updated_at: i64,
     pub online: bool,
@@ -907,9 +1038,14 @@ pub struct SubscriptionInsight {
     pub sub_id: String,
     pub sub_urls: Vec<String>,
     pub requests: i64,
+    pub node_count: Option<u32>,
     pub latest_log_id: i64,
     pub first_seen: i64,
     pub last_seen: i64,
+    pub upload: Option<u64>,
+    pub download: Option<u64>,
+    pub total: Option<u64>,
+    pub expire: Option<u64>,
     pub domains: Vec<String>,
 }
 
@@ -942,11 +1078,18 @@ mod tests {
     #[test]
     fn default_remote_configs_cover_sub_web_modify_presets_and_validate_entries() {
         let defaults = default_remote_configs();
-        assert_eq!(defaults.len(), 96);
+        assert_eq!(defaults.len(), 97);
         let groups: HashSet<&str> = defaults.iter().map(|item| item.group.as_str()).collect();
-        assert_eq!(groups.len(), 7);
-        assert_eq!(defaults[0].group, "CM规则");
-        assert!(defaults[0].url.contains("ACL4SSR_Online.ini"));
+        assert_eq!(groups.len(), 8);
+        assert_eq!(defaults[0].group, "Subgate 规则");
+        assert_eq!(defaults[0].builtin_id, None);
+        assert_eq!(
+            defaults[0].dynamic_rule_id.as_deref(),
+            Some(crate::rule_center::DEFAULT_RULE_ID)
+        );
+        assert!(defaults[0].url.contains("subgate-default.ini"));
+        assert_eq!(defaults[1].group, "CM规则");
+        assert!(defaults[1].url.contains("ACL4SSR_Online.ini"));
 
         let normalized = normalize_remote_configs(vec![RemoteConfigItem {
             group: " 自定义 ".into(),
@@ -967,6 +1110,8 @@ mod tests {
                 },
             ],
             is_default: true,
+            builtin_id: None,
+            dynamic_rule_id: None,
         }])
         .unwrap();
         assert_eq!(normalized[0].group, "自定义");
@@ -984,6 +1129,8 @@ mod tests {
                 url: "https://example.com/a.ini".into(),
                 tags: vec![],
                 is_default: false,
+                builtin_id: None,
+                dynamic_rule_id: None,
             },
             RemoteConfigItem {
                 group: "B".into(),
@@ -991,6 +1138,8 @@ mod tests {
                 url: "https://example.com/b.ini".into(),
                 tags: vec![],
                 is_default: true,
+                builtin_id: None,
+                dynamic_rule_id: None,
             },
             RemoteConfigItem {
                 group: "C".into(),
@@ -998,6 +1147,8 @@ mod tests {
                 url: "https://example.com/c.ini".into(),
                 tags: vec![],
                 is_default: true,
+                builtin_id: None,
+                dynamic_rule_id: None,
             },
         ])
         .unwrap();
@@ -1016,6 +1167,8 @@ mod tests {
                 url: "https://example.com/a.ini".into(),
                 tags: vec![],
                 is_default: false,
+                builtin_id: None,
+                dynamic_rule_id: None,
             },
             RemoteConfigItem {
                 group: "g".into(),
@@ -1023,6 +1176,8 @@ mod tests {
                 url: "https://example.com/a.ini".into(),
                 tags: vec![],
                 is_default: false,
+                builtin_id: None,
+                dynamic_rule_id: None,
             },
             RemoteConfigItem {
                 group: "g".into(),
@@ -1030,6 +1185,8 @@ mod tests {
                 url: "ftp://example.com/a.ini".into(),
                 tags: vec![],
                 is_default: false,
+                builtin_id: None,
+                dynamic_rule_id: None,
             },
             RemoteConfigItem {
                 group: "g".into(),
@@ -1037,6 +1194,8 @@ mod tests {
                 url: "not-a-url".into(),
                 tags: vec![],
                 is_default: false,
+                builtin_id: None,
+                dynamic_rule_id: None,
             },
             RemoteConfigItem {
                 group: "g".into(),
@@ -1044,6 +1203,8 @@ mod tests {
                 url: "https://example.com/a b.ini".into(),
                 tags: vec![],
                 is_default: false,
+                builtin_id: None,
+                dynamic_rule_id: None,
             },
             RemoteConfigItem {
                 group: "g".into(),
@@ -1054,6 +1215,8 @@ mod tests {
                     color: "red".into(),
                 }],
                 is_default: false,
+                builtin_id: None,
+                dynamic_rule_id: None,
             },
             RemoteConfigItem {
                 group: "g".into(),
@@ -1064,6 +1227,8 @@ mod tests {
                     color: "#fff".into(),
                 }],
                 is_default: false,
+                builtin_id: None,
+                dynamic_rule_id: None,
             },
             RemoteConfigItem {
                 group: "g".into(),
@@ -1076,10 +1241,32 @@ mod tests {
                     })
                     .collect(),
                 is_default: false,
+                builtin_id: None,
+                dynamic_rule_id: None,
             },
         ] {
             assert!(normalize_remote_configs(vec![bad]).is_err());
         }
+    }
+
+    #[test]
+    fn builtin_remote_config_entries_are_server_managed_and_unique() {
+        let rule = crate::builtin_rules::rule_by_id(crate::builtin_rules::SUBGATE_ONLINE_FULL_CF_ID).unwrap();
+        let mut item = crate::builtin_rules::builtin_remote_config_item(rule);
+        let canonical = rule.canonical_config_url();
+        item.url = "https://evil.example/override.ini".into();
+        item.tags = vec![RemoteConfigTag { text: "推荐".into(), color: "#2563eb".into() }];
+        let normalized = normalize_remote_configs(vec![item.clone()]).unwrap();
+        assert_eq!(normalized.len(), 1);
+        assert_eq!(normalized[0].url, canonical);
+        assert_eq!(normalized[0].builtin_id.as_deref(), Some(rule.id));
+
+        let err = normalize_remote_configs(vec![item.clone(), item]).unwrap_err();
+        assert!(err.contains("内置规则不能重复添加"), "{err}");
+
+        let mut unknown = crate::builtin_rules::builtin_remote_config_item(rule);
+        unknown.builtin_id = Some("missing-rule".into());
+        assert!(normalize_remote_configs(vec![unknown]).unwrap_err().contains("未知的内置规则"));
     }
 
     #[test]

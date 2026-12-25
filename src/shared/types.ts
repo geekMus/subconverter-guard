@@ -2,6 +2,14 @@ export type BlacklistType = "ip" | "cidr" | "domain" | "url" | "sub_id" | "ua";
 
 export type RequestAction = "allow" | "block" | "ratelimit" | "error";
 
+export interface SubscriptionUserInfo {
+  upload?: number;
+  download?: number;
+  total?: number;
+  expire?: number;
+  raw: string;
+}
+
 export interface RequestLogRecord {
   id: number;
   ts: number;
@@ -25,7 +33,9 @@ export interface RequestLogRecord {
   matchedRuleType: BlacklistType | null;
   matchedRuleValue: string | null;
   errorMessage: string | null;
+  userinfo: SubscriptionUserInfo | null;
   responseKind: "subscription" | "other" | null;
+  nodeCount: number | null;
   backendId: number | null;
   backendName: string | null;
   attemptCount: number;
@@ -168,17 +178,317 @@ export interface RemoteConfigItem {
   tags?: RemoteConfigTag[];
   /** Explicit public-page default; falls back to the first entry when none is flagged. */
   isDefault?: boolean;
+  /** Server-managed built-in rule id; locks the URL and prevents deletion. */
+  builtinId?: string;
+  /** Server-managed rule ID; the URL is derived from the rule route. */
+  dynamicRuleId?: string;
 }
 
 export interface RemoteConfigOption {
   label: string;
   value: string;
   tags?: RemoteConfigTag[];
+  builtin?: boolean;
+  dynamic?: boolean;
 }
 
 export interface RemoteConfigGroup {
   label: string;
   options: RemoteConfigOption[];
+}
+
+export interface SelectorPolicyProfile {
+  all: string[];
+  regions: string[];
+  append: string[];
+  keep: string[];
+  none: string[];
+  preferred: Record<string, string[]>;
+}
+
+export interface RegionGroupTemplateProfile {
+  type: "select" | "url-test" | "fallback" | "load-balance" | string;
+  url: string;
+  interval: number;
+  timeout?: number | null;
+  tolerance: number;
+}
+
+export interface RegionAliasRule {
+  token: string;
+  iso2: string;
+}
+
+export interface RulePostprocessProfile {
+  baseSource: "builtin" | "upstream" | string;
+  upstreamUrl: string;
+  regionNamingFormat: string;
+  regionFallbackName: string;
+  regionFallbackEnabled: boolean;
+  regionPruneUnused: boolean;
+  regionGroupTemplate: RegionGroupTemplateProfile;
+  regionSelectors: SelectorPolicyProfile;
+  regionAliases: RegionAliasRule[];
+  extraRules: string[];
+}
+
+export interface RuleSourceInfo {
+  kind: "builtin" | "remote" | "manual" | string;
+  label: string;
+  group: string;
+  url: string;
+  builtinId?: string;
+}
+
+export interface RuleEntrySpec {
+  id: string;
+  target: string;
+  value: string;
+  kind: "url" | "inline" | string;
+  enabled: boolean;
+}
+
+export interface RuleGroupSpec {
+  name: string;
+  kind: string;
+  members: string[];
+  testUrl: string;
+  interval?: number | null;
+  timeout?: number | null;
+  tolerance?: number | null;
+  raw: string;
+}
+
+export interface RuleOptionsSpec {
+  enableRuleGenerator: boolean;
+  overwriteOriginalRules: boolean;
+  clashRuleBase: string;
+  extraLines: string[];
+}
+
+export interface RuleSpec {
+  entries: RuleEntrySpec[];
+  groups: RuleGroupSpec[];
+  options: RuleOptionsSpec;
+}
+
+export interface DynamicRule {
+  id: string;
+  name: string;
+  description: string;
+  status: "draft" | "published" | string;
+  source: RuleSourceInfo;
+  spec: RuleSpec;
+  profile: RulePostprocessProfile;
+  createdAt: number;
+  updatedAt: number;
+  publishedAt?: number | null;
+}
+
+export interface RuleStats {
+  entryCount: number;
+  enabledEntries: number;
+  urlEntries: number;
+  inlineEntries: number;
+  groupCount: number;
+  extraRules: number;
+}
+
+export interface RuleIssue {
+  severity: "error" | "warning" | "info" | string;
+  code: string;
+  params?: Record<string, string>;
+  entryId?: string;
+  field?: string;
+}
+
+export interface RuleValidation {
+  ok: boolean;
+  issues: RuleIssue[];
+  stats: RuleStats;
+}
+
+export interface PreviewEntry {
+  id: string;
+  order: number;
+  target: string;
+  value: string;
+  kind: string;
+  enabled: boolean;
+  ruleType?: string;
+  isFinal: boolean;
+}
+
+export interface RouteTestResult {
+  input: string;
+  matched: boolean;
+  target?: string | null;
+  rule?: string | null;
+  kind?: string | null;
+  entryId?: string | null;
+  skippedRulesets: number;
+  validInput: boolean;
+}
+
+export interface RulePreview {
+  renderedIni: string;
+  entries: PreviewEntry[];
+  groups: RuleGroupSpec[];
+  extraRules: string[];
+  finalEntry?: PreviewEntry | null;
+  totals: RuleStats;
+  dynamicGroupsHint: string[];
+  routeTest?: RouteTestResult | null;
+  validation: RuleValidation;
+}
+
+export interface RuleDetail extends DynamicRule {
+  publicGroups: string[];
+  publicUrl: string;
+}
+
+export interface RuleSummary {
+  id: string;
+  name: string;
+  description: string;
+  status: "draft" | "published" | string;
+  source: RuleSourceInfo;
+  stats: RuleStats;
+  updatedAt: number;
+  publishedAt?: number | null;
+  publicGroups: string[];
+  publicUrl: string;
+}
+
+export interface RuleSourceOption {
+  kind: string;
+  label: string;
+  group: string;
+  url: string;
+  builtinId?: string;
+}
+
+export interface RuleInspectTarget {
+  key: string;
+  kind: "rule" | "public" | string;
+  label: string;
+  group: string;
+  detail: string;
+  status: string;
+  ruleId?: string;
+  url?: string;
+}
+
+export interface RuleParseResponse {
+  source: RuleSourceInfo;
+  spec: RuleSpec;
+  profile: RulePostprocessProfile;
+  validation: RuleValidation;
+}
+
+export interface RuleDraftInput {
+  name: string;
+  description: string;
+  source: RuleSourceInfo;
+  spec: RuleSpec;
+  profile: RulePostprocessProfile;
+}
+
+export interface EvidenceItem {
+  kind: string;
+  label: string;
+  target: string;
+  detail?: string;
+}
+
+export interface CapabilityFinding {
+  id: string;
+  count: number;
+  evidence: EvidenceItem[];
+}
+
+export interface RegionSplit {
+  iso2: string;
+  nameZh: string;
+  nameEn: string;
+  flag: string;
+  kind: "routed" | "selectable" | "group_only" | string;
+  targets: string[];
+  selectors: string[];
+  evidence: EvidenceItem[];
+}
+
+export interface TargetRole {
+  target: string;
+  role: string;
+  count: number;
+  groupKind: string;
+}
+
+export interface TrafficSummary {
+  total: number;
+  proxy: number;
+  direct: number;
+  reject: number;
+  unknown: number;
+}
+
+export interface RoutingAnalysis {
+  finalTarget: string;
+  finalRole: string;
+  chinaMode: string;
+  chinaDirect: EvidenceItem[];
+  chinaProxy: EvidenceItem[];
+  regionSplits: RegionSplit[];
+  targets: TargetRole[];
+  traffic: TrafficSummary;
+}
+
+export interface InspectedEntry {
+  id: string;
+  kind: string;
+  target: string;
+  value: string;
+  ruleType: string;
+  payload: string;
+  sourceLabel: string;
+  enabled: boolean;
+  role: string;
+  tags?: string[];
+}
+
+export interface InspectedGroup {
+  name: string;
+  kind: string;
+  role: string;
+  members: string[];
+  testUrl: string;
+}
+
+export interface InspectionSummary {
+  format: string;
+  totalEntries: number;
+  enabledEntries: number;
+  rulesetCount: number;
+  inlineCount: number;
+  extraCount: number;
+  groupCount: number;
+  finalTarget: string;
+  finalRole: string;
+  dynamicFeatures: string[];
+  entriesTruncated: boolean;
+}
+
+export interface RuleInspection {
+  targetKind: "internal" | "external" | string;
+  name: string;
+  status: string;
+  ruleId: string;
+  summary: InspectionSummary;
+  capabilities: CapabilityFinding[];
+  routing: RoutingAnalysis;
+  groups: InspectedGroup[];
+  entries: InspectedEntry[];
 }
 
 export interface RuntimeSettings {
@@ -200,16 +510,59 @@ export interface RuntimeSettings {
   brandIcon: string;
   geoMode: "online" | "local" | "auto" | "off";
   geoLocalDbPath: string;
+  publicBaseUrl: string;
+  builtinRulesEnabled: boolean;
+  builtinFetchMode: "auto" | "self_hosted" | "mirror";
+  regionPolicyGeoFallback: boolean;
+  regionPolicyConflict: "name_first" | "geo_first";
+  regionPriority: string[];
+  rulePostprocess: RulePostprocessProfile;
+  dynamicRules: DynamicRule[];
   shortLinkEnabled: boolean;
   shortLinkDefaultTtlDays: number;
   shortLinkSlidingRenewal: boolean;
   shortLinkPublicBaseUrl: string;
   shortLinkCreatePerMinute: number;
+  publicPageEnabled: boolean;
+  publicConvertEnabled: boolean;
+  publicAggregationEnabled: boolean;
   remoteConfigs: RemoteConfigItem[];
   remoteConfigTagPalette: string[];
   nodeMaskEnabled: boolean;
   nodeMaskPublicBaseUrl: string;
   aggDefaultRefreshMinutes: number;
+  proxyMode: "system" | "direct" | "proxy";
+  proxyUrl: string;
+  proxyBypass: string;
+}
+
+export interface RegionSourceCounts {
+  nameFlag: number;
+  nameStrong: number;
+  nameWeak: number;
+  serverGeo: number;
+  fallback: number;
+}
+
+export interface RegionPolicyReport {
+  ruleId?: string;
+  groupsCreated: string[];
+  groupsUpdated: number;
+  groupsRemoved: number;
+  countryCounts: Record<string, number>;
+  sourceCounts: RegionSourceCounts;
+  conflicts: number;
+  unmatched: number;
+  geoLookups: number;
+  geoCacheHits: number;
+  geoDegraded: boolean;
+  fallbackReason?: string;
+  durationMs: number;
+}
+
+export interface RegionDiagnosticEntry {
+  ts: number;
+  report: RegionPolicyReport;
 }
 
 export interface NodeMaskEvent {
@@ -344,6 +697,7 @@ export interface BackendUpsert {
   name?: string;
   url?: string;
   token?: string;
+  adapter?: string;
   weight?: number;
   enabled?: boolean;
   drain?: boolean;
@@ -368,6 +722,7 @@ export interface BackendView {
   timeoutMs: number | null;
   tags: string;
   source: "manual" | "managed" | string;
+  adapter: string;
   createdAt: number;
   updatedAt: number;
   online: boolean;
@@ -458,9 +813,14 @@ export interface SubscriptionInsight {
   subId: string;
   subUrls: string[];
   requests: number;
+  nodeCount: number | null;
   latestLogId: number;
   firstSeen: number;
   lastSeen: number;
+  upload: number | null;
+  download: number | null;
+  total: number | null;
+  expire: number | null;
   domains: string[];
 }
 
@@ -836,4 +1196,3 @@ export interface AggProfileInput {
   regionGroups?: boolean;
   enabled?: boolean;
 }
-

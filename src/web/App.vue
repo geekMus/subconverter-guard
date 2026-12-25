@@ -7,23 +7,34 @@ import type {
   BlacklistType,
   CacheStats,
   DashboardStats,
+  RequestLogRecord,
+  SubscriptionInsight,
   VersionCheckResponse,
 } from "@shared/types";
 import {
+  Activity,
+  ArrowLeftRight,
   Bell,
   Boxes,
+  ChevronRight,
+  Cog,
   Gauge,
   Globe,
   Layers,
   LayoutDashboard,
+  LibraryBig,
   Link2,
+  ListFilter,
   LogOut,
   Menu,
+  Network,
   RefreshCw,
   Rss,
+  ScanSearch,
   ScrollText,
   Server,
   Settings,
+  Shield,
   ShieldAlert,
   ShieldBan,
   ShieldCheck,
@@ -37,7 +48,9 @@ import { api } from "./api";
 import { applyBranding, branding } from "./branding";
 import { formatVersionLabel, installProjectAttribution } from "./project";
 import BlacklistView from "./components/BlacklistView.vue";
+import LogDetailDialog from "./components/LogDetailDialog.vue";
 import LoginView from "./components/LoginView.vue";
+import SubscriptionDetailDialog from "./components/SubscriptionDetailDialog.vue";
 import OverviewView from "./components/OverviewView.vue";
 import QuickBanModal from "./components/QuickBanModal.vue";
 import BrandMark from "./components/ui/BrandMark.vue";
@@ -46,6 +59,7 @@ import UiScrollArea from "./components/ui/UiScrollArea.vue";
 import UiButton from "./components/ui/UiButton.vue";
 import ConfirmDialog from "./components/ui/ConfirmDialog.vue";
 import LocaleToggle from "./components/ui/LocaleToggle.vue";
+import TabPanelTransition from "./components/ui/TabPanelTransition.vue";
 import ThemeToggle from "./components/ui/ThemeToggle.vue";
 import VersionDialog from "./components/VersionDialog.vue";
 
@@ -66,8 +80,11 @@ const AggregateSourcesView = lazyView(() => import("./components/AggregateSource
 const AggregateProfilesView = lazyView(() => import("./components/AggregateProfilesView.vue"));
 const BackendsView = lazyView(() => import("./components/BackendsView.vue"));
 const ConvertersView = lazyView(() => import("./components/ConvertersView.vue"));
+const NetworkView = lazyView(() => import("./components/NetworkView.vue"));
 const PublicPageView = lazyView(() => import("./components/PublicPageView.vue"));
 const SettingsView = lazyView(() => import("./components/SettingsView.vue"));
+const RuleManagerView = lazyView(() => import("./components/RuleManagerView.vue"));
+const RuleInspectView = lazyView(() => import("./components/RuleInspectView.vue"));
 const NotificationsView = lazyView(() => import("./components/NotificationsView.vue"));
 const SystemView = lazyView(() => import("./components/SystemView.vue"));
 
@@ -82,7 +99,10 @@ type TabKey =
   | "aggregates"
   | "backends"
   | "converters"
+  | "rules"
+  | "inspect"
   | "public"
+  | "network"
   | "settings"
   | "notifications"
   | "system";
@@ -90,34 +110,49 @@ type TabKey =
 interface NavItem {
   key: TabKey;
   label: string;
-  title: string;
   group: string;
   icon: typeof LayoutDashboard;
 }
 
+interface NavGroup {
+  label: string;
+  icon: typeof LayoutDashboard;
+  items: NavItem[];
+}
+
 const NAV_ITEMS = computed<NavItem[]>(() => [
-  { key: "overview", label: t("概览"), title: t("运行概览"), group: t("监控"), icon: LayoutDashboard },
-  { key: "logs", label: t("请求日志"), title: t("请求日志"), group: t("监控"), icon: ScrollText },
-  { key: "shortlinks", label: t("短链"), title: t("短链管理"), group: t("监控"), icon: Link2 },
-  { key: "nodemask", label: t("脱敏"), title: t("节点脱敏"), group: t("监控"), icon: ShieldCheck },
-  { key: "blacklist", label: t("黑名单"), title: t("黑名单"), group: t("监控"), icon: ShieldBan },
-  { key: "subscriptions", label: t("订阅统计"), title: t("订阅统计"), group: t("订阅"), icon: Gauge },
-  { key: "sources", label: t("订阅源"), title: t("订阅源"), group: t("订阅"), icon: Rss },
-  { key: "aggregates", label: t("聚合分组"), title: t("订阅聚合"), group: t("订阅"), icon: Layers },
-  { key: "backends", label: t("后端"), title: t("后端"), group: t("转换"), icon: Server },
-  { key: "converters", label: t("转换器"), title: t("转换器"), group: t("转换"), icon: Boxes },
-  { key: "public", label: t("公开页"), title: t("公开页配置"), group: t("转换"), icon: Globe },
-  { key: "settings", label: t("设置"), title: t("设置"), group: t("系统"), icon: Settings },
-  { key: "notifications", label: t("通知"), title: t("通知"), group: t("系统"), icon: Bell },
-  { key: "system", label: t("系统"), title: t("系统"), group: t("系统"), icon: Wrench },
+  { key: "overview", label: t("运行概览"), group: t("监控"), icon: LayoutDashboard },
+  { key: "logs", label: t("请求日志"), group: t("监控"), icon: ScrollText },
+  { key: "subscriptions", label: t("订阅统计"), group: t("订阅"), icon: Gauge },
+  { key: "sources", label: t("订阅源"), group: t("订阅"), icon: Rss },
+  { key: "aggregates", label: t("聚合分组"), group: t("订阅"), icon: Layers },
+  { key: "backends", label: t("后端池"), group: t("转换"), icon: Server },
+  { key: "converters", label: t("托管转换器"), group: t("转换"), icon: Boxes },
+  { key: "rules", label: t("规则管理"), group: t("转换"), icon: ListFilter },
+  { key: "inspect", label: t("规则检验"), group: t("转换"), icon: ScanSearch },
+  { key: "settings", label: t("防护与日志"), group: t("安全"), icon: Settings },
+  { key: "blacklist", label: t("黑名单"), group: t("安全"), icon: ShieldBan },
+  { key: "nodemask", label: t("节点脱敏"), group: t("安全"), icon: ShieldCheck },
+  { key: "network", label: t("网络设置"), group: t("系统"), icon: Network },
+  { key: "public", label: t("公开服务配置"), group: t("系统"), icon: Globe },
+  { key: "shortlinks", label: t("短链管理"), group: t("系统"), icon: Link2 },
+  { key: "notifications", label: t("告警通知"), group: t("系统"), icon: Bell },
+  { key: "system", label: t("安全与维护"), group: t("系统"), icon: Wrench },
 ]);
 
-const NAV_GROUPS = computed(() => {
-  const groups: Array<{ label: string; items: NavItem[] }> = [];
+const NAV_GROUPS = computed<NavGroup[]>(() => {
+  const icons: Record<string, typeof LayoutDashboard> = {
+    [t("监控")]: Activity,
+    [t("订阅")]: LibraryBig,
+    [t("转换")]: ArrowLeftRight,
+    [t("安全")]: Shield,
+    [t("系统")]: Cog,
+  };
+  const groups: NavGroup[] = [];
   for (const item of NAV_ITEMS.value) {
     const last = groups[groups.length - 1];
     if (last && last.label === item.group) last.items.push(item);
-    else groups.push({ label: item.group, items: [item] });
+    else groups.push({ label: item.group, icon: icons[item.group] ?? LayoutDashboard, items: [item] });
   }
   return groups;
 });
@@ -125,16 +160,19 @@ const NAV_GROUPS = computed(() => {
 const TAB_KEYS: TabKey[] = [
   "overview",
   "logs",
-  "shortlinks",
-  "nodemask",
-  "blacklist",
   "subscriptions",
   "sources",
   "aggregates",
   "backends",
   "converters",
-  "public",
+  "rules",
+  "inspect",
   "settings",
+  "blacklist",
+  "nodemask",
+  "public",
+  "network",
+  "shortlinks",
   "notifications",
   "system",
 ];
@@ -145,6 +183,15 @@ function readTabFromHash(): TabKey {
 }
 
 const activeTab = ref<TabKey>(readTabFromHash());
+const inspectFocusRuleId = ref("");
+
+function openInspectTab(ruleId: string) {
+  inspectFocusRuleId.value = "";
+  selectTab("inspect");
+  void nextTick(() => {
+    inspectFocusRuleId.value = ruleId;
+  });
+}
 const mainRef = ref<InstanceType<typeof UiScrollArea> | null>(null);
 
 watch(activeTab, (tab) => {
@@ -202,7 +249,18 @@ function handleVisibilityChange() {
 }
 
 const logPreset = ref<{ ip?: string; domain?: string; subId?: string; target?: string } | null>(null);
+const logDetail = ref<{ open: boolean; log: RequestLogRecord | null; id: number | null }>({
+  open: false,
+  log: null,
+  id: null,
+});
+const subscriptionDetail = ref<{ open: boolean; item: SubscriptionInsight | null; key: string | null }>({
+  open: false,
+  item: null,
+  key: null,
+});
 const blacklistRef = ref<InstanceType<typeof BlacklistView> | null>(null);
+const publicFocusSection = ref<"" | "shortlink" | "services">("");
 
 const banModal = ref<{
   open: boolean;
@@ -283,19 +341,6 @@ function openVersionDialog() {
   ensureVersionCheck();
 }
 
-const backendPill = computed(() => {
-  if (!pool.value) return { label: t("检测中"), dotClass: "bg-ink-3" };
-  const { healthy, enabled } = pool.value.summary;
-  if (enabled === 0) return { label: t("后端未启用"), dotClass: "bg-ink-3" };
-  if (healthy > 0) {
-    return {
-      label: t("{healthy}/{enabled} 在线", { healthy, enabled }),
-      dotClass: "bg-ok st-dot--pulse",
-    };
-  }
-  return { label: t("后端离线"), dotClass: "bg-danger" };
-});
-
 function handleDirtyChange(tab: TabKey, dirty: boolean, count = 0) {
   dirtyByTab[tab] = dirty;
   dirtyCountByTab[tab] = dirty ? count : 0;
@@ -359,6 +404,12 @@ function scrollToPasswordSection() {
 
 function goChangePassword() {
   selectTab("system", scrollToPasswordSection);
+}
+
+function openPublicSettings(section: "services" | "shortlink" = "services") {
+  selectTab("public", () => {
+    publicFocusSection.value = section;
+  });
 }
 
 function handleBeforeUnload(event: BeforeUnloadEvent) {
@@ -475,6 +526,7 @@ async function performLogout() {
   dirtyByTab.settings = false;
   dirtyByTab.converters = false;
   dirtyByTab.public = false;
+  dirtyByTab.network = false;
   stats.value = null;
   pool.value = null;
   cacheStats.value = null;
@@ -505,11 +557,13 @@ function handleAuthExpired() {
   dirtyByTab.settings = false;
   dirtyByTab.converters = false;
   dirtyByTab.public = false;
+  dirtyByTab.network = false;
   dirtyCountByTab.overview = 0;
   dirtyCountByTab.backends = 0;
   dirtyCountByTab.settings = 0;
   dirtyCountByTab.converters = 0;
   dirtyCountByTab.public = 0;
+  dirtyCountByTab.network = 0;
 }
 
 function openQuickBan(payload: { type: BlacklistType; pattern: string; reason: string }) {
@@ -544,6 +598,40 @@ function jumpToLogs(filter: { ip?: string; domain?: string; subId?: string; targ
     logPreset.value = filter;
     activeTab.value = "logs";
   });
+}
+
+function openLogDetail(log: RequestLogRecord) {
+  logDetail.value = { open: true, log, id: log.id };
+}
+
+function openLogReference(id: number) {
+  logDetail.value = { open: true, log: null, id };
+}
+
+function openSubscriptionDetail(item: SubscriptionInsight) {
+  subscriptionDetail.value = { open: true, item, key: null };
+}
+
+function openSubscriptionReference(key: string) {
+  subscriptionDetail.value = { open: true, item: null, key };
+}
+
+function setLogDetailOpen(open: boolean) {
+  logDetail.value.open = open;
+}
+
+function setSubscriptionDetailOpen(open: boolean) {
+  subscriptionDetail.value.open = open;
+}
+
+function resetLogDetail() {
+  if (logDetail.value.open) return;
+  logDetail.value = { open: false, log: null, id: null };
+}
+
+function resetSubscriptionDetail() {
+  if (subscriptionDetail.value.open) return;
+  subscriptionDetail.value = { open: false, item: null, key: null };
 }
 
 function handleConfigImported() {
@@ -586,27 +674,38 @@ onBeforeUnmount(() => {
         </div>
       </div>
 
-      <el-menu
-        class="st-sidebar-nav"
-        :default-active="activeTab"
-        :aria-label="t('主导航')"
-        @select="handleNavSelect"
-      >
-        <el-menu-item-group v-for="group in NAV_GROUPS" :key="group.label" :title="group.label">
-          <el-menu-item v-for="item in group.items" :key="item.key" :index="item.key">
-            <component :is="item.icon" class="st-nav-ico" />
-            <span class="st-nav-label">{{ item.label }}</span>
-          </el-menu-item>
-        </el-menu-item-group>
-      </el-menu>
+      <nav class="st-sidebar-nav" :aria-label="t('主导航')">
+        <section v-for="group in NAV_GROUPS" :key="group.label" class="st-nav-group">
+          <div class="st-nav-group-head">
+            <component :is="group.icon" class="st-nav-group-ico" aria-hidden="true" />
+            <span class="st-nav-group-label">{{ group.label }}</span>
+          </div>
+          <div class="st-nav-group-items">
+            <button
+              v-for="item in group.items"
+              :key="item.key"
+              type="button"
+              class="st-nav-item"
+              :class="{ 'st-nav-item--active': activeTab === item.key }"
+              :title="item.label"
+              :aria-current="activeTab === item.key ? 'page' : undefined"
+              @click="handleNavSelect(item.key)"
+            >
+              <span class="st-nav-item-icon" aria-hidden="true">
+                <component :is="item.icon" class="st-nav-ico" />
+              </span>
+              <span class="st-nav-label">{{ item.label }}</span>
+            </button>
+          </div>
+        </section>
+      </nav>
 
       <div v-if="versionLabel" class="st-sidebar-foot">
-        <span class="st-sidebar-foot-label">{{ t("版本") }}</span>
-        <el-button
-          native-type="button"
-          text
-          class="st-version-pill"
-          :class="{ 'st-version-pill--update': hasVersionUpdate }"
+        <button
+          type="button"
+          class="st-version-entry"
+          :class="{ 'st-version-entry--update': hasVersionUpdate }"
+          aria-haspopup="dialog"
           :title="
             hasVersionUpdate
               ? t('发现新版本 {latest} · 查看版本信息', { latest: formatVersionLabel(versionCheckInfo?.latest) })
@@ -619,9 +718,10 @@ onBeforeUnmount(() => {
           "
           @click="openVersionDialog"
         >
-          <span class="st-version-pill-text">{{ versionLabel }}</span>
-          <span v-if="hasVersionUpdate" class="st-version-pill-dot" aria-hidden="true" />
-        </el-button>
+          <span class="st-version-entry-version">{{ versionLabel }}</span>
+          <span v-if="hasVersionUpdate" class="st-version-entry-badge">{{ t("可更新") }}</span>
+          <ChevronRight class="st-version-entry-chevron" aria-hidden="true" />
+        </button>
       </div>
     </aside>
 
@@ -635,19 +735,10 @@ onBeforeUnmount(() => {
           <Menu v-if="!drawerOpen" class="h-4 w-4" />
           <X v-else class="h-4 w-4" />
         </el-button>
-        <span class="st-topbar-group">{{ currentNav.group }}</span>
-        <h1 class="st-topbar-title">{{ currentNav.title }}</h1>
+        <h1 class="st-topbar-title">{{ currentNav.label }}</h1>
         <div class="st-topbar-actions">
-          <el-button
-            class="st-topbar-status"
-            :title="backendPill.label + t(' · 查看运行概览')"
-            @click="selectTab('overview')"
-          >
-            <span class="st-dot" :class="backendPill.dotClass" />
-            <span class="st-topbar-status-text">{{ backendPill.label }}</span>
-          </el-button>
           <LocaleToggle />
-          <ThemeToggle />
+          <ThemeToggle with-label />
           <el-button
             v-if="authRequired"
             class="st-el-icon-btn st-topbar-logout"
@@ -663,7 +754,7 @@ onBeforeUnmount(() => {
       <div v-if="usingDefaultPassword" class="st-credential-banner" role="alert">
         <ShieldAlert class="h-4 w-4 shrink-0" aria-hidden="true" />
         <span class="st-credential-banner-text">
-          {{ t("还在使用默认管理密码，请尽快到「系统 → 管理密码」修改。") }}
+          {{ t("还在使用默认管理密码，请尽快到「安全与维护 → 管理密码」修改。") }}
         </span>
         <UiButton class="st-credential-banner-action" variant="primary" size="sm" @click="goChangePassword">
           {{ t("去修改") }}
@@ -671,6 +762,7 @@ onBeforeUnmount(() => {
       </div>
 
       <UiScrollArea ref="mainRef" as="main" class="st-main" axis="y">
+        <TabPanelTransition>
           <OverviewView
             v-if="activeTab === 'overview'"
             key="overview"
@@ -693,6 +785,7 @@ onBeforeUnmount(() => {
             :preset-filter="logPreset"
             :backends="pool?.items ?? []"
             @consume-preset="logPreset = null"
+            @open-detail="openLogDetail"
             @quick-ban="openQuickBan"
             @notify="notify"
           />
@@ -701,7 +794,7 @@ onBeforeUnmount(() => {
             v-else-if="activeTab === 'shortlinks'"
             key="shortlinks"
             @notify="notify"
-            @open-public-settings="selectTab('public')"
+            @open-public-settings="openPublicSettings"
           />
 
           <NodeMaskView
@@ -715,6 +808,8 @@ onBeforeUnmount(() => {
             key="blacklist"
             ref="blacklistRef"
             @open-add="openAddRule"
+            @open-log="openLogReference"
+            @open-subscription="openSubscriptionReference"
             @changed="refreshOverview"
             @notify="notify"
           />
@@ -722,6 +817,7 @@ onBeforeUnmount(() => {
           <SubscriptionsView
             v-else-if="activeTab === 'subscriptions'"
             key="subscriptions"
+            @open-detail="openSubscriptionDetail"
             @quick-ban="openQuickBan"
             @notify="notify"
           />
@@ -736,6 +832,7 @@ onBeforeUnmount(() => {
             v-else-if="activeTab === 'aggregates'"
             key="aggregates"
             @notify="notify"
+            @open-public-settings="openPublicSettings"
           />
 
           <BackendsView
@@ -758,12 +855,38 @@ onBeforeUnmount(() => {
             @dirty-change="dirtyHandler('converters')"
           />
 
+          <RuleManagerView
+            v-else-if="activeTab === 'rules'"
+            key="rules"
+            @notify="notify"
+            @dirty-change="dirtyHandler('rules')"
+            @open-inspect="openInspectTab"
+            @open-public="selectTab('public')"
+          />
+
+          <RuleInspectView
+            v-else-if="activeTab === 'inspect'"
+            key="inspect"
+            :focus-rule-id="inspectFocusRuleId"
+            @notify="notify"
+            @open-rules="selectTab('rules')"
+          />
+
+          <NetworkView
+            v-else-if="activeTab === 'network'"
+            key="network"
+            @notify="notify"
+            @dirty-change="dirtyHandler('network')"
+          />
+
           <PublicPageView
             v-else-if="activeTab === 'public'"
             key="public"
             :version="appVersion"
+            :focus-section="publicFocusSection"
             @notify="notify"
             @dirty-change="dirtyHandler('public')"
+            @focus-consumed="publicFocusSection = ''"
           />
 
           <SettingsView
@@ -787,6 +910,7 @@ onBeforeUnmount(() => {
             @config-imported="handleConfigImported"
             @password-changed="usingDefaultPassword = false"
           />
+        </TabPanelTransition>
       </UiScrollArea>
     </div>
 
@@ -802,27 +926,38 @@ onBeforeUnmount(() => {
               <X class="h-4 w-4" />
             </el-button>
           </div>
-          <el-menu
-            class="st-sidebar-nav"
-            :default-active="activeTab"
-            :aria-label="t('主导航')"
-            @select="handleNavSelect"
-          >
-            <el-menu-item-group v-for="group in NAV_GROUPS" :key="group.label" :title="group.label">
-              <el-menu-item v-for="item in group.items" :key="item.key" :index="item.key">
-                <component :is="item.icon" class="st-nav-ico" />
-                <span class="st-nav-label">{{ item.label }}</span>
-              </el-menu-item>
-            </el-menu-item-group>
-          </el-menu>
+          <nav class="st-sidebar-nav" :aria-label="t('主导航')">
+            <section v-for="group in NAV_GROUPS" :key="group.label" class="st-nav-group">
+              <div class="st-nav-group-head">
+                <component :is="group.icon" class="st-nav-group-ico" aria-hidden="true" />
+                <span class="st-nav-group-label">{{ group.label }}</span>
+              </div>
+              <div class="st-nav-group-items">
+                <button
+                  v-for="item in group.items"
+                  :key="item.key"
+                  type="button"
+                  class="st-nav-item"
+                  :class="{ 'st-nav-item--active': activeTab === item.key }"
+                  :title="item.label"
+                  :aria-current="activeTab === item.key ? 'page' : undefined"
+                  @click="handleNavSelect(item.key)"
+                >
+                  <span class="st-nav-item-icon" aria-hidden="true">
+                    <component :is="item.icon" class="st-nav-ico" />
+                  </span>
+                  <span class="st-nav-label">{{ item.label }}</span>
+                </button>
+              </div>
+            </section>
+          </nav>
 
           <div v-if="versionLabel" class="st-sidebar-foot">
-            <span class="st-sidebar-foot-label">{{ t("版本") }}</span>
-            <el-button
-              native-type="button"
-              text
-              class="st-version-pill"
-              :class="{ 'st-version-pill--update': hasVersionUpdate }"
+            <button
+              type="button"
+              class="st-version-entry"
+              :class="{ 'st-version-entry--update': hasVersionUpdate }"
+              aria-haspopup="dialog"
               :title="
                 hasVersionUpdate
                   ? t('发现新版本 {latest} · 查看版本信息', { latest: formatVersionLabel(versionCheckInfo?.latest) })
@@ -835,9 +970,10 @@ onBeforeUnmount(() => {
               "
               @click="openVersionDialog"
             >
-              <span class="st-version-pill-text">{{ versionLabel }}</span>
-              <span v-if="hasVersionUpdate" class="st-version-pill-dot" aria-hidden="true" />
-            </el-button>
+              <span class="st-version-entry-version">{{ versionLabel }}</span>
+              <span v-if="hasVersionUpdate" class="st-version-entry-badge">{{ t("可更新") }}</span>
+              <ChevronRight class="st-version-entry-chevron" aria-hidden="true" />
+            </button>
           </div>
         </aside>
       </div>
@@ -849,6 +985,26 @@ onBeforeUnmount(() => {
       :loading="versionCheckLoading"
       @update:open="versionDialogOpen = $event"
       @refresh="refreshVersionCheck"
+    />
+
+    <LogDetailDialog
+      :open="logDetail.open"
+      :log="logDetail.log"
+      :log-id="logDetail.id"
+      @update:open="setLogDetailOpen"
+      @closed="resetLogDetail"
+      @quick-ban="openQuickBan"
+      @notify="notify"
+    />
+
+    <SubscriptionDetailDialog
+      :open="subscriptionDetail.open"
+      :item="subscriptionDetail.item"
+      :subscription-key="subscriptionDetail.key"
+      @update:open="setSubscriptionDetailOpen"
+      @closed="resetSubscriptionDetail"
+      @quick-ban="openQuickBan"
+      @notify="notify"
     />
 
     <QuickBanModal

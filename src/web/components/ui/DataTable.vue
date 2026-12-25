@@ -20,7 +20,6 @@ const props = withDefaults(
     maxHeight?: string | number;
     expandedRowKeys?: Array<string | number>;
     fill?: boolean;
-    columnResizeKey?: string;
   }>(),
   {
     loading: false,
@@ -34,7 +33,6 @@ const props = withDefaults(
     maxHeight: undefined,
     expandedRowKeys: undefined,
     fill: false,
-    columnResizeKey: "",
   },
 );
 
@@ -60,6 +58,8 @@ const fillHeight = ref(0);
 const containerWidth = ref(0);
 let resizeObserver: ResizeObserver | null = null;
 let fillRaf: number | null = null;
+const fixedLeftDivider = ref<number | null>(null);
+const fixedRightDivider = ref<number | null>(null);
 
 function onResize() {
   viewportWidth.value = window.innerWidth;
@@ -71,7 +71,11 @@ function updateLayoutMetrics() {
   if (!root) return;
   const rect = root.getBoundingClientRect();
   const width = root.clientWidth;
-  if (width > 0 && width !== containerWidth.value) containerWidth.value = width;
+  if (width > 0 && width !== containerWidth.value) {
+    containerWidth.value = width;
+    void nextTick(() => measureFixedDividerLines());
+  }
+  measureFixedDividerLines();
   if (!props.fill || isMobileList.value) return;
   const next = Math.round(rect.height);
   if (next > 0 && next !== fillHeight.value) fillHeight.value = next;
@@ -133,57 +137,7 @@ const visibleColumns = computed(() =>
   props.columns.filter((column) => columnVisibleAt(column, viewportWidth.value)),
 );
 
-const resizeMode = computed<"desktop" | "tablet">(() => (viewportWidth.value <= 1279 ? "tablet" : "desktop"));
-const columnWidths = ref<Record<string, number>>({});
-
-function columnWidthStorageKey(): string {
-  return `sg_table_col_widths:${props.columnResizeKey}:${resizeMode.value}`;
-}
-
-function loadColumnWidths() {
-  if (typeof window === "undefined" || !props.columnResizeKey) {
-    columnWidths.value = {};
-    return;
-  }
-  try {
-    const raw = window.localStorage.getItem(columnWidthStorageKey());
-    if (!raw) {
-      columnWidths.value = {};
-      return;
-    }
-    const parsed: unknown = JSON.parse(raw);
-    const next: Record<string, number> = {};
-    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
-      for (const [key, value] of Object.entries(parsed as Record<string, unknown>)) {
-        if (typeof value === "number" && Number.isFinite(value) && value >= 48) {
-          next[key] = Math.round(value);
-        }
-      }
-    }
-    columnWidths.value = next;
-  } catch {
-    columnWidths.value = {};
-  }
-}
-
-function persistColumnWidths(next: Record<string, number>) {
-  if (typeof window === "undefined" || !props.columnResizeKey) return;
-  try {
-    window.localStorage.setItem(columnWidthStorageKey(), JSON.stringify(next));
-  } catch {
-    // localStorage 不可用时仅本次生效
-  }
-}
-
-function onHeaderDragEnd(newWidth: number, _oldWidth: number, column: { property?: string | null }) {
-  const key = column.property;
-  if (!key || !Number.isFinite(newWidth)) return;
-  const width = Math.max(48, Math.round(newWidth));
-  if (columnWidths.value[key] === width) return;
-  const next = { ...columnWidths.value, [key]: width };
-  columnWidths.value = next;
-  persistColumnWidths(next);
-}
+const MIN_COLUMN_WIDTH = 48;
 
 function numericWidth(value: unknown, fallback = 80): number {
   if (typeof value === "number" && Number.isFinite(value) && value > 0) return value;
@@ -195,7 +149,7 @@ function numericWidth(value: unknown, fallback = 80): number {
 }
 
 function allocateColumnWidths(
-  entries: Array<{ base: number; max: number | null; grow: number; locked: boolean }>,
+  entries: Array<{ base: number; max: number | null; grow: number }>,
   available: number,
 ): number[] {
   const widths = entries.map((entry) => entry.base);
@@ -203,7 +157,7 @@ function allocateColumnWidths(
   let remaining = available - totalBase;
   if (remaining <= 0) return widths;
   const caps = entries.map((entry) => {
-    if (entry.locked || entry.grow <= 0) return 0;
+    if (entry.grow <= 0) return 0;
     if (entry.max === null) return Number.POSITIVE_INFINITY;
     return Math.max(0, entry.max - entry.base);
   });
@@ -232,8 +186,7 @@ function allocateColumnWidths(
   if (remaining > 0.5) {
     const growable: number[] = [];
     for (let index = 0; index < entries.length; index++) {
-      const entry = entries[index]!;
-      if (!entry.locked && entry.grow > 0) growable.push(index);
+      if (entries[index]!.grow > 0) growable.push(index);
     }
     const targets = growable.length > 0 ? growable : entries.map((_, index) => index);
     let totalWeight = 0;
@@ -242,16 +195,17 @@ function allocateColumnWidths(
     } else {
       totalWeight = targets.length;
     }
-    for (const index of targets) {
-      const weight = growable.length > 0 ? entries[index]!.grow : 1;
-      widths[index] = (widths[index] ?? 0) + remaining * (weight / totalWeight);
+    if (totalWeight > 0) {
+      for (const index of targets) {
+        const weight = growable.length > 0 ? entries[index]!.grow : 1;
+        widths[index] = (widths[index] ?? 0) + remaining * (weight / totalWeight);
+      }
     }
   }
   return widths;
 }
 
 const displayColumns = computed<DataTableColumn<T>[]>(() => {
-  const savedWidths = columnWidths.value;
   const mapped = visibleColumns.value.map((column) => {
     let next = column;
     if (viewportWidth.value <= 639) {
@@ -269,39 +223,26 @@ const displayColumns = computed<DataTableColumn<T>[]>(() => {
     }
     return next;
   });
-  if (isMobileList.value || containerWidth.value <= 0) {
-    return mapped.map((column) => {
-      const saved = savedWidths[column.key];
-      if (saved) return { ...column, width: saved, minWidth: undefined };
-      return column;
-    });
-  }
+  if (isMobileList.value || containerWidth.value <= 0) return mapped;
   const hasExpanded = typeof slots.expanded === "function";
   const available = containerWidth.value - (hasExpanded ? 1 : 0);
   if (available <= 64) return mapped;
   const entries = mapped.map((column) => {
-    const saved = savedWidths[column.key];
-    const base = saved ?? numericWidth(column.width ?? column.minWidth);
-    const max = saved ? base : column.maxWidth !== undefined ? numericWidth(column.maxWidth, base) : null;
-    const grow = saved ? 0 : column.grow ?? 1;
-    return { base, max, grow, locked: Boolean(saved) };
+    const base = Math.max(MIN_COLUMN_WIDTH, numericWidth(column.width ?? column.minWidth, MIN_COLUMN_WIDTH));
+    const max = column.maxWidth !== undefined ? Math.max(base, numericWidth(column.maxWidth, base)) : null;
+    return { base, max, grow: column.grow ?? 1 };
   });
   const baseTotal = entries.reduce((sum, entry) => sum + entry.base, 0);
   const resolved = allocateColumnWidths(entries, available);
-  const rounded = resolved.map((width) => Math.max(48, Math.round(width)));
+  const rounded = resolved.map((width) => Math.max(MIN_COLUMN_WIDTH, Math.round(width)));
   let diff = baseTotal <= available + 0.5 ? Math.round(available) - rounded.reduce((sum, width) => sum + width, 0) : 0;
-  const adjustable: number[] = [];
-  for (let index = 0; index < entries.length; index++) {
-    if (!entries[index]!.locked) adjustable.push(index);
-  }
-  const pool = adjustable.length > 0 ? adjustable : entries.map((_, index) => index);
-  for (let step = 0; diff !== 0 && step < pool.length * 8; step++) {
-    const index = pool[step % pool.length]!;
-    const width = rounded[index] ?? 48;
+  for (let step = 0; diff !== 0 && step < entries.length * 8; step++) {
+    const index = step % entries.length;
+    const width = rounded[index] ?? MIN_COLUMN_WIDTH;
     if (diff > 0) {
       rounded[index] = width + 1;
       diff -= 1;
-    } else if (width > 48) {
+    } else if (width > MIN_COLUMN_WIDTH) {
       rounded[index] = width - 1;
       diff += 1;
     }
@@ -312,6 +253,32 @@ const displayColumns = computed<DataTableColumn<T>[]>(() => {
     minWidth: undefined,
   }));
 });
+
+function measureFixedDividerLines() {
+  const root = rootRef.value;
+  if (!root || isMobileList.value || !root.querySelector(".el-table")) {
+    fixedLeftDivider.value = null;
+    fixedRightDivider.value = null;
+    return;
+  }
+  const rootRect = root.getBoundingClientRect();
+  const originLeft = rootRect.left + root.clientLeft;
+  const dpr = window.devicePixelRatio || 1;
+  const snapViewportX = (viewportX: number) => Math.round(viewportX * dpr) / dpr;
+  const positionOf = (viewportX: number): number | null => {
+    const relative = snapViewportX(viewportX) - originLeft;
+    if (!Number.isFinite(relative) || relative <= 0 || relative >= root.clientWidth) return null;
+    return Math.round(relative * 100) / 100;
+  };
+  const leftCell = root.querySelector<HTMLElement>(
+    ".el-table__header th.el-table__cell.el-table-fixed-column--left.is-last-column",
+  );
+  const rightCell = root.querySelector<HTMLElement>(
+    ".el-table__header th.el-table__cell.el-table-fixed-column--right.is-first-column",
+  );
+  fixedLeftDivider.value = leftCell ? positionOf(leftCell.getBoundingClientRect().right - 1) : null;
+  fixedRightDivider.value = rightCell ? positionOf(rightCell.getBoundingClientRect().left) : null;
+}
 
 function rowKeyOf(row: T): string {
   const raw = typeof row === "object" && row !== null ? toRaw(row) : null;
@@ -354,18 +321,11 @@ watch(
 );
 
 watch(
-  [() => props.columnResizeKey, resizeMode],
-  () => {
-    loadColumnWidths();
-    void nextTick(() => tableRef.value?.doLayout?.());
-  },
-  { immediate: true, flush: "post" },
-);
-
-watch(
   [() => props.rows, () => props.columns, viewportWidth, () => props.fill, showSkeleton],
   async () => {
     await nextTick();
+    tableRef.value?.doLayout?.();
+    measureFixedDividerLines();
     observeFill();
     scheduleFill();
   },
@@ -438,18 +398,17 @@ function onRowClick(row: T) {
       :height="tableHeight"
       :max-height="maxHeight"
       border
-      allow-drag-last-column
       scrollbar-always-on
       :empty-text="emptyLabel"
       :row-class-name="rowClassFor"
       :class="['st-data-table__table', tableClass]"
-      @header-dragend="onHeaderDragEnd"
       @row-click="onRowClick"
     >
       <el-table-column
         v-if="slots.expanded"
         type="expand"
         width="1"
+        :resizable="false"
         class-name="st-data-table__expand-col"
       >
         <template #default="scope">
@@ -466,6 +425,7 @@ function onRowClick(row: T) {
         :align="alignValue(column.align)"
         :header-align="alignValue(column.align)"
         :fixed="column.fixed"
+        :resizable="false"
         :width="column.width"
         :min-width="column.minWidth"
         :class-name="column.tdClass"
@@ -497,17 +457,39 @@ function onRowClick(row: T) {
         <slot name="empty">{{ emptyLabel }}</slot>
       </template>
     </el-table>
+    <div
+      v-if="!isMobileList && fixedLeftDivider !== null"
+      class="st-data-table__fixed-divider"
+      :style="{ left: `${fixedLeftDivider}px` }"
+      aria-hidden="true"
+    />
+    <div
+      v-if="!isMobileList && fixedRightDivider !== null"
+      class="st-data-table__fixed-divider"
+      :style="{ left: `${fixedRightDivider}px` }"
+      aria-hidden="true"
+    />
   </div>
 </template>
 
 <style scoped>
 .st-data-table {
+  position: relative;
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;
   min-width: 0;
   min-height: 0;
   overflow: hidden;
+}
+.st-data-table__fixed-divider {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  z-index: 4;
+  width: 1px;
+  background: var(--st-line);
+  pointer-events: none;
 }
 .st-data-table--fill {
   flex: 1 1 0;

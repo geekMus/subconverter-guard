@@ -10,6 +10,15 @@ import { part09 } from "./parts/part09";
 import { part10 } from "./parts/part10";
 import { part11 } from "./parts/part11";
 import { part12 } from "./parts/part12";
+import { part14 } from "./parts/part14";
+import { part16 } from "./parts/part16";
+import { part17 } from "./parts/part17";
+import { part18 } from "./parts/part18";
+import { part19 } from "./parts/part19";
+import { part20 } from "./parts/part20";
+import { part21 } from "./parts/part21";
+import { part22 } from "./parts/part22";
+import { part23 } from "./parts/part23";
 
 export const webEnglishMessages: Record<string, string> = {
   ...part01,
@@ -24,4 +33,13 @@ export const webEnglishMessages: Record<string, string> = {
   ...part10,
   ...part11,
   ...part12,
+  ...part14,
+  ...part16,
+  ...part17,
+  ...part18,
+  ...part19,
+  ...part20,
+  ...part21,
+  ...part22,
+  ...part23,
 };

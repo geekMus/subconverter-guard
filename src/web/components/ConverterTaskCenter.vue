@@ -686,15 +686,9 @@ async function copyLogs() {
   font-family: var(--st-font-mono);
   font-size: 11.5px;
   line-height: 1.6;
-  scrollbar-color: #334155 transparent;
-}
-.st-task-console-body::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
-}
-.st-task-console-body::-webkit-scrollbar-thumb {
-  border-radius: 999px;
-  background: #334155;
+  /* 深色控制台沿用全局滚动条形制，仅按深色表面调整滑块颜色 */
+  --st-scrollbar-thumb: rgba(148, 163, 184, 0.42);
+  --st-scrollbar-thumb-hover: rgba(148, 163, 184, 0.72);
 }
 .st-task-console-empty {
   margin: 0;

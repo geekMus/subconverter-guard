@@ -26,36 +26,56 @@ import "element-plus/theme-chalk/dark/css-vars.css";
 import en from "element-plus/es/locale/lang/en";
 import zhCn from "element-plus/es/locale/lang/zh-cn";
 import { createApp, h } from "vue";
-import { initLocale, locale } from "@shared/i18n";
-import { sharedEnglishMessages } from "@shared/i18n.en";
+import { ensureLocaleMessages, initLocale, locale, registerLocaleLoader } from "@shared/i18n";
 import App from "./App.vue";
-import { publicEnglishMessages } from "./i18n/messages";
 import { installInputBlurScrollReset } from "../web/inputScroll";
+import { installTouchInputGuard } from "../web/touchInputGuard";
 import { initializeTheme } from "../web/theme";
 import "./style.css";
 
-initLocale({ ...sharedEnglishMessages, ...publicEnglishMessages });
-initializeTheme();
-installInputBlurScrollReset();
-
-const app = createApp({
-  render: () =>
-    h(ElConfigProvider, { locale: locale.value === "en" ? en : zhCn }, { default: () => h(App) }),
-});
-for (const component of [
-  ElAlert,
-  ElButton,
-  ElCard,
-  ElCheckbox,
-  ElCollapseTransition,
-  ElConfigProvider,
-  ElDialog,
-  ElOption,
-  ElOptionGroup,
-  ElPopover,
-  ElSelect,
-  ElText,
-]) {
-  app.use(component);
+async function loadEnglishMessages(): Promise<Record<string, string>> {
+  const [{ sharedEnglishMessages }, { publicEnglishMessages }] = await Promise.all([
+    import("@shared/i18n.en"),
+    import("./i18n/messages"),
+  ]);
+  return { ...sharedEnglishMessages, ...publicEnglishMessages };
 }
-app.mount("#app");
+
+async function bootstrap() {
+  initializeTheme();
+  installInputBlurScrollReset();
+  installTouchInputGuard();
+  registerLocaleLoader("en", loadEnglishMessages);
+  initLocale({});
+  if (locale.value === "en") {
+    try {
+      await ensureLocaleMessages("en");
+    } catch {
+      // Keep the Chinese fallback keys if the English chunk cannot be loaded.
+    }
+  }
+
+  const app = createApp({
+    render: () =>
+      h(ElConfigProvider, { locale: locale.value === "en" ? en : zhCn }, { default: () => h(App) }),
+  });
+  for (const component of [
+    ElAlert,
+    ElButton,
+    ElCard,
+    ElCheckbox,
+    ElCollapseTransition,
+    ElConfigProvider,
+    ElDialog,
+    ElOption,
+    ElOptionGroup,
+    ElPopover,
+    ElSelect,
+    ElText,
+  ]) {
+    app.use(component);
+  }
+  app.mount("#app");
+}
+
+void bootstrap();

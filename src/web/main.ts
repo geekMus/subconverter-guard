@@ -10,7 +10,6 @@ import { ElIcon } from "element-plus/es/components/icon/index";
 import { ElInput } from "element-plus/es/components/input/index";
 import { ElInputNumber } from "element-plus/es/components/input-number/index";
 import { ElLoading } from "element-plus/es/components/loading/index";
-import { ElMenu, ElMenuItem, ElMenuItemGroup } from "element-plus/es/components/menu/index";
 import { ElPagination } from "element-plus/es/components/pagination/index";
 import { ElPopover } from "element-plus/es/components/popover/index";
 import { ElSegmented } from "element-plus/es/components/segmented/index";
@@ -31,7 +30,6 @@ import "element-plus/es/components/icon/style/css";
 import "element-plus/es/components/input/style/css";
 import "element-plus/es/components/input-number/style/css";
 import "element-plus/es/components/loading/style/css";
-import "element-plus/es/components/menu/style/css";
 import "element-plus/es/components/message/style/css";
 import "element-plus/es/components/pagination/style/css";
 import "element-plus/es/components/popover/style/css";
@@ -44,53 +42,71 @@ import "element-plus/es/components/tag/style/css";
 import "element-plus/es/components/upload/style/css";
 import "element-plus/theme-chalk/dark/css-vars.css";
 import { createApp, h } from "vue";
-import { initLocale, locale } from "@shared/i18n";
-import { sharedEnglishMessages } from "@shared/i18n.en";
+import { ensureLocaleMessages, initLocale, locale, registerLocaleLoader } from "@shared/i18n";
 import App from "./App.vue";
 import { applyDocumentBranding } from "./branding";
-import { webEnglishMessages } from "./i18n/messages";
 import { installInputBlurScrollReset } from "./inputScroll";
+import { installTouchInputGuard } from "./touchInputGuard";
 import { initializeTheme } from "./theme";
 import "./style.css";
 import "./element.css";
 import "./responsive.css";
 import "./clarity.css";
+import "./nav.css";
 
-initLocale({ ...sharedEnglishMessages, ...webEnglishMessages });
-initializeTheme();
-installInputBlurScrollReset();
-applyDocumentBranding();
-
-const app = createApp({
-  render: () =>
-    h(ElConfigProvider, { locale: locale.value === "en" ? en : zhCn }, { default: () => h(App) }),
-});
-for (const component of [
-  ElAlert,
-  ElButton,
-  ElCheckbox,
-  ElPopover,
-  ElConfigProvider,
-  ElDialog,
-  ElEmpty,
-  ElIcon,
-  ElInput,
-  ElInputNumber,
-  ElMenu,
-  ElMenuItem,
-  ElMenuItemGroup,
-  ElOption,
-  ElPagination,
-  ElSegmented,
-  ElSelect,
-  ElSkeleton,
-  ElSwitch,
-  ElTable,
-  ElTableColumn,
-  ElTag,
-  ElUpload,
-]) {
-  app.use(component);
+async function loadEnglishMessages(): Promise<Record<string, string>> {
+  const [{ sharedEnglishMessages }, { webEnglishMessages }] = await Promise.all([
+    import("@shared/i18n.en"),
+    import("./i18n/messages"),
+  ]);
+  return { ...sharedEnglishMessages, ...webEnglishMessages };
 }
-app.use(ElLoading);
-app.mount("#app");
+
+async function bootstrap() {
+  initializeTheme();
+  installInputBlurScrollReset();
+  installTouchInputGuard();
+  registerLocaleLoader("en", loadEnglishMessages);
+  initLocale({});
+  if (locale.value === "en") {
+    try {
+      await ensureLocaleMessages("en");
+    } catch {
+      // Keep the Chinese fallback keys if the English chunk cannot be loaded.
+    }
+  }
+  applyDocumentBranding();
+
+  const app = createApp({
+    render: () =>
+      h(ElConfigProvider, { locale: locale.value === "en" ? en : zhCn }, { default: () => h(App) }),
+  });
+  for (const component of [
+    ElAlert,
+    ElButton,
+    ElCheckbox,
+    ElPopover,
+    ElConfigProvider,
+    ElDialog,
+    ElEmpty,
+    ElIcon,
+    ElInput,
+    ElInputNumber,
+    ElOption,
+    ElPagination,
+    ElSegmented,
+    ElSelect,
+    ElSkeleton,
+    ElSwitch,
+    ElTable,
+    ElTableColumn,
+    ElTag,
+    ElUpload,
+  ]) {
+    app.use(component);
+  }
+  app.use(ElLoading);
+  app.mount("#app");
+}
+
+void bootstrap();

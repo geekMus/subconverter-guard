@@ -4,6 +4,7 @@ import type { AggProfileInput, AggProfileView, AggSourceView } from "@shared/typ
 import {
   Check,
   CheckCircle2,
+  CircleAlert,
   Copy,
   Layers,
   Link2,
@@ -27,12 +28,14 @@ import UiSwitch from "./ui/UiSwitch.vue";
 
 const emit = defineEmits<{
   notify: [msg: string, tone?: "ok" | "err"];
+  openPublicSettings: [section?: "services" | "shortlink"];
 }>();
 
 const { isCopied, markCopied } = useCopyFeedback();
 
 const profiles = ref<AggProfileView[]>([]);
 const sources = ref<AggSourceView[]>([]);
+const publicAggregationEnabled = ref(true);
 const loading = ref(true);
 const ready = ref(false);
 const refreshing = ref(false);
@@ -83,9 +86,14 @@ const pendingConfirmLabel = computed(() =>
 async function load() {
   loading.value = true;
   try {
-    const [profileRes, sourceRes] = await Promise.all([api.aggProfiles(), api.aggSources()]);
+    const [profileRes, sourceRes, settings] = await Promise.all([
+      api.aggProfiles(),
+      api.aggSources(),
+      api.getSettings().catch(() => null),
+    ]);
     profiles.value = profileRes.items;
     sources.value = sourceRes.items;
+    if (settings) publicAggregationEnabled.value = settings.publicAggregationEnabled !== false;
   } catch (err) {
     emit(
       "notify",
@@ -275,6 +283,21 @@ onMounted(() => {
         </div>
       </section>
 
+      <section v-if="!publicAggregationEnabled" class="st-service-banner" role="status">
+        <div class="st-service-banner-main">
+          <span class="st-head-icon st-head-icon--amber"><CircleAlert class="h-3.5 w-3.5" /></span>
+          <div class="min-w-0">
+            <h3 class="st-service-banner-title">{{ t("聚合订阅已关闭") }}</h3>
+            <p class="st-service-banner-desc">
+              {{ t("所有 /agg/<token> 公开链接（包括已启用的分组）均返回 404；订阅源、分组配置与访问统计仍会保留，后台可继续管理。") }}
+            </p>
+          </div>
+        </div>
+        <UiButton variant="quiet" size="sm" @click="emit('openPublicSettings', 'services')">
+          {{ t("查看公开服务配置") }}
+        </UiButton>
+      </section>
+
       <div class="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <div class="st-card flex items-center gap-3 p-3.5">
           <span class="st-head-icon st-head-icon--violet"><Layers class="h-3.5 w-3.5" /></span>
@@ -387,7 +410,7 @@ onMounted(() => {
               </UiButton>
             </div>
             <p class="mt-1.5 text-[11px] leading-relaxed text-ink-3">
-              {{ t("客户端订阅地址为：公开访问地址 + 上述路径；格式固定为 Clash / Mihomo YAML。") }}
+              {{ t("客户端订阅链接为：公开访问地址 + 上述路径；格式固定为 Clash / Mihomo YAML。") }}
             </p>
           </div>
 

@@ -29,7 +29,7 @@ function focusTrigger() {
 }
 
 function selectLanguage(value: Locale) {
-  setLocale(value);
+  void setLocale(value);
   closeMenu();
   focusTrigger();
 }
@@ -83,31 +83,35 @@ onBeforeUnmount(() => {
       @keydown.enter.prevent="menuOpen = !menuOpen"
       @keydown.space.prevent="menuOpen = !menuOpen"
     >
-      <Languages class="st-locale-btn__ico" :stroke-width="1.8" aria-hidden="true" />
-      <span class="st-locale-btn__label">{{ selectedLabel }}</span>
-      <ChevronDown class="st-locale-btn__chevron" aria-hidden="true" />
+      <span class="st-locale-btn__inner">
+        <Languages class="st-locale-btn__ico" :stroke-width="1.8" aria-hidden="true" />
+        <span class="st-locale-btn__label">{{ selectedLabel }}</span>
+        <ChevronDown class="st-locale-btn__chevron" aria-hidden="true" />
+      </span>
     </el-button>
-    <div
-      v-if="menuOpen"
-      id="locale-options"
-      ref="menuRef"
-      class="st-locale-menu"
-      role="listbox"
-      :aria-label="t('选择语言')"
-    >
-      <button
-        v-for="option in options"
-        :key="option.value"
-        type="button"
-        class="st-locale-option"
-        role="option"
-        :aria-selected="locale === option.value"
-        @click="selectLanguage(option.value)"
+    <Transition name="el-zoom-in-top">
+      <div
+        v-if="menuOpen"
+        id="locale-options"
+        ref="menuRef"
+        class="st-locale-menu"
+        role="listbox"
+        :aria-label="t('选择语言')"
       >
-        <span class="st-locale-option__label" :lang="localeTag(option.value)">{{ option.label }}</span>
-        <Check v-if="locale === option.value" class="st-locale-option__check" aria-hidden="true" />
-      </button>
-    </div>
+        <button
+          v-for="option in options"
+          :key="option.value"
+          type="button"
+          class="st-locale-option"
+          role="option"
+          :aria-selected="locale === option.value"
+          @click="selectLanguage(option.value)"
+        >
+          <span class="st-locale-option__label" :lang="localeTag(option.value)">{{ option.label }}</span>
+          <Check v-if="locale === option.value" class="st-locale-option__check" aria-hidden="true" />
+        </button>
+      </div>
+    </Transition>
   </div>
 </template>
 
@@ -124,7 +128,7 @@ onBeforeUnmount(() => {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 5px;
+  gap: 6px;
   min-width: 0;
   min-height: 36px;
   height: 36px;
@@ -143,6 +147,15 @@ onBeforeUnmount(() => {
     color 0.18s ease,
     background-color 0.18s ease,
     border-color 0.18s ease;
+}
+
+.st-locale-btn__inner {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 0;
+  line-height: 1;
 }
 
 .st-locale-btn.el-button[aria-expanded="true"] {
@@ -178,6 +191,7 @@ onBeforeUnmount(() => {
 .st-locale-btn__chevron {
   width: 13px;
   height: 13px;
+  margin-left: 3px;
   opacity: 0.72;
 }
 

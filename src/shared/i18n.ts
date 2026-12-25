@@ -10,6 +10,11 @@ const localeRef = ref<Locale>(DEFAULT_LOCALE);
 const messagesRef = ref<Record<string, string>>({});
 let initialized = false;
 
+type MessageLoader = () => Promise<Record<string, string>>;
+const localeLoaders = new Map<Locale, MessageLoader>();
+const loadedLocaleMessages = new Set<Locale>();
+const pendingLocaleLoads = new Map<Locale, Promise<void>>();
+
 export const locale = readonly(localeRef);
 export const isEnglish = computed(() => localeRef.value === "en");
 
@@ -67,6 +72,32 @@ export function registerMessages(messages: Record<string, string>): void {
   messagesRef.value = { ...messagesRef.value, ...messages };
 }
 
+export function registerLocaleLoader(target: Locale, loader: MessageLoader): void {
+  localeLoaders.set(target, loader);
+}
+
+/** Load English (or another locale) messages on demand, keeping the initial bundle language-neutral. */
+export async function ensureLocaleMessages(target: Locale): Promise<void> {
+  if (loadedLocaleMessages.has(target)) return;
+  const pending = pendingLocaleLoads.get(target);
+  if (pending) return pending;
+  const loader = localeLoaders.get(target);
+  if (!loader) {
+    loadedLocaleMessages.add(target);
+    return;
+  }
+  const load = loader()
+    .then((messages) => {
+      registerMessages(messages);
+      loadedLocaleMessages.add(target);
+    })
+    .finally(() => {
+      pendingLocaleLoads.delete(target);
+    });
+  pendingLocaleLoads.set(target, load);
+  return load;
+}
+
 function readStoredLocale(): Locale {
   try {
     const stored = window.localStorage.getItem(STORAGE_KEY);
@@ -85,6 +116,7 @@ function applyDocumentLocale(value: Locale): void {
 export function initLocale(messages: Record<string, string>): void {
   if (initialized) {
     registerMessages(messages);
+    if (Object.keys(messages).length > 0) loadedLocaleMessages.add(localeRef.value);
     return;
   }
   initialized = true;
@@ -92,11 +124,18 @@ export function initLocale(messages: Record<string, string>): void {
   if (typeof window !== "undefined") {
     localeRef.value = readStoredLocale();
   }
+  if (Object.keys(messages).length > 0) loadedLocaleMessages.add(localeRef.value);
   applyDocumentLocale(localeRef.value);
 }
 
-export function setLocale(next: Locale): void {
+export async function setLocale(next: Locale): Promise<void> {
   const value: Locale = next === "en" ? "en" : "zh";
+  if (localeRef.value === value) return;
+  try {
+    await ensureLocaleMessages(value);
+  } catch {
+    return;
+  }
   if (localeRef.value === value) return;
   localeRef.value = value;
   try {
@@ -107,6 +146,6 @@ export function setLocale(next: Locale): void {
   applyDocumentLocale(value);
 }
 
-export function toggleLocale(): void {
-  setLocale(localeRef.value === "en" ? "zh" : "en");
+export async function toggleLocale(): Promise<void> {
+  await setLocale(localeRef.value === "en" ? "zh" : "en");
 }

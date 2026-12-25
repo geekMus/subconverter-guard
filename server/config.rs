@@ -35,6 +35,9 @@ pub struct ServerConfig {
     pub secret_key: Option<String>,
     pub alert_webhook_url: Option<String>,
     pub alert_cooldown_sec: u64,
+    /// Allow subscription/aggregation/webhook outbound requests to resolve to
+    /// loopback or private networks (metadata and link-local remain blocked).
+    pub allow_private_outbound: bool,
     /// Docker Engine endpoint (env: DOCKER_API_URL, then DOCKER_HOST). Supports
     /// unix:///var/run/docker.sock, npipe:////./pipe/docker_engine, tcp://, http(s)://.
     /// Empty means auto-detect /var/run/docker.sock (or /run/docker.sock) on Unix.
@@ -88,6 +91,10 @@ fn parse_i64(key: &str, fallback: i64, min: i64, max: i64) -> i64 {
 }
 
 impl ServerConfig {
+    pub fn outbound_policy(&self) -> crate::net_guard::OutboundPolicy {
+        crate::net_guard::OutboundPolicy::from_allow_private(self.allow_private_outbound)
+    }
+
     pub fn from_env() -> Self {
         let data_dir = env_var("DATA_DIR").unwrap_or_else(|| "data".to_string());
         let db_path = match env_var("DB_PATH") {
@@ -122,6 +129,7 @@ impl ServerConfig {
             secret_key: env_var("SUBGATE_SECRET_KEY"),
             alert_webhook_url: env_var("ALERT_WEBHOOK_URL"),
             alert_cooldown_sec: parse_u64("ALERT_COOLDOWN_SEC", 300, 10, 86_400),
+            allow_private_outbound: parse_bool("SSRF_ALLOW_PRIVATE_NETWORKS", false),
             docker_api_url: env_var("DOCKER_API_URL")
                 .or_else(|| env_var("DOCKER_HOST"))
                 .unwrap_or_default(),
@@ -157,16 +165,50 @@ impl ServerConfig {
                 }
                 .into(),
                 geo_local_db_path: env_var("GEO_LOCAL_DB_PATH").unwrap_or_default(),
+                public_base_url: env_var("PUBLIC_BASE_URL").unwrap_or_default(),
+                builtin_rules_enabled: parse_bool("BUILTIN_RULES_ENABLED", true),
+                builtin_fetch_mode: match env_var("BUILTIN_FETCH_MODE")
+                    .unwrap_or_default()
+                    .to_ascii_lowercase()
+                    .as_str()
+                {
+                    "self_hosted" => "self_hosted".into(),
+                    "mirror" => "mirror".into(),
+                    _ => "auto".into(),
+                },
+                region_policy_geo_fallback: parse_bool("REGION_POLICY_GEO_FALLBACK", true),
+                region_policy_conflict: match env_var("REGION_POLICY_CONFLICT")
+                    .unwrap_or_default()
+                    .to_ascii_lowercase()
+                    .as_str()
+                {
+                    "geo_first" => "geo_first".into(),
+                    _ => "name_first".into(),
+                },
+                region_priority: env_var("REGION_PRIORITY")
+                    .map(|raw| {
+                        crate::regions::normalize_priority_codes(raw.split(','))
+                            .unwrap_or_default()
+                    })
+                    .unwrap_or_default(),
+                rule_postprocess: crate::region_policy::RulePostprocessProfile::default(),
+                dynamic_rules: Vec::new(),
                 short_link_enabled: true,
                 short_link_default_ttl_days: 90,
                 short_link_sliding_renewal: true,
                 short_link_public_base_url: String::new(),
                 short_link_create_per_minute: 10,
+                public_page_enabled: true,
+                public_convert_enabled: true,
+                public_aggregation_enabled: true,
                 remote_configs: default_remote_configs(),
                 remote_config_tag_palette: default_remote_config_tag_palette(),
                 node_mask_enabled: parse_bool("NODE_MASK_ENABLED", false),
                 node_mask_public_base_url: env_var("NODE_MASK_PUBLIC_BASE_URL").unwrap_or_default(),
                 agg_default_refresh_minutes: DEFAULT_AGG_REFRESH_MINUTES,
+                proxy_mode: crate::net_proxy::PROXY_MODE_DIRECT.into(),
+                proxy_url: String::new(),
+                proxy_bypass: String::new(),
             },
         }
     }

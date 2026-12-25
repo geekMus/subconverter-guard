@@ -187,16 +187,19 @@ pub fn normalize_geo_settings(mode: &str, path: &str) -> Result<(String, String)
 
 #[derive(Clone)]
 pub struct IpGeoResolver {
-    client: Client,
+    client: crate::net_proxy::DynamicClient,
     db: Arc<GuardDatabase>,
     failed: Arc<Mutex<HashMap<String, Instant>>>,
     local: Arc<Mutex<Option<LocalGeoDb>>>,
 }
 
 impl IpGeoResolver {
-    pub fn new(db: Arc<GuardDatabase>, client: Client) -> Self {
+    pub fn new(
+        db: Arc<GuardDatabase>,
+        client: impl Into<crate::net_proxy::DynamicClient>,
+    ) -> Self {
         Self {
-            client,
+            client: client.into(),
             db,
             failed: Arc::new(Mutex::new(HashMap::new())),
             local: Arc::new(Mutex::new(None)),
@@ -435,8 +438,9 @@ impl IpGeoResolver {
     /// through the weighted consensus scorer instead of trusting the first reply.
     async fn lookup_public(&self, key: &str) -> Option<IpGeoInfo> {
         let mut tasks = JoinSet::new();
+        let http = self.client.current();
         for provider in GeoProvider::ALL {
-            let client = self.client.clone();
+            let client = http.clone();
             let key = key.to_owned();
             tasks.spawn(async move { fetch_geo_provider(&client, &key, provider).await });
         }

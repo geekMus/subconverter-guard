@@ -1,13 +1,14 @@
 <script setup lang="ts">
 import { t } from "@shared/i18n";
 import type { TimeBucket } from "@shared/types";
-import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, useId, watch } from "vue";
 
 const props = defineProps<{
   data: TimeBucket[];
 }>();
 
 const hovered = ref<number | null>(null);
+const chartUid = useId().replace(/[^a-zA-Z0-9_-]/g, "") || "timeline";
 const wrapRef = ref<HTMLElement | null>(null);
 const width = ref(760);
 let resizeObserver: ResizeObserver | null = null;
@@ -87,6 +88,51 @@ function errorY(bucket: TimeBucket): number {
   return blockedY(bucket) - segHeight(segments(bucket).errors);
 }
 
+// 堆叠柱统一由外层 clipPath 裁切圆角，内部分段无缝拼接并略微重叠，
+// 避免相邻分段各自圆角或亚像素抗锯齿在交界处露出背景缝隙。
+const STACK_OVERLAP = 0.75;
+
+function barClipId(idx: number): string {
+  return `timeline-bar-${chartUid}-${idx}`;
+}
+
+function barClipUrl(idx: number): string {
+  return `url(#${barClipId(idx)})`;
+}
+
+function stackHeight(bucket: TimeBucket): number {
+  const seg = segments(bucket);
+  return segHeight(seg.allowed) + segHeight(seg.blocked) + segHeight(seg.errors);
+}
+
+function barStackTop(bucket: TimeBucket): number {
+  return padTop + innerH.value - stackHeight(bucket);
+}
+
+function allowedRenderY(bucket: TimeBucket): number {
+  const seg = segments(bucket);
+  const hasUpper = seg.blocked > 0 || seg.errors > 0;
+  return hasUpper ? allowedY(bucket) - STACK_OVERLAP : allowedY(bucket);
+}
+
+function allowedRenderHeight(bucket: TimeBucket): number {
+  const seg = segments(bucket);
+  const hasUpper = seg.blocked > 0 || seg.errors > 0;
+  return Math.max(2, segHeight(seg.allowed)) + (hasUpper ? STACK_OVERLAP : 0);
+}
+
+function blockedRenderY(bucket: TimeBucket): number {
+  const seg = segments(bucket);
+  const hasUpper = seg.errors > 0;
+  return hasUpper ? blockedY(bucket) - STACK_OVERLAP : blockedY(bucket);
+}
+
+function blockedRenderHeight(bucket: TimeBucket): number {
+  const seg = segments(bucket);
+  const hasUpper = seg.errors > 0;
+  return Math.max(2, segHeight(seg.blocked)) + (hasUpper ? STACK_OVERLAP : 0);
+}
+
 const activeBucket = computed(() =>
   hovered.value !== null ? (props.data[hovered.value] ?? null) : null,
 );
@@ -148,6 +194,23 @@ const tooltipStyle = computed(() => {
       role="img"
       :aria-label="t('请求趋势图')"
     >
+      <defs>
+        <clipPath
+          v-for="(bucket, idx) in data"
+          :id="barClipId(idx)"
+          :key="'clip-' + bucket.bucketTs"
+          clipPathUnits="userSpaceOnUse"
+        >
+          <rect
+            :x="barX(idx)"
+            :y="barStackTop(bucket)"
+            :width="barWidth"
+            :height="Math.max(0, stackHeight(bucket))"
+            :rx="Math.min(4, barWidth / 2)"
+          />
+        </clipPath>
+      </defs>
+
       <!-- 横向网格与 Y 轴刻度 -->
       <g v-for="(tick, i) in yTicks" :key="tick + '-' + i">
         <line
@@ -186,47 +249,46 @@ const tooltipStyle = computed(() => {
           @mouseleave="hovered = null"
         />
 
-        <!-- 放行（主色） -->
-        <rect
-          v-if="segments(bucket).allowed > 0"
-          :x="barX(idx)"
-          :y="allowedY(bucket)"
-          :width="barWidth"
-          :height="Math.max(2, segHeight(segments(bucket).allowed))"
-          rx="3"
-          class="chart-bar chart-bar--allow"
-          :class="{ 'chart-bar--active': hovered === idx }"
-          @mouseenter="hovered = idx"
-          @mouseleave="hovered = null"
-        />
+        <g :clip-path="barClipUrl(idx)">
+          <!-- 放行（主色） -->
+          <rect
+            v-if="segments(bucket).allowed > 0"
+            :x="barX(idx)"
+            :y="allowedRenderY(bucket)"
+            :width="barWidth"
+            :height="allowedRenderHeight(bucket)"
+            class="chart-bar chart-bar--allow"
+            :class="{ 'chart-bar--active': hovered === idx }"
+            @mouseenter="hovered = idx"
+            @mouseleave="hovered = null"
+          />
 
-        <!-- 拦截 -->
-        <rect
-          v-if="segments(bucket).blocked > 0"
-          :x="barX(idx)"
-          :y="blockedY(bucket)"
-          :width="barWidth"
-          :height="Math.max(2, segHeight(segments(bucket).blocked))"
-          rx="2"
-          class="chart-bar chart-bar--blocked"
-          :class="{ 'chart-bar--active': hovered === idx }"
-          @mouseenter="hovered = idx"
-          @mouseleave="hovered = null"
-        />
+          <!-- 拦截 -->
+          <rect
+            v-if="segments(bucket).blocked > 0"
+            :x="barX(idx)"
+            :y="blockedRenderY(bucket)"
+            :width="barWidth"
+            :height="blockedRenderHeight(bucket)"
+            class="chart-bar chart-bar--blocked"
+            :class="{ 'chart-bar--active': hovered === idx }"
+            @mouseenter="hovered = idx"
+            @mouseleave="hovered = null"
+          />
 
-        <!-- 后端异常 -->
-        <rect
-          v-if="segments(bucket).errors > 0"
-          :x="barX(idx)"
-          :y="errorY(bucket)"
-          :width="barWidth"
-          :height="Math.max(2, segHeight(segments(bucket).errors))"
-          rx="2"
-          class="chart-bar chart-bar--error"
-          :class="{ 'chart-bar--active': hovered === idx }"
-          @mouseenter="hovered = idx"
-          @mouseleave="hovered = null"
-        />
+          <!-- 后端异常 -->
+          <rect
+            v-if="segments(bucket).errors > 0"
+            :x="barX(idx)"
+            :y="errorY(bucket)"
+            :width="barWidth"
+            :height="Math.max(2, segHeight(segments(bucket).errors))"
+            class="chart-bar chart-bar--error"
+            :class="{ 'chart-bar--active': hovered === idx }"
+            @mouseenter="hovered = idx"
+            @mouseleave="hovered = null"
+          />
+        </g>
 
         <text
           v-if="idx % labelStep === 0 || idx === data.length - 1"

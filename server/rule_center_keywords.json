@@ -1,0 +1,18 @@
+{
+  "china_signals": ["国内", "中国", "大陆", "china", "domestic", "mainland"],
+  "capabilities": {
+    "adblock": ["banad", "adblock", "adguard", "adlist", "anti-ad", "广告", "拦截", "净化"],
+    "streaming": ["netflix", "youtube", "bilibili", "bahamut", "disney", "hbo", "twitch", "emby", "primevideo", "prime video", "youku", "iqiyi", "media", "video", "奈飞", "油管", "视频", "巴哈姆特", "哔哩哔哩", "流媒体", "媒体"],
+    "ai": ["openai", "claude", "anthropic", "chatgpt", "gemini", "copilot", "ai"],
+    "telegram": ["telegram", "电报", "whatsapp", "wechat", "微信"],
+    "microsoft": ["microsoft", "onedrive", "bing", "微软"],
+    "apple": ["apple", "icloud", "苹果"],
+    "google": ["google", "googlefcm", "fcm", "谷歌"],
+    "gaming": ["steam", "epic", "origin", "sony", "nintendo", "playstation", "xbox", "游戏"],
+    "music": ["music", "netease", "spotify", "qqmusic", "音乐"],
+    "download": ["download", "下载"],
+    "lan": ["localareanetwork", "localarea", "lan", "private", "unban", "局域网", "内网"],
+    "cloudflare": ["cloudflare", "cfnat", "cdn"],
+    "globalProxy": ["proxy", "gfw", "gfwlist", "overseas", "foreign", "国外", "海外", "global"]
+  }
+}

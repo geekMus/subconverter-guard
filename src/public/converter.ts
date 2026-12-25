@@ -38,7 +38,7 @@ export interface TargetOption {
   /** 其他指向同一选项的 ver 值（如 Surge 6 沿用 ver=5 的输出格式）。 */
   altVers?: string[];
   group: TargetGroupKey;
-  /** 可选彩色标签，样式与远程配置标签一致。 */
+  /** 可选彩色标签，样式与规则配置标签一致。 */
   tags?: RemoteConfigTag[];
 }
 
@@ -275,7 +275,7 @@ export function parseSubPath(raw: string): ConverterForm {
     throw new Error(t("链接格式不正确，请粘贴完整的 /sub?... 链接"));
   }
   if (parsed.pathname.startsWith("/d/")) {
-    throw new Error(t("为保护订阅地址隐私，公开页不会解析短链背后的原始地址，请粘贴完整的 /sub?... 链接。"));
+    throw new Error(t("为保护订阅链接隐私，公开页不会解析短链背后的原始地址，请粘贴完整的 /sub?... 链接。"));
   }
   if (parsed.pathname !== "/sub") {
     throw new Error(t("请输入 /sub?... 格式的转换链接"));

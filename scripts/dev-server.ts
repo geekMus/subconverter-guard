@@ -1,5 +1,6 @@
 // 开发模式启动 Rust 后端：默认把 /admin 跳转到本机 Vite（27102），让页面走 Vite 热更新。
 // 如确实想在后端直接看内嵌静态构建，可显式设置 DEV_FRONTEND_URL= 为空。
+import { startBackendSupervisor } from "./dev-backend.ts";
 const env: Record<string, string | undefined> = { ...process.env };
 if (env.DEV_FRONTEND_URL === undefined) {
   env.DEV_FRONTEND_URL = "http://127.0.0.1:27102";
@@ -27,22 +28,19 @@ if (env.ADMIN_HOST === "0.0.0.0") {
     "[dev] admin listens on 0.0.0.0 (LAN accessible); set ADMIN_HOST=127.0.0.1 to restrict to loopback",
   );
 }
-const child = Bun.spawn(["cargo", "run"], {
-  stdio: ["inherit", "inherit", "inherit"],
-  env,
-});
-const forward = () => {
-  try {
-    child.kill();
-  } catch {
-    // child already exited
-  }
-};
+const backend = startBackendSupervisor({ env });
+let closing = false;
+async function shutdown(code: number) {
+  if (closing) return;
+  closing = true;
+  await backend.stop();
+  process.exit(code);
+}
 process.on("SIGINT", () => {
-  forward();
+  void shutdown(0);
 });
 process.on("SIGTERM", () => {
-  forward();
+  void shutdown(0);
 });
-const code = await child.exited;
-process.exit(code);
+const code = await backend.exited;
+await shutdown(code);

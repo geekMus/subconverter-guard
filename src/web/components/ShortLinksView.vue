@@ -4,6 +4,7 @@ import type { RuntimeSettings, ShortLinkRecord, ShortLinkUpdateInput } from "@sh
 import {
   Check,
   ChevronRight,
+  CircleAlert,
   Copy,
   Eye,
   Link2,
@@ -19,11 +20,14 @@ import { api } from "../api";
 import { copyToClipboard } from "../clipboard";
 import { useCopyFeedback } from "../composables/useCopyFeedback";
 import { formatFullTime, formatTime } from "../format";
+import { DEFAULT_SETTINGS } from "../settingsDefaults";
+import { useTableColumns } from "../tableColumns";
 import { useTablePageSize } from "../tablePageSize";
 import ConfirmDialog from "./ui/ConfirmDialog.vue";
 import DataTable from "./ui/DataTable.vue";
 import EmptyState from "./ui/EmptyState.vue";
 import MobileCard from "./ui/MobileCard.vue";
+import TableColumnFilter from "./ui/TableColumnFilter.vue";
 import UiButton from "./ui/UiButton.vue";
 import UiDialog from "./ui/UiDialog.vue";
 import UiPageLoading from "./ui/UiPageLoading.vue";
@@ -34,7 +38,7 @@ import type { DataTableColumn } from "./ui/dataTable";
 
 const emit = defineEmits<{
   notify: [msg: string, tone?: "ok" | "err"];
-  openPublicSettings: [];
+  openPublicSettings: [section?: "services" | "shortlink"];
 }>();
 
 const { isCopied, markCopied } = useCopyFeedback();
@@ -54,68 +58,108 @@ const STATUS_FILTERS = computed(() => [
   { value: "disabled", label: t("已禁用") },
 ]);
 
-const columns = computed<DataTableColumn<ShortLinkRecord>[]>(() => [
+const shortLinkColumnsAll = computed<DataTableColumn<ShortLinkRecord>[]>(() => [
   {
     key: "code",
     label: t("短链"),
-    minWidth: 200,
-    tabletMinWidth: 176,
-    mobileMinWidth: 160,
-    maxWidth: 320,
-    grow: 0.8,
+    fixed: "left",
+    width: 152,
+    tabletWidth: 140,
+    mobileMinWidth: 132,
+    maxWidth: 172,
+    grow: 0.06,
   },
   {
     key: "target",
-    label: t("对应转换链接"),
+    label: t("转换链接"),
     minWidth: 240,
-    tabletMinWidth: 180,
-    maxWidth: 760,
-    grow: 2.2,
-    thClass: "hidden md:table-cell",
-    tdClass: "hidden min-w-0 md:table-cell",
+    tabletMinWidth: 170,
+    grow: 4.0,
+    tdClass: "min-w-0",
   },
   {
     key: "status",
     label: t("状态"),
-    width: 152,
-    tabletWidth: 152,
-    maxWidth: 196,
-    grow: 0.35,
+    width: 140,
+    tabletWidth: 136,
+    maxWidth: 152,
+    grow: 0.05,
     mobileWidth: 96,
   },
   {
     key: "expiry",
     label: t("到期时间"),
-    width: 176,
-    tabletWidth: 160,
-    maxWidth: 214,
-    grow: 0.35,
-    thClass: "hidden xl:table-cell",
-    tdClass: "hidden whitespace-nowrap xl:table-cell",
+    width: 172,
+    tabletWidth: 148,
+    maxWidth: 184,
+    grow: 0.05,
+    tdClass: "whitespace-nowrap",
   },
   {
     key: "access",
     label: t("访问"),
-    width: 144,
-    maxWidth: 194,
-    grow: 0.35,
-    thClass: "hidden min-[1440px]:table-cell",
-    tdClass: "hidden whitespace-nowrap min-[1440px]:table-cell",
+    width: 128,
+    tabletWidth: 120,
+    maxWidth: 142,
+    grow: 0.05,
+    defaultHidden: true,
+    tdClass: "whitespace-nowrap",
+  },
+  {
+    key: "createdAt",
+    label: t("创建时间"),
+    width: 168,
+    tabletWidth: 150,
+    maxWidth: 180,
+    grow: 0.04,
+    defaultHidden: true,
+    tdClass: "mono whitespace-nowrap text-[11.5px] text-ink-3",
   },
   {
     key: "actions",
     label: t("操作"),
     align: "right",
     fixed: "right",
-    width: 178,
-    tabletWidth: 176,
-    maxWidth: 192,
-    grow: 0.08,
+    width: 176,
+    tabletWidth: 164,
+    maxWidth: 184,
+    grow: 0.03,
     mobileWidth: 86,
   },
 ]);
 
+const {
+  visibleColumns: columns,
+  hiddenColumns: shortLinkHiddenColumns,
+  toggleColumn: toggleShortLinkColumn,
+  resetColumns: resetShortLinkColumns,
+  isDefaultColumns: shortLinkColumnsDefault,
+} = useTableColumns("shortlinks", shortLinkColumnsAll);
+
 const settings = ref<RuntimeSettings | null>(null);
+const shortLinkActive = computed(() =>
+  Boolean(settings.value && settings.value.shortLinkEnabled && settings.value.publicConvertEnabled),
+);
+const shortLinkDisabledReason = computed(() => {
+  if (!settings.value) return "";
+  if (!settings.value.shortLinkEnabled) {
+    return t("短链服务已关闭：/d/* 与公开创建接口均返回 404，已有短链保留但暂不可访问");
+  }
+  if (!settings.value.publicConvertEnabled) {
+    return t("订阅转换接口已关闭：短链服务不可用，/d/* 与公开创建接口均返回 404");
+  }
+  if (!settings.value.publicPageEnabled) {
+    return t("公开页已关闭：公开创建接口返回 404，已有短链仍可访问");
+  }
+  return "";
+});
+const shortLinkStatusText = computed(() => {
+  if (!settings.value) return "—";
+  if (!shortLinkActive.value) {
+    return settings.value.shortLinkEnabled ? t("不可用") : t("已关闭");
+  }
+  return settings.value.publicPageEnabled ? t("已开启") : t("部分可用");
+});
 const nowMs = ref(Date.now());
 const filters = reactive({ query: "", status: "all" });
 const appliedFilters = reactive({ query: "", status: "all" });
@@ -207,7 +251,7 @@ function copyTargetLink(link: ShortLinkRecord) {
 
 async function loadSettings() {
   try {
-    settings.value = await api.getSettings();
+    settings.value = { ...DEFAULT_SETTINGS, ...(await api.getSettings()) };
   } catch {
     settings.value = null;
   }
@@ -522,6 +566,13 @@ onBeforeUnmount(() => {
             </div>
           </div>
           <div class="st-shortlink-actions flex w-full shrink-0 items-center justify-end gap-2 sm:ml-auto sm:w-auto">
+            <TableColumnFilter
+              :columns="shortLinkColumnsAll"
+              :hidden="shortLinkHiddenColumns"
+              :is-default="shortLinkColumnsDefault"
+              @toggle="toggleShortLinkColumn"
+              @reset="resetShortLinkColumns"
+            />
             <UiButton :disabled="loading" variant="quiet" size="sm" @click="load">
               <RefreshCw class="h-3.5 w-3.5" :class="{ 'animate-spin': loading }" />
               <span class="hidden sm:inline">{{ t("刷新") }}</span>
@@ -537,7 +588,7 @@ onBeforeUnmount(() => {
       <section class="st-card st-shortlink-summary" :aria-label="t('短链概览')">
         <div class="st-shortlink-summary-head">
           <h2 class="st-card-title">{{ t("短链概览") }}</h2>
-          <UiButton variant="quiet" size="sm" @click="emit('openPublicSettings')">
+          <UiButton variant="quiet" size="sm" @click="emit('openPublicSettings', 'shortlink')">
             <Settings class="h-3.5 w-3.5" />
             {{ t("短链设置") }}
           </UiButton>
@@ -545,12 +596,12 @@ onBeforeUnmount(() => {
         <div class="st-shortlink-summary-grid">
           <div class="st-shortlink-summary-item">
             <span class="st-shortlink-summary-label">{{ t("服务状态") }}</span>
-            <span class="st-shortlink-summary-value">
+            <span class="st-shortlink-summary-value" :title="shortLinkDisabledReason || undefined">
               <span
                 class="st-status-dot"
-                :class="settings ? (settings.shortLinkEnabled ? 'is-on' : 'is-off') : ''"
+                :class="settings ? (shortLinkActive ? 'is-on' : 'is-off') : ''"
               ></span>
-              {{ settings ? (settings.shortLinkEnabled ? t("已开启") : t("已关闭")) : "—" }}
+              {{ shortLinkStatusText }}
             </span>
           </div>
           <div class="st-shortlink-summary-item">
@@ -578,6 +629,15 @@ onBeforeUnmount(() => {
             </span>
           </div>
         </div>
+        <div v-if="settings && shortLinkDisabledReason" class="st-shortlink-notice" role="status">
+          <span class="st-shortlink-notice-main">
+            <CircleAlert class="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            <span>{{ shortLinkDisabledReason }}</span>
+          </span>
+          <UiButton variant="quiet" size="sm" @click="emit('openPublicSettings', 'services')">
+            {{ t("查看公开服务配置") }}
+          </UiButton>
+        </div>
       </section>
 
       <div class="st-card st-table-card overflow-hidden">
@@ -592,7 +652,6 @@ onBeforeUnmount(() => {
           fill
           clickable-rows
           row-class="group"
-          column-resize-key="shortlinks"
           @row-click="openDetail"
         >
           <template #cell-code="{ row }">
@@ -635,6 +694,7 @@ onBeforeUnmount(() => {
               {{ row.lastAccessedAt ? formatTime(row.lastAccessedAt) : t("尚未访问") }}
             </div>
           </template>
+          <template #cell-createdAt="{ row }">{{ formatFullTime(row.createdAt) }}</template>
           <template #cell-actions="{ row }">
             <div class="st-table-cell-actions">
               <UiButton
@@ -710,7 +770,7 @@ onBeforeUnmount(() => {
             </MobileCard>
           </template>
           <template #empty>
-            <EmptyState :icon="Link2" :title="emptyText" :description="t('可以在公开页生成短链接，也可以点击「新建短链」手动创建。')" />
+            <EmptyState :icon="Link2" :title="emptyText" :description="t('可以在公开页生成短链，也可以点击「新建短链」手动创建。')" />
           </template>
         </DataTable>
         <UiPagination
@@ -758,7 +818,7 @@ onBeforeUnmount(() => {
                 :max="3650"
                 class="st-el-number mono"
               />
-              <p class="st-hint">{{ t("默认值来自「公开页 → 短链」；后续有效访问会按这个天数顺延。") }}</p>
+              <p class="st-hint">{{ t("默认值来自「公开服务配置 → 更多设置 → 短链」；后续有效访问会按这个天数顺延。") }}</p>
             </div>
           </div>
           <div>
@@ -788,7 +848,7 @@ onBeforeUnmount(() => {
             <el-tag class="st-pill st-pill--dot" :class="statusClass(selected)">{{ statusLabel(selected) }}</el-tag>
             <el-tag class="st-pill">{{ t("有效期 {count} 天", { count: selected.ttlDays }) }}</el-tag>
             <el-tag class="st-pill">{{ t("访问 {count} 次", { count: selected.accessCount.toLocaleString() }) }}</el-tag>
-            <el-tag v-if="selected.note" class="st-pill">{{ selected.note }}</el-tag>
+            <el-tag v-if="selected.note" class="st-pill st-shortlink-note-pill">{{ selected.note }}</el-tag>
           </div>
 
           <section class="space-y-2.5">
@@ -810,7 +870,7 @@ onBeforeUnmount(() => {
               </UiButton>
             </div>
             <p v-if="!publicBase" class="st-hint">
-              {{ t("还没有配置公开访问地址，目前会显示和复制相对路径；可以到「公开页 → 短链」填写完整域名。") }}
+              {{ t("还没有配置公开访问地址，目前会显示和复制相对路径；可以到「公开服务配置 → 更多设置 → 短链」填写完整域名。") }}
             </p>
           </section>
 
@@ -839,10 +899,10 @@ onBeforeUnmount(() => {
 
           <section class="space-y-2.5">
             <p class="st-rule-title">{{ t("有效期与访问") }}</p>
-            <dl class="grid grid-cols-2 gap-3 rounded-card border border-line bg-soft p-4">
+            <dl class="grid grid-cols-1 gap-3 rounded-card border border-line bg-soft p-4 sm:grid-cols-2">
               <div>
                 <dt class="text-[12px] text-ink-3">{{ t("到期时间") }}</dt>
-                <dd class="mono mt-1 break-all text-[13px] text-ink">
+                <dd class="mono mt-1 break-words text-[13px] text-ink">
                   {{ formatFullTime(selected.expiresAt) }}
                   <span class="text-ink-3">{{ t("（{text}）", { text: remainingText(selected) }) }}</span>
                 </dd>
@@ -894,26 +954,23 @@ onBeforeUnmount(() => {
           </section>
         </div>
         <template #footer>
-          <div class="flex w-full flex-wrap items-center justify-between gap-2">
-            <UiButton
-              variant="danger-quiet"
-              size="sm"
-              :disabled="!selected || savingEdit || renewing"
-              @click="selected && requestDelete(selected)"
-            >
-              <Trash2 class="h-3.5 w-3.5" /> {{ t("删除") }}
-            </UiButton>
-            <div class="flex flex-wrap items-center justify-end gap-2">
-              <UiButton variant="quiet" size="sm" :disabled="savingEdit || renewing" @click="closeDetail">{{ t("关闭") }}</UiButton>
-              <UiButton variant="quiet" size="sm" :disabled="!selected || renewing || savingEdit" @click="renewSelected">
-                <RotateCcw class="h-3.5 w-3.5" :class="{ 'animate-spin': renewing }" />
-                {{ t("按 {days} 天续期", { days: selected?.ttlDays ?? 90 }) }}
-              </UiButton>
-              <UiButton variant="primary" size="sm" :loading="savingEdit" :disabled="renewing" @click="saveEdit">
-                {{ t("保存修改") }}
-              </UiButton>
-            </div>
-          </div>
+          <UiButton
+            variant="danger-quiet"
+            size="sm"
+            :disabled="!selected || savingEdit || renewing"
+            @click="selected && requestDelete(selected)"
+          >
+            <Trash2 class="h-3.5 w-3.5" /> {{ t("删除") }}
+          </UiButton>
+          <span class="st-dialog-foot-divider" aria-hidden="true"></span>
+          <UiButton variant="quiet" size="sm" :disabled="savingEdit || renewing" @click="closeDetail">{{ t("关闭") }}</UiButton>
+          <UiButton variant="quiet" size="sm" :disabled="!selected || renewing || savingEdit" @click="renewSelected">
+            <RotateCcw class="h-3.5 w-3.5" :class="{ 'animate-spin': renewing }" />
+            {{ t("按 {days} 天续期", { days: selected?.ttlDays ?? 90 }) }}
+          </UiButton>
+          <UiButton variant="primary" size="sm" :loading="savingEdit" :disabled="renewing" @click="saveEdit">
+            {{ t("保存修改") }}
+          </UiButton>
         </template>
       </UiDialog>
 
@@ -946,6 +1003,38 @@ onBeforeUnmount(() => {
 
 .st-shortlink-summary-head .st-card-title {
   margin: 0;
+}
+
+.st-shortlink-notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  padding: 10px 16px;
+  border-top: 1px solid color-mix(in srgb, var(--st-warn) 35%, var(--st-line));
+  background: color-mix(in srgb, var(--st-warn) 8%, var(--st-bg));
+  color: var(--st-ink-2);
+  font-size: 11.5px;
+  line-height: 1.55;
+}
+
+.st-shortlink-notice-main {
+  display: flex;
+  flex: 1 1 260px;
+  align-items: flex-start;
+  gap: 7px;
+  min-width: 0;
+  color: var(--st-warn);
+}
+
+.st-shortlink-notice-main > svg {
+  margin-top: 1px;
+}
+
+.st-shortlink-notice > .st-btn {
+  flex: none;
+  min-height: 34px;
 }
 
 .st-shortlink-summary-grid {
@@ -1013,6 +1102,26 @@ onBeforeUnmount(() => {
   color: var(--st-ink);
   font-size: 13px;
   line-height: 1.55;
+}
+
+.el-tag.st-pill.st-shortlink-note-pill {
+  max-width: 100%;
+  height: auto;
+  min-height: 22px;
+  padding-top: 3px;
+  padding-bottom: 3px;
+  line-height: 1.35;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.el-tag.st-pill.st-shortlink-note-pill :deep(.el-tag__content) {
+  display: block;
+  min-width: 0;
+  line-height: inherit;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 @media (max-width: 1023px) {

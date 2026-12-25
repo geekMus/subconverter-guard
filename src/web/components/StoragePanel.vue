@@ -5,10 +5,12 @@ import { Database, RefreshCw, Trash2 } from "lucide-vue-next";
 import { computed, onMounted, ref } from "vue";
 import { api } from "../api";
 import { formatBytes, formatInterval, formatTime } from "../format";
+import { useTableColumns } from "../tableColumns";
 import ConfirmDialog from "./ui/ConfirmDialog.vue";
 import DataTable from "./ui/DataTable.vue";
 import MobileCard from "./ui/MobileCard.vue";
 import type { DataTableColumn } from "./ui/dataTable";
+import TableColumnFilter from "./ui/TableColumnFilter.vue";
 import UiButton from "./ui/UiButton.vue";
 
 const emit = defineEmits<{
@@ -39,7 +41,7 @@ const TABLE_META: Record<string, TableMeta> = {
       return t("请求日志");
     },
     get hint() {
-      return t("客户端请求、订阅地址与转换结果记录");
+      return t("客户端请求、订阅链接与转换结果记录");
     },
     target: "requestLogs",
   },
@@ -137,28 +139,38 @@ interface StorageTableRow {
   meta: TableMeta;
   rows: number;
   bytes: number | null;
+  share: number | null;
 }
 
-const storageColumns = computed<DataTableColumn<StorageTableRow>[]>(() => [
+const storageColumnsAll = computed<DataTableColumn<StorageTableRow>[]>(() => [
   {
     key: "item",
     label: t("数据项"),
-    tdClass: "py-2",
-    minWidth: 260,
-    tabletMinWidth: 220,
+    fixed: "left",
+    tdClass: "whitespace-nowrap font-medium text-ink",
+    minWidth: 140,
+    tabletMinWidth: 124,
     mobileMinWidth: 100,
-    maxWidth: 1250,
-    grow: 2.0,
+    maxWidth: 156,
+    grow: 0.04,
+  },
+  {
+    key: "hint",
+    label: t("说明"),
+    tdClass: "text-[11.5px] text-ink-3",
+    minWidth: 240,
+    tabletMinWidth: 200,
+    grow: 3.0,
   },
   {
     key: "rows",
     label: t("条数"),
     align: "right",
     tdClass: "mono",
-    width: 104,
-    tabletWidth: 96,
-    maxWidth: 150,
-    grow: 0.25,
+    width: 96,
+    tabletWidth: 90,
+    maxWidth: 118,
+    grow: 0.04,
     mobileWidth: 52,
   },
   {
@@ -166,11 +178,23 @@ const storageColumns = computed<DataTableColumn<StorageTableRow>[]>(() => [
     label: t("占用"),
     align: "right",
     tdClass: "mono",
-    width: 108,
-    tabletWidth: 100,
-    maxWidth: 158,
-    grow: 0.25,
+    width: 104,
+    tabletWidth: 96,
+    maxWidth: 128,
+    grow: 0.04,
     mobileWidth: 72,
+  },
+  {
+    key: "share",
+    label: t("占比"),
+    align: "right",
+    tdClass: "mono text-ink-3",
+    width: 92,
+    tabletWidth: 86,
+    maxWidth: 106,
+    grow: 0.03,
+    defaultHidden: true,
+    mobileWidth: 64,
   },
   {
     key: "actions",
@@ -180,11 +204,25 @@ const storageColumns = computed<DataTableColumn<StorageTableRow>[]>(() => [
     tdClass: "whitespace-nowrap",
     width: 104,
     tabletWidth: 100,
-    maxWidth: 140,
-    grow: 0.15,
+    maxWidth: 118,
+    grow: 0.02,
     mobileWidth: 68,
   },
 ]);
+
+const {
+  visibleColumns: storageColumns,
+  hiddenColumns: storageHiddenColumns,
+  toggleColumn: toggleStorageColumn,
+  resetColumns: resetStorageColumns,
+  isDefaultColumns: storageColumnsDefault,
+} = useTableColumns("storage", storageColumnsAll);
+
+function byteShare(bytes: number | null): number | null {
+  const total = overview.value?.logicalBytes ?? 0;
+  if (bytes === null || total <= 0) return null;
+  return bytes / total;
+}
 
 const storageRows = computed<StorageTableRow[]>(() => [
   ...detailRows.value.map((table) => ({
@@ -192,12 +230,14 @@ const storageRows = computed<StorageTableRow[]>(() => [
     meta: table.meta,
     rows: table.rows,
     bytes: table.bytes as number | null,
+    share: byteShare(table.bytes as number | null),
   })),
   {
     key: "response_cache",
     meta: { label: t("内存结果缓存"), hint: t("仅保存在进程内存中，重启后清空") },
     rows: overview.value?.cacheEntries ?? 0,
     bytes: null,
+    share: null,
   },
 ]);
 
@@ -338,10 +378,19 @@ onMounted(() => {
         <span class="st-head-icon st-head-icon--amber"><Database class="h-3.5 w-3.5" /></span>
         <h3 class="st-section-title">{{ t("存储与数据") }}</h3>
       </div>
-      <UiButton :disabled="loading" @click="loadOverview" variant="quiet" size="sm" class="shrink-0">
-        <RefreshCw class="h-3.5 w-3.5" :class="{ 'animate-spin': loading }" />
-        {{ t("刷新") }}
-      </UiButton>
+      <div class="flex shrink-0 flex-wrap items-center justify-end gap-2">
+        <TableColumnFilter
+          :columns="storageColumnsAll"
+          :hidden="storageHiddenColumns"
+          :is-default="storageColumnsDefault"
+          @toggle="toggleStorageColumn"
+          @reset="resetStorageColumns"
+        />
+        <UiButton :disabled="loading" @click="loadOverview" variant="quiet" size="sm" class="shrink-0">
+          <RefreshCw class="h-3.5 w-3.5" :class="{ 'animate-spin': loading }" />
+          {{ t("刷新") }}
+        </UiButton>
+      </div>
     </header>
     <div class="space-y-2.5">
       <p v-if="loadError" class="text-xs text-danger">
@@ -429,17 +478,19 @@ onMounted(() => {
           :rows="storageRows"
           :row-key="(row) => row.key"
           :label="t('存储明细')"
-          column-resize-key="storage"
         >
           <template #cell-item="{ row: table }">
-            <div class="flex flex-wrap items-baseline gap-x-2 text-[12px] text-ink">
-              <span>{{ table.meta.label }}</span>
-              <span class="st-storage-hint text-[11px] text-ink-3">{{ table.meta.hint }}</span>
-            </div>
+            <span class="text-[12px] text-ink">{{ table.meta.label }}</span>
+          </template>
+          <template #cell-hint="{ row: table }">
+            <span class="text-[11.5px] text-ink-3">{{ table.meta.hint }}</span>
           </template>
           <template #cell-rows="{ row: table }">{{ table.rows.toLocaleString() }}</template>
           <template #cell-bytes="{ row: table }">
             {{ table.bytes != null ? formatBytes(table.bytes) : "—" }}
+          </template>
+          <template #cell-share="{ row: table }">
+            {{ table.share != null ? (table.share * 100).toFixed(1) + "%" : "—" }}
           </template>
           <template #cell-actions="{ row: table }">
             <UiButton

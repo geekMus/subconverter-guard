@@ -10,7 +10,6 @@ use axum::middleware::{Next, map_response};
 use axum::response::{IntoResponse, Redirect, Response};
 use axum::routing::{get, patch, post, put};
 use axum::{Json, Router};
-use reqwest::Client;
 use tokio::sync::broadcast;
 
 use crate::admin;
@@ -38,6 +37,13 @@ use crate::short_links::{
 };
 use crate::upstream::{BackendPool, build_pool_from_records, probe_backend};
 
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RegionDiagnosticEntry {
+    pub ts: i64,
+    pub report: crate::region_policy::RegionPolicyReport,
+}
+
 #[derive(Default)]
 pub struct Metrics {
     pub requests_total: AtomicU64,
@@ -51,6 +57,14 @@ pub struct Metrics {
     pub cache_coalesced: AtomicU64,
     pub cache_misses: AtomicU64,
     pub empty_nodes_retries_total: AtomicU64,
+    pub region_policy_applied_total: AtomicU64,
+    pub region_policy_errors_total: AtomicU64,
+    pub region_policy_groups_created_total: AtomicU64,
+    pub region_policy_conflicts_total: AtomicU64,
+    pub region_policy_unmatched_total: AtomicU64,
+    pub region_geo_lookups_total: AtomicU64,
+    pub region_geo_cache_hits_total: AtomicU64,
+    pub region_geo_timeouts_total: AtomicU64,
     pub latency_buckets: [AtomicU64; 9],
     pub latency_sum_ms: AtomicU64,
     pub latency_count: AtomicU64,
@@ -74,9 +88,12 @@ pub struct AppState {
     pub config: Arc<ServerConfig>,
     pub db: Arc<GuardDatabase>,
     pub guard: Arc<GuardEngine>,
-    pub http: Client,
+    pub http: crate::net_proxy::DynamicClient,
+    pub outbound: crate::net_guard::OutboundClient,
     pub geo: Arc<IpGeoResolver>,
+    pub node_geo: Arc<crate::node_geo::NodeGeoResolver>,
     pub log_tx: broadcast::Sender<RequestLogRecord>,
+    region_diagnostics: Arc<Mutex<std::collections::VecDeque<RegionDiagnosticEntry>>>,
     pub pool: Arc<BackendPool>,
     pub cache: Arc<ResponseCache>,
     pub alerts: Arc<AlertManager>,
@@ -106,11 +123,13 @@ impl AppState {
         let initial_trusted_proxies =
             TrustedProxySet::parse(&initial_settings.trusted_proxies).unwrap_or_default();
         let guard = Arc::new(GuardEngine::new(db.clone()));
-        let http = Client::builder()
-            .redirect(reqwest::redirect::Policy::none())
-            .pool_max_idle_per_host(16)
-            .build()
-            .expect("failed to build reqwest client");
+        let initial_proxy = crate::net_proxy::ResolvedProxy::from_settings(&initial_settings)
+            .ok()
+            .flatten();
+        let http = crate::net_proxy::DynamicClient::new(
+            crate::net_proxy::build_http_client(initial_proxy.as_ref())
+                .expect("failed to build reqwest client"),
+        );
         let (log_tx, _) = broadcast::channel(512);
         let geo = Arc::new(IpGeoResolver::new(db.clone(), http.clone()));
         let saved_alert = db
@@ -119,7 +138,10 @@ impl AppState {
         let initial_alert = saved_alert
             .or_else(|| AlertSettings::from_config(&config))
             .unwrap_or_else(|| AlertSettings::disabled_default(&config));
-        let alerts = AlertManager::new(http.clone(), initial_alert);
+        let outbound =
+            crate::net_guard::OutboundClient::new(config.outbound_policy(), initial_proxy.as_ref())
+                .expect("failed to build outbound HTTP client");
+        let alerts = AlertManager::new(outbound.clone(), initial_alert);
         let total_timeout = config.upstream_timeout_ms.clamp(1_000, 300_000);
         let default_routing = RoutingSettings {
             total_timeout_ms: total_timeout,
@@ -142,8 +164,11 @@ impl AppState {
             db,
             guard,
             http,
+            outbound,
             geo,
+            node_geo: Arc::new(crate::node_geo::NodeGeoResolver::new()),
             log_tx,
+            region_diagnostics: Arc::new(Mutex::new(std::collections::VecDeque::new())),
             pool,
             cache: Arc::new(ResponseCache::new()),
             alerts,
@@ -164,6 +189,18 @@ impl AppState {
     }
 
     pub fn set_settings(&self, next: RuntimeSettings) {
+        let previous = self.get_settings();
+        let proxy_changed = previous.proxy_mode != next.proxy_mode
+            || previous.proxy_url != next.proxy_url
+            || previous.proxy_bypass != next.proxy_bypass;
+        if proxy_changed
+            && let Ok(proxy) = crate::net_proxy::ResolvedProxy::from_settings(&next)
+        {
+            if let Ok(client) = crate::net_proxy::build_http_client(proxy.as_ref()) {
+                self.http.replace(client);
+            }
+            let _ = self.outbound.set_proxy(proxy.as_ref());
+        }
         let trusted = TrustedProxySet::parse(&next.trusted_proxies).unwrap_or_default();
         if let Ok(mut guard) = self.settings.write() {
             *guard = Arc::new(next);
@@ -171,6 +208,25 @@ impl AppState {
         if let Ok(mut guard) = self.trusted_proxies.write() {
             *guard = Arc::new(trusted);
         }
+    }
+
+    pub fn record_region_diagnostic(&self, report: crate::region_policy::RegionPolicyReport) {
+        if let Ok(mut guard) = self.region_diagnostics.lock() {
+            guard.push_front(RegionDiagnosticEntry {
+                ts: now_ms(),
+                report,
+            });
+            while guard.len() > 24 {
+                guard.pop_back();
+            }
+        }
+    }
+
+    pub fn region_diagnostics(&self) -> Vec<RegionDiagnosticEntry> {
+        self.region_diagnostics
+            .lock()
+            .map(|guard| guard.iter().cloned().collect())
+            .unwrap_or_default()
     }
 
     pub fn get_trusted_proxies(&self) -> Arc<TrustedProxySet> {
@@ -329,7 +385,7 @@ pub async fn probe_all_backends(state: &AppState) {
     let backends = state.pool.backends();
     let mut set = tokio::task::JoinSet::new();
     for backend in backends {
-        let http = state.http.clone();
+        let http = state.http.current();
         set.spawn(async move { (backend.id, probe_backend(&http, &backend).await) });
     }
     while let Some(res) = set.join_next().await {
@@ -450,8 +506,8 @@ async fn dev_public_proxy_response(
     query_raw: &str,
 ) -> Response {
     let target = dev_public_target_url(dev_origin, path, query_raw);
-    let upstream = state
-        .http
+    let http = state.http.current();
+    let upstream = http
         .request(
             if *method == Method::HEAD {
                 reqwest::Method::HEAD
@@ -575,6 +631,17 @@ const PUBLIC_PAGE_TEMPLATE: &str = r##"<!doctype html>
       --teal: #0e9384;
       --teal-soft: rgba(14, 147, 132, .10);
       --accent-soft: rgba(37, 99, 235, .08);
+      --cta-from: #0b7c76;
+      --cta-to: #1d4ed8;
+      --hero-from: #0e9384;
+      --hero-via: #2563eb;
+      --hero-to: #6366f1;
+      --hero-ring: rgba(14, 147, 132, .28);
+      --grid-dot: rgba(15, 23, 42, .12);
+      --glow-teal: rgba(14, 147, 132, .18);
+      --glow-blue: rgba(37, 99, 235, .14);
+      --scroll-thumb: rgba(95, 110, 130, .36);
+      --scroll-thumb-hover: rgba(95, 110, 130, .62);
     }
     @media (prefers-color-scheme: dark) {
       :root:not([data-theme="light"]) {
@@ -594,6 +661,15 @@ const PUBLIC_PAGE_TEMPLATE: &str = r##"<!doctype html>
         --teal: #4fb3a6;
         --teal-soft: rgba(79, 179, 166, .12);
         --accent-soft: rgba(74, 112, 192, .18);
+        --hero-from: #5eead4;
+        --hero-via: #60a5fa;
+        --hero-to: #a5b4fc;
+        --hero-ring: rgba(94, 234, 212, .22);
+        --grid-dot: rgba(255, 255, 255, .10);
+        --glow-teal: rgba(45, 212, 191, .16);
+        --glow-blue: rgba(96, 165, 250, .14);
+        --scroll-thumb: rgba(139, 139, 139, .40);
+        --scroll-thumb-hover: rgba(139, 139, 139, .70);
       }
     }
     :root[data-theme="dark"] {
@@ -613,9 +689,29 @@ const PUBLIC_PAGE_TEMPLATE: &str = r##"<!doctype html>
       --teal: #4fb3a6;
       --teal-soft: rgba(79, 179, 166, .12);
       --accent-soft: rgba(74, 112, 192, .18);
+      --hero-from: #5eead4;
+      --hero-via: #60a5fa;
+      --hero-to: #a5b4fc;
+      --hero-ring: rgba(94, 234, 212, .22);
+      --grid-dot: rgba(255, 255, 255, .10);
+      --glow-teal: rgba(45, 212, 191, .16);
+      --glow-blue: rgba(96, 165, 250, .14);
+      --scroll-thumb: rgba(139, 139, 139, .40);
+      --scroll-thumb-hover: rgba(139, 139, 139, .70);
     }
     :root[data-theme="light"] { color-scheme: light; }
-    html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+    html {
+      -webkit-text-size-adjust: 100%;
+      text-size-adjust: 100%;
+      background: var(--bg);
+    }
+    ::-webkit-scrollbar { width: 8px; height: 8px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { border: 2px solid transparent; border-radius: 999px; background: var(--scroll-thumb); background-clip: padding-box; }
+    @media (hover: hover) and (pointer: fine) {
+      ::-webkit-scrollbar-thumb:hover { background-color: var(--scroll-thumb-hover); }
+    }
+    ::-webkit-scrollbar-corner { background: transparent; }
     body {
       margin: 0;
       min-height: 100svh;
@@ -635,7 +731,7 @@ const PUBLIC_PAGE_TEMPLATE: &str = r##"<!doctype html>
       margin: 0 auto;
       padding: 0 clamp(16px, 4vw, 40px) 32px;
     }
-    .top { display: flex; align-items: center; gap: 10px; height: 56px; flex: 0 0 auto; }
+    .top { position: relative; z-index: 3; display: flex; align-items: center; gap: 10px; height: 56px; flex: 0 0 auto; }
     .home { display: inline-flex; align-items: center; gap: 8px; color: inherit; text-decoration: none; padding: 2px 4px; margin: -2px -4px; }
     .home:hover .brand { color: var(--accent); }
     .mark { width: 30px; height: 30px; flex: 0 0 auto; border-radius: 9px; overflow: hidden; background: transparent; display: block; }
@@ -743,19 +839,235 @@ const PUBLIC_PAGE_TEMPLATE: &str = r##"<!doctype html>
       margin: 12px 0 0; padding: 8px 10px; border-radius: 8px;
       background: var(--teal-soft); color: var(--ink-2); font-size: 11.5px; line-height: 1.6;
     }
-    .error-panel {
-      display: flex; flex-direction: column; align-items: center; gap: 8px;
-      width: min(420px, 100%); padding: 28px 24px; text-align: center;
-      border: 1px solid var(--line); border-radius: 10px; background: var(--card); box-shadow: var(--shadow);
+    /* ---- Public error page (404 / 403 / 405) ---- */
+    .error-stage {
+      position: relative;
+      padding: clamp(20px, 5vh, 56px) 0 clamp(36px, 7vh, 72px);
     }
-    .err-code { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 40px; font-weight: 700; letter-spacing: -.04em; line-height: 1; color: var(--ink); }
-    .error-panel h1 { margin: 0; font-size: 15px; font-weight: 600; color: var(--ink-2); }
-    .back-btn {
-      display: inline-flex; align-items: center; justify-content: center; height: 34px; padding: 0 14px; margin-top: 6px;
-      border-radius: 6px; background: var(--accent); color: var(--accent-ink); font-size: 12.5px; font-weight: 600;
-      text-decoration: none; transition: filter .15s ease;
+    .error-bg {
+      position: fixed;
+      inset: 0;
+      z-index: 0;
+      overflow: hidden;
+      pointer-events: none;
     }
-    .back-btn:hover { filter: brightness(1.06); text-decoration: none; }
+    .error-bg::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background-image: radial-gradient(circle, var(--grid-dot) 1px, transparent 1.3px);
+      background-size: 26px 26px;
+      -webkit-mask-image: radial-gradient(ellipse 68% 62% at 50% 42%, #000 8%, transparent 74%);
+      mask-image: radial-gradient(ellipse 68% 62% at 50% 42%, #000 8%, transparent 74%);
+    }
+    .error-glow {
+      position: absolute;
+      border-radius: 999px;
+      filter: blur(80px);
+    }
+    .error-glow-a {
+      top: -10%;
+      left: 0;
+      width: min(480px, 66vw);
+      height: min(480px, 66vw);
+      background: var(--glow-teal);
+      animation: errDrift 16s ease-in-out infinite alternate;
+    }
+    .error-glow-b {
+      right: 0;
+      bottom: -20%;
+      width: min(520px, 70vw);
+      height: min(520px, 70vw);
+      background: var(--glow-blue);
+      animation: errDrift 20s ease-in-out infinite alternate-reverse;
+    }
+    @keyframes errDrift {
+      from { transform: translate3d(-14px, -10px, 0) scale(.94); }
+      to { transform: translate3d(16px, 14px, 0) scale(1.08); }
+    }
+    .error-hero {
+      position: relative;
+      z-index: 1;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      width: min(720px, 100%);
+      text-align: center;
+    }
+    .error-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      margin: 0 0 clamp(16px, 4vh, 28px);
+      padding: 6px 13px 6px 11px;
+      border: 1px solid var(--line);
+      border-radius: 999px;
+      background: var(--card);
+      background: color-mix(in srgb, var(--card) 84%, transparent);
+      box-shadow: var(--card-shadow);
+      color: var(--ink-2);
+      font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: .09em;
+      line-height: 1.4;
+      text-transform: uppercase;
+      -webkit-backdrop-filter: blur(10px);
+      backdrop-filter: blur(10px);
+      animation: errRise .6s cubic-bezier(.22, 1, .36, 1) both;
+    }
+    .error-pulse {
+      position: relative;
+      flex: none;
+      width: 7px;
+      height: 7px;
+      border-radius: 999px;
+      background: var(--teal);
+    }
+    .error-pulse::after {
+      content: "";
+      position: absolute;
+      inset: -4px;
+      border: 1px solid var(--teal);
+      border-radius: inherit;
+      animation: errPulse 2.4s ease-out infinite;
+    }
+    @keyframes errPulse {
+      0% { opacity: .7; transform: scale(.45); }
+      70%, 100% { opacity: 0; transform: scale(1.5); }
+    }
+    .error-visual {
+      position: relative;
+      display: grid;
+      place-items: center;
+      width: 100%;
+      padding: 4px 0 clamp(24px, 4vh, 38px);
+      animation: errRise .68s cubic-bezier(.22, 1, .36, 1) .06s both;
+    }
+    .error-orbit {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      width: min(112%, 720px);
+      height: auto;
+      aspect-ratio: 640 / 300;
+      transform: translate(-50%, -50%);
+      overflow: visible;
+      pointer-events: none;
+    }
+    .orbit-base {
+      fill: none;
+      stroke: var(--line);
+      stroke-width: 1.4;
+    }
+    .orbit-trail {
+      fill: none;
+      stroke-width: 2.4;
+      stroke-linecap: round;
+      stroke-dasharray: 14 86;
+      animation: errOrbit 13s linear infinite;
+    }
+    .error-orbit .stop-a { stop-color: var(--hero-from); }
+    .error-orbit .stop-b { stop-color: var(--hero-via); }
+    .error-orbit .stop-c { stop-color: var(--hero-to); }
+    @keyframes errOrbit {
+      from { stroke-dashoffset: 0; }
+      to { stroke-dashoffset: -100; }
+    }
+    .error-code {
+      position: relative;
+      z-index: 1;
+      padding: 0 .05em 0 .07em;
+      font-family: "Segoe UI", -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, "PingFang SC", sans-serif;
+      font-size: clamp(112px, 23vw, 228px);
+      font-weight: 800;
+      font-variant-numeric: tabular-nums;
+      letter-spacing: -.065em;
+      line-height: .88;
+      background: linear-gradient(118deg, var(--hero-from) 2%, var(--hero-via) 54%, var(--hero-to) 98%);
+      -webkit-background-clip: text;
+      background-clip: text;
+      color: transparent;
+      -webkit-text-fill-color: transparent;
+      filter: drop-shadow(0 16px 36px var(--hero-ring));
+      user-select: none;
+      -webkit-user-select: none;
+    }
+    .error-hero h1 {
+      margin: 6px 0 10px;
+      color: var(--ink);
+      font-size: clamp(22px, 3vw, 30px);
+      font-weight: 700;
+      letter-spacing: -.02em;
+      line-height: 1.25;
+      text-wrap: balance;
+      animation: errRise .62s cubic-bezier(.22, 1, .36, 1) .14s both;
+    }
+    .error-desc {
+      max-width: 34em;
+      margin: 0;
+      color: var(--ink-2);
+      font-size: clamp(13px, 1.4vw, 14.5px);
+      line-height: 1.72;
+      text-wrap: balance;
+      animation: errRise .62s cubic-bezier(.22, 1, .36, 1) .2s both;
+    }
+    .error-actions {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 10px;
+      margin-top: clamp(20px, 4vh, 30px);
+      animation: errRise .62s cubic-bezier(.22, 1, .36, 1) .26s both;
+    }
+    .err-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      height: 44px;
+      padding: 0 20px;
+      border-radius: 10px;
+      font: inherit;
+      font-size: 13.5px;
+      font-weight: 600;
+      letter-spacing: .01em;
+      white-space: nowrap;
+      text-decoration: none;
+      cursor: pointer;
+      transition: transform .18s ease, box-shadow .18s ease, background-color .18s ease, border-color .18s ease, color .18s ease, filter .18s ease;
+    }
+    .err-btn svg { flex: none; width: 16px; height: 16px; }
+    .err-btn:hover { text-decoration: none; }
+    .err-btn-primary {
+      border: 1px solid transparent;
+      background: linear-gradient(135deg, var(--cta-from), var(--cta-to));
+      color: #fff;
+      box-shadow: 0 12px 26px -14px var(--cta-to), 0 2px 4px rgba(15, 23, 42, .12);
+    }
+    .err-btn-primary:hover {
+      transform: translateY(-1px);
+      filter: brightness(1.07);
+      box-shadow: 0 16px 30px -14px var(--cta-to), 0 3px 6px rgba(15, 23, 42, .14);
+    }
+    .err-btn-primary:active { transform: translateY(0); filter: brightness(.98); }
+    .err-btn-ghost {
+      border: 1px solid var(--line-strong);
+      background: var(--card);
+      color: var(--ink);
+      box-shadow: var(--card-shadow);
+    }
+    .err-btn-ghost:hover {
+      transform: translateY(-1px);
+      border-color: var(--teal);
+      background: var(--bg);
+      color: var(--teal);
+    }
+    .err-btn-ghost:active { transform: translateY(0); }
+    @keyframes errRise {
+      from { opacity: 0; transform: translateY(14px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
     a:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
     ::selection { background: var(--accent); color: var(--accent-ink); }
     @media (prefers-reduced-motion: reduce) {
@@ -772,7 +1084,12 @@ const PUBLIC_PAGE_TEMPLATE: &str = r##"<!doctype html>
       .entry-panel { padding: 12px; }
       .guide-card { padding: 14px; }
       .param { grid-template-columns: 60px minmax(0, 1fr); gap: 8px; }
-      .error-panel { padding: 24px 18px; }
+      .error-stage { padding: 12px 0 36px; }
+      .error-pill { margin-bottom: 14px; font-size: 10.5px; letter-spacing: .07em; }
+      .error-orbit { width: 108%; }
+      .error-hero h1 { font-size: 22px; }
+      .error-actions { width: 100%; max-width: 300px; flex-direction: column; gap: 8px; }
+      .err-btn { width: 100%; height: 44px; }
     }
     @media (max-width: 420px) {
       .shell { padding-left: 16px; padding-right: 16px; }
@@ -879,6 +1196,13 @@ const PUBLIC_PAGE_TEMPLATE: &str = r##"<!doctype html>
         } else {
           fallback();
         }
+      });
+    }
+    var back = document.getElementById("error-back");
+    if (back) {
+      back.addEventListener("click", function () {
+        if (window.history.length > 1) window.history.back();
+        else window.location.href = "/";
       });
     }
     var base = location.origin + "/sub";
@@ -1075,16 +1399,71 @@ fn render_public_error_page_with_brand(
     brand_name: &str,
     brand_icon: &str,
 ) -> String {
-    let (heading, _) = match status {
-        StatusCode::FORBIDDEN => ("禁止访问", "Forbidden"),
-        StatusCode::NOT_FOUND => ("页面不存在", "Not Found"),
-        StatusCode::METHOD_NOT_ALLOWED => ("请求不受支持", "Method Not Allowed"),
-        _ => ("请求失败", "Request Failed"),
+    let (heading, label, description) = match status {
+        StatusCode::FORBIDDEN => (
+            "禁止访问",
+            "Forbidden",
+            "你没有权限访问此页面，如需访问请联系站点管理员。",
+        ),
+        StatusCode::NOT_FOUND => (
+            "页面不存在",
+            "Not Found",
+            "你访问的地址不存在，可能已被移除、更名，或链接本身有误。",
+        ),
+        StatusCode::METHOD_NOT_ALLOWED => (
+            "请求不受支持",
+            "Method Not Allowed",
+            "当前请求方式不受支持，请直接通过页面入口访问。",
+        ),
+        _ => (
+            "请求失败",
+            "Request Failed",
+            "服务器暂时无法完成该请求，请稍后重试。",
+        ),
     };
     let code = status.as_u16();
-    let body = crate::i18n::localize(&format!(
-        r##"<main class="stage"><section class="error-panel anim"><div class="err-code">{code}</div><h1>{heading}</h1><a class="back-btn" href="/">返回首页</a></section></main>"##
-    ));
+    let heading = crate::i18n::localize(heading);
+    let label = label.to_ascii_uppercase();
+    let description = crate::i18n::localize(description);
+    let home_label = crate::i18n::localize("返回首页");
+    let back_label = crate::i18n::localize("返回上一页");
+    let body = format!(
+        r##"<main class="stage error-stage">
+  <div class="error-bg" aria-hidden="true">
+    <span class="error-glow error-glow-a"></span>
+    <span class="error-glow error-glow-b"></span>
+  </div>
+  <section class="error-hero">
+    <p class="error-pill"><span class="error-pulse" aria-hidden="true"></span>HTTP {code} · {label}</p>
+    <div class="error-visual">
+      <svg class="error-orbit" viewBox="0 0 640 300" fill="none" aria-hidden="true">
+        <defs>
+          <linearGradient id="errorOrbitGrad" x1="40" y1="40" x2="600" y2="260" gradientUnits="userSpaceOnUse">
+            <stop class="stop-a" offset="0"/>
+            <stop class="stop-b" offset=".55"/>
+            <stop class="stop-c" offset="1"/>
+          </linearGradient>
+        </defs>
+        <ellipse class="orbit-base" cx="320" cy="150" rx="292" ry="92"/>
+        <ellipse class="orbit-trail" cx="320" cy="150" rx="292" ry="92" pathLength="100" stroke="url(#errorOrbitGrad)"/>
+      </svg>
+      <div class="error-code" role="img" aria-label="{code}">{code}</div>
+    </div>
+    <h1>{heading}</h1>
+    <p class="error-desc">{description}</p>
+    <div class="error-actions">
+      <a class="err-btn err-btn-primary" href="/">
+        <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 9.7 10 3.5l6.5 6.2"/><path d="M5.4 8.5v7.6c0 .5.4.9.9.9h7.4c.5 0 .9-.4.9-.9V8.5"/></svg>
+        <span>{home_label}</span>
+      </a>
+      <button class="err-btn err-btn-ghost" id="error-back" type="button">
+        <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15.8 10H4.4"/><path d="m9.4 4.8-5 5.2 5 5.2"/></svg>
+        <span>{back_label}</span>
+      </button>
+    </div>
+  </section>
+</main>"##
+    );
     let name = brand_name.trim();
     let name = if name.is_empty() { "Subgate" } else { name };
     let title = format!("{code} · {}", escape_html_text(name));
@@ -1159,6 +1538,7 @@ fn public_allowed_methods(path: &str) -> Option<&'static str> {
         | "/qx-rewrite" | "/qx-script" | "/version" | "/healthz" => Some("GET"),
         _ if path.starts_with("/d/") => Some("GET,HEAD"),
         _ if path.starts_with("/agg/") => Some("GET,HEAD"),
+        _ if path.starts_with(crate::builtin_rules::BUILTIN_RULE_ROUTE_PREFIX) => Some("GET,HEAD"),
         _ => None,
     }
 }
@@ -1254,15 +1634,35 @@ fn json_error_response(status: StatusCode, msg: &str) -> Response {
     res
 }
 
+fn public_remote_config_value(
+    item: &crate::models::RemoteConfigItem,
+    settings: &RuntimeSettings,
+) -> String {
+    if let Some(rule) = item
+        .builtin_id
+        .as_deref()
+        .and_then(crate::builtin_rules::rule_by_id)
+    {
+        return crate::builtin_rules::public_config_url(rule, settings);
+    }
+    if let Some(id) = item.dynamic_rule_id.as_deref() {
+        return crate::rule_center::dynamic_rule_public_url(id, settings);
+    }
+    item.url.clone()
+}
+
 fn grouped_public_remote_configs(
     items: &[crate::models::RemoteConfigItem],
+    settings: &RuntimeSettings,
 ) -> Vec<serde_json::Value> {
     let mut groups: Vec<(&str, Vec<serde_json::Value>)> = Vec::new();
     for item in items {
         let option = serde_json::json!({
             "label": item.label,
-            "value": item.url,
+            "value": public_remote_config_value(item, settings),
             "tags": item.tags,
+            "builtin": item.builtin_id.is_some(),
+            "dynamic": item.dynamic_rule_id.is_some(),
         });
         if let Some((_, options)) = groups
             .iter_mut()
@@ -1280,23 +1680,34 @@ fn grouped_public_remote_configs(
 }
 
 /// Public bootstrap config for the embedded converter page: branding, short
-/// link capability and public remote-config presets only. No admin metadata,
+/// link capability and public rule-config presets only. No admin metadata,
 /// upstream addresses or secrets.
 async fn public_converter_config(State(state): State<AppState>) -> Response {
     let settings = state.get_settings();
-    let remote_configs = grouped_public_remote_configs(&settings.remote_configs);
+    let remote_configs = grouped_public_remote_configs(&settings.remote_configs, &settings);
     let default_remote_config = settings
         .remote_configs
         .iter()
         .find(|item| item.is_default)
         .or_else(|| settings.remote_configs.first())
-        .map(|item| item.url.clone())
+        .map(|item| public_remote_config_value(item, &settings))
         .unwrap_or_default();
+    let short_link_disabled_reason = if !settings.short_link_enabled {
+        "short_link_disabled"
+    } else if !settings.public_convert_enabled {
+        "convert_disabled"
+    } else {
+        ""
+    };
+    let short_link_effective = short_link_disabled_reason.is_empty();
     let mut res = Json(serde_json::json!({
         "brandName": settings.brand_name,
         "brandIcon": settings.brand_icon,
+        "convertEnabled": settings.public_convert_enabled,
         "shortLink": {
-            "enabled": settings.short_link_enabled,
+            "enabled": short_link_effective,
+            "serviceEnabled": settings.short_link_enabled,
+            "disabledReason": short_link_disabled_reason,
             "defaultTtlDays": settings.short_link_default_ttl_days,
             "slidingRenewal": settings.short_link_sliding_renewal,
         },
@@ -1320,8 +1731,9 @@ async fn create_public_short_link(
     Json(input): Json<PublicShortLinkCreateInput>,
 ) -> Response {
     let settings = state.get_settings();
-    if !settings.short_link_enabled {
-        return json_error_response(StatusCode::FORBIDDEN, "本站已关闭短链功能");
+    if !settings.public_page_enabled || !settings.short_link_enabled || !settings.public_convert_enabled
+    {
+        return public_error_response(&Method::POST, &headers, StatusCode::NOT_FOUND, &state);
     }
     if let Ok(normalized) = normalize_short_link_target(&input.target_path) {
         let own = own_gateway_authorities(
@@ -1430,6 +1842,90 @@ async fn public_fallback_handler(
         );
     }
 
+    if path.starts_with(crate::rule_center::RULE_ROUTE_PREFIX) {
+        if method != Method::GET && method != Method::HEAD {
+            let mut res = public_error_response(&method, &headers, StatusCode::METHOD_NOT_ALLOWED, &state);
+            res.headers_mut()
+                .insert(header::ALLOW, HeaderValue::from_static("GET,HEAD"));
+            return res;
+        }
+        if let Some(rule) = crate::builtin_rules::rule_from_route_path(&path) {
+            let settings = state.get_settings();
+            if !settings.builtin_rules_enabled {
+                return public_error_response(&method, &headers, StatusCode::NOT_FOUND, &state);
+            }
+            let etag = format!("\"{}\"", crate::builtin_rules::asset_hash(rule));
+            let not_modified = headers
+                .get(header::IF_NONE_MATCH)
+                .and_then(|value| value.to_str().ok())
+                .is_some_and(|value| value.split(',').any(|part| part.trim() == etag || part.trim() == "*"));
+            if not_modified {
+                let mut res = Response::builder()
+                    .status(StatusCode::NOT_MODIFIED)
+                    .header(header::ETAG, etag)
+                    .header(header::CACHE_CONTROL, "public, max-age=300")
+                    .body(Body::empty())
+                    .unwrap();
+                apply_security_headers(res.headers_mut(), false);
+                return res;
+            }
+            let head_only = method == Method::HEAD;
+            let mut res = Response::builder()
+                .status(StatusCode::OK)
+                .header(header::CONTENT_TYPE, "text/plain; charset=utf-8")
+                .header(header::CACHE_CONTROL, "public, max-age=300")
+                .header(header::ETAG, etag)
+                .body(if head_only {
+                    Body::empty()
+                } else {
+                    Body::from(rule.static_config)
+                })
+                .unwrap();
+            apply_security_headers(res.headers_mut(), false);
+            return res;
+        }
+        if let Some(id) = crate::rule_center::dynamic_rule_id_from_route_path(&path) {
+            let settings = state.get_settings();
+            if let Some(rule) = settings
+                .dynamic_rules
+                .iter()
+                .find(|rule| rule.id == id && rule.status == "published")
+            {
+                let etag = crate::rule_center::rule_ini_etag(rule);
+                let not_modified = headers
+                    .get(header::IF_NONE_MATCH)
+                    .and_then(|value| value.to_str().ok())
+                    .is_some_and(|value| value.split(',').any(|part| part.trim() == etag || part.trim() == "*"));
+                if not_modified {
+                    let mut res = Response::builder()
+                        .status(StatusCode::NOT_MODIFIED)
+                        .header(header::ETAG, etag)
+                        .header(header::CACHE_CONTROL, "public, max-age=60")
+                        .body(Body::empty())
+                        .unwrap();
+                    apply_security_headers(res.headers_mut(), false);
+                    return res;
+                }
+                let content = crate::rule_center::render_ini(rule);
+                let head_only = method == Method::HEAD;
+                let mut res = Response::builder()
+                    .status(StatusCode::OK)
+                    .header(header::CONTENT_TYPE, "text/plain; charset=utf-8")
+                    .header(header::CACHE_CONTROL, "public, max-age=60")
+                    .header(header::ETAG, etag)
+                    .body(if head_only {
+                        Body::empty()
+                    } else {
+                        Body::from(content)
+                    })
+                    .unwrap();
+                apply_security_headers(res.headers_mut(), false);
+                return res;
+            }
+        }
+        return public_error_response(&method, &headers, StatusCode::NOT_FOUND, &state);
+    }
+
     if method == Method::OPTIONS {
         let Some(methods) = public_allowed_methods(&path) else {
             return public_error_response(&method, &headers, StatusCode::NOT_FOUND, &state);
@@ -1493,7 +1989,7 @@ async fn public_fallback_handler(
             return res;
         }
         let settings = state.get_settings();
-        if !settings.short_link_enabled {
+        if !settings.short_link_enabled || !settings.public_convert_enabled {
             return public_error_response(&method, &headers, StatusCode::NOT_FOUND, &state);
         }
         let Some(code) = normalize_lookup_code(raw_code) else {
@@ -1650,6 +2146,60 @@ async fn admin_fallback_handler(State(state): State<AppState>, req: Request<Body
     not_found()
 }
 
+/// 判断公网路径是否因公开服务开关关闭而应统一返回 404。
+/// `/healthz`、`/version` 与节点脱敏回调保持可用，即使关闭其他公开服务也不影响内部链路。
+fn public_service_disabled(path: &str, settings: &RuntimeSettings) -> bool {
+    if path == "/healthz"
+        || path == "/version"
+        || path.starts_with(crate::node_mask::MASK_CALLBACK_PREFIX)
+    {
+        return false;
+    }
+    if path.starts_with(crate::builtin_rules::BUILTIN_RULE_ROUTE_PREFIX) {
+        return !settings.public_convert_enabled;
+    }
+    if path == "/" || path.starts_with("/ui/") || path == "/api/public/config" {
+        return !settings.public_page_enabled;
+    }
+    if path == "/api/public/short-links" {
+        return !settings.public_page_enabled
+            || !settings.short_link_enabled
+            || !settings.public_convert_enabled;
+    }
+    if path.starts_with("/api/public/rules/inspect") {
+        return !settings.public_page_enabled;
+    }
+    if path.starts_with("/d/") {
+        return !settings.short_link_enabled || !settings.public_convert_enabled;
+    }
+    if is_guarded_path(path) {
+        return !settings.public_convert_enabled;
+    }
+    if path.starts_with("/agg/") {
+        return !settings.public_aggregation_enabled;
+    }
+    false
+}
+
+/// 公开服务总闸：关闭的公开入口在路由匹配、方法校验和请求解析之前统一返回 404。
+async fn public_service_gate(
+    State(state): State<AppState>,
+    req: Request<Body>,
+    next: Next,
+) -> Response {
+    let settings = state.get_settings();
+    let disabled = {
+        let path = req.uri().path().trim();
+        public_service_disabled(path, &settings)
+    };
+    if disabled {
+        let method = req.method().clone();
+        let headers = req.headers().clone();
+        return public_error_response(&method, &headers, StatusCode::NOT_FOUND, &state);
+    }
+    next.run(req).await
+}
+
 /// Public entrypoint router: converter UI/assets, /d short links, guarded
 /// conversion endpoints, public bootstrap/short-link APIs and /healthz.
 pub fn build_public_router(state: AppState) -> Router {
@@ -1657,7 +2207,19 @@ pub fn build_public_router(state: AppState) -> Router {
         .route("/healthz", get(healthz))
         .route("/api/public/config", get(public_converter_config))
         .route("/api/public/short-links", post(create_public_short_link))
+        .route(
+            "/api/public/rules/inspect/sources",
+            get(crate::rule_center::list_public_inspect_sources_handler),
+        )
+        .route(
+            "/api/public/rules/inspect",
+            post(crate::rule_center::inspect_public_rule_handler),
+        )
         .fallback(public_fallback_handler)
+        .layer(axum::middleware::from_fn_with_state(
+            state.clone(),
+            public_service_gate,
+        ))
         .layer(map_response(public_cors_headers))
         .layer(axum::middleware::from_fn(crate::i18n::locale_middleware))
         .with_state(state)
@@ -1678,7 +2240,7 @@ pub fn build_admin_router(state: AppState) -> Router {
             "/api/admin/logs",
             get(admin::list_logs).delete(admin::delete_logs),
         )
-        .route("/api/admin/logs/export", get(admin::export_logs))
+        .route("/api/admin/logs/export", get(|| async { StatusCode::NOT_FOUND }))
         .route("/api/admin/logs/storage", get(admin::log_storage))
         .route("/api/admin/storage", get(admin::storage_overview))
         .route("/api/admin/storage/cleanup", post(admin::cleanup_storage))
@@ -1817,20 +2379,61 @@ pub fn build_admin_router(state: AppState) -> Router {
             "/api/admin/cache",
             get(admin::get_cache_handler).delete(admin::purge_cache_handler),
         )
-        .route(
-            "/api/admin/audit/export",
-            get(admin::export_audit_logs_handler),
-        )
         .route("/api/admin/audit", get(admin::list_audit_handler))
-        .route(
-            "/api/admin/subscriptions/export",
-            get(admin::export_subscriptions_handler),
-        )
         .route(
             "/api/admin/subscriptions",
             get(admin::list_subscriptions_handler),
         )
         .route("/api/admin/ip-geo", get(admin::ip_geo_handler))
+        .route("/api/admin/region-diagnostics", get(admin::region_diagnostics_handler))
+        .route(
+            "/api/admin/rule-postprocess/defaults",
+            get(admin::rule_postprocess_defaults_handler),
+        )
+        .route(
+            "/api/admin/rules/sources",
+            get(crate::rule_center::list_rule_sources_handler),
+        )
+        .route(
+            "/api/admin/rules/parse",
+            post(crate::rule_center::parse_rule_source_handler),
+        )
+        .route(
+            "/api/admin/rules/validate",
+            post(crate::rule_center::validate_rule_handler),
+        )
+        .route(
+            "/api/admin/rules/preview",
+            post(crate::rule_center::preview_rule_handler),
+        )
+        .route(
+            "/api/admin/rules/inspect",
+            post(crate::rule_center::inspect_rule_handler),
+        )
+        .route(
+            "/api/admin/rules/inspect/sources",
+            get(crate::rule_center::list_inspect_sources_handler),
+        )
+        .route(
+            "/api/admin/rules",
+            get(crate::rule_center::list_rules_handler)
+                .post(crate::rule_center::create_rule_handler),
+        )
+        .route(
+            "/api/admin/rules/{id}",
+            get(crate::rule_center::get_rule_handler)
+                .put(crate::rule_center::update_rule_handler)
+                .delete(crate::rule_center::delete_rule_handler),
+        )
+        .route(
+            "/api/admin/rules/{id}/publish",
+            post(crate::rule_center::publish_rule_handler),
+        )
+        .route(
+            "/api/admin/rules/{id}/public-config",
+            post(crate::rule_center::add_rule_public_handler)
+                .delete(crate::rule_center::remove_rule_public_handler),
+        )
         .route(
             "/api/admin/config/export",
             get(admin::export_config_handler),
@@ -1898,6 +2501,7 @@ mod tests {
     use super::*;
     use crate::models::{BlacklistEntry, DashboardStats, PaginatedResponse};
     use axum::routing::get as axum_get;
+    use reqwest::Client;
     use serde_json::json;
     use tokio::net::TcpListener;
 
@@ -2406,7 +3010,7 @@ mod tests {
         assert_eq!(sub_res.status(), 200);
         assert!(sub_res.text().await.unwrap().contains("mock-node"));
 
-        // 5. Logs contain only subscription identity and request metadata
+        // 5. Logs contain subscription identity, parsed node count and traffic metadata
         let logs_text = client
             .get(format!("{admin_base}/api/admin/logs?subId=user_token_99"))
             .header(header::COOKIE, &cookie_pair)
@@ -2421,6 +3025,15 @@ mod tests {
         assert!(logs.items[0].sub_ids.contains(&"user_token_99".into()));
         assert!(logs.items[0].sub_domains.contains(&"airport.example.com".into()));
         assert_eq!(logs.items[0].response_kind.as_deref(), Some("subscription"));
+        assert_eq!(logs.items[0].node_count, Some(1));
+        let userinfo = logs.items[0]
+            .userinfo
+            .as_ref()
+            .expect("subscription userinfo should be recorded");
+        assert_eq!(userinfo.upload, Some(100));
+        assert_eq!(userinfo.download, Some(200));
+        assert_eq!(userinfo.total, Some(10000));
+        assert_eq!(userinfo.expire, Some(1893456000));
         let log_detail_text = client
             .get(format!("{admin_base}/api/admin/logs/{}", logs.items[0].id))
             .header(header::COOKIE, &cookie_pair)
@@ -2432,35 +3045,13 @@ mod tests {
             .unwrap();
         let log_detail: RequestLogRecord = serde_json::from_str(&log_detail_text).unwrap();
         assert_eq!(log_detail.id, logs.items[0].id);
-        assert!(!log_detail_text.contains("nodeCount"));
-        assert!(!log_detail_text.contains("userinfo"));
-
-        let csv_export = client
-            .get(format!(
-                "{admin_base}/api/admin/logs/export?format=csv&subId=user_token_99"
-            ))
-            .header(header::COOKIE, &cookie_pair)
-            .send()
-            .await
-            .unwrap();
-        assert_eq!(csv_export.status(), 200);
-        let csv_body = csv_export.text().await.unwrap();
-        assert!(!csv_body.lines().next().unwrap().contains("node_count"));
-        assert!(!csv_body.lines().next().unwrap().contains("userinfo"));
-        assert!(csv_body.contains("user_token_99"));
-        let json_export: Vec<RequestLogRecord> = client
-            .get(format!(
-                "{admin_base}/api/admin/logs/export?format=json&subId=user_token_99"
-            ))
-            .header(header::COOKIE, &cookie_pair)
-            .send()
-            .await
-            .unwrap()
-            .json()
-            .await
-            .unwrap();
-        assert_eq!(json_export.len(), 1);
-        assert!(!serde_json::to_string(&json_export[0]).unwrap().contains("nodeCount"));
+        assert_eq!(log_detail.node_count, Some(1));
+        assert_eq!(
+            log_detail.userinfo.as_ref().and_then(|info| info.total),
+            Some(10000)
+        );
+        assert!(log_detail_text.contains("nodeCount"));
+        assert!(log_detail_text.contains("userinfo"));
 
         // 5b. Non-subscription responses never record subscription identity or analytics.
         let encoded_non_sub =
@@ -2488,6 +3079,8 @@ mod tests {
             serde_json::from_str(&non_sub_logs_text).unwrap();
         assert_eq!(non_sub_logs.total, 1);
         assert_eq!(non_sub_logs.items[0].response_kind.as_deref(), Some("other"));
+        assert_eq!(non_sub_logs.items[0].node_count, None);
+        assert!(non_sub_logs.items[0].userinfo.is_none());
         assert!(non_sub_logs.items[0].query_raw.contains("not_a_subscription_token"));
         assert!(non_sub_logs.items[0].sub_urls.is_empty());
         assert!(non_sub_logs.items[0].sub_domains.is_empty());
@@ -2506,9 +3099,11 @@ mod tests {
         assert_eq!(subs.len(), 1);
         assert_eq!(subs[0]["subId"], "user_token_99");
         assert_eq!(subs[0]["latestLogId"], logs.items[0].id);
-        assert!(subs[0].get("nodeCount").is_none());
-        assert!(subs[0].get("total").is_none());
-        assert!(subs[0].get("expire").is_none());
+        assert_eq!(subs[0]["nodeCount"], 1);
+        assert_eq!(subs[0]["upload"], 100);
+        assert_eq!(subs[0]["download"], 200);
+        assert_eq!(subs[0]["total"], 10000);
+        assert_eq!(subs[0]["expire"], 1893456000);
 
         // 6. Add blacklist rule by sub_id
         let ban_res = client
@@ -3114,7 +3709,7 @@ mod tests {
         assert!(stale.text().await.unwrap().contains("proxies"));
         healthy_ok.store(true, AtomicOrdering::SeqCst);
 
-        // 5) Subscriptions insight, audit, metrics, export/import.
+        // 5) Subscriptions insight, audit, metrics, config export/import.
         let subs: serde_json::Value =
             auth(client.get(format!("{base}/api/admin/subscriptions?hours=24")))
                 .send()
@@ -3124,51 +3719,6 @@ mod tests {
                 .await
                 .unwrap();
         assert!(subs.as_array().unwrap().iter().any(|s| s["subId"] == "subtest1"));
-
-        let subs_csv = auth(client.get(format!(
-            "{base}/api/admin/subscriptions/export?hours=24&limit=500&format=csv"
-        )))
-        .send()
-        .await
-        .unwrap();
-        assert_eq!(subs_csv.status(), StatusCode::OK);
-        assert!(
-            subs_csv
-                .headers()
-                .get("content-type")
-                .and_then(|value| value.to_str().ok())
-                .unwrap_or("")
-                .contains("text/csv")
-        );
-        let subs_csv_body = subs_csv.text().await.unwrap();
-        assert!(
-            subs_csv_body.starts_with("key,sub_id,sub_urls,domains,requests,first_seen,last_seen,latest_log_id\n"),
-            "{}",
-            subs_csv_body.chars().take(160).collect::<String>()
-        );
-        assert!(!subs_csv_body.contains("node_count"));
-        assert!(!subs_csv_body.contains("upload"));
-        assert!(subs_csv_body.contains("subtest1"), "{subs_csv_body}");
-        let subs_json: Vec<serde_json::Value> = auth(client.get(format!(
-            "{base}/api/admin/subscriptions/export?hours=24&limit=500&format=json"
-        )))
-        .send()
-        .await
-        .unwrap()
-        .json()
-        .await
-        .unwrap();
-        let exported_sub = subs_json
-            .iter()
-            .find(|item| item["subId"] == "subtest1")
-            .expect("exported subscription json should contain subtest1");
-        assert!(exported_sub["subUrls"].as_array().is_some_and(|urls| !urls.is_empty()));
-        let unauth_subs_export = client
-            .get(format!("{base}/api/admin/subscriptions/export?format=csv"))
-            .send()
-            .await
-            .unwrap();
-        assert_eq!(unauth_subs_export.status(), StatusCode::UNAUTHORIZED);
 
         let audit: serde_json::Value =
             auth(client.get(format!("{base}/api/admin/audit?pageSize=50")))
@@ -3594,6 +4144,10 @@ mod tests {
         assert!(not_found_page.contains("404 · Subgate"));
         assert!(not_found_page.contains("页面不存在"));
         assert!(not_found_page.contains("noindex,nofollow"));
+        assert!(not_found_page.contains("error-hero"));
+        assert!(not_found_page.contains("id=\"error-back\""));
+        assert!(not_found_page.contains("返回首页"));
+        assert!(not_found_page.contains("返回上一页"));
         assert!(!not_found_page.contains("内部管理端口"));
         let forbidden_page = render_public_error_page(StatusCode::FORBIDDEN);
         assert!(forbidden_page.contains("禁止访问"));
@@ -4240,70 +4794,6 @@ mod tests {
         assert_eq!(login_without_totp.status(), StatusCode::OK);
     }
     #[tokio::test]
-    async fn logs_export_streams_all_rows_beyond_5000() {
-        use crate::models::{NewRequestLog, RequestAction};
-        let mut cfg = ServerConfig::from_env();
-        cfg.host = "127.0.0.1".into();
-        cfg.port = 0;
-        cfg.admin_host = "127.0.0.1".into();
-        cfg.admin_port = 0;
-        cfg.db_path = ":memory:".into();
-        cfg.admin_password = Some("test-admin-secret".into());
-        cfg.default_settings.rate_limit_enabled = false;
-        let state = AppState::new(cfg).unwrap();
-        let now = crate::db::now_ms();
-        for i in 0..5001_i64 {
-            state
-                .db
-                .insert_log(NewRequestLog {
-                    ts: now - i,
-                    client_ip: "127.0.0.1".into(),
-                    user_agent: "export-test".into(),
-                    method: "GET".into(),
-                    path: "/sub".into(),
-                    query_raw: String::new(),
-                    request_url: "http://127.0.0.1/sub".into(),
-                    target: "clash".into(),
-                    config_url: String::new(),
-                    sub_urls: Vec::new(),
-                    sub_domains: Vec::new(),
-                    sub_ids: Vec::new(),
-                    status_code: 200,
-                    upstream_status: Some(200),
-                    latency_ms: 1,
-                    response_bytes: 1,
-                    action: RequestAction::Allow,
-                    matched_rule_id: None,
-                    matched_rule_type: None,
-                    matched_rule_value: None,
-                    error_message: None,
-                    response_kind: Some("subscription".into()),
-                    backend_id: None,
-                    backend_name: None,
-                    attempt_count: 1,
-                    failover: false,
-                    attempts: Vec::new(),
-                    cache_status: None,
-                    short_code: None,
-                    resolved_url: None,
-                })
-                .unwrap();
-        }
-        let (_public_base, admin_base) = spawn_dual(state).await;
-        let body = Client::new()
-            .get(format!("{admin_base}/api/admin/logs/export?format=csv"))
-            .bearer_auth("test-admin-secret")
-            .send()
-            .await
-            .unwrap()
-            .text()
-            .await
-            .unwrap();
-        assert_eq!(body.lines().count(), 5002);
-        assert!(!body.lines().next().unwrap().contains("node_count"));
-    }
-
-    #[tokio::test]
     async fn alert_settings_api_persists_and_test_alert_uses_saved_config() {
         let captured = std::sync::Arc::new(std::sync::Mutex::new(Vec::<serde_json::Value>::new()));
         let sink = std::sync::Arc::clone(&captured);
@@ -4340,6 +4830,7 @@ mod tests {
             cfg.dev_frontend_url = None;
             cfg.alert_webhook_url = None;
             cfg.alert_cooldown_sec = 300;
+            cfg.allow_private_outbound = true;
             cfg.default_settings.rate_limit_enabled = false;
             cfg
         };
@@ -4456,70 +4947,6 @@ mod tests {
             raw.push(suffix);
             let _ = std::fs::remove_file(std::path::PathBuf::from(raw));
         }
-    }
-
-    #[tokio::test]
-    async fn audit_log_export_streams_csv_and_json_across_pages() {
-        let (state, _public_base, admin_base, client) = test_admin_state().await;
-        state
-            .db
-            .insert_audit("admin", "127.0.0.1", "demo.action", "target,x", "line1\nline2 \"quote\"")
-            .unwrap();
-        state
-            .db
-            .insert_audit("admin", "127.0.0.1", "formula.action", "=cmd", "+SUM(1,2)")
-            .unwrap();
-        for index in 0..205 {
-            state
-                .db
-                .insert_audit("admin", "127.0.0.1", "bulk.action", &format!("target-{index}"), "detail")
-                .unwrap();
-        }
-
-        let unauth = client
-            .get(format!("{admin_base}/api/admin/audit/export?format=csv"))
-            .send()
-            .await
-            .unwrap();
-        assert_eq!(unauth.status(), StatusCode::UNAUTHORIZED);
-
-        let csv_res = client
-            .get(format!("{admin_base}/api/admin/audit/export?format=csv"))
-            .bearer_auth("test-admin-secret")
-            .send()
-            .await
-            .unwrap();
-        assert_eq!(csv_res.status(), StatusCode::OK);
-        assert!(
-            csv_res
-                .headers()
-                .get("content-type")
-                .and_then(|value| value.to_str().ok())
-                .unwrap_or("")
-                .contains("text/csv")
-        );
-        let csv = csv_res.text().await.unwrap();
-        assert!(csv.starts_with("ts,actor,ip,action,target,detail\n"), "{}", csv.chars().take(120).collect::<String>());
-        assert!(csv.contains("\"target,x\""), "{csv}");
-        assert!(csv.contains("\"line1\nline2 \"\"quote\"\"\""), "{csv}");
-        assert!(csv.contains("'=cmd"), "{csv}");
-        assert!(csv.contains("\"'+SUM(1,2)\""), "{csv}");
-        assert_eq!(csv.matches("bulk.action").count(), 205, "导出应覆盖全部分页记录");
-        assert!(csv.contains("target-204"), "最后一页记录应出现在导出结果中");
-
-        let json_res = client
-            .get(format!("{admin_base}/api/admin/audit/export?format=json"))
-            .bearer_auth("test-admin-secret")
-            .send()
-            .await
-            .unwrap();
-        assert_eq!(json_res.status(), StatusCode::OK);
-        let json_body = json_res.text().await.unwrap();
-        let parsed: serde_json::Value = serde_json::from_str(&json_body).unwrap();
-        let items = parsed.as_array().unwrap();
-        assert_eq!(items.len(), 207);
-        assert!(items.iter().any(|item| item["action"] == "demo.action"));
-        assert!(items.iter().any(|item| item["target"] == "target-204"));
     }
 
     #[tokio::test]
@@ -4849,6 +5276,7 @@ mod tests {
             let mut cfg = ServerConfig::from_env();
             cfg.host = "127.0.0.1".into();
             cfg.port = 0;
+            cfg.allow_private_outbound = true;
             cfg.db_path = ":memory:".into();
             cfg.dev_frontend_url = None;
             cfg.dev_public_url = None;
@@ -4871,7 +5299,8 @@ mod tests {
 
         // Subgate B's /version is accepted by the normal backend probe.
         let backend = state_a.pool.backends().into_iter().next().expect("backend");
-        let probe = crate::upstream::probe_backend(&state_a.http, &backend)
+        let probe_http = state_a.http.current();
+        let probe = crate::upstream::probe_backend(&probe_http, &backend)
             .await
             .expect("subgate backend probe should succeed");
         assert!(
@@ -5462,6 +5891,7 @@ mod tests {
         let mut cfg = ServerConfig::from_env();
         cfg.host = "127.0.0.1".into();
         cfg.port = 0;
+        cfg.allow_private_outbound = true;
         cfg.admin_password = Some("test-admin-secret".into());
         cfg.db_path = ":memory:".into();
         cfg.dev_frontend_url = None;
@@ -5489,6 +5919,1276 @@ mod tests {
             .unwrap();
         crate::admin::reload_pool_from_db(state).unwrap();
         record.id
+    }
+
+    #[tokio::test]
+    async fn builtin_rule_ini_route_and_public_config_value() {
+        let (state, public_base, _admin_base, client) = test_admin_state().await;
+        let route = "/__sg/rules/subgate-online-full-cf.ini";
+        let res = client
+            .get(format!("{public_base}{route}"))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        let etag = res
+            .headers()
+            .get("etag")
+            .and_then(|value| value.to_str().ok())
+            .unwrap()
+            .to_string();
+        assert_eq!(
+            res.headers().get("content-type").and_then(|value| value.to_str().ok()),
+            Some("text/plain; charset=utf-8")
+        );
+        let body = res.text().await.unwrap();
+        assert!(body.contains("custom_proxy_group=🚀 节点选择"));
+        assert!(body.contains("ruleset=🎯 全球直连"));
+        let cached = client
+            .get(format!("{public_base}{route}"))
+            .header("if-none-match", &etag)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(cached.status(), StatusCode::NOT_MODIFIED);
+
+        let mut settings = (*state.get_settings()).clone();
+        settings.public_base_url = "https://sub.example.com".into();
+        state.set_settings(settings);
+        let public_config: serde_json::Value = client
+            .get(format!("{public_base}/api/public/config"))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(
+            public_config["remoteConfigs"][0]["options"][0]["value"],
+            "https://sub.example.com/__sg/rules/subgate-default.ini"
+        );
+        assert_eq!(public_config["remoteConfigs"][0]["options"][0]["dynamic"], true);
+
+        let mut settings = (*state.get_settings()).clone();
+        settings.builtin_rules_enabled = false;
+        state.set_settings(settings);
+        let disabled = client
+            .get(format!("{public_base}{route}"))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(disabled.status(), StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn default_rule_library_inspection_sources_and_deletion_flow() {
+        let fixture = r#"[custom]
+ruleset=Proxy,[]DOMAIN-SUFFIX,example.org
+ruleset=Proxy,[]FINAL
+custom_proxy_group=Proxy`select`.*
+"#;
+        let rule_router = Router::new().route(
+            "/rules.ini",
+            axum_get(move || async move {
+                Response::builder()
+                    .status(StatusCode::OK)
+                    .header("content-type", "text/plain; charset=utf-8")
+                    .body(Body::from(fixture))
+                    .unwrap()
+            }),
+        );
+        let rule_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let rule_addr = rule_listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            axum::serve(rule_listener, rule_router).await.unwrap();
+        });
+
+        let (_state, public_base, admin_base, client) = test_admin_state().await;
+        let auth = |req: reqwest::RequestBuilder| req.bearer_auth("test-admin-secret");
+
+        let rules: serde_json::Value = auth(
+            client.get(format!("{admin_base}/api/admin/rules")),
+        )
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+        let default_rule = rules["rules"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|rule| rule["id"] == "subgate-default")
+            .expect("default rule seeded in library");
+        assert_eq!(default_rule["status"], "published");
+        assert_eq!(default_rule["publicGroups"], json!(["Subgate 规则"]));
+
+        let public_config: serde_json::Value = client
+            .get(format!("{public_base}/api/public/config"))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        let default_option = &public_config["remoteConfigs"][0]["options"][0];
+        assert_eq!(default_option["label"], "Subgate 通用规则");
+        assert_eq!(default_option["dynamic"], true);
+        assert!(default_option["value"]
+            .as_str()
+            .unwrap()
+            .ends_with("/__sg/rules/subgate-default.ini"));
+
+        let local_url = format!("http://{rule_addr}/rules.ini");
+        let mut settings: serde_json::Value = auth(
+            client.get(format!("{admin_base}/api/admin/settings")),
+        )
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+        settings["remoteConfigs"].as_array_mut().unwrap().push(json!({
+            "group": "自建规则",
+            "label": "本地测试规则",
+            "url": local_url,
+            "tags": []
+        }));
+        let saved = auth(client.put(format!("{admin_base}/api/admin/settings")))
+            .json(&settings)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(saved.status(), StatusCode::OK);
+
+        let inspect_sources: serde_json::Value = auth(
+            client.get(format!("{admin_base}/api/admin/rules/inspect/sources")),
+        )
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+        let targets = inspect_sources["targets"].as_array().unwrap();
+        assert!(targets
+            .iter()
+            .any(|target| target["kind"] == "rule" && target["ruleId"] == "subgate-default"));
+        assert!(targets.iter().any(|target| {
+            target["kind"] == "public"
+                && target["label"] == "本地测试规则"
+                && target["url"] == local_url
+        }));
+
+        let inspected_default: serde_json::Value = auth(
+            client
+                .post(format!("{admin_base}/api/admin/rules/inspect"))
+                .json(&json!({ "ruleId": "subgate-default" })),
+        )
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+        assert_eq!(inspected_default["targetKind"], "internal");
+        assert_eq!(inspected_default["name"], "Subgate 通用规则");
+
+        let inspected_public: serde_json::Value = auth(
+            client
+                .post(format!("{admin_base}/api/admin/rules/inspect"))
+                .json(&json!({ "url": local_url, "name": "本地测试规则" })),
+        )
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+        assert_eq!(inspected_public["name"], "本地测试规则");
+        assert_eq!(inspected_public["summary"]["format"], "ini");
+        assert_eq!(inspected_public["routing"]["finalTarget"], "Proxy");
+        assert!(inspected_public["entries"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|entry| entry["value"] == "DOMAIN-SUFFIX,example.org"));
+
+        let deleted: serde_json::Value = auth(
+            client.delete(format!("{admin_base}/api/admin/rules/subgate-default")),
+        )
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+        assert_eq!(deleted["ok"], true);
+        assert_eq!(deleted["removedPublicEntries"], 1);
+        let settings_after: serde_json::Value = auth(
+            client.get(format!("{admin_base}/api/admin/settings")),
+        )
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+        assert!(settings_after["dynamicRules"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|rule| rule["id"] != "subgate-default"));
+        assert!(settings_after["remoteConfigs"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|item| item["dynamicRuleId"] != "subgate-default"));
+    }
+
+    #[tokio::test]
+    async fn builtin_rule_request_rewrites_config_and_applies_policy() {
+        let fixture = r#"proxies:
+  - name: "🇩🇪 德国 01"
+    type: vless
+    server: de.example.com
+    port: 443
+  - name: "TR Istanbul"
+    type: vless
+    server: tr.example.com
+    port: 443
+  - name: "node-in-01"
+    type: vless
+    server: in.example.com
+    port: 443
+proxy-groups:
+  - name: "🚀 节点选择"
+    type: select
+    proxies: ["🇭🇰 香港节点", "DIRECT"]
+  - name: "🇭🇰 香港节点"
+    type: url-test
+    proxies: []
+    url: http://www.gstatic.com/generate_204
+    interval: 300
+rules:
+  - MATCH,🚀 节点选择
+"#;
+        let seen_config = Arc::new(Mutex::new(Vec::<String>::new()));
+        let seen_clone = Arc::clone(&seen_config);
+        let upstream_router = Router::new()
+            .route("/version", axum_get(|| async { "subconverter v0.9.0 mock" }))
+            .route(
+                "/sub",
+                axum_get(move |axum::extract::Query(q): axum::extract::Query<std::collections::HashMap<String, String>>| {
+                    let seen = Arc::clone(&seen_clone);
+                    async move {
+                        if let Some(config) = q.get("config") {
+                            seen.lock().unwrap().push(config.clone());
+                        }
+                        Response::builder()
+                            .status(StatusCode::OK)
+                            .header("content-type", "text/yaml; charset=utf-8")
+                            .body(Body::from(fixture))
+                            .unwrap()
+                    }
+                }),
+            );
+        let upstream_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let upstream_addr = upstream_listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            axum::serve(upstream_listener, upstream_router).await.unwrap();
+        });
+
+        let (state, public_base, admin_base, client) = test_admin_state().await;
+        seed_test_backend(&state, "mock", &format!("http://{upstream_addr}"), "");
+
+        let config = "https://rules.subgate.invalid/__sg/rules/subgate-online-full-cf.ini";
+        let mut serializer = url::form_urlencoded::Serializer::new(String::new());
+        serializer.append_pair("target", "clash");
+        serializer.append_pair("url", "https://sub.example.com/sub");
+        serializer.append_pair("config", config);
+        let query = serializer.finish();
+        let res = client
+            .get(format!("{public_base}/sub?{query}"))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        let body = res.text().await.unwrap();
+        assert!(body.contains("🇩🇪 德国节点"), "{body}");
+        assert!(body.contains("🇹🇷 土耳其节点"), "{body}");
+        assert!(body.contains("🇮🇳 印度节点"), "{body}");
+        let doc: serde_yaml::Value = serde_yaml::from_str(&body).unwrap();
+        let groups = doc.get("proxy-groups").and_then(serde_yaml::Value::as_sequence).unwrap();
+        let main = groups
+            .iter()
+            .find(|group| group.get("name").and_then(serde_yaml::Value::as_str) == Some("🚀 节点选择"))
+            .and_then(|group| group.get("proxies"))
+            .and_then(serde_yaml::Value::as_sequence)
+            .unwrap();
+        let main_names: Vec<&str> = main.iter().filter_map(serde_yaml::Value::as_str).collect();
+        for expected in ["🇩🇪 德国节点", "🇹🇷 土耳其节点", "🇮🇳 印度节点"] {
+            assert!(main_names.contains(&expected), "{main_names:?}");
+        }
+        let configs = seen_config.lock().unwrap().clone();
+        assert_eq!(configs.len(), 1);
+        assert_eq!(configs[0], crate::builtin_rules::ACL4SSR_ONLINE_FULL_CF_SOURCE);
+
+        assert_eq!(state.metrics.region_policy_applied_total.load(Ordering::Relaxed), 1);
+        assert_eq!(state.metrics.region_policy_groups_created_total.load(Ordering::Relaxed), 3);
+
+        let diagnostics: serde_json::Value = client
+            .get(format!("{admin_base}/api/admin/region-diagnostics"))
+            .bearer_auth("test-admin-secret")
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        let entries = diagnostics["entries"].as_array().unwrap();
+        assert_eq!(entries.len(), 1);
+        let report = &entries[0]["report"];
+        assert_eq!(report["ruleId"], "subgate-online-full-cf");
+        assert_eq!(report["countryCounts"]["DE"], 1);
+        assert_eq!(report["countryCounts"]["TR"], 1);
+        assert_eq!(report["countryCounts"]["IN"], 1);
+        assert_eq!(report["groupsCreated"].as_array().unwrap().len(), 3);
+        assert_eq!(report["sourceCounts"]["fallback"], 0);
+        let raw = diagnostics.to_string();
+        assert!(!raw.contains("🇩🇪 德国 01"));
+        assert!(!raw.contains("de.example.com"));
+    }
+
+    #[tokio::test]
+    async fn builtin_rule_region_policy_uses_local_geo_fallback() {
+        let fixture = r#"proxies:
+  - name: "专线 01"
+    type: vless
+    server: 81.2.69.142
+    port: 443
+proxy-groups:
+  - name: "🚀 节点选择"
+    type: select
+    proxies: ["🇭🇰 香港节点", "DIRECT"]
+  - name: "🇭🇰 香港节点"
+    type: url-test
+    proxies: []
+    url: http://www.gstatic.com/generate_204
+    interval: 300
+rules:
+  - MATCH,🚀 节点选择
+"#;
+        let upstream_router = Router::new()
+            .route("/version", axum_get(|| async { "subconverter v0.9.0 mock" }))
+            .route(
+                "/sub",
+                axum_get(move || async move {
+                    Response::builder()
+                        .status(StatusCode::OK)
+                        .header("content-type", "text/yaml; charset=utf-8")
+                        .body(Body::from(fixture))
+                        .unwrap()
+                }),
+            );
+        let upstream_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let upstream_addr = upstream_listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            axum::serve(upstream_listener, upstream_router).await.unwrap();
+        });
+        let (state, public_base, _admin_base, client) = test_admin_state().await;
+        seed_test_backend(&state, "mock", &format!("http://{upstream_addr}"), "");
+        let db_path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("server/tests/fixtures/GeoIP2-City-Test.mmdb")
+            .to_string_lossy()
+            .into_owned();
+        let mut settings = (*state.get_settings()).clone();
+        settings.geo_mode = "local".into();
+        settings.geo_local_db_path = db_path;
+        settings.region_policy_geo_fallback = true;
+        state.set_settings(settings);
+
+        let mut serializer = url::form_urlencoded::Serializer::new(String::new());
+        serializer.append_pair("target", "clash");
+        serializer.append_pair("url", "https://sub.example.com/sub");
+        serializer.append_pair(
+            "config",
+            "https://rules.subgate.invalid/__sg/rules/subgate-online-full-cf.ini",
+        );
+        let query = serializer.finish();
+        let res = client
+            .get(format!("{public_base}/sub?{query}"))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        let body = res.text().await.unwrap();
+        assert!(body.contains("🇬🇧 英国节点"), "{body}");
+        assert!(body.contains("专线 01"), "{body}");
+        assert_eq!(state.metrics.region_geo_lookups_total.load(Ordering::Relaxed), 1);
+        assert_eq!(
+            state.metrics.region_geo_cache_hits_total.load(Ordering::Relaxed),
+            0
+        );
+
+        let cached = client
+            .get(format!("{public_base}/sub?{query}"))
+            .send()
+            .await
+            .unwrap();
+        assert!(cached.text().await.unwrap().contains("🇬🇧 英国节点"));
+        assert_eq!(state.metrics.region_geo_lookups_total.load(Ordering::Relaxed), 1);
+        assert_eq!(
+            state.metrics.region_geo_cache_hits_total.load(Ordering::Relaxed),
+            1
+        );
+
+        let mut settings = (*state.get_settings()).clone();
+        settings.region_policy_geo_fallback = false;
+        state.set_settings(settings);
+        let disabled = client
+            .get(format!("{public_base}/sub?{query}"))
+            .send()
+            .await
+            .unwrap()
+            .text()
+            .await
+            .unwrap();
+        assert!(disabled.contains("🌐 其他节点"), "{disabled}");
+        assert!(!disabled.contains("🇬🇧 英国节点"), "{disabled}");
+    }
+
+    #[tokio::test]
+    async fn region_policy_settings_validate_and_persist() {
+        let (state, public_base, admin_base, client) = test_admin_state().await;
+        let auth = |req: reqwest::RequestBuilder| req.bearer_auth("test-admin-secret");
+        let mut settings: serde_json::Value = auth(
+            client.get(format!("{admin_base}/api/admin/settings")),
+        )
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+        settings["publicBaseUrl"] = json!("https://sub.example.com");
+        settings["builtinFetchMode"] = json!("mirror");
+        settings["regionPolicyGeoFallback"] = json!(false);
+        settings["regionPolicyConflict"] = json!("geo_first");
+        settings["regionPriority"] = json!(["tr", " IN ", "TR"]);
+        let saved: serde_json::Value = auth(
+            client.put(format!("{admin_base}/api/admin/settings")),
+        )
+        .json(&settings)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+        assert_eq!(saved["publicBaseUrl"], "https://sub.example.com");
+        assert_eq!(saved["builtinFetchMode"], "mirror");
+        assert_eq!(saved["regionPolicyGeoFallback"], false);
+        assert_eq!(saved["regionPolicyConflict"], "geo_first");
+        assert_eq!(saved["regionPriority"], json!(["TR", "IN"]));
+
+        let public_config: serde_json::Value = client
+            .get(format!("{public_base}/api/public/config"))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(
+            public_config["remoteConfigs"][0]["options"][0]["value"],
+            "https://sub.example.com/__sg/rules/subgate-default.ini"
+        );
+
+        for (key, value) in [
+            ("regionPriority", json!(["ZZ"])),
+            ("builtinFetchMode", json!("invalid")),
+            ("regionPolicyConflict", json!("invalid")),
+            ("publicBaseUrl", json!("https://sub.example.com/path")),
+        ] {
+            let mut bad = saved.clone();
+            bad[key] = value;
+            let rejected = auth(client.put(format!("{admin_base}/api/admin/settings")))
+                .json(&bad)
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(rejected.status(), StatusCode::BAD_REQUEST, "{key}");
+        }
+        assert_eq!(
+            state.get_settings().region_priority,
+            vec!["TR".to_string(), "IN".to_string()]
+        );
+    }
+
+    #[tokio::test]
+    async fn rule_postprocess_defaults_and_settings_validation_persist() {
+        let (state, _public_base, admin_base, client) = test_admin_state().await;
+        let auth = |req: reqwest::RequestBuilder| req.bearer_auth("test-admin-secret");
+
+        let unauthorized = client
+            .get(format!("{admin_base}/api/admin/rule-postprocess/defaults"))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(unauthorized.status(), StatusCode::UNAUTHORIZED);
+
+        let defaults: serde_json::Value = auth(
+            client.get(format!("{admin_base}/api/admin/rule-postprocess/defaults")),
+        )
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+        let profile = &defaults["defaults"];
+        assert_eq!(profile["baseSource"], "builtin");
+        assert!(profile["regionNamingFormat"]
+            .as_str()
+            .unwrap()
+            .contains("{flag}"));
+        assert_eq!(profile["regionFallbackEnabled"], true);
+        assert_eq!(profile["regionPruneUnused"], true);
+        assert_eq!(profile["regionGroupTemplate"]["type"], "url-test");
+        assert!(!profile["regionSelectors"]["all"].as_array().unwrap().is_empty());
+        assert_eq!(
+            profile["regionSelectors"]["preferred"]["📺 巴哈姆特"],
+            json!(["TW"])
+        );
+
+        let mut settings: serde_json::Value = auth(
+            client.get(format!("{admin_base}/api/admin/settings")),
+        )
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+        settings["rulePostprocess"]["baseSource"] = json!("upstream");
+        settings["rulePostprocess"]["upstreamUrl"] =
+            json!(" https://rules.example.com/custom.ini ");
+        settings["rulePostprocess"]["regionNamingFormat"] = json!(" [{iso}] {name_en} ");
+        settings["rulePostprocess"]["regionFallbackName"] = json!(" Other ");
+        settings["rulePostprocess"]["regionFallbackEnabled"] = json!(false);
+        settings["rulePostprocess"]["regionPruneUnused"] = json!(false);
+        settings["rulePostprocess"]["regionGroupTemplate"] = json!({
+            "type": "fallback",
+            "url": "https://example.com/204",
+            "interval": 120,
+            "timeout": 10,
+            "tolerance": 100
+        });
+        settings["rulePostprocess"]["regionSelectors"]["preferred"] =
+            json!({"🚀 节点选择": ["hk", " jp "]});
+        settings["rulePostprocess"]["regionAliases"] =
+            json!([{"token": " Hinet ", "iso2": "tw"}]);
+        settings["rulePostprocess"]["extraRules"] = json!([
+            " DOMAIN-SUFFIX,example.com,🚀 节点选择 ",
+            "DOMAIN-SUFFIX,example.com,🚀 节点选择",
+            ""
+        ]);
+        let saved: serde_json::Value = auth(
+            client.put(format!("{admin_base}/api/admin/settings")),
+        )
+        .json(&settings)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+        assert_eq!(saved["rulePostprocess"]["baseSource"], "upstream");
+        assert_eq!(
+            saved["rulePostprocess"]["upstreamUrl"],
+            "https://rules.example.com/custom.ini"
+        );
+        assert_eq!(
+            saved["rulePostprocess"]["regionNamingFormat"],
+            "[{iso}] {name_en}"
+        );
+        assert_eq!(saved["rulePostprocess"]["regionFallbackName"], "Other");
+        assert_eq!(saved["rulePostprocess"]["regionFallbackEnabled"], false);
+        assert_eq!(saved["rulePostprocess"]["regionPruneUnused"], false);
+        assert_eq!(
+            saved["rulePostprocess"]["regionGroupTemplate"]["type"],
+            "fallback"
+        );
+        assert_eq!(
+            saved["rulePostprocess"]["regionSelectors"]["preferred"]["🚀 节点选择"],
+            json!(["HK", "JP"])
+        );
+        assert_eq!(
+            saved["rulePostprocess"]["regionAliases"],
+            json!([{"token": "Hinet", "iso2": "TW"}])
+        );
+        assert_eq!(
+            saved["rulePostprocess"]["extraRules"],
+            json!(["DOMAIN-SUFFIX,example.com,🚀 节点选择"])
+        );
+
+        let live = state.get_settings();
+        assert_eq!(live.rule_postprocess.base_source, "upstream");
+        assert_eq!(
+            live.rule_postprocess.region_selectors.preferred["🚀 节点选择"],
+            vec!["HK".to_string(), "JP".to_string()]
+        );
+        let reloaded = state
+            .db
+            .load_settings(&crate::models::RuntimeSettings::default());
+        assert_eq!(reloaded.rule_postprocess, live.rule_postprocess);
+
+        for (key, value) in [
+            ("baseSource", json!("invalid")),
+            ("upstreamUrl", json!("ftp://rules.example.com/custom.ini")),
+            ("regionNamingFormat", json!("no-placeholder")),
+            ("regionNamingFormat", json!("{unknown}")),
+            (
+                "regionGroupTemplate",
+                json!({"type":"invalid","url":"https://example.com/204","interval":300,"tolerance":50}),
+            ),
+            (
+                "regionGroupTemplate",
+                json!({"type":"url-test","url":"not-a-url","interval":300,"tolerance":50}),
+            ),
+            (
+                "regionSelectors",
+                json!({"all":[],"regions":[],"append":[],"keep":[],"none":[],"preferred":{"🚀 节点选择":["ZZ"]}}),
+            ),
+            ("regionAliases", json!([{"token":"Hinet","iso2":"ZZ"}])),
+            ("extraRules", json!(["BADRULE"])),
+        ] {
+            let mut bad = saved.clone();
+            bad["rulePostprocess"][key] = value;
+            let rejected = auth(client.put(format!("{admin_base}/api/admin/settings")))
+                .json(&bad)
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(rejected.status(), StatusCode::BAD_REQUEST, "{key}");
+        }
+        let mut missing_upstream = saved.clone();
+        missing_upstream["rulePostprocess"]["upstreamUrl"] = json!(" ");
+        let rejected = auth(client.put(format!("{admin_base}/api/admin/settings")))
+            .json(&missing_upstream)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(rejected.status(), StatusCode::BAD_REQUEST);
+        assert_eq!(
+            state.get_settings().rule_postprocess.upstream_url,
+            "https://rules.example.com/custom.ini"
+        );
+    }
+
+    #[tokio::test]
+    async fn dynamic_rule_authoring_publish_public_route_and_conversion_flow() {
+        use std::sync::Mutex;
+
+        let fixture = r#"proxies:
+  - name: "🇩🇪 德国 01"
+    type: vless
+    server: de.example.com
+    port: 443
+  - name: "TR Istanbul"
+    type: vless
+    server: tr.example.com
+    port: 443
+  - name: "node-in-01"
+    type: vless
+    server: in.example.com
+    port: 443
+proxy-groups:
+  - name: "🚀 节点选择"
+    type: select
+    proxies: ["🇭🇰 香港节点", "DIRECT"]
+  - name: "🇭🇰 香港节点"
+    type: url-test
+    proxies: []
+    url: http://www.gstatic.com/generate_204
+    interval: 300
+rules:
+  - MATCH,🚀 节点选择
+"#;
+        let seen_config = Arc::new(Mutex::new(Vec::<String>::new()));
+        let seen_clone = Arc::clone(&seen_config);
+        let upstream_router = Router::new()
+            .route("/version", axum_get(|| async { "subconverter v0.9.0 mock" }))
+            .route(
+                "/sub",
+                axum_get(
+                    move |axum::extract::Query(q): axum::extract::Query<
+                        std::collections::HashMap<String, String>,
+                    >| {
+                        let seen = Arc::clone(&seen_clone);
+                        async move {
+                            if let Some(config) = q.get("config") {
+                                seen.lock().unwrap().push(config.clone());
+                            }
+                            Response::builder()
+                                .status(StatusCode::OK)
+                                .header("content-type", "text/yaml; charset=utf-8")
+                                .body(Body::from(fixture))
+                                .unwrap()
+                        }
+                    },
+                ),
+            );
+        let upstream_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let upstream_addr = upstream_listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            axum::serve(upstream_listener, upstream_router).await.unwrap();
+        });
+
+        let (state, public_base, admin_base, client) = test_admin_state().await;
+        seed_test_backend(&state, "mock", &format!("http://{upstream_addr}"), "");
+        let auth = |req: reqwest::RequestBuilder| req.bearer_auth("test-admin-secret");
+
+        let sources: serde_json::Value = auth(
+            client.get(format!("{admin_base}/api/admin/rules/sources")),
+        )
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+        assert!(sources["sources"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|source| source["kind"] == "remote" && source["builtinId"].is_null()));
+        assert_eq!(sources["defaultGroup"], "Subgate 规则");
+
+        let inspect_sources: serde_json::Value = auth(
+            client.get(format!("{admin_base}/api/admin/rules/inspect/sources")),
+        )
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+        let targets = inspect_sources["targets"].as_array().unwrap();
+        assert!(targets
+            .iter()
+            .any(|target| target["kind"] == "rule" && target["ruleId"] == "subgate-default"));
+        assert!(targets.iter().any(|target| target["kind"] == "public"
+            && target["url"].as_str().unwrap_or("").contains("ACL4SSR_Online.ini")));
+
+        let parsed: serde_json::Value = auth(
+            client
+                .post(format!("{admin_base}/api/admin/rules/parse"))
+                .json(&json!({
+                    "kind": "content",
+                    "label": "Subgate 通用规则",
+                    "group": "Subgate 规则",
+                    "content": crate::builtin_rules::all()[0].static_config
+                })),
+        )
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+        assert_eq!(parsed["validation"]["ok"], true, "{parsed}");
+        assert_eq!(parsed["source"]["kind"], "manual");
+        let mut spec = parsed["spec"].clone();
+        let mut profile = parsed["profile"].clone();
+        let entries = spec["entries"].as_array_mut().unwrap();
+        let final_index = entries
+            .iter()
+            .position(|entry| entry["kind"] == "inline" && entry["value"] == "FINAL")
+            .expect("final entry");
+        entries.insert(
+            final_index,
+            json!({
+                "id": "custom1",
+                "target": "🚀 节点选择",
+                "value": "DOMAIN-SUFFIX,dyn-test.example",
+                "kind": "inline",
+                "enabled": true
+            }),
+        );
+        profile["extraRules"] = json!(["DOMAIN-SUFFIX,extra-test.example,DIRECT"]);
+
+        let validation: serde_json::Value = auth(
+            client
+                .post(format!("{admin_base}/api/admin/rules/validate"))
+                .json(&json!({
+                    "name": "My Rule",
+                    "spec": spec.clone(),
+                    "profile": profile.clone()
+                })),
+        )
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+        assert_eq!(validation["ok"], true, "{validation}");
+
+        let preview: serde_json::Value = auth(
+            client
+                .post(format!("{admin_base}/api/admin/rules/preview"))
+                .json(&json!({
+                    "name": "My Rule",
+                    "spec": spec.clone(),
+                    "profile": profile.clone(),
+                    "routeTest": "www.google.com"
+                })),
+        )
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+        assert_eq!(preview["validation"]["ok"], true, "{preview}");
+        assert!(preview["renderedIni"]
+            .as_str()
+            .unwrap()
+            .contains("ruleset=🚀 节点选择,[]DOMAIN-SUFFIX,dyn-test.example"));
+        assert_eq!(preview["routeTest"]["kind"], "final");
+        assert_eq!(preview["routeTest"]["target"], "🐟 漏网之鱼");
+
+        let created: serde_json::Value = auth(
+            client
+                .post(format!("{admin_base}/api/admin/rules"))
+                .json(&json!({
+                    "name": "我的规则",
+                    "description": "integration",
+                    "source": parsed["source"].clone(),
+                    "spec": spec.clone(),
+                    "profile": profile.clone()
+                })),
+        )
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+        let rule_id = created["id"].as_str().unwrap().to_string();
+        assert!(rule_id.starts_with("dyn-"), "{rule_id}");
+        assert_eq!(created["status"], "draft");
+        assert_eq!(created["publicGroups"], json!([]));
+        assert!(created["publicUrl"]
+            .as_str()
+            .unwrap()
+            .ends_with(&format!("/__sg/rules/{rule_id}.ini")));
+
+        let list: serde_json::Value = auth(
+            client.get(format!("{admin_base}/api/admin/rules")),
+        )
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+        assert!(list["rules"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|rule| rule["id"] == rule_id && rule["status"] == "draft"));
+
+        let published: serde_json::Value = auth(
+            client
+                .post(format!("{admin_base}/api/admin/rules/{rule_id}/publish"))
+                .json(&json!({
+                    "name": "我的发布规则",
+                    "group": "我的分组",
+                    "addToPublicConfig": true
+                })),
+        )
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+        assert_eq!(published["status"], "published");
+        assert_eq!(published["name"], "我的发布规则");
+        assert_eq!(published["publicGroups"], json!(["我的分组"]));
+
+        let public_config: serde_json::Value = client
+            .get(format!("{public_base}/api/public/config"))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        let groups = public_config["remoteConfigs"].as_array().unwrap();
+        let custom_group = groups
+            .iter()
+            .find(|group| group["label"] == "我的分组")
+            .expect("custom public group");
+        assert_eq!(custom_group["options"][0]["label"], "我的发布规则");
+        assert_eq!(custom_group["options"][0]["dynamic"], true);
+        assert_eq!(
+            custom_group["options"][0]["value"],
+            format!("https://rules.subgate.invalid/__sg/rules/{rule_id}.ini")
+        );
+
+        let route = format!("/__sg/rules/{rule_id}.ini");
+        let res = client
+            .get(format!("{public_base}{route}"))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        let etag = res
+            .headers()
+            .get("etag")
+            .and_then(|value| value.to_str().ok())
+            .unwrap()
+            .to_string();
+        let body = res.text().await.unwrap();
+        assert!(body.contains("ruleset=🚀 节点选择,[]DOMAIN-SUFFIX,dyn-test.example"));
+        assert!(body.contains("custom_proxy_group=🚀 节点选择"));
+        let cached = client
+            .get(format!("{public_base}{route}"))
+            .header("if-none-match", etag)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(cached.status(), StatusCode::NOT_MODIFIED);
+
+        let config = format!("https://rules.subgate.invalid{route}");
+        let mut serializer = url::form_urlencoded::Serializer::new(String::new());
+        serializer.append_pair("target", "clash");
+        serializer.append_pair("url", "https://sub.example.com/sub");
+        serializer.append_pair("config", &config);
+        let query = serializer.finish();
+        let res = client
+            .get(format!("{public_base}/sub?{query}"))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        let body = res.text().await.unwrap();
+        assert!(body.contains("🇩🇪 德国节点"), "{body}");
+        assert!(body.contains("DOMAIN-SUFFIX,extra-test.example,DIRECT"), "{body}");
+        let seen = seen_config.lock().unwrap().clone();
+        assert_eq!(seen.len(), 1);
+        assert!(seen[0].starts_with("http://127.0.0.1:"), "{}", seen[0]);
+        assert!(seen[0].ends_with(&route), "{}", seen[0]);
+
+        let mut updated_profile = profile.clone();
+        updated_profile["extraRules"] = json!(["DOMAIN-SUFFIX,new-test.example,DIRECT"]);
+        let updated: serde_json::Value = auth(
+            client
+                .put(format!("{admin_base}/api/admin/rules/{rule_id}"))
+                .json(&json!({
+                    "name": "我的发布规则",
+                    "description": "updated",
+                    "source": published["source"].clone(),
+                    "spec": spec.clone(),
+                    "profile": updated_profile.clone()
+                })),
+        )
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+        assert_eq!(updated["status"], "published");
+        assert_eq!(updated["publicGroups"], json!(["我的分组"]));
+
+        let res = client
+            .get(format!("{public_base}/sub?{query}"))
+            .send()
+            .await
+            .unwrap();
+        let body = res.text().await.unwrap();
+        assert!(body.contains("DOMAIN-SUFFIX,new-test.example,DIRECT"), "{body}");
+        assert!(
+            !body.contains("DOMAIN-SUFFIX,extra-test.example,DIRECT"),
+            "updated rule should not reuse stale cached response: {body}"
+        );
+
+        let inspection: serde_json::Value = auth(
+            client
+                .post(format!("{admin_base}/api/admin/rules/inspect"))
+                .json(&json!({ "ruleId": rule_id })),
+        )
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+        assert_eq!(inspection["targetKind"], "internal");
+        assert_eq!(inspection["ruleId"], rule_id);
+        assert_eq!(inspection["routing"]["finalRole"], "proxy");
+        let caps: Vec<&str> = inspection["capabilities"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|item| item["id"].as_str().unwrap())
+            .collect();
+        assert!(caps.contains(&"adblock"), "{caps:?}");
+        assert!(caps.contains(&"china"), "{caps:?}");
+        assert!(caps.contains(&"extraRules"), "{caps:?}");
+
+        let external: serde_json::Value = auth(
+            client
+                .post(format!("{admin_base}/api/admin/rules/inspect"))
+                .json(&json!({
+                    "name": "外部规则",
+                    "content": "DOMAIN-SUFFIX,doubleclick.net,REJECT\nDOMAIN-SUFFIX,openai.com,AI\nGEOIP,CN,DIRECT\nMATCH,Proxy\n"
+                })),
+        )
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+        assert_eq!(external["targetKind"], "external");
+        assert_eq!(external["routing"]["chinaMode"], "china_direct_proxy_split");
+        assert!(external["capabilities"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|item| item["id"] == "adblock"));
+
+        let mut settings: serde_json::Value = auth(
+            client.get(format!("{admin_base}/api/admin/settings")),
+        )
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+        let mut dangling = settings.clone();
+        dangling["remoteConfigs"] = json!([{
+            "group": "test",
+            "label": "bad",
+            "url": "https://rules.subgate.invalid/__sg/rules/dyn-missing.ini",
+            "dynamicRuleId": "dyn-missing"
+        }]);
+        let rejected = auth(
+            client
+                .put(format!("{admin_base}/api/admin/settings"))
+                .json(&dangling),
+        )
+        .send()
+        .await
+        .unwrap();
+        assert_eq!(rejected.status(), StatusCode::BAD_REQUEST);
+
+        let removed: serde_json::Value = auth(
+            client.delete(format!("{admin_base}/api/admin/rules/{rule_id}/public-config")),
+        )
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+        assert_eq!(removed["removed"], 1);
+        let readded: serde_json::Value = auth(
+            client
+                .post(format!("{admin_base}/api/admin/rules/{rule_id}/public-config"))
+                .json(&json!({ "group": "Subgate 规则" })),
+        )
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+        assert_eq!(readded["publicGroups"], json!(["Subgate 规则"]));
+
+        let deleted: serde_json::Value = auth(
+            client.delete(format!("{admin_base}/api/admin/rules/{rule_id}")),
+        )
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+        assert_eq!(deleted["ok"], true);
+        assert_eq!(deleted["removedPublicEntries"], 1);
+        let missing = auth(
+            client.get(format!("{admin_base}/api/admin/rules/{rule_id}")),
+        )
+        .send()
+        .await
+        .unwrap();
+        assert_eq!(missing.status(), StatusCode::NOT_FOUND);
+        let gone = client
+            .get(format!("{public_base}{route}"))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(gone.status(), StatusCode::NOT_FOUND);
+
+        settings = auth(
+            client.get(format!("{admin_base}/api/admin/settings")),
+        )
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+        let remaining_rules = settings["dynamicRules"].as_array().unwrap();
+        assert_eq!(remaining_rules.len(), 1);
+        assert_eq!(remaining_rules[0]["id"], "subgate-default");
+        assert!(!settings["remoteConfigs"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|item| item["dynamicRuleId"] == rule_id));
+    }
+
+    #[tokio::test]
+    async fn network_proxy_settings_validate_persist_and_apply_immediately() {
+        use std::time::Duration;
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+        let (state, _public_base, admin_base, client) = test_admin_state().await;
+        let auth = |req: reqwest::RequestBuilder| req.bearer_auth("test-admin-secret");
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let proxy_addr = listener.local_addr().unwrap();
+        let proxy_task = tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let mut buf = Vec::new();
+            let mut chunk = [0_u8; 512];
+            loop {
+                let read = stream.read(&mut chunk).await.unwrap();
+                if read == 0 {
+                    break;
+                }
+                buf.extend_from_slice(&chunk[..read]);
+                if buf.windows(4).any(|window| window == b"\r\n\r\n") {
+                    break;
+                }
+            }
+            let request = String::from_utf8_lossy(&buf).to_string();
+            stream
+                .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 7\r\nConnection: close\r\n\r\nproxied")
+                .await
+                .unwrap();
+            request
+        });
+
+        let mut settings: serde_json::Value = auth(
+            client.get(format!("{admin_base}/api/admin/settings")),
+        )
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+        assert_eq!(settings["proxyMode"], "direct");
+
+        settings["proxyMode"] = json!("proxy");
+        settings["proxyUrl"] = json!("ftp://127.0.0.1:21");
+        let rejected = auth(
+            client.put(format!("{admin_base}/api/admin/settings")),
+        )
+        .json(&settings)
+        .send()
+        .await
+        .unwrap();
+        assert_eq!(rejected.status(), StatusCode::BAD_REQUEST);
+
+        settings["proxyMode"] = json!("toggle");
+        settings["proxyUrl"] = json!("");
+        let rejected_mode = auth(
+            client.put(format!("{admin_base}/api/admin/settings")),
+        )
+        .json(&settings)
+        .send()
+        .await
+        .unwrap();
+        assert_eq!(rejected_mode.status(), StatusCode::BAD_REQUEST);
+
+        let target = url::Url::parse("http://proxy-target.test/").unwrap();
+        assert!(state.outbound.check_resolved(&target).await.is_err());
+
+        settings["proxyMode"] = json!("proxy");
+        settings["proxyUrl"] = json!(format!("http://{proxy_addr}"));
+        settings["proxyBypass"] = json!("example.com, .internal");
+        let saved: serde_json::Value = auth(
+            client.put(format!("{admin_base}/api/admin/settings")),
+        )
+        .json(&settings)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+        assert_eq!(saved["proxyMode"], "proxy");
+        assert_eq!(saved["proxyUrl"], format!("http://{proxy_addr}/"));
+        assert_eq!(saved["proxyBypass"], "example.com, .internal");
+        assert!(state.outbound.check_resolved(&target).await.is_ok());
+
+        let http = state.http.current();
+        let response = http
+            .get("http://proxy-target.test/probe")
+            .timeout(Duration::from_secs(5))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.text().await.unwrap(), "proxied");
+        let request = proxy_task.await.unwrap();
+        let first_line = request.lines().next().unwrap_or("");
+        assert!(
+            first_line.starts_with("GET http://proxy-target.test/probe"),
+            "unexpected proxy request line: {first_line}"
+        );
+
+        // 系统代理模式允许留空地址，由环境变量决定出站代理
+        settings["proxyMode"] = json!("system");
+        settings["proxyUrl"] = json!("");
+        let saved_system: serde_json::Value = auth(
+            client.put(format!("{admin_base}/api/admin/settings")),
+        )
+        .json(&settings)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+        assert_eq!(saved_system["proxyMode"], "system");
+        assert_eq!(saved_system["proxyUrl"], "");
+
+        settings["proxyUrl"] = json!("http://user:pw@127.0.0.1:7890");
+        settings["proxyMode"] = json!("direct");
+        let saved_disabled: serde_json::Value = auth(
+            client.put(format!("{admin_base}/api/admin/settings")),
+        )
+        .json(&settings)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+        assert_eq!(saved_disabled["proxyMode"], "direct");
+        assert!(saved_disabled["proxyUrl"].as_str().unwrap().starts_with("http://user:"));
     }
 
     #[tokio::test]
@@ -5568,8 +7268,10 @@ mod tests {
         .json()
         .await
         .unwrap();
-        assert_eq!(settings["remoteConfigs"].as_array().unwrap().len(), 96);
+        assert_eq!(settings["remoteConfigs"].as_array().unwrap().len(), 97);
         assert_eq!(settings["remoteConfigs"][0]["tags"][0]["text"], "推荐");
+        assert_eq!(settings["remoteConfigs"][0]["builtinId"], serde_json::Value::Null);
+        assert_eq!(settings["remoteConfigs"][0]["dynamicRuleId"], "subgate-default");
         assert_eq!(settings["remoteConfigTagPalette"].as_array().unwrap().len(), 8);
 
         let public_config: serde_json::Value = client
@@ -5581,21 +7283,30 @@ mod tests {
             .await
             .unwrap();
         let groups = public_config["remoteConfigs"].as_array().unwrap();
-        assert_eq!(groups.len(), 7);
-        assert_eq!(groups[0]["label"], "CM规则");
+        assert_eq!(groups.len(), 8);
+        assert_eq!(groups[0]["label"], "Subgate 规则");
         assert!(
             groups[0]["options"][0]["value"]
                 .as_str()
                 .unwrap()
-                .contains("ACL4SSR_Online.ini")
+                .contains("/__sg/rules/subgate-default.ini")
         );
+        assert_eq!(groups[0]["options"][0]["builtin"], false);
+        assert_eq!(groups[0]["options"][0]["dynamic"], true);
         assert_eq!(groups[0]["options"][0]["tags"][0]["text"], "推荐");
         assert_eq!(groups[0]["options"][0]["tags"][0]["color"], "#2563eb");
+        assert_eq!(groups[1]["label"], "CM规则");
+        assert!(
+            groups[1]["options"][0]["value"]
+                .as_str()
+                .unwrap()
+                .contains("ACL4SSR_Online.ini")
+        );
         assert!(
             public_config["defaultRemoteConfig"]
                 .as_str()
                 .unwrap()
-                .contains("ACL4SSR_Online.ini")
+                .contains("/__sg/rules/subgate-default.ini")
         );
 
         settings["remoteConfigs"] = json!([
@@ -6586,18 +8297,6 @@ mod tests {
             .as_str()
             .unwrap()
             .contains("/sub?target=clash"));
-        let csv = auth(
-            client.get(format!("{admin_base}/api/admin/logs/export?format=csv")),
-        )
-        .send()
-        .await
-        .unwrap()
-        .text()
-        .await
-        .unwrap();
-        assert!(csv.contains("short_code,resolved_url"));
-        assert!(csv.contains(&code));
-
         // Remaining one day -> a valid hit renews expiry to ~90 days from now.
         let renewal_now = now_ms();
         state
@@ -6779,7 +8478,7 @@ mod tests {
             .send()
             .await
             .unwrap();
-        assert_eq!(disabled_create.status(), StatusCode::FORBIDDEN);
+        assert_eq!(disabled_create.status(), StatusCode::NOT_FOUND);
         live.short_link_enabled = true;
         state.set_settings(live);
 
@@ -7024,6 +8723,65 @@ mod tests {
             StatusCode::OK
         );
 
+        // Closing the public aggregation service makes every existing /agg link
+        // return 404 (including OPTIONS); re-enabling restores access.
+        let mut live_settings: serde_json::Value = auth(
+            client.get(format!("{admin_base}/api/admin/settings")),
+        )
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+        live_settings["publicAggregationEnabled"] = json!(false);
+        assert_eq!(
+            auth(client.put(format!("{admin_base}/api/admin/settings")))
+                .json(&live_settings)
+                .send()
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::OK
+        );
+        assert_eq!(
+            client
+                .get(format!("{public_base}/agg/{new_token}"))
+                .send()
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::NOT_FOUND
+        );
+        assert_eq!(
+            client
+                .request(reqwest::Method::OPTIONS, format!("{public_base}/agg/{new_token}"))
+                .send()
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::NOT_FOUND
+        );
+        live_settings["publicAggregationEnabled"] = json!(true);
+        assert_eq!(
+            auth(client.put(format!("{admin_base}/api/admin/settings")))
+                .json(&live_settings)
+                .send()
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::OK
+        );
+        assert_eq!(
+            client
+                .get(format!("{public_base}/agg/{new_token}"))
+                .send()
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::OK
+        );
+
         // Disabling the profile hides the link.
         let disabled: serde_json::Value = auth(
             client.patch(format!("{admin_base}/api/admin/aggregation/profiles/{profile_id}")),
@@ -7075,6 +8833,523 @@ mod tests {
             StatusCode::OK
         );
         let _ = state;
+    }
+
+    #[test]
+    fn public_service_disabled_maps_each_public_surface() {
+        let mut settings = RuntimeSettings::default();
+        assert!(settings.public_page_enabled);
+        assert!(settings.public_convert_enabled);
+        assert!(settings.public_aggregation_enabled);
+        assert!(settings.short_link_enabled);
+
+        for path in [
+            "/",
+            "/ui/assets/app.js",
+            "/api/public/config",
+            "/api/public/rules/inspect/sources",
+            "/api/public/rules/inspect",
+        ] {
+            assert!(!public_service_disabled(path, &settings), "{path}");
+        }
+        for path in ["/sub", "/convert", "/getprofile", "/getruleset", "/render", "/qx-rewrite", "/qx-script", "/sub2clashr", "/surge2clash"] {
+            assert!(!public_service_disabled(path, &settings), "{path}");
+        }
+        for path in ["/d/abc", "/api/public/short-links", "/agg/token"] {
+            assert!(!public_service_disabled(path, &settings), "{path}");
+        }
+        for path in ["/healthz", "/version", "/__sg/f/token", "/unknown"] {
+            assert!(!public_service_disabled(path, &settings), "{path}");
+        }
+
+        settings.public_page_enabled = false;
+        for path in [
+            "/",
+            "/ui/assets/app.js",
+            "/api/public/config",
+            "/api/public/short-links",
+            "/api/public/rules/inspect/sources",
+            "/api/public/rules/inspect",
+        ] {
+            assert!(public_service_disabled(path, &settings), "{path}");
+        }
+        for path in ["/sub", "/d/abc", "/agg/token", "/version", "/healthz"] {
+            assert!(!public_service_disabled(path, &settings), "{path}");
+        }
+        settings.public_page_enabled = true;
+
+        settings.public_convert_enabled = false;
+        for path in ["/sub", "/convert", "/getprofile", "/getruleset", "/render", "/qx-rewrite", "/qx-script", "/sub2clashr", "/surge2clash", "/d/abc", "/api/public/short-links"] {
+            assert!(public_service_disabled(path, &settings), "{path}");
+        }
+        for path in [
+            "/",
+            "/api/public/config",
+            "/api/public/rules/inspect/sources",
+            "/api/public/rules/inspect",
+            "/agg/token",
+            "/version",
+            "/healthz",
+            "/__sg/f/token",
+        ] {
+            assert!(!public_service_disabled(path, &settings), "{path}");
+        }
+        settings.public_convert_enabled = true;
+
+        settings.short_link_enabled = false;
+        assert!(public_service_disabled("/d/abc", &settings));
+        assert!(public_service_disabled("/api/public/short-links", &settings));
+        assert!(!public_service_disabled("/sub", &settings));
+        assert!(!public_service_disabled("/", &settings));
+        settings.short_link_enabled = true;
+
+        settings.public_aggregation_enabled = false;
+        assert!(public_service_disabled("/agg/token", &settings));
+        assert!(!public_service_disabled("/sub", &settings));
+        assert!(!public_service_disabled("/", &settings));
+        assert!(!public_service_disabled("/version", &settings));
+        settings.public_aggregation_enabled = true;
+    }
+
+    #[tokio::test]
+    async fn public_rule_inspection_exposes_only_public_config_and_reports() {
+        let fixture = r#"[custom]
+ruleset=Proxy,[]DOMAIN-SUFFIX,example.org
+ruleset=Proxy,[]FINAL
+custom_proxy_group=Proxy`select`.*
+"#;
+        let (state, public_base, _admin_base, client) = test_admin_state().await;
+        let mut settings = (*state.get_settings()).clone();
+        assert!(!settings.remote_configs.is_empty());
+        settings.remote_configs[0].label = "公开展示规则".into();
+        let default_rule = settings
+            .dynamic_rules
+            .iter()
+            .find(|rule| rule.id == "subgate-default")
+            .cloned()
+            .expect("default rule");
+        let mut private_rule = default_rule.clone();
+        private_rule.id = "dyn-private".into();
+        private_rule.name = "仅内部规则".into();
+        private_rule.status = "published".into();
+        private_rule.published_at = Some(default_rule.published_at.unwrap_or(1));
+        let mut draft_rule = default_rule.clone();
+        draft_rule.id = "dyn-draft".into();
+        draft_rule.name = "草稿规则".into();
+        draft_rule.status = "draft".into();
+        draft_rule.published_at = None;
+        settings.dynamic_rules.push(private_rule);
+        settings.dynamic_rules.push(draft_rule);
+        state.set_settings(settings);
+
+        let sources_res = client
+            .get(format!("{public_base}/api/public/rules/inspect/sources"))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(sources_res.status(), StatusCode::OK);
+        let sources: serde_json::Value = sources_res.json().await.unwrap();
+        let targets = sources["targets"].as_array().unwrap();
+        assert!(targets.iter().any(|target| {
+            target["kind"] == "rule"
+                && target["ruleId"] == "subgate-default"
+                && target["label"] == "公开展示规则"
+        }));
+        assert!(targets.iter().any(|target| {
+            target["kind"] == "public"
+                && target["url"]
+                    .as_str()
+                    .unwrap_or("")
+                    .contains("ACL4SSR_Online.ini")
+        }));
+        assert!(
+            !targets
+                .iter()
+                .any(|target| target["label"] == "仅内部规则" || target["label"] == "草稿规则")
+        );
+
+        let report_res = client
+            .post(format!("{public_base}/api/public/rules/inspect"))
+            .json(&json!({ "ruleId": "subgate-default" }))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(report_res.status(), StatusCode::OK);
+        let report: serde_json::Value = report_res.json().await.unwrap();
+        assert_eq!(report["targetKind"], "internal");
+        assert_eq!(report["name"], "公开展示规则");
+        assert_eq!(report["status"], "published");
+        assert!(!report["entries"].as_array().unwrap().is_empty());
+        assert!(report["capabilities"].as_array().unwrap().len() > 3);
+
+        for hidden_id in ["dyn-private", "dyn-draft"] {
+            let hidden = client
+                .post(format!("{public_base}/api/public/rules/inspect"))
+                .json(&json!({ "ruleId": hidden_id }))
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(hidden.status(), StatusCode::NOT_FOUND, "{hidden_id}");
+        }
+
+        let external_res = client
+            .post(format!("{public_base}/api/public/rules/inspect"))
+            .json(&json!({ "content": fixture, "name": "外部测试" }))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(external_res.status(), StatusCode::OK);
+        let external: serde_json::Value = external_res.json().await.unwrap();
+        assert_eq!(external["targetKind"], "external");
+        assert_eq!(external["name"], "外部测试");
+        assert_eq!(external["summary"]["format"], "ini");
+
+        let invalid = client
+            .post(format!("{public_base}/api/public/rules/inspect"))
+            .json(&json!({}))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(invalid.status(), StatusCode::BAD_REQUEST);
+
+        let mut disabled = (*state.get_settings()).clone();
+        disabled.public_page_enabled = false;
+        state.set_settings(disabled);
+        assert_eq!(
+            client
+                .get(format!("{public_base}/api/public/rules/inspect/sources"))
+                .send()
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::NOT_FOUND
+        );
+        assert_eq!(
+            client
+                .post(format!("{public_base}/api/public/rules/inspect"))
+                .json(&json!({ "ruleId": "subgate-default" }))
+                .send()
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::NOT_FOUND
+        );
+    }
+
+    #[tokio::test]
+    async fn public_service_switches_return_404_for_disabled_entrypoints() {
+        use axum::routing::get as axum_get;
+        let upstream_router = Router::new()
+            .route("/version", axum_get(|| async { "subconverter v0.9.0" }))
+            .route("/sub", axum_get(|| async { "proxies:\n  - name: ok\n" }));
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let upstream_addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            axum::serve(listener, upstream_router).await.unwrap();
+        });
+
+        let mut cfg = ServerConfig::from_env();
+        cfg.host = "127.0.0.1".into();
+        cfg.port = 0;
+        cfg.db_path = ":memory:".into();
+        cfg.admin_password = Some("test-admin-secret".into());
+        cfg.dev_public_url = None;
+        cfg.dev_frontend_url = None;
+        cfg.default_settings = RuntimeSettings {
+            rate_limit_enabled: false,
+            geo_mode: "off".into(),
+            ..RuntimeSettings::default()
+        };
+        let state = AppState::new(cfg).unwrap();
+        state
+            .db
+            .insert_backend("mock", &format!("http://{upstream_addr}"), "", 1, true, false, None, "", "")
+            .unwrap();
+        crate::admin::reload_pool_from_db(&state).unwrap();
+        let (public_base, admin_base) = spawn_dual(state).await;
+        let client = Client::new();
+        let auth = |req: reqwest::RequestBuilder| req.bearer_auth("test-admin-secret");
+        let sub_url = format!(
+            "{public_base}/sub?target=clash&url=https%3A%2F%2Fexample.com%2Fsub"
+        );
+        let short_target = "/sub?target=clash&url=https%3A%2F%2Fexample.com%2Fsub";
+
+        // Defaults: all public services are reachable and exposed in admin settings.
+        let mut settings: serde_json::Value = auth(client.get(format!("{admin_base}/api/admin/settings")))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(settings["publicPageEnabled"], true);
+        assert_eq!(settings["publicConvertEnabled"], true);
+        assert_eq!(settings["publicAggregationEnabled"], true);
+        assert_eq!(settings["shortLinkEnabled"], true);
+        assert_eq!(
+            client.get(format!("{public_base}/")).send().await.unwrap().status(),
+            StatusCode::OK
+        );
+        let public_config: serde_json::Value = client
+            .get(format!("{public_base}/api/public/config"))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(public_config["convertEnabled"], true);
+        assert_eq!(public_config["shortLink"]["enabled"], true);
+        assert_eq!(public_config["shortLink"]["serviceEnabled"], true);
+        assert_eq!(public_config["shortLink"]["disabledReason"], "");
+        assert_eq!(client.get(&sub_url).send().await.unwrap().status(), StatusCode::OK);
+        let created: serde_json::Value = client
+            .post(format!("{public_base}/api/public/short-links"))
+            .json(&json!({ "targetPath": short_target }))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        let code = created["code"].as_str().unwrap().to_string();
+        assert_eq!(
+            client.get(format!("{public_base}/d/{code}")).send().await.unwrap().status(),
+            StatusCode::OK
+        );
+
+        // Closing only the public page hides /, /ui/*, /api/public/config and the public
+        // short-link creation API while conversion and existing short links keep working.
+        settings["publicPageEnabled"] = json!(false);
+        let saved = auth(client.put(format!("{admin_base}/api/admin/settings")))
+            .json(&settings)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(saved.status(), StatusCode::OK);
+        let page = client
+            .get(format!("{public_base}/"))
+            .header("accept", "text/html")
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(page.status(), StatusCode::NOT_FOUND);
+        assert!(page.headers().get("content-type").unwrap().to_str().unwrap().contains("text/html"));
+        assert_eq!(page.headers().get("x-content-type-options").unwrap(), "nosniff");
+        assert_eq!(page.headers().get("access-control-allow-origin").unwrap(), "*");
+        assert!(page.text().await.unwrap().contains("404"));
+        assert_eq!(
+            client.get(format!("{public_base}/ui/missing.js")).send().await.unwrap().status(),
+            StatusCode::NOT_FOUND
+        );
+        assert_eq!(
+            client.get(format!("{public_base}/api/public/config")).send().await.unwrap().status(),
+            StatusCode::NOT_FOUND
+        );
+        assert_eq!(
+            client.post(format!("{public_base}/api/public/short-links"))
+                .json(&json!({ "targetPath": short_target }))
+                .send()
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::NOT_FOUND
+        );
+        assert_eq!(
+            client.get(format!("{public_base}/d/{code}")).send().await.unwrap().status(),
+            StatusCode::OK
+        );
+        assert_eq!(client.get(&sub_url).send().await.unwrap().status(), StatusCode::OK);
+        assert_eq!(
+            client.get(format!("{public_base}/version")).send().await.unwrap().status(),
+            StatusCode::OK
+        );
+        assert_eq!(
+            client.get(format!("{public_base}/healthz")).send().await.unwrap().status(),
+            StatusCode::OK
+        );
+
+        // Closing conversion APIs also hides short links and short-link creation.
+        settings["publicPageEnabled"] = json!(true);
+        settings["publicConvertEnabled"] = json!(false);
+        auth(client.put(format!("{admin_base}/api/admin/settings")))
+            .json(&settings)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(
+            client.get(format!("{public_base}/")).send().await.unwrap().status(),
+            StatusCode::OK
+        );
+        let public_config: serde_json::Value = client
+            .get(format!("{public_base}/api/public/config"))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(public_config["convertEnabled"], false);
+        assert_eq!(public_config["shortLink"]["enabled"], false);
+        assert_eq!(public_config["shortLink"]["serviceEnabled"], true);
+        assert_eq!(public_config["shortLink"]["disabledReason"], "convert_disabled");
+        assert_eq!(client.get(&sub_url).send().await.unwrap().status(), StatusCode::NOT_FOUND);
+        assert_eq!(
+            client.get(format!("{public_base}/convert?target=clash&url=https%3A%2F%2Fexample.com%2Fsub")).send().await.unwrap().status(),
+            StatusCode::NOT_FOUND
+        );
+        assert_eq!(
+            client.request(reqwest::Method::OPTIONS, format!("{public_base}/sub")).send().await.unwrap().status(),
+            StatusCode::NOT_FOUND
+        );
+        assert_eq!(
+            client.get(format!("{public_base}/d/{code}")).send().await.unwrap().status(),
+            StatusCode::NOT_FOUND
+        );
+        assert_eq!(
+            client.post(format!("{public_base}/api/public/short-links"))
+                .json(&json!({ "targetPath": short_target }))
+                .send()
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::NOT_FOUND
+        );
+        assert_eq!(
+            client.get(format!("{public_base}/version")).send().await.unwrap().status(),
+            StatusCode::OK
+        );
+
+        // Closing only the short link service hides /d and public creation while /sub remains available.
+        settings["publicConvertEnabled"] = json!(true);
+        settings["shortLinkEnabled"] = json!(false);
+        auth(client.put(format!("{admin_base}/api/admin/settings")))
+            .json(&settings)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(client.get(&sub_url).send().await.unwrap().status(), StatusCode::OK);
+        assert_eq!(
+            client.get(format!("{public_base}/d/{code}")).send().await.unwrap().status(),
+            StatusCode::NOT_FOUND
+        );
+        assert_eq!(
+            client.post(format!("{public_base}/api/public/short-links"))
+                .json(&json!({ "targetPath": short_target }))
+                .send()
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::NOT_FOUND
+        );
+        assert_eq!(
+            client.get(format!("{public_base}/")).send().await.unwrap().status(),
+            StatusCode::OK
+        );
+        let public_config: serde_json::Value = client
+            .get(format!("{public_base}/api/public/config"))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(public_config["convertEnabled"], true);
+        assert_eq!(public_config["shortLink"]["enabled"], false);
+        assert_eq!(public_config["shortLink"]["serviceEnabled"], false);
+        assert_eq!(public_config["shortLink"]["disabledReason"], "short_link_disabled");
+
+        // 聚合订阅独立受对应开关控制，关闭后仅隐藏自身入口。
+        settings["shortLinkEnabled"] = json!(true);
+        settings["publicAggregationEnabled"] = json!(false);
+        auth(client.put(format!("{admin_base}/api/admin/settings")))
+            .json(&settings)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(
+            client.get(format!("{public_base}/agg/token")).send().await.unwrap().status(),
+            StatusCode::NOT_FOUND
+        );
+        assert_eq!(client.get(&sub_url).send().await.unwrap().status(), StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn public_proxy_blocks_private_and_metadata_targets_by_default() {
+        let mut cfg = ServerConfig::from_env();
+        cfg.host = "127.0.0.1".into();
+        cfg.port = 0;
+        cfg.admin_host = "127.0.0.1".into();
+        cfg.admin_port = 0;
+        cfg.db_path = ":memory:".into();
+        cfg.dev_frontend_url = None;
+        cfg.dev_public_url = None;
+        cfg.allow_private_outbound = false;
+        cfg.default_settings.rate_limit_enabled = false;
+        cfg.default_settings.geo_mode = "off".into();
+        let state = AppState::new(cfg).unwrap();
+        let (public_base, _admin_base) = spawn_dual(state).await;
+        let client = Client::new();
+        let encode = |url: &str| {
+            url::form_urlencoded::byte_serialize(url.as_bytes()).collect::<String>()
+        };
+        for (target, expected) in [
+            ("http://127.0.0.1:9/sub", "目标地址指向本地、内网或其他受保护网络"),
+            ("http://169.254.169.254/latest/meta-data", "目标地址指向受保护的元数据服务"),
+            ("http://localhost/sub", "目标地址指向本地、内网或其他受保护网络"),
+        ] {
+            let res = client
+                .get(format!("{public_base}/sub?target=clash&url={}", encode(target)))
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(res.status(), StatusCode::BAD_REQUEST, "{target}");
+            let text = res.text().await.unwrap();
+            assert!(text.contains(expected), "{target}: {text}");
+        }
+    }
+
+    #[tokio::test]
+    async fn backend_adapter_api_accepts_default_and_rejects_unknown_adapters() {
+        let (_state, _public_base, admin_base, client) = test_admin_state().await;
+        let auth = |req: reqwest::RequestBuilder| req.bearer_auth("test-admin-secret");
+        let created: serde_json::Value = auth(
+            client.post(format!("{admin_base}/api/admin/backends")),
+        )
+        .json(&json!({"name": "adapter-default", "url": "http://127.0.0.1:25560"}))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+        assert_eq!(created["backend"]["adapter"], "subconverter", "{created}");
+        let created_id = created["backend"]["id"].as_i64().unwrap();
+        let updated: serde_json::Value = auth(
+            client.patch(format!("{admin_base}/api/admin/backends/{created_id}")),
+        )
+        .json(&json!({"adapter": "subconverter", "name": "adapter-renamed"}))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+        assert_eq!(updated["backend"]["adapter"], "subconverter", "{updated}");
+        let bad = auth(
+            client.post(format!("{admin_base}/api/admin/backends")),
+        )
+        .json(&json!({
+            "name": "adapter-unknown",
+            "url": "http://127.0.0.1:25561",
+            "adapter": "unknown-kind"
+        }))
+        .send()
+        .await
+        .unwrap();
+        assert_eq!(bad.status(), StatusCode::BAD_REQUEST);
+        let bad_text = bad.text().await.unwrap();
+        assert!(bad_text.contains("不支持的后端适配器类型"), "{bad_text}");
     }
 }
 

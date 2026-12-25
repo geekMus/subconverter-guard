@@ -4,7 +4,6 @@ use std::net::SocketAddr;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
-use axum::body::{Body, Bytes};
 use axum::extract::{ConnectInfo, Path, Query, Request, State};
 use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
 use axum::middleware::Next;
@@ -13,11 +12,12 @@ use axum::response::{IntoResponse, Response};
 use axum::Json;
 use serde::Deserialize;
 use serde_json::json;
-use tokio_stream::wrappers::{BroadcastStream, ReceiverStream};
+use tokio_stream::wrappers::BroadcastStream;
 use tokio_stream::StreamExt;
 
 use crate::alert::{ALERT_SETTINGS_KEY, AlertEvent, AlertSettings};
 use crate::app::AppState;
+use crate::backend_adapter::BackendAdapterKind;
 use crate::auth::{
     REMEMBER_TTL_MS, REMEMBER_TTL_SECS, SESSION_COOKIE, base32_encode, generate_totp_secret_hex,
     sha256_hex, totp_otpauth_uri, verify_totp_code,
@@ -28,9 +28,9 @@ use crate::guard::validate_blacklist_pattern;
 use crate::ip::{parse_trusted_proxies, resolve_client_ip_with_set};
 use crate::models::{
     AuthState, BackendUpsert, BlacklistInput, BlacklistPatch, MAX_AGG_REFRESH_MINUTES,
-    MIN_AGG_REFRESH_MINUTES, RequestLogRecord, RoutingSettings, RuntimeSettings,
+    MIN_AGG_REFRESH_MINUTES, RoutingSettings, RuntimeSettings,
     ShortLinkCreateInput, ShortLinkPatch, StorageCleanupResult, StorageOverview,
-    normalize_remote_config_tag_palette, normalize_remote_configs,
+    normalize_remote_config_tag_palette,
 };
 use crate::short_links::{
     CreateShortLinkError, SHORT_LINK_MAX_TTL_DAYS, create_short_link_record,
@@ -106,60 +106,6 @@ pub(crate) fn sanitize_brand_icon(raw: &str) -> Result<String, String> {
         return Err("图标文件内容无效".into());
     }
     Ok(trimmed.to_string())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{csv_cell, metrics_label, sanitize_brand_icon, sanitize_brand_name};
-
-    #[test]
-    fn csv_cells_guard_formulas_and_quotes() {
-        assert_eq!(csv_cell("=1+1"), "'=1+1");
-        assert_eq!(csv_cell("+SUM(1,2)"), "\"'+SUM(1,2)\"");
-        assert_eq!(csv_cell("\n=1"), "\"'\n=1\"");
-        assert_eq!(csv_cell("plain"), "plain");
-    }
-
-    #[test]
-    fn prometheus_labels_escape_special_characters() {
-        assert_eq!(
-            metrics_label("a\\b\n\"c\r"),
-            "a\\\\b\\n\\\"c\\r"
-        );
-    }
-
-    #[test]
-    fn brand_name_and_icon_are_sanitized() {
-        assert_eq!(sanitize_brand_name(""), "Subgate");
-        assert_eq!(sanitize_brand_name("  My\nPanel  "), "MyPanel");
-        assert_eq!(sanitize_brand_name(&"a".repeat(40)).chars().count(), 32);
-        assert_eq!(sanitize_brand_icon("").unwrap(), "");
-        assert_eq!(
-            sanitize_brand_icon("data:image/png;base64,AAAA").unwrap(),
-            "data:image/png;base64,AAAA"
-        );
-        assert_eq!(
-            sanitize_brand_icon("data:image/x-icon;base64,AAAA").unwrap(),
-            "data:image/x-icon;base64,AAAA"
-        );
-        assert_eq!(
-            sanitize_brand_icon("data:image/vnd.microsoft.icon;base64,AAAA").unwrap(),
-            "data:image/vnd.microsoft.icon;base64,AAAA"
-        );
-        assert_eq!(
-            sanitize_brand_icon("data:image/gif;base64,AAAA").unwrap(),
-            "data:image/gif;base64,AAAA"
-        );
-        assert_eq!(
-            sanitize_brand_icon("data:image/avif;base64,AAAA").unwrap(),
-            "data:image/avif;base64,AAAA"
-        );
-        assert!(sanitize_brand_icon("http://example.com/a.png").is_err());
-        assert!(sanitize_brand_icon("data:image/png;base64,<script>").is_err());
-        assert!(
-            sanitize_brand_icon(&format!("data:image/png;base64,{}", "A".repeat(300_001))).is_err()
-        );
-    }
 }
 
 fn cookie_value(headers: &HeaderMap, name: &str) -> Option<String> {
@@ -829,7 +775,6 @@ pub struct LogsQueryParams {
     pub q: Option<String>,
     pub page: Option<i64>,
     pub page_size: Option<i64>,
-    pub format: Option<String>,
     pub older_than_days: Option<i64>,
 }
 
@@ -850,24 +795,6 @@ impl LogsQueryParams {
             page: self.page.unwrap_or(1),
             page_size: self.page_size.unwrap_or(default_page_size),
         }
-    }
-}
-
-fn clone_filter(f: &LogQueryFilter, page: i64, page_size: i64) -> LogQueryFilter {
-    LogQueryFilter {
-        ip: f.ip.clone(),
-        sub_id: f.sub_id.clone(),
-        url: f.url.clone(),
-        domain: f.domain.clone(),
-        target: f.target.clone(),
-        action: f.action.clone(),
-        backend_id: f.backend_id,
-        status: f.status,
-        from: f.from,
-        to: f.to,
-        q: f.q.clone(),
-        page,
-        page_size,
     }
 }
 
@@ -920,6 +847,23 @@ pub async fn ip_geo_handler(
     Json(json!({ "items": items })).into_response()
 }
 
+pub async fn rule_postprocess_defaults_handler() -> Response {
+    Json(json!({
+        "defaults": crate::region_policy::default_rule_postprocess_profile()
+    }))
+    .into_response()
+}
+
+pub async fn region_diagnostics_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Response {
+    if let Some(r) = require_auth(&headers, &state) {
+        return r;
+    }
+    Json(json!({ "entries": state.region_diagnostics() })).into_response()
+}
+
 pub async fn get_log_detail(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -967,54 +911,6 @@ pub async fn delete_logs(
         }
         Err(e) => err_response(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
     }
-}
-
-fn csv_cell(val: &str) -> String {
-    // Prevent spreadsheet formula injection from logged client-controlled fields.
-    let guarded = if val.starts_with(['=', '+', '-', '@', '\t', '\r', '\n']) {
-        format!("'{val}")
-    } else {
-        val.to_string()
-    };
-    if guarded.contains([',', '"', '\n', '\r']) {
-        format!("\"{}\"", guarded.replace('"', "\"\""))
-    } else {
-        guarded
-    }
-}
-
-const LOG_CSV_HEADER: &str = "id,time,client_ip,action,status_code,target,sub_ids,sub_domains,sub_urls,latency_ms,response_bytes,matched_rule_type,matched_rule_value,user_agent,response_kind,error_message,request_url,short_code,resolved_url\n";
-
-fn append_log_csv(out: &mut String, item: &RequestLogRecord) {
-    let iso = chrono::DateTime::from_timestamp_millis(item.ts)
-        .map(|dt| dt.to_rfc3339())
-        .unwrap_or_default();
-    let fields = [
-        item.id.to_string(),
-        iso,
-        item.client_ip.clone(),
-        item.action.as_str().to_string(),
-        item.status_code.to_string(),
-        item.target.clone(),
-        item.sub_ids.join(" | "),
-        item.sub_domains.join(" | "),
-        item.sub_urls.join(" | "),
-        item.latency_ms.to_string(),
-        item.response_bytes.to_string(),
-        item.matched_rule_type
-            .map(|t| t.as_str().to_string())
-            .unwrap_or_default(),
-        item.matched_rule_value.clone().unwrap_or_default(),
-        item.user_agent.clone(),
-        item.response_kind.clone().unwrap_or_default(),
-        item.error_message.clone().unwrap_or_default(),
-        item.request_url.clone(),
-        item.short_code.clone().unwrap_or_default(),
-        item.resolved_url.clone().unwrap_or_default(),
-    ];
-    let line: Vec<String> = fields.iter().map(|s| csv_cell(s)).collect();
-    out.push_str(&line.join(","));
-    out.push('\n');
 }
 
 pub async fn log_storage(State(state): State<AppState>, headers: HeaderMap) -> Response {
@@ -1180,97 +1076,6 @@ pub async fn cleanup_storage(
         storage,
     })
     .into_response()
-}
-
-pub async fn export_logs(
-    State(state): State<AppState>,
-    headers: HeaderMap,
-    Query(q): Query<LogsQueryParams>,
-) -> Response {
-    if let Some(r) = require_auth(&headers, &state) {
-        return r;
-    }
-    let format = q
-        .format
-        .clone()
-        .unwrap_or_else(|| "json".into())
-        .to_lowercase();
-    let is_csv = format == "csv";
-    let mut base_filter = q.into_filter(200);
-    if base_filter.to.is_none() {
-        base_filter.to = Some(now_ms());
-    }
-    let db = state.db.clone();
-    let (tx, rx) = tokio::sync::mpsc::channel::<Result<Bytes, std::convert::Infallible>>(8);
-    tokio::task::spawn_blocking(move || {
-        let send = |data: String| tx.blocking_send(Ok(Bytes::from(data))).is_ok();
-        if is_csv {
-            if !send(String::from(LOG_CSV_HEADER)) {
-                return;
-            }
-        } else if !send(String::from("[\n")) {
-            return;
-        }
-        let mut page = 1_i64;
-        let mut sent = 0_i64;
-        let mut emitted = 0_i64;
-        let mut total = 0_i64;
-        loop {
-            let res = match db.query_logs(&clone_filter(&base_filter, page, 200)) {
-                Ok(res) => res,
-                Err(_) => break,
-            };
-            if page == 1 {
-                total = res.total;
-            }
-            let fetched = res.items.len();
-            if fetched == 0 {
-                break;
-            }
-            let mut chunk = String::new();
-            for item in &res.items {
-                if is_csv {
-                    append_log_csv(&mut chunk, item);
-                } else {
-                    if emitted > 0 {
-                        chunk.push(',');
-                    }
-                    if let Ok(encoded) = serde_json::to_string(item) {
-                        chunk.push_str(&encoded);
-                    }
-                    chunk.push('\n');
-                    emitted += 1;
-                }
-            }
-            if !chunk.is_empty() && !send(chunk) {
-                return;
-            }
-            sent += fetched as i64;
-            if fetched < 200 || sent >= total {
-                break;
-            }
-            page += 1;
-        }
-        if !is_csv {
-            let _ = send(String::from("\n]\n"));
-        }
-    });
-    let stream = ReceiverStream::new(rx);
-    let (content_type, disposition) = if is_csv {
-        ("text/csv; charset=utf-8", "attachment; filename=\"subgate-logs.csv\"")
-    } else {
-        (
-            "application/json; charset=utf-8",
-            "attachment; filename=\"subgate-logs.json\"",
-        )
-    };
-    Response::builder()
-        .status(StatusCode::OK)
-        .header(header::CONTENT_TYPE, content_type)
-        .header(header::CONTENT_DISPOSITION, disposition)
-        .header(header::CACHE_CONTROL, "no-store")
-        .body(Body::from_stream(stream))
-        .unwrap()
 }
 
 #[derive(Deserialize)]
@@ -1583,7 +1388,50 @@ pub async fn save_settings(
         }
         Err(msg) => return err_response(StatusCode::BAD_REQUEST, &msg),
     }
-    body.remote_configs = match normalize_remote_configs(std::mem::take(&mut body.remote_configs)) {
+    body.proxy_mode = match crate::net_proxy::normalize_proxy_mode(&body.proxy_mode) {
+        Ok(mode) => mode,
+        Err(msg) => return err_response(StatusCode::BAD_REQUEST, &msg),
+    };
+    match crate::net_proxy::normalize_proxy_settings(
+        &body.proxy_mode,
+        &body.proxy_url,
+        &body.proxy_bypass,
+    ) {
+        Ok((url, bypass)) => {
+            body.proxy_url = url;
+            body.proxy_bypass = bypass;
+        }
+        Err(msg) => return err_response(StatusCode::BAD_REQUEST, &msg),
+    }
+    match normalize_public_base_url(&body.public_base_url) {
+        Ok(url) => body.public_base_url = url,
+        Err(msg) => return err_response(StatusCode::BAD_REQUEST, &msg),
+    }
+    body.builtin_fetch_mode = match crate::builtin_rules::normalize_fetch_mode(&body.builtin_fetch_mode) {
+        Ok(mode) => mode,
+        Err(msg) => return err_response(StatusCode::BAD_REQUEST, &msg),
+    };
+    body.region_policy_conflict = match body.region_policy_conflict.trim().to_ascii_lowercase().as_str() {
+        "geo_first" => "geo_first".into(),
+        "name_first" | "" => "name_first".into(),
+        _ => return err_response(StatusCode::BAD_REQUEST, "地区识别冲突策略无效（支持 name_first / geo_first）"),
+    };
+    body.region_priority = match crate::regions::normalize_priority_codes(std::mem::take(&mut body.region_priority)) {
+        Ok(codes) => codes,
+        Err(msg) => return err_response(StatusCode::BAD_REQUEST, &msg),
+    };
+    body.rule_postprocess = match crate::region_policy::normalize_rule_postprocess(std::mem::take(&mut body.rule_postprocess)) {
+        Ok(profile) => profile,
+        Err(msg) => return err_response(StatusCode::BAD_REQUEST, &msg),
+    };
+    body.dynamic_rules = match crate::rule_center::normalize_dynamic_rules(std::mem::take(&mut body.dynamic_rules)) {
+        Ok(rules) => rules,
+        Err(msg) => return err_response(StatusCode::BAD_REQUEST, &msg),
+    };
+    body.remote_configs = match crate::models::normalize_remote_configs_with_rules(
+        std::mem::take(&mut body.remote_configs),
+        &body.dynamic_rules,
+    ) {
         Ok(items) => items,
         Err(msg) => return err_response(StatusCode::BAD_REQUEST, &msg),
     };
@@ -1605,16 +1453,20 @@ pub async fn save_settings(
         "settings.update",
         "guard settings",
         &format!(
-            "rateLimit={} autoBan={} subIdRateLimit={} trustProxy={} shortLinks={} shortLinkTtlDays={} remoteConfigs={} nodeMask={} nodeMaskBase={}",
+            "rateLimit={} autoBan={} subIdRateLimit={} trustProxy={} shortLinks={} shortLinkTtlDays={} publicPage={} publicConvert={} publicAgg={} remoteConfigs={} nodeMask={} nodeMaskBase={} proxyMode={}",
             body.rate_limit_enabled,
             body.auto_ban_enabled,
             body.sub_id_rate_limit_enabled,
             body.trust_proxy,
             body.short_link_enabled,
             body.short_link_default_ttl_days,
+            body.public_page_enabled,
+            body.public_convert_enabled,
+            body.public_aggregation_enabled,
             body.remote_configs.len(),
             body.node_mask_enabled,
-            !body.node_mask_public_base_url.is_empty()
+            !body.node_mask_public_base_url.is_empty(),
+            body.proxy_mode
         ),
     );
     Json(body).into_response()
@@ -1630,6 +1482,14 @@ pub async fn backend_status(State(state): State<AppState>, headers: HeaderMap) -
 // ---------------------------------------------------------------------------
 // Multi-backend pool admin API
 // ---------------------------------------------------------------------------
+
+fn parse_backend_adapter(raw: Option<&str>) -> Result<BackendAdapterKind, String> {
+    match raw.map(str::trim).filter(|value| !value.is_empty()) {
+        None => Ok(BackendAdapterKind::DEFAULT),
+        Some(value) => BackendAdapterKind::parse(value)
+            .ok_or_else(|| "不支持的后端适配器类型".to_string()),
+    }
+}
 
 fn validate_backend_url(raw: &str) -> Result<String, String> {
     let trimmed = raw.trim().trim_end_matches('/');
@@ -1688,6 +1548,10 @@ pub async fn create_backend_handler(
     if let Some(r) = require_auth(&headers, &state) {
         return r;
     }
+    let adapter = match parse_backend_adapter(body.adapter.as_deref()) {
+        Ok(adapter) => adapter,
+        Err(message) => return err_response(StatusCode::BAD_REQUEST, &message),
+    };
     let name = body.name.unwrap_or_default().trim().to_string();
     if name.is_empty() {
         return err_response(StatusCode::BAD_REQUEST, "后端名称不能为空");
@@ -1709,7 +1573,7 @@ pub async fn create_backend_handler(
         .and_then(|v| if v == 0 { None } else { Some(v.clamp(100, 120_000)) });
     let tags = body.tags.unwrap_or_default().trim().chars().take(200).collect::<String>();
 
-    let record = match state.db.insert_backend(
+    let record = match state.db.insert_backend_with_adapter(
         &name,
         &url,
         &encrypted,
@@ -1719,6 +1583,7 @@ pub async fn create_backend_handler(
         timeout_ms,
         &tags,
         "manual",
+        adapter.as_str(),
     ) {
         Ok(r) => r,
         Err(e) => {
@@ -1778,6 +1643,12 @@ pub async fn update_backend_handler(
         match validate_backend_url(&raw_url) {
             Ok(u) => record.url = u,
             Err(e) => return err_response(StatusCode::BAD_REQUEST, &e),
+        }
+    }
+    if let Some(raw_adapter) = body.adapter.as_deref() {
+        match parse_backend_adapter(Some(raw_adapter)) {
+            Ok(adapter) => record.adapter = adapter.as_str().to_string(),
+            Err(message) => return err_response(StatusCode::BAD_REQUEST, &message),
         }
     }
     if let Some(token) = body.token {
@@ -1893,7 +1764,8 @@ pub async fn probe_backend_handler(
     let Some(backend) = state.pool.backend_by_id(id) else {
         return err_response(StatusCode::NOT_FOUND, "后端不存在");
     };
-    let outcome = probe_backend(&state.http, &backend).await;
+    let http = state.http.current();
+    let outcome = probe_backend(&http, &backend).await;
     state.pool.record_probe(id, outcome.clone());
     let view = backend_view_by_id(&state, id);
     match outcome {
@@ -1985,109 +1857,6 @@ pub async fn purge_cache_handler(State(state): State<AppState>, headers: HeaderM
     Json(json!({ "ok": true, "purged": purged })).into_response()
 }
 
-pub async fn export_audit_logs_handler(
-    State(state): State<AppState>,
-    headers: HeaderMap,
-    Query(q): Query<HashMap<String, String>>,
-) -> Response {
-    if let Some(r) = require_auth(&headers, &state) {
-        return r;
-    }
-    let format = q
-        .get("format")
-        .map(|value| value.trim().to_lowercase())
-        .unwrap_or_else(|| "json".into());
-    let is_csv = format == "csv";
-    let db = state.db.clone();
-    let (tx, rx) = tokio::sync::mpsc::channel::<Result<Bytes, std::convert::Infallible>>(8);
-    tokio::task::spawn_blocking(move || {
-        let send = |data: String| tx.blocking_send(Ok(Bytes::from(data))).is_ok();
-        if is_csv {
-            if !send(String::from("ts,actor,ip,action,target,detail\n")) {
-                return;
-            }
-        } else if !send(String::from("[\n")) {
-            return;
-        }
-        let mut page = 1_i64;
-        let mut sent = 0_i64;
-        let mut emitted = 0_i64;
-        let mut total = 0_i64;
-        loop {
-            let res = match db.list_audit(page, 200) {
-                Ok(res) => res,
-                Err(_) => break,
-            };
-            if page == 1 {
-                total = res.total;
-            }
-            let fetched = res.items.len();
-            if fetched == 0 {
-                break;
-            }
-            let mut chunk = String::new();
-            for item in &res.items {
-                if is_csv {
-                    chunk.push_str(&item.ts.to_string());
-                    chunk.push(',');
-                    for (index, field) in [
-                        item.actor.as_str(),
-                        item.ip.as_str(),
-                        item.action.as_str(),
-                        item.target.as_str(),
-                        item.detail.as_str(),
-                    ]
-                    .iter()
-                    .enumerate()
-                    {
-                        if index > 0 {
-                            chunk.push(',');
-                        }
-                        chunk.push_str(&csv_cell(field));
-                    }
-                    chunk.push('\n');
-                } else {
-                    if emitted > 0 {
-                        chunk.push(',');
-                    }
-                    if let Ok(encoded) = serde_json::to_string(item) {
-                        chunk.push_str(&encoded);
-                    }
-                    chunk.push('\n');
-                    emitted += 1;
-                }
-            }
-            if !chunk.is_empty() && !send(chunk) {
-                return;
-            }
-            sent += fetched as i64;
-            if fetched < 200 || sent >= total {
-                break;
-            }
-            page += 1;
-        }
-        if !is_csv {
-            let _ = send(String::from("\n]\n"));
-        }
-    });
-    let stream = ReceiverStream::new(rx);
-    let (content_type, disposition) = if is_csv {
-        ("text/csv; charset=utf-8", "attachment; filename=\"subgate-audit.csv\"")
-    } else {
-        (
-            "application/json; charset=utf-8",
-            "attachment; filename=\"subgate-audit.json\"",
-        )
-    };
-    Response::builder()
-        .status(StatusCode::OK)
-        .header(header::CONTENT_TYPE, content_type)
-        .header(header::CONTENT_DISPOSITION, disposition)
-        .header(header::CACHE_CONTROL, "no-store")
-        .body(Body::from_stream(stream))
-        .unwrap()
-}
-
 pub async fn list_audit_handler(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -2102,81 +1871,6 @@ pub async fn list_audit_handler(
         Ok(res) => Json(res).into_response(),
         Err(e) => err_response(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
     }
-}
-
-pub async fn export_subscriptions_handler(
-    State(state): State<AppState>,
-    headers: HeaderMap,
-    Query(q): Query<HashMap<String, String>>,
-) -> Response {
-    if let Some(r) = require_auth(&headers, &state) {
-        return r;
-    }
-    let format = q
-        .get("format")
-        .map(|value| value.trim().to_lowercase())
-        .unwrap_or_else(|| "json".into());
-    let hours = q
-        .get("hours")
-        .and_then(|value| value.parse::<i64>().ok())
-        .unwrap_or(24 * 30)
-        .clamp(1, 24 * 365);
-    let limit = q
-        .get("limit")
-        .and_then(|value| value.parse::<i64>().ok())
-        .unwrap_or(500)
-        .clamp(1, 500);
-    let db = state.db.clone();
-    let items = match tokio::task::spawn_blocking(move || db.list_subscriptions(hours, limit)).await {
-        Ok(Ok(items)) => items,
-        Ok(Err(e)) => return err_response(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
-        Err(_) => return err_response(StatusCode::INTERNAL_SERVER_ERROR, "订阅统计查询失败"),
-    };
-    if format == "csv" {
-        let mut out = String::from(
-            "key,sub_id,sub_urls,domains,requests,first_seen,last_seen,latest_log_id\n",
-        );
-        for item in &items {
-            let fields = [
-                item.key.clone(),
-                item.sub_id.clone(),
-                item.sub_urls.join(" | "),
-                item.domains.join(" | "),
-                item.requests.to_string(),
-                item.first_seen.to_string(),
-                item.last_seen.to_string(),
-                item.latest_log_id.to_string(),
-            ];
-            for (index, field) in fields.iter().enumerate() {
-                if index > 0 {
-                    out.push(',');
-                }
-                out.push_str(&csv_cell(field));
-            }
-            out.push('\n');
-        }
-        return Response::builder()
-            .status(StatusCode::OK)
-            .header(header::CONTENT_TYPE, "text/csv; charset=utf-8")
-            .header(
-                header::CONTENT_DISPOSITION,
-                "attachment; filename=\"subgate-subscriptions.csv\"",
-            )
-            .header(header::CACHE_CONTROL, "no-store")
-            .body(Body::from(out))
-            .unwrap();
-    }
-    let body = serde_json::to_vec(&items).unwrap_or_else(|_| b"[]".to_vec());
-    Response::builder()
-        .status(StatusCode::OK)
-        .header(header::CONTENT_TYPE, "application/json; charset=utf-8")
-        .header(
-            header::CONTENT_DISPOSITION,
-            "attachment; filename=\"subgate-subscriptions.json\"",
-        )
-        .header(header::CACHE_CONTROL, "no-store")
-        .body(Body::from(body))
-        .unwrap()
 }
 
 pub async fn list_subscriptions_handler(
@@ -2230,13 +1924,22 @@ pub async fn export_config_handler(
         })
         .collect();
     let blacklist = state.db.list_blacklist(None, true).unwrap_or_default();
+    let mut settings_value =
+        serde_json::to_value(state.get_settings().as_ref()).unwrap_or_else(|_| json!({}));
+    if !include_secrets
+        && let Some(obj) = settings_value.as_object_mut()
+        && let Some(raw) = obj.get("proxyUrl").and_then(serde_json::Value::as_str)
+    {
+        let redacted = crate::net_proxy::redact_proxy_credentials(raw);
+        obj.insert("proxyUrl".into(), json!(redacted));
+    }
     let mut payload = json!({
         "version": 1,
         "exportedAt": now_ms(),
         "includeSecrets": include_secrets,
         "backends": backends,
         "routing": state.pool.routing().as_ref(),
-        "settings": state.get_settings().as_ref(),
+        "settings": settings_value,
         "blacklist": blacklist,
     });
     if include_secrets && let Some(obj) = payload.as_object_mut() {
@@ -2381,11 +2084,36 @@ pub async fn import_config_handler(
                     }
                     Err(msg) => return err_response(StatusCode::BAD_REQUEST, &msg),
                 }
-                settings.remote_configs =
-                    match normalize_remote_configs(std::mem::take(&mut settings.remote_configs)) {
-                        Ok(items) => items,
+                settings.proxy_mode =
+                    match crate::net_proxy::normalize_proxy_mode(&settings.proxy_mode) {
+                        Ok(mode) => mode,
                         Err(msg) => return err_response(StatusCode::BAD_REQUEST, &msg),
                     };
+                match crate::net_proxy::normalize_proxy_settings(
+                    &settings.proxy_mode,
+                    &settings.proxy_url,
+                    &settings.proxy_bypass,
+                ) {
+                    Ok((url, bypass)) => {
+                        settings.proxy_url = url;
+                        settings.proxy_bypass = bypass;
+                    }
+                    Err(msg) => return err_response(StatusCode::BAD_REQUEST, &msg),
+                }
+                settings.dynamic_rules =
+                    match crate::rule_center::normalize_dynamic_rules(std::mem::take(
+                        &mut settings.dynamic_rules,
+                    )) {
+                        Ok(rules) => rules,
+                        Err(msg) => return err_response(StatusCode::BAD_REQUEST, &msg),
+                    };
+                settings.remote_configs = match crate::models::normalize_remote_configs_with_rules(
+                    std::mem::take(&mut settings.remote_configs),
+                    &settings.dynamic_rules,
+                ) {
+                    Ok(items) => items,
+                    Err(msg) => return err_response(StatusCode::BAD_REQUEST, &msg),
+                };
                 settings.remote_config_tag_palette = match normalize_remote_config_tag_palette(
                     std::mem::take(&mut settings.remote_config_tag_palette),
                 ) {
@@ -2438,7 +2166,7 @@ pub async fn import_config_handler(
         match serde_json::from_value::<AlertSettings>(value.clone()) {
             Ok(settings) => {
                 let settings = settings.normalized();
-                match settings.validate() {
+                match settings.validate_with_policy(state.outbound.policy()) {
                     Ok(()) => Some(settings),
                     Err(msg) => {
                         return err_response(
@@ -2551,7 +2279,7 @@ pub async fn save_alert_settings_handler(
         cooldown_sec,
     }
     .normalized();
-    if let Err(message) = settings.validate() {
+    if let Err(message) = settings.validate_with_policy(state.outbound.policy()) {
         return err_response(StatusCode::BAD_REQUEST, &message);
     }
     let enabled = settings.is_enabled();
@@ -2656,6 +2384,46 @@ pub async fn metrics(State(state): State<AppState>, headers: HeaderMap) -> Respo
         "subgate_empty_nodes_retries_total {}",
         m.empty_nodes_retries_total.load(Ordering::Relaxed)
     );
+    let _ = writeln!(
+        out,
+        "subgate_region_policy_applied_total {}",
+        m.region_policy_applied_total.load(Ordering::Relaxed)
+    );
+    let _ = writeln!(
+        out,
+        "subgate_region_policy_errors_total {}",
+        m.region_policy_errors_total.load(Ordering::Relaxed)
+    );
+    let _ = writeln!(
+        out,
+        "subgate_region_policy_groups_created_total {}",
+        m.region_policy_groups_created_total.load(Ordering::Relaxed)
+    );
+    let _ = writeln!(
+        out,
+        "subgate_region_policy_conflicts_total {}",
+        m.region_policy_conflicts_total.load(Ordering::Relaxed)
+    );
+    let _ = writeln!(
+        out,
+        "subgate_region_policy_unmatched_total {}",
+        m.region_policy_unmatched_total.load(Ordering::Relaxed)
+    );
+    let _ = writeln!(
+        out,
+        "subgate_region_geo_lookups_total {}",
+        m.region_geo_lookups_total.load(Ordering::Relaxed)
+    );
+    let _ = writeln!(
+        out,
+        "subgate_region_geo_cache_hits_total {}",
+        m.region_geo_cache_hits_total.load(Ordering::Relaxed)
+    );
+    let _ = writeln!(
+        out,
+        "subgate_region_geo_timeouts_total {}",
+        m.region_geo_timeouts_total.load(Ordering::Relaxed)
+    );
     let _ = writeln!(out, "# HELP subgate_requests_latency_ms Guarded request latency in milliseconds.");
     let _ = writeln!(out, "# TYPE subgate_requests_latency_ms histogram");
     const LATENCY_BOUNDS_MS: [u64; 8] = [50, 100, 250, 500, 1000, 2500, 5000, 10000];
@@ -2753,4 +2521,50 @@ pub async fn metrics(State(state): State<AppState>, headers: HeaderMap) -> Respo
         out,
     )
         .into_response()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{metrics_label, sanitize_brand_icon, sanitize_brand_name};
+
+    #[test]
+    fn prometheus_labels_escape_special_characters() {
+        assert_eq!(
+            metrics_label("a\\b\n\"c\r"),
+            "a\\\\b\\n\\\"c\\r"
+        );
+    }
+
+    #[test]
+    fn brand_name_and_icon_are_sanitized() {
+        assert_eq!(sanitize_brand_name(""), "Subgate");
+        assert_eq!(sanitize_brand_name("  My\nPanel  "), "MyPanel");
+        assert_eq!(sanitize_brand_name(&"a".repeat(40)).chars().count(), 32);
+        assert_eq!(sanitize_brand_icon("").unwrap(), "");
+        assert_eq!(
+            sanitize_brand_icon("data:image/png;base64,AAAA").unwrap(),
+            "data:image/png;base64,AAAA"
+        );
+        assert_eq!(
+            sanitize_brand_icon("data:image/x-icon;base64,AAAA").unwrap(),
+            "data:image/x-icon;base64,AAAA"
+        );
+        assert_eq!(
+            sanitize_brand_icon("data:image/vnd.microsoft.icon;base64,AAAA").unwrap(),
+            "data:image/vnd.microsoft.icon;base64,AAAA"
+        );
+        assert_eq!(
+            sanitize_brand_icon("data:image/gif;base64,AAAA").unwrap(),
+            "data:image/gif;base64,AAAA"
+        );
+        assert_eq!(
+            sanitize_brand_icon("data:image/avif;base64,AAAA").unwrap(),
+            "data:image/avif;base64,AAAA"
+        );
+        assert!(sanitize_brand_icon("http://example.com/a.png").is_err());
+        assert!(sanitize_brand_icon("data:image/png;base64,<script>").is_err());
+        assert!(
+            sanitize_brand_icon(&format!("data:image/png;base64,{}", "A".repeat(300_001))).is_err()
+        );
+    }
 }

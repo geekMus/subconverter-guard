@@ -1,0 +1,58 @@
+{
+  "fallback_group_name": "🌐 其他节点",
+  "region_group_template": {
+    "type": "url-test",
+    "url": "http://www.gstatic.com/generate_204",
+    "interval": 300,
+    "tolerance": 50
+  },
+  "selector_modes": {
+    "all": [
+      "🚀 节点选择",
+      "📲 电报消息",
+      "🤖 OpenAi",
+      "📹 油管视频",
+      "🎥 奈飞视频",
+      "🌍 国外媒体",
+      "📢 谷歌FCM",
+      "Ⓜ️ 微软Bing",
+      "Ⓜ️ 微软云盘",
+      "Ⓜ️ 微软服务",
+      "🍎 苹果服务",
+      "🎮 游戏平台",
+      "🐟 漏网之鱼"
+    ],
+    "regions": [
+      "♻️ 自动选择"
+    ],
+    "append": [
+      "🌏 国内媒体"
+    ],
+    "keep": [],
+    "none": [
+      "☑️ 手动切换",
+      "📶 官方优选",
+      "🎶 网易音乐",
+      "🎯 全球直连",
+      "🛑 广告拦截",
+      "🍃 应用净化",
+      "☁️ CloudFlareCDN"
+    ],
+    "preferred": {
+      "📺 巴哈姆特": [
+        "TW"
+      ],
+      "📺 哔哩哔哩": [
+        "TW",
+        "HK"
+      ]
+    }
+  },
+  "tail_markers": [
+    "📶 官方优选",
+    "☑️ 手动切换",
+    "REJECT",
+    "PASS"
+  ],
+  "group_name_format": "{flag} {name}节点"
+}

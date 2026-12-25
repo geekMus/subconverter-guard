@@ -110,6 +110,7 @@ function editPalette() {
     :show-arrow="false"
     :offset="8"
     popper-class="st-tag-color-popper"
+    transition="el-zoom-in-top"
   >
     <template #reference>
       <button
@@ -196,18 +197,19 @@ function editPalette() {
   display: inline-flex;
   flex: none;
   align-items: center;
-  justify-content: center;
-  gap: 2px;
-  width: 34px;
-  height: 34px;
-  padding: 0;
+  justify-content: space-between;
+  gap: 5px;
+  width: 54px;
+  height: 36px;
+  padding: 0 8px 0 9px;
   border: 1px solid var(--st-line);
-  border-radius: 8px;
+  border-radius: 9px;
   background: var(--st-bg);
   color: var(--st-ink-3);
   cursor: pointer;
   transition:
     border-color 120ms var(--st-ease),
+    background-color 120ms var(--st-ease),
     box-shadow 120ms var(--st-ease);
 }
 
@@ -218,18 +220,21 @@ function editPalette() {
 
 .st-tag-color-trigger__dot {
   display: block;
-  width: 16px;
-  height: 16px;
-  border-radius: 5px;
+  flex: none;
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
   background: var(--swatch-color);
-  box-shadow: inset 0 0 0 1px rgba(15, 23, 42, 0.14);
+  box-shadow:
+    inset 0 0 0 1px rgba(15, 23, 42, 0.16),
+    0 1px 2px rgba(15, 23, 42, 0.08);
 }
 
 .st-tag-color-trigger__caret {
   flex: none;
-  width: 11px;
-  height: 11px;
-  opacity: 0.78;
+  width: 12px;
+  height: 12px;
+  opacity: 0.72;
 }
 
 .st-tag-color-pop {
@@ -421,8 +426,10 @@ function editPalette() {
 }
 
 @media (hover: hover) and (pointer: fine) {
-  .st-tag-color-trigger:hover {
+  .st-tag-color-trigger:hover,
+  .st-tag-color-trigger[aria-expanded="true"] {
     border-color: var(--st-line-2);
+    background: var(--st-bg-soft);
   }
 
   .st-tag-color-swatch:hover {
@@ -442,23 +449,25 @@ function editPalette() {
 
 @media (max-width: 1023px) {
   .st-tag-color-trigger {
-    width: 36px;
+    width: 54px;
     height: 36px;
   }
 }
 
 @media (max-width: 639px) {
   .st-tag-color-trigger {
-    width: 40px;
+    width: 56px;
     height: 40px;
+    padding: 0 9px 0 10px;
   }
   .st-tag-color-trigger__dot {
-    width: 18px;
-    height: 18px;
+    width: 22px;
+    height: 22px;
+    border-radius: 7px;
   }
   .st-tag-color-trigger__caret {
-    width: 12px;
-    height: 12px;
+    width: 13px;
+    height: 13px;
   }
 }
 

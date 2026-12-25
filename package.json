@@ -31,6 +31,7 @@
     "@fontsource-variable/jetbrains-mono": "^5.3.1",
     "@fontsource-variable/space-grotesk": "^5.3.1",
     "element-plus": "^2.14.10",
+    "figlet": "^1.13.2",
     "lucide-vue-next": "^1.0.0",
     "vue": "^3.5.48"
   },

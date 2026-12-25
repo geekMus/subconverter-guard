@@ -115,7 +115,8 @@ async fn fetch_ghcr_tags(client: &reqwest::Client) -> Result<Vec<String>, String
 
 pub async fn fetch_version_check(state: &AppState) -> Value {
     let current = env!("SUBGATE_VERSION").to_string();
-    match fetch_ghcr_tags(&state.http).await {
+    let http = state.http.current();
+    match fetch_ghcr_tags(&http).await {
         Ok(tags) => {
             let latest = latest_release_tag(&tags);
             if latest.is_none() {

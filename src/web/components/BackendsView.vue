@@ -54,7 +54,7 @@ const STRATEGY_OPTIONS = computed(() => [
 ]);
 const STICKY_KEY_OPTIONS = computed(() => [
   { value: "sub_id", label: t("订阅 ID") },
-  { value: "url", label: t("订阅地址") },
+  { value: "url", label: t("订阅链接") },
   { value: "ip", label: t("客户端 IP") },
 ]);
 const showRouting = ref(false);
@@ -1191,7 +1191,7 @@ async function confirmDelete() {
     </section>
 
     <!-- Backend cards -->
-    <div v-if="backends.length > 0" class="st-auto-grid">
+    <div v-if="backends.length > 0" class="st-auto-grid st-backends-grid">
       <div v-for="b in backends" :key="b.id" class="st-card st-backend-card st-zone-card st-zone-card--teal flex flex-col p-4">
         <div class="flex items-start gap-2.5">
           <span class="st-head-icon st-head-icon--teal mt-2"><Server class="h-3.5 w-3.5" /></span>
@@ -1375,7 +1375,7 @@ async function confirmDelete() {
               </p>
               <UiButton class="mt-3" variant="quiet" size="sm" @click="goManageConverters">
                 <Server class="h-3.5 w-3.5" />
-                {{ t("前往转换器页安装") }}
+                {{ t("前往托管转换器页安装") }}
               </UiButton>
             </div>
             <template v-else>
@@ -1548,7 +1548,7 @@ async function confirmDelete() {
               class="mt-2 h-7 px-2.5"
               @click="goManageConverters"
             >
-              {{ t("前往转换器页管理实例") }}
+              {{ t("前往托管转换器页管理实例") }}
             </UiButton>
           </div>
           <div class="sm:col-span-2">

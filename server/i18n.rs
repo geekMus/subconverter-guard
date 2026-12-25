@@ -200,7 +200,7 @@ fn localize_json_value(
     node: &mut Value,
     field_name: Option<&str>,
     container_name: Option<&str>,
-) {
+) -> bool {
     match node {
         Value::String(text) => {
             let message_key = field_name.is_some_and(|key| MESSAGE_KEYS.contains(&key));
@@ -213,22 +213,28 @@ fn localize_json_value(
                 let localized = localize(text);
                 if localized != *text {
                     *text = localized;
+                    return true;
                 }
             }
+            false
         }
         Value::Array(items) => {
             let next_container = field_name.or(container_name);
+            let mut changed = false;
             for item in items {
-                localize_json_value(item, None, next_container);
+                changed |= localize_json_value(item, None, next_container);
             }
+            changed
         }
         Value::Object(map) => {
             let object_container = container_name.or(field_name);
+            let mut changed = false;
             for (key, value) in map.iter_mut() {
-                localize_json_value(value, Some(key.as_str()), object_container);
+                changed |= localize_json_value(value, Some(key.as_str()), object_container);
             }
+            changed
         }
-        _ => {}
+        _ => false,
     }
 }
 
@@ -260,7 +266,9 @@ async fn localize_json_body(response: Response, path: &str) -> Response {
     let Ok(mut value) = serde_json::from_slice::<Value>(&bytes) else {
         return Response::from_parts(parts, Body::from(bytes));
     };
-    localize_json_value(&mut value, None, None);
+    if !localize_json_value(&mut value, None, None) {
+        return Response::from_parts(parts, Body::from(bytes));
+    }
     let Ok(payload) = serde_json::to_vec(&value) else {
         return Response::from_parts(parts, Body::from(bytes));
     };
@@ -312,12 +320,16 @@ mod tests {
                 "Too many failed authentication attempts. Try again in 30 seconds."
             );
             assert_eq!(
-                localize("远程配置第 2 项：请填写配置名称"),
-                "Remote configuration item 2: enter a configuration name"
+                localize("规则配置第 2 项：请填写规则配置名称"),
+                "Rule config item 2: enter a rule config name"
             );
             assert_eq!(
                 localize("blacklist 条目无效：IP 地址格式不正确"),
                 "Invalid blacklist entry: Invalid IP address format"
+            );
+            assert_eq!(
+                localize("还原后仍残留假值标记 sgm-abc123（第 2 行第 11 列）"),
+                "Placeholder marker sgm-abc123 remains after restore (line 2, column 11)"
             );
             assert_eq!(localize("Untouched English text"), "Untouched English text");
         });

@@ -9,12 +9,14 @@ import {
   Monitor,
   Moon,
   RefreshCw,
+  ScanSearch,
   Scissors,
   SlidersHorizontal,
   Sun,
 } from "lucide-vue-next";
 import { ElMessage } from "element-plus/es/components/message/index";
-import { computed, nextTick, onMounted, reactive, ref, watch } from "vue";
+import { computed, defineAsyncComponent, defineComponent, h, nextTick, onMounted, reactive, ref, watch } from "vue";
+import type { ComponentPublicInstance } from "vue";
 import { tagStyle } from "../shared/remoteConfig";
 import type { RemoteConfigGroup, RemoteConfigTag } from "../shared/types";
 import defaultBrandIcon from "../web/assets/brand-mark.svg";
@@ -22,6 +24,7 @@ import { copyToClipboard } from "../web/clipboard";
 import { useCopyFeedback } from "../web/composables/useCopyFeedback";
 import { installProjectAttribution } from "../web/project";
 import LocaleToggle from "../web/components/ui/LocaleToggle.vue";
+import TabPanelTransition from "../web/components/ui/TabPanelTransition.vue";
 import { getRequestedThemePreference, setThemePreference, themePreference } from "../web/theme";
 import PubHelp from "./PubHelp.vue";
 import PubTextarea from "./PubTextarea.vue";
@@ -35,11 +38,28 @@ import {
   type ConverterForm,
 } from "./converter";
 
+const RuleInspectSection = defineAsyncComponent({
+  loader: () => import("./RuleInspectSection.vue"),
+  loadingComponent: defineComponent({
+    name: "PubRuleInspectLoading",
+    render() {
+      return h("div", { class: "pub-inspect-placeholder", role: "status" }, [
+        h("span", { class: "pub-inspect-placeholder__dot", "aria-hidden": "true" }),
+        h("span", t("正在加载规则检验...")),
+      ]);
+    },
+  }),
+  delay: 0,
+});
+
 interface PublicConfig {
   brandName: string;
   brandIcon: string;
+  convertEnabled: boolean;
   shortLink: {
     enabled: boolean;
+    serviceEnabled: boolean;
+    disabledReason: "" | "short_link_disabled" | "convert_disabled";
     defaultTtlDays: number;
     slidingRenewal: boolean;
   };
@@ -93,13 +113,24 @@ const DEFAULT_FORM_VALUES = createDefaultForm();
 const config = reactive<PublicConfig>({
   brandName: "Subgate",
   brandIcon: "",
-  shortLink: { enabled: true, defaultTtlDays: 90, slidingRenewal: true },
+  convertEnabled: true,
+  shortLink: {
+    enabled: true,
+    serviceEnabled: true,
+    disabledReason: "",
+    defaultTtlDays: 90,
+    slidingRenewal: true,
+  },
 });
 const form = reactive<ConverterForm>(createDefaultForm());
 const remoteConfigGroups = ref<RemoteConfigGroup[]>([]);
 const defaultRemoteConfig = ref("");
 const errors = reactive<Record<string, string>>({});
+const activeFeature = ref<"convert" | "inspect">("convert");
+const featureTabConvert = ref<HTMLButtonElement | null>(null);
+const featureTabInspect = ref<HTMLButtonElement | null>(null);
 const advancedOpen = ref(false);
+const resetConfirmOpen = ref(false);
 const serviceVersion = ref("");
 const versionProvider = ref("");
 const currentYear = new Date().getFullYear();
@@ -121,6 +152,8 @@ type PubSelectControl = {
 };
 const targetSelectRef = ref<PubSelectControl | null>(null);
 const remoteSelectRef = ref<PubSelectControl | null>(null);
+const resetTriggerRef = ref<ComponentPublicInstance | null>(null);
+const resetCancelRef = ref<ComponentPublicInstance | null>(null);
 const targetMenuOpen = ref(false);
 const remoteMenuOpen = ref(false);
 let targetPointerStartedOnClear = false;
@@ -247,6 +280,18 @@ const advancedActiveCount = computed(() => {
   }
   return count;
 });
+const isDefaultForm = computed(() => {
+  if (form.sourceSubUrl.trim()) return false;
+  if (form.targetKey !== DEFAULT_FORM_VALUES.targetKey) return false;
+  if ((form.remoteConfig ?? "").trim() !== defaultRemoteConfig.value.trim()) return false;
+  for (const key of ADVANCED_TEXT_FIELDS) {
+    if (form[key].trim()) return false;
+  }
+  for (const key of ADVANCED_FLAG_FIELDS) {
+    if (form[key] !== DEFAULT_FORM_VALUES[key]) return false;
+  }
+  return true;
+});
 const longStale = computed(
   () => Boolean(longPath.value) && longPath.value !== buildSubPath(form),
 );
@@ -260,15 +305,84 @@ const shortRenewalHint = computed(() => {
     : t("固定 {days} 天，不自动续期", { days });
 });
 const outputReady = computed(() => Boolean(longUrl.value || shortUrl.value));
+const canReset = computed(
+  () =>
+    !isDefaultForm.value ||
+    outputReady.value ||
+    Boolean(shortError.value) ||
+    Object.keys(errors).length > 0,
+);
+const shortLinkAvailable = computed(
+  () => config.convertEnabled && config.shortLink.enabled,
+);
+const convertBlockedReason = computed(() =>
+  config.convertEnabled ? "" : t("订阅转换接口已关闭，暂不可生成订阅链接"),
+);
+const shortLinkBlockedReason = computed(() => {
+  if (shortLinkAvailable.value) return "";
+  if (config.shortLink.disabledReason === "convert_disabled") {
+    return t("订阅转换接口已关闭，短链服务暂不可用");
+  }
+  return t("短链服务已关闭");
+});
+const serviceNotice = computed(() => {
+  if (!config.convertEnabled) {
+    return config.shortLink.serviceEnabled
+      ? t("订阅转换接口已关闭，暂时无法生成订阅链接与短链。")
+      : t("订阅转换接口与短链服务均已关闭，暂时无法生成订阅链接与短链。");
+  }
+  if (!config.shortLink.enabled) {
+    return t("短链服务已关闭，仅可生成订阅链接。");
+  }
+  return "";
+});
+const shortPlaceholder = computed(() =>
+  shortLinkAvailable.value ? t("生成后显示") : shortLinkBlockedReason.value,
+);
+const longPlaceholder = computed(() => {
+  if (!config.convertEnabled) return t("订阅转换接口已关闭");
+  return shortUrl.value ? t("仅生成短链时不展示完整订阅链接") : t("生成后显示");
+});
 
 function notify(message: string, tone: ToastTone = "ok") {
   ElMessage({
     message,
     type: tone === "err" ? "error" : "success",
-    duration: 2400,
+    duration: tone === "err" ? 5000 : 3200,
     grouping: true,
-    showClose: false,
+    showClose: true,
+    customClass: "st-el-message",
   });
+}
+
+function switchFeature(next: "convert" | "inspect") {
+  activeFeature.value = next;
+}
+
+function onFeatureTabsKeydown(event: KeyboardEvent) {
+  let next: "convert" | "inspect";
+  switch (event.key) {
+    case "ArrowRight":
+    case "ArrowDown":
+      next = activeFeature.value === "convert" ? "inspect" : "convert";
+      break;
+    case "ArrowLeft":
+    case "ArrowUp":
+      next = activeFeature.value === "inspect" ? "convert" : "inspect";
+      break;
+    case "Home":
+      next = "convert";
+      break;
+    case "End":
+      next = "inspect";
+      break;
+    default:
+      return;
+  }
+  event.preventDefault();
+  activeFeature.value = next;
+  const tab = next === "convert" ? featureTabConvert.value : featureTabInspect.value;
+  tab?.focus();
 }
 
 function clearErrors() {
@@ -300,6 +414,29 @@ function resetForm() {
   notify(t("已重置为默认参数"));
 }
 
+function focusResetControl(control: ComponentPublicInstance | null) {
+  const el = control?.$el;
+  if (el instanceof HTMLElement) el.focus({ preventScroll: true });
+}
+
+function focusResetCancel() {
+  focusResetControl(resetCancelRef.value);
+}
+
+function cancelResetConfirm() {
+  resetConfirmOpen.value = false;
+  void nextTick(() => focusResetControl(resetTriggerRef.value));
+}
+
+function confirmReset() {
+  resetConfirmOpen.value = false;
+  resetForm();
+}
+
+watch(canReset, (value) => {
+  if (!value) resetConfirmOpen.value = false;
+});
+
 function ensureValid(): boolean {
   clearErrors();
   const next = validateConverterForm(form);
@@ -327,6 +464,10 @@ async function copyText(text: string, label: string, key: string) {
 }
 
 async function generateLong() {
+  if (!config.convertEnabled) {
+    notify(t("订阅转换接口已关闭，无法生成订阅链接"), "err");
+    return;
+  }
   if (!ensureValid()) return;
   const path = buildSubPath(form);
   longPath.value = path;
@@ -342,8 +483,8 @@ async function generateLong() {
 
 async function generateShort() {
   if (creatingShort.value) return;
-  if (!config.shortLink.enabled) {
-    notify(t("短链功能已关闭，无法生成"), "err");
+  if (!shortLinkAvailable.value) {
+    notify(shortLinkBlockedReason.value || t("短链功能已关闭，无法生成"), "err");
     return;
   }
   if (!ensureValid()) return;
@@ -372,23 +513,24 @@ async function generateShort() {
       throw new Error(
         typeof data.error === "string"
           ? data.error
-          : t("短链接生成失败（{status}）", { status: res.status }),
+          : t("短链生成失败（{status}）", { status: res.status }),
       );
     }
     if (typeof data.path !== "string" || !data.path.startsWith("/d/")) {
-      throw new Error(t("短链接生成失败，请稍后重试"));
+      throw new Error(t("短链生成失败，请稍后重试"));
     }
     const reused = data.reused === true;
-    longPath.value = path;
-    longUrl.value = `${origin}${path}`;
+    longPath.value = "";
+    longUrl.value = "";
+    clearCopyFeedback();
     shortPath.value = path;
     shortUrl.value = `${origin}${data.path}`;
     shortExpiresAt.value = typeof data.expiresAt === "number" ? data.expiresAt : null;
     shortTtlDays.value =
       typeof data.ttlDays === "number" ? data.ttlDays : config.shortLink.defaultTtlDays;
-    notify(reused ? t("已复用现有短链接") : t("短链接已生成"));
+    notify(reused ? t("已复用现有短链") : t("短链已生成"));
   } catch (error) {
-    shortError.value = error instanceof Error ? error.message : t("短链接生成失败，请稍后重试");
+    shortError.value = error instanceof Error ? error.message : t("短链生成失败，请稍后重试");
     notify(shortError.value, "err");
   } finally {
     creatingShort.value = false;
@@ -396,7 +538,11 @@ async function generateShort() {
 }
 
 async function generateRecommended() {
-  if (config.shortLink.enabled) {
+  if (!config.convertEnabled) {
+    notify(t("订阅转换接口已关闭，无法生成订阅链接"), "err");
+    return;
+  }
+  if (shortLinkAvailable.value) {
     await generateShort();
   } else {
     await generateLong();
@@ -505,9 +651,20 @@ onMounted(async () => {
       const data = (await res.json()) as Partial<PublicConfig>;
       if (typeof data.brandName === "string") config.brandName = data.brandName;
       if (typeof data.brandIcon === "string") config.brandIcon = data.brandIcon;
+      if (typeof data.convertEnabled === "boolean") config.convertEnabled = data.convertEnabled;
       if (data.shortLink && typeof data.shortLink === "object") {
         if (typeof data.shortLink.enabled === "boolean") {
           config.shortLink.enabled = data.shortLink.enabled;
+        }
+        if (typeof data.shortLink.serviceEnabled === "boolean") {
+          config.shortLink.serviceEnabled = data.shortLink.serviceEnabled;
+        }
+        if (
+          data.shortLink.disabledReason === "" ||
+          data.shortLink.disabledReason === "short_link_disabled" ||
+          data.shortLink.disabledReason === "convert_disabled"
+        ) {
+          config.shortLink.disabledReason = data.shortLink.disabledReason;
         }
         if (typeof data.shortLink.defaultTtlDays === "number") {
           config.shortLink.defaultTtlDays = data.shortLink.defaultTtlDays;
@@ -562,7 +719,6 @@ onMounted(async () => {
           <span class="pub-brand-name">{{ brandName }}</span>
         </a>
         <div class="pub-topbar-actions">
-          <el-button link class="pub-reset-btn" :icon="RefreshCw" @click="resetForm">{{ t("重置") }}</el-button>
           <LocaleToggle />
           <el-button
             class="pub-theme-btn"
@@ -576,10 +732,105 @@ onMounted(async () => {
         </div>
       </header>
 
-      <main class="pub-workspace">
+      <nav
+        class="pub-feature-switch"
+        role="tablist"
+        :aria-label="t('功能切换')"
+        @keydown="onFeatureTabsKeydown"
+      >
+        <button
+          id="pub-tab-convert"
+          ref="featureTabConvert"
+          type="button"
+          role="tab"
+          class="pub-feature-tab"
+          :class="{ 'is-active': activeFeature === 'convert' }"
+          :aria-selected="activeFeature === 'convert'"
+          aria-controls="pub-panel-convert"
+          :tabindex="activeFeature === 'convert' ? 0 : -1"
+          @click="switchFeature('convert')"
+        >
+          <Scissors aria-hidden="true" />
+          <span>{{ t("订阅转换") }}</span>
+        </button>
+        <button
+          id="pub-tab-inspect"
+          ref="featureTabInspect"
+          type="button"
+          role="tab"
+          class="pub-feature-tab"
+          :class="{ 'is-active': activeFeature === 'inspect' }"
+          :aria-selected="activeFeature === 'inspect'"
+          aria-controls="pub-panel-inspect"
+          :tabindex="activeFeature === 'inspect' ? 0 : -1"
+          @click="switchFeature('inspect')"
+        >
+          <ScanSearch aria-hidden="true" />
+          <span>{{ t("规则检验") }}</span>
+        </button>
+      </nav>
+
+      <div class="pub-content">
+        <TabPanelTransition>
+        <main
+          v-if="activeFeature === 'convert'"
+          key="convert"
+          id="pub-panel-convert"
+          class="pub-workspace"
+          role="tabpanel"
+          aria-labelledby="pub-tab-convert"
+        >
         <el-card shadow="never" class="pub-card pub-form-card">
           <div class="pub-card-head">
-            <h2>{{ t("转换参数") }}</h2>
+            <h2>{{ t("订阅转换工具") }}</h2>
+            <el-popover
+              v-if="canReset"
+              v-model:visible="resetConfirmOpen"
+              trigger="click"
+              placement="bottom-end"
+              :width="300"
+              :hide-after="0"
+              :title="t('重置当前配置？')"
+              role="dialog"
+              popper-class="pub-reset-popper"
+              @after-enter="focusResetCancel"
+            >
+              <template #reference>
+                <el-button
+                  ref="resetTriggerRef"
+                  class="pub-reset-btn"
+                  :icon="RefreshCw"
+                  :title="t('重置为默认参数')"
+                  :aria-label="t('重置为默认参数')"
+                  native-type="button"
+                  @keydown.esc.stop="cancelResetConfirm"
+                >
+                  {{ t("重置") }}
+                </el-button>
+              </template>
+              <div class="pub-reset-confirm" @keydown.esc.stop.prevent="cancelResetConfirm">
+                <p class="pub-reset-confirm__desc">
+                  {{ t("将清空订阅链接，恢复默认生成类型与高级参数，并清除已生成的链接。") }}
+                </p>
+                <div class="pub-reset-confirm__actions">
+                  <el-button
+                    ref="resetCancelRef"
+                    class="pub-reset-confirm__cancel"
+                    native-type="button"
+                    @click="cancelResetConfirm"
+                  >
+                    {{ t("取消") }}
+                  </el-button>
+                  <el-button
+                    class="pub-reset-confirm__confirm"
+                    native-type="button"
+                    @click="confirmReset"
+                  >
+                    {{ t("确认重置") }}
+                  </el-button>
+                </div>
+              </div>
+            </el-popover>
           </div>
           <form class="pub-form" novalidate @submit.prevent="generateRecommended">
             <div class="pub-field pub-field--source">
@@ -674,7 +925,7 @@ onMounted(async () => {
               </div>
 
               <div class="pub-field">
-                <label class="pub-label" for="remote-config" @click.prevent>{{ t("远程配置") }}</label>
+                <label class="pub-label" for="remote-config" @click.prevent>{{ t("规则配置") }}</label>
                 <div
                   class="pub-select-host"
                   @click.capture="handleRemoteSelectClick"
@@ -693,7 +944,7 @@ onMounted(async () => {
                     popper-class="pub-select-popper pub-select-popper--remote"
                     :class="{ 'is-invalid': errors.remoteConfig, 'is-open': remoteMenuOpen }"
                     :aria-invalid="Boolean(errors.remoteConfig)"
-                    :placeholder="t('选择或输入配置地址')"
+                    :placeholder="t('选择或输入规则地址')"
                     @visible-change="remoteMenuOpen = $event"
                     @change="blurSelectAfterPick(remoteSelectRef)"
                   >
@@ -1081,14 +1332,17 @@ onMounted(async () => {
                 class="pub-main-btn pub-main-btn--primary"
                 :icon="Scissors"
                 :loading="creatingShort"
-                :disabled="!config.shortLink.enabled"
+                :disabled="!shortLinkAvailable"
+                :title="shortLinkBlockedReason || undefined"
               >
-                {{ creatingShort ? t("生成中…") : t("生成短链接") }}
+                {{ creatingShort ? t("生成中…") : t("生成短链") }}
               </el-button>
               <el-button
                 native-type="button"
                 class="pub-main-btn pub-main-btn--secondary"
                 :icon="Link2"
+                :disabled="!config.convertEnabled"
+                :title="convertBlockedReason || undefined"
                 @click="generateLong"
               >
                 {{ t("生成订阅链接") }}
@@ -1104,12 +1358,12 @@ onMounted(async () => {
             </div>
 
             <el-alert
-              v-if="!config.shortLink.enabled"
+              v-if="serviceNotice"
               class="pub-note"
               type="warning"
               :closable="false"
               show-icon
-              :title="t('短链功能已关闭')"
+              :title="serviceNotice"
             />
             <el-text v-if="shortError" type="danger" size="small" class="pub-error">{{ shortError }}</el-text>
           </form>
@@ -1131,7 +1385,7 @@ onMounted(async () => {
                     {{ t("订阅短链") }}
                     <span class="pub-recommend-badge">{{ t("推荐") }}</span>
                   </label>
-                  <span class="pub-output__note">{{ t("隐藏原始订阅地址") }}</span>
+                  <span class="pub-output__note">{{ t("隐藏原始订阅链接") }}</span>
                 </div>
                 <div class="pub-output__control">
                   <output
@@ -1140,14 +1394,14 @@ onMounted(async () => {
                     :class="{ 'is-placeholder': !shortUrl }"
                     :aria-label="t('订阅短链')"
                     spellcheck="false"
-                  >{{ shortUrl || (config.shortLink.enabled ? t("生成后显示") : t("短链功能已关闭")) }}</output>
+                  >{{ shortUrl || shortPlaceholder }}</output>
                   <el-button
                     class="pub-copy-btn"
                     :class="{ 'is-copied': isCopied('short') }"
                     :icon="isCopied('short') ? Check : Copy"
                     :disabled="!shortUrl"
                     :aria-label="isCopied('short') ? t('已复制订阅短链') : t('复制订阅短链')"
-                    @click="copyText(shortUrl, t('短链接'), 'short')"
+                    @click="copyText(shortUrl, t('订阅短链'), 'short')"
                   >
                     {{ isCopied("short") ? t("已复制") : t("复制") }}
                   </el-button>
@@ -1171,7 +1425,7 @@ onMounted(async () => {
                     :class="{ 'is-placeholder': !longUrl }"
                     :aria-label="t('订阅链接')"
                     spellcheck="false"
-                  >{{ longUrl || t("生成后显示") }}</output>
+                  >{{ longUrl || longPlaceholder }}</output>
                   <el-button
                     class="pub-copy-btn"
                     :class="{ 'is-copied': isCopied('long') }"
@@ -1190,7 +1444,20 @@ onMounted(async () => {
             </div>
           </el-card>
         </aside>
-      </main>
+        </main>
+
+        <section
+          v-else
+          key="inspect"
+          id="pub-panel-inspect"
+          class="pub-inspect-panel"
+          role="tabpanel"
+          aria-labelledby="pub-tab-inspect"
+        >
+          <RuleInspectSection @notify="notify" />
+        </section>
+        </TabPanelTransition>
+      </div>
 
       <footer v-if="versionProvider || serviceVersion" class="pub-footer" :aria-label="t('站点信息')">
         <span v-if="versionProvider" class="pub-footer__copyright">© {{ currentYear }} {{ versionProvider }}</span>
@@ -1223,7 +1490,7 @@ onMounted(async () => {
         {{ parseError }}
       </el-text>
       <el-text type="info" size="small" class="pub-hint">
-        {{ t("不支持解析") }} <code>/d/&lt;code&gt;</code> {{ t("短链，以免暴露原始订阅地址。") }}
+        {{ t("不支持解析") }} <code>/d/&lt;code&gt;</code> {{ t("短链，以免暴露原始订阅链接。") }}
       </el-text>
       <template #footer>
         <el-button @click="closeParse()">{{ t("取消") }}</el-button>

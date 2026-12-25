@@ -4,20 +4,30 @@ mod alert;
 mod app;
 mod assets;
 mod auth;
+mod backend_adapter;
+mod builtin_rules;
 mod cache;
 mod config;
 mod converters;
 mod db;
 mod geo;
 mod guard;
+#[cfg(test)]
+mod fuzz_tests;
 mod i18n;
 mod ip;
 mod models;
+mod net_guard;
+mod net_proxy;
+mod node_geo;
 mod node_mask;
 mod nodes;
 mod parser;
 mod proxy;
 mod region_groups;
+mod region_policy;
+mod regions;
+mod rule_center;
 mod short_links;
 mod upstream;
 mod version_check;
@@ -86,7 +96,7 @@ async fn main() {
     );
     if let Some(dev) = &dev_public_url {
         println!(
-            "[subgate] public converter page (dev proxy): {dev}/ui/ from http://{public_local}/"
+            "[subgate] public page (dev proxy): {dev}/ui/ from http://{public_local}/"
         );
     }
     println!("[subgate] backend pool: {backend_count} backend(s) configured");
