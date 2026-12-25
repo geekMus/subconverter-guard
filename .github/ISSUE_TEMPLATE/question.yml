@@ -24,4 +24,4 @@ body:
     id: environment
     attributes:
       label: 运行环境
-      description: 例如部署方式、架构（arm64）、操作系统与上游 subconverter 版本。
+      description: 例如部署方式、架构（amd64 / arm64）、操作系统与上游 subconverter 版本。
