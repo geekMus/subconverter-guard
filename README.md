@@ -59,7 +59,7 @@ Subgate 位于客户端与 subconverter 之间，负责鉴权前移、请求审�
 
 **GitHub Star 验证**
 
-- **Device Flow 授权**：后台「系统 → Star 验证」用 GitHub Device Flow 完成零 scope 授权，只需公开的 OAuth App Client ID，不需要 client secret 与回调地址；验证后可查看当前账号是否已为项目点亮 Star。
+- **Device Flow 授权**：后台「系统 → Star 验证」用 GitHub Device Flow 完成零 scope 授权，验证后可查看当前账号是否已为项目点亮 Star；仓库与 OAuth App 都由项目内置，自托管无需配置，也不需要 client secret 与回调地址。
 - **作者自动豁免**：仓库 owner 由 GitHub 仓库接口动态解析并与登录账号比对，作者本人无需 Star；不写死任何作者。
 - **当前不限制功能**：受保护功能列表默认为空，验证只确认身份、不拦截任何操作；配置为 `starGate.enabled / clientId / repo / protectedFeatures`，后续可按需把订阅审计等能力加入保护列表。
 - **验证状态不落库**：GitHub 令牌只在进程内存中保留用于刷新，验证结果 24 小时后失效、重启后需重新验证；不存储长期令牌，日志不记录令牌。

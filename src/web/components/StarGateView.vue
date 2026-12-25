@@ -63,18 +63,16 @@ const configReady = computed(() => Boolean(resolvedClientId.value && resolvedRep
 const verifyLink = computed(
   () => flow.value?.verificationUriComplete || flow.value?.verificationUri || "",
 );
-const clientIdHint = computed(() => {
-  const source = status.value?.clientIdSource ?? "none";
-  if (source === "env") return t("当前值来自环境变量 GITHUB_CLIENT_ID");
-  if (source === "settings") return t("当前值来自后台设置");
-  return t("尚未配置 Client ID");
-});
-const repoHint = computed(() => {
-  const source = status.value?.repoSource ?? "none";
-  if (source === "env") return t("当前值来自环境变量 GITHUB_REPOSITORY");
-  if (source === "settings") return t("当前值来自后台设置");
-  return t("尚未配置仓库");
-});
+function sourceLabel(source: string | undefined): string {
+  if (source === "builtin") return t("项目内置");
+  if (source === "env") return t("环境变量");
+  if (source === "settings") return t("后台覆盖");
+  return t("未配置");
+}
+
+const clientIdSourceLabel = computed(() => sourceLabel(status.value?.clientIdSource));
+const repoSourceLabel = computed(() => sourceLabel(status.value?.repoSource));
+const clientIdMissing = computed(() => !resolvedClientId.value);
 const ownerLabel = computed(() => {
   const owner = status.value?.owner;
   return owner ? t("仓库作者：{owner}", { owner }) : "";
@@ -440,7 +438,7 @@ function openVerifyPage() {
                 </UiButton>
                 <span v-if="dirty" class="st-star-action-hint">{{ t("请先保存配置后再开始验证") }}</span>
                 <span v-else-if="!configReady" class="st-star-action-hint">
-                  {{ t("请先填写并保存 Client ID 与项目仓库") }}
+                  {{ t("项目尚未内置 Client ID，可通过环境变量 GITHUB_CLIENT_ID 提供") }}
                 </span>
               </div>
             </template>
@@ -453,7 +451,7 @@ function openVerifyPage() {
               <span class="st-head-icon st-head-icon--amber"><Star class="h-3.5 w-3.5" /></span>
               <div>
                 <h3>{{ t("验证配置") }}</h3>
-                <p>{{ t("在 GitHub 创建 OAuth App 并勾选 Enable Device Flow；本项目不需要 client secret 与回调地址。") }}</p>
+                <p>{{ t("验证使用项目自带的 GitHub 仓库与 OAuth App，自托管无需配置；OAuth App 只需开启 Device Flow。") }}</p>
               </div>
             </div>
             <div class="st-star-toggle">
@@ -466,22 +464,42 @@ function openVerifyPage() {
               {{ t("开启后只有完成验证的账号才能使用受保护功能；当前受保护功能为空，不会限制任何现有功能。") }}
             </p>
 
+            <div class="st-star-effective">
+              <div class="st-star-effective-row">
+                <span class="st-star-effective-label">{{ t("项目仓库") }}</span>
+                <code class="st-star-effective-value">{{ resolvedRepo || t("未配置") }}</code>
+                <span class="st-star-source">{{ repoSourceLabel }}</span>
+              </div>
+              <div class="st-star-effective-row">
+                <span class="st-star-effective-label">{{ t("OAuth App Client ID") }}</span>
+                <code class="st-star-effective-value">{{ resolvedClientId || t("未配置") }}</code>
+                <span class="st-star-source">{{ clientIdSourceLabel }}</span>
+              </div>
+            </div>
+
+            <p v-if="clientIdMissing" class="st-star-note st-star-note--warn">
+              {{ t("项目尚未内置 Client ID，可通过环境变量 GITHUB_CLIENT_ID 提供") }}
+            </p>
+
+            <p class="st-star-note">
+              {{ t("默认使用项目内置的仓库与 OAuth App，自托管无需配置；仅在自建分支或私有部署时才需要填写覆盖值。") }}
+            </p>
+
             <div class="st-field">
-              <label class="st-label" for="star-client-id">{{ t("OAuth App Client ID") }}</label>
+              <label class="st-label" for="star-client-id">{{ t("Client ID 覆盖值（可选）") }}</label>
               <el-input
                 id="star-client-id"
                 v-model="draft.starGate.clientId"
                 class="mono"
                 spellcheck="false"
                 autocomplete="off"
-                :placeholder="t('例如 Iv1.0123456789abcdef')"
-                :aria-label="t('OAuth App Client ID')"
+                :placeholder="t('留空则使用项目内置值')"
+                :aria-label="t('Client ID 覆盖值（可选）')"
               />
-              <p class="st-field-hint">{{ clientIdHint }}</p>
             </div>
 
             <div class="st-field">
-              <label class="st-label" for="star-repo">{{ t("项目仓库") }}</label>
+              <label class="st-label" for="star-repo">{{ t("仓库覆盖值（可选）") }}</label>
               <el-input
                 id="star-repo"
                 v-model="draft.starGate.repo"
@@ -489,9 +507,8 @@ function openVerifyPage() {
                 spellcheck="false"
                 autocomplete="off"
                 :placeholder="'owner/repo'"
-                :aria-label="t('项目仓库')"
+                :aria-label="t('仓库覆盖值（可选）')"
               />
-              <p class="st-field-hint">{{ repoHint }}</p>
             </div>
           </div>
         </section>
@@ -721,6 +738,49 @@ function openVerifyPage() {
   font-size: 12.5px;
   line-height: 1.55;
   color: var(--st-muted);
+}
+
+.st-star-effective {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--st-border);
+  background: color-mix(in srgb, var(--st-text) 3%, transparent);
+}
+
+.st-star-effective-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  font-size: 12.5px;
+}
+
+.st-star-effective-label {
+  color: var(--st-muted);
+  min-width: 96px;
+}
+
+.st-star-effective-value {
+  font-family: var(--st-font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  color: var(--st-text);
+  word-break: break-all;
+}
+
+.st-star-source {
+  margin-left: auto;
+  padding: 1px 8px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--st-text) 16%, transparent);
+  font-size: 11.5px;
+  color: var(--st-muted);
+  white-space: nowrap;
+}
+
+.st-star-note--warn {
+  color: var(--st-warn);
 }
 
 .st-star-features {

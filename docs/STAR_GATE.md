@@ -23,35 +23,42 @@ Subgate 可以要求使用者先证明「已为项目点亮 Star」再使用受�
 
 社区实现参考：`staron`（[npm](https://www.npmjs.com/package/staron)、[crates.io](https://crates.io/crates/staron)）同样使用 Device Flow，但定位是 CLI 与前端框架中间件（阻塞进程、终端提示、本地文件缓存），与 Subgate 自建的 axum 后端、后台登录态与设置持久化模型不匹配，因此本项目按上述端点直接实现，不引入该依赖。
 
-## 配置
+## 配置（项目内置，部署者无需配置）
 
-配置保存在运行设置的 `starGate` 字段，位于后台「系统 → Star 验证」：
+Star 验证验证的是**项目本身**：仓库和 OAuth App 都属于项目，由项目维护者一次性准备好，自托管实例开箱即用。
+
+| 来源 | 值从哪里来 | 说明 |
+| --- | --- | --- |
+| 项目仓库 | Cargo `repository` 字段（构建期 `CARGO_PKG_REPOSITORY`） | 自动解析为 `owner/repo`，部署者不需要填写 |
+| OAuth App Client ID | `server/star_gate.rs` 的 `PROJECT_CLIENT_ID` 常量 | 维护者在 GitHub 为仓库创建一次 OAuth App 并勾选 **Enable Device Flow** 后填入；公开值，无需 client secret |
+| 覆盖值 | 后台设置 `starGate.clientId` / `starGate.repo` | 仅用于自建分支或私有部署，留空表示使用项目内置值 |
+| 环境变量 | `GITHUB_CLIENT_ID` / `GITHUB_REPOSITORY` | 覆盖值的环境级等价物，便于容器编排 |
+
+解析顺序：**后台覆盖 → 环境变量 → 项目内置**。后台「Star 验证」页会直接显示当前生效的仓库、Client ID 及各自来源（项目内置 / 环境变量 / 后台覆盖），不需要用户先做配置。
+
+设置字段（随 SQLite 持久化）：
 
 | 字段 | 默认值 | 说明 |
 | --- | --- | --- |
 | `enabled` | `false` | 是否启用 Star 验证；关闭时不校验任何功能 |
-| `clientId` | 空 | GitHub OAuth App 的 Client ID（公开值，最长 64 字符） |
-| `repo` | 空 | 项目仓库，格式 `owner/repo`；owner 由 GitHub 接口解析并豁免 |
+| `clientId` | 空 | 可选覆盖，留空使用项目内置 Client ID |
+| `repo` | 空 | 可选覆盖，留空使用项目内置仓库 |
 | `protectedFeatures` | 空 | 受保护的功能标识（小写 kebab-case，最多 32 项）；为空表示不限制任何功能 |
 
-启用校验：`enabled = true` 时必须能解析出 Client ID 与仓库（来自设置或环境变量），否则保存返回 400。
+启用校验：`enabled = true` 时项目仓库总能确定；只有 Client ID 在项目内置、环境变量与覆盖值都没有时保存返回 400，提示补上维护者常量或设置 `GITHUB_CLIENT_ID`。
 
-### 环境变量
+### 维护者的一次性准备
 
-| 变量 | 说明 |
-| --- | --- |
-| `GITHUB_CLIENT_ID` | 后台未填写 Client ID 时的回退值，同时作为首次启动的默认值 |
-| `GITHUB_REPOSITORY` | 后台未填写仓库时的回退值，格式 `owner/repo` |
-
-设置值优先于环境变量；后台状态页会标注当前值来源（设置 / 环境变量 / 未配置）。
+1. 在 GitHub（Settings → Developer settings → OAuth Apps）为仓库创建 OAuth App，勾选 **Enable Device Flow**；不需要 client secret，也不需要回调地址。
+2. 把公开的 Client ID 填到 `server/star_gate.rs` 的 `PROJECT_CLIENT_ID`，随代码发布。
+3. 之后所有自托管实例点击「开始 GitHub 验证」即可，无需任何本地配置。
 
 ## 使用流程
 
-1. 在 GitHub 创建 OAuth App（Settings → Developer settings → OAuth Apps），勾选 **Enable Device Flow**，把 Client ID 填入后台；不需要生成 client secret，也不需要填写回调地址。
-2. 在后台填写项目仓库 `owner/repo` 并保存。
-3. 点击「开始 GitHub 验证」，页面显示设备验证码与验证地址；在 GitHub 输入验证码并授权。
-4. 页面按 GitHub 返回的 `interval` 轮询，成功后显示登录名、头像与状态：仓库作者显示「仓库作者自动豁免」，普通账号显示「已 Star」或「尚未 Star」。
-5. 可随时「刷新状态」重新校验，或「解除验证」清空当前会话的验证结果。
+1. 打开后台「系统 → Star 验证」，页面直接显示当前生效的项目仓库与 OAuth App 来源。
+2. 点击「开始 GitHub 验证」，页面显示设备验证码与验证地址；在 GitHub 输入验证码并授权。
+3. 页面按 GitHub 返回的 `interval` 轮询，成功后显示登录名、头像与状态：仓库作者显示「仓库作者自动豁免」，普通账号显示「已 Star」或「尚未 Star」。
+4. 可随时「刷新状态」重新校验，或「解除验证」清空当前会话的验证结果。
 
 ## 数据与安全
 
@@ -77,8 +84,8 @@ if let Some(response) = crate::star_gate::require_starred(&state, &headers, "sub
 
 | 现象 | 可能原因 |
 | --- | --- |
-| 保存提示需要填写 Client ID / 项目仓库 | `enabled = true` 但两项至少缺一，且环境变量也未提供 |
-| 「开始 GitHub 验证」不可用 | 存在未保存的草稿，或 Client ID / 仓库尚未配置 |
+| 保存提示项目未内置 Client ID | 该构建的 `PROJECT_CLIENT_ID` 为空，且未设置 `GITHUB_CLIENT_ID` |
+| 「开始 GitHub 验证」不可用 | 存在未保存的草稿，或当前构建缺少 Client ID |
 | 提示 GitHub 未返回有效的设备码 | Client ID 错误，或该 OAuth App 未启用 Device Flow |
 | 提示仓库不存在或不可公开访问 | 仓库为私有、地址拼写错误，或 GitHub API 限流 |
 | 刷新状态提示授权已失效 | 用户在 GitHub 侧撤销了授权，需要重新验证 |

@@ -3488,12 +3488,12 @@
     "en": "This feature requires GitHub star verification"
   },
   {
-    "zh": "启用 Star 验证前请填写 GitHub OAuth App 的 Client ID",
-    "en": "Fill in the GitHub OAuth App Client ID before enabling star verification"
+    "zh": "项目未内置 GitHub OAuth App Client ID，请填写覆盖值或设置 GITHUB_CLIENT_ID",
+    "en": "No built-in GitHub OAuth App Client ID; set an override or the GITHUB_CLIENT_ID environment variable"
   },
   {
-    "zh": "启用 Star 验证前请填写项目仓库（owner/repo）",
-    "en": "Fill in the project repository (owner/repo) before enabling star verification"
+    "zh": "无法确定项目仓库，请检查仓库覆盖值或构建元数据",
+    "en": "Unable to determine the project repository; check the repository override or build metadata"
   },
   {
     "zh": "已获取 GitHub 设备验证码",
@@ -3508,7 +3508,7 @@
     "en": "Cleared the star verification state"
   },
   {
-    "zh": "导入配置中的 Star 验证缺少 Client ID 或项目仓库",
-    "en": "The imported star verification settings are missing the Client ID or repository"
+    "zh": "导入配置中的 Star 验证缺少可用的 Client ID 或项目仓库",
+    "en": "The imported star verification settings are missing a usable Client ID or repository"
   }
 ]

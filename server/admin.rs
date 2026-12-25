@@ -1625,7 +1625,7 @@ pub async fn save_settings(
     {
         return err_response(
             StatusCode::BAD_REQUEST,
-            "启用 Star 验证前请填写 GitHub OAuth App 的 Client ID",
+            "项目未内置 GitHub OAuth App Client ID，请填写覆盖值或设置 GITHUB_CLIENT_ID",
         );
     }
     if body.star_gate.enabled
@@ -1633,7 +1633,7 @@ pub async fn save_settings(
     {
         return err_response(
             StatusCode::BAD_REQUEST,
-            "启用 Star 验证前请填写项目仓库（owner/repo）",
+            "无法确定项目仓库，请检查仓库覆盖值或构建元数据",
         );
     }
 
@@ -2336,7 +2336,7 @@ pub async fn import_config_handler(
                 {
                     return err_response(
                         StatusCode::BAD_REQUEST,
-                        "导入配置中的 Star 验证缺少 Client ID 或项目仓库",
+                        "导入配置中的 Star 验证缺少可用的 Client ID 或项目仓库",
                     );
                 }
                 settings.node_mask_public_base_url = match normalize_public_base_url(

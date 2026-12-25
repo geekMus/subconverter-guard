@@ -586,9 +586,9 @@ export interface StarSessionView {
 export interface StarGateStatus {
   enabled: boolean;
   clientId: string;
-  clientIdSource: "settings" | "env" | "none";
+  clientIdSource: "settings" | "env" | "builtin" | "none";
   repo: string;
-  repoSource: "settings" | "env" | "none";
+  repoSource: "settings" | "env" | "builtin" | "none";
   owner: string | null;
   protectedFeatures: string[];
   session: StarSessionView | null;

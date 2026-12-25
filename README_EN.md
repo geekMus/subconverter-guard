@@ -59,7 +59,7 @@ Subgate sits between clients and subconverter. It handles request auditing, acce
 
 **GitHub star verification**
 
-- **Device Flow authorization**: System → Star verification runs the GitHub device flow with zero scopes. It needs only the public OAuth App Client ID, with no client secret or callback URL, and reports whether the signed-in account has starred the project.
+- **Device Flow authorization**: System → Star verification runs the GitHub device flow with zero scopes and reports whether the signed-in account has starred the project. The repository and OAuth App ship with the project, so self-hosting needs no configuration, client secret or callback URL.
 - **Automatic owner exemption**: the repository owner is resolved from the GitHub repository API and compared with the signed-in account, so the author never has to star the project; no author is hardcoded.
 - **Nothing restricted yet**: the protected feature list is empty by default, so verification only confirms identity and blocks nothing. Settings are `starGate.enabled / clientId / repo / protectedFeatures`, and capabilities such as subscription audit can be added later.
 - **Verification is never persisted**: the GitHub token stays in process memory for refreshes, the verification result expires after 24 hours and needs a new run after a restart; no long-lived token is stored and tokens never reach logs.

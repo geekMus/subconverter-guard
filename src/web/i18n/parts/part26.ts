@@ -52,4 +52,20 @@ export const part26: Record<string, string> = {
   "当前没有受 Star 验证限制的功能": "No features are protected by star verification yet",
   "后续可按需把订阅审计等能力加入保护列表；现在验证只用于确认身份，不会拦截任何操作。":
     "Later you can add capabilities such as subscription audit to the protected list; for now verification only confirms identity and blocks nothing.",
+  "项目内置":
+    "Built into the project",
+  "后台覆盖":
+    "Console override",
+  "验证使用项目自带的 GitHub 仓库与 OAuth App，自托管无需配置；OAuth App 只需开启 Device Flow。":
+    "Verification uses the project's own GitHub repository and OAuth App, so self-hosting needs no setup; the OAuth App only has to enable Device Flow.",
+  "默认使用项目内置的仓库与 OAuth App，自托管无需配置；仅在自建分支或私有部署时才需要填写覆盖值。":
+    "By default the built-in repository and OAuth App are used, so self-hosting needs no configuration; overrides are only for forks or private deployments.",
+  "项目尚未内置 Client ID，可通过环境变量 GITHUB_CLIENT_ID 提供":
+    "No Client ID is built into this build yet; provide one through the GITHUB_CLIENT_ID environment variable",
+  "Client ID 覆盖值（可选）":
+    "Client ID override (optional)",
+  "仓库覆盖值（可选）":
+    "Repository override (optional)",
+  "留空则使用项目内置值":
+    "Leave empty to use the built-in value",
 };

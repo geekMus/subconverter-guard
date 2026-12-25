@@ -40,15 +40,40 @@ const GITHUB_API: &str = "https://api.github.com";
 const MAX_PROTECTED_FEATURES: usize = 32;
 const MAX_FEATURE_KEY_CHARS: usize = 64;
 
+/// 项目自带的公开 OAuth App Client ID（Device Flow 不需要 client secret）。
+///
+/// 这是**项目级**配置：维护者为仓库创建一次 OAuth App 并勾选 Enable Device Flow 后填在这里，
+/// 之后所有自托管实例都能零配置直接验证；部署者不需要自己注册 OAuth App。
+/// 留空时回退到环境变量 `GITHUB_CLIENT_ID`（供自建分支或私有部署覆盖）。
+pub const PROJECT_CLIENT_ID: &str = "";
+
+/// 项目仓库：优先使用构建元数据里的 Cargo repository，避免要求部署者手填。
+fn builtin_repo() -> String {
+    repo_from_url(env!("CARGO_PKG_REPOSITORY")).unwrap_or_default()
+}
+
+/// 把 `https://github.com/owner/repo(.git)` 解析成 `owner/repo`。
+fn repo_from_url(raw: &str) -> Option<String> {
+    let trimmed = raw.trim().trim_end_matches('/');
+    let rest = trimmed
+        .strip_prefix("https://github.com/")
+        .or_else(|| trimmed.strip_prefix("http://github.com/"))
+        .or_else(|| trimmed.strip_prefix("github.com/"))
+        .unwrap_or(trimmed);
+    normalize_repo(rest.trim_end_matches(".git"))
+        .ok()
+        .filter(|repo| !repo.is_empty())
+}
+
 /// GitHub Star 验证配置，随 RuntimeSettings 持久化。
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct StarGateSettings {
     /// 是否启用 Star 验证；关闭时不校验任何功能。
     pub enabled: bool,
-    /// GitHub OAuth App 的 Client ID（公开值，Device Flow 不需要 client secret）。
+    /// 可选覆盖：GitHub OAuth App 的 Client ID。留空表示使用项目内置或环境变量。
     pub client_id: String,
-    /// 项目仓库，格式 owner/repo；owner 由 GitHub API 解析并自动豁免。
+    /// 可选覆盖：项目仓库 owner/repo。留空表示使用构建元数据里的项目仓库。
     pub repo: String,
     /// 受保护的功能键；为空表示不限制任何功能。
     pub protected_features: Vec<String>,
@@ -328,7 +353,7 @@ pub fn normalize_star_gate(raw: StarGateSettings) -> Result<StarGateSettings, St
     })
 }
 
-/// 解析生效的 Client ID：设置优先，环境变量回退。
+/// 解析生效的 Client ID：后台覆盖 → 环境变量 → 项目内置，部署者无需配置。
 pub fn resolved_client_id(
     gate: &StarGateSettings,
     config: &ServerConfig,
@@ -337,23 +362,37 @@ pub fn resolved_client_id(
     if !trimmed.is_empty() {
         return Some((trimmed.to_string(), "settings"));
     }
-    config
-        .github_client_id
-        .clone()
-        .map(|value| (value, "env"))
+    if let Some(value) = config.github_client_id.clone() {
+        return Some((value, "env"));
+    }
+    if PROJECT_CLIENT_ID.is_empty() {
+        return None;
+    }
+    Some((PROJECT_CLIENT_ID.to_string(), "builtin"))
 }
 
-/// 解析生效的仓库：设置优先，环境变量回退；两者都非法时返回 None。
+/// 解析生效的仓库：后台覆盖 → 环境变量 → 项目内置（来自构建元数据）。
 pub fn resolved_repo(gate: &StarGateSettings, config: &ServerConfig) -> Option<(String, &'static str)> {
     if !gate.repo.trim().is_empty() {
-        return normalize_repo(&gate.repo).ok().filter(|repo| !repo.is_empty()).map(|repo| (repo, "settings"));
+        return normalize_repo(&gate.repo)
+            .ok()
+            .filter(|repo| !repo.is_empty())
+            .map(|repo| (repo, "settings"));
     }
-    config
+    if let Some(repo) = config
         .github_repo
         .as_deref()
         .and_then(|raw| normalize_repo(raw).ok())
         .filter(|repo| !repo.is_empty())
-        .map(|repo| (repo, "env"))
+    {
+        return Some((repo, "env"));
+    }
+    let builtin = builtin_repo();
+    if builtin.is_empty() {
+        None
+    } else {
+        Some((builtin, "builtin"))
+    }
 }
 
 fn error_response(status: StatusCode, msg: &str) -> Response {
@@ -864,6 +903,25 @@ mod tests {
             repo: repo.to_string(),
             protected_features: features.iter().map(|item| item.to_string()).collect(),
         }
+    }
+
+    #[test]
+    fn resolves_project_repo_from_build_metadata() {
+        assert_eq!(
+            repo_from_url("https://github.com/geekMus/subgate").as_deref(),
+            Some("geekMus/subgate")
+        );
+        assert_eq!(
+            repo_from_url("https://github.com/geekMus/subgate.git").as_deref(),
+            Some("geekMus/subgate")
+        );
+        assert_eq!(
+            repo_from_url("https://github.com/geekMus/subgate/").as_deref(),
+            Some("geekMus/subgate")
+        );
+        assert!(repo_from_url("not-a-repo").is_none());
+        // 构建元数据必须能解析出项目仓库，部署者无需手填。
+        assert_eq!(builtin_repo(), "geekMus/subgate");
     }
 
     #[test]
