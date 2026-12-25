@@ -536,6 +536,36 @@ export interface RuntimeSettings {
   proxyBypass: string;
 }
 
+export interface ProxyCheckSystemEnv {
+  httpProxy: string;
+  httpsProxy: string;
+  allProxy: string;
+  noProxy: string;
+}
+
+export interface ProxyCheckTargetResult {
+  url: string;
+  ok: boolean;
+  status: number | null;
+  elapsedMs: number;
+  error: string;
+  egressIp: string;
+}
+
+export interface ProxyCheckResult {
+  mode: "system" | "direct" | "proxy";
+  system: ProxyCheckSystemEnv;
+  systemDetected: boolean;
+  targets: ProxyCheckTargetResult[];
+}
+
+export interface ProxyCheckRequest {
+  proxyMode: "system" | "direct" | "proxy";
+  proxyUrl: string;
+  proxyBypass: string;
+  targets?: string[];
+}
+
 export interface RegionSourceCounts {
   nameFlag: number;
   nameStrong: number;

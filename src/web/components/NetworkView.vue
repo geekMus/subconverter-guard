@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { t } from "@shared/i18n";
-import type { RuntimeSettings } from "@shared/types";
-import { Globe, Monitor, Network, RefreshCw, ShieldCheck, Zap } from "lucide-vue-next";
+import type { ProxyCheckResult, RuntimeSettings } from "@shared/types";
+import { Globe, Monitor, Network, RefreshCw, ShieldCheck, Wifi, Zap } from "lucide-vue-next";
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 import type { ComponentPublicInstance } from "vue";
 import { api } from "../api";
@@ -62,6 +62,15 @@ watch(
   },
 );
 
+// 草稿改动后旧的检测结果不再可信，直接收起，避免误读。
+watch(
+  [() => form.proxyMode, () => form.proxyUrl, () => form.proxyBypass],
+  () => {
+    proxyCheckResult.value = null;
+    proxyCheckError.value = "";
+  },
+);
+
 watch(
   [dirty, dirtyCount],
   ([isDirty, count]) => emit("dirtyChange", isDirty, isDirty ? count : 0),
@@ -82,6 +91,29 @@ const PROXY_MODES = computed<
 ]);
 const isProxyMode = computed(() => form.proxyMode === "proxy");
 const modeButtons = ref<(HTMLButtonElement | null)[]>([]);
+const proxyChecking = ref(false);
+const proxyCheckResult = ref<ProxyCheckResult | null>(null);
+const proxyCheckError = ref("");
+const hasProxyCheck = computed(() => Boolean(proxyCheckResult.value || proxyCheckError.value));
+const proxyCheckModeLabel = computed(
+  () =>
+    PROXY_MODES.value.find((option) => option.value === proxyCheckResult.value?.mode)?.label ??
+    proxyCheckResult.value?.mode ??
+    "",
+);
+const proxyCheckEgressIp = computed(
+  () => proxyCheckResult.value?.targets.find((item) => item.egressIp)?.egressIp ?? "",
+);
+const proxyCheckSystemRows = computed(() => {
+  const system = proxyCheckResult.value?.system;
+  if (!system) return [];
+  return [
+    { label: "HTTP_PROXY", value: system.httpProxy },
+    { label: "HTTPS_PROXY", value: system.httpsProxy },
+    { label: "ALL_PROXY", value: system.allProxy },
+    { label: "NO_PROXY", value: system.noProxy },
+  ].filter((row) => row.value);
+});
 
 function setModeButtonRef(el: Element | ComponentPublicInstance | null, index: number) {
   modeButtons.value[index] = el instanceof HTMLButtonElement ? el : null;
@@ -90,6 +122,24 @@ function setModeButtonRef(el: Element | ComponentPublicInstance | null, index: n
 function setProxyMode(next: ProxyMode) {
   if (form.proxyMode === next) return;
   form.proxyMode = next;
+}
+
+async function runProxyCheck() {
+  if (proxyChecking.value) return;
+  proxyChecking.value = true;
+  proxyCheckError.value = "";
+  try {
+    proxyCheckResult.value = await api.checkProxy({
+      proxyMode: form.proxyMode,
+      proxyUrl: form.proxyUrl.trim(),
+      proxyBypass: form.proxyBypass.trim(),
+    });
+  } catch (err) {
+    proxyCheckResult.value = null;
+    proxyCheckError.value = err instanceof Error ? err.message : t("未知错误");
+  } finally {
+    proxyChecking.value = false;
+  }
 }
 
 function onProxyModeKeydown(event: KeyboardEvent) {
@@ -366,9 +416,72 @@ onMounted(() => {
               </div>
             </div>
 
-            <p class="st-network-foot">
-              {{ t("系统代理读取 HTTP_PROXY / HTTPS_PROXY / ALL_PROXY / NO_PROXY；直连忽略所有代理；本机回环、内网地址与 Docker 内部通信始终直连。") }}
-            </p>
+            <div class="st-network-check-bar">
+              <p class="st-network-foot">
+                {{ t("系统代理读取 HTTP_PROXY / HTTPS_PROXY / ALL_PROXY / NO_PROXY；直连忽略所有代理；本机回环、内网地址与 Docker 内部通信始终直连。") }}
+              </p>
+              <UiButton
+                type="button"
+                variant="quiet"
+                size="sm"
+                :loading="proxyChecking"
+                :disabled="proxyChecking"
+                @click="runProxyCheck"
+              >
+                <Wifi class="h-3.5 w-3.5" />
+                {{ proxyChecking ? t("测试中…") : t("测试连接") }}
+              </UiButton>
+            </div>
+
+            <div class="st-network-reveal" :class="{ 'is-open': hasProxyCheck }">
+              <div class="st-network-reveal-inner">
+                <div class="st-network-check">
+                  <p v-if="proxyCheckError" class="st-field-error" role="alert">{{ proxyCheckError }}</p>
+                  <template v-else-if="proxyCheckResult">
+                    <p class="st-network-check-head">
+                      {{ t("基于当前未保存的设置测试") }} · {{ proxyCheckModeLabel }}
+                    </p>
+                    <div v-if="proxyCheckSystemRows.length" class="st-network-check-env">
+                      <div
+                        v-for="row in proxyCheckSystemRows"
+                        :key="row.label"
+                        class="st-network-check-env-row"
+                      >
+                        <span>{{ row.label }}</span>
+                        <span class="mono break-all">{{ row.value }}</span>
+                      </div>
+                    </div>
+                    <p v-else-if="proxyCheckResult.mode === 'system'" class="st-hint">
+                      {{ t("未检测到系统代理环境变量") }}
+                    </p>
+                    <ul class="st-network-check-list">
+                      <li
+                        v-for="item in proxyCheckResult.targets"
+                        :key="item.url"
+                        class="st-network-check-row"
+                        :class="item.ok ? 'is-ok' : 'is-fail'"
+                      >
+                        <span class="st-network-check-dot" aria-hidden="true" />
+                        <span class="st-network-check-url mono break-all">{{ item.url }}</span>
+                        <span class="st-network-check-meta">
+                          {{
+                            item.ok
+                              ? t("成功 {status} · {ms} 毫秒", {
+                                  status: item.status ?? 200,
+                                  ms: item.elapsedMs,
+                                })
+                              : t("失败 · {error}", { error: item.error })
+                          }}
+                        </span>
+                      </li>
+                    </ul>
+                    <p v-if="proxyCheckEgressIp" class="st-network-check-ip">
+                      {{ t("出口 IP：{ip}", { ip: proxyCheckEgressIp }) }}
+                    </p>
+                  </template>
+                </div>
+              </div>
+            </div>
           </div>
         </section>
 
@@ -534,12 +647,114 @@ onMounted(() => {
   padding-top: 16px;
 }
 
+.st-network-check-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px 12px;
+  margin-top: 14px;
+}
+
 .st-network-foot {
-  margin: 14px 0 0;
+  flex: 1 1 240px;
+  margin: 0;
   color: var(--st-ink-3);
   font-size: 12px;
   line-height: 1.6;
   overflow-wrap: anywhere;
+}
+
+.st-network-check {
+  display: grid;
+  gap: 8px;
+  margin-top: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--st-line);
+  border-radius: 12px;
+  background: var(--st-bg-soft);
+}
+
+.st-network-check-head {
+  margin: 0;
+  color: var(--st-ink-3);
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+
+.st-network-check-env {
+  display: grid;
+  gap: 4px;
+}
+
+.st-network-check-env-row {
+  display: flex;
+  gap: 8px;
+  min-width: 0;
+  color: var(--st-ink-2);
+  font-size: 11.5px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.st-network-check-env-row > span:first-child {
+  flex: none;
+  color: var(--st-ink-3);
+}
+
+.st-network-check-list {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.st-network-check-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.st-network-check-dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--st-ink-3);
+}
+
+.st-network-check-row.is-ok .st-network-check-dot {
+  background: var(--st-ok);
+}
+
+.st-network-check-row.is-fail .st-network-check-dot {
+  background: var(--st-danger);
+}
+
+.st-network-check-url {
+  flex: 1 1 auto;
+  min-width: 0;
+  color: var(--st-ink-2);
+}
+
+.st-network-check-meta {
+  flex: none;
+  color: var(--st-ink-3);
+  font-size: 11.5px;
+}
+
+.st-network-check-row.is-fail .st-network-check-meta {
+  color: var(--st-danger);
+}
+
+.st-network-check-ip {
+  margin: 0;
+  color: var(--st-ink-3);
+  font-size: 11.5px;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -600,6 +815,23 @@ onMounted(() => {
   .st-network-mode {
     align-items: center;
     padding: 10px 12px;
+  }
+
+  .st-network-check-bar {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .st-network-check-bar .st-network-foot {
+    flex: none;
+  }
+
+  .st-network-check-row {
+    flex-wrap: wrap;
+  }
+
+  .st-network-check-meta {
+    flex: 1 1 100%;
   }
 
   .st-network-scope {
