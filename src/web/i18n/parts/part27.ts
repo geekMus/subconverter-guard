@@ -172,4 +172,5 @@ export const part27: Record<string, string> = {
   "正在校验...": "Validating...",
   "{count} 行": "{count} lines",
   "动态地区": "Dynamic regions",
+  "点击展开或收起，按住可拖拽位置": "Click to expand or collapse; drag to reposition",
 };
