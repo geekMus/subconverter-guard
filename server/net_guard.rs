@@ -323,10 +323,35 @@ fn redirect_policy(policy: OutboundPolicy) -> Policy {
     })
 }
 
+fn env_proxy_value(primary: &str, fallback: &str) -> Option<String> {
+    [primary, fallback]
+        .into_iter()
+        .find_map(|name| std::env::var(name).ok())
+        .map(|value| value.trim().to_string())
+        .filter(|value| !value.is_empty())
+}
+
+/// Optional proxy client using standard environment variables. It is only used as
+/// an explicit fallback for public rule-source fetching when direct access fails;
+/// redirects are validated manually by the caller.
+fn build_env_proxy_client() -> Option<Client> {
+    let raw = env_proxy_value("HTTPS_PROXY", "https_proxy")
+        .or_else(|| env_proxy_value("HTTP_PROXY", "http_proxy"))
+        .or_else(|| env_proxy_value("ALL_PROXY", "all_proxy"))?;
+    let proxy = reqwest::Proxy::all(raw.as_str()).ok()?;
+    Client::builder()
+        .proxy(proxy)
+        .redirect(Policy::none())
+        .pool_max_idle_per_host(4)
+        .build()
+        .ok()
+}
+
 #[derive(Clone)]
 pub struct OutboundClient {
     policy: OutboundPolicy,
     http: Client,
+    env_proxy_http: Option<Client>,
 }
 
 impl OutboundClient {
@@ -338,7 +363,22 @@ impl OutboundClient {
             .pool_max_idle_per_host(8)
             .build()
             .map_err(|err| format!("failed to build outbound HTTP client: {err}"))?;
-        Ok(Self { policy, http })
+        Ok(Self {
+            policy,
+            http,
+            env_proxy_http: build_env_proxy_client(),
+        })
+    }
+
+    pub fn has_env_proxy(&self) -> bool {
+        self.env_proxy_http.is_some()
+    }
+
+    pub fn get_via_env_proxy(&self, url: &Url) -> Option<RequestBuilder> {
+        self.validate_url(url).ok()?;
+        self.env_proxy_http
+            .as_ref()
+            .map(|http| http.get(url.clone()))
     }
 
     pub fn policy(&self) -> OutboundPolicy {

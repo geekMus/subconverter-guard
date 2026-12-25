@@ -319,7 +319,72 @@ code {
   justify-content: space-between;
   gap: 12px;
   min-height: 42px;
-  margin-bottom: 20px;
+  margin-bottom: 16px;
+}
+
+/* Feature switcher: converter vs rule inspector */
+.pub-feature-switch {
+  display: flex;
+  align-items: center;
+  align-self: center;
+  gap: 4px;
+  width: fit-content;
+  max-width: 100%;
+  margin: 0 auto 18px;
+  padding: 4px;
+  border: 1px solid var(--pub-line);
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--pub-panel-bg) 72%, var(--pub-card-bg));
+  box-shadow: 0 8px 22px -20px color-mix(in srgb, var(--pub-ink) 55%, transparent);
+}
+
+.pub-feature-tab {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 42px;
+  padding: 0 18px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--pub-muted);
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 650;
+  line-height: 1.2;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color 0.2s var(--pub-ease),
+    color 0.2s var(--pub-ease),
+    box-shadow 0.2s var(--pub-ease);
+}
+
+.pub-feature-tab svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .pub-feature-tab:not(.is-active):hover {
+    background: color-mix(in srgb, var(--pub-card-bg) 60%, transparent);
+    color: var(--pub-ink);
+  }
+}
+
+.pub-feature-tab.is-active {
+  background: var(--pub-card-bg);
+  color: var(--pub-accent-strong);
+  box-shadow:
+    0 6px 16px -12px color-mix(in srgb, var(--pub-accent) 70%, transparent),
+    0 0 0 1px color-mix(in srgb, var(--pub-accent) 20%, transparent) inset;
+}
+
+.pub-feature-tab:focus-visible {
+  outline: 2px solid var(--pub-accent);
+  outline-offset: 2px;
 }
 
 .pub-brand {
@@ -520,7 +585,7 @@ code {
   font-weight: 600;
 }
 
-/* Main content stack (converter workspace + rule inspection) */
+/* Main content stack (feature panels) */
 .pub-content {
   display: flex;
   flex: 1 0 auto;
@@ -1828,7 +1893,8 @@ html.pub-textarea-resizing body {
   line-height: 1.4;
 }
 
-/* Rule inspection section below the converter workspace */
+/* Rule inspection panel */
+.pub-inspect-panel,
 .pub-inspect-section {
   display: grid;
   gap: 14px;
@@ -2015,6 +2081,11 @@ html.pub-textarea-resizing body {
     gap: 14px;
   }
 
+  .pub-feature-switch {
+    margin-bottom: 14px;
+  }
+
+  .pub-inspect-panel,
   .pub-inspect-section {
     gap: 12px;
   }
@@ -2035,7 +2106,19 @@ html.pub-textarea-resizing body {
 
   .pub-topbar {
     min-height: 36px;
-    margin-bottom: 14px;
+    margin-bottom: 12px;
+  }
+
+  .pub-feature-switch {
+    width: 100%;
+    margin-bottom: 12px;
+  }
+
+  .pub-feature-tab {
+    flex: 1 1 0;
+    min-height: 44px;
+    padding: 0 10px;
+    font-size: 13px;
   }
 
   .pub-card.el-card {

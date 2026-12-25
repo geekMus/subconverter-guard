@@ -168,5 +168,7 @@ export const publicEnglishMessages: Record<string, string> = {
   "订阅转换接口与短链服务均已关闭，暂时无法生成订阅链接与短链。": "Conversion API and short link service are both disabled; subscription URLs and short links cannot be generated.",
   "短链服务已关闭，仅可生成订阅链接。": "Short link service is disabled; only subscription URLs can be generated.",
   "订阅转换接口已关闭": "Conversion API is disabled",
-  "订阅转换接口已关闭，无法生成订阅链接": "Conversion API is disabled; cannot generate subscription URLs"
+  "订阅转换接口已关闭，无法生成订阅链接": "Conversion API is disabled; cannot generate subscription URLs",
+  "订阅转换": "Subscription Converter",
+  "功能切换": "Feature switch"
 };

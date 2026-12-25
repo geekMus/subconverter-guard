@@ -3,6 +3,13 @@ import { acceptLanguage, t } from "@shared/i18n";
 import type { RuleInspectTarget, RuleInspection } from "@shared/types";
 import RuleInspectWorkbench from "../web/components/rule-inspect/RuleInspectWorkbench.vue";
 
+const props = withDefaults(
+  defineProps<{
+    preferredRemoteConfig?: string;
+  }>(),
+  { preferredRemoteConfig: "" },
+);
+
 const emit = defineEmits<{
   notify: [msg: string, tone?: "ok" | "err"];
 }>();
@@ -52,6 +59,7 @@ function inspect(input: {
     <RuleInspectWorkbench
       :load-sources="loadSources"
       :inspect="inspect"
+      :preferred-remote-config="props.preferredRemoteConfig"
       variant="public"
       @notify="(msg, tone) => emit('notify', msg, tone)"
     />

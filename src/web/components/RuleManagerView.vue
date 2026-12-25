@@ -2217,7 +2217,7 @@ onBeforeUnmount(() => {
               {{ t("解析地址") }}
             </UiButton>
           </div>
-          <p class="st-hint">{{ t("支持 Subconverter / ACL4SSR INI；服务端会在安全出站策略下读取该地址（超时 12 秒，上限 2 MB）") }}</p>
+          <p class="st-hint">{{ t("支持 Subconverter / ACL4SSR INI；服务端会在安全出站策略下读取该地址（单次超时 8 秒，失败自动重试 1 次，上限 2 MB）") }}</p>
         </div>
       </div>
       <template #footer>

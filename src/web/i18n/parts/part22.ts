@@ -35,7 +35,7 @@ export const part22: Record<string, string> = {
   "导入规则文件": "Import Rule File",
   "规则地址": "Rule URL",
   "检验地址": "Inspect URL",
-  "由服务端安全拉取该地址的规则内容并分析（超时 12 秒，内容上限 2 MB）": "The server securely fetches and analyzes the rule content at this URL (12s timeout, 2 MB limit)",
+  "由服务端安全拉取该地址的规则内容并分析（单次超时 8 秒，失败自动重试 1 次，内容上限 2 MB）": "The server securely fetches and analyzes the rule content at this URL (8s timeout per attempt, 1 automatic retry, 2 MB limit)",
   "检验内容": "Inspect Content",
   "格式：{format} · 状态：{status}": "Format: {format} · Status: {status}",
   "格式：{format}": "Format: {format}",
@@ -50,7 +50,7 @@ export const part22: Record<string, string> = {
   "搜索名称、分组或地址": "Search name, group, or URL",
   "外部规则地址": "External Rule URL",
   "解析地址": "Parse URL",
-  "支持 Subconverter / ACL4SSR INI；服务端会在安全出站策略下读取该地址（超时 12 秒，上限 2 MB）": "Supports Subconverter / ACL4SSR INI; the server fetches this URL under the secure outbound policy (12s timeout, 2 MB limit)",
+  "支持 Subconverter / ACL4SSR INI；服务端会在安全出站策略下读取该地址（单次超时 8 秒，失败自动重试 1 次，上限 2 MB）": "Supports Subconverter / ACL4SSR INI; the server fetches this URL under the secure outbound policy (8s timeout per attempt, 1 automatic retry, 2 MB limit)",
   "发布规则": "Publish Rule",
   "选择该规则在公开转换页中的配置分组；分组会同步到公开服务配置": "Choose the config group for this rule on the public conversion page; it syncs to public service configs",
 };

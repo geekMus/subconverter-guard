@@ -2,7 +2,8 @@
    Works on both the admin console (--st-* tokens) and the public page (--pub-* tokens). */
 
 .ri-root,
-.ri-report {
+.ri-report,
+.ri-report-dialog {
   --ri-bg: var(--st-bg, var(--pub-card-bg, #ffffff));
   --ri-bg-soft: var(--st-bg-soft, var(--pub-panel-bg, #f4f7fb));
   --ri-line: var(--st-line, var(--pub-line, #d8e0ec));
@@ -39,7 +40,11 @@
 .ri-report,
 .ri-report *,
 .ri-report *::before,
-.ri-report *::after {
+.ri-report *::after,
+.ri-report-dialog,
+.ri-report-dialog *,
+.ri-report-dialog *::before,
+.ri-report-dialog *::after {
   box-sizing: border-box;
 }
 
@@ -1566,9 +1571,319 @@
   }
 }
 
+/* Public source picker */
+.ri-root--public .ri-input-grid {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.ri-card-head-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+  margin-left: auto;
+}
+
+.ri-public-picker {
+  gap: 8px;
+}
+
+.ri-select-host {
+  display: block;
+  width: 100%;
+  min-width: 0;
+}
+
+.ri-select-host .el-select {
+  width: 100%;
+}
+
+.ri-select-host .el-select__wrapper {
+  min-height: 48px;
+  padding: 1px 12px 1px 15px;
+  border-radius: 11px;
+  background: var(--ri-bg);
+  box-shadow: 0 0 0 1px var(--ri-line) inset;
+  font-size: 13.5px;
+  transition: box-shadow 0.18s ease;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .ri-select-host .el-select__wrapper:hover {
+    box-shadow: 0 0 0 1px var(--ri-line-strong) inset;
+  }
+}
+
+.ri-select-host .el-select__wrapper.is-focused,
+.ri-select-host .el-select.is-open .el-select__wrapper {
+  box-shadow:
+    0 0 0 1px var(--ri-brand) inset,
+    0 0 0 3px var(--ri-brand-soft);
+}
+
+.ri-select-host .el-select__placeholder {
+  color: var(--ri-muted);
+}
+
+.ri-select-host .el-select__selected-item {
+  color: var(--ri-ink);
+}
+
+.ri-select-host .el-select__caret {
+  color: var(--ri-muted);
+  font-size: 14px;
+}
+
+.ri-select-selected {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
+}
+
+.ri-select-selected__label {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ri-ink);
+  line-height: 1.45;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Full report modal */
+.ri-report-dialog.el-dialog {
+  display: flex;
+  flex-direction: column;
+  width: min(1120px, calc(100vw - 32px));
+  height: min(88dvh, 980px);
+  max-height: 92dvh;
+  margin: auto;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--ri-line);
+  border-radius: 20px;
+  background: var(--ri-bg);
+  box-shadow: 0 36px 90px -40px color-mix(in srgb, var(--ri-ink) 65%, transparent);
+  color: var(--ri-ink);
+}
+
+.ri-report-dialog .el-dialog__header {
+  flex: none;
+  margin: 0;
+  padding: 0;
+  border-bottom: 1px solid var(--ri-line);
+  background: color-mix(in srgb, var(--ri-bg-soft) 70%, var(--ri-bg));
+}
+
+.ri-report-dialog .el-dialog__body {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+  padding: 0;
+  overflow: hidden;
+  background: var(--ri-bg-soft);
+}
+
+.ri-report-dialog .el-dialog__footer {
+  flex: none;
+  padding: 0;
+  border-top: 1px solid var(--ri-line);
+  background: var(--ri-bg);
+}
+
+.ri-report-bar {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  min-height: 58px;
+  padding: 10px 14px 10px 16px;
+}
+
+.ri-report-bar-icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 36px;
+  height: 36px;
+  border-radius: 11px;
+  color: #ffffff;
+  background: linear-gradient(140deg, var(--ri-brand), color-mix(in srgb, var(--ri-brand) 62%, var(--ri-violet)));
+  box-shadow: 0 12px 24px -16px color-mix(in srgb, var(--ri-brand) 80%, transparent);
+}
+
+.ri-report-bar-icon svg {
+  width: 18px;
+  height: 18px;
+}
+
+.ri-report-bar-copy {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.ri-report-bar-title {
+  margin: 0;
+  overflow: hidden;
+  outline: none;
+  color: var(--ri-ink);
+  font-family: var(--ri-display);
+  font-size: 16.5px;
+  font-weight: 700;
+  line-height: 1.35;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ri-report-bar-title:focus {
+  outline: none;
+}
+
+.ri-report-bar-close {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 38px;
+  height: 38px;
+  padding: 0;
+  border: 1px solid var(--ri-line);
+  border-radius: 11px;
+  background: var(--ri-bg);
+  color: var(--ri-muted);
+  cursor: pointer;
+  transition:
+    background-color 0.18s ease,
+    border-color 0.18s ease,
+    color 0.18s ease;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .ri-report-bar-close:hover {
+    border-color: var(--ri-line-strong);
+    background: var(--ri-bg-soft);
+    color: var(--ri-ink);
+  }
+}
+
+.ri-report-bar-close:focus-visible {
+  outline: 2px solid var(--ri-brand);
+  outline-offset: 2px;
+}
+
+.ri-report-bar-close svg {
+  width: 18px;
+  height: 18px;
+}
+
+.ri-report-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: 16px;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+.ri-report-dialog .ri-report {
+  gap: 14px;
+}
+
+.ri-report-dialog .ri-report-eyebrow {
+  display: none;
+}
+
+.ri-report-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 16px;
+}
+
+.ri-report-foot-note {
+  flex: 1 1 220px;
+  min-width: 0;
+  color: var(--ri-muted);
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+
+.ri-report-foot .ri-btn {
+  min-width: 92px;
+}
+
+@media (max-width: 639px) {
+  .ri-card-head-actions {
+    width: 100%;
+    margin-left: 0;
+  }
+
+  .ri-card-head-actions .ri-btn {
+    width: 100%;
+    min-height: 42px;
+  }
+
+  .ri-report-dialog.el-dialog {
+    width: 100vw;
+    max-width: 100vw;
+    height: 100dvh;
+    max-height: 100dvh;
+    margin: 0;
+    border: 0;
+    border-radius: 0;
+  }
+
+  .ri-report-bar {
+    min-height: 56px;
+    padding: calc(8px + env(safe-area-inset-top)) 12px 8px;
+  }
+
+  .ri-report-bar-icon {
+    width: 34px;
+    height: 34px;
+    border-radius: 10px;
+  }
+
+  .ri-report-bar-title {
+    font-size: 15.5px;
+  }
+
+  .ri-report-bar-close {
+    width: 40px;
+    height: 40px;
+  }
+
+  .ri-report-scroll {
+    padding: 12px;
+  }
+
+  .ri-report-dialog .ri-report {
+    gap: 12px;
+  }
+
+  .ri-report-foot {
+    padding: 10px 12px calc(10px + env(safe-area-inset-bottom));
+  }
+
+  .ri-report-foot-note {
+    display: none;
+  }
+
+  .ri-report-foot .ri-btn {
+    width: 100%;
+    min-height: 42px;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .ri-root *,
-  .ri-report * {
+  .ri-report *,
+  .ri-report-dialog * {
     transition-duration: 0.01ms !important;
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;

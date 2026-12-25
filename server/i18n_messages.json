@@ -3160,6 +3160,18 @@
     "en": "Failed to fetch source rule: {err}"
   },
   {
+    "zh": "拉取来源规则失败：请求超时，请稍后重试",
+    "en": "Failed to fetch source rule: request timed out, please try again later"
+  },
+  {
+    "zh": "拉取来源规则失败：无法连接到目标服务器，请检查网络后重试",
+    "en": "Failed to fetch source rule: cannot connect to the target server, check your network and try again"
+  },
+  {
+    "zh": "拉取来源规则失败：网络请求失败，请稍后重试",
+    "en": "Failed to fetch source rule: network request failed, please try again later"
+  },
+  {
     "zh": "拉取来源规则失败：HTTP {}",
     "en": "Failed to fetch source rule: HTTP {}"
   },

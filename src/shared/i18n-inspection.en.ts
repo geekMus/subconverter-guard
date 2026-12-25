@@ -119,7 +119,7 @@ export const inspectionEnglishMessages: Record<string, string> = {
   "已有规则": "Available Rules",
   "音乐服务": "Music Services",
   "影音与流媒体": "Video & Streaming",
-  "由服务端安全拉取该地址的规则内容并分析（超时 12 秒，内容上限 2 MB）": "The server securely fetches and analyzes the rule content at this URL (12s timeout, 2 MB limit)",
+  "由服务端安全拉取该地址的规则内容并分析（单次超时 8 秒，失败自动重试 1 次，内容上限 2 MB）": "The server securely fetches and analyzes the rule content at this URL (8s timeout per attempt, 1 automatic retry, 2 MB limit)",
   "游戏平台": "Gaming Platforms",
   "运行时动态能力": "Runtime Dynamic Capabilities",
   "暂无可检验的规则": "No rules available to inspect",
@@ -145,4 +145,9 @@ export const inspectionEnglishMessages: Record<string, string> = {
   "Clash YAML": "Clash YAML",
   "Cloudflare / CDN": "Cloudflare / CDN",
   "Subconverter INI": "Subconverter INI",
+  "其他": "Other",
+  "从公开服务的远程配置中选择规则，或填写外部规则地址、导入规则文件或粘贴内容": "Choose a rule from the public service's remote configs, or enter an external rule URL, import a rule file, or paste content",
+  "搜索并选择远程配置": "Search and select a remote config",
+  "选择公开服务配置的远程配置；也可以在下方填写外部规则地址、导入规则文件或粘贴规则内容": "Choose a remote config from the public service configs; you can also enter an external rule URL, import a rule file, or paste rule content below",
+  "报告基于当前规则内容实时分析生成": "The report is generated from the current rule content in real time",
 };

@@ -15,7 +15,7 @@ import {
 } from "lucide-vue-next";
 import { computed, onMounted, ref, watch } from "vue";
 import { ruleStatusLabel } from "../../ruleCenterUi";
-import RuleInspectReport from "./RuleInspectReport.vue";
+import RuleInspectReportDialog from "./RuleInspectReportDialog.vue";
 import "./rule-inspect.css";
 
 interface InspectRequest {
@@ -31,8 +31,9 @@ const props = withDefaults(
     inspect: (input: InspectRequest) => Promise<RuleInspection>;
     focusRuleId?: string;
     variant?: "admin" | "public";
+    preferredRemoteConfig?: string;
   }>(),
-  { focusRuleId: "", variant: "admin" },
+  { focusRuleId: "", variant: "admin", preferredRemoteConfig: "" },
 );
 
 const emit = defineEmits<{
@@ -49,6 +50,7 @@ const selectedTargetKey = ref("");
 const inspecting = ref(false);
 const analysisError = ref("");
 const report = ref<RuleInspection | null>(null);
+const reportOpen = ref(false);
 
 const externalName = ref("");
 const externalUrl = ref("");
@@ -72,6 +74,33 @@ const selectedTarget = computed(
   () => targets.value.find((target) => target.key === selectedTargetKey.value) ?? null,
 );
 
+const groupedTargets = computed(() => {
+  const groups: Array<{ label: string; targets: RuleInspectTarget[] }> = [];
+  for (const target of targets.value) {
+    const label = target.group.trim() || t("其他");
+    let group = groups.find((item) => item.label === label);
+    if (!group) {
+      group = { label, targets: [] };
+      groups.push(group);
+    }
+    group.targets.push(target);
+  }
+  return groups;
+});
+
+function findPreferredTarget(value: string): RuleInspectTarget | undefined {
+  const raw = value.trim();
+  if (!raw) return undefined;
+  return targets.value.find((target) => {
+    if (target.url && target.url === raw) return true;
+    if (target.kind === "rule" && target.ruleId) {
+      const path = `/__sg/rules/${target.ruleId}.ini`;
+      return raw === path || raw.endsWith(path) || raw.includes(`${path}?`) || raw.includes(`${path}#`);
+    }
+    return false;
+  });
+}
+
 async function loadTargets() {
   loadingTargets.value = true;
   targetsError.value = "";
@@ -86,7 +115,8 @@ async function loadTargets() {
       selectedTargetKey.value = "";
     }
     if (!selectedTargetKey.value && targets.value.length) {
-      selectedTargetKey.value = targets.value[0]?.key ?? "";
+      selectedTargetKey.value =
+        findPreferredTarget(props.preferredRemoteConfig)?.key ?? targets.value[0]?.key ?? "";
     }
   } catch (err) {
     targetsError.value = err instanceof Error ? err.message : t("未知错误");
@@ -101,6 +131,7 @@ async function runInspection(request: InspectRequest) {
   analysisError.value = "";
   try {
     report.value = await props.inspect(request);
+    reportOpen.value = true;
   } catch (err) {
     const message = err instanceof Error ? err.message : t("未知错误");
     analysisError.value = message;
@@ -202,6 +233,18 @@ watch(
   },
 );
 
+watch(
+  () => props.preferredRemoteConfig,
+  (value) => {
+    if (!targetsLoaded.value || !value.trim()) return;
+    const target = findPreferredTarget(value);
+    if (target && target.key !== selectedTargetKey.value) {
+      selectedTargetKey.value = target.key;
+      analysisError.value = "";
+    }
+  },
+);
+
 onMounted(async () => {
   await loadTargets();
   if (props.focusRuleId) {
@@ -238,16 +281,35 @@ onMounted(async () => {
           <span class="ri-section-icon ri-tone--brand" aria-hidden="true"><Search /></span>
           <div>
             <h3 id="ri-pick-title">{{ t("选择规则") }}</h3>
-            <p>{{ t("可从规则库或公开服务配置中选择规则，也可以填写外部规则地址、导入规则文件或粘贴内容") }}</p>
+            <p>
+              {{
+                variant === "public"
+                  ? t("从公开服务的远程配置中选择规则，或填写外部规则地址、导入规则文件或粘贴内容")
+                  : t("可从规则库或公开服务配置中选择规则，也可以填写外部规则地址、导入规则文件或粘贴内容")
+              }}
+            </p>
           </div>
         </div>
-        <span v-if="targetsLoaded && targets.length" class="ri-count-pill">
+        <div v-if="variant === 'public'" class="ri-card-head-actions">
+          <button
+            type="button"
+            class="ri-btn ri-btn--primary"
+            :disabled="!selectedTarget || inspecting"
+            @click="analyzeSelected"
+          >
+            <RefreshCw v-if="inspecting" class="ri-spin" aria-hidden="true" />
+            <ScanSearch v-else aria-hidden="true" />
+            {{ inspecting ? t("正在检验...") : t("检验所选规则") }}
+          </button>
+        </div>
+        <span v-else-if="targetsLoaded && targets.length" class="ri-count-pill">
           {{ t("{count} 个可选规则", { count: targets.length }) }}
         </span>
       </header>
 
       <div class="ri-input-grid">
         <div class="ri-pane ri-source-pane">
+          <template v-if="variant === 'admin'">
           <div class="ri-search-box">
             <Search aria-hidden="true" />
             <input
@@ -351,6 +413,69 @@ onMounted(async () => {
               {{ inspecting ? t("正在检验...") : t("检验所选规则") }}
             </button>
           </div>
+          </template>
+
+          <template v-else>
+            <div v-if="loadingTargets && !targetsLoaded" class="ri-target-state">
+              <RefreshCw class="ri-spin" aria-hidden="true" />
+              <span>{{ t("正在加载规则来源...") }}</span>
+            </div>
+            <div v-else-if="targetsError" class="ri-target-state ri-target-state--error">
+              <CircleAlert aria-hidden="true" />
+              <span>{{ t("加载规则失败：{error}", { error: targetsError }) }}</span>
+              <button type="button" class="ri-btn ri-btn--soft ri-btn--sm" @click="loadTargets">
+                <RefreshCw />{{ t("重新加载") }}
+              </button>
+            </div>
+            <div v-else-if="!targets.length" class="ri-target-state">
+              <span>{{ t("暂无可检验的规则") }}</span>
+            </div>
+            <div v-else class="ri-field ri-public-picker">
+              <label class="ri-label" for="ri-public-source">{{ t("远程配置") }}</label>
+              <div class="ri-select-host">
+                <el-select
+                  id="ri-public-source"
+                  v-model="selectedTargetKey"
+                  class="ri-select"
+                  fit-input-width
+                  filterable
+                  :loading="loadingTargets && !targetsLoaded"
+                  :placeholder="t('搜索并选择远程配置')"
+                  :aria-label="t('远程配置')"
+                  popper-class="pub-select-popper pub-select-popper--remote ri-select-popper"
+                  @change="analysisError = ''"
+                >
+                  <template #label="{ label }">
+                    <span class="ri-select-selected">
+                      <span class="ri-select-selected__label">{{ label }}</span>
+                    </span>
+                  </template>
+                  <el-option-group
+                    v-for="group in groupedTargets"
+                    :key="group.label"
+                    :label="group.label"
+                  >
+                    <el-option
+                      v-for="target in group.targets"
+                      :key="target.key"
+                      :label="target.label"
+                      :value="target.key"
+                    >
+                      <span class="pub-remote-option">
+                        <span class="pub-remote-option__label">{{ target.label }}</span>
+                        <span v-if="target.status" class="pub-remote-tags">
+                          <span class="pub-remote-tag">{{ ruleStatusLabel(target.status) }}</span>
+                        </span>
+                      </span>
+                    </el-option>
+                  </el-option-group>
+                </el-select>
+              </div>
+              <p class="ri-hint">
+                {{ t("选择公开服务配置的远程配置；也可以在下方填写外部规则地址、导入规则文件或粘贴规则内容") }}
+              </p>
+            </div>
+          </template>
         </div>
 
         <div class="ri-pane ri-external-pane">
@@ -423,7 +548,7 @@ onMounted(async () => {
               </button>
             </div>
             <p class="ri-hint">
-              {{ t("由服务端安全拉取该地址的规则内容并分析（超时 12 秒，内容上限 2 MB）") }}
+              {{ t("由服务端安全拉取该地址的规则内容并分析（单次超时 8 秒，失败自动重试 1 次，内容上限 2 MB）") }}
             </p>
           </div>
 
@@ -473,6 +598,10 @@ onMounted(async () => {
       </div>
     </section>
 
-    <RuleInspectReport v-if="report" :report="report" />
+    <RuleInspectReportDialog
+      v-model:open="reportOpen"
+      :report="report"
+      :variant="variant"
+    />
   </div>
 </template>

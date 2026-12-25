@@ -9,6 +9,7 @@ import {
   Monitor,
   Moon,
   RefreshCw,
+  ScanSearch,
   Scissors,
   SlidersHorizontal,
   Sun,
@@ -124,6 +125,9 @@ const form = reactive<ConverterForm>(createDefaultForm());
 const remoteConfigGroups = ref<RemoteConfigGroup[]>([]);
 const defaultRemoteConfig = ref("");
 const errors = reactive<Record<string, string>>({});
+const activeFeature = ref<"convert" | "inspect">("convert");
+const featureTabConvert = ref<HTMLButtonElement | null>(null);
+const featureTabInspect = ref<HTMLButtonElement | null>(null);
 const advancedOpen = ref(false);
 const resetConfirmOpen = ref(false);
 const serviceVersion = ref("");
@@ -347,6 +351,36 @@ function notify(message: string, tone: ToastTone = "ok") {
     grouping: true,
     showClose: false,
   });
+}
+
+function switchFeature(next: "convert" | "inspect") {
+  activeFeature.value = next;
+}
+
+function onFeatureTabsKeydown(event: KeyboardEvent) {
+  let next: "convert" | "inspect";
+  switch (event.key) {
+    case "ArrowRight":
+    case "ArrowDown":
+      next = activeFeature.value === "convert" ? "inspect" : "convert";
+      break;
+    case "ArrowLeft":
+    case "ArrowUp":
+      next = activeFeature.value === "inspect" ? "convert" : "inspect";
+      break;
+    case "Home":
+      next = "convert";
+      break;
+    case "End":
+      next = "inspect";
+      break;
+    default:
+      return;
+  }
+  event.preventDefault();
+  activeFeature.value = next;
+  const tab = next === "convert" ? featureTabConvert.value : featureTabInspect.value;
+  tab?.focus();
 }
 
 function clearErrors() {
@@ -696,8 +730,52 @@ onMounted(async () => {
         </div>
       </header>
 
+      <nav
+        class="pub-feature-switch"
+        role="tablist"
+        :aria-label="t('功能切换')"
+        @keydown="onFeatureTabsKeydown"
+      >
+        <button
+          id="pub-tab-convert"
+          ref="featureTabConvert"
+          type="button"
+          role="tab"
+          class="pub-feature-tab"
+          :class="{ 'is-active': activeFeature === 'convert' }"
+          :aria-selected="activeFeature === 'convert'"
+          aria-controls="pub-panel-convert"
+          :tabindex="activeFeature === 'convert' ? 0 : -1"
+          @click="switchFeature('convert')"
+        >
+          <Scissors aria-hidden="true" />
+          <span>{{ t("订阅转换") }}</span>
+        </button>
+        <button
+          id="pub-tab-inspect"
+          ref="featureTabInspect"
+          type="button"
+          role="tab"
+          class="pub-feature-tab"
+          :class="{ 'is-active': activeFeature === 'inspect' }"
+          :aria-selected="activeFeature === 'inspect'"
+          aria-controls="pub-panel-inspect"
+          :tabindex="activeFeature === 'inspect' ? 0 : -1"
+          @click="switchFeature('inspect')"
+        >
+          <ScanSearch aria-hidden="true" />
+          <span>{{ t("规则检验") }}</span>
+        </button>
+      </nav>
+
       <div class="pub-content">
-        <main class="pub-workspace">
+        <main
+          v-if="activeFeature === 'convert'"
+          id="pub-panel-convert"
+          class="pub-workspace"
+          role="tabpanel"
+          aria-labelledby="pub-tab-convert"
+        >
         <el-card shadow="never" class="pub-card pub-form-card">
           <div class="pub-card-head">
             <h2>{{ t("订阅转换工具") }}</h2>
@@ -1364,7 +1442,18 @@ onMounted(async () => {
         </aside>
         </main>
 
-        <RuleInspectSection @notify="notify" />
+        <section
+          v-else
+          id="pub-panel-inspect"
+          class="pub-inspect-panel"
+          role="tabpanel"
+          aria-labelledby="pub-tab-inspect"
+        >
+          <RuleInspectSection
+            :preferred-remote-config="form.remoteConfig ?? ''"
+            @notify="notify"
+          />
+        </section>
       </div>
 
       <footer v-if="versionProvider || serviceVersion" class="pub-footer" :aria-label="t('站点信息')">

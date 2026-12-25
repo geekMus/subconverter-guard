@@ -3,6 +3,21 @@ import { createServer } from "vite";
 import { startBackendSupervisor } from "./dev-backend.ts";
 
 const env: Record<string, string | undefined> = { ...process.env };
+// Bun 不会在展开 process.env 时保留代理相关变量，这里显式复制，确保后端子进程
+// 在需要访问外网（例如拉取公开规则地址）时能继承环境代理。
+for (const key of [
+  "HTTP_PROXY",
+  "HTTPS_PROXY",
+  "ALL_PROXY",
+  "NO_PROXY",
+  "http_proxy",
+  "https_proxy",
+  "all_proxy",
+  "no_proxy",
+]) {
+  const value = process.env[key];
+  if (value !== undefined) env[key] = value;
+}
 if (env.DEV_FRONTEND_URL === undefined) {
   env.DEV_FRONTEND_URL = "http://127.0.0.1:27102";
 }
