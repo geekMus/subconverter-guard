@@ -108,52 +108,6 @@ pub(crate) fn sanitize_brand_icon(raw: &str) -> Result<String, String> {
     Ok(trimmed.to_string())
 }
 
-#[cfg(test)]
-mod tests {
-    use super::{metrics_label, sanitize_brand_icon, sanitize_brand_name};
-
-    #[test]
-    fn prometheus_labels_escape_special_characters() {
-        assert_eq!(
-            metrics_label("a\\b\n\"c\r"),
-            "a\\\\b\\n\\\"c\\r"
-        );
-    }
-
-    #[test]
-    fn brand_name_and_icon_are_sanitized() {
-        assert_eq!(sanitize_brand_name(""), "Subgate");
-        assert_eq!(sanitize_brand_name("  My\nPanel  "), "MyPanel");
-        assert_eq!(sanitize_brand_name(&"a".repeat(40)).chars().count(), 32);
-        assert_eq!(sanitize_brand_icon("").unwrap(), "");
-        assert_eq!(
-            sanitize_brand_icon("data:image/png;base64,AAAA").unwrap(),
-            "data:image/png;base64,AAAA"
-        );
-        assert_eq!(
-            sanitize_brand_icon("data:image/x-icon;base64,AAAA").unwrap(),
-            "data:image/x-icon;base64,AAAA"
-        );
-        assert_eq!(
-            sanitize_brand_icon("data:image/vnd.microsoft.icon;base64,AAAA").unwrap(),
-            "data:image/vnd.microsoft.icon;base64,AAAA"
-        );
-        assert_eq!(
-            sanitize_brand_icon("data:image/gif;base64,AAAA").unwrap(),
-            "data:image/gif;base64,AAAA"
-        );
-        assert_eq!(
-            sanitize_brand_icon("data:image/avif;base64,AAAA").unwrap(),
-            "data:image/avif;base64,AAAA"
-        );
-        assert!(sanitize_brand_icon("http://example.com/a.png").is_err());
-        assert!(sanitize_brand_icon("data:image/png;base64,<script>").is_err());
-        assert!(
-            sanitize_brand_icon(&format!("data:image/png;base64,{}", "A".repeat(300_001))).is_err()
-        );
-    }
-}
-
 fn cookie_value(headers: &HeaderMap, name: &str) -> Option<String> {
     for value in headers.get_all(header::COOKIE) {
         let Ok(raw) = value.to_str() else {
@@ -2567,4 +2521,50 @@ pub async fn metrics(State(state): State<AppState>, headers: HeaderMap) -> Respo
         out,
     )
         .into_response()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{metrics_label, sanitize_brand_icon, sanitize_brand_name};
+
+    #[test]
+    fn prometheus_labels_escape_special_characters() {
+        assert_eq!(
+            metrics_label("a\\b\n\"c\r"),
+            "a\\\\b\\n\\\"c\\r"
+        );
+    }
+
+    #[test]
+    fn brand_name_and_icon_are_sanitized() {
+        assert_eq!(sanitize_brand_name(""), "Subgate");
+        assert_eq!(sanitize_brand_name("  My\nPanel  "), "MyPanel");
+        assert_eq!(sanitize_brand_name(&"a".repeat(40)).chars().count(), 32);
+        assert_eq!(sanitize_brand_icon("").unwrap(), "");
+        assert_eq!(
+            sanitize_brand_icon("data:image/png;base64,AAAA").unwrap(),
+            "data:image/png;base64,AAAA"
+        );
+        assert_eq!(
+            sanitize_brand_icon("data:image/x-icon;base64,AAAA").unwrap(),
+            "data:image/x-icon;base64,AAAA"
+        );
+        assert_eq!(
+            sanitize_brand_icon("data:image/vnd.microsoft.icon;base64,AAAA").unwrap(),
+            "data:image/vnd.microsoft.icon;base64,AAAA"
+        );
+        assert_eq!(
+            sanitize_brand_icon("data:image/gif;base64,AAAA").unwrap(),
+            "data:image/gif;base64,AAAA"
+        );
+        assert_eq!(
+            sanitize_brand_icon("data:image/avif;base64,AAAA").unwrap(),
+            "data:image/avif;base64,AAAA"
+        );
+        assert!(sanitize_brand_icon("http://example.com/a.png").is_err());
+        assert!(sanitize_brand_icon("data:image/png;base64,<script>").is_err());
+        assert!(
+            sanitize_brand_icon(&format!("data:image/png;base64,{}", "A".repeat(300_001))).is_err()
+        );
+    }
 }
