@@ -670,6 +670,8 @@ function selectFilter(key: GroupFilterKey) {
   display: flex;
   flex-direction: column;
   flex-shrink: 0;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 84px;
   border: 1px solid var(--st-line);
   border-radius: var(--st-r-lg);
   background: var(--st-bg-soft);

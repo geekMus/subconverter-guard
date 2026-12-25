@@ -2,6 +2,8 @@
 import { t } from "@shared/i18n";
 import type { RuleEntrySpec, RuleGroupSpec, RuleIssue } from "@shared/types";
 import {
+  Check,
+  ChevronDown,
   ClipboardPaste,
   GripVertical,
   LayoutTemplate,
@@ -14,7 +16,8 @@ import {
   Undo2,
   X,
 } from "lucide-vue-next";
-import { computed, nextTick, reactive, ref, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from "vue";
+import { POPUP_OFFSET } from "../../popupOffset";
 import { ruleIssueText } from "../../ruleCenterUi";
 import {
   composeExtraRule,
@@ -34,7 +37,6 @@ import UiButton from "../ui/UiButton.vue";
 import UiDialog from "../ui/UiDialog.vue";
 import UiScrollArea from "../ui/UiScrollArea.vue";
 import UiSelect from "../ui/UiSelect.vue";
-import UiSwitch from "../ui/UiSwitch.vue";
 
 const props = withDefaults(
   defineProps<{
@@ -97,12 +99,105 @@ watch(
 );
 
 watch(
-  () => props.entries.map((e) => e.id).join(","),
+  () => props.entries.length,
   () => {
+    if (!selectedIds.value.length) return;
     const valid = new Set(props.entries.map((e) => e.id));
     selectedIds.value = selectedIds.value.filter((id) => valid.has(id));
   },
 );
+
+const selectedIdSet = computed(() => new Set(selectedIds.value));
+
+// ---------------------------------------------------------------------------
+// Single shared target group picker popover (eliminates N * M el-option mounts)
+// ---------------------------------------------------------------------------
+
+interface TargetPickerState {
+  kind: "entry" | "extra";
+  index: number;
+  currentValue: string;
+}
+
+const targetPickerOpen = ref(false);
+const targetAnchorEl = ref<HTMLElement | null>(null);
+const targetPicker = ref<TargetPickerState | null>(null);
+
+function closeTargetPicker() {
+  targetPickerOpen.value = false;
+  targetPicker.value = null;
+}
+
+function openTargetPicker(
+  kind: "entry" | "extra",
+  index: number,
+  currentValue: string,
+  event: MouseEvent,
+) {
+  if (props.disabled) return;
+  const trigger = event.currentTarget as HTMLElement | null;
+  if (
+    targetPickerOpen.value &&
+    targetPicker.value?.kind === kind &&
+    targetPicker.value.index === index
+  ) {
+    closeTargetPicker();
+    return;
+  }
+  targetAnchorEl.value = trigger;
+  targetPicker.value = { kind, index, currentValue };
+  targetPickerOpen.value = true;
+}
+
+function pickTargetOption(value: string) {
+  const ctx = targetPicker.value;
+  if (!ctx) return;
+  if (ctx.kind === "entry") {
+    emit("updateEntry", ctx.index, { target: value });
+  } else {
+    updateExtraRuleField(ctx.index, "target", value);
+  }
+  closeTargetPicker();
+}
+
+function onWindowPointerDownForPicker(event: PointerEvent) {
+  if (!targetPickerOpen.value) return;
+  const target = event.target as HTMLElement | null;
+  if (!target) return;
+  if (targetAnchorEl.value?.contains(target)) return;
+  if (target.closest(".sg-target-popper")) return;
+  closeTargetPicker();
+}
+
+function onWindowKeydownForPicker(event: KeyboardEvent) {
+  if (event.key === "Escape" && targetPickerOpen.value) {
+    closeTargetPicker();
+  }
+}
+
+watch(targetPickerOpen, (open) => {
+  if (open) {
+    window.addEventListener("pointerdown", onWindowPointerDownForPicker, true);
+    window.addEventListener("keydown", onWindowKeydownForPicker);
+  } else {
+    window.removeEventListener("pointerdown", onWindowPointerDownForPicker, true);
+    window.removeEventListener("keydown", onWindowKeydownForPicker);
+  }
+});
+
+watch([kindFilter, () => props.selectedFilter], () => {
+  if (targetPickerOpen.value) closeTargetPicker();
+});
+
+onBeforeUnmount(() => {
+  window.removeEventListener("pointerdown", onWindowPointerDownForPicker, true);
+  window.removeEventListener("keydown", onWindowKeydownForPicker);
+});
+
+function resetInputScroll(event: FocusEvent) {
+  const el = event.target as HTMLInputElement | null;
+  if (el) el.scrollLeft = 0;
+}
 
 const issuesByEntryId = computed(() => {
   const map = new Map<string, RuleIssue[]>();
@@ -119,64 +214,70 @@ function firstIssue(entryId: string): RuleIssue | null {
   return issuesByEntryId.value.get(entryId)?.[0] ?? null;
 }
 
+const parsedExtraRules = computed(() =>
+  props.extraRules.map((rule, index) => {
+    const parts = formatExtraRuleParts(rule);
+    return { rule, index, value: parts.value, target: parts.target };
+  }),
+);
+
 const showExtraSection = computed(() => {
   if (kindFilter.value === "inline" || kindFilter.value === "url") return false;
   if (props.selectedFilter === "__final__") return false;
   if (props.selectedFilter === "__all__" || props.selectedFilter === "__extra__") return true;
-  return props.extraRules.some((r) => formatExtraRuleParts(r).target === props.selectedFilter);
+  return parsedExtraRules.value.some((item) => item.target === props.selectedFilter);
 });
 
 const filteredExtraRules = computed(() => {
+  if (!showExtraSection.value) return [];
   const q = searchQuery.value.trim().toLowerCase();
-  return props.extraRules
-    .map((rule, index) => {
-      const parts = formatExtraRuleParts(rule);
-      return { rule, index, value: parts.value, target: parts.target };
-    })
-    .filter((item) => {
-      if (
-        props.selectedFilter !== "__all__" &&
-        props.selectedFilter !== "__extra__" &&
-        item.target !== props.selectedFilter
-      ) {
-        return false;
-      }
-      if (!q) return true;
-      return item.rule.toLowerCase().includes(q);
-    });
+  return parsedExtraRules.value.filter((item) => {
+    if (
+      props.selectedFilter !== "__all__" &&
+      props.selectedFilter !== "__extra__" &&
+      item.target !== props.selectedFilter
+    ) {
+      return false;
+    }
+    if (!q) return true;
+    return item.rule.toLowerCase().includes(q);
+  });
 });
 
 const filteredEntries = computed(() => {
   if (props.selectedFilter === "__extra__" || kindFilter.value === "extra") return [];
   const q = searchQuery.value.trim().toLowerCase();
-  return props.entries
-    .map((entry, index) => ({ entry, index }))
-    .filter(({ entry }) => {
-      if (props.selectedFilter === "__final__" && !isFinalEntry(entry)) return false;
-      if (
-        props.selectedFilter !== "__all__" &&
-        props.selectedFilter !== "__final__" &&
-        entry.target.trim() !== props.selectedFilter
-      ) {
-        return false;
-      }
-      if (kindFilter.value === "inline" && entry.kind === "url") return false;
-      if (kindFilter.value === "url" && entry.kind !== "url") return false;
-      if (!q) return true;
-      return (
-        entry.value.toLowerCase().includes(q) ||
-        entry.target.toLowerCase().includes(q)
-      );
-    });
+  const out: Array<{ entry: RuleEntrySpec; index: number }> = [];
+  for (let index = 0; index < props.entries.length; index += 1) {
+    const entry = props.entries[index]!;
+    if (props.selectedFilter === "__final__" && !isFinalEntry(entry)) continue;
+    if (
+      props.selectedFilter !== "__all__" &&
+      props.selectedFilter !== "__final__" &&
+      entry.target.trim() !== props.selectedFilter
+    ) {
+      continue;
+    }
+    if (kindFilter.value === "inline" && entry.kind === "url") continue;
+    if (kindFilter.value === "url" && entry.kind !== "url") continue;
+    if (q) {
+      const matchVal = entry.value.toLowerCase().includes(q);
+      const matchTarget = entry.target.toLowerCase().includes(q);
+      if (!matchVal && !matchTarget) continue;
+    }
+    out.push({ entry, index });
+  }
+  return out;
 });
 
 const canDrag = computed(() => !props.disabled);
 
-const allVisibleSelected = computed(
-  () =>
-    filteredEntries.value.length > 0 &&
-    filteredEntries.value.every(({ entry }) => selectedIds.value.includes(entry.id)),
-);
+const allVisibleSelected = computed(() => {
+  const list = filteredEntries.value;
+  if (!list.length) return false;
+  const set = selectedIdSet.value;
+  return list.every(({ entry }) => set.has(entry.id));
+});
 
 function toggleSelectAll() {
   if (allVisibleSelected.value) {
@@ -327,9 +428,12 @@ function removeExtraRule(index: number) {
 // Bulk paste dialog
 // ---------------------------------------------------------------------------
 
-const bulkPreview = computed(() =>
-  parseBulkRuleText(bulkText.value, bulkDefaultTarget.value, props.entries),
-);
+const bulkPreview = computed(() => {
+  if (!bulkOpen.value || !bulkText.value.trim()) {
+    return { entries: [], skipped: 0 };
+  }
+  return parseBulkRuleText(bulkText.value, bulkDefaultTarget.value, props.entries);
+});
 
 function openBulkDialog() {
   bulkDefaultTarget.value = defaultAddTarget();
@@ -652,36 +756,42 @@ function handleRestoreAllPresets() {
               <GripVertical class="h-4 w-4" />
             </span>
             <span class="sg-badge sg-badge--dynamic">{{ t("动态") }}</span>
-            <el-input
-              :model-value="item.value"
+            <input
+              type="text"
+              :value="item.value"
               :disabled="disabled"
-              size="small"
-              class="mono sg-rule-input"
+              class="mono sg-inline-input sg-rule-input"
               :aria-label="t('动态追加规则内容')"
               placeholder="DOMAIN-SUFFIX,example.com"
-              @update:model-value="updateExtraRuleField(item.index, 'value', $event)"
+              @input="updateExtraRuleField(item.index, 'value', ($event.target as HTMLInputElement).value)"
+              @blur="resetInputScroll"
             />
           </div>
           <div class="sg-rule-card-foot">
-            <UiSelect
-              :model-value="item.target"
-              :options="targetOptions"
-              :disabled="disabled"
-              class="sg-rule-target"
-              :aria-label="t('目标分组')"
-              @update:model-value="updateExtraRuleField(item.index, 'target', $event)"
-            />
-            <UiButton
+            <div class="sg-rule-target-wrap">
+              <span class="sg-foot-label">{{ t("目标") }}</span>
+              <button
+                type="button"
+                class="sg-target-trigger sg-rule-target"
+                :class="{ 'is-open': targetPickerOpen && targetPicker?.kind === 'extra' && targetPicker.index === item.index }"
+                :disabled="disabled"
+                :aria-label="t('目标分组')"
+                :aria-expanded="targetPickerOpen && targetPicker?.kind === 'extra' && targetPicker.index === item.index"
+                @click="openTargetPicker('extra', item.index, item.target, $event)"
+              >
+                <span class="sg-target-trigger-label">{{ item.target || "DIRECT" }}</span>
+                <ChevronDown class="h-3.5 w-3.5 shrink-0 sg-target-caret" aria-hidden="true" />
+              </button>
+            </div>
+            <button
               v-if="!disabled"
               type="button"
-              variant="quiet"
-              size="sm"
               class="sg-rule-del-btn"
               @click="removeExtraRule(item.index)"
             >
               <Trash2 class="h-3.5 w-3.5" />
               <span>{{ t("删除") }}</span>
-            </UiButton>
+            </button>
           </div>
         </article>
       </div>
@@ -713,7 +823,7 @@ function handleRestoreAllPresets() {
               v-if="!disabled"
               type="checkbox"
               class="sg-row-check"
-              :checked="selectedIds.includes(entry.id)"
+              :checked="selectedIdSet.has(entry.id)"
               :aria-label="t('选择第 {index} 条规则', { index: index + 1 })"
               @change="toggleSelectOne(entry.id)"
             />
@@ -724,14 +834,15 @@ function handleRestoreAllPresets() {
             >
               {{ entry.kind === "url" ? t("规则集") : t("内联") }}
             </span>
-            <el-input
-              :model-value="entry.value"
+            <input
+              type="text"
+              :value="entry.value"
               :disabled="disabled"
-              size="small"
-              class="mono sg-rule-input"
+              class="mono sg-inline-input sg-rule-input"
               :aria-label="entry.kind === 'url' ? t('规则集地址') : t('规则匹配内容')"
               :placeholder="entry.kind === 'url' ? 'https://example.com/rules.list' : 'DOMAIN-SUFFIX,example.com'"
-              @update:model-value="emit('updateEntry', index, { value: $event })"
+              @input="emit('updateEntry', index, { value: ($event.target as HTMLInputElement).value })"
+              @blur="resetInputScroll"
             />
           </div>
 
@@ -742,23 +853,33 @@ function handleRestoreAllPresets() {
           <div class="sg-rule-card-foot">
             <div class="sg-rule-target-wrap">
               <span class="sg-foot-label">{{ t("目标") }}</span>
-              <UiSelect
-                :model-value="entry.target"
-                :options="targetOptions"
+              <button
+                type="button"
+                class="sg-target-trigger sg-rule-target"
+                :class="{ 'is-open': targetPickerOpen && targetPicker?.kind === 'entry' && targetPicker.index === index }"
                 :disabled="disabled"
-                class="sg-rule-target"
                 :aria-label="t('目标分组')"
-                @update:model-value="emit('updateEntry', index, { target: $event })"
-              />
+                :aria-expanded="targetPickerOpen && targetPicker?.kind === 'entry' && targetPicker.index === index"
+                @click="openTargetPicker('entry', index, entry.target, $event)"
+              >
+                <span class="sg-target-trigger-label">{{ entry.target || "DIRECT" }}</span>
+                <ChevronDown class="h-3.5 w-3.5 shrink-0 sg-target-caret" aria-hidden="true" />
+              </button>
             </div>
 
             <div class="sg-rule-foot-actions">
-              <UiSwitch
-                :model-value="entry.enabled"
+              <button
+                type="button"
+                role="switch"
+                class="sg-switch"
+                :class="{ 'is-on': entry.enabled }"
                 :disabled="disabled"
-                :label="t('启用该规则')"
-                @update:model-value="emit('updateEntry', index, { enabled: $event })"
-              />
+                :aria-checked="entry.enabled"
+                :aria-label="t('启用该规则')"
+                @click="emit('updateEntry', index, { enabled: !entry.enabled })"
+              >
+                <span class="sg-switch-thumb" aria-hidden="true" />
+              </button>
               <button
                 v-if="!disabled"
                 type="button"
@@ -773,6 +894,34 @@ function handleRestoreAllPresets() {
         </article>
       </div>
     </UiScrollArea>
+
+    <!-- Single shared target-group popover (fast virtual-ref anchored to clicked trigger) -->
+    <el-popover
+      :visible="targetPickerOpen"
+      :virtual-ref="targetAnchorEl ?? undefined"
+      virtual-triggering
+      placement="bottom-start"
+      :offset="POPUP_OFFSET"
+      :show-arrow="false"
+      :width="228"
+      popper-class="sg-target-popper"
+    >
+      <div class="sg-target-menu" role="listbox">
+        <button
+          v-for="opt in targetOptions"
+          :key="opt.value"
+          type="button"
+          role="option"
+          class="sg-target-opt"
+          :class="{ 'is-selected': targetPicker?.currentValue === opt.value }"
+          :aria-selected="targetPicker?.currentValue === opt.value"
+          @click="pickTargetOption(opt.value)"
+        >
+          <span class="truncate">{{ opt.label }}</span>
+          <Check v-if="targetPicker?.currentValue === opt.value" class="h-3.5 w-3.5 shrink-0" />
+        </button>
+      </div>
+    </el-popover>
 
     <!-- Bulk paste dialog -->
     <UiDialog
@@ -1161,6 +1310,8 @@ function handleRestoreAllPresets() {
   display: flex;
   flex-direction: column;
   flex-shrink: 0;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 92px;
   border: 1px solid var(--st-line);
   border-radius: var(--st-r-lg);
   background: var(--st-bg);
@@ -1246,6 +1397,126 @@ function handleRestoreAllPresets() {
 .sg-rule-input {
   flex: 1 1 200px;
   min-width: 0;
+}
+
+.sg-inline-input {
+  height: 30px;
+  padding: 0 10px;
+  border: 1px solid var(--st-line-2);
+  border-radius: 7px;
+  background: var(--st-bg);
+  color: var(--st-ink);
+  font-size: 12px;
+  line-height: 28px;
+  outline: none;
+  transition: border-color var(--st-t-fast) var(--st-ease), box-shadow var(--st-t-fast) var(--st-ease);
+}
+
+.sg-inline-input::placeholder {
+  color: var(--st-ink-3);
+  text-overflow: ellipsis;
+}
+
+.sg-inline-input:hover:not(:disabled) {
+  border-color: var(--st-ink-3);
+}
+
+.sg-inline-input:focus {
+  border-color: var(--st-brand);
+  box-shadow: 0 0 0 3px var(--st-brand-soft);
+}
+
+.sg-inline-input:disabled {
+  background: var(--st-bg-soft);
+  border-color: var(--st-line);
+  cursor: not-allowed;
+}
+
+.sg-target-trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--st-line-2);
+  border-radius: 7px;
+  background: var(--st-bg);
+  color: var(--st-ink);
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color var(--st-t-fast) var(--st-ease), box-shadow var(--st-t-fast) var(--st-ease);
+}
+
+.sg-target-trigger:hover:not(:disabled) {
+  border-color: var(--st-ink-3);
+}
+
+.sg-target-trigger.is-open,
+.sg-target-trigger:focus-visible {
+  border-color: var(--st-brand);
+  box-shadow: 0 0 0 3px var(--st-brand-soft);
+  outline: none;
+}
+
+.sg-target-trigger:disabled {
+  background: var(--st-bg-soft);
+  border-color: var(--st-line);
+  cursor: not-allowed;
+}
+
+.sg-target-trigger-label {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sg-target-caret {
+  color: var(--st-ink-3);
+  transition: transform var(--st-t-fast) var(--st-ease);
+}
+
+.sg-target-trigger.is-open .sg-target-caret {
+  transform: rotate(180deg);
+}
+
+.sg-switch {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  width: 34px;
+  height: 19px;
+  padding: 2px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--st-line-2);
+  cursor: pointer;
+  transition: background var(--st-t-fast) var(--st-ease);
+}
+
+.sg-switch.is-on {
+  background: var(--st-brand);
+}
+
+.sg-switch:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.sg-switch-thumb {
+  width: 15px;
+  height: 15px;
+  border-radius: 999px;
+  background: #ffffff;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.22);
+  transition: transform var(--st-t-fast) var(--st-ease);
+}
+
+.sg-switch.is-on .sg-switch-thumb {
+  transform: translateX(15px);
 }
 
 .sg-entry-issue {
@@ -1531,5 +1802,59 @@ function handleRestoreAllPresets() {
     flex: 1;
     width: auto;
   }
+
+  .sg-inline-input,
+  .sg-target-trigger {
+    min-height: 36px;
+    height: 36px;
+    font-size: 13.5px;
+  }
+}
+</style>
+
+<style>
+.sg-target-popper.el-popper {
+  padding: 4px !important;
+  border-color: var(--st-line);
+  border-radius: 9px;
+  background: var(--st-bg);
+  box-shadow: var(--st-shadow-2);
+}
+
+.sg-target-menu {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  max-height: min(300px, 50dvh);
+  overflow-y: auto;
+}
+
+.sg-target-opt {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  min-height: 32px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--st-ink-2);
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+  transition: background var(--st-t-fast) var(--st-ease), color var(--st-t-fast) var(--st-ease);
+}
+
+.sg-target-opt:hover {
+  background: var(--st-bg-soft);
+  color: var(--st-ink);
+}
+
+.sg-target-opt.is-selected {
+  background: var(--st-brand-soft);
+  color: var(--st-brand-text);
+  font-weight: 600;
 }
 </style>

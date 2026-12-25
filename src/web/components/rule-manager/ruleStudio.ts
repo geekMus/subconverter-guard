@@ -413,6 +413,27 @@ export function formatRegionPreview(
   return list;
 }
 
+function sameStringArray(a: string[], b: string[]): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i += 1) {
+    if (a[i] !== b[i]) return false;
+  }
+  return true;
+}
+
+function sameGroup(a: RuleGroupSpec, b: RuleGroupSpec): boolean {
+  return (
+    a.name === b.name &&
+    a.kind === b.kind &&
+    a.testUrl === b.testUrl &&
+    a.interval === b.interval &&
+    a.timeout === b.timeout &&
+    a.tolerance === b.tolerance &&
+    a.raw === b.raw &&
+    sameStringArray(a.members, b.members)
+  );
+}
+
 export function computeRuleDiff(
   base: RuleDraftSnapshot | null,
   current: RuleDraftSnapshot,
@@ -480,7 +501,7 @@ export function computeRuleDiff(
         label: group.name,
         detail: group.kind,
       });
-    } else if (JSON.stringify(prev) !== JSON.stringify(group)) {
+    } else if (!sameGroup(prev, group)) {
       items.push({
         kind: "modified",
         section: "group",

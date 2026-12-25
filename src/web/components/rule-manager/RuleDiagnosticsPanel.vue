@@ -20,7 +20,6 @@ import { computed, ref } from "vue";
 import { POPUP_OFFSET } from "../../popupOffset";
 import { ruleFieldLabel, ruleIssueText } from "../../ruleCenterUi";
 import type { RuleDiffSummary } from "./ruleStudio";
-import TabPanelTransition from "../ui/TabPanelTransition.vue";
 import UiButton from "../ui/UiButton.vue";
 import UiScrollArea from "../ui/UiScrollArea.vue";
 
@@ -263,8 +262,7 @@ function switchTab(tab: DiagTab) {
     </div>
 
     <UiScrollArea class="sg-diag-body">
-      <TabPanelTransition>
-        <div v-if="activeTab === 'validate'" key="validate" class="sg-diag-pane">
+      <div v-if="activeTab === 'validate'" class="sg-diag-pane">
           <div
             class="sg-val-banner"
             :class="{
@@ -322,7 +320,7 @@ function switchTab(tab: DiagTab) {
           </ul>
         </div>
 
-        <div v-else-if="activeTab === 'diff'" key="diff" class="sg-diag-pane">
+        <div v-else-if="activeTab === 'diff'" class="sg-diag-pane">
           <div v-if="!diff.items.length" class="sg-diag-empty">
             <p>{{ t("当前草稿与已保存版本一致") }}</p>
           </div>
@@ -344,7 +342,7 @@ function switchTab(tab: DiagTab) {
           </template>
         </div>
 
-        <div v-else key="ini" class="sg-diag-pane">
+        <div v-else class="sg-diag-pane">
           <div class="sg-ini-head">
             <span class="mono sg-ini-path" :title="`/__sg/rules/${ruleId || 'dyn-...'}.ini`">
               /__sg/rules/{{ ruleId || "dyn-..." }}.ini
@@ -371,7 +369,6 @@ function switchTab(tab: DiagTab) {
           </div>
           <pre class="mono sg-ini-code">{{ preview?.renderedIni || t("正在生成预览...") }}</pre>
         </div>
-      </TabPanelTransition>
     </UiScrollArea>
   </aside>
 </template>

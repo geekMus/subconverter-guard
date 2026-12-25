@@ -396,12 +396,38 @@ function draftPayload(): RuleDraftInput {
 
 const currentRuleId = computed(() => draft.value.id || "");
 const isPublished = computed(() => draft.value.status === "published");
-const currentSignature = computed(() => stableSerialize(draft.value));
-const workspaceDirty = computed(
-  () => view.value === "workspace" && !readOnlyMode.value && currentSignature.value !== savedSignature.value,
-);
+const workspaceDirty = ref(false);
+let dirtyTimer: ReturnType<typeof setTimeout> | null = null;
 
-const diffSummary = computed(() => computeRuleDiff(savedSnapshot.value, makeSnapshot(draft.value)));
+function recomputeDirtyNow() {
+  if (dirtyTimer) {
+    clearTimeout(dirtyTimer);
+    dirtyTimer = null;
+  }
+  workspaceDirty.value =
+    view.value === "workspace" &&
+    !readOnlyMode.value &&
+    stableSerialize(draft.value) !== savedSignature.value;
+}
+
+function scheduleDirtyCheck() {
+  if (view.value !== "workspace" || readOnlyMode.value) {
+    workspaceDirty.value = false;
+    return;
+  }
+  if (dirtyTimer) clearTimeout(dirtyTimer);
+  dirtyTimer = setTimeout(() => {
+    dirtyTimer = null;
+    recomputeDirtyNow();
+  }, 180);
+}
+
+const diffSummary = computed(() => {
+  if (view.value !== "workspace" || !workspaceDirty.value) {
+    return { items: [], addedCount: 0, removedCount: 0, modifiedCount: 0 };
+  }
+  return computeRuleDiff(savedSnapshot.value, draft.value);
+});
 
 const targetOptions = computed(() => {
   const seen = new Set<string>();
@@ -422,7 +448,8 @@ const targetOptions = computed(() => {
 
 function applyBaseline() {
   savedSnapshot.value = makeSnapshot(draft.value);
-  savedSignature.value = currentSignature.value;
+  savedSignature.value = stableSerialize(draft.value);
+  workspaceDirty.value = false;
   undoStack.value = [];
   redoStack.value = [];
 }
@@ -486,22 +513,26 @@ function openRuleForPublish(rule: RuleSummary) {
 }
 
 function enterReadOnly() {
+  recomputeDirtyNow();
   if (workspaceDirty.value) return;
   readOnlyMode.value = true;
 }
 
 function enterEditMode() {
   readOnlyMode.value = false;
+  recomputeDirtyNow();
 }
 
 function revertDraft() {
   if (!savedSnapshot.value) return;
   applySnapshot(savedSnapshot.value);
+  workspaceDirty.value = false;
   undoStack.value = [];
   redoStack.value = [];
 }
 
 function requestBackToLibrary() {
+  recomputeDirtyNow();
   if (!workspaceDirty.value) {
     view.value = "library";
     return;
@@ -692,6 +723,7 @@ watch(
   draft,
   () => {
     if (view.value !== "workspace") return;
+    scheduleDirtyCheck();
     scheduleValidate();
   },
   { deep: true },
@@ -1313,6 +1345,7 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   if (validateTimer) clearTimeout(validateTimer);
+  if (dirtyTimer) clearTimeout(dirtyTimer);
   window.removeEventListener("beforeunload", onBeforeUnload);
   window.removeEventListener("keydown", onKeydown);
   emit("dirtyChange", false, 0);
