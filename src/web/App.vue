@@ -183,6 +183,7 @@ function readTabFromHash(): TabKey {
 
 const activeTab = ref<TabKey>(readTabFromHash());
 const inspectFocusRuleId = ref("");
+const pendingRuleFork = ref<import("./components/rule-manager/ruleStudio").RuleForkPayload | null>(null);
 
 function openInspectTab(ruleId: string) {
   inspectFocusRuleId.value = "";
@@ -190,6 +191,11 @@ function openInspectTab(ruleId: string) {
   void nextTick(() => {
     inspectFocusRuleId.value = ruleId;
   });
+}
+
+function handleForkRule(payload: import("./components/rule-manager/ruleStudio").RuleForkPayload) {
+  pendingRuleFork.value = payload;
+  selectTab("rules");
 }
 const mainRef = ref<InstanceType<typeof UiScrollArea> | null>(null);
 
@@ -857,6 +863,8 @@ onBeforeUnmount(() => {
           <RuleManagerView
             v-else-if="activeTab === 'rules'"
             key="rules"
+            :pending-fork="pendingRuleFork"
+            @fork-consumed="pendingRuleFork = null"
             @notify="notify"
             @dirty-change="dirtyHandler('rules')"
             @open-inspect="openInspectTab"
@@ -869,6 +877,7 @@ onBeforeUnmount(() => {
             :focus-rule-id="inspectFocusRuleId"
             @notify="notify"
             @open-rules="selectTab('rules')"
+            @fork-rule="handleForkRule"
           />
 
           <NetworkView

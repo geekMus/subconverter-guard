@@ -3,6 +3,7 @@ import { t } from "@shared/i18n";
 import type { RuleInspectTarget, RuleInspection } from "@shared/types";
 import { ArrowLeft } from "lucide-vue-next";
 import { api } from "../api";
+import type { RuleForkPayload } from "./rule-manager/ruleStudio";
 import UiButton from "./ui/UiButton.vue";
 import RuleInspectWorkbench from "./rule-inspect/RuleInspectWorkbench.vue";
 
@@ -16,6 +17,7 @@ withDefaults(
 const emit = defineEmits<{
   notify: [msg: string, tone?: "ok" | "err"];
   openRules: [];
+  forkRule: [payload: RuleForkPayload];
 }>();
 
 async function loadSources(): Promise<RuleInspectTarget[]> {
@@ -42,6 +44,7 @@ function inspect(input: {
       variant="admin"
       @notify="(msg, tone) => emit('notify', msg, tone)"
       @open-rules="emit('openRules')"
+      @fork-rule="(payload) => emit('forkRule', payload)"
     >
       <template #actions>
         <UiButton type="button" variant="quiet" size="sm" @click="emit('openRules')">

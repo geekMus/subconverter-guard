@@ -14,6 +14,7 @@ import {
 } from "lucide-vue-next";
 import { computed, onMounted, ref, watch } from "vue";
 import { ruleStatusLabel } from "../../ruleCenterUi";
+import type { RuleForkPayload } from "../rule-manager/ruleStudio";
 import RuleInspectReportDialog from "./RuleInspectReportDialog.vue";
 import "./rule-inspect.css";
 
@@ -37,6 +38,7 @@ const props = withDefaults(
 const emit = defineEmits<{
   notify: [msg: string, tone?: "ok" | "err"];
   openRules: [];
+  forkRule: [payload: RuleForkPayload];
 }>();
 
 const targets = ref<RuleInspectTarget[]>([]);
@@ -49,6 +51,7 @@ const inspecting = ref(false);
 const analysisError = ref("");
 const report = ref<RuleInspection | null>(null);
 const reportOpen = ref(false);
+const lastRequest = ref<InspectRequest | null>(null);
 
 const externalName = ref("");
 const externalContent = ref("");
@@ -101,6 +104,7 @@ async function runInspection(request: InspectRequest) {
   inspecting.value = true;
   analysisError.value = "";
   try {
+    lastRequest.value = request;
     report.value = await props.inspect(request);
     reportOpen.value = true;
   } catch (err) {
@@ -214,6 +218,20 @@ function clearExternal() {
   externalFileName.value = "";
   externalError.value = "";
   fileError.value = "";
+}
+
+function handleForkFromReport() {
+  const req = lastRequest.value;
+  const rep = report.value;
+  if (!rep || !req) return;
+  reportOpen.value = false;
+  if (req.ruleId) {
+    emit("forkRule", { kind: "rule", ruleId: req.ruleId, name: rep.name || undefined });
+  } else if (req.url) {
+    emit("forkRule", { kind: "remote", url: req.url, name: req.name || rep.name || undefined });
+  } else if (req.content) {
+    emit("forkRule", { kind: "manual", content: req.content, name: req.name || rep.name || undefined });
+  }
 }
 
 async function applyFocus(id: string) {
@@ -471,6 +489,7 @@ onMounted(async () => {
       v-model:open="reportOpen"
       :report="report"
       :variant="variant"
+      @fork="handleForkFromReport"
     />
   </div>
 </template>

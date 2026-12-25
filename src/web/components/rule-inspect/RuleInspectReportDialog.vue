@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { t } from "@shared/i18n";
 import type { RuleInspection } from "@shared/types";
-import { ClipboardCheck, X } from "lucide-vue-next";
+import { ClipboardCheck, Pencil, X } from "lucide-vue-next";
 import { nextTick, ref, useId } from "vue";
 import RuleInspectReport from "./RuleInspectReport.vue";
 
@@ -16,6 +16,7 @@ const props = withDefaults(
 
 const emit = defineEmits<{
   (e: "update:open", open: boolean): void;
+  (e: "fork"): void;
 }>();
 
 const titleId = useId();
@@ -87,9 +88,20 @@ function handleOpened() {
     <template #footer>
       <footer class="ri-report-foot">
         <span class="ri-report-foot-note">{{ t("报告基于当前规则内容实时分析生成") }}</span>
-        <button type="button" class="ri-btn ri-btn--soft" @click="close">
-          {{ t("关闭") }}
-        </button>
+        <div class="flex flex-wrap items-center gap-2">
+          <button
+            v-if="props.variant === 'admin' && props.report"
+            type="button"
+            class="ri-btn ri-btn--primary"
+            @click="emit('fork')"
+          >
+            <Pencil aria-hidden="true" />
+            {{ props.report.targetKind === "internal" ? t("前往编辑") : t("派生为规则") }}
+          </button>
+          <button type="button" class="ri-btn ri-btn--soft" @click="close">
+            {{ t("关闭") }}
+          </button>
+        </div>
       </footer>
     </template>
   </el-dialog>
