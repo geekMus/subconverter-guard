@@ -190,6 +190,36 @@ fn write_new_key(path: &Path) -> std::io::Result<[u8; 32]> {
     Ok(key)
 }
 
+thread_local! {
+    /// 当前线程正在使用的加密器：由数据库连接层设置，供直连 SQL 的模块复用。
+    static CURRENT_STORE: std::cell::RefCell<Option<SecureStore>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// 在指定加密器的上下文中执行；退出时恢复原值。
+pub(crate) fn with_current<T>(store: SecureStore, f: impl FnOnce() -> T) -> T {
+    let previous = CURRENT_STORE.with(|cell| cell.replace(Some(store)));
+    let result = f();
+    CURRENT_STORE.with(|cell| *cell.borrow_mut() = previous);
+    result
+}
+
+/// 用当前线程的加密器加密；未设置时原样返回（测试直连场景）。
+pub fn encrypt_current(value: &str) -> String {
+    CURRENT_STORE.with(|cell| match cell.borrow().as_ref() {
+        Some(store) => store.encrypt(value),
+        None => value.to_string(),
+    })
+}
+
+/// 用当前线程的加密器解密；未设置时原样返回。
+pub fn decrypt_current(value: &str) -> String {
+    CURRENT_STORE.with(|cell| match cell.borrow().as_ref() {
+        Some(store) => store.decrypt(value),
+        None => value.to_string(),
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

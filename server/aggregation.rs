@@ -217,7 +217,7 @@ fn map_source_meta_row(row: &Row<'_>) -> rusqlite::Result<AggSourceRow> {
     Ok(AggSourceRow {
         id: row.get(0)?,
         name: row.get(1)?,
-        url: row.get(2)?,
+        url: crate::secure_store::decrypt_current(&row.get::<_, String>(2)?),
         user_agent: row.get(3)?,
         note: row.get(4)?,
         enabled: row.get::<_, i64>(5)? != 0,
@@ -243,7 +243,7 @@ fn map_source_row(row: &Row<'_>) -> rusqlite::Result<AggSourceRow> {
     Ok(AggSourceRow {
         id: row.get(0)?,
         name: row.get(1)?,
-        url: row.get(2)?,
+        url: crate::secure_store::decrypt_current(&row.get::<_, String>(2)?),
         user_agent: row.get(3)?,
         note: row.get(4)?,
         enabled: row.get::<_, i64>(5)? != 0,
@@ -410,7 +410,7 @@ fn insert_source_conn(
         "INSERT INTO agg_sources (name, url, user_agent, note, enabled, sort_order, refresh_interval_minutes, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
         params![
             name,
-            url,
+            crate::secure_store::encrypt_current(url),
             user_agent,
             note,
             if enabled { 1 } else { 0 },
@@ -434,7 +434,7 @@ fn update_source_conn(
         "UPDATE agg_sources SET name = ?1, url = ?2, user_agent = ?3, note = ?4, enabled = ?5, refresh_interval_minutes = ?6, updated_at = ?7 WHERE id = ?8",
         params![
             row.name,
-            row.url,
+            crate::secure_store::encrypt_current(&row.url),
             row.user_agent,
             row.note,
             if row.enabled { 1 } else { 0 },

@@ -543,8 +543,22 @@ fn migrate_subscription_encryption(
         );
     }
 
-    // 聚合源的读写仍由 aggregation 模块直接拼 SQL，迁移会破坏其取数路径；
-    // 该表的加密随「订阅地址查看门禁」一并接入，此处暂不迁移。
+    let sources: Vec<(i64, String)> = {
+        let mut stmt = conn.prepare(
+            "SELECT id, url FROM agg_sources WHERE url != '' AND url NOT LIKE 'enc:v1:%'",
+        )?;
+        stmt.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+            .collect::<rusqlite::Result<Vec<_>>>()?
+    };
+    for (id, url) in &sources {
+        conn.execute(
+            "UPDATE agg_sources SET url = ?1 WHERE id = ?2",
+            params![store.encrypt(url), id],
+        )?;
+    }
+    if !sources.is_empty() {
+        eprintln!("[secure-store] 已加密 {} 条聚合源地址", sources.len());
+    }
 
     // 日志表可能很大，按批处理避免一次性长时间持锁。
     let mut migrated = 0usize;
@@ -1207,7 +1221,7 @@ impl GuardDatabase {
         f: impl FnOnce(&Connection) -> rusqlite::Result<T>,
     ) -> rusqlite::Result<T> {
         let conn = self.conn.lock().expect("db mutex poisoned");
-        f(&conn)
+        crate::secure_store::with_current(self.store.clone(), || f(&conn))
     }
 
     pub fn insert_log(&self, entry: NewRequestLog) -> rusqlite::Result<RequestLogRecord> {
