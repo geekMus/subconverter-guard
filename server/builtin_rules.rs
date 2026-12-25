@@ -55,7 +55,7 @@ pub fn all() -> &'static [BuiltinRule] {
         .get_or_init(|| {
             vec![BuiltinRule {
                 id: SUBGATE_ONLINE_FULL_CF_ID,
-                group: "内置配置",
+                group: crate::rule_center::DEFAULT_RULE_GROUP,
                 label: crate::rule_center::DEFAULT_RULE_NAME,
                 static_config: ONLINE_FULL_CF_INI,
                 upstream_source: ACL4SSR_ONLINE_FULL_CF_SOURCE,

@@ -251,7 +251,7 @@ export const part21: Record<string, string> = {
   "正在解析...": "Parsing...",
   "解析": "Parse",
   "发布规则": "Publish Rule",
-  "确认修改后为规则起一个新名称并发布到规则库；可选择同时加入规则配置（默认分组为内置配置）": "After confirming changes, give the rule a new name and publish it to the rule library; optionally add it to rule configs (default group: Built-in Configs)",
+  "确认修改后为规则起一个新名称并发布到规则库；可选择同时加入规则配置（默认分组为内置规则）": "After confirming changes, give the rule a new name and publish it to the rule library; optionally add it to rule configs (default group: Built-in Rules)",
   "输入新的规则名称": "Enter a new rule name",
   "同时加入规则配置": "Also add to rule configs",
   "加入后可在公开页直接选择该规则，并在规则配置中调整分组、名称、标签与排序": "Once added, the rule can be selected on the public page, and its group, name, tags, and order can be adjusted in rule configs",

@@ -1,6 +1,6 @@
 [
   {
-    "group": "内置配置",
+    "group": "内置规则",
     "label": "基于 CM_Online_Full_CF 动态增强规则",
     "url": "https://rules.subgate.invalid/__sg/rules/subgate-default.ini",
     "isDefault": true,

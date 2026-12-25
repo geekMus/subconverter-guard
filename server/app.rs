@@ -6161,7 +6161,7 @@ custom_proxy_group=Proxy`select`.*
             .find(|rule| rule["id"] == "subgate-default")
             .expect("default rule seeded in library");
         assert_eq!(default_rule["status"], "published");
-        assert_eq!(default_rule["publicGroups"], json!(["内置配置"]));
+        assert_eq!(default_rule["publicGroups"], json!(["内置规则"]));
 
         let public_config: serde_json::Value = client
             .get(format!("{public_base}/api/public/config"))
@@ -6304,7 +6304,7 @@ custom_proxy_group=Proxy`select`.*
         assert_eq!(restored["id"], "subgate-default");
         assert_eq!(restored["name"], crate::rule_center::DEFAULT_RULE_NAME);
         assert_eq!(restored["status"], "published");
-        assert_eq!(restored["publicGroups"], json!(["内置配置"]));
+        assert_eq!(restored["publicGroups"], json!(["内置规则"]));
 
         let public_after_restore: serde_json::Value = client
             .get(format!("{public_base}/api/public/config"))
@@ -6953,7 +6953,7 @@ rules:
             .unwrap()
             .iter()
             .all(|source| source["kind"] == "remote" && source["builtinId"].is_null()));
-        assert_eq!(sources["defaultGroup"], "内置配置");
+        assert_eq!(sources["defaultGroup"], "内置规则");
 
         let inspect_sources: serde_json::Value = auth(
             client.get(format!("{admin_base}/api/admin/rules/inspect/sources")),
@@ -6977,7 +6977,7 @@ rules:
                 .json(&json!({
                     "kind": "content",
                     "label": crate::rule_center::DEFAULT_RULE_NAME,
-                    "group": "内置配置",
+                    "group": "内置规则",
                     "content": crate::builtin_rules::all()[0].static_config
                 })),
         )
@@ -7292,7 +7292,7 @@ rules:
         let readded: serde_json::Value = auth(
             client
                 .post(format!("{admin_base}/api/admin/rules/{rule_id}/public-config"))
-                .json(&json!({ "group": "内置配置" })),
+                .json(&json!({ "group": "内置规则" })),
         )
         .send()
         .await
@@ -7300,7 +7300,7 @@ rules:
         .json()
         .await
         .unwrap();
-        assert_eq!(readded["publicGroups"], json!(["内置配置"]));
+        assert_eq!(readded["publicGroups"], json!(["内置规则"]));
 
         let deleted: serde_json::Value = auth(
             client.delete(format!("{admin_base}/api/admin/rules/{rule_id}")),
@@ -7597,7 +7597,7 @@ rules:
             .unwrap();
         let groups = public_config["remoteConfigs"].as_array().unwrap();
         assert_eq!(groups.len(), 8);
-        assert_eq!(groups[0]["label"], "内置配置");
+        assert_eq!(groups[0]["label"], "内置规则");
         assert!(
             groups[0]["options"][0]["value"]
                 .as_str()
