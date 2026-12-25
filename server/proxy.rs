@@ -317,7 +317,7 @@ struct SubscriptionLogFields {
 }
 
 /// 只有后端明确返回可识别的订阅配置时才确认订阅身份；
-/// 仅记录订阅地址、域名、订阅 ID、节点数量与流量 / 到期信息，不保存响应原文。
+/// 仅记录订阅链接、域名、订阅 ID、节点数量与流量 / 到期信息，不保存响应原文。
 fn confirmed_subscription_fields(
     response_kind: Option<&str>,
     parsed: &ParsedSubRequest,

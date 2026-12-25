@@ -794,7 +794,7 @@ function revertDraft() {
 }
 
 // ---------------------------------------------------------------------------
-// Save / publish / public config
+// Save / publish / rule config
 // ---------------------------------------------------------------------------
 
 const savingDraft = ref(false);
@@ -899,7 +899,7 @@ async function submitPublish() {
   }
   const group = resolvedPublishGroup();
   if (publishForm.addToPublicConfig && !group) {
-    publishError.value = t("请选择或填写公开配置分组");
+    publishError.value = t("请选择或填写规则配置分组");
     return;
   }
   const latest = await runValidationBlocking(name);
@@ -931,7 +931,7 @@ async function submitPublish() {
     emit(
       "notify",
       publishForm.addToPublicConfig
-        ? t("规则已发布并加入公开服务配置")
+        ? t("规则已发布并加入规则配置")
         : t("规则已发布"),
       "ok",
     );
@@ -1004,7 +1004,7 @@ async function savePublicConfig() {
   publicError.value = "";
   const group = resolvedPublicGroup();
   if (!group) {
-    publicError.value = t("请选择或填写公开配置分组");
+    publicError.value = t("请选择或填写规则配置分组");
     return;
   }
   publicSaving.value = true;
@@ -1012,7 +1012,7 @@ async function savePublicConfig() {
     const detail = await api.addRulePublicConfig(currentRuleId.value, { group });
     setDetail(detail);
     publicDialogOpen.value = false;
-    emit("notify", t("已更新公开服务配置分组"), "ok");
+    emit("notify", t("已更新规则配置分组"), "ok");
     void loadRules();
   } catch (err) {
     publicError.value = err instanceof Error ? err.message : t("未知错误");
@@ -1029,7 +1029,7 @@ async function removeFromPublicConfig() {
     await api.removeRulePublicConfig(currentRuleId.value);
     publicGroups.value = [];
     publicDialogOpen.value = false;
-    emit("notify", t("已从公开服务配置移除"), "ok");
+    emit("notify", t("已从规则配置移除"), "ok");
     void loadRules();
   } catch (err) {
     publicError.value = err instanceof Error ? err.message : t("未知错误");
@@ -1041,7 +1041,7 @@ async function removeFromPublicConfig() {
 function requestDeleteRule(rule: RuleSummary) {
   askConfirm(
     t("删除规则？"),
-    t("删除「{name}」后，关联的公开服务配置项也会一并移除，且无法恢复。", {
+    t("删除「{name}」后，关联的规则配置项也会一并移除，且无法恢复。", {
       name: rule.name,
     }),
     t("删除规则"),
@@ -1149,11 +1149,11 @@ onBeforeUnmount(() => {
             <FileText class="h-3.5 w-3.5" />
           </span>
           <div class="min-w-0">
-            <h2 class="st-card-title">{{ t("规则管理与编写") }}</h2>
+            <h2 class="st-card-title">{{ t("规则管理") }}</h2>
             <p class="st-card-meta">
               {{
                 t(
-                  "从公开服务配置中的规则解析出结构化草稿，编辑后校验并预览 Clash / FlClash 导入效果；发布为 Subgate 规则，可加入公开服务配置并与其他用户分享。",
+                  "从规则配置中解析结构化草稿，编辑后校验并预览 Clash / FlClash 导入效果；发布为 Subgate 规则，可加入规则配置并与其他用户分享。",
                 )
               }}
             </p>
@@ -1192,7 +1192,7 @@ onBeforeUnmount(() => {
         <div class="st-card flex items-center gap-3 p-3.5">
           <span class="st-head-icon st-head-icon--teal"><Globe class="h-3.5 w-3.5" /></span>
           <div class="min-w-0">
-            <p class="text-[11px] text-ink-3">{{ t("已加入公开配置") }}</p>
+            <p class="text-[11px] text-ink-3">{{ t("已加入规则配置") }}</p>
             <p class="mono text-[18px] font-semibold leading-tight text-ink">{{ libraryStats.exposed }}</p>
           </div>
         </div>
@@ -1271,7 +1271,7 @@ onBeforeUnmount(() => {
           <div>
             <p class="text-sm font-medium text-ink">{{ t("还没有规则") }}</p>
             <p class="mt-1 text-xs text-ink-3">
-              {{ t("从公开服务配置解析一个规则来源，或填写外部规则地址，编辑并发布属于你的 Subgate 规则。") }}
+              {{ t("从规则配置中选择一个规则来源，或填写外部规则地址，编辑并发布属于你的 Subgate 规则。") }}
             </p>
           </div>
           <UiButton type="button" variant="primary" size="sm" @click="openSourcePicker">
@@ -1294,10 +1294,10 @@ onBeforeUnmount(() => {
                   {{ ruleStatusLabel(rule.status) }}
                 </span>
                 <span v-if="rule.publicGroups.length" class="st-rule-badge st-rule-badge--public">
-                  {{ t("已加入公开配置") }} · {{ rule.publicGroups.join(" / ") }}
+                  {{ t("已加入规则配置") }} · {{ rule.publicGroups.join(" / ") }}
                 </span>
                 <span v-else class="st-rule-badge st-rule-badge--muted">
-                  {{ t("未加入公开配置") }}
+                  {{ t("未加入规则配置") }}
                 </span>
               </div>
               <p v-if="rule.description" class="st-rule-desc">{{ rule.description }}</p>
@@ -1468,7 +1468,7 @@ onBeforeUnmount(() => {
               </UiButton>
               <UiButton v-else type="button" variant="primary" size="sm" class="st-rule-head-primary" @click="openPublicDialog">
                 <Globe class="h-3.5 w-3.5" />
-                {{ t("公开配置") }}
+                {{ t("规则配置") }}
               </UiButton>
             </template>
             <UiButton v-if="currentRuleId" type="button" variant="quiet" size="sm" class="st-rule-head-inspect" @click="inspectCurrent">
@@ -1495,7 +1495,7 @@ onBeforeUnmount(() => {
         >
           <div class="st-rule-public-info-head">
             <Globe class="h-3.5 w-3.5 shrink-0" />
-            <span>{{ t("已加入公开服务配置") }}：</span>
+            <span>{{ t("已加入规则配置") }}：</span>
             <span v-for="group in publicGroups" :key="group" class="st-rule-public-chip">{{ group }}</span>
           </div>
           <div class="st-rule-public-url-row">
@@ -2149,7 +2149,7 @@ onBeforeUnmount(() => {
       :open="sourceDialogOpen"
       size="lg"
       :title="t('新建规则：选择来源')"
-      :description="t('从公开服务配置中的规则或外部规则地址解析出结构化草稿；解析后只会生成草稿，发布前不会影响公开配置')"
+      :description="t('从规则配置中选择规则来源，或填写外部规则地址，解析为结构化草稿；解析后只会生成草稿，发布前不会影响规则配置')"
       @update:open="(value) => !value && !parsingKey && (sourceDialogOpen = false)"
     >
       <div class="space-y-3">
@@ -2161,7 +2161,7 @@ onBeforeUnmount(() => {
         />
         <p v-if="sourceError" class="st-field-error" role="alert">{{ sourceError }}</p>
         <div v-if="sourcesLoading" class="py-8 text-center text-sm text-ink-3">
-          {{ t("正在读取公开服务配置中的规则来源...") }}
+          {{ t("正在读取规则配置中的规则来源...") }}
         </div>
         <div v-else-if="sourcesError" class="flex flex-col items-center gap-3 py-8 text-center">
           <p class="text-sm text-danger">{{ t("加载来源失败：{error}", { error: sourcesError }) }}</p>
@@ -2237,7 +2237,7 @@ onBeforeUnmount(() => {
       :open="publishDialogOpen"
       size="md"
       :title="t('发布规则')"
-      :description="t('确认修改后为规则起一个新名称并发布到规则库；可选择同时加入公开服务配置（默认分组为 Subgate 规则）')"
+      :description="t('确认修改后为规则起一个新名称并发布到规则库；可选择同时加入规则配置（默认分组为 Subgate 规则）')"
       @update:open="(value) => !value && !publishing && (publishDialogOpen = false)"
     >
       <div class="space-y-3">
@@ -2264,26 +2264,26 @@ onBeforeUnmount(() => {
           class="st-rule-publish-switch flex items-start justify-between gap-3 rounded-field border border-line bg-soft px-3 py-2.5"
         >
           <div>
-            <p class="text-sm font-medium text-ink">{{ t("同时加入公开服务配置") }}</p>
+            <p class="text-sm font-medium text-ink">{{ t("同时加入规则配置") }}</p>
             <p class="text-xs text-ink-3">
-              {{ t("加入后可在公开转换页直接选择该规则，并在公开服务配置中调整分组、名称、标签与排序") }}
+              {{ t("加入后可在公开页直接选择该规则，并在规则配置中调整分组、名称、标签与排序") }}
             </p>
           </div>
-          <UiSwitch v-model="publishForm.addToPublicConfig" :label="t('同时加入公开服务配置')" />
+          <UiSwitch v-model="publishForm.addToPublicConfig" :label="t('同时加入规则配置')" />
         </div>
         <div v-if="publishForm.addToPublicConfig">
-          <label class="st-label st-label--required">{{ t("公开配置分组") }}</label>
+          <label class="st-label st-label--required">{{ t("规则配置分组") }}</label>
           <UiSelect
             v-model="publishForm.group"
             :options="publicGroupOptions"
-            :aria-label="t('公开配置分组')"
+            :aria-label="t('规则配置分组')"
           />
           <el-input
             v-if="publishForm.group === publicGroupCustomValue"
             v-model="publishForm.customGroup"
             class="mt-2"
             :aria-label="t('自定义分组名称')"
-            :placeholder="t('输入新的公开配置分组名称')"
+            :placeholder="t('输入新的规则配置分组名称')"
             maxlength="40"
           />
           <p class="st-hint">{{ t("默认放入 Subgate 分组；你也可以选择已有分组或新建自定义分组") }}</p>
@@ -2309,8 +2309,8 @@ onBeforeUnmount(() => {
     <UiDialog
       :open="publicDialogOpen"
       size="md"
-      :title="t('公开服务配置分组')"
-      :description="t('选择该规则在公开转换页中的配置分组；分组会同步到公开服务配置')"
+      :title="t('规则配置分组')"
+      :description="t('选择该规则在公开页使用的规则配置分组；分组会同步到规则配置')"
       @update:open="(value) => !value && !publicSaving && (publicDialogOpen = false)"
     >
       <div class="space-y-3">
@@ -2319,18 +2319,18 @@ onBeforeUnmount(() => {
           <span class="mono">{{ publicUrl }}</span>
         </div>
         <div>
-          <label class="st-label">{{ t("公开配置分组") }}</label>
+          <label class="st-label">{{ t("规则配置分组") }}</label>
           <UiSelect
             v-model="publicForm.group"
             :options="publicDialogOptions"
-            :aria-label="t('公开配置分组')"
+            :aria-label="t('规则配置分组')"
           />
           <el-input
             v-if="publicForm.group === publicGroupCustomValue"
             v-model="publicForm.customGroup"
             class="mt-2"
             :aria-label="t('自定义分组名称')"
-            :placeholder="t('输入新的公开配置分组名称')"
+            :placeholder="t('输入新的规则配置分组名称')"
             maxlength="40"
           />
         </div>
@@ -2349,7 +2349,7 @@ onBeforeUnmount(() => {
           @click="removeFromPublicConfig"
         >
           <Trash2 class="h-3.5 w-3.5" />
-          {{ t("移出公开配置") }}
+          {{ t("移出规则配置") }}
         </UiButton>
         <UiButton
           type="button"
@@ -2368,7 +2368,7 @@ onBeforeUnmount(() => {
           @click="savePublicConfig"
         >
           <Save class="h-3.5 w-3.5" />
-          {{ publicGroups.length ? t("更新公开配置") : t("加入公开配置") }}
+          {{ publicGroups.length ? t("更新规则配置") : t("加入规则配置") }}
         </UiButton>
       </template>
     </UiDialog>

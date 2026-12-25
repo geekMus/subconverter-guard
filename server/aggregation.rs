@@ -714,20 +714,20 @@ fn sanitize_keywords(raw: Option<&str>) -> Result<String, String> {
 fn validate_source_url(raw: &str, policy: OutboundPolicy) -> Result<String, String> {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
-        return Err("请填写订阅地址".into());
+        return Err("请填写订阅链接".into());
     }
     if trimmed.len() > 2048 {
-        return Err("订阅地址最多 2048 个字符".into());
+        return Err("订阅链接最多 2048 个字符".into());
     }
     if trimmed.chars().any(|ch| ch.is_control() || ch.is_whitespace()) {
-        return Err("订阅地址不能包含空白或控制字符".into());
+        return Err("订阅链接不能包含空白或控制字符".into());
     }
-    let parsed = Url::parse(trimmed).map_err(|_| "订阅地址格式不正确".to_string())?;
+    let parsed = Url::parse(trimmed).map_err(|_| "订阅链接格式不正确".to_string())?;
     if !matches!(parsed.scheme(), "http" | "https") {
-        return Err("订阅地址仅支持 http 或 https".into());
+        return Err("订阅链接仅支持 http 或 https".into());
     }
     if parsed.host_str().unwrap_or("").trim().is_empty() {
-        return Err("订阅地址缺少主机名".into());
+        return Err("订阅链接缺少主机名".into());
     }
     crate::net_guard::validate_url_syntax(&parsed, policy)
         .map_err(|err| err.message().to_string())?;
@@ -2125,7 +2125,7 @@ pub async fn create_source_handler(
     }
     let raw_url = match input.url {
         Some(value) => value,
-        None => return api_error(StatusCode::BAD_REQUEST, "请填写订阅地址"),
+        None => return api_error(StatusCode::BAD_REQUEST, "请填写订阅链接"),
     };
     let url = match validate_source_url(&raw_url, state.outbound.policy()) {
         Ok(value) => value,

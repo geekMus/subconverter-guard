@@ -96,7 +96,7 @@ async fn main() {
     );
     if let Some(dev) = &dev_public_url {
         println!(
-            "[subgate] public converter page (dev proxy): {dev}/ui/ from http://{public_local}/"
+            "[subgate] public page (dev proxy): {dev}/ui/ from http://{public_local}/"
         );
     }
     println!("[subgate] backend pool: {backend_count} backend(s) configured");

@@ -397,12 +397,12 @@ pub struct RemoteConfigItem {
     /// 内置规则标识；存在时 URL 由服务端生成且不可手动修改或删除
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub builtin_id: Option<String>,
-    /// 动态规则标识；存在时 URL 由服务端生成并指向动态规则路由
+    /// 规则标识；存在时 URL 由服务端生成并指向规则路由
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dynamic_rule_id: Option<String>,
 }
 
-/// Default preset palette shown in remote-config tag color pickers.
+/// Default preset palette shown in rule-config tag color pickers.
 pub fn default_remote_config_tag_palette() -> Vec<String> {
     DEFAULT_REMOTE_CONFIG_TAG_PALETTE
         .iter()
@@ -454,13 +454,13 @@ pub fn normalize_remote_config_tag_palette(colors: Vec<String>) -> Result<Vec<St
     }
 }
 
-/// Built-in remote-config presets imported from sub-web-modify. Used when the
+/// Built-in rule-config presets imported from sub-web-modify. Used when the
 /// settings store has no saved remoteConfigs entry yet.
 pub fn default_remote_configs() -> Vec<RemoteConfigItem> {
     serde_json::from_str(include_str!("default_remote_configs.json")).unwrap_or_default()
 }
 
-/// Trim and validate administrator-managed remote-config entries while
+/// Trim and validate administrator-managed rule-config entries while
 /// preserving their order. An explicit default flag may appear on any entry
 /// (only the first flagged entry is kept); when none is flagged, the first
 /// entry remains the public page fallback default.
@@ -468,7 +468,7 @@ pub fn normalize_remote_configs(
     items: Vec<RemoteConfigItem>,
 ) -> Result<Vec<RemoteConfigItem>, String> {
     if items.len() > MAX_REMOTE_CONFIGS {
-        return Err(format!("远程配置最多 {MAX_REMOTE_CONFIGS} 项"));
+        return Err(format!("规则配置最多 {MAX_REMOTE_CONFIGS} 项"));
     }
     let mut normalized = Vec::with_capacity(items.len());
     let mut default_seen = false;
@@ -494,19 +494,19 @@ pub fn normalize_remote_configs(
             .filter(|id| !id.is_empty());
         if builtin_id.is_some() && dynamic_raw.is_some() {
             return Err(format!(
-                "远程配置第 {number} 项：内置规则与动态规则不能同时指定"
+                "规则配置第 {number} 项：内置规则与规则库规则不能同时指定"
             ));
         }
         let builtin_rule = match builtin_id {
             Some(id) => match crate::builtin_rules::rule_by_id(id) {
                 Some(rule) => {
                     if !builtin_seen.insert(rule.id.to_string()) {
-                        return Err(format!("远程配置第 {number} 项：内置规则不能重复添加"));
+                        return Err(format!("规则配置第 {number} 项：内置规则不能重复添加"));
                     }
                     Some(rule)
                 }
                 None => {
-                    return Err(format!("远程配置第 {number} 项：未知的内置规则"));
+                    return Err(format!("规则配置第 {number} 项：未知的内置规则"));
                 }
             },
             None => None,
@@ -514,10 +514,10 @@ pub fn normalize_remote_configs(
         let dynamic_rule_id = match dynamic_raw {
             Some(id) => {
                 if !crate::rule_center::is_valid_rule_id(id) {
-                    return Err(format!("远程配置第 {number} 项：动态规则标识无效"));
+                    return Err(format!("规则配置第 {number} 项：规则标识无效"));
                 }
                 if !dynamic_seen.insert(id.to_string()) {
-                    return Err(format!("远程配置第 {number} 项：动态规则不能重复添加"));
+                    return Err(format!("规则配置第 {number} 项：规则不能重复添加"));
                 }
                 Some(id.to_string())
             }
@@ -530,38 +530,38 @@ pub fn normalize_remote_configs(
         };
         let url = url.trim();
         if group.is_empty() {
-            return Err(format!("远程配置第 {number} 项：请填写分组名称"));
+            return Err(format!("规则配置第 {number} 项：请填写分组名称"));
         }
         if group.chars().count() > MAX_REMOTE_CONFIG_GROUP_CHARS {
             return Err(format!(
-                "远程配置第 {number} 项：分组名称不能超过 {MAX_REMOTE_CONFIG_GROUP_CHARS} 个字符"
+                "规则配置第 {number} 项：分组名称不能超过 {MAX_REMOTE_CONFIG_GROUP_CHARS} 个字符"
             ));
         }
         if group.chars().any(char::is_control) {
-            return Err(format!("远程配置第 {number} 项：分组名称不能包含控制字符"));
+            return Err(format!("规则配置第 {number} 项：分组名称不能包含控制字符"));
         }
         if label.is_empty() {
-            return Err(format!("远程配置第 {number} 项：请填写配置名称"));
+            return Err(format!("规则配置第 {number} 项：请填写规则配置名称"));
         }
         if label.chars().count() > MAX_REMOTE_CONFIG_LABEL_CHARS {
             return Err(format!(
-                "远程配置第 {number} 项：配置名称不能超过 {MAX_REMOTE_CONFIG_LABEL_CHARS} 个字符"
+                "规则配置第 {number} 项：规则配置名称不能超过 {MAX_REMOTE_CONFIG_LABEL_CHARS} 个字符"
             ));
         }
         if label.chars().any(char::is_control) {
-            return Err(format!("远程配置第 {number} 项：配置名称不能包含控制字符"));
+            return Err(format!("规则配置第 {number} 项：规则配置名称不能包含控制字符"));
         }
         if url.is_empty() {
-            return Err(format!("远程配置第 {number} 项：请填写配置地址"));
+            return Err(format!("规则配置第 {number} 项：请填写规则地址"));
         }
         if url.chars().count() > MAX_REMOTE_CONFIG_URL_CHARS {
             return Err(format!(
-                "远程配置第 {number} 项：配置地址不能超过 {MAX_REMOTE_CONFIG_URL_CHARS} 个字符"
+                "规则配置第 {number} 项：规则地址不能超过 {MAX_REMOTE_CONFIG_URL_CHARS} 个字符"
             ));
         }
         if url.chars().any(|c| c.is_control() || c.is_whitespace()) {
             return Err(format!(
-                "远程配置第 {number} 项：配置地址中不能包含空格或控制字符"
+                "规则配置第 {number} 项：规则地址中不能包含空格或控制字符"
             ));
         }
         let valid_url = url::Url::parse(url).is_ok_and(|parsed| {
@@ -569,7 +569,7 @@ pub fn normalize_remote_configs(
         });
         if !valid_url {
             return Err(format!(
-                "远程配置第 {number} 项：配置地址需为有效的 http(s) 链接"
+                "规则配置第 {number} 项：规则地址需为有效的 http(s) 链接"
             ));
         }
         let mut tags = Vec::new();
@@ -581,25 +581,25 @@ pub fn normalize_remote_configs(
             }
             if tags.len() >= MAX_REMOTE_CONFIG_TAGS {
                 return Err(format!(
-                    "远程配置第 {number} 项：标签最多 {MAX_REMOTE_CONFIG_TAGS} 个"
+                    "规则配置第 {number} 项：标签最多 {MAX_REMOTE_CONFIG_TAGS} 个"
                 ));
             }
             if text.is_empty() {
-                return Err(format!("远程配置第 {number} 项：标签文字不能为空"));
+                return Err(format!("规则配置第 {number} 项：标签文字不能为空"));
             }
             if text.chars().count() > MAX_REMOTE_CONFIG_TAG_TEXT_CHARS {
                 return Err(format!(
-                    "远程配置第 {number} 项：标签文字不能超过 {MAX_REMOTE_CONFIG_TAG_TEXT_CHARS} 个字符"
+                    "规则配置第 {number} 项：标签文字不能超过 {MAX_REMOTE_CONFIG_TAG_TEXT_CHARS} 个字符"
                 ));
             }
             if text.chars().any(char::is_control) {
                 return Err(format!(
-                    "远程配置第 {number} 项：标签文字不能包含控制字符"
+                    "规则配置第 {number} 项：标签文字不能包含控制字符"
                 ));
             }
             let Some(color) = normalize_hex_color(color) else {
                 return Err(format!(
-                    "远程配置第 {number} 项：标签颜色需为 #RRGGBB 格式"
+                    "规则配置第 {number} 项：标签颜色需为 #RRGGBB 格式"
                 ));
             };
             if tags.iter().any(|existing: &RemoteConfigTag| existing.text == text) {
@@ -623,7 +623,7 @@ pub fn normalize_remote_configs(
     Ok(normalized)
 }
 
-/// Normalize remote-config entries and verify that any referenced dynamic rule
+/// Normalize rule-config entries and verify that any referenced rule
 /// exists and is currently published.
 pub fn normalize_remote_configs_with_rules(
     items: Vec<RemoteConfigItem>,
@@ -637,7 +637,7 @@ pub fn normalize_remote_configs_with_rules(
                 .any(|rule| rule.id == id && rule.status == "published");
             if !exists {
                 return Err(format!(
-                    "远程配置第 {} 项：动态规则不存在或尚未发布",
+                    "规则配置第 {} 项：规则不存在或尚未发布",
                     index + 1
                 ));
             }
@@ -675,7 +675,7 @@ pub struct RuntimeSettings {
     pub geo_mode: String,
     /// 本地 MaxMind MMDB 文件路径（GeoIP2 / GeoLite2 City 等）
     pub geo_local_db_path: String,
-    /// 对外公开访问基址（用于内置规则配置地址与短链等对外链接）
+    /// 对外公开访问基址（用于内置规则地址与短链等对外链接）
     pub public_base_url: String,
     /// 是否启用项目内置规则及其网关后处理
     pub builtin_rules_enabled: bool,
@@ -689,7 +689,7 @@ pub struct RuntimeSettings {
     pub region_priority: Vec<String>,
     /// 项目级规则后处理方案（基座来源、命名、选择器策略、自定义识别词、追加规则等）
     pub rule_postprocess: crate::region_policy::RulePostprocessProfile,
-    /// 规则管理中创建与发布的动态规则
+    /// 规则管理中创建与发布的规则
     pub dynamic_rules: Vec<crate::rule_center::DynamicRule>,
     /// 是否启用本站短链生成与 /d/<code> 访问
     pub short_link_enabled: bool,
@@ -699,17 +699,17 @@ pub struct RuntimeSettings {
     pub short_link_sliding_renewal: bool,
     /// 公开页面/短链的对外基础地址（后台复制完整短链使用，留空则使用相对路径）
     pub short_link_public_base_url: String,
-    /// 公开创建短链接口的每 IP 每分钟次数上限
+    /// 公开创建短链口的每 IP 每分钟次数上限
     pub short_link_create_per_minute: u32,
-    /// 是否允许访问公开转换页（/、/ui/* 与 /api/public/config）
+    /// 是否允许访问公开页（/、/ui/* 与 /api/public/config）
     pub public_page_enabled: bool,
     /// 是否允许访问公开订阅转换接口（/sub、/convert 等及依赖转换的短链入口）
     pub public_convert_enabled: bool,
     /// 是否允许访问公开聚合订阅（/agg/<token>）
     pub public_aggregation_enabled: bool,
-    /// 公开转换页远程配置选项（分组、名称、地址、标签；列表第一项为默认选中项）
+    /// 公开页规则配置选项（分组、名称、地址、标签；列表第一项为默认选中项）
     pub remote_configs: Vec<RemoteConfigItem>,
-    /// 公开页远程配置标签颜色选择器的预设色板（#rrggbb）
+    /// 公开页规则配置标签颜色选择器的预设色板（#rrggbb）
     pub remote_config_tag_palette: Vec<String>,
     /// 是否启用节点脱敏模式（网关代拉真订阅，后端只接触假订阅）
     pub node_mask_enabled: bool,

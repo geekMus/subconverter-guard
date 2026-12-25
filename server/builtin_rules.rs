@@ -107,7 +107,7 @@ pub fn rule_from_route_path(path: &str) -> Option<&'static BuiltinRule> {
 }
 
 
-/// Default built-in remote-config entry injected on fresh installs and merged
+/// Default built-in rule-config entry injected on fresh installs and merged
 /// once into existing saved settings.
 pub fn builtin_remote_config_item(rule: &BuiltinRule) -> crate::models::RemoteConfigItem {
     crate::models::RemoteConfigItem {
@@ -155,7 +155,7 @@ pub fn upstream_fetch_url(rule: &BuiltinRule, settings: &RuntimeSettings) -> Str
     }
 }
 
-/// URL exposed to the public converter page / generated subscription links.
+/// URL exposed to the public page / generated subscription links.
 pub fn public_config_url(rule: &BuiltinRule, settings: &RuntimeSettings) -> String {
     self_hosted_url(rule, settings).unwrap_or_else(|| rule.canonical_config_url())
 }

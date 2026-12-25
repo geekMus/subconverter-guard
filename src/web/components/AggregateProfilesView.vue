@@ -410,7 +410,7 @@ onMounted(() => {
               </UiButton>
             </div>
             <p class="mt-1.5 text-[11px] leading-relaxed text-ink-3">
-              {{ t("客户端订阅地址为：公开访问地址 + 上述路径；格式固定为 Clash / Mihomo YAML。") }}
+              {{ t("客户端订阅链接为：公开访问地址 + 上述路径；格式固定为 Clash / Mihomo YAML。") }}
             </p>
           </div>
 

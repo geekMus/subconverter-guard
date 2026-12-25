@@ -348,7 +348,7 @@ fn repair_document(doc: &mut Value, allow_create: bool) -> bool {
 /// Returns \`None\` when the body is not Clash YAML, cannot be parsed, or needs
 /// no changes. \`allow_create\` controls whether missing regional groups may be
 /// synthesized; callers should only enable it for the configured default
-/// remote config so arbitrary custom templates keep their group layout.
+/// rule config so arbitrary custom templates keep their group layout.
 pub fn repair_clash_yaml(body: &[u8], allow_create: bool) -> Option<Vec<u8>> {
     let text = std::str::from_utf8(body).ok()?;
     if !text.contains("proxies:") && !text.contains("Proxy:") {

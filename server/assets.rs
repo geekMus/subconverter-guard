@@ -166,7 +166,7 @@ fn asset_response(
     builder.body(Body::from(body)).unwrap()
 }
 
-/// Serve the embedded public converter SPA index at "/".
+/// Serve the embedded public page SPA index at "/".
 pub fn serve_public_index(accept_gzip: bool) -> Response {
     let Some(index) = PublicAssets::get("index.html") else {
         return Response::builder()
@@ -178,7 +178,7 @@ pub fn serve_public_index(accept_gzip: bool) -> Response {
     asset_response(index, "index.html", "no-cache", accept_gzip, true)
 }
 
-/// Serve hashed public converter assets under "/ui/". Only embedded build
+/// Serve hashed public page assets under "/ui/". Only embedded build
 /// files are reachable; directory traversal and SPA fallbacks are not exposed.
 pub fn serve_public_asset(path: &str, accept_gzip: bool) -> Response {
     let Some(rel) = path.strip_prefix("/ui/") else {

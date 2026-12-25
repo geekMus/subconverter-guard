@@ -180,7 +180,7 @@ export interface RemoteConfigItem {
   isDefault?: boolean;
   /** Server-managed built-in rule id; locks the URL and prevents deletion. */
   builtinId?: string;
-  /** Server-managed dynamic rule id; URL is derived from the dynamic rule route. */
+  /** Server-managed rule ID; the URL is derived from the rule route. */
   dynamicRuleId?: string;
 }
 

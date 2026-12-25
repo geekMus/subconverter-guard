@@ -129,7 +129,7 @@ export const part20: Record<string, string> = {
   "例如：DOMAIN-SUFFIX,example.com,🚀 节点选择": "e.g. DOMAIN-SUFFIX,example.com,🚀 Node Select",
   "当前共 {count} 条追加规则（最多 200 条）": "Currently {count} extra rules (max 200)",
   "导出后处理方案": "Export post-processing profile",
-  "仅包含规则后处理方案与地区识别选项，不包含站点地址、后端 Token、远程配置等实例私有配置。": "Includes only the rule post-processing profile and region detection options; instance-specific settings such as site URLs, backend tokens and remote configs are excluded.",
+  "仅包含规则后处理方案与地区识别选项，不包含站点地址、后端 Token、规则配置等实例私有配置。": "Includes only the rule post-processing profile and region detection options; instance-specific settings such as site URLs, backend tokens and rule configs are excluded.",
   "方案 JSON": "Profile JSON",
   "可复制 JSON 发送给其他 Subgate 用户，或下载为文件保存。对端在「规则后处理 → 导入方案」中粘贴即可。": "Copy the JSON to send to other Subgate users, or download it as a file. The recipient can paste it in Rule Post-processing → Import profile.",
   "复制 JSON": "Copy JSON",

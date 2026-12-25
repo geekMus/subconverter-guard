@@ -149,7 +149,7 @@ const shortLinkDisabledReason = computed(() => {
     return t("订阅转换接口已关闭：短链服务不可用，/d/* 与公开创建接口均返回 404");
   }
   if (!settings.value.publicPageEnabled) {
-    return t("公开转换页已关闭：公开创建接口返回 404，已有短链仍可访问");
+    return t("公开页已关闭：公开创建接口返回 404，已有短链仍可访问");
   }
   return "";
 });
@@ -770,7 +770,7 @@ onBeforeUnmount(() => {
             </MobileCard>
           </template>
           <template #empty>
-            <EmptyState :icon="Link2" :title="emptyText" :description="t('可以在公开页生成短链接，也可以点击「新建短链」手动创建。')" />
+            <EmptyState :icon="Link2" :title="emptyText" :description="t('可以在公开页生成短链，也可以点击「新建短链」手动创建。')" />
           </template>
         </DataTable>
         <UiPagination

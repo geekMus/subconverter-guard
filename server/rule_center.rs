@@ -307,7 +307,7 @@ pub fn dynamic_rule_id_from_config_url(config_url: &str) -> Option<String> {
 
 static RULE_ID_COUNTER: AtomicU64 = AtomicU64::new(0);
 
-/// 项目自带的默认规则（由内置静态基座生成），预置到规则库并默认加入公开配置。
+/// 项目自带的默认规则（由内置静态基座生成），预置到规则库并默认加入规则配置。
 /// 它与其他规则完全一致：可编辑、重新发布或删除；删除后不会自动重建。
 pub fn default_dynamic_rule() -> DynamicRule {
     static TEMPLATE: OnceLock<DynamicRule> = OnceLock::new();
@@ -638,10 +638,10 @@ fn normalize_entry_id(
 
 pub fn normalize_rule_spec(mut spec: RuleSpec) -> Result<RuleSpec, String> {
     if spec.entries.len() > MAX_RULE_ENTRIES {
-        return Err(format!("动态规则条目不能超过 {MAX_RULE_ENTRIES} 条"));
+        return Err(format!("规则条目不能超过 {MAX_RULE_ENTRIES} 条"));
     }
     if spec.groups.len() > MAX_RULE_GROUPS {
-        return Err(format!("动态规则策略组不能超过 {MAX_RULE_GROUPS} 个"));
+        return Err(format!("规则策略组不能超过 {MAX_RULE_GROUPS} 个"));
     }
     let mut used_ids = HashSet::new();
     let mut entries = Vec::with_capacity(spec.entries.len());
@@ -742,13 +742,13 @@ pub fn normalize_dynamic_rule(
 ) -> Result<DynamicRule, String> {
     rule.id = rule.id.trim().to_ascii_lowercase();
     if !is_valid_rule_id(&rule.id) {
-        return Err("动态规则标识无效".into());
+        return Err("规则标识无效".into());
     }
     rule.name = normalize_rule_name(&rule.name)?;
     rule.description = normalize_rule_description(&rule.description)?;
     rule.status = rule.status.trim().to_ascii_lowercase();
     if !matches!(rule.status.as_str(), "draft" | "published") {
-        return Err("动态规则状态无效".into());
+        return Err("规则状态无效".into());
     }
     rule.source.kind = rule.source.kind.trim().to_ascii_lowercase();
     rule.source.label = rule.source.label.trim().chars().take(120).collect();
@@ -774,7 +774,7 @@ pub fn normalize_dynamic_rule(
         if validate_published {
             let validation = validate_spec(&rule.spec, &rule.profile);
             if !validation.ok {
-                return Err(format!("动态规则「{}」校验未通过", rule.name));
+                return Err(format!("规则「{}」校验未通过", rule.name));
             }
         }
         if rule.published_at.is_none() {
@@ -788,14 +788,14 @@ pub fn normalize_dynamic_rule(
 
 pub fn normalize_dynamic_rules(rules: Vec<DynamicRule>) -> Result<Vec<DynamicRule>, String> {
     if rules.len() > MAX_DYNAMIC_RULES {
-        return Err(format!("动态规则不能超过 {MAX_DYNAMIC_RULES} 条"));
+        return Err(format!("规则数量不能超过 {MAX_DYNAMIC_RULES} 条"));
     }
     let mut seen = HashSet::new();
     let mut out = Vec::with_capacity(rules.len());
     for rule in rules {
         let normalized = normalize_dynamic_rule(rule, true)?;
         if !seen.insert(normalized.id.clone()) {
-            return Err(format!("动态规则标识重复：{}", normalized.id));
+            return Err(format!("规则标识重复：{}", normalized.id));
         }
         out.push(normalized);
     }
@@ -3372,16 +3372,16 @@ fn normalize_public_group(raw: Option<&str>, fallback: &str) -> Result<String, S
     let group = raw.unwrap_or("").trim();
     let group = if group.is_empty() { fallback } else { group };
     if group.is_empty() {
-        return Err("请填写公开配置分组".into());
+        return Err("请填写规则配置分组".into());
     }
     if group.chars().count() > crate::models::MAX_REMOTE_CONFIG_GROUP_CHARS {
         return Err(format!(
-            "公开配置分组不能超过 {} 个字符",
+            "规则配置分组不能超过 {} 个字符",
             crate::models::MAX_REMOTE_CONFIG_GROUP_CHARS
         ));
     }
     if group.chars().any(char::is_control) {
-        return Err("公开配置分组不能包含控制字符".into());
+        return Err("规则配置分组不能包含控制字符".into());
     }
     Ok(group.to_string())
 }
@@ -3737,7 +3737,7 @@ pub async fn get_rule_handler(
     }
     let settings = state.get_settings();
     let Some(rule) = settings.dynamic_rules.iter().find(|rule| rule.id == id) else {
-        return err_response(StatusCode::NOT_FOUND, "动态规则不存在");
+        return err_response(StatusCode::NOT_FOUND, "规则不存在");
     };
     Json(rule_detail(&settings, rule)).into_response()
 }
@@ -3752,7 +3752,7 @@ pub async fn create_rule_handler(
     }
     let mut settings = state.get_settings().as_ref().clone();
     if settings.dynamic_rules.len() >= MAX_DYNAMIC_RULES {
-        return err_response(StatusCode::BAD_REQUEST, "动态规则数量已达上限");
+        return err_response(StatusCode::BAD_REQUEST, "规则数量已达上限");
     }
     let name = match normalize_rule_name(&body.name) {
         Ok(name) => name,
@@ -3819,7 +3819,7 @@ pub async fn update_rule_handler(
     }
     let mut settings = state.get_settings().as_ref().clone();
     let Some(index) = settings.dynamic_rules.iter().position(|rule| rule.id == id) else {
-        return err_response(StatusCode::NOT_FOUND, "动态规则不存在");
+        return err_response(StatusCode::NOT_FOUND, "规则不存在");
     };
     let existing = settings.dynamic_rules[index].clone();
     let name = match normalize_rule_name(&body.name) {
@@ -3907,7 +3907,7 @@ pub async fn publish_rule_handler(
     }
     let mut settings = state.get_settings().as_ref().clone();
     let Some(index) = settings.dynamic_rules.iter().position(|rule| rule.id == id) else {
-        return err_response(StatusCode::NOT_FOUND, "动态规则不存在");
+        return err_response(StatusCode::NOT_FOUND, "规则不存在");
     };
     let existing = settings.dynamic_rules[index].clone();
     let name = match normalize_rule_name(
@@ -4006,18 +4006,18 @@ pub async fn add_rule_public_handler(
     }
     let mut settings = state.get_settings().as_ref().clone();
     let Some(index) = settings.dynamic_rules.iter().position(|rule| rule.id == id) else {
-        return err_response(StatusCode::NOT_FOUND, "动态规则不存在");
+        return err_response(StatusCode::NOT_FOUND, "规则不存在");
     };
     if settings.dynamic_rules[index].status != "published" {
-        return err_response(StatusCode::BAD_REQUEST, "请先发布规则，再加入公开服务配置");
+        return err_response(StatusCode::BAD_REQUEST, "请先发布规则，再加入规则配置");
     }
     let mut rule = settings.dynamic_rules[index].clone();
     if let Some(label) = body.label.as_deref().map(str::trim).filter(|l| !l.is_empty()) {
         if label.chars().count() > crate::models::MAX_REMOTE_CONFIG_LABEL_CHARS {
-            return err_response(StatusCode::BAD_REQUEST, "公开配置名称过长");
+            return err_response(StatusCode::BAD_REQUEST, "公开规则配置名称过长");
         }
         if label.chars().any(char::is_control) {
-            return err_response(StatusCode::BAD_REQUEST, "公开配置名称不能包含控制字符");
+            return err_response(StatusCode::BAD_REQUEST, "公开规则配置名称不能包含控制字符");
         }
         rule.name = label.to_string();
         settings.dynamic_rules[index] = rule.clone();
@@ -4086,7 +4086,7 @@ pub async fn delete_rule_handler(
     }
     let mut settings = state.get_settings().as_ref().clone();
     let Some(index) = settings.dynamic_rules.iter().position(|rule| rule.id == id) else {
-        return err_response(StatusCode::NOT_FOUND, "动态规则不存在");
+        return err_response(StatusCode::NOT_FOUND, "规则不存在");
     };
     let removed_rule = settings.dynamic_rules.remove(index);
     let before = settings.remote_configs.len();
@@ -4130,7 +4130,7 @@ pub struct InspectRuleRequest {
 #[serde(rename_all = "camelCase", default)]
 pub struct RuleInspectTarget {
     pub key: String,
-    /// rule：规则库中的规则（含默认规则与草稿）；public：公开服务配置中的静态规则地址
+    /// rule：规则库中的规则（含默认规则与草稿）；public：规则配置中的静态规则地址
     pub kind: String,
     pub label: String,
     pub group: String,
@@ -4142,7 +4142,7 @@ pub struct RuleInspectTarget {
     pub url: Option<String>,
 }
 
-/// 汇总规则检验可选的规则来源：规则库中的全部规则 + 公开服务配置中的静态规则地址。
+/// 汇总规则检验可选的规则来源：规则库中的全部规则 + 规则配置中的静态规则地址。
 pub fn collect_inspect_targets(settings: &RuntimeSettings) -> Vec<RuleInspectTarget> {
     let mut targets: Vec<RuleInspectTarget> = Vec::new();
     let mut rules: Vec<&DynamicRule> = settings.dynamic_rules.iter().collect();
@@ -4381,7 +4381,7 @@ pub async fn inspect_public_rule_handler(
 }
 
 /// Build a SHA-256 fingerprint for cache keys of conversions that use a
-/// published dynamic rule, covering rule content, profile and global geo policy.
+/// published rule, covering rule content, profile and global geo policy.
 pub fn dynamic_rule_cache_fingerprint(rule: &DynamicRule, settings: &RuntimeSettings) -> String {
     let mut hasher = Sha256::new();
     hasher.update(dynamic_rule_route_path(&rule.id).as_bytes());
@@ -4480,7 +4480,7 @@ mod tests {
                     .as_deref()
                     .is_some_and(|url| url.contains("ACL4SSR_Online.ini"))
         }));
-        // 动态规则已由规则库目标覆盖，不会在公开配置里重复列出。
+        // 规则已由规则库目标覆盖，不会在规则配置里重复列出。
         assert_eq!(
             targets.iter().filter(|target| target.kind == "rule").count(),
             settings.dynamic_rules.len()

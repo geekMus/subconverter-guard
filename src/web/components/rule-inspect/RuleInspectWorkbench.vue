@@ -261,7 +261,7 @@ onMounted(async () => {
         <div class="ri-hero-copy">
           <h2 class="ri-title">{{ t("规则检验") }}</h2>
           <p class="ri-desc">
-            {{ t("选择站点配置的规则，或填写外部规则地址、导入规则文件 / 粘贴内容，分析功能画像、分流策略与规则明细。") }}
+            {{ t("选择要检验的规则，或填写外部规则地址、导入规则文件 / 粘贴内容，分析功能画像、分流策略与规则明细。") }}
           </p>
           <div class="ri-hero-points">
             <span class="ri-hero-point"><Sparkles aria-hidden="true" />{{ t("功能画像") }}</span>
@@ -284,8 +284,8 @@ onMounted(async () => {
             <p>
               {{
                 variant === "public"
-                  ? t("从公开服务的远程配置中选择规则，或填写外部规则地址、导入规则文件或粘贴内容")
-                  : t("可从规则库或公开服务配置中选择规则，也可以填写外部规则地址、导入规则文件或粘贴内容")
+                  ? t("从规则配置中选择要检验的规则，或填写外部规则地址、导入规则文件或粘贴内容")
+                  : t("可从规则库或规则配置中选择规则，也可以填写外部规则地址、导入规则文件或粘贴内容")
               }}
             </p>
           </div>
@@ -431,7 +431,7 @@ onMounted(async () => {
               <span>{{ t("暂无可检验的规则") }}</span>
             </div>
             <div v-else class="ri-field ri-public-picker">
-              <label class="ri-label" for="ri-public-source">{{ t("远程配置") }}</label>
+              <label class="ri-label" for="ri-public-source">{{ t("规则配置") }}</label>
               <div class="ri-select-host">
                 <el-select
                   id="ri-public-source"
@@ -440,8 +440,8 @@ onMounted(async () => {
                   fit-input-width
                   filterable
                   :loading="loadingTargets && !targetsLoaded"
-                  :placeholder="t('搜索并选择远程配置')"
-                  :aria-label="t('远程配置')"
+                  :placeholder="t('搜索并选择规则配置')"
+                  :aria-label="t('规则配置')"
                   popper-class="pub-select-popper pub-select-popper--remote ri-select-popper"
                   @change="analysisError = ''"
                 >
@@ -472,7 +472,7 @@ onMounted(async () => {
                 </el-select>
               </div>
               <p class="ri-hint">
-                {{ t("选择公开服务配置的远程配置；也可以在下方填写外部规则地址、导入规则文件或粘贴规则内容") }}
+                {{ t("从规则配置中选择要检验的规则；也可以在下方填写外部规则地址、导入规则文件或粘贴规则内容") }}
               </p>
             </div>
           </template>

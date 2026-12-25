@@ -30,18 +30,18 @@ export const BLACKLIST_TYPE_META: Record<BlacklistType, { label: string; placeho
       return t("例如 bad-provider.com");
     },
     get hint() {
-      return t("匹配订阅地址或远程配置的域名，以及它的子域名");
+      return t("匹配订阅链接或规则地址的域名，以及它的子域名");
     },
   },
   url: {
     get label() {
-      return t("订阅地址");
+      return t("订阅链接");
     },
     get placeholder() {
       return t("例如 example.com/api/v1/subscribe?token=abc");
     },
     get hint() {
-      return t("订阅地址或远程配置地址中包含这段内容时就会拦截");
+      return t("订阅链接或规则地址中包含这段内容时就会拦截");
     },
   },
   sub_id: {

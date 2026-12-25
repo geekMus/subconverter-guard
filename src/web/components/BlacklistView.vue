@@ -121,7 +121,7 @@ const FILTER_TABS = computed<Array<{ key: string; label: string }>>(() => [
   { key: "ip", label: "IP" },
   { key: "cidr", label: t("IP 网段") },
   { key: "domain", label: t("域名") },
-  { key: "url", label: t("订阅地址") },
+  { key: "url", label: t("订阅链接") },
   { key: "sub_id", label: t("订阅 ID") },
   { key: "ua", label: t("客户端 UA") },
 ]);

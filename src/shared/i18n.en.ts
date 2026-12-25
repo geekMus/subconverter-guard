@@ -53,6 +53,6 @@ export const sharedEnglishMessages: Record<string, string> = {
   "收起": "Collapse",
   "重置": "Reset",
   "已复制{label}": "{label} copied",
-  "远程配置": "Remote Config",
+  "规则配置": "Rule Config",
   ...inspectionEnglishMessages,
 };

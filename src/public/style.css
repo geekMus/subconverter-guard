@@ -2049,19 +2049,50 @@ html.pub-textarea-resizing body {
   color: var(--pub-btn-primary-ink);
 }
 
-/* Element message：使用不透明实色背景，避免透出页面内容 */
-.el-message {
+/* Element message：使用不透明实色背景，避免透出页面内容；长文案自动换行且不超出视口 */
+.el-message.st-el-message {
   --el-message-bg-color: var(--pub-card-bg);
+  box-sizing: border-box;
+  width: max-content;
   min-width: 0;
+  max-width: min(480px, calc(100vw - 32px));
+  align-items: flex-start;
+  gap: 9px;
+  padding: 11px 14px;
   border-color: var(--pub-line);
-  border-radius: 10px;
+  border-radius: 12px;
   background-color: var(--pub-card-bg);
   background-color: color-mix(in srgb, var(--el-message-text-color, var(--pub-muted)) 8%, var(--pub-card-bg));
   box-shadow: var(--pub-shadow);
   font-size: 13px;
 }
 
-.el-message .el-message__content {
+.el-message.st-el-message .el-message__content {
+  flex: 1 1 auto;
+  min-width: 0;
+  color: var(--pub-ink);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  white-space: normal;
+  word-break: break-word;
+}
+
+.el-message.st-el-message .el-message__icon,
+.el-message.st-el-message .el-message__closeBtn {
+  flex: none;
+  margin-top: 2px;
+}
+
+.el-message.st-el-message .el-message__icon {
+  font-size: 16px;
+}
+
+.el-message.st-el-message .el-message__closeBtn {
+  color: var(--pub-muted);
+  font-size: 15px;
+}
+
+.el-message.st-el-message .el-message__closeBtn:hover {
   color: var(--pub-ink);
 }
 
@@ -2203,6 +2234,17 @@ html.pub-textarea-resizing body {
 
   .pub-select-popper .el-select-dropdown__wrap {
     max-height: min(380px, 48dvh, calc(100dvh - 200px));
+  }
+
+  .el-message.st-el-message {
+    max-width: calc(100vw - 24px);
+    padding: 12px 14px;
+    border-radius: 12px;
+  }
+
+  .el-message.st-el-message .el-message__content {
+    font-size: 13.5px;
+    line-height: 1.5;
   }
 }
 

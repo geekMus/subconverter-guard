@@ -41,7 +41,7 @@ const TABLE_META: Record<string, TableMeta> = {
       return t("请求日志");
     },
     get hint() {
-      return t("客户端请求、订阅地址与转换结果记录");
+      return t("客户端请求、订阅链接与转换结果记录");
     },
     target: "requestLogs",
   },

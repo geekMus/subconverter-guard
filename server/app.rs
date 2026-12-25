@@ -1680,7 +1680,7 @@ fn grouped_public_remote_configs(
 }
 
 /// Public bootstrap config for the embedded converter page: branding, short
-/// link capability and public remote-config presets only. No admin metadata,
+/// link capability and public rule-config presets only. No admin metadata,
 /// upstream addresses or secrets.
 async fn public_converter_config(State(state): State<AppState>) -> Response {
     let settings = state.get_settings();
@@ -6725,7 +6725,7 @@ rules:
             client
                 .post(format!("{admin_base}/api/admin/rules/validate"))
                 .json(&json!({
-                    "name": "My Dynamic Rule",
+                    "name": "My Rule",
                     "spec": spec.clone(),
                     "profile": profile.clone()
                 })),
@@ -6742,7 +6742,7 @@ rules:
             client
                 .post(format!("{admin_base}/api/admin/rules/preview"))
                 .json(&json!({
-                    "name": "My Dynamic Rule",
+                    "name": "My Rule",
                     "spec": spec.clone(),
                     "profile": profile.clone(),
                     "routeTest": "www.google.com"
@@ -6766,7 +6766,7 @@ rules:
             client
                 .post(format!("{admin_base}/api/admin/rules"))
                 .json(&json!({
-                    "name": "我的动态规则",
+                    "name": "我的规则",
                     "description": "integration",
                     "source": parsed["source"].clone(),
                     "spec": spec.clone(),

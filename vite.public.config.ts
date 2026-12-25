@@ -5,7 +5,7 @@ import { defineConfig, type Plugin } from "vite";
 const publicRoot = path.resolve(import.meta.dirname, "src/public");
 const publicBackendOrigin = "http://127.0.0.1:27100";
 
-// 开发时直接访问公开页 Vite（27103）也必须遵守「公开转换页」开关，
+// 开发时直接访问公开页 Vite（27103）也必须遵守「公开页」开关，
 // 避免绕过 Rust 公网入口总闸继续看到公开页。
 function publicServiceGatePlugin(): Plugin {
   return {

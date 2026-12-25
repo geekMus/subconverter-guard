@@ -50,7 +50,7 @@ const subscriptionColumnsAll = computed<DataTableColumn<SubscriptionInsight>[]>(
   },
   {
     key: "url",
-    label: t("订阅地址"),
+    label: t("订阅链接"),
     minWidth: 216,
     tabletMinWidth: 150,
     grow: 2.6,
@@ -509,7 +509,7 @@ onMounted(() => {
               v-if="item.subUrls.length > 1"
               type="button"
               class="st-table-link mt-0.5"
-              :title="t('查看全部 {count} 个订阅地址', { count: item.subUrls.length })"
+              :title="t('查看全部 {count} 个订阅链接', { count: item.subUrls.length })"
               @click.stop="openUrlDialog(item)"
             >
               {{ t("查看全部 {count} 个地址", { count: item.subUrls.length }) }}
@@ -652,7 +652,7 @@ onMounted(() => {
 
     <UiDialog
       :open="urlDialogOpen"
-      :title="t('订阅地址')"
+      :title="t('订阅链接')"
       :description="urlDialogItem ? t('订阅：{id} · 共 {count} 个地址', { id: displayTitle(urlDialogItem), count: urlDialogItem.subUrls.length }) : undefined"
       size="xl"
       @update:open="(open) => (open ? (urlDialogOpen = true) : closeUrlDialog())"

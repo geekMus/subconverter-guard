@@ -54,7 +54,7 @@ const STRATEGY_OPTIONS = computed(() => [
 ]);
 const STICKY_KEY_OPTIONS = computed(() => [
   { value: "sub_id", label: t("订阅 ID") },
-  { value: "url", label: t("订阅地址") },
+  { value: "url", label: t("订阅链接") },
   { value: "ip", label: t("客户端 IP") },
 ]);
 const showRouting = ref(false);

@@ -13,9 +13,9 @@ export function ruleIssueText(issue: RuleIssue): string {
     case "spec.invalid":
       return t("规则结构无效：{reason}", p);
     case "spec.tooManyEntries":
-      return t("动态规则条目不能超过 {max} 条", p);
+      return t("规则条目不能超过 {max} 条", p);
     case "spec.tooManyGroups":
-      return t("动态规则策略组不能超过 {max} 个", p);
+      return t("规则策略组不能超过 {max} 个", p);
     case "spec.noEntries":
       return t("尚未配置任何规则条目");
     case "spec.noEnabledEntries":

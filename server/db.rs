@@ -489,7 +489,7 @@ impl GuardDatabase {
     }
 }
 
-/// One-time migration: merge the built-in remote-config entry into existing
+/// One-time migration: merge the built-in rule-config entry into existing
 /// saved settings while preserving the user's current order and default item.
 fn migrate_builtin_remote_configs(conn: &Connection) -> rusqlite::Result<()> {
     const FLAG_KEY: &str = "builtinRuleRemoteConfigMigrationV1";

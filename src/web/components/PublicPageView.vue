@@ -508,7 +508,7 @@ function moveConfig(entry: RemoteConfigEntry, direction: -1 | 1) {
   group.items[index] = other;
   group.items[target] = current;
   writeGroupedItems(groups);
-  emit("notify", t("已调整配置顺序，保存后生效"), "ok");
+  emit("notify", t("已调整规则配置顺序，保存后生效"), "ok");
 }
 
 function setDefaultConfig(entry: RemoteConfigEntry) {
@@ -526,7 +526,7 @@ function validateGroupName(raw: string): string {
   const group = raw.trim();
   if (!group) return t("请填写分组名称");
   if ([...group].length > 40) return t("分组名称不能超过 40 个字符");
-  if (/[\u0000-\u001f\u007f]/.test(group)) return t("分组配置名称不能包含控制字符");
+  if (/[\u0000-\u001f\u007f]/.test(group)) return t("分组名称不能包含控制字符");
   return "";
 }
 
@@ -545,13 +545,13 @@ function remoteItemError(item: RemoteConfigItem): string {
   const url = item.url.trim();
   const groupError = validateGroupName(group);
   if (groupError) return groupError;
-  if (!label) return t("请填写配置名称");
-  if ([...label].length > 200) return t("配置名称不能超过 200 个字符");
-  if (/[\u0000-\u001f\u007f]/.test(label)) return t("配置名称不能包含控制字符");
-  if (!url) return t("请填写配置地址");
-  if (url.length > 1024) return t("配置地址不能超过 1024 个字符");
-  if (/\s/.test(url)) return t("配置地址中不能包含空格");
-  if (!isValidHttpUrl(url)) return t("配置地址需为有效的 http(s) 链接");
+  if (!label) return t("请填写规则配置名称");
+  if ([...label].length > 200) return t("规则配置名称不能超过 200 个字符");
+  if (/[\u0000-\u001f\u007f]/.test(label)) return t("规则配置名称不能包含控制字符");
+  if (!url) return t("请填写规则地址");
+  if (url.length > 1024) return t("规则地址不能超过 1024 个字符");
+  if (/\s/.test(url)) return t("规则地址中不能包含空格");
+  if (!isValidHttpUrl(url)) return t("规则地址需为有效的 http(s) 链接");
   const tags = item.tags ?? [];
   if (tags.length > REMOTE_CONFIG_MAX_TAGS) {
     return t("标签最多 {count} 个", { count: REMOTE_CONFIG_MAX_TAGS });
@@ -607,7 +607,7 @@ const remoteConfigEntryIssues = computed(() => {
     const issues: RemoteConfigIssue[] = [];
     const error = remoteItemError(item);
     if (error) {
-      issues.push({ key: "invalid", severity: "error", badge: t("配置异常"), message: error });
+      issues.push({ key: "invalid", severity: "error", badge: t("规则配置异常"), message: error });
     }
     const group = groupKey(item.group);
     const url = item.url.trim();
@@ -629,7 +629,7 @@ const remoteConfigEntryIssues = computed(() => {
         issues.push({
           key: "duplicate-label",
           severity: "warning",
-          badge: t("同名配置"),
+          badge: t("同名规则配置"),
           message: t("同分组内存在 {count} 项相同名称，建议修改名称以便区分。", { count }),
         });
       }
@@ -675,9 +675,9 @@ const remoteConfigIssueSummary = computed(() => {
     );
   }
   if (duplicateItems > 0) {
-    return t("同分组内存在相同名称或相同地址的配置，建议合并或删除，避免公开页出现重复选项。");
+    return t("同分组内存在相同名称或相同地址的规则配置，建议合并或删除，避免公开页出现重复选项。");
   }
-  return t("存在校验未通过的配置，修复后才能保存。");
+  return t("存在校验未通过的规则配置，修复后才能保存。");
 });
 
 const firstIssueGroup = computed(() => {
@@ -732,18 +732,18 @@ const presetTagColors = computed(() => {
 const groupNameOptions = computed(() => allGroups.value.map((group) => group.name));
 const configDialogTitle = computed(() => {
   if (configDialogMode.value === "group") return t("新增分组");
-  if (configDialogMode.value === "edit") return t("编辑远程配置");
-  return t("新增远程配置");
+  if (configDialogMode.value === "edit") return t("编辑规则配置");
+  return t("新增规则配置");
 });
 const configDialogDescription = computed(() => {
-  if (configDialogMode.value === "group") return t("新建分组并添加第一条配置，保存后在公开页生效。");
+  if (configDialogMode.value === "group") return t("新建分组并添加第一条规则配置，保存后在公开页生效。");
   if (configDialogMode.value === "edit") {
     if (configForm.builtinId || configForm.dynamicRuleId) {
-      return t("该规则由规则管理托管，可调整分组、名称、标签、排序与默认标记；配置地址由系统生成。");
+      return t("该规则配置由规则管理托管，可调整分组、名称、标签、排序与默认标记；规则地址由系统生成。");
     }
-    return t("修改分组、名称、配置地址或标签，保存后生效。");
+    return t("修改分组、名称、规则地址或标签，保存后生效。");
   }
-  return t("填写所属分组、名称、配置地址和可选标签，保存后在公开页生效。");
+  return t("填写所属分组、名称、规则地址和可选标签，保存后在公开页生效。");
 });
 
 const TAG_PALETTE_SUGGESTIONS = [
@@ -869,10 +869,10 @@ function validateConfigForm(): string {
   const groupError = validateGroupName(group);
   if (groupError) return groupError;
   if (configDialogMode.value === "group" && allGroups.value.some((item) => item.name === group)) {
-    return t("这个分组已存在，请直接在该分组内新增配置");
+    return t("这个分组已存在，请直接在该分组内新增规则配置");
   }
   if (configDialogMode.value !== "edit" && form.remoteConfigs.length >= 300) {
-    return t("远程配置最多 300 项");
+    return t("规则配置最多 300 项");
   }
   return remoteItemError({
     group,
@@ -921,7 +921,7 @@ function submitConfigEditor() {
       }
       writeGroupedItems(groups);
       activeGroupName.value = next.group;
-      emit("notify", t("已更新远程配置「{label}」，保存后生效", { label: next.label }), "ok");
+      emit("notify", t("已更新规则配置「{label}」，保存后生效", { label: next.label }), "ok");
     }
   } else {
     const groups = groupedItems();
@@ -934,7 +934,7 @@ function submitConfigEditor() {
       "notify",
       configDialogMode.value === "group"
         ? t("已新增分组「{group}」，保存后生效", { group: next.group })
-        : t("已添加远程配置「{label}」，保存后生效", { label: next.label }),
+        : t("已添加规则配置「{label}」，保存后生效", { label: next.label }),
       "ok",
     );
   }
@@ -1065,7 +1065,7 @@ function submitDynamicRulePick() {
   }
   const remaining = REMOTE_CONFIG_MAX_ITEMS - form.remoteConfigs.length;
   if (picked.length > remaining) {
-    dynamicRulePickerError.value = t("远程配置最多 {max} 项，当前最多还能添加 {remaining} 项", {
+    dynamicRulePickerError.value = t("规则配置最多 {max} 项，当前最多还能添加 {remaining} 项", {
       max: REMOTE_CONFIG_MAX_ITEMS,
       remaining: Math.max(remaining, 0),
     });
@@ -1085,7 +1085,7 @@ function submitDynamicRulePick() {
     });
   }
   if (!additions.length) {
-    dynamicRulePickerError.value = t("所选规则已在公开配置中");
+    dynamicRulePickerError.value = t("所选规则已在规则配置中");
     return;
   }
   const groups = groupedItems();
@@ -1096,7 +1096,7 @@ function submitDynamicRulePick() {
   if (!searchQuery.value) activeGroupName.value = group;
   emit(
     "notify",
-    t("已添加 {count} 条规则到公开配置「{group}」，保存后生效", {
+    t("已添加 {count} 条规则到规则配置「{group}」，保存后生效", {
       count: additions.length,
       group,
     }),
@@ -1157,15 +1157,15 @@ const pendingDeleteMessage = computed(() => {
   if (target.kind === "group") {
     const extra =
       target.hasDefault && form.remoteConfigs.length > target.count
-        ? t("默认配置位于这个分组，删除后会自动使用剩余的第一项作为默认。")
+        ? t("默认规则配置位于这个分组，删除后会自动使用剩余的第一项作为默认。")
         : "";
-    return t("删除分组「{name}」及其中的 {count} 条配置？保存后公开页将不再显示这个分组。{extra}", {
+    return t("删除分组「{name}」及其中的 {count} 条规则配置？保存后公开页将不再显示这个分组。{extra}", {
       name: target.name,
       count: target.count,
       extra,
     });
   }
-  return t("删除远程配置「{label}」？保存后公开页将不再显示这个选项。", {
+  return t("删除规则配置「{label}」？保存后公开页将不再显示这个选项。", {
     label: target.label,
   });
 });
@@ -1178,7 +1178,7 @@ function groupHasProtected(name: string): boolean {
 
 function requestDeleteConfig(entry: RemoteConfigEntry) {
   if (entry.item.builtinId || entry.item.dynamicRuleId) {
-    emit("notify", t("规则由规则管理托管，请到规则管理中移出公开配置"), "err");
+    emit("notify", t("该规则配置由规则管理托管，请到「规则管理」中移出规则配置"), "err");
     return;
   }
   pendingDelete.value = { kind: "item", index: entry.index, label: entry.item.label };
@@ -1186,7 +1186,7 @@ function requestDeleteConfig(entry: RemoteConfigEntry) {
 
 function requestDeleteGroup(name: string) {
   if (groupHasProtected(name)) {
-    emit("notify", t("分组内包含由规则管理托管的规则，无法删除该分组"), "err");
+    emit("notify", t("分组内包含由规则管理托管的规则配置，无法删除该分组"), "err");
     return;
   }
   const group = allGroups.value.find((item) => item.name === name);
@@ -1215,7 +1215,7 @@ function confirmDelete() {
     form.remoteConfigs = form.remoteConfigs
       .filter((_, index) => index !== target.index)
       .map((item) => ({ ...item }));
-    emit("notify", t("已删除远程配置，保存后生效"), "ok");
+    emit("notify", t("已删除规则配置，保存后生效"), "ok");
   }
 }
 
@@ -1297,14 +1297,14 @@ function collectSettingsErrors(): Record<string, string> {
     errors.remoteConfigTagPalette = t("标签预设色板颜色不能重复");
   }
   if (f.remoteConfigs.length > 300) {
-    errors.remoteConfigs = t("远程配置最多 300 项");
+    errors.remoteConfigs = t("规则配置最多 300 项");
   } else {
     for (let index = 0; index < f.remoteConfigs.length; index += 1) {
       const item = f.remoteConfigs[index];
       if (!item) continue;
       const itemError = remoteItemError(item);
       if (itemError) {
-        errors.remoteConfigs = t("远程配置第 {index} 项：{error}", {
+        errors.remoteConfigs = t("规则配置第 {index} 项：{error}", {
           index: index + 1,
           error: itemError,
         });
@@ -1366,7 +1366,7 @@ async function save() {
     emit("notify", t("公开服务配置已保存并立即生效"), "ok");
   } catch (err) {
     const message = err instanceof Error ? err.message : t("未知错误");
-    const field = /远程配置/.test(message)
+    const field = /规则配置/.test(message)
       ? "remoteConfigs"
       : /色板/.test(message)
         ? "remoteConfigTagPalette"
@@ -1471,7 +1471,7 @@ const exportSelectionPercent = computed(() => {
 
 function openExportDialog() {
   if (form.remoteConfigs.length === 0) {
-    emit("notify", t("暂无可导出的远程配置"), "err");
+    emit("notify", t("暂无可导出的规则配置"), "err");
     return;
   }
   exportSelected.value = form.remoteConfigs.map((_, index) => index);
@@ -1565,7 +1565,7 @@ function exportSelectedConfigs() {
   const groupCount = bundle.groups.length;
   const itemCount = bundle.groups.reduce((sum, group) => sum + group.items.length, 0);
   if (itemCount === 0) {
-    emit("notify", t("请选择要导出的远程配置"), "err");
+    emit("notify", t("请选择要导出的规则配置"), "err");
     return;
   }
   const blob = new Blob([`${JSON.stringify(bundle, null, 2)}\n`], {
@@ -1580,7 +1580,7 @@ function exportSelectedConfigs() {
   link.remove();
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   exportDialogOpen.value = false;
-  emit("notify", t("已导出 {groups} 组 {items} 项远程配置", { groups: groupCount, items: itemCount }), "ok");
+  emit("notify", t("已导出 {groups} 组 {items} 项规则配置", { groups: groupCount, items: itemCount }), "ok");
 }
 
 const importDialogOpen = ref(false);
@@ -1597,8 +1597,8 @@ const IMPORT_FILE_MAX_BYTES = 4 * 1024 * 1024;
 
 const importDialogDescription = computed(() =>
   importStep.value === "pick"
-    ? t("选择 JSON 文件或粘贴导出内容，解析后可勾选要导入的分组与配置项。")
-    : t("勾选要导入的分组与配置项，按需映射目标分组；导入会写入当前草稿，点击保存配置后生效。"),
+    ? t("选择 JSON 文件或粘贴导出内容，解析后可勾选要导入的分组与规则配置项。")
+    : t("勾选要导入的分组与规则配置项，按需映射目标分组；导入会写入当前草稿，点击保存后生效。"),
 );
 
 function importParseErrorMessage(code: RemoteConfigImportParseErrorCode) {
@@ -1606,11 +1606,11 @@ function importParseErrorMessage(code: RemoteConfigImportParseErrorCode) {
     case "invalid_json":
       return t("文件内容不是有效的 JSON");
     case "invalid_format":
-      return t("导入文件格式不符合远程配置导出格式");
+      return t("导入文件格式不符合规则配置导出格式");
     case "empty":
-      return t("导入文件中没有可导入的远程配置");
+      return t("导入文件中没有可导入的规则配置");
     case "too_many":
-      return t("导入文件包含的配置项过多（最多 {count} 项）", {
+      return t("导入文件包含的规则配置项过多（最多 {count} 项）", {
         count: REMOTE_CONFIG_TRANSFER_MAX_ITEMS,
       });
   }
@@ -1787,7 +1787,7 @@ const importPlan = computed<ImportPlan>(() => {
     for (const item of group.items) {
       if (item.builtinId || item.dynamicRuleId) {
         actions.set(item.key, "invalid");
-        errors.set(item.key, t("规则由规则管理托管，不能通过导入添加"));
+        errors.set(item.key, t("该规则配置由规则管理托管，不能通过导入添加"));
         continue;
       }
       const error = remoteItemError({
@@ -1940,7 +1940,7 @@ function importActionClass(action: ImportAction) {
 function applyImport() {
   const plan = importPlan.value;
   if (plan.imported <= 0) {
-    emit("notify", t("请至少选择一个可导入的配置项"), "err");
+    emit("notify", t("请至少选择一个可导入的规则配置项"), "err");
     return;
   }
   if (plan.projected > REMOTE_CONFIG_MAX_ITEMS) {
@@ -2008,11 +2008,11 @@ function applyImport() {
   emit(
     "notify",
     skipped > 0
-      ? t("已导入 {count} 项远程配置，跳过 {skipped} 项，保存后生效", {
+      ? t("已导入 {count} 项规则配置，跳过 {skipped} 项，保存后生效", {
           count: importedCount,
           skipped,
         })
-      : t("已导入 {count} 项远程配置，保存后生效", { count: importedCount }),
+      : t("已导入 {count} 项规则配置，保存后生效", { count: importedCount }),
     "ok",
   );
 }
@@ -2139,12 +2139,12 @@ onMounted(() => {
                     :aria-invalid="Boolean(fieldErrors.brandName)"
                   />
                   <p v-if="fieldErrors.brandName" class="st-field-error" role="alert">{{ fieldErrors.brandName }}</p>
-                  <p v-else class="st-hint">{{ t("显示在公开转换页、后台侧栏、登录页与浏览器标题，留空使用 Subgate。") }}</p>
+                  <p v-else class="st-hint">{{ t("显示在公开页、后台侧栏、登录页与浏览器标题，留空使用 Subgate。") }}</p>
                 </div>
                 <div class="st-brand-scope">
                   <p class="st-brand-scope-title">{{ t("生效范围") }}</p>
                   <ul class="st-brand-scope-list">
-                    <li>{{ t("公开转换页") }}</li>
+                    <li>{{ t("公开页") }}</li>
                     <li>{{ t("后台侧栏") }}</li>
                     <li>{{ t("登录页") }}</li>
                     <li>{{ t("浏览器标题") }}</li>
@@ -2161,7 +2161,7 @@ onMounted(() => {
               <span class="st-head-icon st-head-icon--teal"><Globe class="h-3.5 w-3.5" /></span>
               <div class="st-public-section-heading">
                 <div class="st-public-section-title-row">
-                  <h3>{{ t("远程配置") }}</h3>
+                  <h3>{{ t("规则配置") }}</h3>
                   <el-tag class="st-pill st-pill--compact">{{ t("{groups} 组 · {items} 项", { groups: allGroups.length, items: form.remoteConfigs.length }) }}</el-tag>
                   <span
                     v-if="remoteConfigIssues.totalItems > 0"
@@ -2172,7 +2172,7 @@ onMounted(() => {
                     {{ t("{count} 项需处理", { count: remoteConfigIssues.totalItems }) }}
                   </span>
                 </div>
-                <p>{{ t("管理公开页可选的远程配置模板，按分组展示并默认选中指定项。") }}</p>
+                <p>{{ t("管理公开页可选的规则配置，按分组展示并默认选中指定项。") }}</p>
               </div>
             </div>
             <div class="st-remote-toolbar">
@@ -2180,16 +2180,16 @@ onMounted(() => {
                 v-model="remoteConfigSearch"
                 class="st-remote-search"
                 :placeholder="t('搜索分组或名称')"
-                :aria-label="t('搜索远程配置')"
+                :aria-label="t('搜索规则配置')"
                 clearable
                 :prefix-icon="Search"
                 @keydown.enter.prevent
               />
-              <UiButton type="button" variant="quiet" size="sm" :title="t('批量导入远程配置')" :aria-label="t('批量导入远程配置')" @click="openImportDialog">
+              <UiButton type="button" variant="quiet" size="sm" :title="t('批量导入规则配置')" :aria-label="t('批量导入规则配置')" @click="openImportDialog">
                 <Upload class="h-3.5 w-3.5" />
                 {{ t("批量导入") }}
               </UiButton>
-              <UiButton type="button" variant="quiet" size="sm" :title="t('批量导出远程配置')" :aria-label="t('批量导出远程配置')" @click="openExportDialog">
+              <UiButton type="button" variant="quiet" size="sm" :title="t('批量导出规则配置')" :aria-label="t('批量导出规则配置')" @click="openExportDialog">
                 <Download class="h-3.5 w-3.5" />
                 {{ t("批量导出") }}
               </UiButton>
@@ -2228,7 +2228,7 @@ onMounted(() => {
               </span>
               <div class="st-rc-issue-banner-copy">
                 <p class="st-rc-issue-banner-title">
-                  {{ t("发现 {count} 项配置需要处理", { count: remoteConfigIssues.totalItems }) }}
+                  {{ t("发现 {count} 项规则配置需要处理", { count: remoteConfigIssues.totalItems }) }}
                 </p>
                 <p class="st-rc-issue-banner-desc">{{ remoteConfigIssueSummary }}</p>
               </div>
@@ -2244,7 +2244,7 @@ onMounted(() => {
             </div>
 
             <div v-if="allGroups.length" class="st-rc-layout">
-              <UiScrollArea as="nav" class="st-rc-groups" axis="y" :aria-label="t('远程配置分组')">
+              <UiScrollArea as="nav" class="st-rc-groups" axis="y" :aria-label="t('规则配置分组')">
                 <template v-if="visibleGroups.length">
                   <el-button
                     v-for="group in visibleGroups"
@@ -2261,8 +2261,8 @@ onMounted(() => {
                         v-if="groupIssueCount(group.name) > 0"
                         class="st-rc-group-issue"
                         :class="{ 'is-error': groupIssueSeverity(group.name) === 'error' }"
-                        :title="t('{count} 项配置需要处理', { count: groupIssueCount(group.name) })"
-                        :aria-label="t('{count} 项配置需要处理', { count: groupIssueCount(group.name) })"
+                        :title="t('{count} 项规则配置需要处理', { count: groupIssueCount(group.name) })"
+                        :aria-label="t('{count} 项规则配置需要处理', { count: groupIssueCount(group.name) })"
                       >
                         <TriangleAlert class="h-3 w-3" aria-hidden="true" />
                         <span>{{ groupIssueCount(group.name) }}</span>
@@ -2302,7 +2302,7 @@ onMounted(() => {
                               matched: activeGroup.matched,
                               total: activeGroup.total,
                             })
-                          : t("{count} 项配置", { count: activeGroup.total })
+                          : t("{count} 项规则配置", { count: activeGroup.total })
                       }}
                     </p>
                   </div>
@@ -2345,7 +2345,7 @@ onMounted(() => {
                       size="sm"
                       class="st-rc-compact-btn"
                       :disabled="groupHasProtected(activeGroup.name)"
-                      :title="groupHasProtected(activeGroup.name) ? t('分组内包含由规则管理托管的规则，无法删除该分组') : t('删除分组')"
+                      :title="groupHasProtected(activeGroup.name) ? t('分组内包含由规则管理托管的规则配置，无法删除该分组') : t('删除分组')"
                       :aria-label="t('删除分组')"
                       @click="requestDeleteGroup(activeGroup.name)"
                     >
@@ -2354,7 +2354,7 @@ onMounted(() => {
                     </UiButton>
                     <UiButton type="button" variant="primary" size="sm" @click="openConfigCreate">
                       <Plus class="h-3.5 w-3.5" />
-                      {{ t("新增配置") }}
+                      {{ t("新增规则配置") }}
                     </UiButton>
                   </div>
                 </header>
@@ -2410,12 +2410,12 @@ onMounted(() => {
                       </ul>
                     </div>
                     <div class="st-rc-item-actions">
-                      <div class="st-rc-move-item" role="group" :aria-label="t('调整配置顺序')">
+                      <div class="st-rc-move-item" role="group" :aria-label="t('调整规则配置顺序')">
                         <el-button
                           class="st-el-icon-btn"
                           :disabled="!canMoveConfig(entry, -1)"
-                          :title="t('上移配置')"
-                          :aria-label="t('上移配置')"
+                          :title="t('上移规则配置')"
+                          :aria-label="t('上移规则配置')"
                           @click="moveConfig(entry, -1)"
                         >
                           <ArrowUp class="h-3.5 w-3.5" />
@@ -2423,8 +2423,8 @@ onMounted(() => {
                         <el-button
                           class="st-el-icon-btn"
                           :disabled="!canMoveConfig(entry, 1)"
-                          :title="t('下移配置')"
-                          :aria-label="t('下移配置')"
+                          :title="t('下移规则配置')"
+                          :aria-label="t('下移规则配置')"
                           @click="moveConfig(entry, 1)"
                         >
                           <ArrowDown class="h-3.5 w-3.5" />
@@ -2447,8 +2447,8 @@ onMounted(() => {
                         type="button"
                         variant="quiet"
                         size="sm"
-                        :title="t('编辑配置')"
-                        :aria-label="t('编辑配置')"
+                        :title="t('编辑规则配置')"
+                        :aria-label="t('编辑规则配置')"
                         @click="openConfigEdit(entry)"
                       >
                         <Pencil class="h-3.5 w-3.5" />
@@ -2459,8 +2459,8 @@ onMounted(() => {
                         type="button"
                         variant="danger-quiet"
                         size="sm"
-                        :title="t('删除配置')"
-                        :aria-label="t('删除配置')"
+                        :title="t('删除规则配置')"
+                        :aria-label="t('删除规则配置')"
                         @click="requestDeleteConfig(entry)"
                       >
                         <Trash2 class="h-3.5 w-3.5" />
@@ -2470,17 +2470,17 @@ onMounted(() => {
                   </li>
                 </UiScrollArea>
                 <div v-else class="st-rc-panel-empty">
-                  <p>{{ searchQuery ? t("当前分组内没有匹配的配置") : t("该分组暂无配置") }}</p>
+                  <p>{{ searchQuery ? t("当前分组内没有匹配的规则配置") : t("该分组暂无规则配置") }}</p>
                   <UiButton v-if="!searchQuery" type="button" variant="quiet" size="sm" @click="openConfigCreate">
                     <Plus class="h-3.5 w-3.5" />
-                    {{ t("新增配置") }}
+                    {{ t("新增规则配置") }}
                   </UiButton>
                 </div>
               </section>
 
               <div v-else class="st-rc-empty">
                 <span class="st-rc-empty-icon" aria-hidden="true"><Search class="h-5 w-5" /></span>
-                <p class="st-rc-empty-title">{{ t("没有匹配的远程配置") }}</p>
+                <p class="st-rc-empty-title">{{ t("没有匹配的规则配置") }}</p>
                 <p class="st-rc-empty-desc">{{ t("换一个关键词，或清空搜索查看全部分组。") }}</p>
                 <UiButton type="button" variant="quiet" size="sm" @click="remoteConfigSearch = ''">
                   {{ t("清空搜索") }}
@@ -2490,9 +2490,9 @@ onMounted(() => {
 
             <div v-else class="st-rc-empty st-rc-empty--global">
               <span class="st-rc-empty-icon" aria-hidden="true"><Globe class="h-5 w-5" /></span>
-              <p class="st-rc-empty-title">{{ t("暂无远程配置分组") }}</p>
+              <p class="st-rc-empty-title">{{ t("暂无规则配置分组") }}</p>
               <p class="st-rc-empty-desc">
-                {{ t("新建分组并添加配置后，公开页的远程配置下拉列表就会显示它。") }}
+                {{ t("新建分组并添加规则配置后，它们就会显示在公开页的规则配置下拉列表中。") }}
               </p>
               <UiButton type="button" variant="primary" size="sm" @click="openGroupCreate">
                 <FolderPlus class="h-3.5 w-3.5" />
@@ -2569,7 +2569,7 @@ onMounted(() => {
                     </div>
                   </header>
                   <p class="st-service-relation-note">
-                    {{ t("依赖关系：短链服务需要订阅转换接口可用，公开短链创建接口还依赖公开转换页；已生成短链的 /d/* 访问只依赖短链服务与订阅转换接口。订阅转换接口与聚合订阅相互独立。") }}
+                    {{ t("依赖关系：短链服务需要订阅转换接口可用，公开短链创建接口还依赖公开页；已生成短链的 /d/* 访问只依赖短链服务与订阅转换接口。订阅转换接口与聚合订阅相互独立。") }}
                   </p>
                   <div class="st-more-switches">
                     <article class="st-service-card st-service-card--page" :class="{ 'is-off': !form.publicPageEnabled }">
@@ -2578,9 +2578,9 @@ onMounted(() => {
                           <Globe class="h-4 w-4" />
                         </span>
                         <div class="min-w-0">
-                          <h5 class="st-service-card-title">{{ t("公开转换页") }}</h5>
+                          <h5 class="st-service-card-title">{{ t("公开页") }}</h5>
                           <p class="st-service-card-desc">
-                            {{ t("控制公开首页、/ui/* 资源、公开配置接口与公开短链创建接口；关闭后这些入口统一返回 404，订阅转换接口与其他公开服务不受影响。") }}
+                            {{ t("控制公开页、/ui/* 资源、公开页配置接口与公开短链创建接口；关闭后这些入口统一返回 404，订阅转换接口与其他公开服务不受影响。") }}
                           </p>
                         </div>
                       </div>
@@ -2592,7 +2592,7 @@ onMounted(() => {
                         </div>
                         <UiStateSwitch
                           v-model="form.publicPageEnabled"
-                          :label="t('启用公开转换页')"
+                          :label="t('启用公开页')"
                           :on-text="t('已开启')"
                           :off-text="t('已关闭')"
                         />
@@ -2641,7 +2641,7 @@ onMounted(() => {
                             class="st-service-card-note"
                             role="status"
                           >
-                            {{ t("公开转换页已关闭：公开创建接口返回 404，已有短链仍可访问") }}
+                            {{ t("公开页已关闭：公开创建接口返回 404，已有短链仍可访问") }}
                           </p>
                         </div>
                       </div>
@@ -2692,7 +2692,7 @@ onMounted(() => {
                     <div class="min-w-0">
                       <h4>{{ t("短链") }}</h4>
                       <p class="st-more-block-desc">
-                        {{ t("短链服务总开关位于「更多设置 → 公开服务」中；关闭后公开创建接口与短链访问均返回 404。短链依赖订阅转换接口，公开创建入口还依赖公开转换页。") }}
+                        {{ t("短链服务总开关位于「更多设置 → 公开服务」中；关闭后公开创建接口与短链访问均返回 404。短链依赖订阅转换接口，公开创建入口还依赖公开页。") }}
                       </p>
                     </div>
                   </header>
@@ -2855,7 +2855,7 @@ onMounted(() => {
           />
         </div>
         <div>
-          <label class="st-label st-label--required" for="remote-config-url">{{ t("配置地址") }}</label>
+          <label class="st-label st-label--required" for="remote-config-url">{{ t("规则地址") }}</label>
           <el-input
             id="remote-config-url"
             v-model="configForm.url"
@@ -2866,7 +2866,7 @@ onMounted(() => {
             spellcheck="false"
           />
           <p v-if="configForm.builtinId || configForm.dynamicRuleId" class="st-hint mt-1">
-            {{ t("规则的配置地址由系统生成，可调整分组、名称、标签、顺序与默认标记。") }}
+            {{ t("规则地址由系统生成，可调整分组、名称、标签、顺序与默认标记。") }}
           </p>
         </div>
         <div class="st-rc-tag-editor">
@@ -2925,7 +2925,7 @@ onMounted(() => {
               ? t("保存修改")
               : configDialogMode === "group"
                 ? t("创建分组")
-                : t("添加配置")
+                : t("添加规则配置")
           }}
         </UiButton>
       </template>
@@ -2998,7 +2998,7 @@ onMounted(() => {
       :open="renameDialogOpen"
       size="sm"
       :title="t('重命名分组')"
-      :description="t('重命名后，该分组下的所有配置会一起更新，保存后生效。')"
+      :description="t('重命名后，该分组下的所有规则配置会一起更新，保存后生效。')"
       @update:open="(value) => !value && (renameDialogOpen = false)"
     >
       <form id="remote-group-rename-form" class="space-y-3" @submit.prevent="submitRenameGroup">
@@ -3023,8 +3023,8 @@ onMounted(() => {
     <UiDialog
       :open="exportDialogOpen"
       size="xl"
-      :title="t('批量导出远程配置')"
-      :description="t('勾选要导出的分组或配置项，导出为 JSON 备份，可在其他环境或本页批量导入。')"
+      :title="t('批量导出规则配置')"
+      :description="t('勾选要导出的分组或规则配置项，导出为 JSON 备份，可在其他环境或本页批量导入。')"
       @update:open="(value) => !value && (exportDialogOpen = false)"
     >
       <template #icon>
@@ -3048,7 +3048,7 @@ onMounted(() => {
                 </div>
                 <span class="st-export-metric-sep" aria-hidden="true"></span>
                 <div class="st-export-metric">
-                  <span class="st-export-metric-label">{{ t("配置项") }}</span>
+                  <span class="st-export-metric-label">{{ t("规则配置项") }}</span>
                   <span class="st-export-metric-value">{{ exportSelected.length }}<small> / {{ form.remoteConfigs.length }}</small></span>
                 </div>
               </div>
@@ -3096,13 +3096,13 @@ onMounted(() => {
         </section>
         <div v-if="exportTree.length === 0" class="st-export-empty">
           <span class="st-export-empty-icon" aria-hidden="true"><PackageOpen class="h-5 w-5" /></span>
-          <p class="st-transfer-empty">{{ t("暂无可导出的远程配置") }}</p>
+          <p class="st-transfer-empty">{{ t("暂无可导出的规则配置") }}</p>
         </div>
         <template v-else>
           <div class="st-transfer-listbar st-export-toolbar">
             <div class="st-transfer-listbar-title st-export-toolbar-title">
               <span>{{ t("选择导出内容") }}</span>
-              <span class="st-transfer-listbar-meta">{{ t("{groups} 个分组 · {items} 项配置", { groups: exportTree.length, items: form.remoteConfigs.length }) }}</span>
+              <span class="st-transfer-listbar-meta">{{ t("{groups} 个分组 · {items} 项规则配置", { groups: exportTree.length, items: form.remoteConfigs.length }) }}</span>
             </div>
             <div class="st-transfer-listbar-actions st-export-toolbar-actions">
               <UiButton type="button" variant="ghost" size="sm" @click="expandAllExport">
@@ -3185,7 +3185,7 @@ onMounted(() => {
       <template #footer>
         <span class="st-transfer-foot-summary st-export-foot-summary">
           <span class="st-export-foot-icon" aria-hidden="true"><Download class="h-3.5 w-3.5" /></span>
-          <span>{{ t("将导出 {groups} 组 {items} 项配置", { groups: exportSelectedGroupCount, items: exportSelected.length }) }}</span>
+          <span>{{ t("将导出 {groups} 组 {items} 项规则配置", { groups: exportSelectedGroupCount, items: exportSelected.length }) }}</span>
         </span>
         <UiButton type="button" variant="quiet" size="sm" @click="exportDialogOpen = false">{{ t("取消") }}</UiButton>
         <UiButton type="button" variant="primary" size="sm" :disabled="exportSelected.length === 0" @click="exportSelectedConfigs">
@@ -3199,7 +3199,7 @@ onMounted(() => {
       :open="dynamicRulePickerOpen"
       size="lg"
       :title="t('从规则库添加')"
-      :description="t('选择已发布的规则并指定公开页分组；规则地址由规则管理生成，保存公开服务配置后生效。')"
+      :description="t('选择已发布的规则并指定规则配置分组；规则地址由规则管理生成，保存公开服务配置后生效。')"
       @update:open="(value) => !value && closeDynamicRulePicker()"
     >
       <template #icon>
@@ -3272,7 +3272,7 @@ onMounted(() => {
         </div>
         <div v-else-if="!publishedDynamicRules.length" class="st-rc-panel-empty py-6">
           <p>{{ t("暂无已发布的规则") }}</p>
-          <p class="st-hint">{{ t("请先在「规则管理与编写」中创建并发布规则。") }}</p>
+          <p class="st-hint">{{ t("请先在「规则管理」中创建并发布规则。") }}</p>
         </div>
         <div v-else-if="!filteredDynamicRules.length" class="st-rc-panel-empty py-6">
           <p>{{ t("没有匹配的规则") }}</p>
@@ -3333,7 +3333,7 @@ onMounted(() => {
     <UiDialog
       :open="importDialogOpen"
       size="xl"
-      :title="t('批量导入远程配置')"
+      :title="t('批量导入规则配置')"
       :description="importDialogDescription"
       @update:open="(value) => !value && closeImportDialog()"
     >
@@ -3440,7 +3440,7 @@ onMounted(() => {
             class="st-import-pick-panel"
           >
             <div class="st-import-paste">
-              <label class="st-label" for="remote-config-import-paste">{{ t("粘贴远程配置 JSON") }}</label>
+              <label class="st-label" for="remote-config-import-paste">{{ t("粘贴规则配置 JSON") }}</label>
               <el-input
                 id="remote-config-import-paste"
                 v-model="importPasteText"
@@ -3448,8 +3448,8 @@ onMounted(() => {
                 :rows="10"
                 class="mono st-import-textarea"
                 spellcheck="false"
-                :placeholder="t('粘贴远程配置 JSON')"
-                :aria-label="t('远程配置 JSON')"
+                :placeholder="t('粘贴规则配置 JSON')"
+                :aria-label="t('规则配置 JSON')"
               />
               <p class="st-hint">{{ t("支持本页「批量导出」生成的 JSON 备份（最多 4 MB）") }}</p>
             </div>
@@ -3458,7 +3458,7 @@ onMounted(() => {
         </div>
 
         <template v-else>
-          <p v-if="importGroups.length === 0" class="st-transfer-empty">{{ t("导入文件中没有可导入的远程配置") }}</p>
+          <p v-if="importGroups.length === 0" class="st-transfer-empty">{{ t("导入文件中没有可导入的规则配置") }}</p>
           <div v-else class="st-import-workspace">
             <div class="st-import-main">
               <section class="st-import-summary">
@@ -3495,7 +3495,7 @@ onMounted(() => {
 
               <div class="st-transfer-listbar">
                 <div class="st-transfer-listbar-title">
-                  <span>{{ t("分组与配置") }}</span>
+                  <span>{{ t("分组与规则配置") }}</span>
                   <span class="st-transfer-listbar-meta">{{ t("{count} 个分组", { count: importGroups.length }) }}</span>
                 </div>
                 <div class="st-transfer-listbar-actions">
@@ -3574,12 +3574,12 @@ onMounted(() => {
                       <el-checkbox
                         :model-value="item.selected"
                         :disabled="Boolean(importItemError(item))"
-                        :aria-label="t('选择 {label}', { label: item.label || t('未命名配置') })"
+                        :aria-label="t('选择 {label}', { label: item.label || t('未命名规则配置') })"
                         @change="(value: unknown) => toggleImportItem(item, Boolean(value))"
                       />
                       <div class="st-transfer-item-main">
                         <div class="st-transfer-item-title">
-                          <span class="st-transfer-item-label">{{ item.label || t("未命名配置") }}</span>
+                          <span class="st-transfer-item-label">{{ item.label || t("未命名规则配置") }}</span>
                           <el-tag v-if="item.isDefault" class="st-pill st-pill--compact">{{ t("默认") }}</el-tag>
                           <span v-for="(tag, tagIndex) in item.tags" :key="tagIndex" class="st-rc-tag" :style="tagStyle(tag.color)">{{ tag.text }}</span>
                         </div>
@@ -3603,7 +3603,7 @@ onMounted(() => {
               <section class="st-import-side-card">
                 <header class="st-import-side-card-head">
                   <h4>{{ t("重复项处理") }}</h4>
-                  <p>{{ t("同分组且同地址的配置视为重复项") }}</p>
+                  <p>{{ t("同分组且同地址的规则配置视为重复项") }}</p>
                 </header>
                 <div class="st-import-radio-list">
                   <label class="st-import-radio" :class="{ 'is-checked': importConflictMode === 'skip' }">
@@ -3624,7 +3624,7 @@ onMounted(() => {
                     <input v-model="importConflictMode" type="radio" value="append" />
                     <span class="st-import-radio-copy">
                       <span class="st-import-radio-title">{{ t("仍然追加重复项") }}</span>
-                      <span class="st-import-radio-desc">{{ t("作为重复项新增一条配置") }}</span>
+                      <span class="st-import-radio-desc">{{ t("作为重复项新增一条规则配置") }}</span>
                     </span>
                   </label>
                 </div>
@@ -3632,8 +3632,8 @@ onMounted(() => {
               <label class="st-import-side-card st-import-default-option">
                 <input v-model="importApplyDefault" type="checkbox" />
                 <span class="st-import-radio-copy">
-                  <strong>{{ t("应用导入文件中的默认配置标记") }}</strong>
-                  <small>{{ t("仅保留一个默认项；取消勾选时保留现有默认配置。") }}</small>
+                  <strong>{{ t("应用导入文件中的默认标记") }}</strong>
+                  <small>{{ t("仅保留一个默认项；取消勾选时保留现有默认规则配置。") }}</small>
                 </span>
               </label>
               <div class="st-import-capacity" :class="{ 'is-error': importPlan.projected > REMOTE_CONFIG_MAX_ITEMS }">
@@ -3653,7 +3653,7 @@ onMounted(() => {
       <template #footer>
         <template v-if="importStep === 'pick'">
           <span class="st-transfer-foot-summary">
-            {{ importSourceMode === "file" ? t("选择文件后自动解析预览，不会直接修改配置。") : t("解析后将先进入预览，不会直接修改配置。") }}
+            {{ importSourceMode === "file" ? t("选择文件后自动解析预览，不会直接修改规则配置。") : t("解析后将先进入预览，不会直接修改规则配置。") }}
           </span>
           <UiButton type="button" variant="quiet" size="sm" @click="closeImportDialog">{{ t("取消") }}</UiButton>
           <UiButton v-if="importSourceMode === 'paste'" type="button" variant="primary" size="sm" :disabled="!importPasteText.trim()" @click="parseImportText">
@@ -3666,7 +3666,7 @@ onMounted(() => {
         </template>
         <template v-else>
           <span class="st-transfer-foot-summary">
-            {{ t("导入后先写入草稿，保存配置后生效") }}
+            {{ t("导入后先写入草稿，保存后生效") }}
           </span>
           <UiButton type="button" variant="quiet" size="sm" @click="closeImportDialog">{{ t("取消") }}</UiButton>
           <UiButton
@@ -3684,9 +3684,9 @@ onMounted(() => {
 
     <ConfirmDialog
       :open="pendingDelete !== null"
-      :title="pendingDelete?.kind === 'group' ? t('删除分组') : t('删除远程配置')"
+      :title="pendingDelete?.kind === 'group' ? t('删除分组') : t('删除规则配置')"
       :message="pendingDeleteMessage"
-      :confirm-label="pendingDelete?.kind === 'group' ? t('删除分组') : t('删除配置')"
+      :confirm-label="pendingDelete?.kind === 'group' ? t('删除分组') : t('删除规则配置')"
       @update:open="(value) => !value && (pendingDelete = null)"
       @confirm="confirmDelete"
     />
@@ -4873,7 +4873,7 @@ onMounted(() => {
   line-height: 1.5;
   text-align: center;
 }
-/* Remote-config editor form controls: unified height, softer borders and one surface hierarchy */
+/* Rule-config editor form controls: unified height, softer borders and one surface hierarchy */
 .st-rc-editor :deep(.el-input__wrapper),
 .st-rc-editor :deep(.el-select__wrapper) {
   min-height: 36px;

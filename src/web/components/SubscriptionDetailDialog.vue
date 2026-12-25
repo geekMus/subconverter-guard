@@ -500,7 +500,7 @@ function onClosed() {
 
       <section class="space-y-2.5">
         <div class="flex flex-wrap items-center justify-between gap-2">
-          <p class="st-rule-title">{{ t("订阅地址（{count}）", { count: detailItem.subUrls.length }) }}</p>
+          <p class="st-rule-title">{{ t("订阅链接（{count}）", { count: detailItem.subUrls.length }) }}</p>
           <span class="text-[11px] text-ink-3">{{ t("用于区分不同订阅") }}</span>
         </div>
         <div v-if="detailItem.subUrls.length > 0" class="space-y-2">
@@ -532,7 +532,7 @@ function onClosed() {
             </div>
           </div>
         </div>
-        <p v-else class="text-ink-3">{{ t("未记录订阅地址") }}</p>
+        <p v-else class="text-ink-3">{{ t("未记录订阅链接") }}</p>
       </section>
 
       <section class="space-y-2.5">

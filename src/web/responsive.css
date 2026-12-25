@@ -673,7 +673,6 @@
     font-size: 18px;
   }
   .el-message.st-el-message {
-    min-width: 0;
     max-width: calc(100vw - 24px);
     padding: 12px 14px;
     border-radius: 12px;

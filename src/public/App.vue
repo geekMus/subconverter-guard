@@ -347,9 +347,10 @@ function notify(message: string, tone: ToastTone = "ok") {
   ElMessage({
     message,
     type: tone === "err" ? "error" : "success",
-    duration: 2400,
+    duration: tone === "err" ? 5000 : 3200,
     grouping: true,
-    showClose: false,
+    showClose: true,
+    customClass: "st-el-message",
   });
 }
 
@@ -511,11 +512,11 @@ async function generateShort() {
       throw new Error(
         typeof data.error === "string"
           ? data.error
-          : t("短链接生成失败（{status}）", { status: res.status }),
+          : t("短链生成失败（{status}）", { status: res.status }),
       );
     }
     if (typeof data.path !== "string" || !data.path.startsWith("/d/")) {
-      throw new Error(t("短链接生成失败，请稍后重试"));
+      throw new Error(t("短链生成失败，请稍后重试"));
     }
     const reused = data.reused === true;
     longPath.value = "";
@@ -526,9 +527,9 @@ async function generateShort() {
     shortExpiresAt.value = typeof data.expiresAt === "number" ? data.expiresAt : null;
     shortTtlDays.value =
       typeof data.ttlDays === "number" ? data.ttlDays : config.shortLink.defaultTtlDays;
-    notify(reused ? t("已复用现有短链接") : t("短链接已生成"));
+    notify(reused ? t("已复用现有短链") : t("短链已生成"));
   } catch (error) {
-    shortError.value = error instanceof Error ? error.message : t("短链接生成失败，请稍后重试");
+    shortError.value = error instanceof Error ? error.message : t("短链生成失败，请稍后重试");
     notify(shortError.value, "err");
   } finally {
     creatingShort.value = false;
@@ -921,7 +922,7 @@ onMounted(async () => {
               </div>
 
               <div class="pub-field">
-                <label class="pub-label" for="remote-config" @click.prevent>{{ t("远程配置") }}</label>
+                <label class="pub-label" for="remote-config" @click.prevent>{{ t("规则配置") }}</label>
                 <div
                   class="pub-select-host"
                   @click.capture="handleRemoteSelectClick"
@@ -940,7 +941,7 @@ onMounted(async () => {
                     popper-class="pub-select-popper pub-select-popper--remote"
                     :class="{ 'is-invalid': errors.remoteConfig, 'is-open': remoteMenuOpen }"
                     :aria-invalid="Boolean(errors.remoteConfig)"
-                    :placeholder="t('选择或输入配置地址')"
+                    :placeholder="t('选择或输入规则地址')"
                     @visible-change="remoteMenuOpen = $event"
                     @change="blurSelectAfterPick(remoteSelectRef)"
                   >
@@ -1331,7 +1332,7 @@ onMounted(async () => {
                 :disabled="!shortLinkAvailable"
                 :title="shortLinkBlockedReason || undefined"
               >
-                {{ creatingShort ? t("生成中…") : t("生成短链接") }}
+                {{ creatingShort ? t("生成中…") : t("生成短链") }}
               </el-button>
               <el-button
                 native-type="button"
@@ -1381,7 +1382,7 @@ onMounted(async () => {
                     {{ t("订阅短链") }}
                     <span class="pub-recommend-badge">{{ t("推荐") }}</span>
                   </label>
-                  <span class="pub-output__note">{{ t("隐藏原始订阅地址") }}</span>
+                  <span class="pub-output__note">{{ t("隐藏原始订阅链接") }}</span>
                 </div>
                 <div class="pub-output__control">
                   <output
@@ -1397,7 +1398,7 @@ onMounted(async () => {
                     :icon="isCopied('short') ? Check : Copy"
                     :disabled="!shortUrl"
                     :aria-label="isCopied('short') ? t('已复制订阅短链') : t('复制订阅短链')"
-                    @click="copyText(shortUrl, t('短链接'), 'short')"
+                    @click="copyText(shortUrl, t('订阅短链'), 'short')"
                   >
                     {{ isCopied("short") ? t("已复制") : t("复制") }}
                   </el-button>
@@ -1487,7 +1488,7 @@ onMounted(async () => {
         {{ parseError }}
       </el-text>
       <el-text type="info" size="small" class="pub-hint">
-        {{ t("不支持解析") }} <code>/d/&lt;code&gt;</code> {{ t("短链，以免暴露原始订阅地址。") }}
+        {{ t("不支持解析") }} <code>/d/&lt;code&gt;</code> {{ t("短链，以免暴露原始订阅链接。") }}
       </el-text>
       <template #footer>
         <el-button @click="closeParse()">{{ t("取消") }}</el-button>

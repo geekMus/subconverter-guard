@@ -127,7 +127,7 @@ const NAV_ITEMS = computed<NavItem[]>(() => [
   { key: "aggregates", label: t("聚合分组"), group: t("订阅"), icon: Layers },
   { key: "backends", label: t("后端池"), group: t("转换"), icon: Server },
   { key: "converters", label: t("托管转换器"), group: t("转换"), icon: Boxes },
-  { key: "rules", label: t("规则管理与编写"), group: t("转换"), icon: ListFilter },
+  { key: "rules", label: t("规则管理"), group: t("转换"), icon: ListFilter },
   { key: "inspect", label: t("规则检验"), group: t("转换"), icon: ScanSearch },
   { key: "settings", label: t("防护与日志"), group: t("安全"), icon: Settings },
   { key: "blacklist", label: t("黑名单"), group: t("安全"), icon: ShieldBan },

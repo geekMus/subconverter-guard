@@ -1047,18 +1047,45 @@ html.dark {
   color: var(--st-brand-text);
 }
 
-/* Message toast */
+/* Message toast：长文案自动换行，图标与关闭按钮顶部对齐 */
 .el-message.st-el-message {
   --el-message-bg-color: var(--st-bg);
+  box-sizing: border-box;
+  width: max-content;
+  min-width: 0;
+  max-width: min(480px, calc(100vw - 32px));
+  align-items: flex-start;
+  gap: 9px;
+  padding: 11px 14px;
   border-color: var(--st-line);
   border-radius: var(--st-r-md);
   background-color: var(--st-bg);
   box-shadow: var(--st-shadow-3);
 }
 .el-message.st-el-message .el-message__content {
+  flex: 1 1 auto;
+  min-width: 0;
   color: var(--st-ink);
-  font-size: 12px;
-  line-height: 1.45;
+  font-size: 12.5px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  white-space: normal;
+  word-break: break-word;
+}
+.el-message.st-el-message .el-message__icon,
+.el-message.st-el-message .el-message__closeBtn {
+  flex: none;
+  margin-top: 2px;
+}
+.el-message.st-el-message .el-message__icon {
+  font-size: 16px;
+}
+.el-message.st-el-message .el-message__closeBtn {
+  color: var(--st-ink-3);
+  font-size: 15px;
+}
+.el-message.st-el-message .el-message__closeBtn:hover {
+  color: var(--st-ink);
 }
 .st-toast-action-row {
   display: inline-flex;

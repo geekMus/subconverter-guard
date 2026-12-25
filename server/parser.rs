@@ -331,7 +331,7 @@ fn has_uuid_shape(segment: &str) -> bool {
 }
 
 /// 判断一个路径片段或参数值是否像订阅令牌。
-/// 不依赖订阅地址的前缀或参数名：十六进制串、UUID、以及长度足够的混合字符随机串都会被识别，
+/// 不依赖订阅链接的前缀或参数名：十六进制串、UUID、以及长度足够的混合字符随机串都会被识别，
 /// 同时排除 `api/v1/client/subscribe` 这类常见路由词，避免误判。
 fn looks_like_token(value: &str) -> bool {
     let trimmed = value.trim();

@@ -636,7 +636,7 @@ pub fn validate_mask_request_query(query_raw: &str) -> Result<(), String> {
         }
     }
     if !has_url {
-        return Err("节点脱敏模式要求显式提供 url 订阅地址".into());
+        return Err("节点脱敏模式要求显式提供 url 订阅链接".into());
     }
     Ok(())
 }
@@ -3505,7 +3505,7 @@ async fn fetch_mask_source(
         return Ok((decoded, None));
     }
     let url =
-        Url::parse(&spec.source).map_err(|_| MaskedRequestError::bad_request("订阅地址格式无效"))?;
+        Url::parse(&spec.source).map_err(|_| MaskedRequestError::bad_request("订阅链接格式无效"))?;
     outbound
         .validate_url(&url)
         .map_err(|err| MaskedRequestError::bad_request(err.message()))?;

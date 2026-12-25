@@ -348,7 +348,7 @@ pub const SUBGATE_DEPTH_HEADER: &str = "x-subgate-depth";
 pub const MAX_SUBGATE_FORWARD_DEPTH: u32 = 16;
 /// Maximum recursive url / config resolution depth while checking for cycles.
 const MAX_SOURCE_NESTING_DEPTH: usize = 16;
-const SOURCE_CYCLE_MESSAGE: &str = "检测到 url / config 形成循环嵌套，请检查订阅地址是否指向自身";
+const SOURCE_CYCLE_MESSAGE: &str = "检测到 url / config 形成循环嵌套，请检查订阅链接是否指向自身";
 const SOURCE_NESTING_TOO_DEEP_MESSAGE: &str =
     "订阅链接嵌套层级过深，请检查 url / config 是否形成循环引用";
 
