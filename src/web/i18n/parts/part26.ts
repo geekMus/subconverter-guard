@@ -86,4 +86,8 @@ export const part26: Record<string, string> = {
     "Verify",
   "未能自动打开 GitHub，请点击下方按钮继续":
     "Could not open GitHub automatically; use the button below",
+  "在 GitHub 输入下方验证码完成授权":
+    "Enter the code below on GitHub to authorize",
+  "正在获取验证码…":
+    "Requesting a device code…",
 };
