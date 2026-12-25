@@ -15,7 +15,7 @@
 [![TypeScript](https://img.shields.io/badge/TypeScript-6-3178c6?style=flat-square&logo=typescript&logoColor=white)](https://www.typescriptlang.org)
 [![Bun](https://img.shields.io/badge/Bun-1.3-f472b6?style=flat-square&logo=bun&logoColor=white)](https://bun.sh)
 
-技术栈：Rust（Axum + Tokio + rusqlite）+ Vue 3 + TypeScript + Vite 7 + Tailwind CSS v4 + Element Plus + Bun ≥1.3.14
+技术栈：Rust（Axum + Tokio + rusqlite）+ Vue 3 + TypeScript + Vite 7 + Tailwind CSS v4 + Element Plus + Reka UI + markdown-it / md-editor-v3 + Bun ≥1.3.14
 
 界面与接口文案支持中文 / 英文双语，默认中文；公开页与后台顶栏可切换语言并本地持久化，服务端按 `Accept-Language` 返回对应语言的错误与提示字段。
 
@@ -28,9 +28,10 @@
 ## 特性
 
 - **双端口隔离**：公网入口（默认 `27100`）只提供兼容公开接口、本地 `/version`、`/healthz`、公开页、本站短链与私有聚合订阅；管理后台、`/api/admin/*` 与 `/metrics` 只监听 `127.0.0.1:27101`（可配置），在公网端口一律 404 / 403。公开页、订阅转换接口、短链与聚合订阅四项服务可分别启停，关闭后对应入口统一返回 404，数据与配置保留。
-- **公开页**：独立轻量 Vue 3 页面，亮 / 暗主题、顶部「订阅转换 / 规则检验」切换。转换页为单列卡片（转换表单 + 结果卡），结果优先展示隐藏原始链接的短链；高级设置默认折叠，按「节点与命名 / 连接与订阅 / 客户端兼容」分区，每个字段带「?」帮助；生成类型按主流客户端 / 其他客户端 / 节点链接格式分组。规则检验页异步加载，与后台共用工作台与报告：规则来源默认留空，可选公开页中的规则配置、直接输入规则地址或上传规则文件后自动检验；报告弹窗桌面居中、移动端近满屏（保留 12px 边距、头尾固定、内容滚动）。页面顶部可展示后台「公告」页发布的通知（信息 / 成功 / 提醒 / 重要四种级别，可设置生效与结束时间，访客关闭后内容再次修改会重新提醒；正文支持 Markdown（标题、列表、引用、代码与链接），链接在新标签页安全打开）。页面同时注入不影响布局的只读版权归属信息。
+- **公开页**：独立轻量 Vue 3 页面，亮 / 暗主题、顶部「订阅转换 / 规则检验」切换。转换页为单列卡片（转换表单 + 结果卡），结果优先展示隐藏原始链接的短链；高级设置默认折叠，按「节点与命名 / 连接与订阅 / 客户端兼容」分区，每个字段带「?」帮助；生成类型按主流客户端 / 其他客户端 / 节点链接格式分组。规则检验页异步加载，与后台共用工作台与报告：规则来源默认留空，可选公开页中的规则配置、直接输入规则地址或上传规则文件后自动检验；报告弹窗桌面居中、移动端近满屏（保留 12px 边距、头尾固定、内容滚动）。页面顶部可展示后台「公告」页发布的通知：重要 / 提醒 / 信息 / 成功四种级别，可设置生效与结束时间，同一时间最多展示 3 条并可展开其余；访客关闭后按内容指纹记忆，内容或级别再次修改会重新提醒。正文按安全 Markdown 渲染（标题、列表、引用、代码、表格、图片与链接），链接在新标签页打开，原始 HTML 不会被执行。页面同时注入不影响布局的只读版权归属信息。
+- **公告与 Markdown**：后台「系统 → 公告」支持新建、编辑、启停、删除、级别、生效 / 结束时间窗与公开页预览；最多 20 条，标题上限 120 字符、正文上限 4000 字符，不可关闭的公告必须设置结束时间。正文使用 md-editor-v3 编辑器与实时预览，桌面保留完整工具栏，手机 / 平板只保留预览与目录，避免点击工具栏自动聚焦输入框；时间选择使用 Reka UI 日历与小时 / 分钟选择器，不引入原生日期输入框。公告保存在 `settings.announcements`，公开接口只下发启用且在时间窗内的项目，并按重要 / 提醒 / 信息 / 成功排序。
 - **兼容公开接口与上游适配**：转发 `/sub`、`/convert`、`/getprofile`、`/getruleset`、`/render`、`/sub2clashr`、`/surge2clash`、`/qx-rewrite`、`/qx-script` 等路径并支持 CORS 预检；浏览器 UA 自动替换为 Clash Verge Rev，上游返回 `400 No nodes were found!` 时最多重试 3 次；上游 Token 由服务端注入。可把另一台 Subgate 直接加为后端（有限层级级联，内部转发深度上限 16 层）。上游管理路径（`/readconf` 等）不提供入口，公网端口返回 403。
-- **规则管理与规则检验**：后台「转换 → 规则管理」统一管理规则，规则以 `dynamicRules` 持久化，每条保存来源、静态条目 / 策略组、独立动态后处理方案与发布状态；预置可编辑、可删除并可随时恢复的「CM 动态增强规则」，规则名称与规则配置名称上限均为 200 字符。新建规则可从规则配置或外部地址解析草稿，编辑静态条目与动态能力，实时校验并预览 Clash / FlClash 效果，发布后由 `/__sg/rules/<id>.ini` 按需动态渲染（ETag / 304），可选择同时加入规则配置。「转换 → 规则检验」不区分内部 / 外部模式：可从规则库或规则配置选择、填写外部地址、上传或粘贴内容（≤1 MB），输出能力画像、中国大陆分流模式、地区分流、目标角色与流量、策略组结构与逐条明细，结论全部由后端结构化分析生成。后台与公开页共用同一套检验组件。
+- **规则管理与规则检验**：后台「转换 → 规则管理」统一管理规则，规则以 `dynamicRules` 持久化，每条保存来源、静态条目 / 策略组、独立动态后处理方案与发布状态；预置可编辑、可删除的「CM 动态增强规则」（基于 CM / ACL4SSR Online Full CF 做动态增强），删除后可在规则库点击「恢复预设规则」找回：缺失时按模板重建，存在时重置模板并重新加入规则配置；旧版本名称会自动迁移且不覆盖用户自定义名称。规则名称与规则配置名称上限均为 200 字符。新建规则可从规则配置或外部地址解析草稿，编辑静态条目与动态能力，实时校验并预览 Clash / FlClash 效果，发布后由 `/__sg/rules/<id>.ini` 按需动态渲染（ETag / 304），可选择同时加入规则配置。「转换 → 规则检验」不区分内部 / 外部模式：可从规则库或规则配置选择、填写外部地址、上传或粘贴内容（≤1 MB），输出能力画像、中国大陆分流模式、地区分流、目标角色与流量、策略组结构与逐条明细，结论全部由后端结构化分析生成。后台与公开页共用同一套检验组件。
 - **动态地区分组**：按统一 ISO 3166-1 国家词表（250 个条目，含国旗与中英文名、城市 / 机场码别名）只为本次订阅中实际存在节点的国家生成地区组，清理模板遗留的空地区组与选择器引用；「♻️ 自动选择」仅由动态地区组构成，存在未识别节点时才生成「🌐 其他节点」兜底组。节点名无法判断地区时可按服务器 IP 归属地补位（DNS 与结果缓存、并发与超时上限、CDN / Anycast 自动忽略、名称或归属地优先），结果按策略指纹参与缓存，并在内存中保留最近 24 条聚合诊断（不含节点名与地址）。
 - **网络设置**：后台「系统 → 网络设置」提供「系统代理 / 直连 / 代理」三种出口方式，切换时平滑展开。系统代理跟随 `HTTP_PROXY` / `HTTPS_PROXY` / `ALL_PROXY` / `NO_PROXY`；直连忽略所有代理；代理模式填写固定地址（http / https / socks5 / socks5h，可含认证信息）与可选绕过列表（域名、子域、IP、CIDR）。保存后立即重建连接池，项目自身发起的全部外部 HTTP(S) 请求统一按该模式出站；回环、内网、本地域名、绕过项与 Docker 内部通信始终直连。「检测出口」用尚未保存的模式与地址访问固定 IP 回显服务，只取公网出口 IP，并用内置归属地能力显示国家 / 地区 / 城市与运营商，同时列出系统代理环境变量；不探测业务站点。
 - **请求审计与订阅识别**：记录真实客户端 IP 与归属地、User-Agent、`target`、完整请求地址、实际后端、每次尝试、自动切换与缓存状态并实时推送；「订阅统计」汇总每个订阅的请求次数、节点数、流量使用、到期时间与趋势，支持筛选与排序。仅从可识别的订阅响应中提取订阅链接、域名与订阅 ID 及流量 / 到期摘要，不保存节点内容、完整响应或订阅快照。
@@ -40,7 +41,7 @@
 - **订阅聚合（私有分发）**：管理「订阅源」与「聚合分组」：订阅源支持单源 User-Agent、备注、启停、自动刷新（默认 360 分钟，可按源自定义，最小 1 分钟）与失败原因；聚合分组按节点名包含 / 排除过滤（自动跳过流量、到期等说明节点，重名追加序号），可自动生成常见地区策略组与节点选择 / 自动选择，输出仅维护者使用的私有订阅 `/agg/<token>`（Clash / Mihomo YAML，公开页不显示任何聚合信息）。
 - **内置转换器托管（仅 Docker）**：自动连接本机 Docker socket，内置社区增强版 `asdlokj1qpi23/subconverter`（支持 Sing-box / Clash Meta 与 anytls、mieru、hysteria2、tuic 等新协议，可使用自定义标签与镜像前缀），支持蓝绿更新与回滚、自动更新检查、运行日志，以及实例级网络、静态 IP、挂载、端口、DNS、Hosts、环境变量与重启策略。
 - **告警与运维**：独立「告警通知」页配置通用 Webhook（后端熔断与恢复、全池不可用）并发送测试；提供配置导入导出、管理员操作记录、存储占用查看与分类清理、Prometheus `/metrics`（仅管理端口且需登录）与 GHCR 版本检查。
-- **管理后台**：Vue 3 + TypeScript + Tailwind CSS v4 + Element Plus 扁平化控制台；支持亮 / 暗 / 跟随系统主题、桌面 / 平板 / 手机适配、字段级校验、站点名称与图标自定义、版本信息弹窗，以及构建期静态资源内嵌。
+- **管理后台**：Vue 3 + TypeScript + Tailwind CSS v4 + Element Plus + Reka UI 扁平化控制台；公告正文使用 md-editor-v3 Markdown 编辑器，时间选择使用 Reka UI 日历与时间选择器；支持亮 / 暗 / 跟随系统主题、桌面 / 平板 / 手机适配、字段级校验、站点名称与图标自定义、版本信息弹窗，以及构建期静态资源内嵌。
 
 ---
 
@@ -102,7 +103,7 @@
 
 ## 快速开始
 
-需要 Docker Compose v2（生产部署，镜像为 `linux/amd64` / `linux/arm64` / `linux/386` / `linux/arm/v7` 多架构清单，`docker pull` 会自动选择）；从源码开发另需 Bun ≥1.3.14 与 Rust stable（edition 2024）。如仍需 `linux/arm/v6` 等其他架构，欢迎通过 [GitHub Issues](https://github.com/geekMus/subgate/issues) 反馈。
+需要 Docker Compose v2（生产部署，镜像由 buildx 生成 `linux/amd64`（x86_64）/ `linux/arm64` / `linux/386`（32 位 x86）/ `linux/arm/v7` 多架构清单，`docker pull` 会自动选择）；从源码开发另需 Bun ≥1.3.14 与 Rust stable（edition 2024）。如仍需 `linux/arm/v6` 等其他架构，欢迎通过 [GitHub Issues](https://github.com/geekMus/subgate/issues) 反馈。
 
 ### Docker Compose（推荐）
 
@@ -153,7 +154,7 @@ bun run dev      # 同时启动 Vite 与 Rust 后端；开发模式默认管理�
 
 | 文档 | 内容 |
 | --- | --- |
-| [docs/GUIDE.md](docs/GUIDE.md) | 功能、环境变量、分配与缓存、后台页面、管理 API、指标与告警、数据存储、转换器托管 |
+| [docs/GUIDE.md](docs/GUIDE.md) | 功能、环境变量、分配与缓存、后台页面、公告与 Markdown、管理 API、指标与告警、数据存储、转换器托管 |
 | [docs/DEPLOY.md](docs/DEPLOY.md) | 生产部署：Docker Compose、`docker run`、DPanel、镜像默认值、升级与安全边界 |
 | [docs/operations.md](docs/operations.md) | 镜像发布、日期版本规则、容器更新、转换器托管运维、GitHub 仓库与工作流 |
 
@@ -195,5 +196,5 @@ bun run dev      # 同时启动 Vite 与 Rust 后端；开发模式默认管理�
 ## 版本与许可
 
 - 版本号采用纯日期格式：发布为 `YYYY.MM.DD`（同一天再次发布自动递增 `.1`、`.2`…），开发构建为 `YYYY.MM.DD+dev`；界面、`/api/admin/me` 与公网 `/version` 使用同一版本号。
-- 合并到 `main` 且改动涉及镜像构建输入后，由 [.github/workflows/publish-image.yml](.github/workflows/publish-image.yml) 自动运行检查与测试，并发布 `ghcr.io/geekmus/subgate` 的 `linux/amd64` / `linux/arm64` / `linux/386` / `linux/arm/v7` 多架构镜像；发布与版本规则见 [docs/operations.md](docs/operations.md)。
+- 合并到 `main` 且改动涉及镜像构建输入后，由 [.github/workflows/publish-image.yml](.github/workflows/publish-image.yml) 自动运行检查与测试，并发布 `ghcr.io/geekmus/subgate` 的 `linux/amd64` / `linux/arm64` / `linux/386` / `linux/arm/v7` 多架构镜像（amd64 / arm64 使用原生 Runner，386 / armv7 用 Dockerfile.cross 交叉编译，不使用 QEMU）；发布与版本规则见 [docs/operations.md](docs/operations.md)。
 - 本项目使用 [MIT](LICENSE) 许可证，允许包括商业使用在内的任何用途，具体权利义务以该许可证为准；第三方依赖与 `subconverter` 名称归属见 [NOTICE](NOTICE)。

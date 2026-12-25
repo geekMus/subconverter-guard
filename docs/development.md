@@ -111,12 +111,14 @@ Dockerfile / Dockerfile.cross / docker-compose*.yml  多架构（amd64 / arm64 /
 | 主题 | 位置与要点 |
 | --- | --- |
 | 网络代理 | `server/net_proxy.rs`：`proxyMode`（`system` / `direct` / `proxy`）决定出站，`ResolvedProxy::from_mode` + `apply_proxy` 供启动、保存与检测复用；`POST /api/admin/network/proxy-check` 用草稿参数访问固定 IP 回显服务（Cloudflare trace → ipify 回退），只返回公网出口 IP、来源、耗时、错误与内置归属地结果（国家 / 地区 / 城市 / 运营商 / ASN），同时返回系统代理环境变量，不探测业务站点；回环 / 内网 / Docker 始终直连 |
-| 规则中心 | `server/rule_center.rs` + `server/rule_center_keywords.json`：INI 解析与动态渲染、校验、Clash 预览与路由测试、规则 CRUD / 发布、统一检验引擎；规则持久化在 settings `dynamicRules`，默认规则 `subgate-default` 可编辑可删除；发布规则走 `/__sg/rules/<id>.ini`（ETag + 304），名称上限 200 |
+| 规则中心 | `server/rule_center.rs` + `server/rule_center_keywords.json`：INI 解析与动态渲染、校验、Clash 预览与路由测试、规则 CRUD / 发布、预设规则恢复、统一检验引擎；规则持久化在 settings `dynamicRules`，默认规则 `subgate-default`（「CM 动态增强规则」）可编辑可删除，`restore_preset_rule` 负责重建 / 重置并重新加入规则配置；发布规则走 `/__sg/rules/<id>.ini`（ETag + 304），名称上限 200 |
+| 公告与 Markdown | `server/models.rs` 的 `announcements` 校验、生效过滤与内容指纹；`AnnouncementsView.vue` 负责 CRUD / 时间窗 / 预览；`MarkdownEditor.vue` 封装 md-editor-v3（移动端仅预览 / 目录）；`MarkdownView.vue` 与 `src/shared/markdown.ts` 用 markdown-it 安全渲染；`DateTimePicker.vue` 用 Reka UI 日历 + 小时 / 分钟选择器 |
+| 公告前端加载 | 公开页仅在确有公告时动态加载 `src/shared/markdown.ts`；后台编辑器通过 `defineAsyncComponent` 在打开公告弹窗时加载；`vite.config.ts` 将 Markdown / 编辑器 / Reka 从首屏 vendor 拆出，并用空实现替换 `@codemirror/language-data` |
 | 规则前端 | `RuleManagerView.vue`（四个标签：规则内容 / 动态能力 / 校验 / 预览）、`RulePolicyEditor.vue`、`RuleInspectView.vue`；报告组件 `rule-inspect/RuleInspectWorkbench.vue`、`RuleInspectReport.vue`、`RuleInspectReportDialog.vue`、`rule-inspect.css`，后台与公开页共用；移动端报告弹窗为带 12px 边距的近满屏弹窗 |
 | 地区策略 | `server/regions.json` + `regions.rs`（ISO 3166-1 250 条词表）、`region_policy.rs`（地区组重建、选择器策略、幂等）、`node_geo.rs`（DNS 与归属地补位、2 秒预算）；诊断仅保存在内存队列（≤24 条） |
 | 节点脱敏 | `node_mask.rs`：请求级假订阅统前缀 `sgmask-`、回调凭证 128 位 / 120 秒 TTL / 最多 256 条或 32 MiB；仅支持 `/sub` 与 `/d/<code>`，其余路径在脱敏模式下拒绝；残留假值返回 502 失败关闭；`/__sg/f/<token>` 无需登录、不写日志、不进黑名单与限流 |
 | 聚合订阅 | `aggregation.rs`：订阅源抓取与解析、聚合分组生成、`/agg/<token>` 只读输出；默认刷新 360 分钟、最小 1 分钟 |
-| 性能 | `regions.rs` 用 `OnceLock` 预建词表索引；`cache.rs` 用 `BTreeMap` 维护淘汰顺序；SQLite 启动时创建 `idx_logs_subscription_ts` 部分索引；英文词条按需加载 |
+| 性能 | `regions.rs` 用 `OnceLock` 预建词表索引；`cache.rs` 用 `BTreeMap` 维护淘汰顺序；SQLite 启动时创建 `idx_logs_subscription_ts` 部分索引；英文词条按需加载；Markdown 渲染与列表摘要带缓存，Markdown / 编辑器 / Reka 依赖按需拆包 |
 | 托管转换器 | `converters.rs`：Docker Engine API、蓝绿更新与回滚、自动更新、容器配置（网络 / 挂载 / 端口 / DNS / Hosts / 环境变量 / 重启策略） |
 
 ---
@@ -130,6 +132,7 @@ Dockerfile / Dockerfile.cross / docker-compose*.yml  多架构（amd64 / arm64 /
 | 共享类型 | `src/shared/types.ts` 与后端序列化模型同步改 |
 | 版本号与版本展示 | `build.rs` 与版本链路文件，并更新测试 |
 | 环境变量 / 配置 / API / 数据库 | 同步更新 `README.md`、`README_EN.md`、`docs/GUIDE.md`、`.env.example` |
+| 公告 / Markdown / 时间选择 | `server/models.rs`、`AnnouncementsView.vue`、`MarkdownEditor.vue`、`MarkdownView.vue`、`src/shared/markdown.ts`、`DateTimePicker.vue`；同步更新 README 与 GUIDE 的公告章节 |
 | Docker / 发布 / 版本规则 | 同步更新 `README.md`、`README_EN.md`、`docs/DEPLOY.md`、`docs/operations.md`、`docs/GUIDE.md` |
 | GitHub Actions | 先读 [AGENTS.md](../AGENTS.md) 与 [operations.md](operations.md)，跑 `bun run check:workflows` |
 

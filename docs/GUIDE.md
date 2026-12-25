@@ -112,17 +112,36 @@
 | 订阅 | 订阅源 / 聚合分组 | 维护聚合源与私有聚合订阅链接 |
 | 转换 | 后端池 | 添加 / 编辑 / 探测后端，调整权重与路由策略 |
 | 转换 | 托管转换器 | 安装、更新、回滚、日志与容器配置 |
-| 转换 | 规则管理 | 规则库、规则编辑（规则内容 / 动态能力 / 校验 / 预览）、发布 |
+| 转换 | 规则管理 | 规则库、规则编辑（规则内容 / 动态能力 / 校验 / 预览）、发布、恢复预设规则 |
 | 转换 | 规则检验 | 选择规则库、规则配置或外部来源，产出一份结构化报告 |
 | 安全 | 防护与日志 | 限流、自动封禁、可信代理、日志保留 |
 | 安全 | 黑名单 | 六类黑名单与临时封禁 |
 | 安全 | 节点脱敏 | 脱敏实时状态、任务明细与还原校验 |
 | 系统 | 网络设置 | 系统代理 / 直连 / 代理三种出口方式与「检测出口」（只查出口 IP 与归属地） |
 | 系统 | 公开服务配置 | 站点品牌、规则配置、公开服务开关、短链与页脚 |
-| 系统 | 公告 | 公开页公告的级别、生效时间窗、访客关闭与启停 |
+| 系统 | 公告 | Markdown 编辑、级别、生效时间窗、访客关闭、启停与公开页预览 |
 | 系统 | 短链管理 | 搜索、新建、启停、续期、备注与删除 |
 | 系统 | 告警通知 | Webhook 配置与测试告警 |
 | 系统 | 设置 / 系统 | 管理员密码、两步验证、配置导入导出、存储清理、版本与更新 |
+
+### 5.1 公告与 Markdown
+
+后台「系统 → 公告」维护公开页顶部的通知，数据保存在设置的 `announcements` 数组，保存时统一校验：
+
+- 最多 20 条；标题上限 120 字符、正文上限 4000 字符；标题与正文不能包含控制字符（正文允许换行与制表符）。
+- 级别为 `danger`（重要）、`warning`（提醒）、`info`（信息）、`success`（成功）；公开接口只下发启用且在生效时间窗内的公告，并按 重要 → 提醒 → 信息 → 成功 排序，同级按开始时间与更新时间排序。
+- 开始 / 结束时间可留空；结束时间必须晚于开始时间；「不可关闭」的公告必须设置结束时间，避免长期占用页面。
+- 正文按安全 Markdown 渲染：标题、段落、换行、加粗 / 斜体 / 删除线、行内代码、代码块、引用、有序 / 无序列表、分隔线、链接、裸链接、图片与表格。原始 HTML 不解析，链接只允许 http(s)、mailto、站内根路径与锚点，统一带 `target="_blank"` 与 `rel="noopener noreferrer nofollow"`。
+- 后台编辑器使用 md-editor-v3，提供工具栏、实时预览、目录与字数统计；手机 / 平板（≤639px 或粗指针）只保留预览与目录，避免点击格式化按钮时编辑器主动聚焦、弹出输入法。时间选择使用 Reka UI 日历 + 小时 / 分钟选择器，弹层内没有可编辑输入框。
+- 公开页同一时间最多展示 3 条，其余通过「展开其余 N 条公告」查看；可关闭公告按 `id` + 内容指纹 `revision` 记录在浏览器 `localStorage` 的 `sg_notice_dismissals`，标题、正文或级别变化后指纹改变，公告会重新出现。
+- 公开接口 `GET /api/public/config` 的 `announcements` 字段包含 `id`、`title`、`content`、`level`、`dismissible`、`revision` 与 `endsAt`；管理端通过 `GET / PUT /api/admin/settings` 读写。
+
+### 5.2 预设规则与恢复
+
+- 预设规则 ID 固定为 `subgate-default`，名称为「CM 动态增强规则」，基于 CM 规则（ACL4SSR Online Full CF）静态基座加网关动态调整；与其他规则一样可编辑、发布、删除。
+- 删除时会同时移除关联的规则配置项；之后可在「转换 → 规则管理」点击「恢复预设规则」找回：规则缺失时按内置模板重建并加入默认规则配置，存在时按模板重置名称、描述、来源、条目、策略组与动态方案，并重新加入规则配置；保留原创建时间，写入 `rule.restore_preset` 审计。
+- 规则数量达到上限（100 条）时恢复会失败并提示；旧版本保存的「Subgate 通用规则」名称与描述会一次性迁移为新名称，但不会覆盖用户自定义名称。
+- 发布后的规则由 `/__sg/rules/<id>.ini` 动态渲染（ETag / 304）；预设规则对应 `/__sg/rules/subgate-default.ini`。
 
 ---
 
@@ -141,7 +160,7 @@
 | 后端与路由 | `backends`、`backends/{id}`、`backends/{id}/probe`、`backend/status`、`routing`、`backends/weight-suggestions` |
 | 转换器 | `converters/catalog`、`converters/settings`、`converters/settings/test`、`converters/docker/networks`、`converters`、`converters/{id}` 及 `start` / `stop` / `restart` / `check-update` / `update` / `rollback` / `logs` / `bind-backend`、`converters/auto-update/run`、`converters/tasks` |
 | 缓存 | `cache` |
-| 规则 | `rules`、`rules/{id}`、`rules/{id}/publish`、`rules/{id}/public-config`、`rules/sources`、`rules/parse`、`rules/validate`、`rules/preview`、`rule-postprocess/defaults` |
+| 规则 | `rules`、`rules/{id}`、`rules/{id}/publish`、`rules/{id}/public-config`、`rules/restore-preset`、`rules/sources`、`rules/parse`、`rules/validate`、`rules/preview`、`rule-postprocess/defaults` |
 | 规则检验 | `rules/inspect`、`rules/inspect/sources` |
 | 配置 | `config/export`、`config/import` |
 | 告警 | `alerts/settings`、`alerts/test` |
@@ -183,7 +202,7 @@ curl -b cookie.txt -X POST http://127.0.0.1:27101/api/admin/network/proxy-check 
 
 | 表 | 内容 |
 | --- | --- |
-| `settings` | 所有运行设置（键值对，JSON 值） |
+| `settings` | 所有运行设置（键值对，JSON 值；含 `announcements`、`dynamicRules`、`remoteConfigs` 等） |
 | `request_logs` | 请求日志与订阅摘要 |
 | `backends` | 后端池 |
 | `blacklist` | 黑名单 |
@@ -213,6 +232,8 @@ curl -b cookie.txt -X POST http://127.0.0.1:27101/api/admin/network/proxy-check 
 - 托管转换器仅支持 Docker，不支持进程模式。
 - 规则检验为静态分析：不发真实请求，规则集按引用名与目标分组分析，路由测试为本地模拟结果。
 - 公开页只暴露已发布的规则与规则地址，草稿不可见。
+- 公告最多 20 条、正文最多 4000 字符；移动端公告编辑器只保留预览 / 目录，格式化语法需直接输入 Markdown。
+- 公告正文是安全 Markdown，不执行原始 HTML；如需图表或复杂嵌入式内容，请使用受支持的 Markdown 子集。
 - 短链不提供反向解析接口，避免泄露原始订阅链接。
 - 「系统代理」指进程可见的环境变量代理，不读取 Windows 系统（注册表 / WinHTTP）代理设置。
 - 管理后台与公开页要求 Chrome / Edge 94+、Firefox 93+、Safari 15.4+。
