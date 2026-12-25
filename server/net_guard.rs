@@ -48,7 +48,7 @@ impl OutboundError {
             Self::MissingHost => "目标地址缺少主机名",
             Self::BlockedMetadata => "目标地址指向受保护的元数据服务",
             Self::BlockedPrivate => "目标地址指向本地、内网或其他受保护网络",
-            Self::ResolvedBlocked => "目标主机解析到本地、内网或其他受保护地址",
+            Self::ResolvedBlocked => "目标主机解析到了本地、内网或其他受保护地址",
             Self::ResolveFailed => "目标主机解析失败",
         }
     }

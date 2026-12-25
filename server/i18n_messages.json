@@ -2028,63 +2028,63 @@
     "en": "At most {MAX_REMOTE_CONFIGS} rule configs are allowed"
   },
   {
-    "zh": "规则配置第 {number} 项：请填写分组名称",
+    "zh": "规则配置第 {number} 项，请填写分组名称",
     "en": "Rule config item {number}: enter a group name"
   },
   {
-    "zh": "规则配置第 {number} 项：分组名称不能超过 {MAX_REMOTE_CONFIG_GROUP_CHARS} 个字符",
+    "zh": "规则配置第 {number} 项，分组名称不能超过 {MAX_REMOTE_CONFIG_GROUP_CHARS} 个字符",
     "en": "Rule config item {number}: group name cannot exceed {MAX_REMOTE_CONFIG_GROUP_CHARS} characters"
   },
   {
-    "zh": "规则配置第 {number} 项：分组名称不能包含控制字符",
+    "zh": "规则配置第 {number} 项，分组名称不能包含控制字符",
     "en": "Rule config item {number}: group name cannot contain control characters"
   },
   {
-    "zh": "规则配置第 {number} 项：请填写规则配置名称",
+    "zh": "规则配置第 {number} 项，请填写规则配置名称",
     "en": "Rule config item {number}: enter a rule config name"
   },
   {
-    "zh": "规则配置第 {number} 项：规则配置名称不能超过 {MAX_REMOTE_CONFIG_LABEL_CHARS} 个字符",
+    "zh": "规则配置第 {number} 项，规则配置名称不能超过 {MAX_REMOTE_CONFIG_LABEL_CHARS} 个字符",
     "en": "Rule config item {number}: rule config name cannot exceed {MAX_REMOTE_CONFIG_LABEL_CHARS} characters"
   },
   {
-    "zh": "规则配置第 {number} 项：规则配置名称不能包含控制字符",
+    "zh": "规则配置第 {number} 项，规则配置名称不能包含控制字符",
     "en": "Rule config item {number}: rule config name cannot contain control characters"
   },
   {
-    "zh": "规则配置第 {number} 项：请填写规则地址",
+    "zh": "规则配置第 {number} 项，请填写规则地址",
     "en": "Rule config item {number}: enter a rule URL"
   },
   {
-    "zh": "规则配置第 {number} 项：规则地址不能超过 {MAX_REMOTE_CONFIG_URL_CHARS} 个字符",
+    "zh": "规则配置第 {number} 项，规则地址不能超过 {MAX_REMOTE_CONFIG_URL_CHARS} 个字符",
     "en": "Rule config item {number}: rule URL cannot exceed {MAX_REMOTE_CONFIG_URL_CHARS} characters"
   },
   {
-    "zh": "规则配置第 {number} 项：规则地址中不能包含空格或控制字符",
+    "zh": "规则配置第 {number} 项，规则地址中不能包含空格或控制字符",
     "en": "Rule config item {number}: rule URL cannot contain spaces or control characters"
   },
   {
-    "zh": "规则配置第 {number} 项：规则地址需为有效的 http(s) 链接",
+    "zh": "规则配置第 {number} 项，规则地址需为有效的 http(s) 链接",
     "en": "Rule config item {number}: rule URL must be a valid http(s) link"
   },
   {
-    "zh": "规则配置第 {number} 项：标签最多 {MAX_REMOTE_CONFIG_TAGS} 个",
+    "zh": "规则配置第 {number} 项，标签最多 {MAX_REMOTE_CONFIG_TAGS} 个",
     "en": "Rule config item {number}: at most {MAX_REMOTE_CONFIG_TAGS} tags"
   },
   {
-    "zh": "规则配置第 {number} 项：标签文字不能为空",
+    "zh": "规则配置第 {number} 项，标签文字不能为空",
     "en": "Rule config item {number}: tag text cannot be empty"
   },
   {
-    "zh": "规则配置第 {number} 项：标签文字不能超过 {MAX_REMOTE_CONFIG_TAG_TEXT_CHARS} 个字符",
+    "zh": "规则配置第 {number} 项，标签文字不能超过 {MAX_REMOTE_CONFIG_TAG_TEXT_CHARS} 个字符",
     "en": "Rule config item {number}: tag text cannot exceed {MAX_REMOTE_CONFIG_TAG_TEXT_CHARS} characters"
   },
   {
-    "zh": "规则配置第 {number} 项：标签文字不能包含控制字符",
+    "zh": "规则配置第 {number} 项，标签文字不能包含控制字符",
     "en": "Rule config item {number}: tag text cannot contain control characters"
   },
   {
-    "zh": "规则配置第 {number} 项：标签颜色需为 #RRGGBB 格式",
+    "zh": "规则配置第 {number} 项，标签颜色需为 #RRGGBB 格式",
     "en": "Rule config item {number}: tag color must be #RRGGBB"
   },
   {
@@ -2872,7 +2872,7 @@
     "en": "Target URL points to a local, private, or otherwise protected network"
   },
   {
-    "zh": "目标主机解析到本地、内网或其他受保护地址",
+    "zh": "目标主机解析到了本地、内网或其他受保护地址",
     "en": "Target hostname resolves to a local, private, or otherwise protected address"
   },
   {
@@ -2920,11 +2920,11 @@
     "en": "Invalid built-in rule fetch mode (supported: auto / self_hosted / mirror)"
   },
   {
-    "zh": "规则配置第 {number} 项：内置规则不能重复添加",
+    "zh": "规则配置第 {number} 项，内置规则不能重复添加",
     "en": "Rule config item {number}: built-in rule cannot be added more than once"
   },
   {
-    "zh": "规则配置第 {number} 项：未知的内置规则",
+    "zh": "规则配置第 {number} 项，未知的内置规则",
     "en": "Rule config item {number}: unknown built-in rule"
   },
   {
@@ -3036,19 +3036,19 @@
     "en": "Too many extra rules (max 200)"
   },
   {
-    "zh": "规则配置第 {number} 项：内置规则与规则库规则不能同时指定",
+    "zh": "规则配置第 {number} 项，内置规则与规则库规则不能同时指定",
     "en": "Rule config item {number}: a built-in rule and a rule-library rule cannot be specified together"
   },
   {
-    "zh": "规则配置第 {number} 项：规则标识无效",
+    "zh": "规则配置第 {number} 项，规则标识无效",
     "en": "Rule config item {number}: invalid rule ID"
   },
   {
-    "zh": "规则配置第 {number} 项：规则不能重复添加",
+    "zh": "规则配置第 {number} 项，规则不能重复添加",
     "en": "Rule config item {number}: a rule cannot be added more than once"
   },
   {
-    "zh": "规则配置第 {} 项：规则不存在或尚未发布",
+    "zh": "规则配置第 {} 项，规则不存在或尚未发布",
     "en": "Rule config item {}: the rule does not exist or is not published yet"
   },
   {
@@ -3156,7 +3156,7 @@
     "en": "Cannot create more than {MAX_DYNAMIC_RULES} rules"
   },
   {
-    "zh": "规则标识重复：{}",
+    "zh": "规则标识「{}」重复",
     "en": "Duplicate rule ID: {}"
   },
   {
@@ -3180,28 +3180,20 @@
     "en": "Rule config group cannot contain control characters"
   },
   {
-    "zh": "来源规则地址无效：{}",
-    "en": "Invalid source rule URL: {}"
+    "zh": "来源规则请求超时，请稍后重试",
+    "en": "Source rule request timed out, please try again later"
   },
   {
-    "zh": "拉取来源规则失败：{err}",
-    "en": "Failed to fetch source rule: {err}"
+    "zh": "无法连接来源规则服务器，请检查网络后重试",
+    "en": "Cannot connect to the source rule server, check your network and try again"
   },
   {
-    "zh": "拉取来源规则失败：请求超时，请稍后重试",
-    "en": "Failed to fetch source rule: request timed out, please try again later"
+    "zh": "来源规则请求失败，请稍后重试",
+    "en": "Source rule request failed, please try again later"
   },
   {
-    "zh": "拉取来源规则失败：无法连接到目标服务器，请检查网络后重试",
-    "en": "Failed to fetch source rule: cannot connect to the target server, check your network and try again"
-  },
-  {
-    "zh": "拉取来源规则失败：网络请求失败，请稍后重试",
-    "en": "Failed to fetch source rule: network request failed, please try again later"
-  },
-  {
-    "zh": "拉取来源规则失败：HTTP {}",
-    "en": "Failed to fetch source rule: HTTP {}"
+    "zh": "来源规则服务器返回 HTTP {}",
+    "en": "Source rule server returned HTTP {}"
   },
   {
     "zh": "来源规则内容超过 2 MB 限制",

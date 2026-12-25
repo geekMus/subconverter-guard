@@ -862,7 +862,7 @@ pub fn normalize_dynamic_rules(rules: Vec<DynamicRule>) -> Result<Vec<DynamicRul
     for rule in rules {
         let normalized = normalize_dynamic_rule(rule, true)?;
         if !seen.insert(normalized.id.clone()) {
-            return Err(format!("规则标识重复：{}", normalized.id));
+            return Err(format!("规则标识「{}」重复", normalized.id));
         }
         out.push(normalized);
     }
@@ -3557,11 +3557,11 @@ pub async fn list_rule_sources_handler(
 
 fn source_fetch_error_message(err: &reqwest::Error) -> String {
     if err.is_timeout() {
-        "拉取来源规则失败：请求超时，请稍后重试".to_string()
+        "来源规则请求超时，请稍后重试".to_string()
     } else if err.is_connect() {
-        "拉取来源规则失败：无法连接到目标服务器，请检查网络后重试".to_string()
+        "无法连接来源规则服务器，请检查网络后重试".to_string()
     } else {
-        "拉取来源规则失败：网络请求失败，请稍后重试".to_string()
+        "来源规则请求失败，请稍后重试".to_string()
     }
 }
 
@@ -3572,19 +3572,19 @@ async fn fetch_source_rule_text(
     let url = state
         .outbound
         .validate_target(raw_url)
-        .map_err(|err| format!("来源规则地址无效：{}", err.message()))?;
+        .map_err(|err| err.message().to_string())?;
     state
         .outbound
         .check_resolved(&url)
         .await
-        .map_err(|err| format!("来源规则地址无效：{}", err.message()))?;
+        .map_err(|err| err.message().to_string())?;
     let mut attempts = 0;
     let response = loop {
         attempts += 1;
         match state
             .outbound
             .get(&url)
-            .map_err(|err| format!("来源规则地址无效：{}", err.message()))?
+            .map_err(|err| err.message().to_string())?
             .timeout(Duration::from_secs(8))
             .send()
             .await
@@ -3597,7 +3597,7 @@ async fn fetch_source_rule_text(
     };
     if !response.status().is_success() {
         return Err(format!(
-            "拉取来源规则失败：HTTP {}",
+            "来源规则服务器返回 HTTP {}",
             response.status().as_u16()
         ));
     }

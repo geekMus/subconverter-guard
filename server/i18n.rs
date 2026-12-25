@@ -320,7 +320,7 @@ mod tests {
                 "Too many failed authentication attempts. Try again in 30 seconds."
             );
             assert_eq!(
-                localize("规则配置第 2 项：请填写规则配置名称"),
+                localize("规则配置第 2 项，请填写规则配置名称"),
                 "Rule config item 2: enter a rule config name"
             );
             assert_eq!(
