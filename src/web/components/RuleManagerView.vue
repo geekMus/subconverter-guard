@@ -105,6 +105,7 @@ const diagOpen = ref(true);
 const dynamicDrawerOpen = ref(false);
 const selectedGroupFilter = ref<GroupFilterKey>("__all__");
 const highlightedEntryId = ref("");
+const pendingFocusEntryId = ref("");
 
 // ---------------------------------------------------------------------------
 // Library list
@@ -359,6 +360,7 @@ function undo() {
   const prev = undoStack.value.pop()!;
   redoStack.value.push(makeSnapshot(draft.value));
   applySnapshot(prev);
+  scheduleValidate(180);
 }
 
 function redo() {
@@ -366,6 +368,7 @@ function redo() {
   const next = redoStack.value.pop()!;
   undoStack.value.push(makeSnapshot(draft.value));
   applySnapshot(next);
+  scheduleValidate(180);
 }
 
 function detailToDraft(detail: DynamicRule | RuleDetail): RuleDraft {
@@ -529,6 +532,7 @@ function revertDraft() {
   workspaceDirty.value = false;
   undoStack.value = [];
   redoStack.value = [];
+  scheduleValidate(180);
 }
 
 function requestBackToLibrary() {
@@ -627,9 +631,16 @@ async function runValidate() {
   }
 }
 
+function cancelScheduledValidate() {
+  if (validateTimer) {
+    clearTimeout(validateTimer);
+    validateTimer = null;
+  }
+}
+
 function scheduleValidate(delay = 350) {
   if (view.value !== "workspace") return;
-  if (validateTimer) clearTimeout(validateTimer);
+  cancelScheduledValidate();
   validateTimer = setTimeout(() => {
     validateTimer = null;
     void runValidate();
@@ -724,7 +735,6 @@ watch(
   () => {
     if (view.value !== "workspace") return;
     scheduleDirtyCheck();
-    scheduleValidate();
   },
   { deep: true },
 );
@@ -735,6 +745,7 @@ watch(
 
 function onAddEntry(kind: "inline" | "url" | "final", target?: string) {
   if (readOnlyMode.value) return;
+  cancelScheduledValidate();
   pushUndo();
   const resolvedTarget = target || draft.value.spec.groups[0]?.name || "DIRECT";
   if (kind === "final") {
@@ -742,6 +753,7 @@ function onAddEntry(kind: "inline" | "url" | "final", target?: string) {
     entry.value = "FINAL";
     draft.value.spec.entries.push(entry);
     flashHighlight(entry.id);
+    scheduleValidate(180);
     return;
   }
   const entry = createEmptyEntry(kind, resolvedTarget);
@@ -749,12 +761,14 @@ function onAddEntry(kind: "inline" | "url" | "final", target?: string) {
   // immediately in front of the user (and has top priority in Clash matching).
   draft.value.spec.entries.unshift(entry);
   flashHighlight(entry.id);
+  pendingFocusEntryId.value = entry.id;
 }
 
 function onRemoveEntry(index: number) {
   if (readOnlyMode.value) return;
   pushUndo();
   draft.value.spec.entries.splice(index, 1);
+  scheduleValidate(180);
 }
 
 function onMoveEntry(fromIndex: number, toIndex: number) {
@@ -764,16 +778,21 @@ function onMoveEntry(fromIndex: number, toIndex: number) {
   pushUndo();
   const [moved] = list.splice(fromIndex, 1);
   if (moved) list.splice(toIndex, 0, moved);
+  scheduleValidate(180);
 }
 
 function onUpdateEntry(index: number, patch: Partial<RuleEntrySpec>) {
   if (readOnlyMode.value) return;
   const entry = draft.value.spec.entries[index];
   if (!entry) return;
-  if (patch.enabled !== undefined || patch.target !== undefined) {
+  const isDiscrete = patch.enabled !== undefined || patch.target !== undefined;
+  if (isDiscrete) {
     pushUndo();
   }
   Object.assign(entry, patch);
+  if (isDiscrete) {
+    scheduleValidate(180);
+  }
 }
 
 function onBulkInsert(incoming: RuleEntrySpec[]) {
@@ -782,6 +801,7 @@ function onBulkInsert(incoming: RuleEntrySpec[]) {
   insertEntriesBeforeFinal(draft.value.spec.entries, incoming);
   if (incoming[0]) flashHighlight(incoming[0].id);
   emit("notify", t("已插入 {count} 条规则", { count: incoming.length }), "ok");
+  scheduleValidate(180);
 }
 
 function onBatchTarget(ids: string[], target: string) {
@@ -792,6 +812,7 @@ function onBatchTarget(ids: string[], target: string) {
     if (set.has(entry.id)) entry.target = target;
   }
   emit("notify", t("已批量修改 {count} 条规则的目标分组", { count: ids.length }), "ok");
+  scheduleValidate(180);
 }
 
 function onBatchEnable(ids: string[], enabled: boolean) {
@@ -801,6 +822,7 @@ function onBatchEnable(ids: string[], enabled: boolean) {
   for (const entry of draft.value.spec.entries) {
     if (set.has(entry.id)) entry.enabled = enabled;
   }
+  scheduleValidate(180);
 }
 
 function onBatchDelete(ids: string[]) {
@@ -809,6 +831,7 @@ function onBatchDelete(ids: string[]) {
   pushUndo();
   draft.value.spec.entries = draft.value.spec.entries.filter((entry) => !set.has(entry.id));
   emit("notify", t("已删除 {count} 条规则", { count: ids.length }), "ok");
+  scheduleValidate(180);
 }
 
 function onUpdateExtraRules(rulesList: string[]) {
@@ -823,6 +846,7 @@ function onCreateGroup(group: RuleGroupSpec) {
   draft.value.spec.groups.push(group);
   selectedGroupFilter.value = group.name;
   emit("notify", t("已新建策略组「{name}」", { name: group.name }), "ok");
+  scheduleValidate(180);
 }
 
 function onUpdateGroup(oldName: string, updated: RuleGroupSpec) {
@@ -839,6 +863,7 @@ function onUpdateGroup(oldName: string, updated: RuleGroupSpec) {
   if (idx >= 0) spec.groups[idx] = updated;
   draft.value.spec = spec;
   emit("notify", t("已更新策略组「{name}」", { name: updated.name }), "ok");
+  scheduleValidate(180);
 }
 
 function onMoveGroup(fromIndex: number, toIndex: number) {
@@ -848,6 +873,7 @@ function onMoveGroup(fromIndex: number, toIndex: number) {
   pushUndo();
   const [moved] = list.splice(fromIndex, 1);
   if (moved) list.splice(toIndex, 0, moved);
+  scheduleValidate(180);
 }
 
 const groupRemovalOpen = ref(false);
@@ -910,6 +936,7 @@ function confirmGroupRemoval() {
     "ok",
   );
   closeGroupRemoval();
+  scheduleValidate(180);
 }
 
 // ---------------------------------------------------------------------------
@@ -932,6 +959,7 @@ async function saveDraft(): Promise<RuleDetail | null> {
       : await api.createRule(payload);
     setDetail(detail);
     emit("notify", isPublished.value ? t("规则已保存") : t("草稿已保存"), "ok");
+    void runValidate();
     void loadRules();
     return detail;
   } catch (err) {
@@ -1653,6 +1681,7 @@ onBeforeUnmount(() => {
                 :aria-label="t('规则名称')"
                 :placeholder="t('规则名称')"
                 maxlength="200"
+                @blur="scheduleValidate(180)"
               />
               <h2 v-else class="sg-head-title">{{ draft.name }}</h2>
               <div class="sg-head-badges">
@@ -1823,6 +1852,7 @@ onBeforeUnmount(() => {
             :target-options="targetOptions"
             :issues="issues"
             :highlighted-entry-id="highlightedEntryId"
+            :focus-entry-id="pendingFocusEntryId"
             :can-undo="undoStack.length > 0"
             :can-redo="redoStack.length > 0"
             :disabled="readOnlyMode"
@@ -1835,6 +1865,8 @@ onBeforeUnmount(() => {
             @batch-enable="onBatchEnable"
             @batch-delete="onBatchDelete"
             @update-extra-rules="onUpdateExtraRules"
+            @focus-consumed="pendingFocusEntryId = ''"
+            @validate="scheduleValidate(180)"
             @undo="undo"
             @redo="redo"
           />
@@ -1845,6 +1877,7 @@ onBeforeUnmount(() => {
             :model-value="draft.profile"
             :groups="draft.spec.groups"
             :disabled="readOnlyMode"
+            @validate="scheduleValidate(180)"
           />
         </div>
 
@@ -1878,12 +1911,13 @@ onBeforeUnmount(() => {
       size="lg"
       :title="t('动态能力与地区策略')"
       :description="t('可视化配置动态地区分组命名、兜底组、隐藏策略组、选择器分配与测速模板。')"
-      @update:open="(val) => !val && (dynamicDrawerOpen = false)"
+      @update:open="(val) => { if (!val) { dynamicDrawerOpen = false; scheduleValidate(180); } }"
     >
       <RuleDynamicDrawer
         :model-value="draft.profile"
         :groups="draft.spec.groups"
         :disabled="readOnlyMode"
+        @validate="scheduleValidate(180)"
       />
       <template #footer>
         <UiButton type="button" variant="primary" size="sm" @click="dynamicDrawerOpen = false">

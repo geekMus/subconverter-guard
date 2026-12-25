@@ -6,7 +6,7 @@ import type {
   RulePostprocessProfile,
 } from "@shared/types";
 import { ChevronDown, ChevronUp, Plus, Sparkles, Trash2 } from "lucide-vue-next";
-import { computed, ref } from "vue";
+import { computed, nextTick, ref } from "vue";
 import { formatRegionPreview } from "./ruleStudio";
 import UiButton from "../ui/UiButton.vue";
 import UiSelect from "../ui/UiSelect.vue";
@@ -23,6 +23,22 @@ const props = withDefaults(
   }>(),
   { disabled: false },
 );
+
+const emit = defineEmits<{
+  validate: [];
+}>();
+
+interface FocusableInput {
+  focus?: () => void;
+}
+const aliasTokenRefs = new Map<number, FocusableInput>();
+function setAliasTokenRef(index: number, el: unknown) {
+  if (el && typeof el === "object" && "focus" in el) {
+    aliasTokenRefs.set(index, el as FocusableInput);
+  } else {
+    aliasTokenRefs.delete(index);
+  }
+}
 
 const templateOpen = ref(false);
 const aliasesOpen = ref(false);
@@ -60,6 +76,7 @@ function toggleRemovedGroup(name: string) {
   const idx = list.indexOf(name);
   if (idx >= 0) list.splice(idx, 1);
   else list.push(name);
+  emit("validate");
 }
 
 const customRemovedPatterns = computed(() => {
@@ -73,13 +90,17 @@ function addCustomRemovedPattern() {
   if (!val || props.disabled) return;
   if (!props.modelValue.removedGroups.includes(val)) {
     props.modelValue.removedGroups.push(val);
+    emit("validate");
   }
   patternDraft.value = "";
 }
 
 function removeCustomPattern(val: string) {
   const idx = props.modelValue.removedGroups.indexOf(val);
-  if (idx >= 0) props.modelValue.removedGroups.splice(idx, 1);
+  if (idx >= 0) {
+    props.modelValue.removedGroups.splice(idx, 1);
+    emit("validate");
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -122,6 +143,7 @@ function toggleSelectorGroup(key: SelectorKey, name: string) {
   const idx = list.indexOf(name);
   if (idx >= 0) {
     list.splice(idx, 1);
+    emit("validate");
     return;
   }
   // Ensure a group lives in one selector policy bucket at a time for clarity
@@ -132,6 +154,7 @@ function toggleSelectorGroup(key: SelectorKey, name: string) {
     if (otherIdx >= 0) otherList.splice(otherIdx, 1);
   }
   list.push(name);
+  emit("validate");
 }
 
 function assignedSelectorFor(name: string): SelectorKey | null {
@@ -163,12 +186,14 @@ function addPreferred() {
   };
   newPreferredSelector.value = "";
   newPreferredRegions.value = "";
+  emit("validate");
 }
 
 function removePreferred(selector: string) {
   const next = { ...(props.modelValue.regionSelectors.preferred ?? {}) };
   delete next[selector];
   props.modelValue.regionSelectors.preferred = next;
+  emit("validate");
 }
 
 // ---------------------------------------------------------------------------
@@ -208,11 +233,16 @@ const toleranceValue = computed<string>({
 });
 
 function addAlias() {
+  const nextIndex = props.modelValue.regionAliases.length;
   props.modelValue.regionAliases.push({ token: "", iso2: "" } as RegionAliasRule);
+  void nextTick(() => {
+    aliasTokenRefs.get(nextIndex)?.focus?.();
+  });
 }
 
 function removeAlias(index: number) {
   props.modelValue.regionAliases.splice(index, 1);
+  emit("validate");
 }
 </script>
 
@@ -240,6 +270,7 @@ function removeAlias(index: number) {
             class="mono"
             :aria-label="t('地区组命名格式')"
             placeholder="{flag} {name}"
+            @blur="emit('validate')"
           />
         </div>
         <div>
@@ -248,6 +279,7 @@ function removeAlias(index: number) {
             v-model="modelValue.regionFallbackName"
             :disabled="disabled"
             :aria-label="t('兜底分组名称')"
+            @blur="emit('validate')"
           />
         </div>
       </div>
@@ -269,6 +301,7 @@ function removeAlias(index: number) {
             v-model="modelValue.regionFallbackEnabled"
             :disabled="disabled"
             :label="t('启用兜底分组')"
+            @update:model-value="emit('validate')"
           />
         </div>
         <div class="sg-dyn-switch-row">
@@ -280,6 +313,7 @@ function removeAlias(index: number) {
             v-model="modelValue.regionPruneUnused"
             :disabled="disabled"
             :label="t('裁剪空地区组')"
+            @update:model-value="emit('validate')"
           />
         </div>
       </div>
@@ -450,6 +484,7 @@ function removeAlias(index: number) {
             :options="TEMPLATE_TYPE_OPTIONS"
             :disabled="disabled"
             :aria-label="t('测速类型')"
+            @update:model-value="emit('validate')"
           />
         </div>
         <div v-if="modelValue.regionGroupTemplate.type !== 'select'">
@@ -460,19 +495,20 @@ function removeAlias(index: number) {
             class="mono"
             :aria-label="t('测速地址')"
             placeholder="http://www.gstatic.com/generate_204"
+            @blur="emit('validate')"
           />
         </div>
         <div v-if="modelValue.regionGroupTemplate.type !== 'select'">
           <label class="st-label">{{ t("测速间隔（秒）") }}</label>
-          <el-input v-model="intervalValue" :disabled="disabled" class="mono" :aria-label="t('测速间隔（秒）')" />
+          <el-input v-model="intervalValue" :disabled="disabled" class="mono" :aria-label="t('测速间隔（秒）')" @blur="emit('validate')" />
         </div>
         <div v-if="modelValue.regionGroupTemplate.type === 'url-test'">
           <label class="st-label">{{ t("容差（毫秒）") }}</label>
-          <el-input v-model="toleranceValue" :disabled="disabled" class="mono" :aria-label="t('容差（毫秒）')" />
+          <el-input v-model="toleranceValue" :disabled="disabled" class="mono" :aria-label="t('容差（毫秒）')" @blur="emit('validate')" />
         </div>
         <div v-else-if="modelValue.regionGroupTemplate.type !== 'select'">
           <label class="st-label">{{ t("超时（毫秒）") }}</label>
-          <el-input v-model="timeoutValue" :disabled="disabled" class="mono" :aria-label="t('超时（毫秒）')" />
+          <el-input v-model="timeoutValue" :disabled="disabled" class="mono" :aria-label="t('超时（毫秒）')" @blur="emit('validate')" />
         </div>
       </div>
     </section>
@@ -489,12 +525,14 @@ function removeAlias(index: number) {
       <div v-if="aliasesOpen" class="mt-3 space-y-2">
         <div v-for="(alias, idx) in modelValue.regionAliases" :key="idx" class="flex items-center gap-2">
           <el-input
+            :ref="(el: unknown) => setAliasTokenRef(idx, el)"
             v-model="alias.token"
             :disabled="disabled"
             size="small"
             class="flex-1"
             :aria-label="t('关键词')"
             :placeholder="t('例如：狮城')"
+            @blur="emit('validate')"
           />
           <el-input
             :model-value="alias.iso2"
@@ -505,6 +543,7 @@ function removeAlias(index: number) {
             :aria-label="t('ISO2 代码')"
             placeholder="SG"
             @update:model-value="(val: string) => (alias.iso2 = val.toUpperCase())"
+            @blur="emit('validate')"
           />
           <UiButton
             v-if="!disabled"

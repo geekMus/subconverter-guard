@@ -47,12 +47,14 @@ const props = withDefaults(
     targetOptions: Array<{ label: string; value: string }>;
     issues: RuleIssue[];
     highlightedEntryId?: string;
+    focusEntryId?: string;
     canUndo?: boolean;
     canRedo?: boolean;
     disabled?: boolean;
   }>(),
   {
     highlightedEntryId: "",
+    focusEntryId: "",
     canUndo: false,
     canRedo: false,
     disabled: false,
@@ -69,6 +71,8 @@ const emit = defineEmits<{
   batchEnable: [ids: string[], enabled: boolean];
   batchDelete: [ids: string[]];
   updateExtraRules: [rules: string[]];
+  focusConsumed: [];
+  validate: [];
   undo: [];
   redo: [];
 }>();
@@ -103,9 +107,33 @@ const bulkText = ref("");
 const bulkDefaultTarget = ref("DIRECT");
 
 const entryRowRefs = new Map<string, HTMLElement>();
+const entryInputRefs = new Map<string, HTMLInputElement>();
+const extraInputRefs = new Map<number, HTMLInputElement>();
+
 function setEntryRef(id: string, el: unknown) {
   if (el instanceof HTMLElement) entryRowRefs.set(id, el);
   else entryRowRefs.delete(id);
+}
+
+function setEntryInputRef(id: string, el: unknown) {
+  if (el instanceof HTMLInputElement) entryInputRefs.set(id, el);
+  else entryInputRefs.delete(id);
+}
+
+function setExtraInputRef(index: number, el: unknown) {
+  if (el instanceof HTMLInputElement) extraInputRefs.set(index, el);
+  else extraInputRefs.delete(index);
+}
+
+function scrollElementIntoContainerIfNeeded(el: HTMLElement | null) {
+  if (!el) return;
+  const container = entryScrollRef.value?.element ?? null;
+  if (container) {
+    const cRect = container.getBoundingClientRect();
+    const eRect = el.getBoundingClientRect();
+    if (eRect.top >= cRect.top && eRect.bottom <= cRect.bottom) return;
+  }
+  el.scrollIntoView({ behavior: "smooth", block: "nearest" });
 }
 
 watch(
@@ -114,9 +142,25 @@ watch(
     if (!id) return;
     await nextTick();
     requestAnimationFrame(() => {
-      const el = entryRowRefs.get(id);
-      if (el) el.scrollIntoView({ behavior: "smooth", block: "nearest" });
+      scrollElementIntoContainerIfNeeded(entryRowRefs.get(id) ?? null);
     });
+  },
+);
+
+watch(
+  () => props.focusEntryId,
+  async (id) => {
+    if (!id) return;
+    await nextTick();
+    const container = entryScrollRef.value?.element ?? null;
+    if (container && container.scrollTop > 0) {
+      container.scrollTo({ top: 0, behavior: "smooth" });
+    }
+    const input = entryInputRefs.get(id);
+    if (input) {
+      input.focus({ preventScroll: true });
+    }
+    emit("focusConsumed");
   },
 );
 
@@ -190,6 +234,7 @@ function pickTargetOption(value: string) {
     emit("updateEntry", ctx.index, { target: value });
   } else {
     updateExtraRuleField(ctx.index, "target", value);
+    emit("validate");
   }
   closeTargetPicker();
 }
@@ -231,6 +276,26 @@ onBeforeUnmount(() => {
 function resetInputScroll(event: FocusEvent) {
   const el = event.target as HTMLInputElement | null;
   if (el) el.scrollLeft = 0;
+}
+
+function shouldSkipBlurValidate(event: FocusEvent): boolean {
+  const input = event.target as HTMLInputElement | null;
+  const related = event.relatedTarget as HTMLElement | null;
+  if (related?.closest(".sg-rule-del-btn")) return true;
+  if (related?.closest(".sg-target-trigger") && !input?.value.trim()) return true;
+  return false;
+}
+
+function onRuleInputBlur(event: FocusEvent) {
+  resetInputScroll(event);
+  if (shouldSkipBlurValidate(event)) return;
+  emit("validate");
+}
+
+function onExtraInputBlur(event: FocusEvent) {
+  resetInputScroll(event);
+  if (shouldSkipBlurValidate(event)) return;
+  emit("validate");
 }
 
 const issuesByEntryId = computed(() => {
@@ -413,6 +478,7 @@ const extraDrag = useSortableDrag({
     const [moved] = next.splice(fromItem.index, 1);
     if (moved !== undefined) next.splice(toItem.index, 0, moved);
     emit("updateExtraRules", next);
+    emit("validate");
   },
   edgePx: 76,
   maxSpeedPx: 22,
@@ -445,14 +511,19 @@ function addExtraRule() {
   const next = [`DOMAIN-SUFFIX,example.com,${target}`, ...props.extraRules];
   emit("updateExtraRules", next);
   highlightedExtraIndex.value = 0;
+  setTimeout(() => {
+    if (highlightedExtraIndex.value === 0) highlightedExtraIndex.value = null;
+  }, 2200);
   void nextTick(() => {
-    requestAnimationFrame(() => {
-      const el = extraRowRefs.get(0);
-      if (el) el.scrollIntoView({ behavior: "smooth", block: "nearest" });
-      setTimeout(() => {
-        if (highlightedExtraIndex.value === 0) highlightedExtraIndex.value = null;
-      }, 2200);
-    });
+    const container = entryScrollRef.value?.element ?? null;
+    if (container && container.scrollTop > 0) {
+      container.scrollTo({ top: 0, behavior: "smooth" });
+    }
+    const input = extraInputRefs.get(0);
+    if (input) {
+      input.focus({ preventScroll: true });
+      input.select();
+    }
   });
 }
 
@@ -473,6 +544,7 @@ function removeExtraRule(index: number) {
   const next = [...props.extraRules];
   next.splice(index, 1);
   emit("updateExtraRules", next);
+  emit("validate");
 }
 
 // ---------------------------------------------------------------------------
@@ -854,6 +926,7 @@ function handleRestoreAllPresets() {
             </span>
             <span class="sg-badge sg-badge--dynamic">{{ t("动态") }}</span>
             <input
+              :ref="(el) => setExtraInputRef(item.index, el)"
               type="text"
               :value="item.value"
               :disabled="disabled"
@@ -861,7 +934,8 @@ function handleRestoreAllPresets() {
               :aria-label="t('动态追加规则内容')"
               placeholder="DOMAIN-SUFFIX,example.com"
               @input="updateExtraRuleField(item.index, 'value', ($event.target as HTMLInputElement).value)"
-              @blur="resetInputScroll"
+              @keydown.enter="($event.target as HTMLInputElement).blur()"
+              @blur="onExtraInputBlur"
             />
           </div>
           <div class="sg-rule-card-foot">
@@ -932,6 +1006,7 @@ function handleRestoreAllPresets() {
               {{ entry.kind === "url" ? t("规则集") : t("内联") }}
             </span>
             <input
+              :ref="(el) => setEntryInputRef(entry.id, el)"
               type="text"
               :value="entry.value"
               :disabled="disabled"
@@ -939,7 +1014,8 @@ function handleRestoreAllPresets() {
               :aria-label="entry.kind === 'url' ? t('规则集地址') : t('规则匹配内容')"
               :placeholder="entry.kind === 'url' ? 'https://example.com/rules.list' : 'DOMAIN-SUFFIX,example.com'"
               @input="emit('updateEntry', index, { value: ($event.target as HTMLInputElement).value })"
-              @blur="resetInputScroll"
+              @keydown.enter="($event.target as HTMLInputElement).blur()"
+              @blur="onRuleInputBlur"
             />
           </div>
 
