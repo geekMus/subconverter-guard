@@ -165,4 +165,11 @@ export const part27: Record<string, string> = {
   "添加内联规则": "Add inline rule",
   "请先保存或放弃更改再切换查看模式": "Save or discard changes before switching to read-only mode",
   "诊断": "Diagnostics",
+  "全部撤销": "Revert all",
+  "撤销此变更": "Revert this change",
+  "已撤销该项变更": "Reverted change",
+  "已撤销全部变更": "Reverted all changes",
+  "正在校验...": "Validating...",
+  "{count} 行": "{count} lines",
+  "动态地区": "Dynamic regions",
 };

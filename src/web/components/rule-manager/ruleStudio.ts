@@ -26,11 +26,19 @@ export interface ParsedBulkResult {
   skipped: number;
 }
 
+export type RuleDiffRevertTarget =
+  | { type: "name" }
+  | { type: "entry"; entryId: string }
+  | { type: "group"; groupName: string }
+  | { type: "extraRules" }
+  | { type: "profile" };
+
 export interface RuleDiffItem {
   kind: "added" | "removed" | "modified";
   section: "entry" | "group" | "policy";
   label: string;
   detail?: string;
+  revertTarget: RuleDiffRevertTarget;
 }
 
 export interface RuleDiffSummary {
@@ -449,6 +457,7 @@ export function computeRuleDiff(
       section: "policy",
       label: t("规则名称"),
       detail: `${base.name || "-"} → ${current.name || "-"}`,
+      revertTarget: { type: "name" },
     });
   }
 
@@ -463,6 +472,7 @@ export function computeRuleDiff(
         section: "entry",
         label: entry.value || t("空规则"),
         detail: `→ ${entry.target}`,
+        revertTarget: { type: "entry", entryId: entry.id },
       });
     } else if (
       prev.value !== entry.value ||
@@ -475,6 +485,7 @@ export function computeRuleDiff(
         section: "entry",
         label: entry.value || prev.value || t("空规则"),
         detail: `${prev.target} → ${entry.target}${prev.enabled !== entry.enabled ? (entry.enabled ? ` (${t("启用")})` : ` (${t("停用")})`) : ""}`,
+        revertTarget: { type: "entry", entryId: entry.id },
       });
     }
   }
@@ -485,6 +496,7 @@ export function computeRuleDiff(
         section: "entry",
         label: prev.value || t("空规则"),
         detail: `→ ${prev.target}`,
+        revertTarget: { type: "entry", entryId: prev.id },
       });
     }
   }
@@ -500,6 +512,7 @@ export function computeRuleDiff(
         section: "group",
         label: group.name,
         detail: group.kind,
+        revertTarget: { type: "group", groupName: group.name },
       });
     } else if (!sameGroup(prev, group)) {
       items.push({
@@ -507,6 +520,7 @@ export function computeRuleDiff(
         section: "group",
         label: group.name,
         detail: `${prev.kind} → ${group.kind}`,
+        revertTarget: { type: "group", groupName: group.name },
       });
     }
   }
@@ -517,22 +531,32 @@ export function computeRuleDiff(
         section: "group",
         label: prev.name,
         detail: prev.kind,
+        revertTarget: { type: "group", groupName: prev.name },
       });
     }
   }
 
-  if (JSON.stringify(base.profile) !== JSON.stringify(current.profile)) {
+  if (!sameStringArray(base.profile.extraRules, current.profile.extraRules)) {
     const baseExtra = base.profile.extraRules.length;
     const currExtra = current.profile.extraRules.length;
-    const detail =
-      baseExtra !== currExtra
-        ? `${t("动态追加")} ${baseExtra} → ${currExtra}`
-        : t("已调整动态策略配置");
+    items.push({
+      kind: "modified",
+      section: "policy",
+      label: t("动态追加规则"),
+      detail: `${baseExtra} → ${currExtra}`,
+      revertTarget: { type: "extraRules" },
+    });
+  }
+
+  const baseProfileRest = { ...base.profile, extraRules: [] };
+  const currProfileRest = { ...current.profile, extraRules: [] };
+  if (JSON.stringify(baseProfileRest) !== JSON.stringify(currProfileRest)) {
     items.push({
       kind: "modified",
       section: "policy",
       label: t("动态策略"),
-      detail,
+      detail: t("已调整动态策略配置"),
+      revertTarget: { type: "profile" },
     });
   }
 

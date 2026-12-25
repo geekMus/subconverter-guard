@@ -9,11 +9,9 @@ import {
   LayoutTemplate,
   Pencil,
   Plus,
-  Redo2,
   RotateCcw,
   Search,
   Trash2,
-  Undo2,
   X,
 } from "lucide-vue-next";
 import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from "vue";
@@ -48,15 +46,11 @@ const props = withDefaults(
     issues: RuleIssue[];
     highlightedEntryId?: string;
     focusEntryId?: string;
-    canUndo?: boolean;
-    canRedo?: boolean;
     disabled?: boolean;
   }>(),
   {
     highlightedEntryId: "",
     focusEntryId: "",
-    canUndo: false,
-    canRedo: false,
     disabled: false,
   },
 );
@@ -73,8 +67,6 @@ const emit = defineEmits<{
   updateExtraRules: [rules: string[]];
   focusConsumed: [];
   validate: [];
-  undo: [];
-  redo: [];
 }>();
 
 const searchQuery = ref("");
@@ -712,64 +704,7 @@ function handleRestoreAllPresets() {
         </el-input>
       </div>
 
-      <div v-if="showKindPills" class="sg-entry-kinds" role="group" :aria-label="t('规则类型筛选')">
-        <button
-          type="button"
-          class="sg-kind-pill"
-          :class="{ 'is-active': kindFilter === 'all' }"
-          @click="kindFilter = 'all'"
-        >
-          {{ t("全部") }}
-        </button>
-        <button
-          type="button"
-          class="sg-kind-pill"
-          :class="{ 'is-active': kindFilter === 'inline' }"
-          @click="kindFilter = 'inline'"
-        >
-          {{ t("内联") }}
-        </button>
-        <button
-          type="button"
-          class="sg-kind-pill"
-          :class="{ 'is-active': kindFilter === 'url' }"
-          @click="kindFilter = 'url'"
-        >
-          {{ t("规则集") }}
-        </button>
-        <button
-          type="button"
-          class="sg-kind-pill"
-          :class="{ 'is-active': kindFilter === 'extra' }"
-          @click="kindFilter = 'extra'"
-        >
-          {{ t("动态") }}
-        </button>
-      </div>
-
       <div v-if="!disabled" class="sg-entry-actions">
-        <UiButton
-          type="button"
-          variant="quiet"
-          size="sm"
-          :disabled="!canUndo"
-          :title="t('撤销 (Ctrl+Z)')"
-          :aria-label="t('撤销')"
-          @click="emit('undo')"
-        >
-          <Undo2 class="h-3.5 w-3.5" />
-        </UiButton>
-        <UiButton
-          type="button"
-          variant="quiet"
-          size="sm"
-          :disabled="!canRedo"
-          :title="t('重做 (Ctrl+Shift+Z)')"
-          :aria-label="t('重做')"
-          @click="emit('redo')"
-        >
-          <Redo2 class="h-3.5 w-3.5" />
-        </UiButton>
         <UiButton v-if="showTemplateBtn" type="button" variant="quiet" size="sm" @click="openTemplateDialog">
           <LayoutTemplate class="h-3.5 w-3.5" />
           <span>{{ t("常用模板") }}</span>
@@ -823,6 +758,56 @@ function handleRestoreAllPresets() {
       </div>
     </div>
 
+    <div class="sg-entry-subbar">
+      <div v-if="showKindPills" class="sg-entry-kinds" role="group" :aria-label="t('规则类型筛选')">
+        <button
+          type="button"
+          class="sg-kind-pill"
+          :class="{ 'is-active': kindFilter === 'all' }"
+          @click="kindFilter = 'all'"
+        >
+          {{ t("全部") }}
+        </button>
+        <button
+          type="button"
+          class="sg-kind-pill"
+          :class="{ 'is-active': kindFilter === 'inline' }"
+          @click="kindFilter = 'inline'"
+        >
+          {{ t("内联") }}
+        </button>
+        <button
+          type="button"
+          class="sg-kind-pill"
+          :class="{ 'is-active': kindFilter === 'url' }"
+          @click="kindFilter = 'url'"
+        >
+          {{ t("规则集") }}
+        </button>
+        <button
+          type="button"
+          class="sg-kind-pill"
+          :class="{ 'is-active': kindFilter === 'extra' }"
+          @click="kindFilter = 'extra'"
+        >
+          {{ t("动态") }}
+        </button>
+      </div>
+      <span v-else class="sg-subbar-view-label">
+        {{ selectedFilter === "__extra__" ? t("动态追加规则") : t("兜底规则") }}
+      </span>
+
+      <div v-if="!disabled" class="sg-subbar-meta">
+        <label v-if="filteredEntries.length" class="sg-select-all">
+          <input type="checkbox" :checked="allVisibleSelected" @change="toggleSelectAll" />
+          <span>{{ t("全选当前列表") }} ({{ filteredEntries.length }})</span>
+        </label>
+        <span class="sg-drag-hint">
+          {{ t("按住左上角拖拽点排序") }}
+        </span>
+      </div>
+    </div>
+
     <div v-if="!disabled && selectedIds.length" class="sg-batch-bar">
       <span class="sg-batch-count">
         {{ t("已选 {count} 条", { count: selectedIds.length }) }}
@@ -851,16 +836,6 @@ function handleRestoreAllPresets() {
           <X class="h-3.5 w-3.5" />
         </button>
       </div>
-    </div>
-
-    <div v-if="!disabled && filteredEntries.length" class="sg-entry-head-row">
-      <label class="sg-select-all">
-        <input type="checkbox" :checked="allVisibleSelected" @change="toggleSelectAll" />
-        <span>{{ t("全选当前列表") }} ({{ filteredEntries.length }})</span>
-      </label>
-      <span class="sg-drag-hint">
-        {{ t("按住左上角拖拽点排序") }}
-      </span>
     </div>
 
     <UiScrollArea ref="entryScrollRef" class="sg-entry-scroll">
@@ -1331,15 +1306,41 @@ function handleRestoreAllPresets() {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  justify-content: space-between;
+  gap: 8px 10px;
   padding: 10px 12px;
   border-bottom: 1px solid var(--st-line);
   background: var(--st-bg);
 }
 
 .sg-entry-search {
+  flex: 0 1 248px;
+  width: 248px;
   min-width: 180px;
-  flex: 1 1 200px;
+  max-width: 100%;
+}
+
+.sg-entry-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  margin-left: auto;
+  min-height: 32px;
+}
+
+.sg-entry-subbar {
+  flex: 0 0 auto;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 10px;
+  min-height: 44px;
+  padding: 7px 12px;
+  border-bottom: 1px solid var(--st-line);
+  background: var(--st-bg-soft);
 }
 
 .sg-entry-kinds {
@@ -1349,12 +1350,30 @@ function handleRestoreAllPresets() {
   flex-wrap: wrap;
 }
 
+.sg-subbar-view-label {
+  display: inline-flex;
+  align-items: center;
+  min-height: 28px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--st-ink-2);
+}
+
+.sg-subbar-meta {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 12px;
+  margin-left: auto;
+}
+
 .sg-kind-pill {
-  min-height: 30px;
-  padding: 0 11px;
+  min-height: 28px;
+  padding: 0 10px;
   border-radius: 999px;
   border: 1px solid var(--st-line);
-  background: var(--st-bg-soft);
+  background: var(--st-bg);
   color: var(--st-ink-2);
   font-size: 12px;
   cursor: pointer;
@@ -1368,11 +1387,21 @@ function handleRestoreAllPresets() {
   font-weight: 600;
 }
 
-.sg-entry-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
+@media (max-width: 767px) {
+  .sg-entry-search {
+    flex: 1 1 100%;
+    width: 100%;
+  }
+  .sg-entry-actions {
+    width: 100%;
+    margin-left: 0;
+    justify-content: flex-start;
+  }
+  .sg-subbar-meta {
+    width: 100%;
+    margin-left: 0;
+    justify-content: space-between;
+  }
 }
 
 .sg-batch-bar {
@@ -1421,18 +1450,6 @@ function handleRestoreAllPresets() {
   min-height: 0;
   overflow-y: auto;
   padding: 10px 12px 12px;
-}
-
-.sg-entry-head-row {
-  flex: 0 0 auto;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 8px 12px;
-  border-bottom: 1px solid var(--st-line);
-  background: var(--st-bg-soft);
 }
 
 .sg-select-all {

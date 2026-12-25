@@ -52,6 +52,7 @@ import {
   createEmptyEntry,
   insertEntriesBeforeFinal,
   renameGroupInSpec,
+  type RuleDiffItem,
   type RuleDraftSnapshot,
   type RuleForkPayload,
 } from "./rule-manager/ruleStudio";
@@ -284,7 +285,7 @@ async function startFromUrl() {
 }
 
 // ---------------------------------------------------------------------------
-// Workspace draft + Undo/Redo
+// Workspace draft
 // ---------------------------------------------------------------------------
 
 const readOnlyMode = ref(false);
@@ -296,10 +297,6 @@ const publicUrl = ref("");
 const errorsName = ref("");
 const savingDraft = ref(false);
 const savingError = ref("");
-
-const undoStack = ref<RuleDraftSnapshot[]>([]);
-const redoStack = ref<RuleDraftSnapshot[]>([]);
-const MAX_HISTORY = 40;
 
 function emptyDraft(): RuleDraft {
   return {
@@ -341,34 +338,11 @@ function makeSnapshot(d: RuleDraft): RuleDraftSnapshot {
   });
 }
 
-function pushUndo() {
-  if (readOnlyMode.value) return;
-  undoStack.value.push(makeSnapshot(draft.value));
-  if (undoStack.value.length > MAX_HISTORY) undoStack.value.shift();
-  redoStack.value = [];
-}
-
 function applySnapshot(snap: RuleDraftSnapshot) {
   draft.value.name = snap.name;
   draft.value.description = snap.description;
   draft.value.spec = cloneData(snap.spec);
   draft.value.profile = cloneData(snap.profile);
-}
-
-function undo() {
-  if (readOnlyMode.value || !undoStack.value.length) return;
-  const prev = undoStack.value.pop()!;
-  redoStack.value.push(makeSnapshot(draft.value));
-  applySnapshot(prev);
-  scheduleValidate(180);
-}
-
-function redo() {
-  if (readOnlyMode.value || !redoStack.value.length) return;
-  const next = redoStack.value.pop()!;
-  undoStack.value.push(makeSnapshot(draft.value));
-  applySnapshot(next);
-  scheduleValidate(180);
 }
 
 function detailToDraft(detail: DynamicRule | RuleDetail): RuleDraft {
@@ -453,8 +427,6 @@ function applyBaseline() {
   savedSnapshot.value = makeSnapshot(draft.value);
   savedSignature.value = stableSerialize(draft.value);
   workspaceDirty.value = false;
-  undoStack.value = [];
-  redoStack.value = [];
 }
 
 function setDetail(detail: RuleDetail) {
@@ -530,9 +502,62 @@ function revertDraft() {
   if (!savedSnapshot.value) return;
   applySnapshot(savedSnapshot.value);
   workspaceDirty.value = false;
-  undoStack.value = [];
-  redoStack.value = [];
   scheduleValidate(180);
+}
+
+function revertAllDiff() {
+  if (readOnlyMode.value || !savedSnapshot.value) return;
+  revertDraft();
+  emit("notify", t("已撤销全部变更"), "ok");
+}
+
+function revertDiffItem(item: RuleDiffItem) {
+  if (readOnlyMode.value || !savedSnapshot.value) return;
+  const base = savedSnapshot.value;
+  const target = item.revertTarget;
+  if (target.type === "name") {
+    draft.value.name = base.name;
+  } else if (target.type === "entry") {
+    const baseIdx = base.spec.entries.findIndex((e) => e.id === target.entryId);
+    const currIdx = draft.value.spec.entries.findIndex((e) => e.id === target.entryId);
+    if (baseIdx < 0) {
+      if (currIdx >= 0) draft.value.spec.entries.splice(currIdx, 1);
+    } else if (currIdx < 0) {
+      const insertAt = Math.min(baseIdx, draft.value.spec.entries.length);
+      draft.value.spec.entries.splice(insertAt, 0, cloneData(base.spec.entries[baseIdx]!));
+    } else {
+      draft.value.spec.entries[currIdx] = cloneData(base.spec.entries[baseIdx]!);
+    }
+  } else if (target.type === "group") {
+    const baseIdx = base.spec.groups.findIndex((g) => g.name === target.groupName);
+    const currIdx = draft.value.spec.groups.findIndex((g) => g.name === target.groupName);
+    if (baseIdx < 0) {
+      if (currIdx >= 0) draft.value.spec.groups.splice(currIdx, 1);
+      if (selectedGroupFilter.value === target.groupName) selectedGroupFilter.value = "__all__";
+    } else if (currIdx < 0) {
+      const insertAt = Math.min(baseIdx, draft.value.spec.groups.length);
+      draft.value.spec.groups.splice(insertAt, 0, cloneData(base.spec.groups[baseIdx]!));
+    } else {
+      draft.value.spec.groups[currIdx] = cloneData(base.spec.groups[baseIdx]!);
+    }
+  } else if (target.type === "extraRules") {
+    draft.value.profile.extraRules = [...base.profile.extraRules];
+  } else if (target.type === "profile") {
+    const currentExtra = [...draft.value.profile.extraRules];
+    draft.value.profile = {
+      ...cloneData(base.profile),
+      extraRules: currentExtra,
+    };
+  }
+  recomputeDirtyNow();
+  scheduleValidate(180);
+  emit("notify", t("已撤销该项变更"), "ok");
+}
+
+function locateEntryById(entryId: string) {
+  selectedGroupFilter.value = "__all__";
+  mobilePane.value = "rules";
+  flashHighlight(entryId);
 }
 
 function requestBackToLibrary() {
@@ -740,13 +765,12 @@ watch(
 );
 
 // ---------------------------------------------------------------------------
-// Entry & group mutations (with Undo history)
+// Entry & group mutations
 // ---------------------------------------------------------------------------
 
 function onAddEntry(kind: "inline" | "url" | "final", target?: string) {
   if (readOnlyMode.value) return;
   cancelScheduledValidate();
-  pushUndo();
   const resolvedTarget = target || draft.value.spec.groups[0]?.name || "DIRECT";
   if (kind === "final") {
     const entry = createEmptyEntry("inline", resolvedTarget);
@@ -766,7 +790,6 @@ function onAddEntry(kind: "inline" | "url" | "final", target?: string) {
 
 function onRemoveEntry(index: number) {
   if (readOnlyMode.value) return;
-  pushUndo();
   draft.value.spec.entries.splice(index, 1);
   scheduleValidate(180);
 }
@@ -775,7 +798,6 @@ function onMoveEntry(fromIndex: number, toIndex: number) {
   if (readOnlyMode.value) return;
   const list = draft.value.spec.entries;
   if (fromIndex < 0 || toIndex < 0 || fromIndex >= list.length || toIndex >= list.length) return;
-  pushUndo();
   const [moved] = list.splice(fromIndex, 1);
   if (moved) list.splice(toIndex, 0, moved);
   scheduleValidate(180);
@@ -786,9 +808,6 @@ function onUpdateEntry(index: number, patch: Partial<RuleEntrySpec>) {
   const entry = draft.value.spec.entries[index];
   if (!entry) return;
   const isDiscrete = patch.enabled !== undefined || patch.target !== undefined;
-  if (isDiscrete) {
-    pushUndo();
-  }
   Object.assign(entry, patch);
   if (isDiscrete) {
     scheduleValidate(180);
@@ -797,7 +816,6 @@ function onUpdateEntry(index: number, patch: Partial<RuleEntrySpec>) {
 
 function onBulkInsert(incoming: RuleEntrySpec[]) {
   if (readOnlyMode.value || !incoming.length) return;
-  pushUndo();
   insertEntriesBeforeFinal(draft.value.spec.entries, incoming);
   if (incoming[0]) flashHighlight(incoming[0].id);
   emit("notify", t("已插入 {count} 条规则", { count: incoming.length }), "ok");
@@ -807,7 +825,6 @@ function onBulkInsert(incoming: RuleEntrySpec[]) {
 function onBatchTarget(ids: string[], target: string) {
   if (readOnlyMode.value || !ids.length) return;
   const set = new Set(ids);
-  pushUndo();
   for (const entry of draft.value.spec.entries) {
     if (set.has(entry.id)) entry.target = target;
   }
@@ -818,7 +835,6 @@ function onBatchTarget(ids: string[], target: string) {
 function onBatchEnable(ids: string[], enabled: boolean) {
   if (readOnlyMode.value || !ids.length) return;
   const set = new Set(ids);
-  pushUndo();
   for (const entry of draft.value.spec.entries) {
     if (set.has(entry.id)) entry.enabled = enabled;
   }
@@ -828,7 +844,6 @@ function onBatchEnable(ids: string[], enabled: boolean) {
 function onBatchDelete(ids: string[]) {
   if (readOnlyMode.value || !ids.length) return;
   const set = new Set(ids);
-  pushUndo();
   draft.value.spec.entries = draft.value.spec.entries.filter((entry) => !set.has(entry.id));
   emit("notify", t("已删除 {count} 条规则", { count: ids.length }), "ok");
   scheduleValidate(180);
@@ -836,13 +851,11 @@ function onBatchDelete(ids: string[]) {
 
 function onUpdateExtraRules(rulesList: string[]) {
   if (readOnlyMode.value) return;
-  pushUndo();
   draft.value.profile.extraRules = rulesList;
 }
 
 function onCreateGroup(group: RuleGroupSpec) {
   if (readOnlyMode.value) return;
-  pushUndo();
   draft.value.spec.groups.push(group);
   selectedGroupFilter.value = group.name;
   emit("notify", t("已新建策略组「{name}」", { name: group.name }), "ok");
@@ -851,7 +864,6 @@ function onCreateGroup(group: RuleGroupSpec) {
 
 function onUpdateGroup(oldName: string, updated: RuleGroupSpec) {
   if (readOnlyMode.value) return;
-  pushUndo();
   let spec = draft.value.spec;
   if (oldName !== updated.name) {
     spec = renameGroupInSpec(spec, oldName, updated.name);
@@ -870,7 +882,6 @@ function onMoveGroup(fromIndex: number, toIndex: number) {
   if (readOnlyMode.value) return;
   const list = draft.value.spec.groups;
   if (fromIndex < 0 || toIndex < 0 || fromIndex >= list.length || toIndex >= list.length || fromIndex === toIndex) return;
-  pushUndo();
   const [moved] = list.splice(fromIndex, 1);
   if (moved) list.splice(toIndex, 0, moved);
   scheduleValidate(180);
@@ -921,7 +932,6 @@ function closeGroupRemoval() {
 function confirmGroupRemoval() {
   const group = pendingGroupRemoval.value;
   if (!group) return;
-  pushUndo();
   const plan = planGroupRemoval(draft.value.spec, [group.name], groupRemovalStrategy.value);
   draft.value.spec = plan.spec;
   if (selectedGroupFilter.value === group.name) selectedGroupFilter.value = "__all__";
@@ -1355,16 +1365,6 @@ function onKeydown(event: KeyboardEvent) {
   if (event.key.toLowerCase() === "s") {
     event.preventDefault();
     void saveDraft();
-    return;
-  }
-  const activeTag = (document.activeElement?.tagName || "").toLowerCase();
-  if (activeTag === "input" || activeTag === "textarea") return;
-  if (event.key.toLowerCase() === "z" && !event.shiftKey) {
-    event.preventDefault();
-    undo();
-  } else if ((event.key.toLowerCase() === "z" && event.shiftKey) || event.key.toLowerCase() === "y") {
-    event.preventDefault();
-    redo();
   }
 }
 
@@ -1852,8 +1852,6 @@ onBeforeUnmount(() => {
             :issues="issues"
             :highlighted-entry-id="highlightedEntryId"
             :focus-entry-id="pendingFocusEntryId"
-            :can-undo="undoStack.length > 0"
-            :can-redo="redoStack.length > 0"
             :disabled="readOnlyMode"
             @add-entry="onAddEntry"
             @remove-entry="onRemoveEntry"
@@ -1866,8 +1864,6 @@ onBeforeUnmount(() => {
             @update-extra-rules="onUpdateExtraRules"
             @focus-consumed="pendingFocusEntryId = ''"
             @validate="scheduleValidate(180)"
-            @undo="undo"
-            @redo="redo"
           />
         </div>
 
@@ -1893,12 +1889,16 @@ onBeforeUnmount(() => {
           :route-test-input="routeTestInput"
           :diff="diffSummary"
           :rule-id="currentRuleId"
+          :disabled="readOnlyMode"
           @update:route-test-input="(v) => (routeTestInput = v)"
           @run-route-test="runRouteTest"
           @run-validate="runValidate"
           @refresh-preview="fetchPreview()"
           @locate-issue="locateIssue"
           @locate-rule-value="locateRuleValue"
+          @locate-entry-id="locateEntryById"
+          @revert-diff-item="revertDiffItem"
+          @revert-all-diff="revertAllDiff"
           @copy-ini="copyRenderedIni"
         />
       </div>
