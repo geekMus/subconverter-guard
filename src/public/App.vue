@@ -16,6 +16,7 @@ import {
   RotateCcw,
   ScanSearch,
   Scissors,
+  Server,
   ShieldAlert,
   ShieldCheck,
   SlidersHorizontal,
@@ -180,6 +181,7 @@ const shortError = ref("");
 const creatingShort = ref(false);
 const { isCopied, markCopied, clearCopyFeedback } = useCopyFeedback();
 const parseOpen = ref(false);
+const safetyNoticeOpen = ref(false);
 const parseInput = ref("");
 const parseError = ref("");
 const lastInspectReport = ref<RuleInspection | null>(null);
@@ -1161,18 +1163,6 @@ onMounted(async () => {
 
               <form class="pub-sheet-form" novalidate @submit.prevent="generateRecommended">
                 <div class="pub-sheet-body">
-                  <aside class="pub-risk-notice" role="note" :aria-label="t('安全与隐私提示')">
-                    <span class="pub-risk-notice__icon" aria-hidden="true">
-                      <ShieldAlert />
-                    </span>
-                    <div class="pub-risk-notice__content">
-                      <p class="pub-risk-notice__title">{{ t("安全与隐私提示") }}</p>
-                      <p class="pub-risk-notice__desc">
-                        {{ t("在线订阅转换会经由当前服务及转换后端处理，你的订阅链接与节点信息存在被记录或泄露的风险；请仅在完全信任的服务或自建实例上使用，切勿将敏感订阅提交至不明来源的公开转换站。") }}
-                      </p>
-                    </div>
-                  </aside>
-
                   <div class="pub-field pub-field--source">
                     <div class="pub-label-row">
                       <label class="pub-label" for="source-url">{{ t("订阅链接") }}</label>
@@ -1861,10 +1851,20 @@ onMounted(async () => {
         </TabPanelTransition>
       </div>
 
-      <footer v-if="versionProvider || serviceVersion" class="pub-footer" :aria-label="t('站点信息')">
+      <footer class="pub-footer" :aria-label="t('站点信息')">
         <span v-if="versionProvider" class="pub-footer__copyright">© {{ currentYear }} {{ versionProvider }}</span>
         <span v-if="versionProvider && serviceVersion" class="pub-footer__sep" aria-hidden="true">·</span>
         <span v-if="serviceVersion" class="pub-footer__version">{{ serviceVersion }}</span>
+        <span v-if="versionProvider || serviceVersion" class="pub-footer__sep" aria-hidden="true">·</span>
+        <button
+          type="button"
+          class="pub-footer__safety"
+          aria-haspopup="dialog"
+          @click="safetyNoticeOpen = true"
+        >
+          <ShieldAlert aria-hidden="true" />
+          <span>{{ t("安全与使用须知") }}</span>
+        </button>
       </footer>
     </div>
 
@@ -1903,6 +1903,70 @@ onMounted(async () => {
           @click="confirmParse"
         >
           {{ t("解析并填入") }}
+        </el-button>
+      </template>
+    </el-dialog>
+
+    <el-dialog
+      v-model="safetyNoticeOpen"
+      class="pub-dialog pub-safety-dialog"
+      width="480px"
+      align-center
+      :title="t('安全与使用须知')"
+    >
+      <div class="pub-safety-hero" role="note">
+        <span class="pub-safety-hero__badge" aria-hidden="true">
+          <ShieldAlert />
+        </span>
+        <div class="pub-safety-hero__copy">
+          <p class="pub-safety-hero__title">
+            {{ t("在线转换涉及订阅链路转发，请务必知悉风险") }}
+          </p>
+          <p class="pub-safety-hero__sub">
+            {{ t("无论服务是否完成认证，使用前均建议确认站点可信度。") }}
+          </p>
+        </div>
+      </div>
+
+      <ul class="pub-safety-list">
+        <li class="pub-safety-item">
+          <span class="pub-safety-item__icon is-info" aria-hidden="true">
+            <Server />
+          </span>
+          <div class="pub-safety-item__body">
+            <p class="pub-safety-item__title">{{ t("链路经由服务端处理") }}</p>
+            <p class="pub-safety-item__desc">
+              {{ t("订阅链接与节点配置会经由当前服务及上游转换后端处理，服务端具备接触或记录请求链接的能力，存在泄露风险。") }}
+            </p>
+          </div>
+        </li>
+        <li class="pub-safety-item">
+          <span class="pub-safety-item__icon is-warn" aria-hidden="true">
+            <ShieldAlert />
+          </span>
+          <div class="pub-safety-item__body">
+            <p class="pub-safety-item__title">{{ t("请仅使用可信服务") }}</p>
+            <p class="pub-safety-item__desc">
+              {{ t("请仅在完全信任的服务或自建实例上使用；切勿将敏感或高价值订阅链接提交至不明来源的公开转换站。") }}
+            </p>
+          </div>
+        </li>
+        <li class="pub-safety-item">
+          <span class="pub-safety-item__icon is-ok" aria-hidden="true">
+            <ShieldCheck />
+          </span>
+          <div class="pub-safety-item__body">
+            <p class="pub-safety-item__title">{{ t("降低暴露建议") }}</p>
+            <p class="pub-safety-item__desc">
+              {{ t("对外分享时优先使用短链隐藏原始链接；对隐私要求较高的场景，推荐自行部署 Subgate 实例。") }}
+            </p>
+          </div>
+        </li>
+      </ul>
+
+      <template #footer>
+        <el-button type="primary" class="pub-safety-confirm" @click="safetyNoticeOpen = false">
+          {{ t("我已了解") }}
         </el-button>
       </template>
     </el-dialog>
