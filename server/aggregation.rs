@@ -3239,24 +3239,8 @@ fn batch_profile_summaries(
         .collect()
 }
 
-fn profile_filename(name: &str, format: OutputFormat) -> String {
-    let ascii: String = name
-        .chars()
-        .map(|ch| {
-            if ch.is_ascii_alphanumeric() || ch == '-' || ch == '_' {
-                ch
-            } else {
-                '-'
-            }
-        })
-        .collect();
-    let trimmed = ascii.trim_matches('-');
-    let ext = format.ext();
-    if trimmed.is_empty() {
-        format!("subscription.{ext}")
-    } else {
-        format!("{trimmed}.{ext}")
-    }
+fn profile_filename(name: &str, fallback: &str, format: OutputFormat) -> String {
+    crate::naming::profile_filename(name, fallback, format.ext())
 }
 
 fn cached_profile_output(
@@ -3305,7 +3289,7 @@ fn cached_profile_output(
     };
     let summary = profile_summary_from_built(&built);
     let node_count = summary.node_count;
-    let filename = profile_filename(&profile.name, format);
+    let filename = profile_filename(&profile.name, "", format);
     let active_sources: Vec<&AggSourceRow> = profile
         .source_ids
         .iter()
@@ -4385,6 +4369,7 @@ pub fn prepare_profile_by_token(
     token: &str,
     format: OutputFormat,
     default_refresh_minutes: i64,
+    default_name: &str,
 ) -> Result<Option<PreparedAggProfile>, String> {
     let normalized = token.trim().to_ascii_lowercase();
     if !valid_token(&normalized) {
@@ -4406,7 +4391,8 @@ pub fn prepare_profile_by_token(
     let Some((profile, sources_meta)) = loaded else {
         return Ok(None);
     };
-    let output = cached_profile_output(db, &profile, &sources_meta, format, default_refresh_minutes)?;
+    let mut output = cached_profile_output(db, &profile, &sources_meta, format, default_refresh_minutes)?;
+    output.filename = profile_filename(&profile.name, default_name, format);
     Ok(Some(PreparedAggProfile {
         profile_id: profile.id,
         output,
@@ -4437,6 +4423,7 @@ pub fn serve_profile_by_token_logged(
     token: &str,
     format: OutputFormat,
     default_refresh_minutes: i64,
+    default_name: &str,
     now: i64,
     client_ip: &str,
     user_agent: &str,
@@ -4444,7 +4431,8 @@ pub fn serve_profile_by_token_logged(
     short_code: &str,
     rule_url: &str,
 ) -> Result<Option<PublicProfileOutput>, String> {
-    let Some(prepared) = prepare_profile_by_token(db, token, format, default_refresh_minutes)?
+    let Some(prepared) =
+        prepare_profile_by_token(db, token, format, default_refresh_minutes, default_name)?
     else {
         return Ok(None);
     };
@@ -4478,6 +4466,7 @@ pub fn serve_profile_by_token(
         token,
         OutputFormat::Clash,
         360,
+        "Subgate-2026.12.26-21.30.45",
         now,
         "",
         "",
@@ -5008,7 +4997,7 @@ mod tests {
         let first = serve_profile_by_token(&db, &profile.token, 10).unwrap().unwrap();
         assert!(first.body.contains("香港 01"));
         assert!(first.body.contains("日本 01"));
-        assert_eq!(first.filename, "subscription.yaml");
+        assert_eq!(first.filename, "Subgate-2026.12.26-21.30.45.yaml");
 
         // 源刷新后输出必须更新（即使发生在同一毫秒内）。
         let refreshed = vec![
@@ -5295,9 +5284,9 @@ Connection: close
     fn cached_profile_output_invalidates_checks_updated_filename() {
         let mut profile = profile_for(vec![1]);
         profile.name = "My-Sub".into();
-        assert_eq!(profile_filename(&profile.name, OutputFormat::Clash), "My-Sub.yaml");
-        assert_eq!(profile_filename(&profile.name, OutputFormat::SingBox), "My-Sub.json");
-        assert_eq!(profile_filename(&profile.name, OutputFormat::Base64), "My-Sub.txt");
-        assert_eq!(profile_filename(&profile.name, OutputFormat::Uri), "My-Sub.txt");
+        assert_eq!(profile_filename(&profile.name, "Subgate-2026.12.26-21.30.45", OutputFormat::Clash), "My-Sub.yaml");
+        assert_eq!(profile_filename(&profile.name, "Subgate-2026.12.26-21.30.45", OutputFormat::SingBox), "My-Sub.json");
+        assert_eq!(profile_filename(&profile.name, "Subgate-2026.12.26-21.30.45", OutputFormat::Base64), "My-Sub.txt");
+        assert_eq!(profile_filename(&profile.name, "Subgate-2026.12.26-21.30.45", OutputFormat::Uri), "My-Sub.txt");
     }
 }

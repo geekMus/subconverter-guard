@@ -3674,5 +3674,17 @@
   {
     "zh": "规则链接需以 http://、https:// 或 /__sg/rules/ 开头",
     "en": "Rule URL must start with http://, https://, or /__sg/rules/"
+  },
+  {
+    "zh": "默认订阅命名不能超过 {MAX_TEMPLATE_CHARS} 个字符",
+    "en": "Default subscription name cannot exceed {MAX_TEMPLATE_CHARS} characters"
+  },
+  {
+    "zh": "默认订阅命名不能包含路径分隔符",
+    "en": "Default subscription name cannot contain path separators"
+  },
+  {
+    "zh": "默认订阅命名仅支持 {brand}、{date} 与 {time} 占位符",
+    "en": "Default subscription name only supports {brand}, {date} and {time} placeholders"
   }
 ]

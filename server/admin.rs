@@ -1804,6 +1804,11 @@ pub async fn save_settings(
     }
     body.version_provider = sanitize_version_provider(&body.version_provider);
     body.brand_name = sanitize_brand_name(&body.brand_name);
+    body.default_subscription_name =
+        match crate::naming::validate_template(&body.default_subscription_name) {
+            Ok(template) => template,
+            Err(msg) => return err_response(StatusCode::BAD_REQUEST, &msg),
+        };
     body.brand_icon = match sanitize_brand_icon(&body.brand_icon) {
         Ok(icon) => icon,
         Err(msg) => return err_response(StatusCode::BAD_REQUEST, &msg),
@@ -2532,6 +2537,11 @@ pub async fn import_config_handler(
                     .clamp(MIN_AGG_REFRESH_MINUTES, MAX_AGG_REFRESH_MINUTES);
                 settings.version_provider = sanitize_version_provider(&settings.version_provider);
                 settings.brand_name = sanitize_brand_name(&settings.brand_name);
+                settings.default_subscription_name =
+                    match crate::naming::validate_template(&settings.default_subscription_name) {
+                        Ok(template) => template,
+                        Err(msg) => return err_response(StatusCode::BAD_REQUEST, &msg),
+                    };
                 settings.brand_icon = match sanitize_brand_icon(&settings.brand_icon) {
                     Ok(icon) => icon,
                     Err(msg) => return err_response(StatusCode::BAD_REQUEST, &msg),

@@ -92,6 +92,7 @@ const RuleInspectReportDialog = defineAsyncComponent(
 interface PublicConfig {
   brandName: string;
   brandIcon: string;
+  defaultSubscriptionName: string;
   convertEnabled: boolean;
   shortLink: {
     enabled: boolean;
@@ -151,6 +152,7 @@ const DEFAULT_FORM_VALUES = createDefaultForm();
 const config = reactive<PublicConfig>({
   brandName: "Subgate",
   brandIcon: "",
+  defaultSubscriptionName: "",
   convertEnabled: true,
   shortLink: {
     enabled: true,
@@ -464,7 +466,13 @@ function utf8ToBase64(text: string): string {
 }
 
 const activeImportUrl = computed(() => shortUrl.value || longUrl.value);
-const importProfileName = computed(() => form.filename.trim() || brandName.value || "Subgate");
+const importProfileName = computed(
+  () =>
+    form.filename.trim() ||
+    config.defaultSubscriptionName.trim() ||
+    brandName.value ||
+    "Subgate",
+);
 const qrData = computed(() =>
   activeImportUrl.value ? generateQrSvg(activeImportUrl.value) : null,
 );
@@ -988,6 +996,9 @@ onMounted(async () => {
       const data = (await res.json()) as Partial<PublicConfig>;
       if (typeof data.brandName === "string") config.brandName = data.brandName;
       if (typeof data.brandIcon === "string") config.brandIcon = data.brandIcon;
+      if (typeof data.defaultSubscriptionName === "string") {
+        config.defaultSubscriptionName = data.defaultSubscriptionName;
+      }
       if (typeof data.convertEnabled === "boolean") config.convertEnabled = data.convertEnabled;
       if (Array.isArray(data.announcements)) {
         notices.value = data.announcements
@@ -1585,7 +1596,7 @@ onMounted(async () => {
                                   v-model="form.filename"
                                   :rows="1"
                                   class="pub-resizable-line"
-                                  :placeholder="t('如 my-sub')"
+                                  :placeholder="config.defaultSubscriptionName || t('如 my-sub')"
                                   autocomplete="off"
                                   spellcheck="false"
                                   @keydown.enter.prevent

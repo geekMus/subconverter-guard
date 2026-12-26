@@ -857,6 +857,8 @@ pub struct RuntimeSettings {
     pub brand_name: String,
     /// 站点品牌图标（空字符串表示使用内置默认图标，否则为图片 data URL）
     pub brand_icon: String,
+    /// 默认订阅/配置文件名模板（支持 {brand} / {date} / {time}，日期时间按 Asia/Shanghai 实时生成）
+    pub default_subscription_name: String,
     /// 归属地查询模式：online（在线接口）/ local（仅本地 MMDB）/ auto（本地优先，在线回退）/ off（仅显示已缓存数据）
     pub geo_mode: String,
     /// 本地 MaxMind MMDB 文件路径（GeoIP2 / GeoLite2 City 等）
@@ -935,6 +937,7 @@ impl Default for RuntimeSettings {
             trusted_proxies: DEFAULT_TRUSTED_PROXIES.to_string(),
             version_provider: String::new(),
             brand_name: "Subgate".into(),
+            default_subscription_name: crate::naming::DEFAULT_TEMPLATE.into(),
             brand_icon: String::new(),
             geo_mode: "online".into(),
             geo_local_db_path: String::new(),

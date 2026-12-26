@@ -18,6 +18,7 @@ export const DEFAULT_SETTINGS: RuntimeSettings = {
   versionProvider: "",
   brandName: "Subgate",
   brandIcon: "",
+  defaultSubscriptionName: "{brand}-{date}-{time}",
   geoMode: "online",
   geoLocalDbPath: "",
   publicBaseUrl: "",

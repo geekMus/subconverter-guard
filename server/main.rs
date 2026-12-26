@@ -17,6 +17,7 @@ mod fuzz_tests;
 mod i18n;
 mod ip;
 mod models;
+mod naming;
 mod net_guard;
 mod net_proxy;
 mod node_geo;

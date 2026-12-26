@@ -160,6 +160,7 @@ impl ServerConfig {
                 version_provider: env_var("VERSION_PROVIDER").unwrap_or_default(),
                 brand_name: "Subgate".into(),
                 brand_icon: String::new(),
+                default_subscription_name: crate::naming::DEFAULT_TEMPLATE.into(),
                 geo_mode: match env_var("GEO_MODE")
                     .unwrap_or_default()
                     .to_lowercase()

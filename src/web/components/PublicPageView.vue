@@ -184,6 +184,7 @@ let spotlightTimer: number | null = null;
 const VALIDATED_FIELDS = [
   "brandName",
   "brandIcon",
+  "defaultSubscriptionName",
   "shortLinkDefaultTtlDays",
   "shortLinkCreatePerMinute",
   "publicBaseUrl",
@@ -1402,6 +1403,20 @@ function collectSettingsErrors(): Record<string, string> {
   const errors: Record<string, string> = {};
   if ([...f.brandName.trim()].length > 32) errors.brandName = t("站点名称不能超过 32 个字符");
   if (f.brandIcon && f.brandIcon.length > 300000) errors.brandIcon = t("图标数据过大，请压缩后再上传");
+  const nameTemplate = f.defaultSubscriptionName.trim();
+  if ([...nameTemplate].length > 200) {
+    errors.defaultSubscriptionName = t("默认订阅命名不能超过 200 个字符");
+  } else if (nameTemplate.includes("/") || nameTemplate.includes("\\")) {
+    errors.defaultSubscriptionName = t("默认订阅命名不能包含路径分隔符");
+  } else {
+    const rest = nameTemplate
+      .replaceAll("{brand}", "")
+      .replaceAll("{date}", "")
+      .replaceAll("{time}", "");
+    if (rest.includes("{") || rest.includes("}")) {
+      errors.defaultSubscriptionName = t("默认订阅命名仅支持 {brand}、{date} 与 {time} 占位符");
+    }
+  }
   if (!inRange(f.shortLinkDefaultTtlDays, 1, 3650)) {
     errors.shortLinkDefaultTtlDays = t("默认有效期需为 1–3650 的整数天数");
   }
@@ -1469,6 +1484,7 @@ function settingsPayload(): RuntimeSettings {
     ...f,
     brandName: f.brandName.trim(),
     brandIcon: f.brandIcon,
+    defaultSubscriptionName: f.defaultSubscriptionName.trim() || "{brand}-{date}-{time}",
     versionProvider: f.versionProvider.trim(),
     publicBaseUrl: publicBase,
     shortLinkDefaultTtlDays: inRange(f.shortLinkDefaultTtlDays, 1, 3650)
@@ -2312,6 +2328,23 @@ onMounted(() => {
                   />
                   <p v-if="fieldErrors.brandName" class="st-field-error" role="alert">{{ fieldErrors.brandName }}</p>
                   <p v-else class="st-hint">{{ t("显示在公开页、后台侧栏、登录页与浏览器标题，留空使用 Subgate。") }}</p>
+                </div>
+                <div class="st-brand-field">
+                  <label class="st-label">{{ t("默认订阅命名") }}</label>
+                  <el-input
+                    v-model="form.defaultSubscriptionName"
+                    :aria-label="t('默认订阅命名')"
+                    maxlength="200"
+                    placeholder="{brand}-{date}-{time}"
+                    :class="{ 'st-field-invalid': Boolean(fieldErrors.defaultSubscriptionName) }"
+                    :aria-invalid="Boolean(fieldErrors.defaultSubscriptionName)"
+                  />
+                  <p v-if="fieldErrors.defaultSubscriptionName" class="st-field-error" role="alert">
+                    {{ fieldErrors.defaultSubscriptionName }}
+                  </p>
+                  <p v-else class="st-hint">
+                    {{ t("支持 {brand}、{date} 与 {time} 占位符，按 Asia/Shanghai 实时生成；留空使用 {brand}-{date}-{time}。") }}
+                  </p>
                 </div>
                 <div class="st-brand-scope">
                   <p class="st-brand-scope-title">{{ t("生效范围") }}</p>

@@ -1046,6 +1046,57 @@ fn effective_output_target(query_raw: &str, headers: &HeaderMap) -> String {
         .to_string()
 }
 
+fn has_explicit_filename(query_raw: &str) -> bool {
+    form_urlencoded::parse(query_raw.as_bytes())
+        .any(|(key, value)| key.eq_ignore_ascii_case("filename") && !value.trim().is_empty())
+}
+
+fn default_filename_extension(path: &str, target: &str) -> &'static str {
+    if path.eq_ignore_ascii_case("/getruleset") {
+        return "list";
+    }
+    match target {
+        "clash" | "clashr" | "mihomo" => "yaml",
+        "singbox" | "sing-box" => "json",
+        _ => "txt",
+    }
+}
+
+/// 用户没有自定义 `filename` 时，用设置里的默认名称补 `content-disposition`，
+/// 让客户端导入后显示「品牌 + 日期时间」而不是后端自带的默认名。
+fn apply_default_subscription_filename(
+    state: &AppState,
+    response: &mut Response,
+    path: &str,
+    query_raw: &str,
+    headers: &HeaderMap,
+) {
+    if !is_guarded_path(path) || !(200..300).contains(&response.status().as_u16()) {
+        return;
+    }
+    if has_explicit_filename(query_raw) {
+        return;
+    }
+    let settings = state.get_settings();
+    let name = crate::naming::render(
+        &settings.default_subscription_name,
+        &settings.brand_name,
+        crate::naming::now_shanghai(),
+    );
+    let target = effective_output_target(query_raw, headers);
+    let file_name = crate::naming::profile_filename(
+        &name,
+        &name,
+        default_filename_extension(path, &target),
+    );
+    let value = crate::naming::content_disposition(&file_name);
+    if let Ok(header) = HeaderValue::from_str(&value) {
+        response
+            .headers_mut()
+            .insert(axum::http::header::CONTENT_DISPOSITION, header);
+    }
+}
+
 fn is_default_remote_config(
     requested: &str,
     configs: &[crate::models::RemoteConfigItem],
@@ -1798,7 +1849,9 @@ async fn handle_guarded_request(
         short_code,
     )
     .await;
-    finish_dispatch_response(state, &meta, result)
+    let mut response = finish_dispatch_response(state, &meta, result);
+    apply_default_subscription_filename(state, &mut response, path, query_raw, headers);
+    response
 }
 
 struct EphemeralCallbackGuard<'a> {
@@ -2110,6 +2163,18 @@ mod tests {
             assert!(fields.userinfo.is_none());
             assert!(fields.node_count.is_none());
         }
+    }
+
+    #[test]
+    fn default_filename_helpers_follow_explicit_input_and_target() {
+        assert!(super::has_explicit_filename("filename=my-sub&target=clash"));
+        assert!(!super::has_explicit_filename("filename=%20&target=clash"));
+        assert!(!super::has_explicit_filename("target=clash"));
+        assert_eq!(super::default_filename_extension("/sub", "clash"), "yaml");
+        assert_eq!(super::default_filename_extension("/sub", "mihomo"), "yaml");
+        assert_eq!(super::default_filename_extension("/sub", "singbox"), "json");
+        assert_eq!(super::default_filename_extension("/sub", "surge"), "txt");
+        assert_eq!(super::default_filename_extension("/getruleset", "clash"), "list");
     }
 
     #[test]
