@@ -1937,12 +1937,6 @@ pub async fn save_settings(
         Ok(colors) => colors,
         Err(msg) => return err_response(StatusCode::BAD_REQUEST, &msg),
     };
-    body.announcements = match crate::models::normalize_announcements(std::mem::take(
-        &mut body.announcements,
-    )) {
-        Ok(items) => items,
-        Err(msg) => return err_response(StatusCode::BAD_REQUEST, &msg),
-    };
     if !body.mask_subscription_urls && !crate::star_gate::is_verified(&state, &headers) {
         return err_response(
             StatusCode::FORBIDDEN,
@@ -1967,7 +1961,7 @@ pub async fn save_settings(
         "settings.update",
         "guard settings",
         &format!(
-            "rateLimit={} autoBan={} subIdRateLimit={} trustProxy={} shortLinks={} shortLinkTtlDays={} publicPage={} publicConvert={} publicAgg={} remoteConfigs={} announcements={} nodeMask={} nodeMaskBase={} proxyMode={}",
+            "rateLimit={} autoBan={} subIdRateLimit={} trustProxy={} shortLinks={} shortLinkTtlDays={} publicPage={} publicConvert={} publicAgg={} remoteConfigs={} nodeMask={} nodeMaskBase={} proxyMode={}",
             body.rate_limit_enabled,
             body.auto_ban_enabled,
             body.sub_id_rate_limit_enabled,
@@ -1978,7 +1972,6 @@ pub async fn save_settings(
             body.public_convert_enabled,
             body.public_aggregation_enabled,
             body.remote_configs.len(),
-            body.announcements.len(),
             body.node_mask_enabled,
             !body.node_mask_public_base_url.is_empty(),
             body.proxy_mode
@@ -2707,12 +2700,6 @@ pub async fn import_config_handler(
                     std::mem::take(&mut settings.remote_config_tag_palette),
                 ) {
                     Ok(colors) => colors,
-                    Err(msg) => return err_response(StatusCode::BAD_REQUEST, &msg),
-                };
-                settings.announcements = match crate::models::normalize_announcements(
-                    std::mem::take(&mut settings.announcements),
-                ) {
-                    Ok(items) => items,
                     Err(msg) => return err_response(StatusCode::BAD_REQUEST, &msg),
                 };
                 if !settings.mask_subscription_urls

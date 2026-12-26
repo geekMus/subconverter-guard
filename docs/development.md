@@ -46,7 +46,6 @@ bun run check && bun run check:rust && bun run test
 
 - **国际化**：使用 `@shared/i18n` 的 `t("中文源文案", params)`；英文词典在 `src/shared/i18n.en.ts`、`src/web/i18n/parts/*.ts`、`src/public/i18n/messages.ts`，后端在 `server/i18n_messages.json`。新增文案后 `bun run check:i18n` 必须 0 报错。
 - **移动端输入法**：非文本交互不得触发可编辑输入框聚焦或弹出软键盘；禁用 `autofocus`；选择器统一经 `src/web/touchInputGuard.ts` 守卫。
-- **Markdown 与时间选择**：公告渲染统一走 `src/shared/markdown.ts`（`html: false`），时间选择使用 `DateTimePicker.vue`（Reka UI，禁用原生 `datetime-local`）。
 - **弹出层间距**：所有锚定弹层与触发元素间距统一为 `8px`（`POPUP_OFFSET` / `--st-popup-offset` / `--pub-popup-offset`）。
 - **界面验收**：检查桌面（≥1024px）、平板（640–1023px）、手机（≤639px）及亮/暗主题，确认无挤压、无滚动链异常且移动端非文本点击不聚焦输入框。
 

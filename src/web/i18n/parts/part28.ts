@@ -1,4 +1,5 @@
 export const part28: Record<string, string> = {
+  "信息": "Info",
   "加载节点列表失败": "Failed to load nodes",
   "全部协议": "All protocols",
   "全部订阅源": "All sources",

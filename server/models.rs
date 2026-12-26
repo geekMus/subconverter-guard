@@ -1,6 +1,4 @@
 use serde::{Deserialize, Serialize};
-#[cfg(test)]
-use sha2::{Digest, Sha256};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -653,190 +651,6 @@ pub fn normalize_remote_configs_with_rules(
     Ok(items)
 }
 
-pub const MAX_ANNOUNCEMENTS: usize = 20;
-pub const MAX_ANNOUNCEMENT_TITLE_CHARS: usize = 120;
-pub const MAX_ANNOUNCEMENT_CONTENT_CHARS: usize = 4_000;
-
-/// 公开页公告。`revision` 不入库：公开接口按内容计算，供前端记住“已关闭”状态。
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "camelCase", default)]
-pub struct AnnouncementItem {
-    pub id: String,
-    pub title: String,
-    pub content: String,
-    /// info / success / warning / danger
-    pub level: String,
-    pub enabled: bool,
-    pub dismissible: bool,
-    pub start_at: Option<i64>,
-    pub end_at: Option<i64>,
-    pub updated_at: i64,
-}
-
-impl Default for AnnouncementItem {
-    fn default() -> Self {
-        Self {
-            id: String::new(),
-            title: String::new(),
-            content: String::new(),
-            level: "info".into(),
-            enabled: true,
-            dismissible: true,
-            start_at: None,
-            end_at: None,
-            updated_at: 0,
-        }
-    }
-}
-
-fn announcement_now_ms() -> i64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|duration| duration.as_millis() as i64)
-        .unwrap_or(0)
-}
-
-#[cfg(test)]
-fn announcement_level_rank(level: &str) -> u8 {
-    match level {
-        "danger" => 0,
-        "warning" => 1,
-        "success" => 3,
-        _ => 2,
-    }
-}
-
-/// 校验并规范化公告：丢弃完全空白的编辑行，补齐 id / 时间戳，限制级别与长度。
-pub fn normalize_announcements(
-    items: Vec<AnnouncementItem>,
-) -> Result<Vec<AnnouncementItem>, String> {
-    if items.len() > MAX_ANNOUNCEMENTS {
-        return Err(format!("公告最多 {MAX_ANNOUNCEMENTS} 条"));
-    }
-    let now = announcement_now_ms();
-    let mut normalized = Vec::with_capacity(items.len());
-    let mut seen = std::collections::HashSet::new();
-    for (index, item) in items.into_iter().enumerate() {
-        let title = item.title.trim().to_string();
-        let content = item.content.replace("\r\n", "\n").replace('\r', "\n");
-        let content = content.trim().to_string();
-        if title.is_empty() && content.is_empty() {
-            continue;
-        }
-        if title.is_empty() {
-            return Err("请填写公告标题".into());
-        }
-        if title.chars().count() > MAX_ANNOUNCEMENT_TITLE_CHARS {
-            return Err(format!(
-                "公告标题不能超过 {MAX_ANNOUNCEMENT_TITLE_CHARS} 个字符"
-            ));
-        }
-        if title.chars().any(char::is_control) {
-            return Err("公告标题不能包含控制字符".into());
-        }
-        if content.chars().count() > MAX_ANNOUNCEMENT_CONTENT_CHARS {
-            return Err(format!(
-                "公告内容不能超过 {MAX_ANNOUNCEMENT_CONTENT_CHARS} 个字符"
-            ));
-        }
-        if content
-            .chars()
-            .any(|ch| ch.is_control() && ch != '\n' && ch != '\t')
-        {
-            return Err("公告内容不能包含控制字符".into());
-        }
-        let level = item.level.trim().to_ascii_lowercase();
-        let level = if level.is_empty() {
-            "info".to_string()
-        } else if matches!(level.as_str(), "info" | "success" | "warning" | "danger") {
-            level
-        } else {
-            return Err("公告级别无效（支持 info / success / warning / danger）".into());
-        };
-        if item.start_at.is_some_and(|ts| ts < 0) {
-            return Err("公告开始时间无效".into());
-        }
-        if item.end_at.is_some_and(|ts| ts < 0) {
-            return Err("公告结束时间无效".into());
-        }
-        if let (Some(start), Some(end)) = (item.start_at, item.end_at)
-            && end <= start
-        {
-            return Err("公告结束时间必须晚于开始时间".into());
-        }
-        if !item.dismissible && item.end_at.is_none() {
-            return Err("不可关闭的公告必须设置结束时间".into());
-        }
-        let mut id = item.id.trim().to_string();
-        if id.is_empty()
-            || id.chars().count() > 64
-            || !id
-                .chars()
-                .all(|ch| ch.is_ascii_alphanumeric() || ch == '-' || ch == '_')
-        {
-            id = format!("ann-{now}-{}", index + 1);
-        }
-        let base = id.chars().take(48).collect::<String>();
-        let mut suffix = 2;
-        while !seen.insert(id.clone()) {
-            id = format!("{base}-{suffix}");
-            suffix += 1;
-        }
-        normalized.push(AnnouncementItem {
-            id,
-            title,
-            content,
-            level,
-            enabled: item.enabled,
-            dismissible: item.dismissible,
-            start_at: item.start_at,
-            end_at: item.end_at,
-            updated_at: if item.updated_at > 0 { item.updated_at } else { now },
-        });
-    }
-    Ok(normalized)
-}
-
-/// 公开接口只暴露启用且在展示时间窗内的公告，并按严重级别排序。
-#[cfg(test)]
-pub fn active_announcements(
-    items: &[AnnouncementItem],
-    now: i64,
-) -> Vec<&AnnouncementItem> {
-    let mut active: Vec<&AnnouncementItem> = items
-        .iter()
-        .filter(|item| {
-            item.enabled
-                && item.start_at.is_none_or(|start| start <= now)
-                && item.end_at.is_none_or(|end| end > now)
-        })
-        .collect();
-    active.sort_by_key(|item| {
-        (
-            announcement_level_rank(&item.level),
-            item.start_at.unwrap_or(0),
-            item.updated_at,
-        )
-    });
-    active
-}
-
-/// 公告内容指纹：内容或级别变化后，前端会重新展示已被关闭的同一条公告。
-#[cfg(test)]
-pub fn announcement_revision(item: &AnnouncementItem) -> String {
-    let mut hasher = Sha256::new();
-    hasher.update(item.title.as_bytes());
-    hasher.update([0]);
-    hasher.update(item.content.as_bytes());
-    hasher.update([0]);
-    hasher.update(item.level.as_bytes());
-    hasher.update([0]);
-    hasher.update([u8::from(item.dismissible)]);
-    hasher.update(item.start_at.unwrap_or(-1).to_le_bytes());
-    hasher.update(item.end_at.unwrap_or(-1).to_le_bytes());
-    hex::encode(hasher.finalize())[..16].to_string()
-}
-
 pub const DEFAULT_AGG_REFRESH_MINUTES: i64 = 360;
 pub const MIN_AGG_REFRESH_MINUTES: i64 = 1;
 pub const MAX_AGG_REFRESH_MINUTES: i64 = 525_600;
@@ -904,8 +718,6 @@ pub struct RuntimeSettings {
     pub remote_configs: Vec<RemoteConfigItem>,
     /// 公开页规则配置标签颜色选择器的预设色板（#rrggbb）
     pub remote_config_tag_palette: Vec<String>,
-    /// 公开页公告（按严重级别排序展示，支持启用、定时与访客关闭）
-    pub announcements: Vec<AnnouncementItem>,
     /// 是否启用节点脱敏模式（网关代拉真订阅，后端只接触假订阅）
     pub node_mask_enabled: bool,
     /// 节点脱敏模式回调基础地址（必须是后端可访问的 http(s)://域名[:端口]）
@@ -964,7 +776,6 @@ impl Default for RuntimeSettings {
             public_aggregation_enabled: true,
             remote_configs: default_remote_configs(),
             remote_config_tag_palette: default_remote_config_tag_palette(),
-            announcements: Vec::new(),
             node_mask_enabled: false,
             node_mask_public_base_url: String::new(),
             agg_default_refresh_minutes: DEFAULT_AGG_REFRESH_MINUTES,
@@ -1502,80 +1313,5 @@ mod tests {
         );
     }
 
-    #[test]
-    fn announcements_normalize_filter_and_revision() {
-        let first = AnnouncementItem {
-            id: "notice".into(),
-            title: " 维护通知 ".into(),
-            content: "今晚 23:00 维护\r\n请提前保存配置。".into(),
-            level: "WARNING".into(),
-            enabled: true,
-            dismissible: true,
-            start_at: Some(100),
-            end_at: Some(200),
-            updated_at: 0,
-        };
-        let disabled = AnnouncementItem {
-            id: "off".into(),
-            title: "已停用".into(),
-            enabled: false,
-            ..AnnouncementItem::default()
-        };
-        let normalized = normalize_announcements(vec![
-            first,
-            AnnouncementItem::default(),
-            disabled,
-        ])
-        .unwrap();
-        assert_eq!(normalized.len(), 2);
-        assert_eq!(normalized[0].title, "维护通知");
-        assert_eq!(normalized[0].content, "今晚 23:00 维护\n请提前保存配置。");
-        assert_eq!(normalized[0].level, "warning");
-        assert!(normalized[0].updated_at > 0);
-
-        let active = active_announcements(&normalized, 150);
-        assert_eq!(active.len(), 1);
-        assert_eq!(active[0].id, "notice");
-        assert!(active_announcements(&normalized, 250).is_empty());
-
-        let revision = announcement_revision(&normalized[0]);
-        let mut changed = normalized[0].clone();
-        changed.content.push('!');
-        assert_ne!(revision, announcement_revision(&changed));
-
-        assert!(normalize_announcements(vec![AnnouncementItem {
-            title: "无结束时间".into(),
-            dismissible: false,
-            ..AnnouncementItem::default()
-        }])
-        .is_err());
-        assert!(normalize_announcements(vec![AnnouncementItem {
-            title: "时间".into(),
-            start_at: Some(2),
-            end_at: Some(1),
-            ..AnnouncementItem::default()
-        }])
-        .is_err());
-        assert!(normalize_announcements(vec![AnnouncementItem {
-            title: "x".repeat(MAX_ANNOUNCEMENT_TITLE_CHARS + 1),
-            ..AnnouncementItem::default()
-        }])
-        .is_err());
-
-        let duplicates = normalize_announcements(vec![
-            AnnouncementItem {
-                id: "same".into(),
-                title: "A".into(),
-                ..AnnouncementItem::default()
-            },
-            AnnouncementItem {
-                id: "same".into(),
-                title: "B".into(),
-                ..AnnouncementItem::default()
-            },
-        ])
-        .unwrap();
-        assert_ne!(duplicates[0].id, duplicates[1].id);
-    }
 }
 

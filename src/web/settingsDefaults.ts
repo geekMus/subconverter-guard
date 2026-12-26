@@ -55,7 +55,6 @@ export const DEFAULT_SETTINGS: RuntimeSettings = {
     dropDirectOnlyGroups: true,
   },
   dynamicRules: [],
-  announcements: [],
   shortLinkEnabled: true,
   shortLinkDefaultTtlDays: 90,
   shortLinkSlidingRenewal: true,
