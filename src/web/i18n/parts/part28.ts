@@ -52,6 +52,7 @@ export const part28: Record<string, string> = {
   "剩余 {size}": "{size} left",
   "到期未知": "Expiry unknown",
   "剩余 {count} 天": "{count} d left",
+  "长期有效": "Long-term",
   "已完成并发刷新：{ok} 成功，{failed} 失败": "Concurrent refresh done: {ok} ok, {failed} failed",
   "已并发刷新 {ok} 个订阅源": "Refreshed {ok} sources concurrently",
   "管理上游订阅并支持并发刷新与节点预览，默认每 {interval} 自动更新。": "Manage upstream subscriptions with concurrent refresh and node preview. Auto-updates every {interval} by default.",
@@ -324,6 +325,7 @@ export const part28: Record<string, string> = {
   "默认分流规则（可选）": "Default routing rules (optional)",
   "未分组": "Ungrouped",
   "按关联源合计": "Summed across linked sources",
+  "未上报流量信息": "No traffic reported yet",
   "已隐藏（需完成 Star 验证）": "Hidden (GitHub Star verification required)",
   "自动重命名节点": "Auto-rename nodes",
   "按「地区 + 序号 + 特性词」重写节点名，原机场名与倍率等会被丢弃。":

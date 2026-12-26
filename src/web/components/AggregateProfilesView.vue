@@ -6,7 +6,6 @@ import type {
   AggProfileView,
   AggSourceView,
   RemoteConfigItem,
-  RemoteConfigTag,
 } from "@shared/types";
 import {
   BarChart3,
@@ -14,6 +13,7 @@ import {
   ChevronRight,
   CircleAlert,
   Copy,
+  FileCode2,
   Layers,
   Pencil,
   Plus,
@@ -24,7 +24,7 @@ import {
   Trash2,
 } from "lucide-vue-next";
 import { computed, onMounted, reactive, ref } from "vue";
-import { internalRuleId, sameRuleConfigUrl, tagStyle } from "@shared/remoteConfig";
+import { internalRuleId, sameRuleConfigUrl } from "@shared/remoteConfig";
 import { api } from "../api";
 import { copyToClipboard } from "../clipboard";
 import { formatBytes, formatFullTime } from "../format";
@@ -136,13 +136,6 @@ const sortOptions = computed(() => [
   { value: "region", label: t("按地区排序") },
   { value: "name", label: t("按名称排序") },
 ]);
-
-function ruleTagsForUrl(url: string): RemoteConfigTag[] {
-  const trimmed = url.trim();
-  if (!trimmed) return [];
-  const matched = remoteConfigs.value.find((item) => sameRuleConfigUrl(item.url, trimmed));
-  return matched?.tags ?? [];
-}
 
 const filteredProfiles = computed(() => {
   const q = search.value.trim().toLowerCase();
@@ -262,6 +255,7 @@ function profileExpirePill(
   if (days <= 7) {
     return { label: t("{count} 天后到期", { count: days }), className: "st-pill--warn", title };
   }
+  if (days > 3650) return { label: t("长期有效"), className: "st-pill--ok", title };
   return { label: t("剩余 {count} 天", { count: days }), className: "st-pill--ok", title };
 }
 
@@ -605,7 +599,7 @@ onMounted(() => {
 
       <!-- Compact filter + public base URL status pill -->
       <section v-if="profiles.length > 0" class="st-agg-toolbar">
-        <div class="min-w-[180px] flex-1">
+        <div class="st-agg-search">
           <el-input
             v-model="search"
             clearable
@@ -700,49 +694,48 @@ onMounted(() => {
                   </p>
                 </div>
               </div>
-              <div class="flex flex-col items-end gap-1">
-                <UiSwitch
-                  :model-value="profile.enabled"
-                  :disabled="togglingProfileIds.has(profile.id)"
-                  :label="profile.enabled ? t('停用分组') : t('启用分组')"
-                  @update:model-value="(val) => toggleEnabled(profile, Boolean(val))"
-                />
-                <span
-                  class="text-[10.5px] font-medium leading-none"
-                  :class="profile.enabled ? 'text-ok' : 'text-ink-3'"
-                >
-                  {{ profile.enabled ? t("已启用") : t("已停用") }}
-                </span>
-              </div>
+              <UiSwitch
+                class="mt-0.5 shrink-0"
+                :model-value="profile.enabled"
+                :disabled="togglingProfileIds.has(profile.id)"
+                :label="profile.enabled ? t('停用分组') : t('启用分组')"
+                @update:model-value="(val) => toggleEnabled(profile, Boolean(val))"
+              />
             </div>
 
             <p v-if="profile.description" class="mt-2 truncate text-[11.5px] text-ink-2" :title="profile.description">
               {{ profile.description }}
             </p>
-            <div v-if="profileTraffic(profile)" class="st-agg-traffic mt-2.5">
-              <div class="flex items-center justify-between gap-2 text-[11px] text-ink-2">
-                <span class="mono">
+            <div
+              class="st-agg-traffic mt-2.5"
+              :title="profileTraffic(profile) ? t('按关联源合计') : t('未上报流量信息')"
+            >
+              <div class="st-agg-traffic__head">
+                <span v-if="profileTraffic(profile)" class="mono">
                   {{ formatBytes(profileTraffic(profile)?.used ?? 0) }} /
                   {{ formatBytes(profileTraffic(profile)?.total ?? 0) }}
                 </span>
-                <span>{{ t("剩余 {size}", { size: formatBytes(profileTraffic(profile)?.remaining ?? 0) }) }}</span>
+                <span v-else class="st-agg-traffic__idle">{{ t("未上报流量信息") }}</span>
+                <span class="st-agg-traffic__tail">
+                  <span v-if="profileTraffic(profile)">
+                    {{ t("剩余 {size}", { size: formatBytes(profileTraffic(profile)?.remaining ?? 0) }) }}
+                  </span>
+                  <el-tag
+                    v-if="profileExpirePill(profile)"
+                    class="st-pill st-pill--compact"
+                    :class="profileExpirePill(profile)?.className"
+                    :title="profileExpirePill(profile)?.title"
+                  >
+                    {{ profileExpirePill(profile)?.label }}
+                  </el-tag>
+                </span>
               </div>
-              <div class="st-agg-traffic-bar">
+              <div class="st-agg-traffic-bar" :class="{ 'is-idle': !profileTraffic(profile) }">
                 <span
+                  v-if="profileTraffic(profile)"
                   :style="{ width: `${profileTraffic(profile)?.percent ?? 0}%` }"
                   :class="trafficTone(profileTraffic(profile)?.percent ?? 0)"
                 />
-              </div>
-              <div class="mt-1.5 flex flex-wrap items-center gap-1.5">
-                <el-tag
-                  v-if="profileExpirePill(profile)"
-                  class="st-pill st-pill--compact"
-                  :class="profileExpirePill(profile)?.className"
-                  :title="profileExpirePill(profile)?.title"
-                >
-                  {{ profileExpirePill(profile)?.label }}
-                </el-tag>
-                <span class="text-[10.5px] text-ink-3">{{ t("按关联源合计") }}</span>
               </div>
             </div>
 
@@ -761,23 +754,19 @@ onMounted(() => {
               </button>
               <div class="flex flex-wrap items-center gap-1">
                 <el-tag v-if="profile.prefixSourceName" class="st-pill st-pill--compact">{{ t("前缀") }}</el-tag>
-                <el-tag v-if="profile.dedupNodes" class="st-pill st-pill--compact st-pill--accent">{{ t("去重") }}</el-tag>
+                <el-tag v-if="profile.dedupNodes" class="st-pill st-pill--compact">{{ t("去重") }}</el-tag>
                 <el-tag v-if="nodeSortLabel(profile.nodeSort)" class="st-pill st-pill--compact">{{ nodeSortLabel(profile.nodeSort) }}</el-tag>
-                <template v-if="profile.ruleConfigUrl">
-                  <el-tag class="st-pill st-pill--compact st-pill--accent" :title="internalRuleId(profile.ruleConfigUrl) ? ruleDisplayLabel(profile.ruleConfigUrl) : profile.ruleConfigUrl">
-                    {{ ruleDisplayLabel(profile.ruleConfigUrl) }}
-                  </el-tag>
-                  <span
-                    v-for="tag in ruleTagsForUrl(profile.ruleConfigUrl)"
-                    :key="tag.text"
-                    class="st-rule-tag"
-                    :style="tagStyle(tag.color)"
-                  >
-                    {{ tag.text }}
-                  </span>
-                </template>
               </div>
             </div>
+
+            <p
+              v-if="profile.ruleConfigUrl"
+              class="st-agg-rule-line"
+              :title="ruleDisplayLabel(profile.ruleConfigUrl) || profile.ruleConfigUrl"
+            >
+              <FileCode2 class="h-3 w-3 shrink-0" aria-hidden="true" />
+              <span class="truncate">{{ ruleDisplayLabel(profile.ruleConfigUrl) }}</span>
+            </p>
 
             <!-- Compact source composition -->
             <div class="mt-2.5 flex flex-wrap items-center gap-1.5">
@@ -801,34 +790,36 @@ onMounted(() => {
               <span v-if="profile.sourceIds.length === 0" class="text-[11px] text-warn">{{ t("未选订阅源") }}</span>
             </div>
 
-            <!-- Minimal quick-copy bar (only when enabled and public base URL is configured) -->
-            <div v-if="normalizedBaseUrl && profile.enabled" class="st-agg-link-bar mt-3">
-              <span class="st-agg-auto-badge">
-                {{ profile.ruleConfigUrl && publicConvertEnabled ? t("规则转换") : t("自动识别") }}
-              </span>
-              <code class="mono min-w-0 flex-1 truncate text-[11.5px] text-ink-2" :title="quickProfileUrl(profile)">
-                {{ quickProfileUrl(profile) }}
-              </code>
-              <button
-                type="button"
-                class="st-agg-copy-btn"
-                :class="{ 'is-copied': isCopied(`agg-quick:${profile.id}`) }"
-                :title="isCopied(`agg-quick:${profile.id}`) ? t('已复制') : t('复制')"
-                :aria-label="isCopied(`agg-quick:${profile.id}`) ? t('已复制') : t('复制')"
-                @click="copyQuickLink(profile)"
-              >
-                <Check v-if="isCopied(`agg-quick:${profile.id}`)" class="h-3.5 w-3.5" />
-                <Copy v-else class="h-3.5 w-3.5" />
-              </button>
+            <!-- Bottom-pinned quick-copy bar -->
+            <div v-if="normalizedBaseUrl" class="mt-auto pt-3">
+              <div v-if="profile.enabled" class="st-agg-link-bar">
+                <span class="st-agg-auto-badge">
+                  {{ profile.ruleConfigUrl && publicConvertEnabled ? t("规则转换") : t("自动识别") }}
+                </span>
+                <code class="mono min-w-0 flex-1 truncate text-[11.5px] text-ink-2" :title="quickProfileUrl(profile)">
+                  {{ quickProfileUrl(profile) }}
+                </code>
+                <button
+                  type="button"
+                  class="st-agg-copy-btn"
+                  :class="{ 'is-copied': isCopied(`agg-quick:${profile.id}`) }"
+                  :title="isCopied(`agg-quick:${profile.id}`) ? t('已复制') : t('复制')"
+                  :aria-label="isCopied(`agg-quick:${profile.id}`) ? t('已复制') : t('复制')"
+                  @click="copyQuickLink(profile)"
+                >
+                  <Check v-if="isCopied(`agg-quick:${profile.id}`)" class="h-3.5 w-3.5" />
+                  <Copy v-else class="h-3.5 w-3.5" />
+                </button>
+              </div>
+              <p v-else class="st-agg-paused">
+                {{ t("分组已停用，启用后恢复订阅访问") }}
+              </p>
             </div>
-            <p v-else-if="normalizedBaseUrl && !profile.enabled" class="mt-3 text-[11.5px] text-ink-3">
-              {{ t("分组已停用，启用后恢复订阅访问") }}
-            </p>
           </div>
 
           <!-- Separated subtle footer -->
           <footer class="st-agg-card__foot">
-            <UiButton variant="primary" size="sm" @click="openExport(profile)">
+            <UiButton variant="soft" size="sm" @click="openExport(profile)">
               <Share2 class="h-3.5 w-3.5" />
               {{ t("导出订阅") }}
             </UiButton>
@@ -1082,15 +1073,75 @@ onMounted(() => {
 
 .st-agg-traffic {
   display: grid;
-  gap: 4px;
+  gap: 5px;
+  min-width: 0;
+}
+
+.st-agg-traffic__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+  color: var(--st-ink-2);
+  font-size: 11px;
+  line-height: 1.35;
+}
+
+.st-agg-traffic__head > .mono {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.st-agg-traffic__idle {
+  color: var(--st-ink-3);
+}
+
+.st-agg-traffic__tail {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  color: var(--st-ink-3);
 }
 
 .st-agg-traffic-bar {
   position: relative;
-  height: 4px;
+  height: 5px;
   overflow: hidden;
   border-radius: 999px;
   background: var(--st-bg-soft);
+}
+
+.st-agg-traffic-bar.is-idle {
+  background: color-mix(in srgb, var(--st-line-2) 45%, var(--st-bg));
+}
+
+.st-agg-paused {
+  display: flex;
+  align-items: center;
+  min-height: 42px;
+  color: var(--st-ink-3);
+  font-size: 11.5px;
+}
+
+@media (max-width: 639px) {
+  .st-agg-paused {
+    min-height: 48px;
+  }
+}
+
+.st-agg-rule-line {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  margin-top: 6px;
+  color: var(--st-ink-3);
+  font-size: 11px;
+  line-height: 1.4;
 }
 
 .st-agg-traffic-bar > span {
@@ -1113,6 +1164,16 @@ onMounted(() => {
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
+  min-width: 0;
+}
+
+.st-agg-toolbar > * {
+  min-width: 0;
+}
+
+.st-agg-search {
+  flex: 1 1 220px;
+  min-width: 0;
 }
 .st-agg-base-pill {
   display: inline-flex;
@@ -1143,11 +1204,8 @@ onMounted(() => {
   position: relative;
   display: flex;
   flex-direction: column;
+  min-width: 0;
   overflow: hidden;
-  border-top: 2px solid var(--st-line-2);
-}
-.st-agg-card.is-enabled {
-  border-top-color: var(--st-violet);
 }
 .st-agg-card.is-disabled {
   opacity: 0.72;
