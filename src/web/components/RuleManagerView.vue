@@ -1732,21 +1732,20 @@ onBeforeUnmount(() => {
                   {{ t("发布") }}
                 </UiButton>
                 <el-dropdown
+                  class="sg-rule-more-dropdown"
                   trigger="click"
                   placement="bottom-end"
                   :popper-options="{ modifiers: [{ name: 'offset', options: { offset: [0, POPUP_OFFSET] } }] }"
                   @command="handleRuleCommand($event, rule)"
                 >
-                  <UiButton
-                    type="button"
-                    variant="quiet"
-                    size="sm"
+                  <el-button
+                    text
+                    class="st-el-icon-btn sg-rule-more-btn"
                     :title="t('更多操作')"
                     :aria-label="t('更多操作')"
                   >
-                    <MoreHorizontal class="h-3.5 w-3.5" />
-                    {{ t("更多") }}
-                  </UiButton>
+                    <MoreHorizontal class="h-4 w-4" />
+                  </el-button>
                   <template #dropdown>
                     <el-dropdown-menu>
                       <el-dropdown-item command="readonly">
@@ -2326,9 +2325,25 @@ onBeforeUnmount(() => {
   align-items: center;
   align-self: center;
   justify-content: flex-end;
-  gap: 6px;
-  padding-left: 16px;
-  border-left: 1px solid var(--st-line);
+  gap: 8px;
+}
+
+.sg-rule-more-btn {
+  width: 32px;
+  height: 32px;
+  flex: none;
+  border: 1px solid var(--st-line);
+  border-radius: 8px;
+  background: var(--st-bg);
+  color: var(--st-ink-2);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .sg-rule-more-btn:hover {
+    border-color: var(--st-line-2);
+    background: var(--st-bg-soft);
+    color: var(--st-ink);
+  }
 }
 
 .sg-mobile-tabs {
@@ -3041,10 +3056,13 @@ onBeforeUnmount(() => {
     align-self: auto;
     align-items: center;
     justify-content: flex-start;
-    gap: 6px;
-    padding: 10px 0 0;
-    border-top: 1px dashed var(--st-line);
-    border-left: 0;
+    gap: 8px;
+    padding: 11px 0 0;
+    border-top: 1px solid var(--st-line);
+  }
+
+  .sg-rule-more-dropdown {
+    margin-left: auto;
   }
 
   .sg-rule-actions :deep(.el-button) {
@@ -3093,6 +3111,11 @@ onBeforeUnmount(() => {
 
   .sg-rule-actions :deep(.el-button:first-child) {
     flex: 1 1 auto;
+  }
+
+  .sg-rule-more-btn {
+    width: 36px;
+    height: 36px;
   }
 
   .sg-lib-tabs-row {
