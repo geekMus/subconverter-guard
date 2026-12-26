@@ -234,11 +234,7 @@ const toleranceValue = computed<string>({
 });
 
 function addAlias() {
-  const nextIndex = props.modelValue.regionAliases.length;
   props.modelValue.regionAliases.push({ token: "", iso2: "" } as RegionAliasRule);
-  void nextTick(() => {
-    aliasTokenRefs.get(nextIndex)?.focus?.();
-  });
 }
 
 function removeAlias(index: number) {
@@ -526,9 +522,9 @@ function removeAlias(index: number) {
           <label class="st-label">{{ t("容差（毫秒）") }}</label>
           <el-input v-model="toleranceValue" :disabled="disabled" class="mono" :aria-label="t('容差（毫秒）')" @blur="emit('validate')" />
         </div>
-        <div v-else-if="modelValue.regionGroupTemplate.type !== 'select'">
-          <label class="st-label">{{ t("超时（毫秒）") }}</label>
-          <el-input v-model="timeoutValue" :disabled="disabled" class="mono" :aria-label="t('超时（毫秒）')" @blur="emit('validate')" />
+        <div v-if="modelValue.regionGroupTemplate.type !== 'select'">
+          <label class="st-label">{{ t("测速超时（秒）") }}</label>
+          <el-input v-model="timeoutValue" :disabled="disabled" class="mono" :aria-label="t('测速超时（秒）')" placeholder="5" @blur="emit('validate')" />
         </div>
       </div>
       </UiCollapse>

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import { tagStyle } from "@shared/remoteConfig";
+import { internalRuleId, sameRuleConfigUrl, tagStyle } from "@shared/remoteConfig";
 import type { RemoteConfigItem, RemoteConfigTag } from "@shared/types";
 import { t } from "@shared/i18n";
 
@@ -50,11 +50,28 @@ const tagMap = computed(() => {
 const customValue = computed(() => {
   const value = props.modelValue.trim();
   if (!value) return "";
-  return props.items.some((item) => item.url === value) ? "" : value;
+  return props.items.some((item) => sameRuleConfigUrl(item.url, value)) ? "" : value;
 });
 
+function displayLabelForValue(value: string): string {
+  const id = internalRuleId(value);
+  return id ? t("内部规则引用 · {id}", { id }) : value;
+}
+
 function tagsFor(url: string): RemoteConfigTag[] {
-  return tagMap.value.get((url ?? "").trim()) ?? [];
+  const trimmed = (url ?? "").trim();
+  if (!trimmed) return [];
+  const exact = tagMap.value.get(trimmed);
+  if (exact) return exact;
+  const matched = props.items.find((item) => sameRuleConfigUrl(item.url, trimmed));
+  return matched?.tags ?? [];
+}
+
+function selectedValueModel(value: string): string {
+  const trimmed = (value ?? "").trim();
+  if (!trimmed) return "";
+  const matched = props.items.find((item) => sameRuleConfigUrl(item.url, trimmed));
+  return matched ? matched.url : value;
 }
 
 function onUpdate(value: string | number | boolean) {
@@ -64,7 +81,7 @@ function onUpdate(value: string | number | boolean) {
 
 <template>
   <el-select
-    :model-value="modelValue"
+    :model-value="selectedValueModel(modelValue)"
     class="st-rule-select"
     popper-class="st-rule-popper"
     fit-input-width
@@ -91,9 +108,9 @@ function onUpdate(value: string | number | boolean) {
         </span>
       </span>
     </template>
-    <el-option v-if="customValue" :label="customValue" :value="customValue">
+    <el-option v-if="customValue" :label="displayLabelForValue(customValue)" :value="customValue">
       <span class="st-rule-option">
-        <span class="st-rule-option__label mono">{{ customValue }}</span>
+        <span class="st-rule-option__label" :class="{ mono: !internalRuleId(customValue) }">{{ displayLabelForValue(customValue) }}</span>
         <span class="st-rule-tag st-rule-tag--plain">{{ t("自定义规则") }}</span>
       </span>
     </el-option>

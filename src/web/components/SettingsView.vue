@@ -370,6 +370,7 @@ onMounted(() => {
                     v-model="form.autoBanDurationMin"
                     :aria-label="t('封禁时长（分钟）')"
                     :min="1"
+                    :max="31536000"
                     :disabled="!form.rateLimitEnabled || !form.autoBanEnabled"
                     class="st-el-number mono"
                     :class="{ 'st-field-invalid': Boolean(fieldErrors.autoBanDurationMin) }"

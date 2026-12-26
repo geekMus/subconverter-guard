@@ -31,7 +31,7 @@ import {
   SelectViewport,
 } from "reka-ui";
 import { CalendarDays, Check, ChevronDown, ChevronLeft, ChevronRight, X } from "lucide-vue-next";
-import { computed, ref } from "vue";
+import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { formatFullTime } from "../../format";
 import { POPUP_OFFSET } from "../../popupOffset";
 
@@ -53,6 +53,28 @@ const open = ref(false);
 const draftDate = ref<CalendarDate>(today(getLocalTimeZone()));
 const draftHour = ref(0);
 const draftMinute = ref(0);
+
+function onCaptureEscape(event: KeyboardEvent): void {
+  if (event.key !== "Escape" || !open.value) return;
+  event.preventDefault();
+  event.stopPropagation();
+  open.value = false;
+}
+
+watch(open, (isOpen) => {
+  if (typeof document === "undefined") return;
+  if (isOpen) {
+    document.addEventListener("keydown", onCaptureEscape, true);
+  } else {
+    document.removeEventListener("keydown", onCaptureEscape, true);
+  }
+});
+
+onBeforeUnmount(() => {
+  if (typeof document !== "undefined") {
+    document.removeEventListener("keydown", onCaptureEscape, true);
+  }
+});
 
 const hours = Array.from({ length: 24 }, (_value, index) => index);
 const minutes = Array.from({ length: 60 }, (_value, index) => index);

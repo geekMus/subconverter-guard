@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { isCustomProtocolUrl, watchClientImportFallback } from "@shared/clientImport";
 import { t } from "@shared/i18n";
-import { isInternalRuleUrl } from "@shared/remoteConfig";
+import { isInternalRuleUrl, sameRuleConfigUrl } from "@shared/remoteConfig";
 import type { AggOutputFormat, AggProfileView, RemoteConfigItem } from "@shared/types";
 import {
   Check,
@@ -90,15 +90,15 @@ const ruleError = computed(() => {
   if (!raw) return t("请选择分流规则");
   if (/\s/.test(raw)) return t("规则链接不能包含空白字符");
   if (isInternalRuleUrl(raw)) return "";
-  if (
-    raw.startsWith("http://") ||
-    raw.startsWith("https://") ||
-    raw.startsWith("/__sg/rules/") ||
-    raw.startsWith("/rules/")
-  ) {
-    return "";
+  try {
+    const parsed = new URL(raw);
+    if ((parsed.protocol === "http:" || parsed.protocol === "https:") && parsed.hostname) {
+      return "";
+    }
+  } catch {
+    // fall through to validation error
   }
-  return t("规则链接需以 http://、https:// 或 /__sg/rules/ 开头");
+  return t("请选择分流规则，或输入有效的 http(s) 规则地址");
 });
 
 const hasRule = computed(() => Boolean(selectedRule.value.trim()) && !ruleError.value);
@@ -113,7 +113,7 @@ const activePath = computed(() => {
   if (props.publicConvertEnabled) {
     const defaultRule = (p.ruleConfigUrl ?? "").trim();
     const chosenRule = hasRule.value ? selectedRule.value.trim() : "";
-    if (chosenRule && chosenRule !== defaultRule) {
+    if (chosenRule && !sameRuleConfigUrl(chosenRule, defaultRule)) {
       params.push(["config", chosenRule]);
     } else if (!chosenRule && defaultRule) {
       params.push(["raw", "1"]);
@@ -286,7 +286,7 @@ function goConfigureBaseUrl() {
           <div class="flex items-center justify-between gap-2">
             <p class="st-exp-label">{{ t("分流规则") }}</p>
             <span
-              v-if="profile.ruleConfigUrl && selectedRule.trim() === profile.ruleConfigUrl.trim()"
+              v-if="profile.ruleConfigUrl && sameRuleConfigUrl(selectedRule, profile.ruleConfigUrl)"
               class="text-[11px] text-ink-3"
             >
               {{ t("已沿用分组默认规则") }}
@@ -311,17 +311,22 @@ function goConfigureBaseUrl() {
               <span class="text-xs font-semibold text-ink">{{ t("订阅链接") }}</span>
               <span class="st-exp-badge">{{ outputBadgeLabel }}</span>
             </div>
-            <span class="inline-flex items-center gap-1.5 text-[11px] text-ok">
+            <span v-if="displayUrl" class="inline-flex items-center gap-1.5 text-[11px] text-ok">
               <span class="h-1.5 w-1.5 rounded-full bg-ok" aria-hidden="true" />
               {{ t("已就绪 · 可直接导入") }}
             </span>
+            <span v-else class="inline-flex items-center gap-1.5 text-[11px] text-warn">
+              <span class="h-1.5 w-1.5 rounded-full bg-warn" aria-hidden="true" />
+              {{ t("待完善分流规则") }}
+            </span>
           </div>
           <div class="st-exp-output-row">
-            <output class="mono st-exp-output-value">{{ displayUrl }}</output>
+            <output class="mono st-exp-output-value">{{ displayUrl || "—" }}</output>
             <UiButton
               variant="primary"
               size="sm"
               class="shrink-0"
+              :disabled="!displayUrl"
               @click="copyText(displayUrl, 'exp:active', t('已复制订阅链接'))"
             >
               <Check v-if="isCopied('exp:active')" class="h-3.5 w-3.5" />

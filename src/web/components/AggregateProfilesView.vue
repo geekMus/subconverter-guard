@@ -24,7 +24,7 @@ import {
   Trash2,
 } from "lucide-vue-next";
 import { computed, onMounted, reactive, ref } from "vue";
-import { tagStyle } from "@shared/remoteConfig";
+import { internalRuleId, sameRuleConfigUrl, tagStyle } from "@shared/remoteConfig";
 import { api } from "../api";
 import { copyToClipboard } from "../clipboard";
 import { formatBytes, formatFullTime } from "../format";
@@ -137,16 +137,11 @@ const sortOptions = computed(() => [
   { value: "name", label: t("按名称排序") },
 ]);
 
-const ruleTagMap = computed(() => {
-  const map = new Map<string, RemoteConfigTag[]>();
-  for (const item of remoteConfigs.value) {
-    if (item.tags?.length) map.set(item.url, item.tags);
-  }
-  return map;
-});
-
 function ruleTagsForUrl(url: string): RemoteConfigTag[] {
-  return ruleTagMap.value.get(url.trim()) ?? [];
+  const trimmed = url.trim();
+  if (!trimmed) return [];
+  const matched = remoteConfigs.value.find((item) => sameRuleConfigUrl(item.url, trimmed));
+  return matched?.tags ?? [];
 }
 
 const filteredProfiles = computed(() => {
@@ -222,8 +217,11 @@ async function load(silent = false) {
 function ruleDisplayLabel(url: string): string {
   const trimmed = url.trim();
   if (!trimmed) return "";
-  const matched = remoteConfigs.value.find((item) => item.url === trimmed);
-  return matched ? matched.label : t("自定义规则");
+  const matched = remoteConfigs.value.find((item) => sameRuleConfigUrl(item.url, trimmed));
+  if (matched) return matched.label;
+  const id = internalRuleId(trimmed);
+  if (id) return t("内部规则引用 · {id}", { id });
+  return t("自定义规则");
 }
 
 function profileTraffic(profile: AggProfileView): {
@@ -766,7 +764,7 @@ onMounted(() => {
                 <el-tag v-if="profile.dedupNodes" class="st-pill st-pill--compact st-pill--accent">{{ t("去重") }}</el-tag>
                 <el-tag v-if="nodeSortLabel(profile.nodeSort)" class="st-pill st-pill--compact">{{ nodeSortLabel(profile.nodeSort) }}</el-tag>
                 <template v-if="profile.ruleConfigUrl">
-                  <el-tag class="st-pill st-pill--compact st-pill--accent" :title="profile.ruleConfigUrl">
+                  <el-tag class="st-pill st-pill--compact st-pill--accent" :title="internalRuleId(profile.ruleConfigUrl) ? ruleDisplayLabel(profile.ruleConfigUrl) : profile.ruleConfigUrl">
                     {{ ruleDisplayLabel(profile.ruleConfigUrl) }}
                   </el-tag>
                   <span

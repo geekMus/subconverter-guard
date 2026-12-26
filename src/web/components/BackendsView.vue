@@ -602,7 +602,7 @@ async function loadConverters() {
       const firstUnlinked = available.find(
         (inst) => inst.backendId == null || !backends.value.some((b) => b.id === inst.backendId),
       );
-      modal.converterId = (firstUnlinked ?? res.items[0])?.id ?? null;
+      modal.converterId = (firstUnlinked ?? available[0])?.id ?? null;
     }
   } catch (err) {
     convertersError.value = err instanceof Error ? err.message : t("读取转换器实例失败");
@@ -1572,7 +1572,7 @@ async function confirmDelete() {
               "
               class="mono"
             />
-            <div v-if="modal.mode === 'edit' && modal.hasToken" class="mt-2 flex items-center justify-between gap-2">
+            <div v-if="modal.mode === 'edit' && modal.hasToken && !modal.isManaged" class="mt-2 flex items-center justify-between gap-2">
               <p class="st-hint !mt-0">{{ t("Token 只保存在服务端，不会明文显示") }}</p>
               <UiButton @click="modal.clearToken = !modal.clearToken" variant="ghost" size="sm" class="h-7 px-2 text-[0.72rem]">
                 {{ modal.clearToken ? t("取消清除") : t("清除已保存 Token") }}

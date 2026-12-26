@@ -88,30 +88,74 @@ export function tagStyle(color: string): { backgroundColor: string; color: strin
 
 const INTERNAL_RULE_HOST = "rules.subgate.invalid";
 
-/// 从地址中提取内部规则 id（支持哨兵域名与相对路由）。
+function extractPathFromRuleUrl(raw: string): { path: string; isSentinelHost: boolean; hasOrigin: boolean } {
+  if (/^https?:\/\//i.test(raw)) {
+    try {
+      const parsed = new URL(raw);
+      return {
+        path: parsed.pathname,
+        isSentinelHost: parsed.hostname.toLowerCase() === INTERNAL_RULE_HOST,
+        hasOrigin: true,
+      };
+    } catch {
+      return { path: raw.split(/[?#]/)[0] ?? "", isSentinelHost: false, hasOrigin: false };
+    }
+  }
+  return { path: raw.split(/[?#]/)[0] ?? "", isSentinelHost: false, hasOrigin: false };
+}
+
+/// 从地址中提取内部规则 id（支持任意 origin 的 `/__sg/rules/<id>.ini`、哨兵域名与相对路由）。
 export function internalRuleId(url: string): string | null {
   const raw = (url ?? "").trim();
   if (!raw) return null;
-  const origin = `https://${INTERNAL_RULE_HOST}`;
-  const withoutOrigin = raw.startsWith(origin) ? raw.slice(origin.length) : raw;
-  const path = withoutOrigin.split(/[?#]/)[0] ?? "";
-  const match = /^\/(?:__sg\/)?rules\/([A-Za-z0-9._-]+)\.ini$/.exec(path);
-  return match ? match[1]! : null;
+  const { path, isSentinelHost, hasOrigin } = extractPathFromRuleUrl(raw);
+  const sgMatch = /^\/__sg\/rules\/([A-Za-z0-9._-]+)\.ini$/i.exec(path);
+  if (sgMatch) return sgMatch[1]!;
+  if (!hasOrigin || isSentinelHost) {
+    const legacyMatch = /^\/rules\/([A-Za-z0-9._-]+)\.ini$/i.exec(path);
+    if (legacyMatch) return legacyMatch[1]!;
+  }
+  return null;
 }
 
-/// 内部规则引用（相对路由或哨兵域名）无需按 http(s) 地址校验。
+/// 判断两个规则地址是否指向同一条规则（支持内部规则的不同 URL 形态比较）。
+export function sameRuleConfigUrl(a: string, b: string): boolean {
+  const left = (a ?? "").trim();
+  const right = (b ?? "").trim();
+  if (!left || !right) return left === right;
+  if (left === right) return true;
+  const leftId = internalRuleId(left);
+  const rightId = internalRuleId(right);
+  return leftId !== null && leftId === rightId;
+}
+
+/// 内部规则引用（相对路由、哨兵域名或带本站 origin 的 `/__sg/rules/`）无需按 http(s) 地址校验。
 export function isInternalRuleUrl(url: string): boolean {
   return internalRuleId(url) !== null;
 }
 
-/// 展示用地址：把内部规则的 config/url 参数替换成 rule:<id>，避免暴露哨兵域名。
+function splitUrlQueryAndHash(raw: string): { base: string; query: string; hash: string } {
+  const hashIdx = raw.indexOf("#");
+  const withoutHash = hashIdx >= 0 ? raw.slice(0, hashIdx) : raw;
+  const hash = hashIdx >= 0 ? raw.slice(hashIdx) : "";
+  const qIdx = withoutHash.indexOf("?");
+  if (qIdx < 0) return { base: withoutHash, query: "", hash };
+  return {
+    base: withoutHash.slice(0, qIdx),
+    query: withoutHash.slice(qIdx + 1),
+    hash,
+  };
+}
+
+/// 展示用地址：把内部规则的 config/url 参数替换成 rule:<id>，避免暴露内部路径与哨兵域名；保留二次 `?` 与 `#fragment`。
 export function ruleAwareDisplayUrl(url: string): string {
   const raw = (url ?? "").trim();
   if (!raw) return raw;
-  const directId = internalRuleId(raw);
-  if (directId && !raw.includes("?") && !raw.includes("&")) return `rule:${directId}`;
-  const [base, query] = raw.split("?", 2);
-  if (!query) return raw;
+  const { base, query, hash } = splitUrlQueryAndHash(raw);
+  if (!query) {
+    const directId = internalRuleId(raw);
+    return directId ? `rule:${directId}${hash}` : raw;
+  }
   const kept = query.split("&").map((pair) => {
     const index = pair.indexOf("=");
     const key = index >= 0 ? pair.slice(0, index) : pair;
@@ -123,9 +167,11 @@ export function ruleAwareDisplayUrl(url: string): string {
       // keep the raw value when it is not valid percent-encoding
     }
     const id = internalRuleId(value);
-    return id ? `${key}=rule:${id}` : pair;
+    if (id) return `${key}=rule:${id}`;
+    if (/\/__sg\/f\//i.test(value)) return `${key}=internal:callback`;
+    return pair;
   });
-  return kept.length > 0 ? `${base}?${kept.join("&")}` : (base ?? raw);
+  return kept.length > 0 ? `${base}?${kept.join("&")}${hash}` : `${base}${hash}`;
 }
 
 export function copyRemoteConfigTags(tags?: RemoteConfigTag[]): RemoteConfigTag[] {

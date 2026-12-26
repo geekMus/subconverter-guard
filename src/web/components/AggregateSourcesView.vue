@@ -390,7 +390,7 @@ async function submitForm() {
         : t("订阅源「{name}」已添加，正在后台抓取", { name: saved.name }),
       "ok",
     );
-    if (shouldTriggerFetch && saved.enabled) {
+    if (shouldTriggerFetch && saved.enabled && !saved.pauseRefresh) {
       void refreshOne(saved, false);
     }
   } catch (err) {

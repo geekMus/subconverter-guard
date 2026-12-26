@@ -29,7 +29,9 @@ export interface ParsedBulkResult {
 export type RuleDiffRevertTarget =
   | { type: "name" }
   | { type: "entry"; entryId: string }
+  | { type: "entryOrder" }
   | { type: "group"; groupName: string }
+  | { type: "groupOrder" }
   | { type: "extraRules" }
   | { type: "profile" };
 
@@ -49,8 +51,9 @@ export interface RuleDiffSummary {
 }
 
 export interface RuleForkPayload {
-  kind: "rule" | "remote" | "manual";
+  kind: "rule" | "builtin" | "remote" | "manual";
   ruleId?: string;
+  builtinId?: string;
   url?: string;
   content?: string;
   name?: string;
@@ -442,6 +445,23 @@ function sameGroup(a: RuleGroupSpec, b: RuleGroupSpec): boolean {
   );
 }
 
+export function serializeGroupRaw(group: RuleGroupSpec): string {
+  const name = (group.name ?? "").trim();
+  const kind = (group.kind ?? "").trim();
+  if (!name || !kind) return "";
+  if (kind.toLowerCase() === "select") {
+    const members = (group.members ?? []).map((m) => m.trim()).filter(Boolean);
+    return [name, "select", ...members].join("`");
+  }
+  const pattern = (group.members?.[0] ?? "").trim() || ".*";
+  const testUrl = (group.testUrl ?? "").trim() || "http://www.gstatic.com/generate_204";
+  const interval = group.interval != null && group.interval > 0 ? Math.round(group.interval) : 300;
+  const timeout = group.timeout != null && group.timeout > 0 ? String(Math.round(group.timeout)) : "";
+  const tolerance = group.tolerance != null && group.tolerance >= 0 ? String(Math.round(group.tolerance)) : "";
+  const timing = tolerance !== "" ? `${interval},${timeout},${tolerance}` : timeout !== "" ? `${interval},${timeout}` : String(interval);
+  return `${name}\`${kind}\`${pattern}\`${testUrl}\`${timing}`;
+}
+
 export function computeRuleDiff(
   base: RuleDraftSnapshot | null,
   current: RuleDraftSnapshot,
@@ -501,6 +521,18 @@ export function computeRuleDiff(
     }
   }
 
+  const baseOrder = base.spec.entries.filter((e) => currEntries.has(e.id)).map((e) => e.id);
+  const currOrder = current.spec.entries.filter((e) => baseEntries.has(e.id)).map((e) => e.id);
+  if (baseOrder.length > 1 && baseOrder.some((id, idx) => currOrder[idx] !== id)) {
+    items.push({
+      kind: "modified",
+      section: "entry",
+      label: t("规则顺序"),
+      detail: t("已调整规则条目顺序"),
+      revertTarget: { type: "entryOrder" },
+    });
+  }
+
   const baseGroups = new Map(base.spec.groups.map((g) => [g.name, g]));
   const currGroups = new Map(current.spec.groups.map((g) => [g.name, g]));
 
@@ -534,6 +566,18 @@ export function computeRuleDiff(
         revertTarget: { type: "group", groupName: prev.name },
       });
     }
+  }
+
+  const baseGroupOrder = base.spec.groups.filter((g) => currGroups.has(g.name)).map((g) => g.name);
+  const currGroupOrder = current.spec.groups.filter((g) => baseGroups.has(g.name)).map((g) => g.name);
+  if (baseGroupOrder.length > 1 && baseGroupOrder.some((name, idx) => currGroupOrder[idx] !== name)) {
+    items.push({
+      kind: "modified",
+      section: "group",
+      label: t("策略组顺序"),
+      detail: t("已调整策略组顺序"),
+      revertTarget: { type: "groupOrder" },
+    });
   }
 
   if (!sameStringArray(base.profile.extraRules, current.profile.extraRules)) {
@@ -589,10 +633,13 @@ export function renameGroupInSpec(
       return member;
     });
     if (group.raw) {
-      group.raw = group.raw
-        .split("`")
-        .map((seg) => (seg.trim() === `[]${from}` ? `[]${to}` : seg))
+      const segs = group.raw.split("`");
+      if (segs[0]?.trim() === from) segs[0] = to;
+      group.raw = segs
+        .map((seg, idx) => (idx >= 2 && seg.trim() === `[]${from}` ? `[]${to}` : seg))
         .join("`");
+    } else {
+      group.raw = serializeGroupRaw(group);
     }
   }
   for (const entry of next.entries) {

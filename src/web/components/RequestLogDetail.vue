@@ -31,6 +31,8 @@ import {
   formatExpireUnix,
   formatLatencyMs,
   requestUrlOf,
+  sanitizeConfigUrl,
+  sanitizeLogUrl,
 } from "../format";
 import { ipGeoText } from "../ipGeo";
 
@@ -240,18 +242,18 @@ async function copyText(text: string, label = "", key = "") {
           </div>
         </div>
 
-        <div v-if="log.shortCode || log.resolvedUrl" class="log-field-block">
+        <div v-if="log.shortCode || (log.resolvedUrl && sanitizeLogUrl(log.resolvedUrl))" class="log-field-block">
           <span class="log-field-label">{{ t("对应转换链接") }}</span>
-          <div v-if="log.resolvedUrl" class="log-code-box log-code-box--action">
-            <code class="log-url-code">{{ log.resolvedUrl }}</code>
+          <div v-if="log.resolvedUrl && sanitizeLogUrl(log.resolvedUrl)" class="log-code-box log-code-box--action">
+            <code class="log-url-code">{{ sanitizeLogUrl(log.resolvedUrl) }}</code>
             <button
-              v-if="!isMaskedUrl(log.resolvedUrl)"
+              v-if="!isMaskedUrl(sanitizeLogUrl(log.resolvedUrl))"
               type="button"
               class="log-copy-btn"
               :class="{ 'is-copied': isCopied('resolved-url') }"
               :title="isCopied('resolved-url') ? t('已复制转换链接') : t('复制对应转换链接')"
               :aria-label="isCopied('resolved-url') ? t('已复制转换链接') : t('复制对应转换链接')"
-              @click="copyText(log.resolvedUrl, t('转换链接'), 'resolved-url')"
+              @click="copyText(sanitizeLogUrl(log.resolvedUrl), t('转换链接'), 'resolved-url')"
             >
               <Check v-if="isCopied('resolved-url')" class="h-3.5 w-3.5" />
               <Copy v-else class="h-3.5 w-3.5" />
@@ -427,21 +429,21 @@ async function copyText(text: string, label = "", key = "") {
       </div>
     </section>
 
-    <section v-if="log.configUrl" class="log-section">
+    <section v-if="sanitizeConfigUrl(log.configUrl)" class="log-section">
       <header class="log-section-head">
         <span class="log-section-icon log-tone--blue"><Settings2 class="h-3.5 w-3.5" /></span>
         <h3 class="log-section-title">{{ t("规则地址") }}</h3>
       </header>
       <div class="log-card log-code-card log-code-box--action">
-        <code class="log-url-code">{{ log.configUrl }}</code>
+        <code class="log-url-code">{{ sanitizeConfigUrl(log.configUrl) }}</code>
         <button
-          v-if="!isMaskedUrl(log.configUrl)"
+          v-if="!isMaskedUrl(sanitizeConfigUrl(log.configUrl))"
           type="button"
           class="log-copy-btn"
           :class="{ 'is-copied': isCopied('config-url') }"
           :title="isCopied('config-url') ? t('已复制规则地址') : t('复制规则地址')"
           :aria-label="isCopied('config-url') ? t('已复制规则地址') : t('复制规则地址')"
-          @click="copyText(log.configUrl, t('规则地址'), 'config-url')"
+          @click="copyText(sanitizeConfigUrl(log.configUrl), t('规则地址'), 'config-url')"
         >
           <Check v-if="isCopied('config-url')" class="h-3.5 w-3.5" />
           <Copy v-else class="h-3.5 w-3.5" />

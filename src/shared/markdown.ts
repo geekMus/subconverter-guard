@@ -15,8 +15,9 @@ const md = new MarkdownIt({
 });
 
 md.validateLink = (url: string): boolean => {
-  const value = url.trim().replace(/\s+/g, "");
-  return !/^(?:javascript|vbscript|data|file):/i.test(value);
+  const value = url.replace(/[\u0000-\u001f\u007f\s]+/g, "");
+  if (!value || value.startsWith("//")) return false;
+  return /^(?:https?:|mailto:|\/|#)/i.test(value);
 };
 
 type RendererRule = NonNullable<(typeof md.renderer.rules)["link_open"]>;

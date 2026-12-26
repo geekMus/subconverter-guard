@@ -551,6 +551,14 @@ function revertDiffItem(item: RuleDiffItem) {
     } else {
       draft.value.spec.entries[currIdx] = cloneData(base.spec.entries[baseIdx]!);
     }
+  } else if (target.type === "entryOrder") {
+    const currById = new Map(draft.value.spec.entries.map((e) => [e.id, e]));
+    const baseIds = new Set(base.spec.entries.map((e) => e.id));
+    const reordered = [
+      ...base.spec.entries.filter((e) => currById.has(e.id)).map((e) => currById.get(e.id)!),
+      ...draft.value.spec.entries.filter((e) => !baseIds.has(e.id)),
+    ];
+    draft.value.spec.entries = reordered;
   } else if (target.type === "group") {
     const baseIdx = base.spec.groups.findIndex((g) => g.name === target.groupName);
     const currIdx = draft.value.spec.groups.findIndex((g) => g.name === target.groupName);
@@ -563,6 +571,14 @@ function revertDiffItem(item: RuleDiffItem) {
     } else {
       draft.value.spec.groups[currIdx] = cloneData(base.spec.groups[baseIdx]!);
     }
+  } else if (target.type === "groupOrder") {
+    const currByName = new Map(draft.value.spec.groups.map((g) => [g.name, g]));
+    const baseNames = new Set(base.spec.groups.map((g) => g.name));
+    const reordered = [
+      ...base.spec.groups.filter((g) => currByName.has(g.name)).map((g) => currByName.get(g.name)!),
+      ...draft.value.spec.groups.filter((g) => !baseNames.has(g.name)),
+    ];
+    draft.value.spec.groups = reordered;
   } else if (target.type === "extraRules") {
     draft.value.profile.extraRules = [...base.profile.extraRules];
   } else if (target.type === "profile") {
@@ -622,6 +638,7 @@ async function handleIncomingFork(payload: RuleForkPayload) {
       kind: payload.kind,
       label: payload.name || "",
       url: payload.url || "",
+      builtinId: payload.builtinId,
       content: payload.content,
     });
     enterNewDraft(response);
@@ -1428,7 +1445,15 @@ watch(
 );
 
 function onKeydown(event: KeyboardEvent) {
-  if (view.value !== "workspace") return;
+  if (view.value !== "workspace" || !workspaceDirty.value) return;
+  if (
+    publishDialogOpen.value ||
+    publicDialogOpen.value ||
+    confirmOpen.value ||
+    groupRemovalOpen.value
+  ) {
+    return;
+  }
   const mod = event.ctrlKey || event.metaKey;
   if (!mod) return;
   if (event.key.toLowerCase() === "s") {

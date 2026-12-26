@@ -64,8 +64,11 @@ function stop() {
   }
 }
 
+let disposed = false;
+
 function schedule(seconds: number) {
   stop();
+  if (disposed) return;
   const safeSec = Math.max(seconds, 5);
   timer = window.setInterval(() => {
     void poll();
@@ -83,6 +86,7 @@ function handleVisibilityChange() {
 }
 
 onBeforeUnmount(() => {
+  disposed = true;
   document.removeEventListener("visibilitychange", handleVisibilityChange);
   stop();
 });
@@ -98,6 +102,7 @@ async function start() {
   pendingSession.value = null;
   try {
     const res = await api.starDeviceStart();
+    if (disposed) return;
     flow.value = {
       flowId: res.flowId,
       userCode: res.userCode,
@@ -124,6 +129,7 @@ async function poll() {
   polling = true;
   try {
     const res = await api.starDevicePoll(current.flowId);
+    if (disposed) return;
     if (res.state === "complete") {
       stop();
       flow.value = null;

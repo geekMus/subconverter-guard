@@ -116,6 +116,16 @@ async function inspectRemoteConfig(entry: { index: number; item: RemoteConfigIte
         name: entry.item.label || undefined,
       };
       inspectReport.value = await api.inspectRule({ ruleId: entry.item.dynamicRuleId });
+    } else if (entry.item.builtinId) {
+      lastInspectFork.value = {
+        kind: "builtin",
+        builtinId: entry.item.builtinId,
+        name: entry.item.label || undefined,
+      };
+      inspectReport.value = await api.inspectRule({
+        url: entry.item.url.trim(),
+        name: entry.item.label || undefined,
+      });
     } else {
       const url = entry.item.url.trim();
       if (!url) {
@@ -700,7 +710,14 @@ function remoteItemError(item: RemoteConfigItem): string {
   if (!url) return t("请填写规则地址");
   if (url.length > 1024) return t("规则地址不能超过 1024 个字符");
   if (/\s/.test(url)) return t("规则地址中不能包含空格");
-  if (!internalRuleId(url) && !isValidHttpUrl(url)) {
+  const isManaged = Boolean(item.builtinId || item.dynamicRuleId);
+  if (isManaged) {
+    if (!internalRuleId(url) && !isValidHttpUrl(url)) {
+      return t("规则地址需为有效的 http(s) 链接");
+    }
+  } else if (internalRuleId(url)) {
+    return t("该规则配置由规则管理托管，不能通过导入添加");
+  } else if (!isValidHttpUrl(url)) {
     return t("规则地址需为有效的 http(s) 链接");
   }
   const tags = item.tags ?? [];
@@ -1229,7 +1246,7 @@ function submitDynamicRulePick() {
     additions.push({
       group,
       label: rule.name,
-      url: rule.publicUrl,
+      url: `/__sg/rules/${rule.id}.ini`,
       tags: [],
       dynamicRuleId: rule.id,
     });
@@ -1621,14 +1638,24 @@ const exportSelected = ref<number[]>([]);
 const exportExpanded = ref<string[]>([]);
 const exportSelectedSet = computed(() => new Set(exportSelected.value));
 const exportTree = computed(() =>
-  allGroups.value.map((group) => ({ name: group.name, entries: group.entries })),
+  allGroups.value
+    .map((group) => ({
+      name: group.name,
+      entries: group.entries.filter(
+        (entry) => !entry.item.builtinId && !entry.item.dynamicRuleId && !internalRuleId(entry.item.url),
+      ),
+    }))
+    .filter((group) => group.entries.length > 0),
+);
+const exportableIndexes = computed(() =>
+  exportTree.value.flatMap((group) => group.entries.map((entry) => entry.index)),
 );
 const exportSelectedGroupCount = computed(() => {
   const selected = exportSelectedSet.value;
   return exportTree.value.filter((group) => group.entries.some((entry) => selected.has(entry.index))).length;
 });
 const exportSelectionState = computed<"none" | "partial" | "all">(() => {
-  const total = form.remoteConfigs.length;
+  const total = exportableIndexes.value.length;
   const selected = exportSelected.value.length;
   if (selected <= 0) return "none";
   if (total > 0 && selected >= total) return "all";
@@ -1640,16 +1667,16 @@ const exportSelectionStateLabel = computed(() => {
   return t("未选择");
 });
 const exportSelectionPercent = computed(() => {
-  const total = form.remoteConfigs.length;
+  const total = exportableIndexes.value.length;
   return total > 0 ? Math.min(100, Math.round((exportSelected.value.length / total) * 100)) : 0;
 });
 
 function openExportDialog() {
-  if (form.remoteConfigs.length === 0) {
+  if (exportableIndexes.value.length === 0) {
     emit("notify", t("暂无可导出的规则配置"), "err");
     return;
   }
-  exportSelected.value = form.remoteConfigs.map((_, index) => index);
+  exportSelected.value = [...exportableIndexes.value];
   exportExpanded.value = [];
   exportDialogOpen.value = true;
 }
@@ -1700,7 +1727,7 @@ function toggleExportItem(index: number, checked: boolean) {
 }
 
 function selectAllExport() {
-  exportSelected.value = form.remoteConfigs.map((_, index) => index);
+  exportSelected.value = [...exportableIndexes.value];
 }
 
 function clearExportSelection() {
@@ -1985,7 +2012,7 @@ const importPlan = computed<ImportPlan>(() => {
   for (const group of importGroups.value) {
     const dest = effectiveImportDestination(group);
     for (const item of group.items) {
-      if (item.builtinId || item.dynamicRuleId) {
+      if (item.builtinId || item.dynamicRuleId || internalRuleId(item.url)) {
         actions.set(item.key, "invalid");
         errors.set(item.key, t("该规则配置由规则管理托管，不能通过导入添加"));
         continue;
@@ -3096,11 +3123,22 @@ onMounted(() => {
         </div>
         <div>
           <label class="st-label st-label--required" for="remote-config-url">{{ t("规则地址") }}</label>
+          <div
+            v-if="configForm.builtinId || configForm.dynamicRuleId || internalRuleId(configForm.url)"
+            class="flex items-center rounded-field border border-line bg-soft px-3 py-2 text-xs text-ink-2"
+            :title="t('内部规则引用，不对外暴露地址')"
+          >
+            {{
+              t("内部规则引用 · {id}", {
+                id: internalRuleId(configForm.url) || configForm.dynamicRuleId || configForm.builtinId,
+              })
+            }}
+          </div>
           <el-input
+            v-else
             id="remote-config-url"
             v-model="configForm.url"
             maxlength="1024"
-            :disabled="Boolean(configForm.builtinId) || Boolean(configForm.dynamicRuleId)"
             placeholder="https://example.com/config.ini"
             autocomplete="off"
             spellcheck="false"
@@ -3415,7 +3453,14 @@ onMounted(() => {
                           <el-tag v-if="entry.item.isDefault || entry.index === defaultIndex" class="st-pill st-pill--compact">{{ t("默认") }}</el-tag>
                           <span v-for="(tag, tagIndex) in entry.item.tags ?? []" :key="tagIndex" class="st-rc-tag" :style="tagStyle(tag.color)">{{ tag.text }}</span>
                         </span>
-                        <span class="st-export-item-url mono" :title="entry.item.url">{{ entry.item.url }}</span>
+                        <span
+                          v-if="internalRuleId(entry.item.url)"
+                          class="st-export-item-url"
+                          :title="t('内部规则引用，不对外暴露地址')"
+                        >
+                          {{ t("内部规则引用 · {id}", { id: internalRuleId(entry.item.url) }) }}
+                        </span>
+                        <span v-else class="st-export-item-url mono" :title="entry.item.url">{{ entry.item.url }}</span>
                       </span>
                     </button>
                   </li>
@@ -3874,7 +3919,14 @@ onMounted(() => {
                             <el-tag v-if="item.isDefault" class="st-pill st-pill--compact">{{ t("默认") }}</el-tag>
                             <span v-for="(tag, tagIndex) in item.tags" :key="tagIndex" class="st-rc-tag" :style="tagStyle(tag.color)">{{ tag.text }}</span>
                           </div>
-                          <p class="st-transfer-item-url mono">{{ item.url || t("未填写地址") }}</p>
+                          <p
+                            v-if="internalRuleId(item.url)"
+                            class="st-transfer-item-url"
+                            :title="t('内部规则引用，不对外暴露地址')"
+                          >
+                            {{ t("内部规则引用 · {id}", { id: internalRuleId(item.url) }) }}
+                          </p>
+                          <p v-else class="st-transfer-item-url mono">{{ item.url || t("未填写地址") }}</p>
                           <p v-if="importItemError(item)" class="st-field-error st-transfer-item-error" role="alert">{{ importItemError(item) }}</p>
                         </div>
                         <span
