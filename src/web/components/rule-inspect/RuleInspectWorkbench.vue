@@ -51,7 +51,6 @@ const targetsError = ref("");
 const selectedTargetKey = ref("");
 const sourceQuery = ref("");
 const inspecting = ref(false);
-const analysisError = ref("");
 const report = ref<RuleInspection | null>(null);
 const reportOpen = ref(false);
 const lastRequest = ref<InspectRequest | null>(null);
@@ -109,14 +108,12 @@ async function loadTargets() {
 async function runInspection(request: InspectRequest) {
   if (inspecting.value) return;
   inspecting.value = true;
-  analysisError.value = "";
   try {
     lastRequest.value = request;
     report.value = await props.inspect(request);
     reportOpen.value = true;
   } catch (err) {
     const message = err instanceof Error ? err.message : t("未知错误");
-    analysisError.value = message;
     emit("notify", t("规则检验失败：{error}", { error: message }), "err");
   } finally {
     inspecting.value = false;
@@ -147,7 +144,6 @@ function onSourceSelectInput(event: Event) {
 
 function onSourceChange() {
   sourceQuery.value = "";
-  analysisError.value = "";
   externalError.value = "";
   fileError.value = "";
   externalContent.value = "";
@@ -169,11 +165,11 @@ async function analyzeSource() {
   }
   const raw = selectedTargetKey.value.trim() || sourceQuery.value.trim();
   if (!raw) {
-    analysisError.value = t("请选择规则配置或输入规则地址");
+    emit("notify", t("请选择规则配置或输入规则地址"), "err");
     return;
   }
   if (!isHttpRuleUrl(raw)) {
-    analysisError.value = t("请输入有效的 http(s) 规则地址");
+    emit("notify", t("请输入有效的 http(s) 规则地址"), "err");
     return;
   }
   await runInspection({ url: raw });
@@ -506,11 +502,6 @@ onMounted(async () => {
             </button>
           </div>
         </div>
-      </div>
-
-      <div v-if="analysisError" class="ri-alert" role="alert">
-        <CircleAlert aria-hidden="true" />
-        <span>{{ t("规则检验失败：{error}", { error: analysisError }) }}</span>
       </div>
     </section>
 

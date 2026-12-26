@@ -52,7 +52,6 @@ const targetsLoaded = ref(false);
 const targetsError = ref("");
 const sourceQuery = ref("");
 const inspecting = ref(false);
-const analysisError = ref("");
 const fileError = ref("");
 const externalFileName = ref("");
 const reportOpen = ref(false);
@@ -196,7 +195,6 @@ async function loadTargets() {
 async function runInspection(payload: InspectRequest) {
   if (inspecting.value) return;
   inspecting.value = true;
-  analysisError.value = "";
   try {
     const data = await request<RuleInspection>("/api/public/rules/inspect", {
       method: "POST",
@@ -206,7 +204,6 @@ async function runInspection(payload: InspectRequest) {
     reportOpen.value = true;
   } catch (err) {
     const message = err instanceof Error ? err.message : t("未知错误");
-    analysisError.value = message;
     emit("notify", t("规则检验失败：{error}", { error: message }), "err");
   } finally {
     inspecting.value = false;
@@ -231,7 +228,6 @@ function onSourceSelectInput(event: Event) {
 
 function onSourceChange() {
   sourceQuery.value = "";
-  analysisError.value = "";
   fileError.value = "";
   externalFileName.value = "";
   blurSourceSelect();
@@ -252,11 +248,11 @@ async function analyzeSource() {
   }
   const raw = selectedTargetKey.value.trim() || sourceQuery.value.trim();
   if (!raw) {
-    analysisError.value = t("请选择规则配置或输入规则地址");
+    emit("notify", t("请选择规则配置或输入规则地址"), "err");
     return;
   }
   if (!isHttpRuleUrl(raw)) {
-    analysisError.value = t("请输入有效的 http(s) 规则地址");
+    emit("notify", t("请输入有效的 http(s) 规则地址"), "err");
     return;
   }
   await runInspection({ url: raw });
@@ -275,7 +271,6 @@ async function processFile(file: File) {
     const content = await file.text();
     externalFileName.value = file.name;
     fileError.value = "";
-    analysisError.value = "";
     selectedTargetKey.value = "";
     sourceQuery.value = "";
     await runInspection({ content, name: file.name });
@@ -502,11 +497,6 @@ onMounted(async () => {
           <el-text v-if="fileError" type="danger" size="small" class="pub-error" role="alert">
             {{ fileError }}
           </el-text>
-        </div>
-
-        <div v-if="analysisError" class="pub-inspect-error" role="alert">
-          <CircleAlert aria-hidden="true" />
-          <span>{{ t("规则检验失败：{error}", { error: analysisError }) }}</span>
         </div>
       </div>
 

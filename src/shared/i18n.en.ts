@@ -54,8 +54,6 @@ export const sharedEnglishMessages: Record<string, string> = {
   "重置": "Reset",
   "已复制{label}": "{label} copied",
   "规则配置": "Rule Config",
-  "关闭提示": "Dismiss notice",
   "未能唤起 {client}，请确认已安装客户端，或复制链接手动导入": "Could not open {client}. Make sure it is installed, or copy the link to import manually.",
-  "未能唤起 {client}，可能未安装客户端、未关联协议，或在内置浏览器中被拦截。可复制链接手动导入或使用二维码扫码。": "Could not open {client}. It may not be installed, its protocol handler may be missing, or this in-app browser blocked the launch. Copy the link or scan the QR code instead.",
   ...inspectionEnglishMessages,
 };

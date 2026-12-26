@@ -380,8 +380,8 @@ async function submitCreate() {
     await load();
     emit("notify", t("短链 /d/{code} 已创建", { code: link.code }), "ok");
   } catch (err) {
-    createError.value = err instanceof Error ? err.message : t("短链创建失败");
-    emit("notify", t("创建失败：{reason}", { reason: createError.value }), "err");
+    const reason = err instanceof Error ? err.message : t("短链创建失败");
+    emit("notify", t("创建失败：{reason}", { reason }), "err");
   } finally {
     creating.value = false;
   }
@@ -479,8 +479,8 @@ async function saveEdit() {
     emit("notify", t("短链已更新"), "ok");
     void load();
   } catch (err) {
-    editError.value = err instanceof Error ? err.message : t("短链更新失败");
-    emit("notify", t("更新失败：{reason}", { reason: editError.value }), "err");
+    const reason = err instanceof Error ? err.message : t("短链更新失败");
+    emit("notify", t("更新失败：{reason}", { reason }), "err");
   } finally {
     savingEdit.value = false;
   }
@@ -497,8 +497,8 @@ async function renewSelected() {
     emit("notify", t("已按 {days} 天续期", { days: updated.ttlDays }), "ok");
     void load();
   } catch (err) {
-    editError.value = err instanceof Error ? err.message : t("续期失败");
-    emit("notify", t("续期失败：{reason}", { reason: editError.value }), "err");
+    const reason = err instanceof Error ? err.message : t("续期失败");
+    emit("notify", t("续期失败：{reason}", { reason }), "err");
   } finally {
     renewing.value = false;
   }

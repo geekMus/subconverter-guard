@@ -554,7 +554,6 @@ const canReset = computed(
   () =>
     !isDefaultForm.value ||
     outputReady.value ||
-    Boolean(shortError.value) ||
     Object.keys(errors).length > 0,
 );
 const shortLinkAvailable = computed(
@@ -593,14 +592,12 @@ function notify(message: string, tone: ToastTone = "ok") {
   });
 }
 
-const importFallbackClient = ref("");
 let cancelImportWatch: (() => void) | null = null;
 
-function clearImportFallback() {
+const clearImportFallback = () => {
   cancelImportWatch?.();
   cancelImportWatch = null;
-  importFallbackClient.value = "";
-}
+};
 
 function handleQuickImportClick(event: MouseEvent, item: QuickImportItem) {
   if (
@@ -617,7 +614,6 @@ function handleQuickImportClick(event: MouseEvent, item: QuickImportItem) {
   clearImportFallback();
   cancelImportWatch = watchClientImportFallback(() => {
     cancelImportWatch = null;
-    importFallbackClient.value = item.label;
     notify(
       t("未能唤起 {client}，请确认已安装客户端，或复制链接手动导入", {
         client: item.label,
@@ -730,7 +726,6 @@ function resetResult() {
   shortPath.value = "";
   shortExpiresAt.value = null;
   shortTtlDays.value = null;
-  shortError.value = "";
   clearCopyFeedback();
 }
 
@@ -776,7 +771,6 @@ function ensureValid(): boolean {
   const next = validateConverterForm(form);
   Object.assign(errors, next);
   if (Object.keys(next).length > 0) {
-    notify(Object.values(next)[0] ?? t("请检查填写内容"), "err");
     if (next.sourceSubUrl) {
       advancedOpen.value = false;
     }
@@ -824,7 +818,6 @@ async function generateShort() {
   }
   if (!ensureValid()) return;
   creatingShort.value = true;
-  shortError.value = "";
   try {
     const path = buildSubPath(form);
     longPath.value = path;
@@ -866,8 +859,10 @@ async function generateShort() {
     notify(reused ? t("已复用现有短链") : t("短链已生成"));
     scrollResultIntoView();
   } catch (error) {
-    shortError.value = error instanceof Error ? error.message : t("短链生成失败，请稍后重试");
-    notify(shortError.value, "err");
+    notify(
+      error instanceof Error ? error.message : t("短链生成失败，请稍后重试"),
+      "err",
+    );
   } finally {
     creatingShort.value = false;
   }
@@ -1807,9 +1802,6 @@ onMounted(async () => {
                     show-icon
                     :title="serviceNotice"
                   />
-                  <el-text v-if="shortError" type="danger" size="small" class="pub-error">
-                    {{ shortError }}
-                  </el-text>
                 </div>
 
                 <footer class="pub-sheet-foot">
@@ -1959,44 +1951,6 @@ onMounted(async () => {
                             <ExternalLink class="pub-import-btn__icon" aria-hidden="true" />
                             <span>{{ item.label }}</span>
                           </a>
-                        </div>
-                        <div v-if="importFallbackClient" class="pub-import-fallback" role="alert">
-                          <TriangleAlert class="pub-import-fallback__icon" aria-hidden="true" />
-                          <div class="pub-import-fallback__content">
-                            <p class="pub-import-fallback__text">
-                              {{
-                                t(
-                                  "未能唤起 {client}，可能未安装客户端、未关联协议，或在内置浏览器中被拦截。可复制链接手动导入或使用二维码扫码。",
-                                  { client: importFallbackClient },
-                                )
-                              }}
-                            </p>
-                            <div class="pub-import-fallback__actions">
-                              <button
-                                type="button"
-                                class="pub-import-fallback__copy"
-                                @click="
-                                  copyText(
-                                    activeImportUrl,
-                                    shortUrl ? t('订阅短链') : t('订阅链接'),
-                                    'import-fallback',
-                                  )
-                                "
-                              >
-                                <Check v-if="isCopied('import-fallback')" aria-hidden="true" />
-                                <Copy v-else aria-hidden="true" />
-                                <span>{{ isCopied("import-fallback") ? t("已复制") : t("复制链接") }}</span>
-                              </button>
-                            </div>
-                          </div>
-                          <button
-                            type="button"
-                            class="pub-import-fallback__close"
-                            :aria-label="t('关闭提示')"
-                            @click="clearImportFallback"
-                          >
-                            <X aria-hidden="true" />
-                          </button>
                         </div>
                         <p class="pub-quick-import__hint">
                           {{
