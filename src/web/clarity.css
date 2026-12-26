@@ -1544,6 +1544,28 @@
   min-width: 0;
 }
 
+.st-rule-popper .el-select-dropdown__item > .st-rule-option {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  min-width: 0;
+}
+
+.st-rule-popper .el-select-dropdown__item > .st-rule-option .st-rule-option__label {
+  min-width: 0;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.st-rule-popper .el-select-dropdown__item > .st-rule-option .st-rule-tags {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  flex: 0 0 auto;
+}
+
 .st-rule-popper .el-select-dropdown__item.is-hovering {
   background: var(--st-bg-soft);
   color: var(--st-ink);
