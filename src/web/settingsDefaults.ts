@@ -52,6 +52,7 @@ export const DEFAULT_SETTINGS: RuntimeSettings = {
     regionAliases: [],
     extraRules: [],
     removedGroups: [],
+    dropDirectOnlyGroups: false,
   },
   dynamicRules: [],
   announcements: [],

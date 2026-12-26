@@ -231,6 +231,8 @@ export interface RulePostprocessProfile {
   regionAliases: RegionAliasRule[];
   extraRules: string[];
   removedGroups: string[];
+  /** 自动移除成员只剩 DIRECT 的策略组 */
+  dropDirectOnlyGroups: boolean;
 }
 
 export interface RuleSourceInfo {

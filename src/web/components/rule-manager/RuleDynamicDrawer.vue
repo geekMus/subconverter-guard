@@ -333,6 +333,21 @@ function removeAlias(index: number) {
         </span>
       </div>
 
+      <div class="sg-dyn-switch-row mt-2.5">
+        <div>
+          <p class="text-xs font-medium text-ink">{{ t("移除仅含 DIRECT 的策略组") }}</p>
+          <p class="text-[11px] text-ink-3">
+            {{ t("成员全部为 DIRECT 的策略组不再输出，引用它的成员与规则自动改指 DIRECT。") }}
+          </p>
+        </div>
+        <UiSwitch
+          v-model="modelValue.dropDirectOnlyGroups"
+          :disabled="disabled"
+          :label="t('移除仅含 DIRECT 的策略组')"
+          @update:model-value="emit('validate')"
+        />
+      </div>
+
       <div v-if="groupNames.length" class="mt-2.5 flex flex-wrap gap-1.5">
         <button
           v-for="name in groupNames"

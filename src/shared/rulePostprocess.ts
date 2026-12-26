@@ -88,6 +88,7 @@ export function cloneRulePostprocessProfile(profile: RulePostprocessProfile): Ru
     regionAliases: (profile.regionAliases ?? []).map((item) => ({ ...item })),
     extraRules: [...(profile.extraRules ?? [])],
     removedGroups: [...(profile.removedGroups ?? [])],
+    dropDirectOnlyGroups: profile.dropDirectOnlyGroups === true,
   };
 }
 
@@ -250,5 +251,6 @@ export function mergeRulePostprocessProfile(
     regionAliases: mergeAliases(record.regionAliases, base.regionAliases),
     extraRules: stringArrayOr(record.extraRules, base.extraRules),
     removedGroups: stringArrayOr(record.removedGroups, base.removedGroups),
+    dropDirectOnlyGroups: boolOr(record.dropDirectOnlyGroups, base.dropDirectOnlyGroups),
   };
 }
