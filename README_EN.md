@@ -109,3 +109,23 @@ Full index: [docs/README.md](docs/README.md).
 ## Disclaimer & License
 
 Subgate is independently designed and implemented, with no affiliation or endorsement from upstream `subconverter` or community image maintainers. Use in compliance with local laws and keep the admin port, database, and Docker socket on trusted networks. Licensed under [MIT](LICENSE); third-party notices in [NOTICE](NOTICE).
+
+---
+
+## Star History
+
+<a href="https://star-history.com/#geekMus/subgate&Date">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=geekMus/subgate&type=Date&theme=dark" />
+    <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/svg?repos=geekMus/subgate&type=Date" />
+    <img alt="Star History Chart" src="https://api.star-history.com/svg?repos=geekMus/subgate&type=Date" />
+  </picture>
+</a>
+
+---
+
+<div align="center">
+
+**If this project helps you, consider giving it a Star ⭐**
+
+</div>

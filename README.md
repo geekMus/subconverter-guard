@@ -109,3 +109,23 @@ bun run dev   # 开发模式默认管理密码：pw
 ## 免责声明与许可
 
 Subgate 为独立实现的网关与控制台，与 `subconverter` 上游及社区镜像维护者无隶属关系。请合规使用，管理端口、数据库与 Docker socket 仅限可信环境。本项目采用 [MIT](LICENSE) 许可，第三方归属见 [NOTICE](NOTICE)。
+
+---
+
+## Star 历史
+
+<a href="https://star-history.com/#geekMus/subgate&Date">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=geekMus/subgate&type=Date&theme=dark" />
+    <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/svg?repos=geekMus/subgate&type=Date" />
+    <img alt="Star History Chart" src="https://api.star-history.com/svg?repos=geekMus/subgate&type=Date" />
+  </picture>
+</a>
+
+---
+
+<div align="center">
+
+**如果这个项目对你有帮助，欢迎点个 Star ⭐**
+
+</div>
