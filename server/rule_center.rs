@@ -260,7 +260,7 @@ pub fn dynamic_rule_canonical_url(id: &str) -> String {
 pub fn dynamic_rule_public_url(id: &str, settings: &crate::models::RuntimeSettings) -> String {
     let base = settings.public_base_url.trim().trim_end_matches('/');
     if base.is_empty() {
-        dynamic_rule_canonical_url(id)
+        dynamic_rule_route_path(id)
     } else {
         format!("{base}{}", dynamic_rule_route_path(id))
     }

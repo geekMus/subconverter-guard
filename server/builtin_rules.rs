@@ -196,7 +196,7 @@ pub fn upstream_fetch_url(rule: &BuiltinRule, settings: &RuntimeSettings) -> Str
 
 /// URL exposed to the public page / generated subscription links.
 pub fn public_config_url(rule: &BuiltinRule, settings: &RuntimeSettings) -> String {
-    self_hosted_url(rule, settings).unwrap_or_else(|| rule.canonical_config_url())
+    self_hosted_url(rule, settings).unwrap_or_else(|| rule.route_path())
 }
 
 pub fn normalize_fetch_mode(raw: &str) -> Result<String, String> {
@@ -240,7 +240,7 @@ mod tests {
         let rule = rule_by_id(SUBGATE_ONLINE_FULL_CF_ID).unwrap();
         let defaults = RuntimeSettings::default();
         assert_eq!(upstream_fetch_url(rule, &defaults), rule.upstream_source);
-        assert_eq!(public_config_url(rule, &defaults), rule.canonical_config_url());
+        assert_eq!(public_config_url(rule, &defaults), rule.route_path());
 
         let hosted = RuntimeSettings {
             public_base_url: "https://sub.example.com/".into(),

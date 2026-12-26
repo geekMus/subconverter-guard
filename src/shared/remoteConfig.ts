@@ -86,6 +86,43 @@ export function tagStyle(color: string): { backgroundColor: string; color: strin
   return { backgroundColor: tagBackgroundForWhiteText(color), color: "#ffffff" };
 }
 
+const INTERNAL_RULE_HOST = "rules.subgate.invalid";
+
+/// 从地址中提取内部规则 id（支持哨兵域名与相对路由）。
+export function internalRuleId(url: string): string | null {
+  const raw = (url ?? "").trim();
+  if (!raw) return null;
+  const origin = `https://${INTERNAL_RULE_HOST}`;
+  const withoutOrigin = raw.startsWith(origin) ? raw.slice(origin.length) : raw;
+  const path = withoutOrigin.split(/[?#]/)[0] ?? "";
+  const match = /^\/__sg\/rules\/([A-Za-z0-9._-]+)\.ini$/.exec(path);
+  return match ? match[1]! : null;
+}
+
+/// 展示用地址：把内部规则的 config/url 参数替换成 rule:<id>，避免暴露哨兵域名。
+export function ruleAwareDisplayUrl(url: string): string {
+  const raw = (url ?? "").trim();
+  if (!raw) return raw;
+  const directId = internalRuleId(raw);
+  if (directId && !raw.includes("?") && !raw.includes("&")) return `rule:${directId}`;
+  const [base, query] = raw.split("?", 2);
+  if (!query) return raw;
+  const kept = query.split("&").map((pair) => {
+    const index = pair.indexOf("=");
+    const key = index >= 0 ? pair.slice(0, index) : pair;
+    if (!/^(?:config|url)$/i.test(key)) return pair;
+    let value = index >= 0 ? pair.slice(index + 1) : "";
+    try {
+      value = decodeURIComponent(value);
+    } catch {
+      // keep the raw value when it is not valid percent-encoding
+    }
+    const id = internalRuleId(value);
+    return id ? `${key}=rule:${id}` : pair;
+  });
+  return kept.length > 0 ? `${base}?${kept.join("&")}` : (base ?? raw);
+}
+
 export function copyRemoteConfigTags(tags?: RemoteConfigTag[]): RemoteConfigTag[] {
   return (tags ?? []).map((tag) => ({ text: tag.text, color: tag.color }));
 }

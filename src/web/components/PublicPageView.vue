@@ -7,6 +7,7 @@ import {
   REMOTE_CONFIG_TAG_TEXT_MAX,
   copyRemoteConfigTags,
   normalizeHexColor,
+  internalRuleId,
   tagStyle,
 } from "@shared/remoteConfig";
 import {
@@ -2626,7 +2627,14 @@ onMounted(() => {
                           {{ tag.text }}
                         </span>
                       </div>
-                      <p class="st-rc-item-url mono" :title="entry.item.url">{{ entry.item.url }}</p>
+                      <p
+                        v-if="internalRuleId(entry.item.url)"
+                        class="st-rc-item-url"
+                        :title="t('内部规则引用，不对外暴露地址')"
+                      >
+                        {{ t("内部规则引用 · {id}", { id: internalRuleId(entry.item.url) }) }}
+                      </p>
+                      <p v-else class="st-rc-item-url mono" :title="entry.item.url">{{ entry.item.url }}</p>
                       <ul v-if="entryIssues(entry).length > 0" class="st-rc-item-issues">
                         <li
                           v-for="issue in entryIssues(entry)"

@@ -7922,7 +7922,7 @@ rules:
         assert_eq!(custom_group["options"][0]["dynamic"], true);
         assert_eq!(
             custom_group["options"][0]["value"],
-            format!("https://rules.subgate.invalid/__sg/rules/{rule_id}.ini")
+            format!("/__sg/rules/{rule_id}.ini")
         );
 
         let route = format!("/__sg/rules/{rule_id}.ini");
