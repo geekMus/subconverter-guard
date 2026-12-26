@@ -213,6 +213,7 @@ export const part28: Record<string, string> = {
   "通过本站 /sub 套用分流规则，并可选隐藏原始地址的短链": "Apply routing rules via /sub and optionally wrap into a short link",
   "目标客户端": "Target client",
   "分流规则": "Routing rules",
+  "请选择分流规则": "Select a routing rule",
   "重新生成短链": "Regenerate short link",
   "生成短链": "Generate Short Link",
   "已复制订阅短链": "Subscription short link copied",

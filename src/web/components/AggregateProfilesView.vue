@@ -39,6 +39,7 @@ import UiDialog from "./ui/UiDialog.vue";
 import UiPageLoading from "./ui/UiPageLoading.vue";
 import UiSegmented from "./ui/UiSegmented.vue";
 import UiSelect from "./ui/UiSelect.vue";
+import RuleConfigSelect from "./RuleConfigSelect.vue";
 import UiSwitch from "./ui/UiSwitch.vue";
 
 const emit = defineEmits<{
@@ -136,34 +137,12 @@ const sortOptions = computed(() => [
   { value: "name", label: t("按名称排序") },
 ]);
 
-const ruleConfigGroups = computed(() => {
-  const groups: { label: string; options: { label: string; value: string; tags?: RemoteConfigTag[] }[] }[] = [];
-  const index = new Map<string, number>();
-  for (const item of remoteConfigs.value) {
-    const groupLabel = item.group.trim() || t("未分组");
-    let at = index.get(groupLabel);
-    if (at === undefined) {
-      at = groups.length;
-      index.set(groupLabel, at);
-      groups.push({ label: groupLabel, options: [] });
-    }
-    groups[at]!.options.push({ label: item.label, value: item.url, tags: item.tags });
-  }
-  return groups;
-});
-
 const ruleTagMap = computed(() => {
   const map = new Map<string, RemoteConfigTag[]>();
   for (const item of remoteConfigs.value) {
     if (item.tags?.length) map.set(item.url, item.tags);
   }
   return map;
-});
-
-const customRuleValue = computed(() => {
-  const value = form.ruleConfigUrl.trim();
-  if (!value) return "";
-  return remoteConfigs.value.some((item) => item.url === value) ? "" : value;
 });
 
 function ruleTagsForUrl(url: string): RemoteConfigTag[] {
@@ -1072,66 +1051,12 @@ onMounted(() => {
           </div>
           <div>
             <label class="st-label st-label--required">{{ t("默认分流规则") }}</label>
-            <el-select
-              :model-value="form.ruleConfigUrl"
-              class="st-rule-select"
-              popper-class="st-rule-popper"
-              fit-input-width
-              filterable
-              allow-create
-              default-first-option
+            <RuleConfigSelect
+              v-model="form.ruleConfigUrl"
+              :items="remoteConfigs"
               :placeholder="t('选择或输入规则地址')"
               :aria-label="t('默认分流规则')"
-              @update:model-value="(val: string | number | boolean) => (form.ruleConfigUrl = String(val ?? ''))"
-            >
-              <template #label="{ label, value }">
-                <span class="st-rule-selected">
-                  <span class="st-rule-selected__label">{{ label }}</span>
-                  <span v-if="ruleTagsForUrl(value).length" class="st-rule-tags">
-                    <span
-                      v-for="tag in ruleTagsForUrl(value)"
-                      :key="tag.text"
-                      class="st-rule-tag"
-                      :style="tagStyle(tag.color)"
-                    >
-                      {{ tag.text }}
-                    </span>
-                  </span>
-                </span>
-              </template>
-              <el-option v-if="customRuleValue" :label="customRuleValue" :value="customRuleValue">
-                <span class="st-rule-option">
-                  <span class="st-rule-option__label mono">{{ customRuleValue }}</span>
-                  <span class="st-rule-tag st-rule-tag--plain">{{ t("自定义规则") }}</span>
-                </span>
-              </el-option>
-              <el-option-group
-                v-for="group in ruleConfigGroups"
-                :key="group.label"
-                :label="group.label"
-              >
-                <el-option
-                  v-for="item in group.options"
-                  :key="item.value"
-                  :label="item.label"
-                  :value="item.value"
-                >
-                  <span class="st-rule-option">
-                    <span class="st-rule-option__label">{{ item.label }}</span>
-                    <span v-if="item.tags?.length" class="st-rule-tags">
-                      <span
-                        v-for="tag in item.tags"
-                        :key="tag.text"
-                        class="st-rule-tag"
-                        :style="tagStyle(tag.color)"
-                      >
-                        {{ tag.text }}
-                      </span>
-                    </span>
-                  </span>
-                </el-option>
-              </el-option-group>
-            </el-select>
+            />
           </div>
         </div>
       </form>
@@ -1156,75 +1081,6 @@ onMounted(() => {
 </template>
 
 <style scoped>
-.st-rule-select {
-  width: 100%;
-}
-
-.st-rule-select :deep(.el-select__selected-item) {
-  min-width: 0;
-}
-
-.st-rule-option {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px 8px;
-  min-width: 0;
-}
-
-.st-rule-option__label {
-  min-width: 0;
-  line-height: 1.5;
-  overflow-wrap: anywhere;
-}
-
-.st-rule-tags {
-  display: inline-flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px;
-  flex: 0 0 auto;
-}
-
-.st-rule-tag {
-  display: inline-flex;
-  align-items: center;
-  height: 18px;
-  padding: 0 6px;
-  border-radius: 999px;
-  font-size: 10.5px;
-  font-weight: 700;
-  line-height: 1;
-  letter-spacing: 0.01em;
-  white-space: nowrap;
-}
-
-.st-rule-tag--plain {
-  border: 1px solid var(--st-line);
-  background: var(--st-bg-soft);
-  color: var(--st-ink-2);
-}
-
-.st-rule-selected {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-  width: 100%;
-}
-
-.st-rule-selected__label {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.st-rule-selected .st-rule-tag {
-  height: 16px;
-  padding: 0 5px;
-  font-size: 9.5px;
-}
 
 .st-agg-traffic {
   display: grid;

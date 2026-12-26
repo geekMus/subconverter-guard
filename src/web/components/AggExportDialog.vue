@@ -16,9 +16,7 @@ import { useCopyFeedback } from "../composables/useCopyFeedback";
 import { generateQrSvg } from "@shared/qrcode";
 import UiButton from "./ui/UiButton.vue";
 import UiDialog from "./ui/UiDialog.vue";
-import UiSelect from "./ui/UiSelect.vue";
-
-const CUSTOM_RULE_VALUE = "__custom__";
+import RuleConfigSelect from "./RuleConfigSelect.vue";
 
 const props = withDefaults(
   defineProps<{
@@ -44,8 +42,7 @@ const emit = defineEmits<{
 const { isCopied, markCopied, clearCopyFeedback } = useCopyFeedback();
 
 const selectedFormat = ref<AggOutputFormat>("auto");
-const selectedRuleMode = ref("");
-const customRuleUrl = ref("");
+const selectedRule = ref("");
 
 const normalizedBaseUrl = computed(() => props.publicBaseUrl.trim().replace(/\/+$/, ""));
 const hasPublicBase = computed(() => Boolean(normalizedBaseUrl.value));
@@ -86,27 +83,10 @@ const exportOptions = computed<ExportOption[]>(() => [
   },
 ]);
 
-const ruleSelectOptions = computed(() => [
-  { value: "", label: t("不使用规则（直接输出聚合节点）") },
-  ...props.remoteConfigs.map((item) => ({
-    value: item.url,
-    label: item.group ? `${item.group} · ${item.label}` : item.label,
-  })),
-  { value: CUSTOM_RULE_VALUE, label: t("自定义规则链接") },
-]);
-
-const effectiveRuleUrl = computed(() => {
+const ruleError = computed(() => {
   if (!props.publicConvertEnabled) return "";
-  if (selectedRuleMode.value === CUSTOM_RULE_VALUE) {
-    return customRuleUrl.value.trim();
-  }
-  return selectedRuleMode.value.trim();
-});
-
-const customRuleError = computed(() => {
-  if (selectedRuleMode.value !== CUSTOM_RULE_VALUE) return "";
-  const raw = customRuleUrl.value.trim();
-  if (!raw) return "";
+  const raw = selectedRule.value.trim();
+  if (!raw) return t("请选择分流规则");
   if (/\s/.test(raw)) return t("规则链接不能包含空白字符");
   if (
     raw.startsWith("http://") ||
@@ -119,7 +99,7 @@ const customRuleError = computed(() => {
   return t("规则链接需以 http://、https:// 或 /__sg/rules/ 开头");
 });
 
-const ruleModeActive = computed(() => Boolean(effectiveRuleUrl.value) && !customRuleError.value);
+const hasRule = computed(() => Boolean(selectedRule.value.trim()) && !ruleError.value);
 
 const activePath = computed(() => {
   const p = props.profile;
@@ -130,7 +110,7 @@ const activePath = computed(() => {
   }
   if (props.publicConvertEnabled) {
     const defaultRule = (p.ruleConfigUrl ?? "").trim();
-    const chosenRule = customRuleError.value ? "" : effectiveRuleUrl.value;
+    const chosenRule = hasRule.value ? selectedRule.value.trim() : "";
     if (chosenRule && chosenRule !== defaultRule) {
       params.push(["config", chosenRule]);
     } else if (!chosenRule && defaultRule) {
@@ -143,13 +123,15 @@ const activePath = computed(() => {
 });
 
 const activeUrl = computed(() =>
-  hasPublicBase.value && activePath.value ? `${normalizedBaseUrl.value}${activePath.value}` : "",
+  hasPublicBase.value && activePath.value && (!props.publicConvertEnabled || hasRule.value)
+    ? `${normalizedBaseUrl.value}${activePath.value}`
+    : "",
 );
 
 const displayUrl = computed(() => activeUrl.value);
 
 const outputBadgeLabel = computed(() => {
-  if (ruleModeActive.value) return t("规则转换");
+  if (hasRule.value) return t("规则转换");
   if (selectedFormat.value === "auto") return t("自动识别");
   return exportOptions.value.find((opt) => opt.value === selectedFormat.value)?.label ?? "";
 });
@@ -180,19 +162,7 @@ const importLinks = computed(() => {
 
 function initRuleSelection(profile: AggProfileView | null) {
   const rule = (profile?.ruleConfigUrl ?? "").trim();
-  if (!rule) {
-    selectedRuleMode.value = "";
-    customRuleUrl.value = "";
-    return;
-  }
-  const matched = props.remoteConfigs.some((item) => item.url === rule);
-  if (matched) {
-    selectedRuleMode.value = rule;
-    customRuleUrl.value = "";
-  } else {
-    selectedRuleMode.value = CUSTOM_RULE_VALUE;
-    customRuleUrl.value = rule;
-  }
+  selectedRule.value = rule || (props.remoteConfigs[0]?.url ?? "");
 }
 
 watch(
@@ -309,29 +279,25 @@ function goConfigureBaseUrl() {
           </div>
         </div>
 
-        <!-- Rule selection (profile default + export-time custom override) -->
+        <!-- Rule selection: required, shared selector with the profile editor -->
         <div v-if="publicConvertEnabled" class="st-exp-section">
           <div class="flex items-center justify-between gap-2">
-            <p class="st-exp-label">{{ t("分流规则（可选）") }}</p>
-            <span v-if="profile.ruleConfigUrl && effectiveRuleUrl === profile.ruleConfigUrl" class="text-[11px] text-ink-3">
+            <p class="st-exp-label">{{ t("分流规则") }}</p>
+            <span
+              v-if="profile.ruleConfigUrl && selectedRule.trim() === profile.ruleConfigUrl.trim()"
+              class="text-[11px] text-ink-3"
+            >
               {{ t("已沿用分组默认规则") }}
             </span>
           </div>
-          <UiSelect
-            v-model="selectedRuleMode"
-            :options="ruleSelectOptions"
+          <RuleConfigSelect
+            v-model="selectedRule"
+            :items="remoteConfigs"
+            :placeholder="t('选择或输入规则地址')"
             :aria-label="t('分流规则')"
           />
-          <el-input
-            v-if="selectedRuleMode === CUSTOM_RULE_VALUE"
-            v-model="customRuleUrl"
-            class="mono"
-            :class="{ 'st-field-invalid': Boolean(customRuleError) }"
-            :placeholder="t('输入自定义规则链接，如 https://example.com/rules.ini')"
-            spellcheck="false"
-          />
-          <p v-if="customRuleError" class="st-field-error" role="alert">{{ customRuleError }}</p>
-          <p v-else-if="ruleModeActive" class="text-[11px] text-ink-3">
+          <p v-if="ruleError" class="st-field-error" role="alert">{{ ruleError }}</p>
+          <p v-else class="text-[11px] text-ink-3">
             {{ t("后端将在请求该匿名链接时直接调用转换服务套用所选分流规则，不会暴露任何上游订阅源地址。") }}
           </p>
         </div>

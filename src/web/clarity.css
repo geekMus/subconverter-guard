@@ -1493,6 +1493,38 @@
     width: 34px;
   }
 }
+.st-rule-tags {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  flex: 0 0 auto;
+}
+
+.st-rule-tag {
+  display: inline-flex;
+  align-items: center;
+  height: 18px;
+  padding: 0 6px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+}
+
+.st-rule-tag--plain {
+  border: 1px solid var(--st-line);
+  background: var(--st-bg-soft);
+  color: var(--st-ink-2);
+}
+
+.st-rule-selected .st-rule-tag {
+  height: 16px;
+  padding: 0 5px;
+  font-size: 9.5px;
+}
 /* 聚合分组「默认分流规则」下拉：视觉与公开页规则配置下拉保持一致 */
 .st-rule-popper.el-popper {
   max-width: calc(100vw - 32px);
