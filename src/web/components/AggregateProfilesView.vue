@@ -436,7 +436,7 @@ async function runPreview() {
       sourceIds: [...form.sourceIds],
       includeKeywords: form.includeKeywords,
       excludeKeywords: form.excludeKeywords,
-      regionGroups: form.regionGroups,
+      regionGroups: false,
       prefixSourceName: form.prefixSourceName,
       dedupNodes: form.dedupNodes,
       nodeSort: form.nodeSort,
@@ -493,20 +493,22 @@ function onFormRuleModeChange(mode: string) {
 
 function openCreate() {
   editing.value = null;
+  const fallbackRule =
+    remoteConfigs.value.find((item) => item.isDefault)?.url ?? remoteConfigs.value[0]?.url ?? "";
   Object.assign(form, {
     name: "",
     description: "",
     sourceIds: sources.value.filter((source) => source.enabled).map((source) => source.id),
     includeKeywords: "",
     excludeKeywords: "",
-    regionGroups: true,
+    regionGroups: false,
     prefixSourceName: false,
     dedupNodes: false,
     nodeSort: "default",
-    ruleConfigUrl: "",
+    ruleConfigUrl: fallbackRule,
     enabled: true,
   });
-  syncFormRuleMode("");
+  syncFormRuleMode(fallbackRule);
   formError.value = "";
   previewData.value = null;
   formOpen.value = true;
@@ -560,17 +562,21 @@ async function submitForm() {
     formError.value = t("请填写聚合分组名称");
     return;
   }
+  if (!form.ruleConfigUrl.trim()) {
+    formError.value = t("请选择默认分流规则");
+    return;
+  }
   const payload: AggProfileInput = {
     name,
     description: form.description.trim(),
     sourceIds: [...form.sourceIds],
     includeKeywords: form.includeKeywords,
     excludeKeywords: form.excludeKeywords,
-    regionGroups: form.regionGroups,
+    regionGroups: false,
     prefixSourceName: form.prefixSourceName,
     dedupNodes: form.dedupNodes,
     nodeSort: form.nodeSort,
-    ruleConfigUrl: formRuleMode.value === "" ? "" : form.ruleConfigUrl.trim(),
+    ruleConfigUrl: form.ruleConfigUrl.trim(),
     enabled: form.enabled,
   };
   saving.value = true;
@@ -1104,13 +1110,6 @@ onBeforeUnmount(() => {
         <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
           <div class="flex items-center justify-between gap-3 rounded-field border border-line bg-soft px-3 py-2.5">
             <div>
-              <p class="text-xs font-medium text-ink">{{ t("自动地区分组") }}</p>
-              <p class="st-hint !mb-0 !mt-0.5">{{ t("生成地区 Clash 策略组") }}</p>
-            </div>
-            <UiSwitch v-model="form.regionGroups" :label="t('自动地区分组')" />
-          </div>
-          <div class="flex items-center justify-between gap-3 rounded-field border border-line bg-soft px-3 py-2.5">
-            <div>
               <p class="text-xs font-medium text-ink">{{ t("源名前缀") }}</p>
               <p class="st-hint !mb-0 !mt-0.5">{{ t("节点前追加 [订阅源名]") }}</p>
             </div>
@@ -1143,7 +1142,7 @@ onBeforeUnmount(() => {
               popper-class="st-rule-popper"
               fit-input-width
               filterable
-              :placeholder="t('不使用规则（直接输出聚合节点）')"
+              :placeholder="t('选择分流规则')"
               :aria-label="t('默认分流规则')"
               @update:model-value="onFormRuleModeChange"
             >
@@ -1162,7 +1161,6 @@ onBeforeUnmount(() => {
                   </span>
                 </span>
               </template>
-              <el-option :label="t('不使用规则（直接输出聚合节点）')" value="" />
               <el-option v-if="customRuleValue" :label="customRuleValue" :value="customRuleValue">
                 <span class="st-rule-option">
                   <span class="st-rule-option__label mono">{{ customRuleValue }}</span>
@@ -1198,7 +1196,7 @@ onBeforeUnmount(() => {
               <el-option :label="t('自定义规则链接')" :value="CUSTOM_RULE_VALUE" />
             </el-select>
             <p class="st-hint">
-              {{ t("与转换页共用同一份规则配置；留空时直接输出聚合节点，选择后拉取该分组链接会套用对应分流与策略组。") }}
+              {{ t("拉取该分组链接时套用所选分流规则；与转换页共用同一份规则配置，动态地区组由规则侧生成。") }}
             </p>
           </div>
         </div>
