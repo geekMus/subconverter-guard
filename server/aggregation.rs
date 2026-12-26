@@ -36,7 +36,14 @@ const OBFS_PASSWORD_KEY: &str = concat!("obfs-", "pass", "word");
 
 const SOURCE_COLUMNS: &str = "id, name, url, user_agent, note, enabled, sort_order, last_fetch_at, last_status, last_error, format, node_count, upload, download, total, expire_at, nodes_json, created_at, updated_at, refresh_interval_minutes";
 const SOURCE_META_COLUMNS: &str = "id, name, url, user_agent, note, enabled, sort_order, last_fetch_at, last_status, last_error, format, node_count, upload, download, total, expire_at, created_at, updated_at, refresh_interval_minutes";
-const PROFILE_COLUMNS: &str = "id, name, description, token, enabled, sort_order, source_ids_json, include_keywords, exclude_keywords, region_groups, last_access_at, access_count, created_at, updated_at";
+const PROFILE_COLUMNS: &str = "id, name, description, token, enabled, sort_order, source_ids_json, include_keywords, exclude_keywords, region_groups, prefix_source_name, dedup_nodes, node_sort, last_access_at, access_count, created_at, updated_at";
+
+const MAX_CONCURRENT_REFRESHES: usize = 8;
+const MAX_CONCURRENT_BG_REFRESHES: usize = 6;
+const MAX_SOURCE_NODES_CACHE_ENTRIES: usize = 128;
+const MAX_PREVIEW_NODES: usize = 300;
+const BASE64_ALPHABET: &[u8; 64] =
+    b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 
 const INFO_NODE_TOKENS: &[&str] = &[
     "剩余流量",
@@ -107,15 +114,52 @@ pub struct AggProfileRow {
     pub include_keywords: String,
     pub exclude_keywords: String,
     pub region_groups: bool,
+    pub prefix_source_name: bool,
+    pub dedup_nodes: bool,
+    pub node_sort: String,
     pub last_access_at: Option<i64>,
     pub access_count: i64,
     pub created_at: i64,
     pub updated_at: i64,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum OutputFormat {
+    Clash,
+    Base64,
+    Uri,
+}
+
+impl OutputFormat {
+    pub fn from_query(raw: Option<&str>) -> Self {
+        match raw.unwrap_or("").trim().to_ascii_lowercase().as_str() {
+            "base64" | "b64" | "v2ray" => Self::Base64,
+            "uri" | "plain" | "text" | "links" => Self::Uri,
+            _ => Self::Clash,
+        }
+    }
+
+    pub fn content_type(self) -> &'static str {
+        match self {
+            Self::Clash => "text/yaml; charset=utf-8",
+            Self::Base64 | Self::Uri => "text/plain; charset=utf-8",
+        }
+    }
+
+    pub fn ext(self) -> &'static str {
+        match self {
+            Self::Clash => "yaml",
+            Self::Base64 | Self::Uri => "txt",
+        }
+    }
+}
+
 pub struct PublicProfileOutput {
     pub body: String,
     pub filename: String,
+    pub content_type: &'static str,
+    pub userinfo: Option<String>,
+    pub update_interval_hours: i64,
 }
 
 #[derive(Clone, Default)]
@@ -124,16 +168,18 @@ struct ProfileSummary {
     groups: Vec<(String, usize)>,
 }
 
-struct CachedYaml {
+struct CachedOutput {
     body: String,
     filename: String,
+    userinfo: Option<String>,
+    update_interval_hours: i64,
 }
 
 #[derive(Default)]
 struct CachedProfileEntry {
     fingerprint: u64,
     summary: Option<ProfileSummary>,
-    yaml: Option<Arc<CachedYaml>>,
+    outputs: HashMap<OutputFormat, Arc<CachedOutput>>,
 }
 
 #[derive(Default)]
@@ -142,11 +188,50 @@ struct ProfileCacheState {
     entries: HashMap<(u64, i64), CachedProfileEntry>,
 }
 
+struct CachedSourceNodes {
+    updated_at: i64,
+    nodes: Arc<Vec<StoredNode>>,
+}
+
+#[derive(Default)]
+struct SourceNodesCacheState {
+    generation: u64,
+    entries: HashMap<(u64, i64), CachedSourceNodes>,
+}
+
+type InflightSender = tokio::sync::broadcast::Sender<Result<AggSourceRow, String>>;
+
 static PROFILE_CACHE: OnceLock<Mutex<ProfileCacheState>> = OnceLock::new();
+static SOURCE_NODES_CACHE: OnceLock<Mutex<SourceNodesCacheState>> = OnceLock::new();
+static INFLIGHT_REFRESHES: OnceLock<Mutex<HashMap<(u64, i64), InflightSender>>> = OnceLock::new();
 static AGG_MUTATION_GEN: AtomicU64 = AtomicU64::new(1);
 
 fn profile_cache() -> &'static Mutex<ProfileCacheState> {
     PROFILE_CACHE.get_or_init(|| Mutex::new(ProfileCacheState::default()))
+}
+
+fn source_nodes_cache() -> &'static Mutex<SourceNodesCacheState> {
+    SOURCE_NODES_CACHE.get_or_init(|| Mutex::new(SourceNodesCacheState::default()))
+}
+
+fn inflight_refreshes() -> &'static Mutex<HashMap<(u64, i64), InflightSender>> {
+    INFLIGHT_REFRESHES.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+struct InflightGuard {
+    key: (u64, i64),
+    sender: Option<InflightSender>,
+}
+
+impl Drop for InflightGuard {
+    fn drop(&mut self) {
+        if let Ok(mut map) = inflight_refreshes().lock() {
+            map.remove(&self.key);
+        }
+        if let Some(sender) = self.sender.take() {
+            let _ = sender.send(Err("订阅刷新任务已取消".to_string()));
+        }
+    }
 }
 
 fn current_mutation_gen() -> u64 {
@@ -165,6 +250,14 @@ fn sync_cache_generation(cache: &mut ProfileCacheState) {
     }
 }
 
+fn sync_source_nodes_generation(cache: &mut SourceNodesCacheState) {
+    let generation = current_mutation_gen();
+    if cache.generation != generation {
+        cache.entries.clear();
+        cache.generation = generation;
+    }
+}
+
 const MAX_PROFILE_CACHE_ENTRIES: usize = 256;
 const MAX_PROFILE_CACHE_YAML_BYTES: usize = 16 * 1024 * 1024;
 const MAX_SINGLE_CACHED_YAML_BYTES: usize = 8 * 1024 * 1024;
@@ -174,15 +267,15 @@ fn prune_profile_cache(cache: &mut ProfileCacheState) {
         cache.entries.clear();
         return;
     }
-    let yaml_bytes: usize = cache
+    let total_bytes: usize = cache
         .entries
         .values()
-        .filter_map(|entry| entry.yaml.as_ref())
-        .map(|yaml| yaml.body.len())
+        .flat_map(|entry| entry.outputs.values())
+        .map(|out| out.body.len())
         .sum();
-    if yaml_bytes > MAX_PROFILE_CACHE_YAML_BYTES {
+    if total_bytes > MAX_PROFILE_CACHE_YAML_BYTES {
         for entry in cache.entries.values_mut() {
-            entry.yaml = None;
+            entry.outputs.clear();
         }
     }
 }
@@ -196,21 +289,129 @@ fn profile_fingerprint(profile: &AggProfileRow, sources: &[AggSourceRow]) -> u64
     profile.include_keywords.hash(&mut hasher);
     profile.exclude_keywords.hash(&mut hasher);
     profile.region_groups.hash(&mut hasher);
+    profile.prefix_source_name.hash(&mut hasher);
+    profile.dedup_nodes.hash(&mut hasher);
+    profile.node_sort.hash(&mut hasher);
     for source_id in &profile.source_ids {
         source_id.hash(&mut hasher);
         match sources.iter().find(|source| source.id == *source_id) {
             Some(source) => {
                 true.hash(&mut hasher);
+                source.name.hash(&mut hasher);
                 source.enabled.hash(&mut hasher);
                 source.updated_at.hash(&mut hasher);
                 source.last_fetch_at.hash(&mut hasher);
                 source.node_count.hash(&mut hasher);
                 source.format.hash(&mut hasher);
+                source.upload.hash(&mut hasher);
+                source.download.hash(&mut hasher);
+                source.total.hash(&mut hasher);
+                source.expire_at.hash(&mut hasher);
             }
             None => false.hash(&mut hasher),
         }
     }
     hasher.finish()
+}
+
+fn load_source_nodes_cached(
+    db: &GuardDatabase,
+    source_id: i64,
+    updated_at: i64,
+) -> Arc<Vec<StoredNode>> {
+    let key = (db.instance_id(), source_id);
+    if let Ok(mut cache) = source_nodes_cache().lock() {
+        sync_source_nodes_generation(&mut cache);
+        if let Some(entry) = cache.entries.get(&key)
+            && entry.updated_at == updated_at
+        {
+            return Arc::clone(&entry.nodes);
+        }
+    }
+    let generation = current_mutation_gen();
+    let loaded = db
+        .with_conn(|conn| {
+            let raw: String = conn.query_row(
+                "SELECT nodes_json FROM agg_sources WHERE id = ?1",
+                [source_id],
+                |row| row.get(0),
+            )?;
+            Ok(serde_json::from_str::<Vec<StoredNode>>(&raw).unwrap_or_default())
+        })
+        .unwrap_or_default();
+    let arc_nodes = Arc::new(loaded);
+    if current_mutation_gen() == generation
+        && let Ok(mut cache) = source_nodes_cache().lock()
+    {
+        sync_source_nodes_generation(&mut cache);
+        if cache.entries.len() >= MAX_SOURCE_NODES_CACHE_ENTRIES {
+            cache.entries.clear();
+        }
+        cache.entries.insert(
+            key,
+            CachedSourceNodes {
+                updated_at,
+                nodes: Arc::clone(&arc_nodes),
+            },
+        );
+    }
+    arc_nodes
+}
+
+fn load_sources_with_cached_nodes(
+    db: &GuardDatabase,
+    sources_meta: &[AggSourceRow],
+    ids: &[i64],
+) -> Vec<(AggSourceRow, Arc<Vec<StoredNode>>)> {
+    let mut out = Vec::with_capacity(ids.len());
+    let mut missing_ids = Vec::new();
+    let db_id = db.instance_id();
+    let meta_map: HashMap<i64, &AggSourceRow> =
+        sources_meta.iter().map(|source| (source.id, source)).collect();
+    if let Ok(mut cache) = source_nodes_cache().lock() {
+        sync_source_nodes_generation(&mut cache);
+        for id in ids {
+            let Some(meta) = meta_map.get(id) else {
+                continue;
+            };
+            if let Some(entry) = cache.entries.get(&(db_id, *id))
+                && entry.updated_at == meta.updated_at
+            {
+                out.push(((*meta).clone(), Arc::clone(&entry.nodes)));
+            } else {
+                missing_ids.push(*id);
+            }
+        }
+    } else {
+        missing_ids.extend(ids.iter().copied());
+    }
+    if !missing_ids.is_empty() {
+        let generation = current_mutation_gen();
+        let rows = db
+            .with_conn(|conn| list_sources_for_ids_conn(conn, &missing_ids, true))
+            .unwrap_or_default();
+        let mut to_cache = Vec::with_capacity(rows.len());
+        for mut row in rows {
+            let nodes = Arc::new(std::mem::take(&mut row.nodes));
+            to_cache.push((row.id, row.updated_at, Arc::clone(&nodes)));
+            out.push((row, nodes));
+        }
+        if current_mutation_gen() == generation
+            && let Ok(mut cache) = source_nodes_cache().lock()
+        {
+            sync_source_nodes_generation(&mut cache);
+            if cache.entries.len() + to_cache.len() > MAX_SOURCE_NODES_CACHE_ENTRIES {
+                cache.entries.clear();
+            }
+            for (id, updated_at, nodes) in to_cache {
+                cache.entries.insert(
+                    (db_id, id),
+                    CachedSourceNodes { updated_at, nodes },
+                );
+            }
+        }
+    }
+    out
 }
 
 fn map_source_meta_row(row: &Row<'_>) -> rusqlite::Result<AggSourceRow> {
@@ -266,6 +467,7 @@ fn map_source_row(row: &Row<'_>) -> rusqlite::Result<AggSourceRow> {
 
 fn map_profile_row(row: &Row<'_>) -> rusqlite::Result<AggProfileRow> {
     let source_ids_raw: String = row.get(6)?;
+    let node_sort: String = row.get(12)?;
     Ok(AggProfileRow {
         id: row.get(0)?,
         name: row.get(1)?,
@@ -277,11 +479,22 @@ fn map_profile_row(row: &Row<'_>) -> rusqlite::Result<AggProfileRow> {
         include_keywords: row.get(7)?,
         exclude_keywords: row.get(8)?,
         region_groups: row.get::<_, i64>(9)? != 0,
-        last_access_at: row.get(10)?,
-        access_count: row.get(11)?,
-        created_at: row.get(12)?,
-        updated_at: row.get(13)?,
+        prefix_source_name: row.get::<_, i64>(10)? != 0,
+        dedup_nodes: row.get::<_, i64>(11)? != 0,
+        node_sort: normalize_node_sort(&node_sort).to_string(),
+        last_access_at: row.get(13)?,
+        access_count: row.get(14)?,
+        created_at: row.get(15)?,
+        updated_at: row.get(16)?,
     })
+}
+
+fn normalize_node_sort(raw: &str) -> &'static str {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "region" => "region",
+        "name" => "name",
+        _ => "default",
+    }
 }
 
 fn parse_id_list(raw: &str) -> Vec<i64> {
@@ -294,14 +507,6 @@ fn parse_id_list(raw: &str) -> Vec<i64> {
         }
     }
     out
-}
-
-fn list_sources_conn(conn: &Connection) -> rusqlite::Result<Vec<AggSourceRow>> {
-    let mut stmt = conn.prepare(&format!(
-        "SELECT {SOURCE_COLUMNS} FROM agg_sources ORDER BY sort_order ASC, id ASC"
-    ))?;
-    let rows = stmt.query_map([], map_source_row)?;
-    rows.collect()
 }
 
 fn get_source_conn(conn: &Connection, id: i64) -> rusqlite::Result<Option<AggSourceRow>> {
@@ -590,6 +795,9 @@ fn insert_profile_conn(
     include_keywords: &str,
     exclude_keywords: &str,
     region_groups: bool,
+    prefix_source_name: bool,
+    dedup_nodes: bool,
+    node_sort: &str,
     enabled: bool,
     now: i64,
 ) -> rusqlite::Result<AggProfileRow> {
@@ -597,7 +805,7 @@ fn insert_profile_conn(
     let sort_order = next_sort_order(conn, "agg_profiles")?;
     let source_ids_json = serde_json::to_string(source_ids).unwrap_or_else(|_| "[]".into());
     conn.execute(
-        "INSERT INTO agg_profiles (name, description, token, enabled, sort_order, source_ids_json, include_keywords, exclude_keywords, region_groups, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+        "INSERT INTO agg_profiles (name, description, token, enabled, sort_order, source_ids_json, include_keywords, exclude_keywords, region_groups, prefix_source_name, dedup_nodes, node_sort, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
         params![
             name,
             description,
@@ -608,6 +816,9 @@ fn insert_profile_conn(
             include_keywords,
             exclude_keywords,
             if region_groups { 1 } else { 0 },
+            if prefix_source_name { 1 } else { 0 },
+            if dedup_nodes { 1 } else { 0 },
+            normalize_node_sort(node_sort),
             now,
             now
         ],
@@ -625,7 +836,7 @@ fn update_profile_conn(
     let source_ids_json =
         serde_json::to_string(&row.source_ids).unwrap_or_else(|_| "[]".into());
     conn.execute(
-        "UPDATE agg_profiles SET name = ?1, description = ?2, enabled = ?3, source_ids_json = ?4, include_keywords = ?5, exclude_keywords = ?6, region_groups = ?7, updated_at = ?8 WHERE id = ?9",
+        "UPDATE agg_profiles SET name = ?1, description = ?2, enabled = ?3, source_ids_json = ?4, include_keywords = ?5, exclude_keywords = ?6, region_groups = ?7, prefix_source_name = ?8, dedup_nodes = ?9, node_sort = ?10, updated_at = ?11 WHERE id = ?12",
         params![
             row.name,
             row.description,
@@ -634,12 +845,28 @@ fn update_profile_conn(
             row.include_keywords,
             row.exclude_keywords,
             if row.region_groups { 1 } else { 0 },
+            if row.prefix_source_name { 1 } else { 0 },
+            if row.dedup_nodes { 1 } else { 0 },
+            normalize_node_sort(&row.node_sort),
             now,
             row.id
         ],
     )?;
     bump_mutation_gen();
     get_profile_conn(conn, row.id)?.ok_or(rusqlite::Error::QueryReturnedNoRows)
+}
+
+fn reorder_table_conn(conn: &Connection, table: &str, ids: &[i64]) -> rusqlite::Result<()> {
+    let tx = conn.unchecked_transaction()?;
+    for (index, id) in ids.iter().enumerate() {
+        tx.execute(
+            &format!("UPDATE {table} SET sort_order = ?1 WHERE id = ?2"),
+            params![(index + 1) as i64, id],
+        )?;
+    }
+    tx.commit()?;
+    bump_mutation_gen();
+    Ok(())
 }
 
 fn reset_profile_token_conn(
@@ -855,29 +1082,36 @@ async fn fetch_source_remote(
     if body.len() > MAX_SOURCE_BODY_BYTES {
         return Err("订阅内容过大（超过 8 MB）".into());
     }
-    let outcome = parse_subscription_nodes(&body, content_type.as_deref());
-    if outcome.nodes.is_empty() {
-        return Err(truncate_error(
-            outcome
-                .error
-                .as_deref()
-                .unwrap_or("未能从订阅中解析出可用节点"),
-        ));
-    }
-    let nodes: Vec<StoredNode> = outcome
-        .nodes
-        .into_iter()
-        .map(|node| StoredNode {
-            name: node.name,
-            protocol: node.protocol,
-            server: node.server,
-            port: node.port,
-            detail: serde_json::from_str(&node.detail_json).unwrap_or(Value::Null),
-        })
-        .collect();
+    let body_vec = body.to_vec();
+    let parse_result = tokio::task::spawn_blocking(move || {
+        let outcome = parse_subscription_nodes(&body_vec, content_type.as_deref());
+        if outcome.nodes.is_empty() {
+            return Err(truncate_error(
+                outcome
+                    .error
+                    .as_deref()
+                    .unwrap_or("未能从订阅中解析出可用节点"),
+            ));
+        }
+        let nodes: Vec<StoredNode> = outcome
+            .nodes
+            .into_iter()
+            .map(|node| StoredNode {
+                name: node.name,
+                protocol: node.protocol,
+                server: node.server,
+                port: node.port,
+                detail: serde_json::from_str(&node.detail_json).unwrap_or(Value::Null),
+            })
+            .collect();
+        Ok((outcome.format, nodes))
+    })
+    .await
+    .map_err(|_| "订阅解析任务异常".to_string())??;
+    let (format, nodes) = parse_result;
     let userinfo = parse_subscription_userinfo(userinfo_header.as_deref());
     Ok(FetchedSource {
-        format: outcome.format,
+        format,
         nodes,
         userinfo,
     })
@@ -887,8 +1121,35 @@ async fn refresh_source_inner(
     state: &AppState,
     source: &AggSourceRow,
 ) -> Result<AggSourceRow, String> {
+    let key = (state.db.instance_id(), source.id);
+    let mut rx = None;
+    let tx = {
+        let mut map = inflight_refreshes()
+            .lock()
+            .map_err(|_| "刷新状态锁异常".to_string())?;
+        if let Some(existing) = map.get(&key) {
+            rx = Some(existing.subscribe());
+            None
+        } else {
+            let (tx, _) = tokio::sync::broadcast::channel(16);
+            map.insert(key, tx.clone());
+            Some(tx)
+        }
+    };
+    if let Some(mut receiver) = rx {
+        return match receiver.recv().await {
+            Ok(result) => result,
+            Err(_) => get_source(&state.db, source.id)
+                .map_err(|err| err.to_string())?
+                .ok_or_else(|| "订阅源不存在".to_string()),
+        };
+    }
+    let mut guard = InflightGuard {
+        key,
+        sender: tx.clone(),
+    };
     let now = now_ms();
-    match fetch_source_remote(source, &state.outbound).await {
+    let result = match fetch_source_remote(source, &state.outbound).await {
         Ok(fetched) => state
             .db
             .with_conn(|conn| {
@@ -906,7 +1167,12 @@ async fn refresh_source_inner(
             .db
             .with_conn(|conn| save_source_error_conn(conn, source.id, now, &error))
             .map_err(|err| format!("保存订阅状态失败：{err}")),
+    };
+    if let Some(sender) = guard.sender.take() {
+        let _ = sender.send(result.clone());
     }
+    drop(guard);
+    result
 }
 
 fn keyword_tokens(raw: &str) -> Vec<String> {
@@ -928,11 +1194,16 @@ fn lower_if_needed(value: &str) -> Cow<'_, str> {
     }
 }
 
-fn node_passes_filters(name: &str, include: &[String], exclude: &[String]) -> bool {
+fn is_info_node_name(name: &str) -> bool {
     let lower = lower_if_needed(name);
-    if INFO_NODE_TOKENS.iter().any(|token| lower.contains(token)) {
+    INFO_NODE_TOKENS.iter().any(|token| lower.contains(token))
+}
+
+fn node_passes_filters(name: &str, include: &[String], exclude: &[String]) -> bool {
+    if is_info_node_name(name) {
         return false;
     }
+    let lower = lower_if_needed(name);
     if !include.is_empty() && !include.iter().any(|token| lower.contains(token)) {
         return false;
     }
@@ -942,15 +1213,22 @@ fn node_passes_filters(name: &str, include: &[String], exclude: &[String]) -> bo
     true
 }
 
-fn classify_region(name: &str) -> &'static str {
-    crate::regions::classify_name(name)
-        .and_then(|matched| {
-            AGG_REGION_GROUPS
-                .iter()
-                .find(|(iso2, _)| *iso2 == matched.region.iso2)
-                .map(|(_, label)| *label)
-        })
-        .unwrap_or("🌐 其他节点")
+fn classify_region_full(name: &str) -> (String, String, u32) {
+    if let Some(matched) = crate::regions::classify_name(name) {
+        let region = matched.region;
+        let label = AGG_REGION_GROUPS
+            .iter()
+            .find(|(iso2, _)| *iso2 == region.iso2)
+            .map(|(_, label)| (*label).to_string())
+            .unwrap_or_else(|| format!("{} {}", region.flag, region.name_zh));
+        return (label, region.iso2.clone(), region.priority);
+    }
+    ("🌐 其他节点".into(), "OTHER".into(), u32::MAX)
+}
+
+#[allow(dead_code)]
+fn classify_region(name: &str) -> String {
+    classify_region_full(name).0
 }
 
 fn sanitize_node_name(raw: &str) -> String {
@@ -1695,58 +1973,609 @@ fn clash_proxy_from_node(node: &StoredNode) -> Option<(String, Value)> {
     None
 }
 
-struct BuiltProfile {
-    proxies: Vec<(String, Value)>,
-    region_groups: Vec<(String, Vec<String>)>,
+#[derive(Clone)]
+struct BuiltNodeMeta {
+    name: String,
+    protocol: String,
+    server: String,
+    port: Option<u16>,
+    region: String,
+    region_code: String,
+    region_priority: u32,
+    network: String,
+    tls: bool,
+    source_id: i64,
+    source_name: String,
+    raw_uri: Option<String>,
 }
 
-fn build_profile(profile: &AggProfileRow, sources: &[AggSourceRow]) -> BuiltProfile {
+struct BuiltProfile {
+    proxies: Vec<(String, Value)>,
+    meta: Vec<BuiltNodeMeta>,
+    region_groups: Vec<(String, Vec<String>)>,
+    total_raw: usize,
+    filtered_out_count: usize,
+    deduped_count: usize,
+}
+
+fn proxy_network_label(proxy: &Value) -> String {
+    proxy
+        .as_object()
+        .and_then(|obj| obj.get("network"))
+        .and_then(Value::as_str)
+        .map(|s| s.trim().to_ascii_lowercase())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_default()
+}
+
+fn proxy_tls_enabled(proxy: &Value) -> bool {
+    let Some(obj) = proxy.as_object() else {
+        return false;
+    };
+    let kind = obj
+        .get("type")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    if matches!(kind.as_str(), "trojan" | "hysteria2" | "hy2" | "tuic" | "anytls") {
+        return true;
+    }
+    json_bool(obj.get("tls"))
+        || obj
+            .get("sni")
+            .and_then(Value::as_str)
+            .is_some_and(|s| !s.trim().is_empty())
+        || obj
+            .get("servername")
+            .and_then(Value::as_str)
+            .is_some_and(|s| !s.trim().is_empty())
+}
+
+fn source_node_network_and_tls(node: &StoredNode, proxy: Option<&Value>) -> (String, bool) {
+    if let Some(proxy) = proxy {
+        return (proxy_network_label(proxy), proxy_tls_enabled(proxy));
+    }
+    let Some(obj) = node.detail.as_object() else {
+        return (String::new(), false);
+    };
+    let (tls, _, _) = json_tls_enabled(obj);
+    let (network, _, _, _) = json_transport_map(obj);
+    let network = if network == "tcp" {
+        String::new()
+    } else {
+        network
+    };
+    let proto = node.protocol.to_ascii_lowercase();
+    let tls_final =
+        tls || matches!(proto.as_str(), "trojan" | "hysteria2" | "hy2" | "tuic" | "anytls");
+    (network, tls_final)
+}
+
+fn node_dedup_key(protocol: &str, server: &str, port: Option<u16>) -> Option<(String, String, u16)> {
+    let server = server.trim().to_ascii_lowercase();
+    let port = port?;
+    if server.is_empty() {
+        return None;
+    }
+    Some((protocol.trim().to_ascii_lowercase(), server, port))
+}
+
+fn build_profile_from_sources<'a>(
+    profile: &AggProfileRow,
+    sources: impl IntoIterator<Item = (&'a AggSourceRow, &'a [StoredNode])>,
+) -> BuiltProfile {
     let include = keyword_tokens(&profile.include_keywords);
     let exclude = keyword_tokens(&profile.exclude_keywords);
-    let source_map: HashMap<i64, &AggSourceRow> =
-        sources.iter().map(|source| (source.id, source)).collect();
+    let source_map: HashMap<i64, (&AggSourceRow, &[StoredNode])> = sources
+        .into_iter()
+        .map(|(source, nodes)| (source.id, (source, nodes)))
+        .collect();
+    let mut seen_endpoints: HashSet<(String, String, u16)> = HashSet::new();
     let mut used_names = HashSet::new();
-    let mut proxies: Vec<(String, Value)> = Vec::new();
+    let mut entries: Vec<(Value, BuiltNodeMeta)> = Vec::new();
+    let mut total_raw = 0usize;
+    let mut filtered_out_count = 0usize;
+    let mut deduped_count = 0usize;
+
     for source_id in &profile.source_ids {
-        let Some(source) = source_map.get(source_id) else {
+        let Some(&(source, nodes)) = source_map.get(source_id) else {
             continue;
         };
         if !source.enabled {
             continue;
         }
-        for node in &source.nodes {
+        for node in nodes {
+            total_raw += 1;
             if !node_passes_filters(&node.name, &include, &exclude) {
+                filtered_out_count += 1;
                 continue;
             }
             let Some((_name, mut proxy)) = clash_proxy_from_node(node) else {
+                filtered_out_count += 1;
                 continue;
             };
             let Some(map) = proxy.as_object_mut() else {
+                filtered_out_count += 1;
                 continue;
             };
-            let name = unique_node_name(&node.name, &mut used_names);
+            let protocol = map
+                .get("type")
+                .and_then(Value::as_str)
+                .unwrap_or(&node.protocol)
+                .to_ascii_lowercase();
+            let server = map
+                .get("server")
+                .and_then(Value::as_str)
+                .unwrap_or(&node.server)
+                .to_string();
+            let port = map
+                .get("port")
+                .and_then(|v| v.as_u64().and_then(|n| u16::try_from(n).ok()))
+                .or(node.port);
+            if profile.dedup_nodes
+                && let Some(key) = node_dedup_key(&protocol, &server, port)
+                && !seen_endpoints.insert(key)
+            {
+                deduped_count += 1;
+                continue;
+            }
+            let display_base = if profile.prefix_source_name && !source.name.trim().is_empty() {
+                format!("[{}] {}", source.name.trim(), node.name.trim())
+            } else {
+                node.name.clone()
+            };
+            let name = unique_node_name(&display_base, &mut used_names);
             map.insert("name".into(), Value::String(name.clone()));
-            proxies.push((name, proxy));
+            let (region, region_code, region_priority) = classify_region_full(&node.name);
+            let network = proxy_network_label(&proxy);
+            let tls = proxy_tls_enabled(&proxy);
+            let raw_uri = node
+                .detail
+                .as_object()
+                .and_then(|obj| obj.get("uri"))
+                .and_then(Value::as_str)
+                .map(str::to_string);
+            entries.push((
+                proxy,
+                BuiltNodeMeta {
+                    name,
+                    protocol,
+                    server,
+                    port,
+                    region,
+                    region_code,
+                    region_priority,
+                    network,
+                    tls,
+                    source_id: source.id,
+                    source_name: source.name.clone(),
+                    raw_uri,
+                },
+            ));
         }
     }
-    let mut region_map: HashMap<&'static str, Vec<String>> = HashMap::new();
-    for (name, _) in &proxies {
-        let region = classify_region(name);
-        region_map.entry(region).or_default().push(name.clone());
-    }
-    let mut region_groups = Vec::new();
-    for (_, region) in AGG_REGION_GROUPS {
-        if let Some(names) = region_map.remove(*region) {
-            region_groups.push(((*region).to_string(), names));
+
+    match normalize_node_sort(&profile.node_sort) {
+        "region" => {
+            entries.sort_by(|a, b| {
+                a.1.region_priority
+                    .cmp(&b.1.region_priority)
+                    .then_with(|| a.1.region.cmp(&b.1.region))
+                    .then_with(|| a.1.name.to_lowercase().cmp(&b.1.name.to_lowercase()))
+            });
         }
+        "name" => {
+            entries.sort_by_key(|a| a.1.name.to_lowercase());
+        }
+        _ => {}
     }
-    if let Some(names) = region_map.remove("🌐 其他节点") {
-        region_groups.push(("🌐 其他节点".into(), names));
+
+    let mut region_map: HashMap<String, (u32, Vec<String>)> = HashMap::new();
+    let mut proxies = Vec::with_capacity(entries.len());
+    let mut meta = Vec::with_capacity(entries.len());
+    for (proxy, item_meta) in entries {
+        region_map
+            .entry(item_meta.region.clone())
+            .or_insert_with(|| (item_meta.region_priority, Vec::new()))
+            .1
+            .push(item_meta.name.clone());
+        proxies.push((item_meta.name.clone(), proxy));
+        meta.push(item_meta);
     }
+
+    let mut region_groups_with_priority: Vec<(u32, String, Vec<String>)> = region_map
+        .into_iter()
+        .map(|(label, (priority, names))| (priority, label, names))
+        .collect();
+    region_groups_with_priority.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
+    let region_groups = region_groups_with_priority
+        .into_iter()
+        .map(|(_, label, names)| (label, names))
+        .collect();
+
     BuiltProfile {
         proxies,
+        meta,
         region_groups,
+        total_raw,
+        filtered_out_count,
+        deduped_count,
     }
+}
+
+#[cfg(test)]
+fn build_profile(profile: &AggProfileRow, sources: &[AggSourceRow]) -> BuiltProfile {
+    build_profile_from_sources(
+        profile,
+        sources.iter().map(|source| (source, source.nodes.as_slice())),
+    )
+}
+
+fn encode_base64_standard(input: &[u8]) -> String {
+    let mut out = String::with_capacity(input.len().div_ceil(3) * 4);
+    for chunk in input.chunks(3) {
+        let b0 = chunk[0] as usize;
+        let b1 = if chunk.len() > 1 { chunk[1] as usize } else { 0 };
+        let b2 = if chunk.len() > 2 { chunk[2] as usize } else { 0 };
+        let n = (b0 << 16) | (b1 << 8) | b2;
+        out.push(BASE64_ALPHABET[(n >> 18) & 0x3f] as char);
+        out.push(BASE64_ALPHABET[(n >> 12) & 0x3f] as char);
+        if chunk.len() > 1 {
+            out.push(BASE64_ALPHABET[(n >> 6) & 0x3f] as char);
+        } else {
+            out.push('=');
+        }
+        if chunk.len() > 2 {
+            out.push(BASE64_ALPHABET[n & 0x3f] as char);
+        } else {
+            out.push('=');
+        }
+    }
+    out
+}
+
+fn percent_encode_component(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    for byte in raw.bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'~') {
+            out.push(byte as char);
+        } else {
+            out.push_str(&format!("%{byte:02X}"));
+        }
+    }
+    out
+}
+
+fn format_host_port(server: &str, port: u16) -> String {
+    if server.contains(':') && !server.starts_with('[') {
+        format!("[{server}]:{port}")
+    } else {
+        format!("{server}:{port}")
+    }
+}
+
+fn rewrite_uri_fragment(uri: &str, name: &str) -> String {
+    let trimmed = uri.trim();
+    if trimmed.to_ascii_lowercase().starts_with("vmess://") {
+        let rest = trimmed.split_once("://").map(|(_, r)| r).unwrap_or("");
+        let rest = rest.split('#').next().unwrap_or(rest);
+        if let Some(decoded) = decode_base64_loose(rest)
+            && let Ok(mut obj) = serde_json::from_slice::<JsonMap<String, Value>>(&decoded)
+        {
+            obj.insert("ps".into(), Value::String(name.to_string()));
+            if let Ok(encoded) = serde_json::to_vec(&obj) {
+                return format!("vmess://{}", encode_base64_standard(&encoded));
+            }
+        }
+        return trimmed.to_string();
+    }
+    let base = trimmed.split('#').next().unwrap_or(trimmed);
+    format!("{}#{}", base, percent_encode_component(name))
+}
+
+fn proxy_to_uri(name: &str, proxy: &Value, raw_uri: Option<&str>) -> Option<String> {
+    if let Some(uri) = raw_uri {
+        return Some(rewrite_uri_fragment(uri, name));
+    }
+    let obj = proxy.as_object()?;
+    let kind = obj.get("type").and_then(Value::as_str)?.to_ascii_lowercase();
+    let server = json_string(obj, &["server"])?;
+    let port = json_port(obj, &["port"])?;
+    let host_port = format_host_port(&server, port);
+    let fragment = percent_encode_component(name);
+    match kind.as_str() {
+        "ss" => {
+            let cipher = json_string(obj, &["cipher"])?;
+            let secret = json_string(obj, &[PASSWORD_KEY])?;
+            let cred = encode_base64_standard(format!("{cipher}:{secret}").as_bytes());
+            Some(format!("ss://{cred}@{host_port}#{fragment}"))
+        }
+        "vmess" => {
+            let uuid = json_string(obj, &["uuid"])?;
+            let mut doc = JsonMap::new();
+            doc.insert("v".into(), Value::String("2".into()));
+            doc.insert("ps".into(), Value::String(name.to_string()));
+            doc.insert("add".into(), Value::String(server));
+            doc.insert("port".into(), Value::String(port.to_string()));
+            doc.insert("id".into(), Value::String(uuid));
+            let aid = obj
+                .get("alterId")
+                .and_then(Value::as_i64)
+                .unwrap_or(0)
+                .to_string();
+            doc.insert("aid".into(), Value::String(aid));
+            doc.insert(
+                "scy".into(),
+                Value::String(json_string(obj, &["cipher"]).unwrap_or_else(|| "auto".into())),
+            );
+            let network = json_string(obj, &["network"]).unwrap_or_else(|| "tcp".into());
+            doc.insert("net".into(), Value::String(network.clone()));
+            if json_bool(obj.get("tls")) {
+                doc.insert("tls".into(), Value::String("tls".into()));
+            }
+            if let Some(sni) = json_string(obj, &["servername", "sni"]) {
+                doc.insert("sni".into(), Value::String(sni));
+            }
+            if network == "ws"
+                && let Some(ws) = obj.get("ws-opts").and_then(Value::as_object)
+            {
+                if let Some(path) = json_string(ws, &["path"]) {
+                    doc.insert("path".into(), Value::String(path));
+                }
+                if let Some(host) = ws
+                    .get("headers")
+                    .and_then(Value::as_object)
+                    .and_then(|h| json_string(h, &["Host", "host"]))
+                {
+                    doc.insert("host".into(), Value::String(host));
+                }
+            }
+            let raw = serde_json::to_vec(&doc).ok()?;
+            Some(format!("vmess://{}", encode_base64_standard(&raw)))
+        }
+        "vless" => {
+            let uuid = json_string(obj, &["uuid"])?;
+            let mut params: Vec<String> = Vec::new();
+            let network = json_string(obj, &["network"]).unwrap_or_else(|| "tcp".into());
+            params.push(format!("type={}", percent_encode_component(&network)));
+            if let Some(reality) = obj.get("reality-opts").and_then(Value::as_object) {
+                params.push("security=reality".into());
+                if let Some(pbk) = json_string(reality, &["public-key"]) {
+                    params.push(format!("pbk={}", percent_encode_component(&pbk)));
+                }
+                if let Some(sid) = json_string(reality, &["short-id"]) {
+                    params.push(format!("sid={}", percent_encode_component(&sid)));
+                }
+            } else if json_bool(obj.get("tls")) {
+                params.push("security=tls".into());
+            } else {
+                params.push("security=none".into());
+            }
+            if let Some(sni) = json_string(obj, &["servername", "sni"]) {
+                params.push(format!("sni={}", percent_encode_component(&sni)));
+            }
+            if let Some(flow) = json_string(obj, &["flow"]) {
+                params.push(format!("flow={}", percent_encode_component(&flow)));
+            }
+            if let Some(fp) = json_string(obj, &["client-fingerprint"]) {
+                params.push(format!("fp={}", percent_encode_component(&fp)));
+            }
+            if json_bool(obj.get("skip-cert-verify")) {
+                params.push("allowInsecure=1".into());
+            }
+            if network == "ws"
+                && let Some(ws) = obj.get("ws-opts").and_then(Value::as_object)
+            {
+                if let Some(path) = json_string(ws, &["path"]) {
+                    params.push(format!("path={}", percent_encode_component(&path)));
+                }
+                if let Some(host) = ws
+                    .get("headers")
+                    .and_then(Value::as_object)
+                    .and_then(|h| json_string(h, &["Host", "host"]))
+                {
+                    params.push(format!("host={}", percent_encode_component(&host)));
+                }
+            } else if network == "grpc"
+                && let Some(grpc) = obj.get("grpc-opts").and_then(Value::as_object)
+                && let Some(service) = json_string(grpc, &["grpc-service-name"])
+            {
+                params.push(format!("serviceName={}", percent_encode_component(&service)));
+            }
+            Some(format!(
+                "vless://{}@{host_port}?{}#{fragment}",
+                percent_encode_component(&uuid),
+                params.join("&")
+            ))
+        }
+        "trojan" => {
+            let secret = json_string(obj, &[PASSWORD_KEY])?;
+            let mut params: Vec<String> = Vec::new();
+            if let Some(sni) = json_string(obj, &["sni", "servername"]) {
+                params.push(format!("sni={}", percent_encode_component(&sni)));
+            }
+            if json_bool(obj.get("skip-cert-verify")) {
+                params.push("allowInsecure=1".into());
+            }
+            if let Some(network) = json_string(obj, &["network"]) {
+                params.push(format!("type={}", percent_encode_component(&network)));
+            }
+            let query = if params.is_empty() {
+                String::new()
+            } else {
+                format!("?{}", params.join("&"))
+            };
+            Some(format!(
+                "trojan://{}@{host_port}{query}#{fragment}",
+                percent_encode_component(&secret)
+            ))
+        }
+        "hysteria2" | "hy2" => {
+            let secret = json_string(obj, &[PASSWORD_KEY])?;
+            let mut params: Vec<String> = Vec::new();
+            if let Some(sni) = json_string(obj, &["sni", "servername"]) {
+                params.push(format!("sni={}", percent_encode_component(&sni)));
+            }
+            if json_bool(obj.get("skip-cert-verify")) {
+                params.push("insecure=1".into());
+            }
+            if let Some(obfs) = json_string(obj, &["obfs"]) {
+                params.push(format!("obfs={}", percent_encode_component(&obfs)));
+            }
+            if let Some(obfs_pw) = json_string(obj, &[OBFS_PASSWORD_KEY]) {
+                params.push(format!(
+                    "{OBFS_PASSWORD_KEY}={}",
+                    percent_encode_component(&obfs_pw)
+                ));
+            }
+            let query = if params.is_empty() {
+                String::new()
+            } else {
+                format!("?{}", params.join("&"))
+            };
+            Some(format!(
+                "hysteria2://{}@{host_port}{query}#{fragment}",
+                percent_encode_component(&secret)
+            ))
+        }
+        "tuic" => {
+            let uuid = json_string(obj, &["uuid"])?;
+            let secret = json_string(obj, &[PASSWORD_KEY]).unwrap_or_default();
+            let auth = if secret.is_empty() {
+                percent_encode_component(&uuid)
+            } else {
+                format!(
+                    "{}:{}",
+                    percent_encode_component(&uuid),
+                    percent_encode_component(&secret)
+                )
+            };
+            let mut params: Vec<String> = Vec::new();
+            if let Some(sni) = json_string(obj, &["sni", "servername"]) {
+                params.push(format!("sni={}", percent_encode_component(&sni)));
+            }
+            if json_bool(obj.get("skip-cert-verify")) {
+                params.push("allow_insecure=1".into());
+            }
+            if let Some(cc) = json_string(obj, &["congestion-controller"]) {
+                params.push(format!("congestion_controller={}", percent_encode_component(&cc)));
+            }
+            let query = if params.is_empty() {
+                String::new()
+            } else {
+                format!("?{}", params.join("&"))
+            };
+            Some(format!("tuic://{auth}@{host_port}{query}#{fragment}"))
+        }
+        "anytls" => {
+            let secret = json_string(obj, &[PASSWORD_KEY])?;
+            let mut params: Vec<String> = Vec::new();
+            if let Some(sni) = json_string(obj, &["sni", "servername"]) {
+                params.push(format!("sni={}", percent_encode_component(&sni)));
+            }
+            if json_bool(obj.get("skip-cert-verify")) {
+                params.push("insecure=1".into());
+            }
+            let query = if params.is_empty() {
+                String::new()
+            } else {
+                format!("?{}", params.join("&"))
+            };
+            Some(format!(
+                "anytls://{}@{host_port}{query}#{fragment}",
+                percent_encode_component(&secret)
+            ))
+        }
+        "socks5" | "http" => {
+            let scheme = if kind == "http" && json_bool(obj.get("tls")) {
+                "https"
+            } else {
+                kind.as_str()
+            };
+            let user = json_string(obj, &["username"]);
+            let secret = json_string(obj, &[PASSWORD_KEY]);
+            let auth = match (user, secret) {
+                (Some(u), Some(p)) => {
+                    format!(
+                        "{}:{}@{host_port}",
+                        percent_encode_component(&u),
+                        percent_encode_component(&p)
+                    )
+                }
+                (Some(u), None) => format!("{}@{host_port}", percent_encode_component(&u)),
+                _ => host_port.clone(),
+            };
+            Some(format!("{scheme}://{auth}#{fragment}"))
+        }
+        _ => None,
+    }
+}
+
+fn build_uri_lines(built: &BuiltProfile) -> String {
+    built
+        .proxies
+        .iter()
+        .zip(built.meta.iter())
+        .filter_map(|((name, proxy), meta)| proxy_to_uri(name, proxy, meta.raw_uri.as_deref()))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+fn aggregate_userinfo_header<'a>(
+    sources: impl IntoIterator<Item = &'a AggSourceRow>,
+) -> Option<String> {
+    let mut upload = 0i64;
+    let mut download = 0i64;
+    let mut total = 0i64;
+    let mut expire: Option<i64> = None;
+    let mut has_traffic = false;
+    for source in sources {
+        if !source.enabled {
+            continue;
+        }
+        if let Some(t) = source.total
+            && t > 0
+        {
+            has_traffic = true;
+            total = total.saturating_add(t);
+            upload = upload.saturating_add(source.upload.unwrap_or(0).max(0));
+            download = download.saturating_add(source.download.unwrap_or(0).max(0));
+        }
+        if let Some(e) = source.expire_at
+            && e > 0
+        {
+            expire = Some(match expire {
+                Some(current) => current.min(e),
+                None => e,
+            });
+        }
+    }
+    if !has_traffic && expire.is_none() {
+        return None;
+    }
+    let mut parts = Vec::new();
+    if has_traffic {
+        parts.push(format!("upload={upload}"));
+        parts.push(format!("download={download}"));
+        parts.push(format!("total={total}"));
+    }
+    if let Some(e) = expire {
+        parts.push(format!("expire={e}"));
+    }
+    Some(parts.join("; "))
+}
+
+fn aggregate_update_interval_hours<'a>(
+    sources: impl IntoIterator<Item = &'a AggSourceRow>,
+    default_minutes: i64,
+) -> i64 {
+    let min_minutes = sources
+        .into_iter()
+        .filter(|s| s.enabled)
+        .map(|s| effective_source_refresh_minutes(s, default_minutes))
+        .min()
+        .unwrap_or(default_minutes.max(60));
+    (min_minutes.max(60) + 59) / 60
 }
 
 fn build_clash_yaml(profile: &AggProfileRow, built: &BuiltProfile) -> String {
@@ -1903,6 +2732,9 @@ fn profile_view(
         "includeKeywords": profile.include_keywords,
         "excludeKeywords": profile.exclude_keywords,
         "regionGroups": profile.region_groups,
+        "prefixSourceName": profile.prefix_source_name,
+        "dedupNodes": profile.dedup_nodes,
+        "nodeSort": profile.node_sort,
         "nodeCount": summary.node_count,
         "groups": groups,
         "lastAccessAt": profile.last_access_at,
@@ -1929,10 +2761,13 @@ fn cached_profile_summary(
         }
     }
     let generation = current_mutation_gen();
-    let full_sources = db
-        .with_conn(|conn| list_sources_for_ids_conn(conn, &profile.source_ids, true))
-        .unwrap_or_default();
-    let built = build_profile(profile, &full_sources);
+    let loaded = load_sources_with_cached_nodes(db, sources_meta, &profile.source_ids);
+    let built = build_profile_from_sources(
+        profile,
+        loaded
+            .iter()
+            .map(|(source, nodes)| (source, nodes.as_slice())),
+    );
     let summary = profile_summary_from_built(&built);
     if current_mutation_gen() == generation
         && let Ok(mut cache) = profile_cache().lock()
@@ -1969,13 +2804,29 @@ fn batch_profile_summaries(
     }
     if results.iter().any(Option::is_none) {
         let generation = current_mutation_gen();
-        let full_sources = db.with_conn(list_sources_conn).unwrap_or_default();
+        let mut needed_ids: Vec<i64> = Vec::new();
+        for (index, profile) in profiles.iter().enumerate() {
+            if results[index].is_some() {
+                continue;
+            }
+            for id in &profile.source_ids {
+                if !needed_ids.contains(id) {
+                    needed_ids.push(*id);
+                }
+            }
+        }
+        let loaded = load_sources_with_cached_nodes(db, sources_meta, &needed_ids);
         let mut built_summaries: Vec<(usize, ProfileSummary)> = Vec::new();
         for (index, profile) in profiles.iter().enumerate() {
             if results[index].is_some() {
                 continue;
             }
-            let built = build_profile(profile, &full_sources);
+            let built = build_profile_from_sources(
+                profile,
+                loaded
+                    .iter()
+                    .map(|(source, nodes)| (source, nodes.as_slice())),
+            );
             let summary = profile_summary_from_built(&built);
             results[index] = Some(summary.clone());
             built_summaries.push((index, summary));
@@ -2002,7 +2853,7 @@ fn batch_profile_summaries(
         .collect()
 }
 
-fn profile_filename(name: &str) -> String {
+fn profile_filename(name: &str, format: OutputFormat) -> String {
     let ascii: String = name
         .chars()
         .map(|ch| {
@@ -2014,10 +2865,11 @@ fn profile_filename(name: &str) -> String {
         })
         .collect();
     let trimmed = ascii.trim_matches('-');
+    let ext = format.ext();
     if trimmed.is_empty() {
-        "subscription.yaml".into()
+        format!("subscription.{ext}")
     } else {
-        format!("{trimmed}.yaml")
+        format!("{trimmed}.{ext}")
     }
 }
 
@@ -2025,7 +2877,9 @@ fn cached_profile_output(
     db: &GuardDatabase,
     profile: &AggProfileRow,
     sources_meta: &[AggSourceRow],
-) -> Result<(String, String), String> {
+    format: OutputFormat,
+    default_refresh_minutes: i64,
+) -> Result<PublicProfileOutput, String> {
     let key = (db.instance_id(), profile.id);
     let fingerprint = profile_fingerprint(profile, sources_meta);
     let cached = {
@@ -2037,21 +2891,45 @@ fn cached_profile_output(
             .entries
             .get(&key)
             .filter(|entry| entry.fingerprint == fingerprint)
-            .and_then(|entry| entry.yaml.clone())
+            .and_then(|entry| entry.outputs.get(&format).cloned())
     };
-    if let Some(yaml) = cached {
-        return Ok((yaml.body.clone(), yaml.filename.clone()));
+    if let Some(output) = cached {
+        return Ok(PublicProfileOutput {
+            body: output.body.clone(),
+            filename: output.filename.clone(),
+            content_type: format.content_type(),
+            userinfo: output.userinfo.clone(),
+            update_interval_hours: output.update_interval_hours,
+        });
     }
     let generation = current_mutation_gen();
-    let full_sources = db
-        .with_conn(|conn| list_sources_for_ids_conn(conn, &profile.source_ids, true))
-        .map_err(|err| err.to_string())?;
-    let built = build_profile(profile, &full_sources);
-    let body = build_clash_yaml(profile, &built);
+    let loaded = load_sources_with_cached_nodes(db, sources_meta, &profile.source_ids);
+    let built = build_profile_from_sources(
+        profile,
+        loaded
+            .iter()
+            .map(|(source, nodes)| (source, nodes.as_slice())),
+    );
+    let body = match format {
+        OutputFormat::Clash => build_clash_yaml(profile, &built),
+        OutputFormat::Uri => build_uri_lines(&built),
+        OutputFormat::Base64 => encode_base64_standard(build_uri_lines(&built).as_bytes()),
+    };
     let summary = profile_summary_from_built(&built);
-    let filename = profile_filename(&profile.name);
+    let filename = profile_filename(&profile.name, format);
+    let active_sources: Vec<&AggSourceRow> = profile
+        .source_ids
+        .iter()
+        .filter_map(|id| loaded.iter().find(|(s, _)| s.id == *id).map(|(s, _)| s))
+        .collect();
+    let userinfo = aggregate_userinfo_header(active_sources.iter().copied());
+    let update_interval_hours =
+        aggregate_update_interval_hours(active_sources.iter().copied(), default_refresh_minutes);
     if current_mutation_gen() == generation {
-        let fresh_fingerprint = profile_fingerprint(profile, &full_sources);
+        let fresh_fingerprint = profile_fingerprint(
+            profile,
+            &loaded.iter().map(|(s, _)| s.clone()).collect::<Vec<_>>(),
+        );
         let mut cache = profile_cache()
             .lock()
             .map_err(|_| "聚合缓存锁异常".to_string())?;
@@ -2060,14 +2938,25 @@ fn cached_profile_output(
         entry.fingerprint = fresh_fingerprint;
         entry.summary = Some(summary);
         if body.len() <= MAX_SINGLE_CACHED_YAML_BYTES {
-            entry.yaml = Some(Arc::new(CachedYaml {
-                body: body.clone(),
-                filename: filename.clone(),
-            }));
+            entry.outputs.insert(
+                format,
+                Arc::new(CachedOutput {
+                    body: body.clone(),
+                    filename: filename.clone(),
+                    userinfo: userinfo.clone(),
+                    update_interval_hours,
+                }),
+            );
         }
         prune_profile_cache(&mut cache);
     }
-    Ok((body, filename))
+    Ok(PublicProfileOutput {
+        body,
+        filename,
+        content_type: format.content_type(),
+        userinfo,
+        update_interval_hours,
+    })
 }
 
 fn api_error(status: StatusCode, message: &str) -> Response {
@@ -2083,6 +2972,20 @@ pub struct SourceInput {
     pub note: Option<String>,
     pub enabled: Option<bool>,
     pub refresh_interval_minutes: Option<i64>,
+    #[serde(default)]
+    pub skip_fetch: Option<bool>,
+}
+
+#[derive(Debug, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct RefreshAllInput {
+    pub source_ids: Option<Vec<i64>>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReorderInput {
+    pub ids: Vec<i64>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -2094,7 +2997,78 @@ pub struct ProfileInput {
     pub include_keywords: Option<String>,
     pub exclude_keywords: Option<String>,
     pub region_groups: Option<bool>,
+    pub prefix_source_name: Option<bool>,
+    pub dedup_nodes: Option<bool>,
+    pub node_sort: Option<String>,
     pub enabled: Option<bool>,
+}
+
+fn build_facet_counts(nodes: &[Value]) -> (Vec<Value>, Vec<Value>, Vec<Value>) {
+    let mut proto_counts: HashMap<String, usize> = HashMap::new();
+    let mut region_counts: HashMap<(String, String), usize> = HashMap::new();
+    let mut source_counts: HashMap<(i64, String), usize> = HashMap::new();
+    for node in nodes {
+        let proto = node["protocol"].as_str().unwrap_or("unknown").to_string();
+        *proto_counts.entry(proto).or_default() += 1;
+        let region = node["region"].as_str().unwrap_or("🌐 其他节点").to_string();
+        let code = node["regionCode"].as_str().unwrap_or("OTHER").to_string();
+        *region_counts.entry((region, code)).or_default() += 1;
+        let sid = node["sourceId"].as_i64().unwrap_or(0);
+        let sname = node["sourceName"].as_str().unwrap_or("").to_string();
+        if sid > 0 {
+            *source_counts.entry((sid, sname)).or_default() += 1;
+        }
+    }
+    let mut protocols: Vec<(String, usize)> = proto_counts.into_iter().collect();
+    protocols.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+    let protocols: Vec<Value> = protocols
+        .into_iter()
+        .map(|(name, count)| json!({ "name": name, "count": count }))
+        .collect();
+
+    let mut regions: Vec<((String, String), usize)> = region_counts.into_iter().collect();
+    regions.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.0.cmp(&b.0.0)));
+    let regions: Vec<Value> = regions
+        .into_iter()
+        .map(|((name, code), count)| json!({ "name": name, "code": code, "count": count }))
+        .collect();
+
+    let mut sources: Vec<((i64, String), usize)> = source_counts.into_iter().collect();
+    sources.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.0.cmp(&b.0.0)));
+    let sources: Vec<Value> = sources
+        .into_iter()
+        .map(|((id, name), count)| json!({ "id": id, "name": name, "count": count }))
+        .collect();
+    (protocols, regions, sources)
+}
+
+fn built_profile_nodes_json(built: &BuiltProfile, limit: Option<usize>) -> (Vec<Value>, bool) {
+    let total = built.meta.len();
+    let take = limit.unwrap_or(total).min(total);
+    let nodes: Vec<Value> = built
+        .meta
+        .iter()
+        .take(take)
+        .enumerate()
+        .map(|(index, item)| {
+            json!({
+                "index": index + 1,
+                "name": item.name,
+                "protocol": item.protocol,
+                "server": item.server,
+                "port": item.port,
+                "region": item.region,
+                "regionCode": item.region_code,
+                "network": item.network,
+                "tls": item.tls,
+                "isInfoNode": false,
+                "clashSupported": true,
+                "sourceId": item.source_id,
+                "sourceName": item.source_name,
+            })
+        })
+        .collect();
+    (nodes, total > take)
 }
 
 fn mask_source_if_needed(row: &mut AggSourceRow, masked: bool) {
@@ -2183,11 +3157,15 @@ pub async fn create_source_handler(
             );
         }
     };
-    let refreshed = refresh_source_inner(&state, &inserted).await;
-    let row = match refreshed {
-        Ok(row) => row,
-        Err(err) => {
-            return api_error(StatusCode::INTERNAL_SERVER_ERROR, &err);
+    let skip_fetch = input.skip_fetch.unwrap_or(false);
+    let row = if skip_fetch {
+        inserted
+    } else {
+        match refresh_source_inner(&state, &inserted).await {
+            Ok(row) => row,
+            Err(err) => {
+                return api_error(StatusCode::INTERNAL_SERVER_ERROR, &err);
+            }
         }
     };
     crate::admin::audit(
@@ -2278,7 +3256,8 @@ pub async fn update_source_handler(
             );
         }
     };
-    let row = if url_changed || ua_changed {
+    let skip_fetch = input.skip_fetch.unwrap_or(false);
+    let row = if (url_changed || ua_changed) && !skip_fetch {
         match refresh_source_inner(&state, &updated).await {
             Ok(row) => row,
             Err(err) => return api_error(StatusCode::INTERNAL_SERVER_ERROR, &err),
@@ -2362,29 +3341,125 @@ pub async fn refresh_source_handler(
     }
 }
 
-pub async fn refresh_all_sources_handler(
+pub async fn source_nodes_handler(
     State(state): State<AppState>,
     headers: HeaderMap,
+    Path(id): Path<i64>,
 ) -> Response {
     if let Some(res) = crate::admin::require_auth(&headers, &state) {
         return res;
     }
+    let source = match get_source(&state.db, id) {
+        Ok(Some(row)) => row,
+        Ok(None) => return api_error(StatusCode::NOT_FOUND, "订阅源不存在"),
+        Err(err) => return api_error(StatusCode::INTERNAL_SERVER_ERROR, &err.to_string()),
+    };
+    let stored_nodes = load_source_nodes_cached(&state.db, source.id, source.updated_at);
+    let mut supported_count = 0usize;
+    let mut info_count = 0usize;
+    let mut nodes = Vec::with_capacity(stored_nodes.len());
+    for (index, node) in stored_nodes.iter().enumerate() {
+        let is_info = is_info_node_name(&node.name);
+        if is_info {
+            info_count += 1;
+        }
+        let parsed_proxy = clash_proxy_from_node(node).map(|(_, p)| p);
+        let supported = parsed_proxy.is_some();
+        if supported {
+            supported_count += 1;
+        }
+        let (region, region_code, _) = classify_region_full(&node.name);
+        let (network, tls) = source_node_network_and_tls(node, parsed_proxy.as_ref());
+        let protocol = parsed_proxy
+            .as_ref()
+            .and_then(|p| p.get("type").and_then(Value::as_str))
+            .unwrap_or(&node.protocol)
+            .to_ascii_lowercase();
+        nodes.push(json!({
+            "index": index + 1,
+            "name": node.name,
+            "protocol": protocol,
+            "server": node.server,
+            "port": node.port,
+            "region": region,
+            "regionCode": region_code,
+            "network": network,
+            "tls": tls,
+            "isInfoNode": is_info,
+            "clashSupported": supported,
+            "sourceId": source.id,
+            "sourceName": source.name,
+        }));
+    }
+    let (protocols, regions, _) = build_facet_counts(&nodes);
+    Json(json!({
+        "sourceId": source.id,
+        "sourceName": source.name,
+        "format": source.format,
+        "lastFetchAt": source.last_fetch_at,
+        "total": nodes.len(),
+        "supportedCount": supported_count,
+        "infoCount": info_count,
+        "protocols": protocols,
+        "regions": regions,
+        "nodes": nodes,
+    }))
+    .into_response()
+}
+
+pub async fn refresh_all_sources_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    body: axum::body::Bytes,
+) -> Response {
+    if let Some(res) = crate::admin::require_auth(&headers, &state) {
+        return res;
+    }
+    let filter_ids: Option<HashSet<i64>> = if body.is_empty() {
+        None
+    } else {
+        serde_json::from_slice::<RefreshAllInput>(&body)
+            .ok()
+            .and_then(|input| input.source_ids)
+            .filter(|ids| !ids.is_empty())
+            .map(|ids| ids.into_iter().collect())
+    };
     let sources = match list_sources_meta(&state.db) {
         Ok(items) => items,
         Err(err) => return api_error(StatusCode::INTERNAL_SERVER_ERROR, &err.to_string()),
     };
+    let targets: Vec<AggSourceRow> = sources
+        .into_iter()
+        .filter(|source| {
+            if let Some(ids) = &filter_ids {
+                ids.contains(&source.id) && source.enabled
+            } else {
+                source.enabled
+            }
+        })
+        .collect();
+    let sem = Arc::new(tokio::sync::Semaphore::new(MAX_CONCURRENT_REFRESHES));
+    let mut set = tokio::task::JoinSet::new();
+    for source in targets {
+        let state = state.clone();
+        let permit_sem = Arc::clone(&sem);
+        set.spawn(async move {
+            let _permit = permit_sem.acquire_owned().await.ok();
+            refresh_source_inner(&state, &source).await
+        });
+    }
     let mut refreshed = 0usize;
     let mut failed = 0usize;
-    for source in sources.iter().filter(|source| source.enabled) {
-        match refresh_source_inner(&state, source).await {
-            Ok(row) => {
+    while let Some(joined) = set.join_next().await {
+        match joined {
+            Ok(Ok(row)) => {
                 if row.last_status == "ok" {
                     refreshed += 1;
                 } else {
                     failed += 1;
                 }
             }
-            Err(_) => failed += 1,
+            _ => failed += 1,
         }
     }
     crate::admin::audit(
@@ -2392,7 +3467,7 @@ pub async fn refresh_all_sources_handler(
         Some(&headers),
         "",
         "aggregation.source.refresh_all",
-        "all",
+        if filter_ids.is_some() { "subset" } else { "all" },
         &format!("refreshed={refreshed} failed={failed}"),
     );
     let mut items = list_sources_meta(&state.db).unwrap_or_default();
@@ -2405,6 +3480,159 @@ pub async fn refresh_all_sources_handler(
         "refreshed": refreshed,
         "failed": failed,
         "items": items.iter().map(source_view).collect::<Vec<_>>(),
+    }))
+    .into_response()
+}
+
+pub async fn reorder_sources_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(input): Json<ReorderInput>,
+) -> Response {
+    if let Some(res) = crate::admin::require_auth(&headers, &state) {
+        return res;
+    }
+    let ids = match sanitize_source_ids(&input.ids) {
+        Ok(ids) => ids,
+        Err(message) => return api_error(StatusCode::BAD_REQUEST, &message),
+    };
+    if let Err(err) = state
+        .db
+        .with_conn(|conn| reorder_table_conn(conn, "agg_sources", &ids))
+    {
+        return api_error(StatusCode::INTERNAL_SERVER_ERROR, &err.to_string());
+    }
+    Json(json!({ "ok": true })).into_response()
+}
+
+pub async fn reorder_profiles_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(input): Json<ReorderInput>,
+) -> Response {
+    if let Some(res) = crate::admin::require_auth(&headers, &state) {
+        return res;
+    }
+    let ids = match sanitize_source_ids(&input.ids) {
+        Ok(ids) => ids,
+        Err(message) => return api_error(StatusCode::BAD_REQUEST, &message),
+    };
+    if let Err(err) = state
+        .db
+        .with_conn(|conn| reorder_table_conn(conn, "agg_profiles", &ids))
+    {
+        return api_error(StatusCode::INTERNAL_SERVER_ERROR, &err.to_string());
+    }
+    Json(json!({ "ok": true })).into_response()
+}
+
+pub async fn profile_nodes_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<i64>,
+) -> Response {
+    if let Some(res) = crate::admin::require_auth(&headers, &state) {
+        return res;
+    }
+    let profile = match get_profile(&state.db, id) {
+        Ok(Some(row)) => row,
+        Ok(None) => return api_error(StatusCode::NOT_FOUND, "聚合分组不存在"),
+        Err(err) => return api_error(StatusCode::INTERNAL_SERVER_ERROR, &err.to_string()),
+    };
+    let sources_meta = list_sources_meta(&state.db).unwrap_or_default();
+    let loaded = load_sources_with_cached_nodes(&state.db, &sources_meta, &profile.source_ids);
+    let built = build_profile_from_sources(
+        &profile,
+        loaded
+            .iter()
+            .map(|(source, nodes)| (source, nodes.as_slice())),
+    );
+    let (nodes, truncated) = built_profile_nodes_json(&built, None);
+    let (protocols, regions, sources) = build_facet_counts(&nodes);
+    Json(json!({
+        "profileId": profile.id,
+        "profileName": profile.name,
+        "totalRaw": built.total_raw,
+        "total": built.meta.len(),
+        "filteredOutCount": built.filtered_out_count,
+        "dedupedCount": built.deduped_count,
+        "protocols": protocols,
+        "regions": regions,
+        "sources": sources,
+        "nodes": nodes,
+        "truncated": truncated,
+    }))
+    .into_response()
+}
+
+pub async fn preview_profile_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(input): Json<ProfileInput>,
+) -> Response {
+    if let Some(res) = crate::admin::require_auth(&headers, &state) {
+        return res;
+    }
+    let include_keywords = match sanitize_keywords(input.include_keywords.as_deref()) {
+        Ok(value) => value,
+        Err(message) => return api_error(StatusCode::BAD_REQUEST, &message),
+    };
+    let exclude_keywords = match sanitize_keywords(input.exclude_keywords.as_deref()) {
+        Ok(value) => value,
+        Err(message) => return api_error(StatusCode::BAD_REQUEST, &message),
+    };
+    let sources_meta = list_sources_meta(&state.db).unwrap_or_default();
+    let source_ids = match input.source_ids {
+        Some(ids) => match sanitize_source_ids(&ids) {
+            Ok(ids) => ids,
+            Err(message) => return api_error(StatusCode::BAD_REQUEST, &message),
+        },
+        None => Vec::new(),
+    };
+    let draft = AggProfileRow {
+        id: 0,
+        name: input.name.unwrap_or_default(),
+        description: String::new(),
+        token: String::new(),
+        enabled: true,
+        sort_order: 0,
+        source_ids: source_ids.clone(),
+        include_keywords,
+        exclude_keywords,
+        region_groups: input.region_groups.unwrap_or(true),
+        prefix_source_name: input.prefix_source_name.unwrap_or(false),
+        dedup_nodes: input.dedup_nodes.unwrap_or(false),
+        node_sort: normalize_node_sort(input.node_sort.as_deref().unwrap_or("default")).to_string(),
+        last_access_at: None,
+        access_count: 0,
+        created_at: 0,
+        updated_at: 0,
+    };
+    let loaded = load_sources_with_cached_nodes(&state.db, &sources_meta, &source_ids);
+    let built = build_profile_from_sources(
+        &draft,
+        loaded
+            .iter()
+            .map(|(source, nodes)| (source, nodes.as_slice())),
+    );
+    let (all_nodes, _) = built_profile_nodes_json(&built, None);
+    let (protocols, regions, sources) = build_facet_counts(&all_nodes);
+    let truncated = all_nodes.len() > MAX_PREVIEW_NODES;
+    let preview_nodes = if truncated {
+        all_nodes.into_iter().take(MAX_PREVIEW_NODES).collect()
+    } else {
+        all_nodes
+    };
+    Json(json!({
+        "totalRaw": built.total_raw,
+        "total": built.meta.len(),
+        "filteredOutCount": built.filtered_out_count,
+        "dedupedCount": built.deduped_count,
+        "protocols": protocols,
+        "regions": regions,
+        "sources": sources,
+        "nodes": preview_nodes,
+        "truncated": truncated,
     }))
     .into_response()
 }
@@ -2463,6 +3691,9 @@ pub async fn create_profile_handler(
             .collect(),
     };
     let region_groups = input.region_groups.unwrap_or(true);
+    let prefix_source_name = input.prefix_source_name.unwrap_or(false);
+    let dedup_nodes = input.dedup_nodes.unwrap_or(false);
+    let node_sort = normalize_node_sort(input.node_sort.as_deref().unwrap_or("default"));
     let enabled = input.enabled.unwrap_or(true);
     let now = now_ms();
     match state.db.with_conn(|conn| {
@@ -2474,6 +3705,9 @@ pub async fn create_profile_handler(
             &include_keywords,
             &exclude_keywords,
             region_groups,
+            prefix_source_name,
+            dedup_nodes,
+            node_sort,
             enabled,
             now,
         )
@@ -2541,6 +3775,15 @@ pub async fn update_profile_handler(
     }
     if let Some(region_groups) = input.region_groups {
         next.region_groups = region_groups;
+    }
+    if let Some(prefix_source_name) = input.prefix_source_name {
+        next.prefix_source_name = prefix_source_name;
+    }
+    if let Some(dedup_nodes) = input.dedup_nodes {
+        next.dedup_nodes = dedup_nodes;
+    }
+    if let Some(node_sort) = input.node_sort.as_deref() {
+        next.node_sort = normalize_node_sort(node_sort).to_string();
     }
     if let Some(enabled) = input.enabled {
         next.enabled = enabled;
@@ -2620,9 +3863,11 @@ pub async fn reset_profile_token_handler(
     }
 }
 
-pub fn serve_profile_by_token(
+pub fn serve_profile_by_token_with_format(
     db: &GuardDatabase,
     token: &str,
+    format: OutputFormat,
+    default_refresh_minutes: i64,
     now: i64,
 ) -> Result<Option<PublicProfileOutput>, String> {
     let normalized = token.trim().to_ascii_lowercase();
@@ -2645,7 +3890,7 @@ pub fn serve_profile_by_token(
     let Some((profile, sources_meta)) = loaded else {
         return Ok(None);
     };
-    let (body, filename) = cached_profile_output(db, &profile, &sources_meta)?;
+    let output = cached_profile_output(db, &profile, &sources_meta, format, default_refresh_minutes)?;
     db.with_conn(|conn| {
         conn.execute(
             "UPDATE agg_profiles SET last_access_at = ?1, access_count = access_count + 1 WHERE id = ?2",
@@ -2654,7 +3899,16 @@ pub fn serve_profile_by_token(
         Ok(())
     })
     .map_err(|err| err.to_string())?;
-    Ok(Some(PublicProfileOutput { body, filename }))
+    Ok(Some(output))
+}
+
+#[cfg(test)]
+pub fn serve_profile_by_token(
+    db: &GuardDatabase,
+    token: &str,
+    now: i64,
+) -> Result<Option<PublicProfileOutput>, String> {
+    serve_profile_by_token_with_format(db, token, OutputFormat::Clash, 360, now)
 }
 
 fn normalize_source_refresh_minutes(value: Option<i64>, current: i64) -> Result<i64, String> {
@@ -2702,11 +3956,24 @@ pub fn spawn_refresh_task(state: AppState) -> tokio::task::JoinHandle<()> {
                 Ok(items) => items,
                 Err(_) => continue,
             };
-            for source in sources.iter().filter(|source| source.enabled) {
-                if source_refresh_due(source, default_minutes, now) {
-                    let _ = refresh_source_inner(&state, source).await;
-                }
+            let due_sources: Vec<AggSourceRow> = sources
+                .into_iter()
+                .filter(|source| source.enabled && source_refresh_due(source, default_minutes, now))
+                .collect();
+            if due_sources.is_empty() {
+                continue;
             }
+            let sem = Arc::new(tokio::sync::Semaphore::new(MAX_CONCURRENT_BG_REFRESHES));
+            let mut set = tokio::task::JoinSet::new();
+            for source in due_sources {
+                let state = state.clone();
+                let permit_sem = Arc::clone(&sem);
+                set.spawn(async move {
+                    let _permit = permit_sem.acquire_owned().await.ok();
+                    let _ = refresh_source_inner(&state, &source).await;
+                });
+            }
+            while set.join_next().await.is_some() {}
         }
     })
 }
@@ -2811,6 +4078,9 @@ mod tests {
             include_keywords: String::new(),
             exclude_keywords: String::new(),
             region_groups: true,
+            prefix_source_name: false,
+            dedup_nodes: false,
+            node_sort: "default".into(),
             last_access_at: None,
             access_count: 0,
             created_at: 1,
@@ -2833,7 +4103,7 @@ mod tests {
         .unwrap();
         let profile = db
             .with_conn(|conn| {
-                insert_profile_conn(conn, "分组", "", &[source.id], "", "", true, true, 3)
+                insert_profile_conn(conn, "分组", "", &[source.id], "", "", true, false, false, "default", true, 3)
             })
             .unwrap();
         let first = serve_profile_by_token(&db, &profile.token, 10).unwrap().unwrap();
@@ -3000,7 +4270,7 @@ Connection: close
             .with_conn(|conn| insert_source_conn(conn, "机场A", "https://example.com/sub", "", "", true, 0, 1))
             .unwrap();
         let profile = db
-            .with_conn(|conn| insert_profile_conn(conn, "分组", "", &[source.id], "", "", true, true, 1))
+            .with_conn(|conn| insert_profile_conn(conn, "分组", "", &[source.id], "", "", true, false, false, "default", true, 1))
             .unwrap();
         assert!(valid_token(&profile.token));
         assert_eq!(profile.token.len(), TOKEN_LEN);
@@ -3013,5 +4283,89 @@ Connection: close
         assert_ne!(reset.token, profile.token);
         assert!(serve_profile_by_token(&db, &profile.token, 30).unwrap().is_none());
         assert!(serve_profile_by_token(&db, &reset.token, 30).unwrap().is_some());
+    }
+
+    #[test]
+    fn pipeline_supports_prefix_dedup_sort_and_multi_format() {
+        let src_a = source_with_nodes(
+            1,
+            "A",
+            vec![
+                clash_node("美国 01"),
+                clash_node("香港 01"),
+            ],
+        );
+        let mut dup = clash_node("香港 备份");
+        dup.detail["server"] = json!("example.com");
+        dup.detail["port"] = json!(8388);
+        let src_b = source_with_nodes(2, "B", vec![dup]);
+
+        let mut profile = profile_for(vec![1, 2]);
+        profile.prefix_source_name = true;
+        profile.dedup_nodes = true;
+        profile.node_sort = "region".into();
+
+        let built = build_profile(&profile, &[src_a, src_b]);
+        assert_eq!(built.total_raw, 3);
+        assert_eq!(built.deduped_count, 2);
+        assert_eq!(built.proxies.len(), 1);
+        assert_eq!(built.proxies[0].0, "[A] 美国 01");
+
+        // Verify URI and Base64 output format without leaking anything invalid
+        let uri_lines = build_uri_lines(&built);
+        assert!(uri_lines.starts_with("ss://"));
+        assert!(uri_lines.contains("example.com:8388"));
+        let b64 = encode_base64_standard(uri_lines.as_bytes());
+        let decoded = decode_base64_loose(&b64).unwrap();
+        assert_eq!(String::from_utf8(decoded).unwrap(), uri_lines);
+
+        // Verify node list JSON never exposes secrets
+        let (nodes_json, _) = built_profile_nodes_json(&built, None);
+        let serialized = serde_json::to_string(&nodes_json).unwrap();
+        assert!(!serialized.contains("secret"));
+        assert!(!serialized.contains(PASSWORD_KEY));
+
+        // Verify aggregated userinfo header
+        let mut s1 = source_with_nodes(1, "A", vec![]);
+        s1.upload = Some(10);
+        s1.download = Some(20);
+        s1.total = Some(100);
+        s1.expire_at = Some(2000);
+        let mut s2 = source_with_nodes(2, "B", vec![]);
+        s2.upload = Some(5);
+        s2.download = Some(15);
+        s2.total = Some(200);
+        s2.expire_at = Some(1500);
+        assert_eq!(
+            aggregate_userinfo_header([&s1, &s2]).as_deref(),
+            Some("upload=15; download=35; total=300; expire=1500")
+        );
+    }
+
+    #[test]
+    fn region_classification_covers_global_regions_and_sort() {
+        let mut hk = clash_node("香港 01");
+        hk.detail["server"] = json!("hk.example.com");
+        let mut us = clash_node("美国 01");
+        us.detail["server"] = json!("us.example.com");
+        let mut au = clash_node("澳大利亚 01");
+        au.detail["server"] = json!("au.example.com");
+        let s = source_with_nodes(1, "Global", vec![au, us, hk]);
+        let mut profile = profile_for(vec![1]);
+        profile.node_sort = "region".into();
+        let built = build_profile(&profile, &[s]);
+        assert_eq!(built.proxies[0].0, "香港 01");
+        assert_eq!(built.proxies[1].0, "美国 01");
+        assert_eq!(built.proxies[2].0, "澳大利亚 01");
+        assert!(built.region_groups.iter().any(|(g, _)| g.contains("澳大利亚")));
+    }
+
+    #[test]
+    fn cached_profile_output_invalidates_checks_updated_filename() {
+        let mut profile = profile_for(vec![1]);
+        profile.name = "My-Sub".into();
+        assert_eq!(profile_filename(&profile.name, OutputFormat::Clash), "My-Sub.yaml");
+        assert_eq!(profile_filename(&profile.name, OutputFormat::Base64), "My-Sub.txt");
+        assert_eq!(profile_filename(&profile.name, OutputFormat::Uri), "My-Sub.txt");
     }
 }

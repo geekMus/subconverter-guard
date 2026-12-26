@@ -3642,5 +3642,17 @@
   {
     "zh": "来自订阅统计",
     "en": "From subscription insights"
+  },
+  {
+    "zh": "订阅刷新任务已取消",
+    "en": "Subscription refresh task cancelled"
+  },
+  {
+    "zh": "订阅解析任务异常",
+    "en": "Subscription parse task failed"
+  },
+  {
+    "zh": "刷新状态锁异常",
+    "en": "Refresh state lock error"
   }
 ]

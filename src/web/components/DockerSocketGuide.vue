@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { t } from "@shared/i18n";
-import { ArrowRight } from "lucide-vue-next";
-import { branding } from "../branding";
+import { ArrowRight, Check, Copy } from "lucide-vue-next";
+import { copyToClipboard } from "../clipboard";
+import { useCopyFeedback } from "../composables/useCopyFeedback";
 
 withDefaults(
   defineProps<{
@@ -11,6 +12,19 @@ withDefaults(
   }>(),
   { compact: false, showNote: true, embedded: false },
 );
+
+const MOUNT_SNIPPET = "/var/run/docker.sock:/var/run/docker.sock:rw";
+const COPY_KEY = "docker-socket-mount-snippet";
+const { isCopied, markCopied } = useCopyFeedback();
+
+async function copySnippet() {
+  try {
+    await copyToClipboard(MOUNT_SNIPPET);
+    markCopied(COPY_KEY);
+  } catch {
+    // ignore clipboard error
+  }
+}
 </script>
 
 <template>
@@ -30,27 +44,28 @@ withDefaults(
         <span class="st-socket-guide-label">{{ t("容器内路径") }}</span>
         <code class="st-socket-guide-path">/var/run/docker.sock</code>
       </div>
+      <el-tag class="st-pill st-pill--warn st-socket-guide-rw">{{ t("读写 (rw)") }}</el-tag>
     </div>
-    <div class="st-socket-guide-permission" role="note">
-      <span class="st-socket-guide-permission-label">{{ t("挂载权限") }}</span>
-      <span class="st-socket-guide-permission-value">{{ t("读写（rw）") }}</span>
-      <span class="st-socket-guide-permission-desc">
-        {{ t("直连本机 socket 必须使用读写权限；只读（ro）限制不了 Docker API 写入，也不存在只写模式。") }}
-      </span>
+
+    <div class="st-socket-guide-snippet">
+      <code class="mono min-w-0 flex-1 break-all text-[11.5px] text-ink">{{ MOUNT_SNIPPET }}</code>
+      <button
+        type="button"
+        class="st-socket-guide-copy"
+        :class="{ 'is-copied': isCopied(COPY_KEY) }"
+        :title="isCopied(COPY_KEY) ? t('已复制') : t('复制')"
+        :aria-label="isCopied(COPY_KEY) ? t('已复制') : t('复制')"
+        @click="copySnippet"
+      >
+        <Check v-if="isCopied(COPY_KEY)" class="h-3.5 w-3.5" />
+        <Copy v-else class="h-3.5 w-3.5" />
+        <span>{{ isCopied(COPY_KEY) ? t("已复制") : t("复制") }}</span>
+      </button>
     </div>
-    <template v-if="showNote">
-      <p class="st-socket-guide-note">
-        <strong>{{ t("DPanel / Portainer 等面板：") }}</strong>{{ t("在「挂载目录」中，宿主机路径和容器内路径都填") }}
-        <code class="mono">/var/run/docker.sock</code>{{ t("，权限选择") }}<strong>{{ t("读写") }}</strong>{{ t("。") }}
-      </p>
-      <p class="st-socket-guide-note">
-        <strong>docker run / Compose:</strong><code class="mono">/var/run/docker.sock:/var/run/docker.sock:rw</code>
-        {{ t("（省略权限后缀默认也是读写）。") }}
-      </p>
-      <p class="st-socket-guide-note">
-        <strong>{{ t("权限边界：") }}</strong>{{ t("挂载 docker.sock 相当于给容器宿主机 root 权限，请只在可信环境使用。需要降低权限时，可以改用受限的 docker-socket-proxy（") }}<code class="mono">docker-compose.managed.yml</code>{{ t("），通过 API 白名单限制可执行的操作。") }}
-      </p>
-    </template>
+
+    <p v-if="showNote" class="st-socket-guide-note">
+      {{ t("面板挂载请选「读写」；需收敛权限时改用 docker-socket-proxy（") }}<code class="mono">docker-compose.managed.yml</code>{{ t("）。") }}
+    </p>
   </div>
 </template>
 
@@ -68,7 +83,7 @@ withDefaults(
 }
 .st-socket-guide-flow {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) auto;
   align-items: center;
   gap: 8px;
   min-width: 0;
@@ -103,64 +118,72 @@ withDefaults(
   color: var(--st-zone-color, var(--st-brand));
   opacity: 0.7;
 }
-.st-socket-guide-permission {
+.st-socket-guide-rw {
+  justify-self: end;
+  white-space: nowrap;
+}
+.st-socket-guide-snippet {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: 6px 8px;
-  padding: 7px 9px;
-  border: 1px solid color-mix(in srgb, var(--st-warn) 35%, var(--st-line));
+  gap: 8px;
+  padding: 6px 8px 6px 10px;
+  border: 1px solid var(--st-line);
   border-radius: 8px;
-  background: color-mix(in srgb, var(--st-warn) 8%, var(--st-bg));
-  font-size: 11px;
-  line-height: 1.5;
+  background: var(--st-bg-soft);
 }
-.st-socket-guide-permission-label {
-  color: var(--st-ink-3);
-  font-weight: 600;
-}
-.st-socket-guide-permission-value {
-  padding: 1px 6px;
-  border-radius: 5px;
-  background: color-mix(in srgb, var(--st-warn) 18%, transparent);
-  color: var(--st-ink);
-  font-weight: 700;
-}
-.st-socket-guide-permission-desc {
+.st-socket-guide-copy {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  height: 28px;
+  padding: 0 9px;
+  border: 1px solid var(--st-line);
+  border-radius: 6px;
+  background: var(--st-bg);
   color: var(--st-ink-2);
+  font-size: 11.5px;
+  font-weight: 550;
+  cursor: pointer;
+  transition:
+    color var(--st-t-fast) var(--st-ease),
+    border-color var(--st-t-fast) var(--st-ease),
+    background-color var(--st-t-fast) var(--st-ease);
+}
+@media (hover: hover) and (pointer: fine) {
+  .st-socket-guide-copy:hover {
+    border-color: var(--st-line-2);
+    color: var(--st-ink);
+  }
+}
+.st-socket-guide-copy.is-copied {
+  border-color: color-mix(in srgb, var(--st-ok) 35%, var(--st-line));
+  background: var(--st-ok-soft);
+  color: var(--st-ok);
 }
 .st-socket-guide-note {
   margin: 0;
-  color: var(--st-zone-muted, var(--st-ink-3));
-  font-size: 11px;
-  line-height: 1.55;
-}
-.st-socket-guide-note strong {
-  color: var(--st-zone-ink, var(--st-ink-2));
-  font-weight: 600;
+  color: var(--st-ink-3);
+  font-size: 11.5px;
+  line-height: 1.5;
 }
 .st-socket-guide-note code {
-  color: var(--st-ink);
+  color: var(--st-ink-2);
   font-size: 11px;
-  white-space: normal;
   overflow-wrap: anywhere;
-  word-break: break-word;
 }
 .st-socket-guide--compact {
   margin-top: 0;
-  padding: 8px;
+  padding: 10px;
 }
 .st-socket-guide--compact .st-socket-guide-cell {
-  padding: 5px 8px;
+  padding: 6px 8px;
 }
 .st-socket-guide--embedded {
-  margin-top: 8px;
+  margin-top: 0;
   padding: 0;
   border: 0;
   background: transparent;
-}
-.st-socket-guide--embedded .st-socket-guide-note {
-  padding: 0 2px;
 }
 @media (max-width: 639px) {
   .st-socket-guide-flow {
@@ -170,6 +193,12 @@ withDefaults(
   .st-socket-guide-arrow {
     justify-self: center;
     transform: rotate(90deg);
+  }
+  .st-socket-guide-rw {
+    justify-self: start;
+  }
+  .st-socket-guide-copy {
+    height: 32px;
   }
 }
 </style>

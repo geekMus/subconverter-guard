@@ -1,11 +1,14 @@
 import type {
   AggProfileInput,
   AggProfileListResponse,
+  AggProfileNodesResponse,
+  AggProfilePreviewResponse,
   AggProfileView,
   AggRefreshAllResponse,
   AggRefreshResult,
   AggSourceInput,
   AggSourceListResponse,
+  AggSourceNodesResponse,
   AggSourceView,
   AlertSettingsInput,
   AlertSettingsView,
@@ -562,9 +565,17 @@ export const api = {
     request<AggRefreshResult>(`/api/admin/aggregation/sources/${id}/refresh`, {
       method: "POST",
     }),
-  refreshAllAggSources: () =>
+  refreshAllAggSources: (sourceIds?: number[]) =>
     request<AggRefreshAllResponse>("/api/admin/aggregation/sources/refresh", {
       method: "POST",
+      ...(sourceIds && sourceIds.length > 0 ? { body: JSON.stringify({ sourceIds }) } : {}),
+    }),
+  aggSourceNodes: (id: number) =>
+    request<AggSourceNodesResponse>(`/api/admin/aggregation/sources/${id}/nodes`),
+  reorderAggSources: (ids: number[]) =>
+    request<{ ok: boolean }>("/api/admin/aggregation/sources/reorder", {
+      method: "PUT",
+      body: JSON.stringify({ ids }),
     }),
   aggProfiles: () => request<AggProfileListResponse>("/api/admin/aggregation/profiles"),
   createAggProfile: (payload: AggProfileInput) =>
@@ -582,5 +593,17 @@ export const api = {
   resetAggProfileToken: (id: number) =>
     request<AggProfileView>(`/api/admin/aggregation/profiles/${id}/reset-token`, {
       method: "POST",
+    }),
+  aggProfileNodes: (id: number) =>
+    request<AggProfileNodesResponse>(`/api/admin/aggregation/profiles/${id}/nodes`),
+  previewAggProfile: (payload: AggProfileInput) =>
+    request<AggProfilePreviewResponse>("/api/admin/aggregation/profiles/preview", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  reorderAggProfiles: (ids: number[]) =>
+    request<{ ok: boolean }>("/api/admin/aggregation/profiles/reorder", {
+      method: "PUT",
+      body: JSON.stringify({ ids }),
     }),
 };

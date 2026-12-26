@@ -2046,11 +2046,22 @@ async fn public_fallback_handler(
                 .insert(header::ALLOW, HeaderValue::from_static("GET,HEAD"));
             return res;
         }
-        return match crate::aggregation::serve_profile_by_token(&state.db, raw_token, now_ms()) {
+        let format_param = url::form_urlencoded::parse(query_raw.as_bytes())
+            .find(|(k, _)| k.eq_ignore_ascii_case("format"))
+            .map(|(_, v)| v.into_owned());
+        let output_format = crate::aggregation::OutputFormat::from_query(format_param.as_deref());
+        let default_refresh = state.get_settings().agg_default_refresh_minutes;
+        return match crate::aggregation::serve_profile_by_token_with_format(
+            &state.db,
+            raw_token,
+            output_format,
+            default_refresh,
+            now_ms(),
+        ) {
             Ok(Some(output)) => {
                 let mut res = body_response(
                     StatusCode::OK,
-                    "text/yaml; charset=utf-8",
+                    output.content_type,
                     output.body,
                     method == Method::HEAD,
                     "no-store",
@@ -2059,6 +2070,16 @@ async fn public_fallback_handler(
                     HeaderValue::from_str(&format!("attachment; filename=\"{}\"", output.filename))
                 {
                     res.headers_mut().insert(header::CONTENT_DISPOSITION, value);
+                }
+                if let Some(userinfo) = output.userinfo.as_deref()
+                    && let Ok(value) = HeaderValue::from_str(userinfo)
+                {
+                    res.headers_mut().insert("subscription-userinfo", value);
+                }
+                if let Ok(value) =
+                    HeaderValue::from_str(&output.update_interval_hours.to_string())
+                {
+                    res.headers_mut().insert("profile-update-interval", value);
                 }
                 res
             }
@@ -2496,9 +2517,17 @@ pub fn build_admin_router(state: AppState) -> Router {
             post(crate::aggregation::refresh_all_sources_handler),
         )
         .route(
+            "/api/admin/aggregation/sources/reorder",
+            put(crate::aggregation::reorder_sources_handler),
+        )
+        .route(
             "/api/admin/aggregation/sources/{id}",
             patch(crate::aggregation::update_source_handler)
                 .delete(crate::aggregation::delete_source_handler),
+        )
+        .route(
+            "/api/admin/aggregation/sources/{id}/nodes",
+            get(crate::aggregation::source_nodes_handler),
         )
         .route(
             "/api/admin/aggregation/sources/{id}/refresh",
@@ -2510,9 +2539,21 @@ pub fn build_admin_router(state: AppState) -> Router {
                 .post(crate::aggregation::create_profile_handler),
         )
         .route(
+            "/api/admin/aggregation/profiles/preview",
+            post(crate::aggregation::preview_profile_handler),
+        )
+        .route(
+            "/api/admin/aggregation/profiles/reorder",
+            put(crate::aggregation::reorder_profiles_handler),
+        )
+        .route(
             "/api/admin/aggregation/profiles/{id}",
             patch(crate::aggregation::update_profile_handler)
                 .delete(crate::aggregation::delete_profile_handler),
+        )
+        .route(
+            "/api/admin/aggregation/profiles/{id}/nodes",
+            get(crate::aggregation::profile_nodes_handler),
         )
         .route(
             "/api/admin/aggregation/profiles/{id}/reset-token",
@@ -9542,6 +9583,15 @@ rules:
             agg.headers().get("content-type").unwrap().to_str().unwrap(),
             "text/yaml; charset=utf-8"
         );
+        assert_eq!(
+            agg.headers()
+                .get("subscription-userinfo")
+                .unwrap()
+                .to_str()
+                .unwrap(),
+            "upload=100; download=200; total=1000; expire=1798761600"
+        );
+        assert!(agg.headers().get("profile-update-interval").is_some());
         let yaml = agg.text().await.unwrap();
         assert!(yaml.contains("proxies:"), "{yaml}");
         assert!(yaml.contains("香港 01"), "{yaml}");
@@ -9550,6 +9600,99 @@ rules:
         assert!(yaml.contains("🇯🇵 日本"), "{yaml}");
         assert!(!yaml.contains("剩余流量"), "{yaml}");
         assert!(!yaml.contains("/sub?token=source-secret"), "{yaml}");
+
+        // Source nodes endpoint must return node details without leaking credentials.
+        let source_nodes_resp = auth(
+            client.get(format!("{admin_base}/api/admin/aggregation/sources/{source_id}/nodes")),
+        )
+        .send()
+        .await
+        .unwrap();
+        assert_eq!(source_nodes_resp.status(), StatusCode::OK);
+        let source_nodes_text = source_nodes_resp.text().await.unwrap();
+        assert!(!source_nodes_text.contains("secret2"), "{source_nodes_text}");
+        let source_nodes: serde_json::Value = serde_json::from_str(&source_nodes_text).unwrap();
+        assert_eq!(source_nodes["total"], 3);
+        assert_eq!(source_nodes["infoCount"], 1);
+        assert_eq!(source_nodes["supportedCount"], 3);
+
+        // Profile preview endpoint supports prefix/dedup/sort options.
+        let preview_resp: serde_json::Value = auth(
+            client.post(format!("{admin_base}/api/admin/aggregation/profiles/preview")),
+        )
+        .json(&json!({
+            "sourceIds": [source_id],
+            "regionGroups": true,
+            "prefixSourceName": true,
+            "dedupNodes": true,
+            "nodeSort": "name"
+        }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+        assert_eq!(preview_resp["total"], 2);
+        assert_eq!(preview_resp["totalRaw"], 3);
+        assert_eq!(preview_resp["filteredOutCount"], 1);
+        assert!(preview_resp["nodes"][0]["name"].as_str().unwrap().starts_with("[E2E 机场] "));
+
+        // Profile nodes endpoint returns final filtered output.
+        let profile_nodes: serde_json::Value = auth(
+            client.get(format!("{admin_base}/api/admin/aggregation/profiles/{profile_id}/nodes")),
+        )
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+        assert_eq!(profile_nodes["total"], 2);
+        assert_eq!(profile_nodes["nodes"][0]["sourceName"], "E2E 机场");
+
+        // Subset concurrent refresh endpoint.
+        let subset_refresh: serde_json::Value = auth(
+            client.post(format!("{admin_base}/api/admin/aggregation/sources/refresh")),
+        )
+        .json(&json!({ "sourceIds": [source_id] }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+        assert_eq!(subset_refresh["refreshed"], 1);
+        assert_eq!(subset_refresh["failed"], 0);
+
+        // Multi-format public outputs (uri & base64).
+        let uri_resp = client
+            .get(format!("{public_base}/agg/{token}?format=uri"))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(uri_resp.status(), StatusCode::OK);
+        assert_eq!(
+            uri_resp.headers().get("content-type").unwrap().to_str().unwrap(),
+            "text/plain; charset=utf-8"
+        );
+        let uri_body = uri_resp.text().await.unwrap();
+        assert!(uri_body.starts_with("ss://"), "{uri_body}");
+        assert_eq!(uri_body.lines().count(), 2);
+
+        let b64_resp = client
+            .get(format!("{public_base}/agg/{token}?format=base64"))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(b64_resp.status(), StatusCode::OK);
+        assert_eq!(
+            b64_resp.headers().get("content-type").unwrap().to_str().unwrap(),
+            "text/plain; charset=utf-8"
+        );
+        let b64_body = b64_resp.text().await.unwrap();
+        assert!(!b64_body.contains("ss://"), "{b64_body}");
+        assert!(!b64_body.is_empty());
 
         // Reset token invalidates the old link.
         let reset: serde_json::Value = auth(

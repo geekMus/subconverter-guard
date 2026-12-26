@@ -1446,6 +1446,9 @@ impl GuardDatabase {
               include_keywords TEXT NOT NULL DEFAULT '',
               exclude_keywords TEXT NOT NULL DEFAULT '',
               region_groups INTEGER NOT NULL DEFAULT 1,
+              prefix_source_name INTEGER NOT NULL DEFAULT 0,
+              dedup_nodes INTEGER NOT NULL DEFAULT 0,
+              node_sort TEXT NOT NULL DEFAULT 'default',
               last_access_at INTEGER,
               access_count INTEGER NOT NULL DEFAULT 0,
               created_at INTEGER NOT NULL,
@@ -1532,6 +1535,24 @@ impl GuardDatabase {
             "agg_sources",
             "refresh_interval_minutes",
             "INTEGER NOT NULL DEFAULT 0",
+        )?;
+        ensure_column(
+            &conn,
+            "agg_profiles",
+            "prefix_source_name",
+            "INTEGER NOT NULL DEFAULT 0",
+        )?;
+        ensure_column(
+            &conn,
+            "agg_profiles",
+            "dedup_nodes",
+            "INTEGER NOT NULL DEFAULT 0",
+        )?;
+        ensure_column(
+            &conn,
+            "agg_profiles",
+            "node_sort",
+            "TEXT NOT NULL DEFAULT 'default'",
         )?;
         conn.execute_batch(
             "CREATE INDEX IF NOT EXISTS idx_logs_backend ON request_logs (backend_id);

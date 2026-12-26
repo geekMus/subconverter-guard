@@ -21,7 +21,7 @@
 | `/convert`、`/getprofile`、`/getruleset`、`/render`、`/sub2clashr`、`/surge2clash`、`/qx-rewrite`、`/qx-script` | GET | subconverter 兼容路径 |
 | `/version`、`/healthz` | GET | 本地生成的版本与健康检查 |
 | `/d/<code>` | GET / HEAD | 本站短链 |
-| `/agg/<token>` | GET / HEAD | 私有聚合订阅（Clash / Mihomo YAML） |
+| `/agg/<token>` | GET / HEAD | 私有聚合订阅（默认 Clash / Mihomo YAML；支持 `?format=base64` / `?format=uri`，返回汇总流量与更新间隔头） |
 | `/__sg/rules/<id>.ini` | GET / HEAD | 已发布规则的动态渲染（ETag / 304） |
 | `/__sg/f/<token>` | GET / HEAD | 节点脱敏回调（请求级假订阅，`no-store`） |
 | `/`、`/ui/*` | GET | 公开页（可在后台关闭） |
@@ -170,7 +170,7 @@
 | 规则检验 | `rules/inspect`、`rules/inspect/sources` |
 | 配置 | `config/export`、`config/import` |
 | 告警 | `alerts/settings`、`alerts/test` |
-| 聚合 | `aggregation/sources`、`aggregation/sources/refresh`、`aggregation/sources/{id}`、`aggregation/sources/{id}/refresh`、`aggregation/profiles`、`aggregation/profiles/{id}`、`aggregation/profiles/{id}/reset-token` |
+| 聚合 | `aggregation/sources`、`aggregation/sources/refresh`、`aggregation/sources/reorder`、`aggregation/sources/{id}`、`aggregation/sources/{id}/nodes`、`aggregation/sources/{id}/refresh`、`aggregation/profiles`、`aggregation/profiles/preview`、`aggregation/profiles/reorder`、`aggregation/profiles/{id}`、`aggregation/profiles/{id}/nodes`、`aggregation/profiles/{id}/reset-token` |
 | 其它 | `version/check`、`ip-geo`、`region-diagnostics`、`node-mask/status`、`node-mask/tasks/{id}` |
 
 ```bash

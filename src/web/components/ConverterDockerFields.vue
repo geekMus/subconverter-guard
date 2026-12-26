@@ -112,7 +112,7 @@ function addPort() {
         <span class="st-form-section-icon"><Network class="h-3.5 w-3.5" /></span>
         <div class="st-form-section-copy">
           <h3 class="st-form-section-title">{{ sectionTitle(3, t("网络与容器")) }}</h3>
-          <p class="st-form-section-desc">{{ t("选择 Docker 网络、容器 IP 与重启策略") }}</p>
+          <p class="st-form-section-desc">{{ t("网络、固定 IP 与重启策略") }}</p>
         </div>
       </header>
       <div class="st-form-section-body">
@@ -135,7 +135,7 @@ function addPort() {
               @update:model-value="onNetworkChange"
             />
             <p v-if="errors.network" class="st-field-error" role="alert">{{ errors.network }}</p>
-            <p v-else class="st-hint">{{ t("留空自动识别当前容器网络；实例通过所选网络内的容器 IP 直连。") }}</p>
+            <p v-else class="st-hint">{{ t("留空自动识别当前容器网络。") }}</p>
           </div>
           <div>
             <div class="st-docker-field-head">
@@ -165,13 +165,13 @@ function addPort() {
               @update:model-value="form.restartPolicy = $event"
             />
             <p v-if="errors.restartPolicy" class="st-field-error" role="alert">{{ errors.restartPolicy }}</p>
-            <p v-else class="st-hint">{{ t("留空时按 Docker 默认策略处理（不自动重启）；需要随宿主机自动启动时再选择。") }}</p>
+            <p v-else class="st-hint">{{ t("留空使用 Docker 默认策略。") }}</p>
           </div>
         </div>
 
         <div v-if="!showPorts" class="st-form-tip">
           <p class="st-hint !mt-0 !mb-0">
-            {{ t("容器端口只在容器内监听，不会映射到宿主机，也不会自动分配随机端口；需要对外访问时，请在安装后到「容器配置」添加端口映射。") }}
+            {{ t("仅在容器内监听；如需宿主机端口映射，安装后在「配置」中添加。") }}
           </p>
         </div>
       </div>
@@ -182,7 +182,7 @@ function addPort() {
         <span class="st-form-section-icon"><FolderOpen class="h-3.5 w-3.5" /></span>
         <div class="st-form-section-copy">
           <h3 class="st-form-section-title">{{ sectionTitle(4, t("挂载目录")) }}</h3>
-          <p class="st-form-section-desc">{{ t("同时填写宿主机路径和容器内路径才会挂载；留空不会创建匿名卷") }}</p>
+          <p class="st-form-section-desc">{{ t("宿主机路径或卷名 → 容器绝对路径") }}</p>
         </div>
       </header>
       <div class="st-form-section-body">
@@ -266,7 +266,7 @@ function addPort() {
         <span class="st-form-section-icon"><Plus class="h-3.5 w-3.5" /></span>
         <div class="st-form-section-copy">
           <h3 class="st-form-section-title">{{ t("端口声明与映射") }}</h3>
-          <p class="st-form-section-desc">{{ t("需要同时填写宿主机 IP 和端口才会映射，不会自动分配随机端口") }}</p>
+          <p class="st-form-section-desc">{{ t("填写宿主机 IP 与端口后建立映射") }}</p>
         </div>
       </header>
       <div class="st-form-section-body">
@@ -375,7 +375,7 @@ function addPort() {
         <span class="st-form-section-icon"><Globe class="h-3.5 w-3.5" /></span>
         <div class="st-form-section-copy">
           <h3 class="st-form-section-title">{{ sectionTitle(5, t("DNS 与 Hosts")) }}</h3>
-          <p class="st-form-section-desc">{{ t("自定义容器内 DNS 与额外主机映射") }}</p>
+          <p class="st-form-section-desc">{{ t("自定义 DNS 与额外主机映射") }}</p>
         </div>
       </header>
       <div class="st-form-section-body">

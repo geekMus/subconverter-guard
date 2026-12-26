@@ -137,7 +137,7 @@ async function copyLogs() {
   <UiDialog
     :open="open"
     :title="t('操作记录')"
-    :description="t('查看转换器安装、卸载、更新等操作的实时进度与日志输出；关闭后任务仍会在后台继续执行')"
+    :description="t('查看安装、更新、回滚等任务的实时日志；关闭后任务仍在后台执行')"
     size="xl"
     @update:open="emit('update:open', $event)"
   >

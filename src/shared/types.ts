@@ -1251,6 +1251,9 @@ export interface AggSourceListResponse {
   defaultRefreshIntervalMinutes: number;
 }
 
+export type AggOutputFormat = "clash" | "base64" | "uri";
+export type AggNodeSort = "default" | "region" | "name";
+
 export interface AggSourceInput {
   name?: string;
   url?: string;
@@ -1258,6 +1261,7 @@ export interface AggSourceInput {
   note?: string;
   enabled?: boolean;
   refreshIntervalMinutes?: number;
+  skipFetch?: boolean;
 }
 
 export interface AggRefreshResult {
@@ -1291,6 +1295,9 @@ export interface AggProfileView {
   includeKeywords: string;
   excludeKeywords: string;
   regionGroups: boolean;
+  prefixSourceName: boolean;
+  dedupNodes: boolean;
+  nodeSort: AggNodeSort;
   nodeCount: number;
   groups: AggProfileGroup[];
   lastAccessAt: number | null;
@@ -1310,5 +1317,80 @@ export interface AggProfileInput {
   includeKeywords?: string;
   excludeKeywords?: string;
   regionGroups?: boolean;
+  prefixSourceName?: boolean;
+  dedupNodes?: boolean;
+  nodeSort?: AggNodeSort;
   enabled?: boolean;
+}
+
+export interface AggNodeItem {
+  index: number;
+  name: string;
+  protocol: string;
+  server: string;
+  port: number | null;
+  region: string;
+  regionCode: string;
+  network: string;
+  tls: boolean;
+  isInfoNode: boolean;
+  clashSupported: boolean;
+  sourceId: number;
+  sourceName: string;
+}
+
+export interface AggFacetItem {
+  name: string;
+  count: number;
+}
+
+export interface AggRegionFacetItem {
+  name: string;
+  code: string;
+  count: number;
+}
+
+export interface AggSourceFacetItem {
+  id: number;
+  name: string;
+  count: number;
+}
+
+export interface AggSourceNodesResponse {
+  sourceId: number;
+  sourceName: string;
+  format: string;
+  lastFetchAt: number | null;
+  total: number;
+  supportedCount: number;
+  infoCount: number;
+  protocols: AggFacetItem[];
+  regions: AggRegionFacetItem[];
+  nodes: AggNodeItem[];
+}
+
+export interface AggProfileNodesResponse {
+  profileId: number;
+  profileName: string;
+  totalRaw: number;
+  total: number;
+  filteredOutCount: number;
+  dedupedCount: number;
+  protocols: AggFacetItem[];
+  regions: AggRegionFacetItem[];
+  sources: AggSourceFacetItem[];
+  nodes: AggNodeItem[];
+  truncated: boolean;
+}
+
+export interface AggProfilePreviewResponse {
+  totalRaw: number;
+  total: number;
+  filteredOutCount: number;
+  dedupedCount: number;
+  protocols: AggFacetItem[];
+  regions: AggRegionFacetItem[];
+  sources: AggSourceFacetItem[];
+  nodes: AggNodeItem[];
+  truncated: boolean;
 }
