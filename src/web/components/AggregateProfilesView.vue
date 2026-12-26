@@ -1100,9 +1100,6 @@ onMounted(() => {
                 </el-option>
               </el-option-group>
             </el-select>
-            <p class="st-hint">
-              {{ t("拉取该分组链接时套用所选分流规则；与转换页共用同一份规则配置，可直接输入规则地址（http(s):// 或本站 /__sg/rules/ 路径）。") }}
-            </p>
           </div>
         </div>
       </form>

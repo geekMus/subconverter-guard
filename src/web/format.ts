@@ -95,14 +95,33 @@ export const ACTION_META: Record<RequestAction, { label: string; className: stri
   },
 };
 
+function stripInternalConfig(url: string): string {
+  if (!url.includes("__sg") && !url.includes("rules.subgate.invalid")) return url;
+  const [base, query] = url.split("?");
+  if (!query) return url;
+  const kept = query.split("&").filter((pair) => {
+    const index = pair.indexOf("=");
+    const key = index >= 0 ? pair.slice(0, index) : pair;
+    if (!/^config$/i.test(key)) return true;
+    let value = index >= 0 ? pair.slice(index + 1) : "";
+    try {
+      value = decodeURIComponent(value);
+    } catch {
+      // keep the raw value when it is not valid percent-encoding
+    }
+    return !(value.includes("/__sg/") || value.includes("rules.subgate.invalid"));
+  });
+  return kept.length > 0 ? `${base}?${kept.join("&")}` : (base ?? url);
+}
+
 export function requestUrlOf(
   log: Pick<RequestLogRecord, "requestUrl" | "path" | "queryRaw">,
 ): string {
   const stored = (log.requestUrl || "").trim();
-  if (stored) return stored;
+  if (stored) return stripInternalConfig(stored);
   const path = log.path || "";
   const query = log.queryRaw || "";
-  return query ? `${path}?${query}` : path;
+  return stripInternalConfig(query ? `${path}?${query}` : path);
 }
 
 export function formatTime(ts: number): string {

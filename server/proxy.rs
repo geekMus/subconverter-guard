@@ -407,10 +407,14 @@ fn write_log(state: &AppState, meta: &RequestMeta<'_>, details: LogDetails) {
         user_agent: meta.user_agent.to_string(),
         method: meta.method.to_string(),
         path: meta.origin_path.to_string(),
-        query_raw: meta.origin_query.to_string(),
-        request_url: meta.request_url.to_string(),
+        query_raw: public_log_query(meta.origin_query),
+        request_url: public_log_url(meta.request_url),
         target: meta.parsed.target.clone(),
-        config_url: meta.parsed.config_url.clone(),
+        config_url: if is_internal_config_pair(&format!("config={}", meta.parsed.config_url)) {
+            String::new()
+        } else {
+            meta.parsed.config_url.clone()
+        },
         sub_urls: confirmed.sub_urls,
         sub_domains: confirmed.sub_domains,
         sub_ids: confirmed.sub_ids,
@@ -433,7 +437,7 @@ fn write_log(state: &AppState, meta: &RequestMeta<'_>, details: LogDetails) {
         attempts: details.attempts,
         cache_status: details.cache_status,
         short_code: meta.short_code.map(str::to_string),
-        resolved_url: meta.resolved_url.map(str::to_string),
+        resolved_url: meta.resolved_url.map(public_log_url),
     }) {
         let _ = state.log_tx.send(log);
     }
@@ -457,7 +461,7 @@ fn write_log(state: &AppState, meta: &RequestMeta<'_>, details: LogDetails) {
                         format: &meta.parsed.target,
                         via,
                         short_code: meta.short_code.unwrap_or(""),
-                        rule_url: &meta.parsed.config_url,
+                        rule_url: &public_log_url(&meta.parsed.config_url),
                         node_count: confirmed.node_count.unwrap_or(0) as usize,
                         status: details.status_code,
                         ts: meta.ts,
@@ -1044,6 +1048,44 @@ fn effective_output_target(query_raw: &str, headers: &HeaderMap) -> String {
     crate::parser::resolve_auto_target(user_agent)
         .target
         .to_string()
+}
+
+/// 判断查询对中是否为指向内部规则渲染的 config 参数（`__sg` 路径或内部占位域名）。
+fn is_internal_config_pair(pair: &str) -> bool {
+    let mut parts = pair.splitn(2, '=');
+    let key = parts.next().unwrap_or("");
+    if !key.eq_ignore_ascii_case("config") {
+        return false;
+    }
+    let value = parts.next().unwrap_or("");
+    let decoded = percent_encoding::percent_decode_str(value).decode_utf8_lossy();
+    decoded.contains("/__sg/") || decoded.contains("rules.subgate.invalid")
+}
+
+/// 日志与界面不展示内部 `__sg` 规则地址：去掉这类 config 参数，其余参数原样保留。
+fn public_log_query(query: &str) -> String {
+    if query.is_empty() {
+        return String::new();
+    }
+    query
+        .split('&')
+        .filter(|pair| !is_internal_config_pair(pair))
+        .collect::<Vec<_>>()
+        .join("&")
+}
+
+fn public_log_url(url: &str) -> String {
+    match url.split_once('?') {
+        Some((base, query)) => {
+            let cleaned = public_log_query(query);
+            if cleaned.is_empty() {
+                base.to_string()
+            } else {
+                format!("{base}?{cleaned}")
+            }
+        }
+        None => url.to_string(),
+    }
 }
 
 fn has_explicit_filename(query_raw: &str) -> bool {
@@ -2164,6 +2206,31 @@ mod tests {
             assert!(fields.userinfo.is_none());
             assert!(fields.node_count.is_none());
         }
+    }
+
+    #[test]
+    fn log_urls_hide_internal_rule_paths() {
+        let query = "target=clash&config=https%3A%2F%2Frules.subgate.invalid%2F__sg%2Frules%2Fsubgate-default.ini&insert=false";
+        let cleaned = super::public_log_query(query);
+        assert!(!cleaned.contains("__sg"));
+        assert!(!cleaned.contains("rules.subgate.invalid"));
+        assert!(cleaned.contains("target=clash"));
+        assert!(cleaned.contains("insert=false"));
+
+        let plain = super::public_log_query("target=clash&config=https%3A%2F%2Fexample.com%2Fr.ini");
+        assert_eq!(plain, "target=clash&config=https%3A%2F%2Fexample.com%2Fr.ini");
+
+        let url = super::public_log_url(
+            "https://sub.example.com/agg/2a6xunjd3wyx9e74qq64u4ry?target=clash&config=https%3A%2F%2Frules.subgate.invalid%2F__sg%2Frules%2Fsubgate-default.ini",
+        );
+        assert_eq!(
+            url,
+            "https://sub.example.com/agg/2a6xunjd3wyx9e74qq64u4ry?target=clash"
+        );
+        assert!(super::is_internal_config_pair(
+            "config=https%3A%2F%2Frules.subgate.invalid%2F__sg%2Frules%2Fsubgate-default.ini"
+        ));
+        assert!(!super::is_internal_config_pair("config=https://example.com/r.ini"));
     }
 
     #[test]
