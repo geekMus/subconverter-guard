@@ -14,7 +14,7 @@ import { computed, ref, watch } from "vue";
 import { api } from "../api";
 import { copyToClipboard } from "../clipboard";
 import { useCopyFeedback } from "../composables/useCopyFeedback";
-import { generateQrSvg } from "../qrcode";
+import { generateQrSvg } from "@shared/qrcode";
 import UiButton from "./ui/UiButton.vue";
 import UiDialog from "./ui/UiDialog.vue";
 import UiSelect from "./ui/UiSelect.vue";

@@ -212,5 +212,17 @@ export const publicEnglishMessages: Record<string, string> = {
   "降低暴露建议": "Tips to reduce exposure",
   "对外分享时优先使用短链隐藏原始链接；对隐私要求较高的场景，推荐自行部署 Subgate 实例。":
     "Prefer short links when sharing to hide original URLs; for strict privacy needs, self-host your own Subgate instance.",
-  "我已了解": "I understand"
+  "我已了解": "I understand",
+  "一键导入客户端": "One-click import",
+  "浏览器打开": "Open in browser",
+  "订阅链接二维码": "Subscription QR code",
+  "扫码订阅": "Scan to subscribe",
+  "基于短链": "Using short link",
+  "基于完整链接": "Using full URL",
+  "二维码与一键导入均使用短链，避免暴露原始订阅地址。":
+    "Both QR code and one-click import use the short link to hide your original URL.",
+  "点击按钮唤起本地客户端导入；如需隐藏原地址，可先转为短链。":
+    "Click to launch your local client; convert to a short link first to hide the original URL.",
+  "点击按钮唤起本地客户端导入。": "Click to launch your local client for import.",
+  "链接较长，转为短链后可扫码": "URL is too long for QR; convert to a short link to scan"
 };
