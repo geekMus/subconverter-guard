@@ -14,7 +14,7 @@ import {
 } from "lucide-vue-next";
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from "vue";
 import { api } from "../api";
-import { PRIVACY_MASK_EVENT, STAR_STATUS_EVENT } from "../composables/useStarStatus";
+import { isMaskedUrl, URL_MASK_EVENT, STAR_STATUS_EVENT } from "../composables/useStarStatus";
 
 const HIDDEN_URL = "https://hidden.invalid/star-required";
 const editingUrlMasked = ref(false);
@@ -134,7 +134,7 @@ function openCreate() {
 
 function openEdit(item: AggSourceView) {
   editing.value = item;
-  const masked = item.url === HIDDEN_URL;
+  const masked = !item.url || isMaskedUrl(item.url) || item.url === HIDDEN_URL;
   editingUrlMasked.value = masked;
   Object.assign(form, {
     name: item.name,
@@ -369,13 +369,13 @@ function handleVisibilityRefresh() {
 }
 
 onMounted(() => {
-  window.addEventListener(PRIVACY_MASK_EVENT, handleVisibilityRefresh);
+  window.addEventListener(URL_MASK_EVENT, handleVisibilityRefresh);
   window.addEventListener(STAR_STATUS_EVENT, handleVisibilityRefresh);
   void load();
 });
 
 onBeforeUnmount(() => {
-  window.removeEventListener(PRIVACY_MASK_EVENT, handleVisibilityRefresh);
+  window.removeEventListener(URL_MASK_EVENT, handleVisibilityRefresh);
   window.removeEventListener(STAR_STATUS_EVENT, handleVisibilityRefresh);
 });
 </script>

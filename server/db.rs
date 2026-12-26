@@ -218,8 +218,8 @@ fn settings_pairs(settings: &RuntimeSettings) -> Vec<(&'static str, String)> {
             serde_json::to_string(&settings.proxy_bypass).unwrap(),
         ),
         (
-            "privacyMaskEnabled",
-            serde_json::to_string(&settings.privacy_mask_enabled).unwrap(),
+            "maskSubscriptionUrls",
+            serde_json::to_string(&settings.mask_subscription_urls).unwrap(),
         ),
         (
             "starGate",
@@ -2935,10 +2935,10 @@ impl GuardDatabase {
             proxy_mode: parse_proxy_mode_field(&map, defaults.proxy_mode.clone()),
             proxy_url: parse_field(&map, "proxyUrl", defaults.proxy_url.clone()),
             proxy_bypass: parse_field(&map, "proxyBypass", defaults.proxy_bypass.clone()),
-            privacy_mask_enabled: parse_field(
+            mask_subscription_urls: parse_field(
                 &map,
-                "privacyMaskEnabled",
-                defaults.privacy_mask_enabled,
+                "maskSubscriptionUrls",
+                defaults.mask_subscription_urls,
             ),
             star_gate: parse_field(&map, "starGate", defaults.star_gate.clone()),
         }
@@ -3860,13 +3860,10 @@ mod tests {
             proxy_mode: "proxy".into(),
             proxy_url: "http://127.0.0.1:7890/".into(),
             proxy_bypass: "example.com".into(),
-            privacy_mask_enabled: true,
+            mask_subscription_urls: false,
             star_gate: crate::star_gate::StarGateSettings {
-                enabled: true,
-                mask_subscription_urls: true,
                 client_id: "Iv1.abc123".into(),
                 repo: "geekMus/subgate".into(),
-                protected_features: vec!["subscription-audit".into()],
             },
             ..Default::default()
         };
@@ -3886,15 +3883,9 @@ mod tests {
         assert_eq!(loaded.proxy_mode, "proxy");
         assert_eq!(loaded.proxy_url, "http://127.0.0.1:7890/");
         assert_eq!(loaded.proxy_bypass, "example.com");
-        assert!(loaded.privacy_mask_enabled);
-        assert!(loaded.star_gate.enabled);
-        assert!(loaded.star_gate.mask_subscription_urls);
+        assert!(!loaded.mask_subscription_urls);
         assert_eq!(loaded.star_gate.client_id, "Iv1.abc123");
         assert_eq!(loaded.star_gate.repo, "geekMus/subgate");
-        assert_eq!(
-            loaded.star_gate.protected_features,
-            vec!["subscription-audit".to_string()]
-        );
     }
 
     #[test]

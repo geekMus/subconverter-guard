@@ -17,8 +17,6 @@ import {
   Boxes,
   ChevronRight,
   Cog,
-  Eye,
-  EyeOff,
   Gauge,
   Globe,
   Layers,
@@ -38,7 +36,6 @@ import {
   ShieldAlert,
   ShieldBan,
   ShieldCheck,
-  Star,
   Wrench,
   X,
   Zap,
@@ -63,7 +60,15 @@ import ConfirmDialog from "./components/ui/ConfirmDialog.vue";
 import LocaleToggle from "./components/ui/LocaleToggle.vue";
 import TabPanelTransition from "./components/ui/TabPanelTransition.vue";
 import ThemeToggle from "./components/ui/ThemeToggle.vue";
+import StarVerifyDialog from "./components/StarVerifyDialog.vue";
+import UiDialog from "./components/ui/UiDialog.vue";
 import VersionDialog from "./components/VersionDialog.vue";
+import {
+  clearAfterVerifyCallback,
+  consumeAfterVerifyCallback,
+  OPEN_STAR_VERIFY_EVENT,
+  useStarStatus,
+} from "./composables/useStarStatus";
 
 // 非首屏页面按需加载，减小登录后首屏脚本与内存占用。
 function lazyView(loader: () => Promise<{ default: Component }>) {
@@ -87,7 +92,6 @@ const PublicPageView = lazyView(() => import("./components/PublicPageView.vue"))
 const AnnouncementsView = lazyView(() => import("./components/AnnouncementsView.vue"));
 const SettingsView = lazyView(() => import("./components/SettingsView.vue"));
 const RuleManagerView = lazyView(() => import("./components/RuleManagerView.vue"));
-const StarGateView = lazyView(() => import("./components/StarGateView.vue"));
 const SystemView = lazyView(() => import("./components/SystemView.vue"));
 
 type TabKey =
@@ -106,7 +110,6 @@ type TabKey =
   | "notices"
   | "network"
   | "settings"
-  | "stargate"
   | "system";
 
 interface NavItem {
@@ -137,7 +140,6 @@ const NAV_ITEMS = computed<NavItem[]>(() => [
   { key: "network", label: t("网络设置"), group: t("系统"), icon: Network },
   { key: "public", label: t("公开服务配置"), group: t("系统"), icon: Globe },
   { key: "shortlinks", label: t("短链管理"), group: t("系统"), icon: Link2 },
-  { key: "stargate", label: t("Star 验证"), group: t("系统"), icon: Star },
   { key: "system", label: t("安全与维护"), group: t("系统"), icon: Wrench },
 ]);
 
@@ -174,7 +176,6 @@ const TAB_KEYS: TabKey[] = [
   "notices",
   "network",
   "shortlinks",
-  "stargate",
   "system",
 ];
 
@@ -202,9 +203,9 @@ watch(activeTab, (tab) => {
 const checkingAuth = ref(true);
 const authenticated = ref(false);
 const authRequired = ref(false);
+const { starStatus, applyMaskState, loadStarStatus } = useStarStatus();
 const usingDefaultPassword = ref(false);
-const privacyMaskEnabled = ref(false);
-const togglingPrivacyMask = ref(false);
+const globalStarVerifyOpen = ref(false);
 const appVersion = ref("");
 const versionDialogOpen = ref(false);
 const versionCheckLoading = ref(false);
@@ -402,6 +403,48 @@ function scrollToPasswordSection() {
   void nextTick(attempt);
 }
 
+function scrollToStarSection() {
+  const deadline = Date.now() + 2000;
+  const attempt = () => {
+    const section = document.getElementById("system-star");
+    if (section) {
+      section.scrollIntoView({ block: "start", behavior: "smooth" });
+    } else if (Date.now() < deadline) {
+      window.setTimeout(attempt, 60);
+    }
+  };
+  void nextTick(attempt);
+}
+
+function openStarSettings() {
+  versionDialogOpen.value = false;
+  selectTab("system", scrollToStarSection);
+}
+
+function handleOpenGlobalStarVerify() {
+  globalStarVerifyOpen.value = true;
+}
+
+function handleGlobalStarVerifyOpenChange(open: boolean) {
+  globalStarVerifyOpen.value = open;
+  if (!open) clearAfterVerifyCallback();
+}
+
+async function handleGlobalStarVerified() {
+  await loadStarStatus();
+  const session = starStatus.value?.session;
+  if (session && (session.starred || session.ownerExempt)) {
+    const cb = consumeAfterVerifyCallback();
+    if (cb) cb();
+  }
+}
+
+function handleGlobalStarOpenNetwork() {
+  globalStarVerifyOpen.value = false;
+  clearAfterVerifyCallback();
+  selectTab("network");
+}
+
 function goChangePassword() {
   selectTab("system", scrollToPasswordSection);
 }
@@ -473,32 +516,6 @@ function changeOverviewHours(hours: number) {
   void refreshOverview();
 }
 
-async function togglePrivacyMask() {
-  if (togglingPrivacyMask.value) return;
-  const next = !privacyMaskEnabled.value;
-  togglingPrivacyMask.value = true;
-  try {
-    const res = await api.setPrivacyMask(next);
-    privacyMaskEnabled.value = res.enabled;
-    window.dispatchEvent(new CustomEvent("sg-privacy-mask-changed", { detail: res.enabled }));
-    notify(
-      res.enabled
-        ? t("已开启演示脱敏模式，订阅地址已隐藏")
-        : t("已关闭演示脱敏模式，订阅地址已恢复显示"),
-      "ok",
-    );
-  } catch (err) {
-    notify(
-      t("切换演示脱敏模式失败：{reason}", {
-        reason: err instanceof Error ? err.message : t("未知错误"),
-      }),
-      "err",
-    );
-  } finally {
-    togglingPrivacyMask.value = false;
-  }
-}
-
 async function checkAuth() {
   checkingAuth.value = true;
   try {
@@ -506,10 +523,14 @@ async function checkAuth() {
     authenticated.value = state.authenticated;
     authRequired.value = state.authRequired;
     usingDefaultPassword.value = state.authenticated && Boolean(state.usingDefaultPassword);
-    privacyMaskEnabled.value = state.authenticated && Boolean(state.privacyMaskEnabled);
     applyVersion(state.version);
     applyBranding(state);
     if (state.authenticated) {
+      applyMaskState(
+        state.maskSubscriptionUrls ?? true,
+        state.subscriptionUrlsMasked ?? true,
+      );
+      void loadStarStatus();
       ensureVersionCheck();
       await refreshOverview();
       startBackgroundRefresh();
@@ -517,7 +538,6 @@ async function checkAuth() {
   } catch {
     authenticated.value = false;
     usingDefaultPassword.value = false;
-    privacyMaskEnabled.value = false;
   } finally {
     checkingAuth.value = false;
   }
@@ -527,12 +547,16 @@ async function handleAuthenticated(state?: AuthState) {
   if (state) {
     applyVersion(state.version);
     applyBranding(state);
+    applyMaskState(
+      state.maskSubscriptionUrls ?? true,
+      state.subscriptionUrlsMasked ?? true,
+    );
   }
   usingDefaultPassword.value = Boolean(state?.usingDefaultPassword);
-  privacyMaskEnabled.value = Boolean(state?.privacyMaskEnabled);
   authenticated.value = true;
   authRequired.value = true;
   workspaceBooting.value = true;
+  void loadStarStatus();
   ensureVersionCheck();
   try {
     await refreshOverview();
@@ -547,7 +571,7 @@ async function performLogout() {
   await api.logout().catch(() => {});
   authenticated.value = false;
   usingDefaultPassword.value = false;
-  privacyMaskEnabled.value = false;
+  globalStarVerifyOpen.value = false;
   workspaceBooting.value = false;
   drawerOpen.value = false;
   activeTab.value = "overview";
@@ -557,7 +581,6 @@ async function performLogout() {
   dirtyByTab.converters = false;
   dirtyByTab.public = false;
   dirtyByTab.network = false;
-  dirtyByTab.stargate = false;
   stats.value = null;
   pool.value = null;
   cacheStats.value = null;
@@ -574,7 +597,7 @@ function handleAuthExpired() {
   stopBackgroundRefresh();
   authenticated.value = false;
   usingDefaultPassword.value = false;
-  privacyMaskEnabled.value = false;
+  globalStarVerifyOpen.value = false;
   workspaceBooting.value = false;
   authRequired.value = true;
   stats.value = null;
@@ -590,14 +613,12 @@ function handleAuthExpired() {
   dirtyByTab.converters = false;
   dirtyByTab.public = false;
   dirtyByTab.network = false;
-  dirtyByTab.stargate = false;
   dirtyCountByTab.overview = 0;
   dirtyCountByTab.backends = 0;
   dirtyCountByTab.settings = 0;
   dirtyCountByTab.converters = 0;
   dirtyCountByTab.public = 0;
   dirtyCountByTab.network = 0;
-  dirtyCountByTab.stargate = 0;
 }
 
 function openQuickBan(payload: { type: BlacklistType; pattern: string; reason: string }) {
@@ -675,6 +696,7 @@ function handleConfigImported() {
 onMounted(() => {
   window.addEventListener("sg-auth-expired", handleAuthExpired);
   window.addEventListener("beforeunload", handleBeforeUnload);
+  window.addEventListener(OPEN_STAR_VERIFY_EVENT, handleOpenGlobalStarVerify);
   document.addEventListener("keydown", handleDocumentKeydown);
   document.addEventListener("visibilitychange", handleVisibilityChange);
   checkAuth();
@@ -684,6 +706,7 @@ onBeforeUnmount(() => {
   stopBackgroundRefresh();
   window.removeEventListener("sg-auth-expired", handleAuthExpired);
   window.removeEventListener("beforeunload", handleBeforeUnload);
+  window.removeEventListener(OPEN_STAR_VERIFY_EVENT, handleOpenGlobalStarVerify);
   document.removeEventListener("keydown", handleDocumentKeydown);
   document.removeEventListener("visibilitychange", handleVisibilityChange);
 });
@@ -771,20 +794,6 @@ onBeforeUnmount(() => {
         </el-button>
         <h1 class="st-topbar-title">{{ currentNav.label }}</h1>
         <div class="st-topbar-actions">
-          <UiButton
-            :variant="privacyMaskEnabled ? 'primary' : 'quiet'"
-            size="sm"
-            class="st-topbar-privacy"
-            :loading="togglingPrivacyMask"
-            :aria-pressed="privacyMaskEnabled"
-            :title="privacyMaskEnabled ? t('演示脱敏模式已开启（点击恢复明文）') : t('开启演示脱敏模式（隐藏订阅地址）')"
-            :aria-label="privacyMaskEnabled ? t('关闭演示脱敏模式') : t('开启演示脱敏模式')"
-            @click="togglePrivacyMask"
-          >
-            <EyeOff v-if="privacyMaskEnabled" class="h-3.5 w-3.5" />
-            <Eye v-else class="h-3.5 w-3.5" />
-            <span class="hidden sm:inline">{{ privacyMaskEnabled ? t("已脱敏") : t("脱敏") }}</span>
-          </UiButton>
           <LocaleToggle />
           <ThemeToggle with-label />
           <UiButton
@@ -948,14 +957,6 @@ onBeforeUnmount(() => {
             @dirty-change="dirtyHandler('settings')"
           />
 
-          <StarGateView
-            v-else-if="activeTab === 'stargate'"
-            key="stargate"
-            @notify="notify"
-            @dirty-change="dirtyHandler('stargate')"
-            @open-network="selectTab('network')"
-          />
-
           <SystemView
             v-else-if="activeTab === 'system'"
             key="system"
@@ -1039,9 +1040,25 @@ onBeforeUnmount(() => {
       :backend-count="pool?.items.length ?? 0"
       @update:open="versionDialogOpen = $event"
       @refresh="refreshVersionCheck"
-      @open-star-settings="versionDialogOpen = false; selectTab('stargate')"
+      @open-star-settings="openStarSettings"
       @open-network="versionDialogOpen = false; selectTab('network')"
     />
+
+    <UiDialog
+      :open="globalStarVerifyOpen"
+      :title="t('GitHub Star 验证')"
+      :description="t('使用 GitHub Device Flow 零权限验证')"
+      size="sm"
+      @update:open="handleGlobalStarVerifyOpenChange"
+    >
+      <StarVerifyDialog
+        v-if="globalStarVerifyOpen"
+        :repo="starStatus?.repo || 'geekMus/subgate'"
+        @verified="handleGlobalStarVerified"
+        @close="globalStarVerifyOpen = false"
+        @open-network="handleGlobalStarOpenNetwork"
+      />
+    </UiDialog>
 
     <LogDetailDialog
       :open="logDetail.open"

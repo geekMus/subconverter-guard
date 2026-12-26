@@ -3630,5 +3630,9 @@
   {
     "zh": "GitHub Star 状态查询失败",
     "en": "GitHub star status check failed"
+  },
+  {
+    "zh": "关闭订阅地址脱敏需要先完成 GitHub Star 验证",
+    "en": "GitHub star verification is required before disabling subscription URL masking"
   }
 ]

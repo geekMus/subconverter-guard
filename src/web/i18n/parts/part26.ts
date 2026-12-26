@@ -178,4 +178,36 @@ export const part26: Record<string, string> = {
     "Note: exported JSON does not include the db.key encryption key. Always back up db.key alongside the database file, or encrypted URLs in logs, short links and aggregation sources cannot be recovered.",
   "无法连接":
     "unable to connect",
+  "已开启订阅地址脱敏":
+    "Subscription URL masking enabled",
+  "已关闭订阅地址脱敏，现在可查看完整地址":
+    "Subscription URL masking disabled; full URLs are now visible",
+  "修改订阅地址脱敏开关":
+    "Update subscription URL masking",
+  "订阅地址脱敏与 GitHub Star":
+    "Subscription URL masking & GitHub Star",
+  "默认强制对订阅统计、日志、短链、聚合源与 URL 黑名单保留域名打码；关闭脱敏须先完成 GitHub Star 验证。":
+    "Subscription URLs in stats, logs, short links, aggregation sources and URL blacklist rules are masked by default (domains preserved). Closing masking requires GitHub Star verification.",
+  "订阅地址脱敏":
+    "Mask subscription URLs",
+  "已开启脱敏":
+    "Masking on",
+  "已关闭脱敏":
+    "Masking off",
+  "当前尚未完成 Star 验证，系统已自动保持强制脱敏；完成验证后才会恢复为完整明文。":
+    "GitHub Star verification is not completed, so mandatory masking stays active until verified.",
+  "数据库始终通过 db.key（AES-256-GCM）加密存储完整订阅地址，统计、筛选与转换不受影响。":
+    "Full subscription URLs are always stored encrypted with db.key (AES-256-GCM); stats, filters and conversion are unaffected.",
+  "零 scope 授权，仅核验公开身份与是否已点亮 Star；仓库作者自动豁免。":
+    "Zero-scope OAuth verifying only public identity and star status; repository owner is exempted automatically.",
+  "当前已开启订阅地址脱敏（仅保留域名），可在「系统 → 安全与维护」关闭。":
+    "Subscription URL masking is currently on (domains preserved); you can disable it under System → Security & Maintenance.",
+  "订阅地址默认已打码（仅保留域名），完成 GitHub Star 验证后可关闭脱敏查看完整地址。":
+    "Subscription URLs are masked by default (domains preserved). Verify your GitHub Star to disable masking and view full URLs.",
+  "验证 Star 解锁":
+    "Verify Star to unlock",
+  "验证 Star 解锁完整地址":
+    "Verify Star to view full URL",
+  "操作失败":
+    "Action failed",
 };

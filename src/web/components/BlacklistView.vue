@@ -4,7 +4,7 @@ import type { BlacklistEntry, BlacklistType } from "@shared/types";
 import { Plus, RefreshCw, ShieldBan, Trash2 } from "lucide-vue-next";
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 import { api } from "../api";
-import { PRIVACY_MASK_EVENT, STAR_STATUS_EVENT } from "../composables/useStarStatus";
+import { URL_MASK_EVENT, STAR_STATUS_EVENT } from "../composables/useStarStatus";
 import { BLACKLIST_TYPE_META, formatExpiry, formatTime } from "../format";
 import { useTableColumns } from "../tableColumns";
 import { useTablePageSize } from "../tablePageSize";
@@ -256,13 +256,13 @@ function handleVisibilityRefresh() {
 }
 
 onMounted(() => {
-  window.addEventListener(PRIVACY_MASK_EVENT, handleVisibilityRefresh);
+  window.addEventListener(URL_MASK_EVENT, handleVisibilityRefresh);
   window.addEventListener(STAR_STATUS_EVENT, handleVisibilityRefresh);
   load();
 });
 
 onBeforeUnmount(() => {
-  window.removeEventListener(PRIVACY_MASK_EVENT, handleVisibilityRefresh);
+  window.removeEventListener(URL_MASK_EVENT, handleVisibilityRefresh);
   window.removeEventListener(STAR_STATUS_EVENT, handleVisibilityRefresh);
 });
 </script>

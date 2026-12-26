@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import { localeTag, t } from "@shared/i18n";
 import type { BlacklistType, RequestLogRecord, SubscriptionInsight } from "@shared/types";
-import { Check, ChevronRight, Copy, ShieldBan } from "lucide-vue-next";
+import { Check, ChevronRight, Copy, Lock, ShieldBan } from "lucide-vue-next";
 import { computed, ref, watch } from "vue";
 import { api } from "../api";
 import { copyToClipboard } from "../clipboard";
 import { useCopyFeedback } from "../composables/useCopyFeedback";
+import { isMaskedUrl, useStarStatus } from "../composables/useStarStatus";
 import { ACTION_META, formatBytes, formatClock, formatFullTime, formatLatencyMs, formatTime } from "../format";
 import { ensureIpGeo } from "../ipGeo";
 import { useTableColumns } from "../tableColumns";
@@ -31,6 +32,18 @@ const emit = defineEmits<{
 }>();
 
 const { isCopied, markCopied } = useCopyFeedback();
+const { isStarVerified, requestOpenStarVerify } = useStarStatus();
+
+function unlockMaskedUrls() {
+  requestOpenStarVerify(() => {
+    void api
+      .setSubscriptionUrlMask(false)
+      .then(() => {
+        emit("notify", t("已关闭订阅地址脱敏，现在可查看完整地址"), "ok");
+      })
+      .catch(() => {});
+  });
+}
 
 const detailItem = ref<SubscriptionInsight | null>(null);
 const detailLog = ref<RequestLogRecord | null>(null);
@@ -76,7 +89,7 @@ function expiryMeta(expire: number | null): { label: string; className: string }
 
 function banPayloadFor(item: SubscriptionInsight): { type: BlacklistType; pattern: string } | null {
   if (item.subId) return { type: "sub_id", pattern: item.subId };
-  if (item.subUrls[0]) return { type: "url", pattern: item.subUrls[0] };
+  if (item.subUrls[0] && !isMaskedUrl(item.subUrls[0])) return { type: "url", pattern: item.subUrls[0] };
   if (item.domains[0]) return { type: "domain", pattern: item.domains[0] };
   return null;
 }
@@ -278,7 +291,7 @@ function loadDetail(item: SubscriptionInsight) {
     });
   const logParams = item.subId
     ? { subId: item.subId, pageSize: 50 }
-    : item.subUrls[0]
+    : item.subUrls[0] && !isMaskedUrl(item.subUrls[0])
       ? { url: item.subUrls[0], pageSize: 50 }
       : item.domains[0]
         ? { domain: item.domains[0], pageSize: 50 }
@@ -522,12 +535,22 @@ function onClosed() {
                 {{ isCopied(`detail-url:${u}`) ? t("已复制") : t("复制地址") }}
               </UiButton>
               <UiButton
+                v-if="!isMaskedUrl(u)"
                 @click="banDetailUrl(u)"
                 variant="ghost"
                 size="sm"
                 class="h-7 px-2 text-[0.72rem] hover:text-danger"
               >
                 <ShieldBan class="h-3 w-3" /> {{ t("加入黑名单") }}
+              </UiButton>
+              <UiButton
+                v-else-if="!isStarVerified"
+                @click="unlockMaskedUrls"
+                variant="ghost"
+                size="sm"
+                class="h-7 px-2 text-[0.72rem]"
+              >
+                <Lock class="h-3 w-3" /> {{ t("验证 Star 解锁完整地址") }}
               </UiButton>
             </div>
           </div>

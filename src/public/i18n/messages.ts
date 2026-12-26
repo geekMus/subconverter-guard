@@ -199,5 +199,8 @@ export const publicEnglishMessages: Record<string, string> = {
   "查看完整报告": "View Full Report",
   "识别 AI、流媒体与广告拦截覆盖": "Detects AI, streaming, and ad-blocking coverage",
   "查看地区拆分、策略组与兜底去向": "Inspects regional splits, groups, and fallback targets",
-  "按类型、目标与关键词筛选完整条目": "Filter and browse full entries by type, target, or keyword"
+  "按类型、目标与关键词筛选完整条目": "Filter and browse full entries by type, target, or keyword",
+  "安全与隐私提示": "Security & Privacy Notice",
+  "在线订阅转换会经由当前服务及转换后端处理，你的订阅链接与节点信息存在被记录或泄露的风险；请仅在完全信任的服务或自建实例上使用，切勿将敏感订阅提交至不明来源的公开转换站。":
+    "Online subscription conversion passes your subscription URLs and node data through this service and its conversion backend, so they may be logged or exposed. Use only trusted services or self-hosted instances, and never submit sensitive subscriptions to untrusted public converters."
 };

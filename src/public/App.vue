@@ -16,6 +16,7 @@ import {
   RotateCcw,
   ScanSearch,
   Scissors,
+  ShieldAlert,
   ShieldCheck,
   SlidersHorizontal,
   Sun,
@@ -1160,6 +1161,18 @@ onMounted(async () => {
 
               <form class="pub-sheet-form" novalidate @submit.prevent="generateRecommended">
                 <div class="pub-sheet-body">
+                  <aside class="pub-risk-notice" role="note" :aria-label="t('安全与隐私提示')">
+                    <span class="pub-risk-notice__icon" aria-hidden="true">
+                      <ShieldAlert />
+                    </span>
+                    <div class="pub-risk-notice__content">
+                      <p class="pub-risk-notice__title">{{ t("安全与隐私提示") }}</p>
+                      <p class="pub-risk-notice__desc">
+                        {{ t("在线订阅转换会经由当前服务及转换后端处理，你的订阅链接与节点信息存在被记录或泄露的风险；请仅在完全信任的服务或自建实例上使用，切勿将敏感订阅提交至不明来源的公开转换站。") }}
+                      </p>
+                    </div>
+                  </aside>
+
                   <div class="pub-field pub-field--source">
                     <div class="pub-label-row">
                       <label class="pub-label" for="source-url">{{ t("订阅链接") }}</label>

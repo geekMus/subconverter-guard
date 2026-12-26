@@ -2097,9 +2097,9 @@ pub struct ProfileInput {
     pub enabled: Option<bool>,
 }
 
-fn mask_source_if_needed(row: &mut AggSourceRow, visible: bool) {
-    if !visible {
-        row.url = crate::secure_store::HIDDEN_URL.to_string();
+fn mask_source_if_needed(row: &mut AggSourceRow, masked: bool) {
+    if masked {
+        row.url = crate::secure_store::mask_url(&row.url);
     }
 }
 
@@ -2111,12 +2111,12 @@ pub async fn list_sources_handler(State(state): State<AppState>, headers: Header
         .get_settings()
         .agg_default_refresh_minutes
         .clamp(MIN_AGG_REFRESH_MINUTES, MAX_AGG_REFRESH_MINUTES);
-    // 聚合源地址已在数据库层通过 db.key 加密存储；此处按隐私脱敏与 Star 门禁控制接口返回值。
-    let visible = crate::star_gate::subscription_urls_visible(&state, &headers);
+    // 聚合源地址已在数据库层通过 db.key 加密存储；此处按脱敏开关与 Star 状态控制接口返回值。
+    let masked = crate::star_gate::subscription_urls_masked(&state, &headers);
     match list_sources_meta(&state.db) {
         Ok(mut items) => {
             for item in &mut items {
-                mask_source_if_needed(item, visible);
+                mask_source_if_needed(item, masked);
             }
             Json(json!({
                 "items": items.iter().map(source_view).collect::<Vec<_>>(),
@@ -2199,10 +2199,8 @@ pub async fn create_source_handler(
         &format!("nodes={} enabled={}", row.node_count, row.enabled),
     );
     let mut view_row = row;
-    mask_source_if_needed(
-        &mut view_row,
-        crate::star_gate::subscription_urls_visible(&state, &headers),
-    );
+    let masked = crate::star_gate::subscription_urls_masked(&state, &headers);
+    mask_source_if_needed(&mut view_row, masked);
     (StatusCode::CREATED, Json(source_view(&view_row))).into_response()
 }
 
@@ -2230,8 +2228,11 @@ pub async fn update_source_handler(
     let mut url_changed = false;
     if let Some(raw_url) = input.url.as_deref() {
         let trimmed = raw_url.trim();
-        // 脱敏状态下提交空串或占位地址时视为保留原订阅源地址，避免覆盖真实链接或误清缓存。
-        if !trimmed.is_empty() && trimmed != crate::secure_store::HIDDEN_URL {
+        // 脱敏或隐藏状态下提交空串、打码占位值或旧占位地址时保留原订阅源地址，避免覆盖真实链接或误清缓存。
+        if !trimmed.is_empty()
+            && !crate::secure_store::is_masked_url(trimmed)
+            && trimmed != crate::secure_store::HIDDEN_URL
+        {
             match validate_source_url(trimmed, state.outbound.policy()) {
                 Ok(value) => {
                     url_changed = value != current.url;
@@ -2294,10 +2295,8 @@ pub async fn update_source_handler(
         &format!("nodes={} enabled={}", row.node_count, row.enabled),
     );
     let mut view_row = row;
-    mask_source_if_needed(
-        &mut view_row,
-        crate::star_gate::subscription_urls_visible(&state, &headers),
-    );
+    let masked = crate::star_gate::subscription_urls_masked(&state, &headers);
+    mask_source_if_needed(&mut view_row, masked);
     Json(source_view(&view_row)).into_response()
 }
 
@@ -2350,10 +2349,8 @@ pub async fn refresh_source_handler(
                 &format!("status={} nodes={}", row.last_status, row.node_count),
             );
             let mut view_row = row;
-            mask_source_if_needed(
-                &mut view_row,
-                crate::star_gate::subscription_urls_visible(&state, &headers),
-            );
+            let masked = crate::star_gate::subscription_urls_masked(&state, &headers);
+            mask_source_if_needed(&mut view_row, masked);
             Json(json!({
                 "ok": view_row.last_status == "ok",
                 "error": view_row.last_error,
@@ -2399,9 +2396,9 @@ pub async fn refresh_all_sources_handler(
         &format!("refreshed={refreshed} failed={failed}"),
     );
     let mut items = list_sources_meta(&state.db).unwrap_or_default();
-    let visible = crate::star_gate::subscription_urls_visible(&state, &headers);
+    let masked = crate::star_gate::subscription_urls_masked(&state, &headers);
     for item in &mut items {
-        mask_source_if_needed(item, visible);
+        mask_source_if_needed(item, masked);
     }
     Json(json!({
         "ok": true,

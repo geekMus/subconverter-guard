@@ -217,11 +217,10 @@ impl ServerConfig {
                 proxy_mode: crate::net_proxy::PROXY_MODE_DIRECT.into(),
                 proxy_url: String::new(),
                 proxy_bypass: String::new(),
-                privacy_mask_enabled: false,
+                mask_subscription_urls: true,
                 star_gate: crate::star_gate::StarGateSettings {
                     client_id: env_var("GITHUB_CLIENT_ID").unwrap_or_default(),
                     repo: env_var("GITHUB_REPOSITORY").unwrap_or_default(),
-                    ..crate::star_gate::StarGateSettings::default()
                 },
             },
         }

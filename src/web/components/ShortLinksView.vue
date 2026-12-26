@@ -19,7 +19,7 @@ import { computed, onBeforeUnmount, onMounted, reactive, ref } from "vue";
 import { api } from "../api";
 import { copyToClipboard } from "../clipboard";
 import { useCopyFeedback } from "../composables/useCopyFeedback";
-import { PRIVACY_MASK_EVENT, STAR_STATUS_EVENT } from "../composables/useStarStatus";
+import { URL_MASK_EVENT, STAR_STATUS_EVENT } from "../composables/useStarStatus";
 import { formatFullTime, formatTime } from "../format";
 import { DEFAULT_SETTINGS } from "../settingsDefaults";
 import { useTableColumns } from "../tableColumns";
@@ -534,7 +534,7 @@ function handleVisibilityRefresh() {
 }
 
 onMounted(() => {
-  window.addEventListener(PRIVACY_MASK_EVENT, handleVisibilityRefresh);
+  window.addEventListener(URL_MASK_EVENT, handleVisibilityRefresh);
   window.addEventListener(STAR_STATUS_EVENT, handleVisibilityRefresh);
   void loadSettings();
   void load();
@@ -544,7 +544,7 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
-  window.removeEventListener(PRIVACY_MASK_EVENT, handleVisibilityRefresh);
+  window.removeEventListener(URL_MASK_EVENT, handleVisibilityRefresh);
   window.removeEventListener(STAR_STATUS_EVENT, handleVisibilityRefresh);
   if (clockTimer !== undefined) window.clearInterval(clockTimer);
 });

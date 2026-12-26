@@ -21,9 +21,235 @@ const ENC_PREFIX: &str = "enc:v1:";
 const KEY_FILE: &str = "db.key";
 const NONCE_LEN: usize = 12;
 
-/// 未通过 Star 验证时对外返回的占位地址（保留 URL 形态，避免界面渲染成无效链接）。
-#[allow(dead_code)] // 供 Star 门禁在接口层复用
+/// 未通过 Star 验证时的旧占位地址（保留用于向后兼容检测）。
+#[allow(dead_code)]
 pub const HIDDEN_URL: &str = "https://hidden.invalid/star-required";
+
+/// 打码占位符：用于保留域名并隐藏敏感路径段或参数值。
+pub const MASK_BULLET: &str = "•••";
+
+/// 判断字符串是否已经过结构化打码（避免编辑/提交时把打码值覆盖回数据库）。
+pub fn is_masked_url(value: &str) -> bool {
+    value.contains(MASK_BULLET)
+}
+
+/// 按字符长度脱敏单个敏感值（token、路径 ID 等）。
+pub fn mask_secret_value(raw: &str) -> String {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return String::new();
+    }
+    let chars: Vec<char> = trimmed.chars().collect();
+    match chars.len() {
+        0..=4 => MASK_BULLET.to_string(),
+        5..=7 => format!("{}{MASK_BULLET}{}", chars[0], chars[chars.len() - 1]),
+        _ => format!(
+            "{}{}{MASK_BULLET}{}{}",
+            chars[0],
+            chars[1],
+            chars[chars.len() - 2],
+            chars[chars.len() - 1]
+        ),
+    }
+}
+
+fn is_safe_path_segment(segment: &str) -> bool {
+    matches!(
+        segment.to_ascii_lowercase().as_str(),
+        "api"
+            | "v1"
+            | "v2"
+            | "v3"
+            | "client"
+            | "subscribe"
+            | "sub"
+            | "link"
+            | "s"
+            | "d"
+            | "download"
+            | "clash"
+            | "singbox"
+            | "getprofile"
+            | "getruleset"
+            | "render"
+            | "convert"
+            | "sub2clashr"
+            | "surge2clash"
+            | "qx-rewrite"
+            | "qx-script"
+            | "agg"
+    )
+}
+
+fn is_safe_query_key(key: &str) -> bool {
+    matches!(
+        key.to_ascii_lowercase().as_str(),
+        "target"
+            | "ver"
+            | "list"
+            | "emoji"
+            | "udp"
+            | "tfo"
+            | "scv"
+            | "sort"
+            | "new_name"
+            | "clash"
+            | "mu"
+            | "sub"
+            | "expand"
+            | "classic"
+    )
+}
+
+fn decode_query_component(raw: &str) -> String {
+    let replaced = raw.replace('+', " ");
+    percent_encoding::percent_decode_str(&replaced)
+        .decode_utf8_lossy()
+        .into_owned()
+}
+
+fn mask_query_value(key: &str, raw_value: &str) -> String {
+    let decoded = decode_query_component(raw_value);
+    if decoded.is_empty() {
+        return String::new();
+    }
+    let lower = key.to_ascii_lowercase();
+    if lower == "url" || lower == "config" {
+        return decoded
+            .split('|')
+            .map(|part| {
+                let p = part.trim();
+                if p.is_empty() {
+                    String::new()
+                } else {
+                    mask_url(p)
+                }
+            })
+            .collect::<Vec<_>>()
+            .join("|");
+    }
+    if is_safe_query_key(&lower) && decoded.chars().count() <= 16 {
+        return decoded;
+    }
+    mask_secret_value(&decoded)
+}
+
+/// 脱敏原始查询串（`request_logs.query_raw`），先 URL 解码再按参数规则打码。
+pub fn mask_query_raw(raw: &str) -> String {
+    let trimmed = raw.trim().trim_start_matches('?');
+    if trimmed.is_empty() {
+        return String::new();
+    }
+    trimmed
+        .split('&')
+        .filter(|pair| !pair.is_empty())
+        .map(|pair| match pair.split_once('=') {
+            Some((k, v)) => {
+                let key = decode_query_component(k);
+                let masked = mask_query_value(&key, v);
+                format!("{key}={masked}")
+            }
+            None => mask_secret_value(&decode_query_component(pair)),
+        })
+        .collect::<Vec<_>>()
+        .join("&")
+}
+
+fn mask_path_segments(path: &str, has_query: bool) -> String {
+    if path.is_empty() || path == "/" {
+        return path.to_string();
+    }
+    let leading_slash = path.starts_with('/');
+    let raw_segs: Vec<&str> = path.split('/').filter(|seg| !seg.is_empty()).collect();
+    if raw_segs.is_empty() {
+        return path.to_string();
+    }
+    let all_safe = raw_segs.iter().all(|seg| is_safe_path_segment(seg));
+    let mut masked: Vec<String> = raw_segs
+        .iter()
+        .map(|seg| {
+            let decoded = decode_query_component(seg);
+            if is_safe_path_segment(&decoded) {
+                decoded
+            } else {
+                mask_secret_value(&decoded)
+            }
+        })
+        .collect();
+    if all_safe && !has_query && let Some(last) = masked.last_mut() {
+        *last = MASK_BULLET.to_string();
+    }
+    if leading_slash {
+        format!("/{}", masked.join("/"))
+    } else {
+        masked.join("/")
+    }
+}
+
+/// 结构化打码订阅地址：保留协议与域名，对敏感路径段与参数值打码；支持 `/sub?...` 相对路径。
+pub fn mask_url(raw: &str) -> String {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return String::new();
+    }
+    if trimmed == HIDDEN_URL {
+        return trimmed.to_string();
+    }
+    if trimmed.starts_with('/') {
+        let without_frag = match trimmed.split_once('#') {
+            Some((before, _)) => (before, true),
+            None => (trimmed, false),
+        };
+        let (path, query) = match without_frag.0.split_once('?') {
+            Some((p, q)) => (p, Some(q)),
+            None => (without_frag.0, None),
+        };
+        let masked_path = mask_path_segments(path, query.is_some());
+        let mut out = masked_path;
+        if let Some(q) = query {
+            let mq = mask_query_raw(q);
+            if !mq.is_empty() {
+                out.push('?');
+                out.push_str(&mq);
+            }
+        }
+        if without_frag.1 {
+            out.push('#');
+            out.push_str(MASK_BULLET);
+        }
+        return out;
+    }
+    let Ok(parsed) = url::Url::parse(trimmed) else {
+        return mask_secret_value(trimmed);
+    };
+    let Some(host) = parsed.host_str() else {
+        return mask_secret_value(trimmed);
+    };
+    let mut out = format!("{}://", parsed.scheme());
+    if !parsed.username().is_empty() || parsed.password().is_some() {
+        out.push_str(MASK_BULLET);
+        out.push('@');
+    }
+    out.push_str(host);
+    if let Some(port) = parsed.port() {
+        out.push(':');
+        out.push_str(&port.to_string());
+    }
+    let has_query = parsed.query().is_some();
+    out.push_str(&mask_path_segments(parsed.path(), has_query));
+    if let Some(q) = parsed.query() {
+        let mq = mask_query_raw(q);
+        if !mq.is_empty() {
+            out.push('?');
+            out.push_str(&mq);
+        }
+    }
+    if parsed.fragment().is_some() {
+        out.push('#');
+        out.push_str(MASK_BULLET);
+    }
+    out
+}
 
 #[derive(Clone)]
 pub struct SecureStore {
@@ -323,5 +549,50 @@ mod tests {
         let second = SecureStore::load_for_db(db_path.to_str().unwrap()).unwrap();
         assert_eq!(second.decrypt(&cipher), "https://sub.example.com/test");
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn masks_urls_preserving_domain_and_hiding_secrets() {
+        let airport = "https://panel.example.com/api/v1/client/subscribe?token=abc123456789";
+        let masked_airport = mask_url(airport);
+        assert_eq!(
+            masked_airport,
+            "https://panel.example.com/api/v1/client/subscribe?token=ab•••89"
+        );
+        assert!(!masked_airport.contains("abc123456789"));
+        assert!(is_masked_url(&masked_airport));
+
+        let path_secret = "https://sub.airport.net/link/9f8a7b6c5d4e3f2a?clash=1";
+        let masked_path = mask_url(path_secret);
+        assert_eq!(
+            masked_path,
+            "https://sub.airport.net/link/9f•••2a?clash=1"
+        );
+        assert!(!masked_path.contains("9f8a7b6c5d4e3f2a"));
+
+        let nested = "/sub?target=clash&url=https%3A%2F%2Fpanel.example.com%2Fapi%2Fv1%2Fclient%2Fsubscribe%3Ftoken%3Dsupersecret99";
+        let masked_nested = mask_url(nested);
+        assert!(masked_nested.starts_with("/sub?target=clash&url=https://panel.example.com/"));
+        assert!(masked_nested.contains("token=su•••99"));
+        assert!(!masked_nested.contains("supersecret99"));
+
+        let raw_q = "target=clash&token=secretvalue&url=https%3A%2F%2Fa.example.com%2Fs%2Fxyz987654";
+        let masked_q = mask_query_raw(raw_q);
+        assert!(masked_q.contains("target=clash"));
+        assert!(masked_q.contains("token=se•••ue"));
+        assert!(masked_q.contains("a.example.com/s/xy•••54"));
+        assert!(!masked_q.contains("secretvalue"));
+        assert!(!masked_q.contains("xyz987654"));
+
+        // 全通用路径且无查询串时，尾段仍打码，避免裸露敏感端点路径。
+        assert_eq!(
+            mask_url("https://panel.example.com/api/v1/subscribe"),
+            "https://panel.example.com/api/v1/•••"
+        );
+        // userinfo 与 fragment 一并打码。
+        let with_auth = mask_url("https://user:pass@panel.example.com/sub?token=1234#myfrag");
+        assert!(with_auth.starts_with("https://•••@panel.example.com/sub?token=•••#•••"));
+        assert!(!with_auth.contains("pass"));
+        assert!(!with_auth.contains("myfrag"));
     }
 }

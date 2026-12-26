@@ -1,11 +1,17 @@
 <script setup lang="ts">
 import { localeTag, t } from "@shared/i18n";
 import type { BlacklistType, SubscriptionInsight } from "@shared/types";
-import { Check, ChevronRight, Copy, Eye, Gauge, RefreshCw, Search, ShieldBan } from "lucide-vue-next";
-import { computed, onMounted, ref, watch } from "vue";
+import { Check, ChevronRight, Copy, Eye, Gauge, Lock, RefreshCw, Search, ShieldBan } from "lucide-vue-next";
+import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { api } from "../api";
 import { copyToClipboard } from "../clipboard";
 import { useCopyFeedback } from "../composables/useCopyFeedback";
+import {
+  isMaskedUrl,
+  STAR_STATUS_EVENT,
+  URL_MASK_EVENT,
+  useStarStatus,
+} from "../composables/useStarStatus";
 import { formatBytes, formatShortTime, formatTime, formatTimeWindow } from "../format";
 import DataTable from "./ui/DataTable.vue";
 import EmptyState from "./ui/EmptyState.vue";
@@ -27,6 +33,23 @@ const emit = defineEmits<{
 }>();
 
 const { isCopied, markCopied } = useCopyFeedback();
+const { subscriptionUrlsMasked, isStarVerified, requestOpenStarVerify } = useStarStatus();
+
+function handleMaskRefresh() {
+  void load();
+}
+
+function unlockFromSubscriptions() {
+  requestOpenStarVerify(() => {
+    void api
+      .setSubscriptionUrlMask(false)
+      .then(() => {
+        emit("notify", t("已关闭订阅地址脱敏，现在可查看完整地址"), "ok");
+        void load();
+      })
+      .catch(() => {});
+  });
+}
 
 const items = ref<SubscriptionInsight[]>([]);
 const urlDialogItem = ref<SubscriptionInsight | null>(null);
@@ -378,7 +401,14 @@ watch(hours, () => {
 });
 
 onMounted(() => {
+  window.addEventListener(STAR_STATUS_EVENT, handleMaskRefresh);
+  window.addEventListener(URL_MASK_EVENT, handleMaskRefresh);
   void load();
+});
+
+onBeforeUnmount(() => {
+  window.removeEventListener(STAR_STATUS_EVENT, handleMaskRefresh);
+  window.removeEventListener(URL_MASK_EVENT, handleMaskRefresh);
 });
 </script>
 
@@ -425,6 +455,22 @@ onMounted(() => {
         </div>
       </div>
     </section>
+
+    <div v-if="subscriptionUrlsMasked" class="st-card flex flex-wrap items-center justify-between gap-2.5 px-4 py-2.5">
+      <div class="flex min-w-0 items-center gap-2 text-xs text-ink-2">
+        <Lock class="h-3.5 w-3.5 shrink-0 text-warn" />
+        <span>
+          {{
+            isStarVerified
+              ? t("当前已开启订阅地址脱敏（仅保留域名），可在「系统 → 安全与维护」关闭。")
+              : t("订阅地址默认已打码（仅保留域名），完成 GitHub Star 验证后可关闭脱敏查看完整地址。")
+          }}
+        </span>
+      </div>
+      <UiButton v-if="!isStarVerified" variant="primary" size="sm" @click="unlockFromSubscriptions">
+        {{ t("验证 Star 解锁") }}
+      </UiButton>
+    </div>
 
     <div class="st-card st-toolbar-card">
       <div class="st-subs-filters flex flex-wrap items-end gap-2">
@@ -678,12 +724,22 @@ onMounted(() => {
               {{ isCopied(`url:${u}`) ? t("已复制") : t("复制地址") }}
             </UiButton>
             <UiButton
+              v-if="!isMaskedUrl(u)"
               @click="banUrlFromDialog(u)"
               variant="ghost"
               size="sm"
               class="h-7 px-2 text-[0.72rem] hover:text-danger"
             >
               <ShieldBan class="h-3 w-3" /> {{ t("加入黑名单") }}
+            </UiButton>
+            <UiButton
+              v-else-if="!isStarVerified"
+              @click="unlockFromSubscriptions"
+              variant="ghost"
+              size="sm"
+              class="h-7 px-2 text-[0.72rem]"
+            >
+              <Lock class="h-3 w-3" /> {{ t("验证 Star 解锁完整地址") }}
             </UiButton>
           </div>
         </div>

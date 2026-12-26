@@ -2,12 +2,13 @@
 import { t } from "@shared/i18n";
 import type { AuditLogRecord } from "@shared/types";
 import type { UploadFile } from "element-plus";
-import { Check, Copy, Download, FileJson, RefreshCw, ShieldAlert, ShieldCheck, Upload } from "lucide-vue-next";
+import { Check, CircleAlert, Copy, Download, ExternalLink, FileJson, Github, RefreshCw, ShieldAlert, ShieldCheck, Star, Unlink, Upload } from "lucide-vue-next";
 import { computed, nextTick, onMounted, reactive, ref, watch } from "vue";
 import { api } from "../api";
 import { copyToClipboard } from "../clipboard";
 import { useCopyFeedback } from "../composables/useCopyFeedback";
-import { formatTime } from "../format";
+import { useStarStatus } from "../composables/useStarStatus";
+import { formatFullTime, formatTime } from "../format";
 import { ensureIpGeo, ipGeoText } from "../ipGeo";
 import { useTableColumns } from "../tableColumns";
 import { useTablePageSize } from "../tablePageSize";
@@ -30,6 +31,86 @@ const emit = defineEmits<{
 }>()
 
 const { isCopied, markCopied } = useCopyFeedback();;
+const {
+  starStatus,
+  maskSubscriptionUrls,
+  subscriptionUrlsMasked,
+  isStarVerified,
+  loadStarStatus,
+  setStarStatus,
+  applyMaskState,
+  requestOpenStarVerify,
+} = useStarStatus();
+
+const updatingMask = ref(false);
+const refreshingStar = ref(false);
+const resettingStar = ref(false);
+const starSession = computed(() => starStatus.value?.session ?? null);
+const starRepoUrl = computed(() => `https://github.com/${starStatus.value?.repo || "geekMus/subgate"}`);
+
+async function setMask(masked: boolean) {
+  if (updatingMask.value) return;
+  updatingMask.value = true;
+  try {
+    const res = await api.setSubscriptionUrlMask(masked);
+    applyMaskState(res.masked, res.effectiveMasked);
+    emit(
+      "notify",
+      res.masked
+        ? t("已开启订阅地址脱敏")
+        : t("已关闭订阅地址脱敏，现在可查看完整地址"),
+      "ok",
+    );
+  } catch (err) {
+    emit("notify", err instanceof Error ? err.message : t("操作失败"), "err");
+    void loadStarStatus();
+  } finally {
+    updatingMask.value = false;
+  }
+}
+
+function onMaskToggle(nextValue: boolean) {
+  if (nextValue) {
+    void setMask(true);
+    return;
+  }
+  if (!isStarVerified.value) {
+    requestOpenStarVerify(() => {
+      void setMask(false);
+    });
+    return;
+  }
+  void setMask(false);
+}
+
+async function refreshStar() {
+  if (refreshingStar.value) return;
+  refreshingStar.value = true;
+  try {
+    const next = await api.starRefresh();
+    setStarStatus(next);
+    emit("notify", t("验证状态已刷新"), "ok");
+  } catch (err) {
+    emit("notify", err instanceof Error ? err.message : t("未知错误"), "err");
+    void loadStarStatus();
+  } finally {
+    refreshingStar.value = false;
+  }
+}
+
+async function resetStar() {
+  if (resettingStar.value) return;
+  resettingStar.value = true;
+  try {
+    const next = await api.starReset();
+    setStarStatus(next);
+    emit("notify", t("已解除 Star 验证"), "ok");
+  } catch (err) {
+    emit("notify", err instanceof Error ? err.message : t("未知错误"), "err");
+  } finally {
+    resettingStar.value = false;
+  }
+}
 
 const currentPassword = ref("");
 const newPassword = ref("");
@@ -581,8 +662,8 @@ const AUDIT_ACTION_LABELS: Record<string, string> = {
   get "security.totp.disable"() {
     return t("关闭两步验证");
   },
-  get "privacy_mask.update"() {
-    return t("切换演示脱敏模式");
+  get "subscription_url_mask.update"() {
+    return t("修改订阅地址脱敏开关");
   },
   get "star_device_start"() {
     return t("发起 Star 验证");
@@ -631,7 +712,7 @@ function forwardNotify(msg: string, tone?: "ok" | "err") {
 }
 
 async function initialize() {
-  await Promise.allSettled([loadAudit(), loadTotp()]);
+  await Promise.allSettled([loadAudit(), loadTotp(), loadStarStatus()]);
   ready.value = true;
 }
 
@@ -645,6 +726,122 @@ onMounted(() => {
     <UiPageLoading v-if="!ready" :label="t('正在加载系统信息...')" />
     <template v-else>
     <div class="st-settings-grid">
+      <section id="system-star" class="st-card st-settings-section lg:col-span-2">
+        <header class="st-settings-section-head">
+          <div class="st-settings-head-main">
+            <span class="st-head-icon st-head-icon--amber"><Star class="h-3.5 w-3.5" /></span>
+            <div>
+              <h3>{{ t("订阅地址脱敏与 GitHub Star") }}</h3>
+              <p>{{ t("默认强制对订阅统计、日志、短链、聚合源与 URL 黑名单保留域名打码；关闭脱敏须先完成 GitHub Star 验证。") }}</p>
+            </div>
+          </div>
+          <label class="flex shrink-0 items-center gap-2 text-xs text-ink-2">
+            <UiSwitch
+              :model-value="subscriptionUrlsMasked"
+              :disabled="updatingMask"
+              :label="t('订阅地址脱敏')"
+              @update:model-value="onMaskToggle"
+            />
+            <span>{{ subscriptionUrlsMasked ? t("已开启脱敏") : t("已关闭脱敏") }}</span>
+          </label>
+        </header>
+        <div class="st-settings-section-body space-y-3">
+          <p class="st-hint !mt-0">
+            {{
+              subscriptionUrlsMasked && !maskSubscriptionUrls && !isStarVerified
+                ? t("当前尚未完成 Star 验证，系统已自动保持强制脱敏；完成验证后才会恢复为完整明文。")
+                : t("数据库始终通过 db.key（AES-256-GCM）加密存储完整订阅地址，统计、筛选与转换不受影响。")
+            }}
+          </p>
+
+          <div
+            v-if="starSession"
+            class="flex flex-wrap items-center gap-3 rounded-field border border-line bg-soft px-3.5 py-3"
+          >
+            <img
+              v-if="starSession.avatarUrl"
+              :src="starSession.avatarUrl"
+              :alt="starSession.login"
+              class="h-9 w-9 shrink-0 rounded-full border border-line object-cover"
+              referrerpolicy="no-referrer"
+            />
+            <div class="min-w-0 flex-1 space-y-0.5">
+              <div class="flex flex-wrap items-center gap-2">
+                <a
+                  :href="`https://github.com/${starSession.login}`"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  class="text-sm font-semibold text-ink hover:underline"
+                >@{{ starSession.login }}</a>
+                <span v-if="starSession.ownerExempt" class="st-pill st-pill--ok">
+                  <ShieldCheck class="h-3 w-3" /> {{ t("仓库作者自动豁免") }}
+                </span>
+                <span v-else-if="starSession.starred" class="st-pill st-pill--ok">
+                  <Star class="h-3 w-3" /> {{ t("已 Star") }}
+                </span>
+                <span v-else class="st-pill st-pill--warn">
+                  <CircleAlert class="h-3 w-3" /> {{ t("尚未 Star") }}
+                </span>
+              </div>
+              <p class="text-xs text-ink-3">
+                {{ t("上次核验：{time}", { time: formatTime(starSession.verifiedAt) }) }}
+                · {{ t("验证有效期至 {time}", { time: formatFullTime(starSession.expiresAt) }) }}
+              </p>
+            </div>
+            <div class="flex flex-wrap items-center gap-2">
+              <a
+                v-if="!starSession.starred && !starSession.ownerExempt"
+                :href="starRepoUrl"
+                target="_blank"
+                rel="noopener noreferrer"
+                class="st-btn st-btn--primary st-btn--sm inline-flex items-center gap-1.5"
+              >
+                <Star class="h-3.5 w-3.5" />
+                {{ t("去仓库点亮 Star") }}
+                <ExternalLink class="h-3 w-3" />
+              </a>
+              <UiButton
+                variant="quiet"
+                size="sm"
+                :loading="refreshingStar"
+                :disabled="refreshingStar || resettingStar"
+                @click="refreshStar"
+              >
+                <RefreshCw class="h-3.5 w-3.5" />
+                {{ t("刷新状态") }}
+              </UiButton>
+              <UiButton
+                variant="danger-quiet"
+                size="sm"
+                :loading="resettingStar"
+                :disabled="refreshingStar || resettingStar"
+                @click="resetStar"
+              >
+                <Unlink class="h-3.5 w-3.5" />
+                {{ t("解除验证") }}
+              </UiButton>
+            </div>
+          </div>
+
+          <div
+            v-else
+            class="flex flex-wrap items-center justify-between gap-3 rounded-field border border-dashed border-line bg-soft px-3.5 py-3"
+          >
+            <div class="flex min-w-0 items-center gap-2.5">
+              <Github class="h-5 w-5 shrink-0 text-ink-3" />
+              <div class="min-w-0">
+                <p class="text-sm font-medium text-ink">{{ t("尚未完成 GitHub Star 验证") }}</p>
+                <p class="text-xs text-ink-3">{{ t("零 scope 授权，仅核验公开身份与是否已点亮 Star；仓库作者自动豁免。") }}</p>
+              </div>
+            </div>
+            <UiButton variant="primary" size="sm" @click="requestOpenStarVerify()">
+              <Github class="h-3.5 w-3.5" />
+              {{ t("开始 GitHub 验证") }}
+            </UiButton>
+          </div>
+        </div>
+      </section>
+
       <section id="system-config" class="st-card st-settings-section lg:col-span-2">
         <header class="st-settings-section-head">
           <div class="st-settings-head-main">

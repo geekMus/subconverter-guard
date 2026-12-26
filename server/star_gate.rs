@@ -46,8 +46,6 @@ const GITHUB_DEVICE_CODE_URL: &str = "https://github.com/login/device/code";
 const GITHUB_TOKEN_URL: &str = "https://github.com/login/oauth/access_token";
 const GITHUB_DEVICE_VERIFY_URL: &str = "https://github.com/login/device";
 const GITHUB_API: &str = "https://api.github.com";
-const MAX_PROTECTED_FEATURES: usize = 32;
-const MAX_FEATURE_KEY_CHARS: usize = 64;
 /// 数据库里的「当前验证会话」标识；浏览器 Cookie 丢失或更换浏览器后据此恢复状态。
 pub(crate) const CURRENT_SESSION_KEY: &str = "starGate.sessionId";
 
@@ -76,20 +74,14 @@ fn repo_from_url(raw: &str) -> Option<String> {
         .filter(|repo| !repo.is_empty())
 }
 
-/// GitHub Star 验证配置，随 RuntimeSettings 持久化。
+/// GitHub Star 验证配置，随 RuntimeSettings 持久化（仅保留可选覆盖值）。
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct StarGateSettings {
-    /// 是否启用 Star 验证；关闭时不校验任何功能。
-    pub enabled: bool,
-    /// 未通过 Star 验证时是否隐藏订阅地址明文（默认关闭，与落库加密和演示脱敏模式解耦）。
-    pub mask_subscription_urls: bool,
     /// 可选覆盖：GitHub OAuth App 的 Client ID。留空表示使用项目内置或环境变量。
     pub client_id: String,
     /// 可选覆盖：项目仓库 owner/repo。留空表示使用构建元数据里的项目仓库。
     pub repo: String,
-    /// 受保护的功能键；为空表示不限制任何功能。
-    pub protected_features: Vec<String>,
 }
 
 /// 当前管理员会话的验证结果（不含任何令牌）。
@@ -115,8 +107,8 @@ impl StarSessionView {
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct StarGateStatus {
-    pub enabled: bool,
     pub mask_subscription_urls: bool,
+    pub subscription_urls_masked: bool,
     pub rechecking: bool,
     pub client_id: String,
     /// settings / env / builtin / none
@@ -126,7 +118,6 @@ pub struct StarGateStatus {
     pub repo_source: String,
     /// 仓库 owner（来自 GitHub API 缓存）；未知时为 null
     pub owner: Option<String>,
-    pub protected_features: Vec<String>,
     pub session: Option<StarSessionView>,
 }
 
@@ -442,42 +433,11 @@ fn normalize_client_id(raw: &str) -> Result<String, String> {
     Ok(trimmed.to_string())
 }
 
-fn normalize_feature_key(raw: &str) -> Option<String> {
-    let mut key = String::new();
-    for ch in raw.trim().chars() {
-        if ch.is_ascii_alphanumeric() {
-            key.push(ch.to_ascii_lowercase());
-        } else if !key.is_empty() && !key.ends_with('-') {
-            key.push('-');
-        }
-    }
-    let key = key.trim_end_matches('-').to_string();
-    if key.is_empty() || key.chars().count() > MAX_FEATURE_KEY_CHARS {
-        return None;
-    }
-    Some(key)
-}
-
 /// 保存设置前的规范化与校验。
 pub fn normalize_star_gate(raw: StarGateSettings) -> Result<StarGateSettings, String> {
-    let mut features: Vec<String> = Vec::new();
-    for item in raw.protected_features {
-        let Some(key) = normalize_feature_key(&item) else {
-            continue;
-        };
-        if !features.contains(&key) {
-            features.push(key);
-        }
-        if features.len() >= MAX_PROTECTED_FEATURES {
-            break;
-        }
-    }
     Ok(StarGateSettings {
-        enabled: raw.enabled,
-        mask_subscription_urls: raw.mask_subscription_urls,
         client_id: normalize_client_id(&raw.client_id)?,
         repo: normalize_repo(&raw.repo)?,
-        protected_features: features,
     })
 }
 
@@ -574,40 +534,20 @@ pub(crate) fn is_verified(state: &AppState, headers: &HeaderMap) -> bool {
     current_session(state, headers).is_some_and(|(_, view)| view.satisfied())
 }
 
-/// 纯函数判定订阅地址是否可见（便于单元测试覆盖真值表）。
-pub(crate) fn compute_subscription_urls_visible(
-    privacy_mask_enabled: bool,
-    star_gate_enabled: bool,
-    mask_when_unverified: bool,
-    verified: bool,
-) -> bool {
-    if privacy_mask_enabled {
-        return false;
-    }
-    if star_gate_enabled && mask_when_unverified {
-        return verified;
-    }
-    true
+/// 纯函数计算订阅地址是否实际脱敏：
+/// - 开关开启（默认 true）：始终脱敏；
+/// - 开关关闭（false）：仅当完成 GitHub Star 验证（或作者豁免）后才返回完整明文，否则仍强制脱敏。
+pub(crate) fn compute_subscription_urls_masked(mask_enabled: bool, verified: bool) -> bool {
+    mask_enabled || !verified
 }
 
-/// 当前管理端响应是否允许返回订阅地址明文。
-///
-/// 优先级：演示/隐私脱敏模式 > Star 验证门禁（需同时开启 `enabled` 与 `maskSubscriptionUrls`）> 默认可见。
-pub(crate) fn subscription_urls_visible(state: &AppState, headers: &HeaderMap) -> bool {
+/// 当前管理端响应是否需要对订阅地址进行保留域名打码。
+pub(crate) fn subscription_urls_masked(state: &AppState, headers: &HeaderMap) -> bool {
     let settings = state.get_settings();
-    let gate = &settings.star_gate;
-    let verified = if !settings.privacy_mask_enabled && gate.enabled && gate.mask_subscription_urls
-    {
-        is_verified(state, headers)
-    } else {
-        false
-    };
-    compute_subscription_urls_visible(
-        settings.privacy_mask_enabled,
-        gate.enabled,
-        gate.mask_subscription_urls,
-        verified,
-    )
+    if settings.mask_subscription_urls {
+        return true;
+    }
+    compute_subscription_urls_masked(false, is_verified(state, headers))
 }
 
 fn attach_cookie(res: &mut Response, token: &str, headers: &HeaderMap, state: &AppState) {
@@ -790,9 +730,13 @@ fn build_status(state: &AppState, headers: &HeaderMap) -> StarGateStatus {
         .as_ref()
         .and_then(|(repo, _)| state.star.cached_owner(repo));
     let session = current_session(state, headers).map(|(_, view)| view);
+    let effective_masked = compute_subscription_urls_masked(
+        settings.mask_subscription_urls,
+        session.as_ref().is_some_and(StarSessionView::satisfied),
+    );
     StarGateStatus {
-        enabled: gate.enabled,
-        mask_subscription_urls: gate.mask_subscription_urls,
+        mask_subscription_urls: settings.mask_subscription_urls,
+        subscription_urls_masked: effective_masked,
         rechecking: state.star.is_rechecking(),
         client_id: client_id
             .as_ref()
@@ -809,42 +753,11 @@ fn build_status(state: &AppState, headers: &HeaderMap) -> StarGateStatus {
             .map(|(_, source)| source.to_string())
             .unwrap_or_else(|| "none".to_string()),
         owner,
-        protected_features: gate.protected_features.clone(),
         session,
     }
 }
 
-/// 某个功能是否被声明为受 Star 验证保护。
-fn feature_requires_star(gate: &StarGateSettings, feature: &str) -> bool {
-    gate.enabled && gate.protected_features.iter().any(|item| item == feature)
-}
-
-/// 受保护功能的统一门禁入口。
-///
-/// 当前阶段 `protected_features` 默认为空，因此不会拦截任何既有功能；后续把某个功能标记为
-/// 受保护后，调用方在进入业务逻辑前调用它即可。返回 `Some(response)` 表示拒绝访问。
-#[allow(dead_code)] // 预留门禁入口：受保护功能列表当前为空
-pub async fn require_starred(
-    state: &AppState,
-    headers: &HeaderMap,
-    feature: &str,
-) -> Option<Response> {
-    let settings = state.get_settings();
-    if !feature_requires_star(&settings.star_gate, feature) {
-        return None;
-    }
-    let satisfied = current_session(state, headers).is_some_and(|(_, view)| view.satisfied());
-    if satisfied {
-        None
-    } else {
-        Some(error_response(
-            StatusCode::FORBIDDEN,
-            "该功能需要先完成 GitHub Star 验证",
-        ))
-    }
-}
-
-/// Star 验证状态；受保护功能列表与当前会话的验证结果。
+/// Star 验证状态与当前生效的订阅地址展示模式。
 pub async fn status_handler(State(state): State<AppState>, headers: HeaderMap) -> Response {
     if let Some(response) = crate::admin::require_auth(&headers, &state) {
         return response;
@@ -1171,13 +1084,10 @@ pub async fn reset_handler(State(state): State<AppState>, headers: HeaderMap) ->
 mod tests {
     use super::*;
 
-    fn gate(client_id: &str, repo: &str, features: &[&str]) -> StarGateSettings {
+    fn gate(client_id: &str, repo: &str) -> StarGateSettings {
         StarGateSettings {
-            enabled: true,
-            mask_subscription_urls: false,
             client_id: client_id.to_string(),
             repo: repo.to_string(),
-            protected_features: features.iter().map(|item| item.to_string()).collect(),
         }
     }
 
@@ -1217,20 +1127,11 @@ mod tests {
     }
 
     #[test]
-    fn normalizes_client_id_and_features() {
-        let normalized = normalize_star_gate(gate(
-            " Iv1.abc123 ",
-            "geekMus/subgate",
-            &["Subscription Audit", "subscription-audit", "  ", "Rule_Center"],
-        ))
-        .unwrap();
+    fn normalizes_client_id_override() {
+        let normalized = normalize_star_gate(gate(" Iv1.abc123 ", "geekMus/subgate")).unwrap();
         assert_eq!(normalized.client_id, "Iv1.abc123");
         assert_eq!(normalized.repo, "geekMus/subgate");
-        assert_eq!(
-            normalized.protected_features,
-            vec!["subscription-audit".to_string(), "rule-center".to_string()]
-        );
-        assert!(normalize_star_gate(gate("bad id", "", &[])).is_err());
+        assert!(normalize_star_gate(gate("bad id", "")).is_err());
     }
 
     #[test]
@@ -1259,12 +1160,13 @@ mod tests {
     }
 
     #[test]
-    fn protected_features_gate_only_listed_keys() {
-        let mut settings = gate("", "geekMus/subgate", &["subscription-audit"]);
-        assert!(feature_requires_star(&settings, "subscription-audit"));
-        assert!(!feature_requires_star(&settings, "rule-center"));
-        settings.enabled = false;
-        assert!(!feature_requires_star(&settings, "subscription-audit"));
+    fn subscription_urls_masked_truth_table() {
+        // 默认开关开启：无论是否 Star 都打码。
+        assert!(compute_subscription_urls_masked(true, false));
+        assert!(compute_subscription_urls_masked(true, true));
+        // 开关关闭：未 Star 依然强制打码；已 Star 才解锁完整明文。
+        assert!(compute_subscription_urls_masked(false, false));
+        assert!(!compute_subscription_urls_masked(false, true));
     }
 
     #[test]
@@ -1395,22 +1297,6 @@ mod tests {
         assert!(store.flow(latest).is_some());
         store.update_flow_interval(latest, 15);
         assert_eq!(store.flow(latest).unwrap().interval, 15);
-    }
-
-    #[test]
-    fn subscription_visibility_truth_table() {
-        // 默认全关：可见
-        assert!(compute_subscription_urls_visible(false, false, false, false));
-        // 演示脱敏模式优先：即使已 Star 也隐藏
-        assert!(!compute_subscription_urls_visible(true, false, false, true));
-        assert!(!compute_subscription_urls_visible(true, true, true, true));
-        // 只开 Star 验证、不勾隐藏地址：未验证也可见
-        assert!(compute_subscription_urls_visible(false, true, false, false));
-        // 同时开启 Star 验证与隐藏地址：仅验证后可见
-        assert!(!compute_subscription_urls_visible(false, true, true, false));
-        assert!(compute_subscription_urls_visible(false, true, true, true));
-        // Star 验证未启用时，仅勾选隐藏地址不生效
-        assert!(compute_subscription_urls_visible(false, false, true, false));
     }
 
     #[test]

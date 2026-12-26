@@ -911,9 +911,9 @@ pub struct RuntimeSettings {
     pub proxy_url: String,
     /// 不使用代理的地址列表（域名、IP、CIDR，逗号或换行分隔）
     pub proxy_bypass: String,
-    /// 演示/隐私脱敏模式：开启后管理端隐藏订阅地址明文（独立于 GitHub Star 验证）
-    pub privacy_mask_enabled: bool,
-    /// GitHub Star 验证配置（Device Flow；受保护功能默认为空，不限制既有功能）
+    /// 订阅地址脱敏开关：默认开启（true，保留域名打码）；关闭（false）必须先完成 GitHub Star 验证
+    pub mask_subscription_urls: bool,
+    /// GitHub Star 验证配置（Device Flow；仅保留可选的 Client ID / 仓库覆盖）
     pub star_gate: crate::star_gate::StarGateSettings,
 }
 
@@ -963,7 +963,7 @@ impl Default for RuntimeSettings {
             proxy_mode: crate::net_proxy::PROXY_MODE_DIRECT.into(),
             proxy_url: String::new(),
             proxy_bypass: String::new(),
-            privacy_mask_enabled: false,
+            mask_subscription_urls: true,
             star_gate: crate::star_gate::StarGateSettings::default(),
         }
     }
@@ -1000,7 +1000,8 @@ pub struct AuthState {
     pub version: String,
     pub brand_name: String,
     pub brand_icon: String,
-    pub privacy_mask_enabled: bool,
+    pub mask_subscription_urls: bool,
+    pub subscription_urls_masked: bool,
 }
 
 // ---------------------------------------------------------------------------
