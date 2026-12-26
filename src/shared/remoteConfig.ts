@@ -41,7 +41,7 @@ function contrastRatio(a: number, b: number): number {
   return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
 }
 
-/** Choose a readable text color (white or dark) for a tag background. */
+/** Choose a readable text color (white or dark) for a tag swatch. */
 export function tagTextColor(color: string): string {
   const normalized = normalizeHexColor(color) ?? "#2563eb";
   const background = relativeLuminance(normalized);
@@ -49,9 +49,41 @@ export function tagTextColor(color: string): string {
   return contrastRatio(background, 1) >= contrastRatio(background, dark) ? "#ffffff" : "#111827";
 }
 
-export function tagStyle(color: string): { backgroundColor: string; color: string } {
+function parseHexRgb(hex: string): [number, number, number] {
+  return [
+    parseInt(hex.slice(1, 3), 16),
+    parseInt(hex.slice(3, 5), 16),
+    parseInt(hex.slice(5, 7), 16),
+  ];
+}
+
+function rgbToHex(red: number, green: number, blue: number): string {
+  const channel = (value: number) => value.toString(16).padStart(2, "0");
+  return "#" + channel(red) + channel(green) + channel(blue);
+}
+
+/**
+ * Tags always use white text so the same label looks identical on every color.
+ * Very light custom colors are darkened just enough to keep white readable.
+ */
+function tagBackgroundForWhiteText(color: string): string {
   const normalized = normalizeHexColor(color) ?? "#2563eb";
-  return { backgroundColor: normalized, color: tagTextColor(normalized) };
+  const [baseRed, baseGreen, baseBlue] = parseHexRgb(normalized);
+  let factor = 1;
+  let background = normalized;
+  while (contrastRatio(relativeLuminance(background), 1) < 3 && factor > 0.15) {
+    factor *= 0.92;
+    background = rgbToHex(
+      Math.round(baseRed * factor),
+      Math.round(baseGreen * factor),
+      Math.round(baseBlue * factor),
+    );
+  }
+  return background;
+}
+
+export function tagStyle(color: string): { backgroundColor: string; color: string } {
+  return { backgroundColor: tagBackgroundForWhiteText(color), color: "#ffffff" };
 }
 
 export function copyRemoteConfigTags(tags?: RemoteConfigTag[]): RemoteConfigTag[] {
