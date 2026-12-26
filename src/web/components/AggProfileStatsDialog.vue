@@ -18,6 +18,7 @@ import {
 import { computed, onBeforeUnmount, reactive, ref, watch } from "vue";
 import { api } from "../api";
 import { copyToClipboard } from "../clipboard";
+import { ensureIpGeo, ipGeoText } from "../ipGeo";
 import { useCopyFeedback } from "../composables/useCopyFeedback";
 import { formatFullTime, formatTime } from "../format";
 import ConfirmDialog from "./ui/ConfirmDialog.vue";
@@ -248,6 +249,7 @@ async function loadLogs() {
     });
     if (seq !== logsSeq) return;
     logsData.value = res;
+    void ensureIpGeo(res.items.map((item) => item.clientIp).filter(Boolean));
   } catch (err) {
     if (seq !== logsSeq) return;
     logsError.value = err instanceof Error ? err.message : t("加载订阅日志失败");
@@ -794,7 +796,16 @@ function logRowKey(row: AggProfileAccessLog): number {
                   <td>
                     <el-tag class="st-pill st-pill--compact mono uppercase">{{ row.format || "auto" }}</el-tag>
                   </td>
-                  <td class="mono truncate text-[11.5px] text-ink-2" :title="row.clientIp">{{ row.clientIp || "—" }}</td>
+                  <td class="text-[11.5px] text-ink-2">
+                    <span class="mono block truncate" :title="row.clientIp">{{ row.clientIp || "—" }}</span>
+                    <span
+                      v-if="ipGeoText(row.clientIp)"
+                      class="block truncate text-[10.5px] text-ink-3"
+                      :title="ipGeoText(row.clientIp)"
+                    >
+                      {{ ipGeoText(row.clientIp) }}
+                    </span>
+                  </td>
                   <td class="max-w-[260px] truncate text-[11.5px] text-ink-2" :title="row.userAgent">
                     {{ row.userAgent || "—" }}
                   </td>
@@ -816,6 +827,7 @@ function logRowKey(row: AggProfileAccessLog): number {
               </div>
               <p class="mt-1 break-all text-[11.5px] text-ink-2">
                 <span class="mono">{{ row.clientIp || "—" }}</span>
+                <span v-if="ipGeoText(row.clientIp)" class="text-ink-3"> · {{ ipGeoText(row.clientIp) }}</span>
                 <span v-if="row.shortCode" class="mono text-ink-3"> · /d/{{ row.shortCode }}</span>
                 <span class="text-ink-3"> · {{ t("{count} 节点", { count: row.nodeCount }) }}</span>
               </p>
