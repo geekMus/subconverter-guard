@@ -890,7 +890,12 @@ impl Sanitizer {
     fn finish_map(mut self) -> Result<(usize, MaskMap), String> {
         self.map.scrub.sort_by_key(|a| std::cmp::Reverse(a.0.len()));
         self.map.scrub.dedup_by(|a, b| a.0 == b.0);
-        self.map.host_ports.sort_by_key(|a| std::cmp::Reverse(a.0.len()));
+        self.map.host_ports.sort_by(|a, b| {
+            b.0.len()
+                .cmp(&a.0.len())
+                .then_with(|| a.0.cmp(&b.0))
+                .then_with(|| a.1.cmp(&b.1))
+        });
         self.map.host_ports.dedup();
         self.map.host_prefix = format!("{MASK_PLACEHOLDER_PREFIX}-{}-h", self.map.nonce);
         let mut by_host: HashMap<String, Vec<u16>> = HashMap::new();

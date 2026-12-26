@@ -173,8 +173,25 @@ pub(crate) fn is_trusted_callback_origin(
     ) {
         return false;
     }
-    if lower_host == "169.254.169.254" || lower_host == "100.100.100.200" {
-        return false;
+    if let Ok(ip) = lower_host.parse::<std::net::IpAddr>() {
+        let blocked_always = match ip {
+            std::net::IpAddr::V4(v4) => {
+                v4.is_link_local()
+                    || v4.is_unspecified()
+                    || v4.is_multicast()
+                    || v4.is_broadcast()
+                    || v4 == std::net::Ipv4Addr::new(100, 100, 100, 200)
+            }
+            std::net::IpAddr::V6(v6) => {
+                v6.is_unicast_link_local()
+                    || v6.is_unspecified()
+                    || v6.is_multicast()
+                    || v6 == std::net::Ipv6Addr::new(0xfd00, 0x0ec2, 0, 0, 0, 0, 0, 0x0254)
+            }
+        };
+        if blocked_always {
+            return false;
+        }
     }
     let matches_base = |raw: &str| {
         extract_url_origin(raw)
@@ -195,7 +212,19 @@ pub(crate) fn is_trusted_callback_origin(
         let port = parsed.port_or_known_default().unwrap_or(0);
         return state.config.port == 0 || port == state.config.port;
     }
-    peer_trusted_proxy
+    if !peer_trusted_proxy {
+        return false;
+    }
+    if let Ok(ip) = lower_host.parse::<std::net::IpAddr>() {
+        let is_private_literal = match ip {
+            std::net::IpAddr::V4(v4) => v4.is_private() || v4.is_loopback(),
+            std::net::IpAddr::V6(v6) => v6.is_unique_local() || v6.is_loopback(),
+        };
+        if is_private_literal {
+            return false;
+        }
+    }
+    true
 }
 
 pub(crate) fn resolve_service_callback_origin_for_peer(
@@ -1189,6 +1218,8 @@ fn scrub_upstream_client_error(state: &AppState, response: CachedResponse) -> (C
         || lower.contains("sgmask-")
         || lower.contains("host.docker.internal")
         || lower.contains("127.0.0.1")
+        || lower.contains("0.0.0.0")
+        || lower.contains("[::1]")
         || lower.contains("localhost")
         || (!callback_base.is_empty() && lower.contains(&callback_base));
     if !leaks_internal {
@@ -1870,6 +1901,7 @@ async fn handle_guarded_request(
         query_raw,
         headers,
         &settings,
+        peer_trusted_proxy,
         Some(&state.config.host),
         Some(state.config.port),
         &state.db,

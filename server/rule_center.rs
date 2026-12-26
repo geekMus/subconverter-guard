@@ -4625,8 +4625,14 @@ pub async fn inspect_public_rule_handler(
         let now_min = now_ms_u64() / 60_000;
         let map = INSPECT_LIMITER.get_or_init(|| std::sync::Mutex::new(HashMap::new()));
         if let Ok(mut guard) = map.lock() {
-            if guard.len() > 2048 {
+            if guard.len() >= 2048 {
                 guard.retain(|_, (min, _)| *min == now_min);
+                if guard.len() >= 2048 && !guard.contains_key(&key) {
+                    return err_response(
+                        StatusCode::TOO_MANY_REQUESTS,
+                        "规则检验过于频繁，请稍后再试",
+                    );
+                }
             }
             let entry = guard.entry(key).or_insert((now_min, 0));
             if entry.0 != now_min {

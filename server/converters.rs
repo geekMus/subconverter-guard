@@ -16,7 +16,7 @@ use tokio::sync::Mutex as AsyncMutex;
 
 use crate::app::AppState;
 use crate::db::now_ms;
-use crate::upstream::encrypt_token;
+
 
 static RELEASE_COUNTER: AtomicU64 = AtomicU64::new(1);
 static DIRECT_HTTP: std::sync::OnceLock<reqwest::Client> = std::sync::OnceLock::new();
@@ -3807,9 +3807,8 @@ async fn prepare_install_record(
     record.auto_update = auto_update;
     record.update_interval_sec = update_interval_sec;
     record.env_json = serde_json::to_string(&env_map).unwrap_or_else(|_| "{}".into());
-    record.token = encrypt_token(
+    record.token = state.encrypt_secret(
         &format!("conv-{}", hex::encode(rand::random::<[u8; 16]>())),
-        state.config.secret_key.as_deref(),
     );
     let default_image = catalog_item
         .get("image")

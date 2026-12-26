@@ -1047,6 +1047,8 @@ function validateConfigForm(): string {
     label: configForm.label,
     url: configForm.url,
     tags: normalizedConfigTags(),
+    ...(configForm.builtinId ? { builtinId: configForm.builtinId } : {}),
+    ...(configForm.dynamicRuleId ? { dynamicRuleId: configForm.dynamicRuleId } : {}),
   });
 }
 

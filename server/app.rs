@@ -35,7 +35,7 @@ use crate::short_links::{
     normalize_lookup_code, normalize_short_link_target, own_gateway_authorities,
     split_target_path,
 };
-use crate::upstream::{BackendPool, build_pool_from_records, probe_backend};
+use crate::upstream::{BackendPool, build_pool_from_records_with_store, probe_backend};
 
 #[derive(Debug, Clone, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -153,10 +153,12 @@ impl AppState {
         let routing = db.load_routing(&default_routing);
         crate::converters::retire_legacy_process_instances(&config, &db);
         let records = db.list_backends()?;
-        let pool = Arc::new(build_pool_from_records(
+        let store = db.secure_store();
+        let pool = Arc::new(build_pool_from_records_with_store(
             records,
             routing,
             config.secret_key.as_deref(),
+            Some(&store),
             Some(alerts.clone()),
         ));
 
@@ -270,9 +272,27 @@ impl AppState {
             .unwrap_or(false)
     }
 
+    pub(crate) fn encrypt_secret(&self, plain: &str) -> String {
+        let store = self.db.secure_store();
+        crate::upstream::encrypt_token_with_store(
+            plain,
+            self.config.secret_key.as_deref(),
+            Some(&store),
+        )
+    }
+
+    pub(crate) fn decrypt_secret(&self, stored: &str) -> String {
+        let store = self.db.secure_store();
+        crate::upstream::decrypt_token_with_store(
+            stored,
+            self.config.secret_key.as_deref(),
+            Some(&store),
+        )
+    }
+
     pub fn load_totp_secret(&self) -> Option<String> {
         let stored = self.db.get_app_setting("adminTotpSecret")?;
-        let secret = crate::upstream::decrypt_token(&stored, self.config.secret_key.as_deref());
+        let secret = self.decrypt_secret(&stored);
         (!secret.is_empty()).then_some(secret)
     }
 
@@ -281,7 +301,7 @@ impl AppState {
     }
 
     pub fn save_totp_secret(&self, secret_hex: &str) -> rusqlite::Result<()> {
-        let stored = crate::upstream::encrypt_token(secret_hex, self.config.secret_key.as_deref());
+        let stored = self.encrypt_secret(secret_hex);
         self.db.set_app_setting("adminTotpSecret", &stored)
     }
 
@@ -1752,9 +1772,12 @@ async fn create_public_short_link(
         return public_error_response(&Method::POST, &headers, StatusCode::NOT_FOUND, &state);
     }
     if let Ok(normalized) = normalize_short_link_target(&input.target_path) {
+        let peer_trusted_proxy =
+            settings.trust_proxy && state.get_trusted_proxies().contains(addr.ip());
         let own = own_gateway_authorities(
             &headers,
             &settings,
+            peer_trusted_proxy,
             Some(&state.config.host),
             Some(state.config.port),
         );
@@ -1907,6 +1930,25 @@ async fn public_fallback_handler(
                 .iter()
                 .find(|rule| rule.id == id && rule.status == "published")
             {
+                let in_public_configs = settings.remote_configs.iter().any(|item| {
+                    item.dynamic_rule_id.as_deref() == Some(rule.id.as_str())
+                        || crate::rule_center::dynamic_rule_id_from_config_url(&item.url).as_deref()
+                            == Some(rule.id.as_str())
+                });
+                let in_agg_profile = if !in_public_configs {
+                    crate::aggregation::list_profiles(&state.db).ok().is_some_and(|profiles| {
+                        profiles.iter().any(|p| {
+                            crate::rule_center::dynamic_rule_id_from_config_url(&p.rule_config_url)
+                                .as_deref()
+                                == Some(rule.id.as_str())
+                        })
+                    })
+                } else {
+                    false
+                };
+                if !in_public_configs && !in_agg_profile {
+                    return public_error_response(&method, &headers, StatusCode::NOT_FOUND, &state);
+                }
                 let etag = crate::rule_center::rule_ini_etag(rule);
                 let not_modified = headers
                     .get(header::IF_NONE_MATCH)
@@ -6919,7 +6961,7 @@ mod tests {
     }
 
     fn seed_test_backend(state: &AppState, name: &str, url: &str, token: &str) -> i64 {
-        let encrypted = crate::upstream::encrypt_token(token, state.config.secret_key.as_deref());
+        let encrypted = state.encrypt_secret(token);
         let record = state
             .db
             .insert_backend(name, url, &encrypted, 1, true, false, None, "", "manual")

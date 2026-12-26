@@ -552,8 +552,14 @@ pub(crate) fn subscription_urls_masked(state: &AppState, headers: &HeaderMap) ->
     compute_subscription_urls_masked(false, is_verified(state, headers))
 }
 
-fn attach_cookie(res: &mut Response, token: &str, headers: &HeaderMap, state: &AppState) {
-    let secure = crate::admin::secure_cookie_suffix(headers, state);
+fn attach_cookie(
+    res: &mut Response,
+    token: &str,
+    headers: &HeaderMap,
+    state: &AppState,
+    peer_ip: Option<std::net::IpAddr>,
+) {
+    let secure = crate::admin::secure_cookie_suffix(headers, state, peer_ip);
     let max_age = (SESSION_TTL_MS / 1000) as u64;
     let value = format!(
         "{STAR_COOKIE}={token}; Path=/; HttpOnly; SameSite=Strict; Max-Age={max_age}{secure}"
@@ -563,8 +569,13 @@ fn attach_cookie(res: &mut Response, token: &str, headers: &HeaderMap, state: &A
     }
 }
 
-fn clear_cookie(res: &mut Response, headers: &HeaderMap, state: &AppState) {
-    let secure = crate::admin::secure_cookie_suffix(headers, state);
+fn clear_cookie(
+    res: &mut Response,
+    headers: &HeaderMap,
+    state: &AppState,
+    peer_ip: Option<std::net::IpAddr>,
+) {
+    let secure = crate::admin::secure_cookie_suffix(headers, state, peer_ip);
     let value = format!("{STAR_COOKIE}=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0{secure}");
     if let Ok(value) = HeaderValue::from_str(&value) {
         res.headers_mut().insert(header::SET_COOKIE, value);
@@ -760,7 +771,11 @@ fn build_status(state: &AppState, headers: &HeaderMap) -> StarGateStatus {
 }
 
 /// Star 验证状态与当前生效的订阅地址展示模式。
-pub async fn status_handler(State(state): State<AppState>, headers: HeaderMap) -> Response {
+pub async fn status_handler(
+    State(state): State<AppState>,
+    axum::extract::ConnectInfo(addr): axum::extract::ConnectInfo<std::net::SocketAddr>,
+    headers: HeaderMap,
+) -> Response {
     if let Some(response) = crate::admin::require_auth(&headers, &state) {
         return response;
     }
@@ -787,9 +802,9 @@ pub async fn status_handler(State(state): State<AppState>, headers: HeaderMap) -
     // 会话已失效（过期或授权被撤销）时清掉浏览器里的残留 Cookie。
     match current_session(&state, &headers) {
         Some((session_id, _)) if cookie_id.as_deref() != Some(session_id.as_str()) => {
-            attach_cookie(&mut response, &session_id, &headers, &state);
+            attach_cookie(&mut response, &session_id, &headers, &state, Some(addr.ip()));
         }
-        None if cookie_id.is_some() => clear_cookie(&mut response, &headers, &state),
+        None if cookie_id.is_some() => clear_cookie(&mut response, &headers, &state, Some(addr.ip())),
         _ => {}
     }
     response
@@ -923,6 +938,7 @@ pub async fn start_device_flow(State(state): State<AppState>, headers: HeaderMap
 /// 轮询 Device Flow 结果；成功后写入 Star 验证会话。
 pub async fn poll_device_flow(
     State(state): State<AppState>,
+    axum::extract::ConnectInfo(addr): axum::extract::ConnectInfo<std::net::SocketAddr>,
     headers: HeaderMap,
     Json(body): Json<StarPollRequest>,
 ) -> Response {
@@ -978,7 +994,7 @@ pub async fn poll_device_flow(
                     .insert_session(view.clone(), access_token);
                 let mut response =
                     poll_response("complete", "GitHub Star 验证已完成", None, Some(view)).into_response();
-                attach_cookie(&mut response, &token, &headers, &state);
+                attach_cookie(&mut response, &token, &headers, &state, Some(addr.ip()));
                 crate::admin::audit(
                     &state,
                     Some(&headers),
@@ -1020,7 +1036,11 @@ pub async fn poll_device_flow(
 }
 
 /// 重新校验当前会话的 star 状态（用于 Star 被取消后立即失效）。
-pub async fn refresh_handler(State(state): State<AppState>, headers: HeaderMap) -> Response {
+pub async fn refresh_handler(
+    State(state): State<AppState>,
+    axum::extract::ConnectInfo(addr): axum::extract::ConnectInfo<std::net::SocketAddr>,
+    headers: HeaderMap,
+) -> Response {
     if let Some(response) = crate::admin::require_auth(&headers, &state) {
         return response;
     }
@@ -1044,7 +1064,7 @@ pub async fn refresh_handler(State(state): State<AppState>, headers: HeaderMap) 
             let mut response = Json(build_status(&state, &headers)).into_response();
             // 通过数据库恢复的会话在这里一并补发 Cookie。
             if star_cookie_token(&headers).as_deref() != Some(session_id.as_str()) {
-                attach_cookie(&mut response, &session_id, &headers, &state);
+                attach_cookie(&mut response, &session_id, &headers, &state, Some(addr.ip()));
             }
             response
         }
@@ -1052,7 +1072,7 @@ pub async fn refresh_handler(State(state): State<AppState>, headers: HeaderMap) 
             state.star.drop_session(&session_id);
             let mut response =
                 error_response(StatusCode::UNAUTHORIZED, "GitHub 授权已失效，请重新验证");
-            clear_cookie(&mut response, &headers, &state);
+            clear_cookie(&mut response, &headers, &state, Some(addr.ip()));
             response
         }
         Err(GithubError::Message(msg)) => {
@@ -1063,7 +1083,11 @@ pub async fn refresh_handler(State(state): State<AppState>, headers: HeaderMap) 
 }
 
 /// 解除当前会话的 Star 验证状态。
-pub async fn reset_handler(State(state): State<AppState>, headers: HeaderMap) -> Response {
+pub async fn reset_handler(
+    State(state): State<AppState>,
+    axum::extract::ConnectInfo(addr): axum::extract::ConnectInfo<std::net::SocketAddr>,
+    headers: HeaderMap,
+) -> Response {
     if let Some(response) = crate::admin::require_auth(&headers, &state) {
         return response;
     }
@@ -1078,7 +1102,7 @@ pub async fn reset_handler(State(state): State<AppState>, headers: HeaderMap) ->
         "已解除 Star 验证状态",
     );
     let mut response = Json(build_status(&state, &headers)).into_response();
-    clear_cookie(&mut response, &headers, &state);
+    clear_cookie(&mut response, &headers, &state, Some(addr.ip()));
     response
 }
 

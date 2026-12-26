@@ -1485,24 +1485,26 @@ fn drop_direct_only_groups(doc: &mut Value, enabled: bool) -> bool {
             let Some(text) = rule.as_str() else {
                 continue;
             };
-            let parts: Vec<&str> = text.split(',').collect();
+            let mut parts: Vec<&str> = text.split(',').collect();
             if parts.len() < 2 {
                 continue;
             }
-            let rewritten: Vec<String> = parts
-                .iter()
-                .map(|part| {
-                    let value = part.trim();
-                    if all_removed.contains(value) {
-                        "DIRECT".to_string()
-                    } else {
-                        value.to_string()
-                    }
-                })
-                .collect();
-            let joined = rewritten.join(",");
-            if joined != text {
-                *rule = Value::String(joined);
+            let mut target_idx = parts.len() - 1;
+            while target_idx > 1 {
+                let flag = parts[target_idx].trim();
+                if flag.eq_ignore_ascii_case("no-resolve")
+                    || flag.eq_ignore_ascii_case("src")
+                    || flag.eq_ignore_ascii_case("pre-resolve")
+                    || flag.eq_ignore_ascii_case("no-redirect")
+                {
+                    target_idx -= 1;
+                } else {
+                    break;
+                }
+            }
+            if all_removed.contains(parts[target_idx].trim()) {
+                parts[target_idx] = "DIRECT";
+                *rule = Value::String(parts.join(","));
             }
         }
     }

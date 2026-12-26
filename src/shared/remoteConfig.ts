@@ -161,10 +161,14 @@ export function ruleAwareDisplayUrl(url: string): string {
     const key = index >= 0 ? pair.slice(0, index) : pair;
     if (!/^(?:config|url)$/i.test(key)) return pair;
     let value = index >= 0 ? pair.slice(index + 1) : "";
-    try {
-      value = decodeURIComponent(value);
-    } catch {
-      // keep the raw value when it is not valid percent-encoding
+    for (let i = 0; i < 2; i += 1) {
+      try {
+        const next = decodeURIComponent(value);
+        if (next === value) break;
+        value = next;
+      } catch {
+        break;
+      }
     }
     const id = internalRuleId(value);
     if (id) return `${key}=rule:${id}`;

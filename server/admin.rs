@@ -37,7 +37,7 @@ use crate::short_links::{
     find_source_cycle_for_target, normalize_admin_short_link_target, normalize_public_base_url,
     normalize_ttl_days, own_gateway_authorities, sanitize_short_link_note, short_link_expiry,
 };
-use crate::upstream::{Backend, encrypt_token, probe_backend};
+use crate::upstream::{Backend, probe_backend};
 
 fn err_response(status: StatusCode, msg: &str) -> Response {
     let msg = crate::i18n::localize(msg);
@@ -134,8 +134,13 @@ fn cookie_token(headers: &HeaderMap) -> Option<String> {
 
 /// Mark the session cookie Secure when the admin console is reached through a
 /// trusted HTTPS reverse proxy (X-Forwarded-Proto: https).
-pub(crate) fn secure_cookie_suffix(headers: &HeaderMap, state: &AppState) -> &'static str {
-    let peer_trusted = state.get_settings().trust_proxy;
+pub(crate) fn secure_cookie_suffix(
+    headers: &HeaderMap,
+    state: &AppState,
+    peer_ip: Option<std::net::IpAddr>,
+) -> &'static str {
+    let peer_trusted = state.get_settings().trust_proxy
+        && peer_ip.is_some_and(|ip| state.get_trusted_proxies().contains(ip));
     let https = peer_trusted
         && headers
             .get("x-forwarded-proto")
@@ -152,8 +157,14 @@ struct CookieSession {
     remember: bool,
 }
 
-fn session_cookie(token: &str, max_age: u64, headers: &HeaderMap, state: &AppState) -> String {
-    let secure = secure_cookie_suffix(headers, state);
+fn session_cookie(
+    token: &str,
+    max_age: u64,
+    headers: &HeaderMap,
+    state: &AppState,
+    peer_ip: Option<std::net::IpAddr>,
+) -> String {
+    let secure = secure_cookie_suffix(headers, state, peer_ip);
     format!("{SESSION_COOKIE}={token}; Path=/; HttpOnly; SameSite=Strict; Max-Age={max_age}{secure}")
 }
 
@@ -163,8 +174,11 @@ fn attach_session_cookie(
     max_age: u64,
     headers: &HeaderMap,
     state: &AppState,
+    peer_ip: Option<std::net::IpAddr>,
 ) {
-    if let Ok(value) = HeaderValue::from_str(&session_cookie(token, max_age, headers, state)) {
+    if let Ok(value) =
+        HeaderValue::from_str(&session_cookie(token, max_age, headers, state, peer_ip))
+    {
         res.headers_mut().insert(header::SET_COOKIE, value);
     }
 }
@@ -294,7 +308,7 @@ pub async fn require_admin_auth(
 
 pub(crate) fn audit(
     state: &AppState,
-    headers: Option<&HeaderMap>,
+    _headers: Option<&HeaderMap>,
     ip: &str,
     action: &str,
     target: &str,
@@ -302,13 +316,6 @@ pub(crate) fn audit(
 ) {
     let ip_value = if !ip.is_empty() {
         ip.to_string()
-    } else if state.get_settings().trust_proxy {
-        headers
-            .and_then(|h| h.get_all("x-forwarded-for").iter().next_back())
-            .and_then(|v| v.to_str().ok())
-            .map(|s| s.split(',').next_back().unwrap_or(s).trim().to_string())
-            .filter(|s| s.parse::<std::net::IpAddr>().is_ok())
-            .unwrap_or_else(|| "admin".into())
     } else {
         "admin".into()
     };
@@ -351,11 +358,12 @@ pub async fn me(
                 REMEMBER_TTL_SECS,
                 &headers,
                 &state,
+                Some(addr.ip()),
             ));
         } else {
             state.sessions.remove_session(&session.token);
             auth = None;
-            refreshed_cookie = Some(session_cookie("", 0, &headers, &state));
+            refreshed_cookie = Some(session_cookie("", 0, &headers, &state, Some(addr.ip())));
         }
     }
 
@@ -493,12 +501,16 @@ pub async fn login(
     .into_response();
     res.headers_mut()
         .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
-    attach_session_cookie(&mut res, &token, max_age, &headers, &state);
+    attach_session_cookie(&mut res, &token, max_age, &headers, &state, Some(addr.ip()));
     audit(&state, Some(&headers), &ip, "login.success", "", "");
     res
 }
 
-pub async fn logout(State(state): State<AppState>, headers: HeaderMap) -> Response {
+pub async fn logout(
+    State(state): State<AppState>,
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+) -> Response {
     if let Some(token) = cookie_token(&headers) {
         state.sessions.remove_session(&token);
         let _ = state.db.delete_remember_token(&sha256_hex(&token));
@@ -506,7 +518,7 @@ pub async fn logout(State(state): State<AppState>, headers: HeaderMap) -> Respon
     let mut res = Json(json!({ "ok": true })).into_response();
     res.headers_mut()
         .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
-    attach_session_cookie(&mut res, "", 0, &headers, &state);
+    attach_session_cookie(&mut res, "", 0, &headers, &state, Some(addr.ip()));
     res
 }
 
@@ -603,7 +615,7 @@ pub async fn change_password(
     let mut res = Json(json!({ "ok": true, "expiresAt": expires_at })).into_response();
     res.headers_mut()
         .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
-    attach_session_cookie(&mut res, &token, max_age, &headers, &state);
+    attach_session_cookie(&mut res, &token, max_age, &headers, &state, Some(addr.ip()));
     audit(
         &state,
         Some(&headers),
@@ -1420,6 +1432,7 @@ pub async fn list_short_links_handler(
 
 pub async fn create_short_link_handler(
     State(state): State<AppState>,
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
     headers: HeaderMap,
     Json(input): Json<ShortLinkCreateInput>,
 ) -> Response {
@@ -1430,9 +1443,12 @@ pub async fn create_short_link_handler(
     if let Ok(normalized) = normalize_admin_short_link_target(&input.target_path)
         && !normalized.starts_with("/agg/")
     {
+        let peer_trusted_proxy =
+            settings.trust_proxy && state.get_trusted_proxies().contains(addr.ip());
         let own = own_gateway_authorities(
             &headers,
             &settings,
+            peer_trusted_proxy,
             Some(&state.config.host),
             Some(state.config.port),
         );
@@ -2013,9 +2029,10 @@ fn validate_backend_url(raw: &str) -> Result<String, String> {
 
 pub(crate) fn reload_pool_from_db(state: &AppState) -> Result<(), String> {
     let records = state.db.list_backends().map_err(|e| e.to_string())?;
+    let store = state.db.secure_store();
     let backends = records
         .into_iter()
-        .map(|r| Backend::from_record(r, state.config.secret_key.as_deref()))
+        .map(|r| Backend::from_record_with_store(r, state.config.secret_key.as_deref(), Some(&store)))
         .collect();
     let routing = state.pool.routing();
     state.pool.reload(backends, routing.as_ref().clone());
@@ -2063,7 +2080,7 @@ pub async fn create_backend_handler(
         Err(e) => return err_response(StatusCode::BAD_REQUEST, &e),
     };
     let token_plain = body.token.unwrap_or_default().trim().to_string();
-    let encrypted = encrypt_token(&token_plain, state.config.secret_key.as_deref());
+    let encrypted = state.encrypt_secret(&token_plain);
     let weight = body.weight.unwrap_or(1).clamp(1, 100);
     let enabled = body.enabled.unwrap_or(true);
     let drain = body.drain.unwrap_or(false);
@@ -2155,7 +2172,7 @@ pub async fn update_backend_handler(
         if trimmed.is_empty() {
             record.token.clear();
         } else {
-            record.token = encrypt_token(trimmed, state.config.secret_key.as_deref());
+            record.token = state.encrypt_secret(trimmed);
         }
     }
     if let Some(weight) = body.weight {
@@ -2485,7 +2502,6 @@ pub async fn import_config_handler(
     if !has_backends && !has_routing && !has_settings && !has_blacklist && !has_alerts {
         return err_response(StatusCode::BAD_REQUEST, "配置文件中没有可导入的配置项");
     }
-    let secret = state.config.secret_key.as_deref();
 
     let backends = if let Some(value) = obj.get("backends").filter(|v| !v.is_null()) {
         let Some(arr) = value.as_array() else {
@@ -2520,7 +2536,7 @@ pub async fn import_config_handler(
                 .and_then(|v| v.as_str())
                 .map(str::trim)
                 .filter(|s| !s.is_empty())
-                .map(|t| encrypt_token(t, secret));
+                .map(|t| state.encrypt_secret(t));
             let weight = o
                 .get("weight")
                 .and_then(|v| v.as_u64())
