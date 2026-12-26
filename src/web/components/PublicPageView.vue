@@ -26,6 +26,7 @@ import {
   ArrowLeftRight,
   Camera,
   Check,
+  ImagePlus,
   CheckCheck,
   ChevronDown,
   ChevronRight,
@@ -427,6 +428,13 @@ async function onBrandIconUploadChange(uploadFile: UploadFile) {
   if (saving.value || brandIconProcessing.value) return;
   const file = uploadFile.raw;
   if (file) await processBrandIcon(file);
+}
+
+function onBrandDragLeave(event: DragEvent) {
+  const next = event.relatedTarget as Node | null;
+  const current = event.currentTarget as HTMLElement | null;
+  if (next && current?.contains(next)) return;
+  brandIconDragging.value = false;
 }
 
 async function onBrandIconDrop(event: DragEvent) {
@@ -2259,7 +2267,13 @@ onMounted(() => {
           </header>
           <div class="st-settings-section-body st-public-section-body">
             <div class="st-brand-editor">
-              <div class="st-brand-editor-preview" :class="{ 'is-dragging': brandIconDragging }">
+              <div
+                class="st-brand-editor-preview"
+                :class="{ 'is-dragging': brandIconDragging }"
+                @dragover.prevent="brandIconDragging = true"
+                @dragleave.prevent="onBrandDragLeave"
+                @drop.prevent="onBrandIconDrop"
+              >
                 <div class="st-brand-panel-head">
                   <p class="st-brand-panel-title">{{ t("图标与名称预览") }}</p>
                   <span class="st-brand-panel-badge">
@@ -2283,9 +2297,6 @@ onMounted(() => {
                       :disabled="saving || brandIconProcessing"
                       :aria-label="form.brandIcon ? t('更换站点图标') : t('上传站点图标')"
                       :title="t('点击或拖入图片更换图标')"
-                      @dragover.prevent="brandIconDragging = true"
-                      @dragleave.prevent="brandIconDragging = false"
-                      @drop.prevent="onBrandIconDrop"
                     >
                       <BrandMark size="2xl" :icon="form.brandIcon" />
                       <span class="st-brand-avatar-mask" aria-hidden="true">
@@ -2309,6 +2320,10 @@ onMounted(() => {
                       {{ t("恢复默认图标") }}
                     </el-button>
                   </div>
+                </div>
+                <div class="st-brand-dropzone" :class="{ 'is-active': brandIconDragging }">
+                  <ImagePlus class="h-4 w-4" aria-hidden="true" />
+                  <span>{{ t("拖入图片到此处即可替换图标") }}</span>
                 </div>
                 <p class="st-brand-spec">
                   {{ t("支持 PNG、JPG、WebP、SVG、ICO、GIF、AVIF，建议上传 2 MB 以内的正方形图片，位图会自动压缩到 128×128。") }}
@@ -4308,8 +4323,33 @@ onMounted(() => {
   background: var(--st-teal);
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--st-teal) 16%, transparent);
 }
+.st-brand-dropzone {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 56px;
+  padding: 10px 12px;
+  border: 1px dashed color-mix(in srgb, var(--st-teal) 26%, var(--st-line));
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--st-bg) 55%, transparent);
+  color: var(--st-ink-3);
+  font-size: 11.5px;
+  line-height: 1.4;
+  text-align: center;
+  transition:
+    border-color var(--st-t-fast) var(--st-ease),
+    background-color var(--st-t-fast) var(--st-ease),
+    color var(--st-t-fast) var(--st-ease);
+}
+.st-brand-dropzone.is-active {
+  border-color: var(--st-brand-line);
+  background: color-mix(in srgb, var(--st-brand-soft) 55%, transparent);
+  color: var(--st-brand-text);
+}
 .st-brand-spec {
-  margin: auto 0 0;
+  margin: 0;
   padding-top: 10px;
   border-top: 1px dashed color-mix(in srgb, var(--st-teal) 18%, var(--st-line));
   color: var(--st-ink-3);
